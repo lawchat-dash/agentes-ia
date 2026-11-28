@@ -1898,6 +1898,21 @@ async def checar_ativacao(id_agente: str, pedido: Request, modo: str | None = No
     return (await _preparar(pedido, repo, ctx.escritorio(), agente, modo or agente["modo"], aplicar=False)).como_dict()
 
 
+@api.get("/agentes/{id_agente}/teste-ia")
+async def testar_ia(id_agente: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Testar IA sem gastar tokens: a conferência da ativação + variáveis sem valor, áudios sem gravação, links de
+    mídia que não abrem e o replay das respostas já dadas pelas conferências do motor atual (app/gestao/teste_ia.py)."""
+    from app.gestao import teste_ia
+
+    repo = _repo(pedido)
+    agente = await repo.agente(ctx.escritorio(), id_agente)
+    if not agente:
+        raise HTTPException(404, "Agente não encontrado.")
+    conferencia = await _preparar(pedido, repo, ctx.escritorio(), agente, agente["modo"], aplicar=False)
+    return await teste_ia.testar(repo.pool, ctx.escritorio(), agente, conferencia=conferencia,
+                                 http=getattr(pedido.app.state, "http_ativacao", None))
+
+
 @api.post("/agentes/{id_agente}/ativacao/preparar")
 async def preparar_ativacao(id_agente: str, pedido: Request, modo: str | None = None,
                             ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:

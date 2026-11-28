@@ -138,6 +138,49 @@ function useAtivacao(agente: Agente, aoSalvar: (a: Agente) => void) {
   return { prep, conferindo, conferiuUmaVez, conferir, ativar, preparar, modoAlvo, ocupado, janelaConfirmar, janelaTerminal };
 }
 
+type ProblemaReplay = { id_turno: string; etapa: string; problema: string; resposta: string; quando: string };
+type TesteIA = Preparacao & { replay?: { respostas_conferidas: number; total_problemas: number; problemas: ProblemaReplay[] } };
+const PASSOS_DO_TESTE = ["variaveis", "gravacoes", "links_de_midia"];
+
+/** Testar IA sem gastar tokens (app/gestao/teste_ia.py): textos sem dado do escritório, áudios sem gravação, links que
+ *  não abrem e o replay das respostas já dadas pelas conferências do motor atual. Roda sozinho ao abrir e ao ligar. */
+function TestarIA({ agente }: { agente: Agente }) {
+  const [teste, setTeste] = useState<TesteIA | null>(null);
+  const [rodando, setRodando] = useState(false);
+  const [erro, setErro] = useState("");
+  const rodar = async () => {
+    setRodando(true); setErro("");
+    try { setTeste(await api<TesteIA>(`/agentes/${agente.id}/teste-ia`)); }
+    catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível testar agora."); }
+    finally { setRodando(false); }
+  };
+  useEffect(() => { rodar().catch(() => undefined); }, [agente.id, agente.situacao, agente.modo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const passos = (teste?.passos ?? []).filter((p) => PASSOS_DO_TESTE.includes(p.codigo));
+  const replay = teste?.replay;
+  return (
+    <div className="form" style={{ marginTop: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <b>Teste da IA (sem gastar)</b>
+        <button className="btn sm" onClick={rodar} disabled={rodando}><Play />{rodando ? "Testando…" : "Testar IA"}</button>
+      </div>
+      {erro && <Alerta tipo="warn">{erro}</Alerta>}
+      <ItensConferencia passos={passos} vazio={rodando ? "Testando…" : "Ainda não testado."} />
+      {replay && (replay.respostas_conferidas === 0
+        ? <span className="muted" style={{ fontSize: 12.5 }}>Ainda não há conversas deste agente para reconferir.</span>
+        : replay.total_problemas === 0
+          ? <Alerta tipo="ok">{`${replay.respostas_conferidas} respostas já dadas reconferidas pelo motor atual: nenhum problema.`}</Alerta>
+          : <div>
+              <Alerta tipo="warn">{`${replay.respostas_conferidas} respostas reconferidas: ${replay.total_problemas} ponto(s) que o motor atual barra ou corrige.`}</Alerta>
+              <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 12.5 }}>
+                {replay.problemas.slice(0, 8).map((p) => (
+                  <li key={p.id_turno + p.problema}><b>{p.problema}</b> <span className="muted">({p.etapa}, {quando(p.quando)}): {p.resposta}</span></li>
+                ))}
+              </ul>
+            </div>)}
+    </div>
+  );
+}
+
 /** Itens da conferência (todos, no passo Ativar, ou só os de um passo). */
 function ItensConferencia({ passos, vazio }: { passos: PassoAtivacao[]; vazio: string }) {
   return (
@@ -316,6 +359,7 @@ function AbaGeral({ agente, aoSalvar }: { agente: Agente; aoSalvar: (a: Agente) 
               title="Sincroniza o número e cria ou corrige o webhook na LawChat"><Wrench />Preparar agora</button>)}
             <div className="form">
               <ItensConferencia passos={at.prep?.passos ?? []} vazio={at.conferindo ? "Conferindo…" : "Ainda não conferido."} />
+              <TestarIA agente={agente} />
               {at.prep && <span className="muted" style={{ fontSize: 12 }}>{at.conferindo ? "Conferindo…" : `Conferido ${quando(at.prep.conferido_em)}${at.prep.por ? ` por ${at.prep.por}` : ""}${at.modoAlvo === "producao" ? ", pensando em produção" : ""}.`}</span>}
               {erros > 0 && <Alerta tipo="warn">{erros === 1 ? "Falta 1 item" : `Faltam ${erros} itens`} antes de ativar. Número e webhook o sistema arruma sozinho ao ativar.</Alerta>}
               {agente.situacao === "pausado" && <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
