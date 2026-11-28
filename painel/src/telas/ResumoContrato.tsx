@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, FileText, RotateCcw, Save } from "lucide-react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, ArrowRight, BellRing, Check, Coins, FileSignature, FileText, Gauge, History, Library, PenLine, RotateCcw, Save, Sparkles } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { enviar, quando } from "../api";
-import { Alerta, Cabecalho, Carregando, Interruptor, Painel, Vazio, useAcao, useCarregar } from "../componentes/ui";
-import "../estilo-ferramentas.css";
+import { Alerta, Cabecalho, Carregando, Interruptor, Vazio, useAcao, useCarregar } from "../componentes/ui";
+import "../estilo-automacao.css";
+import "./resumoContrato.css";
 
 // --------------------------------------------------------------------------- tipos
 interface ConfigResumo { ligado: boolean; prompt: string; modelo: string; no_aviso: boolean; id_equipe_assinado: string | null }
@@ -16,39 +18,76 @@ interface Visao {
   config: ConfigResumo;
   vale: { origem: "agente" | "escritorio" | "padrao" };
   prompt_padrao: string;
+  roteiro?: string;
+  sugerido?: string;
   modelos: string[];
   consumo?: Consumo;
   ultimos?: { id: string; versao: number; nome: string; assinado_em: string | null; resumo: string | null }[];
 }
-interface ItemAgente { id: string; nome: string; caso: string; situacao: string; ligado: boolean; prompt_proprio: boolean }
+interface ItemAgente {
+  id: string; nome: string; caso: string; situacao: string; ligado: boolean; prompt_proprio: boolean;
+  roteiro?: string; config?: ConfigResumo;
+}
+
+interface Roteiro { id: string; nome: string; emoji: string; descricao: string; texto: string }
 
 const numero = (n: number) => n.toLocaleString("pt-BR");
 const reais = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const d = (i: number) => ({ "--d": i } as CSSProperties);
+const inicial = (nome: string) => (nome || "A").trim().slice(0, 1).toUpperCase();
 
 // --------------------------------------------------------------------------- lista de agentes
 export function TelaResumosContrato() {
-  const navegar = useNavigate();
-  const { dados, erro } = useCarregar<ItemAgente[]>("/resumo-contrato/agentes");
+  const { dados, erro, recarregar } = useCarregar<ItemAgente[]>("/resumo-contrato/agentes");
+  const { ocupado, executar } = useAcao();
+  const [mexendo, setMexendo] = useState<string | null>(null);
+
+  const alternar = async (a: ItemAgente, ligado: boolean) => {
+    setMexendo(a.id);
+    const base = a.config ?? { ligado, prompt: "", modelo: "", no_aviso: true, id_equipe_assinado: null };
+    const r = await executar(() => enviar(`/agentes/${a.id}/contrato/resumo`, {
+      ...base, ligado, prompt: a.prompt_proprio ? base.prompt : "", modelo: base.modelo || null,
+    }, "PUT"), ligado ? `Resumo ligado em ${a.nome}` : `Resumo desligado em ${a.nome}`);
+    setMexendo(null);
+    if (r) recarregar();
+  };
+
   return (
-    <>
+    <div className="fu2 rc">
       <Cabecalho eyebrow="Ferramentas" titulo="Resumo de contrato"
-        texto="Quando o contrato é assinado, a IA lê a conversa e escreve o resumo do caso para a equipe: vai na nota do atendimento, no card do CRM e no aviso de contrato assinado. Escolha o agente para ajustar."
+        texto="Quando o contrato é assinado, a IA lê a conversa e escreve o resumo do caso para a equipe: vai na nota do atendimento, no card do CRM e no aviso de contrato assinado. Cada agente já vem com o roteiro sugerido para o produto dele, e você pode editar."
         acoes={<Link to="/ferramentas" className="btn ghost"><ArrowLeft /> Ferramentas</Link>} />
       {!dados ? <Carregando erro={erro} /> : dados.length === 0 ? (
-        <Painel><Vazio icone={<FileText />}>Nenhum agente ainda. Ative um produto na Biblioteca.</Vazio></Painel>
+        <div className="fu2-card fu2-painel"><Vazio icone={<FileText />}>Nenhum agente ainda. Ative um produto na Biblioteca.</Vazio></div>
       ) : (
-        <Painel sem_corpo>
-          <div className="lst"><table><tbody>{dados.map((a) => (
-            <tr key={a.id} className="click" onClick={() => navegar(`/ferramentas/resumo-contrato/${a.id}`)}>
-              <td className="t">{a.nome}<div className="muted" style={{ fontSize: 12 }}>{a.caso}</div></td>
-              <td>{a.ligado ? <span className="chip ok"><span className="d" /> Ligado</span> : <span className="chip">Desligado</span>}</td>
-              <td className="s">{a.prompt_proprio ? "prompt próprio" : "prompt padrão"}</td>
-              <td style={{ textAlign: "right" }}><ArrowRight size={15} /></td>
-            </tr>
-          ))}</tbody></table></div>
-        </Painel>
+        <div className="rc-grade">
+          {dados.map((a, i) => (
+            <article key={a.id} className={`fu2-card rc-ag${a.ligado ? " on" : ""}`} style={d(i)}>
+              <header className="rc-ag-topo">
+                <span className="rc-av" aria-hidden>{inicial(a.nome)}</span>
+                <div className="rc-ag-nome"><b>{a.nome}</b><small>{a.caso}</small></div>
+                <label className="rc-liga">
+                  <span>{a.ligado ? "Ligado" : "Desligado"}</span>
+                  <Interruptor rotulo={`Resumo de contrato de ${a.nome}`} ligado={a.ligado}
+                    desligado={ocupado && mexendo === a.id} aoMudar={(v) => alternar(a, v)} />
+                </label>
+              </header>
+              <div className="rc-roteiro">
+                <span className="fu2-chip rc-roteiro-ic"><FileSignature size={16} /></span>
+                <div>
+                  <small>{a.prompt_proprio ? "Roteiro do resumo" : "Roteiro sugerido para o produto"}</small>
+                  <b>{a.prompt_proprio ? "Personalizado pelo escritório" : `Modelo ${a.roteiro ?? "do produto"}`}</b>
+                </div>
+                <span className={`rc-tag${a.prompt_proprio ? " editado" : ""}`}>{a.prompt_proprio ? "editado" : "sugerido"}</span>
+              </div>
+              <Link to={`/ferramentas/resumo-contrato/${a.id}`} className="rc-editar">
+                <PenLine size={15} />{a.prompt_proprio ? "Editar roteiro" : "Ver e editar o roteiro"}<ArrowRight size={15} className="seta" />
+              </Link>
+            </article>
+          ))}
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -56,8 +95,8 @@ export function TelaResumosContrato() {
 export function TelaResumoContrato() {
   const { id = "" } = useParams();
   const { dados, erro, recarregar, fresco } = useCarregar<Visao>(`/agentes/${id}/contrato/resumo`, [id], { guardar: false });
-  const equipes = useCarregar<{ id: string; nome: string }[]>("/integracoes/helena/equipes");
   const [form, setForm] = useState<ConfigResumo | null>(null);
+  const [biblioteca, setBiblioteca] = useState(false);
   const { ocupado, executar } = useAcao();
 
   useEffect(() => {
@@ -68,6 +107,7 @@ export function TelaResumoContrato() {
   const mudar = (parte: Partial<ConfigResumo>) => setForm({ ...form, ...parte });
   const ehPadrao = form.prompt.trim() === dados.prompt_padrao.trim();
   const salvar = async () => {
+    // Modelo de IA e departamento não aparecem mais aqui: seguem como estão salvos.
     const r = await executar(() => enviar<Visao>(`/agentes/${id}/contrato/resumo`, {
       ...form, prompt: ehPadrao ? "" : form.prompt, id_equipe_assinado: form.id_equipe_assinado || null,
     }, "PUT"), "Resumo de contrato salvo");
@@ -76,95 +116,143 @@ export function TelaResumoContrato() {
   const c = dados.consumo;
 
   return (
-    <>
-      <Cabecalho eyebrow="Ferramentas · Resumo de contrato" titulo={`Resumo de contrato do agente ${dados.agente.nome}`}
-        texto={`Caso: ${dados.agente.caso}. Quando o lead assina, a IA lê a conversa com este prompt e escreve o resumo do caso. Se a IA falhar, o contrato assinado segue normal, só sem o resumo.`}
+    <div className="fu2 rc">
+      <Cabecalho eyebrow="Ferramentas · Resumo de contrato" titulo={`Resumo de contrato · ${dados.agente.nome}`}
+        texto={`Produto: ${dados.agente.caso}. Quando o lead assina, a IA lê a conversa com este roteiro e escreve o resumo do caso. Se a IA falhar, o contrato assinado segue normal, só sem o resumo.`}
         acoes={<>
           <Link to="/ferramentas/resumo-contrato" className="btn ghost"><ArrowLeft /> Agentes</Link>
           <button type="button" className="btn pri" disabled={ocupado} onClick={salvar}><Save /> Salvar</button>
         </>} />
 
-      <Painel titulo="Resumo do caso">
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+      <div className="fu2-regras rc-regras">
+        <div className="fu2-regra fu2-card" style={d(0)}>
+          <span className="fu2-chip"><Sparkles size={16} /></span>
+          <div className="fu2-regra-corpo"><b>Fazer o resumo do caso</b>
+            <span className="aj">Quando o contrato for assinado, a IA escreve o resumo e coloca na nota do atendimento e no card do CRM.</span></div>
           <Interruptor ligado={form.ligado} aoMudar={(v) => mudar({ ligado: v })} rotulo="Fazer o resumo do contrato assinado" />
-          <span><b>{form.ligado ? "Ligado" : "Desligado"}</b> <span className="muted">— fazer o resumo quando o contrato for assinado</span></span>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+        <div className="fu2-regra fu2-card" style={d(1)}>
+          <span className="fu2-chip"><BellRing size={16} /></span>
+          <div className="fu2-regra-corpo"><b>Levar no aviso de contrato assinado</b>
+            <span className="aj">O aviso para a equipe espera o resumo ficar pronto e vai junto com ele.</span></div>
           <Interruptor ligado={form.no_aviso} aoMudar={(v) => mudar({ no_aviso: v })} rotulo="Levar o resumo no aviso à equipe" />
-          <span>Levar o resumo no aviso <b>Contrato assinado</b> à equipe <span className="muted">(o aviso espera o resumo)</span></span>
         </div>
-        <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", marginBottom: 14 }}>
-          <label style={{ display: "grid", gap: 4 }}>
-            <span className="muted" style={{ fontSize: 12.5 }}>Modelo de IA</span>
-            <select className="inp" value={form.modelo} onChange={(e) => mudar({ modelo: e.target.value })} aria-label="Modelo de IA do resumo">
-              {dados.modelos.map((m) => <option key={m} value={m}>{m}{m === "gpt-4.1-mini" ? " (padrão)" : ""}</option>)}
-            </select>
-          </label>
-          <label style={{ display: "grid", gap: 4 }}>
-            <span className="muted" style={{ fontSize: 12.5 }}>Transferir o atendimento para</span>
-            <select className="inp" value={form.id_equipe_assinado ?? ""} onChange={(e) => mudar({ id_equipe_assinado: e.target.value || null })}
-              aria-label="Departamento depois da assinatura" disabled={!equipes.dados}>
-              <option value="">Não transferir</option>
-              {(equipes.dados ?? []).map((q) => <option key={q.id} value={q.id}>{q.nome}</option>)}
-            </select>
-          </label>
+      </div>
+
+      <section className="fu2-card fu2-painel rc-bloco" style={d(2)}>
+        <div className="fu2-ph">
+          <h3><FileSignature size={16} className="c-verde" />Roteiro do resumo</h3>
+          <div className="rc-ph-acoes">
+            {ehPadrao
+              ? <span className="rc-tag">sugerido para {dados.agente.caso}</span>
+              : <span className="rc-tag editado">editado</span>}
+            {!ehPadrao && <button type="button" className="fu2-btn-borda" onClick={() => mudar({ prompt: dados.prompt_padrao })}><RotateCcw size={14} />Voltar ao sugerido</button>}
+            <button type="button" className="fu2-btn-borda rc-bib-btn" onClick={() => setBiblioteca(true)}><Library size={14} />Biblioteca de roteiros</button>
+          </div>
         </div>
-        <label style={{ display: "grid", gap: 4 }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className="muted" style={{ fontSize: 12.5 }}>Prompt do resumo</span>
-            {ehPadrao ? <span className="chip">padrão do produto</span> : <span className="chip warn">editado</span>}
-            <span style={{ flex: 1 }} />
-            {!ehPadrao && <button type="button" className="btn sm ghost" onClick={() => mudar({ prompt: dados.prompt_padrao })}><RotateCcw /> Voltar ao padrão</button>}
-          </span>
-          <textarea className="inp" rows={18} style={{ maxWidth: "none", fontFamily: "inherit", lineHeight: 1.5 }} value={form.prompt}
-            onChange={(e) => mudar({ prompt: e.target.value })} aria-label="Prompt do resumo do contrato" />
-        </label>
+        <p className="fu2-sub">
+          {ehPadrao
+            ? <>Este é o roteiro <b>{dados.roteiro ? `modelo ${dados.roteiro}` : "do produto"}</b>, escolhido pelo produto do agente. Edite à vontade: o que você mudar vale só para este agente.</>
+            : <>Você editou o roteiro deste agente. Para voltar ao modelo do produto, use <b>Voltar ao sugerido</b>.</>}
+        </p>
+        <textarea className="rc-texto" rows={18} value={form.prompt}
+          onChange={(e) => mudar({ prompt: e.target.value })} aria-label="Roteiro do resumo do contrato" />
+        <BibliotecaRoteiros aberta={biblioteca} aoFechar={() => setBiblioteca(false)} sugerido={dados.sugerido} atual={form.prompt}
+          aoEscolher={(texto) => { mudar({ prompt: texto }); setBiblioteca(false); }} />
         {dados.vale.origem === "escritorio" && ehPadrao && (
-          <div style={{ marginTop: 10 }}><Alerta tipo="info">O escritório tem um prompt próprio em Integrações › ZapSign, e ele vale enquanto este agente usar o padrão.</Alerta></div>
+          <div style={{ marginTop: 10 }}><Alerta tipo="info">O escritório tem um roteiro próprio em Integrações › ZapSign, e ele vale enquanto este agente usar o sugerido.</Alerta></div>
         )}
-      </Painel>
+      </section>
 
       {c && (
-        <Painel titulo="Consumo do resumo">
-          <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
-            <Numero rotulo="Resumos feitos" valor={numero(c.feitos)} />
-            <Numero rotulo="Tokens (total)" valor={numero(c.tokens)} detalhe={`${numero(c.tokens_entrada)} de entrada · ${numero(c.tokens_saida)} de saída`} />
-            <Numero rotulo="Média por resumo" valor={`${numero(c.media_tokens)} tokens`} />
-            <Numero rotulo="Custo (total)" valor={reais(c.custo_brl)} />
-            <Numero rotulo="Últimos 30 dias" valor={reais(c.custo_brl_30d)} detalhe={`${numero(c.chamadas_30d)} chamada(s) · ${numero(c.tokens_30d)} tokens`} />
+        <section className="fu2-card fu2-painel rc-bloco" style={d(3)}>
+          <div className="fu2-ph"><h3><Gauge size={16} className="c-azul" />Consumo do resumo</h3>
+            <span className="fu2-tot">{c.por_agente ? "deste agente" : "do escritório inteiro"}</span></div>
+          <div className="rc-nums">
+            <Numero icone={<FileText size={16} />} rotulo="Resumos feitos" valor={numero(c.feitos)} />
+            <Numero icone={<Sparkles size={16} />} rotulo="Média por resumo" valor={`${numero(c.media_tokens)}`} detalhe="tokens" />
+            <Numero icone={<Coins size={16} />} rotulo="Custo total" valor={reais(c.custo_brl)} detalhe={`${numero(c.tokens)} tokens`} />
+            <Numero icone={<History size={16} />} rotulo="Últimos 30 dias" valor={reais(c.custo_brl_30d)} detalhe={`${numero(c.chamadas_30d)} resumo(s)`} />
           </div>
-          <p className="muted" style={{ fontSize: 12.5, margin: "10px 0 0" }}>
-            {c.por_agente ? "Deste agente." : "Do escritório inteiro (o consumo por agente aparece depois da atualização da cobrança)."} O custo entra em Créditos como as outras chamadas da IA.
-          </p>
-        </Painel>
+          <span className="fu2-ajuda">O custo entra em Créditos como as outras chamadas da IA.</span>
+        </section>
       )}
 
-      <Painel titulo="Últimos resumos">
-        {!dados.ultimos?.length ? <Vazio>Nenhum contrato assinado neste agente ainda.</Vazio> : (
-          <div style={{ display: "grid", gap: 12 }}>
+      <section className="fu2-card fu2-painel rc-bloco" style={d(4)}>
+        <div className="fu2-ph"><h3><History size={16} className="c-verde" />Últimos resumos</h3>
+          <span className="fu2-tot">{dados.ultimos?.length ?? 0}</span></div>
+        {!dados.ultimos?.length ? <Vazio icone={<FileText />}>Nenhum contrato assinado neste agente ainda.</Vazio> : (
+          <div className="rc-ultimos">
             {dados.ultimos.map((u) => (
-              <div key={u.id} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 12 }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
-                  <b>{u.nome || "Lead"}</b><span className="muted" style={{ fontSize: 12 }}>versão {u.versao} · assinado {quando(u.assinado_em)}</span>
+              <div key={u.id} className="rc-ult">
+                <div className="rc-ult-topo">
+                  <span className="rc-av sm" aria-hidden>{inicial(u.nome || "L")}</span>
+                  <b>{u.nome || "Lead"}</b>
+                  <span className="hr">versão {u.versao} · assinado {quando(u.assinado_em)}</span>
                 </div>
-                <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.5, color: "var(--ink-2)" }}>
-                  {u.resumo || <span className="muted">Sem resumo (desligado ou a IA não conseguiu).</span>}
-                </div>
+                <div className="rc-ult-txt">{u.resumo || <span className="muted">Sem resumo (desligado ou a IA não conseguiu).</span>}</div>
               </div>
             ))}
           </div>
         )}
-      </Painel>
-    </>
+      </section>
+    </div>
   );
 }
 
-function Numero({ rotulo, valor, detalhe }: { rotulo: string; valor: string; detalhe?: string }) {
+function Numero({ icone, rotulo, valor, detalhe }: { icone: React.ReactNode; rotulo: string; valor: string; detalhe?: string }) {
   return (
-    <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-      <div className="muted" style={{ fontSize: 12 }}>{rotulo}</div>
-      <div style={{ fontSize: 18, fontWeight: 650, color: "var(--ink)" }}>{valor}</div>
-      {detalhe && <div className="muted" style={{ fontSize: 11.5 }}>{detalhe}</div>}
+    <div className="rc-num">
+      <span className="fu2-chip">{icone}</span>
+      <div><small>{rotulo}</small><b>{valor}</b>{detalhe && <em>{detalhe}</em>}</div>
     </div>
+  );
+}
+
+/** Pop-up com os roteiros prontos, um por produto: escolhe à esquerda, vê o texto à direita e usa no editor. */
+function BibliotecaRoteiros({ aberta, aoFechar, aoEscolher, sugerido, atual }: {
+  aberta: boolean; aoFechar: () => void; aoEscolher: (texto: string) => void; sugerido?: string; atual: string;
+}) {
+  const { dados, erro } = useCarregar<Roteiro[]>("/resumo-contrato/modelos");
+  const [sel, setSel] = useState<string | null>(null);
+  useEffect(() => { if (aberta) setSel(sugerido ?? null); }, [aberta, sugerido]);
+  const lista = dados ?? [];
+  const escolhido = lista.find((m) => m.id === sel) ?? lista[0];
+  const emUso = (m: Roteiro) => m.texto.trim() === atual.trim();
+  return (
+    <Dialog open={aberta} onOpenChange={(v) => { if (!v) aoFechar(); }}>
+      <DialogContent className="max-w-5xl max-h-[88vh] flex flex-col gap-0 p-0 overflow-hidden">
+        <DialogHeader className="p-6 pb-3 text-left space-y-1">
+          <DialogTitle className="flex items-center gap-2"><Library className="size-5 text-emerald-600" />Biblioteca de roteiros</DialogTitle>
+          <DialogDescription>Escolha o produto e use o roteiro pronto. Ele entra no editor e você pode ajustar antes de salvar.</DialogDescription>
+        </DialogHeader>
+        {!dados ? <div className="px-6 pb-6"><Carregando erro={erro} /></div> : (
+          <div className="rc-bib">
+            <div className="rc-bib-lista" role="listbox" aria-label="Produtos">
+              {lista.map((m) => (
+                <button key={m.id} type="button" role="option" aria-selected={escolhido?.id === m.id}
+                  className={`rc-bib-item${escolhido?.id === m.id ? " on" : ""}`} onClick={() => setSel(m.id)}>
+                  <span className="rc-bib-em" aria-hidden>{m.emoji}</span>
+                  <span className="rc-bib-txt"><b>{m.nome}</b><small>{m.descricao}</small></span>
+                  {m.id === sugerido && <span className="rc-tag">sugerido</span>}
+                  {emUso(m) && m.id !== sugerido && <span className="rc-tag">em uso</span>}
+                </button>
+              ))}
+            </div>
+            {escolhido && (
+              <div className="rc-bib-ver">
+                <div className="rc-bib-ver-topo">
+                  <b>{escolhido.emoji} {escolhido.nome}</b>
+                  {emUso(escolhido)
+                    ? <span className="rc-bib-uso"><Check size={14} />Em uso neste agente</span>
+                    : <button type="button" className="btn pri sm" onClick={() => aoEscolher(escolhido.texto)}><Check />Usar este roteiro</button>}
+                </div>
+                <pre className="rc-bib-texto">{escolhido.texto}</pre>
+              </div>
+            )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,5 +1,6 @@
 """Ferramentas > Resumo de contrato: o resumo do caso que a IA faz quando o contrato é assinado, por agente.
 
+  GET /api/resumo-contrato/modelos                 biblioteca de roteiros prontos, um por produto
   GET /api/resumo-contrato/agentes                 agentes do escritório com o resumo ligado/desligado e o consumo
   GET /api/agentes/{id_agente}/contrato/resumo     configuração, o prompt padrão do produto, o consumo e os últimos resumos
   PUT /api/agentes/{id_agente}/contrato/resumo     {ligado, prompt, modelo, no_aviso, id_equipe_assinado}
@@ -21,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from app import cobranca
 from app.contrato import resumo as cresumo
+from app.contrato import resumo_modelos
 from app.gestao.rotas import GESTAO, Contexto, _repo
 
 api = APIRouter(prefix="/api")
@@ -94,6 +96,11 @@ async def _consumo(pool: Any, id_escritorio: str, id_agente: str | None = None) 
             "custo_brl_30d": round(_numero(linha["custo_brl_30d"]), 4)}
 
 
+def _roteiro(caso: str) -> str:
+    """Qual roteiro de fábrica o produto do agente usa (o painel mostra como "roteiro sugerido")."""
+    return "Auxílio-Acidente" if cresumo.prompt_padrao(caso) is cresumo.PROMPT_AUXILIO_ACIDENTE else "Geral de benefício"
+
+
 def _visao(agente: dict[str, Any], config_zapsign: dict[str, Any]) -> dict[str, Any]:
     config = agente["config"]
     caso = cresumo.nome_do_caso(agente.get("produto"), config, agente.get("nome_biblioteca"))
@@ -103,7 +110,14 @@ def _visao(agente: dict[str, Any], config_zapsign: dict[str, Any]) -> dict[str, 
     return {"agente": {"id": str(agente["id"]), "nome": agente["nome"], "produto": agente.get("produto"), "caso": caso},
             "config": {"ligado": vale["ativo"], "prompt": str(salvo.get("prompt") or ""), "modelo": vale["modelo"],
                        "no_aviso": vale["no_aviso"], "id_equipe_assinado": contrato.get("id_equipe_assinado") or None},
-            "vale": vale, "prompt_padrao": cresumo.prompt_padrao(caso), "modelos": list(MODELOS_PERMITIDOS)}
+            "vale": vale, "prompt_padrao": cresumo.prompt_padrao(caso), "roteiro": _roteiro(caso),
+            "sugerido": resumo_modelos.sugerido_para(caso), "modelos": list(MODELOS_PERMITIDOS)}
+
+
+@api.get("/resumo-contrato/modelos")
+async def biblioteca_de_roteiros(ctx: Contexto = Depends(GESTAO)) -> list[dict[str, Any]]:
+    """Os roteiros prontos, um por produto (o pop-up "Biblioteca de roteiros")."""
+    return resumo_modelos.para_tela()
 
 
 @api.get("/resumo-contrato/agentes")
@@ -119,7 +133,8 @@ async def agentes_do_resumo(pedido: Request, ctx: Contexto = Depends(GESTAO)) ->
         agente = {**dict(x), "config": config, "nome_biblioteca": await cresumo.nome_da_biblioteca(pool, config)}
         visao = _visao(agente, config_zapsign)
         saida.append({**visao["agente"], "situacao": x["situacao"], "ligado": visao["config"]["ligado"],
-                      "prompt_proprio": visao["vale"]["origem"] == "agente"})
+                      "prompt_proprio": visao["vale"]["origem"] == "agente", "roteiro": visao["roteiro"],
+                      "config": visao["config"]})
     return saida
 
 
