@@ -644,7 +644,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if (saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) and destino in ("closer", "contratos", "assinatura")
                 and _familia(produto) == "auxilio_acidente"):
             guardas.append(_Guarda("crianca_no_auxilio", ORIENTACAO_CRIANCA))
-        if (not destino and etapa != "desqualificado" and "desqualificado" in destinos
+        if (not destino and etapa != "desqualificado" and "desqualificado" not in destinos
+                and any(_ANUNCIA_QUE_NAO_SEGUE.search(normalizar_texto(m["texto"])) for m in mensagens if m["tipo"] == "texto")):
+            # 1ª resposta (a passagem ainda não é permitida): anunciar que não dá para seguir deixaria o lead sem rumo.
+            guardas.append(_Guarda("anunciou_sem_passar",
+                                   "Ainda não é hora de encerrar: não diga que não dá para seguir nem que ele não tem "
+                                   "direito. Acolha o que ele contou e confirme esse ponto com uma pergunta curta de sim "
+                                   "ou não (ex.: se ele disse que é aposentado, confirme se recebe aposentadoria hoje)."))
+        elif (not destino and etapa != "desqualificado" and "desqualificado" in destinos
                 and any(_ANUNCIA_QUE_NAO_SEGUE.search(normalizar_texto(m["texto"])) for m in mensagens if m["tipo"] == "texto")):
             # Teste com a IA real (28/11): explicou que não dá para seguir e ficou no SDR; na resposta seguinte passou e
             # explicou tudo de novo.
