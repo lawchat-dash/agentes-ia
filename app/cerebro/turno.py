@@ -744,8 +744,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("trava_" + guarda.codigo, "aviso", "lawchat", guarda.orientacao, etapa=etapa))
     resposta, mensagens, destino = escolhida.resposta, escolhida.mensagens, escolhida.destino
     if (not destino and etapa != "desqualificado" and "desqualificado" in destinos
-            and (saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA)
-                 or (_motivo_confirmado(entrada, produto, saida)))
+            and saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) and _familia(produto) == "auxilio_acidente"):
+        # Criança no Auxílio: o motivo é certo e o lead perguntou. Teste com a IA real (28/11): às vezes a IA ignorava e
+        # perguntava "Em qual mês?". O motor encerra; sem explicação da IA, entra a explicação fixa.
+        destino = "desqualificado"
+        resposta = {**resposta, "transferir_para": "desqualificado"}
+        textos = [m for m in mensagens if m["tipo"] == "texto"
+                  and "?" not in m["texto"] and not _SAUDACAO.match(normalizar_texto(m["texto"]))]
+        if not any(re.search(r"\b(?:trabalh|contribu|segurad|inss)\w*", normalizar_texto(m["texto"])) for m in textos):
+            mensagens = list(mensagens) + formatador.formatar([{"tipo": "texto", "texto": EXPLICACAO_CRIANCA}])
+        saida.eventos.append(_evento("passagem_crianca", "info", "lawchat",
+                                     "Acidente com criança no Auxílio-Acidente: o motor encerrou com a explicação.",
+                                     etapa=etapa))
+    elif (not destino and etapa != "desqualificado" and "desqualificado" in destinos
+            and _motivo_confirmado(entrada, produto, saida)
             and any(_ANUNCIA_QUE_NAO_SEGUE.search(normalizar_texto(m["texto"])) for m in mensagens if m["tipo"] == "texto")):
         # Teste com a IA real (28/11): com o motivo certo (criança; motivo confirmado pelo lead) a IA explicou que não dá
         # para seguir e ficou na etapa; na resposta seguinte repetia tudo. O motor faz a passagem.
@@ -1322,6 +1334,8 @@ ORIENTACAO_CRIANCA = ("O acidente foi com uma criança (sem trabalho na época):
                       "qualidade de segurado. Não siga para o Closer, o Período de Graça nem o contrato. Acolha, explique "
                       "com cuidado que este benefício exige que a pessoa trabalhasse na época e encerre pelo roteiro de "
                       "quem não tinha vínculo (transferir_para \"desqualificado\"), sem prometer outro benefício.")
+EXPLICACAO_CRIANCA = ("Como era uma criança e ainda não trabalhava na época do acidente, não estava coberta pelo INSS, e o "
+                      "auxílio-acidente é só para quem trabalhava e contribuía naquela época.")
 _CRIANCA = re.compile(
     r"\b(?:eu|ele|ela|meu filho|minha filha|o menino|a menina|meu neto|minha neta|meu sobrinho|minha sobrinha|"
     r"o bebe|a crianca)\s+(?:so\s+)?(?:tinha|tava com|estava com|com)\s+(\d{1,2})\s+anos\b|"
