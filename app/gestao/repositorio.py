@@ -333,7 +333,9 @@ class RepositorioGestao:
     # ------------------------------------------------------------------ agentes
     _AGENTE = """select a.*, c.numero_normalizado as numero_canal, c.id_canal_helena, c.tipo as tipo_canal,
                         (select count(*)::int from agentesia_documentos d where d.id_agente = a.id and d.ativo) as documentos
-                 from agentesia_agentes a join agentesia_canais c on c.id = a.id_canal"""
+                 from agentesia_agentes a left join agentesia_canais c on c.id = a.id_canal"""
+    # left join: agente ativado SEM número ("pode ser depois") ou que soltou o número na lixeira continua aparecendo
+    # (antes sumia da página do agente, do Follow-up, das Funções e do filtro de números: 404 "Agente não encontrado").
 
     async def agentes(self, id_escritorio: str) -> list[dict[str, Any]]:
         return _linhas(await self.pool.fetch(

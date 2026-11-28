@@ -25,7 +25,8 @@ export function ActivationSummary({ template, name, step }: Props) {
           </div>
           <div className="min-w-0">
             <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: c1 }}>{template.category}</div>
-            <div className="font-bold text-sm text-[#101828] truncate">{name?.trim() || template.name}</div>
+            <div className="font-bold text-sm text-[#101828] truncate">{template.name}</div>
+            {name?.trim() && <div className="text-xs text-[#667085] truncate">Agente: {name.trim()}</div>}
           </div>
         </div>
         {template.description_short && (

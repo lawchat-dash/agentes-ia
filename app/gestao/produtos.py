@@ -569,8 +569,11 @@ async def importar_catalogo(dados: Importacao, pedido: Request, ctx: Contexto = 
 _SELECT_ATIVADO = """select p.*, (select row_to_json(b) from (select id, slug, nome, icone, capa_gradiente, descricao_curta, categoria,
                             versao, oferece_periodo_graca, modo_midia from agentesia_biblioteca_produtos
                             where id = p.id_produto_biblioteca) b) as biblioteca,
-                            -- Agente sem número (foi para a lixeira e soltou o canal): precisa escolher o número e ativar de novo.
-                            coalesce((select a.id_canal is null from agentesia_agentes a where a.id = p.id_agente), false) as precisa_ativar,
+                            -- Agente que PERDEU o número (foi para a lixeira e soltou o canal): precisa escolher o número e
+                            -- ativar de novo. Quem ativou sem número ("pode ser depois") não entra aqui: antes a edição dele
+                            -- abria como "Ativar de novo" (aviso de lixeira, passos travados) e salvar exigia número.
+                            coalesce((select a.id_canal is null and a.canal_liberado_em is not null
+                                      from agentesia_agentes a where a.id = p.id_agente), false) as precisa_ativar,
                             (select c.numero_normalizado from agentesia_agentes a join agentesia_canais c on c.id = a.id_canal_anterior
                               where a.id = p.id_agente and a.id_canal is null) as numero_liberado,
                             (select a.config->'followup' from agentesia_agentes a where a.id = p.id_agente) as followup_config,

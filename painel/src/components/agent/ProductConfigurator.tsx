@@ -292,7 +292,6 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
   // de seção/agente para não perder o que está sendo digitado.
   const flushHandlerRef = useRef<(() => void) | null>(null);
   const [selectedWhatsapp, setSelectedWhatsapp] = useState<string>(editData?.numeroIa ?? "");
-  const selectedChannels = ["whatsapp"];
   const [schedule24, setSchedule24] = useState(editData?.schedule24 ?? true);
   const [selectedModel, setSelectedModel] = useState(resolveModelId(editData?.selectedModel));
   const [byok, setByok] = useState(false);
@@ -1517,7 +1516,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
 
           <div className="min-w-0 flex-1">
             <div className="text-[10px] font-bold uppercase leading-tight tracking-wider text-[#98A2B3]">{reativando ? "Ativar de novo" : isEdit ? "Editando produto" : "Produto"}</div>
-            <div className="truncate text-sm font-bold text-[#101828] sm:text-base">{name || template.name}</div>
+            {/* "Produto" mostra o produto; o nome do agente vem ao lado (antes o nome do agente aparecia como se fosse o produto). */}
+            <div className="truncate text-sm font-bold text-[#101828] sm:text-base">{template.name}{name.trim() && <span className="font-medium text-[#667085]"> · {name.trim()}</span>}</div>
           </div>
 
           {/* Stepper estilo tubelight (desktop) */}
@@ -1687,13 +1687,17 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                         <MessageSquare className="size-5 text-primary" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="font-mono font-semibold text-sm">{selectedWhatsapp || "— sem número —"}</div>
-                        <div className="text-[11px] text-success font-semibold flex items-center gap-1">
-                          <Check className="size-3" strokeWidth={3} /> Conectado e atendendo neste agente
-                        </div>
+                        <div className="font-mono font-semibold text-sm">{selectedWhatsapp || "Sem número ainda"}</div>
+                        {selectedWhatsapp ? (
+                          <div className="text-[11px] text-success font-semibold flex items-center gap-1">
+                            <Check className="size-3" strokeWidth={3} /> Conectado e atendendo neste agente
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-[#B45309] font-semibold">A IA só atende depois de escolher o número.</div>
+                        )}
                       </div>
                       <Button variant="outline" size="sm" className="shrink-0" onClick={() => { setChangingNumber(true); syncWhatsapp(); }}>
-                        <RefreshCw className="size-3.5 mr-1.5" /> Alterar número
+                        <RefreshCw className="size-3.5 mr-1.5" /> {selectedWhatsapp ? "Alterar número" : "Escolher número"}
                       </Button>
                     </div>
                   )}
@@ -2594,7 +2598,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                   </Card>
                 ))}
 
-                <p className="text-[11px] text-[#98A2B3]">A integração com o <strong>ZapSign é obrigatória</strong> para o agente gerar e coletar a assinatura dos contratos — configure-a antes de ativar.</p>
+                <p className="text-[11px] text-[#98A2B3]">Sem a <strong>ZapSign</strong> o agente atende normalmente, mas não gera o contrato nem acompanha a assinatura. Dá para conectar depois.</p>
               </div>
             </motion.div>
           )}
@@ -2793,7 +2797,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                   <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">Configuração</div>
                   <div className="mt-3 space-y-2 text-sm">
                     <Row label="Modelo">{llmModels.find((m) => m.id === selectedModel)?.name}</Row>
-                    <Row label="Canais">{selectedChannels.length}</Row>
+                    <Row label="WhatsApp">{selectedWhatsapp ? selectedWhatsapp : "sem número (conecte depois)"}</Row>
                   </div>
                 </Card>
 

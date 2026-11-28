@@ -220,3 +220,21 @@ def test_canal_sem_numero_escolhido_nao_trava_a_ativacao():
         raise AssertionError("devia recusar número que não existe")
     except HTTPException as erro:
         assert erro.status_code == 400
+
+
+async def test_ativado_sem_numero_edita_normal(ambiente):
+    """Ativou sem número ("pode ser depois"): não é "voltou da lixeira". A edição abre normal e salvar não exige número."""
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    _esc, h, _zapi, _oficial = await _escritorio(cliente, pool, "Sem número", "token-bom-" + uuid.uuid4().hex[:8])
+    id_p, agentes = await _produto(cliente, h, "Sem número")
+    ativado = await cliente.post(f"/api/produtos-ativados/{id_p}/ativar", headers=h,
+                                 json={"nome": "Júlia", "agentes": agentes, "ativar_imediatamente": True})
+    assert ativado.status_code == 200, ativado.text
+    lido = await _produto_lido(cliente, h, id_p)
+    assert lido["precisa_ativar"] is False
+    # Salvar a edição (sincronizar) sem número funciona.
+    agentes[0]["prompt"] += " Editado."
+    r = await cliente.post(f"/api/produtos-ativados/{id_p}/sincronizar", headers=h, json={"nome": "Júlia", "agentes": agentes})
+    assert r.status_code == 200, r.text
