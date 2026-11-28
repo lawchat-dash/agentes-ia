@@ -1774,6 +1774,8 @@ def _troca_precoce(entrada: Entrada, saida: Saida, destino: str, papeis: dict[st
     liberar com transferir_na_primeira_resposta; min_mensagens_lead_para_transferir (padrão 0) exige mais conversa."""
     if not destino:
         return destino
+    if destino == "desqualificado" and saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
+        return destino                  # "meu filho de 8 anos": o motivo é certo, o lead perguntou e merece a resposta já
     cfg = papeis.get(etapa) if isinstance(papeis.get(etapa), dict) else {}
     primeira = not any(m.get("autor") == "você" for m in entrada.historico)
     try:
