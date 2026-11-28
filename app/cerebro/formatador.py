@@ -199,6 +199,12 @@ def isolar_frases(partes: list[dict[str, object]], frases: list[str]) -> list[di
             saida.append(parte)
             continue
         antes, _, depois = texto.partition(achada)
+        # A frase cadastrada sem ponto final ("...com carinho") e a IA com ponto: o "." que sobrava virava um balão
+        # sozinho ou abria o seguinte (". Qual é o seu nome completo?"). A pontuação colada fica com a frase.
+        if (resto := re.match(r"^[.!?…]+", depois.lstrip())) and not achada.endswith((".", "!", "?", "…")):
+            achada += resto.group(0)
+            depois = depois.lstrip()[resto.end():]
+        depois = depois if tem_conteudo(depois) else ""
         for pedaco, fixa in ((antes.strip(), False), (achada, True), (depois.strip(), False)):
             if pedaco:
                 saida.append({**parte, "texto": pedaco, "espera_s": tempo_de_digitacao(pedaco), **({"fixa": True} if fixa else {})})

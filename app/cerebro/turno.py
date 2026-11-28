@@ -1256,11 +1256,11 @@ def _sem_frase_repetida(entrada: Entrada, saida: Saida, mensagens: list[dict[str
     novas: list[dict[str, Any]] = []
     for m in mensagens:
         texto = str(m.get("texto") or "")
-        if m.get("tipo") != "texto" or "\n" in texto.strip():
-            novas.append(m)                 # resumo em linhas, listas e mídia: ficam como estão
+        if m.get("tipo") != "texto" or re.search(r"(?m)^\s*(?:[-•·*✅✔️☑️❌📍📧📞]|\d+[.)]|[^\n:]{1,30}:)", texto):
+            novas.append(m)                 # listas, resumos de dados ("Nome: ...") e mídia: ficam como estão
             continue
         ficam = []
-        for frase in _FRASE.findall(texto):
+        for frase in _FRASE.findall(texto.replace("\n", " \n")):
             palavras = normalizar_texto(frase).split()
             if ("?" in frase or re.search(r"\d|https?://", frase)
                     or _PEDIDO_NA_RESPOSTA.search(normalizar_texto(frase))):   # retomar um pedido ("me informe o RG") é certo
