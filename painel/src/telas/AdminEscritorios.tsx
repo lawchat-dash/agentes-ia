@@ -1,7 +1,7 @@
 import fotoLawChat from "@/assets/lawchat-perfil.jpg";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, Bot, Building2, CheckCircle2, Clock, ExternalLink, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, Bot, Building2, CheckCircle2, Clock, ExternalLink, RefreshCw, Search, ShieldCheck, XCircle } from "lucide-react";
 import { enviar } from "../api";
 import { Alerta, Carregando, Modal, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
@@ -92,6 +92,60 @@ const SITUACAO_CONTA: Record<string, [string, string]> = { ativo: ["ok", "ativo"
 const WEBHOOK: Record<string, [string, string]> = { synced: ["ok", "synced"], pending: ["warn", "pending"], error: ["bad", "error"] };
 type FiltroAgente = "todos" | "habilitado" | "desativado";
 
+// --------------------------------------------------------------------------- conferência ao vivo das contas
+interface ItemConferencia { codigo: string; nome: string; situacao: "ok" | "aviso" | "erro"; detalhe: string }
+interface ContaConferida { id: string; nome: string | null; situacao: "ok" | "aviso" | "erro"; itens: ItemConferencia[] }
+interface Conferencia { contas: ContaConferida[]; login_codigo: boolean | null; conferido_em: string }
+
+const COR_SITUACAO = { ok: "var(--ok)", aviso: "var(--warn)", erro: "var(--bad)" } as const;
+const ICONE_SITUACAO = { ok: CheckCircle2, aviso: AlertTriangle, erro: XCircle } as const;
+
+/** Resultado da conferência: o login por código (geral) e, por conta, cada passo que o cliente usa. */
+function ResultadoConferencia({ dados, aoFechar, aoEntrar }: { dados: Conferencia; aoFechar: () => void; aoEntrar: (id: string) => void }) {
+  const erros = dados.contas.filter((c) => c.situacao === "erro").length;
+  const avisos = dados.contas.filter((c) => c.situacao === "aviso").length;
+  return (
+    <Modal titulo="Conferência das contas" largura={760} aoFechar={aoFechar}
+      texto={<>Conferido agora, conta por conta, do jeito que o cliente usa: conta ligada, chave, usuários com e-mail, entrada da aba Atendimento e mensagens chegando.</>}
+      rodape={<button className="btn" onClick={aoFechar}>Fechar</button>}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+        <span className={`chip ${dados.login_codigo === false ? "bad" : "ok"}`}><span className="d" />
+          Login por código: {dados.login_codigo === false ? "fora (use senha)" : dados.login_codigo ? "funcionando" : "ainda não conferido"}</span>
+        <span className={`chip ${erros ? "bad" : "ok"}`}><span className="d" />{erros} com erro</span>
+        <span className={`chip ${avisos ? "warn" : ""}`}><span className="d" />{avisos} com aviso</span>
+        <span className="chip"><span className="d" />{dados.contas.length - erros - avisos} ok</span>
+      </div>
+      <div style={{ display: "grid", gap: 10, maxHeight: "60vh", overflowY: "auto" }}>
+        {dados.contas.map((c) => {
+          const Icone = ICONE_SITUACAO[c.situacao];
+          return (
+            <div key={c.id} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "10px 12px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                <Icone size={16} style={{ color: COR_SITUACAO[c.situacao], flex: "none" }} aria-hidden />
+                <b style={{ fontSize: 14 }}>{c.nome || "Sem nome"}</b>
+                <span style={{ flex: 1 }} />
+                <button className="btn sm ghost" onClick={() => aoEntrar(c.id)}>Acessar</button>
+              </div>
+              <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 3 }}>
+                {c.itens.map((i) => {
+                  const I = ICONE_SITUACAO[i.situacao];
+                  return (
+                    <li key={i.codigo} style={{ display: "flex", gap: 7, alignItems: "baseline", fontSize: 12.5 }}>
+                      <I size={12} style={{ color: COR_SITUACAO[i.situacao], flex: "none", position: "relative", top: 1 }} aria-hidden />
+                      <span style={{ fontWeight: 600, color: "var(--ink-2)", minWidth: 150 }}>{i.nome}</span>
+                      <span className="muted">{i.detalhe}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+    </Modal>
+  );
+}
+
 export function TelaAdminEscritorios() {
   const { trocarEscritorio, trocarVisao } = useSessao();
   const navegar = useNavigate();
@@ -117,6 +171,11 @@ export function TelaAdminEscritorios() {
   const [filtro, setFiltro] = useState<FiltroAgente>("todos");
   const [habilitar, setHabilitar] = useState<Linha | null>(null);
   const [passos, setPassos] = useState<Linha | null>(null);
+  const conferir = useAcao();
+  const [conferencia, setConferencia] = useState<Conferencia | null>(null);
+  const conferirContas = () => conferir.executar(async () => {
+    setConferencia(await enviar<Conferencia>("/admin/escritorios/conferir", {}));
+  });
 
   const entrar = (id: string, para = "/") => { trocarEscritorio(id); trocarVisao("lawchat"); navegar(para); };
   // "Primeiro produto" pendente: entra na conta (o mesmo Acessar da linha) e abre a Biblioteca para ativar o agente.
@@ -165,6 +224,9 @@ export function TelaAdminEscritorios() {
           <div style={{ fontSize: 12, color: status.cor }}>{status.texto}</div>
         </div>
         <span className="sp" style={{ flex: 1 }} />
+        <button className="btn" disabled={conferir.ocupado} onClick={() => void conferirContas()}>
+          <ShieldCheck className={conferir.ocupado ? "animate-pulse" : ""} />{conferir.ocupado ? "Conferindo as contas…" : "Conferir contas"}
+        </button>
         <button className="btn" disabled={sincronizando} onClick={sincronizarTudo}>
           <RefreshCw className={sincronizando ? "animate-spin" : ""} />{sincronizando ? "Sincronizando…" : "Sincronizar com LawChat"}
         </button>
@@ -272,6 +334,8 @@ export function TelaAdminEscritorios() {
       )}
       {habilitar && <HabilitarAgente linha={habilitar} aoFechar={() => setHabilitar(null)} aoMudar={recarregar}
         aoVerPassos={() => { setPassos(habilitar); setHabilitar(null); }} aoAtivarProduto={() => ativarPrimeiro(habilitar.id)} />}
+      {conferencia && <ResultadoConferencia dados={conferencia} aoFechar={() => setConferencia(null)}
+        aoEntrar={(id) => { setConferencia(null); entrar(id); }} />}
       {passos && <PassosDaConta linha={passos} aoFechar={() => { setPassos(null); recarregar(); }} aoAtivarProduto={() => ativarPrimeiro(passos.id)} />}
     </>
   );

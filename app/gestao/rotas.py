@@ -2599,6 +2599,24 @@ async def progresso_das_contas(pedido: Request, _: Contexto = Depends(ADMIN)) ->
     return await pp.de_todos(_repo(pedido).pool)
 
 
+class ConferirContas(BaseModel):
+    ids: list[str] | None = None
+
+
+@api.post("/admin/escritorios/conferir")
+@registrado("acesso.conferencia_contas", "Equipe LawChat conferiu as contas (gera e descarta o link de entrada de cada uma)",
+            resultado=lambda _a, r: {"contas": len((r or {}).get("contas") or []),
+                                     "com_erro": sum(1 for c in (r or {}).get("contas") or [] if c["situacao"] == "erro")})
+async def conferir_contas(dados: ConferirContas, pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Superadmin › Escritórios › Conferir contas: cada cliente consegue entrar e usar o atendimento na própria conta?
+    (app/gestao/conferencia_contas.py). POST: fala com a plataforma e gera (e descarta) um link de entrada por conta."""
+    from app.gestao import conferencia_contas
+    ids = [i for i in (dados.ids or []) if re.fullmatch(r"[0-9a-fA-F-]{36}", i)] or None
+    contas = await conferencia_contas.conferir_todas(_repo(pedido), pedido.app.state.cfg.helena_url, ids)
+    from app.gestao.login_codigo import ESTADO as login
+    return {"contas": contas, "login_codigo": login["ok"], "conferido_em": datetime.now(timezone.utc).isoformat()}
+
+
 @api.get("/saude/numeros")
 async def saude_dos_numeros(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     """Selo de cada número e agente: recebendo mensagens, sem mensagens há X dias ou sem número; e o tipo do número."""
