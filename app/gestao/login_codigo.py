@@ -106,6 +106,52 @@ def _cabecalhos(cfg: dict[str, str], token: str | None = None) -> dict[str, str]
     return cab
 
 
+# A plataforma responde nos dois endereços; o firewall dela (CloudFront/AWS) às vezes barra o servidor num deles com um
+# 403 em HTML. O n8n, que roda num servidor, usa o api.wts.chat. Barrou num, tenta o outro, e lembra o que funcionou.
+_GEMEOS = {"wapi.wts.chat": "api.wts.chat", "api.wts.chat": "wapi.wts.chat"}
+_URL_BOA: dict[str, str] = {}
+
+
+def _enderecos(url: str) -> list[str]:
+    base = url.rstrip("/")
+    esquema, _, host = base.partition("://")
+    outro = _GEMEOS.get(host)
+    lista = [base] + ([f"{esquema}://{outro}"] if outro else [])
+    preferido = _URL_BOA.get(base)
+    return [preferido] + [u for u in lista if u != preferido] if preferido in lista else lista
+
+
+def _barrado(resposta: httpx.Response) -> bool:
+    """403/401/429 que não veio da API (página HTML do firewall), não um "não" da plataforma."""
+    tipo = resposta.headers.get("content-type", "")
+    return resposta.status_code in (401, 403, 429) and "json" not in tipo
+
+
+async def _post(http: httpx.AsyncClient, cfg: dict[str, str], caminho: str, corpo: dict[str, Any],
+                token: str | None = None) -> httpx.Response:
+    """POST na plataforma, com o endereço gêmeo de reserva. Atualiza cfg["url"] com o endereço que respondeu."""
+    ultimo_erro: httpx.HTTPError | None = None
+    resposta: httpx.Response | None = None
+    original = cfg["url"]
+    for url in _enderecos(original):
+        try:
+            resposta = await http.post(f"{url}{caminho}", headers=_cabecalhos(cfg, token), content=json.dumps(corpo).encode())
+        except httpx.HTTPError as erro:
+            ultimo_erro = erro
+            log.warning("login por código: %s sem resposta (%s) em %s", caminho.rsplit("/", 1)[-1], type(erro).__name__, url)
+            continue
+        if _barrado(resposta):
+            log.warning("login por código: %s barrado HTTP %s (%s) em %s", caminho.rsplit("/", 1)[-1],
+                        resposta.status_code, resposta.headers.get("content-type", "-"), url)
+            continue
+        cfg["url"] = url
+        _URL_BOA[original] = url
+        return resposta
+    if resposta is not None:
+        return resposta
+    raise ultimo_erro or httpx.ConnectError("sem endereço")
+
+
 def _cliente() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=TIMEOUT_S, transport=TRANSPORTE) if TRANSPORTE else httpx.AsyncClient(timeout=TIMEOUT_S)
 
@@ -233,8 +279,7 @@ async def pedir_codigo(dados: Pedido, pedido: Request) -> dict[str, Any]:
              "partnerId": cfg["parceiro"]}
     try:
         async with _cliente() as http:
-            resposta = await http.post(f"{cfg['url']}/auth/v2/login/send-otp", headers=_cabecalhos(cfg),
-                                       content=json.dumps(corpo).encode())
+            resposta = await _post(http, cfg, "/auth/v2/login/send-otp", corpo)
     except httpx.HTTPError as erro:
         log.warning("login por código: send-otp sem resposta (%s) em %s", type(erro).__name__, cfg["url"])
         raise HTTPException(503, FORA_DO_AR) from None
@@ -286,12 +331,13 @@ async def confirmar_codigo(dados: Confirmar, pedido: Request, resposta: Response
              "password": codigo}
     async with _cliente() as http:
         try:
-            r = await http.post(f"{cfg['url']}/auth/v2/login/authenticate", headers=_cabecalhos(cfg),
-                                content=json.dumps(corpo).encode())
+            r = await _post(http, cfg, "/auth/v2/login/authenticate", corpo)
         except httpx.HTTPError as erro:
             log.warning("login por código: authenticate sem resposta (%s)", type(erro).__name__)
             raise HTTPException(503, FORA_DO_AR) from None
         del corpo, codigo
+        if _barrado(r):
+            raise HTTPException(503, FORA_DO_AR)
         if r.status_code in (400, 401, 403, 404, 422):
             _anotar_falha_login(chaves)
             raise HTTPException(401, CODIGO_ERRADO)

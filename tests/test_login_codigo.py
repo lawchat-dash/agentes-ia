@@ -283,3 +283,29 @@ async def test_sem_escritorio_403_e_reserva_pelas_contas(ambiente, plataforma):
     plataforma.fora_do_ar = True
     r = await cliente.post("/api/entrar/codigo/confirmar", json={"email": email, "codigo": CODIGO})
     assert r.status_code == 503
+
+
+async def test_firewall_barra_um_endereco_e_usa_o_gemeo(monkeypatch):
+    """Produção: o wapi.wts.chat devolveu 403 em HTML (firewall) ao servidor; o api.wts.chat (o do n8n) responde."""
+    hosts = []
+
+    def plataforma(p: httpx.Request) -> httpx.Response:
+        hosts.append(p.url.host)
+        if p.url.host == "wapi.wts.chat":
+            return httpx.Response(403, text="<html>403 Forbidden</html>", headers={"content-type": "text/html"})
+        return httpx.Response(200, json={"ok": True})
+
+    login_codigo._URL_BOA.clear()
+    cfg = {"url": "https://wapi.wts.chat", "parceiro": "p", "origem": "https://x.wts.chat"}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(plataforma)) as http:
+        r = await login_codigo._post(http, cfg, "/auth/v2/login/send-otp", {"a": 1})
+        assert r.status_code == 200 and cfg["url"] == "https://api.wts.chat" and hosts == ["wapi.wts.chat", "api.wts.chat"]
+        # Da próxima vez já começa pelo que funcionou.
+        hosts.clear()
+        cfg2 = {"url": "https://wapi.wts.chat", "parceiro": "p", "origem": "https://x.wts.chat"}
+        await login_codigo._post(http, cfg2, "/auth/v2/login/send-otp", {"a": 1})
+        assert hosts == ["api.wts.chat"]
+    # Recusa de verdade da API (JSON) não troca de endereço.
+    assert not login_codigo._barrado(httpx.Response(403, json={"key": "X"}))
+    assert login_codigo._enderecos("https://outra.exemplo.test") == ["https://outra.exemplo.test"]
+    login_codigo._URL_BOA.clear()
