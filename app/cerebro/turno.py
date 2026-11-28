@@ -644,6 +644,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if (saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) and destino in ("closer", "contratos", "assinatura")
                 and _familia(produto) == "auxilio_acidente"):
             guardas.append(_Guarda("crianca_no_auxilio", ORIENTACAO_CRIANCA))
+        if (not destino and etapa != "desqualificado" and "desqualificado" in destinos
+                and any(_ANUNCIA_QUE_NAO_SEGUE.search(normalizar_texto(m["texto"])) for m in mensagens if m["tipo"] == "texto")):
+            # Teste com a IA real (28/11): explicou que não dá para seguir e ficou no SDR; na resposta seguinte passou e
+            # explicou tudo de novo.
+            guardas.append(_Guarda("anunciou_sem_passar",
+                                   "Você disse ao lead que não dá para seguir com o pedido, mas não passou para o "
+                                   "encerramento. Se o motivo está claro (o lead disse com as palavras dele), marque "
+                                   "transferir_para = \"desqualificado\" nesta resposta, com a explicação do motivo. Se "
+                                   "ainda precisa confirmar, não diga que não dá para seguir: só confirme, com uma "
+                                   "pergunta curta de sim ou não."))
         if destino == "desqualificado" and not _explicou_o_motivo(
                 [m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis):
             # Pedido do dono (28/11): ao desqualificar, a IA explica o porquê. Teste com a IA real: só a frase de
@@ -1107,6 +1117,11 @@ def _sem_eco_de_confirmacao(saida: Saida, mensagens: list[dict[str, Any]], siste
                                  "A IA ia confirmar com \"..., certo?\" algo que o lead disse e fazer outra pergunta "
                                  "no mesmo turno; a confirmação saiu.", trecho=" | ".join(f for _, f in ecos)[:300]))
     return saida_msgs
+
+
+_ANUNCIA_QUE_NAO_SEGUE = re.compile(r"\b(?:nao (?:vamos|vou|podemos|consigo|conseguimos|e possivel) (?:conseguir )?"
+                                    r"(?:seguir|prosseguir|continuar|dar (?:andamento|continuidade))|"
+                                    r"nao (?:tem|teria|tinha) direito|nao (?:se )?enquadra)\b")
 
 
 def _explicou_o_motivo(textos: list[str], papeis: dict[str, Any]) -> bool:
