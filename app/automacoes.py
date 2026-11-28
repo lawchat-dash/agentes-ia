@@ -185,15 +185,23 @@ def aviso_repetido(gatilho: str, gatilhos: list[str], avisos: set[str] | frozens
 # CRM automático: agente sem regras próprias numa conta com o painel de colunas fixas (onboarding, "etapas_por_tipo").
 # Cada papel do agente vai para a coluna do seu tipo, com a etiqueta do tipo e uma nota da troca no atendimento.
 PAPEL_PARA_TIPO = {
-    "sdr": "SDR", "periododegraca": "SDR", "periodo_de_graca": "SDR",
+    "sdr": "SDR", "periododegraca": "SDR", "periodo_de_graca": "SDR", "periodo_graca": "SDR",
     "closer": "COMERCIAL", "comercial": "COMERCIAL",
     "contratos": "CONTRATO", "contrato": "CONTRATO", "coleta_dados": "CONTRATO",
     "assinatura": "AGUARDANDO_ASSINATURA", "acompanhamento_assinatura": "AGUARDANDO_ASSINATURA",
     "contrato_assinado": "CONTRATO_ASSINADO", "desqualificado": "DESQUALIFICADO",
 }
 # Nome do papel na nota da troca quando o agente não gravou um (o mesmo de app/cerebro/catalogo.NOMES).
-_NOME_DO_PAPEL = {"sdr": "SDR", "periododegraca": "Período de Graça", "closer": "Closer", "contratos": "Contratos",
-                  "assinatura": "Assinatura", "desqualificado": "Desqualificado", "contrato_assinado": "Contrato assinado"}
+_NOME_DO_PAPEL = {"sdr": "SDR", "periododegraca": "Período de Graça", "periodo_de_graca": "Período de Graça",
+                  "periodo_graca": "Período de Graça",
+                  "closer": "Closer", "comercial": "Closer", "contratos": "Contratos", "contrato": "Contratos",
+                  "coleta_dados": "Contratos", "assinatura": "Assinatura", "acompanhamento_assinatura": "Assinatura",
+                  "desqualificado": "Desqualificado", "contrato_assinado": "Contrato assinado"}
+
+
+def _nome_legivel(papel: str) -> str:
+    """Nunca o código cru na nota ("coleta_dados"): o nome conhecido ou o código escrito como palavra."""
+    return _NOME_DO_PAPEL.get(papel) or papel.replace("_", " ").strip().capitalize()
 ETIQUETA_DO_TIPO = {
     "SDR": ETIQUETA_SDR, "COMERCIAL": "🛒 Comercial", "CONTRATO": "📄 Contrato em Elaboração",
     "AGUARDANDO_ASSINATURA": "✍️ Etapa de Assinatura", "CONTRATO_ASSINADO": "✅ Contrato Assinado",
@@ -238,7 +246,7 @@ def regras_automaticas(config_agente: dict[str, Any], config_crm: dict[str, Any]
         if not tipo:
             continue
         etiqueta = ETIQUETA_DO_TIPO[tipo]
-        nome = str((papeis_cfg.get(papel) or {}).get("nome") or _NOME_DO_PAPEL.get(papel) or papel).split("—")[0].strip()
+        nome = str((papeis_cfg.get(papel) or {}).get("nome") or _nome_legivel(papel)).split("—")[0].strip()
         regra: dict[str, Any] = {"coluna_crm": por_tipo.get(tipo), "adicionar_etiquetas": [etiqueta],
                                  "remover_etiquetas": [e for e in todas if e != etiqueta],
                                  "nota": f"🔄 Lead passou para o agente {nome}.", "nota_sempre": True}

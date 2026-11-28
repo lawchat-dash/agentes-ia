@@ -71,3 +71,12 @@ def test_instrucao_so_superadmin(usuario, visao):
     with pytest.raises(HTTPException) as erro:
         asyncio.run(rotas.alterar_etapa("ag", "sdr", rotas.AlterarEtapa(instrucao="x"), None, ctx))  # type: ignore[arg-type]
     assert erro.value.status_code == 403 and "equipe LawChat" in erro.value.detail
+
+
+def test_nota_nunca_mostra_codigo_cru():
+    """Agente do produto embutido (etapas coleta_dados, periodo_graca): a nota diz o nome, nunca o código."""
+    regras = automacoes.regras_automaticas({}, CRM)
+    notas = {g: r.get("nota", "") for g, r in regras.items()}
+    assert "_" not in "".join(notas.values())
+    assert notas["etapa:coleta_dados"] == "🔄 Lead passou para o agente Contratos."
+    assert notas["etapa:periodo_graca"] == "🔄 Lead passou para o agente Período de Graça."
