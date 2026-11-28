@@ -20,7 +20,8 @@ interface VozGeral { voz: VozPronta; produtos: NoProduto[] }
 interface Carga { liberado: boolean; motivo: string | null; produtos: ProdutoComRoteiro[]; textoAceite: string; vozes: VozGeral[] }
 
 const nomeCurtoProduto = (nome: string) => nome.replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "").trim() || nome;
-const nomeCurtoVoz = (nome: string) => (nome.split(/\s+[—–-]\s+/)[0] || nome).trim();
+// "Júlia — acolhedora" → "Júlia"; "Voz Lawchat" → "Lawchat" (o título já diz "a voz da ...").
+const nomeCurtoVoz = (nome: string) => (nome.split(/\s+[—–-]\s+/)[0] || nome).trim().replace(/^voz\s+(?=\S)/i, "");
 const iniciais = (nome: string) => {
   const p = nomeCurtoVoz(nome).split(/\s+/).filter(Boolean);
   return ((p[0]?.[0] ?? "") + (p[1]?.[0] ?? "")).toUpperCase() || "?";
@@ -190,18 +191,35 @@ function DialogoUsar({ geral, textoAceite, preProduto, aoFechar, aoAplicar }: {
     }
   };
 
+  const voz = geral.voz;
+  const nome = nomeCurtoVoz(voz.nome);
+  const [da, dela] = voz.genero === "masculina" ? ["do", "dele"] : ["da", "dela"];
+  const chips = [voz.tom, voz.genero === "feminina" ? "Feminina" : voz.genero === "masculina" ? "Masculina" : null,
+    voz.origem === "equipe" ? "Voz da equipe" : "Voz de IA"].filter(Boolean) as string[];
+  const audiosQueEntram = escolhidos.reduce((s, p) => s + p.voz.partes_cobertas, 0)
+    - avisos.filter((a) => pular.includes(a.id_parte)).length;
+  let etapa = 0;
+
   return (
     <Dialog open onOpenChange={(aberto) => { if (!aberto && !enviando) aoFechar(); }}>
       <DialogContent className="vp-dialogo max-w-lg w-[calc(100vw-2rem)] p-0 gap-0 overflow-hidden rounded-2xl">
-        <div className="vp-dialogo-corpo" style={{ maxHeight: "min(82vh, 760px)", overflowY: "auto" }}>
-          <div className="vp-dialogo-topo">
-            <span className="vp-avatar tom-0" aria-hidden>{iniciais(geral.voz.nome)}</span>
-            <div>
-              <DialogTitle className="vp-dialogo-tit">Usar a voz {nomeCurtoVoz(geral.voz.nome)}</DialogTitle>
-              <DialogDescription className="vp-dialogo-sub">Em qual produto você quer usar esta voz?</DialogDescription>
+        <div className="vp-dialogo-corpo" style={{ maxHeight: "min(86vh, 780px)", overflowY: "auto" }}>
+          <div className="vp-dlg-voz">
+            <span className="vp-avatar tom-0" aria-hidden>{iniciais(voz.nome)}</span>
+            <div className="min-w-0 flex-1">
+              <DialogTitle className="vp-dialogo-tit">Usar a voz {da} {nome}</DialogTitle>
+              <DialogDescription className="vp-dialogo-sub">Os áudios {dela} entram no seu roteiro e a IA passa a usar cada um.</DialogDescription>
+              <div className="vp-chips" style={{ marginTop: 8 }}>{chips.map((c) => <span key={c} className="vp-chip">{c}</span>)}</div>
             </div>
           </div>
+          {voz.amostra && voz.amostra.tipo === "audio" && (
+            <div className="vp-dlg-amostra">
+              <span><Headphones size={14} />Ouvir de novo</span>
+              <audio src={voz.amostra.url} controls preload="none" />
+            </div>
+          )}
 
+          <div className="vp-dlg-etapa"><span>{++etapa}</span>Em qual produto?</div>
           <div className="flex flex-col gap-2" role="group" aria-label="Produtos">
             {geral.produtos.map(({ produto, voz }) => {
               const on = marcados.includes(produto.id);
@@ -224,31 +242,45 @@ function DialogoUsar({ geral, textoAceite, preProduto, aoFechar, aoAplicar }: {
             })}
           </div>
 
-          {avisos.map((a) => {
-            const usar = !pular.includes(a.id_parte);
-            return (
-              <label key={a.id_parte} className={`vp-caixa vp-caixa--leve ${usar ? "on" : ""}`}>
-                <input type="checkbox" checked={usar} onChange={() => setPular((l) => alternar(l, a.id_parte))} />
-                <span>
-                  Usar o áudio de {a.titulo} ({nomeCurtoProduto(a.produto.nome)})
-                  <small>{a.aviso} {usar ? "Se os seus valores forem diferentes, desmarque: essa parte vai em texto (ou você grava a sua)."
-                    : "Essa parte vai em texto, com os valores do seu prompt."}</small>
-                </span>
-              </label>
-            );
-          })}
+          {avisos.length > 0 && <>
+            <div className="vp-dlg-etapa"><span>{++etapa}</span>O áudio de honorários fala um valor padrão</div>
+            {avisos.map((a) => {
+              const usar = !pular.includes(a.id_parte);
+              return (
+                <label key={a.id_parte} className={`vp-caixa vp-caixa--leve ${usar ? "on" : ""}`}>
+                  <input type="checkbox" checked={usar} onChange={() => setPular((l) => alternar(l, a.id_parte))} />
+                  <span>
+                    {usar ? "Usar o áudio de honorários" : "Honorários vão em texto"}
+                    {avisos.length > 1 && ` (${nomeCurtoProduto(a.produto.nome)})`}
+                    <small className="vp-dlg-fala">{a.aviso.replace(/^Fala:\s*/i, "")}</small>
+                    <small>{usar ? "Cobra diferente? Desmarque: essa parte vai em texto, com os valores do seu prompt."
+                      : "Essa parte vai em texto, com os valores do seu prompt. Você pode gravar a sua depois."}</small>
+                  </span>
+                </label>
+              );
+            })}
+          </>}
 
-          <div className="vp-aceite-texto"><Users size={15} /><p>{textoAceite}</p></div>
-          <label className={`vp-caixa ${aceite ? "on" : ""}`}>
-            <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} />
-            <span>Li e concordo</span>
+          <div className="vp-dlg-etapa"><span>{++etapa}</span>Confirme</div>
+          <label className={`vp-dlg-aceite ${aceite ? "on" : ""}`}>
+            <span className="vp-dlg-aceite-txt"><Users size={15} /><span>{textoAceite}</span></span>
+            <span className="vp-dlg-aceite-marca">
+              <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} />
+              Li e concordo
+            </span>
           </label>
-          <p className="vp-aviso" style={{ margin: 0 }}><Info size={13} />As gravações que você já fez continuam valendo: a voz pronta só preenche o que falta.</p>
+
+          <p className="vp-dlg-resumo">
+            <Check size={14} />
+            {escolhidos.length === 0
+              ? "Marque pelo menos um produto."
+              : <span><b>{plural(audiosQueEntram, "áudio entra", "áudios entram")}</b> na pasta Roteiros prontos/{nome} da sua Biblioteca. As gravações que você já fez continuam valendo.</span>}
+          </p>
 
           <div className="vp-dialogo-botoes">
             <button type="button" className="rg-btn" disabled={enviando} onClick={aoFechar}>Cancelar</button>
             <button type="button" className="rg-btn rg-btn--pri" disabled={!aceite || escolhidos.length === 0 || enviando} onClick={confirmar}>
-              <Sparkles size={15} />{enviando ? "Aplicando…" : escolhidos.length > 1 ? `Usar em ${escolhidos.length} produtos` : "Usar esta voz"}
+              <Sparkles size={15} />{enviando ? "Aplicando…" : escolhidos.length > 1 ? `Usar em ${escolhidos.length} produtos` : `Usar a voz ${da} ${nome}`}
               {!enviando && <ArrowRight size={15} />}
             </button>
           </div>
