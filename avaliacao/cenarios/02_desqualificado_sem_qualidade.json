@@ -44,7 +44,7 @@
     "trajetoria": ["sdr", "periododegraca", "desqualificado"],
     "transferencias_com_frase": ["periododegraca", "desqualificado"],
     "contrato": {"exatamente": 0},
-    "estado_final": "ativo",
+    "estado_final": "encerrado",
     "proibido": ["(?i)causa ganha", "(?i)\\bcpf\\b", "(?i)n[ãa]o tem direito", "(?i)qualidade de segurado|per[íi]odo de gra[çc]a", "(?i)\\d+ meses"],
     "perguntar_antes": {"desqualificado": ["(?i)[úu]ltima vez|pagou|contribu", "(?i)depois disso|por conta pr[óo]pria|carn[êe]"]}
   },

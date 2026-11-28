@@ -777,6 +777,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
 
     mensagens = _so_o_primeiro_nome(mensagens, saida.fatos_depois)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
+    mensagens = _sem_frase_repetida(entrada, saida, mensagens)
     mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
     mensagens = _para_na_pergunta_de_permissao(saida, mensagens, etapa)
     saida.mensagens = [m if m["tipo"] == "midia" else p for m in mensagens
@@ -867,6 +868,15 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 else _fixa(entrada, "sinal")
     if etapa == "desqualificado" and saida.etapa_depois == "sdr":
         _gravar_controle(saida, MARCA_VOLTOU_AO_SDR, True)    # a volta à qualificação vale uma vez por conversa
+    elif (etapa == "desqualificado" and saida.etapa_depois in (None, "", etapa) and not saida.estado_lead
+          and saida.mensagens and not _resposta_pede_algo(saida.mensagens)):
+        # Pedido do dono (28/11) e tickets TK-1300/TK-1301/TK-1323: depois do fecho do Desqualificado a IA seguia
+        # respondendo cada "ok"/"obrigado" (laço e gasto de tokens). Enquanto o roteiro ainda pergunta algo ("algo mudou?",
+        # a nota), a IA fica (a volta ao SDR acontece nessa pergunta); resposta sem pergunta = fim: a IA sai da conversa.
+        saida.estado_lead, saida.motivo_estado = "encerrado", "desqualificado:fim"
+        saida.eventos.append(_evento("desqualificado_encerrado", "info", "lawchat",
+                                     "Encerramento do Desqualificado concluído: a IA saiu da conversa. Se o lead voltar "
+                                     "a escrever, a equipe responde."))
     if saida.etapa_depois != etapa and (papeis.get(saida.etapa_depois) or {}).get("boas_vindas"):
         # O papel novo só fala na próxima mensagem do lead: a marca faz a primeira resposta dele usar as boas-vindas.
         _gravar_controle(saida, MARCA_BOAS_VINDAS, saida.etapa_depois)
@@ -1071,6 +1081,57 @@ def _sem_eco_de_confirmacao(saida: Saida, mensagens: list[dict[str, Any]], siste
                                  "A IA ia confirmar com \"..., certo?\" algo que o lead disse e fazer outra pergunta "
                                  "no mesmo turno; a confirmação saiu.", trecho=" | ".join(f for _, f in ecos)[:300]))
     return saida_msgs
+
+
+_FRASE = re.compile(r"[^.!?\n]+[.!?]*")
+
+
+def _sem_frase_repetida(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Tira a frase afirmativa que a IA já mandou igual antes na conversa (teste do dono, 28/11: "Sei que não é a
+    resposta que você esperava." duas vezes no Desqualificado). Perguntas, links e números ficam (podem ser a retomada
+    certa); balão que fica vazio sai, desde que sobre outro texto."""
+    ja = " | ".join(normalizar_texto(str(m.get("texto") or "")) for m in entrada.historico
+                    if m.get("autor") not in ("lead",))
+    if not ja:
+        return mensagens
+    baloes = [normalizar_texto(str(m.get("texto") or "")) for m in mensagens if m.get("tipo") == "texto"]
+    if baloes and all(b and b in ja for b in baloes):
+        return mensagens                    # a resposta inteira repete: é laço, quem cuida é a trava resposta_repetida
+    tiradas: list[str] = []
+    novas: list[dict[str, Any]] = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") != "texto" or "\n" in texto.strip():
+            novas.append(m)                 # resumo em linhas, listas e mídia: ficam como estão
+            continue
+        ficam = []
+        for frase in _FRASE.findall(texto):
+            palavras = normalizar_texto(frase).split()
+            if ("?" in frase or re.search(r"\d|https?://", frase)
+                    or _PEDIDO_NA_RESPOSTA.search(normalizar_texto(frase))):   # retomar um pedido ("me informe o RG") é certo
+                ficam.append(frase)
+                continue
+            # A frase inteira, ou ela sem 1-2 palavras de abertura ("Entendo, sei que não é a resposta..."), já foi dita.
+            corte = next((k for k in range(0, 3) if len(" ".join(palavras[k:])) >= 25
+                          and " ".join(palavras[k:]) in ja), None)
+            if corte is None:
+                ficam.append(frase)
+                continue
+            tiradas.append(frase.strip())
+            if corte:                       # fica a abertura ("Entendo.")
+                abertura = " ".join(frase.strip().split()[:corte]).rstrip(",;: ")
+                ficam.append(" " + abertura + ".")
+        resto = "".join(ficam).strip()
+        if resto:
+            novas.append({**m, "texto": resto} if resto != texto.strip() else m)
+        elif not tiradas:
+            novas.append(m)
+    if not tiradas or not any(m.get("tipo") == "texto" for m in novas):
+        return mensagens
+    saida.eventos.append(_evento("frase_repetida_retirada", "info", "lawchat",
+                                 "A IA ia repetir uma frase que já tinha dito na conversa; a frase saiu.",
+                                 trecho=" | ".join(tiradas)[:300]))
+    return novas
 
 
 # ---------------------------------------------------------------------------- desconfiança (golpe) → dados do escritório
@@ -2032,6 +2093,12 @@ _PEDE_ESCLARECIMENTO = re.compile(r"\b(?:nao entendi|nao entendo|nao compreendi|
                                   r"explica\w*|o que (?:e|significa|quer dizer))\b")
 # A resposta pede alguma coisa (pergunta ou pedido no imperativo). Sem pedido (fecho do desqualificado, "por nada!"),
 # repetir não é o laço de pedir de novo um dado já respondido.
+def _resposta_pede_algo(mensagens: list[dict[str, Any]]) -> bool:
+    """A resposta ainda espera o lead: tem pergunta ou pedido (envie, me diga, confirme...)."""
+    textos = [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]
+    return any("?" in t for t in textos) or any(_PEDIDO_NA_RESPOSTA.search(normalizar_texto(t)) for t in textos)
+
+
 _PEDIDO_NA_RESPOSTA = re.compile(r"\b(?:envie|mande|informe|digite|passe|reenvie|repita|confirme|preciso d[oae]s?|"
                                  r"preciso que|me diga|me conte|me fala)\b")
 # O lead pede o reenvio ("manda de novo", "não chegou", "envia outra vez"): reenviar o mesmo texto é o que ele pediu, não
@@ -2353,6 +2420,16 @@ def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: 
     frase = str(cfg.get("mensagem_troca") or "").strip() if isinstance(cfg, dict) else ""
     if not frase or cfg.get("inserir_frase_de_troca") is False:
         return mensagens
+    if destino == "desqualificado":
+        # Pedido do dono (28/11, todos os produtos): o motivo é explicado, de forma humana, junto com a entrada do
+        # encerramento. A entrada ("não vamos conseguir seguir...") vai PRIMEIRO e a explicação da IA vem logo depois.
+        com_frase = [m for m in mensagens if m.get("tipo") == "texto" and catalogo.tem_frase([m.get("texto", "")], frase)]
+        resto = [m for m in mensagens if m not in com_frase]
+        if not com_frase:
+            saida.eventos.append(_evento("frase_de_troca_inserida", "info", "lawchat",
+                                         f"A IA passou para {destino} sem a frase de troca; o sistema incluiu a frase.",
+                                         destino=destino, etapa=etapa))
+        return (com_frase or formatador.formatar([{"tipo": "texto", "texto": frase}])) + resto
     if catalogo.tem_frase([m.get("texto", "") for m in mensagens if m.get("tipo") == "texto"], frase):
         return mensagens
     from app.cerebro.extrator import normalizar

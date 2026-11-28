@@ -121,7 +121,7 @@ async def test_muitas_objecoes_no_catalogo_pede_tres_ou_mais():
 async def test_papel_sem_notificacao_ignora_o_sinal():
     modelo = ModeloFalso({"extrator": extrai(sinais_=["quer_audio"]), "etapa": resposta("Obrigado pelo contato.")})
     saida = await turno.processar(modelo, entrada(["manda um áudio"], etapa="desqualificado"))
-    assert saida.sinais == [] and saida.estado_lead is None
+    assert saida.sinais == [] and saida.motivo_estado == "desqualificado:fim"   # o sinal não pausou; o fecho encerrou
     assert "notificacao" not in modelo.pedidos[1]["esquema"]["properties"]
 
 

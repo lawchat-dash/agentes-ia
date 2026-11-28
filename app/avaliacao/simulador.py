@@ -176,6 +176,8 @@ def _parada(rodada: Rodada, conversa: Conversa, cen: Cenario) -> str | None:
         return "cassete_falta"
     if any(f.codigo == "desvio" for f in rodada.falhas):
         return "desvio"
+    if rodada.estado_depois == "encerrado" and rodada.etapa_depois == "desqualificado":
+        return "desqualificado"             # fecho do Desqualificado concluído: a IA sai sozinha (28/11)
     if rodada.estado_depois in ("pausado", "encerrado"):
         return "contrato_assinado" if rodada.etapa_depois == "contrato_assinado" else f"lead_{rodada.estado_depois}"
     if rodada.etapa_depois == "contrato_assinado":

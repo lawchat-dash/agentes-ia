@@ -833,8 +833,11 @@ REGRA_DESQUALIFICAR = """Desqualificação
   se continuar sem saber, siga o caminho do roteiro para quem não sabe.
 - Motivo dito com clareza (ex.: "sou aposentado"): passe na mesma resposta, sem confirmar. O resumo com a confirmação
   é feito na etapa seguinte, e o lead pode corrigir lá.
-- Nesta resposta não explique o motivo nem diga "você não tem direito": a mensagem de entrada do destino já diz o
-  necessário."""
+- Na resposta que desqualifica, explique o motivo em 1 ou 2 frases simples e acolhedoras, com as palavras do caso dele
+  (ex.: "Como seu filho tinha 8 anos e ainda não trabalhava, ele não estava coberto pelo INSS, e esse benefício é para
+  quem trabalhava e contribuía na época."). Se ele perguntou algo, essa explicação é a resposta. O sistema manda antes
+  a mensagem de entrada do encerramento: não a repita, não faça pergunta nesta resposta, não diga "você não tem direito
+  a nada" e não prometa outro benefício."""
 
 REGRA_CALCULADORA = """Datas e contas
 - As contas de datas são do sistema e vêm prontas nos FATOS DO SISTEMA. Nunca calcule, estime nem mostre conta,
@@ -888,7 +891,14 @@ REGRA_ENCERRAMENTO = """Encerramento
   que o lead tenha agradecido ou se despedido.
 - Se o lead disser que algo mudou e o roteiro mandar voltar à qualificação, volte uma vez só. Se já voltou antes,
   agradeça, diga que a informação ficou registrada para a equipe e siga o encerramento.
-- Depois do fecho, se o lead voltar a falar, responda com uma frase cordial, sem repetir mensagens, links ou mídias."""
+- Depois do fecho, se o lead voltar a falar, responda com uma frase cordial, sem repetir mensagens, links ou mídias.
+- Fale como uma pessoa, não como formulário (teste do dono, 28/11): se o lead perguntou algo ("tenho direito a alguma
+  coisa?"), responda primeiro, com cuidado; com um motivo só, diga o resumo numa frase corrida ("Como você já é
+  aposentado, o auxílio-acidente não pode ser pago junto com a aposentadoria"), sem "Resumo do que entendi:" e sem
+  lista; a frase de acolhimento ("sei que não é a resposta que você esperava") aparece uma vez só na conversa.
+- O motivo sempre é explicado de um jeito que a pessoa entenda o porquê (o que o benefício exige e o que faltou no
+  caso dela). Se ele já foi explicado na passagem (veja a CONVERSA ATÉ AQUI), não repita a explicação inteira: retome
+  em poucas palavras e siga o roteiro."""
 
 # Regras de cada papel do funil (além das que valem por ferramenta ou destino).
 REGRAS_DO_PAPEL = {"contratos": REGRA_COLETA, "assinatura": REGRA_ASSINATURA, "desqualificado": REGRA_ENCERRAMENTO}

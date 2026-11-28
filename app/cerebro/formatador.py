@@ -69,6 +69,10 @@ def tem_conteudo(texto: str) -> bool:
 
 
 def limpar(texto: str) -> str:
+    # Quebra de linha escrita como texto ("\n", "\\n") que veio copiada do prompt (Desqualificado do Salário-Maternidade
+    # v2, 28/11) vira quebra de verdade; barra solta no fim da linha some. O lead nunca recebe "\n".
+    texto = re.sub(r"\\+n(?=[\s\\\"“'A-ZÁÉÍÓÚÂÊÔÃÕÇ>*\-•]|$)", "\n", texto)
+    texto = re.sub(r"[ \t]*\\+[ \t]*(?=\n|$)", "", texto)
     texto = tirar_sobras_de_sistema(tirar_chips(texto))
     texto = re.sub(r"\*\*(.+?)\*\*", r"\1", texto)            # negrito de Markdown
     texto = re.sub(r"^#{1,6}\s*", "", texto, flags=re.MULTILINE)  # títulos

@@ -170,7 +170,9 @@ async def test_fecho_do_desqualificado_repetido_nao_pausa():
     historico = [{"autor": "lead", "texto": "mas eu tenho direito sim"}, {"autor": "você", "texto": fecho}]
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [resposta(fecho), resposta(fecho)]})
     saida = await turno.processar(modelo, entrada(["mas eu tenho direito sim"], etapa="desqualificado", historico=historico))
-    assert saida.estado_lead is None and saida.mensagens[0]["texto"].startswith("Entendo")
+    # Não pausa por laço: o fecho sem pergunta encerra a IA (desqualificado:fim, pedido do dono de 28/11).
+    assert (saida.estado_lead, saida.motivo_estado) == ("encerrado", "desqualificado:fim")
+    assert saida.mensagens[0]["texto"].startswith("Entendo")
 
 
 async def test_cortesia_repetida_na_assinatura_nao_pausa():

@@ -105,3 +105,31 @@ def test_acidente_de_crianca():
     assert not turno._acidente_de_crianca(["eu tinha 25 anos quando bati de moto"])
     assert not turno._acidente_de_crianca(["faz 7 anos que aconteceu"])
     assert not turno._acidente_de_crianca(["eu tinha 15 anos e trabalhava de aprendiz"])
+
+
+def test_frase_repetida_sai_e_desqualificado_encerra():
+    from app.cerebro.turno import Entrada
+    hist = [{"autor": "você", "texto": "Analisei com atenção o que você me contou. Sei que não é a resposta que você esperava."},
+            {"autor": "lead", "texto": "não"}]
+    saida = turno.Saida()
+    msgs = [{"tipo": "texto", "texto": "Entendo, sei que não é a resposta que você esperava."},
+            {"tipo": "texto", "texto": "Antes de encerrar, pode me avaliar com uma nota de 1 a 5 sobre o atendimento?"}]
+    novas = turno._sem_frase_repetida(Entrada("e", "a", "desqualificado", ["não"], historico=hist), saida, msgs)
+    assert [m["texto"] for m in novas] == ["Entendo.", msgs[1]["texto"]]
+    assert turno._resposta_pede_algo(msgs)
+    assert not turno._resposta_pede_algo([{"tipo": "texto", "texto": "Obrigada pela nota! Fico à disposição."}])
+
+
+def test_barra_n_escrita_vira_quebra_de_linha():
+    from app.cerebro import formatador
+    bs = chr(92)
+    saida = formatador.limpar("Me confirma se é isso mesmo?" + bs * 2 + "n" + bs * 2 + "nResumo do que entendi:")
+    assert bs not in saida and "Resumo do que entendi:" in saida
+    assert formatador.limpar("estrelas!" + bs) == "estrelas!"
+
+
+def test_desqualificado_entrada_primeiro_e_explicacao_depois():
+    papeis = {"desqualificado": {"mensagem_troca": "Analisei com atenção o que você me contou e não vamos conseguir seguir."}}
+    msgs = [{"tipo": "texto", "texto": "Como seu filho tinha 8 anos e não trabalhava, ele não estava coberto pelo INSS."}]
+    novas = turno._com_frase_de_troca(turno.Saida(), msgs, "desqualificado", papeis, "sdr")
+    assert novas[0]["texto"].startswith("Analisei com atenção") and novas[-1]["texto"].startswith("Como seu filho")
