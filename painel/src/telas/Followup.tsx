@@ -4,10 +4,11 @@
 import { Fragment, useMemo, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BarChart3, ChevronDown, ChevronRight, History, LayoutGrid, Repeat, Search, Send, Settings2 } from "lucide-react";
+import { BarChart3, ChevronDown, ChevronRight, History, LayoutGrid, Repeat, Search, Settings2 } from "lucide-react";
 import { api, enviar, formatarTelefone, quando } from "../api";
 import { Alerta, Cabecalho, Carregando, Interruptor, Painel, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
+import { IconeProduto, type ProdutoVisual } from "../componentes/IconeProduto";
 import "../estilo-automacao.css";
 
 // --------------------------------------------------------------------------- tipos
@@ -15,6 +16,7 @@ export interface AgenteFu {
   id: string; nome: string; situacao: string; modo: string; numero_canal: string | null; tipo_canal: string | null;
   followup: { ligado: boolean; configurado: boolean; passos: number[]; etapas: string[] };
   pendentes: number; enviados: number; respondidos: number; falhas: number; ultimo_envio: string | null;
+  produto_visual?: ProdutoVisual | null;
 }
 interface Visao { agentes: AgenteFu[]; dias: number; totais: { agentes: number; ligados: number; desligados: number; pendentes: number; pontos: number } }
 interface ItemHistorico {
@@ -130,7 +132,7 @@ function ListaAgentes({ visao, erro, aoMudar }: { visao: Visao | null; erro: str
               <div key={a.id} className="au-cartao" style={{ "--au-cor": fu.ligado ? "#DB2777" : "#94A3B8" } as CSSProperties}>
                 <div className="au-cartao-corpo">
                   <div className="au-cartao-cab">
-                    <span className="au-icone"><Send /></span>
+                    <IconeProduto visual={a.produto_visual} apagado={!fu.ligado} />
                     <div><b title={a.nome}>{a.nome}</b><small>{a.numero_canal ? formatarTelefone(a.numero_canal) : "sem número"}{a.tipo_canal === "oficial" ? " · oficial" : ""}{a.situacao !== "ativo" ? " · agente pausado" : a.modo === "teste" ? " · em teste" : ""}</small></div>
                     <span className={`chip ${fu.ligado ? "ok" : ""}`}><span className="d" />{fu.ligado ? "Ligado" : fu.configurado ? "Desligado" : "Não configurado"}</span>
                   </div>

@@ -1382,6 +1382,8 @@ class Atendimento:
         motivo = str(motivo or "").strip()
         if not motivo or motivo == "catalogo" or motivo.startswith("transferencia:"):
             return ""
+        if motivo in automacoes.GATILHOS_FIXOS or motivo in automacoes.INTENCOES_FIXAS:
+            return ""                     # "pediu_humano" etc.: a nota do momento já diz isso (e o código não vaza)
         return f"Motivo: {motivo}"
 
     def _texto_desqualificado(self, agente: Agente, saida: cerebro.Saida) -> str:

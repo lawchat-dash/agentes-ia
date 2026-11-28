@@ -206,6 +206,19 @@ def _tipo_do_papel(papel: str) -> str | None:
     return PAPEL_PARA_TIPO.get(chave) or PAPEL_PARA_TIPO.get(chave.replace("_", ""))
 
 
+# Notas padrão dos outros momentos (aba Notas do agente). Saem com "Avisar a equipe" ligada; a da chegada do lead e as
+# das trocas de agente saem sempre. O contexto do momento (sinais, motivo) vai embaixo de cada uma.
+NOTAS_PADRAO: dict[str, str] = {
+    "pediu_humano": "🙋 O lead pediu para falar com uma pessoa.",
+    "trava": "🛑 A IA foi barrada duas vezes e passou a conversa para a equipe.",
+    "ia_falhou": "⚠️ A IA não conseguiu responder. Confira a conversa.",
+    "lead_quente": "🔥 Lead quente: boa chance de fechar.",
+    "pediu_para_parar": "🔕 O lead pediu para não receber mais mensagens.",
+    "followup_desistiu": "💤 O lead não respondeu a nenhum follow-up.",
+    "lead_parado": "⏸️ Lead parado: retomar contato.",
+}
+
+
 def regras_automaticas(config_agente: dict[str, Any], config_crm: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     """Regras do CRM automático (ver PAPEL_PARA_TIPO). Vazio se a conta não tem as colunas fixas."""
     por_tipo = (config_crm or {}).get("etapas_por_tipo") or {}
@@ -215,8 +228,11 @@ def regras_automaticas(config_agente: dict[str, Any], config_crm: dict[str, Any]
     papeis = list(papeis_cfg) or list(PAPEL_PARA_TIPO)
     papeis = list(dict.fromkeys([*papeis, "contrato_assinado"]))
     todas = list(dict.fromkeys(ETIQUETA_DO_TIPO.values()))
+    nome_sdr = str((papeis_cfg.get("sdr") or {}).get("nome") or _NOME_DO_PAPEL.get("sdr") or "SDR").split("—")[0].strip()
+    # O lead sempre começa no SDR: a nota da chegada diz isso (não há "passou para o SDR").
     regras: dict[str, dict[str, Any]] = {
-        "lead_novo": {"coluna_crm": por_tipo.get("SDR"), "adicionar_etiquetas": [ETIQUETA_SDR]}}
+        "lead_novo": {"coluna_crm": por_tipo.get("SDR"), "adicionar_etiquetas": [ETIQUETA_SDR],
+                      "nota": f"🆕 Lead novo, atendido pelo agente {nome_sdr}.", "nota_sempre": True}}
     for papel in papeis:
         tipo = _tipo_do_papel(papel)
         if not tipo:
@@ -233,6 +249,8 @@ def regras_automaticas(config_agente: dict[str, Any], config_crm: dict[str, Any]
             regra.pop("nota_sempre")
         if papel != "sdr" or tipo != "SDR":
             regras[f"etapa:{papel}"] = regra
+    for gatilho, nota in NOTAS_PADRAO.items():
+        regras[gatilho] = {"nota": nota}
     return regras
 
 

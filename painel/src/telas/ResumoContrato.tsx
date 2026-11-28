@@ -1,9 +1,10 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, BellRing, Check, Coins, FileSignature, FileText, Gauge, History, Library, PenLine, RotateCcw, Save, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, BellRing, Check, Coins, FileSignature, FileText, Gauge, History, Library, PenLine, RotateCcw, Save, Search, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { enviar, quando } from "../api";
 import { Alerta, Cabecalho, Carregando, Interruptor, Vazio, useAcao, useCarregar } from "../componentes/ui";
+import { IconeProduto, type ProdutoVisual } from "../componentes/IconeProduto";
 import "../estilo-automacao.css";
 import "./resumoContrato.css";
 
@@ -26,7 +27,8 @@ interface Visao {
 }
 interface ItemAgente {
   id: string; nome: string; caso: string; situacao: string; ligado: boolean; prompt_proprio: boolean;
-  roteiro?: string; config?: ConfigResumo;
+  roteiro?: string; config?: ConfigResumo; produto_visual?: ProdutoVisual | null;
+  assinados?: number; feitos?: number; ultimo?: string | null;
 }
 
 interface Roteiro { id: string; nome: string; emoji: string; descricao: string; texto: string }
@@ -37,10 +39,13 @@ const d = (i: number) => ({ "--d": i } as CSSProperties);
 const inicial = (nome: string) => (nome || "A").trim().slice(0, 1).toUpperCase();
 
 // --------------------------------------------------------------------------- lista de agentes
+// Mesmo formato da tela Ferramentas › Follow-up: números no topo, busca e filtro, um cartão por agente com a logo do produto.
 export function TelaResumosContrato() {
   const { dados, erro, recarregar } = useCarregar<ItemAgente[]>("/resumo-contrato/agentes");
   const { ocupado, executar } = useAcao();
   const [mexendo, setMexendo] = useState<string | null>(null);
+  const [texto, setTexto] = useState("");
+  const [filtro, setFiltro] = useState<"todos" | "ligados" | "desligados">("todos");
 
   const alternar = async (a: ItemAgente, ligado: boolean) => {
     setMexendo(a.id);
@@ -52,42 +57,74 @@ export function TelaResumosContrato() {
     if (r) recarregar();
   };
 
+  const lista = dados ?? [];
+  const ligados = lista.filter((a) => a.ligado).length;
+  const feitos = lista.reduce((t, a) => t + (a.feitos ?? 0), 0);
+  const editados = lista.filter((a) => a.prompt_proprio).length;
+  const termo = texto.trim().toLowerCase();
+  const visiveis = lista.filter((a) => (filtro === "todos" || (filtro === "ligados") === a.ligado)
+    && (!termo || a.nome.toLowerCase().includes(termo) || a.caso.toLowerCase().includes(termo)));
+
   return (
-    <div className="fu2 rc">
-      <Cabecalho eyebrow="Ferramentas" titulo="Resumo de contrato"
-        texto="Quando o contrato é assinado, a IA lê a conversa e escreve o resumo do caso para a equipe: vai na nota do atendimento, no card do CRM e no aviso de contrato assinado. Cada agente já vem com o roteiro sugerido para o produto dele, e você pode editar."
+    <>
+      <Cabecalho eyebrow="Automação" titulo="Resumo de contrato"
+        texto="Quando o contrato é assinado, a IA lê a conversa e escreve o resumo do caso para a equipe: vai na nota do atendimento, no card do CRM e no aviso de contrato assinado. Cada agente já vem com o roteiro do seu produto."
         acoes={<Link to="/ferramentas" className="btn ghost"><ArrowLeft /> Ferramentas</Link>} />
-      {!dados ? <Carregando erro={erro} /> : dados.length === 0 ? (
-        <div className="fu2-card fu2-painel"><Vazio icone={<FileText />}>Nenhum agente ainda. Ative um produto na Biblioteca.</Vazio></div>
+      <div className="kpis">
+        <div className="kpi"><span>Agentes</span><b>{dados ? lista.length : "…"}</b><small>da conta</small></div>
+        <div className="kpi ok"><span>Com resumo ligado</span><b>{dados ? ligados : "…"}</b><small>{dados ? `${lista.length - ligados} desligado${lista.length - ligados === 1 ? "" : "s"}` : " "}</small></div>
+        <div className="kpi"><span>Resumos feitos</span><b>{dados ? feitos : "…"}</b><small>contratos assinados</small></div>
+        <div className="kpi"><span>Roteiros editados</span><b>{dados ? editados : "…"}</b><small>{dados ? `${lista.length - editados} no roteiro do produto` : " "}</small></div>
+      </div>
+      {!dados ? <Carregando erro={erro} /> : lista.length === 0 ? (
+        <div className="panel"><Vazio icone={<FileText />}>Nenhum agente ainda. Ative um produto na <Link to="/biblioteca">Biblioteca</Link>.</Vazio></div>
       ) : (
-        <div className="rc-grade">
-          {dados.map((a, i) => (
-            <article key={a.id} className={`fu2-card rc-ag${a.ligado ? " on" : ""}`} style={d(i)}>
-              <header className="rc-ag-topo">
-                <span className="rc-av" aria-hidden>{inicial(a.nome)}</span>
-                <div className="rc-ag-nome"><b>{a.nome}</b><small>{a.caso}</small></div>
-                <label className="rc-liga">
-                  <span>{a.ligado ? "Ligado" : "Desligado"}</span>
-                  <Interruptor rotulo={`Resumo de contrato de ${a.nome}`} ligado={a.ligado}
-                    desligado={ocupado && mexendo === a.id} aoMudar={(v) => alternar(a, v)} />
-                </label>
-              </header>
-              <div className="rc-roteiro">
-                <span className="fu2-chip rc-roteiro-ic"><FileSignature size={16} /></span>
-                <div>
-                  <small>{a.prompt_proprio ? "Roteiro do resumo" : "Roteiro sugerido para o produto"}</small>
-                  <b>{a.prompt_proprio ? "Personalizado pelo escritório" : `Modelo ${a.roteiro ?? "do produto"}`}</b>
+        <>
+          <div className="au-barra">
+            <label className="au-busca"><Search /><input className="inp" placeholder="Buscar agente ou produto" aria-label="Buscar agente" value={texto} onChange={(e) => setTexto(e.target.value)} /></label>
+            <div className="seg" role="radiogroup" aria-label="Filtrar">
+              {([["todos", "Todos", lista.length], ["ligados", "Ligados", ligados], ["desligados", "Desligados", lista.length - ligados]] as const).map(([chave, rotulo, n]) => (
+                <button key={chave} type="button" role="radio" aria-checked={filtro === chave} className={filtro === chave ? "on" : ""} onClick={() => setFiltro(chave)}>{rotulo} <span className="muted">{n}</span></button>
+              ))}
+            </div>
+          </div>
+          {visiveis.length === 0 ? <div className="panel"><Vazio icone={<Search />}>Nada com esse filtro.</Vazio></div> : (
+            <div className="au-grade tres">
+              {visiveis.map((a) => (
+                <div key={a.id} className="au-cartao">
+                  <div className="au-cartao-corpo">
+                    <div className="au-cartao-cab">
+                      <IconeProduto visual={a.produto_visual} apagado={!a.ligado} />
+                      <div><b title={a.nome}>{a.nome}</b><small title={a.caso}>{a.caso}</small></div>
+                      <span className={`chip ${a.ligado ? "ok" : ""}`}><span className="d" />{a.ligado ? "Ligado" : "Desligado"}</span>
+                    </div>
+                    <div className="rc-roteiro">
+                      <span className="fu2-chip rc-roteiro-ic"><FileSignature size={16} /></span>
+                      <div>
+                        <small>{a.prompt_proprio ? "Roteiro do resumo" : "Roteiro do produto"}</small>
+                        <b>{a.prompt_proprio ? "Editado pelo escritório" : (a.roteiro ?? "Do produto")}</b>
+                      </div>
+                      <span className={`rc-tag${a.prompt_proprio ? " editado" : ""}`}>{a.prompt_proprio ? "editado" : "sugerido"}</span>
+                    </div>
+                    <div className="fu-numeros">
+                      <div><b>{a.assinados ?? 0}</b><span>assinados</span></div>
+                      <div><b>{a.feitos ?? 0}</b><span>resumos</span></div>
+                      <div><b>{a.ultimo ? quando(a.ultimo) : "—"}</b><span>último</span></div>
+                    </div>
+                  </div>
+                  <div className="au-cartao-rodape">
+                    <Link className="au-link" to={`/ferramentas/resumo-contrato/${a.id}`}><PenLine />Editar roteiro</Link>
+                    <span className="sp" />
+                    <span className="muted">{a.ligado ? "Ligado" : "Desligado"}</span>
+                    <Interruptor rotulo={`Resumo de contrato de ${a.nome}`} ligado={a.ligado} desligado={ocupado && mexendo === a.id} aoMudar={(v) => alternar(a, v)} />
+                  </div>
                 </div>
-                <span className={`rc-tag${a.prompt_proprio ? " editado" : ""}`}>{a.prompt_proprio ? "editado" : "sugerido"}</span>
-              </div>
-              <Link to={`/ferramentas/resumo-contrato/${a.id}`} className="rc-editar">
-                <PenLine size={15} />{a.prompt_proprio ? "Editar roteiro" : "Ver e editar o roteiro"}<ArrowRight size={15} className="seta" />
-              </Link>
-            </article>
-          ))}
-        </div>
+              ))}
+            </div>
+          )}
+        </>
       )}
-    </div>
+    </>
   );
 }
 

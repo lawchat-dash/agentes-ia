@@ -26,7 +26,10 @@ def test_padrao_igual_ao_do_motor():
     tela = rotas._automacoes_padrao_tela(AGENTE, CRM, {"col-sdr": "SDR", "col-com": "COMERCIAL"})
     assert tela["regras"] == automacoes.regras_automaticas(AGENTE, CRM)
     assert tela["usa_padrao"] and tela["crm_pronto"] and not tela["crm_desligado"]
-    assert tela["regras"]["lead_novo"] == {"coluna_crm": "col-sdr", "adicionar_etiquetas": ["📞 SDR"]}
+    assert tela["regras"]["lead_novo"] == {"coluna_crm": "col-sdr", "adicionar_etiquetas": ["📞 SDR"],
+                                           "nota": "🆕 Lead novo, atendido pelo agente Ana.", "nota_sempre": True}
+    assert "etapa:sdr" not in tela["regras"]                               # o lead sempre começa no SDR
+    assert tela["regras"]["pediu_humano"] == {"nota": automacoes.NOTAS_PADRAO["pediu_humano"]}   # sai com Avisar a equipe
     closer = tela["regras"]["etapa:closer"]
     assert closer["coluna_crm"] == "col-com" and closer["adicionar_etiquetas"] == ["🛒 Comercial"]
     assert "📞 SDR" in closer["remover_etiquetas"] and closer["nota"] == "🔄 Lead passou para o agente Bruno."
@@ -46,7 +49,8 @@ def test_regras_proprias_e_crm_desligado():
 def test_sem_colunas_fixas_mostra_o_padrao_sem_coluna():
     tela = rotas._automacoes_padrao_tela(AGENTE, {}, {})
     assert not tela["crm_pronto"] and not tela["tem_painel"]
-    assert tela["regras"]["lead_novo"] == {"adicionar_etiquetas": ["📞 SDR"]}
+    assert tela["regras"]["lead_novo"] == {"adicionar_etiquetas": ["📞 SDR"],
+                                           "nota": "🆕 Lead novo, atendido pelo agente Ana.", "nota_sempre": True}
     assert "coluna_crm" not in tela["regras"]["etapa:closer"]
     assert tela["regras"]["etapa:closer"]["adicionar_etiquetas"] == ["🛒 Comercial"]
 

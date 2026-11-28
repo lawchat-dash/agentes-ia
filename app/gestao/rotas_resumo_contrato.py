@@ -127,6 +127,12 @@ async def agentes_do_resumo(pedido: Request, ctx: Contexto = Depends(GESTAO)) ->
     linhas = await pool.fetch(
         "select id, nome, produto, config, situacao from agentesia_agentes where id_escritorio = $1::uuid order by nome",
         ctx.escritorio())
+    from app.gestao import visual_produto
+    visual = await visual_produto.dos_agentes(pool, [dict(x) for x in linhas])
+    numeros = {str(n["id_agente"]): n for n in await pool.fetch(
+        """select l.id_agente, count(*) as assinados, count(k.resumo) as feitos, max(k.assinado_em) as ultimo
+           from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
+           where k.id_escritorio = $1::uuid and k.situacao = 'assinado' group by l.id_agente""", ctx.escritorio())}
     saida = []
     for x in linhas:
         config = _json(x["config"])
@@ -134,7 +140,10 @@ async def agentes_do_resumo(pedido: Request, ctx: Contexto = Depends(GESTAO)) ->
         visao = _visao(agente, config_zapsign)
         saida.append({**visao["agente"], "situacao": x["situacao"], "ligado": visao["config"]["ligado"],
                       "prompt_proprio": visao["vale"]["origem"] == "agente", "roteiro": visao["roteiro"],
-                      "config": visao["config"]})
+                      "config": visao["config"], "produto_visual": visual.get(str(x["id"])),
+                      "assinados": int((numeros.get(str(x["id"])) or {}).get("assinados") or 0),
+                      "feitos": int((numeros.get(str(x["id"])) or {}).get("feitos") or 0),
+                      "ultimo": ((numeros.get(str(x["id"])) or {}).get("ultimo") or None) and numeros[str(x["id"])]["ultimo"].isoformat()})
     return saida
 
 

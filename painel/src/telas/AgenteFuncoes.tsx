@@ -76,7 +76,8 @@ export function AbaFuncoes({ agente, aoSalvar }: { agente: Agente; aoSalvar: (a:
     : g.startsWith("etapa:") ? `Lead passou para ${nomeEtapa(g.slice(6))}` : (agente.gatilhos[g] ?? g);
   const colunas = painel?.etapas ?? Object.entries(p.colunas).map(([id, titulo]) => ({ id, titulo }));
   const nomeColuna = (id?: string, g?: string) => !id ? "—" : colunas.find((c) => c.id === id)?.titulo ?? (g && p.tipos[g] ? NOME_TIPO[p.tipos[g]] : "coluna escolhida");
-  const etapasDoAgente = ["lead_novo", ...Object.keys(agente.gatilhos).filter((g) => g.startsWith("etapa:"))];
+  // O lead sempre começa no SDR: "Lead novo chegou" já é esse momento, então não há linha "passou para o SDR".
+  const etapasDoAgente = ["lead_novo", ...Object.keys(agente.gatilhos).filter((g) => g.startsWith("etapa:") && g !== "etapa:sdr")];
   const sinais = Object.keys(agente.gatilhos).filter((g) => g === "sinal" || g.startsWith("sinal:") || g.startsWith("intencao:"));
 
   const salvar = () => executar(async () => {
@@ -187,7 +188,7 @@ export function AbaFuncoes({ agente, aoSalvar }: { agente: Agente; aoSalvar: (a:
             return (
               <div key={g} className="func-linha-nota">
                 <span className="func-quando">{rotulo(g)}{r.nota_sempre && <span className="chip ac">sempre</span>}</span>
-                <input className="inp" value={r.nota ?? ""} placeholder="Sem nota" aria-label={`Nota: ${rotulo(g)}`} onChange={(e) => mudarRegra(g, { nota: e.target.value || undefined })} />
+                <input className="inp" value={r.nota ?? ""} placeholder={g === "etapa:contrato_assinado" ? "Automática: 📄 Contrato Assinado! (com o resumo do caso)" : "Sem nota"} aria-label={`Nota: ${rotulo(g)}`} onChange={(e) => mudarRegra(g, { nota: e.target.value || undefined })} />
               </div>
             );
           })}
