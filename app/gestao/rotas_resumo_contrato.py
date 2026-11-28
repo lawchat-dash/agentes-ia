@@ -98,7 +98,7 @@ async def _consumo(pool: Any, id_escritorio: str, id_agente: str | None = None) 
 
 def _roteiro(caso: str) -> str:
     """Qual roteiro de fábrica o produto do agente usa (o painel mostra como "roteiro sugerido")."""
-    return "Auxílio-Acidente" if cresumo.prompt_padrao(caso) is cresumo.PROMPT_AUXILIO_ACIDENTE else "Geral de benefício"
+    return resumo_modelos.nome_do(caso)
 
 
 def _visao(agente: dict[str, Any], config_zapsign: dict[str, Any]) -> dict[str, Any]:

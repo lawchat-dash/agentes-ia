@@ -20,64 +20,9 @@ TITULO_NOTA = "📄 Contrato Assinado!"
 FIM_NOTA = "Acompanhar lead pois gerou contrato!!"
 PAPEL_IA = "contrato_resumo"                 # papel em agentesia_chamadas_ia (consumo e créditos)
 
-# O prompt do fluxo "CONTRATO ASSINADO" do n8n (Auxílio-Acidente).
-PROMPT_AUXILIO_ACIDENTE = """## AGENTE: RESUMO PÓS-CONTRATO | Avaliação de Qualidade
-Receber o histórico do caso do cliente (contrato fechado e assinado) e retornar:
-1. Resumo do caso em poucas palavras: como foi o acidente; ano do acidente; se recebeu auxílio-doença e por quanto tempo; se ficou com limitação e como ela é.
-2. Qualidade do contrato: Alta (grande chance de êxito/alto retroativo), Média (boas chances, pontos a confirmar) ou Baixa (chances menores ou valor reduzido), com breve justificativa.
-3. Potencial retorno: breve estimativa textual do possível resultado para o escritório.
-Formato:
-📄 Resumo do caso:
-Acidente: [descrição breve] | Ano: [ ] | Auxílio-doença: [Sim/Não, duração] | Limitação: [descrição]
-
-📊 Qualidade do contrato:
-[Alta | Média | Baixa] — [breve justificativa]
-
-💰 Potencial retorno:
-[breve descrição]
-Exemplo — entrada: 'O cliente sofreu acidente de moto em 2017, fraturou a perna, colocou tala e dois parafusos. Recebeu auxílio-doença por 5 meses. Ainda manca e sente dor. Hoje trabalha de carteira assinada como pedreiro.' Saída: 'Acidente: Moto, fratura na perna | Ano: 2017 | Auxílio-doença: Sim, 5 meses | Limitação: Manca e sente dor' / 'Alta — Sequela permanente, auxílio-doença comprovado e vínculo CLT atual.' / 'Alto potencial de êxito e valor retroativo significativo (até 5 anos).'"""
-
-# Os outros benefícios (BPC, aposentadoria...): o resumo geral para o advogado.
-PROMPT_GERAL = """Você recebe a conversa de WhatsApp entre a atendente (IA) e um cliente que acabou de ASSINAR o contrato
-com o escritório de advocacia previdenciária. Escreva um resumo para o advogado que vai assumir o caso, em português.
-
-REGRAS
-- Use só o que está na conversa. Nunca invente, deduza ou complete datas, valores, diagnósticos ou vínculos.
-- O que a conversa não trouxer: escreva "não informado".
-- Não copie CPF, RG, endereço completo nem dados de cartão. Nome e cidade podem.
-- Frases curtas, sem floreio.
-
-Responda neste formato:
-
-📄 Resumo do caso:
-[o que aconteceu e quando, em até 4 linhas]
-
-👤 Cliente:
-[nome, idade se dita, cidade/UF, profissão]
-
-🏛️ Benefício:
-[benefício buscado (ex.: auxílio-acidente, BPC, aposentadoria) e se já pediu ao INSS / se teve negativa]
-
-🩺 Acidente ou doença:
-[o que foi, data, se foi no trabalho ou fora, afastamento e se recebeu auxílio-doença]
-
-🦴 Sequela:
-[a limitação que ficou, como afeta o trabalho]
-
-💼 Vínculo:
-[carteira assinada, autônomo/contribuinte, desempregado; última empresa e quando saiu]
-
-📅 Datas importantes:
-[acidente, afastamento, alta do INSS, demissão, negativa]
-
-📎 Documentos:
-[o que o cliente disse que tem e o que FALTA (laudos, CAT, CNIS, carta de indeferimento...)]
-
-⚠️ Pontos de atenção para o advogado:
-[dúvidas, contradições, riscos (prazo, qualidade de segurado), pedidos do cliente]
-
-📊 Qualidade do contrato:
-[Alta | Média | Baixa] — [justificativa curta]"""
+# Os roteiros de fábrica, um por produto, ficam na biblioteca (app/contrato/resumo_modelos.py). O do Auxílio-Acidente
+# é o "RESUMO PÓS-CONTRATO" do fluxo CONTRATO ASSINADO do n8n; os outros seguem a mesma estrutura, montados do SDR.
+from app.contrato.resumo_modelos import PROMPT_AUXILIO_ACIDENTE, PROMPT_GERAL, texto_do  # noqa: E402
 
 PROMPT_PADRAO = PROMPT_AUXILIO_ACIDENTE
 
@@ -99,9 +44,8 @@ def _bloco(config: Any) -> dict[str, Any]:
 
 
 def prompt_padrao(caso: str | None = None) -> str:
-    """O prompt de fábrica do produto: o do Auxílio-Acidente (o do n8n) ou, para os outros benefícios, o geral."""
-    nome = str(caso or "").lower()
-    return PROMPT_AUXILIO_ACIDENTE if not nome or "acidente" in nome else PROMPT_GERAL
+    """O roteiro de fábrica do produto (biblioteca resumo_modelos): Auxílio-Acidente, BPC, Salário-Maternidade ou o geral."""
+    return texto_do(caso)
 
 
 def bloco_do_agente(config_agente: dict[str, Any] | None) -> dict[str, Any]:
@@ -172,6 +116,12 @@ def configuracao(config_agente: dict[str, Any] | None, config_zapsign: dict[str,
     no_aviso = agente.get("no_aviso") if agente.get("no_aviso") is not None else escritorio.get("no_aviso", True)
     return {"ativo": bool(ativo), "prompt": prompt, "modelo": str(agente.get("modelo") or escritorio.get("modelo") or MODELO_PADRAO),
             "no_aviso": bool(no_aviso), "origem": origem}
+
+
+def limpar_resumo(texto: Any) -> str:
+    """O resumo como vai para a nota, o card e o aviso: sem as cercas ``` que os roteiros usam para mostrar o formato."""
+    linhas = [l for l in str(texto or "").splitlines() if not l.strip().startswith("```")]
+    return "\n".join(linhas).strip()[:LIMITE_CARACTERES]
 
 
 def conversa_para_resumo(mensagens: list[dict[str, Any]]) -> str:

@@ -98,7 +98,8 @@ def test_plano_consulta_periodica_e_config_do_resumo():
     assert servico.momento_da_consulta(AGORA - timedelta(days=31), AGORA) is None
     padrao = cresumo.configuracao({}, {})
     assert padrao["ativo"] and padrao["origem"] == "padrao" and "RESUMO PÓS-CONTRATO" in padrao["prompt"]
-    assert "Pontos de atenção" in cresumo.configuracao({}, {}, "BPC/LOAS")["prompt"]          # outro benefício: o geral
+    assert "| BPC/LOAS (deficiência ou idoso) |" in cresumo.configuracao({}, {}, "BPC/LOAS")["prompt"]   # o roteiro do produto
+    assert "| Geral de benefício |" in cresumo.configuracao({}, {}, "Pensão por morte")["prompt"]       # sem roteiro: o geral
     escritorio = cresumo.configuracao({}, {"resumo": {"prompt": "do escritório", "no_aviso": True}})
     assert (escritorio["prompt"], escritorio["no_aviso"]) == ("do escritório", True)
     agente = cresumo.configuracao({"resumo_contrato": {"prompt": "do agente", "no_aviso": False}}, {"resumo": {"prompt": "x", "no_aviso": True}})

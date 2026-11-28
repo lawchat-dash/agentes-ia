@@ -1388,7 +1388,7 @@ class Executor:
         await gravar(resultado.chamadas)
         tokens = {"tokens_entrada": sum(int(getattr(c, "tokens_entrada", 0) or 0) for c in resultado.chamadas),
                   "tokens_saida": sum(int(getattr(c, "tokens_saida", 0) or 0) for c in resultado.chamadas)}
-        resumo = str(resultado.dados.get("resumo") or "").strip()[:cresumo.LIMITE_CARACTERES]
+        resumo = cresumo.limpar_resumo(resultado.dados.get("resumo"))
         if not resumo:
             return {"resumo": "vazio", **tokens}
         gravou = await self._pool.fetchval(
