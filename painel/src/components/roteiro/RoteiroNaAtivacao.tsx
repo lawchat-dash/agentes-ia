@@ -7,7 +7,8 @@ import { Clapperboard, Mic, Video } from "lucide-react";
 import { api } from "@/api";
 import { normalizarMarcador, type GravacaoParte, type RoteiroDoProduto } from "./tipos";
 
-export function useRoteiroDoProduto(idProduto: string | null | undefined, ligado: boolean) {
+/** versao: mudar o número busca de novo (ex.: depois de aplicar uma voz pronta). */
+export function useRoteiroDoProduto(idProduto: string | null | undefined, ligado: boolean, versao = 0) {
   const [dados, setDados] = useState<RoteiroDoProduto | null>(null);
   useEffect(() => {
     if (!ligado || !idProduto) { setDados(null); return; }
@@ -16,7 +17,7 @@ export function useRoteiroDoProduto(idProduto: string | null | undefined, ligado
       .then((r) => { if (vivo) setDados(r); })
       .catch(() => { if (vivo) setDados(null); });           // sem roteiro (ou sem a migração): o card não aparece
     return () => { vivo = false; };
-  }, [idProduto, ligado]);
+  }, [idProduto, ligado, versao]);
   return dados;
 }
 

@@ -31,12 +31,12 @@ export function EscolhaModo({ modo, aoEscolher }: { modo: ModoRoteiro; aoEscolhe
   );
 }
 
-const iniciais = (nome: string) => {
+export const iniciais = (nome: string) => {
   const base = nome.split(/\s+[—–-]\s+/)[0] || nome;
   const palavras = base.trim().split(/\s+/).filter(Boolean);
   return ((palavras[0]?.[0] ?? "") + (palavras[1]?.[0] ?? "")).toUpperCase() || "?";
 };
-const nomeCurto = (nome: string) => (nome.split(/\s+[—–-]\s+/)[0] || nome).trim();
+export const nomeCurto = (nome: string) => (nome.split(/\s+[—–-]\s+/)[0] || nome).trim().replace(/^voz\s+(?=\S)/i, "");
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 function Midia({ url, tipo }: { url: string; tipo: "audio" | "video" }) {
