@@ -818,6 +818,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     base_conhecimento.registrar(saida, entrada, resposta.get("base"), etapa)
 
     mensagens = _so_o_primeiro_nome(mensagens, saida.fatos_depois)
+    if not saida.etapa_depois or saida.etapa_depois == etapa:
+        mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
     mensagens = _sem_frase_repetida(entrada, saida, mensagens)
     mensagens = _resumo_de_um_item(mensagens)
@@ -1129,6 +1131,37 @@ def _sem_eco_de_confirmacao(saida: Saida, mensagens: list[dict[str, Any]], siste
 _ANUNCIA_QUE_NAO_SEGUE = re.compile(r"\b(?:nao (?:vamos|vou|podemos|consigo|conseguimos|e possivel) (?:conseguir )?"
                                     r"(?:seguir|prosseguir|continuar|dar (?:andamento|continuidade))|"
                                     r"nao (?:tem|teria|tinha) direito|nao (?:se )?enquadra)\b")
+
+
+def _sem_anuncio_antes_da_hora(saida: Saida, produto: Any, mensagens: list[dict[str, Any]], etapa: str,
+                               destinos: list[str], papeis: dict[str, Any]) -> list[dict[str, Any]]:
+    """Resposta que fica na etapa (ainda não pode desqualificar, como na 1ª resposta) e anuncia que não dá para seguir
+    (ou copia a entrada do encerramento): os balões do anúncio saem e entra a confirmação do motivo, com uma pergunta
+    curta de sim ou não (teste com a IA real, 28/11: "sou aposentado, tenho direito?" recebia o encerramento sem passar).
+    Sem motivo conhecido, os balões só saem."""
+    from app.cerebro import catalogo
+
+    if etapa == "desqualificado" or "desqualificado" in destinos:
+        return mensagens
+    frase = str((papeis.get("desqualificado") or {}).get("mensagem_troca") or "").strip()
+    anuncio = [m for m in mensagens if m.get("tipo") == "texto" and (
+        _ANUNCIA_QUE_NAO_SEGUE.search(normalizar_texto(m.get("texto") or ""))
+        or (frase and catalogo.tem_frase([m.get("texto") or ""], frase)))]
+    if not anuncio:
+        return mensagens
+    restantes = [m for m in mensagens if m not in anuncio]
+    motivo = catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois)
+    pergunta = PERGUNTA_DO_MOTIVO.get(motivo[0]) if motivo else None
+    if pergunta:
+        restantes = [m for m in restantes if not (m.get("tipo") == "texto" and "?" in str(m.get("texto") or ""))]
+        restantes += formatador.formatar([{"tipo": "texto", "texto": "Só pra eu não errar: " + pergunta}])
+    if not any(m.get("tipo") == "texto" for m in restantes):
+        return mensagens
+    saida.eventos.append(_evento("anuncio_antes_da_hora", "info", "lawchat",
+                                 "A IA ia dizer que não dá para seguir antes de poder encerrar; o anúncio saiu"
+                                 + (" e entrou a confirmação do motivo." if pergunta else "."),
+                                 trecho=" | ".join(str(m.get("texto") or "")[:120] for m in anuncio)))
+    return restantes
 
 
 def _explicou_o_motivo(textos: list[str], papeis: dict[str, Any]) -> bool:
