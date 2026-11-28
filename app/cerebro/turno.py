@@ -2589,7 +2589,19 @@ def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: 
         # Pedido do dono (28/11, todos os produtos): o motivo é explicado, de forma humana, junto com a entrada do
         # encerramento. A entrada ("não vamos conseguir seguir...") vai PRIMEIRO e a explicação da IA vem logo depois.
         com_frase = [m for m in mensagens if m.get("tipo") == "texto" and catalogo.tem_frase([m.get("texto", "")], frase)]
-        resto = [m for m in mensagens if m not in com_frase]
+        resto = []
+        frase_normal = normalizar_texto(frase)
+        for m in (m for m in mensagens if m not in com_frase):
+            if m.get("tipo") != "texto":
+                resto.append(m)
+                continue
+            # Pedaço da entrada copiado pela IA ("Analisei com atenção... não vamos conseguir seguir"): sai, a entrada
+            # inteira já vai (teste com a IA real, 28/11: a entrada saiu duas vezes).
+            ficam = [f for f in _FRASE.findall(m.get("texto") or "")
+                     if not (len(normalizar_texto(f).strip()) >= 20 and normalizar_texto(f).strip() in frase_normal)]
+            texto = "".join(ficam).strip()
+            if texto:
+                resto.append({**m, "texto": texto} if texto != str(m.get("texto") or "").strip() else m)
         if not com_frase:
             saida.eventos.append(_evento("frase_de_troca_inserida", "info", "lawchat",
                                          f"A IA passou para {destino} sem a frase de troca; o sistema incluiu a frase.",
