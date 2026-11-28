@@ -61,14 +61,18 @@ async def rodar_se_for_hora(pool: Any) -> dict[str, int] | None:
 
 
 async def rodar(pool: Any) -> dict[str, int] | None:
-    feito = {"followups_recuperados": 0, "avisos_followup_desligado": 0, "avisos_sem_webhook": 0, "webhooks_conferidos": 0}
+    feito = {"followups_recuperados": 0, "avisos_followup_desligado": 0, "avisos_sem_webhook": 0, "webhooks_conferidos": 0,
+             "leads_retomados": 0, "avisos_ia_em_falha": 0, "avisos_followup_atrasado": 0}
     async with pool.acquire() as trava, trava.transaction():
         if not await trava.fetchval("select pg_try_advisory_xact_lock(hashtext('agentesia_vigia'))"):
             return None
         for nome, varrer in (("followups_recuperados", followup_ausente),
                              ("avisos_followup_desligado", followup_desligado),
                              ("avisos_sem_webhook", escritorio_sem_webhook),
-                             ("webhooks_conferidos", webhooks_ligados)):
+                             ("webhooks_conferidos", webhooks_ligados),
+                             ("leads_retomados", lead_sem_resposta),
+                             ("avisos_ia_em_falha", ia_falhando),
+                             ("avisos_followup_atrasado", followup_atrasado)):
             try:
                 feito[nome] = await varrer(pool)
             except Exception:                            # uma varredura nunca derruba as outras nem o follow-up
@@ -278,3 +282,130 @@ async def webhooks_ligados(pool: Any, *, helena_por_token: Any = None, url_helen
                where id_escritorio = $1::uuid and tipo = 'helena'""", id_escritorio, json.dumps(mudar))
         conferidos += 1
     return conferidos
+
+
+# ---------------------------------------------------------------------------- 5. lead sem resposta (retomada)
+# Tickets (jul–nov/2026): "IA não atendeu" por crédito da OpenAI esgotado, servidor reiniciado no meio do turno ou turno
+# que falhou. A mensagem ficava registrada e ninguém respondia, nem depois de o problema passar. Agora: lead ativo cuja
+# ÚLTIMA mensagem é dele, há mais de AGENTESIA_SEM_RESPOSTA_MIN minutos (padrão 5) e há menos de 24 h, sem resposta
+# agendada nem turno em andamento: a varredura pede a resposta de novo (o mesmo caminho do "Reprocessar"; as regras do
+# turno continuam valendo). No máximo 3 tentativas por mensagem, com 30 min entre elas; na 3ª sem sucesso vira aviso
+# 'lead_sem_resposta' para a equipe LawChat (central por WhatsApp). AGENTESIA_SEM_RESPOSTA_MIN=0 desliga.
+TENTATIVAS_DE_RETOMADA = 3
+
+
+async def lead_sem_resposta(pool: Any, *, minutos: float | None = None, limite: int | None = None) -> int:
+    minutos = _numero("AGENTESIA_SEM_RESPOSTA_MIN", 5) if minutos is None else minutos
+    if minutos <= 0:
+        return 0
+    limite = int(_numero("AGENTESIA_SEM_RESPOSTA_LIMITE", 20) if limite is None else limite)
+    linhas = await pool.fetch(
+        """select l.id, l.id_escritorio, ult.id as id_mensagem, ult.quando,
+                  (select count(*) from agentesia_eventos v where v.id_lead = l.id and v.tipo = 'lead_retomado'
+                     and v.detalhe->>'id_mensagem' = ult.id::text) as tentativas,
+                  (select max(v.criado_em) from agentesia_eventos v where v.id_lead = l.id
+                     and v.tipo = 'lead_retomado') as ultima_tentativa,
+                  exists (select 1 from agentesia_eventos v where v.id_lead = l.id and v.tipo = 'lead_sem_resposta'
+                     and v.detalhe->>'id_mensagem' = ult.id::text) as ja_avisado
+           from agentesia_leads l
+           join agentesia_agentes a on a.id = l.id_agente
+           join agentesia_escritorios e on e.id = l.id_escritorio
+           join lateral (select m.id, m.autor, coalesce(m.enviada_em, m.registrada_em) as quando
+                         from agentesia_mensagens m where m.id_lead = l.id
+                         order by coalesce(m.enviada_em, m.registrada_em) desc limit 1) ult on true
+           where l.estado = 'ativo' and a.situacao = 'ativo' and a.modo = 'producao'
+             and not e.ia_desligada and e.situacao = 'ativo'
+             and ult.autor = 'lead'
+             and ult.quando < now() - make_interval(secs => $1) and ult.quando > now() - interval '24 hours'
+             and l.responder_apos is null and (l.processando_ate is null or l.processando_ate < now())
+           order by ult.quando limit $2""", minutos * 60, limite)
+    retomados = 0
+    for linha in linhas:
+        detalhe = {"id_mensagem": str(linha["id_mensagem"]), "mensagem_em": linha["quando"].isoformat(),
+                   "tentativa": int(linha["tentativas"]) + 1}
+        if linha["tentativas"] >= TENTATIVAS_DE_RETOMADA:
+            if not linha["ja_avisado"]:
+                await pool.execute(
+                    """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+                       values ($1, $2, 'lead_sem_resposta', 'erro', 'lawchat', $3, $4::jsonb)""",
+                    linha["id_escritorio"], linha["id"],
+                    f"O lead está sem resposta da IA mesmo depois de {TENTATIVAS_DE_RETOMADA} tentativas automáticas. "
+                    "Veja a execução do lead e, se preciso, responda manualmente.", json.dumps(detalhe))
+            continue
+        if linha["ultima_tentativa"] and linha["ultima_tentativa"] > agora() - timedelta(minutes=30):
+            continue
+        await pool.execute("update agentesia_leads set responder_apos = now() where id = $1 and responder_apos is null",
+                           linha["id"])
+        await pool.execute(
+            """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+               values ($1, $2, 'lead_retomado', 'info', 'lawchat', $3, $4::jsonb)""",
+            linha["id_escritorio"], linha["id"],
+            "A última mensagem do lead estava sem resposta da IA: a varredura pediu a resposta de novo.",
+            json.dumps(detalhe))
+        retomados += 1
+    return retomados
+
+
+# ---------------------------------------------------------------------------- 6. IA falhando em série
+# Um aviso só, claro, quando a IA do provedor para de responder (crédito esgotado, chave recusada, provedor fora), em vez
+# de um aviso por lead. Olha os últimos 15 min; no máximo 1 aviso por hora. Os leads são retomados sozinhos (varredura 5)
+# quando o provedor voltar.
+TIPOS_DE_FALHA_DA_IA = ("ia_sem_credito", "ia_nao_respondeu")
+
+
+async def ia_falhando(pool: Any, *, minimo: int | None = None) -> int:
+    minimo = int(_numero("AGENTESIA_IA_FALHA_MINIMO", 3) if minimo is None else minimo)
+    if minimo <= 0:
+        return 0
+    linha = await pool.fetchrow(
+        """select count(*) as falhas, count(distinct v.id_lead) as leads,
+                  count(*) filter (where v.tipo = 'ia_sem_credito'
+                                   or v.descricao ilike '%chave_recusada%' or v.descricao ilike '%sem_credito%') as conta,
+                  (array_agg(v.id_escritorio order by v.criado_em desc))[1] as id_escritorio
+           from agentesia_eventos v
+           where v.tipo = any($1::text[]) and v.criado_em > now() - interval '15 minutes'""", list(TIPOS_DE_FALHA_DA_IA))
+    if not linha or not linha["falhas"]:
+        return 0
+    if linha["conta"] == 0 and linha["falhas"] < minimo:
+        return 0                                         # uma falha passageira do provedor não vira alarme
+    if await pool.fetchval("""select exists (select 1 from agentesia_eventos where tipo = 'ia_falhando'
+                              and criado_em > now() - interval '60 minutes')"""):
+        return 0
+    causa = ("a conta do provedor de IA está sem crédito ou com a chave recusada: recarregue ou troque a chave"
+             if linha["conta"] else "o provedor de IA está falhando seguidamente (fora do ar ou limite de uso)")
+    await pool.execute(
+        """insert into agentesia_eventos (id_escritorio, tipo, gravidade, responsavel, descricao, detalhe)
+           values ($1, 'ia_falhando', 'critico', 'lawchat', $2, $3::jsonb)""",
+        linha["id_escritorio"],
+        f"A IA não está respondendo: {linha['falhas']} falha(s) em {linha['leads']} lead(s) nos últimos 15 min; {causa}. "
+        "Quando voltar, as mensagens sem resposta das últimas 24 h são retomadas sozinhas.",
+        json.dumps({"falhas": linha["falhas"], "leads": linha["leads"], "falta_de_credito_ou_chave": linha["conta"]}))
+    return 1
+
+
+# ---------------------------------------------------------------------------- 7. follow-up atrasado (fila parada)
+# Follow-up pendente vencido há mais de AGENTESIA_FOLLOWUP_ATRASO_MIN minutos (padrão 30) sem sair: o disparador parou
+# ou está travado. Um aviso para a equipe LawChat a cada 2 h enquanto durar. 0 desliga.
+async def followup_atrasado(pool: Any, *, minutos: float | None = None) -> int:
+    minutos = _numero("AGENTESIA_FOLLOWUP_ATRASO_MIN", 30) if minutos is None else minutos
+    if minutos <= 0:
+        return 0
+    linha = await pool.fetchrow(
+        """select count(*) as atrasados, min(f.agendado_para) as mais_antigo,
+                  (array_agg(f.id_escritorio order by f.agendado_para))[1] as id_escritorio
+           from agentesia_followups f
+           where f.situacao = 'pendente' and f.agendado_para < now() - make_interval(secs => $1)""", minutos * 60)
+    if not linha or not linha["atrasados"]:
+        return 0
+    if await pool.fetchval("""select exists (select 1 from agentesia_eventos where tipo = 'followup_atrasado'
+                              and criado_em > now() - interval '2 hours')"""):
+        return 0
+    atraso_min = int((agora() - linha["mais_antigo"]).total_seconds() // 60)
+    await pool.execute(
+        """insert into agentesia_eventos (id_escritorio, tipo, gravidade, responsavel, descricao, detalhe)
+           values ($1, 'followup_atrasado', 'erro', 'lawchat', $2, $3::jsonb)""",
+        linha["id_escritorio"],
+        f"{linha['atrasados']} follow-up(s) vencido(s) sem sair; o mais antigo está {atraso_min} min atrasado. "
+        "Confira se o disparador está rodando (GET /saude: tarefas) e o horário de envio do agente.",
+        json.dumps({"atrasados": linha["atrasados"], "mais_antigo": linha["mais_antigo"].isoformat()}))
+    return 1
