@@ -228,7 +228,7 @@ function DialogoUsar({ geral, textoAceite, preProduto, aoFechar, aoAplicar }: {
               return (
                 <label key={produto.id} className={`vp-caixa ${on ? "on" : ""}`} style={{ alignItems: "center" }}>
                   <input type="checkbox" checked={on} onChange={() => setMarcados((l) => alternar(l, produto.id))} />
-                  <span className="size-8 shrink-0 rounded-lg grid place-items-center text-[16px]" aria-hidden
+                  <span className="vp-caixa-ico" aria-hidden
                     style={{ backgroundImage: `linear-gradient(135deg, ${c1}, ${c2})` }}>{emoji ?? ""}</span>
                   <span className="min-w-0 flex-1">
                     Roteiro do {nomeCurtoProduto(produto.nome)}

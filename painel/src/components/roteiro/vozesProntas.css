@@ -123,6 +123,9 @@
 .vp-caixa input { flex: none; width: 17px; height: 17px; margin: 1px 0 0; accent-color: var(--vp-verde-2); cursor: pointer; }
 .vp-caixa span { display: flex; flex-direction: column; gap: 3px; }
 .vp-caixa small { font-size: 12px; font-weight: 400; line-height: 1.45; color: var(--vp-ink-3); }
+/* Ícone do produto: o .vp-caixa span (coluna) não pode valer aqui, senão o emoji vai para o canto. */
+.vp-caixa .vp-caixa-ico { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; gap: 0;
+  font-size: 16px; line-height: 1; }
 .vp-caixa--leve { font-weight: 500; }
 .vp-caixa--leve.on { border-color: #F3DDB3; background: #FFFBF2; }
 /* Janela de usar a voz (página Vozes prontas) */
