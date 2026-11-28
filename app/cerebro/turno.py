@@ -1226,6 +1226,7 @@ def _resumo_de_um_item(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 _FRASE = re.compile(r"[^.!?\n]+[.!?]*")
+_SAUDACAO = re.compile(r"^\s*(?:ola|oi|bom dia|boa tarde|boa noite|seja bem vind\w*|me chamo|aqui e)\b")
 
 
 def _sem_frase_repetida(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2642,7 +2643,22 @@ def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: 
             saida.eventos.append(_evento("frase_de_troca_inserida", "info", "lawchat",
                                          f"A IA passou para {destino} sem a frase de troca; o sistema incluiu a frase.",
                                          destino=destino, etapa=etapa))
-        return (com_frase or formatador.formatar([{"tipo": "texto", "texto": frase}])) + resto
+        entrada_msgs = com_frase or formatador.formatar([{"tipo": "texto", "texto": frase}])
+        # Na 1ª resposta, o vídeo e a saudação ("Olá! Me chamo Bia...") vêm antes da entrada do encerramento.
+        corte = 0
+        while corte < len(resto) and (resto[corte].get("tipo") != "texto" or (
+                corte == 0 or resto[corte - 1].get("tipo") != "texto") and _SAUDACAO.match(
+                    normalizar_texto(resto[corte].get("texto") or ""))):
+            corte += 1
+        if corte and resto[corte - 1].get("tipo") == "texto" and _SAUDACAO.match(normalizar_texto(resto[corte - 1]["texto"])):
+            saudacao = resto[corte - 1]
+            partes = _FRASE.findall(saudacao["texto"])
+            so_saudacao = "".join(p for p in partes if _SAUDACAO.match(normalizar_texto(p)) or "me chamo" in normalizar_texto(p))
+            resto_saudacao = "".join(p for p in partes if p not in so_saudacao).strip()
+            if resto_saudacao and so_saudacao.strip():
+                return (resto[:corte - 1] + [{**saudacao, "texto": so_saudacao.strip()}] + entrada_msgs
+                        + [{**saudacao, "texto": resto_saudacao}] + resto[corte:])
+        return resto[:corte] + entrada_msgs + resto[corte:]
     if catalogo.tem_frase([m.get("texto", "") for m in mensagens if m.get("tipo") == "texto"], frase):
         return mensagens
     from app.cerebro.extrator import normalizar
