@@ -606,6 +606,11 @@ async def meus_produtos(pedido: Request, lixeira: int = 0, ctx: Contexto = Depen
     linhas = _linhas(await _pool(pedido).fetch(
         _SELECT_ATIVADO + f" where p.id_escritorio = $1::uuid and {filtro} order by coalesce(p.excluido_em, p.criado_em) desc",
         ctx.escritorio()))
+    for linha in linhas:
+        # O rascunho (todos os prompts, ~50 KB por produto) só serve na lista para retomar ativação (rascunho) ou
+        # reenviar (erro). Nos ativos/pausados a edição lê o produto inteiro em GET /produtos-ativados/{id}.
+        if not lixeira and linha.get("status") not in ("rascunho", "erro"):
+            linha["rascunho"] = None
     return [_com_followup(linha) for linha in linhas]
 
 

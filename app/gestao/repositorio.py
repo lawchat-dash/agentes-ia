@@ -38,12 +38,14 @@ def _j(valor: Any) -> str:
 # guardar o usuário por alguns segundos poupa uma ida ao banco por pedido. Toda alteração de usuário feita por este
 # repositório apaga a cópia na hora; o que mudar por fora (SQL manual) vale em até USUARIO_TTL_S.
 USUARIO_TTL_S = 30.0
+AGENTES_CACHE_S = 10.0
 
 
 class RepositorioGestao:
     def __init__(self, pool: asyncpg.Pool) -> None:
         self.pool = pool
         self._usuarios: dict[str, tuple[float, dict[str, Any] | None]] = {}
+        self._cache_agentes: Any = None
 
     def esquecer_usuario(self, id_usuario: str | None = None) -> None:
         """Apaga a cópia do usuário (ou de todos) guardada por usuario()."""
@@ -338,8 +340,16 @@ class RepositorioGestao:
     # (antes sumia da página do agente, do Follow-up, das Funções e do filtro de números: 404 "Agente não encontrado").
 
     async def agentes(self, id_escritorio: str) -> list[dict[str, Any]]:
-        return _linhas(await self.pool.fetch(
-            self._AGENTE + """ where a.id_escritorio = $1::uuid order by a.criado_em""", id_escritorio))
+        # Pedida por várias telas a cada troca (Início, funil, follow-up...): guardada AGENTES_CACHE_S segundos por
+        # escritório; qualquer escrita no painel apaga (cache_curto). Cópias: quem chama pode mexer no dict.
+        from app.gestao.cache_curto import CacheCurto
+        if self._cache_agentes is None:
+            self._cache_agentes = CacheCurto(AGENTES_CACHE_S)
+
+        async def ler() -> list[dict[str, Any]]:
+            return _linhas(await self.pool.fetch(
+                self._AGENTE + """ where a.id_escritorio = $1::uuid order by a.criado_em""", id_escritorio))
+        return [dict(a) for a in await self._cache_agentes.obter((id(self), str(id_escritorio)), ler)]
 
     async def agente(self, id_escritorio: str, id_agente: str) -> dict[str, Any] | None:
         import asyncio

@@ -25,6 +25,8 @@ um lead: saldo acabando/acabou (pré-pago) e número em uso desconectado ou sem 
 
 from __future__ import annotations
 
+import asyncio
+
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -242,6 +244,19 @@ async def _lido_ate(pool: Any, id_usuario: str, id_escritorio: str) -> datetime 
         return None
 
 
+async def _nao_lidas(pool: Any, params: tuple, sem_leitura: datetime, inicio: datetime) -> int:
+    """Quantas novas desde o "lido" da pessoa (sem leitura gravada: as últimas NUNCA_LEU_H horas), numa consulta só."""
+    try:
+        return await pool.fetchval(
+            _SQL + """ select count(*)::int from itens where momento > greatest(
+                         coalesce((select lido_ate from agentesia_notificacoes_leitura
+                                    where id_usuario = $4::uuid and id_escritorio = $1::uuid), $5), $6)""",
+            *params, sem_leitura, inicio)
+    except asyncpg.UndefinedTableError:      # migração 015 ainda não aplicada
+        return await pool.fetchval(_SQL + " select count(*)::int from itens where momento > greatest($5::timestamptz, $6)",
+                                   *params, sem_leitura, inicio)
+
+
 @api.get("")
 async def listar(pedido: Request, desde: datetime | None = None, limite: int = Query(LIMITE_PADRAO, ge=1, le=100),
                  ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
@@ -252,18 +267,21 @@ async def listar(pedido: Request, desde: datetime | None = None, limite: int = Q
     if desde is not None:
         desde = desde if desde.tzinfo else desde.replace(tzinfo=timezone.utc)
         inicio = max(inicio, desde)
-    lido = await _lido_ate(pool, ctx.id_usuario, id_escritorio)
-    base_nao_lidas = lido or (agora - timedelta(hours=NUNCA_LEU_H))
     params = (id_escritorio, inicio, list(PAUSAS), ctx.id_usuario)
-    linhas = await pool.fetch(
-        _SQL + """ select i.*, l.id_sessao_helena as sessao,
-                          (select max(m.enviada_em) from agentesia_mensagens m
-                            where m.id_lead = i.id_lead and m.id_escritorio = $1::uuid and m.autor = 'humano') as ultima_equipe
-                     from itens i join agentesia_leads l on l.id = i.id_lead
-                    where i.momento is not null order by i.momento desc limit $5""",
-        *params, limite)
-    nao_lidas = await pool.fetchval(
-        _SQL + " select count(*)::int from itens where momento > $5", *params, max(base_nao_lidas, inicio))
+    # As três leituras ao mesmo tempo (cada ida ao banco custa ~120 ms): a conta das não lidas usa a data do "lido"
+    # dentro do próprio SQL, em vez de esperar a primeira leitura voltar.
+    sem_leitura = agora - timedelta(hours=NUNCA_LEU_H)
+    lido, linhas, nao_lidas = await asyncio.gather(
+        _lido_ate(pool, ctx.id_usuario, id_escritorio),
+        pool.fetch(
+            _SQL + """ select i.*, l.id_sessao_helena as sessao,
+                              (select max(m.enviada_em) from agentesia_mensagens m
+                                where m.id_lead = i.id_lead and m.id_escritorio = $1::uuid and m.autor = 'humano') as ultima_equipe
+                         from itens i join agentesia_leads l on l.id = i.id_lead
+                        where i.momento is not null order by i.momento desc limit $5""",
+            *params, limite),
+        _nao_lidas(pool, params, sem_leitura, inicio))
+    base_nao_lidas = lido or sem_leitura
     itens = []
     for linha in linhas:
         nome = (linha["nome"] or "").strip() or "Lead sem nome"

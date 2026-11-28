@@ -234,6 +234,7 @@ async def test_ativado_sem_numero_edita_normal(ambiente):
     assert ativado.status_code == 200, ativado.text
     lido = await _produto_lido(cliente, h, id_p)
     assert lido["precisa_ativar"] is False
+    assert lido["rascunho"] is None          # a lista não carrega os ~50 KB do rascunho dos ativos (lentidão)
     # Salvar a edição (sincronizar) sem número funciona.
     agentes[0]["prompt"] += " Editado."
     r = await cliente.post(f"/api/produtos-ativados/{id_p}/sincronizar", headers=h, json={"nome": "Júlia", "agentes": agentes})
