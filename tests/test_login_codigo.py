@@ -286,7 +286,8 @@ async def test_sem_escritorio_403_e_reserva_pelas_contas(ambiente, plataforma):
 
 
 async def test_firewall_barra_um_endereco_e_usa_o_gemeo(monkeypatch):
-    """Produção: o wapi.wts.chat devolveu 403 em HTML (firewall) ao servidor; o api.wts.chat (o do n8n) responde."""
+    """Produção: o wapi.wts.chat devolveu 403 em HTML (firewall) ao servidor; o api.wts.chat (o do n8n) é o principal
+    e o wapi fica de reserva."""
     hosts = []
 
     def plataforma(p: httpx.Request) -> httpx.Response:
@@ -299,7 +300,8 @@ async def test_firewall_barra_um_endereco_e_usa_o_gemeo(monkeypatch):
     cfg = {"url": "https://wapi.wts.chat", "parceiro": "p", "origem": "https://x.wts.chat"}
     async with httpx.AsyncClient(transport=httpx.MockTransport(plataforma)) as http:
         r = await login_codigo._post(http, cfg, "/auth/v2/login/send-otp", {"a": 1})
-        assert r.status_code == 200 and cfg["url"] == "https://api.wts.chat" and hosts == ["wapi.wts.chat", "api.wts.chat"]
+        assert r.status_code == 200 and cfg["url"] == "https://api.wts.chat" and hosts == ["api.wts.chat"]
+        assert login_codigo._enderecos("https://wapi.wts.chat") == ["https://api.wts.chat", "https://wapi.wts.chat"]
         # Da próxima vez já começa pelo que funcionou.
         hosts.clear()
         cfg2 = {"url": "https://wapi.wts.chat", "parceiro": "p", "origem": "https://x.wts.chat"}

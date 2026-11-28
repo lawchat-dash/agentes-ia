@@ -27,7 +27,8 @@ Quem entra:
      Reserva: se a consulta de empresas falhar, procura a pessoa (id/e-mail) nos usuários de cada conta ativa, com o
      token permanente do escritório (usuarios_helena.listar).
 
-Configuração (ambiente): AGENTESIA_HELENA_LOGIN_URL (valor certo: https://wapi.wts.chat; sem ela usa
+Configuração (ambiente): AGENTESIA_HELENA_LOGIN_URL (valor certo: https://api.wts.chat, o mesmo do n8n; wapi.wts.chat
+vira api.wts.chat, com o wapi só de reserva; sem ela usa
 AGENTESIA_HELENA_INTERNA_URL), AGENTESIA_HELENA_PARCEIRO_ID, AGENTESIA_HELENA_PARCEIRO_ORIGEM.
 """
 
@@ -117,6 +118,8 @@ def _enderecos(url: str) -> list[str]:
     esquema, _, host = base.partition("://")
     outro = _GEMEOS.get(host)
     lista = [base] + ([f"{esquema}://{outro}"] if outro else [])
+    if outro:                                  # sempre o api.wts.chat primeiro (o do n8n); o wapi fica de reserva
+        lista = [f"{esquema}://api.wts.chat", f"{esquema}://wapi.wts.chat"]
     preferido = _URL_BOA.get(base)
     return [preferido] + [u for u in lista if u != preferido] if preferido in lista else lista
 
