@@ -40,6 +40,8 @@ interface Props {
   accentTo?: string;
   /** Valores já preenchidos (Edição rápida) para realçar em roxo no prompt. */
   highlights?: string[];
+  /** Marcadores [[audio:x]] com mídia hoje (nome normalizado → rótulo): o editor mostra como ligados. */
+  midiasLigadas?: Record<string, string>;
 }
 
 export const PipelineAgentEditor = ({
@@ -60,6 +62,7 @@ export const PipelineAgentEditor = ({
   accent,
   accentTo,
   highlights,
+  midiasLigadas,
 }: Props) => {
   const meta = ROLE_META[role];
   const [name, setName] = useState(initialName);
@@ -187,6 +190,7 @@ export const PipelineAgentEditor = ({
             midiaLiberada={midiaLiberada}
             media={midiaItems}
             highlights={highlights}
+            midiasLigadas={midiasLigadas}
           />
 
           {/* Legenda */}

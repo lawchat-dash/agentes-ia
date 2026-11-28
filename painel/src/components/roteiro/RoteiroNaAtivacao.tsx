@@ -1,11 +1,15 @@
-// O roteiro de gravação dentro da ativação/edição do produto (Passo 3 › Conteúdo):
+// O roteiro de gravação dentro da ativação/edição do produto (Passo 1 › Áudios e Passo 3 › Conteúdo):
 // - useRoteiroDoProduto: as partes do roteiro e o que o escritório já gravou;
-// - sugestoesDeMidia: para cada marcador [[audio:x]] ainda no prompt, a gravação do roteiro que o preenche;
+// - midiasCobertas: para cada marcador [[audio:x]] do prompt, a mídia que o motor vai mandar hoje (a gravação do
+//   escritório ou o áudio da voz pronta escolhida). O prompt GUARDA o marcador e o motor troca na hora de cada resposta:
+//   gravar a própria voz, a LawChat corrigir um áudio ou trocar de voz vale sem mexer no prompt;
+// - marcadoresEmTexto: marcadores das partes que o escritório quis em texto (ficam no prompt; o motor tira na hora);
 // - CardRoteiroAtivacao: card da lateral "Roteiro de gravação · faltam X" com "Gravar o roteiro".
 import { useEffect, useState } from "react";
 import { Clapperboard, Mic, Video } from "lucide-react";
 import { api } from "@/api";
-import { normalizarMarcador, type GravacaoParte, type RoteiroDoProduto } from "./tipos";
+import { nomeCurto } from "./VozesProntas";
+import { normalizarMarcador, type ParteRoteiro, type Qualidade, type RoteiroDoProduto, type VozesDoProduto } from "./tipos";
 
 /** versao: mudar o número busca de novo (ex.: depois de aplicar uma voz pronta). */
 export function useRoteiroDoProduto(idProduto: string | null | undefined, ligado: boolean, versao = 0) {
@@ -21,18 +25,93 @@ export function useRoteiroDoProduto(idProduto: string | null | undefined, ligado
   return dados;
 }
 
-export interface SugestaoDeMidia { marcador: string; titulo: string; gravacao: GravacaoParte }
+/** O que o motor manda hoje no lugar de um marcador do prompt. */
+export interface MidiaCoberta {
+  marcador: string; titulo: string; id_parte: string;
+  /** "Sua gravação" ou "Voz Júlia". */
+  rotulo: string; origem: "propria" | "pronta";
+  url: string; tipo: "audio" | "video"; qualidade: Qualidade | null;
+}
 
-/** Marcadores do prompt ("audio:Honorários") → a gravação da parte do roteiro com o mesmo nome. */
-export function sugestoesDeMidia(marcadores: string[], roteiro: RoteiroDoProduto | null): Record<string, SugestaoDeMidia> {
-  const saida: Record<string, SugestaoDeMidia> = {};
-  if (!roteiro) return saida;
-  const porNome = new Map(roteiro.partes.filter((p) => p.marcador && p.gravacao).map((p) => [normalizarMarcador(p.marcador!), p]));
-  for (const mk of marcadores) {
-    const nome = mk.includes(":") ? mk.slice(mk.indexOf(":") + 1) : mk;
-    const parte = porNome.get(normalizarMarcador(nome));
-    if (parte?.gravacao) saida[mk] = { marcador: mk, titulo: parte.titulo, gravacao: parte.gravacao };
+const nomeDoMarcador = (mk: string) => (mk.includes(":") ? mk.slice(mk.indexOf(":") + 1) : mk);
+
+const ehPropria = (p: ParteRoteiro) => !!p.gravacao && (p.gravacao.origem ?? "propria") !== "pronta";
+
+/** Partes que vão em texto: a escolha do escritório (partes_em_texto) ou o que o roteiro já marca como em_texto.
+ *  Parte com a gravação PRÓPRIA do escritório nunca vai em texto (o motor e o servidor mandam a gravação dele). */
+export function partesEmTexto(roteiro: RoteiroDoProduto | null, vozes: VozesDoProduto | null): Set<string> {
+  const ids = new Set<string>(vozes?.escolhida?.partes_em_texto ?? []);
+  for (const p of roteiro?.partes ?? []) {
+    if (p.em_texto) ids.add(p.id);
+    if (ehPropria(p)) ids.delete(p.id);
   }
+  return ids;
+}
+
+function partesPorMarcador(roteiro: RoteiroDoProduto | null): Map<string, ParteRoteiro> {
+  return new Map((roteiro?.partes ?? []).filter((p) => p.marcador).map((p) => [normalizarMarcador(p.marcador!), p]));
+}
+
+/** A mídia que cobre uma parte hoje, na mesma ordem do motor: gravação do escritório > áudio da voz pronta escolhida.
+ *  Parte em texto: nada. */
+export function midiaDaParte(parte: ParteRoteiro, vozes: VozesDoProduto | null, emTexto: Set<string>):
+  Omit<MidiaCoberta, "marcador"> | null {
+  if (emTexto.has(parte.id)) return null;
+  const g = parte.gravacao;
+  if (g && (g.origem ?? "propria") !== "pronta") {
+    return { titulo: parte.titulo, id_parte: parte.id, rotulo: "Sua gravação", origem: "propria", url: g.url, tipo: g.tipo, qualidade: g.qualidade };
+  }
+  if (g) {
+    // Gravação da voz pronta: o motor manda o áudio ATUAL dessa voz (a LawChat pode ter corrigido).
+    const voz = vozes?.vozes.find((v) => v.id === g.id_voz);
+    const atual = voz?.audios.find((a) => a.id_parte === parte.id);
+    const nome = voz?.nome ?? g.voz_nome ?? null;
+    return { titulo: parte.titulo, id_parte: parte.id, rotulo: nome ? `Voz ${nomeCurto(nome)}` : "Voz pronta", origem: "pronta",
+             url: atual?.url ?? g.url, tipo: atual?.tipo ?? g.tipo, qualidade: null };
+  }
+  const esc = vozes?.escolhida;
+  if (esc?.modo === "pronta" && esc.id_voz) {
+    const voz = vozes?.vozes.find((v) => v.id === esc.id_voz);
+    const audio = voz?.audios.find((a) => a.id_parte === parte.id);
+    if (voz && audio) {
+      return { titulo: parte.titulo, id_parte: parte.id, rotulo: `Voz ${nomeCurto(voz.nome)}`, origem: "pronta",
+               url: audio.url, tipo: audio.tipo, qualidade: null };
+    }
+  }
+  return null;
+}
+
+/** Marcadores do prompt ("audio:Honorários") → a mídia que o motor vai mandar no lugar (o prefixo não importa). */
+export function midiasCobertas(marcadores: string[], roteiro: RoteiroDoProduto | null, vozes: VozesDoProduto | null): Record<string, MidiaCoberta> {
+  const saida: Record<string, MidiaCoberta> = {};
+  if (!roteiro) return saida;
+  const porNome = partesPorMarcador(roteiro);
+  const emTexto = partesEmTexto(roteiro, vozes);
+  for (const mk of marcadores) {
+    const parte = porNome.get(normalizarMarcador(nomeDoMarcador(mk)));
+    const midia = parte && midiaDaParte(parte, vozes, emTexto);
+    if (midia) saida[mk] = { marcador: mk, ...midia };
+  }
+  return saida;
+}
+
+/** Marcadores das partes que o escritório quis em texto. O marcador FICA no prompt (o motor tira na hora de responder):
+ *  se depois ele gravar a parte ou trocar a escolha, o áudio volta a valer sozinho. Aqui só não contam como pendência. */
+export function marcadoresEmTexto(marcadores: string[], roteiro: RoteiroDoProduto | null, vozes: VozesDoProduto | null): string[] {
+  if (!roteiro) return [];
+  const emTexto = partesEmTexto(roteiro, vozes);
+  if (!emTexto.size) return [];
+  const porNome = partesPorMarcador(roteiro);
+  return marcadores.filter((mk) => {
+    const parte = porNome.get(normalizarMarcador(nomeDoMarcador(mk)));
+    return !!parte && emTexto.has(parte.id);
+  });
+}
+
+/** Nome normalizado do marcador → rótulo da mídia ("Voz Júlia · Honorários"): o editor pinta como mídia ligada. */
+export function rotulosDasMidias(cobertas: Record<string, MidiaCoberta>): Record<string, string> {
+  const saida: Record<string, string> = {};
+  for (const c of Object.values(cobertas)) saida[normalizarMarcador(nomeDoMarcador(c.marcador))] = `${c.rotulo} · ${c.titulo}`;
   return saida;
 }
 
@@ -44,7 +123,8 @@ export function CardRoteiroAtivacao({ roteiro, aoGravar }: { roteiro: RoteiroDoP
   const feitas = roteiro.obrigatorias_gravadas ?? roteiro.gravadas;
   const pronto = roteiro.concluido ?? tudo;
   const objFaltam = (roteiro.objecoes ?? 0) - (roteiro.objecoes_gravadas ?? 0);
-  const partesFaltam = roteiro.partes.filter((p) => p.secao !== "objecoes" && !p.gravacao);
+  // Parte em texto (escolha do escritório) não falta.
+  const partesFaltam = roteiro.partes.filter((p) => p.secao !== "objecoes" && !p.gravacao && !p.em_texto);
   const audiosFaltam = partesFaltam.filter((p) => p.tipo === "audio").length;
   const videosFaltam = partesFaltam.filter((p) => p.tipo === "video").length;
   return (
@@ -61,7 +141,7 @@ export function CardRoteiroAtivacao({ roteiro, aoGravar }: { roteiro: RoteiroDoP
       </div>
       <p className="text-[10.5px] mt-1.5 leading-snug text-[#3d6b4b]">
         {pronto
-          ? <>Obrigatórios gravados: confirme na Edição rápida de mídias.{objFaltam > 0 ? ` ${objFaltam} objeç${objFaltam > 1 ? "ões" : "ão"} em aberto (opcional, vai em texto até gravar).` : ""}</>
+          ? <>Obrigatórios no lugar: o agente já manda esses áudios.{objFaltam > 0 ? ` ${objFaltam} objeç${objFaltam > 1 ? "ões" : "ão"} em aberto (opcional, vai em texto até gravar).` : ""}</>
           : <>Faltam {audiosFaltam > 0 && <><Mic className="inline size-3 -mt-0.5" /> {audiosFaltam} áudio{audiosFaltam > 1 ? "s" : ""}</>}
               {audiosFaltam > 0 && videosFaltam > 0 && " e "}
               {videosFaltam > 0 && <><Video className="inline size-3 -mt-0.5" /> {videosFaltam} vídeo{videosFaltam > 1 ? "s" : ""}</>} obrigatório{audiosFaltam + videosFaltam > 1 ? "s" : ""}.</>}

@@ -10,6 +10,14 @@ import "./roteiro.css";
 
 type Passo = "orientacoes" | "principais" | "objecoes";
 
+function BotaoAtivar({ rotulo, aoClicar }: { rotulo: string; aoClicar: () => void }) {
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button type="button" className="rg-btn rg-btn--pri" onClick={aoClicar}>{rotulo}<ArrowRight size={15} /></button>
+    </div>
+  );
+}
+
 function CartaoParte({ parte, numero, aberto, aoAbrir, aoMudar, aoOcupar, liberado }: {
   parte: ParteRoteiro; numero: number; aberto: boolean; aoAbrir: () => void; aoMudar: (p: ParteRoteiro) => void;
   aoOcupar: (ocupado: boolean) => void; liberado: boolean;
@@ -23,7 +31,9 @@ function CartaoParte({ parte, numero, aberto, aoAbrir, aoMudar, aoOcupar, libera
         <span className="rg-cartao-tit">
           <small>{parte.tipo === "video" ? "Vídeo" : "Áudio"} {String(numero).padStart(2, "0")}{parte.chave_geral ? " · geral" : ""}</small>
           <b>{parte.titulo}</b>
-          {parte.gravacao?.origem === "pronta" && <span className="vp-selo-parte">Voz pronta</span>}
+          {parte.gravacao?.origem === "pronta" && !parte.em_texto && <span className="vp-selo-parte">Voz pronta</span>}
+          {/* em_texto vale mais que a gravação pronta (parte geral pulada: a gravação fica para os outros produtos) */}
+          {parte.em_texto && <span className="vp-selo-parte">Vai em texto</span>}
         </span>
         <span className={`rg-check ${feito ? "on" : ""}`} aria-label={feito ? "Enviado" : "Falta enviar"}>{feito && <Check size={14} strokeWidth={3} />}</span>
         <ChevronDown size={16} className="rg-seta" />
@@ -33,14 +43,17 @@ function CartaoParte({ parte, numero, aberto, aoAbrir, aoMudar, aoOcupar, libera
   );
 }
 
-export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVoltar, sair }: {
+export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVoltar, sair, aoAtivar, rotuloAtivar = "Ativar o agente agora" }: {
   idProduto: string;
-  /** Avisado a cada envio/exclusão (a ativação usa para trocar o marcador do prompt pelo link). */
+  /** Avisado a cada envio/exclusão. (O marcador do prompt não muda: o motor manda a gravação de hoje.) */
   aoGravou?: (parte: ParteRoteiro) => void;
   compacto?: boolean;
   aoVoltar?: () => void;
   /** Preenchido aqui: quem está fora (ex.: "Voltar para a ativação") chama antes de sair, e só sai se confirmar o descarte. */
   sair?: MutableRefObject<((ir: () => void) => void) | null>;
+  /** Próximo passo quando os obrigatórios estão prontos (botão junto do "você já pode ativar"). Recebe o slug do produto. */
+  aoAtivar?: (slug: string) => void;
+  rotuloAtivar?: string;
 }) {
   const { dados, erro, recarregar } = useCarregar<RoteiroDoProduto>(`/roteiro-gravacao/${idProduto}`, [idProduto], { guardar: false });
   // Vozes prontas (só na tela cheia; na ativação o roteiro é compacto). Sem vozes ou com erro, fica só o "gravar".
@@ -109,7 +122,8 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVolta
   // Obrigatórios = vídeos + áudios principais: concluem o roteiro e liberam a ativação. Quebra de objeção é opcional e
   // fica "em aberto" para gravar depois (até lá o agente responde essas objeções em texto).
   const obrigatorias = principais.length;
-  const obrigGravadas = principais.filter((p) => p.gravacao).length;
+  // Parte que o escritório quis em texto (voz pronta com "Honorários vão em texto") não falta.
+  const obrigGravadas = principais.filter((p) => p.gravacao || p.em_texto).length;
   const concluido = obrigatorias > 0 && obrigGravadas === obrigatorias;
   const objGravadas = objecoes.filter((p) => p.gravacao).length;
   const passos: { id: Passo; rotulo: string }[] = [
@@ -168,9 +182,11 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVolta
           aoUsar={() => { void usouVoz(); }} />
       ) : <>
       {gravadas === total && total > 0
-        ? <div className="rg-fim">🎉 Tudo enviado! As gravações já estão na Biblioteca, prontas para a ativação.</div>
+        ? <div className="rg-fim">🎉 Tudo enviado! As gravações já estão na Biblioteca e o agente manda cada uma no lugar certo.
+            {aoAtivar && <BotaoAtivar rotulo={rotuloAtivar} aoClicar={() => { void seguir(() => aoAtivar(dados.produto.slug)); }} />}</div>
         : concluido && <div className="rg-fim">✅ Materiais obrigatórios completos: você já pode ativar o agente. Os áudios de objeção não são
-            obrigatórios, mas deixam a IA mais convincente: grave quando puder (até lá, ela responde essas objeções em texto).</div>}
+            obrigatórios, mas deixam a IA mais convincente: grave quando puder (até lá, ela responde essas objeções em texto).
+            {aoAtivar && <BotaoAtivar rotulo={rotuloAtivar} aoClicar={() => { void seguir(() => aoAtivar(dados.produto.slug)); }} />}</div>}
 
       {compacto && passos.length > 1 && (
         <div className="rg-abas">
@@ -195,7 +211,7 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVolta
             <li>Abra cada item, ouça ou assista ao exemplo e grave ali mesmo, ou envie um arquivo pronto.</li>
             <li>Cada material enviado ganha um ✓ verde ao lado do título.</li>
             <li>Pode parar e voltar depois: o que já foi enviado fica salvo.</li>
-            <li>Quando você ativar o produto, cada gravação já entra no lugar certo do prompt.</li>
+            <li>O agente manda cada gravação no lugar certo do atendimento assim que você envia: não precisa mexer no prompt.</li>
           </ul>
           {dados.produto.roteiro_orientacoes && <div className="rg-orient-texto">{dados.produto.roteiro_orientacoes}</div>}
         </div>

@@ -183,3 +183,29 @@
 .vp-ativ-voz-nome small { font-size: 12px; color: var(--vp-ink-3); }
 .vp-ativ-voz.on .vp-escolha-marca { background: var(--vp-verde-2); border-color: var(--vp-verde-2); }
 .vp-ativ-voz audio { width: 100%; height: 40px; }
+/* Passo 1 da ativação: escolha que já está valendo ("Voz Júlia aplicada · Trocar"). */
+.vp-aplicada { cursor: default; }
+.vp-aplicada .vp-ativ-voz-topo { cursor: default; }
+.vp-trocar { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px;
+  border: 1px solid var(--vp-linha); border-radius: 10px; background: #fff; color: var(--vp-ink); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.vp-trocar:hover { border-color: var(--vp-verde); color: var(--vp-verde-2); }
+.vp-trocar:focus-visible { outline: 2px solid var(--vp-verde); outline-offset: 2px; }
+.vp-dlg-resumo--aviso svg { color: #B54708; }
+.vp-estado { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--vp-ink-3, #69786F); padding: 6px 0; }
+.vp-estado button { border: 0; background: none; padding: 0; color: var(--vp-verde-2, #00852A); font-weight: 600; text-decoration: underline; cursor: pointer; }
+/* Vozes prontas: próximo passo depois de aplicar a voz (fixo na tela, um botão por produto). */
+.vp-proximo { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1.5px solid var(--vp-verde, #00BC33); border-radius: 16px;
+  background: #F4FBF6; }
+.vp-proximo-tit { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; color: var(--vp-ink, #0C1811); }
+.vp-proximo-tit svg { color: var(--vp-verde-2, #00852A); }
+.vp-proximo p { margin: 0; font-size: 12.5px; color: var(--vp-ink-3, #69786F); }
+.vp-proximo-lista { display: flex; flex-direction: column; gap: 8px; }
+.vp-proximo-item { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: #fff;
+  border: 1px solid var(--vp-linha, #E2E9E4); }
+.vp-proximo-item > span { flex: 1; min-width: 140px; font-size: 13.5px; font-weight: 600; color: var(--vp-ink, #0C1811); }
+.vp-proximo-item small { display: block; font-size: 11.5px; font-weight: 400; color: var(--vp-ink-3, #69786F); }
+.vp-proximo-ok { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--vp-verde-2, #00852A); }
+.vp-proximo-fechar { align-self: flex-end; border: 0; background: none; font-size: 12px; color: var(--vp-ink-3, #69786F); cursor: pointer; text-decoration: underline; }
+/* Honorários com o áudio da voz: os campos {{ }} do prompt são preenchidos com o que o áudio fala. */
+.vp-caixa small.vp-dlg-campos { display: flex; align-items: flex-start; gap: 5px; color: #0A6B25; }
+.vp-caixa small.vp-dlg-campos svg { flex: none; margin-top: 3px; }

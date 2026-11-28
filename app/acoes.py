@@ -1143,7 +1143,8 @@ class Executor:
                                                    estado="encerrado", motivo_estado="contrato_assinado") \
                     and lead.get("etapa") != "contrato_assinado":
                 await self._etapa_trocada(contexto, lead, "contrato_assinado", "contrato assinado")
-            midia = (config.get("midia_pos_assinatura") or {}).get("url")
+            midia = await self._midia_pos_assinatura_do_roteiro(
+                contexto["id_escritorio"], lead, (config.get("midia_pos_assinatura") or {}).get("url"))
             if midia:
                 await self._enfileirar(contexto, "enviar_mensagem", f"{base}:video", {"url_arquivo": midia})
             await self._enfileirar(contexto, "enviar_mensagem", f"{base}:confirmacao",
@@ -1265,6 +1266,38 @@ class Executor:
         await servico.guardar_arquivo(self._pool, id_contrato=str(contrato["id"]), url=url)
         return {"pdf": "guardado", "url": url, "bytes": len(bruto)}
 
+    async def _midia_pos_assinatura_do_roteiro(self, id_escritorio: str, lead: dict[str, Any],
+                                               url_da_zapsign: str | None = None) -> str | None:
+        """Mídia que vai ao lead quando o contrato é assinado. A escolhida na ZapSign (config.midia_pos_assinatura) vale,
+        salvo quando ela é o link que o próprio roteiro gravou lá (gravar a parte "contrato_assinado" ou usar a voz pronta
+        preenche a ZapSign): aí vai a de hoje da parte (a LawChat corrigiu o áudio da voz: vale o novo). Sem nada na
+        ZapSign: a de hoje da parte geral "contrato_assinado" do produto do agente (gravação própria > áudio atual da voz
+        pronta > nada), pela regra do motor (app/gestao/midias_do_roteiro.py). Erro na leitura: fica a da ZapSign (ou
+        nenhuma) e a confirmação segue do mesmo jeito."""
+        from app.gestao import midias_do_roteiro
+
+        url_da_zapsign = str(url_da_zapsign or "").strip() or None
+        config_agente = lead.get("config_agente")
+        if isinstance(config_agente, str):
+            try:
+                config_agente = json.loads(config_agente or "{}")
+            except ValueError:
+                config_agente = {}
+        id_produto = midias_do_roteiro.id_produto_do_config(config_agente)
+        if not id_produto:
+            return url_da_zapsign
+        try:
+            midia = await midias_do_roteiro.midia_da_parte_geral(self._pool, id_escritorio, id_produto,
+                                                                 midias_do_roteiro.CHAVE_POS_ASSINATURA)
+        except Exception:                                # noqa: BLE001 - a mídia é extra; a confirmação segue
+            log.warning("falha ao ler a mídia pós-assinatura do roteiro", exc_info=True)
+            return url_da_zapsign
+        if not midia or not midia.get("url"):
+            return url_da_zapsign
+        if url_da_zapsign and url_da_zapsign not in (midia["url"], midia.get("url_biblioteca")):
+            return url_da_zapsign                        # o escritório escolheu outra mídia na ZapSign
+        return str(midia["url"])
+
     def _texto_pos_assinatura(self, config: dict[str, Any], lead: dict[str, Any]) -> str:
         """Mensagem ao lead quando o contrato é assinado: a do escritório (Integrações > ZapSign > mensagens), senão a
         frase de entrada (mensagem_troca) do papel "contrato assinado" do agente, senão a padrão."""
@@ -1275,6 +1308,11 @@ class Executor:
         papeis = ((lead.get("config_agente") or {}).get("catalogo") or {}).get("papeis") or {}
         cfg = papeis.get("contrato_assinado") if isinstance(papeis, dict) else None
         frase = str((cfg or {}).get("mensagem_troca") or "").strip() if isinstance(cfg, dict) else ""
+        if frase and "[[" in frase.replace("\\[", "["):
+            # Áudios dinâmicos (migração 021): a frase guarda o marcador; aqui ela vai só como texto (a mídia vai antes,
+            # pela parte "contrato_assinado"): o marcador sai e o lead nunca vê "[[audio:...]]".
+            from app.cerebro import catalogo
+            frase = catalogo.sem_marcadores_de_midia(frase).strip()
         if frase and "{{" in frase:
             try:
                 from app.cerebro import catalogo

@@ -2023,8 +2023,13 @@ class Atendimento:
         """Tudo o que o turno lê do banco antes da IA, ao mesmo tempo (antes: ~9 idas em fila). Cada resultado pode ser
         a exceção da leitura: quem usa decide (_valor sobe o erro; a base cai no conhecimento da config, como antes)."""
         funcoes = agente.config.get("funcoes") or {}
-        nomes = ("consumo", "historico", "fatos", "fatos_sistema", "comeco", "base", "obrigatorios", "credito")
+        nomes = ("consumo", "historico", "fatos", "fatos_sistema", "comeco", "base", "obrigatorios", "credito",
+                 "midias_roteiro")
         credito = getattr(self.repo, "credito_restante", None)
+        # Áudios dinâmicos (migração 021): a mídia de hoje de cada marcador do roteiro (agente do catálogo com produto).
+        midias = getattr(self.repo, "midias_do_roteiro", None)
+        id_produto = ((agente.config.get("catalogo") or {}).get("id_produto_biblioteca")
+                      if isinstance(agente.config.get("catalogo"), dict) else None)
         resultados = await _em_paralelo(
             self._conferir_consumo(escritorio) if consumo else self._nada(None),
             self._nada(historico) if historico is not None else self.repo.historico(lead.id),
@@ -2034,6 +2039,7 @@ class Atendimento:
             self._ler_base(agente),
             self._obrigatorios_do_contrato(escritorio, agente) if funcoes.get("contrato_zapsign") else self._nada(None),
             credito(escritorio.id) if (consumo and credito) else self._nada(None),     # créditos acabando: nota
+            midias(escritorio.id, str(id_produto)) if (midias and id_produto) else self._nada({}),
             return_exceptions=True)
         for resultado in resultados:
             if isinstance(resultado, asyncio.CancelledError):
@@ -2045,6 +2051,15 @@ class Atendimento:
         if isinstance(resultado, BaseException):
             raise resultado
         return resultado
+
+    @staticmethod
+    def _midias_do_roteiro(resultado: Any) -> dict[str, str]:
+        """Mapa marcador -> URL lido para o turno. Erro na leitura nunca derruba o turno: os marcadores saem e a IA
+        segue em texto nesses pontos."""
+        if isinstance(resultado, BaseException):
+            log.warning("falha ao ler as mídias do roteiro: %s", type(resultado).__name__, exc_info=resultado)
+            return {}
+        return dict(resultado) if isinstance(resultado, dict) else {}
 
     async def _montar_entrada(self, escritorio: Escritorio, agente: Agente, lead: Lead,
                               etapa: str, pendentes: list[Any], lidos: dict[str, Any] | None = None) -> cerebro.Entrada:
@@ -2082,6 +2097,7 @@ class Atendimento:
             modelo_etapa=(etapa_atual.modelo if etapa_atual and etapa_atual.modelo else None)
                          or modelos.get("etapa") or self.config.modelo_padrao,
             esforco_etapa=modelos.get("esforco", "medium"),
+            midias_roteiro=self._midias_do_roteiro(lidos.get("midias_roteiro", {})),
         )
 
     async def _enviar(self, escritorio: Escritorio, agente: Agente, lead: Lead, id_turno: str,

@@ -320,3 +320,51 @@ async def test_roteiro_conclui_so_com_os_obrigatorios(ambiente):
     assert depois["concluido"] is True and depois["obrigatorias_gravadas"] == 3 and depois["objecoes_gravadas"] == 0
     lista = (await cliente.get("/api/roteiro-gravacao", headers=h)).json()["produtos"]
     assert next(x for x in lista if x["id"] == produto)["concluido"] is True
+
+
+@precisa_pg
+async def test_parte_em_texto_e_situacao_da_ativacao(ambiente):
+    """Parte deixada em texto (021, agentesia_voz_do_produto.partes_em_texto) não fica faltando no resumo; a lista de
+    roteiros traz o slug e a situação da ativação do produto (nada, rascunho ou ativo)."""
+    cliente, _simulada, email_admin, banco = ambiente
+    from app.gestao.rotas_roteiro_gravacao import api
+    cliente._transport.app.include_router(api)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    pool = banco._pool
+    produto = await _produto(pool, "Em Texto")
+    partes = {p["marcador"]: p for p in (await cliente.post(f"/api/admin/biblioteca/produtos/{produto}/roteiro/puxar")).json()["partes"]}
+    esc = (await cliente.post("/api/admin/escritorios", json={
+        "nome": "Texto Adv", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:8]})).json()["escritorio"]
+    h = {"x-escritorio": esc["id"]}
+    for marcador in ("Video Inicial", "Como funciona"):
+        p = partes[marcador]
+        assert (await cliente.post(f"/api/roteiro-gravacao/partes/{p['id']}", headers=h,
+                                   json={"conteudo_base64": _b64(OGG), "como_audio": p["tipo"] == "video"})).status_code == 200
+    antes = (await cliente.get(f"/api/roteiro-gravacao/{produto}", headers=h)).json()
+    assert (antes["concluido"], antes["faltam_audios"], antes["em_texto"], antes["escolhida"]) == (False, 2, 0, None)
+
+    hon = partes["Honorários"]
+    await pool.execute("""insert into agentesia_voz_do_produto (id_escritorio, id_produto_biblioteca, modo, partes_em_texto)
+                          values ($1::uuid, $2::uuid, 'gravar', array[$3::uuid])""", esc["id"], produto, hon["id"])
+    depois = (await cliente.get(f"/api/roteiro-gravacao/{produto}", headers=h)).json()
+    assert next(p for p in depois["partes"] if p["id"] == hon["id"])["em_texto"] is True
+    assert (depois["concluido"], depois["gravadas"], depois["em_texto"], depois["faltam_audios"]) == (True, 3, 1, 1)
+    assert depois["escolhida"] == {"modo": "gravar", "id_voz": None, "partes_em_texto": [hon["id"]]}
+
+    def item():
+        return cliente.get("/api/roteiro-gravacao", headers=h)
+    linha = next(p for p in (await item()).json()["produtos"] if p["id"] == produto)
+    slug = await pool.fetchval("select slug from agentesia_biblioteca_produtos where id = $1::uuid", produto)
+    assert (linha["slug"], linha["status_ativacao"], linha["concluido"], linha["em_texto"]) == (slug, None, True, 1)
+    # O passo do roteiro conclui com a parte em texto.
+    passos = (await cliente.get("/api/inicio/primeiros-passos", headers=h)).json()["passos"]
+    assert next(x for x in passos if x["codigo"] == "roteiro")["situacao"] == "feito"
+
+    await pool.execute("insert into agentesia_produtos_ativados (id_escritorio, id_produto_biblioteca, nome, status) "
+                       "values ($1::uuid, $2::uuid, 'Em Texto', 'rascunho')", esc["id"], produto)
+    assert next(p for p in (await item()).json()["produtos"] if p["id"] == produto)["status_ativacao"] == "rascunho"
+    await pool.execute("insert into agentesia_produtos_ativados (id_escritorio, id_produto_biblioteca, nome, status) "
+                       "values ($1::uuid, $2::uuid, 'Em Texto', 'pausado')", esc["id"], produto)
+    assert next(p for p in (await item()).json()["produtos"] if p["id"] == produto)["status_ativacao"] == "ativo"
+    await pool.execute("update agentesia_produtos_ativados set excluido_em = now() where id_escritorio = $1::uuid", esc["id"])
+    assert next(p for p in (await item()).json()["produtos"] if p["id"] == produto)["status_ativacao"] is None

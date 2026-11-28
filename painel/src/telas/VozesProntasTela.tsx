@@ -1,6 +1,8 @@
 // /roteiros/vozes: vozes prontas (áudios de IA ou da equipe LawChat) para quem não quer gravar.
 // A pessoa ouve as vozes, escolhe uma e marca em quais produtos quer usar. Para cada produto, os áudios da voz entram na
-// Biblioteca (pasta "Roteiros prontos/<voz>") como gravações do roteiro, e a ativação já sugere cada um.
+// Biblioteca (pasta "Roteiros prontos/<voz>") como gravações do roteiro, e o agente já manda cada um (o motor troca o
+// marcador do prompt pela mídia de hoje). Depois de aplicar, um bloco fixo mostra o próximo passo de cada produto:
+// "Ativar", "Continuar a ativação" ou "Já ativo".
 // Servidor: GET /roteiro-gravacao (produtos) + GET /roteiro-gravacao/{produto}/vozes + POST .../vozes/{voz}/usar.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -9,7 +11,7 @@ import { toast } from "sonner";
 import { api, enviar } from "@/api";
 import { Cabecalho, Carregando, Vazio } from "@/componentes/ui";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import type { ProdutoComRoteiro, ResultadoUsarVoz, VozPronta, VozesDoProduto } from "@/components/roteiro/tipos";
+import { ativacaoDoProduto, type ProdutoComRoteiro, type ResultadoUsarVoz, type VozPronta, type VozesDoProduto } from "@/components/roteiro/tipos";
 import { OuvirAudios } from "@/components/roteiro/VozesProntas";
 import { emojiDoProduto, resolveGradient } from "@/data/categories";
 import "@/components/roteiro/roteiro.css";
@@ -55,6 +57,8 @@ export function TelaVozesProntas() {
   const [carga, setCarga] = useState<Carga | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [escolhida, setEscolhida] = useState<VozGeral | null>(null);
+  // Voz recém-aplicada e em quais produtos: o bloco "próximo passo" fica na tela até fechar.
+  const [proximo, setProximo] = useState<{ voz: string; produtos: ProdutoComRoteiro[] } | null>(null);
   const galeria = useRef<HTMLDivElement>(null);
 
   const recarregar = () => carregar().then(setCarga).catch((e) => setErro((e as Error).message));
@@ -88,6 +92,8 @@ export function TelaVozesProntas() {
               <li><span>3</span><Check size={15} /><b>Marque</b> em quais produtos usar</li>
             </ol>
           )}
+          {proximo && <ProximoPasso voz={proximo.voz} produtos={proximo.produtos.map((p) => carga.produtos.find((x) => x.id === p.id) ?? p)}
+            aoIr={(caminho) => navegar(caminho)} aoFechar={() => setProximo(null)} />}
           {!carga.liberado && <div className="rg-bloqueado"><Lock size={16} /><span>{carga.motivo}</span></div>}
           {carga.vozes.length === 0 ? (
             <div className="panel vp-vazio">
@@ -105,16 +111,40 @@ export function TelaVozesProntas() {
         <DialogoUsar geral={escolhida} textoAceite={carga.textoAceite} preProduto={preProduto}
           aoFechar={() => setEscolhida(null)}
           aoAplicar={(aplicados) => {
+            setProximo({ voz: nomeCurtoVoz(escolhida.voz.nome), produtos: aplicados });
             setEscolhida(null);
             recarregar();
-            const falta = aplicados.find((p) => !p.ativado);
-            if (aplicados.length === 1 && falta) {
-              toast.message(`Quer ativar o ${nomeCurtoProduto(falta.nome)} agora?`, {
-                action: { label: "Ativar", onClick: () => navegar(`/ativar/${falta.slug}`) },
-              });
-            }
+            window.scrollTo({ top: 0, behavior: "smooth" });
           }} />
       )}
+    </div>
+  );
+}
+
+/** Depois de aplicar a voz: o que fazer em cada produto (fixo na tela, não some sozinho). */
+function ProximoPasso({ voz, produtos, aoIr, aoFechar }: {
+  voz: string; produtos: ProdutoComRoteiro[]; aoIr: (caminho: string) => void; aoFechar: () => void;
+}) {
+  return (
+    <div className="vp vp-proximo" role="status">
+      <div className="vp-proximo-tit"><Check size={16} strokeWidth={3} />Voz {voz} aplicada. Agora é ativar o agente</div>
+      <p>Na ativação, a voz já vem escolhida no passo 1: é só seguir, sem confirmar áudio por áudio.</p>
+      <div className="vp-proximo-lista">
+        {produtos.map((p) => {
+          const a = ativacaoDoProduto(p);
+          return (
+            <div key={p.id} className="vp-proximo-item">
+              <span>{nomeCurtoProduto(p.nome)}<small>{a.texto}</small></span>
+              {a.situacao === "ativo" && <span className="vp-proximo-ok"><Check size={13} strokeWidth={3} />Já ativo</span>}
+              <button type="button" className={`rg-btn ${a.situacao === "ativo" ? "" : "rg-btn--pri"}`} onClick={() => aoIr(a.caminho)}>
+                {a.situacao === "ativo" ? "Ver meus agentes" : a.situacao === "rascunho" ? "Continuar a ativação" : `Ativar ${nomeCurtoProduto(p.nome)}`}
+                <ArrowRight size={15} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <button type="button" className="vp-proximo-fechar" onClick={aoFechar}>Fechar</button>
     </div>
   );
 }

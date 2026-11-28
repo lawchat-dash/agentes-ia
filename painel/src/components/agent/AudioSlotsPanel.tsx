@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Headphones, Music, Library, Trash2, CheckCircle2, Clapperboard } from "lucide-react";
+import { Headphones, Music, Library, Trash2, CheckCircle2 } from "lucide-react";
 import { MediaLibrary } from "./MediaLibrary";
-import type { SugestaoDeMidia } from "@/components/roteiro/RoteiroNaAtivacao";
+import type { MidiaCoberta } from "@/components/roteiro/RoteiroNaAtivacao";
 
 /** Token do MediaLibrary.onInsert é "[tipo:nome](url)" — extrai a URL de QUALQUER mídia
  *  (áudio, vídeo ou imagem). O marcador vira o link inline; o bot envia qualquer mídia do @. */
@@ -17,16 +17,16 @@ const urlDoToken = (token: string): string | null => {
 };
 
 interface Props {
-  /** Marcadores [[midia:nome]] (prefixo:nome) ainda NÃO preenchidos, achados em todos os textos. */
+  /** Marcadores [[midia:nome]] (prefixo:nome) achados em todos os textos. */
   markers: string[];
-  /** Escolheu a mídia → troca [[prefixo:nome]] pela URL no prompt (igual @ → Biblioteca). */
+  /** Escolheu outro arquivo → troca [[prefixo:nome]] pela URL fixa no prompt (exceção manual, igual @ → Biblioteca). */
   onFill: (marker: string, url: string) => void;
-  /** Várias de uma vez ("Confirmar todas"): todas as trocas num passo só e um só salvamento. */
-  onFillMany?: (lista: { marcador: string; url: string }[]) => void;
   /** Excluir → remove o marcador dos textos (pra quem não tem essa mídia). */
   onRemove: (marker: string) => void;
-  /** Gravações do roteiro que preenchem cada marcador (o escritório gravou a parte certa): escutar e confirmar. */
-  sugestoes?: Record<string, SugestaoDeMidia>;
+  /** Marcadores que já têm mídia hoje (gravação do escritório ou áudio da voz escolhida): o motor troca sozinho. */
+  cobertas?: Record<string, MidiaCoberta>;
+  /** Marcadores das partes que o escritório quis em texto: ficam no prompt (o motor tira na hora) e não são pendência. */
+  emTexto?: string[];
   /** Abre o roteiro de gravação (salva o rascunho e vai para Roteiros). */
   onGravarRoteiro?: () => void;
   /** Marcadores que NÃO são obrigatórios (áudios de objeção): sem áudio, o agente responde a objeção em texto. */
@@ -34,21 +34,19 @@ interface Props {
 }
 
 /**
- * Edição rápida de ÁUDIOS: lista cada [[audio:nome]] do funil e, ao escolher o áudio na biblioteca
- * de mídia, TROCA o marcador pelo LINK direto no prompt (o bot envia o link, igual o @). Espelha a
- * "Edição rápida de Prompt" ({{ }} → valor).
+ * Edição rápida de MÍDIAS: lista cada [[audio:nome]] do funil. O marcador fica no prompt e o motor manda, a cada resposta,
+ * a mídia de hoje do escritório (a gravação dele ou o áudio da voz pronta escolhida): quem tem mídia aparece como ligado,
+ * com "ouvir". "Escolher outro arquivo" troca o marcador pelo LINK fixo da Biblioteca (aí não muda mais sozinho).
  */
-export const AudioSlotsPanel = ({ markers: todos, onFill, onFillMany, onRemove, sugestoes = {}, onGravarRoteiro, opcionais }: Props) => {
+export const AudioSlotsPanel = ({ markers: todos, onFill, onRemove, cobertas = {}, emTexto = [], onGravarRoteiro, opcionais }: Props) => {
   const ehOpcional = (mk: string) => !!opcionais?.has(mk);
-  // Obrigatórios primeiro; os opcionais (objeções) depois, com o selo "Não obrigatório".
-  const markers = [...todos.filter((m) => !ehOpcional(m)), ...todos.filter(ehOpcional)];
-  const nOpcionais = markers.filter(ehOpcional).length;
-  const nObrigatorios = markers.length - nOpcionais;
-  const confirmarTodas = () => {
-    const lista = Object.values(sugestoes).map((s) => ({ marcador: s.marcador, url: s.gravacao.url }));
-    if (onFillMany) onFillMany(lista);
-    else lista.forEach((t) => onFill(t.marcador, t.url));
-  };
+  const vaiEmTexto = (mk: string) => !cobertas[mk] && emTexto.includes(mk);
+  // Pendentes primeiro (obrigatórios, depois opcionais); os em texto e os já ligados no fim.
+  const pendentes = todos.filter((m) => !cobertas[m] && !vaiEmTexto(m));
+  const ligados = todos.filter((m) => cobertas[m]);
+  const markers = [...pendentes.filter((m) => !ehOpcional(m)), ...pendentes.filter(ehOpcional), ...todos.filter(vaiEmTexto), ...ligados];
+  const nOpcionais = pendentes.filter(ehOpcional).length;
+  const nObrigatorios = pendentes.length - nOpcionais;
   const [picking, setPicking] = useState<string | null>(null); // marcador em escolha
 
   return (
@@ -64,30 +62,26 @@ export const AudioSlotsPanel = ({ markers: todos, onFill, onFillMany, onRemove, 
               <Badge className="bg-cyan-500/10 text-cyan-600 border-cyan-500/30 text-[11px]">Mídia</Badge>
             </h3>
             <p className="text-xs text-muted-foreground">
-              Escolha a mídia (áudio ou vídeo) de cada <code className="text-cyan-600 font-medium">[[midia:nome]]</code> — ela vira o <strong>link</strong> direto no prompt.
+              Cada <code className="text-cyan-600 font-medium">[[midia:nome]]</code> do roteiro já sai com a mídia de hoje: a sua gravação ou a voz escolhida.
             </p>
           </div>
         </div>
         {markers.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap">
+            {ligados.length > 0 && <Badge variant="outline" className="text-[11px] border-[#a7ddb5] text-[#0b5e27] bg-[#f4fbf6]">{ligados.length} ligada{ligados.length > 1 ? "s" : ""}</Badge>}
             {nObrigatorios > 0 && <Badge variant="outline" className="text-[11px] border-amber-500/40 text-amber-700 bg-amber-500/10">{nObrigatorios} obrigatório{nObrigatorios > 1 ? "s" : ""}</Badge>}
             {nOpcionais > 0 && <Badge variant="outline" className="text-[11px] text-muted-foreground">{nOpcionais} não obrigatório{nOpcionais > 1 ? "s" : ""}</Badge>}
           </div>
         )}
       </div>
 
-      {Object.keys(sugestoes).length > 0 && (
-        <div className="rounded-xl border border-[#a7ddb5] bg-[#f4fbf6] p-3 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2 min-w-0">
-            <Clapperboard className="size-4 text-[#00852a] shrink-0" />
-            <p className="text-[13px] text-[#0b5e27]">
-              <strong>{Object.keys(sugestoes).length}</strong> {Object.keys(sugestoes).length > 1 ? "gravações do seu roteiro combinam" : "gravação do seu roteiro combina"} com os marcadores. Escute e confirme.
-            </p>
-          </div>
-          <Button type="button" size="sm" className="gap-1.5 bg-[#00852a] hover:bg-[#00701f] text-white"
-            onClick={confirmarTodas}>
-            <CheckCircle2 className="size-3.5" />Confirmar todas
-          </Button>
+      {ligados.length > 0 && (
+        <div className="rounded-xl border border-[#a7ddb5] bg-[#f4fbf6] p-3 flex items-center gap-2">
+          <CheckCircle2 className="size-4 text-[#00852a] shrink-0" />
+          <p className="text-[13px] text-[#0b5e27]">
+            <strong>{ligados.length}</strong> {ligados.length > 1 ? "mídias já estão ligadas" : "mídia já está ligada"} ao agente. Nada a confirmar:
+            se você gravar de novo ou trocar a voz, o agente passa a mandar a nova sozinho.
+          </p>
         </div>
       )}
 
@@ -95,14 +89,14 @@ export const AudioSlotsPanel = ({ markers: todos, onFill, onFillMany, onRemove, 
         <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/5 px-3 py-2.5 text-[12.5px] text-[#155e75] leading-relaxed">
           <strong>Os áudios de objeção não são obrigatórios.</strong> Sem o áudio, o agente responde a objeção com o texto que já
           está no roteiro, e você pode continuar normalmente. Com o áudio gravado, a resposta fica mais pessoal e o agente
-          converte melhor. Ao continuar sem eles, vamos perguntar se as objeções seguem em texto.
+          converte melhor.
         </div>
       )}
 
       {markers.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-6 text-center">
           <div className="size-10 rounded-xl bg-muted grid place-items-center mx-auto mb-2 text-muted-foreground"><Music className="size-5" /></div>
-          <p className="text-sm text-muted-foreground">Nenhum marcador de áudio pendente.</p>
+          <p className="text-sm text-muted-foreground">Nenhum marcador de mídia nos textos.</p>
           {onGravarRoteiro && <button type="button" onClick={onGravarRoteiro} className="mt-2 text-[12.5px] font-semibold text-[#00852a] underline">Abrir o roteiro de gravação</button>}
           <p className="text-[12px] text-muted-foreground mt-1">
             No prompt, clique no botão <strong>🎵 (mídia)</strong> do editor (ou digite <code className="text-cyan-600">[[midia:nome]]</code>) onde quiser que o agente envie uma mídia.
@@ -111,13 +105,20 @@ export const AudioSlotsPanel = ({ markers: todos, onFill, onFillMany, onRemove, 
       ) : (
         <div className="space-y-2">
           {markers.map((mk) => {
-            const sug = sugestoes[mk];
+            const ligada = cobertas[mk];
             return (
-            <div key={mk} className={`rounded-xl border p-3 flex items-center justify-between gap-3 flex-wrap ${sug ? "border-[#a7ddb5] bg-white" : "border-border/60 bg-muted/20"}`}>
+            <div key={mk} className={`rounded-xl border p-3 flex items-center justify-between gap-3 flex-wrap ${ligada ? "border-[#a7ddb5] bg-white" : "border-border/60 bg-muted/20"}`}>
               <div className="flex items-center gap-2 min-w-0">
-                <div className="size-7 rounded-lg grid place-items-center shrink-0 bg-cyan-500/10 text-cyan-600"><Headphones className="size-3.5" /></div>
+                <div className={`size-7 rounded-lg grid place-items-center shrink-0 ${ligada ? "bg-[#e6f5eb] text-[#00852a]" : "bg-cyan-500/10 text-cyan-600"}`}>
+                  {ligada ? <CheckCircle2 className="size-3.5" /> : <Headphones className="size-3.5" />}
+                </div>
                 <code className="text-[13px] font-semibold text-foreground truncate">{`[[${mk}]]`}</code>
-                {ehOpcional(mk)
+                {ligada
+                  ? <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#e6f5eb] text-[#0b5e27] border border-[#a7ddb5]">{ligada.rotulo}</span>
+                  : vaiEmTexto(mk)
+                  ? <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-muted text-muted-foreground border border-border"
+                      title="Você escolheu esta parte em texto: o agente fala em texto aqui. Se gravar a parte depois, o áudio volta a valer sozinho.">Vai em texto</span>
+                  : ehOpcional(mk)
                   ? <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-muted text-muted-foreground border border-border">Não obrigatório</span>
                   : <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 border border-amber-500/30">Obrigatório</span>}
               </div>
@@ -126,33 +127,32 @@ export const AudioSlotsPanel = ({ markers: todos, onFill, onFillMany, onRemove, 
                   type="button"
                   onClick={() => onRemove(mk)}
                   className="size-8 grid place-items-center rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                  title="Excluir marcador (não tenho essa mídia)"
+                  title="Excluir marcador (não quero mídia neste ponto)"
                 >
                   <Trash2 className="size-4" />
                 </button>
                 <Button
                   type="button"
                   size="sm"
-                  className="gap-1.5 bg-cyan-600 hover:bg-cyan-600/90 text-white"
+                  variant={ligada ? "outline" : "default"}
+                  className={ligada ? "gap-1.5" : "gap-1.5 bg-cyan-600 hover:bg-cyan-600/90 text-white"}
+                  title={ligada ? "Troca pelo link fixo de outro arquivo: este ponto deixa de mudar sozinho" : undefined}
                   onClick={() => setPicking(mk)}
                 >
                   <Library className="size-3.5" />
-                  {sug ? "Outra da biblioteca" : "Escolher da biblioteca"}
+                  {ligada ? "Escolher outro arquivo" : "Escolher da biblioteca"}
                 </Button>
               </div>
-              {sug && (
+              {ligada && (
                 <div className="basis-full flex items-center gap-3 flex-wrap rounded-lg bg-[#f4fbf6] px-3 py-2">
                   <div className="min-w-0 flex-1">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#00852a]">Sua gravação do roteiro</div>
-                    <div className="text-[13px] font-semibold text-foreground truncate">{sug.titulo}</div>
-                    {sug.gravacao.qualidade && sug.gravacao.qualidade !== "boa" && <div className="text-[11px] text-[#a85b06]">Recebida com problema de som: vale ouvir antes.</div>}
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#00852a]">{ligada.origem === "propria" ? "Sua gravação do roteiro" : ligada.rotulo}</div>
+                    <div className="text-[13px] font-semibold text-foreground truncate">{ligada.titulo}</div>
+                    {ligada.qualidade && ligada.qualidade !== "boa" && <div className="text-[11px] text-[#a85b06]">Recebida com problema de som: vale ouvir.</div>}
                   </div>
-                  {sug.gravacao.tipo === "video"
-                    ? <video src={sug.gravacao.url} controls preload="metadata" className="h-24 rounded-md bg-black" />
-                    : <audio src={sug.gravacao.url} controls preload="metadata" className="h-9 max-w-[260px]" />}
-                  <Button type="button" size="sm" className="gap-1.5 bg-[#00852a] hover:bg-[#00701f] text-white" onClick={() => onFill(mk, sug.gravacao.url)}>
-                    <CheckCircle2 className="size-3.5" />Confirmar
-                  </Button>
+                  {ligada.tipo === "video"
+                    ? <video src={ligada.url} controls preload="metadata" className="h-24 rounded-md bg-black" />
+                    : <audio src={ligada.url} controls preload="metadata" className="h-9 max-w-[260px]" />}
                 </div>
               )}
             </div>

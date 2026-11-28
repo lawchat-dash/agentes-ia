@@ -7,7 +7,9 @@ vídeo, seção, exemplo, ordem e o marcador do prompt que a parte preenche ([[a
 Escritório (Roteiros e o card da ativação do produto): grava pelo navegador ou anexa cada parte. O arquivo é convertido
 para o que o WhatsApp entrega (voz em Ogg/Opus, vídeo em MP4 até 16 MB), entra na biblioteca de mídia na pasta
 "Roteiros gravados/<produto>" e fica ligado à parte. Parte geral (chave_geral) é gravada uma vez e vale para todos os
-produtos que têm a mesma chave. Na ativação, o painel troca cada marcador pelo link da gravação.
+produtos que têm a mesma chave. O prompt guarda o marcador e o motor troca, a cada resposta, pela mídia de hoje do
+escritório (gravação própria > áudio atual da voz pronta escolhida > nada, e a IA segue em texto). A escolha da voz por
+produto (migração 021, agentesia_voz_do_produto) e as partes deixadas em texto vêm de rotas_vozes_prontas.
 
 Liberação: o plano da conta precisa de "midia" (Admin › Planos); conta sem plano (antiga) continua liberada.
 """
@@ -38,6 +40,9 @@ from app.midia.webm_para_ogg import ErroConversao as ErroWebm
 api = APIRouter(prefix="/api")
 
 SEM_TABELA = "O roteiro de gravação ainda não está no banco: aplique a migração db/migracoes/019_agentesia_roteiro_gravacao.sql."
+SEM_CAMPOS = ("Os campos que a voz pronta fala ainda não estão no banco: aplique a migração "
+              "db/migracoes/021_agentesia_voz_do_produto.sql.")
+MAX_CAMPOS, MAX_NOME_CAMPO, MAX_VALOR_CAMPO = 20, 80, 200
 SECOES = ("videos", "principais", "objecoes")
 LIMITE_ENTRADA = 80 * 1024 * 1024          # arquivo bruto antes de converter (vídeo do celular pode vir grande)
 LIMITE_EXEMPLO = 16 * 1024 * 1024
@@ -180,12 +185,92 @@ _COLUNAS_PARTE = """id, id_produto_biblioteca, titulo, texto, tipo, secao, marca
                     criado_em, atualizado_em"""
 
 
+def _campos_json(valor: Any) -> dict[str, str]:
+    """campos_prontos como dict (o asyncpg devolve jsonb como texto). Qualquer coisa fora do formato vira {}."""
+    if isinstance(valor, str):
+        try:
+            valor = json.loads(valor)
+        except json.JSONDecodeError:
+            return {}
+    if not isinstance(valor, dict):
+        return {}
+    return {str(k): str(v) for k, v in valor.items() if isinstance(v, (str, int, float)) and not isinstance(v, bool)}
+
+
+def _parte_json(linha: Any) -> dict[str, Any]:
+    parte = _linha(linha) or {}
+    parte["campos_prontos"] = _campos_json(parte.get("campos_prontos"))
+    return parte
+
+
+def validar_campos_prontos(valor: Any) -> dict[str, str]:
+    """Campos {{ }} que o áudio da voz pronta da parte fala (nome do campo sem chaves -> valor). Objeto de texto para
+    texto, até 20 campos, nome até 80 letras e valor até 200. "{{ NOME }}" vira "NOME"; valor vazio tira o campo."""
+    if not isinstance(valor, dict):
+        raise HTTPException(400, 'Os campos prontos vêm como um objeto: {"NOME DO CAMPO": "valor"}.')
+    saida: dict[str, str] = {}
+    for nome, conteudo in valor.items():
+        if not isinstance(nome, str) or not isinstance(conteudo, str):
+            raise HTTPException(400, "Cada campo pronto precisa de um nome e de um valor em texto.")
+        limpo = re.sub(r"\s+", " ", nome.strip().removeprefix("{{").removesuffix("}}")).strip()
+        if not limpo:
+            raise HTTPException(400, "Campo pronto sem nome.")
+        if "{" in limpo or "}" in limpo:                  # "{{A}} {{B}}" num nome só nunca casa com um campo do prompt
+            raise HTTPException(400, f"Um campo pronto por nome, sem chaves no meio: {limpo[:40]}")
+        if len(limpo) > MAX_NOME_CAMPO:
+            raise HTTPException(400, f"O nome do campo pronto passa de {MAX_NOME_CAMPO} letras: {limpo[:40]}...")
+        conteudo = conteudo.strip()
+        if len(conteudo) > MAX_VALOR_CAMPO:
+            raise HTTPException(400, f"O valor do campo {limpo} passa de {MAX_VALOR_CAMPO} letras.")
+        if conteudo:
+            saida[limpo] = conteudo
+    if len(saida) > MAX_CAMPOS:
+        raise HTTPException(400, f"No máximo {MAX_CAMPOS} campos prontos por parte.")
+    return saida
+
+
+async def _gravar_campos(con: Any, id_parte: str, campos: dict[str, str]) -> None:
+    """Grava os campos prontos da parte. 503 claro sem a coluna (a 021 ainda não aplicada), salvo se não há campo nenhum
+    (tirar todos, ou o Admin salvando só o texto): sem a coluna já não há o que tirar, então passa."""
+    try:
+        async with con.transaction():                     # savepoint: a falta da coluna não derruba quem chamou
+            await con.execute("update agentesia_roteiro_partes set campos_prontos = $2::jsonb where id = $1::uuid",
+                              id_parte, json.dumps(campos, ensure_ascii=False))
+    except asyncpg.UndefinedColumnError as erro:
+        if campos:
+            raise HTTPException(503, SEM_CAMPOS) from erro
+
+
+async def campos_das_partes(pool: Any, ids: list[str]) -> dict[str, dict[str, str]]:
+    """campos_prontos por id de parte (só as que têm algum). Vazio sem a coluna (a 021 ainda não aplicada)."""
+    if not ids:
+        return {}
+    try:
+        linhas = await pool.fetch("select id, campos_prontos from agentesia_roteiro_partes where id = any($1::uuid[]) "
+                                  "and campos_prontos <> '{}'::jsonb", ids)
+    except (asyncpg.UndefinedColumnError, asyncpg.UndefinedTableError):
+        return {}
+    return {str(l["id"]): c for l in linhas if (c := _campos_json(l["campos_prontos"]))}
+
+
 async def _partes(pedido: Request, id_produto: str, so_ativas: bool = False) -> list[dict[str, Any]]:
-    linhas = await _consultar(pedido, "fetch",
-                              f"select {_COLUNAS_PARTE} from agentesia_roteiro_partes where id_produto_biblioteca = $1::uuid"
-                              f"{' and ativo' if so_ativas else ''} order by "
-                              "array_position(array['videos','principais','objecoes'], secao), ordem, criado_em", id_produto)
-    return [_linha(l) for l in linhas]  # type: ignore[misc]
+    """Partes do produto na ordem da tela, com campos_prontos ({} sem a coluna, antes da 021)."""
+    sql = ("select {colunas} from agentesia_roteiro_partes where id_produto_biblioteca = $1::uuid"
+           f"{' and ativo' if so_ativas else ''} order by "
+           "array_position(array['videos','principais','objecoes'], secao), ordem, criado_em")
+    try:
+        linhas = await _pool(pedido).fetch(sql.format(colunas=_COLUNAS_PARTE + ", campos_prontos"), id_produto)
+    except asyncpg.UndefinedColumnError:
+        linhas = await _consultar(pedido, "fetch", sql.format(colunas=_COLUNAS_PARTE), id_produto)
+    except asyncpg.UndefinedTableError as erro:
+        raise HTTPException(503, SEM_TABELA) from erro
+    return [_parte_json(l) for l in linhas]
+
+
+async def _com_campos(pedido: Request, parte: dict[str, Any]) -> dict[str, Any]:
+    """A parte (de um insert/update que não leu a coluna) com os campos_prontos dela."""
+    campos = await campos_das_partes(_pool(pedido), [str(parte["id"])])
+    return {**parte, "campos_prontos": campos.get(str(parte["id"]), {})}
 
 
 async def _produto(pedido: Request, id_produto: str) -> dict[str, Any]:
@@ -235,6 +320,8 @@ class ParteNova(BaseModel):
     chave_geral: str | None = Field(default=None, max_length=60)
     ordem: int | None = None
     ativo: bool = True
+    # Campos {{ }} que o áudio da voz pronta desta parte fala (migração 021): {"HONORARIOS PERCENTUAL ESCRITORIO": "30"}.
+    campos_prontos: Any = None
 
 
 class ParteMudar(BaseModel):
@@ -246,6 +333,7 @@ class ParteMudar(BaseModel):
     chave_geral: str | None = Field(default=None, max_length=60)
     ordem: int | None = None
     ativo: bool | None = None
+    campos_prontos: Any = None                            # {} tira todos
 
 
 class Orientacoes(BaseModel):
@@ -299,13 +387,20 @@ async def criar_parte(id_produto: str, dados: ParteNova, pedido: Request, _: Con
     if ordem is None:
         ordem = await _consultar(pedido, "fetchval", "select coalesce(max(ordem), 0) + 10 from agentesia_roteiro_partes "
                                  "where id_produto_biblioteca = $1::uuid", produto["id"])
-    linha = await _consultar(pedido, "fetchrow",
-                             f"""insert into agentesia_roteiro_partes (id_produto_biblioteca, titulo, texto, tipo, secao, marcador,
-                                    chave_geral, ordem, ativo) values ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
-                                 returning {_COLUNAS_PARTE}""",
-                             produto["id"], dados.titulo.strip(), dados.texto, dados.tipo, dados.secao,
-                             (dados.marcador or "").strip() or None, _chave_geral(dados.chave_geral) or None, ordem, dados.ativo)
-    return _linha(linha)  # type: ignore[return-value]
+    campos = validar_campos_prontos(dados.campos_prontos) if dados.campos_prontos is not None else None
+    try:
+        async with _pool(pedido).acquire() as con, con.transaction():
+            linha = await con.fetchrow(
+                f"""insert into agentesia_roteiro_partes (id_produto_biblioteca, titulo, texto, tipo, secao, marcador,
+                       chave_geral, ordem, ativo) values ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
+                    returning {_COLUNAS_PARTE}""",
+                produto["id"], dados.titulo.strip(), dados.texto, dados.tipo, dados.secao,
+                (dados.marcador or "").strip() or None, _chave_geral(dados.chave_geral) or None, ordem, dados.ativo)
+            if campos:
+                await _gravar_campos(con, str(linha["id"]), campos)
+    except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError) as erro:
+        raise HTTPException(503, SEM_TABELA) from erro
+    return await _com_campos(pedido, _linha(linha) or {})
 
 
 @api.post("/admin/biblioteca/produtos/{id_produto}/roteiro/puxar")
@@ -334,32 +429,35 @@ async def puxar_do_prompt(id_produto: str, pedido: Request, _: Contexto = Depend
 @api.patch("/admin/roteiro/partes/{id_parte}")
 async def mudar_parte(id_parte: str, dados: ParteMudar, pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     mudancas = {k: v for k, v in dados.model_dump().items() if v is not None}
+    campos = validar_campos_prontos(mudancas.pop("campos_prontos")) if "campos_prontos" in mudancas else None
     if "titulo" in mudancas:
         mudancas["titulo"] = mudancas["titulo"].strip()
     if "marcador" in mudancas:
         mudancas["marcador"] = mudancas["marcador"].strip() or None
     if "chave_geral" in mudancas:
         mudancas["chave_geral"] = _chave_geral(mudancas["chave_geral"]) or None
-    if not mudancas:
+    if not mudancas and campos is None:
         raise HTTPException(400, "Nada para mudar.")
     antes = await _consultar(pedido, "fetchrow", f"select {_COLUNAS_PARTE} from agentesia_roteiro_partes where id = $1::uuid",
                              _uuid(id_parte))
     if not antes:
         raise HTTPException(404, "Parte não encontrada.")
     parte = _linha(antes) or {}
-    sets = ", ".join(f"{k} = ${i}" for i, k in enumerate(mudancas, 2))
+    sets = "".join(f"{k} = ${i}, " for i, k in enumerate(mudancas, 2))
     try:
         async with _pool(pedido).acquire() as con, con.transaction():
-            linha = await con.fetchrow(f"update agentesia_roteiro_partes set {sets}, atualizado_em = now() where id = $1::uuid "
+            linha = await con.fetchrow(f"update agentesia_roteiro_partes set {sets}atualizado_em = now() where id = $1::uuid "
                                        f"returning {_COLUNAS_PARTE}", parte["id"], *mudancas.values())
             if not linha:
                 raise HTTPException(404, "Parte não encontrada.")
+            if campos is not None:
+                await _gravar_campos(con, parte["id"], campos)
             if "chave_geral" in mudancas and mudancas["chave_geral"] != parte.get("chave_geral"):
                 await _mudar_chave_das_gravacoes(con, parte["id"], chave_da_parte(parte),
                                                  chave_da_parte({**parte, "chave_geral": mudancas["chave_geral"]}))
     except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError) as erro:
         raise HTTPException(503, SEM_TABELA) from erro
-    return _linha(linha)  # type: ignore[return-value]
+    return await _com_campos(pedido, _linha(linha) or {})
 
 
 async def _mudar_chave_das_gravacoes(con: Any, id_parte: str, antiga: str, nova: str) -> None:
@@ -501,46 +599,95 @@ async def _gravacoes_do_escritorio(pedido: Request, ctx: Contexto) -> dict[str, 
     return {l["chave"]: _linha(l) for l in linhas}  # type: ignore[misc]
 
 
-def _com_gravacao(parte: dict[str, Any], gravacoes: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _escolha_json(linha: Any) -> dict[str, Any]:
+    return {"modo": linha["modo"], "id_voz": str(linha["id_voz"]) if linha["id_voz"] else None,
+            "partes_em_texto": [str(x) for x in (linha["partes_em_texto"] or [])]}
+
+
+async def escolha_do_produto(pool: Any, id_escritorio: str, id_produto: str) -> dict[str, Any] | None:
+    """Como o escritório quer os áudios do produto (migração 021): {"modo": "pronta"|"gravar", "id_voz", "partes_em_texto"}.
+    None sem escolha ou sem a tabela (a 021 ainda não aplicada): aí vale só o que está gravado, como antes."""
+    try:
+        linha = await pool.fetchrow("select modo, id_voz, partes_em_texto from agentesia_voz_do_produto "
+                                    "where id_escritorio = $1::uuid and id_produto_biblioteca = $2::uuid",
+                                    id_escritorio, id_produto)
+    except asyncpg.UndefinedTableError:
+        return None
+    return _escolha_json(linha) if linha else None
+
+
+async def escolhas_do_escritorio(pool: Any, id_escritorio: str) -> dict[str, dict[str, Any]]:
+    """As escolhas de todos os produtos do escritório, por id do produto. Vazio sem a 021."""
+    try:
+        linhas = await pool.fetch("select id_produto_biblioteca, modo, id_voz, partes_em_texto from agentesia_voz_do_produto "
+                                  "where id_escritorio = $1::uuid", id_escritorio)
+    except asyncpg.UndefinedTableError:
+        return {}
+    return {str(l["id_produto_biblioteca"]): _escolha_json(l) for l in linhas}
+
+
+def _com_gravacao(parte: dict[str, Any], gravacoes: dict[str, dict[str, Any]],
+                  em_texto: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
+    """A parte com a gravação do escritório e "em_texto": a parte que o escritório deixou em texto (honorários com outro
+    valor, por exemplo) vai em texto na conversa, salvo se ele gravou a própria voz nela (a própria sempre vale)."""
     g = gravacoes.get(chave_da_parte(parte))
-    saida = {**parte, "gravacao": None}
+    saida = {**parte, "gravacao": None,
+             "em_texto": str(parte["id"]) in em_texto and not (g and (g.get("origem") or "propria") == "propria")}
     if g:
         saida["gravacao"] = {**g, "reaproveitada": bool(parte.get("chave_geral")) and
                              str(g.get("produto_da_gravacao") or "") != str(parte["id_produto_biblioteca"])}
     return saida
 
 
+def _resolvida(parte: dict[str, Any]) -> bool:
+    """Gravada (ou com a voz pronta) ou deixada em texto: não falta nada nela."""
+    return bool(parte["gravacao"]) or bool(parte.get("em_texto"))
+
+
 def _resumo(partes: list[dict[str, Any]]) -> dict[str, Any]:
     """Obrigatórias = vídeos e áudios principais (concluem o roteiro e liberam a ativação). Quebra de objeção é
-    opcional: fica "em aberto" para gravar depois, e o agente responde essas objeções em texto enquanto isso."""
+    opcional: fica "em aberto" para gravar depois, e o agente responde essas objeções em texto enquanto isso.
+    Parte que o escritório deixou em texto conta como resolvida (não fica faltando)."""
     obrigatorias = [p for p in partes if p["secao"] != "objecoes"]
     objecoes = [p for p in partes if p["secao"] == "objecoes"]
-    feitas_obrig = sum(1 for p in obrigatorias if p["gravacao"])
-    return {"total": len(partes), "gravadas": sum(1 for p in partes if p["gravacao"]),
+    feitas_obrig = sum(1 for p in obrigatorias if _resolvida(p))
+    return {"total": len(partes), "gravadas": sum(1 for p in partes if _resolvida(p)),
+            "em_texto": sum(1 for p in partes if p.get("em_texto")),
             "obrigatorias": len(obrigatorias), "obrigatorias_gravadas": feitas_obrig,
-            "objecoes": len(objecoes), "objecoes_gravadas": sum(1 for p in objecoes if p["gravacao"]),
+            "objecoes": len(objecoes), "objecoes_gravadas": sum(1 for p in objecoes if _resolvida(p)),
             "concluido": bool(obrigatorias) and feitas_obrig == len(obrigatorias),
             "videos": sum(1 for p in partes if p["tipo"] == "video"), "audios": sum(1 for p in partes if p["tipo"] == "audio"),
-            "faltam_videos": sum(1 for p in partes if p["tipo"] == "video" and not p["gravacao"]),
-            "faltam_audios": sum(1 for p in partes if p["tipo"] == "audio" and not p["gravacao"])}
+            "faltam_videos": sum(1 for p in partes if p["tipo"] == "video" and not _resolvida(p)),
+            "faltam_audios": sum(1 for p in partes if p["tipo"] == "audio" and not _resolvida(p))}
 
 
 @api.get("/roteiro-gravacao")
 async def meus_roteiros(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
-    """Produtos com roteiro de gravação (de mídia e publicados), com o progresso do escritório. Os já ativados vêm antes."""
+    """Produtos com roteiro de gravação (de mídia e publicados), com o progresso do escritório. Os já ativados vêm antes.
+    status_ativacao: "ativo" (há ativação que já passou do rascunho), "rascunho" (só o rascunho) ou None (nada); com o
+    slug, o painel leva para /ativar/<slug> (ou ?continuar=1 no rascunho)."""
     liberado, motivo = await _liberacao(pedido, ctx)
     produtos = await _consultar(pedido, "fetch",
                                 """select b.id, b.slug, b.nome, b.categoria, b.icone, b.capa_gradiente,
                                           exists (select 1 from agentesia_produtos_ativados a where a.id_escritorio = $1::uuid
-                                                     and a.id_produto_biblioteca = b.id and a.excluido_em is null) as ativado
+                                                     and a.id_produto_biblioteca = b.id and a.excluido_em is null) as ativado,
+                                          case when exists (select 1 from agentesia_produtos_ativados a
+                                                             where a.id_escritorio = $1::uuid and a.id_produto_biblioteca = b.id
+                                                               and a.excluido_em is null and a.status <> 'rascunho') then 'ativo'
+                                               when exists (select 1 from agentesia_produtos_ativados a
+                                                             where a.id_escritorio = $1::uuid and a.id_produto_biblioteca = b.id
+                                                               and a.excluido_em is null and a.status = 'rascunho') then 'rascunho'
+                                          end as status_ativacao
                                      from agentesia_biblioteca_produtos b
                                     where b.modo_midia = 'audio' and b.status = 'publicado'
                                       and exists (select 1 from agentesia_roteiro_partes r where r.id_produto_biblioteca = b.id and r.ativo)
                                     order by ativado desc, b.nome""", ctx.escritorio())
     gravacoes = await _gravacoes_do_escritorio(pedido, ctx)
+    escolhas = await escolhas_do_escritorio(_pool(pedido), ctx.escritorio())
     saida = []
     for p in produtos:
-        partes = [_com_gravacao(x, gravacoes) for x in await _partes(pedido, str(p["id"]), so_ativas=True)]
+        em_texto = set((escolhas.get(str(p["id"])) or {}).get("partes_em_texto") or [])
+        partes = [_com_gravacao(x, gravacoes, em_texto) for x in await _partes(pedido, str(p["id"]), so_ativas=True)]
         saida.append({**_linha(p), **_resumo(partes)})  # type: ignore[dict-item]
     return {"liberado": liberado, "motivo": motivo, "produtos": saida}
 
@@ -550,8 +697,11 @@ async def roteiro_para_gravar(id_produto: str, pedido: Request, ctx: Contexto = 
     produto = await _produto(pedido, id_produto)
     liberado, motivo = await _liberacao(pedido, ctx)
     gravacoes = await _gravacoes_do_escritorio(pedido, ctx)
-    partes = [_com_gravacao(x, gravacoes) for x in await _partes(pedido, produto["id"], so_ativas=True)]
-    return {"produto": produto, "liberado": liberado, "motivo": motivo, "partes": partes, **_resumo(partes)}
+    escolhida = await escolha_do_produto(_pool(pedido), ctx.escritorio(), produto["id"])
+    em_texto = set((escolhida or {}).get("partes_em_texto") or [])
+    partes = [_com_gravacao(x, gravacoes, em_texto) for x in await _partes(pedido, produto["id"], so_ativas=True)]
+    return {"produto": produto, "liberado": liberado, "motivo": motivo, "escolhida": escolhida, "partes": partes,
+            **_resumo(partes)}
 
 
 class Gravacao(Arquivo):

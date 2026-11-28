@@ -159,6 +159,9 @@ class Repositorio(Protocol):
     # async def marcar_midia_pendente(self, id_mensagem) / limpar_midia_pendente(self, id_mensagem)
     # async def nota_recente(self, id_lead, padroes, horas) -> bool          nota do lead com chave LIKE padrão nas últimas h
     # async def credito_restante(self, id_escritorio) -> float | None        % dos créditos da IA que ainda restam (pré-pago)
+    # async def midias_do_roteiro(self, id_escritorio, id_produto) -> dict[str, str]
+    #                                                                        marcador normalizado -> URL da mídia de hoje
+    #                                                                        do roteiro (áudios dinâmicos, migração 021)
     async def nota_de_problema(self, *, id_escritorio: str, id_lead: str, tipo: str, texto: str) -> bool: ...
     async def atualizar_texto_extraido(self, id_mensagem: str, texto: str) -> None: ...
     async def eventos_com_aviso(self, id_escritorio: str) -> set[str]: ...

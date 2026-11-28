@@ -6,7 +6,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Check, Clapperboard, Headphones, Lock, Mic, Video } from "lucide-react";
 import { Cabecalho, Carregando, Vazio, useCarregar } from "@/componentes/ui";
 import { RoteiroGravacao } from "@/components/roteiro/RoteiroGravacao";
-import type { ProdutoComRoteiro } from "@/components/roteiro/tipos";
+import { ativacaoDoProduto, type ProdutoComRoteiro } from "@/components/roteiro/tipos";
 import { emojiDoProduto, getCategoryIcon, resolveGradient } from "@/data/categories";
 import "@/components/roteiro/roteiro.css";
 
@@ -25,7 +25,7 @@ export function TelaRoteirosGravacao() {
   return (
     <div className="stack">
       <Cabecalho eyebrow="Mídia" titulo="Roteiros de gravação"
-        texto="Grave os áudios e vídeos que dão a sua voz ao agente. Cada gravação vai para a Biblioteca e entra no lugar certo do prompt quando você ativar o produto."
+        texto="Grave os áudios e vídeos que dão a sua voz ao agente. Cada gravação vai para a Biblioteca e o agente já manda no lugar certo do atendimento."
         acoes={<button type="button" className="btn" onClick={() => navegar("/roteiros/vozes")}><Headphones />Usar vozes prontas</button>} />
       {!dados ? <Carregando erro={erro} /> : (
         <>
@@ -126,6 +126,12 @@ export function TelaRoteiroGravacao() {
   // A saída passa pelo roteiro, que pergunta antes de descartar uma gravação ainda não enviada.
   const sair = useRef<((ir: () => void) => void) | null>(null);
   const irPara = (caminho: string) => { const ir = () => navegar(caminho); if (sair.current) sair.current(ir); else ir(); };
+  // "Ativar o agente agora": vindo da ativação, volta para ela; senão, ativa / continua o rascunho / mostra o já ativo.
+  const lista = useCarregar<{ produtos: ProdutoComRoteiro[] }>(destino ? null : "/roteiro-gravacao", [destino]);
+  const doProduto = lista.dados?.produtos.find((p) => p.id === produto);
+  const proximo = doProduto ? ativacaoDoProduto(doProduto) : null;
+  const rotuloAtivar = destino ? "Voltar para a ativação" : proximo?.situacao === "ativo" ? "Ver meus agentes"
+    : proximo?.situacao === "rascunho" ? "Continuar a ativação" : "Ativar o agente agora";
   return (
     <div className="stack">
       {destino && (
@@ -134,7 +140,9 @@ export function TelaRoteiroGravacao() {
           <span className="muted" style={{ fontSize: 12.5 }}>O produto ficou salvo como rascunho: você continua de onde parou.</span>
         </div>
       )}
-      <RoteiroGravacao idProduto={produto ?? ""} aoVoltar={() => navegar(destino ?? "/roteiros")} sair={sair} />
+      <RoteiroGravacao idProduto={produto ?? ""} aoVoltar={() => navegar(destino ?? "/roteiros")} sair={sair}
+        rotuloAtivar={rotuloAtivar}
+        aoAtivar={(slug) => navegar(destino ?? proximo?.caminho ?? `/ativar/${slug}`)} />
     </div>
   );
 }

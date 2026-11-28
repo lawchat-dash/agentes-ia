@@ -2,7 +2,9 @@
 
 O que a conferência de ativação (ativacao.preparar) não via e só aparecia no primeiro lead:
 1. Variáveis {{X}} sem valor nos prompts e nas mensagens de entrada (nome do escritório, OAB, honorários...).
-2. Marcador de mídia [[audio:...]] que nunca virou link (áudio do roteiro sem gravação).
+2. Marcador de mídia [[audio:...]] sem mídia hoje (áudio do roteiro sem gravação nem voz pronta). Com os áudios
+   dinâmicos (migração 021) o prompt guarda o marcador e o motor troca pela mídia de hoje do escritório: aqui vale o
+   mesmo mapa (app/gestao/midias_do_roteiro.py).
 3. Link de áudio, vídeo ou imagem do roteiro que não abre (404, arquivo apagado, link digitado errado).
 4. Replay sem tokens: as respostas que a IA já deu neste agente passam de novo pelas conferências do motor atual
    (texto interno vazado, mídia fora do roteiro, promessa de resultado, duas perguntas juntas, "enviei" sem enviar,
@@ -60,19 +62,24 @@ def variaveis_sem_valor(agente: dict[str, Any], nome_escritorio: str | None) -> 
     return catalogo.variaveis_sem_valor(list(textos_do_agente(agente).values()), valores)
 
 
-def marcadores_sem_gravacao(agente: dict[str, Any]) -> list[str]:
+def marcadores_sem_gravacao(agente: dict[str, Any], midias: dict[str, Any] | None = None) -> list[str]:
+    """Marcadores que o motor não tem como trocar: os que o mapa de mídias de hoje (`midias`) cobre não contam."""
     from app.cerebro import catalogo
 
     achados: list[str] = []
     for onde, texto in textos_do_agente(agente).items():
-        for marcador in catalogo._MARCADOR_DE_MIDIA.findall(texto):
+        for marcador in catalogo._MARCADOR_DE_MIDIA.findall(catalogo.com_midias_do_roteiro(texto, midias)):
             achados.append(f"{marcador.strip()} ({onde})")
     return list(dict.fromkeys(achados))
 
 
-def links_de_midia(agente: dict[str, Any]) -> list[str]:
+def links_de_midia(agente: dict[str, Any], midias: dict[str, Any] | None = None) -> list[str]:
+    """Links de mídia dos textos (com os marcadores já trocados pela mídia de hoje) e de config.midias."""
+    from app.cerebro import catalogo
+
     config = _json(agente.get("config"))
-    textos = list(textos_do_agente(agente).values()) + [json.dumps(config.get("midias") or {}, ensure_ascii=False)]
+    textos = [catalogo.com_midias_do_roteiro(t, midias) for t in textos_do_agente(agente).values()]
+    textos.append(json.dumps(config.get("midias") or {}, ensure_ascii=False))
     return list(dict.fromkeys(u.rstrip(".,;") for t in textos for u in _URL_DE_MIDIA.findall(t)))[:LIMITE_DE_LINKS]
 
 
@@ -147,6 +154,20 @@ async def replay(pool: Any, id_agente: str, config: dict[str, Any], limite: int 
     return {"respostas_conferidas": conferidos, "problemas": problemas[:30], "total_problemas": len(problemas)}
 
 
+async def midias_de_hoje(pool: Any, id_escritorio: str, agente: dict[str, Any]) -> dict[str, str]:
+    """O mesmo mapa que o motor usa a cada resposta (sem o cache curto: o teste mostra o estado de agora)."""
+    from app.gestao import midias_do_roteiro
+
+    id_produto = midias_do_roteiro.id_produto_do_config(_json(agente.get("config")))
+    if not id_produto:
+        return {}
+    try:
+        mapa = await midias_do_roteiro.mapa_de_midias(pool, id_escritorio, id_produto)
+    except Exception:                                # noqa: BLE001 - sem o mapa, os marcadores aparecem como faltando
+        return {}
+    return {nome: m["url"] for nome, m in mapa.items()}
+
+
 async def testar(pool: Any, id_escritorio: str, agente: dict[str, Any], *, conferencia: Any = None,
                  http: Any = None, com_replay: bool = True) -> dict[str, Any]:
     """Resultado no formato da conferência de ativação ({pronto, passos}) + o replay. `conferencia` é o
@@ -158,11 +179,12 @@ async def testar(pool: Any, id_escritorio: str, agente: dict[str, Any], *, confe
                         ("Sem valor: " + ", ".join("{{" + v + "}}" for v in faltam[:12])
                          + ". Preencha em Dados do seu escritório; a linha com o campo vazio sai do texto da IA.")
                         if faltam else "Todas as variáveis dos textos têm valor."))
-    marcadores = marcadores_sem_gravacao(agente)
+    midias = await midias_de_hoje(pool, id_escritorio, agente)
+    marcadores = marcadores_sem_gravacao(agente, midias)
     passos.append(Passo("gravacoes", "Áudios e vídeos do roteiro", "aviso" if marcadores else "ok",
                         ("Sem gravação: " + "; ".join(marcadores[:8]) + ". Sem a gravação, a IA segue por texto nesses "
                          "pontos.") if marcadores else "Todos os pontos de mídia do roteiro têm gravação."))
-    links = links_de_midia(agente)
+    links = links_de_midia(agente, midias)
     quebrados = await links_quebrados(links, http)
     passos.append(Passo("links_de_midia", "Links de mídia abrem", "erro" if quebrados else "ok",
                         ("Não abrem: " + "; ".join(quebrados[:6]) + ". O lead receberia um arquivo quebrado.")

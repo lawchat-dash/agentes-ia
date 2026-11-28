@@ -536,3 +536,7 @@ class RepositorioMemoria:
     async def credito_restante(self, id_escritorio) -> float | None:
         """Nos testes: {id_escritorio: percentual} em `credito`."""
         return self.__dict__.get("credito", {}).get(id_escritorio)
+
+    async def midias_do_roteiro(self, id_escritorio, id_produto) -> dict[str, str]:
+        """Nos testes: {(id_escritorio, id_produto): {nome normalizado: url}} em `midias_roteiro` (padrão: nenhuma)."""
+        return dict(self.__dict__.get("midias_roteiro", {}).get((id_escritorio, str(id_produto)), {}))

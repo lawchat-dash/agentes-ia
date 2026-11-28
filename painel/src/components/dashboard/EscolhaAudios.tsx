@@ -1,9 +1,12 @@
 // Passo "Roteiro gravado" do Início: antes de ir gravar, a pessoa escolhe COMO quer os áudios do agente.
 // - Gravar com a voz da equipe  -> /roteiros (roteiro de gravação por produto)
-// - Usar áudios prontos (IA)    -> /roteiros/vozes (escolhe a voz e em qual produto usar)
+// - Usar áudios prontos (IA)    -> a ativação do produto de áudio (a voz é escolhida no passo 1 da ativação). Com um só
+//   produto de áudio, vai direto para ele (ativar ou continuar o rascunho; já ativo, as vozes prontas com ele marcado);
+//   com vários, Biblioteca.
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, Check, Mic, Sparkles } from "lucide-react";
-import { Modal } from "@/componentes/ui";
+import { Modal, useCarregar } from "@/componentes/ui";
+import { ativacaoDoProduto, type ProdutoComRoteiro } from "@/components/roteiro/tipos";
 
 const OPCOES = [
   {
@@ -22,22 +25,31 @@ const OPCOES = [
   },
   {
     chave: "ia",
-    para: "/roteiros/vozes",
+    para: "/biblioteca",
     icone: Sparkles,
     cor: ["#7c6cff", "#4b3fd1"],
     titulo: "Usar áudios prontos gerados por IA",
-    texto: "Você escolhe uma voz e os áudios de todo o roteiro já entram no produto.",
+    texto: "Você escolhe a voz no primeiro passo da ativação e o agente já sai com os áudios de todo o roteiro.",
     beneficios: [
       "Ativação na hora, sem gravar nada",
       "Roteiro completo, com todas as partes, pronto para usar",
       "Você pode trocar por gravações próprias quando quiser",
     ],
-    cta: "Ver as vozes prontas",
+    cta: "Ativar com a voz pronta",
   },
 ] as const;
 
 export function ModalEscolhaAudios({ aoFechar }: { aoFechar: () => void }) {
   const navegar = useNavigate();
+  // Produtos de áudio do escritório: com um só, a opção IA leva direto à ativação dele.
+  const { dados } = useCarregar<{ produtos: ProdutoComRoteiro[] }>("/roteiro-gravacao");
+  const unico = dados?.produtos.length === 1 ? dados.produtos[0] : null;
+  // Já ativo: Meus agentes não ajuda a escolher a voz; vai para as vozes prontas com o produto marcado (vale na hora).
+  const destino = (chave: string, para: string) => {
+    if (chave !== "ia" || !unico) return para;
+    const a = ativacaoDoProduto(unico);
+    return a.situacao === "ativo" ? `/roteiros/vozes?produto=${unico.id}` : a.caminho;
+  };
   return (
     <Modal titulo="Como você quer os áudios do agente?" largura={760} aoFechar={aoFechar}
       texto="O agente manda áudios em cada parte do atendimento (como funciona, honorários, contrato...). Escolha um caminho: dá para mudar depois."
@@ -49,7 +61,7 @@ export function ModalEscolhaAudios({ aoFechar }: { aoFechar: () => void }) {
           return (
             <button key={o.chave} type="button" className="esc-aud-op" data-autofocus={o.chave === "equipe" ? true : undefined}
               style={{ ["--c1" as string]: o.cor[0], ["--c2" as string]: o.cor[1] }}
-              onClick={() => { aoFechar(); navegar(o.para); }}>
+              onClick={() => { aoFechar(); navegar(destino(o.chave, o.para)); }}>
               <span className="esc-aud-icone"><Icone className="size-5" /></span>
               <b className="esc-aud-titulo">{o.titulo}</b>
               <span className="esc-aud-texto">{o.texto}</span>

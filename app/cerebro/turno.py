@@ -67,6 +67,9 @@ class Entrada:
     agora: datetime | None = None                               # data de hoje no prompt (vazio = agora; os testes fixam)
     comeco_conversa: Any = None                                 # memoria.ComecoDaConversa: ficha e antigas fora da janela
     obrigatorios_contrato: tuple[str, ...] | None = None        # do modelo ZapSign do agente (vazio = padrão do contrato)
+    # Áudios dinâmicos (migração 021): nome normalizado do marcador -> URL da mídia de hoje do escritório para o produto
+    # (app/gestao/midias_do_roteiro.py). O turno troca cada [[audio:Nome]] dos textos do escritório por ela.
+    midias_roteiro: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -132,9 +135,32 @@ def _guardar_tentativa(saida: "Saida", texto: str, reprovacoes: list[str]) -> No
     saida.contexto.setdefault("tentativas", []).append({"texto": texto, "reprovacoes": list(reprovacoes)})
 
 
-def _fixa(entrada: Entrada, chave: str) -> list[dict[str, Any]]:
+def _texto_fixo(entrada: Entrada, chave: str) -> str:
+    """Mensagem fixa do escritório (ou a padrão). Marcador de mídia não cabe numa mensagem fixa (vai só texto): sai."""
     texto = entrada.mensagens_fixas.get(chave) or MENSAGENS_FIXAS[chave]
-    return formatador.formatar([{"tipo": "texto", "texto": texto}])
+    if "[" in texto:
+        from app.cerebro import catalogo
+        texto = catalogo.sem_marcadores_de_midia(texto).strip() or MENSAGENS_FIXAS.get(chave) or texto
+    return texto
+
+
+def _com_midias(entrada: Entrada, texto: str | None) -> str:
+    """Marcadores [[audio:Nome]] do texto do escritório trocados pela mídia de hoje (Entrada.midias_roteiro)."""
+    from app.cerebro import catalogo
+    return catalogo.com_midias_do_roteiro(texto, entrada.midias_roteiro)
+
+
+def _texto_da_base(entrada: Entrada, bloco: str | None) -> str | None:
+    """Texto que montar_sistema não limpa (bloco da base de conhecimento, honorários do escritório) com os marcadores
+    trocados pela mídia de hoje; os sem mídia saem."""
+    if not bloco or "[" not in bloco:
+        return bloco
+    from app.cerebro import catalogo
+    return catalogo.sem_marcadores_de_midia(_com_midias(entrada, bloco))
+
+
+def _fixa(entrada: Entrada, chave: str) -> list[dict[str, Any]]:
+    return formatador.formatar([{"tipo": "texto", "texto": _texto_fixo(entrada, chave)}])
 
 
 async def _esperar_base(entrada: Entrada) -> Any:
@@ -315,7 +341,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     # 4. O agente da etapa NOVA escreve a resposta (a troca já vale neste turno).
     sistema = agente.montar_sistema(
         nome=entrada.agente, escritorio=entrada.escritorio, etapa=passo.etapa,
-        instrucao=entrada.instrucoes.get(passo.etapa), produto=produto, conhecimento=entrada.conhecimento,
+        instrucao=_com_midias(entrada, entrada.instrucoes.get(passo.etapa)) or None, produto=produto,
+        conhecimento=entrada.conhecimento,
     )
     sistema = _com_comeco_da_conversa(sistema, entrada)
     bloco_base = base_conhecimento.bloco(await _esperar_base(entrada))   # busca já rodou junto do extrator
@@ -403,7 +430,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # regras, no conhecimento e nas mensagens de entrada e boas-vindas. A linha com variável sem valor sai inteira.
     valores = catalogo.valores_das_variaveis(entrada.agente, entrada.escritorio, entrada.honorarios, produto.config)
     papeis = catalogo.papeis_com_variaveis((produto.config.get("catalogo") or {}).get("papeis") or {}, valores)
-    bruto = entrada.instrucoes.get(etapa) or ""
+    # Áudios dinâmicos (migração 021): o prompt e os outros textos do escritório guardam o marcador [[audio:Nome]]; aqui
+    # ele vira a URL da mídia de hoje (gravação própria, áudio atual da voz pronta). O que não casa sai em montar_sistema.
+    papeis = catalogo.papeis_com_midias(papeis, entrada.midias_roteiro)
+    bruto = _com_midias(entrada, entrada.instrucoes.get(etapa))
     do_prompt, acoes = catalogo.ferramentas_do_prompt(bruto)
     # "@Transferência: X" cru (prompt gravado sem a expansão do painel) vira a frase de entrada de X: o chip nunca vai
     # ao modelo, que o copiava para o lead.
@@ -434,15 +464,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         conferencias.append(faltam_contrato)
     # Regras do sistema editadas no painel do super admin (config.catalogo.regras_sistema); vazio = o padrão do código.
     regras_sistema = catalogo.regras_sistema_do_config(produto.config)
-    conhecimento_texto = agente.montar_conhecimento(entrada.conhecimento, catalogo.texto_do_bloco("objecoes", regras_sistema))
-    regras_escritorio = (produto.config.get("catalogo") or {}).get("regras")
+    conhecimento_texto = _com_midias(entrada, agente.montar_conhecimento(
+        entrada.conhecimento, catalogo.texto_do_bloco("objecoes", regras_sistema)))
+    regras_escritorio = _com_midias(entrada, (produto.config.get("catalogo") or {}).get("regras")) or None
     # Honorários do produto (transcrição do áudio): só em Closer, Contratos e Assinatura (montar_sistema decide).
-    honorarios_texto = str((produto.config.get("conhecimento") or {}).get("honorarios") or "")
+    honorarios_texto = _com_midias(entrada, str((produto.config.get("conhecimento") or {}).get("honorarios") or ""))
     sistema = catalogo.montar_sistema(
         prompt=prompt, nome_agente=entrada.agente, escritorio=entrada.escritorio,
         conhecimento_texto=conhecimento_texto, regras=regras_escritorio, destinos=destinos, acoes=acoes,
         fatos_sistema=fatos_sistema, notificacoes=notificacoes, papel=etapa, ferramentas=ferramentas, papeis=papeis,
-        honorarios=entrada.honorarios, variaveis=valores, familia=catalogo.familia_do_produto(produto.config),
+        honorarios=_texto_da_base(entrada, entrada.honorarios) or None, variaveis=valores,
+        familia=catalogo.familia_do_produto(produto.config),
         regras_sistema=regras_sistema, honorarios_texto=honorarios_texto)
     _variaveis_sem_valor(entrada, saida, etapa, catalogo.variaveis_sem_valor(
         [prompt, regras_escritorio, conhecimento_texto, entrada.honorarios]
@@ -463,10 +495,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     linhas = ["CONVERSA ATÉ AQUI (mais antiga primeiro):"]
     linhas += [f"{m['autor']}: {m['texto']}" for m in entrada.historico[-60:]] or ["(nenhuma)"]
     linhas += ["", contexto.linha_de_hoje(agora)]
-    if bloco_base := base_conhecimento.bloco(await _esperar_base(entrada)):   # busca rodou junto do extrator
+    # Trechos da base (FAQ e objeções indexadas) também guardam o marcador: vira a mídia de hoje ou sai.
+    if bloco_base := _texto_da_base(entrada, base_conhecimento.bloco(await _esperar_base(entrada))):
         linhas.append("\n" + bloco_base)
-    # Mídias que este turno pode mandar: só as do roteiro (sistema do papel, regras, objeções, base) e de config.midias.
-    permitidas = catalogo.midias_permitidas(sistema, bloco_base, config=produto.config)
+    # Mídias que este turno pode mandar: só as do roteiro (sistema do papel, regras, objeções, base, boas-vindas) e de
+    # config.midias. As URLs que vieram dos marcadores já estão nesses textos.
+    permitidas = catalogo.midias_permitidas(sistema, bloco_base, boas_vindas, config=produto.config)
     ja_enviadas = _midias_ja_enviadas(entrada)
     linhas.append("\nMENSAGENS NOVAS DO LEAD:")
     linhas += [f"- {t}" for t in entrada.novas]
@@ -815,7 +849,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "A IA tentou mandar um link de mídia que não está no roteiro; a parte não foi enviada.",
                                      urls=fora[:5], etapa=etapa))
         if not mensagens:
-            mensagens = [{"tipo": "texto", "texto": entrada.mensagens_fixas.get("seguranca") or MENSAGENS_FIXAS["seguranca"]}]
+            mensagens = [{"tipo": "texto", "texto": _texto_fixo(entrada, "seguranca")}]
     if any(g.codigo == "midia_repetida" for g in escolhida.guardas) and (
             sem_repetidas := catalogo.sem_midias_repetidas(mensagens, ja_enviadas)):
         # A IA insistiu em mandar de novo uma mídia que já está no histórico (sem o lead pedir): a mídia sai e o texto
@@ -1851,7 +1885,7 @@ def _barreiras(entrada: Entrada, saida: Saida, intencoes: dict[str, bool]) -> Sa
                                      "respondeu pela objeção, sem a resposta fixa de manipulação.", trecho=" ".join(entrada.novas)[:200]))
     if intencoes.get("tentativa_de_manipular"):
         saida.motivo = "barreira_manipulacao"
-        texto = entrada.mensagens_fixas.get("manipulacao") or MENSAGENS_FIXAS["manipulacao"]
+        texto = _texto_fixo(entrada, "manipulacao")
         pendente = _ultima_pergunta(entrada.historico)
         textos = [texto] + ([f"Voltando ao seu caso: {pendente}"] if pendente else ["Me conta: como posso te ajudar com ele?"])
         saida.mensagens = formatador.formatar([{"tipo": "texto", "texto": t} for t in textos])

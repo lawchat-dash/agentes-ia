@@ -998,6 +998,12 @@ class RepositorioPostgres:
         from app import cobranca
         return await cobranca.percentual_restante(self._pool, id_escritorio)
 
+    async def midias_do_roteiro(self, id_escritorio, id_produto) -> dict[str, str]:
+        """Áudios dinâmicos (migração 021): nome normalizado do marcador -> URL da mídia de hoje do escritório para o
+        produto (gravação própria > áudio atual da voz pronta > nada). Cache de ~30 s por escritório e produto."""
+        from app.gestao import midias_do_roteiro
+        return await midias_do_roteiro.midias_do_roteiro(self._pool, id_escritorio, id_produto)
+
     async def nota_recente(self, id_lead, padroes, horas) -> bool:
         """Há nota deste lead com a chave num dos padrões (LIKE) nas últimas `horas`?"""
         return bool(await self._pool.fetchval(

@@ -18,6 +18,7 @@ import { MarcarFraseTroca } from "./MarcarFraseTroca";
 import { rotuloFrase, COR_TRANSFERENCIA, FraseTroca, PREFIXO_TRANSFERENCIA } from "@/data/frasesTroca";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { nomeDaPasta, rotuloDaPasta } from "@/lib/pastasMidia";
+import { normalizarMarcador } from "@/components/roteiro/tipos";
 
 // Limite SUAVE (recomendado) — só p/ o contador/barra. NÃO bloqueia mais a digitação/colagem
 // (o CharacterCount entra sem `limit`), então prompts grandes podem ser colados sem truncar.
@@ -54,6 +55,12 @@ const FIELD_RE = /\{\{[^}]*\}\}/g;
 // Marcador de MÍDIA [[midia|audio|video:nome]] (ciano). O markdown escapa colchetes ([→\[) ao
 // salvar, mas o des-escape no onUpdate devolve a forma limpa; no editor o texto já é literal.
 const AUDIO_RE = /\[\[(?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem):[^\]]*\]\]/g;
+/** "[[audio:Honorários]]" → "honorarios" (o prefixo não importa; mesma comparação do servidor). */
+const nomeNormalizadoDoMarcador = (token: string) => {
+  const dentro = token.replace(/^\[\[/, "").replace(/\]\]$/, "");
+  return normalizarMarcador(dentro.includes(":") ? dentro.slice(dentro.indexOf(":") + 1) : dentro);
+};
+const SEM_MIDIAS: Record<string, string> = {};
 const MENTION_RE = /(^|[^A-Za-z0-9_À-ÿ])(@[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9_]*)/g;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -91,7 +98,7 @@ function chipMidiaAdjacente(state: any, dir: "before" | "after"): { from: number
   return m ? { from: base + off, to: base + off + m[0].length } : null;
 }
 
-function buildTokenDecorations(doc: any, highlights: string[] = [], handoffLabels: string[] = [], toolLabels: string[] = [], mediaNames: Record<string, string> = {}, transferMap: Record<string, string> = {}, rawMap: Record<string, string> = {}): DecorationSet {
+function buildTokenDecorations(doc: any, highlights: string[] = [], handoffLabels: string[] = [], toolLabels: string[] = [], mediaNames: Record<string, string> = {}, transferMap: Record<string, string> = {}, rawMap: Record<string, string> = {}, midiasLigadas: Record<string, string> = {}): DecorationSet {
   const decos: Decoration[] = [];
   // Valores já preenchidos na Edição rápida — realça em VERDE p/ identificar (vs {{ }} roxo pendente).
   const vals = highlights.filter((s) => s && s.trim().length >= 2);
@@ -127,7 +134,11 @@ function buildTokenDecorations(doc: any, highlights: string[] = [], handoffLabel
     // Marcador de áudio [[audio:nome]] (ciano) — variante de mídia.
     AUDIO_RE.lastIndex = 0;
     while ((m = AUDIO_RE.exec(text))) {
-      decos.push(Decoration.inline(pos + m.index, pos + m.index + m[0].length, { class: "lc-tok-audio" }));
+      // Marcador com mídia hoje (gravação do escritório ou voz pronta escolhida): chip verde "ligado", não pendência.
+      const ligada = midiasLigadas[nomeNormalizadoDoMarcador(m[0])];
+      decos.push(Decoration.inline(pos + m.index, pos + m.index + m[0].length, ligada
+        ? { class: "lc-tok-audio lc-tok-audio-ok", title: `${ligada} (o agente manda a mídia de hoje)` } as any
+        : { class: "lc-tok-audio", title: "Sem mídia: o agente segue em texto neste ponto" } as any));
     }
     const handoffRanges: [number, number][] = [];
     if (transferRe) {
@@ -196,9 +207,9 @@ function buildTokenDecorations(doc: any, highlights: string[] = [], handoffLabel
   return DecorationSet.create(doc, decos);
 }
 
-const TokenHighlight = Extension.create<{ highlights: string[]; handoffLabels: string[]; toolLabels: string[]; mediaNames: Record<string, string>; transferMap: Record<string, string>; rawMap: Record<string, string> }>({
+const TokenHighlight = Extension.create<{ highlights: string[]; handoffLabels: string[]; toolLabels: string[]; mediaNames: Record<string, string>; transferMap: Record<string, string>; rawMap: Record<string, string>; midiasLigadas: Record<string, string> }>({
   name: "tokenHighlight",
-  addOptions() { return { highlights: [], handoffLabels: [], toolLabels: [], mediaNames: {}, transferMap: {}, rawMap: {} }; },
+  addOptions() { return { highlights: [], handoffLabels: [], toolLabels: [], mediaNames: {}, transferMap: {}, rawMap: {}, midiasLigadas: {} }; },
   addProseMirrorPlugins() {
     const getH = () => this.options.highlights ?? [];
     const getL = () => this.options.handoffLabels ?? [];
@@ -206,10 +217,11 @@ const TokenHighlight = Extension.create<{ highlights: string[]; handoffLabels: s
     const getM = () => this.options.mediaNames ?? {};
     const getT = () => this.options.transferMap ?? {};
     const getR = () => this.options.rawMap ?? {};
+    const getK = () => this.options.midiasLigadas ?? {};
     return [
       new Plugin({
         key: new PluginKey("tokenHighlight"),
-        props: { decorations: (state) => buildTokenDecorations(state.doc, getH(), getL(), getF(), getM(), getT(), getR()) },
+        props: { decorations: (state) => buildTokenDecorations(state.doc, getH(), getL(), getF(), getM(), getT(), getR(), getK()) },
       }),
     ];
   },
@@ -256,6 +268,8 @@ interface Props {
   semMidia?: boolean;
   /** Variáveis {{nome}} oferecidas no menu @ (categoria "Variáveis") e no botão Inserir. `valor` = o que vale agora. */
   variaveis?: { nome: string; valor: string | null }[];
+  /** Marcadores [[audio:x]] que já têm mídia hoje: nome normalizado → rótulo ("Voz Júlia · Honorários"). Pinta de verde. */
+  midiasLigadas?: Record<string, string>;
 }
 
 type MediaLite = { id: string; name: string; url: string; type: "audio" | "video" | "image"; pasta?: string | null };
@@ -266,7 +280,7 @@ const MEDIA_ICON = { audio: Music, video: Video, image: ImageIcon } as const;
  * e devolve markdown em onChange — o bot continua lendo o prompt como markdown.
  */
 export const RichPromptEditor = forwardRef<RichPromptEditorHandle, Props>(
-  ({ value, onChange, handoffOptions = [], toolOptions = [], accent, onAbrirMidia, midiaLiberada, audios = [], media, buildAudioToken, highlights = [], minHeight = "min-h-[280px]", compact = false, transferencia = false, onGerenciarFrases, max: MAX = MAX_PADRAO, semMidia = false, variaveis = [] }, ref) => {
+  ({ value, onChange, handoffOptions = [], toolOptions = [], accent, onAbrirMidia, midiaLiberada, audios = [], media, buildAudioToken, highlights = [], minHeight = "min-h-[280px]", compact = false, transferencia = false, onGerenciarFrases, max: MAX = MAX_PADRAO, semMidia = false, variaveis = [], midiasLigadas = SEM_MIDIAS }, ref) => {
     // Lista unificada de mídia: usa `media` (todos os tipos); cai p/ `audios` (legado) se preciso.
     const mediaList: MediaLite[] = (media && media.length)
       ? media
@@ -390,7 +404,7 @@ export const RichPromptEditor = forwardRef<RichPromptEditorHandle, Props>(
         TableRow,
         TableHeader,
         TableCell,
-        TokenHighlight.configure({ highlights, handoffLabels: rotulosAgente, toolLabels: rotulosFerramenta, mediaNames, transferMap, rawMap }),
+        TokenHighlight.configure({ highlights, handoffLabels: rotulosAgente, toolLabels: rotulosFerramenta, mediaNames, transferMap, rawMap, midiasLigadas }),
         Markdown.configure({ html: false, transformPastedText: true, transformCopiedText: true }),
         CharacterCount,
       ],
@@ -475,9 +489,10 @@ export const RichPromptEditor = forwardRef<RichPromptEditorHandle, Props>(
       ext.options.mediaNames = mediaNames;
       ext.options.transferMap = transferMap;
       ext.options.rawMap = rawMap;
+      ext.options.midiasLigadas = midiasLigadas;
       editor.view.dispatch(editor.state.tr); // no-op tr → re-executa decorations
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [editor, highlights.join(""), [...handoffOptions, ...toolOptions].join(""), mediaNamesKey, transferKey]);
+    }, [editor, highlights.join(""), [...handoffOptions, ...toolOptions].join(""), mediaNamesKey, transferKey, Object.entries(midiasLigadas).join("|")]);
 
     // Reposiciona o menu @ p/ caber na viewport: abre abaixo do cursor; se não couber,
     // vira p/ cima; sempre faz clamp nas bordas. Roda antes do paint (sem flicker).

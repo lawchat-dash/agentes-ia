@@ -1445,6 +1445,48 @@ def sem_marcadores_de_midia(texto: str | None) -> str:
     return _MARCADOR_DE_MIDIA.sub("", texto or "")
 
 
+# O mesmo marcador, com o nome à parte (escape do Markdown \[\[ \]\], espaços, prefixos com ou sem acento).
+_MARCADOR_COM_NOME = re.compile(
+    r"\\?\[\\?\[\s*(?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem)\s*:\s*([^\]\n]*?)\s*\\?\]\\?\]", re.I)
+
+
+def normalizar_marcador(nome: str | None) -> str:
+    """Chave de comparação do marcador, igual à do painel (normalizarMarcador) e à de rotas_roteiro_gravacao.normalizar:
+    sem acento, minúsculo, só letras e números ("Honorários " = "honorarios")."""
+    texto = unicodedata.normalize("NFKD", nome or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", texto).strip()
+
+
+def com_midias_do_roteiro(texto: str | None, mapa: dict[str, Any] | None) -> str:
+    """Áudios dinâmicos (migração 021): cada [[audio:Nome]] / [[video:Nome]] cujo nome está no mapa do escritório
+    (app/gestao/midias_do_roteiro.py: nome normalizado -> URL de hoje) vira a URL sozinha, como o painel fazia ao
+    ativar. O prefixo não importa para casar. O que não casa fica (e sai depois em sem_marcadores_de_midia)."""
+    if not texto or not mapa or "[" not in texto:
+        return texto or ""
+
+    def trocar(achado: re.Match[str]) -> str:
+        valor = mapa.get(normalizar_marcador(achado.group(1)))
+        url = valor.get("url") if isinstance(valor, dict) else valor
+        return str(url) if url else achado.group(0)
+
+    return _MARCADOR_COM_NOME.sub(trocar, texto)
+
+
+def papeis_com_midias(papeis: dict[str, Any], mapa: dict[str, Any] | None) -> dict[str, Any]:
+    """Cópia da config dos papéis com os marcadores da mensagem de entrada e das boas-vindas trocados pelas mídias de
+    hoje do escritório; marcador sem mídia sai (o modelo e o lead nunca veem "[[audio:...]]")."""
+    saida: dict[str, Any] = {}
+    for papel, cfg in (papeis or {}).items():
+        if isinstance(cfg, dict) and any(_MARCADOR_DE_MIDIA.search(str(cfg.get(c) or ""))
+                                         for c in ("mensagem_troca", "boas_vindas")):
+            cfg = dict(cfg)
+            for campo in ("mensagem_troca", "boas_vindas"):
+                if cfg.get(campo):
+                    cfg[campo] = sem_marcadores_de_midia(com_midias_do_roteiro(str(cfg[campo]), mapa)).strip() or None
+        saida[papel] = cfg
+    return saida
+
+
 _CERCA = re.compile(r"^`{1,3}[\w-]*$")                          # linha que é só cerca de bloco de código (```, ```text)
 _LINK_MARKDOWN = re.compile(r"\[[^\]\n]*\]\((https?://[^\s)]+)\)")
 _URL_EMBRULHADA = re.compile(r"[<`]+(https?://[^\s<>`]+?)[>`]+")   # <URL>, `URL`, ```URL```

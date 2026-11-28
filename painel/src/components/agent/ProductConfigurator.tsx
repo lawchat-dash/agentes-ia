@@ -42,9 +42,11 @@ import { buildBlocksForRole } from "@/data/roleBlocks";
 import { expandirBlocosParaBot, expandirHandoffsParaBot, recolherHandoffsDoBot } from "@/data/handoffTargets";
 import { agentesSemFraseDeSaida, expandirFrasesParaBot, fraseDaEtapa, setProdutoFrases, temTokenTransferencia } from "@/data/frasesTroca";
 import { carregarFrasesTroca, FrasesProdutoProvider } from "@/hooks/useFrasesTroca";
-import { CardRoteiroAtivacao, sugestoesDeMidia, useRoteiroDoProduto } from "@/components/roteiro/RoteiroNaAtivacao";
-import { AudiosNaAtivacao, type EscolhaAudios } from "@/components/roteiro/VozNaAtivacao";
-import { normalizarMarcador, type ResultadoUsarVoz, type VozesDoProduto } from "@/components/roteiro/tipos";
+import { CardRoteiroAtivacao, marcadoresEmTexto, midiasCobertas, rotulosDasMidias, useRoteiroDoProduto } from "@/components/roteiro/RoteiroNaAtivacao";
+import { AudiosAplicados, AudiosNaAtivacao, gravacaoFicaAoUsar, type EscolhaAudios } from "@/components/roteiro/VozNaAtivacao";
+import { nomeCurto as nomeCurtoDaVoz } from "@/components/roteiro/VozesProntas";
+import { camposDaVoz, camposDoAudioQueVai, type CamposProntos, type EscolhaDoProduto, type ParteSemAudio, type ResultadoEscolha, type ResultadoUsarVoz,
+  type VozesDoProduto } from "@/components/roteiro/tipos";
 import { AudioSlotsPanel } from "./AudioSlotsPanel";
 import { listarCanaisDisponiveis, sincronizarCanaisHelena, ehWhatsapp } from "@/hooks/useChannelsSync";
 import { useRascunhoLocal } from "@/hooks/useRascunhoLocal";
@@ -383,23 +385,29 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
   const [knowledgeItems, setKnowledgeItems] = useState<{ id: string; name: string; url: string; size: number; type: string; created_at: string }[]>(editData?.knowledgeItems ?? []);
   const [integrations, setIntegrations] = useState<Record<string, any>>(editData?.integrations ?? {});
 
-  // Variante de MÍDIA: quando o produto é modo áudio, a pessoa escolhe o áudio de cada
-  // [[audio:marcador]] e o marcador vira o LINK inline no prompt (igual @ → Biblioteca).
+  // Variante de MÍDIA: o prompt GUARDA os marcadores [[audio:Nome]] do roteiro e o motor troca, a cada resposta, pela
+  // mídia de hoje do escritório (a gravação dele ou o áudio atual da voz pronta escolhida). Marcador com mídia conta como
+  // resolvido em todo lugar; "Escolher outro arquivo" na Edição rápida ainda troca pelo LINK fixo (exceção manual).
   const isAudio = (template as any)?.modo_midia === "audio";
-  // Passo 1 (só na ativação de produto de áudio com vozes prontas): áudios prontos (IA) ou gravar o roteiro.
-  // "Continuar" com a voz escolhida aplica a voz (POST .../vozes/{voz}/usar); ao chegar no Conteúdo, os áudios que o
-  // roteiro tem (prontos e gravados) entram sozinhos no prompt, os mesmos do "Confirmar todas" da Edição rápida de mídias.
+  // Passo 1 (produto de áudio com vozes prontas, na ativação e na edição): áudios prontos (IA) ou gravar o roteiro.
+  // A escolha fica no servidor (GET .../vozes → escolhida): "Continuar" ou "Aplicar" grava (POST .../usar ou PUT .../escolha).
   const [vozesProntas, setVozesProntas] = useState<VozesDoProduto | null>(null);
+  const [vozesEstado, setVozesEstado] = useState<"carregando" | "erro" | "ok">("carregando");
+  const [vozesTentativa, setVozesTentativa] = useState(0);
   const [escolhaAudios, setEscolhaAudios] = useState<EscolhaAudios>({ modo: null, vozId: null, aceite: false, pular: [] });
-  const [vozAplicada, setVozAplicada] = useState<string | null>(null);
+  // "Trocar": reabre a escolha mesmo com uma já valendo.
+  const [trocandoAudios, setTrocandoAudios] = useState(false);
+  // Escolha feita aqui (vale até o GET /vozes trazer a do servidor; sem a migração 021 o servidor não guarda).
+  const [escolhidaLocal, setEscolhidaLocal] = useState<EscolhaDoProduto | null>(null);
+  const [semAudioVoz, setSemAudioVoz] = useState<ParteSemAudio[] | null>(null);   // sem_audio do último /usar
   const [aplicandoVoz, setAplicandoVoz] = useState(false);
   const [roteiroVersao, setRoteiroVersao] = useState(0);
-  const puxarAudios = useRef(false);                     // ao chegar no passo 3, colocar no prompt os áudios do roteiro
-  // Depois que os áudios entram no prompt, os marcadores viram links: trocar a voz no passo 1 não teria onde aplicar.
-  // A partir daí a troca de áudio é pela Edição rápida de mídias (o passo 1 mostra a voz aplicada).
-  const [audiosPuxados, setAudiosPuxados] = useState(false);
-  const ultimaAplicacao = useRef<string | null>(null);      // "voz|partes puladas" já enviada ao /usar
-  const puxarAudiosAgora = useRef<() => void>(() => {});  // definido mais abaixo (depois de fillAudioMarkers)
+  const avisouMidias = useRef(false);                      // toast "N áudios já ligados" uma vez por abertura
+  const ligarMidiasAgora = useRef<() => void>(() => {});  // definido mais abaixo (depois da contagem das mídias)
+  // Voz pronta com o áudio de honorários: os campos {{ }} que o áudio fala (campos_prontos da parte, migração 021)
+  // entram sozinhos no prompt, pela mesma função do "Aplicar" da Edição rápida (definido mais abaixo).
+  const preencherCamposDaVoz = useRef<() => void>(() => {});
+  const [camposDaVozAplicados, setCamposDaVozAplicados] = useState<CamposProntos>({});
   const [zapsignOpen, setZapsignOpen] = useState(false);
   const [savingTab, setSavingTab] = useState(false);
   const [uploadingKnowledge, setUploadingKnowledge] = useState(false);
@@ -426,6 +434,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
       step, step3Tab, activeRoleIdx, fieldValues, appliedValues,
       // Follow-up e "ativar agora" (passos 5 e 6): a retomada volta com o que a pessoa escolheu.
       followupLigado, fuHoras, activateNow,
+      // Respondeu "Sim, usar em texto" às objeções sem áudio: não pergunta de novo depois de recarregar.
+      objecoesEmTextoOk: objecoesEmTextoOk.current,
       ...extra,
     };
     try {
@@ -490,24 +500,29 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
   const comingSoon = !isEdit && template?.status === "em_breve";
   // Roteiro de gravação do produto (produtos de mídia): card da lateral e gravações que combinam com os marcadores.
   // Na ativação busca já no passo 1 (a escolha de áudios mostra o que o escritório já gravou); na edição, do passo 3.
-  const roteiro = useRoteiroDoProduto(template?.id, isAudio && (step >= 3 || !isEdit), roteiroVersao);
+  // Busca já no passo 1, na ativação e na edição: a escolha de áudios mostra o que o escritório já gravou.
+  const roteiro = useRoteiroDoProduto(template?.id, isAudio, roteiroVersao);
   useEffect(() => {
-    if (isEdit || !isAudio || !template?.id) { setVozesProntas(null); return; }
+    if (!isAudio || !template?.id) { setVozesProntas(null); setVozesEstado("ok"); return; }
     let vivo = true;
+    setVozesEstado("carregando");
     api<VozesDoProduto>(`/roteiro-gravacao/${template.id}/vozes`)
-      .then((r) => { if (vivo) setVozesProntas(r.vozes?.length ? r : null); })
-      .catch(() => { if (vivo) setVozesProntas(null); });   // sem vozes (ou sem a migração 020): o passo 1 fica como antes
+      .then((r) => { if (vivo) { setVozesProntas(r.vozes?.length ? r : null); setVozesEstado("ok"); } })
+      .catch(() => { if (vivo) { setVozesProntas(null); setVozesEstado("erro"); } });
     return () => { vivo = false; };
-  }, [template?.id, isAudio, isEdit, roteiroVersao]);
-  // Começa marcado pelo que o escritório já tem: voz pronta em uso → áudios prontos; gravação própria → gravar.
+  }, [template?.id, isAudio, roteiroVersao, vozesTentativa]);
+  // Sem escolha guardada e com gravação própria: começa marcado no "gravar" (a voz em uso já vira a escolha aplicada).
   useEffect(() => {
-    if (!vozesProntas || !roteiro || escolhaAudios.modo) return;
-    const emUso = vozesProntas.vozes.find((v) => v.em_uso);
-    if (emUso && roteiro.liberado !== false) setEscolhaAudios((e) => ({ ...e, modo: "pronta", vozId: emUso.id }));
-    else if (roteiro.partes.some((p) => p.gravacao && (p.gravacao.origem ?? "propria") === "propria"))
+    if (!vozesProntas || !roteiro || escolhaAudios.modo || vozesProntas.escolhida || vozesProntas.vozes.some((v) => v.em_uso)) return;
+    if (roteiro.partes.some((p) => p.gravacao && (p.gravacao.origem ?? "propria") === "propria"))
       setEscolhaAudios((e) => ({ ...e, modo: "gravar" }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vozesProntas, roteiro]);
+  // "Sim, usar em texto" das objeções guardado no navegador também (a edição não tem rascunho no servidor).
+  useEffect(() => {
+    if (!groupId) return;
+    try { if (localStorage.getItem(`lawchat:objecoes-em-texto:${groupId}`) === "1") objecoesEmTextoOk.current = true; } catch { /* sem armazenamento */ }
+  }, [groupId]);
 
   // Retomar o rascunho: se o escritório já tem um rascunho deste produto com conteúdo (Meus agentes › Rascunho, a volta do
   // Roteiro de gravação, ou abrir o produto de novo pela Biblioteca), carrega na hora e abre no passo onde a pessoa parou
@@ -543,7 +558,6 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
   // voltar cair no mesmo passo (só mexer no conteúdo é que salvava antes).
   useEffect(() => {
     if (isEdit || !groupId || bootstrapping || step < 3) return;
-    if (step === 3 && puxarAudios.current) return;   // puxarAudiosAgora salva já com os áudios no prompt
     void salvarRascunho();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
@@ -751,14 +765,21 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pedidoSalvar]);
 
-  // Chegou no Conteúdo depois de escolher os áudios no passo 1: coloca no prompt o que o roteiro já tem. Espera o roteiro
-  // novo (com a voz aplicada) e os agentes carregados; roda uma vez por escolha.
+  // No Conteúdo, com o roteiro, as vozes e os agentes carregados: avisa (uma vez) quantos áudios do roteiro já estão
+  // ligados. Nada é trocado por link nem tirado do prompt: o motor manda a mídia de hoje.
   useEffect(() => {
-    if (!puxarAudios.current || step !== 3 || bootstrapping || !groupId || !roteiro || !pipelineAgents.length) return;
-    if (vozAplicada && !roteiro.partes.some((p) => p.gravacao?.id_voz === vozAplicada)) return;   // ainda o roteiro de antes
-    puxarAudios.current = false;
-    puxarAudiosAgora.current();
-  }, [step, bootstrapping, groupId, roteiro, pipelineAgents.length, vozAplicada]);
+    if (step !== 3 || bootstrapping || !roteiro || !pipelineAgents.length || vozesEstado === "carregando") return;
+    ligarMidiasAgora.current();
+  }, [step, bootstrapping, roteiro, pipelineAgents.length, vozesEstado]);
+
+  // Com a voz pronta escolhida e os textos carregados (aplicou a voz no passo 1 da edição, entrou no Conteúdo da
+  // ativação, retomou o rascunho ou recuperou o local): preenche os campos {{ }} que o áudio fala. Idempotente: só o
+  // campo que ainda está com {{ }} no texto (o que a pessoa já trocou ou excluiu não volta). Enquanto ela troca a
+  // escolha no passo 1 ("Trocar"), espera: pode ser que os honorários passem para texto.
+  useEffect(() => {
+    if (bootstrapping || !pipelineAgents.length || !vozesProntas || !roteiro || trocandoAudios) return;
+    preencherCamposDaVoz.current();
+  }, [bootstrapping, pipelineAgents.length, vozesProntas, escolhidaLocal, roteiro, step, editorVersion, trocandoAudios]);
 
   if (isLoading) return <div className="grid place-items-center py-20"><Loader2 className="size-8 text-primary animate-spin" /></div>;
   if (!template) {
@@ -805,6 +826,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
         if (typeof r.followupLigado === "boolean") setFollowupLigado(r.followupLigado);
         if (r.fuHoras === null || Array.isArray(r.fuHoras)) setFuHoras(r.fuHoras);
         if (typeof r.activateNow === "boolean") setActivateNow(r.activateNow);
+        if (r.objecoesEmTextoOk === true) objecoesEmTextoOk.current = true;
       };
 
       // Reconstrói os agentes a partir do MODELO do catálogo (a fonte da verdade).
@@ -1014,19 +1036,63 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     return [...set];
   })();
 
-  // Roteiro de gravação do produto (produtos de mídia): o card da lateral e as gravações que combinam com os marcadores.
-  const sugestoesRoteiro = sugestoesDeMidia(audioMarkers, roteiro);
+  // Escolha de áudios que vale para este produto: a do servidor (migração 021) > a feita aqui > a deduzida das gravações
+  // (voz em uso; parte com aviso da voz e sem gravação = o escritório pulou, vai em texto).
+  const escolhida: EscolhaDoProduto | null = (() => {
+    if (vozesProntas?.escolhida) return vozesProntas.escolhida;
+    if (escolhidaLocal) return escolhidaLocal;
+    const emUso = vozesProntas?.vozes.find((v) => v.em_uso);
+    if (!emUso || !roteiro) return null;
+    const pulou = (emUso.avisos ?? []).map((a) => a.id_parte).filter((id) => !roteiro.partes.find((p) => p.id === id)?.gravacao);
+    return { modo: "pronta", id_voz: emUso.id, partes_em_texto: pulou };
+  })();
+  const vozesComEscolha: VozesDoProduto | null = vozesProntas ? { ...vozesProntas, escolhida } : null;
+  // Para a cobertura, a reserva "áudio da voz escolhida" só vale com a escolha guardada no servidor (é o que o motor lê);
+  // a escolha local/deduzida só serve para as partes em texto (as gravações da voz cobrem o resto).
+  const vozesDoMotor: VozesDoProduto | null = vozesProntas ? { ...vozesProntas, escolhida: vozesProntas.escolhida
+    ?? (escolhida ? { modo: "gravar", id_voz: null, partes_em_texto: escolhida.partes_em_texto } : null) } : null;
+  // Marcador com mídia (gravação do escritório ou áudio da voz escolhida) = resolvido; parte em texto = resolvida também
+  // (o marcador fica no prompt e o motor tira na hora de responder).
+  const cobertas = midiasCobertas(audioMarkers, roteiro, vozesDoMotor);
+  const marcadoresTexto = marcadoresEmTexto(audioMarkers, roteiro, vozesComEscolha);
+  const marcadoresPendentes = audioMarkers.filter((mk) => !cobertas[mk] && !marcadoresTexto.includes(mk));
+  const rotulosMidia = rotulosDasMidias(cobertas);
+  // Voz escolhida que a LawChat desativou (some da lista de vozes): o motor não manda mais os áudios dela de reserva.
+  const vozEscolhidaSumiu = escolhida?.modo === "pronta" && !vozesProntas?.vozes.some((v) => v.id === escolhida.id_voz);
+  // Na escolha (passo 1): a voz marcada é a mesma já aceita para este produto → não pede o "Li e concordo" de novo.
+  const mesmaVozEscolhida = escolhida?.modo === "pronta" && !vozEscolhidaSumiu && !!escolhaAudios.vozId
+    && escolhida.id_voz === escolhaAudios.vozId;
+  const mesmasPartes = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const escolhaSemMudanca = !!escolhida && escolhaAudios.modo === escolhida.modo
+    && (escolhida.modo === "gravar" || (mesmaVozEscolhida && mesmasPartes(escolhida.partes_em_texto, escolhaAudios.pular)));
+  const mostrarEscolhaAudios = !escolhida || trocandoAudios || vozEscolhidaSumiu;
+  // Agente ativado antes dos áudios dinâmicos: o prompt pode ter o LINK de uma voz pronta/gravação no lugar do marcador.
+  const linkFixoNoPrompt = isEdit && isAudio && (() => {
+    const urls = [...(vozesProntas?.vozes ?? []).flatMap((v) => v.audios.map((a) => a.url)),
+      ...(roteiro?.partes ?? []).map((p) => p.gravacao?.url ?? "")].filter((u) => u.length > 12);
+    if (!urls.length) return false;
+    const tudo = [generalRules, dadosEscritorio, honorariosTexto, ...pipelineAgents.map(agentScanText),
+      ...faqItems.map((it) => `${it.pergunta ?? ""}\n${it.resposta ?? ""}`), ...objectionItems.map((it) => `${it.titulo ?? ""}\n${it.resposta ?? ""}`)].join("\n");
+    return urls.some((u) => tudo.includes(u));
+  })();
   /** Salva o rascunho onde parou e abre o roteiro (tela única de gravação); a volta retoma daqui. */
   // "Áudio de objeções não encontrado": antes de ativar (ou salvar), pergunta se as objeções sem áudio vão em texto.
-  // Sim → segue; o marcador fica guardado e, quando a pessoa gravar, a Edição rápida de mídias oferece confirmar
-  // e o áudio volta a valer. "Gravar agora" → salva onde parou e abre o roteiro.
+  // Sim → segue (a resposta fica no rascunho); o marcador fica guardado e, quando a pessoa gravar, o motor já manda o
+  // áudio. "Gravar agora" → salva onde parou e abre o roteiro. Com voz pronta não pergunta: o passo 1 já mostra o que
+  // vai em texto.
   const perguntarObjecoes = (seguir: () => void) => {
-    if (isAudio && objecoesSemAudio.length > 0 && !objecoesEmTextoOk.current) {
+    if (isAudio && objecoesSemAudio.length > 0 && !objecoesEmTextoOk.current && escolhida?.modo !== "pronta") {
       depoisDaPergunta.current = seguir;
       setPerguntaObjecoes(true);
       return;
     }
     seguir();
+  };
+  /** "Sim, usar em texto": guarda no rascunho (ativação) e no navegador (edição) para não perguntar de novo. */
+  const guardarObjecoesEmTexto = () => {
+    objecoesEmTextoOk.current = true;
+    try { if (groupId) localStorage.setItem(`lawchat:objecoes-em-texto:${groupId}`, "1"); } catch { /* sem armazenamento */ }
+    if (!isEdit) void salvarRascunho();
   };
   const pedirAtivar = () => perguntarObjecoes(() => { void activate(); });
   // Saindo do Conteúdo (onde ficam as mídias): pergunta já aqui, uma vez; ao ativar não pergunta de novo.
@@ -1070,9 +1136,11 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
   const marcadoresDeObjecao = new Set<string>();
   objectionItems.forEach((it) => extractAudios(`${it.titulo ?? ""}\n${it.resposta ?? ""}`).forEach((m) => marcadoresDeObjecao.add(m)));
   const objecoesSemAudio = objectionItems
-    .map((it) => ({ titulo: String(it.titulo ?? "").replace(/^OBJ\s*\d+\s*[—-]\s*/i, ""), marcadores: extractAudios(it.resposta ?? "") }))
+    .map((it) => ({ titulo: String(it.titulo ?? "").replace(/^OBJ\s*\d+\s*[—-]\s*/i, ""),
+                    marcadores: extractAudios(it.resposta ?? "").filter((m) => marcadoresPendentes.includes(m)) }))
     .filter((it) => it.marcadores.length > 0);
-  const principaisSemAudio = audioMarkers.filter((m) => !marcadoresDeObjecao.has(m));
+  const principaisSemAudio = marcadoresPendentes.filter((m) => !marcadoresDeObjecao.has(m));
+  const nCobertas = Object.keys(cobertas).length;
   const nomeDoMarcador = (m: string) => (m.includes(":") ? m.slice(m.indexOf(":") + 1) : m);
 
   const revisao = [
@@ -1087,7 +1155,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     ...(isAudio ? [{ key: "midias", obrig: false, opcional: true, vazio: principaisSemAudio.length > 0, ok: principaisSemAudio.length === 0,
       label: "Mídias do roteiro",
       det: principaisSemAudio.length === 0
-        ? (objecoesSemAudio.length ? `Materiais obrigatórios no lugar · ${objecoesSemAudio.length} objeç${objecoesSemAudio.length > 1 ? "ões" : "ão"} em texto até gravar` : "Todas as mídias no lugar")
+        ? `${nCobertas ? `${nCobertas} mídia${nCobertas > 1 ? "s ligadas" : " ligada"} ao agente${escolhida?.modo === "pronta" && vozesProntas?.vozes.find((v) => v.id === escolhida.id_voz) ? ` (voz ${nomeCurtoDaVoz(vozesProntas.vozes.find((v) => v.id === escolhida.id_voz)!.nome)})` : ""}` : "Materiais obrigatórios no lugar"}`
+          + (marcadoresTexto.length || objecoesSemAudio.length ? ` · ${marcadoresTexto.length + objecoesSemAudio.length} em texto` : "")
         : `Falta${principaisSemAudio.length > 1 ? "m" : ""} ${principaisSemAudio.length} material${principaisSemAudio.length > 1 ? "is" : ""} obrigatório${principaisSemAudio.length > 1 ? "s" : ""}: ${principaisSemAudio.map(nomeDoMarcador).join(", ")} (nesses pontos o agente segue só com texto)`,
       ir: () => { setStep(3); setStep3Tab("audios"); } }] : []),
     { key: "objecoes", obrig: false, opcional: true, vazio: objectionItems.length === 0, ok: true, label: "Objeções", det: objectionItems.length ? `${objectionItems.length} cadastrada${objectionItems.length > 1 ? "s" : ""}` : "Nenhuma (opcional)", ir: () => { setStep(3); setStep3Tab("objecoes"); } },
@@ -1230,6 +1299,68 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     setPedidoSalvar((n) => n + 1); // salva depois do commit, com os textos já trocados
   };
 
+  // Campos {{ }} que o áudio da voz escolhida fala (honorários): só com a voz pronta valendo, sem as partes em texto e
+  // sem as que o escritório gravou com a própria voz. Vão para o prompt com o applyGlobalField (o mesmo do "Aplicar"),
+  // para o texto do agente não ficar diferente do áudio.
+  const vozDosCampos = escolhida?.modo === "pronta" && !vozEscolhidaSumiu
+    ? vozesProntas?.vozes.find((v) => v.id === escolhida.id_voz) ?? null : null;
+  // O que conta é o áudio que vai ser mandado: no modo "gravar", a parte que ainda tem a gravação da voz pronta continua
+  // falando os valores dela (até a pessoa gravar a sua), então os campos acompanham.
+  const camposDaVozAgora: CamposProntos = roteiro && vozesProntas
+    ? camposDoAudioQueVai(vozesProntas.vozes, escolhida, roteiro)
+    : vozDosCampos && escolhida ? camposDaVoz(vozDosCampos, escolhida.partes_em_texto, roteiro) : {};
+  preencherCamposDaVoz.current = () => {
+    if (trocandoAudios) return;                  // mudando a escolha no passo 1: espera ela aplicar (pode ir em texto)
+    const chave = (s: string) => s.replace(/\s+/g, " ").trim().toUpperCase();
+    const valores = new Map(Object.entries(camposDaVozAgora).map(([k, v]) => [chave(k), v]));
+    if (!valores.size) return;
+    // Só o que ainda está com {{ }} e que a pessoa não começou a digitar na Edição rápida.
+    const candidatos = productFields.map((p) => p.field)
+      .filter((f) => valores.has(chave(f)) && !(globalDraft[f] ?? "").trim() && sanitizeFieldValue(valores.get(chave(f)) ?? ""));
+    if (!candidatos.length) return;
+    // O editor do agente em foco pode ter texto ainda não capturado (a pessoa trocou o {{ }} pelo valor dela e não saiu
+    // da aba): captura antes. Campo que sumiu do agente com isso é da pessoa: não preenche em lugar nenhum. Sem isso o
+    // applyGlobalField remontaria o editor com o texto velho e o valor dela se perderia.
+    const camposDosAgentes = (lista: PipelineAgent[]) => new Set(lista.flatMap((a) => extractFields(agentScanText(a))));
+    const antes = camposDosAgentes(pipelineAgentsRef.current);
+    if (step === 3 && step3Tab === "agente") flushHandlerRef.current?.();
+    const depois = camposDosAgentes(pipelineAgentsRef.current);
+    const aPreencher = candidatos.filter((f) => !(antes.has(f) && !depois.has(f)));
+    if (!aPreencher.length) return;
+    const feitos: CamposProntos = {};
+    for (const f of aPreencher) {
+      const v = valores.get(chave(f))!;
+      applyGlobalField(f, v);
+      feitos[f] = sanitizeFieldValue(v);
+    }
+    setCamposDaVozAplicados((d) => ({ ...d, ...feitos }));
+    toast.success("Honorários do prompt iguais ao áudio", {
+      id: "campos-da-voz",
+      description: `Preenchido com o que o áudio da voz ${vozDosCampos ? nomeCurtoDaVoz(vozDosCampos.nome) : "pronta"} fala: `
+        + Object.entries(feitos).map(([f, v]) => `${f.replace(/^HONORARIOS\s+/i, "").toLowerCase()} ${v}`).join(", ") + ".",
+    });
+  };
+  // Campos que a voz preencheu nesta abertura e que a escolha de agora já não fala (honorários passaram para texto,
+  // "vou gravar" ou outra voz): o valor do áudio fica no texto (desfazer trocando o número de volta pelo {{ }} pegaria
+  // outros "30" do prompt), então a pessoa é avisada para conferir.
+  const camposQueSairamDaVoz = (agora: CamposProntos): string[] => {
+    const chave = (s: string) => s.replace(/\s+/g, " ").trim().toUpperCase();
+    const seguem = new Set(Object.keys(agora).map(chave));
+    return Object.keys(camposDaVozAplicados).filter((f) => !seguem.has(chave(f)));
+  };
+  const avisarCamposQueSairam = (nova: EscolhaDoProduto) => {
+    const voz = nova.modo === "pronta" ? vozesProntas?.vozes.find((v) => v.id === nova.id_voz) ?? null : null;
+    // "Vou gravar" mantém as gravações da voz pronta até a pessoa gravar: os campos delas seguem valendo.
+    const sairam = camposQueSairamDaVoz(roteiro && vozesProntas ? camposDoAudioQueVai(vozesProntas.vozes, nova, roteiro)
+      : voz ? camposDaVoz(voz, nova.partes_em_texto, roteiro) : {});
+    if (!sairam.length) return;
+    toast.warning("Confira os honorários do prompt", {
+      id: "campos-da-voz",
+      description: `Eles já estavam com os valores do áudio (${sairam.map((f) => `${f} = ${camposDaVozAplicados[f]}`).join(", ")}). `
+        + "Agora os honorários vão em texto: se você cobra diferente, troque pelos seus valores na aba Honorários e nos agentes.",
+    });
+  };
+
   /** Escolheu o áudio de um [[audio:marcador]] → troca o marcador pela URL em TODO o produto
    *  (prompts + FAQ + objeções + regras + dados). O link fica inline, igual ao @ (o bot envia). */
   const fillAudioMarker = (marker: string, url: string) => fillAudioMarkers([{ marcador: marker, url }]);
@@ -1267,28 +1398,94 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     setPedidoSalvar((n) => n + 1); // salva depois do commit, com os textos já trocados
   };
 
-  // Passo 1 → Conteúdo: os áudios do roteiro (voz pronta aplicada e gravações próprias) entram sozinhos no prompt, como o
-  // "Confirmar todas". Honorários que a pessoa preferiu em texto e ficaram sem áudio: o marcador sai (não vira pendência).
-  puxarAudiosAgora.current = () => {
-    const lista = Object.values(sugestoesRoteiro).map((s) => ({ marcador: s.marcador, url: s.gravacao.url }));
-    const nomeDo = (mk: string) => normalizarMarcador(mk.includes(":") ? mk.slice(mk.indexOf(":") + 1) : mk);
-    const pular = escolhaAudios.modo === "pronta" ? escolhaAudios.pular : [];
-    const emTexto = new Set((roteiro?.partes ?? [])
-      .filter((p) => pular.includes(p.id) && !p.gravacao && p.marcador).map((p) => normalizarMarcador(p.marcador!)));
-    const tirar = audioMarkers.filter((mk) => emTexto.has(nomeDo(mk)));
-    if (lista.length) fillAudioMarkers(lista);
-    tirar.forEach((mk) => excludeAudioMarker(mk));
-    if (!lista.length && !tirar.length) setPedidoSalvar((n) => n + 1);   // nada trocado: salva o passo mesmo assim
-    if (lista.length || tirar.length) setAudiosPuxados(true);
-    const usados = new Set([...lista.map((l) => l.marcador), ...tirar]);
-    const faltam = audioMarkers.filter((mk) => !usados.has(mk) && !marcadoresDeObjecao.has(mk)).length;
-    if (lista.length) {
-      toast.success(`${lista.length} áudio${lista.length > 1 ? "s" : ""} do roteiro já ${lista.length > 1 ? "estão" : "está"} no prompt`, {
-        id: "audios-puxados",
-        description: faltam ? `Falta${faltam > 1 ? "m" : ""} ${faltam}: veja na Edição rápida de mídias.` : "Confira na Edição rápida de mídias, se quiser ouvir.",
+  // No Conteúdo (efeito do passo 3): só avisa. Nenhum marcador sai nem vira link, nem os das partes em texto: o motor
+  // tira esses na hora de responder (a gravação pronta delas já saiu no /usar, então o honorário padrão não volta) e,
+  // se o escritório gravar a parte ou trocar a escolha depois, o áudio volta a valer sem mexer no prompt. Tirar o
+  // marcador aqui também mudaria em silêncio o prompt de um agente ativo (edição).
+  ligarMidiasAgora.current = () => {
+    if (avisouMidias.current || !audioMarkers.length) return;
+    avisouMidias.current = true;
+    const faltam = principaisSemAudio.length;
+    if (nCobertas) {
+      toast.success(`${nCobertas} áudio${nCobertas > 1 ? "s" : ""} do roteiro já ${nCobertas > 1 ? "estão ligados" : "está ligado"} ao agente`, {
+        id: "audios-ligados",
+        description: faltam ? `Falta${faltam > 1 ? "m" : ""} ${faltam} obrigatório${faltam > 1 ? "s" : ""}: veja na Edição rápida de mídias.`
+          : "O agente manda a mídia de hoje: a sua gravação ou a voz escolhida. Nada a confirmar.",
       });
     }
-    if (faltam) setStep3Tab("audios");
+    if (faltam && !isEdit) setStep3Tab("audios");
+  };
+
+  /** Grava a escolha de áudios do passo 1 (Continuar ou Aplicar). false = faltou algo ou deu erro (fica no passo). */
+  const aplicarEscolhaDeAudios = async (): Promise<boolean> => {
+    if (!template?.id) return true;
+    const e = escolhaAudios;
+    if (!e.modo || escolhaSemMudanca) { setTrocandoAudios(false); return true; }
+    if (e.modo === "gravar") {
+      setAplicandoVoz(true);
+      try {
+        const r = await enviar<ResultadoEscolha>(`/roteiro-gravacao/${template.id}/escolha`, { modo: "gravar" }, "PUT");
+        const nova: EscolhaDoProduto = r?.escolhida ?? { modo: "gravar", id_voz: null, partes_em_texto: [] };
+        setEscolhidaLocal(nova);
+        setVozesProntas((v) => (v ? { ...v, escolhida: r?.escolhida ?? null } : v));
+        setSemAudioVoz(null);
+        setTrocandoAudios(false);
+        setRoteiroVersao((n) => n + 1);
+        toast.success("Você vai gravar o roteiro com a sua voz", { id: "voz-aplicada",
+          description: "O agente manda cada gravação assim que você envia. O que faltar vai em texto até lá." });
+        avisarCamposQueSairam(nova);
+        return true;
+      } catch (err) {
+        toast.error((err as Error).message || "Não foi possível guardar a escolha", { id: "voz-aplicada" });
+        return false;
+      } finally {
+        setAplicandoVoz(false);
+      }
+    }
+    if (!e.vozId) {
+      toast.error("Escolha a voz", { id: "ativar-validacao", description: "Ouça as vozes e toque na que combina com o seu escritório." });
+      return false;
+    }
+    if (!e.aceite && !mesmaVozEscolhida) {
+      toast.error("Marque o \"Li e concordo\"", { id: "ativar-validacao", description: "É o aceite para usar os áudios prontos." });
+      return false;
+    }
+    setAplicandoVoz(true);
+    try {
+      const r = await enviar<ResultadoUsarVoz>(`/roteiro-gravacao/${template.id}/vozes/${e.vozId}/usar`,
+        { aceite: true, substituir_minhas: false, pular_partes: e.pular });
+      const emTexto = r.em_texto ?? e.pular;
+      const nova: EscolhaDoProduto = { modo: "pronta", id_voz: e.vozId, partes_em_texto: emTexto };
+      setEscolhidaLocal(nova);
+      setVozesProntas((v) => (v ? { ...v, escolhida: v.escolhida ? nova : null } : v));
+      setSemAudioVoz(r.sem_audio ?? null);
+      setTrocandoAudios(false);
+      setRoteiroVersao((n) => n + 1);
+      const voz = vozesProntas?.vozes.find((v) => v.id === e.vozId);
+      // Parte que a voz não cobre mas segue com a gravação (própria ou geral) não vai em texto; a de outra voz pronta
+      // saiu no /usar (gravacaoFicaAoUsar).
+      const semAudio = (r.sem_audio ?? []).filter((p) => !emTexto.includes(p.id_parte)
+        && !roteiro?.partes.some((x) => x.id === p.id_parte && gravacaoFicaAoUsar(x, e.vozId)));
+      toast.success(`Voz ${voz ? nomeCurtoDaVoz(voz.nome) : "pronta"} aplicada`, {
+        id: "voz-aplicada",
+        description: [
+          r.mantidas ? `${r.mantidas} gravaç${r.mantidas === 1 ? "ão sua foi mantida" : "ões suas foram mantidas"}.` : "",
+          semAudio.length ? `Vai${semAudio.length > 1 ? "m" : ""} em texto: ${semAudio.slice(0, 3).map((p) => p.titulo).join(", ")}${semAudio.length > 3 ? ` e mais ${semAudio.length - 3}` : ""}.` : "",
+          isEdit ? "O agente já passa a mandar os áudios desta voz." : "O agente já sai com esses áudios.",
+        ].filter(Boolean).join(" "),
+      });
+      avisarCamposQueSairam(nova);
+      return true;
+    } catch (err) {
+      toast.error((err as Error).message || "Não foi possível usar a voz", { id: "voz-aplicada" });
+      return false;
+    } finally {
+      setAplicandoVoz(false);
+    }
+  };
+  const trocarAudios = () => {
+    if (escolhida) setEscolhaAudios({ modo: escolhida.modo, vozId: escolhida.id_voz, aceite: false, pular: [...escolhida.partes_em_texto] });
+    setTrocandoAudios(true);
   };
 
   // "Excluir" um campo {{ }} — remove o token de TODO o conteúdo (pra quem não tem aquele
@@ -1325,41 +1522,15 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
         return;
       }
       // Sem número dá para seguir: o agente é criado e configurado; o número entra quando o WhatsApp for conectado.
-      if (!isEdit && isAudio && vozesProntas && !audiosPuxados && roteiro?.liberado !== false) {
+      // Áudios do agente: com uma escolha já valendo (e sem "Trocar"), segue sem chamar nada nem pedir o aceite de novo.
+      const liberadoVozes = vozesProntas?.liberado ?? roteiro?.liberado ?? true;
+      if (isAudio && vozesProntas && mostrarEscolhaAudios && liberadoVozes) {
         if (!escolhaAudios.modo) {
-          toast.error("Escolha como fazer os áudios", { id: "ativar-validacao", description: "Áudios prontos (IA) ou gravar o roteiro com a sua voz." });
-          return;
-        }
-        if (escolhaAudios.modo === "pronta") {
-          if (!escolhaAudios.vozId) {
-            toast.error("Escolha a voz", { id: "ativar-validacao", description: "Ouça as vozes e toque na que combina com o seu escritório." });
+          if (!isEdit) {
+            toast.error("Escolha como fazer os áudios", { id: "ativar-validacao", description: "Áudios prontos (IA) ou gravar o roteiro com a sua voz." });
             return;
           }
-          if (!escolhaAudios.aceite) {
-            toast.error("Marque o \"Li e concordo\"", { id: "ativar-validacao", description: "É o aceite para usar os áudios prontos." });
-            return;
-          }
-          const chave = `${escolhaAudios.vozId}|${[...escolhaAudios.pular].sort().join(",")}`;
-          if (ultimaAplicacao.current !== chave) setAplicandoVoz(true);
-          if (ultimaAplicacao.current !== chave) try {
-            const r = await enviar<ResultadoUsarVoz>(`/roteiro-gravacao/${template.id}/vozes/${escolhaAudios.vozId}/usar`,
-              { aceite: true, substituir_minhas: false, pular_partes: escolhaAudios.pular });
-            setVozAplicada(r.usadas > 0 ? escolhaAudios.vozId : null);
-            ultimaAplicacao.current = chave;
-            setRoteiroVersao((v) => v + 1);
-            toast.success(`${r.usadas} áudio${r.usadas === 1 ? "" : "s"} da voz na sua Biblioteca`, {
-              id: "voz-aplicada",
-              description: (r.mantidas ? `${r.mantidas} gravaç${r.mantidas === 1 ? "ão sua foi mantida" : "ões suas foram mantidas"}. ` : "")
-                + "No passo Conteúdo eles já entram no prompt.",
-            });
-          } catch (e) {
-            toast.error((e as Error).message || "Não foi possível usar a voz", { id: "voz-aplicada" });
-            return;
-          } finally {
-            setAplicandoVoz(false);
-          }
-        }
-        puxarAudios.current = true;
+        } else if (!(await aplicarEscolhaDeAudios())) return;
       }
     }
     if (step === 2 && !isEdit) {
@@ -1725,7 +1896,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
             <motion.div key="s1" className="w-full" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
               <div className="max-w-2xl space-y-2">
                 <h1 className="text-[1.8rem] font-bold tracking-tight text-[#101828]">Dê uma identidade ao seu agente</h1>
-                <p className="text-[#667085]">Um nome para identificar, o número de WhatsApp onde ele vai atender{isAudio && vozesProntas && !isEdit ? " e os áudios do roteiro" : ""}.</p>
+                <p className="text-[#667085]">Um nome para identificar, o número de WhatsApp onde ele vai atender{isAudio && vozesProntas ? " e os áudios do roteiro" : ""}.</p>
               </div>
 
               <div className="mt-8 space-y-6">
@@ -1913,25 +2084,52 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                   </>)}
                 </Card>
 
-                {!isEdit && isAudio && vozesProntas && (
+                {isAudio && (vozesProntas || vozesEstado !== "ok") && (
                   <Card className="p-6 lc-card">
-                    <Label className="text-sm font-semibold flex items-center gap-2">
-                      <Headphones className="size-4 text-primary" />Áudios do agente <span className="text-destructive">*</span>
-                    </Label>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-sm font-semibold flex items-center gap-2">
+                        <Headphones className="size-4 text-primary" />Áudios do agente {!isEdit && mostrarEscolhaAudios && <span className="text-destructive">*</span>}
+                      </Label>
+                      {escolhida && trocandoAudios && !vozEscolhidaSumiu && (
+                        <button type="button" className="text-[12px] font-semibold text-muted-foreground underline" onClick={() => setTrocandoAudios(false)}>Manter como está</button>
+                      )}
+                    </div>
                     <p className="text-xs text-muted-foreground mt-1 mb-4">
-                      O roteiro tem áudios em cada parte do atendimento (como funciona o benefício, honorários, objeções). Como você quer fazer?
+                      {!mostrarEscolhaAudios
+                        ? "O agente manda a mídia de hoje em cada parte: a sua gravação ou o áudio da voz escolhida. Mudou algo? É só trocar aqui."
+                        : "O roteiro tem áudios em cada parte do atendimento (como funciona o benefício, honorários, objeções). Como você quer fazer?"}
                     </p>
-                    {audiosPuxados ? (
-                      <div className="rounded-xl border border-[#cdebd5] bg-[#f4fbf6] p-3 text-[13px] text-[#0b5e27] flex items-start gap-2">
-                        <Check className="size-4 mt-0.5 shrink-0" />
-                        <span>
-                          Os áudios {escolhaAudios.modo === "pronta" && vozesProntas.vozes.find((v) => v.id === escolhaAudios.vozId)
-                            ? <>da voz <b>{vozesProntas.vozes.find((v) => v.id === escolhaAudios.vozId)!.nome}</b></> : "do roteiro"} já estão no prompt.
-                          Para trocar algum, use a <b>Edição rápida de mídias</b> no passo Conteúdo.
-                        </span>
-                      </div>
-                    ) : (
-                      <AudiosNaAtivacao vozes={vozesProntas} roteiro={roteiro} valor={escolhaAudios} aoMudar={setEscolhaAudios} aplicada={vozAplicada} />
+                    {!vozesProntas ? (
+                      vozesEstado === "carregando"
+                        ? <div className="vp-estado"><Loader2 className="size-4 animate-spin" />Carregando as vozes…</div>
+                        : <div className="vp-estado">Não deu para carregar as vozes agora.
+                            <button type="button" onClick={() => setVozesTentativa((n) => n + 1)}>Tentar de novo</button></div>
+                    ) : escolhida && !mostrarEscolhaAudios ? (
+                      <AudiosAplicados escolhida={escolhida} vozes={vozesComEscolha ?? vozesProntas} roteiro={roteiro}
+                        semAudio={escolhida.modo === "pronta" ? semAudioVoz : null} aoTrocar={trocarAudios} />
+                    ) : (<>
+                      {vozEscolhidaSumiu && (
+                        <Aviso tipo="atencao" className="mb-4">
+                          A voz pronta que este produto usava não está mais disponível: as partes novas não recebem áudio dela.
+                          Escolha outra voz ou grave o roteiro com a sua voz.
+                        </Aviso>
+                      )}
+                      <AudiosNaAtivacao vozes={vozesProntas} roteiro={roteiro} valor={escolhaAudios} aoMudar={setEscolhaAudios}
+                        aplicada={escolhida?.modo === "pronta" ? escolhida.id_voz : null} aceiteDispensado={mesmaVozEscolhida} />
+                      {/* Na edição (ou trocando) dá para aplicar sem sair do passo: no agente ativo vale na próxima resposta. */}
+                      {(isEdit || escolhida) && escolhaAudios.modo && !escolhaSemMudanca && (
+                        <div className="mt-4 flex justify-end">
+                          <Button size="sm" className="lc-continuar" disabled={aplicandoVoz} onClick={() => { void aplicarEscolhaDeAudios(); }}>
+                            {aplicandoVoz ? <><Loader2 className="size-4 mr-1.5 animate-spin" />Aplicando…</> : <><Check className="size-4 mr-1" />Aplicar</>}
+                          </Button>
+                        </div>
+                      )}
+                    </>)}
+                    {linkFixoNoPrompt && (
+                      <Aviso tipo="atencao" className="mt-4">
+                        Este agente foi ativado antes dos áudios automáticos: alguns áudios estão no prompt como link fixo e não mudam
+                        com a troca de voz. A equipe LawChat converte para você.
+                      </Aviso>
                     )}
                   </Card>
                 )}
@@ -2264,7 +2462,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                     {/* Atalho ciano: Edição rápida de ÁUDIOS (só na variante mídia) — irmão do de Prompt. */}
                     {isAudio && (() => {
                       const active = step3Tab === "audios";
-                      const n = audioMarkers.length; // marcadores ainda pendentes (sem áudio escolhido)
+                      const n = marcadoresPendentes.length; // marcadores sem mídia (nem gravação, nem a voz escolhida)
                       return (
                         <button
                           onClick={() => goToSection("audios")}
@@ -2283,7 +2481,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                             {n > 0 && <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#cffafe] text-[#0891b2] shrink-0">{n}</span>}
                           </div>
                           <p className="text-[10.5px] mt-1.5 leading-snug text-[#0e7490]">
-                            🎧 Escolha a mídia de cada <span className="font-semibold">[[midia:…]]</span> dos seus textos.
+                            🎧 Veja a mídia de cada <span className="font-semibold">[[midia:…]]</span>: a sua gravação ou a voz escolhida.
                           </p>
                         </button>
                       );
@@ -2364,10 +2562,10 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                   {step3Tab === "audios" && (
                     <AudioSlotsPanel
                       markers={audioMarkers}
+                      emTexto={marcadoresTexto}
                       onFill={fillAudioMarker}
-                      onFillMany={fillAudioMarkers}
                       onRemove={excludeAudioMarker}
-                      sugestoes={sugestoesRoteiro}
+                      cobertas={cobertas}
                       onGravarRoteiro={roteiro?.total ? gravarRoteiro : undefined}
                       opcionais={marcadoresDeObjecao}
                     />
@@ -2385,6 +2583,18 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                         Preencha <strong>uma vez</strong> aqui e o valor entra em todos os lugares que usam o campo.
                         {productFields.length > 0 && <span className="text-[#94a3b8]"> Não tem algum (ex.: <code className="text-[#7c3aed]">{"{{Site}}"}</code>)? Use <strong>Excluir</strong> — não é obrigatório preencher todos.</span>}
                       </p>
+                      {Object.keys(camposDaVozAplicados).length > 0 && (
+                        <div className="mb-3 flex items-start gap-2 rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-xs text-[#0a6b25]">
+                          <Headphones className="size-3.5 mt-0.5 shrink-0" />
+                          <span>
+                            Os honorários já foram preenchidos iguais ao áudio da voz pronta
+                            ({Object.entries(camposDaVozAplicados).map(([f, v]) => `${f} = ${v}`).join(" · ")}).
+                            {camposQueSairamDaVoz(camposDaVozAgora).length > 0
+                              ? " Agora os honorários vão em texto: se você cobra diferente, troque pelos seus valores na aba Honorários e nos agentes."
+                              : " Cobra diferente? No passo 1, deixe os honorários em texto e ajuste os valores na aba Honorários."}
+                          </span>
+                        </div>
+                      )}
                       {productFields.length === 0 ? (
                         appliedValues.length > 0 ? (
                           <motion.div
@@ -2515,6 +2725,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                           accent={catC1}
                           accentTo={catC2}
                           highlights={appliedValues}
+                          midiasLigadas={isAudio ? rotulosMidia : undefined}
                           onSave={saveCurrentAgent}
                           registerSaveHandler={(fn) => { saveHandlerRef.current = fn; }}
                           onFlush={captureAgentEdits}
@@ -2986,11 +3197,11 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
             <p className="text-[12.5px] text-muted-foreground">
               Esses áudios não são obrigatórios: o agente responde essas objeções com o texto curto do roteiro, sem ocupar o
               prompt. Mas, para um desempenho melhor da IA, vale gravar: a sua voz passa mais confiança na hora da dúvida.
-              Quando gravar, é só confirmar na Edição rápida de mídias e o áudio volta a valer.
+              Quando gravar, o agente já passa a mandar o áudio, sem mexer no prompt.
             </p>
             <div className="flex flex-wrap justify-end gap-2 pt-1">
               {roteiro?.total ? <Button variant="outline" onClick={() => { setPerguntaObjecoes(false); void gravarRoteiro(); }}>Gravar agora</Button> : null}
-              <Button className="lc-continuar" onClick={() => { objecoesEmTextoOk.current = true; setPerguntaObjecoes(false); depoisDaPergunta.current(); }}>
+              <Button className="lc-continuar" onClick={() => { guardarObjecoesEmTexto(); setPerguntaObjecoes(false); depoisDaPergunta.current(); }}>
                 Sim, usar em texto
               </Button>
             </div>
@@ -3045,7 +3256,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
           ) : step < 4 ? (
             <Button onClick={next} disabled={bootstrapping || aplicandoVoz || (step === 1 && !name.trim())} className="lc-continuar">
               {bootstrapping || aplicandoVoz ? <><Loader2 className="size-4 mr-1.5 animate-spin" />{aplicandoVoz ? "Aplicando a voz…" : "Preparando…"}</>
-                : <>{step === 1 && escolhaAudios.modo === "pronta" && vozesProntas && !isEdit && !audiosPuxados && escolhaAudios.vozId !== vozAplicada ? "Usar a voz e continuar" : "Continuar"}<ArrowRight className="size-4 ml-1" /></>}
+                : <>{step === 1 && isAudio && vozesProntas && mostrarEscolhaAudios && escolhaAudios.modo === "pronta" && !escolhaSemMudanca ? "Usar a voz e continuar" : "Continuar"}<ArrowRight className="size-4 ml-1" /></>}
             </Button>
 
           ) : (

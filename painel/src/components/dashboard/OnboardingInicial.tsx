@@ -1,7 +1,8 @@
 // Painel Inicial de quem ainda não tem IA no ar: faixa escura "Vamos colocar a sua IA para atender", lista dos
 // primeiros passos (marcam-se sozinhos: GET /api/inicio/primeiros-passos, os mesmos dados do PrimeirosPassos),
 // linha do tempo "Do contrato à IA atendendo" e ajuda. Ordem do processo da LawChat: número, CRM com as etapas,
-// roteiro (plano com mídia), dados do escritório, ativar o agente e follow-up. CRM e Dados abrem um pop-up aqui mesmo.
+// roteiro (plano com mídia), dados do escritório, ativar o agente e follow-up. CRM, Roteiro (gravar × áudios prontos da
+// IA) e Dados abrem um pop-up aqui mesmo.
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, Check, Clock, LifeBuoy } from "lucide-react";
@@ -10,6 +11,7 @@ import { useSessao } from "@/sessao";
 import type { PassoInicial, PrimeirosPassosDados } from "./PrimeirosPassos";
 import { ModalCrmPasso } from "./CrmPasso";
 import { ModalDadosEscritorio } from "./DadosEscritorio";
+import { ModalEscolhaAudios } from "./EscolhaAudios";
 import "./inicioNovo.css";
 
 /** Texto de cada passo na tela (o servidor diz só se está pronto e para onde ir). */
@@ -17,7 +19,7 @@ export const PASSOS: Record<string, { titulo: string; porque: string; fazer: str
   conta: { titulo: "Conta liberada para a IA", porque: "É o que libera os agentes de IA na sua conta.", fazer: "A equipe LawChat libera quando o contrato é assinado. Este passo se marca sozinho.", min: 0 },
   whatsapp: { titulo: "Conectar o número de WhatsApp", porque: "O agente conversa com os leads pelo seu número.", fazer: "Abra Canais de atendimento e conecte o WhatsApp do escritório (QR code). Leva 1 minuto.", min: 1, acao: "Conectar número" },
   crm: { titulo: "Criar o CRM", porque: "É por estas etapas que a IA move cada lead sozinha, do primeiro contato ao contrato assinado.", fazer: "Crie o painel no CRM com as etapas sugeridas. Depois volte e clique em “Já criei o CRM” para marcar cada etapa.", min: 5, acao: "Criar o CRM" },
-  roteiro: { titulo: "Gravar o roteiro", porque: "Os áudios e vídeos com a sua voz deixam o atendimento mais humano e convertem mais.", fazer: "Escolha um produto e grave o roteiro: vídeos e áudios principais. As quebras de objeção podem ficar para depois.", min: 20, acao: "Gravar o roteiro" },
+  roteiro: { titulo: "Áudios do agente", porque: "Os áudios e vídeos deixam o atendimento mais humano e convertem mais.", fazer: "Grave o roteiro com a voz da equipe ou use os áudios prontos da IA: com eles o agente já sai com todos os áudios, sem gravar nada.", min: 5, acao: "Escolher os áudios" },
   dados: { titulo: "Dados do escritório", porque: "Nome, endereço, CNPJ e redes entram em todos os agentes: você preenche uma vez só.", fazer: "Preencha os dados da firma. Na ativação, o prompt já vem com eles.", min: 2, acao: "Preencher dados" },
   produto: { titulo: "Ativar o agente", porque: "O agente responde os leads por você, a qualquer hora.", fazer: "Escolha um produto na Biblioteca e siga os passos da ativação.", min: 10, acao: "Escolher produto" },
   followup: { titulo: "Ligar o follow-up", porque: "Chama de novo quem parou de responder, na hora certa.", fazer: "Abra o follow-up do agente, ligue e confira as mensagens.", min: 2, acao: "Abrir follow-up" },
@@ -25,13 +27,13 @@ export const PASSOS: Record<string, { titulo: string; porque: string; fazer: str
 const ORDEM = ["conta", "whatsapp", "crm", "roteiro", "dados", "produto", "followup"];
 const pronto = (p: PassoInicial) => p.situacao !== "pendente";
 /** Passos que abrem um pop-up aqui mesmo (em vez de ir para outra tela). */
-export const NO_POPUP = new Set(["crm", "dados"]);
+export const NO_POPUP = new Set(["crm", "dados", "roteiro"]);
 
 export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDados; aoMudar?: () => void }) {
   const navegar = useNavigate();
   const { escritorio, podeGerir } = useSessao();
   const [ajuda, setAjuda] = useState(false);
-  const [popup, setPopup] = useState<"crm" | "dados" | null>(null);
+  const [popup, setPopup] = useState<"crm" | "dados" | "roteiro" | null>(null);
   const porCodigo = Object.fromEntries(dados.passos.map((p) => [p.codigo, p]));
   const passos = ORDEM.map((c) => porCodigo[c]).filter(Boolean) as PassoInicial[];
   const total = passos.length;
@@ -54,7 +56,7 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
     return p.para;
   };
   const resolver = (p: PassoInicial) => {
-    if (p.codigo === "crm" || p.codigo === "dados") { setPopup(p.codigo); return; }
+    if (p.codigo === "crm" || p.codigo === "dados" || p.codigo === "roteiro") { setPopup(p.codigo); return; }
     const destino = destinoDe(p);
     if (!destino) return;
     navegar(destino);                                  // sem tour guiado (pedido do dono): vai direto à tela
@@ -182,6 +184,7 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
 
       {popup === "crm" && <ModalCrmPasso aoFechar={() => setPopup(null)} aoSalvar={aoMudar} />}
       {popup === "dados" && <ModalDadosEscritorio aoFechar={() => setPopup(null)} aoSalvar={aoMudar} />}
+      {popup === "roteiro" && <ModalEscolhaAudios aoFechar={() => setPopup(null)} />}
       {ajuda && (
         <Modal titulo="Falar com o suporte" aoFechar={() => setAjuda(false)}
           rodape={<><span className="sp" /><button type="button" className="btn pri" onClick={() => setAjuda(false)}>Entendi</button></>}>

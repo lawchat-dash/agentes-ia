@@ -268,3 +268,48 @@ def test_contas_painel_do_crm_e_primeiro_agente():
     assert "Acessar e ativar o primeiro agente" in tela and 'entrar(id, "/biblioteca")' in tela
     assert "O painel do CRM vale assim que você escolhe. O número entra na ativação do agente." in tela
     assert "O painel do CRM e o número entram na ativação do agente" not in tela
+
+
+@pg
+async def test_primeiro_agente_leva_a_ativacao_do_produto_com_audios_escolhidos(ambiente):  # noqa: F811
+    """Com UM só produto de áudio com os áudios escolhidos (021) e ainda não ativado, o passo do primeiro agente aponta
+    para /ativar/<slug> (rascunho: ?continuar=1). Com dois, ou com o produto já ativado, volta ao de sempre."""
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    id_escritorio, h, _canais = await _conta(cliente, "Ativar Direto")
+
+    async def produto_de_audio(nome):
+        slug = f"teste-{uuid.uuid4().hex[:8]}"
+        id_produto = str(await pool.fetchval(
+            "insert into agentesia_biblioteca_produtos (slug, nome, status, modo_midia) values ($1, $2, 'publicado', 'audio') "
+            "returning id", slug, nome))
+        await pool.execute("insert into agentesia_roteiro_partes (id_produto_biblioteca, titulo, tipo, secao, marcador) "
+                           "values ($1::uuid, 'Como funciona', 'audio', 'principais', 'Como funciona')", id_produto)
+        return id_produto, slug
+
+    def produto_passo():
+        return cliente.get("/api/inicio/primeiros-passos", headers=h)
+
+    a, slug_a = await produto_de_audio("Auxílio Direto")
+    passo = next(p for p in (await produto_passo()).json()["passos"] if p["codigo"] == "produto")
+    assert passo["para"] == "/biblioteca"                                   # sem escolha: o de sempre
+    await pool.execute("insert into agentesia_voz_do_produto (id_escritorio, id_produto_biblioteca, modo) "
+                       "values ($1::uuid, $2::uuid, 'gravar')", id_escritorio, a)
+    passo = next(p for p in (await produto_passo()).json()["passos"] if p["codigo"] == "produto")
+    assert passo["situacao"] == "pendente" and passo["para"] == f"/ativar/{slug_a}" and "Auxílio Direto" in passo["detalhe"]
+    await pool.execute("insert into agentesia_produtos_ativados (id_escritorio, id_produto_biblioteca, nome, status) "
+                       "values ($1::uuid, $2::uuid, 'Auxílio', 'rascunho')", id_escritorio, a)
+    passo = next(p for p in (await produto_passo()).json()["passos"] if p["codigo"] == "produto")
+    assert passo["para"] == f"/ativar/{slug_a}?continuar=1" and passo["acao"] == "Continuar a ativação"
+
+    # Dois produtos com escolha: não dá para saber qual; volta ao de sempre.
+    b, _slug_b = await produto_de_audio("BPC Direto")
+    await pool.execute("insert into agentesia_voz_do_produto (id_escritorio, id_produto_biblioteca, modo) "
+                       "values ($1::uuid, $2::uuid, 'gravar')", id_escritorio, b)
+    assert next(p for p in (await produto_passo()).json()["passos"] if p["codigo"] == "produto")["para"] == "/biblioteca"
+    # O B já ativado sai da conta: sobra o A.
+    await pool.execute("insert into agentesia_produtos_ativados (id_escritorio, id_produto_biblioteca, nome, status) "
+                       "values ($1::uuid, $2::uuid, 'BPC', 'ativo')", id_escritorio, b)
+    assert next(p for p in (await produto_passo()).json()["passos"] if p["codigo"] == "produto")["para"] == \
+        f"/ativar/{slug_a}?continuar=1"

@@ -17,6 +17,9 @@ export interface ParteRoteiro {
   id: string; id_produto_biblioteca: string; titulo: string; texto: string; tipo: TipoParte; secao: Secao;
   marcador: string | null; chave_geral: string | null; exemplo_url: string | null; ordem: number; ativo: boolean;
   gravacao: GravacaoParte | null;
+  /** O escritório preferiu esta parte em texto (voz pronta com "Honorários vão em texto"): não conta como faltando
+   *  e o marcador sai do prompt. Sem a migração 021 o servidor não manda. */
+  em_texto?: boolean;
 }
 
 export interface ResumoRoteiro {
@@ -32,8 +35,22 @@ export interface RoteiroDoProduto extends ResumoRoteiro {
   liberado: boolean; motivo: string | null; partes: ParteRoteiro[];
 }
 
+export type StatusAtivacao = "rascunho" | "ativo" | null;
+
 export interface ProdutoComRoteiro extends ResumoRoteiro {
   id: string; slug: string; nome: string; categoria: string | null; icone: string | null; capa_gradiente?: string | null; ativado: boolean;
+  /** Situação da ativação deste produto no escritório: rascunho (continuar), ativo, ou null (ainda não começou). */
+  status_ativacao?: StatusAtivacao;
+}
+
+/** Próximo passo da ativação de um produto (Vozes prontas, Roteiro, Primeiros passos): para onde ir e o que dizer.
+ *  Sem status_ativacao (servidor antigo): "ativado" pode ser rascunho ou ativo, então leva para Meus agentes. */
+export function ativacaoDoProduto(p: Pick<ProdutoComRoteiro, "slug" | "ativado" | "status_ativacao">):
+  { situacao: "ativo" | "rascunho" | "novo"; caminho: string; texto: string } {
+  const status = p.status_ativacao !== undefined ? p.status_ativacao : (p.ativado ? "ativo" : null);
+  if (status === "ativo") return { situacao: "ativo", caminho: "/meus-produtos", texto: "Já ativo: o agente já manda os áudios desta escolha." };
+  if (status === "rascunho") return { situacao: "rascunho", caminho: `/ativar/${p.slug}?continuar=1`, texto: "Ativação começada: continue de onde parou." };
+  return { situacao: "novo", caminho: `/ativar/${p.slug}`, texto: "Ainda não ativado." };
 }
 
 export const NOME_SECAO: Record<Secao, string> = { videos: "Vídeos", principais: "Áudios principais", objecoes: "Quebra de objeção" };
@@ -45,19 +62,95 @@ export const normalizarMarcador = (nome: string) =>
 // Vozes prontas (servidor: app/gestao/rotas_vozes_prontas.py, migração 020): áudios do roteiro já gravados pela LawChat
 // (voz de IA ou da equipe) que o escritório usa no lugar de gravar.
 
-export interface AudioVozPronta { id_parte: string; titulo: string; secao: Secao; tipo: "audio" | "video"; url: string }
+/** Campos {{ }} do prompt que o áudio fala, com o valor (nome sem chaves -> valor). Migração 021
+ *  (agentesia_roteiro_partes.campos_prontos); sem ela o servidor manda {} ou nada. */
+export type CamposProntos = Record<string, string>;
+
+export interface AudioVozPronta {
+  id_parte: string; titulo: string; secao: Secao; tipo: "audio" | "video"; url: string;
+  /** O que o áudio desta parte fala nos campos {{ }} do prompt (ex.: honorários: {"HONORARIOS PERCENTUAL ESCRITORIO": "30"}). */
+  campos?: CamposProntos;
+}
 
 export interface VozPronta {
   id: string; nome: string; tom: string | null; genero: "feminina" | "masculina" | null; origem: "ia" | "equipe";
   descricao: string | null; partes_cobertas: number; total_partes: number; em_uso: boolean;
   amostra: { url: string; tipo: "audio" | "video"; titulo: string } | null;
   audios: AudioVozPronta[];
-  /** Partes cujo áudio fala algo que o escritório precisa conferir (honorários com valor padrão). */
-  avisos?: { id_parte: string; titulo: string; aviso: string }[];
+  /** Partes cujo áudio fala algo que o escritório precisa conferir (honorários com valor padrão), com os campos {{ }}
+   *  que esse áudio já fala. */
+  avisos?: { id_parte: string; titulo: string; aviso: string; campos?: CamposProntos }[];
+  /** União dos campos que os áudios desta voz falam, sem as partes que o escritório deixou em texto (escolhida). */
+  campos?: CamposProntos;
 }
 
+/** Campos {{ }} que a voz preenche sozinha no prompt (para o texto não ficar diferente do áudio): os das partes que ela
+ *  cobre, menos as que vão em texto (partesEmTexto) e as que o escritório gravou com a própria voz (o áudio é outro).
+ *  Servidor sem campos por áudio: usa voz.campos. */
+export function camposDaVoz(voz: VozPronta, partesEmTexto: string[], roteiro?: RoteiroDoProduto | null): CamposProntos {
+  const emTexto = new Set(partesEmTexto);
+  const propria = new Set((roteiro?.partes ?? [])
+    .filter((p) => p.gravacao && (p.gravacao.origem ?? "propria") === "propria").map((p) => p.id));
+  if (!voz.audios.some((a) => a.campos)) return emTexto.size || propria.size ? {} : { ...(voz.campos ?? {}) };
+  const saida: CamposProntos = {};
+  for (const a of voz.audios) {
+    if (emTexto.has(a.id_parte) || propria.has(a.id_parte)) continue;
+    Object.assign(saida, a.campos ?? {});
+  }
+  return saida;
+}
+
+/** Campos {{ }} que os áudios que o agente vai MANDAR de fato falam, parte por parte (a mesma ordem do motor): parte em
+ *  texto não fala nada; gravação própria não tem campos; gravação de voz pronta fala os campos da voz DELA (vale também no
+ *  modo "gravar", enquanto a pessoa não grava aquela parte); sem gravação, a voz escolhida (modo "pronta"). Assim o texto
+ *  do prompt nunca fica diferente do áudio que o lead ouve. Sem o roteiro carregado, cai no camposDaVoz. */
+export function camposDoAudioQueVai(vozes: VozPronta[], escolhida: EscolhaDoProduto | null | undefined,
+                                    roteiro: RoteiroDoProduto | null | undefined): CamposProntos {
+  const emTexto = new Set(escolhida?.partes_em_texto ?? []);
+  const porVoz = new Map(vozes.map((v) => [v.id, v]));
+  const saida: CamposProntos = {};
+  for (const p of roteiro?.partes ?? []) {
+    if (!p.ativo || p.em_texto || emTexto.has(p.id)) continue;
+    const g = p.gravacao;
+    let idVoz: string | null = null;
+    if (g) {
+      if ((g.origem ?? "propria") !== "pronta") continue;
+      idVoz = g.id_voz ?? null;
+    } else if (escolhida?.modo === "pronta") {
+      idVoz = escolhida.id_voz;
+    }
+    const audio = idVoz ? porVoz.get(idVoz)?.audios.find((a) => a.id_parte === p.id) : undefined;
+    if (audio?.campos) Object.assign(saida, audio.campos);
+  }
+  return saida;
+}
+
+/** "4 parcelas do benefício + 30% dos atrasados" a partir do aviso da parte ("Fala: ..."). */
+export const falaDoAviso = (aviso: string) => aviso.replace(/^\s*Fala:\s*/i, "").trim().replace(/[.;]\s*$/, "");
+
+
+/** Como o escritório quer os áudios deste produto (migração 021). O motor troca cada [[audio:Nome]] do prompt, na hora de
+ *  responder, pela mídia de hoje: gravação do escritório > áudio atual da voz escolhida > nada (vai em texto). */
+export interface EscolhaDoProduto { modo: "pronta" | "gravar"; id_voz: string | null; partes_em_texto: string[] }
+
 /** GET /api/roteiro-gravacao/{id_produto}/vozes */
-export interface VozesDoProduto { texto_aceite: string; vozes: VozPronta[] }
+export interface VozesDoProduto {
+  texto_aceite: string; vozes: VozPronta[];
+  /** null = ainda não escolheu (ou o banco ainda não tem a 021): o em_uso das vozes vem das gravações. */
+  escolhida?: EscolhaDoProduto | null;
+  liberado?: boolean; motivo?: string | null;
+}
+
+export interface ParteSemAudio { id_parte: string; titulo: string; secao: Secao }
 
 /** POST /api/roteiro-gravacao/{id_produto}/vozes/{id_voz}/usar */
-export interface ResultadoUsarVoz { usadas: number; mantidas: number; puladas?: number; total: number }
+export interface ResultadoUsarVoz {
+  usadas: number; mantidas: number; puladas?: number; total: number;
+  /** Partes ativas do produto que a voz não cobre (vão em texto até o escritório gravar). */
+  sem_audio?: ParteSemAudio[];
+  /** Partes que ficaram em texto por escolha (pular_partes). */
+  em_texto?: string[];
+}
+
+/** PUT /api/roteiro-gravacao/{id_produto}/escolha */
+export interface ResultadoEscolha { escolhida: EscolhaDoProduto | null }

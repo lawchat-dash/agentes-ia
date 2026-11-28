@@ -7,9 +7,11 @@ Cada passo é lido do que já existe no banco (nada chama a Helena), na ordem do
   whatsapp    há pelo menos um número de WhatsApp conectado na conta (botão: /minha-conta/canais)
   crm         painel do CRM escolhido e as 6 etapas da IA marcadas (config do CRM "etapas_por_tipo")
   roteiro     só no plano com mídia (Ouro para cima; conta sem plano também): um produto com os materiais
-              principais gravados. No plano sem mídia (ou sem produto com roteiro) o passo nem aparece.
+              principais gravados (ou deixados em texto), ou com a voz pronta escolhida. No plano sem mídia (ou sem
+              produto com roteiro) o passo nem aparece.
   dados       Dados do escritório preenchidos (nome do escritório no mínimo): valem para todos os agentes
-  produto     há um agente ligado
+  produto     há um agente ligado (com um só produto de áudio com os áudios escolhidos e ainda não ativado, o botão
+              leva a /ativar/<slug>, ou ?continuar=1 se for rascunho)
   followup    o follow-up está ligado nos agentes ligados
 
 Saíram (pedido do dono): ZapSign (fica dentro da ativação do agente), conversa de teste e primeira recarga.
@@ -57,32 +59,69 @@ def _followup_ligado(config: dict[str, Any]) -> bool:
         return bool(_obj(config.get("followup")).get("ativo"))
 
 
+_EXISTE_GRAVACAO = """exists (select 1 from agentesia_roteiro_gravacoes g where g.id_escritorio = $1::uuid
+                             and g.chave = case when nullif(r.chave_geral, '') is not null then 'geral:' || r.chave_geral
+                                                else 'parte:' || r.id::text end)"""
+# Com a 021: parte deixada em texto conta como resolvida, e escolher a voz pronta do produto conclui o passo.
+_SQL_ROTEIRO_021 = f"""select b.nome,
+                      count(*) filter (where r.secao <> 'objecoes') as obrigatorias,
+                      count(*) filter (where r.secao <> 'objecoes' and ({_EXISTE_GRAVACAO}
+                                       or r.id = any(coalesce(v.partes_em_texto, '{{}}'::uuid[])))) as gravadas,
+                      coalesce(bool_or(v.modo = 'pronta'), false) as voz_pronta
+                 from agentesia_biblioteca_produtos b
+                 join agentesia_roteiro_partes r on r.id_produto_biblioteca = b.id and r.ativo
+                 left join agentesia_voz_do_produto v on v.id_escritorio = $1::uuid and v.id_produto_biblioteca = b.id
+                where b.modo_midia = 'audio' and b.status = 'publicado'
+                group by b.id, b.nome order by b.nome"""
+_SQL_ROTEIRO = f"""select b.nome,
+                      count(*) filter (where r.secao <> 'objecoes') as obrigatorias,
+                      count(*) filter (where r.secao <> 'objecoes' and {_EXISTE_GRAVACAO}) as gravadas,
+                      false as voz_pronta
+                 from agentesia_biblioteca_produtos b
+                 join agentesia_roteiro_partes r on r.id_produto_biblioteca = b.id and r.ativo
+                where b.modo_midia = 'audio' and b.status = 'publicado'
+                group by b.id, b.nome order by b.nome"""
+# Produtos de áudio em que o escritório já escolheu os áudios (021) e que ainda não foram ativados (só rascunho, ou nada).
+_SQL_PARA_ATIVAR = """select b.slug, b.nome,
+                             exists (select 1 from agentesia_produtos_ativados a where a.id_escritorio = $1::uuid
+                                        and a.id_produto_biblioteca = b.id and a.excluido_em is null
+                                        and a.status = 'rascunho') as rascunho
+                        from agentesia_voz_do_produto v
+                        join agentesia_biblioteca_produtos b on b.id = v.id_produto_biblioteca
+                       where v.id_escritorio = $1::uuid and b.modo_midia = 'audio' and b.status = 'publicado'
+                         and exists (select 1 from agentesia_roteiro_partes r where r.id_produto_biblioteca = b.id and r.ativo)
+                         and not exists (select 1 from agentesia_produtos_ativados a where a.id_escritorio = $1::uuid
+                                            and a.id_produto_biblioteca = b.id and a.excluido_em is null
+                                            and a.status <> 'rascunho')
+                       order by b.nome"""
+
+
 async def _roteiro(pool: Any, id_escritorio: str) -> dict[str, Any] | None:
     """None = o passo não aparece (plano sem mídia, ou nenhum produto com roteiro). Senão {"concluido": nome do 1º
-    produto com os materiais principais gravados, ou None}. Mesma regra da tela do roteiro (rotas_roteiro_gravacao):
-    obrigatórias = partes ativas fora de "objecoes"; conta sem plano é liberada."""
+    produto com os materiais principais resolvidos (gravados, com voz pronta ou deixados em texto), ou None; "ativar":
+    {slug, nome, rascunho} quando há UM só produto de áudio com a escolha dos áudios feita e ainda não ativado}.
+    Mesma regra da tela do roteiro (rotas_roteiro_gravacao): obrigatórias = partes ativas fora de "objecoes"; parte em
+    texto conta como resolvida; conta sem plano é liberada."""
     try:
         plano = await pool.fetchrow(
             """select p.midia from agentesia_carteiras c join agentesia_planos p on p.id = c.id_plano
                 where c.id_escritorio = $1::uuid""", id_escritorio)
         if plano is not None and not plano["midia"]:
             return None
-        linhas = await pool.fetch(
-            """select b.nome,
-                      count(*) filter (where r.secao <> 'objecoes') as obrigatorias,
-                      count(*) filter (where r.secao <> 'objecoes' and exists (
-                          select 1 from agentesia_roteiro_gravacoes g where g.id_escritorio = $1::uuid
-                             and g.chave = case when nullif(r.chave_geral, '') is not null then 'geral:' || r.chave_geral
-                                                else 'parte:' || r.id::text end)) as gravadas
-                 from agentesia_biblioteca_produtos b
-                 join agentesia_roteiro_partes r on r.id_produto_biblioteca = b.id and r.ativo
-                where b.modo_midia = 'audio' and b.status = 'publicado'
-                group by b.id, b.nome order by b.nome""", id_escritorio)
+        try:
+            linhas = await pool.fetch(_SQL_ROTEIRO_021, id_escritorio)
+            para_ativar = await pool.fetch(_SQL_PARA_ATIVAR, id_escritorio)
+        except asyncpg.UndefinedTableError:                # sem a 021 (ou sem a 019: a consulta de baixo também cai)
+            linhas = await pool.fetch(_SQL_ROTEIRO, id_escritorio)
+            para_ativar = []
     except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
         return None
     if not linhas:
         return None
-    pronto = next((l["nome"] for l in linhas if l["obrigatorias"] and l["gravadas"] >= l["obrigatorias"]), None)
+    ativar = ({"slug": para_ativar[0]["slug"], "nome": para_ativar[0]["nome"], "rascunho": bool(para_ativar[0]["rascunho"])}
+              if len(para_ativar) == 1 else None)
+    pronto = next((l["nome"] for l in linhas
+                   if l["voz_pronta"] or (l["obrigatorias"] and l["gravadas"] >= l["obrigatorias"])), None)
     if pronto is None:
         # Quem escolheu uma voz pronta (migração 020) também cumpriu o passo, mesmo deixando os honorários em texto.
         try:
@@ -95,7 +134,7 @@ async def _roteiro(pool: Any, id_escritorio: str) -> dict[str, Any] | None:
                     order by b.nome limit 1""", id_escritorio)
         except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
             pronto = None
-    return {"concluido": pronto}
+    return {"concluido": pronto, "ativar": ativar}
 
 
 _SQL_PASSOS = """
@@ -181,10 +220,18 @@ async def calcular(pool: Any, id_escritorio: str) -> dict[str, Any]:
         passo("dados", "pendente", "preencha uma vez os dados da firma: entram em todos os agentes", None, "Preencher dados")
 
     # 6. Primeiro agente ativado (agente sem número é sobra de produto excluído: não conta)
+    # Com UM só produto de áudio com os áudios já escolhidos (021) e ainda não ativado, o botão leva direto à ativação dele
+    # (rascunho: continua de onde parou).
     ligados = [a for a in agentes if a["situacao"] == "ativo"]
     com_numero = [a for a in agentes if a.get("tem_numero")]
+    ativar = (roteiro or {}).get("ativar")
     if ligados:
         passo("produto", "feito", f"{ligados[0]['nome']} ligado", "/meus-produtos", "Meus agentes")
+    elif ativar:
+        passo("produto", "pendente",
+              f"os áudios de {ativar['nome']} estão escolhidos: " + ("continue a ativação" if ativar["rascunho"] else "ative o agente"),
+              f"/ativar/{ativar['slug']}" + ("?continuar=1" if ativar["rascunho"] else ""),
+              "Continuar a ativação" if ativar["rascunho"] else "Ativar o agente")
     elif com_numero:
         passo("produto", "pendente", f"{com_numero[0]['nome']} criado, mas ainda desligado", "/meus-produtos", "Ativar")
     else:

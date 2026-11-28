@@ -30,7 +30,31 @@ interface ParteMatriz {
   id: string; titulo: string; secao: Secao; tipo: Tipo; marcador: string | null; ordem: number; ativo?: boolean;
   /** O que a voz pronta fala (texto levado ao ElevenLabs) e o aviso que o escritório vê antes de usar. */
   texto_pronto?: string | null; aviso_pronto?: string | null;
+  /** Campos {{ }} do prompt que o áudio fala, com o valor (migração 021): o painel do escritório preenche sozinho. */
+  campos_prontos?: Record<string, string>;
 }
+
+/** "NOME = valor" por linha (aceita {{NOME}}) para o objeto do servidor, e o contrário. */
+const camposDoTexto = (texto: string): Record<string, string> => {
+  const saida: Record<string, string> = {};
+  for (const linha of texto.split("\n")) {
+    const i = linha.indexOf("=");
+    if (i < 0) continue;
+    const nome = linha.slice(0, i).trim().replace(/^\{\{\s*/, "").replace(/\s*\}\}$/, "").trim();
+    const valor = linha.slice(i + 1).trim();
+    if (nome && valor) saida[nome] = valor;
+  }
+  return saida;
+};
+const textoDosCampos = (campos?: Record<string, string>) =>
+  Object.entries(campos ?? {}).map(([k, v]) => `${k} = ${v}`).join("\n");
+/** Mesmos campos? Sem olhar a ordem (o jsonb do servidor devolve as chaves em outra ordem) nem os espaços do nome. */
+const mesmosCampos = (a: Record<string, string>, b?: Record<string, string>) => {
+  const norm = (c: Record<string, string>) => JSON.stringify(Object.entries(c)
+    .map(([k, v]) => [k.replace(/\s+/g, " ").trim(), String(v).trim()])
+    .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+  return norm(a) === norm(b ?? {});
+};
 interface VozMatriz extends Omit<Voz, "audios"> { audios: Record<string, AudioVoz> }
 interface Matriz { partes: ParteMatriz[]; vozes: VozMatriz[] }
 
@@ -197,9 +221,11 @@ export default function VozesProntasEditor({ idProduto, versaoPartes }: { idProd
   const precisamCom = voz ? precisam.filter((p) => voz.audios[p.id]).length : 0;
   const semTexto = partes.filter((p) => !p.texto_pronto?.trim() && p.tipo === "audio").length;
 
-  const guardarTexto = async (parte: ParteMatriz, texto_pronto: string, aviso_pronto: string) => {
-    const r = await enviar<{ texto_pronto: string | null; aviso_pronto: string | null }>(
-      `/admin/roteiro-partes/${parte.id}/texto-pronto`, { texto_pronto, aviso_pronto }, "PATCH");
+  const guardarTexto = async (parte: ParteMatriz, texto_pronto: string, aviso_pronto: string, campos_prontos: Record<string, string>) => {
+    const r = await enviar<{ texto_pronto: string | null; aviso_pronto: string | null; campos_prontos?: Record<string, string> }>(
+      `/admin/roteiro-partes/${parte.id}/texto-pronto`,
+      // Os campos só vão quando mudaram (antes da 021 no banco, salvar só o texto continua funcionando).
+      { texto_pronto, aviso_pronto, ...(mesmosCampos(campos_prontos, parte.campos_prontos) ? {} : { campos_prontos }) }, "PATCH");
     matriz.setDados((d) => (d ? { ...d, partes: d.partes.map((x) => (x.id === parte.id ? { ...x, ...r } : x)) } : d));
     toast.success(`Texto de "${parte.titulo}" salvo.`);
   };
@@ -341,7 +367,7 @@ export default function VozesProntasEditor({ idProduto, versaoPartes }: { idProd
                     </div>
                     {daSecao.map((p) => (
                       <LinhaParte key={`${voz.id}-${p.id}`} parte={p} audio={voz.audios[p.id] ?? null} ocupado={mexendo === p.id}
-                        aoEnviar={(f) => enviarUm(p, f)} aoTirar={() => tirar(p)} aoSalvarTexto={(t, a) => guardarTexto(p, t, a)} />
+                        aoEnviar={(f) => enviarUm(p, f)} aoTirar={() => tirar(p)} aoSalvarTexto={(t, a, c) => guardarTexto(p, t, a, c)} />
                     ))}
                   </div>
                 );
@@ -368,7 +394,7 @@ export default function VozesProntasEditor({ idProduto, versaoPartes }: { idProd
 // ------------------------------------------------------------------------------------------------- linha da parte
 function LinhaParte({ parte, audio, ocupado, aoEnviar, aoTirar, aoSalvarTexto }: {
   parte: ParteMatriz; audio: AudioVoz | null; ocupado: boolean; aoEnviar: (f: File | undefined) => void; aoTirar: () => void;
-  aoSalvarTexto: (texto: string, aviso: string) => Promise<void>;
+  aoSalvarTexto: (texto: string, aviso: string, campos: Record<string, string>) => Promise<void>;
 }) {
   const entrada = useRef<HTMLInputElement>(null);
   const texto = ehHonorarios(parte) && !parte.aviso_pronto?.trim();
@@ -424,18 +450,22 @@ function LinhaParte({ parte, audio, ocupado, aoEnviar, aoTirar, aoSalvarTexto }:
 }
 
 /** O texto que a voz pronta fala nesta parte (para o ElevenLabs) e o aviso que o escritório vê antes de usar. */
-function TextoDaVoz({ parte, aoSalvar }: { parte: ParteMatriz; aoSalvar: (texto: string, aviso: string) => Promise<void> }) {
+function TextoDaVoz({ parte, aoSalvar }: {
+  parte: ParteMatriz; aoSalvar: (texto: string, aviso: string, campos: Record<string, string>) => Promise<void>;
+}) {
   const [aberto, setAberto] = useState(false);
   const [texto, setTexto] = useState(parte.texto_pronto ?? "");
   const [aviso, setAviso] = useState(parte.aviso_pronto ?? "");
+  const [campos, setCampos] = useState(textoDosCampos(parte.campos_prontos));
   const [salvando, setSalvando] = useState(false);
-  const mudou = texto !== (parte.texto_pronto ?? "") || aviso !== (parte.aviso_pronto ?? "");
+  const mudou = texto !== (parte.texto_pronto ?? "") || aviso !== (parte.aviso_pronto ?? "")
+    || !mesmosCampos(camposDoTexto(campos), parte.campos_prontos);
   const copiar = async () => {
     try { await navigator.clipboard.writeText(texto); toast.success("Texto copiado."); } catch { toast.error("Não deu para copiar."); }
   };
   const salvar = async () => {
     setSalvando(true);
-    try { await aoSalvar(texto, aviso); } catch (e) { toast.error("Não deu para salvar", { description: (e as Error).message }); }
+    try { await aoSalvar(texto, aviso, camposDoTexto(campos)); } catch (e) { toast.error("Não deu para salvar", { description: (e as Error).message }); }
     finally { setSalvando(false); }
   };
   return (
@@ -452,6 +482,9 @@ function TextoDaVoz({ parte, aoSalvar }: { parte: ParteMatriz; aoSalvar: (texto:
             placeholder="O que a voz fala nesta parte. Sem nome de escritório, advogado, atendente, cidade nem número." className="text-[12.5px]" />
           <Input value={aviso} onChange={(e) => setAviso(e.target.value)} maxLength={600}
             placeholder="Aviso para o escritório (ex.: Fala: 4 salários mínimos e 30% dos atrasados)" className="text-[12.5px]" />
+          <Textarea value={campos} onChange={(e) => setCampos(e.target.value)} rows={3}
+            placeholder={"Campos do prompt que o áudio fala, um por linha (o escritório não precisa preencher):\nHONORARIOS PERCENTUAL ESCRITORIO = 30\nHONORARIOS VEZES SEM JUROS = 4"}
+            className="text-[12px] font-mono" />
           <div className="flex flex-wrap gap-1.5">
             <Button variant="outline" size="sm" disabled={!texto.trim()} onClick={copiar}><Copy className="size-3.5 mr-1.5" />Copiar</Button>
             <Button size="sm" disabled={!mudou || salvando} onClick={salvar}>
