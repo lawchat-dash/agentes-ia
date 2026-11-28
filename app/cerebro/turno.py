@@ -743,6 +743,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # Trava leve que a 2ª tentativa não resolveu: segue com a resposta (nunca pausa por isso) e fica registrado.
         saida.eventos.append(_evento("trava_" + guarda.codigo, "aviso", "lawchat", guarda.orientacao, etapa=etapa))
     resposta, mensagens, destino = escolhida.resposta, escolhida.mensagens, escolhida.destino
+    if (not destino and etapa != "desqualificado" and "desqualificado" in destinos
+            and (saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA)
+                 or (_motivo_confirmado(entrada, produto, saida)))
+            and any(_ANUNCIA_QUE_NAO_SEGUE.search(normalizar_texto(m["texto"])) for m in mensagens if m["tipo"] == "texto")):
+        # Teste com a IA real (28/11): com o motivo certo (criança; motivo confirmado pelo lead) a IA explicou que não dá
+        # para seguir e ficou na etapa; na resposta seguinte repetia tudo. O motor faz a passagem.
+        destino = "desqualificado"
+        resposta = {**resposta, "transferir_para": "desqualificado"}
+        saida.eventos.append(_evento("passagem_pelo_anuncio", "info", "lawchat",
+                                     "A IA explicou que não dá para seguir e não marcou a passagem; o motor passou o "
+                                     "lead para o encerramento.", etapa=etapa))
     pedido = str(resposta.get("transferir_para") or "")
     if pedido and pedido not in destinos:
         # Destino fora dos permitidos (para trás, assinatura pela IA, papel inexistente): fica registrado como recusado.
@@ -1131,6 +1142,16 @@ def _sem_eco_de_confirmacao(saida: Saida, mensagens: list[dict[str, Any]], siste
 _ANUNCIA_QUE_NAO_SEGUE = re.compile(r"\b(?:nao (?:vamos|vou|podemos|consigo|conseguimos|e possivel) (?:conseguir )?"
                                     r"(?:seguir|prosseguir|continuar|dar (?:andamento|continuidade))|"
                                     r"nao (?:tem|teria|tinha) direito|nao (?:se )?enquadra)\b")
+
+
+def _motivo_confirmado(entrada: Entrada, produto: Any, saida: Saida) -> bool:
+    """Há um motivo de desqualificar nos fatos e a última pergunta da IA o confirmou, com um sim claro do lead."""
+    from app.cerebro import catalogo
+
+    if not catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois):
+        return False
+    confirmou = any(_CONFIRMACAO_FEITA.search(normalizar_texto(t)) for t in _ultima_resposta_da_ia(entrada.historico))
+    return confirmou and _sim_inequivoco(normalizar_texto(" ".join(entrada.novas)))
 
 
 def _sem_anuncio_antes_da_hora(saida: Saida, produto: Any, mensagens: list[dict[str, Any]], etapa: str,
