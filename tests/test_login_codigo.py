@@ -311,3 +311,32 @@ async def test_firewall_barra_um_endereco_e_usa_o_gemeo(monkeypatch):
     assert not login_codigo._barrado(httpx.Response(403, json={"key": "X"}))
     assert login_codigo._enderecos("https://outra.exemplo.test") == ["https://outra.exemplo.test"]
     login_codigo._URL_BOA.clear()
+
+
+async def test_conferencia_sem_enviar_codigo(monkeypatch):
+    """O vigia confere a plataforma com o corpo vazio (não manda código) e diz se o caminho está aberto."""
+    monkeypatch.setenv("AGENTESIA_HELENA_LOGIN_URL", "https://wapi.wts.chat")
+    monkeypatch.setenv("AGENTESIA_HELENA_PARCEIRO_ID", "p")
+    monkeypatch.setenv("AGENTESIA_HELENA_PARCEIRO_ORIGEM", "https://x.wts.chat")
+    corpos = []
+    situacao = {"api": "ok"}
+
+    def plataforma(p: httpx.Request) -> httpx.Response:
+        corpos.append(p.content)
+        if p.url.host == "api.wts.chat" and situacao["api"] == "barrado":
+            return httpx.Response(403, text="<html>403</html>", headers={"content-type": "text/html"})
+        return httpx.Response(500, json={"key": "OTP_PHONE_INVALID", "text": "Número de telefone inválido"})
+
+    login_codigo._URL_BOA.clear()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(plataforma)) as http:
+        e = await login_codigo.conferir_plataforma(http)
+        assert e["ok"] and e["endereco"] == "https://api.wts.chat" and set(corpos) == {b"{}"}   # nunca um número
+        situacao["api"] = "barrado"
+        e = await login_codigo.conferir_plataforma(http)
+        assert e["ok"] and e["endereco"] == "https://wapi.wts.chat"                           # o gêmeo segura
+        assert "firewall" in e["detalhe"]["https://api.wts.chat"]
+    assert (await login_codigo.estado_do_codigo())["disponivel"] is True
+    login_codigo.ESTADO["ok"] = False
+    assert (await login_codigo.estado_do_codigo())["disponivel"] is False
+    login_codigo.ESTADO.update(ok=None, endereco=None, detalhe={}, conferido_em=None)
+    login_codigo._URL_BOA.clear()

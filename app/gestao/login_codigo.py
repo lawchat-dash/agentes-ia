@@ -155,6 +155,70 @@ async def _post(http: httpx.AsyncClient, cfg: dict[str, str], caminho: str, corp
     raise ultimo_erro or httpx.ConnectError("sem endereço")
 
 
+# ============================================================================ verificação
+# O painel confere sozinho (ao ligar e a cada INTERVALO_CONFERIR_S) se a plataforma de login responde, sem mandar código
+# a ninguém: um send-otp com corpo vazio só devolve "telefone inválido" em JSON. Resposta em JSON = caminho aberto;
+# 403 em HTML = firewall barrando o servidor; sem resposta = rede. O resultado fica em ESTADO (a tela de entrar e o
+# /saude leem), escolhe o endereço que funciona e, quando muda, vai para Superadmin › Logs.
+INTERVALO_CONFERIR_S = 15 * 60
+ESTADO: dict[str, Any] = {"ok": None, "endereco": None, "detalhe": {}, "conferido_em": None}
+
+
+async def conferir_plataforma(http: httpx.AsyncClient | None = None) -> dict[str, Any]:
+    """Confere os endereços da plataforma (sem enviar código) e atualiza ESTADO. Nunca levanta exceção."""
+    cfg = configuracao()
+    if not cfg["url"]:
+        ESTADO.update(ok=None, endereco=None, detalhe={"config": "sem AGENTESIA_HELENA_LOGIN_URL"}, conferido_em=time.time())
+        return dict(ESTADO)
+    detalhe: dict[str, str] = {}
+    bom: str | None = None
+    proprio = http is None
+    http = http or _cliente()
+    try:
+        for url in _enderecos(cfg["url"]):
+            try:
+                r = await http.post(f"{url}/auth/v2/login/send-otp", headers=_cabecalhos(cfg), content=b"{}")
+            except httpx.HTTPError as erro:
+                detalhe[url] = f"sem resposta ({type(erro).__name__})"
+                continue
+            if _barrado(r):
+                detalhe[url] = f"barrado pelo firewall (HTTP {r.status_code})"
+                continue
+            detalhe[url] = f"responde (HTTP {r.status_code})"
+            bom = bom or url
+    finally:
+        if proprio:
+            await http.aclose()
+    if bom:
+        _URL_BOA[cfg["url"].rstrip("/")] = bom
+    ESTADO.update(ok=bom is not None, endereco=bom, detalhe=detalhe, conferido_em=time.time())
+    return dict(ESTADO)
+
+
+async def vigiar_plataforma(pool: Any = None) -> None:
+    """Laço leve do painel: confere a plataforma de login de tempos em tempos e registra quando cai ou volta."""
+    from app.gestao import log_plataforma
+
+    antes: bool | None = None
+    while True:
+        estado = await conferir_plataforma()
+        if estado["ok"] is not None and estado["ok"] != antes:
+            if estado["ok"]:
+                log.info("login por código: plataforma responde em %s", estado["endereco"])
+            else:
+                log.error("login por código: a plataforma NÃO responde ao servidor (%s). Quem tentar entrar com código vai "
+                          "ver o aviso para usar a senha.", "; ".join(f"{u}: {d}" for u, d in estado["detalhe"].items()))
+            # No Log: toda mudança, e já a primeira conferência se ela falhar (o painel ligou com o login fora).
+            if pool is not None and (antes is not None or not estado["ok"]):
+                await log_plataforma.registrar(
+                    pool, funcao="login_codigo.plataforma",
+                    rotulo="Login por código voltou" if estado["ok"] else "Login por código fora: a plataforma não responde ao servidor",
+                    resultado=estado["detalhe"], status="ok" if estado["ok"] else "erro",
+                    erro=None if estado["ok"] else "; ".join(f"{u}: {d}" for u, d in estado["detalhe"].items()))
+            antes = estado["ok"]
+        await asyncio.sleep(INTERVALO_CONFERIR_S)
+
+
 def _cliente() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=TIMEOUT_S, transport=TRANSPORTE) if TRANSPORTE else httpx.AsyncClient(timeout=TIMEOUT_S)
 
@@ -262,6 +326,13 @@ def _chaves_de(dados: Any) -> list[str]:
 
 
 # ============================================================================ rotas
+@api.get("/entrar/codigo/estado")
+async def estado_do_codigo() -> dict[str, Any]:
+    """Para a tela de entrar: o código está disponível? (sem dado nenhum além disso)."""
+    configurado = all(configuracao().values())
+    return {"configurado": configurado, "disponivel": configurado and ESTADO["ok"] is not False}
+
+
 @api.post("/entrar/codigo")
 async def pedir_codigo(dados: Pedido, pedido: Request) -> dict[str, Any]:
     cfg = _cfg()
@@ -309,6 +380,8 @@ async def pedir_codigo(dados: Pedido, pedido: Request) -> dict[str, Any]:
     if isinstance(espera, (int, float)) and espera > 0:
         # A plataforma só manda um código por minuto (e responde 500 com a espera).
         raise HTTPException(429, f"Um código acabou de ser enviado. Aguarde {int(espera)} segundos para pedir outro.")
+    if not erro_json and resposta.status_code in (401, 403, 429):
+        asyncio.create_task(conferir_plataforma())       # o firewall barrou: atualiza o estado já (a tela passa a avisar)
     if resposta.status_code >= 500 or (not erro_json and resposta.status_code in (401, 403, 429)):
         # 5xx ou bloqueio na borda (403/429 sem JSON da API): o código não saiu, e a pessoa precisa saber.
         raise HTTPException(503, FORA_DO_AR)

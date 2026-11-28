@@ -112,8 +112,10 @@ def test_painel_sobe_sem_banco_e_nao_atende_webhook():
     with TestClient(app) as cliente:
         resposta = cliente.get("/saude")
         assert resposta.status_code == 200
-        assert resposta.json() == {"ok": True, "papel": "painel", "banco_configurado": False,
-                                   "modelo": app.state.cfg.modelo_padrao}
+        corpo = resposta.json()
+        assert corpo.pop("login_codigo", None) in (None, True, False)        # só informa a conferência do login
+        assert corpo == {"ok": True, "papel": "painel", "banco_configurado": False,
+                         "modelo": app.state.cfg.modelo_padrao}
         assert app.state.atendimento is None and app.state.tarefas == {}
         assert cliente.post(f"/webhook/helena/{UUID}", json={}).status_code in (404, 405)
         assert cliente.get(f"/webhook/helena/{UUID}").status_code == 404

@@ -283,6 +283,13 @@ function useTelaEstreita(limite = 560) {
 function TelaEntrada({ comSenha }: { comSenha: boolean }) {
   const [modo, setModo] = useState<"codigo" | "senha">(comSenha ? "senha" : "codigo");
   const estreito = useTelaEstreita();
+  // O servidor confere a plataforma de login a cada 15 min: fora do ar, a tela já avisa para entrar com a senha.
+  const [codigoFora, setCodigoFora] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    api<{ disponivel: boolean }>("/entrar/codigo/estado").then((r) => { if (vivo) setCodigoFora(!r.disponivel); }).catch(() => undefined);
+    return () => { vivo = false; };
+  }, []);
   return (
     <>
       <style>{brandStyle}</style>
@@ -332,6 +339,12 @@ function TelaEntrada({ comSenha }: { comSenha: boolean }) {
                 <p className="lcauth-sub" style={{ marginBottom: 20 }}>
                   Use o mesmo e-mail ou celular da sua conta de atendimento. Enviamos um código, sem senha.
                 </p>
+                {codigoFora && (
+                  <div role="status" style={{ marginBottom: 14, padding: "10px 12px", borderRadius: 12, background: "#FFF7E6",
+                    border: "1px solid #F5D9A8", color: "#8A5300", fontSize: 13, lineHeight: 1.45 }}>
+                    O envio do código está instável agora. Se não chegar, use <b>Entrar com senha</b> logo abaixo.
+                  </div>
+                )}
                 <FormCodigo />
                 <div className="lcsplit-sep">ou</div>
                 <button type="button" className="lcauth-link" style={{ width: "100%", textAlign: "center" }}

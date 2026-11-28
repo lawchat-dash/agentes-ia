@@ -128,14 +128,18 @@ async def _ciclo_painel(app: FastAPI):
         repo = await RepositorioPostgres.conectar(cfg.banco_url, int(os.environ.get("AGENTESIA_BANCO_CONEXOES", "10")),
                                                   conferir=True)
         app.state.gestao = RepositorioGestao(repo._pool)
-        log.info("painel ligado ao banco (sem laços de fundo)")
+        log.info("painel ligado ao banco (laço de fundo: só a conferência do login por código)")
     else:
         log.info("painel sem AGENTESIA_BANCO_URL: as telas que dependem do banco respondem 503")
     app.state.cfg = cfg
     app.state.papel = "painel"
+    # Única tarefa de fundo do painel: conferir se a plataforma de login responde (sem mandar código), a cada 15 min.
+    from app.gestao import login_codigo
+    vigia = asyncio.create_task(login_codigo.vigiar_plataforma(app.state.gestao.pool if app.state.gestao else None))
     try:
         yield
     finally:
+        vigia.cancel()
         if repo:
             await repo.fechar()
 
@@ -153,8 +157,10 @@ async def _saude_do_painel(pedido: Request) -> Any:
     """200 com o banco respondendo (ou sem banco configurado); 503 se o banco não responde."""
     estado = pedido.app.state
     gestao = getattr(estado, "gestao", None)
+    from app.gestao.login_codigo import ESTADO as login
     corpo: dict[str, Any] = {"ok": True, "papel": "painel", "banco_configurado": gestao is not None,
-                             "modelo": estado.cfg.modelo_padrao}
+                             "modelo": estado.cfg.modelo_padrao,
+                             "login_codigo": login["ok"]}      # só informa (não derruba a saúde: entrar com senha segue)
     if gestao is None:
         return corpo
     try:
