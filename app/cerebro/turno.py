@@ -836,6 +836,19 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _resumo_de_um_item(mensagens)
     mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
     mensagens = _para_na_pergunta_de_permissao(saida, mensagens, etapa)
+    if destino == "desqualificado" and saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
+        # Criança no Auxílio (teste com a IA real, 28/11): a IA explicou e ainda perguntou "Em qual mês?"; a pergunta
+        # segurava a passagem. Na resposta que encerra não cabe pergunta: as frases com "?" saem.
+        sem_pergunta = []
+        for m in mensagens:
+            if m.get("tipo") == "texto" and "?" in str(m.get("texto") or ""):
+                texto = "".join(f for f in _FRASE.findall(m["texto"]) if "?" not in f).strip()
+                if texto:
+                    sem_pergunta.append({**m, "texto": texto})
+                continue
+            sem_pergunta.append(m)
+        if any(m.get("tipo") == "texto" for m in sem_pergunta):
+            mensagens = sem_pergunta
     saida.mensagens = [m if m["tipo"] == "midia" else p for m in mensagens
                        for p in (formatador.formatar([m]) if m["tipo"] == "texto" else [{**m, "espera_s": 2.0}])]
     if ferramentas["calculadora"] or _espera_um_sim(mensagens):
