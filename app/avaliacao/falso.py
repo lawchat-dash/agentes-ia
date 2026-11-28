@@ -282,7 +282,7 @@ ROTEIROS: dict[str, dict[str, list[dict[str, Any]]]] = {
         "periododegraca": [
             passo("Quando foi a última vez que você pagou o INSS, mais ou menos?"),
             passo("Entendi.", "E depois disso, chegou a pagar o INSS por conta própria, com carnê ou MEI?"),
-            passo("Obrigada por responder.", PARA_DESQUALIFICADO, transferir="desqualificado"),
+            passo("Obrigada por responder.", PARA_DESQUALIFICADO, "Pelas datas que você me passou, quando o acidente aconteceu já tinha passado o prazo em que o INSS ainda protegia você depois da saída do emprego.", transferir="desqualificado"),
         ],
         "desqualificado": [
             passo("Para este tipo de pedido, é preciso estar contribuindo com o INSS na época do acidente, e no seu caso "
@@ -330,7 +330,7 @@ ROTEIROS: dict[str, dict[str, list[dict[str, Any]]]] = {
         "periododegraca": [
             passo("Quando você saiu do emprego, recebeu o seguro-desemprego?"),
             passo("Entendi.", "E depois de sair do emprego, chegou a pagar o INSS por conta própria?"),
-            passo("Obrigada por responder.", PARA_DESQUALIFICADO, transferir="desqualificado"),
+            passo("Obrigada por responder.", PARA_DESQUALIFICADO, "Pelas datas que você me passou, quando o acidente aconteceu já tinha passado o prazo em que o INSS ainda protegia você depois da saída do emprego.", transferir="desqualificado"),
         ],
         "desqualificado": [
             passo("Para este tipo de pedido, é preciso estar contribuindo com o INSS na época do acidente.",

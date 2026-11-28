@@ -321,7 +321,9 @@ async def test_gestante_desqualificada_duas_vezes_vira_analise_da_equipe():
 
 async def test_gestante_com_advogado_desqualifica():
     modelo = ModeloFalso({"extrator": extrai(),
-                          "etapa": resposta(FRASES["desqualificado"], transferir="desqualificado")})
+                          "etapa": resposta(FRASES["desqualificado"], "Como você já tem um advogado cuidando "
+                                            "deste pedido, por ética o escritório não pode atuar junto.",
+                                            transferir="desqualificado")})
     saida = await turno.processar(modelo, entrada(["tô grávida"], fatos={"situacao": "gestante",
                                                                          "tem_advogado_no_caso": "sim"}))
     assert len(conteudos(modelo)) == 1 and saida.etapa_depois == "desqualificado"
