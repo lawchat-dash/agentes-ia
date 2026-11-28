@@ -10,6 +10,7 @@ import { api, enviar } from "@/api";
 import { Cabecalho, Carregando, Vazio } from "@/componentes/ui";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { ProdutoComRoteiro, ResultadoUsarVoz, VozPronta, VozesDoProduto } from "@/components/roteiro/tipos";
+import { OuvirAudios } from "@/components/roteiro/VozesProntas";
 import { emojiDoProduto, resolveGradient } from "@/data/categories";
 import "@/components/roteiro/roteiro.css";
 import "@/components/roteiro/vozesProntas.css";
@@ -76,9 +77,16 @@ export function TelaVozesProntas() {
     <div className="stack">
       <div><button type="button" className="btn" onClick={() => navegar("/roteiros")}><ArrowLeft />Roteiros de gravação</button></div>
       <Cabecalho eyebrow="Mídia" titulo="Vozes prontas"
-        texto="Áudios do roteiro já prontos, com voz de IA ou da equipe LawChat. Escolha a voz e o produto: os áudios entram na sua Biblioteca e a ativação já usa cada um. Você pode trocar qualquer áudio pela sua gravação quando quiser." />
+        texto="Áudios do roteiro já prontos, com voz de IA ou da equipe LawChat. Os áudios entram na sua Biblioteca e a ativação já usa cada um. Você pode trocar qualquer áudio pela sua gravação quando quiser." />
       {!carga ? <Carregando erro={erro} /> : (
         <>
+          {carga.vozes.length > 0 && (
+            <ol className="vp-passos" aria-label="Como funciona">
+              <li><span>1</span><Headphones size={15} /><b>Ouça</b> a amostra ou todos os áudios</li>
+              <li><span>2</span><Sparkles size={15} /><b>Escolha</b> a voz que combina com você</li>
+              <li><span>3</span><Check size={15} /><b>Marque</b> em quais produtos usar</li>
+            </ol>
+          )}
           {!carga.liberado && <div className="rg-bloqueado"><Lock size={16} /><span>{carga.motivo}</span></div>}
           {carga.vozes.length === 0 ? (
             <div className="panel vp-vazio">
@@ -128,14 +136,8 @@ function CartaoVozGeral({ geral, indice, liberado, motivo, aoUsar }: {
         {emUso.length > 0 && <span className="vp-em-uso"><Check size={12} strokeWidth={3} />Em uso</span>}
       </header>
       {voz.descricao && <p className="vp-voz-desc">{voz.descricao}</p>}
-      {voz.amostra && (
-        <div className="vp-amostra">
-          <span><Headphones size={13} />Amostra: {voz.amostra.titulo}</span>
-          {voz.amostra.tipo === "video"
-            ? <video src={voz.amostra.url} controls preload="metadata" playsInline />
-            : <audio src={voz.amostra.url} controls preload="none" />}
-        </div>
-      )}
+      <OuvirAudios amostra={voz.amostra}
+        grupos={produtos.map((p) => ({ id: p.produto.id, nome: nomeCurtoProduto(p.produto.nome), audios: p.voz.audios }))} />
       <div className="vp-cobertura">
         <span><b>{plural(produtos.length, "produto", "produtos")}</b> com esta voz</span>
         <small>{produtos.map((p) => nomeCurtoProduto(p.produto.nome)).join(" · ")}</small>

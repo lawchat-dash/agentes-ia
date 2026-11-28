@@ -2,7 +2,7 @@
 // ouve as vozes, aceita que são modelos usados por outros escritórios e aplica uma: os áudios entram na Biblioteca dele
 // (pasta "Roteiros prontos/<voz>") como se tivesse gravado. Servidor: app/gestao/rotas_vozes_prontas.py.
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Headphones, Info, Mic, Sparkles, Users } from "lucide-react";
+import { Check, ChevronDown, Headphones, Info, Mic, Play, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { enviar } from "@/api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -45,10 +45,62 @@ function Midia({ url, tipo }: { url: string; tipo: "audio" | "video" }) {
     : <audio src={url} controls preload="none" />;
 }
 
+export interface GrupoDeAudios { id: string; nome: string; audios: VozPronta["audios"] }
+
+/** "Ouça antes de escolher": a amostra em destaque e, num botão bem visível, todos os áudios da voz (por produto,
+ *  quando a voz cobre mais de um), na ordem do roteiro e separados por seção. */
+export function OuvirAudios({ amostra, grupos }: { amostra: VozPronta["amostra"] | null | undefined; grupos: GrupoDeAudios[] }) {
+  const [aberto, setAberto] = useState(false);
+  const comAudios = grupos.filter((g) => g.audios.length > 0);
+  const [qual, setQual] = useState(comAudios[0]?.id ?? "");
+  const grupo = comAudios.find((g) => g.id === qual) ?? comAudios[0];
+  const total = grupo?.audios.length ?? 0;
+  return (
+    <section className="vp-ouvir" aria-label="Ouvir a voz">
+      <div className="vp-ouvir-tit"><Headphones size={15} /><b>Ouça antes de escolher</b></div>
+      {amostra && (
+        <div className="vp-amostra">
+          <span>Amostra: {amostra.titulo}</span>
+          <Midia url={amostra.url} tipo={amostra.tipo} />
+        </div>
+      )}
+      {comAudios.length > 0 && (
+        <button type="button" className="vp-ouvir-btn" aria-expanded={aberto} onClick={() => setAberto((v) => !v)}>
+          <Play size={14} />
+          {aberto ? "Esconder os áudios" : comAudios.length > 1 ? "Ouvir todos os áudios" : `Ouvir todos os áudios (${total})`}
+          <ChevronDown size={15} className={aberto ? "girado" : ""} />
+        </button>
+      )}
+      {aberto && grupo && (
+        <div className="vp-ouvir-lista">
+          {comAudios.length > 1 && (
+            <div className="vp-ouvir-produtos" role="tablist" aria-label="Produto">
+              {comAudios.map((g) => (
+                <button key={g.id} type="button" role="tab" aria-selected={g.id === grupo.id}
+                  className={`vp-ouvir-produto ${g.id === grupo.id ? "on" : ""}`} onClick={() => setQual(g.id)}>
+                  {g.nome} <small>{g.audios.length}</small>
+                </button>
+              ))}
+            </div>
+          )}
+          <ol className="vp-lista">
+            {grupo.audios.map((a, i) => (
+              <li key={a.id_parte}>
+                {(i === 0 || grupo.audios[i - 1].secao !== a.secao) && <p className="vp-lista-secao">{NOME_SECAO[a.secao] ?? ""}</p>}
+                <div><b>{a.titulo}</b></div>
+                <Midia url={a.url} tipo={a.tipo} />
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function CartaoVoz({ voz, indice, liberado, motivo, aoUsar }: {
   voz: VozPronta; indice: number; liberado: boolean; motivo: string | null; aoUsar: () => void;
 }) {
-  const [todos, setTodos] = useState(false);
   const chips = [
     voz.tom,
     voz.genero === "feminina" ? "Feminina" : voz.genero === "masculina" ? "Masculina" : null,
@@ -70,12 +122,7 @@ function CartaoVoz({ voz, indice, liberado, motivo, aoUsar }: {
 
       {voz.descricao && <p className="vp-voz-desc">{voz.descricao}</p>}
 
-      {voz.amostra && (
-        <div className="vp-amostra">
-          <span><Headphones size={13} />Amostra: {voz.amostra.titulo}</span>
-          <Midia url={voz.amostra.url} tipo={voz.amostra.tipo} />
-        </div>
-      )}
+      <OuvirAudios amostra={voz.amostra} grupos={[{ id: voz.id, nome: "", audios: voz.audios }]} />
 
       <div className="vp-cobertura">
         <span><b>{voz.partes_cobertas} de {voz.total_partes}</b> partes do roteiro</span>
@@ -85,24 +132,6 @@ function CartaoVoz({ voz, indice, liberado, motivo, aoUsar }: {
       {(voz.avisos ?? []).map((a) => (
         <p key={a.id_parte} className="vp-aviso vp-aviso--valor"><Info size={13} /><span><b>{a.titulo}:</b> {a.aviso}</span></p>
       ))}
-
-      {voz.audios.length > 0 && (
-        <div className={`vp-todos ${todos ? "aberto" : ""}`}>
-          <button type="button" className="vp-todos-btn" aria-expanded={todos} onClick={() => setTodos((v) => !v)}>
-            Ouvir todos ({voz.audios.length})<ChevronDown size={15} />
-          </button>
-          {todos && (
-            <ol className="vp-lista">
-              {voz.audios.map((a) => (
-                <li key={a.id_parte}>
-                  <div><b>{a.titulo}</b><small>{NOME_SECAO[a.secao] ?? ""}</small></div>
-                  <Midia url={a.url} tipo={a.tipo} />
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-      )}
 
       <button type="button" className="rg-btn rg-btn--pri vp-usar" disabled={!liberado} title={liberado ? undefined : motivo ?? undefined} onClick={aoUsar}>
         <Sparkles size={15} />{voz.em_uso ? "Usar esta voz de novo" : "Usar esta voz"}
@@ -168,8 +197,8 @@ export function VozesProntas({ idProduto, dados, minhasGravacoes, liberado = tru
     <div className="vp">
       <div className="vp-intro">
         <h3>Escolha uma voz</h3>
-        <p>Ouça as amostras e escolha o tom que combina com o seu escritório. Os áudios entram na sua Biblioteca e você
-          pode trocar qualquer um pela sua própria gravação depois.</p>
+        <p>Ouça a amostra de cada voz, ou todos os áudios do roteiro, e escolha a que combina com o seu escritório. Os
+          áudios entram na sua Biblioteca e você pode trocar qualquer um pela sua própria gravação depois.</p>
       </div>
 
       <div className="vp-galeria" ref={galeria}>

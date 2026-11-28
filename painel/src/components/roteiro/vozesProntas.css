@@ -1,5 +1,5 @@
 /* Vozes prontas do roteiro (VozesProntas.tsx). Mesma paleta do roteiro.css. */
-.vp, .vp-escolha, .vp-dialogo { --vp-verde: var(--brand, #00BC33); --vp-verde-2: var(--brand-700, #00852A); --vp-mint: var(--mint, #E6F5EB);
+.vp, .vp-escolha, .vp-dialogo, .vp-passos { --vp-verde: var(--brand, #00BC33); --vp-verde-2: var(--brand-700, #00852A); --vp-mint: var(--mint, #E6F5EB);
   --vp-linha: var(--line, #E2E9E4); --vp-ink: var(--ink, #0C1811); --vp-ink-3: var(--ink-3, #69786F);
   /* Os botões rg-btn vêm do roteiro.css: a janela (portal) e a página de vozes ficam fora do .rg. */
   --rg-verde: var(--brand, #00BC33); --rg-verde-2: var(--brand-700, #00852A); --rg-mint: var(--mint, #E6F5EB);
@@ -66,6 +66,39 @@
 .vp-lista li > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
 .vp-lista b { font-size: 12.5px; font-weight: 600; color: var(--vp-ink); min-width: 0; overflow-wrap: anywhere; }
 .vp-lista small { flex: none; font-size: 11px; color: var(--vp-ink-3); }
+
+/* Ouvir antes de escolher: a amostra em destaque e todos os áudios num botão bem visível */
+.vp-ouvir { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: #F4FBF6; border: 1px solid #CDEBD5; }
+.vp-ouvir-tit { display: flex; align-items: center; gap: 6px; color: var(--vp-verde-2); font-size: 13px; }
+.vp-ouvir-tit b { font-weight: 600; }
+.vp-ouvir .vp-amostra { background: #fff; }
+.vp-ouvir .vp-amostra > span { font-size: 12px; }
+.vp-ouvir-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 40px; padding: 8px 12px;
+  border: 1.5px solid var(--vp-verde-2); border-radius: 12px; background: #fff; color: var(--vp-verde-2); font-size: 13.5px; font-weight: 600;
+  cursor: pointer; transition: background .2s; }
+.vp-ouvir-btn:hover { background: var(--vp-mint); }
+.vp-ouvir-btn:focus-visible { outline: 2px solid var(--vp-verde); outline-offset: 2px; }
+.vp-ouvir-btn .girado { transform: rotate(180deg); }
+.vp-ouvir-btn svg { transition: transform .2s; }
+.vp-ouvir-lista { display: flex; flex-direction: column; gap: 8px; }
+.vp-ouvir-lista .vp-lista { margin: 0; }
+.vp-ouvir-produtos { display: flex; flex-wrap: wrap; gap: 6px; }
+.vp-ouvir-produto { border: 1px solid var(--vp-linha); background: #fff; color: var(--vp-ink); border-radius: 99px; padding: 5px 11px; font-size: 12.5px;
+  font-weight: 500; cursor: pointer; }
+.vp-ouvir-produto small { color: var(--vp-ink-3); margin-left: 2px; }
+.vp-ouvir-produto.on { border-color: var(--vp-verde-2); background: var(--vp-mint); color: var(--vp-verde-2); }
+.vp-lista-secao { margin: 4px 0 0; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--vp-ink-3); }
+.vp-lista li { background: #fff; border-radius: 10px; padding: 8px; }
+
+/* Passos no topo da página de vozes */
+.vp-passos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.vp-passos li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--vp-linha); border-radius: 14px; background: #fff;
+  font-size: 13px; color: var(--vp-ink-3); min-width: 0; }
+.vp-passos li b { color: var(--vp-ink); font-weight: 600; }
+.vp-passos li > span { flex: none; width: 22px; height: 22px; border-radius: 99px; display: grid; place-items: center; background: var(--vp-mint);
+  color: var(--vp-verde-2); font-size: 12px; font-weight: 700; }
+.vp-passos li > svg { flex: none; color: var(--vp-verde-2); }
+@media (max-width: 720px) { .vp-passos { grid-template-columns: 1fr; } }
 
 .vp-usar { justify-content: center; margin-top: auto; }
 
