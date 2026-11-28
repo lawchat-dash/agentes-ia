@@ -536,7 +536,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append(f"\n{rotulo} Mensagem de boas-vindas: \"{boas_vindas}\"\n"
                       "Comece com ela (pode ajustar o texto) e, na mesma resposta, faça a primeira pergunta do roteiro. "
                       "Se a boas-vindas terminar numa pergunta genérica (\"como posso ajudar?\"), troque essa pergunta "
-                      "pela primeira do roteiro.")
+                      "pela primeira do roteiro. Se a mensagem do lead já contou algo do caso ou fez uma pergunta "
+                      "(\"sou aposentado, tenho direito?\"), depois da boas-vindas responda a isso e siga o roteiro a "
+                      "partir daí (confirmar o que desqualifica, ou a próxima pergunta que ainda falta), em vez de "
+                      "ignorar o que ele disse.")
     correcao: list[str] | None = None
     marcas = [str(m) for m in (entrada.fatos.get(MARCA_PERGUNTOU) or []) if m]
     novas_marcas: list[str] = []
@@ -641,6 +644,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if (saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) and destino in ("closer", "contratos", "assinatura")
                 and _familia(produto) == "auxilio_acidente"):
             guardas.append(_Guarda("crianca_no_auxilio", ORIENTACAO_CRIANCA))
+        if destino == "desqualificado" and not _explicou_o_motivo(
+                [m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis):
+            # Pedido do dono (28/11): ao desqualificar, a IA explica o porquê. Teste com a IA real: só a frase de
+            # entrada saía ("não vamos conseguir seguir..."), sem motivo.
+            guardas.append(_Guarda("desqualificou_sem_explicar",
+                                   "Ao desqualificar, explique o motivo em 1 ou 2 frases simples e acolhedoras, com as "
+                                   "palavras do caso (o que o benefício exige e o que faltou no caso dele). Não repita a "
+                                   "mensagem de entrada do encerramento (o sistema manda) e não faça pergunta."))
         textos_turno = [m["texto"] for m in mensagens if m["tipo"] == "texto"]
         if desconfia and _faltam_dados_do_escritorio(textos_turno, entrada.conhecimento):
             guardas.append(_Guarda("objecao_sem_dados_do_escritorio",
@@ -792,6 +803,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _so_o_primeiro_nome(mensagens, saida.fatos_depois)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
     mensagens = _sem_frase_repetida(entrada, saida, mensagens)
+    mensagens = _resumo_de_um_item(mensagens)
     mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
     mensagens = _para_na_pergunta_de_permissao(saida, mensagens, etapa)
     saida.mensagens = [m if m["tipo"] == "midia" else p for m in mensagens
@@ -1095,6 +1107,33 @@ def _sem_eco_de_confirmacao(saida: Saida, mensagens: list[dict[str, Any]], siste
                                  "A IA ia confirmar com \"..., certo?\" algo que o lead disse e fazer outra pergunta "
                                  "no mesmo turno; a confirmação saiu.", trecho=" | ".join(f for _, f in ecos)[:300]))
     return saida_msgs
+
+
+def _explicou_o_motivo(textos: list[str], papeis: dict[str, Any]) -> bool:
+    """A resposta que desqualifica tem texto próprio além da frase de entrada do Desqualificado."""
+    from app.cerebro import catalogo
+
+    frase = str((papeis.get("desqualificado") or {}).get("mensagem_troca") or "").strip()
+    proprios = [t for t in textos if t.strip() and not (frase and catalogo.tem_frase([t], frase))]
+    return any(len(normalizar_texto(t).split()) >= 6 for t in proprios)
+
+
+# "Resumo do que entendi:" + um item só (teste com a IA real, 28/11): vira uma frase corrida, sem cara de formulário.
+_RESUMO_DE_UM = re.compile(r"(?is)\bresumo do que entendi:\s*\n\s*[-•·]?\s*([^\n]+?)\s*(\n\s*|\s+)(alguma dessas informa[cç][oõ]es mudou\?)")
+
+
+def _resumo_de_um_item(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    saida = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") == "texto" and (achado := _RESUMO_DE_UM.search(texto)) \
+                and len(re.findall(r"(?m)^\s*[-•·]", texto[achado.end():])) == 0:
+            item = achado.group(1).strip().rstrip(".")
+            frase = f"Pelo que você me contou: {item[:1].lower() + item[1:]}. Alguma coisa disso mudou?"
+            texto = texto[:achado.start()] + frase + texto[achado.end():]
+            m = {**m, "texto": re.sub(r"\n{3,}", "\n\n", texto).strip()}
+        saida.append(m)
+    return saida
 
 
 _FRASE = re.compile(r"[^.!?\n]+[.!?]*")
