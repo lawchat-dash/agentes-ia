@@ -96,6 +96,81 @@
         "AGENTESIA_SEGREDO_SESSAO": "segredo-de-sessao-do-teste-real-local",
         "AGENTESIA_HELENA_CONTA_LAWCHAT": "ba415fc8-9be0-428d-a842-301635da35fe"
       }
+    },
+    {
+      "name": "painel-vite",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "painel",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5199",
+        "--strictPort"
+      ],
+      "port": 5199
+    },
+    {
+      "name": "painel-relatorios",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.entrada_painel:app",
+        "--port",
+        "8017"
+      ],
+      "port": 8017,
+      "env": {
+        "AGENTESIA_BANCO_URL": "postgresql://postgres:postgres@127.0.0.1:55441/postgres",
+        "AGENTESIA_BANCO_CONEXOES": "1",
+        "AGENTESIA_URL_PUBLICA": "http://127.0.0.1:8017",
+        "AGENTESIA_WEBHOOK_SEGREDO": "segredo-relatorios-local",
+        "AGENTESIA_SEGREDO_SESSAO": "segredo-de-sessao-relatorios-local-123",
+        "AGENTESIA_MODELO_FALSO": "1"
+      }
+    },
+    {
+      "name": "painel-vite-splash",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "painel",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5211",
+        "--strictPort"
+      ],
+      "port": 5211
+    },
+    {
+      "name": "roteiro-local",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.entrada_painel:app",
+        "--port",
+        "8019"
+      ],
+      "port": 8019,
+      "env": {
+        "AGENTESIA_BANCO_URL": "postgresql://postgres:postgres@127.0.0.1:56210/postgres",
+        "AGENTESIA_BANCO_CONEXOES": "1",
+        "AGENTESIA_URL_PUBLICA": "https://roteiro.exemplo.com",
+        "AGENTESIA_WEBHOOK_SEGREDO": "segredo-roteiro-local",
+        "AGENTESIA_SEGREDO_SESSAO": "segredo-de-sessao-roteiro-local-1234",
+        "AGENTESIA_MODELO_FALSO": "1",
+        "AGENTESIA_HELENA_URL": "http://127.0.0.1:8020",
+        "AGENTESIA_ZAPSIGN_URL_TESTE": "http://127.0.0.1:8020",
+        "AGENTESIA_HELENA_TOKEN_PARCEIRO": "pn_parceiro_de_teste_local",
+        "AGENTESIA_HELENA_CONTA_LAWCHAT": "11111111-0000-4000-8000-000000000002",
+        "AGENTESIA_PASTA_MIDIA": "C:/Users/joaov/AppData/Local/Temp/claude/3daca395681118a1/69bdeb7f-38d5-4825-bf45-d9f2e26388d2/scratchpad/midia_servidor"
+      }
     }
   ]
 }
