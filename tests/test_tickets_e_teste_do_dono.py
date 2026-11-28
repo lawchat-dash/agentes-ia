@@ -133,3 +133,39 @@ def test_desqualificado_entrada_primeiro_e_explicacao_depois():
     msgs = [{"tipo": "texto", "texto": "Como seu filho tinha 8 anos e não trabalhava, ele não estava coberto pelo INSS."}]
     novas = turno._com_frase_de_troca(turno.Saida(), msgs, "desqualificado", papeis, "sdr")
     assert novas[0]["texto"].startswith("Analisei com atenção") and novas[-1]["texto"].startswith("Como seu filho")
+
+
+def test_campos_opcionais_sem_resposta_e_endereco_do_escritorio():
+    from app.cerebro.turno import Entrada
+    def ent(pergunta, resposta):
+        return Entrada("e", "a", "contratos", [resposta], historico=[{"autor": "você", "texto": pergunta}])
+    assert turno._campo_sem_resposta_agora(ent("Carlos, qual é a sua data de nascimento completa, por favor?",
+                                               "Não sei te informar minha data de nascimento completa agora.")) == "data_nascimento"
+    assert turno._campo_sem_resposta_agora(ent("E o seu RG?", "Não estou com o RG em mãos agora.")) == "rg"
+    assert turno._campo_sem_resposta_agora(ent("Qual o seu e-mail?", "Não tenho e-mail.")) == "email"
+    assert turno._campo_sem_resposta_agora(ent("Qual o seu RG?", "12.345.678")) is None
+    fatos = {"endereco": "Avenida Paulista"}
+    assert turno._endereco_do_lead_como_escritorio(
+        ["Nosso escritório fica na Avenida Paulista, nº 184, apto 12, Bela Vista."], fatos, {"dados_escritorio": "Rua X, 10"})
+    assert not turno._endereco_do_lead_como_escritorio(
+        ["Endereço: Avenida Paulista, nº 184"], fatos, {"dados_escritorio": "Rua X, 10"})
+
+
+def test_servidor_so_desqualifica_com_regime_proprio():
+    from app.cerebro.extrator import Extracao, FatoExtraido, normalizar
+    aceitas = {"vinculo_na_data"}
+    ext = Extracao(fatos=[FatoExtraido("vinculo_na_data", "servidor_estatutario", "contrato na prefeitura")])
+    extrator._servidor_pelo_regime(ext, [{"autor": "você", "texto": "Como era o seu trabalho?"}],
+                                   ["eu tinha contrato na prefeitura"], aceitas, normalizar)
+    assert not ext.fatos and ext.rejeitados[0]["motivo"] == "servidor_sem_regime"
+    pergunta = [{"autor": "você", "texto": "No seu contracheque, o desconto da previdência era do INSS ou de um "
+                                          "instituto próprio da prefeitura ou do estado?"}]
+    ext = Extracao(fatos=[])
+    extrator._servidor_pelo_regime(ext, pergunta, ["era INSS sim"], aceitas, normalizar)
+    assert [(f.chave, f.valor) for f in ext.fatos] == [("vinculo_na_data", "clt")]
+    ext = Extracao(fatos=[])
+    extrator._servidor_pelo_regime(ext, pergunta, ["era do instituto da prefeitura"], aceitas, normalizar)
+    assert [(f.chave, f.valor) for f in ext.fatos] == [("vinculo_na_data", "servidor_estatutario")]
+    ext = Extracao(fatos=[])
+    extrator._servidor_pelo_regime(ext, pergunta, ["não sei"], aceitas, normalizar)
+    assert not ext.fatos and ext.rejeitados[0]["motivo"] == "regime_nao_sabe"

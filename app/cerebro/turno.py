@@ -485,11 +485,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_portao)
     if saida.contexto.get("barreira") == "fora_do_tema":
         linhas.append("\n" + LINHA_FORA_DO_TEMA)
-    if "zapsign" in acoes and (_sem_email_agora(entrada) or saida.fatos_depois.get(MARCA_SEM_EMAIL)):
-        # Teste do dono (28/11): "não" ao e-mail não vira fato (e-mail só com @) e a IA perguntou de novo.
-        if not saida.fatos_depois.get(MARCA_SEM_EMAIL):
-            _gravar_controle(saida, MARCA_SEM_EMAIL, True)
-        linhas.append("\n(sistema) O lead não tem e-mail: não pergunte de novo; no resumo, \"E-mail: não informado\".")
+    if "zapsign" in acoes:
+        # Teste do dono e teste do BPC (28/11): "não tenho e-mail", "não sei a data de nascimento", "não estou com o RG"
+        # não viram fato, e a IA perguntava de novo 3 a 6 vezes ("Só para confirmar, você não tem e-mail, certo?").
+        sem_resposta = [str(c) for c in (saida.fatos_depois.get(MARCA_SEM_RESPOSTA) or []) if c]
+        if saida.fatos_depois.get(MARCA_SEM_EMAIL) and "email" not in sem_resposta:
+            sem_resposta.append("email")
+        novo = _campo_sem_resposta_agora(entrada)
+        if novo and novo not in sem_resposta:
+            sem_resposta.append(novo)
+            _gravar_controle(saida, MARCA_SEM_RESPOSTA, sem_resposta)
+        if sem_resposta:
+            rotulos = ", ".join(_CAMPOS_OPCIONAIS[c][1] for c in sem_resposta if c in _CAMPOS_OPCIONAIS)
+            linhas.append(f"\n(sistema) O lead já disse que não tem ou não sabe: {rotulos}. Não pergunte de novo nem "
+                          "peça para confirmar; no resumo, \"não informado\".")
     if _familia(produto) == "auxilio_acidente" and (
             saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) or _acidente_de_crianca(entrada.novas)):
         if not saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
@@ -498,6 +507,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                          "O acidente foi com uma criança: o Auxílio-Acidente não segue.",
                                          trecho=" ".join(entrada.novas)[:200]))
         linhas.append("\n(sistema) " + ORIENTACAO_CRIANCA)
+    motivos_rejeitados = {str(r.get("motivo") or "") for r in saida.fatos_rejeitados or []}
+    if "servidor_sem_regime" in motivos_rejeitados:
+        linhas.append("\n(sistema) " + LINHA_PERGUNTA_DO_REGIME)
+    elif "regime_nao_sabe" in motivos_rejeitados:
+        linhas.append("\n(sistema) " + LINHA_REGIME_NAO_SABE)
     desconfia = _lead_desconfia(entrada.novas)
     if desconfia:
         linhas.append("\n" + LINHA_DESCONFIANCA)
@@ -1153,6 +1167,24 @@ _DISSE_QUE_ENVIOU = re.compile(
     r"e ?mail|arquivo|mensagem de voz)\b")
 
 
+_FALA_DO_ESCRITORIO = re.compile(r"\b(?:escritorio|nosso endereco|nossa sede|estamos (?:na|no|em)|ficamos (?:na|no|em))\b")
+
+
+def _endereco_do_lead_como_escritorio(textos: list[str], fatos: dict[str, Any], conhecimento: dict[str, Any] | None) -> bool:
+    """A frase que fala do escritório traz a rua do lead (fato do contrato) que não está nos DADOS DO ESCRITÓRIO."""
+    rua = normalizar_texto(str(fatos.get("endereco") or ""))
+    if len(rua) < 6:
+        return False
+    dados = normalizar_texto(str((conhecimento or {}).get("dados_escritorio") or ""))
+    if rua in dados:
+        return False                        # o lead mora na mesma rua do escritório: nada a fazer
+    for frase in (f for t in textos for f in re.split(r"(?<=[.!?\n])", t or "")):
+        normal = normalizar_texto(frase)
+        if _FALA_DO_ESCRITORIO.search(normal) and rua in normal:
+            return True
+    return False
+
+
 MARCA_SEM_EMAIL = "_sem_email"
 MARCA_ACIDENTE_CRIANCA = "_acidente_de_crianca"
 # Tickets TK-1116, TK-1432, TK-1111 e o dono (28/11): "meu filho teve o acidente com 7 anos" e a IA seguiu para o
@@ -1187,14 +1219,45 @@ def _familia(produto: Any) -> str:
     return catalogo.familia_do_produto(getattr(produto, "config", {}) or {})
 
 
-def _sem_email_agora(entrada: Entrada) -> bool:
-    """A última pergunta da IA pediu o e-mail e o lead respondeu que não tem."""
+# Servidor público: a decisão é do código (extrator._servidor_pelo_regime); a IA só faz a pergunta, com estas palavras.
+LINHA_PERGUNTA_DO_REGIME = (
+    "O lead trabalha ou trabalhava no serviço público (prefeitura, estado, concurso ou contrato) e ainda não disse para "
+    "onde ia o desconto da previdência. Não desqualifique: contratado, comissionado e servidor de cidade sem regime "
+    "próprio contribuem para o INSS. Responda ao que ele disse e pergunte uma vez, com estas palavras: \"No seu "
+    "contracheque, o desconto da previdência era do INSS ou de um instituto próprio da prefeitura ou do estado?\"")
+LINHA_REGIME_NAO_SABE = (
+    "O lead não sabe se o desconto era do INSS ou de um instituto próprio. Não desqualifique e não pergunte de novo: "
+    "diga que a equipe vai conferir isso com ele e peça a análise da equipe (notificacao \"analise_humana\").")
+MARCA_SEM_RESPOSTA = "_campos_sem_resposta"
+# Campos que não são obrigatórios no contrato: "não tenho"/"não sei" vale como resposta (rótulo para a linha do sistema).
+_CAMPOS_OPCIONAIS = {
+    "email": (re.compile(r"\be ?mail\b"), "e-mail"),
+    "rg": (re.compile(r"\b(?:rg|identidade)\b"), "RG"),
+    "data_nascimento": (re.compile(r"\b(?:nascimento|nasceu)\b"), "data de nascimento"),
+    "telefone_contrato": (re.compile(r"\btelefone\b"), "outro telefone"),
+    "complemento": (re.compile(r"\bcomplemento\b"), "complemento"),
+}
+_NAO_TEM = re.compile(r"^(?:(?:ja )?(?:falei|disse) (?:que )?)?(?:nao|n|nem|sem|nunca)\b|\bnao (?:sei|tenho|lembro|uso|"
+                      r"estou com|to com|tenho como)\b")
+
+
+def _campo_sem_resposta_agora(entrada: Entrada) -> str | None:
+    """A última pergunta da IA pediu um campo opcional e o lead respondeu que não tem ou não sabe."""
     from app.cerebro import resposta_curta
 
     pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico))
-    resposta = normalizar_texto(" ".join(entrada.novas))
-    return (bool(re.search(r"\be ?mail\b", pergunta)) and "@" not in " ".join(entrada.novas)
-            and bool(re.match(r"^(?:ja falei )?(?:nao|n|nem|sem|nunca)\b", resposta)) and len(resposta.split()) <= 8)
+    cru = " ".join(entrada.novas)
+    resposta = normalizar_texto(cru)
+    if not resposta or len(resposta.split()) > 12 or "@" in cru or re.search(r"\d{4,}", cru):
+        return None
+    if not _NAO_TEM.search(resposta):
+        return None
+    return next((c for c, (padrao, _) in _CAMPOS_OPCIONAIS.items() if padrao.search(pergunta)), None)
+
+
+def _sem_email_agora(entrada: Entrada) -> bool:
+    """Compatível com os testes de 28/11: a última pergunta pediu o e-mail e o lead disse que não tem."""
+    return _campo_sem_resposta_agora(entrada) == "email"
 
 
 def _lead_desconfia(novas: list[str]) -> bool:
@@ -2345,6 +2408,14 @@ def _guardas_do_catalogo(entrada: Entrada, produto: Any, saida: Saida, *, etapa:
         guardas.append(cpf)
     if repetida := _resposta_repetida(entrada, saida, textos):
         guardas.append(repetida)
+    if _endereco_do_lead_como_escritorio(textos, fatos, entrada.conhecimento):
+        # Teste de 28/11 (BPC Idoso): "Nosso escritório fica na Avenida Paulista, nº 184, apto 12" era o endereço do
+        # próprio lead, tirado dos dados do contrato.
+        guardas.append(_Guarda("endereco_do_escritorio_errado",
+                               "Você deu como endereço do ESCRITÓRIO o endereço do próprio lead (dos dados do contrato). "
+                               "O endereço do escritório só pode vir dos DADOS DO ESCRITÓRIO, copiado exatamente; se lá "
+                               "não houver endereço, diga que o atendimento é por aqui e mande o que houver (OAB, site).",
+                               dura=True))
     if {"buscar_cep", "zapsign"} & set(acoes):
         do_lead = list(entrada.novas) + [m.get("texto") or "" for m in entrada.historico if m.get("autor") == "lead"]
         # O que o motor deu ao modelo como fonte (DADOS DO ESCRITÓRIO, FAQ, documentos, roteiro, fatos do sistema): o

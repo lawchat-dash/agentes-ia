@@ -370,6 +370,7 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
         extracao.resolvidos.append({"chave": achado.chave, "valor": valor, "trecho": achado.trecho,
                                     "pergunta": resposta_curta.ultima_pergunta(historico)[-200:]})
     texto_lead = normalizar(" ".join(novas))
+    _servidor_pelo_regime(extracao, historico, novas, aceitas | extras, normalizar)
     # Advogado de antes não é advogado de hoje (tickets TK-1557, TK-1589, TK-1361, TK-1552: "a advogada mexeu, foi negado
     # e eu falei pra ela deixar quieto" desqualificava). Só fica "sim" se o lead não disse que acabou.
     motivo_adv = ("advogado_de_antes" if _ADVOGADO_DE_ANTES.search(texto_lead) and not _ADVOGADO_HOJE.search(texto_lead)
@@ -387,6 +388,47 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
         extracao.fatos.append(FatoExtraido("sequela", "sim", achado.group(0)))
         extracao.resolvidos.append({"chave": "sequela", "valor": "sim", "trecho": achado.group(0), "pergunta": ""})
     return extracao
+
+
+# Servidor público (pedido do dono, 28/11, todos os produtos): prefeitura, estado ou "concursado" não decidem sozinhos.
+# Contratado temporário, comissionado e servidor de cidade sem regime próprio contribuem para o INSS (Lei 8.213, art. 11)
+# e podem ter direito. Quem decide é o código, pela resposta do lead à pergunta do contracheque, nunca a IA.
+REGIME_PROPRIO = re.compile(r"\b(?:instituto|regime proprio|rpps|previdencia (?:propria|municipal|do estado|estadual|"
+                            r"da prefeitura)|ipsemg|iprev\w*|ipsm|iapep|igeprev|ipasgo|iprem|funprev\w*|"
+                            r"nao (?:desconta\w*|paga\w*|contribu\w*|tem|tinha) (?:para |pro |o |de )?inss)\b")
+PERGUNTA_DO_REGIME = re.compile(r"\binss\b.{0,80}\b(?:instituto|regime proprio|previdencia propria)\b|"
+                                r"\b(?:instituto|regime proprio|previdencia propria)\b.{0,80}\binss\b")
+_ERA_INSS = re.compile(r"\b(?:inss|era (?:o )?inss|descontava (?:o )?inss|desconta (?:o )?inss)\b")
+_NAO_SABE_REGIME = re.compile(r"\bnao (?:sei|lembro|faco ideia|tenho certeza)\b")
+
+
+def _servidor_pelo_regime(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], aceitas: set[str],
+                          normalizar: Callable[[str], str]) -> None:
+    chave = "vinculo_na_data" if "vinculo_na_data" in aceitas else "categoria" if "categoria" in aceitas else ""
+    if not chave:
+        return
+    servidor, comum = (("servidor_estatutario", "clt") if chave == "vinculo_na_data" else ("estatutaria", "clt_ativa"))
+    agora = normalizar(" ".join(novas))
+    pergunta = normalizar(resposta_curta.ultima_pergunta(historico))
+    if PERGUNTA_DO_REGIME.search(pergunta):
+        # Resposta à pergunta do contracheque: o código grava o vínculo pelo que o lead disse.
+        if REGIME_PROPRIO.search(agora):
+            valor = servidor
+        elif _ERA_INSS.search(agora) and not re.search(r"\bnao\b.{0,15}\binss\b", agora):
+            valor = comum
+        else:
+            if _NAO_SABE_REGIME.search(agora):
+                extracao.rejeitados.append({"chave": chave, "valor": "", "trecho": agora[:120],
+                                            "motivo": "regime_nao_sabe"})
+            return
+        extracao.fatos = [f for f in extracao.fatos if f.chave != chave] + [FatoExtraido(chave, valor, agora[:120])]
+        return
+    todo_lead = normalizar(" ".join([m.get("texto") or "" for m in historico if m.get("autor") == "lead"] + list(novas)))
+    for fato in [f for f in extracao.fatos if f.chave == chave and f.valor == servidor]:
+        if not REGIME_PROPRIO.search(todo_lead):
+            extracao.fatos.remove(fato)
+            extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho,
+                                        "motivo": "servidor_sem_regime"})
 
 
 _ADVOGADO_DE_ANTES = re.compile(
