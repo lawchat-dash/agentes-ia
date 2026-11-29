@@ -124,7 +124,7 @@ def conferir_resposta(raw: dict[str, Any], etapa: str, sistema: str, config: dic
         achados.append("mídia fora do roteiro: " + ", ".join(fora[:2]))
     if turno._perguntas_juntas(so_texto, sistema, etapa in ("contratos", "assinatura")) > 1:
         achados.append("duas perguntas juntas")
-    if any(turno._DISSE_QUE_ENVIOU.search(turno.normalizar_texto(t)) for t in so_texto) and not any(
+    if any(turno._disse_que_enviou(t) for t in so_texto) and not any(
             m["tipo"] == "midia" for m in mensagens) and raw.get("ferramenta") != "zapsign":
         achados.append("disse que enviou algo que não foi enviado")
     if (not raw.get("transferir_para") and etapa != "desqualificado"

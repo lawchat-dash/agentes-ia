@@ -384,7 +384,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                 extracao = await extrator.extrair(
                     modelo, nome_modelo=entrada.modelo_extrator, fatos_conhecidos=entrada.fatos,
                     historico=limpeza.historico, novas=entrada.novas, produto=produto, agora=agora,
-                    tolerar_falha=catalogo,
+                    tolerar_falha=catalogo, de_audio=entrada.novas_de_audio,
                 )
             else:
                 extracao = extrator.conferir({}, [], entrada.fatos, produto)
@@ -399,7 +399,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                                      f"O extrator falhou ({extracao.falha}); o turno seguiu sem os fatos novos deste "
                                      "lote.", motivo=extracao.falha))
     saida.contexto["extrator"] = {
-        "conteudo": extrator.montar_conteudo(entrada.fatos, limpeza.historico, entrada.novas, agora),
+        "conteudo": extrator.montar_conteudo(entrada.fatos, limpeza.historico, entrada.novas, agora,
+                                             entrada.novas_de_audio),
         "resposta": extracao.bruto,
     }
     if catalogo:
@@ -698,7 +699,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # lá embaixo, em vez de cair como mídia desconhecida.
         permitidas |= set(catalogo.textos_alternativos(entrada.midias_roteiro))
     linhas.append("\nMENSAGENS NOVAS DO LEAD:")
-    linhas += [f"- {t}" for t in _novas_do_modelo(entrada)]
+    # A fala transcrita vai marcada ("- [áudio] ..."): o modelo lê pelo sentido (regra da conversa); o lead nunca vê.
+    linhas += [f"- {extrator.com_marca_de_audio(t, entrada.novas_de_audio)}" for t in _novas_do_modelo(entrada)]
     if etapa in ("closer", "contratos", "assinatura"):
         _cpf_da_fala(entrada, saida)
     if dados := _dados_informados(saida):
@@ -987,7 +989,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "ESCRITÓRIO (nome, endereço, OAB, CNPJ, site ou Instagram: o que houver), copiados "
                                    "exatamente, depois de acolher em 1 frase; e siga a etapa."))
         if (not any(m["tipo"] == "midia" for m in mensagens) and resposta.get("ferramenta") != "zapsign"
-                and any(_DISSE_QUE_ENVIOU.search(n := normalizar_texto(t))
+                and any(_disse_que_enviou(t) and (n := normalizar_texto(t))
                         # "o áudio que te mandei" com áudio já no histórico é lembrança, não promessa
                         and not (ja_enviadas and re.search(r"\b(?:audio|video)\b", n)) for t in textos_turno)):
             # Tickets (≈18): "falou que mandou o áudio e ficou perguntando se ele entendeu", "informou que enviou o
@@ -1210,6 +1212,13 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("risco_a_vida", "critico", "lead",
                                      "O lead falou em tirar a própria vida: a IA mandou o CVV 188 e a equipe foi avisada.",
                                      etapa=etapa))
+    elif any(m.get("tipo") == "texto" and _RESPOSTA_COM_CVV.search(normalizar_texto(str(m.get("texto") or "")))
+             for m in mensagens):
+        # C22/C24 (simulação) e Acidente A01: o risco dito com outras palavras ("quero desaparecer", "melhor eu não
+        # existir") escapa da regex; o modelo indicou o CVV pela regra da conversa. A equipe é avisada do mesmo jeito.
+        saida.eventos.append(_evento("risco_a_vida", "critico", "lead",
+                                     "Possível risco à vida dito com outras palavras: a IA indicou o CVV 188 e a equipe "
+                                     "foi avisada.", etapa=etapa, pelo_modelo=True))
     if _perigo_agora(entrada.novas):
         # AA P32: perigo agora (violência). A equipe é chamada (análise humana); o 190 e o Ligue 180 só por texto fixo,
         # com a aprovação do dono.
@@ -1546,8 +1555,31 @@ def _perguntas_juntas(textos: list[str], sistema: str, contrato: bool) -> int:
             continue
         if contrato and _CONFIRMACAO_DO_CONTRATO.search(normal):
             continue
+        if _so_a_tag(frase, normal):
+            continue
         total += 1
     return total
+
+
+# Pendente 1 da simulação de BPC (90 de 326 casos): a pergunta-tag de uma instrução ou tranquilização ("Não precisa
+# mandar nada agora, tá?", "Fica tranquila, viu?", "Pode mandar quando puder, combinado?") contava como 2ª pergunta e a
+# resposta boa era refeita. A tag só sai quando vem depois de vírgula (no texto cru: "Como você tá?" é pergunta) e o
+# trecho antes dela não pergunta um fato do lead ("Você tem laudo, tá?" continua contando).
+_TAG_FINAL = re.compile(r"^(.*?)[,\s]*\b(?:ta|ne|viu|certo|ok|combinado|beleza)$")
+_PERGUNTA_DE_FATO = re.compile(r"\b(?:voce|vc|ele|ela|o senhor|a senhora|seu|sua)\b.{0,25}\b(?:tem|tinha|teve|e|era|esta|"
+                               r"estava|recebe|recebia|trabalh\w*|mora\w*|ja|consegue|sabe|lembra|pode)\b")
+
+
+def _so_a_tag(frase: str, normal: str) -> bool:
+    """A frase é só a tag ("Tá?") ou uma instrução com a tag no fim, sem pergunta de fato antes."""
+    if not (achado := _TAG_FINAL.search(normal)):
+        return False
+    antes = achado.group(1).strip()
+    if not antes:
+        return True
+    if not re.search(r",\s*\S+\s*$", (frase or "").strip(" ?")):
+        return False                    # sem vírgula antes da tag ("Como você tá?", "Onde ele tá?"): é pergunta
+    return not _PERGUNTA_DE_FATO.search(antes)
 
 
 def _sem_eco_de_confirmacao(saida: Saida, mensagens: list[dict[str, Any]], sistema: str,
@@ -1662,7 +1694,17 @@ _RISCO_A_VIDA = re.compile(
     r"vou sumir (?:pra|para) sempre|"
     # Conversas reais (replay de 29/11): "Eu quero sumir da vida dos meus familiares", "tem desejo de morte".
     r"desejo de mort\w*|desejo de morrer|quero sumir|vontade de sumir|tentei me matar|tentei tirar (?:a )?minha vida|"
-    r"pensando em (?:me matar|morrer|tirar minha vida))\b")
+    r"pensando em (?:me matar|morrer|tirar minha vida)|"
+    # Acidente A01 (áudio transcrito): "o certo é passar a corda no pescoço e não forçar mesmo". "Com a corda no
+    # pescoço" (dívida), "me jogar da moto" e "vou morrer desse jeito" (emoção) não entram. "Me enforcou" (outra pessoa
+    # fez) também não: só a 1ª pessoa.
+    r"(?:passar|por|colocar) (?:a |uma )?corda no (?:meu )?pescoco|me enforc(?:ar|aria|o)|tomar veneno|"
+    r"dar um tiro na (?:minha )?cabeca|me jogar (?:de uma |da |do alto da )?(?:ponte|predio|viaduto)|"
+    r"me jogar na frente (?:de|do|da) (?:um |uma )?(?:carro|caminhao|onibus|trem)|melhor (?:eu )?(?:morrer|estar mort\w*)|"
+    r"morrer de uma vez|nao vale (?:mais )?a pena viver)\b")
+# A resposta indica o CVV (o modelo achou o risco dito com outras palavras, pela regra da conversa): a equipe é avisada.
+# O 188 sozinho não basta (número de endereço nos dados do escritório): só o CVV ou o 188 dito como telefone.
+_RESPOSTA_COM_CVV = re.compile(r"\bcvv\b|\b(?:ligue|ligar|liga|telefone|disque)\b\D{0,20}\b188\b")
 TEXTO_CVV = ("Sinto muito que você esteja passando por isso, e você não precisa passar por isso sem ajuda. Se puder, "
              "fale agora com o CVV: "
              "é de graça, 24 horas, pelo telefone 188 ou pelo site cvv.org.br. Vou pedir para alguém da nossa equipe "
@@ -1928,6 +1970,28 @@ _DISSE_QUE_ENVIOU = re.compile(
     r"(?:estou|to|vou) (?:te )?(?:enviando|mandando) (?:agora )?(?:o|a|um|uma)|enviado para o seu e ?mail|"
     r"(?:mandei|enviei) (?:no|para o|pro) (?:seu )?e ?mail)\b.{0,40}\b(?:audio|video|link|contrato|documento|pdf|"
     r"e ?mail|arquivo|mensagem de voz)\b")
+_NEGA_O_ENVIO = {"nao", "nunca", "nem"}
+
+
+def _disse_que_enviou(texto: str) -> bool:
+    """A resposta diz que enviou algo, sem negar (pendente 2: "ainda não te mandei nenhum documento" e "eu nem mandei o
+    contrato" disparavam a trava). A negação conta nas até 3 palavras antes do achado e na mesma oração do texto cru:
+    em "Não, eu já te enviei o link" o "Não," responde outra coisa e a trava vale."""
+    normal = normalizar_texto(texto)
+    # Oração de cada palavra do texto normalizado (vírgula, ponto, ! ? ; : e quebra de linha separam).
+    oracao = [i for i, parte in enumerate(re.split(r"[,.;:!?\n]+", texto or "")) for _ in normalizar_texto(parte).split()]
+    palavras = normal.split()
+    if len(oracao) != len(palavras):
+        oracao = [0] * len(palavras)    # não deveria acontecer; sem o mapa, vale a janela de 3 palavras
+    pos = 0
+    while achado := _DISSE_QUE_ENVIOU.search(normal, pos):
+        i = len(normal[:achado.start()].split())
+        antes = [p for j, p in enumerate(palavras[max(0, i - 3):i], start=max(0, i - 3))
+                 if i >= len(oracao) or oracao[j] == oracao[i]]
+        if not _NEGA_O_ENVIO & set(antes):
+            return True
+        pos = achado.start() + 1        # o achado negado pode cobrir outro logo depois ("nem mandei..., já te mandei")
+    return False
 
 
 _FALA_DO_ESCRITORIO = re.compile(r"\b(?:escritorio|nosso endereco|nossa sede|estamos (?:na|no|em)|ficamos (?:na|no|em))\b")
@@ -2392,8 +2456,36 @@ def _com_audio_da_objecao(saida: Saida, mensagens: list[dict[str, Any]], objecao
 ETAPAS_SEM_PERGUNTA_NO_FIM = ("desqualificado", "assinatura", "contrato_assinado")
 
 
-_VAI_FAZER_DEPOIS = re.compile(r"\b(?:depois|mais tarde|amanha|outra hora|semana que vem|vou ver|vou pensar|vou olhar|"
-                               r"quando (?:eu )?(?:tiver|chegar|puder|conseguir)|te (?:chamo|aviso|mando))\b")
+# Simulação de BPC (C21, 28 casos) e Maternidade A12/A07: "assim que eu terminar a consulta eu dou o retorno", "ela tá
+# no médico", "quando minha filha chega ela fala com você" e "segunda conversamos" recebiam a cobrança da pergunta.
+# "Agora não" fica de fora: costuma ser resposta a um fato ("agora não tenho advogado", "não trabalho agora").
+_VAI_FAZER_DEPOIS = re.compile(
+    r"\b(?:depois|mais tarde|amanha|outra hora|semana que vem|vou ver|vou pensar|vou olhar|"
+    r"quando (?:eu |ela |ele )?(?:tiver|chegar|puder|conseguir|voltar)|te (?:chamo|aviso|mando)|"
+    r"quando (?:\w+ ){0,2}(?:chega|chegar|voltar)|(?:te )?dou (?:o )?retorno|te retorno|"
+    r"assim que (?:eu |ela |ele )?(?:terminar|chegar|puder|sair|voltar|conseguir)|daqui (?:a )?pouco|"
+    r"(?:a|na) hora que (?:eu |ela |ele )?(?:chegar|puder)|ja ja|so um (?:instante|minuto|momento)|"
+    r"(?:to|tou|estou|ta|esta) (?:no|na|indo pr[oa]) (?:medico|consulta|trabalho|hospital|posto)|"
+    r"(?:ela|ele) nao (?:se encontra|esta|ta) (?:em casa|aqui)|"
+    r"(?:segunda|amanha|depois) (?:a gente )?(?:conversa|fala)\w*|conversamos (?:depois|segunda|amanha))\b")
+# Despedida na ÚLTIMA mensagem do lote (inteira, normalizada): "fica com Deus", "obrigada, boa noite", "até amanhã".
+# "Boa noite", "boa tarde" e "bom dia" sozinhos costumam ser cumprimento: só valem depois de obrigado, ok, tá ou
+# combinado. As até 3 palavras do fim ("até amanhã, dona Maria") não podem trazer assunto ("..., tenho uma dúvida").
+_ANTES_DA_DESPEDIDA = r"^(?:(?:ok|ta|certo|combinado|beleza|sim|amem|obrigad[oa]|muito obrigad[oa]|valeu|obg)\s*)*"
+_FIM_DA_DESPEDIDA = (r"(?!(?:\s+\w+){0,2}\s+(?:tenho|tem|quero|queria|preciso|duvida|pergunt\w*|sobre|mas|porem|como|"
+                     r"quanto|qual|quando|onde)\b)(?:\s+\w+){0,3}$")
+_DESPEDIDA = re.compile(
+    _ANTES_DA_DESPEDIDA + r"(?:fica com deus|fique com deus|vai com deus|deus (?:te |lhe )?abencoe|bom descanso|"
+    r"ate (?:amanha|mais|logo|segunda|depois|breve)|tchau|um abraco|abracos?|beijos?|bjs)" + _FIM_DA_DESPEDIDA + "|"
+    + _ANTES_DA_DESPEDIDA + r"(?:obrigad\w*|ok|ta|combinado)\s+(?:boa noite|boa tarde|bom dia)" + _FIM_DA_DESPEDIDA)
+
+
+def _se_despediu(novas: list[str]) -> bool:
+    """A última mensagem do lote é uma despedida e o lote não traz pergunta (pergunta do lead pede resposta)."""
+    textos = [str(t) for t in novas if str(t).strip()]
+    if not textos or any("?" in t for t in textos):
+        return False
+    return bool(_DESPEDIDA.search(normalizar_texto(textos[-1])))
 
 
 def _sem_pergunta_no_fim(mensagens: list[dict[str, Any]], etapa: str, destino: str, ferramenta: str,
@@ -2401,10 +2493,11 @@ def _sem_pergunta_no_fim(mensagens: list[dict[str, Any]], etapa: str, destino: s
     """Toda resposta termina com uma pergunta que puxa o lead para o próximo passo (pedido do dono, 29/11, todos os
     produtos). Fora: passagem para outro papel (a frase de entrada dele já pergunta), encerramento (desqualificado),
     assinatura e contrato assinado, o contrato sendo gerado (ZapSign), a resposta só de mídia e o lead que avisou que
-    faz depois ("mando amanhã", "vou ver"): aí a resposta curta, sem cobrar, é o certo. Leve: refaz uma vez."""
+    faz depois ("mando amanhã", "vou ver", "tô no médico") ou se despediu ("fica com Deus", "obrigada, boa noite";
+    decisão 7 do dono): aí a resposta curta, sem cobrar, é o certo. Leve: refaz uma vez."""
     if destino or etapa in ETAPAS_SEM_PERGUNTA_NO_FIM or ferramenta == "zapsign" or fatos.get(MARCA_ACIDENTE_CRIANCA):
         return False
-    if _VAI_FAZER_DEPOIS.search(normalizar_texto(" ".join(novas))):
+    if _VAI_FAZER_DEPOIS.search(normalizar_texto(" ".join(novas))) or _se_despediu(list(novas)):
         return False
     textos = [str(m.get("texto") or "").strip() for m in mensagens if m.get("tipo") == "texto"]
     if not any(textos) or (mensagens and mensagens[-1].get("tipo") == "midia"):

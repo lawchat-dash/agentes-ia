@@ -185,10 +185,12 @@ def test_fato_sem_fonte_nao_manda_confirmar_com_a_equipe_e_percentual_do_lead_na
     orientacao = base_conhecimento.guarda_de_fonte(e, ["Sim, os honorários ficam em 40%."], "Roteiro.",
                                                    "MENSAGENS NOVAS DO LEAD:\n- passa a 40%?", etapa="closer")
     assert orientacao and "confirmar com a equipe" not in orientacao and "explica certinho" in orientacao
-    # No SDR, o card não é fonte: "30%" ali é número sem fonte.
+    # Decisão 4 do dono (honorários do card em qualquer etapa): o card É fonte também no SDR (antes não era). O número
+    # fora do card continua sem fonte em qualquer etapa.
     e = entrada(["quanto custa?"], conhecimento={"base": True}, honorarios="30% dos atrasados.")
-    assert base_conhecimento.guarda_de_fonte(e, ["São 30% dos atrasados."], "Roteiro.", "", etapa="sdr")
+    assert not base_conhecimento.guarda_de_fonte(e, ["São 30% dos atrasados."], "Roteiro.", "", etapa="sdr")
     assert not base_conhecimento.guarda_de_fonte(e, ["São 30% dos atrasados."], "Roteiro.", "", etapa="closer")
+    assert base_conhecimento.guarda_de_fonte(e, ["São 40% dos atrasados."], "Roteiro.", "", etapa="sdr")
 
 
 def test_regra_nova_de_honorario_citado_pelo_lead():

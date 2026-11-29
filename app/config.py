@@ -31,6 +31,7 @@ class Configuracao:
     segundos_por_letra: float
     max_reprocessos: int
     espera_midia_s: float = 60     # quanto o turno espera a leitura de arquivo/imagem do lead
+    espera_audio_s: float = 60     # espera mínima depois de um áudio do lead (Acidente A02: falava em vários áudios)
 
 
 def carregar() -> Configuracao:
@@ -45,4 +46,5 @@ def carregar() -> Configuracao:
         espera_padrao_s=float(os.environ.get("AGENTESIA_ESPERA_PADRAO", "40")),
         segundos_por_letra=float(os.environ.get("AGENTESIA_SEGUNDOS_POR_LETRA", "0.5")),
         max_reprocessos=int(os.environ.get("AGENTESIA_MAX_REPROCESSOS", "2")),
+        espera_audio_s=float(os.environ.get("AGENTESIA_ESPERA_AUDIO", "60")),
     )
