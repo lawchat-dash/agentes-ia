@@ -72,8 +72,12 @@ def test_par_sem_restricao_vale_para_qualquer_lead():
     assert final[0]["url"] == GUIA
 
 
-def test_lista_de_vantagens_emendada_vira_uma_por_linha():
-    from app.cerebro.formatador import limpar
-    assert limpar("Quero te mostrar o que muda. ✅ Uma renda paga pelo INSS. ✅ Vale mesmo sem carteira.") == \
-        "Quero te mostrar o que muda.\n✅ Uma renda paga pelo INSS.\n✅ Vale mesmo sem carteira."
+def test_lista_de_vantagens_cada_item_no_seu_balao():
+    from app.cerebro.formatador import formatar, limpar
+    baloes = lambda t: [p["texto"] for p in formatar([{"tipo": "texto", "texto": t}])]
+    # Cada ✅ no seu balão, e a pergunta do fim também (pedido do dono, 29/11).
+    assert baloes("Quero te mostrar o que muda. ✅ Uma renda paga pelo INSS. ✅ Vale mesmo sem carteira.") == [
+        "Quero te mostrar o que muda.", "✅ Uma renda paga pelo INSS.", "✅ Vale mesmo sem carteira."]
+    assert baloes("✅ Você já deixa tudo encaminhado. Essas vantagens fariam diferença pra você?") == [
+        "✅ Você já deixa tudo encaminhado.", "Essas vantagens fariam diferença pra você?"]
     assert limpar("Tudo certo ✅") == "Tudo certo ✅"

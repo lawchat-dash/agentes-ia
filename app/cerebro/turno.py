@@ -620,6 +620,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if sem_fonte := base_conhecimento.guarda_de_fonte(entrada, textos, sistema, "\n".join(linhas)):
             guardas.append(_Guarda("fato_sem_fonte", sem_fonte))    # valor/prazo fora de toda fonte: refaz uma vez (leve)
         guardas += _guardas_de_midia(entrada, mensagens, permitidas, ja_enviadas)
+        if emocao := _emocao_ignorada(entrada.novas, [m["texto"] for m in mensagens if m["tipo"] == "texto"]):
+            guardas.append(_Guarda("emocao_ignorada",
+                                   f"O lead mostrou emoção (\"{emocao}\") e a resposta passou direto para o roteiro. Comece com "
+                                   "1 frase calorosa sobre isso, com as palavras dele (ex.: \"Que alegria! …\", \"Entendo o "
+                                   "seu medo…\"), e depois siga com a mesma resposta."))
         if ja_informados := _pergunta_de_dado_informado([m["texto"] for m in mensagens if m["tipo"] == "texto"],
                                                         saida.fatos_depois, entrada.novas):
             guardas.append(_Guarda("pergunta_de_dado_informado",
@@ -1276,6 +1281,31 @@ def _resumo_de_um_item(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 _FRASE = re.compile(r"[^.!?\n]+[.!?]*")
 _SAUDACAO = re.compile(r"^\s*(?:ola|oi|bom dia|boa tarde|boa noite|seja bem vind\w*|me chamo|aqui e)\b")
+_EMOCAO_DO_LEAD = re.compile(
+    r"\b(?:to feliz|tou feliz|estou feliz|fiquei feliz|muito feliz|feliz demais|que alegria|alegria|gracas a deus|"
+    # "vai ajudar muito" sozinho é resposta a "fariam diferença?", não emoção (cenário sc03): fica de fora.
+    r"gloria a deus|aliviad\w*|emocionad\w*|chorando|chorei|to com medo|"
+    r"tenho medo|estou com medo|preocupad\w*|desesperad\w*|to triste|estou triste|angustiad\w*|nao aguento mais)\b")
+_ACOLHE = re.compile(r"\b(?:que bom|que alegria|que maravilha|que otimo|que lindo|fico (?:muito )?feliz|feliz (?:por|em|de|com)|"
+                     r"imagino|entendo|sinto muito|faz toda a diferenca|calma|fica tranquil\w*|pode ficar tranquil\w*|"
+                     r"conte comigo|estou aqui|estamos aqui|com certeza|que noticia|parabens|alivio)\b")
+_EMOJI_DE_CARINHO = re.compile("[💗❤️🥰😊🙏💕🤗✨]")
+
+
+def _emocao_ignorada(novas: list[str], textos: list[str]) -> str | None:
+    """O lead mostrou emoção (teste do dono, 29/11: "aí to feliz, vou conseguir comprar as roupinhas dele, vai me ajudar
+    muito" e a IA mandou a lista de vantagens sem uma palavra sobre isso) e a 1ª frase da resposta não acolhe. Leve:
+    a IA refaz uma vez; se insistir, segue. Devolve o trecho da emoção."""
+    achado = _EMOCAO_DO_LEAD.search(normalizar_texto(" ".join(novas)))
+    if not achado or not textos:
+        return None
+    primeira = next((f for t in textos for f in _FRASE.findall(t) if f.strip()), "")
+    inicio = " ".join(textos)[:200]
+    if _ACOLHE.search(normalizar_texto(primeira)) or _EMOJI_DE_CARINHO.search(inicio):
+        return None
+    return achado.group(0)
+
+
 _SE_APRESENTA = re.compile(r"\b(?:sou (?:a|o)|me chamo|aqui (?:e|quem fala e) (?:a|o))\b")
 
 

@@ -84,10 +84,15 @@ def limpar(texto: str) -> str:
     texto = re.sub(r"[ \t]*,(?:[ \t]*,)+", ",", texto)                # ", ," -> ","
     texto = re.sub(r"[ \t]+([,.;!?])", r"\1", texto)                 # espaço antes da pontuação ([ \t]: não junta linhas)
     texto = re.sub(r"[ \t]+", " ", texto)
-    if len(re.findall(r"[✅✔☑]", texto)) >= 2:
-        # Lista de vantagens com os ✅ emendados na mesma linha (teste com a IA real, 29/11: "...é aprovado. ✅ Uma renda
-        # ... ✅ Vale mesmo..."): cada item vai para a sua linha, como no roteiro.
-        texto = re.sub(r"[ \t]*(?<!^)(?<!\n)([✅✔☑])", r"\n\1", texto)
+    if len(re.findall(r"[✅✔☑]", texto)) >= 2 or re.match(r"\s*[✅✔☑]", texto):
+        # Lista de vantagens (pedido do dono, 29/11): a frase de abertura, cada ✅ e a pergunta do fim vão cada um no seu
+        # balão ("...é aprovado. ✅ Uma renda ... ✅ Vale mesmo... Faz sentido pra você?" vinha num balão só).
+        texto = re.sub(r"\s*([✅✔☑])", r"\n\n\1", texto).strip()
+        itens = texto.split("\n\n")
+        ultimo = itens[-1]
+        if (pergunta := re.search(r"(?<=[.!])\s+([^.!?\n]+\?)\s*$", ultimo)) and re.match(r"[✅✔☑]", ultimo):
+            itens[-1:] = [ultimo[:pergunta.start()].strip(), pergunta.group(1).strip()]
+        texto = "\n\n".join(itens)
     return re.sub(r"\n{3,}", "\n\n", texto).strip()
 
 

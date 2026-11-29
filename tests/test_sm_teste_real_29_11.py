@@ -110,3 +110,11 @@ def test_apresentacao_vai_sozinha_e_o_resto_num_balao_so():
     lista = "Oi! Vi que você trabalha na roça. Você possui algum desses documentos?\nCertidão do INCRA • Bloco de produtor"
     assert textos(lista) == [lista]
     assert textos("Certo, Fernanda. Qual é o seu nome?") == ["Certo, Fernanda. Qual é o seu nome?"]
+
+
+def test_emocao_do_lead_pede_acolhimento_na_primeira_frase():
+    novas = ["Sim consegui sim amiga , aí to feliz vou conseguir montar e comprar as roupinhas dele vai me ajudar muito"]
+    assert turno._emocao_ignorada(novas, ["Quero te mostrar, de forma bem simples, o que muda na sua vida."]) is not None
+    assert turno._emocao_ignorada(novas, ["Que alegria, Marcela! Isso faz toda a diferença.", "Quero te mostrar…"]) is None
+    assert turno._emocao_ignorada(novas, ["Fico muito feliz por você 💗"]) is None
+    assert turno._emocao_ignorada(["sim entendi"], ["Quero te mostrar…"]) is None
