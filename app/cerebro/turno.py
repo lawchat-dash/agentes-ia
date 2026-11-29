@@ -547,8 +547,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     elif "regime_nao_sabe" in motivos_rejeitados:
         linhas.append("\n(sistema) " + LINHA_REGIME_NAO_SABE)
     desconfia = _lead_desconfia(entrada.novas)
+    objecao_confianca = _objecao_de_confianca(produto.config) if desconfia else None
     if desconfia:
         linhas.append("\n" + LINHA_DESCONFIANCA)
+        if objecao_confianca:
+            # A busca na base nem sempre acha a objeção ("tá parecendo golpe ganhar quase 7 mil", teste do dono 29/11):
+            # a resposta do escritório para o medo de golpe vai junto, com o áudio, e o link passa a valer.
+            linhas.append("(sistema) Resposta do escritório para essa objeção (o áudio primeiro, sozinho no balão; depois "
+                          "o texto, com suas palavras): " + objecao_confianca[1])
+            if objecao_confianca[0]:
+                permitidas.add(catalogo.normalizar_url(objecao_confianca[0]))
     so_texto = bool(saida.fatos_depois.get(MARCA_SO_TEXTO))
     if so_texto:
         linhas.append("\n(sistema) " + sinais_catalogo.ORIENTACAO_SEM_PAUSA["deficiencia_auditiva"])
@@ -889,6 +897,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _resumo_de_um_item(mensagens)
     mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
     mensagens = _para_na_pergunta_de_permissao(saida, mensagens, etapa)
+    mensagens = _com_audio_da_objecao(saida, mensagens, objecao_confianca, ja_enviadas, etapa)
+    mensagens = _com_a_pergunta_retomada(entrada, saida, mensagens, etapa, saida.etapa_depois if saida.etapa_depois != etapa
+                                         else "", acoes)
     mensagens = _apresentacao_separada(mensagens)
     if destino == "desqualificado" and saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
         # Criança no Auxílio (teste com a IA real, 28/11): a IA explicou e ainda perguntou "Em qual mês?"; a pergunta
@@ -1503,6 +1514,63 @@ def _sem_email_agora(entrada: Entrada) -> bool:
 def _lead_desconfia(novas: list[str]) -> bool:
     texto = normalizar_texto(" ".join(novas or []))
     return bool(texto) and bool(_DESCONFIANCA.search(texto)) and not re.search(r"\bfoi engano\b|\bpor engano\b", texto)
+
+
+_OBJECAO_DE_CONFIANCA = re.compile(r"\b(?:golpe|engan\w*|confian\w*|fraude|seguranca|desconfi\w*)\b")
+
+
+def _objecao_de_confianca(config: dict[str, Any] | None) -> tuple[str | None, str] | None:
+    """A objeção do escritório para o medo de golpe (conhecimento.objecoes): (link do áudio ou None, resposta)."""
+    from app.cerebro import catalogo
+
+    for o in ((config or {}).get("conhecimento") or {}).get("objecoes") or []:
+        if not isinstance(o, dict) or not _OBJECAO_DE_CONFIANCA.search(normalizar_texto(str(o.get("objecao") or ""))):
+            continue
+        resposta = str(o.get("resposta") or "").strip()
+        if not resposta:
+            continue
+        links = sorted(catalogo.urls_de_midia(resposta))
+        link = next((u for u in re.findall(r"https?://\S+", resposta) if catalogo.normalizar_url(u) in links), None)
+        return link, resposta[:1200]
+    return None
+
+
+def _com_audio_da_objecao(saida: Saida, mensagens: list[dict[str, Any]], objecao: tuple[str | None, str] | None,
+                          ja_enviadas: set[str], etapa: str) -> list[dict[str, Any]]:
+    """Lead desconfiado e a resposta sem o áudio da objeção do escritório (que ainda não foi na conversa): o áudio vai
+    primeiro, como a objeção manda (teste do dono, 29/11)."""
+    from app.cerebro import catalogo
+
+    if not objecao or not objecao[0] or any(m.get("tipo") == "midia" for m in mensagens):
+        return mensagens
+    url = objecao[0]
+    if catalogo.normalizar_url(url) in ja_enviadas:
+        return mensagens
+    saida.eventos.append(_evento("audio_da_objecao_inserido", "info", "lawchat",
+                                 "O lead desconfiou e a IA não mandou o áudio da objeção do escritório; o sistema mandou.",
+                                 url=url, etapa=etapa))
+    return [{"tipo": "midia", "url": url, "chave": url.rsplit("/", 1)[-1]}] + mensagens
+
+
+def _com_a_pergunta_retomada(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], etapa: str,
+                             destino: str, acoes: list[str]) -> list[dict[str, Any]]:
+    """O lead trouxe uma objeção ou pergunta e a resposta ficou sem pergunta nenhuma (teste do dono, 29/11: depois do
+    "é golpe?" foram só o acolhimento e os dados, e a conversa parou). A pergunta pendente da resposta anterior volta
+    no fim. Fora: passagem de papel, contrato sendo gerado, assinatura e encerramento."""
+    if destino or etapa in ("desqualificado", "assinatura", "contrato_assinado") or "zapsign" in acoes:
+        return mensagens
+    if any("?" in str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"):
+        return mensagens
+    if not (_lead_desconfia(entrada.novas) or any("?" in t for t in entrada.novas)):
+        return mensagens
+    anteriores = [f.strip() for t in _ultima_resposta_da_ia(entrada.historico) for f in _FRASE.findall(t) if "?" in f]
+    if not anteriores:
+        return mensagens
+    pergunta = anteriores[-1]
+    saida.eventos.append(_evento("pergunta_retomada", "info", "lawchat",
+                                 "A resposta à objeção ficou sem pergunta; o sistema retomou a pergunta pendente.",
+                                 pergunta=pergunta[:200], etapa=etapa))
+    return mensagens + [{"tipo": "texto", "texto": pergunta}]
 
 
 LINHA_DESCONFIANCA = (

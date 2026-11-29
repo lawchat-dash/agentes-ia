@@ -118,3 +118,27 @@ def test_emocao_do_lead_pede_acolhimento_na_primeira_frase():
     assert turno._emocao_ignorada(novas, ["Que alegria, Marcela! Isso faz toda a diferença.", "Quero te mostrar…"]) is None
     assert turno._emocao_ignorada(novas, ["Fico muito feliz por você 💗"]) is None
     assert turno._emocao_ignorada(["sim entendi"], ["Quero te mostrar…"]) is None
+
+
+GOLPE = "https://x.supabase.co/storage/v1/object/public/agentesia-midia/v/tenho-medo-de-golpe.ogg"
+CONFIG_OBJ = {"conhecimento": {"objecoes": [
+    {"objecao": "OBJ 3 — Está caro", "resposta": "Você só paga se for aprovado."},
+    {"objecao": "OBJ 1 — Medo de golpe / já foi enganada", "resposta": GOLPE + "\n\nEntendo o seu receio, temos que ficar atentas."}]}}
+
+
+def test_objecao_de_golpe_traz_o_audio_e_a_pergunta_volta_no_fim():
+    from app.cerebro.turno import Entrada
+    objecao = turno._objecao_de_confianca(CONFIG_OBJ)
+    assert objecao and objecao[0] == GOLPE and "receio" in objecao[1]
+    msgs = [{"tipo": "texto", "texto": "Entendo, parece bom demais."}, {"tipo": "texto", "texto": "Sousa & Costa Advogados"}]
+    final = turno._com_audio_da_objecao(_saida(), msgs, objecao, set(), "closer")
+    assert final[0]["url"] == GOLPE and final[1:] == msgs
+    from app.cerebro import catalogo
+    assert turno._com_audio_da_objecao(_saida(), msgs, objecao, {catalogo.normalizar_url(GOLPE)}, "closer") == msgs
+    entrada = Entrada.__new__(Entrada)
+    entrada.novas = ["É verdade isso tá parecendo golpe ganhar assim quase 7 mil"]
+    entrada.historico = [{"autor": "você", "texto": "✅ Você só paga se o benefício for aprovado. Faz sentido pra você?"}]
+    com_pergunta = turno._com_a_pergunta_retomada(entrada, _saida(), msgs, "closer", "", [])
+    assert com_pergunta[-1]["texto"] == "Faz sentido pra você?"
+    assert turno._com_a_pergunta_retomada(entrada, _saida(), msgs, "contratos", "", ["zapsign"]) == msgs
+    assert turno._com_a_pergunta_retomada(entrada, _saida(), msgs, "closer", "contratos", []) == msgs
