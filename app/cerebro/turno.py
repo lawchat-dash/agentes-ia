@@ -1576,7 +1576,9 @@ def _com_a_pergunta_retomada(entrada: Entrada, saida: Saida, mensagens: list[dic
 LINHA_DESCONFIANCA = (
     "(sistema) O lead desconfia (medo de golpe, quer saber se o escritório é real, onde fica ou quem são os advogados). "
     "Acolha em 1 frase, sem um \"pode confiar\" vazio; mande num balão os DADOS DO ESCRITÓRIO (nome, endereço, OAB, "
-    "CNPJ, site ou Instagram: o que houver, copiado exatamente); se o roteiro tiver áudio para essa objeção (golpe, "
+    "CNPJ, site ou Instagram: o que houver, copiado exatamente) e, se estiverem lá, a prova social: tempo de atuação, "
+    "link das avaliações no Google, Instagram e que atende o Brasil todo online (nunca ofereça ligação ou chamada de "
+    "vídeo, nunca invente número de anos ou de clientes); se o roteiro tiver áudio para essa objeção (golpe, "
     "desconfiança, distância), mande-o; lembre, se o roteiro disser, que nada é pago antes; depois siga a etapa.")
 
 
