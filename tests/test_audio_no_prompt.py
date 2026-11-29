@@ -134,7 +134,7 @@ async def test_audio_ja_enviado_nao_vai_de_novo_mesmo_se_a_ia_insistir():
 
 
 async def test_audio_ja_enviado_vai_de_novo_quando_o_lead_pede():
-    saida, pedidos = await _turno(_fala(COMO_FUNCIONA, "Prontinho, mandei de novo!"), ["não chegou, manda de novo"],
+    saida, pedidos = await _turno(_fala(COMO_FUNCIONA, "Prontinho, mandei de novo! Conseguiu ouvir?"), ["não chegou, manda de novo"],
                                   HISTORICO)
     assert len(pedidos) == 1 and ("midia", COMO_FUNCIONA) in _partes(saida)
 

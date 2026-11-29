@@ -146,12 +146,12 @@ async def test_desqualificacao_esquecida_com_insistencia_segue_e_avisa_uma_vez()
     assert "desqualificacao_esquecida" in [e["tipo"] for e in saida.eventos]
     assert saida.fatos_depois[turno.MARCA_DESQ_ESQUECIDA] == "aposentado"
     # Já avisado por esse fato: o turno seguinte não manda a correção de novo.
-    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Certo, seguimos.")})
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Certo, seguimos. Me conta mais do acidente?")})
     fatos = {"aposentado": "sim", turno.MARCA_DESQ_ESQUECIDA: "aposentado"}
     saida = await turno.processar(modelo, entrada(["ok"], prod=_prod(corrigir_desqualificacao_esquecida=True), fatos=fatos, historico=list(CONVERSA)))
     assert saida.estado_lead is None and len([p for p in modelo.pedidos if p["papel"] == "etapa"]) == 1
     # Padrão (desligada no agente): a correção não é mandada.
-    modelo = ModeloFalso({"extrator": extrai([("aposentado", "sim", "sou aposentado")]), "etapa": resposta("Certo.")})
+    modelo = ModeloFalso({"extrator": extrai([("aposentado", "sim", "sou aposentado")]), "etapa": resposta("Certo. Me conta mais do acidente?")})
     saida = await turno.processar(modelo, entrada(["sou aposentado"], prod=_prod(),
                                                   historico=list(CONVERSA)))
     assert len([p for p in modelo.pedidos if p["papel"] == "etapa"]) == 1
