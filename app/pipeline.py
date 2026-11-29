@@ -21,7 +21,7 @@ from typing import Any
 
 from app.banco.tipos import Agente, Canal, Escritorio, Lead, Repositorio
 from app.canal import filtro
-from app.canal.helena import ClienteHelena, ErroHelena, Evento, ler_webhook, normalizar_telefone
+from app.canal.helena import ClienteHelena, ErroHelena, Evento, _encaminhada, ler_webhook, normalizar_telefone
 from app import automacoes
 from app import tempos
 from app import consumo
@@ -444,9 +444,13 @@ class Atendimento:
         return detalhes, detalhes.get("file") or {}
 
     def _sem_transcricao(self, evento: Evento) -> bool:
-        """A Helena não mandou a fala do áudio ou vídeo (ou mandou só ruído, sem fala de verdade)."""
+        """A Helena não mandou a fala do áudio ou vídeo (ou mandou só ruído, sem fala de verdade, ou o transcritor dela
+        entrou em laço: BPC Autismo A22)."""
+        from app.midia.extrair import fala_em_laco
+
         detalhes, _ = self._detalhes_arquivo(evento)
-        return midias.fala_vazia((detalhes.get("transcription") or {}).get("text"))
+        texto = (detalhes.get("transcription") or {}).get("text")
+        return midias.fala_vazia(texto) or fala_em_laco(texto)
 
     def _precisa_ler_midia(self, evento: Evento, de_quem: str = "lead") -> bool:
         """Mídia que vale baixar e ler. Do atendente só áudio, imagem e vídeo (o n8n também não lia o documento dele)."""
@@ -491,7 +495,8 @@ class Atendimento:
                 http=self._http_midia, modelo=self.modelo, nome_modelo=nome_modelo,
                 descrever_imagem=getattr(self.visao, "descrever_imagem", None),
                 transcrever_audio=getattr(self.visao, "transcrever_audio", None),
-                ler_pdf=getattr(self.visao, "ler_pdf", None), quem=quem)
+                ler_pdf=getattr(self.visao, "ler_pdf", None), quem=quem,
+                encaminhada=_encaminhada((evento.bruto or {}).get("content") or {}))
             await self.repo.gravar_chamadas(id_escritorio=lead.id_escritorio, id_turno=None, chamadas=resultado.chamadas,
                                             id_lead=lead.id)
             if quem != "o lead":
@@ -505,7 +510,7 @@ class Atendimento:
                 except Exception:
                     log.exception("falha ao recalcular a espera do áudio do lead %s", lead.id)
             if resultado.erro and resultado.erro not in ("formato_nao_suportado", "sem_texto", "transcricao_vazia",
-                                                         "sem_transcritor"):
+                                                         "transcricao_em_laco", "sem_transcritor"):
                 await self._evento(lead.id_escritorio, lead.id, None, "midia_" + resultado.erro, "aviso",
                                    "provedor" if resultado.erro in self.ERROS_DE_MIDIA_DO_PROVEDOR else "lead",
                                    f"Não foi possível ler o arquivo do lead ({resultado.erro}); a IA pediu de novo.")

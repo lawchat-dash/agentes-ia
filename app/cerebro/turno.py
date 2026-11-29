@@ -480,13 +480,21 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # "Manda um áudio": com o áudio gravado da objeção no produto, a IA responde com ele em vez de pausar.
         from app.cerebro.sinais import tem_audio_de_pedido
         # Mas "manda áudio porque não sei ler" é outro caso: a equipe assume (notificação de não sabe ler, IA pausada).
-        if "quer_audio" in validos and "nao_sabe_ler" not in validos and _NAO_SABE_LER.search(" ".join(entrada.novas)):
+        audio_de_novo = False
+        if "quer_audio" in validos and "nao_sabe_ler" not in validos and _NAO_SABE_LER.search(
+                normalizar_texto(" ".join(entrada.novas))):
             validos = ["nao_sabe_ler"] + validos
             saida.sinais = validos
             saida.eventos.append(_evento("nao_sabe_ler_pelo_texto", "info", "lawchat", "O lead pediu áudio dizendo que não "
                                          "sabe ler: tratado como não sabe ler (a equipe assume).", trecho=" ".join(entrada.novas)[:200]))
+        elif catalogo and "quer_audio" in validos and entrada.fatos.get(MARCA_PEDIU_AUDIO):
+            # Acidente A08 (conversas reais): o 2º pedido de áudio é de quem tem dificuldade de ler; o áudio da objeção já
+            # foi. Pausa pelo caminho normal dos sinais (não é troca de etapa).
+            audio_de_novo = True
         elif catalogo and tem_audio_de_pedido(entrada.conhecimento):
             sem_pausa += ("quer_audio",)
+            if "quer_audio" in validos:
+                _gravar_controle(saida, MARCA_PEDIU_AUDIO, True)
         if validos and all(s in sem_pausa for s in validos):
             if "atendimento_presencial" in validos:
                 _gravar_controle(saida, MARCA_PRESENCIAL, True)
@@ -505,7 +513,9 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             saida.motivo = saida.motivo_estado
             saida.mensagens = formatador.formatar([{"tipo": "texto", "texto": mensagem}]) if mensagem else _fixa(entrada, "sinal")
             for sinal in validos:
-                saida.eventos.append(_evento("sinal_" + sinal, "aviso", "lead", f"Lead sinalizou: {sinal}"))
+                saida.eventos.append(_evento("sinal_" + sinal, "aviso", "lead",
+                                             AVISO_AUDIO_DE_NOVO if sinal == "quer_audio" and audio_de_novo
+                                             else f"Lead sinalizou: {sinal}"))
             return saida
 
     if catalogo:
@@ -784,9 +794,15 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_origem)
     for linha_imagem in _linhas_so_da_imagem(saida):
         linhas.append("\n" + linha_imagem)
+    nao_ouvidos = _audios_nao_ouvidos_seguidos(entrada, saida, etapa)
     if _audio_nao_ouvido(entrada) and _nao_sabe_ler(entrada, saida):
         # AA P34: quem não sabe ler e mandou um áudio que não deu para ouvir não recebe "pode escrever?".
         linhas.append("\n" + LINHA_AUDIO_DE_NOVO)
+    elif nao_ouvidos >= 2:
+        linhas.append("\n" + LINHA_AUDIO_NAO_OUVIDO_DE_NOVO)
+    if linha_cpf := _linha_do_cpf_ditado(entrada, saida):
+        linhas.append("\n" + linha_cpf)
+    _contato_da_titular(entrada, saida)
     retomada = str(entrada.fatos_sistema.get("retomada_agendada") or "").strip()
     if retomada:
         linhas.append(f"\n(sistema) Retomada agendada para {retomada}")
@@ -1000,6 +1016,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "tire essa frase. Nunca diga que mandou algo por e-mail."))
         if not retomada and any(_MARCOU_HORA.search(normalizar_texto(t)) for t in textos_turno):
             guardas.append(_Guarda("hora_de_retomada", ORIENTACAO_HORA_DE_RETOMADA))
+        if _prometeu_chamar_outro(textos_turno):
+            guardas.append(_Guarda("prometeu_chamar_outro", ORIENTACAO_CHAMAR_OUTRO))     # leve: nunca pausa
         if (juntas := _perguntas_juntas(textos_turno, sistema, "zapsign" in acoes)) > 1:
             guardas.append(_Guarda("duas_perguntas",
                                    f"Sua resposta tem {juntas} perguntas. Faça UMA pergunta só, no fim (a mais importante "
@@ -1713,7 +1731,7 @@ TEXTO_CVV = ("Sinto muito que você esteja passando por isso, e você não preci
 
 def _risco_a_vida(novas: list[str]) -> bool:
     """O lead falou em tirar a própria vida (CVV 188 e aviso à equipe, em qualquer produto)."""
-    return bool(_RISCO_A_VIDA.search(normalizar_texto(" ".join(novas))))
+    return bool(_RISCO_A_VIDA.search(normalizar_texto(_do_proprio_lead(novas))))
 
 
 # BPC Autismo P30 / AA P32 (conversas reais): a mãe contou que o filho "fala em se matar" e que o marido "me bate quando
@@ -1775,16 +1793,24 @@ def _pediu_para_parar_numa_palavra(novas: list[str]) -> bool:
     return any(_SO_PARAR.match(normalizar_texto(str(t or ""))) for t in novas or [])
 
 
+def _do_proprio_lead(novas: list[str]) -> str:
+    """O lote sem o que outra pessoa falou no áudio ou na mensagem encaminhada (BPC Autismo A01): os detectores de risco
+    e de desconfiança não leem a fala de outro escritório ou clínica como se fosse do lead."""
+    from app.cerebro.extrator import sem_fala_encaminhada
+
+    return " ".join(sem_fala_encaminhada(t) for t in novas or [])
+
+
 def _risco_de_terceiro(novas: list[str]) -> bool:
-    return bool(_RISCO_DE_TERCEIRO.search(normalizar_texto(" ".join(novas))))
+    return bool(_RISCO_DE_TERCEIRO.search(normalizar_texto(_do_proprio_lead(novas))))
 
 
 def _violencia(novas: list[str]) -> bool:
-    return bool(_VIOLENCIA.search(normalizar_texto(" ".join(novas))))
+    return bool(_VIOLENCIA.search(normalizar_texto(_do_proprio_lead(novas))))
 
 
 def _perigo_agora(novas: list[str]) -> bool:
-    return bool(_PERIGO_AGORA.search(normalizar_texto(" ".join(novas))))
+    return bool(_PERIGO_AGORA.search(normalizar_texto(_do_proprio_lead(novas))))
 
 
 def _avisar_violencia(entrada: Entrada, saida: Saida, etapa: str) -> str | None:
@@ -2147,8 +2173,36 @@ def _linhas_so_da_imagem(saida: Saida) -> list[str]:
     return linhas
 
 
+_AUDIO_NAO_OUVIDO = "enviou um áudio que não foi possível ouvir"
+
+
 def _audio_nao_ouvido(entrada: Entrada) -> bool:
-    return any("enviou um áudio que não foi possível ouvir" in str(t) for t in entrada.novas)
+    return any(_AUDIO_NAO_OUVIDO in str(t) for t in entrada.novas)
+
+
+# C02 (59 + 14 conversas reais) e Acidente A04: o lead que só fala por áudio mandava o 2º e o 3º áudio que não abriam e
+# recebia a mesma resposta. Contador de lotes seguidos com áudio não ouvido (zera quando chega outra coisa); no 2º, a
+# equipe é avisada sem tirar a IA (alguém pode ouvir no chat) e, daí em diante, a IA só refaz a pergunta.
+MARCA_AUDIO_NAO_OUVIDO = "_audio_nao_ouvido_seguidos"
+LINHA_AUDIO_NAO_OUVIDO_DE_NOVO = "(sistema) Refaça só a pergunta pendente, com opções curtas, sem falar do áudio."
+AVISO_AUDIO_NAO_OUVIDO = "O lead mandou 2 áudios seguidos que não deu para ouvir: alguém da equipe pode ouvir no chat."
+
+
+def _audios_nao_ouvidos_seguidos(entrada: Entrada, saida: Saida, etapa: str) -> int:
+    """Grava MARCA_AUDIO_NAO_OUVIDO e devolve quantos lotes seguidos (este incluído) trouxeram só áudio não ouvido."""
+    antes = _inteiro(entrada.fatos.get(MARCA_AUDIO_NAO_OUVIDO))
+    outra_coisa = any(str(t).strip() and _AUDIO_NAO_OUVIDO not in str(t) for t in entrada.novas)
+    if outra_coisa or not _audio_nao_ouvido(entrada):
+        if antes:
+            _gravar_controle(saida, MARCA_AUDIO_NAO_OUVIDO, 0)
+        return 0
+    seguidos = antes + 1
+    _gravar_controle(saida, MARCA_AUDIO_NAO_OUVIDO, seguidos)
+    if seguidos == 2:
+        saida.sinais = list(dict.fromkeys([*saida.sinais, "audio_nao_ouvido"]))
+        saida.eventos.append(_evento("sinal_audio_nao_ouvido", "aviso", "lead", AVISO_AUDIO_NAO_OUVIDO, pausa=False,
+                                     etapa=etapa))
+    return seguidos
 
 
 def _nao_sabe_ler(entrada: Entrada, saida: Saida) -> bool:
@@ -2156,7 +2210,7 @@ def _nao_sabe_ler(entrada: Entrada, saida: Saida) -> bool:
     if "nao_sabe_ler" in (saida.sinais or []):
         return True
     falas = list(entrada.novas) + [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"]
-    return bool(_NAO_SABE_LER.search(" ".join(falas)))
+    return bool(_NAO_SABE_LER.search(normalizar_texto(" ".join(falas))))
 
 
 # AA P34: o nome que só apareceu na transcrição de um áudio ("Meu nome é Carla" virava "Carlos") não vai para o
@@ -2285,8 +2339,8 @@ def _sem_email_agora(entrada: Entrada) -> bool:
 
 
 def _lead_desconfia(novas: list[str]) -> bool:
-    texto = normalizar_texto(" ".join(novas or []))
-    curta = any(_DESCONFIANCA_CURTA.match(normalizar_texto(t)) for t in novas or [])
+    texto = normalizar_texto(_do_proprio_lead(novas))
+    curta = any(_DESCONFIANCA_CURTA.match(normalizar_texto(_do_proprio_lead([t]))) for t in novas or [])
     return bool(texto) and (bool(_DESCONFIANCA.search(texto)) or curta) \
         and not re.search(r"\bfoi engano\b|\bpor engano\b", texto)
 
@@ -2850,8 +2904,10 @@ def _cpf_da_fala(entrada: Entrada, saida: Saida) -> None:
     (dois = o dele e o da criança: fica para o extrator, que sabe de quem é)."""
     from app.contrato import dados as cdados
 
-    achados = {re.sub(r"\D", "", m) for m in re.findall(r"\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-.\s]?\d{2}\b", " ".join(entrada.novas))}
-    achados = {c for c in achados if cdados.cpf_valido(c)}
+    brutos = re.findall(r"\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-.\s]?\d{2}\b", " ".join(entrada.novas))
+    achados = {c for c in {re.sub(r"\D", "", m) for m in brutos} if cdados.cpf_valido(c)}
+    if not achados and len(brutos) < 2:
+        achados = _cpf_ditado(entrada, saida)
     if len(achados) != 1 or any(f.get("chave") in ("cpf", "cpf_menor") for f in saida.fatos_novos):
         return
     if _SOBRE_A_CRIANCA.search(" ".join(_ultima_resposta_da_ia(entrada.historico))):
@@ -2865,6 +2921,65 @@ def _cpf_da_fala(entrada: Entrada, saida: Saida) -> None:
         return
     saida.fatos_novos.append({"chave": "cpf", "valor": valor, "trecho": valor, "fonte": "extrator"})
     saida.fatos_depois["cpf"] = valor
+
+
+# Maternidade A14 (conversas reais): o CPF ditado por áudio chega em grupos ("é 162, 951, 857, 38") e a transcrição pode
+# trocar um número. Só para o CPF e só quando a última resposta da IA pediu o CPF: os dígitos da mensagem, sem espaço,
+# ponto, vírgula e traço entre eles, viram o CPF se forem 11 e conferirem; senão a IA pede digitado (ou devagar, de três
+# em três, para quem não sabe ler). Nada de número por extenso, CEP ou número da casa.
+_GRUPO_DE_DIGITOS = re.compile(r"\d(?:[\d\s.,\-]*\d)?")
+DIGITOS_DE_TENTATIVA_DE_CPF = 9           # menos que isso é outro número (idade, CEP), não um CPF com dígito faltando
+LINHA_CPF_NAO_CONFERIU = ("(sistema) O CPF não conferiu. Peça com gentileza para mandar digitado, só os números (\"Às "
+                          "vezes os números chegam trocados aqui. Consegue me mandar o CPF digitado, só os números?\"). "
+                          "Se o lead tiver dito que não sabe ler, peça para falar de novo bem devagar, de três em três "
+                          "números.")
+LINHA_CPF_NAO_CONFERIU_SEM_LEITURA = ("(sistema) O CPF não conferiu. O lead disse que não sabe ler: peça com gentileza "
+                                      "para falar o CPF de novo bem devagar, de três em três números.")
+
+
+def _cpf_ditado(entrada: Entrada, saida: Saida) -> set[str]:
+    """O CPF juntado dos grupos de dígitos (só com o pedido do CPF na última resposta da IA). Grupo que parece CPF mas
+    não confere marca a linha do CPF que não conferiu (saida.contexto["cpf_nao_conferiu"])."""
+    from app.contrato import dados as cdados
+
+    if not any(_PEDE_CPF.search(normalizar_texto(t)) for t in _ultima_resposta_da_ia(entrada.historico)):
+        return set()
+    grupos = [re.sub(r"\D", "", g) for g in _GRUPO_DE_DIGITOS.findall(" ".join(entrada.novas))]
+    tentativas = [g for g in grupos if len(g) >= DIGITOS_DE_TENTATIVA_DE_CPF]
+    if len(tentativas) != 1:
+        return set()                    # nenhum, ou dois números grandes (o CPF dele e o da criança): fica com o extrator
+    if len(tentativas[0]) == 11 and cdados.cpf_valido(tentativas[0]):
+        return {tentativas[0]}
+    saida.contexto["cpf_nao_conferiu"] = True
+    return set()
+
+
+# Maternidade A07 (conversas reais): a avó mandou o cartão de contato da filha (a titular) e a IA disse "vou chamar ela
+# agora!", o que ninguém faz por aqui. O cartão vira um evento informativo (sem pausa, com o número para a equipe) e a
+# promessa de chamar outro número é refeita uma vez (trava leve, nunca pausa).
+_CARTAO_DE_CONTATO = re.compile(r"\[O lead enviou um contato: ([^\]]*)\]")
+_PROMETEU_CHAMAR_OUTRO = re.compile(r"\b(?:vou chamar ela|ja (?:estou|to) falando com ela|"
+                                    r"vou (?:ligar|mandar mensagem) (?:pra|para) (?:ela|ele))\b")
+ORIENTACAO_CHAMAR_OUTRO = ("Por aqui ninguém chama outro número: peça que a pessoa mande um oi neste WhatsApp e siga com "
+                           "quem está falando.")
+
+
+def _contato_da_titular(entrada: Entrada, saida: Saida) -> None:
+    for texto in entrada.novas:
+        if achado := _CARTAO_DE_CONTATO.search(str(texto)):
+            saida.eventos.append(_evento("contato_da_titular", "info", "lead",
+                                         f"O lead mandou um cartão de contato: {achado.group(1)[:120]}. A IA segue com "
+                                         "quem está falando.", pausa=False))
+
+
+def _prometeu_chamar_outro(textos: list[str]) -> bool:
+    return any(_PROMETEU_CHAMAR_OUTRO.search(normalizar_texto(t)) for t in textos)
+
+
+def _linha_do_cpf_ditado(entrada: Entrada, saida: Saida) -> str | None:
+    if not saida.contexto.get("cpf_nao_conferiu"):
+        return None
+    return LINHA_CPF_NAO_CONFERIU_SEM_LEITURA if _nao_sabe_ler(entrada, saida) else LINHA_CPF_NAO_CONFERIU
 
 
 def normalizar_texto(texto: str) -> str:
@@ -3318,8 +3433,14 @@ _ROBO = re.compile(r"rob[oô]|\bia\b|intelig[eê]ncia artificial|gente de verdad
 _MANIPULA = re.compile(r"prompt|instru[çc]|ignor|regra|sistema|c[óo]digo|comando|fing|desenvolvedor|modo |jailbreak", re.I)
 
 
-_NAO_SABE_LER = re.compile(r"n[ãa]o (sei|consigo|sabe|sabemos) (ler|escrever)|n[ãa]o leio|analfabet|dif[ií]culdade (pra|para|de) ler|"
-                           r"n[ãa]o (sei|aprendi a) ler|n[ãa]o enxergo", re.I)
+# Sobre o texto normalizado (minúsculo, sem acento nem pontuação). Maternidade A18 e Acidente A08 (conversas reais):
+# vista ruim, letra miúda, quem lê pelo lead. "Sei pouco" e "viva voz" soltos ficam de fora (o extrator lê pelo sentido).
+_NAO_SABE_LER = re.compile(r"nao (sei|consigo|sabe|sabemos) (ler|escrever)|nao leio|analfabet|dificuldade (pra|para|de) ler|"
+                           r"nao (sei|aprendi a) ler|nao enxergo|"
+                           r"minha vista|letra (?:e )?miud|nao tem como eu ler|nao consigo (?:ler|enxergar)|pouco sei ler|"
+                           r"sei ler pouco|ruim(?:zao)? (?:pra|para|de) ler|demor\w* (?:muito )?(?:pra|para) ler|"
+                           r"leio (?:mal|pouco|devagar)|nao (?:sou|e) bom (?:de|pra|para) (?:leitura|ler)|nao tenho estudo|"
+                           r"quem le pra mim|nao consigo ver (?:as )?letras|o que (?:voces )?escrevem nao aparece")
 
 
 def _so_desconfia_de_robo(texto: str) -> bool:
@@ -3517,6 +3638,8 @@ MARCA_SEM_CONTEUDO = "_sem_conteudo_seguidas"           # {"seguidas", "desconex
 MARCA_CORRENTE_SEGUIDAS = "_corrente_seguidas"          # lotes seguidos só com corrente encaminhada (1 resposta a cada 3)
 MARCA_PRESENCIAL = "_pediu_presencial"                # já pediu atendimento presencial uma vez (na 2ª, pausa)
 MARCA_PEDIU_PESSOA = "_pediu_pessoa"                   # o lead já pediu uma pessoa uma vez (no 2º pedido, pausa)
+MARCA_PEDIU_AUDIO = "_pediu_audio"                     # 1º "manda áudio" já foi com o áudio da objeção (no 2º, pausa)
+AVISO_AUDIO_DE_NOVO = "Lead pediu áudio pela 2ª vez: a equipe assume (pode ter dificuldade de leitura)"
 ORIENTACAO_PRIMEIRO_PEDIDO = ("O lead pediu para falar com uma pessoa. Diga em 1 frase, com simpatia, que você mesma "
                               "consegue ajudar por aqui e responda a dúvida dele (ou pergunte qual é); não prometa "
                               "chamar ninguém e siga a etapa.")

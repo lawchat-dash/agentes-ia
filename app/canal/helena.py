@@ -125,12 +125,51 @@ def _quando(valor: Any) -> datetime:
     return agora
 
 
-def _transcricao(detalhes: dict[str, Any]) -> str:
-    """Fala do áudio ou vídeo transcrita pela Helena. Só ruído ou silêncio (".", "Obrigado por assistir") conta como sem transcrição."""
-    from app.midia.extrair import fala_vazia
+def _transcricao(detalhes: dict[str, Any], com_nota: bool = False) -> str:
+    """Fala do áudio ou vídeo transcrita pela Helena. Só ruído ou silêncio (".", "Obrigado por assistir") ou o
+    transcritor em laço ("Não é? Não é?...", BPC Autismo A22) conta como sem transcrição; a repetição em laço no meio da
+    fala sai sem aviso. `com_nota`: o áudio do lead leva a nota do fim não transcrito (app/midia/extrair.fala_do_audio)."""
+    from app.midia.extrair import NOTA_FIM_NAO_TRANSCRITO, fala_do_audio
 
-    texto = ((detalhes.get("transcription") or {}).get("text") or "").strip()
-    return "" if fala_vazia(texto) else texto
+    fala, erro = fala_do_audio(((detalhes.get("transcription") or {}).get("text") or "").strip())
+    if erro:
+        return ""
+    return fala if com_nota else fala.replace("\n" + NOTA_FIM_NAO_TRANSCRITO, "")
+
+
+def _contato_do_cartao(conteudo: dict[str, Any]) -> tuple[str, str] | None:
+    """(nome, telefone) do cartão de contato que o lead mandou, quando o webhook traz o vCard (Maternidade A07: a lead
+    passou o contato da titular). O campo não está documentado no evento da Helena: lê os nomes mais prováveis (vcard,
+    vCard, contacts) em details e no conteúdo, nunca o "contact" da conversa (o próprio lead); sem nada legível, None (fica o marcador de sempre)."""
+    detalhes = conteudo.get("details") or {}
+    candidatos: list[Any] = []
+    for fonte in (detalhes, conteudo):
+        if isinstance(fonte, dict):
+            for chave in ("vcard", "vCard", "VCARD", "contacts", "contactCard", "contactMessage"):
+                if fonte.get(chave):
+                    candidatos.append(fonte[chave])
+    for candidato in candidatos:
+        itens = candidato if isinstance(candidato, list) else [candidato]
+        for item in itens:
+            nome, telefone = "", ""
+            if isinstance(item, dict):
+                cartao = item.get("vcard") or item.get("vCard") or ""
+                nome = str(item.get("displayName") or item.get("name") or item.get("fullName") or "").strip()
+                telefone = str(item.get("phone") or item.get("phoneNumber") or item.get("number") or "").strip()
+                if cartao and (not nome or not telefone):
+                    nome_v, tel_v = _ler_vcard(str(cartao))
+                    nome, telefone = nome or nome_v, telefone or tel_v
+            elif isinstance(item, str):
+                nome, telefone = _ler_vcard(item)
+            if telefone and len(so_digitos(telefone)) >= 8:
+                return nome[:80], telefone[:30]
+    return None
+
+
+def _ler_vcard(cartao: str) -> tuple[str, str]:
+    nome = re.search(r"^FN[^:\n]*:(.+)$", cartao, re.M)
+    telefone = re.search(r"^(?:item\d+\.)?TEL[^:\n]*:(.+)$", cartao, re.M)
+    return (nome.group(1).strip() if nome else ""), (telefone.group(1).strip() if telefone else "")
 
 
 def _texto_para_a_ia(tipo: str, conteudo: dict[str, Any]) -> str | None:
@@ -139,9 +178,22 @@ def _texto_para_a_ia(tipo: str, conteudo: dict[str, Any]) -> str | None:
     legenda = str(conteudo.get("text") or "").strip()
     transcricao = _transcricao(detalhes)
     if tipo == "texto":
+        # BPC Autismo A01: texto longo encaminhado de outra pessoa (só com a marca real do webhook; a corrente encaminhada
+        # continua como ruído, ver ruido_do_lead, que vem depois e vale mais).
+        if _encaminhada(conteudo) and len(legenda) >= TEXTO_ENCAMINHADO_LONGO:
+            from app.midia import TEXTO_ENCAMINHADO
+            return TEXTO_ENCAMINHADO.format(texto=legenda)
         return None
     if tipo == "audio":
-        return transcricao or "[O lead enviou um áudio que não foi possível ouvir. Peça com gentileza para ele escrever ou mandar de novo.]"
+        from app.midia import AUDIO_ENCAMINHADO, AUDIO_NAO_OUVIDO      # os mesmos marcadores de app/midia (C02)
+        fala = _transcricao(detalhes, com_nota=True)
+        if not fala:
+            return AUDIO_NAO_OUVIDO
+        if _encaminhada(conteudo):
+            from app.midia import _sem_nota
+            sem_nota, nota = _sem_nota(fala)
+            return AUDIO_ENCAMINHADO.format(texto=sem_nota) + nota
+        return fala
     if tipo == "video":
         from app.midia import VIDEO_SEM_FALA                  # os mesmos marcadores de app/midia (BPC P01)
         base = f"[O lead enviou um vídeo. O que ele fala: {transcricao}]" if transcricao else VIDEO_SEM_FALA
@@ -158,8 +210,14 @@ def _texto_para_a_ia(tipo: str, conteudo: dict[str, Any]) -> str | None:
     if tipo == "localizacao":
         return "[O lead enviou uma localização.]"
     if tipo == "contato":
+        if cartao := _contato_do_cartao(conteudo):
+            return f"[O lead enviou um contato: {cartao[0] or 'sem nome'}, {cartao[1]}]"
         return "[O lead enviou um contato.]"
     return legenda or "[O lead enviou uma mensagem que não pode ser lida.]"
+
+
+# Texto encaminhado curto ("oi", "bom dia") não é fala de outra pessoa que importe: só o longo ganha o marcador.
+TEXTO_ENCAMINHADO_LONGO = 100
 
 
 # Ruído do WhatsApp que chega como mensagem do lead (análise de ~3.200 conversas reais, 01/2026). Tudo regex

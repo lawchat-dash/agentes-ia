@@ -120,6 +120,10 @@ CATALOGO: list[dict[str, Any]] = [
     {"chave": "violencia", "grupo": "atencao", "icone": "user-round", "nome": "Lead contou uma violência",
      "descricao": "O lead contou uma situação de violência: a IA acolhe e segue com cuidado; vale a equipe olhar.",
      "chaves": ["sinal:violencia"], "modelo": _modelo("⚠️ RELATO DE VIOLÊNCIA", extra=_MSG)},
+    # C02 e Acidente A04: aviso sem pausa (a IA segue e refaz a pergunta com opções curtas).
+    {"chave": "audio_nao_ouvido", "grupo": "atencao", "icone": "messages-square", "nome": "Áudios que não deu para ouvir",
+     "descricao": "O lead mandou 2 áudios seguidos que não deu para ouvir: alguém da equipe pode ouvir no chat.",
+     "chaves": ["sinal:audio_nao_ouvido"], "modelo": _modelo("🔇 ÁUDIOS QUE NÃO DEU PARA OUVIR", extra=_MSG)},
     {"chave": "parceria_comercial", "grupo": "atencao", "icone": "handshake", "nome": "Contato comercial (não é lead)",
      "descricao": "Quem escreveu oferece um produto ou parceria: não é um cliente.", "chaves": ["sinal:parceria_comercial"],
      "modelo": _modelo("💼 CONTATO COMERCIAL", extra=_MSG)},

@@ -409,6 +409,27 @@ def e_bpc(familia: str) -> bool:
     return familia.startswith("bpc")
 
 
+# Vocabulário que o motor passa ao transcritor (prompt=) quando ele mesmo transcreve o áudio (BPC Autismo A07,
+# Maternidade A02, Acidente A04: "fechada" = fichada, "cardíaco único" = CadÚnico). Curto e fixo por família, sem nome
+# de escritório nem de agente; o do Auxílio-Acidente sem palavra que desqualifica ali (aposentadoria, BPC, LOAS). A
+# transcrição da Helena continua como chega. app/midia/extrair.fala_vazia trata o eco dele como sem fala.
+VOCABULARIO_TRANSCRICAO = {
+    "bpc": ("Conversa sobre BPC LOAS, INSS, Meu INSS, gov.br, CadÚnico, CRAS, NIS, Bolsa Família, laudo, CID, TEA, "
+            "autismo, TDAH, perícia, CAPS, APAE."),
+    "salario_maternidade": ("Conversa sobre salário-maternidade no INSS: grávida, gestante, carteira assinada, MEI, "
+                            "pré-natal, Bolsa Família, roça."),
+    "auxilio_acidente": ("Conversa sobre benefício do INSS: auxílio-doença, auxílio-acidente, encostado, perícia, CAT, "
+                         "CNIS, DPVAT, carteira assinada, MEI, lavrador, sequela."),
+}
+
+
+def vocabulario_transcricao(familia: str | None = None) -> str:
+    """O vocabulário da família; sem família (a assinatura do transcritor não leva o produto), o genérico do Acidente."""
+    if familia and e_bpc(familia):
+        return VOCABULARIO_TRANSCRICAO["bpc"]
+    return VOCABULARIO_TRANSCRICAO.get(familia or "", VOCABULARIO_TRANSCRICAO["auxilio_acidente"])
+
+
 def _grupos_de_fatos(valor: Any) -> list[list[str]]:
     """["acidente_ano|acidente_quando_incerto", "sequela"] -> [["acidente_ano", "acidente_quando_incerto"], ["sequela"]]."""
     itens = valor if isinstance(valor, list) else [valor] if isinstance(valor, str) else []
@@ -939,6 +960,13 @@ Conversa
   responde à sua pergunta não fizer sentido, diga "Não entendi bem essa parte do seu áudio" e refaça a pergunta, curta,
   sem dizer que entendeu. Áudio curto marcado não é resposta, recusa nem despedida: com pergunta pendente, refaça a
   pergunta de outro jeito. Nunca fale em transcrição com o lead nem peça para escrever a quem disse que não sabe ler.
+- Nunca diga que o áudio do lead não abriu, não chegou ou veio sem som, nem que você só lê mensagens escritas.
+  Nunca encerre a conversa porque a pessoa não consegue ler.
+- Áudio ou mensagem encaminhada de outra pessoa (escritório, advogado, clínica, escola): não responda às perguntas dela
+  como se fossem do lead, não confirme nem repita nada dito nela (valores, honorários, regra de renda, consulta,
+  videochamada, prazo, "tem direito") e não use como dado do lead. Se parecer de advogado ou escritório, pergunte uma
+  vez: "Esse áudio é de algum advogado ou escritório que já está cuidando do caso?" e siga a regra do advogado pela
+  resposta.
 - Não ofereça ligação, reunião nem chamada de vídeo, e não diga ao lead que o atendimento é "só por mensagem". Se ele
   pedir vídeo, o sistema avisa a equipe (quer_videochamada); se pedir ligação, avisa também (ligacao_telefonica), sem
   você prometer a ligação.
@@ -1062,7 +1090,9 @@ Situações das conversas reais dos escritórios (análise de 29/11)
   sem refazer o que já foi respondido. (5) Antes da coleta do contrato, peça o WhatsApp do titular. Se o lead passar
   outro número para a equipe chamar: "Combinado! Para não se perder, peça para ele mandar um oi neste mesmo número que
   eu sigo com ele por aqui. Se ele estiver com você, pode responder por aqui mesmo." Não prometa que alguém vai ligar
-  ou chamar no outro número; se pedir ligação, vale ligacao_telefonica.
+  ou chamar no outro número; se pedir ligação, vale ligacao_telefonica. Se quem fala cuida de tudo e não quer ou não
+  pode passar o número da titular, peça no máximo uma vez e siga com quem fala; os dados do contrato são sempre os da
+  titular, e o link de assinatura vai por aqui para ser encaminhado a ela.
 - Explicação longa: no máximo 2 balões de explicação seguidos antes de uma pergunta; o resto fica para depois.
 - Se o lead contratou alguém para este pedido e desconfia de golpe, não sabe se era advogado ou não tem retorno: não
   desqualifique e não diga que podemos ajudar. Diga "Entendo sua preocupação. Vou pedir para a equipe olhar com atenção

@@ -180,8 +180,8 @@ _SO_FORMULA = re.compile(rf"^{_FORMULA}(?: {_FORMULA})*$")
 def com_marca_de_audio(texto: str, de_audio: Any = ()) -> str:
     """O texto com a marca de áudio na frente quando veio de um áudio do lead (comparado sem acento nem pontuação)."""
     texto = str(texto)
-    if not de_audio:
-        return texto
+    if not de_audio or texto.lstrip().startswith("[O lead enviou"):
+        return texto                    # o marcador do áudio (não ouvido, encaminhado) já diz que é áudio
     normal = normalizar(texto)
     if not normal or normal not in {normalizar(str(a)) for a in de_audio}:
         return texto
@@ -206,7 +206,9 @@ def montar_conteudo(fatos_conhecidos: dict[str, Any], historico: list[dict[str, 
     partes += ["", linha_de_hoje(agora), "", "FATOS CONHECIDOS:",
                json.dumps(fatos_conhecidos, ensure_ascii=False, sort_keys=True)]
     partes.append("\nMENSAGENS NOVAS DO LEAD:")
-    partes.extend(f"[lead] {com_marca_de_audio(texto, de_audio)}" for texto in novas)
+    # A nota do fim não transcrito é só para o modelo da etapa: o extrator não a usa como fato.
+    partes.extend(f"[lead] {com_marca_de_audio(sem_nota_do_audio(texto), [sem_nota_do_audio(a) for a in de_audio])}"
+                  for texto in novas)
     return "\n".join(partes)
 
 
@@ -342,7 +344,7 @@ async def extrair(
         produto = AuxilioAcidente()
     conteudo = montar_conteudo(fatos_conhecidos, historico, novas, agora, de_audio)
     extras = {"max_tokens": max_tokens_do_extrator(nome_modelo)} if _aceita_max_tokens(modelo) else {}
-    textos_do_lead = novas + [m["texto"] for m in historico if m["autor"] == "lead"]
+    textos_do_lead = [sem_nota_do_audio(t) for t in novas] + [m["texto"] for m in historico if m["autor"] == "lead"]
     try:
         resultado = await modelo.gerar(
             papel="extrator", sistema=sistema_do_extrator(produto), conteudo=conteudo,
@@ -393,6 +395,7 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
        começo de mensagem ("Não, nunca tive") só preenche o que o extrator deixou vazio."""
     travadas = _chaves_travadas(produto)
     _so_da_imagem(extracao, historico, novas, travadas)
+    _so_da_fala_encaminhada(extracao, historico, novas, travadas)
     ficam: list[FatoExtraido] = []
     for fato in extracao.fatos:
         if fato.chave in travadas and resposta_curta.fora_do_assunto(fato.chave, fato.trecho, historico, novas, normalizar):
@@ -532,6 +535,40 @@ def _so_da_imagem(extracao: Extracao, historico: list[dict[str, str]], novas: li
         trecho = normalizar(fato.trecho)
         if trecho and trecho not in escrito:
             _descartar(extracao, fato, "so_da_imagem")
+
+
+# BPC Autismo A01 (conversas reais): a mãe encaminhou o áudio de outro escritório ("já possui o advogado, seja bem-vinda
+# ao escritório", "o Bolsa Família conta como renda") e a fala virava fato do lead. Com a marca real de encaminhada do
+# webhook (app/canal/helena._encaminhada), o que vem dentro do marcador não grava fato de trava ("fala_encaminhada"), e os
+# detectores de risco e de desconfiança do turno leem o texto sem ele.
+_FALA_ENCAMINHADA = re.compile(r"\[O lead enviou (?:um áudio|uma mensagem) encaminhad[ao] de outra pessoa\. "
+                               r"O que (?:se ouve|diz): (.*?)\](?=\s*(?:\n\[|\Z))", re.S)
+
+
+def sem_fala_encaminhada(texto: str) -> str:
+    """O texto do lead sem o que outra pessoa falou no áudio ou na mensagem encaminhada."""
+    return _FALA_ENCAMINHADA.sub(" ", str(texto or ""))
+
+
+def _so_da_fala_encaminhada(extracao: Extracao, historico: list[dict[str, str]], novas: list[str],
+                            travadas: set[str]) -> None:
+    falas = list(novas) + [str(m.get("texto") or "") for m in historico if m.get("autor") == "lead"]
+    if not any(_FALA_ENCAMINHADA.search(str(t)) for t in falas):
+        return
+    do_lead = normalizar(" \n ".join(sem_fala_encaminhada(t) for t in falas))
+    for fato in list(extracao.fatos):
+        if fato.chave not in (FATOS_DE_TRAVA | travadas) and not fato.chave.startswith("renda"):
+            continue
+        trecho = normalizar(fato.trecho)
+        if trecho and trecho not in do_lead:
+            _descartar(extracao, fato, "fala_encaminhada")
+
+
+def sem_nota_do_audio(texto: str) -> str:
+    """Sem a nota do fim não transcrito (app/midia/extrair.NOTA_FIM_NAO_TRANSCRITO): ela é só para o modelo da etapa."""
+    from app.midia.extrair import NOTA_FIM_NAO_TRANSCRITO
+
+    return str(texto).replace("\n" + NOTA_FIM_NAO_TRANSCRITO, "").replace(NOTA_FIM_NAO_TRANSCRITO, "")
 
 
 def _descartar(extracao: Extracao, fato: FatoExtraido, motivo: str) -> None:
