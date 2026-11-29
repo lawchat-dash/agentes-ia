@@ -1621,6 +1621,7 @@ def _confirmou_a_trava(resposta: str, pergunta: str) -> bool:
     - sim no começo, sem negação, falando do mesmo assunto da pergunta: "sim, recebi meu salário normal todo mês";
     - não a uma pergunta negativa: "você não é MEI nem trabalha na roça, certo?" -> "não, só a loja".
     Um sim seguido de outro assunto ("Sim, moramos em casa própria") continua sem valer."""
+    resposta = _JA_FALEI.sub("", resposta).strip()
     if _sim_inequivoco(resposta):
         return True
     palavras = resposta.split()
@@ -1630,7 +1631,39 @@ def _confirmou_a_trava(resposta: str, pergunta: str) -> bool:
     if palavras[0] in _SIM_NO_COMECO and not resto & _NEGACAO and _mesmo_assunto(" ".join(palavras[1:]), pergunta):
         return True
     pergunta_negativa = bool(re.search(r"\b(?:nao|nem|nenhum\w*)\b", pergunta))
-    return pergunta_negativa and palavras[0] == "nao" and "sim" not in resto
+    if pergunta_negativa and palavras[0] == "nao" and "sim" not in resto:
+        return True
+    # Repete o fato em vez de dizer sim ("foi em maio de 2019 mesmo?" -> "maio de 2019"; "era concursada, certo?" -> "eu
+    # era concursada, servidora efetiva"): sem negação e com 2 palavras de conteúdo da pergunta. Uma palavra só não
+    # basta ("eu era contratada na prefeitura" não confirma "era concursada na prefeitura?").
+    def radicais(texto: str) -> set[str]:
+        return {p[:5] for p in texto.split() if (len(p) >= 4 or p.isdigit()) and p not in _PALAVRAS_VAZIAS}
+    return not set(palavras) & _NEGACAO and len(radicais(resposta) & radicais(pergunta)) >= 2
+
+
+_JA_FALEI = re.compile(r"^(?:como (?:eu )?(?:ja )?(?:falei|disse|te falei|te disse)|(?:eu )?ja (?:falei|disse|te falei)|"
+                       r"ja respondi)\b\s*")
+
+
+def _confirmacoes_seguidas(historico: list[dict[str, Any]]) -> int:
+    """Quantas respostas seguidas da IA (as últimas) pediram confirmação ("só pra confirmar…")."""
+    from app.cerebro.extrator import normalizar
+
+    blocos: list[str] = []               # cada resposta da IA (mensagens seguidas dela), da mais nova para a mais velha
+    anterior_era_ia = False
+    for m in reversed(historico):
+        e_ia = m.get("autor") == "você"
+        if e_ia and anterior_era_ia:
+            blocos[-1] = str(m.get("texto") or "") + " " + blocos[-1]
+        elif e_ia:
+            blocos.append(str(m.get("texto") or ""))
+        anterior_era_ia = e_ia
+    seguidas = 0
+    for bloco in blocos:
+        if not _CONFIRMACAO_FEITA.search(normalizar(bloco)):
+            break
+        seguidas += 1
+    return seguidas
 
 
 def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, destino: str) -> str | None:
@@ -1644,7 +1677,10 @@ def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, de
         return None                         # criança no Auxílio: o motivo é a idade (o lead contou), já marcado
     ultima = _ultima_resposta_da_ia(entrada.historico)
     confirmou = any(_CONFIRMACAO_FEITA.search(normalizar(t)) for t in ultima)
-    if confirmou and not _confirmou_a_trava(normalizar(" ".join(entrada.novas)), normalizar(" ".join(ultima))):
+    # Já pediu a confirmação duas vezes seguidas: a 3ª seria laço (teste real, 29/11: "você não tinha outra renda?" ->
+    # "não, só o mercado", 4 vezes). A pergunta pode ter qualquer sentido; o lead já respondeu.
+    if (confirmou and _confirmacoes_seguidas(entrada.historico) < 2
+            and not _confirmou_a_trava(normalizar(" ".join(entrada.novas)), normalizar(" ".join(ultima)))):
         # Lote 2 do teste real (28/11): "Pode", "🤣🤣" e "Sim, moramos em casa própria" foram tomados como confirmação.
         return ("Você pediu para o lead confirmar, mas a resposta dele não foi um sim claro a essa pergunta. Não "
                 "desqualifique: se ele falou de outra coisa, responda e refaça a confirmação uma vez com outras palavras "

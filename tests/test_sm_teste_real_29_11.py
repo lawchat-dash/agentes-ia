@@ -81,3 +81,18 @@ def test_par_com_pergunta_entre_aspas_devolve_o_audio_dos_honorarios():
     msgs = [{"tipo": "texto", "texto": "Conseguiu entender certinho as condições dos honorários?"}]
     final = turno._com_midia_do_par(_saida(), msgs, SISTEMA, set(), "closer")
     assert final[0]["url"] == HONORARIOS
+
+
+def test_repetir_o_fato_confirma_e_a_confirmacao_nao_vira_laco():
+    c = lambda r, p: turno._confirmou_a_trava(normalizar(r), normalizar(p))
+    assert c("maio de 2019", "Só para confirmar: foi em maio de 2019 mesmo?")
+    assert c("como eu falei, eu era concursada, servidora efetiva",
+             "Só para confirmar: você era servidora pública concursada, efetiva, na prefeitura, certo?")
+    assert not c("eu era contratada na prefeitura", "Só pra confirmar: você era concursada na prefeitura, certo?")
+    historico = [{"autor": "lead", "texto": "não, só o mercado"},
+                 {"autor": "você", "texto": "Só pra confirmar: você tinha outra renda?"},
+                 {"autor": "lead", "texto": "não, só o mercado"},
+                 {"autor": "você", "texto": "Entendi."}, {"autor": "você", "texto": "Só para confirmar: nenhuma outra renda, certo?"}]
+    assert turno._confirmacoes_seguidas(historico) == 2
+    assert turno._confirmacoes_seguidas(historico[:2]) == 1
+    assert turno._confirmacoes_seguidas([{"autor": "você", "texto": "Qual é o seu nome?"}]) == 0
