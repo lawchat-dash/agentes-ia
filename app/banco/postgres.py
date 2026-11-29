@@ -41,6 +41,13 @@ def contrato_pela_etapa(etapa: str | None) -> str:
     return "ainda não foi gerado."
 
 
+# Marco em agentesia_eventos (tipo) gravado quando outro produto assume o número do lead (app/gestao/produtos.py,
+# _adotar_leads_do_numero): o que a IA lê da conversa (historico, a ficha antiga, a suspeita) começa depois dele.
+MARCO_MEMORIA_ZERADA = "memoria_zerada"
+# Desde quando a IA lê a conversa do lead $1 (sem marco: desde sempre).
+_DESDE_O_MARCO = """coalesce((select max(z.criado_em) from agentesia_eventos z
+                              where z.id_lead = $1::uuid and z.tipo = 'memoria_zerada'), '-infinity'::timestamptz)"""
+
 # Mensagens fora da janela do histórico (mesmo filtro e ordem de historico()) depois da marca da ficha.
 # $1 lead, $2 janela, $3 limite, $4 corte de cada texto, $5 autores que entram. O corte ($3) vem nas duas consultas
 # abaixo: do começo (resumo, a ficha anda em ordem) ou do fim (prompt, as antigas mais perto da janela).
@@ -55,6 +62,7 @@ _ANTIGAS_SEM_RESUMO_BASE = """
              row_number() over (order by m.enviada_em desc, m.registrada_em desc, m.id desc) as de_tras
       from agentesia_mensagens m
       where m.id_lead = $1::uuid and not (m.autor = 'lead' and m.id_turno is null)
+        and m.registrada_em > """ + _DESDE_O_MARCO + """
     )
     select c.id, c.autor, left(c.texto, $4) as texto, c.enviada_em, c.registrada_em, count(*) over () as pendentes
     from conversa c
@@ -632,7 +640,7 @@ class RepositorioPostgres:
                  select m.* from agentesia_mensagens m
                  where m.id_lead = $1::uuid and m.autor in ('lead', 'ia')
                    and m.registrada_em > coalesce((select max(e.criado_em) from agentesia_eventos e
-                                                   where e.id_lead = $1::uuid and e.tipo = 'lead_suspeito'),
+                                                   where e.id_lead = $1::uuid and e.tipo in ('lead_suspeito', 'memoria_zerada')),
                                                   '-infinity'::timestamptz)
                  order by m.enviada_em desc, m.registrada_em desc limit $2
                ) recentes order by enviada_em, registrada_em""", id_lead, limite)
@@ -643,6 +651,7 @@ class RepositorioPostgres:
             """select * from (
                  select * from agentesia_mensagens
                  where id_lead = $1::uuid and not (autor = 'lead' and id_turno is null)
+                   and registrada_em > """ + _DESDE_O_MARCO + """
                  order by enviada_em desc, registrada_em desc limit $2
                ) recentes order by enviada_em, registrada_em""", id_lead, limite)
         return [self._mensagem(l) for l in linhas]

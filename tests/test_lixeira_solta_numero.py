@@ -112,6 +112,20 @@ async def test_lixeira_solta_o_numero_e_restaurar_pede_ativacao(ambiente):
     agente_c = await banco.agente_do_canal(zapi2["id"])
     assert agente_c is not None and agente_c.situacao == "ativo"
 
+    # O lead conversou com o produto A: conversa, dado extraído e ficha resumida (a memória do Auxílio).
+    for autor, texto in (("lead", "meu filho sofreu acidente"), ("ia", "Em qual ano foi o acidente?")):
+        await pool.execute(
+            """insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em)
+               values ($1::uuid, $2::uuid, $3, 'texto', $4, now())""", esc1, lead.id, autor, texto)
+    await pool.execute(
+        "insert into agentesia_lead_fatos (id_escritorio, id_lead, chave, valor, fonte) values ($1::uuid, $2::uuid, 'acidente_ano', '2026', 'extrator')",
+        esc1, lead.id)
+    await pool.execute(
+        "insert into agentesia_lead_resumo (id_lead, id_escritorio, resumo, mensagens_resumidas) values ($1::uuid, $2::uuid, 'Filho acidentado', 2)",
+        lead.id, esc1)
+    assert [m.texto for m in await banco.historico(lead.id)] == ["Em qual ano foi o acidente?"]
+    assert (await banco.fatos_vigentes(lead.id)) == {"acidente_ano": 2026}
+
     # 2. Outro produto ativa no mesmo número e herda o lead (no começo do funil dele).
     id_b, agentes_b = await _produto(cliente, h1, "BPC")
     ativado_b = await cliente.post(f"/api/produtos-ativados/{id_b}/ativar", headers=h1, json=_payload(agentes_b, zapi))
@@ -121,6 +135,13 @@ async def test_lixeira_solta_o_numero_e_restaurar_pede_ativacao(ambiente):
     adotado = await pool.fetchrow(
         "select l.id_agente, e.codigo, e.id_agente as dono_etapa from agentesia_leads l join agentesia_agente_etapas e on e.id = l.id_etapa where l.id = $1::uuid", lead.id)
     assert str(adotado["id_agente"]) == id_agente_b and str(adotado["dono_etapa"]) == id_agente_b and adotado["codigo"] == "sdr"
+    # ...e recomeça do zero para a IA: nada do produto A no que ela lê (conversa, dados, ficha); a conversa fica guardada.
+    assert await banco.historico(lead.id) == []
+    assert await banco.fatos_vigentes(lead.id) == {}
+    assert (await banco.comeco_da_conversa(lead.id))["resumo"] == ""
+    assert await pool.fetchval("select count(*) from agentesia_mensagens where id_lead = $1::uuid", lead.id) == 2
+    assert await pool.fetchval("select count(*) from agentesia_lead_fatos where id_lead = $1::uuid", lead.id) == 1
+    assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1::uuid and tipo = 'memoria_zerada'", lead.id) == 1
 
     # 3. Restaurar: volta pausado e sem número, pedindo ativação. Não rouba o número do B.
     restaurado = await cliente.patch(f"/api/produtos-ativados/{id_a}", headers=h1, json={"excluido_em": None})

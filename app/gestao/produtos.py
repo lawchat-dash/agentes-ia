@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app import armazenamento
+from app.banco.postgres import MARCO_MEMORIA_ZERADA
 from app.cerebro import catalogo as catalogo_motor
 from app import cobranca
 from app.gestao import log_plataforma
@@ -753,16 +754,36 @@ async def _adotar_leads_do_numero(conexao: Any, id_agente: str, id_canal: str) -
     """O agente que assume um número herda os leads dele. O lead é único por número e contato, e o motor acha o
     agente pelo canal: o lead que falou com o produto antigo (na lixeira ou excluído) ficaria preso numa etapa que
     o agente novo não tem e a IA não responderia ("agente_sem_etapa"). Ele entra no início do funil novo; estado
-    (pausa do atendente, pediu para parar, encerrado) e conversa ficam como estão. Os leads do próprio agente
-    (reativou no mesmo número) não mudam."""
-    resultado = await conexao.execute(
-        """update agentesia_leads l
-              set id_agente = $1::uuid, atualizado_em = now(),
-                  id_etapa = (select e.id from agentesia_agente_etapas e where e.id_agente = $1::uuid and e.principal)
-            where l.id_canal = $2::uuid and l.id_agente is distinct from $1::uuid
-              and l.id_escritorio = (select a.id_escritorio from agentesia_agentes a where a.id = $1::uuid)""",
-        id_agente, id_canal)
-    return int(resultado.split()[-1])
+    (pausa do atendente, pediu para parar, encerrado) fica como está. Os leads do próprio agente (reativou no mesmo
+    número) não mudam.
+
+    Memória: o produto novo recomeça a conversa do zero (antes a IA da maternidade lia a conversa e os dados do
+    Auxílio-Acidente e falava "do seu filho"). Os dados extraídos ficam arquivados (substituido_em), a ficha
+    resumida sai e o marco MARCO_MEMORIA_ZERADA corta o que a IA lê (app/banco/postgres.py): a conversa antiga
+    continua guardada e aparece na tela, mas não entra no prompt, e as boas-vindas do produto novo saem de novo."""
+    resultado = await conexao.fetchval(
+        """with movidos as (
+             update agentesia_leads l
+                set id_agente = $1::uuid, atualizado_em = now(),
+                    id_etapa = (select e.id from agentesia_agente_etapas e where e.id_agente = $1::uuid and e.principal)
+              where l.id_canal = $2::uuid and l.id_agente is distinct from $1::uuid
+                and l.id_escritorio = (select a.id_escritorio from agentesia_agentes a where a.id = $1::uuid)
+             returning l.id, l.id_escritorio
+           ), fatos as (
+             update agentesia_lead_fatos f set substituido_em = now()
+               from movidos m where f.id_lead = m.id and f.substituido_em is null returning 1
+           ), ficha as (
+             delete from agentesia_lead_resumo r using movidos m where r.id_lead = m.id returning 1
+           ), marco as (
+             insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+             select m.id_escritorio, m.id, $3, 'info', 'cliente',
+                    'Outro produto assumiu o número: a IA recomeça a conversa do zero',
+                    jsonb_build_object('id_agente', $1::text)
+               from movidos m returning 1
+           )
+           select count(*) from movidos""",
+        id_agente, id_canal, MARCO_MEMORIA_ZERADA)
+    return int(resultado or 0)
 
 
 async def _para_a_lixeira(pool: asyncpg.Pool, ctx: Contexto, produto: dict[str, Any]) -> None:

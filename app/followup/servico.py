@@ -485,7 +485,10 @@ class Disparador:
     async def _historico(self, id_lead: Any) -> list[dict[str, Any]]:
         linhas = await self._pool.fetch(
             """select autor, coalesce(texto_extraido, texto) as texto from agentesia_mensagens
-               where id_lead = $1 and coalesce(texto_extraido, texto) is not null order by enviada_em desc limit $2""",
+               where id_lead = $1 and coalesce(texto_extraido, texto) is not null
+                 and registrada_em > coalesce((select max(z.criado_em) from agentesia_eventos z   -- produto trocado
+                                               where z.id_lead = $1 and z.tipo = 'memoria_zerada'), '-infinity'::timestamptz)
+               order by enviada_em desc limit $2""",
             id_lead, HISTORICO)
         return [dict(m) for m in reversed(linhas)]
 
