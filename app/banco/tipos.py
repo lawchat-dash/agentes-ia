@@ -62,6 +62,11 @@ class Agente:
         return next((e for e in self.etapas if e.principal), None)
 
 
+# Lead arquivado na troca de produto (migração 022): estado 'encerrado' com este motivo. A conversa fica guardada, a
+# IA não responde por ele e quem voltar a escrever vira um lead novo no agente novo (único só entre os não arquivados).
+MOTIVO_ARQUIVADO = "produto_trocado"
+
+
 @dataclass
 class Lead:
     id: str

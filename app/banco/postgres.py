@@ -13,7 +13,7 @@ from typing import Any
 
 import asyncpg
 
-from app.banco.tipos import Agente, Canal, Escritorio, Etapa, Lead, Mensagem
+from app.banco.tipos import MOTIVO_ARQUIVADO, Agente, Canal, Escritorio, Etapa, Lead, Mensagem  # noqa: F401
 from app.modelo import Chamada
 
 _CAMPOS_DO_LEAD = {
@@ -459,7 +459,7 @@ class RepositorioPostgres:
             criado = await conexao.fetchrow(
                 """insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_etapa, id_sessao_helena)
                    values ($1::uuid, $2, $3::uuid, $4::uuid, $5::uuid, $6)
-                   on conflict (id_canal, id_contato) do update
+                   on conflict (id_canal, id_contato) where motivo_estado is distinct from 'produto_trocado' do update
                      set id_sessao_helena = coalesce(excluded.id_sessao_helena, agentesia_leads.id_sessao_helena)
                    returning id, (xmax = 0) as novo""",
                 escritorio.id, id_contato, canal.id, agente.id if agente else None,
@@ -486,7 +486,8 @@ class RepositorioPostgres:
     async def lead_por_sessao(self, id_escritorio, id_sessao):
         """Lead do atendimento da Helena (para a fala do atendente que chega sem o número do contato)."""
         return self._lead(await self._pool.fetchrow(
-            self._LEAD + " where l.id_escritorio = $1::uuid and l.id_sessao_helena = $2 order by l.criado_em desc limit 1",
+            self._LEAD + """ where l.id_escritorio = $1::uuid and l.id_sessao_helena = $2
+                            order by (l.motivo_estado is not distinct from 'produto_trocado'), l.criado_em desc limit 1""",
             id_escritorio, id_sessao))
 
     async def lead_do_contato(self, id_escritorio, id_canal, *, id_contato_helena=None, telefone=None):
@@ -498,7 +499,8 @@ class RepositorioPostgres:
             self._LEAD + """ where l.id_escritorio = $1::uuid and l.id_canal = $2::uuid
                               and (($3::text is not null and c.id_contato_helena = $3)
                                    or ($4::text is not null and c.telefone_normalizado = $4))
-                            order by (c.id_contato_helena is not distinct from $3) desc, l.criado_em desc limit 1""",
+                            order by (l.motivo_estado is not distinct from 'produto_trocado'),
+                                     (c.id_contato_helena is not distinct from $3) desc, l.criado_em desc limit 1""",
             id_escritorio, id_canal, id_contato_helena, telefone))
 
     async def atualizar_lead(self, id_lead, **campos) -> None:

@@ -126,22 +126,37 @@ async def test_lixeira_solta_o_numero_e_restaurar_pede_ativacao(ambiente):
     assert [m.texto for m in await banco.historico(lead.id)] == ["Em qual ano foi o acidente?"]
     assert (await banco.fatos_vigentes(lead.id)) == {"acidente_ano": 2026}
 
-    # 2. Outro produto ativa no mesmo número e herda o lead (no começo do funil dele).
+    # Um contato que caiu no número mas nunca conversou com a IA (sem resposta nem turno).
+    calado = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_a,
+                                             telefone="55119" + str(uuid.uuid4().int)[:8], id_sessao="sessao-calado")
+
+    # 2. Outro produto ativa no mesmo número. O lead que conversou com o A fica ARQUIVADO (nada é apagado);
+    # o que nunca conversou passa para o B, no começo do funil.
     id_b, agentes_b = await _produto(cliente, h1, "BPC")
     ativado_b = await cliente.post(f"/api/produtos-ativados/{id_b}/ativar", headers=h1, json=_payload(agentes_b, zapi))
     assert ativado_b.status_code == 200, ativado_b.text
     id_agente_b = ativado_b.json()["id_agente"]
     assert (await banco.agente_do_canal(zapi["id"])).id == id_agente_b
-    adotado = await pool.fetchrow(
-        "select l.id_agente, e.codigo, e.id_agente as dono_etapa from agentesia_leads l join agentesia_agente_etapas e on e.id = l.id_etapa where l.id = $1::uuid", lead.id)
-    assert str(adotado["id_agente"]) == id_agente_b and str(adotado["dono_etapa"]) == id_agente_b and adotado["codigo"] == "sdr"
-    # ...e recomeça do zero para a IA: nada do produto A no que ela lê (conversa, dados, ficha); a conversa fica guardada.
-    assert await banco.historico(lead.id) == []
-    assert await banco.fatos_vigentes(lead.id) == {}
-    assert (await banco.comeco_da_conversa(lead.id))["resumo"] == ""
+    velho = await pool.fetchrow("select id_agente, estado, motivo_estado from agentesia_leads where id = $1::uuid", lead.id)
+    assert str(velho["id_agente"]) == id_agente_a and velho["estado"] == "encerrado" and velho["motivo_estado"] == "produto_trocado"
     assert await pool.fetchval("select count(*) from agentesia_mensagens where id_lead = $1::uuid", lead.id) == 2
-    assert await pool.fetchval("select count(*) from agentesia_lead_fatos where id_lead = $1::uuid", lead.id) == 1
-    assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1::uuid and tipo = 'memoria_zerada'", lead.id) == 1
+    assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1::uuid and tipo = 'lead_arquivado'", lead.id) == 1
+    adotado = await pool.fetchrow(
+        "select l.id_agente, l.estado, e.codigo from agentesia_leads l join agentesia_agente_etapas e on e.id = l.id_etapa where l.id = $1::uuid", calado.id)
+    assert str(adotado["id_agente"]) == id_agente_b and adotado["estado"] == "ativo" and adotado["codigo"] == "sdr"
+
+    # A pessoa volta a escrever: lead NOVO no B, do zero (nada do produto A no que a IA lê).
+    agente_b = await banco.agente_do_canal(zapi["id"])
+    novo = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_b,
+                                           telefone=lead.telefone, id_sessao="sessao-lixeira")
+    assert novo.novo and novo.id != lead.id and novo.id_agente == id_agente_b and novo.estado == "ativo"
+    assert await pool.fetchval("select codigo from agentesia_agente_etapas where id = $1::uuid", novo.id_etapa) == "sdr"
+    assert await banco.historico(novo.id) == [] and await banco.fatos_vigentes(novo.id) == {}
+    assert (await banco.comeco_da_conversa(novo.id))["resumo"] == ""
+    assert (await banco.lead_por_sessao(esc1, "sessao-lixeira")).id == novo.id      # a sessão aponta o lead vivo
+    de_novo = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_b,
+                                              telefone=lead.telefone, id_sessao="sessao-lixeira")
+    assert de_novo.id == novo.id and not de_novo.novo                               # um só lead vivo por número
 
     # 3. Restaurar: volta pausado e sem número, pedindo ativação. Não rouba o número do B.
     restaurado = await cliente.patch(f"/api/produtos-ativados/{id_a}", headers=h1, json={"excluido_em": None})
@@ -184,13 +199,14 @@ async def test_lixeira_solta_o_numero_e_restaurar_pede_ativacao(ambiente):
     assert (await banco.agente_do_canal(zapi["id"])).id == id_agente_b and (await banco.agente_do_canal(oficial["id"])).id == id_agente_a
     assert (await banco.agente_do_canal(zapi2["id"])).id == agente_c.id
 
-    # 6. Excluir de vez também solta: B (com lead) fica pausado e sem número; A (sem lead) é apagado.
+    # 6. Excluir de vez também solta: B (com lead) fica pausado e sem número; A também (guarda o lead arquivado).
     assert (await cliente.delete(f"/api/produtos-ativados/{id_b}", headers=h1)).status_code == 200
     agente_b = await pool.fetchrow("select id_canal, id_canal_anterior, situacao from agentesia_agentes where id = $1::uuid", id_agente_b)
     assert agente_b["id_canal"] is None and str(agente_b["id_canal_anterior"]) == zapi["id"] and agente_b["situacao"] == "pausado"
     assert await _disponivel(cliente, h1, zapi) and await banco.agente_do_canal(zapi["id"]) is None
     assert (await cliente.delete(f"/api/produtos-ativados/{id_a}", headers=h1)).status_code == 200
-    assert await pool.fetchval("select count(*) from agentesia_agentes where id = $1::uuid", id_agente_a) == 0
+    assert await pool.fetchval("select id_canal from agentesia_agentes where id = $1::uuid", id_agente_a) is None
+    assert await pool.fetchval("select count(*) from agentesia_leads where id = $1::uuid", lead.id) == 1
     assert await _disponivel(cliente, h1, oficial)
     assert not await _disponivel(cliente, h2, zapi2)                    # o do escritório 2 continua em uso
 
@@ -260,3 +276,35 @@ async def test_ativado_sem_numero_edita_normal(ambiente):
     agentes[0]["prompt"] += " Editado."
     r = await cliente.post(f"/api/produtos-ativados/{id_p}/sincronizar", headers=h, json={"nome": "Júlia", "agentes": agentes})
     assert r.status_code == 200, r.text
+
+
+async def test_troca_de_produto_sem_a_022_zera_a_memoria(ambiente, monkeypatch):
+    """Servidor novo antes da migração 022: o lead passa para o produto novo (não dá para ter dois por número), mas a
+    IA nova não lê nada do produto antigo (dados arquivados, ficha apagada, conversa cortada no marco)."""
+    from app.gestao import produtos
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    esc, h, zapi, _oficial = await _escritorio(cliente, pool, "Sem 022", "token-bom-" + uuid.uuid4().hex[:8])
+    id_a, agentes_a = await _produto(cliente, h, "Auxílio")
+    assert (await cliente.post(f"/api/produtos-ativados/{id_a}/ativar", headers=h, json=_payload(agentes_a, zapi))).status_code == 200
+    escritorio, canal = await banco.escritorio(esc), await banco.canal(zapi["id"])
+    lead = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal, agente=await banco.agente_do_canal(zapi["id"]),
+                                           telefone="55119" + str(uuid.uuid4().int)[:8], id_sessao="sessao-sem-022")
+    await pool.execute("""insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em)
+                          values ($1::uuid, $2::uuid, 'ia', 'texto', 'Em qual ano foi o acidente?', now())""", esc, lead.id)
+    await pool.execute("insert into agentesia_lead_fatos (id_escritorio, id_lead, chave, valor, fonte) values ($1::uuid, $2::uuid, 'acidente_ano', '2026', 'extrator')",
+                       esc, lead.id)
+    assert (await cliente.patch(f"/api/produtos-ativados/{id_a}", headers=h,
+                                json={"excluido_em": datetime.now(timezone.utc).isoformat()})).status_code == 200
+
+    async def sem_022(_conexao):
+        return False
+    monkeypatch.setattr(produtos, "_arquivo_de_leads_pronto", sem_022)
+    id_b, agentes_b = await _produto(cliente, h, "Maternidade")
+    ativado_b = await cliente.post(f"/api/produtos-ativados/{id_b}/ativar", headers=h, json=_payload(agentes_b, zapi))
+    assert ativado_b.status_code == 200, ativado_b.text
+    linha = await pool.fetchrow("select id_agente, estado from agentesia_leads where id = $1::uuid", lead.id)
+    assert str(linha["id_agente"]) == ativado_b.json()["id_agente"] and linha["estado"] == "ativo"
+    assert await banco.historico(lead.id) == [] and await banco.fatos_vigentes(lead.id) == {}
+    assert await pool.fetchval("select count(*) from agentesia_mensagens where id_lead = $1::uuid", lead.id) == 1

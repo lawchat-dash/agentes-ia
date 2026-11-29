@@ -390,8 +390,9 @@ class Executor:
         if not id_card:
             id_contato = await self._id_contato(contexto)
             id_card = await helena.card_do_contato(dados["id_painel"], id_contato)
-            if id_card and gatilho == "lead_novo":
+            if id_card and gatilho == "lead_novo" and not await self._voltou_de_arquivado(lead):
                 return {"acao": "ignorada", "motivo": "o contato já tem card aberto neste painel; o lead novo só cria"}
+            # Volta de um lead arquivado na troca de produto: o card do produto antigo vem para o começo do funil novo.
             if not id_card:
                 from app import automacoes
 
@@ -413,6 +414,13 @@ class Executor:
                  situacao = 'ok', erro = null, sincronizado_em = now()""",
             contexto["id_escritorio"], lead["id"], id_card, dados["id_painel"], dados["id_etapa_helena"])
         return {"card": id_card, "acao": acao}
+
+    async def _voltou_de_arquivado(self, lead: dict[str, Any]) -> bool:
+        """O contato tem, neste número, um lead arquivado na troca de produto (este é o lead novo dele)."""
+        return bool(await self._pool.fetchval(
+            """select exists(select 1 from agentesia_leads a join agentesia_leads l on l.id = $1
+                              where a.id_contato = l.id_contato and a.id_canal = l.id_canal and a.id <> l.id
+                                and a.motivo_estado = 'produto_trocado')""", lead["id"]))
 
     async def _etapa_mudou(self, id_lead: Any, gatilho: str) -> str | None:
         """Ação nascida de 'etapa:X' e o lead já está em outra etapa (a ação esperou uma nova tentativa): devolve a etapa

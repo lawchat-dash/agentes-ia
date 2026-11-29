@@ -71,7 +71,7 @@ class RepositorioMemoria:
         if nome:
             self.__dict__.setdefault("nomes", {}).setdefault(telefone, nome)     # como no banco: não sobrescreve
         for lead in self.leads.values():
-            if lead.id_canal == canal.id and lead.telefone == telefone:
+            if lead.id_canal == canal.id and lead.telefone == telefone and lead.motivo_estado != "produto_trocado":
                 if id_sessao and lead.id_sessao_helena != id_sessao:
                     lead.id_sessao_helena = id_sessao
                 return replace(lead, novo=False)

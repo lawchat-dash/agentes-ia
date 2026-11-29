@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from app import armazenamento
 from app.banco.postgres import MARCO_MEMORIA_ZERADA
+from app.banco.tipos import MOTIVO_ARQUIVADO
 from app.cerebro import catalogo as catalogo_motor
 from app import cobranca
 from app.gestao import log_plataforma
@@ -750,24 +751,64 @@ async def _soltar_canal(conexao: Any, id_agente: str, motivo: str) -> str | None
     return str(id_canal) if id_canal else None
 
 
-async def _adotar_leads_do_numero(conexao: Any, id_agente: str, id_canal: str) -> int:
-    """O agente que assume um número herda os leads dele. O lead é único por número e contato, e o motor acha o
-    agente pelo canal: o lead que falou com o produto antigo (na lixeira ou excluído) ficaria preso numa etapa que
-    o agente novo não tem e a IA não responderia ("agente_sem_etapa"). Ele entra no início do funil novo; estado
-    (pausa do atendente, pediu para parar, encerrado) fica como está. Os leads do próprio agente (reativou no mesmo
-    número) não mudam.
+async def _arquivo_de_leads_pronto(conexao: Any) -> bool:
+    """A migração 022 rodou? (lead único só entre os não arquivados; sem ela, um arquivado prenderia o número)."""
+    return bool(await conexao.fetchval(
+        """select to_regclass('public.agentesia_leads_canal_contato_vivo') is not null
+              and not exists (select 1 from pg_constraint where conname = 'agentesia_leads_id_canal_id_contato_key')"""))
 
-    Memória: o produto novo recomeça a conversa do zero (antes a IA da maternidade lia a conversa e os dados do
-    Auxílio-Acidente e falava "do seu filho"). Os dados extraídos ficam arquivados (substituido_em), a ficha
-    resumida sai e o marco MARCO_MEMORIA_ZERADA corta o que a IA lê (app/banco/postgres.py): a conversa antiga
-    continua guardada e aparece na tela, mas não entra no prompt, e as boas-vindas do produto novo saem de novo."""
+
+# O lead já conversou com um agente (a IA respondeu ou um turno rodou): é dele, e na troca de produto fica arquivado.
+_JA_CONVERSOU = """(exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'ia')
+                    or exists (select 1 from agentesia_turnos t where t.id_lead = l.id))"""
+
+
+async def _adotar_leads_do_numero(conexao: Any, id_agente: str, id_canal: str) -> int:
+    """O agente que assume um número e os leads que já estavam nele (troca de produto: o antigo foi para a lixeira ou
+    foi excluído). O motor acha o agente pelo canal.
+
+    Com a migração 022 (o normal): os leads que já conversaram com o agente antigo ficam ARQUIVADOS, sem apagar nada:
+    estado 'encerrado', motivo 'produto_trocado', a conversa e os dados guardados e visíveis no painel, os follow-ups
+    cancelados. A IA não responde por eles. Se a pessoa voltar a escrever, nasce um lead NOVO no agente novo (começa
+    no SDR, memória do zero, boas-vindas do produto novo): nunca a IA nova com o contexto do produto antigo.
+    Os leads do número que nunca conversaram com IA nenhuma passam para o agente novo, no começo do funil.
+    Os do próprio agente (reativou no mesmo número) não mudam. Devolve quantos leads mudaram.
+
+    Sem a 022 (servidor novo antes da migração): modo antigo seguro. Todos passam para o agente novo, no começo do
+    funil, com a memória zerada (dados arquivados em substituido_em, ficha apagada e o marco MARCO_MEMORIA_ZERADA,
+    que corta o que a IA lê; app/banco/postgres.py)."""
+    escritorio = "(select a.id_escritorio from agentesia_agentes a where a.id = $1::uuid)"
+    principal = "(select e.id from agentesia_agente_etapas e where e.id_agente = $1::uuid and e.principal)"
+    if await _arquivo_de_leads_pronto(conexao):
+        arquivados = await conexao.fetchval(
+            f"""with velhos as (
+                 update agentesia_leads l
+                    set estado = 'encerrado', motivo_estado = $3, pausado_ate = null, responder_apos = null,
+                        processando_ate = null, atualizado_em = now()
+                  where l.id_canal = $2::uuid and l.id_agente is distinct from $1::uuid and l.id_escritorio = {escritorio}
+                    and l.motivo_estado is distinct from $3 and {_JA_CONVERSOU}
+                 returning l.id, l.id_escritorio, l.id_agente
+               ), fu as (
+                 update agentesia_followups f set situacao = 'cancelado', motivo = 'produto_trocado', atualizado_em = now()
+                   from velhos v where f.id_lead = v.id and f.situacao in ('pendente', 'reservado') returning 1
+               ), aviso as (
+                 insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+                 select v.id_escritorio, v.id, 'lead_arquivado', 'info', 'cliente',
+                        'Outro produto assumiu o número: este lead ficou arquivado. Se voltar a escrever, começa do zero no produto novo.',
+                        jsonb_build_object('id_agente_antigo', v.id_agente::text, 'id_agente_novo', $1::text)
+                   from velhos v returning 1
+               )
+               select count(*) from velhos""", id_agente, id_canal, MOTIVO_ARQUIVADO)
+        sem_conversa = await conexao.execute(
+            f"""update agentesia_leads l set id_agente = $1::uuid, id_etapa = {principal}, atualizado_em = now()
+                 where l.id_canal = $2::uuid and l.id_agente is distinct from $1::uuid and l.id_escritorio = {escritorio}
+                   and l.motivo_estado is distinct from $3""", id_agente, id_canal, MOTIVO_ARQUIVADO)
+        return int(arquivados or 0) + int(sem_conversa.split()[-1])
     resultado = await conexao.fetchval(
-        """with movidos as (
+        f"""with movidos as (
              update agentesia_leads l
-                set id_agente = $1::uuid, atualizado_em = now(),
-                    id_etapa = (select e.id from agentesia_agente_etapas e where e.id_agente = $1::uuid and e.principal)
-              where l.id_canal = $2::uuid and l.id_agente is distinct from $1::uuid
-                and l.id_escritorio = (select a.id_escritorio from agentesia_agentes a where a.id = $1::uuid)
+                set id_agente = $1::uuid, atualizado_em = now(), id_etapa = {principal}
+              where l.id_canal = $2::uuid and l.id_agente is distinct from $1::uuid and l.id_escritorio = {escritorio}
              returning l.id, l.id_escritorio
            ), fatos as (
              update agentesia_lead_fatos f set substituido_em = now()

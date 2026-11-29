@@ -55,6 +55,7 @@ MOTIVOS = {
     "pediu_parar": "O lead pediu para parar",
     "desqualificado": "Lead desqualificado",
     "encerrado_pela_equipe": "Encerrada pela equipe",
+    "produto_trocado": "Arquivado: outro produto assumiu o número (se voltar a escrever, começa do zero)",
 }
 
 _SELECAO = """
