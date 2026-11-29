@@ -4,11 +4,12 @@ import { cn } from "@/lib/utils";
 /** [[midia:nome]] / [[audio|video:nome]] (ciano), {{ campo }} (roxo) ou @tag (azul) no split.
  *  Aceita QUALQUER mídia (áudio/vídeo/imagem) — o marcador vira um link, não só áudio. */
 const MIDIA_PREFIXO = "(?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem)";
-const TOKEN_ALT = `\\[\\[${MIDIA_PREFIXO}:[^\\]]*\\]\\]|\\{\\{[^}]*\\}\\}|(?<![\\wÀ-ÿ])@[A-Za-zÀ-ÿ][\\wÀ-ÿ]*`;
-const TOKEN_SPLIT = new RegExp(`(${TOKEN_ALT})`, "g");
+const TOKEN_ALT = `\\[\\[\\s*${MIDIA_PREFIXO}\\s*:[^\\]\\n]*\\]\\]|\\{\\{[^}]*\\}\\}|(?<![\\wÀ-ÿ])@[A-Za-zÀ-ÿ][\\wÀ-ÿ]*`;
+// "i" e espaço antes/depois do ":": igual ao motor (catalogo._MARCADOR_DE_MIDIA), ex. [[ Áudio : X ]].
+const TOKEN_SPLIT = new RegExp(`(${TOKEN_ALT})`, "gi");
 
 const isAction = (p: string) => p.startsWith("@");
-const isAudioMarker = (p: string) => new RegExp(`^\\[\\[\\s*${MIDIA_PREFIXO}:`, "i").test(p);
+const isAudioMarker = (p: string) => new RegExp(`^\\[\\[\\s*${MIDIA_PREFIXO}\\s*:`, "i").test(p);
 
 interface Props {
   value: string;
@@ -125,7 +126,7 @@ export function extractFields(text: string): string[] {
  *  TOLERANTE ao escape do markdown (\[\[...\]\]): o editor rico escapa colchetes ao salvar.
  *  Devolve o inner completo (ex.: "audio:Video Inicial") pra a edição rápida achar/trocar o exato. */
 export function extractAudios(text: string): string[] {
-  const re = /\\?\[\\?\[\s*((?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem):\s*[^\]\\]+?)\s*\\?\]\\?\]/gi;
+  const re = /\\?\[\\?\[\s*((?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem)\s*:\s*[^\]\\\n]+?)\s*\\?\]\\?\]/gi;
   const seen = new Set<string>();
   const out: string[] = [];
   let m: RegExpExecArray | null;
@@ -141,7 +142,7 @@ export function extractAudios(text: string): string[] {
 
 /** Normaliza os marcadores de mídia pra forma LIMPA [[prefixo:nome]] (des-escapa \[\[...\]\]). */
 export const normalizeAudioMarkers = (text: string): string =>
-  text.replace(/\\?\[\\?\[\s*((?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem):[^\]\\]+?)\s*\\?\]\\?\]/gi, "[[$1]]");
+  text.replace(/\\?\[\\?\[\s*((?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem)\s*:[^\]\\\n]+?)\s*\\?\]\\?\]/gi, "[[$1]]");
 
 /** Marcador de mídia pronto pra inserir (botão do editor e edição rápida). Genérico: [[midia:nome]]. */
 export const audioMarker = (nome: string): string => `[[midia:${nome}]]`;

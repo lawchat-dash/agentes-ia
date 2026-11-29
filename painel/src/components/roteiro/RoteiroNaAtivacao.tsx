@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { Clapperboard, Mic, Video } from "lucide-react";
 import { api } from "@/api";
 import { nomeCurto } from "./VozesProntas";
-import { normalizarMarcador, type ParteRoteiro, type Qualidade, type RoteiroDoProduto, type VozesDoProduto } from "./tipos";
+import { normalizarMarcador, parteResolvida, type ParteRoteiro, type Qualidade, type RoteiroDoProduto, type VozesDoProduto } from "./tipos";
 
 /** versao: mudar o número busca de novo (ex.: depois de aplicar uma voz pronta). */
 export function useRoteiroDoProduto(idProduto: string | null | undefined, ligado: boolean, versao = 0) {
@@ -58,6 +58,15 @@ export function midiaDaParte(parte: ParteRoteiro, vozes: VozesDoProduto | null, 
   Omit<MidiaCoberta, "marcador"> | null {
   if (emTexto.has(parte.id)) return null;
   const g = parte.gravacao;
+  // Parte geral gravada com outra voz (ou com a própria voz em outro produto): o motor manda a voz escolhida.
+  const esc = vozes?.escolhida;
+  const vozDoProduto = parte.pela_voz && esc?.modo === "pronta" && esc.id_voz
+    ? vozes?.vozes.find((v) => v.id === esc.id_voz) : undefined;
+  const audioDoProduto = vozDoProduto?.audios.find((a) => a.id_parte === parte.id);
+  if (vozDoProduto && audioDoProduto) {
+    return { titulo: parte.titulo, id_parte: parte.id, rotulo: `Voz ${nomeCurto(vozDoProduto.nome)}`, origem: "pronta",
+             url: audioDoProduto.url, tipo: audioDoProduto.tipo, qualidade: null };
+  }
   if (g && (g.origem ?? "propria") !== "pronta") {
     return { titulo: parte.titulo, id_parte: parte.id, rotulo: "Sua gravação", origem: "propria", url: g.url, tipo: g.tipo, qualidade: g.qualidade };
   }
@@ -69,7 +78,6 @@ export function midiaDaParte(parte: ParteRoteiro, vozes: VozesDoProduto | null, 
     return { titulo: parte.titulo, id_parte: parte.id, rotulo: nome ? `Voz ${nomeCurto(nome)}` : "Voz pronta", origem: "pronta",
              url: atual?.url ?? g.url, tipo: atual?.tipo ?? g.tipo, qualidade: null };
   }
-  const esc = vozes?.escolhida;
   if (esc?.modo === "pronta" && esc.id_voz) {
     const voz = vozes?.vozes.find((v) => v.id === esc.id_voz);
     const audio = voz?.audios.find((a) => a.id_parte === parte.id);
@@ -123,8 +131,8 @@ export function CardRoteiroAtivacao({ roteiro, aoGravar }: { roteiro: RoteiroDoP
   const feitas = roteiro.obrigatorias_gravadas ?? roteiro.gravadas;
   const pronto = roteiro.concluido ?? tudo;
   const objFaltam = (roteiro.objecoes ?? 0) - (roteiro.objecoes_gravadas ?? 0);
-  // Parte em texto (escolha do escritório) não falta.
-  const partesFaltam = roteiro.partes.filter((p) => p.secao !== "objecoes" && !p.gravacao && !p.em_texto);
+  // Parte em texto (escolha do escritório) ou que vai com a voz escolhida (pela_voz) não falta.
+  const partesFaltam = roteiro.partes.filter((p) => p.secao !== "objecoes" && !parteResolvida(p));
   const audiosFaltam = partesFaltam.filter((p) => p.tipo === "audio").length;
   const videosFaltam = partesFaltam.filter((p) => p.tipo === "video").length;
   return (

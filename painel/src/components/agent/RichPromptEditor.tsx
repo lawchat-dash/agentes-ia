@@ -54,7 +54,8 @@ const ParagraphKeepBlank = Paragraph.extend({
 const FIELD_RE = /\{\{[^}]*\}\}/g;
 // Marcador de MÍDIA [[midia|audio|video:nome]] (ciano). O markdown escapa colchetes ([→\[) ao
 // salvar, mas o des-escape no onUpdate devolve a forma limpa; no editor o texto já é literal.
-const AUDIO_RE = /\[\[(?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem):[^\]]*\]\]/g;
+// Igual ao motor (catalogo._MARCADOR_DE_MIDIA): espaço antes/depois do ":" e maiúsculas ([[ Áudio : X ]]).
+const AUDIO_RE = /\[\[\s*(?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem)\s*:[^\]\n]*\]\]/gi;
 /** "[[audio:Honorários]]" → "honorarios" (o prefixo não importa; mesma comparação do servidor). */
 const nomeNormalizadoDoMarcador = (token: string) => {
   const dentro = token.replace(/^\[\[/, "").replace(/\]\]$/, "");
@@ -452,7 +453,7 @@ export const RichPromptEditor = forwardRef<RichPromptEditorHandle, Props>(
         // Des-escapa os marcadores de áudio (\[\[audio:...\]\] → [[audio:...]]): o serializador
         // markdown escapa colchetes, o que quebrava o marcador no dado salvo.
         const md = ((editor.storage as any).markdown.getMarkdown() as string)
-          .replace(/\\?\[\\?\[\s*((?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem):[^\]\\]+?)\s*\\?\]\\?\]/gi, "[[$1]]");
+          .replace(/\\?\[\\?\[\s*((?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem)\s*:[^\]\\\n]+?)\s*\\?\]\\?\]/gi, "[[$1]]");
         onChange(md);
         detectMentionRef.current(editor);
       },
@@ -470,7 +471,7 @@ export const RichPromptEditor = forwardRef<RichPromptEditorHandle, Props>(
     useEffect(() => {
       if (!editor || editor.isFocused) return;
       const atual = ((editor.storage as any).markdown.getMarkdown() as string)
-        .replace(/\\?\[\\?\[\s*((?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem):[^\]\\]+?)\s*\\?\]\\?\]/gi, "[[$1]]");
+        .replace(/\\?\[\\?\[\s*((?:[aá]udio|v[ií]deo|m[ií]dia|media|imagem)\s*:[^\]\\\n]+?)\s*\\?\]\\?\]/gi, "[[$1]]");
       if (String(value ?? "").trim() !== String(atual ?? "").trim()) {
         editor.commands.setContent(value || "", { emitUpdate: false } as any);
       }

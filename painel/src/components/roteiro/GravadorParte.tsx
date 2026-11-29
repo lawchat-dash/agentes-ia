@@ -234,7 +234,9 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true }: {
 
   const excluir = async () => {
     const pronta = parte.gravacao?.origem === "pronta";
-    if (!(await confirmar(pronta
+    if (!(await confirmar(parte.pela_voz
+      ? { titulo: "Tirar a gravação geral?", texto: "Esta gravação vale para os outros produtos que têm esta parte e sai deles. Neste produto nada muda: segue a voz escolhida.", confirmar: "Tirar", perigo: true }
+      : pronta
       ? { titulo: "Tirar a voz pronta?", texto: "O modelo sai desta parte e da sua Biblioteca, e a parte volta para gravar.", confirmar: "Tirar", perigo: true }
       : { titulo: "Excluir este envio?", texto: "A gravação sai da Biblioteca e esta parte volta para gravar.", confirmar: "Excluir", perigo: true }))) return;
     try {
@@ -247,6 +249,8 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true }: {
   const g = parte.gravacao;
   // Voz pronta da LawChat: gravar ou enviar por cima vira gravação própria (a própria sempre vale mais).
   const pronta = g?.origem === "pronta";
+  // Parte geral: neste produto o agente manda a voz escolhida, não a gravação (de outra voz ou de outro produto).
+  const doProduto = parte.pela_voz && g ? parte.audio_pela_voz ?? null : null;
   const mostrarGravador = !g || regravar || gravando || !!previa;
 
   return (
@@ -265,18 +269,24 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true }: {
           <div className="rg-enviado-topo">
             <div>
               <b>{parte.titulo}</b>
-              <small><CheckCircle2 size={13} />{pronta ? `Voz pronta${g.voz_nome ? ` · ${g.voz_nome}` : ""} (modelo da LawChat)`
+              <small><CheckCircle2 size={13} />{doProduto ? `Voz pronta${doProduto.voz_nome ? ` · ${doProduto.voz_nome}` : ""} (a voz escolhida para este produto)`
+                : pronta ? `Voz pronta${g.voz_nome ? ` · ${g.voz_nome}` : ""} (modelo da LawChat)`
                 : g.reaproveitada ? "Você já tem este material (gravado em outro produto)" : "Enviado com sucesso"}
-                {g.duracao_s ? ` · ${fmtTempo(g.duracao_s)}` : ""} · {quando(g.atualizado_em || g.criado_em)}</small>
-              {g.qualidade && g.qualidade !== "boa" && <small className="rg-alerta">Recebido, mas com problema de som: {FRASE_QUALIDADE[g.qualidade].toLowerCase()}</small>}
+                {!doProduto && g.duracao_s ? ` · ${fmtTempo(g.duracao_s)}` : ""}{doProduto ? "" : ` · ${quando(g.atualizado_em || g.criado_em)}`}</small>
+              {!doProduto && g.qualidade && g.qualidade !== "boa" && <small className="rg-alerta">Recebido, mas com problema de som: {FRASE_QUALIDADE[g.qualidade].toLowerCase()}</small>}
             </div>
             <div className="rg-enviado-acoes">
-              <button type="button" title={pronta ? "Gravar com a minha voz" : "Gravar ou enviar novamente"} aria-label={pronta ? "Gravar com a minha voz" : "Gravar ou enviar novamente"} onClick={() => setRegravar(true)} disabled={!liberado}><RotateCcw size={15} /></button>
-              <button type="button" className="perigo" title={pronta ? "Tirar a voz pronta desta parte" : "Excluir este envio"} aria-label={pronta ? "Tirar a voz pronta desta parte" : "Excluir este envio"} onClick={excluir}><Trash2 size={15} /></button>
+              {!doProduto && <button type="button" title={pronta ? "Gravar com a minha voz" : "Gravar ou enviar novamente"} aria-label={pronta ? "Gravar com a minha voz" : "Gravar ou enviar novamente"} onClick={() => setRegravar(true)} disabled={!liberado}><RotateCcw size={15} /></button>}
+              <button type="button" className="perigo" title={doProduto ? "Tirar a gravação geral (dos outros produtos)" : pronta ? "Tirar a voz pronta desta parte" : "Excluir este envio"} aria-label={doProduto ? "Tirar a gravação geral (dos outros produtos)" : pronta ? "Tirar a voz pronta desta parte" : "Excluir este envio"} onClick={excluir}><Trash2 size={15} /></button>
             </div>
           </div>
-          {g.tipo === "video" ? <video src={g.url} controls preload="metadata" playsInline /> : <audio src={g.url} controls preload="metadata" />}
-          {pronta && <small className="rg-ajuda">Prefere a sua voz? Grave ou envie por cima: a sua gravação passa a valer no lugar deste modelo.</small>}
+          {doProduto
+            ? (doProduto.tipo === "video" ? <video src={doProduto.url} controls preload="metadata" playsInline /> : <audio src={doProduto.url} controls preload="metadata" />)
+            : g.tipo === "video" ? <video src={g.url} controls preload="metadata" playsInline /> : <audio src={g.url} controls preload="metadata" />}
+          {doProduto && <small className="rg-ajuda">Neste produto o agente usa a voz pronta escolhida. {pronta
+            ? "A gravação desta parte, de outra voz, continua valendo nos outros produtos." : "A sua gravação continua valendo nos outros produtos."}
+            {" "}Para usar a sua voz aqui, escolha gravar o roteiro com a sua voz.</small>}
+          {pronta && !doProduto && <small className="rg-ajuda">Prefere a sua voz? Grave ou envie por cima: a sua gravação passa a valer no lugar deste modelo.</small>}
         </div>
       )}
 

@@ -2456,8 +2456,15 @@ async def laboratorio(id_agente: str, dados: MensagemLab, pedido: Request, ctx: 
         raise HTTPException(404, "Agente não encontrado.")
     if not _modelo_falso(pedido) and await cobranca.bloqueado(repo.pool, ctx.escritorio()):
         raise HTTPException(402, SEM_SALDO)
+    from app.gestao.teste_ia import midias_de_hoje
+    try:                                     # os áudios do roteiro de hoje, como no motor; sem eles a IA segue em texto
+        midias = await midias_de_hoje(repo.pool, ctx.escritorio(), agente)
+    except Exception:                        # noqa: BLE001 - o mapa nunca derruba o laboratório
+        import logging
+        logging.getLogger("agentesia").warning("falha ao ler as mídias do roteiro no laboratório", exc_info=True)
+        midias = {}
     resultado = await pedido.app.state.laboratorios.mensagem(
-        escritorio=escritorio, agente=agente, id_conversa=dados.id_conversa, texto=dados.texto.strip())
+        escritorio=escritorio, agente=agente, id_conversa=dados.id_conversa, texto=dados.texto.strip(), midias=midias)
     turno = resultado.get("turno") or {}
     await cobranca.gravar_teste(repo.pool, id_escritorio=ctx.escritorio(), chamadas=turno.get("chamadas") or [],
                                 origem="laboratorio", id_agente=id_agente, codigo_etapa=turno.get("etapa_antes") or None)

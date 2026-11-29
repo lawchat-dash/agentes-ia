@@ -6,6 +6,7 @@ hoje do escritório para a parte do roteiro com aquele marcador (agentesia_rotei
        origem 'propria' -> o arquivo da biblioteca de mídia (numa parte GERAL, gravada uma vez para todos os produtos,
                            o produto com "áudios prontos" usa a voz escolhida: ver o passo 2);
        origem 'pronta'  -> o áudio ATUAL da voz pronta (a LawChat corrigiu o áudio: vale o novo), senão o da biblioteca;
+                           numa parte GERAL com outra voz escolhida para o produto, a escolhida (se tem áudio para ela);
                            parte que o escritório deixou em texto (agentesia_voz_do_produto.partes_em_texto): não vale;
   2. sem gravação: a voz pronta escolhida para o produto (modo 'pronta'), se ela tem áudio para a parte (parte nova que
      a LawChat subir entra sozinha), salvo parte em texto;
@@ -62,7 +63,7 @@ _SQL = """with partes as (
           select pt.id::text as id_parte, pt.marcador, pt.chave_geral, pt.tipo as tipo_parte,
                  {origem} as origem, m.url as url_biblioteca, m.tipo as tipo_biblioteca,
                  pronta.url as url_pronta, pronta.tipo as tipo_pronta,
-                 voz.url as url_voz, voz.tipo as tipo_voz,
+                 voz.url as url_voz, voz.tipo as tipo_voz, {id_voz} as id_voz_gravacao, e.id_voz as id_voz_escolha,
                  e.modo, coalesce(pt.id = any(e.partes_em_texto), false) as em_texto
             from partes pt
             left join escolha e on true
@@ -80,9 +81,9 @@ _JUNTAS_SEM_VOZES = ("left join lateral (select null::text as url, null::text as
 
 # Do esquema mais novo ao mais velho: com a 021; só a 020 (sem escolha); só a 019 (tudo é gravação própria).
 _VERSOES = (
-    _SQL.format(escolha=_ESCOLHA, origem="g.origem", juntas=_JUNTAS_VOZES),
-    _SQL.format(escolha=_SEM_ESCOLHA, origem="g.origem", juntas=_JUNTAS_VOZES),
-    _SQL.format(escolha=_SEM_ESCOLHA, origem="'propria'::text", juntas=_JUNTAS_SEM_VOZES),
+    _SQL.format(escolha=_ESCOLHA, origem="g.origem", id_voz="g.id_voz", juntas=_JUNTAS_VOZES),
+    _SQL.format(escolha=_SEM_ESCOLHA, origem="g.origem", id_voz="g.id_voz", juntas=_JUNTAS_VOZES),
+    _SQL.format(escolha=_SEM_ESCOLHA, origem="'propria'::text", id_voz="null::uuid", juntas=_JUNTAS_SEM_VOZES),
 )
 # A versão que deu certo por último: sem a 021 (produção antes de aplicar), cada leitura sem cache seriam duas idas ao
 # banco (uma com erro, que ainda suja o log do Postgres). Guarda por REVER_S e depois tenta a mais nova de novo (a
@@ -112,6 +113,14 @@ def _resolver(linha: Any) -> dict[str, Any] | None:
         if (linha["origem"] or "propria") != "pronta":
             return {"url": linha["url_biblioteca"], "tipo": linha["tipo_biblioteca"] or linha["tipo_parte"],
                     "origem": "propria", "id_parte": linha["id_parte"], "url_biblioteca": linha["url_biblioteca"]}
+        if (linha["chave_geral"] and voz_do_produto and linha["id_voz_escolha"]
+                and linha["id_voz_escolha"] != linha["id_voz_gravacao"]):
+            # Parte GERAL com a voz pronta de outro "usar" (a gravação é uma só para todos os produtos e fica com a voz
+            # do último): vale a voz escolhida para este produto, para a conversa não misturar duas vozes. Sem áudio da
+            # voz escolhida para a parte, segue a da gravação. "url_biblioteca" fica o link da gravação: é ele que o
+            # "usar" pôs na ZapSign, e o pós-assinatura (app/acoes.py) troca pelo áudio de hoje.
+            return {"url": linha["url_voz"], "tipo": linha["tipo_voz"] or linha["tipo_parte"], "origem": "voz",
+                    "id_parte": linha["id_parte"], "url_biblioteca": linha["url_biblioteca"]}
         if not linha["em_texto"]:
             return {"url": linha["url_pronta"] or linha["url_biblioteca"],
                     "tipo": (linha["tipo_pronta"] if linha["url_pronta"] else linha["tipo_biblioteca"]) or linha["tipo_parte"],

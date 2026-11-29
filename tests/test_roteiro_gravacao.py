@@ -368,3 +368,75 @@ async def test_parte_em_texto_e_situacao_da_ativacao(ambiente):
     assert next(p for p in (await item()).json()["produtos"] if p["id"] == produto)["status_ativacao"] == "ativo"
     await pool.execute("update agentesia_produtos_ativados set excluido_em = now() where id_escritorio = $1::uuid", esc["id"])
     assert next(p for p in (await item()).json()["produtos"] if p["id"] == produto)["status_ativacao"] is None
+
+
+@precisa_pg
+async def test_parte_coberta_so_pela_voz_escolhida_nao_falta(ambiente):
+    """Parte sem gravação que o motor manda com a voz pronta escolhida (021, modo 'pronta'), inclusive a parte geral com
+    o áudio da voz em outro produto, conta como resolvida no resumo e vem com "pela_voz"; voz inativa não vale."""
+    from app.gestao import midias_do_roteiro
+    from app.gestao.rotas_roteiro_gravacao import api
+    from app.gestao.rotas_vozes_prontas import api as api_vozes
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(api)
+    cliente._transport.app.include_router(api_vozes)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    pool = banco._pool
+    produto_a, produto_b = await _produto(pool, "Pela Voz A"), await _produto(pool, "Pela Voz B")
+    partes_a = {p["marcador"]: p for p in (await cliente.post(f"/api/admin/biblioteca/produtos/{produto_a}/roteiro/puxar")).json()["partes"]}
+    partes_b = {p["marcador"]: p for p in (await cliente.post(f"/api/admin/biblioteca/produtos/{produto_b}/roteiro/puxar")).json()["partes"]}
+    chave = f"geral_pela_voz_{uuid.uuid4().hex[:6]}"
+    for partes in (partes_a, partes_b):
+        await pool.execute("update agentesia_roteiro_partes set chave_geral = $2 where id = $1::uuid",
+                           partes["Video Inicial"]["id"], chave)
+    voz = (await cliente.post("/api/admin/vozes-prontas", json={"nome": "Voz Resumo", "genero": "feminina"})).json()
+    # A voz tem "Como funciona" e a objeção no A; o vídeo geral só no B (vale para o A pela chave_geral).
+    for parte in (partes_a["Como funciona"], partes_a["objecao_caro"], partes_b["Video Inicial"]):
+        assert (await cliente.post(f"/api/admin/vozes-prontas/{voz['id']}/partes/{parte['id']}",
+                                   json={"conteudo_base64": _b64(OGG), "mime": "audio/ogg"})).status_code == 200
+    esc = (await cliente.post("/api/admin/escritorios", json={
+        "nome": "Pela Voz Adv", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:8]})).json()["escritorio"]
+    h = {"x-escritorio": esc["id"]}
+    antes = (await cliente.get(f"/api/roteiro-gravacao/{produto_a}", headers=h)).json()
+    assert (antes["concluido"], antes["gravadas"], antes["pela_voz"]) == (False, 0, 0)
+
+    # A voz escolhida sem passar pelo /usar (nenhuma gravação), honorários em texto: é o que o motor manda.
+    hon = partes_a["Honorários"]
+    await pool.execute("""insert into agentesia_voz_do_produto (id_escritorio, id_produto_biblioteca, modo, id_voz, partes_em_texto)
+                          values ($1::uuid, $2::uuid, 'pronta', $3::uuid, array[$4::uuid])""",
+                       esc["id"], produto_a, voz["id"], hon["id"])
+    mapa = await midias_do_roteiro.mapa_de_midias(pool, esc["id"], produto_a)
+    assert {m["origem"] for m in mapa.values()} == {"voz"} and set(mapa) == {"video inicial", "como funciona", "objecao caro"}
+    depois = (await cliente.get(f"/api/roteiro-gravacao/{produto_a}", headers=h)).json()
+    partes = {p["marcador"]: p for p in depois["partes"]}
+    assert all(partes[m]["pela_voz"] is True and partes[m]["gravacao"] is None
+               for m in ("Video Inicial", "Como funciona", "objecao_caro"))
+    assert partes["Honorários"]["pela_voz"] is False and partes["Honorários"]["em_texto"] is True
+    assert (depois["concluido"], depois["gravadas"], depois["pela_voz"], depois["em_texto"]) == (True, 4, 3, 1)
+    assert (depois["obrigatorias_gravadas"], depois["objecoes_gravadas"], depois["faltam_audios"], depois["faltam_videos"]) == (3, 1, 0, 0)
+    linha = next(p for p in (await cliente.get("/api/roteiro-gravacao", headers=h)).json()["produtos"] if p["id"] == produto_a)
+    assert (linha["concluido"], linha["gravadas"], linha["pela_voz"]) == (True, 4, 3)
+    video = partes["Video Inicial"]["audio_pela_voz"]
+    assert video["url"] == mapa["video inicial"]["url"] and video["voz_nome"] == "Voz Resumo"
+
+    # A gravação geral ficou com OUTRA voz (o "usar" do produto B): o motor manda a voz escolhida para o A, e a tela
+    # do A mostra a mesma (pela_voz com o áudio dela), sem contar a parte duas vezes.
+    outra = (await cliente.post("/api/admin/vozes-prontas", json={"nome": "Voz Outra", "genero": "feminina"})).json()
+    id_midia = await pool.fetchval(
+        """insert into agentesia_biblioteca_midia (id_escritorio, nome, tipo, url, mime_type)
+           values ($1::uuid, 'geral da outra voz', 'audio', 'https://exemplo.test/outra.ogg', 'audio/ogg') returning id""",
+        esc["id"])
+    await pool.execute("""insert into agentesia_roteiro_gravacoes (id_escritorio, chave, id_parte, id_midia, qualidade, origem, id_voz)
+                          values ($1::uuid, $2, $3::uuid, $4::uuid, 'boa', 'pronta', $5::uuid)""",
+                       esc["id"], f"geral:{chave}", partes_b["Video Inicial"]["id"], id_midia, outra["id"])
+    com_outra = (await cliente.get(f"/api/roteiro-gravacao/{produto_a}", headers=h)).json()
+    vi = next(p for p in com_outra["partes"] if p["marcador"] == "Video Inicial")
+    assert vi["gravacao"]["id_voz"] == outra["id"] and vi["pela_voz"] is True
+    assert vi["audio_pela_voz"]["url"] == mapa["video inicial"]["url"] and vi["audio_pela_voz"]["voz_nome"] == "Voz Resumo"
+    assert (com_outra["gravadas"], com_outra["pela_voz"]) == (4, 3)
+
+    # Voz inativa: o motor não manda, o resumo também não conta.
+    await pool.execute("update agentesia_vozes_prontas set ativo = false where id = $1::uuid", voz["id"])
+    inativa = (await cliente.get(f"/api/roteiro-gravacao/{produto_a}", headers=h)).json()
+    # (gravadas: Honorários em texto + o vídeo geral, que agora vai com a gravação da outra voz)
+    assert (inativa["concluido"], inativa["pela_voz"], inativa["gravadas"]) == (False, 0, 2)

@@ -11,6 +11,7 @@ from typing import Any
 from app.banco.memoria import RepositorioMemoria
 from app.banco.tipos import Agente, Canal, Escritorio, Etapa
 from app.config import Configuracao
+from app.gestao.midias_do_roteiro import id_produto_do_config
 from app.modelo import Modelo
 from app.pipeline import Atendimento
 
@@ -33,8 +34,11 @@ class Laboratorios:
             del self._conversas[min(self._conversas, key=lambda k: self._conversas[k][0])]
 
     @staticmethod
-    def _montar(repo: RepositorioMemoria, escritorio: dict[str, Any], agente: dict[str, Any]) -> None:
-        """Copia a configuração salva do agente para a memória (a cada mensagem, para valer o que acabou de ser editado)."""
+    def _montar(repo: RepositorioMemoria, escritorio: dict[str, Any], agente: dict[str, Any],
+                midias: dict[str, str] | None = None) -> None:
+        """Copia a configuração salva do agente para a memória (a cada mensagem, para valer o que acabou de ser editado).
+        `midias`: o mapa de hoje {marcador normalizado: url} do produto, para os [[audio:Nome]] do roteiro virarem a
+        mídia como no motor de verdade (sem ele os marcadores saem e a IA segue em texto)."""
         id_e, id_c = "lab-escritorio", "lab-canal"
         repo.cadastrar(
             Escritorio(id=id_e, nome=escritorio["nome"], config=escritorio.get("config") or {}),
@@ -46,6 +50,9 @@ class Laboratorios:
                               modelo=e.get("modelo")) for e in agente["etapas"]],
             ),
         )
+        # O pipeline lê o mapa por (escritório, produto): aqui o escritório é o da memória, não o de verdade.
+        id_produto = id_produto_do_config(agente.get("config"))
+        repo.midias_roteiro = {(id_e, id_produto): dict(midias or {})} if id_produto else {}
 
     def esquecer(self, id_conversa: str | None) -> None:
         """Recomeçar: a conversa some da memória (a próxima mensagem abre outra)."""
@@ -53,17 +60,19 @@ class Laboratorios:
             self._conversas.pop(id_conversa, None)
 
     async def mensagem(self, *, escritorio: dict[str, Any], agente: dict[str, Any],
-                       id_conversa: str | None, texto: str, etapa_inicial: str | None = None) -> dict[str, Any]:
+                       id_conversa: str | None, texto: str, etapa_inicial: str | None = None,
+                       midias: dict[str, str] | None = None) -> dict[str, Any]:
         """Uma mensagem do lead de teste. `agente` pode ser o salvo (aba Laboratório) ou o montado a partir do
         RASCUNHO do produto (assistente e editor: app/gestao/rotas_rascunho.py). etapa_inicial: código da etapa em
-        que a conversa nova começa (vazio = a principal, como um lead novo)."""
+        que a conversa nova começa (vazio = a principal, como um lead novo). midias: o mapa de hoje dos marcadores
+        do roteiro (teste_ia.midias_de_hoje), regravado a cada mensagem."""
         self._limpar()
         chave = id_conversa if id_conversa in self._conversas else None
         if chave and self._conversas[chave][3] != agente["id"]:
             chave = None                                     # conversa de outro agente: começa outra
         if chave is None:
             repo = RepositorioMemoria()
-            self._montar(repo, escritorio, agente)
+            self._montar(repo, escritorio, agente, midias)
             atendimento = Atendimento(repo, self._modelo, self._cfg, helena=None, digitar=False)
             lead = await repo.achar_ou_criar_lead(
                 escritorio=repo.escritorios["lab-escritorio"], canal=repo.canais["lab-canal"],
@@ -74,7 +83,7 @@ class Laboratorios:
                 repo.leads[lead.id].id_etapa = inicio.id         # "começar na etapa": Closer, Contratos...
             self._conversas[chave] = (time.time(), repo, atendimento, agente["id"])
         _, repo, atendimento, _ = self._conversas[chave]
-        self._montar(repo, escritorio, agente)
+        self._montar(repo, escritorio, agente, midias)
         lead = next(iter(repo.leads.values()))
         if lead.estado != "ativo":
             lead.estado, lead.motivo_estado = "ativo", None   # no laboratório a conversa sempre continua

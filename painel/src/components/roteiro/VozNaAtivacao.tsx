@@ -60,6 +60,10 @@ export function AudiosNaAtivacao({ vozes, roteiro, valor, aoMudar, aplicada, ace
   const voz = vozes.vozes.find((v) => v.id === valor.vozId) ?? null;
   const mudar = (parcial: Partial<EscolhaAudios>) => aoMudar({ ...valor, ...parcial });
   const semAudio = voz ? partesSemAudioDaVoz(voz, roteiro) : [];
+  // Com a voz, a parte GERAL gravada por você (em outro produto) vai com a voz neste produto, se ela tiver o áudio.
+  const cobertasPelaVoz = new Set(voz?.audios.map((a) => a.id_parte) ?? []);
+  const propriasQueFicam = (roteiro?.partes ?? []).filter((p) => p.gravacao && (p.gravacao.origem ?? "propria") === "propria"
+    && !(p.chave_geral && cobertasPelaVoz.has(p.id))).length;
   const opcoes: { id: ModoAudios; Icone: typeof Mic; titulo: string; texto: string; desligada?: boolean }[] = [
     { id: "pronta", Icone: Headphones, titulo: "Usar áudios prontos (IA)",
       texto: "Áudios já gravados por uma voz de IA. Você escolhe a voz e o agente já sai com todos os áudios.",
@@ -164,7 +168,7 @@ export function AudiosNaAtivacao({ vozes, roteiro, valor, aoMudar, aplicada, ace
               <Sparkles size={14} />
               <span>Ao continuar, o agente já manda os áudios da voz {voz.genero === "masculina" ? "do" : "da"} <b>{nomeCurto(voz.nome)}</b>:
                 não precisa confirmar um por um. Áudios novos ou corrigidos pela LawChat entram sozinhos.
-                {proprias > 0 ? ` As ${proprias} partes que você gravou continuam com a sua voz.` : ""}</span>
+                {propriasQueFicam > 0 ? ` As ${propriasQueFicam} partes que você gravou continuam com a sua voz.` : ""}</span>
             </p>
           </>}
         </div>
@@ -189,7 +193,9 @@ export function AudiosAplicados({ escolhida, vozes, roteiro, semAudio, aoTrocar 
   semAudio?: ParteSemAudio[] | null;
   aoTrocar: () => void;
 }) {
-  const proprias = (roteiro?.partes ?? []).filter((p) => p.gravacao && (p.gravacao.origem ?? "propria") === "propria").length;
+  // Parte geral gravada em outro produto e coberta pela voz escolhida (pela_voz): o motor manda a voz, não conta.
+  const proprias = (roteiro?.partes ?? []).filter((p) => p.gravacao && (p.gravacao.origem ?? "propria") === "propria"
+    && !(escolhida.modo === "pronta" && p.pela_voz)).length;
   const total = roteiro?.total ?? 0;
   const voz = escolhida.modo === "pronta" ? vozes.vozes.find((v) => v.id === escolhida.id_voz) ?? null : null;
   const indice = voz ? vozes.vozes.indexOf(voz) : 0;

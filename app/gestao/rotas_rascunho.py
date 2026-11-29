@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app import cobranca
-from app.gestao import versoes
+from app.gestao import teste_ia, versoes
 from app.gestao.produtos import (DESTINOS, NOMES_PAPEL, PAPEIS, Ativar, _ativado, _config_do_agente, _linha, _pool,
                                  juntar_config)
 from app.gestao.rotas import GESTAO, Contexto, _repo
@@ -137,9 +137,17 @@ async def laboratorio_rascunho(id_ativado: str, dados: MensagemRascunho, pedido:
     agente = await _agente_do_rascunho(pedido, produto, dados.rascunho)
     if dados.etapa_inicial and dados.etapa_inicial not in {e["codigo"] for e in agente["etapas"]}:
         raise HTTPException(400, "Etapa inicial fora do funil deste produto.")
+    catalogo = agente["config"].setdefault("catalogo", {})
+    if not catalogo.get("id_produto_biblioteca") and produto.get("id_produto_biblioteca"):
+        catalogo["id_produto_biblioteca"] = str(produto["id_produto_biblioteca"])   # o mapa de mídias é por produto
+    try:                                     # os áudios do roteiro de hoje, como no motor; sem eles a IA segue em texto
+        midias = await teste_ia.midias_de_hoje(pool, ctx.escritorio(), agente)
+    except Exception:                        # noqa: BLE001 - o mapa nunca derruba o laboratório
+        log.warning("falha ao ler as mídias do roteiro no laboratório do rascunho", exc_info=True)
+        midias = {}
     resultado = await pedido.app.state.laboratorios.mensagem(
         escritorio=escritorio, agente=agente, id_conversa=dados.id_conversa, texto=dados.texto.strip(),
-        etapa_inicial=dados.etapa_inicial)
+        etapa_inicial=dados.etapa_inicial, midias=midias)
     turno = resultado.get("turno") or {}
     chamadas = turno.get("chamadas") or []
     custo_usd = round(sum(float(c.get("custo_usd") or 0) for c in chamadas), 6)

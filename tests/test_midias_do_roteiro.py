@@ -133,6 +133,41 @@ async def test_erro_ao_ler_as_midias_nao_derruba_o_turno():
     assert helena.enviadas == ["Olá! Sou a Júlia 😊 Tudo bem?"]
 
 
+async def test_laboratorio_troca_o_marcador_pela_midia_de_hoje():
+    """O Laboratório conversa em memória com o escritório 'lab-escritorio': o mapa de hoje chega pela rota e vale
+    como no motor de verdade (antes os marcadores sempre saíam e a IA nunca mandava os áudios no teste)."""
+    from app.config import Configuracao
+    from app.gestao.laboratorio import Laboratorios
+    from app.modelo import ModeloFalso
+    from tests.test_catalogo import PROMPT_SDR, SEM_INTENCAO
+
+    cfg = Configuracao(banco_url=None, helena_url="http://helena.invalid", modelo_padrao="falso", modelo_falso=True,
+                       espera_minima_s=0, espera_maxima_s=0, espera_padrao_s=0, segundos_por_letra=0, max_reprocessos=2)
+    modelo = ModeloFalso({"extrator": {"fatos": [], "sinais": [], "intencoes": SEM_INTENCAO},
+                          "etapa": _fala("Escuta:", COMO)})
+    laboratorios = Laboratorios(modelo, cfg)
+    agente = {"id": "ag-lab", "nome": "Júlia", "produto": "catalogo",
+              "config": {"catalogo": {"id_produto_biblioteca": "prod-1",
+                                      "papeis": {"sdr": {"nome": "SDR", "destinos": ["desqualificado"]}, "desqualificado": {}}}},
+              "etapas": [{"id": "e-sdr", "codigo": "sdr", "principal": True,
+                          "instrucao": PROMPT_SDR + "\nPara explicar, envie o áudio: [[audio:Como funciona]]"},
+                         {"id": "e-desq", "codigo": "desqualificado", "principal": False, "instrucao": "Encerre."}]}
+    escritorio = {"nome": "Escritório Teste", "config": {}}
+
+    r = await laboratorios.mensagem(escritorio=escritorio, agente=agente, id_conversa=None, texto="oi",
+                                    midias={"como funciona": COMO})
+    sistema = [p for p in modelo.pedidos if p["papel"] == "etapa"][0]["sistema"]
+    assert COMO in sistema and "[[audio" not in sistema
+    assert COMO in str(r["turno"]["mensagens"])                                   # a mídia sai na resposta
+
+    # Sem o mapa (ou com o mapa de hoje vazio) o marcador sai e o link vira mídia fora do roteiro.
+    modelo.pedidos.clear()
+    r2 = await laboratorios.mensagem(escritorio=escritorio, agente=agente, id_conversa=None, texto="oi")
+    sistema = [p for p in modelo.pedidos if p["papel"] == "etapa"][0]["sistema"]
+    assert COMO not in sistema and "[[audio" not in sistema
+    assert COMO not in str((r2["turno"] or {}).get("mensagens"))
+
+
 def test_follow_up_tira_os_marcadores_e_nunca_poe_link():
     """O follow-up nunca manda link, áudio nem vídeo (e descarta a resposta com link): o marcador só sai."""
     from app.followup import agente as agente_fu
@@ -340,6 +375,68 @@ async def test_produto_com_audios_prontos_usa_a_voz_na_parte_geral_gravada_para_
     assert (await mapa_de_midias(pool, esc, outro))["video inicial"]["url"] == "https://x.co/meu-video.mp4"
     await _escolher(pool, esc, produto, "gravar")
     assert (await mapa_de_midias(pool, esc, produto))["honorarios"]["url"] == "https://x.co/meu-video.mp4"
+
+
+@precisa_pg
+async def test_parte_geral_pronta_segue_a_voz_escolhida_de_cada_produto(pool):
+    """Voz A no produto X e voz B no produto Y: a gravação geral (uma só) ficou com a voz B do último "usar". O X manda
+    a parte geral na voz A (a conversa não mistura duas vozes), o Y na B; o pós-assinatura segue a mesma regra."""
+    from app.acoes import Executor
+    from app.gestao.midias_do_roteiro import mapa_de_midias
+
+    esc, x, partes, voz_a = await _cenario(pool, chave_geral_honorarios="honorarios_padrao")
+    voz_b = str(await pool.fetchval("insert into agentesia_vozes_prontas (nome) values ('Bia') returning id"))
+    y = await _produto(pool, "BPC Dinâmico")
+    honor_y = await _parte(pool, y, "Honorários", "honorarios", "honorarios_padrao")
+    assinado_x = await _parte(pool, x, "Parabéns", None, "contrato_assinado")
+    assinado_y = await _parte(pool, y, "Parabéns", None, "contrato_assinado")
+    await _audio_da_voz(pool, voz_a, partes["Honorários"], "https://lawchat.co/vp/a/honor.ogg")
+    await _audio_da_voz(pool, voz_b, honor_y, "https://lawchat.co/vp/b/honor.ogg")
+    await _audio_da_voz(pool, voz_a, assinado_x, "https://lawchat.co/vp/a/parabens.ogg")
+    await _audio_da_voz(pool, voz_b, assinado_y, "https://lawchat.co/vp/b/parabens.ogg")
+    await _escolher(pool, esc, x, "pronta", voz_a)
+    await _escolher(pool, esc, y, "pronta", voz_b)
+    await _gravar(pool, esc, "geral:honorarios_padrao", honor_y, "https://lawchat.co/vp/b/honor.ogg", "pronta", voz_b)
+    await _gravar(pool, esc, "geral:contrato_assinado", assinado_y, "https://lawchat.co/vp/b/parabens.ogg",
+                  "pronta", voz_b)
+
+    no_x = (await mapa_de_midias(pool, esc, x))["honorarios"]
+    assert no_x["url"] == "https://lawchat.co/vp/a/honor.ogg" and no_x["origem"] == "voz"
+    no_y = (await mapa_de_midias(pool, esc, y))["honorarios"]
+    assert no_y["url"] == "https://lawchat.co/vp/b/honor.ogg" and no_y["origem"] == "pronta"
+
+    # A ZapSign guardou o link da voz B (o último "usar"): no X vai o parabéns da voz A, no Y o da B.
+    executor = Executor.__new__(Executor)
+    executor._pool = pool
+    lead_x = {"config_agente": {"catalogo": {"id_produto_biblioteca": x}}}
+    lead_y = {"config_agente": {"catalogo": {"id_produto_biblioteca": y}}}
+    assert await executor._midia_pos_assinatura_do_roteiro(esc, lead_x, "https://lawchat.co/vp/b/parabens.ogg") \
+        == "https://lawchat.co/vp/a/parabens.ogg"
+    assert await executor._midia_pos_assinatura_do_roteiro(esc, lead_y, "https://lawchat.co/vp/b/parabens.ogg") \
+        == "https://lawchat.co/vp/b/parabens.ogg"
+
+
+@precisa_pg
+async def test_parte_geral_pronta_sem_audio_da_voz_nova_fica_e_em_texto_sai(pool):
+    from app.gestao.midias_do_roteiro import mapa_de_midias
+
+    esc, produto, partes, voz_a = await _cenario(pool, chave_geral_honorarios="honorarios_padrao")
+    voz_b = str(await pool.fetchval("insert into agentesia_vozes_prontas (nome) values ('Bia') returning id"))
+    await _audio_da_voz(pool, voz_a, partes["Honorários"], "https://lawchat.co/vp/a/honor.ogg")
+    await _audio_da_voz(pool, voz_b, partes["Como funciona"], "https://lawchat.co/vp/b/como.ogg")
+    await _gravar(pool, esc, "geral:honorarios_padrao", partes["Honorários"], "https://lawchat.co/vp/a/honor.ogg",
+                  "pronta", voz_a)
+    # Trocou para a voz B, que não tem áudio para a parte geral: segue a voz A (a parte não some).
+    await _escolher(pool, esc, produto, "pronta", voz_b)
+    mapa = await mapa_de_midias(pool, esc, produto)
+    assert mapa["honorarios"]["url"] == "https://lawchat.co/vp/a/honor.ogg" and mapa["honorarios"]["origem"] == "pronta"
+    assert mapa["como funciona"]["url"] == "https://lawchat.co/vp/b/como.ogg"
+
+    # Parte geral em texto neste produto: nem a gravação nem a voz escolhida valem.
+    await _audio_da_voz(pool, voz_b, partes["Honorários"], "https://lawchat.co/vp/b/honor.ogg")
+    assert (await mapa_de_midias(pool, esc, produto))["honorarios"]["url"] == "https://lawchat.co/vp/b/honor.ogg"
+    await _escolher(pool, esc, produto, "pronta", voz_b, [partes["Honorários"]])
+    assert "honorarios" not in await mapa_de_midias(pool, esc, produto)
 
 
 @precisa_pg

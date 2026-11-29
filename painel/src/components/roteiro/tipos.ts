@@ -20,10 +20,20 @@ export interface ParteRoteiro {
   /** O escritório preferiu esta parte em texto (voz pronta com "Honorários vão em texto"): não conta como faltando
    *  e o marcador sai do prompt. Sem a migração 021 o servidor não manda. */
   em_texto?: boolean;
+  /** O agente manda o áudio da voz pronta escolhida para o produto (audio_pela_voz): sem gravação (áudio novo da
+   *  LawChat entra sozinho) ou numa parte GERAL gravada com outra voz / em outro produto. Não falta. Servidor antigo não
+   *  manda. */
+  pela_voz?: boolean;
+  audio_pela_voz?: { url: string; tipo: string; voz_nome: string | null } | null;
 }
+
+/** A parte não falta: gravada, coberta pela voz escolhida ou deixada em texto (mesma regra do servidor, _resolvida). */
+export const parteResolvida = (p: ParteRoteiro) => !!p.gravacao || !!p.pela_voz || !!p.em_texto;
 
 export interface ResumoRoteiro {
   total: number; gravadas: number; videos: number; audios: number; faltam_videos: number; faltam_audios: number;
+  /** Partes em que o agente manda a voz escolhida (com ou sem gravação; já contam em "gravadas"). */
+  pela_voz?: number;
   /** Vídeos + áudios principais: concluem o roteiro e liberam a ativação. */
   obrigatorias?: number; obrigatorias_gravadas?: number;
   /** Quebra de objeção: opcional, fica em aberto para gravar depois (o agente usa o texto enquanto isso). */
@@ -113,7 +123,9 @@ export function camposDoAudioQueVai(vozes: VozPronta[], escolhida: EscolhaDoProd
     if (!p.ativo || p.em_texto || emTexto.has(p.id)) continue;
     const g = p.gravacao;
     let idVoz: string | null = null;
-    if (g) {
+    if (p.pela_voz && escolhida?.modo === "pronta") {
+      idVoz = escolhida.id_voz;                      // o motor manda a voz escolhida, mesmo com gravação de outra
+    } else if (g) {
       if ((g.origem ?? "propria") !== "pronta") continue;
       idVoz = g.id_voz ?? null;
     } else if (escolhida?.modo === "pronta") {

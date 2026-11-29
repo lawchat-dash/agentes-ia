@@ -5,10 +5,13 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, Lock, Mic, Video } from "luc
 import { useCarregar, useConfirmar } from "@/componentes/ui";
 import { GravadorParte } from "./GravadorParte";
 import { EscolhaModo, VozesProntas, type ModoRoteiro } from "./VozesProntas";
-import type { ParteRoteiro, RoteiroDoProduto, VozesDoProduto } from "./tipos";
+import { parteResolvida, type ParteRoteiro, type RoteiroDoProduto, type VozesDoProduto } from "./tipos";
 import "./roteiro.css";
 
 type Passo = "orientacoes" | "principais" | "objecoes";
+
+/** Já tem o que mandar: gravação ou, sem ela, o áudio da voz pronta escolhida (pela_voz). */
+const coberta = (p: ParteRoteiro) => !!p.gravacao || !!p.pela_voz;
 
 function BotaoAtivar({ rotulo, aoClicar }: { rotulo: string; aoClicar: () => void }) {
   return (
@@ -22,7 +25,7 @@ function CartaoParte({ parte, numero, aberto, aoAbrir, aoMudar, aoOcupar, libera
   parte: ParteRoteiro; numero: number; aberto: boolean; aoAbrir: () => void; aoMudar: (p: ParteRoteiro) => void;
   aoOcupar: (ocupado: boolean) => void; liberado: boolean;
 }) {
-  const feito = !!parte.gravacao;
+  const feito = coberta(parte);
   const Icone = parte.tipo === "video" ? Video : Mic;
   return (
     <div className={`rg-cartao ${feito ? "feito" : ""} ${aberto ? "aberto" : ""}`}>
@@ -31,7 +34,7 @@ function CartaoParte({ parte, numero, aberto, aoAbrir, aoMudar, aoOcupar, libera
         <span className="rg-cartao-tit">
           <small>{parte.tipo === "video" ? "Vídeo" : "Áudio"} {String(numero).padStart(2, "0")}{parte.chave_geral ? " · geral" : ""}</small>
           <b>{parte.titulo}</b>
-          {parte.gravacao?.origem === "pronta" && !parte.em_texto && <span className="vp-selo-parte">Voz pronta</span>}
+          {(parte.gravacao?.origem === "pronta" || parte.pela_voz) && !parte.em_texto && <span className="vp-selo-parte">Voz pronta</span>}
           {/* em_texto vale mais que a gravação pronta (parte geral pulada: a gravação fica para os outros produtos) */}
           {parte.em_texto && <span className="vp-selo-parte">Vai em texto</span>}
         </span>
@@ -103,13 +106,13 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVolta
   // Abre a primeira parte que ainda falta ao trocar de passo.
   useEffect(() => {
     if (passo === "orientacoes") return;
-    setAberta((lista.find((p) => !p.gravacao) ?? lista[0])?.id ?? null);
+    setAberta((lista.find((p) => !coberta(p)) ?? lista[0])?.id ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [passo, partes.length]);
   useEffect(() => {
     if (!reabrir.current || passo === "orientacoes") return;
     reabrir.current = false;
-    setAberta((lista.find((p) => !p.gravacao) ?? lista[0])?.id ?? null);
+    setAberta((lista.find((p) => !coberta(p)) ?? lista[0])?.id ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partes]);
 
@@ -117,15 +120,15 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVolta
   const esperandoVozes = !compacto && !modo;
   if (!dados || esperandoVozes) return <div className="rg-carregando">{erro ? `Não deu para abrir o roteiro: ${erro}` : "Abrindo o roteiro…"}</div>;
 
-  const gravadas = partes.filter((p) => p.gravacao).length;
+  const gravadas = partes.filter(coberta).length;
   const total = partes.length;
   // Obrigatórios = vídeos + áudios principais: concluem o roteiro e liberam a ativação. Quebra de objeção é opcional e
   // fica "em aberto" para gravar depois (até lá o agente responde essas objeções em texto).
   const obrigatorias = principais.length;
-  // Parte que o escritório quis em texto (voz pronta com "Honorários vão em texto") não falta.
-  const obrigGravadas = principais.filter((p) => p.gravacao || p.em_texto).length;
+  // Parte que o escritório quis em texto (voz pronta com "Honorários vão em texto") ou que vai com a voz escolhida não falta.
+  const obrigGravadas = principais.filter(parteResolvida).length;
   const concluido = obrigatorias > 0 && obrigGravadas === obrigatorias;
-  const objGravadas = objecoes.filter((p) => p.gravacao).length;
+  const objGravadas = objecoes.filter(coberta).length;
   const passos: { id: Passo; rotulo: string }[] = [
     ...(compacto ? [] : [{ id: "orientacoes" as Passo, rotulo: "Orientações" }]),
     { id: "principais", rotulo: "Materiais principais" },
@@ -137,12 +140,14 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVolta
       // parte geral: a mesma gravação vale para as outras partes com a mesma chave
       : nova.chave_geral && p.chave_geral === nova.chave_geral ? { ...p, gravacao: nova.gravacao && { ...nova.gravacao, reaproveitada: true } } : p)));
     aoGravou?.(nova);
+    // Tirou a gravação: a voz escolhida para o produto pode seguir cobrindo a parte (só o servidor sabe): relê o roteiro.
+    if (!nova.gravacao) void recarregar();
     if (nova.gravacao) {
-      const proxima = lista.find((p) => p.id !== nova.id && !p.gravacao);
+      const proxima = lista.find((p) => p.id !== nova.id && !coberta(p));
       if (proxima) setAberta(proxima.id);
     }
   };
-  const feitas = (l: ParteRoteiro[]) => l.filter((p) => p.gravacao).length;
+  const feitas = (l: ParteRoteiro[]) => l.filter(coberta).length;
   const contar = (l: ParteRoteiro[], tipo: "audio" | "video") => l.filter((p) => p.tipo === tipo).length;
   const escolha = !compacto && temVozes;
   const verVozes = escolha && modo === "pronta";
