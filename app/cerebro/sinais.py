@@ -100,7 +100,8 @@ DESCRICAO_DOS_SINAIS = {
                       "meu processo?\", \"esse WhatsApp é da doutora X, eu converso por aqui\"). "
                       "NÃO é: \"tenho advogado\", \"meu advogado disse\", processo em OUTRO lugar.",
     "outro_beneficio": "pede um benefício diferente do que está em conversa{conversa}. NÃO é: menção genérica a INSS "
-                       "ou benefício, nem contar que recebe ou recebeu outro.",
+                       "ou benefício, nem contar que recebe ou recebeu outro, nem a frase pronta do anúncio (\"Quero "
+                       "falar com um especialista em X\", com ou sem código), sozinha; vale o que o lead contar depois.",
     "dificuldade_assinatura": "problema no ato de assinar (\"link não abre\", \"não consigo assinar\", \"deu erro na "
                               "assinatura\"). NÃO é: dúvida geral sobre o contrato.",
     "muitas_objecoes": "resistência repetida 3 ou mais vezes que trava o avanço (inclui a mesma pergunta repetida 3 ou "

@@ -44,6 +44,7 @@ class Evento:
     nome_contato: str | None = None  # nome do WhatsApp/Helena, quando o webhook traz
     origem: dict[str, Any] | None = None  # anúncio/UTM (app/origem.py)
     bruto: dict[str, Any] | None = None
+    ruido: str | None = None         # nao_chegou | resposta_automatica | corrente (ruido_do_lead)
 
 
 def so_digitos(valor: Any) -> str:
@@ -160,6 +161,56 @@ def _texto_para_a_ia(tipo: str, conteudo: dict[str, Any]) -> str | None:
     return legenda or "[O lead enviou uma mensagem que não pode ser lida.]"
 
 
+# Ruído do WhatsApp que chega como mensagem do lead (análise de ~3.200 conversas reais, 01/2026). Tudo regex
+# determinística, antes do turno. "Aguardando mensagem" e o código de confirmação nem são gravados (filtro.antes_do_banco):
+# a IA espera a próxima mensagem, e o código nunca vai para fato, resumo ou log.
+AGUARDANDO = re.compile(r"aguardando mensagem\.?\s*essa a[cç][aã]o pode levar", re.IGNORECASE)
+CODIGO_DE_CONFIRMACAO = re.compile(r"[eé] seu c[oó]digo de confirma[cç][aã]o|\bseu c[oó]digo de confirma[cç][aã]o\b|"
+                                   r"leia o qr ?code", re.IGNORECASE)
+NAO_SUPORTADA = re.compile(r"o tipo da mensagem enviada pelo contato n[aã]o [eé] suportado|message type unknown|131051|"
+                           r"n[aã]o suportada pela api", re.IGNORECASE)
+# Resposta automática do WhatsApp Business do próprio lead: só regex forte, numa mensagem sem "?" e sem fato do caso.
+RESPOSTA_AUTOMATICA = re.compile(
+    r"agrade[cç]o (a |sua |a sua )?mensagem.{0,60}(n[aã]o estou dispon|retorno|responderei)|mensagem autom[aá]tica|"
+    r"retornaremos assim que poss[ií]vel|responderemos assim que poss[ií]vel|n[aã]o estamos dispon[ií]veis|"
+    r"nosso hor[aá]rio de atendimento [eé]", re.IGNORECASE)
+_FATO_DO_CASO = re.compile(r"gr[aá]vida|gestante|beb[eê]|filh[oa]|acidente|inss|benef[ií]cio|\bbpc\b|\bloas\b|laudo|"
+                           r"advogad|aposentad|aux[ií]lio|maternidade|defici[eê]ncia|autis", re.IGNORECASE)
+# "Não entendi a sua mensagem" está em suspeito.parece_robo (menu de robô), mas sozinho é fala de gente: não cala a IA.
+_FALA_DE_GENTE = re.compile(r"n[aã]o\s+(?:entendi|compreendi)", re.IGNORECASE)
+# Corrente ou propaganda encaminhada: só com a marca de encaminhada no webhook E o ruído conhecido.
+CORRENTE = re.compile(r"chat\.whatsapp\.com|br\.gov\.bcb\.pix|tiktok lite|lotof[aá]cil|ganhe r\$|consulte agora",
+                      re.IGNORECASE)
+
+
+def _encaminhada(conteudo: dict[str, Any]) -> bool:
+    """O webhook marca a mensagem como encaminhada? (isForwarded, forwarded, forwardingScore...; só se o payload tiver)."""
+    for fonte in (conteudo, conteudo.get("details") or {}):
+        if not isinstance(fonte, dict):
+            continue
+        for chave, valor in fonte.items():
+            if "forward" in str(chave).lower() and valor not in (None, False, 0, "", "0", "false"):
+                return True
+    return False
+
+
+def ruido_do_lead(texto: str | None, conteudo: dict[str, Any] | None = None) -> str | None:
+    """nao_chegou | resposta_automatica | corrente, ou None (mensagem normal do lead)."""
+    from app.canal import suspeito
+
+    texto = str(texto or "").strip()
+    if not texto:
+        return None
+    if NAO_SUPORTADA.search(texto):
+        return "nao_chegou"
+    if "?" not in texto and not _FATO_DO_CASO.search(texto) and (
+            RESPOSTA_AUTOMATICA.search(texto) or (suspeito.parece_robo(texto) and not _FALA_DE_GENTE.search(texto))):
+        return "resposta_automatica"
+    if conteudo and _encaminhada(conteudo) and CORRENTE.search(texto):
+        return "corrente"
+    return None
+
+
 PREFIXO_DO_ATENDENTE = re.compile(r"^\*[^:*\n]+:\*\s*")     # a Helena assina a fala: "*Paula:* Olá"
 
 
@@ -251,6 +302,12 @@ def ler_webhook(corpo: dict[str, Any]) -> Evento:
         log.info("tipo de mensagem desconhecido da Helena: %s", tipo_bruto)
         texto_extraido = texto or (f"[O lead enviou uma mensagem do tipo {tipo_bruto.lower()} que não pode ser lida. "
                                    "Se parecer importante, peça para ele explicar por texto.]")
+    ruido = ruido_do_lead(texto, conteudo) if do_lead and tipo == "texto" else None
+    if ruido:
+        # O motor (app/cerebro/entrada_do_lead.py) reconhece o marcador: nada disso vira fato nem resposta do lead.
+        from app.cerebro.entrada_do_lead import MARCA_AUTOMATICA, MARCA_CORRENTE, MARCA_NAO_CHEGOU
+        texto_extraido = {"nao_chegou": MARCA_NAO_CHEGOU, "resposta_automatica": f"{MARCA_AUTOMATICA}\n{texto}",
+                          "corrente": f"{MARCA_CORRENTE}\n{str(texto)[:300]}"}[ruido]
     return Evento(
         classe=classe,
         id_externo=conteudo.get("id"),
@@ -266,6 +323,7 @@ def ler_webhook(corpo: dict[str, Any]) -> Evento:
         nome_contato=_nome_do_contato(conteudo, detalhes) if do_lead else None,
         origem=_origem(conteudo) if do_lead else None,
         bruto=corpo,
+        ruido=ruido,
     )
 
 

@@ -67,6 +67,10 @@ class RepositorioMemoria:
     async def agente_do_canal(self, id_canal):
         return self.agentes.get(id_canal)
 
+    async def agentes_ativos_do_escritorio(self, id_escritorio):
+        return [{"id": a.id, "nome": a.nome, "produto": a.produto, "config": a.config} for a in self.agentes.values()
+                if a.id_escritorio == id_escritorio and a.situacao == "ativo"]
+
     async def achar_ou_criar_lead(self, *, escritorio, canal, agente, telefone, id_sessao, nome=None) -> Lead:
         if nome:
             self.__dict__.setdefault("nomes", {}).setdefault(telefone, nome)     # como no banco: não sobrescreve
@@ -410,6 +414,9 @@ class RepositorioMemoria:
 
     async def cancelar_followups(self, id_lead, motivo) -> None:
         self.__dict__.setdefault("followups", []).append(("cancelar", id_lead, motivo))
+
+    async def adiar_followups(self, id_lead, horas, depois_de) -> None:
+        self.__dict__.setdefault("followups", []).append(("adiar", id_lead, horas))
 
     async def eventos_com_aviso(self, id_escritorio) -> set[str]:
         return set(getattr(self, "avisos", {}).get(id_escritorio, ()))

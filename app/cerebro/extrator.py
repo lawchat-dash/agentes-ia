@@ -36,6 +36,8 @@ O trecho precisa existir, letra por letra, numa mensagem do lead.
 5. Não repita fato que já consta igual nos fatos conhecidos.
 6. Cuidado com o tempo do verbo: o que vale hoje é diferente do que valia na época do fato.
 7. Se nada novo foi dito, devolva a lista de fatos vazia e todas as intenções como false.
+A mensagem pronta do anúncio, com ou sem código antes ("#51", "70G11 -"), não é fato: não grave condição, parentesco, \
+idade nem produto a partir dela. Código ou número solto antes dela nunca é idade nem CID.
 8. Data dita de forma relativa: converta usando a data de hoje que vem no conteúdo (linha "Hoje é"), só até onde a expressão \
 permite saber. "Há 3 meses" ou "mês passado" dão mês e ano. "Ano passado" ou "faz uns 2 anos" dão só o ano: nunca \
 preencha o mês (nem chute um). "Faz anos", sem número, não dá data nenhuma. "Hoje", "até hoje" e "hj" falando de \
@@ -68,6 +70,8 @@ rural (roça, lavoura, agricultura familiar) | servidor_estatutario (concursado)
 - demissao_meses_antes_do_acidente: quando o lead diz há quanto tempo estava sem emprego ao sofrer o \
 acidente ("uns 8 meses antes", "tinha saído fazia 1 ano" = 12).
 - demissao_ha_muitos_anos: "sim" quando ele diz que saiu "faz anos", "há muito tempo", sem número.
+- acidente_descricao: a mensagem pronta do anúncio ("Olá! Sofri um acidente e quero saber se tenho direito ao \
+Auxílio-Acidente.") não é fato: não preencha acidente_descricao por ela.
 - Datas: use acidente_mes/acidente_ano e demissao_mes/demissao_ano só com o que foi dito. \
 "Em 2021" preenche só o ano. "Até hoje dói/incha/manco" fala da sequela, não é a data do acidente.
 - "Fiquei X meses afastado/encostado pelo INSS" é tempo de auxílio-doença: nunca vai para demissao_*. \
@@ -78,7 +82,8 @@ Sinais (marque só se o lead disse com as próprias palavras):
 - quer_audio: pede para receber áudio.
 - quer_videochamada: pede chamada de vídeo.
 - cliente_antigo: diz que já é ou foi cliente DESTE escritório.
-- outro_beneficio: pede outro benefício (BPC, aposentadoria, pensão...) e não o do acidente.
+- outro_beneficio: pede outro benefício (BPC, aposentadoria, pensão...) e não o do acidente. NÃO é: a frase pronta do \
+anúncio ("Quero falar com um especialista em X", com ou sem código), sozinha; vale o que o lead contar depois.
 - dificuldade_assinatura: não consegue assinar o contrato (link não abre, erro, travou na selfie ou no código).
 - foto_contrato: mandou foto, print ou arquivo do contrato.
 - muitas_objecoes: três ou mais objeções (golpe, honorários, família, 'vou pensar') e segue resistente. \
@@ -113,8 +118,9 @@ def sistema_do_extrator(produto: "Produto") -> str:
 
 
 def normalizar(texto: str) -> str:
-    """Minúsculas, sem acento e sem pontuação: para comparar trechos com justiça."""
-    sem_acento = unicodedata.normalize("NFD", texto)
+    """Minúsculas, sem acento e sem pontuação: para comparar trechos com justiça. O NFKC antes do NFD desfaz as letras e
+    números estilizados do WhatsApp ("𝐌𝐞𝐮 𝟓" vira "meu 5"; conversas reais de BPC, 01/2026: nada casava nos regex)."""
+    sem_acento = unicodedata.normalize("NFD", unicodedata.normalize("NFKC", texto))
     sem_acento = "".join(c for c in sem_acento if unicodedata.category(c) != "Mn")
     return re.sub(r"[^a-z0-9]+", " ", sem_acento.lower()).strip()
 

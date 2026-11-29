@@ -70,6 +70,12 @@ class Entrada:
     # Áudios dinâmicos (migração 021): nome normalizado do marcador -> URL da mídia de hoje do escritório para o produto
     # (app/gestao/midias_do_roteiro.py). O turno troca cada [[audio:Nome]] dos textos do escritório por ela.
     midias_roteiro: dict[str, str] = field(default_factory=dict)
+    # Entrada do lead (app/cerebro/entrada_do_lead.py): o que o modelo da etapa vê (a mensagem original). None = novas.
+    # O turno troca `novas` pelo texto limpo (sem anúncio, citação nem ruído) para o extrator e os detectores.
+    novas_do_modelo: list[str] | None = None
+    # Anúncios dos outros produtos ativos do escritório, montados pelo pipeline na 1ª resposta:
+    # [{"nome": "Auxílio-Acidente", "familia": "auxilio_acidente", "padroes": [regex, ...]}].
+    anuncios_de_outros: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -202,6 +208,141 @@ def pedido_de_pessoa_claro(novas: list[str]) -> bool:
     return not _SO_ANUNCIO.search(texto)
 
 
+def _novas_do_modelo(entrada: Entrada) -> list[str]:
+    """O que o modelo da etapa lê como MENSAGENS NOVAS: a mensagem original (o extrator e os detectores leem a limpa)."""
+    return list(entrada.novas_do_modelo) if entrada.novas_do_modelo is not None else list(entrada.novas)
+
+
+def _limpar_entrada(entrada: Entrada, produto: Any, saida: Saida) -> tuple[Entrada, Any]:
+    """Roda app/cerebro/entrada_do_lead.py e devolve a entrada com `novas` limpas (o original fica em novas_do_modelo)."""
+    from app.cerebro import entrada_do_lead
+
+    codigo = getattr(produto, "codigo", "")
+    familia = _familia(produto) if codigo == "catalogo" else ("auxilio_acidente" if codigo == "auxilio_acidente"
+                                                             else "previdenciario")
+    limpeza = entrada_do_lead.limpar(entrada.novas, config=getattr(produto, "config", None) or {},
+                                     historico=entrada.historico, familia=familia, agente=entrada.agente,
+                                     outros=entrada.anuncios_de_outros)
+    saida.contexto["entrada_do_lead"] = {**limpeza.resumo(), "linhas": list(limpeza.linhas)}
+    if limpeza.codigo:
+        # O código de campanha vai só para o evento: nunca vira fato (era lido como idade ou CID).
+        saida.eventos.append(_evento("codigo_anuncio", "info", "lead",
+                                     f"A mensagem do anúncio veio com o código de campanha {limpeza.codigo}.",
+                                     codigo_anuncio=limpeza.codigo))
+    if limpeza.anuncio or limpeza.citacoes or limpeza.repetidas or limpeza.ruido:
+        saida.eventos.append(_evento("entrada_limpa", "info", "lawchat",
+                                     "Parte do lote do lead não foi lida como fato (anúncio, citação, ruído do WhatsApp "
+                                     "ou repetida).", **{k: v for k, v in limpeza.resumo().items() if v}))
+    if limpeza.sobrou and _inteiro(entrada.fatos.get(MARCA_CORRENTE_SEGUIDAS)):
+        _gravar_controle(saida, MARCA_CORRENTE_SEGUIDAS, 0)
+    novas_do_modelo = entrada.novas_do_modelo if entrada.novas_do_modelo is not None else limpeza.para_o_modelo
+    return replace(entrada, novas=list(limpeza.novas), novas_do_modelo=list(novas_do_modelo)), limpeza
+
+
+def _silencio_por_ruido(entrada: Entrada, limpeza: Any, saida: Saida) -> bool:
+    """Lote só com resposta automática do WhatsApp do lead (ou só corrente encaminhada): não gera resposta, a não ser na
+    1ª resposta da conversa (as boas-vindas seguem normais). A corrente sozinha ganha no máximo uma resposta curta a cada
+    3 lotes assim. Análise das conversas reais (01/2026): a IA respondia cada "Agradecemos o seu contato" do lead."""
+    from app.cerebro import entrada_do_lead
+
+    tipo = limpeza.so_ruido
+    if not tipo or not any(m.get("autor") == "você" for m in entrada.historico):
+        return False
+    if tipo == "corrente":
+        seguidas = _inteiro(entrada.fatos.get(MARCA_CORRENTE_SEGUIDAS))
+        _gravar_controle(saida, MARCA_CORRENTE_SEGUIDAS, seguidas + 1)
+        if seguidas % 3 == 0:
+            saida.contexto["entrada_do_lead"].setdefault("linhas", []).append(entrada_do_lead.LINHA_CORRENTE)
+            return False
+    saida.situacao, saida.motivo = "silencio", "so_ruido:" + tipo
+    saida.mensagens = []
+    saida.eventos.append(_evento("ruido_sem_resposta", "info", "lead",
+                                 "O lote do lead era só " + ("corrente ou propaganda encaminhada" if tipo == "corrente"
+                                                             else "resposta automática do WhatsApp") + ": a IA não respondeu.",
+                                 ruido=tipo))
+    return True
+
+
+# Lotes seguidos sem conteúdo (SM P15): só emoji, figurinha, "k", sequência de teclado. Na 2ª vez seguida a IA retoma a
+# pergunta pendente; no 3º lote seguido de texto desconexo a equipe olha (análise humana). Nunca silêncio automático.
+LINHA_SEM_CONTEUDO = ("(sistema) O lead mandou de novo uma mensagem sem conteúdo: diga \"Quero te ajudar direitinho. "
+                      "Quando puder, me responde {pendente} (pode ser por áudio) 💗\".")
+_FIGURINHA = re.compile(r"\[O lead enviou uma figurinha[^\]]*\]")
+_TECLADO = re.compile(r"(?:k+|(?:ha)+h?|(?:he)+h?|(?:hi)+|(?:rs)+|a+f+|u+e+|[a-z]*(?:asd|sdf|dfg|qwe|wer|zxc|jkl|hjk)[a-z]*"
+                      r"|([a-z])\1{2,})")
+_RESPOSTA_CURTA = {"sim", "s", "ss", "nao", "n", "nn", "ok", "oi", "ola", "ta", "to", "e", "eh", "isso", "uhum", "aham",
+                   "blz", "vlw", "obg", "bom", "boa", "dia", "tarde", "noite", "td", "bem", "tudo"}
+_VOCABULARIO = re.compile(
+    r"\b(?:inss|benefici\w*|direito\w*|advogad\w*|doutor\w*|escritorio|processo|pedido|caso|document\w*|laudo\w*|"
+    r"medic\w*|doen\w*|saude|hospital|trabalh\w*|carteira|emprego|empresa|patrao|salario|dinheiro|pag\w*|receb\w*|"
+    r"valor\w*|contrato|assin\w*|filh\w*|mae|pai|marido|esposa|espos\w*|bebe|nenem|crianca|famili\w*|casa|renda|cpf|"
+    r"rg|nome|endereco|idade|anos?|mes\w*|eu|meu|minha|mim|voce\w*|ele|ela|nos|quero|queria|preciso|tenho|tinha|tive|"
+    r"sou|era|estou|estava|pode|posso|como|quando|onde|qual|quanto|porque|obrigad\w*|entendi|certo|ajud\w*|duvida\w*|"
+    r"informac\w*|saber|gravid\w*|gestant\w*|gestacao|parto|nasc\w*|maternidade|licenca|adot\w*|adocao|aborto|perd\w*|"
+    r"acident\w*|sequela\w*|queda|cai\w*|quebr\w*|fratur\w*|cirurgi\w*|moto|carro|afastad\w*|auxilio|bpc|loas|"
+    r"autis\w*|tea|tdah|deficien\w*|cadeirante|idos\w*|cid|terapia\w*|escola|cadunico|cras|aposent\w*|pensao|"
+    r"contribu\w*|desempregad\w*|mei|autonom\w*|roca|lavoura)\b")
+
+
+def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
+    """"vazio" (até 3 letras úteis, só emoji, figurinha ou sequência de teclado), "desconexo" (texto sem fato, sem
+    intenção e sem nenhuma palavra do caso), "conteudo" ou "" (lote que a limpeza esvaziou: anúncio, link, citação)."""
+    if not any(t.strip() for t in entrada.novas):
+        return ""
+    if (any(f.get("fonte", "extrator") != "sistema" for f in saida.fatos_novos) or any(saida.intencoes.values())
+            or saida.sinais):
+        return "conteudo"
+    texto = _FIGURINHA.sub(" ", " ".join(entrada.novas))
+    if _MARCA_DE_MIDIA.search(texto) or "?" in texto or re.search(r"\d", texto):
+        return "conteudo"                   # áudio, imagem ou documento; pergunta; número (idade, data, CPF)
+    palavras = normalizar_texto(texto).split()
+    if not palavras:
+        return "vazio"
+    if all(p in _RESPOSTA_CURTA for p in palavras):
+        return "conteudo"                   # "sim", "não", "ok", "oi tudo bem": resposta ou conversa, não vazio
+    if sum(len(p) for p in palavras) <= 3 or all(_TECLADO.fullmatch(p) for p in palavras):
+        return "vazio"
+    if any(_VOCABULARIO.fullmatch(p) or p in _RESPOSTA_CURTA for p in palavras):
+        return "conteudo"
+    return "desconexo"
+
+
+def _pergunta_pendente(entrada: Entrada, produto: Any) -> str:
+    if _familia(produto) == "salario_maternidade" and not entrada.fatos.get("situacao"):
+        return "se você está grávida ou se o bebê já nasceu"
+    from app.cerebro import resposta_curta
+
+    for mensagem in reversed(entrada.historico):
+        if mensagem.get("autor") == "você" and "?" in str(mensagem.get("texto") or ""):
+            return f"a pergunta que ficou pendente (\"{resposta_curta.so_a_pergunta(str(mensagem['texto']))[:160]}\")"
+    return "a pergunta que ficou pendente"
+
+
+def _sem_conteudo(entrada: Entrada, produto: Any, saida: Saida, primeira: bool) -> dict[str, Any]:
+    """Contador de lotes seguidos sem conteúdo (MARCA_SEM_CONTEUDO). Zera quando chega conteúdo; não vale na 1ª
+    resposta da conversa. Devolve {"linha"} no 2º lote seguido e {"analise"} no 3º lote seguido de texto desconexo."""
+    if primeira:
+        return {}
+    tipo = _tipo_de_conteudo(entrada, saida)
+    if not tipo:
+        return {}
+    antes = entrada.fatos.get(MARCA_SEM_CONTEUDO)
+    antes = antes if isinstance(antes, dict) else {}
+    seguidas, desconexas = _inteiro(antes.get("seguidas")), _inteiro(antes.get("desconexas"))
+    if tipo == "conteudo":
+        if seguidas or desconexas:
+            _gravar_controle(saida, MARCA_SEM_CONTEUDO, {"seguidas": 0, "desconexas": 0})
+        return {}
+    seguidas += 1
+    desconexas = desconexas + 1 if tipo == "desconexo" else 0
+    _gravar_controle(saida, MARCA_SEM_CONTEUDO, {"seguidas": seguidas, "desconexas": desconexas})
+    if desconexas >= 3:
+        return {"analise": True, "desconexas": desconexas}
+    if seguidas >= 2:
+        return {"linha": LINHA_SEM_CONTEUDO.format(pendente=_pergunta_pendente(entrada, produto))}
+    return {}
+
+
 async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     produto = entrada.produto or AuxilioAcidente(entrada.regras)
     terminais = {e.codigo for e in produto.etapas if e.tipo == "terminal"}
@@ -212,14 +353,24 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         papel_do_turno = entrada.etapa if entrada.etapa in produto.papeis else produto.etapa_inicial()
         produto = produto.para_o_papel(papel_do_turno, entrada.instrucoes.get(papel_do_turno))
 
-    # 1. Extrator: o que o lead disse de novo.
+    # 0. Entrada do lead: anúncio, código de campanha, citação da IA, ruído do WhatsApp e repetidas saem do que vai ao
+    # extrator e aos detectores (entrada.novas passa a ser o texto limpo); o modelo da etapa vê a mensagem original.
+    entrada, limpeza = _limpar_entrada(entrada, produto, saida)
+    if _silencio_por_ruido(entrada, limpeza, saida):
+        return saida
+
+    # 1. Extrator: o que o lead disse de novo. Sem nada do lead depois da limpeza (só o anúncio, um link, a citação), o
+    # extrator de IA nem é chamado: não há o que extrair, e o anúncio não vira fato.
     try:
         with tempos.passo("extrator"):
-            extracao = await extrator.extrair(
-                modelo, nome_modelo=entrada.modelo_extrator, fatos_conhecidos=entrada.fatos,
-                historico=entrada.historico, novas=entrada.novas, produto=produto, agora=agora,
-                tolerar_falha=catalogo,
-            )
+            if limpeza.sobrou:
+                extracao = await extrator.extrair(
+                    modelo, nome_modelo=entrada.modelo_extrator, fatos_conhecidos=entrada.fatos,
+                    historico=limpeza.historico, novas=entrada.novas, produto=produto, agora=agora,
+                    tolerar_falha=catalogo,
+                )
+            else:
+                extracao = extrator.conferir({}, [], entrada.fatos, produto)
     except ErroModelo as erro:
         saida.chamadas.extend(getattr(erro, "chamadas", []))
         return _falha(saida, "extrator", erro)
@@ -231,7 +382,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                                      f"O extrator falhou ({extracao.falha}); o turno seguiu sem os fatos novos deste "
                                      "lote.", motivo=extracao.falha))
     saida.contexto["extrator"] = {
-        "conteudo": extrator.montar_conteudo(entrada.fatos, entrada.historico, entrada.novas, agora),
+        "conteudo": extrator.montar_conteudo(entrada.fatos, limpeza.historico, entrada.novas, agora),
         "resposta": extracao.bruto,
     }
     if catalogo:
@@ -354,7 +505,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         conteudo = agente.montar_conteudo(
             etapa=passo.etapa, fatos=saida.fatos_depois, faltam=passo.faltam, motivo=passo.motivo,
             sinais=extracao.sinais, honorarios=entrada.honorarios, midias=entrada.midias,
-            historico=entrada.historico, novas=entrada.novas, correcao=correcao, produto=produto,
+            historico=entrada.historico, novas=_novas_do_modelo(entrada), correcao=correcao, produto=produto,
             fatos_sistema=entrada.fatos_sistema, agora=agora, base=bloco_base,
         )
         try:
@@ -487,6 +638,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # (marca gravada na troca). Sem a marca, as boas-vindas de Closer, Contratos e Assinatura nunca eram usadas.
     assumiu = str(entrada.fatos.get(MARCA_BOAS_VINDAS) or "") == etapa
     boas_vindas = (papeis.get(etapa) or {}).get("boas_vindas") if (primeira or assumiu) else None
+    do_lead = saida.contexto.get("entrada_do_lead") or {}
+    if do_lead.get("outro_produto"):
+        boas_vindas = None              # anúncio de outro produto: nada de boas-vindas nem vídeo inicial deste produto
     if assumiu:
         _gravar_controle(saida, MARCA_BOAS_VINDAS, "")
     # A data com a hora vai no conteúdo, não no sistema: o sistema fica igual entre turnos e entra no cache do provedor.
@@ -503,7 +657,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     permitidas = catalogo.midias_permitidas(sistema, bloco_base, boas_vindas, config=produto.config)
     ja_enviadas = _midias_ja_enviadas(entrada)
     linhas.append("\nMENSAGENS NOVAS DO LEAD:")
-    linhas += [f"- {t}" for t in entrada.novas]
+    linhas += [f"- {t}" for t in _novas_do_modelo(entrada)]
     if etapa in ("closer", "contratos", "assinatura"):
         _cpf_da_fala(entrada, saida)
     if dados := _dados_informados(saida):
@@ -519,6 +673,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_portao)
     if saida.contexto.get("barreira") == "fora_do_tema":
         linhas.append("\n" + LINHA_FORA_DO_TEMA)
+    for linha in do_lead.get("linhas") or []:
+        linhas.append("\n" + linha)          # anúncio, anúncio de outro produto, corrente (entrada_do_lead)
+    sem_conteudo = _sem_conteudo(entrada, produto, saida, primeira)
+    if sem_conteudo.get("linha"):
+        linhas.append("\n" + sem_conteudo["linha"])
     if "zapsign" in acoes:
         # Teste do dono e teste do BPC (28/11): "não tenho e-mail", "não sei a data de nascimento", "não estou com o RG"
         # não viram fato, e a IA perguntava de novo 3 a 6 vezes ("Só para confirmar, você não tem e-mail, certo?").
@@ -630,8 +789,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if sem_fonte := base_conhecimento.guarda_de_fonte(entrada, textos, sistema, "\n".join(linhas)):
             guardas.append(_Guarda("fato_sem_fonte", sem_fonte))    # valor/prazo fora de toda fonte: refaz uma vez (leve)
         guardas += _guardas_de_midia(entrada, mensagens, permitidas, ja_enviadas)
-        if _sem_pergunta_no_fim(mensagens, etapa, destino, str(resposta.get("ferramenta") or ""), saida.fatos_depois,
-                                entrada.novas):
+        # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
+        if not do_lead.get("outro_produto") and _sem_pergunta_no_fim(
+                mensagens, etapa, destino, str(resposta.get("ferramenta") or ""), saida.fatos_depois, entrada.novas):
             guardas.append(_Guarda("sem_pergunta_no_fim",
                                    "A resposta terminou sem pergunta e a conversa para aí. Termine com UMA pergunta curta "
                                    "que leve ao próximo passo do roteiro (ou retome a pergunta que ficou pendente), no "
@@ -920,6 +1080,23 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("risco_a_vida", "critico", "lead",
                                      "O lead falou em tirar a própria vida: a IA mandou o CVV 188 e a equipe foi avisada.",
                                      etapa=etapa))
+    if do_lead.get("outro_produto"):
+        # Anúncio de outro produto ativo do escritório (decisão 1: o motor não troca de produto nem de agente): a IA
+        # acolhe e avisa a equipe, sem passar de etapa e sem a mídia do roteiro deste produto.
+        destino = ""
+        resposta = {**resposta, "transferir_para": "", "ferramenta": ""}
+        if any(m.get("tipo") == "midia" for m in mensagens):
+            mensagens = [m for m in mensagens if m.get("tipo") != "midia"] or [
+                {"tipo": "texto", "texto": _texto_fixo(entrada, "sinal")}]
+    if sem_conteudo.get("analise"):
+        # 3º lote seguido de texto desconexo (sem fato, sem intenção e sem palavra do produto): uma pessoa da equipe
+        # olha, sem a IA interpretar o que foi dito. Nunca silêncio automático (só mídia ou robô ficam com suspeito.py).
+        if "analise_humana" in notificacoes:
+            destino = ""
+            resposta = {**resposta, "transferir_para": "", "notificacao": "analise_humana"}
+        saida.eventos.append(_evento("sem_conteudo_seguidas", "aviso", "lead",
+                                     f"O lead mandou {sem_conteudo['desconexas']} mensagens seguidas sem nada do caso; "
+                                     "a equipe foi chamada para olhar a conversa.", etapa=etapa))
     if destino == "desqualificado" and saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
         # Criança no Auxílio (teste com a IA real, 28/11): a IA explicou e ainda perguntou "Em qual mês?"; a pergunta
         # segurava a passagem. Na resposta que encerra não cabe pergunta: as frases com "?" saem.
@@ -1015,6 +1192,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("sinal_" + notificacao, "aviso", "lead", f"Agente pediu: {notificacao}"))
         # A IA para aqui e a equipe assume: uma pergunta no mesmo turno ficaria sem resposta (revisão de 28/11, BPC:
         # pausou e pediu a data de nascimento).
+        sem_pergunta = [m for m in saida.mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
+        if len(sem_pergunta) != len(saida.mensagens):
+            saida.mensagens = sem_pergunta if any(m.get("tipo") == "texto" for m in sem_pergunta) \
+                else _fixa(entrada, "sinal")
+    if do_lead.get("outro_produto") and not saida.estado_lead:
+        # O aviso de sempre à equipe (sinal outro_beneficio): a resposta deste turno sai e a pausa vem depois dela.
+        nome = str(do_lead["outro_produto"])
+        saida.sinais = list(dict.fromkeys([*saida.sinais, "outro_beneficio"]))
+        saida.etapa_depois = etapa
+        saida.estado_lead, saida.motivo_estado = "pausado", "sinal:outro_beneficio"
+        saida.motivo = saida.motivo_estado
+        saida.eventos.append(_evento("sinal_outro_beneficio", "aviso", "lead",
+                                     f"Lead sinalizou: outro_beneficio (a 1ª mensagem é o anúncio de {nome}).",
+                                     produto=nome))
         sem_pergunta = [m for m in saida.mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
         if len(sem_pergunta) != len(saida.mensagens):
             saida.mensagens = sem_pergunta if any(m.get("tipo") == "texto" for m in sem_pergunta) \
@@ -2349,6 +2540,8 @@ MARCA_DESTINOS_IGNORADOS = "_destinos_ignorados"        # ["assinatura>contratos
 MARCA_VOLTOU_AO_SDR = "_voltou_ao_sdr"                  # o Desqualificado já devolveu o lead ao SDR uma vez
 MARCA_VARIAVEIS_SEM_VALOR = "_variaveis_sem_valor"      # ["LINK AVALIACAO GOOGLE", ...]: evento já registrado
 MARCA_FORA_DO_TEMA = "_fora_do_tema_seguidas"           # quantas mensagens seguidas fora do tema (B6)
+MARCA_SEM_CONTEUDO = "_sem_conteudo_seguidas"           # {"seguidas", "desconexas"}: lotes seguidos sem conteúdo
+MARCA_CORRENTE_SEGUIDAS = "_corrente_seguidas"          # lotes seguidos só com corrente encaminhada (1 resposta a cada 3)
 MARCA_PRESENCIAL = "_pediu_presencial"                # já pediu atendimento presencial uma vez (na 2ª, pausa)
 MARCA_PEDIU_PESSOA = "_pediu_pessoa"                   # o lead já pediu uma pessoa uma vez (no 2º pedido, pausa)
 ORIENTACAO_PRIMEIRO_PEDIDO = ("O lead pediu para falar com uma pessoa. Diga em 1 frase, com simpatia, que você mesma "

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from app.canal.helena import Evento, normalizar_telefone, so_digitos
+from app.canal.helena import AGUARDANDO, CODIGO_DE_CONFIRMACAO, Evento, normalizar_telefone, so_digitos
 
 # Tipos de conteúdo da Helena que não são mensagem do lead para a IA.
 TIPOS_SEM_CONVERSA = {"REACTION", "REVOKED", "REVOKE", "DELETED", "EDITED", "CALL", "CALL_LOG", "POLL_UPDATE",
@@ -77,6 +77,13 @@ def antes_do_banco(evento: Evento) -> str | None:
         if not (evento.texto or "").strip() and not (evento.texto_extraido or "").strip() \
                 and not evento.url_midia and evento.tipo == "texto":
             return "mensagem_vazia"
+        # Ruído do WhatsApp (conversas reais, 01/2026): "Aguardando mensagem. Essa ação pode levar algum tempo." e o
+        # código de confirmação. Nem gravado: não gera turno, não conta para anti-laço, follow-up nem lead suspeito, e o
+        # código nunca vai para fato, resumo ou log. A IA espera a próxima mensagem.
+        if AGUARDANDO.search(evento.texto or ""):
+            return "ruido:aguardando"
+        if CODIGO_DE_CONFIRMACAO.search(evento.texto or ""):
+            return "ruido:codigo_confirmacao"
     return None
 
 

@@ -141,8 +141,11 @@ def _montar_com_visao(espera_s=0):
 
 async def test_pipeline_robo_repetindo_desliga_a_ia_antes_de_gastar():
     atendimento, repo, helena, visao = _montar_com_visao(espera_s=30)
-    for _ in range(4):
-        assert (await atendimento.receber(webhook(CLARO)))["feito"] == "agendado"
+    # Plano do motor (noite, grupo 1): mensagem com cara de robô (suspeito.parece_robo) depois da 1ª é resposta
+    # automática e já não agenda turno; a 1ª segue o fluxo normal (boas-vindas). O detector de suspeito segue igual.
+    assert (await atendimento.receber(webhook(CLARO)))["feito"] == "agendado"
+    for _ in range(3):
+        assert (await atendimento.receber(webhook(CLARO)))["motivo"] == "resposta_automatica"
     lead = next(iter(repo.leads.values()))
     lead.id_sessao_helena = "sessao-1"
     pedidos_antes = len(atendimento.modelo.pedidos)
@@ -214,8 +217,10 @@ async def test_pipeline_detector_desligado_no_agente():
     atendimento, repo, helena, visao = _montar_com_visao()
     agente = await repo.agente_do_canal("canal-1")
     agente.config[suspeito.MOTIVO] = {"ligado": False}
+    # Plano do motor (noite, grupo 1): depois da 1ª, a mensagem com cara de robô é resposta automática (não agenda
+    # turno); o que importa aqui é que o detector desligado nunca dispara.
     for _ in range(6):
-        assert (await atendimento.receber(webhook(CLARO)))["feito"] == "agendado"
+        assert (await atendimento.receber(webhook(CLARO))).get("motivo") != suspeito.MOTIVO
     await atendimento.aguardar_esperas()
     assert not [e for e in repo.eventos if e["tipo"] == "lead_suspeito"]
 

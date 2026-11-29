@@ -275,15 +275,21 @@ class Atendimento:
                                  self._rajada, agora())
         if decisao.responder and (resultado := await self._barrar_lead_suspeito(escritorio, agente, lead, evento)):
             return resultado                     # IA desligada (ou já estava) por suspeita: sem ler mídia, sem turno
+        if decisao.responder and evento.ruido == "resposta_automatica" and (resultado := await self._resposta_automatica(
+                escritorio, agente, lead, evento, id_mensagem)):
+            return resultado
         espera = self._tempo_de_espera(escritorio, agente, lead, evento) if decisao.responder else 0.0
         relogio, chegou_em = chegada or (asyncio.get_running_loop().time(), agora())
         if decisao.responder:
             # Logo depois de gravar: se o processo cair daqui em diante, retomar_pendentes ainda acha a mensagem.
             await self._marcar_resposta(lead.id, chegou_em + timedelta(seconds=espera))
         # Independentes entre si: juntas (uma ida ao banco de espera em vez de três).
+        # Corrente encaminhada (helena.ruido_do_lead) não conta como resposta do lead: o relógio e o follow-up ficam.
+        resposta_do_lead = evento.ruido != "corrente"
         _, _, primeiro = await self._juntos(
-            self.repo.atualizar_lead(lead.id, ultima_mensagem_lead_em=evento.enviada_em),
-            self.repo.cancelar_followups(lead.id, "lead_respondeu"),
+            self.repo.atualizar_lead(lead.id, ultima_mensagem_lead_em=evento.enviada_em) if resposta_do_lead
+            else self._nada(),
+            self.repo.cancelar_followups(lead.id, "lead_respondeu") if resposta_do_lead else self._nada(),
             self._primeiro_contato(lead, antes_de=id_mensagem) if agente else self._nada(False))
         # Card e etiqueta SDR na PRIMEIRA mensagem do lead, não só na criação da linha: o lead aberto pela atendente
         # ou por API (campanha) já existe quando o contato responde. A fila é idempotente (chave {id_lead}:lead_novo).
@@ -306,6 +312,26 @@ class Atendimento:
         # O prazo conta da chegada: o tempo da recepção já gasto sai da espera (assinatura de _agendar inalterada).
         self._agendar(lead.id, max(0.0, espera - (asyncio.get_running_loop().time() - relogio)))
         return {"feito": "agendado", "id_lead": lead.id, "espera_s": espera}
+
+    async def _resposta_automatica(self, escritorio: Escritorio, agente: Agente | None, lead: Lead, evento: Evento,
+                                   id_mensagem: str) -> dict[str, Any] | None:
+        """Resposta automática do WhatsApp Business do lead ("Agradecemos o seu contato. Retornaremos assim que
+        possível."): a IA não responde (nem na 1ª vez depois de falar), a mensagem não conta como resposta do lead (o
+        relógio do follow-up não reinicia) e o follow-up já agendado fica 24 h para depois. Na 1ª mensagem da conversa o
+        fluxo é o normal (boas-vindas). None = segue o fluxo normal. A mensagem fica gravada para a equipe ver."""
+        if not agente or await self._primeiro_contato(lead, antes_de=id_mensagem):
+            return None
+        if adiar := getattr(self.repo, "adiar_followups", None):
+            try:
+                await adiar(lead.id, self.HORAS_DEPOIS_DA_RESPOSTA_AUTOMATICA, evento.enviada_em or agora())
+            except Exception:                    # o follow-up nunca derruba a recepção
+                log.exception("falha ao adiar o follow-up do lead %s", lead.id)
+        await self._evento(escritorio.id, lead.id, None, "resposta_automatica_do_lead", "info", "lead",
+                           "O WhatsApp do lead mandou uma resposta automática: a IA não respondeu e o follow-up ficou "
+                           f"{self.HORAS_DEPOIS_DA_RESPOSTA_AUTOMATICA} h para depois.")
+        return {"feito": "gravado", "motivo": "resposta_automatica", "id_lead": lead.id}
+
+    HORAS_DEPOIS_DA_RESPOSTA_AUTOMATICA = 24
 
     # ------------------------------------------------------------------ lead suspeito (app/canal/suspeito.py)
     async def _barrar_lead_suspeito(self, escritorio: Escritorio, agente: Agente | None, lead: Lead,
@@ -2098,7 +2124,39 @@ class Atendimento:
                          or modelos.get("etapa") or self.config.modelo_padrao,
             esforco_etapa=modelos.get("esforco", "medium"),
             midias_roteiro=self._midias_do_roteiro(lidos.get("midias_roteiro", {})),
+            anuncios_de_outros=await self._anuncios_de_outros(escritorio, agente, historico),
         )
+
+    NOME_DA_FAMILIA = {"auxilio_acidente": "Auxílio-Acidente", "salario_maternidade": "Salário-Maternidade",
+                       "bpc_infantil": "BPC/LOAS", "bpc_idoso": "BPC/LOAS", "bpc_geral": "BPC/LOAS"}
+
+    async def _anuncios_de_outros(self, escritorio: Escritorio, agente: Agente, historico: list[Any]) -> list[dict[str, Any]]:
+        """Na 1ª resposta da conversa: a mensagem do anúncio de cada OUTRO produto ativo do escritório (outra família).
+        O motor não troca de produto nem de agente (decisão 1): se a 1ª mensagem for o anúncio de outro produto, a IA
+        acolhe e o sinal outro_beneficio avisa a equipe (app/cerebro/entrada_do_lead.py). Falha na leitura = lista vazia."""
+        ler = getattr(self.repo, "agentes_ativos_do_escritorio", None)
+        if ler is None or agente.produto != "catalogo" or any(m.autor == "ia" for m in historico):
+            return []
+        from app.cerebro import catalogo as cat
+        try:
+            outros = await ler(escritorio.id)
+        except Exception:
+            log.exception("falha ao ler os produtos do escritório %s", escritorio.id)
+            return []
+        minha = cat.familia_do_produto(agente.config)
+        anuncios: list[dict[str, Any]] = []
+        for outro in outros or []:
+            config = outro.get("config") or {}
+            if str(outro.get("id")) == str(agente.id) or outro.get("produto") != "catalogo":
+                continue
+            familia = cat.familia_do_produto(config)
+            if familia == minha or (cat.e_bpc(familia) and cat.e_bpc(minha)):
+                continue
+            padroes = [p.pattern for p in cat.mensagens_do_anuncio(config, familia, geral=False)]
+            nome = str((config.get("catalogo") or {}).get("nome") or self.NOME_DA_FAMILIA.get(familia) or "").strip()
+            if padroes and nome:
+                anuncios.append({"nome": nome, "familia": familia, "padroes": padroes})
+        return anuncios
 
     async def _enviar(self, escritorio: Escritorio, agente: Agente, lead: Lead, id_turno: str,
                       saida: cerebro.Saida, modo: str, lidos: tuple[Any, str | None] | None = None,

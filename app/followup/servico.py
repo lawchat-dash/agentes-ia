@@ -56,6 +56,16 @@ async def cancelar(pool: asyncpg.Pool, id_lead: str, motivo: str) -> int:
     return int(resultado.split()[-1])
 
 
+async def adiar(pool: asyncpg.Pool, id_lead: str, horas: float, depois_de: datetime) -> int:
+    """Resposta automática do WhatsApp do lead: o follow-up pendente fica `horas` para depois e a base passa para a hora
+    dela, para a resposta automática não contar como fala do lead (o envio cancela se o lead falou depois da base)."""
+    resultado = await pool.execute(
+        """update agentesia_followups set agendado_para = agendado_para + make_interval(secs => $2),
+                  base = greatest(base, $3)
+           where id_lead = $1::uuid and situacao = 'pendente'""", id_lead, float(horas) * 3600, depois_de)
+    return int(resultado.split()[-1])
+
+
 async def ultima_do_lead(conexao: Any, id_lead: Any) -> str | None:
     return await conexao.fetchval(
         """select coalesce(nullif(btrim(texto), ''), texto_extraido) from agentesia_mensagens

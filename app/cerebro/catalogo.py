@@ -81,7 +81,9 @@ GUIA_DA_QUALIFICACAO = {
     "acidente_ano": "ano do acidente (só o que foi dito; \"até hoje dói\" não é data)",
     "acidente_mes": "mês do acidente (1 a 12), só se o lead disser o mês",
     "acidente_quando_incerto": "sim | nao (\"sim\" quando o lead diz que não sabe ou não lembra quando foi o acidente)",
-    "acidente_descricao": "como foi o acidente, nas palavras do lead",
+    "acidente_descricao": "como foi o acidente, nas palavras do lead. A mensagem pronta do anúncio (\"Olá! Sofri um "
+                          "acidente e quero saber se tenho direito ao Auxílio-Acidente.\") não é fato: não preencha "
+                          "acidente_descricao por ela",
     "sequela": "sim | nao | nao_sabe (ficou com sequela ou limitação depois do acidente)",
     "auxilio_doenca": "sim | nao (recebeu auxílio-doença, ficou afastado ou encostado pelo INSS por causa do acidente)",
     "vinculo_na_data": "clt | desempregado | mei_autonomo_ci | rural | servidor_estatutario | nunca_trabalhou | nao_sabe "
@@ -144,7 +146,9 @@ FATOS_MATERNIDADE: dict[str, tuple[str, ...] | str | None] = {
 # guia das outras famílias não muda).
 GUIA_DA_MATERNIDADE = {
     "situacao": "gestante | pos_parto | adocao | perda (gestante = ainda não teve o bebê; pos_parto = o bebê já nasceu, "
-                "inclusive natimorto; adocao = adoção ou guarda judicial para adoção; perda = aborto não criminoso)",
+                "inclusive natimorto; adocao = adoção ou guarda judicial para adoção; perda = aborto não criminoso). "
+                "A mensagem pronta do anúncio (\"Olá! Estou grávida e gostaria de saber mais...\") não é fato: não "
+                "preencha situacao por ela.",
     "evento_mes_ano": "mês e ano do parto, da adoção/guarda ou da perda, no formato MM/AAAA (\"nasceu em julho de "
                       "2025\" = 07/2025). Só o que foi dito: sem o mês, não preencha. Gestante: não preencha com a "
                       "data prevista do parto",
@@ -172,7 +176,7 @@ _MESES_POR_NOME = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio":
 
 def mes_ano(valor: Any) -> str | None:
     """"7/2025", "07-2025", "2025-07", "julho de 2025" -> "07/2025". None quando não há mês e ano válidos."""
-    texto = "".join(c for c in unicodedata.normalize("NFD", str(valor or "").strip().lower())
+    texto = "".join(c for c in unicodedata.normalize("NFD", unicodedata.normalize("NFKC", str(valor or "")).strip().lower())
                     if unicodedata.category(c) != "Mn")
     mes = ano = None
     if achado := re.fullmatch(r"(\d{1,2})\s*[/.-]\s*(\d{4})", texto):
@@ -271,6 +275,38 @@ GUIA_DO_ASSINANTE = {
                             "(marido, mãe dela, outro parente) esteja conversando. Todos os campos do contrato são dela; "
                             "nome e CPF de quem fala por ela nunca vão para o contrato."),
 }
+
+
+# Mensagem pronta do anúncio da Meta (análise de ~3.200 conversas reais, 01/2026): o lead clica e o WhatsApp já vem
+# com o texto escrito ("#51 Olá! Estou grávida e gostaria de saber mais sobre o salário maternidade!", "70G11 - Olá!
+# Quero falar com um especialista em BPC para autistas."). Não é fato e pode não ser verdade: o motor tira esse trecho
+# antes do extrator (app/cerebro/entrada_do_lead.py). Regex sobre o texto minúsculo e sem acento (a pontuação fica).
+# Só as frases prontas de cada família: nada de frase genérica ("vim pelo anúncio", "sou mãe de autista"), que pode
+# trazer fato verdadeiro. O produto pode trazer as suas em config.catalogo["mensagens_do_anuncio"].
+ANUNCIO_DA_FAMILIA: dict[str, tuple[str, ...]] = {
+    "salario_maternidade": (r"^ola!?\s*(estou gravida e\s*)?gostaria de saber mais sobre o salario[ -]?maternidade!?",),
+    "auxilio_acidente": (r"^ola!?\s*sofri um acidente e quero saber se tenho direito ao auxilio[ -]?acidente[.!]?",),
+}
+# Frase geral dos anúncios, para todos os produtos; o grupo 1 é o tema do anúncio ("BPC para autistas").
+ANUNCIO_GERAL = r"quero falar com um especialista em (.+?)[.!?]*$"
+
+
+def mensagens_do_anuncio(config: dict[str, Any] | None, familia: str | None = None,
+                         geral: bool = True) -> list[re.Pattern[str]]:
+    """Padrões da mensagem pronta do anúncio do produto: os do config.catalogo["mensagens_do_anuncio"] (regex inválida
+    é ignorada), os da família e, com geral=True, a frase geral "Quero falar com um especialista em X"."""
+    proprios = ((config or {}).get("catalogo") or {}).get("mensagens_do_anuncio")
+    brutos = [str(p) for p in proprios if str(p or "").strip()] if isinstance(proprios, list) else []
+    brutos += list(ANUNCIO_DA_FAMILIA.get(familia or familia_do_produto(config), ()))
+    if geral:
+        brutos.append(ANUNCIO_GERAL)
+    padroes: list[re.Pattern[str]] = []
+    for bruto in dict.fromkeys(brutos):
+        try:
+            padroes.append(re.compile(bruto, re.IGNORECASE))
+        except re.error:
+            continue
+    return padroes
 
 
 def familia_do_produto(config: dict[str, Any] | None) -> str:
@@ -1650,7 +1686,8 @@ def conferir(mensagens: list[dict[str, Any]], etapa: str | None = None) -> list[
     erros = []
     tudo = "\n".join(textos).lower()
     # Sem acento na conferência: "@Transferência" (o chip do painel) não continha "@transferencia" e vazava ao lead.
-    sem_acento = "".join(c for c in unicodedata.normalize("NFD", tudo) if unicodedata.category(c) != "Mn")
+    sem_acento = "".join(c for c in unicodedata.normalize("NFD", unicodedata.normalize("NFKC", tudo))
+                         if unicodedata.category(c) != "Mn")
     if any(t in tudo or t in sem_acento for t in INTERNO):
         erros.append("Não escreva nomes de ferramentas, agentes, campos {{ }} ou marcadores [[ ]] para o lead.")
     if any(_CERCA.match(linha.strip()) and "```" in linha for linha in tudo.split("\n")):
