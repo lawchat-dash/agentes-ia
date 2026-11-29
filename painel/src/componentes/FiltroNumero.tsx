@@ -75,7 +75,7 @@ function JanelaFiltro({ idAgente, atual, aoFechar, aoSalvar }: {
   // Zerar só vale para número que já estava salvo na lista do agente (o servidor confere).
   const salvoNoAgente = (n: string) => (atual?.numeros ?? []).some((s) => digitos(s).slice(-11) === digitos(n).slice(-11));
   const numeroSalvo = (n: string) => (atual?.numeros ?? []).find((s) => digitos(s).slice(-11) === digitos(n).slice(-11)) ?? n;
-  const { lawchat } = useSessao();
+  const { podeGerir } = useSessao();   // equipe LawChat ou gestor do escritório
   const [zerando, setZerando] = useState<string | null>(null);
   const zerar = async (numero: string) => {
     if (!window.confirm(`Zerar a memória de ${formatarTelefone(numero)}?
@@ -138,7 +138,7 @@ A conversa, os fatos e a etapa deste número somem do sistema; a próxima mensag
           </div>
         </div>
 
-        {/* A lista: cada número numa linha, com editar, remover e (equipe LawChat) zerar */}
+        {/* A lista: cada número numa linha, com editar, remover e (gestor ou equipe LawChat) zerar */}
         <div className="mt-3 max-h-[300px] space-y-1.5 overflow-y-auto pr-0.5">
           {numeros.length === 0 && (
             <div className="rounded-xl border border-dashed border-[#e4e7ec] px-3 py-4 text-center text-[13px] text-[#98A2B3]">
@@ -165,18 +165,18 @@ A conversa, os fatos e a etapa deste número somem do sistema; a próxima mensag
                     className="grid size-8 place-items-center rounded-lg text-[#667085] hover:bg-[#fef3f2] hover:text-[#b42318]" aria-label={`Remover ${n}`}><Trash2 className="size-4" /></button>
                 </div>
               )}
-              {lawchat && editando !== i && salvoNoAgente(n) && (
+              {podeGerir && editando !== i && salvoNoAgente(n) && (
                 <button type="button" onClick={() => void zerar(numeroSalvo(n))} disabled={zerando === numeroSalvo(n)}
                   className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#fecdca] bg-white px-2.5 py-1 text-[12px] font-semibold text-[#b42318] hover:bg-[#fef3f2] disabled:opacity-60"
-                  title="Só equipe LawChat: apaga a conversa, os fatos e a etapa deste número; ele recomeça do SDR">
+                  title="Apaga a conversa, os fatos e a etapa deste número em todos os agentes; ele recomeça do SDR">
                   {zerando === numeroSalvo(n) ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}Zerar e voltar ao SDR
                 </button>
               )}
             </div>
           ))}
         </div>
-        {lawchat && numeros.some((n) => salvoNoAgente(n)) && (
-          <p className="mt-2 text-[11px] text-[#98A2B3]">"Zerar e voltar ao SDR" é só da equipe LawChat e vale para números já salvos.</p>
+        {podeGerir && numeros.some((n) => salvoNoAgente(n)) && (
+          <p className="mt-2 text-[11px] text-[#98A2B3]">"Zerar e voltar ao SDR" vale para números já salvos e limpa a memória deles em todos os agentes.</p>
         )}
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" onClick={aoFechar} className="h-10 rounded-xl border border-[#d0d5dd] px-4 text-[14px] font-semibold text-[#344054] hover:bg-[#f9fafb]">Cancelar</button>

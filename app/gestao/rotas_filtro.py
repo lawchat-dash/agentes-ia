@@ -72,11 +72,12 @@ class Zerar(BaseModel):
 
 @api.post("/agentes/{id_agente}/filtro-numeros/zerar")
 async def zerar_numero(id_agente: str, dados: Zerar, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
-    """Só a equipe LawChat: apaga a memória da IA sobre um NÚMERO DE TESTE do agente (conversa, fatos, etapa,
-    follow-ups, contrato de teste). A próxima mensagem dele recomeça do primeiro agente (SDR). Só vale para números
-    que estão na lista do filtro: nunca apaga um cliente de verdade."""
-    if not ctx.lawchat:
-        raise HTTPException(403, "Só a equipe LawChat pode zerar um número.")
+    """Equipe LawChat ou gestor do escritório: apaga a memória da IA sobre um NÚMERO DE TESTE (conversa, fatos, etapa,
+    follow-ups, contrato de teste) em TODOS os agentes do escritório, inclusive o lead arquivado de um produto
+    antigo. A próxima mensagem dele recomeça do primeiro agente (SDR). Só vale para números que estão na lista do
+    filtro deste agente: nunca apaga um cliente de verdade."""
+    if not (ctx.lawchat or ctx.papel == "gestor"):
+        raise HTTPException(403, "Só o gestor do escritório ou a equipe LawChat pode zerar um número.")
     repo = _repo(pedido)
     agente = await repo.agente(ctx.escritorio(), id_agente)
     if not agente:
@@ -84,21 +85,18 @@ async def zerar_numero(id_agente: str, dados: Zerar, pedido: Request, ctx: Conte
     numero = normalizar_telefone(dados.numero or "")
     if not numero or numero not in set(agente.get("numeros_teste") or []):
         raise HTTPException(400, "Só dá para zerar um número que está na lista do filtro deste agente.")
-    # O que a plataforma tem deste lead (antes de apagar): atendimento, contato e card, para limpar lá também.
+    # Todos os leads deste número no escritório (todos os agentes, inclusive o arquivado de um produto antigo).
+    # O que a plataforma tem deles (antes de apagar): atendimento, contato e card, para limpar lá também.
     antes = await repo.pool.fetch(
         """select l.id_sessao_helena, c.id_contato_helena, cc.id_card_helena
              from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
              left join agentesia_crm_cards cc on cc.id_lead = l.id
             where l.id_escritorio = $1::uuid and c.telefone_normalizado = $2
-              and (l.id_agente = $3::uuid or l.id_agente is null
-                   or (l.motivo_estado = 'produto_trocado'      -- arquivado na troca de produto, neste número
-                       and l.id_canal = (select g.id_canal from agentesia_agentes g where g.id = $3::uuid)))""", ctx.escritorio(), numero, id_agente)
+              and $3::uuid is not null""", ctx.escritorio(), numero, id_agente)
     apagados = await repo.pool.fetch(
         """delete from agentesia_leads l using agentesia_contatos c
             where l.id_contato = c.id and l.id_escritorio = $1::uuid and c.telefone_normalizado = $2
-              and (l.id_agente = $3::uuid or l.id_agente is null
-                   or (l.motivo_estado = 'produto_trocado'      -- arquivado na troca de produto, neste número
-                       and l.id_canal = (select g.id_canal from agentesia_agentes g where g.id = $3::uuid))) returning l.id::text""",
+              and $3::uuid is not null returning l.id::text""",
         ctx.escritorio(), numero, id_agente)
     limpeza = await _limpar_na_plataforma(pedido, repo, ctx.escritorio(), antes)
     await repo.registrar_alteracao(
