@@ -51,9 +51,13 @@ GUIA_DAS_FUNCOES = """# FUNÇÕES DE FOLLOW-UP (escolha uma em "funcao")
   (número inteiro, de 1 a 720). Referências: "peraí"/"dirigindo" 1; "ocupado"/"no médico" 2; "mais tarde"/"depois" 3;
   "no trabalho" 4; "amanhã" 24 (ou até as 9h de amanhã se disse "amanhã cedo"); "depois de amanhã" 48; dia da
   semana: os dias até lá × 24; "viajando" 72; "semana que vem" 168; "de férias" 168; "mês que vem" 720.
+  Horário dito ("às 13", "depois das 18", "segunda de manhã"): o sistema agenda esse horário, dentro do horário do
+  escritório; em "horas", o tempo até lá.
 - nao_enviar: cobrar resposta agora seria inconveniente ou não faz sentido: a pessoa disse que vai mandar algo ou
   procurar o escritório quando puder, a conversa já foi encerrada com despedida, ela está esperando um retorno da
-  equipe, ou recusou seguir. Diga o porquê em "motivo".
+  equipe (a conversa mostra o aviso de outro benefício ou de análise da equipe), ou recusou seguir ("deixa quieto",
+  "não, obrigado", "não quero mais"). Diga o porquê em "motivo".
+Lead que nunca respondeu não é desqualificado: no "motivo", "inativo", nunca "desqualificado".
 Na dúvida entre enviar e não enviar, envie. "ok", "sim", "não" soltos não são pedido para esperar.
 "motivo": uma frase curta para a equipe (sem dados pessoais). "horas": só no adiar_followup; nas outras, null."""
 
@@ -61,6 +65,11 @@ REGRAS_DA_MENSAGEM = """# ESTA MENSAGEM É UMA RETOMADA (follow-up)
 A pessoa parou de responder. Você vai mandar uma mensagem curta para retomar a conversa, com a sua voz de sempre.
 - Retome pelo ponto em que a conversa parou (veja a orientação abaixo). Não repita a sua última mensagem nem pergunta
   já respondida.
+- Só cite o que a pessoa escreveu de fato na CONVERSA ATÉ AQUI; nunca "você comentou" sobre algo que ela não disse.
+  Se ela só mandou a mensagem do anúncio, retome pela primeira pergunta do roteiro. Retome a ÚLTIMA pergunta que ficou
+  sem resposta, com o nome do beneficiário se souber.
+- Não use valor do benefício, retroativo, quantia de outro cliente, "agenda cheia", "garantir", "vitalício" nem prazo.
+  Não repita o gancho de uma retomada anterior; nunca mande "??" ou "." sozinhos.
 - Uma pergunta simples no fim, fácil de responder. Nada de pressão, urgência, culpa ou cobrança ("você sumiu").
 - Não avance de etapa, não transfira, não peça documento, não mande link, áudio ou vídeo. Não prometa resultado,
   prazo ou valor. Não diga que é mensagem automática nem que vai chamar de novo depois.
@@ -97,6 +106,89 @@ def ler_decisao(dados: Any) -> Decisao:
             horas = 24.0                 # pediu para esperar sem dizer quanto: 1 dia (o padrão do n8n)
         horas = max(ADIAR_MIN_H, min(ADIAR_MAX_H, round(horas)))
     return Decisao(funcao, horas, motivo, orientacao, decidiu=True)
+
+
+# ------------------------------------------------------------------ horário dito pelo lead e luto (sem IA)
+# AA P01 / BPC Idoso P04 (conversas reais, 01/2026): "me chama depois das 18" virava "mais tarde" (3 h) e a retomada saía
+# às 13 h; "minha mãe faleceu" recebia o lembrete do dia seguinte. Regex sobre o texto sem acento e minúsculo.
+_DIAS_DA_SEMANA = {"segunda": 0, "terca": 1, "quarta": 2, "quinta": 3, "sexta": 4, "sabado": 5, "domingo": 6}
+_HORA_DITA = re.compile(r"\b(?:as|a partir das|depois das|apos as|la pelas|pelas|umas)\s+(\d{1,2})(?:\s*(?:h|:)\s*(\d{2})?"
+                        r"|\s*horas?)?\b|\b(\d{1,2})\s*(?:h|:)(\d{2})?\b")
+_PERIODO = (("de manha", 9), ("pela manha", 9), ("cedo", 9), ("a tarde", 14), ("de tarde", 14), ("pela tarde", 14),
+            ("a noite", 19), ("de noite", 19))
+_DA_TARDE = re.compile(r"\b(?:da tarde|da noite|a tarde|a noite|de tarde|de noite)\b")
+_LUTO = re.compile(r"\b(?:faleceu|faleceram|falecid[oa]|veio a obito|morreu|perdi (?:o |a )?(?:meu|minha) "
+                   r"(?:mae|pai|filh[oa]|marido|esposa|espos[oa]|irmao|irma|avo|vo|neto|neta)|esta no velorio|"
+                   r"enterro (?:d[oa]|hoje))\b")
+_PENSAO_POR_MORTE = re.compile(r"\bpensao (?:por|de) morte\b")
+DIAS_PAUSA_LUTO = 7
+
+
+def _normal(texto: str | None) -> str:
+    import unicodedata
+    return " ".join("".join(c for c in unicodedata.normalize("NFD", str(texto or "").lower())
+                            if unicodedata.category(c) != "Mn").split())
+
+
+def luto_na_fala(texto: str | None) -> bool:
+    """Morte de alguém próximo na fala do lead. A pergunta sobre pensão por morte não conta (é assunto do pedido)."""
+    t = _normal(texto)
+    return bool(_LUTO.search(t)) and not _PENSAO_POR_MORTE.search(t)
+
+
+def horas_do_luto(lead: dict[str, Any]) -> float:
+    """{{DIAS PAUSA LUTO}} dos Dados do escritório × 24 h (padrão 7 dias = 168 h), dentro de ADIAR_MAX_H."""
+    try:
+        dias = float(str(valores(lead).get("DIAS PAUSA LUTO") or DIAS_PAUSA_LUTO).replace(",", "."))
+    except ValueError:
+        dias = DIAS_PAUSA_LUTO
+    return float(max(ADIAR_MIN_H, min(ADIAR_MAX_H, round(dias * 24))))
+
+
+def horario_dito(texto: str | None, agora: Any) -> Any | None:
+    """O momento que o lead pediu ("às 13", "depois das 18", "amanhã às 9", "segunda de manhã"), no fuso de `agora`, ou
+    None se ele não disse hora (nem dia com período). Hora que já passou hoje vai para amanhã."""
+    from datetime import timedelta
+
+    t = _normal(texto)
+    dia = next((n for nome, n in _DIAS_DA_SEMANA.items() if re.search(rf"\b{nome}\b", t)), None)
+    amanha = bool(re.search(r"\bamanha\b", t))
+    hora = minuto = None
+    if achado := _HORA_DITA.search(t):
+        hora = int(achado.group(1) or achado.group(3))
+        minuto = int(achado.group(2) or achado.group(4) or 0)
+        if hora > 23 or minuto > 59:
+            hora = None
+        elif hora <= 11 and _DA_TARDE.search(t):
+            hora += 12                          # "às 3 da tarde"
+    if hora is None:
+        periodo = next((h for p, h in _PERIODO if re.search(rf"\b{p}\b", t)), None)
+        if periodo is None or (dia is None and not amanha):
+            return None
+        hora, minuto = periodo, 0
+    alvo = agora.replace(hour=hora, minute=minuto, second=0, microsecond=0)
+    if dia is not None:
+        alvo += timedelta(days=(dia - agora.weekday()) % 7 or 7)
+    elif amanha:
+        alvo += timedelta(days=1)
+    elif alvo <= agora:
+        alvo += timedelta(days=1)
+    return alvo
+
+
+def adiar_para(decisao: "Decisao", ultima_fala: str | None, agora: Any) -> Any:
+    """Quando sai a retomada adiada: o horário que o lead disse, se disse, ou agora + decisao.horas; sempre dentro de
+    ADIAR_MIN_H e ADIAR_MAX_H (o horário do escritório é ajustado depois, em regras.ajustar_ao_horario)."""
+    from datetime import timedelta
+
+    minimo, maximo = agora + timedelta(hours=ADIAR_MIN_H), agora + timedelta(hours=ADIAR_MAX_H)
+    alvo = horario_dito(ultima_fala, agora) if decisao.motivo != MOTIVO_LUTO else None
+    if alvo is None:
+        alvo = agora + timedelta(hours=decisao.horas or 24)
+    return max(minimo, min(maximo, alvo))
+
+
+MOTIVO_LUTO = "luto"
 
 
 # ------------------------------------------------------------------ variáveis e voz da etapa
@@ -218,3 +310,30 @@ def limpar_mensagens(brutas: Any) -> list[str]:
     if any(_PROIBIDO.search(t) for t in textos):
         return []
     return textos
+
+
+# "Você comentou que ..." e o que vem logo depois (AA P01 / Autismo P26: a retomada citava o que o lead nunca disse).
+_VOCE_DISSE = re.compile(r"voc[eê] (?:j[aá] )?(?:me )?(?:comentou|falou|contou|disse)\s+(?:que\s+|sobre\s+|d[oa]s?\s+)?"
+                         r"((?:\S+\s*){1,8})", re.I)
+_PALAVRAS_VAZIAS = {"que", "sobre", "seu", "sua", "seus", "suas", "uma", "para", "pra", "com", "ainda", "esta", "estava",
+                    "tinha", "tem", "voce", "isso", "esse", "essa", "mais", "muito", "quando", "como", "aqui"}
+
+
+def retomada_insegura(textos: list[str], historico: list[dict[str, Any]], sistema: str = "") -> str | None:
+    """Por que a retomada escrita pela IA não pode sair (None = pode): termo proibido (regras.TERMOS_PROIBIDOS), "você
+    comentou" sem fala do lead que corresponda, ou valor/prazo sem fonte (o mesmo guarda de fonte do turno)."""
+    from app import conhecimento
+
+    junto = "\n".join(textos)
+    if termo := regras.termo_proibido(junto):
+        return f"termo proibido: {termo}"
+    falas = [str(m.get("texto") or "") for m in historico if m.get("autor") == "lead"]
+    do_lead = _normal(" ".join(falas))
+    for achado in _VOCE_DISSE.finditer(junto):
+        palavras = [p for p in _normal(achado.group(1)).replace(",", " ").replace(".", " ").split()
+                    if len(p) >= 4 and p not in _PALAVRAS_VAZIAS]
+        if not palavras or not any(re.search(rf"\b{re.escape(p[:6])}", do_lead) for p in palavras):
+            return "citou fala que o lead não disse"
+    if inventado := conhecimento.fato_sem_fonte(textos, [sistema], falas):
+        return f"valor ou prazo sem fonte: {inventado}"
+    return None

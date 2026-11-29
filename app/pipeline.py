@@ -360,8 +360,14 @@ class Atendimento:
         if ler is None or not regras.ligado:
             return None
         try:
-            veredito = suspeito.avaliar(await ler(lead.id, regras.janela * 3), regras,
-                                        avancado=self._etapa_avancada(agente, lead))
+            # A conversa lida vai além da janela (o "escreveu sobre o caso" olha toda ela, BPC P01).
+            mensagens = await ler(lead.id, regras.janela * 6)
+            avancado = self._etapa_avancada(agente, lead)
+            veredito = suspeito.avaliar(mensagens, regras, avancado=avancado)
+            if veredito is not None and veredito.motivo == "so_midia" and (fatos := getattr(self.repo, "fatos_vigentes", None)):
+                # Só agora os fatos (uma ida ao banco a mais só quando ia disparar): condição, idade ou moradores do
+                # BPC gravados = lead de verdade mandando os documentos.
+                veredito = suspeito.avaliar(mensagens, regras, avancado=avancado, fatos=await fatos(lead.id))
             if veredito is None:
                 return None
             await self._desligar_por_suspeita(escritorio, lead, evento, veredito)
@@ -666,10 +672,20 @@ class Atendimento:
         if agente and agente.config.get("espera_s"):
             return float(agente.config["espera_s"])         # o escritório escolheu um tempo fixo de resposta
         texto = evento.texto or ""
+        if evento.tipo in self.MIDIAS_EM_RAJADA:
+            # Rajada de fotos (BPC P01, 01/2026: 15 fotos de laudo em mais de 40 s): a foto com legenda curta esperava só
+            # 15 s e a seguinte, mandada 20 s depois, abria outro turno (duas respostas para um envio só). A mídia
+            # espera pelo menos a espera padrão e mais um pouco, dentro da espera máxima.
+            proporcional = len(texto) * self.config.segundos_por_letra
+            return min(self.config.espera_maxima_s,
+                       max(self.config.espera_padrao_s + self.ESPERA_EXTRA_DA_MIDIA_S, proporcional))
         if not texto:
             return self.config.espera_padrao_s
         proporcional = len(texto) * self.config.segundos_por_letra
         return max(self.config.espera_minima_s, min(self.config.espera_maxima_s, proporcional))
+
+    MIDIAS_EM_RAJADA = ("imagem", "video", "documento")
+    ESPERA_EXTRA_DA_MIDIA_S = 20.0
 
     def _fora_do_teste(self, escritorio: Escritorio, agente: Agente | None, lead: Lead) -> bool:
         """Agente em modo teste e este número não está na lista de teste: a IA não atenderia (sem nota no chat)."""
@@ -2138,6 +2154,8 @@ class Atendimento:
                          or modelos.get("etapa") or self.config.modelo_padrao,
             esforco_etapa=modelos.get("esforco", "medium"),
             midias_roteiro=self._midias_do_roteiro(lidos.get("midias_roteiro", {})),
+            # A origem de cada mensagem nova (AA P34): o nome dito só no áudio transcrito não vai para o cumprimento.
+            novas_de_audio=[m.para_a_ia() for m in pendentes if m.tipo == "audio" and m.para_a_ia()],
             anuncios_de_outros=await self._anuncios_de_outros(escritorio, agente, historico),
         )
 

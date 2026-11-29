@@ -116,6 +116,15 @@ async def resumir(modelo: Modelo, texto: str, nome_modelo: str) -> tuple[str, li
     return str(resultado.dados.get("resumo") or "").strip()[:2200], resultado.chamadas
 
 
+# Marcadores de imagem e vídeo que a IA não conseguiu ver, para todos os produtos (aqui não se sabe o produto). Conversas
+# reais (BPC P01, Autismo P02, 01/2026): "peça uma foto nítida ou o PDF" fazia a IA pedir de novo o laudo que a mãe já
+# tinha mandado, e o lead travava esperando o médico. Agora: agradece em 1 frase e segue a pergunta da etapa.
+IMAGEM_SEM_VER = ("[O lead enviou uma imagem que não foi possível ver. Não peça reenvio nem outro documento: agradeça "
+                  "em 1 frase e siga a pergunta da etapa.]")
+VIDEO_SEM_FALA = ("[O lead enviou um vídeo que não dá para assistir. Não peça reenvio: acolha em 1 frase e siga a "
+                  "pergunta da etapa.]")
+
+
 def _rotulo(nome: str | None) -> str:
     return f' "{nome}"' if nome else ""
 
@@ -148,14 +157,12 @@ class _Quem:
     def video_sem_fala(self, legenda: str | None) -> str:
         extra = f"\n{legenda}" if legenda else ""
         if self.lead:                          # o mesmo texto fixo do webhook (app/canal/helena.py)
-            return ("[O lead enviou um vídeo que não dá para assistir. Se for importante, peça para ele contar por texto "
-                    "ou áudio.]" + extra)
+            return VIDEO_SEM_FALA + extra
         return f"[{self.sujeito} enviou um vídeo ao lead.]" + extra
 
     def imagem_sem_ver(self, legenda: str | None) -> str:
         if self.lead:
-            return ("[O lead enviou uma imagem que não foi possível ver. Se for documento, peça uma foto nítida ou o PDF.]"
-                    + self.sufixo(legenda))
+            return IMAGEM_SEM_VER + self.sufixo(legenda)
         return f"[{self.sujeito} enviou uma imagem ao lead.]" + self.sufixo(legenda)
 
 

@@ -22,6 +22,7 @@ SIM_NAO = ("sim", "nao")
 # None = texto livre; "int:a-b" = número inteiro no intervalo.
 FATOS: dict[str, tuple[str, ...] | str | None] = {
     "nome": None,
+    "acidentado_nome": None,          # AA P29: o nome do acidentado quando quem escreve fala por ele (texto livre)
     "acidente_descricao": None,
     "acidente_mes": "int:1-12",
     "acidente_ano": "int:1950-2100",

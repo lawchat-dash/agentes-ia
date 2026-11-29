@@ -35,6 +35,8 @@ O trecho precisa existir, letra por letra, numa mensagem do lead.
 4. Se o lead corrigir algo que já consta nos fatos conhecidos, registre o valor novo. No Auxílio-Acidente, trocar de \
 acidente é correção: acidente_ano, acidente_mes e vinculo_na_data passam a ser os do acidente escolhido.
 5. Não repita fato que já consta igual nos fatos conhecidos.
+Quem fala por outra pessoa (mãe, filho, marido): nome é sempre de quem escreve; fatos em 1ª pessoa de quem fala por outra pessoa ("eu trabalhei 10 anos", "eu sou aposentada") não são do titular: não os grave como do titular.
+Fato que desqualifica não se grava a partir da descrição de imagem ou PDF ("[O lead enviou uma imagem... O que dá para ver:]", "[O lead enviou o documento...]"); só pelo que o lead escreveu ou falou.
 6. Cuidado com o tempo do verbo: o que vale hoje é diferente do que valia na época do fato.
 7. Se nada novo foi dito, devolva a lista de fatos vazia e todas as intenções como false.
 A mensagem pronta do anúncio, com ou sem código antes ("#51", "70G11 -"), não é fato: não grave condição, parentesco, \
@@ -360,6 +362,7 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
        trecho = resposta. Só a resposta (a mensagem inteira é "Não") vale mais que o extrator de IA para a mesma chave;
        começo de mensagem ("Não, nunca tive") só preenche o que o extrator deixou vazio."""
     travadas = _chaves_travadas(produto)
+    _so_da_imagem(extracao, historico, novas, travadas)
     ficam: list[FatoExtraido] = []
     for fato in extracao.fatos:
         if fato.chave in travadas and resposta_curta.fora_do_assunto(fato.chave, fato.trecho, historico, novas, normalizar):
@@ -449,6 +452,7 @@ _PROGRAMA_SOCIAL = re.compile(
     r"\b(?:bolsa familia|bolsa|auxilio gas|vale gas|gas do povo|mais infancia|pe de meia|programa\w*|cad ?unico|"
     r"cadastro unico|cadiunico|cardunico|cadeado unico|do cadastro|no cadastro|por cabeca|por pessoa|per capita|"
     r"auxilio brasil|renda cidada|tarifa social|cesta basica)\b|\bauxilio\b(?! (?:doenca|acidente|maternidade|reclusao))")
+_PENSAO_DE_MORTE = re.compile(r"\b(?:por morte|faleceu|falecid\w*|morreu|viuv\w*|obito)\b")
 _CONTRIBUICAO_AO_INSS = re.compile(r"\b(?:carne\w*|contribu\w*|pag\w* (?:o )?inss|guia do inss)\b")
 # Palavras que podem vir em volta de um número solto ("recebo 600", "uns 300 reais por mês").
 _EM_VOLTA_DO_NUMERO = {"recebo", "recebe", "recebemos", "ganho", "ganha", "vem", "entra", "e", "da", "de", "do",
@@ -460,6 +464,34 @@ _EM_VOLTA_DO_NUMERO = {"recebo", "recebe", "recebemos", "ganho", "ganha", "vem",
 def _numero_solto(trecho_normal: str) -> bool:
     palavras = trecho_normal.split()
     return any(p.isdigit() for p in palavras) and all(p.isdigit() or p in _EM_VOLTA_DO_NUMERO for p in palavras)
+
+
+# AA P34 / BPC P01 (conversas reais, 01/2026): a carta do INSS ou o laudo descritos pela visão ("aposentadoria por
+# invalidez", "data de saída 07/2020") viravam fato que desqualifica sem o lead ter dito nada. O que está só dentro do
+# marcador de imagem ou de documento lido não grava fato de trava: vai para os rejeitados ("so_da_imagem") e o turno pede
+# a confirmação ao lead.
+FATOS_DE_TRAVA = frozenset({"aposentado", "tem_advogado_no_caso", "demissao_mes", "demissao_ano",
+                            "demissao_meses_antes_do_acidente", "vinculo_na_data", "recebe_beneficio"})
+_CONTEUDO_DE_MIDIA = re.compile(r"\[O lead enviou (?:uma imagem|o documento|um documento)[^\]]*\][^\n]*\n?(.*?)"
+                                r"(?=\nLegenda(?: d[oa] \w+)?:|\Z)", re.S)
+
+
+def sem_conteudo_de_midia(texto: str) -> str:
+    """O texto do lead sem a descrição da imagem nem o conteúdo do documento lido (a legenda fica)."""
+    return _CONTEUDO_DE_MIDIA.sub(" ", str(texto or ""))
+
+
+def _so_da_imagem(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], travadas: set[str]) -> None:
+    falas = list(novas) + [str(m.get("texto") or "") for m in historico if m.get("autor") == "lead"]
+    if not any(_CONTEUDO_DE_MIDIA.search(str(t)) for t in falas):
+        return
+    escrito = normalizar(" \n ".join(sem_conteudo_de_midia(t) for t in falas))
+    for fato in list(extracao.fatos):
+        if fato.chave not in (FATOS_DE_TRAVA | travadas):
+            continue
+        trecho = normalizar(fato.trecho)
+        if trecho and trecho not in escrito:
+            _descartar(extracao, fato, "so_da_imagem")
 
 
 def _descartar(extracao: Extracao, fato: FatoExtraido, motivo: str) -> None:
@@ -481,6 +513,10 @@ def _conferir_bpc(extracao: Extracao, historico: list[dict[str, str]], novas: li
         if fato.chave == "recebe_beneficio" and pede_aposentar and (
                 fato.valor == "aposentadoria" or (fato.valor == "bpc" and PEDIDO_DE_APOSENTAR.search(trecho))):
             _descartar(extracao, fato, "pedido_de_aposentar")
+        elif fato.chave == "recebe_beneficio" and fato.valor == "pensao_morte" and not _PENSAO_DE_MORTE.search(
+                texto_lead + " " + trecho):
+            # BPC P21: "recebo pensão do pai dele" (alimentícia) virava pensão por morte, que desqualifica.
+            _descartar(extracao, fato, "pensao_sem_morte")
         elif fato.chave == "renda_total_reais" and str(fato.valor) != "0":
             if _PROGRAMA_SOCIAL.search(trecho) or _CONTRIBUICAO_AO_INSS.search(trecho):
                 _descartar(extracao, fato, "renda_de_programa_social")

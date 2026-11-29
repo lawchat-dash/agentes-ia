@@ -143,11 +143,12 @@ def _texto_para_a_ia(tipo: str, conteudo: dict[str, Any]) -> str | None:
     if tipo == "audio":
         return transcricao or "[O lead enviou um áudio que não foi possível ouvir. Peça com gentileza para ele escrever ou mandar de novo.]"
     if tipo == "video":
-        base = f"[O lead enviou um vídeo. O que ele fala: {transcricao}]" if transcricao else \
-            "[O lead enviou um vídeo que não dá para assistir. Se for importante, peça para ele contar por texto ou áudio.]"
+        from app.midia import VIDEO_SEM_FALA                  # os mesmos marcadores de app/midia (BPC P01)
+        base = f"[O lead enviou um vídeo. O que ele fala: {transcricao}]" if transcricao else VIDEO_SEM_FALA
         return base + (f"\n{legenda}" if legenda else "")
     if tipo == "imagem":
-        return "[O lead enviou uma imagem que não foi possível ver.]" + (f"\nLegenda: {legenda}" if legenda else "")
+        from app.midia import IMAGEM_SEM_VER
+        return IMAGEM_SEM_VER + (f"\nLegenda: {legenda}" if legenda else "")
     if tipo == "figurinha":
         return "[O lead enviou uma figurinha. Trate como reação, não como informação do caso.]"
     if tipo == "documento":

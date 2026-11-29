@@ -153,8 +153,9 @@ DESCRICAO_DOS_SINAIS = {
                           "agente de saúde: \"tenho vários casos\", \"mais de 40 pessoas\"). NÃO é: indicar um parente; "
                           "parceria comercial ou venda ao escritório (isso é parceria_comercial).",
     "deficiencia_auditiva": "diz que é surdo, tem deficiência auditiva ou não consegue ouvir áudio (\"sou surda\", "
-                            "\"não escuto áudio\", \"tenho problema de audição\"). NÃO é: estar sem fone, em lugar barulhento, não poder "
-                            "ouvir agora.",
+                            "\"sou sudra\", \"sou surda muda\", \"falo libras\", \"não escuto áudio\", \"tenho problema de "
+                            "audição\"). NÃO é: estar sem fone, em lugar barulhento, não poder ouvir agora; o filho ou o "
+                            "beneficiário ser surdo ou usar aparelho (\"ela não escuta\"), que é a condição de saúde dele.",
 }
 
 
