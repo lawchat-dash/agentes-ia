@@ -1034,7 +1034,8 @@ async def test_servidor_sobe_com_o_banco_recebe_webhook_e_a_fila_roda_sozinha(ba
         resposta = await cenario.postar(cenario.do_lead("oi, boa noite"))
         assert resposta.status_code == 200 and resposta.json()["feito"] == "agendado"
         await cenario.esperar()
-        assert helena.textos() == ["Oi! Aqui é a Ana. Como posso te ajudar?"]
+        # A apresentação vai sozinha no balão (pedido do dono, 29/11).
+        assert helena.textos() == ["Oi! Aqui é a Ana.", "Como posso te ajudar?"]
         limite = time.monotonic() + 20                    # o executor roda sozinho (a cada 5 s quando a fila está vazia)
         while not helena.cards and time.monotonic() < limite:
             await asyncio.sleep(0.2)

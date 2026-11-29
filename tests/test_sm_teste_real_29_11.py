@@ -96,3 +96,17 @@ def test_repetir_o_fato_confirma_e_a_confirmacao_nao_vira_laco():
     assert turno._confirmacoes_seguidas(historico) == 2
     assert turno._confirmacoes_seguidas(historico[:2]) == 1
     assert turno._confirmacoes_seguidas([{"autor": "você", "texto": "Qual é o seu nome?"}]) == 0
+
+
+def test_apresentacao_vai_sozinha_e_o_resto_num_balao_so():
+    from app.cerebro import formatador
+    textos = lambda t: [p["texto"] for p in formatador.formatar(turno._apresentacao_separada([{"tipo": "texto", "texto": t}]))]
+    assert textos("Oi! Sou a Bia, assessora da Sousa & Costa Advogados.\nPara iniciarmos seu atendimento, preciso fazer "
+                  "algumas perguntinhas.\nVocê está grávida?") == [
+        "Oi! Sou a Bia, assessora da Sousa & Costa Advogados.",
+        "Para iniciarmos seu atendimento, preciso fazer algumas perguntinhas. Você está grávida?"]
+    assert textos("Oi! Sou a Dra. Ana, do escritório Silva. Como posso te chamar?") == [
+        "Oi! Sou a Dra. Ana, do escritório Silva.", "Como posso te chamar?"]
+    lista = "Oi! Vi que você trabalha na roça. Você possui algum desses documentos?\nCertidão do INCRA • Bloco de produtor"
+    assert textos(lista) == [lista]
+    assert textos("Certo, Fernanda. Qual é o seu nome?") == ["Certo, Fernanda. Qual é o seu nome?"]

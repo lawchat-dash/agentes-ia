@@ -884,6 +884,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _resumo_de_um_item(mensagens)
     mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
     mensagens = _para_na_pergunta_de_permissao(saida, mensagens, etapa)
+    mensagens = _apresentacao_separada(mensagens)
     if destino == "desqualificado" and saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
         # Criança no Auxílio (teste com a IA real, 28/11): a IA explicou e ainda perguntou "Em qual mês?"; a pergunta
         # segurava a passagem. Na resposta que encerra não cabe pergunta: as frases com "?" saem.
@@ -1275,6 +1276,36 @@ def _resumo_de_um_item(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 _FRASE = re.compile(r"[^.!?\n]+[.!?]*")
 _SAUDACAO = re.compile(r"^\s*(?:ola|oi|bom dia|boa tarde|boa noite|seja bem vind\w*|me chamo|aqui e)\b")
+_SE_APRESENTA = re.compile(r"\b(?:sou (?:a|o)|me chamo|aqui (?:e|quem fala e) (?:a|o))\b")
+
+
+def _apresentacao_separada(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A apresentação vai sozinha no balão, e o resto num balão só (pedido do dono, 29/11):
+    "Oi! Sou a Bia, assessora da Sousa & Costa Advogados." | "Para iniciarmos seu atendimento, preciso fazer algumas
+    perguntinhas. Você está grávida?". Só no primeiro texto da resposta, quando ele começa com a saudação e a
+    apresentação; as linhas do resto viram uma só se todas fecham frase (lista de documentos continua em linhas)."""
+    i = next((n for n, m in enumerate(mensagens) if m.get("tipo") == "texto"), None)
+    if i is None:
+        return mensagens
+    texto = str(mensagens[i].get("texto") or "")
+    frases = [f for f in _FRASE.findall(texto)]
+    corte = 0
+    for n, frase in enumerate(frases[:2]):
+        if _SE_APRESENTA.search(normalizar_texto(frase)):
+            corte = n + 1
+            break
+    if not corte or not _SAUDACAO.match(normalizar_texto(frases[0])):
+        return mensagens
+    while corte < len(frases) and re.search(r"\b(?:dr|dra|sr|sra|adv|prof)\.$", frases[corte - 1].strip(), re.I):
+        corte += 1                       # "Sou a Dra. Ana, do escritório…": o ponto da abreviação não fecha a frase
+    apresentacao = " ".join(f.strip() for f in frases[:corte])
+    resto = texto[texto.index(frases[corte - 1]) + len(frases[corte - 1]):].strip()
+    if not resto:
+        return mensagens
+    linhas = [l.strip() for l in resto.splitlines() if l.strip()]
+    if all(re.search(r"[.!?…]$", l) for l in linhas):
+        resto = " ".join(linhas)
+    return mensagens[:i] + [{**mensagens[i], "texto": apresentacao}, {**mensagens[i], "texto": resto}] + mensagens[i + 1:]
 
 
 def _sem_frase_repetida(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
