@@ -105,7 +105,8 @@ def test_validacao_dos_valores():
 
 def test_auxilio_acidente_continua_igual():
     aa = produto("auxilio-acidente").para_o_papel("sdr")
-    assert not (FATOS_SM - {"seguro_desemprego", "tem_advogado_no_caso"}) & enum(aa)
+    # dez_anos_contribuicao também é do Auxílio-Acidente agora (AA P19, período de graça), com os mesmos valores.
+    assert not (FATOS_SM - {"seguro_desemprego", "tem_advogado_no_caso", "dez_anos_contribuicao"}) & enum(aa)
     assert aa.validar_valor("seguro_desemprego", "nao_sabe") is None      # no AA o seguro segue só sim/nao
     assert "SINE" not in aa.guia_do_extrator()
 

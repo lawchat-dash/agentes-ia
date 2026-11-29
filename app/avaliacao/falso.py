@@ -91,6 +91,8 @@ _PERGUNTAS_DO_PORTAO = (("aposentado", re.compile(r"(?i)aposentad")),
                         ("sequela", re.compile(r"(?i)sequela|limita[çc][ãa]o")),
                         ("seguro_desemprego", re.compile(r"(?i)seguro-desemprego|seguro desemprego")),
                         ("contribuiu_por_conta_propria", re.compile(r"(?i)por conta pr[óo]pria")),
+                        # AA P19: os 10 anos de carteira somam 12 meses ao prazo do período de graça.
+                        ("dez_anos_contribuicao", re.compile(r"(?i)(?:10|dez) anos")),
                         ("documentos_rurais", re.compile(r"(?i)documento dessa [ée]poca|bloco de produtor")))
 
 
@@ -329,7 +331,9 @@ ROTEIROS: dict[str, dict[str, list[dict[str, Any]]]] = {
         ],
         "periododegraca": [
             passo("Quando você saiu do emprego, recebeu o seguro-desemprego?"),
-            passo("Entendi.", "E depois de sair do emprego, chegou a pagar o INSS por conta própria?"),
+            # AA P19: fora do prazo, o sistema pergunta os 10 anos de carteira antes de desqualificar.
+            passo("Entendi.", "Somando todos os empregos, você trabalhou de carteira assinada por mais de 10 anos?"),
+            passo("Certo.", "E depois de sair do emprego, chegou a pagar o INSS por conta própria?"),
             passo("Obrigada por responder.", PARA_DESQUALIFICADO, "Pelas datas que você me passou, quando o acidente aconteceu já tinha passado o prazo em que o INSS ainda protegia você depois da saída do emprego.", transferir="desqualificado"),
         ],
         "desqualificado": [

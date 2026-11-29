@@ -100,6 +100,10 @@ def _re(padrao: str) -> re.Pattern[str]:
     return re.compile(padrao)
 
 
+# Advogado do jeito que o lead escreve (conversas reais, AA P09: "adivogado", "adevogado", "avogado"). Sem o \b do
+# começo: quem usa põe o seu.
+ADVOGADO = r"a[dv]?[ei]?vogad\w*"
+
 _DURACAO = _re(r"\b(?:quanto tempo|quantos meses|quantos anos|por quanto|ate quando|desde quando|ha quanto)\b")
 # Ordem importa: a primeira regra que casa com a pergunta decide (as mais específicas primeiro).
 REGRAS: tuple[_Regra, ...] = (
@@ -132,9 +136,9 @@ REGRAS: tuple[_Regra, ...] = (
     # "Você já tem advogado cuidando desse pedido do BPC?" cita o BPC mas é a pergunta do advogado (28/11: o "não" virava
     # recebe_beneficio=nenhum e o advogado nunca era gravado).
     _Regra("recebe_beneficio", _re(r"\b(?:beneficio\w*|bpc|loas|pensao|bolsa familia)\b"), valores={"nao": "nenhum"},
-           nao_se=_re(r"\badvogad\w*")),
+           nao_se=_re(rf"\b{ADVOGADO}")),
     _Regra("aposentado", _re(r"\baposentad\w*|\baposentadoria\w*")),
-    _Regra("tem_advogado_no_caso", _re(r"\badvogad\w*|\bescritorio\w* (?:cuidando|olhando)|\bprocesso\b.*\bcaso\b")),
+    _Regra("tem_advogado_no_caso", _re(rf"\b{ADVOGADO}|\bescritorio\w* (?:cuidando|olhando)|\bprocesso\b.*\bcaso\b")),
     _Regra("seguro_desemprego", _re(r"\bseguro desemprego\b")),
     # Pagar o INSS depois de sair do emprego. "Você atuava como MEI/autônomo?" é o vínculo (regra mais abaixo).
     _Regra("contribuiu_por_conta_propria",
@@ -219,6 +223,58 @@ def _regra_da_pergunta(pergunta_normal: str, aceitas: set[str]) -> _Regra | None
     return None
 
 
+def perguntas_do_bloco(historico: list[dict[str, Any]]) -> int:
+    """Quantas perguntas ("?", "??" conta uma) a IA mandou desde a última fala do lead, somando todos os balões."""
+    total = 0
+    for mensagem in reversed(historico or []):
+        if mensagem.get("autor") not in AUTORES_DA_IA:
+            break
+        total += len(re.findall(r"\?+", str(mensagem.get("texto") or "")))
+    return total
+
+
+# AA P07 (item 3, conversas reais): "Você tinha carteira assinada ou trabalhava por conta?" + "sim" não diz qual. Cada
+# opção da pergunta (os pedaços entre "ou") vira o valor que o "sim" gravaria; opções com valores DIFERENTES = o "sim"
+# não escolhe nada e fica para o extrator de IA. Opções que levam ao mesmo valor ("MEI, autônomo ou contribuinte
+# individual?") gravam normalmente. As opções de trabalho que nenhuma regra pega sozinha ("por conta", "sem registro")
+# só valem nesta conta: na regra, "por conta" pegaria "afastado por conta do acidente".
+_OPCOES_DE_TRABALHO = (
+    (_re(r"\b(?:por conta|bico\w*|diarista)\b"), "mei_autonomo_ci"),
+    (_re(r"\bsem (?:registro|carteira)\b|\bnao (?:era )?registrad\w*|\binformal\b"), "empregado_sem_registro"),
+    (_re(r"\b(?:desempregad\w*|parad[oa]|sem (?:emprego|trabalho|servico))\b"), "desempregado"),
+)
+
+
+def _valor_do_sim(opcao: str, aceitas: set[str]) -> tuple[str, Any] | None:
+    regra = _regra_da_pergunta(opcao, aceitas)
+    if regra is not None:
+        return regra.chave, (regra.valores or {"sim": "sim"}).get("sim")
+    if "vinculo_na_data" in aceitas:
+        for padrao, valor in _OPCOES_DE_TRABALHO:
+            if padrao.search(opcao):
+                return "vinculo_na_data", valor
+    return None
+
+
+def sim_ambiguo(pergunta_normal: str, aceitas: Iterable[str]) -> bool:
+    """A pergunta oferece opções ("A ou B?") em que o "sim" gravaria valores diferentes."""
+    if not re.search(r"\bou\b", pergunta_normal):
+        return False
+    aceitas = set(aceitas)
+    valores = {v for opcao in re.split(r"\bou\b", pergunta_normal) if opcao.strip()
+               if (v := _valor_do_sim(opcao, aceitas)) is not None}
+    return len(valores) > 1
+
+
+# AA P12 (item 2): nas chaves que desqualificam ou decidem o caminho, um "sim"/"não" solto depois de 2 perguntas no mesmo
+# bloco da IA ("Tem advogado cuidando?" + "Ficou sequela?") pode responder a qualquer uma das duas.
+_CHAVES_DE_UMA_PERGUNTA = ("aposentado", "tem_advogado_no_caso", "sequela", "vinculo_na_data", "documentos_rurais")
+# AA P17: "sim" ao auxílio-doença e logo depois "mas veio negado", "foi o DPVAT", "seguro de vida": o INSS não pagou.
+# Seguro-desemprego não entra (não fala do auxílio-doença).
+_INSS_NAO_PAGOU = re.compile(r"\b(?:negad\w*|indeferid\w*|dpvat|seguro (?:de vida|privado|do carro)|indeniz\w*|"
+                             r"outro motivo)\b")
+
+
 def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterable[str],
              normalizar: Callable[[str], str]) -> list[Resolvido]:
     """Fatos da resposta curta à última pergunta da IA. `aceitas` = chaves que o produto grava (o esquema do extrator)."""
@@ -228,10 +284,15 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
     # A pergunta só aceita UMA pergunta de verdade: "aposentado ou tem advogado?" fica para o extrator de IA.
     if len(re.findall(r"\?", ultima_pergunta(historico))) > 1:
         return []
-    regra = _regra_da_pergunta(pergunta, set(aceitas))
+    aceitas = set(aceitas)
+    regra = _regra_da_pergunta(pergunta, aceitas)
     if regra is None:
         return []
-    for texto in novas:                      # a primeira mensagem do lote que é uma resposta curta
+    if regra.chave in _CHAVES_DE_UMA_PERGUNTA and perguntas_do_bloco(historico) >= 2:
+        return []
+    for indice, texto in enumerate(novas):   # a primeira mensagem do lote que é uma resposta curta
+        # Emoji sozinho ("👍", "✅") normaliza para vazio e não vira resposta (sim_nao devolve None): emoji nunca grava
+        # fato, nem o que desqualifica (AA P07, item 3).
         normal = normalizar(texto)
         if regra.numero:
             if (meses := tempo_em_meses(normal)) is not None:
@@ -249,7 +310,12 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
         valor = (regra.valores or {"sim": "sim", "nao": "nao", "nao_sabe": "nao_sabe"}).get(valor_sn)
         if valor is None:
             return []                         # "Não" a "estava registrado?" não diz qual era o vínculo
+        if valor_sn == "sim" and sim_ambiguo(pergunta, aceitas):
+            return []                         # "carteira ou por conta?" + "sim": não diz qual
         trecho = texto.strip() if sozinha else re.split(r"[,.!;:\-–—]", texto.strip(), maxsplit=1)[0].strip()
+        if regra.chave == "auxilio_doenca" and valor == "sim" and _INSS_NAO_PAGOU.search(
+                normalizar(" ".join([texto.strip()[len(trecho):], *novas[indice + 1:]]))):
+            return []                         # "sim" + "mas veio negado": o INSS não pagou; fica para o extrator de IA
         return [Resolvido(regra.chave, valor, trecho, sozinha)]
     return []
 
@@ -260,7 +326,10 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
 ASSUNTO: dict[str, re.Pattern[str]] = {
     "aposentado": _re(r"\baposent\w*"),
     # Só "advogado" e afins: "Seu escritório é...?" na fala do lead gravava advogado=sim (lote 2 do teste real, 28/11).
-    "tem_advogado_no_caso": _re(r"\b(?:advogad\w*|adv|doutor\w*|dra|defensoria)\b"),
+    "tem_advogado_no_caso": _re(rf"\b(?:{ADVOGADO}|adv|doutor\w*|dra|defensoria)\b"),
+    # AA P21: o lead chama o auxílio-acidente de pecúlio, auxílio vitalício, meio salário, metade do salário até aposentar.
+    "ja_recebe_auxilio_acidente": _re(r"\b(?:auxilio ?acidente|peculio|meio salario|metade do salario|b36|b94|"
+                                      r"vitalici\w*|ajuda de custo|receb\w*)\b"),
     "sequela": _re(r"\b(?:sequela\w*|limitac\w*|limitad\w*|dificuldade\w*|dor\w*|doi\w*|manc\w*|andar|anda|ando|mexer|"
                    r"moviment\w*|forca|incha\w*|perd\w*|amput\w*|cicatriz\w*|consig\w*|consegu\w*|bengala|muleta\w*|"
                    r"trav\w*|deficien\w*|lesao|lesoes|machuc\w*|problema\w*|recuper\w*|normal|bem|sarou|sarei|curad\w*|"

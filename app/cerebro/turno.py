@@ -693,6 +693,19 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             linhas.append(f"\n(sistema) O lead já disse que não tem ou não sabe: {rotulos}. Não pergunte de novo nem "
                           "peça para confirmar; no resumo, \"não informado\".")
     if _familia(produto) == "auxilio_acidente" and (
+            saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) or _acidente_de_crianca(entrada.novas)) \
+            and _crianca_nao_vale(entrada, saida):
+        # AA P15: o acidente do pedido é o de quem trabalhava. A marca cai (e com ela a isenção da pergunta no fim e a
+        # passagem forçada); nada de conta de idade, que não há fato de ano de nascimento.
+        if saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
+            _gravar_controle(saida, MARCA_ACIDENTE_CRIANCA, False)
+            saida.eventos.append(_evento("acidente_de_crianca_desfeito", "info", "lawchat",
+                                         "Há um acidente de quando a pessoa trabalhava: a marca de acidente na infância "
+                                         "deixou de valer."))
+        ano = saida.fatos_depois.get("acidente_ano")
+        linhas.append("\n(sistema) " + LINHA_INFANCIA_NAO_CONTA.format(
+            ano=ano if ano not in (None, "") else "quando trabalhava"))
+    elif _familia(produto) == "auxilio_acidente" and (
             saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) or _acidente_de_crianca(entrada.novas)):
         if not saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
             _gravar_controle(saida, MARCA_ACIDENTE_CRIANCA, True)
@@ -705,6 +718,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n(sistema) " + LINHA_PERGUNTA_DO_REGIME)
     elif "regime_nao_sabe" in motivos_rejeitados:
         linhas.append("\n(sistema) " + LINHA_REGIME_NAO_SABE)
+    elif _falou_de_militar(entrada, saida, produto):
+        linhas.append("\n(sistema) " + LINHA_PERGUNTA_DO_REGIME)
     desconfia = _lead_desconfia(entrada.novas)
     objecao_confianca = _objecao_de_confianca(produto.config) if desconfia else None
     if desconfia:
@@ -831,10 +846,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "Não pergunte de novo: aceite o que ele já disse (\"não sei\" também vale), responda ao "
                                    "que ele escreveu agora e siga para o próximo passo do roteiro."))
         if etapa == "desqualificado" and (inventado := _motivo_inventado(
-                [m["texto"] for m in mensagens if m["tipo"] == "texto"], saida.fatos_depois)):
+                [m["texto"] for m in mensagens if m["tipo"] == "texto"], saida.fatos_depois,
+                [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas),
+                _familia(produto))):
             guardas.append(_Guarda("motivo_inventado_no_encerramento",
-                                   f"Você disse que {inventado}, mas o lead não disse isso. Não use esse motivo: diga só que, "
-                                   "pelo que ele contou, o caso não se encaixa neste benefício agora, e siga o encerramento."))
+                                   f"Você disse que {inventado}, mas isso não é motivo que o lead contou nem motivo deste "
+                                   "benefício. Não use esse motivo: refaça usando só o motivo que está nos fatos e na "
+                                   "conversa; sem motivo claro, diga só que, pelo que ele contou, o caso não se encaixa "
+                                   "neste benefício agora, e siga o encerramento."))
         if repetidos := _baloes_ja_enviados(entrada, [m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis):
             guardas.append(_Guarda("balao_ja_enviado",
                                    "Você já mandou estas mensagens antes nesta conversa: " + " | ".join(
@@ -1210,6 +1229,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if len(sem_pergunta) != len(saida.mensagens):
             saida.mensagens = sem_pergunta if any(m.get("tipo") == "texto" for m in sem_pergunta) \
                 else _fixa(entrada, "sinal")
+    if saida.etapa_depois == "desqualificado" and etapa != "desqualificado" and not saida.estado_lead \
+            and _outro_caminho_pela_saude(entrada, produto, saida):
+        # BPC-idoso P12, só no Auxílio-Acidente: desqualificado por requisito do produto (sem acidente, sem vínculo) e
+        # com doença grave do próprio lead. Frase fixa no fim da explicação (sem citar benefício, "tem direito" ou prazo)
+        # e o aviso de outro benefício à equipe. A passagem não muda.
+        saida.mensagens = list(saida.mensagens) + formatador.formatar([{"tipo": "texto", "texto": FRASE_OUTRO_CAMINHO}])
+        _gravar_controle(saida, MARCA_OUTRO_CAMINHO, True)
+        saida.sinais = list(dict.fromkeys([*saida.sinais, "outro_beneficio"]))
+        saida.eventos.append(_evento("outro_caminho_pela_saude", "info", "lawchat",
+                                     "Desqualificado no Auxílio-Acidente com doença grave citada pelo lead: a equipe vai "
+                                     "olhar se há outro benefício.", etapa=etapa))
     if etapa == "desqualificado" and saida.etapa_depois == "sdr":
         _gravar_controle(saida, MARCA_VOLTOU_AO_SDR, True)    # a volta à qualificação vale uma vez por conversa
     elif (etapa == "desqualificado" and saida.etapa_depois in (None, "", etapa) and not saida.estado_lead
@@ -1688,12 +1718,30 @@ EXPLICACAO_CRIANCA = ("Como era uma criança e ainda não trabalhava na época d
                       "auxílio-acidente é só para quem trabalhava e contribuía naquela época.")
 _CRIANCA = re.compile(
     r"\b(?:eu|ele|ela|meu filho|minha filha|o menino|a menina|meu neto|minha neta|meu sobrinho|minha sobrinha|"
-    r"o bebe|a crianca)\s+(?:so\s+)?(?:tinha|tava com|estava com|com)\s+(\d{1,2})\s+anos\b|"
+    r"o bebe|a crianca)\s+(?:so\s+)?(?:tinha|tava com|estava com|com)\s+(\d{1,2})\s+anos\b"
+    # "eu tinha 12 anos de empresa" é tempo de trabalho, não idade.
+    r"(?!\s+de\s+(?:empresa|casa|servico|trabalho|carteira|registro|firma|contribuic\w*|inss))|"
     r"\b(?:meu filho|minha filha|meu neto|minha neta|meu sobrinho|minha sobrinha|menino|menina|crianca)\s+de\s+"
     r"(\d{1,2})\s+anos\b|"
     r"\bquando (?:eu |ele |ela )?(?:era|tinha sido) (?:crianca|pequen[oa]|bebe|novinh[oa])\b|"
     r"\b(?:filho|filha|neto|neta|sobrinho|sobrinha|menino|menina|crianca)\b.{0,60}\bquando tinha (\d{1,2}) anos\b|"
     r"\b(?:com|aos) (\d{1,2}) anos (?:de idade )?(?:ele|ela|meu filho|minha filha) (?:caiu|se machucou|sofreu|quebrou|foi)")
+# AA P15 (conversas reais): "meu filho tinha 10 anos quando comecei a trabalhar" marcava criança e encerrava o caso do
+# próprio lead. Filho, neto ou sobrinho com a idade só marcam com um verbo de acidente perto (uns 60 caracteres). O
+# "acidente" do próprio lead ("quando sofri o acidente", "meu acidente") não conta.
+_PARENTE_COM_IDADE = re.compile(r"\b(?:filh[oa]|net[oa]|sobrinh[oa])\b")
+_VERBO_DE_ACIDENTE = re.compile(r"\b(?:caiu|se machucou|quebrou|atropelad\w*|acidente)\b")
+_ACIDENTE_DO_LEAD = re.compile(r"\b(?:sofri|tive|meu|eu)\b(?:\s+\w+){0,2}\s*$")
+
+
+def _verbo_de_acidente_perto(texto: str, inicio: int, fim: int) -> bool:
+    janela_inicio = max(0, inicio - 60)
+    for verbo in _VERBO_DE_ACIDENTE.finditer(texto[janela_inicio:fim + 60]):
+        if verbo.group(0) != "acidente":
+            return True
+        if not _ACIDENTE_DO_LEAD.search(texto[janela_inicio:janela_inicio + verbo.start()][-20:]):
+            return True
+    return False
 
 
 def _acidente_de_crianca(novas: list[str]) -> bool:
@@ -1701,9 +1749,33 @@ def _acidente_de_crianca(novas: list[str]) -> bool:
     texto = normalizar_texto(" ".join(novas or []))
     for m in _CRIANCA.finditer(texto):
         idades = [int(g) for g in m.groups() if g]
-        if not idades or idades[0] < 14:
-            return True
+        if idades and idades[0] >= 14:
+            continue
+        if _PARENTE_COM_IDADE.search(m.group(0)) and idades and not _verbo_de_acidente_perto(texto, m.start(), m.end()):
+            continue
+        return True
     return False
+
+
+# AA P15: a marca da criança cai quando os fatos mostram que o acidente do pedido é de quem trabalhava (o lead contou
+# também o acidente da infância, ou trocou de acidente).
+VINCULOS_QUE_TIRAM_A_CRIANCA = ("clt", "mei_autonomo_ci", "rural", "desempregado", "empregado_sem_registro")
+_TRABALHO_NO_ACIDENTE = re.compile(r"\b(?:trabalh\w*|servico|firma|empresa|obra|patrao)\b")
+LINHA_INFANCIA_NAO_CONTA = "O acidente da infância não conta para este benefício; siga com o acidente de {ano}."
+
+
+def _crianca_nao_vale(entrada: "Entrada", saida: "Saida") -> bool:
+    """A marca da criança deixa de valer: vínculo de trabalho na data do acidente, trabalho dito na descrição do acidente
+    ou o ano do acidente corrigido pelo extrator."""
+    fatos = saida.fatos_depois
+    if str(fatos.get("vinculo_na_data") or "") in VINCULOS_QUE_TIRAM_A_CRIANCA:
+        return True
+    if _TRABALHO_NO_ACIDENTE.search(normalizar_texto(str(fatos.get("acidente_descricao") or ""))):
+        return True
+    antes = entrada.fatos.get("acidente_ano")
+    return bool(entrada.fatos.get(MARCA_ACIDENTE_CRIANCA)) and antes not in (None, "") and any(
+        f.get("chave") == "acidente_ano" and f.get("fonte", "extrator") != "sistema" and str(f.get("valor")) != str(antes)
+        for f in saida.fatos_novos)
 
 
 def _familia(produto: Any) -> str:
@@ -1712,12 +1784,66 @@ def _familia(produto: Any) -> str:
     return catalogo.familia_do_produto(getattr(produto, "config", {}) or {})
 
 
+FRASE_OUTRO_CAMINHO = "Pelo que você contou da sua saúde, a equipe também vai olhar se existe outro caminho pra você."
+MARCA_OUTRO_CAMINHO = "_outro_caminho_pela_saude"
+# Doença grave do próprio lead (BPC-idoso P12, conversas reais: "não foi acidente, tive um AVC" saía só com a negativa).
+# Amputação só por doença: a do acidente é a própria sequela.
+_DOENCA_GRAVE = re.compile(
+    r"\b(?:avc|derrame|tumor\w*|cancer|aneurisma|paralisi\w*|paralitic\w*|cegueira|ceg[oa])\b|"
+    r"\bamput\w*(?=.{0,40}\b(?:diabet\w*|doenca|trombose|infecc?\w*|gangrena|circulacao)\b)|"
+    r"\b(?:diabet\w*|doenca|trombose|infecc?\w*|gangrena|circulacao)\b.{0,40}\bamput\w*")
+# Doença de um parente ("minha mãe teve câncer") não conta: o parente até 30 caracteres antes.
+_PARENTE_ANTES = re.compile(r"\b(?:mae|pai|filh[oa]s?|marido|esposa|espos[oa]|irmaos?|irmas?|avos?|tio|tia|sogr[oa]|"
+                            r"prim[oa]|net[oa]|cunhad[oa]|companheir[oa]|namorad[oa]|genro|nora|padrasto|madrasta|"
+                            r"vizinh[oa])\b")
+
+
+def _outro_caminho_pela_saude(entrada: "Entrada", produto: Any, saida: "Saida") -> bool:
+    """Desqualificado no Auxílio-Acidente por requisito do produto (sem acidente ou sem vínculo na época; nunca por
+    aposentado, advogado ou quem já recebe o auxílio-acidente) e o lead citou uma doença grave dele mesmo."""
+    from app.cerebro import catalogo
+
+    if _familia(produto) != "auxilio_acidente" or saida.fatos_depois.get(MARCA_OUTRO_CAMINHO):
+        return False
+    motivo = catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois)
+    if motivo and tuple(motivo) != ("vinculo_na_data", "nunca_trabalhou"):
+        return False
+    if any(normalizar_texto(FRASE_OUTRO_CAMINHO) in normalizar_texto(str(m.get("texto") or ""))
+           for m in [*entrada.historico, *saida.mensagens]):
+        return False
+    falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas)
+    texto = normalizar_texto(" ".join(falas))
+    return any(not _PARENTE_ANTES.search(texto[max(0, d.start() - 30):d.start()]) for d in _DOENCA_GRAVE.finditer(texto))
+
+
 # Servidor público: a decisão é do código (extrator._servidor_pelo_regime); a IA só faz a pergunta, com estas palavras.
+# AA P41: a pergunta cita também o regime militar (o militar das Forças Armadas, da PM e dos bombeiros militares tem
+# sistema próprio; quem prestou serviço militar e depois teve carteira, não). Ser militar nunca desqualifica sozinho.
 LINHA_PERGUNTA_DO_REGIME = (
-    "O lead trabalha ou trabalhava no serviço público (prefeitura, estado, concurso ou contrato) e ainda não disse para "
-    "onde ia o desconto da previdência. Não desqualifique: contratado, comissionado e servidor de cidade sem regime "
-    "próprio contribuem para o INSS. Responda ao que ele disse e pergunte uma vez, com estas palavras: \"No seu "
-    "contracheque, o desconto da previdência era do INSS ou de um instituto próprio da prefeitura ou do estado?\"")
+    "O lead trabalha ou trabalhava no serviço público (prefeitura, estado, concurso, contrato ou como militar) e ainda "
+    "não disse para onde ia o desconto da previdência. Não desqualifique: contratado, comissionado e servidor de cidade "
+    "sem regime próprio contribuem para o INSS. Responda ao que ele disse e pergunte uma vez, com estas palavras: \"No "
+    "seu contracheque, o desconto da previdência era do INSS ou de um regime próprio (militar, da prefeitura ou do "
+    "estado)?\"")
+_MILITAR = re.compile(r"\b(?:exercito|marinha|aeronautica|quartel|servico militar|policia militar|pm|brigada militar|"
+                      r"bombeiros?(?! civil))\b")
+FAMILIAS_COM_VINCULO = ("auxilio_acidente", "salario_maternidade", "previdenciario")
+
+
+def _falou_de_militar(entrada: "Entrada", saida: "Saida", produto: Any) -> bool:
+    """O lead falou do serviço militar (exército, PM, bombeiro militar) nas famílias com vínculo (nunca no BPC), e a
+    pergunta do regime ainda não foi feita nem respondida."""
+    from app.cerebro.extrator import PERGUNTA_DO_REGIME, normalizar
+
+    if _familia(produto) not in FAMILIAS_COM_VINCULO or not _MILITAR.search(normalizar(" ".join(entrada.novas))):
+        return False
+    if PERGUNTA_DO_REGIME.search(normalizar(" ".join(_ultima_resposta_da_ia(entrada.historico)))):
+        return False                          # o lead está respondendo à pergunta do contracheque
+    fatos = saida.fatos_depois
+    return str(fatos.get("vinculo_na_data") or "") != "servidor_estatutario" and str(
+        fatos.get("categoria") or "") != "estatutaria"
+
+
 LINHA_REGIME_NAO_SABE = (
     "O lead não sabe se o desconto era do INSS ou de um instituto próprio. Não desqualifique e não pergunte de novo: "
     "diga que a equipe vai conferir isso com ele e peça a análise da equipe (notificacao \"analise_humana\").")
@@ -1968,13 +2094,47 @@ _ALEGACOES_DO_ENCERRAMENTO = (
 )
 
 
-def _motivo_inventado(textos: list[str], fatos: dict[str, Any]) -> str | None:
+# AA P38 (conversas reais): no encerramento a IA dava como motivo um AVC que o lead nunca citou, "por ser MEI você não
+# tem direito" e "o acidente foi há muitos anos, prescreveu" (o Auxílio-Acidente não tem prazo para o acidente).
+# Doenças: só barram quando o lead nunca falou delas (AVC e derrame são a mesma coisa).
+_DOENCAS_DO_MOTIVO = (("um AVC", r"avc|derrame"), ("um infarto", r"infarto"), ("epilepsia", r"epilep\w*"),
+                      ("convulsão", r"convuls\w*"), ("um tumor", r"tumor\w*"))
+# "Doença" como motivo ("foi uma doença", "por causa da doença"), não a explicação do benefício ("acidente ou doença do
+# trabalho").
+_DOENCA_GENERICA = re.compile(r"\b(?:foi|era|por ser|por causa d[ae]|se trata de|trata se de|tratou se de) "
+                              r"(?:uma |de |a )?doencas?\b")
+_LEAD_CITA_DOENCA = re.compile(
+    r"\b(?:doen\w*|avc|derrame|infarto|epilep\w*|convuls\w*|tumor\w*|cancer|hernia\w*|artrose|artrite|diabet\w*|"
+    r"depress\w*|trombose|hiv|cid|diagnostic\w*|lombalgia|tendinite|bursite|fibromialgia|lupus|esclerose|aneurisma|"
+    r"paralisi\w*|coracao|cardiac\w*|pressao alta|hipertens\w*|ansiedade|reumat\w*|leucemia|tuberculose|autis\w*|tea|"
+    r"tdah|deficien\w*|sindrome|transtorno\w*|esquizofren\w*|bipolar|enfermidade|problema de saude|laudo|cego\w*|"
+    r"surd\w*)\b")
+# MEI ou autônomo como motivo isolado (nunca na linha do emprego do resumo: "Emprego na época: por conta, como MEI").
+_MOTIVO_MEI = re.compile(r"\bpor ser mei\b|\bmei nao tem direito\b|"
+                         r"\bcomo voce (?:e|era) (?:mei|autonom\w*) ?(?:nao|voce nao)\b")
+# Só no Auxílio-Acidente, sempre: o benefício não tem prazo para o acidente e não exige laudo nem perícia para começar.
+_MOTIVO_SEM_PRAZO = re.compile(r"\b(?:(?:faz|ha) muitos anos|acidente antigo|prescri\w*|nao tem (?:laudo|pericia))\b")
+
+
+def _motivo_inventado(textos: list[str], fatos: dict[str, Any], falas_do_lead: list[str] = (),
+                      familia: str = "") -> str | None:
     """No encerramento, a IA afirma um motivo (advogado, aposentadoria) que não está nos fatos (reteste de 28/11:
-    "seu caso já está sendo acompanhado por outro advogado" para quem nunca falou de advogado)."""
+    "seu caso já está sendo acompanhado por outro advogado" para quem nunca falou de advogado), uma doença que o lead
+    nunca citou, MEI/autônomo como motivo ou, no Auxílio-Acidente, o tempo do acidente (AA P38). Trava leve."""
     texto = normalizar_texto(" ".join(textos))
     for chave, valor, rotulo, padrao in _ALEGACOES_DO_ENCERRAMENTO:
         if padrao.search(texto) and str(fatos.get(chave) or "") != valor:
             return rotulo
+    lead = normalizar_texto(" ".join(falas_do_lead or []))
+    for rotulo, termo in _DOENCAS_DO_MOTIVO:
+        if re.search(rf"\b(?:{termo})\b", texto) and not re.search(rf"\b(?:{termo})\b", lead):
+            return f"ele teve {rotulo}"
+    if _DOENCA_GENERICA.search(texto) and not _LEAD_CITA_DOENCA.search(lead):
+        return "foi uma doença"
+    if _MOTIVO_MEI.search(texto):
+        return "ser MEI ou autônomo tira o direito"
+    if familia == "auxilio_acidente" and _MOTIVO_SEM_PRAZO.search(texto):
+        return "o tempo desde o acidente (ou a falta de laudo) impede o pedido"
     return None
 
 
@@ -3567,6 +3727,7 @@ MARCA_DESQ_A_CONFIRMAR = "_desqualificacao_a_confirmar"   # fato que desqualific
 ROTULO_DO_MOTIVO = {"aposentado": "que já é aposentado(a)", "tem_advogado_no_caso": "que já tem advogado cuidando deste caso",
                     "sequela": "que não ficou com sequela", "vinculo_na_data": "a situação de trabalho na data do acidente",
                     "documentos_rurais": "que não tem documento do trabalho rural",
+                    "ja_recebe_auxilio_acidente": "que já recebe o auxílio-acidente por este acidente",
                     "recebe_beneficio": "que quem vai receber já recebe um benefício (BPC, aposentadoria ou pensão)",
                     # Salário-Maternidade
                     "ja_recebeu_por_esse_filho": "que já recebeu o salário-maternidade por este filho",
@@ -3585,6 +3746,9 @@ ORIENTACAO_CONFIRMOU_NO_CLOSER = (
 PERGUNTA_DO_MOTIVO = {"aposentado": "você já é aposentado(a) hoje?",
                       "tem_advogado_no_caso": "você já tem um advogado cuidando deste mesmo caso?",
                       "sequela": "você não ficou com nenhuma sequela ou limitação depois do acidente?",
+                      # AA P21: o lead chama de pecúlio, meio salário...; o nome certo está na carta ou no Meu INSS.
+                      "ja_recebe_auxilio_acidente": ("esse valor que você recebe todo mês do INSS é o auxílio-acidente? "
+                                                     "O nome aparece na carta ou no app Meu INSS."),
                       "recebe_beneficio": "hoje já é pago algum benefício do INSS para quem vai receber?",
                       "ja_recebeu_por_esse_filho": "você já recebeu o salário-maternidade por este mesmo filho?",
                       "categoria": "você é concursada, servidora pública de regime próprio?",

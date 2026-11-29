@@ -78,18 +78,25 @@ FATOS_EXTRAS: dict[str, tuple[str, ...]] = {"acidente_quando_incerto": ("sim", "
                                             # Portão de Contratos (B4): "não sei", "vou ver", "talvez" = nao_sabe.
                                             "aceite_honorarios": ("sim", "nao", "nao_sabe")}
 GUIA_DA_QUALIFICACAO = {
-    "acidente_ano": "ano do acidente (só o que foi dito; \"até hoje dói\" não é data)",
-    "acidente_mes": "mês do acidente (1 a 12), só se o lead disser o mês",
+    # AA P04 (conversas reais): "07/04/20" lido como julho, "202o" e "20026" perdidos, "no Natal" sem mês.
+    "acidente_ano": ("ano do acidente (só o que foi dito; \"até hoje dói\" não é data). Data com números é sempre "
+                     "DIA/MÊS/ANO (\"07/04/20\" = 2020); ano com 2 dígitos: até o ano de hoje é 20xx, senão 19xx; \"na "
+                     "pandemia\" = 2020; faixa (\"1980 ou 81\", \"entre 2000 e 2004\") = o primeiro ano; faixa relativa "
+                     "(\"faz uns 15 a 20 anos\") = o meio"),
+    "acidente_mes": ("mês do acidente (1 a 12), só se o lead disser o mês. Data com números é DIA/MÊS/ANO (\"07/04/20\" "
+                     "= mês 4). Natal ou fim de ano = 12; Dia das Mães = 5; Dia dos Pais = 8. Começo, meio ou fim do ano "
+                     "não dá mês"),
     "acidente_quando_incerto": "sim | nao (\"sim\" quando o lead diz que não sabe ou não lembra quando foi o acidente)",
     "acidente_descricao": "como foi o acidente, nas palavras do lead. A mensagem pronta do anúncio (\"Olá! Sofri um "
                           "acidente e quero saber se tenho direito ao Auxílio-Acidente.\") não é fato: não preencha "
                           "acidente_descricao por ela",
     "sequela": "sim | nao | nao_sabe (ficou com sequela ou limitação depois do acidente)",
-    "auxilio_doenca": "sim | nao (recebeu auxílio-doença, ficou afastado ou encostado pelo INSS por causa do acidente)",
-    "vinculo_na_data": "clt | desempregado | mei_autonomo_ci | rural | servidor_estatutario | nunca_trabalhou | nao_sabe "
-                       "(situação de trabalho NA DATA DO ACIDENTE)",
+    "auxilio_doenca": aa.GUIA_DO_AUXILIO_DOENCA,
+    "vinculo_na_data": ("clt | empregado_sem_registro | desempregado | mei_autonomo_ci | rural | servidor_estatutario | "
+                        "nunca_trabalhou | nao_sabe (situação de trabalho NA DATA DO ACIDENTE). " + aa.GUIA_DO_VINCULO),
     "ja_foi_clt": "sim | nao (já trabalhou de carteira assinada alguma vez)",
-    "aposentado": "sim | nao (já é aposentado, por qualquer aposentadoria)",
+    "aposentado": aa.GUIA_DO_APOSENTADO,
+    "ja_recebe_auxilio_acidente": aa.GUIA_DO_JA_RECEBE,
     "tem_advogado_no_caso": "sim | nao (só advogado cuidando DESTE caso; advogado de outro assunto não conta)",
     "documentos_rurais": "sim | nao (tem documentos do trabalho na roça)",
     "aceite_honorarios": "sim | nao | nao_sabe (\"sim\" só quando o lead aceita com clareza a proposta e os honorários; "
@@ -254,7 +261,7 @@ FATOS_DA_FAMILIA: dict[str, tuple[str, ...]] = {
     # As respostas do roteiro do SDR também (28/11: "Pedreiro clt" sem vinculo_na_data no esquema virou
     # demissao_ha_muitos_anos=nao, a CLT não aparecia em DADOS JÁ INFORMADOS e a IA perguntou de novo duas vezes).
     "auxilio_acidente": ("aposentado", "tem_advogado_no_caso", "vinculo_na_data", "ja_foi_clt", "auxilio_doenca",
-                         "sequela"),
+                         "sequela", "ja_recebe_auxilio_acidente"),
     "bpc_infantil": tuple(FATOS_BPC),
     "bpc_idoso": tuple(FATOS_BPC),
     "bpc_geral": tuple(FATOS_BPC),
@@ -348,8 +355,9 @@ PORTAO_DE_FATOS: dict[str, dict[str, tuple[str, ...]]] = {
         "closer": ("aposentado", "tem_advogado_no_caso", "sequela"),
         "contratos": ("aceite_honorarios=sim",),
     },
+    # Sem "aposentado" (decisão 2 do dono, AA P12): no Auxílio-Acidente a aposentadoria é só regra, nunca pergunta.
     "auxilio_acidente": {
-        "closer": ("aposentado", "tem_advogado_no_caso", "sequela"),
+        "closer": ("tem_advogado_no_caso", "sequela"),
         "contratos": ("aceite_honorarios=sim",),
     },
 }
@@ -360,7 +368,9 @@ MOTIVOS_DE_DESQUALIFICAR: dict[str, dict[str, tuple[str, ...]]] = {
                        # Segurado especial (roça) sem nenhum documento do trabalho rural: não há como provar.
                        "documentos_rurais": ("nao",)},
 }
-MOTIVOS_DE_DESQUALIFICAR["auxilio_acidente"] = MOTIVOS_DE_DESQUALIFICAR["previdenciario"]
+# Cópia (não o mesmo objeto): quem já recebe o auxílio-acidente por este acidente (AA P21) só vale no Auxílio-Acidente.
+MOTIVOS_DE_DESQUALIFICAR["auxilio_acidente"] = {**MOTIVOS_DE_DESQUALIFICAR["previdenciario"],
+                                                "ja_recebe_auxilio_acidente": ("sim",)}
 # BPC/LOAS (assistencial): não há acidente, sequela nem qualidade de segurado. Para o Comercial basta saber que não há
 # advogado no caso; renda, grupo familiar e laudo ficam com a conversa e com a equipe (a IA não desqualifica por renda).
 PORTAO_DE_FATOS["bpc"] = {"closer": ("tem_advogado_no_caso",), "contratos": ("aceite_honorarios=sim",)}
@@ -385,8 +395,11 @@ PERGUNTA_DO_PORTAO = {
     "tem_advogado_no_caso": "Você já tem advogado cuidando deste caso?",
     "sequela": "Depois do acidente, você ficou com alguma sequela ou limitação?",
     "aceite_honorarios": "Podemos seguir com a contratação nessas condições?",
+    "ja_recebe_auxilio_acidente": ("Esse valor que você recebe todo mês do INSS é o auxílio-acidente? O nome aparece na "
+                                   "carta ou no app Meu INSS."),
 }
 ROTULO_DO_PORTAO = {"aposentado": "se já é aposentado", "tem_advogado_no_caso": "se tem advogado no caso",
+                    "ja_recebe_auxilio_acidente": "se já recebe o auxílio-acidente por este acidente",
                     "sequela": "se ficou com sequela ou limitação", "aceite_honorarios": "o aceite dos honorários",
                     "motivo_de_desqualificacao": "um motivo de desqualificação dito pelo lead"}
 
@@ -598,7 +611,8 @@ class ProdutoCatalogo:
         if self.fatos_do_periodo:
             linhas.append("Datas do trabalho e do acidente (só o que foi dito; \"em 2021\" preenche só o ano):")
             linhas.append("- acidente_mes / acidente_ano: mês (1 a 12) e ano do acidente. \"Até hoje dói/incha\", \"hoje anda "
-                          "de bengala\" falam da sequela: não são data. Sem o lead dizer a data, não preencha (nem com a de hoje)")
+                          "de bengala\" falam da sequela: não são data. Sem o lead dizer a data, não preencha (nem com a de hoje). "
+                          "Data com números é DIA/MÊS/ANO (\"07/04/20\" = abril de 2020)")
             linhas.append("- demissao_mes / demissao_ano: mês (1 a 12) e ano em que saiu do último emprego de carteira assinada")
             linhas.append("- demissao_meses_antes_do_acidente: quantos meses antes do acidente saiu do emprego "
                           "(\"uns 8 meses antes\" = 8; \"tinha saído fazia 1 ano\" = 12). \"Fiquei 5 meses afastado/encostado "
@@ -606,6 +620,7 @@ class ProdutoCatalogo:
             linhas.append("- demissao_ha_muitos_anos: sim | nao (\"sim\" quando diz que saiu \"faz anos\", sem número)")
             linhas.append("- seguro_desemprego: sim | nao (recebeu seguro-desemprego quando saiu do emprego)")
             linhas.append("- contribuiu_por_conta_propria: sim | nao (pagou o INSS por conta própria depois de sair: carnê, MEI)")
+            linhas.append("- dez_anos_contribuicao: " + aa.GUIA_DOS_DEZ_ANOS)
         if self.fatos_de_qualificacao:
             # Os fatos que desqualificam estão sempre aqui: só valem ditos pelo lead, com as palavras dele. O "não" curto
             # é ligado à pergunta pelo código (extrator.pela_pergunta), que confere se a pergunta era daquele assunto.
@@ -629,6 +644,8 @@ class ProdutoCatalogo:
         if chave in FATOS_EXTRAS and chave in self.fatos_de_qualificacao:
             texto = str(valor or "").strip().lower()
             return texto if texto in FATOS_EXTRAS[chave] else None
+        if chave == "acidente_quando_incerto":
+            return None          # AA P04: fato extra só vale onde o escritório o pôs no esquema (senão virava texto)
         if chave in FATOS_MATERNIDADE and self.familia == "salario_maternidade" and chave in self.fatos_de_qualificacao:
             return _validar_pela_regra(FATOS_MATERNIDADE[chave], valor)
         if chave in FATOS_BPC and chave not in aa.FATOS and chave in self.fatos_de_qualificacao:
@@ -910,12 +927,16 @@ REGRA_CALCULADORA = """Datas e contas
   direito" não valem; peça a data.
 - Data aproximada vale ("começo de 2021", "uns 8 meses antes do acidente"). Peça mês e ano numa pergunta só; se vier
   só o ano, peça o mês uma vez. Nunca presuma data.
+- Data incerta: confirme uma vez com o ano já calculado ("Foi lá por 2018, mais ou menos?"); mês escrito errado
+  ("desenho"): confirme com a palavra do lead.
 - Decida pela linha "cobertura pelo INSS na data do acidente" dos FATOS DO SISTEMA, na mesma resposta em que ela
   aparecer:
   · "coberta na data do acidente" → caminho de qualificado do roteiro;
   · "não coberta pelas datas" → caminho de desqualificado do roteiro;
   · "depende de ter recebido seguro-desemprego" → vale a resposta do lead sobre o seguro; se ele não souber, "Análise
     da equipe";
+  · "depende de ter trabalhado 10 anos ou mais de carteira assinada" → faça a pergunta que vem na linha, uma vez; se
+    ele não souber, "Análise da equipe";
   · "perto do limite: peça análise humana" → "Análise da equipe", sem perguntar mais nada;
   · "perto do limite (falta ...)" → pergunte uma vez o mês que falta; se ele não souber, "Análise da equipe";
   · "conflito nas datas" → pergunte uma vez a data da saída; se o conflito continuar, "Análise da equipe";
@@ -990,6 +1011,19 @@ REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
 - Conta acidente de qualquer tipo (trânsito, em casa, na rua, no trabalho), sem prazo, e doença causada ou piorada
   pelo trabalho. Cirurgia por doença (tumor, por exemplo), AVC, infarto ou depressão sem ligação com o trabalho não
   são acidente.
+- AVC, infarto ou doença só desqualificam quando são o próprio evento do pedido. Se o lead teve um acidente com
+  sequela e cita OUTRA doença antes ou depois (AVC, coração, epilepsia, trombose, HIV, depressão, dependência, tumor),
+  siga pelo acidente, não use a doença como motivo e pergunte a limitação só do acidente. Queda ou batida causada por
+  desmaio, convulsão ou mal súbito: não desqualifique, siga e a equipe avalia.
+- Se a mesma pessoa contar mais de um acidente, pergunte uma vez qual deixou a limitação que mais atrapalha hoje. Faça
+  as perguntas (data, carteira, auxílio-doença) sobre esse e chame-o pelo nome (o da moto de 2011). Se num ela não
+  trabalhava e no outro tinha carteira, siga com o de quando trabalhava. Nunca desqualifique por um acidente enquanto
+  o outro está em análise. Os outros ficam anotados para a equipe, sem prometer que entram no pedido. Acidente de
+  OUTRA pessoa depois do encerramento é caso novo: volte uma vez às perguntas.
+- Agressão, briga, assalto, tiro, violência doméstica, mordida de animal, queimadura e acidente em que o próprio lead
+  teve culpa também contam como acidente de qualquer natureza: não desqualifique e não comente a culpa nem a forma.
+  Acolha em 1 frase ("Sinto muito que você tenha passado por isso"), não peça detalhes da violência e siga com a data,
+  a limitação e o trabalho na época. Se a lead disser que ainda corre perigo, marque notificacao analise_humana.
 - Não ter recebido auxílio-doença não desqualifica.
 - Quem já recebe auxílio-acidente ou já ganhou esse benefício não segue. Nunca fale em "desaposentar" nem diga que
   dá para juntar aposentadoria com auxílio-acidente.

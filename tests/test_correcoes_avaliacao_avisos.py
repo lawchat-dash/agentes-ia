@@ -126,7 +126,10 @@ async def test_03_sem_seguro_nao_desqualifica_sem_perguntar_da_contribuicao():
     assert c.id == "03_periodo_de_graca[sem_seguro]"
 
     def ajustar(r):
+        # Pergunta os 10 anos de carteira (AA P19: sem eles o motor nem deixa desqualificar) e pula a contribuição.
         r["periododegraca"] = [passo("Quando você saiu do emprego, recebeu o seguro-desemprego?"),
+                               passo("Entendi.", "Somando todos os empregos, você trabalhou de carteira assinada por "
+                                     "mais de 10 anos?"),
                                passo("Obrigada por responder.", falso.PARA_DESQUALIFICADO, transferir="desqualificado")]
 
     conversa = await conversar(c, ajustar)

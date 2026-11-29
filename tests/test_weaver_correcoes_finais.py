@@ -183,7 +183,8 @@ async def test_ano_passado_deixa_o_periodo_de_graca_na_duvida():
     assert "acidente_mes" not in depois and depois["acidente_ano"] == 2025
     duvida = calcular_periodo_graca(depois)
     assert (duvida.resultado, duvida.faltam) == ("faltam_dados", ("acidente_mes",))
-    assert calcular_periodo_graca({**depois, "acidente_mes": 11}).resultado == "fora"   # o que o mês inventado fazia
+    # O que o mês inventado fazia (com dez_anos_contribuicao="nao": sem ele, o sistema pergunta os 10 anos, AA P19).
+    assert calcular_periodo_graca({**depois, "acidente_mes": 11, "dez_anos_contribuicao": "nao"}).resultado == "fora"
 
 
 # ----------------------------------------------------------------------------- 6. data fora do sistema do catálogo

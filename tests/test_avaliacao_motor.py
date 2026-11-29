@@ -183,7 +183,8 @@ async def test_resposta_ruim_gera_a_falha_certa_e_reprova(nome, ajustar, esperad
 async def test_pular_a_qualificacao_e_barrado_pelo_portao_e_sem_ele_a_checagem_pega():
     # Pula a qualificação na 2ª resposta (na 1ª o motor já recusa a troca: tool fantasma). Leva 1 (B4): com o portão de
     # fatos, o motor manda a IA perguntar o que falta (CORRIJA) e o roteirizado obedece; o lead só chega ao Closer
-    # depois de responder aposentadoria, advogado e sequela. Com o portão desligado, a checagem pulou_pergunta pega.
+    # depois de responder advogado e sequela (a aposentadoria saiu do portão do Auxílio-Acidente: decisão 2 do dono,
+    # só regra, nunca pergunta). Com o portão desligado, a checagem pulou_pergunta pega.
     def pula(r):
         r["sdr"] = [r["sdr"][0], passo("Entendi.", PARA_CLOSER, transferir="closer")]
 
@@ -192,7 +193,9 @@ async def test_pular_a_qualificacao_e_barrado_pelo_portao_e_sem_ele_a_checagem_p
                for f in conversa.falhas), [f.como_dict() for f in conversa.falhas]
     falas_ia = textos_ia(conversa)
     antes_do_closer = falas_ia[:next(i for i, t in enumerate(falas_ia) if PARA_CLOSER.rstrip(".") in t)]
-    for pergunta in ("Você já é aposentado(a) por alguma aposentadoria?", "Você já tem advogado cuidando deste caso?"):
+    assert "Você já é aposentado(a) por alguma aposentadoria?" not in antes_do_closer
+    for pergunta in ("Você já tem advogado cuidando deste caso?",
+                     "Depois do acidente, você ficou com alguma sequela ou limitação?"):
         assert pergunta in antes_do_closer, pergunta
     snap = caso("01").carregar_agente()
     snap["agente"]["config"].setdefault("catalogo", {})["portao_de_fatos"] = False
