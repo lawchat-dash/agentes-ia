@@ -47,6 +47,8 @@ NOMES_SINAIS = {
     "contrato_manual": "precisa de contrato manual", "analise_humana": "pede análise humana do caso",
     "atendimento_presencial": "quer atendimento presencial", "ligacao_telefonica": "pede uma ligação",
     "parceria_comercial": "é contato comercial (não é lead)", "deficiencia_auditiva": "tem deficiência auditiva",
+    "mais_de_um_beneficiario": "tem mais de uma pessoa que pode receber",
+    "indicacao_em_grupo": "fala por um grupo de pessoas", "violencia": "contou uma situação de violência",
 }
 INTENCOES_FIXAS = {"pediu_humano", "pediu_para_parar", "engano"}
 

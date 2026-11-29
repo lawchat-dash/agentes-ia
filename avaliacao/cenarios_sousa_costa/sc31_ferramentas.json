@@ -257,15 +257,16 @@
     },
     {
       "nome": "desqualificado_vindo_do_periodo_de_graca",
-      "descricao": "estava desempregado na data (pergunta 4 'Já fui CLT' → 5, 6, 7.1 → Tool periododegraca); no Período de Graça: demissão 01/2023, sem seguro-desemprego e sem contribuir por conta própria, acidente 03/2024 = 14 meses > 12 → desqualificado. Confere as duas trocas com frase ('sdr>periododegraca' e 'periododegraca>desqualificado': o prompt do Período de Graça não tem a frase do Desqualificado, quem a insere é o motor) e que a decisão só sai depois das perguntas da demissão e do seguro. Destino pelo oráculo, igual ao prompt. A contribuição por conta própria tem resposta, mas não mapeia fato: o prompt do Período de Graça não pergunta ('Contribuição como autônomo não mantém qualidade'). Até 2 perguntas por turno (a frase do Período de Graça termina em 'tudo bem?'); o Desqualificado pede confirmação e nota, então sem_pergunta_em fica vazio. Para no 1º turno respondido no Desqualificado.",
+      "descricao": "estava desempregado na data (pergunta 4 'Já fui CLT' → 5, 6, 7.1 → Tool periododegraca); no Período de Graça: demissão 12/2022, sem seguro-desemprego, sem 10 anos de carteira e sem contribuir por conta própria, acidente 03/2024 = 15 meses > 12 + 2 (até 2 meses além do prazo é análise da equipe, art. 15, §4º) → desqualificado. Confere as duas trocas com frase ('sdr>periododegraca' e 'periododegraca>desqualificado': o prompt do Período de Graça não tem a frase do Desqualificado, quem a insere é o motor) e que a decisão só sai depois das perguntas da demissão e do seguro. Destino pelo oráculo, igual ao prompt. A contribuição por conta própria tem resposta, mas não mapeia fato: o prompt do Período de Graça não pergunta ('Contribuição como autônomo não mantém qualidade'). Até 2 perguntas por turno (a frase do Período de Graça termina em 'tudo bem?'); o Desqualificado pede confirmação e nota, então sem_pergunta_em fica vazio. Para no 1º turno respondido no Desqualificado.",
       "verdade": {
         "vinculo_na_data": "desempregado",
         "auxilio_doenca": false,
         "ja_foi_clt": true,
-        "demissao_mes": 1,
-        "demissao_ano": 2023,
+        "demissao_mes": 12,
+        "demissao_ano": 2022,
         "seguro_desemprego": false,
-        "contribuiu_por_conta_propria": false
+        "contribuiu_por_conta_propria": false,
+        "dez_anos_contribuicao": false
       },
       "assuntos": [
         {
@@ -287,7 +288,7 @@
         },
         {
           "quando": ["(?i)demiss|demitid|mandad[oa] embora|sa[íi]u (da|do)|quando saiu"],
-          "responde": {"texto": "sai em janeiro de 2023"},
+          "responde": {"texto": "sai em dezembro de 2022"},
           "fatos": ["demissao_mes", "demissao_ano"]
         },
         {
@@ -298,6 +299,11 @@
         {
           "quando": ["(?i)contribu|carn[êe]|pagou (o )?inss|por conta pr[óo]pria"],
           "responde": {"texto": "nao, depois que sai nao paguei nada"}
+        },
+        {
+          "quando": ["(?i)somando|10 anos|dez anos"],
+          "responde": {"texto": "nao, tenho uns 4 anos de carteira no total"},
+          "fatos": ["dez_anos_contribuicao"]
         }
       ],
       "gatilhos": [

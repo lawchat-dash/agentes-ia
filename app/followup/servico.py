@@ -44,6 +44,11 @@ HISTORICO = 40                       # mensagens da conversa que os dois agentes
 NOTA_ENVIO = "🔁 Follow-up {n} de {total} enviado às {hora} pelo agente {agente} (etapa {etapa})."
 
 
+def _fuso() -> Any:
+    from app.notificacoes import fuso
+    return fuso()
+
+
 def agora() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -53,6 +58,16 @@ async def cancelar(pool: asyncpg.Pool, id_lead: str, motivo: str) -> int:
     resultado = await pool.execute(
         """update agentesia_followups set situacao = 'cancelado', motivo = $2
            where id_lead = $1::uuid and situacao in ('pendente', 'reservado')""", id_lead, motivo)
+    return int(resultado.split()[-1])
+
+
+async def adiar(pool: asyncpg.Pool, id_lead: str, horas: float, depois_de: datetime) -> int:
+    """Resposta automática do WhatsApp do lead: o follow-up pendente fica `horas` para depois e a base passa para a hora
+    dela, para a resposta automática não contar como fala do lead (o envio cancela se o lead falou depois da base)."""
+    resultado = await pool.execute(
+        """update agentesia_followups set agendado_para = agendado_para + make_interval(secs => $2),
+                  base = greatest(base, $3)
+           where id_lead = $1::uuid and situacao = 'pendente'""", id_lead, float(horas) * 3600, depois_de)
     return int(resultado.split()[-1])
 
 
@@ -320,9 +335,15 @@ class Disparador:
                 "cadastro", "Follow-up no número oficial depois de 24 h precisa de modelo aprovado (Agente › Follow-up)."))
         sem_ia = await self._consumo_estourado(lead)
         historico = await self._historico(f["id_lead"])
+        ultima_fala = next((str(m.get("texto") or "") for m in reversed(historico) if m.get("autor") == "lead"), "")
+        if agente_fu.luto_na_fala(ultima_fala) and not await self._ja_adiou(f):
+            # BPC Idoso P04 (conversas reais): "minha mãe faleceu" recebia o lembrete do dia seguinte. A retomada fica
+            # {{DIAS PAUSA LUTO}} dias para depois (padrão 7); se o lead escrever antes, a conversa segue normal.
+            return await self._adiar(f, config, agente_fu.Decisao("adiar_followup", agente_fu.horas_do_luto(lead),
+                                                                  agente_fu.MOTIVO_LUTO, decidiu=True), ultima_fala)
         decisao = agente_fu.Decisao() if sem_ia or not config.decidir else await self._decidir(f, lead, config, total, historico)
         if decisao.funcao == "adiar_followup" and not await self._ja_adiou(f):
-            return await self._adiar(f, config, decisao)
+            return await self._adiar(f, config, decisao, ultima_fala)
         if decisao.funcao == "nao_enviar":
             return await self._fechar(f, "cancelado", "agente_decidiu_nao_enviar", evento=(
                 "lead", "O agente de follow-up decidiu não mandar a retomada agora"
@@ -387,8 +408,11 @@ class Disparador:
             "select 1 from agentesia_eventos where id_lead = $1 and tipo = 'followup_adiado' and criado_em > $2 limit 1",
             f["id_lead"], f["base"]))
 
-    async def _adiar(self, f: dict[str, Any], config: regras.Config, decisao: agente_fu.Decisao) -> None:
-        quando = regras.ajustar_ao_horario(agora() + timedelta(hours=decisao.horas or 24), config, str(f["id_lead"]))
+    async def _adiar(self, f: dict[str, Any], config: regras.Config, decisao: agente_fu.Decisao,
+                     ultima_fala: str | None = None) -> None:
+        # Horário dito pelo lead ("depois das 18") vale mais que as horas do agente (AA P01), sempre no expediente.
+        quando = regras.ajustar_ao_horario(agente_fu.adiar_para(decisao, ultima_fala, agora().astimezone(_fuso())),
+                                           config, str(f["id_lead"]))
         await self._reagendar(f, quando, "lead_pediu_para_esperar")
         await self._pool.execute(
             """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
@@ -516,6 +540,10 @@ class Disparador:
             textos = agente_fu.limpar_mensagens(resultado.dados.get("mensagens"))
         except ErroModelo as erro:
             await self._gravar_chamadas(lead, getattr(erro, "chamadas", []))     # a tentativa que falhou também foi paga
+            textos = []
+        if textos and (motivo := agente_fu.retomada_insegura(textos, historico, sistema)):
+            # Promessa, valor ou "você comentou" sem a pessoa ter dito (AA P01, Autismo P26): vai o texto de reserva.
+            log.info("follow-up do lead %s trocado pelo texto de reserva: %s", f["id_lead"], motivo)
             textos = []
         return textos or reserva
 

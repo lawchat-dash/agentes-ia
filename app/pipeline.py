@@ -275,15 +275,21 @@ class Atendimento:
                                  self._rajada, agora())
         if decisao.responder and (resultado := await self._barrar_lead_suspeito(escritorio, agente, lead, evento)):
             return resultado                     # IA desligada (ou já estava) por suspeita: sem ler mídia, sem turno
+        if decisao.responder and evento.ruido == "resposta_automatica" and (resultado := await self._resposta_automatica(
+                escritorio, agente, lead, evento, id_mensagem)):
+            return resultado
         espera = self._tempo_de_espera(escritorio, agente, lead, evento) if decisao.responder else 0.0
         relogio, chegou_em = chegada or (asyncio.get_running_loop().time(), agora())
         if decisao.responder:
             # Logo depois de gravar: se o processo cair daqui em diante, retomar_pendentes ainda acha a mensagem.
             await self._marcar_resposta(lead.id, chegou_em + timedelta(seconds=espera))
         # Independentes entre si: juntas (uma ida ao banco de espera em vez de três).
+        # Corrente encaminhada (helena.ruido_do_lead) não conta como resposta do lead: o relógio e o follow-up ficam.
+        resposta_do_lead = evento.ruido != "corrente"
         _, _, primeiro = await self._juntos(
-            self.repo.atualizar_lead(lead.id, ultima_mensagem_lead_em=evento.enviada_em),
-            self.repo.cancelar_followups(lead.id, "lead_respondeu"),
+            self.repo.atualizar_lead(lead.id, ultima_mensagem_lead_em=evento.enviada_em) if resposta_do_lead
+            else self._nada(),
+            self.repo.cancelar_followups(lead.id, "lead_respondeu") if resposta_do_lead else self._nada(),
             self._primeiro_contato(lead, antes_de=id_mensagem) if agente else self._nada(False))
         # Card e etiqueta SDR na PRIMEIRA mensagem do lead, não só na criação da linha: o lead aberto pela atendente
         # ou por API (campanha) já existe quando o contato responde. A fila é idempotente (chave {id_lead}:lead_novo).
@@ -307,6 +313,35 @@ class Atendimento:
         self._agendar(lead.id, max(0.0, espera - (asyncio.get_running_loop().time() - relogio)))
         return {"feito": "agendado", "id_lead": lead.id, "espera_s": espera}
 
+    async def _resposta_automatica(self, escritorio: Escritorio, agente: Agente | None, lead: Lead, evento: Evento,
+                                   id_mensagem: str) -> dict[str, Any] | None:
+        """Resposta automática do WhatsApp Business do lead ("Agradecemos o seu contato. Retornaremos assim que
+        possível."): a IA não responde (nem na 1ª vez depois de falar), a mensagem não conta como resposta do lead (o
+        relógio do follow-up não reinicia) e o follow-up já agendado fica 24 h para depois. Na 1ª mensagem da conversa o
+        fluxo é o normal (boas-vindas). None = segue o fluxo normal. A mensagem fica gravada para a equipe ver."""
+        if not agente or await self._primeiro_contato(lead, antes_de=id_mensagem):
+            return None
+        if adiar := getattr(self.repo, "adiar_followups", None):
+            try:
+                await adiar(lead.id, self.HORAS_DEPOIS_DA_RESPOSTA_AUTOMATICA, evento.enviada_em or agora())
+            except Exception:                    # o follow-up nunca derruba a recepção
+                log.exception("falha ao adiar o follow-up do lead %s", lead.id)
+        await self._evento(escritorio.id, lead.id, None, "resposta_automatica_do_lead", "info", "lead",
+                           "O WhatsApp do lead mandou uma resposta automática: a IA não respondeu e o follow-up ficou "
+                           f"{self.HORAS_DEPOIS_DA_RESPOSTA_AUTOMATICA} h para depois.")
+        return {"feito": "gravado", "motivo": "resposta_automatica", "id_lead": lead.id}
+
+    HORAS_DEPOIS_DA_RESPOSTA_AUTOMATICA = 24
+
+    async def _agendar_followup(self, id_lead: str, saida: cerebro.Saida) -> None:
+        """Agenda o follow-up a partir desta resposta. Lead que pediu um tempo (intenção pausa_temporaria, BPC P18): o
+        follow-up agendado fica as horas que o turno pediu para depois (o lead segue aberto)."""
+        base = agora()
+        await self.repo.agendar_followup(id_lead, base)
+        pausa = saida.contexto.get("pausa_temporaria") or {}
+        if pausa.get("horas") and (adiar := getattr(self.repo, "adiar_followups", None)):
+            await adiar(id_lead, float(pausa["horas"]), base)
+
     # ------------------------------------------------------------------ lead suspeito (app/canal/suspeito.py)
     async def _barrar_lead_suspeito(self, escritorio: Escritorio, agente: Agente | None, lead: Lead,
                                     evento: Evento) -> dict[str, Any] | None:
@@ -325,8 +360,14 @@ class Atendimento:
         if ler is None or not regras.ligado:
             return None
         try:
-            veredito = suspeito.avaliar(await ler(lead.id, regras.janela * 3), regras,
-                                        avancado=self._etapa_avancada(agente, lead))
+            # A conversa lida vai além da janela (o "escreveu sobre o caso" olha toda ela, BPC P01).
+            mensagens = await ler(lead.id, regras.janela * 6)
+            avancado = self._etapa_avancada(agente, lead)
+            veredito = suspeito.avaliar(mensagens, regras, avancado=avancado)
+            if veredito is not None and veredito.motivo == "so_midia" and (fatos := getattr(self.repo, "fatos_vigentes", None)):
+                # Só agora os fatos (uma ida ao banco a mais só quando ia disparar): condição, idade ou moradores do
+                # BPC gravados = lead de verdade mandando os documentos.
+                veredito = suspeito.avaliar(mensagens, regras, avancado=avancado, fatos=await fatos(lead.id))
             if veredito is None:
                 return None
             await self._desligar_por_suspeita(escritorio, lead, evento, veredito)
@@ -631,10 +672,20 @@ class Atendimento:
         if agente and agente.config.get("espera_s"):
             return float(agente.config["espera_s"])         # o escritório escolheu um tempo fixo de resposta
         texto = evento.texto or ""
+        if evento.tipo in self.MIDIAS_EM_RAJADA:
+            # Rajada de fotos (BPC P01, 01/2026: 15 fotos de laudo em mais de 40 s): a foto com legenda curta esperava só
+            # 15 s e a seguinte, mandada 20 s depois, abria outro turno (duas respostas para um envio só). A mídia
+            # espera pelo menos a espera padrão e mais um pouco, dentro da espera máxima.
+            proporcional = len(texto) * self.config.segundos_por_letra
+            return min(self.config.espera_maxima_s,
+                       max(self.config.espera_padrao_s + self.ESPERA_EXTRA_DA_MIDIA_S, proporcional))
         if not texto:
             return self.config.espera_padrao_s
         proporcional = len(texto) * self.config.segundos_por_letra
         return max(self.config.espera_minima_s, min(self.config.espera_maxima_s, proporcional))
+
+    MIDIAS_EM_RAJADA = ("imagem", "video", "documento")
+    ESPERA_EXTRA_DA_MIDIA_S = 20.0
 
     def _fora_do_teste(self, escritorio: Escritorio, agente: Agente | None, lead: Lead) -> bool:
         """Agente em modo teste e este número não está na lista de teste: a IA não atenderia (sem nota no chat)."""
@@ -1270,7 +1321,7 @@ class Atendimento:
         parou_antes_de_tudo = bool(saida.contexto.get("envio_interrompido")) and not saida.contexto.get("partes_entregues")
         if saida.mensagens and modo != "laboratorio" and not parou_antes_de_tudo:
             # O relógio do follow-up começa na última resposta da IA (envio parado antes da 1ª parte: nada saiu).
-            passos.append(seguro("followup", self.repo.agendar_followup(lead.id, agora())))
+            passos.append(seguro("followup", self._agendar_followup(lead.id, saida)))
             # 20+ mensagens antigas fora da janela sem resumo: refaz a ficha pela fila (não atrasa nem derruba nada).
             passos.append(seguro("resumo", memoria.pedir_resumo_se_preciso(
                 self.repo, id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno, comeco=entrada.comeco_conversa)))
@@ -1279,15 +1330,18 @@ class Atendimento:
         for evento in saida.eventos:
             if self._automacao_ja_anota(agente, evento["tipo"], saida.etapa_depois):
                 continue                                 # a nota configurada pelo escritório já vai: sem nota dobrada
-            ficha_do_caso = saida.ficha if self._e_passagem(evento["tipo"]) else None
-            notas.append((evento["tipo"], evento.get("descricao") or "", ficha_do_caso))
+            # Sinal que só avisa (pausa=False: deficiência auditiva, mais de um beneficiário): a IA segue na conversa,
+            # então a nota não pode dizer que ela saiu nem leva a ficha de passagem.
+            sem_pausa = (evento.get("detalhe") or {}).get("pausa") is False
+            ficha_do_caso = saida.ficha if self._e_passagem(evento["tipo"]) and not sem_pausa else None
+            notas.append((evento["tipo"], evento.get("descricao") or "", ficha_do_caso, sem_pausa))
 
         async def eventos_e_notas() -> None:
             # Os eventos antes das notas: a nota repetida conta as ocorrências do problema na tabela de eventos.
             await seguro("eventos", self.repo.gravar_eventos(
                 id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno, eventos=saida.eventos))
-            await _em_paralelo(*(self._nota_de_problema(escritorio, lead, tipo, descricao, ficha=ficha)
-                                 for tipo, descricao, ficha in notas))
+            await _em_paralelo(*(self._nota_de_problema(escritorio, lead, tipo, descricao, ficha=ficha, sem_pausa=sem_pausa)
+                                 for tipo, descricao, ficha, sem_pausa in notas))
         passos.append(eventos_e_notas())
         if modo != "laboratorio" and saida.contexto.get("partes_entregues") \
                 and not any(m.get("autor") == "você" for m in entrada.historico):
@@ -1775,6 +1829,7 @@ class Atendimento:
                              "Responda manualmente.",
         "analise_manual": "🔎 Caso para a equipe avaliar ({detalhe}). A IA saiu da conversa: responda manualmente.",
         "sinal": "🔔 O lead precisa de atenção da equipe ({detalhe}). A IA saiu da conversa: responda manualmente.",
+        "sinal_sem_pausa": "🔔 Atenção da equipe: o lead {detalhe}. A IA segue a conversa; acompanhe por aqui.",
         # Leva 1 (25/11): passagens decididas pelo código (B3, B6, B7), sempre com a ficha do caso.
         "formato_invalido": "⚠️ A IA respondeu fora do formato e saiu da conversa (o lead recebeu a mensagem padrão). "
                             "Continue manualmente.",
@@ -1803,7 +1858,7 @@ class Atendimento:
     }
 
     async def _nota_de_problema(self, escritorio: Escritorio, lead: Lead, tipo: str, detalhe: str,
-                                inteiro: bool = False, ficha: str | None = None) -> None:
+                                inteiro: bool = False, ficha: str | None = None, sem_pausa: bool = False) -> None:
         """Avisa a equipe dentro da conversa, na Helena, no máximo 1 vez a cada 6 h por problema.
 
         inteiro=True usa o detalhe todo (um motivo escrito para a equipe); senão só o fim do código ('onde:motivo').
@@ -1812,7 +1867,8 @@ class Atendimento:
         trava = tipo                                         # cada sinal tem a própria trava de 6 h
         if tipo.startswith("sinal_") and tipo != "sinal_recusado":
             sinal = tipo.removeprefix("sinal_")
-            tipo, detalhe, inteiro = "sinal", automacoes.NOMES_SINAIS.get(sinal, sinal.replace("_", " ")), True
+            tipo, detalhe, inteiro = ("sinal_sem_pausa" if sem_pausa else "sinal",
+                                      automacoes.NOMES_SINAIS.get(sinal, sinal.replace("_", " ")), True)
         modelo = self.NOTAS_DE_PROBLEMA.get(tipo)
         if not modelo or not lead.id_sessao_helena:
             return
@@ -2098,7 +2154,41 @@ class Atendimento:
                          or modelos.get("etapa") or self.config.modelo_padrao,
             esforco_etapa=modelos.get("esforco", "medium"),
             midias_roteiro=self._midias_do_roteiro(lidos.get("midias_roteiro", {})),
+            # A origem de cada mensagem nova (AA P34): o nome dito só no áudio transcrito não vai para o cumprimento.
+            novas_de_audio=[m.para_a_ia() for m in pendentes if m.tipo == "audio" and m.para_a_ia()],
+            anuncios_de_outros=await self._anuncios_de_outros(escritorio, agente, historico),
         )
+
+    NOME_DA_FAMILIA = {"auxilio_acidente": "Auxílio-Acidente", "salario_maternidade": "Salário-Maternidade",
+                       "bpc_infantil": "BPC/LOAS", "bpc_idoso": "BPC/LOAS", "bpc_geral": "BPC/LOAS"}
+
+    async def _anuncios_de_outros(self, escritorio: Escritorio, agente: Agente, historico: list[Any]) -> list[dict[str, Any]]:
+        """Na 1ª resposta da conversa: a mensagem do anúncio de cada OUTRO produto ativo do escritório (outra família).
+        O motor não troca de produto nem de agente (decisão 1): se a 1ª mensagem for o anúncio de outro produto, a IA
+        acolhe e o sinal outro_beneficio avisa a equipe (app/cerebro/entrada_do_lead.py). Falha na leitura = lista vazia."""
+        ler = getattr(self.repo, "agentes_ativos_do_escritorio", None)
+        if ler is None or agente.produto != "catalogo" or any(m.autor == "ia" for m in historico):
+            return []
+        from app.cerebro import catalogo as cat
+        try:
+            outros = await ler(escritorio.id)
+        except Exception:
+            log.exception("falha ao ler os produtos do escritório %s", escritorio.id)
+            return []
+        minha = cat.familia_do_produto(agente.config)
+        anuncios: list[dict[str, Any]] = []
+        for outro in outros or []:
+            config = outro.get("config") or {}
+            if str(outro.get("id")) == str(agente.id) or outro.get("produto") != "catalogo":
+                continue
+            familia = cat.familia_do_produto(config)
+            if familia == minha or (cat.e_bpc(familia) and cat.e_bpc(minha)):
+                continue
+            padroes = [p.pattern for p in cat.mensagens_do_anuncio(config, familia, geral=False)]
+            nome = str((config.get("catalogo") or {}).get("nome") or self.NOME_DA_FAMILIA.get(familia) or "").strip()
+            if padroes and nome:
+                anuncios.append({"nome": nome, "familia": familia, "padroes": padroes})
+        return anuncios
 
     async def _enviar(self, escritorio: Escritorio, agente: Agente, lead: Lead, id_turno: str,
                       saida: cerebro.Saida, modo: str, lidos: tuple[Any, str | None] | None = None,

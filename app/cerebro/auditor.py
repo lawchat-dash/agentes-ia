@@ -39,8 +39,10 @@ PARTES: dict[str, tuple[str, str, str, str, str, str]] = {
         "Siga a conversa; se o texto era grande, ofereça um resumo."),
     "cliente_antigo": (
         "CLIENTE ANTIGO", "encaminha ao setor operacional",
-        "já é cliente do escritório; já tem processo ou contrato com ele; já assinou antes; pergunta do andamento de processo existente",
-        "só conhece o escritório ou viu anúncio; é cliente de OUTRO escritório; fez pedido direto no INSS; nenhum sinal de vínculo",
+        # BPC P09 (conversas reais): troca de número e boleto de honorários eram de cliente antigo; "fiz a perícia ontem"
+        # de um lead novo, sem ligação com o escritório, não é.
+        "já é cliente do escritório; já tem processo ou contrato com ele; já assinou antes; pergunta do andamento de processo existente com ESTE escritório; trocou de número e é cliente; manda boleto ou comprovante de honorários; diz que recebeu documento que o escritório mandou",
+        "só conhece o escritório ou viu anúncio; é cliente de OUTRO escritório; fez pedido direto no INSS (perícia, resultado ou 'quando cai' sem ligação com este escritório); já falou com outro escritório; nenhum sinal de vínculo",
         'Sem excesso de desculpas e sem informar andamento. Tom: "Perfeito! Nosso setor operacional vai entrar em contato com você para te ajudar, tudo certo?"',
         "Siga a conversa."),
     "outro_beneficio": (
@@ -75,8 +77,10 @@ PARTES: dict[str, tuple[str, str, str, str, str, str]] = {
         "Siga; se pediu tempo, diga que pode mandar quando puder."),
     "contrato_manual": (
         "NECESSÁRIO FAZER O CONTRATO MANUALMENTE", "a equipe prepara o contrato fora do fluxo automático",
-        "pediu contrato físico ou impresso; quem assina é representante legal, curador, procurador ou responsável por menor; não consegue assinatura digital de jeito nenhum; dados fora do padrão (falta CPF, nome divergente)",
-        "o fluxo automático ainda é possível; dificuldade pontual no link (isso seria dificuldade_assinatura)",
+        # BPC Autismo P20 (conversas reais): a mãe que assina pelo filho e o CPF da criança ainda não emitido pausavam
+        # o lead; o contrato do BPC infantil já é assinado pelo responsável no fluxo automático.
+        "pediu contrato físico; quem assina NÃO é pai, mãe ou tutor com guarda (avó ou tia sem guarda, procurador); beneficiário adulto com curador ou que não consegue assinar; quem assina tem menos de 18 anos; não consegue assinatura digital de jeito nenhum",
+        "o fluxo automático ainda é possível; mãe ou pai assinando pelo filho menor; CPF da criança ainda não emitido (fica pendente); dificuldade pontual no link (isso seria dificuldade_assinatura)",
         "Diga que a equipe vai preparar o contrato do jeito certo para o caso dele e entrar em contato.",
         "Siga com o fluxo normal de assinatura."),
     "atendimento_presencial": (
@@ -94,9 +98,15 @@ PARTES: dict[str, tuple[str, str, str, str, str, str]] = {
     "parceria_comercial": (
         "CONTATO COMERCIAL (NÃO É LEAD)", "encaminha o contato ao responsável do escritório",
         "oferece serviço, parceria, indicação paga, anúncio, sistema ou venda ao escritório; não procura benefício para si nem para alguém da família",
-        "procura benefício para si; indica um parente ou conhecido que precisa do benefício; só perguntou como o escritório trabalha",
+        "procura benefício para si; indica um parente ou conhecido que precisa do benefício; fala por um grupo de pessoas que precisam do benefício (isso é indicacao_em_grupo); só perguntou como o escritório trabalha",
         'Sem falar de benefício. Tom: "Obrigado pelo contato! Vou repassar a sua mensagem para o responsável do escritório, que retorna por aqui, combinado?"',
         "Siga a conversa do benefício."),
+    "indicacao_em_grupo": (
+        "LEAD FALA POR UM GRUPO DE PESSOAS", "avisa a equipe e a conversa segue com uma pessoa por vez",
+        "fala por várias pessoas que não são da família (projeto social, ONG, igreja, associação, CRAS, agente de saúde); diz que tem vários casos ou muitas pessoas para o benefício",
+        "indica só um parente ou conhecido; oferece serviço, parceria ou venda ao escritório (isso é contato comercial); fala só do próprio caso",
+        'Agradeça e comece por uma pessoa. Tom: "Que bom que você está ajudando essas pessoas! Vou avisar a nossa equipe sobre o grupo. Podemos começar por uma delas?"',
+        "Siga a conversa."),
     "deficiencia_auditiva": (
         "LEAD COM DEFICIÊNCIA AUDITIVA", "avisa a equipe e a conversa segue só por texto",
         "diz que é surdo, tem deficiência auditiva ou não consegue ouvir áudios por causa da audição",

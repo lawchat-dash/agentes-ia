@@ -9,7 +9,9 @@ advogado responsável antes de irem para produção.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 PRODUTO = "auxilio_acidente"
@@ -20,18 +22,23 @@ SIM_NAO = ("sim", "nao")
 # None = texto livre; "int:a-b" = número inteiro no intervalo.
 FATOS: dict[str, tuple[str, ...] | str | None] = {
     "nome": None,
+    "acidentado_nome": None,          # AA P29: o nome do acidentado quando quem escreve fala por ele (texto livre)
     "acidente_descricao": None,
     "acidente_mes": "int:1-12",
     "acidente_ano": "int:1950-2100",
     "sequela": ("sim", "nao", "nao_sabe"),
     "sequela_descricao": None,
     "auxilio_doenca": SIM_NAO,
+    # empregado_sem_registro (AA P06): trabalhava para patrão ou empresa sem carteira. Vai para a equipe (vínculo que se
+    # prova na Justiça), nunca desqualifica e não entra na conta do período de graça.
     "vinculo_na_data": (
-        "clt", "desempregado", "mei_autonomo_ci", "rural",
+        "clt", "empregado_sem_registro", "desempregado", "mei_autonomo_ci", "rural",
         "servidor_estatutario", "nunca_trabalhou", "nao_sabe",
     ),
     "ja_foi_clt": SIM_NAO,
     "aposentado": SIM_NAO,
+    # AA P21: quem já recebe o auxílio-acidente por este acidente não segue (o Closer confirma antes; quem decide é a IA).
+    "ja_recebe_auxilio_acidente": ("sim", "nao", "nao_sabe"),
     "tem_advogado_no_caso": SIM_NAO,
     "demissao_mes": "int:1-12",
     "demissao_ano": "int:1950-2100",
@@ -39,6 +46,7 @@ FATOS: dict[str, tuple[str, ...] | str | None] = {
     "demissao_ha_muitos_anos": SIM_NAO,                # "faz anos", sem número
     "seguro_desemprego": SIM_NAO,
     "contribuiu_por_conta_propria": SIM_NAO,           # carnê, MEI, contribuinte individual
+    "dez_anos_contribuicao": ("sim", "nao", "nao_sabe"),  # AA P19: 10 anos de carteira somam 12 meses ao prazo
     "documentos_rurais": SIM_NAO,
     # Dados do contrato (só pedidos na etapa coleta_dados, com a função de contrato ligada).
     "nome_completo": None, "cpf": None, "rg": None, "estado_civil": None, "profissao": None,
@@ -68,6 +76,7 @@ O_QUE_PERGUNTAR: dict[str, str] = {
     "demissao_mes": "em que mês saiu do último emprego, mais ou menos",
     "seguro_desemprego": "se recebeu seguro-desemprego quando saiu do emprego",
     "contribuiu_por_conta_propria": "se pagou INSS por conta própria depois de sair (carnê, MEI)",
+    "dez_anos_contribuicao": "Somando todos os empregos, você trabalhou de carteira assinada por mais de 10 anos?",
     "nome_completo": "o nome completo, como está no documento",
     "cpf": "o CPF",
     "cep": "o CEP de onde mora",
@@ -86,6 +95,60 @@ O_QUE_PERGUNTAR: dict[str, str] = {
 }
 
 
+PERGUNTA_DEZ_ANOS = O_QUE_PERGUNTAR["dez_anos_contribuicao"]
+
+# Guias do extrator para os fatos do Auxílio-Acidente (o mesmo texto no produto pronto e no do catálogo). Conversas reais
+# (AA P06, P12, P17, P19, P21): o vínculo de hoje virava o da época, "dei entrada na aposentadoria" virava aposentado,
+# DPVAT e auxílio negado viravam auxílio-doença, e o "pecúlio" de quem já recebe passava despercebido.
+GUIA_DO_VINCULO = (
+    "Só preencha com o que o lead disse sobre o DIA DO ACIDENTE. Fala no presente ou sobre depois do acidente (hoje, "
+    "agora, tô trabalhando, abri MEI depois) não preenche. Se tinha carteira na data, é clt mesmo que também fosse MEI. "
+    "Também são clt: contrato de experiência, temporário, terceirizado, registrado pela empreiteira, doméstica "
+    "registrada. empregado_sem_registro: trabalhava para patrão ou empresa sem carteira (\"não era registrado\", \"iam "
+    "assinar\", \"o patrão pagava o INSS pra mim\", doméstica ou cuidadora sem registro, diária para o mesmo patrão). Com "
+    "duas respostas seguidas, vale a que fala da época.")
+GUIA_DO_AUXILIO_DOENCA = (
+    "sim | nao. sim só se o INSS PAGOU por causa DESTE acidente. INPS, encostado, me assistiram ou recebi do INSS = sim. "
+    "Recebeu um tempo e depois cortaram ou negaram a prorrogação = sim. Pediu e o INSS negou, recurso negado, DPVAT, "
+    "seguro de vida ou privado, indenização da empresa ou atestado de poucos dias sem pagamento do INSS = nao. Auxílio "
+    "por outra doença = nao (anote em acidente_descricao).")
+GUIA_DO_APOSENTADO = (
+    "sim | nao: recebe aposentadoria HOJE, do próprio lead. Aposentadoria cortada, cessada, suspensa ou perdida = nao. "
+    "Dei entrada, estou encaminhando, vou me aposentar, esperando aposentar ou está na justiça = nao. Encostado, afastado "
+    "ou auxílio-doença = nao. Aposentadoria de outra pessoa da casa: não preencha.")
+GUIA_DO_JA_RECEBE = (
+    "sim | nao | nao_sabe. sim quando recebe HOJE, todo mês, o auxílio-acidente (B36/B94) por ESTE acidente. O lead pode "
+    "chamar de pecúlio, auxílio vitalício, meio salário, metade do salário até aposentar ou ajuda que paga junto com o "
+    "salário. B31/B91, encostado ou afastado é auxílio-doença, não este fato.")
+GUIA_DOS_DEZ_ANOS = ("sim | nao | nao_sabe (somando tudo, contribuiu ou trabalhou de carteira por 10 anos ou mais; "
+                     "\"não sei\" = nao_sabe)")
+
+CAMPOS_DE_ANO = ("acidente_ano", "demissao_ano")
+
+
+def _ano_atual() -> int:
+    return datetime.now().year
+
+
+def _ano_escrito(valor: Any) -> int | None:
+    """Ano digitado com erro (AA P04, conversas reais): "202o" = 2020 (letra o no lugar do zero), "20026" = 2026 e
+    "20007" = 2007 (um zero a mais, só se o resultado ficar entre 1950 e o ano de hoje), "2.24" = 2024, "2.024" = 2024.
+    Ano depois do de hoje não vale (o acidente e a saída do emprego já aconteceram)."""
+    texto = re.sub(r"\s+", "", str(valor if valor is not None else "")).lower().replace("o", "0")
+    hoje = _ano_atual()
+    if achado := re.fullmatch(r"2[.,](\d{2})", texto):
+        texto = "20" + achado.group(1)
+    texto = re.sub(r"[.,]", "", texto)
+    if not texto.isdigit():
+        return None
+    if len(texto) == 5:
+        candidatos = {texto[:i] + texto[i + 1:] for i in range(len(texto) - 1) if texto[i] == texto[i + 1] == "0"}
+        validos = [int(c) for c in candidatos if 1950 <= int(c) <= hoje]
+        return validos[0] if len(validos) == 1 else None
+    numero = int(texto)
+    return numero if 1950 <= numero <= hoje else None
+
+
 def validar_valor(chave: str, valor: Any) -> Any | None:
     """Devolve o valor normalizado, ou None se a chave ou o valor não forem aceitos."""
     if chave not in FATOS:
@@ -98,6 +161,8 @@ def validar_valor(chave: str, valor: Any) -> Any | None:
     if regra is None:
         texto = str(valor).strip()
         return texto[:500] if texto else None
+    if chave in CAMPOS_DE_ANO:
+        return _ano_escrito(valor)
     if isinstance(regra, str) and regra.startswith("int:"):
         minimo, maximo = (int(x) for x in regra[4:].split("-"))
         try:
@@ -115,10 +180,14 @@ class Regras:
 
     prazo_sem_seguro_meses: int = 12
     prazo_com_seguro_meses: int = 24
+    acrescimo_dez_anos_meses: int = 12                 # 10 anos ou mais de contribuição (Lei 8.213, art. 15, §1º)
+    prazo_maximo_meses: int = 36
     rural_sem_documentos: str = "analise_manual"       # ou "periodo_graca"
     sequela_nao_sabe: str = "analise_manual"           # ou "qualificado"
     perguntar_advogado: bool = True
-    perguntar_aposentado: bool = True
+    # Decisão 2 do dono: no Auxílio-Acidente a aposentadoria não é pergunta do fluxo, só regra (desqualifica quando o
+    # lead diz). Fica o campo só para configs antigas: o motor nunca a indica como dado que falta.
+    perguntar_aposentado: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,9 +224,8 @@ def decidir_qualificacao(fatos: dict[str, Any], regras: Regras = Regras()) -> De
         return Decisao(f, "desqualificado", "nunca_trabalhou")
 
     # 2. O que falta perguntar, na ordem da conversa.
+    # Sem "aposentado" (decisão 2 do dono, AA P12): ele só desqualifica quando o lead diz (passo 1), nunca é perguntado.
     ordem = ["acidente_descricao", "acidente_ano", "sequela", "vinculo_na_data"]
-    if regras.perguntar_aposentado:
-        ordem.append("aposentado")
     if regras.perguntar_advogado:
         ordem.append("tem_advogado_no_caso")
     faltam = [chave for chave in ordem if fatos.get(chave) in (None, "")]
@@ -173,6 +241,10 @@ def decidir_qualificacao(fatos: dict[str, Any], regras: Regras = Regras()) -> De
     vinculo = fatos["vinculo_na_data"]
     if vinculo == "clt":
         return Decisao(f, "qualificado", "clt_na_data")
+    if vinculo == "empregado_sem_registro":
+        # AA P06: sem carteira, mas para patrão ou empresa. O vínculo pode ser reconhecido: a equipe avalia, nunca
+        # desqualifica e não é período de graça.
+        return Decisao(f, "analise_manual", "empregado_sem_registro")
     if vinculo == "rural":
         if fatos["documentos_rurais"] == "sim":
             return Decisao(f, "qualificado", "rural_com_documentos")
@@ -220,12 +292,18 @@ def calcular_periodo_graca(fatos: dict[str, Any], regras: Regras = Regras()) -> 
     menor, maior = intervalo
 
     seguro = fatos.get("seguro_desemprego")
-    prazo_menor = regras.prazo_com_seguro_meses if seguro == "sim" else regras.prazo_sem_seguro_meses
-    prazo_maior = regras.prazo_sem_seguro_meses if seguro == "nao" else regras.prazo_com_seguro_meses
+    # AA P19: 10 anos ou mais de contribuição somam 12 meses ao prazo, até o máximo de 36 (Lei 8.213, art. 15, §§1º e 2º).
+    dez_anos = fatos.get("dez_anos_contribuicao")
+    acrescimo = regras.acrescimo_dez_anos_meses if dez_anos == "sim" else 0
+    prazo_menor = min(regras.prazo_maximo_meses, acrescimo + (
+        regras.prazo_com_seguro_meses if seguro == "sim" else regras.prazo_sem_seguro_meses))
+    prazo_maior = min(regras.prazo_maximo_meses, acrescimo + (
+        regras.prazo_sem_seguro_meses if seguro == "nao" else regras.prazo_com_seguro_meses))
     conta = {
         "meses_minimo": menor,
         "meses_maximo": None if maior == float("inf") else maior,
         "seguro_desemprego": seguro,
+        "dez_anos_contribuicao": dez_anos,
         "prazo_aplicado": prazo_menor if seguro in SIM_NAO else None,
     }
 
@@ -233,6 +311,17 @@ def calcular_periodo_graca(fatos: dict[str, Any], regras: Regras = Regras()) -> 
         return Decisao(f, "dentro", "dentro_do_prazo", conta=conta)
 
     if menor > prazo_maior:
+        # Fora do prazo. Os 10 anos de contribuição ainda podem cobrir: sem saber, pergunta (uma vez, pelo roteiro);
+        # "não sei" vai para a equipe. Só quando o acréscimo pode mudar a conta (com a margem de 2 meses abaixo).
+        com_dez_anos = min(regras.prazo_maximo_meses, prazo_maior + regras.acrescimo_dez_anos_meses)
+        if dez_anos not in ("sim", "nao") and menor <= com_dez_anos + 2:
+            if dez_anos == "nao_sabe":
+                return Decisao(f, "analise_manual", "dez_anos_incerto", conta=conta)
+            return Decisao(f, "faltam_dados", faltam=("dez_anos_contribuicao",), conta=conta)
+        if menor <= prazo_maior + 2:
+            # Art. 15, §4º: a qualidade de segurado só se perde no dia 16 do 2º mês depois do fim do prazo. Sem o dia,
+            # 1 ou 2 meses além do prazo é caso da equipe, nunca "fora".
+            return Decisao(f, "analise_manual", "perto_do_limite", conta=conta)
         # Fora do prazo. Antes de desqualificar, confere se contribuiu por conta própria.
         contribuiu = fatos.get("contribuiu_por_conta_propria")
         if contribuiu is None:

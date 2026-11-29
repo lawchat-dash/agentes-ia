@@ -368,7 +368,9 @@ async def test_conteudo_diz_que_a_data_do_acidente_nao_foi_informada():
 def test_calculadora_diz_que_estava_coberto_com_seguro():
     fatos = {"demissao_mes": 1, "demissao_ano": 2023, "acidente_mes": 5, "acidente_ano": 2024, "seguro_desemprego": "sim"}
     assert contexto.fatos_da_calculadora(fatos, AGORA)[contexto.CHAVE_COBERTURA] == "coberta na data do acidente"
-    sem = contexto.fatos_da_calculadora({**fatos, "seguro_desemprego": "nao", "contribuiu_por_conta_propria": "nao"}, AGORA)
+    # Sem os 10 anos de contribuição (AA P19: com "sim" o prazo ganharia 12 meses; vazio, o sistema pergunta).
+    sem = contexto.fatos_da_calculadora({**fatos, "seguro_desemprego": "nao", "contribuiu_por_conta_propria": "nao",
+                                         "dez_anos_contribuicao": "nao"}, AGORA)
     assert sem[contexto.CHAVE_COBERTURA] == "não coberta pelas datas"
     falta = contexto.fatos_da_calculadora({k: v for k, v in fatos.items() if k != "seguro_desemprego"}, AGORA)
     assert "seguro-desemprego" in falta[contexto.CHAVE_COBERTURA]

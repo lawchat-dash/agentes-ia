@@ -105,7 +105,9 @@ def config_do_produto(catalogo: dict[str, Any] | None, *, ativo: bool, horas: li
         for codigo in ETAPAS_DO_CATALOGO.get(str(estagio), ()):
             if item.get("habilitado_padrao") is not False and item.get("habilitado_padrao") not in ("false", "False", 0):
                 etapas.append(codigo)
-            if str(item.get("prompt") or "").strip():
+            # Prompt do produto com termo proibido (regras.TERMOS_PROIBIDOS) fica de fora em vez de barrar a ativação:
+            # vale o prompt geral do follow-up para essa etapa.
+            if str(item.get("prompt") or "").strip() and not regras.termo_proibido(str(item["prompt"])):
                 por_etapa[codigo] = str(item["prompt"]).strip()
     # Nenhuma etapa marcada no produto = todas as de conversa (regras.Config.vale_para com etapas vazias).
     return regras.validar({

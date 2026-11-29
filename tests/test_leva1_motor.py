@@ -227,18 +227,20 @@ async def test_b3_provedor_fora_do_ar_continua_como_antes():
 
 
 # ============================================================================ B4 portão de fatos
-async def test_b4_closer_sem_aposentadoria_e_segurado_e_a_ia_recebe_o_que_falta():
+# No Auxílio-Acidente o portão não pede mais a aposentadoria (decisão 2 do dono, AA P12: só regra, nunca pergunta). Os
+# testes do portão seguram a passagem pelo advogado, que continua no portão.
+async def test_b4_closer_sem_advogado_e_segurado_e_a_ia_recebe_o_que_falta():
     passa = resposta("Entendi!", FRASES["closer"], transferir="closer")
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [passa, dict(passa)]})
-    saida = await turno.processar(modelo, entrada(["fiquei com sequela"],
-                                                  fatos={"tem_advogado_no_caso": "nao", "sequela": "sim"}))
+    saida = await turno.processar(modelo, entrada(["fiquei com sequela"], fatos={"sequela": "sim"}))
     assert saida.etapa_depois == "sdr" and saida.estado_lead is None
-    assert "Ainda falta perguntar antes de passar o lead para \"closer\": Você já é aposentado(a)" in conteudos(modelo)[1]
+    assert ("Ainda falta perguntar antes de passar o lead para \"closer\": Você já tem advogado cuidando deste caso?"
+            in conteudos(modelo)[1])
     evento = next(e for e in saida.eventos if e["tipo"] == "troca_barrada_faltam_fatos")
-    assert evento["detalhe"]["faltam"] == ["aposentado"]
+    assert evento["detalhe"]["faltam"] == ["tem_advogado_no_caso"]
     assert FRASES["closer"] not in textos(saida)                 # o lead não ouve "vou te passar" sem passar
-    assert textos(saida)[-1] == catalogo.PERGUNTA_DO_PORTAO["aposentado"]
-    assert saida.fatos_depois[turno.MARCA_PORTAO] == {"destino": "closer", "faltam": ["aposentado"]}
+    assert textos(saida)[-1] == catalogo.PERGUNTA_DO_PORTAO["tem_advogado_no_caso"]
+    assert saida.fatos_depois[turno.MARCA_PORTAO] == {"destino": "closer", "faltam": ["tem_advogado_no_caso"]}
 
 
 async def test_b4_closer_com_os_fatos_passa_e_a_ia_que_obedece_a_correcao_tambem_nao_passa():
@@ -280,13 +282,13 @@ async def test_b4_desqualificar_so_com_motivo_comprovado():
 async def test_b4_dois_turnos_segurados_vao_para_a_equipe():
     passa = resposta(FRASES["closer"], transferir="closer")
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [passa, dict(passa)]})
-    anterior = {"sequela": "sim", turno.MARCA_PORTAO: {"destino": "closer", "faltam": ["aposentado", "tem_advogado_no_caso"]}}
+    anterior = {"sequela": "sim", turno.MARCA_PORTAO: {"destino": "closer", "faltam": ["tem_advogado_no_caso"]}}
     saida = await turno.processar(modelo, entrada(["sim"], fatos=anterior))
     assert (saida.estado_lead, saida.motivo_estado) == ("pausado", "analise_manual:faltam_fatos")
     assert saida.etapa_depois == "sdr" and "analise_manual" in tipos(saida)
     assert textos(saida) == [turno.MENSAGENS_FIXAS["equipe_continua"]]
     # No turno seguinte ao segurado, a IA recebe a linha de sistema com o que falta.
-    assert "PARA PASSAR O LEAD (sistema): a passagem para Closer foi segurada porque falta saber se já é aposentado" \
+    assert "PARA PASSAR O LEAD (sistema): a passagem para Closer foi segurada porque falta saber se tem advogado no caso" \
         in conteudos(modelo)[0]
 
 
@@ -472,22 +474,23 @@ async def test_b3_outros_formatos_quebrados_tambem_vao_para_a_equipe(motivo):
 
 async def test_b4_ia_que_obedece_mas_o_fato_nao_vem_nao_pergunta_pela_terceira_vez():
     passa = resposta(FRASES["closer"], transferir="closer")
-    pergunta = resposta(catalogo.PERGUNTA_DO_PORTAO["aposentado"])
-    # Turno 1: a IA obedece à CORRIJA e pergunta; a marca guarda a falta.
+    pergunta = resposta(catalogo.PERGUNTA_DO_PORTAO["tem_advogado_no_caso"])
+    # Turno 1: a IA obedece à CORRIJA e pergunta; a marca guarda a falta (o advogado: a aposentadoria saiu do portão do
+    # Auxílio-Acidente, decisão 2 do dono).
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [passa, pergunta]})
-    fatos = {"tem_advogado_no_caso": "nao", "sequela": "sim"}
+    fatos = {"sequela": "sim"}
     saida = await turno.processar(modelo, entrada(["sim"], fatos=fatos))
     assert saida.estado_lead is None and saida.fatos_depois[turno.MARCA_PORTAO] == {"destino": "closer",
-                                                                                     "faltam": ["aposentado"]}
+                                                                                     "faltam": ["tem_advogado_no_caso"]}
     # Turno 2: o lead respondeu, o extrator não achou, a IA tenta de novo: vai para a equipe.
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [passa, pergunta]})
     saida = await turno.processar(modelo, entrada(["hm"], fatos={**fatos, turno.MARCA_PORTAO: {
-        "destino": "closer", "faltam": ["aposentado"]}}))
+        "destino": "closer", "faltam": ["tem_advogado_no_caso"]}}))
     assert (saida.estado_lead, saida.motivo_estado) == ("pausado", "analise_manual:faltam_fatos")
     # Falta diferente (o lead respondeu uma parte): não pausa, só troca a marca.
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [passa, pergunta]})
     saida = await turno.processar(modelo, entrada(["hm"], fatos={**fatos, turno.MARCA_PORTAO: {
-        "destino": "closer", "faltam": ["aposentado", "sequela"]}}))
+        "destino": "closer", "faltam": ["tem_advogado_no_caso", "sequela"]}}))
     assert saida.estado_lead is None
 
 

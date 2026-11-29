@@ -52,9 +52,37 @@ CAMPOS: list[dict[str, Any]] = [
      "exemplo": "https://g.page/r/.../review", "preenche": ["LINK AVALIACAO GOOGLE", "Link de avaliação do Google"]},
     {"chave": "logo", "rotulo": "Logo", "ajuda": "Link da imagem do logo (Biblioteca de mídia ou site)", "exemplo": "https://...",
      "preenche": []},
+    # Opcionais do card de honorários (SM P06): vazios, a linha do card sai (catalogo.VARIAVEIS_OPCIONAIS).
+    {"chave": "honorarios_fase_judicial", "rotulo": "Honorários na fase judicial (opcional)",
+     "ajuda": "Se o escritório cobra diferente quando o caso vai para a Justiça", "exemplo": "",
+     "preenche": ["HONORARIOS FASE JUDICIAL"]},
+    {"chave": "condicao_desistencia", "rotulo": "Condição se o cliente desistir (opcional)",
+     "ajuda": "O que acontece com os honorários se o cliente desistir no meio", "exemplo": "",
+     "preenche": ["CONDICAO DESISTENCIA"]},
+    # Opcionais das regras do atendimento (BPC P20, Autismo P13, BPC P21, BPC Idoso P04): vazios, a linha da regra sai e
+    # vale o texto padrão (catalogo.VARIAVEIS_OPCIONAIS).
+    {"chave": "areas_do_escritorio", "rotulo": "Outras áreas que o escritório atende (opcional)",
+     "ajuda": "Só o que o escritório atende além dos benefícios do INSS (ex.: trabalhista, família)", "exemplo": "",
+     "preenche": ["AREAS DO ESCRITORIO"]},
+    {"chave": "apoio_para_laudo", "rotulo": "Apoio para conseguir laudo (opcional)",
+     "ajuda": "Só se o escritório tem médico, clínica parceira ou ajuda com laudo, do jeito que a IA pode dizer",
+     "exemplo": "", "preenche": ["APOIO PARA LAUDO"]},
+    {"chave": "horario_de_atendimento", "rotulo": "Horário de atendimento (opcional)",
+     "ajuda": "Dias e horários em que a equipe atende", "exemplo": "Segunda a sexta, das 8h às 18h",
+     "preenche": ["HORARIO DE ATENDIMENTO"]},
+    {"chave": "link_consulta_oab", "rotulo": "Link de consulta à OAB (opcional)",
+     "ajuda": "Link do cadastro nacional da OAB para o cliente conferir", "exemplo": "https://cna.oab.org.br/",
+     "preenche": ["LINK CONSULTA OAB"]},
+    {"chave": "dias_pausa_luto", "rotulo": "Dias de pausa do follow-up no luto (opcional)",
+     "ajuda": "Quantos dias o follow-up espera quando o lead conta que perdeu alguém (padrão 7)", "exemplo": "7",
+     "preenche": ["DIAS PAUSA LUTO"]},
 ]
 CHAVES = {c["chave"] for c in CAMPOS}
 MAX_CAMPO = 300
+
+# SM P23 (conversas reais): valor de modelo ou CNPJ com dígito verificador errado não é salvo (o campo volta com o
+# alerta). A conferência é a mesma do turno (app/cerebro/dados_do_escritorio.py).
+from app.cerebro.dados_do_escritorio import cnpj_valido, motivo_do_dado_invalido  # noqa: E402,F401
 
 
 def _obj(valor: Any) -> dict[str, Any]:
@@ -88,6 +116,9 @@ async def salvar_dados(dados: DadosEscritorio, pedido: Request, ctx: Contexto = 
     if desconhecidas:
         raise HTTPException(400, f"Campo desconhecido: {', '.join(sorted(desconhecidas))}.")
     limpos = {k: " ".join(str(v).split())[:MAX_CAMPO] for k, v in dados.valores.items() if v and str(v).strip()}
+    alertas = [{"campo": k, "motivo": motivo} for k, v in limpos.items() if (motivo := motivo_do_dado_invalido(k, v))]
+    for alerta in alertas:
+        limpos.pop(alerta["campo"], None)          # o campo recusado não é salvo (nem chega ao lead)
     if not limpos.get("nome"):
         raise HTTPException(400, "Preencha pelo menos o nome do escritório.")
     repo = _repo(pedido)
@@ -99,7 +130,7 @@ async def salvar_dados(dados: DadosEscritorio, pedido: Request, ctx: Contexto = 
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_escritorios",
                                    id_registro=ctx.escritorio(), acao="alterou", resumo="Dados do escritório atualizados",
                                    antes=antes or None, depois=limpos)
-    return {"campos": CAMPOS, "valores": limpos, "preenchido": True}
+    return {"campos": CAMPOS, "valores": limpos, "preenchido": True, "alertas": alertas}
 
 
 # ------------------------------------------------------------------ etapas do CRM

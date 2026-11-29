@@ -155,6 +155,27 @@ class ErroConfig(ValueError):
     """Erro de uso na configuração do follow-up, com a mensagem pronta para a tela."""
 
 
+# Promessa, urgência falsa e valor na retomada (AA P01, Autismo P26, conversas reais de 01/2026: "garanta seu
+# retroativo", "o dinheiro fica com o governo", "cada dia que passa você perde"). Sem acento e em minúsculas; a primeira
+# que aparecer é a citada no erro. Vale para o texto fixo de passo, o prompt e o por_etapa (ao salvar) e para a
+# mensagem que a IA do follow-up escreve (servico._textos troca pelo texto de reserva).
+TERMOS_PROIBIDOS = ("brecha", "garanti", "menos retroativo", "dinheiro fica com o governo", "prejudicado em silencio",
+                    "cada dia que passa", "perder o que e seu", "perder parte", "provavelmente tem direito",
+                    "retroativo", "vitalicio", "agenda cheia", "liberei", "r$", "%")
+
+
+def termo_proibido(texto: str | None) -> str | None:
+    """O primeiro termo de TERMOS_PROIBIDOS que aparece no texto (sem acento e sem caixa), ou None."""
+    t = _sem_acento(texto or "")
+    return next((termo for termo in TERMOS_PROIBIDOS if termo in t), None)
+
+
+def _sem_termo_proibido(texto: str, onde: str) -> None:
+    if termo := termo_proibido(texto):
+        raise ErroConfig(f"{onde} tem \"{termo}\": a retomada não pode prometer, apressar nem falar de valor "
+                         "(regras da OAB). Tire esse trecho.")
+
+
 def validar(bruto: dict[str, Any], anterior: dict[str, Any] | None = None) -> dict[str, Any]:
     """Limpa a configuração vinda do painel. Erro de uso vira ValueError com mensagem para a tela (em português, também
     para número torto: "abc" no horário, passo que não é objeto...).
@@ -190,12 +211,16 @@ def _validar(bruto: dict[str, Any], anterior: dict[str, Any] | None = None) -> d
         texto = str(p.get("texto") or "").strip()[:1000]
         if modo == "texto" and not texto:
             raise ErroConfig("Passo com texto fixo precisa do texto.")
+        _sem_termo_proibido(texto, "O texto fixo do passo")
         passos.append({"apos_horas": horas, "modo": modo, "instrucao": str(p.get("instrucao") or "").strip()[:1500], "texto": texto})
     if len(passos) > 12:
         raise ErroConfig("No máximo 12 passos de follow-up.")
     horas = [p["apos_horas"] for p in passos]
     if len(set(horas)) != len(horas):
         raise ErroConfig("Dois passos com o mesmo tempo: ajuste a cadência.")
+    _sem_termo_proibido(str(bruto.get("prompt") or ""), "O prompt do follow-up")
+    for etapa, texto in (bruto.get("por_etapa") or {}).items():
+        _sem_termo_proibido(str(texto or ""), f"O follow-up da etapa {etapa}")
     desistir = bruto.get("desistir") or {}
     limites = _limites(bruto["limites"] if "limites" in bruto else (anterior or {}).get("limites"))
     limpo = {
@@ -282,6 +307,14 @@ _PEDIDOS_DE_PARAR = [re.compile(p) for p in (
     r"\b(tira|tire|tirar|remove|remova|remover|exclui|exclua|excluir)\b.{0,25}\b(lista|numero|contato|cadastro|daqui)\b",
     r"\bdescadastr",
     r"\bnao (me )?(incomode|incomodem|perturbe|perturbem)\b",
+    # BPC P18 / Autismo P38 (conversas reais): recusa, engano e "não preciso mais" seguiam recebendo lembrete.
+    r"\bpode cancelar\b",
+    r"^\W*cancel(a|e|ar)\W*$",
+    r"\bnao tenho (mais )?interesse\b",
+    r"\b(apertei|cliquei|mandei) (errado|sem querer)\b",
+    r"\bfoi engano\b",
+    r"\bnao (preciso|precisa|to precisando|estou precisando)( de)? (nada|ajuda|mais)\b",
+    r"entraram no meu whats",
 )]
 
 

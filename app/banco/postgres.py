@@ -928,6 +928,18 @@ class RepositorioPostgres:
         from app.followup import servico
         await servico.cancelar(self._pool, id_lead, motivo)
 
+    async def agentes_ativos_do_escritorio(self, id_escritorio):
+        """Agentes ativos do escritório (id, nome, produto, config): o turno lê a mensagem do anúncio de cada produto."""
+        linhas = await self._pool.fetch(
+            "select id, nome, produto, config from agentesia_agentes where id_escritorio = $1::uuid and situacao = 'ativo'",
+            id_escritorio)
+        return [{"id": str(l["id"]), "nome": l["nome"], "produto": l["produto"], "config": _json(l["config"])}
+                for l in linhas]
+
+    async def adiar_followups(self, id_lead, horas, depois_de) -> None:
+        from app.followup import servico
+        await servico.adiar(self._pool, id_lead, horas, depois_de)
+
     async def eventos_com_aviso(self, id_escritorio) -> set[str]:
         linhas = await self._pool.fetch(
             "select tipo_evento from agentesia_notificacoes where id_escritorio = $1::uuid and habilitada", id_escritorio)

@@ -99,29 +99,40 @@ def textos_da_base(entrada: Any) -> list[str]:
     return [t.texto for t in getattr(busca, "trechos", []) or []]
 
 
-def guarda_de_fonte(entrada: Any, textos: list[str], *fontes: str) -> str | None:
+# No SDR e no Período de Graça o card de honorários não é fonte (SM P06): os números só entram do Closer em diante.
+PAPEIS_SEM_HONORARIOS = ("sdr", "periododegraca")
+
+
+def guarda_de_fonte(entrada: Any, textos: list[str], *fontes: str, etapa: str | None = None) -> str | None:
     """Valor (R$), porcentagem ou prazo da resposta que não está em nada do que o modelo recebeu (sistema, conteúdo,
     base, falas do lead) = fato do escritório inventado. Só com a base ligada. Devolve a orientação para a CORRIJA."""
     if not ativa(getattr(entrada, "conhecimento", None)):
         return None
     # As falas saem das fontes: o que a própria IA disse antes não vira fonte (um valor inventado num turno se
-    # "validaria" nos seguintes) e o que o lead disse só vale como dado dele (ver base.fato_sem_fonte).
+    # "validaria" nos seguintes) e o que o lead disse só vale como dado dele (ver base.fato_sem_fonte). SM P06: as
+    # mensagens originais do lead (as que o modelo da etapa lê) também saem; sem isso o "40%?" do lead, escrito igual
+    # no conteúdo, virava fonte para a IA confirmar "sim, 40%" como honorário.
     historico = [m for m in getattr(entrada, "historico", []) or [] if isinstance(m, dict)]
     novas = [str(t) for t in getattr(entrada, "novas", []) or []]
-    falas = [f"{m.get('autor')}: {m.get('texto')}" for m in historico] + [f"- {t}" for t in novas]
+    originais = [str(t) for t in getattr(entrada, "novas_do_modelo", None) or []]
+    falas = [f"{m.get('autor')}: {m.get('texto')}" for m in historico] + [f"- {t}" for t in novas + originais]
     limpas = []
     for fonte in fontes:
         fonte = str(fonte or "")
         for fala in sorted(falas, key=len, reverse=True):
             fonte = fonte.replace(fala, "")
         limpas.append(fonte)
-    do_escritorio = limpas + textos_da_base(entrada) + [str(getattr(entrada, "honorarios", "") or "")]
+    do_escritorio = limpas + textos_da_base(entrada)
+    if etapa not in PAPEIS_SEM_HONORARIOS:
+        do_escritorio.append(str(getattr(entrada, "honorarios", "") or ""))
     do_escritorio += [str(m.get("texto") or "") for m in historico if m.get("autor") == "atendente"]
-    do_lead = novas + [str(m.get("texto") or "") for m in historico if m.get("autor") not in ("você", "ia", "atendente")]
+    do_lead = novas + originais + [str(m.get("texto") or "") for m in historico
+                                   if m.get("autor") not in ("você", "ia", "atendente")]
     do_lead += [str(v) for v in (getattr(entrada, "fatos", None) or {}).values()]
     inventado = base.fato_sem_fonte(textos, do_escritorio, do_lead)
     if not inventado:
         return None
+    # De acordo com REGRAS_NAO_INVENTAR: nada de "vou confirmar com a equipe" (ninguém é avisado por essa frase).
     return (f"Não invente valor, porcentagem ou prazo ('{inventado}'): isso não está no roteiro, nos DADOS DO ESCRITÓRIO, "
-            "nos honorários, nos FATOS DO SISTEMA nem na BASE DE CONHECIMENTO. Diga que vai confirmar com a equipe e "
-            "preencha base.sem_resposta com a pergunta do lead.")
+            "nos honorários, nos FATOS DO SISTEMA nem na BASE DE CONHECIMENTO. Tire o número e diga que esse detalhe o "
+            "escritório explica certinho, e preencha base.sem_resposta com a pergunta do lead.")

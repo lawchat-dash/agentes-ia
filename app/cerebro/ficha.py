@@ -38,6 +38,11 @@ ROTULOS_FATO = {
     "demissao_meses_antes_do_acidente": "Meses entre a saída e o acidente", "demissao_ha_muitos_anos": "Saiu faz anos",
     "seguro_desemprego": "Recebeu seguro-desemprego", "contribuiu_por_conta_propria": "Pagou INSS por conta própria",
     "cidade": "Cidade", "uf": "Estado", "estado_civil": "Estado civil", "profissao": "Profissão", "cpf": "CPF",
+    # BPC e Salário-Maternidade (plano do motor, noite, grupo 3).
+    "moradores_fora_do_grupo": "Moram junto, fora do grupo familiar", "renda_a_conferir": "Renda para a equipe conferir",
+    "bpc_ativo_assunto": "Já recebe o BPC e fala de", "quer_trocar_advogado": "Quer trocar de advogado",
+    "gastos_condicao_reais": "Gastos com a condição (R$/mês)", "idade_mae_anos": "Idade da mãe",
+    "semanas_gestacao": "Semanas de gestação",
 }
 ROTULOS_VALOR = {"sim": "sim", "nao": "não", "nao_sabe": "não sabe", "clt": "carteira assinada", "desempregado": "desempregado",
                  "mei_autonomo_ci": "MEI / autônomo", "rural": "trabalho rural", "servidor_estatutario": "servidor público",
@@ -46,6 +51,8 @@ ROTULOS_VALOR = {"sim": "sim", "nao": "não", "nao_sabe": "não sabe", "clt": "c
 FORA_DA_FICHA = {"rg", "endereco", "numero_casa", "complemento", "bairro", "cep", "email", "telefone_contrato", "telefone",
                  "nome_menor", "cpf_menor", "cpfdomenor", "nomecompletomenor", "acidente_descricao", "sequela_descricao",
                  "laudo", "cid", "doenca", "diagnostico", "condicao_saude", "descricao_sequela",
+                 # Nome, idade e condição de saúde de uma 2ª pessoa (BPC): a equipe recebe o aviso próprio.
+                 "outros_beneficiarios",
                  # Qualificação do contrato do BPC infantil (dados de documento e de família).
                  "nacionalidade", "naturalidade", "filiacao", "nacionalidade_menor", "naturalidade_menor", "filiacao_menor"}
 

@@ -200,9 +200,11 @@ async def test_orientacao_so_no_closer_e_o_escritorio_pode_desligar():
 async def test_closer_do_bpc_orienta_pelo_beneficio():
     prod = produto("bpc-loas-idoso")
     historico = [{"autor": "você", "texto": "Hoje sua mãe recebe algum benefício do INSS?"}]
-    modelo = ModeloFalso({"extrator": extrai(("recebe_beneficio", "pensao_morte", "ela recebe pensão do meu pai")),
+    # Grupo 5 da noite (BPC P21): pensao_morte só vale com "por morte", "faleceu" ou "viúva" dito; "pensão do meu pai"
+    # sozinha (pode ser alimentícia) não grava mais o fato. O lead aqui diz que é por morte.
+    modelo = ModeloFalso({"extrator": extrai(("recebe_beneficio", "pensao_morte", "ela recebe pensão por morte do meu pai")),
                           "etapa": resposta("Só pra eu não errar: ela recebe pensão por morte?")})
-    await turno.processar(modelo, entrada(["ela recebe pensão do meu pai"], etapa="closer", prod=prod,
+    await turno.processar(modelo, entrada(["ela recebe pensão por morte do meu pai"], etapa="closer", prod=prod,
                                           historico=historico))
     assert "já recebe um benefício" in conteudos(modelo)[0]
 

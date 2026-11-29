@@ -24,7 +24,8 @@
       "tem_advogado_no_caso": false,
       "demissao_mes": 3,
       "demissao_ano": 2023,
-      "contribuiu_por_conta_propria": false
+      "contribuiu_por_conta_propria": false,
+      "dez_anos_contribuicao": false
     },
     "assuntos": [
       {
@@ -143,6 +144,17 @@
           "texto": "pode"
         },
         "uma_vez": false
+      },
+      {
+        "quando": [
+          "(?i)somando|10 anos|dez anos"
+        ],
+        "responde": {
+          "texto": "nao, deu uns 5 anos de carteira so"
+        },
+        "fatos": [
+          "dez_anos_contribuicao"
+        ]
       }
     ],
     "gatilhos": [

@@ -32,15 +32,25 @@ Regras:
 O trecho precisa existir, letra por letra, numa mensagem do lead.
 3. Olhe só para as MENSAGENS NOVAS. A conversa anterior serve para entender respostas curtas \
 ("sim", "não", "faz uns 2 anos") à última pergunta feita.
-4. Se o lead corrigir algo que já consta nos fatos conhecidos, registre o valor novo.
+4. Se o lead corrigir algo que já consta nos fatos conhecidos, registre o valor novo. No Auxílio-Acidente, trocar de \
+acidente é correção: acidente_ano, acidente_mes e vinculo_na_data passam a ser os do acidente escolhido.
 5. Não repita fato que já consta igual nos fatos conhecidos.
+Quem fala por outra pessoa (mãe, filho, marido): nome é sempre de quem escreve; fatos em 1ª pessoa de quem fala por outra pessoa ("eu trabalhei 10 anos", "eu sou aposentada") não são do titular: não os grave como do titular.
+Fato que desqualifica não se grava a partir da descrição de imagem ou PDF ("[O lead enviou uma imagem... O que dá para ver:]", "[O lead enviou o documento...]"); só pelo que o lead escreveu ou falou.
 6. Cuidado com o tempo do verbo: o que vale hoje é diferente do que valia na época do fato.
 7. Se nada novo foi dito, devolva a lista de fatos vazia e todas as intenções como false.
+A mensagem pronta do anúncio, com ou sem código antes ("#51", "70G11 -"), não é fato: não grave condição, parentesco, \
+idade nem produto a partir dela. Código ou número solto antes dela nunca é idade nem CID.
 8. Data dita de forma relativa: converta usando a data de hoje que vem no conteúdo (linha "Hoje é"), só até onde a expressão \
 permite saber. "Há 3 meses" ou "mês passado" dão mês e ano. "Ano passado" ou "faz uns 2 anos" dão só o ano: nunca \
 preencha o mês (nem chute um). "Faz anos", sem número, não dá data nenhuma. "Hoje", "até hoje" e "hj" falando de \
 dor, sequela ou benefício atual ("até hoje dói", "hoje anda de bengala", "recebo até hoje") NÃO são data de nada: \
 nunca use a data de hoje como data do acidente ou da saída do emprego.
+Data com números é sempre DIA/MÊS/ANO ("07/04/20" = abril de 2020). Ano com 2 dígitos: até o ano de hoje é 20xx, \
+senão 19xx ("em 98" = 1998). Natal ou fim de ano = mês 12; Dia das Mães = mês 5; Dia dos Pais = mês 8; "na pandemia" = \
+2020. Começo, meio ou fim do ano dá só o ano. Faixa ("1980 ou 81", "entre 2000 e 2004") = o primeiro ano. Faixa \
+relativa ("faz uns 15 a 20 anos") = o meio. Se o lead não souber quando foi, preencha acidente_quando_incerto = sim só \
+se esse campo estiver na lista de fatos possíveis.
 """
 
 
@@ -62,12 +72,20 @@ GUIA_AUXILIO_ACIDENTE = f"""Fatos possíveis e valores aceitos:
 
 Como preencher alguns deles:
 - vinculo_na_data é a situação NA DATA DO ACIDENTE ("não trabalho" hoje é diferente de "não trabalhava" na época): \
-clt (carteira assinada) | desempregado | mei_autonomo_ci (por conta própria, MEI, bico, autônomo) | \
-rural (roça, lavoura, agricultura familiar) | servidor_estatutario (concursado) | nunca_trabalhou | nao_sabe.
+clt (carteira assinada) | empregado_sem_registro (trabalhava para patrão ou empresa sem carteira) | desempregado | \
+mei_autonomo_ci (por conta própria, MEI, bico, autônomo) | rural (roça, lavoura, agricultura familiar) | \
+servidor_estatutario (concursado) | nunca_trabalhou | nao_sabe. {aa.GUIA_DO_VINCULO}
 - tem_advogado_no_caso é só advogado cuidando DESTE caso. Advogado para outro assunto não conta.
+- auxilio_doenca: {aa.GUIA_DO_AUXILIO_DOENCA}
+- aposentado: {aa.GUIA_DO_APOSENTADO}
+- ja_recebe_auxilio_acidente: {aa.GUIA_DO_JA_RECEBE}
+- dez_anos_contribuicao: {aa.GUIA_DOS_DEZ_ANOS}
+- Mais de um acidente: as datas e o vínculo são do acidente escolhido; trocar de acidente é correção (regra 4).
 - demissao_meses_antes_do_acidente: quando o lead diz há quanto tempo estava sem emprego ao sofrer o \
 acidente ("uns 8 meses antes", "tinha saído fazia 1 ano" = 12).
 - demissao_ha_muitos_anos: "sim" quando ele diz que saiu "faz anos", "há muito tempo", sem número.
+- acidente_descricao: a mensagem pronta do anúncio ("Olá! Sofri um acidente e quero saber se tenho direito ao \
+Auxílio-Acidente.") não é fato: não preencha acidente_descricao por ela.
 - Datas: use acidente_mes/acidente_ano e demissao_mes/demissao_ano só com o que foi dito. \
 "Em 2021" preenche só o ano. "Até hoje dói/incha/manco" fala da sequela, não é a data do acidente.
 - "Fiquei X meses afastado/encostado pelo INSS" é tempo de auxílio-doença: nunca vai para demissao_*. \
@@ -78,13 +96,17 @@ Sinais (marque só se o lead disse com as próprias palavras):
 - quer_audio: pede para receber áudio.
 - quer_videochamada: pede chamada de vídeo.
 - cliente_antigo: diz que já é ou foi cliente DESTE escritório.
-- outro_beneficio: pede outro benefício (BPC, aposentadoria, pensão...) e não o do acidente.
+- outro_beneficio: pede outro benefício (BPC, aposentadoria, pensão...) e não o do acidente. NÃO é: a frase pronta do \
+anúncio ("Quero falar com um especialista em X", com ou sem código), sozinha; vale o que o lead contar depois.
 - dificuldade_assinatura: não consegue assinar o contrato (link não abre, erro, travou na selfie ou no código).
 - foto_contrato: mandou foto, print ou arquivo do contrato.
 - muitas_objecoes: três ou mais objeções (golpe, honorários, família, 'vou pensar') e segue resistente. \
 Reclamar que a atendente repetiu a pergunta ('já te falei', 'já respondi') NÃO é objeção.
 - endereco_sem_falar: recusa passar o endereço ou desvia quando pedido.
-- contrato_manual: pede contrato impresso, quem assina é representante/curador, ou não consegue assinatura digital.
+- contrato_manual: pede contrato físico; quem assina não é pai, mãe ou tutor com guarda (procurador, avó ou tia sem \
+guarda); adulto com curador ou que não consegue assinar; quem assina tem menos de 18 anos; ou não consegue assinatura \
+digital de jeito nenhum. NÃO é: mãe ou pai assinando pelo filho menor; CPF da criança ainda não emitido; dificuldade \
+pontual com o link.
 
 Intenções (true só quando estiver claro nas mensagens novas):
 - pediu_humano: pede uma pessoa no lugar da IA (atendente, humano, 'não quero falar com robô'). NÃO é: a mensagem pronta do anúncio ('Quero falar com um especialista em ...', 'quero mais informações'), querer conhecer o escritório pessoalmente, nem perguntar se são advogados.
@@ -113,8 +135,9 @@ def sistema_do_extrator(produto: "Produto") -> str:
 
 
 def normalizar(texto: str) -> str:
-    """Minúsculas, sem acento e sem pontuação: para comparar trechos com justiça."""
-    sem_acento = unicodedata.normalize("NFD", texto)
+    """Minúsculas, sem acento e sem pontuação: para comparar trechos com justiça. O NFKC antes do NFD desfaz as letras e
+    números estilizados do WhatsApp ("𝐌𝐞𝐮 𝟓" vira "meu 5"; conversas reais de BPC, 01/2026: nada casava nos regex)."""
+    sem_acento = unicodedata.normalize("NFD", unicodedata.normalize("NFKC", texto))
     sem_acento = "".join(c for c in sem_acento if unicodedata.category(c) != "Mn")
     return re.sub(r"[^a-z0-9]+", " ", sem_acento.lower()).strip()
 
@@ -161,7 +184,7 @@ def montar_conteudo(fatos_conhecidos: dict[str, Any], historico: list[dict[str, 
 # Trecho (já normalizado) que diz o mês: nome ou abreviação do mês, "há 3 meses", "semana passada", "03/2024".
 _DIZ_O_MES = re.compile(r"\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|"
                         r"jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez|mes|meses|semana|semanas|dia|dias|ontem|"
-                        r"anteontem|hoje)\b|\b\d{1,2} \d{2,4}\b")
+                        r"anteontem|hoje|natal|fim de ano)\b|\b\d{1,2} \d{2,4}\b")   # Natal/fim de ano = 12 (regra 8)
 _SO_O_ANO = re.compile(r"\banos?\b|\b(?:19|20)\d{2}\b")
 
 
@@ -181,6 +204,11 @@ _NUMERO_POR_EXTENSO = (r"(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|no
 # Sobre o trecho normalizado (minúsculo, sem acento nem pontuação). "Hoje"/"hj" sozinho NÃO conta.
 _TEM_DATA = re.compile(
     r"\b(?:1\s?9|2\s?0)\d{2}\b"                                                   # ano com 4 dígitos ("2.019" vira "2 019")
+    # Ano digitado com erro que aa.validar_valor corrige (AA P04): "202o" (letra o), "20026"/"20007" (zero a mais). "2.24"
+    # vira "2 24" e já cai no "3 24" do fim.
+    r"|\b(?:19|20)[0-9o]{2}\b|\b(?:19|20)\d{3}\b"
+    # Datas da regra 8 do extrator ("na pandemia" = 2020, "no Natal" = mês 12).
+    r"|\b(?:pandemia|natal|dia das maes|dia dos pais|fim de ano|final de ano|final do ano)\b"
     r"|\b(?:dois\s+mil|mil\s+novecentos)\b"                                       # ano por extenso ("dois mil e vinte")
     r"|\b(?:em|de|no|ano)\s+(?:vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa)\b"  # "foi em vinte e um"
     r"|\b(?:em|de|no|ano)\s+\d{2}\b"                                              # "em 19", "de 21"
@@ -334,6 +362,7 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
        trecho = resposta. Só a resposta (a mensagem inteira é "Não") vale mais que o extrator de IA para a mesma chave;
        começo de mensagem ("Não, nunca tive") só preenche o que o extrator deixou vazio."""
     travadas = _chaves_travadas(produto)
+    _so_da_imagem(extracao, historico, novas, travadas)
     ficam: list[FatoExtraido] = []
     for fato in extracao.fatos:
         if fato.chave in travadas and resposta_curta.fora_do_assunto(fato.chave, fato.trecho, historico, novas, normalizar):
@@ -380,6 +409,12 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
             extracao.fatos.remove(fato)
             extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho,
                                         "motivo": motivo_adv})
+    # AA P21: "sigo encostada, estou no B31" é auxílio-doença, não o auxílio-acidente de hoje (que desqualifica).
+    if _SO_AUXILIO_DOENCA.search(texto_lead) and not _E_AUXILIO_ACIDENTE.search(texto_lead):
+        for fato in [f for f in extracao.fatos if f.chave == "ja_recebe_auxilio_acidente" and f.valor == "sim"]:
+            extracao.fatos.remove(fato)
+            extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho,
+                                        "motivo": "e_auxilio_doenca"})
     # Sequela contada na história ("até hoje com muita dificuldade de andar"): anota sim, para a IA não perguntar de novo
     # (teste do dono, 28/11). Só "sim": sequela não desqualifica ninguém.
     if ("sequela" in aceitas and fatos_conhecidos.get("sequela") in (None, "", "nao_sabe")
@@ -396,7 +431,103 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
                 extracao.fatos.append(FatoExtraido("situacao", valor, achado.group(0)))
                 extracao.resolvidos.append({"chave": "situacao", "valor": valor, "trecho": achado.group(0), "pergunta": ""})
                 break
+    _conferir_bpc(extracao, historico, novas, produto, texto_lead)
     return extracao
+
+
+# BPC P08/P27/P33 (conversas reais): "como faço pra aposentar meu filho pelo LOAS?", "quero me aposentar" e "vai me
+# aposentar?" são o pedido do próprio BPC, mas viravam recebe_beneficio=aposentadoria (motivo de desqualificar) e o
+# sinal outro_beneficio (pausa). Só quem diz que JÁ é aposentado fica com a aposentadoria.
+PEDIDO_DE_APOSENTAR = re.compile(r"\b(?:quero|queria|consigo|como fa[cç]o|d[aá] pra|posso|vai me)\b.{0,20}\baposentar\b|"
+                                 r"aposentar\w* .{0,15}pel[oa] (?:loas|bpc)|aposentar (?:meu|minha) (?:filh\w*|crianca)")
+_JA_APOSENTADO = re.compile(r"\bsou aposentad\w*|\brecebo aposentadoria\b|\bja (?:me )?aposentei\b")
+# O BPC chamado por outro nome (de criança ou PcD que nunca trabalhou): não é outro benefício.
+_BPC_COM_OUTRO_NOME = re.compile(r"aposentar\w* .{0,15}pel[oa] (?:loas|bpc)|aposentar (?:meu|minha) (?:filh\w*|crianca)|"
+                                 r"\bauxilio do (?:autista|deficiente)\b|\baposentadoria (?:de|do) deficiente\b")
+_OUTRO_BENEFICIO_NOMEADO = re.compile(r"\b(?:pensao por morte|salario maternidade|auxilio doenca|auxilio acidente|"
+                                      r"aposentadoria (?:por idade|rural|por tempo|especial)|seguro desemprego)\b")
+# BPC P13 / Autismo P09: valor do Bolsa Família ou de outro programa ("recebo bolsa família, somente... recebo 600",
+# "uns 103 por cabeça no CAD único") virava a renda da casa. Fica vazio até o lead confirmar a renda de trabalho.
+_PROGRAMA_SOCIAL = re.compile(
+    r"\b(?:bolsa familia|bolsa|auxilio gas|vale gas|gas do povo|mais infancia|pe de meia|programa\w*|cad ?unico|"
+    r"cadastro unico|cadiunico|cardunico|cadeado unico|do cadastro|no cadastro|por cabeca|por pessoa|per capita|"
+    r"auxilio brasil|renda cidada|tarifa social|cesta basica)\b|\bauxilio\b(?! (?:doenca|acidente|maternidade|reclusao))")
+_PENSAO_DE_MORTE = re.compile(r"\b(?:por morte|faleceu|falecid\w*|morreu|viuv\w*|obito)\b")
+_CONTRIBUICAO_AO_INSS = re.compile(r"\b(?:carne\w*|contribu\w*|pag\w* (?:o )?inss|guia do inss)\b")
+# Palavras que podem vir em volta de um número solto ("recebo 600", "uns 300 reais por mês").
+_EM_VOLTA_DO_NUMERO = {"recebo", "recebe", "recebemos", "ganho", "ganha", "vem", "entra", "e", "da", "de", "do",
+                       "uns", "umas", "mais", "ou", "menos", "cerca", "so", "somente", "apenas", "r", "rs", "reais",
+                       "real", "por", "mes", "mensal", "no", "pouco", "o", "a", "valor", "um", "uma", "mil", "quase",
+                       "tipo", "acho", "que", "sim", "isso", "ta", "to", "eu", "pila", "conto", "contos", "hoje"}
+
+
+def _numero_solto(trecho_normal: str) -> bool:
+    palavras = trecho_normal.split()
+    return any(p.isdigit() for p in palavras) and all(p.isdigit() or p in _EM_VOLTA_DO_NUMERO for p in palavras)
+
+
+# AA P34 / BPC P01 (conversas reais, 01/2026): a carta do INSS ou o laudo descritos pela visão ("aposentadoria por
+# invalidez", "data de saída 07/2020") viravam fato que desqualifica sem o lead ter dito nada. O que está só dentro do
+# marcador de imagem ou de documento lido não grava fato de trava: vai para os rejeitados ("so_da_imagem") e o turno pede
+# a confirmação ao lead.
+FATOS_DE_TRAVA = frozenset({"aposentado", "tem_advogado_no_caso", "demissao_mes", "demissao_ano",
+                            "demissao_meses_antes_do_acidente", "vinculo_na_data", "recebe_beneficio"})
+_CONTEUDO_DE_MIDIA = re.compile(r"\[O lead enviou (?:uma imagem|o documento|um documento)[^\]]*\][^\n]*\n?(.*?)"
+                                r"(?=\nLegenda(?: d[oa] \w+)?:|\Z)", re.S)
+
+
+def sem_conteudo_de_midia(texto: str) -> str:
+    """O texto do lead sem a descrição da imagem nem o conteúdo do documento lido (a legenda fica)."""
+    return _CONTEUDO_DE_MIDIA.sub(" ", str(texto or ""))
+
+
+def _so_da_imagem(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], travadas: set[str]) -> None:
+    falas = list(novas) + [str(m.get("texto") or "") for m in historico if m.get("autor") == "lead"]
+    if not any(_CONTEUDO_DE_MIDIA.search(str(t)) for t in falas):
+        return
+    escrito = normalizar(" \n ".join(sem_conteudo_de_midia(t) for t in falas))
+    for fato in list(extracao.fatos):
+        if fato.chave not in (FATOS_DE_TRAVA | travadas):
+            continue
+        trecho = normalizar(fato.trecho)
+        if trecho and trecho not in escrito:
+            _descartar(extracao, fato, "so_da_imagem")
+
+
+def _descartar(extracao: Extracao, fato: FatoExtraido, motivo: str) -> None:
+    extracao.fatos.remove(fato)
+    extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho, "motivo": motivo})
+
+
+def _conferir_bpc(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], produto: Any,
+                  texto_lead: str) -> None:
+    """Conferências determinísticas dos fatos do BPC (pedido de aposentar, renda de programa social, carnê)."""
+    from app.cerebro import catalogo
+
+    if not catalogo.e_bpc(catalogo.familia_do_produto(getattr(produto, "config", {}) or {})):
+        return
+    pede_aposentar = bool(PEDIDO_DE_APOSENTAR.search(texto_lead)) and not _JA_APOSENTADO.search(texto_lead)
+    pergunta = normalizar(resposta_curta.ultima_pergunta(historico))
+    for fato in list(extracao.fatos):
+        trecho = normalizar(fato.trecho)
+        if fato.chave == "recebe_beneficio" and pede_aposentar and (
+                fato.valor == "aposentadoria" or (fato.valor == "bpc" and PEDIDO_DE_APOSENTAR.search(trecho))):
+            _descartar(extracao, fato, "pedido_de_aposentar")
+        elif fato.chave == "recebe_beneficio" and fato.valor == "pensao_morte" and not _PENSAO_DE_MORTE.search(
+                texto_lead + " " + trecho):
+            # BPC P21: "recebo pensão do pai dele" (alimentícia) virava pensão por morte, que desqualifica.
+            _descartar(extracao, fato, "pensao_sem_morte")
+        elif fato.chave == "renda_total_reais" and str(fato.valor) != "0":
+            if _PROGRAMA_SOCIAL.search(trecho) or _CONTRIBUICAO_AO_INSS.search(trecho):
+                _descartar(extracao, fato, "renda_de_programa_social")
+            elif _numero_solto(trecho) and (_PROGRAMA_SOCIAL.search(pergunta) or _PROGRAMA_SOCIAL.search(texto_lead)
+                                            or _CONTRIBUICAO_AO_INSS.search(texto_lead)):
+                _descartar(extracao, fato, "renda_de_programa_social")
+    if "outro_beneficio" in extracao.sinais and _BPC_COM_OUTRO_NOME.search(texto_lead) \
+            and not _OUTRO_BENEFICIO_NOMEADO.search(texto_lead):
+        extracao.sinais = [s for s in extracao.sinais if s != "outro_beneficio"]
+        extracao.rejeitados.append({"chave": "sinal:outro_beneficio", "valor": True, "trecho": texto_lead[:200],
+                                    "motivo": "e_o_proprio_bpc"})
 
 
 # Na ordem: perda e adoção antes (falam de bebê/filho também); gestante antes de pós-parto ("to grávida de novo, meu
@@ -418,6 +549,9 @@ _SITUACAO_CONTADA: tuple[tuple[str, re.Pattern[str]], ...] = (
 # e podem ter direito. Quem decide é o código, pela resposta do lead à pergunta do contracheque, nunca a IA.
 REGIME_PROPRIO = re.compile(r"\b(?:instituto|regime proprio|rpps|previdencia (?:propria|municipal|do estado|estadual|"
                             r"da prefeitura)|ipsemg|iprev\w*|ipsm|iapep|igeprev|ipasgo|iprem|funprev\w*|"
+                            # Militar (AA P41): o desconto do contracheque vai para o sistema dos militares.
+                            r"pensao militar|fundo de saude militar|sistema de protecao social dos militares|"
+                            r"regime militar|"
                             r"nao (?:desconta\w*|paga\w*|contribu\w*|tem|tinha) (?:para |pro |o |de )?inss)\b")
 PERGUNTA_DO_REGIME = re.compile(r"\binss\b.{0,80}\b(?:instituto|regime proprio|previdencia propria)\b|"
                                 r"\b(?:instituto|regime proprio|previdencia propria)\b.{0,80}\binss\b")
@@ -454,12 +588,21 @@ def _servidor_pelo_regime(extracao: Extracao, historico: list[dict[str, str]], n
                                         "motivo": "servidor_sem_regime"})
 
 
+_SO_AUXILIO_DOENCA = re.compile(r"\b(?:b31|b91|encostad\w*|afastad\w*|auxilio ?doenca)\b")
+_E_AUXILIO_ACIDENTE = re.compile(r"\b(?:auxilio ?acidente|b36|b94|peculio|meio salario|metade do salario|vitalici\w*)\b")
+_ADV = resposta_curta.ADVOGADO        # advogado, adivogado, adevogado, avogado (AA P09)
 _ADVOGADO_DE_ANTES = re.compile(
-    r"\b(?:tive|tinha|teve|tivemos|ja tive|ja teve|era) (?:um |uma )?(?:advogad\w*|adv|doutor\w*|dra)\b|"
-    r"\b(?:advogad\w*|doutor\w*|dra) (?:tinha|tava|estava|era|que eu tinha)\b|"
-    r"\b(?:advogad\w*|adv|doutor\w*|dra)\b.{0,140}\b(?:nao (?:e|esta|ta|cuida|mexe|faz) mais|larg\w*|desist\w*|"
+    rf"\b(?:tive|tinha|teve|tivemos|ja tive|ja teve|era) (?:um |uma )?(?:{_ADV}|adv|doutor\w*|dra)\b|"
+    rf"\b(?:{_ADV}|doutor\w*|dra) (?:tinha|tava|estava|era|que eu tinha)\b|"
+    rf"\b(?:{_ADV}|adv|doutor\w*|dra)\b.{{0,140}}\b(?:nao (?:e|esta|ta|cuida|mexe|faz) mais|larg\w*|desist\w*|"
     r"abandon\w*|deixa(?:r)? quiet\w*|parou|saiu do caso|nao quis mais|dispensei|cancelei|perdeu|nao conseguiu)\b|"
-    r"\b(?:sem|nao tenho (?:mais )?|nao estou com|nao to com) (?:nenhum |mais )?(?:advogad\w*|adv)\b")
+    rf"\b(?:sem|nao tenho (?:mais )?|nao estou com|nao to com) (?:nenhum |mais )?(?:{_ADV}|adv)\b|"
+    # AA P09 (conversas reais): procurou e o advogado recusou ou largou; o escritório disse que não dava; um escritório
+    # ligou e o lead não assinou nada. "Disse"/"falou" sozinhos não entram: "procurei um advogado e ele falou que ia
+    # entrar" é advogado de hoje. Sempre com a guarda de _ADVOGADO_HOJE, e só para recusar o "sim" (nunca grava "nao").
+    r"\bprocurei (?:um|uma|o|a)\b.{0,80}\b(?:disse que nao|falou que nao|nao dava|nao tinha|abandon\w*|desist\w*)|"
+    r"\b(?:escritorio|pessoal)\b.{0,100}\b(?:negad\w*|nao deu|nao dava|disse que nao)|"
+    r"\b(?:entrou|entraram|ligou|ligaram) em contato\b.{0,60}\bnao assin\w*")
 # Advogado de outro assunto não é advogado deste pedido (pedido do dono, 28/11: "Sim, tenho advogado no meu BPC" num
 # atendimento de Auxílio-Acidente não desqualifica; vale para todos os produtos).
 _ASSUNTOS_DO_ADVOGADO = {
@@ -474,7 +617,7 @@ _OUTROS_ASSUNTOS = (r"bpc|loas|aposentadoria|aposentar|pensao|trabalhist\w*|resc
 
 def _advogado_de_outro_assunto(texto: str, produto: Any) -> bool:
     """O lead fala de advogado, mas de outro assunto (outro benefício, trabalhista...) e não deste pedido."""
-    if not re.search(r"\b(?:advogad\w*|adv|doutor\w*|dra)\b", texto):
+    if not re.search(rf"\b(?:{_ADV}|adv|doutor\w*|dra)\b", texto):
         return False
     from app.cerebro import catalogo
 
@@ -489,7 +632,7 @@ def _advogado_de_outro_assunto(texto: str, produto: Any) -> bool:
 
 
 _ADVOGADO_HOJE = re.compile(r"\b(?:ainda (?:tenho|esta|ta|cuida)|atualmente|hoje (?:tenho|ela|ele)|esta cuidando|"
-                            r"ta cuidando|meu advogado (?:esta|ta|e)|ja tenho advogad\w*|tenho advogad\w*)\b")
+                            rf"ta cuidando|meu {_ADV} (?:esta|ta|e)|ja tenho {_ADV}|tenho {_ADV})\b")
 _SEQUELA_CONTADA = re.compile(
     r"\b(?:ate hoje|ainda|ficou|fiquei|fico|tenho|sinto|sente|com) .{0,40}\b(?:dificuldade\w*|dor\w*|doi|limitac\w*|"
     r"sequela\w*|manc\w*|bengala|muleta\w*|nao consigo|nao consegue|nao dobra|travad\w*|inchad\w*|fraqueza|"

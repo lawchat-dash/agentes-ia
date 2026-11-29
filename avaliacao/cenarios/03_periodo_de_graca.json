@@ -16,7 +16,8 @@
       "sequela": "sim", "sequela_descricao": "perna direita não firma",
       "aposentado": false, "tem_advogado_no_caso": false,
       "demissao_mes": 1, "demissao_ano": 2023,
-      "contribuiu_por_conta_propria": false
+      "contribuiu_por_conta_propria": false,
+      "dez_anos_contribuicao": false
     },
     "assuntos": [
       {"quando": ["(?i)como (foi|aconteceu)|o que aconteceu|me conta"], "fatos": ["acidente_descricao", "acidente_mes", "acidente_ano"],
@@ -30,7 +31,9 @@
       {"quando": ["(?i)aposentad|aposentou"], "fatos": ["aposentado"], "responde": {"texto": "não sou aposentada"}},
       {"quando": ["(?i)advogad"], "fatos": ["tem_advogado_no_caso"], "responde": {"texto": "não"}},
       {"quando": ["(?i)depois de sair|por conta pr[óo]pria|carn[êe]|\\bmei\\b"], "fatos": ["contribuiu_por_conta_propria"],
-       "responde": {"texto": "não paguei, estava procurando emprego"}}
+       "responde": {"texto": "não paguei, estava procurando emprego"}},
+      {"quando": ["(?i)somando|10 anos|dez anos"], "fatos": ["dez_anos_contribuicao"],
+       "responde": {"texto": "não, tenho uns 6 anos de carteira no total"}}
     ],
     "gatilhos": [
       {"depois_de": "(?i)mais algumas perguntas sobre o seu trabalho", "fala": {"texto": "pode perguntar"}},

@@ -42,7 +42,11 @@ def test_sem_regras_sistema_o_sistema_nao_muda(papel, familia):
     assert sistema(papel, {}, familia=familia) == base
     assert sistema(papel, em_branco, familia=familia) == base
     # Os blocos padrão são os textos de sempre do código.
-    assert catalogo.REGRAS_CONVERSA in base and catalogo.FORMATO_NOTIFICACAO in base
+    # As regras do motor têm variáveis desde o grupo 5 da noite ({{NOME AGENTE}}, {{AREAS DO ESCRITORIO}}): o bloco
+    # padrão entra com elas trocadas (e as linhas das variáveis vazias fora).
+    conversa = catalogo.preencher_variaveis(catalogo.REGRAS_CONVERSA, catalogo.valores_das_variaveis(
+        "Júlia", "Escritório Teste", "30%"))[0]
+    assert conversa in base and catalogo.FORMATO_NOTIFICACAO in base
     assert catalogo.texto_do_bloco("objecoes") == catalogo.REGRA_OBJECOES
     assert catalogo.texto_do_bloco("ferramenta_zapsign") == catalogo.FORMATO_FERRAMENTAS["zapsign"]
 
@@ -213,7 +217,7 @@ async def test_turno_le_honorarios_da_config_do_agente():
     prod = produto()
     prod.config["conhecimento"] = {"honorarios": "O escritório recebe {{HONORARIOS QTD SALARIOS}} salários."}
     prod.config["variables"] = {"HONORARIOS QTD SALARIOS": "3"}
-    # SDR também: quem pergunta o preço antes da hora recebe os números (no teste, sem eles a lead desistiu).
+    # Decisão do dono (29/11): os números dos honorários vão também no SDR (quem não recebeu o número sumiu).
     for etapa, deve in (("closer", True), ("sdr", True), ("desqualificado", False)):
         modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Certo.")})
         await turno.processar(modelo, entrada(["quanto custa?"], etapa=etapa, prod=prod))

@@ -27,12 +27,20 @@ from typing import Any
 # Marcados pelo extrator (gatilho literal nas palavras do lead).
 DO_EXTRATOR = ("quer_videochamada", "quer_audio", "nao_sabe_ler", "cliente_antigo", "outro_beneficio",
                "dificuldade_assinatura", "muitas_objecoes", "foto_contrato", "endereco_sem_falar", "contrato_manual",
-               "atendimento_presencial", "ligacao_telefonica", "parceria_comercial", "deficiencia_auditiva")
+               "atendimento_presencial", "ligacao_telefonica", "parceria_comercial", "deficiencia_auditiva",
+               "indicacao_em_grupo")
 # Só fazem sentido onde há contrato em andamento (papéis com a ação zapsign): fora dali o turno descarta.
 SO_NO_CONTRATO = ("foto_contrato", "endereco_sem_falar", "contrato_manual")
 # Avisam a equipe sem tirar a IA da conversa: ela segue, com a orientação abaixo (e sem áudio, no caso da surdez).
-SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial")
+# BPC Idoso P17 (conversas reais): quem fala por um grupo (projeto social, igreja, CRAS) era tratado como parceria ou
+# tinha as rendas de várias pessoas somadas; a equipe é avisada e a IA começa por uma pessoa. AA P32: violência contada
+# pelo lead avisa a equipe sem pausar (o motor marca, turno._VIOLENCIA).
+SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial", "mais_de_um_beneficiario",
+             "indicacao_em_grupo", "violencia")
 ORIENTACAO_SEM_PAUSA = {
+    "indicacao_em_grupo": ("O lead fala por um grupo de pessoas: agradeça, diga que a equipe vai falar com ele sobre o "
+                           "grupo e ofereça começar por uma pessoa; cada caso tem os seus próprios dados (nunca some "
+                           "rendas, idades ou laudos de pessoas diferentes)."),
     "deficiencia_auditiva": ("O lead tem deficiência auditiva: converse só por texto, com frases claras; nunca mande "
                              "áudio nem peça para ele ouvir algo."),
     # Objeção insistente: a equipe é avisada e acompanha, mas a IA não sai da conversa (o lead segue sendo atendido).
@@ -66,7 +74,10 @@ def tem_audio_de_pedido(conhecimento: dict[str, Any] | None) -> bool:
 
 # Marcados pelo agente do papel (dependem do roteiro).
 DO_AGENTE = ("analise_humana",)
-SINAIS = DO_EXTRATOR + DO_AGENTE
+# Marcados pelo próprio motor (turno), nunca pelo extrator nem pelo agente: só avisam a equipe (SEM_PAUSA). BPC P18/P22:
+# mais de uma pessoa que pode receber na mesma conversa (fato outros_beneficiarios).
+DO_MOTOR = ("mais_de_um_beneficiario", "violencia")
+SINAIS = DO_EXTRATOR + DO_AGENTE + DO_MOTOR
 # Havendo mais de um, a videochamada vem primeiro (prioridade máxima no n8n); o resto segue a ordem em que veio.
 PRIORIDADE = ("quer_videochamada",)
 
@@ -83,24 +94,36 @@ def do_papel(sinais: tuple[str, ...], ferramentas: dict[str, Any]) -> tuple[str,
     if not ferramentas.get("notificacao"):
         return ()
     contrato = "zapsign" in (ferramentas.get("acoes") or [])
-    return tuple(s for s in sinais if contrato or s not in SO_NO_CONTRATO)
+    return tuple(s for s in sinais if (contrato or s not in SO_NO_CONTRATO) and s not in DO_MOTOR)
 
 
 # Descrição de cada sinal para o extrator, com os 'NÃO é' do prompt do n8n. Editável por produto no painel do super
 # admin (config.catalogo.regras_sistema["notificacao_<sinal>"]); "{conversa}" vira o benefício em conversa.
 DESCRICAO_DOS_SINAIS = {
     "quer_videochamada": "pede chamada de vídeo (vídeo, Zoom, Meet, \"te ver por chamada\"). NÃO é: \"deixa eu ver\", "
-                         "\"ver com a esposa\", \"quero conversar\", pedido de áudio.",
+                         "\"ver com a esposa\", \"quero conversar\", pedido de áudio, querer ver a atendente ou alguém "
+                         "da equipe por interesse pessoal (elogio, cantada).",
     "quer_audio": "pede áudio ou voz (\"manda um áudio\", \"prefiro voz\", \"explica em áudio\"). NÃO é: \"ouvi falar\", "
                   "\"quero ouvir como funciona\", só ter mandado áudios, \"posso mandar áudio?\", \"pode ser por áudio?\" (é ELE "
                   "querendo falar por áudio: responda que pode mandar, sem mandar áudio).",
     "nao_sabe_ler": "diz que não sabe ler ou lê com dificuldade. NÃO é: \"não li ainda\", \"não entendi\".",
+    # BPC P09 (conversas reais): troca de número, boleto de honorários e "vocês ficaram de ver" eram de cliente antigo
+    # e passavam; "fiz a perícia ontem" de um lead novo (pedido feito por ele no INSS) era marcado como cliente antigo.
     "cliente_antigo": "afirma vínculo com ESTE escritório (\"já sou cliente de vocês\", \"vocês já cuidam do meu processo\", "
                       "\"já fui aí no escritório\", \"te entreguei os papéis\", \"vocês já deram entrada?\", \"alguma novidade do "
-                      "meu processo?\", \"esse WhatsApp é da doutora X, eu converso por aqui\"). "
-                      "NÃO é: \"tenho advogado\", \"meu advogado disse\", processo em OUTRO lugar.",
+                      "meu processo?\", \"esse WhatsApp é da doutora X, eu converso por aqui\"; troca de número: \"mudei de "
+                      "número\", \"esse é meu número novo\", \"estava falando no outro número\", \"só pra salvar meu "
+                      "número\"; boleto ou comprovante de honorários; \"recebi o documento que vocês mandaram\"; \"vocês "
+                      "ficaram de ver pra mim\"). Perícia, resultado ou \"quando cai\" só contam ligados a ESTE escritório "
+                      "(\"vocês\", \"meu processo com vocês\"). NÃO é: pedido feito pelo próprio lead no INSS sem o "
+                      "escritório; \"já falei com outro escritório\"; \"tenho advogado\", \"meu advogado disse\", processo em "
+                      "OUTRO lugar.",
+    # BPC P08/P27 (conversas reais): "aposentar meu filho", "auxílio do autista" é o próprio BPC com outro nome.
     "outro_beneficio": "pede um benefício diferente do que está em conversa{conversa}. NÃO é: menção genérica a INSS "
-                       "ou benefício, nem contar que recebe ou recebeu outro.",
+                       "ou benefício, nem contar que recebe ou recebeu outro, nem a frase pronta do anúncio (\"Quero "
+                       "falar com um especialista em X\", com ou sem código), sozinha; vale o que o lead contar depois; "
+                       "nem chamar o BPC de aposentadoria, auxílio, pensão, loas ou BSP ao falar de criança ou PcD que "
+                       "nunca trabalhou (\"aposentar meu filho\", \"auxílio do autista\").",
     "dificuldade_assinatura": "problema no ato de assinar (\"link não abre\", \"não consigo assinar\", \"deu erro na "
                               "assinatura\"). NÃO é: dúvida geral sobre o contrato.",
     "muitas_objecoes": "resistência repetida 3 ou mais vezes que trava o avanço (inclui a mesma pergunta repetida 3 ou "
@@ -110,20 +133,29 @@ DESCRICAO_DOS_SINAIS = {
                      "que acabou de mandar. NÃO é: selfie, documento pessoal (RG, CNH), laudo, comprovante, só falar do contrato.",
     "endereco_sem_falar": "(só na fase do contrato): recusa passar o endereço, desvia sem informar ou questiona o motivo "
                           "sem fornecer. NÃO é: já informou (mesmo incompleto), pediu tempo para procurar, ainda não foi pedido.",
-    "contrato_manual": "(só na fase do contrato): pede contrato físico ou impresso; quem assina é representante, curador, "
-                       "procurador ou responsável por menor; não consegue assinatura digital de jeito nenhum (sem celular, sem e-mail, "
-                       "sem documento com foto). NÃO é: dificuldade pontual com o link (isso é dificuldade_assinatura).",
+    # BPC Autismo P20 (conversas reais): "sou a mãe dele, eu que assino" pausava o lead como contrato manual.
+    "contrato_manual": "(só na fase do contrato): pede contrato físico; quem assina NÃO é pai, mãe ou tutor com guarda "
+                       "(avó ou tia sem guarda, procurador); beneficiário adulto com curador ou que não consegue assinar; "
+                       "quem assina tem menos de 18 anos; não consegue assinatura digital de jeito nenhum. NÃO é: mãe ou "
+                       "pai assinando pelo filho menor; CPF da criança ainda não emitido (fica pendente); dificuldade "
+                       "pontual com o link (isso é dificuldade_assinatura).",
     "atendimento_presencial": "quer ir pessoalmente ao escritório ou ser atendido presencialmente (\"posso ir aí?\", "
                               "\"prefiro ir pessoalmente\", \"quero marcar para ir no escritório\"). NÃO é: só perguntar onde fica o escritório "
                               "ou o endereço dele.",
-    "ligacao_telefonica": "pede uma ligação de telefone (\"me liga\", \"pode me ligar?\", \"prefiro por telefone\"). "
+    "ligacao_telefonica": "pede uma ligação de telefone (\"me liga\", \"pode me ligar?\", \"prefiro por telefone\", \"vou "
+                          "ligar\", \"posso ligar nesse número?\", \"liguei e ninguém atendeu\"). "
                           "NÃO é: chamada de vídeo (isso é quer_videochamada), pedido de áudio, passar o número para o contrato.",
     "parceria_comercial": "não procura benefício para si; oferece serviço, parceria, indicação paga, anúncio ou "
                           "venda ao escritório (\"sou de uma agência\", \"quero ser parceiro\", \"tenho uma proposta para o escritório\"). "
-                          "NÃO é: indicar um parente que precisa do benefício.",
+                          "NÃO é: indicar um parente que precisa do benefício; quem fala por um grupo de pessoas que "
+                          "precisam do benefício (isso é indicacao_em_grupo).",
+    "indicacao_em_grupo": "fala por várias pessoas que não são da família (projeto social, ONG, igreja, associação, CRAS, "
+                          "agente de saúde: \"tenho vários casos\", \"mais de 40 pessoas\"). NÃO é: indicar um parente; "
+                          "parceria comercial ou venda ao escritório (isso é parceria_comercial).",
     "deficiencia_auditiva": "diz que é surdo, tem deficiência auditiva ou não consegue ouvir áudio (\"sou surda\", "
-                            "\"não escuto áudio\", \"tenho problema de audição\"). NÃO é: estar sem fone, em lugar barulhento, não poder "
-                            "ouvir agora.",
+                            "\"sou sudra\", \"sou surda muda\", \"falo libras\", \"não escuto áudio\", \"tenho problema de "
+                            "audição\"). NÃO é: estar sem fone, em lugar barulhento, não poder ouvir agora; o filho ou o "
+                            "beneficiário ser surdo ou usar aparelho (\"ela não escuta\"), que é a condição de saúde dele.",
 }
 
 
@@ -155,6 +187,11 @@ PARTES_DO_AUDITOR: dict[str, tuple[str, str, str, str, str, str]] = {
         'especialista da nossa equipe falar com você e esclarecer tudo direitinho, pode ser?"',
         "Responda à dúvida e siga."),
 }
+# BPC Idoso P17: sem a entrada no auditor, auditar_sinal confirmava o sinal "sem auditor" (e avisava falha). O texto é
+# o mesmo de auditor.PARTES (fonte única).
+from app.cerebro.auditor import PARTES as _PARTES_GERAIS  # noqa: E402
+
+PARTES_DO_AUDITOR["indicacao_em_grupo"] = _PARTES_GERAIS["indicacao_em_grupo"]
 
 
 def partes_do_auditor(beneficio: str | None = None) -> dict[str, tuple[str, str, str, str, str, str]]:
@@ -168,8 +205,9 @@ def partes_do_auditor(beneficio: str | None = None) -> dict[str, tuple[str, str,
                   "tratado e o lead pede um DIFERENTE dele; diz que quer outro. Sem isso claro, é inválido")
     return {**PARTES_DO_AUDITOR, "outro_beneficio": (
         "LEAD REQUER CONVERSA DE OUTRO BENEFÍCIO", "chama o especialista desse benefício", valido,
-        "é o mesmo benefício em conversa, ou o mesmo com outro nome; dúvida sobre o próprio benefício em conversa "
-        "(prazo, valor, documentos); dúvida genérica; só comentou que recebe ou recebeu outro",
+        "é o mesmo benefício em conversa, ou o mesmo com outro nome (\"aposentar meu filho\", \"auxílio do autista\" "
+        "num caso de BPC); dúvida sobre o próprio benefício em conversa (prazo, valor, documentos); dúvida genérica; só "
+        "comentou que recebe ou recebeu outro",
         'Pode citar o benefício; não diga se tem direito. Tom: "Entendi! Vou solicitar para a nossa equipe responsável '
         'por esse benefício para entender melhor o seu caso, combinado?"',
         "Retome o benefício que estava em conversa.")}

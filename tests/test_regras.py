@@ -36,7 +36,8 @@ def test_qualificacao_pergunta_na_ordem():
     assert decidir_qualificacao({}).faltam[0] == "acidente_descricao"
     decisao = decidir_qualificacao({"acidente_descricao": "queda", "acidente_ano": 2022})
     assert decisao.resultado == "faltam_dados"
-    assert decisao.faltam == ("sequela", "vinculo_na_data", "aposentado", "tem_advogado_no_caso")
+    # Sem "aposentado": decisão 2 do dono (no Auxílio-Acidente a aposentadoria é só regra, nunca pergunta; AA P12).
+    assert decisao.faltam == ("sequela", "vinculo_na_data", "tem_advogado_no_caso")
 
 
 def test_rural_pede_documentos():
@@ -57,15 +58,21 @@ def _datas(demissao, acidente, seguro, **extra):
 @pytest.mark.parametrize("fatos, resultado", [
     # Tabela da seção 12.1 do desenho.
     (_datas((3, 2022), (1, 2023), "nao"), "dentro"),                                          # 10 meses
-    (_datas((3, 2022), (5, 2023), "nao", contribuiu_por_conta_propria="nao"), "fora"),         # 14 meses
+    # AA P19: 10 anos de contribuição somam 12 meses (sem saber, pergunta) e até 2 meses além do prazo é caso da equipe
+    # (art. 15, §4º): os casos "fora" da tabela ganharam dez_anos_contribuicao="nao" e um mês a mais.
+    (_datas((3, 2022), (5, 2023), "nao", contribuiu_por_conta_propria="nao", dez_anos_contribuicao="nao"),
+     "analise_manual"),                                                                         # 14 meses: perto
+    (_datas((3, 2022), (6, 2023), "nao", contribuiu_por_conta_propria="nao", dez_anos_contribuicao="nao"), "fora"),  # 15
     (_datas((3, 2022), (5, 2023), "sim"), "dentro"),                                           # 14 de 24
-    (_datas((3, 2022), (4, 2024), "sim", contribuiu_por_conta_propria="nao"), "fora"),         # 25 meses
+    (_datas((3, 2022), (6, 2024), "sim", contribuiu_por_conta_propria="nao", dez_anos_contribuicao="nao"), "fora"),  # 27
+    (_datas((3, 2022), (4, 2024), "sim", dez_anos_contribuicao="sim"), "dentro"),              # 25 de 36
     # Só o ano da demissão: qualquer mês de 2022 fica dentro de 12 meses de 01/2023.
     (_datas((None, 2022), (1, 2023), "nao"), "dentro"),
     # Datas aproximadas.
     ({"demissao_meses_antes_do_acidente": 8}, "dentro"),                                       # de 7 a 9
-    ({"demissao_ha_muitos_anos": "sim", "contribuiu_por_conta_propria": "nao"}, "fora"),
-    ({"demissao_ha_muitos_anos": "sim", "contribuiu_por_conta_propria": "sim"}, "analise_manual"),
+    ({"demissao_ha_muitos_anos": "sim", "contribuiu_por_conta_propria": "nao", "dez_anos_contribuicao": "nao"}, "fora"),
+    ({"demissao_ha_muitos_anos": "sim", "contribuiu_por_conta_propria": "sim", "dez_anos_contribuicao": "nao"},
+     "analise_manual"),
 ])
 def test_periodo_de_graca(fatos, resultado):
     assert calcular_periodo_graca(fatos).resultado == resultado
@@ -73,7 +80,9 @@ def test_periodo_de_graca(fatos, resultado):
 
 @pytest.mark.parametrize("fatos, falta", [
     ({}, "demissao_quando"),
-    ({"demissao_ha_muitos_anos": "sim"}, "contribuiu_por_conta_propria"),   # antes de desqualificar
+    ({"demissao_ha_muitos_anos": "sim"}, "dez_anos_contribuicao"),          # os 10 anos ainda podem cobrir (AA P19)
+    # Sem os 10 anos, antes de desqualificar.
+    ({"demissao_ha_muitos_anos": "sim", "dez_anos_contribuicao": "nao"}, "contribuiu_por_conta_propria"),
     ({"demissao_meses_antes_do_acidente": 18}, "seguro_desemprego"),        # depende do seguro
     (_datas((None, 2021), (6, 2022), "nao"), "demissao_mes"),               # de 6 a 17 meses: perto do limite
 ])
@@ -94,7 +103,7 @@ def test_prazos_sao_parametros():
     # Tudo dito de uma vez: resolve o período de graça no mesmo turno.
     ("sdr", {**BASE, "vinculo_na_data": "desempregado", "demissao_meses_antes_do_acidente": 8}, {}, "closer"),
     ("sdr", {**BASE, "vinculo_na_data": "mei_autonomo_ci", "demissao_ha_muitos_anos": "sim",
-             "contribuiu_por_conta_propria": "nao"}, {}, "desqualificado"),
+             "contribuiu_por_conta_propria": "nao", "dez_anos_contribuicao": "nao"}, {}, "desqualificado"),
     ("sdr", {"aposentado": "sim"}, {}, "desqualificado"),
     ("periodo_graca", {**BASE, "vinculo_na_data": "desempregado", "demissao_meses_antes_do_acidente": 20,
                        "seguro_desemprego": "sim"}, {}, "closer"),

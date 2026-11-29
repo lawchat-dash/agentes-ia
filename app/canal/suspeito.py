@@ -213,7 +213,13 @@ def _campo(mensagem: Any, nome: str) -> Any:
     return mensagem.get(nome) if isinstance(mensagem, Mapping) else getattr(mensagem, nome, None)
 
 
-def avaliar(mensagens: Iterable[Any], regras: Regras | None = None, *, avancado: bool = False) -> Veredito | None:
+# Fatos do BPC que só um lead de verdade dá (condição, idade, quem mora na casa): com eles gravados, a mãe que manda
+# 5 fotos de laudo seguidas não é robô (conversas reais BPC P01 / Autismo P02, 01/2026).
+FATOS_DE_LEAD_REAL = ("condicao_saude", "beneficiario_idade", "pessoas_na_casa")
+
+
+def avaliar(mensagens: Iterable[Any], regras: Regras | None = None, *, avancado: bool = False,
+            fatos: Mapping[str, Any] | None = None) -> Veredito | None:
     """Função pura. `mensagens`: a conversa recente em ordem (objetos ou dicts com autor, tipo, texto, enviada_em),
     só depois do último disparo/religamento. Só as do lead são avaliadas; as da IA contam respostas sem progresso e
     se ela pediu arquivo. `avancado`: lead fora da etapa inicial (só repetição literal dispara). None = segue normal."""
@@ -259,9 +265,12 @@ def avaliar(mensagens: Iterable[Any], regras: Regras | None = None, *, avancado:
     if parecidas >= regras.repetidas - 1 and instantaneas >= 3 and len(da_ia) >= 3:
         return veredito("robo")                  # responde na hora, sempre o mesmo, e a IA não sai do lugar
     # Lead que manda as fotos dos documentos e também escreve sobre o caso é lead de verdade (teste com conversas reais,
-    # 28/11: 6 fotos de laudo e receita + "foi do acidente, minha mão ficou com dor" pausava como suspeito).
-    escreveu = any(str(_campo(m, "tipo") or "texto").lower() == "texto" and _letras(str(tx or "")) >= 20
-                   for m, tx in zip(do_lead, textos))
-    if midias >= regras.midia and not pediu_arquivo and not escreveu:
+    # 28/11: 6 fotos de laudo e receita + "foi do acidente, minha mão ficou com dor" pausava como suspeito). Vale o que
+    # ele escreveu em toda a conversa lida, não só na janela: 15 fotos seguidas depois de contar o caso (BPC P01, 01/2026)
+    # tiravam o texto da janela e a IA era desligada.
+    escreveu = any(str(_campo(m, "tipo") or "texto").lower() == "texto" and _letras(str(_campo(m, "texto") or "")) >= 20
+                   for m in conversa if _campo(m, "autor") == "lead")
+    tem_fato_do_caso = any((fatos or {}).get(chave) not in (None, "", []) for chave in FATOS_DE_LEAD_REAL)
+    if midias >= regras.midia and not pediu_arquivo and not escreveu and not tem_fato_do_caso:
         return veredito("so_midia")
     return None

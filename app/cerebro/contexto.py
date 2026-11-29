@@ -60,9 +60,10 @@ def texto_do_contrato(situacao: str | None, *, versao: int | None = None, link: 
 # Fatos que a conta usa; o extrator do catálogo pede estes quando o papel de período de graça está ativo.
 # Seguro-desemprego e contribuição por conta própria entram para a calculadora dizer se a pessoa estava coberta: sem eles,
 # quem comparava os meses com o prazo era o modelo, de cabeça, e desqualificava quem estava dentro (16 meses com seguro).
+# 10 anos de contribuição (AA P19) somam 12 meses ao prazo: sem o fato, quem tinha 26 meses com seguro saía "fora".
 FATOS_DO_PERIODO = ("acidente_mes", "acidente_ano", "demissao_mes", "demissao_ano",
                     "demissao_meses_antes_do_acidente", "demissao_ha_muitos_anos",
-                    "seguro_desemprego", "contribuiu_por_conta_propria")
+                    "seguro_desemprego", "contribuiu_por_conta_propria", "dez_anos_contribuicao")
 
 
 def _meses(n: float) -> str:
@@ -123,8 +124,9 @@ def _saida_depois_sem_carteira(fatos: dict[str, Any]) -> bool:
 def cobertura_na_data_do_acidente(fatos: dict[str, Any], regras: aa.Regras | None = None) -> tuple[str, str] | None:
     """(resultado, texto) da conta do período de graça, sem citar prazo em meses. None = falta a data da saída.
 
-    resultado: dentro | fora | falta_seguro | perto_do_limite. A decisão do que fazer com isso (contribuição por conta
-    própria mantém ou não a cobertura, por exemplo) fica com o roteiro do escritório: aqui só vai a conta."""
+    resultado: dentro | fora | falta_seguro | falta_dez_anos | perto_do_limite. A decisão do que fazer com isso
+    (contribuição por conta própria mantém ou não a cobertura, por exemplo) fica com o roteiro do escritório: aqui só
+    vai a conta."""
     if _saida_depois_sem_carteira(fatos):
         return "falta_saida_antes", "ainda não dá para saber: falta o último emprego de carteira ANTES do acidente"
     dados = {chave: fatos.get(chave) for chave in FATOS_DO_PERIODO if fatos.get(chave) not in (None, "")}
@@ -137,6 +139,11 @@ def cobertura_na_data_do_acidente(fatos: dict[str, Any], regras: aa.Regras | Non
     if decisao.resultado == "fora" or "contribuiu_por_conta_propria" in decisao.faltam \
             or decisao.motivo == "contribuiu_por_conta_propria":
         return "fora", "não coberta pelas datas"
+    if "dez_anos_contribuicao" in decisao.faltam:
+        # Sem meses na linha (REGRA_CALCULADORA): só o que falta saber e a pergunta do Período de Graça.
+        return "falta_dez_anos", ("depende de ter trabalhado 10 anos ou mais de carteira assinada (falta saber). "
+                                  f"Pergunte uma vez: \"{aa.PERGUNTA_DEZ_ANOS}\"; se o lead não souber, \"Análise da "
+                                  "equipe\"")
     if "seguro_desemprego" in decisao.faltam:
         return "falta_seguro", ("depende de ter recebido seguro-desemprego (falta saber). Se o lead não lembrar, pergunte "
                                 "uma vez de outro jeito (\"depois que saiu, você recebeu umas parcelas do governo por "
