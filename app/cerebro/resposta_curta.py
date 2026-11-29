@@ -336,10 +336,11 @@ def _contexto_do_trecho(trecho_normal: str, historico: list[dict[str, Any]], nov
             if anterior["autor"] not in AUTORES_DA_IA:
                 break
             bloco.insert(0, anterior["texto"])
-        # O assunto da IA vem só das perguntas do bloco (sem o nome do escritório); sem pergunta, do bloco inteiro.
-        perguntas = [so_a_pergunta(t) for t in bloco if "?" in t]
-        contexto_ia = " ".join(perguntas) if perguntas else " ".join(so_a_pergunta(t) for t in bloco)
-        return normalizar(do_lead), normalizar(contexto_ia)
+        # Aqui a conferência DESCARTA um fato do extrator: o contexto é o bloco inteiro da IA, só sem o nome do
+        # escritório ("Sousa & Costa Advogados" não é o assunto advogado). Só as frases com "?" descartavam resposta
+        # certa: "…a prova do trabalho rural. Você tem algum documento dessa época?" -> "não tem nada disso" perdia
+        # documentos_rurais=nao e o lead rural sem documento ficava preso (sc17, 29/11).
+        return normalizar(do_lead), normalizar(" ".join(sem_nome_de_escritorio(t) for t in bloco))
     return "", ""
 
 

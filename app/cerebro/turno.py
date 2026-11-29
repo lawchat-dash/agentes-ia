@@ -859,6 +859,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "A IA ia reenviar uma mídia que o lead já recebeu; a mídia não foi enviada de novo.",
                                      etapa=etapa))
     mensagens = _sem_pergunta_ja_respondida(entrada, saida, mensagens, destino, etapa)
+    mensagens = _com_midia_do_par(saida, mensagens, sistema, ja_enviadas, etapa)
     mensagens, demais = catalogo.limitar_audios(mensagens)
     if so_texto and (audios := [m for m in mensagens if m["tipo"] == "midia" and catalogo.e_audio(m.get("url"))]):
         # Lead com deficiência auditiva: o áudio do roteiro não vai (o texto segue).
@@ -2553,6 +2554,93 @@ def _midias_ja_enviadas(entrada: Entrada) -> set[str]:
 
     return {catalogo.normalizar_url(achado.group(1)) for m in entrada.historico if m.get("autor") == "você"
             for achado in _MIDIA_ENVIADA.finditer(str(m.get("texto") or ""))}
+
+
+_LINK_SOZINHO = re.compile(r"^[ \t]*(https?://\S+)[ \t]*$", re.MULTILINE)
+_FIM_DO_TRECHO = re.compile(r"\n(?:#|---)")
+_CITACAO = re.compile(r"^[ \t]*>[ \t]*(\S[^\n]*)$", re.MULTILINE)
+_SO_DA_GESTANTE = re.compile(r"\bso (?:do fluxo )?da gestante\b|\bnunca envie no pos parto\b")
+DISTANCIA_DO_PAR = 400
+
+
+@dataclass(frozen=True)
+class ParDeMidia:
+    url: str
+    so_gestante: bool = False      # o roteiro diz "SÓ do fluxo da gestante" / "nunca envie no pós-parto" antes do link
+
+
+def pares_de_midia(sistema: str) -> dict[str, ParDeMidia]:
+    """Pares do roteiro "Mensagem 1: o link sozinho; Mensagem 2: o texto" -> {texto normalizado: par}. O texto é a 1ª
+    linha citada (> ...) logo depois do link, antes do próximo link, título ou separador. Texto que vem depois de dois
+    links diferentes fica de fora (não dá para saber qual mídia vai)."""
+    from app.cerebro.extrator import normalizar
+
+    pares: dict[str, ParDeMidia] = {}
+    ambiguos: set[str] = set()
+    for achado in _LINK_SOZINHO.finditer(sistema or ""):
+        resto = sistema[achado.end():achado.end() + DISTANCIA_DO_PAR]
+        if fim := _FIM_DO_TRECHO.search(resto):
+            resto = resto[:fim.start()]
+        if proximo := _LINK_SOZINHO.search(resto):
+            resto = resto[:proximo.start()]
+        if not (citacao := _CITACAO.search(resto)):
+            continue
+        texto = normalizar(citacao.group(1))
+        if len(texto) < 15:
+            continue
+        antes = sistema[max(0, achado.start() - DISTANCIA_DO_PAR):achado.start()]
+        cortes = [c.end() for c in (*_FIM_DO_TRECHO.finditer(antes), *_LINK_SOZINHO.finditer(antes))]
+        antes = normalizar(antes[max(cortes, default=0):])      # só o trecho do próprio link
+        par = ParDeMidia(achado.group(1), bool(_SO_DA_GESTANTE.search(antes)))
+        if texto in pares and pares[texto].url != par.url:
+            ambiguos.add(texto)
+        pares.setdefault(texto, par)
+    return {t: p for t, p in pares.items() if t not in ambiguos}
+
+
+def _com_midia_do_par(saida: Saida, mensagens: list[dict[str, Any]], sistema: str, ja_enviadas: set[str],
+                      etapa: str) -> list[dict[str, Any]]:
+    """A IA mandou a Mensagem 2 do roteiro e esqueceu a mídia que vem antes dela (teste do dono, 29/11: gestante
+    desempregada recebeu "Vamos prosseguir com o seu pedido?" sem o áudio da mudança na lei). Sem nenhuma mídia na
+    resposta e com o link do par ainda não enviado na conversa, o sistema põe a mídia antes do texto. Mídia que o
+    roteiro restringe à gestante só vai com o lead marcado como gestante (na dúvida, não vai)."""
+    from app.cerebro import catalogo
+    from app.cerebro.extrator import normalizar
+
+    if any(m.get("tipo") == "midia" for m in mensagens):
+        return mensagens
+    pares = pares_de_midia(sistema)
+    if not pares:
+        return mensagens
+    gestante = str(saida.fatos_depois.get("situacao") or "").strip().lower() == "gestante"
+    for i, m in enumerate(mensagens):
+        if m.get("tipo") != "texto":
+            continue
+        texto = normalizar(str(m.get("texto") or ""))
+        for citado, par in pares.items():
+            if (citado in texto and catalogo.normalizar_url(par.url) not in ja_enviadas
+                    and (gestante or not par.so_gestante)):
+                saida.eventos.append(_evento("midia_do_roteiro_esquecida", "info", "lawchat",
+                                             "A IA mandou o texto do roteiro sem a mídia que vem antes dele; o sistema "
+                                             "enviou a mídia.", url=par.url, etapa=etapa))
+                midia = {"tipo": "midia", "url": par.url, "chave": par.url.rsplit("/", 1)[-1]}
+                return mensagens[:i] + [midia] + mensagens[i:]
+    return mensagens
+    pares = pares_de_midia(sistema)
+    if not pares:
+        return mensagens
+    for i, m in enumerate(mensagens):
+        if m.get("tipo") != "texto":
+            continue
+        texto = normalizar(str(m.get("texto") or ""))
+        for citado, url in pares.items():
+            if (citado in texto and catalogo.normalizar_url(url) not in ja_enviadas
+                    and _midia_cabe_no_lead(url, saida.fatos_depois)):
+                saida.eventos.append(_evento("midia_do_roteiro_esquecida", "info", "lawchat",
+                                             "A IA mandou o texto do roteiro sem a mídia que vem antes dele; o sistema "
+                                             "enviou a mídia.", url=url, etapa=etapa))
+                return mensagens[:i] + [{"tipo": "midia", "url": url, "chave": url.rsplit("/", 1)[-1]}] + mensagens[i:]
+    return mensagens
 
 
 def _guardas_de_midia(entrada: Entrada, mensagens: list[dict[str, Any]], permitidas: set[str],
