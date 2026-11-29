@@ -557,6 +557,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                           "o texto, com suas palavras): " + objecao_confianca[1])
             if objecao_confianca[0]:
                 permitidas.add(catalogo.normalizar_url(objecao_confianca[0]))
+    if _lead_mandou_senha(entrada.novas):
+        linhas.append("\n" + LINHA_SENHA)
     so_texto = bool(saida.fatos_depois.get(MARCA_SO_TEXTO))
     if so_texto:
         linhas.append("\n(sistema) " + sinais_catalogo.ORIENTACAO_SEM_PAUSA["deficiencia_auditiva"])
@@ -1312,7 +1314,10 @@ _SAUDACAO = re.compile(r"^\s*(?:ola|oi|bom dia|boa tarde|boa noite|seja bem vind
 _RISCO_A_VIDA = re.compile(
     r"\b(?:me matar|vou me matar|quero morrer|queria morrer|prefiro morrer|vontade de morrer|tirar (?:a )?minha (?:propria )?vida|"
     r"acabar com (?:a )?minha vida|suicid\w*|nao quero mais viver|sem vontade de viver|nao aguento mais viver|"
-    r"vou sumir (?:pra|para) sempre)\b")
+    r"vou sumir (?:pra|para) sempre|"
+    # Conversas reais (replay de 29/11): "Eu quero sumir da vida dos meus familiares", "tem desejo de morte".
+    r"desejo de mort\w*|desejo de morrer|quero sumir|vontade de sumir|tentei me matar|tentei tirar (?:a )?minha vida|"
+    r"pensando em (?:me matar|morrer|tirar minha vida))\b")
 TEXTO_CVV = ("Sinto muito que você esteja passando por isso, e você não precisa passar por isso sem ajuda. Se puder, "
              "fale agora com o CVV: "
              "é de graça, 24 horas, pelo telefone 188 ou pelo site cvv.org.br. Vou pedir para alguém da nossa equipe "
@@ -1328,7 +1333,10 @@ _EMOCAO_DO_LEAD = re.compile(
     r"\b(?:to feliz|tou feliz|estou feliz|fiquei feliz|muito feliz|feliz demais|que alegria|alegria|gracas a deus|"
     # "vai ajudar muito" sozinho é resposta a "fariam diferença?", não emoção (cenário sc03): fica de fora.
     r"gloria a deus|aliviad\w*|emocionad\w*|chorando|chorei|to com medo|"
-    r"tenho medo|estou com medo|preocupad\w*|desesperad\w*|to triste|estou triste|angustiad\w*|nao aguento mais)\b")
+    r"tenho medo|estou com medo|preocupad\w*|desesperad\w*|to triste|estou triste|angustiad\w*|nao aguento mais|"
+    # Replay das conversas reais (29/11): "Fico com medo", "estou apavorada", "estou com muito medo do INSS cortar".
+    # "Medo de barulho" (sintoma da criança) fica de fora: só o medo de quem fala.
+    r"(?:fico|estou|to|tou|ando|vivo) (?:com )?(?:muito )?medo|apavorad\w*|minha preocupacao)\b")
 _ACOLHE = re.compile(r"\b(?:que bom|que alegria|que maravilha|que otimo|que lindo|fico (?:muito )?feliz|feliz (?:por|em|de|com)|"
                      r"imagino|entendo|sinto muito|faz toda a diferenca|calma|fica tranquil\w*|pode ficar tranquil\w*|"
                      r"conte comigo|estou aqui|estamos aqui|com certeza|que noticia|parabens|alivio)\b")
@@ -1438,7 +1446,18 @@ _DESCONFIANCA = re.compile(
     r"e verdade (?:isso|mesmo|tudo|o que)|sera que e verdade|isso e real|existe mesmo|voces existem|como (?:eu )?(?:sei|vou saber) que|"
     r"(?:sao|e) advogad\w* mesmo|tem oab|qual (?:e )?(?:a )?oab|numero da oab|cnpj|onde fica\w*|onde (?:e|sao) "
     r"(?:o escritorio|voces)|endereco do escritorio|qual (?:e )?o endereco|de onde (?:e|sao) voces|quem (?:sao|e) voces|"
-    r"medo de cair|ja cai em|me enganar|enganad\w*)\b")
+    r"medo de cair|ja cai em|me enganar|enganad\w*|"
+    # Replay das conversas reais (29/11): "isso é verdade, não é um truque?", "de onde vocês são", "posso confiar?",
+    # "vou fazer uma checagem na OAB".
+    r"truque|de onde voces sao|posso confiar|da pra confiar|checagem na oab|consultar (?:a|na) oab|"
+    r"isso e verdade|se e verdade|e serio isso)\b")
+# "É verdade?" sozinho (a mensagem inteira) também é desconfiança.
+_DESCONFIANCA_CURTA = re.compile(r"^\s*(?:mas |e |sera que )?(?:isso )?e verdade\s*\??\s*$")
+# A lead mandou uma senha no chat (replay de 29/11: "Senha 157429"; "essa é a senha do meu INSS").
+_MANDOU_SENHA = re.compile(r"\bsenha\b(?:\s+(?:e|eh|do|da|de|meu|minha|gov\w*|inss|aplicativo|app))*\s*:?\s*\S*\d{4,}|"
+                           r"\b(?:essa|esta|aqui) (?:e|eh) (?:a )?(?:minha )?senha\b")
+LINHA_SENHA = ("(sistema) O lead mandou uma senha no chat. Diga, com cuidado, que não precisa mandar senha por aqui e "
+               "que é bom trocá-la depois, por segurança. Nunca repita a senha nem peça outra; depois siga a etapa.")
 
 
 _DISSE_QUE_ENVIOU = re.compile(
@@ -1545,7 +1564,14 @@ def _sem_email_agora(entrada: Entrada) -> bool:
 
 def _lead_desconfia(novas: list[str]) -> bool:
     texto = normalizar_texto(" ".join(novas or []))
-    return bool(texto) and bool(_DESCONFIANCA.search(texto)) and not re.search(r"\bfoi engano\b|\bpor engano\b", texto)
+    curta = any(_DESCONFIANCA_CURTA.match(normalizar_texto(t)) for t in novas or [])
+    return bool(texto) and (bool(_DESCONFIANCA.search(texto)) or curta) \
+        and not re.search(r"\bfoi engano\b|\bpor engano\b", texto)
+
+
+def _lead_mandou_senha(novas: list[str]) -> bool:
+    """A lead mandou uma senha no chat (gov.br, Meu INSS): a IA avisa que não precisa e nunca repete."""
+    return bool(_MANDOU_SENHA.search(normalizar_texto(" ".join(novas or []))))
 
 
 _OBJECAO_DE_CONFIANCA = re.compile(r"\b(?:golpe|engan\w*|confian\w*|fraude|seguranca|desconfi\w*)\b")
@@ -1636,9 +1662,8 @@ LINHA_DESCONFIANCA = (
     "Acolha em 1 frase, sem um \"pode confiar\" vazio; mande num balão os DADOS DO ESCRITÓRIO (nome, endereço, OAB, "
     "CNPJ, site ou Instagram: o que houver, copiado exatamente) e, se estiverem lá, a prova social: tempo de atuação, "
     "link das avaliações no Google, Instagram e que atende o Brasil todo online (nunca invente número de anos ou de "
-    "clientes; não ofereça ligação). Se os DADOS DO ESCRITÓRIO já foram mandados antes nesta conversa e ele continua "
-    "desconfiado, ofereça a chamada de vídeo em 1 frase (\"Se preferir, alguém da equipe pode te chamar por vídeo, "
-    "para você ver que somos de verdade. Quer?\"), uma vez só na conversa; se o roteiro tiver áudio para essa objeção (golpe, "
+    "clientes; nunca ofereça ligação ou chamada de vídeo; se o lead pedir vídeo, o aviso à equipe já sai pelo sinal "
+    "quer_videochamada); se o roteiro tiver áudio para essa objeção (golpe, "
     "desconfiança, distância), mande-o; lembre, se o roteiro disser, que nada é pago antes; depois siga a etapa.")
 
 

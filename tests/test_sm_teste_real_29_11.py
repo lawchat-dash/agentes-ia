@@ -152,11 +152,30 @@ def test_risco_a_vida_e_detectado_e_o_texto_do_cvv_tem_o_188():
     assert "188" in turno.TEXTO_CVV and "cvv.org.br" in turno.TEXTO_CVV
 
 
-def test_desconfianca_repetida_oferece_videochamada_e_o_sim_vira_sinal():
+def test_ia_nao_oferece_chamada_e_o_pedido_de_video_vira_aviso():
+    # Decisão do dono (29/11): prova social sem oferecer chamada; o lead que PEDE vídeo dispara quer_videochamada.
     from app.cerebro import sinais
-    assert "chamada de vídeo" in turno.LINHA_DESCONFIANCA and "não ofereça ligação" in turno.LINHA_DESCONFIANCA
-    assert "aceita a chamada de vídeo" in sinais.DESCRICAO_DOS_SINAIS["quer_videochamada"]
-    assert "chamar por vídeo" in sinais.ORIENTACAO_SEM_PAUSA["muitas_objecoes"]
+    assert "nunca ofereça ligação ou chamada de vídeo" in turno.LINHA_DESCONFIANCA
+    assert "quer_videochamada" in sinais.DESCRICAO_DOS_SINAIS and "chamar por vídeo" not in sinais.ORIENTACAO_SEM_PAUSA["muitas_objecoes"]
+
+
+def test_replay_das_conversas_reais_detectores_alargados():
+    # risco à vida que escapava
+    assert turno._risco_a_vida(["Eu quero sumir da vida dos meus familiares"])
+    assert turno._risco_a_vida(["Mora comigo, nunca quis tratamento, tem desejo de morte"])
+    assert not turno._risco_a_vida(["eu recebo pensão por morte do meu irmão"])
+    # desconfiança que escapava
+    for t in ("É verdade?", "Isso é verdade não é um truque não", "Só uma pergunta de onde vocês são", "Posso confiar",
+              "Vou fazer uma checagem na OAB"):
+        assert turno._lead_desconfia([t]), t
+    assert not turno._lead_desconfia(["Sim, é verdade, ele nasceu em março"])
+    # emoção que escapava, sem pegar sintoma da criança
+    for t in ("Fico com medo", "estou apavorada pela minha idade", "estou com muito medo do inss cortar"):
+        assert turno._EMOCAO_DO_LEAD.search(turno.normalizar_texto(t)), t
+    assert not turno._EMOCAO_DO_LEAD.search(turno.normalizar_texto("Ela tem medo de barulho e dificuldade de fala"))
+    # senha mandada no chat
+    assert turno._lead_mandou_senha(["Senha 157429"]) and turno._lead_mandou_senha(["essa é a senha do meu INSS"])
+    assert not turno._lead_mandou_senha(["não tenho a senha do gov"])
 
 
 def test_toda_resposta_termina_com_pergunta_ou_pedido():
