@@ -87,7 +87,7 @@ const MeusProdutos = () => {
   const qc = useQueryClient();
   const retryProduct = useRetryProductProvisioning();
   useProvisioningRealtime();
-  const { escritorio, admin } = useSessao();
+  const { escritorio, admin, lawchat } = useSessao();
   const ABAS_DO_AGENTE = abasDoAgente(admin);
   const [historico, setHistorico] = useState<{ id: string; nome: string } | null>(null);
   const [automacoes, setAutomacoes] = useState<{ id: string; nome: string } | null>(null);
@@ -736,8 +736,9 @@ const MeusProdutos = () => {
                           </AtalhoDoAgente>
                         ))}
                       </nav>
-                      {/* Filtro de número numa linha própria, com o estado à vista. */}
-                      <FiltroNumero idAgente={p.weaver_agent_id} />
+                      {/* Filtro de número numa linha própria, com o estado à vista. Só a equipe LawChat (superadmin):
+                          é ferramenta de teste, o cliente não vê. */}
+                      {lawchat && <FiltroNumero idAgente={p.weaver_agent_id} />}
                     </div>
                   )}
 

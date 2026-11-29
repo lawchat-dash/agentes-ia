@@ -40,6 +40,8 @@ async def ver_filtro(id_agente: str, pedido: Request, ctx: Contexto = Depends(GE
 
 @api.put("/agentes/{id_agente}/filtro-numeros")
 async def salvar_filtro(id_agente: str, dados: Filtro, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    if not ctx.lawchat:                 # ferramenta de teste da equipe LawChat (superadmin): o cliente não mexe
+        raise HTTPException(403, "Só a equipe LawChat pode mudar o filtro de número.")
     repo = _repo(pedido)
     agente = await repo.agente(ctx.escritorio(), id_agente)
     if not agente:
