@@ -189,3 +189,8 @@ def test_toda_resposta_termina_com_pergunta_ou_pedido():
     assert not f(texto("Fico à disposição. Um abraço!"), "desqualificado", "", "", {})
     assert not f(texto("Maravilha! Nós podemos ajudar no seu caso."), "sdr", "closer", "", {})   # passagem
     assert not f(texto("Sem problema! Quando tiver, é só me chamar."), "contratos", "", "", {}, ["mando amanhã"])
+
+
+def test_resposta_que_termina_numa_midia_nao_precisa_de_pergunta():
+    msgs = [{"tipo": "texto", "texto": "Olá! Sou a Júlia. Escuta:"}, {"tipo": "midia", "url": "https://x/a.ogg"}]
+    assert not turno._sem_pergunta_no_fim(msgs, "sdr", "", "", {})

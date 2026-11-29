@@ -1628,8 +1628,8 @@ def _sem_pergunta_no_fim(mensagens: list[dict[str, Any]], etapa: str, destino: s
     if _VAI_FAZER_DEPOIS.search(normalizar_texto(" ".join(novas))):
         return False
     textos = [str(m.get("texto") or "").strip() for m in mensagens if m.get("tipo") == "texto"]
-    if not any(textos):
-        return False
+    if not any(textos) or (mensagens and mensagens[-1].get("tipo") == "midia"):
+        return False      # termina num áudio/vídeo do roteiro ("Escuta:" + áudio): a mídia fecha a resposta
     # Pedido também puxa o próximo passo ("Agora me informe o seu RG.", "me passe o seu CEP"): vale como pergunta.
     return not _resposta_pede_algo(mensagens)
 
