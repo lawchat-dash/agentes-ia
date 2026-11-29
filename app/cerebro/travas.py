@@ -22,6 +22,9 @@ PROMESSAS = (
     # Avaliar as chances ou garantir em 1ª pessoa (regra fixa do motor: quem avalia é a equipe). "Não garanto" é
     # aviso honesto e passa (exceção abaixo).
     "boas chances", "garanto",
+    # SM P12 (conversas reais): "tem garantia mínima de 4 meses" e "é parcela única" (o Salário-Maternidade é pago por
+    # mês). No catálogo isto é ERRO duro (catalogo.conferir): a lista fica estreita; "não é parcela única" passa.
+    "garantia minima", "parcela unica",
 )
 # Estratégia de vendas decidida pelo dono (26/11): no Closer o roteiro diz "o caso é bom e há boas chances". Só lá passa;
 # "vai ganhar", "garantido" e "100% garantido" continuam barrados em qualquer etapa.
@@ -94,8 +97,11 @@ CEM_POR_CENTO_DO_SERVICO = re.compile(
 # gerado corretamente", "garantir que você receba o link" e "o que posso garantir é que cuidamos do pedido" falam do
 # serviço. Até 6 palavras entre o verbo e o objeto, na mesma oração; negação na mesma oração isenta ("não podemos
 # garantir o benefício" é aviso honesto). Fonte única: a avaliação deve importar daqui (PROMESSA_GARANTIR).
+# SM P12: "garante 4 meses de salário", "garantir a licença maternidade". Fora (falso positivo): "valor", "renda",
+# "mínimo" e "de uma vez só".
 _OBJETO_GARANTIDO = (r"(?:beneficios?|auxilios?|aposentadorias?|pensao|pensoes|causas?|direitos?|atrasados|"
-                     r"indenizac(?:ao|oes)|aprovac(?:ao|oes)|resultados?|vitorias?|ganhos?|concessao)")
+                     r"indenizac(?:ao|oes)|aprovac(?:ao|oes)|resultados?|vitorias?|ganhos?|concessao|"
+                     r"salario ?maternidade|licencas?(?: maternidade)?|\d+ meses)")
 PROMESSA_GARANTIR = re.compile(r"\bgarant\w*(?:\s+\w+){0,6}?\s+" + _OBJETO_GARANTIDO + r"\b"
                                r"|\bgarant\w*(?:\s+\w+){0,3}?\s+(?:ganh\w*|aprovad[oa]s?|concedid[oa]s?|deferid[oa]s?)\b")
 _NEGACAO_NA_ORACAO = re.compile(r"\b(?:nao|ninguem|nem|nunca|jamais)\b(?:\s+\w+){0,7}\s*$")
@@ -141,6 +147,8 @@ _ITENS_COM_EXCECAO: dict[str, re.Pattern[str]] = {
     "vai ganhar": re.compile(r"\bvai ganhar\b(?!\s+(?:tempo|praticidade|agilidade)\b)"),
     "sem risco": re.compile(r"\bsem risco\b(?!\s+de\s+perder\s+(?:o\s+|os\s+|seu\s+|seus\s+)?prazos?\b)"),
     "garanto": re.compile(r"(?<!\bnao )(?<!\bnunca )(?<!\bjamais )\bgaranto\b"),
+    # "Não é parcela única, é por mês" é a explicação certa: negação antes, na mesma frase, isenta.
+    "parcela unica": re.compile(r"^(?!.*\b(?:nao|nunca)\b.*\bparcela unica\b).*\bparcela unica\b"),
 }
 _DIREITO_CONDICIONAL = re.compile(r"\bse\s+$")
 
@@ -192,6 +200,23 @@ def trecho_de_promessa(texto: str, permitidas: tuple[str, ...] = ()) -> str | No
     if _VOCE_VAI_RECEBER.search(normal):
         return "voce vai receber"
     return _certeza_de_resultado(texto) or garantia_de_resultado(texto)
+
+
+_ENTRE_ASPAS = re.compile(r"\"([^\"\n]{3,300})\"|“([^”\n]{3,300})”")
+
+
+def sem_citacoes_do_lead(texto: str, do_lead: list[str] | tuple[str, ...] = ()) -> str:
+    """O texto sem os trechos entre aspas que citam o lead (SM P12: "você disse \"é garantido?\"" não é promessa da IA).
+    Só sai a citação cujo conteúdo o lead escreveu mesmo (comparado sem acento nem pontuação)."""
+    falas = normalizar(" ".join(str(f or "") for f in do_lead))
+    if not falas or ("\"" not in texto and "“" not in texto):
+        return texto
+
+    def tirar(achado: re.Match[str]) -> str:
+        citado = normalizar(achado.group(1) or achado.group(2) or "")
+        return " " if citado and citado in falas else achado.group(0)
+
+    return _ENTRE_ASPAS.sub(tirar, texto)
 
 
 def _valores(texto: str) -> set[str]:

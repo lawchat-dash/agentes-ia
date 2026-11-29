@@ -39,8 +39,10 @@ PARTES: dict[str, tuple[str, str, str, str, str, str]] = {
         "Siga a conversa; se o texto era grande, ofereça um resumo."),
     "cliente_antigo": (
         "CLIENTE ANTIGO", "encaminha ao setor operacional",
-        "já é cliente do escritório; já tem processo ou contrato com ele; já assinou antes; pergunta do andamento de processo existente",
-        "só conhece o escritório ou viu anúncio; é cliente de OUTRO escritório; fez pedido direto no INSS; nenhum sinal de vínculo",
+        # BPC P09 (conversas reais): troca de número e boleto de honorários eram de cliente antigo; "fiz a perícia ontem"
+        # de um lead novo, sem ligação com o escritório, não é.
+        "já é cliente do escritório; já tem processo ou contrato com ele; já assinou antes; pergunta do andamento de processo existente com ESTE escritório; trocou de número e é cliente; manda boleto ou comprovante de honorários; diz que recebeu documento que o escritório mandou",
+        "só conhece o escritório ou viu anúncio; é cliente de OUTRO escritório; fez pedido direto no INSS (perícia, resultado ou 'quando cai' sem ligação com este escritório); já falou com outro escritório; nenhum sinal de vínculo",
         'Sem excesso de desculpas e sem informar andamento. Tom: "Perfeito! Nosso setor operacional vai entrar em contato com você para te ajudar, tudo certo?"',
         "Siga a conversa."),
     "outro_beneficio": (
@@ -96,9 +98,15 @@ PARTES: dict[str, tuple[str, str, str, str, str, str]] = {
     "parceria_comercial": (
         "CONTATO COMERCIAL (NÃO É LEAD)", "encaminha o contato ao responsável do escritório",
         "oferece serviço, parceria, indicação paga, anúncio, sistema ou venda ao escritório; não procura benefício para si nem para alguém da família",
-        "procura benefício para si; indica um parente ou conhecido que precisa do benefício; só perguntou como o escritório trabalha",
+        "procura benefício para si; indica um parente ou conhecido que precisa do benefício; fala por um grupo de pessoas que precisam do benefício (isso é indicacao_em_grupo); só perguntou como o escritório trabalha",
         'Sem falar de benefício. Tom: "Obrigado pelo contato! Vou repassar a sua mensagem para o responsável do escritório, que retorna por aqui, combinado?"',
         "Siga a conversa do benefício."),
+    "indicacao_em_grupo": (
+        "LEAD FALA POR UM GRUPO DE PESSOAS", "avisa a equipe e a conversa segue com uma pessoa por vez",
+        "fala por várias pessoas que não são da família (projeto social, ONG, igreja, associação, CRAS, agente de saúde); diz que tem vários casos ou muitas pessoas para o benefício",
+        "indica só um parente ou conhecido; oferece serviço, parceria ou venda ao escritório (isso é contato comercial); fala só do próprio caso",
+        'Agradeça e comece por uma pessoa. Tom: "Que bom que você está ajudando essas pessoas! Vou avisar a nossa equipe sobre o grupo. Podemos começar por uma delas?"',
+        "Siga a conversa."),
     "deficiencia_auditiva": (
         "LEAD COM DEFICIÊNCIA AUDITIVA", "avisa a equipe e a conversa segue só por texto",
         "diz que é surdo, tem deficiência auditiva ou não consegue ouvir áudios por causa da audição",

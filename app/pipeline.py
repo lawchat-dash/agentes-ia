@@ -333,6 +333,15 @@ class Atendimento:
 
     HORAS_DEPOIS_DA_RESPOSTA_AUTOMATICA = 24
 
+    async def _agendar_followup(self, id_lead: str, saida: cerebro.Saida) -> None:
+        """Agenda o follow-up a partir desta resposta. Lead que pediu um tempo (intenção pausa_temporaria, BPC P18): o
+        follow-up agendado fica as horas que o turno pediu para depois (o lead segue aberto)."""
+        base = agora()
+        await self.repo.agendar_followup(id_lead, base)
+        pausa = saida.contexto.get("pausa_temporaria") or {}
+        if pausa.get("horas") and (adiar := getattr(self.repo, "adiar_followups", None)):
+            await adiar(id_lead, float(pausa["horas"]), base)
+
     # ------------------------------------------------------------------ lead suspeito (app/canal/suspeito.py)
     async def _barrar_lead_suspeito(self, escritorio: Escritorio, agente: Agente | None, lead: Lead,
                                     evento: Evento) -> dict[str, Any] | None:
@@ -1296,7 +1305,7 @@ class Atendimento:
         parou_antes_de_tudo = bool(saida.contexto.get("envio_interrompido")) and not saida.contexto.get("partes_entregues")
         if saida.mensagens and modo != "laboratorio" and not parou_antes_de_tudo:
             # O relógio do follow-up começa na última resposta da IA (envio parado antes da 1ª parte: nada saiu).
-            passos.append(seguro("followup", self.repo.agendar_followup(lead.id, agora())))
+            passos.append(seguro("followup", self._agendar_followup(lead.id, saida)))
             # 20+ mensagens antigas fora da janela sem resumo: refaz a ficha pela fila (não atrasa nem derruba nada).
             passos.append(seguro("resumo", memoria.pedir_resumo_se_preciso(
                 self.repo, id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno, comeco=entrada.comeco_conversa)))

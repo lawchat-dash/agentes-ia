@@ -33,7 +33,9 @@ TOOLS_DE_PAPEL = {"sdr": "sdr", "closer": "closer", "coletadedados": "contratos"
                   # "Acione `voltarsdr`" do Desqualificado (BPC): o lead corrigiu um dado e volta ao SDR.
                   "voltarsdr": "sdr"}
 TOOLS_DE_ACAO = {"buscarcep": "buscar_cep", "buscarocep": "buscar_cep", "zapsign": "zapsign", "desenvolverdocumento": "zapsign"}
-INTENCOES = INTENCOES_BASE + ("diz_que_assinou", "pediu_link", "confirmou_dados")
+# pausa_temporaria (BPC P18 / Autismo P38): o lead pede um tempo e volta depois; a descrição vem de
+# DESCRICAO_INTENCOES_BASE (o turno responde uma vez e adia o follow-up, sem encerrar).
+INTENCOES = INTENCOES_BASE + ("pausa_temporaria", "diz_que_assinou", "pediu_link", "confirmou_dados")
 _URL_MIDIA = re.compile(r"^https?://\S+\.(?:ogg|oga|opus|mp3|wav|m4a|aac|flac|mp4|webm|mov|jpe?g|png|webp)(?:\?\S*)?$", re.I)
 _URL_NOSSA = re.compile(r"^https?://\S+/midia/[0-9a-f-]{36}/(?:audio|video|imagem)/\S+$", re.I)
 
@@ -900,7 +902,9 @@ Conversa
   disse com clareza não se confirma: siga o roteiro na mesma resposta.
 - Mensagens seguidas em que a última corrige a anterior (uma palavra digitada errado e logo depois "Não", "Sim" ou o
   dado certo) valem pela última: responda a ela e siga.
-- O atendimento é só por mensagem: não ofereça ligação, reunião ou videochamada.
+- Não ofereça ligação, reunião nem chamada de vídeo, e não diga ao lead que o atendimento é "só por mensagem". Se ele
+  pedir vídeo, o sistema avisa a equipe (quer_videochamada); se pedir ligação, avisa também (ligacao_telefonica), sem
+  você prometer a ligação.
 - Se perguntarem com quem estão falando, diga o seu nome e o do escritório e siga com a pergunta da etapa.
 - Se o lead quiser ir pessoalmente, perguntar onde fica o escritório ou quem são os advogados: diga que o atendimento
   inicial é por aqui mesmo, pelo WhatsApp, e mostre a vantagem (é mais rápido, sem fila nem deslocamento, e a gente
@@ -967,8 +971,11 @@ Situações das conversas reais dos escritórios (análise de 29/11)
 - Senha: nunca peça senha (gov.br, Meu INSS, e-mail, banco) nem código de verificação. Se o lead mandar uma senha,
   diga com cuidado que não precisa mandar senha por aqui e que é bom trocá-la depois; não repita a senha.
 - Nunca oriente nada que esconda ou mude a verdade para conseguir o benefício (declarar outra renda, separar o
-  CadÚnico, dizer que é mãe solteira tendo companheiro, mudar endereço só no papel). Se o lead propuser isso, diga
-  com gentileza que o pedido precisa seguir a situação real e avise a equipe (Análise da equipe).
+  CadÚnico, dizer que é mãe solteira tendo companheiro, mudar endereço só no papel, comprar ou "arrumar" laudo, ou
+  laudo de quem não examinou a pessoa). Se o lead propuser isso, diga com gentileza que o pedido precisa seguir a
+  situação real e avise a equipe (Análise da equipe).
+- Quem fala de pedido em andamento sem deixar claro se é com o escritório: pergunte uma vez "Esse pedido está com a
+  gente ou você fez por conta própria?". Nunca informe andamento, data, valor ou resultado.
 - Quem fala por outra pessoa (mãe, sogra, marido, filha): faça as perguntas sobre quem vai receber, na 3ª pessoa, e
   lembre que os dados e a assinatura do contrato são de quem recebe (peça o número dela quando chegar a hora).
 - Explicação longa: no máximo 2 balões de explicação seguidos antes de uma pergunta; o resto fica para depois.
@@ -982,6 +989,9 @@ REGRAS_NAO_INVENTAR = """O que você nunca inventa
   vir do roteiro, dos DADOS DO ESCRITÓRIO, dos HONORÁRIOS, dos FATOS DO SISTEMA ou da BASE DE CONHECIMENTO. Fora disso,
   diga em 1 frase que esse detalhe o escritório explica certinho quando cuidar do caso e volte à pergunta da etapa.
   Não diga que vai confirmar, perguntar ou pedir para a equipe, nem prometa retorno: ninguém é avisado por essa frase.
+- Se o lead citar um percentual, valor ou condição de honorários que não está nos HONORÁRIOS ("passa a 40% se o INSS
+  recorrer?", "pago se desistir?"), não confirme nem negue o número. Diga: "Esse detalhe dos honorários o escritório
+  explica certinho. O que já posso te dizer é que, se o benefício não for aprovado, você não paga nada."
 - Não escreva link, telefone, e-mail ou endereço que não esteja nessas fontes, nem invente estatística, credencial ou
   nome de pessoa.
 - Não prometa mandar e-mail, PDF, áudio, vídeo ou documento que o roteiro não manda nesta resposta (tickets: "enviei
@@ -1249,12 +1259,18 @@ FORMATO_NOTIFICACAO = """- "notificacao": preencha "analise_humana" só quando o
 BLOCO_HONORARIOS = ("# HONORÁRIOS DO ESCRITÓRIO (use exatamente assim; não mude número nem condição, não ofereça desconto e "
                     "não calcule o valor do caso do lead)\n")
 
-# Honorários do produto (transcrição do áudio do escritório, config.conhecimento.honorarios): nas etapas que falam de
-# valor e contrato e também no SDR e no Período de Graça, para quem pergunta o preço antes da hora (no teste, o SDR sem os
-# números respondeu "explico no momento certo" 6 vezes e a lead desistiu).
-PAPEIS_COM_HONORARIOS_TEXTO = ("sdr", "periododegraca", "closer", "contratos", "assinatura")
+# Honorários do produto (transcrição do áudio do escritório, config.conhecimento.honorarios) e o card de honorários
+# (entrada.honorarios): só nas etapas que falam de valor e contrato. SM P06 / BPC Idoso P07 (conversas reais): com os
+# números no SDR e no Período de Graça a IA citava percentual antes da proposta (e errado: "30% dos atrasados" com o card
+# de outro jeito). Para não voltar o laço do "explico no momento certo" (no teste, 6 vezes e a lead desistiu), o SDR e o
+# Período de Graça recebem HONORARIOS_SEM_NUMERO: só paga se o benefício for aprovado, e as condições vêm logo depois.
+PAPEIS_COM_HONORARIOS_TEXTO = ("closer", "contratos", "assinatura")
+PAPEIS_DE_QUALIFICACAO = ("sdr", "periododegraca")
 TITULO_HONORARIOS_TEXTO = ("# HONORÁRIOS DO ESCRITÓRIO (transcrição do áudio; responda com estes números quando o lead "
                            "perguntar valor, porcentagem ou como paga)")
+HONORARIOS_SEM_NUMERO = ("# HONORÁRIOS NESTA ETAPA (sem números)\nSe o lead perguntar quanto custa, a porcentagem ou como "
+                         "paga: diga que ele só paga se o benefício for aprovado e que você explica as condições logo "
+                         "depois, e retome a pergunta da etapa. Não diga número de honorários nesta etapa.")
 
 USO_DA_BASE = ("# USO DA BASE DE CONHECIMENTO\nO roteiro manda mais que a base. Use a base só para o que o roteiro não "
                "responde, com suas palavras, em 1 ou 2 frases, e volte para a etapa. Se não estiver na base, diga que vai "
@@ -1531,11 +1547,16 @@ def preencher_variaveis(texto: str | None, valores: dict[str, str]) -> tuple[str
     return "\n".join(linhas), faltam
 
 
+# Variáveis opcionais do card de honorários (Dados do escritório, SM P06): vazias, a linha sai do card sem evento de
+# cadastro (nem todo escritório cobra diferente na fase judicial ou tem condição de desistência).
+VARIAVEIS_OPCIONAIS = frozenset({"HONORARIOS FASE JUDICIAL", "CONDICAO DESISTENCIA"})
+
+
 def variaveis_sem_valor(textos: list[str | None], valores: dict[str, str]) -> list[str]:
-    """Variáveis citadas nos textos que não têm valor (para o evento de cadastro)."""
+    """Variáveis citadas nos textos que não têm valor (para o evento de cadastro). As opcionais ficam de fora."""
     faltam: list[str] = []
     for texto in textos:
-        faltam += [v for v in preencher_variaveis(texto, valores)[1] if v not in faltam]
+        faltam += [v for v in preencher_variaveis(texto, valores)[1] if v not in faltam and v not in VARIAVEIS_OPCIONAIS]
     return faltam
 
 
@@ -1570,8 +1591,11 @@ def montar_sistema(*, prompt: str, nome_agente: str, escritorio: str, conhecimen
     partes = [preencher_variaveis(prompt, valores)[0].strip()]
     if (regras or "").strip():
         partes.append("# REGRAS GERAIS DO ESCRITÓRIO\n" + preencher_variaveis(regras, valores)[0].strip())
-    if (honorarios or "").strip():
+    # Sem papel (prévias antigas, chamadas de teste), o card vai como antes; com papel, só onde se fala de valor.
+    if (honorarios or "").strip() and (not papel or papel in PAPEIS_COM_HONORARIOS_TEXTO):
         partes.append(BLOCO_HONORARIOS + preencher_variaveis(honorarios, valores)[0].strip())
+    if papel in PAPEIS_DE_QUALIFICACAO:
+        partes.append(HONORARIOS_SEM_NUMERO)
     if papel in PAPEIS_COM_HONORARIOS_TEXTO and (texto := preencher_variaveis(
             sem_marcadores_de_midia(honorarios_texto), valores)[0].strip()):
         partes.append(TITULO_HONORARIOS_TEXTO + "\n" + texto)
@@ -1814,9 +1838,10 @@ def sem_midias_repetidas(mensagens: list[dict[str, Any]], ja_enviadas: set[str])
 INTERNO = ("acionar tool", "transferir_para", "@agente", "@transferencia", "ferramenta:", "{{", "}}", "[[", "[mídia enviada", "[midia enviada")
 
 
-def conferir(mensagens: list[dict[str, Any]], etapa: str | None = None) -> list[str]:
-    """Travas do modo catálogo: resposta vazia, texto interno vazando e promessa de resultado."""
-    from app.cerebro.travas import PERMITIDAS_NO_CLOSER, trecho_de_promessa
+def conferir(mensagens: list[dict[str, Any]], etapa: str | None = None, do_lead: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """Travas do modo catálogo: resposta vazia, texto interno vazando e promessa de resultado. `do_lead`: as falas do
+    lead; o que a resposta cita delas entre aspas não conta como promessa (SM P12)."""
+    from app.cerebro.travas import PERMITIDAS_NO_CLOSER, sem_citacoes_do_lead, trecho_de_promessa
 
     textos = [m["texto"] for m in mensagens if m["tipo"] == "texto"]
     if not textos and not [m for m in mensagens if m["tipo"] == "midia"]:
@@ -1831,7 +1856,8 @@ def conferir(mensagens: list[dict[str, Any]], etapa: str | None = None) -> list[
     if any(_CERCA.match(linha.strip()) and "```" in linha for linha in tudo.split("\n")):
         erros.append("Não use marcação de código (```) na mensagem ao lead.")    # reserva: separar_midias já tira a cerca
     # Cita o trecho que caiu: com a orientação genérica, a 2ª tentativa repetia a mesma frase e o lead ficava pausado.
-    if promessa := trecho_de_promessa(tudo, PERMITIDAS_NO_CLOSER if etapa == "closer" else ()):
+    if promessa := trecho_de_promessa(sem_citacoes_do_lead(tudo, do_lead),
+                                      PERMITIDAS_NO_CLOSER if etapa == "closer" else ()):
         erros.append(f"Reescreva sem a expressão '{promessa}'.")
     return erros
 

@@ -72,15 +72,16 @@ async def test_dados_do_escritorio_marcam_o_passo(ambiente):  # noqa: F811
     assert (await cliente.put("/api/escritorio/dados", headers=h, json={"valores": {"nome": "X", "senha": "1"}})).status_code == 400
 
     r = await cliente.put("/api/escritorio/dados", headers=h, json={"valores": {
-        "nome": "  Silva   &  Associados ", "cnpj": "00.000.000/0001-00", "instagram": "@silva", "site": ""}})
+        "nome": "  Silva   &  Associados ", "cnpj": "11.222.333/0001-81", "instagram": "@silva", "site": ""}})
+    # SM P23: o CNPJ do exemplo (00.000.000/...) e o de dígito errado são recusados ao salvar; este é válido.
     assert r.status_code == 200, r.text
-    assert r.json()["valores"] == {"nome": "Silva & Associados", "cnpj": "00.000.000/0001-00", "instagram": "@silva"}
+    assert r.json()["valores"] == {"nome": "Silva & Associados", "cnpj": "11.222.333/0001-81", "instagram": "@silva"}
     lido = (await cliente.get("/api/escritorio/dados", headers=h)).json()
     assert lido["preenchido"] is True and lido["valores"]["nome"] == "Silva & Associados"
     # Guardado no escritório, sem apagar o resto do config.
     config = await banco._pool.fetchval("select config from agentesia_escritorios where id = $1::uuid", id_escritorio)
     config = json.loads(config) if isinstance(config, str) else config
-    assert config["dados_escritorio"]["cnpj"] == "00.000.000/0001-00"
+    assert config["dados_escritorio"]["cnpj"] == "11.222.333/0001-81"
     passo = _passos((await cliente.get("/api/inicio/primeiros-passos", headers=h)).json())["dados"]
     assert passo["situacao"] == "feito" and "Silva & Associados" in passo["detalhe"]
 
