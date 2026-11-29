@@ -90,10 +90,11 @@ def test_gratuito_nao_fica_isento_do_cem_por_cento():
 # ---------------------------------------------------------------------------- tentativas gravadas
 async def test_catalogo_grava_o_texto_reprovado_e_o_motivo():
     modelo = ModeloFalso({"extrator": extrai(),
-                          "etapa": [resposta("Pode ficar tranquila, você vai ganhar!"), resposta("Me conta o que aconteceu?")]})
+                          "etapa": [resposta("Pode ficar tranquila, você vai ganhar! Vamos seguir?"),
+                                    resposta("Me conta o que aconteceu?")]})
     saida = await turno.processar(modelo, entrada(["tenho direito?"]))
     assert saida.mensagens[0]["texto"] == "Me conta o que aconteceu?"
-    assert saida.contexto["tentativas"] == [{"texto": "Pode ficar tranquila, você vai ganhar!",
+    assert saida.contexto["tentativas"] == [{"texto": "Pode ficar tranquila, você vai ganhar! Vamos seguir?",
                                              "reprovacoes": ["Reescreva sem a expressão 'vai ganhar'."]}]
     assert saida.reprovacoes == [[{"codigo": "catalogo", "orientacao": "Reescreva sem a expressão 'vai ganhar'."}], []]
     assert "CORRIJA: Reescreva sem a expressão 'vai ganhar'." in modelo.pedidos[2]["conteudo"]
@@ -101,15 +102,17 @@ async def test_catalogo_grava_o_texto_reprovado_e_o_motivo():
 
 async def test_catalogo_reprovado_duas_vezes_grava_as_duas_tentativas():
     modelo = ModeloFalso({"extrator": extrai(),
-                          "etapa": [resposta("É 100% garantido."), resposta("Com certeza vai dar certo.")]})
+                          "etapa": [resposta("É 100% garantido. Vamos seguir?"),
+                                    resposta("Com certeza vai dar certo. Vamos seguir?")]})
     saida = await turno.processar(modelo, entrada(["e aí?"]))
     assert saida.motivo_estado == "trava_persistente"
-    assert [t["texto"] for t in saida.contexto["tentativas"]] == ["É 100% garantido.", "Com certeza vai dar certo."]
+    assert [t["texto"] for t in saida.contexto["tentativas"]] == ["É 100% garantido. Vamos seguir?",
+                                                                  "Com certeza vai dar certo. Vamos seguir?"]
     assert saida.contexto["tentativas"][1]["reprovacoes"] == ["Reescreva sem a expressão 'com certeza vai'."]
 
 
 async def test_aprovada_de_primeira_nao_grava_tentativa():
-    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Nosso atendimento é 100% online pelo WhatsApp.")})
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Nosso atendimento é 100% online pelo WhatsApp. Posso seguir com o seu caso?")})
     saida = await turno.processar(modelo, entrada(["vocês têm site?"]))
     assert saida.estado_lead is None and "tentativas" not in saida.contexto
 

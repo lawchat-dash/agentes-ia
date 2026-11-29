@@ -410,7 +410,7 @@ async def test_b7_turno_que_quebra_antes_do_envio_desfaz_etapa_e_fatos(monkeypat
 
 
 async def test_b7_quebra_depois_de_uma_parte_entregue_nao_desfaz(monkeypatch):
-    atendimento, repo, helena = montar(extrai(), [resposta("Oi!"), resposta("Certo!", FRASES["closer"], transferir="closer")])
+    atendimento, repo, helena = montar(extrai(), [resposta("Oi! Me conta o que aconteceu?"), resposta("Certo!", FRASES["closer"], transferir="closer")])
     await conversa(atendimento, "oi")
     await repo.gravar_fatos(lead=lead_de(repo), id_turno=None, fatos=[{"chave": k, "valor": v, "trecho": v}
                                                                        for k, v in QUALIFICADO.items()])
@@ -427,7 +427,7 @@ async def test_b7_quebra_depois_de_uma_parte_entregue_nao_desfaz(monkeypatch):
 
 
 async def test_b7_quinta_troca_da_ia_em_24h_e_segurada_e_pausa_com_ficha():
-    atendimento, repo, helena = montar(extrai(), [resposta("Oi!"), resposta("Certo!", FRASES["closer"], transferir="closer")])
+    atendimento, repo, helena = montar(extrai(), [resposta("Oi! Me conta o que aconteceu?"), resposta("Certo!", FRASES["closer"], transferir="closer")])
     await conversa(atendimento, "oi")
     lead = lead_de(repo)
     agora_ = datetime.now(timezone.utc)
@@ -447,7 +447,7 @@ async def test_b7_quinta_troca_da_ia_em_24h_e_segurada_e_pausa_com_ficha():
 
 
 async def test_b7_quatro_trocas_ainda_passam_e_trocas_velhas_nao_contam():
-    atendimento, repo, _helena = montar(extrai(), [resposta("Oi!"), resposta("Certo!", FRASES["closer"], transferir="closer")])
+    atendimento, repo, _helena = montar(extrai(), [resposta("Oi! Me conta o que aconteceu?"), resposta("Certo!", FRASES["closer"], transferir="closer")])
     await conversa(atendimento, "oi")
     lead = lead_de(repo)
     agora_ = datetime.now(timezone.utc)

@@ -50,7 +50,7 @@ def test_linha_de_hoje_no_fuso_de_brasilia():
 
 
 async def test_data_de_hoje_no_conteudo_do_catalogo_e_do_extrator():
-    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta()})
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Certo! Me conta o que aconteceu?")})
     saida = await turno.processar(modelo, entrada(["oi"]))
     pedido_extrator, pedido_etapa = modelo.pedidos
     # No conteúdo do agente do catálogo e do extrator, logo depois da conversa (a conversa vem primeiro: cache).

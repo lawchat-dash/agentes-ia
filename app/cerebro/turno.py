@@ -1630,8 +1630,13 @@ def _sem_pergunta_no_fim(mensagens: list[dict[str, Any]], etapa: str, destino: s
     textos = [str(m.get("texto") or "").strip() for m in mensagens if m.get("tipo") == "texto"]
     if not any(textos) or (mensagens and mensagens[-1].get("tipo") == "midia"):
         return False      # termina num áudio/vídeo do roteiro ("Escuta:" + áudio): a mídia fecha a resposta
-    # Pedido também puxa o próximo passo ("Agora me informe o seu RG.", "me passe o seu CEP"): vale como pergunta.
-    return not _resposta_pede_algo(mensagens)
+    # Pedido também puxa o próximo passo ("Agora me informe o seu RG.", "me passe o seu CEP"): vale como pergunta. O
+    # convite para o lead agir também ("Se o CPF estiver errado, é só me avisar.", "fico no aguardo").
+    return not (_resposta_pede_algo(mensagens) or any(_CONVITE.search(normalizar_texto(t)) for t in textos))
+
+
+_CONVITE = re.compile(r"\b(?:e so me (?:avisar|chamar|falar|mandar|dizer)|me (?:avisa|avise|chama|chame)|fico no aguardo|"
+                      r"aguardo (?:o seu|a sua|seu|sua|o|a) |qualquer duvida(?:,)? (?:e so|me))\b")
 
 
 def _com_a_pergunta_retomada(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], etapa: str,
