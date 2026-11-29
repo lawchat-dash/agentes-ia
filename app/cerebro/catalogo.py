@@ -1413,18 +1413,12 @@ BLOCO_HONORARIOS = ("# HONORÁRIOS DO ESCRITÓRIO (use exatamente assim; não mu
                     "não calcule o valor do caso do lead)\n")
 
 # Honorários do produto (transcrição do áudio do escritório, config.conhecimento.honorarios) e o card de honorários
-# (entrada.honorarios): só nas etapas que falam de valor e contrato. SM P06 / BPC Idoso P07 (conversas reais): com os
-# números no SDR e no Período de Graça a IA citava percentual antes da proposta (e errado: "30% dos atrasados" com o card
-# de outro jeito). Para não voltar o laço do "explico no momento certo" (no teste, 6 vezes e a lead desistiu), o SDR e o
-# Período de Graça recebem HONORARIOS_SEM_NUMERO: só paga se o benefício for aprovado, e as condições vêm logo depois.
-PAPEIS_COM_HONORARIOS_TEXTO = ("closer", "contratos", "assinatura")
-PAPEIS_DE_QUALIFICACAO = ("sdr", "periododegraca")
+# (entrada.honorarios): em todas as etapas que falam com o lead. Decisão do dono (29/11, depois das conversas reais): se a
+# lead perguntar quanto custa, a IA responde com os números do card, por escrito, também no SDR (quem não recebeu o número
+# sumiu). O número errado é barrado pela trava percentual_fora_do_card, não pela etapa.
+PAPEIS_COM_HONORARIOS_TEXTO = ("sdr", "periododegraca", "closer", "contratos", "assinatura")
 TITULO_HONORARIOS_TEXTO = ("# HONORÁRIOS DO ESCRITÓRIO (transcrição do áudio; responda com estes números quando o lead "
                            "perguntar valor, porcentagem ou como paga)")
-HONORARIOS_SEM_NUMERO = ("# HONORÁRIOS NESTA ETAPA (sem números)\nSe o lead perguntar quanto custa, a porcentagem ou como "
-                         "paga: diga que ele só paga se o benefício for aprovado e que você explica as condições logo "
-                         "depois, e retome a pergunta da etapa. Não diga número de honorários nesta etapa.")
-
 USO_DA_BASE = ("# USO DA BASE DE CONHECIMENTO\nO roteiro manda mais que a base. Use a base só para o que o roteiro não "
                "responde, com suas palavras, em 1 ou 2 frases, e volte para a etapa. Se não estiver na base, diga que vai "
                "confirmar com a equipe; nunca invente.")
@@ -1759,8 +1753,6 @@ def montar_sistema(*, prompt: str, nome_agente: str, escritorio: str, conhecimen
     # Sem papel (prévias antigas, chamadas de teste), o card vai como antes; com papel, só onde se fala de valor.
     if (honorarios or "").strip() and (not papel or papel in PAPEIS_COM_HONORARIOS_TEXTO):
         partes.append(BLOCO_HONORARIOS + preencher_variaveis(honorarios, valores)[0].strip())
-    if papel in PAPEIS_DE_QUALIFICACAO:
-        partes.append(HONORARIOS_SEM_NUMERO)
     if papel in PAPEIS_COM_HONORARIOS_TEXTO and (texto := preencher_variaveis(
             sem_marcadores_de_midia(honorarios_texto), valores)[0].strip()):
         partes.append(TITULO_HONORARIOS_TEXTO + "\n" + texto)

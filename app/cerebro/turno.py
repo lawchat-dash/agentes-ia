@@ -4159,19 +4159,13 @@ def _ultima_e_midia(entrada: Entrada) -> bool:
     return bool(novas) and bool(_MIDIA_DO_LEAD.match(novas[-1]))
 
 
-# ---------------------------------------------------------------------------- honorários com número fora de hora / fora do card
-# SM P06 / BPC Idoso P07 (conversas reais): no SDR a IA dizia "cobramos 30% dos atrasados" antes da proposta; no Closer
-# confirmava o "40%?" do lead que não estava no card. Leves: refazem uma vez, nunca pausam.
+# ---------------------------------------------------------------------------- honorários com número fora do card
+# SM P06 / BPC Idoso P07 (conversas reais): a IA confirmava o "40%?" do lead que não estava no card, e citava "30% dos
+# atrasados" com o card de outro jeito. Honorários por escrito valem em qualquer etapa (decisão do dono, 29/11): o que se
+# barra é o percentual que não está no card. Leve: refaz uma vez, nunca pausa.
 _ENTRE_ASPAS = re.compile(r"\"[^\"\n]{1,200}\"|“[^”\n]{1,200}”")
 _PERCENTUAL = re.compile(r"\d+(?:[.,]\d+)?\s*(?:%|por\s*cento)", re.I)
-_DINHEIRO = re.compile(r"R\$\s*\d[\d.]*(?:,\d{2})?", re.I)
-_PERTO_DE_HONORARIO_SDR = re.compile(r"honor|cobr|porcent|parcel")
 _PERTO_DE_HONORARIO = re.compile(r"honor|escritorio fica|cobr|\bpag")
-# Valores que a decisão 4 do dono permite por escrito: mínimo do Salário-Maternidade (R$ 6.484 = 4 × R$ 1.621) e a guia de
-# contribuição (R$ 178,31).
-_VALORES_PERMITIDOS_SEM_CARD = {"6484", "1621", "17831"}
-ORIENTACAO_HONORARIO_NA_QUALIFICACAO = ("Não diga números de honorários nesta etapa: diga que só paga se o benefício for "
-                                        "aprovado e que você explica as condições logo depois, e retome a pergunta da etapa.")
 ORIENTACAO_PERCENTUAL_FORA_DO_CARD = ("Você citou um percentual que não está nos HONORÁRIOS: tire o número e diga que esse "
                                       "detalhe dos honorários o escritório explica certinho.")
 
@@ -4190,22 +4184,6 @@ def _numeros_perto(texto: str, padrao: re.Pattern[str], perto: re.Pattern[str], 
         if perto.search(volta):
             achados.append(achado.group(0))
     return achados
-
-
-def _digitos_do_valor(valor: str) -> str:
-    valor = re.sub(r",00$", "", valor.strip())
-    return re.sub(r"\D", "", valor)
-
-
-def _honorario_na_qualificacao(textos: list[str]) -> bool:
-    """SDR e Período de Graça: percentual ou R$ perto de honorário/cobrança/parcela, fora os valores da decisão 4."""
-    for texto in textos:
-        if _numeros_perto(texto, _PERCENTUAL, _PERTO_DE_HONORARIO_SDR):
-            return True
-        if any(_digitos_do_valor(v) not in _VALORES_PERMITIDOS_SEM_CARD
-               for v in _numeros_perto(texto, _DINHEIRO, _PERTO_DE_HONORARIO_SDR)):
-            return True
-    return False
 
 
 def _percentual_fora_do_card(textos: list[str], fontes: list[str]) -> bool:
@@ -4312,9 +4290,8 @@ def _guardas_do_catalogo(entrada: Entrada, produto: Any, saida: Saida, *, etapa:
         guardas.append(_Guarda("prazo_sem_o_sistema", ORIENTACAO_PRAZO_SEM_O_SISTEMA))     # leve: nunca pausa
     config = getattr(produto, "config", None) or {}
     valores = catalogo.valores_das_variaveis(entrada.agente, entrada.escritorio, entrada.honorarios, config)
-    if etapa in catalogo.PAPEIS_DE_QUALIFICACAO and _honorario_na_qualificacao(textos):
-        guardas.append(_Guarda("honorario_na_qualificacao", ORIENTACAO_HONORARIO_NA_QUALIFICACAO))
-    elif etapa in catalogo.PAPEIS_COM_HONORARIOS_TEXTO:
+    # Honorários por escrito valem em qualquer etapa (decisão do dono, 29/11); o que se barra é o número fora do card.
+    if etapa in catalogo.PAPEIS_COM_HONORARIOS_TEXTO:
         # O card (entrada.honorarios e a transcrição do áudio) e o que o escritório escreveu (roteiro do papel e regras)
         # são a fonte; a fala do lead não é ("passa a 40%?").
         fontes = [str(entrada.honorarios or ""), str((config.get("conhecimento") or {}).get("honorarios") or ""),

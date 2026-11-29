@@ -217,14 +217,12 @@ async def test_turno_le_honorarios_da_config_do_agente():
     prod = produto()
     prod.config["conhecimento"] = {"honorarios": "O escritório recebe {{HONORARIOS QTD SALARIOS}} salários."}
     prod.config["variables"] = {"HONORARIOS QTD SALARIOS": "3"}
-    # SM P06 (grupo 4 da noite): o SDR deixou de receber os números (citava percentual antes da proposta); recebe a
-    # orientação sem número ("só paga se for aprovado"), que evita o laço do "explico no momento certo".
-    for etapa, deve in (("closer", True), ("sdr", False), ("desqualificado", False)):
+    # Decisão do dono (29/11): os números dos honorários vão também no SDR (quem não recebeu o número sumiu).
+    for etapa, deve in (("closer", True), ("sdr", True), ("desqualificado", False)):
         modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Certo.")})
         await turno.processar(modelo, entrada(["quanto custa?"], etapa=etapa, prod=prod))
         enviado = next(p["sistema"] for p in modelo.pedidos if p["papel"] == "etapa")
         assert ("O escritório recebe 3 salários." in enviado) == deve
-        assert (catalogo.HONORARIOS_SEM_NUMERO in enviado) == (etapa == "sdr")
 
 
 # ---------------------------------------------------------------------------- salvar (PATCH) e aba Conhecimento

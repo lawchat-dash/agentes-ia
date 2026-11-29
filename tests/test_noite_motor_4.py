@@ -145,24 +145,26 @@ def _sistema(papel, honorarios="30% dos atrasados, só se o benefício for aprov
                                    papel=papel, honorarios=honorarios)
 
 
-def test_card_de_honorarios_so_do_closer_em_diante():
-    assert "HONORÁRIOS DO ESCRITÓRIO" not in _sistema("sdr") and catalogo.HONORARIOS_SEM_NUMERO in _sistema("sdr")
-    assert "HONORÁRIOS DO ESCRITÓRIO" not in _sistema("periododegraca")
-    assert "HONORÁRIOS DO ESCRITÓRIO" in _sistema("closer") and catalogo.HONORARIOS_SEM_NUMERO not in _sistema("closer")
-    assert catalogo.PAPEIS_COM_HONORARIOS_TEXTO == ("closer", "contratos", "assinatura")
+def test_card_de_honorarios_em_todas_as_etapas_decisao_do_dono():
+    # Decisão do dono (29/11): honorários por escrito quando a lead perguntar, também no SDR.
+    for papel in ("sdr", "periododegraca", "closer"):
+        assert "HONORÁRIOS DO ESCRITÓRIO" in _sistema(papel), papel
 
 
-async def test_sdr_com_percentual_de_honorario_recebe_a_correcao():
-    assert turno._honorario_na_qualificacao(["A gente cobra 30% dos atrasados, só no final."])
-    _, saida = await turno_com(["quanto vocês cobram?"], [resposta("Nós cobramos 30% dos atrasados. Ele tem laudo?"),
-                                                          resposta("Você só paga se for aprovado. Ele tem laudo?")])
-    assert "honorario_na_qualificacao" in codigos(saida)
+CARD = "30% dos atrasados, só se o benefício for aprovado."
 
 
-def test_valores_da_decisao_4_passam_no_sdr():
-    assert not turno._honorario_na_qualificacao(["Se for aprovado, no mínimo R$ 6.484."])
-    assert not turno._honorario_na_qualificacao(["A guia é de R$ 178,31, paga uma parcela por mês."])
-    assert not turno._honorario_na_qualificacao(["Você disse \"cobram 30%?\", e eu explico logo depois."])
+async def test_sdr_diz_o_percentual_do_card_sem_correcao():
+    _, saida = await turno_com(["quanto vocês cobram?"], [resposta("Os honorários são 30% dos atrasados, só se o benefício "
+                                                                   "for aprovado. Ele tem laudo?")], honorarios=CARD)
+    assert "percentual_fora_do_card" not in codigos(saida)
+
+
+async def test_sdr_nao_confirma_percentual_fora_do_card():
+    _, saida = await turno_com(["é 50%?"], [resposta("Sim, os honorários são 50% dos atrasados. Ele tem laudo?"),
+                                            resposta("Os honorários são de 30% dos atrasados. Ele tem laudo?")],
+                               honorarios=CARD)
+    assert "percentual_fora_do_card" in codigos(saida)
 
 
 async def test_closer_nao_confirma_percentual_do_lead_fora_do_card():
