@@ -31,7 +31,7 @@ DO_EXTRATOR = ("quer_videochamada", "quer_audio", "nao_sabe_ler", "cliente_antig
 # Só fazem sentido onde há contrato em andamento (papéis com a ação zapsign): fora dali o turno descarta.
 SO_NO_CONTRATO = ("foto_contrato", "endereco_sem_falar", "contrato_manual")
 # Avisam a equipe sem tirar a IA da conversa: ela segue, com a orientação abaixo (e sem áudio, no caso da surdez).
-SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial")
+SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial", "mais_de_um_beneficiario")
 ORIENTACAO_SEM_PAUSA = {
     "deficiencia_auditiva": ("O lead tem deficiência auditiva: converse só por texto, com frases claras; nunca mande "
                              "áudio nem peça para ele ouvir algo."),
@@ -66,7 +66,10 @@ def tem_audio_de_pedido(conhecimento: dict[str, Any] | None) -> bool:
 
 # Marcados pelo agente do papel (dependem do roteiro).
 DO_AGENTE = ("analise_humana",)
-SINAIS = DO_EXTRATOR + DO_AGENTE
+# Marcados pelo próprio motor (turno), nunca pelo extrator nem pelo agente: só avisam a equipe (SEM_PAUSA). BPC P18/P22:
+# mais de uma pessoa que pode receber na mesma conversa (fato outros_beneficiarios).
+DO_MOTOR = ("mais_de_um_beneficiario",)
+SINAIS = DO_EXTRATOR + DO_AGENTE + DO_MOTOR
 # Havendo mais de um, a videochamada vem primeiro (prioridade máxima no n8n); o resto segue a ordem em que veio.
 PRIORIDADE = ("quer_videochamada",)
 
@@ -83,7 +86,7 @@ def do_papel(sinais: tuple[str, ...], ferramentas: dict[str, Any]) -> tuple[str,
     if not ferramentas.get("notificacao"):
         return ()
     contrato = "zapsign" in (ferramentas.get("acoes") or [])
-    return tuple(s for s in sinais if contrato or s not in SO_NO_CONTRATO)
+    return tuple(s for s in sinais if (contrato or s not in SO_NO_CONTRATO) and s not in DO_MOTOR)
 
 
 # Descrição de cada sinal para o extrator, com os 'NÃO é' do prompt do n8n. Editável por produto no painel do super
@@ -99,9 +102,12 @@ DESCRICAO_DOS_SINAIS = {
                       "\"já fui aí no escritório\", \"te entreguei os papéis\", \"vocês já deram entrada?\", \"alguma novidade do "
                       "meu processo?\", \"esse WhatsApp é da doutora X, eu converso por aqui\"). "
                       "NÃO é: \"tenho advogado\", \"meu advogado disse\", processo em OUTRO lugar.",
+    # BPC P08/P27 (conversas reais): "aposentar meu filho", "auxílio do autista" é o próprio BPC com outro nome.
     "outro_beneficio": "pede um benefício diferente do que está em conversa{conversa}. NÃO é: menção genérica a INSS "
                        "ou benefício, nem contar que recebe ou recebeu outro, nem a frase pronta do anúncio (\"Quero "
-                       "falar com um especialista em X\", com ou sem código), sozinha; vale o que o lead contar depois.",
+                       "falar com um especialista em X\", com ou sem código), sozinha; vale o que o lead contar depois; "
+                       "nem chamar o BPC de aposentadoria, auxílio, pensão, loas ou BSP ao falar de criança ou PcD que "
+                       "nunca trabalhou (\"aposentar meu filho\", \"auxílio do autista\").",
     "dificuldade_assinatura": "problema no ato de assinar (\"link não abre\", \"não consigo assinar\", \"deu erro na "
                               "assinatura\"). NÃO é: dúvida geral sobre o contrato.",
     "muitas_objecoes": "resistência repetida 3 ou mais vezes que trava o avanço (inclui a mesma pergunta repetida 3 ou "
@@ -111,9 +117,12 @@ DESCRICAO_DOS_SINAIS = {
                      "que acabou de mandar. NÃO é: selfie, documento pessoal (RG, CNH), laudo, comprovante, só falar do contrato.",
     "endereco_sem_falar": "(só na fase do contrato): recusa passar o endereço, desvia sem informar ou questiona o motivo "
                           "sem fornecer. NÃO é: já informou (mesmo incompleto), pediu tempo para procurar, ainda não foi pedido.",
-    "contrato_manual": "(só na fase do contrato): pede contrato físico ou impresso; quem assina é representante, curador, "
-                       "procurador ou responsável por menor; não consegue assinatura digital de jeito nenhum (sem celular, sem e-mail, "
-                       "sem documento com foto). NÃO é: dificuldade pontual com o link (isso é dificuldade_assinatura).",
+    # BPC Autismo P20 (conversas reais): "sou a mãe dele, eu que assino" pausava o lead como contrato manual.
+    "contrato_manual": "(só na fase do contrato): pede contrato físico; quem assina NÃO é pai, mãe ou tutor com guarda "
+                       "(avó ou tia sem guarda, procurador); beneficiário adulto com curador ou que não consegue assinar; "
+                       "quem assina tem menos de 18 anos; não consegue assinatura digital de jeito nenhum. NÃO é: mãe ou "
+                       "pai assinando pelo filho menor; CPF da criança ainda não emitido (fica pendente); dificuldade "
+                       "pontual com o link (isso é dificuldade_assinatura).",
     "atendimento_presencial": "quer ir pessoalmente ao escritório ou ser atendido presencialmente (\"posso ir aí?\", "
                               "\"prefiro ir pessoalmente\", \"quero marcar para ir no escritório\"). NÃO é: só perguntar onde fica o escritório "
                               "ou o endereço dele.",
@@ -169,8 +178,9 @@ def partes_do_auditor(beneficio: str | None = None) -> dict[str, tuple[str, str,
                   "tratado e o lead pede um DIFERENTE dele; diz que quer outro. Sem isso claro, é inválido")
     return {**PARTES_DO_AUDITOR, "outro_beneficio": (
         "LEAD REQUER CONVERSA DE OUTRO BENEFÍCIO", "chama o especialista desse benefício", valido,
-        "é o mesmo benefício em conversa, ou o mesmo com outro nome; dúvida sobre o próprio benefício em conversa "
-        "(prazo, valor, documentos); dúvida genérica; só comentou que recebe ou recebeu outro",
+        "é o mesmo benefício em conversa, ou o mesmo com outro nome (\"aposentar meu filho\", \"auxílio do autista\" "
+        "num caso de BPC); dúvida sobre o próprio benefício em conversa (prazo, valor, documentos); dúvida genérica; só "
+        "comentou que recebe ou recebeu outro",
         'Pode citar o benefício; não diga se tem direito. Tom: "Entendi! Vou solicitar para a nossa equipe responsável '
         'por esse benefício para entender melhor o seu caso, combinado?"',
         "Retome o benefício que estava em conversa.")}

@@ -1305,15 +1305,18 @@ class Atendimento:
         for evento in saida.eventos:
             if self._automacao_ja_anota(agente, evento["tipo"], saida.etapa_depois):
                 continue                                 # a nota configurada pelo escritório já vai: sem nota dobrada
-            ficha_do_caso = saida.ficha if self._e_passagem(evento["tipo"]) else None
-            notas.append((evento["tipo"], evento.get("descricao") or "", ficha_do_caso))
+            # Sinal que só avisa (pausa=False: deficiência auditiva, mais de um beneficiário): a IA segue na conversa,
+            # então a nota não pode dizer que ela saiu nem leva a ficha de passagem.
+            sem_pausa = (evento.get("detalhe") or {}).get("pausa") is False
+            ficha_do_caso = saida.ficha if self._e_passagem(evento["tipo"]) and not sem_pausa else None
+            notas.append((evento["tipo"], evento.get("descricao") or "", ficha_do_caso, sem_pausa))
 
         async def eventos_e_notas() -> None:
             # Os eventos antes das notas: a nota repetida conta as ocorrências do problema na tabela de eventos.
             await seguro("eventos", self.repo.gravar_eventos(
                 id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno, eventos=saida.eventos))
-            await _em_paralelo(*(self._nota_de_problema(escritorio, lead, tipo, descricao, ficha=ficha)
-                                 for tipo, descricao, ficha in notas))
+            await _em_paralelo(*(self._nota_de_problema(escritorio, lead, tipo, descricao, ficha=ficha, sem_pausa=sem_pausa)
+                                 for tipo, descricao, ficha, sem_pausa in notas))
         passos.append(eventos_e_notas())
         if modo != "laboratorio" and saida.contexto.get("partes_entregues") \
                 and not any(m.get("autor") == "você" for m in entrada.historico):
@@ -1801,6 +1804,7 @@ class Atendimento:
                              "Responda manualmente.",
         "analise_manual": "🔎 Caso para a equipe avaliar ({detalhe}). A IA saiu da conversa: responda manualmente.",
         "sinal": "🔔 O lead precisa de atenção da equipe ({detalhe}). A IA saiu da conversa: responda manualmente.",
+        "sinal_sem_pausa": "🔔 Atenção da equipe: o lead {detalhe}. A IA segue a conversa; acompanhe por aqui.",
         # Leva 1 (25/11): passagens decididas pelo código (B3, B6, B7), sempre com a ficha do caso.
         "formato_invalido": "⚠️ A IA respondeu fora do formato e saiu da conversa (o lead recebeu a mensagem padrão). "
                             "Continue manualmente.",
@@ -1829,7 +1833,7 @@ class Atendimento:
     }
 
     async def _nota_de_problema(self, escritorio: Escritorio, lead: Lead, tipo: str, detalhe: str,
-                                inteiro: bool = False, ficha: str | None = None) -> None:
+                                inteiro: bool = False, ficha: str | None = None, sem_pausa: bool = False) -> None:
         """Avisa a equipe dentro da conversa, na Helena, no máximo 1 vez a cada 6 h por problema.
 
         inteiro=True usa o detalhe todo (um motivo escrito para a equipe); senão só o fim do código ('onde:motivo').
@@ -1838,7 +1842,8 @@ class Atendimento:
         trava = tipo                                         # cada sinal tem a própria trava de 6 h
         if tipo.startswith("sinal_") and tipo != "sinal_recusado":
             sinal = tipo.removeprefix("sinal_")
-            tipo, detalhe, inteiro = "sinal", automacoes.NOMES_SINAIS.get(sinal, sinal.replace("_", " ")), True
+            tipo, detalhe, inteiro = ("sinal_sem_pausa" if sem_pausa else "sinal",
+                                      automacoes.NOMES_SINAIS.get(sinal, sinal.replace("_", " ")), True)
         modelo = self.NOTAS_DE_PROBLEMA.get(tipo)
         if not modelo or not lead.id_sessao_helena:
             return

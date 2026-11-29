@@ -75,8 +75,10 @@ PARTES: dict[str, tuple[str, str, str, str, str, str]] = {
         "Siga; se pediu tempo, diga que pode mandar quando puder."),
     "contrato_manual": (
         "NECESSÁRIO FAZER O CONTRATO MANUALMENTE", "a equipe prepara o contrato fora do fluxo automático",
-        "pediu contrato físico ou impresso; quem assina é representante legal, curador, procurador ou responsável por menor; não consegue assinatura digital de jeito nenhum; dados fora do padrão (falta CPF, nome divergente)",
-        "o fluxo automático ainda é possível; dificuldade pontual no link (isso seria dificuldade_assinatura)",
+        # BPC Autismo P20 (conversas reais): a mãe que assina pelo filho e o CPF da criança ainda não emitido pausavam
+        # o lead; o contrato do BPC infantil já é assinado pelo responsável no fluxo automático.
+        "pediu contrato físico; quem assina NÃO é pai, mãe ou tutor com guarda (avó ou tia sem guarda, procurador); beneficiário adulto com curador ou que não consegue assinar; quem assina tem menos de 18 anos; não consegue assinatura digital de jeito nenhum",
+        "o fluxo automático ainda é possível; mãe ou pai assinando pelo filho menor; CPF da criança ainda não emitido (fica pendente); dificuldade pontual no link (isso seria dificuldade_assinatura)",
         "Diga que a equipe vai preparar o contrato do jeito certo para o caso dele e entrar em contato.",
         "Siga com o fluxo normal de assinatura."),
     "atendimento_presencial": (

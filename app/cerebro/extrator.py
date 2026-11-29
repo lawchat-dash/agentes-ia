@@ -101,7 +101,10 @@ anúncio ("Quero falar com um especialista em X", com ou sem código), sozinha; 
 - muitas_objecoes: três ou mais objeções (golpe, honorários, família, 'vou pensar') e segue resistente. \
 Reclamar que a atendente repetiu a pergunta ('já te falei', 'já respondi') NÃO é objeção.
 - endereco_sem_falar: recusa passar o endereço ou desvia quando pedido.
-- contrato_manual: pede contrato impresso, quem assina é representante/curador, ou não consegue assinatura digital.
+- contrato_manual: pede contrato físico; quem assina não é pai, mãe ou tutor com guarda (procurador, avó ou tia sem \
+guarda); adulto com curador ou que não consegue assinar; quem assina tem menos de 18 anos; ou não consegue assinatura \
+digital de jeito nenhum. NÃO é: mãe ou pai assinando pelo filho menor; CPF da criança ainda não emitido; dificuldade \
+pontual com o link.
 
 Intenções (true só quando estiver claro nas mensagens novas):
 - pediu_humano: pede uma pessoa no lugar da IA (atendente, humano, 'não quero falar com robô'). NÃO é: a mensagem pronta do anúncio ('Quero falar com um especialista em ...', 'quero mais informações'), querer conhecer o escritório pessoalmente, nem perguntar se são advogados.
@@ -425,7 +428,70 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
                 extracao.fatos.append(FatoExtraido("situacao", valor, achado.group(0)))
                 extracao.resolvidos.append({"chave": "situacao", "valor": valor, "trecho": achado.group(0), "pergunta": ""})
                 break
+    _conferir_bpc(extracao, historico, novas, produto, texto_lead)
     return extracao
+
+
+# BPC P08/P27/P33 (conversas reais): "como faço pra aposentar meu filho pelo LOAS?", "quero me aposentar" e "vai me
+# aposentar?" são o pedido do próprio BPC, mas viravam recebe_beneficio=aposentadoria (motivo de desqualificar) e o
+# sinal outro_beneficio (pausa). Só quem diz que JÁ é aposentado fica com a aposentadoria.
+PEDIDO_DE_APOSENTAR = re.compile(r"\b(?:quero|queria|consigo|como fa[cç]o|d[aá] pra|posso|vai me)\b.{0,20}\baposentar\b|"
+                                 r"aposentar\w* .{0,15}pel[oa] (?:loas|bpc)|aposentar (?:meu|minha) (?:filh\w*|crianca)")
+_JA_APOSENTADO = re.compile(r"\bsou aposentad\w*|\brecebo aposentadoria\b|\bja (?:me )?aposentei\b")
+# O BPC chamado por outro nome (de criança ou PcD que nunca trabalhou): não é outro benefício.
+_BPC_COM_OUTRO_NOME = re.compile(r"aposentar\w* .{0,15}pel[oa] (?:loas|bpc)|aposentar (?:meu|minha) (?:filh\w*|crianca)|"
+                                 r"\bauxilio do (?:autista|deficiente)\b|\baposentadoria (?:de|do) deficiente\b")
+_OUTRO_BENEFICIO_NOMEADO = re.compile(r"\b(?:pensao por morte|salario maternidade|auxilio doenca|auxilio acidente|"
+                                      r"aposentadoria (?:por idade|rural|por tempo|especial)|seguro desemprego)\b")
+# BPC P13 / Autismo P09: valor do Bolsa Família ou de outro programa ("recebo bolsa família, somente... recebo 600",
+# "uns 103 por cabeça no CAD único") virava a renda da casa. Fica vazio até o lead confirmar a renda de trabalho.
+_PROGRAMA_SOCIAL = re.compile(
+    r"\b(?:bolsa familia|bolsa|auxilio gas|vale gas|gas do povo|mais infancia|pe de meia|programa\w*|cad ?unico|"
+    r"cadastro unico|cadiunico|cardunico|cadeado unico|do cadastro|no cadastro|por cabeca|por pessoa|per capita|"
+    r"auxilio brasil|renda cidada|tarifa social|cesta basica)\b|\bauxilio\b(?! (?:doenca|acidente|maternidade|reclusao))")
+_CONTRIBUICAO_AO_INSS = re.compile(r"\b(?:carne\w*|contribu\w*|pag\w* (?:o )?inss|guia do inss)\b")
+# Palavras que podem vir em volta de um número solto ("recebo 600", "uns 300 reais por mês").
+_EM_VOLTA_DO_NUMERO = {"recebo", "recebe", "recebemos", "ganho", "ganha", "vem", "entra", "e", "da", "de", "do",
+                       "uns", "umas", "mais", "ou", "menos", "cerca", "so", "somente", "apenas", "r", "rs", "reais",
+                       "real", "por", "mes", "mensal", "no", "pouco", "o", "a", "valor", "um", "uma", "mil", "quase",
+                       "tipo", "acho", "que", "sim", "isso", "ta", "to", "eu", "pila", "conto", "contos", "hoje"}
+
+
+def _numero_solto(trecho_normal: str) -> bool:
+    palavras = trecho_normal.split()
+    return any(p.isdigit() for p in palavras) and all(p.isdigit() or p in _EM_VOLTA_DO_NUMERO for p in palavras)
+
+
+def _descartar(extracao: Extracao, fato: FatoExtraido, motivo: str) -> None:
+    extracao.fatos.remove(fato)
+    extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho, "motivo": motivo})
+
+
+def _conferir_bpc(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], produto: Any,
+                  texto_lead: str) -> None:
+    """Conferências determinísticas dos fatos do BPC (pedido de aposentar, renda de programa social, carnê)."""
+    from app.cerebro import catalogo
+
+    if not catalogo.e_bpc(catalogo.familia_do_produto(getattr(produto, "config", {}) or {})):
+        return
+    pede_aposentar = bool(PEDIDO_DE_APOSENTAR.search(texto_lead)) and not _JA_APOSENTADO.search(texto_lead)
+    pergunta = normalizar(resposta_curta.ultima_pergunta(historico))
+    for fato in list(extracao.fatos):
+        trecho = normalizar(fato.trecho)
+        if fato.chave == "recebe_beneficio" and pede_aposentar and (
+                fato.valor == "aposentadoria" or (fato.valor == "bpc" and PEDIDO_DE_APOSENTAR.search(trecho))):
+            _descartar(extracao, fato, "pedido_de_aposentar")
+        elif fato.chave == "renda_total_reais" and str(fato.valor) != "0":
+            if _PROGRAMA_SOCIAL.search(trecho) or _CONTRIBUICAO_AO_INSS.search(trecho):
+                _descartar(extracao, fato, "renda_de_programa_social")
+            elif _numero_solto(trecho) and (_PROGRAMA_SOCIAL.search(pergunta) or _PROGRAMA_SOCIAL.search(texto_lead)
+                                            or _CONTRIBUICAO_AO_INSS.search(texto_lead)):
+                _descartar(extracao, fato, "renda_de_programa_social")
+    if "outro_beneficio" in extracao.sinais and _BPC_COM_OUTRO_NOME.search(texto_lead) \
+            and not _OUTRO_BENEFICIO_NOMEADO.search(texto_lead):
+        extracao.sinais = [s for s in extracao.sinais if s != "outro_beneficio"]
+        extracao.rejeitados.append({"chave": "sinal:outro_beneficio", "valor": True, "trecho": texto_lead[:200],
+                                    "motivo": "e_o_proprio_bpc"})
 
 
 # Na ordem: perda e adoção antes (falam de bebê/filho também); gestante antes de pós-parto ("to grávida de novo, meu

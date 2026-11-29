@@ -97,7 +97,9 @@ GUIA_DA_QUALIFICACAO = {
     "ja_foi_clt": "sim | nao (já trabalhou de carteira assinada alguma vez)",
     "aposentado": aa.GUIA_DO_APOSENTADO,
     "ja_recebe_auxilio_acidente": aa.GUIA_DO_JA_RECEBE,
-    "tem_advogado_no_caso": "sim | nao (só advogado cuidando DESTE caso; advogado de outro assunto não conta)",
+    # BPC P16: "a advogada já saiu do caso" ou "encerrou" não é advogado de hoje.
+    "tem_advogado_no_caso": ("sim | nao (só advogado cuidando DESTE caso; advogado de outro assunto não conta; advogado "
+                             "que já saiu ou encerrou = nao)"),
     "documentos_rurais": "sim | nao (tem documentos do trabalho na roça)",
     "aceite_honorarios": "sim | nao | nao_sabe (\"sim\" só quando o lead aceita com clareza a proposta e os honorários; "
                          "\"não sei\", \"vou ver\", \"vou pensar\", \"talvez\" = nao_sabe)",
@@ -108,29 +110,91 @@ GUIA_DA_QUALIFICACAO = {
     "beneficiario_idade": "idade de quem vai receber o benefício, em anos (número inteiro; bebê de meses = 0)",
     "condicao_saude": "doença, deficiência ou condição de quem vai receber (\"autismo\", \"TEA\", \"cadeirante\"), nas "
                       "palavras do lead. Nunca vai para bairro, profissão nem outro dado do contrato",
-    "recebe_beneficio": "nenhum | bpc | aposentadoria | pensao_morte | auxilio_doenca | bolsa_familia | outro (benefício "
-                        "que quem vai receber já recebe HOJE; \"não recebe nada\" = nenhum; benefício de outra pessoa "
-                        "da casa não conta)",
-    "pessoas_na_casa": "quantas pessoas moram na casa, contando quem vai receber (número inteiro)",
+    # BPC P08/P27/P33 e P04 (conversas reais): "já recebo" solto, BPC do irmão, "quero aposentar meu filho pelo LOAS"
+    # e benefício cortado viravam recebe_beneficio=bpc/aposentadoria e desqualificavam quem tinha direito.
+    "recebe_beneficio": ("nenhum | bpc | beneficio_parado | aposentadoria | pensao_morte | auxilio_doenca | "
+                         "bolsa_familia | outro (benefício que quem vai receber já recebe HOJE; \"não recebe nada\" = "
+                         "nenhum; benefício de outra pessoa da casa não conta). Só preencha quando o tipo foi dito E é de "
+                         "quem vai receber agora. \"Já recebo\", \"só recebo o benefício\" ou \"benefício do governo\" "
+                         "soltos = vazio. BPC de irmão ou da mãe = nenhum (e R$ 0 na renda). \"Eu recebo o BPC dele\" ou "
+                         "\"no meu nome\" = bpc da criança, a confirmar. Criança ou PcD \"aposentado(a)\" = bpc. \"Quero "
+                         "me aposentar\", \"aposentar pelo LOAS\", \"vai me aposentar?\" e \"quero aposentar meu filho\" "
+                         "são pedido do BPC, não benefício recebido. bpc ou aposentadoria SÓ se está sendo pago hoje. "
+                         "Cortado, cessado, suspenso, bloqueado ou parou de cair = beneficio_parado. \"Aposentadoria de "
+                         "deficiente\", \"do LOAS\" ou \"auxílio do deficiente\" = bpc (ou beneficio_parado, se parou)"),
+    # BPC P04: quem já recebe o BPC e fala de atrasados ou de revisão não é desqualificado (a equipe olha o caso).
+    "bpc_ativo_assunto": ("atrasados | revisao_irregularidade | nenhum (só quando quem vai receber já recebe o BPC hoje: "
+                          "atrasados = quer valores atrasados ou retroativos do BPC; revisao_irregularidade = o INSS "
+                          "chamou para revisão, apontou irregularidade ou cobra devolução; nenhum = não falou disso)"),
+    # BPC P06 e Idoso P01 (conversas reais): avó, tio e sobrinho entravam no grupo e a renda saía errada.
+    "pessoas_na_casa": ("quantas pessoas do GRUPO FAMILIAR de quem vai receber moram com ele, contando ele (número "
+                        "inteiro): cônjuge ou companheiro(a) (mesmo sem papel), pai, mãe, padrasto, madrasta, irmãos "
+                        "solteiros, filhos e enteados solteiros, menores tutelados. NÃO conte avós, tios, sobrinhos, "
+                        "primos, netos, genros, noras, sogros, cunhados, ex-cônjuge, irmãos ou filhos casados, em união, "
+                        "divorciados ou viúvos, visita, namorado(a) que não mora junto, cuidador, internado, quem mora em "
+                        "outra casa do mesmo lote ou nos fundos, nem quem está no CadÚnico mas não mora mais lá. O "
+                        "parentesco é sempre em relação a quem vai receber: quando a mãe da criança diz \"minha mãe\" ou "
+                        "\"meu padrasto\", são avós (fora); \"minha irmã\" é tia (fora); \"meu marido\" é pai ou padrasto "
+                        "(entra). Se ainda não deu para saber o parentesco ou o estado civil de algum morador, deixe vazio"),
+    "moradores_fora_do_grupo": ("quem mora na casa mas NÃO entra no grupo familiar (avó, tio, sobrinho, cunhado, "
+                                "cuidador...), em poucas palavras do lead (\"avó materna e um tio\"); só o que foi dito"),
     "renda_casa": "renda da casa como o lead disse (\"um salário mínimo\", \"uns 1.500\"), sem fazer conta",
-    "renda_total_reais": "soma em reais, por mês, do que TODAS as pessoas da casa recebem (salário, bico, aposentadoria, "
-                         "pensão, aluguel), SEM Bolsa Família, sem o BPC de outra pessoa da casa e sem a aposentadoria ou "
-                         "benefício de até 1 salário mínimo de um idoso (65+) ou de uma pessoa com deficiência da casa "
-                         "(Lei 8.742, art. 20, §14). Só com "
-                         "os valores que o lead disse (\"um salário mínimo\" = 1621). Quando ele contar mais uma renda, "
-                         "devolva a soma nova; \"ninguém trabalha\", \"não tenho renda\" = 0",
+    "renda_total_reais": ("soma em reais, por mês, só da renda das pessoas do grupo familiar (as de pessoas_na_casa). "
+                          "Salário, bico, autônomo, MEI, aluguel recebido e seguro-desemprego contam inteiros. Bolsa "
+                          "Família, Auxílio Gás, Tarifa Social, cesta, ajuda de parente ou de igreja, auxílios eventuais "
+                          "e BPC de outro membro ficam de fora. Benefício conta pelo valor BRUTO: desconto de empréstimo "
+                          "ou consignado não reduz. Sem a aposentadoria ou benefício de até 1 salário mínimo de um idoso "
+                          "(65+) ou de uma pessoa com deficiência da casa (Lei 8.742, art. 20, §14). Só com os valores que "
+                          "o lead disse (\"um salário mínimo\" = 1621; \"300 e pouco\" = 300). Quando ele contar mais uma "
+                          "renda, devolva a soma nova; \"ninguém trabalha\", \"não tenho renda\" = 0. Valor dito junto ou "
+                          "logo depois do Bolsa Família, Auxílio Gás, Mais Infância, Pé-de-Meia ou outro programa federal, "
+                          "estadual ou municipal; renda \"do cadastro\", \"do CadÚnico\", \"por cabeça\" ou \"por "
+                          "pessoa\"; \"auxílio\" sem nome; ou dois benefícios num número só: deixe vazio até o lead "
+                          "confirmar (não some nem descarte). Contribuição paga ao INSS (carnê) não é renda"),
+    # Interino (BPC P06/P05), até o dono decidir a regra única: benefício de outro morador e pensão alimentícia.
+    "renda_a_conferir": ("sim | nao (sim quando a renda do grupo tem aposentadoria ou pensão do INSS de outro morador "
+                         "acima de 1 salário mínimo, ou de morador que não é idoso 65+ nem pessoa com deficiência; pensão "
+                         "alimentícia; ou só o valor líquido de um benefício com consignado ou empréstimo descontado)"),
+    "gastos_condicao_reais": ("gasto em reais, por mês, com a condição de quem vai receber (remédio, terapia, consulta, "
+                              "fralda e transporte da condição), só o que o lead disse; sem valor dito, deixe vazio"),
+    # BPC P18/P22 e Idoso P02: dois filhos ou mãe e pai na mesma conversa; os dados da 2ª pessoa sobrescreviam os da 1ª.
+    "outros_beneficiarios": ("dados de uma 2ª pessoa (ou mais) que também pode receber, em poucas palavras (nome, idade, "
+                             "condição: \"irmão, 9 anos, TDAH\"). Esses dados vão aqui, não em beneficiario_idade nem em "
+                             "condicao_saude; correção da mesma pessoa vai no fato normal"),
+    # BPC P16: "quero tirar dele", "tá enrolado, posso passar pra vocês?".
+    "quer_trocar_advogado": ("sim | nao (sim quando o lead tem advogado neste caso e diz que quer trocar ou tirar o caso "
+                             "dele: \"quero tirar dele\", \"tá enrolado, posso passar pra vocês?\", \"quero mudar de "
+                             "advogado\")"),
 }
 # Valores aceitos dos fatos do BPC (mesmo formato de aa.FATOS: None = texto livre, "int:a-b" = inteiro no intervalo).
 FATOS_BPC: dict[str, tuple[str, ...] | str | None] = {
     "beneficiario_relacao": ("proprio", "filho", "pai_mae", "conjuge", "outro"),
     "beneficiario_idade": "int:0-130",
     "condicao_saude": None,
-    "recebe_beneficio": ("nenhum", "bpc", "aposentadoria", "pensao_morte", "auxilio_doenca", "bolsa_familia", "outro"),
+    "recebe_beneficio": ("nenhum", "bpc", "beneficio_parado", "aposentadoria", "pensao_morte", "auxilio_doenca",
+                         "bolsa_familia", "outro"),
+    "bpc_ativo_assunto": ("atrasados", "revisao_irregularidade", "nenhum"),
     "pessoas_na_casa": "int:1-30",
+    "moradores_fora_do_grupo": None,
     "renda_casa": None,
     "renda_total_reais": "int:0-200000",
+    "renda_a_conferir": ("sim", "nao"),
+    "gastos_condicao_reais": "int:0-200000",
+    "outros_beneficiarios": None,
     "tem_advogado_no_caso": ("sim", "nao"),
+    "quer_trocar_advogado": ("sim", "nao"),
 }
+# Glossário do extrator do BPC (P19 e Autismo P40, conversas reais): como o lead escreve condição e benefício. Só
+# entra no guia das famílias bpc_*.
+GLOSSARIO_BPC = (
+    "Como o lead escreve (glossário): \"encostado\" ou \"afastado pelo INSS\" = auxilio_doenca; \"cadeado único\", "
+    "\"cad único\", \"cadiunico\", \"cardunico\" e \"cadastro do CRAS\" = CadÚnico; \"loa\", \"lós\", \"loas\", \"BSP\", "
+    "\"aposentadoria de deficiente\", \"auxílio do deficiente\" e \"auxílio salário mínimo\" = BPC; \"imperativo\", "
+    "\"imperatividade\", TDH, TDA, TDHA, DTH, ttah, hiperatividade e déficit de atenção = TDAH; tody, thod, todi e "
+    "opositor desafiador = TOD; autista, altista, aldista, autismozinho e espectro = TEA (grau, gral, nível ou suporte 1, "
+    "2 ou 3 = nível do TEA); downe e Dow = síndrome de Down; aplepsia e pelepcia = epilepsia; ernia = hérnia; perisa = "
+    "perícia; sep = CEP; sid = CID; lodo = laudo. Grave a condição corrigida só quando a grafia for inequívoca; na "
+    "dúvida, deixe as palavras do lead.")
 
 
 # Fatos do Salário-Maternidade (família salario_maternidade). "mes_ano" = "MM/AAAA" (só mês e ano, nunca o dia).
@@ -148,6 +212,8 @@ FATOS_MATERNIDADE: dict[str, tuple[str, ...] | str | None] = {
     "tem_advogado_no_caso": ("sim", "nao"),
     "rural_tem_documento": ("sim", "nao"),
     "menor_16_no_parto": ("sim", "nao"),
+    "idade_mae_anos": "int:10-60",
+    "semanas_gestacao": "int:1-45",
 }
 # Guia do extrator para os fatos do Salário-Maternidade (vale por cima de GUIA_DA_QUALIFICACAO, só nesta família: o
 # guia das outras famílias não muda).
@@ -176,6 +242,12 @@ GUIA_DA_MATERNIDADE = {
     "rural_tem_documento": "sim | nao (trabalhadora rural: tem algum documento do trabalho na roça, próprio ou de "
                            "parente: bloco de produtor, declaração do sindicato, ITR, CAF/DAP, contrato)",
     "menor_16_no_parto": "sim | nao (tinha menos de 16 anos quando o bebê nasceu ou na adoção)",
+    # SM P19 (conversas reais): a avó dizia "ela tem 17 anos" e a IA tomava pela idade do bebê e falava de prazo vencido.
+    "idade_mae_anos": ("idade da MÃE hoje, em anos, só o que foi dito. Quando quem fala é parente da mãe, \"ela tem N "
+                       "anos\" é a idade da mãe, nunca a do bebê. Nunca preencha menor_16_no_parto por esta idade"),
+    # SM P09: gestante de 8 ou 9 meses precisa pagar a guia antes do parto.
+    "semanas_gestacao": ("semanas de gestação, só quando a lead diz semanas ou meses de gestação (meses × 4,3: \"8 "
+                         "meses\" = 34). Idade de outro filho (\"meu filho tem 8 meses\") não é gestação"),
 }
 _MESES_POR_NOME = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junho": 6, "julho": 7,
                    "agosto": 8, "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
@@ -388,7 +460,17 @@ MOTIVOS_DE_DESQUALIFICAR["salario_maternidade"] = {"ja_recebeu_por_esse_filho": 
                                                    "rural_tem_documento": ("nao",),
                                                    "menor_16_no_parto": ("sim",)}
 # Motivo que não vale quando outro fato o anula: {família: {fato do motivo: {fato: valores que anulam}}}.
-_MOTIVO_ANULADO_POR = {"salario_maternidade": {"menor_16_no_parto": {"categoria": ("rural",)}}}
+# BPC P04: quem recebe o BPC e fala de atrasados ou de revisão não é desqualificado (a equipe olha); BPC P16: quem tem
+# advogado no caso e quer trocar dele também não (a equipe decide).
+_MOTIVO_ANULADO_POR = {"salario_maternidade": {"menor_16_no_parto": {"categoria": ("rural",)}},
+                       "bpc": {"recebe_beneficio": {"bpc_ativo_assunto": ("atrasados", "revisao_irregularidade")},
+                               "tem_advogado_no_caso": {"quer_trocar_advogado": ("sim",)}}}
+# A anulação só vale para estes valores do motivo: {família: {fato do motivo: valores}}. Aposentadoria ou pensão por
+# morte de quem fala de atrasados continuam desqualificando.
+_ANULACAO_SO_PARA = {"bpc": {"recebe_beneficio": ("bpc",)}}
+# BPC P08/P27/P33: benefício dito em 1ª pessoa por quem fala por outro ("eu recebo o BPC") pode ser de quem fala. Com
+# esta marca nos fatos (gravada pelo turno), recebe_beneficio não desqualifica até o lead dizer de quem é.
+MARCA_BENEFICIO_A_CONFIRMAR = "_beneficio_a_confirmar"
 # Pergunta direta de cada fato do portão: vai na CORRIJA e na mensagem que substitui a frase de passagem segurada.
 PERGUNTA_DO_PORTAO = {
     "aposentado": "Você já é aposentado(a) por alguma aposentadoria?",
@@ -459,11 +541,19 @@ def faltam_para_entrar(config: dict[str, Any] | None, destino: str, fatos: dict[
 
 def motivo_vale(config: dict[str, Any] | None, chave: str, valor: Any, fatos: dict[str, Any]) -> bool:
     """O fato (chave = valor) é motivo de desqualificar neste produto, com o que já se sabe do lead? Menor de 16 no
-    parto não desqualifica a trabalhadora rural (Salário-Maternidade)."""
-    if str(valor or "").strip().lower() not in motivos_de_desqualificar(config).get(chave, ()):
+    parto não desqualifica a trabalhadora rural (Salário-Maternidade); BPC com atrasados ou revisão, advogado que o lead
+    quer trocar e benefício ainda sem dono certo (MARCA_BENEFICIO_A_CONFIRMAR) não desqualificam no BPC."""
+    texto = str(valor or "").strip().lower()
+    if texto not in motivos_de_desqualificar(config).get(chave, ()):
         return False
-    anulam = _MOTIVO_ANULADO_POR.get(_familia_do_produto(MOTIVOS_DE_DESQUALIFICAR, config), {}).get(chave, {})
-    return not any(str(fatos.get(f) or "").strip().lower() in valores for f, valores in anulam.items())
+    familia = _familia_do_produto(MOTIVOS_DE_DESQUALIFICAR, config)
+    if familia == "bpc" and chave == "recebe_beneficio" and (fatos or {}).get(MARCA_BENEFICIO_A_CONFIRMAR):
+        return False
+    so_para = _ANULACAO_SO_PARA.get(familia, {}).get(chave)
+    if so_para is not None and texto not in so_para:
+        return True
+    anulam = _MOTIVO_ANULADO_POR.get(familia, {}).get(chave, {})
+    return not any(str((fatos or {}).get(f) or "").strip().lower() in valores for f, valores in anulam.items())
 
 
 def motivo_de_desqualificar(config: dict[str, Any] | None, fatos: dict[str, Any]) -> tuple[str, Any] | None:
@@ -629,6 +719,8 @@ class ProdutoCatalogo:
                           "perguntou, exatamente; advogado de antes ou de outro caso = tem_advogado_no_caso nao):")
             guia = {**GUIA_DA_QUALIFICACAO, **(GUIA_DA_MATERNIDADE if self.familia == "salario_maternidade" else {})}
             linhas += [f"- {fato}: {guia.get(fato, fato)}" for fato in self.fatos_de_qualificacao]
+            if e_bpc(self.familia):
+                linhas.append(GLOSSARIO_BPC)
         linhas.append(sinais_catalogo.guia_do_extrator(self.beneficio, descricoes_dos_sinais(self.config)))
         linhas.append("Intenções:")
         linhas += [f"- {n}: {d}" for n, d in DESCRICAO_INTENCOES_BASE.items()]
@@ -994,14 +1086,26 @@ REGRA_BPC = """BPC/LOAS
   com o salário mínimo ou com 1/4 dele). Quem avalia a renda é o escritório.
 - Não peça para mandar laudo, exame, receita ou relatório médico pelo chat.
 - O benefício é de quem tem a deficiência ou a idade (o beneficiário), não de quem cuida dele: fale assim ("o
-  benefício do seu filho", "o benefício da sua mãe")."""
+  benefício do seu filho", "o benefício da sua mãe").
+- Idoso 65+ que contribuiu e pede aposentadoria: diga em 1 frase que o BPC não é aposentadoria, siga o BPC e registre
+  no resumo que a equipe confira a aposentadoria por idade; outro_beneficio só se ele pedir a aposentadoria em vez do
+  BPC.
+- Se a conversa trouxer duas ou mais pessoas que podem receber, diga que dá para ver o caso de cada uma e pergunte uma
+  vez: "Vamos começar pelo caso de quem?". Siga com uma pessoa até o fim; idade, condição e benefício são só dela.
+  Grupo familiar, renda e advogado valem para todos e se perguntam uma vez. O BPC que um já recebe não impede o pedido
+  do outro e não entra na renda. A outra fica para depois ("Depois a gente vê o caso da [nome] também"). Benefício de
+  outro tipo para outra pessoa: registre no resumo e siga o BPC.
+- Se a lead escrever o nome da condição ou do benefício com outra grafia ("altista", "imperativo", "loas"), use o
+  nome certo na resposta, sem corrigir a lead."""
 REGRA_SALARIO_MATERNIDADE = """Salário-Maternidade
 - Nunca mostre ao lead a conta do período de graça nem a do prazo de 5 anos (meses, datas somadas, prazos): quem
   decide é o sistema, pelos FATOS DO SISTEMA.
 - Gestante (ainda não teve o bebê) nunca vai para o Período de Graça.
 - Não peça certidão, carteira de trabalho, extrato nem outro documento pelo chat.
 - O benefício é da mãe (ou de quem adotou). Se quem fala é outra pessoa, as perguntas são sobre a mãe: fale assim
-  ("o benefício da sua filha", "quando ela teve o bebê")."""
+  ("o benefício da sua filha", "quando ela teve o bebê").
+- Quando quem fala é parente da mãe, "ela tem N anos" é a idade da MÃE, nunca a do bebê. O prazo de 5 anos só vem
+  da linha do sistema; nunca diga que o prazo passou sem ela."""
 # Auxílio-Acidente: o que os tickets e as auditorias dos escritórios (jul–nov/2026) mostraram que a IA erra.
 REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
 - O benefício é de quem sofreu o acidente. Se o lead fala por outra pessoa (filho, marido, sobrinho), as perguntas

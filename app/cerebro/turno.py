@@ -598,6 +598,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     acoes = [a for a in dict.fromkeys(acoes + ferramentas["acoes"]) if a != "zapsign" or produto.contrato]
     # O chip "→ @Análise da equipe" no roteiro liga o aviso à equipe do papel (a ferramenta é do motor).
     notificacoes = sinais_catalogo.DO_AGENTE if ferramentas["notificacao"] or catalogo.pede_analise_da_equipe(prompt) else ()
+    agora = agora or contexto.agora_em_brasilia(entrada.agora)
+    # BPC: idade pela data de nascimento escrita e benefício sem dono certo, antes das contas e das travas do turno.
+    _idade_pela_data(entrada, produto, saida, acoes, agora)
+    linha_beneficio = _beneficio_a_confirmar(entrada, produto, saida)
     fatos_sistema = dict(entrada.fatos_sistema)
     regras = _regras_do_periodo(entrada, produto)
     if ferramentas["calculadora"]:
@@ -669,6 +673,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas += [""] + conferencias
     if linha_renda := _linha_da_renda_bpc(produto, saida.fatos_depois):
         linhas.append("\n" + linha_renda)
+    for linha_bpc in (_linha_moradores_fora_do_grupo(entrada, produto, saida.fatos_depois), linha_beneficio,
+                      _mais_de_um_beneficiario(entrada, produto, saida, etapa), _parto_proximo(entrada, produto, saida)):
+        if linha_bpc:
+            linhas.append("\n" + linha_bpc)
     if linha_portao := _linha_do_portao(entrada, produto, papeis):
         linhas.append("\n" + linha_portao)
     if saida.contexto.get("barreira") == "fora_do_tema":
@@ -800,7 +808,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # Travas do motor sobre a resposta (CPF já conferido, laço, endereço inventado, troca de papel): ver _guardas_do_catalogo.
         guardas = _guardas_do_catalogo(entrada, produto, saida, etapa=etapa, destino=destino,
                                        textos=[m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis=papeis,
-                                       acoes=acoes, marcas=marcas, regras=regras, calculadora=ferramentas["calculadora"])
+                                       acoes=acoes, marcas=marcas, regras=regras, calculadora=ferramentas["calculadora"],
+                                       fatos_sistema=fatos_sistema)
         if sem_fonte := base_conhecimento.guarda_de_fonte(entrada, textos, sistema, "\n".join(linhas)):
             guardas.append(_Guarda("fato_sem_fonte", sem_fonte))    # valor/prazo fora de toda fonte: refaz uma vez (leve)
         guardas += _guardas_de_midia(entrada, mensagens, permitidas, ja_enviadas)
@@ -824,7 +833,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if (_faixa_da_renda_bpc(produto, saida.fatos_depois) == "qualifica"
                 and (resposta.get("notificacao") == "analise_humana" or destino == "desqualificado")
                 and str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "sim"
-                and str(saida.fatos_depois.get("recebe_beneficio") or "nenhum") in ("nenhum", "bolsa_familia")):
+                and _beneficio_nao_impede(saida.fatos_depois)):
             guardas.append(_Guarda("renda_bpc_qualifica",
                                    "Pela conta do sistema, a renda por pessoa da casa está na faixa que qualifica. Não mande "
                                    "para a equipe nem desqualifique por renda ou gastos: siga o roteiro (advogado e, sem "
@@ -872,7 +881,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if esquecida := _desqualificacao_esquecida(entrada, produto, saida, etapa, destino, destinos):
             guardas.append(_Guarda("desqualificacao_esquecida", esquecida))
         if destino == "desqualificado" and _fechamento_futuro_bpc(produto, saida.fatos_depois):
-            guardas.append(_Guarda("fechamento_futuro_desqualificado", ORIENTACAO_FECHAMENTO_FUTURO))
+            guardas.append(_Guarda("fechamento_futuro_desqualificado",
+                                   _orientacao_fechamento_futuro(_meses_para_65(entrada, saida, agora))))
         if destino == "desqualificado" and _gestante_sem_motivo(produto, saida.fatos_depois):
             guardas.append(_Guarda("gestante_desqualificada", ORIENTACAO_GESTANTE))
         if (saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) and destino in ("closer", "contratos", "assinatura")
@@ -2025,16 +2035,252 @@ def _faixa_da_renda_bpc(produto: Any, fatos: dict[str, Any]) -> str | None:
     return "qualifica" if por_pessoa <= BPC_FAIXA_QUALIFICA else "gastos" if por_pessoa <= BPC_FAIXA_GASTOS else "acima"
 
 
+# Interino (BPC P06/P05, conversas reais), até o dono decidir a regra única: com aposentadoria ou pensão de outro
+# morador acima de 1 salário mínimo (ou de quem não é idoso nem PcD), pensão alimentícia ou só o valor líquido de um
+# consignado, a conta "acima"/"gastos" pode estar errada. A faixa que qualifica fica (sustenta a trava renda_bpc_qualifica).
+LINHA_RENDA_A_CONFERIR = ("(sistema) A conta da renda depende de uma regra que a equipe confere (benefício de outro "
+                          "morador ou pensão alimentícia): não desqualifique por renda; se faltar, pergunte o valor sem "
+                          "desconto; siga o roteiro e marque notificacao analise_humana no fim.")
+FRASE_MORADOR_A_ESCLARECER = ("Se ainda houver morador com parentesco ou estado civil não esclarecido, pergunte isso "
+                              "antes de decidir pela renda.")
+
+
+def _renda_a_conferir(fatos: dict[str, Any]) -> bool:
+    return str(fatos.get("renda_a_conferir") or "").strip().lower() == "sim"
+
+
 def _linha_da_renda_bpc(produto: Any, fatos: dict[str, Any]) -> str | None:
     faixa = _faixa_da_renda_bpc(produto, fatos)
     if faixa is None:
         return None
+    if faixa != "qualifica" and _renda_a_conferir(fatos):
+        return LINHA_RENDA_A_CONFERIR
     por_pessoa = _renda_por_pessoa_bpc(produto, fatos)
+    gastos = fatos.get("gastos_condicao_reais")
+    # BPC P13 (gastos_condicao_reais): gasto que o lead já contou não é perguntado de novo.
+    ja_disse = (f"; o lead já disse gastos de R$ {gastos} por mês com a condição: não pergunte de novo, use esse valor"
+                if gastos not in (None, "") else "")
     texto = {"qualifica": "está na faixa que QUALIFICA pela renda: não pergunte gastos, siga para o advogado",
-             "gastos": "está na faixa intermediária: pergunte os gastos com a condição (seção de gastos do roteiro)",
-             "acima": "está acima das faixas: siga o roteiro para renda alta (gastos e, se não baixar, a regra do roteiro)"}
+             "gastos": "está na faixa intermediária: pergunte os gastos com a condição (seção de gastos do roteiro)"
+                       + ja_disse,
+             "acima": "está acima das faixas: siga o roteiro para renda alta (gastos e, se não baixar, a regra do roteiro)"
+                      + ja_disse}
     return (f"(sistema) Renda por pessoa da casa: R$ {por_pessoa:,.2f} ({fatos.get('renda_total_reais')} / "
-            f"{fatos.get('pessoas_na_casa')} pessoas). Conta interna, nunca mostre ao lead. {texto[faixa]}.")
+            f"{fatos.get('pessoas_na_casa')} pessoas). Conta interna, nunca mostre ao lead. {texto[faixa]}. "
+            + FRASE_MORADOR_A_ESCLARECER)
+
+
+# BPC P06 / Idoso P01 (conversas reais): avó, tio, sobrinho, quem mora nos fundos ou está "passando uns dias" entravam
+# no grupo familiar e a renda por pessoa saía errada. A IA confirma quem é cada um antes de usar a conta.
+_FORA_DO_GRUPO = re.compile(r"\b(?:avo|avos|vovo|tio|tia|tios|tias|sobrinh\w*|net[oa]s?|sogr[oa]s?|cunhad[oa]s?|"
+                            r"prim[oa]s?|mesmo lote|de fundos?|nos fundos|passando uns dias|guarda compartilhada|"
+                            r"cuidador\w*)\b")
+LINHA_MORADORES_FORA_DO_GRUPO = ("(sistema) Há na conversa pessoas que podem não entrar no grupo do BPC: confirme quem "
+                                 "é cada uma e se mora junto antes de usar a conta da renda.")
+
+
+def _linha_moradores_fora_do_grupo(entrada: Entrada, produto: Any, fatos: dict[str, Any]) -> str | None:
+    """Na mensagem nova, sempre; na conversa de antes, só enquanto o grupo familiar não foi contado nem anotado."""
+    if not _familia(produto).startswith("bpc"):
+        return None
+    if _FORA_DO_GRUPO.search(normalizar_texto(" ".join(entrada.novas))):
+        return LINHA_MORADORES_FORA_DO_GRUPO
+    if fatos.get("pessoas_na_casa") in (None, "") and not fatos.get("moradores_fora_do_grupo"):
+        antes = " ".join(str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead")
+        if _FORA_DO_GRUPO.search(normalizar_texto(antes)):
+            return LINHA_MORADORES_FORA_DO_GRUPO
+    return None
+
+
+# BPC P08/P27/P33 (conversas reais): quem fala pelo filho diz "eu já recebo o BPC" (pode ser o dele próprio, o da mãe ou
+# o do irmão) e o caso era desqualificado. O fato fica gravado com a marca "a confirmar" (catalogo.motivo_vale não o usa
+# como motivo) e a IA pergunta de quem é; a marca sai quando o lead responde.
+MARCA_BENEFICIO_A_CONFIRMAR = "_beneficio_a_confirmar"           # o mesmo valor de catalogo.MARCA_BENEFICIO_A_CONFIRMAR
+_BENEFICIO_QUE_DESQUALIFICA = ("bpc", "aposentadoria", "pensao_morte")
+_BENEFICIO_EM_PRIMEIRA_PESSOA = re.compile(r"\b(?:eu (?:ja )?receb\w*|ja recebo|recebo|meu (?:bpc|loas|beneficio)|"
+                                           r"minha (?:aposentadoria|pensao)|sou aposentad\w*|sou pensionista|"
+                                           r"me aposentei|no meu nome)\b")
+_OUTRO_FILHO_OU_IRMAO = re.compile(r"\b(?:outr[oa]s? filh\w*|irma[oa]s?|irmaos|irmazinh\w*|irmaozinh\w*)\b")
+LINHA_BENEFICIO_DE_QUEM = ("(sistema) Não está claro de quem é esse benefício: pergunte \"Esse benefício é no nome "
+                           "do(a) [beneficiário] ou de outra pessoa da casa? É BPC, aposentadoria, pensão ou o Bolsa "
+                           "Família?\" (no lugar de [beneficiário], o nome ou o parentesco de quem vai receber). Até a "
+                           "resposta, não desqualifique por esse benefício.")
+_PERGUNTOU_DE_QUEM_E = re.compile(r"\b(?:esse|este) beneficio e no nome\b|\bou de outra pessoa da casa\b")
+
+
+def _beneficio_a_confirmar(entrada: Entrada, produto: Any, saida: Saida) -> str | None:
+    """Liga ou desliga a marca do benefício sem dono certo; devolve a linha "(sistema)" quando ela vale."""
+    if not _familia(produto).startswith("bpc"):
+        return None
+    fatos = saida.fatos_depois
+    if entrada.fatos.get(MARCA_BENEFICIO_A_CONFIRMAR):
+        respondeu = bool(_PERGUNTOU_DE_QUEM_E.search(normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico)))))
+        mudou = str(fatos.get("recebe_beneficio") or "").strip().lower() not in _BENEFICIO_QUE_DESQUALIFICA
+        if respondeu or mudou:
+            # A resposta do lead decide (o extrator grava o valor novo, se mudou): a marca não volta neste turno.
+            _gravar_controle(saida, MARCA_BENEFICIO_A_CONFIRMAR, False)
+            saida.contexto["beneficio_confirmado"] = not mudou
+            return None
+        return LINHA_BENEFICIO_DE_QUEM
+    relacao = str(fatos.get("beneficiario_relacao") or "").strip().lower()
+    if not relacao or relacao == "proprio":
+        return None
+    novo = next((f for f in saida.fatos_novos if f.get("chave") == "recebe_beneficio" and f.get("fonte") != "sistema"
+                 and str(f.get("valor") or "").strip().lower() in _BENEFICIO_QUE_DESQUALIFICA), None)
+    if novo is None:
+        return None
+    trecho = normalizar_texto(str(novo.get("trecho") or ""))
+    if not (_BENEFICIO_EM_PRIMEIRA_PESSOA.search(trecho) or _OUTRO_FILHO_OU_IRMAO.search(trecho)):
+        return None
+    _gravar_controle(saida, MARCA_BENEFICIO_A_CONFIRMAR, True)
+    saida.eventos.append(_evento("beneficio_a_confirmar", "info", "lawchat",
+                                 "O lead falou do benefício em 1ª pessoa (ou de outro filho/irmão): a IA pergunta de quem "
+                                 "é antes de usar o benefício para desqualificar.", trecho=str(novo.get("trecho"))[:200]))
+    return LINHA_BENEFICIO_DE_QUEM
+
+
+def _beneficio_nao_impede(fatos: dict[str, Any]) -> bool:
+    """Para a trava renda_bpc_qualifica: nenhum, Bolsa Família, benefício parado (BPC P04) ou ainda sem dono certo."""
+    if fatos.get(MARCA_BENEFICIO_A_CONFIRMAR):
+        return True
+    return str(fatos.get("recebe_beneficio") or "nenhum") in ("nenhum", "bolsa_familia", "beneficio_parado")
+
+
+# BPC P18/P22 e Idoso P02 (conversas reais): duas pessoas que podem receber na mesma conversa. A equipe é avisada uma
+# vez (sem tirar a IA) e o contrato sai só de quem está em foco.
+MARCA_MAIS_DE_UM = "_aviso_mais_de_um_beneficiario"
+LINHA_CONTRATO_DE_UM = ("(sistema) Há mais de um beneficiário: gere o contrato só de quem está em foco; o outro caso "
+                        "fica no resumo para a equipe.")
+
+
+def _mais_de_um_beneficiario(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> str | None:
+    if not _familia(produto).startswith("bpc") or not saida.fatos_depois.get("outros_beneficiarios"):
+        return None
+    if not entrada.fatos.get(MARCA_MAIS_DE_UM):
+        _gravar_controle(saida, MARCA_MAIS_DE_UM, True)
+        saida.sinais = list(dict.fromkeys([*saida.sinais, "mais_de_um_beneficiario"]))
+        saida.eventos.append(_evento("sinal_mais_de_um_beneficiario", "aviso", "lead",
+                                     "Há mais de uma pessoa que pode receber nesta conversa: a IA segue com uma e a "
+                                     "outra fica para a equipe.", pausa=False,
+                                     outros=str(saida.fatos_depois.get("outros_beneficiarios"))[:200]))
+    return LINHA_CONTRATO_DE_UM if etapa == "contratos" else None
+
+
+# BPC Idoso P11 (conversas reais): "ela é de 11/02/1956" e a IA perguntava a idade de novo (ou fazia a conta errada). Só
+# a data completa junto de "nasceu", "nascimento", "ela é de"...; ano solto não grava. A data em si fica com o extrator.
+_MESES_DO_ANO = ("janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+                 "novembro", "dezembro")
+_NASCIMENTO = re.compile(
+    r"\b(?P<chave>nasceu|nascid[oa]|nascimento|data de nascimento|(?:ela|ele) e de)\b(?:\s+\w+){0,3}?\s+"
+    r"(?:(?P<d>\d{1,2}) (?P<m>\d{1,2}) (?P<a>\d{4}|\d{2})\b|(?:dia )?(?P<d2>\d{1,2}) de (?P<m2>" + "|".join(_MESES_DO_ANO)
+    + r") de (?P<a2>\d{4})\b)")
+_EM_PRIMEIRA_PESSOA = re.compile(r"\b(?:eu sou|sou|minha data|meu nascimento|minha certidao)\b")
+_EM_TERCEIRA_PESSOA = re.compile(r"\b(?:ela|ele|dela|dele|nasceu)\b")
+
+
+def _nascimento_na_fala(textos: list[str], relacao: str, agora: datetime) -> tuple[datetime, str] | None:
+    """(data de nascimento de quem vai receber, trecho), da fala mais recente que tiver uma."""
+    for texto in reversed([t for t in textos if t]):
+        normal = normalizar_texto(texto)
+        for achado in _NASCIMENTO.finditer(normal):
+            antes = normal[max(0, achado.start() - 25):achado.start("chave") + len(achado.group("chave"))]
+            if relacao != "proprio" and _EM_PRIMEIRA_PESSOA.search(antes):
+                continue                 # "eu nasci", "minha data de nascimento": é de quem fala, não de quem recebe
+            if relacao == "proprio" and _EM_TERCEIRA_PESSOA.search(antes):
+                continue
+            dia, mes, ano = (achado.group("d"), achado.group("m"), achado.group("a")) if achado.group("d") else (
+                achado.group("d2"), str(_MESES_DO_ANO.index(achado.group("m2")) + 1), achado.group("a2"))
+            ano_n = int(ano)
+            if len(ano) == 2:
+                ano_n += 2000 if ano_n <= agora.year % 100 else 1900
+            try:
+                data = datetime(ano_n, int(mes), int(dia))
+            except ValueError:
+                continue
+            if data.date() > agora.date():
+                continue
+            return data, achado.group(0)
+    return None
+
+
+def _idade_em(data: datetime, agora: datetime) -> int:
+    return agora.year - data.year - ((agora.month, agora.day) < (data.month, data.day))
+
+
+def _idade_pela_data(entrada: Entrada, produto: Any, saida: Saida, acoes: list[str], agora: datetime) -> None:
+    """Grava beneficiario_idade pela data de nascimento escrita (BPC, fora dos papéis do contrato, sem idade gravada)."""
+    if not _familia(produto).startswith("bpc") or "zapsign" in acoes \
+            or saida.fatos_depois.get("beneficiario_idade") not in (None, ""):
+        return
+    relacao = str(saida.fatos_depois.get("beneficiario_relacao") or "").strip().lower()
+    achado = _nascimento_na_fala(list(entrada.novas), relacao, agora)
+    if achado is None:
+        return
+    idade = _idade_em(achado[0], agora)
+    if not 0 <= idade <= 130:
+        return
+    saida.fatos_novos.append({"chave": "beneficiario_idade", "valor": idade, "trecho": achado[1], "fonte": "extrator"})
+    saida.fatos_depois["beneficiario_idade"] = idade
+    saida.eventos.append(_evento("idade_pela_data", "info", "lawchat",
+                                 f"Idade de quem vai receber calculada pela data de nascimento: {idade} anos.",
+                                 idade=idade))
+
+
+def _meses_para_65(entrada: Entrada, saida: Saida, agora: datetime) -> int | None:
+    """Meses cheios de hoje até o mês em que quem vai receber faz 65 anos (pela data escrita na conversa)."""
+    relacao = str(saida.fatos_depois.get("beneficiario_relacao") or "").strip().lower()
+    falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas)
+    achado = _nascimento_na_fala(falas, relacao, agora)
+    if achado is None or _idade_em(achado[0], agora) not in (63, 64):
+        return None
+    meses = (achado[0].year + 65) * 12 + achado[0].month - (agora.year * 12 + agora.month)
+    return meses if meses > 0 else None
+
+
+# Salário-Maternidade P09 (conversas reais): gestante de 8 ou 9 meses ouvia que ainda dava tempo de pagar a guia.
+_PARTO_PROXIMO = re.compile(r"(?:gravida de|gestacao de|com) (?:8|9|oito|nove) meses|(?:8|9|oito|nove) meses de "
+                            r"(?:gravidez|gestacao)|internada|na maternidade|trabalho de parto|\bcontrac(?:ao|oes)\b|bolsa estourou|"
+                            r"vou ganhar (?:essa|esta) semana")
+# "meu filho está com 8 meses": idade de outro filho, não gestação.
+_IDADE_DE_OUTRO_FILHO = re.compile(r"\b(?:filh\w*|bebe|nenem|crianca|menin\w*)\b(?:\s+\w+){0,3}\s+com (?:8|9|oito|nove) "
+                                   r"meses")
+LINHA_PARTO_PROXIMO = ("(sistema) Gestante perto do parto: a guia precisa ser paga antes do parto. Não prometa que ainda "
+                       "dá tempo nem dê prazo.")
+MARCA_PARTO_PROXIMO = "_parto_proximo_avisado"
+
+
+def _parto_proximo(entrada: Entrada, produto: Any, saida: Saida) -> str | None:
+    if _familia(produto) != "salario_maternidade" or str(saida.fatos_depois.get("situacao") or "") != "gestante":
+        return None
+    try:
+        semanas = int(str(saida.fatos_depois.get("semanas_gestacao") or "0"))
+    except ValueError:
+        semanas = 0
+    novas = normalizar_texto(" ".join(entrada.novas))
+    pela_fala = bool(_PARTO_PROXIMO.search(novas)) and not _IDADE_DE_OUTRO_FILHO.search(novas)
+    if semanas < 34 and not pela_fala:
+        return None
+    if not entrada.fatos.get(MARCA_PARTO_PROXIMO):
+        # Só informativo para o painel: nada de pausa nem de aviso que tire a IA.
+        _gravar_controle(saida, MARCA_PARTO_PROXIMO, True)
+        saida.eventos.append(_evento("parto_proximo", "info", "lead", "Gestante perto do parto (guia antes do parto).",
+                                     semanas=semanas or None))
+    return LINHA_PARTO_PROXIMO
+
+
+# Salário-Maternidade P19 (conversas reais): "infelizmente o prazo já expirou" sem a conta do sistema (a idade da mãe
+# lida como a do bebê). Só o sistema diz que os 5 anos passaram. "o prazo ainda não passou" não conta.
+_PRAZO_VENCIDO = re.compile(r"prazo(?:(?!\bnao\b).){0,30}\b(?:expirou|passou|encerrou|venceu)")
+ORIENTACAO_PRAZO_SEM_O_SISTEMA = ("O sistema não disse que o prazo de 5 anos passou: não fale de prazo vencido; siga o "
+                                  "roteiro pela data de nascimento do bebê.")
+
+
+def _prazo_vencido_sem_o_sistema(produto: Any, textos: list[str], fatos_sistema: dict[str, Any] | None) -> bool:
+    if _familia(produto) != "salario_maternidade":
+        return False
+    if "passou de 5 anos" in str((fatos_sistema or {}).get(contexto.CHAVE_PRAZO_5_ANOS) or ""):
+        return False
+    return any(_PRAZO_VENCIDO.search(normalizar_texto(t)) for t in textos)
 
 
 def _cpf_da_fala(entrada: Entrada, saida: Saida) -> None:
@@ -3338,7 +3584,7 @@ def _guardas_de_midia(entrada: Entrada, mensagens: list[dict[str, Any]], permiti
 
 def _guardas_do_catalogo(entrada: Entrada, produto: Any, saida: Saida, *, etapa: str, destino: str, textos: list[str],
                          papeis: dict[str, Any], acoes: list[str], marcas: list[str], regras: aa.Regras,
-                         calculadora: bool) -> list[_Guarda]:
+                         calculadora: bool, fatos_sistema: dict[str, Any] | None = None) -> list[_Guarda]:
     """Travas do motor sobre a resposta do agente do catálogo. Cada uma vale para qualquer escritório e age por uma
     CORRIJA; as "duras" (repetir um pedido já respondido) passam a conversa para a equipe se a IA insistir, as outras
     deixam a 2ª resposta seguir (nenhuma pausa o lead por paráfrase ou por um fato que o extrator não pegou)."""
@@ -3370,6 +3616,8 @@ def _guardas_do_catalogo(entrada: Entrada, produto: Any, saida: Saida, *, etapa:
             guardas.append(_Guarda("endereco_sem_fonte",
                                    f"Não invente o endereço ('{inventado}'): use só o que está em DADOS JÁ INFORMADOS ou o "
                                    "que o lead escreveu. Se o sistema não achou o CEP, peça o endereço ao lead."))
+    if _prazo_vencido_sem_o_sistema(produto, textos, fatos_sistema if fatos_sistema is not None else entrada.fatos_sistema):
+        guardas.append(_Guarda("prazo_sem_o_sistema", ORIENTACAO_PRAZO_SEM_O_SISTEMA))     # leve: nunca pausa
     if not destino:
         return guardas
     cfg_etapa = papeis.get(etapa) or {}
@@ -3681,14 +3929,28 @@ ORIENTACAO_FECHAMENTO_FUTURO = (
     "fechamento futuro: deixe transferir_para vazio, marque notificacao = \"analise_humana\" e diga que o caso fica "
     "separado com a equipe para dar entrada quando completar 65 anos. Com doença ou limitação, siga o roteiro de pessoa "
     "com deficiência.")
+# BPC Idoso P11: os meses até os 65 vêm calculados pelo sistema (a IA errava a conta); a IA só copia.
+ORIENTACAO_MESES_PARA_65 = (" Faltam {meses_para_65} {palavra} para os 65 anos (conta do sistema): se falar do tempo, "
+                            "copie \"Faltam só {meses_para_65} {palavra}!\" e não faça outra conta.")
+# beneficio_parado (BPC P04) fica de fora: benefício cortado não desqualifica.
 _JA_DESQUALIFICA_NO_BPC = {"recebe_beneficio": ("bpc", "aposentadoria", "pensao_morte"), "tem_advogado_no_caso": ("sim",)}
 
 
+def _orientacao_fechamento_futuro(meses_para_65: int | None) -> str:
+    if not meses_para_65:
+        return ORIENTACAO_FECHAMENTO_FUTURO
+    return ORIENTACAO_FECHAMENTO_FUTURO + ORIENTACAO_MESES_PARA_65.format(
+        meses_para_65=meses_para_65, palavra="mês" if meses_para_65 == 1 else "meses")
+
+
 def _fechamento_futuro_bpc(produto: Any, fatos: dict[str, Any]) -> bool:
-    """BPC, beneficiário com 63 ou 64 anos e nenhum outro motivo de desqualificar (já recebe benefício, advogado)."""
+    """BPC, beneficiário com 63 ou 64 anos e nenhum outro motivo de desqualificar (já recebe benefício, advogado). Os
+    motivos passam por catalogo.motivo_vale: atrasados do BPC, advogado que o lead quer trocar e benefício ainda sem dono
+    certo não contam."""
     from app.cerebro import catalogo
 
-    if not catalogo.familia_do_produto(getattr(produto, "config", {}) or {}).startswith("bpc"):
+    config = getattr(produto, "config", {}) or {}
+    if not catalogo.familia_do_produto(config).startswith("bpc"):
         return False
     try:
         idade = int(str(fatos.get("beneficiario_idade") or "").strip())
@@ -3697,6 +3959,7 @@ def _fechamento_futuro_bpc(produto: Any, fatos: dict[str, Any]) -> bool:
     if idade not in (63, 64):
         return False
     return not any(str(fatos.get(chave) or "").strip().lower() in valores
+                   and catalogo.motivo_vale(config, chave, fatos.get(chave), fatos)
                    for chave, valores in _JA_DESQUALIFICA_NO_BPC.items())
 
 
@@ -3770,6 +4033,9 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
 
     config = getattr(produto, "config", {}) or {}
     pendente = str(entrada.fatos.get(MARCA_DESQ_A_CONFIRMAR) or "")
+    if not pendente and saida.contexto.get("beneficio_confirmado"):
+        # BPC P08: o lead acabou de dizer de quem é o benefício (a marca "a confirmar" saiu): vale como a confirmação.
+        pendente = "recebe_beneficio"
     ligado = etapa == "closer" and "desqualificado" in destinos and confirmar_desqualificacao_no_closer(config)
     motivos = catalogo.motivos_de_desqualificar(config)
     novo = next((f for f in saida.fatos_novos if ligado and str(f.get("chave") or "") in motivos
