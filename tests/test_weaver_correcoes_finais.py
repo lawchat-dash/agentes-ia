@@ -392,54 +392,6 @@ async def test_postgres_nova_tentativa_do_lead_novo_nao_move_card_que_ja_existe(
 
 
 @pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
-async def test_postgres_volta_de_lead_arquivado_traz_o_card_para_o_sdr():
-    """Troca de produto: o lead antigo ficou arquivado e o contato voltou (lead novo). O card aberto dele no painel
-    (parado em Desqualificado, por exemplo) vem para a coluna SDR do produto novo, em vez de ficar onde estava."""
-    from app import automacoes
-    from app.acoes import Executor
-    from app.banco.postgres import RepositorioPostgres
-    from app.canal.helena_conta import HelenaConta
-
-    repo = await RepositorioPostgres.conectar(URL, max_conexoes=1)
-    pool = repo._pool
-    try:
-        await pool.execute("update agentesia_acoes set situacao = 'cancelada' where situacao in ('pendente', 'executando')")
-        segredo = await pool.fetchval("select vault.create_secret('token-card-arquivado', 'teste')")
-        esc = str(await pool.fetchval("insert into agentesia_escritorios (nome) values ('Card do arquivado') returning id"))
-        await pool.execute("insert into agentesia_integracoes (id_escritorio, tipo, id_segredo_vault, situacao) "
-                           "values ($1, 'helena', $2, 'ok')", esc, segredo)
-        canal = await pool.fetchval("insert into agentesia_canais (id_escritorio, numero_normalizado) values ($1, $2) returning id",
-                                    esc, "5511" + str(uuid.uuid4().int)[:9])
-        contato = await pool.fetchval("insert into agentesia_contatos (id_escritorio, telefone_normalizado, id_contato_helena) "
-                                      "values ($1, $2, 'contato-volta') returning id", esc, "5511" + str(uuid.uuid4().int)[:9])
-        await pool.execute("insert into agentesia_leads (id_escritorio, id_contato, id_canal, estado, motivo_estado) "
-                           "values ($1, $2, $3, 'encerrado', 'produto_trocado')", esc, contato, canal)
-        novo = str(await pool.fetchval("insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_sessao_helena) "
-                                       "values ($1, $2, $3, 'sessao-volta') returning id", esc, contato, canal))
-        config = {"funcoes": {"crm": True}, "automacoes": {"lead_novo": {"coluna_crm": "col-sdr"}}}
-        acoes, _ = automacoes.acoes_do_lead_novo(config, {"id_painel": "p1"}, id_lead=novo)
-        await repo.enfileirar_acoes(id_escritorio=esc, id_lead=novo, id_turno=None, acoes=acoes[:1])
-        chamadas = []
-
-        def helena(pedido: httpx.Request) -> httpx.Response:
-            chamadas.append((pedido.method, pedido.url.path))
-            if pedido.url.path == "/crm/v2/panel/card" and pedido.method == "GET":
-                return httpx.Response(200, json={"items": [{"id": "card-antigo", "status": "OPEN"}]})
-            return httpx.Response(200, json={})
-
-        executor = Executor(pool, "https://api.helena.run", helena_por_token=lambda t, u: HelenaConta(
-            t, u, httpx.AsyncClient(transport=httpx.MockTransport(helena))))
-        await executor.rodar_uma_vez()
-        assert not [c for c in chamadas if c[0] == "POST"]                 # não cria card repetido
-        assert [c for c in chamadas if c[0] == "PUT"]                      # move o card que já existia
-        linha = await pool.fetchrow("select id_card_helena, id_etapa_helena from agentesia_crm_cards where id_lead = $1", novo)
-        assert linha["id_card_helena"] == "card-antigo" and linha["id_etapa_helena"] == "col-sdr"
-    finally:
-        await pool.execute("delete from agentesia_escritorios where nome = 'Card do arquivado'")
-        await repo.fechar()
-
-
-@pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
 async def test_postgres_escritorio_traz_a_situacao_e_lead_pela_sessao():
     from app.banco.postgres import RepositorioPostgres
 

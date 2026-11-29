@@ -319,6 +319,30 @@ async def test_parte_geral_vale_para_dois_produtos(pool):
 
 
 @precisa_pg
+async def test_produto_com_audios_prontos_usa_a_voz_na_parte_geral_gravada_para_outro_produto(pool):
+    """Teste do dono (29/11): o escritório gravou o vídeo de recepção (parte geral) no Auxílio e ativou a maternidade com
+    "áudios prontos". A maternidade abria com o vídeo dele; agora vale o áudio de recepção da voz escolhida. No
+    produto que grava com a própria voz, a gravação geral continua valendo; e a gravação própria DESTE produto também."""
+    from app.gestao.midias_do_roteiro import mapa_de_midias
+
+    esc, produto, partes, voz = await _cenario(pool, chave_geral_honorarios="video_recepcao")
+    outro = await _produto(pool, "Auxílio")
+    recepcao_outro = await _parte(pool, outro, "Vídeo de recepção", "Video Inicial", "video_recepcao")
+    await _gravar(pool, esc, "geral:video_recepcao", recepcao_outro, "https://x.co/meu-video.mp4")
+    await _gravar(pool, esc, f"parte:{partes['Como funciona']}", partes["Como funciona"], "https://x.co/minha-explicacao.ogg")
+    await _audio_da_voz(pool, voz, partes["Honorários"], "https://lawchat.co/vp/recepcao.ogg")
+    await _audio_da_voz(pool, voz, partes["Como funciona"], "https://lawchat.co/vp/como.ogg")
+
+    await _escolher(pool, esc, produto, "pronta", voz)
+    mapa = await mapa_de_midias(pool, esc, produto)
+    assert mapa["honorarios"]["url"] == "https://lawchat.co/vp/recepcao.ogg" and mapa["honorarios"]["origem"] == "voz"
+    assert mapa["como funciona"]["url"] == "https://x.co/minha-explicacao.ogg"       # própria deste produto: fica
+    assert (await mapa_de_midias(pool, esc, outro))["video inicial"]["url"] == "https://x.co/meu-video.mp4"
+    await _escolher(pool, esc, produto, "gravar")
+    assert (await mapa_de_midias(pool, esc, produto))["honorarios"]["url"] == "https://x.co/meu-video.mp4"
+
+
+@precisa_pg
 async def test_sem_a_tabela_021_o_mapa_segue_com_as_gravacoes(pool):
     from app.gestao.midias_do_roteiro import mapa_de_midias
 

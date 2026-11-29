@@ -18,7 +18,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from app.banco.tipos import MOTIVO_ARQUIVADO, Agente, Canal, Escritorio, Lead, Repositorio
+from app.banco.tipos import Agente, Canal, Escritorio, Lead, Repositorio
 from app.canal import filtro
 from app.canal.helena import ClienteHelena, ErroHelena, Evento, ler_webhook, normalizar_telefone
 from app import automacoes
@@ -234,11 +234,6 @@ class Atendimento:
             if lead_da_sessao is None:
                 return await self._sem_numero(escritorio, canal, agente, evento)
             lead = lead_da_sessao
-            if lead.estado == "encerrado" and lead.motivo_estado == MOTIVO_ARQUIVADO and lead.telefone:
-                # Lead do produto antigo (arquivado na troca): quem voltou vira um lead novo no agente de agora.
-                lead = await self.repo.achar_ou_criar_lead(
-                    escritorio=escritorio, canal=canal, agente=agente, telefone=lead.telefone,
-                    id_sessao=evento.id_sessao, nome=evento.nome_contato)
             evento.numero_lead = lead.telefone           # o número que o lead já tinha (filtro, rajada e bloqueio)
         else:
             lead = await self.repo.achar_ou_criar_lead(

@@ -456,6 +456,22 @@ class RepositorioPostgres:
                        do update set atualizado_em = now(), nome = coalesce(agentesia_contatos.nome, excluded.nome)
                        returning id""",
                     escritorio.id, telefone, nome)
+            # Contato que já conversou com o produto antigo deste número (lead arquivado na troca de produto) e não tem
+            # lead vivo: segue no arquivado, onde a IA não responde (decisão do dono, 29/11: nunca a IA nova falando
+            # com quem começou no produto antigo). A mensagem fica gravada nele para a equipe ver.
+            arquivado = await conexao.fetchval(
+                """select a.id from agentesia_leads a
+                    where a.id_canal = $1::uuid and a.id_contato = $2 and a.motivo_estado = 'produto_trocado'
+                      and not exists (select 1 from agentesia_leads v where v.id_canal = a.id_canal
+                                        and v.id_contato = a.id_contato and v.motivo_estado is distinct from 'produto_trocado')
+                    order by a.criado_em desc limit 1""", canal.id, id_contato)
+            if arquivado is not None:
+                if id_sessao:
+                    await conexao.execute("update agentesia_leads set id_sessao_helena = $2 where id = $1", arquivado, id_sessao)
+                linha = await conexao.fetchrow(self._LEAD + " where l.id = $1", arquivado)
+                lead = self._lead(linha, novo=False)
+                assert lead is not None
+                return lead
             criado = await conexao.fetchrow(
                 """insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_etapa, id_sessao_helena)
                    values ($1::uuid, $2, $3::uuid, $4::uuid, $5::uuid, $6)

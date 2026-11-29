@@ -168,6 +168,32 @@ class Resolvido:
     sozinha: bool        # a mensagem era só a resposta ("Não"): vale mais que o extrator de IA
 
 
+# O ASSUNTO de uma resposta curta vem só da frase da PERGUNTA, nunca do resto do balão, e nunca do nome do escritório.
+# Teste do dono (29/11): "Oi! Sou a Bia, assessora da Sousa & Costa Advogados. [...] Você está grávida?" e o "Sim" virou
+# também tem_advogado_no_caso=sim (o "Advogados" do nome do escritório casava com o assunto "advogado"): a IA respondeu
+# "Entendi que você já tem um advogado" e o lead foi zerado.
+#   1. nome de escritório: palavras com inicial maiúscula (e "&", "e", "de") terminando em "Advogados"/"Advocacia"
+#      com A maiúsculo ("Sousa & Costa Advogados", "Silva Advogados Associados", "SOUSA ADVOGADOS") sai do texto;
+#      a pergunta de verdade usa a palavra em minúscula ("tem algum advogado cuidando do seu caso?");
+#   2. do balão, ficam só as frases com "?" (sem pergunta nenhuma, o balão inteiro, já sem o nome do escritório).
+_PALAVRA_DO_NOME = r"(?:[A-ZÀ-Ý][\wÀ-ÿ'.-]*|&|e|de|da|do|dos|das)"
+_NOME_DE_ESCRITORIO = re.compile(
+    r"(?:\b" + _PALAVRA_DO_NOME + r"\s+){0,8}\b(?:Advogad[oa]s|ADVOGAD[OA]S|Advocacia|ADVOCACIA)"
+    r"(?:\s+(?:Associad[oa]s|ASSOCIAD[OA]S|S/?S|Ltda\.?|LTDA))?\b")
+_FRASES = re.compile(r"[^.!?\n]*(?:[.!?]+|\n|$)")
+
+
+def sem_nome_de_escritorio(texto: str) -> str:
+    return _NOME_DE_ESCRITORIO.sub(" ", str(texto or ""))
+
+
+def so_a_pergunta(texto: str) -> str:
+    """Do balão da IA, só as frases que perguntam ("?"), sem o nome do escritório. Sem pergunta: o balão sem o nome."""
+    limpo = sem_nome_de_escritorio(texto)
+    perguntas = [f.strip() for f in _FRASES.findall(limpo) if "?" in f]
+    return " ".join(perguntas) if perguntas else " ".join(limpo.split())
+
+
 def ultima_pergunta(historico: list[dict[str, Any]]) -> str:
     """Última pergunta da IA antes das mensagens novas: o balão mais recente com "?" do último bloco da IA (senão o
     último balão dela). Vazio quando o lead falou por último antes deste lote sem a IA ter perguntado nada."""
@@ -181,8 +207,8 @@ def ultima_pergunta(historico: list[dict[str, Any]]) -> str:
             return ""          # a última mensagem do histórico é do lead: o lote novo não responde à IA
     for texto in reversed(bloco):
         if "?" in texto:
-            return texto
-    return bloco[-1] if bloco else ""
+            return so_a_pergunta(texto)
+    return so_a_pergunta(bloco[-1]) if bloco else ""
 
 
 def _regra_da_pergunta(pergunta_normal: str, aceitas: set[str]) -> _Regra | None:
@@ -310,7 +336,10 @@ def _contexto_do_trecho(trecho_normal: str, historico: list[dict[str, Any]], nov
             if anterior["autor"] not in AUTORES_DA_IA:
                 break
             bloco.insert(0, anterior["texto"])
-        return normalizar(do_lead), normalizar(" ".join(bloco))
+        # O assunto da IA vem só das perguntas do bloco (sem o nome do escritório); sem pergunta, do bloco inteiro.
+        perguntas = [so_a_pergunta(t) for t in bloco if "?" in t]
+        contexto_ia = " ".join(perguntas) if perguntas else " ".join(so_a_pergunta(t) for t in bloco)
+        return normalizar(do_lead), normalizar(contexto_ia)
     return "", ""
 
 

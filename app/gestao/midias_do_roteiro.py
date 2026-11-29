@@ -3,7 +3,8 @@
 O prompt do agente guarda o marcador ([[audio:Honorários]]) e o motor troca, na hora de cada resposta, pela mídia de
 hoje do escritório para a parte do roteiro com aquele marcador (agentesia_roteiro_partes.marcador, só partes ativas):
   1. gravação do escritório para a parte (agentesia_roteiro_gravacoes, chave 'geral:<chave_geral>' ou 'parte:<id>'):
-       origem 'propria' -> o arquivo da biblioteca de mídia;
+       origem 'propria' -> o arquivo da biblioteca de mídia (numa parte GERAL, gravada uma vez para todos os produtos,
+                           o produto com "áudios prontos" usa a voz escolhida: ver o passo 2);
        origem 'pronta'  -> o áudio ATUAL da voz pronta (a LawChat corrigiu o áudio: vale o novo), senão o da biblioteca;
                            parte que o escritório deixou em texto (agentesia_voz_do_produto.partes_em_texto): não vale;
   2. sem gravação: a voz pronta escolhida para o produto (modo 'pronta'), se ela tem áudio para a parte (parte nova que
@@ -100,7 +101,14 @@ def _uuid(valor: Any) -> str | None:
 def _resolver(linha: Any) -> dict[str, Any] | None:
     """A mídia de hoje da parte pela ordem 1-2-3 (ver o topo). None = a parte vai em texto. "url_biblioteca" é o link
     guardado na gravação (na 'pronta', o do áudio da voz no dia em que o escritório a usou): a ZapSign compara com ele."""
+    voz_do_produto = linha["modo"] == "pronta" and linha["url_voz"] and not linha["em_texto"]
     if linha["url_biblioteca"]:
+        if (linha["origem"] or "propria") != "pronta" and linha["chave_geral"] and voz_do_produto:
+            # Produto com "áudios prontos" e a gravação própria é de uma parte GERAL (gravada para outro produto: o vídeo
+            # de recepção do Auxílio): vale a voz escolhida para este produto (teste do dono, 29/11: a maternidade
+            # abria com o vídeo do escritório em vez do áudio de recepção da voz pronta).
+            return {"url": linha["url_voz"], "tipo": linha["tipo_voz"] or linha["tipo_parte"], "origem": "voz",
+                    "id_parte": linha["id_parte"], "url_biblioteca": None}
         if (linha["origem"] or "propria") != "pronta":
             return {"url": linha["url_biblioteca"], "tipo": linha["tipo_biblioteca"] or linha["tipo_parte"],
                     "origem": "propria", "id_parte": linha["id_parte"], "url_biblioteca": linha["url_biblioteca"]}

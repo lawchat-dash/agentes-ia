@@ -317,3 +317,28 @@ async def test_portao_desligado_a_passagem_marcada_pela_ia_acontece_direto(e2e: 
     vigentes = await e2e.repo.fatos_vigentes(str(lead["id"]))
     assert vigentes["aposentado"] == "nao" and vigentes["tem_advogado_no_caso"] == "nao"
     assert "documentos_rurais" not in vigentes and "demissao_meses_antes_do_acidente" not in vigentes
+
+
+def test_nome_do_escritorio_na_apresentacao_nao_vira_pergunta_de_advogado():
+    """Teste do dono (29/11): "Você está grávida?" no mesmo balão de "Sou a Bia, assessora da Sousa & Costa
+    Advogados." O "Sim" virava também tem_advogado_no_caso=sim e a IA respondeu "você já tem um advogado"."""
+    from app.cerebro import resposta_curta
+    from app.cerebro.extrator import normalizar
+
+    balao = ("Oi! Sou a Bia, assessora da Sousa & Costa Advogados.\nPara iniciarmos seu atendimento, preciso fazer "
+             "algumas perguntinhas.\nVocê está grávida?")
+    historico = [{"autor": "ia", "texto": balao}]
+    assert "Advogados" not in resposta_curta.ultima_pergunta(historico)
+    assert resposta_curta.fora_do_assunto("tem_advogado_no_caso", "Sim", historico, ["Sim"], normalizar)
+    assert resposta_curta.resolver(historico, ["Sim"], {"tem_advogado_no_caso"}, normalizar) == []
+    # O nome do escritório em qualquer lugar do balão (até dentro da pergunta) nunca é assunto.
+    for balao in ("Aqui na Sousa & Costa Advogados a gente cuida de tudo. Você está grávida?",
+                  "A Silva Advogados Associados pode te ajudar? Você está grávida?",
+                  "Você está grávida? (Sousa e Costa Advogados)", "SOUSA ADVOGADOS: você está grávida?"):
+        conversa = [{"autor": "ia", "texto": balao}]
+        assert resposta_curta.fora_do_assunto("tem_advogado_no_caso", "Sim", conversa, ["Sim"], normalizar), balao
+        assert resposta_curta.resolver(conversa, ["Sim"], {"tem_advogado_no_caso"}, normalizar) == [], balao
+    # A pergunta de verdade sobre advogado continua valendo, mesmo com a apresentação antes.
+    certo = [{"autor": "ia", "texto": "Sou a Bia da Sousa & Costa Advogados. Hoje algum advogado já cuida do seu pedido?"}]
+    assert not resposta_curta.fora_do_assunto("tem_advogado_no_caso", "Sim", certo, ["Sim"], normalizar)
+    assert [r.chave for r in resposta_curta.resolver(certo, ["Sim"], {"tem_advogado_no_caso"}, normalizar)] == ["tem_advogado_no_caso"]

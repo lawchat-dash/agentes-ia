@@ -769,8 +769,9 @@ async def _adotar_leads_do_numero(conexao: Any, id_agente: str, id_canal: str) -
 
     Com a migração 022 (o normal): os leads que já conversaram com o agente antigo ficam ARQUIVADOS, sem apagar nada:
     estado 'encerrado', motivo 'produto_trocado', a conversa e os dados guardados e visíveis no painel, os follow-ups
-    cancelados. A IA não responde por eles. Se a pessoa voltar a escrever, nasce um lead NOVO no agente novo (começa
-    no SDR, memória do zero, boas-vindas do produto novo): nunca a IA nova com o contexto do produto antigo.
+    cancelados. A IA não responde mais esses contatos, mesmo que voltem a escrever (decisão do dono, 29/11: a mensagem
+    cai no lead arquivado e a equipe vê; nunca a IA do produto novo com quem começou no antigo). Só contato novo entra
+    no produto novo, do zero. O "zerar memória" do número de teste apaga o arquivado (app/gestao/rotas_filtro.py).
     Os leads do número que nunca conversaram com IA nenhuma passam para o agente novo, no começo do funil.
     Os do próprio agente (reativou no mesmo número) não mudam. Devolve quantos leads mudaram.
 
@@ -794,7 +795,7 @@ async def _adotar_leads_do_numero(conexao: Any, id_agente: str, id_canal: str) -
                ), aviso as (
                  insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
                  select v.id_escritorio, v.id, 'lead_arquivado', 'info', 'cliente',
-                        'Outro produto assumiu o número: este lead ficou arquivado. Se voltar a escrever, começa do zero no produto novo.',
+                        'Outro produto assumiu o número: este lead ficou arquivado e a IA não responde mais este contato.',
                         jsonb_build_object('id_agente_antigo', v.id_agente::text, 'id_agente_novo', $1::text)
                    from velhos v returning 1
                )

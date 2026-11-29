@@ -145,18 +145,26 @@ async def test_lixeira_solta_o_numero_e_restaurar_pede_ativacao(ambiente):
         "select l.id_agente, l.estado, e.codigo from agentesia_leads l join agentesia_agente_etapas e on e.id = l.id_etapa where l.id = $1::uuid", calado.id)
     assert str(adotado["id_agente"]) == id_agente_b and adotado["estado"] == "ativo" and adotado["codigo"] == "sdr"
 
-    # A pessoa volta a escrever: lead NOVO no B, do zero (nada do produto A no que a IA lê).
+    # A pessoa volta a escrever: continua no lead arquivado (a IA não responde mais quem começou no produto A).
     agente_b = await banco.agente_do_canal(zapi["id"])
-    novo = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_b,
-                                           telefone=lead.telefone, id_sessao="sessao-lixeira")
-    assert novo.novo and novo.id != lead.id and novo.id_agente == id_agente_b and novo.estado == "ativo"
-    assert await pool.fetchval("select codigo from agentesia_agente_etapas where id = $1::uuid", novo.id_etapa) == "sdr"
-    assert await banco.historico(novo.id) == [] and await banco.fatos_vigentes(novo.id) == {}
-    assert (await banco.comeco_da_conversa(novo.id))["resumo"] == ""
-    assert (await banco.lead_por_sessao(esc1, "sessao-lixeira")).id == novo.id      # a sessão aponta o lead vivo
-    de_novo = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_b,
-                                              telefone=lead.telefone, id_sessao="sessao-lixeira")
-    assert de_novo.id == novo.id and not de_novo.novo                               # um só lead vivo por número
+    volta = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_b,
+                                            telefone=lead.telefone, id_sessao="sessao-volta")
+    assert volta.id == lead.id and not volta.novo and volta.estado == "encerrado" and volta.motivo_estado == "produto_trocado"
+    assert (await banco.lead_por_sessao(esc1, "sessao-volta")).id == lead.id
+    assert await pool.fetchval("select count(*) from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato "
+                               "where c.telefone_normalizado = $1", lead.telefone) == 1
+    # Contato novo no número: entra no B, do zero.
+    estreante = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_b,
+                                                telefone="55119" + str(uuid.uuid4().int)[:8], id_sessao="sessao-nova")
+    assert estreante.novo and estreante.id_agente == id_agente_b and estreante.estado == "ativo"
+    # Número de teste: "zerar memória" no agente B apaga também o arquivado; a próxima mensagem começa no B, do zero.
+    await pool.execute("update agentesia_agentes set numeros_teste = array[$2] where id = $1::uuid", id_agente_b, lead.telefone)
+    zerado = await cliente.post(f"/api/agentes/{id_agente_b}/filtro-numeros/zerar", headers=h1, json={"numero": lead.telefone})
+    assert zerado.status_code == 200, zerado.text
+    assert await pool.fetchval("select count(*) from agentesia_leads where id = $1::uuid", lead.id) == 0
+    do_zero = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_b,
+                                              telefone=lead.telefone, id_sessao="sessao-zero")
+    assert do_zero.novo and do_zero.id_agente == id_agente_b and do_zero.estado == "ativo"
 
     # 3. Restaurar: volta pausado e sem número, pedindo ativação. Não rouba o número do B.
     restaurado = await cliente.patch(f"/api/produtos-ativados/{id_a}", headers=h1, json={"excluido_em": None})
@@ -199,14 +207,13 @@ async def test_lixeira_solta_o_numero_e_restaurar_pede_ativacao(ambiente):
     assert (await banco.agente_do_canal(zapi["id"])).id == id_agente_b and (await banco.agente_do_canal(oficial["id"])).id == id_agente_a
     assert (await banco.agente_do_canal(zapi2["id"])).id == agente_c.id
 
-    # 6. Excluir de vez também solta: B (com lead) fica pausado e sem número; A também (guarda o lead arquivado).
+    # 6. Excluir de vez também solta: B (com lead) fica pausado e sem número; A (o arquivado foi zerado) é apagado.
     assert (await cliente.delete(f"/api/produtos-ativados/{id_b}", headers=h1)).status_code == 200
     agente_b = await pool.fetchrow("select id_canal, id_canal_anterior, situacao from agentesia_agentes where id = $1::uuid", id_agente_b)
     assert agente_b["id_canal"] is None and str(agente_b["id_canal_anterior"]) == zapi["id"] and agente_b["situacao"] == "pausado"
     assert await _disponivel(cliente, h1, zapi) and await banco.agente_do_canal(zapi["id"]) is None
     assert (await cliente.delete(f"/api/produtos-ativados/{id_a}", headers=h1)).status_code == 200
-    assert await pool.fetchval("select id_canal from agentesia_agentes where id = $1::uuid", id_agente_a) is None
-    assert await pool.fetchval("select count(*) from agentesia_leads where id = $1::uuid", lead.id) == 1
+    assert await pool.fetchval("select count(*) from agentesia_agentes where id = $1::uuid", id_agente_a) == 0
     assert await _disponivel(cliente, h1, oficial)
     assert not await _disponivel(cliente, h2, zapi2)                    # o do escritório 2 continua em uso
 

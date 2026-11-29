@@ -100,20 +100,20 @@ async def test_lid_com_lead_ja_ligado_a_sessao_segue_o_fluxo_normal():
     assert len(repo.turnos) == 2 and "tudo bem?" in atendimento.modelo.pedidos[-1]["conteudo"]
 
 
-async def test_lid_de_lead_arquivado_na_troca_de_produto_vira_lead_novo():
-    """O lead da sessão ficou arquivado (outro produto assumiu o número): a volta dele vira um lead novo, do zero."""
+async def test_lead_arquivado_na_troca_de_produto_fica_em_silencio():
+    """Quem conversou com o produto antigo (lead arquivado) e volta a escrever, com número ou sem (só a sessão): a IA
+    não responde e não nasce lead novo; a mensagem fica gravada no arquivado."""
     atendimento, repo, helena = montar(SIMPLES)
     await atendimento.receber(webhook("oi"))
     await atendimento.aguardar_esperas()
     velho = next(iter(repo.leads.values()))
     velho.estado, velho.motivo_estado = "encerrado", "produto_trocado"
-    resultado = await atendimento.receber(_do_lid("voltei"))
-    await atendimento.aguardar_esperas()
-    assert resultado["feito"] == "agendado"
-    assert len(repo.leads) == 2
-    novo = next(l for l in repo.leads.values() if l.id != velho.id)
-    assert novo.telefone == LEAD and novo.estado == "ativo"
-    assert [m.texto for m in repo.mensagens[novo.id] if m.autor == "lead"] == ["voltei"]       # nada da conversa antiga
+    respostas = len(helena.enviadas)
+    for evento in (webhook("voltei"), _do_lid("oi de novo")):
+        await atendimento.receber(evento)
+        await atendimento.aguardar_esperas()
+    assert len(repo.leads) == 1 and len(helena.enviadas) == respostas
+    assert [m.texto for m in repo.mensagens[velho.id] if m.autor == "lead"][-2:] == ["voltei", "oi de novo"]
 
 
 async def test_ddi_fora_da_lista_do_escritorio_nao_vira_lead():

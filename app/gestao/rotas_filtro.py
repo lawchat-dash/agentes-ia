@@ -90,11 +90,15 @@ async def zerar_numero(id_agente: str, dados: Zerar, pedido: Request, ctx: Conte
              from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
              left join agentesia_crm_cards cc on cc.id_lead = l.id
             where l.id_escritorio = $1::uuid and c.telefone_normalizado = $2
-              and (l.id_agente = $3::uuid or l.id_agente is null)""", ctx.escritorio(), numero, id_agente)
+              and (l.id_agente = $3::uuid or l.id_agente is null
+                   or (l.motivo_estado = 'produto_trocado'      -- arquivado na troca de produto, neste número
+                       and l.id_canal = (select g.id_canal from agentesia_agentes g where g.id = $3::uuid)))""", ctx.escritorio(), numero, id_agente)
     apagados = await repo.pool.fetch(
         """delete from agentesia_leads l using agentesia_contatos c
             where l.id_contato = c.id and l.id_escritorio = $1::uuid and c.telefone_normalizado = $2
-              and (l.id_agente = $3::uuid or l.id_agente is null) returning l.id::text""",
+              and (l.id_agente = $3::uuid or l.id_agente is null
+                   or (l.motivo_estado = 'produto_trocado'      -- arquivado na troca de produto, neste número
+                       and l.id_canal = (select g.id_canal from agentesia_agentes g where g.id = $3::uuid))) returning l.id::text""",
         ctx.escritorio(), numero, id_agente)
     limpeza = await _limpar_na_plataforma(pedido, repo, ctx.escritorio(), antes)
     await repo.registrar_alteracao(
