@@ -276,7 +276,14 @@ _FIGURINHA = re.compile(r"\[O lead enviou uma figurinha[^\]]*\]")
 _TECLADO = re.compile(r"(?:k+|(?:ha)+h?|(?:he)+h?|(?:hi)+|(?:rs)+|a+f+|u+e+|[a-z]*(?:asd|sdf|dfg|qwe|wer|zxc|jkl|hjk)[a-z]*"
                       r"|([a-z])\1{2,})")
 _RESPOSTA_CURTA = {"sim", "s", "ss", "nao", "n", "nn", "ok", "oi", "ola", "ta", "to", "e", "eh", "isso", "uhum", "aham",
-                   "blz", "vlw", "obg", "bom", "boa", "dia", "tarde", "noite", "td", "bem", "tudo"}
+                   "blz", "vlw", "obg", "bom", "boa", "dia", "tarde", "noite", "td", "bem", "tudo",
+                   # Revisão da noite: confirmações comuns ("Beleza", "Combinado", "Perfeito") não são texto desconexo
+                   # (3 seguidas chamavam a equipe e tiravam a IA).
+                   "beleza", "combinado", "perfeito", "certinho", "entendido", "claro", "show", "otimo", "joia",
+                   "valeu", "tranquilo", "tranquila", "amem", "gloria", "deus", "abencoe", "obrigada", "obrigado",
+                   "pode", "ser", "sei", "beijo", "beijos", "abraco"}
+# 👍 👌 ✅ 🙏 sozinhos respondem à pergunta (resposta_curta e REGRAS_CONVERSA tratam o "sim" do emoji): não são vazio.
+_EMOJI_DE_RESPOSTA = re.compile("[\U0001F44D\U0001F44C✅\U0001F64F]")
 _VOCABULARIO = re.compile(
     r"\b(?:inss|benefici\w*|direito\w*|advogad\w*|doutor\w*|escritorio|processo|pedido|caso|document\w*|laudo\w*|"
     r"medic\w*|doen\w*|saude|hospital|trabalh\w*|carteira|emprego|empresa|patrao|salario|dinheiro|pag\w*|receb\w*|"
@@ -300,6 +307,8 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
     texto = _FIGURINHA.sub(" ", " ".join(entrada.novas))
     if _MARCA_DE_MIDIA.search(texto) or "?" in texto or re.search(r"\d", texto) or MASCARA_SENHA in texto:
         return "conteudo"                   # áudio, imagem ou documento; pergunta; número (idade, data, CPF)
+    if _EMOJI_DE_RESPOSTA.search(texto):
+        return "conteudo"                   # 👍 / 👌 / ✅ / 🙏: resposta à pergunta, não lote vazio
     palavras = normalizar_texto(texto).split()
     if not palavras:
         return "vazio"
@@ -1671,8 +1680,11 @@ def _risco_a_vida(novas: list[str]) -> bool:
 # continuam valendo, sem os telefones.
 TEXTOS_DE_CRISE_APROVADOS = False
 _RISCO_DE_TERCEIRO = re.compile(
+    # Revisão da noite: "ele se morde/se bate quando fica nervoso" e "quer pular o tempo todo" são sintomas comuns do
+    # TEA contados no BPC, não risco à vida (pausavam o lead e tiravam a pergunta). "Pular" só com lugar de queda.
     r"\b(?:ele|ela|meu filho|minha filha)\b.{0,30}\b(?:quer|queria|tentou|fala em|tem desejo de)\b.{0,15}"
-    r"(?:pular|se jogar|se matar|morrer|se cortar|morte)|\b(?:ele|ela) se (?:machuca|bate|morde)\b")
+    r"(?:pular (?:d[aoe]|pela) (?:janela|predio|ponte|sacada|varanda|laje|telhado|alto|cima)|se jogar|se matar|morrer|"
+    r"se cortar|morte)")
 TEXTO_CVV_TERCEIRO = ("Sinto muito, deve ser muito pesado ver seu filho assim. Se ele estiver em risco agora, ligue 192 "
                       "(SAMU) ou leve a uma UPA; o CVV 188 (de graça, 24h) também atende a família. Vou pedir pra alguém "
                       "da equipe falar com você também.")
@@ -2815,7 +2827,11 @@ _LEAD_CITA_DOENCA = re.compile(
 _MOTIVO_MEI = re.compile(r"\bpor ser mei\b|\bmei nao tem direito\b|"
                          r"\bcomo voce (?:e|era) (?:mei|autonom\w*) ?(?:nao|voce nao)\b")
 # Só no Auxílio-Acidente, sempre: o benefício não tem prazo para o acidente e não exige laudo nem perícia para começar.
-_MOTIVO_SEM_PRAZO = re.compile(r"\b(?:(?:faz|ha) muitos anos|acidente antigo|prescri\w*|nao tem (?:laudo|pericia))\b")
+# "Saiu do emprego há muitos anos antes do acidente" é o motivo certo do período de graça (decisão 10: explicar o
+# motivo): só barra o tempo do próprio acidente (revisão da noite).
+_MOTIVO_SEM_PRAZO = re.compile(r"\b(?:acidente (?:ja )?(?:foi |aconteceu |e de )?(?:faz|ha) muitos anos|"
+                               r"(?:faz|ha) muitos anos (?:do|desde o|que (?:foi|aconteceu|sofreu|teve|voce sofreu) o) "
+                               r"acidente|acidente antigo|prescri\w*|nao tem (?:laudo|pericia))\b")
 
 
 def _motivo_inventado(textos: list[str], fatos: dict[str, Any], falas_do_lead: list[str] = (),
@@ -3416,8 +3432,13 @@ MARCA_SO_TEXTO = "_so_texto"                           # lead com deficiência a
 # quando ele diz que pode ouvir. Só a deficiência auditiva (MARCA_SO_TEXTO) corta o áudio de vez.
 MARCA_AUDIO_INDISPONIVEL = "_audio_indisponivel"
 MARCA_AUDIO_COM_TEXTO = "_audio_com_texto"              # o áudio não abriu ou o lead não entendeu: áudio + texto junto
+# "manda mensagem" sozinho ("me manda mensagem amanhã") não é pedido de texto no lugar do áudio (revisão da noite).
 _NAO_PODE_OUVIR = re.compile(r"nao (?:consigo|posso) (?:ouvir|escutar)(?: audio)? agora|sem fone|to no trabalho|"
-                             r"estou no trabalho|manda (?:por )?(?:escrito|mensagem)|escreve (?:pra|para) mim")
+                             r"estou no trabalho|manda (?:por )?escrito|manda por mensagem|escreve (?:pra|para) mim")
+# A marca temporária vence sozinha: "tô no trabalho" de hoje não tira os áudios do roteiro pelo resto da conversa
+# (sem texto alternativo cadastrado, o áudio saía de vez). Marca antiga, sem a hora, segue valendo até o lead dizer.
+MARCA_AUDIO_INDISPONIVEL_EM = "_audio_indisponivel_em"
+HORAS_AUDIO_INDISPONIVEL = 12
 _PODE_OUVIR = re.compile(r"pode mandar (?:o )?audio|ja posso (?:ouvir|escutar)|agora (?:posso|consigo) (?:ouvir|escutar)")
 _AUDIO_NAO_ABRIU = re.compile(
     r"\baudios?\b.{0,30}\b(?:nao (?:abriu|abre|toca|tocou|carrega|foi)|sem som|mudo|nao entendi|nao deu pra (?:ouvir|"
@@ -3453,16 +3474,32 @@ def _audio_nao_abriu(entrada: Entrada) -> bool:
     return bool(_MIDIA_ENVIADA.search(ultima)) and bool(_SO_REACAO_AO_AUDIO.match(texto))
 
 
+def _marca_vencida(quando: Any, agora: datetime) -> bool:
+    """A marca gravada em `quando` (ISO) passou de HORAS_AUDIO_INDISPONIVEL? Sem data legível: não venceu."""
+    try:
+        gravada = datetime.fromisoformat(str(quando))
+    except (TypeError, ValueError):
+        return False
+    if gravada.tzinfo is None:
+        gravada = gravada.replace(tzinfo=agora.tzinfo)
+    return (agora - gravada).total_seconds() > HORAS_AUDIO_INDISPONIVEL * 3600
+
+
 def _modo_do_audio(entrada: Entrada, saida: Saida) -> str:
     """Grava ou tira MARCA_AUDIO_INDISPONIVEL e MARCA_AUDIO_COM_TEXTO e devolve o modo dos áudios deste turno: "texto"
     (não pode ouvir agora, ou deficiência auditiva), "junto" (o áudio não abriu antes) ou ""."""
     texto = normalizar_texto(" ".join(entrada.novas))
     indisponivel = bool(entrada.fatos.get(MARCA_AUDIO_INDISPONIVEL))
+    agora = contexto.agora_em_brasilia(entrada.agora)
+    if indisponivel and _marca_vencida(entrada.fatos.get(MARCA_AUDIO_INDISPONIVEL_EM), agora):
+        _gravar_controle(saida, MARCA_AUDIO_INDISPONIVEL, False)
+        indisponivel = False
     if _PODE_OUVIR.search(texto):
         if indisponivel:
             _gravar_controle(saida, MARCA_AUDIO_INDISPONIVEL, False)
         indisponivel = False
     elif _NAO_PODE_OUVIR.search(texto):
+        _gravar_controle(saida, MARCA_AUDIO_INDISPONIVEL_EM, agora.isoformat())
         if not indisponivel:
             _gravar_controle(saida, MARCA_AUDIO_INDISPONIVEL, True)
             saida.eventos.append(_evento("audio_indisponivel", "info", "lead",

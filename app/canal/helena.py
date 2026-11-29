@@ -178,7 +178,22 @@ RESPOSTA_AUTOMATICA = re.compile(
 _FATO_DO_CASO = re.compile(r"gr[aá]vida|gestante|beb[eê]|filh[oa]|acidente|inss|benef[ií]cio|\bbpc\b|\bloas\b|laudo|"
                            r"advogad|aposentad|aux[ií]lio|maternidade|defici[eê]ncia|autis", re.IGNORECASE)
 # "Não entendi a sua mensagem" está em suspeito.parece_robo (menu de robô), mas sozinho é fala de gente: não cala a IA.
-_FALA_DE_GENTE = re.compile(r"n[aã]o\s+(?:entendi|compreendi)", re.IGNORECASE)
+# Revisão da noite: o lead que COMENTA a mensagem automática ("achei que era mensagem automática", "isso é resposta
+# automática kkk") é gente, e a IA não pode ficar muda com ele.
+_FALA_DE_GENTE = re.compile(r"n[aã]o\s+(?:entendi|compreendi)|"
+                            r"\b(?:achei|pensei|parece|parecia|seria|era|isso|voc[eê]s?|vcs?|rob[oô])\b.{0,25}"
+                            r"(?:mensagem|resposta)\s+autom[aá]tica", re.IGNORECASE)
+# Lista numerada sozinha ("1- RG\n2- CPF\n3- comprovante") casa com o menu de robô de suspeito.py, mas é o lead
+# listando o que tem: sem outra marca de robô, não é resposta automática.
+_LISTA_NUMERADA = re.compile(r"(?:^|\n)\s*\*?\d{1,2}\s*[-–.)️⃣]\s*\S.*")
+
+
+def _robo_sem_ser_so_lista(texto: str) -> bool:
+    from app.canal import suspeito
+
+    if not suspeito.parece_robo(texto):
+        return False
+    return suspeito.parece_robo(_LISTA_NUMERADA.sub("\n", texto)) if _LISTA_NUMERADA.search(texto) else True
 # Corrente ou propaganda encaminhada: só com a marca de encaminhada no webhook E o ruído conhecido.
 CORRENTE = re.compile(r"chat\.whatsapp\.com|br\.gov\.bcb\.pix|tiktok lite|lotof[aá]cil|ganhe r\$|consulte agora",
                       re.IGNORECASE)
@@ -197,15 +212,13 @@ def _encaminhada(conteudo: dict[str, Any]) -> bool:
 
 def ruido_do_lead(texto: str | None, conteudo: dict[str, Any] | None = None) -> str | None:
     """nao_chegou | resposta_automatica | corrente, ou None (mensagem normal do lead)."""
-    from app.canal import suspeito
-
     texto = str(texto or "").strip()
     if not texto:
         return None
     if NAO_SUPORTADA.search(texto):
         return "nao_chegou"
     if "?" not in texto and not _FATO_DO_CASO.search(texto) and (
-            RESPOSTA_AUTOMATICA.search(texto) or (suspeito.parece_robo(texto) and not _FALA_DE_GENTE.search(texto))):
+            RESPOSTA_AUTOMATICA.search(texto) or _robo_sem_ser_so_lista(texto)) and not _FALA_DE_GENTE.search(texto):
         return "resposta_automatica"
     if conteudo and _encaminhada(conteudo) and CORRENTE.search(texto):
         return "corrente"
