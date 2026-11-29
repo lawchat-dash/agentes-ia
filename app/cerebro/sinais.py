@@ -45,8 +45,9 @@ ORIENTACAO_SEM_PAUSA = {
     "quer_audio": ("O lead pediu áudio: mande, sem texto antes, o link de áudio da objeção sobre pedido de áudio (se ainda "
                    "não estiver no histórico) e, na mesma resposta, siga a etapa. Nesta conversa, sempre que a etapa tiver "
                    "um áudio para o momento, prefira mandá-lo. Não prometa que a equipe vai mandar áudio."),
-    "muitas_objecoes": ("O lead está resistente: responda a dúvida com calma, em 1 ou 2 frases, sem pressionar e sem "
-                        "prometer retorno da equipe, e siga o roteiro da etapa."),
+    "muitas_objecoes": ("O lead está resistente: responda a dúvida com calma, em 1 ou 2 frases, sem pressionar, e siga o "
+                        "roteiro da etapa. Se a chamada de vídeo ainda não foi oferecida nesta conversa, ofereça em 1 frase: "
+                        "\"Se preferir, alguém da equipe pode te chamar por vídeo para tirar suas dúvidas. Quer?\""),
 }
 _URL = re.compile(r"https?://\S+", re.I)
 
@@ -89,8 +90,10 @@ def do_papel(sinais: tuple[str, ...], ferramentas: dict[str, Any]) -> tuple[str,
 # Descrição de cada sinal para o extrator, com os 'NÃO é' do prompt do n8n. Editável por produto no painel do super
 # admin (config.catalogo.regras_sistema["notificacao_<sinal>"]); "{conversa}" vira o benefício em conversa.
 DESCRICAO_DOS_SINAIS = {
-    "quer_videochamada": "pede chamada de vídeo (vídeo, Zoom, Meet, \"te ver por chamada\"). NÃO é: \"deixa eu ver\", "
-                         "\"ver com a esposa\", \"quero conversar\", pedido de áudio.",
+    "quer_videochamada": "pede chamada de vídeo (vídeo, Zoom, Meet, \"te ver por chamada\"), ou aceita a chamada de vídeo "
+                         "que a atendente ofereceu (\"sim\", \"quero\", \"pode ser\" logo depois de \"alguém da equipe pode te "
+                         "chamar por vídeo. Quer?\"). NÃO é: \"deixa eu ver\", \"ver com a esposa\", \"quero conversar\", pedido "
+                         "de áudio, \"não\" à oferta.",
     "quer_audio": "pede áudio ou voz (\"manda um áudio\", \"prefiro voz\", \"explica em áudio\"). NÃO é: \"ouvi falar\", "
                   "\"quero ouvir como funciona\", só ter mandado áudios, \"posso mandar áudio?\", \"pode ser por áudio?\" (é ELE "
                   "querendo falar por áudio: responda que pode mandar, sem mandar áudio).",

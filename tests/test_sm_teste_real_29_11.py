@@ -142,3 +142,18 @@ def test_objecao_de_golpe_traz_o_audio_e_a_pergunta_volta_no_fim():
     assert com_pergunta[-1]["texto"] == "Faz sentido pra você?"
     assert turno._com_a_pergunta_retomada(entrada, _saida(), msgs, "contratos", "", ["zapsign"]) == msgs
     assert turno._com_a_pergunta_retomada(entrada, _saida(), msgs, "closer", "contratos", []) == msgs
+
+
+def test_risco_a_vida_e_detectado_e_o_texto_do_cvv_tem_o_188():
+    assert turno._risco_a_vida(["às vezes eu penso em tirar minha própria vida"])
+    assert turno._risco_a_vida(["eu queria morrer, não aguento mais"])
+    assert not turno._risco_a_vida(["morri de rir com o áudio"])
+    assert not turno._risco_a_vida(["meu pai morreu ano passado"])
+    assert "188" in turno.TEXTO_CVV and "cvv.org.br" in turno.TEXTO_CVV
+
+
+def test_desconfianca_repetida_oferece_videochamada_e_o_sim_vira_sinal():
+    from app.cerebro import sinais
+    assert "chamada de vídeo" in turno.LINHA_DESCONFIANCA and "não ofereça ligação" in turno.LINHA_DESCONFIANCA
+    assert "aceita a chamada de vídeo" in sinais.DESCRICAO_DOS_SINAIS["quer_videochamada"]
+    assert "chamar por vídeo" in sinais.ORIENTACAO_SEM_PAUSA["muitas_objecoes"]

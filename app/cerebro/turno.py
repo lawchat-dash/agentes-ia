@@ -901,6 +901,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _com_a_pergunta_retomada(entrada, saida, mensagens, etapa, saida.etapa_depois if saida.etapa_depois != etapa
                                          else "", acoes)
     mensagens = _apresentacao_separada(mensagens)
+    if _risco_a_vida(entrada.novas):
+        # Análise das conversas reais (29/11): lead falou em tirar a própria vida e recebeu só "seja forte". O CVV vai
+        # sempre, a equipe é avisada e a IA para (análise humana), em qualquer produto.
+        if not any("188" in str(m.get("texto") or "") for m in mensagens):
+            mensagens = [m for m in mensagens if m.get("tipo") == "texto" and "?" not in str(m.get("texto") or "")][:1] + [
+                {"tipo": "texto", "texto": TEXTO_CVV}]
+        if "analise_humana" in notificacoes:
+            resposta = {**resposta, "transferir_para": "", "notificacao": "analise_humana"}
+        saida.eventos.append(_evento("risco_a_vida", "critico", "lead",
+                                     "O lead falou em tirar a própria vida: a IA mandou o CVV 188 e a equipe foi avisada.",
+                                     etapa=etapa))
     if destino == "desqualificado" and saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
         # Criança no Auxílio (teste com a IA real, 28/11): a IA explicou e ainda perguntou "Em qual mês?"; a pergunta
         # segurava a passagem. Na resposta que encerra não cabe pergunta: as frases com "?" saem.
@@ -1292,6 +1303,21 @@ def _resumo_de_um_item(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 _FRASE = re.compile(r"[^.!?\n]+[.!?]*")
 _SAUDACAO = re.compile(r"^\s*(?:ola|oi|bom dia|boa tarde|boa noite|seja bem vind\w*|me chamo|aqui e)\b")
+_RISCO_A_VIDA = re.compile(
+    r"\b(?:me matar|vou me matar|quero morrer|queria morrer|prefiro morrer|vontade de morrer|tirar (?:a )?minha (?:propria )?vida|"
+    r"acabar com (?:a )?minha vida|suicid\w*|nao quero mais viver|sem vontade de viver|nao aguento mais viver|"
+    r"vou sumir (?:pra|para) sempre)\b")
+TEXTO_CVV = ("Sinto muito que você esteja passando por isso, e você não precisa passar por isso sem ajuda. Se puder, "
+             "fale agora com o CVV: "
+             "é de graça, 24 horas, pelo telefone 188 ou pelo site cvv.org.br. Vou pedir para alguém da nossa equipe "
+             "falar com você também.")
+
+
+def _risco_a_vida(novas: list[str]) -> bool:
+    """O lead falou em tirar a própria vida (CVV 188 e aviso à equipe, em qualquer produto)."""
+    return bool(_RISCO_A_VIDA.search(normalizar_texto(" ".join(novas))))
+
+
 _EMOCAO_DO_LEAD = re.compile(
     r"\b(?:to feliz|tou feliz|estou feliz|fiquei feliz|muito feliz|feliz demais|que alegria|alegria|gracas a deus|"
     # "vai ajudar muito" sozinho é resposta a "fariam diferença?", não emoção (cenário sc03): fica de fora.
@@ -1561,7 +1587,9 @@ def _com_a_pergunta_retomada(entrada: Entrada, saida: Saida, mensagens: list[dic
         return mensagens
     if any("?" in str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"):
         return mensagens
-    if not (_lead_desconfia(entrada.novas) or any("?" in t for t in entrada.novas)):
+    if not _lead_desconfia(entrada.novas):
+        # Só a desconfiança: uma pergunta qualquer do lead pode já ter respondido a pendente ("sim, mas posso mandar
+        # amanhã?"), e repetir a pergunta respondida era laço (cenário sc03).
         return mensagens
     anteriores = [f.strip() for t in _ultima_resposta_da_ia(entrada.historico) for f in _FRASE.findall(t) if "?" in f]
     if not anteriores:
@@ -1577,8 +1605,10 @@ LINHA_DESCONFIANCA = (
     "(sistema) O lead desconfia (medo de golpe, quer saber se o escritório é real, onde fica ou quem são os advogados). "
     "Acolha em 1 frase, sem um \"pode confiar\" vazio; mande num balão os DADOS DO ESCRITÓRIO (nome, endereço, OAB, "
     "CNPJ, site ou Instagram: o que houver, copiado exatamente) e, se estiverem lá, a prova social: tempo de atuação, "
-    "link das avaliações no Google, Instagram e que atende o Brasil todo online (nunca ofereça ligação ou chamada de "
-    "vídeo, nunca invente número de anos ou de clientes); se o roteiro tiver áudio para essa objeção (golpe, "
+    "link das avaliações no Google, Instagram e que atende o Brasil todo online (nunca invente número de anos ou de "
+    "clientes; não ofereça ligação). Se os DADOS DO ESCRITÓRIO já foram mandados antes nesta conversa e ele continua "
+    "desconfiado, ofereça a chamada de vídeo em 1 frase (\"Se preferir, alguém da equipe pode te chamar por vídeo, "
+    "para você ver que somos de verdade. Quer?\"), uma vez só na conversa; se o roteiro tiver áudio para essa objeção (golpe, "
     "desconfiança, distância), mande-o; lembre, se o roteiro disser, que nada é pago antes; depois siga a etapa.")
 
 
