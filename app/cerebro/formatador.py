@@ -84,6 +84,10 @@ def limpar(texto: str) -> str:
     texto = re.sub(r"[ \t]*,(?:[ \t]*,)+", ",", texto)                # ", ," -> ","
     texto = re.sub(r"[ \t]+([,.;!?])", r"\1", texto)                 # espaço antes da pontuação ([ \t]: não junta linhas)
     texto = re.sub(r"[ \t]+", " ", texto)
+    if len(re.findall(r"[✅✔☑]", texto)) >= 2:
+        # Lista de vantagens com os ✅ emendados na mesma linha (teste com a IA real, 29/11: "...é aprovado. ✅ Uma renda
+        # ... ✅ Vale mesmo..."): cada item vai para a sua linha, como no roteiro.
+        texto = re.sub(r"[ \t]*(?<!^)(?<!\n)([✅✔☑])", r"\n\1", texto)
     return re.sub(r"\n{3,}", "\n\n", texto).strip()
 
 

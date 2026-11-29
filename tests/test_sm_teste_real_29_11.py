@@ -1,0 +1,83 @@
+"""Correções do motor achadas nas 15 conversas de Salário-Maternidade com a IA real (29/11)."""
+from app.cerebro import turno
+from app.cerebro.catalogo import nome_valido
+from app.cerebro.extrator import _SITUACAO_CONTADA, normalizar
+from app.cerebro.turno import Saida
+
+PERDA = "https://x.supabase.co/storage/v1/object/public/agentesia-midia/v/acolhimento-perda.ogg"
+RECEPCAO = "https://x.supabase.co/storage/v1/object/public/agentesia-midia/v/recepcao.ogg"
+HONORARIOS = "https://x.supabase.co/storage/v1/object/public/agentesia-midia/v/honorarios.ogg"
+SISTEMA = f"""### Abertura
+**Mensagem 1** — enviar exatamente o link:
+
+{RECEPCAO}
+
+**Mensagem 2**:
+
+> Oi! Sou a Bia, assessora do escritório.
+
+- **Perdeu o bebê** (aborto espontâneo ou natimorto) → áudio de acolhimento: {PERDA}
+
+---
+
+## ETAPA 4 — Honorários
+
+Enviar somente o link abaixo, sem texto adicional:
+
+{HONORARIOS}
+
+Perguntar:
+
+"Conseguiu entender certinho as condições dos honorários?"
+"""
+
+
+def _saida(**fatos):
+    saida = Saida.__new__(Saida)
+    saida.fatos_depois = dict(fatos)
+    saida.eventos = []
+    return saida
+
+
+def test_confirmacao_da_trava_com_sim_explicado_e_nao_a_pergunta_negativa():
+    c = lambda r, p: turno._confirmou_a_trava(normalizar(r), normalizar(p))
+    assert c("sim, recebi meu salário normal todo mês",
+             "Só pra confirmar: nos meses da licença, o seu salário caiu na conta normalmente, todo mês?")
+    assert c("não, só a loja", "Só pra confirmar: você não é MEI, autônoma nem trabalha na roça, certo?")
+    assert not c("Sim, moramos em casa própria", "Só pra confirmar: você recebe aposentadoria hoje?")
+    assert not c("pode", "Só pra confirmar: você é aposentado?")
+    assert not c("não", "Só pra confirmar: você é aposentado?")
+    assert not c("sim, mas não recebi", "Só pra confirmar: o salário caiu na conta?")
+
+
+def test_situacao_contada_na_primeira_mensagem():
+    def situacao(texto):
+        return next((v for v, p in _SITUACAO_CONTADA if p.search(normalizar(texto))), None)
+    assert situacao("meu filho nasceu em 2019 ainda dá pra pedir?") == "pos_parto"
+    assert situacao("to gravida, trabalho de carteira assinada") == "gestante"
+    assert situacao("to gravida de novo, meu filho nasceu em 2024") == "gestante"
+    assert situacao("adotei uma criança em abril de 2025") == "adocao"
+    assert situacao("oi, eu perdi meu bebê em setembro") == "perda"
+    assert situacao("oi vi o anuncio do salario maternidade") is None
+
+
+def test_rotulo_do_sistema_e_palavra_da_gravidez_nao_sao_nome():
+    assert nome_valido("gravida") is None and nome_valido("Lead") is None and nome_valido("gestante") is None
+    assert nome_valido("Fernanda") == "Fernanda"
+
+
+def test_audio_da_perda_nao_vai_para_quem_adotou():
+    msgs = [{"tipo": "midia", "url": PERDA}, {"tipo": "texto", "texto": "Oi! Antes de continuar, qual é o seu nome?"}]
+    saida = _saida(situacao="adocao")
+    assert turno._sem_midia_de_outra_situacao(saida, msgs, SISTEMA, "sdr") == msgs[1:]
+    assert saida.eventos[0]["tipo"] == "midia_de_outra_situacao"
+    assert turno._sem_midia_de_outra_situacao(_saida(situacao="perda"), msgs, SISTEMA, "sdr") == msgs
+    assert turno._sem_midia_de_outra_situacao(_saida(), msgs, SISTEMA, "sdr") == msgs      # sem situação: não mexe
+
+
+def test_par_com_pergunta_entre_aspas_devolve_o_audio_dos_honorarios():
+    pares = turno.pares_de_midia(SISTEMA)
+    assert pares["conseguiu entender certinho as condicoes dos honorarios"].url == HONORARIOS
+    msgs = [{"tipo": "texto", "texto": "Conseguiu entender certinho as condições dos honorários?"}]
+    final = turno._com_midia_do_par(_saida(), msgs, SISTEMA, set(), "closer")
+    assert final[0]["url"] == HONORARIOS

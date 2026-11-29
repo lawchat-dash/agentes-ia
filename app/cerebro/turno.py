@@ -859,6 +859,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "A IA ia reenviar uma mídia que o lead já recebeu; a mídia não foi enviada de novo.",
                                      etapa=etapa))
     mensagens = _sem_pergunta_ja_respondida(entrada, saida, mensagens, destino, etapa)
+    mensagens = _sem_midia_de_outra_situacao(saida, mensagens, sistema, etapa)
     mensagens = _com_midia_do_par(saida, mensagens, sistema, ja_enviadas, etapa)
     mensagens, demais = catalogo.limitar_audios(mensagens)
     if so_texto and (audios := [m for m in mensagens if m["tipo"] == "midia" and catalogo.e_audio(m.get("url"))]):
@@ -1601,6 +1602,37 @@ def _sim_inequivoco(normal: str) -> bool:
                          "recebi", "recebo", "sou", "estou"})
 
 
+_SIM_NO_COMECO = {"sim", "s", "ss", "simm", "isso", "exato", "exatamente", "correto", "certo", "confirmo", "verdade"}
+_NEGACAO = {"nao", "nunca", "nem", "jamais"}
+_PALAVRAS_VAZIAS = {"voce", "para", "pra", "isso", "esse", "essa", "certo", "mesmo", "confirmar", "durante", "quando",
+                    "minha", "meu", "seu", "sua", "tinha", "estava", "todo", "toda", "sobre", "como", "mais"}
+
+
+def _mesmo_assunto(resposta: str, pergunta: str) -> bool:
+    """A resposta retoma uma palavra de conteúdo da pergunta (pelo radical de 5 letras: recebi/recebeu, salário)."""
+    def radicais(texto: str) -> set[str]:
+        return {p[:5] for p in texto.split() if len(p) >= 4 and p not in _PALAVRAS_VAZIAS}
+    return bool(radicais(resposta) & radicais(pergunta))
+
+
+def _confirmou_a_trava(resposta: str, pergunta: str) -> bool:
+    """O lead confirmou a trava que a IA perguntou. Além do sim curto e limpo (_sim_inequivoco), vale (teste com a IA
+    real, 29/11: a CLT ficava presa em "só pra confirmar" sem fim):
+    - sim no começo, sem negação, falando do mesmo assunto da pergunta: "sim, recebi meu salário normal todo mês";
+    - não a uma pergunta negativa: "você não é MEI nem trabalha na roça, certo?" -> "não, só a loja".
+    Um sim seguido de outro assunto ("Sim, moramos em casa própria") continua sem valer."""
+    if _sim_inequivoco(resposta):
+        return True
+    palavras = resposta.split()
+    if not palavras:
+        return False
+    resto = set(palavras[1:])
+    if palavras[0] in _SIM_NO_COMECO and not resto & _NEGACAO and _mesmo_assunto(" ".join(palavras[1:]), pergunta):
+        return True
+    pergunta_negativa = bool(re.search(r"\b(?:nao|nem|nenhum\w*)\b", pergunta))
+    return pergunta_negativa and palavras[0] == "nao" and "sim" not in resto
+
+
 def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, destino: str) -> str | None:
     """Passar para o Desqualificado sem nenhum fato que comprove um motivo e sem ter confirmado antes com o lead (lote 1
     do teste real, 28/11: 3 de 15 conversas do Auxílio desqualificadas por um "Sim" que respondia outra pergunta).
@@ -1610,8 +1642,9 @@ def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, de
 
     if destino != "desqualificado" or saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
         return None                         # criança no Auxílio: o motivo é a idade (o lead contou), já marcado
-    confirmou = any(_CONFIRMACAO_FEITA.search(normalizar(t)) for t in _ultima_resposta_da_ia(entrada.historico))
-    if confirmou and not _sim_inequivoco(normalizar(" ".join(entrada.novas))):
+    ultima = _ultima_resposta_da_ia(entrada.historico)
+    confirmou = any(_CONFIRMACAO_FEITA.search(normalizar(t)) for t in ultima)
+    if confirmou and not _confirmou_a_trava(normalizar(" ".join(entrada.novas)), normalizar(" ".join(ultima))):
         # Lote 2 do teste real (28/11): "Pode", "🤣🤣" e "Sim, moramos em casa própria" foram tomados como confirmação.
         return ("Você pediu para o lead confirmar, mas a resposta dele não foi um sim claro a essa pergunta. Não "
                 "desqualifique: se ele falou de outra coisa, responda e refaça a confirmação uma vez com outras palavras "
@@ -2558,7 +2591,8 @@ def _midias_ja_enviadas(entrada: Entrada) -> set[str]:
 
 _LINK_SOZINHO = re.compile(r"^[ \t]*(https?://\S+)[ \t]*$", re.MULTILINE)
 _FIM_DO_TRECHO = re.compile(r"\n(?:#|---)")
-_CITACAO = re.compile(r"^[ \t]*>[ \t]*(\S[^\n]*)$", re.MULTILINE)
+# Mensagem 2 citada com ">" ou entre aspas (Closer: Perguntar: "Conseguiu entender certinho as condições dos honorários?").
+_CITACAO = re.compile(r"^[ \t]*(?:>[ \t]*|[\"“])(\S[^\n]*?)[\"”]?[ \t]*$", re.MULTILINE)
 _SO_DA_GESTANTE = re.compile(r"\bso (?:do fluxo )?da gestante\b|\bnunca envie no pos parto\b")
 DISTANCIA_DO_PAR = 400
 
@@ -2596,6 +2630,37 @@ def pares_de_midia(sistema: str) -> dict[str, ParDeMidia]:
             ambiguos.add(texto)
         pares.setdefault(texto, par)
     return {t: p for t, p in pares.items() if t not in ambiguos}
+
+
+_LINHA_DA_PERDA = re.compile(r"\b(?:perd\w* (?:o |do )?bebe|perda gestacional|natimorto|aborto)\b")
+
+
+def _sem_midia_de_outra_situacao(saida: Saida, mensagens: list[dict[str, Any]], sistema: str,
+                                 etapa: str) -> list[dict[str, Any]]:
+    """Mídia que o roteiro reserva para outra situação do lead não vai (teste com a IA real, 29/11: a mãe que adotou
+    recebeu o áudio de acolhimento da perda gestacional). Vale com a situação já conhecida: o áudio da perda só para
+    'perda'; o que o roteiro marca como "SÓ da gestante / nunca no pós-parto", só para 'gestante'."""
+    from app.cerebro.extrator import normalizar
+
+    situacao = str(saida.fatos_depois.get("situacao") or "").strip().lower()
+    if not situacao or not sistema:
+        return mensagens
+    so_gestante = {p.url for p in pares_de_midia(sistema).values() if p.so_gestante}
+    fora: list[str] = []
+    for m in mensagens:
+        if m.get("tipo") != "midia" or not m.get("url"):
+            continue
+        url = str(m["url"])
+        linha = next((normalizar(l) for l in sistema.splitlines() if url in l), "")
+        if (_LINHA_DA_PERDA.search(linha) and situacao != "perda") or (url in so_gestante and situacao != "gestante"):
+            fora.append(url)
+    restantes = [m for m in mensagens if not (m.get("tipo") == "midia" and m.get("url") in fora)]
+    if not fora or not restantes:
+        return mensagens                # só a mídia na resposta: melhor ela do que o lead sem resposta
+    saida.eventos.append(_evento("midia_de_outra_situacao", "info", "lawchat",
+                                 f"A IA ia mandar uma mídia do roteiro que é de outra situação (lead: {situacao}); a mídia "
+                                 "não foi enviada.", urls=fora[:3], etapa=etapa))
+    return restantes
 
 
 def _com_midia_do_par(saida: Saida, mensagens: list[dict[str, Any]], sistema: str, ja_enviadas: set[str],

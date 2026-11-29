@@ -70,3 +70,10 @@ def test_par_sem_restricao_vale_para_qualquer_lead():
     msgs = [{"tipo": "texto", "texto": "Podemos prosseguir com o seu pedido de Salário-Maternidade, ficou com alguma dúvida?"}]
     final = turno._com_midia_do_par(_saida(None), msgs, SISTEMA, set(), "sdr")
     assert final[0]["url"] == GUIA
+
+
+def test_lista_de_vantagens_emendada_vira_uma_por_linha():
+    from app.cerebro.formatador import limpar
+    assert limpar("Quero te mostrar o que muda. ✅ Uma renda paga pelo INSS. ✅ Vale mesmo sem carteira.") == \
+        "Quero te mostrar o que muda.\n✅ Uma renda paga pelo INSS.\n✅ Vale mesmo sem carteira."
+    assert limpar("Tudo certo ✅") == "Tudo certo ✅"

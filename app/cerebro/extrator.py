@@ -387,7 +387,30 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
             and (achado := _SEQUELA_CONTADA.search(texto_lead))):
         extracao.fatos.append(FatoExtraido("sequela", "sim", achado.group(0)))
         extracao.resolvidos.append({"chave": "sequela", "valor": "sim", "trecho": achado.group(0), "pergunta": ""})
+    # Situação contada (Salário-Maternidade, teste com a IA real, 29/11): "meu filho nasceu em 2019", "to gravida",
+    # "adotei", "perdi meu bebê" não viravam fato, e a IA abria com "Você está grávida?" para quem já tinha dito.
+    if ("situacao" in aceitas and fatos_conhecidos.get("situacao") in (None, "")
+            and not any(f.chave == "situacao" for f in extracao.fatos)):
+        for valor, padrao in _SITUACAO_CONTADA:
+            if achado := padrao.search(texto_lead):
+                extracao.fatos.append(FatoExtraido("situacao", valor, achado.group(0)))
+                extracao.resolvidos.append({"chave": "situacao", "valor": valor, "trecho": achado.group(0), "pergunta": ""})
+                break
     return extracao
+
+
+# Na ordem: perda e adoção antes (falam de bebê/filho também); gestante antes de pós-parto ("to grávida de novo, meu
+# filho nasceu em 2024" segue a PARTE A, com caso duplo).
+_SITUACAO_CONTADA: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("perda", re.compile(r"\b(?:perdi|perdeu|perda) (?:o |a |meu |minha |do |da |de )?(?:bebe|nenem|filh\w*|gestacao|gravidez)\b|"
+                         r"\b(?:aborto|abortei|natimorto|nasceu morto|nasceu sem vida)\b")),
+    ("adocao", re.compile(r"\b(?:adotei|adotamos|adotou|adocao|guarda (?:judicial|provisoria|para adocao|pra adocao))\b")),
+    ("gestante", re.compile(r"\b(?:(?:to|tou|estou|ta|esta|fiquei|ficou) gravida|gestante|gravida de|esperando (?:um |uma |o |a )?"
+                            r"(?:bebe|nenem|filh\w*)|gravidez de)\b")),
+    ("pos_parto", re.compile(r"\b(?:(?:o |a |meu |minha )?(?:bebe|nenem|filh[oa]|crianca) (?:ja )?nasceu|tive (?:o |a |meu |minha |um |uma )?"
+                             r"(?:bebe|nenem|filh[oa]|neném)|ganhei (?:o |a |meu |minha |um |uma )?(?:bebe|nenem|filh[oa])|"
+                             r"dei a luz)\b")),
+)
 
 
 # Servidor público (pedido do dono, 28/11, todos os produtos): prefeitura, estado ou "concursado" não decidem sozinhos.
