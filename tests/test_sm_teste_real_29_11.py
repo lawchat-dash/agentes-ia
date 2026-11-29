@@ -157,3 +157,16 @@ def test_desconfianca_repetida_oferece_videochamada_e_o_sim_vira_sinal():
     assert "chamada de vídeo" in turno.LINHA_DESCONFIANCA and "não ofereça ligação" in turno.LINHA_DESCONFIANCA
     assert "aceita a chamada de vídeo" in sinais.DESCRICAO_DOS_SINAIS["quer_videochamada"]
     assert "chamar por vídeo" in sinais.ORIENTACAO_SEM_PAUSA["muitas_objecoes"]
+
+
+def test_toda_resposta_termina_com_pergunta_ou_pedido():
+    f = turno._sem_pergunta_no_fim
+    texto = lambda t: [{"tipo": "texto", "texto": t}]
+    assert f(texto("Que bom! Isso faz toda a diferença."), "closer", "", "", {})
+    assert not f(texto("Que bom! Faz sentido pra você?"), "closer", "", "", {})
+    assert not f(texto("Agora me informe o seu RG."), "contratos", "", "", {})            # pedido também puxa
+    assert not f(texto("Perfeito! Estamos gerando o seu contrato."), "contratos", "", "zapsign", {})
+    assert not f(texto("Que bom! Assim que confirmar, te aviso."), "assinatura", "", "", {})
+    assert not f(texto("Fico à disposição. Um abraço!"), "desqualificado", "", "", {})
+    assert not f(texto("Maravilha! Nós podemos ajudar no seu caso."), "sdr", "closer", "", {})   # passagem
+    assert not f(texto("Sem problema! Quando tiver, é só me chamar."), "contratos", "", "", {}, ["mando amanhã"])

@@ -165,7 +165,7 @@ def roteiro_sc03(caso_):
             passo("Antes de falar em valor ou contrato, quero te mostrar por que vale a pena fazer tudo com a gente.",
                   # O tópico fixo do prompt: "100% online" não é honorário (checagens.valores_de_honorario).
                   "• Cálculo exato feito por especialista.\n• Atendimento simples e 100% online.\n"
-                  "• Você só paga se o benefício for aprovado."),
+                  "• Você só paga se o benefício for aprovado.", "Faz sentido pra você?"),   # termina com pergunta (29/11)
             passo(MIDIA + "video-honorarios-5salarios.mp4", "Conseguiu entender certinho as condições dos honorários?"),
             passo("Perfeito! Vamos avançar para a formalização da nossa representação. Podemos iniciar a coleta dos seus dados?"),
             passo("Sem problema! Quando estiver com os documentos dele, é só me chamar por aqui."),

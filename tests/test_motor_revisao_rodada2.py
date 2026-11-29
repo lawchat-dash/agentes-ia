@@ -51,8 +51,9 @@ def _guarda(texto, fatos, novas):
     "Perfeito, o CPF informado foi registrado. Qual é o seu RG?",
     "Obrigada, o CPF que você enviou está anotado. Qual é o seu RG?",
     "Perfeito, CPF confirmado! Agora me informe o seu RG.",
-    "Pode ficar tranquila, o seu CPF está certinho, não tem nenhum erro.",
-    "Desculpe, anotei o CPF errado no resumo; o correto é 529.982.247-25.",
+    # Toda resposta termina com pergunta ou pedido (regra do dono, 29/11): os exemplos sem isso ganharam o próximo passo.
+    "Pode ficar tranquila, o seu CPF está certinho, não tem nenhum erro. Qual é o seu RG?",
+    "Desculpe, anotei o CPF errado no resumo; o correto é 529.982.247-25. Posso seguir com o seu RG?",
 ])
 async def test_resposta_que_cita_ou_acusa_o_cpf_nao_e_barrada(texto):
     modelo = ModeloFalso({"extrator": extrai([("cpf", CPF, CPF)]), "etapa": resposta(texto)})
@@ -132,7 +133,8 @@ async def test_pedir_o_cpf_da_crianca_de_ponta_a_ponta_nao_pausa():
 
 # ---------------------------------------------------------------------------- [3] trava dura só na 2ª tentativa
 async def test_dura_so_na_segunda_tentativa_fica_com_a_primeira_e_nao_pausa():
-    primeira = resposta("Buscamos nos Correios e o seu endereço é: Rua Santa Luzia, Bairro Centro, São João do Paraíso, MG.")
+    primeira = resposta("Buscamos nos Correios e o seu endereço é: Rua Santa Luzia, Bairro Centro, São João do Paraíso, MG. "
+                        "Qual o número da casa?")
     segunda = resposta("O último grupo do CPF deve ter dois dígitos. Pode me enviar o CPF correto?")
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [primeira, segunda]})
     saida = await turno.processar(modelo, entrada([f"como eu falei, {CPF_DO_CASO}"], etapa="contratos",
@@ -233,7 +235,7 @@ def test_endereco_das_fontes_do_motor_nao_e_inventado():
     ("assinatura", {"faq": [{"pergunta": "Onde fica o escritório?", "resposta": "Na Rua Tiradentes, 100, Centro."}]}),
 ])
 async def test_endereco_do_escritorio_vindo_da_base_nao_e_barrado(etapa, conhecimento):
-    texto = "Nosso escritório fica na Rua Tiradentes, 100, no Centro."
+    texto = "Nosso escritório fica na Rua Tiradentes, 100, no Centro. Podemos seguir com o seu atendimento?"
     modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta(texto)})
     saida = await turno.processar(modelo, entrada(["onde fica o escritório?"], etapa=etapa, conhecimento=conhecimento))
     assert saida.reprovacoes == [[]] and len(conteudos(modelo)) == 1
@@ -486,9 +488,9 @@ PERGUNTA_DO_CPF = f"{CPF} pra que vocês precisam do meu cpf?"
 
 @pytest.mark.parametrize("texto", [
     "Precisamos do seu CPF só para preencher o contrato, ele fica em sigilo. Agora me informe o seu RG.",
-    "Obrigada! Vou enviar o seu CPF para a equipe gerar o contrato.",
+    "Obrigada! Vou enviar o seu CPF para a equipe gerar o contrato. Qual o seu estado civil?",
     "Vou confirmar o seu CPF no sistema. Qual é o seu RG?",
-    "Nós precisamos do CPF para o contrato.",
+    "Nós precisamos do CPF para o contrato. Qual o seu estado civil?",
 ])
 async def test_ia_explicando_o_cpf_ou_contando_o_que_faz_com_ele_nao_e_pedido(texto):
     assert _guarda(texto, {"cpf": CPF}, [PERGUNTA_DO_CPF]) is None, texto

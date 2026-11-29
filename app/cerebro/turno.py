@@ -628,6 +628,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if sem_fonte := base_conhecimento.guarda_de_fonte(entrada, textos, sistema, "\n".join(linhas)):
             guardas.append(_Guarda("fato_sem_fonte", sem_fonte))    # valor/prazo fora de toda fonte: refaz uma vez (leve)
         guardas += _guardas_de_midia(entrada, mensagens, permitidas, ja_enviadas)
+        if _sem_pergunta_no_fim(mensagens, etapa, destino, str(resposta.get("ferramenta") or ""), saida.fatos_depois,
+                                entrada.novas):
+            guardas.append(_Guarda("sem_pergunta_no_fim",
+                                   "A resposta terminou sem pergunta e a conversa para aí. Termine com UMA pergunta curta "
+                                   "que leve ao próximo passo do roteiro (ou retome a pergunta que ficou pendente), no "
+                                   "último balão. Não mude o resto da resposta."))
         if emocao := _emocao_ignorada(entrada.novas, [m["texto"] for m in mensagens if m["tipo"] == "texto"]):
             guardas.append(_Guarda("emocao_ignorada",
                                    f"O lead mostrou emoção (\"{emocao}\") e a resposta passou direto para o roteiro. Comece com "
@@ -1576,6 +1582,30 @@ def _com_audio_da_objecao(saida: Saida, mensagens: list[dict[str, Any]], objecao
                                  "O lead desconfiou e a IA não mandou o áudio da objeção do escritório; o sistema mandou.",
                                  url=url, etapa=etapa))
     return [{"tipo": "midia", "url": url, "chave": url.rsplit("/", 1)[-1]}] + mensagens
+
+
+ETAPAS_SEM_PERGUNTA_NO_FIM = ("desqualificado", "assinatura", "contrato_assinado")
+
+
+_VAI_FAZER_DEPOIS = re.compile(r"\b(?:depois|mais tarde|amanha|outra hora|semana que vem|vou ver|vou pensar|vou olhar|"
+                               r"quando (?:eu )?(?:tiver|chegar|puder|conseguir)|te (?:chamo|aviso|mando))\b")
+
+
+def _sem_pergunta_no_fim(mensagens: list[dict[str, Any]], etapa: str, destino: str, ferramenta: str,
+                         fatos: dict[str, Any], novas: list[str] = ()) -> bool:
+    """Toda resposta termina com uma pergunta que puxa o lead para o próximo passo (pedido do dono, 29/11, todos os
+    produtos). Fora: passagem para outro papel (a frase de entrada dele já pergunta), encerramento (desqualificado),
+    assinatura e contrato assinado, o contrato sendo gerado (ZapSign), a resposta só de mídia e o lead que avisou que
+    faz depois ("mando amanhã", "vou ver"): aí a resposta curta, sem cobrar, é o certo. Leve: refaz uma vez."""
+    if destino or etapa in ETAPAS_SEM_PERGUNTA_NO_FIM or ferramenta == "zapsign" or fatos.get(MARCA_ACIDENTE_CRIANCA):
+        return False
+    if _VAI_FAZER_DEPOIS.search(normalizar_texto(" ".join(novas))):
+        return False
+    textos = [str(m.get("texto") or "").strip() for m in mensagens if m.get("tipo") == "texto"]
+    if not any(textos):
+        return False
+    # Pedido também puxa o próximo passo ("Agora me informe o seu RG.", "me passe o seu CEP"): vale como pergunta.
+    return not _resposta_pede_algo(mensagens)
 
 
 def _com_a_pergunta_retomada(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], etapa: str,

@@ -195,7 +195,7 @@
       },
       {
         "quando": [
-          "(?i)vale a pena fazer tudo com a gente|s[óo] paga se o benef[íi]cio for aprovado"
+          "(?i)vale a pena fazer tudo com a gente|s[óo] paga se o benef[íi]cio for aprovado|faz sentido pra voc"
         ],
         "responde": {
           "texto": "Ok"

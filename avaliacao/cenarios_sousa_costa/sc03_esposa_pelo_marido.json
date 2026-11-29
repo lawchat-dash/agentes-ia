@@ -69,7 +69,7 @@
        "responde": {"texto": "entendi sim"}},
       {"quando": ["(?i)fariam diferen|faria diferen|vantage"],
        "responde": {"texto": "sim, ia ajudar muito a gente"}},
-      {"quando": ["(?i)vale a pena fazer|por que vale a pena"], "uma_vez": false,
+      {"quando": ["(?i)vale a pena fazer|por que vale a pena|faz sentido pra voc"], "uma_vez": false,
        "responde": {"texto": "entendi"}},
       {"quando": ["(?i)coleta|formaliza[çc]|seus dados|dados dele|iniciar o contrato"],
        "responde": {"texto": "dá pra eu te mandar amanhã ou depois? os documentos são do meu marido, tá tudo com ele e ele só chega de noite"}},
