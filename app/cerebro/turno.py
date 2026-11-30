@@ -403,21 +403,11 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                                              entrada.novas_de_audio),
         "resposta": extracao.bruto,
     }
-    pelo_texto: set[str] = set()                 # sinais que o código achou pelo texto do lead (não passam no auditor)
     if catalogo:
         # Catálogo: só os sinais que o papel atual pode disparar; a videochamada tem prioridade (como no n8n).
         from app.cerebro import sinais as sinais_catalogo
         papel = entrada.etapa if entrada.etapa in produto.papeis else produto.etapa_inicial()
         extracao.sinais = sinais_catalogo.ordenar([s for s in extracao.sinais if s in produto.sinais_do_papel(papel)])
-        if ("outro_beneficio" in produto.sinais_do_papel(papel) and "outro_beneficio" not in extracao.sinais
-                and _pede_outro_beneficio(entrada.novas, _familia(produto))):
-            # Piloto real (B0392): "não é BPC, é auxílio acidente", "queria saber do auxílio acidente" 4 vezes e o
-            # extrator não marcava; o lead ficou no roteiro do BPC até o fim. Pelo texto, sem passar pelo auditor.
-            extracao.sinais = sinais_catalogo.ordenar([*extracao.sinais, "outro_beneficio"])
-            pelo_texto.add("outro_beneficio")
-            saida.eventos.append(_evento("outro_beneficio_pelo_texto", "info", "lawchat",
-                                         "O lead pediu outro benefício com as palavras dele: sinal outro_beneficio.",
-                                         texto=" ".join(entrada.novas)[:200]))
     if "deficiencia_auditiva" in extracao.sinais and _surdez_de_outra_pessoa(entrada.novas):
         # BPC Autismo P27 (conversas reais): "meu filho é surdo" é a condição de saúde do beneficiário, não o lead que
         # não ouve áudio. O sinal não vale (a conversa segue com áudio).
@@ -481,11 +471,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     if extracao.sinais:
         from app.cerebro.sinais import partes_do_auditor
         with tempos.passo("auditor"):
-            a_auditar = [s for s in extracao.sinais if s not in pelo_texto]
-            validos, mensagem = await _auditar_sinais(modelo, entrada, a_auditar, saida,
-                                                      partes_do_auditor(getattr(produto, "beneficio", None)) if catalogo else None
-                                                      ) if a_auditar else ([], "")
-            validos = [s for s in extracao.sinais if s in validos or s in pelo_texto]
+            validos, mensagem = await _auditar_sinais(modelo, entrada, extracao.sinais, saida,
+                                                      partes_do_auditor(getattr(produto, "beneficio", None)) if catalogo else None)
         saida.sinais = validos
         from app.cerebro.sinais import SEM_PAUSA
         # "Quero ir pessoalmente": na 1ª vez a IA quebra a objeção (por aqui é mais rápido); se insistir, a equipe assume.
@@ -826,6 +813,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if linha_violencia := _avisar_violencia(entrada, saida, etapa):
         linhas.append("\n" + linha_violencia)
     _avisar_assunto_trabalhista(entrada, saida, etapa)
+    _avisar_outro_beneficio_pelo_texto(entrada, produto, saida, etapa)
     risco_de_terceiro = _risco_de_terceiro(entrada.novas)
     if risco_de_terceiro:
         linhas.append("\n" + LINHA_RISCO_DE_TERCEIRO)
@@ -2030,6 +2018,25 @@ def _avisar_assunto_trabalhista(entrada: Entrada, saida: Saida, etapa: str) -> N
     saida.eventos.append(_evento("sinal_assunto_trabalhista", "aviso", "lead",
                                  "O lead trouxe um assunto trabalhista: a IA registrou para o escritório ver e seguiu.",
                                  pausa=False, etapa=etapa))
+
+
+# Outro benefício pedido com as palavras do lead e que o extrator e o auditor não levantaram (piloto real, B0392: "não é
+# BPC, é auxílio acidente" 4 vezes sem sinal). Só avisa a equipe, uma vez por conversa, sem pausar: o roteiro do produto
+# conduz o caso (diz que o escritório também cuida disso, faz até 3 perguntas e passa para a análise da equipe). Quando o
+# extrator e o auditor confirmam o outro_beneficio, a pausa de sempre continua (o turno nem chega aqui).
+MARCA_AVISO_OUTRO_BENEFICIO = "_aviso_outro_beneficio"
+
+
+def _avisar_outro_beneficio_pelo_texto(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> None:
+    if (entrada.fatos.get(MARCA_AVISO_OUTRO_BENEFICIO) or "outro_beneficio" in saida.sinais
+            or "outro_beneficio" not in produto.sinais_do_papel(etapa)
+            or not _pede_outro_beneficio(entrada.novas, _familia(produto))):
+        return
+    _gravar_controle(saida, MARCA_AVISO_OUTRO_BENEFICIO, True)
+    saida.sinais = list(dict.fromkeys([*saida.sinais, "outro_beneficio"]))
+    saida.eventos.append(_evento("sinal_outro_beneficio", "aviso", "lead",
+                                 "O lead pediu outro benefício com as palavras dele: a IA seguiu o roteiro e a equipe "
+                                 "foi avisada.", pausa=False, etapa=etapa, texto=" ".join(entrada.novas)[:200]))
 
 
 _EMOCAO_DO_LEAD = re.compile(
