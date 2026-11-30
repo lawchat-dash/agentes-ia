@@ -28,6 +28,14 @@ from app.canal.helena import normalizar_telefone
 ETIQUETA = "🤖 IA Desativada"
 MOTIVO = "desativada_pela_equipe"
 MOTIVO_SUSPEITO = "lead_suspeito"    # IA desligada sozinha por comportamento suspeito (app/canal/suspeito.py)
+# Pausas que a própria LawChat faz ao sair da conversa (sinal, análise da equipe, pediu pessoa, travas): também põem a
+# etiqueta (pipeline, teste do dono 30/11), então tirar a etiqueta religa.
+PAUSAS_DA_LAWCHAT = ("pediu_humano", "sinal:", "analise_manual:", "trava_persistente", "pedido_repetido",
+                     "contrato_correcao_repetida", "fora_do_tema_repetido", "formato_invalido", "trocas_demais")
+
+
+def pausa_da_lawchat(motivo: str | None) -> bool:
+    return bool(motivo) and any(motivo == m or (m.endswith(":") and motivo.startswith(m)) for m in PAUSAS_DA_LAWCHAT)
 ECO_MINUTOS = 3                      # etiqueta mexida pela LawChat há menos que isto: o evento é o eco dela
 # Vão na nota do chat e no histórico: sem o nome da plataforma ("Helena"), como todas as notas (a equipe só vê LawChat).
 ORIGENS = {"etiqueta": "pela etiqueta \"🤖 IA Desativada\" no contato", "botao": "pelo botão da IA na conversa",
@@ -124,8 +132,10 @@ async def mudar_ia(pool: asyncpg.Pool, id_escritorio: str, *, ligar: bool, orige
             # Pela etiqueta só desfaz o que a equipe fez (mexer em outra etiqueta não encerra a pausa do atendente).
             # Pelo botão e pelo painel é a equipe decidindo: religa qualquer pausa (pediu humano, sinal, trava, rajada...).
             # O desligamento automático por lead suspeito (app/canal/suspeito.py) também põe a etiqueta: tirar religa.
-            religavel = lead["motivo_estado"] in (MOTIVO, MOTIVO_SUSPEITO) if origem == "etiqueta" else True
-            ja_desligada = lead["estado"] == "pausado" and lead["motivo_estado"] in (MOTIVO, MOTIVO_SUSPEITO)
+            religavel = (lead["motivo_estado"] in (MOTIVO, MOTIVO_SUSPEITO) or pausa_da_lawchat(lead["motivo_estado"])
+                         ) if origem == "etiqueta" else True
+            ja_desligada = lead["estado"] == "pausado" and (lead["motivo_estado"] in (MOTIVO, MOTIVO_SUSPEITO)
+                                                            or pausa_da_lawchat(lead["motivo_estado"]))
             if ligar and lead["estado"] == "pausado" and religavel:
                 await conexao.execute(
                     "update agentesia_leads set estado = 'ativo', motivo_estado = null, pausado_ate = null where id = $1",

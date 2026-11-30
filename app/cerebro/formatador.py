@@ -78,6 +78,10 @@ def limpar(texto: str) -> str:
     texto = re.sub(r"\\+n(?=[\s\\\"“'A-ZÁÉÍÓÚÂÊÔÃÕÇ>*\-•]|$)", "\n", texto)
     texto = re.sub(r"[ \t]*\\+[ \t]*(?=\n|$)", "", texto)
     texto = tirar_sobras_de_sistema(tirar_chips(texto))
+    # Teste do dono (30/11): o nome do benefício sai sempre "Salário-Maternidade" (vinha "salário-maternidade" e
+    # "salário maternidade" no meio da frase); dentro de link não mexe. "Você sabia disso?" soa hostil: sai.
+    texto = re.sub(r"(?<![/\w-])sal[aá]rio[ \t-]+maternidade(?![\w/-])", "Salário-Maternidade", texto, flags=re.I)
+    texto = re.sub(r"[ \t]*\b(?:e )?voc[eê] (?:j[aá] )?sabia (?:disso|dessa)\?", "", texto, flags=re.I)
     texto = re.sub(r"\*\*(.+?)\*\*", r"\1", texto)            # negrito de Markdown
     texto = re.sub(r"^#{1,6}\s*", "", texto, flags=re.MULTILINE)  # títulos
     texto = re.sub(r"^\s*[-•]\s+", "", texto, flags=re.MULTILINE)  # marcadores de lista

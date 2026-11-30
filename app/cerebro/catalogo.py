@@ -1130,8 +1130,11 @@ REGRAS_DE_SITUACAO = {
                    "ESCRITÓRIO. Depois, siga a pergunta da etapa."),
     # BPC P17/P18, AA P10 (conversas reais) e noite 2 (cartão de contato da titular).
     "fala_por_outro": ("Quem fala por outra pessoa: as perguntas são sobre quem vai receber, na 3ª pessoa; os dados e a "
-                       "assinatura do contrato são dela. Descobriu no meio que não é o titular: reconfirme em 1 pergunta os "
-                       "dados que já vieram (\"Só pra eu não confundir: ... são seus ou da sua filha?\"). O que quem fala "
+                       "assinatura do contrato são dela. Chame quem fala pelo nome de quem fala, nunca pelo do titular. "
+                       "Disse no começo que é para outra pessoa (\"é pra minha esposa\"): não pergunte de quem são os dados. "
+                       "Só se descobriu no meio, depois de dados que pareciam ser de quem fala: reconfirme UMA vez, em 1 "
+                       "pergunta (\"Só pra eu não confundir: ... são seus ou da sua filha?\"), e nunca de novo depois do "
+                       "\"sim\". O que quem fala "
                        "conta de si não é dado do titular (\"E ela?\"). Duas pessoas com o benefício: pergunte uma vez de "
                        "quem vamos cuidar primeiro. \"Na verdade sou eu\": passe para a 2ª pessoa, sem refazer o que já foi "
                        "respondido. Antes da coleta do contrato, peça o WhatsApp do titular; se quem fala não puder passar, "

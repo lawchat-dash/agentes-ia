@@ -1297,6 +1297,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _so_o_primeiro_nome(mensagens, saida.fatos_depois)
     mensagens = _sem_vocativo_de_quem_recebe(mensagens, saida.fatos_depois)
     mensagens = _sem_oi_no_meio(entrada, mensagens, saida.fatos_depois)
+    mensagens = _nome_sem_letra_repetida(mensagens, saida.fatos_depois)
+    mensagens = _sem_balao_dobrado(mensagens)
     if not saida.etapa_depois or saida.etapa_depois == etapa:
         mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
@@ -1717,6 +1719,62 @@ def _nome_de_quem_recebe(entrada: Entrada, produto: Any, extracao: Any, saida: S
                                          f"{fato.chave} → beneficiario_nome: a pergunta era o nome de quem vai receber.",
                                          pergunta=pergunta[-160:]))
             fato.chave = "beneficiario_nome"
+
+
+# Teste do dono (30/11): a lead escreveu "raysssssaaa lemos" e a IA respondeu "Obrigada por compartilhar, raysssssaaa
+# lemos". Letra repetida 3+ vezes vira uma só (nenhuma palavra do português tem 3 letras iguais seguidas) e o nome do
+# lead sai com a primeira letra maiúscula ("Raysa Lemos"); a lead pode corrigir depois. Link e número não mudam.
+_LETRA_REPETIDA = re.compile(r"([^\W\d_])\1{2,}", re.I)
+_PARTICULAS_DO_NOME = ("da", "de", "do", "das", "dos", "e")
+
+
+def nome_arrumado(nome: str) -> str:
+    """"raysssssaaa lemos" -> "Raysa Lemos" ("da", "de", "dos" no meio ficam minúsculos)."""
+    partes = [_LETRA_REPETIDA.sub(r"\1", p) for p in str(nome or "").split()]
+    return " ".join(p.lower() if i and p.lower() in _PARTICULAS_DO_NOME else p[:1].upper() + p[1:].lower()
+                    for i, p in enumerate(partes))
+
+
+def _nome_sem_letra_repetida(mensagens: list[dict[str, Any]], fatos: dict[str, Any]) -> list[dict[str, Any]]:
+    palavras = {_LETRA_REPETIDA.sub(r"\1", p).lower() for c in ("nome", "nome_completo", "nome_menor", "beneficiario_nome")
+                for p in str(fatos.get(c) or "").split() if len(p) >= 3 and p.lower() not in _PARTICULAS_DO_NOME}
+
+    def arruma(achado: re.Match[str]) -> str:
+        palavra = achado.group(0)
+        curta = _LETRA_REPETIDA.sub(r"\1", palavra)
+        if curta.lower() in palavras and curta.islower():
+            return curta[:1].upper() + curta[1:]
+        return curta
+
+    saida = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") != "texto" or re.search(r"https?://|www\.", texto, re.I):
+            saida.append(m)
+            continue
+        novo = re.sub(r"(?<![\w@./])[^\W\d_]+(?![\w@])", arruma, texto)
+        saida.append(m if novo == texto else {**m, "texto": novo})
+    return saida
+
+
+# Teste do dono (30/11): "Entendi que ela estava desempregada quando o bebê nasceu." e logo depois "Então, ela estava
+# desempregada quando o bebê nasceu!" na mesma resposta. O balão quase igual a outro da mesma resposta sai (fica o que
+# pergunta; sem pergunta, fica o primeiro).
+_ABERTURA_DO_BALAO = re.compile(r"^(?:entendi|entao|certo|perfeito|ok|beleza|otimo|ah|olha)(?: que)?\s+")
+
+
+def _sem_balao_dobrado(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    textos = [(i, _ABERTURA_DO_BALAO.sub("", normalizar_texto(str(m.get("texto") or "")))) for i, m in enumerate(mensagens)
+              if m.get("tipo") == "texto"]
+    tirar: set[int] = set()
+    for a, (i, ti) in enumerate(textos):
+        for j, tj in textos[a + 1:]:
+            if i in tirar or j in tirar or len(ti) < 20 or len(tj) < 20:
+                continue
+            if difflib.SequenceMatcher(None, ti, tj).ratio() > 0.85:
+                pergunta_i, pergunta_j = "?" in str(mensagens[i].get("texto")), "?" in str(mensagens[j].get("texto"))
+                tirar.add(i if pergunta_j and not pergunta_i else j)
+    return [m for k, m in enumerate(mensagens) if k not in tirar]
 
 
 def _sem_vocativo_de_quem_recebe(mensagens: list[dict[str, Any]], fatos: dict[str, Any]) -> list[dict[str, Any]]:
@@ -3719,6 +3777,10 @@ def _pergunta_igual_seguida(entrada: Entrada, textos: list[str]) -> str | None:
     anteriores = [normalizar_texto(q) for q in _PERGUNTA.findall(ultima)]
     if not anteriores:
         return None
+    if len({a for a in anteriores if len(a) >= 15}) >= 2:
+        # A última mensagem fez duas perguntas e a resposta curta do lead é de uma delas: refazer a outra é o certo
+        # (teste do dono, 30/11: "É doméstica?" + "Já tem advogado?"; ela respondeu a 1ª e o advogado se perdia).
+        return None
     for texto in textos:
         for q in _PERGUNTA.findall(texto or ""):
             atual = normalizar_texto(q)
@@ -4062,7 +4124,10 @@ _PERGUNTA_DO_DADO: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     # Salário-Maternidade (revisão de 28/11: "Você está grávida?" para quem abriu com "Estou gestante", em 29 de 30)
     ("situacao", "se está grávida ou se o bebê já nasceu",
      # "Quando o bebê nasceu?" é a data (evento_mes_ano), não a situação.
-     re.compile(r"\b(?:voce )?(?:esta|ta) gravida\b|(?<!quando )\bo bebe (?:ja )?nasceu\b|\bja teve o bebe\b")),
+     # "o que você fazia na época em que o bebê nasceu?" (B.2) e "na data em que o bebê nasceu" (B.3) perguntam outra
+     # coisa: teste do dono (30/11), a pergunta do B.2 era barrada e a lead recebia "Tem mais alguma coisa...?".
+     re.compile(r"\b(?:voce )?(?:esta|ta) gravida\b|(?<!quando )(?<!em que )(?<!epoca )(?<!data )\bo bebe (?:ja )?nasceu\b"
+                r"|\bja teve o bebe\b")),
     ("evento_mes_ano", "a data do parto", re.compile(r"\b(?:quando|em que mes|qual (?:o )?mes)\b.*\b(?:nasceu|parto)\b")),
     ("ultima_contribuicao_mes_ano", "a última contribuição",
      re.compile(r"\b(?:ultima contribuicao|ultimo emprego|quando (?:voce )?saiu)\b")),
@@ -5480,7 +5545,21 @@ def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: 
     saida.eventos.append(_evento("frase_de_troca_inserida", "info", "lawchat",
                                  f"A IA passou para {destino} sem a frase de troca; o sistema incluiu a frase.",
                                  destino=destino, etapa=etapa))
-    return list(mensagens) + formatador.formatar([{"tipo": "texto", "texto": frase}])
+    frase_msgs = formatador.formatar([{"tipo": "texto", "texto": frase}])
+    if _termina_pedindo_licenca(mensagens):
+        # Teste do dono (30/11): "Posso te explicar como funciona o Salário-Maternidade?" e depois "Maravilha! Nós
+        # podemos ajudar no seu caso.". A entrada vem antes da pergunta de licença, que fecha a resposta.
+        return list(mensagens[:-1]) + frase_msgs + [mensagens[-1]]
+    return list(mensagens) + frase_msgs
+
+
+def _termina_pedindo_licenca(mensagens: list[dict[str, Any]]) -> bool:
+    """A resposta fecha com a pergunta de licença do roteiro ("Posso te explicar como funciona...?")."""
+    if not mensagens or mensagens[-1].get("tipo") != "texto":
+        return False
+    perguntas = [normalizar_texto(q) for q in _PERGUNTA.findall(str(mensagens[-1].get("texto") or ""))]
+    return bool(perguntas) and bool(re.search(r"\b(?:posso (?:te |lhe )?(?:explicar|mostrar)|quer que eu (?:te )?"
+                                              r"(?:explique|mostre))\b", perguntas[-1]))
 
 
 def _linha_dados_que_faltam(entrada: Entrada, saida: Saida) -> str | None:
@@ -5538,7 +5617,11 @@ def _segurar_transferencia(entrada: Entrada, saida: Saida, destino: str, mensage
     adiada = str(entrada.fatos.get(MARCA_ADIADA) or "")
     textos = [m.get("texto", "") for m in mensagens if m["tipo"] == "texto"]
     frase = (papeis.get(destino) or {}).get("mensagem_troca") if destino else None
-    if destino and frase and not catalogo.tem_frase(textos, frase) and any("?" in t for t in textos):
+    # A pergunta em aberto é a licença do roteiro para a passagem ("Posso te explicar como funciona...?"): a resposta é
+    # do destino (o Closer explica com o áudio). Segurar fazia o SDR explicar por texto no turno seguinte (teste do
+    # dono, 30/11).
+    if destino and frase and not catalogo.tem_frase(textos, frase) and any("?" in t for t in textos) \
+            and not _termina_pedindo_licenca(mensagens):
         if adiada != destino:
             _gravar_controle(saida, MARCA_ADIADA, destino)
             saida.eventos.append(_evento("transferencia_adiada_pergunta_aberta", "info", "lawchat",

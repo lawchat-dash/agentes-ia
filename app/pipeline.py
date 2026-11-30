@@ -1421,6 +1421,16 @@ class Atendimento:
             passos.append(seguro("resumo", memoria.pedir_resumo_se_preciso(
                 self.repo, id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno, comeco=entrada.comeco_conversa)))
         passos.append(seguro("lacuna", self._registrar_lacuna(escritorio, agente, lead, id_turno, saida)))
+        if (modo != "laboratorio" and saida.estado_lead == "pausado" and lead.estado == "ativo"
+                and (enfileirar := getattr(self.repo, "enfileirar_acoes", None))):
+            # Teste do dono (30/11): a IA saiu da conversa por um aviso (sinal, análise da equipe, pediu pessoa) e o
+            # contato ficou sem a etiqueta "🤖 IA Desativada". Agora toda pausa da LawChat põe a etiqueta, e tirar a
+            # etiqueta religa (ia_controle.PAUSAS_DA_LAWCHAT). A chave com ":ia:" faz o eco do webhook ser ignorado.
+            from app import ia_controle
+            passos.append(seguro("etiqueta_ia_desativada", enfileirar(
+                id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno,
+                acoes=[{"tipo": "etiquetar", "chave_unica": f"{lead.id}:ia:pausa:{id_turno}:etiqueta",
+                        "dados": {"adicionar": [ia_controle.ETIQUETA], "remover": []}}])))
         notas = []
         for evento in saida.eventos:
             if self._automacao_ja_anota(agente, evento["tipo"], saida.etapa_depois):
@@ -1938,6 +1948,11 @@ class Atendimento:
                                 "por outra pessoa). A IA deu a resposta padrão e segue no atendimento.",
     }
 
+    # Notas de quando a IA sai da conversa: dizem que ela foi desativada e como religar (teste do dono, 30/11).
+    NOTAS_QUE_PAUSAM = frozenset({"pediu_humano", "trava_persistente", "analise_manual", "sinal", "formato_invalido",
+                                  "trocas_demais", "fora_do_tema_repetido", "pedido_repetido"})
+    RELIGAR_PELA_ETIQUETA = " 🤖 IA desativada nesta conversa (etiqueta \"🤖 IA Desativada\"): para religar, tire a etiqueta."
+
     # A IA não atende este lead: (gravidade, responsável, descrição do evento). O motivo vira o tipo do evento.
     SEM_ATENDIMENTO = {
         "agente_sem_etapa": ("aviso", "cadastro", "A IA não respondeu por problema de cadastro: agente_sem_etapa"),
@@ -1969,6 +1984,8 @@ class Atendimento:
         modelo = self.NOTAS_DE_PROBLEMA.get(tipo)
         if not modelo or not lead.id_sessao_helena:
             return
+        if tipo in self.NOTAS_QUE_PAUSAM:
+            modelo += self.RELIGAR_PELA_ETIQUETA
         detalhe = detalhe.strip()[:300] if inteiro else detalhe.split(":")[-1].strip()[:120]
         try:
             await self.repo.nota_de_problema(id_escritorio=escritorio.id, id_lead=lead.id, tipo=trava,
