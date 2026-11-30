@@ -39,10 +39,9 @@ async def _rodar(monkeypatch, helena, crm=None, linhas=None):
         return "tok"
     monkeypatch.setattr(pg, "token_helena", token)
     monkeypatch.setattr(hc, "HelenaConta", lambda *_a, **_k: helena)
-    pedido = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(cfg=SimpleNamespace(helena_url="https://x.invalid"))))
-    repo = SimpleNamespace(pool=Pool(crm if crm is not None else {"etapas_por_tipo": {"SDR": "col-sdr"}}))
+    pool = Pool(crm if crm is not None else {"etapas_por_tipo": {"SDR": "col-sdr"}})
     linhas = linhas if linhas is not None else [{"id_sessao_helena": "s1", "id_contato_helena": "c1", "id_card_helena": "card1"}]
-    return await rotas_filtro._limpar_na_plataforma(pedido, repo, "esc", linhas)
+    return await rotas_filtro._limpar_na_plataforma("https://x.invalid", pool, "esc", linhas)
 
 
 async def test_zerar_tira_ia_desativada_volta_o_card_e_anota(monkeypatch):

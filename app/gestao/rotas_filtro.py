@@ -86,34 +86,45 @@ async def zerar_numero(id_agente: str, dados: Zerar, pedido: Request, ctx: Conte
     numero = normalizar_telefone(dados.numero or "")
     if not numero or numero not in set(agente.get("numeros_teste") or []):
         raise HTTPException(400, "Só dá para zerar um número que está na lista do filtro deste agente.")
+    cfg = getattr(pedido.app.state, "cfg", None)
+    resultado = await zerar_numero_de_teste(repo.pool, ctx.escritorio(), id_agente, numero,
+                                            getattr(cfg, "helena_url", None))
+    await repo.registrar_alteracao(
+        id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_leads", id_registro=id_agente,
+        acao="zerou_numero_teste", resumo=f"Zerou a memória do número de teste em {agente.get('nome')} (volta ao início)",
+        depois={"leads_apagados": resultado["leads_apagados"], "plataforma": resultado["plataforma"]})
+    return {"zerado": True, **resultado}
+
+
+async def zerar_numero_de_teste(pool: Any, id_escritorio: str, id_agente: str, numero: str,
+                                helena_url: str | None = None) -> dict[str, Any]:
+    """O mesmo zerar do botão, sem a checagem de permissão (quem chama confere que o número é de teste): apaga a
+    memória da IA sobre o número no agente e limpa a plataforma. Usado também pelo ⚖️ que o número de teste manda
+    no WhatsApp (pedido do dono, 30/11)."""
     # O que a plataforma tem deste lead (antes de apagar): atendimento, contato e card, para limpar lá também.
-    antes = await repo.pool.fetch(
+    antes = await pool.fetch(
         """select l.id_sessao_helena, c.id_contato_helena, cc.id_card_helena
              from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
              left join agentesia_crm_cards cc on cc.id_lead = l.id
             where l.id_escritorio = $1::uuid and c.telefone_normalizado = $2
               and (l.id_agente = $3::uuid or l.id_agente is null
                    or (l.motivo_estado = 'produto_trocado'      -- arquivado na troca de produto, neste número
-                       and l.id_canal = (select g.id_canal from agentesia_agentes g where g.id = $3::uuid)))""", ctx.escritorio(), numero, id_agente)
-    apagados = await repo.pool.fetch(
+                       and l.id_canal = (select g.id_canal from agentesia_agentes g where g.id = $3::uuid)))""", id_escritorio, numero, id_agente)
+    apagados = await pool.fetch(
         """delete from agentesia_leads l using agentesia_contatos c
             where l.id_contato = c.id and l.id_escritorio = $1::uuid and c.telefone_normalizado = $2
               and (l.id_agente = $3::uuid or l.id_agente is null
                    or (l.motivo_estado = 'produto_trocado'      -- arquivado na troca de produto, neste número
                        and l.id_canal = (select g.id_canal from agentesia_agentes g where g.id = $3::uuid))) returning l.id::text""",
-        ctx.escritorio(), numero, id_agente)
-    limpeza = await _limpar_na_plataforma(pedido, repo, ctx.escritorio(), antes)
-    await repo.registrar_alteracao(
-        id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_leads", id_registro=id_agente,
-        acao="zerou_numero_teste", resumo=f"Zerou a memória do número de teste em {agente.get('nome')} (volta ao início)",
-        depois={"leads_apagados": len(apagados), "plataforma": limpeza})
-    return {"zerado": True, "leads_apagados": len(apagados), "plataforma": limpeza}
+        id_escritorio, numero, id_agente)
+    limpeza = await _limpar_na_plataforma(helena_url, pool, id_escritorio, antes)
+    return {"leads_apagados": len(apagados), "plataforma": limpeza}
 
 
 NOTA_ZERADO = "🔄 Memória da IA zerada (teste): a próxima mensagem deste número recomeça do primeiro agente (SDR)."
 
 
-async def _limpar_na_plataforma(pedido: Request, repo: Any, id_escritorio: str, linhas: list[Any]) -> dict[str, Any]:
+async def _limpar_na_plataforma(helena_url: str | None, pool: Any, id_escritorio: str, linhas: list[Any]) -> dict[str, Any]:
     """Zerar também na plataforma: tira a etiqueta "🤖 IA Desativada" e as das etapas, volta o card para a coluna SDR
     e deixa uma nota. 26/11: o lead zerado continuava com a etiqueta de IA desativada e nada avisava no chat.
     Falha aqui não desfaz o zerar (a memória já foi apagada): só volta o que não deu."""
@@ -124,16 +135,15 @@ async def _limpar_na_plataforma(pedido: Request, repo: Any, id_escritorio: str, 
     feito: dict[str, Any] = {"etiquetas": False, "card": False, "nota": False}
     if not linhas:
         return feito
-    token = await token_helena(repo.pool, id_escritorio)
+    token = await token_helena(pool, id_escritorio)
     if not token:
         feito["erro"] = "escritório sem conexão com a plataforma"
         return feito
-    crm = await repo.pool.fetchval(
+    crm = await pool.fetchval(
         "select config from agentesia_integracoes where id_escritorio = $1::uuid and tipo = 'crm'", id_escritorio)
     crm = crm if isinstance(crm, dict) else (__import__("json").loads(crm) if crm else {})
     coluna_sdr = ((crm or {}).get("etapas_por_tipo") or {}).get("SDR")
-    cfg = getattr(pedido.app.state, "cfg", None)
-    helena = HelenaConta(token, getattr(cfg, "helena_url", None) or "https://api.helena.run")
+    helena = HelenaConta(token, helena_url or "https://api.helena.run")
     etiquetas = [ia_controle.ETIQUETA, *[e for e in automacoes.ETIQUETA_DO_TIPO.values() if e != automacoes.ETIQUETA_SDR]]
     for linha in linhas:
         try:

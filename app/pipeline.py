@@ -263,6 +263,12 @@ class Atendimento:
         if evento.classe == "humano":
             return await self._fala_do_atendente(escritorio, agente, lead, evento)
 
+        # ⚖️ mandado por um número de teste do agente: zera a memória e volta ao SDR, como o botão "Zerar e voltar ao
+        # SDR" do painel (pedido do dono, 30/11). Só números da lista do filtro: nunca apaga cliente de verdade.
+        if agente and self._e_pedido_de_zerar(evento.texto) and \
+                normalizar_telefone(lead.telefone or "") in {normalizar_telefone(n) for n in agente.numeros_teste or []}:
+            return await self._zerar_teste(escritorio, agente, lead)
+
         # Mensagem do lead: grava sempre; o filtro decide se a IA responde.
         id_mensagem = await self._gravar(lead, evento, "lead")
         if id_mensagem is None:
@@ -751,6 +757,30 @@ class Atendimento:
         prazo = self._prazos.get(id_lead)
         if prazo is not None and chegada_s + espera > prazo:
             self._prazos[id_lead] = chegada_s + espera
+
+    @staticmethod
+    def _e_pedido_de_zerar(texto: str | None) -> bool:
+        """A mensagem é só o ⚖️ (com ou sem o seletor de emoji, repetido ou com espaços)."""
+        resto = re.sub(r"[\s⚖️]", "", texto or "")
+        return bool(texto) and "⚖" in texto and not resto
+
+    async def _zerar_teste(self, escritorio: Escritorio, agente: Agente, lead: Lead) -> dict[str, Any]:
+        """Apaga a memória da IA sobre este número de teste (mesma rotina do botão) e cancela a espera em andamento."""
+        from app.gestao.rotas_filtro import zerar_numero_de_teste
+
+        self._prazos.pop(lead.id, None)
+        if (tarefa := self._esperas.pop(lead.id, None)) is not None and not tarefa.done():
+            tarefa.cancel()
+        pool = getattr(self.repo, "_pool", None) or getattr(self.repo, "pool", None)
+        if pool is None:                                  # repositório em memória (testes): só apaga o lead
+            apagar = getattr(self.repo, "apagar_lead", None)
+            if apagar:
+                await apagar(lead.id)
+            return {"feito": "zerado", "id_lead": lead.id}
+        resultado = await zerar_numero_de_teste(pool, escritorio.id, agente.id,
+                                                normalizar_telefone(lead.telefone or ""), self.config.helena_url)
+        log.info("número de teste zerado pelo ⚖️: %s leads apagados", resultado.get("leads_apagados"))
+        return {"feito": "zerado", **resultado}
 
     def _fora_do_teste(self, escritorio: Escritorio, agente: Agente | None, lead: Lead) -> bool:
         """Agente em modo teste e este número não está na lista de teste: a IA não atenderia (sem nota no chat)."""
