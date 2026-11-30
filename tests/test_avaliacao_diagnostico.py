@@ -310,7 +310,7 @@ async def test_trava_do_turno_grava_a_tentativa_e_a_simulacao_le():
     conversa = await conversar("06", lambda r: r["sdr"].insert(4, passo("Com certeza vai dar certo, é garantido!")))
     turno = next(t for r in conversa.rodadas for t in r.turnos if t.reprovacoes and t.reprovacoes[0])
     # Cada mensagem da IA é um balão (antes as duas saíam fundidas num balão só, com quebra de linha).
-    assert turno.mensagens == ["O nosso atendimento é por aqui mesmo, pelo WhatsApp.", "Quer me contar como foi o acidente?"]
+    assert turno.mensagens == ["Não tenho um link para te mandar agora, mas sigo com você aqui.", "Quer me contar como foi o acidente?"]
     falha = next(f for f in conversa.falhas if f.codigo == "refeito_pela_trava")
     if turno.tentativas:                                  # o turno grava em saida.contexto["tentativas"]
         assert turno.texto_barrado() == "Com certeza vai dar certo, é garantido!"

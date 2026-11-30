@@ -112,7 +112,7 @@ async def test_catalogo_reprovado_duas_vezes_grava_as_duas_tentativas():
 
 
 async def test_aprovada_de_primeira_nao_grava_tentativa():
-    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Nosso atendimento é 100% online pelo WhatsApp. Posso seguir com o seu caso?")})
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("O site eu não tenho aqui, mas sigo com você. Posso seguir com o seu caso?")})
     saida = await turno.processar(modelo, entrada(["vocês têm site?"]))
     assert saida.estado_lead is None and "tentativas" not in saida.contexto
 

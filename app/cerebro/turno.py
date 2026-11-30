@@ -1025,6 +1025,15 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("hora_de_retomada", ORIENTACAO_HORA_DE_RETOMADA))
         if _prometeu_chamar_outro(textos_turno):
             guardas.append(_Guarda("prometeu_chamar_outro", ORIENTACAO_CHAMAR_OUTRO))     # leve: nunca pausa
+        if _registrou_sem_passar(textos_turno, destino, str(resposta.get("ferramenta") or ""),
+                                 str(resposta.get("notificacao") or ""), saida.sinais):
+            guardas.append(_Guarda("registrou_sem_passar", ORIENTACAO_REGISTROU_SEM_PASSAR))     # leve: nunca pausa
+        if _falou_do_canal(textos_turno, entrada.novas, " | ".join(
+                [str(prompt or ""), str(conhecimento_texto or ""), str(regras_escritorio or "")]
+                + [linha for linha in linhas if "(sistema)" in linha]), saida.sinais):
+            guardas.append(_Guarda("falou_do_canal", ORIENTACAO_FALOU_DO_CANAL))     # leve: nunca pausa
+        if _apresentou_de_novo(entrada, textos_turno, bool(boas_vindas)):
+            guardas.append(_Guarda("apresentou_de_novo", ORIENTACAO_APRESENTOU_DE_NOVO))     # leve: nunca pausa
         if (juntas := _perguntas_juntas(textos_turno, sistema, "zapsign" in acoes)) > 1:
             guardas.append(_Guarda("duas_perguntas",
                                    f"Sua resposta tem {juntas} perguntas. Faça UMA pergunta só, no fim (a mais importante "
@@ -3130,6 +3139,99 @@ def _prometeu_chamar_outro(textos: list[str]) -> bool:
     return any(_PROMETEU_CHAMAR_OUTRO.search(normalizar_texto(t)) for t in textos)
 
 
+# ---------------------------------------------------------------- A/B de conversas reais do BPC (29/11, todos os produtos)
+# 1. "Deixei registrado o seu caso", "já passei para a equipe" sem passagem, ferramenta, notificação nem sinal no turno:
+# ninguém da equipe ficou sabendo. Com sinal do turno (cliente_antigo, outro_beneficio, quer_videochamada,
+# dificuldade_assinatura, violência...) o "já avisei a equipe" é verdade: o sinal avisa. Sobre cada frase normalizada; a frase condicional ("assim que você mandar, eu passo
+# para a equipe") fica de fora.
+_OBJETO_DO_CASO = r"(?:o (?:seu )?|seu |a (?:sua )?|sua |as (?:suas )?|suas |os (?:seus )?|seus )?" \
+                  r"(?:caso|situacao|pedido|atendimento|contato|informac\w*|dados)"
+_DISSE_QUE_PASSOU = re.compile(
+    r"\b(?:(?:deixei|esta|ta|ficou|fica|foi) (?:tudo |bem )?(?:registrad|anotad)\w*(?: aqui)? " + _OBJETO_DO_CASO +
+    r"|(?:deixei|esta|ta|ficou) tudo (?:registrad|anotad)\w*"
+    r"|(?:registrei|anotei) " + _OBJETO_DO_CASO +
+    r"|deixei " + _OBJETO_DO_CASO + r" (?:registrad|anotad)\w*"
+    r"|(?:passei|repassei|encaminhei|enviei|mandei|transferi|levei|avisei|comuniquei|notifiquei|informei|vou passar|"
+    r"vou repassar|vou encaminhar|vou levar|vou avisar|"
+    r"(?:estou|to|ja estou) (?:passando|repassando|encaminhando|levando))\b(?: \w+){0,5}? (?:para|pra|a|ao|à) "
+    r"(?:a |o |os )?(?:nossa |nosso |nossos )?(?:equipe|time|setor|advogad\w*|doutor\w*|especialista\w*|responsave\w*)"
+    r"|(?:a|nossa) equipe (?:ja )?(?:esta|ta|ficou|fica) com " + _OBJETO_DO_CASO +
+    r"|(?:a|nossa) equipe (?:ja )?(?:recebeu|tem) " + _OBJETO_DO_CASO + r")\b")
+_PASSA_DEPOIS = re.compile(r"\b(?:quando|assim que|depois que|depois de|logo que|se voce|se o senhor|se a senhora|caso voce)\b")
+ORIENTACAO_REGISTROU_SEM_PASSAR = ("Você disse que passou o caso para a equipe, mas não passou. Não diga isso; siga com a "
+                                   "pergunta da etapa.")
+
+
+def _registrou_sem_passar(textos: list[str], destino: str, ferramenta: str, notificacao: str,
+                          sinais: list[str]) -> bool:
+    if destino or ferramenta or notificacao or sinais:
+        return False
+    return any(_DISSE_QUE_PASSOU.search(n) and not _PASSA_DEPOIS.search(n)
+               for t in textos for f in _FRASE.findall(t or "") if (n := normalizar_texto(f)))
+
+
+# 2. A IA falava do canal como argumento ("conduzimos tudo por mensagem", "é só online, por aqui mesmo, pelo WhatsApp")
+# sem o lead perguntar. As formas fortes só passam quando o lead perguntou do canal (ir aí, ligar, presencial, "posso
+# mandar por aqui?"); "pelo WhatsApp mesmo" e "só por aqui" passam também na frase de mandar documento ("pode mandar o
+# laudo pelo WhatsApp mesmo").
+_CANAL_FORTE = re.compile(
+    r"\b(?:(?:tudo|todo o atendimento|todo atendimento|todo o processo) (?:e |sera |e feito )?(?:por|pelo) "
+    r"(?:aqui|mensage\w*|whats\w*|zap|chat)|(?:so|somente|apenas) (?:por|pelo|via) (?:mensage\w*|whats\w*|zap|chat)|"
+    r"conduz\w* (?:tudo|todo o \w+|o atendimento|o processo|o seu caso)|atendimento (?:e |sera |e feito )?"
+    r"(?:so |todo |totalmente |100 |somente |apenas )?(?:online|on line|por mensage\w*|pelo whats\w*|por aqui|digital)|"
+    r"(?:tudo|todo) (?:online|on line|digital)|100 (?:online|on line|digital))\b")
+_CANAL_FRACO = re.compile(r"\b(?:por aqui mesmo pelo (?:whats\w*|zap)|pel[oa] (?:whats\w*|zap|mensagem) mesmo|"
+                          r"(?:so|somente|apenas) por aqui)\b")
+_FRASE_DE_ENVIO = re.compile(r"\b(?:mand\w*|envi\w*|foto\w*|documento\w*|laudo\w*|arquivo\w*|pdf|print\w*|imagem)\b")
+_LEAD_PERGUNTOU_DO_CANAL = re.compile(
+    r"\b(?:por aqui|pelo whats\w*|pelo zap|por mensagem|por audio|pessoalmente|presencial\w*|ir ai|vir ai|ir ate|"
+    r"ir no escritorio|ir la|ligar|ligacao|liga|telefon\w*|videochamada|chamada de video|online|whatsapp|zap)\b")
+ORIENTACAO_FALOU_DO_CANAL = ("Não fale do canal de atendimento (WhatsApp/mensagem); responda o que o lead perguntou em 1 "
+                             "frase e siga.")
+
+
+def _falou_do_canal(textos: list[str], novas: list[str], fonte: str = "", sinais: list[str] = ()) -> bool:
+    """`fonte`: o prompt e o conhecimento do escritório e as linhas "(sistema)" do turno. A expressão que está lá foi
+    pedida ("Atendimento simples e 100% online" da etapa do Closer; a orientação do atendimento presencial)."""
+    if "atendimento_presencial" in (sinais or ()) or _LEAD_PERGUNTOU_DO_CANAL.search(
+            normalizar_texto(_do_proprio_lead(novas))):
+        return False
+    pedida = normalizar_texto(fonte)
+    for texto in textos:
+        for frase in _FRASE.findall(texto or ""):
+            n = normalizar_texto(frase)
+            achado = _CANAL_FORTE.search(n) or (not _FRASE_DE_ENVIO.search(n) and _CANAL_FRACO.search(n))
+            if achado and achado.group(0) not in pedida:
+                return True
+    return False
+
+
+# 3. A IA se apresentava de novo no meio da conversa ("Aqui é a Júlia, assessora do escritório"). Fora: a resposta à
+# pergunta de identidade ("quem é você?", "é robô?", "você é a doutora?") e a boas-vindas de quem assumiu o lead.
+_APRESENTACAO_GERAL = re.compile(r"\b(?:me chamo|meu nome e) [a-z]+|\b(?:sou|aqui e|quem fala e) (?:a|o) [a-z]+ "
+                                 r"(?:sua |a |o )?(?:assessor\w*|assistente|atendente|consultor\w*|especialista)\b")
+ORIENTACAO_APRESENTOU_DE_NOVO = "Você já se apresentou; não se apresente de novo."
+
+
+def _se_apresenta(texto: str, nome: str) -> bool:
+    n = normalizar_texto(texto)
+    if _APRESENTACAO_GERAL.search(n):
+        return True
+    return bool(nome) and bool(re.search(
+        rf"\b(?:sou (?:a|o)|aqui e (?:a |o )?|aqui quem fala e (?:a |o )?|quem fala e (?:a |o )?|me chamo) ?{re.escape(nome)}\b",
+        n))
+
+
+def _apresentou_de_novo(entrada: Entrada, textos: list[str], boas_vindas: bool = False) -> bool:
+    if boas_vindas or dict(_SITUACOES)["identidade"].search(normalizar_texto(_do_proprio_lead(entrada.novas))):
+        return False
+    nome = (normalizar_texto(entrada.agente or "").split() or [""])[0]
+    if not any(_se_apresenta(t, nome) for t in textos):
+        return False
+    return any(_se_apresenta(str(m.get("texto") or ""), nome) for m in entrada.historico or []
+               if m.get("autor") in ("você", "ia"))
+
+
 def _linha_do_cpf_ditado(entrada: Entrada, saida: Saida) -> str | None:
     if not saida.contexto.get("cpf_nao_conferiu"):
         return None
@@ -3180,7 +3282,9 @@ def _pergunta_igual_seguida(entrada: Entrada, textos: list[str]) -> str | None:
     for texto in textos:
         for q in _PERGUNTA.findall(texto or ""):
             atual = normalizar_texto(q)
-            if len(atual) < 15 or _CONFERENCIA_DO_CONTRATO.search(atual) or _PERGUNTA_DE_PERMISSAO.search(atual):
+            # A pergunta curta só conta quando é a mesma (A/B do BPC: "Sim pode." e de novo "É para você?").
+            if (not atual or (len(atual) < 15 and atual not in anteriores) or _CONFERENCIA_DO_CONTRATO.search(atual)
+                    or _PERGUNTA_DE_PERMISSAO.search(atual)):
                 continue
             if any(difflib.SequenceMatcher(None, atual, f).ratio() > 0.85 for f in anteriores):
                 return q.strip()
