@@ -325,9 +325,15 @@ export function ResumoAudios({ vozes, roteiro, aoAbrir }: {
           {emTexto.length ? ` · ${emTexto.map((p) => p.titulo).join(", ")} em texto` : ""}
           {roteiro && comMidia < partes.length ? " · o resto vai em texto" : ""}</small>
       </span>
-      <button type="button" className="vp-trocar" onClick={() => aoAbrir()}>
-        {voz ? <><Headphones size={14} />Ouvir e trocar</> : <><RefreshCw size={14} />Gravar e trocar</>}
-      </button>
+      <span className="ab-resumo-botoes">
+        {voz ? <>
+          <button type="button" className="vp-trocar" onClick={() => aoAbrir("pronta")}><Headphones size={14} />Ouvir e trocar a voz</button>
+          <button type="button" className="vp-trocar" onClick={() => aoAbrir("gravar")}><Mic size={14} />Gravar com a minha voz</button>
+        </> : <>
+          <button type="button" className="vp-trocar" onClick={() => aoAbrir("gravar")}><Mic size={14} />Gravar e ouvir</button>
+          {temVozes && <button type="button" className="vp-trocar" onClick={() => aoAbrir("pronta")}><RefreshCw size={14} />Usar os áudios prontos</button>}
+        </>}
+      </span>
     </div></div>
   );
 }
