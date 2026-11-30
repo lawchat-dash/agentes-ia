@@ -93,7 +93,8 @@ async def test_primeira_resposta_leva_o_marcador_do_audio_ao_modelo():
 def test_sinal_do_motor_sem_pausa_e_regra_da_conversa():
     assert "audio_nao_ouvido" in sinais.DO_MOTOR and "audio_nao_ouvido" in sinais.SEM_PAUSA
     assert "audio_nao_ouvido" in sinais.SINAIS
-    assert "Nunca diga que o áudio do lead não abriu, não chegou ou veio sem som" in catalogo.REGRAS_CONVERSA
+    # Enxuto (29/11): a regra entra como linha (sistema) quando há áudio do lead (situação audio_do_lead).
+    assert "nunca diga que o áudio do lead não abriu, não chegou ou veio sem som" in         catalogo.REGRAS_DE_SITUACAO["audio_do_lead"]
 
 
 # ---------------------------------------------------------------- Autismo A22 / Maternidade A19: laço da transcrição
@@ -193,10 +194,13 @@ async def test_turno_com_audio_encaminhado_nao_desqualifica():
     assert any(r.get("motivo") == "fala_encaminhada" for r in saida.fatos_rejeitados)
     assert not turno._lead_desconfia([texto]) and not turno._risco_a_vida([texto])
     assert turno.LINHA_DESCONFIANCA not in conteudos(modelo)[0]
+    # Enxuto (29/11): a regra da fala encaminhada entra no conteúdo só neste caso (situação fala_encaminhada).
+    assert catalogo.REGRAS_DE_SITUACAO["fala_encaminhada"] in conteudos(modelo)[0]
 
 
 def test_regra_da_fala_encaminhada():
-    assert "Esse áudio é de algum advogado ou escritório que já está cuidando do caso?" in catalogo.REGRAS_CONVERSA
+    # Enxuto (29/11): situação fala_encaminhada (linha (sistema) só quando a mensagem veio encaminhada).
+    assert "Esse áudio é de algum advogado ou escritório que já está cuidando do caso?" in         catalogo.REGRAS_DE_SITUACAO["fala_encaminhada"]
 
 
 # ---------------------------------------------------------------- Autismo A07 / SM A02 / AA A04: vocabulário
@@ -341,4 +345,5 @@ async def test_guarda_de_prometer_chamar_outro_numero(fala, trava):
 
 
 def test_regra_de_quem_nao_passa_o_numero_da_titular():
-    assert "peça no máximo uma vez e siga com quem fala" in catalogo.REGRAS_CONVERSA
+    # Enxuto (29/11): situação fala_por_outro (linha (sistema) quando o lead fala por outra pessoa).
+    assert "peça no máximo uma vez e siga com quem fala" in catalogo.REGRAS_DE_SITUACAO["fala_por_outro"]

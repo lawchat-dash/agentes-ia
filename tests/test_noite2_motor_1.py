@@ -2,7 +2,8 @@
 
 Despedida e "fala depois" sem cobrança de pergunta, pergunta-tag fora da conta de perguntas juntas, "disse que enviou"
 com negação, gravidez negada por inteiro, advogada de antes que não responde, risco à vida dito com outras palavras,
-espera depois do áudio, fala transcrita marcada para o modelo e o card de honorários como fonte em todas as etapas.
+espera depois do áudio, fala transcrita marcada para o modelo e o card de honorários como fonte (só do Closer em
+diante desde a atualização do dono de 29/11: preço só no Closer).
 Tudo com fakes (ModeloFalso); nenhum dado é de lead real.
 """
 
@@ -259,7 +260,10 @@ def test_marca_de_audio():
         extrator.MARCA_AUDIO_CURTO)
     assert extrator.com_marca_de_audio("obrigado pela ajuda moça", ["obrigado pela ajuda moça"]).startswith("[áudio] ")
     assert extrator.com_marca_de_audio("Não.", []) == "Não."
-    assert "Mensagens [áudio]" in extrator.REGRAS_GERAIS and "Mensagem marcada [áudio]" in catalogo.REGRAS_CONVERSA
+    # Enxuto (29/11): a regra da transcrição virou situação; entra no conteúdo quando há áudio do lead
+    # (tests/test_regras_enxutas.py confere a linha no turno).
+    assert "Mensagens [áudio]" in extrator.REGRAS_GERAIS
+    assert "Mensagem marcada [áudio]" in catalogo.REGRAS_DE_SITUACAO["audio_do_lead"]
 
 
 def test_numero_do_lead_em_audio_nao_vira_fonte_do_escritorio():
@@ -281,17 +285,20 @@ async def test_nao_por_audio_continua_resolvido_pela_resposta_curta():
     assert digitado.fatos_depois == falado.fatos_depois and falado.fatos_novos
 
 
-# ---------------------------------------------------------------- decisão 4: card de honorários em qualquer etapa
-@pytest.mark.parametrize("etapa", ["sdr", "periododegraca", "closer"])
-def test_card_de_honorarios_e_fonte_em_todas_as_etapas(etapa):
+# ---------------------------------------------------------------- honorários: card só do Closer em diante
+# Atualização do dono (29/11, depois da decisão 4): preço só no Closer. O 3ff6309 tinha posto o card como fonte em todas
+# as etapas; voltou a valer só do Closer em diante (no SDR e no Período de Graça o número do card é número sem fonte).
+@pytest.mark.parametrize("etapa, fonte", [("sdr", False), ("periododegraca", False), ("closer", True)])
+def test_card_de_honorarios_e_fonte_so_do_closer_em_diante(etapa, fonte):
     e = entrada(["quanto custa?"], etapa=etapa, conhecimento={"base": True}, honorarios="30% dos atrasados.")
-    assert base_conhecimento.guarda_de_fonte(e, ["São 30% dos atrasados."], "Roteiro.", "", etapa=etapa) is None
+    orientacao = base_conhecimento.guarda_de_fonte(e, ["São 30% dos atrasados."], "Roteiro.", "", etapa=etapa)
+    assert (orientacao is None) == fonte
 
 
 def test_numero_fora_do_card_continua_barrado_no_sdr():
     e = entrada(["quanto custa?"], conhecimento={"base": True}, honorarios="30% dos atrasados.")
     orientacao = base_conhecimento.guarda_de_fonte(e, ["São 40% dos atrasados."], "Roteiro.", "", etapa="sdr")
     assert orientacao and "40%" in orientacao
-    assert not hasattr(base_conhecimento, "PAPEIS_SEM_HONORARIOS")
-    assert "Honorários por escrito só no Closer" not in catalogo.REGRAS_CONVERSA
-    assert "Honorários por escrito pelo card, em qualquer etapa" in catalogo.REGRAS_CONVERSA
+    assert base_conhecimento.PAPEIS_SEM_HONORARIOS == ("sdr", "periododegraca")
+    assert "pelo card, em qualquer etapa" not in catalogo.REGRAS_CONVERSA
+    assert "Honorários: números só do Closer em diante, pelo card" in catalogo.REGRAS_CONVERSA

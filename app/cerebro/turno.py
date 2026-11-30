@@ -790,6 +790,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 permitidas.add(catalogo.normalizar_url(objecao_confianca[0]))
     if linha_senha := _linha_da_senha(saida, acoes):
         linhas.append("\n" + linha_senha)
+    for linha_situacao in _linhas_de_situacao(entrada, produto, etapa):
+        linhas.append("\n" + linha_situacao)     # regras de situação rara (catalogo.REGRAS_DE_SITUACAO)
+    if linha_sem_resposta := _linha_sem_resposta(entrada, saida):
+        linhas.append("\n" + linha_sem_resposta)
     if linha_origem := _linha_da_origem(entrada, produto, saida):
         linhas.append("\n" + linha_origem)
     for linha_imagem in _linhas_so_da_imagem(saida):
@@ -939,6 +943,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    f"Você já fez esta pergunta duas vezes e o lead não respondeu direto: \"{terceira[:120]}\". "
                                    "Não pergunte de novo: aceite o que ele já disse (\"não sei\" também vale), responda ao "
                                    "que ele escreveu agora e siga para o próximo passo do roteiro."))
+        elif not any(f.get("fonte", "extrator") != "sistema" for f in saida.fatos_novos) and _pergunta_igual_seguida(
+                entrada, [m["texto"] for m in mensagens if m["tipo"] == "texto"]):
+            guardas.append(_Guarda("pergunta_igual_seguida", ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA))     # leve: nunca pausa
         if etapa == "desqualificado" and (inventado := _motivo_inventado(
                 [m["texto"] for m in mensagens if m["tipo"] == "texto"], saida.fatos_depois,
                 [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas),
@@ -1791,6 +1798,153 @@ _SO_PARAR = re.compile(r"(?i)^\W*(?:sair|stop|descadastrar|parar de receber)\W*$
 
 def _pediu_para_parar_numa_palavra(novas: list[str]) -> bool:
     return any(_SO_PARAR.match(normalizar_texto(str(t or ""))) for t in novas or [])
+
+
+# ---------------------------------------------------------------------------- regras de situação rara (enxuto, 29/11)
+# As regras gerais do motor passavam de 26 mil caracteres por turno. O que só vale numa situação rara saiu do texto fixo
+# (catalogo.REGRAS_DE_SITUACAO) e entra aqui, como linha "(sistema)" do conteúdo, quando o detector a vê nas mensagens
+# novas do lead (sem a fala encaminhada de outra pessoa). Largos de propósito: a linha a mais custa pouco; a que falta
+# deixa a IA sem a regra. As situações que já tinham detector e linha própria (senha, desconfiança, origem do contato,
+# violência, risco de terceiro, situação diferente da real, pausa, áudio que não abriu ou não pode ouvir, presencial)
+# continuam pelas linhas delas.
+_SITUACOES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("luto", re.compile(r"\b(?:luto|faleceu|falecid\w*|morreu|morreram|obito|velorio|enterro|"
+                        r"perdi (?:o |a )?(?:meu|minha) (?:pai|mae|marido|esposo|esposa|filh\w*|irm\w*|av[oa]\w*|"
+                        r"companheir\w*|net[oa]\w*))\b")),
+    ("crise_de_saude", re.compile(r"\b(?:hospital|internad\w*|uti|pronto socorro|upa|em crise|passando mal|"
+                                  r"(?:to|estou) no medico|cirurgia (?:hoje|agora|amanha)|posto de saude)\b")),
+    ("outro_assunto", re.compile(r"\b(?:emprestim\w*|consignad\w*|cartao de credito|credito|dpvat|seguro de vida|"
+                                 r"indenizac\w*|fgts|danos morais|trabalhist\w*|rescisao|divorcio|guarda d\w+|"
+                                 r"pensao alimenticia|inventario|usucapiao|auxilio aluguel|cesta basica|ciptea|prefeitura|"
+                                 r"revisao|desconto\w*|outro beneficio|outra causa|outro processo|auxilio doenca|"
+                                 r"aposentadoria por|seguro desemprego)\b")),
+    ("pensao_e_beneficio_da_casa", re.compile(r"\b(?:pensao|pensionista|(?:meu|minha|o|a) (?:filh\w*|marido|esposo|"
+                                              r"esposa|mae|pai|irm\w*|companheir\w*) (?:ja )?(?:recebe|tem) (?:o |a |um |uma )?"
+                                              r"(?:bpc|loas|beneficio|aposentadoria|auxilio))\b")),
+    ("identidade", re.compile(r"\b(?:doutor\w*|dr|dra|advogad[oa] (?:mesmo|de verdade)|(?:falar|fala) com (?:o |a )?"
+                              r"(?:advogad\w*|doutor\w*|dr|dra|responsavel)|voce e (?:advogad\w*|a doutora|o doutor)|"
+                              r"quem (?:e|fala|esta falando|ta falando)|com quem (?:eu )?(?:falo|to falando|estou falando)|"
+                              r"robo|inteligencia artificial|pessoa de verdade|do inss|do governo|da prefeitura|"
+                              r"conhece (?:o|a)|onde fica|endereco do escritorio|pessoalmente|presencial|outro escritorio|"
+                              r"meu nome (?:ai|aparece)|como sabe meu nome)\b")),
+    ("golpe_e_dinheiro", re.compile(r"\b(?:pix|deposit\w*|corrente|https?|link|doac\w*|dinheiro|caixa tem|agencia|"
+                                    r"conta (?:corrente|poupanca)|me ajuda com|me empresta|passando fome|"
+                                    r"nao tenho o que comer)\b")),
+    ("contratou_outro", re.compile(r"\b(?:paguei|me cobraram|cobrou|cobraram|taxa|contratei|contratamos|outro advogado|"
+                                   r"outra advogada|advogad\w* (?:sumiu|nao responde|nao retorna|nao me responde)|"
+                                   r"deu entrada por mim|deram entrada|fizeram o pedido)\b")),
+    ("pedido_em_andamento", re.compile(r"\b(?:dei entrada|ja pedi|ja fiz o pedido|em analise|em andamento|protocolo|"
+                                       r"meu pedido|o pedido (?:foi|ta|esta)|negad\w*|indeferid\w*|aguardando o inss)\b")),
+    ("insulto", re.compile(r"\b(?:golpista\w*|ladr\w*|safad\w*|vagabund\w*|lixo|picaret\w*|bando de|mentiros\w*|"
+                           r"enganador\w*|palhacada|vtnc|vai tomar|fdp|merda|porra|caralho|idiota|estelionat\w*)\b")),
+    ("elogio", re.compile(r"\b(?:linda|lindo|gata|gatinha|gostosa|bonita|princesa|casa comigo|namora\w*|sua voz|"
+                          r"te amo|meu amor|delicia|solteira)\b")),
+    ("recusa_e_adiamento", re.compile(r"\b(?:nao quero|nao tenho interesse|nao me interessa|deus (?:vai|prove|proveu)|"
+                                      r"minha religiao|ja resolvi|nao preciso mais|vou pensar|depois eu (?:vejo|falo|"
+                                      r"te chamo|respondo)|mais tarde|outro dia|vou ver com|falar com (?:meu|minha)|"
+                                      r"ver com (?:meu|minha)|desisti|deixa pra la|nao vou (?:querer|fazer))\b")),
+    ("pericia_e_laudo", re.compile(r"\b(?:pericia\w*|perito|alta|laudo\w*|medic[oa]s?|exame\w*|clinica|consulta|"
+                                   r"vai dar certo|da certo|garant\w*|tem certeza)\b")),
+    ("escrita", re.compile(r"\b(?:desculp\w* (?:a |pela )?(?:minha )?(?:escrita|letra|portugues)|escrevo (?:mal|errado)|"
+                           r"nao sei escrever|hola|gracias|usted|senora|quiero|necesito|tengo|mi hijo|mi hija)\b")),
+    ("demora", re.compile(r"\b(?:desculp\w* (?:a|pela) demora|perdao (?:a|pela) demora|demorei|so vi agora|"
+                          r"nao vi a mensagem|sumi)\b")),
+    ("espera", re.compile(r"\b(?:estou ouvindo|to ouvindo|vou ouvir|um momento|so um momento|perai|pera ai|"
+                          r"ja te mando|ja mando|aguarda|espera ai|vou procurar|vou pegar)\b")),
+)
+# Resposta curta (a mensagem inteira): "sim", "isso", "não", "o que?", ou só emoji.
+_SITUACAO_RESPOSTA_CURTA = re.compile(r"^(?:s|n|sim|nao|isso|isso ai|isso mesmo|ok|aham|uhum|claro|pode|tenho|"
+                                      r"nao tenho|o que|como assim|q|oq)$")
+# Quem fala por outra pessoa vale a conversa toda (o WhatsApp da titular é pedido antes do contrato): o detector lê também
+# o que o lead escreveu antes.
+_FALA_POR_OUTRO = re.compile(r"\b(?:(?:pra|para|por|pela|pelo|da|do|de) (?:a |o )?(?:minha|meu) (?:mae|pai|filh\w*|"
+                             r"marido|esposo|esposa|sogr\w*|irm\w*|av[oa]|vo|net[oa]\w*|sobrinh\w*|tia|tio|cunhad\w*|"
+                             r"genro|nora|companheir\w*|enteado\w*)|na verdade (?:sou eu|e (?:pra|para) mim)|"
+                             r"numero d(?:ela|ele)|outro numero|(?:ela|ele) nao tem (?:whats|zap|celular))\b")
+_MIDIA_MANDADA = re.compile(r"\[O lead enviou (?:uma imagem|um v[ií]deo|o documento|um documento|um arquivo|uma foto)",
+                            re.I)
+_DOCUMENTO_DO_BPC = re.compile(r"\b(?:laudo\w*|exame\w*|receita\w*|relatorio\w*|cid|documento\w*|cadunico|cad unico)\b")
+
+
+def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]:
+    """As linhas "(sistema)" das regras de situação rara que valem neste turno (catalogo.REGRAS_DE_SITUACAO), com o
+    texto editado no painel (situacao_<chave>) e as variáveis do escritório trocadas (a linha sem valor sai)."""
+    from app.cerebro import catalogo
+    from app.cerebro.extrator import _FALA_ENCAMINHADA
+
+    familia = _familia(produto)
+    brutas = [str(t or "") for t in _novas_do_modelo(entrada)]
+    texto = normalizar_texto(_do_proprio_lead(brutas))
+    achadas = [chave for chave, padrao in _SITUACOES if padrao.search(texto)]
+    if any(_SITUACAO_RESPOSTA_CURTA.match(normalizar_texto(t)) or not normalizar_texto(t)
+           for t in brutas if t.strip() and not t.lstrip().startswith("[")):
+        achadas.append("respostas_curtas")
+    anteriores = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+    if _FALA_POR_OUTRO.search(texto) or _FALA_POR_OUTRO.search(normalizar_texto(_do_proprio_lead(anteriores))):
+        achadas.append("fala_por_outro")
+        if familia == "auxilio_acidente":
+            achadas.append("fala_por_outro_aa")
+    elif familia == "auxilio_acidente" and (entrada.fatos or {}).get("acidentado_nome"):
+        achadas += ["fala_por_outro", "fala_por_outro_aa"]
+    if catalogo.e_bpc(familia) and (_DOCUMENTO_DO_BPC.search(texto) or any(_MIDIA_MANDADA.search(t) for t in brutas)):
+        achadas.append("laudo_bpc")
+    if any(_MIDIA_MANDADA.search(t) for t in brutas):
+        achadas.append("documento_recebido")
+    if entrada.novas_de_audio or _audio_nao_ouvido(entrada):
+        achadas.append("audio_do_lead")
+    if any(_FALA_ENCAMINHADA.search(t) for t in brutas):
+        achadas.append("fala_encaminhada")
+    if not achadas:
+        return []
+    config = getattr(produto, "config", None) or {}
+    textos = catalogo.regras_sistema_do_config(config)
+    valores = catalogo.valores_das_variaveis(entrada.agente, entrada.escritorio, entrada.honorarios, config)
+    linhas = []
+    for chave in dict.fromkeys(achadas):
+        regra = catalogo.preencher_variaveis(catalogo.texto_do_bloco(f"situacao_{chave}", textos), valores)[0].strip()
+        if regra:
+            linhas.append("(sistema) " + regra)
+    return linhas
+
+
+# Sessão BPc (v3): a lead respondia "ok", "tá bom", um emoji, um número solto ou "sim" a uma pergunta de "ou", e a IA
+# reagia com "Que bom!"/"Combinado!" e seguia como se fosse resposta. A linha entra quando a ÚLTIMA mensagem do lead é
+# curta e não responde à pergunta pendente. Ano ou data logo depois de pergunta de "quando" (e número a pergunta de
+# idade, quantidade, valor ou documento) é resposta; número que o extrator gravou como fato também.
+LINHA_SEM_RESPOSTA = ("(sistema) A última mensagem não responde à pergunta: não reaja com \"Que bom!\" ou \"Combinado!\"; "
+                      "se for número solto, pergunte uma vez o que quer dizer; senão, refaça a pergunta pendente em sim "
+                      "ou não.")
+_SO_RECONHECE = frozenset({"ok", "okay", "ok ok", "ta", "ta bom", "ta bem", "tabom", "blz", "beleza", "certo", "entendi",
+                           "combinado", "hum", "hmm", "ah", "ata", "ah ta", "humm", "entendo", "tudo bem"})
+_PERGUNTA_DE_NUMERO = re.compile(r"\b(?:quando|que ano|qual ano|em que ano|data|mes|dia|idade|anos|quantos|quantas|"
+                                 r"quanto|valor|renda|numero|cpf|rg|cep|telefone|nis|ganha|recebe)\b")
+_PERGUNTA_DE_PERMISSAO = re.compile(r"^(?:posso|podemos|pode ser|vamos|tudo bem|combinado|quer que|gostaria|"
+                                    r"ficou alguma duvida|alguma duvida|faz sentido)\b|\bposso te\b")
+
+
+def _linha_sem_resposta(entrada: Entrada, saida: Saida) -> str | None:
+    """LINHA_SEM_RESPOSTA quando a última mensagem nova do lead é curta e não responde à última pergunta da IA."""
+    novas = [str(t) for t in entrada.novas or [] if str(t).strip()]
+    pergunta = _ultima_pergunta(entrada.historico or [])
+    if not novas or not pergunta or novas[-1].lstrip().startswith("["):
+        return None
+    ultima, pergunta_n = novas[-1].strip(), normalizar_texto(pergunta)
+    norma = normalizar_texto(ultima)
+    if not norma:                                           # só emoji
+        if _EMOJI_DE_RESPOSTA.search(ultima) and " ou " not in f" {pergunta_n} ":
+            return None                                     # 👍 a pergunta de sim ou não é o "sim" (respostas_curtas)
+        return LINHA_SEM_RESPOSTA
+    if norma in _SO_RECONHECE:
+        return None if _PERGUNTA_DE_PERMISSAO.search(pergunta_n) else LINHA_SEM_RESPOSTA
+    if re.fullmatch(r"\d{1,4}", norma.replace(" ", "")):
+        if _PERGUNTA_DE_NUMERO.search(pergunta_n) or any(
+                f.get("fonte", "extrator") != "sistema" for f in saida.fatos_novos):
+            return None                                     # ano depois de "quando", idade, quantidade: é resposta
+        return LINHA_SEM_RESPOSTA
+    if norma in ("sim", "s", "isso", "pode ser", "aham", "uhum") and re.search(r"\bou\b", pergunta_n) \
+            and not re.search(r"\bou nao\b", pergunta_n):
+        return LINHA_SEM_RESPOSTA                           # "sim" a "é X ou Y?": não escolha por ele
+    return None
 
 
 def _do_proprio_lead(novas: list[str]) -> str:
@@ -2988,13 +3142,56 @@ def normalizar_texto(texto: str) -> str:
     return normalizar(texto)
 
 
+def _liberou_repetir(entrada: Entrada) -> bool:
+    """O lead pediu para explicar ou repetir, ou corrigiu um dado: perguntar de novo é o certo."""
+    novas = normalizar_texto(" ".join(entrada.novas))
+    return bool(_PEDE_ESCLARECIMENTO.search(novas) or _PEDE_REENVIO.search(novas)
+                or re.search(r"\b(?:errad\w*|corrig\w*|repetid\w*|nao e (?:isso|esse|essa)|troc\w*)\b", novas))
+
+
+_CUMPRIMENTO = frozenset({"oi", "ola", "bom", "boa", "dia", "tarde", "noite", "tudo", "bem", "e", "ai", "voce", "vc",
+                          "de", "novo", "opa", "alo"})
+_CONFERENCIA_DO_CONTRATO = re.compile(r"\b(?:posso gerar|esta tudo (?:certo|correto)|tudo correto)\b")
+ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA = ("Você acabou de fazer essa pergunta. Reformule em sim ou não, ou deixe o campo e "
+                                     "siga para a próxima pergunta.")
+
+
+def _pergunta_igual_seguida(entrada: Entrada, textos: list[str]) -> str | None:
+    """Pergunta da resposta igual (semelhança > 0,85) a uma pergunta da ÚLTIMA mensagem da IA (sessão BPc, v3: a mesma
+    pergunta 3 a 4 vezes seguidas; a trava da 3ª vez só via a 3ª). Mesmas liberações da 3ª vez; a conferência do
+    contrato fica de fora (volta a cada correção). Leve: refaz uma vez, nunca pausa.
+    Também ficam de fora as retomadas que já eram o certo (testes da rodada 2 e da avaliação): o lead perguntou ou
+    desconfiou e a IA respondeu e retomou; mandou só mídia, figurinha ou cumprimento; ou a pergunta é de permissão
+    ("Podemos seguir com o seu caso?")."""
+    if _liberou_repetir(entrada):
+        return None
+    novas = [str(t) for t in entrada.novas or [] if str(t).strip()]
+    palavras = normalizar_texto(" ".join(t for t in novas if not t.lstrip().startswith("["))).split()
+    # Só a resposta curta (o lead tentou responder: "sim", "ok", um número): depois de um relato ou de uma objeção, a IA
+    # responde e retoma a pergunta pendente (o FORMATO manda; sousa_costa sc02).
+    if (not palavras or len(palavras) > 6 or any("?" in t for t in novas) or _lead_desconfia(novas)
+            or all(p in _CUMPRIMENTO for p in palavras)):
+        return None
+    ultima = next((str(m.get("texto") or "") for m in reversed(entrada.historico or [])
+                   if m.get("autor") in ("você", "ia") and str(m.get("texto") or "").strip()), "")
+    anteriores = [normalizar_texto(q) for q in _PERGUNTA.findall(ultima)]
+    if not anteriores:
+        return None
+    for texto in textos:
+        for q in _PERGUNTA.findall(texto or ""):
+            atual = normalizar_texto(q)
+            if len(atual) < 15 or _CONFERENCIA_DO_CONTRATO.search(atual) or _PERGUNTA_DE_PERMISSAO.search(atual):
+                continue
+            if any(difflib.SequenceMatcher(None, atual, f).ratio() > 0.85 for f in anteriores):
+                return q.strip()
+    return None
+
+
 def _pergunta_pela_terceira_vez(entrada: Entrada, textos: list[str]) -> str | None:
     """Pergunta da resposta que a IA já fez 2+ vezes na conversa (semelhança > 0,85). Lote 1 do teste real (28/11): o
     mesmo "em qual mês...?", "quem são as pessoas da casa?", "como a fibromialgia afeta...?" 4 a 9 vezes. O lead
     pedindo para repetir ou explicar libera."""
-    novas = normalizar_texto(" ".join(entrada.novas))
-    if (_PEDE_ESCLARECIMENTO.search(novas) or _PEDE_REENVIO.search(novas)
-            or re.search(r"\b(?:errad\w*|corrig\w*|repetid\w*|nao e (?:isso|esse|essa)|troc\w*)\b", novas)):
+    if _liberou_repetir(entrada):
         return None                     # pediu para explicar ou corrigiu um dado: perguntar de novo é o certo
     feitas = [normalizar_texto(q) for m in entrada.historico if m.get("autor") in ("você", "ia")
               for q in _PERGUNTA.findall(str(m.get("texto") or ""))]
@@ -3664,7 +3861,9 @@ _SO_REACAO_AO_AUDIO = re.compile(r"^(?:nao abriu|nao abre|nao tocou|sem som|nao 
 LINHA_AUDIO_INDISPONIVEL = ("(sistema) O lead não pode ouvir áudio agora: não mande áudio. Onde o roteiro mandaria um "
                             "áudio, diga por escrito, em até 2 frases, o que ele explica, e siga a pergunta da etapa.")
 LINHA_AUDIO_NAO_ABRIU = ("(sistema) O lead disse que o áudio não abriu, veio sem som ou que não entendeu: não reenvie o "
-                         "mesmo áudio; escreva em até 2 frases o que ele explica e refaça a pergunta.")
+                         "mesmo áudio; escreva em até 2 frases o que ele explica e refaça a pergunta (grupo familiar: "
+                         "\"Conta todo mundo que mora com ele, como pai, mãe e irmãos solteiros\"; honorários por escrito "
+                         "só do Closer em diante, pelo card).")
 
 
 _SURDEZ_DE_OUTRO = re.compile(r"\b(?:filh[oa]|menin[oa]|crianca|bebe|net[oa]|ele|ela|marido|esposa|mae|pai|irma|irmao)\b"

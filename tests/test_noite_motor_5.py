@@ -277,9 +277,9 @@ def test_fora_do_tema_nao_conta_outro_assunto_juridico():
     descricao = produtos.DESCRICAO_INTENCOES_BASE["fora_do_tema"]
     nao_contam = descricao.split("NÃO contam")[1]
     assert "outro assunto jurídico" in nao_contam and "FAZER empréstimo" in descricao.split("NÃO contam")[0]
-    assert "diga que a equipe\n  também olha isso" not in catalogo.REGRAS_CONVERSA
-    assert "também olha isso" not in catalogo.REGRAS_CONVERSA
-    assert "quando é o ÚNICO motivo do contato" in catalogo.REGRAS_CONVERSA
+    # Enxuto (29/11): outro assunto jurídico virou situação (linha (sistema) quando o lead fala de outro assunto).
+    assert "também olha isso" not in catalogo.REGRAS_CONVERSA + catalogo.REGRAS_DE_SITUACAO["outro_assunto"]
+    assert "quando é o ÚNICO motivo do contato" in catalogo.REGRAS_DE_SITUACAO["outro_assunto"]
 
 
 async def test_pensao_do_pai_nao_vira_pensao_por_morte():
@@ -300,7 +300,8 @@ def test_areas_do_escritorio_vazia_some_do_sistema():
     vazio = sistema({"NOME AGENTE": "Júlia", "NOME ESCRITORIO": "Escritório Teste"})
     # "campos {{ }}" do FORMATO é texto fixo (o que a IA nunca escreve); variável nenhuma pode sobrar.
     assert not VARIAVEL.search(vazio) and "Áreas que o escritório atende" not in vazio
-    assert "Aqui é Júlia, da equipe do escritório Escritório Teste" in vazio
+    # Enxuto (29/11): a correção de identidade ("Aqui é ...") virou situação; a troca das variáveis nela está em
+    # tests/test_regras_enxutas.py.
     cheio = sistema({"NOME AGENTE": "Júlia", "NOME ESCRITORIO": "Escritório Teste", "AREAS DO ESCRITORIO": "trabalhista"})
     assert "Áreas que o escritório atende além deste benefício (só diga que atende uma área se ela estiver aqui): " \
            "trabalhista" in cheio
@@ -324,7 +325,9 @@ async def test_origem_pelo_escritorio():
 
 
 def test_regras_de_identidade():
-    assert "Aqui é {{NOME AGENTE}}" in catalogo.REGRAS_CONVERSA and "Sou a {{NOME AGENTE}}" not in catalogo.REGRAS_CONVERSA
+    # Enxuto (29/11): situação identidade (linha (sistema) quando o lead chama de doutor(a), pede o advogado etc.).
+    identidade = catalogo.REGRAS_DE_SITUACAO["identidade"]
+    assert "Aqui é {{NOME AGENTE}}" in identidade and "Sou a {{NOME AGENTE}}" not in identidade + catalogo.REGRAS_CONVERSA
 
 
 # ============================================================================ 7. quem fala por outra pessoa
@@ -333,8 +336,9 @@ def test_acidentado_nome_e_texto_e_guias():
     assert AUX.validar_valor("acidentado_nome", "Carlos") == "Carlos"
     assert "nome é sempre de quem escreve" in extrator.REGRAS_GERAIS
     assert "nome é sempre de quem escreve" in AUX.guia_do_extrator()
-    assert "na verdade sou eu" in catalogo.REGRAS_CONVERSA
-    assert "mandar um oi neste mesmo número" in catalogo.REGRAS_CONVERSA
+    # Enxuto (29/11): situação fala_por_outro.
+    assert "na verdade sou eu" in catalogo.REGRAS_DE_SITUACAO["fala_por_outro"].lower()
+    assert "mandar um oi neste mesmo número" in catalogo.REGRAS_DE_SITUACAO["fala_por_outro"]
 
 
 # ============================================================================ 8. golpe, dado bancário
@@ -359,7 +363,8 @@ def test_variaveis_opcionais_do_escritorio():
                                       conhecimento_texto="", regras=None, destinos=[], acoes=[], fatos_sistema={},
                                       papel="sdr")
     assert not VARIAVEL.search(sistema) and "Apoio para laudo do escritório" not in sistema
-    assert "Quem faz o laudo é o médico que acompanha a pessoa" in sistema
+    # Enxuto (29/11): o texto padrão sem apoio para laudo está na situação pericia_e_laudo (entra quando se fala de laudo).
+    assert "Quem faz o laudo é o médico que acompanha a pessoa" in catalogo.REGRAS_DE_SITUACAO["pericia_e_laudo"]
     assert catalogo.variaveis_sem_valor(["{{APOIO PARA LAUDO}} {{HORARIO DE ATENDIMENTO}} {{LINK CONSULTA OAB}} "
                                          "{{AREAS DO ESCRITORIO}}"], {}) == []
     com = catalogo.montar_sistema(prompt="Roteiro.", nome_agente="Júlia", escritorio="Escritório Teste",
@@ -377,9 +382,10 @@ async def test_variaveis_opcionais_sem_evento_de_cadastro():
 def test_regras_gerais_da_conversa():
     regras_ = catalogo.REGRAS_CONVERSA
     assert "Pergunta de sim ou não fala de UMA coisa só" in regras_
-    assert "responda em português bem simples" in regras_
-    luto = regras_.split("alguém próximo morreu")[1].split("\n- ")[0]
-    crise = regras_.split("crise de saúde agora")[1].split("\n- ")[0]
+    # Enxuto (29/11): escrita, luto e crise de saúde viraram situação (linha (sistema) só quando detectadas).
+    assert "responda em português bem simples" in catalogo.REGRAS_DE_SITUACAO["escrita"]
+    luto = catalogo.REGRAS_DE_SITUACAO["luto"].split("alguém próximo morreu")[1]
+    crise = catalogo.REGRAS_DE_SITUACAO["crise_de_saude"].split("crise de saúde agora")[1]
     assert "é só me chamar aqui" in luto and "é só me chamar aqui" in crise
     assert "ligação" not in luto + crise and "vídeo" not in luto + crise
     assert "Estrangeiro que mora no Brasil pode pedir o BPC" in catalogo.REGRA_BPC
