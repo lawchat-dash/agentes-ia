@@ -124,6 +124,10 @@ CATALOGO: list[dict[str, Any]] = [
     {"chave": "audio_nao_ouvido", "grupo": "atencao", "icone": "messages-square", "nome": "Áudios que não deu para ouvir",
      "descricao": "O lead mandou 2 áudios seguidos que não deu para ouvir: alguém da equipe pode ouvir no chat.",
      "chaves": ["sinal:audio_nao_ouvido"], "modelo": _modelo("🔇 ÁUDIOS QUE NÃO DEU PARA OUVIR", extra=_MSG)},
+    # Piloto real (29/11): assunto trabalhista registrado para o escritório ver (aviso sem pausa).
+    {"chave": "assunto_trabalhista", "grupo": "atencao", "icone": "messages-square", "nome": "Assunto trabalhista",
+     "descricao": "O lead trouxe um assunto trabalhista (rescisão, FGTS, demissão): a IA registrou e segue; vale a equipe olhar.",
+     "chaves": ["sinal:assunto_trabalhista"], "modelo": _modelo("💼 ASSUNTO TRABALHISTA", extra=_MSG)},
     {"chave": "parceria_comercial", "grupo": "atencao", "icone": "handshake", "nome": "Contato comercial (não é lead)",
      "descricao": "Quem escreveu oferece um produto ou parceria: não é um cliente.", "chaves": ["sinal:parceria_comercial"],
      "modelo": _modelo("💼 CONTATO COMERCIAL", extra=_MSG)},

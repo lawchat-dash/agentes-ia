@@ -37,7 +37,7 @@ SO_NO_CONTRATO = ("foto_contrato", "endereco_sem_falar", "contrato_manual")
 # pelo lead avisa a equipe sem pausar (o motor marca, turno._VIOLENCIA).
 # C02 e Acidente A04: 2 áudios seguidos que não deu para ouvir avisam a equipe (alguém ouve no chat) sem tirar a IA.
 SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial", "mais_de_um_beneficiario",
-             "indicacao_em_grupo", "violencia", "audio_nao_ouvido")
+             "indicacao_em_grupo", "violencia", "audio_nao_ouvido", "assunto_trabalhista")
 ORIENTACAO_SEM_PAUSA = {
     "indicacao_em_grupo": ("O lead fala por um grupo de pessoas: agradeça, diga que a equipe vai falar com ele sobre o "
                            "grupo e ofereça começar por uma pessoa; cada caso tem os seus próprios dados (nunca some "
@@ -77,7 +77,9 @@ def tem_audio_de_pedido(conhecimento: dict[str, Any] | None) -> bool:
 DO_AGENTE = ("analise_humana",)
 # Marcados pelo próprio motor (turno), nunca pelo extrator nem pelo agente: só avisam a equipe (SEM_PAUSA). BPC P18/P22:
 # mais de uma pessoa que pode receber na mesma conversa (fato outros_beneficiarios).
-DO_MOTOR = ("mais_de_um_beneficiario", "violencia", "audio_nao_ouvido")
+# Assunto trabalhista (rescisão, FGTS, demissão): a base da Maternidade manda responder "Deixei registrado esse assunto
+# para o escritório ver"; o motor avisa a equipe sem pausar (uma vez por conversa), e a frase passa a ser verdade.
+DO_MOTOR = ("mais_de_um_beneficiario", "violencia", "audio_nao_ouvido", "assunto_trabalhista")
 SINAIS = DO_EXTRATOR + DO_AGENTE + DO_MOTOR
 # Havendo mais de um, a videochamada vem primeiro (prioridade máxima no n8n); o resto segue a ordem em que veio.
 PRIORIDADE = ("quer_videochamada",)

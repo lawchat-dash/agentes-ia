@@ -69,6 +69,10 @@ PEDIU_ARQUIVO = re.compile(r"\b(?:foto|fotos|imagem|imagens|print|documento|docu
                            re.IGNORECASE)
 
 
+# Resposta de quem não sabe ("não sei explicar", "não lembro"): repetida, não conta como repetição de robô.
+NAO_SEI = re.compile(r"\b(?:nao sei|sei la|nao lembro|nao me lembro|nao faco ideia|nao consigo (?:explicar|dizer|responder))\b")
+
+
 @dataclass(frozen=True)
 class Regras:
     ligado: bool = True
@@ -235,8 +239,11 @@ def avaliar(mensagens: Iterable[Any], regras: Regras | None = None, *, avancado:
     anterior_da_ia = next((m for m in reversed(conversa[:primeira]) if _campo(m, "autor") == "ia"), None)
 
     textos = [str(_campo(m, "texto") or "") for m in do_lead]
-    literais = [literal(t) for t in textos if _letras(t) >= regras.min_letras]
-    normais = [normalizar(t) for t in textos if _letras(t) >= regras.min_letras]
+    # O "não sei" repetido é a resposta de quem não sabe ao que a IA perguntou de novo, não robô (piloto real, 29/11:
+    # a mãe disse "Não sei explicar muito bem essas coisas" 5 vezes à mesma pergunta e a IA foi desligada como suspeita).
+    repetiveis = [t for t in textos if _letras(t) >= regras.min_letras and not NAO_SEI.search(literal(t))]
+    literais = [literal(t) for t in repetiveis]
+    normais = [normalizar(t) for t in repetiveis]
     iguais = max((literais.count(t) for t in literais), default=0)
     parecidas = _maior_grupo(normais, regras.semelhanca)
     robos = sum(1 for t in textos if parece_robo(t))

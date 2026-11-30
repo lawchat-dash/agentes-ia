@@ -403,11 +403,21 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                                              entrada.novas_de_audio),
         "resposta": extracao.bruto,
     }
+    pelo_texto: set[str] = set()                 # sinais que o código achou pelo texto do lead (não passam no auditor)
     if catalogo:
         # Catálogo: só os sinais que o papel atual pode disparar; a videochamada tem prioridade (como no n8n).
         from app.cerebro import sinais as sinais_catalogo
         papel = entrada.etapa if entrada.etapa in produto.papeis else produto.etapa_inicial()
         extracao.sinais = sinais_catalogo.ordenar([s for s in extracao.sinais if s in produto.sinais_do_papel(papel)])
+        if ("outro_beneficio" in produto.sinais_do_papel(papel) and "outro_beneficio" not in extracao.sinais
+                and _pede_outro_beneficio(entrada.novas, _familia(produto))):
+            # Piloto real (B0392): "não é BPC, é auxílio acidente", "queria saber do auxílio acidente" 4 vezes e o
+            # extrator não marcava; o lead ficou no roteiro do BPC até o fim. Pelo texto, sem passar pelo auditor.
+            extracao.sinais = sinais_catalogo.ordenar([*extracao.sinais, "outro_beneficio"])
+            pelo_texto.add("outro_beneficio")
+            saida.eventos.append(_evento("outro_beneficio_pelo_texto", "info", "lawchat",
+                                         "O lead pediu outro benefício com as palavras dele: sinal outro_beneficio.",
+                                         texto=" ".join(entrada.novas)[:200]))
     if "deficiencia_auditiva" in extracao.sinais and _surdez_de_outra_pessoa(entrada.novas):
         # BPC Autismo P27 (conversas reais): "meu filho é surdo" é a condição de saúde do beneficiário, não o lead que
         # não ouve áudio. O sinal não vale (a conversa segue com áudio).
@@ -471,8 +481,11 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     if extracao.sinais:
         from app.cerebro.sinais import partes_do_auditor
         with tempos.passo("auditor"):
-            validos, mensagem = await _auditar_sinais(modelo, entrada, extracao.sinais, saida,
-                                                      partes_do_auditor(getattr(produto, "beneficio", None)) if catalogo else None)
+            a_auditar = [s for s in extracao.sinais if s not in pelo_texto]
+            validos, mensagem = await _auditar_sinais(modelo, entrada, a_auditar, saida,
+                                                      partes_do_auditor(getattr(produto, "beneficio", None)) if catalogo else None
+                                                      ) if a_auditar else ([], "")
+            validos = [s for s in extracao.sinais if s in validos or s in pelo_texto]
         saida.sinais = validos
         from app.cerebro.sinais import SEM_PAUSA
         # "Quero ir pessoalmente": na 1ª vez a IA quebra a objeção (por aqui é mais rápido); se insistir, a equipe assume.
@@ -812,6 +825,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append(f"\n(sistema) Retomada agendada para {retomada}")
     if linha_violencia := _avisar_violencia(entrada, saida, etapa):
         linhas.append("\n" + linha_violencia)
+    _avisar_assunto_trabalhista(entrada, saida, etapa)
     risco_de_terceiro = _risco_de_terceiro(entrada.novas)
     if risco_de_terceiro:
         linhas.append("\n" + LINHA_RISCO_DE_TERCEIRO)
@@ -936,16 +950,21 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("desqualificou_sem_esperar",
                                    "Você pediu para o lead confirmar e desqualificou na mesma resposta. Mande só a "
                                    "pergunta de confirmação e deixe transferir_para vazio: decida depois da resposta dele."))
-        if not any(f.get("fonte", "extrator") != "sistema" for f in saida.fatos_novos) and (
-                terceira := _pergunta_pela_terceira_vez(entrada, [m["texto"] for m in mensagens if m["tipo"] == "texto"])):
-            # Com dado novo do lead (corrigiu a cidade, mandou o CPF) perguntar de novo é o certo ("Posso gerar?").
-            guardas.append(_Guarda("pergunta_pela_terceira_vez",
-                                   f"Você já fez esta pergunta duas vezes e o lead não respondeu direto: \"{terceira[:120]}\". "
-                                   "Não pergunte de novo: aceite o que ele já disse (\"não sei\" também vale), responda ao "
-                                   "que ele escreveu agora e siga para o próximo passo do roteiro."))
-        elif not any(f.get("fonte", "extrator") != "sistema" for f in saida.fatos_novos) and _pergunta_igual_seguida(
-                entrada, [m["texto"] for m in mensagens if m["tipo"] == "texto"]):
-            guardas.append(_Guarda("pergunta_igual_seguida", ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA))     # leve: nunca pausa
+        textos_da_resposta = [m["texto"] for m in mensagens if m["tipo"] == "texto"]
+        if ((terceira := _pergunta_pela_terceira_vez(entrada, textos_da_resposta))
+                and not _fatos_respondem(entrada, saida.fatos_novos, terceira)):
+            # Com dado novo do lead sobre o assunto (corrigiu a cidade, mandou o CPF) perguntar de novo é o certo.
+            guardas.append(_Guarda("pergunta_pela_terceira_vez", ORIENTACAO_LEAD_NAO_SABE if _lead_nao_sabe(entrada) else (
+                f"Você já fez esta pergunta duas vezes e o lead não respondeu direto: \"{terceira[:120]}\". "
+                "Não pergunte de novo: aceite o que ele já disse (\"não sei\" também vale), responda ao "
+                "que ele escreveu agora e siga para o próximo passo do roteiro.")))
+        elif ((seguida := _pergunta_igual_seguida(entrada, textos_da_resposta))
+                and not _fatos_respondem(entrada, saida.fatos_novos, seguida)):
+            guardas.append(_Guarda("pergunta_igual_seguida", ORIENTACAO_LEAD_NAO_SABE if _lead_nao_sabe(entrada)
+                                   else ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA))     # leve: nunca pausa
+        if (etapa == "closer" and _familia(produto).startswith("bpc")
+                and _segue_vendendo_bpc(entrada, textos_da_resposta, str(resposta.get("notificacao") or ""))):
+            guardas.append(_Guarda("segue_vendendo_bpc", ORIENTACAO_NAO_QUER_BPC))          # leve: refaz uma vez
         if etapa == "desqualificado" and (inventado := _motivo_inventado(
                 [m["texto"] for m in mensagens if m["tipo"] == "texto"], saida.fatos_depois,
                 [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas),
@@ -1989,6 +2008,30 @@ def _avisar_violencia(entrada: Entrada, saida: Saida, etapa: str) -> str | None:
     return LINHA_VIOLENCIA
 
 
+# Assunto trabalhista (Maternidade e todos os produtos): a base manda responder "Deixei registrado esse assunto para o
+# escritório ver". O motor avisa a equipe sem pausar (sinal assunto_trabalhista, uma vez por conversa): sem o aviso, a
+# frase era falsa (e a trava registrou_sem_passar a barra).
+_ASSUNTO_TRABALHISTA = re.compile(
+    # "Demitida sem justa causa" fica de fora: é fato do caso (desemprego, período de graça), não assunto à parte.
+    r"\b(?:fgts|rescisao|rescisori\w*|aviso previo|multa (?:de|dos) 40|demiss\w* injust\w*|demitid\w* injust\w*|"
+    r"horas? extras?|processo trabalhista|acao trabalhista|direitos trabalhistas|trabalhist\w*|"
+    r"(?:me )?(?:mandaram|mandou) embora (?:gravida|na gravidez|de licenca)|"
+    r"nao (?:me )?(?:pagou|pagaram) (?:a |as |o |os |meu |minha |meus |minhas )?(?:rescisao|salario\w*|ferias|13|decimo)|"
+    r"nao (?:depositou|depositaram|recolheu|recolheram))\b")
+MARCA_AVISO_TRABALHISTA = "_aviso_trabalhista"
+
+
+def _avisar_assunto_trabalhista(entrada: Entrada, saida: Saida, etapa: str) -> None:
+    if entrada.fatos.get(MARCA_AVISO_TRABALHISTA) or not _ASSUNTO_TRABALHISTA.search(
+            normalizar_texto(_do_proprio_lead(entrada.novas))):
+        return
+    _gravar_controle(saida, MARCA_AVISO_TRABALHISTA, True)
+    saida.sinais = list(dict.fromkeys([*saida.sinais, "assunto_trabalhista"]))
+    saida.eventos.append(_evento("sinal_assunto_trabalhista", "aviso", "lead",
+                                 "O lead trouxe um assunto trabalhista: a IA registrou para o escritório ver e seguiu.",
+                                 pausa=False, etapa=etapa))
+
+
 _EMOCAO_DO_LEAD = re.compile(
     r"\b(?:to feliz|tou feliz|estou feliz|fiquei feliz|muito feliz|feliz demais|que alegria|alegria|gracas a deus|"
     # "vai ajudar muito" sozinho é resposta a "fariam diferença?", não emoção (cenário sc03): fica de fora.
@@ -2271,6 +2314,49 @@ def _crianca_nao_vale(entrada: "Entrada", saida: "Saida") -> bool:
     return bool(entrada.fatos.get(MARCA_ACIDENTE_CRIANCA)) and antes not in (None, "") and any(
         f.get("chave") == "acidente_ano" and f.get("fonte", "extrator") != "sistema" and str(f.get("valor")) != str(antes)
         for f in saida.fatos_novos)
+
+
+# Outro benefício pedido com as palavras do lead (piloto real, B0392, num BPC: "Gostaria de saber mais do auxílio
+# acidente", "Não é BPC, é auxílio acidente mesmo", "Mas eu quero saber do auxílio acidente"). Só o pedido: a pergunta
+# "vocês trabalham com auxílio-reclusão?" (outro assunto, a IA responde) e contar que recebe ou recebeu ficam de fora.
+_BENEFICIOS_PELO_NOME = (("auxilio_acidente", r"auxilio (?:do )?acidente"), ("auxilio_doenca", r"auxilio doenca"),
+                         ("salario_maternidade", r"salario maternidade"), ("pensao", r"pensao por morte"),
+                         ("reclusao", r"auxilio reclusao"), ("bpc", r"bpc|loas"))
+_QUER = r"\b(?:quero|queria|gostaria|preciso|vim (?:ver|saber)|consigo)\b"
+_VOCES_FAZEM = re.compile(r"\b(?:voces|vcs|vc|voce) (?:fazem|faz|trabalham|trabalha|atendem|atende|mexem|mexe|cuidam)\b")
+_CONTA_QUE_RECEBE = re.compile(r"\b(?:recebo|recebi|recebe|recebia|recebeu|ja tive|tive|atrapalh\w*|cort\w*|"
+                               r"perd\w*)\b")
+_NAO_E_BPC = re.compile(r"\b(?:nao (?:e|eh|seria|quero|queria|vou querer)|nem) (?:o |do |de |no |saber do |ver do |"
+                        r"seguir com o |falar do )?(?:bpc|loas)\b|\bnao (?:o )?(?:bpc|loas)\b|\b(?:bpc|loas) nao\b")
+
+
+def _pede_outro_beneficio(novas: list[str], familia: str) -> bool:
+    proprio = "bpc" if familia.startswith("bpc") else familia
+    if not familia or familia == "previdenciario":
+        return False
+    for frase in (normalizar_texto(f) for f in re.split(r"[.!?\n/;]+", _do_proprio_lead(list(novas or [])))):
+        for chave, nome in _BENEFICIOS_PELO_NOME:
+            if chave == proprio or not re.search(rf"\b(?:{nome})\b", frase):
+                continue
+            if proprio == "bpc" and _NAO_E_BPC.search(frase):
+                return True
+            antes = frase[:re.search(rf"\b(?:{nome})\b", frase).start()]
+            if re.search(_QUER, antes) and not _CONTA_QUE_RECEBE.search(frase) and not _VOCES_FAZEM.search(frase):
+                return True
+    return False
+
+
+# Closer do BPC: o lead recusa o BPC ("não quero BPC", "não é BPC") e a resposta segue vendendo (✅, honorários,
+# contrato) sem acionar a análise da equipe (piloto real, B0392, rodadas 26 a 28).
+_VENDE_O_BPC = re.compile(r"\b(?:honorari\w*|contrato|assinatura|salario minimo|renda fixa|atrasados|so paga)\b")
+ORIENTACAO_NAO_QUER_BPC = ("O lead não quer o BPC. Não siga com o BPC: diga em 1 frase que a equipe vai ver o pedido "
+                           "dele e acione a análise da equipe.")
+
+
+def _segue_vendendo_bpc(entrada: Entrada, textos: list[str], notificacao: str) -> bool:
+    if notificacao == "analise_humana" or not _NAO_E_BPC.search(normalizar_texto(_do_proprio_lead(list(entrada.novas or [])))):
+        return False
+    return any("✅" in t or _VENDE_O_BPC.search(normalizar_texto(t)) for t in textos)
 
 
 def _familia(produto: Any) -> str:
@@ -3144,8 +3230,8 @@ def _prometeu_chamar_outro(textos: list[str]) -> bool:
 # ninguém da equipe ficou sabendo. Com sinal do turno (cliente_antigo, outro_beneficio, quer_videochamada,
 # dificuldade_assinatura, violência...) o "já avisei a equipe" é verdade: o sinal avisa. Sobre cada frase normalizada; a frase condicional ("assim que você mandar, eu passo
 # para a equipe") fica de fora.
-_OBJETO_DO_CASO = r"(?:o (?:seu )?|seu |a (?:sua )?|sua |as (?:suas )?|suas |os (?:seus )?|seus )?" \
-                  r"(?:caso|situacao|pedido|atendimento|contato|informac\w*|dados)"
+_OBJETO_DO_CASO = r"(?:o (?:seu )?|seu |a (?:sua )?|sua |as (?:suas )?|suas |os (?:seus )?|seus |esse |este |essa |esta )?" \
+                  r"(?:caso|situacao|pedido|atendimento|contato|informac\w*|dados|assunto)"
 _DISSE_QUE_PASSOU = re.compile(
     r"\b(?:(?:deixei|esta|ta|ficou|fica|foi) (?:tudo |bem )?(?:registrad|anotad)\w*(?: aqui)? " + _OBJETO_DO_CASO +
     r"|(?:deixei|esta|ta|ficou) tudo (?:registrad|anotad)\w*"
@@ -3246,7 +3332,8 @@ def normalizar_texto(texto: str) -> str:
 
 def _liberou_repetir(entrada: Entrada) -> bool:
     """O lead pediu para explicar ou repetir, ou corrigiu um dado: perguntar de novo é o certo."""
-    novas = normalizar_texto(" ".join(entrada.novas))
+    # "Não sei explicar" é o lead que não sabe responder, não o pedido de explicação (piloto real, B2068).
+    novas = re.sub(r"\bnao (?:sei|consigo) (?:te |lhe )?explica\w*", " ", normalizar_texto(" ".join(entrada.novas)))
     return bool(_PEDE_ESCLARECIMENTO.search(novas) or _PEDE_REENVIO.search(novas)
                 or re.search(r"\b(?:errad\w*|corrig\w*|repetid\w*|nao e (?:isso|esse|essa)|troc\w*)\b", novas))
 
@@ -3258,21 +3345,84 @@ ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA = ("Você acabou de fazer essa pergunta. Refor
                                      "siga para a próxima pergunta.")
 
 
+# Piloto real (29/11, B2068 e B0392): a IA perguntava o mesmo ASSUNTO com palavras um pouco diferentes ("como o autismo
+# afeta o dia a dia?" 5 vezes; "quanto você recebe por mês?" 3 vezes seguidas) e o SequenceMatcher > 0,85 não via.
+# Mesmo assunto: as raízes (5 letras) das palavras de conteúdo da pergunta nova se sobrepõem às de uma anterior em 60% ou
+# mais (do conjunto menor), com 2+ raízes em comum, 4+ palavras de conteúdo na pergunta nova e 3+ na anterior.
+_VAZIAS_DO_ASSUNTO = frozenset({
+    "voce", "voces", "para", "pra", "isso", "esse", "essa", "esses", "essas", "dessas", "desses", "nessa", "nesse",
+    "certo", "mesmo", "confirmar", "durante", "quando", "minha", "meu", "seu", "sua", "seus", "suas", "tinha", "estava",
+    "todo", "toda", "todos", "todas", "sobre", "como", "mais", "menos", "muito", "muita", "pouco", "pouca", "algum",
+    "alguma", "alguns", "algumas", "pode", "poderia", "consegue", "conta", "contar", "agora", "entao", "ainda", "tambem",
+    "tudo", "acha", "quem", "quanto", "quantos", "quanta", "quantas", "qual", "quais", "onde", "porque", "teve", "dele",
+    "dela", "deles", "delas", "hoje", "coisa", "coisas", "exemplo", "entender", "melhor", "saber", "sabe", "explicar",
+    "gostaria", "precisa", "seria", "vamos", "certinho", "bem", "esta", "este", "estao", "aqui", "assim", "outra",
+    "outro", "olha", "fala", "falou", "disse", "comentou", "entendi", "entendo", "ajuda", "ajudar", "medico", "medica",
+    "medicos"})
+
+
+def _raizes_do_assunto(pergunta: str) -> set[str]:
+    return {p[:5] for p in re.findall(r"[a-z]+", normalizar_texto(pergunta)) if len(p) >= 4 and p not in _VAZIAS_DO_ASSUNTO}
+
+
+def _mesmo_assunto_da_pergunta(atual: str, anterior: str) -> bool:
+    """A pergunta nova é a anterior com outras palavras (SequenceMatcher > 0,85 ou o mesmo assunto pelas raízes)."""
+    a, b = normalizar_texto(atual), normalizar_texto(anterior)
+    if a and b and difflib.SequenceMatcher(None, a, b).ratio() > 0.85:
+        return True
+    ra, rb = _raizes_do_assunto(atual), _raizes_do_assunto(anterior)
+    comum = ra & rb
+    # A anterior também com 3+ raízes: "Em qual ano aconteceu o acidente?" (acidente, aconteceu) cabe inteira em quase
+    # toda pergunta do Auxílio-Acidente e não é o mesmo assunto de "trabalhava de carteira quando o acidente aconteceu?".
+    return len(ra) >= 4 and len(rb) >= 3 and len(comum) >= 2 and len(comum) / min(len(ra), len(rb)) >= 0.6
+
+
+# O lead diz que não sabe responder: perguntar de novo não adianta (B2068: "não sei explicar muito bem" 5 vezes).
+_LEAD_NAO_SABE = re.compile(r"\b(?:nao sei|sei la|nao lembro|nao me lembro|nao faco ideia|nao tenho como (?:saber|dizer)|"
+                            r"nao consigo (?:explicar|dizer|responder))\b")
+ORIENTACAO_LEAD_NAO_SABE = ("O lead não sabe responder isso. Não pergunte de novo: aceite o que ele disse (ex.: 'Tudo bem, "
+                            "o laudo e a equipe ajudam nisso') e siga para a próxima pergunta do roteiro.")
+
+
+def _lead_nao_sabe(entrada: Entrada) -> bool:
+    return bool(_LEAD_NAO_SABE.search(normalizar_texto(_do_proprio_lead(list(entrada.novas or [])))))
+
+
+def _fatos_respondem(entrada: Entrada, fatos_novos: list[dict[str, Any]], pergunta: str) -> bool:
+    """Um fato novo do lead (não do sistema) responde à pergunta repetida: perguntar de novo é o certo (corrigiu a cidade,
+    mandou o CPF). Fora da coleta do contrato o fato tem de ser do assunto da pergunta (raiz em comum na chave ou no
+    valor): no piloto real o extrator gravava um fato a cada turno ("risperidona", "nível 1") e a trava nunca rodava. Na
+    coleta (contratos, assinatura) qualquer dado novo é avanço. Quem disse que não sabe não libera."""
+    if _lead_nao_sabe(entrada):
+        return False
+    alvo = _raizes_do_assunto(pergunta)
+    for fato in fatos_novos or []:
+        if fato.get("fonte", "extrator") == "sistema":
+            continue
+        if entrada.etapa in ("contratos", "assinatura"):
+            return True
+        chave = str(fato.get("chave") or "").replace("_", " ")
+        if _raizes_do_assunto(f"{chave} {fato.get('valor') or ''}") & alvo:
+            return True
+    return False
+
+
 def _pergunta_igual_seguida(entrada: Entrada, textos: list[str]) -> str | None:
-    """Pergunta da resposta igual (semelhança > 0,85) a uma pergunta da ÚLTIMA mensagem da IA (sessão BPc, v3: a mesma
-    pergunta 3 a 4 vezes seguidas; a trava da 3ª vez só via a 3ª). Mesmas liberações da 3ª vez; a conferência do
-    contrato fica de fora (volta a cada correção). Leve: refaz uma vez, nunca pausa.
+    """Pergunta da resposta igual (semelhança > 0,85) ou do mesmo assunto (_mesmo_assunto_da_pergunta) de uma pergunta
+    da ÚLTIMA mensagem da IA (sessão BPc, v3: a mesma pergunta 3 a 4 vezes seguidas; a trava da 3ª vez só via a 3ª).
+    Mesmas liberações da 3ª vez; a conferência do contrato fica de fora (volta a cada correção). Leve: refaz uma vez,
+    nunca pausa.
     Também ficam de fora as retomadas que já eram o certo (testes da rodada 2 e da avaliação): o lead perguntou ou
     desconfiou e a IA respondeu e retomou; mandou só mídia, figurinha ou cumprimento; ou a pergunta é de permissão
-    ("Podemos seguir com o seu caso?")."""
+    ("Podemos seguir com o seu caso?"). O "não sei" do lead conta como resposta de qualquer tamanho (piloto real)."""
     if _liberou_repetir(entrada):
         return None
     novas = [str(t) for t in entrada.novas or [] if str(t).strip()]
     palavras = normalizar_texto(" ".join(t for t in novas if not t.lstrip().startswith("["))).split()
-    # Só a resposta curta (o lead tentou responder: "sim", "ok", um número): depois de um relato ou de uma objeção, a IA
-    # responde e retoma a pergunta pendente (o FORMATO manda; sousa_costa sc02).
-    if (not palavras or len(palavras) > 6 or any("?" in t for t in novas) or _lead_desconfia(novas)
-            or all(p in _CUMPRIMENTO for p in palavras)):
+    # Só a resposta curta (o lead tentou responder: "sim", "ok", um número) ou o "não sei": depois de um relato ou de uma
+    # objeção, a IA responde e retoma a pergunta pendente (o FORMATO manda; sousa_costa sc02).
+    if (not palavras or (len(palavras) > 6 and not _lead_nao_sabe(entrada)) or any("?" in t for t in novas)
+            or _lead_desconfia(novas) or all(p in _CUMPRIMENTO for p in palavras)):
         return None
     ultima = next((str(m.get("texto") or "") for m in reversed(entrada.historico or [])
                    if m.get("autor") in ("você", "ia") and str(m.get("texto") or "").strip()), "")
@@ -3286,15 +3436,15 @@ def _pergunta_igual_seguida(entrada: Entrada, textos: list[str]) -> str | None:
             if (not atual or (len(atual) < 15 and atual not in anteriores) or _CONFERENCIA_DO_CONTRATO.search(atual)
                     or _PERGUNTA_DE_PERMISSAO.search(atual)):
                 continue
-            if any(difflib.SequenceMatcher(None, atual, f).ratio() > 0.85 for f in anteriores):
+            if any(_mesmo_assunto_da_pergunta(atual, f) for f in anteriores):
                 return q.strip()
     return None
 
 
 def _pergunta_pela_terceira_vez(entrada: Entrada, textos: list[str]) -> str | None:
-    """Pergunta da resposta que a IA já fez 2+ vezes na conversa (semelhança > 0,85). Lote 1 do teste real (28/11): o
-    mesmo "em qual mês...?", "quem são as pessoas da casa?", "como a fibromialgia afeta...?" 4 a 9 vezes. O lead
-    pedindo para repetir ou explicar libera."""
+    """Pergunta da resposta que a IA já fez 2+ vezes na conversa (semelhança > 0,85 ou o mesmo assunto com outras
+    palavras). Lote 1 do teste real (28/11): o mesmo "em qual mês...?", "quem são as pessoas da casa?", "como a
+    fibromialgia afeta...?" 4 a 9 vezes; piloto real (29/11): paráfrase. O lead pedindo para repetir ou explicar libera."""
     if _liberou_repetir(entrada):
         return None                     # pediu para explicar ou corrigiu um dado: perguntar de novo é o certo
     feitas = [normalizar_texto(q) for m in entrada.historico if m.get("autor") in ("você", "ia")
@@ -3302,10 +3452,10 @@ def _pergunta_pela_terceira_vez(entrada: Entrada, textos: list[str]) -> str | No
     for texto in textos:
         for q in _PERGUNTA.findall(texto or ""):
             atual = normalizar_texto(q)
-            if len(atual) < 15 or re.search(r"\b(?:posso gerar|esta tudo (?:certo|correto)|tudo correto)\b", atual):
+            if len(atual) < 15 or _CONFERENCIA_DO_CONTRATO.search(atual):
                 continue
             # a conferência do contrato volta a cada correção do lead (trava própria do contrato)
-            if sum(1 for f in feitas if difflib.SequenceMatcher(None, atual, f).ratio() > 0.85) >= 2:
+            if sum(1 for f in feitas if _mesmo_assunto_da_pergunta(atual, f)) >= 2:
                 return q.strip()
     return None
 
@@ -4660,7 +4810,32 @@ def _guardas_de_midia(entrada: Entrada, mensagens: list[dict[str, Any]], permiti
     if _ultima_e_midia(entrada) and any(_AVALIOU_DOCUMENTO.search(normalizar(str(m.get("texto") or "")))
                                         for m in mensagens if m["tipo"] == "texto"):
         guardas.append(_Guarda("avaliou_documento", ORIENTACAO_DOCUMENTO))
+    if _recebeu_sem_arquivo(entrada, [str(m.get("texto") or "") for m in mensagens if m["tipo"] == "texto"]):
+        guardas.append(_Guarda("recebeu_sem_arquivo", ORIENTACAO_RECEBEU_SEM_ARQUIVO))
     return guardas
+
+
+# Piloto real (29/11, B0392 rodada 19): "Recebi, obrigada!" para quem só disse "tenho os laudos", sem mandar arquivo.
+# Leve: a resposta diz que recebeu e o lote do lead não tem mídia nem documento (marcador "[O lead enviou ...").
+_DIZ_QUE_RECEBEU = re.compile(r"\b(?:recebi|recebemos|chegou aqui|chegaram aqui|"
+                              r"(?:obrigad[oa]|agradeco) (?:por|pelo|pela|pelos|pelas) (?:enviar|mandar|envio|arquivo|"
+                              r"documento|foto|laudo)\w*)\b")
+# "Recebi sua mensagem", "recebi o CPF" (dado digitado na coleta do contrato): não é arquivo.
+_RECEBEU_OUTRA_COISA = re.compile(r"\b(?:recebi|recebemos) (?:a |o |as |os )?(?:sua |seu |suas |seus )?"
+                                  r"(?:mensage\w*|resposta\w*|informac\w*|contato|duvida\w*|pergunta\w*|cpf|rg|nome|"
+                                  r"e ?mail|dados?|endereco|numero|cep|data|telefone|whats\w*|confirmac\w*)\b")
+ORIENTACAO_RECEBEU_SEM_ARQUIVO = "O lead não mandou nenhum arquivo. Não diga que recebeu."
+
+
+def _recebeu_sem_arquivo(entrada: Entrada, textos: list[str]) -> bool:
+    lote = entrada.novas_do_modelo if entrada.novas_do_modelo is not None else entrada.novas
+    if any("[O lead enviou" in str(t or "") for t in lote or []):
+        return False
+    for texto in textos:
+        n = _RECEBEU_OUTRA_COISA.sub(" ", normalizar_texto(texto))
+        if _DIZ_QUE_RECEBEU.search(n):
+            return True
+    return False
 
 
 # BPC P01 / Autismo P02 / AA P24 (conversas reais, 01/2026): a mãe mandava a foto do laudo e a IA dizia "analisei o laudo
