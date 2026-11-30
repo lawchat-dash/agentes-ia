@@ -475,10 +475,17 @@ _CONTROLE_EMOJI = re.compile(r"([\x01-\x1f])([0-9A-Fa-f]{3})(?![0-9A-Fa-f])")
 _CONTROLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff￾￿]")   # controle e surrogate solto
 
 
+# Letra acentuada escapada com 6 dígitos (teste do dono, 30/11, BPC: "á" saiu como "\u0000E1" e o lead recebeu "perguntas
+# rE1pidas", "benefEDcio", "vocEA"): o JSON lê "\u0000" e sobram os 2 dígitos. Nulo + 2 dígitos de U+0080 a U+00FF (as
+# letras acentuadas do português, o "ç", o "º") volta a ser a letra. O nulo nunca vem num texto de verdade.
+_CONTROLE_LETRA = re.compile(r"\x00([89A-Fa-f][0-9A-Fa-f])")
+
+
 def _sem_controle(texto: str) -> str:
     def emoji(m: re.Match) -> str:
         ponto = int(f"{ord(m.group(1)):x}{m.group(2)}", 16)
         return chr(ponto) if 0x1F000 <= ponto <= 0x1FAFF else m.group(2)
+    texto = _CONTROLE_LETRA.sub(lambda m: chr(int(m.group(1), 16)), texto)
     return _CONTROLE.sub("", _CONTROLE_EMOJI.sub(emoji, texto))
 
 

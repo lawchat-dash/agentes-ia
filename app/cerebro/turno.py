@@ -743,6 +743,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas += [""] + conferencias
     if linha_renda := _linha_da_renda_bpc(produto, saida.fatos_depois):
         linhas.append("\n" + linha_renda)
+    if _familia(produto).startswith("bpc") and (resposta_cad := _cadunico_respondido(entrada)):
+        _gravar_controle(saida, MARCA_CADUNICO, resposta_cad)
+        linhas.append(f"\nCadÚnico já respondido pelo lead (\"{resposta_cad}\"): não pergunte de novo.")
     for linha_bpc in (_linha_moradores_fora_do_grupo(entrada, produto, saida.fatos_depois), linha_beneficio,
                       _mais_de_um_beneficiario(entrada, produto, saida, etapa), _parto_proximo(entrada, produto, saida)):
         if linha_bpc:
@@ -1299,6 +1302,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_oi_no_meio(entrada, mensagens, saida.fatos_depois)
     mensagens = _nome_sem_letra_repetida(mensagens, saida.fatos_depois)
     mensagens = _sem_balao_dobrado(mensagens)
+    if etapa in ("sdr", "closer", "periododegraca"):
+        mensagens = _sem_entendi_que_repete(mensagens, saida.fatos_depois, _ultima_resposta_da_ia(entrada.historico))
     if not saida.etapa_depois or saida.etapa_depois == etapa:
         mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
@@ -1761,6 +1766,38 @@ def _nome_sem_letra_repetida(mensagens: list[dict[str, Any]], fatos: dict[str, A
 # desempregada quando o bebê nasceu!" na mesma resposta. O balão quase igual a outro da mesma resposta sai (fica o que
 # pergunta; sem pergunta, fica o primeiro).
 _ABERTURA_DO_BALAO = re.compile(r"^(?:entendi|entao|certo|perfeito|ok|beleza|otimo|ah|olha)(?: que)?\s+")
+
+
+# Teste do dono (30/11, BPC): cada resposta abria com um balão que repetia o que o lead disse ("Entendi, vocês ainda
+# não deram entrada no pedido do BPC para ela.", "Entendi, vocês não têm o CadÚnico atualizado.", "Entendi, são 3
+# pessoas na casa...") ou com "Entendi, Daniela." antes da pergunta. Com pergunta na resposta, o balão de eco sai e o
+# "Entendi[, Nome]." do começo também. "Entendo" (acolhimento) fica.
+_ECO_DE_ENTENDI = re.compile(r"^(?:entendi(?: que)?|obrigad[ao](?: por (?:compartilhar|me contar|explicar))?)\b")
+_ACOLHE_NO_ECO = re.compile(r"\b(?:sinto muito|imagino|poxa|que pena|lamento|deve ser)\b")
+_ENTENDI_SOZINHO = re.compile(r"^\s*(?:Entendi|Obrigad[ao])(?:,\s*[A-ZÀ-Ý][\wÀ-ÿ]*)?[.!]\s+(?=\S)")
+
+
+def _sem_entendi_que_repete(mensagens: list[dict[str, Any]], fatos: dict[str, Any],
+                            anterior: list[str] | None = None) -> list[dict[str, Any]]:
+    """Só quando a resposta anterior da IA também abriu com "Entendi"/"Obrigada" (a repetição é que soa robô; um
+    "Entendi, depende do serviço." de vez em quando fica). Sem a resposta anterior (chamada direta), sempre."""
+    if anterior is not None and not any(_ECO_DE_ENTENDI.match(normalizar_texto(t)) for t in anterior[:1]):
+        return mensagens
+    textos = [i for i, m in enumerate(mensagens) if m.get("tipo") == "texto"]
+    com_pergunta = [i for i in textos if "?" in str(mensagens[i].get("texto") or "")]
+    if not com_pergunta:
+        return mensagens
+    # A única pergunta é a de reserva ("Tem mais alguma coisa...?"): o balão da IA é o que sobrou de conteúdo, fica.
+    reserva = all(TEXTO_SEM_O_BARRADO.split("! ", 1)[-1] in str(mensagens[i].get("texto") or "") for i in com_pergunta)
+    saida = []
+    for i, m in enumerate(mensagens):
+        texto = str(m.get("texto") or "")
+        if i in textos and "?" not in texto and _ECO_DE_ENTENDI.match(normalizar_texto(texto)) and len(texto) <= 160                 and not _ACOLHE_NO_ECO.search(normalizar_texto(texto)) and not reserva:
+            continue
+        if i in textos and (novo := _ENTENDI_SOZINHO.sub("", texto, count=1)) != texto:
+            m = {**m, "texto": novo[:1].upper() + novo[1:]}
+        saida.append(m)
+    return saida if any(m.get("tipo") == "texto" for m in saida) else mensagens
 
 
 def _sem_balao_dobrado(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -3334,6 +3371,11 @@ LINHA_CONTRATO_DE_UM = ("(sistema) Há mais de um beneficiário: gere o contrato
 def _mais_de_um_beneficiario(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> str | None:
     if not _familia(produto).startswith("bpc") or not saida.fatos_depois.get("outros_beneficiarios"):
         return None
+    # Teste do dono (30/11): "nome dele é daniel" + "filho autista" virou outros_beneficiarios = "daniel, autista" e a
+    # equipe foi avisada de duas pessoas. O próprio beneficiário citado de novo não é outra pessoa.
+    outros = normalizar_texto(str(saida.fatos_depois.get("outros_beneficiarios")))
+    if any(nome and re.search(rf"\b{re.escape(nome)}\b", outros) for nome in _primeiros_nomes_de_quem_recebe(saida.fatos_depois)):
+        return None
     if not entrada.fatos.get(MARCA_MAIS_DE_UM):
         _gravar_controle(saida, MARCA_MAIS_DE_UM, True)
         saida.sinais = list(dict.fromkeys([*saida.sinais, "mais_de_um_beneficiario"]))
@@ -4139,6 +4181,7 @@ _PERGUNTA_DO_DADO: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     ("recebe_beneficio", "se recebe algum benefício",
      re.compile(r"\brecebe (?:algum |hoje algum )?(?:beneficio|aposentadoria|pensao)\b")),
     ("pessoas_na_casa", "quantas pessoas moram na casa", re.compile(r"\bquantas pessoas\b")),
+    ("_cadunico_respondido", "o CadÚnico", re.compile(r"\b(?:cadunico|cad unico|cadastro do cras)\b")),
 )
 # Para estas, "não sei" já é resposta: perguntar de novo é laço (Período de Graça da maternidade, revisão de 28/11).
 _NAO_SABE_RESPONDE = {"seguro_desemprego", "dez_anos_contribuicao"}
@@ -4837,6 +4880,28 @@ def _linha_da_busca_de_cep(saida: Saida) -> str | None:
                 "Use só estes dados do endereço.")
     return (f"BUSCA DE CEP (sistema): CEP {cep} não encontrado. Nenhum endereço foi achado pelo sistema: não diga que "
             "buscou nem cite rua, bairro ou cidade que o lead não escreveu; peça ao lead o que faltar.")
+
+
+# Teste do dono (30/11, BPC): "nao temos" ao CadÚnico e, depois do grupo familiar, "você poderia me confirmar se o
+# CadÚnico da família está atualizado?". O CadÚnico é perguntado uma vez: com a resposta do lead no histórico, a marca
+# entra nos fatos e a trava de dado informado barra a pergunta de novo.
+MARCA_CADUNICO = "_cadunico_respondido"
+_FALA_DE_CADUNICO = re.compile(r"\b(?:cadunico|cad unico|cadastro do cras|cadastro unico)\b")
+
+
+def _cadunico_respondido(entrada: Entrada) -> str:
+    """A resposta do lead à pergunta do CadÚnico que a IA já fez ("" se ainda não perguntou ou não respondeu)."""
+    historico = list(entrada.historico or [])
+    for i, mensagem in enumerate(historico):
+        if mensagem.get("autor") == "lead" or "?" not in str(mensagem.get("texto") or ""):
+            continue
+        if not _FALA_DE_CADUNICO.search(normalizar_texto(str(mensagem.get("texto") or ""))):
+            continue
+        depois = [str(m.get("texto") or "") for m in historico[i + 1:] if m.get("autor") == "lead"]
+        resposta = (depois or [str(t) for t in entrada.novas or []] or [""])[0].strip()
+        if resposta:
+            return resposta[:60]
+    return ""
 
 
 def _dados_informados(saida: Saida) -> str:

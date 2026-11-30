@@ -76,3 +76,54 @@ def test_pausa_da_lawchat_religa_pela_etiqueta():
         assert ia_controle.pausa_da_lawchat(motivo)
     for motivo in ("humano_assumiu", None, "", "sinalizado"):
         assert not ia_controle.pausa_da_lawchat(motivo)
+
+
+# ---- teste do dono no BPC (30/11, tarde)
+
+def test_letra_acentuada_escapada_com_seis_digitos_volta():
+    import json
+    from app.modelo import saneado
+    dados = json.loads(r'{"t": "perguntas r\u0000E1pidas, o benef\u0000EDcio, voc\u0000EA, a\u0000E7\u0000E3o \u001F497"}')
+    assert saneado(dados) == {"t": "perguntas rápidas, o benefício, você, ação 💗"}
+
+
+def test_cadunico_respondido_nao_volta():
+    historico = [{"autor": "você", "texto": "Você já sabe se a família tem o CadÚnico atualizado, que é o cadastro do CRAS?"},
+                 {"autor": "lead", "texto": "nao temos"}]
+    entrada = SimpleNamespace(historico=historico, novas=["somos 3"])
+    assert turno._cadunico_respondido(entrada) == "nao temos"
+    assert turno._pergunta_de_dado_informado(["Você poderia me confirmar se o CadÚnico da família está atualizado?"],
+                                             {turno.MARCA_CADUNICO: "nao temos"})
+    assert turno._cadunico_respondido(SimpleNamespace(historico=[], novas=["oi"])) == ""
+
+
+def test_entendi_que_repete_sai_e_entendo_fica():
+    def textos(*t):
+        return [{"tipo": "texto", "texto": x} for x in t]
+    assert [m["texto"] for m in turno._sem_entendi_que_repete(
+        textos("Entendi, vocês não têm o CadÚnico atualizado.", "A família tem alguma renda por mês?"), {})] == \
+        ["A família tem alguma renda por mês?"]
+    assert turno._sem_entendi_que_repete(textos("Entendi, Daniela. Agora, quanto entra por mês?"), {})[0]["texto"] == \
+        "Agora, quanto entra por mês?"
+    acolhe = textos("Entendo, deve ser um desafio cuidar dele.", "Como ele está na escola?")
+    assert turno._sem_entendi_que_repete(acolhe, {}) == acolhe
+    assert turno._sem_entendi_que_repete(textos("Entendi, Ana."), {}) == textos("Entendi, Ana.")
+
+
+def test_o_proprio_beneficiario_nao_e_outro_beneficiario():
+    produto = SimpleNamespace(beneficio="bpc", familia="bpc", config={}, slug="bpc-loas-autismo-v2")
+    saida = SimpleNamespace(fatos_depois={"outros_beneficiarios": "daniel, autista", "beneficiario_nome": "Daniel"},
+                            sinais=[], eventos=[], fatos_novos=[])
+    entrada = SimpleNamespace(fatos={})
+    if turno._familia(produto).startswith("bpc"):
+        assert turno._mais_de_um_beneficiario(entrada, produto, saida, "sdr") is None and not saida.eventos
+
+
+def test_obrigada_a_cada_resposta_sai():
+    def textos(*t):
+        return [{"tipo": "texto", "texto": x} for x in t]
+    assert turno._sem_entendi_que_repete(
+        textos("Obrigada, Ana. E quanto vocês gastam por mês com o tratamento do Daniel?"), {})[0]["texto"] == \
+        "E quanto vocês gastam por mês com o tratamento do Daniel?"
+    assert [m["texto"] for m in turno._sem_entendi_que_repete(
+        textos("Obrigada por compartilhar, Ana.", "Quanto ele recebe por mês?"), {})] == ["Quanto ele recebe por mês?"]

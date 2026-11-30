@@ -188,7 +188,8 @@ async def test_b2_pediu_humano_leva_a_ficha_na_nota_e_no_evento():
     nota = next(n for n in notas(repo) if n.startswith("🙋 O lead pediu para falar com uma pessoa"))
     assert "📋 Ficha do caso: o lead pediu para falar com uma pessoa" in nota
     assert "Etapa: SDR" in nota and "Aposentado: não" in nota
-    assert "Última pergunta da IA: Entendi! Você tem advogado cuidando deste caso?" in nota
+    # 30/11: o "Entendi!" repetido no começo da pergunta sai (_sem_entendi_que_repete)
+    assert "Última pergunta da IA: Você tem advogado cuidando deste caso?" in nota
     assert "Falta descobrir:" in nota and "Advogado no caso" in nota
     evento = next(e for e in repo.eventos if e["tipo"] == "pediu_humano")
     assert evento["detalhe"]["ficha"].startswith("📋 Ficha do caso")
