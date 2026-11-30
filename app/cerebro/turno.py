@@ -433,6 +433,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                                      "Sinal deficiencia_auditiva não confirmado: quem não ouve é o beneficiário, não o "
                                      "lead.", sinal="deficiencia_auditiva"))
     if catalogo:
+        _nome_de_quem_recebe(entrada, produto, extracao, saida)
         _dados_da_crianca_pela_pergunta(entrada, produto, extracao, saida)
     saida.fatos_novos = [asdict(f) for f in extracao.fatos]
     saida.fatos_rejeitados = extracao.rejeitados
@@ -716,7 +717,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     linhas += [f"{m['autor']}: {m['texto']}" for m in entrada.historico[-60:]] or ["(nenhuma)"]
     linhas += ["", contexto.linha_de_hoje(agora)]
     # Trechos da base (FAQ e objeções indexadas) também guardam o marcador: vira a mídia de hoje ou sai.
-    if bloco_base := _texto_da_base(entrada, base_conhecimento.bloco(await _esperar_base(entrada))):
+    busca_base = await _esperar_base(entrada)
+    _sem_objecao_de_golpe(busca_base, entrada, saida)
+    if bloco_base := _texto_da_base(entrada, base_conhecimento.bloco(busca_base)):
         linhas.append("\n" + bloco_base)
     # Mídias que este turno pode mandar: só as do roteiro (sistema do papel, regras, objeções, base, boas-vindas) e de
     # config.midias. As URLs que vieram dos marcadores já estão nesses textos.
@@ -922,9 +925,13 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if sem_fonte := base_conhecimento.guarda_de_fonte(entrada, textos, sistema, "\n".join(linhas), etapa=etapa):
             guardas.append(_Guarda("fato_sem_fonte", sem_fonte))    # valor/prazo fora de toda fonte: refaz uma vez (leve)
         guardas += _guardas_de_midia(entrada, mensagens, permitidas, ja_enviadas)
-        if not destino and (faltando := _midia_do_roteiro_faltando(entrada, produto, mensagens, permitidas, ja_enviadas,
-                                                                   bool(primeira), bool(do_lead.get("outro_produto")))):
+        if not destino and (faltando := _midia_do_roteiro_faltando(
+                entrada, produto, mensagens, permitidas, ja_enviadas, bool(primeira),
+                bool(do_lead.get("outro_produto")) or _turno_de_outro_beneficio(entrada, produto, saida),
+                etapa=etapa, fatos=saida.fatos_depois)):
             guardas.append(_Guarda("midia_do_roteiro_faltando", faltando))     # leve: refaz uma vez
+        if sem_honorarios := _closer_sem_honorarios(entrada, produto, etapa, destino, mensagens, permitidas):
+            guardas.append(_Guarda("honorarios_antes_de_contratos", sem_honorarios))   # na insistência, fica no Closer
         # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
         if not do_lead.get("outro_produto") and _sem_pergunta_no_fim(
                 mensagens, etapa, destino, str(resposta.get("ferramenta") or ""), saida.fatos_depois, entrada.novas):
@@ -950,6 +957,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "Pela conta do sistema, a renda por pessoa da casa está na faixa que qualifica. Não mande "
                                    "para a equipe nem desqualifique por renda ou gastos: siga o roteiro (advogado e, sem "
                                    "advogado, passe para o Closer). Deixe notificacao vazia."))
+        textos_ditos = [m["texto"] for m in mensagens if m["tipo"] == "texto"]
+        if renda_fora := _renda_nao_desqualifica(entrada, produto, saida, destino, textos_ditos):
+            guardas.append(_Guarda("renda_nao_desqualifica", renda_fora))      # leve: na insistência não desqualifica
+        if trocado := _motivo_trocado(produto, saida, tentativas, destino, textos_ditos):
+            guardas.append(_Guarda("motivo_trocado", trocado))                  # só na 2ª: não desqualifica
         if etapa != "periododegraca" and (sem_motivo := _desqualificacao_sem_motivo(entrada, produto, saida, destino)):
             # No Período de Graça quem decide é a conta das datas (linhas do sistema), não um fato de desqualificar.
             guardas.append(_Guarda("desqualificacao_sem_motivo", sem_motivo))
@@ -1128,7 +1140,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _com_midia_da_1a_tentativa(saida, mensagens, escolhida, tentativas, permitidas, ja_enviadas, etapa)
     persistentes = {g.codigo for g in escolhida.guardas}
     if destino == "desqualificado" and etapa != "desqualificado" and not _gestante_sem_motivo(produto, saida.fatos_depois) \
-            and ("promessa_de_analise" in persistentes or ("desqualificacao_sem_motivo" in persistentes and any(
+            and ("promessa_de_analise" in persistentes or persistentes & {"renda_nao_desqualifica", "motivo_trocado"}
+                 or ("desqualificacao_sem_motivo" in persistentes and any(
                 _PASSA_PARA_A_EQUIPE.search(normalizar_texto(m["texto"])) for m in mensagens if m["tipo"] == "texto"))):
         # Bateria real (B0384 r2, B0607 r8): a IA insistiu em desqualificar sem motivo do roteiro (ou prometendo uma
         # análise). A 2ª insistência não vale: uma pessoa da equipe olha o caso (ou, sem essa notificação, fica na etapa).
@@ -1137,11 +1150,24 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                     "notificacao": "analise_humana" if "analise_humana" in notificacoes else resposta.get("notificacao")}
         if "analise_humana" in notificacoes:
             mensagens = _texto_da_analise(entrada, mensagens)
+        elif persistentes & {"renda_nao_desqualifica", "motivo_trocado"}:
+            mensagens = [m for m in mensagens if m["tipo"] != "texto" or not _NEGATIVA_OU_MOTIVO.search(
+                normalizar_texto(m["texto"]))] or [{"tipo": "texto", "texto": TEXTO_SEM_O_BARRADO}]
         saida.eventos.append(_evento("desqualificacao_recusada", "aviso", "lawchat",
                                      "A IA insistiu em desqualificar sem um motivo do roteiro; o lead não foi "
                                      "desqualificado" + (" e a equipe vai olhar o caso." if "analise_humana" in notificacoes
                                                          else "."), etapa=etapa,
-                                     travas=sorted(persistentes & {"desqualificacao_sem_motivo", "promessa_de_analise"})))
+                                     travas=sorted(persistentes & {"desqualificacao_sem_motivo", "promessa_de_analise",
+                                                                   "renda_nao_desqualifica", "motivo_trocado"})))
+    if destino == "contratos" and "honorarios_antes_de_contratos" in persistentes:
+        # Reteste real (B2020 r16-r17): a IA insistiu em passar para Contratos sem apresentar os honorários. A passagem
+        # não sai: o motor apresenta os honorários (o áudio do roteiro ou o card) e pergunta se pode seguir.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = _texto_dos_honorarios(entrada, permitidas)
+        saida.eventos.append(_evento("contratos_sem_honorarios", "aviso", "lawchat",
+                                     "A IA quis passar para Contratos sem apresentar os honorários; a passagem não foi "
+                                     "feita e os honorários foram apresentados.", etapa=etapa))
     if destino == "periododegraca" and _gestante_sem_motivo(produto, saida.fatos_depois):
         # Salário-Maternidade (C0450 r9): gestante nunca vai ao Período de Graça. A IA insistiu: fica na etapa.
         destino = ""
@@ -1269,6 +1295,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     base_conhecimento.registrar(saida, entrada, resposta.get("base"), etapa)
 
     mensagens = _so_o_primeiro_nome(mensagens, saida.fatos_depois)
+    mensagens = _sem_vocativo_de_quem_recebe(mensagens, saida.fatos_depois)
     if not saida.etapa_depois or saida.etapa_depois == etapa:
         mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
@@ -1361,7 +1388,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         destino = _segurar_transferencia(entrada, saida, destino, mensagens, papeis, etapa)
     adiada = str(entrada.fatos.get(MARCA_ADIADA) or "")
     if (not destino and adiada and adiada in destinos and adiada != "desqualificado"
-            and _e_um_sim(normalizar_texto(" ".join(entrada.novas)))):
+            and _e_um_sim(normalizar_texto(" ".join(entrada.novas)))
+            and not _closer_sem_honorarios(entrada, produto, etapa, adiada, mensagens, permitidas)):
         # A troca ficou esperando o "sim" do lead e ele disse sim, mas a IA não repetiu o destino (lote 2 do teste real,
         # 28/11: a troca sumia e a conversa ficava parada). O motor faz a passagem que ficou combinada.
         destino = adiada
@@ -1374,6 +1402,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     saida.etapa_depois = destino or etapa
     saida.motivo = f"transferencia:{destino}" if destino else "catalogo"
     ferramenta = resposta.get("ferramenta") or ""
+    if ferramenta == "buscar_cep" and not any(re.search(r"\b\d{5}\s*-?\s*\d{3}\b", str(t)) for t in entrada.novas):
+        # Reteste real (B0679 r27): buscar_cep com a data de nascimento ("13/07/2020"). Só com um CEP na mensagem.
+        ferramenta = ""
+        saida.eventos.append(_evento("buscar_cep_sem_cep", "info", "lawchat",
+                                     "A IA pediu a busca de CEP sem CEP na mensagem do lead; a busca não foi feita.",
+                                     etapa=etapa))
     if not ferramenta and "zapsign" in acoes and not destino and _resumo_aceito(entrada, saida):
         # Lote 1 do teste real (28/11): "tudo bem", "ok", "está certo sim" ao resumo e a IA mostrava o resumo de novo
         # (3 de 15 conversas do Auxílio não fecharam por isso). Resumo mostrado + sim + dados certos = gera o contrato.
@@ -1573,13 +1607,23 @@ def _para_na_pergunta_de_permissao(saida: Saida, mensagens: list[dict[str, Any]]
 _LINHA_DE_NOME = re.compile(r"(?i)\bnome(?: completo)?(?: d[oa] [\w()]+)?\s*:")
 
 
+def _primeiros_nomes_de_quem_recebe(fatos: dict[str, Any]) -> set[str]:
+    """Primeiros nomes (normalizados) de quem vai receber, quando não é quem conversa (o filho, a filha)."""
+    return {normalizar_texto(str(fatos.get(c) or "")).split()[0] for c in ("beneficiario_nome", "nome_menor")
+            if normalizar_texto(str(fatos.get(c) or ""))}
+
+
 def _primeiro_nome(fatos: dict[str, Any]) -> str:
     """Primeiro nome de quem conversa (nome, ou o nome completo do contrato), com a primeira letra maiúscula. O nome que
-    só veio na transcrição de um áudio (MARCA_NOME_DO_AUDIO) não vale até aparecer escrito (AA P34)."""
+    só veio na transcrição de um áudio (MARCA_NOME_DO_AUDIO) não vale até aparecer escrito (AA P34). O nome de quem vai
+    receber (o filho) nunca é o vocativo (reteste real B0679 e B0607: a mãe era chamada pelo nome do filho)."""
+    do_beneficiario = _primeiros_nomes_de_quem_recebe(fatos)
     for chave in ("nome", "nome_completo"):
         if chave == "nome" and fatos.get(MARCA_NOME_DO_AUDIO) and str(fatos.get(MARCA_NOME_DO_AUDIO)) == str(fatos.get("nome")):
             continue
         partes = str(fatos.get(chave) or "").split()
+        if partes and normalizar_texto(partes[0]) in do_beneficiario:
+            continue
         if partes and partes[0].isalpha() and len(partes[0]) >= 2:
             return partes[0][:1].upper() + partes[0][1:].lower() if partes[0].isupper() or partes[0].islower() else partes[0]
     return ""
@@ -1604,6 +1648,59 @@ def _so_o_primeiro_nome(mensagens: list[dict[str, Any]], fatos: dict[str, Any]) 
         linhas = [linha if _LINHA_DE_NOME.search(linha) else padrao.sub(primeiro, linha)
                   for linha in str(m["texto"]).split("\n")]
         saida.append({**m, "texto": "\n".join(linhas)})
+    return saida
+
+
+# Pergunta da IA pelo nome de quem vai receber (o filho, a filha), não de quem conversa. Sobre o texto normalizado.
+_PERGUNTA_DO_NOME_DE_OUTRO = re.compile(
+    r"\bnome (?:completo )?(?:dele|dela|do seu filho|da sua filha|do seu neto|da sua neta|do menino|da menina|"
+    r"do bebe|da crianca|do seu esposo|da sua esposa|do seu marido|de quem vai receber|do beneficiario|"
+    r"da beneficiaria)\b|\bcomo (?:ele|ela|o seu filho|a sua filha|a crianca) se chama\b")
+
+
+def _nome_de_quem_recebe(entrada: Entrada, produto: Any, extracao: Any, saida: Saida) -> None:
+    """Resposta a "qual o nome dele?" é o nome de quem vai receber (beneficiario_nome), nunca o nome do lead. Reteste
+    real (B0679 r2): "E qual o nome dele?" + "Sebastião Ribeiro Lima" foi para o nome do lead e a IA chamou o pai de
+    Sebastião a conversa inteira. Fora do contrato (lá, os campos do contrato decidem)."""
+    from app.cerebro import resposta_curta
+
+    if not _familia(produto).startswith("bpc"):
+        return
+    pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico))
+    if not _PERGUNTA_DO_NOME_DE_OUTRO.search(pergunta):
+        return
+    chaves = ("nome",) if getattr(produto, "coleta_contrato", False) else ("nome", "nome_completo")
+    for fato in extracao.fatos:
+        if fato.chave in chaves and not any(f.chave == "beneficiario_nome" for f in extracao.fatos):
+            saida.eventos.append(_evento("nome_de_quem_recebe", "info", "lawchat",
+                                         f"{fato.chave} → beneficiario_nome: a pergunta era o nome de quem vai receber.",
+                                         pergunta=pergunta[-160:]))
+            fato.chave = "beneficiario_nome"
+
+
+def _sem_vocativo_de_quem_recebe(mensagens: list[dict[str, Any]], fatos: dict[str, Any]) -> list[dict[str, Any]]:
+    """O lead chamado pelo nome do filho ("Sinto muito pela negativa, Sebastião.", "Sebastião, agora me passa..."): o
+    vocativo vira o nome que o lead deu de si (ou sai). O nome do filho no meio da frase ("o CPF do Sebastião") fica."""
+    proprio = _primeiro_nome(fatos)
+    alvos = {str(fatos.get(c) or "").split()[0] for c in ("beneficiario_nome", "nome_menor")
+             if str(fatos.get(c) or "").split()}
+    alvos = {a for a in alvos if len(a) >= 3 and normalizar_texto(a) != normalizar_texto(proprio)}
+    if not alvos:
+        return mensagens
+    nomes = "|".join(re.escape(a) for a in sorted(alvos, key=len, reverse=True))
+    no_comeco = re.compile(rf"^(\s*)(?:{nomes})\s*,\s*", re.I)
+    no_fim = re.compile(rf",\s*(?:{nomes})(?=\s*[.!?,]|\s*$)", re.I)
+    saida = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") != "texto" or re.search(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}", texto):
+            saida.append(m)
+            continue
+        novo = no_comeco.sub(lambda a: a.group(1) + (f"{proprio}, " if proprio else ""), texto)
+        novo = no_fim.sub(f", {proprio}" if proprio else "", novo)
+        if not proprio and novo != texto and novo[:1].islower():
+            novo = novo[:1].upper() + novo[1:]
+        saida.append(m if novo == texto else {**m, "texto": novo})
     return saida
 
 
@@ -2097,6 +2194,14 @@ def _avisar_assunto_trabalhista(entrada: Entrada, saida: Saida, etapa: str) -> N
 MARCA_AVISO_OUTRO_BENEFICIO = "_aviso_outro_beneficio"
 
 
+def _turno_de_outro_beneficio(entrada: Entrada, produto: Any, saida: Saida) -> bool:
+    """O turno traz outro benefício: o sinal outro_beneficio (extrator ou texto do lead), a marca do aviso ou o pedido
+    escrito pelo lead. A mídia do roteiro deste produto (vídeo inicial) não é cobrada (B0384 R1)."""
+    return bool("outro_beneficio" in (saida.sinais or [])
+                or (saida.fatos_depois.get(MARCA_AVISO_OUTRO_BENEFICIO) and not entrada.fatos.get(MARCA_AVISO_OUTRO_BENEFICIO))
+                or _pede_outro_beneficio(entrada.novas, _familia(produto)))
+
+
 def _avisar_outro_beneficio_pelo_texto(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> None:
     if (entrada.fatos.get(MARCA_AVISO_OUTRO_BENEFICIO) or "outro_beneficio" in saida.sinais
             or "outro_beneficio" not in produto.sinais_do_papel(etapa)
@@ -2232,7 +2337,9 @@ def _sem_frase_repetida(entrada: Entrada, saida: Saida, mensagens: list[dict[str
 _DESCONFIANCA = re.compile(
     r"\b(?:golpe\w*|golpista\w*|fraude\w*|picaret\w*|falso|falsa|fake|desconfi\w*|nao confio|confiavel|confiaveis|"
     r"e verdade (?:isso|mesmo|tudo|o que)|sera que e verdade|isso e real|existe mesmo|voces existem|como (?:eu )?(?:sei|vou saber) que|"
-    r"(?:sao|e) advogad\w* mesmo|tem oab|qual (?:e )?(?:a )?oab|numero da oab|cnpj|onde fica\w*|onde (?:e|sao) "
+    r"(?:sao|e) advogad\w* mesmo|tem oab|qual (?:e )?(?:a )?oab|numero da oab|"
+    # "Trabalho numa loja virtual sem CNPJ" (reteste real C0458 R5) não é desconfiança: só o pedido do CNPJ.
+    r"(?:qual|tem|tem o|qual e o|qual o|me passa o|manda o|numero do) cnpj|cnpj d[eoa]s? (?:escritorio|voces)|onde fica\w*|onde (?:e|sao) "
     r"(?:o escritorio|voces)|endereco do escritorio|qual (?:e )?o endereco|de onde (?:e|sao) voces|quem (?:sao|e) voces|"
     r"medo de cair|ja cai em|me enganar|enganad\w*|"
     # Replay das conversas reais (29/11): "isso é verdade, não é um truque?", "de onde vocês são", "posso confiar?",
@@ -2638,6 +2745,11 @@ LINHA_REGIME_NAO_SABE = (
 MARCA_SEM_RESPOSTA = "_campos_sem_resposta"
 # Campos que não são obrigatórios no contrato: "não tenho"/"não sei" vale como resposta (rótulo para a linha do sistema).
 _CAMPOS_OPCIONAIS = {
+    # Do titular adulto (B0749, B2020): "não sei a naturalidade/filiação" fica pendente na 1ª vez (antes da data de
+    # nascimento: "cidade onde nasceu" é a naturalidade).
+    "naturalidade": (re.compile(r"\bnaturalidade\b|\bcidade (?:onde|em que) (?:\w+ )?nasceu\b"), "naturalidade"),
+    "filiacao": (re.compile(r"\bfiliacao\b|\bnome (?:completo )?d[oa] (?:pai|mae)\b"), "filiação"),
+    "nacionalidade": (re.compile(r"\bnacionalidade\b"), "nacionalidade"),
     "email": (re.compile(r"\be ?mail\b"), "e-mail"),
     "rg": (re.compile(r"\b(?:rg|identidade)\b"), "RG"),
     "data_nascimento": (re.compile(r"\b(?:nascimento|nasceu)\b"), "data de nascimento"),
@@ -2665,6 +2777,29 @@ def _campo_sem_resposta_agora(entrada: Entrada) -> str | None:
 def _sem_email_agora(entrada: Entrada) -> bool:
     """Compatível com os testes de 28/11: a última pergunta pediu o e-mail e o lead disse que não tem."""
     return _campo_sem_resposta_agora(entrada) == "email"
+
+
+_TRECHO_DE_GOLPE = re.compile(r"\b(?:golpe\w*|enganad\w*|desconfi\w*|confiavel|confianca|fraude\w*|e seguro)\b")
+
+
+def _sem_objecao_de_golpe(busca: Any, entrada: Entrada, saida: Saida) -> None:
+    """A busca vetorial trouxe a objeção de golpe sem o lead desconfiar (reteste real C0458 R5: "loja virtual sem CNPJ"
+    puxou "Tenho medo de golpe: já me mostraram CNPJ" e a IA respondeu "Entendo o seu receio..."). Sem desconfiança
+    dita, o trecho de golpe/confiança sai da busca deste turno (antes de numerar os trechos)."""
+    trechos = list(getattr(busca, "trechos", None) or [])
+    if not trechos or _lead_desconfia(entrada.novas):
+        return
+    ficam = [t for t in trechos if not _TRECHO_DE_GOLPE.search(normalizar_texto(
+        f"{getattr(t, 'titulo', '') or ''} {getattr(t, 'documento', '') or ''}"))]
+    if len(ficam) == len(trechos):
+        return
+    try:
+        busca.trechos = ficam
+    except (AttributeError, TypeError):
+        return
+    saida.eventos.append(_evento("objecao_de_golpe_fora", "info", "lawchat",
+                                 "A busca trouxe a objeção de golpe sem o lead desconfiar; o trecho não foi usado.",
+                                 tirados=len(trechos) - len(ficam)))
 
 
 def _lead_desconfia(novas: list[str]) -> bool:
@@ -3766,6 +3901,78 @@ def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, de
             "se ele disse um motivo, confirme uma vez com uma pergunta curta sobre ESSE ponto e não desqualifique ainda; "
             "se o \"sim\" ou \"não\" dele respondia outra pergunta, ou o motivo é de antes ou de outro assunto (advogado "
             "antigo, outro benefício), siga a qualificação normalmente, sem transferir_para.")
+
+
+# Reteste real (B2184 r29): R$ 1.810 para 3 pessoas (R$ 603 por pessoa) desqualificado "por renda acima do limite".
+# Motivo de desqualificar dito no texto (normalizado), para conferir contra os fatos.
+_MOTIVO_RENDA = re.compile(r"\brenda\b.{0,60}\b(?:acima|ultrapass\w*|passa d\w*|maior|alta|excede\w*|supera\w*|"
+                           r"fora d\w*)\b|\b(?:acima|ultrapass\w*|passa|excede\w*|supera\w*) (?:d[oa] )?(?:limite|teto)\b"
+                           r".{0,40}\brenda\b|\blimite de renda\b")
+_MOTIVOS_DO_TEXTO = (
+    ("renda", _MOTIVO_RENDA),
+    ("advogado", re.compile(r"(?<!nao )\b(?:tem|possui|ja tem|esta com) (?:um |outro |o )?a[dv]?[ei]?vogad\w*|"
+                            r"\boutro a[dv]?[ei]?vogad\w*|\bseu a[dv]?[ei]?vogad\w*|\bacompanhad\w* por (?:um |outro )?adv")),
+    ("beneficio", re.compile(r"\bja recebe\b|\brecebe (?:o |um |uma )?(?:bpc|loas|beneficio|aposentadoria|pensao)\b")),
+    ("aposentado", re.compile(r"\b(?:e|esta) aposentad\w*")),
+)
+ORIENTACAO_RENDA_DENTRO = ("Pela conta do sistema, a renda por pessoa da casa é R$ {valor} ({renda} / {pessoas} pessoas): "
+                           "está dentro do limite do BPC. Não desqualifique por renda: siga o roteiro (advogado e, sem "
+                           "advogado, a passagem para o Closer). Deixe transferir_para vazio.")
+ORIENTACAO_RENDA_SEM_CONTA = ("O sistema ainda não tem a renda total da casa e o número de pessoas do grupo: não "
+                              "desqualifique por renda. Pergunte o que falta e siga o roteiro. Deixe transferir_para vazio.")
+ORIENTACAO_MOTIVO_TROCADO = ("A desqualificação anterior foi barrada e você trocou de motivo sem um fato que o sustente. "
+                             "Não desqualifique: siga a qualificação com a próxima pergunta do roteiro.")
+
+
+def _motivos_no_texto(textos: list[str]) -> set[str]:
+    texto = normalizar_texto(" ".join(textos))
+    return {nome for nome, padrao in _MOTIVOS_DO_TEXTO if padrao.search(texto)}
+
+
+def _gastos_perguntados(entrada: Entrada, fatos: dict[str, Any]) -> bool:
+    if fatos.get("gastos_condicao_reais") not in (None, ""):
+        return True
+    return any(re.search(r"\bgast\w*|\bdespesa\w*", normalizar_texto(str(m.get("texto") or "")))
+               for m in entrada.historico if m.get("autor") == "você")
+
+
+def _renda_nao_desqualifica(entrada: Entrada, produto: Any, saida: Saida, destino: str, textos: list[str]) -> str | None:
+    """Desqualificar por renda sem a conta: renda por pessoa até R$ 810,50 (ou até R$ 1.000 sem os gastos perguntados)
+    não desqualifica; sem renda e pessoas nos fatos, não há conta para desqualificar. Leve: refaz uma vez."""
+    if destino != "desqualificado" or not _familia(produto).startswith("bpc") or "renda" not in _motivos_no_texto(textos):
+        return None
+    fatos = saida.fatos_depois
+    por_pessoa = _renda_por_pessoa_bpc(produto, fatos)
+    if por_pessoa is None:
+        return ORIENTACAO_RENDA_SEM_CONTA
+    if por_pessoa <= BPC_FAIXA_QUALIFICA or (por_pessoa <= BPC_FAIXA_GASTOS and not _gastos_perguntados(entrada, fatos)):
+        valor = f"{por_pessoa:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        return ORIENTACAO_RENDA_DENTRO.format(valor=valor, renda=fatos.get("renda_total_reais"),
+                                              pessoas=fatos.get("pessoas_na_casa"))
+    return None
+
+
+def _motivo_trocado(produto: Any, saida: Saida, tentativas: list["_Tentativa"], destino: str,
+                    textos: list[str]) -> str | None:
+    """A 1ª desqualificação foi barrada e a 2ª troca de motivo sem fato que o sustente (B2184 r29: barrada por advogado,
+    a 2ª inventou a renda acima do limite)."""
+    from app.cerebro import catalogo
+
+    if destino != "desqualificado" or not tentativas or tentativas[-1].destino != "desqualificado":
+        return None
+    antes, agora = _motivos_no_texto([m["texto"] for m in tentativas[-1].mensagens if m["tipo"] == "texto"]), \
+        _motivos_no_texto(textos)
+    novos = agora - antes
+    if not novos:
+        return None
+    fatos = saida.fatos_depois
+    config = getattr(produto, "config", {}) or {}
+    motivo = (catalogo.motivo_de_desqualificar(config, fatos) or ("",))[0]
+    sustenta = {"advogado": str(fatos.get("tem_advogado_no_caso") or "") == "sim",
+                "beneficio": motivo == "recebe_beneficio",
+                "aposentado": motivo == "aposentado" or str(fatos.get("aposentado") or "") == "sim",
+                "renda": _faixa_da_renda_bpc(produto, fatos) in ("acima", "gastos")}
+    return None if all(sustenta.get(m, True) for m in novos) else ORIENTACAO_MOTIVO_TROCADO
 
 
 def _correcao_do_contrato_respondida(entrada: Entrada, saida: Saida) -> bool:
@@ -5582,7 +5789,9 @@ _PALAVRAS_DO_SIM = {"sim", "s", "isso", "mesmo", "exato", "exatamente", "correto
                     "obrigada", "e", "ai", "os", "dados", "todos", "sao", "esses", "estes", "favor", "por", "agora",
                     "entao", "ja", "pronto", "manda", "gera", "bora", "vamos", "ss", "sss", "simm", "obg", "tudinho",
                     "contrato", "o", "certinho", "bem", "claro", "uhum", "aham", "com", "certeza", "eu", "so", "isso",
-                    "sim,", "tranquilo", "show", "top", "certissimo", "corretissimo"}
+                    "sim,", "tranquilo", "show", "top", "certissimo", "corretissimo",
+                    # Vocativo junto do sim (reteste real B0607 r38: "Sim doutora pode gerar" não valia como sim).
+                    "doutora", "doutor", "dra", "dr", "moca", "senhora", "senhor", "querida", "amiga"}
 _SIM_FORTE = {"sim", "s", "isso", "exato", "exatamente", "correto", "corretos", "certo", "certos", "certinho", "confirmo",
               "confirmado", "confirmados", "pode", "ok", "okay", "perfeito", "positivo", "ss", "sss", "simm", "gera",
               "manda", "claro", "uhum", "aham", "beleza", "blz", "tranquilo", "show", "certissimo", "corretissimo", "bem"}
@@ -5612,10 +5821,10 @@ def _parece_resumo(textos: list[str], dados: dict[str, str]) -> bool:
     tudo = normalizar(" ".join(textos))
     digitos = _so_digitos(" ".join(textos))
     achados = 0
-    for campo in ("nome", "endereco", "cidade", "bairro"):
+    for campo in ("nome", "nomecompletomenor", "endereco", "cidade", "bairro"):
         if dados.get(campo) and normalizar(dados[campo]) in tudo:
             achados += 1
-    for campo in ("cpf", "cep"):
+    for campo in ("cpf", "cpfdomenor", "cep"):
         if dados.get(campo) and _so_digitos(dados[campo]) in digitos:
             achados += 1
     return achados >= 2
@@ -5680,9 +5889,12 @@ def _trecho_do_pedido(pergunta: str) -> str:
 
 
 def _dono_pelo_nome(trecho: str, fatos: dict[str, Any]) -> str:
-    """'crianca' ou 'assina' pelo primeiro nome (já gravado) que aparece antes no pedido; '' se nenhum aparece."""
+    """'crianca' ou 'assina' pelo primeiro nome (já gravado) que aparece antes no pedido; '' se nenhum aparece. O
+    vocativo do começo ("Cláudia, qual o CPF do Sebastião?") é com quem se fala, não de quem é o dado."""
+    trecho = re.sub(r"^\s*[A-Za-zÀ-ÿ]+\s*,\s*", "", trecho)
     achados = []
-    for chave, dono in (("nome_menor", "crianca"), ("nome_completo", "assina")):
+    da_crianca = "nome_menor" if fatos.get("nome_menor") else "beneficiario_nome"
+    for chave, dono in ((da_crianca, "crianca"), ("nome_completo", "assina")):
         primeiro = (str(fatos.get(chave) or "").split() or [""])[0]
         if len(primeiro) >= 3:
             achado = re.search(rf"\b{re.escape(primeiro)}\b", trecho, re.I)
@@ -5698,11 +5910,15 @@ def _dados_da_crianca_pela_pergunta(entrada: Entrada, produto: Any, extracao: An
 
     from app.contrato.dados import idade_do_titular
 
-    if catalogo.familia_do_produto(getattr(produto, "config", {})) != "bpc_infantil":
-        return
-    if (idade := idade_do_titular({**entrada.fatos, **{f.chave: f.valor for f in extracao.fatos}})) is not None \
-            and idade >= 18:
+    familia = catalogo.familia_do_produto(getattr(produto, "config", {}))
+    fatos_agora = {**entrada.fatos, **{f.chave: f.valor for f in extracao.fatos}}
+    idade = idade_do_titular(fatos_agora)
+    if idade is not None and idade >= 18:
         return                  # B0749: com 18 anos ou mais a beneficiária é a titular (nada vai para os campos _menor)
+    if familia != "bpc_infantil" and not (familia == "bpc_geral" and _titular_crianca(fatos_agora)):
+        # Reteste real (B0607, BPC geral): a mãe respondeu pelo filho de 11 anos e o nome e o CPF dele ficaram nos
+        # campos de quem assina; a mãe sobrescreveu os dois e o contrato pedia os dados do(a) menor sem parar.
+        return
     pergunta = _ultima_pergunta_da_ia(entrada)
     trecho_da_pergunta = _trecho_do_pedido(pergunta)
     pedido_de_correcao = "preciso confirmar uma informação" in pergunta.lower()
@@ -5716,6 +5932,14 @@ def _dados_da_crianca_pela_pergunta(entrada: Entrada, produto: Any, extracao: An
         # Joana" é de quem assina.
         dono = _dono_pelo_nome(trecho_da_pergunta, entrada.fatos)
         sobre_crianca, sobre_quem_assina = dono == "crianca", dono == "assina"
+    if not sobre_quem_assina and not sobre_crianca and not _SOBRE_QUEM_FALA.search(trecho_da_pergunta):
+        # "Me passa o nome completo dessa pessoa": quem é "essa pessoa" está no resto da resposta (B0607 r17 e r29: "o
+        # contrato fica no nome de quem vai receber o benefício" / "os dados de quem vai assinar como responsável").
+        bloco = " ".join(_ultima_resposta_da_ia(entrada.historico))
+        if re.search(r"respons[aá]vel|quem (?:vai )?assina", bloco, re.I):
+            sobre_quem_assina = True
+        elif re.search(r"quem vai receber|\btitular\b|benefici[aá]ri", bloco, re.I):
+            sobre_crianca = True
     if sobre_quem_assina:
         sobre_crianca = False
     # "seus pais" com "do seu filho" na mesma pergunta é sobre a criança: a criança ganha.
@@ -5754,6 +5978,35 @@ def _dados_da_crianca_pela_pergunta(entrada: Entrada, produto: Any, extracao: An
                                      pergunta=trecho_da_pergunta[-160:]))
         fato.chave = destino
     extracao.fatos = [f for f in extracao.fatos if f.chave != "descartar"]
+    _nome_da_crianca_guardado(entrada, extracao, saida, sobre_quem_assina and not pedido_de_correcao)
+
+
+def _titular_crianca(fatos: dict[str, Any]) -> bool:
+    """Quem vai receber é criança: idade abaixo de 18 ou, sem a idade, o filho de quem conversa (o contrato pergunta a
+    data de nascimento depois; com 18 ou mais, dados_dos_fatos põe os dados dele(a) como titular)."""
+    from app.contrato.dados import idade_do_titular
+
+    idade = idade_do_titular(fatos)
+    if idade is not None:
+        return idade < 18
+    return str(fatos.get("beneficiario_relacao") or "").strip().lower() == "filho"
+
+
+def _nome_da_crianca_guardado(entrada: Entrada, extracao: Any, saida: Saida, sobre_quem_assina: bool) -> None:
+    """O nome de quem assina chegou e o nome gravado antes (sem nome do menor) era o da criança: o nome dela vai para
+    nome_menor em vez de se perder (B0607: "Sebastião" foi gravado como titular e a mãe, Cláudia, sobrescreveu)."""
+    from app.cerebro.extrator import FatoExtraido
+
+    anterior = str(entrada.fatos.get("nome_completo") or "").strip()
+    novo = next((f for f in extracao.fatos if f.chave == "nome_completo"), None)
+    if (not sobre_quem_assina or novo is None or not anterior or entrada.fatos.get("nome_menor")
+            or any(f.chave == "nome_menor" for f in extracao.fatos)
+            or normalizar_texto(str(novo.valor)) == normalizar_texto(anterior)):
+        return
+    extracao.fatos.append(FatoExtraido("nome_menor", anterior, "(nome do titular gravado antes)"))
+    saida.eventos.append(_evento("dado_do_contrato_realocado", "info", "lawchat",
+                                 "nome_completo anterior → nome_menor: chegou o nome de quem assina como responsável.",
+                                 pergunta=""))
 
 
 def _resposta_do_pedido_de_correcao(entrada: Entrada, extracao: Any, pergunta: str) -> None:
@@ -5875,6 +6128,23 @@ def _recortar(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], c
     return ficam, tiradas
 
 
+def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_texto: bool) -> str:
+    """O que retoma a conversa quando o recorte tirou a pergunta: no contrato, o próximo dado que falta (B0607 r25: o
+    "Tem mais alguma coisa sobre o seu caso?" saiu no meio da coleta); fora dele, a pergunta de reserva (sem o
+    "Entendi!" quando sobrou o texto da IA)."""
+    if contrato:
+        from app.contrato import dados as cdados
+
+        _, erros = cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), entrada.fatos_sistema.get("telefone"),
+                                        entrada.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO,
+                                        fatos=saida.fatos_depois)
+        pedidos = [e.pedir for e in erros if e.campo != "telefone"]
+        if pedidos:
+            return f"Agora me passa {pedidos[0]}, por favor?"
+        return "Posso te mostrar o resumo dos dados para você conferir?"
+    return TEXTO_SEM_O_BARRADO.split("! ", 1)[-1] if com_texto else TEXTO_SEM_O_BARRADO
+
+
 def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tentativas: list["_Tentativa"],
                    sistema: str, contrato: bool, produto: Any, etapa: str) -> list[dict[str, Any]]:
     """Trava leve que a última tentativa não resolveu: a parte barrada sai do texto (ver TRAVAS_COM_RECORTE)."""
@@ -5889,7 +6159,19 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
     if not tiradas:
         return escolhida.mensagens
     origem = "recorte"
-    if not any(m.get("tipo") == "texto" for m in mensagens):
+    sem_texto = not any(m.get("tipo") == "texto" for m in mensagens)
+    # Reteste real (B0384 R18, R19): o recorte deixou só "Entendi que você mora sozinho." e a conversa parou. Sem
+    # pergunta nem pedido no que sobrou (fora do encerramento e da passagem), vale o mesmo caminho de quando não sobra
+    # texto: a outra tentativa recortada (se tiver pergunta), o próximo dado do contrato ou a pergunta de reserva.
+    parada = (not sem_texto and not escolhida.destino and etapa not in ETAPAS_SEM_PERGUNTA_NO_FIM
+              and str(escolhida.resposta.get("ferramenta") or "") != "zapsign"
+              and not (mensagens and mensagens[-1].get("tipo") == "midia") and not _resposta_pede_algo(mensagens)
+              and not any(_CONVITE.search(normalizar_texto(str(m.get("texto") or ""))) for m in mensagens)
+              and not _VAI_FAZER_DEPOIS.search(normalizar_texto(" ".join(entrada.novas)))
+              and not _se_despediu(list(entrada.novas))
+              # o lead perguntou e a resposta dele ficou: a resposta é o próximo passo (a dúvida foi respondida)
+              and not any("?" in str(t) for t in entrada.novas))
+    if sem_texto or parada:
         origem = "reserva"
         for outra in tentativas:
             if outra is escolhida or outra.erros or outra.destino != escolhida.destino or any(
@@ -5897,11 +6179,12 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
                 continue                     # a outra só vale se todo o problema dela também sai pelo recorte
             proprias = codigos | ({g.codigo for g in outra.guardas} & set(TRAVAS_COM_RECORTE))
             limpas, _ = _recortar(entrada, saida, outra.mensagens, proprias, sistema, contrato, valores)
-            if any(m.get("tipo") == "texto" for m in limpas):
+            if any(m.get("tipo") == "texto" for m in limpas) and (sem_texto or _resposta_pede_algo(limpas)):
                 mensagens, origem = limpas, "outra_tentativa"
                 break
         if origem == "reserva":
-            mensagens = mensagens + [{"tipo": "texto", "texto": TEXTO_SEM_O_BARRADO}]
+            mensagens = mensagens + [{"tipo": "texto", "texto": _pergunta_de_reserva(entrada, saida, contrato,
+                                                                                    bool(mensagens))}]
     saida.eventos.append(_evento("trava_esgotada_recortada", "info", "lawchat",
                                  "A trava barrou a resposta e a correção não resolveu; a parte barrada não foi enviada"
                                  + {"recorte": ".", "outra_tentativa": " (foi a outra tentativa, sem ela).",
@@ -5934,15 +6217,19 @@ def _urls_do_roteiro(entrada: Entrada, permitidas: set[str], nome: re.Pattern[st
 
 
 def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[dict[str, Any]], permitidas: set[str],
-                               ja_enviadas: set[str], primeira: bool, outro_produto: bool) -> str | None:
+                               ja_enviadas: set[str], primeira: bool, outro_produto: bool, etapa: str = "sdr",
+                               fatos: dict[str, Any] | None = None) -> str | None:
     """Bateria real (Geral, 6 conversas): o SDR do BPC nunca mandou o vídeo inicial, o áudio do laudo nem o do grupo
     familiar, mesmo com o roteiro mandando. Leve (refaz uma vez, nunca pausa), só com a mídia no roteiro deste papel e
     ainda não enviada: 1ª resposta sem o vídeo inicial; o lead respondeu sobre o laudo e o áudio do laudo não foi; a
-    pergunta de quem mora na casa sem o áudio do grupo familiar antes."""
+    pergunta de quem mora na casa sem o áudio do grupo familiar antes. Reteste real: também o Closer (o áudio que
+    explica o benefício e o de honorários, B0749 e B2020) e o A.3 da Maternidade (o vídeo da mudança na lei, C0450 R4).
+    Turno de outro benefício (anúncio de outro produto, sinal outro_beneficio): nada é cobrado (B0384 R1)."""
     from app.cerebro import catalogo
 
-    if not catalogo.e_bpc(_familia(produto)) or outro_produto:
+    if outro_produto:
         return None
+    familia = _familia(produto)
     na_resposta = {catalogo.normalizar_url(str(m.get("url") or "")) for m in mensagens if m.get("tipo") == "midia"}
     textos = normalizar_texto(" ".join(str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"))
 
@@ -5950,6 +6237,17 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
         urls = _urls_do_roteiro(entrada, permitidas, re.compile(nome))
         return [] if not urls or set(urls) & (ja_enviadas | na_resposta) else urls
 
+    if familia == "salario_maternidade":
+        fatos = fatos or {}
+        if (etapa == "sdr" and str(fatos.get("situacao") or "") == "gestante" and _MENSAGEM_2_DO_A3.search(textos)
+                and re.search(r"\ba[dv]?[ei]?vogad", textos) and falta(r"\bmudanca na lei\b")):
+            return ("Antes da Mensagem 2 do A.3 (a guia antes do parto e o advogado), o roteiro manda o vídeo da mudança "
+                    "na lei: mande o link exato, sozinho no balão, e depois a Mensagem 2.")
+        return None
+    if not catalogo.e_bpc(familia):
+        return None
+    if etapa == "closer":
+        return _midia_do_closer_faltando(entrada, falta)
     if primeira and falta(r"\bvideo inicial\b"):
         return ("O roteiro manda o vídeo inicial na abertura: se o lead é lead de verdade e não pediu outro benefício, "
                 "mande o link do vídeo inicial do roteiro (exato, sozinho no balão) antes do texto.")
@@ -5964,6 +6262,97 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
         return ("Antes da pergunta de quem mora na casa, o roteiro manda o áudio do grupo familiar: mande o link exato, "
                 "sozinho no balão, e depois a pergunta.")
     return None
+
+
+_MENSAGEM_2_DO_A3 = re.compile(r"\b(?:antes do parto|uma (?:unica )?guia|guia paga|comecar a contribuir|"
+                               r"contribuir|pagar (?:a|uma) guia)\b")
+_NOME_DA_EXPLICACAO = r"\bexplicando (?:o )?benefici|\bcomo funciona"
+_NOME_DOS_HONORARIOS = r"\bhonorari"
+_PEDE_O_PRECO = re.compile(r"\b(?:quanto (?:voces |vcs |vc |voce )?cobra\w*|honorari\w*|quanto (?:custa|fica)|preco|"
+                           r"cobram)\b")
+
+
+def _midia_do_closer_faltando(entrada: Entrada, falta: Any) -> str | None:
+    """Closer do BPC: o áudio que explica o benefício na 1ª resposta (depois do "sim" à frase de troca, com ou sem
+    dúvida junto) e o áudio de honorários depois do "sim" a "posso explicar os honorários?" (ou quando o lead pergunta
+    o preço). O áudio da explicação só é cobrado enquanto o de honorários não saiu."""
+    pergunta = normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico)))
+    novas = normalizar_texto(" ".join(entrada.novas))
+    honorarios = falta(_NOME_DOS_HONORARIOS)
+    explicacao = falta(_NOME_DA_EXPLICACAO)
+    tem_honorarios_no_roteiro = bool(_urls_do_roteiro(entrada, _todas_as_urls(entrada), re.compile(_NOME_DOS_HONORARIOS)))
+    if honorarios and re.search(_NOME_DOS_HONORARIOS, pergunta):
+        return ("O lead respondeu à pergunta dos honorários: mande o áudio de honorários do roteiro (o link exato, "
+                "sozinho no balão) e a pergunta do roteiro depois dele.")
+    if explicacao and (honorarios or not tem_honorarios_no_roteiro):
+        return ("Na 1ª resposta do Closer o roteiro manda o áudio que explica o benefício: responda antes em 1 frase à "
+                "dúvida do lead, se houver, e mande o link exato do áudio, sozinho no balão, com a pergunta do roteiro.")
+    if honorarios and _PEDE_O_PRECO.search(novas):
+        return ("O lead perguntou dos honorários: mande o áudio de honorários do roteiro (o link exato, sozinho no balão) "
+                "e a pergunta do roteiro depois dele.")
+    return None
+
+
+def _todas_as_urls(entrada: Entrada) -> set[str]:
+    from app.cerebro import catalogo
+
+    return {catalogo.normalizar_url(str(v.get("url") if isinstance(v, dict) else v))
+            for v in (entrada.midias_roteiro or {}).values() if v}
+
+
+_FALA_DE_HONORARIOS = re.compile(r"\bhonorari\w*|\bcobra(?:mos|m)?\b|\batrasad\w*|\bparcela\w*")
+
+
+def _honorarios_apresentados(entrada: Entrada, mensagens: list[dict[str, Any]]) -> bool:
+    """O card ou o áudio de honorários já está no histórico (ou nesta resposta): o link do áudio de honorários do
+    roteiro, ou um texto da IA que fala de honorários com número ou percentual."""
+    from app.cerebro import catalogo
+
+    urls = set(_urls_do_roteiro(entrada, _todas_as_urls(entrada), re.compile(_NOME_DOS_HONORARIOS)))
+    falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "você"]
+    falas += [str(m.get("texto") or m.get("url") or "") for m in mensagens]
+    do_lead = " ".join([*(str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"),
+                        *map(str, entrada.novas)])
+    if re.search(r"\bhonorari\w*", normalizar_texto(do_lead)):
+        return True                     # o lead fala dos honorários ("aceito os honorários"): já foram apresentados
+    for fala in falas:
+        if any(u in catalogo.normalizar_url(fala) for u in urls if u):
+            return True
+        if _FALA_DE_HONORARIOS.search(normalizar_texto(fala)) and re.search(r"\d|%", fala):
+            return True
+    return False
+
+
+ORIENTACAO_HONORARIOS_ANTES = ("Os honorários ainda não foram apresentados ao lead: não passe para Contratos. Faça agora "
+                               "a etapa dos honorários do roteiro (o áudio de honorários, o link exato sozinho no balão, "
+                               "ou o card) e pergunte se pode seguir nessas condições. Deixe transferir_para vazio.")
+
+
+def _closer_sem_honorarios(entrada: Entrada, produto: Any, etapa: str, destino: str,
+                           mensagens: list[dict[str, Any]], permitidas: set[str]) -> str | None:
+    """Reteste real (B2020 r16-r17): "Quero seguir com vocês" e o Closer passou para Contratos sem nenhum número de
+    honorários no histórico (a ETAPA 3 manda nunca pular). Só quando o roteiro tem o que apresentar (o áudio de
+    honorários do papel ou o card)."""
+    if etapa != "closer" or destino != "contratos" or not _familia(produto).startswith("bpc"):
+        return None
+    if not (_urls_do_roteiro(entrada, permitidas, re.compile(_NOME_DOS_HONORARIOS)) or str(entrada.honorarios or "").strip()):
+        return None
+    return None if _honorarios_apresentados(entrada, mensagens) else ORIENTACAO_HONORARIOS_ANTES
+
+
+def _texto_dos_honorarios(entrada: Entrada, permitidas: set[str]) -> list[dict[str, Any]]:
+    """A IA insistiu em passar para Contratos sem os honorários: o motor apresenta (o áudio do roteiro ou o card)."""
+    from app.cerebro import catalogo
+
+    for chave, valor in (entrada.midias_roteiro or {}).items():
+        url = str(valor.get("url") if isinstance(valor, dict) else valor or "")
+        if url and re.search(_NOME_DOS_HONORARIOS, str(chave)) and catalogo.normalizar_url(url) in permitidas:
+            return [{"tipo": "midia", "url": url},
+                    {"tipo": "texto", "texto": "Antes de seguirmos, esse áudio explica os honorários do escritório. "
+                                              "Podemos seguir nessas condições?"}]
+    card = str(entrada.honorarios or "").strip()
+    return [{"tipo": "texto", "texto": f"Antes de seguirmos, os honorários do escritório: {card}"},
+            {"tipo": "texto", "texto": "Podemos seguir nessas condições?"}]
 
 
 def _com_midia_da_1a_tentativa(saida: Saida, mensagens: list[dict[str, Any]], escolhida: "_Tentativa",
@@ -6005,10 +6394,15 @@ _ANUNCIA_NEGATIVA = re.compile(r"\binfelizmente\b|\bnao (?:havia|ha|tem|tinha|te
                                r"conseguimos|e possivel) (?:conseguir )?(?:seguir|prosseguir|continuar|ajudar|dar)\b")
 
 
+# A negativa ou o motivo de renda dito como fato ("a renda da sua casa está acima do limite"): sai quando a
+# desqualificação não vale.
+_NEGATIVA_OU_MOTIVO = re.compile(_ANUNCIA_NEGATIVA.pattern + "|" + _MOTIVO_RENDA.pattern)
+
+
 def _texto_da_analise(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """O que sobra da resposta (sem a negativa e sem a promessa de análise) e, sem falar da equipe, o texto fixo."""
     ficam = [m for m in mensagens if m.get("tipo") == "texto" and not (
-        _ANUNCIA_NEGATIVA.search(normalizar_texto(str(m.get("texto") or "")))
+        _NEGATIVA_OU_MOTIVO.search(normalizar_texto(str(m.get("texto") or "")))
         or _PROMETE_ANALISE.search(normalizar_texto(str(m.get("texto") or ""))))]
     if not any(re.search(r"\bequipe\b", normalizar_texto(str(m.get("texto") or ""))) for m in ficam):
         ficam.append({"tipo": "texto", "texto": _texto_fixo(entrada, "analise_manual")})

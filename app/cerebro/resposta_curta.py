@@ -105,6 +105,10 @@ def _re(padrao: str) -> re.Pattern[str]:
 ADVOGADO = r"a[dv]?[ei]?vogad\w*"
 
 _DURACAO = _re(r"\b(?:quanto tempo|quantos meses|quantos anos|por quanto|ate quando|desde quando|ha quanto)\b")
+# Reteste real (B2184 r29): "você recebe R$ 1.810 por mês no seu trabalho registrado, certo?" + "Sim" virava
+# vinculo_na_data = clt. Pergunta de valor ou de renda não é a pergunta do vínculo.
+_SOBRE_VALOR = _re(r"\b(?:reais|quanto|renda|por mes|valor|salario)\b|\br \d")
+_NAO_E_DO_VINCULO = _re(_DURACAO.pattern + "|" + _SOBRE_VALOR.pattern)
 # Ordem importa: a primeira regra que casa com a pergunta decide (as mais específicas primeiro).
 REGRAS: tuple[_Regra, ...] = (
     # Salário-Maternidade (só valem onde estes fatos estão no esquema). "Já recebeu o salário-maternidade por este
@@ -147,12 +151,12 @@ REGRAS: tuple[_Regra, ...] = (
     _Regra("ja_foi_clt", _re(r"\b(?:alguma vez|ja trabalhou|ja teve)\b.*\b(?:carteira|clt|registrad\w*|fichad\w*)\b"),
            ),
     _Regra("vinculo_na_data", _re(r"\b(?:carteira assinada|clt|registrad\w*|fichad\w*)\b"), valores={"sim": "clt"},
-           nao_se=_DURACAO),
+           nao_se=_NAO_E_DO_VINCULO),
     _Regra("vinculo_na_data", _re(r"\b(?:mei|autonom\w*|contribuinte individual|por conta propria)\b"),
-           valores={"sim": "mei_autonomo_ci"}, nao_se=_DURACAO),
+           valores={"sim": "mei_autonomo_ci"}, nao_se=_NAO_E_DO_VINCULO),
     _Regra("vinculo_na_data",
            _re(r"\b(?:roca|lavoura|agricult\w*|rural|lavrador\w*|trabalho no campo|na terra)\b"), valores={"sim": "rural"},
-           nao_se=_DURACAO),
+           nao_se=_NAO_E_DO_VINCULO),
     _Regra("auxilio_doenca",
            _re(r"\b(?:auxilio doenca|beneficio por incapacidade|incapacidade temporaria|afastad\w*|encostad\w*|"
                r"pericia)\b"), nao_se=_DURACAO),
@@ -276,6 +280,18 @@ _INSS_NAO_PAGOU = re.compile(r"\b(?:negad\w*|indeferid\w*|dpvat|seguro (?:de vid
 
 
 _NEGACAO_NA_PERGUNTA = re.compile(r"\b(?:nunca|nao|nem|jamais|nenhum\w*)\b")
+# Opção negativa no fim ("recebe algum benefício ou não?") não faz a pergunta negativa.
+_OPCAO_NEGATIVA = re.compile(r"\bou (?:nao|nenhum\w*)\b|\bnao sei\b|"
+                             # "Só pra eu não errar: você já é aposentado?" não é pergunta negativa
+                             r"\b(?:pra|para) (?:eu )?nao (?:errar|esquecer|confundir)\b|\bse nao for incomodo\b")
+# Pergunta de compreensão ("conseguiu entender?", "ficou claro?", "faz sentido?"): o "sim" não responde fato nenhum
+# (B2020 r15: "Sim, entendi" à explicação da perícia virou auxilio_doenca = sim).
+_DE_COMPREENSAO = re.compile(r"\b(?:entend\w*|ficou claro|faz sentido|deu para ouvir|conseguiu ouvir|ouviu|assistiu)\b")
+
+
+def pergunta_negativa(pergunta_normal: str) -> bool:
+    """A pergunta afirma uma negação ("Você não tem advogado..., correto?", "você nunca trabalhou de carteira?")."""
+    return bool(_NEGACAO_NA_PERGUNTA.search(_OPCAO_NEGATIVA.sub(" ", pergunta_normal or "")))
 
 
 def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterable[str],
@@ -289,7 +305,7 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
         return []
     aceitas = set(aceitas)
     regra = _regra_da_pergunta(pergunta, aceitas)
-    if regra is None:
+    if regra is None or (regra.chave != "aceite_honorarios" and _DE_COMPREENSAO.search(pergunta)):
         return []
     if regra.chave in _CHAVES_DE_UMA_PERGUNTA and perguntas_do_bloco(historico) >= 2:
         return []
@@ -311,13 +327,19 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
             if (valor_sn == "sim" and re.search(r"\b(?:nao|nunca|nem|jamais)\b", resto)) or (
                     valor_sn == "nao" and re.match(r"\s*sim\b", resto)):
                 continue
-        valor = (regra.valores or {"sim": "sim", "nao": "nao", "nao_sabe": "nao_sabe"}).get(valor_sn)
+        valores = regra.valores or {"sim": "sim", "nao": "nao", "nao_sabe": "nao_sabe"}
+        if valor_sn == "sim" and pergunta_negativa(pergunta):
+            # Bateria real (C0935 r6, C0450 r6): "você nunca trabalhou de carteira assinada, certo?" + "Isso" virava
+            # vinculo_na_data = clt. Reteste real (B2184 r26, B2020 r13): "Você não tem advogado cuidando do pedido...,
+            # correto?" + "Isso" virava tem_advogado_no_caso = sim. O "sim" a uma pergunta negativa confirma a negação:
+            # vale o "não" do campo (sim/não) e nunca escolhe uma categoria. O "não" a ela segue como "não" ("Não, não
+            # tenho"), como antes.
+            valor_sn = "nao"
+            if valores.get("nao") is None or valores.get("sim") not in (None, "sim"):
+                return []
+        valor = valores.get(valor_sn)
         if valor is None:
             return []                         # "Não" a "estava registrado?" não diz qual era o vínculo
-        if valor_sn == "sim" and valor != "sim" and _NEGACAO_NA_PERGUNTA.search(pergunta):
-            # Bateria real (C0935 r6, C0450 r6): "você nunca trabalhou de carteira assinada, certo?" + "Isso" virava
-            # vinculo_na_data = clt. O "sim" a uma pergunta negativa confirma a negação: não escolhe a categoria.
-            return []
         if valor_sn == "sim" and sim_ambiguo(pergunta, aceitas):
             return []                         # "carteira ou por conta?" + "sim": não diz qual
         trecho = texto.strip() if sozinha else re.split(r"[,.!;:\-–—]", texto.strip(), maxsplit=1)[0].strip()

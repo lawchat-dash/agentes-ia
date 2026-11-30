@@ -271,6 +271,11 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
         trecho_normalizado = normalizar(trecho)
         if valor is None:
             extracao.rejeitados.append({**item, "motivo": "valor_nao_aceito"})
+        elif fatos_conhecidos.get(chave) == valor:
+            # O extrator repetiu um fato já gravado, com o trecho de um turno antigo que não está mais na conversa que
+            # ele recebe (reteste real B0679 r27: 12 fatos "descartados" por trecho_nao_encontrado, entre eles a idade e
+            # o advogado). Não é novidade nem é prova perdida: segue o fato gravado, sem evento.
+            continue
         elif not trecho_normalizado or trecho_normalizado not in base:
             extracao.rejeitados.append({**item, "motivo": "trecho_nao_encontrado"})
         elif _mes_sem_prova(chave, trecho_normalizado):

@@ -183,6 +183,29 @@ def idade_do_titular(fatos: dict[str, Any] | None) -> int | None:
 
 
 _CAMPOS_DO_MENOR = ("nomecompletomenor", "cpfdomenor", "nacionalidadedomenor", "naturalidadedomenor", "filiacaodomenor")
+_PROPRIO_DO_MENOR = {"nomecompletomenor": "nome", "cpfdomenor": "cpf", "nacionalidadedomenor": "nacionalidade",
+                     "naturalidadedomenor": "naturalidade", "filiacaodomenor": "filiacao"}
+# Titular com 18 anos ou mais num contrato coletado por outra pessoa (a mãe conversa pela filha adulta) ou num modelo
+# infantil: os dados que o responsável daria (o BLOCO B do roteiro) passam a ser os do(a) titular. Reteste real
+# (B0749): o contrato de uma beneficiária de 19 anos saiu só com nome, CPF e endereço ("profissao: Não informado").
+CAMPOS_DO_TITULAR_ADULTO = ("nacionalidade", "naturalidade", "estado_civil", "profissao", "filiacao")
+PEDIR_TITULAR_ADULTO = {
+    "nacionalidade": "a nacionalidade de quem vai receber o benefício",
+    "naturalidade": "a naturalidade de quem vai receber o benefício (cidade onde nasceu)",
+    "estado_civil": "o estado civil de quem vai receber o benefício",
+    "profissao": "a profissão de quem vai receber o benefício (\"do lar\" ou \"desempregado(a)\" também valem)",
+    "filiacao": "a filiação de quem vai receber o benefício (nome do pai e da mãe)",
+}
+MARCA_SEM_RESPOSTA = "_campos_sem_resposta"     # o mesmo valor de turno.MARCA_SEM_RESPOSTA: "não sei" = pendente
+
+
+def _faltam_do_titular_adulto(brutos: dict[str, Any], fatos: dict[str, Any], modelo_infantil: bool) -> list[CampoInvalido]:
+    relacao = str(fatos.get("beneficiario_relacao") or "").strip().lower()
+    if not modelo_infantil and relacao in ("", "proprio", "próprio", "nao_sabe"):
+        return []
+    pendentes = {str(c) for c in (fatos.get(MARCA_SEM_RESPOSTA) or []) if c}
+    return [CampoInvalido(c, PEDIR_TITULAR_ADULTO[c]) for c in CAMPOS_DO_TITULAR_ADULTO
+            if c not in pendentes and not _texto((brutos or {}).get(c))]
 
 
 def dados_dos_fatos(fatos: dict[str, Any]) -> dict[str, str]:
@@ -216,10 +239,19 @@ def validar_dados(brutos: dict[str, Any], telefone_da_conversa: str | None = Non
     (nome completo e CPF válido, diferentes dos de quem assina) e o vínculo de quem assina (beneficiario_relacao).
     Bateria real (B0392, B2184): o contrato saiu com "Representante legal... CPF: não informado" e com a criança no
     lugar de quem assina."""
-    dados, erros = _validar(brutos, telefone_da_conversa, obrigatorios)
     idade = idade_do_titular(fatos)
-    if fatos is None or idade is None or idade >= 18:
+    modelo_infantil = any(c in _CAMPOS_DO_MENOR for c in obrigatorios)
+    if fatos is not None and idade is not None and idade >= 18:
+        # Titular adulto: os obrigatórios "do(a) menor" do modelo são os dele(a) (dados_dos_fatos já os pôs nos campos
+        # próprios); pedir "o nome do(a) menor" a uma beneficiária de 19 anos travava o contrato.
+        obrigatorios = tuple(dict.fromkeys(_PROPRIO_DO_MENOR.get(c, c) for c in obrigatorios))
+    dados, erros = _validar(brutos, telefone_da_conversa, obrigatorios)
+    if fatos is None or idade is None:
         return dados, erros
+    if idade >= 18:
+        vistos = {e.campo for e in erros}
+        return dados, erros + [e for e in _faltam_do_titular_adulto(brutos, fatos, modelo_infantil)
+                               if e.campo not in vistos]
     extras: list[CampoInvalido] = []
     menor = dados.get("nomecompletomenor", "")
     if not menor or len(menor.split()) < 2 or re.search(r"\d", menor):
