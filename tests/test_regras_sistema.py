@@ -217,8 +217,8 @@ async def test_turno_le_honorarios_da_config_do_agente():
     prod = produto()
     prod.config["conhecimento"] = {"honorarios": "O escritório recebe {{HONORARIOS QTD SALARIOS}} salários."}
     prod.config["variables"] = {"HONORARIOS QTD SALARIOS": "3"}
-    # Decisão do dono (29/11): os números dos honorários vão também no SDR (quem não recebeu o número sumiu).
-    for etapa, deve in (("closer", True), ("sdr", True), ("desqualificado", False)):
+    # Preço só no Closer (atualização do dono, 29/11; o c45e85a tinha posto os números também no SDR).
+    for etapa, deve in (("closer", True), ("sdr", False), ("desqualificado", False)):
         modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Certo.")})
         await turno.processar(modelo, entrada(["quanto custa?"], etapa=etapa, prod=prod))
         enviado = next(p["sistema"] for p in modelo.pedidos if p["papel"] == "etapa")

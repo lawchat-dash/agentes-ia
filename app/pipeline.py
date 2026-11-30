@@ -14,13 +14,14 @@ import asyncio
 import logging
 import os
 import re
+import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.banco.tipos import Agente, Canal, Escritorio, Lead, Repositorio
 from app.canal import filtro
-from app.canal.helena import ClienteHelena, ErroHelena, Evento, ler_webhook, normalizar_telefone
+from app.canal.helena import ClienteHelena, ErroHelena, Evento, _encaminhada, ler_webhook, normalizar_telefone
 from app import automacoes
 from app import tempos
 from app import consumo
@@ -120,6 +121,7 @@ class Atendimento:
         self.helena = helena
         self._esperas: dict[str, asyncio.Task[None]] = {}   # uma tarefa por lead
         self._prazos: dict[str, float] = {}                  # quando a espera de cada lead vence
+        self._ultimo_audio: dict[str, float] = {}           # hora (relógio do loop) do último áudio de cada lead
         self._travas: dict[str, asyncio.Lock] = {}
         self._rajada = filtro.ControleDeRajada()
         self._consumo = consumo.ControleDeConsumo()
@@ -278,8 +280,15 @@ class Atendimento:
         if decisao.responder and evento.ruido == "resposta_automatica" and (resultado := await self._resposta_automatica(
                 escritorio, agente, lead, evento, id_mensagem)):
             return resultado
-        espera = self._tempo_de_espera(escritorio, agente, lead, evento) if decisao.responder else 0.0
         relogio, chegou_em = chegada or (asyncio.get_running_loop().time(), agora())
+        em_rajada = self._audio_em_rajada(lead.id, relogio) if evento.tipo == "audio" else False
+        espera = self._tempo_de_espera(escritorio, agente, lead, evento, em_rajada=em_rajada,
+                                       agora_s=relogio) if decisao.responder else 0.0
+        if evento.tipo == "audio":
+            if len(self._ultimo_audio) > 1000:          # só a rajada importa: as horas velhas saem
+                self._ultimo_audio = {k: v for k, v in self._ultimo_audio.items()
+                                      if relogio - v <= self.AUDIOS_EM_RAJADA_S}
+            self._ultimo_audio[lead.id] = relogio
         if decisao.responder:
             # Logo depois de gravar: se o processo cair daqui em diante, retomar_pendentes ainda acha a mensagem.
             await self._marcar_resposta(lead.id, chegou_em + timedelta(seconds=espera))
@@ -308,7 +317,13 @@ class Atendimento:
             return {"feito": "gravado", "motivo": decisao.motivo, "id_lead": lead.id}
         if self._precisa_ler_midia(evento):
             await self._marcar_midia_pendente(id_mensagem)
-            self._ler_em_segundo_plano(id_mensagem, lead, agente, evento)
+            ao_transcrever = None
+            if evento.tipo == "audio":
+                def ao_transcrever(texto: str, escritorio=escritorio, agente=agente, lead=lead, evento=evento,
+                                   relogio=relogio, em_rajada=em_rajada) -> None:
+                    self._alongar_espera_do_audio(lead.id, relogio, self._tempo_de_espera(
+                        escritorio, agente, lead, evento, transcricao=texto, em_rajada=em_rajada))
+            self._ler_em_segundo_plano(id_mensagem, lead, agente, evento, ao_transcrever=ao_transcrever)
         # O prazo conta da chegada: o tempo da recepção já gasto sai da espera (assinatura de _agendar inalterada).
         self._agendar(lead.id, max(0.0, espera - (asyncio.get_running_loop().time() - relogio)))
         return {"feito": "agendado", "id_lead": lead.id, "espera_s": espera}
@@ -429,9 +444,13 @@ class Atendimento:
         return detalhes, detalhes.get("file") or {}
 
     def _sem_transcricao(self, evento: Evento) -> bool:
-        """A Helena não mandou a fala do áudio ou vídeo (ou mandou só ruído, sem fala de verdade)."""
+        """A Helena não mandou a fala do áudio ou vídeo (ou mandou só ruído, sem fala de verdade, ou o transcritor dela
+        entrou em laço: BPC Autismo A22)."""
+        from app.midia.extrair import fala_em_laco
+
         detalhes, _ = self._detalhes_arquivo(evento)
-        return midias.fala_vazia((detalhes.get("transcription") or {}).get("text"))
+        texto = (detalhes.get("transcription") or {}).get("text")
+        return midias.fala_vazia(texto) or fala_em_laco(texto)
 
     def _precisa_ler_midia(self, evento: Evento, de_quem: str = "lead") -> bool:
         """Mídia que vale baixar e ler. Do atendente só áudio, imagem e vídeo (o n8n também não lia o documento dele)."""
@@ -444,14 +463,15 @@ class Atendimento:
         return False
 
     def _ler_em_segundo_plano(self, id_mensagem: str, lead: Lead, agente: Agente | None, evento: Evento,
-                              quem: str = "o lead") -> None:
+                              quem: str = "o lead", ao_transcrever: Any = None) -> None:
         """Lê a mídia como tarefa solta; o próximo turno do lead espera por ela (_esperar_midias)."""
-        tarefa = asyncio.create_task(self._ler_midia(id_mensagem, lead, agente, evento, quem=quem))
+        tarefa = asyncio.create_task(self._ler_midia(id_mensagem, lead, agente, evento, quem=quem,
+                                                     ao_transcrever=ao_transcrever))
         self._midias.setdefault(lead.id, set()).add(tarefa)
         tarefa.add_done_callback(lambda t, id_lead=lead.id: self._midias.get(id_lead, set()).discard(t))
 
     async def _ler_midia(self, id_mensagem: str, lead: Lead, agente: Agente | None, evento: Evento,
-                         quem: str = "o lead") -> None:
+                         quem: str = "o lead", ao_transcrever: Any = None) -> None:
         """Baixa e lê o arquivo; grava o texto na própria mensagem. Nunca derruba nada.
 
         Do atendente ('o atendente'), uma falha não sobrescreve o marcador que o webhook já gravou."""
@@ -475,7 +495,8 @@ class Atendimento:
                 http=self._http_midia, modelo=self.modelo, nome_modelo=nome_modelo,
                 descrever_imagem=getattr(self.visao, "descrever_imagem", None),
                 transcrever_audio=getattr(self.visao, "transcrever_audio", None),
-                ler_pdf=getattr(self.visao, "ler_pdf", None), quem=quem)
+                ler_pdf=getattr(self.visao, "ler_pdf", None), quem=quem,
+                encaminhada=_encaminhada((evento.bruto or {}).get("content") or {}))
             await self.repo.gravar_chamadas(id_escritorio=lead.id_escritorio, id_turno=None, chamadas=resultado.chamadas,
                                             id_lead=lead.id)
             if quem != "o lead":
@@ -483,8 +504,13 @@ class Atendimento:
                     await self.repo.atualizar_texto_extraido(id_mensagem, resultado.texto)
                 return
             await self.repo.atualizar_texto_extraido(id_mensagem, resultado.texto)
+            if ao_transcrever is not None and not resultado.erro and resultado.texto:
+                try:
+                    ao_transcrever(resultado.texto)      # áudio longo: a espera cresce (nunca encurta)
+                except Exception:
+                    log.exception("falha ao recalcular a espera do áudio do lead %s", lead.id)
             if resultado.erro and resultado.erro not in ("formato_nao_suportado", "sem_texto", "transcricao_vazia",
-                                                         "sem_transcritor"):
+                                                         "transcricao_em_laco", "sem_transcritor"):
                 await self._evento(lead.id_escritorio, lead.id, None, "midia_" + resultado.erro, "aviso",
                                    "provedor" if resultado.erro in self.ERROS_DE_MIDIA_DO_PROVEDOR else "lead",
                                    f"Não foi possível ler o arquivo do lead ({resultado.erro}); a IA pediu de novo.")
@@ -666,11 +692,25 @@ class Atendimento:
         except Exception:
             log.exception("falha ao agendar a nota de contato sem número")
 
-    def _tempo_de_espera(self, escritorio: Escritorio, agente: Agente | None, lead: Lead, evento: Evento) -> float:
+    def _tempo_de_espera(self, escritorio: Escritorio, agente: Agente | None, lead: Lead, evento: Evento,
+                         transcricao: str | None = None, em_rajada: bool | None = None,
+                         agora_s: float | None = None) -> float:
         if lead.telefone in self._numeros_de_teste(escritorio, agente):
             return float(escritorio.config.get("espera_teste_s", 1))
         if agente and agente.config.get("espera_s"):
             return float(agente.config["espera_s"])         # o escritório escolheu um tempo fixo de resposta
+        if evento.tipo == "audio":
+            # Acidente A02 (conversas reais): o lead fala em vários áudios seguidos, e a IA respondia ao 1º enquanto ele
+            # gravava o 2º. Depois de um áudio a espera é pelo menos espera_audio_s (ou a proporcional à fala); outro
+            # áudio nos últimos AUDIOS_EM_RAJADA_S vai à espera máxima. O canal não manda a duração nem o "gravando".
+            if em_rajada is None:
+                em_rajada = self._audio_em_rajada(lead.id, agora_s)
+            if em_rajada:
+                return self.config.espera_maxima_s
+            fala = self._transcricao_do_evento(evento) if transcricao is None else transcricao
+            proporcional = len(fala) * self.config.segundos_por_letra
+            return min(self.config.espera_maxima_s, max(self.config.espera_padrao_s,
+                                                        float(getattr(self.config, "espera_audio_s", 60)), proporcional))
         texto = evento.texto or ""
         if evento.tipo in self.MIDIAS_EM_RAJADA:
             # Rajada de fotos (BPC P01, 01/2026: 15 fotos de laudo em mais de 40 s): a foto com legenda curta esperava só
@@ -686,6 +726,31 @@ class Atendimento:
 
     MIDIAS_EM_RAJADA = ("imagem", "video", "documento")
     ESPERA_EXTRA_DA_MIDIA_S = 20.0
+    AUDIOS_EM_RAJADA_S = 180.0
+
+    def _audio_em_rajada(self, id_lead: str, agora_s: float | None = None) -> bool:
+        """O lead mandou outro áudio há menos de AUDIOS_EM_RAJADA_S (antes deste)."""
+        anterior = getattr(self, "_ultimo_audio", {}).get(id_lead)
+        if anterior is None:
+            return False
+        agora_s = time.monotonic() if agora_s is None else agora_s
+        return 0 <= agora_s - anterior <= self.AUDIOS_EM_RAJADA_S
+
+    def _transcricao_do_evento(self, evento: Evento) -> str:
+        """A fala do áudio que já chegou com o evento (transcrição da Helena); marcador de mídia não conta."""
+        detalhes, _ = self._detalhes_arquivo(evento)
+        fala = str((detalhes.get("transcription") or {}).get("text") or "").strip()
+        if not fala and evento.texto_extraido and not str(evento.texto_extraido).startswith("["):
+            fala = str(evento.texto_extraido)
+        return fala
+
+    def _alongar_espera_do_audio(self, id_lead: str, chegada_s: float, espera: float) -> None:
+        """A transcrição em segundo plano terminou com o prazo ainda pendente: aplica a espera recalculada só se ela
+        for MAIOR (nunca encurta). Só o prazo deste processo; o do banco fica (serve só para retomar depois de uma
+        queda, e outro servidor pode ter gravado um prazo maior)."""
+        prazo = self._prazos.get(id_lead)
+        if prazo is not None and chegada_s + espera > prazo:
+            self._prazos[id_lead] = chegada_s + espera
 
     def _fora_do_teste(self, escritorio: Escritorio, agente: Agente | None, lead: Lead) -> bool:
         """Agente em modo teste e este número não está na lista de teste: a IA não atenderia (sem nota no chat)."""

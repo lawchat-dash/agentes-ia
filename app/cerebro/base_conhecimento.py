@@ -115,13 +115,20 @@ def guarda_de_fonte(entrada: Any, textos: list[str], *fontes: str, etapa: str | 
     historico = [m for m in getattr(entrada, "historico", []) or [] if isinstance(m, dict)]
     novas = [str(t) for t in getattr(entrada, "novas", []) or []]
     originais = [str(t) for t in getattr(entrada, "novas_do_modelo", None) or []]
-    falas = [f"{m.get('autor')}: {m.get('texto')}" for m in historico] + [f"- {t}" for t in novas + originais]
+    # A fala transcrita vai ao modelo com a marca de áudio ("- [áudio] recebi 1.500"): as variantes marcadas saem também,
+    # senão o número dito pelo lead no áudio viraria fonte do escritório.
+    from app.cerebro.extrator import MARCA_AUDIO, MARCA_AUDIO_CURTO
+
+    falas = [f"{m.get('autor')}: {m.get('texto')}" for m in historico] + [
+        f"- {marca}{t}" for t in novas + originais for marca in ("", MARCA_AUDIO + " ", MARCA_AUDIO_CURTO + " ")]
     limpas = []
     for fonte in fontes:
         fonte = str(fonte or "")
         for fala in sorted(falas, key=len, reverse=True):
             fonte = fonte.replace(fala, "")
         limpas.append(fonte)
+    # O card de honorários só é fonte do Closer em diante (atualização do dono, 29/11: preço só no Closer; o 3ff6309 o
+    # tinha posto em todas as etapas). No SDR e no Período de Graça, número de honorários é número sem fonte.
     do_escritorio = limpas + textos_da_base(entrada)
     if etapa not in PAPEIS_SEM_HONORARIOS:
         do_escritorio.append(str(getattr(entrada, "honorarios", "") or ""))

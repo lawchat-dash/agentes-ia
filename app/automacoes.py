@@ -49,6 +49,7 @@ NOMES_SINAIS = {
     "parceria_comercial": "é contato comercial (não é lead)", "deficiencia_auditiva": "tem deficiência auditiva",
     "mais_de_um_beneficiario": "tem mais de uma pessoa que pode receber",
     "indicacao_em_grupo": "fala por um grupo de pessoas", "violencia": "contou uma situação de violência",
+    "audio_nao_ouvido": "mandou 2 áudios seguidos que não deu para ouvir",
 }
 INTENCOES_FIXAS = {"pediu_humano", "pediu_para_parar", "engano"}
 

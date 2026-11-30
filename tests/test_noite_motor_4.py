@@ -145,26 +145,33 @@ def _sistema(papel, honorarios="30% dos atrasados, só se o benefício for aprov
                                    papel=papel, honorarios=honorarios)
 
 
-def test_card_de_honorarios_em_todas_as_etapas_decisao_do_dono():
-    # Decisão do dono (29/11): honorários por escrito quando a lead perguntar, também no SDR.
-    for papel in ("sdr", "periododegraca", "closer"):
-        assert "HONORÁRIOS DO ESCRITÓRIO" in _sistema(papel), papel
+def test_card_de_honorarios_so_do_closer_em_diante():
+    # Atualização do dono (29/11): preço só no Closer (o c45e85a tinha posto o card em todas as etapas). O SDR diz que só
+    # paga se aprovado e explica depois (regra do núcleo e prompt do produto); a trava honorario_na_qualificacao não volta.
+    for papel in ("sdr", "periododegraca"):
+        assert "HONORÁRIOS DO ESCRITÓRIO" not in _sistema(papel), papel
+    assert "HONORÁRIOS DO ESCRITÓRIO" in _sistema("closer")
+    assert catalogo.PAPEIS_COM_HONORARIOS_TEXTO == ("closer", "contratos", "assinatura")
+    assert "Honorários: números só do Closer em diante, pelo card" in catalogo.REGRAS_CONVERSA
 
 
 CARD = "30% dos atrasados, só se o benefício for aprovado."
 
 
-async def test_sdr_diz_o_percentual_do_card_sem_correcao():
-    _, saida = await turno_com(["quanto vocês cobram?"], [resposta("Os honorários são 30% dos atrasados, só se o benefício "
-                                                                   "for aprovado. Ele tem laudo?")], honorarios=CARD)
-    assert "percentual_fora_do_card" not in codigos(saida)
+async def test_sdr_nao_recebe_os_numeros_do_card():
+    modelo, saida = await turno_com(["quanto vocês cobram?"], [resposta("Você só paga se o benefício for aprovado, e eu "
+                                                                        "te explico as condições logo depois. Ele tem "
+                                                                        "laudo?")], honorarios=CARD)
+    enviado = next(p["sistema"] for p in modelo.pedidos if p["papel"] == "etapa")
+    assert CARD not in enviado and "percentual_fora_do_card" not in codigos(saida)
+    assert "honorario_na_qualificacao" not in codigos(saida)
 
 
-async def test_sdr_nao_confirma_percentual_fora_do_card():
-    _, saida = await turno_com(["é 50%?"], [resposta("Sim, os honorários são 50% dos atrasados. Ele tem laudo?"),
-                                            resposta("Os honorários são de 30% dos atrasados. Ele tem laudo?")],
-                               honorarios=CARD)
-    assert "percentual_fora_do_card" in codigos(saida)
+def test_sdr_numero_do_card_nao_tem_fonte():
+    # No SDR o card não é fonte (guarda_de_fonte, com a base ligada): o "30%" ali é número sem fonte.
+    e = entrada(["é 50%?"], conhecimento={"base": True}, honorarios=CARD)
+    assert base_conhecimento.guarda_de_fonte(e, ["Os honorários são de 30% dos atrasados."], "Roteiro.", "", etapa="sdr")
+    assert base_conhecimento.guarda_de_fonte(e, ["Sim, são 50% dos atrasados."], "Roteiro.", "", etapa="sdr")
 
 
 async def test_closer_nao_confirma_percentual_do_lead_fora_do_card():
@@ -185,7 +192,7 @@ def test_fato_sem_fonte_nao_manda_confirmar_com_a_equipe_e_percentual_do_lead_na
     orientacao = base_conhecimento.guarda_de_fonte(e, ["Sim, os honorários ficam em 40%."], "Roteiro.",
                                                    "MENSAGENS NOVAS DO LEAD:\n- passa a 40%?", etapa="closer")
     assert orientacao and "confirmar com a equipe" not in orientacao and "explica certinho" in orientacao
-    # No SDR, o card não é fonte: "30%" ali é número sem fonte.
+    # Preço só no Closer (atualização do dono, 29/11): no SDR o card não é fonte, e "30%" ali é número sem fonte.
     e = entrada(["quanto custa?"], conhecimento={"base": True}, honorarios="30% dos atrasados.")
     assert base_conhecimento.guarda_de_fonte(e, ["São 30% dos atrasados."], "Roteiro.", "", etapa="sdr")
     assert not base_conhecimento.guarda_de_fonte(e, ["São 30% dos atrasados."], "Roteiro.", "", etapa="closer")
@@ -397,7 +404,8 @@ def test_painel_recusa_dado_de_modelo():
 def test_descricao_de_cliente_antigo():
     d = sinais.DESCRICAO_DOS_SINAIS["cliente_antigo"]
     assert "mudei de número" in d and "NÃO é: pedido feito pelo próprio lead no INSS" in d
-    assert "por conta própria" in catalogo.REGRAS_CONVERSA
+    # Enxuto (29/11): o pedido em andamento virou situação (linha (sistema) quando o lead fala de pedido feito).
+    assert "por conta própria" in catalogo.REGRAS_DE_SITUACAO["pedido_em_andamento"]
 
 
 async def test_pericia_de_lead_novo_nao_vira_cliente_antigo():

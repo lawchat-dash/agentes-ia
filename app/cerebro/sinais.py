@@ -35,8 +35,9 @@ SO_NO_CONTRATO = ("foto_contrato", "endereco_sem_falar", "contrato_manual")
 # BPC Idoso P17 (conversas reais): quem fala por um grupo (projeto social, igreja, CRAS) era tratado como parceria ou
 # tinha as rendas de várias pessoas somadas; a equipe é avisada e a IA começa por uma pessoa. AA P32: violência contada
 # pelo lead avisa a equipe sem pausar (o motor marca, turno._VIOLENCIA).
+# C02 e Acidente A04: 2 áudios seguidos que não deu para ouvir avisam a equipe (alguém ouve no chat) sem tirar a IA.
 SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial", "mais_de_um_beneficiario",
-             "indicacao_em_grupo", "violencia")
+             "indicacao_em_grupo", "violencia", "audio_nao_ouvido")
 ORIENTACAO_SEM_PAUSA = {
     "indicacao_em_grupo": ("O lead fala por um grupo de pessoas: agradeça, diga que a equipe vai falar com ele sobre o "
                            "grupo e ofereça começar por uma pessoa; cada caso tem os seus próprios dados (nunca some "
@@ -76,7 +77,7 @@ def tem_audio_de_pedido(conhecimento: dict[str, Any] | None) -> bool:
 DO_AGENTE = ("analise_humana",)
 # Marcados pelo próprio motor (turno), nunca pelo extrator nem pelo agente: só avisam a equipe (SEM_PAUSA). BPC P18/P22:
 # mais de uma pessoa que pode receber na mesma conversa (fato outros_beneficiarios).
-DO_MOTOR = ("mais_de_um_beneficiario", "violencia")
+DO_MOTOR = ("mais_de_um_beneficiario", "violencia", "audio_nao_ouvido")
 SINAIS = DO_EXTRATOR + DO_AGENTE + DO_MOTOR
 # Havendo mais de um, a videochamada vem primeiro (prioridade máxima no n8n); o resto segue a ordem em que veio.
 PRIORIDADE = ("quer_videochamada",)
@@ -106,7 +107,11 @@ DESCRICAO_DOS_SINAIS = {
     "quer_audio": "pede áudio ou voz (\"manda um áudio\", \"prefiro voz\", \"explica em áudio\"). NÃO é: \"ouvi falar\", "
                   "\"quero ouvir como funciona\", só ter mandado áudios, \"posso mandar áudio?\", \"pode ser por áudio?\" (é ELE "
                   "querendo falar por áudio: responda que pode mandar, sem mandar áudio).",
-    "nao_sabe_ler": "diz que não sabe ler ou lê com dificuldade. NÃO é: \"não li ainda\", \"não entendi\".",
+    # Maternidade A18 e Acidente A08 (conversas reais): vista ruim, letra miúda e quem lê para o lead também contam.
+    "nao_sabe_ler": "diz que não sabe ler, lê com dificuldade ou não enxerga bem para ler (\"minha vista é ruim\", "
+                    "\"letra miúda\", \"tenho catarata e não consigo ler\", \"pouco sei ler\", \"demoro muito pra ler\", "
+                    "\"quem lê pra mim é meu filho\", \"só ouço no viva voz\"). NÃO é: \"não li ainda\", \"não entendi\", "
+                    "problema de vista de outra pessoa (\"minha mãe tem catarata\").",
     # BPC P09 (conversas reais): troca de número, boleto de honorários e "vocês ficaram de ver" eram de cliente antigo
     # e passavam; "fiz a perícia ontem" de um lead novo (pedido feito por ele no INSS) era marcado como cliente antigo.
     "cliente_antigo": "afirma vínculo com ESTE escritório (\"já sou cliente de vocês\", \"vocês já cuidam do meu processo\", "

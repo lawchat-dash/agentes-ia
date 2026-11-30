@@ -51,6 +51,12 @@ senão 19xx ("em 98" = 1998). Natal ou fim de ano = mês 12; Dia das Mães = mê
 2020. Começo, meio ou fim do ano dá só o ano. Faixa ("1980 ou 81", "entre 2000 e 2004") = o primeiro ano. Faixa \
 relativa ("faz uns 15 a 20 anos") = o meio. Se o lead não souber quando foi, preencha acidente_quando_incerto = sim só \
 se esse campo estiver na lista de fatos possíveis.
+9. Mensagens [áudio] são transcrição automática e podem trazer palavras trocadas pelo som: entenda pelo sentido \
+(NSS/NPS/INPS = INSS; NCS = CNIS; Cate/Kátia de acidente = CAT; cardíaco/card único perto de cadastro, CRAS ou Bolsa = \
+CadÚnico, nunca condição de saúde; "fichado" = carteira assinada; "encosto"/"me encostaram" = auxílio-doença). A marca \
+de áudio não é pedido de áudio (quer_audio só com pedido explícito) e não faz parte do trecho: copie só as palavras \
+depois dela. Se a palavra que decide o fato continuar duvidosa, não registre; fato de trava (advogado, aposentado, \
+benefício que desqualifica) nunca sai de trecho sem sentido.
 """
 
 
@@ -161,8 +167,31 @@ class Extracao:
     falha: str | None = None        # motivo do erro do extrator de IA quando o turno seguiu sem ele (tolerar_falha)
 
 
+# Fala transcrita (Acidente A03, Maternidade A02, Autismo A07, Acidente A04): a transcrição troca palavra pelo som
+# ("fechada" = fichada, "NSS" = INSS, "cardíaco único" = CadÚnico) e inventa fórmula curta ("Obrigado." no lugar de
+# "Não."). Só o conteúdo dos modelos (etapa e extrator) leva a marca, para eles lerem pelo sentido; entrada.novas, os
+# regex, a resposta curta e as travas continuam com o texto puro. A marca nunca vai para o lead.
+MARCA_AUDIO = "[áudio]"
+MARCA_AUDIO_CURTO = "[áudio curto, a transcrição pode estar errada]"
+_FORMULA = r"(?:muito obrigad[oa]|obrigad[oa]|muito bem|muito bom|vamos la|valeu|tchau|beijos?)"
+_SO_FORMULA = re.compile(rf"^{_FORMULA}(?: {_FORMULA})*$")
+
+
+def com_marca_de_audio(texto: str, de_audio: Any = ()) -> str:
+    """O texto com a marca de áudio na frente quando veio de um áudio do lead (comparado sem acento nem pontuação)."""
+    texto = str(texto)
+    if not de_audio or texto.lstrip().startswith("[O lead enviou"):
+        return texto                    # o marcador do áudio (não ouvido, encaminhado) já diz que é áudio
+    normal = normalizar(texto)
+    if not normal or normal not in {normalizar(str(a)) for a in de_audio}:
+        return texto
+    if len(normal.split()) <= 4 and _SO_FORMULA.match(normal):
+        return f"{MARCA_AUDIO_CURTO} {texto}"
+    return f"{MARCA_AUDIO} {texto}"
+
+
 def montar_conteudo(fatos_conhecidos: dict[str, Any], historico: list[dict[str, str]], novas: list[str],
-                    agora: datetime | None = None) -> str:
+                    agora: datetime | None = None, de_audio: Any = ()) -> str:
     """Conteúdo do extrator. A data de hoje vai junto para ele converter "há 3 meses" em mês e ano.
 
     Ordem pensada para o cache do provedor (só vale prefixo idêntico): a conversa anterior só cresce no fim de um turno
@@ -177,7 +206,9 @@ def montar_conteudo(fatos_conhecidos: dict[str, Any], historico: list[dict[str, 
     partes += ["", linha_de_hoje(agora), "", "FATOS CONHECIDOS:",
                json.dumps(fatos_conhecidos, ensure_ascii=False, sort_keys=True)]
     partes.append("\nMENSAGENS NOVAS DO LEAD:")
-    partes.extend(f"[lead] {texto}" for texto in novas)
+    # A nota do fim não transcrito é só para o modelo da etapa: o extrator não a usa como fato.
+    partes.extend(f"[lead] {com_marca_de_audio(sem_nota_do_audio(texto), [sem_nota_do_audio(a) for a in de_audio])}"
+                  for texto in novas)
     return "\n".join(partes)
 
 
@@ -304,15 +335,16 @@ async def extrair(
     produto: "Produto | None" = None,
     agora: datetime | None = None,
     tolerar_falha: bool = False,
+    de_audio: Any = (),
 ) -> Extracao:
     from app.modelo import ErroModelo
 
     if produto is None:
         from app.cerebro.produto import AuxilioAcidente
         produto = AuxilioAcidente()
-    conteudo = montar_conteudo(fatos_conhecidos, historico, novas, agora)
+    conteudo = montar_conteudo(fatos_conhecidos, historico, novas, agora, de_audio)
     extras = {"max_tokens": max_tokens_do_extrator(nome_modelo)} if _aceita_max_tokens(modelo) else {}
-    textos_do_lead = novas + [m["texto"] for m in historico if m["autor"] == "lead"]
+    textos_do_lead = [sem_nota_do_audio(t) for t in novas] + [m["texto"] for m in historico if m["autor"] == "lead"]
     try:
         resultado = await modelo.gerar(
             papel="extrator", sistema=sistema_do_extrator(produto), conteudo=conteudo,
@@ -363,6 +395,7 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
        começo de mensagem ("Não, nunca tive") só preenche o que o extrator deixou vazio."""
     travadas = _chaves_travadas(produto)
     _so_da_imagem(extracao, historico, novas, travadas)
+    _so_da_fala_encaminhada(extracao, historico, novas, travadas)
     ficam: list[FatoExtraido] = []
     for fato in extracao.fatos:
         if fato.chave in travadas and resposta_curta.fora_do_assunto(fato.chave, fato.trecho, historico, novas, normalizar):
@@ -424,9 +457,19 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
         extracao.resolvidos.append({"chave": "sequela", "valor": "sim", "trecho": achado.group(0), "pergunta": ""})
     # Situação contada (Salário-Maternidade, teste com a IA real, 29/11): "meu filho nasceu em 2019", "to gravida",
     # "adotei", "perdi meu bebê" não viravam fato, e a IA abria com "Você está grávida?" para quem já tinha dito.
+    # Maternidade A01: "Não, moça, eu não tô grávida, não." virava gestante (o "tô grávida" do meio casava). A negação é
+    # lida no texto com a pontuação: "Não, tô grávida de 5 meses" (vírgula no meio) continua gestante.
+    nega_gravidez = "situacao" in aceitas and bool(_NEGA_GRAVIDEZ.search(_minusculo_com_pontuacao(" ".join(novas))))
+    if nega_gravidez:
+        for fato in [f for f in extracao.fatos if f.chave == "situacao" and f.valor == "gestante"]:
+            extracao.fatos.remove(fato)
+            extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho,
+                                        "motivo": "nega_gravidez"})
     if ("situacao" in aceitas and fatos_conhecidos.get("situacao") in (None, "")
             and not any(f.chave == "situacao" for f in extracao.fatos)):
         for valor, padrao in _SITUACAO_CONTADA:
+            if valor == "gestante" and nega_gravidez:
+                continue                    # segue para o pós-parto ("não estou grávida, meu filho nasceu em março")
             if achado := padrao.search(texto_lead):
                 extracao.fatos.append(FatoExtraido("situacao", valor, achado.group(0)))
                 extracao.resolvidos.append({"chave": "situacao", "valor": valor, "trecho": achado.group(0), "pergunta": ""})
@@ -494,6 +537,40 @@ def _so_da_imagem(extracao: Extracao, historico: list[dict[str, str]], novas: li
             _descartar(extracao, fato, "so_da_imagem")
 
 
+# BPC Autismo A01 (conversas reais): a mãe encaminhou o áudio de outro escritório ("já possui o advogado, seja bem-vinda
+# ao escritório", "o Bolsa Família conta como renda") e a fala virava fato do lead. Com a marca real de encaminhada do
+# webhook (app/canal/helena._encaminhada), o que vem dentro do marcador não grava fato de trava ("fala_encaminhada"), e os
+# detectores de risco e de desconfiança do turno leem o texto sem ele.
+_FALA_ENCAMINHADA = re.compile(r"\[O lead enviou (?:um áudio|uma mensagem) encaminhad[ao] de outra pessoa\. "
+                               r"O que (?:se ouve|diz): (.*?)\](?=\s*(?:\n\[|\Z))", re.S)
+
+
+def sem_fala_encaminhada(texto: str) -> str:
+    """O texto do lead sem o que outra pessoa falou no áudio ou na mensagem encaminhada."""
+    return _FALA_ENCAMINHADA.sub(" ", str(texto or ""))
+
+
+def _so_da_fala_encaminhada(extracao: Extracao, historico: list[dict[str, str]], novas: list[str],
+                            travadas: set[str]) -> None:
+    falas = list(novas) + [str(m.get("texto") or "") for m in historico if m.get("autor") == "lead"]
+    if not any(_FALA_ENCAMINHADA.search(str(t)) for t in falas):
+        return
+    do_lead = normalizar(" \n ".join(sem_fala_encaminhada(t) for t in falas))
+    for fato in list(extracao.fatos):
+        if fato.chave not in (FATOS_DE_TRAVA | travadas) and not fato.chave.startswith("renda"):
+            continue
+        trecho = normalizar(fato.trecho)
+        if trecho and trecho not in do_lead:
+            _descartar(extracao, fato, "fala_encaminhada")
+
+
+def sem_nota_do_audio(texto: str) -> str:
+    """Sem a nota do fim não transcrito (app/midia/extrair.NOTA_FIM_NAO_TRANSCRITO): ela é só para o modelo da etapa."""
+    from app.midia.extrair import NOTA_FIM_NAO_TRANSCRITO
+
+    return str(texto).replace("\n" + NOTA_FIM_NAO_TRANSCRITO, "").replace(NOTA_FIM_NAO_TRANSCRITO, "")
+
+
 def _descartar(extracao: Extracao, fato: FatoExtraido, motivo: str) -> None:
     extracao.fatos.remove(fato)
     extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho, "motivo": motivo})
@@ -542,6 +619,17 @@ _SITUACAO_CONTADA: tuple[tuple[str, re.Pattern[str]], ...] = (
                              r"(?:bebe|nenem|filh[oa]|neném)|ganhei (?:o |a |meu |minha |um |uma )?(?:bebe|nenem|filh[oa])|"
                              r"dei a luz)\b")),
 )
+# A gravidez negada por inteiro, sem vírgula nem ponto entre a negação e o verbo (texto sem acento, COM a pontuação).
+# "Não sei se tô grávida" também não é gestante, a não ser com o tempo de gestação ("de 3 ou 4 meses").
+_NEGA_GRAVIDEZ = re.compile(
+    r"\b(?:nao|nem|nunca)\s+(?:eu\s+|mais\s+|nao\s+)?(?:to|tou|estou|ta|esta|tava|estava|fiquei|sou)\s+(?:gravida|gestante)\b|"
+    r"\bnao sei se (?:eu )?(?:to|tou|estou|ta|esta)\s+gravida\b(?!\s+de\s+(?:\w+\s+){1,3}mes)")
+
+
+def _minusculo_com_pontuacao(texto: str) -> str:
+    """Minúsculo e sem acento, mas com a pontuação (normalizar() tira a vírgula que separa "Não," de "tô grávida")."""
+    sem = unicodedata.normalize("NFD", unicodedata.normalize("NFKC", texto or ""))
+    return "".join(c for c in sem if unicodedata.category(c) != "Mn").lower()
 
 
 # Servidor público (pedido do dono, 28/11, todos os produtos): prefeitura, estado ou "concursado" não decidem sozinhos.
@@ -595,7 +683,12 @@ _ADVOGADO_DE_ANTES = re.compile(
     rf"\b(?:tive|tinha|teve|tivemos|ja tive|ja teve|era) (?:um |uma )?(?:{_ADV}|adv|doutor\w*|dra)\b|"
     rf"\b(?:{_ADV}|doutor\w*|dra) (?:tinha|tava|estava|era|que eu tinha)\b|"
     rf"\b(?:{_ADV}|adv|doutor\w*|dra)\b.{{0,140}}\b(?:nao (?:e|esta|ta|cuida|mexe|faz) mais|larg\w*|desist\w*|"
-    r"abandon\w*|deixa(?:r)? quiet\w*|parou|saiu do caso|nao quis mais|dispensei|cancelei|perdeu|nao conseguiu)\b|"
+    r"abandon\w*|deixa(?:r)? quiet\w*|parou|saiu do caso|nao quis mais|dispensei|cancelei|perdeu|nao conseguiu|"
+    # Maternidade A03: a advogada de antes "que não me responde mais", "sumiu". Quem diz "tenho advogado" continua com a
+    # guarda de _ADVOGADO_HOJE (sem retorno: análise da equipe, pela regra da conversa).
+    r"nao (?:me )?(?:responde\w*|retorna\w*|da (?:mais )?retorno|fala mais nada|atende mais)|sumiu|perdi o contato|"
+    r"nao consigo (?:mais )?falar com (?:ela|ele))\b|"
+    rf"\b(?:tinha|tive) (?:falado|conversado|ido) (?:ate )?com (?:um|uma|outr[ao]) (?:{_ADV}|doutor\w*)\b|"
     rf"\b(?:sem|nao tenho (?:mais )?|nao estou com|nao to com) (?:nenhum |mais )?(?:{_ADV}|adv)\b|"
     # AA P09 (conversas reais): procurou e o advogado recusou ou largou; o escritório disse que não dava; um escritório
     # ligou e o lead não assinou nada. "Disse"/"falou" sozinhos não entram: "procurei um advogado e ele falou que ia

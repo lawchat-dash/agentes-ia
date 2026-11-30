@@ -21,8 +21,8 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.midia.extrair import (ErroArquivo, detectar_formato, extrair_texto, fala_vazia, mime_da_imagem,
-                               nome_para_transcricao)
+from app.midia.extrair import (NOTA_FIM_NAO_TRANSCRITO, ErroArquivo, detectar_formato, extrair_texto, fala_do_audio,
+                               fala_vazia, mime_da_imagem, nome_para_transcricao)
 from app.modelo import Chamada, ErroModelo, Modelo
 
 LIMITE_BYTES = 20 * 1024 * 1024
@@ -123,6 +123,25 @@ IMAGEM_SEM_VER = ("[O lead enviou uma imagem que não foi possível ver. Não pe
                   "em 1 frase e siga a pergunta da etapa.]")
 VIDEO_SEM_FALA = ("[O lead enviou um vídeo que não dá para assistir. Não peça reenvio: acolha em 1 frase e siga a "
                   "pergunta da etapa.]")
+# C02 (59 + 14 conversas reais com áudio não ouvido) e Acidente A04: "manda de novo" e "pode escrever?" faziam o lead
+# (que muitas vezes não escreve) mandar o mesmo áudio e travar. Um texto só para o webhook e para a leitura do motor, sem
+# falar de falha técnica. O começo "[O lead enviou um áudio que não foi possível ouvir" não muda: turno._audio_nao_ouvido
+# e turno._MARCA_DE_MIDIA dependem dele.
+AUDIO_NAO_OUVIDO = ("[O lead enviou um áudio que não foi possível ouvir. Diga uma vez, sem culpar o celular dele e sem "
+                    "dizer que só lê mensagem escrita, que não conseguiu entender o áudio, e peça a resposta da pergunta "
+                    "pendente de um jeito fácil (sim ou não, ou uma palavra), ou que alguém de casa escreva junto.]")
+# BPC Autismo A01: áudio (ou texto longo) encaminhado de outra pessoa (escritório, clínica, escola). Só com a marca real
+# do webhook (helena._encaminhada). O começo casa com turno._MARCA_DE_MIDIA; extrator.sem_fala_encaminhada tira o que vem
+# dentro para os fatos de trava e para os detectores de risco e de desconfiança.
+AUDIO_ENCAMINHADO = "[O lead enviou um áudio encaminhado de outra pessoa. O que se ouve: {texto}]"
+TEXTO_ENCAMINHADO = "[O lead enviou uma mensagem encaminhada de outra pessoa. O que diz: {texto}]"
+
+
+def _sem_nota(fala: str) -> tuple[str, str]:
+    """(fala sem a nota do fim não transcrito, a nota com a quebra de linha ou ""): a nota fica fora do marcador."""
+    if fala.endswith("\n" + NOTA_FIM_NAO_TRANSCRITO):
+        return fala[:-len(NOTA_FIM_NAO_TRANSCRITO) - 1], "\n" + NOTA_FIM_NAO_TRANSCRITO
+    return fala, ""
 
 
 def _rotulo(nome: str | None) -> str:
@@ -147,12 +166,16 @@ class _Quem:
 
     def audio_sem_fala(self) -> str:
         if self.lead:
-            return "[O lead enviou um áudio que não foi possível ouvir. Peça com gentileza para ele escrever ou mandar de novo.]"
+            return AUDIO_NAO_OUVIDO
         return f"[{self.sujeito} enviou um áudio ao lead.]"
 
-    def audio_com_fala(self, texto: str) -> str:
-        # A fala do lead vai como ele disse (como a transcrição da Helena); a do atendente leva a marca de quem falou.
-        return texto if self.lead else f"[{self.sujeito} enviou um áudio. O que ele disse: {texto}]"
+    def audio_com_fala(self, texto: str, encaminhada: bool = False) -> str:
+        # A fala do lead vai como ele disse (como a transcrição da Helena); a do atendente leva a marca de quem falou. O
+        # áudio que o lead encaminhou de outra pessoa leva a marca de encaminhado (só com a marca real do webhook).
+        fala, nota = _sem_nota(texto)
+        if self.lead:
+            return (AUDIO_ENCAMINHADO.format(texto=fala) + nota) if encaminhada else texto
+        return f"[{self.sujeito} enviou um áudio. O que ele disse: {fala}]"
 
     def video_sem_fala(self, legenda: str | None) -> str:
         extra = f"\n{legenda}" if legenda else ""
@@ -174,14 +197,17 @@ async def tratar_midia(*, tipo: str, url: str | None, mime: str | None, nome: st
                        transcricao_helena: str | None, http: httpx.AsyncClient, modelo: Modelo,
                        nome_modelo: str = "gpt-4.1-mini", descrever_imagem: DescreverImagem | None = None,
                        transcrever_audio: TranscreverAudio | None = None, ler_pdf: LerPdf | None = None,
-                       quem: str = "o lead") -> ResultadoMidia:
-    """Mídia vira texto para a IA. `quem`: 'o lead' ou 'o atendente' (só muda os marcadores)."""
+                       quem: str = "o lead", encaminhada: bool = False) -> ResultadoMidia:
+    """Mídia vira texto para a IA. `quem`: 'o lead' ou 'o atendente' (só muda os marcadores). `encaminhada`: a marca de
+    encaminhada do webhook (helena._encaminhada), para o áudio que o lead repassou de outra pessoa."""
     autor = _Quem(quem)
     sufixo = autor.sufixo(legenda)
     if tipo == "audio" and transcricao_helena:
-        if fala_vazia(transcricao_helena):
-            return ResultadoMidia(autor.audio_sem_fala(), "audio", erro="transcricao_vazia")
-        return ResultadoMidia(autor.audio_com_fala(transcricao_helena.strip()), "audio")
+        # Sem fala, ou o transcritor em laço ("Não é? Não é?..."): o áudio não foi ouvido (o turno conta os seguidos).
+        fala, erro = fala_do_audio(transcricao_helena)
+        if erro:
+            return ResultadoMidia(autor.audio_sem_fala(), "audio", erro=erro)
+        return ResultadoMidia(autor.audio_com_fala(fala, encaminhada), "audio")
     if not url:
         return ResultadoMidia(f"[{autor.sujeito} enviou um arquivo{_rotulo(nome)} que não chegou. Peça para mandar de novo.]{sufixo}",
                               "desconhecido", erro="sem_url")
@@ -220,9 +246,10 @@ async def tratar_midia(*, tipo: str, url: str | None, mime: str | None, nome: st
             texto, chamada = await transcrever_audio(dados, nome_para_transcricao(dados))
         except ErroModelo as erro:
             return ResultadoMidia(autor.audio_sem_fala(), "audio", erro=erro.motivo)
-        if fala_vazia(texto):
-            return ResultadoMidia(autor.audio_sem_fala(), "audio", erro="transcricao_vazia", chamadas=[chamada])
-        return ResultadoMidia(autor.audio_com_fala(texto.strip()), "audio", chamadas=[chamada])
+        fala, erro = fala_do_audio(texto)
+        if erro:
+            return ResultadoMidia(autor.audio_sem_fala(), "audio", erro=erro, chamadas=[chamada])
+        return ResultadoMidia(autor.audio_com_fala(fala, encaminhada), "audio", chamadas=[chamada])
     if tipo == "audio":
         return ResultadoMidia(autor.audio_sem_fala(), "audio", erro="formato_nao_suportado")
     if formato in ("imagem", "audio", "doc", "desconhecido"):
@@ -287,7 +314,9 @@ async def _video(autor: _Quem, url: str, legenda: str | None, http: httpx.AsyncC
         return ResultadoMidia(autor.video_sem_fala(legenda), "video", erro=erro.codigo)
     except ErroModelo as erro:
         return ResultadoMidia(autor.video_sem_fala(legenda), "video", erro=erro.motivo)
-    if fala_vazia(texto):
-        return ResultadoMidia(autor.video_sem_fala(legenda), "video", erro="transcricao_vazia", chamadas=[chamada])
-    return ResultadoMidia(f"[{autor.sujeito} enviou um vídeo. O que ele fala no vídeo: {texto.strip()}]{autor.sufixo(legenda)}",
-                          "video", chamadas=[chamada])
+    fala, erro = fala_do_audio(texto)
+    if erro:
+        return ResultadoMidia(autor.video_sem_fala(legenda), "video", erro=erro, chamadas=[chamada])
+    fala, nota = _sem_nota(fala)
+    return ResultadoMidia(f"[{autor.sujeito} enviou um vídeo. O que ele fala no vídeo: {fala}]{nota if autor.lead else ''}"
+                          f"{autor.sufixo(legenda)}", "video", chamadas=[chamada])

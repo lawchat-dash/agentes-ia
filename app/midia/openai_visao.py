@@ -100,14 +100,18 @@ class VisaoOpenAI:
                     {"type": "text", "text": PROMPT_RESUMO + "\nResponda só com o resumo, em texto corrido."}]
         return await self._perguntar("ler_pdf", conteudo, 900)
 
-    async def transcrever_audio(self, dados: bytes, nome: str) -> tuple[str, Chamada]:
+    async def transcrever_audio(self, dados: bytes, nome: str, familia: str | None = None) -> tuple[str, Chamada]:
+        """`familia`: o vocabulário da família vai no prompt= (catalogo.VOCABULARIO_TRANSCRICAO). A assinatura de
+        TranscreverAudio não leva o produto, então hoje vai o genérico do Acidente para todos."""
         import openai
+
+        from app.cerebro.catalogo import vocabulario_transcricao
 
         chamada = Chamada(papel="transcrever_audio", modelo=self.modelo_audio)
         inicio = time.monotonic()
         try:
             resposta = await self._cliente.audio.transcriptions.create(
-                model=self.modelo_audio, file=(nome, dados), language="pt")
+                model=self.modelo_audio, file=(nome, dados), language="pt", prompt=vocabulario_transcricao(familia))
         except openai.APIError as erro:
             chamada.sucesso, chamada.erro = False, type(erro).__name__
             raise ErroModelo("transcricao", str(erro)) from erro

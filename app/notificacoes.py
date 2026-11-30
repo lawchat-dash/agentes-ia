@@ -40,6 +40,7 @@ NOMES_DE_EVENTO: dict[str, str] = {
     "sinal:mais_de_um_beneficiario": "Mais de um beneficiário na conversa",
     "sinal:indicacao_em_grupo": "Lead fala por um grupo de pessoas",
     "sinal:violencia": "Lead contou uma situação de violência",
+    "sinal:audio_nao_ouvido": "Áudios do lead que não deu para ouvir",
     # Etapas do catálogo (papéis do n8n): closer -> lead_qualificado, contratos -> lead_iniciou_coleta,
     # assinatura -> aguardando_assinatura, contrato_assinado -> contrato_assinado.
     "etapa:contratos": "Lead começou a passar os dados",

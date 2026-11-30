@@ -106,12 +106,149 @@ _ALUCINACOES = ("legendas pela comunidade amara org", "obrigado por assistir", "
 
 
 def fala_vazia(texto: str | None) -> bool:
-    """Transcrição sem fala de verdade: menos de 2 letras ou números, ou só uma frase de alucinação do transcritor."""
+    """Transcrição sem fala de verdade: menos de 2 letras ou números, só uma frase de alucinação do transcritor, ou só o
+    eco do vocabulário que o motor passa ao transcritor (ver _eco_do_vocabulario)."""
     texto = texto or ""
     if sum(c.isalnum() for c in texto) < 2:
         return True
     normal = " ".join(re.sub(r"[^\w]+", " ", texto.lower()).split())
-    return normal in _ALUCINACOES
+    return normal in _ALUCINACOES or _eco_do_vocabulario(texto)
+
+
+def _sem_acento(texto: str) -> str:
+    import unicodedata
+
+    sem = unicodedata.normalize("NFD", unicodedata.normalize("NFKC", texto or ""))
+    return "".join(c for c in sem if unicodedata.category(c) != "Mn").lower()
+
+
+def _palavras(texto: str) -> list[str]:
+    return re.sub(r"[^a-z0-9]+", " ", _sem_acento(texto)).split()
+
+
+# Palavras de ligação do vocabulário ("sobre", "no", "do"): não contam nem a favor nem contra o eco.
+_LIGACAO = frozenset({"no", "na", "do", "da", "de", "e", "o", "a", "meu", "minha"})
+# Palavras do vocabulário que também são resposta curta de verdade ("Grávida", "Bolsa Família", "encostado",
+# "carteira assinada", "INSS"): sozinhas elas valem como fala; só com outra palavra do vocabulário que não é resposta
+# ("Conversa sobre...", "CadÚnico", "CNIS") ou com 4 palavras ou mais é que viram eco.
+_RESPOSTAS_DO_VOCABULARIO = frozenset({
+    "gravida", "gestante", "encostado", "lavrador", "mei", "roca", "autismo", "tea", "tdah", "laudo", "pericia",
+    "sequela", "bolsa", "familia", "carteira", "assinada", "auxilio", "doenca", "acidente", "inss", "beneficio",
+    "pre", "natal", "salario", "maternidade", "loas", "bpc"})
+
+
+def _vocabularios() -> tuple[str, ...]:
+    from app.cerebro.catalogo import VOCABULARIO_TRANSCRICAO
+
+    return tuple(VOCABULARIO_TRANSCRICAO.values())
+
+
+def _eco_do_vocabulario(texto: str) -> bool:
+    """BPC Autismo A07, Maternidade A02, Acidente A04: com o vocabulário no prompt, o transcritor pode devolver no silêncio
+    o próprio prompt ou um pedaço dele ("Conversa sobre BPC LOAS, INSS", "CadÚnico"). Isso conta como sem fala. Nunca
+    reescreve a transcrição: só diz se ela é eco."""
+    palavras = [p for p in _palavras(texto) if p not in _LIGACAO]
+    if not palavras:
+        return False
+    vocabulario = {p for v in _vocabularios() for p in _palavras(v)}
+    if not all(p in vocabulario for p in palavras):
+        return False
+    return len(palavras) >= 4 or any(p not in _RESPOSTAS_DO_VOCABULARIO for p in palavras)
+
+
+# BPC Autismo A22 e Maternidade A19 (conversas reais): o transcritor entra em laço ("Não é? Não é? ..." 30 vezes) ou
+# vira o ruído numa palavra repetida ("Boa, boa, boa, boa"). Um trecho de 1 a 4 palavras repetido em sequência mais de
+# 3 vezes fica com 2 cópias (do texto original), sem marcador na fala.
+_REPETICOES_MAXIMAS = 3
+_LACO_LONGO = 8                  # repetições que fazem um laço que "comeu" o fim do áudio
+_SOBRA_NO_FIM = 3                # palavras que podem sobrar depois do laço para ele ainda contar como fim
+# Respostas curtas que o lead repete de verdade ("não, não, não"): fora da conta da palavra única.
+_REPETEM_DE_VERDADE = frozenset({"sim", "nao", "isso", "pode", "quero", "ok"})
+NOTA_FIM_NAO_TRANSCRITO = ("[O final deste áudio não foi transcrito. Não suponha o que o lead disse depois; se faltar algo "
+                           "importante, peça uma vez que ele mande de novo a última parte.]")
+
+
+def _tokens(texto: str) -> tuple[list[str], list[str]]:
+    """As palavras do texto como estão (com a pontuação colada) e a chave de cada uma (minúscula, sem acento nem
+    pontuação). Pedaço só de pontuação ou emoji fica colado na palavra anterior."""
+    originais: list[str] = []
+    chaves: list[str] = []
+    for pedaco in (texto or "").split():
+        chave = "".join(_palavras(pedaco))
+        if not chave and originais:
+            originais[-1] += " " + pedaco
+            continue
+        originais.append(pedaco)
+        chaves.append(chave)
+    return originais, chaves
+
+
+def _repeticoes(chaves: list[str]) -> tuple[list[int], int, bool]:
+    """Índices das palavras que ficam, quantas saíram e se um laço longo chegou ao fim da fala."""
+    ficam: list[int] = []
+    removidas, laco_no_fim, i, total = 0, False, 0, len(chaves)
+    while i < total:
+        melhor_n, melhor_vezes = 0, 1
+        for n in range(1, 5):
+            if i + n > total or not all(chaves[i:i + n]):
+                break
+            vezes = 1
+            while chaves[i + vezes * n:i + (vezes + 1) * n] == chaves[i:i + n]:
+                vezes += 1
+            if vezes > _REPETICOES_MAXIMAS and vezes * n > melhor_vezes * max(melhor_n, 1):
+                melhor_n, melhor_vezes = n, vezes
+        if melhor_n:
+            ficam.extend(range(i, i + 2 * melhor_n))
+            removidas += (melhor_vezes - 2) * melhor_n
+            fim = i + melhor_vezes * melhor_n
+            if melhor_vezes >= _LACO_LONGO and total - fim <= _SOBRA_NO_FIM:
+                laco_no_fim = True
+            i = fim
+        else:
+            ficam.append(i)
+            i += 1
+    return ficam, removidas, laco_no_fim
+
+
+def juntar_repeticoes(texto: str | None) -> tuple[str, bool]:
+    """(texto sem as repetições em laço, laco_no_fim). Sem repetição a mais, o texto volta igual, sem nenhuma mudança."""
+    texto = texto or ""
+    originais, chaves = _tokens(texto)
+    ficam, removidas, laco_no_fim = _repeticoes(chaves)
+    if not removidas:
+        return texto, False
+    return " ".join(originais[i] for i in ficam), laco_no_fim
+
+
+def fala_em_laco(texto: str | None) -> bool:
+    """A transcrição é só laço ou ruído: as palavras removidas passam de 60% do total, ou, com 4 palavras ou mais, uma
+    palavra só soma 80% ou mais (fora as respostas que o lead repete de verdade: sim, não, isso, pode, quero, ok)."""
+    _, chaves = _tokens(texto or "")
+    if not chaves:
+        return False
+    _, removidas, _ = _repeticoes(chaves)
+    if removidas / len(chaves) > 0.6:
+        return True
+    if len(chaves) >= 4:
+        from collections import Counter
+
+        palavra, vezes = Counter(chaves).most_common(1)[0]
+        return palavra not in _REPETEM_DE_VERDADE and vezes / len(chaves) >= 0.8
+    return False
+
+
+def fala_do_audio(texto: str | None) -> tuple[str, str | None]:
+    """A transcrição pronta para a IA: (texto, erro). erro = "transcricao_vazia" ou "transcricao_em_laco" (sem fala; o
+    texto volta vazio). Laço que chegou ao fim com conteúdo antes: a nota NOTA_FIM_NAO_TRANSCRITO vai junto, só para o
+    modelo (o extrator a tira)."""
+    if fala_vazia(texto):
+        return "", "transcricao_vazia"
+    if fala_em_laco(texto):
+        return "", "transcricao_em_laco"
+    limpo, laco_no_fim = juntar_repeticoes(str(texto).strip())
+    if fala_vazia(limpo):
+        return "", "transcricao_vazia"
+    return (f"{limpo}\n{NOTA_FIM_NAO_TRANSCRITO}" if laco_no_fim else limpo), None
 
 
 def limpar(texto: str) -> str:
