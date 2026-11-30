@@ -166,7 +166,7 @@ class AuxilioAcidente:
         from app.contrato import dados as cdados
 
         _, erros = cdados.validar_dados(cdados.dados_dos_fatos(fatos), None,
-                                        self.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO)
+                                        self.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO, fatos=fatos)
         # O telefone vem da conversa (o pipeline e a ação gerar_contrato completam com o número do WhatsApp).
         invalidos = [cdados.CAMPOS.get(e.campo, e.campo) for e in erros if e.campo != "telefone"]
         # Os do padrão na ordem de sempre; os extras do modelo (e-mail, RG, estado civil...) depois, na ordem do modelo.

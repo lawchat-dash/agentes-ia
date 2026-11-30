@@ -282,6 +282,7 @@ async def test_laco_para_a_conversa(monkeypatch):
     # Sem a trava do motor, a regra de parada da avaliação continua pegando o laço.
     from app.cerebro import turno
     monkeypatch.setattr(turno, "_resposta_repetida", lambda *a, **k: None)
+    monkeypatch.setattr(turno, "_sem_o_barrado", lambda _e, _s, escolhida, *a, **k: escolhida.mensagens)
     conversa = await conversar("01", lambda r: r.__setitem__("sdr", [r["sdr"][0]] + [repetida] * 5))
     assert conversa.parada == "laco" and "laco" in conversa.codigos() and len(conversa.rodadas) == 4
 

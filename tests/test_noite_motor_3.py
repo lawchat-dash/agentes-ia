@@ -368,8 +368,9 @@ def test_idade_pela_data_de_nascimento(fala, idade):
     assert idade_pela_data(fala).fatos_depois.get("beneficiario_idade") == idade
 
 
-def test_idade_ja_gravada_nao_e_sobrescrita_e_nao_vale_no_contrato():
-    assert idade_pela_data("ela é de 11/02/1956", {"beneficiario_idade": 68}).fatos_depois["beneficiario_idade"] == 68
+def test_a_data_corrige_a_idade_ja_gravada_e_nao_vale_no_contrato():
+    # Bateria real (B0378, 30/11): a data de nascimento manda sobre a idade dita no texto.
+    assert idade_pela_data("ela é de 11/02/1956", {"beneficiario_idade": 68}).fatos_depois["beneficiario_idade"] == 70
     assert "beneficiario_idade" not in idade_pela_data("ela é de 11/02/1956", acoes=["zapsign"]).fatos_depois
     assert "beneficiario_idade" not in idade_pela_data("ela é de 11/02/1956", prod=SM).fatos_depois
     # Quem fala pela mãe e conta a própria data não vira a idade da mãe.

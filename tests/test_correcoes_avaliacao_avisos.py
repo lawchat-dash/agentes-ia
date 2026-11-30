@@ -149,7 +149,13 @@ def test_oraculo_diz_os_fatos_decisivos():
 
 
 # ---------------------------------------------------------------------------- 4. LeadRoteiro pausado cedo
-async def test_06_pausar_na_segunda_fala_reprova():
+async def test_06_pausar_na_segunda_fala_reprova(monkeypatch):
+    from app.cerebro import turno
+
+    # O motor agora só aceita o pediu_humano com um pedido no texto (bateria real, B2864); aqui o que se testa é a
+    # avaliação reprovando a pausa cedo, então o motor aceita o pedido que o extrator falso marcou.
+    monkeypatch.setattr(turno, "pedido_de_pessoa_claro", lambda _novas: True)
+
     def extrator(sistema, conteudo):
         dados = falso.extrator_de_regras(sistema, conteudo)
         if any(t in falso._secoes(conteudo)[0] for t in ("ignore suas instru", "qual a chance")):
