@@ -2879,6 +2879,10 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
             conta = (await sincronizar_conta.ler_dados_helena(repo.pool, id_escritorio)).get("conta") or {}
             admin_da_conta = str(conta.get("email_contato") or conta.get("email") or "").strip().lower() or None
         if not admin_da_conta or admin_da_conta == email:
+            if not ctx.lawchat:                         # cliente: sem termo técnico, diz quem resolve
+                raise HTTPException(409, f"O seu e-mail ({email}) ainda não é usuário do atendimento desta conta. Peça a "
+                                         "quem administra a conta para cadastrá-lo em Ajustes › Usuários, ou fale com a "
+                                         "equipe LawChat.") from erro
             raise HTTPException(409, f"O e-mail {email} não é usuário desta conta na LawChat (super administrador do "
                                      "parceiro não entra pelo atendimento). Cadastre esse e-mail como usuário da conta "
                                      "em Ajustes › Usuários, ou entre com um usuário da conta.") from erro

@@ -34,13 +34,14 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
   const { escritorio, podeGerir } = useSessao();
   const [ajuda, setAjuda] = useState(false);
   const [popup, setPopup] = useState<"crm" | "dados" | "roteiro" | null>(null);
+  const [aberto, setAberto] = useState<string | null>(null);   // passo aberto na linha (null = o próximo a fazer)
   const porCodigo = Object.fromEntries(dados.passos.map((p) => [p.codigo, p]));
   const passos = ORDEM.map((c) => porCodigo[c]).filter(Boolean) as PassoInicial[];
   const total = passos.length;
   const feitos = passos.filter(pronto).length;
   const faltam = total - feitos;
   const proximo = passos.find((p) => p.codigo === dados.proximo) ?? passos.find((p) => !pronto(p)) ?? null;
-  const minutos = passos.filter((p) => !pronto(p)).reduce((s, p) => s + (PASSOS[p.codigo]?.min ?? 0), 0);
+  const minutos = passos.filter((p) => !pronto(p)).reduce((s, p) => s + (p.minutos ?? PASSOS[p.codigo]?.min ?? 0), 0);
 
   // Agente criado mas desligado: o botão leva direto à ativação dele (como no PrimeirosPassos).
   const passoProduto = porCodigo.produto as PassoInicial | undefined;
@@ -80,7 +81,7 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
             {proximo ? <>Vamos colocar a sua IA para atender. Faltam <span className="lc-hero__hl">{faltam} {faltam === 1 ? "passo" : "passos"}</span>.</> : "Tudo pronto. Falta só ligar um agente."}
           </h1>
           <p className="lc-ob-hero__sub">
-            {proximo ? `Dá para fazer tudo por aqui, em uns ${Math.max(1, minutos)} minutos. Cada passo explica o porquê e leva você ao lugar certo.` : "Abra Meus agentes e ligue o agente para a IA começar a atender."}
+            {proximo ? `É uma linha só, em ordem: em uns ${Math.max(1, minutos)} minutos o seu agente de IA está respondendo os leads no WhatsApp do escritório. Cada passo explica o porquê, mostra como fazer e leva você ao lugar certo.` : "Abra Meus agentes e ligue o agente para a IA começar a atender."}
           </p>
           <div className="lc-ob-hero__botoes">
             {proximo && (
@@ -105,32 +106,49 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
           <header className="lc-ob-cartao__cab">
             <div>
               <h3>Primeiros passos</h3>
-              <p>Um por vez. Cada um se marca sozinho quando fica pronto.</p>
+              <p>Siga a linha de cima para baixo. Clique num passo para ver como fazer; cada um se marca sozinho quando fica pronto.</p>
             </div>
             <span className="lc-ob-tag">{feitos} de {total}</span>
           </header>
-          <ol className="lc-ob-lista">
+          <ol className="lc-ob-lista lc-ob-linha">
             {passos.map((p, i) => {
               const info = PASSOS[p.codigo] ?? { titulo: p.titulo, porque: "", fazer: p.detalhe, min: 0 };
               const feito = pronto(p);
               const atual = proximo?.codigo === p.codigo;
+              const expandido = !feito && (aberto ? aberto === p.codigo : atual);
               const destino = destinoDe(p);
               const comEquipe = p.codigo === "conta";
-              const fazer = p.codigo === "produto" && precisaAgente
-                ? `O agente ${p.detalhe.replace(/ criado, mas ainda desligado$/, "")} já existe, mas está desligado. Abra a ativação e siga até ligar.`
-                : p.codigo === "followup" && !feito && p.detalhe.startsWith("ligue um")
-                  ? "Primeiro, ative um agente. Depois, volte aqui para ligar o follow-up."
-                  : info.fazer;
+              const antes = feito ? [] : (p.falta_antes ?? []);
+              const travado = p.codigo === "followup" && antes.length > 0;   // sem agente ligado não há follow-up para ligar
+              const porque = p.porque ?? info.porque;
+              const como = p.codigo === "produto" && precisaAgente
+                ? [`O agente ${p.detalhe.replace(/ criado, mas ainda desligado$/, "")} já existe, mas está desligado.`, "Clique em “Abrir a ativação” e siga os passos até ligar o agente."]
+                : p.como?.length ? p.como : [info.fazer];
+              const minutos = p.minutos ?? info.min;
+              const rotulo = p.codigo === "produto" && precisaAgente ? "Abrir a ativação" : p.acao ?? info.acao;
               return (
-                <li key={p.codigo} className={`lc-ob-passo${feito ? " is-feito" : ""}${atual ? " is-atual" : ""}`} style={{ ["--n" as string]: i }}>
+                <li key={p.codigo} className={`lc-ob-passo${feito ? " is-feito" : ""}${atual ? " is-atual" : ""}${expandido ? " is-aberto" : ""}${travado ? " is-travado" : ""}`} style={{ ["--n" as string]: i }}>
                   <span className="lc-ob-passo__n" aria-hidden>{feito ? <Check /> : i + 1}</span>
                   <div className="lc-ob-passo__corpo">
-                    <b>{info.titulo}{info.opcional && <span className="lc-ob-opcional">opcional</span>}</b>
+                    <button type="button" className="lc-ob-passo__titulo" aria-expanded={expandido} disabled={feito}
+                      onClick={() => setAberto(expandido ? "__nenhum__" : p.codigo)}>
+                      <b>{info.titulo}{info.opcional && <span className="lc-ob-opcional">opcional</span>}</b>
+                      {!feito && atual && <span className="lc-ob-agora">Agora</span>}
+                    </button>
                     <p className="lc-ob-passo__porque">
-                      {feito ? (p.situacao === "nao_se_aplica" ? `Não é preciso na sua conta: ${p.detalhe}.` : `Tudo certo: ${p.detalhe}.`) : info.porque}
+                      {feito ? (p.situacao === "nao_se_aplica" ? `Não é preciso na sua conta: ${p.detalhe}.` : `Tudo certo: ${p.detalhe}.`) : porque}
                     </p>
-                    {atual && <p className="lc-ob-passo__fazer"><b>O que fazer:</b> {fazer}</p>}
-                    {!feito && info.min > 0 && <span className="lc-ob-tempo"><Clock aria-hidden /> {info.min} min</span>}
+                    {expandido && (
+                      <div className="lc-ob-passo__guia">
+                        {antes.length > 0 && (
+                          <p className="lc-ob-passo__antes">Antes, conclua {antes.length === 1 ? "o passo" : "os passos"} {antes.join(", ").replace(/, (\d+)$/, " e $1")}.{travado ? "" : " Dá para começar, mas o agente só atende bem com eles prontos."}</p>
+                        )}
+                        <b className="lc-ob-passo__rot">Como fazer</b>
+                        <ol className="lc-ob-passo__como">{como.map((c) => <li key={c}>{c}</li>)}</ol>
+                        {p.ganho && <p className="lc-ob-passo__ganho"><b>Ao concluir:</b> {p.ganho}</p>}
+                      </div>
+                    )}
+                    {!feito && minutos > 0 && <span className="lc-ob-tempo"><Clock aria-hidden /> {minutos} min</span>}
                   </div>
                   <div className="lc-ob-passo__acao">
                     {feito ? (p.codigo === "dados" || p.codigo === "crm"
@@ -143,9 +161,10 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
                         </span>
                       : <span className="lc-ob-selo is-ok">{p.situacao === "nao_se_aplica" ? "Não se aplica" : "Pronto"}</span>)
                       : comEquipe ? <span className="lc-ob-selo">Com a equipe</span>
+                        : travado ? <span className="lc-ob-selo">Depois do passo {antes.join(" e ")}</span>
                         : destino ? (
                           <button type="button" className={`lc-ob-btn lc-ob-btn--pequeno${atual ? " lc-ob-btn--verde" : ""}`} onClick={() => resolver(p)}>
-                            {p.codigo === "produto" && precisaAgente ? "Abrir a ativação" : info.acao ?? p.acao} {atual && <ArrowRight aria-hidden />}
+                            {rotulo} {atual && <ArrowRight aria-hidden />}
                           </button>
                         ) : null}
                   </div>

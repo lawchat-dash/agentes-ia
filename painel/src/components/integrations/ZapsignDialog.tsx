@@ -217,7 +217,7 @@ export function ZapsignDialog({ open, onOpenChange, value, onSave, saving, produ
             <Tabs value={tab} onValueChange={setTab}>
               <TabsList className="grid w-full grid-cols-3 bg-[#eef1f5] p-1 h-auto">
                 <TabsTrigger value="modelos" className="text-xs gap-1.5 text-[#667085] data-[state=active]:bg-white data-[state=active]:text-[#101828] data-[state=active]:shadow-sm data-[state=active]:font-semibold"><RefreshCw className="size-3.5" />Sincronizar modelos</TabsTrigger>
-                <TabsTrigger value="agentes" className="text-xs gap-1.5 text-[#667085] data-[state=active]:bg-white data-[state=active]:text-[#101828] data-[state=active]:shadow-sm data-[state=active]:font-semibold"><Bot className="size-3.5" />Configurar Agentes</TabsTrigger>
+                <TabsTrigger value="agentes" className="text-xs gap-1.5 text-[#667085] data-[state=active]:bg-white data-[state=active]:text-[#101828] data-[state=active]:shadow-sm data-[state=active]:font-semibold"><Bot className="size-3.5" />Conferir campos do contrato</TabsTrigger>
                 <TabsTrigger value="pos" className="text-xs gap-1.5 text-[#667085] data-[state=active]:bg-white data-[state=active]:text-[#101828] data-[state=active]:shadow-sm data-[state=active]:font-semibold"><Settings2 className="size-3.5" />Verificar assinatura</TabsTrigger>
               </TabsList>
 
@@ -226,7 +226,7 @@ export function ZapsignDialog({ open, onOpenChange, value, onSave, saving, produ
                 {/* Chave de API (somente leitura, com revelar) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold">Chave API</Label>
+                    <Label className="text-xs font-semibold">Chave de acesso da ZapSign</Label>
                     <a href="https://docs.zapsign.com.br/" target="_blank" rel="noopener noreferrer" className="text-[11px] font-semibold text-primary inline-flex items-center gap-1">
                       <ExternalLink className="size-3" />Ver tutorial
                     </a>
@@ -261,7 +261,7 @@ export function ZapsignDialog({ open, onOpenChange, value, onSave, saving, produ
 
                   <div className="relative mb-2">
                     <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                    <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome, ID do modelo ou variável…" className="pl-9 h-9" />
+                    <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo pelo nome…" className="pl-9 h-9" />
                   </div>
 
                   {modelos.length === 0 ? (
@@ -299,7 +299,7 @@ export function ZapsignDialog({ open, onOpenChange, value, onSave, saving, produ
                 </div>
 
                 <div className="flex justify-between gap-2 pt-3 border-t border-border/60">
-                  <Button variant="ghost" onClick={desconectar} disabled={busy || committing}>Desligar neste produto</Button>
+                  <Button variant="ghost" onClick={desconectar} disabled={busy || committing}>Não usar contrato neste agente</Button>
                   <Button
                     onClick={() => setTab("agentes")}
                     disabled={!selModel}
@@ -575,7 +575,7 @@ function ConnectForm({ token, setToken, onConnect, busy, contaConectada, finalSe
       <div className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 flex items-start gap-2.5">
         <ShieldCheck className="size-4 text-warning shrink-0 mt-0.5" />
         <div className="text-[13px] leading-snug text-[#101828]">
-          <strong>Obrigatório para ativar o agente.</strong> Sem o ZapSign conectado, o agente <strong>não consegue gerar nem fechar contratos automaticamente</strong> na conversa — é o que fecha a venda pela IA.
+          <strong>Recomendado.</strong> Dá para ativar sem ela, mas sem a ZapSign conectada o agente <strong>não consegue gerar nem fechar contratos automaticamente</strong> na conversa — é o que fecha a venda pela IA.
         </div>
       </div>
       <p className="text-sm text-muted-foreground leading-relaxed">
@@ -608,7 +608,7 @@ function ConnectForm({ token, setToken, onConnect, busy, contaConectada, finalSe
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <Label className="text-xs font-semibold">Token de API</Label>
+          <Label className="text-xs font-semibold">Chave de acesso da ZapSign</Label>
           <a href="https://docs.zapsign.com.br/" target="_blank" rel="noopener noreferrer" className="text-[11px] font-semibold text-primary inline-flex items-center gap-1">
             <ExternalLink className="size-3" />Ver tutorial
           </a>

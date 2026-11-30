@@ -65,7 +65,17 @@ async def test_dados_do_escritorio_marcam_o_passo(ambiente):  # noqa: F811
 
     vazio = (await cliente.get("/api/escritorio/dados", headers=h)).json()
     assert vazio["preenchido"] is False and vazio["valores"] == {} and vazio["campos"][0]["chave"] == "nome"
-    assert _passos((await cliente.get("/api/inicio/primeiros-passos", headers=h)).json())["dados"]["situacao"] == "pendente"
+    todos = (await cliente.get("/api/inicio/primeiros-passos", headers=h)).json()
+    assert _passos(todos)["dados"]["situacao"] == "pendente"
+    # Cada passo traz o guia (para que serve, como fazer, o que se ganha) e o número na linha; o follow-up só depois
+    # do agente ligado, e o agente pede os passos de antes que ainda faltam.
+    numeros = [p["numero"] for p in todos["passos"]]
+    assert numeros == list(range(1, len(numeros) + 1))
+    for p in todos["passos"]:
+        assert p["porque"] and p["como"] and p["ganho"] and isinstance(p["falta_antes"], list), p["codigo"]
+    passos = _passos(todos)
+    assert passos["followup"]["falta_antes"] == [passos["produto"]["numero"]]
+    assert passos["dados"]["numero"] in passos["produto"]["falta_antes"]
 
     # Sem nome não salva; campo desconhecido é recusado.
     assert (await cliente.put("/api/escritorio/dados", headers=h, json={"valores": {"cnpj": "1"}})).status_code == 400

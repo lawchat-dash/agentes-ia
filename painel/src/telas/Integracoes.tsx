@@ -44,29 +44,29 @@ function IntegracaoHelena({ integracao, canais, saude, webhookPossivel, aoMudar 
       <div className="form">
         <div className="grid2">
           <div className="field">
-            <label htmlFor="token-helena">Token da conta na LawChat</label>
+            <label htmlFor="token-helena">Chave de acesso da Central de Atendimento</label>
             <div style={{ display: "flex", gap: 8 }}>
               <input id="token-helena" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)}
                 placeholder={integracao?.final_segredo ? `Salvo, termina em ${integracao.final_segredo}` : "Cole o token aqui"} />
               <BotaoBrilho size="md" radius={10} disabled={ocupado || token.trim().length < 10}
                 onClick={() => executar(async () => { await enviar("/integracoes/helena", { token: token.trim() }, "PUT"); setToken(""); aoMudar(); }, "Token salvo e testado.")}><KeyRound />Salvar</BotaoBrilho>
             </div>
-            <span className="ajuda">Na LawChat: Ajustes › Integrações › Integração via API. O token fica no cofre do servidor; aqui só aparece o final.</span>
+            <span className="ajuda">Normalmente a equipe LawChat já deixa isto pronto. Se pedirem: na Central de Atendimento, Ajustes › Integrações › Integração via API; copie a chave e cole aqui. Ela fica guardada com segurança; aqui só aparece o final.</span>
             {integracao?.erro && <Alerta tipo="bad">{integracao.erro}</Alerta>}
           </div>
           <div className="field">
-            <span className="lbl">Recebimento de mensagens (webhook)</span>
+            <span className="lbl">Recebimento das mensagens</span>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               {caiu ? <span className="chip bad">desconectado</span>
                 : webhook ? <span className="chip ok"><CheckCircle2 size={12} />conectado</span> : <span className="chip warn">não conectado</span>}
               <button className="btn" style={caiu ? { background: "var(--bad)", borderColor: "var(--bad)", color: "#fff" } : undefined} disabled={ocupado || !conectada || !webhookPossivel}
                 onClick={() => executar(async () => { const r = await api<{ assinatura: { acao: string } }>("/integracoes/helena/conectar", { metodo: "POST" }); aoMudar(); return r; },
-                  "Webhook da LawChat conferido.")}><Link2 />{caiu ? "Reconectar webhook" : webhook ? "Conferir webhook" : "Conectar webhook"}</button>
+                  "Recebimento das mensagens conferido.")}><Link2 />{caiu ? "Religar o recebimento" : webhook ? "Conferir o recebimento" : "Ligar o recebimento"}</button>
             </div>
-            <span className="ajuda">O sistema cria a assinatura na LawChat sozinho e confere a cada 10 minutos se ela continua ligada (se cair, religa sozinho).</span>
-            {caiu && <Alerta tipo="bad">O webhook caiu e não deu para religar sozinho{integracao?.config?.webhook_erro ? `: ${integracao.config.webhook_erro}` : ""}. As mensagens não chegam à IA até reconectar.</Alerta>}
+            <span className="ajuda">Liga a IA às mensagens que chegam no WhatsApp. A ativação do primeiro agente já faz isso sozinha; o sistema confere a cada 10 minutos e religa se cair.</span>
+            {caiu && <Alerta tipo="bad">O recebimento das mensagens caiu e não deu para religar sozinho{integracao?.config?.webhook_erro ? `: ${integracao.config.webhook_erro}` : ""}. As mensagens não chegam à IA até clicar em “Religar o recebimento”.</Alerta>}
             {integracao?.config?.webhook_conferido_em && <span className="muted" style={{ fontSize: 12 }}>Conferido pelo sistema: {quando(integracao.config.webhook_conferido_em)}</span>}
-            {!webhookPossivel && <Alerta tipo="warn">O servidor ainda não tem endereço público configurado. A equipe LawChat precisa definir AGENTESIA_URL_PUBLICA.</Alerta>}
+            {!webhookPossivel && <Alerta tipo="warn">O recebimento de mensagens ainda não está liberado na sua conta. Fale com o suporte LawChat.</Alerta>}
           </div>
         </div>
 
@@ -74,7 +74,7 @@ function IntegracaoHelena({ integracao, canais, saude, webhookPossivel, aoMudar 
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
             <span className="lbl">Números encontrados na LawChat</span>
             <button className="btn sm" style={{ marginLeft: "auto" }} disabled={ocupado || !conectada}
-              onClick={() => executar(async () => { await api("/integracoes/helena/canais", { metodo: "POST" }); aoMudar(); }, "Números atualizados.")}><RefreshCw />Atualizar da LawChat</button>
+              onClick={() => executar(async () => { await api("/integracoes/helena/canais", { metodo: "POST" }); aoMudar(); }, "Números atualizados.")}><RefreshCw />Buscar números de novo</button>
           </div>
           {canais.length === 0 ? <Vazio>Nenhum número ainda. Salve o token para buscar.</Vazio> : (
             <div className="lst"><table>
@@ -83,11 +83,11 @@ function IntegracaoHelena({ integracao, canais, saude, webhookPossivel, aoMudar 
                 const s = saudeDo.get(c.id);
                 return (
                   <tr key={c.id}>
-                    <td className="mono">{formatarTelefone(c.numero_normalizado)}<div className="s mono" style={{ fontSize: 10.5 }}>{c.id_canal_helena}</div></td>
+                    <td className="mono">{formatarTelefone(c.numero_normalizado)}</td>
                     <td><TipoNumero tipo={c.tipo} aviso={s?.aviso_tipo} /></td>
                     <td>{s ? <SeloSaude selo={s.selo} /> : <span className="muted">—</span>}</td>
                     <td>{c.nome_agente ?? <span className="muted">livre</span>}</td>
-                    <td><Situacao valor={c.ativo ? "ativo" : "encerrado"} texto={c.ativo ? "ativo" : "desligado na LawChat"} /></td>
+                    <td><Situacao valor={c.ativo ? "ativo" : "encerrado"} texto={c.ativo ? "ativo" : "desconectado no WhatsApp"} /></td>
                     <td style={{ textAlign: "right" }}>{conectada && <TestarConexao idCanal={c.id} numero={formatarTelefone(c.numero_normalizado)} />}</td>
                   </tr>
                 );
@@ -112,7 +112,7 @@ function IntegracaoCrm({ integracao, aoMudar }: { integracao?: Integracao; aoMud
   return (
     <Painel titulo="CRM da LawChat" acoes={<button className="btn sm" onClick={carregar} disabled={ocupado}><RefreshCw />Ler painéis</button>}>
       <div className="form">
-        <p className="sec" style={{ margin: 0 }}>Escolha o painel onde os leads da IA aparecem. Quais colunas usar em cada etapa você define em cada agente, na aba "Funções e automações".</p>
+        <p className="sec" style={{ margin: 0 }}>Escolha o painel onde os leads da IA aparecem. Depois, ligue cada momento do atendimento a uma coluna em Painel Inicial › Primeiros passos › Criar o CRM.</p>
         {integracao?.config?.titulo_painel && !paineis && <div><span className="lbl">Painel em uso: </span>{integracao.config.titulo_painel}</div>}
         {paineis && (
           <label className="field"><span className="lbl">Painel</span>

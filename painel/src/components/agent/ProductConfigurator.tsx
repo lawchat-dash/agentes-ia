@@ -209,7 +209,7 @@ const BUILD_STEPS = [
   { label: "Aplicando prompts e regras", Icon: Settings2 },
   { label: "Conectando o WhatsApp", Icon: MessageSquare },
   { label: "Configurando integrações", Icon: Globe },
-  { label: "Finalizando o provisionamento", Icon: Rocket },
+  { label: "Finalizando", Icon: Rocket },
 ];
 
 /** Temperatura padrão e indicada para atendimento jurídico (segue o roteiro sem soar robótica). */
@@ -479,7 +479,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     setSavingTab(true);
     await salvarRascunho();
     setSavingTab(false);
-    if (isEdit) toast.success(`${label} guardado`, { description: "Clique em Salvar alterações para aplicar no agente." });
+    if (isEdit) toast.success(`${label} guardado`, { description: "Para valer no agente, vá até Revisão e clique em Confirmar e salvar." });
     else toast.success(`${label} salvo`);
   };
 
@@ -619,11 +619,11 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
         setWaSyncError({
           tipo: "atencao",
           title: "Nenhum número de WhatsApp encontrado",
-          detail: "Não achamos nenhum número de WhatsApp conectado à sua conta. Confira se o número está conectado na LawChat e tente de novo.",
+          detail: "Não achamos nenhum número de WhatsApp conectado à sua conta. Clique em “Conectar um número” (abre Canais de atendimento numa aba nova), leia o QR code com o celular do escritório e depois clique em “Tentar de novo”.",
         });
         toast.warning("Nenhum número encontrado", { id: "ativar-sync-whatsapp" });
       } else {
-        toast.success(`${normalized.length} número(s) sincronizado(s)`, { id: "ativar-sync-whatsapp" });
+        toast.success(`${normalized.length} número(s) encontrado(s)`, { id: "ativar-sync-whatsapp" });
       }
     } catch (e: any) {
       setWaNumbers([]);
@@ -634,17 +634,20 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
         detail: "Pode ser uma instabilidade momentânea na conexão com o WhatsApp. Tente de novo em alguns segundos — se continuar, fale com o suporte.",
         tecnico,
       });
-      toast.error("Não conseguimos buscar seus números", { id: "ativar-sync-whatsapp", description: "Tente sincronizar de novo em alguns segundos." });
+      toast.error("Não conseguimos buscar seus números", { id: "ativar-sync-whatsapp", description: "Clique em “Buscar de novo” em alguns segundos." });
     } finally {
       setSyncingWa(false);
     }
   };
 
-  // Voltou da lixeira: já busca os números (o anterior pode estar com outro produto).
+  // Ativação nova (ou voltou da lixeira): já busca os números ao abrir, sem o cliente ter de achar o "Sincronizar"
+  // (o anterior pode estar com outro produto). Uma vez só, quando a conta estiver carregada.
+  const buscouNumeros = useRef(false);
   useEffect(() => {
-    if (reativando) syncWhatsapp();
+    if (buscouNumeros.current || !workspace?.id) return;
+    if (reativando || !isEdit) { buscouNumeros.current = true; syncWhatsapp(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [workspace?.id]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
@@ -937,7 +940,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     setSavingAgent(true);
     try {
       await salvarRascunho();
-      if (isEdit) toast.success(`${ROLE_META[cur.role].label} guardado`, { description: "Clique em Salvar alterações para aplicar no agente." });
+      if (isEdit) toast.success(`${ROLE_META[cur.role].label} guardado`, { description: "Para valer no agente, vá até Revisão e clique em Confirmar e salvar." });
       else toast.success(`${ROLE_META[cur.role].label} salvo`);
     } catch (e: any) {
       toast.error("Erro ao salvar", { description: e.message });
@@ -1115,7 +1118,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
   const revisao = [
     { key: "identidade", obrig: true, opcional: false, vazio: false, ok: !!name.trim(), label: "Identidade", det: !name.trim() ? "Defina o nome do agente" : !selectedWhatsapp ? `${name} · sem número ainda (conecte depois)` : `${name} · ${selectedWhatsapp}`, ir: () => setStep(1) },
     { key: "comportamento", obrig: false, opcional: false, vazio: false, ok: true, label: "Comportamento", det: llmModels.find((m) => m.id === selectedModel)?.name ?? "Modelo padrão", ir: () => setStep(2) },
-    { key: "conteudo", obrig: false, opcional: true, vazio: false, ok: productFields.length === 0, label: "Conteúdo · campos {{ }}", det: productFields.length === 0 ? "Todos os campos aplicados" : `${productFields.length} campo${productFields.length > 1 ? "s" : ""} {{ }} — na Edição rápida: Aplicar o valor ou Excluir os que não usar`, ir: () => { setStep(3); setStep3Tab("campos"); } },
+    { key: "conteudo", obrig: false, opcional: true, vazio: false, ok: productFields.length === 0, label: "Conteúdo · preenchimento rápido", det: productFields.length === 0 ? "Todos os campos preenchidos" : `${productFields.length} campo${productFields.length > 1 ? "s" : ""} para preencher — no Preenchimento rápido: aplique o valor ou exclua os que não usar`, ir: () => { setStep(3); setStep3Tab("campos"); } },
     // ZapSign é opcional na ativação: dá para ativar e treinar sem conta; sem ele a IA não gera o contrato sozinha
     // (na Coleta de Dados a equipe recebe o caso para mandar o contrato).
     { key: "integracao", obrig: false, opcional: true, vazio: zapStatus !== "ok", ok: zapStatus === "ok", label: "Integração ZapSign", det: zapStatus === "ok" ? `Contrato: ${zapModelo ?? "modelo selecionado"}` : zapStatus === "pending" ? "Conectada, mas falta selecionar o modelo do contrato (pode ser depois)" : "Sem ZapSign por enquanto: a IA não gera o contrato sozinha (pode conectar depois)", ir: () => setStep(4) },
@@ -1157,7 +1160,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     const modelName = (id?: string) => llmModels.find((m) => m.id === id)?.name ?? (id || "—");
     const pausaStr = (h: number) => (h === -1 ? "nunca" : h >= 60 ? `${h / 60}h` : `${h}min`);
     const comportamentoStr = (t: number, d: number, h: number, s: boolean) =>
-      `temp ${t.toFixed(1)} · delay ${d}s · pausa ${pausaStr(h)} · ${s ? "24h" : "horário comercial"}`;
+      `temp ${t.toFixed(1)} · espera ${d}s · pausa ${pausaStr(h)} · ${s ? "24h" : "horário comercial"}`;
     const ePlural = (n: number, sing: string, plur: string) => `${n} ${n === 1 ? sing : plur}`;
 
     const items = [
@@ -1378,7 +1381,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     if (nCobertas) {
       toast.success(`${nCobertas} áudio${nCobertas > 1 ? "s" : ""} do roteiro já ${nCobertas > 1 ? "estão ligados" : "está ligado"} ao agente`, {
         id: "audios-ligados",
-        description: faltam ? `Falta${faltam > 1 ? "m" : ""} ${faltam} obrigatório${faltam > 1 ? "s" : ""}: veja na Edição rápida de mídias.`
+        description: faltam ? `Falta${faltam > 1 ? "m" : ""} ${faltam} obrigatório${faltam > 1 ? "s" : ""}: veja em Áudios do atendimento.`
           : "O agente manda a mídia de hoje: a sua gravação ou a voz escolhida. Nada a confirmar.",
       });
     }
@@ -1588,7 +1591,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
         // Ligado na hora: mostra o terminal da ativação; ao fechar, vai para Meus agentes.
         setTerminalAtivacao(true);
       } else {
-        toast.success("🎉 Seu agente está pronto!", { description: "Abrindo Meus Produtos…" });
+        toast.success("🎉 Seu agente está pronto!", { description: "Abrindo Meus agentes…" });
         setTimeout(() => { if (mountedRef.current) navigate(`/meus-produtos`); }, 900);
       }
     } catch (e: any) {
@@ -1803,7 +1806,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                   <Input
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Ex: Distrato Imobiliário, Comercial Trabalhista..."
+                    placeholder="Ex.: Sofia, ou Auxílio-Acidente – número 2"
                     required
                     aria-required="true"
                     aria-invalid={!name.trim()}
@@ -1817,7 +1820,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                     <span className="text-[11px] font-semibold text-muted-foreground mr-0.5 inline-flex items-center gap-1">
                       <Sparkles className="size-3 text-primary" />Sugestões:
                     </span>
-                    {["Sofia", "LawChat", "Laura", "Alice", "Beatriz", "Valentina", "Lorena", "Júlia", "Marina", "Clara"].map((n) => (
+                    {["Sofia", "Laura", "Alice", "Beatriz", "Valentina", "Lorena", "Júlia", "Marina", "Clara"].map((n) => (
                       <button
                         key={n}
                         type="button"
@@ -1842,12 +1845,12 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                     {(!isEdit || changingNumber) && (
                       <Button onClick={syncWhatsapp} disabled={syncingWa} variant="outline" size="sm" className="shrink-0">
                         {syncingWa ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="size-3.5 mr-1.5" />}
-                        Sincronizar
+                        Buscar de novo
                       </Button>
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground mb-3">
-                    É o número onde a IA vai <strong>atender e responder sozinha</strong>. Ao ativar, ela passa a responder as mensagens que chegarem aqui. Sincronize e escolha um número disponível.
+                    É o número onde a IA vai <strong>atender e responder sozinha</strong>. Ao ativar, ela passa a responder as mensagens que chegarem aqui. Escolha um número disponível na lista (conectou um número agora? clique em “Buscar de novo”).
                   </p>
 
                   {/* MODO EDIÇÃO: número já conectado (preview) — só troca se pedir. */}
@@ -1908,12 +1911,18 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                         <Aviso
                           tipo={waSyncError.tipo}
                           titulo={waSyncError.title}
-                          acoes={
+                          acoes={<>
                             <Button type="button" size="sm" variant="outline" onClick={syncWhatsapp} disabled={syncingWa}>
                               {syncingWa ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="size-3.5 mr-1.5" />}
                               {syncingWa ? "Tentando..." : "Tentar de novo"}
                             </Button>
-                          }
+                            {waSyncError.tipo === "atencao" && (
+                              // Sem número: leva a Canais de atendimento numa aba nova (a ativação fica salva como rascunho aqui).
+                              <Button type="button" size="sm" variant="outline" onClick={() => window.open("/minha-conta/canais", "_blank", "noopener")}>
+                                <MessageSquare className="size-3.5 mr-1.5" />Conectar um número
+                              </Button>
+                            )}
+                          </>}
                         >
                           {waSyncError.detail}
                           {waSyncError.tecnico && (
@@ -1928,7 +1937,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                         </Aviso>
                       ) : (
                         <div className="text-sm text-muted-foreground text-center py-8 border border-dashed rounded-xl">
-                          {syncingWa ? "Sincronizando números..." : "Clique em \"Sincronizar\" para listar os números disponíveis."}
+                          {syncingWa ? "Buscando os números do escritório..." : "Clique em \"Buscar de novo\" para listar os números disponíveis."}
                         </div>
                       )
                     ) : (
@@ -2024,7 +2033,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                 <Card className="p-6 lc-card">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div>
-                      <Label className="text-sm font-semibold text-[#101828]">Delay de resposta</Label>
+                      <Label className="text-sm font-semibold text-[#101828]">Tempo de espera antes de responder</Label>
                       <p className="text-xs text-[#667085] mt-1">Tempo que o agente espera juntando as mensagens do lead antes de responder de uma vez.</p>
                     </div>
                     <span className="text-xs font-semibold px-2.5 py-1 rounded-md" style={{ color: catC1, backgroundColor: `${catC1}14` }}>{responseDelay}s</span>
@@ -2068,7 +2077,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                         </div>
                         <div className="min-w-0">
                           <div className="text-[11px] font-bold text-[#101828]">Evita parecer suspeito</div>
-                          <div className="text-[11px] text-[#667085] leading-snug mt-0.5">Respostas robóticas e instantâneas levantam suspeita do lead e do WhatsApp. O delay reduz esse risco.</div>
+                          <div className="text-[11px] text-[#667085] leading-snug mt-0.5">Respostas robóticas e instantâneas levantam suspeita do lead e do WhatsApp. Esperar uns segundos reduz esse risco.</div>
                         </div>
                       </div>
                     </div>
@@ -2145,18 +2154,18 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                 {/* Temperatura */}
                 <Card className="p-6 lc-card">
                   <div className="flex items-center justify-between gap-3">
-                    <Label className="text-sm font-semibold text-[#101828]">Temperatura (criatividade da resposta)</Label>
+                    <Label className="text-sm font-semibold text-[#101828]">Jeito de responder: mais fiel ao roteiro ou mais solto</Label>
                     <span className="flex items-center gap-1.5">
                       {Math.abs(temperature[0] - TEMPERATURA_INDICADA) < 0.05
                         ? <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#e3f7e8] text-[#067a2b]">✓ Indicada</span>
-                        : <button type="button" onClick={() => setTemperature([TEMPERATURA_INDICADA])} className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-[#c6f0d2] text-[#067a2b] hover:bg-[#ecfdf3]">Usar a indicada (0.5)</button>}
+                        : <button type="button" onClick={() => setTemperature([TEMPERATURA_INDICADA])} className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-[#c6f0d2] text-[#067a2b] hover:bg-[#ecfdf3]">Voltar ao recomendado (0.5)</button>}
                       <span className="text-xs font-semibold px-2.5 py-1 rounded-md" style={{ color: catC1, backgroundColor: `${catC1}14` }}>{temperature[0].toFixed(1)}</span>
                     </span>
                   </div>
                   <p className="text-xs text-[#667085] mt-1 leading-relaxed">
                     Controla o quanto o agente "improvisa" ao responder. Quanto <strong>mais baixo</strong>, mais ele segue o roteiro ao pé da letra
                     (respostas previsíveis e consistentes, sempre parecidas). Quanto <strong>mais alto</strong>, mais ele varia as palavras e soa
-                    natural, porém aumenta a chance de fugir do script e inventar coisas. A indicada para atendimento jurídico é <strong>0.5</strong>.
+                    natural, porém aumenta a chance de fugir do roteiro e inventar coisas. A indicada para atendimento jurídico é <strong>0.5</strong>.
                   </p>
                   <div className="mt-4">
                     <div style={{ ["--primary" as any]: hexToHsl(catC1) }}>
@@ -2194,7 +2203,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                           {selectedModel === template.recommended_model && (
                             <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-success/15 text-success border border-success/30 uppercase align-middle">Padrão</span>
                           )}
-                          . É o modelo que vai para o agente (enviado ao backend). Recomendamos manter o <strong>GPT-4.1 Mini</strong>.
+                          . É a IA que vai responder os leads. Recomendamos manter o <strong>GPT-4.1 Mini</strong>.
                         </p>
                       </div>
                       <ChevronDown className="size-4 text-muted-foreground group-open:rotate-180 transition shrink-0" />
@@ -2254,13 +2263,13 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                     <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: catC1 }}>Passo 3 · Conteúdo</div>
                     <h1 className="text-[1.8rem] font-bold tracking-tight text-[#101828] leading-tight">Configure o conteúdo</h1>
                     <p className="text-[#667085] mt-1 leading-relaxed">
-                      Aqui você ajusta as <strong>regras gerais</strong>, o <strong>prompt de cada agente</strong>, o <strong>FAQ</strong> e as <strong>objeções</strong>.
+                      Tudo já vem pronto no padrão LawChat. Confira o <strong>Preenchimento rápido</strong> (dados que mudam de escritório para escritório); instruções de cada etapa, perguntas frequentes e objeções são opcionais.
                     </p>
                   </div>
                 </div>
                 {/* Dica rápida (estilo Linear/Notion) */}
                 <Aviso tipo="dica" compacto titulo="Dica rápida" className="hidden xl:block max-w-[280px] shrink-0">
-                  Digite <strong>@</strong> no prompt para inserir mídia ou transferir o lead a outro agente.
+                  Nas instruções, digite <strong>@</strong> para inserir um áudio ou passar o lead para outra etapa.
                 </Aviso>
               </div>
 
@@ -2318,7 +2327,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                             >
                               {done ? <Check className="size-4" strokeWidth={3} /> : <Braces className="size-4" />}
                             </div>
-                            <span className={`text-sm font-bold flex-1 min-w-0 truncate ${done ? "text-[#64748b]" : "text-[#101828]"}`}>Edição rápida de Prompt</span>
+                            <span className={`text-sm font-bold flex-1 min-w-0 truncate ${done ? "text-[#64748b]" : "text-[#101828]"}`}>Preenchimento rápido</span>
                             {done ? (
                               <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#dcfce7] text-[#16a34a] shrink-0 inline-flex items-center gap-0.5"><Check className="size-2.5" strokeWidth={3} />OK</span>
                             ) : (
@@ -2329,7 +2338,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                             {done ? (
                               <>Tudo preenchido. Os valores já entraram em todos os agentes.</>
                             ) : (
-                              <>⚡ Atalho: preenche os campos <span className="font-semibold">{"{{ }}"}</span> em <strong>todos os agentes</strong> de uma vez.</>
+                              <>⚡ Preencha aqui os dados do seu caso (ex.: nome do agente, honorários): entram em <strong>todas as etapas</strong> de uma vez.</>
                             )}
                           </p>
                         </button>
@@ -2354,11 +2363,11 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                             <div className="size-7 rounded-lg grid place-items-center shrink-0 shadow-sm" style={{ backgroundImage: "linear-gradient(135deg, #22d3ee, #0891b2)", color: "#fff" }}>
                               <Headphones className="size-4" />
                             </div>
-                            <span className="text-sm font-bold flex-1 min-w-0 truncate text-[#101828]">Edição rápida de mídias</span>
+                            <span className="text-sm font-bold flex-1 min-w-0 truncate text-[#101828]">Áudios do atendimento</span>
                             {n > 0 && <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#cffafe] text-[#0891b2] shrink-0">{n}</span>}
                           </div>
                           <p className="text-[10.5px] mt-1.5 leading-snug text-[#0e7490]">
-                            🎧 Veja a mídia de cada <span className="font-semibold">[[midia:…]]</span>: a sua gravação ou a voz escolhida.
+                            🎧 Veja qual áudio vai em cada parte do atendimento: a sua gravação ou a voz escolhida.
                           </p>
                         </button>
                       );
@@ -2367,7 +2376,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
 
                     <div className="my-2.5 border-t border-[#f0f2f6]" />
 
-                    <div className="px-1.5 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">Agentes do funil</div>
+                    <div className="px-1.5 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">Etapas do atendimento</div>
 
                     {/* lista de agentes com conector de funil */}
                     <div className="relative">
@@ -2414,7 +2423,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                       { id: "faq", label: "FAQ", hint: "Perguntas frequentes", icon: <MessageSquare className="size-4" />, disabled: false },
                       { id: "objecoes", label: "Objeções", hint: "Como contorná-las", icon: <Shield className="size-4" />, disabled: false },
                       { id: "dados_escritorio", label: "Dados do Escritório", hint: "Informações da firma", icon: <Building2 className="size-4" />, disabled: false },
-                      { id: "honorarios", label: "Honorários", hint: "Transcrição do áudio", icon: <Scale className="size-4" />, disabled: false },
+                      { id: "honorarios", label: "Honorários", hint: "Como você cobra", icon: <Scale className="size-4" />, disabled: false },
                       { id: "conhecimento", label: "Conhecimento", hint: "Documentos do agente", icon: <Bot className="size-4" />, disabled: false },
                     ] as const).map((t) => (
                       <NavRow
@@ -2451,7 +2460,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                     <Card className="p-6 lc-card" style={{ borderColor: "#ece9fb" }}>
                       <div className="flex items-center gap-2">
                         <div className="size-7 rounded-lg grid place-items-center shrink-0 bg-[#ede9fe] text-[#7c3aed]"><Braces className="size-4" /></div>
-                        <span className="text-sm font-semibold text-[#101828]">Edição rápida de Prompt</span>
+                        <span className="text-sm font-semibold text-[#101828]">Preenchimento rápido</span>
                         {productFields.length > 0 && <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#ede9fe] text-[#7c3aed]">{productFields.length}</span>}
                         <span className="text-[10px] font-bold uppercase tracking-wider rounded-full px-2 py-0.5 bg-[#f1f5f9] text-[#64748b]">Global</span>
                       </div>
@@ -2794,7 +2803,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                   { logo: advboxLogo, name: "ADV Box", desc: "O software jurídico que reúne a gestão do escritório de advocacia." },
                   { logo: googleCalendarLogo, name: "Google Calendar", desc: "Consulta e agenda eventos de forma automatizada pelos agentes de IA." },
                   { logo: asaasLogo, name: "Asaas", desc: "Cobranças e pagamentos (boleto, Pix, cartão) gerados e acompanhados pelo agente." },
-                  { logo: customToolLogo, name: "Custom Tool", desc: "Chamadas de API personalizadas: endpoints, headers, query params e body." },
+                  { logo: customToolLogo, name: "Integração sob medida", desc: "Ligar o agente a outros sistemas que o escritório já usa." },
                 ].map((it) => (
                   <Card key={it.name} className="p-4 lc-card border-[#eef1f5] bg-[#fcfdfe]">
                     <div className="flex items-center gap-4">
@@ -2847,7 +2856,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                     <div className="flex items-start gap-4">
                       <div className="flex-1 min-w-0">
                         <Label htmlFor="followup-ativo" className="font-bold text-[#101828]">Ligar o follow-up</Label>
-                        <p className="text-xs text-muted-foreground mt-0.5">Quando cada lembrete sai, contado a partir da última mensagem da IA. Até 4 tentativas.</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">Quando cada lembrete sai, contado a partir da última mensagem da IA. Até 4 tentativas aqui; depois de ativar, dá para pôr mais em Follow-up.</p>
                         {fuPrevia ? (
                           <CadenciaEditavel
                             horas={fuHoras ?? fuPrevia.passos ?? []}
@@ -2867,7 +2876,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
                 {!(isEdit && !reativando) && !followupLigado && (
                   <Aviso tipo="atencao" titulo="Follow-up desligado">Leads que param de responder não vão receber lembrete. Dá para ligar depois na tela do produto, com o botão “Ligar com o padrão”.</Aviso>
                 )}
-                <p className="text-[11px] text-[#98A2B3]">O follow-up não manda quando a IA está desligada, quando alguém da equipe assumiu ou falou com o lead, para lead desqualificado ou com contrato assinado, fora do horário comercial (seg. a sáb., 8h às 20h) e, no número oficial, depois de 24 h sem modelo aprovado.</p>
+                <p className="text-[11px] text-[#98A2B3]">O follow-up não manda quando a IA está desligada, quando alguém da equipe assumiu ou falou com o lead, para lead desqualificado ou com contrato assinado, fora do horário escolhido (padrão: seg. a sáb., 8h às 20h; dá para mudar depois) e, no número oficial, depois de 24 h sem modelo aprovado.</p>
               </div>
             </motion.div>
           )}
@@ -3018,7 +3027,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
 
                 <Card className="p-5 lc-card md:col-span-2">
                   <div className="flex items-center justify-between mb-3">
-                    <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">Pipeline · {pipelineAgents.length} agentes</div>
+                    <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">{pipelineAgents.length} etapas de atendimento</div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">Funil de atendimento</span>
                   </div>
                   <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -3221,7 +3230,7 @@ const NavRow = ({
 const DICAS_CONSTRUCAO = [
   "Depois de ativar, mande uma mensagem do seu celular para o número e veja a IA responder.",
   "No Laboratório do agente você testa o atendimento sem gastar mensagens reais.",
-  "O follow-up já vem ligado: lembretes em 1 h, 24 h, 72 h e 7 dias.",
+  "Leads que param de responder recebem lembretes no tempo escolhido no passo Follow-up.",
   "Quando a IA não souber seguir, ela passa o caso para a equipe com a ficha pronta.",
 ];
 /** Uma dica por vez, trocando a cada 4,5 s, enquanto o agente é construído. */
@@ -3289,11 +3298,11 @@ const BuildingOverlay = ({ c1, c2, stage, productName, agentCount, error, onGoPr
             <h2 className="text-xl font-bold tracking-tight text-[#101828] mt-1 truncate">{productName}</h2>
             <p className="text-sm text-[#475467] mt-2 break-words">{error}</p>
             <Aviso tipo="info" compacto className="mt-4 text-left" titulo="Nada foi perdido">
-              Suas edições foram <strong>salvas</strong>. O produto está em <strong>Meus Produtos</strong> marcado como <strong>“Erro”</strong> — você pode ajustar e tentar de novo.
+              Suas edições foram <strong>salvas</strong>. O produto está em <strong>Meus agentes</strong> marcado como <strong>“Erro”</strong> — você pode ajustar e tentar de novo.
             </Aviso>
             <div className="mt-5 flex gap-2">
               <button onClick={onClose} className="flex-1 h-10 rounded-xl border border-[#d0d5dd] text-sm font-semibold text-[#344054] hover:bg-[#f9fafb] transition-colors">Voltar e ajustar</button>
-              <button onClick={onGoProducts} className="flex-1 h-10 rounded-xl text-sm font-semibold text-white inline-flex items-center justify-center gap-1.5 shadow-lg" style={{ backgroundImage: "linear-gradient(135deg, #f04438, #b42318)" }}>Ver em Meus Produtos <ArrowRight className="size-4" /></button>
+              <button onClick={onGoProducts} className="flex-1 h-10 rounded-xl text-sm font-semibold text-white inline-flex items-center justify-center gap-1.5 shadow-lg" style={{ backgroundImage: "linear-gradient(135deg, #f04438, #b42318)" }}>Ver em Meus agentes <ArrowRight className="size-4" /></button>
             </div>
           </>
         ) : (
@@ -3362,7 +3371,7 @@ const BuildingOverlay = ({ c1, c2, stage, productName, agentCount, error, onGoPr
               {BUILD_STEPS.map((s, i) => {
                 const isDone = i < stage;
                 const isActive = i === stage;
-                const label = (i === lastIdx && waiting) ? "Aguardando confirmação do servidor" : s.label;
+                const label = (i === lastIdx && waiting) ? "Quase pronto: confirmando a ativação" : s.label;
                 return (
                   <motion.div key={s.label} className="relative flex items-center gap-3 py-1.5"
                     initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.07 }}>

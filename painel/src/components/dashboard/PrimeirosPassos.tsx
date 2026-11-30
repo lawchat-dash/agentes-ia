@@ -15,6 +15,10 @@ import "./PrimeirosPassos.css";
 export interface PassoInicial {
   codigo: string; titulo: string; situacao: "feito" | "pendente" | "nao_se_aplica"; detalhe: string;
   para: string | null; acao: string | null;
+  /** Guia do passo (app/gestao/primeiros_passos.GUIA): número na linha, para que serve, como fazer, o que se ganha. */
+  numero?: number; porque?: string; como?: string[]; ganho?: string; minutos?: number;
+  /** Números dos passos que precisam estar prontos antes deste. */
+  falta_antes?: number[];
 }
 export interface PrimeirosPassosDados { passos: PassoInicial[]; feitos: number; total: number; completo: boolean; proximo: string | null }
 
@@ -184,7 +188,7 @@ export function PrimeirosPassos({ dados, aoMudar }: { dados: PrimeirosPassosDado
           <div className="pp-cab-icone"><Rocket className="size-[18px]" /></div>
           <div className="min-w-0">
             <h3 className="m-0 text-[16px] font-bold tracking-tight text-[#101828]">Deixe a sua IA pronta em {dados.total} passos</h3>
-            <p className="m-0 text-[13px] text-[#475467]">Um passo por vez. Cada um se marca sozinho quando fica pronto.</p>
+            <p className="m-0 text-[13px] text-[#475467]">Uma linha só, em ordem: siga um passo por vez. Cada um se marca sozinho quando fica pronto.</p>
           </div>
         </div>
         <div className="pp-progresso">
@@ -226,8 +230,15 @@ export function PrimeirosPassos({ dados, aoMudar }: { dados: PrimeirosPassosDado
                 <p className="pp-texto">{naoSeAplica ? "Este passo não é preciso na sua conta: " : "Tudo certo: "}{atual.detalhe}.</p>
               ) : (
                 <>
-                  <p className="pp-texto"><span className="pp-rotulo">Por que</span>{guia.porque}</p>
-                  <p className="pp-texto"><span className="pp-rotulo">O que fazer</span>{fazerTexto}</p>
+                  <p className="pp-texto"><span className="pp-rotulo">Por que</span>{atual.porque ?? guia.porque}</p>
+                  {atual.falta_antes && atual.falta_antes.length > 0 && (
+                    <p className="pp-texto"><span className="pp-rotulo">Antes</span>Conclua {atual.falta_antes.length === 1 ? "o passo" : "os passos"} {atual.falta_antes.join(", ")}.</p>
+                  )}
+                  <p className="pp-texto"><span className="pp-rotulo">Como fazer</span></p>
+                  {atual.como?.length && !(atual.codigo === "produto" && precisaAgente) && !(atual.codigo === "followup" && atual.detalhe.startsWith("ligue um"))
+                    ? <ol className="pp-texto" style={{ margin: "0 0 6px", paddingLeft: 20, listStyle: "decimal" }}>{atual.como.map((c) => <li key={c}>{c}</li>)}</ol>
+                    : <p className="pp-texto">{fazerTexto}</p>}
+                  {atual.ganho && <p className="pp-texto"><span className="pp-rotulo">Ao concluir</span>{atual.ganho}</p>}
                 </>
               )}
               <div className="pp-acoes">

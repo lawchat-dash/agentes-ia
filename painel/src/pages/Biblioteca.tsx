@@ -4,6 +4,7 @@ import { Search, Sparkles, ArrowRight, X, Layers, ArrowDownAZ, ArrowUpAZ, Layout
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
+import { useSessao } from "@/sessao";
 import { useTemplates } from "@/hooks/useTemplates";
 import { usePlanGate } from "@/hooks/usePlanGate";
 import { categories, emojiDoProduto, getCategoryIcon, resolveGradient } from "@/data/categories";
@@ -27,6 +28,7 @@ const Biblioteca = () => {
   const [sort, setSort] = useState<"az" | "za">("az");
   const [modoMidia, setModoMidia] = useState<"all" | "audio" | "texto">("all");
   const { data: templates, isLoading, error: erroCatalogo, refetch: recarregarCatalogo } = useTemplates();
+  const { lawchat } = useSessao();   // nome do modelo de IA só para a equipe LawChat
   const gate = usePlanGate();
 
   const counts = useMemo(() => {
@@ -84,18 +86,18 @@ const Biblioteca = () => {
           <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-success/10 border border-success/20 text-success text-[12px] font-semibold">
             <span className="inline-flex items-center gap-1.5"><Users className="size-3.5" /> {templates?.length ?? 0} produtos oficiais</span>
             <span className="w-px h-3 bg-success/30" />
-            <span className="inline-flex items-center gap-1.5"><Zap className="size-3.5" /> Pipeline com 5 agentes cada</span>
+            <span className="inline-flex items-center gap-1.5"><Zap className="size-3.5" /> Atendimento completo em cada produto</span>
           </div>
           <h1 className="text-3xl lg:text-4xl font-bold tracking-tight mt-4 text-foreground">Biblioteca de Produtos</h1>
           <div className="h-1 w-12 rounded-full bg-success mt-2.5" />
           <p className="text-sm text-muted-foreground mt-3 max-w-lg leading-relaxed">
-            Cada produto vem com um pipeline pronto — SDR, Closer, Contratos, Assinatura e Desqualificado. Ative em segundos e ajuste o prompt de cada agente.
+            Cada produto é um agente de IA pronto para um tipo de caso: faz a triagem do lead, explica o serviço, junta os dados, gera o contrato e acompanha a assinatura. Escolha o produto, clique em “Ver e ativar” e siga os passos.
           </p>
           <div className="flex flex-wrap gap-2 mt-5">
-            <FeaturePill icon={Box} text="Estruturado" />
+            <FeaturePill icon={Box} text="Da triagem ao contrato" />
             <FeaturePill icon={Shield} text="Pronto para uso" />
-            <FeaturePill icon={Zap} text="Ative em segundos" />
-            <FeaturePill icon={Sparkles} text="Personalizável" />
+            <FeaturePill icon={Zap} text="Ativação guiada" />
+            <FeaturePill icon={Sparkles} text="Com os dados do seu escritório" />
           </div>
         </div>
       </motion.div>
@@ -280,8 +282,8 @@ const Biblioteca = () => {
 
                 {/* Meta: pipeline + modelo */}
                 <div className="relative flex items-center gap-3 mt-3 text-[10.5px] text-muted-foreground">
-                  <span className="inline-flex items-center gap-1"><Layers className="size-3" /> {nAgentes} {nAgentes === 1 ? "agente" : "agentes"}</span>
-                  {t.recommended_model && <span className="inline-flex items-center gap-1 truncate"><Cpu className="size-3" /> {t.recommended_model}</span>}
+                  <span className="inline-flex items-center gap-1"><Layers className="size-3" /> {nAgentes} {nAgentes === 1 ? "etapa" : "etapas"} de atendimento</span>
+                  {lawchat && t.recommended_model && <span className="inline-flex items-center gap-1 truncate"><Cpu className="size-3" /> {t.recommended_model}</span>}
                 </div>
 
                 {/* CTA */}

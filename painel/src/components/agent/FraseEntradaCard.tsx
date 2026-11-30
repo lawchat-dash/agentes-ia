@@ -1,5 +1,6 @@
 import { ArrowRightLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useSessao } from "@/sessao";
 import { useFrasesTroca } from "@/hooks/useFrasesTroca";
 import { COR_TRANSFERENCIA, ETAPAS_TROCA, agentesSemFraseDeSaida, destinosPorChip, fraseDaEtapa, frasesReferenciadas, rotuloFrase } from "@/data/frasesTroca";
 
@@ -21,6 +22,7 @@ interface Props {
  */
 export const FraseEntradaCard = ({ role, prompt, onGerenciar }: Props) => {
   const { data: frases } = useFrasesTroca();
+  const { lawchat } = useSessao();
   const lista = frases ?? [];
   const entrada = fraseDaEtapa(role, lista);
   const saidas = frasesReferenciadas(prompt ?? "", lista).filter((f) => f.etapa_destino !== role);
@@ -38,7 +40,7 @@ export const FraseEntradaCard = ({ role, prompt, onGerenciar }: Props) => {
         <ArrowRightLeft className="size-3.5" style={{ color: COR_TRANSFERENCIA }} />
         <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: COR_TRANSFERENCIA }}>Frases para Transferência</span>
         <span className="text-[9px] font-bold uppercase tracking-wider rounded-full px-1.5 py-0.5 bg-white border" style={{ color: COR_TRANSFERENCIA, borderColor: "#fed7aa" }}>
-          Fixas · super admin
+          {lawchat ? "Fixas · super admin" : "Fixas · definidas pela LawChat"}
         </span>
         {onGerenciar && (
           <Button type="button" size="sm" variant="ghost" className="ml-auto h-7 text-xs" onClick={onGerenciar}>

@@ -35,6 +35,76 @@ PASSOS: list[tuple[str, str]] = [
     ("produto", "Primeiro agente ativado"),
     ("followup", "Follow-up ligado"),
 ]
+# O guia de cada passo, em português simples (vai para a tela e para os tutoriais em docs/tutoriais_primeiros_passos.md):
+#   porque   para que serve, em uma frase
+#   como     o passo a passo com os nomes reais dos botões
+#   ganho    o que o escritório ganha ao concluir
+#   minutos  tempo médio
+#   depois_de  passos que precisam estar prontos antes (a tela mostra "Antes, conclua o passo N")
+GUIA: dict[str, dict[str, Any]] = {
+    "conta": {
+        "porque": "É a liberação da equipe LawChat que permite ter agentes de IA na sua conta.",
+        "como": ["A equipe LawChat libera a sua conta assim que o contrato é assinado.",
+                 "Você não precisa fazer nada: este passo se marca sozinho."],
+        "ganho": "A sua conta passa a poder ter agentes de IA.",
+        "minutos": 0, "depois_de": [],
+    },
+    "whatsapp": {
+        "porque": "O agente conversa com os leads pelo número de WhatsApp do escritório.",
+        "como": ["Clique em “Conectar o número”: abre Ajustes › Conta › Canais de atendimento.",
+                 "Adicione o canal de WhatsApp e leia o QR code com o celular do escritório "
+                 "(no WhatsApp: Aparelhos conectados › Conectar um aparelho).",
+                 "Quando o número aparecer como conectado, volte ao Painel inicial: o passo se marca sozinho."],
+        "ganho": "As mensagens que chegam no seu WhatsApp passam a poder ser respondidas pela IA.",
+        "minutos": 2, "depois_de": [],
+    },
+    "crm": {
+        "porque": "O CRM é o quadro onde cada lead vira um cartão. A IA move o cartão sozinha de coluna em coluna, "
+                  "do primeiro contato ao contrato assinado.",
+        "como": ["Clique em “Criar o CRM” e veja as 6 colunas sugeridas.",
+                 "Clique em “Abrir o CRM”, crie um painel novo e adicione as 6 colunas, nesta ordem.",
+                 "Volte ao Painel inicial, abra o passo de novo e clique em “Já criei o CRM”.",
+                 "Confira qual coluna é cada momento do atendimento (já vem sugerido pelo nome) e clique em “Salvar etapas”."],
+        "ganho": "Você vê em que fase está cada lead, sem anotar nada: a IA organiza o quadro sozinha.",
+        "minutos": 5, "depois_de": [],
+    },
+    "roteiro": {
+        "porque": "Áudios em cada parte da conversa deixam o atendimento mais humano e passam confiança ao lead.",
+        "como": ["Clique em “Escolher os áudios” e escolha o produto.",
+                 "Escolha um caminho: voz pronta (áudios já gravados, é só ouvir e escolher a voz) "
+                 "ou voz própria (a sua equipe grava cada parte do roteiro).",
+                 "É um ou outro: todos os áudios com a voz pronta, ou todos com a voz da equipe."],
+        "ganho": "O agente já sai com o áudio certo em cada momento da conversa.",
+        "minutos": 5, "depois_de": [],
+    },
+    "dados": {
+        "porque": "Nome, endereço, CNPJ, site e redes do escritório entram em todos os agentes. "
+                  "O lead confia mais quando o agente sabe responder isso.",
+        "como": ["Clique em “Preencher dados”.",
+                 "Preencha pelo menos o nome do escritório; o resto ajuda o agente a tirar dúvidas.",
+                 "Clique em “Salvar dados”."],
+        "ganho": "Você preenche uma vez só e todo agente novo já nasce com os dados do escritório.",
+        "minutos": 2, "depois_de": [],
+    },
+    "produto": {
+        "porque": "O agente é quem responde os leads por você, a qualquer hora: faz a triagem, explica o serviço "
+                  "e leva o lead até o contrato.",
+        "como": ["Clique em “Abrir a Biblioteca” e escolha o produto (por exemplo, BPC/LOAS ou Auxílio-Acidente).",
+                 "Clique em “Ativar” e siga os passos da ativação, um por vez.",
+                 "No último passo, ligue o agente: ele começa a responder as próximas mensagens."],
+        "ganho": "A IA começa a atender os leads no seu WhatsApp, 24 horas por dia.",
+        "minutos": 10, "depois_de": ["whatsapp", "crm", "roteiro", "dados"],
+    },
+    "followup": {
+        "porque": "Muitos leads param de responder no meio da conversa. O follow-up manda uma nova mensagem "
+                  "na hora certa para retomar.",
+        "como": ["Clique em “Ligar follow-up”: abre o follow-up do agente.",
+                 "Ligue o follow-up. As mensagens de retorno já vêm prontas; confira e ajuste se quiser.",
+                 "Salve. A partir daí o agente chama de novo quem parou de responder."],
+        "ganho": "Você recupera leads que iam se perder, sem ninguém da equipe precisar lembrar.",
+        "minutos": 2, "depois_de": ["produto"],
+    },
+}
 FEITOS = ("feito", "nao_se_aplica")
 INTEGRACOES = "/minha-conta?aba=integracoes"
 CANAIS = "/minha-conta/canais"
@@ -267,6 +337,14 @@ async def calcular(pool: Any, id_escritorio: str) -> dict[str, Any]:
         passo("followup", "feito", "ligado em todos os agentes ativos", f"/agentes/{ligados[0]['id']}/followup", "Ver follow-up")
 
     lista = [passos[c] for c, _ in PASSOS if c in passos]
+    # Guia de cada passo, número na linha e o que falta antes (só os passos que aparecem nesta conta).
+    presentes = {p["codigo"]: i + 1 for i, p in enumerate(lista)}
+    for p in lista:
+        guia = GUIA[p["codigo"]]
+        p.update(numero=presentes[p["codigo"]], porque=guia["porque"], como=list(guia["como"]), ganho=guia["ganho"],
+                 minutos=guia["minutos"],
+                 falta_antes=[presentes[c] for c in guia["depois_de"]
+                              if c in presentes and passos[c]["situacao"] not in FEITOS])
     feitos = sum(1 for p in lista if p["situacao"] in FEITOS)
     proximo = next((p["codigo"] for p in lista if p["situacao"] not in FEITOS), None)
     return {"passos": lista, "feitos": feitos, "total": len(lista), "completo": proximo is None, "proximo": proximo}

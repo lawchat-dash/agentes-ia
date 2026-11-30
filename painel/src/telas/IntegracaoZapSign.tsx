@@ -10,8 +10,8 @@ interface Integracao { situacao: string; final_segredo: string | null; config: R
 interface Leitura { modelos: { id: string; nome: string }[]; variaveis?: string[]; campos: Record<string, string>; mapeamento_padrao: Ligacao[] }
 
 const MENSAGENS: [string, string][] = [
-  ["link", "Link do contrato (use {link})"], ["nova_versao", "Contrato atualizado (use {link})"],
-  ["pos_assinatura", "Depois que o lead assina"], ["lembrete", "Lembrete de assinatura (use {link})"],
+  ["link", "Mensagem com o link do contrato (escreva {link} onde o link deve aparecer)"], ["nova_versao", "Contrato atualizado (escreva {link} onde o link deve aparecer)"],
+  ["pos_assinatura", "Depois que o lead assina"], ["lembrete", "Lembrete de assinatura (escreva {link} onde o link deve aparecer)"],
   ["equipe_envia", "Quando a ZapSign recusa (a equipe envia)"],
 ];
 
@@ -65,26 +65,26 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar }: { integra
       <div className="form">
         <div className="grid2">
           <div className="field">
-            <label htmlFor="token-zapsign">Token da API da ZapSign</label>
+            <label htmlFor="token-zapsign">Chave de acesso da ZapSign</label>
             <div style={{ display: "flex", gap: 8 }}>
               <input id="token-zapsign" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)}
                 placeholder={integracao?.final_segredo ? `Salvo, termina em ${integracao.final_segredo}` : "Cole o token"} />
               <select className="inp" aria-label="Ambiente da ZapSign" value={ambiente} onChange={(e) => setAmbiente(e.target.value)} style={{ maxWidth: 130 }}>
-                <option value="producao">Produção</option><option value="sandbox">Teste (sandbox)</option>
+                <option value="producao">Conta real</option><option value="sandbox">Conta de teste</option>
               </select>
               <button className="btn pri" disabled={ocupado || token.trim().length < 8}
                 onClick={() => executar(async () => { await enviar("/integracoes/zapsign", { token: token.trim(), ambiente }, "PUT"); setToken(""); aoMudar(); }, "Token salvo e testado.")}><KeyRound />Salvar</button>
             </div>
-            <span className="ajuda">Na ZapSign: Configurações › Integração › Token da API. Fica no cofre; aqui só o final.</span>
+            <span className="ajuda">Na ZapSign: Configurações › Integrações › API. Copie o token e cole aqui. Fica guardado com segurança; aqui só aparece o final.</span>
             {integracao?.erro && <Alerta tipo="bad">{integracao.erro}</Alerta>}
           </div>
           <div className="field">
-            <span className="lbl">Aviso de assinatura (webhook)</span>
+            <span className="lbl">Aviso de contrato assinado</span>
             {urlWebhook ? <div style={{ display: "flex", gap: 8 }}>
               <input className="inp mono" readOnly value={urlWebhook} aria-label="Endereço do webhook da ZapSign" style={{ fontSize: 11.5 }} />
               <button className="btn" onClick={() => { navigator.clipboard?.writeText(urlWebhook); }} aria-label="Copiar endereço"><Copy /></button>
             </div> : <Alerta tipo="warn">O servidor ainda não tem endereço público.</Alerta>}
-            <span className="ajuda">Cole na ZapSign em Configurações › Webhooks, evento "documento assinado". Mesmo sem ele, o sistema confere quando o lead diz que assinou e nos lembretes.</span>
+            <span className="ajuda">Normalmente é criado sozinho quando você conclui a ZapSign na ativação do agente. Se precisar fazer à mão: cole na ZapSign em Configurações › Webhooks, evento "documento assinado". Mesmo sem ele, o sistema confere quando o lead diz que assinou e nos lembretes.</span>
           </div>
         </div>
 
@@ -107,10 +107,10 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar }: { integra
 
           {modelo && (
             <div>
-              <span className="lbl">Ligação das variáveis do modelo com os dados do lead</span>
+              <span className="lbl">Campos do contrato e de onde vem cada dado</span>
               {!leitura && <p className="muted" style={{ fontSize: 12.5 }}>Use "Ler modelos da ZapSign" para editar.</p>}
               <div className="lst" style={{ marginTop: 6 }}><table>
-                <thead><tr><th>Variável no modelo</th><th>Preencher com</th></tr></thead>
+                <thead><tr><th>Campo no contrato</th><th>Preencher com</th></tr></thead>
                 <tbody>{modelo.mapeamento.map((l, i) => (
                   <tr key={l.variavel + i}>
                     <td className="mono">{l.variavel}</td>
@@ -171,7 +171,7 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar }: { integra
               }, "PUT");
               aoMudar();
             }, "Configuração do contrato salva.")}><Save />Salvar configuração do contrato</button>
-          <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Depois, ligue "Gerar contrato na ZapSign" no agente. A IA pede os dados, confirma com o lead e o sistema gera, manda o link, lembra e confere a assinatura.</p>
+          <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Depois, abra o agente (Apps › Agentes Inteligentes › Editar), vá ao passo 4 Integrações e clique em Conectar na ZapSign. A IA pede os dados, confirma com o lead e o sistema gera, manda o link, lembra e confere a assinatura.</p>
         </>}
       </div>
     </Painel>

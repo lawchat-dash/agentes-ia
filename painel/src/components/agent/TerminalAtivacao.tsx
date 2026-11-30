@@ -108,7 +108,7 @@ export function TerminalAtivacao(props: TerminalAtivacaoProps) {
           <span className="term-at__ponto" style={{ background: "#ff5f57" }} />
           <span className="term-at__ponto" style={{ background: "#febc2e" }} />
           <span className="term-at__ponto" style={{ background: "#28c840" }} />
-          <span className="term-at__titulo">lawchat — ativação</span>
+          <span className="term-at__titulo">Ativando o seu agente</span>
         </div>
         <div className="term-at__corpo" aria-live="polite">
           {visiveis.map((l, i) => {

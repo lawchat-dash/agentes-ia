@@ -176,7 +176,7 @@ export function TelaInicio() {
   const dadosInicio = inicio.dados;
   if (inicio.erro && podeGerir) alertas.push({
     chave: "inicio-erro", tom: "atencao", icone: CloudOff, titulo: "Não foi possível checar as integrações agora",
-    texto: "Os números abaixo estão em dia, mas não deu para conferir a LawChat, o webhook e os erros abertos. Tente de novo em instantes.",
+    texto: "Os números abaixo estão em dia, mas não deu para conferir a ligação com a LawChat e o recebimento das mensagens. Tente de novo em instantes.",
     acao: { rotulo: inicio.carregando ? "Checando…" : "Tentar de novo", aoClicar: () => { inicio.recarregar(); }, icone: RefreshCw },
   });
   if (dadosInicio) {
@@ -184,7 +184,10 @@ export function TelaInicio() {
     const semHelena = !helena || helena.situacao !== "ok";
     // O vigia confere o webhook a cada ~10 min (app/vigia.webhooks_ligados): "desconectado" = caiu e não deu para refazer.
     const caiuWebhook = !semHelena && (helena.config as any)?.webhook_situacao === "desconectado";
-    const semWebhook = !semHelena && !caiuWebhook && !(helena.config as any)?.webhook_conectado;
+    // Sem agente ligado ainda, quem conecta o recebimento é a própria ativação do agente (app/gestao/ativacao.py, passo
+    // "webhook"): o cliente novo não precisa ver esse aviso.
+    const algumAgenteLigado = dadosInicio.agentes.some((a) => a.situacao === "ativo");
+    const semWebhook = !semHelena && !caiuWebhook && !(helena.config as any)?.webhook_conectado && algumAgenteLigado;
     // Quem conecta a conta e habilita a IA é a equipe LawChat (função de agente no superadmin), não o cliente.
     if (semHelena && podeGerir) alertas.push({
       chave: "helena", tom: "critico", icone: PlugZap, titulo: "A conta ainda não está habilitada para a IA",
@@ -194,14 +197,14 @@ export function TelaInicio() {
     });
     if (caiuWebhook && podeGerir) alertas.push({
       chave: "webhook-caiu", tom: "critico", icone: Webhook, titulo: "O recebimento de mensagens caiu",
-      texto: <>O sistema confere o webhook o tempo todo e não conseguiu religar sozinho: as mensagens não estão chegando à IA. Em Integrações, use <b>“Reconectar webhook”</b>.</>,
-      acao: { rotulo: "Reconectar webhook", para: "/integracoes" },
+      texto: <>O sistema confere a ligação com o WhatsApp o tempo todo e não conseguiu religar sozinho: as mensagens não estão chegando à IA. Em Integrações, use <b>“Religar o recebimento”</b>.</>,
+      acao: { rotulo: "Religar o recebimento", para: "/integracoes" },
       nota: `Última conferência: ${quando((helena.config as any)?.webhook_conferido_em ?? null)}`,
     });
     if (semWebhook && podeGerir) alertas.push({
       chave: "webhook", tom: "atencao", icone: Webhook, titulo: "Falta ligar o recebimento de mensagens",
-      texto: <>A LawChat está conectada, mas as mensagens ainda não chegam à IA. Em Integrações, use <b>“Conectar webhook”</b>.</>,
-      acao: { rotulo: "Conectar webhook", para: "/integracoes" },
+      texto: <>A LawChat está conectada, mas as mensagens ainda não chegam à IA. Em Integrações, use <b>“Ligar o recebimento”</b>.</>,
+      acao: { rotulo: "Ligar o recebimento", para: "/integracoes" },
       nota: `Última mensagem recebida: ${quando(dadosInicio.resumo.ultimo_webhook)}`,
     });
     // Erros NÃO aparecem no Início do escritório (nem quando a equipe LawChat entra na conta): ficam só no sino e em

@@ -140,11 +140,22 @@ export function ModalCrmPasso({ aoFechar, aoSalvar }: { aoFechar: () => void; ao
         rodape={<><button type="button" className="btn" onClick={() => { aoFechar(); navegar("/crm"); }}><ExternalLink />Abrir o CRM</button><span className="sp" />
           <button type="button" className="btn pri" onClick={() => setVista("marcar")}><CheckCircle2 />Já criei o CRM</button></>}>
         <style>{ESTILO}</style>
-        <p className="crm-passo-dica">Sugestão da LawChat: um painel com as 6 colunas abaixo, nesta ordem. Pode usar outros nomes; no próximo passo você marca qual coluna é cada etapa.</p>
+        <div className="crm-passo-aviso">
+          <Info size={18} aria-hidden />
+          <div><b>Como fazer, em 4 passos</b>
+            <ol style={{ margin: "4px 0 0", paddingLeft: 18, listStyle: "decimal" }}>
+              <li>Clique em <strong>Abrir o CRM</strong> (abre na mesma tela).</li>
+              <li>Crie um painel novo (por exemplo, “Atendimento IA”) e adicione as 6 colunas abaixo, nesta ordem.</li>
+              <li>Volte ao Painel inicial, abra este passo de novo e clique em <strong>Já criei o CRM</strong>.</li>
+              <li>Confira qual coluna é cada momento e clique em <strong>Salvar etapas</strong>.</li>
+            </ol>
+          </div>
+        </div>
+        <p className="crm-passo-dica">Sugestão da LawChat: as 6 colunas abaixo, nesta ordem. Pode usar outros nomes; no próximo passo você marca qual coluna é cada momento. “SDR” é a coluna do primeiro contato, onde todo lead novo entra.</p>
         <div className="crm-passo-etapas">
           {ETAPAS_DA_IA.map((e, i) => (
             <div key={e.tipo} className="crm-passo-etapa">
-              <span><b>{i + 1}. {e.titulo}</b></span>
+              <span><b>{i + 1}. {e.titulo}</b><small>{e.faz}</small></span>
               <small>{e.momento}</small>
             </div>
           ))}
@@ -160,7 +171,7 @@ export function ModalCrmPasso({ aoFechar, aoSalvar }: { aoFechar: () => void; ao
         <button type="button" className="btn pri" disabled={ocupado || !painel || !completo || repetida} onClick={salvar}><Save />Salvar etapas</button></>}>
       <style>{ESTILO}</style>
       {erro ? <Alerta tipo="bad">{erro}</Alerta> : paineis === null ? <Carregando /> : paineis.length === 0 ? (
-        <Alerta tipo="warn">Nenhum painel encontrado no CRM. Crie o painel e clique em “Ler de novo”.</Alerta>
+        <Alerta tipo="warn">Ainda não achamos nenhum painel no seu CRM. Volte, clique em “Abrir o CRM”, crie o painel com as 6 colunas e depois clique em “Já criei o CRM” de novo.</Alerta>
       ) : (
         <div className="form">
           <div className="crm-passo-aviso">
@@ -168,7 +179,7 @@ export function ModalCrmPasso({ aoFechar, aoSalvar }: { aoFechar: () => void; ao
             <div><b>É assim que a IA conduz cada lead</b>
               Ao longo da conversa, a IA move o lead sozinha para a coluna que você escolher abaixo. Se marcar a coluna
               errada, o lead vai parar no lugar errado do CRM e a sua equipe perde o controle de quem está em cada fase.
-              Confira com calma: deixamos sugerido pelo nome. Não tem alguma dessas colunas? Escolha “Não uso esta etapa” (só a SDR é obrigatória).</div>
+              Confira com calma: deixamos sugerido pelo nome. Não tem alguma dessas colunas? Escolha “Não uso esta etapa” (só a do primeiro contato, a SDR, é obrigatória).</div>
           </div>
           <div className="field">
             <label htmlFor="crm-painel">Painel</label>

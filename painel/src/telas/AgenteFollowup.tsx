@@ -89,7 +89,7 @@ function conferir(c: Config, tipoCanal: string): string | null {
   const longa = Object.entries(c.por_etapa).find(([, t]) => (t ?? "").length > LIMITE_ETAPA_FOLLOWUP);
   if (longa) return `A instrução de uma etapa passou de ${LIMITE_ETAPA_FOLLOWUP.toLocaleString("pt-BR")} caracteres. Encurte para salvar.`;
   if (c.ativo && tipoCanal === "oficial" && !c.modelo_oficial.id_modelo)
-    return "Número da API oficial: escolha o modelo aprovado (em \"Desistir e número oficial\") antes de ligar.";
+    return "Número do WhatsApp oficial: escolha o modelo aprovado (em \"Modelo aprovado do número oficial\", na aba Cadência) antes de ligar.";
   return null;
 }
 
@@ -634,7 +634,7 @@ export function AbaFollowup({ agente }: { agente: Agente }) {
             <div className="fu2-linha-campos">
               <label className="fu2-rotulo">Modelo de IA do follow-up
                 <select className="fu2-campo" value={c.modelo ?? ""} onChange={(e) => setC({ ...c, modelo: e.target.value || null })}>
-                  <option value="">Padrão do servidor (GPT-4.1 mini)</option>
+                  <option value="">Padrão recomendado (GPT-4.1 mini)</option>
                   {(catalogo?.modelos ?? []).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
                 </select></label>
               <div className="fu2-regra compacta">
@@ -738,7 +738,7 @@ export function PainelFollowupDoAgente({ agente }: { agente: Agente }) {
     const atual = dados ?? await api<Dados>(`/agentes/${agente.id}/followup`);
     const config = { ...atual.config, ativo: ligar };
     const problema = conferir(config, atual.tipo_canal);
-    if (problema) throw new Error(`${problema} Abra "Montar cadência" para ajustar.`);
+    if (problema) throw new Error(`${problema} Clique em "Montar cadência e ver agendados" para ajustar.`);
     const r = await enviar<Resposta>(`/agentes/${agente.id}/followup`, paraSalvar(config), "PUT");
     recarregar();
     return r;

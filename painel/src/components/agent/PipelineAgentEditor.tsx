@@ -161,7 +161,7 @@ export const PipelineAgentEditor = ({
         <div className="px-5 pb-5 pt-4 border-t border-[#eef1f5]">
           <div className="flex items-center justify-between mb-2.5 flex-wrap gap-2">
             <div>
-              <Label className="text-sm font-semibold text-[#101828]">Prompt do agente</Label>
+              <Label className="text-sm font-semibold text-[#101828]">Instruções desta etapa</Label>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Use a barra para formatar (negrito, títulos, listas). O texto é renderizado.
               </p>

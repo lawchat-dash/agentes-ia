@@ -31,9 +31,9 @@ import videoFundo from "@/assets/login-fundo.mp4";
 
 const ERROS_DA_HELENA: Record<string, string> = {
   link_incompleto: "O link da LawChat veio incompleto. Abra a IA de novo pelo botão dentro da LawChat.",
-  conta_sem_ia: "Esta conta da LawChat ainda não tem a IA da LawChat liberada. Fale com o suporte.",
+  conta_sem_ia: "A IA ainda não está liberada nesta conta. Fale com o suporte LawChat.",
   conta_suspensa: "A IA desta conta está suspensa. Fale com o suporte da LawChat.",
-  helena_nao_conectada: "A conta ainda não está conectada à LawChat. A equipe LawChat precisa concluir o cadastro.",
+  helena_nao_conectada: "O cadastro da sua conta ainda não foi concluído. A equipe LawChat vai finalizar e avisar você.",
   helena_indisponivel: "Não foi possível confirmar seu acesso com a LawChat agora. Tente de novo em instantes.",
   usuario_nao_encontrado: "Seu usuário não foi encontrado nesta conta da LawChat.",
   usuario_desativado: "Seu acesso foi desativado. Fale com o responsável do escritório.",
@@ -501,7 +501,7 @@ function FormCodigo() {
           <div className="lcauth-field">
             <Smartphone className="size-4 lcauth-ic" />
             <input id="telefone-codigo" type="tel" value={telefone} onChange={(e) => setTelefone(formatarTelefone(e.target.value))}
-                   placeholder="(31) 98693-6492" className="lcauth-input" autoComplete="tel-national" inputMode="tel" autoFocus />
+                   placeholder="(11) 90000-0000" className="lcauth-input" autoComplete="tel-national" inputMode="tel" autoFocus />
           </div>
         </div>
       )}
@@ -649,7 +649,7 @@ export function CarregandoEntrada() {
     const messages = [
       { at: 0, text: "Conectando com o LawChat" },
       { at: 25, text: "Verificando sua identidade" },
-      { at: 55, text: "Carregando seu workspace" },
+      { at: 55, text: "Carregando o seu escritório" },
       { at: 80, text: "Preparando seus agentes" },
     ];
     const id = setInterval(() => {

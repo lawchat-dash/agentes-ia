@@ -12,11 +12,11 @@ import { ROLE_META, ROLE_ORDER } from "@/hooks/useProducts";
 import { usePlanGate } from "@/hooks/usePlanGate";
 
 const ROLE_DESC: Record<string, string> = {
-  sdr: "Recebe, qualifica e agenda o lead",
-  closer: "Apresenta a solução e quebra objeções",
-  contratos: "Gera e personaliza o contrato",
-  assinatura: "Conduz o cliente até a assinatura",
-  desqualificado: "Encerra com educação leads não viáveis",
+  sdr: "Triagem: recebe o lead, faz as perguntas iniciais e vê se o caso tem direito",
+  closer: "Comercial: apresenta o serviço, tira dúvidas e responde às objeções",
+  contratos: "Contrato: junta os dados do cliente e gera o contrato",
+  assinatura: "Assinatura: manda o link e acompanha até o cliente assinar",
+  desqualificado: "Sem direito: encerra com educação quem não tem o benefício",
 };
 
 /** Mesmo padrão do card da biblioteca: degradê nas duas cores, brilho interno no topo, sombra colorida suave. */
@@ -119,8 +119,8 @@ const BibliotecaDetalhes = () => {
             </h1>
             <p className="mt-2 text-[15px] text-muted-foreground max-w-xl leading-relaxed">{t.description_short}</p>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Badge icon={Users} text={`${agentCount} agentes`} color={c1} />
-              <Badge icon={Zap} text="Setup em ~60s" color={c1} />
+              <Badge icon={Users} text={`${agentCount} etapas de atendimento`} color={c1} />
+              <Badge icon={Zap} text="Ativação guiada, passo a passo" color={c1} />
               <Badge icon={Shield} text="Pronto para WhatsApp" color={c1} />
               {tags.slice(0, 3).map((tag) => (
                 <span key={tag} className="px-2.5 py-1 rounded-full bg-muted text-muted-foreground border border-border text-[11px] font-medium">{tag}</span>
@@ -141,8 +141,8 @@ const BibliotecaDetalhes = () => {
 
           {/* Pipeline */}
           <section className="rounded-2xl border border-border bg-card p-6">
-            <h3 className="font-bold text-base flex items-center gap-2"><Workflow className="size-4" style={{ color: c1 }} /> Como o conjunto de agentes funciona</h3>
-            <p className="text-[13px] text-muted-foreground mt-1 mb-4">{agentCount} agentes especializados que trabalham em sequência, passando o lead adiante automaticamente.</p>
+            <h3 className="font-bold text-base flex items-center gap-2"><Workflow className="size-4" style={{ color: c1 }} /> Como o atendimento funciona</h3>
+            <p className="text-[13px] text-muted-foreground mt-1 mb-4">O agente conduz o lead por {agentCount} etapas, em sequência, e passa de uma para a outra sozinho. Cada etapa move o cartão do lead no seu CRM.</p>
             <div className="relative">
               <span className="absolute left-[50px] top-6 bottom-6 w-px bg-border hidden sm:block" />
               <div className="space-y-2.5">
@@ -190,8 +190,8 @@ const BibliotecaDetalhes = () => {
             className="rounded-2xl border bg-card p-6" style={{ borderColor: `${c1}40`, boxShadow: `0 16px 44px -20px ${c1}88` }}>
             <div className="text-[11px] uppercase tracking-[0.14em] font-bold" style={{ color: c1 }}>Ativar este produto</div>
             <div className="mt-4 space-y-2.5 text-[13px]">
-              <Row label="Inclui" value={`${agentCount} agentes`} />
-              <Row label="Setup em" value="~60 segundos" />
+              <Row label="Inclui" value={`${agentCount} etapas de atendimento`} />
+              <Row label="Ativação" value="cerca de 10 minutos" />
               <Row label="Canal" value="WhatsApp" />
             </div>
             {isComingSoon ? (
@@ -221,7 +221,7 @@ const BibliotecaDetalhes = () => {
                   <Rocket className="size-4 mr-1.5 relative transition-transform group-hover:-translate-y-0.5 group-hover:-rotate-12" />
                   <span className="relative">Ativar produto</span>
                 </Button>
-                <p className="text-[11px] text-muted-foreground text-center mt-3">Você pode personalizar todos os prompts depois.</p>
+                <p className="text-[11px] text-muted-foreground text-center mt-3">A ativação mostra um passo por vez: número, dados do escritório, contrato e revisão.</p>
               </>
             )}
           </motion.div>
@@ -230,7 +230,7 @@ const BibliotecaDetalhes = () => {
           <div className="rounded-2xl border border-border bg-card/60 p-5">
             <div className="text-[11px] uppercase tracking-[0.14em] font-bold text-muted-foreground mb-3">O que está incluso</div>
             <ul className="space-y-2.5 text-[13px]">
-              {["Prompts profissionais prontos", "Handoff automático entre agentes", "Modelo recomendado pré-configurado", "Mensagens de boas-vindas", "Edição completa após ativar"].map((item) => (
+              {["Roteiro de atendimento pronto, escrito por especialistas", "Passagem automática entre as etapas", "Contrato gerado e enviado para assinatura", "Mensagem de boas-vindas", "Dados do seu escritório em todas as respostas"].map((item) => (
                 <li key={item} className="flex items-center gap-2">
                   <Check className="size-3.5 shrink-0" strokeWidth={3} style={{ color: c1 }} />
                   <span className="text-muted-foreground">{item}</span>
@@ -244,7 +244,7 @@ const BibliotecaDetalhes = () => {
             <div className="size-10 rounded-xl grid place-items-center shrink-0" style={{ background: `${c1}1a`, color: c1 }}><Lightbulb className="size-5" /></div>
             <div className="flex-1 min-w-0">
               <div className="text-[11px] uppercase tracking-[0.12em] font-bold text-muted-foreground">Dica rápida</div>
-              <p className="text-[12.5px] text-muted-foreground mt-0.5 leading-snug">Você poderá editar fluxos, mensagens e regras após ativar o produto.</p>
+              <p className="text-[12.5px] text-muted-foreground mt-0.5 leading-snug">Antes de ativar, deixe prontos o WhatsApp, o CRM e os dados do escritório (Painel inicial › Primeiros passos): a ativação fica mais rápida.</p>
             </div>
             {!locked && !isComingSoon && (
               <button type="button" onClick={() => navigate(`/ativar/${t.slug}`)} className={`size-9 rounded-lg grid place-items-center shrink-0 transition-opacity hover:opacity-80 ${FOCO}`} style={{ background: `${c1}1a`, color: c1 }} aria-label="Ativar produto">

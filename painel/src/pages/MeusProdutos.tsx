@@ -545,7 +545,7 @@ const MeusProdutos = () => {
                             </div>
                             <div className="font-bold text-sm text-destructive">A construção demorou demais</div>
                             <div className="text-[11px] text-muted-foreground max-w-[240px]">
-                              Algo deu errado no webhook. Tente reenviar ou abrir e salvar de novo.
+                              A ativação travou. Clique em Tentar de novo ou abra o agente e salve outra vez.
                             </div>
                             <Button
                               size="sm"
@@ -558,7 +558,7 @@ const MeusProdutos = () => {
                                 retryProduct.mutate(
                                   { agent_group_id: p.id },
                                   {
-                                    onSuccess: () => toast.success("Webhook reenviado"),
+                                    onSuccess: () => toast.success("Pedido enviado de novo"),
                                     onError: (err: any) => toast.error(err?.message ?? "Falha ao reenviar"),
                                   },
                                 );
@@ -624,7 +624,7 @@ const MeusProdutos = () => {
                         <div className="min-w-0">
                           <h3 className="font-semibold text-sm leading-snug truncate">{p.name}</h3>
                           <div className="text-[11px] text-muted-foreground mt-0.5 truncate">
-                            {tmpl ? `Baseado em ${tmpl.name}` : "Pipeline personalizado"}
+                            {tmpl ? `Baseado em ${tmpl.name}` : "Agente sob medida"}
                           </div>
                         </div>
                       </div>
@@ -687,7 +687,7 @@ const MeusProdutos = () => {
                       </div>
                     )}
                     <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed">
-                      {tmpl?.description_short ?? "Pipeline de agentes personalizado para a sua conta."}
+                      {tmpl?.description_short ?? "Agente montado para o seu escritório."}
                     </p>
                   </div>
 

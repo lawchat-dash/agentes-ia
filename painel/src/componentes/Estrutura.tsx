@@ -229,7 +229,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
           <Modal titulo="Ajuda rápida" aoFechar={() => setAjuda(false)} rodape={<><span className="sp" /><button className="btn pri" onClick={() => setAjuda(false)}>Entendi</button></>}>
             <div className="form">
               <p className="sec" style={{ margin: 0 }}><b>Ctrl K</b> abre a busca de telas. <b>Ctrl B</b> recolhe o menu lateral. O <b>botão redondo</b> no canto abre os atalhos.</p>
-              <p className="sec" style={{ margin: 0 }}>Para colocar um agente no ar: <b>Meus agentes</b> → <b>Novo a partir da Biblioteca</b> → escolha o produto → <b>Ativar</b>. Prompt, follow-up, conhecimento e Laboratório ficam no cartão de cada agente.</p>
+              <p className="sec" style={{ margin: 0 }}>Para colocar um agente no ar: <b>Painel Inicial</b> → <b>Primeiros passos</b> mostra a linha completa. Para o agente: <b>Apps</b> → <b>Biblioteca</b> → escolha o produto → <b>Ativar produto</b>. Follow-up, Automação e Histórico ficam no cartão de cada agente.</p>
               <p className="sec" style={{ margin: 0 }}>As conversas ficam na <b>Central de Atendimento</b>. Aqui ficam a IA, a configuração e o acompanhamento.</p>
             </div>
           </Modal>
@@ -454,10 +454,12 @@ const GRUPOS_DO_MENU: Record<string, GrupoDoMenu> = {
   },
   "/crm/paineis": { prefixo: "/crm", filhos: PAGINAS_CRM.map((p) => ({ para: `/crm/${p.codigo}`, rotulo: p.rotulo, icone: <p.icone size={15} /> })) },
   "/minha-conta/usuarios": {
-    prefixo: ["/minha-conta", "/consumo", "/dados-escritorio"],
+    prefixo: ["/minha-conta", "/consumo", "/dados-escritorio", "/integracoes"],
     filhos: [
       ...PAGINAS_CONTA.map((p) => ({ para: `/minha-conta/${p.codigo}`, rotulo: p.rotulo, icone: <p.icone size={15} /> })),
       { para: "/dados-escritorio", rotulo: "Dados do escritório", icone: <Building2 size={15} /> },
+      // Integrações (WhatsApp, CRM, ZapSign) também no menu: antes só pelo Dock e pelo botão redondo.
+      { para: "/integracoes", rotulo: "Integrações", icone: <PlugZap size={15} /> },
       { para: "/consumo", rotulo: "Créditos da IA", icone: <Wallet size={15} /> },
     ],
   },
