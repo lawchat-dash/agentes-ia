@@ -71,6 +71,10 @@ def tem_conteudo(texto: str) -> bool:
 def limpar(texto: str) -> str:
     # Quebra de linha escrita como texto ("\n", "\\n") que veio copiada do prompt (Desqualificado do Salário-Maternidade
     # v2, 28/11) vira quebra de verdade; barra solta no fim da linha some. O lead nunca recebe "\n".
+    # Unicode conferido em todo texto que sai (pedido do dono, 30/11): caractere de controle e surrogate solto saem e o
+    # emoji escrito como "\u001F497" volta a ser emoji (app.modelo.saneado).
+    from app.modelo import saneado
+    texto = saneado(texto)
     texto = re.sub(r"\\+n(?=[\s\\\"“'A-ZÁÉÍÓÚÂÊÔÃÕÇ>*\-•]|$)", "\n", texto)
     texto = re.sub(r"[ \t]*\\+[ \t]*(?=\n|$)", "", texto)
     texto = tirar_sobras_de_sistema(tirar_chips(texto))

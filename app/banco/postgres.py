@@ -22,6 +22,13 @@ _CAMPOS_DO_LEAD = {
 }
 
 
+def _jsonb(valor: Any) -> str:
+    """JSON para coluna jsonb com o Unicode conferido (teste real de 30/11: caractere de controle vindo do modelo fez o
+    Postgres recusar o turno, UntranslatableCharacterError, e a IA não respondeu)."""
+    from app.modelo import saneado
+    return json.dumps(saneado(json.loads(json.dumps(valor, ensure_ascii=False, default=str))), ensure_ascii=False)
+
+
 def _json(valor: Any) -> dict[str, Any]:
     if valor is None:
         return {}
@@ -805,8 +812,8 @@ class RepositorioPostgres:
                       contexto = $5::jsonb, resposta = $6::jsonb, concluido_em = now()
                where id = $1::uuid""",
             id_turno, situacao, motivo, etapa_depois,
-            json.dumps(contexto, ensure_ascii=False, default=str) if contexto is not None else None,
-            json.dumps(resposta, ensure_ascii=False, default=str) if resposta is not None else None)
+            _jsonb(contexto) if contexto is not None else None,
+            _jsonb(resposta) if resposta is not None else None)
 
     async def fatos_do_sistema(self, id_lead) -> dict:
         # As duas leituras vão juntas (a da releitura da assinatura só é usada sem contrato assinado).
@@ -1057,7 +1064,7 @@ class RepositorioPostgres:
             """insert into agentesia_eventos (id_escritorio, id_lead, id_turno, tipo, gravidade, responsavel, descricao, detalhe)
                values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8::jsonb)""",
             [(id_escritorio, id_lead, id_turno, e["tipo"], e.get("gravidade", "aviso"), e.get("responsavel"),
-              e.get("descricao"), json.dumps(e.get("detalhe") or {}, ensure_ascii=False, default=str)) for e in eventos])
+              e.get("descricao"), _jsonb(e.get("detalhe") or {})) for e in eventos])
 
     async def config_crm(self, id_escritorio):
         valor = await self._pool.fetchval(

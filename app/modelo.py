@@ -331,7 +331,7 @@ class ModeloAnthropic:
             raise ErroModelo("saida_invalida", "não é JSON") from erro
         if not isinstance(dados, dict):
             raise ErroModelo("saida_invalida", "JSON não é objeto")
-        return dados
+        return saneado(dados)
 
 
 class ModeloOpenAI:
@@ -465,7 +465,32 @@ class ModeloOpenAI:
             raise ErroModelo("saida_invalida", "não é JSON") from erro
         if not isinstance(dados, dict):
             raise ErroModelo("saida_invalida", "JSON não é objeto")
-        return dados
+        return saneado(dados)
+
+
+# Teste real (30/11): o gpt-4.1-mini escreveu o 💗 (U+1F497) como "\u001F497" no JSON. Saiu um caractere de controle
+# U+001F + "497" ("≣497" no WhatsApp) e o Postgres recusou o turno (UntranslatableCharacterError). Controle + 3 hex
+# que formam um emoji vira o emoji; os demais caracteres de controle (fora quebra de linha e tab) saem.
+_CONTROLE_EMOJI = re.compile(r"([\x01-\x1f])([0-9A-Fa-f]{3})(?![0-9A-Fa-f])")
+_CONTROLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff￾￿]")   # controle e surrogate solto
+
+
+def _sem_controle(texto: str) -> str:
+    def emoji(m: re.Match) -> str:
+        ponto = int(f"{ord(m.group(1)):x}{m.group(2)}", 16)
+        return chr(ponto) if 0x1F000 <= ponto <= 0x1FAFF else m.group(2)
+    return _CONTROLE.sub("", _CONTROLE_EMOJI.sub(emoji, texto))
+
+
+def saneado(valor: Any) -> Any:
+    """Tira da saída do modelo os caracteres de controle (o banco recusa alguns) e conserta o emoji escapado errado."""
+    if isinstance(valor, str):
+        return _sem_controle(valor) if _CONTROLE.search(valor) else valor
+    if isinstance(valor, dict):
+        return {k: saneado(v) for k, v in valor.items()}
+    if isinstance(valor, list):
+        return [saneado(v) for v in valor]
+    return valor
 
 
 class ModeloPorNome:

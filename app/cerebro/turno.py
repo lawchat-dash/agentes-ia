@@ -1296,6 +1296,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
 
     mensagens = _so_o_primeiro_nome(mensagens, saida.fatos_depois)
     mensagens = _sem_vocativo_de_quem_recebe(mensagens, saida.fatos_depois)
+    mensagens = _sem_oi_no_meio(entrada, mensagens, saida.fatos_depois)
     if not saida.etapa_depois or saida.etapa_depois == etapa:
         mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
@@ -1558,7 +1559,13 @@ def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, A
             continue
         if any(difflib.SequenceMatcher(None, atual, u).ratio() > 0.9 for u in ultimas):
             continue                    # repete a última resposta: é caso das travas de laço (resposta_repetida)
-        if any(difflib.SequenceMatcher(None, atual, antigo).ratio() > 0.9 for antigo in ja):
+        # Teste real (30/11): "Oi! Vou te explicar como funciona o Salário-Maternidade." (afirmação) barrou a frase de
+        # passagem "Posso te explicar como funciona o Salário-Maternidade?" e a IA, sem a passagem, inventou outra
+        # pergunta. Pergunta não repete afirmação: só conta quando os dois são pergunta ou os dois não são.
+        pergunta = texto.strip().endswith("?")
+        ja_brutos = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") in ("você", "ia")]
+        if any(len(normalizar(b)) >= 40 and b.strip().endswith("?") == pergunta
+               and difflib.SequenceMatcher(None, atual, normalizar(b)).ratio() > 0.9 for b in ja_brutos):
             repetidos.append(texto)
     return repetidos
 
@@ -1648,6 +1655,40 @@ def _so_o_primeiro_nome(mensagens: list[dict[str, Any]], fatos: dict[str, Any]) 
         linhas = [linha if _LINHA_DE_NOME.search(linha) else padrao.sub(primeiro, linha)
                   for linha in str(m["texto"]).split("\n")]
         saida.append({**m, "texto": "\n".join(linhas)})
+    return saida
+
+
+_OI_NO_COMECO = re.compile(r"^(?:oi+|ol[aá]|opa)(?:\s*,?\s*([A-ZÀ-Ú][\wÀ-ÿ]+))?\s*[!.,]+\s*", re.I)
+_VOCATIVO_NO_COMECO = re.compile(r"^([A-ZÀ-Ú][\wÀ-ÿ]+),\s+")
+
+
+def _maiuscula(texto: str) -> str:
+    return texto[:1].upper() + texto[1:]
+
+
+def _sem_oi_no_meio(entrada: Entrada, mensagens: list[dict[str, Any]], fatos: dict[str, Any] | None = None
+                    ) -> list[dict[str, Any]]:
+    """Teste real (30/11): no meio da conversa a IA abria com "Oi, Claudia!" e depois começava toda resposta com
+    "Claudia, ...". Depois que a IA já falou, o "Oi"/"Olá" do começo sai; e o nome no começo sai quando a resposta
+    anterior da IA também começou pelo nome."""
+    falas_ia = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") in ("você", "ia")]
+    if not falas_ia:
+        return mensagens
+    anterior = next((t.strip() for t in _ultima_resposta_da_ia(entrada.historico) if t.strip()), "")
+    nome = (_primeiro_nome(fatos or {}) or "").lower()
+    vocativo_antes = _VOCATIVO_NO_COMECO.match(anterior)
+    saida, primeiro = [], True
+    for m in mensagens:
+        if primeiro and m.get("tipo") == "texto" and (texto := str(m.get("texto") or "").strip()):
+            primeiro = False
+            novo = _OI_NO_COMECO.sub("", texto, count=1)
+            if novo != texto and novo:
+                texto = _maiuscula(novo)
+            elif nome and (v := _VOCATIVO_NO_COMECO.match(texto)) and vocativo_antes and \
+                    v.group(1).lower() == vocativo_antes.group(1).lower() == nome and len(texto) > len(v.group(0)) + 10:
+                texto = _maiuscula(texto[v.end():])
+            m = {**m, "texto": texto}
+        saida.append(m)
     return saida
 
 
