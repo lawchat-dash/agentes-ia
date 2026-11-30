@@ -9,6 +9,7 @@ import { useSessao } from "@/sessao";
 import { ModalCrmPasso } from "./CrmPasso";
 import { ModalDadosEscritorio } from "./DadosEscritorio";
 import { ModalEscolhaAudios } from "./EscolhaAudios";
+import { VideoDoPasso } from "./VideoDoPasso";
 import "./PrimeirosPassos.css";
 
 /** GET /api/inicio/primeiros-passos (app/gestao/primeiros_passos.py). */
@@ -70,7 +71,7 @@ const pronto = (p: PassoInicial) => p.situacao !== "pendente";
 /** "Primeiros passos" do Início como tutorial guiado: um passo por vez em destaque, a trilha dos passos ao lado.
  * Cada passo se marca sozinho (mesmos dados de antes); o cartão some quando tudo está pronto. */
 export function PrimeirosPassos({ dados, aoMudar }: { dados: PrimeirosPassosDados; aoMudar?: () => void }) {
-  const { eu, escritorio } = useSessao();
+  const { eu, escritorio, lawchat } = useSessao();
   const usuario = eu?.id ?? "anonimo";
   const navegar = useNavigate();
   const reduzir = useReducedMotion();
@@ -84,6 +85,8 @@ export function PrimeirosPassos({ dados, aoMudar }: { dados: PrimeirosPassosDado
   const [comemorando, setComemorando] = useState(false);
   const [recemFeito, setRecemFeito] = useState<string | null>(null);
   const [popup, setPopup] = useState<"crm" | "dados" | "roteiro" | null>(null);
+  // Vídeo tutorial de cada passo (o mesmo para todas as contas; a equipe LawChat cola o link no próprio cartão).
+  const videos = useCarregar<{ videos: Record<string, string> }>("/inicio/tutoriais-video", []);
 
   // Passo que acabou de ficar pronto (dados novos): mostra o "feito" e passa para o próximo sozinho.
   const anteriores = useRef<Record<string, PassoInicial["situacao"]>>({});
@@ -220,6 +223,8 @@ export function PrimeirosPassos({ dados, aoMudar }: { dados: PrimeirosPassosDado
                   {feito ? "Pronto" : naoSeAplica ? "Não se aplica" : atual.codigo === dados.proximo ? "Agora" : "Falta"}
                 </span>
               </div>
+              <div className="pp-grade">
+              <div className="pp-grade-texto">
               <h4 className="pp-titulo">{atual.titulo}</h4>
               {recemFeito === atual.codigo && (
                 <motion.p className="pp-feito-agora" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}>
@@ -241,6 +246,17 @@ export function PrimeirosPassos({ dados, aoMudar }: { dados: PrimeirosPassosDado
                   {atual.ganho && <p className="pp-texto"><span className="pp-rotulo">Ao concluir</span>{atual.ganho}</p>}
                 </>
               )}
+              </div>
+              {(lawchat || videos.dados?.videos?.[atual.codigo] || !naoSeAplica) && (
+                <VideoDoPasso codigo={atual.codigo} titulo={atual.titulo} url={videos.dados?.videos?.[atual.codigo] ?? null}
+                  lawchat={Boolean(lawchat)}
+                  aoMudar={(url) => videos.setDados((antes) => {
+                    const lista = { ...(antes?.videos ?? {}) };
+                    if (url) lista[atual.codigo] = url; else delete lista[atual.codigo];
+                    return { videos: lista };
+                  })} />
+              )}
+              </div>
               <div className="pp-acoes">
                 {!feito && !naoSeAplica && destino && acao && (
                   <BotaoBrilho size="md" radius={12} onClick={abrirDestino}>{acao} <ArrowRight className="size-4" /></BotaoBrilho>

@@ -41,6 +41,11 @@
 .pp-rotulo { display: block; margin-bottom: 1px; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; color: #00852A; text-transform: uppercase; }
 .pp-feito-agora { margin: 0; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 6px 12px; border-radius: 99px;
   background: #E3F7E8; color: #05662A; font-size: 13px; font-weight: 700; }
+/* Texto do passo à esquerda, vídeo tutorial à direita (abaixo do texto quando o cartão fica estreito). */
+.pp-palco { container-type: inline-size; }
+.pp-grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 46%); gap: 18px 28px; align-items: start; }
+.pp-grade-texto { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+@container (max-width: 700px) { .pp-grade { grid-template-columns: minmax(0, 1fr); } }
 .pp-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .pp-nav { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid #E4E9F0; border-radius: 10px; background: #fff; color: #475467; cursor: pointer; transition: background .15s, color .15s; }
 .pp-nav:hover:not(:disabled) { background: #F8FAFC; color: #101828; }

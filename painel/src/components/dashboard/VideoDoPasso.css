@@ -1,0 +1,34 @@
+/* Vídeo tutorial do passo (Primeiros passos e lista do onboarding). */
+.pp-video { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 4px; }
+.pp-video-tela {
+  position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; border: 0; padding: 0;
+  border-radius: 14px; overflow: hidden; background: #0B1324; color: #fff; text-decoration: none;
+  box-shadow: 0 14px 30px -18px rgb(16 24 40 / .55), 0 0 0 1px rgb(16 24 40 / .06);
+}
+iframe.pp-video-tela, video.pp-video-tela { display: block; }
+.pp-video-vazio {
+  align-content: center; gap: 4px; text-align: center; color: #344054; padding: 16px;
+  background: radial-gradient(120% 90% at 20% 0%, rgb(0 188 51 / .10), rgb(0 188 51 / 0) 60%), linear-gradient(160deg, #F8FAFC, #EEF4F0);
+  box-shadow: inset 0 0 0 1.5px #E1E8E3;
+}
+a.pp-video-vazio:hover { box-shadow: inset 0 0 0 1.5px #7AE39A; }
+.pp-video-vazio b { font-size: 14px; color: #101828; }
+.pp-video-vazio small { font-size: 12.5px; color: #667085; }
+.pp-video-play {
+  width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 4px; color: #fff;
+  background: linear-gradient(140deg, #3BE062, #00A32C); box-shadow: 0 10px 22px -10px rgb(0 160 45 / .8);
+}
+.pp-video-play.grande { width: 64px; height: 64px; transition: transform .2s cubic-bezier(.22, 1, .36, 1); }
+.pp-video-capa { cursor: pointer; background-size: cover; background-position: center;
+  background-image: radial-gradient(120% 90% at 20% 0%, rgb(0 188 51 / .35), rgb(0 188 51 / 0) 60%), linear-gradient(160deg, #13203A, #0B1324); }
+.pp-video-capa::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(11 19 36 / 0) 45%, rgb(11 19 36 / .75)); }
+.pp-video-capa:hover .pp-video-play.grande { transform: scale(1.07); }
+.pp-video-capa:focus-visible { outline: 3px solid #00BC33; outline-offset: 2px; }
+.pp-video-legenda { position: absolute; left: 14px; right: 14px; bottom: 11px; z-index: 1; text-align: left;
+  font-size: 13px; font-weight: 650; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-video-capa .pp-video-play { position: relative; z-index: 1; }
+.pp-video-admin { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pp-video-admin input { flex: 1 1 200px; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid #D0D5DD; border-radius: 10px; font-size: 13px; }
+.pp-video-admin input:focus { outline: none; border-color: #00BC33; box-shadow: 0 0 0 3px rgb(0 188 51 / .15); }
+.pp-video-so-equipe { flex: 1 1 auto; font-size: 11.5px; color: #98A2B3; }
+.pp-video-erro { margin: 0; font-size: 12.5px; color: #B42318; }

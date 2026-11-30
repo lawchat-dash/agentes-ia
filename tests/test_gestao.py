@@ -105,6 +105,8 @@ async def ambiente(monkeypatch):
     app.include_router(api_produtos)
     from app.gestao.rotas_filtro import api as api_filtro
     app.include_router(api_filtro)
+    from app.gestao.rotas_tutoriais import api as api_tutoriais
+    app.include_router(api_tutoriais)
     app.state.gestao = RepositorioGestao(banco._pool)
     app.state.assinador = seguranca.Assinador("segredo-de-teste")
     app.state.cfg = cfg
@@ -768,3 +770,26 @@ async def test_importar_catalogo_pelo_admin(ambiente):
                   escritorio["senha_provisoria"])
     negado = await cliente.post("/api/admin/biblioteca/importar", json={**corpo, "aplicar": False})
     assert negado.status_code == 403
+
+
+async def test_video_dos_primeiros_passos_so_a_equipe_lawchat_cola_e_todos_veem(ambiente):
+    """O vídeo de cada passo vale para todas as contas: a equipe LawChat cola o link, o cliente só assiste."""
+    cliente, _simulada, email_admin, _banco = ambiente
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    assert (await cliente.put("/api/admin/tutoriais-video/whatsapp", json={"url": "http://x.com/v"})).status_code == 400
+    assert (await cliente.put("/api/admin/tutoriais-video/inventado", json={"url": "https://youtu.be/abc12345"})).status_code == 404
+    r = await cliente.put("/api/admin/tutoriais-video/whatsapp", json={"url": " https://youtu.be/abc12345 "})
+    assert r.status_code == 200 and r.json()["url"] == "https://youtu.be/abc12345"
+    email_gestor = f"gestor-{uuid.uuid4().hex[:6]}@escritorio.com"
+    criado = (await cliente.post("/api/admin/escritorios", json={
+        "nome": "Video Advocacia", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:6] + "3456",
+        "email_gestor": email_gestor, "nome_gestor": "Dra. Video"})).json()
+    await cliente.post("/api/sair")
+    await _entrar(cliente, email_gestor, criado["senha_provisoria"])
+    assert (await cliente.get("/api/inicio/tutoriais-video")).json()["videos"]["whatsapp"] == "https://youtu.be/abc12345"
+    assert (await cliente.put("/api/admin/tutoriais-video/whatsapp", json={"url": "https://youtu.be/outro123"})).status_code == 403
+    assert (await cliente.delete("/api/admin/tutoriais-video/whatsapp")).status_code == 403
+    await cliente.post("/api/sair")
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    assert (await cliente.delete("/api/admin/tutoriais-video/whatsapp")).status_code == 200
+    assert "whatsapp" not in (await cliente.get("/api/inicio/tutoriais-video")).json()["videos"]

@@ -12,6 +12,7 @@ import type { PassoInicial, PrimeirosPassosDados } from "./PrimeirosPassos";
 import { ModalCrmPasso } from "./CrmPasso";
 import { ModalDadosEscritorio } from "./DadosEscritorio";
 import { ModalEscolhaAudios } from "./EscolhaAudios";
+import { VideoDoPasso } from "./VideoDoPasso";
 import "./inicioNovo.css";
 
 /** Texto de cada passo na tela (o servidor diz só se está pronto e para onde ir). */
@@ -31,7 +32,9 @@ export const NO_POPUP = new Set(["crm", "dados", "roteiro"]);
 
 export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDados; aoMudar?: () => void }) {
   const navegar = useNavigate();
-  const { escritorio, podeGerir } = useSessao();
+  const { escritorio, podeGerir, lawchat } = useSessao();
+  // Vídeo tutorial de cada passo (o mesmo para todas as contas; a equipe LawChat cola o link no próprio passo).
+  const videos = useCarregar<{ videos: Record<string, string> }>("/inicio/tutoriais-video", []);
   const [ajuda, setAjuda] = useState(false);
   const [popup, setPopup] = useState<"crm" | "dados" | "roteiro" | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);   // passo aberto na linha (null = o próximo a fazer)
@@ -139,13 +142,22 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
                       {feito ? (p.situacao === "nao_se_aplica" ? `Não é preciso na sua conta: ${p.detalhe}.` : `Tudo certo: ${p.detalhe}.`) : porque}
                     </p>
                     {expandido && (
-                      <div className="lc-ob-passo__guia">
+                      <div className="lc-ob-passo__guia lc-ob-passo__guia--video">
+                        <div className="lc-ob-passo__guia-texto">
                         {antes.length > 0 && (
                           <p className="lc-ob-passo__antes">Antes, conclua {antes.length === 1 ? "o passo" : "os passos"} {antes.join(", ").replace(/, (\d+)$/, " e $1")}.{travado ? "" : " Dá para começar, mas o agente só atende bem com eles prontos."}</p>
                         )}
                         <b className="lc-ob-passo__rot">Como fazer</b>
                         <ol className="lc-ob-passo__como">{como.map((c) => <li key={c}>{c}</li>)}</ol>
                         {p.ganho && <p className="lc-ob-passo__ganho"><b>Ao concluir:</b> {p.ganho}</p>}
+                        </div>
+                        <VideoDoPasso codigo={p.codigo} titulo={info.titulo} url={videos.dados?.videos?.[p.codigo] ?? null}
+                          lawchat={Boolean(lawchat)}
+                          aoMudar={(url) => videos.setDados((antes) => {
+                            const lista = { ...(antes?.videos ?? {}) };
+                            if (url) lista[p.codigo] = url; else delete lista[p.codigo];
+                            return { videos: lista };
+                          })} />
                       </div>
                     )}
                     {!feito && minutos > 0 && <span className="lc-ob-tempo"><Clock aria-hidden /> {minutos} min</span>}
