@@ -310,17 +310,66 @@ async def test_voz_escolhida_cobre_parte_nova_e_parte_em_texto_nao_entra(pool):
     # Honorários com valor diferente: o escritório deixou em texto. Nem a gravação 'pronta' nem a voz valem.
     await _escolher(pool, esc, produto, "pronta", voz, [partes["Honorários"]])
     assert set(await mapa_de_midias(pool, esc, produto)) == {"como funciona", "objecao caro"}
-    # ...mas a gravação própria vale mesmo em texto (o escritório gravou com a própria voz).
+    # A gravação própria não entra nos áudios prontos (não se mistura a voz da IA com a do escritório, 29/11).
     await _gravar(pool, esc, f"parte:{partes['Honorários']}", partes["Honorários"], "https://x.co/minha.ogg")
-    assert (await mapa_de_midias(pool, esc, produto))["honorarios"]["origem"] == "propria"
+    assert "honorarios" not in await mapa_de_midias(pool, esc, produto)
 
     # Modo gravar: a voz não cobre mais nada; só as gravações.
     await _escolher(pool, esc, produto, "gravar")
     assert set(await mapa_de_midias(pool, esc, produto)) == {"honorarios"}
-    # Voz inativa escolhida não vale.
+    # Voz inativa escolhida não vale (e a gravação própria também não: tudo em texto até escolher de novo).
     await _escolher(pool, esc, produto, "pronta", voz)
     await pool.execute("update agentesia_vozes_prontas set ativo = false where id = $1::uuid", voz)
-    assert set(await mapa_de_midias(pool, esc, produto)) == {"honorarios"}
+    assert set(await mapa_de_midias(pool, esc, produto)) == set()
+
+
+@precisa_pg
+async def test_sem_mistura_de_voz_gravar_so_a_propria_e_pronta_so_a_voz(pool):
+    """Decisão do dono (29/11): ou 100% os áudios da IA ou 100% a voz do escritório. No modo 'gravar' a gravação que veio
+    da voz pronta não vai (a parte segue em texto até gravar); nos áudios prontos a gravação própria não vai."""
+    from app.gestao.midias_do_roteiro import mapa_de_midias
+
+    esc, produto, partes, voz = await _cenario(pool)
+    await _audio_da_voz(pool, voz, partes["Como funciona"], "https://lawchat.co/vp/como.ogg")
+    await _audio_da_voz(pool, voz, partes["Honorários"], "https://lawchat.co/vp/honor.ogg")
+    await _gravar(pool, esc, f"parte:{partes['Como funciona']}", partes["Como funciona"], "https://lawchat.co/vp/como.ogg",
+                  "pronta", voz)
+    await _gravar(pool, esc, f"parte:{partes['Honorários']}", partes["Honorários"], "https://x.co/minha-honor.ogg")
+
+    await _escolher(pool, esc, produto, "gravar")
+    mapa = await mapa_de_midias(pool, esc, produto)
+    assert set(mapa) == {"honorarios"} and mapa["honorarios"]["origem"] == "propria"
+
+    await _escolher(pool, esc, produto, "pronta", voz)
+    mapa = await mapa_de_midias(pool, esc, produto)
+    assert {n: m["url"] for n, m in mapa.items()} == {"como funciona": "https://lawchat.co/vp/como.ogg",
+                                                      "honorarios": "https://lawchat.co/vp/honor.ogg"}
+    assert {m["origem"] for m in mapa.values()} == {"voz"}
+
+
+@precisa_pg
+async def test_pos_assinatura_nao_mistura_voz(pool):
+    """A ZapSign guarda um link só. Link que veio do próprio roteiro segue a mídia de hoje da parte "contrato_assinado"
+    (mesmo nenhuma); link escolhido pelo escritório na ZapSign fica."""
+    from app.acoes import Executor
+
+    esc, produto, partes, voz = await _cenario(pool)
+    assinado = await _parte(pool, produto, "Parabéns", None, "contrato_assinado")
+    await _audio_da_voz(pool, voz, assinado, "https://lawchat.co/vp/parabens.ogg")
+    executor = Executor.__new__(Executor)
+    executor._pool = pool
+    lead = {"config_agente": {"catalogo": {"id_produto_biblioteca": produto}}}
+
+    # Áudios prontos, mas a ZapSign ficou com a gravação própria (o escritório testou gravar): vai a voz.
+    await _escolher(pool, esc, produto, "pronta", voz)
+    await _gravar(pool, esc, "geral:contrato_assinado", assinado, "https://x.co/meu-parabens.ogg")
+    assert await executor._midia_pos_assinatura_do_roteiro(esc, lead, "https://x.co/meu-parabens.ogg")         == "https://lawchat.co/vp/parabens.ogg"
+    # Minha voz, sem gravar o parabéns, e a ZapSign com o link da voz pronta: nada da IA vai.
+    await pool.execute("delete from agentesia_roteiro_gravacoes where id_escritorio = $1::uuid", esc)
+    await _escolher(pool, esc, produto, "gravar")
+    assert await executor._midia_pos_assinatura_do_roteiro(esc, lead, "https://lawchat.co/vp/parabens.ogg") is None
+    # Mídia escolhida pelo escritório na ZapSign (fora do roteiro): fica.
+    assert await executor._midia_pos_assinatura_do_roteiro(esc, lead, "https://outro.co/video.mp4") == "https://outro.co/video.mp4"
 
 
 @precisa_pg
@@ -349,6 +398,8 @@ async def test_parte_geral_vale_para_dois_produtos(pool):
     # Parte sem marcador (contrato_assinado): fora do mapa, mas a ZapSign acha pela chave geral.
     assert await midia_da_parte_geral(pool, esc, outro, "contrato_assinado") is None
     await _gravar(pool, esc, "geral:contrato_assinado", assinado, "https://x.co/parabens.ogg")
+    assert await midia_da_parte_geral(pool, esc, outro, "contrato_assinado") is None   # áudios prontos: a própria não vai
+    await _escolher(pool, esc, outro, "gravar")
     assert (await midia_da_parte_geral(pool, esc, outro, "contrato_assinado"))["url"] == "https://x.co/parabens.ogg"
     assert all(m["id_parte"] != assinado for m in (await mapa_de_midias(pool, esc, outro)).values())
 
@@ -357,7 +408,8 @@ async def test_parte_geral_vale_para_dois_produtos(pool):
 async def test_produto_com_audios_prontos_usa_a_voz_na_parte_geral_gravada_para_outro_produto(pool):
     """Teste do dono (29/11): o escritório gravou o vídeo de recepção (parte geral) no Auxílio e ativou a maternidade com
     "áudios prontos". A maternidade abria com o vídeo dele; agora vale o áudio de recepção da voz escolhida. No
-    produto que grava com a própria voz, a gravação geral continua valendo; e a gravação própria DESTE produto também."""
+    produto que grava com a própria voz, a gravação geral continua valendo. Nos áudios prontos nem a gravação própria
+    DESTE produto entra (não se mistura voz, decisão do dono de 29/11)."""
     from app.gestao.midias_do_roteiro import mapa_de_midias
 
     esc, produto, partes, voz = await _cenario(pool, chave_geral_honorarios="video_recepcao")
@@ -371,7 +423,7 @@ async def test_produto_com_audios_prontos_usa_a_voz_na_parte_geral_gravada_para_
     await _escolher(pool, esc, produto, "pronta", voz)
     mapa = await mapa_de_midias(pool, esc, produto)
     assert mapa["honorarios"]["url"] == "https://lawchat.co/vp/recepcao.ogg" and mapa["honorarios"]["origem"] == "voz"
-    assert mapa["como funciona"]["url"] == "https://x.co/minha-explicacao.ogg"       # própria deste produto: fica
+    assert mapa["como funciona"]["url"] == "https://lawchat.co/vp/como.ogg"          # a própria não entra
     assert (await mapa_de_midias(pool, esc, outro))["video inicial"]["url"] == "https://x.co/meu-video.mp4"
     await _escolher(pool, esc, produto, "gravar")
     assert (await mapa_de_midias(pool, esc, produto))["honorarios"]["url"] == "https://x.co/meu-video.mp4"
@@ -403,7 +455,7 @@ async def test_parte_geral_pronta_segue_a_voz_escolhida_de_cada_produto(pool):
     no_x = (await mapa_de_midias(pool, esc, x))["honorarios"]
     assert no_x["url"] == "https://lawchat.co/vp/a/honor.ogg" and no_x["origem"] == "voz"
     no_y = (await mapa_de_midias(pool, esc, y))["honorarios"]
-    assert no_y["url"] == "https://lawchat.co/vp/b/honor.ogg" and no_y["origem"] == "pronta"
+    assert no_y["url"] == "https://lawchat.co/vp/b/honor.ogg" and no_y["origem"] == "voz"
 
     # A ZapSign guardou o link da voz B (o último "usar"): no X vai o parabéns da voz A, no Y o da B.
     executor = Executor.__new__(Executor)
@@ -417,7 +469,7 @@ async def test_parte_geral_pronta_segue_a_voz_escolhida_de_cada_produto(pool):
 
 
 @precisa_pg
-async def test_parte_geral_pronta_sem_audio_da_voz_nova_fica_e_em_texto_sai(pool):
+async def test_parte_geral_pronta_sem_audio_da_voz_nova_vai_em_texto(pool):
     from app.gestao.midias_do_roteiro import mapa_de_midias
 
     esc, produto, partes, voz_a = await _cenario(pool, chave_geral_honorarios="honorarios_padrao")
@@ -426,10 +478,10 @@ async def test_parte_geral_pronta_sem_audio_da_voz_nova_fica_e_em_texto_sai(pool
     await _audio_da_voz(pool, voz_b, partes["Como funciona"], "https://lawchat.co/vp/b/como.ogg")
     await _gravar(pool, esc, "geral:honorarios_padrao", partes["Honorários"], "https://lawchat.co/vp/a/honor.ogg",
                   "pronta", voz_a)
-    # Trocou para a voz B, que não tem áudio para a parte geral: segue a voz A (a parte não some).
+    # Trocou para a voz B, que não tem áudio para a parte geral: vai em texto (nunca a voz A junto com a B).
     await _escolher(pool, esc, produto, "pronta", voz_b)
     mapa = await mapa_de_midias(pool, esc, produto)
-    assert mapa["honorarios"]["url"] == "https://lawchat.co/vp/a/honor.ogg" and mapa["honorarios"]["origem"] == "pronta"
+    assert "honorarios" not in mapa
     assert mapa["como funciona"]["url"] == "https://lawchat.co/vp/b/como.ogg"
 
     # Parte geral em texto neste produto: nem a gravação nem a voz escolhida valem.
@@ -450,7 +502,8 @@ async def test_sem_a_tabela_021_o_mapa_segue_com_as_gravacoes(pool):
     await _gravar(pool, esc, f"parte:{partes['Honorários']}", partes["Honorários"], "https://x.co/minha.ogg")
     await _audio_da_voz(pool, voz, partes["objecao_caro"], "https://lawchat.co/vp/caro.ogg")
     await _escolher(pool, esc, produto, "pronta", voz)
-    assert set(await mapa_de_midias(pool, esc, produto)) == {"como funciona", "honorarios", "objecao caro"}
+    # Áudios prontos: só a voz (a gravação própria de Honorários não entra).
+    assert set(await mapa_de_midias(pool, esc, produto)) == {"como funciona", "objecao caro"}
     migracao = Path(__file__).resolve().parents[1] / "db" / "migracoes" / "021_agentesia_voz_do_produto.sql"
     await pool.execute("drop table agentesia_voz_do_produto")
     try:

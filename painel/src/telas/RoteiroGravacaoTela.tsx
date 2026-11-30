@@ -1,12 +1,14 @@
-// Roteiros (escritório): os roteiros de gravação dos produtos de mídia. Escolhe o produto e grava parte por parte.
-// /roteiros            lista de produtos com o progresso
-// /roteiros/:produto   gravação (?voltar=<caminho> mostra "Voltar para a ativação", vindo do Passo 3 da ativação)
-import { useRef, type CSSProperties } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, Clapperboard, Headphones, Lock, Mic, Video } from "lucide-react";
+// Atalho "Roteiros de gravação" (escritório): os benefícios com áudio e como cada um manda os áudios hoje. Tocar num
+// abre o mesmo popup da ativação (AudiosDoBeneficio): ouvir os áudios prontos e escolher a voz, ou gravar com a sua voz.
+// /roteiros                lista (?abrir=<id do produto> já abre o popup dele)
+// /roteiros/:produto e /roteiros/vozes (antigos) caem aqui com o popup aberto.
+import { useState, type CSSProperties } from "react";
+import { Navigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowRight, Clapperboard, Headphones, Lock, Mic, Video } from "lucide-react";
 import { Cabecalho, Carregando, Vazio, useCarregar } from "@/componentes/ui";
-import { RoteiroGravacao } from "@/components/roteiro/RoteiroGravacao";
-import { ativacaoDoProduto, type ProdutoComRoteiro } from "@/components/roteiro/tipos";
+import { AudiosDoBeneficio } from "@/components/roteiro/AudiosDoBeneficio";
+import { nomeCurto as nomeCurtoDaVoz } from "@/components/roteiro/VozesProntas";
+import { type ProdutoComRoteiro } from "@/components/roteiro/tipos";
 import { emojiDoProduto, getCategoryIcon, resolveGradient } from "@/data/categories";
 import "@/components/roteiro/roteiro.css";
 
@@ -20,36 +22,38 @@ const SELO = "h-6 inline-flex items-center gap-1 text-[10px] font-bold uppercase
 const nomeCurto = (nome: string) => nome.replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "").trim() || nome;
 
 export function TelaRoteirosGravacao() {
-  const navegar = useNavigate();
-  const { dados, erro } = useCarregar<{ liberado: boolean; motivo: string | null; produtos: ProdutoComRoteiro[] }>("/roteiro-gravacao");
+  const [busca, setBusca] = useSearchParams();
+  const { dados, erro, recarregar } = useCarregar<{ liberado: boolean; motivo: string | null; produtos: ProdutoComRoteiro[] }>("/roteiro-gravacao");
+  const [aberto, setAberto] = useState<string | null>(() => busca.get("abrir") ?? busca.get("produto"));
+  const abertoNome = dados?.produtos.find((p) => p.id === aberto)?.nome;
+  const fechar = () => {
+    setAberto(null);
+    if (busca.has("abrir") || busca.has("produto")) setBusca({}, { replace: true });
+    void recarregar();
+  };
   return (
     <div className="stack">
       <Cabecalho eyebrow="Mídia" titulo="Roteiros de gravação"
-        texto="Grave os áudios e vídeos que dão a sua voz ao agente. Cada gravação vai para a Biblioteca e o agente já manda no lugar certo do atendimento."
-        acoes={<button type="button" className="btn" onClick={() => navegar("/roteiros/vozes")}><Headphones />Usar vozes prontas</button>} />
+        texto="Os áudios que o agente manda em cada benefício. Toque num benefício para ouvir os áudios prontos e escolher a voz, ou para gravar com a sua voz." />
       {!dados ? <Carregando erro={erro} /> : (
         <>
           {!dados.liberado && <div className="rg-bloqueado"><Lock size={16} /><span>{dados.motivo}</span></div>}
           {dados.produtos.length === 0 ? (
-            <div className="panel"><Vazio icone={<Clapperboard />}>Nenhum produto com roteiro de gravação ainda.</Vazio></div>
+            <div className="panel"><Vazio icone={<Clapperboard />}>Nenhum benefício com áudios ainda.</Vazio></div>
           ) : (
             <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))]">
               {dados.produtos.map((p) => {
-                // O que conta para concluir são os obrigatórios (vídeos + áudios principais); objeções são opcionais.
-                const obrig = p.obrigatorias ?? p.total;
-                const feitas = p.obrigatorias_gravadas ?? p.gravadas;
-                const pct = obrig ? Math.round((feitas / obrig) * 100) : 0;
-                const tudo = p.gravadas === p.total;
-                const pronto = p.concluido ?? tudo;
                 const [c1, c2] = resolveGradient(p.capa_gradiente, p.categoria);
                 const emoji = emojiDoProduto(p.icone);
                 const CatIcon = getCategoryIcon(p.categoria ?? undefined);
-                const selo: [string, string] = tudo ? ["Concluído", "bg-emerald-500/15 text-emerald-700 border-emerald-500/30"]
-                  : pronto ? ["Pronto", "bg-emerald-500/15 text-emerald-700 border-emerald-500/30"]
-                  : p.gravadas ? ["Em andamento", "bg-amber-500/15 text-amber-700 border-amber-500/30"]
-                  : ["A gravar", "text-muted-foreground bg-muted/60 border-transparent"];
+                const a = p.escolha_audios;
+                const comAudio = Math.max(0, p.gravadas - (p.em_texto ?? 0));
+                const selo: [string, string] = a?.modo === "pronta"
+                  ? [`Voz ${nomeCurtoDaVoz(a.voz_nome ?? "pronta")}`, "bg-emerald-500/15 text-emerald-700 border-emerald-500/30"]
+                  : a?.modo === "gravar" ? ["A sua voz", "bg-sky-500/15 text-sky-700 border-sky-500/30"]
+                  : ["A escolher", "text-muted-foreground bg-muted/60 border-transparent"];
                 return (
-                  <button key={p.id} type="button" onClick={() => navegar(`/roteiros/${p.id}`)}
+                  <button key={p.id} type="button" onClick={() => setAberto(p.id)}
                     className="group text-left rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-success/70 focus-visible:ring-offset-2">
                     <div className="relative rounded-2xl border border-border bg-card h-full flex flex-col p-4 overflow-hidden transition-all duration-200 hover:border-[var(--cat)] hover:shadow-[0_14px_34px_-16px_var(--catShadow)] hover:-translate-y-1"
                       style={{ ["--cat" as any]: c1, ["--catShadow" as any]: `${c1}59` }}>
@@ -63,32 +67,21 @@ export function TelaRoteirosGravacao() {
                         </div>
                         <div className="flex items-center gap-1.5 min-w-0">
                           {p.ativado && <span className={`${SELO} bg-sky-500/15 text-sky-700 border-sky-500/30`}>Ativado</span>}
-                          <span className={`${SELO} ${selo[1]}`}>{tudo || pronto ? <Check className="size-2.5" /> : null}{selo[0]}</span>
+                          <span className={`${SELO} ${selo[1]}`}>{a?.modo === "pronta" ? <Headphones className="size-2.5" /> : a?.modo === "gravar" ? <Mic className="size-2.5" /> : null}{selo[0]}</span>
                         </div>
                       </div>
-                      <h3 className="relative font-semibold text-sm leading-snug line-clamp-1">Roteiro do {nomeCurto(p.nome)}</h3>
+                      <h3 className="relative font-semibold text-sm leading-snug line-clamp-1">Áudios do {nomeCurto(p.nome)}</h3>
                       <p className="relative text-xs text-muted-foreground mt-1 line-clamp-1">{p.nome}</p>
                       <div className="relative flex items-center gap-3 mt-3 text-[10.5px] text-muted-foreground">
                         <span className="inline-flex items-center gap-1"><Video className="size-3" /> {p.videos} {p.videos === 1 ? "vídeo" : "vídeos"}</span>
                         <span className="inline-flex items-center gap-1"><Mic className="size-3" /> {p.audios} áudios</span>
                       </div>
-                      <div className="relative mt-3">
-                        <div className="flex items-center justify-between text-[11px] mb-1.5">
-                          <span className="text-muted-foreground">Obrigatórios</span>
-                          <span className="font-semibold tabular-nums whitespace-nowrap" style={{ color: pronto ? "#00852a" : undefined }}>{feitas}/{obrig}</span>
-                        </div>
-                        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                          <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, backgroundImage: `linear-gradient(90deg, ${c1}, ${c2})` }} />
-                        </div>
-                        {!!p.objecoes && (
-                          <div className="flex items-center justify-between text-[11px] mt-1.5 text-muted-foreground">
-                            <span>Objeções (opcional)</span><span className="tabular-nums whitespace-nowrap">{p.objecoes_gravadas ?? 0}/{p.objecoes}</span>
-                          </div>
-                        )}
-                      </div>
+                      <p className="relative mt-3 text-[11.5px] text-muted-foreground">
+                        {a ? `${comAudio} de ${p.total} partes com áudio${comAudio < p.total ? " · o resto vai em texto" : ""}`
+                          : "Escolha os áudios prontos da IA ou grave com a sua voz."}</p>
                       <div className="relative mt-auto pt-3 border-t border-border/60 flex items-center justify-between gap-2" style={{ marginTop: 14 }}>
                         <span className="text-[11px] font-semibold text-muted-foreground group-hover:text-[var(--cat)] transition-colors whitespace-nowrap">
-                          {tudo ? "Ver o roteiro" : pronto ? "Gravar as objeções" : p.gravadas ? "Continuar gravando" : "Começar a gravar"}</span>
+                          {a?.modo === "pronta" ? "Ouvir e trocar" : a?.modo === "gravar" ? "Gravar e ouvir" : "Escolher os áudios"}</span>
                         <div className="size-7 shrink-0 rounded-full bg-muted grid place-items-center text-muted-foreground group-hover:text-white transition-all group-hover:[background:var(--cat)]">
                           <ArrowRight className="size-3.5 group-hover:translate-x-0.5 transition-transform" />
                         </div>
@@ -101,48 +94,20 @@ export function TelaRoteirosGravacao() {
           )}
         </>
       )}
+      {aberto && <AudiosDoBeneficio idProduto={aberto} nome={abertoNome} aberto aoFechar={fechar} />}
     </div>
   );
 }
 
-/** ?voltar= só vale para caminho interno da ativação (/ativar/… ou /meus-produtos/…): "//host" e "/\host" ficam de fora. */
-function destinoInterno(voltar: string | null): string | null {
-  if (!voltar || !/^\/(?![/\\])/.test(voltar)) return null;
-  try {
-    const u = new URL(voltar, window.location.origin);
-    if (u.origin !== window.location.origin) return null;
-    if (!/^\/(ativar|meus-produtos)\//.test(u.pathname)) return null;
-    return u.pathname + u.search + u.hash;
-  } catch {
-    return null;
-  }
-}
-
+/** Endereço antigo /roteiros/:produto: a lista com o popup do produto aberto. */
 export function TelaRoteiroGravacao() {
   const { produto } = useParams();
+  return <Navigate to={produto ? `/roteiros?abrir=${encodeURIComponent(produto)}` : "/roteiros"} replace />;
+}
+
+/** Endereço antigo /roteiros/vozes(?produto=): idem. */
+export function TelaVozesAntiga() {
   const [busca] = useSearchParams();
-  const navegar = useNavigate();
-  const destino = destinoInterno(busca.get("voltar"));
-  // A saída passa pelo roteiro, que pergunta antes de descartar uma gravação ainda não enviada.
-  const sair = useRef<((ir: () => void) => void) | null>(null);
-  const irPara = (caminho: string) => { const ir = () => navegar(caminho); if (sair.current) sair.current(ir); else ir(); };
-  // "Ativar o agente agora": vindo da ativação, volta para ela; senão, ativa / continua o rascunho / mostra o já ativo.
-  const lista = useCarregar<{ produtos: ProdutoComRoteiro[] }>(destino ? null : "/roteiro-gravacao", [destino]);
-  const doProduto = lista.dados?.produtos.find((p) => p.id === produto);
-  const proximo = doProduto ? ativacaoDoProduto(doProduto) : null;
-  const rotuloAtivar = destino ? "Voltar para a ativação" : proximo?.situacao === "ativo" ? "Ver meus agentes"
-    : proximo?.situacao === "rascunho" ? "Continuar a ativação" : "Ativar o agente agora";
-  return (
-    <div className="stack">
-      {destino && (
-        <div className="rg-voltar-ativacao">
-          <button type="button" className="btn" onClick={() => irPara(destino)}><ArrowLeft />Voltar para a ativação do produto</button>
-          <span className="muted" style={{ fontSize: 12.5 }}>O produto ficou salvo como rascunho: você continua de onde parou.</span>
-        </div>
-      )}
-      <RoteiroGravacao idProduto={produto ?? ""} aoVoltar={() => navegar(destino ?? "/roteiros")} sair={sair}
-        rotuloAtivar={rotuloAtivar}
-        aoAtivar={(slug) => navegar(destino ?? proximo?.caminho ?? `/ativar/${slug}`)} />
-    </div>
-  );
+  const produto = busca.get("produto");
+  return <Navigate to={produto ? `/roteiros?abrir=${encodeURIComponent(produto)}` : "/roteiros"} replace />;
 }

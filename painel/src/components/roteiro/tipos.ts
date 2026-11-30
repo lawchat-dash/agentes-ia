@@ -25,15 +25,24 @@ export interface ParteRoteiro {
    *  manda. */
   pela_voz?: boolean;
   audio_pela_voz?: { url: string; tipo: string; voz_nome: string | null } | null;
+  /** O que o agente manda nesta parte hoje (a mesma regra do motor): "propria" (gravação do escritório), "voz" ou
+   *  "pronta" (áudio da voz pronta) ou null (vai em texto). Não se mistura voz: nos áudios prontos a gravação própria
+   *  não vai; no "gravar", a da voz pronta não vai. Servidor antigo não manda (vale a gravação). */
+  vai_por?: "propria" | "pronta" | "voz" | null;
 }
 
-/** A parte não falta: gravada, coberta pela voz escolhida ou deixada em texto (mesma regra do servidor, _resolvida). */
-export const parteResolvida = (p: ParteRoteiro) => !!p.gravacao || !!p.pela_voz || !!p.em_texto;
+/** A parte não falta: o agente manda uma mídia nela ou ela foi deixada em texto (mesma regra do servidor, _resolvida). */
+export const parteResolvida = (p: ParteRoteiro) =>
+  p.vai_por !== undefined ? !!p.vai_por || !!p.em_texto : !!p.gravacao || !!p.pela_voz || !!p.em_texto;
+/** O agente manda uma mídia nesta parte (sem contar a parte em texto). */
+export const parteComMidia = (p: ParteRoteiro) => (p.vai_por !== undefined ? !!p.vai_por : !!p.gravacao || !!p.pela_voz);
 
 export interface ResumoRoteiro {
   total: number; gravadas: number; videos: number; audios: number; faltam_videos: number; faltam_audios: number;
   /** Partes em que o agente manda a voz escolhida (com ou sem gravação; já contam em "gravadas"). */
   pela_voz?: number;
+  /** Partes deixadas em texto (nos áudios prontos; já contam em "gravadas"). */
+  em_texto?: number;
   /** Vídeos + áudios principais: concluem o roteiro e liberam a ativação. */
   obrigatorias?: number; obrigatorias_gravadas?: number;
   /** Quebra de objeção: opcional, fica em aberto para gravar depois (o agente usa o texto enquanto isso). */
@@ -51,6 +60,8 @@ export interface ProdutoComRoteiro extends ResumoRoteiro {
   id: string; slug: string; nome: string; categoria: string | null; icone: string | null; capa_gradiente?: string | null; ativado: boolean;
   /** Situação da ativação deste produto no escritório: rascunho (continuar), ativo, ou null (ainda não começou). */
   status_ativacao?: StatusAtivacao;
+  /** Como o escritório manda os áudios deste produto hoje (null: ainda não escolheu). */
+  escolha_audios?: { modo: "pronta" | "gravar"; id_voz: string | null; voz_nome: string | null } | null;
 }
 
 /** Próximo passo da ativação de um produto (Vozes prontas, Roteiro, Primeiros passos): para onde ir e o que dizer.
@@ -110,10 +121,9 @@ export function camposDaVoz(voz: VozPronta, partesEmTexto: string[], roteiro?: R
   return saida;
 }
 
-/** Campos {{ }} que os áudios que o agente vai MANDAR de fato falam, parte por parte (a mesma ordem do motor): parte em
- *  texto não fala nada; gravação própria não tem campos; gravação de voz pronta fala os campos da voz DELA (vale também no
- *  modo "gravar", enquanto a pessoa não grava aquela parte); sem gravação, a voz escolhida (modo "pronta"). Assim o texto
- *  do prompt nunca fica diferente do áudio que o lead ouve. Sem o roteiro carregado, cai no camposDaVoz. */
+/** Campos {{ }} que os áudios que o agente vai MANDAR de fato falam, parte por parte (a mesma regra do motor): parte em
+ *  texto não fala nada; nos áudios prontos, os da voz escolhida; no "gravar", nada (a voz é do escritório, os valores
+ *  são os dele). Assim o texto do prompt nunca fica diferente do áudio que o lead ouve. */
 export function camposDoAudioQueVai(vozes: VozPronta[], escolhida: EscolhaDoProduto | null | undefined,
                                     roteiro: RoteiroDoProduto | null | undefined): CamposProntos {
   const emTexto = new Set(escolhida?.partes_em_texto ?? []);
@@ -121,16 +131,12 @@ export function camposDoAudioQueVai(vozes: VozPronta[], escolhida: EscolhaDoProd
   const saida: CamposProntos = {};
   for (const p of roteiro?.partes ?? []) {
     if (!p.ativo || p.em_texto || emTexto.has(p.id)) continue;
-    const g = p.gravacao;
+    // Não se mistura voz: nos áudios prontos vai sempre a voz escolhida; no "gravar" vai só a voz do escritório (os
+    // valores são os dele). Sem escolha (servidor antigo): a voz da gravação pronta da parte.
     let idVoz: string | null = null;
-    if (p.pela_voz && escolhida?.modo === "pronta") {
-      idVoz = escolhida.id_voz;                      // o motor manda a voz escolhida, mesmo com gravação de outra
-    } else if (g) {
-      if ((g.origem ?? "propria") !== "pronta") continue;
-      idVoz = g.id_voz ?? null;
-    } else if (escolhida?.modo === "pronta") {
-      idVoz = escolhida.id_voz;
-    }
+    if (escolhida?.modo === "pronta") idVoz = escolhida.id_voz;
+    else if (escolhida?.modo === "gravar") continue;
+    else if (p.gravacao && p.gravacao.origem === "pronta") idVoz = p.gravacao.id_voz ?? null;
     const audio = idVoz ? porVoz.get(idVoz)?.audios.find((a) => a.id_parte === p.id) : undefined;
     if (audio?.campos) Object.assign(saida, audio.campos);
   }

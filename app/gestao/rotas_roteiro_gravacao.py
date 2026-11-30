@@ -627,37 +627,44 @@ async def escolhas_do_escritorio(pool: Any, id_escritorio: str) -> dict[str, dic
     return {str(l["id_produto_biblioteca"]): _escolha_json(l) for l in linhas}
 
 
-async def _partes_pela_voz(pool: Any, id_escritorio: str, id_produto: str, escolhida: dict[str, Any] | None,
+async def _midias_do_motor(pool: Any, id_escritorio: str, id_produto: str, escolhida: dict[str, Any] | None,
                            com_nome: bool = False) -> dict[str, dict[str, Any]]:
-    """Partes em que o motor manda o áudio da voz pronta escolhida para o produto (modo 'pronta'), por id da parte:
-    {"url", "tipo", "voz_nome"}. Sem gravação (o áudio que a LawChat sobe depois na voz entra sozinho na conversa, então
-    não pode ficar "faltando") e também numa parte GERAL gravada com outra voz ou com a própria voz em outro produto (o
-    motor manda a voz deste produto: a tela tem de mostrar a mesma). Usa a mesma leitura do motor (midias_do_roteiro) em
-    vez de repetir a regra; sem a voz escolhida nem vai ao banco. com_nome: lê o nome da voz (só a tela do roteiro)."""
-    if not escolhida or escolhida.get("modo") != "pronta" or not escolhida.get("id_voz"):
-        return {}
-    saida = {str(m["id_parte"]): {"url": m["url"], "tipo": m["tipo"], "voz_nome": None}
-             for _, m in await midias_do_roteiro._partes_resolvidas(pool, id_escritorio, id_produto)
-             if m["origem"] == "voz"}
-    if saida and com_nome:
+    """O que o motor manda hoje em cada parte do produto, por id da parte: {"origem": "propria"|"pronta"|"voz", "url",
+    "tipo", "voz_nome"}. A tela e o resumo contam por aqui (a mesma leitura do motor, app/gestao/midias_do_roteiro.py),
+    para nunca dizer que uma parte está pronta quando o agente não a manda: no modo 'gravar' a gravação da voz pronta não
+    vale; no 'pronta', a gravação própria não vale (não se mistura voz). com_nome: o nome da voz escolhida (tela)."""
+    saida = {str(m["id_parte"]): {"origem": m["origem"], "url": m["url"], "tipo": m["tipo"], "voz_nome": None}
+             for _, m in await midias_do_roteiro._partes_resolvidas(pool, id_escritorio, id_produto)}
+    if com_nome and escolhida and escolhida.get("modo") == "pronta" and escolhida.get("id_voz") and             any(m["origem"] == "voz" for m in saida.values()):
         nome = await pool.fetchval("select nome from agentesia_vozes_prontas where id = $1::uuid", escolhida["id_voz"])
-        for audio in saida.values():
-            audio["voz_nome"] = nome
+        for m in saida.values():
+            if m["origem"] == "voz":
+                m["voz_nome"] = nome
     return saida
+
+
+def _em_texto_da_escolha(escolhida: dict[str, Any] | None) -> set[str]:
+    """Partes em texto só valem nos áudios prontos (no modo 'gravar', o que não foi gravado já vai em texto)."""
+    return set((escolhida or {}).get("partes_em_texto") or []) if (escolhida or {}).get("modo") == "pronta" else set()
 
 
 def _com_gravacao(parte: dict[str, Any], gravacoes: dict[str, dict[str, Any]],
                   em_texto: set[str] | frozenset[str] = frozenset(),
-                  pela_voz: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """A parte com a gravação do escritório e "em_texto": a parte que o escritório deixou em texto (honorários com outro
-    valor, por exemplo) vai em texto na conversa, salvo se ele gravou a própria voz nela (a própria sempre vale).
-    "pela_voz": o motor manda o áudio da voz pronta escolhida para o produto ("audio_pela_voz"), com ou sem gravação
-    (ver _partes_pela_voz); "gravacao" continua sendo a linha gravada, como antes."""
+                  midias: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """A parte com a gravação do escritório ("gravacao": a linha gravada, como antes), "em_texto" (o escritório quis a
+    parte em texto nos áudios prontos: honorários com outro valor, por exemplo) e o que o motor manda nela ("vai_por":
+    "propria" | "pronta" | "voz" | None, de _midias_do_motor). "pela_voz"/"audio_pela_voz": vai a voz pronta escolhida
+    para o produto. Sem `midias` (quem chamou não leu o motor): vale a gravação."""
     g = gravacoes.get(chave_da_parte(parte))
-    saida = {**parte, "gravacao": None,
-             "em_texto": str(parte["id"]) in em_texto and not (g and (g.get("origem") or "propria") == "propria")}
-    audio = None if saida["em_texto"] else (pela_voz or {}).get(str(parte["id"]))
-    saida["pela_voz"], saida["audio_pela_voz"] = bool(audio), audio
+    saida = {**parte, "gravacao": None, "em_texto": str(parte["id"]) in em_texto}
+    if midias is None:
+        m = {"origem": (g.get("origem") or "propria"), "url": g.get("url"), "tipo": g.get("tipo"), "voz_nome": None} if g else None
+    else:
+        m = None if saida["em_texto"] else midias.get(str(parte["id"]))
+    saida["vai_por"] = m["origem"] if m else None
+    voz = m if m and m["origem"] == "voz" else None
+    saida["pela_voz"] = bool(voz)
+    saida["audio_pela_voz"] = {"url": voz["url"], "tipo": voz["tipo"], "voz_nome": voz["voz_nome"]} if voz else None
     if g:
         saida["gravacao"] = {**g, "reaproveitada": bool(parte.get("chave_geral")) and
                              str(g.get("produto_da_gravacao") or "") != str(parte["id_produto_biblioteca"])}
@@ -665,8 +672,10 @@ def _com_gravacao(parte: dict[str, Any], gravacoes: dict[str, dict[str, Any]],
 
 
 def _resolvida(parte: dict[str, Any]) -> bool:
-    """Gravada (ou com a voz pronta), coberta pela voz escolhida ou deixada em texto: não falta nada nela."""
-    return bool(parte["gravacao"]) or bool(parte.get("em_texto")) or bool(parte.get("pela_voz"))
+    """O agente manda uma mídia nela hoje ou o escritório a deixou em texto: não falta nada nela."""
+    if "vai_por" in parte:
+        return bool(parte["vai_por"]) or bool(parte.get("em_texto"))
+    return bool(parte.get("gravacao")) or bool(parte.get("em_texto"))
 
 
 def _resumo(partes: list[dict[str, Any]]) -> dict[str, Any]:
@@ -710,15 +719,25 @@ async def meus_roteiros(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dic
                                     order by ativado desc, b.nome""", ctx.escritorio())
     gravacoes = await _gravacoes_do_escritorio(pedido, ctx)
     escolhas = await escolhas_do_escritorio(_pool(pedido), ctx.escritorio())
+    # "escolha_audios": como cada produto manda os áudios hoje (o atalho mostra "Voz Júlia" / "A sua voz" / a escolher).
+    nomes_das_vozes: dict[str, str] = {}
+    if any(e.get("id_voz") for e in escolhas.values()):
+        try:
+            nomes_das_vozes = {str(l["id"]): l["nome"] for l in await _pool(pedido).fetch(
+                "select id, nome from agentesia_vozes_prontas where id = any($1::uuid[])",
+                [e["id_voz"] for e in escolhas.values() if e.get("id_voz")])}
+        except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
+            nomes_das_vozes = {}
     saida = []
     for p in produtos:
         escolhida = escolhas.get(str(p["id"]))
-        em_texto = set((escolhida or {}).get("partes_em_texto") or [])
-        # Só os produtos com a voz escolhida vão ao banco de novo (uma leitura cada).
-        pela_voz = await _partes_pela_voz(_pool(pedido), ctx.escritorio(), str(p["id"]), escolhida)
-        partes = [_com_gravacao(x, gravacoes, em_texto, pela_voz)
+        em_texto = _em_texto_da_escolha(escolhida)
+        midias = await _midias_do_motor(_pool(pedido), ctx.escritorio(), str(p["id"]), escolhida)   # uma leitura cada
+        partes = [_com_gravacao(x, gravacoes, em_texto, midias)
                   for x in await _partes(pedido, str(p["id"]), so_ativas=True)]
-        saida.append({**_linha(p), **_resumo(partes)})  # type: ignore[dict-item]
+        saida.append({**_linha(p), **_resumo(partes),  # type: ignore[dict-item]
+                      "escolha_audios": {"modo": escolhida["modo"], "id_voz": escolhida["id_voz"],
+                                 "voz_nome": nomes_das_vozes.get(str(escolhida["id_voz"] or ""))} if escolhida else None})
     return {"liberado": liberado, "motivo": motivo, "produtos": saida}
 
 
@@ -728,9 +747,9 @@ async def roteiro_para_gravar(id_produto: str, pedido: Request, ctx: Contexto = 
     liberado, motivo = await _liberacao(pedido, ctx)
     gravacoes = await _gravacoes_do_escritorio(pedido, ctx)
     escolhida = await escolha_do_produto(_pool(pedido), ctx.escritorio(), produto["id"])
-    em_texto = set((escolhida or {}).get("partes_em_texto") or [])
-    pela_voz = await _partes_pela_voz(_pool(pedido), ctx.escritorio(), produto["id"], escolhida, com_nome=True)
-    partes = [_com_gravacao(x, gravacoes, em_texto, pela_voz)
+    em_texto = _em_texto_da_escolha(escolhida)
+    midias = await _midias_do_motor(_pool(pedido), ctx.escritorio(), produto["id"], escolhida, com_nome=True)
+    partes = [_com_gravacao(x, gravacoes, em_texto, midias)
               for x in await _partes(pedido, produto["id"], so_ativas=True)]
     return {"produto": produto, "liberado": liberado, "motivo": motivo, "escolhida": escolhida, "partes": partes,
             **_resumo(partes)}
@@ -812,14 +831,11 @@ async def gravar_parte(id_parte: str, dados: Gravacao, pedido: Request, ctx: Con
         except HTTPException:
             pass
     gravacoes = await _gravacoes_do_escritorio(pedido, ctx)
-    # A tela mostra o que o motor manda: numa parte GERAL de produto com "áudios prontos" segue a voz escolhida (parte
-    # não geral recém-gravada nunca vai pela voz: nem consulta).
-    pela_voz: dict[str, dict[str, Any]] = {}
-    if parte.get("chave_geral"):
-        id_produto = str(parte["id_produto_biblioteca"])
-        escolhida = await escolha_do_produto(pool, ctx.escritorio(), id_produto)
-        pela_voz = await _partes_pela_voz(pool, ctx.escritorio(), id_produto, escolhida, com_nome=True)
-    return {**_com_gravacao(parte, gravacoes, pela_voz=pela_voz), "pos_assinatura": pos_assinatura}
+    # A tela mostra o que o motor manda (nos áudios prontos, a gravação própria não vale).
+    id_produto = str(parte["id_produto_biblioteca"])
+    escolhida = await escolha_do_produto(pool, ctx.escritorio(), id_produto)
+    midias = await _midias_do_motor(pool, ctx.escritorio(), id_produto, escolhida, com_nome=True)
+    return {**_com_gravacao(parte, gravacoes, _em_texto_da_escolha(escolhida), midias), "pos_assinatura": pos_assinatura}
 
 
 async def _abrir_espaco(pedido: Request, ctx: Contexto, id_anterior: str, tamanho_novo: int) -> bool:

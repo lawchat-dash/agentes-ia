@@ -116,7 +116,10 @@ async def test_voz_pronta_do_admin_ao_escritorio(ambiente):
     assert detalhe["obrigatorias_gravadas"] == 2                # vídeo inicial (por áudio) + como funciona; falta honorários
 
     # A voz pronta não gasta a cota do escritório.
-    assert (await cliente.get("/api/midia", headers=ha)).json()["usado_bytes"] == 0
+    biblioteca = (await cliente.get("/api/midia", headers=ha)).json()
+    assert biblioteca["usado_bytes"] == 0
+    # ...nem aparece na Biblioteca: ouvir e trocar a voz é pelo popup "Áudios do agente" do benefício (29/11).
+    assert not any("voz_pronta" in str(i.get("tags")) for i in biblioteca["itens"])
     depois_de_usar = (await cliente.get(f"/api/roteiro-gravacao/{produto}/vozes", headers=ha)).json()
     assert depois_de_usar["vozes"][0]["em_uso"] is True
     assert depois_de_usar["escolhida"] == {"modo": "pronta", "id_voz": voz["id"], "partes_em_texto": []}
@@ -275,9 +278,9 @@ async def test_escolha_da_voz_pular_e_voltar(ambiente):
     detalhe = (await cliente.get(f"/api/roteiro-gravacao/{produto}", headers=h)).json()
     partes = {p["marcador"]: p for p in detalhe["partes"]}
     assert partes["Honorários"]["em_texto"] is True and partes["Honorários"]["gravacao"] is None
-    # A própria nunca sai e sempre vale: não fica "em texto".
-    assert partes["Como funciona"]["gravacao"]["origem"] == "propria" and partes["Como funciona"]["em_texto"] is False
-    assert (detalhe["gravadas"], detalhe["em_texto"], detalhe["concluido"]) == (4, 1, True)
+    # A própria nunca sai (fica guardada), mas nos áudios prontos não vai: a parte pulada vai em texto (29/11).
+    assert partes["Como funciona"]["gravacao"]["origem"] == "propria" and partes["Como funciona"]["em_texto"] is True
+    assert (detalhe["gravadas"], detalhe["em_texto"], detalhe["concluido"]) == (4, 2, True)
 
     # Usar de novo sem pular: honorários volta com o áudio da voz; o aceite continua um só.
     voltou = (await cliente.post(usar, headers=h, json={"aceite": True})).json()

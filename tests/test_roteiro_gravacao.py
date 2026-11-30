@@ -324,8 +324,9 @@ async def test_roteiro_conclui_so_com_os_obrigatorios(ambiente):
 
 @precisa_pg
 async def test_parte_em_texto_e_situacao_da_ativacao(ambiente):
-    """Parte deixada em texto (021, agentesia_voz_do_produto.partes_em_texto) não fica faltando no resumo; a lista de
-    roteiros traz o slug e a situação da ativação do produto (nada, rascunho ou ativo)."""
+    """Parte deixada em texto (021, agentesia_voz_do_produto.partes_em_texto) só vale nos áudios prontos: no modo
+    'gravar' o que não foi gravado já vai em texto e continua faltando (29/11: sem mistura). A lista de roteiros traz o
+    slug e a situação da ativação do produto (nada, rascunho ou ativo)."""
     cliente, _simulada, email_admin, banco = ambiente
     from app.gestao.rotas_roteiro_gravacao import api
     cliente._transport.app.include_router(api)
@@ -347,18 +348,18 @@ async def test_parte_em_texto_e_situacao_da_ativacao(ambiente):
     await pool.execute("""insert into agentesia_voz_do_produto (id_escritorio, id_produto_biblioteca, modo, partes_em_texto)
                           values ($1::uuid, $2::uuid, 'gravar', array[$3::uuid])""", esc["id"], produto, hon["id"])
     depois = (await cliente.get(f"/api/roteiro-gravacao/{produto}", headers=h)).json()
-    assert next(p for p in depois["partes"] if p["id"] == hon["id"])["em_texto"] is True
-    assert (depois["concluido"], depois["gravadas"], depois["em_texto"], depois["faltam_audios"]) == (True, 3, 1, 1)
+    assert next(p for p in depois["partes"] if p["id"] == hon["id"])["em_texto"] is False
+    assert (depois["concluido"], depois["gravadas"], depois["em_texto"], depois["faltam_audios"]) == (False, 2, 0, 2)
     assert depois["escolhida"] == {"modo": "gravar", "id_voz": None, "partes_em_texto": [hon["id"]]}
 
     def item():
         return cliente.get("/api/roteiro-gravacao", headers=h)
     linha = next(p for p in (await item()).json()["produtos"] if p["id"] == produto)
     slug = await pool.fetchval("select slug from agentesia_biblioteca_produtos where id = $1::uuid", produto)
-    assert (linha["slug"], linha["status_ativacao"], linha["concluido"], linha["em_texto"]) == (slug, None, True, 1)
-    # O passo do roteiro conclui com a parte em texto.
+    assert (linha["slug"], linha["status_ativacao"], linha["concluido"], linha["em_texto"]) == (slug, None, False, 0)
+    # O passo do roteiro não conclui: no modo gravar a parte "em texto" não conta.
     passos = (await cliente.get("/api/inicio/primeiros-passos", headers=h)).json()["passos"]
-    assert next(x for x in passos if x["codigo"] == "roteiro")["situacao"] == "feito"
+    assert next(x for x in passos if x["codigo"] == "roteiro")["situacao"] != "feito"
 
     await pool.execute("insert into agentesia_produtos_ativados (id_escritorio, id_produto_biblioteca, nome, status) "
                        "values ($1::uuid, $2::uuid, 'Em Texto', 'rascunho')", esc["id"], produto)
@@ -416,6 +417,10 @@ async def test_parte_coberta_so_pela_voz_escolhida_nao_falta(ambiente):
     assert (depois["obrigatorias_gravadas"], depois["objecoes_gravadas"], depois["faltam_audios"], depois["faltam_videos"]) == (3, 1, 0, 0)
     linha = next(p for p in (await cliente.get("/api/roteiro-gravacao", headers=h)).json()["produtos"] if p["id"] == produto_a)
     assert (linha["concluido"], linha["gravadas"], linha["pela_voz"]) == (True, 4, 3)
+    # A lista diz como o produto manda os áudios (o atalho mostra "Voz ..."), e cada parte diz o que o motor manda.
+    assert linha["escolha_audios"] == {"modo": "pronta", "id_voz": voz["id"], "voz_nome": "Voz Resumo"}
+    assert {partes[m]["vai_por"] for m in ("Video Inicial", "Como funciona", "objecao_caro")} == {"voz"}
+    assert partes["Honorários"]["vai_por"] is None
     video = partes["Video Inicial"]["audio_pela_voz"]
     assert video["url"] == mapa["video inicial"]["url"] and video["voz_nome"] == "Voz Resumo"
 
@@ -438,5 +443,5 @@ async def test_parte_coberta_so_pela_voz_escolhida_nao_falta(ambiente):
     # Voz inativa: o motor não manda, o resumo também não conta.
     await pool.execute("update agentesia_vozes_prontas set ativo = false where id = $1::uuid", voz["id"])
     inativa = (await cliente.get(f"/api/roteiro-gravacao/{produto_a}", headers=h)).json()
-    # (gravadas: Honorários em texto + o vídeo geral, que agora vai com a gravação da outra voz)
-    assert (inativa["concluido"], inativa["pela_voz"], inativa["gravadas"]) == (False, 0, 2)
+    # (gravadas: só Honorários em texto; a gravação geral da outra voz não vai: não se mistura voz)
+    assert (inativa["concluido"], inativa["pela_voz"], inativa["gravadas"]) == (False, 0, 1)

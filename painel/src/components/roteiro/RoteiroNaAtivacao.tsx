@@ -37,13 +37,18 @@ const nomeDoMarcador = (mk: string) => (mk.includes(":") ? mk.slice(mk.indexOf("
 
 const ehPropria = (p: ParteRoteiro) => !!p.gravacao && (p.gravacao.origem ?? "propria") !== "pronta";
 
-/** Partes que vão em texto: a escolha do escritório (partes_em_texto) ou o que o roteiro já marca como em_texto.
- *  Parte com a gravação PRÓPRIA do escritório nunca vai em texto (o motor e o servidor mandam a gravação dele). */
+/** Partes que vão em texto por escolha: a do escritório nos áudios prontos (partes_em_texto) ou o que o roteiro já marca
+ *  como em_texto. */
 export function partesEmTexto(roteiro: RoteiroDoProduto | null, vozes: VozesDoProduto | null): Set<string> {
   const ids = new Set<string>(vozes?.escolhida?.partes_em_texto ?? []);
   for (const p of roteiro?.partes ?? []) {
     if (p.em_texto) ids.add(p.id);
-    if (ehPropria(p)) ids.delete(p.id);
+    // Servidor novo (vai_por): o em_texto dele já vale (nos áudios prontos a gravação própria não vai). Antigo: a própria
+    // sempre ia.
+    if (p.vai_por === undefined && ehPropria(p)) ids.delete(p.id);
+  }
+  if (vozes?.escolhida?.modo === "gravar") for (const id of vozes.escolhida.partes_em_texto) {
+    if (!(roteiro?.partes ?? []).some((p) => p.id === id && p.em_texto)) ids.delete(id);   // no "gravar" não há parte em texto
   }
   return ids;
 }
@@ -58,6 +63,19 @@ export function midiaDaParte(parte: ParteRoteiro, vozes: VozesDoProduto | null, 
   Omit<MidiaCoberta, "marcador"> | null {
   if (emTexto.has(parte.id)) return null;
   const g = parte.gravacao;
+  // O servidor já diz o que o motor manda (vai_por): sem misturar voz, nos áudios prontos só a voz e no "gravar" só a
+  // gravação do escritório. Servidor antigo (sem vai_por): a ordem de antes, abaixo.
+  if (parte.vai_por !== undefined) {
+    if (!parte.vai_por) return null;
+    if (parte.vai_por === "propria" && g) {
+      return { titulo: parte.titulo, id_parte: parte.id, rotulo: "Sua gravação", origem: "propria", url: g.url, tipo: g.tipo, qualidade: g.qualidade };
+    }
+    const nomeVoz = parte.audio_pela_voz?.voz_nome ?? g?.voz_nome ?? null;
+    const url = parte.audio_pela_voz?.url ?? g?.url;
+    if (!url) return null;
+    return { titulo: parte.titulo, id_parte: parte.id, rotulo: nomeVoz ? `Voz ${nomeCurto(nomeVoz)}` : "Voz pronta", origem: "pronta",
+             url, tipo: ((parte.audio_pela_voz?.tipo ?? g?.tipo ?? parte.tipo) === "video" ? "video" : "audio"), qualidade: null };
+  }
   // Parte geral gravada com outra voz (ou com a própria voz em outro produto): o motor manda a voz escolhida.
   const esc = vozes?.escolhida;
   const vozDoProduto = parte.pela_voz && esc?.modo === "pronta" && esc.id_voz

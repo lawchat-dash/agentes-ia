@@ -1,0 +1,90 @@
+/* Popup "Áudios do agente" do benefício (AudiosDoBeneficio.tsx). Mesma paleta das vozes prontas e do roteiro. */
+.ab-dialogo { display: flex; flex-direction: column; max-height: min(88vh, 860px); }
+.ab-topo { padding: 20px 22px 0; border-bottom: 1px solid var(--vp-linha); display: flex; flex-direction: column; gap: 4px; }
+.ab-tit { margin: 0; font-size: 18px; font-weight: 650; color: var(--vp-ink); line-height: 1.3; }
+.ab-sub { margin: 0; font-size: 13px; line-height: 1.5; color: var(--vp-ink-3); }
+.ab-abas { display: flex; gap: 4px; margin-top: 12px; }
+.ab-abas button { display: inline-flex; align-items: center; gap: 7px; padding: 10px 14px; border: 0; border-bottom: 2.5px solid transparent;
+  background: none; font-size: 13.5px; font-weight: 600; color: var(--vp-ink-3); cursor: pointer; margin-bottom: -1px; }
+.ab-abas button:hover:not(:disabled) { color: var(--vp-ink); }
+.ab-abas button.on { color: var(--vp-verde-2); border-bottom-color: var(--vp-verde); }
+.ab-abas button:disabled { opacity: .45; cursor: not-allowed; }
+.ab-abas button:focus-visible { outline: 2px solid var(--vp-verde); outline-offset: 2px; border-radius: 8px; }
+.ab-abas .vp-em-uso { margin-left: 2px; }
+
+.ab-corpo { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 22px 20px; display: flex; flex-direction: column; gap: 14px; }
+.ab-vazio { margin: 24px 0; text-align: center; font-size: 13.5px; color: var(--vp-ink-3); }
+.ab-aviso { margin: 0; display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: #FFF8EB;
+  border: 1px solid #F5DDB0; font-size: 12.5px; line-height: 1.5; color: #7A4B00; }
+.ab-aviso svg { flex: none; margin-top: 2px; }
+
+.ab-vozes { display: flex; flex-wrap: wrap; gap: 8px; }
+.ab-voz { display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border: 1.5px solid var(--vp-linha); border-radius: 14px;
+  background: #fff; cursor: pointer; text-align: left; transition: border-color .2s, background .2s; }
+.ab-voz:hover { border-color: #A7D7A4; }
+.ab-voz.on { border-color: var(--vp-verde); background: #F4FBF6; }
+.ab-voz:focus-visible { outline: 2px solid var(--vp-verde); outline-offset: 2px; }
+.ab-voz .vp-avatar { width: 34px; height: 34px; border-radius: 11px; font-size: 13px; }
+.ab-voz-nome { display: flex; flex-direction: column; gap: 1px; }
+.ab-voz-nome b { font-size: 13.5px; font-weight: 600; color: var(--vp-ink); }
+.ab-voz-nome small { font-size: 11.5px; color: var(--vp-ink-3); }
+
+.ab-lista { display: flex; flex-direction: column; gap: 8px; }
+.ab-resumo { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--vp-ink-3); }
+.ab-resumo b { color: var(--vp-ink); font-weight: 600; }
+.ab-secao { margin: 8px 0 0; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--vp-ink-3); }
+.ab-item { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--vp-linha); border-radius: 12px; background: #fff; }
+.ab-item.texto { background: #FAFCFB; }
+.ab-item-topo { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ab-item-topo b { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--vp-ink); line-height: 1.35; }
+.ab-num { flex: none; width: 22px; height: 22px; border-radius: 99px; display: grid; place-items: center; font-size: 11px; font-weight: 700;
+  background: #F3F6F4; color: #3D4B43; }
+.ab-selo { flex: none; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: #F3F6F4; color: var(--vp-ink-3); }
+.ab-item audio { width: 100%; height: 36px; }
+.ab-item video { width: 100%; max-height: 240px; border-radius: 10px; background: #000; }
+.ab-sem { font-size: 12px; color: var(--vp-ink-3); }
+.ab-honor { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; background: #F7F9F8; cursor: pointer;
+  font-size: 12.5px; font-weight: 600; color: var(--vp-ink); }
+.ab-honor.on { background: #F4FBF6; }
+.ab-honor input { margin-top: 2px; accent-color: var(--vp-verde-2); }
+.ab-honor span { display: flex; flex-direction: column; gap: 2px; }
+.ab-honor small { font-size: 11.5px; font-weight: 400; line-height: 1.45; color: var(--vp-ink-3); }
+
+.ab-rodape { border-top: 1px solid var(--vp-linha); padding: 12px 22px 16px; display: flex; flex-direction: column; gap: 10px; background: #fff; }
+.ab-aceite { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.5; color: var(--vp-ink-3); cursor: pointer; }
+.ab-aceite input { margin-top: 3px; accent-color: var(--vp-verde-2); }
+.ab-aceite span { display: inline; }
+.ab-aceite svg { display: inline; vertical-align: -2px; margin-right: 5px; }
+.ab-aceite.on { color: var(--vp-ink); }
+.ab-botoes { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.ab-progresso { margin-right: auto; font-size: 12.5px; color: var(--vp-ink-3); }
+.ab-em-uso { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 12px; background: var(--vp-mint);
+  color: var(--brand-800, #0B5E27); font-size: 13px; font-weight: 600; }
+
+/* Resumo no passo 1 da ativação e no card do agente */
+.ab-resumo-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1.5px solid var(--vp-verde, #00BC33);
+  border-radius: 16px; background: #F4FBF6; }
+.ab-resumo-card .vp-avatar { width: 40px; height: 40px; }
+.ab-resumo-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ab-resumo-txt b { font-size: 14.5px; font-weight: 600; color: var(--vp-ink, #0C1811); }
+.ab-resumo-txt small { font-size: 12.5px; line-height: 1.45; color: var(--vp-ink-3, #69786F); }
+
+/* O roteiro de gravação dentro do popup: sem o fundo de página. */
+.ab-corpo .rg { padding: 0; }
+
+@media (max-width: 640px) {
+  .ab-topo { padding: 16px 16px 0; }
+  .ab-corpo { padding: 14px 16px 16px; }
+  .ab-rodape { padding: 12px 16px 14px; }
+  .ab-abas button { padding: 9px 8px; font-size: 12.5px; }
+  .ab-resumo-card { flex-wrap: wrap; }
+}
+
+.ab-curto { display: none; }
+.ab-abas button { white-space: nowrap; }
+@media (max-width: 640px) {
+  .ab-longo { display: none; }
+  .ab-curto { display: inline; }
+  .ab-abas .vp-em-uso { padding: 2px 7px; font-size: 10.5px; }
+  .ab-item video { max-height: 200px; }
+}

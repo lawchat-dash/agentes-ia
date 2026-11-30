@@ -62,11 +62,13 @@ def _followup_ligado(config: dict[str, Any]) -> bool:
 _EXISTE_GRAVACAO = """exists (select 1 from agentesia_roteiro_gravacoes g where g.id_escritorio = $1::uuid
                              and g.chave = case when nullif(r.chave_geral, '') is not null then 'geral:' || r.chave_geral
                                                 else 'parte:' || r.id::text end)"""
+# Com a 021, no modo 'gravar' só a gravação PRÓPRIA conta (a da voz pronta não vai: não se mistura voz, 29/11).
+_EXISTE_GRAVACAO_021 = _EXISTE_GRAVACAO[:-1] + " and (v.modo is distinct from 'gravar' or g.origem = 'propria'))"
 # Com a 021: parte deixada em texto conta como resolvida, e escolher a voz pronta do produto conclui o passo.
 _SQL_ROTEIRO_021 = f"""select b.nome,
                       count(*) filter (where r.secao <> 'objecoes') as obrigatorias,
-                      count(*) filter (where r.secao <> 'objecoes' and ({_EXISTE_GRAVACAO}
-                                       or r.id = any(coalesce(v.partes_em_texto, '{{}}'::uuid[])))) as gravadas,
+                      count(*) filter (where r.secao <> 'objecoes' and ({_EXISTE_GRAVACAO_021}
+                                       or (v.modo = 'pronta' and r.id = any(coalesce(v.partes_em_texto, '{{}}'::uuid[]))))) as gravadas,
                       coalesce(bool_or(v.modo = 'pronta'), false) as voz_pronta
                  from agentesia_biblioteca_produtos b
                  join agentesia_roteiro_partes r on r.id_produto_biblioteca = b.id and r.ativo
@@ -131,10 +133,27 @@ async def _roteiro(pool: Any, id_escritorio: str) -> dict[str, Any] | None:
                           when nullif(r.chave_geral, '') is not null then 'geral:' || r.chave_geral else 'parte:' || r.id::text end
                      join agentesia_biblioteca_produtos b on b.id = r.id_produto_biblioteca
                     where g.id_escritorio = $1::uuid and g.origem = 'pronta' and b.modo_midia = 'audio' and b.status = 'publicado'
+                      and not exists (select 1 from agentesia_voz_do_produto v where v.id_escritorio = g.id_escritorio
+                                         and v.id_produto_biblioteca = b.id and v.modo = 'gravar')
                     order by b.nome limit 1""", id_escritorio)
-        except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
+        except asyncpg.UndefinedTableError:          # sem a 021: sem escolha "gravar"
+            pronto = await _reserva_sem_021(pool, id_escritorio)
+        except asyncpg.UndefinedColumnError:
             pronto = None
     return {"concluido": pronto, "ativar": ativar}
+
+
+async def _reserva_sem_021(pool: Any, id_escritorio: str) -> str | None:
+    try:
+        return await pool.fetchval(
+                    """select b.nome from agentesia_roteiro_gravacoes g
+                         join agentesia_roteiro_partes r on r.ativo and g.chave = case
+                              when nullif(r.chave_geral, '') is not null then 'geral:' || r.chave_geral else 'parte:' || r.id::text end
+                         join agentesia_biblioteca_produtos b on b.id = r.id_produto_biblioteca
+                        where g.id_escritorio = $1::uuid and g.origem = 'pronta' and b.modo_midia = 'audio' and b.status = 'publicado'
+                        order by b.nome limit 1""", id_escritorio)
+    except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
+        return None
 
 
 _SQL_PASSOS = """

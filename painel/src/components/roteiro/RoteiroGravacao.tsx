@@ -46,8 +46,17 @@ function CartaoParte({ parte, numero, aberto, aoAbrir, aoMudar, aoOcupar, libera
   );
 }
 
-export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVoltar, sair, aoAtivar, rotuloAtivar = "Ativar o agente agora" }: {
+/** Só a voz do escritório: a parte com a gravação da voz pronta (ou coberta pela voz) aparece como "a gravar". É o
+ *  "Gravar com a minha voz" do popup dos áudios, que nunca mistura a voz da IA com a do escritório. */
+function soAPropria(p: ParteRoteiro): ParteRoteiro {
+  const propria = p.gravacao && (p.gravacao.origem ?? "propria") === "propria" ? p.gravacao : null;
+  return { ...p, gravacao: propria, pela_voz: false, audio_pela_voz: null, em_texto: false, vai_por: propria ? "propria" : null };
+}
+
+export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, soPropria = false, aoVoltar, sair, aoAtivar, rotuloAtivar = "Ativar o agente agora" }: {
   idProduto: string;
+  /** Mostra e conta só as gravações do escritório (popup "Gravar com a minha voz"). */
+  soPropria?: boolean;
   /** Avisado a cada envio/exclusão. (O marcador do prompt não muda: o motor manda a gravação de hoje.) */
   aoGravou?: (parte: ParteRoteiro) => void;
   compacto?: boolean;
@@ -70,7 +79,7 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVolta
   const [aberta, setAberta] = useState<string | null>(null);
   // Parte com gravação em andamento ou prévia ainda não enviada: fechar/trocar o cartão descartaria sem aviso.
   const [ocupada, setOcupada] = useState<string | null>(null);
-  useEffect(() => { if (dados) setPartes(dados.partes); }, [dados]);
+  useEffect(() => { if (dados) setPartes(soPropria ? dados.partes.map(soAPropria) : dados.partes); }, [dados, soPropria]);
   // Primeira abertura: começa na voz pronta se ainda não gravou nada e há vozes; senão, no gravar.
   useEffect(() => {
     if (modo || compacto || !dados || (!vozes.dados && !vozes.erro)) return;
@@ -135,10 +144,13 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, aoVolta
     ...(objecoes.length ? [{ id: "objecoes" as Passo, rotulo: "Quebra de objeção (opcional)" }] : []),
   ];
   const indice = passos.findIndex((p) => p.id === passo);
-  const mudar = (nova: ParteRoteiro) => {
+  const mudar = (recebida: ParteRoteiro) => {
+    const semGravacao = recebida.gravacao ? recebida : { ...recebida, vai_por: recebida.vai_por === "propria" ? null : recebida.vai_por };
+    const nova = soPropria ? soAPropria(semGravacao) : semGravacao;
     setPartes((v) => v.map((p) => (p.id === nova.id ? nova
       // parte geral: a mesma gravação vale para as outras partes com a mesma chave
-      : nova.chave_geral && p.chave_geral === nova.chave_geral ? { ...p, gravacao: nova.gravacao && { ...nova.gravacao, reaproveitada: true } } : p)));
+      : nova.chave_geral && p.chave_geral === nova.chave_geral
+        ? { ...p, gravacao: nova.gravacao && { ...nova.gravacao, reaproveitada: true }, vai_por: nova.vai_por } : p)));
     aoGravou?.(nova);
     // Tirou a gravação: a voz escolhida para o produto pode seguir cobrindo a parte (só o servidor sabe): relê o roteiro.
     if (!nova.gravacao) void recarregar();

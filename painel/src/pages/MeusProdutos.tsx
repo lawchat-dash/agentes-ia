@@ -11,7 +11,7 @@ import {
 import {
   Plus, Loader2, Package, CircleDot, CircleDashed, Pause, AlertTriangle,
   Trash2, Search, Settings2, MessageSquare, Sparkles,
-  Workflow, Activity, RotateCcw, RotateCw, X, Phone, Bot, Send, History, Zap, Archive, ChevronDown,
+  Workflow, Activity, RotateCcw, RotateCw, X, Phone, Bot, Send, History, Zap, Archive, ChevronDown, Headphones,
 } from "lucide-react";
 import { useMyProducts, useTrashedProducts, useRetryProductProvisioning, ROLE_META, ROLE_ORDER } from "@/hooks/useProducts";
 import { emojiDoProduto, getCategoryIcon, resolveGradient } from "@/data/categories";
@@ -33,6 +33,7 @@ import { FiltroNumero } from "@/componentes/FiltroNumero";
 import { useSessao } from "@/sessao";
 import { PopupHistoricoAgente } from "@/telas/AgenteHistorico";
 import { PopupAutomacoesAgente } from "@/telas/AgenteFuncoes";
+import { AudiosDoBeneficio } from "@/components/roteiro/AudiosDoBeneficio";
 
 /** As abas do agente, direto do cartão (as mesmas rotas do submenu /agentes/:id/:secao). */
 type AtalhoAgente = { chave: "instrucoes" | "followup" | "automacoes" | "historico"; rotulo: string; Icone: typeof Bot };
@@ -91,6 +92,8 @@ const MeusProdutos = () => {
   const ABAS_DO_AGENTE = abasDoAgente(admin);
   const [historico, setHistorico] = useState<{ id: string; nome: string } | null>(null);
   const [automacoes, setAutomacoes] = useState<{ id: string; nome: string } | null>(null);
+  // Áudios do agente (produto de áudio): o mesmo popup da ativação (ouvir, trocar a voz ou gravar com a sua voz).
+  const [audiosDe, setAudiosDe] = useState<{ id: string; nome: string } | null>(null);
   // Saúde do número de cada agente: selo da última mensagem recebida, tipo do número e o "Testar conexão".
   const saude = useSaudeNumeros(escritorio);
   const saudePorAgente = useMemo(() => new Map((saude.dados?.agentes ?? []).map((a) => [a.id, a] as [string, SaudeAgente])), [saude.dados]);
@@ -821,6 +824,12 @@ const MeusProdutos = () => {
                         >
                           <Settings2 className="size-3.5 mr-1.5" />Editar
                         </Button>
+                        {p.source_template?.modo_midia === "audio" && p.source_template_id && (
+                          <Button size="sm" variant="outline" className="shrink-0" title="Ouvir os áudios, trocar a voz ou gravar com a sua voz"
+                            onClick={() => setAudiosDe({ id: p.source_template_id!, nome: p.source_template?.name ?? p.name })}>
+                            <Headphones className="size-3.5 mr-1.5" />Áudios
+                          </Button>
+                        )}
                         <StatusToggle
                           active={isActive}
                           loading={!!pendingStatus[p.id]}
@@ -977,6 +986,7 @@ const MeusProdutos = () => {
 
       <PopupHistoricoAgente idAgente={historico?.id ?? null} nome={historico?.nome} aberto={Boolean(historico)} aoFechar={() => setHistorico(null)} />
       <PopupAutomacoesAgente idAgente={automacoes?.id ?? null} nome={automacoes?.nome} aberto={Boolean(automacoes)} aoFechar={() => setAutomacoes(null)} />
+      {audiosDe && <AudiosDoBeneficio idProduto={audiosDe.id} nome={audiosDe.nome} aberto aoFechar={() => setAudiosDe(null)} />}
     </div>
   );
 };

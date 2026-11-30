@@ -1292,10 +1292,18 @@ class Executor:
         except Exception:                                # noqa: BLE001 - a mídia é extra; a confirmação segue
             log.warning("falha ao ler a mídia pós-assinatura do roteiro", exc_info=True)
             return url_da_zapsign
+        if url_da_zapsign and (not midia or url_da_zapsign not in (midia.get("url"), midia.get("url_biblioteca"))):
+            # Link que veio do próprio roteiro (uma gravação ou um áudio de voz pronta): vale a mídia de hoje da parte,
+            # mesmo que seja nenhuma (não se mistura voz: no modo "gravar" sem gravação, nada da IA; nos áudios
+            # prontos, nada da voz do escritório). Outro link é escolha do escritório na ZapSign: fica.
+            try:
+                do_roteiro = await midias_do_roteiro.link_do_roteiro(self._pool, id_escritorio, url_da_zapsign)
+            except Exception:                            # noqa: BLE001 - na dúvida, a escolha da ZapSign fica
+                do_roteiro = False
+            if not do_roteiro:
+                return url_da_zapsign
         if not midia or not midia.get("url"):
-            return url_da_zapsign
-        if url_da_zapsign and url_da_zapsign not in (midia["url"], midia.get("url_biblioteca")):
-            return url_da_zapsign                        # o escritório escolheu outra mídia na ZapSign
+            return None
         return str(midia["url"])
 
     def _texto_pos_assinatura(self, config: dict[str, Any], lead: dict[str, Any]) -> str:

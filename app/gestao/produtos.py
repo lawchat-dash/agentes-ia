@@ -1368,8 +1368,11 @@ async def _uso_midia(pool: asyncpg.Pool, id_escritorio: str) -> int:
 @api.get("/midia")
 async def listar_midia(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     pool = _pool(pedido)
+    # Os áudios da voz pronta (tag voz_pronta) não aparecem na Biblioteca: o escritório ouve e troca a voz pelo popup
+    # "Áudios do agente" do benefício (decisão do dono, 29/11). As linhas continuam (a gravação 'pronta' aponta para elas).
     linhas, usado = await asyncio.gather(
-        pool.fetch("select * from agentesia_biblioteca_midia where id_escritorio = $1::uuid order by criado_em desc", ctx.escritorio()),
+        pool.fetch("select * from agentesia_biblioteca_midia where id_escritorio = $1::uuid "
+                   "and not (coalesce(tags, '[]'::jsonb) ? 'voz_pronta') order by criado_em desc", ctx.escritorio()),
         _uso_midia(pool, ctx.escritorio()))
     return {"itens": _linhas(linhas), "usado_bytes": usado, "limite_bytes": COTA_MIDIA}
 
