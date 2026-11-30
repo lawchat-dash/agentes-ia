@@ -117,12 +117,27 @@ def test_consulta_usa_a_fala_nova_e_a_ultima_pergunta_da_ia_so_quando_a_fala_e_c
 
 # ---------------------------------------------------------------------------- trechos e prompt
 def test_dividir_com_titulo_e_tamanho():
-    texto = "# Contrato padrão\n\n" + "Cláusula de honorários. " * 60 + "\n\n## Documentos necessários\n\n" + "RG e comprovante. " * 80
+    texto = "# Contrato padrão\n\n" + "Cláusula de honorários. " * 60 + "\n\n## Documentos necessários\n\n" + "RG e comprovante. " * 120
     trechos = base.dividir_com_titulo("Contrato.pdf", texto)
-    assert len(trechos) >= 3 and all(len(t) <= base.TAMANHO_TRECHO + 80 for _, t in trechos)
+    # documento com títulos markdown: um trecho por seção (até TAMANHO_SECAO), a seção maior é dividida
+    assert len(trechos) >= 3 and all(len(t) <= base.TAMANHO_SECAO + 120 for _, t in trechos)
     assert all(t.startswith("Documento: Contrato.pdf") for _, t in trechos)
     assert trechos[0][0] == "Contrato.pdf > Contrato padrão"
     assert trechos[-1][0] == "Contrato.pdf > Documentos necessários"
+    assert all("## Documentos necessários\n" in t for titulo, t in trechos if titulo.endswith("necessários"))
+
+
+def test_dividir_por_secao_nao_parte_a_secao_nem_a_palavra():
+    texto = ("# Casos especiais\n\n## Renda\n\n### Recebe o BPC e o retroativo não veio\nQuando o lead diz: \"atrasado não caiu\"\n"
+             "Faça: diga que a equipe confere.\n\n### Lead pede para mandar áudio\nQuando o lead diz: \"posso mandar audio?\"\n"
+             "Faça: \"Pode sim, fica à vontade!\"\n")
+    trechos = base.dividir_com_titulo("Casos especiais", texto)
+    assert [t for t, _ in trechos] == ["Casos especiais > Recebe o BPC e o retroativo não veio",
+                                       "Casos especiais > Lead pede para mandar áudio"]
+    assert "### Recebe o BPC e o retroativo não veio\nQuando o lead diz" in trechos[0][1]
+    # texto corrido sem frase nem parágrafo: o corte e a sobra caem em palavra inteira
+    for pedaco in base.dividir("palavra " * 400):
+        assert pedaco.startswith("palavra") and pedaco.endswith("palavra")
 
 
 def test_bloco_numerado_com_fonte_e_nada_encontrado():

@@ -152,10 +152,16 @@ def dividir(texto: str, tamanho: int = TAMANHO_TRECHO, sobra: int = SOBRA) -> li
             corte = max(texto.rfind("\n\n", inicio, fim), texto.rfind(". ", inicio, fim), texto.rfind("\n", inicio, fim))
             if corte > inicio + tamanho // 2:
                 fim = corte + 1
+            else:                                       # sem parágrafo nem frase: ao menos não corta a palavra
+                espaco = texto.rfind(" ", inicio, fim)
+                if espaco > inicio + tamanho // 2:
+                    fim = espaco + 1
         trechos.append(texto[inicio:fim].strip())
         if fim >= len(texto):
             break
-        inicio = max(fim - sobra, inicio + 1)
+        novo = max(fim - sobra, inicio + 1)
+        espaco = texto.find(" ", novo, fim)             # a sobra começa numa palavra inteira
+        inicio = espaco + 1 if 0 <= espaco < fim - 1 else novo
     return [t for t in trechos if t]
 
 
@@ -169,9 +175,37 @@ def _secao_antes(texto: str, posicao: int) -> str:
     return titulo
 
 
+_CABECALHO_MD = re.compile(r"^#{1,6}\s+\S.*$", re.M)
+TAMANHO_SECAO = 1500                # seção markdown até isto vira um trecho só
+
+
+def _por_secao(nome: str, texto: str) -> list[tuple[str, str]]:
+    """Documento com títulos markdown ("## ..."): um trecho por seção, com o título junto. Seção maior que
+    TAMANHO_SECAO é dividida e cada pedaço repete o título (o "Quando o lead diz:" nunca fica sem a seção).
+    Sessão BPc (29/11): o corte fixo de 1.000 partia as seções no meio ("Casos especiais > Rece" + "ebe o BPC...")."""
+    inicios = [m.start() for m in _CABECALHO_MD.finditer(texto)]
+    blocos = ([texto[:inicios[0]]] if inicios[0] > 0 else []) + [texto[a:b] for a, b in zip(inicios, inicios[1:] + [len(texto)])]
+    saida = []
+    for bloco in blocos:
+        bloco = bloco.strip()
+        linhas = bloco.split("\n", 1)
+        cabecalho = linhas[0] if _CABECALHO_MD.match(linhas[0]) else ""
+        corpo = (linhas[1] if len(linhas) > 1 else "").strip() if cabecalho else bloco
+        if not corpo:
+            continue                                    # título de grupo sem texto (ex.: "## Renda" antes dos "###")
+        secao = cabecalho.lstrip("#").strip(" :") if cabecalho else ""
+        titulo = f"{nome} > {secao}" if secao and secao.lower() != nome.lower() else nome
+        pedacos = [corpo] if len(bloco) <= TAMANHO_SECAO else dividir(corpo)
+        for pedaco in pedacos:
+            saida.append((titulo, f"Documento: {titulo}\n" + (f"{cabecalho}\n{pedaco}" if cabecalho else pedaco)))
+    return saida
+
+
 def dividir_com_titulo(nome: str, texto: str) -> list[tuple[str, str]]:
     """[(título, texto vetorizado)]: o texto começa com "Documento: nome > seção"."""
     texto = re.sub(r"\n{3,}", "\n\n", (texto or "").strip())
+    if _CABECALHO_MD.search(texto):
+        return _por_secao(nome, texto)
     saida, procurar_de = [], 0
     for pedaco in dividir(texto):
         posicao = texto.find(pedaco[:80], procurar_de)
