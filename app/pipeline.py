@@ -1554,7 +1554,8 @@ class Atendimento:
         brutos = cdados.dados_dos_fatos(saida.fatos_depois or {})
         if not brutos.get("nome") or not brutos.get("cpf"):
             return
-        dados, erros = cdados.validar_dados(brutos, lead.telefone, await self._obrigatorios_do_contrato(escritorio, agente))
+        dados, erros = cdados.validar_dados(brutos, lead.telefone, await self._obrigatorios_do_contrato(escritorio, agente),
+                                            fatos=saida.fatos_depois or {})
         if erros:
             return
         await self._nota_interna(escritorio, lead, f"{lead.id}:nota:dados_contrato:{cdados.hash_dados(dados)[:16]}",
@@ -1761,7 +1762,8 @@ class Atendimento:
             # Mesmos campos obrigatórios que a ação gerar_contrato usa: com o padrão, um modelo que exige e-mail
             # enfileirava sempre a mesma chave (descartada) e o lead sem e-mail nunca recebia link nem ia à equipe.
             dados, erros = cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), lead.telefone,
-                                                await self._obrigatorios_do_contrato(escritorio, agente))
+                                                await self._obrigatorios_do_contrato(escritorio, agente),
+                                                fatos=saida.fatos_depois)
             if not erros:
                 hash_dados = cdados.hash_dados(dados)
                 acoes.append({"tipo": "gerar_contrato", "chave_unica": f"{lead.id}:contrato:{hash_dados}",

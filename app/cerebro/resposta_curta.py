@@ -275,6 +275,9 @@ _INSS_NAO_PAGOU = re.compile(r"\b(?:negad\w*|indeferid\w*|dpvat|seguro (?:de vid
                              r"outro motivo)\b")
 
 
+_NEGACAO_NA_PERGUNTA = re.compile(r"\b(?:nunca|nao|nem|jamais|nenhum\w*)\b")
+
+
 def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterable[str],
              normalizar: Callable[[str], str]) -> list[Resolvido]:
     """Fatos da resposta curta à última pergunta da IA. `aceitas` = chaves que o produto grava (o esquema do extrator)."""
@@ -305,11 +308,16 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
             resto = normalizar(texto.strip()[len(re.split(r"[,.!;:\-–—]", texto.strip(), maxsplit=1)[0]):])
             # "Isso, não. Eu era registrada": o começo diz sim e o resto desdiz. Fica para o extrator de IA (lote 1 do
             # teste real, 28/11: virava MEI e o lead de carteira assinada ia para o período de graça).
-            if (valor_sn == "sim" and re.search(r"\bnao\b", resto)) or (valor_sn == "nao" and re.match(r"\s*sim\b", resto)):
+            if (valor_sn == "sim" and re.search(r"\b(?:nao|nunca|nem|jamais)\b", resto)) or (
+                    valor_sn == "nao" and re.match(r"\s*sim\b", resto)):
                 continue
         valor = (regra.valores or {"sim": "sim", "nao": "nao", "nao_sabe": "nao_sabe"}).get(valor_sn)
         if valor is None:
             return []                         # "Não" a "estava registrado?" não diz qual era o vínculo
+        if valor_sn == "sim" and valor != "sim" and _NEGACAO_NA_PERGUNTA.search(pergunta):
+            # Bateria real (C0935 r6, C0450 r6): "você nunca trabalhou de carteira assinada, certo?" + "Isso" virava
+            # vinculo_na_data = clt. O "sim" a uma pergunta negativa confirma a negação: não escolhe a categoria.
+            return []
         if valor_sn == "sim" and sim_ambiguo(pergunta, aceitas):
             return []                         # "carteira ou por conta?" + "sim": não diz qual
         trecho = texto.strip() if sozinha else re.split(r"[,.!;:\-–—]", texto.strip(), maxsplit=1)[0].strip()

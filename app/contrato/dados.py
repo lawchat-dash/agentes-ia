@@ -174,9 +174,31 @@ def cpf_valido(valor: Any) -> bool:
     return True
 
 
+def idade_do_titular(fatos: dict[str, Any] | None) -> int | None:
+    """Idade de quem vai receber o benefício (beneficiario_idade), se o lead disse."""
+    try:
+        return int(str((fatos or {}).get("beneficiario_idade") or "").strip())
+    except ValueError:
+        return None
+
+
+_CAMPOS_DO_MENOR = ("nomecompletomenor", "cpfdomenor", "nacionalidadedomenor", "naturalidadedomenor", "filiacaodomenor")
+
+
 def dados_dos_fatos(fatos: dict[str, Any]) -> dict[str, str]:
     """Campos do contrato a partir dos fatos vigentes do lead."""
     dados = {campo: _texto(fatos.get(fato)) for campo, fato in CAMPOS.items() if _texto(fatos.get(fato))}
+    idade = idade_do_titular(fatos)
+    if idade is not None and idade >= 18:
+        # Bateria real (B0749): beneficiária de 19 anos com o contrato infantil ("DADOS DA CRIANÇA", responsável). Com 18
+        # anos ou mais ela é a titular e assina: os dados gravados como "do(a) menor" são os dela e valem no lugar.
+        for proprio, do_menor in (("nome", "nomecompletomenor"), ("cpf", "cpfdomenor"),
+                                  ("nacionalidade", "nacionalidadedomenor"), ("naturalidade", "naturalidadedomenor"),
+                                  ("filiacao", "filiacaodomenor")):
+            if do_menor in dados:
+                dados[proprio] = dados[do_menor]
+        for campo in _CAMPOS_DO_MENOR:
+            dados.pop(campo, None)
     if "nome" not in dados and _texto(fatos.get("nome")) and len(_texto(fatos.get("nome")).split()) >= 2:
         dados["nome"] = _texto(fatos.get("nome"))
     # "sem complemento" é a resposta do lead (para a IA não perguntar de novo), não vai escrito no contrato.
@@ -186,8 +208,41 @@ def dados_dos_fatos(fatos: dict[str, Any]) -> dict[str, str]:
 
 
 def validar_dados(brutos: dict[str, Any], telefone_da_conversa: str | None = None,
-                  obrigatorios: tuple[str, ...] | list[str] = OBRIGATORIOS_PADRAO) -> tuple[dict[str, str], list[CampoInvalido]]:
-    """Normaliza e confere. Devolve (dados prontos para o contrato, o que pedir de novo ao lead)."""
+                  obrigatorios: tuple[str, ...] | list[str] = OBRIGATORIOS_PADRAO,
+                  fatos: dict[str, Any] | None = None) -> tuple[dict[str, str], list[CampoInvalido]]:
+    """Normaliza e confere. Devolve (dados prontos para o contrato, o que pedir de novo ao lead).
+
+    Com `fatos` (os do lead): titular com menos de 18 anos (beneficiario_idade) exige os dados dele(a) como menor
+    (nome completo e CPF válido, diferentes dos de quem assina) e o vínculo de quem assina (beneficiario_relacao).
+    Bateria real (B0392, B2184): o contrato saiu com "Representante legal... CPF: não informado" e com a criança no
+    lugar de quem assina."""
+    dados, erros = _validar(brutos, telefone_da_conversa, obrigatorios)
+    idade = idade_do_titular(fatos)
+    if fatos is None or idade is None or idade >= 18:
+        return dados, erros
+    extras: list[CampoInvalido] = []
+    menor = dados.get("nomecompletomenor", "")
+    if not menor or len(menor.split()) < 2 or re.search(r"\d", menor):
+        extras.append(CampoInvalido("nomecompletomenor", PEDIR["nomecompletomenor"]))
+    elif dados.get("nome") and dados["nome"].lower() == menor.lower():
+        extras.append(CampoInvalido("nome", PEDIR_REPRESENTANTE["nome"]))
+    if not cpf_valido(dados.get("cpfdomenor")) and not any(e.campo == "cpfdomenor" for e in erros):
+        extras.append(CampoInvalido("cpfdomenor", PEDIR["cpfdomenor"]))
+    if str(fatos.get("beneficiario_relacao") or "").strip().lower() in ("", "proprio", "próprio", "nao_sabe"):
+        extras.append(CampoInvalido("vinculo", PEDIR_REPRESENTANTE["vinculo"]))
+    erros = [CampoInvalido(e.campo, PEDIR_REPRESENTANTE.get(e.campo, e.pedir)) for e in erros]
+    vistos = {e.campo for e in erros}
+    return dados, erros + [e for e in extras if e.campo not in vistos]
+
+
+# Titular menor: "nome" e "cpf" são de quem assina (o responsável legal); o pedido diz isso.
+PEDIR_REPRESENTANTE = {"nome": "o seu nome completo (de quem vai assinar como responsável)",
+                       "cpf": "o seu CPF (de quem vai assinar como responsável)",
+                       "vinculo": "o seu parentesco com o(a) menor (mãe, pai, avó, tutor...)"}
+
+
+def _validar(brutos: dict[str, Any], telefone_da_conversa: str | None,
+             obrigatorios: tuple[str, ...] | list[str]) -> tuple[dict[str, str], list[CampoInvalido]]:
     d = {k: _texto(v) for k, v in (brutos or {}).items()}
     erros: list[CampoInvalido] = []
 

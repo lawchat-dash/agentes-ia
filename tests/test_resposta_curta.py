@@ -257,7 +257,8 @@ async def test_segundo_caso_auxilio_doenca_nao_vira_seguro_e_a_pergunta_nao_se_r
     assert not any("Você comentou que não recebeu" in t for t in enviados)
     assert enviados.count("Você recebeu auxílio-doença na época do acidente?") == 1
     assert "O acidente gerou alguma sequela ou limitação?" in enviados
-    assert len(await e2e.eventos("pergunta_ja_respondida")) == 1
+    # A pergunta repetida sai uma vez: pela trava esgotada (bateria real, 30/11) ou pela pergunta já respondida.
+    assert len(await e2e.eventos("pergunta_ja_respondida")) + len(await e2e.eventos("trava_esgotada_recortada")) == 1
     descartes = {(d["fato"]["chave"], d["fato"]["motivo"]) for d in (
         json.loads(e["detalhe"]) if isinstance(e["detalhe"], str) else e["detalhe"] for e in await e2e.eventos("fato_sem_prova"))}
     assert {("seguro_desemprego", "fora_do_assunto"), ("documentos_rurais", "fora_do_assunto")} <= descartes

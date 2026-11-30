@@ -1,7 +1,7 @@
 """Leva 1 do motor (25/11/2026) PONTA A PONTA: webhook da Helena -> FastAPI -> Postgres local -> IA falsa -> Helena
 falsa. Mesmo harness de tests/test_e2e_helena.py (PGlite com as migrações, MockTransport, ModeloFalso).
 
-  B1/B4  SDR -> Closer só com os fatos do portão; sem eles o lead ouve a pergunta, não a frase de passagem;
+  B1/B4  SDR -> Closer pelo prompt, com o portão de fatos desligado (decisão do dono): a troca passa com a frase;
   B2/B3  resposta fora do formato: mensagem fixa, IA pausada, nota na Helena com a ficha (CPF mascarado);
   B6     tentativa de manipular: resposta fixa, sem chamar o agente, evento no banco;
   B7     turno que quebra antes do envio: etapa e fatos voltam (versão anterior vigente) numa transação;
@@ -60,27 +60,24 @@ def _ia_qualifica(e2e: Cenario) -> None:
 
 
 # ============================================================================ B4 portão (e B1: sem paráfrase)
-async def test_closer_so_com_os_fatos_do_portao(e2e: Cenario):
+async def test_closer_pelo_prompt_com_o_portao_desligado(e2e: Cenario):
+    """Portão de fatos desligado (decisão do dono): a troca de etapa é decidida pelo prompt. O SDR pede o Closer e a
+    troca passa na hora, com a frase de passagem e o histórico de etapa; nada é barrado por fato faltando."""
+    await e2e.pool.execute(
+        """update agentesia_agentes set config = jsonb_set(config, '{catalogo,portao_de_fatos}', 'false'::jsonb)
+           where id = $1::uuid""", e2e.ids["agente"])
     _ia_qualifica(e2e)
     await e2e.chega(e2e.do_lead("oi, sofri um acidente"))
     await e2e.chega(e2e.do_lead("caí da escada no trabalho e fiquei com sequela no tornozelo"))
     lead = await e2e.lead()
-    assert lead["etapa"] == "sdr" and lead["estado"] == "ativo"
-    assert FRASE_CLOSER not in e2e.helena.textos() and e2e.helena.textos()[-1] == PERGUNTA_APOSENTADO
-    barrada = (await e2e.eventos("troca_barrada_faltam_fatos"))[-1]
-    assert _detalhe(barrada)["faltam"] == ["aposentado", "tem_advogado_no_caso"]
-    assert "Ainda falta perguntar antes de passar o lead para \"closer\"" in e2e.pedidos("etapa")[-1]["conteudo"]
-    assert (await _vigentes(e2e))[turno.MARCA_PORTAO]["destino"] == "closer"
-
-    # O lead responde o que faltava: agora a troca passa, com a frase e o histórico de etapa.
-    await e2e.chega(e2e.do_lead("não sou aposentada e não tenho advogado, fiquei com sequela"))
-    lead = await e2e.lead()
-    assert lead["etapa"] == "closer" and e2e.helena.textos()[-1] == FRASE_CLOSER
-    assert "PARA PASSAR O LEAD (sistema)" in e2e.pedidos("etapa")[-1]["conteudo"]
+    assert lead["etapa"] == "closer" and lead["estado"] == "ativo"
+    assert e2e.helena.textos()[-1] == FRASE_CLOSER and PERGUNTA_APOSENTADO not in e2e.helena.textos()
+    assert not await e2e.eventos("troca_barrada_faltam_fatos")
+    assert "Ainda falta perguntar antes de passar o lead" not in e2e.pedidos("etapa")[-1]["conteudo"]
+    assert not (await _vigentes(e2e)).get(turno.MARCA_PORTAO)
     historico = await e2e.pool.fetch("select etapa_de, etapa_para, origem from agentesia_lead_etapas where id_lead = $1 "
                                      "order by criado_em", lead["id"])
     assert ("sdr", "closer", "ia") in [(h["etapa_de"], h["etapa_para"], h["origem"]) for h in historico]
-    assert (await _vigentes(e2e))[turno.MARCA_PORTAO] == {}
 
 
 # ============================================================================ B3 + B2 fora do formato com ficha
