@@ -256,6 +256,26 @@ GUIA_DA_MATERNIDADE = {
     "semanas_gestacao": ("semanas de gestação, só quando a lead diz semanas ou meses de gestação (meses × 4,3: \"8 "
                          "meses\" = 34). Idade de outro filho (\"meu filho tem 8 meses\") não é gestação"),
 }
+# Reativação de BPC cortado ou suspenso (família reativacao_bpc, produto "BPC Suspenso", 01/12/2026). Quem já recebeu
+# o BPC e teve o corte segue (Rota A, sem saúde nem renda); quem nunca recebeu ou teve o pedido negado faz a qualificação
+# do BPC novo (Rota B, com os fatos do BPC). "recebia o BPC" NUNCA é "já recebe benefício": aqui o benefício parado é
+# justamente o caso. Desqualificam: advogado neste caso e benefício que voltou a ser pago inteiro.
+FATOS_REATIVACAO: dict[str, tuple[str, ...] | str | None] = {
+    "situacao_bpc": ("cortado", "voltou_integral", "voltou_parcial", "nunca_recebeu", "negado"),
+    "motivo_corte": None,
+    "corte_quando": None,
+}
+GUIA_DA_REATIVACAO = {
+    "situacao_bpc": ("cortado | voltou_integral | voltou_parcial | nunca_recebeu | negado (cortado = recebia o BPC e foi "
+                     "cortado, suspenso, cessado ou bloqueado, e hoje não cai nada; voltou_integral = disse que voltou a "
+                     "receber o BPC inteiro, todo mês; voltou_parcial = cai algum valor menor ou não sabe se é o BPC; "
+                     "nunca_recebeu = nunca recebeu o BPC; negado = pediu e foi negado, sem nunca ter recebido). "
+                     "Bolsa Família, auxílio-doença ou aposentadoria cortados não são o BPC: não preencha"),
+    "motivo_corte": ("motivo do corte nas palavras do lead (\"CadÚnico desatualizado\", \"renda\", \"perícia disse que "
+                     "melhorou\", \"faltei à perícia\", \"biometria\", \"não sei\"). Só o que foi dito"),
+    "corte_quando": ("quando parou de cair, nas palavras do lead (\"março de 2025\", \"faz 6 meses\", \"ano passado\"). "
+                     "Só o que foi dito"),
+}
 _MESES_POR_NOME = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junho": 6, "julho": 7,
                    "agosto": 8, "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
 
@@ -329,8 +349,12 @@ def _validar_pela_regra(regra: tuple[str, ...] | str | None, valor: Any) -> Any 
 # Cada família tem a sua inteligência dentro do mesmo funil: os fatos de qualificação que o extrator sempre procura,
 # os motivos de desqualificar e um bloco curto nas regras do motor. A família sai do slug do produto (começo do nome):
 # a ordem importa (o prefixo mais específico primeiro; qualquer outro "bpc..." é o BPC geral).
-FAMILIAS = ("auxilio_acidente", "bpc_infantil", "bpc_idoso", "bpc_geral", "salario_maternidade", "previdenciario")
-_PREFIXOS_DA_FAMILIA = (("auxilio_acidente", "auxilio_acidente"), ("bpc_loas_autismo", "bpc_infantil"),
+FAMILIAS = ("auxilio_acidente", "bpc_infantil", "bpc_idoso", "bpc_geral", "salario_maternidade", "reativacao_bpc",
+            "previdenciario")
+# "bpc_suspenso" antes do "bpc..." genérico: a reativação não pode cair nas regras do BPC novo (lá "recebe BPC"
+# desqualifica). A família não começa com "bpc", então e_bpc() é falso e as travas de renda do BPC não valem aqui.
+_PREFIXOS_DA_FAMILIA = (("bpc_suspenso", "reativacao_bpc"), ("reativacao_bpc", "reativacao_bpc"),
+                        ("auxilio_acidente", "auxilio_acidente"), ("bpc_loas_autismo", "bpc_infantil"),
                         ("bpc_loas_infantil", "bpc_infantil"), ("bpc_loas_idoso", "bpc_idoso"),
                         ("bpc_loas_geral", "bpc_geral"), ("salario_maternidade", "salario_maternidade"))
 # Fatos que entram SEMPRE no esquema do extrator da família, mesmo com o portão de fatos desligado (o portão continua
@@ -345,6 +369,9 @@ FATOS_DA_FAMILIA: dict[str, tuple[str, ...]] = {
     "bpc_idoso": tuple(FATOS_BPC),
     "bpc_geral": tuple(FATOS_BPC),
     "salario_maternidade": tuple(FATOS_MATERNIDADE),
+    # Sem recebe_beneficio: "eu recebia o BPC" é o caso da reativação, nunca "já recebe" (o roteiro trata a Rota B).
+    "reativacao_bpc": tuple(FATOS_REATIVACAO) + tuple(f for f in FATOS_BPC if f not in ("recebe_beneficio",
+                                                                                          "bpc_ativo_assunto")),
     "previdenciario": (),
 }
 # Quem assina o contrato em cada família (vai na guia do extrator, junto dos campos do contrato).
@@ -357,6 +384,9 @@ GUIA_DO_ASSINANTE = {
                   "(os campos sem _menor são dele; os com _menor são da criança). Adulto ou idoso assina por si: "
                   "os campos sem _menor são do próprio beneficiário."),
     "bpc_idoso": "Contrato do BPC idoso: quem assina é o idoso (os campos sem _menor são dele).",
+    "reativacao_bpc": ("Contrato da reativação do BPC: se o benefício é de uma criança, quem assina é o responsável que "
+                       "está conversando (os campos sem _menor são dele; os com _menor são da criança). Adulto ou idoso "
+                       "assina por si (ou o curador): os campos sem _menor são do próprio titular do benefício."),
     "salario_maternidade": ("Contrato do Salário-Maternidade: quem assina é a MÃE (ou quem adotou), mesmo que outra pessoa "
                             "(marido, mãe dela, outro parente) esteja conversando. Todos os campos do contrato são dela; "
                             "nome e CPF de quem fala por ela nunca vão para o contrato."),
@@ -416,6 +446,8 @@ def e_bpc(familia: str) -> bool:
 VOCABULARIO_TRANSCRICAO = {
     "bpc": ("Conversa sobre BPC LOAS, INSS, Meu INSS, gov.br, CadÚnico, CRAS, NIS, Bolsa Família, laudo, CID, TEA, "
             "autismo, TDAH, perícia, CAPS, APAE."),
+    "reativacao_bpc": ("Conversa sobre BPC LOAS cortado, suspenso ou cessado no INSS: pente fino, Meu INSS, gov.br, "
+                       "CadÚnico, CRAS, biometria, perícia, laudo, TEA, autismo, Bolsa Família."),
     "salario_maternidade": ("Conversa sobre salário-maternidade no INSS: grávida, gestante, carteira assinada, MEI, "
                             "pré-natal, Bolsa Família, roça."),
     "auxilio_acidente": ("Conversa sobre benefício do INSS: auxílio-doença, auxílio-acidente, encostado, perícia, CAT, "
@@ -487,12 +519,20 @@ MOTIVOS_DE_DESQUALIFICAR["salario_maternidade"] = {"ja_recebeu_por_esse_filho": 
                                                    "categoria": ("estatutaria",),
                                                    "rural_tem_documento": ("nao",),
                                                    "menor_16_no_parto": ("sim",)}
+# BPC Suspenso (reativação): chave pelo começo do slug ("bpc_suspenso_v2"), mais específica que "bpc" (que desqualifica
+# quem recebe BPC). Só advogado neste caso e benefício que voltou inteiro desqualificam.
+PORTAO_DE_FATOS["bpc_suspenso"] = {"closer": ("tem_advogado_no_caso",), "contratos": ("aceite_honorarios=sim",)}
+MOTIVOS_DE_DESQUALIFICAR["bpc_suspenso"] = {"tem_advogado_no_caso": ("sim",), "situacao_bpc": ("voltou_integral",)}
+PORTAO_DE_FATOS["reativacao_bpc"] = PORTAO_DE_FATOS["bpc_suspenso"]
+MOTIVOS_DE_DESQUALIFICAR["reativacao_bpc"] = MOTIVOS_DE_DESQUALIFICAR["bpc_suspenso"]
 # Motivo que não vale quando outro fato o anula: {família: {fato do motivo: {fato: valores que anulam}}}.
 # BPC P04: quem recebe o BPC e fala de atrasados ou de revisão não é desqualificado (a equipe olha); BPC P16: quem tem
 # advogado no caso e quer trocar dele também não (a equipe decide).
 _MOTIVO_ANULADO_POR = {"salario_maternidade": {"menor_16_no_parto": {"categoria": ("rural",)}},
                        "bpc": {"recebe_beneficio": {"bpc_ativo_assunto": ("atrasados", "revisao_irregularidade")},
-                               "tem_advogado_no_caso": {"quer_trocar_advogado": ("sim",)}}}
+                               "tem_advogado_no_caso": {"quer_trocar_advogado": ("sim",)}},
+                       "bpc_suspenso": {"tem_advogado_no_caso": {"quer_trocar_advogado": ("sim",)}},
+                       "reativacao_bpc": {"tem_advogado_no_caso": {"quer_trocar_advogado": ("sim",)}}}
 # A anulação só vale para estes valores do motivo: {família: {fato do motivo: valores}}. Aposentadoria ou pensão por
 # morte de quem fala de atrasados continuam desqualificando.
 _ANULACAO_SO_PARA = {"bpc": {"recebe_beneficio": ("bpc",)}}
@@ -694,7 +734,7 @@ class ProdutoCatalogo:
         """Fatos que algum papel exige antes de transferir (perguntar_antes_de_transferir) e os do portão de fatos dos
         papéis ativos (sempre, salvo portao_de_fatos=false), que o extrator sabe preencher."""
         papeis = (self.config.get("catalogo") or {}).get("papeis") or {}
-        conhecidos = set(aa.FATOS) | set(FATOS_EXTRAS) | set(FATOS_BPC) | set(FATOS_MATERNIDADE)
+        conhecidos = set(aa.FATOS) | set(FATOS_EXTRAS) | set(FATOS_BPC) | set(FATOS_MATERNIDADE) | set(FATOS_REATIVACAO)
         contrato = set(cdados.CAMPOS.values()) | {"nome"}
         vistos: list[str] = []
         for cfg in papeis.values():
@@ -746,9 +786,10 @@ class ProdutoCatalogo:
             linhas.append("Respostas do roteiro (só quando o lead disser explicitamente, com as próprias palavras; nunca "
                           "deduza. Um \"não\" ou \"sim\" curto só vale para o fato que a ÚLTIMA pergunta da atendente "
                           "perguntou, exatamente; advogado de antes ou de outro caso = tem_advogado_no_caso nao):")
-            guia = {**GUIA_DA_QUALIFICACAO, **(GUIA_DA_MATERNIDADE if self.familia == "salario_maternidade" else {})}
+            guia = {**GUIA_DA_QUALIFICACAO, **(GUIA_DA_MATERNIDADE if self.familia == "salario_maternidade" else {}),
+                    **(GUIA_DA_REATIVACAO if self.familia == "reativacao_bpc" else {})}
             linhas += [f"- {fato}: {guia.get(fato, fato)}" for fato in self.fatos_de_qualificacao]
-            if e_bpc(self.familia):
+            if e_bpc(self.familia) or self.familia == "reativacao_bpc":
                 linhas.append(GLOSSARIO_BPC)
         linhas.append(sinais_catalogo.guia_do_extrator(self.beneficio, descricoes_dos_sinais(self.config)))
         linhas.append("Intenções:")
@@ -769,6 +810,8 @@ class ProdutoCatalogo:
             return None          # AA P04: fato extra só vale onde o escritório o pôs no esquema (senão virava texto)
         if chave in FATOS_MATERNIDADE and self.familia == "salario_maternidade" and chave in self.fatos_de_qualificacao:
             return _validar_pela_regra(FATOS_MATERNIDADE[chave], valor)
+        if chave in FATOS_REATIVACAO and self.familia == "reativacao_bpc" and chave in self.fatos_de_qualificacao:
+            return _validar_pela_regra(FATOS_REATIVACAO[chave], valor)
         if chave in FATOS_BPC and chave not in aa.FATOS and chave in self.fatos_de_qualificacao:
             return _validar_pela_regra(FATOS_BPC[chave], valor)
         if chave in self.fatos_do_periodo or chave in self.fatos_de_qualificacao:
@@ -1042,6 +1085,17 @@ REGRA_BPC = """BPC/LOAS
   recebe não impede o do outro nem entra na renda.
 - Condição escrita com outra grafia ("altista"): use o nome certo, sem corrigir a lead.
 - Estrangeiro que mora no Brasil pode pedir o BPC."""
+# Reativação de BPC cortado/suspenso (produto BPC Suspenso, 01/12/2026).
+REGRA_REATIVACAO_BPC = """Reativação do BPC
+- Quem recebia o BPC e foi cortado é o caso deste produto: "recebia o BPC" nunca é "já recebe benefício" e nunca
+  desqualifica. Só desqualificam: advogado cuidando deste caso agora e o BPC que voltou a ser pago inteiro.
+- Qualquer motivo de corte segue (CadÚnico, renda, perícia, faltou à perícia, biometria, não sabe). Não analise o
+  mérito, não refaça a conta da renda de quem foi cortado e nunca diga que o caso é perdido ou que vai voltar.
+- Nunca prometa reativação, prazo, valor de atrasados nem chance; nunca confirme nem corrija a conta do lead.
+- Suspensão por CadÚnico ou biometria: nunca diga que a pessoa não consegue pedir a reativação sozinha; diga que o
+  escritório cuida do caso por completo (o pedido, a defesa ou o recurso, e a Justiça se precisar).
+- Não peça documento, carta do INSS nem senha do gov.br pelo chat: o jurídico vê depois do contrato.
+- Bolsa Família, auxílio-doença ou aposentadoria cortados não são o BPC: confirme uma vez antes de seguir."""
 # Guia de contribuição sem valor (atualização do dono, 29/11: "confirmamos no próximo passo").
 REGRA_SALARIO_MATERNIDADE = """Salário-Maternidade
 - Nunca mostre ao lead a conta do período de graça nem a do prazo de 5 anos: quem decide é o sistema (FATOS DO
@@ -1066,6 +1120,7 @@ REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
 - Não ter recebido auxílio-doença não desqualifica. "Não tenho sequela" solto: pergunte uma vez com exemplos.
 - Quem já recebe auxílio-acidente não segue; nunca fale em "desaposentar". É pago todo mês, nunca uma vez só."""
 REGRAS_DA_FAMILIA = {"bpc_infantil": REGRA_BPC, "bpc_idoso": REGRA_BPC, "bpc_geral": REGRA_BPC,
+                     "reativacao_bpc": REGRA_REATIVACAO_BPC,
                      "salario_maternidade": REGRA_SALARIO_MATERNIDADE, "auxilio_acidente": REGRA_AUXILIO_ACIDENTE}
 # Datas e contas do Salário-Maternidade: entra no lugar do bloco "calculadora" (que fala do acidente) nesta família.
 REGRA_CALCULADORA_MATERNIDADE = """Datas e contas (Salário-Maternidade)
@@ -1334,7 +1389,8 @@ _QUEM_PASSA_PARA = {"sdr": "o Desqualificado (quando o lead diz que algo mudou)"
                     "contratos": "o Closer", "assinatura": "nenhuma etapa (a geração do contrato põe o lead lá)",
                     "desqualificado": "todas as etapas de qualificação e o Contratos"}
 _FAMILIAS_EDITAVEIS = {"bpc_infantil": "BPC infantil", "bpc_idoso": "BPC idoso", "bpc_geral": "BPC (geral)",
-                       "salario_maternidade": "Salário-Maternidade", "auxilio_acidente": "Auxílio-Acidente"}
+                       "salario_maternidade": "Salário-Maternidade", "auxilio_acidente": "Auxílio-Acidente",
+                       "reativacao_bpc": "BPC Suspenso (reativação)"}
 
 
 def _bloco(chave: str, titulo: str, grupo: str, quando_entra: str, padrao: str, obrigatorios: tuple[str, ...] = (),
