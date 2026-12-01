@@ -247,15 +247,28 @@ export function PrimeirosPassos({ dados, aoMudar, aoOcultar }: { dados: Primeiro
                 <p className="pp-texto">{naoSeAplica ? "Este passo não é preciso na sua conta: " : "Tudo certo: "}{atual.detalhe}.</p>
               ) : (
                 <>
-                  <p className="pp-texto"><span className="pp-rotulo">Por que</span>{atual.porque ?? guia.porque}</p>
                   {atual.falta_antes && atual.falta_antes.length > 0 && (
-                    <p className="pp-texto"><span className="pp-rotulo">Antes</span>Conclua {atual.falta_antes.length === 1 ? "o passo" : "os passos"} {atual.falta_antes.join(", ")}.</p>
+                    <p className="pp-antes">Antes, conclua {atual.falta_antes.length === 1 ? "o passo" : "os passos"} {atual.falta_antes.join(", ").replace(/, (\d+)$/, " e $1")}.</p>
                   )}
-                  <p className="pp-texto"><span className="pp-rotulo">Como fazer</span></p>
-                  {atual.como?.length && !(atual.codigo === "produto" && precisaAgente) && !(atual.codigo === "followup" && atual.detalhe.startsWith("ligue um"))
-                    ? <ol className="pp-texto" style={{ margin: "0 0 6px", paddingLeft: 20, listStyle: "decimal" }}>{atual.como.map((c) => <li key={c}>{c}</li>)}</ol>
-                    : <p className="pp-texto">{fazerTexto}</p>}
-                  {atual.ganho && <p className="pp-texto"><span className="pp-rotulo">Ao concluir</span>{atual.ganho}</p>}
+                  {/* Três blocos lado a lado (um embaixo do outro no celular): o porquê, o passo a passo e o que se ganha. */}
+                  <div className="pp-blocos">
+                    <div className="pp-bloco">
+                      <span className="pp-rotulo">Por que</span>
+                      <p>{atual.porque ?? guia.porque}</p>
+                    </div>
+                    <div className="pp-bloco pp-bloco--como">
+                      <span className="pp-rotulo">Como fazer</span>
+                      {atual.como?.length && !(atual.codigo === "produto" && precisaAgente) && !(atual.codigo === "followup" && atual.detalhe.startsWith("ligue um"))
+                        ? <ol className="pp-passos">{atual.como.map((c, n) => <li key={c}><b>{n + 1}</b><span>{c}</span></li>)}</ol>
+                        : <p>{fazerTexto}</p>}
+                    </div>
+                    {atual.ganho && (
+                      <div className="pp-bloco pp-bloco--ganho">
+                        <span className="pp-rotulo">Ao concluir</span>
+                        <p>{atual.ganho}</p>
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
               </div>

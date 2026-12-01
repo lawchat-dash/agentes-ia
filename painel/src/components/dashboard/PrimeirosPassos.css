@@ -37,7 +37,7 @@
 .pp-selo.ok { background: #E3F7E8; color: #05662A; }
 .pp-selo.na { background: #F2F4F7; color: #667085; }
 .pp-titulo { margin: 2px 0 0; font-size: 22px; line-height: 1.2; font-weight: 750; letter-spacing: -.02em; color: #0B1324; }
-.pp-texto { margin: 0; max-width: 62ch; font-size: 14.5px; line-height: 1.55; color: #344054; }
+.pp-texto { margin: 0; max-width: 80ch; text-wrap: pretty; font-size: 14.5px; line-height: 1.55; color: #344054; }
 .pp-rotulo { display: block; margin-bottom: 1px; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; color: #00852A; text-transform: uppercase; }
 .pp-feito-agora { margin: 0; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 6px 12px; border-radius: 99px;
   background: #E3F7E8; color: #05662A; font-size: 13px; font-weight: 700; }
@@ -45,6 +45,18 @@
 .pp-palco { container-type: inline-size; }
 .pp-grade { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .pp-destaque > .pp-video { width: min(100%, calc(62vh * 16 / 9)); margin: 0 auto 8px; }
+.pp-blocos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); gap: 12px; margin-top: 4px; }
+@container (max-width: 760px) { .pp-blocos { grid-template-columns: minmax(0, 1fr); } }
+.pp-bloco { min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 14px; background: #F8FAFC; border: 1px solid #EEF1F5; }
+.pp-bloco p { margin: 0; font-size: 14px; line-height: 1.55; color: #344054; text-wrap: pretty; }
+.pp-bloco .pp-rotulo { margin: 0; }
+.pp-bloco--ganho { background: #F1FBF4; border-color: #D3F2DC; }
+.pp-bloco--ganho p { color: #05662A; }
+.pp-passos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pp-passos li { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 1.5; color: #344054; text-wrap: pretty; }
+.pp-passos li b { flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 11.5px; font-weight: 800; color: #fff; background: linear-gradient(140deg, #3BE062, #00A32C); }
+.pp-antes { margin: 0; align-self: flex-start; padding: 6px 12px; border-radius: 10px; background: #FFF4DE; color: #8A4B00; font-size: 13px; font-weight: 600; }
 .pp-grade-texto { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .pp-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .pp-nav { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid #E4E9F0; border-radius: 10px; background: #fff; color: #475467; cursor: pointer; transition: background .15s, color .15s; }
