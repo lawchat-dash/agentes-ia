@@ -57,6 +57,8 @@
 .lc-ob-hero .lc-ob-btn--verde:active:not(:disabled) { transform: translateY(0); }
 .lc-ob-btn--noite { background: rgb(255 255 255 / .08); border-color: rgb(255 255 255 / .16); color: #fff; }
 .lc-ob-btn--noite:hover { background: rgb(255 255 255 / .14); }
+.lc-ob-btn--vidro { background: rgb(255 255 255 / .08); border-color: rgb(255 255 255 / .28); color: #fff; }
+.lc-ob-btn--vidro:hover { background: rgb(255 255 255 / .16); border-color: rgb(255 255 255 / .5); }
 .lc-ob-btn--borda { background: #fff; border-color: var(--line, #E2E9E4); color: var(--ink, #0C1811); width: 100%; }
 .lc-ob-btn--borda:hover { border-color: var(--sage, #A7D7A4); background: var(--mint, #E6F5EB); }
 .lc-ob-btn--pequeno { min-height: 32px; padding: 0 12px; font-size: 12.5px; background: #fff; border-color: var(--line, #E2E9E4); color: var(--ink, #0C1811); white-space: nowrap; }

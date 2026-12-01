@@ -255,15 +255,6 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true }: {
 
   return (
     <div className="rg-parte-corpo">
-      <TextoParaLer texto={parte.texto} />
-
-      {parte.exemplo_url && !g && (
-        <div className="rg-exemplo">
-          <span><Volume2 size={13} />{parte.tipo === "video" ? "Veja o exemplo antes de gravar" : "Ouça o exemplo antes de gravar"}</span>
-          {parte.tipo === "video" ? <video src={parte.exemplo_url} controls preload="metadata" playsInline /> : <audio src={parte.exemplo_url} controls preload="metadata" />}
-        </div>
-      )}
-
       {g && !regravar && !gravando && !previa && (
         <div className={`rg-enviado ${pronta ? "vp-pronta" : ""}`}>
           <div className="rg-enviado-topo">
@@ -291,7 +282,7 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true }: {
       )}
 
       {mostrarGravador && liberado && (
-        <>
+        <div className="rg-controles">
           {parte.tipo === "video" && !gravando && !previa && (
             <button type="button" className="rg-trocar" disabled={abrindo} onClick={() => setComoAudio((v) => !v)}>
               {comoAudio ? <><IconeVideo size={14} />Voltar a enviar vídeo</> : <><Mic size={14} />Não quero inserir um vídeo, vou trocar por áudio</>}
@@ -339,8 +330,19 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true }: {
             : "Grave num lugar silencioso. .ogg chega como mensagem de voz; .mp3, .m4a e .wav são convertidos."}</small>}
           <input ref={arquivo} type="file" hidden accept={video ? ".mp4,.mov,.webm,.m4v,video/*" : ".ogg,.oga,.opus,.mp3,.m4a,.aac,.wav,.webm,audio/*"}
             onChange={(e) => escolherArquivo(e.target.files?.[0])} />
-        </>
+        </div>
       )}
+      {mostrarGravador && !liberado && <p className="rg-erro">O seu plano não inclui gravar o roteiro. Fale com a equipe LawChat.</p>}
+      {parte.exemplo_url && !g && (
+        <div className="rg-exemplo">
+          <span><Volume2 size={13} />{parte.tipo === "video" ? "Veja o exemplo antes de gravar" : "Ouça o exemplo antes de gravar"}</span>
+          {parte.tipo === "video" ? <video src={parte.exemplo_url} controls preload="metadata" playsInline /> : <audio src={parte.exemplo_url} controls preload="metadata" />}
+        </div>
+      )}
+
+      {/* O texto fica embaixo dos botões: clica em Gravar e lê (antes os botões ficavam depois de textos longos e sumiam). */}
+      {!g || regravar || gravando || previa ? <span className="rg-leia">{parte.tipo === "video" && !comoAudio ? "Fale olhando para a câmera:" : "Leia em voz alta:"}</span> : null}
+      <TextoParaLer texto={parte.texto} />
       {modalConfirmar}
     </div>
   );

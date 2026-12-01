@@ -5,14 +5,14 @@
 // IA) e Dados abrem um pop-up aqui mesmo.
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, Check, Clock, LifeBuoy } from "lucide-react";
+import { ArrowRight, Check, Clock, LifeBuoy, Play } from "lucide-react";
 import { Modal, useCarregar } from "@/componentes/ui";
 import { useSessao } from "@/sessao";
 import type { PassoInicial, PrimeirosPassosDados } from "./PrimeirosPassos";
 import { ModalCrmPasso } from "./CrmPasso";
 import { ModalDadosEscritorio } from "./DadosEscritorio";
 import { ModalEscolhaAudios } from "./EscolhaAudios";
-import { VideoDoPasso } from "./VideoDoPasso";
+import { VideoDoPasso, fonteDoVideo } from "./VideoDoPasso";
 import "./inicioNovo.css";
 
 /** Texto de cada passo na tela (o servidor diz só se está pronto e para onde ir). */
@@ -36,6 +36,7 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
   // Vídeo tutorial de cada passo (o mesmo para todas as contas; a equipe LawChat cola o link no próprio passo).
   const videos = useCarregar<{ videos: Record<string, string> }>("/inicio/tutoriais-video", []);
   const [ajuda, setAjuda] = useState(false);
+  const [boasVindas, setBoasVindas] = useState(false);
   const [popup, setPopup] = useState<"crm" | "dados" | "roteiro" | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);   // passo aberto na linha (null = o próximo a fazer)
   const porCodigo = Object.fromEntries(dados.passos.map((p) => [p.codigo, p]));
@@ -66,6 +67,10 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
     navegar(destino);                                  // sem tour guiado (pedido do dono): vai direto à tela
   };
 
+  // O vídeo de boas-vindas é o do passo "conta" (que o cliente já recebe pronto): fica no topo, num botão.
+  const videoBoasVindas = videos.dados?.videos?.conta ?? null;
+  const fonteBoasVindas = videoBoasVindas ? fonteDoVideo(videoBoasVindas) : null;
+
   const C = 2 * Math.PI * 54;
   const linhaDoTempo = [
     { t: "Contratou", d: "A equipe libera a conta", feito: true },
@@ -87,6 +92,11 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
             {proximo ? `É uma linha só, em ordem: em uns ${Math.max(1, minutos)} minutos o seu agente de IA está respondendo os leads no WhatsApp do escritório. Cada passo explica o porquê, mostra como fazer e leva você ao lugar certo.` : "Abra Meus agentes e ligue o agente para a IA começar a atender."}
           </p>
           <div className="lc-ob-hero__botoes">
+            {videoBoasVindas && (
+              <button type="button" className="lc-ob-btn lc-ob-btn--vidro" onClick={() => setBoasVindas(true)}>
+                <Play aria-hidden /> Assistir as boas-vindas
+              </button>
+            )}
             {proximo && (
               <button type="button" className="lc-ob-btn lc-ob-btn--verde" onClick={() => resolver(proximo)} disabled={!destinoDe(proximo)}>
                 Próximo passo: {PASSOS[proximo.codigo]?.titulo ?? proximo.titulo} <ArrowRight aria-hidden />
@@ -216,6 +226,19 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
       {popup === "crm" && <ModalCrmPasso aoFechar={() => setPopup(null)} aoSalvar={aoMudar} />}
       {popup === "dados" && <ModalDadosEscritorio aoFechar={() => setPopup(null)} aoSalvar={aoMudar} />}
       {popup === "roteiro" && <ModalEscolhaAudios aoFechar={() => setPopup(null)} />}
+      {boasVindas && fonteBoasVindas && (
+        <Modal titulo="Boas-vindas à LawChat" largura={880} aoFechar={() => setBoasVindas(false)}
+          rodape={<><span className="sp" /><button type="button" className="btn pri" onClick={() => setBoasVindas(false)}>Fechar</button></>}>
+          <div className="pp-video">
+            {fonteBoasVindas.tipo === "arquivo"
+              ? <video className="pp-video-tela" src={fonteBoasVindas.src} controls autoPlay playsInline />
+              : fonteBoasVindas.tipo === "iframe"
+                ? <iframe className="pp-video-tela" src={fonteBoasVindas.src} title="Vídeo de boas-vindas"
+                    allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+                : <a className="btn pri" href={fonteBoasVindas.src} target="_blank" rel="noreferrer">Assistir o vídeo</a>}
+          </div>
+        </Modal>
+      )}
       {ajuda && (
         <Modal titulo="Falar com o suporte" aoFechar={() => setAjuda(false)}
           rodape={<><span className="sp" /><button type="button" className="btn pri" onClick={() => setAjuda(false)}>Entendi</button></>}>
