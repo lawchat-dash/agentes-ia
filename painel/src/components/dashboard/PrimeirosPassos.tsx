@@ -56,7 +56,7 @@ const GUIA: Record<string, { porque: string; fazer: string }> = {
 };
 
 const CHAVE_OCULTO = "agentesia_tutorial_oculto";
-function lerOculto(usuario: string): boolean {
+export function lerOculto(usuario: string): boolean {
   try { return localStorage.getItem(`${CHAVE_OCULTO}:${usuario}`) === "1"; } catch { return false; }
 }
 function gravarOculto(usuario: string, oculto: boolean): void {
@@ -70,7 +70,9 @@ const pronto = (p: PassoInicial) => p.situacao !== "pendente";
 
 /** "Primeiros passos" do Início como tutorial guiado: um passo por vez em destaque, a trilha dos passos ao lado.
  * Cada passo se marca sozinho (mesmos dados de antes); o cartão some quando tudo está pronto. */
-export function PrimeirosPassos({ dados, aoMudar }: { dados: PrimeirosPassosDados; aoMudar?: () => void }) {
+export function PrimeirosPassos({ dados, aoMudar, aoOcultar }: { dados: PrimeirosPassosDados; aoMudar?: () => void;
+  /** Avisado quando a pessoa esconde ou mostra o tutorial (o Painel inicial troca para o dashboard). */
+  aoOcultar?: (oculto: boolean) => void }) {
   const { eu, escritorio, lawchat } = useSessao();
   const usuario = eu?.id ?? "anonimo";
   const navegar = useNavigate();
@@ -130,8 +132,8 @@ export function PrimeirosPassos({ dados, aoMudar }: { dados: PrimeirosPassosDado
   const atual = passos[indice];
   const pct = Math.round((dados.feitos / Math.max(1, dados.total)) * 100);
 
-  const esconder = () => { gravarOculto(usuario, true); setOculto(true); };
-  const mostrar = () => { gravarOculto(usuario, false); setOculto(false); };
+  const esconder = () => { gravarOculto(usuario, true); setOculto(true); aoOcultar?.(true); };
+  const mostrar = () => { gravarOculto(usuario, false); setOculto(false); aoOcultar?.(false); };
   const ir = (codigo: string) => {
     const novo = passos.findIndex((p) => p.codigo === codigo);
     setDirecao(novo >= indice ? 1 : -1);
@@ -213,6 +215,16 @@ export function PrimeirosPassos({ dados, aoMudar }: { dados: PrimeirosPassosDado
               animate={{ opacity: 1, x: 0 }}
               exit={reduzir ? { opacity: 0 } : { opacity: 0, x: -28 * direcao }}
               transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
+              {/* Vídeo grande em cima; as orientações do passo vêm embaixo. */}
+              {(lawchat || videos.dados?.videos?.[atual.codigo] || !naoSeAplica) && (
+                <VideoDoPasso grande codigo={atual.codigo} titulo={atual.titulo} url={videos.dados?.videos?.[atual.codigo] ?? null}
+                  lawchat={Boolean(lawchat)}
+                  aoMudar={(url) => videos.setDados((antes) => {
+                    const lista = { ...(antes?.videos ?? {}) };
+                    if (url) lista[atual.codigo] = url; else delete lista[atual.codigo];
+                    return { videos: lista };
+                  })} />
+              )}
               <div className="pp-destaque-topo">
                 <span className="pp-numero-grande" data-situacao={atual.situacao}>
                   {feito ? <SpringCheck checked somenteLeitura animarAoAparecer atraso={0.1} boxSize={22} boxRadius={999} bounce={0.4} ariaLabel="pronto" />
@@ -247,15 +259,6 @@ export function PrimeirosPassos({ dados, aoMudar }: { dados: PrimeirosPassosDado
                 </>
               )}
               </div>
-              {(lawchat || videos.dados?.videos?.[atual.codigo] || !naoSeAplica) && (
-                <VideoDoPasso codigo={atual.codigo} titulo={atual.titulo} url={videos.dados?.videos?.[atual.codigo] ?? null}
-                  lawchat={Boolean(lawchat)}
-                  aoMudar={(url) => videos.setDados((antes) => {
-                    const lista = { ...(antes?.videos ?? {}) };
-                    if (url) lista[atual.codigo] = url; else delete lista[atual.codigo];
-                    return { videos: lista };
-                  })} />
-              )}
               </div>
               <div className="pp-acoes">
                 {!feito && !naoSeAplica && destino && acao && (

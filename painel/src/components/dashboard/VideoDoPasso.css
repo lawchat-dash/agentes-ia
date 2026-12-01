@@ -73,3 +73,7 @@ a.pp-video-vazio:hover { background: linear-gradient(160deg, #F3FBF5, #E6F5EB); 
   .pp-video-palco { animation: none; }
   .pp-video-quadro-capa, .pp-video-play.grande { transition: none; }
 }
+.pp-video.grande .pp-video-play.grande { width: 88px; height: 88px; }
+.pp-video.grande .pp-video-legenda { font-size: 19px; }
+.pp-video.grande .pp-video-rodape { left: 22px; bottom: 20px; }
+.pp-video.grande .pp-video-tela { border-radius: 18px; }

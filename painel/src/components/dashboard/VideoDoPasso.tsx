@@ -125,8 +125,10 @@ function MenuEquipe({ codigo, url, aoMudar }: { codigo: string; url: string | nu
 
 /** Vídeo tutorial do passo, ao lado do texto: capa com um quadro do vídeo e a duração, play no cartão e "Ampliar"
  * para ver grande. Sem vídeo, o cliente vê o aviso "em breve". A equipe LawChat troca o link pela engrenagem do canto. */
-export function VideoDoPasso({ codigo, titulo, url, lawchat, aoMudar }: {
+export function VideoDoPasso({ codigo, titulo, url, lawchat, aoMudar, grande = false }: {
   codigo: string; titulo: string; url: string | null; lawchat: boolean; aoMudar: (url: string | null) => void;
+  /** Vídeo em destaque, em cima do passo: play e título maiores. */
+  grande?: boolean;
 }) {
   const [tocando, setTocando] = useState(false);
   const [ampliado, setAmpliado] = useState(false);
@@ -174,7 +176,7 @@ export function VideoDoPasso({ codigo, titulo, url, lawchat, aoMudar }: {
   }
 
   return (
-    <div className="pp-video">
+    <div className={`pp-video${grande ? " grande" : ""}`}>
       <div className={`pp-video-tela${tocando ? " tocando" : ""}`}>
         {tela}
         {tocavel && (

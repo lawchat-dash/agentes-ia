@@ -23,7 +23,7 @@ import { TEXTO_FOLLOWUP_DESLIGADO, ligarFollowupComPadrao } from "@/components/f
 import { BellOff } from "lucide-react";
 import { conectarAvisoAssinatura } from "@/hooks/useZapsign";
 import { toast } from "sonner";
-import { PrimeirosPassos, type PrimeirosPassosDados } from "@/components/dashboard/PrimeirosPassos";
+import { PrimeirosPassos, lerOculto, type PrimeirosPassosDados } from "@/components/dashboard/PrimeirosPassos";
 import { BentoIndicadores } from "@/components/dashboard/BentoIndicadores";
 import { SaudacaoHero } from "@/components/dashboard/SaudacaoHero";
 import { OnboardingInicial } from "@/components/dashboard/OnboardingInicial";
@@ -142,6 +142,9 @@ export function TelaInicio() {
   const rootRef = useRef<HTMLDivElement>(null);
   const reduzirMovimento = useReducedMotion();
   const [verTodosAlertas, setVerTodosAlertas] = useState(false);
+  // Tutorial escondido pela pessoa ("Esconder tutorial"): volta a mostrar o dashboard mesmo sem terminar os passos.
+  const [tutorialOculto, setTutorialOculto] = useState(() => lerOculto(eu?.id ?? "anonimo"));
+  useEffect(() => { setTutorialOculto(lerOculto(eu?.id ?? "anonimo")); }, [eu?.id]);
   const { dispensados, dispensar } = useAlertasDispensados(escritorio);
   // Os números chegaram e o /inicio (alertas) não: espera no máximo ESPERA_ALERTAS_MS e mostra o resto (os alertas
   // entram depois, com animação). Antes a tela toda ficava no esqueleto esperando a rota mais lenta.
@@ -170,6 +173,9 @@ export function TelaInicio() {
   // Sem nenhum agente no ar: quem gere vê o onboarding (primeiros passos) no lugar do painel normal.
   const emOnboarding = podeGerir && v.agentes_ativos === 0;
   if (emOnboarding && !passos.dados && !passos.erro) return <Carregando />;
+  // Primeiro acesso: enquanto as configurações não terminam, o Painel inicial é só o tutorial (vídeo e orientações).
+  // Terminou (ou escondeu o tutorial): a tela vira o dashboard.
+  const configurando = !emOnboarding && podeGerir && !!passos.dados && !passos.dados.completo && !tutorialOculto;
 
   /* ---------- alertas operacionais (topo) ---------- */
   const alertas: (AlertaOperacionalProps & { chave: string })[] = [];
@@ -292,7 +298,7 @@ export function TelaInicio() {
   return (
     <div ref={rootRef} className="lc-inicio pb-6 max-w-[1600px] mx-auto overflow-x-clip">
       {/* Herói: saudação e números de hoje (fora do onboarding) */}
-      {!(emOnboarding && passos.dados) && (
+      {!(emOnboarding && passos.dados) && !configurando && (
         <SaudacaoHero d={{
           nome: firstName,
           agentesNoAr: v.agentes_ativos,
@@ -332,7 +338,9 @@ export function TelaInicio() {
 
       {emOnboarding && passos.dados ? <OnboardingInicial dados={passos.dados} aoMudar={passos.recarregar} /> : (<>
       {/* Primeiros passos: marcam-se sozinhos e o cartão some quando tudo está feito */}
-      {podeGerir && passos.dados && <PrimeirosPassos dados={passos.dados} aoMudar={passos.recarregar} />}
+      {podeGerir && passos.dados && <PrimeirosPassos dados={passos.dados} aoMudar={passos.recarregar} aoOcultar={setTutorialOculto} />}
+
+      {!configurando && (<>
 
       {/* Indicadores num bento (MagicBento + Counter, React Bits) */}
       <BentoIndicadores chave={escritorio} d={{
@@ -474,6 +482,7 @@ export function TelaInicio() {
 
       {/* Funil do agente */}
       <div className="mt-3"><PainelFunil /></div>
+      </>)}
       </>)}
     </div>
   );
