@@ -25,7 +25,7 @@ AUTORES_DA_IA = ("você", "ia", "atendente")
 # ---------------------------------------------------------------------------- sim / não / não sei
 _SIM = (r"sim+|s|ss|si|isso|isso mesmo|exato|exatamente|claro|claro que sim|com certeza|certeza|certo|correto|"
         r"positivo|afirmativo|aham|uhum|unhum|sim senhor|sim senhora|pode ser|recebi|recebo|tenho|tive|fiquei|estava|"
-        r"era|sou|trabalhava|ja")
+        r"era|sou|trabalhava|ja|e|eh|e sim|e isso")   # "é" sozinho (01/12: "é" ao "já é aposentado?" não valia)
 _NAO = (r"nao+|n|nn|nunca|jamais|negativo|de jeito nenhum|nem|nada|nenhum|nenhuma|nao senhor|nao senhora|"
         r"nao tenho|nao recebo|nao recebi|nao sou|nao estava|nao era|nao fiquei|nunca tive|nunca recebi")
 _NAO_SEI = r"nao sei|sei la|nao lembro|nao me lembro|nao tenho certeza|talvez|nao sei dizer|nao sei te dizer"

@@ -4197,8 +4197,10 @@ def _pergunta_de_dado_informado(textos: list[str], fatos: dict[str, Any], novas:
     if _PEDE_ESCLARECIMENTO.search(normalizar(" ".join(novas))):
         return achados                        # "não entendi": explicar e perguntar de novo é o certo
     for pergunta in (normalizar(q) for t in textos for q in _PERGUNTA.findall(t or "")):
-        if re.search(r"\b(?:certo|ne|correto|isso|confere)$", pergunta):
-            continue                          # confirmação do que ele disse, não pergunta nova
+        if re.search(r"\b(?:certo|ne|correto|isso|confere)$", pergunta) and _ECO_QUE_DESQUALIFICA.search(pergunta):
+            continue                          # confirmação de motivo de desqualificar: o roteiro manda confirmar
+        # Teste do dono (01/12, Auxílio): "sim estava de clt" e "Perfeito, Rogério. Você estava registrado com carteira
+        # assinada (CLT) quando o acidente aconteceu, certo?". Confirmar um dado já dito que não desqualifica é eco.
         for chave, rotulo, padrao in _PERGUNTA_DO_DADO:
             valor = fatos.get(chave)
             if (valor in (None, "") or (valor == "nao_sabe" and chave not in _NAO_SABE_RESPONDE)

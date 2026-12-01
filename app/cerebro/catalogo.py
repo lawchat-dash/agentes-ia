@@ -302,7 +302,17 @@ _NAO_E_NOME = {"ola", "oi", "bom", "boa", "dia", "tarde", "noite", "eu", "minha"
                "senhor", "senhora", "doutor", "doutora", "moca", "moco", "querida", "amiga", "amigo", "pode", "certo", "entendi", "acidente", "moto", "carro",
                # Salário-Maternidade e rótulos do sistema (teste com a IA real, 29/11: "Certo, Lead." e nome = "gravida")
                "lead", "cliente", "contato", "teste", "usuario", "gravida", "gestante", "gravidez", "mae", "bebe", "nenem",
-               "filho", "filha", "esposa", "marido", "desempregada", "desempregado", "autonoma", "autonomo", "mei", "clt"}
+               "filho", "filha", "esposa", "marido", "desempregada", "desempregado", "autonoma", "autonomo", "mei", "clt",
+               # Auxílio-Acidente (teste do dono, 01/12: "carpinteiro" à pergunta de nome e profissão virou nome)
+               "carpinteiro", "carpinteira", "digitador", "digitadora", "eletricista", "soldador", "servente", "pintor",
+               "mecanico", "cozinheiro", "cozinheira", "faxineira", "faxineiro", "diarista", "vendedor", "vendedora",
+               "costureira", "operador", "operadora", "agricultor", "agricultora", "lavrador", "lavradora", "pescador",
+               "pescadora", "caminhoneiro", "motoboy", "entregador", "garcom", "garconete", "padeiro", "acougueiro",
+               "porteiro", "vigilante", "vigia", "zelador", "jardineiro", "marceneiro", "serralheiro", "encanador",
+               "montador", "operario", "metalurgico", "professor", "professora", "enfermeiro", "enfermeira", "tecnico",
+               "tecnica", "cuidadora", "cuidador", "baba", "domestica", "empregada", "repositor", "estoquista", "caixa",
+               "atendente", "recepcionista", "gari", "lixeiro", "borracheiro", "funileiro", "torneiro", "armador",
+               "carregador", "chapa", "safrista", "boiadeiro", "vaqueiro", "pedreira", "mestre", "obras", "construcao"}
 
 
 _RELATO = {"bati", "cai", "sofri", "fui", "tive", "quebrei", "fiquei", "machuquei", "estava", "indo", "na", "no", "em",
@@ -1117,7 +1127,8 @@ REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
 - Se a pessoa contou mais de um acidente, pergunte uma vez qual deixou a limitação que mais atrapalha hoje e siga com
   esse (o de quando trabalhava); nunca desqualifique por um enquanto o outro está em análise.
 - Criança que não trabalhava na época não tinha qualidade de segurado.
-- Não ter recebido auxílio-doença não desqualifica. "Não tenho sequela" solto: pergunte uma vez com exemplos.
+- Auxílio-doença não é requisito (nem do rural). "Não tenho sequela" ou "só cicatriz": pergunte uma vez se limita
+  algo. Período de graça: nunca cite 12, 24 ou 36 meses nem a conta.
 - Quem já recebe auxílio-acidente não segue; nunca fale em "desaposentar". É pago todo mês, nunca uma vez só."""
 REGRAS_DA_FAMILIA = {"bpc_infantil": REGRA_BPC, "bpc_idoso": REGRA_BPC, "bpc_geral": REGRA_BPC,
                      "reativacao_bpc": REGRA_REATIVACAO_BPC,

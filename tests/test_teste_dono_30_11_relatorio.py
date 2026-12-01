@@ -127,3 +127,27 @@ def test_obrigada_a_cada_resposta_sai():
         "E quanto vocês gastam por mês com o tratamento do Daniel?"
     assert [m["texto"] for m in turno._sem_entendi_que_repete(
         textos("Obrigada por compartilhar, Ana.", "Quanto ele recebe por mês?"), {})] == ["Quanto ele recebe por mês?"]
+
+
+# ---- teste do dono no Auxílio-Acidente (01/12)
+
+def test_profissao_nao_vira_nome():
+    from app.cerebro import catalogo
+    assert catalogo.nome_valido("carpinteiro") is None and catalogo.nome_valido("Digitador") is None
+    assert catalogo.nome_valido("Rogério Silva") == "Rogério Silva" and catalogo.nome_valido("Ribeiro") == "Ribeiro"
+
+
+def test_e_sozinho_vale_como_sim():
+    from app.cerebro import resposta_curta
+    from app.cerebro.extrator import normalizar
+    for texto in ("é", "eh", "é sim", "é isso"):
+        assert resposta_curta.sim_nao(normalizar(texto), texto)[0] == "sim"
+    assert resposta_curta.sim_nao(normalizar("e o valor?"), "e o valor?") is None
+
+
+def test_confirmar_clt_ja_dita_e_eco_mas_motivo_de_desqualificar_confirma():
+    assert turno._pergunta_de_dado_informado(
+        ["Perfeito, Rogério. Você estava registrado com carteira assinada (CLT) quando o acidente aconteceu, certo?"],
+        {"vinculo_na_data": "clt"})
+    assert turno._pergunta_de_dado_informado(["Só pra confirmar: você tem advogado nesse caso, certo?"],
+                                             {"tem_advogado_no_caso": "sim"}) == []
