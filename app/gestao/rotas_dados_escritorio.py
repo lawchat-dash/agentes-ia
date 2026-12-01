@@ -4,6 +4,11 @@ Dados do escritório: informações da firma guardadas UMA vez (agentesia_escrit
 aplicadas a todos os agentes: na ativação, cada campo preenche os {{...}} do prompt que pedem a mesma coisa (a lista
 `campos` diz quais nomes cada um preenche). Abre pelo passo "Dados do escritório" e por Ajustes › Dados do escritório.
 
+Salvar também leva a mudança aos agentes que já existem (pedido do dono, 01/12): as variáveis do agente
+(config.variables, que o prompt usa na hora de responder) e o bloco DADOS DO ESCRITÓRIO (config.conhecimento, que a
+ativação grava já com os valores: o valor antigo vira o novo; campo tirado, a linha sai). Campo marcado "Não tenho"
+('dados_escritorio_nao_tem') sai do agente e não vira aviso de cadastro (config.variaveis_sem_uso).
+
 Etapas do CRM: o cliente cria o painel na plataforma, volta e marca qual coluna é cada etapa da IA (as 6 colunas fixas
 de app/gestao/painel_crm_padrao). Grava no mesmo lugar que o CRM automático e as automações leem
 (integração "crm": id_painel, titulo_painel, etapas_por_tipo), via onboarding.guardar_painel.
@@ -100,14 +105,88 @@ async def ler_dados(pool: Any, id_escritorio: str) -> dict[str, str]:
     return {k: str(v) for k, v in dados.items() if k in CHAVES and isinstance(v, (str, int, float)) and str(v).strip()}
 
 
+async def ler_nao_tem(pool: Any, id_escritorio: str) -> list[str]:
+    """Campos que o escritório marcou como "Não tenho"."""
+    config = await pool.fetchval("select config from agentesia_escritorios where id = $1::uuid", id_escritorio)
+    lista = _obj(config).get("dados_escritorio_nao_tem")
+    return [str(c) for c in lista if str(c) in CHAVES and c != "nome"] if isinstance(lista, list) else []
+
+
 @api.get("/escritorio/dados")
 async def ver_dados(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
-    valores = await ler_dados(_repo(pedido).pool, ctx.escritorio())
-    return {"campos": CAMPOS, "valores": valores, "preenchido": bool(valores.get("nome"))}
+    pool = _repo(pedido).pool
+    valores = await ler_dados(pool, ctx.escritorio())
+    return {"campos": CAMPOS, "valores": valores, "nao_tem": await ler_nao_tem(pool, ctx.escritorio()),
+            "preenchido": bool(valores.get("nome"))}
 
 
 class DadosEscritorio(BaseModel):
     valores: dict[str, str | None] = Field(default_factory=dict)
+    nao_tem: list[str] = Field(default_factory=list, max_length=40)
+
+
+def _sem_linhas_com(texto: str, valor: str) -> str:
+    return "\n".join(linha for linha in texto.split("\n") if valor not in linha)
+
+
+def levar_ao_agente(config: dict[str, Any], antes: dict[str, str], depois: dict[str, str], nao_tem: list[str]) -> dict[str, Any]:
+    """Config do agente com os Dados do escritório de agora: as variáveis de cada campo (todas as grafias que o campo
+    preenche) e o bloco DADOS DO ESCRITÓRIO (gravado com os valores na ativação). Devolve a config nova (ou a mesma)."""
+    from app.cerebro import catalogo
+
+    variaveis = dict(config.get("variables") or {}) if isinstance(config.get("variables"), dict) else {}
+    conhecimento = dict(config.get("conhecimento") or {}) if isinstance(config.get("conhecimento"), dict) else {}
+    texto = str(conhecimento.get("dados_escritorio") or "")
+    sem_uso: set[str] = {str(x) for x in (config.get(catalogo.VARIAVEIS_SEM_USO) or []) if isinstance(x, str)}
+    for campo in CAMPOS:
+        chave, nomes = campo["chave"], campo["preenche"]
+        if not nomes:
+            continue
+        chaves = {catalogo.chave_da_variavel(n) for n in nomes}
+        no_agente = [k for k in variaveis if catalogo.chave_da_variavel(str(k)) in chaves]
+        novo = (depois.get(chave) or "").strip()
+        # Valores antigos que podem estar escritos no bloco: o da central e o que o agente tinha.
+        velhos = {v.strip() for v in [antes.get(chave) or "", *[str(variaveis[k] or "") for k in no_agente]]
+                  if len(v.strip()) >= 3 and v.strip() != novo}
+        if novo:
+            for k in no_agente:
+                variaveis[k] = novo
+            if not no_agente:
+                variaveis[nomes[0]] = novo
+            for velho in sorted(velhos, key=len, reverse=True):
+                texto = texto.replace(velho, novo)
+            sem_uso -= chaves
+        elif chave in nao_tem or antes.get(chave):
+            # "Não tenho", ou o campo foi apagado aqui: sai do agente (variável e linha do bloco).
+            for k in no_agente:
+                variaveis.pop(k, None)
+            for velho in velhos:
+                texto = _sem_linhas_com(texto, velho)
+            sem_uso = (sem_uso | chaves) if chave in nao_tem else (sem_uso - chaves)
+    texto = "\n".join(linha.rstrip() for linha in texto.split("\n"))
+    while "\n\n\n" in texto:
+        texto = texto.replace("\n\n\n", "\n\n")
+    novo_config = dict(config)
+    novo_config["variables"] = variaveis
+    if conhecimento.get("dados_escritorio") is not None:
+        conhecimento["dados_escritorio"] = texto.strip()
+        novo_config["conhecimento"] = conhecimento
+    novo_config[catalogo.VARIAVEIS_SEM_USO] = sorted(sem_uso)
+    return novo_config
+
+
+async def _levar_aos_agentes(pool: Any, id_escritorio: str, antes: dict[str, str], depois: dict[str, str],
+                             nao_tem: list[str]) -> int:
+    """Leva os Dados do escritório a todos os agentes do escritório. Devolve quantos mudaram."""
+    mudaram = 0
+    for linha in await pool.fetch("select id, config from agentesia_agentes where id_escritorio = $1::uuid", id_escritorio):
+        config = _obj(linha["config"])
+        novo = levar_ao_agente(config, antes, depois, nao_tem)
+        if novo != config:
+            await pool.execute("update agentesia_agentes set config = $2::jsonb where id = $1",
+                               linha["id"], json.dumps(novo, ensure_ascii=False))
+            mudaram += 1
+    return mudaram
 
 
 @api.put("/escritorio/dados")
@@ -115,7 +194,9 @@ async def salvar_dados(dados: DadosEscritorio, pedido: Request, ctx: Contexto = 
     desconhecidas = set(dados.valores) - CHAVES
     if desconhecidas:
         raise HTTPException(400, f"Campo desconhecido: {', '.join(sorted(desconhecidas))}.")
-    limpos = {k: " ".join(str(v).split())[:MAX_CAMPO] for k, v in dados.valores.items() if v and str(v).strip()}
+    nao_tem = sorted({c for c in dados.nao_tem if c in CHAVES and c != "nome"})
+    limpos = {k: " ".join(str(v).split())[:MAX_CAMPO] for k, v in dados.valores.items()
+              if v and str(v).strip() and k not in nao_tem}
     alertas = [{"campo": k, "motivo": motivo} for k, v in limpos.items() if (motivo := motivo_do_dado_invalido(k, v))]
     for alerta in alertas:
         limpos.pop(alerta["campo"], None)          # o campo recusado não é salvo (nem chega ao lead)
@@ -125,12 +206,15 @@ async def salvar_dados(dados: DadosEscritorio, pedido: Request, ctx: Contexto = 
     antes = await ler_dados(repo.pool, ctx.escritorio())
     await repo.pool.execute(
         """update agentesia_escritorios
-              set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('dados_escritorio', $2::jsonb)
-            where id = $1::uuid""", ctx.escritorio(), json.dumps(limpos, ensure_ascii=False))
+              set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('dados_escritorio', $2::jsonb,
+                                                                               'dados_escritorio_nao_tem', $3::jsonb)
+            where id = $1::uuid""", ctx.escritorio(), json.dumps(limpos, ensure_ascii=False), json.dumps(nao_tem))
+    agentes = await _levar_aos_agentes(repo.pool, ctx.escritorio(), antes, limpos, nao_tem)
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_escritorios",
                                    id_registro=ctx.escritorio(), acao="alterou", resumo="Dados do escritório atualizados",
                                    antes=antes or None, depois=limpos)
-    return {"campos": CAMPOS, "valores": limpos, "preenchido": True, "alertas": alertas}
+    return {"campos": CAMPOS, "valores": limpos, "nao_tem": nao_tem, "preenchido": True, "alertas": alertas,
+            "agentes_atualizados": agentes}
 
 
 # ------------------------------------------------------------------ etapas do CRM

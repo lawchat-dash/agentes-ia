@@ -1675,6 +1675,9 @@ VARIAVEIS_OPCIONAIS = frozenset({"HONORARIOS FASE JUDICIAL", "CONDICAO DESISTENC
                                  # vazias, a linha da regra sai e vale o texto padrão (sem evento de cadastro).
                                  "AREAS DO ESCRITORIO", "APOIO PARA LAUDO", "HORARIO DE ATENDIMENTO", "LINK CONSULTA OAB",
                                  "DIAS PAUSA LUTO"})
+# Variáveis que o escritório marcou como "Não tenho" em Dados do escritório (config do agente, lista de chaves como
+# chave_da_variavel): a linha que as usa sai do texto e não vira aviso de cadastro (app/gestao/rotas_dados_escritorio.py).
+VARIAVEIS_SEM_USO = "variaveis_sem_uso"
 # Variáveis que os blocos padrão das regras do motor usam (a prévia as mostra como {{X}}).
 VARIAVEIS_DAS_REGRAS = ("NOME AGENTE", "NOME ESCRITORIO", "AREAS DO ESCRITORIO", "APOIO PARA LAUDO",
                         "HORARIO DE ATENDIMENTO", "LINK CONSULTA OAB")

@@ -698,7 +698,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         [prompt, regras_escritorio, conhecimento_texto]
         + ([entrada.honorarios, honorarios_texto] if etapa in catalogo.PAPEIS_COM_HONORARIOS_TEXTO else [])
         + [str((c or {}).get(k) or "") for c in ((produto.config.get("catalogo") or {}).get("papeis") or {}).values()
-           if isinstance(c, dict) for k in ("mensagem_troca", "boas_vindas")], valores))
+           if isinstance(c, dict) for k in ("mensagem_troca", "boas_vindas")], valores),
+        sem_uso=produto.config.get(catalogo.VARIAVEIS_SEM_USO))
     sistema = _com_comeco_da_conversa(sistema, entrada)
     primeira = not any(m.get("autor") == "você" for m in entrada.historico)
     # Boas-vindas do papel: na primeira resposta da conversa e na primeira do papel que acabou de receber o lead
@@ -5643,9 +5644,11 @@ def _linha_dados_que_faltam(entrada: Entrada, saida: Saida) -> str | None:
             + ", ".join(dict.fromkeys(ROTULO_DO_CAMPO.get(e.campo, e.campo) for e in erros)) + ".")
 
 
-def _variaveis_sem_valor(entrada: Entrada, saida: Saida, etapa: str, faltam: list[str]) -> None:
+def _variaveis_sem_valor(entrada: Entrada, saida: Saida, etapa: str, faltam: list[str], sem_uso: Any = None) -> None:
     """Variável {{X}} sem valor no cadastro: a linha dela saiu do texto e fica um evento de cadastro, uma vez por
-    variável na conversa (marca)."""
+    variável na conversa (marca). As que o escritório marcou como "Não tenho" (Dados do escritório) não contam."""
+    if isinstance(sem_uso, list):
+        faltam = [v for v in faltam if v not in {str(x) for x in sem_uso}]
     if not faltam:
         return
     vistos = [str(v) for v in (entrada.fatos.get(MARCA_VARIAVEIS_SEM_VALOR) or []) if v]

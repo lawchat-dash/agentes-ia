@@ -204,3 +204,53 @@ async def test_vigia_confere_e_refaz_o_webhook(ambiente):  # noqa: F811
         assert await vigia.webhooks_ligados(pool, so_escritorio=id_escritorio) == 0
     finally:
         _os.environ.pop("AGENTESIA_VIGIA_WEBHOOK", None)
+
+
+@pg
+async def test_dados_do_escritorio_chegam_aos_agentes_ja_ligados(ambiente):  # noqa: F811
+    """Pedido do dono (01/12): mudar aqui muda o agente que já existe (variáveis do prompt e o bloco DADOS DO ESCRITÓRIO,
+    gravado com os valores na ativação); "Não tenho" tira o dado do agente e não vira aviso de cadastro."""
+    cliente, _simulada, email_admin, banco = ambiente
+    _incluir_rotas(cliente)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    id_escritorio, h = await _conta(cliente, f"Sync {uuid.uuid4().hex[:4]}")
+    canal = next(c for c in (await cliente.get("/api/integracoes", headers=h)).json()["canais"])
+    agente = (await cliente.post("/api/agentes", headers=h, json={"nome": "Júlia", "id_canal": canal["id"]})).json()
+    config_ativacao = {"variables": {"CNPJ": "0123456789", "E-mail": "velho@x.com", "Telefone": "31999990000"},
+                       "conhecimento": {"dados_escritorio": "*Dados*:\nCNPJ: 0123456789\n📧 E-mail: velho@x.com\n📞 31999990000"}}
+    await banco._pool.execute("update agentesia_agentes set config = coalesce(config, '{}'::jsonb) || $2::jsonb where id = $1::uuid",
+                              agente["id"], json.dumps(config_ativacao))
+    r = (await cliente.put("/api/escritorio/dados", headers=h, json={
+        "valores": {"nome": "Silva", "cnpj": "11.222.333/0001-81", "email": "nao-vai@x.com"}, "nao_tem": ["email", "nome"]})).json()
+    assert r["agentes_atualizados"] == 1 and r["nao_tem"] == ["email"] and "email" not in r["valores"]
+    config = await banco._pool.fetchval("select config from agentesia_agentes where id = $1::uuid", agente["id"])
+    config = json.loads(config) if isinstance(config, str) else config
+    assert config["variables"]["CNPJ"] == "11.222.333/0001-81" and "E-mail" not in config["variables"]
+    assert config["variables"]["Telefone"] == "31999990000"            # campo que a central nunca teve fica como estava
+    dados = config["conhecimento"]["dados_escritorio"]
+    assert "CNPJ: 11.222.333/0001-81" in dados and "velho@x.com" not in dados and "31999990000" in dados
+    assert set(config["variaveis_sem_uso"]) >= {"EMAIL"}
+    assert (await cliente.get("/api/escritorio/dados", headers=h)).json()["nao_tem"] == ["email"]
+    # Voltou a ter: preenche de novo e sai da lista "sem uso".
+    await cliente.put("/api/escritorio/dados", headers=h, json={"valores": {"nome": "Silva", "cnpj": "11.222.333/0001-81",
+                                                                           "email": "novo@x.com"}, "nao_tem": []})
+    config = await banco._pool.fetchval("select config from agentesia_agentes where id = $1::uuid", agente["id"])
+    config = json.loads(config) if isinstance(config, str) else config
+    assert config["variables"]["E-mail"] == "novo@x.com" and not set(config["variaveis_sem_uso"]) & {"EMAIL", "E MAIL"}
+
+
+def test_variavel_marcada_nao_tenho_nao_vira_aviso_de_cadastro():
+    from app.cerebro import turno
+    faltam = ["CNPJ", "EMAIL"]
+    vistos = []
+
+    class _E:
+        fatos = {}
+
+    class _S:
+        eventos = vistos
+    try:
+        turno._variaveis_sem_valor(_E(), _S(), "sdr", faltam, sem_uso=["EMAIL"])
+    except Exception:  # noqa: BLE001 - _gravar_marca precisa de Saida de verdade; só confere os eventos
+        pass
+    assert [e for e in vistos if "EMAIL" in str(e)] == [] and any("CNPJ" in str(e) for e in vistos)
