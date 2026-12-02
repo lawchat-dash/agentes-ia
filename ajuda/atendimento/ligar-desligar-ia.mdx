@@ -1,0 +1,162 @@
+---
+title: "Ligar e desligar a IA"
+description: "Como tirar a IA de uma conversa, de um agente ou do escritório inteiro, e quando ela pausa sozinha."
+icon: "power"
+---
+
+Às vezes a equipe precisa assumir uma conversa sem a IA falando junto. A LawChat deixa tirar a IA em três níveis: **uma conversa**, **um agente** (um número de WhatsApp) ou **o escritório inteiro**. Além disso, a IA pausa sozinha quando alguém da equipe fala com o lead ou quando ela mesma passa o caso para uma pessoa.
+
+## Resumo
+
+| Nível | Quem pode | Onde |
+|---|---|---|
+| Uma conversa | gestor e atendente | etiqueta **🤖 IA Desativada** no contato, ou o botão **Controle da IA** dentro da conversa |
+| Um agente | só gestor | **Apps › Agentes Inteligentes › (agente) › Ativação › Pausar agente** |
+| Escritório inteiro | só gestor | tela **Escritório**, chave **IA ligada no escritório** |
+| Automático | ninguém aperta nada | alguém da equipe fala na conversa, ou a IA passa o caso para a equipe |
+
+Em nenhum caso o lead recebe aviso de que a IA foi desligada ou religada.
+
+## Uma conversa
+
+### Pela etiqueta
+
+<Steps>
+  <Step title="Abra a conversa na Central">
+    Menu **Atendimento**, e abra a conversa do lead.
+  </Step>
+  <Step title="Ponha a etiqueta no contato">
+    Adicione a etiqueta **🤖 IA Desativada** ao contato. A IA para de responder esse lead até alguém tirar a etiqueta.
+  </Step>
+  <Step title="Para religar, tire a etiqueta">
+    Tire a etiqueta **🤖 IA Desativada**. A IA volta a responder na próxima mensagem do lead.
+  </Step>
+</Steps>
+
+<Note>
+  A etiqueta vale para o **contato**: se ele tem mais de uma conversa aberta no escritório, todas são desligadas.
+</Note>
+
+### Pelo botão Controle da IA
+
+Se o escritório instalou o link do **Controle da IA** na plataforma, cada conversa tem um botão que abre uma janelinha com o status da IA e os botões **Desativar IA** e **Reativar IA**. Ao desativar, você escolhe a duração:
+
+| Duração | O que acontece |
+|---|---|
+| **30 minutos** | A IA volta sozinha depois de 30 minutos. |
+| **2 horas** | A IA volta sozinha depois de 2 horas. |
+| **24 horas** | A IA volta sozinha depois de 24 horas. |
+| **Até alguém religar** | A IA só volta quando alguém da equipe religar. |
+
+Veja como instalar em [Link da conversa](/atendimento/link-da-conversa).
+
+### O que acontece ao desativar
+
+- A IA para de responder aquele lead.
+- Os follow-ups agendados para ele são cancelados.
+- O contato recebe a etiqueta **🤖 IA Desativada**.
+- Aparece uma nota na conversa com um código **DES-...** (por exemplo, DES-3FA21C), dizendo até quando.
+- Fica registrado quem desativou, por onde e quando.
+
+### O que acontece ao religar
+
+- A IA volta a responder **na próxima mensagem do lead**.
+- Ela continua **da fase em que o lead estava**, sem recomeçar e sem repetir as boas-vindas.
+- A etiqueta **🤖 IA Desativada** sai do contato.
+- Aparece uma nota com um código **ATV-...**.
+
+### Desativação com prazo (30 minutos, 2 horas, 24 horas)
+
+- Quando o prazo acaba, **a IA volta sozinha**, sem mandar mensagem ao lead. A etiqueta sai e fica a nota "IA religada sozinha".
+- Se o lead escreveu durante o prazo e ninguém da equipe respondeu, a IA responde essa mensagem assim que volta.
+- Se a equipe já respondeu o lead, a IA fica calada e espera a próxima mensagem.
+- Se um atendente falar na conversa durante o prazo, o prazo escolhido continua valendo.
+- Para religar antes, use **Reativar IA** ou tire a etiqueta.
+
+## Automático: quando a equipe fala na conversa
+
+Quando alguém da equipe escreve para o lead pela Central de Atendimento, **a IA sai da conversa por um tempo**, para não falar por cima. Cada nova fala do atendente recomeça a contagem. Os follow-ups do lead são cancelados e fica a nota "IA pausada: alguém da equipe entrou no atendimento. Ela volta a responder às (hora)".
+
+O tempo da pausa é escolhido na configuração do agente, no bloco **Pausa por intervenção humana**:
+
+| Opção | Quer dizer |
+|---|---|
+| **15min**, **30min**, **1h**, **2h** | A IA volta sozinha depois desse tempo sem fala da equipe. |
+| **Nunca** | A IA não volta sozinha: só a equipe religa. |
+
+Quando o tempo acaba, a IA volta sem mandar mensagem e responde a próxima mensagem do lead.
+
+<Warning>
+  Tirar ou pôr **outras** etiquetas não encerra a pausa do atendente. Para devolver a conversa antes do tempo, use **Reativar IA** no botão Controle da IA.
+</Warning>
+
+## Automático: quando a IA passa o caso para a equipe
+
+A IA também sai da conversa sozinha quando o caso precisa de uma pessoa: o lead pediu um atendente, o caso precisa de análise da equipe, apareceu um sinal de atenção, a IA foi barrada pelas travas de segurança, ia repetir um pedido já respondido ou o lead insistiu em assunto fora do tema.
+
+Nesses casos:
+
+- Aparece uma nota explicando o motivo, terminando com "IA desativada nesta conversa (etiqueta 🤖 IA Desativada): para religar, tire a etiqueta."
+- O contato recebe a etiqueta **🤖 IA Desativada**.
+- O sino do painel mostra o aviso em **Precisa de você**, com o botão **Assumir conversa**.
+
+Para devolver a conversa à IA, tire a etiqueta.
+
+### Lead suspeito (robô ou só figurinhas)
+
+Se o "lead" parece outro robô de atendimento, repete a mesma mensagem muitas vezes ou manda só figurinhas e imagens sem contexto, a IA se desliga sozinha naquela conversa **antes de gastar créditos** e põe a etiqueta **🤖 IA Desativada**. Ao religar, as mensagens recebidas durante a suspeita são descartadas: a IA só responde a partir da próxima mensagem.
+
+## Um agente
+
+<Steps>
+  <Step title="Abra o agente">
+    Menu **Apps › Agentes Inteligentes** e abra o agente.
+  </Step>
+  <Step title="Pause">
+    Na aba **Ativação**, clique em **Pausar agente** e confirme. A IA para de responder naquele número. As mensagens continuam chegando na Central para a equipe atender.
+  </Step>
+</Steps>
+
+Para religar, volte à **Ativação** e clique em **Preparar e ativar em teste** (só os números de teste recebem resposta) e depois em **Ativar para todos**. Só o gestor consegue pausar e ativar agentes.
+
+## O escritório inteiro
+
+Para uma emergência, existe um interruptor geral:
+
+<Steps>
+  <Step title="Abra a tela Escritório">
+    Clique na engrenagem **Configurações**, junto do seu nome no menu.
+  </Step>
+  <Step title="Desligue a chave">
+    No bloco **Interruptor geral**, desligue **IA ligada no escritório**. A IA para de responder em todos os agentes de uma vez. As mensagens continuam registradas.
+  </Step>
+</Steps>
+
+Para religar, ligue a chave de novo. Só o gestor vê esta tela.
+
+<Note>
+  Com a IA desligada no escritório, mesmo uma conversa com a IA ligada não recebe resposta. O botão Controle da IA avisa isso.
+</Note>
+
+## Cuidados
+
+<AccordionGroup>
+  <Accordion title="Tirei a etiqueta logo depois de pôr e nada mudou">
+    Por 3 minutos depois de a LawChat pôr ou tirar a etiqueta, uma mudança igual feita na plataforma é tratada como eco da própria LawChat e ignorada. Isso evita o liga-desliga sem fim. Espere 3 minutos ou use o botão Controle da IA.
+  </Accordion>
+  <Accordion title="A IA manda mensagem ao lead quando volta?">
+    Não. Ela só responde quando o lead escreve, ou responde a mensagem que ficou esperando durante uma desativação com prazo.
+  </Accordion>
+  <Accordion title="Conversa encerrada">
+    Uma conversa encerrada não pode ser religada pelo Controle da IA: a IA não atende mais esse lead.
+  </Accordion>
+</AccordionGroup>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Link da conversa" icon="link" href="/atendimento/link-da-conversa">Instalar o botão Controle da IA.</Card>
+  <Card title="Central de Atendimento" icon="headset" href="/atendimento/central">Onde ficam as conversas.</Card>
+  <Card title="Ativação" icon="rocket" href="/agentes/ativacao">Pausar e ativar um agente.</Card>
+  <Card title="Como a IA atende" icon="route" href="/como-a-ia-atende">Quando a IA passa o caso para a equipe.</Card>
+</CardGroup>

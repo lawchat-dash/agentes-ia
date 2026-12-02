@@ -1,0 +1,136 @@
+---
+title: "Ativar um agente"
+description: "Passo a passo para ativar um produto da Biblioteca e colocar o agente para atender no seu WhatsApp."
+icon: "rocket"
+---
+
+Ativar um agente é escolher um produto na Biblioteca e passar por uma ativação guiada, em seis passos: **Identidade**, **Comportamento**, **Conteúdo**, **Integrações**, **Follow-up** e **Revisão**. Quase tudo já vem pronto no padrão LawChat. O que você precisa conferir são os dados que mudam de escritório para escritório.
+
+## Onde fica
+
+- **Apps › Biblioteca**, ou o botão **Novo a partir da Biblioteca** em **Apps › Agentes Inteligentes**.
+- Em cada produto, **Ver e ativar** abre a página do produto, com o botão **Ativar produto**.
+
+## Antes de começar
+
+<Tip>
+Deixe prontos o número de WhatsApp, o CRM e os dados do escritório (**Painel Inicial › Primeiros passos**). A ativação fica mais rápida, e os dados do escritório já entram sozinhos nos textos do agente.
+</Tip>
+
+- **Número de WhatsApp conectado** na LawChat. Prefira um número novo ou só para a IA: num número com conversas antigas em andamento, ela pode se confundir com o histórico.
+- **Dados do escritório** preenchidos em **Ajustes › Dados do escritório** (nome, responsável, OAB, telefone…). Veja [Dados do escritório](/ajustes/dados-do-escritorio).
+- **ZapSign** conectada, se você quer que a IA gere o contrato sozinha. Dá para conectar depois.
+- **Plano**: se o produto aparecer com cadeado, o plano da conta não libera esse produto. Veja [Planos](/agentes/visao-geral#planos).
+
+## Passo a passo
+
+<Steps>
+  <Step title="Escolha o produto">
+    Em **Apps › Biblioteca**, abra o produto e confira **Sobre este produto**, **Como o atendimento funciona** (as etapas) e **Para que serve**. Clique em **Ativar produto**.
+
+    {/* PRINT: página de detalhes de um produto da Biblioteca, com o botão Ativar produto */}
+  </Step>
+  <Step title="Identidade">
+    - **Nome do agente** (obrigatório): é uma etiqueta de **uso interno**, para você achar o agente no painel. O cliente não vê esse nome. Há sugestões prontas (Sofia, Laura, Alice…).
+    - **Canal: WhatsApp** (pode ser depois): escolha um número com o selo **DISPONÍVEL**. Números marcados **EM USO** já atendem outro agente. Conectou um número agora? Clique em **Buscar de novo**.
+    - **Áudios do agente**: só em produtos com áudio. Escolha os áudios prontos ou a sua voz.
+
+    Sem número, o agente pode ser ativado, mas só atende depois que você escolher o número.
+  </Step>
+  <Step title="Comportamento">
+    Ajuste como o agente reage na conversa. Os valores padrão já servem para a maioria dos escritórios.
+
+    | Opção | O que faz | Padrão |
+    |---|---|---|
+    | **Tempo de espera antes de responder** | Quantos segundos o agente espera juntando as mensagens do lead antes de responder de uma vez (5 a 45 s). Responder na hora denuncia que é robô. | 10 s |
+    | **Tamanho das mensagens** | Em quantos caracteres a IA divide a resposta: **Curtas**, **Médias**, **Longas** ou **Uma só**. A divisão respeita frases e nunca corta palavra. Links e mídias vão sempre sozinhos. | Médias |
+    | **Pausa por intervenção humana** | Quando alguém da equipe responde, a IA fica calada por este tempo: 15 min, 30 min, 1 h, 2 h ou **Nunca** (só a equipe religa). | 30 min |
+    | **Jeito de responder: mais fiel ao roteiro ou mais solto** | Mais baixo, segue o roteiro ao pé da letra. Mais alto, varia mais as palavras, mas aumenta a chance de fugir do roteiro e inventar. | 0.5 (indicada) |
+    | **Modelo de IA (avançado)** | A IA que responde os leads. Recomendamos manter o GPT-4.1 Mini. | GPT-4.1 Mini |
+  </Step>
+  <Step title="Conteúdo">
+    É o passo mais importante. À esquerda há uma lista:
+
+    - **Preenchimento rápido**: os campos que mudam de escritório para escritório (veja abaixo). Comece por aqui.
+    - **Áudios do atendimento**: só em produtos com áudio. Mostra qual áudio vai em cada parte do atendimento.
+    - **Etapas do atendimento**: as instruções de cada etapa (SDR, Closer, Contratos, Assinatura, Desqualificado…). Cada uma mostra **Padrão** ou **Personalizado**. Editar é opcional. Veja [Instruções](/agentes/instrucoes).
+    - **Extras**: **FAQ**, **Objeções**, **Dados do Escritório**, **Honorários** e **Conhecimento** (documentos).
+
+    Tudo é salvo automaticamente ao navegar. Se a página recarregar no meio, aparece a opção de recuperar o que você estava editando.
+  </Step>
+  <Step title="Integrações">
+    Conecte a **ZapSign** (botão **Conectar**) para a IA gerar o contrato e acompanhar a assinatura. Sem ela, o agente atende normalmente, mas não gera o contrato. ADV Box, Google Calendar, Asaas e integração sob medida aparecem como **Em breve**.
+  </Step>
+  <Step title="Follow-up">
+    **Ligar o follow-up** já vem ligado. O agente manda um lembrete curto quando o lead para de responder. Aqui você pode mudar os tempos de até 4 tentativas. Depois de ativar, dá para pôr mais tentativas e mudar as mensagens na aba [Follow-up](/agentes/follow-up).
+  </Step>
+  <Step title="Revisão">
+    Confira o **Checklist de ativação**. Itens com pendência obrigatória mostram o botão **Corrigir**, que leva ao passo certo. FAQ, Objeções, ZapSign, Follow-up e Mídias do roteiro são opcionais e não bloqueiam.
+
+    Embaixo ficam o resumo da **Identidade**, da **Configuração** e das etapas, e a chave **Ativar imediatamente**. Clique em **Ativar produto**.
+  </Step>
+</Steps>
+
+Depois de ativar, o sistema mostra a construção do agente ("Construindo seu agente…") e, no fim, o agente aparece em **Meus agentes**.
+
+<Warning>
+Com **Ativar imediatamente** ligado, o agente já começa a responder **qualquer pessoa** que escrever no número escolhido. Se você quer testar antes, desligue a chave: o produto fica como **Rascunho**. Depois, na aba [Ativação](/agentes/ativacao) do agente, use **Preparar e ativar em teste** para a IA responder só aos seus números de teste.
+</Warning>
+
+## O que já vem preenchido
+
+Você não começa do zero. Ao abrir a ativação, o sistema traz:
+
+| O que | De onde vem |
+|---|---|
+| Instruções de cada etapa | Do produto da Biblioteca (padrão LawChat). |
+| Perguntas frequentes, objeções e regras | Do produto, quando a equipe LawChat cadastrou um padrão. |
+| Texto de dados do escritório e de honorários | Do produto (o texto de honorários segue o áudio do produto, quando há). |
+| Campos `{{ }}` do escritório | De **Ajustes › Dados do escritório**: cada dado preenchido entra sozinho onde o texto pede a mesma coisa (por exemplo, nome do escritório, OAB, telefone). |
+| Valores dos honorários nos produtos com áudio | Da voz pronta escolhida: os campos ficam iguais ao que o áudio fala. Se você cobra diferente, troque na aba **Honorários** e grave com a sua voz. |
+| Documentos padrão do produto | Copiados para o agente na ativação. Esses não podem ser removidos. |
+
+Se a equipe LawChat atualizou o produto enquanto você tinha um rascunho aberto, o sistema recarrega os textos do catálogo e avisa: "O modelo do catálogo foi atualizado". Suas escolhas (nome, número, comportamento) continuam.
+
+## Preenchimento rápido
+
+Os textos do agente têm **campos** entre chaves duplas, como `{{NOME ESCRITORIO}}` ou `{{OAB}}`. São os pedaços que mudam de um escritório para outro. O **Preenchimento rápido** acha todos esses campos nos agentes, no FAQ e nas objeções e junta tudo numa lista só.
+
+<Steps>
+  <Step title="Abra o Preenchimento rápido">
+    No passo **Conteúdo**, clique em **Preenchimento rápido** (o número ao lado mostra quantos campos faltam).
+  </Step>
+  <Step title="Preencha e aplique">
+    Para cada campo, escreva o valor e clique em **Aplicar** (ou tecle Enter). O valor entra em todos os lugares que usam aquele campo, de uma vez. Ao lado do campo aparece onde ele é usado.
+  </Step>
+  <Step title="Exclua o que não se aplica">
+    Não tem algum dado (por exemplo, site)? Clique em **Excluir**: o campo sai do texto. Não é obrigatório preencher todos.
+  </Step>
+</Steps>
+
+Quando não sobra nenhum, aparece "Tudo preenchido!" e os valores ficam destacados dentro dos textos.
+
+<Warning>
+Campo `{{ }}` que fica sem valor aparece como pendência no teste da aba **Ativação** ("Dados do escritório nos textos da IA"). Preencha ou exclua antes de ligar para todos. Veja [Variáveis](/prompt/variaveis).
+</Warning>
+
+## O que conferir antes de liberar para todos
+
+<Check>Número certo, com o selo de saúde recebendo mensagens.</Check>
+<Check>Preenchimento rápido sem campos pendentes.</Check>
+<Check>Honorários escritos do jeito que o escritório cobra. A IA só pode citar valores que estão escritos ali.</Check>
+<Check>ZapSign conectada e com o modelo de contrato escolhido, se a IA vai gerar contrato.</Check>
+<Check>Painel do CRM escolhido, para o cartão do lead andar sozinho (veja [Etapas da IA no CRM](/crm/etapas-da-ia)).</Check>
+<Check>Uma conversa completa no [Laboratório](/agentes/laboratorio) e outra pelo WhatsApp, com o agente em teste.</Check>
+<Check>A lista da aba [Ativação](/agentes/ativacao) sem itens em vermelho.</Check>
+
+## Editar depois
+
+Para mudar algo depois de ativar, abra o cartão em **Meus agentes** e clique em **Editar**. São os mesmos passos. No fim, o botão vira **Confirmar e salvar** e a Revisão mostra o que vai mudar, com o **Antes** e o **Depois** de cada instrução alterada. Na aba **Versões** você vê a linha do tempo dos prompts, compara versões e pode **Usar esta versão como rascunho**.
+
+## Veja também
+
+- [Ativação](/agentes/ativacao)
+- [Testar antes de ligar](/prompt/testar-antes-de-ligar)
+- [Checklist](/prompt/checklist)
+- [Dados do escritório](/ajustes/dados-do-escritorio)

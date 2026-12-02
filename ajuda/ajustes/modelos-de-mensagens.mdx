@@ -1,0 +1,47 @@
+---
+title: "Modelos de mensagens"
+description: "Os modelos de mensagem aprovados do WhatsApp, usados para iniciar ou retomar conversas no número oficial."
+icon: "file-text"
+---
+
+Em **Modelos de mensagens** ficam os modelos aprovados do WhatsApp para iniciar conversas. A tela é a da própria plataforma de atendimento LawChat, aberta dentro do painel e já com você conectado.
+
+Por que isso importa: no **número oficial** do WhatsApp (API oficial), depois de 24 horas sem o lead escrever, só dá para mandar mensagem usando um modelo aprovado pela Meta. Mensagem livre não sai. É aqui que esses modelos são cadastrados.
+
+## Onde fica
+
+**Ajustes › Modelos de mensagens**. O menu **Ajustes** só aparece para quem tem o papel **Gestor**.
+
+{/* PRINT: Ajustes › Modelos de mensagens com a lista de modelos da plataforma */}
+
+## Passo a passo
+
+<Steps>
+  <Step title="Abra a tela">
+    Clique em **Ajustes › Modelos de mensagens**.
+  </Step>
+  <Step title="Cadastre o modelo">
+    Crie o modelo na própria tela da plataforma e envie para aprovação. Só os modelos aprovados podem ser usados.
+  </Step>
+  <Step title="Use no follow-up do agente">
+    Se o agente usa número oficial, abra o agente, vá na aba **Follow-up** e, em **Cadência**, escolha o modelo em **Modelo aprovado do número oficial**. O follow-up desse agente só liga depois dessa escolha.
+  </Step>
+</Steps>
+
+<Note>Número não oficial não tem a janela de 24 horas. Nesse caso os modelos não são necessários para o follow-up.</Note>
+
+## Onde os modelos aparecem no painel
+
+- **Follow-up do agente › Cadência › Modelo aprovado do número oficial**: o modelo que sai quando passam 24 horas sem o lead escrever. Só aparece para agentes com número oficial.
+
+## Se a tela não abrir
+
+Aparece **Não deu para abrir Modelos de mensagens** com **Tentar de novo** e **Abrir em janela separada**.
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Follow-up do agente" href="/agentes/follow-up">Cadência e o modelo do número oficial.</Card>
+  <Card title="Integrações" href="/ajustes/integracoes">Veja se o seu número é oficial ou não.</Card>
+  <Card title="Conta" href="/ajustes/conta">Consumo de mensagens por categoria.</Card>
+</CardGroup>

@@ -1,0 +1,384 @@
+---
+title: "Ajustes finos: receitas"
+description: "Sintoma, causa, onde corrigir e um exemplo de texto para os problemas mais comuns da IA no atendimento."
+icon: "wrench"
+---
+
+Esta página é um livro de receitas. Você viu a IA fazer algo estranho numa conversa? Procure o sintoma abaixo. Cada receita diz **por que isso acontece**, **onde mexer** no painel e traz um **exemplo de texto** para colar ou adaptar.
+
+Antes de mexer em qualquer coisa, vale saber uma regra: a LawChat já tem conferências automáticas que pegam boa parte desses erros sozinhas (veja [Alucinações e travas](/prompt/alucinacoes)). Quando um erro passa mesmo assim, quase sempre a causa está em **um destes quatro lugares**: a instrução da etapa, a base de conhecimento (FAQ, objeções, documentos), os Dados do escritório ou uma configuração do agente.
+
+## Como diagnosticar antes de corrigir
+
+<Steps>
+  <Step title="Reproduza no Laboratório">
+    Abra o agente e entre em **Laboratório**. Escreva como o lead escreveu na conversa real. Se o erro se repete, você tem um caso para corrigir. Veja [Testar antes de ligar](/prompt/testar-antes-de-ligar).
+  </Step>
+  <Step title="Clique na resposta da IA">
+    Cada balão da IA no Laboratório é clicável. Ele abre o painel **Por dentro deste turno**, que mostra a etapa antes e depois, os fatos que a IA entendeu, os fatos descartados e se alguma tentativa foi barrada pelas travas.
+  </Step>
+  <Step title="Veja o que a IA recebeu">
+    No mesmo painel, o botão **Ver o que a IA recebeu** mostra o texto completo que foi para a IA naquele turno: a instrução da etapa, as regras, a base de conhecimento usada e as mensagens do lead. Se a informação errada está ali, a causa é o seu texto. Se não está, a IA inventou e vale [reportar](/prompt/alucinacoes#como-reportar-um-erro).
+  </Step>
+  <Step title="Corrija um lugar por vez e teste de novo">
+    Mude só uma coisa, salve e repita o mesmo teste. Mudar várias coisas juntas deixa difícil saber o que resolveu.
+  </Step>
+</Steps>
+
+<Note>
+O Laboratório usa a configuração **salva** do agente. Se você editou e não salvou, o teste roda com a versão antiga.
+</Note>
+
+## Onde fica cada coisa que você vai mexer
+
+| O que | Onde |
+|---|---|
+| Instrução de cada etapa (o roteiro) e as frases de transferência | **Apps › Agentes Inteligentes** › clique no agente › passo **Conteúdo** › **Etapas do atendimento**. Veja [Editar instruções](/prompt/editar-instrucoes). |
+| FAQ, objeções, documentos e perguntas sem resposta | Dentro do agente, no menu lateral: **Conhecimento**. Veja [Conhecimento](/agentes/conhecimento). |
+| Nome, endereço, OAB, CNPJ, horário, site | **Ajustes › Dados do escritório**. Veja [Dados do escritório](/ajustes/dados-do-escritorio). |
+| Tamanho das mensagens, tempo de espera, pausa quando a equipe fala, "jeito de responder" | Editor do agente › passo **Comportamento**. |
+| Quando a IA atende (24 horas, só no horário, só fora do horário) | Ícone de engrenagem no rodapé do menu, ao lado do seu nome › tela **Escritório** › **Quando a IA atende**. |
+| Cadência e textos do follow-up | Dentro do agente: **Follow-up**. Veja [Follow-up](/agentes/follow-up). |
+| Áudios de cada parte do atendimento | Editor do agente › passo **Conteúdo** › **Áudios do atendimento**. Veja [Áudios no prompt](/prompt/audios-no-prompt). |
+
+---
+
+## 1. A IA repete a mesma pergunta
+
+**Sintoma:** a IA pergunta "Em que ano foi o acidente?" duas, três vezes.
+
+**Por que acontece:** quase sempre o lead respondeu de um jeito que não fecha a pergunta ("faz uns anos", "não lembro", um emoji). A LawChat já barra a pergunta repetida: se a IA tenta fazer a mesma pergunta em seguida, ou pela terceira vez, a resposta volta para ela refazer, aceitando o que o lead disse ("não sei" também vale) e seguindo em frente. Quando ainda assim se repete, o roteiro da etapa costuma **exigir** um dado que o lead não tem, sem dizer o que fazer quando ele não sabe.
+
+**Onde corrigir:** instrução da etapa em que a pergunta se repete.
+
+**Exemplo de texto:**
+
+```text
+Se a pessoa não souber o ano exato, aceite uma data aproximada ("lá por 2018")
+e siga para a próxima pergunta. Não pergunte a mesma coisa mais de duas vezes.
+Se ela disser que não sabe, siga o caminho de quem não sabe.
+```
+
+<Tip>
+Falta de informação nunca desqualifica. Essa é uma regra fixa da LawChat. Se o seu roteiro diz "sem a data, encerre", troque por um caminho para quem não sabe (por exemplo, passar para análise da equipe).
+</Tip>
+
+## 2. A IA pergunta o que o lead já disse
+
+**Sintoma:** o lead escreveu "sou CLT, me acidentei de moto em 2021" logo na primeira mensagem, e a IA pergunta "Você trabalhava de carteira assinada?".
+
+**Por que acontece:** a cada mensagem, a LawChat separa os fatos que o lead contou e mostra para a IA como "dados já informados". Se a resposta da IA pergunta de novo algo que já está lá, ela é devolvida para refazer, reconhecendo o que o lead disse e indo para a próxima pergunta. Quando passa mesmo assim, as causas comuns são:
+
+- o fato não foi entendido (aparece em **Fatos descartados** no Laboratório, ou nem aparece em **Fatos do lead**);
+- a instrução manda fazer as perguntas "uma por uma, nesta ordem", sem dizer para pular as já respondidas;
+- a pergunta é de outra etapa e a etapa nova não sabe o que a anterior já perguntou.
+
+**Onde corrigir:** instrução da etapa. Se o lead escreveu de um jeito que o sistema não entendeu, reporte o exemplo à equipe LawChat.
+
+**Exemplo de texto:**
+
+```text
+Antes de cada pergunta, confira o que a pessoa já contou na conversa.
+Se ela já respondeu, não pergunte de novo: diga em poucas palavras que anotou
+e vá para a próxima pergunta que falta.
+```
+
+## 3. A IA não transfere para a próxima etapa
+
+**Sintoma:** o lead está qualificado, mas a conversa fica presa no SDR (ou no Closer) e a IA continua perguntando.
+
+**Por que acontece:** a passagem de etapa não é só "a IA decidir". Ela passa por conferências:
+
+- **Faltam fatos obrigatórios.** Algumas etapas só recebem o lead quando certos dados já foram respondidos. Se falta algum, a passagem é segurada e a IA recebe a lista do que ainda precisa perguntar.
+- **Pergunta em aberto.** Se a IA acabou de perguntar algo que espera um "sim" ("Podemos seguir?"), a passagem espera a resposta do lead.
+- **Honorários não apresentados.** O lead não passa do Closer para a coleta de dados antes de ver os honorários.
+- **A condição de passagem não está clara na instrução**, ou a frase de transferência está diferente da cadastrada.
+
+**Onde corrigir:**
+
+1. No Laboratório, clique na última resposta e veja a linha **Etapa** e a **Próxima pergunta**. Se aparece uma próxima pergunta, é ela que segura a passagem.
+2. Na instrução da etapa, deixe explícito **quando** passar, com a ação **@Transferência**. Veja [Ações com @](/prompt/acoes-com-arroba).
+3. Confira as **Frases para Transferência** (**Entrada neste agente** e **Saída deste agente**) da etapa. Sem a frase, o editor avisa "Falta a Frase para Transferência".
+
+**Exemplo de texto:**
+
+```text
+Quando a pessoa tiver respondido as 4 perguntas acima e nenhuma resposta
+desqualificar, passe para o Closer na mesma resposta (@Transferência: Closer).
+```
+
+## 4. A IA transfere cedo demais
+
+**Sintoma:** o lead mal respondeu duas perguntas e já foi para o Closer, ou o Closer já pede o nome completo sem o lead aceitar a proposta.
+
+**Por que acontece:** a instrução permite a passagem com menos informação do que você queria, ou trata "não sei", "talvez" como aceite. A LawChat já segura a passagem quando a pergunta em aberto espera um "sim" e quando os honorários não foram apresentados, mas não sabe quais perguntas **o seu escritório** considera obrigatórias se o roteiro não disser.
+
+**Onde corrigir:** instrução da etapa que passa o lead.
+
+**Exemplo de texto (SDR):**
+
+```text
+Só passe para o Closer depois de saber: se tem sequela, se é aposentado e se
+já tem advogado cuidando deste pedido. Se alguma dessas respostas faltar,
+pergunte antes de passar.
+```
+
+**Exemplo de texto (Closer):**
+
+```text
+Só passe para a coleta de dados depois de um "sim" claro à proposta.
+"Não sei", "vou pensar" ou "talvez" não é aceite: pergunte qual é a dúvida
+e use as objeções.
+```
+
+<Note>
+Existe também uma opção, configurada pela equipe LawChat, que obriga uma pergunta específica do roteiro antes de cada passagem. Se você precisa dela, fale com o suporte.
+</Note>
+
+## 5. A IA fala o preço antes da hora
+
+**Sintoma:** ainda no SDR a IA diz "cobramos 30% do retroativo".
+
+**Por que acontece:** por regra fixa, **valores de honorários só aparecem do Closer em diante**. Antes disso, a IA diz que o lead só paga se o benefício for aprovado e que as condições vêm depois. Se a IA citar um número de honorários no SDR ou no Período de Graça, a resposta é barrada e refeita sem o número. Quando ainda vaza, a causa costuma ser:
+
+- o valor está escrito na **instrução do SDR** ou numa **FAQ** que vale para todas as etapas;
+- o valor está nos **Dados do escritório** em texto livre.
+
+**Onde corrigir:**
+
+- Tire o valor da instrução do SDR e deixe os números só no campo **Honorários** do agente.
+- Na FAQ "Quanto vocês cobram?", marque a pergunta para valer **só** no Closer e nas etapas seguintes (os botões de etapa embaixo de cada pergunta, em **Conhecimento › Perguntas frequentes**). Sem nenhuma etapa marcada, a pergunta vale para todas.
+
+**Exemplo de resposta de FAQ para as etapas de qualificação:**
+
+```text
+Pergunta: Quanto custa?
+Resposta: Você só paga se o benefício for aprovado. As condições eu te explico
+certinho daqui a pouco, depois de entender o seu caso.
+```
+
+## 6. A IA desqualifica quem não devia
+
+**Sintoma:** o lead disse "recebo Bolsa Família" e a IA encerrou como se fosse aposentado; ou desqualificou por uma dúvida.
+
+**Por que acontece:** a desqualificação tem várias proteções. A IA só pode desqualificar pelas travas do roteiro e pelo que o lead disse; dúvida não é trava. Se ela tenta desqualificar sem um motivo que o lead tenha dito, a resposta volta. Se insistir, o caso vai para **análise da equipe** em vez de ser encerrado. Ela também não pode pedir confirmação e desqualificar na mesma resposta, e precisa explicar o motivo. Quando o erro passa, quase sempre o **roteiro lista um motivo amplo demais** ("se recebe algum benefício, desqualifique").
+
+**Onde corrigir:** instrução da etapa (a parte das travas) e, se quiser, peça à equipe LawChat a opção em que toda desqualificação vira análise de uma pessoa antes de negar.
+
+**Antes:**
+
+```text
+Se a pessoa receber algum benefício, desqualifique.
+```
+
+**Depois:**
+
+```text
+Desqualifique só se a própria pessoa (não alguém da casa) recebe hoje
+aposentadoria ou BPC. Bolsa Família, auxílio-doença e pensão alimentícia
+não desqualificam. Se não ficar claro de quem é o benefício, pergunte uma vez.
+```
+
+<Tip>
+Quando a IA desqualifica, aparece na conversa da central uma nota "Lead desqualificado pela IA". Se a equipe discordar, é só assumir a conversa.
+</Tip>
+
+## 7. A IA não desqualifica quem devia
+
+**Sintoma:** o lead disse claramente "já sou aposentado" e a IA seguiu qualificando.
+
+**Por que acontece:** por padrão, a IA confirma o motivo antes de encerrar, e a LawChat **não** força a desqualificação sozinha, porque a IA pode estar no meio dessa confirmação. Se o motivo não está escrito como trava no roteiro, ela não tem por que encerrar.
+
+**Onde corrigir:** instrução da etapa. Escreva os motivos de desqualificação como lista fechada. Se o problema se repete mesmo assim, a equipe LawChat pode ligar uma opção que lembra a IA de desqualificar quando os fatos já desqualificam.
+
+**Exemplo de texto:**
+
+```text
+Motivos que encerram (só estes):
+- a própria pessoa já recebe aposentadoria hoje;
+- já tem advogado cuidando deste mesmo pedido agora;
+- o acidente foi na infância, antes de trabalhar.
+Motivo dito com clareza pela pessoa: passe para o Encerramento na mesma
+resposta, explicando o porquê em 1 ou 2 frases.
+```
+
+## 8. A IA chama o lead pelo nome errado (ou pela profissão)
+
+**Sintoma:** "Certo, Carpinteiro"; a mãe é chamada pelo nome do filho; "Ótimo, João Vitor Duarte Souza".
+
+**Por que acontece e o que já é automático:**
+
+- a IA chama o lead **só pelo primeiro nome** (o nome completo é trocado sozinho, menos no resumo do contrato);
+- **profissão nunca vira nome**: quando o lead responde "carpinteiro" a uma pergunta de nome e profissão, isso não é gravado como nome;
+- o nome de **quem vai receber** o benefício (o filho, por exemplo) nunca é usado para chamar quem está conversando;
+- um nome que só apareceu na transcrição de um áudio só passa a valer quando o lead o escreve.
+
+Se ainda erra, a causa costuma ser uma pergunta que junta duas coisas ("Qual seu nome e profissão?") ou uma instrução que manda "chamar o lead pelo nome em toda mensagem".
+
+**Onde corrigir:** instrução da etapa.
+
+**Exemplo de texto:**
+
+```text
+Pergunte o nome numa pergunta só: "Como posso te chamar?".
+A profissão fica para a coleta dos dados do contrato.
+Use o primeiro nome da pessoa de vez em quando, não em toda mensagem.
+```
+
+## 9. As mensagens saem longas demais (ou picadas demais)
+
+**Sintoma:** um balão enorme com tudo junto, ou dez balõezinhos seguidos.
+
+**Por que acontece:** a regra fixa pede balões de até 2 frases e uma pergunta por resposta. Depois disso, a LawChat divide a resposta em mensagens pelo tamanho escolhido no agente, sempre por parágrafo e frase, sem cortar palavra. Links e mídias vão sempre sozinhos. Se a resposta ficar com muitos balões, os vizinhos são juntados.
+
+**Onde corrigir:**
+
+- Editor do agente › passo **Comportamento** › **Tamanho das mensagens**: **Curtas** (até cerca de 160 caracteres), **Médias** (até cerca de 320, o padrão), **Longas** (até cerca de 600) ou **Uma só** (não divide).
+- Se o conteúdo em si é longo, o problema é a instrução: ela manda explicar demais de uma vez.
+
+**Exemplo de texto:**
+
+```text
+Explique os honorários em no máximo 3 frases curtas. Se a pessoa quiser
+saber mais, responda a dúvida dela; não mande tudo de uma vez.
+```
+
+<Note>
+Se a IA faz duas ou mais perguntas na mesma resposta, a resposta é devolvida para refazer com uma pergunta só. Isso não é configurável.
+</Note>
+
+## 10. A IA não manda o áudio do roteiro
+
+**Sintoma:** a instrução diz para mandar o áudio dos honorários, mas a IA explica por texto.
+
+**Por que acontece:** o áudio só vai se existir uma mídia ligada a ele **hoje**. O roteiro guarda um marcador do áudio, e a LawChat troca esse marcador pela gravação do escritório ou pela voz escolhida. Sem gravação nem voz escolhida, o marcador sai e a IA segue por texto. Outras causas:
+
+- o lead disse que não pode ouvir agora ("tô no trabalho", "sem fone") ou que tem deficiência auditiva: aí o áudio não vai, de propósito;
+- o mesmo áudio já foi mandado nesta conversa (a LawChat não repete mídia sem o lead pedir);
+- o limite é de 2 áudios por resposta.
+
+Quando a etapa deveria mandar um áudio e a IA esqueceu, a resposta já é devolvida uma vez para incluir.
+
+**Onde corrigir:**
+
+1. Editor do agente › **Conteúdo** › **Áudios do atendimento**: confira se cada parte tem a sua gravação ou a voz escolhida.
+2. Na **Ativação**, passo **Ativar**, use **Testar IA** (bloco **Teste da IA (sem gastar)**): o item **Áudios e vídeos do roteiro** acusa áudio sem gravação, e **Links de mídia abrem** acusa link quebrado.
+3. Na instrução, diga **quando** mandar. Veja [Áudios no prompt](/prompt/audios-no-prompt).
+
+**Exemplo de texto:**
+
+```text
+Depois que a pessoa aceitar ouvir a proposta, mande o áudio dos honorários
+e, num balão separado, pergunte se ficou alguma dúvida.
+```
+
+## 11. A IA diz que mandou algo que não mandou
+
+**Sintoma:** "Te enviei o áudio explicando", "o contrato chega no seu e-mail", e nada chegou.
+
+**Por que acontece:** a LawChat confere isso: se a resposta diz que enviou áudio, vídeo, link, contrato ou e-mail e nada foi enviado naquela resposta, ela volta para a IA mandar a mídia certa ou tirar a frase. Quando escapa, a instrução costuma **prometer** um envio ("diga que vai mandar um PDF") que o roteiro não faz.
+
+**Onde corrigir:** instrução da etapa. Tire promessas de e-mail, PDF ou documento que o atendimento não manda.
+
+## 12. O follow-up está chato ou insistente
+
+**Sintoma:** leads reclamam de mensagens demais, ou o follow-up chega num horário ruim.
+
+**Por que acontece:** a cadência padrão pode não combinar com o seu público. O follow-up já não envia quando a IA está desligada, quando alguém da equipe assumiu, para lead desqualificado ou com contrato assinado, e fora do horário permitido.
+
+**Onde corrigir:** dentro do agente, **Follow-up**. Os pontos que mais ajudam:
+
+- **Sequência de tentativas**: menos tentativas e intervalos maiores;
+- **Horário permitido** e **Intervalo mínimo entre mensagens ao mesmo lead**;
+- **Regras para não insistir demais**: **Quem nunca respondeu recebe no máximo**, **Oferecer parar na penúltima tentativa** e **Desistir do lead**;
+- **O agente decide antes de enviar**: lê a conversa, adia se o lead pediu para falar depois e não envia se não fizer sentido.
+
+Veja [Follow-up](/agentes/follow-up).
+
+## 13. A IA responde fora do horário (ou não responde no horário)
+
+**Sintoma:** a IA respondeu às 23h e você queria que respondesse só no expediente, ou o contrário.
+
+**Por que acontece:** o padrão é **Sempre, 24 horas**. O horário só vale para agentes em **produção**: em modo teste e no Laboratório, a IA sempre responde. Esse é o motivo mais comum de "configurei o horário e ela respondeu mesmo assim".
+
+**Onde corrigir:** ícone de engrenagem no rodapé do menu › **Escritório** › **Horário comercial: início**, **Fim**, **Dias de atendimento** e **Quando a IA atende**:
+
+| Opção | O que acontece |
+|---|---|
+| **Sempre, 24 horas** | A IA responde a qualquer hora. |
+| **Só no horário comercial (fora dele, responde quando abrir)** | Fora do horário a mensagem fica guardada e a IA responde quando o escritório abrir. Uma nota avisa a equipe na conversa. |
+| **Só fora do horário (no horário, a equipe atende)** | No horário, a IA fica em silêncio e não responde depois. Uma nota avisa a equipe para responder. |
+
+O horário é o de Brasília.
+
+## 14. A IA volta a responder em cima da equipe
+
+**Sintoma:** alguém da equipe entrou na conversa e, pouco depois, a IA voltou a falar.
+
+**Por que acontece:** quando a equipe responde, a IA pausa pelo tempo escolhido e depois volta sozinha. A nota na conversa diz até que horas.
+
+**Onde corrigir:** editor do agente › **Comportamento** › **Pausa por intervenção humana** (15min, 30min, 1h, 2h ou **Nunca**). Com **Nunca**, a IA só volta quando a equipe religar.
+
+## 15. A IA promete resultado ou diz "boas chances" fora de hora
+
+**Sintoma:** "Com certeza você vai ganhar", "seu benefício está garantido".
+
+**Por que acontece:** isso é barrado sempre. Frases como "vai ganhar", "garantido", "causa ganha", "você tem direito" ou certeza ligada a resultado fazem a resposta voltar com a expressão apontada. "Boas chances" só passa no Closer, quando o roteiro manda. Se a IA insistir duas vezes, ela sai da conversa e a equipe assume. Quando aparece muito no seu agente, a instrução está **incentivando** a promessa ("transmita segurança de que o caso será aprovado").
+
+**Onde corrigir:** instrução da etapa. Fale de segurança no **serviço**, nunca no resultado.
+
+**Antes:**
+
+```text
+Diga que o caso dele é ganho e que o escritório garante o benefício.
+```
+
+**Depois:**
+
+```text
+Diga que o escritório cuida do pedido do começo ao fim e que ele só paga se
+o benefício for aprovado.
+```
+
+## 16. A IA oferece ligação, reunião ou videochamada
+
+**Sintoma:** "Posso te ligar?", "Vamos marcar uma videochamada?".
+
+**Por que acontece:** a regra fixa proíbe a IA de oferecer ligação, reunião ou chamada de vídeo, e de marcar dia e hora para retomar. Se isso aparece, a instrução ou uma objeção está mandando oferecer.
+
+**Onde corrigir:** procure "ligar", "ligação", "videochamada" e "reunião" na instrução das etapas e nas respostas das objeções, e tire. Quando o **lead** pede uma ligação ou videochamada, isso vira um aviso para a equipe: ligue os avisos **Pediu uma ligação** e **Pediu videochamada** em **Apps › Ferramentas › Avisos no WhatsApp**.
+
+## 17. O lead pede uma pessoa e a IA continua
+
+**Sintoma:** o lead escreveu "quero falar com um atendente" e a IA respondeu ela mesma.
+
+**Por que acontece:** é de propósito. No **primeiro** pedido, a IA diz com simpatia que consegue ajudar por ali e responde a dúvida. No **segundo** pedido, ela sai da conversa, avisa o lead que vai chamar uma pessoa e deixa uma nota para a equipe. Mensagens prontas de anúncio ("quero falar com um especialista") não contam como pedido.
+
+**Onde corrigir:** se você prefere que a IA saia já no primeiro pedido, fale com a equipe LawChat. Para a equipe ser avisada na hora, ligue **Pediu para falar com uma pessoa** em **Avisos no WhatsApp**.
+
+## 18. A IA saiu da conversa sozinha
+
+**Sintoma:** aparece na central uma nota como "A IA foi barrada duas vezes pelas travas de segurança e saiu da conversa" ou "A IA parou: repetiria ao lead um pedido que ele já respondeu".
+
+**Por que acontece:** é a última proteção. Quando a IA erra, recebe a correção e erra de novo do mesmo jeito, ela não manda a resposta: o lead recebe uma mensagem curta e a equipe assume.
+
+**Onde corrigir:** responda o lead manualmente. Depois, reproduza o caso no Laboratório: o painel **Por dentro deste turno** mostra **Tentativa 1 barrada** e **Tentativa 2 barrada** com o motivo de cada uma. Se o motivo aponta para o seu texto, ajuste a instrução. Se não, reporte à equipe LawChat. Para saber na hora, ligue o aviso **A IA saiu da conversa pelas travas**.
+
+---
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Alucinações e travas" icon="shield" href="/prompt/alucinacoes">
+    O que a LawChat faz para a IA não inventar, e o que fica com você.
+  </Card>
+  <Card title="Testar antes de ligar" icon="flask-conical" href="/prompt/testar-antes-de-ligar">
+    Roteiro de testes no Laboratório.
+  </Card>
+  <Card title="Editar instruções" icon="pen" href="/prompt/editar-instrucoes">
+    Como mexer na instrução de cada etapa.
+  </Card>
+  <Card title="Checklist de lançamento" icon="list-checks" href="/prompt/checklist">
+    Tudo o que conferir antes de ativar para todos.
+  </Card>
+</CardGroup>

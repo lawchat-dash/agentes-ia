@@ -1,0 +1,142 @@
+---
+title: "Ferramentas"
+description: "Recursos extras dos agentes num lugar só: follow-up, avisos no WhatsApp, mídias, roteiros de gravação e resumo de contrato."
+icon: "wrench"
+---
+
+A tela **Ferramentas** junta os recursos que complementam os agentes. Cada cartão abre uma ferramenta. Elas valem para a conta inteira e mostram todos os agentes de uma vez, o que ajuda a ligar, desligar e conferir sem abrir agente por agente.
+
+## Onde fica
+
+**Apps › Ferramentas**. O menu **Apps** só aparece para quem tem o papel **Gestor**.
+
+{/* PRINT: tela Ferramentas com os cinco cartões */}
+
+| Cartão | Para que serve |
+|---|---|
+| **Follow-Up** | Retomar a conversa com o lead que parou de responder, por agente. |
+| **Avisos no WhatsApp** | Receber no seu WhatsApp um aviso quando algo importante acontece com um cliente. |
+| **Biblioteca de Mídia** | Áudios, vídeos e imagens do escritório, prontos para os agentes enviarem. |
+| **Roteiros de gravação** | Escolher os áudios prontos da IA ou gravar os áudios de cada produto com a sua voz. |
+| **Resumo de contrato** | Quando o contrato é assinado, a IA escreve o resumo do caso para a equipe. |
+
+Cada ferramenta tem um botão **Ferramentas** no topo para voltar a esta tela.
+
+---
+
+## Follow-Up
+
+Quando o lead para de responder, o agente retoma a conversa no ritmo da **cadência** (os intervalos entre uma tentativa e outra). Aqui você liga por agente, vê o que foi enviado e acompanha os resultados.
+
+No topo ficam os números: **Agentes**, **Com follow-up ligado**, **Agendados** (próximos envios) e **Pontos de cadência**. Ao lado do título, escolha o período.
+
+A tela tem três abas:
+
+- **Agentes**: um cartão por agente, com o número de WhatsApp, a situação (**Ligado**, **Desligado** ou **Não configurado**), a cadência e os números **agendados**, **enviados** e **responderam**. O interruptor no rodapé liga ou desliga na hora, com a configuração que o agente já tem. **Configurar** abre a aba Follow-up do agente.
+- **Histórico**: cada envio, com a situação (enviado, agendado, enviando, não enviado, falhou). Dá para filtrar pela situação, pelo agente e buscar pelo nome ou número do lead.
+- **Dashboard**: **Enviados**, **Responderam**, **Taxa de resposta**, **Falhas**, **Não enviados** e **Agendados**, com gráficos **Por dia**, **Por tentativa**, **Por que não foi enviado** e **Por agente**.
+
+<Note>Em número oficial do WhatsApp, depois de 24 horas sem o lead escrever, o follow-up só sai com modelo de mensagem aprovado. O cartão do agente avisa quando é o caso.</Note>
+
+Para montar a cadência e os textos, veja [Follow-up do agente](/agentes/follow-up).
+
+---
+
+## Avisos no WhatsApp
+
+Receba um aviso no seu WhatsApp quando algo importante acontecer com um cliente: lead novo, contrato assinado, pedido para falar com uma pessoa e outros.
+
+{/* PRINT: tela Avisos no WhatsApp com a Configuração da conta em 3 passos */}
+
+### Passo a passo
+
+<Steps>
+  <Step title="Número de envio">
+    Em **Número de envio**, clique em **Trocar número** e escolha de qual WhatsApp da conta os avisos saem. Se você não escolher, o sistema usa o primeiro número não oficial.
+  </Step>
+  <Step title="Quem recebe">
+    Em **Quem recebe**, clique em **Editar**. Informe o **Nome** (ex.: "João — Comercial") e o **WhatsApp com DDD** e clique em **Adicionar**. Quem está nesta lista recebe todos os avisos da conta.
+  </Step>
+  <Step title="Ligar os avisos">
+    Em **Ligar os avisos**, clique em **Gerenciar avisos**, marque os que quer receber e clique em **Salvar**. Também dá para ligar e desligar pelo sino de cada cartão.
+  </Step>
+</Steps>
+
+Com os 3 passos feitos, a configuração recolhe e mostra **Configuração concluída**. Para mudar depois, clique em **Ajustar**.
+
+### Os avisos
+
+Os avisos ficam em três grupos: **Etapas do funil** (ex.: Novo lead recebido, Lead qualificado, Contrato assinado), **Pedidos de atenção** (ex.: Pediu para falar com uma pessoa, Pediu videochamada, Lead quente) e **Problemas** (ex.: Contrato não foi gerado, A IA não conseguiu responder). Só aparecem os avisos que o sistema realmente dispara para os seus agentes.
+
+### Editar a mensagem
+
+Em cada cartão, clique em **Editar mensagem**:
+
+- Toque nos botões de dado (Nome do cliente, WhatsApp do cliente, Produto, Etapa do funil, Honorários, Link da conversa e outros) para inserir no texto.
+- Use `*negrito*`, `_itálico_` e `~riscado~` como no WhatsApp. A prévia **Como chega no WhatsApp** mostra o resultado com dados de exemplo.
+- Linha com dado vazio não aparece na mensagem.
+- **Texto padrão** volta ao texto original. **Enviar teste** manda a mensagem com dados de exemplo para quem recebe (salve antes de testar).
+
+<Warning>
+- **Número oficial não serve para enviar avisos.** O WhatsApp oficial só permite mensagens aprovadas pela Meta, então os avisos não saem. Escolha um número não oficial.
+- O número que envia não pode estar na lista de quem recebe.
+- Os avisos saem dos agentes com a função **Avisar a equipe** ligada. Se nenhum agente tem essa função, a tela mostra o alerta "Nenhum agente está avisando a equipe". Ligue em [Funções e automações](/agentes/funcoes-e-automacoes).
+</Warning>
+
+Se aparecer a seção **Antigos**, são avisos de uma versão anterior que ficaram fora da lista atual. Os avisos da lista já cobrem esses acontecimentos: apague os antigos para não receber em dobro.
+
+---
+
+## Biblioteca de Mídia
+
+Os áudios, vídeos e imagens do escritório, com envio de arquivos, pastas, busca e o botão **Copiar referência** para colar no prompt. Veja tudo em [Biblioteca](/apps/biblioteca).
+
+---
+
+## Roteiros de gravação
+
+Escolha, para cada benefício, se o agente manda os áudios prontos da IA ou as gravações com a sua voz. Veja [Roteiros de gravação](/apps/roteiros-de-gravacao).
+
+---
+
+## Resumo de contrato
+
+Quando o contrato é assinado, a IA lê a conversa e escreve o resumo do caso para a equipe. O resumo vai na nota do atendimento, no cartão do CRM e no aviso de contrato assinado. Cada agente já vem com o roteiro do resumo do seu produto.
+
+### A lista de agentes
+
+No topo: **Agentes**, **Com resumo ligado**, **Resumos feitos** e **Roteiros editados**. Cada agente tem um cartão com o roteiro em uso (**sugerido** ou **editado**), os números **assinados**, **resumos** e **último**, e um interruptor para ligar ou desligar na hora. Use a busca e os filtros **Todos**, **Ligados** e **Desligados**.
+
+### Editar o roteiro de um agente
+
+<Steps>
+  <Step title="Abra o agente">
+    No cartão, clique em **Editar roteiro**.
+  </Step>
+  <Step title="Escolha as opções">
+    - **Fazer o resumo do caso**: liga ou desliga o resumo deste agente.
+    - **Levar no aviso de contrato assinado**: o aviso para a equipe espera o resumo ficar pronto e vai junto com ele.
+  </Step>
+  <Step title="Ajuste o roteiro">
+    Em **Roteiro do resumo**, edite o texto à vontade: o que você mudar vale só para este agente. Para usar o roteiro pronto de outro produto, clique em **Biblioteca de roteiros**, escolha e clique em **Usar este roteiro**. Para desfazer, use **Voltar ao sugerido**.
+  </Step>
+  <Step title="Salve">
+    Clique em **Salvar**.
+  </Step>
+</Steps>
+
+Mais embaixo:
+
+- **Consumo do resumo**: **Resumos feitos**, **Média por resumo** (em tokens), **Custo total** e **Últimos 30 dias**. O custo entra em [Créditos da IA](/ajustes/creditos-da-ia) como as outras chamadas da IA.
+- **Últimos resumos**: o texto de cada resumo, com o nome do lead, a versão do contrato e quando foi assinado.
+
+<Info>Se a IA falhar ao escrever o resumo, o contrato assinado segue normal, só sem o resumo.</Info>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Follow-up do agente" href="/agentes/follow-up">Monte a cadência e os textos de cada agente.</Card>
+  <Card title="Funções e automações" href="/agentes/funcoes-e-automacoes">Ligue a função Avisar a equipe.</Card>
+  <Card title="Integrações" href="/ajustes/integracoes">ZapSign e o contrato.</Card>
+  <Card title="Créditos da IA" href="/ajustes/creditos-da-ia">Quanto cada recurso da IA consome.</Card>
+</CardGroup>

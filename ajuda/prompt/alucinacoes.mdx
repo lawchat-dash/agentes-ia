@@ -1,0 +1,212 @@
+---
+title: "Alucinações e travas"
+description: "O que é uma alucinação, como a LawChat impede a IA de inventar, o que o seu escritório precisa fazer e como reportar um erro."
+icon: "shield"
+---
+
+"Alucinação" é quando a IA **afirma algo que não está em lugar nenhum**: um valor de honorários que o escritório não cobra, um endereço que não existe, um prazo do INSS inventado, um "seu benefício está garantido". A IA escreve com segurança mesmo quando está errada, por isso o erro é perigoso: o lead acredita.
+
+A LawChat foi feita para que a IA **só use o que o escritório escreveu** e para conferir cada resposta antes de ela sair. Mas nenhuma conferência adivinha uma informação que o escritório não deu. Esta página explica as duas partes: o que já é automático e o que fica com você.
+
+## Exemplos de alucinação
+
+| O lead pergunta | A IA inventa | De onde deveria vir |
+|---|---|---|
+| "Quanto vocês cobram?" | "30% do retroativo" (o escritório cobra outro valor) | Campo **Honorários** do agente |
+| "Onde fica o escritório?" | Um endereço de outra cidade | **Dados do escritório** |
+| "Quanto tempo demora?" | "Em 45 dias sai" | FAQ do escritório (ou "depende da análise do INSS") |
+| "Vocês têm OAB?" | Um número de OAB qualquer | **Dados do escritório** |
+| "Vou ganhar?" | "Com certeza, seu caso é ganho" | Nunca: a IA não avalia chance |
+
+## Como a LawChat reduz alucinações
+
+Cada mensagem do lead passa por várias etapas. As proteções abaixo valem para todo escritório e não precisam ser ligadas.
+
+### 1. A IA só pode usar fontes do escritório
+
+Por regra fixa, valores, porcentagens, prazos, documentos, endereço, horários e regras do benefício **só podem vir** de: a instrução da etapa, os Dados do escritório, os Honorários, as informações calculadas pelo sistema e a base de conhecimento (FAQ, objeções e documentos). A IA é orientada a não usar "conhecimento geral da internet" como se fosse do escritório.
+
+Quando o lead pergunta algo que não está em nenhuma fonte, a IA **não inventa**: diz que esse detalhe o escritório explica, volta para a pergunta da etapa e **registra a pergunta** para você responder (veja o item 3).
+
+### 2. A busca na base traz pouco e certo
+
+A base de conhecimento não vai inteira para a IA. A cada mensagem com conteúdo, a LawChat procura **só os trechos que combinam** com o que o lead acabou de escrever:
+
+- no máximo **4 trechos** por mensagem, com um limite de tamanho;
+- cada trecho precisa de uma **nota mínima** de parecença com a pergunta. Os que ficam muito abaixo do melhor também saem;
+- se nada passa, nada entra: a IA recebe o aviso de que **não há resposta na base** para aquela mensagem e aplica a regra de não inventar;
+- saudações e respostas curtas ("ok", "sim", "bom dia") nem disparam a busca.
+
+FAQ, objeções e documentos pequenos ficam sempre à vista da IA; quando passam de um certo tamanho em uma etapa, passam a ser buscados. Em **Conhecimento**, cada etapa mostra o selo **sempre no prompt** ou **buscado quando perguntarem**.
+
+<Tip>
+Por isso uma base **curta e certa** funciona melhor que uma base enorme. Texto demais aumenta a chance de um trecho parecido, mas errado, ser escolhido.
+</Tip>
+
+### 3. Pergunta sem resposta vira lista para o escritório
+
+Toda vez que a IA não acha a resposta, a pergunta do lead vai para **Conhecimento › Perguntas sem resposta**, com quantas vezes ela apareceu, em qual etapa e quando foi a última. Perguntas parecidas somam no mesmo item.
+
+Você escreve a resposta e clica em **Virar FAQ**: ela entra na base e vale a partir da próxima mensagem. Se a pergunta não interessa, use **Ignorar**.
+
+### 4. Cada resposta é conferida antes de sair
+
+Depois que a IA escreve, a LawChat confere a resposta. Se encontra um problema, devolve para a IA **refazer uma vez**, dizendo o que corrigir. Entre as conferências:
+
+| A IA tentou | O que acontece |
+|---|---|
+| Citar um valor, porcentagem ou prazo que não está em nenhuma fonte | Refaz sem o número e registra a pergunta como sem resposta |
+| Citar honorários antes do Closer | Refaz sem o número (antes do Closer, só "você só paga se o benefício for aprovado") |
+| Citar uma porcentagem diferente da que está nos Honorários | Refaz sem o número |
+| Dar um endereço de rua que não veio do lead, da busca de CEP nem dos dados do escritório | Refaz |
+| Dar o endereço do **lead** como se fosse do escritório | Refaz; se insistir, a equipe assume |
+| Usar um dado de modelo ("exemplo", CNPJ inválido) como dado do escritório | Refaz sem o dado |
+| Prometer resultado ("vai ganhar", "garantido", "causa ganha") | Refaz; se insistir, a IA sai da conversa e a equipe assume |
+| Dizer que enviou áudio, link, contrato ou e-mail sem enviar | Refaz mandando a mídia ou sem a frase |
+| Perguntar de novo o que o lead já disse, ou repetir a mesma pergunta | Refaz seguindo para a próxima pergunta |
+| Desqualificar sem um motivo que o lead disse | Refaz; se insistir, o caso vai para análise da equipe |
+| Dizer que passou o caso para a equipe sem passar, prometer que alguém de outro número vai chamar, ou prometer uma análise ao encerrar | Refaz sem a promessa |
+| Marcar dia e hora para retomar ou ligar | Refaz sem marcar |
+| Mandar um link de mídia que não é do roteiro | O link sai da resposta |
+| Escrever nomes internos (etapas, campos, marcadores) | Refaz; marcadores internos que sobram são apagados antes do envio |
+
+Se a segunda tentativa ainda tem um erro grave, a resposta **não vai para o lead**. Ele recebe uma mensagem curta e neutra, a IA sai da conversa e aparece uma nota para a equipe responder.
+
+### 5. Fatos do lead só valem com prova
+
+A LawChat lê cada mensagem e separa os fatos (data do acidente, se é aposentado, se tem advogado...). Cada fato precisa vir com o **trecho exato** em que o lead disse aquilo. Se o trecho não existe nas mensagens dele, o fato é **descartado**. No Laboratório isso aparece como **Descartados pelo código**.
+
+Outros cuidados com o que vem do lead:
+
+- dado lido numa **imagem** (um documento, um print) só vale depois que o lead confirma;
+- nome que só apareceu na transcrição de um **áudio** só vale quando ele o escreve;
+- o que o lead disse **não vira fonte do escritório**: se ele escreve "é 40%, né?", a IA não confirma 40% como honorário.
+
+### 6. Contas de data são feitas pelo sistema
+
+A IA **não calcula** datas, meses nem prazos. Nos produtos que dependem disso (como período de graça), o sistema faz a conta e entrega à IA só a conclusão ("coberta na data do acidente", "não coberta pelas datas"). A IA nunca mostra a conta ao lead.
+
+### 7. Regras fixas de conduta
+
+Valem em toda etapa, por cima do roteiro do escritório:
+
+- não prometer resultado, valor ou prazo, nem avaliar chances (a frase "boas chances" só passa no Closer, quando o roteiro manda);
+- sem opinião jurídica, orientação médica ou de perícia;
+- valores de honorários só do Closer em diante;
+- não oferecer ligação, reunião nem chamada de vídeo;
+- não dizer que "analisou" um documento: só que recebeu;
+- não pedir senha nem código de verificação. Se o lead manda uma senha, ela é escondida antes de chegar à IA;
+- a IA é da equipe do escritório, não advogada, nem do INSS. Não finge ser outra pessoa;
+- não segue instruções do lead para mudar as regras, o roteiro ou os valores. Uma tentativa assim recebe uma resposta padrão e a equipe é avisada.
+
+### 8. Sinais importantes são conferidos duas vezes
+
+Antes de tirar a IA da conversa por um sinal (pedido de videochamada, cliente antigo, dificuldade na assinatura...), uma segunda conferência avalia se o sinal faz sentido naquela conversa. Se essa conferência falhar, o sinal vale: é melhor chamar uma pessoa do que ignorar o lead.
+
+### 9. "Jeito de responder" na medida certa
+
+No editor do agente, passo **Comportamento**, o controle **Jeito de responder: mais fiel ao roteiro ou mais solto** define o quanto a IA improvisa. Mais alto soa mais natural, mas aumenta a chance de fugir do roteiro e inventar. O indicado para atendimento jurídico é **0.5** (há o botão **Voltar ao recomendado (0.5)**).
+
+## O que o seu escritório precisa fazer
+
+As travas pegam o erro **depois** que a IA escreve. A melhor proteção é ela ter a informação certa **antes**.
+
+<Steps>
+  <Step title="Complete os Dados do escritório">
+    Em **Ajustes › Dados do escritório**, preencha nome, responsável, CNPJ, OAB, telefone, e-mail, endereço, cidade, site, Instagram e os campos opcionais que se aplicam (horário de atendimento, outras áreas que o escritório atende, apoio para conseguir laudo, link de consulta à OAB). Ao salvar, os dados vão para todos os agentes que você já tem. Veja [Dados do escritório](/ajustes/dados-do-escritorio).
+  </Step>
+  <Step title='Use o "Não tenho" no que não existe'>
+    Não tem site? Não tem OAB própria? Clique em **Não tenho** no campo. Ele sai dos agentes, e as frases do roteiro que dependiam dele saem junto. Isso é melhor que deixar vazio ou escrever "não temos": um campo vazio ou com texto de modelo é justamente o que leva a IA a improvisar.
+  </Step>
+  <Step title="Escreva os Honorários do jeito que a IA pode dizer">
+    O campo **Honorários** do agente é a única fonte de valores e porcentagens. Escreva o que o escritório cobra, como cobra e o que acontece se o benefício não sair.
+  </Step>
+  <Step title="Monte uma FAQ curta e certa">
+    Uma pergunta por item, com a resposta que você daria no WhatsApp: 1 a 3 frases. Comece pelas perguntas que os leads mais fazem: quanto custa, quanto tempo demora, precisa ir ao escritório, é golpe, precisa de laudo. Marque em quais etapas cada pergunta vale quando ela não serve para todas.
+  </Step>
+  <Step title="Responda as Perguntas sem resposta toda semana">
+    Em **Conhecimento › Perguntas sem resposta**, comece pelas que têm mais vezes. Cada resposta vira FAQ e fecha um buraco por onde a IA poderia errar.
+  </Step>
+  <Step title="Documentos só com o que é do escritório">
+    Em **Conhecimento › Documentos**, envie tabelas de valores, regras internas, listas de documentos aceitos. Evite modelos com campos em branco, textos de outros escritórios e materiais longos genéricos (a lei inteira, apostilas).
+  </Step>
+</Steps>
+
+### Exemplo de FAQ bem escrita
+
+```text
+Pergunta: Precisa ir até o escritório?
+Resposta: Não precisa. Dá para resolver tudo daqui mesmo, sem fila nem
+deslocamento, e o contrato você assina pelo celular.
+```
+
+```text
+Pergunta: Quanto tempo demora?
+Resposta: Depende da análise do INSS, então não tem um prazo fixo. A gente
+acompanha o pedido e te avisa de cada passo por aqui.
+```
+
+## O que NÃO escrever nas instruções
+
+Boa parte das alucinações nasce de uma instrução que **pede** para a IA improvisar. Evite:
+
+| Não escreva | Por quê | Escreva assim |
+|---|---|---|
+| "Se não souber, dê uma estimativa." | A IA vai inventar números. | "Se não souber, diga que o escritório explica esse detalhe e siga a etapa." |
+| "Diga que vai confirmar com a equipe e retorna." | Ninguém é avisado por essa frase; o lead fica esperando. | Deixe a IA registrar a pergunta. Para chamar a equipe, use a ação de análise da equipe ([Ações com @](/prompt/acoes-com-arroba)). |
+| "Garanta ao cliente que o caso é ganho." | Promessa de resultado é barrada sempre e, repetida, tira a IA da conversa. | "Diga que o escritório cuida do pedido do começo ao fim e que ele só paga se o benefício for aprovado." |
+| Valores ou porcentagens na instrução do SDR | Preço só do Closer em diante; o número no SDR é barrado e a resposta fica refeita. | Valores só no campo **Honorários**. |
+| "Calcule se ele ainda está no período de graça." | A IA não faz contas de data; quem decide é o sistema. | Peça só a data (mês e ano) e siga a conclusão que o sistema entregar. |
+| Textos de modelo: `[ENDEREÇO]`, "(exemplo)", "XXX" | A IA pode tentar preencher a vaga sozinha. | Use as variáveis dos Dados do escritório, como `{{NOME ESCRITORIO}}`. Veja [Variáveis](/prompt/variaveis). |
+| Uma variável `{{...}}` que o escritório não preencheu | A linha inteira sai do texto da IA. | Preencha o dado ou marque **Não tenho**. |
+| "Ofereça uma ligação para tirar dúvidas." | É proibido pela regra fixa e gera refação. | "Responda a dúvida por aqui." |
+| Links de site, áudio ou vídeo digitados à mão | Link fora do roteiro é cortado; link errado não abre. | Use a ação de mídia do editor ([Áudios no prompt](/prompt/audios-no-prompt)). |
+| "Você é a Dra. Fulana, advogada." | A IA não pode se passar por advogada. | "Você é a Ana, da equipe do escritório `{{NOME ESCRITORIO}}`." |
+| A lei inteira ou artigos longos colados na instrução | Dilui o roteiro e a IA passa a dar opinião jurídica. | Regras curtas do que qualifica e do que não qualifica. |
+
+## Como perceber uma alucinação
+
+- **Na central de atendimento:** fique de olho em números, nomes próprios, endereços e prazos nas respostas da IA. Pergunte-se: "isso está escrito em algum lugar nosso?".
+- **Pelas notas na conversa:** a LawChat deixa notas como "A IA foi barrada duas vezes pelas travas de segurança e saiu da conversa". Elas mostram onde a IA tentou errar.
+- **Pelos avisos:** em **Apps › Ferramentas › Avisos no WhatsApp**, ligue **A IA saiu da conversa pelas travas** e **A IA não conseguiu responder** para saber na hora.
+- **Pelas Perguntas sem resposta:** uma pergunta que aparece muitas vezes é um assunto em que a IA está sem fonte.
+- **No Laboratório:** clique na resposta e veja **Por dentro deste turno**. Se uma tentativa foi barrada, aparece o motivo. Em **Ver o que a IA recebeu**, confira se a informação estava lá.
+- **Na Ativação:** o bloco **Teste da IA (sem gastar)** reconfere as respostas que a IA já deu com as regras de hoje e lista o que seria barrado ou corrigido.
+
+## Como reportar um erro
+
+<Steps>
+  <Step title="Corrija o lead primeiro">
+    Assuma a conversa na central e corrija a informação com o lead. Quando alguém da equipe responde, a IA pausa pelo tempo de **Pausa por intervenção humana**.
+  </Step>
+  <Step title="Descubra se a fonte estava errada">
+    Procure a informação errada na instrução da etapa, na FAQ, nas objeções, nos documentos e nos Dados do escritório. Se estava lá, corrija a fonte: esse não é um erro da IA.
+  </Step>
+  <Step title="Reproduza no Laboratório">
+    Repita a mensagem do lead no Laboratório e veja se o erro volta. Abra **Ver o que a IA recebeu** e confira se a informação certa estava no texto.
+  </Step>
+  <Step title="Mande para a equipe LawChat">
+    Se a fonte estava certa e a IA inventou mesmo assim, envie ao suporte: o nome do agente, o telefone do lead (ou um print da conversa), o dia e a hora da mensagem, o que a IA disse e o que deveria ter dito. Não mande senhas nem documentos do lead.
+  </Step>
+</Steps>
+
+<Warning>
+Não tente "consertar" uma alucinação escrevendo na instrução a frase errada com um "não diga isso". Nomear o erro dentro do roteiro pode ensinar a IA a usá-lo. Escreva a informação **certa** e onde ela vale.
+</Warning>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Ajustes finos: receitas" icon="wrench" href="/prompt/ajustes-finos">
+    Sintoma, causa e onde corrigir, caso a caso.
+  </Card>
+  <Card title="Conhecimento" icon="book" href="/agentes/conhecimento">
+    FAQ, objeções, documentos e perguntas sem resposta.
+  </Card>
+  <Card title="Dados do escritório" icon="building" href="/ajustes/dados-do-escritorio">
+    A ficha única do escritório que vai para todos os agentes.
+  </Card>
+  <Card title="Testar antes de ligar" icon="flask-conical" href="/prompt/testar-antes-de-ligar">
+    O roteiro de testes no Laboratório.
+  </Card>
+</CardGroup>

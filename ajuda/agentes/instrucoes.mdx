@@ -1,0 +1,155 @@
+---
+title: "Instruções"
+description: "O texto que a IA segue em cada etapa do atendimento: onde editar, como a IA usa, e como escrever bem."
+icon: "file-text"
+---
+
+As **instruções** são o roteiro de cada etapa do atendimento: o que a IA pergunta, em que ordem, o que diz, e quando passa o lead para a próxima etapa. Cada etapa (SDR, Closer, Contratos, Assinatura, Desqualificado…) tem a sua instrução. Juntas, elas são o "prompt" do agente.
+
+Todo agente da Biblioteca já vem com as instruções do padrão LawChat. Você só mexe se quiser adaptar ao jeito do seu escritório.
+
+## Onde fica
+
+Existem dois lugares, e cada um é para um público:
+
+| Onde | Quem usa | Caminho |
+|---|---|---|
+| **Editar › Conteúdo › Etapas do atendimento** | O escritório (gestor) | **Apps › Agentes Inteligentes**, no cartão do agente clique em **Editar**, vá ao passo **Conteúdo** e escolha a etapa na lista **Etapas do atendimento**. |
+| Aba **Instruções** da página do agente | Só a equipe LawChat | **Apps › Agentes Inteligentes › (agente) › Instruções**. Esta aba e o atalho **Prompt** do cartão não aparecem para o escritório. |
+
+Os dois mexem no mesmo texto: a instrução de cada etapa do agente.
+
+<Note>
+Se você precisa de um ajuste que não consegue fazer pelo **Editar**, fale com a equipe LawChat. A equipe pode também **travar** a instrução de uma etapa para que ela não seja alterada.
+</Note>
+
+## Como a IA usa a instrução
+
+Entender isso ajuda a escrever melhor:
+
+1. **A IA só lê a instrução da etapa em que o lead está.** Se o lead está no Closer, a IA não vê o texto do SDR. Por isso, cada etapa precisa ter tudo o que ela precisa saber para conduzir aquela parte.
+2. **Junto com a instrução vão outras partes**, sempre na mesma ordem: as regras gerais do escritório, os honorários (só no Closer, Contratos e Assinatura), o conhecimento (perguntas frequentes, objeções, dados do escritório e trechos de documentos), as regras fixas do atendimento e os dados do lead (nome, telefone, contas de datas). Veja [Como o prompt é montado](/prompt/como-o-prompt-e-montado).
+3. **A IA escreve a resposta e diz se o lead passa de etapa.** Ela só pode mandar o lead para os destinos permitidos daquela etapa (veja [Etapas e regras](/agentes/etapas-e-regras)). A passagem acontece quando a instrução manda e a IA usa a transferência (ou escreve a frase exata de transferência).
+4. **O sistema confere antes de enviar.** Promessa de resultado, valor que não está nos honorários, mídia fora do roteiro, duas perguntas juntas: a resposta é barrada e a IA reescreve. Se for barrada duas vezes, a conversa passa para a equipe.
+5. **Campos `{{ }}` viram o valor do escritório** na hora de responder. Linha com campo sem valor sai inteira do texto. Veja [Variáveis](/prompt/variaveis).
+
+<Info>
+As regras de tom (calma, uma pergunta por vez, sem promessas) valem para todas as etapas. Não precisa repetir em cada instrução.
+</Info>
+
+## Passo a passo: editar a instrução de uma etapa (escritório)
+
+<Steps>
+  <Step title="Abra o editor">
+    Em **Apps › Agentes Inteligentes**, no cartão do agente, clique em **Editar**. Vá até o passo **Conteúdo**.
+  </Step>
+  <Step title="Escolha a etapa">
+    Na lista **Etapas do atendimento**, clique na etapa. Ao lado do nome aparece **Padrão** (como veio do catálogo) ou **Personalizado** (já alterado). Use **Anterior** e **Próximo** para andar entre as etapas.
+  </Step>
+  <Step title="Edite o texto">
+    O campo **Instruções desta etapa** aceita formatação (negrito, títulos, listas). Digite **@** para passar o lead para outra etapa, acionar uma ferramenta (buscar CEP, gerar documento) ou inserir uma mídia da Biblioteca. Veja [Ações com arroba](/prompt/acoes-com-arroba).
+
+    Embaixo do texto aparece a **frase para transferência** desta etapa, só para leitura: é a frase que liga uma etapa à outra, e só a equipe LawChat altera.
+  </Step>
+  <Step title="Revise e salve">
+    Avance até **Revisão**. Em **Prompts alterados**, abra cada etapa e compare o **Antes** e o **Depois**. Clique em **Confirmar e salvar**.
+  </Step>
+  <Step title="Teste">
+    Converse com o agente no [Laboratório](/agentes/laboratorio) passando pela etapa que você mudou.
+  </Step>
+</Steps>
+
+<Warning>
+Não apague a transferência (o chip **@** da etapa seguinte) de uma etapa que passa o lead adiante. O sistema não deixa salvar: "Falta a Frase para Transferência no prompt de: ...". Se apagou sem querer, desfaça com Ctrl+Z.
+</Warning>
+
+Para voltar a uma versão anterior de todas as instruções, use a aba **Versões** no topo do editor: **Ver diferenças** compara e **Usar esta versão como rascunho** traz o texto de volta para você conferir e salvar.
+
+## A aba Instruções (equipe LawChat)
+
+Para quem tem acesso, a aba tem duas colunas:
+
+- **Etapas** (à direita): a lista das etapas com o número da ordem. Chips **editada** (instrução personalizada) e **travada**.
+- O editor (à esquerda): o nome da etapa, o tipo (**conversa** ou **encerramento**) e o texto da instrução.
+
+| Botão | O que faz |
+|---|---|
+| **Salvar** | Grava a instrução da etapa (até 12 mil caracteres). |
+| **Voltar ao padrão** | Pede confirmação e descarta a instrução personalizada. A IA volta a usar a instrução padrão do modelo. |
+| **Travar** / **Destravar** | Trava a instrução: o escritório não edita mais. Quem não é da equipe vê "Instrução travada pela equipe LawChat. Para mudar, fale com o suporte." |
+
+Embaixo do texto aparece se a instrução é **personalizada** ou **padrão do modelo**.
+
+## Como escrever uma boa instrução
+
+### O que uma instrução precisa ter
+
+- **Objetivo da etapa** em uma ou duas linhas. "Nesta etapa você confirma se o caso tem direito."
+- **As perguntas, na ordem**, uma por vez.
+- **O que fazer com cada resposta** que muda o caminho: quando segue, quando desqualifica, quando passa para a equipe.
+- **Quando passar adiante**, com a transferência inserida pelo **@**.
+- **Textos exatos do escritório**, quando importa a frase (por exemplo, como apresentar os honorários).
+
+### O que não colocar
+
+- Regras de tom e de segurança (já valem sempre).
+- Valores, porcentagens ou prazos que não estão nos honorários. Serão barrados.
+- Promessas ("você vai ganhar", "é garantido"). Serão barradas.
+- Links digitados à mão. Use **@** para inserir mídia da Biblioteca.
+- Dados do escritório escritos direto no texto (endereço, OAB, telefone). Use os campos `{{ }}` e preencha em **Ajustes › Dados do escritório**, para mudar num lugar só.
+
+### Exemplo: antes e depois
+
+<Tabs>
+  <Tab title="Antes (confuso)">
+```text
+Seja simpática e acolhedora, nunca prometa nada, faça uma pergunta por vez.
+Pergunte tudo sobre o acidente e o trabalho e veja se tem direito, se tiver
+passa pro comercial, se não tiver encerra. Nosso escritório fica na
+Rua das Flores, 100, e cobramos 30%.
+```
+  </Tab>
+  <Tab title="Depois (claro)">
+```text
+OBJETIVO: entender o caso e ver se a pessoa tem direito ao benefício.
+
+PERGUNTAS (uma por vez, nesta ordem):
+1. Como aconteceu o acidente.
+2. Se tinha carteira assinada na época.
+3. Se ficou alguma sequela que limita o trabalho.
+
+DECISÕES:
+- Não tinha carteira assinada nem contribuía: @Desqualificado
+- Respondeu as 3 e tem sequela que limita: @Comercial
+
+Se o lead perguntar o endereço, use {{ENDERECO}}.
+```
+  </Tab>
+</Tabs>
+
+Por que o "depois" funciona melhor:
+
+- Não repete regras de tom, que já valem sempre.
+- As perguntas têm ordem, então a IA não pula nem junta duas.
+- Cada decisão tem um destino claro com **@**, então a passagem acontece no momento certo.
+- O endereço vem de um campo, e o valor dos honorários fica no lugar certo (aba **Honorários** ou campo **Honorários** da Ativação).
+
+<Tip>
+Mudou uma regra de decisão? Teste os dois caminhos no Laboratório: um lead que segue e um que desqualifica. Em **Por dentro deste turno** você vê a etapa de antes e de depois e o motivo da troca.
+</Tip>
+
+## Erros comuns
+
+| Problema | Causa provável | O que fazer |
+|---|---|---|
+| A IA não passa o lead para a próxima etapa | Falta a transferência **@** na decisão, ou a condição está vaga | Escreva a condição de forma objetiva e insira o **@** da etapa seguinte. |
+| A IA repete uma pergunta já respondida | A instrução manda perguntar "sempre" | Escreva "pergunte se ainda não souber". |
+| A resposta sai cortada ou reescrita | A trava barrou um valor ou promessa | Veja o motivo no Laboratório (**Tentativa barrada**) e ajuste o texto. Veja [Alucinações](/prompt/alucinacoes). |
+| Aparece `{{ALGUMA COISA}}` como pendência | Campo sem valor | Preencha no **Preenchimento rápido** ou em **Ajustes › Dados do escritório**. |
+
+## Veja também
+
+- [Editar instruções](/prompt/editar-instrucoes)
+- [Variáveis](/prompt/variaveis)
+- [Ações com arroba](/prompt/acoes-com-arroba)
+- [Alucinações](/prompt/alucinacoes)

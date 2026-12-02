@@ -1,0 +1,64 @@
+---
+title: "Introdução à API"
+description: "O que dá para fazer hoje por API na LawChat e o que vem depois."
+icon: "code"
+---
+
+Esta seção é para quem tem alguém técnico na equipe e quer ligar a LawChat a outro sistema.
+
+## O que existe hoje
+
+Hoje a parte pública da API é a do **link da conversa** (o **Controle da IA**). São três endereços que permitem, a partir de uma conversa da Central de Atendimento:
+
+| Método | Endereço | Para que serve |
+|---|---|---|
+| `GET` | `/api/controle-ia/publico/lead` | Ver se a IA está ligada na conversa e em que etapa está o lead. |
+| `POST` | `/api/controle-ia/publico/desativar` | Desativar a IA na conversa (até alguém religar, ou por 30 minutos, 2 horas ou 24 horas). |
+| `POST` | `/api/controle-ia/publico/reativar` | Religar a IA na conversa. |
+
+Esses endereços são os mesmos que a janelinha **Painel de Controle IA** usa quando a equipe clica no link dentro de uma conversa. Veja como usar pela tela em [Link da conversa](/atendimento/link-da-conversa) e os detalhes técnicos em [API do link da conversa](/api/link-da-conversa).
+
+## Endereço base
+
+Todos os exemplos desta seção usam:
+
+```text
+https://SEU-ENDERECO
+```
+
+Troque `SEU-ENDERECO` pelo endereço do servidor da LawChat informado pela equipe LawChat.
+
+## Como a identificação funciona
+
+Os endereços do link da conversa **não usam login**. O pedido é aceito quando traz:
+
+1. **`id_da_conta`**: o identificador da sua conta na plataforma de atendimento. É com ele que o sistema acha o seu escritório.
+2. **`segredo`**: o segredo do link do seu escritório. Só saber o id da conta não basta: sem o segredo certo, o pedido é recusado.
+3. **Os dados da conversa**: `id_do_atendimento`, `id_do_contato` ou `telefone_do_contato` (pelo menos um). O sistema acha o lead **dentro do seu escritório** por esses dados, nessa ordem: atendimento, contato e, por último, telefone.
+
+<Warning>
+O segredo dá acesso ao controle da IA de todas as conversas do escritório. Trate como uma senha: não publique, não mande para fora da equipe e não coloque em código que roda no navegador de terceiros.
+</Warning>
+
+## Formato
+
+- As respostas vêm em JSON.
+- Nos `POST`, mande o corpo em JSON com o cabeçalho `Content-Type: application/json`.
+- O telefone do lead volta sempre mascarado, por exemplo `(11) *****-7777`.
+- O identificador interno do lead nunca vai na resposta.
+
+## Limites
+
+O sistema aceita até **30 pedidos por minuto por conta** e **60 pedidos por minuto por endereço de internet (IP)**. Passou disso, a resposta é `429`. Veja [Erros e limites](/api/erros-e-limites).
+
+## O que vem depois
+
+<Note>Em breve: uma API com chave própria por escritório, para integrar a LawChat a outros sistemas. Ela ainda não está disponível.</Note>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="API do link da conversa" href="/api/link-da-conversa">Parâmetros, respostas e exemplos.</Card>
+  <Card title="Erros e limites" href="/api/erros-e-limites">Códigos de erro e mensagens.</Card>
+  <Card title="Link da conversa" href="/atendimento/link-da-conversa">Como a equipe usa pela tela.</Card>
+</CardGroup>

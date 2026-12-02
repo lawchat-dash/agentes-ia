@@ -1,0 +1,84 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "LawChat",
+  "description": "Central de ajuda da LawChat: como usar a plataforma, configurar os agentes de IA e ajustar o prompt.",
+  "colors": { "primary": "#00852A", "light": "#00BC33", "dark": "#00852A" },
+  "favicon": "/favicon.svg",
+  "logo": { "light": "/logo/escrita.svg", "dark": "/logo/escrita-escuro.svg", "href": "https://lawchat.com.br" },
+  "fonts": { "family": "Inter" },
+  "icons": { "library": "lucide" },
+  "search": { "prompt": "Buscar na central de ajuda..." },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guia",
+        "groups": [
+          { "group": "Início", "pages": ["index", "como-a-ia-atende", "primeiros-passos", "glossario"] },
+          { "group": "Painel Inicial", "pages": ["painel-inicial"] },
+          { "group": "Atendimento", "pages": ["atendimento/central", "atendimento/ligar-desligar-ia", "atendimento/link-da-conversa"] },
+          { "group": "CRM", "pages": ["crm/contatos", "crm/paineis", "crm/etapas-da-ia"] },
+          { "group": "Relatórios", "pages": ["relatorios/dashboard", "relatorios/rastreamento-de-campanhas"] },
+          {
+            "group": "Agentes Inteligentes",
+            "pages": [
+              "agentes/visao-geral",
+              "agentes/ativar-um-agente",
+              {
+                "group": "Abas do agente",
+                "pages": [
+                  "agentes/ativacao",
+                  "agentes/instrucoes",
+                  "agentes/etapas-e-regras",
+                  "agentes/conhecimento",
+                  "agentes/funcoes-e-automacoes",
+                  "agentes/follow-up",
+                  "agentes/laboratorio",
+                  "agentes/historico"
+                ]
+              }
+            ]
+          },
+          { "group": "Apps", "pages": ["apps/biblioteca", "apps/roteiros-de-gravacao", "apps/ferramentas", "apps/chatbots"] },
+          {
+            "group": "Ajustes",
+            "pages": [
+              "ajustes/usuarios",
+              "ajustes/equipes",
+              "ajustes/modelos-de-mensagens",
+              "ajustes/conta",
+              "ajustes/integracoes",
+              "ajustes/dados-do-escritorio",
+              "ajustes/creditos-da-ia"
+            ]
+          },
+          { "group": "Ajuda", "pages": ["faq"] }
+        ]
+      },
+      {
+        "tab": "Prompt e qualidade",
+        "groups": [
+          {
+            "group": "Como o prompt funciona",
+            "pages": ["prompt/como-o-prompt-e-montado", "prompt/editar-instrucoes", "prompt/variaveis", "prompt/acoes-com-arroba", "prompt/audios-no-prompt"]
+          },
+          {
+            "group": "Ajustar e evitar erros",
+            "pages": ["prompt/ajustes-finos", "prompt/alucinacoes", "prompt/testar-antes-de-ligar", "prompt/checklist"]
+          }
+        ]
+      },
+      {
+        "tab": "API",
+        "groups": [
+          { "group": "API", "pages": ["api/introducao", "api/link-da-conversa", "api/erros-e-limites"] }
+        ]
+      },
+      {
+        "tab": "Novidades",
+        "groups": [{ "group": "Novidades", "pages": ["novidades"] }]
+      }
+    ]
+  },
+  "footer": { "socials": {} }
+}

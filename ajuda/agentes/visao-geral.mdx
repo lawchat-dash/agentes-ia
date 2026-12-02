@@ -1,0 +1,129 @@
+---
+title: "Visão geral dos agentes"
+description: "O que é um agente de IA na LawChat, como ele conduz o lead pelas etapas e onde fica cada parte da configuração."
+icon: "bot"
+---
+
+Um **agente** é a IA que atende os leads do seu escritório no WhatsApp. Ele nasce de um **produto** da Biblioteca (por exemplo, um benefício previdenciário) e ganha os dados do seu escritório: nome, número, honorários, perguntas frequentes, contrato. Ou seja: **agente = seu escritório + um produto do catálogo**, rodando num número de WhatsApp seu.
+
+Cada agente responde em um número só. Se você ativa dois produtos, são dois agentes, cada um no seu número.
+
+## Onde fica
+
+Caminho no menu: **Apps › Agentes Inteligentes**. A tela se chama **Meus agentes** e mostra um cartão para cada agente ativado.
+
+Para ativar um agente novo, use o botão **Novo a partir da Biblioteca** (ou **Apps › Biblioteca**). O passo a passo está em [Ativar um agente](/agentes/ativar-um-agente).
+
+<Note>
+Só quem gerencia a conta (gestor) e a equipe LawChat abrem os agentes. Atendentes não veem esta área.
+</Note>
+
+{/* PRINT: tela Meus agentes com dois cartões de agente, um ativo e um pausado */}
+
+## O cartão do agente
+
+Em **Meus agentes**, cada cartão mostra:
+
+| Parte do cartão | O que é |
+|---|---|
+| Selo de situação | **Ativo**, **Pausado**, **Rascunho**, **Sem número** (voltou da lixeira) ou **Falhou** (a construção não terminou). |
+| Número | O número de WhatsApp em que o agente atende. |
+| Saúde do número | Selo com a última mensagem recebida e o tipo do número (oficial ou não). |
+| **Atualização disponível** | Aparece quando a equipe LawChat atualizou o produto. Leva para o editor, onde você revisa o que mudou. |
+| Aviso de follow-up desligado | Aparece em agente ativo sem follow-up, com o botão para ligar no padrão. |
+| Atalhos **Follow-up**, **Automação** e **Histórico** | **Follow-up** abre a página do agente. **Automação** e **Histórico** abrem uma janela por cima da lista. |
+| **Editar** | Abre o editor do produto, com os mesmos passos da ativação. |
+| **Áudios** | Só em produtos com áudio: ouvir, trocar a voz ou gravar com a sua voz. |
+| Botão de ligar e pausar | Liga ou pausa o agente na hora. |
+| **Arquivar** | O agente para de atender e vai para **Arquivados**, no fim da lista. O número continua com ele. Tem alguns segundos para **Desfazer**. |
+| **Segure para excluir** | Manda para a lixeira por 30 dias e libera o número. Ao restaurar, você escolhe o número de novo. |
+
+## Duas portas para configurar o mesmo agente
+
+O agente tem duas telas de configuração. Vale saber o que fica em cada uma.
+
+<CardGroup cols={2}>
+  <Card title="Editar (o editor do produto)" icon="pencil">
+    Clique no cartão ou em **Editar**. São os mesmos passos da ativação: **Identidade**, **Comportamento**, **Conteúdo** (instruções de cada etapa, perguntas frequentes, objeções, dados do escritório, honorários), **Integrações**, **Follow-up** e **Revisão**. Tem também a aba **Versões**, com o histórico dos prompts.
+  </Card>
+  <Card title="Página do agente (as abas)" icon="layout-list">
+    Abra pelo atalho **Follow-up** do cartão. No menu lateral, embaixo de **Agentes Inteligentes**, aparece o nome do agente com as abas: **Ativação**, **Conhecimento**, **Funções e automações**, **Follow-up**, **Laboratório** e **Histórico**.
+  </Card>
+</CardGroup>
+
+<Warning>
+Algumas coisas aparecem nas duas telas (por exemplo, perguntas frequentes, objeções e dados do escritório). Ao salvar no **Editar**, o que está no editor é gravado de novo no agente. Escolha um lugar para cada coisa e mantenha sempre o mesmo, para uma tela não desfazer o que você mudou na outra.
+</Warning>
+
+## As etapas do atendimento
+
+O agente conduz o lead por etapas, uma depois da outra, e passa de uma para a outra sozinho. Cada etapa tem a sua instrução (o "prompt" daquela parte do atendimento) e move o cartão do lead no seu CRM.
+
+| Etapa | O que faz |
+|---|---|
+| **SDR** (triagem) | Recebe o lead, faz as perguntas iniciais e vê se o caso tem direito. |
+| **Período de Graça** | Só em alguns produtos. Confere a qualidade de segurado. |
+| **Closer** (comercial) | Apresenta o serviço, os honorários, tira dúvidas e responde às objeções. |
+| **Contratos** | Junta os dados do cliente e gera o contrato. |
+| **Assinatura** | Manda o link e acompanha até o cliente assinar. |
+| **Desqualificado** | Encerra com educação quem não tem o direito. |
+| Contrato assinado | Fim do atendimento da IA, depois da assinatura. |
+
+Para onde cada etapa pode mandar o lead:
+
+- **SDR** passa para Período de Graça (quando o produto tem), Closer ou Desqualificado.
+- **Período de Graça** passa para Closer ou Desqualificado.
+- **Closer** passa para Contratos ou Desqualificado.
+- **Contratos** não passa direto para Assinatura: quem leva o lead para lá é a geração do contrato.
+- **Assinatura** termina em Contrato assinado quando o lead assina.
+
+Quem decide a passagem é a própria IA, seguindo a instrução da etapa. O sistema confere se o destino é permitido antes de mover o lead. Veja [Etapas e regras](/agentes/etapas-e-regras) e [Instruções](/agentes/instrucoes).
+
+## As abas do agente
+
+<CardGroup cols={2}>
+  <Card title="Ativação" icon="rocket" href="/agentes/ativacao">
+    Número, comportamento, números de teste e a lista do que falta para ligar. Liga em teste, libera para todos ou pausa.
+  </Card>
+  <Card title="Instruções" icon="file-text" href="/agentes/instrucoes">
+    O texto que a IA segue em cada etapa. A aba é da equipe LawChat; o escritório edita as instruções pelo **Editar**.
+  </Card>
+  <Card title="Etapas e regras" icon="wand-sparkles" href="/agentes/etapas-e-regras">
+    Só em agente montado do zero: os dados que a IA coleta, as etapas e as regras de passagem.
+  </Card>
+  <Card title="Conhecimento" icon="book-open" href="/agentes/conhecimento">
+    Perguntas frequentes, objeções, dados do escritório, documentos e as perguntas que a IA não soube responder.
+  </Card>
+  <Card title="Funções e automações" icon="zap" href="/agentes/funcoes-e-automacoes">
+    O que acontece sozinho a cada passo do lead: CRM, etiquetas, notas, departamento, avisos e contrato.
+  </Card>
+  <Card title="Follow-up" icon="send" href="/agentes/follow-up">
+    Retomar quem parou de responder: tentativas, horário, mensagens e resultados.
+  </Card>
+  <Card title="Laboratório" icon="flask-conical" href="/agentes/laboratorio">
+    Conversar com o agente como se fosse o lead, sem mandar nada no WhatsApp.
+  </Card>
+  <Card title="Histórico" icon="history" href="/agentes/historico">
+    Cada alteração no agente, com quem fez e quando.
+  </Card>
+</CardGroup>
+
+<Info>
+Nem todo mundo vê todas as abas. **Instruções** aparece só para a equipe LawChat. **Etapas e regras** aparece só em agente montado do zero. Os agentes da Biblioteca têm as etapas prontas do produto.
+</Info>
+
+## Planos
+
+O que o plano da conta muda nos agentes, segundo o sistema hoje:
+
+- **Ativar produtos da Biblioteca**: o plano precisa permitir criar agentes. Se não permitir, os produtos aparecem com cadeado.
+- **Plano mínimo do produto**: alguns produtos pedem um plano mínimo. Com plano abaixo, o cartão mostra "Disponível no plano ..." e o botão de ativar pede upgrade.
+- **Roteiro de gravação**: gravar o roteiro com a sua voz depende do plano. Sem ele, aparece "O seu plano não inclui gravar o roteiro".
+- Conta sem plano cadastrado fica com tudo liberado.
+
+## Veja também
+
+- [Ativar um agente](/agentes/ativar-um-agente)
+- [Como a IA atende](/como-a-ia-atende)
+- [Como o prompt é montado](/prompt/como-o-prompt-e-montado)
+- [Biblioteca](/apps/biblioteca)

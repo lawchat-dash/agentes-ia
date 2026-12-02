@@ -1,0 +1,67 @@
+---
+title: "Painéis"
+description: "Os funis do CRM, as colunas e o cartão de cada lead, e o que a IA faz neles."
+icon: "columns-3"
+---
+
+Em **Painéis** ficam os funis do CRM do escritório. Cada painel tem colunas (as fases) e cartões (os leads). Um deles é o painel da IA: é nele que cada lead novo ganha um cartão e anda sozinho de coluna em coluna, do primeiro contato ao contrato assinado.
+
+## Onde fica
+
+Menu **CRM**. Ao abrir o CRM, a tela que aparece é **Painéis**. Para ir aos contatos, use **CRM › Contatos**.
+
+{/* PRINT: painel do CRM da IA com as 6 colunas e alguns cartões */}
+
+## O painel da IA
+
+O painel que a IA usa é o que foi escolhido no passo **Criar o CRM** dos Primeiros passos. A sugestão da LawChat são 6 colunas, nesta ordem:
+
+| # | Coluna | O lead fica aqui quando |
+|---|---|---|
+| 1 | 📞 SDR | chega e a IA faz as perguntas iniciais |
+| 2 | 🛒 Comercial | é qualificado e recebe a proposta |
+| 3 | 📄 Contrato em Elaboração | a IA junta os dados e o contrato é gerado |
+| 4 | ✍️ Aguardando Assinatura | o link de assinatura foi enviado |
+| 5 | ✅ Contrato Assinado | a assinatura é confirmada |
+| 6 | ❌ Desqualificado | não tem direito ou desistiu |
+
+Os nomes podem ser outros: o que vale é qual coluna você marcou para cada momento. Veja [Etapas da IA no CRM](/crm/etapas-da-ia).
+
+## O cartão do lead
+
+- **Nasce sozinho** na coluna SDR quando o lead chega, mesmo antes da primeira resposta da IA. Um lead, um cartão.
+- **A descrição** traz quando o lead entrou e de onde ele veio: campanha, anúncio, conteúdo, fonte, meio, termo e link, quando vierem. Sem anúncio, aparece "Origem: contato direto (sem anúncio ou UTM)".
+- **Muda de coluna sozinho** a cada fase, junto com a etiqueta do contato.
+- **Quando o contrato é assinado**, o resumo do caso feito pela IA é acrescentado à descrição.
+
+<Note>
+  Se o cartão não puder ser criado (por exemplo, o painel foi apagado ou a coluna SDR não existe mais), a equipe recebe uma nota na conversa explicando o motivo.
+</Note>
+
+## Mover o cartão à mão
+
+Você pode arrastar o cartão para outra coluna do painel da IA. Quando faz isso, **o lead muda de fase** e a próxima resposta já vem do agente da nova coluna. Por exemplo: arrastar para **🛒 Comercial** faz a IA seguir com a proposta.
+
+Não muda nada quando:
+
+- o lead já está na fase daquela coluna;
+- o lead já assinou o contrato ou a conversa foi encerrada;
+- a coluna junta mais de uma fase (por exemplo, SDR e Período de Graça na mesma coluna);
+- o cartão foi movido num painel que não é o painel da IA.
+
+<Warning>
+  Não apague nem renomeie as colunas do painel da IA sem refazer o passo **Criar o CRM**. A IA move o cartão pela coluna que foi marcada; se ela sumir, o cartão não tem para onde ir.
+</Warning>
+
+## Outros painéis
+
+O escritório pode ter outros painéis para outros trabalhos da equipe. A IA só mexe no painel escolhido. Nos Relatórios, o filtro **Painel CRM** deixa ver os números de cada painel.
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Etapas da IA no CRM" icon="columns-3" href="/crm/etapas-da-ia">Ligar cada fase a uma coluna.</Card>
+  <Card title="Contatos" icon="contact" href="/crm/contatos">Os contatos e as etiquetas.</Card>
+  <Card title="Como a IA atende" icon="route" href="/como-a-ia-atende">As fases do atendimento.</Card>
+  <Card title="Dashboard" icon="chart-column" href="/relatorios/dashboard">Os números do funil.</Card>
+</CardGroup>

@@ -1,0 +1,91 @@
+---
+title: "Laboratório"
+description: "Converse com o agente como se fosse o lead, veja o que a IA decidiu em cada resposta e teste mudanças sem mandar nada no WhatsApp."
+icon: "flask-conical"
+---
+
+O **Laboratório** é um chat de teste. Você escreve como se fosse o lead e o agente responde usando a **configuração salva**: instruções, conhecimento, honorários, travas. Nada é enviado ao WhatsApp e nada fica nas conversas do escritório.
+
+Além da resposta, o Laboratório mostra **por dentro** de cada turno: em que etapa o lead estava, para onde foi, que dados a IA anotou, se alguma resposta foi barrada pela trava e quanto custou.
+
+## Onde fica
+
+**Apps › Agentes Inteligentes › (agente) › Laboratório**, no menu lateral do agente.
+
+{/* PRINT: Laboratório com o chat à esquerda e os painéis Fatos do lead e Por dentro deste turno à direita */}
+
+## Passo a passo
+
+<Steps>
+  <Step title="Salve o que você mudou">
+    O Laboratório usa a configuração **salva**. Se você editou uma instrução ou o conhecimento, salve antes de testar.
+  </Step>
+  <Step title="Escreva a primeira mensagem do lead">
+    No campo de baixo, escreva como um lead escreveria (ex.: "Oi, sofri um acidente no trabalho"). **Enter** envia; **Shift+Enter** quebra a linha. Ou clique em **Enviar**.
+  </Step>
+  <Step title="Continue a conversa">
+    Responda como o lead responderia. Teste o caminho feliz e os caminhos difíceis: objeções, dúvidas sobre valor, dados que desqualificam.
+  </Step>
+  <Step title="Olhe por dentro">
+    Clique em qualquer resposta da IA para ver o painel **Por dentro deste turno** daquela resposta.
+  </Step>
+  <Step title="Recomece">
+    **Nova conversa** limpa o chat, os fatos e volta para a primeira etapa.
+  </Step>
+</Steps>
+
+## O que aparece na tela
+
+### Converse como se fosse o lead
+
+O chat. No topo do painel:
+
+- **US$ 0,0000**: quanto a conversa de teste já custou em IA.
+- O chip com a **etapa atual** do lead.
+- **Nova conversa**.
+
+No chat aparecem também notas automáticas, como "Lead desqualificado: ..." (quando o lead foi encerrado e por quê) ou "A IA falhou (...)". Mídias aparecem como `[mídia: nome]`.
+
+### Fatos do lead
+
+O que a IA anotou sobre o lead até agora (nome, se tinha carteira assinada, datas…), com o valor de cada um. Se não houver nenhum, aparece "Nenhum fato ainda."
+
+### Por dentro deste turno
+
+| Item | O que mostra |
+|---|---|
+| **Etapa** | A etapa antes → a etapa depois, com o motivo. |
+| **Fatos novos** | O que a IA anotou nesta mensagem e o trecho do lead que comprova. |
+| **Descartados pelo código** | Dados que a IA tentou anotar, mas o sistema descartou (por exemplo, sem trecho do lead que comprove). |
+| Decisões | As funções que rodaram (CRM, contrato, transferência…) e o resultado. |
+| **Próxima pergunta** | O próximo dado que falta perguntar. |
+| **Tentativa N barrada** | A resposta foi barrada pela trava, com a orientação que a IA recebeu para reescrever. |
+| **tentativa N aprovada nas travas** | A resposta passou pelas conferências. |
+| Tabela de chamadas | Cada chamada de IA do turno: o modelo, tokens de entrada e saída, tempo e custo. |
+| **Ver o que a IA recebeu** | O texto completo que a IA recebeu nesta etapa (instrução, regras, conhecimento e dados). **Esconder** fecha. |
+
+<Tip>
+**Ver o que a IA recebeu** é o melhor jeito de entender por que a IA respondeu de um jeito. Se uma informação não está ali, a IA não sabia dela. Veja [Como o prompt é montado](/prompt/como-o-prompt-e-montado).
+</Tip>
+
+## Cuidados
+
+<Warning>
+O Laboratório usa a IA de verdade, então **consome créditos** da conta, como uma conversa real. Se a conta estiver sem saldo no pré-pago, o teste é bloqueado. Veja [Créditos da IA](/ajustes/creditos-da-ia).
+</Warning>
+
+- A conversa de teste fica só na memória por algumas horas e não aparece nas conversas do escritório.
+- Os números de teste da aba **Ativação** não têm a ver com o Laboratório: aqui ninguém recebe mensagem.
+- O Laboratório não move cartão no CRM nem gera contrato de verdade.
+- Depois do Laboratório, faça também um teste pelo WhatsApp, com o agente **em teste** e o seu número na lista de teste. Só assim você vê o tempo de resposta, a divisão das mensagens e os áudios chegando de verdade.
+
+## Teste da IA sem gastar
+
+Se você quer só conferir se falta algo (campos `{{ }}` sem valor, áudios sem gravação, links de mídia que não abrem), use o **Teste da IA (sem gastar)** no último passo da aba [Ativação](/agentes/ativacao). Ele não chama a IA.
+
+## Veja também
+
+- [Testar antes de ligar](/prompt/testar-antes-de-ligar)
+- [Alucinações](/prompt/alucinacoes)
+- [Instruções](/agentes/instrucoes)
+- [Ativação](/agentes/ativacao)

@@ -1,0 +1,73 @@
+---
+title: "Histórico"
+description: "Veja cada alteração feita no agente, com quem fez e quando."
+icon: "history"
+---
+
+A aba **Histórico** lista as alterações feitas no agente e nas etapas dele, da mais recente para a mais antiga. Serve para responder "quem mudou isso?" e "quando o agente começou a responder diferente?".
+
+## Onde fica
+
+- **Apps › Agentes Inteligentes › (agente) › Histórico**, no menu lateral do agente.
+- Ou no atalho **Histórico** do cartão do agente, em **Meus agentes**. Ele abre a mesma lista numa janela, sem sair da lista de agentes.
+
+{/* PRINT: aba Histórico com a tabela Quando, Quem, O quê */}
+
+## O que aparece
+
+Uma tabela com três colunas:
+
+| Coluna | O que mostra |
+|---|---|
+| **Quando** | A hora (se foi hoje) ou o dia e a hora. |
+| **Quem** | O nome de quem fez a alteração. Quando foi o próprio sistema, aparece **sistema**. |
+| **O quê** | Um resumo da alteração. |
+
+Exemplos de linhas que você pode ver:
+
+- "Agente Sofia alterado": mudanças feitas na página do agente (nome, número, honorários, números de teste, modelo, funções, conhecimento…).
+- "Agente Sofia: ativo em teste", "Agente Sofia: pausado": quando o agente foi ligado, liberado ou pausado.
+- "Ativação de Sofia: ...": o que a preparação da ativação arrumou.
+- "Instrução da etapa ... de Sofia personalizada" ou "... voltou ao padrão".
+- "Automações de Sofia (N regras)".
+- "Follow-up de Sofia ligado: ..." ou "desligado".
+- "Pergunta sem resposta virou FAQ: ...".
+- "Campos, etapas e regras de Sofia alterados" (só em agente montado do zero).
+
+Sem nada registrado, aparece "Nenhuma alteração registrada."
+
+<Note>
+Os salvamentos feitos pelo **Editar** (o editor do produto) e o envio ou a retirada de documentos não aparecem nesta lista. Para o que mudou nos textos pelo **Editar**, use a aba **Versões**.
+</Note>
+
+## Passo a passo: descobrir o que mudou
+
+<Steps>
+  <Step title="Ache o momento">
+    Olhe a coluna **Quando** perto do dia em que o agente começou a se comportar diferente.
+  </Step>
+  <Step title="Veja quem e o quê">
+    A coluna **Quem** diz quem mexeu, e **O quê** resume a mudança.
+  </Step>
+  <Step title="Compare os textos, se foi no prompt">
+    Se a mudança foi nas instruções, abra **Editar** no cartão do agente e vá na aba **Versões**. Lá você vê a linha do tempo das versões, **Ver diferenças** mostra o que mudou e **Usar esta versão como rascunho** traz uma versão antiga de volta para você conferir e salvar.
+  </Step>
+</Steps>
+
+## Histórico do agente e Versões: a diferença
+
+| | Histórico (esta aba) | Versões (no Editar) |
+|---|---|---|
+| O que guarda | Um resumo de cada alteração no agente | O texto completo dos prompts a cada vez que você salva o editor |
+| Mostra quem fez | Sim | Sim, na linha do tempo |
+| Permite voltar atrás | Não | Sim, com **Usar esta versão como rascunho** |
+
+<Note>
+O histórico é só para consulta: não dá para desfazer uma alteração por aqui.
+</Note>
+
+## Veja também
+
+- [Instruções](/agentes/instrucoes)
+- [Ativar um agente](/agentes/ativar-um-agente)
+- [Usuários](/ajustes/usuarios)

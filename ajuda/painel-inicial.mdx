@@ -1,0 +1,122 @@
+---
+title: "Painel Inicial"
+description: "O que cada cartão e cada número do Painel Inicial quer dizer, antes e depois de a IA estar no ar."
+icon: "house"
+---
+
+O **Painel Inicial** é a primeira tela que você vê ao entrar. Ele muda conforme o momento do escritório: enquanto a IA ainda não está no ar, ele é um guia para terminar a configuração; depois, vira o resumo do dia e do mês.
+
+## Onde fica
+
+Menu **Painel Inicial** (o primeiro item do menu).
+
+## Os três jeitos da tela
+
+| Momento | O que você vê |
+|---|---|
+| **Nenhum agente no ar** (gestor) | A tela de boas-vindas, com os Primeiros passos. Os números ainda não aparecem. |
+| **Agente no ar, mas faltam passos** (gestor) | Só o tutorial **Deixe a sua IA pronta em N passos**, até você terminar ou clicar em **Esconder tutorial**. |
+| **Tudo pronto** (ou tutorial escondido) | O painel completo, com os números, gráficos e o funil. |
+
+<Note>
+  Os Primeiros passos, o saldo e os gráficos de relatório aparecem só para quem é **gestor**. O atendente vê o painel com os números de atendimento.
+</Note>
+
+## Antes da configuração: a tela de boas-vindas
+
+{/* PRINT: tela de boas-vindas com a faixa escura, o anel de progresso e a lista dos passos */}
+
+Enquanto nenhum agente estiver no ar, quem é gestor vê:
+
+- **Faixa de boas-vindas:** "Vamos colocar a sua IA para atender. Faltam N passos.", com a estimativa de minutos que faltam e o anel com quantos passos já estão prontos.
+- **Assistir as boas-vindas:** abre o vídeo de boas-vindas (quando a equipe LawChat já publicou).
+- **Próximo passo:** leva direto ao passo da vez.
+- **Primeiros passos:** a lista dos passos, de cima para baixo. Clique num passo para ver o **Como fazer**, o **Ao concluir** e o vídeo tutorial. Veja [Primeiros passos](/primeiros-passos).
+- **Do contrato à IA atendendo:** a linha do tempo Contratou, Recebeu o login, Ativou o agente e IA atendendo.
+- **Travou em algum passo?:** o botão **Falar com o suporte** explica como chamar a equipe LawChat.
+- **O seu dia vai aparecer aqui:** um aviso de que os números (Conversas hoje, Leads qualificados, Contratos no mês, Resposta média) se enchem sozinhos depois que um agente estiver no ar.
+
+## Depois da configuração: o painel completo
+
+{/* PRINT: Painel Inicial completo, com a saudação, os indicadores em bloco e os gráficos */}
+
+### Saudação e números de hoje
+
+No topo aparece a data, a situação da IA (**IA atendendo · N agentes no ar** ou **IA parada · nenhum agente no ar**) e uma frase sobre o dia. Logo abaixo, quatro números de hoje:
+
+| Número | O que mostra |
+|---|---|
+| **conversas hoje** | Quantas pessoas a IA atendeu hoje. |
+| **leads qualificados** | Quantos leads de hoje passaram da triagem. |
+| **contratos assinados** | Contratos assinados hoje. |
+| **resposta média** | Tempo médio até a primeira resposta. |
+
+O botão **Novo a partir da Biblioteca** abre a Biblioteca para ativar outro produto.
+
+### Avisos
+
+Faixas coloridas no topo, as mais graves primeiro. Aparecem dois de cada vez; os outros ficam em **Ver mais N avisos**. Os avisos de atenção podem ser dispensados; os críticos ficam até o problema ser resolvido.
+
+| Aviso | O que fazer |
+|---|---|
+| **A conta ainda não está habilitada para a IA** | Fale com a equipe LawChat. |
+| **O recebimento de mensagens caiu** | Em Integrações, clique em **Religar o recebimento**. |
+| **Falta ligar o recebimento de mensagens** | Em Integrações, clique em **Ligar o recebimento**. |
+| **Nenhum agente ativo** | Em Meus agentes, ligue o agente. |
+| **Follow-up desligado** | Clique em **Ligar com o padrão** (ou abra o produto). |
+| **ZapSign sem o aviso de contrato assinado** | Clique em **Conectar aviso**. Sem ele, o lead não avança sozinho quando assina. |
+| **Não foi possível checar as integrações agora** | Clique em **Tentar de novo** em alguns instantes. |
+
+### Indicadores em bloco
+
+| Cartão | O que mostra |
+|---|---|
+| **Mensagens (30d)** | Mensagens trocadas nos últimos 30 dias, com a variação em relação ao período anterior. |
+| **Tokens (30d)** | Quanto texto a IA processou no período (é o que consome créditos). |
+| **Agentes ativos** | Quantos agentes estão ligados, do total que você tem. |
+| **Follow-up** | Follow-ups pendentes e a taxa de resposta (quantos responderam dos que receberam). |
+| **Produtos ativos** | Produtos ligados, do total. Clique para abrir Meus agentes. |
+
+### Gráficos dos últimos 30 dias (gestor)
+
+- **Leads**, **Contratos assinados** e **Custo da IA**, cada um com a curva por dia e a variação.
+- **Quando seus leads chegam:** mapa de dia da semana por hora, no horário de Brasília.
+- **Conversão:** o anel Leads → contrato, comparado ao período anterior.
+
+### Conversas, consumo e saldo
+
+- **Conversas — últimos 30 dias:** a curva de conversas por dia.
+- **Consumo — tokens/dia:** o gasto da IA em cada dia.
+- **Saldo da IA:** saldo, bônus do mês e gasto do mês, em reais, e a situação (por exemplo, "IA respondendo normalmente" ou "IA pausada: o saldo acabou").
+- **Conversas por status:** quantas estão **Em atendimento** (a IA está conversando), **Pausadas** (a equipe assumiu ou a IA foi pausada) e **Encerradas**. Embaixo: Evolução, Resposta média, Conversas/dia e Finalização.
+
+### Atividades recentes
+
+A lista do que acabou de acontecer: nova conversa, conversa em andamento, IA pausada (com o motivo), conversa finalizada e contrato assinado. O botão de atualizar busca de novo.
+
+### Desempenho dos Agentes e mapa
+
+- **Desempenho dos Agentes:** cada agente com o número de conversas, contratos assinados e se está ativo, em teste ou pausado.
+- **Leads por Estado / Contratos por Estado:** mapa do Brasil pelo DDD do telefone.
+
+### Funil
+
+No fim da tela, o **Funil** mostra quantos leads chegaram a cada fase em 7, 30 ou 90 dias, com a porcentagem que passou de uma fase para a outra. Embaixo: leads novos, contratos assinados, desqualificados, casos em análise da equipe e conversas com a IA pausada. Se o escritório tem mais de um agente, escolha qual ver. Quando há origem registrada, aparece também a tabela **Origem** com leads, assinados e conversão.
+
+<Tip>
+  Os números de relatório mais completos (filtros por período, campanha, painel e etapa) ficam em [Relatórios › Dashboard](/relatorios/dashboard).
+</Tip>
+
+## Atalhos úteis
+
+- **Ctrl K** abre a busca de telas.
+- **Ctrl B** recolhe o menu lateral.
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Primeiros passos" icon="rocket" href="/primeiros-passos">Os passos da configuração.</Card>
+  <Card title="Dashboard" icon="chart-column" href="/relatorios/dashboard">O relatório completo do funil.</Card>
+  <Card title="Créditos da IA" icon="wallet" href="/ajustes/creditos-da-ia">Saldo, recargas e consumo.</Card>
+  <Card title="Ligar e desligar a IA" icon="power" href="/atendimento/ligar-desligar-ia">Pausas e desativações.</Card>
+</CardGroup>

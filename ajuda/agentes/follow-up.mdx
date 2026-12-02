@@ -1,0 +1,139 @@
+---
+title: "Follow-up"
+description: "Como o agente retoma quem parou de responder: tentativas, horário, mensagens, regras para não insistir e resultados."
+icon: "send"
+---
+
+Muitos leads param de responder no meio da conversa e esfriam. O **follow-up** manda um lembrete curto, escrito pela IA no tom do agente, quando o lead fica um tempo sem responder. Ele para sozinho quando o lead responde ou quando alguém da equipe assume.
+
+Ao ativar um produto, o follow-up já vem **ligado**, com a cadência padrão.
+
+## Onde fica
+
+- **Apps › Agentes Inteligentes › (agente) › Follow-up**. É o atalho **Follow-up** do cartão do agente.
+- O passo **Follow-up** da aba [Ativação](/agentes/ativacao) mostra um resumo e liga ou desliga na hora.
+- No editor do produto (**Editar › Follow-up**), o botão **Configurar follow-up** abre esta mesma tela numa janela.
+- A visão de todos os agentes juntos fica em **Apps › Ferramentas › Follow-up**.
+
+{/* PRINT: aba Follow-up com o topo (ligado, resumo e números) e a aba Cadência aberta */}
+
+## O topo da tela
+
+- O título **Follow-up** com a situação (ligado ou desligado) e, se for o caso, **Agente pausado** ou **Em teste**.
+- Uma frase com o resumo: quantas tentativas, em que tempos, em que horário e dias.
+- A chave **Ligar o follow-up** / **Desligar o follow-up**. Ela **salva na hora**.
+- **Ver como o lead recebe**: abre a aba Mensagens com a prévia.
+- Os números: **agendados** (e quando sai o próximo), **enviados em 30 dias**, **taxa de resposta** e **tentativas na cadência**.
+
+Se o agente ainda não tem follow-up, a cadência padrão já aparece pronta: ajuste se quiser e ligue.
+
+<Note>
+Com exceção da chave do topo, as mudanças só valem depois de clicar em **Salvar follow-up** (na barra "Alterações não salvas", que aparece embaixo). Valem a partir da próxima resposta da IA para cada lead.
+</Note>
+
+## Aba Cadência
+
+### Sequência de tentativas
+
+Cada tentativa tem um tempo: "Sem resposta por" N **min**, **horas** ou **dias**.
+
+<Info>
+Cada tempo conta a partir da **última mensagem da IA**, não soma com o anterior. Ex.: tentativas em 1 hora e 24 horas = a segunda sai 24 horas depois da última mensagem da IA, não 25. Se o lead responder, a sequência para e recomeça depois da próxima resposta da IA.
+</Info>
+
+- **Adicionar tentativa**: até 12. Cada uma entre 10 minutos e 90 dias, sem repetir o mesmo tempo.
+- Lixeira: tira a tentativa (precisa sobrar pelo menos uma).
+- **Cadência padrão**: volta aos tempos padrão.
+- **Modelos prontos**: **Padrão LawChat**, **Mais rápida** (30 min, 4 h, 24 h, 3 dias), **Mais leve** (24 h, 3 dias, 7 dias) e **Insistente** (1 h, 6 h, 24 h, 3 dias, 7 dias).
+
+O quadro de resumo mostra a **Primeira mensagem**, a **Última mensagem**, a **Duração total** e o **Canal**. Em cada tentativa, etiquetas mostram o que acontece nela: **IA escreve**, **só para quem já respondeu**, **oferece parar**, **avisa a equipe**.
+
+A cadência padrão, quando o produto não define outra, é 1 hora, 24 horas, 3 dias e 7 dias.
+
+### Regras para não insistir demais
+
+| Regra | O que faz |
+|---|---|
+| **Quem nunca respondeu recebe no máximo** | Limita as tentativas para quem nunca falou nada com a IA. **Todas** desliga o limite. |
+| **Avisar a equipe quando o lead parar** | Depois de quantas tentativas sem resposta a equipe recebe um aviso. 24 h depois, vira tarefa da equipe. **Não avisar** desliga. |
+| **Oferecer parar na penúltima tentativa** | A IA oferece parar ("Se preferir que eu não mande mais mensagens, é só me avisar."). Recomendado pela OAB e pela Meta. |
+
+### No calendário
+
+Uma prévia do que acontece se o lead parar de responder num dia e hora de exemplo (**Qui 14:00**, **Sex 19:30** ou **Sáb 18:00**). Mostra quando cada tentativa sai, quais são adiadas por cair fora do horário, quando a equipe é avisada e quando a IA encerra.
+
+O quadro **Não envia quando** lembra os casos em que nada sai:
+
+- o lead responde (a sequência recomeça);
+- alguém da equipe assume a conversa;
+- a IA está desligada nessa conversa;
+- o lead foi encerrado ou já assinou;
+- o lead pediu para parar.
+
+### Horário permitido
+
+- Início e fim, em horário de Brasília, e os dias da semana. Fora do horário, a tentativa espera a próxima abertura.
+- **Intervalo mínimo entre mensagens ao mesmo lead**: de 5 a 1440 minutos.
+
+### Etapas do CRM em que vale
+
+Marque em quais etapas o follow-up age (cada uma mostra **recebe follow-up** ou **sem follow-up**). Precisa ficar pelo menos uma. Encerramento e contrato assinado nunca recebem follow-up.
+
+### Desistir do lead
+
+Ligado, a IA encerra a conversa um tempo depois da última tentativa sem resposta (**Esperar** N horas, no mínimo 1) e dispara a automação "O lead não respondeu a nenhum follow-up". Você pode escrever uma **Nota para a equipe**. Desligado, depois da última tentativa a conversa fica como está.
+
+### Modelo aprovado do número oficial
+
+Só para número da API oficial do WhatsApp. Depois de 24 h sem o lead escrever, o WhatsApp só aceita mensagem de modelo aprovado. Escolha o modelo aqui. Sem ele, não dá para ligar o follow-up nesse número, e as tentativas depois de 24 h não saem.
+
+## Aba Mensagens
+
+Aqui você muda **o que** a IA escreve. À esquerda, a lista **Prompt do follow-up**:
+
+- **Geral › Como retomar**: a instrução que vale para todas as tentativas. Mostra **Padrão LawChat** ou **Personalizado**.
+- **Por etapa**: uma instrução extra para cada etapa, que entra junto do prompt geral só quando o lead parou naquela etapa. Ex.: lembrar que os honorários só são pagos no final. Vazio = só o prompt geral.
+
+No editor:
+
+- **Restaurar padrão** volta ao texto padrão (vale depois de salvar). **Limpar** tira a instrução extra da etapa.
+- Digite **@** para inserir uma variável, ou use a lista **Variáveis** ao lado. Na hora de enviar, o sistema troca pelo valor. Linha com variável sem valor sai inteira.
+- O follow-up só conversa: sem link, mídia ou transferência.
+
+**Como o lead recebe**: escolha a tentativa e clique em **Gerar exemplo** para ver a mensagem que o agente escreveria. Usa o texto que está na tela, mesmo sem salvar.
+
+<Warning>
+**Gerar exemplo** usa uma conversa de teste e gasta uma chamada de IA (consome créditos).
+</Warning>
+
+Embaixo:
+
+- **Modelo de IA do follow-up**: **Padrão recomendado (GPT-4.1 mini)** ou outro modelo.
+- **O agente decide antes de enviar**: a IA lê a conversa antes de cada tentativa. Adia se o lead pediu para falar depois, e não envia se não fizer sentido.
+
+<Info>
+Quem escreve é o agente da etapa em que o lead está, com a voz dele. Sempre valem: sem link, sem prometer resultado, prazo ou valor.
+</Info>
+
+## Aba Resultados
+
+- Período de **7 dias**, **30 dias** ou **90 dias**, com os números do follow-up deste agente no período.
+- **Próximos agendados**: o lead, a tentativa e quando sai ("agora" quando está enviando).
+- **Últimos enviados**: o que saiu. **Ver mais, com filtros** abre a lista completa, com filtro por situação e busca do lead. Clique numa linha para ver a mensagem.
+
+## Aba Histórico
+
+Cada follow-up deste agente no período escolhido (7, 30 ou 90 dias), com filtro por situação. Clique numa linha para ver a mensagem.
+
+## Cuidados
+
+- Desligar o follow-up para na hora: nenhum lead parado recebe retomada. A cadência fica guardada.
+- Ao salvar uma cadência nova, os agendados passam para a cadência nova (a mensagem de confirmação diz quantos foram reprogramados ou cancelados).
+- Cadência muito insistente incomoda o lead e pode prejudicar o número. Use as **Regras para não insistir demais**.
+
+## Veja também
+
+- [Ativação](/agentes/ativacao)
+- [Funções e automações](/agentes/funcoes-e-automacoes)
+- [Ferramentas](/apps/ferramentas)
+- [Variáveis](/prompt/variaveis)

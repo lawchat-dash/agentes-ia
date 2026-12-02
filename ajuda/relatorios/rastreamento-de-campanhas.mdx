@@ -1,0 +1,121 @@
+---
+title: "Rastreamento de campanhas"
+description: "Quais campanhas e anúncios trazem leads que assinam, e quais precisam de atenção."
+icon: "megaphone"
+---
+
+O **Rastreamento de campanhas** mostra o resultado de cada campanha e de cada anúncio: quantos leads trouxe, quantos foram qualificados, quantos assinaram, quanto tempo levaram e quanto custou a IA para atender. Serve para decidir onde investir e o que pausar.
+
+## Onde fica
+
+Menu **Relatórios › Rastreamento de campanhas**. A página se chama **Análise de Campanhas**. Só quem é **gestor** vê o menu Relatórios.
+
+{/* PRINT: Relatórios › Rastreamento de campanhas com os cartões do topo e o funil por campanha */}
+
+## De onde vêm os dados
+
+A LawChat guarda de onde cada lead veio no **primeiro contato**:
+
+- **Anúncio de clique para WhatsApp:** o link do anúncio, o título, o identificador do anúncio e, quando vierem, a campanha e os demais dados.
+- **Link com UTM:** fonte, meio, campanha, conteúdo e termo.
+
+Esta página conta só os **leads com dados de anúncio ou UTM**. Quem escreveu direto, sem anúncio, não entra aqui (mas entra no [Dashboard](/relatorios/dashboard)). Lead sem nome de campanha aparece como **(sem campanha)**.
+
+<Warning>
+  Se o mesmo lead voltar depois por outro anúncio, vale o primeiro. E o custo mostrado é o **custo da IA**, não o gasto com anúncios.
+</Warning>
+
+<Tip>
+  Em anúncios de clique para WhatsApp, nem sempre o nome da campanha vem junto. Para ver as campanhas com nome nos relatórios, combine com quem sobe os anúncios de preencher a campanha (UTM de campanha) nos links.
+</Tip>
+
+## Filtros
+
+- **Campanha** (no topo, à direita): mostra só uma campanha.
+- **Período:** **Hoje**, **Ontem**, **7 dias**, **30 dias**, **Este mês** e, em **Mais**, outros períodos e o intervalo personalizado.
+- **Agente:** só os leads de um agente.
+- **Origem:** Instagram, Facebook / Meta, Google, YouTube e outras.
+
+## O que aparece na página
+
+### Cartões do topo
+
+| Cartão | O que mostra |
+|---|---|
+| **Total de Leads** | Leads com dados UTM ou de anúncio no período. |
+| **Qualificados** | Leads que passaram da triagem, com a porcentagem. |
+| **Contratos Assinados** | Leads que assinaram, com a porcentagem. |
+| **Desqualificados** | Leads que não tinham direito, com a porcentagem. |
+
+### Funil de Conversão por Campanha
+
+A jornada dos leads de anúncio ou UTM, etapa por etapa. Passe o mouse para ver as campanhas. Quando o lead tem cartão no CRM, a coluna do cartão também conta para saber até onde ele chegou.
+
+### Ranking de Anúncios
+
+Os anúncios que mais trouxeram leads, ou que mais trouxeram contratos (troque entre **Leads** e **Contrato Assinado**). Clique num anúncio para ver o detalhe: a série por dia, as etapas e os leads dele. **Todos os Anúncios da Campanha** abre a lista completa.
+
+### Comparação de Campanhas
+
+Clique em 2 ou 3 campanhas para comparar lado a lado: **Total de Leads**, **Taxa Qualificação**, **Taxa Conversão**, **Contratos**, **Tempo Médio** (em dias) e **Custo da IA**. O melhor valor de cada linha fica em destaque.
+
+### Campanhas
+
+A tabela com todas as campanhas do período:
+
+| Coluna | O que mostra |
+|---|---|
+| **Leads** | Leads da campanha. |
+| **Closer** | Quantos chegaram à proposta. |
+| **Contratos** | Quantos chegaram ao contrato. |
+| **Assinados** | Quantos assinaram. |
+| **Desqualif.** | Quantos foram desqualificados. |
+| **Conversão** | Assinados ÷ leads. |
+| **Até assinar** | Tempo médio da entrada à assinatura. |
+| **Custo da IA** | Quanto a IA custou para atender os leads da campanha. |
+
+Clique numa campanha para filtrar a página por ela.
+
+### Campanhas que Precisam de Atenção
+
+A LawChat avisa sozinha quando uma campanha vai mal:
+
+| Alerta | Quando aparece |
+|---|---|
+| **Muitos leads e nenhum contrato** | Mais de 5 leads no período e nenhum contrato assinado. |
+| **Muitos desqualificados** | Mais de 3 leads e mais da metade saiu desqualificada. |
+| **Conversão muito baixa** | Mais de 5 leads e menos de 5% assinaram. |
+
+Aparecem os 5 primeiros; **Ver mais** abre a lista completa.
+
+### Tempo, plataformas e horários
+
+- **Tempo Médio de Conversão:** quanto tempo os leads de campanha levam para assinar.
+- **Distribuição por Plataforma:** leads por Instagram, Facebook / Meta, Google e outras.
+- **Horários:** chegada dos leads de campanha e assinaturas por dia e hora, no horário de Brasília.
+- **Leads de Campanhas por Dia:** a curva de leads de campanha no período.
+
+### A/B Test Automático
+
+Dentro de cada campanha com dois ou mais anúncios (com pelo menos 3 leads cada), a LawChat compara os anúncios e dá uma recomendação. Por exemplo:
+
+- "Pause (anúncio): (N) leads e nenhum contrato."
+- "(anúncio A) converte 2,5x mais que (anúncio B)."
+- "Revise o público de (anúncio): mais da metade sai desqualificada."
+- "Desempenho parecido entre os anúncios."
+
+<Note>
+  O A/B Test Automático não usa teste estatístico. Leia como um sinal, não como prova, principalmente com poucos leads.
+</Note>
+
+## Exportar
+
+No fim da página: **CSV das campanhas** e **CSV dos anúncios**.
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Dashboard" icon="chart-column" href="/relatorios/dashboard">O funil completo, com e sem anúncio.</Card>
+  <Card title="Painéis" icon="columns-3" href="/crm/paineis">A origem aparece também no cartão do lead.</Card>
+  <Card title="Contatos" icon="contact" href="/crm/contatos">Etiqueta pelo benefício do anúncio.</Card>
+</CardGroup>

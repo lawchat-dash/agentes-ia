@@ -1,0 +1,105 @@
+---
+title: "Link da conversa (Controle da IA)"
+description: "O botão Controle da IA dentro de cada conversa: como instalar, o que o atendente vê e como o link é protegido."
+icon: "link"
+---
+
+O **Controle da IA** é um botão que fica dentro de cada conversa na plataforma de atendimento. Com um clique, o atendente vê se a IA está ligada naquele lead e pode **desativar** ou **reativar** sem sair da conversa e sem entrar no painel.
+
+Ele funciona com um **link fixo** do seu escritório, que você cadastra uma vez na plataforma como botão da conversa. A plataforma completa o link com os dados da conversa aberta.
+
+## Onde fica
+
+Depois de instalado: dentro de cada conversa da **Central de Atendimento**, no botão (app) que você cadastrou.
+
+<Note>
+  O link do Controle da IA é exclusivo do seu escritório. Hoje ele ainda não aparece numa tela do painel para copiar: peça o link à equipe LawChat.
+</Note>
+
+## Como instalar
+
+<Steps>
+  <Step title="Peça o link à equipe LawChat">
+    O link começa com o endereço do painel, seguido de `/controle-ia/ponte?segredo=` e do segredo do seu escritório. Depois vêm as partes que a plataforma preenche sozinha: `{{id_da_conta}}`, `{{id_do_atendimento}}`, `{{id_do_contato}}`, `{{telefone_do_contato}}` e `{{id_do_usuario}}`.
+  </Step>
+  <Step title="Crie o botão na plataforma">
+    Na plataforma de atendimento, crie um link ou botão (app) dentro da conversa com este endereço, **do jeito que está**. As partes entre chaves duplas são preenchidas pela própria plataforma: não troque nada.
+  </Step>
+  <Step title="Peça para abrir como janela">
+    Configure o botão para abrir como janela (popup). Pronto: em qualquer conversa, um clique mostra se a IA está ligada e deixa desativar ou reativar.
+  </Step>
+</Steps>
+
+<Warning>
+  Já tinha cadastrado um link antigo, sem "segredo=" no endereço? Troque pelo link novo. O antigo parou de funcionar.
+</Warning>
+
+## O que o atendente vê
+
+{/* PRINT: janela "Painel de Controle IA" com o nome do lead, o status "IA ligada" e o botão Desativar IA */}
+
+A janela se chama **Painel de Controle IA** e mostra:
+
+- **O lead:** nome, telefone (com parte dos números escondida), o agente e a fase em que ele está.
+- **O status:** **IA ligada** ("Ela responde as próximas mensagens do lead."), **IA desativada** ("Atendimento humano até as 14:30", ou "até alguém religar") ou **Conversa encerrada**.
+- **O botão grande:** **Desativar IA** quando ela está ligada, **Reativar IA** quando está desativada.
+- **Atualizar o status:** o botão no topo busca a situação de novo.
+
+Se a IA estiver desligada no escritório inteiro, aparece o aviso "A IA está desligada no escritório inteiro." Mesmo ligada na conversa, ela não responde.
+
+### Desativar
+
+<Steps>
+  <Step title="Clique em Desativar IA">
+    Abre a pergunta **Desativar IA nesta conversa?**
+  </Step>
+  <Step title="Escolha a duração">
+    Em **DURAÇÃO**, escolha **30 minutos**, **2 horas**, **24 horas** ou **Até alguém religar**.
+  </Step>
+  <Step title="Clique em Continuar">
+    A IA para de responder. Fica uma nota no atendimento e a etiqueta **🤖 IA Desativada** no contato. Com prazo, a IA volta sozinha quando ele acaba.
+  </Step>
+</Steps>
+
+### Reativar
+
+Clique em **Reativar IA**. A mensagem confirma: "IA religada. Ela volta a responder na próxima mensagem do lead." A IA continua da fase em que o lead estava.
+
+### Mensagens que podem aparecer
+
+| Mensagem | O que quer dizer |
+|---|---|
+| **Abra pelo botão da conversa** | O link foi aberto fora de uma conversa, sem os dados dela. |
+| **Não achamos este contato na IA** | A IA ainda não atendeu esta conversa, ou ela é de outro número ou escritório. |
+| **Falta cadastrar o link** | O link está incompleto. Cadastre o link novo, com o segredo. |
+| "Esta conversa está encerrada: a IA não atende mais." | A conversa foi encerrada e não pode ser religada por aqui. |
+| "Mais de um contato com esse final de telefone." | A conversa não foi achada pelo atendimento e o telefone bateu com mais de um contato. |
+| "Muitos pedidos seguidos. Espere um minuto e tente de novo." | Muitos cliques em pouco tempo. |
+
+## Como a conversa é achada
+
+O link acha o lead pelos dados da conversa aberta, nesta ordem: o **atendimento**, depois o **contato** e, por último, o **telefone** (DDD e os 8 últimos dígitos). Ele nunca mexe num lead de outro escritório.
+
+## Quem fez a mudança
+
+Cada mudança deixa uma nota no atendimento e fica no **Histórico** como "pelo link da conversa". Se o atendente que clicou também tem usuário no painel, o nome dele aparece junto, por exemplo "pelo link da conversa (Ana)".
+
+## Segurança do link
+
+- **O link funciona sem login.** Por isso ele leva o **segredo do escritório**: só saber o número da conta não basta, e um segredo errado é recusado.
+- **Vale só para o seu escritório.** As ações valem só no lead achado pelos dados da conversa, dentro do seu escritório.
+- **O telefone aparece mascarado** na janela.
+- **Há limite de uso:** muitos pedidos seguidos em um minuto são recusados por um tempo.
+- **Clique repetido não duplica nada:** se a IA já está no estado pedido, nada muda e nenhuma nota nova é criada.
+
+<Warning>
+  Não passe o link para fora da equipe. Quem tem o link completo consegue ligar e desligar a IA nas conversas do escritório. Se ele vazar, fale com a equipe LawChat.
+</Warning>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Ligar e desligar a IA" icon="power" href="/atendimento/ligar-desligar-ia">Todos os jeitos de tirar e devolver a IA.</Card>
+  <Card title="Central de Atendimento" icon="headset" href="/atendimento/central">Onde ficam as conversas.</Card>
+  <Card title="API: link da conversa" icon="code" href="/api/link-da-conversa">Detalhes técnicos para quem integra.</Card>
+</CardGroup>

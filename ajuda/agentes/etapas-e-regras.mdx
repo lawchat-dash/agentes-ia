@@ -1,0 +1,159 @@
+---
+title: "Etapas e regras"
+description: "Como o lead anda de uma etapa para outra, e como montar etapas, campos e regras de passagem num agente feito do zero."
+icon: "wand-sparkles"
+---
+
+Todo agente conduz o lead por **etapas**. O que muda é **quem decide a passagem** de uma etapa para outra:
+
+- Nos **agentes da Biblioteca**, as etapas já vêm prontas do produto e **a IA decide** quando passar, seguindo a instrução de cada etapa.
+- Nos **agentes montados do zero** (agente próprio), você monta as etapas, os dados que a IA coleta e as **regras de passagem**. Quem decide é **o sistema, pelas regras**, sem a IA.
+
+A aba **Etapas e regras** só aparece no agente montado do zero. Esta página explica os dois casos.
+
+## Onde fica
+
+**Apps › Agentes Inteligentes › (agente) › Etapas e regras**. A aba aparece no menu lateral do agente só quando ele foi montado do zero. Nos agentes ativados pela Biblioteca, ela não existe.
+
+<Note>
+Hoje não há botão no menu para montar um agente do zero. Se o seu escritório precisa de um agente fora dos produtos da Biblioteca, fale com a equipe LawChat.
+</Note>
+
+## Agentes da Biblioteca: as etapas prontas
+
+As etapas e os caminhos possíveis vêm do produto:
+
+| Etapa | Pode mandar o lead para |
+|---|---|
+| **SDR** | Período de Graça (se o produto tem), Closer, Desqualificado |
+| **Período de Graça** | Closer, Desqualificado |
+| **Closer** | Contratos, Desqualificado |
+| **Contratos** | Desqualificado. A ida para a Assinatura acontece quando o contrato é gerado. |
+| **Assinatura** | Termina em Contrato assinado quando o lead assina |
+| **Desqualificado** | Encerramento. Se o lead corrigir um dado, a instrução pode trazê-lo de volta ao SDR. |
+
+Como a passagem acontece:
+
+1. A IA lê a instrução da etapa atual e a conversa.
+2. Quando a instrução manda passar (por exemplo, "respondeu as 3 perguntas e tem direito: **@Comercial**"), a IA indica a transferência na resposta.
+3. O sistema confere se o destino é permitido para aquela etapa. Só anda para a frente (e para Desqualificado, que vale sempre).
+4. O lead muda de etapa, o cartão anda no CRM e as automações daquela passagem rodam (veja [Funções e automações](/agentes/funcoes-e-automacoes)).
+
+Por isso, para mudar **quando** um lead passa de etapa num agente da Biblioteca, você muda a **instrução** da etapa. Veja [Instruções](/agentes/instrucoes) e [Ações com arroba](/prompt/acoes-com-arroba).
+
+<Tip>
+Para ver por que um lead passou (ou não passou) de etapa, use o [Laboratório](/agentes/laboratorio): em **Por dentro deste turno** aparece a etapa de antes, a de depois e o motivo.
+</Tip>
+
+## Agente montado do zero: a aba Etapas e regras
+
+No topo da aba: "Vale na hora, inclusive com o agente rodando. Etapa com conversa parada não pode ser removida." e o botão **Salvar etapas e regras**. O botão fica bloqueado enquanto houver algum problema na configuração.
+
+{/* PRINT: aba Etapas e regras com os painéis Objetivo, Etapas, Campos, Intenções, Regras de passagem e Limites */}
+
+### 1. Objetivo do agente
+
+| Campo | Para que serve | Exemplo |
+|---|---|---|
+| **O que este agente faz** | O objetivo geral, em uma frase. | Entender o caso trabalhista e marcar uma consulta |
+| **Quem é a pessoa do outro lado** | Ajuda a IA a entender o que extrair da conversa. | uma pessoa demitida com dúvida sobre os direitos |
+
+### 2. Etapas
+
+A conversa começa na **primeira** etapa. Para cada etapa:
+
+- **Nome da etapa**.
+- **Tipo**: **Conversa** (a IA conversa e coleta dados) ou **Encerramento** (manda a mensagem final e a IA sai da conversa).
+- **Instrução da etapa**: o objetivo e como a IA deve conduzir.
+- **Pode citar honorários e valores**: só nas etapas marcadas a IA pode falar de valor.
+- **Pode pedir CPF, RG e endereço**: só nas etapas marcadas a IA pode pedir dados pessoais.
+- Setas para **subir** e **descer**, e a lixeira para excluir.
+
+Botão **Etapa** adiciona uma nova.
+
+### 3. Campos que a IA precisa descobrir
+
+São os dados que a IA pergunta ao lead, **um por vez, na ordem**, na etapa escolhida. Cada resposta só vale com o trecho que o lead escreveu: se a IA não achar o trecho na mensagem, o dado é descartado.
+
+| Coluna | O que é |
+|---|---|
+| **Campo** | Nome do dado (ex.: "Já tem advogado"). |
+| **Tipo** | **Texto**, **Sim ou não**, **Escolha** (com as opções separadas por vírgula), **Número** ou **Data (mês/ano)**. |
+| **Etapa** | Em que etapa perguntar. **Não perguntar** deixa o campo só para ser anotado se o lead falar. |
+| **Como perguntar** | Uma dica do que perguntar (ex.: "se tinha carteira assinada na época"). |
+
+Sem campos, o agente só conversa e segue as regras de intenção.
+
+### 4. Intenções próprias
+
+Algo que o lead pode pedir **a qualquer momento**, como "quer agendar" ou "perguntou o preço". Dê um nome e descreva quando marcar ("Quando o lead..."). Pedir uma pessoa, pedir para parar e engano já existem e não precisam ser criados.
+
+### 5. Regras de passagem
+
+É aqui que você diz para onde o lead vai. Cada regra se lê assim:
+
+> **Na etapa** (qual, ou qualquer) **quando** (condição) **ir para** (etapa de destino) + **Motivo**
+
+Condições possíveis:
+
+- **todos os campos da etapa forem respondidos**;
+- **um campo** que **é**, **não é**, **é maior que**, **é menor que** um valor, ou **foi respondido**;
+- **o lead tiver a intenção** (uma das suas intenções, ou pedir uma pessoa, ou pedir para parar).
+
+O **Motivo** aparece no histórico e na mensagem de encerramento.
+
+<Info>
+O sistema confere as regras **na ordem** e a **primeira** que valer decide. Sem regra válida, o lead fica na etapa e a IA pergunta o próximo campo. Sem nenhuma regra, o lead fica sempre na primeira etapa.
+</Info>
+
+Embaixo das regras aparece a **Leitura**, um resumo de todas as passagens (ex.: "Triagem → Fora do perfil · Triagem → Encaminhamento").
+
+### 6. Limites
+
+- **O que a IA nunca deve fazer**: um por linha (ex.: "prometer resultado"). Vai para as instruções da IA.
+- **Palavras proibidas**: uma por linha (ex.: "garantido"). Se a resposta tiver alguma delas, a trava barra e a IA reescreve.
+
+## Exemplo completo
+
+É o ponto de partida que um agente montado do zero recebe:
+
+| Parte | Configuração |
+|---|---|
+| Objetivo | Entender o caso da pessoa e, se fizer sentido, encaminhar para a equipe do escritório. |
+| Etapas | **Triagem** (conversa), **Encaminhamento** (encerramento), **Fora do perfil** (encerramento) |
+| Campos | **Assunto** (texto, na Triagem) e **Já tem advogado** (sim ou não, na Triagem) |
+| Intenção | **quer_agendar**: pede para marcar uma conversa ou consulta |
+| Regra 1 | Na Triagem, quando **Já tem advogado** é **sim**, ir para **Fora do perfil** (motivo: já existe um advogado cuidando do caso) |
+| Regra 2 | Na Triagem, quando o lead tiver a intenção **quer_agendar**, ir para **Encaminhamento** |
+| Regra 3 | Na Triagem, quando todos os campos forem respondidos, ir para **Encaminhamento** |
+| Nunca | prometer resultado ou prazo |
+| Palavras proibidas | garantido; com certeza vai ganhar |
+
+Repare na ordem: a regra que desqualifica vem **antes** da regra de "etapa completa". Se fosse ao contrário, quem já tem advogado iria para Encaminhamento, porque a etapa completa seria conferida primeiro.
+
+## Mensagens de conferência
+
+O botão de salvar fica bloqueado e aparece "Ajuste antes de salvar:" quando:
+
+- não há nenhuma etapa;
+- a primeira etapa é de encerramento;
+- há duas etapas ou dois campos com o mesmo nome;
+- um campo usa um nome reservado;
+- um campo de **Escolha** tem menos de duas opções;
+- uma regra leva para uma etapa que não existe ou usa um campo que não existe.
+
+## Cuidados
+
+<Warning>
+As mudanças valem na hora, com o agente rodando. Renomear uma etapa atualiza os campos e as regras que apontam para ela, mas não dá para excluir uma etapa que tem leads parados nela.
+</Warning>
+
+- Teste cada regra no [Laboratório](/agentes/laboratorio): um lead para cada caminho.
+- Prefira poucas etapas e regras claras. Cada regra a mais é um caminho a mais para testar.
+
+## Veja também
+
+- [Instruções](/agentes/instrucoes)
+- [Funções e automações](/agentes/funcoes-e-automacoes)
+- [Etapas da IA no CRM](/crm/etapas-da-ia)
+- [Ações com arroba](/prompt/acoes-com-arroba)

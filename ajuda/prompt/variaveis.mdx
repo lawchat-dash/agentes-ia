@@ -1,0 +1,172 @@
+---
+title: "Variáveis (campos entre chaves)"
+description: "O que são os campos entre chaves duplas (como NOME ESCRITORIO), de onde vêm os valores e o que acontece quando um deles fica vazio."
+icon: "braces"
+---
+
+Variáveis são os campos entre chaves duplas, como `{{NOME ESCRITORIO}}` ou `{{CNPJ}}`, que aparecem nas instruções e nos outros textos do agente. Elas guardam o que muda de um escritório para outro. Você preenche uma vez e o valor entra em todos os lugares que usam o campo.
+
+## Onde ficam
+
+- **Ajustes › Dados do escritório:** os dados da firma (nome, CNPJ, OAB, endereço, redes...). Valem para todos os agentes.
+- **Apps › Agentes Inteligentes › (seu produto) › Editar**, passo **3 · Conteúdo**, item **Preenchimento rápido:** todos os campos `{{ }}` que ainda estão nos textos daquele produto.
+
+No editor das instruções, os campos aparecem em roxo.
+
+## Como a LawChat lê o nome do campo
+
+O nome do campo não precisa estar escrito sempre igual. A LawChat ignora acento, maiúscula e minúscula, espaços a mais, traço e sublinhado. Estes três são o mesmo campo:
+
+```
+{{NOME AGENTE}}
+{{ nome agente }}
+{{Nome_Agente}}
+```
+
+Algumas grafias antigas também são entendidas: `{{NOME DO AGENTE}}` vale como `{{NOME AGENTE}}`, `{{NOME DO ESCRITORIO}}` vale como `{{NOME ESCRITORIO}}`, `{{HORARIO ATENDIMENTO}}` vale como `{{HORARIO DE ATENDIMENTO}}`, `{{LINK OAB}}` vale como `{{LINK CONSULTA OAB}}`.
+
+## De onde vêm os valores
+
+<Steps>
+  <Step title="Dados do escritório">
+    Em **Ajustes › Dados do escritório** você preenche os dados da firma uma vez. Na ativação de um produto, cada dado preenche sozinho os campos dos textos que pedem a mesma coisa. Ao salvar de novo depois, a mudança chega aos agentes que você já tem: o painel avisa "Dados salvos e levados aos N agentes que você já tem."
+  </Step>
+  <Step title="Preenchimento rápido">
+    No passo **Conteúdo**, o **Preenchimento rápido** acha todo `{{ }}` nas etapas, nas perguntas frequentes, nas objeções, no texto de dados do escritório e nos honorários. Cada campo mostra onde é usado ("usado em SDR, Closer, FAQ..."). Digite o valor e clique em **Aplicar**: ele entra em todos os lugares de uma vez e passa a aparecer em roxo dentro dos textos.
+  </Step>
+  <Step title="Valores que o sistema já sabe">
+    Na hora de responder, a LawChat preenche sozinha o nome da atendente (`{{NOME AGENTE}}`), o nome do escritório (`{{NOME ESCRITORIO}}`) e os honorários cadastrados (`{{HONORARIOS}}`) quando eles ainda estão como campo no texto.
+  </Step>
+</Steps>
+
+{/* PRINT: Preenchimento rápido com um campo entre chaves, os selos "usado em" e os botões Aplicar e Excluir */}
+
+<Note>
+O valor do **Preenchimento rápido** vai até 500 caracteres e numa linha só (quebras de linha viram espaço). Para textos maiores, como a explicação dos honorários, use **Extras › Honorários** ou **Extras › Dados do Escritório**.
+</Note>
+
+## O que acontece quando o campo fica sem valor
+
+Na hora de responder, se um campo ainda não tem valor, **a linha inteira em que ele está sai do texto** antes de a IA ler. A IA nunca vê `{{` nem `}}`, e por isso não inventa nem copia o campo para o lead.
+
+Exemplo, com o Instagram em branco:
+
+<Tabs>
+  <Tab title="Texto da instrução">
+```
+Se o lead desconfiar, mande os dados do escritório:
+CNPJ: {{CNPJ}}
+OAB: {{OAB}}
+Instagram: {{Instagram}}
+```
+  </Tab>
+  <Tab title="O que a IA lê">
+```
+Se o lead desconfiar, mande os dados do escritório:
+CNPJ: 12.345.678/0001-90
+OAB: OAB/MG 123456
+```
+  </Tab>
+</Tabs>
+
+<Warning>
+Como a linha sai inteira, nunca coloque um campo no meio de uma ordem importante. Em "Pergunte se a pessoa mora em `{{CIDADE DO ESCRITORIO}}` e, se não morar, explique o atendimento online", a ordem toda some se a cidade estiver vazia. Deixe cada campo numa linha própria, que pode sair sem estragar o resto.
+</Warning>
+
+Quando isso acontece, a LawChat registra um aviso de cadastro (uma vez por campo em cada conversa) para o campo ser preenchido. Os campos opcionais da lista abaixo e os marcados como **Não tenho** não geram aviso.
+
+## Excluir e Não tenho
+
+Existem dois jeitos de dizer "não tenho esse dado", e eles não fazem a mesma coisa:
+
+| | **Excluir** (Preenchimento rápido) | **Não tenho** (Dados do escritório) |
+|---|---|---|
+| Vale para | Os textos deste produto | Todos os agentes do escritório |
+| O que muda | Tira só o `{{ }}` do texto. O resto da frase fica | O dado sai dos agentes (o campo e a linha dele no texto de dados do escritório) e não gera aviso de cadastro |
+| Como desfazer | Escrever o campo de novo no texto ou voltar uma versão em [Versões](/prompt/editar-instrucoes) | Clicar no nome do dado em **O escritório não tem** para voltar a preencher |
+
+<Tip>
+Antes de clicar em **Excluir**, leia a frase em volta. "Siga a gente no Instagram: `{{Instagram}}`" vira "Siga a gente no Instagram:" sem nada depois. Nesses casos, apague a frase inteira no editor da etapa.
+</Tip>
+
+O nome do escritório é o único dado obrigatório em **Dados do escritório** e não pode ser marcado como **Não tenho**.
+
+## Dados que a LawChat recusa
+
+Ao salvar **Dados do escritório**, um campo não é guardado (e volta com um alerta) quando:
+- parece texto de modelo: tem "exemplo", "xxx", "preencher", colchete ou `{{`;
+- é um CNPJ que não confere (dígito verificador errado).
+
+Isso evita que um "00.000.000/0000-00" de exemplo chegue ao lead como se fosse o CNPJ do escritório.
+
+## Campos que a LawChat conhece
+
+Estes são os campos de **Dados do escritório** e os nomes que cada um preenche nos textos.
+
+| Dado (em Dados do escritório) | Nome do campo nos textos |
+|---|---|
+| Escritório (obrigatório) | `{{NOME ESCRITORIO}}`, `{{Nome do Escritório}}`, `{{escritorio}}` |
+| Responsável | `{{ADVOGADO RESPONSAVEL}}`, `{{Advogado responsável}}`, `{{Nome do advogado}}` |
+| CNPJ | `{{CNPJ}}` |
+| OAB | `{{OAB}}` |
+| Telefone | `{{TELEFONE}}` |
+| E-mail | `{{EMAIL}}`, `{{E-mail}}` |
+| Endereço | `{{ENDERECO}}`, `{{Endereço}}`, `{{Endereço completo, cidade/UF, CEP}}` |
+| Cidade | `{{CIDADE DO ESCRITORIO}}`, `{{Cidade}}` |
+| Instagram | `{{Instagram}}`, `{{@instagram}}` |
+| Facebook | `{{Facebook}}` |
+| Site | `{{Site}}`, `{{SITE ESCRITORIO}}`, `{{Site oficial do escritório}}` |
+| YouTube | `{{Canal no YouTube}}` |
+| Google Meu Negócio | `{{Google Meu Negócio}}` |
+| Link de avaliação do Google | `{{LINK AVALIACAO GOOGLE}}`, `{{Link de avaliação do Google}}` |
+
+E estes são preenchidos pelo próprio sistema:
+
+| Campo | De onde vem |
+|---|---|
+| `{{NOME AGENTE}}` | O nome que a atendente usa com o lead |
+| `{{NOME ESCRITORIO}}` | O nome do escritório |
+| `{{HONORARIOS}}` | Os honorários cadastrados |
+
+### Campos opcionais
+
+Estes campos ficam em **Dados do escritório**, com "(opcional)" no nome. Vazios, a linha sai e **não** gera aviso de cadastro.
+
+| Dado | Campo | Para que serve |
+|---|---|---|
+| Outras áreas que o escritório atende | `{{AREAS DO ESCRITORIO}}` | A regra da LawChat só deixa a IA dizer que o escritório atende uma área (trabalhista, família...) se ela estiver aqui |
+| Apoio para conseguir laudo | `{{APOIO PARA LAUDO}}` | Se o escritório tem médico, clínica parceira ou ajuda com laudo, a IA usa este texto exatamente. Vazio, vale a resposta padrão da LawChat |
+| Horário de atendimento | `{{HORARIO DE ATENDIMENTO}}` | Para a IA responder quando o lead pergunta o horário da equipe |
+| Link de consulta à OAB | `{{LINK CONSULTA OAB}}` | Para o lead conferir o registro quando desconfia |
+| Honorários na fase judicial | `{{HONORARIOS FASE JUDICIAL}}` | Linha extra dos honorários, se o escritório cobra diferente na Justiça |
+| Condição se o cliente desistir | `{{CONDICAO DESISTENCIA}}` | Linha extra dos honorários |
+| Dias de pausa do follow-up no luto | `{{DIAS PAUSA LUTO}}` | Quantos dias o follow-up espera quando o lead conta que perdeu alguém |
+
+<Info>
+Os quatro primeiros campos opcionais são usados dentro das próprias regras da LawChat, não só nas suas instruções. Preencher **Outras áreas**, **Apoio para laudo**, **Horário de atendimento** e **Link de consulta à OAB** melhora as respostas do agente mesmo que você nunca escreva esses campos no texto.
+</Info>
+
+## Criar um campo seu
+
+Você pode inventar campos. Escreva o nome entre chaves duplas na instrução, por exemplo `{{VALOR DA CONSULTA}}`. Ele aparece sozinho no **Preenchimento rápido**, mostrando onde é usado. Preencha e clique em **Aplicar**.
+
+<Warning>
+Um campo inventado que ficar sem valor faz a linha dele sumir na hora de responder. Preencha ou apague antes de publicar.
+</Warning>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Dados do escritório" icon="building-2" href="/ajustes/dados-do-escritorio">
+    A tela onde os dados da firma são preenchidos.
+  </Card>
+  <Card title="Como o prompt é montado" icon="layers" href="/prompt/como-o-prompt-e-montado">
+    Em que momento os campos são trocados.
+  </Card>
+  <Card title="Editar as instruções" icon="pen" href="/prompt/editar-instrucoes">
+    Onde os campos são escritos.
+  </Card>
+  <Card title="Checklist" icon="list-checks" href="/prompt/checklist">
+    Conferir se sobrou campo vazio.
+  </Card>
+</CardGroup>

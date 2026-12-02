@@ -1,0 +1,166 @@
+---
+title: "Checklist de lançamento"
+description: "Tudo o que conferir antes de ligar a IA para todos os leads, e o que acompanhar nos primeiros dias."
+icon: "list-checks"
+---
+
+Use esta lista antes de clicar em **Ativar para todos**. Ela junta, num lugar só, o que o escritório precisa deixar pronto na conta, nos dados, no agente e nos testes. Os itens que a própria Ativação já confere também estão aqui, para você saber o que cada um quer dizer.
+
+<Tip>
+A **Ativação** do agente tem uma conferência automática por passos (**Número de WhatsApp**, **Comportamento**, **Números de teste**, **CRM e contrato**, **Follow-up** e **Ativar**). Ela barra a ativação quando falta algo obrigatório. Este checklist vai além: cobre também a qualidade das respostas. Veja [Ativação](/agentes/ativacao).
+</Tip>
+
+## Conta
+
+<Check>
+**Número conectado.** O número de WhatsApp do agente está conectado na LawChat e o passo **Número de WhatsApp** da Ativação não mostra erro. Se aparecer problema, use **Preparar agora** no passo **Ativar**. Veja [Integrações](/ajustes/integracoes).
+</Check>
+
+<Check>
+**Créditos da IA com saldo.** Sem saldo, a IA para de responder. Confira em **Ajustes › Créditos da IA**. Veja [Créditos da IA](/ajustes/creditos-da-ia).
+</Check>
+
+<Check>
+**Horário definido.** No ícone de engrenagem no rodapé do menu › **Escritório**, escolha **Quando a IA atende** (**Sempre, 24 horas**, **Só no horário comercial** ou **Só fora do horário**) e confira **Horário comercial**, **Fim** e **Dias de atendimento**. Lembre: o horário só vale com o agente em produção.
+</Check>
+
+<Check>
+**Avisos para a equipe.** Em **Apps › Ferramentas › Avisos no WhatsApp**, escolha o número que envia, quem recebe e ligue pelo menos: **Pediu para falar com uma pessoa**, **Análise humana do caso**, **Caso para a equipe analisar**, **A IA saiu da conversa pelas travas**, **A IA não conseguiu responder** e, se usa contrato, **Contrato não foi gerado** e **Dificuldade na assinatura**.
+</Check>
+
+<Check>
+**Equipe com acesso.** Quem vai assumir as conversas tem usuário na conta. Veja [Usuários](/ajustes/usuarios).
+</Check>
+
+<Check>
+**CRM e contrato.** Se o agente gera contrato, o passo **CRM e contrato** da Ativação está sem erro (etapas do CRM, equipe e ZapSign).
+</Check>
+
+<Check>
+**Você sabe desligar numa emergência.** No agente: **Pausar agente**, na Ativação. Para todos os agentes de uma vez: engrenagem › **Escritório** › **Interruptor geral**. Veja [Ligar e desligar a IA](/atendimento/ligar-desligar-ia).
+</Check>
+
+## Dados
+
+<Check>
+**Dados do escritório completos.** Em **Ajustes › Dados do escritório**: nome, responsável, CNPJ, OAB, telefone, e-mail, endereço, cidade, site e redes. São esses dados que a IA manda quando o lead desconfia ("isso é golpe?"). Veja [Dados do escritório](/ajustes/dados-do-escritorio).
+</Check>
+
+<Check>
+**"Não tenho" no que não existe.** Campo que o escritório não tem (site, YouTube, OAB própria) está marcado com **Não tenho**, em vez de vazio ou com texto de exemplo.
+</Check>
+
+<Check>
+**Campos opcionais revisados.** **Horário de atendimento**, **Outras áreas que o escritório atende**, **Apoio para conseguir laudo** e **Link de consulta à OAB** estão preenchidos ou marcados com **Não tenho**. A IA só diz que o escritório atende uma área se ela estiver aqui.
+</Check>
+
+<Check>
+**Honorários escritos.** O campo **Honorários** do agente diz quanto o escritório cobra, como cobra e o que acontece se o benefício não sair. É a única fonte de valores da IA, e eles só aparecem do Closer em diante.
+</Check>
+
+<Check>
+**FAQ com as perguntas mais comuns.** Em **Conhecimento**: quanto custa, quanto tempo demora, precisa ir ao escritório, precisa de laudo, como assina o contrato. Respostas curtas, de 1 a 3 frases, com as etapas certas marcadas.
+</Check>
+
+<Check>
+**Objeções cadastradas.** Pelo menos: "é golpe?", "achei caro", "vou pensar", "já tentei sozinho e negaram".
+</Check>
+
+<Check>
+**Documentos só do escritório.** Os arquivos em **Conhecimento › Documentos** são do seu escritório e estão atualizados. Nada de modelo com campo em branco nem material de outro escritório.
+</Check>
+
+## Agente
+
+<Check>
+**Persona e tom.** O **Nome da persona** está definido e as instruções dizem que ela é da equipe do escritório, não advogada.
+</Check>
+
+<Check>
+**Instruções revisadas, etapa por etapa.** Em cada etapa: as perguntas estão numa ordem que faz sentido, há um caminho para quem "não sabe", os motivos de desqualificação estão numa lista fechada e a condição para passar de etapa está clara. Veja [Editar instruções](/prompt/editar-instrucoes).
+</Check>
+
+<Check>
+**Nada nas instruções que peça para inventar.** Sem "dê uma estimativa", sem valores no SDR, sem promessa de resultado, sem oferecer ligação, sem `[ENDEREÇO]` ou "(exemplo)". Veja [o que não escrever](/prompt/alucinacoes).
+</Check>
+
+<Check>
+**Frases para Transferência.** Cada etapa que recebe o lead tem a frase de **Entrada neste agente**, e o editor não mostra "Falta a Frase para Transferência".
+</Check>
+
+<Check>
+**Áudios do atendimento.** Cada parte que usa áudio tem a gravação do escritório ou a voz escolhida. Veja [Áudios no prompt](/prompt/audios-no-prompt).
+</Check>
+
+<Check>
+**Comportamento ajustado.** **Tamanho das mensagens**, **Tempo de espera antes de responder**, **Pausa por intervenção humana** e **Jeito de responder** (o indicado é 0.5).
+</Check>
+
+<Check>
+**Funções e automações conferidas.** Card no CRM, etiquetas, notas e departamento do jeito que a equipe trabalha. Veja [Funções e automações](/agentes/funcoes-e-automacoes).
+</Check>
+
+<Check>
+**Follow-up decidido.** Ligado com uma cadência que combina com o seu público, ou desligado de propósito. Veja [Follow-up](/agentes/follow-up).
+</Check>
+
+## Teste
+
+<Check>
+**Teste sem gastar limpo.** Na Ativação, passo **Ativar**, o bloco **Teste da IA (sem gastar)** mostra tudo certo em **Dados do escritório nos textos da IA**, **Áudios e vídeos do roteiro** e **Links de mídia abrem**.
+</Check>
+
+<Check>
+**Cenários do Laboratório.** Rodou no **Laboratório** pelo menos: lead qualificado até o fim, lead desqualificado (e um falso motivo), objeção de preço, pergunta fora da base, desconfiança e pedido de humano. Veja o [roteiro de cenários](/prompt/testar-antes-de-ligar).
+</Check>
+
+<Check>
+**Sem travas inesperadas.** Nas respostas do Laboratório, **Por dentro deste turno** mostra **tentativa 1 aprovada nas travas** na maioria das vezes. Tentativa barrada com frequência indica instrução para ajustar.
+</Check>
+
+<Check>
+**Modo teste no WhatsApp.** Com o seu número em **Números de teste**, conversou pelo celular: mandou áudio e foto, viu o card no CRM, recebeu os avisos e, se usa contrato, gerou e assinou um contrato de teste.
+</Check>
+
+<Check>
+**Histórico confere.** Em **Histórico**, as últimas alterações são as que você fez e testou.
+</Check>
+
+## Depois de ligar
+
+<Check>
+**Ativar para todos.** Na Ativação, **Ativar para todos**. A partir daí a IA responde a qualquer pessoa que escrever para o número. Dá para voltar com **Voltar para teste**.
+</Check>
+
+<Check>
+**Primeiros dias de perto.** Leia as conversas na central de atendimento, principalmente as notas da LawChat (lead desqualificado, IA pausada, IA saiu pelas travas). Desqualificação de que a equipe discorda: assuma a conversa.
+</Check>
+
+<Check>
+**Perguntas sem resposta toda semana.** Em **Conhecimento › Perguntas sem resposta**, responda as mais frequentes com **Virar FAQ**.
+</Check>
+
+<Check>
+**Cada aviso de trava vira um teste.** Quando chegar **A IA saiu da conversa pelas travas**, responda o lead e reproduza o caso no Laboratório. Veja [Ajustes finos](/prompt/ajustes-finos).
+</Check>
+
+<Check>
+**Mudanças uma por vez.** Ajustou uma instrução? Rode de novo os cenários principais antes da próxima mudança, e confira o **Teste da IA (sem gastar)**, que reconfere as respostas já dadas com as regras de hoje.
+</Check>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Testar antes de ligar" icon="flask-conical" href="/prompt/testar-antes-de-ligar">
+    Passo a passo do Laboratório e roteiro de cenários.
+  </Card>
+  <Card title="Alucinações e travas" icon="shield" href="/prompt/alucinacoes">
+    O que a LawChat confere sozinha e o que fica com você.
+  </Card>
+  <Card title="Ajustes finos: receitas" icon="wrench" href="/prompt/ajustes-finos">
+    Sintoma, causa e onde corrigir.
+  </Card>
+  <Card title="Ativação" icon="rocket" href="/agentes/ativacao">
+    Os passos da Ativação e o modo teste.
+  </Card>
+</CardGroup>

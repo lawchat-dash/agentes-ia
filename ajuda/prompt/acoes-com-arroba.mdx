@@ -1,0 +1,168 @@
+---
+title: "Ações com @"
+description: "Como mandar a IA passar o lead para outra etapa, gerar o contrato, buscar o CEP ou chamar a equipe, escrevendo @ nas instruções."
+icon: "at-sign"
+---
+
+Nas instruções, o `@` marca uma **ação**: algo que o sistema faz quando a IA chega naquele ponto do roteiro. É assim que você diz "se o lead se encaixa, passe para o Closer" ou "com os dados confirmados, gere o contrato". Esta página lista todas as ações que existem hoje.
+
+## Onde fica
+
+No editor das instruções: **Apps › Agentes Inteligentes › (seu produto) › Editar**, passo **3 · Conteúdo**, em **Etapas do atendimento**. Digite `@` no texto ou use o botão **Inserir** da barra.
+
+## Como usar o menu do @
+
+<Steps>
+  <Step title="Digite @ onde a ação deve acontecer">
+    Abre um menu com as categorias e a quantidade de itens de cada uma: **Departamento** (as outras etapas), **Ferramentas** e **Biblioteca** (mídias).
+  </Step>
+  <Step title="Escolha a categoria e o item">
+    Use as setas e **Enter**, ou clique. **Esc** fecha. Digitar depois do `@` filtra a lista (por exemplo, `@com` mostra **Comercial**).
+  </Step>
+  <Step title="Escreva a condição antes">
+    A ação sozinha não diz quando acontece. Escreva a condição antes dela, de preferência com uma seta: `Se NÃO tiver advogado → @Comercial`.
+  </Step>
+</Steps>
+
+{/* PRINT: menu do @ aberto no editor, com as categorias Departamento, Ferramentas e Biblioteca */}
+
+## Todas as ações
+
+| Ação | O que acontece | Onde usar |
+|---|---|---|
+| `@SDR` | Passa o lead para a etapa SDR | Só no Desqualificado (veja abaixo) |
+| `@Período de Graça` | Passa para o Período de Graça | SDR |
+| `@Comercial` | Passa para o Closer | SDR e Período de Graça |
+| `@Coleta de Dados` | Passa para o Contratos | Closer |
+| `@Assinatura` | Passa para a Assinatura | Veja os cuidados |
+| `@Desqualificado` | Passa para o encerramento | Qualquer etapa de qualificação, Closer e Contratos |
+| `@Transferência: (etapa)` | A frase exata que o lead ouve ao mudar de etapa | Fixa, vem pronta da LawChat |
+| `@Buscar CEP` | Busca o endereço pelo CEP | Contratos |
+| `@ZapSign` | Gera o contrato e manda o link de assinatura | Contratos e Assinatura |
+| `@Análise da equipe` | Avisa a equipe e tira a IA da conversa | Qualquer etapa |
+
+### Passar o lead para outra etapa
+
+São as ações da categoria **Departamento**. No painel, a etapa Closer aparece no `@` como **Comercial** e a etapa Contratos como **Coleta de Dados**.
+
+**Exemplo (SDR do Auxílio-Acidente):**
+
+```
+11. "Você já tem advogado cuidando do seu Auxílio-Acidente?"
+   - NÃO, nunca teve, ou teve no passado e não tem mais → @Comercial
+   - Advogado de outro assunto → @Comercial
+   - SIM, atuando hoje neste caso → @Desqualificado
+```
+
+Como a IA usa:
+- Ela passa o lead **na mesma resposta** em que a condição se cumpre, sem "vou analisar" ou "aguarde".
+- Só passa quando a resposta que decide já está na conversa. Na dúvida, ela faz a próxima pergunta do roteiro e não passa.
+- Na resposta que passa, ela manda o texto de saída que o seu roteiro pede (se houver) e, por último, a **frase de entrada** da etapa seguinte, exata.
+- Para o lead, a troca não aparece: a atendente é a mesma pessoa e nunca diz que vai passar para um colega ou setor.
+
+<Warning>
+**O atendimento só anda para a frente.** Uma seta para uma etapa anterior (por exemplo, `@SDR` escrito no Closer) é ignorada, e fica registrado um aviso de cadastro. As exceções:
+- `@Desqualificado` vale de qualquer etapa.
+- O Desqualificado pode devolver o lead ao SDR **uma vez por conversa**, quando o lead diz que uma informação mudou.
+- O Contratos **não** passa o lead para a Assinatura pela seta: o lead vai para a Assinatura sozinho quando o contrato é gerado. Um `@Assinatura` escrito no Contratos é ignorado.
+</Warning>
+
+<Note>
+Um `@` com um nome que não é etapa (por exemplo, `@Agente Financeiro`) não vira ação: a IA não recebe esse destino e fica registrado um aviso de cadastro. Prompts antigos com `@Agente Closer` ou `@Closer` continuam funcionando e viram `@Comercial` quando abertos no editor.
+</Note>
+
+### Frase para Transferência
+
+O chip laranja `@Transferência: Closer` (ou outra etapa) representa a **frase de entrada** daquela etapa: o texto exato que o lead lê quando muda de etapa, como "Posso te explicar como funciona o Auxílio-Acidente?". Passe o mouse em cima do chip para ver a frase.
+
+- As frases são **fixas, definidas pela LawChat**. Embaixo das instruções, o quadro **Frases para Transferência** mostra a de entrada da etapa e as de saída que o seu texto usa.
+- Na hora de responder, o chip vira a frase entre aspas. A IA copia sem mudar uma palavra.
+- Você pode mudar o chip de lugar ou apagar, mas não editar a frase nem inserir um chip novo pelo `@`.
+
+Exemplo, do fim do SDR no catálogo:
+
+```
+# APÓS QUALIFICAR
+Quando o lead se enquadrar nos critérios, enviar:
+> @Transferência: Closer
+- Ao enviar essa mensagem → @Comercial e pare aí: espere o lead responder.
+```
+
+<Warning>
+No SDR, no Período de Graça e no Closer, o texto precisa ter pelo menos uma saída (um chip de etapa ou um `@Transferência`). Sem nenhuma, o painel mostra "Falta a Frase para Transferência — não é possível salvar."
+</Warning>
+
+### Buscar CEP
+
+Quando o lead manda o CEP, o sistema busca o endereço sozinho e entrega à IA rua, bairro, cidade e estado. A IA mostra o endereço achado e pergunta só o número e o complemento. Se o CEP não for encontrado, ela pede de novo uma vez e, na segunda, pede rua, bairro, número e cidade.
+
+A etapa Contratos já vem com a busca ligada. Escrever `@Buscar CEP` serve para deixar claro no roteiro em que ponto o CEP é pedido.
+
+### ZapSign (gerar o contrato)
+
+Gera o contrato com os dados que o lead confirmou e manda o link de assinatura. Só funciona com a integração da ZapSign ligada no produto (passo **Integrações**); sem ela, a ação não aparece para a IA e o contrato não é gerado sozinho.
+
+Como a IA usa:
+- Aciona **só depois** de mostrar o resumo final com todos os dados e o lead responder que está certo. Uma vez só.
+- Na resposta que aciona, diz só que está gerando o contrato. Quem manda o link é o sistema, depois de conferir os dados. A IA nunca escreve o link.
+- Se o lead corrigir um dado depois, a IA mostra o resumo corrigido e, com a confirmação, aciona de novo: o contrato é refeito. Por isso a ação também vale na Assinatura.
+
+**Exemplo (Contratos):**
+
+```
+# CONFIRMAÇÃO
+Mostre o resumo com todos os dados e pergunte: "Está tudo certinho?"
+- Lead confirmou → "Perfeito! Estamos gerando o seu contrato." → @ZapSign
+- Lead corrigiu algum dado → mostre o resumo de novo com a correção.
+```
+
+<Tip>
+Prompts antigos com `@Desenvolver Documento` continuam valendo: é o nome antigo do `@ZapSign`.
+</Tip>
+
+### Análise da equipe
+
+Não está no menu: escreva `→ @Análise da equipe` à mão no texto. Quando a IA chega nesse ponto:
+- a equipe recebe o aviso de que o caso precisa de uma pessoa;
+- a IA manda a frase que o seu roteiro escreveu para esse caso (sem frase, ela usa "Vou pedir para a nossa equipe olhar o seu caso com atenção, e retornamos por aqui."), sem pergunta e sem prazo de retorno;
+- a IA sai da conversa.
+
+**Exemplo:**
+
+```
+- Tem advogado, mas quer trocar → "Para seguirmos, primeiro é preciso encerrar o contrato com o advogado atual.
+  Vou pedir para a nossa equipe te orientar, e retornamos por aqui." → @Análise da equipe
+```
+
+<Warning>
+Falta de informação nunca é motivo para análise. Se o lead não lembra a data ou não sabe se recebeu auxílio-doença, a IA aceita a resposta aproximada e segue. Use a análise para o que realmente precisa de uma pessoa decidir.
+</Warning>
+
+## Mídias pelo @
+
+A categoria **Biblioteca** do menu insere o link de uma mídia da sua biblioteca no ponto do roteiro. No editor ele aparece como um chip com o nome do arquivo. Esse link é fixo: se você trocar a gravação, precisa trocar o link. Para áudios que acompanham a sua gravação ou a voz escolhida automaticamente, use o marcador de áudio. Veja [Áudios no prompt](/prompt/audios-no-prompt).
+
+## Cuidados
+
+- **Nunca escreva a ação sem a condição.** "@Comercial" solto no meio do texto pode fazer a IA passar o lead antes da hora.
+- **Uma decisão, uma seta.** Para cada resposta possível, diga o caminho. A IA não adivinha o que fazer com o "não sei".
+- **O lead nunca vê o @.** As regras da LawChat proíbem escrever ao lead nomes de etapas, de ferramentas e campos `{{ }}`. Se escapar um `@Transferência`, um campo ou um marcador de áudio, a resposta é barrada e reescrita.
+- **Coloque a ação no fim da decisão.** "Se o lead confirmar → mande a frase X → @Coleta de Dados" é mais claro que a ação antes da frase.
+- **Ações que não existem não funcionam.** Hoje o `@` não muda etapa do CRM, não põe etiqueta e não desliga a IA por escrito no prompt. Isso é feito pelas automações em [Funções e automações](/agentes/funcoes-e-automacoes).
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Editar as instruções" icon="pen" href="/prompt/editar-instrucoes">
+    Estrutura e exemplos de instruções.
+  </Card>
+  <Card title="Áudios no prompt" icon="headphones" href="/prompt/audios-no-prompt">
+    Marcadores de áudio e envio de mídias.
+  </Card>
+  <Card title="Funções e automações" icon="zap" href="/agentes/funcoes-e-automacoes">
+    O que acontece sozinho a cada passo do lead.
+  </Card>
+  <Card title="Testar antes de ligar" icon="flask-conical" href="/prompt/testar-antes-de-ligar">
+    Confira se as passagens acontecem na hora certa.
+  </Card>
+</CardGroup>

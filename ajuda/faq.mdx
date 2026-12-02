@@ -1,0 +1,114 @@
+---
+title: "Perguntas frequentes"
+description: "Respostas curtas para as dúvidas mais comuns sobre a IA, o atendimento, o CRM e os relatórios."
+icon: "circle-help"
+---
+
+Não achou a sua dúvida aqui? Fale com a equipe LawChat pelo WhatsApp de sempre, em horário comercial.
+
+## Atendimento e IA
+
+<AccordionGroup>
+  <Accordion title="Ativei o agente, mas a IA não responde ninguém. Por quê?">
+    Provavelmente o agente está **em teste**. Em teste, a IA só responde os **números de teste** cadastrados na ativação. Quando estiver tudo certo, abra o agente em **Apps › Agentes Inteligentes**, aba **Ativação**, e clique em **Ativar para todos**. Dá para voltar para teste quando quiser com **Voltar para teste**.
+  </Accordion>
+  <Accordion title="Por que a IA parou de responder um lead?">
+    Os motivos mais comuns:
+
+    - alguém da equipe falou com o lead e a IA pausou por um tempo;
+    - a IA foi desativada na conversa (etiqueta **🤖 IA Desativada** ou botão Controle da IA);
+    - a própria IA passou o caso para a equipe (o lead pediu uma pessoa, o caso precisa de análise, a conversa travou);
+    - o lead assinou o contrato (no fim do funil a IA não responde mais);
+    - a mensagem chegou fora do horário em que a IA atende;
+    - os créditos da IA acabaram, o agente foi pausado ou a IA foi desligada no escritório.
+
+    Em quase todos os casos fica uma **nota** na conversa explicando o motivo. Veja [Ligar e desligar a IA](/atendimento/ligar-desligar-ia).
+  </Accordion>
+  <Accordion title="Respondi o lead pela Central e a IA parou. Quando ela volta?">
+    Quando alguém da equipe escreve para o lead, a IA pausa naquela conversa pelo tempo escolhido em **Pausa por intervenção humana**, na configuração do agente (15min, 30min, 1h, 2h ou Nunca). Cada nova fala da equipe recomeça a contagem. Com **Nunca**, ela só volta quando alguém religar.
+  </Accordion>
+  <Accordion title="Como tiro a IA de uma conversa?">
+    Ponha a etiqueta **🤖 IA Desativada** no contato. Para devolver, tire a etiqueta. Se o escritório instalou o botão **Controle da IA** na conversa, dá para desativar por 30 minutos, 2 horas, 24 horas ou até alguém religar. Veja [Link da conversa](/atendimento/link-da-conversa).
+  </Accordion>
+  <Accordion title="A IA manda mensagem ao lead quando volta a atender?">
+    Não. Ela só responde quando o lead escreve. A exceção é a desativação com prazo: se o lead escreveu durante o prazo e ninguém respondeu, a IA responde essa mensagem quando volta.
+  </Accordion>
+  <Accordion title="Quando a IA volta, ela recomeça a conversa?">
+    Não. Ela continua da fase em que o lead estava e não repete as boas-vindas.
+  </Accordion>
+  <Accordion title="A IA atende de madrugada e no fim de semana?">
+    Por padrão, sim. Na tela **Escritório** (engrenagem **Configurações**, junto do seu nome), no campo **Quando a IA atende**, você escolhe **Sempre, 24 horas**, **Só no horário comercial** (fora dele, responde quando abrir) ou **Só fora do horário** (no horário, a equipe atende). Em teste, a IA sempre responde.
+  </Accordion>
+  <Accordion title="A IA está conversando com um robô ou com alguém que só manda figurinhas. E agora?">
+    A LawChat percebe quando o "lead" parece outro robô de atendimento, repete a mesma mensagem muitas vezes ou manda só figurinhas e imagens sem contexto. Nesses casos a IA se desliga sozinha naquela conversa, antes de gastar créditos, e põe a etiqueta **🤖 IA Desativada**. Se for engano, tire a etiqueta.
+  </Accordion>
+  <Accordion title="A IA fala o valor dos honorários logo no começo?">
+    Não. Os valores só são apresentados na fase **Closer**, depois da triagem. Veja [Como a IA atende](/como-a-ia-atende).
+  </Accordion>
+  <Accordion title="O atendente pode desligar a IA do escritório inteiro?">
+    Não. O atendente pode desligar e religar a IA numa conversa. Pausar um agente ou desligar a IA do escritório é só para o **gestor**.
+  </Accordion>
+</AccordionGroup>
+
+## Contrato
+
+<AccordionGroup>
+  <Accordion title="Quem gera o contrato: a IA?">
+    A IA junta os dados e pede a confirmação do lead. Com o "sim", **o sistema** gera o contrato na ZapSign com os dados do lead e manda o link de assinatura no WhatsApp. Para isso, a ZapSign precisa estar conectada em **Ajustes › Integrações**.
+  </Accordion>
+  <Accordion title="O lead assinou, mas o cartão não andou. Por quê?">
+    Falta o **aviso de assinatura** da ZapSign. Sem ele, o lead não avança sozinho quando assina, o resumo do contrato não sai e os lembretes continuam. O Painel Inicial mostra o alerta **ZapSign sem o aviso de contrato assinado**: clique em **Conectar aviso**. Vale para todos os produtos.
+  </Accordion>
+  <Accordion title="O lead não assinou. A IA cobra?">
+    Sim. Depois que o link é enviado, o sistema manda lembretes 2 horas, 24 horas e 72 horas depois. Os lembretes param quando a assinatura é confirmada.
+  </Accordion>
+</AccordionGroup>
+
+## Follow-up
+
+<AccordionGroup>
+  <Accordion title="Quantas vezes o follow-up insiste com o lead?">
+    No follow-up ligado com o padrão da LawChat, são no máximo 4 tentativas. Quem nunca respondeu à IA recebe no máximo 2, e a penúltima tentativa oferece parar. O follow-up para sozinho quando o lead responde ou quando alguém da equipe assume a conversa.
+  </Accordion>
+  <Accordion title="Como paro o follow-up de um lead?">
+    Desative a IA na conversa (etiqueta **🤖 IA Desativada** ou botão Controle da IA): os follow-ups agendados para ele são cancelados. Responder o lead pela Central também cancela.
+  </Accordion>
+</AccordionGroup>
+
+## CRM
+
+<AccordionGroup>
+  <Accordion title="Preciso usar exatamente os nomes de colunas sugeridos?">
+    Não. Pode usar outros nomes. No passo **Criar o CRM**, você marca qual coluna é cada momento do atendimento. Só a coluna **SDR** é obrigatória. Veja [Etapas da IA no CRM](/crm/etapas-da-ia).
+  </Accordion>
+  <Accordion title="Se eu mover o cartão no CRM, a IA muda junto?">
+    Sim. No painel da IA, arrastar o cartão para outra coluna faz o lead passar para a fase daquela coluna, e a próxima resposta já vem do agente dela. Não vale para lead com contrato assinado ou conversa encerrada.
+  </Accordion>
+  <Accordion title="Onde vejo de qual anúncio o lead veio?">
+    Na descrição do cartão do lead no CRM (campanha, anúncio, fonte e link, quando vierem) e em **Relatórios › Rastreamento de campanhas**.
+  </Accordion>
+</AccordionGroup>
+
+## Painel e créditos
+
+<AccordionGroup>
+  <Accordion title="Um passo dos Primeiros passos não se marca. O que fazer?">
+    Cada passo se marca sozinho quando a condição dele é cumprida: por exemplo, o CRM só fica pronto quando **todas** as 6 etapas estão marcadas, e os Dados do escritório, quando o nome está preenchido. Confira a condição em [Primeiros passos](/primeiros-passos) e recarregue o Painel Inicial.
+  </Accordion>
+  <Accordion title="O Painel Inicial só mostra o tutorial. Como vejo os números?">
+    Enquanto os Primeiros passos não terminam, o Painel Inicial mostra só o tutorial. Clique em **Esconder tutorial** para ver o painel completo. Para trazer o tutorial de volta, clique em **Mostrar de novo**.
+  </Accordion>
+  <Accordion title="O que acontece quando os créditos da IA acabam?">
+    A IA para de responder e deixa a nota "A IA recebeu a mensagem mas não respondeu: os créditos da IA acabaram." As mensagens continuam chegando na Central para a equipe. Recarregue em **Ajustes › Créditos da IA** para a IA voltar a atender. Veja [Créditos da IA](/ajustes/creditos-da-ia).
+  </Accordion>
+  <Accordion title="Quem vê os Relatórios?">
+    Só quem é **gestor** do escritório. O atendente não vê o menu Relatórios.
+  </Accordion>
+</AccordionGroup>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Como a IA atende" icon="route" href="/como-a-ia-atende">As fases do atendimento.</Card>
+  <Card title="Glossário" icon="book-open" href="/glossario">Os termos do painel.</Card>
+</CardGroup>

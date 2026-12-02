@@ -1,0 +1,240 @@
+---
+title: "Editar as instruções"
+description: "Passo a passo para mudar o que a IA faz em cada etapa, como estruturar uma boa instrução e os erros que mais atrapalham."
+icon: "pen"
+---
+
+As instruções de cada etapa são o roteiro que a IA segue com o lead: o que perguntar, em que ordem, o que dizer e quando passar para a próxima etapa. Todo produto já vem com instruções prontas da LawChat. Você só precisa mexer quando quiser adaptar ao jeito do seu escritório.
+
+## Onde fica
+
+**Apps › Agentes Inteligentes › (seu produto) › Editar**, no passo **3 · Conteúdo**, em **Etapas do atendimento**.
+
+## Passo a passo
+
+<Steps>
+  <Step title="Abra o produto">
+    No menu, entre em **Apps › Agentes Inteligentes** e clique em **Editar** no produto que você quer mudar.
+  </Step>
+  <Step title="Vá ao passo Conteúdo">
+    Avance até o passo **3 · Conteúdo**. No menu da esquerda aparecem o **Preenchimento rápido**, as **Etapas do atendimento** (SDR, Período de Graça, Closer, Contratos, Assinatura, Desqualificado) e os **Extras**.
+    {/* PRINT: menu lateral do passo Conteúdo com a lista de etapas e os selos "Padrão" e "Personalizado" */}
+  </Step>
+  <Step title="Escolha a etapa">
+    Clique na etapa. Embaixo do nome aparece **Padrão** (igual ao do catálogo), **Personalizado** (você já mudou) ou **Editando…** (a que está aberta). Os botões **Anterior** e **Próximo** passam de uma etapa para a outra.
+  </Step>
+  <Step title="Edite o texto">
+    Escreva no quadro **Instruções desta etapa**. A barra de cima tem negrito, itálico, títulos, citação e listas. Digite `@` para passar o lead a outra etapa, acionar uma ferramenta ou inserir uma mídia da Biblioteca (veja [Ações com @](/prompt/acoes-com-arroba)). O botão de nota musical insere um marcador de áudio (veja [Áudios no prompt](/prompt/audios-no-prompt)). Embaixo do quadro aparece a contagem de caracteres.
+  </Step>
+  <Step title="Confira as Frases para Transferência">
+    Embaixo do texto fica o quadro **Frases para Transferência**, só para leitura. Ele mostra a frase de **Entrada neste agente** e as saídas que o seu texto usa. Essas frases são fixas, definidas pela LawChat.
+  </Step>
+  <Step title="Salve e publique">
+    O que você digita fica guardado como rascunho ao trocar de etapa ou de passo ("Tudo é salvo automaticamente ao navegar"). **Os leads só recebem a mudança depois que você publica.** Avance até o passo **Revisão** e clique em **Confirmar e salvar**. O número entre parênteses no botão é a quantidade de mudanças.
+  </Step>
+  <Step title="Teste">
+    Converse com o agente antes de liberar para todos. Veja [Testar antes de ligar](/prompt/testar-antes-de-ligar).
+  </Step>
+</Steps>
+
+<Warning>
+Nas etapas que passam o lead adiante (SDR, Período de Graça e Closer), o texto precisa ter pelo menos uma saída, como `@Comercial` ou `@Transferência: Coleta de Dados`. Se você apagar todas, o painel mostra "Falta a Frase para Transferência — não é possível salvar." Desfaça com Ctrl+Z.
+</Warning>
+
+## Estrutura de uma boa instrução
+
+As instruções do catálogo seguem a mesma forma. Vale manter, porque a IA segue melhor um texto organizado em blocos com título:
+
+| Bloco | O que escrever | Exemplo curto |
+|---|---|---|
+| **Contexto** | Quem é a atendente, de qual escritório e para que serve esta etapa | "`{{NOME AGENTE}}` é SDR do escritório `{{NOME ESCRITORIO}}`. Sua função é qualificar os leads do tráfego pago." |
+| **Objetivo e travas** | O que desqualifica e, tão importante quanto, o que **não** desqualifica | "Aposentado desqualifica. MEI ou autônomo não desqualifica." |
+| **Conduta** | Jeitos específicos do seu escritório | "Atendimento presencial só se o lead pedir." |
+| **Abertura** | A primeira mensagem, com a mídia de boas-vindas, se houver | "Olá! Me chamo `{{NOME AGENTE}}`..." |
+| **Respostas que já contam** | Jeitos de o lead responder que valem como resposta | "'Era fichado' = carteira assinada SIM." |
+| **Perguntas** | Lista numerada, na ordem, uma pergunta por item, com o caminho de cada resposta | "8. Estava de carteira assinada? SIM → pergunta 11. NÃO → pergunta 9." |
+| **Decisão** | Quando o lead vai para cada etapa, com a seta | "Qualificado → `@Comercial`. Qualquer trava → `@Desqualificado`." |
+
+Os quatro pontos que não podem faltar:
+
+1. **Objetivo da etapa:** o que precisa estar resolvido quando ela termina.
+2. **O que perguntar:** perguntas numeradas, com o texto exato entre aspas quando a palavra importa.
+3. **Quando avançar:** a condição e a seta para a etapa seguinte (`→ @Comercial`, `→ @Desqualificado`, `→ @Análise da equipe`).
+4. **O que nunca fazer nesta etapa:** só o que é específico do seu caso. Tom, promessas e uma pergunta por vez já vêm das regras da LawChat.
+
+<Tip>
+Escreva a frase exata entre aspas quando ela precisa sair igual ("Conseguiu entender certinho como funciona o benefício?"). Sem aspas, a IA reescreve com as palavras dela.
+</Tip>
+
+## Exemplos de antes e depois
+
+### Auxílio-Acidente, SDR: desqualificação errada e promessa
+
+<Tabs>
+  <Tab title="Antes">
+```
+Pergunte a data do acidente, a profissão, como foi e se ficou sequela.
+Se não tinha carteira assinada, desqualifique.
+Se tiver sequela, diga que ele tem direito e que o benefício sai em uns 3 meses.
+```
+  </Tab>
+  <Tab title="Depois">
+```
+# PERGUNTAS (na ordem; pule o que o lead já disse)
+1. "Em que mês e ano aconteceu o acidente? Pode ser aproximado."
+   - Não lembra o mês: aceite só o ano.
+2. "Me diga, [primeiro nome], qual era a sua profissão na época do acidente?"
+3. "Como aconteceu o acidente?"
+4. "O acidente deixou alguma sequela ou limitação, mesmo que leve?"
+   - NÃO: explique que qualquer dor ou dificuldade conta e pergunte de novo.
+     Se mesmo assim não houver nenhuma → @Desqualificado
+5. "Você estava registrado com carteira assinada quando o acidente aconteceu?"
+   - SIM → pergunta 6
+   - NÃO (MEI, autônomo, desempregado) → @Período de Graça
+6. "Você já tem advogado cuidando do seu Auxílio-Acidente?"
+   - NÃO → @Comercial
+   - SIM, cuidando hoje deste caso → @Desqualificado
+```
+  </Tab>
+</Tabs>
+
+O que mudou:
+- **Uma pergunta por item.** A IA faz uma por mensagem; com tudo numa frase só, ela se perde na ordem.
+- **Sem carteira não é motivo para desqualificar.** Quem decide se a pessoa ainda estava coberta pelo INSS é a etapa Período de Graça, com a conta feita pelo sistema.
+- **Sem "você tem direito".** A frase é barrada pela conferência da LawChat; se a IA insistir, a conversa vai para a equipe.
+- **Sem prazo.** A regra fixa da LawChat manda dizer que o prazo depende da análise do INSS. Um prazo escrito na instrução briga com essa regra e a IA fica entre as duas.
+
+### BPC infantil, SDR: conta de renda e pedido de laudo
+
+<Tabs>
+  <Tab title="Antes">
+```
+Pergunte quantas pessoas moram na casa e quanto cada uma ganha.
+Some tudo, divida pelo número de pessoas e diga se passa do limite.
+Peça para mandar o laudo da criança aqui no chat para a gente analisar.
+```
+  </Tab>
+  <Tab title="Depois">
+```
+# PERGUNTAS (na ordem; pule o que o lead já disse)
+1. "Quantas pessoas moram na casa, contando com a criança?"
+2. "Somando tudo o que entra na casa por mês, mais ou menos quanto dá?"
+   - Não sabe ao certo: aceite o valor aproximado e siga.
+3. "A criança tem algum acompanhamento médico ou diagnóstico?"
+   - Qualquer resposta segue. Não peça laudo pelo chat.
+4. "Algum advogado já está cuidando do BPC dela hoje?"
+   - NÃO → @Comercial
+   - SIM, cuidando hoje deste pedido → @Desqualificado
+```
+  </Tab>
+</Tabs>
+
+O que mudou:
+- **Nada de conta de renda.** As regras do BPC da LawChat proíbem mostrar a conta ao lead: quem avalia a renda é o escritório. Uma instrução que manda fazer a conta briga com a regra fixa.
+- **Nada de laudo pelo chat.** A regra fixa do BPC também proíbe pedir laudo, exame ou relatório médico pelo chat e comentar documento.
+- **O benefício é da criança.** Escreva as perguntas sobre quem vai receber, não sobre a mãe.
+
+### Closer: honorários no lugar certo
+
+<Tabs>
+  <Tab title="Antes (escrito no SDR)">
+```
+Se perguntarem o valor, diga que cobramos 30% dos atrasados mais 3 parcelas.
+```
+  </Tab>
+  <Tab title="Depois (escrito no Closer)">
+```
+## ETAPA 4 — Honorários
+Enviar somente o áudio abaixo, sem texto adicional:
+[[audio:Honorários]]
+
+Perguntar:
+"Conseguiu entender certinho as condições dos honorários?"
+```
+  </Tab>
+</Tabs>
+
+O que mudou: os honorários do cadastro só chegam à IA do **Closer em diante**, e a regra fixa da LawChat manda falar de número só a partir daí. Um número escrito no SDR briga com essa regra. No SDR, a própria regra já responde por você: o lead só paga se o benefício for aprovado, e as condições são explicadas logo depois. No Closer, use **Extras › Honorários** ou o áudio de honorários: número diferente do cadastrado é barrado.
+
+### Contratos: pedir o que já foi dito
+
+<Tabs>
+  <Tab title="Antes">
+```
+Peça o nome completo do lead e a profissão.
+```
+  </Tab>
+  <Tab title="Depois">
+```
+Se ainda não souber o nome completo, peça: "Qual é o seu nome completo, como está no documento?"
+```
+  </Tab>
+</Tabs>
+
+O que mudou: a IA recebe a lista de **dados já informados** pelo lead e as regras já mandam não perguntar de novo. Mesmo assim, uma ordem seca ("peça o nome") empurra a IA a perguntar. Escreva a condição ("se ainda não souber").
+
+## Erros comuns
+
+<AccordionGroup>
+  <Accordion title="Instrução longa demais">
+    Quanto mais longo o texto, maior a chance de a IA pular um passo ou misturar regras. Corte o que já vem das regras da LawChat (tom, uma pergunta por vez, sem promessas, formato da resposta) e o que é de outra etapa. Se uma parte só serve para um tipo de lead, deixe curta e direta.
+  </Accordion>
+  <Accordion title="Contradições">
+    Exemplo que já aconteceu: uma instrução dizia "desqualifique quem já teve o pedido negado" e, na lista de objeções, "Já tentei e negaram: siga a qualificação". A IA fica entre as duas e decide diferente a cada conversa. Antes de publicar, procure no texto e nas **Objeções** regras que falam do mesmo assunto.
+  </Accordion>
+  <Accordion title="Pedir o que o lead já disse">
+    Escreva "se ainda não sabe" antes das perguntas de dados e liste em **Respostas que já contam** os jeitos comuns de responder ("era fichado" = carteira assinada). Assim a IA reconhece a resposta e não pergunta de novo.
+  </Accordion>
+  <Accordion title="Prometer resultado, valor ou prazo">
+    "Você tem direito sim", "garanto", "vai ganhar", "causa ganha" são barrados antes de chegar ao lead. A IA reescreve uma vez; se insistir, o lead recebe uma mensagem segura e a conversa vai para a equipe. A única exceção é "boas chances", que vale só no Closer, quando o roteiro manda. Valor e prazo do benefício também ficam de fora: a regra fixa proíbe prometer os dois e, sobre prazo, manda dizer que depende da análise do INSS.
+  </Accordion>
+  <Accordion title="Pedir várias coisas numa mensagem">
+    As regras da LawChat mandam uma pergunta por resposta. Uma instrução com "pergunte nome, CPF e endereço" vira três mensagens, uma de cada vez. Se a ordem importa, numere.
+  </Accordion>
+  <Accordion title="Mandar fazer o que as regras proíbem">
+    Algumas ordens nunca funcionam, porque as regras fixas valem mais: pedir senha ou código de verificação, oferecer ligação ou chamada de vídeo, dizer que o escritório "não atende" um assunto, fazer conta de datas ou de renda na frente do lead, escrever um link que não está no roteiro.
+  </Accordion>
+  <Accordion title="Apagar a seta ou a frase de transferência">
+    Sem `@Comercial` (ou outra saída) no texto, a IA não tem para onde passar o lead e ele fica parado na etapa. Nas etapas SDR, Período de Graça e Closer o painel nem deixa salvar sem saída.
+  </Accordion>
+  <Accordion title="Escrever a regra numa etapa e esperar que valha em outra">
+    Cada etapa só lê a própria instrução. O que vale para o atendimento todo vai nas **Perguntas frequentes** e nas **Objeções**, que entram em todas as etapas.
+  </Accordion>
+</AccordionGroup>
+
+## Versões e como voltar atrás
+
+Toda vez que você salva, a LawChat guarda uma cópia de tudo o que o agente usa: instruções, frases de troca, perguntas frequentes, objeções e regras.
+
+<Steps>
+  <Step title="Abra as versões">
+    No topo do editor do produto, clique em **Versões** (ao lado de **Editar**). A tela mostra três quadros: **No ar agora**, **Rascunho** e **Histórico**.
+  </Step>
+  <Step title="Compare">
+    Na **Linha do tempo**, clique em **Ver diferenças** para ver o que cada versão mudou.
+  </Step>
+  <Step title="Volte para uma versão antiga">
+    Clique em **Usar esta versão como rascunho** e confirme em **Usar como rascunho**. Os textos dela vão para o editor. Nada muda para os leads até você conferir e salvar. Se você tinha mudanças não salvas, elas são descartadas.
+  </Step>
+</Steps>
+
+<Note>
+Quando a LawChat atualiza o produto no catálogo, aparece o aviso "Atualização do produto disponível". Clique em **Revisar o que mudou** e escolha o que trazer para o seu agente. Depois é só salvar.
+</Note>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Como o prompt é montado" icon="layers" href="/prompt/como-o-prompt-e-montado">
+    O que a IA lê além da sua instrução.
+  </Card>
+  <Card title="Ações com @" icon="at-sign" href="/prompt/acoes-com-arroba">
+    Passar o lead, gerar contrato, chamar a equipe.
+  </Card>
+  <Card title="Evitar alucinações" icon="shield-check" href="/prompt/alucinacoes">
+    Como impedir que a IA invente.
+  </Card>
+  <Card title="Checklist" icon="list-checks" href="/prompt/checklist">
+    O que conferir antes de publicar.
+  </Card>
+</CardGroup>

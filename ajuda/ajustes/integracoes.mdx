@@ -1,0 +1,160 @@
+---
+title: "Integrações"
+description: "Conecte a conta da plataforma de atendimento, confira os números de WhatsApp da IA, escolha o painel do CRM e configure a ZapSign para os contratos."
+icon: "plug-zap"
+---
+
+Esta página explica as duas telas de integração do painel:
+
+- **Integrações** (da conta): a tela da plataforma de atendimento LawChat com os canais, webhooks e apps da conta, aberta dentro do painel.
+- **Integrações da IA**: a tela do painel que liga a IA à sua conta. É aqui que ficam a conexão com a Central de Atendimento, os números de WhatsApp que a IA usa, o painel do CRM e a ZapSign do contrato.
+
+<Info>O consumo da IA sai dos [Créditos da IA](/ajustes/creditos-da-ia) do escritório. Não existe campo para chave própria de provedor de IA: a IA usa sempre a chave da LawChat.</Info>
+
+## Onde fica
+
+- **Ajustes › Integrações** (logo abaixo de **Conta**): a tela de integrações da plataforma.
+- **Ajustes › Integrações da IA**: a tela da IA. Ela também abre pelo item **Integrações** que fica mais embaixo no menu de **Ajustes**, depois de **Dados do escritório**.
+
+<Note>O menu **Ajustes** só aparece para quem tem o papel **Gestor**.</Note>
+
+<Tip>Na maioria das contas a equipe LawChat já deixa a conexão pronta. Você só precisa desta tela para conferir se está tudo certo, escolher o painel do CRM e configurar a ZapSign.</Tip>
+
+{/* PRINT: Integrações da IA com os quadros LawChat, CRM da LawChat e ZapSign (contrato) */}
+
+---
+
+## 1. Conexão com a Central de Atendimento (quadro LawChat)
+
+O primeiro quadro mostra a situação da conexão ao lado do título.
+
+### Chave de acesso
+
+<Steps>
+  <Step title="Pegue a chave na Central">
+    Na Central de Atendimento, vá em **Ajustes › Integrações › Integração via API** e copie a chave.
+  </Step>
+  <Step title="Cole no painel">
+    Em **Chave de acesso da Central de Atendimento**, cole a chave e clique em **Salvar**. O painel salva e testa na hora ("Token salvo e testado").
+  </Step>
+</Steps>
+
+A chave fica guardada com segurança. Depois de salva, o campo mostra só o final dela ("Salvo, termina em ..."). Se der erro, a mensagem aparece logo abaixo do campo.
+
+### Recebimento das mensagens
+
+É o que liga a IA às mensagens que chegam no WhatsApp. A situação aparece como **conectado**, **não conectado** ou **desconectado**.
+
+- A ativação do primeiro agente já liga o recebimento sozinha.
+- O sistema confere a cada 10 minutos e religa se cair.
+- O botão muda conforme a situação: **Ligar o recebimento**, **Conferir o recebimento** ou **Religar o recebimento**.
+
+<Warning>Se aparecer que o recebimento caiu e não deu para religar sozinho, **as mensagens não chegam à IA** até alguém clicar em **Religar o recebimento**. Se o aviso continuar, fale com o suporte LawChat.</Warning>
+
+### Números encontrados na LawChat
+
+A tabela lista os números de WhatsApp da conta:
+
+| Coluna | O que mostra |
+|---|---|
+| **Número** | O número de WhatsApp. |
+| **Tipo** | **API oficial · janela de 24 h** ou **não oficial**. |
+| **Mensagens** | **recebendo mensagens · última há ...**, **sem mensagens há ...** (mais de 24 h sem mensagem de lead), **ainda sem mensagens** ou **sem número**. |
+| **Agente** | O agente que usa o número, ou **livre**. |
+| **Situação** | **ativo** ou **desconectado no WhatsApp**. |
+
+- **Buscar números de novo**: lê de novo os números da conta. Use depois de conectar um número novo na plataforma.
+- **Testar conexão**: confere, só lendo (nada muda na conta), a conta da LawChat (token), o número de WhatsApp, o recebimento das mensagens, o endereço público do servidor e se há mensagens chegando. Cada passo aparece com ✓, ⚠ ou ✗. Resolva o passo com ✗ e teste de novo.
+
+<Note>Número da **API oficial**: fora da janela de 24 horas desde a última mensagem do lead, só sai mensagem com modelo aprovado pela Meta. Veja [Modelos de mensagens](/ajustes/modelos-de-mensagens).</Note>
+
+---
+
+## 2. CRM da LawChat
+
+Este quadro só aparece depois que a conexão está certa. Ele diz em qual painel do CRM os leads da IA aparecem.
+
+<Steps>
+  <Step title="Leia os painéis">
+    Clique em **Ler painéis**.
+  </Step>
+  <Step title="Escolha o painel">
+    Em **Painel**, escolha o painel. Abaixo aparecem as colunas dele, na ordem.
+  </Step>
+  <Step title="Salve">
+    Clique em **Usar este painel**. O painel em uso passa a aparecer como **Painel em uso**.
+  </Step>
+  <Step title="Ligue as etapas às colunas">
+    Depois, ligue cada momento do atendimento a uma coluna em **Painel Inicial › Primeiros passos › Criar o CRM**. Veja [Etapas da IA no CRM](/crm/etapas-da-ia).
+  </Step>
+</Steps>
+
+---
+
+## 3. ZapSign (contrato)
+
+A ZapSign é onde o contrato é gerado e assinado. O quadro mostra a situação ao lado do título.
+
+### Conectar a conta da ZapSign
+
+<Steps>
+  <Step title="Pegue o token">
+    Na ZapSign, vá em **Configurações › Integrações › API** e copie o token.
+  </Step>
+  <Step title="Cole e escolha o ambiente">
+    Em **Chave de acesso da ZapSign**, cole o token e escolha **Conta real** ou **Conta de teste**. Clique em **Salvar**. O painel testa lendo os modelos da sua conta.
+  </Step>
+</Steps>
+
+<Warning>Cada escritório usa o token da própria conta da ZapSign. Um token que já está ligado a outro escritório é recusado, para nenhum contrato sair na conta de outra pessoa.</Warning>
+
+### Aviso de contrato assinado
+
+O campo **Aviso de contrato assinado** mostra o endereço que avisa o sistema quando o lead assina. Normalmente ele é criado sozinho quando você conclui a ZapSign na ativação do agente. Se precisar fazer à mão, copie o endereço e cole na ZapSign em **Configurações › Webhooks**, no evento "documento assinado". Mesmo sem ele, o sistema confere a assinatura quando o lead diz que assinou e nos lembretes.
+
+### Modelo de contrato e campos
+
+<Steps>
+  <Step title="Leia os modelos">
+    Clique em **Ler modelos da ZapSign** e escolha o modelo em **Modelo de contrato**.
+  </Step>
+  <Step title="Ligue os campos">
+    Na tabela **Campos do contrato e de onde vem cada dado**, cada campo do modelo (coluna **Campo no contrato**) recebe um dado em **Preencher com**. Campos com o mesmo nome do modelo padrão da LawChat já vêm ligados sozinhos. Campo sem ligação vai em branco no contrato, e a tela avisa quantos estão assim.
+  </Step>
+</Steps>
+
+O modelo desta tela é o **modelo padrão do escritório**: vale para o agente que não tem modelo próprio. Produtos com modelo próprio são configurados na tela do produto, e salvar aqui não muda esses.
+
+### Versões, lembretes e mensagens
+
+| Campo | O que faz |
+|---|---|
+| **Máximo de versões por lead** | Quantas vezes o contrato pode ser refeito para o mesmo lead (de 1 a 10; vem 3). Depois disso, alteração no contrato fica com a equipe. |
+| **Lembretes de assinatura (horas depois do envio)** | Quando lembrar quem não assinou (vem "2, 24, 72"). Desmarque **Lembrar quem não assinou** para não mandar lembretes. |
+| **Áudio ou vídeo depois da assinatura (opcional)** | Mídia que vai para o lead logo que ele assina, antes da mensagem de confirmação. Use **Escolher da Biblioteca** ou **Usar a gravação do roteiro**. Com o campo vazio, a gravação "Contrato assinado" do roteiro de gravação entra sozinha. |
+| **Mensagens ao lead** | Os textos do link do contrato, do contrato atualizado, de depois que o lead assina, do lembrete e de quando a ZapSign recusa (a equipe envia). Vazio usa o texto padrão. Nos textos com link, escreva `{link}` onde o link deve aparecer. |
+
+Clique em **Salvar configuração do contrato**.
+
+### Ligar a ZapSign no agente
+
+Depois de salvar, abra o agente (**Apps › Agentes Inteligentes › Editar**), vá ao passo **4 Integrações** e clique em **Conectar** na ZapSign. A partir daí a IA pede os dados, confirma com o lead, e o sistema gera o contrato, manda o link, lembra e confere a assinatura.
+
+---
+
+## Erros comuns
+
+- **Salvar fica cinza**: a chave colada é curta demais. Copie de novo, inteira.
+- **"O recebimento de mensagens ainda não está liberado na sua conta"**: fale com o suporte LawChat.
+- **Número não aparece na lista**: clique em **Buscar números de novo**. Se ainda não aparecer, confira o canal em [Conta › Canais de atendimento](/ajustes/conta).
+- **Número com "sem mensagens há ..."**: mande uma mensagem de teste para o número e use **Testar conexão**.
+- **Campos do contrato em branco**: confira a tabela de campos e ligue cada um a um dado.
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Ativar um agente" href="/agentes/ativar-um-agente">Número, CRM e contrato na ativação.</Card>
+  <Card title="Etapas da IA no CRM" href="/crm/etapas-da-ia">Qual coluna é cada etapa.</Card>
+  <Card title="Roteiros de gravação" href="/apps/roteiros-de-gravacao">A gravação "Contrato assinado".</Card>
+  <Card title="Ferramentas" href="/apps/ferramentas#resumo-de-contrato">Resumo do contrato assinado.</Card>
+</CardGroup>

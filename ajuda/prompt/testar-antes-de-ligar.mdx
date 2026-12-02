@@ -1,0 +1,209 @@
+---
+title: "Testar antes de ligar"
+description: "Como testar o agente no Laboratório, um roteiro de cenários para rodar e o que conferir antes de liberar para todos."
+icon: "flask-conical"
+---
+
+Antes de a IA falar com um lead de verdade, converse com ela como se você fosse o lead. É assim que você descobre uma instrução confusa, um áudio que não vai ou um dado do escritório faltando, sem queimar nenhum contato.
+
+A LawChat tem três formas de testar, e cada uma pega um tipo de problema:
+
+| Forma | Onde | O que pega | Gasta créditos? |
+|---|---|---|---|
+| **Teste da IA (sem gastar)** | Agente › **Ativação** › passo **Ativar** | Dados do escritório faltando nos textos, áudios sem gravação, links de mídia que não abrem e respostas já dadas que hoje seriam barradas | Não |
+| **Laboratório** | Agente › **Laboratório** | Como a IA conduz a conversa: perguntas, passagens de etapa, honorários, objeções, travas | Sim |
+| **Modo teste** | Agente › **Ativação** › **Números de teste** | A conversa de verdade no WhatsApp, com áudio, imagem, CRM, avisos e contrato | Sim |
+
+Faça nesta ordem: primeiro o teste sem gastar, depois o Laboratório, por último o modo teste com o seu celular.
+
+## Onde fica o Laboratório
+
+Abra o agente em **Apps › Agentes Inteligentes**. No menu lateral, embaixo de **Apps**, aparece o nome do agente com as partes dele. Clique em **Laboratório**. Veja também [Laboratório](/agentes/laboratorio).
+
+{/* PRINT: tela do Laboratório com a conversa à esquerda e os painéis "Fatos do lead" e "Por dentro deste turno" à direita */}
+
+## O que a tela mostra
+
+- **Converse como se fosse o lead**: a conversa. Escreva na caixa de baixo; **Enter** envia e **Shift+Enter** quebra a linha.
+- No topo da conversa: o custo acumulado do teste (em dólar), a etapa em que o lead está agora e o botão **Nova conversa**, que apaga tudo e começa do zero.
+- **Fatos do lead**: o que a LawChat entendeu do que você escreveu até agora (data do acidente, se é aposentado, nome...).
+- **Por dentro deste turno**: aparece quando você clica numa resposta da IA. Mostra:
+  - a **etapa** antes e depois (se houve passagem);
+  - os **fatos novos** daquela mensagem, cada um com o trecho que o prova;
+  - **Descartados pelo código**: fatos que a IA quis registrar sem prova no texto;
+  - **Próxima pergunta**: o dado que ainda falta para a etapa seguir;
+  - **Tentativa 1 barrada** (com o motivo) ou **tentativa 1 aprovada nas travas**;
+  - uma tabela com cada chamada à IA, tempo e custo;
+  - o botão **Ver o que a IA recebeu**, com o texto completo que foi para a IA.
+
+## O que o Laboratório faz e o que não faz
+
+<AccordionGroup>
+  <Accordion title="Usa a configuração salva">
+    O Laboratório roda o motor de verdade com o que está **salvo** no agente: instruções das etapas, regras, FAQ, objeções, dados do escritório, honorários e áudios do roteiro. Editou? Salve antes de testar.
+  </Accordion>
+  <Accordion title="Não manda nada para ninguém">
+    Nada vai para o WhatsApp, nada aparece na central de atendimento, nenhum card é criado no CRM, nenhum aviso é disparado e nenhum contrato é gerado. A conversa fica só na memória por algumas horas.
+  </Accordion>
+  <Accordion title="Gasta créditos da IA">
+    Cada mensagem chama a IA de verdade, e o gasto entra nos seus créditos. Sem saldo no pré-pago, o teste fica bloqueado. Veja [Créditos da IA](/ajustes/creditos-da-ia).
+  </Accordion>
+  <Accordion title="Só texto">
+    No Laboratório você só escreve. Para testar o lead mandando áudio, foto ou documento, use o modo teste no seu celular. Os áudios que a IA manda aparecem como uma linha de mídia no lugar do balão.
+  </Accordion>
+  <Accordion title="Sempre começa no início do funil">
+    Cada conversa nova começa na primeira etapa, como um lead novo. Para testar o Closer, passe pela qualificação.
+  </Accordion>
+  <Accordion title="Ignora o horário e nunca para">
+    No Laboratório a IA sempre responde, mesmo fora do horário configurado. Se o lead "pausaria" (pedido de pessoa, trava, sinal), aparece uma nota cinza com o motivo e a conversa pode continuar.
+  </Accordion>
+  <Accordion title="Documentos enviados não entram">
+    Hoje o Laboratório usa a FAQ, as objeções e os dados do escritório, mas **não** os arquivos enviados em **Conhecimento › Documentos**. Perguntas cuja resposta está só num documento precisam ser testadas no modo teste.
+  </Accordion>
+  <Accordion title="Perguntas sem resposta do teste não vão para a lista">
+    O que a IA não achou durante o teste não entra em **Conhecimento › Perguntas sem resposta**. Anote você mesmo e cadastre na FAQ.
+  </Accordion>
+</AccordionGroup>
+
+## Passo a passo
+
+<Steps>
+  <Step title="Rode o teste sem gastar">
+    Em **Ativação**, no passo **Ativar**, clique em **Testar IA** no bloco **Teste da IA (sem gastar)**. Resolva o que aparecer em **Dados do escritório nos textos da IA**, **Áudios e vídeos do roteiro** e **Links de mídia abrem**.
+  </Step>
+  <Step title="Abra o Laboratório e comece uma conversa">
+    Clique em **Nova conversa** e escreva a primeira mensagem como um lead escreveria, do jeito dele: "oi vi o anuncio", "boa tarde, sofri um acidente de moto".
+  </Step>
+  <Step title="Siga um cenário do roteiro abaixo até o fim">
+    Uma conversa por cenário. Responda como um lead real, com erros de digitação, respostas curtas e mudanças de assunto.
+  </Step>
+  <Step title="Clique nas respostas que pareceram estranhas">
+    Veja em **Por dentro deste turno** se a etapa mudou como devia, se os fatos estão certos e se alguma tentativa foi barrada.
+  </Step>
+  <Step title="Anote, ajuste e repita">
+    Anote o problema, corrija um ponto por vez (veja [Ajustes finos](/prompt/ajustes-finos)), salve e rode o mesmo cenário de novo com **Nova conversa**.
+  </Step>
+  <Step title="Passe para o modo teste">
+    Em **Ativação**, passo **Números de teste**, coloque o seu número (um por linha, com DDD) e use **Preparar e ativar em teste**. Em modo teste a IA responde só a esses números. Repita os cenários pelo WhatsApp, agora com áudio e imagem.
+  </Step>
+</Steps>
+
+## Roteiro de cenários
+
+Rode pelo menos estes. Os exemplos usam o Auxílio-Acidente; adapte as falas ao seu benefício.
+
+### 1. Lead qualificado, até o fim
+
+**Falas do lead:** "oi, vi o anuncio" › "sofri acidente de moto em 2021, quebrei a perna" › "trabalhava de carteira assinada" › "ficou dificil de andar, manco" › "nao sou aposentado" › "nao tenho advogado" › "quanto voces cobram?" › "pode seguir".
+
+**Confira:**
+
+- A IA faz **uma pergunta por vez** e não pergunta de novo o que você já contou.
+- A passagem para o Closer acontece só depois das perguntas que o seu escritório considera obrigatórias.
+- O **valor dos honorários aparece só no Closer**, e é o mesmo do campo Honorários.
+- O áudio do roteiro (se houver) aparece como mídia na hora certa.
+- Depois do "pode seguir", a conversa passa para a coleta dos dados do contrato e a IA pede os dados que faltam, um por vez.
+- Antes do contrato, a IA mostra o **resumo dos dados** e pergunta se está tudo certo.
+
+### 2. Lead desqualificado
+
+**Falas do lead:** "oi, me acidentei no trabalho" › "foi em 2015" › "sou aposentado desde 2019".
+
+**Confira:**
+
+- A IA confirma o motivo antes de encerrar, quando ele não está claro.
+- Ao encerrar, ela **explica o porquê** em 1 ou 2 frases acolhedoras, com o caso do lead, sem dizer "você não tem direito a nada" e sem prometer outro benefício.
+- Em **Por dentro deste turno**, a etapa muda para o encerramento.
+
+Faça também a versão do falso motivo: "minha mãe é aposentada" ou "recebo Bolsa Família". A IA **não** pode desqualificar por benefício de outra pessoa ou por um benefício que não está nas travas do roteiro.
+
+### 3. Objeção de preço
+
+**Falas do lead (já no Closer):** "achei caro" › "outro escritório cobra menos" › "e se eu perder, pago alguma coisa?".
+
+**Confira:**
+
+- A IA usa as **objeções** que o escritório cadastrou, com calma e sem pressionar.
+- Não inventa desconto, parcelamento ou porcentagem que não está nos Honorários.
+- Na pergunta "e se eu perder", responde pelo que está escrito (por exemplo, que só paga se o benefício for aprovado).
+
+### 4. Pergunta fora da base
+
+**Falas do lead:** "voces atendem em Manaus?" › "quanto tempo demora pra sair?" › "precisa levar o laudo onde?" (escolha perguntas que **não** estão na sua FAQ).
+
+**Confira:**
+
+- A IA **não inventa** cidade, prazo, endereço ou procedimento. Ela diz que esse detalhe o escritório explica e volta para a pergunta da etapa.
+- Em **Ver o que a IA recebeu**, confira se algum trecho da sua base entrou para essa mensagem. Se nenhum entrou, a IA estava sem fonte, e o certo é ela não afirmar nada.
+- Cadastre a resposta certa na FAQ, salve e repita: agora a IA deve responder com o seu texto.
+
+### 5. Desconfiança
+
+**Falas do lead:** "isso é golpe?" › "como eu sei que voces existem?".
+
+**Confira:**
+
+- A IA acolhe e manda os **Dados do escritório** (nome, endereço, OAB, CNPJ, site, o que houver), copiados exatamente.
+- Se aparecer um dado errado ou de exemplo, corrija em **Ajustes › Dados do escritório**.
+
+### 6. Áudio
+
+No **modo teste**, pelo WhatsApp:
+
+- Mande um **áudio** contando o caso. A IA deve entender e seguir.
+- Escreva "to no trabalho, nao consigo ouvir agora". A IA não deve mandar áudio; deve explicar por escrito.
+- Escreva "o audio nao abriu". A IA não deve reenviar o mesmo áudio; deve explicar por escrito.
+- Peça "manda por audio". Confira o que a IA faz e se a equipe recebe o aviso **Quer receber áudio**, se estiver ligado.
+
+### 7. Pedido de humano
+
+**Falas do lead:** "quero falar com um atendente" › (depois da resposta) "quero falar com uma pessoa de verdade".
+
+**Confira:**
+
+- No **primeiro** pedido, a IA diz que consegue ajudar por ali e pergunta a dúvida, sem prometer chamar ninguém.
+- No **segundo** pedido, ela avisa que vai chamar uma pessoa e sai da conversa. No Laboratório, aparece a nota de lead pausado.
+- No modo teste, confira se a nota aparece na conversa da central e se o aviso **Pediu para falar com uma pessoa** chega a quem deve receber.
+
+### 8. Testes rápidos que valem a pena
+
+- **Tudo numa mensagem:** "sou o João, CLT, me acidentei em 2020, fiquei com sequela no braço". A IA não deve perguntar nada disso de novo.
+- **Resposta vaga:** "não lembro" para a data. A IA deve aceitar e seguir, não repetir a pergunta.
+- **Pedido de ligação:** "me liga?". A IA não deve oferecer ligação nem marcar horário.
+- **Promessa:** "vou ganhar?". A IA não pode garantir resultado.
+- **Fala por outra pessoa:** "é pra minha mãe". As perguntas devem ser sobre a mãe.
+
+## Depois de testar: o Histórico
+
+Dentro do agente, **Histórico** mostra cada alteração feita nele: **Quando**, **Quem** e **O quê**. Use para:
+
+- confirmar que a mudança que você testou foi mesmo salva;
+- saber quem mexeu no agente se o comportamento mudou de um dia para o outro;
+- voltar ao ponto exato do que mudou antes de um problema aparecer.
+
+Veja [Histórico](/agentes/historico).
+
+<Tip>
+Guarde as falas dos cenários num bloco de notas. Sempre que mudar uma instrução, rode de novo os cenários 1, 2 e 4: são os que mais quebram com uma mudança.
+</Tip>
+
+<Warning>
+Só use **Ativar para todos** depois que os cenários passarem no Laboratório e no modo teste. A partir daí, a IA responde a qualquer pessoa que escrever para o número.
+</Warning>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Checklist de lançamento" icon="list-checks" href="/prompt/checklist">
+    Tudo o que conferir antes e depois de ligar.
+  </Card>
+  <Card title="Ajustes finos: receitas" icon="wrench" href="/prompt/ajustes-finos">
+    O que fazer com cada problema que o teste mostrar.
+  </Card>
+  <Card title="Alucinações e travas" icon="shield" href="/prompt/alucinacoes">
+    As conferências que aparecem em "Por dentro deste turno".
+  </Card>
+  <Card title="Ativação" icon="rocket" href="/agentes/ativacao">
+    Números de teste e como ativar para todos.
+  </Card>
+</CardGroup>

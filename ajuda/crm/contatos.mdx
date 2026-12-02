@@ -1,0 +1,66 @@
+---
+title: "Contatos"
+description: "A lista de contatos da conta, com etiquetas e campos, e o que a IA muda neles."
+icon: "contact"
+---
+
+Em **Contatos** ficam todas as pessoas que já falaram com o escritório pelo WhatsApp, com as etiquetas e os campos de cada uma. É a mesma lista de contatos da plataforma de atendimento, aberta dentro do painel.
+
+## Onde fica
+
+Menu **CRM › Contatos**.
+
+{/* PRINT: tela CRM › Contatos, com a lista de contatos e as etiquetas */}
+
+## O que você encontra aqui
+
+- **A lista de contatos** da conta, com nome e telefone.
+- **As etiquetas** de cada contato. É por elas que você vê, num relance, em que fase o lead está e se a IA está desativada.
+- **Os campos** do contato, para a equipe completar quando precisar.
+
+As telas de Contatos e Painéis abrem juntas: trocar de uma para a outra é instantâneo, sem novo login.
+
+## O que a IA faz nos contatos
+
+A IA não apaga nem renomeia contatos. Ela só **põe e tira etiquetas**:
+
+| Etiqueta | Quando a IA põe |
+|---|---|
+| 📞 SDR | Quando o lead chega. |
+| 🛒 Comercial | Quando o lead passa para a proposta (Closer). |
+| 📄 Contrato em Elaboração | Quando a IA começa a juntar os dados do contrato. |
+| ✍️ Etapa de Assinatura | Quando o link de assinatura é enviado. |
+| ✅ Contrato Assinado | Quando a assinatura é confirmada. |
+| ❌ Desqualificado | Quando o lead não tem direito ao benefício. |
+| 🤖 IA Desativada | Quando a IA é desativada naquele contato, pela equipe ou porque ela passou o caso para uma pessoa. |
+
+A cada troca de fase, a etiqueta da fase anterior sai e a nova entra. Assim o contato fica só com a etiqueta da fase atual.
+
+<Note>
+  As etiquetas de fase saem sozinhas quando o CRM das etapas está configurado (passo **Criar o CRM** dos Primeiros passos). Veja [Etapas da IA no CRM](/crm/etapas-da-ia).
+</Note>
+
+### Etiqueta pelo benefício do anúncio
+
+Quando o lead vem de um anúncio, a IA descobre qual benefício o anúncio oferece. Se você quiser, ela também põe uma etiqueta com esse benefício no contato. Configure na tela **Escritório** (engrenagem **Configurações**, junto do seu nome), no campo **Etiqueta pelo benefício do anúncio**: escreva a etiqueta de cada benefício. Deixe vazio para ficar só a nota.
+
+## A etiqueta 🤖 IA Desativada
+
+Esta etiqueta também funciona como um interruptor:
+
+- **Pôr** a etiqueta no contato desliga a IA nas conversas abertas dele.
+- **Tirar** a etiqueta religa a IA, que volta a responder na próxima mensagem do lead.
+
+Veja [Ligar e desligar a IA](/atendimento/ligar-desligar-ia).
+
+<Warning>
+  Não crie outra etiqueta parecida com **🤖 IA Desativada** para outro uso. A LawChat reconhece a etiqueta pelo nome, mesmo sem o emoji.
+</Warning>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Painéis" icon="columns-3" href="/crm/paineis">Os funis e os cartões de cada lead.</Card>
+  <Card title="Etapas da IA no CRM" icon="columns-3" href="/crm/etapas-da-ia">Como a IA move os leads.</Card>
+  <Card title="Ligar e desligar a IA" icon="power" href="/atendimento/ligar-desligar-ia">A etiqueta como interruptor.</Card>
+</CardGroup>

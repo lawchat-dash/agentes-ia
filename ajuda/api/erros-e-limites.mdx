@@ -1,0 +1,89 @@
+---
+title: "Erros e limites"
+description: "Os códigos de erro da API do link da conversa, as mensagens que voltam e o limite de pedidos por minuto."
+icon: "triangle-alert"
+---
+
+Quando um pedido dá errado, a API responde com um código HTTP e um JSON com o campo `detail`, que traz a mensagem em português, pronta para mostrar:
+
+```json
+{ "detail": "Muitos pedidos seguidos. Espere um minuto e tente de novo." }
+```
+
+## Limites de pedidos
+
+| Limite | Valor | Janela |
+|---|---|---|
+| Por endereço de internet (IP) | 60 pedidos | 1 minuto |
+| Por conta da plataforma (`id_da_conta`) | 30 pedidos | 1 minuto |
+
+- A janela é **deslizante**: conta os pedidos do último minuto, não do minuto do relógio.
+- O limite por IP conta todos os pedidos, inclusive os que vêm com conta errada.
+- Passou do limite: a resposta é `429`. Espere um minuto e tente de novo.
+
+<Tip>Não fique consultando a situação da IA em intervalos curtos. Consulte quando alguém abrir a conversa ou clicar num botão.</Tip>
+
+## Códigos e mensagens
+
+### 400: faltou informação
+
+| Mensagem | O que fazer |
+|---|---|
+| "O link veio sem a conta da plataforma (id_da_conta). Cadastre o link exatamente como mostrado no painel (Integrações › Link do Controle da IA)." | Mande o `id_da_conta`. |
+| "O link veio sem os dados da conversa. Abra pelo botão dentro de uma conversa." | Mande pelo menos um entre `id_do_atendimento`, `id_do_contato` e `telefone_do_contato`. |
+| "Telefone curto demais: mande pelo menos os 8 últimos dígitos." | Mande o telefone com DDD, ou pelo menos os 8 últimos dígitos. |
+
+### 401: segredo errado
+
+| Mensagem | O que fazer |
+|---|---|
+| "Este link do Controle da IA está sem o segredo do escritório ou com um segredo errado. Copie o link de novo no painel (Integrações › Link do Controle da IA) e cadastre outra vez na plataforma." | Confira o `segredo`. Ele é do escritório: o de outro escritório não serve. |
+
+<Note>As mensagens de 400 e 401 citam o cartão **Link do Controle da IA** em Integrações. Hoje esse cartão não aparece no painel. Para conseguir o link com o segredo, fale com a equipe LawChat.</Note>
+
+### 404: não achou
+
+| Mensagem | O que fazer |
+|---|---|
+| "Esta conta da plataforma não está ligada a nenhum escritório da IA. Peça à equipe LawChat para conferir a conta cadastrada no escritório." | Confira o `id_da_conta`. Também aparece quando o valor não tem o formato de um identificador de conta. |
+| "Esta conversa não tem lead da IA neste escritório (a IA ainda não atendeu este contato)." | A IA ainda não falou com esse contato, ou ele é de outro número ou escritório. Quando a IA responder, a consulta passa a funcionar. |
+
+### 409: não dá para fazer agora
+
+| Mensagem | O que fazer |
+|---|---|
+| "Mais de um contato com esse final de telefone. Busque o lead pelo nome." | O telefone bateu com mais de um contato. Mande o `id_do_atendimento` ou o `id_do_contato`. |
+| "Esta conversa está encerrada: a IA não atende mais. Para voltar, use a tela Conversas." | A conversa foi encerrada e não pode ser religada por aqui. |
+| "Não deu para desativar a IA agora. Atualize e tente de novo." ou "Não deu para religar a IA agora. Atualize e tente de novo." | Consulte a situação de novo e repita o pedido. |
+
+<Note>A tela Conversas citada na mensagem de conversa encerrada não existe mais no painel: as conversas ficam na Central de Atendimento.</Note>
+
+### 422: valor inválido
+
+Volta quando um campo do corpo tem um valor que não é aceito. O caso mais comum é `minutos` diferente de `0`, `30`, `120` ou `1440`. Aqui o `detail` é uma lista com o campo e o motivo, não um texto único.
+
+### 429: pedidos demais
+
+| Mensagem | Quando |
+|---|---|
+| "Muitos pedidos seguidos. Espere um minuto e tente de novo." | Passou de 60 pedidos por minuto do mesmo IP. |
+| "Muitos pedidos seguidos desta conta. Espere um minuto e tente de novo." | Passou de 30 pedidos por minuto com a mesma conta. |
+
+## Ordem das conferências
+
+Saber a ordem ajuda a entender qual erro aparece primeiro:
+
+1. Limite por IP (`429`).
+2. Conta enviada e no formato certo (`400` ou `404`).
+3. Limite por conta (`429`).
+4. Conta ligada a um escritório (`404`).
+5. Segredo certo (`401`).
+6. Dados da conversa enviados e lead achado (`400`, `404` ou `409`).
+7. Conversa não encerrada, nas ações de desativar e religar (`409`).
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Introdução" href="/api/introducao">Identificação e formato.</Card>
+  <Card title="API do link da conversa" href="/api/link-da-conversa">Parâmetros e respostas.</Card>
+</CardGroup>

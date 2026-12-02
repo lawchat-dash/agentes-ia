@@ -1,0 +1,78 @@
+---
+title: "Central de Atendimento"
+description: "Onde ficam as conversas do WhatsApp do escritório e o que a IA deixa em cada uma."
+icon: "headset"
+---
+
+A **Central de Atendimento** é a tela onde ficam todas as conversas do WhatsApp do escritório: as que a IA está atendendo e as que estão com a equipe. Ela abre dentro do painel, já com o seu login, sem precisar entrar de novo.
+
+## Onde fica
+
+Menu **Atendimento**.
+
+{/* PRINT: Central de Atendimento aberta dentro do painel, com a lista de conversas à esquerda e uma conversa aberta */}
+
+## O que você vê
+
+A Central é a própria tela de atendimento da plataforma, aberta dentro do painel:
+
+- **À esquerda, a lista de conversas.** Use a busca e os filtros da própria lista para achar uma conversa.
+- **No centro, a conversa aberta.** Aparecem as mensagens do lead, as respostas da IA, as falas da equipe e as **notas** (mensagens internas que só a equipe vê).
+- **No contato, as etiquetas.** A IA põe a etiqueta da fase do lead (📞 SDR, 🛒 Comercial, 📄 Contrato em Elaboração, ✍️ Etapa de Assinatura, ✅ Contrato Assinado, ❌ Desqualificado) e, quando sai da conversa, a etiqueta **🤖 IA Desativada**.
+
+<Note>
+  A Central fica aberta por trás enquanto você navega pelo painel. Voltar para ela é instantâneo e não pede login de novo.
+</Note>
+
+## O que a IA deixa em cada conversa
+
+A IA deixa **notas** para a equipe nos momentos importantes. Você não precisa ler a conversa inteira para saber o que aconteceu.
+
+| Momento | Nota |
+|---|---|
+| Lead novo (com o CRM das etapas configurado) | "Lead novo, atendido pelo agente (nome)." |
+| Troca de fase (com o CRM das etapas configurado) | "Lead passou para o agente (nome)." |
+| Alguém da equipe falou | "IA pausada: alguém da equipe entrou no atendimento. Ela volta a responder às (hora)". |
+| A IA saiu da conversa | O motivo (pediu uma pessoa, caso para análise, sinal, trava) e como religar. |
+| Lead escreveu fora do horário da IA | "O lead escreveu fora do horário de atendimento da IA. A mensagem ficou guardada e ela responde quando o escritório abrir." |
+| IA desativada ou religada pela equipe | O código da mudança (DES-... ou ATV-...), quem fez e até quando. |
+| Contrato | Contrato gerado, contrato assinado e o resumo do caso. |
+
+## Abrir a conversa de um lead pelo sino
+
+O **sino** no topo do painel avisa o que acontece com os leads. Ele tem duas abas:
+
+- **Precisa de você:** só o que pede ação da equipe. Por exemplo, o lead pediu uma pessoa, o caso precisa de análise, a conversa travou ou a IA desconfiou de um robô. Cada linha tem o botão **Assumir conversa** (ou **Abrir conversa**, nos sinais), que abre o chat daquele lead direto na Central. Aqui também aparecem alertas de saldo e de número com problema.
+- **Todas:** tudo da última semana, como leads qualificados, contratos enviados e contratos assinados. Clique para abrir a conversa.
+
+No rodapé do sino, **Ver central** mostra a lista completa e **Configurar** abre a tela de avisos.
+
+<Tip>
+  Quando você responde o lead pela Central, a IA pausa sozinha naquela conversa. Não precisa desligar nada antes de falar. Veja [Ligar e desligar a IA](/atendimento/ligar-desligar-ia).
+</Tip>
+
+## Se a Central não abrir
+
+Se a Central ficar em branco ou mostrar "Não deu para abrir o atendimento":
+
+<Steps>
+  <Step title="Tente de novo">
+    Clique em **Tentar de novo**. O painel faz um login novo na Central.
+  </Step>
+  <Step title="Abra em janela separada">
+    Se continuar em branco ou pedir login, clique em **Abrir em janela separada**. A Central abre numa janela própria do navegador, já logada.
+  </Step>
+</Steps>
+
+<Warning>
+  Dentro do painel, o navegador não deixa ativar as notificações da Central. Se você quer notificações do navegador, use a Central em janela separada.
+</Warning>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Ligar e desligar a IA" icon="power" href="/atendimento/ligar-desligar-ia">Tirar e devolver a IA de uma conversa.</Card>
+  <Card title="Link da conversa" icon="link" href="/atendimento/link-da-conversa">O botão Controle da IA dentro da conversa.</Card>
+  <Card title="Como a IA atende" icon="route" href="/como-a-ia-atende">As fases do atendimento.</Card>
+  <Card title="Contatos" icon="contact" href="/crm/contatos">Os contatos e as etiquetas.</Card>
+</CardGroup>

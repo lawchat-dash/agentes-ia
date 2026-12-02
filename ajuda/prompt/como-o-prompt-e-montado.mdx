@@ -1,0 +1,136 @@
+---
+title: "Como o prompt é montado"
+description: "O que a IA lê, e em que ordem, toda vez que responde um lead. O que você edita e o que é fixo da LawChat."
+icon: "layers"
+---
+
+Cada vez que um lead manda mensagem, a IA não lê "o prompt" como um texto só. A LawChat monta, na hora, um pacote com várias partes: as instruções da etapa em que o lead está, o conhecimento do escritório, as regras fixas da LawChat e a conversa até ali. Entender essa montagem é o primeiro passo para escrever instruções que funcionam.
+
+## Onde fica
+
+As partes que você edita ficam em **Apps › Agentes Inteligentes › (seu produto) › Editar**, no passo **Conteúdo**. Os dados da firma ficam em **Ajustes › Dados do escritório**.
+
+{/* PRINT: passo "Conteúdo" do produto, com o menu lateral (Preenchimento rápido, Etapas do atendimento, Extras) */}
+
+## Um agente por etapa
+
+O atendimento é dividido em etapas. Cada etapa tem a **sua própria instrução** e funciona como um agente separado:
+
+| Etapa (como aparece no painel) | Nome no menu `@` | O que faz |
+|---|---|---|
+| SDR | `@SDR` | Primeiro contato e qualificação |
+| Período de Graça | `@Período de Graça` | Confere se a pessoa ainda estava coberta pelo INSS |
+| Closer | `@Comercial` | Explica o benefício, os honorários e fecha |
+| Contratos | `@Coleta de Dados` | Coleta os dados e gera o contrato |
+| Assinatura | `@Assinatura` | Acompanha a assinatura |
+| Desqualificado | `@Desqualificado` | Encerra com cuidado quem não se encaixa |
+
+<Warning>
+A IA só lê a instrução da etapa em que o lead está agora. Quando o lead está no Closer, a IA não vê o que você escreveu no SDR. Se uma regra vale para duas etapas, ela precisa estar escrita nas duas.
+</Warning>
+
+## O que a IA lê, na ordem
+
+A montagem tem duas partes. A primeira é igual em toda mensagem da mesma etapa. A segunda muda a cada mensagem.
+
+### Parte fixa da etapa
+
+<Steps>
+  <Step title="1. As instruções desta etapa">
+    O texto que você vê em **Etapas do atendimento** para a etapa atual. Antes de chegar à IA, cada campo `{{ }}` é trocado pelo valor do escritório e cada marcador de áudio é trocado pelo link do áudio de hoje (a sua gravação ou a voz escolhida). Linha com campo sem valor sai inteira. Veja [Variáveis](/prompt/variaveis) e [Áudios no prompt](/prompt/audios-no-prompt).
+  </Step>
+  <Step title="2. Regras gerais do produto">
+    Quando o produto do catálogo tem regras gerais, elas entram aqui, com o título "Regras gerais do escritório". Vêm prontas do catálogo.
+  </Step>
+  <Step title="3. Honorários">
+    Só entram do **Closer em diante** (Closer, Contratos e Assinatura). No SDR e no Período de Graça a IA não vê os números: ela diz que o lead só paga se o benefício for aprovado e que as condições são explicadas depois.
+  </Step>
+  <Step title="4. Conhecimento do escritório">
+    O que você preencheu em **Extras**: o texto de **Dados do Escritório**, as **Perguntas frequentes**, as **Objeções** e parte dos documentos de **Conhecimento**. Vem junto uma regra: o roteiro da etapa manda mais que a base; a base só responde o que o roteiro não responde.
+  </Step>
+  <Step title="5. Regras do atendimento da LawChat">
+    Regras iguais para todos os escritórios: tom de conversa, uma pergunta por mensagem, não prometer resultado, não inventar valores, prazos ou links, como desqualificar com cuidado, como tratar datas, e as regras próprias do benefício (BPC, Auxílio-Acidente, Salário-Maternidade, BPC Suspenso). Algumas só entram em certas etapas (a regra de coleta de dados só entra em Contratos, por exemplo).
+  </Step>
+  <Step title="6. Formato da resposta">
+    Como a IA deve devolver a resposta, quais ferramentas a etapa pode usar (busca de CEP, gerar contrato), se ela pode pedir análise da equipe e para quais etapas ela pode passar o lead, com a frase de entrada de cada uma.
+  </Step>
+  <Step title="7. Fatos do sistema">
+    Dados do cadastro do lead e contas feitas pelo sistema, como a cobertura pelo INSS na data do acidente. A IA nunca faz essas contas sozinha: ela recebe o resultado pronto.
+  </Step>
+  <Step title="8. Começo da conversa">
+    Em conversas longas, as mensagens mais antigas viram um resumo que entra aqui.
+  </Step>
+</Steps>
+
+### Parte que muda a cada mensagem
+
+<Steps>
+  <Step title="9. Conversa até aqui">
+    As mensagens mais recentes da conversa, da mais antiga para a mais nova.
+  </Step>
+  <Step title="10. Data e hora de hoje">
+    No horário de Brasília.
+  </Step>
+  <Step title="11. Trechos da base de conhecimento">
+    Trechos dos seus documentos que combinam com a mensagem do lead, quando houver.
+  </Step>
+  <Step title="12. Mensagens novas do lead">
+    O que o lead acabou de mandar. Áudio do lead chega já transcrito e marcado como áudio.
+  </Step>
+  <Step title="13. Dados já informados">
+    O que o lead já respondeu (data do acidente, profissão, CPF...), com o aviso "não pergunte de novo". Um leitor separado lê cada mensagem e anota esses dados antes da IA responder.
+  </Step>
+  <Step title="14. Conferências do sistema">
+    Linhas que o sistema acrescenta quando precisa: o primeiro nome do lead, o resultado da conferência do CPF, o endereço achado pelo CEP, os dados do contrato que faltam e orientações para situações especiais que ele percebeu na mensagem (luto, suspeita de golpe, pedido para falar com uma pessoa, entre outras).
+  </Step>
+</Steps>
+
+### Depois que a IA escreve
+
+A resposta não vai direto para o lead. A LawChat confere antes: promessa de resultado ("você tem direito sim", "garanto"), número de honorário que não está no cadastro, link que não está no roteiro, nome de etapa ou campo `{{ }}` vazando para o lead, entre outras. Se algo falhar, a IA recebe a correção e escreve de novo. Se falhar na segunda vez, o lead recebe uma mensagem segura e a conversa vai para a equipe.
+
+<Info>
+Por isso uma instrução que manda a IA dizer algo proibido (prometer o benefício, citar honorário no SDR) não funciona: a resposta é barrada e, se insistir, a IA sai da conversa.
+</Info>
+
+## O que você edita e o que é fixo
+
+| Parte | Quem define | Onde |
+|---|---|---|
+| Instruções de cada etapa | Você | Passo **Conteúdo › Etapas do atendimento** |
+| Campos `{{ }}` (nome da atendente, honorários, dados da firma) | Você | **Preenchimento rápido** e **Ajustes › Dados do escritório** |
+| Perguntas frequentes, objeções, texto de dados do escritório, honorários, documentos | Você | Passo **Conteúdo › Extras** |
+| Áudios de cada parte do atendimento | Você | **Áudios do atendimento** (produtos com áudio) e [Roteiros de gravação](/apps/roteiros-de-gravacao) |
+| Frases para Transferência (a frase que o lead ouve ao mudar de etapa) | LawChat | Aparece só para leitura embaixo das instruções |
+| Regras gerais do produto | LawChat (catálogo) | Não aparece para edição |
+| Regras do atendimento e formato da resposta | LawChat | Não aparece para edição |
+| Contas de datas, leitura dos dados do lead e conferência das respostas | LawChat | Automático |
+
+<Note>
+As regras da LawChat valem mais que o seu roteiro em formato, ferramentas, links, contas, prazos e promessas. Em todo o resto (o que perguntar, em que ordem, o que dizer, quando passar o lead), quem manda é a sua instrução.
+</Note>
+
+## Por que o texto da etapa importa tanto
+
+- **É a única parte específica da etapa.** Todo o resto é igual para todas as etapas ou para todos os escritórios. O que faz o SDR agir como SDR é a instrução dele.
+- **A IA só sabe o que está escrito.** Ela não conhece o seu escritório, o seu jeito de atender nem os seus critérios. Se a instrução não diz que MEI segue a qualificação, a IA pode achar que não segue.
+- **A passagem de etapa depende dela.** A IA só passa o lead para outra etapa quando a instrução chega a um `→ @Comercial` (ou outro destino) e a resposta que decide já está na conversa. Sem a seta escrita, o lead fica parado. Veja [Ações com @](/prompt/acoes-com-arroba).
+- **Os áudios saem de onde você os coloca.** O marcador de áudio no meio da instrução diz em que momento o áudio vai.
+- **O que não precisa estar lá:** regras de tom (calma, uma pergunta por vez, sem promessas), formato da resposta e como usar as ferramentas. Isso já vem das regras da LawChat. Repetir só deixa o texto mais longo.
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Editar as instruções" icon="pen" href="/prompt/editar-instrucoes">
+    Passo a passo e exemplos de antes e depois.
+  </Card>
+  <Card title="Variáveis" icon="braces" href="/prompt/variaveis">
+    Os campos `{{ }}` e de onde vêm os valores.
+  </Card>
+  <Card title="Ações com @" icon="at-sign" href="/prompt/acoes-com-arroba">
+    Como mandar a IA passar o lead ou chamar a equipe.
+  </Card>
+  <Card title="Testar antes de ligar" icon="flask-conical" href="/prompt/testar-antes-de-ligar">
+    Confira o comportamento antes de liberar para os leads.
+  </Card>
+</CardGroup>

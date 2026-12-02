@@ -1,0 +1,100 @@
+---
+title: "Como a IA atende"
+description: "A jornada do lead: do primeiro contato no WhatsApp ao contrato assinado, fase por fase."
+icon: "route"
+---
+
+Cada agente da LawChat é, na verdade, um **time de agentes**, um para cada fase do atendimento. O lead começa no primeiro, e a IA passa a conversa para o próximo quando a fase termina. Você não precisa fazer nada para isso acontecer: a troca de fase, o cartão no CRM, as etiquetas e as notas para a equipe saem sozinhos.
+
+{/* PRINT: CRM com as colunas SDR, Comercial, Contrato em Elaboração, Aguardando Assinatura, Contrato Assinado e Desqualificado */}
+
+## As fases, em ordem
+
+| Fase | O que a IA faz | Coluna no CRM | Etiqueta no contato |
+|---|---|---|---|
+| **SDR** (primeiro atendimento) | Recebe o lead, se apresenta e faz as perguntas de triagem do benefício. | SDR | 📞 SDR |
+| **Período de Graça** (em alguns produtos) | Confere as datas que decidem se o lead ainda tem direito (por exemplo, saída do emprego e data do acidente). | SDR | 📞 SDR |
+| **Closer** (comercial) | Explica o serviço, apresenta a proposta e os honorários e tira dúvidas até o lead aceitar. | Comercial | 🛒 Comercial |
+| **Contratos** | Pede os dados do contrato, um por vez, confere e pede a confirmação. O sistema gera o contrato e manda o link de assinatura. | Contrato em Elaboração | 📄 Contrato em Elaboração |
+| **Assinatura** | Acompanha o lead até assinar e ajuda se ele tiver dificuldade. | Aguardando Assinatura | ✍️ Etapa de Assinatura |
+| **Contrato assinado** | Fim do funil. A assinatura é confirmada e a IA para de responder esse lead. | Contrato Assinado | ✅ Contrato Assinado |
+| **Desqualificado** | Encerra a conversa com educação quando o lead não tem direito ao benefício. | Desqualificado | ❌ Desqualificado |
+
+<Note>
+  A coluna exata de cada fase é a que você marcou no passo **Criar o CRM** dos Primeiros passos. Veja [Etapas da IA no CRM](/crm/etapas-da-ia).
+</Note>
+
+## Passo a passo da jornada
+
+<Steps>
+  <Step title="O lead chega">
+    O lead manda mensagem no WhatsApp do escritório. A IA espera alguns segundos para juntar as mensagens seguidas e responde tudo de uma vez. Na chegada, o cartão do lead nasce na coluna **SDR** do CRM, com a etiqueta **📞 SDR** e uma nota para a equipe dizendo que um lead novo chegou. Se o lead veio de um anúncio, a origem fica guardada para os relatórios.
+  </Step>
+  <Step title="Triagem (SDR)">
+    A IA faz as perguntas do benefício, uma de cada vez. Se o lead tem direito, passa para o Closer. Se não tem, passa para o Desqualificado. Se o caso é duvidoso, pode ir para a equipe avaliar.
+  </Step>
+  <Step title="Proposta (Closer)">
+    A IA explica como o escritório trabalha, apresenta os honorários e responde as objeções. Os valores só são falados nesta fase. Quando o lead aceita, a conversa vai para Contratos.
+  </Step>
+  <Step title="Dados do contrato (Contratos)">
+    A IA pede nome completo, CPF e os demais dados do modelo de contrato, um de cada vez. O CPF é conferido na hora e, quando o lead manda o CEP, o endereço é buscado sozinho para ele só confirmar. No fim, a IA mostra um resumo e pergunta se pode gerar o contrato.
+  </Step>
+  <Step title="Contrato gerado e enviado">
+    Com o "sim" do lead, **o sistema** (não a IA) gera o contrato na ZapSign e manda o link de assinatura no WhatsApp. O lead passa para a fase Assinatura e fica uma nota no atendimento.
+  </Step>
+  <Step title="Assinatura">
+    A IA acompanha o lead. Se ele não assinar, o sistema manda lembretes 2 horas, 24 horas e 72 horas depois do envio. Se o lead precisar corrigir um dado, o contrato pode ser refeito.
+  </Step>
+  <Step title="Contrato assinado">
+    Quando a ZapSign avisa a assinatura, o sistema confere direto no documento. Confirmado, os lembretes param, o lead vai para **Contrato assinado**, recebe a mensagem de assinatura confirmada (e o vídeo de pós-assinatura, se houver) e a equipe recebe uma nota com o resumo do caso. A partir daqui o caso é da equipe.
+  </Step>
+</Steps>
+
+<Warning>
+  O aviso de contrato assinado depende da ZapSign estar ligada com o **aviso de assinatura**. Sem ele, o lead não avança sozinho, o resumo não sai e os lembretes continuam. O Painel Inicial mostra um alerta quando isso falta.
+</Warning>
+
+## Quando a IA passa a conversa para a equipe
+
+Em alguns momentos a IA sai da conversa e deixa uma nota no atendimento explicando o motivo. A IA fica desativada naquela conversa e o contato recebe a etiqueta **🤖 IA Desativada**.
+
+| Motivo | O que aparece na nota |
+|---|---|
+| O lead pediu para falar com uma pessoa | "O lead pediu para falar com uma pessoa. A IA saiu da conversa: responda manualmente." |
+| Caso para a equipe avaliar (análise da equipe) | "Caso para a equipe avaliar (...). A IA saiu da conversa: responda manualmente." |
+| Sinal de atenção (por exemplo, um pedido que só a equipe resolve) | "O lead precisa de atenção da equipe (...)." |
+| A IA foi barrada duas vezes pelas travas de segurança | "A IA foi barrada duas vezes pelas travas de segurança e saiu da conversa." |
+| A IA ia repetir um pedido que o lead já respondeu | "A IA parou: repetiria ao lead um pedido que ele já respondeu." |
+| O lead insistiu em assunto fora do tema | "O lead insistiu em assunto fora do tema e a IA saiu da conversa." |
+| A IA trocou o lead de fase vezes demais em 24 horas | "A IA trocou o lead de etapa vezes demais em 24 h e saiu da conversa." |
+
+Para devolver a conversa à IA, tire a etiqueta **🤖 IA Desativada** do contato. Veja [Ligar e desligar a IA](/atendimento/ligar-desligar-ia).
+
+<Tip>
+  Alguns sinais não tiram a IA da conversa: eles só avisam a equipe ("Atenção da equipe: ... A IA segue a conversa; acompanhe por aqui").
+</Tip>
+
+## Quando alguém da equipe fala na conversa
+
+Se um atendente escreve para o lead pela Central de Atendimento, a IA **pausa sozinha** por um tempo, para não falar por cima. Cada nova fala do atendente recomeça a contagem. O tempo é escolhido na configuração do agente (**Pausa por intervenção humana**). Fica a nota: "IA pausada: alguém da equipe entrou no atendimento. Ela volta a responder às (hora)".
+
+## Quando a equipe move o cartão no CRM
+
+Se alguém da equipe arrasta o cartão do lead para outra coluna do painel da IA, o lead passa para a fase daquela coluna e a próxima resposta já vem do agente dessa fase. Isso não vale para lead com contrato assinado ou conversa encerrada, nem para colunas que juntam mais de uma fase (por exemplo, SDR e Período de Graça).
+
+## Follow-up: quando o lead para de responder
+
+Se o lead some no meio da conversa, o **follow-up** manda uma nova mensagem no tempo certo para retomar. Ele para sozinho quando o lead responde ou quando alguém da equipe assume. Desqualificados e contratos assinados não recebem follow-up. Veja [Follow-up](/agentes/follow-up).
+
+## Fora do horário
+
+Na tela **Escritório** (botão de engrenagem **Configurações**, junto do seu nome no menu), no campo **Quando a IA atende**, você escolhe se a IA atende sempre, só no horário comercial ou só fora dele. Se o lead escreve num horário em que a IA não atende, a mensagem fica guardada e a IA responde quando o horário abrir. A equipe vê uma nota avisando.
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Etapas da IA no CRM" icon="columns-3" href="/crm/etapas-da-ia">Como ligar cada fase a uma coluna do seu CRM.</Card>
+  <Card title="Ligar e desligar a IA" icon="power" href="/atendimento/ligar-desligar-ia">Tirar e devolver a IA de uma conversa.</Card>
+  <Card title="Glossário" icon="book-open" href="/glossario">Os termos usados no painel.</Card>
+  <Card title="Primeiros passos" icon="rocket" href="/primeiros-passos">Colocar a IA no ar.</Card>
+</CardGroup>

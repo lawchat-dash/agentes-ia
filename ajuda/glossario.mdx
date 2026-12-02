@@ -1,0 +1,141 @@
+---
+title: "Glossário"
+description: "Os termos que aparecem no painel da LawChat, explicados em uma ou duas frases."
+icon: "book-open"
+---
+
+Esta página explica as palavras que você vai encontrar no painel e nesta central de ajuda. Se um termo aparece numa tela e não está aqui, avise a equipe LawChat.
+
+## Atendimento
+
+<AccordionGroup>
+  <Accordion title="Lead">
+    A pessoa que escreveu para o escritório no WhatsApp e está sendo atendida. Cada lead tem uma conversa, uma fase do atendimento e, no CRM, um cartão.
+  </Accordion>
+  <Accordion title="Contato">
+    O cadastro da pessoa na plataforma de atendimento (nome, telefone, etiquetas e campos). Um contato pode ter mais de uma conversa. Veja [Contatos](/crm/contatos).
+  </Accordion>
+  <Accordion title="Central de Atendimento">
+    A tela onde ficam todas as conversas do WhatsApp do escritório, com a IA e com a equipe. Menu **Atendimento**. Veja [Central de Atendimento](/atendimento/central).
+  </Accordion>
+  <Accordion title="Nota">
+    Mensagem interna que aparece na conversa só para a equipe (o lead não vê). A IA deixa notas quando um lead chega, quando muda de fase, quando sai da conversa e quando o contrato é assinado.
+  </Accordion>
+  <Accordion title="Pausa (IA pausada / desativada)">
+    Momento em que a IA não responde uma conversa. Pode ser porque alguém da equipe falou com o lead, porque a equipe desativou a IA, ou porque a própria IA passou o caso para a equipe. Veja [Ligar e desligar a IA](/atendimento/ligar-desligar-ia).
+  </Accordion>
+  <Accordion title="Follow-up">
+    Mensagem automática que a IA manda para retomar a conversa com quem parou de responder. Para sozinho quando o lead responde ou alguém da equipe assume. Veja [Follow-up](/agentes/follow-up).
+  </Accordion>
+  <Accordion title="Passagem para a equipe">
+    Quando a IA decide que o caso precisa de uma pessoa (o lead pediu um atendente, o caso precisa de análise, a IA travou). Ela sai da conversa e deixa uma nota explicando o motivo.
+  </Accordion>
+</AccordionGroup>
+
+## Agentes e produtos
+
+<AccordionGroup>
+  <Accordion title="Agente">
+    A IA que atende um número de WhatsApp para um produto. Na prática, é um time de agentes, um para cada fase (SDR, Closer, Contratos, Assinatura, Desqualificado). Veja [Visão geral dos agentes](/agentes/visao-geral).
+  </Accordion>
+  <Accordion title="Produto (benefício)">
+    O tipo de caso que o agente atende, como BPC/LOAS ou Auxílio-Acidente. Os produtos ficam na **Biblioteca** e, depois de ativados, viram agentes em **Agentes Inteligentes**.
+  </Accordion>
+  <Accordion title="Biblioteca">
+    A vitrine de produtos prontos da LawChat. Você escolhe um produto e clica em **Ativar**. Menu **Apps › Biblioteca**. Veja [Biblioteca](/apps/biblioteca).
+  </Accordion>
+  <Accordion title="Ativação">
+    O passo a passo que transforma um produto da Biblioteca num agente ligado no seu número: número de WhatsApp, comportamento, números de teste e o que falta para ligar. Veja [Ativação](/agentes/ativacao).
+  </Accordion>
+  <Accordion title="Modo teste e Ativar para todos">
+    Em teste, a IA só responde os **números de teste** que você cadastrou. Em **Ativar para todos**, responde qualquer pessoa que escrever para o número. Dá para voltar para teste quando quiser.
+  </Accordion>
+  <Accordion title="Etapa (fase do atendimento)">
+    Cada parte da jornada do lead: SDR (primeiro atendimento), Período de Graça (em alguns produtos), Closer (proposta), Contratos, Assinatura, Contrato assinado e Desqualificado. Veja [Como a IA atende](/como-a-ia-atende).
+  </Accordion>
+  <Accordion title="SDR">
+    A primeira fase: a IA recebe o lead e faz as perguntas de triagem. Também é o nome da primeira coluna do CRM, onde todo lead novo entra.
+  </Accordion>
+  <Accordion title="Closer (Comercial)">
+    A fase em que a IA apresenta a proposta e os honorários para quem tem direito. No CRM, a coluna se chama **Comercial**.
+  </Accordion>
+  <Accordion title="Desqualificado">
+    O lead que não tem direito ao benefício. A IA encerra a conversa com educação e o cartão vai para a coluna Desqualificado.
+  </Accordion>
+  <Accordion title="Prompt (instruções)">
+    O texto que diz à IA como atender em cada fase: o que perguntar, como falar, o que nunca dizer. Veja [Como o prompt é montado](/prompt/como-o-prompt-e-montado).
+  </Accordion>
+  <Accordion title="Variável">
+    Um marcador no texto do prompt que é trocado por um dado real na hora de atender. Por exemplo, `{{NOME ESCRITORIO}}` vira o nome do seu escritório e `{{NOME AGENTE}}` vira o nome do agente. Veja [Variáveis](/prompt/variaveis).
+  </Accordion>
+  <Accordion title="Base de conhecimento (Conhecimento)">
+    Perguntas frequentes, objeções e documentos que a IA consulta para responder dúvidas do lead. Veja [Conhecimento](/agentes/conhecimento).
+  </Accordion>
+  <Accordion title="Roteiro de gravação">
+    A lista das partes da conversa que levam áudio ou vídeo (apresentação, explicação do benefício, honorários...). Você escolhe a voz pronta ou grava com a voz da equipe. Menu **Apps › Roteiros de gravação**. Veja [Roteiros de gravação](/apps/roteiros-de-gravacao).
+  </Accordion>
+  <Accordion title="Laboratório">
+    Onde você conversa com o agente para testar, usando a configuração salva, sem mandar nada no WhatsApp. Veja [Laboratório](/agentes/laboratorio).
+  </Accordion>
+</AccordionGroup>
+
+## CRM
+
+<AccordionGroup>
+  <Accordion title="CRM">
+    O quadro de vendas do escritório, com colunas (fases) e cartões (leads). A IA move os cartões sozinha. Menu **CRM**.
+  </Accordion>
+  <Accordion title="Painel (funil)">
+    Um quadro do CRM, com as suas colunas. O escritório pode ter vários painéis; a IA usa o que foi escolhido no passo **Criar o CRM**. Veja [Painéis](/crm/paineis).
+  </Accordion>
+  <Accordion title="Cartão (card)">
+    O lead dentro do painel do CRM. Nasce na coluna SDR quando o lead chega e muda de coluna a cada fase.
+  </Accordion>
+  <Accordion title="Etiqueta">
+    Uma marca colorida no contato, na plataforma de atendimento. A IA usa etiquetas para mostrar a fase do lead (📞 SDR, 🛒 Comercial, 📄 Contrato em Elaboração, ✍️ Etapa de Assinatura, ✅ Contrato Assinado, ❌ Desqualificado). A etiqueta **🤖 IA Desativada** liga e desliga a IA naquele contato.
+  </Accordion>
+</AccordionGroup>
+
+## Painel e números
+
+<AccordionGroup>
+  <Accordion title="Painel Inicial">
+    A primeira tela do painel. Antes de a IA estar no ar, mostra os Primeiros passos. Depois, mostra os números do dia e do mês. Veja [Painel Inicial](/painel-inicial).
+  </Accordion>
+  <Accordion title="Funil">
+    O gráfico que mostra quantos leads chegaram a cada fase, do primeiro contato ao contrato assinado. Aparece no Painel Inicial e no Dashboard dos Relatórios.
+  </Accordion>
+  <Accordion title="Lead qualificado">
+    O lead que passou da triagem e chegou à fase Closer ou além.
+  </Accordion>
+  <Accordion title="Créditos (saldo da IA)">
+    O saldo em reais que a IA usa para conversar. Cada resposta consome um pouco. Quando o saldo acaba, a IA para de responder e as mensagens continuam chegando para a equipe. Menu **Ajustes › Créditos da IA**. Veja [Créditos da IA](/ajustes/creditos-da-ia).
+  </Accordion>
+  <Accordion title="Tokens">
+    A unidade que mede quanto texto a IA leu e escreveu. É o que aparece no cartão **Tokens** do Painel Inicial. Mais tokens, mais consumo de créditos.
+  </Accordion>
+  <Accordion title="UTM e campanha">
+    Os dados que dizem de qual anúncio ou link o lead veio. A LawChat guarda a origem do primeiro contato e usa isso em **Relatórios › Rastreamento de campanhas**. Veja [Rastreamento de campanhas](/relatorios/rastreamento-de-campanhas).
+  </Accordion>
+</AccordionGroup>
+
+## Pessoas
+
+<AccordionGroup>
+  <Accordion title="Gestor">
+    Quem administra o escritório no painel: vê os Primeiros passos, os Relatórios, os créditos e pode ligar e pausar agentes.
+  </Accordion>
+  <Accordion title="Atendente">
+    Quem atende as conversas. Pode ligar e desligar a IA numa conversa, mas não pausa agentes nem desliga a IA do escritório.
+  </Accordion>
+  <Accordion title="Equipe LawChat">
+    O time da LawChat que libera a sua conta, acompanha a ativação e dá suporte.
+  </Accordion>
+</AccordionGroup>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Como a IA atende" icon="route" href="/como-a-ia-atende">As fases do atendimento.</Card>
+  <Card title="Perguntas frequentes" icon="circle-help" href="/faq">Dúvidas comuns.</Card>
+</CardGroup>

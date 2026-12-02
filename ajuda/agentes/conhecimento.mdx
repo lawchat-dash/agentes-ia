@@ -1,0 +1,116 @@
+---
+title: "Conhecimento"
+description: "Perguntas frequentes, objeções, dados do escritório e documentos que a IA consulta para responder."
+icon: "book-open"
+---
+
+A aba **Conhecimento** é a base de consulta do agente: o que ele usa para responder dúvidas que não estão no roteiro da etapa. Aqui ficam as **perguntas frequentes**, as **objeções** (e como contorná-las), os **dados do escritório**, os **documentos** e a lista de **perguntas sem resposta**, que mostra o que os leads perguntaram e a IA não soube.
+
+A IA não inventa o que não está aqui. Quanto mais completa a base, menos vezes ela precisa dizer que vai verificar com a equipe.
+
+## Onde fica
+
+**Apps › Agentes Inteligentes › (agente) › Conhecimento**, no menu lateral do agente.
+
+As mesmas informações aparecem também no editor do produto: **Editar › Conteúdo › Extras** (**FAQ**, **Objeções**, **Dados do Escritório**, **Honorários** e **Conhecimento**).
+
+<Warning>
+Perguntas frequentes, objeções e dados do escritório podem ser editados nos dois lugares, mas ao salvar no **Editar** o que está no editor é gravado de novo no agente. Se você costuma ajustar pelo **Editar**, cadastre tudo por lá. Se ajustar por esta aba, evite salvar o **Editar** depois sem conferir esses itens.
+</Warning>
+
+{/* PRINT: aba Conhecimento com os painéis Perguntas frequentes, Objeções, Dados do escritório, Perguntas sem resposta e Documentos */}
+
+## Perguntas frequentes
+
+Dúvidas comuns dos leads e a resposta do escritório.
+
+<Steps>
+  <Step title="Adicione uma pergunta">
+    Clique em **Pergunta**. Preencha **Pergunta** (ex.: "Onde fica o escritório?") e **Resposta**.
+  </Step>
+  <Step title="Escolha as etapas (opcional)">
+    Embaixo de cada item aparecem os chips das etapas. Nenhum marcado = **Todos os papéis**. Marque só as etapas em que a resposta faz sentido (aparece "Só em:").
+  </Step>
+  <Step title="Salve">
+    Clique em **Salvar conhecimento**. Vale a partir da próxima mensagem.
+  </Step>
+</Steps>
+
+O botão **Salvar conhecimento** grava perguntas, objeções e dados do escritório de uma vez. O **X** ao lado de um item tira o item da lista (só some de vez ao salvar).
+
+## Objeções
+
+Resistências comuns do lead e como responder. Clique em **Objeção** e preencha **Se o lead disser** (ex.: "É golpe?", "Vou pensar") e **Responda assim**. Os chips de etapas funcionam como nas perguntas frequentes.
+
+## Sempre no prompt ou buscado quando perguntarem
+
+Acima das perguntas aparece, para cada etapa, um chip:
+
+- **sempre no prompt**: as perguntas e objeções daquela etapa somam até 3.000 caracteres. Vão inteiras para a IA em toda resposta.
+- **buscado quando perguntarem**: passaram desse tamanho. A IA recebe só os trechos que combinam com o que o lead perguntou.
+
+O mesmo vale para os documentos, com limite de 2.000 caracteres por etapa (somando os documentos daquela etapa).
+
+<Tip>
+Use os chips de etapas para deixar em cada etapa só o que ela precisa. Assim mais coisa cabe "sempre no prompt", e a IA não precisa buscar.
+</Tip>
+
+## Dados do escritório
+
+Um texto livre com endereço, horário, advogados, OAB, diferenciais. A IA usa quando o lead pergunta.
+
+<Note>
+Os dados cadastrados em **Ajustes › Dados do escritório** já entram nos textos do agente pelos campos `{{ }}`. Este campo é para o que não cabe lá. Texto com cara de modelo (como "exemplo", "XXX", "00.000.000/0000-00") e CNPJ que não confere não vão para o lead. Veja [Dados do escritório](/ajustes/dados-do-escritorio).
+</Note>
+
+## Perguntas sem resposta
+
+O que os leads perguntaram e a IA **não achou** no roteiro, nos dados nem na base. Cada item mostra a pergunta, quantas vezes apareceu, em que etapa e quando foi a última.
+
+- Escreva a **Resposta do escritório** e clique em **Virar FAQ**: a pergunta entra nas perguntas frequentes daquela etapa e vale a partir da próxima mensagem.
+- **Ignorar** tira a pergunta da lista.
+
+<Tip>
+Olhe esta lista toda semana nos primeiros dias do agente. É o jeito mais rápido de completar a base com as dúvidas reais dos seus leads.
+</Tip>
+
+## Documentos
+
+Tabela de valores, perguntas do escritório, regras do benefício. A IA lê o texto e consulta só os trechos que combinam com a conversa.
+
+<Steps>
+  <Step title="Envie o arquivo">
+    Clique em **Enviar arquivo** ou arraste para a área do painel. Aceita PDF, Word, Excel ou texto (.pdf, .docx, .xlsx, .txt, .md, .csv), até 8 MB. Dá para enviar vários de uma vez.
+  </Step>
+  <Step title="Confira a leitura">
+    Cada documento mostra o formato, o tamanho, quantos caracteres foram lidos, a data e uma prévia do começo do texto. Se aparecer poucos caracteres, o arquivo provavelmente é uma imagem.
+  </Step>
+  <Step title="Escolha as etapas (opcional)">
+    Com mais de uma etapa, aparecem os chips para limitar o documento a algumas etapas. A mudança é salva na hora.
+  </Step>
+</Steps>
+
+Para tirar um documento, clique na lixeira e confirme. A IA deixa de consultar a partir da próxima mensagem. Para voltar, é preciso enviar o arquivo de novo.
+
+<Warning>
+PDF escaneado (foto do papel) não tem texto para ler. Envie o arquivo original em Word ou um PDF com texto selecionável.
+</Warning>
+
+Os documentos que vêm prontos com o produto da Biblioteca não podem ser removidos. No editor do produto eles aparecem como "padrão" e **Bloqueado**.
+
+### Documentos no editor do produto
+
+Em **Editar › Conteúdo › Conhecimento** fica a **Base de conhecimento** do agente, com **Enviar documento** (PDF, DOCX ou TXT) e **Colar texto** (título e texto). Cada documento mostra se está **Indexando…**, pronto ou com **Erro**. Antes de ativar, essa tela mostra só os documentos padrão do produto; os seus você adiciona depois de ativar.
+
+## Cuidados
+
+- Escreva respostas curtas e diretas, do jeito que o escritório falaria. A IA adapta o tom, mas segue o conteúdo.
+- Valores de honorários ficam nos honorários (campo **Honorários** da [Ativação](/agentes/ativacao) ou aba **Honorários** do **Editar**). Porcentagem que aparece só na pergunta frequente pode ser barrada pela trava quando a IA tentar citar.
+- Não repita a mesma informação em vários lugares com textos diferentes. A IA pode misturar.
+
+## Veja também
+
+- [Dados do escritório](/ajustes/dados-do-escritorio)
+- [Alucinações](/prompt/alucinacoes)
+- [Como o prompt é montado](/prompt/como-o-prompt-e-montado)
+- [Laboratório](/agentes/laboratorio)

@@ -1,0 +1,125 @@
+---
+title: "Ativação"
+description: "A aba que confere tudo, liga o agente em teste, libera para todos ou pausa."
+icon: "rocket"
+---
+
+A aba **Ativação** é um assistente em seis passos que mostra o que já está pronto e o que falta para o agente atender. É aqui que você escolhe o número, ajusta o comportamento, cadastra os números de teste e liga o agente: primeiro **em teste** (só os seus números recebem resposta) e depois **para todos**.
+
+## Onde fica
+
+**Apps › Agentes Inteligentes › (agente) › Ativação**. Abra o agente pelo atalho **Follow-up** do cartão e, no menu lateral, clique em **Ativação**. Um agente recém-criado abre direto aqui.
+
+{/* PRINT: aba Ativação com o assistente vertical em seis passos e a linha "Agora: pausado" */}
+
+## Como ler a tela
+
+No topo aparece **Agora:** com a situação do agente (**ativo** ou **pausado**) e, se estiver ativo, o modo (**em teste** ou **para todos**). Ao lado, quantos passos estão prontos.
+
+Cada passo tem uma lista de conferência. Os ícones querem dizer:
+
+| Ícone | Situação |
+|---|---|
+| Verde (check) | Pronto. |
+| Ferramenta | O sistema arrumou sozinho. |
+| Amarelo | Aviso: não impede ligar, mas vale olhar. |
+| Vermelho | Erro: impede ligar até resolver. |
+| Tracejado | Não se aplica ou ainda não conferido. |
+
+Um passo fica pronto quando não tem nenhum item vermelho. Ao abrir, a tela vai direto para o primeiro passo pendente. Agente já ligado abre no último passo.
+
+**Continuar** salva o que você mudou no passo (o botão vira **Salvar e continuar**) e avança. Cada passo com formulário tem também o botão **Salvar**.
+
+## Os seis passos
+
+<Steps>
+  <Step title="Número de WhatsApp">
+    - **Número de WhatsApp**: a lista mostra os números conectados e livres (ou o deste agente). Não achou o número? Veja em **Integrações**.
+    - Conferências: **Conta da LawChat**, **Número de WhatsApp**, **Recebimento das mensagens (webhook)** e **Endereço público responde**.
+
+    O recebimento das mensagens o sistema cria ou corrige sozinho ao ativar.
+  </Step>
+  <Step title="Comportamento">
+    - **Nome da persona**: o nome do agente.
+    - **Modelo de IA**: GPT-4.1 mini (padrão) ou GPT-6 Luna.
+    - **Pausa quando a equipe fala (minutos)**: quanto tempo a IA fica calada depois que alguém da equipe responde. Marque **Só a equipe religa a IA** para ela não voltar sozinha.
+    - **Tempo de resposta (segundos)**: **Automático (pelo tamanho da mensagem)** ou um tempo fixo de 5 a 45 s.
+    - **Honorários**: o que o escritório cobra, em texto. Ex.: "30% do valor recebido, pagos só ao final e só se der certo."
+    - Conferências: **Etapas e instruções** e **Chave do modelo de IA**.
+
+    <Warning>
+    A tela avisa: "A IA só pode citar valores escritos aqui. Qualquer outro número é barrado pela trava." Na prática, valem também o texto de honorários do produto (aba **Honorários** do **Editar**) e os valores escritos nas instruções. Quando a trava barra, a IA reescreve a resposta.
+    </Warning>
+  </Step>
+  <Step title="Números de teste">
+    - **Números de teste**: um por linha, com DDD. Ex.: `(11) 98888-7777`.
+    - Em modo teste, a IA responde **só** a estes números. Coloque o seu para conversar com o agente antes de liberar para todos.
+    - Conferência: **Números de teste** (sem nenhum, não dá para ligar em teste).
+  </Step>
+  <Step title="CRM e contrato">
+    Só conferências, com atalhos para **Funções e automações** e **Integrações (CRM e ZapSign)**:
+
+    - **CRM da LawChat**: painel escolhido e as colunas usadas nas automações existem nele (quando a função de CRM está ligada).
+    - **Equipe que recebe as transferências**: o departamento escolhido existe (quando a troca de departamento está ligada).
+    - **Contrato na ZapSign**: token e modelo prontos (quando a função de contrato está ligada).
+
+    As funções já vêm no padrão. Item com "função desligada" não impede a ativação.
+  </Step>
+  <Step title="Follow-up (opcional)">
+    Mostra se o follow-up está **Ligado**, **Desligado** ou **Não configurado**, a cadência, quantos estão agendados e enviados. Dá para ligar ou desligar na hora. **Montar cadência e ver agendados** abre a aba [Follow-up](/agentes/follow-up). Este passo não bloqueia nada.
+  </Step>
+  <Step title="Ativar">
+    A lista completa da conferência, o **Teste da IA (sem gastar)** e o botão final.
+
+    - **Preparar agora**: sincroniza o número e cria ou corrige o recebimento das mensagens, sem ligar o agente.
+    - Embaixo aparece quando foi a última conferência e por quem.
+    - Se faltar algo, aparece "Faltam N itens antes de ativar".
+  </Step>
+</Steps>
+
+## Ligar, liberar e pausar
+
+O botão do último passo muda conforme a situação:
+
+| Situação agora | Botão | O que acontece |
+|---|---|---|
+| Pausado | **Preparar e ativar em teste** | Sincroniza o número, cria o recebimento das mensagens, confere CRM e chave de IA e liga. Só os números de teste recebem resposta. |
+| Ativo em teste | **Ativar para todos** | Pede confirmação ("Ativar para todos?"). A IA passa a responder qualquer pessoa que escrever no número. |
+| Ativo para todos | (sem botão final) | Aparece "O agente está ligado e respondendo a todos." |
+
+Com o agente ativo aparecem também:
+
+- **Pausar agente**: pede confirmação. A IA para de responder neste número; as mensagens continuam chegando na LawChat para a equipe atender.
+- **Voltar para teste**: só quando está para todos. Volta a responder só os números de teste.
+
+Ao ligar, abre uma janela mostrando a ativação acontecendo, com o produto, o número e o follow-up.
+
+<Note>
+Em modo teste, os leads que não estão na lista de teste ficam registrados, mas não recebem resposta da IA.
+</Note>
+
+## Teste da IA (sem gastar)
+
+Roda sozinho ao abrir a aba e ao ligar. Também dá para rodar com **Testar IA**. Não chama a IA, então não gasta créditos. Ele confere:
+
+- **Dados do escritório nos textos da IA**: campos `{{ }}` sem valor nas instruções e mensagens.
+- **Áudios e vídeos do roteiro**: marcador de áudio sem gravação nem voz pronta.
+- **Links de mídia abrem**: links de áudio, vídeo ou imagem que não abrem.
+- **Reconferência das respostas já dadas**: as respostas que a IA já mandou neste agente passam de novo pelas conferências de hoje. Se algo seria barrado ou corrigido agora, aparece na lista com a etapa e a resposta.
+
+## Cuidados
+
+<Warning>
+**Ativar para todos** vale na hora para qualquer pessoa que escrever no número. Teste antes pelo [Laboratório](/agentes/laboratorio) e por um número de teste.
+</Warning>
+
+- Mudou o número? A IA passa a atender só no número novo.
+- Os itens **Número de WhatsApp** e **Recebimento das mensagens** em vermelho costumam se resolver sozinhos ao ativar (ou com **Preparar agora**).
+- O cartão do agente em **Meus agentes** também tem o botão de ligar e pausar. Ele liga ou pausa sem mudar o modo: se o agente estava em teste, volta em teste; se estava para todos, volta para todos.
+
+## Veja também
+
+- [Testar antes de ligar](/prompt/testar-antes-de-ligar)
+- [Ligar e desligar a IA numa conversa](/atendimento/ligar-desligar-ia)
+- [Funções e automações](/agentes/funcoes-e-automacoes)
+- [Integrações](/ajustes/integracoes)

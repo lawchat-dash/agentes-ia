@@ -1,0 +1,99 @@
+---
+title: "Dados do escritório"
+description: "Preencha uma vez as informações do escritório e todos os agentes passam a usar, inclusive os que já estão ligados."
+icon: "building"
+---
+
+**Dados do escritório** é onde ficam as informações da firma que a IA usa nas conversas: nome, responsável, OAB, endereço, redes sociais, horário e outros. Você preenche **uma vez** e os dados valem para **todos os agentes**.
+
+- Na ativação de um produto, cada campo preenche sozinho os espaços do prompt que pedem a mesma coisa (por exemplo, `{{NOME ESCRITORIO}}`).
+- Ao salvar, os agentes que **já existem** também recebem os dados novos. Não precisa reativar nada.
+- Não tem algum dado? Clique em **Não tenho** e ele sai dos agentes.
+
+## Onde fica
+
+- **Ajustes › Dados do escritório**.
+- Também abre como janela no passo **Dados do escritório** de **Painel Inicial › Primeiros passos** (mesmo formulário, com o botão **Salvar dados**).
+
+<Note>O menu **Ajustes** só aparece para quem tem o papel **Gestor**.</Note>
+
+{/* PRINT: tela Dados do escritório com a lista de campos e os botões Não tenho */}
+
+## Passo a passo
+
+<Steps>
+  <Step title="Abra a tela">
+    Clique em **Ajustes › Dados do escritório**.
+  </Step>
+  <Step title="Preencha os campos">
+    Cada linha tem o nome do campo, uma explicação curta e um exemplo dentro do campo. Só o **Escritório** (nome) é obrigatório.
+  </Step>
+  <Step title="Marque o que não tem">
+    Para um dado que o escritório não tem, clique em **Não tenho** ao lado do campo. Ele vai para o quadro **O escritório não tem**.
+  </Step>
+  <Step title="Salve">
+    Clique em **Salvar dados do escritório**. A mensagem confirma quantos agentes receberam os dados novos, por exemplo "Dados salvos e levados aos 3 agentes que você já tem".
+  </Step>
+</Steps>
+
+## Os campos
+
+| Campo | O que colocar |
+|---|---|
+| **Escritório** (obrigatório) | Nome comercial, como o cliente conhece. |
+| **Responsável** | Advogado(a) responsável. |
+| **CNPJ** | Cadastro nacional. |
+| **OAB** | Registro (se houver). |
+| **Telefone** | Telefone de contato do escritório. |
+| **E-mail** | E-mail de contato. |
+| **Endereço** | Rua, número, bairro, cidade/UF, CEP. |
+| **Cidade** | Cidade/UF do escritório. |
+| **Instagram** | Perfil na rede social. |
+| **Facebook** | Página ou perfil. |
+| **Site** | Site oficial. |
+| **YouTube** | Canal do escritório. |
+| **Google Meu Negócio** | Link do perfil no Google. |
+| **Link de avaliação do Google** | Link para o cliente avaliar. |
+| **Logo** | Link da imagem do logo (Biblioteca de mídia ou site). |
+| **Honorários na fase judicial (opcional)** | Se o escritório cobra diferente quando o caso vai para a Justiça. |
+| **Condição se o cliente desistir (opcional)** | O que acontece com os honorários se o cliente desistir no meio. |
+| **Outras áreas que o escritório atende (opcional)** | Só o que o escritório atende além dos benefícios do INSS (ex.: trabalhista, família). |
+| **Apoio para conseguir laudo (opcional)** | Só se o escritório tem médico, clínica parceira ou ajuda com laudo, do jeito que a IA pode dizer. |
+| **Horário de atendimento (opcional)** | Dias e horários em que a equipe atende. |
+| **Link de consulta à OAB (opcional)** | Link do cadastro nacional da OAB para o cliente conferir. |
+| **Dias de pausa do follow-up no luto (opcional)** | Quantos dias o follow-up espera quando o lead conta que perdeu alguém (padrão 7). |
+
+Cada campo aceita até 300 caracteres.
+
+<Tip>Os campos opcionais servem para os produtos que têm essa informação no roteiro. Deixar um opcional vazio não quebra nada: a linha que usaria aquele dado simplesmente sai, e nas regras do atendimento vale o texto padrão do produto.</Tip>
+
+## "Não tenho": o que acontece
+
+- O campo sai dos agentes: a IA não fala desse dado e não pede para preencher.
+- O campo aparece riscado no quadro **O escritório não tem**. Para voltar a preencher, clique nele.
+- O **Escritório** (nome) não tem a opção **Não tenho**, porque é obrigatório.
+
+## O que muda nos agentes ao salvar
+
+- O valor novo substitui o antigo em todos os agentes do escritório, também nos que já estão atendendo.
+- Se você apagar um campo que antes estava preenchido, ou marcar **Não tenho**, ele sai dos agentes.
+- Ajuste feito aqui vale para todos os agentes do escritório de uma vez.
+
+<Warning>
+O painel não guarda valores que parecem texto de exemplo ou de modelo (em vez do dado real do escritório), nem um **CNPJ** com dígito verificador errado. Nesses casos o campo volta vazio depois de salvar. Confira os campos depois de clicar em salvar e corrija o que voltou em branco.
+</Warning>
+
+## Erros comuns
+
+- **Botão de salvar cinza**: falta o nome do escritório em **Escritório**.
+- **Campo voltou vazio**: o valor parecia exemplo ou o CNPJ não confere. Digite o dado real.
+- **A IA fala um dado antigo**: confira se você salvou. A mensagem de confirmação diz quantos agentes receberam os dados.
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Variáveis do prompt" href="/prompt/variaveis">Como os dados entram no prompt.</Card>
+  <Card title="Primeiros passos" href="/primeiros-passos">A ordem para colocar o agente no ar.</Card>
+  <Card title="Conta" href="/ajustes/conta">Dados da empresa na plataforma de atendimento.</Card>
+  <Card title="Ativar um agente" href="/agentes/ativar-um-agente">Onde os dados são usados na ativação.</Card>
+</CardGroup>

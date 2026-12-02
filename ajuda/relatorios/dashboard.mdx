@@ -1,0 +1,133 @@
+---
+title: "Dashboard"
+description: "O relatório completo do funil: filtros, indicadores, etapas, anúncios, atendimento da IA e custo."
+icon: "chart-column"
+---
+
+O **Dashboard** é o relatório comercial do escritório. Ele mostra quantos leads chegaram, quantos foram qualificados, quantos assinaram, quanto tempo levou, de onde vieram e quanto a IA custou, tudo com filtros por período, campanha, painel do CRM e mais.
+
+## Onde fica
+
+Menu **Relatórios › Dashboard**. Só quem é **gestor** vê o menu Relatórios.
+
+{/* PRINT: Relatórios › Dashboard com a barra de filtros e a primeira linha de indicadores */}
+
+## Filtros
+
+A barra do topo vale para a página inteira.
+
+| Filtro | O que faz |
+|---|---|
+| **Período** | **Hoje**, **Ontem**, **7 dias**, **30 dias** ou **Este mês**. Em **Mais**: **Todo Período**, **Últimos 90 dias**, **Mês passado**, **Últimos 12 meses** ou **Intervalo personalizado** (De / Até). |
+| **Modo** | **Criação** conta os cartões pela data em que foram criados; **Atualização**, pela data da última mudança. |
+| **Campanha** | Mostra só os leads de uma campanha. |
+| **Painel CRM** | Mostra só os cartões de um ou mais painéis. |
+| **Etapa** | Mostra só os leads de uma ou mais etapas. |
+| **Responsável** | Mostra só os cartões de um ou mais atendentes. |
+| **Número** | Mostra só os leads de um ou mais números de WhatsApp. |
+| **Origem** | Instagram, Facebook / Meta, Google e outras origens dos anúncios. |
+| **Tags** | Mostra só os cartões com certas etiquetas. |
+
+Use **Limpar** para voltar ao padrão (30 dias, modo Criação) e **Atualizar** para buscar os números de novo.
+
+<Note>
+  Com filtro de campanha ou de origem, os números da IA e do custo contam só os leads filtrados.
+</Note>
+
+## Indicadores do topo
+
+Quando o CRM está ligado e os cartões já foram conferidos, os indicadores contam pelos **cartões do CRM**:
+
+| Indicador | Como é calculado |
+|---|---|
+| **Cards Totais (no painel)** | Cartões dos painéis da conta (sem os arquivados), pela data escolhida em **Modo**. |
+| **Contratos Assinados** | Cartões numa coluna de contrato assinado. |
+| **Taxa de Conversão** | Cartões em contrato assinado ÷ cartões totais. |
+| **Taxa de Eficiência** | Cartões assinados ÷ cartões que passaram do SDR (sem SDR, Desqualificado e colunas fora do funil). |
+| **% Lead Qualificado** | Cartões em Closer, Análise Manual, Confecção de Contrato, Aguardando Assinatura ou Contrato Assinado ÷ cartões totais. |
+
+Sem os cartões do CRM, os mesmos indicadores contam pelos **leads** que entraram no período (**Leads no período**, **Contratos Assinados**, **Taxa de Conversão**, **Taxa de Eficiência**, **% Lead Qualificado**).
+
+Passe o mouse no ícone de ajuda de cada cartão para ver a explicação. A seta mostra a variação em relação ao período anterior do mesmo tamanho.
+
+## Cartões de etapa
+
+Uma faixa com quantos leads estão em cada fase:
+
+| Fase | Quem está aqui |
+|---|---|
+| **SDR** | Na fase inicial de qualificação. |
+| **Closer** | Qualificados, sendo atendidos pelo closer. |
+| **Análise da equipe** | Em análise manual da equipe. |
+| **Contratos** | Na coleta de dados e confecção do contrato. |
+| **Assinatura** | Aguardando a assinatura do contrato. |
+| **Contrato assinado** | Assinaram o contrato. |
+| **Desqualificado** | Não se encaixaram no perfil. |
+| **Não assinou** | Tiveram contrato mas não assinaram. |
+
+## Funil de Vendas e Melhores Anúncios
+
+- **Funil de Vendas:** cada etapa conta quem chegou a ela ou foi além. O selo entre as etapas mostra quantos passaram da anterior para esta.
+- **Melhores Anúncios:** o ranking dos anúncios de clique para WhatsApp e dos links com UTM que mais trouxeram leads. Mostra **Total de Leads**, **Média por anúncio**, **Melhor anúncio** e **Taxa de conversão média**. Dá para ordenar por quantidade ou por conversão, abrir o detalhe de cada anúncio e ver **Todos os Anúncios**.
+
+## Atendimento da IA
+
+| Número | O que mostra |
+|---|---|
+| **atendimentos da IA** | Cada vez que a IA processou mensagens de um lead no período. |
+| **Sem resposta (de propósito)** | Vezes em que a IA processou as mensagens e decidiu esperar, sem responder. |
+| **Com erro** | Atendimentos que deram erro, com a porcentagem do total. |
+| **Trocas de etapa** | Trocas de fase feitas pela IA. |
+| **Mensagens da equipe** | Mensagens que a equipe mandou, comparadas às mensagens dos leads. |
+
+Logo abaixo, **Taxas do período** mostra em anéis: **Lead qualificado**, **Conversão** (com um tracinho marcando o período anterior), **Eficiência** e **Respondidos pela IA**.
+
+## Custo da IA
+
+| Indicador | Como é calculado |
+|---|---|
+| **Leads atendidos pela IA** | Leads que entraram no período e conversaram com a IA. |
+| **Custo da IA** | Quanto as chamadas à IA custaram no período (e em cada dia, na curva). |
+| **Custo por Lead** | Custo da IA ÷ leads que entraram no período. |
+| **Custo por Contrato** | Custo da IA ÷ contratos assinados pelos leads do período. |
+
+<Warning>
+  O custo mostrado é o **custo da IA**, não o gasto com anúncios. A LawChat não recebe o valor investido nas campanhas.
+</Warning>
+
+## Tempo Médio até Fechamento
+
+Quanto tempo leva da entrada do lead até a assinatura do contrato (só leads que entraram no período), com a mediana e a **Distribuição do tempo até fechamento** por faixas.
+
+## Evolução por dia
+
+Escolha a série (**Cards no CRM**, **Novos leads**, **Contratos** ou **Custo da IA**) e a janela (**7 dias**, **30 dias**, **90 dias** ou **Tudo**). Mostra o total, a **Média por dia**, o **Pico de volume**, a **Tendência**, os leads por período do dia (manhã, tarde, noite e madrugada), o comparativo com o período anterior e os dias de maior volume.
+
+## Origem, estados e horários
+
+- **Origem dos Leads:** de qual plataforma e campanha os leads vieram.
+- **Mapa por estado:** leads e contratos por estado, pelo DDD do telefone.
+- **Mapa de horários:** em que dia da semana e hora chegam mais leads e são assinados mais contratos, no horário de Brasília.
+
+## Agentes, etapas e cartões do CRM
+
+- **Desempenho por Agente:** os números de cada agente.
+- **Leads por Etapa:** quantos leads estão em cada etapa agora.
+- **Cards do CRM:** **Cards abertos no painel**, **Criados no período**, **Sem conversa com a IA** e **Em colunas de contrato assinado**. Inclui os cartões antigos, de antes da IA.
+
+<Tip>
+  Os cartões do CRM são conferidos sozinhos a cada 15 minutos quando o CRM está ligado em Integrações. Para trazer os cartões de antes da IA, clique em **Importar cards antigos** (depois, **Importar de novo**).
+</Tip>
+
+## Exportar
+
+No fim da página, **Baixar CSV** baixa os números por dia do período filtrado. Em **Melhores Anúncios** também dá para baixar a lista de anúncios.
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Rastreamento de campanhas" icon="megaphone" href="/relatorios/rastreamento-de-campanhas">A análise por campanha e anúncio.</Card>
+  <Card title="Painel Inicial" icon="house" href="/painel-inicial">O resumo do dia.</Card>
+  <Card title="Etapas da IA no CRM" icon="columns-3" href="/crm/etapas-da-ia">Como os cartões andam no CRM.</Card>
+  <Card title="Créditos da IA" icon="wallet" href="/ajustes/creditos-da-ia">Saldo e consumo.</Card>
+</CardGroup>

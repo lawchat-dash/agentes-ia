@@ -1,0 +1,125 @@
+---
+title: "Funções e automações"
+description: "O que acontece sozinho a cada passo do lead: cartão no CRM, etiquetas, notas, troca de departamento, avisos e contrato."
+icon: "zap"
+---
+
+Enquanto a IA conversa, o sistema age por trás: move o cartão do lead no CRM, troca etiquetas, deixa notas para a equipe, passa o atendimento para um departamento, avisa a equipe e cuida do contrato. A aba **Funções e automações** mostra tudo isso, **já configurado no padrão LawChat**. Você só muda o que quiser.
+
+A IA não aciona essas funções sozinha. Quem decide é o sistema, pelas regras de cada uma: "quando isto acontecer, faça aquilo".
+
+## Onde fica
+
+- **Apps › Agentes Inteligentes › (agente) › Funções e automações**, no menu lateral do agente.
+- Ou no atalho **Automação** do cartão do agente, que abre a mesma tela numa janela, sem sair da lista.
+
+{/* PRINT: aba Funções e automações com o quadro "Padrão (automático)" no topo e a aba CRM e etiquetas aberta */}
+
+## O quadro do topo: padrão ou regras próprias
+
+O topo mostra em que modo o agente está:
+
+| Modo | O que quer dizer |
+|---|---|
+| **Padrão (automático)** | O agente usa a pré-configuração LawChat: a cada passo do lead, move o cartão no CRM, troca a etiqueta e deixa uma nota no atendimento. |
+| **Você alterou o padrão** | Você mexeu em alguma regra e ainda não salvou. Ao salvar, as regras passam a valer só para este agente. |
+| **Regras próprias deste agente** | Alguém salvou regras para este agente, no lugar do padrão. |
+
+Botões do topo:
+
+- **Salvar**: grava. Vale a partir da próxima mensagem.
+- **Descartar**: volta ao que estava antes de você mexer (só aparece se algo mudou).
+- **Voltar ao padrão**: pede confirmação e apaga as regras próprias. O agente volta à pré-configuração LawChat.
+
+Avisos que podem aparecer:
+
+- A função **Etapa do CRM e etiquetas** está desligada: nada do CRM roda. Ligue na aba **CRM e etiquetas**.
+- Falta escolher o painel do CRM: escolha em **Integrações**. Até lá, o padrão fica pronto, esperando o painel.
+- O painel escolhido não tem as colunas padrão (SDR, COMERCIAL, CONTRATO…): escolha as colunas ou use **Escolher pelas colunas do painel**.
+
+## As funções
+
+Cada função tem uma chave de ligar e desligar, em sua aba:
+
+| Função | O que faz | Aba |
+|---|---|---|
+| **Etapa do CRM e etiquetas** | Cria o cartão do lead, muda a coluna no CRM e põe ou tira etiquetas quando uma regra manda. | CRM e etiquetas |
+| **Troca de departamento** | Passa o atendimento para um departamento quando uma regra manda (pediu uma pessoa, qualificou, foi para análise…). | Departamento |
+| **Avisar a equipe** | Manda WhatsApp para a equipe quando acontece algo configurado em **Avisos à equipe**, e solta as notas das automações. | Avisos |
+| **Gerar contrato na ZapSign** | Pede os dados do contrato, gera na ZapSign quando o lead confirma, manda o link, lembra e confere a assinatura. | Contrato |
+| **Completar endereço pelo CEP** | Na coleta de dados, preenche o endereço sozinho a partir do CEP. | Contrato |
+
+## Aba CRM e etiquetas
+
+Em **A cada passo do lead**, uma linha para cada momento: **Lead novo chegou** e **Lead passou para** cada etapa. Para cada um:
+
+- **Coluna do CRM**: para onde o cartão vai. **Não mover** deixa onde está.
+- **Põe a etiqueta**: etiquetas que entram (separe por vírgula; a lista sugere as etiquetas da conta).
+- **Tira as etiquetas**: etiquetas que saem.
+
+O chip **padrão** mostra a linha que está igual à pré-configuração. No padrão, o cartão vai para a coluna do tipo da etapa, a etiqueta da etapa entra e as outras saem.
+
+Embaixo aparece o **Resumo: o que acontece sozinho**, uma linha por passo com a coluna, as etiquetas e a nota.
+
+<Tip>
+Para o cartão andar sozinho, o painel do CRM precisa ter as colunas das etapas da IA. Veja [Etapas da IA no CRM](/crm/etapas-da-ia).
+</Tip>
+
+## Aba Notas
+
+A nota aparece só para a equipe, dentro do atendimento. Escreva o texto da nota para cada momento, ou deixe vazio ("Sem nota").
+
+- A nota da troca de agente ("🔄 Lead passou para o agente…") sai **sempre**.
+- As outras saem só com **Avisar a equipe** ligada.
+- Em **Contrato assinado**, a nota é automática: "📄 Contrato Assinado!" com o resumo do caso.
+
+Além das etapas, há notas para estes momentos (quando o agente tem):
+
+| Momento | Nota padrão |
+|---|---|
+| Lead pede para falar com uma pessoa | 🙋 O lead pediu para falar com uma pessoa. |
+| A IA foi barrada duas vezes e passou a conversa para a equipe | 🛑 A IA foi barrada duas vezes e passou a conversa para a equipe. |
+| A IA não conseguiu responder | ⚠️ A IA não conseguiu responder. Confira a conversa. |
+| Lead ficou quente (nota 7 ou mais) | 🔥 Lead quente: boa chance de fechar. |
+| Lead pede para não receber mais mensagens | 🔕 O lead pediu para não receber mais mensagens. |
+| O lead não respondeu a nenhum follow-up | 💤 O lead não respondeu a nenhum follow-up. |
+| Lead parado (follow-ups sem resposta) | ⏸️ Lead parado: retomar contato. |
+
+## Aba Departamento
+
+- Ligue **Troca de departamento** e escolha o **Departamento padrão** (usado quando a regra não escolhe um).
+- Em **Passar o atendimento para um departamento**, marque os momentos em que o atendimento deve ir para a equipe. Para cada um, escolha o departamento ou deixe o **Departamento padrão do agente**. Sem marcar, aparece "continua com a IA".
+
+Os momentos incluem os de atendimento (pediu uma pessoa, trava, IA falhou, lead quente, pediu para parar, follow-up sem resposta, lead parado), os **sinais** (por exemplo, pede videochamada, diz que não sabe ler, é cliente antigo, quer outro benefício) e as passagens de etapa.
+
+<Note>
+Os departamentos vêm das equipes cadastradas na LawChat. Veja [Equipes](/ajustes/equipes).
+</Note>
+
+## Aba Avisos
+
+Liga ou desliga **Avisar a equipe**. Quem recebe cada aviso por WhatsApp (qualificou, não sabe ler, contrato assinado…) é configurado em **Avisos à equipe**, para todos os agentes do escritório. Use o botão **Abrir Avisos à equipe**.
+
+## Aba Contrato
+
+- Chaves **Gerar contrato na ZapSign** e **Completar endereço pelo CEP**.
+- Em **Quando o contrato andar**, o que fazer a mais em cada momento: **Contrato gerado na ZapSign**, **O lead assinou o contrato** e **O contrato não pôde ser gerado**. Para cada um: **Coluna do CRM**, **Põe a etiqueta** e **Nota**.
+
+O cartão e as etiquetas da assinatura já andam com a troca de agente (aba CRM e etiquetas). Aqui é só o que você quiser a mais.
+
+<Warning>
+Desligar **Gerar contrato na ZapSign** num agente com leads nas etapas de contrato não é permitido: conclua ou mova esses leads antes.
+</Warning>
+
+## Cuidados
+
+- Salvou uma regra própria? A partir daí, mudanças futuras no padrão LawChat não chegam a este agente. Use **Voltar ao padrão** se quiser acompanhar o padrão.
+- Etiquetas escritas com nome diferente das que existem na conta viram etiquetas novas. Use a lista de sugestões.
+- Depois de mexer, faça um teste: passe um lead de teste por todas as etapas e confira o cartão no CRM.
+
+## Veja também
+
+- [Etapas da IA no CRM](/crm/etapas-da-ia)
+- [Equipes](/ajustes/equipes)
+- [Integrações](/ajustes/integracoes)
+- [Ativação](/agentes/ativacao)

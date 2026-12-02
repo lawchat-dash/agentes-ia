@@ -1,0 +1,114 @@
+---
+title: "Etapas da IA no CRM"
+description: "Como ligar cada momento do atendimento a uma coluna do seu CRM, e como a IA move o lead entre elas."
+icon: "columns-3"
+---
+
+A IA move cada lead sozinha pelas colunas do CRM, do primeiro contato ao contrato assinado. Para isso, ela precisa saber **qual coluna do seu painel é cada momento do atendimento**. Você faz essa ligação uma vez, no passo **Criar o CRM** dos Primeiros passos.
+
+## Onde fica
+
+**Painel Inicial › Primeiros passos › Criar o CRM**.
+
+## Os 6 momentos do atendimento
+
+| Momento | O que a IA faz | Coluna sugerida |
+|---|---|---|
+| Quando o lead chega (primeiro contato) | Coloca aqui todo lead novo enquanto faz as perguntas iniciais. | 📞 SDR |
+| Quando o lead é qualificado | Move para cá quem tem direito e está pronto para fechar. | 🛒 Comercial |
+| Quando o contrato está sendo preparado | Move para cá enquanto junta os dados e gera o contrato. | 📄 Contrato em Elaboração |
+| Quando o contrato é enviado para assinar | Move para cá assim que manda o link de assinatura. | ✍️ Aguardando Assinatura |
+| Quando o cliente assina o contrato | Move para cá quando a assinatura é confirmada. | ✅ Contrato Assinado |
+| Quando o lead não tem direito | Move para cá quem não tem direito ou desistiu. | ❌ Desqualificado |
+
+<Info>
+  Nos produtos com a fase **Período de Graça**, o lead continua na coluna SDR durante essa fase.
+</Info>
+
+## Passo a passo
+
+<Steps>
+  <Step title="Abra o passo Criar o CRM">
+    No **Painel Inicial**, clique em **Criar o CRM**. Abre a janela com as 6 colunas sugeridas, na ordem.
+  </Step>
+  <Step title="Crie o painel no CRM">
+    Clique em **Abrir o CRM**. Crie um painel novo (por exemplo, "Atendimento IA") e adicione as 6 colunas, nesta ordem. Pode usar outros nomes.
+  </Step>
+  <Step title="Volte e clique em Já criei o CRM">
+    Volte ao Painel Inicial, abra o passo de novo e clique em **Já criei o CRM**. A janela **Ligar as etapas da IA ao seu CRM** lê os painéis da sua conta.
+  </Step>
+  <Step title="Escolha o painel">
+    Em **Painel**, escolha o painel que você criou. O painel com mais colunas parecidas com as etapas da IA já vem escolhido. Criou uma coluna agora? Clique em **Ler de novo**.
+  </Step>
+  <Step title="Confira cada coluna">
+    Para cada momento, escolha em **Coluna no seu CRM** onde o lead deve ficar. As colunas já vêm sugeridas pelo nome.
+  </Step>
+  <Step title="Salve">
+    Clique em **Salvar etapas**. Aparece "Etapas do CRM salvas. A IA já move os leads por elas." e o passo se marca como pronto.
+  </Step>
+</Steps>
+
+{/* PRINT: janela "Ligar as etapas da IA ao seu CRM" com os 6 momentos e as colunas escolhidas */}
+
+## O que cada aviso quer dizer
+
+| Aviso embaixo da coluna | Quer dizer |
+|---|---|
+| **Combina com a etapa ...** | O nome da coluna bate com o momento. Tudo certo. |
+| **O nome é diferente da etapa: confira se é esta mesma** | Você pode usar essa coluna, mas confira se é a certa. |
+| **Escolha onde o lead fica neste momento** | Falta escolher a coluna. |
+| **A IA não move o lead neste momento (o card fica onde está).** | Você escolheu **Não uso esta etapa**. |
+| **Cada etapa precisa de uma coluna diferente.** | Duas etapas estão na mesma coluna. Troque uma delas. |
+
+## Não tenho uma das colunas
+
+Se o seu escritório não usa algum desses momentos, escolha **🚫 Não uso esta etapa**. Nesse momento a IA não move o cartão: ele fica onde está.
+
+<Warning>
+  A coluna **SDR** é obrigatória. É nela que o cartão de todo lead novo é criado. Sem ela, o botão **Salvar etapas** não salva.
+</Warning>
+
+## O que a IA faz a cada troca de fase
+
+Com as etapas salvas, a cada troca de fase a IA:
+
+1. **Move o cartão** para a coluna marcada para aquele momento.
+2. **Troca a etiqueta** do contato: tira a da fase anterior e põe a da nova.
+3. **Deixa uma nota** na conversa: "Lead passou para o agente (nome)".
+
+Na chegada do lead, o cartão nasce na coluna SDR com a etiqueta **📞 SDR** e a nota "Lead novo, atendido pelo agente (nome)".
+
+<Note>
+  Isso vale para os agentes que não têm regras próprias de automação. Se um agente tem regras próprias em **Funções e automações**, são elas que valem para ele. Veja [Funções e automações](/agentes/funcoes-e-automacoes).
+</Note>
+
+## E se a equipe mover o cartão?
+
+Se alguém arrasta o cartão para outra coluna do painel da IA, o lead passa para a fase daquela coluna e a próxima resposta já vem do agente dela. Veja os casos em que nada muda em [Painéis](/crm/paineis), na parte "Mover o cartão à mão".
+
+## Erros comuns
+
+<AccordionGroup>
+  <Accordion title="Ainda não achamos nenhum painel no seu CRM">
+    O painel ainda não foi criado, ou foi criado em outra conta. Clique em **Voltar**, depois em **Abrir o CRM**, crie o painel com as 6 colunas e clique em **Já criei o CRM** de novo.
+  </Accordion>
+  <Accordion title="Marquei a coluna errada">
+    O lead vai parar no lugar errado do CRM e a equipe perde o controle de quem está em cada fase. Enquanto a tela de boas-vindas estiver aparecendo no Painel Inicial, o passo pronto mostra o link **Alterar**: abra e corrija. Depois que o agente está no ar, peça ajuda à equipe LawChat para mudar.
+  </Accordion>
+  <Accordion title="Apaguei ou renomeei uma coluna">
+    Renomear não atrapalha: a IA guarda a coluna, não o nome. Apagar, sim: refaça a ligação das etapas.
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+  Em **Ajustes › Integrações**, no cartão **CRM da LawChat**, você vê o painel em uso e pode trocar o painel (**Ler painéis** e **Usar este painel**). Essa troca **não** refaz a ligação de cada momento a uma coluna: ela continua apontando para as colunas do painel antigo. Antes de trocar de painel, fale com a equipe LawChat.
+</Warning>
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Painéis" icon="columns-3" href="/crm/paineis">O painel da IA e os cartões.</Card>
+  <Card title="Primeiros passos" icon="rocket" href="/primeiros-passos">Todos os passos da configuração.</Card>
+  <Card title="Como a IA atende" icon="route" href="/como-a-ia-atende">As fases do atendimento.</Card>
+  <Card title="Integrações" icon="plug" href="/ajustes/integracoes">WhatsApp, CRM e ZapSign.</Card>
+</CardGroup>

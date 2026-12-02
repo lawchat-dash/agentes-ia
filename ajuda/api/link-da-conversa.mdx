@@ -1,0 +1,401 @@
+---
+title: "API do link da conversa"
+description: "Ver, desativar e religar a IA de uma conversa: parâmetros, respostas e exemplos."
+icon: "bot"
+---
+
+Três endereços controlam a IA de uma conversa sem login. Eles acham o escritório pela conta da plataforma (`id_da_conta`), conferem o segredo do link (`segredo`) e acham o lead pelos dados da conversa. Leia antes a [Introdução](/api/introducao).
+
+| Método | Endereço |
+|---|---|
+| `GET` | `/api/controle-ia/publico/lead` |
+| `POST` | `/api/controle-ia/publico/desativar` |
+| `POST` | `/api/controle-ia/publico/reativar` |
+
+Nos exemplos, troque `SEU-ENDERECO`, `ID_DA_CONTA`, `SEU_SEGREDO` e os dados da conversa pelos seus.
+
+---
+
+## Ver a IA da conversa
+
+`GET /api/controle-ia/publico/lead`
+
+Devolve a situação da IA no lead daquela conversa. Não muda nada.
+
+### Parâmetros (na URL)
+
+<ParamField query="id_da_conta" type="string" required>
+  Identificador da sua conta na plataforma de atendimento.
+</ParamField>
+
+<ParamField query="segredo" type="string" required>
+  Segredo do link do Controle da IA do seu escritório.
+</ParamField>
+
+<ParamField query="id_do_atendimento" type="string">
+  Identificador do atendimento (a conversa) na plataforma. É o primeiro dado usado para achar o lead.
+</ParamField>
+
+<ParamField query="id_do_contato" type="string">
+  Identificador do contato na plataforma. Usado quando o atendimento não acha o lead.
+</ParamField>
+
+<ParamField query="telefone_do_contato" type="string">
+  Telefone do contato, com DDD. Usado por último. Precisa ter pelo menos os 8 últimos dígitos.
+</ParamField>
+
+<Note>Mande pelo menos um dos três dados da conversa. Valores vazios ou que ainda estão com as chaves da variável (por exemplo, quando a plataforma não preencheu) são ignorados.</Note>
+
+### Exemplo
+
+<Tabs>
+  <Tab title="cURL">
+```bash
+curl -G "https://SEU-ENDERECO/api/controle-ia/publico/lead" \
+  --data-urlencode "id_da_conta=ID_DA_CONTA" \
+  --data-urlencode "segredo=SEU_SEGREDO" \
+  --data-urlencode "id_do_atendimento=ID_DO_ATENDIMENTO" \
+  --data-urlencode "telefone_do_contato=5511988887777"
+```
+  </Tab>
+  <Tab title="JavaScript">
+```javascript
+const params = new URLSearchParams({
+  id_da_conta: "ID_DA_CONTA",
+  segredo: "SEU_SEGREDO",
+  id_do_atendimento: "ID_DO_ATENDIMENTO",
+  telefone_do_contato: "5511988887777",
+});
+const resposta = await fetch(`https://SEU-ENDERECO/api/controle-ia/publico/lead?${params}`);
+const dados = await resposta.json();
+if (!resposta.ok) throw new Error(dados.detail);
+console.log(dados.ia_ligada, dados.etapa_nome);
+```
+  </Tab>
+  <Tab title="Python">
+```python
+import requests
+
+resposta = requests.get(
+    "https://SEU-ENDERECO/api/controle-ia/publico/lead",
+    params={
+        "id_da_conta": "ID_DA_CONTA",
+        "segredo": "SEU_SEGREDO",
+        "id_do_atendimento": "ID_DO_ATENDIMENTO",
+        "telefone_do_contato": "5511988887777",
+    },
+    timeout=15,
+)
+dados = resposta.json()
+if not resposta.ok:
+    raise RuntimeError(dados["detail"])
+print(dados["ia_ligada"], dados["etapa_nome"])
+```
+  </Tab>
+</Tabs>
+
+### Resposta
+
+<ResponseField name="nome" type="string">
+  Nome do contato. "Sem nome" quando não há nome.
+</ResponseField>
+
+<ResponseField name="telefone" type="string | null">
+  Telefone mascarado, por exemplo `(11) *****-7777`.
+</ResponseField>
+
+<ResponseField name="agente" type="string | null">
+  Nome do agente que atende o lead.
+</ResponseField>
+
+<ResponseField name="etapa" type="string | null">
+  Código da etapa: `sdr`, `periodo_graca`, `closer`, `coleta_dados`, `analise_manual` ou `desqualificado`.
+</ResponseField>
+
+<ResponseField name="etapa_nome" type="string | null">
+  Nome da etapa para mostrar: Primeiro atendimento, Período de graça, Proposta e honorários, Dados do contrato, Análise da equipe ou Encerramento.
+</ResponseField>
+
+<ResponseField name="estado" type="string">
+  `ativo` (a IA está respondendo), `pausado` (a IA está desligada nesta conversa) ou `encerrado` (a IA não atende mais esta conversa).
+</ResponseField>
+
+<ResponseField name="ia_ligada" type="boolean">
+  `true` quando o estado é `ativo`.
+</ResponseField>
+
+<ResponseField name="encerrado" type="boolean">
+  `true` quando a conversa está encerrada.
+</ResponseField>
+
+<ResponseField name="motivo" type="string | null">
+  Por que a IA está desligada, em texto. Exemplos: "Desativada pela equipe", "O lead pediu um atendente", "Lead desqualificado".
+</ResponseField>
+
+<ResponseField name="pausado_ate" type="string | null">
+  Data e hora (formato ISO 8601) em que a IA volta sozinha, quando foi desativada por um prazo. `null` quando não há prazo.
+</ResponseField>
+
+<ResponseField name="tem_atendimento" type="boolean">
+  Se o lead tem um atendimento ligado na plataforma.
+</ResponseField>
+
+<ResponseField name="ia_desligada_escritorio" type="boolean">
+  `true` quando a IA está desligada no escritório inteiro (não só nesta conversa).
+</ResponseField>
+
+<ResponseField name="por" type="string">
+  Como o lead foi achado: `sessao` (pelo atendimento), `contato` ou `telefone`.
+</ResponseField>
+
+```json Exemplo de resposta
+{
+  "nome": "Maria Souza",
+  "telefone": "(11) *****-7777",
+  "agente": "Auxílio-Acidente",
+  "etapa": "closer",
+  "etapa_nome": "Proposta e honorários",
+  "estado": "ativo",
+  "ia_ligada": true,
+  "encerrado": false,
+  "motivo": null,
+  "pausado_ate": null,
+  "tem_atendimento": true,
+  "ia_desligada_escritorio": false,
+  "por": "sessao"
+}
+```
+
+---
+
+## Desativar a IA na conversa
+
+`POST /api/controle-ia/publico/desativar`
+
+Desliga a IA só nesta conversa. Ao desativar, o sistema:
+
+- cancela os follow-ups agendados do lead;
+- coloca a etiqueta "🤖 IA Desativada" no atendimento;
+- deixa uma nota no atendimento;
+- registra no Histórico como "pelo link da conversa" (com o nome do atendente, se o `id_do_usuario` for de alguém que tem usuário no painel).
+
+### Corpo (JSON)
+
+<ParamField body="id_da_conta" type="string" required>
+  Identificador da sua conta na plataforma de atendimento.
+</ParamField>
+
+<ParamField body="segredo" type="string" required>
+  Segredo do link do Controle da IA do seu escritório.
+</ParamField>
+
+<ParamField body="id_do_atendimento" type="string">
+  Identificador do atendimento na plataforma.
+</ParamField>
+
+<ParamField body="id_do_contato" type="string">
+  Identificador do contato na plataforma.
+</ParamField>
+
+<ParamField body="telefone_do_contato" type="string">
+  Telefone do contato, com DDD (pelo menos os 8 últimos dígitos).
+</ParamField>
+
+<ParamField body="id_do_usuario" type="string">
+  Identificador, na plataforma, de quem fez a ação. Opcional. Serve para o histórico mostrar o nome do atendente.
+</ParamField>
+
+<ParamField body="minutos" type="integer" default="0">
+  Por quanto tempo desativar. Só aceita estes valores:
+  - `0`: até alguém religar;
+  - `30`: 30 minutos;
+  - `120`: 2 horas;
+  - `1440`: 24 horas.
+
+  Com prazo, a IA volta sozinha quando o prazo acaba.
+</ParamField>
+
+### Exemplo
+
+<Tabs>
+  <Tab title="cURL">
+```bash
+curl -X POST "https://SEU-ENDERECO/api/controle-ia/publico/desativar" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id_da_conta": "ID_DA_CONTA",
+    "segredo": "SEU_SEGREDO",
+    "id_do_atendimento": "ID_DO_ATENDIMENTO",
+    "telefone_do_contato": "5511988887777",
+    "minutos": 120
+  }'
+```
+  </Tab>
+  <Tab title="JavaScript">
+```javascript
+const resposta = await fetch("https://SEU-ENDERECO/api/controle-ia/publico/desativar", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    id_da_conta: "ID_DA_CONTA",
+    segredo: "SEU_SEGREDO",
+    id_do_atendimento: "ID_DO_ATENDIMENTO",
+    telefone_do_contato: "5511988887777",
+    minutos: 120,
+  }),
+});
+const dados = await resposta.json();
+if (!resposta.ok) throw new Error(dados.detail);
+console.log(dados.mensagem);
+```
+  </Tab>
+  <Tab title="Python">
+```python
+import requests
+
+resposta = requests.post(
+    "https://SEU-ENDERECO/api/controle-ia/publico/desativar",
+    json={
+        "id_da_conta": "ID_DA_CONTA",
+        "segredo": "SEU_SEGREDO",
+        "id_do_atendimento": "ID_DO_ATENDIMENTO",
+        "telefone_do_contato": "5511988887777",
+        "minutos": 120,
+    },
+    timeout=15,
+)
+dados = resposta.json()
+if not resposta.ok:
+    raise RuntimeError(dados["detail"])
+print(dados["mensagem"])
+```
+  </Tab>
+</Tabs>
+
+### Resposta
+
+<ResponseField name="ok" type="boolean">
+  `true` quando o pedido foi aceito.
+</ResponseField>
+
+<ResponseField name="mudou" type="boolean">
+  `true` quando a IA mudou de estado. `false` quando ela já estava como você pediu (clique repetido): nesse caso nada muda e nenhuma nota nova é criada.
+</ResponseField>
+
+<ResponseField name="mensagem" type="string">
+  Texto pronto para mostrar. Exemplos: "IA desativada até alguém religar. Ficou uma nota no atendimento.", "IA desativada por 2 horas (volta sozinha em ...). Ficou uma nota no atendimento.", "A IA já estava desativada nesta conversa.".
+</ResponseField>
+
+<ResponseField name="codigo" type="string">
+  Código da mudança. Só vem quando `mudou` é `true`.
+</ResponseField>
+
+<ResponseField name="lead" type="object">
+  A situação do lead depois da ação, com os mesmos campos da resposta de [Ver a IA da conversa](#ver-a-ia-da-conversa).
+</ResponseField>
+
+```json Exemplo de resposta
+{
+  "ok": true,
+  "mudou": true,
+  "codigo": "...",
+  "mensagem": "IA desativada até alguém religar. Ficou uma nota no atendimento.",
+  "lead": {
+    "nome": "Maria Souza",
+    "telefone": "(11) *****-7777",
+    "estado": "pausado",
+    "ia_ligada": false,
+    "motivo": "Desativada pela equipe",
+    "pausado_ate": null,
+    "por": "sessao"
+  }
+}
+```
+
+<Note>O exemplo de `lead` acima foi encurtado. A resposta real traz todos os campos.</Note>
+
+---
+
+## Religar a IA na conversa
+
+`POST /api/controle-ia/publico/reativar`
+
+Liga a IA de novo nesta conversa. Ela volta a responder na **próxima mensagem do lead** (não responde na hora). Também deixa nota no atendimento e registra no Histórico.
+
+### Corpo (JSON)
+
+Os mesmos campos de [Desativar](#desativar-a-ia-na-conversa): `id_da_conta` e `segredo` (obrigatórios), `id_do_atendimento`, `id_do_contato`, `telefone_do_contato` e `id_do_usuario`. O campo `minutos` é ignorado aqui.
+
+### Exemplo
+
+<Tabs>
+  <Tab title="cURL">
+```bash
+curl -X POST "https://SEU-ENDERECO/api/controle-ia/publico/reativar" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id_da_conta": "ID_DA_CONTA",
+    "segredo": "SEU_SEGREDO",
+    "id_do_atendimento": "ID_DO_ATENDIMENTO"
+  }'
+```
+  </Tab>
+  <Tab title="JavaScript">
+```javascript
+const resposta = await fetch("https://SEU-ENDERECO/api/controle-ia/publico/reativar", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    id_da_conta: "ID_DA_CONTA",
+    segredo: "SEU_SEGREDO",
+    id_do_atendimento: "ID_DO_ATENDIMENTO",
+  }),
+});
+const dados = await resposta.json();
+if (!resposta.ok) throw new Error(dados.detail);
+console.log(dados.mensagem);
+```
+  </Tab>
+  <Tab title="Python">
+```python
+import requests
+
+resposta = requests.post(
+    "https://SEU-ENDERECO/api/controle-ia/publico/reativar",
+    json={
+        "id_da_conta": "ID_DA_CONTA",
+        "segredo": "SEU_SEGREDO",
+        "id_do_atendimento": "ID_DO_ATENDIMENTO",
+    },
+    timeout=15,
+)
+dados = resposta.json()
+if not resposta.ok:
+    raise RuntimeError(dados["detail"])
+print(dados["mensagem"])
+```
+  </Tab>
+</Tabs>
+
+### Resposta
+
+Mesmo formato do desativar. Mensagens possíveis: "IA religada. Ela volta a responder na próxima mensagem do lead." ou, se já estava ligada, "A IA já estava ligada nesta conversa." (com `mudou: false`).
+
+---
+
+## Cuidados
+
+- **Conversa encerrada não volta por aqui.** Desativar ou religar uma conversa encerrada devolve `409`.
+- **A ação vale só para o lead achado pelos dados da conversa**, dentro do seu escritório. Não existe parâmetro para mandar o id do lead.
+- **Clique repetido não duplica nota.** Pedir o mesmo prazo de novo em até 15 segundos conta como repetição.
+- **IA desligada no escritório inteiro**: o campo `ia_desligada_escritorio` vem `true`. Religar uma conversa não liga a IA do escritório.
+
+Os erros possíveis estão em [Erros e limites](/api/erros-e-limites).
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Introdução" href="/api/introducao">Identificação, formato e limites.</Card>
+  <Card title="Erros e limites" href="/api/erros-e-limites">Cada código e mensagem.</Card>
+  <Card title="Ligar e desligar a IA" href="/atendimento/ligar-desligar-ia">O mesmo controle pela tela.</Card>
+</CardGroup>

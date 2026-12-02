@@ -1,0 +1,147 @@
+---
+title: "Áudios no prompt"
+description: "Como marcar nas instruções o momento de mandar um áudio, de onde vem o áudio enviado e as regras que a IA segue para enviar."
+icon: "headphones"
+---
+
+O agente pode mandar áudios (e também vídeos e imagens) no meio do atendimento: o áudio que explica como funciona o benefício, o dos honorários, o de uma objeção. Você diz **em que momento** o áudio vai escrevendo um marcador nas instruções. **Qual** áudio vai sai das suas gravações ou da voz que você escolheu.
+
+## Onde fica
+
+- **O marcador:** nas instruções de cada etapa, em **Apps › Agentes Inteligentes › (seu produto) › Editar**, passo **3 · Conteúdo**. Também pode ir nas **Objeções** e nas **Perguntas frequentes**.
+- **Os áudios de cada marcador:** no mesmo passo, em **Áudios do atendimento** (aparece nos produtos com áudio).
+- **As gravações:** em **Apps › Roteiros de gravação**. Veja [Roteiros de gravação](/apps/roteiros-de-gravacao).
+
+## Dois jeitos de colocar um áudio
+
+| | Marcador | Link da Biblioteca |
+|---|---|---|
+| Como fica no texto | `[[audio:Honorários]]` | Um chip com o nome do arquivo |
+| Como inserir | Botão de nota musical da barra (insere `[[midia:nome]]`) ou digitando | Digite `@` › **Biblioteca**, ou o botão **Biblioteca** |
+| Qual arquivo vai | O áudio de hoje daquela parte: a sua gravação ou o da voz escolhida | Sempre o mesmo arquivo |
+| Se você regravar | O agente passa a mandar o novo sozinho | Precisa trocar o link |
+
+<Tip>
+Prefira o marcador. Ele acompanha as suas gravações e a troca de voz sem você mexer nas instruções.
+</Tip>
+
+## O marcador
+
+O marcador é o nome da parte do roteiro entre colchetes duplos. Os prefixos `audio`, `midia`, `video` e `imagem` funcionam do mesmo jeito:
+
+```
+[[audio:Como Funciona o Auxílio-Acidente]]
+[[audio:Honorários]]
+[[midia:Video Inicial]]
+```
+
+A LawChat compara o nome ignorando acento, maiúscula e pontuação: `[[audio:Honorários]]` e `[[audio:honorarios]]` são o mesmo marcador.
+
+### De onde vem o áudio
+
+Na hora de cada resposta, o marcador é trocado pelo áudio de hoje daquela parte, de acordo com o que o escritório escolheu para o produto:
+
+- **Voz pronta:** vai o áudio da voz escolhida para aquela parte. Se a LawChat atualizar o áudio, o novo passa a valer sozinho.
+- **Gravar com a própria voz:** vai a sua gravação daquela parte.
+
+As duas nunca se misturam: ou o atendimento todo usa a voz escolhida, ou todo usa as suas gravações. Uma parte que ainda não tem áudio (não gravada, ou que você deixou em texto) **sai do texto**, e nesse ponto a IA responde só por escrito. A IA nunca vê o marcador nem inventa um link.
+
+### Áudios do atendimento
+
+No passo **Conteúdo**, o item **Áudios do atendimento** abre a **Edição rápida de mídias**, com todos os marcadores do produto:
+
+{/* PRINT: Edição rápida de mídias com marcadores ligados (com player) e pendentes (Obrigatório / Não obrigatório) */}
+
+| Selo | O que quer dizer |
+|---|---|
+| Nome da voz ou "Sua gravação do roteiro" | A mídia está ligada. Tem o player para ouvir |
+| **Obrigatório** | Ainda sem áudio. É uma parte principal do roteiro |
+| **Não obrigatório** | Áudio de objeção sem gravação. Sem ele, a IA responde a objeção com o texto que já está no roteiro |
+| **Vai em texto** | Você escolheu esta parte em texto. Se gravar depois, o áudio volta a valer sozinho |
+
+Botões de cada linha:
+- **Escolher da biblioteca** ou **Escolher outro arquivo:** troca o marcador pelo link fixo de um arquivo da Biblioteca. Esse ponto deixa de mudar sozinho.
+- **Lixeira (Excluir marcador):** tira o marcador. Nesse ponto não vai mídia nenhuma.
+
+## Como escrever a instrução com áudio
+
+Diga o que mandar e o que perguntar depois, cada coisa no seu lugar. Exemplo real do Closer do Auxílio-Acidente:
+
+```
+## ETAPA 1 — Início + Educação
+Enviar somente o link abaixo, sem texto adicional:
+
+[[audio:Como Funciona o Auxílio-Acidente]]
+
+Perguntar:
+"Conseguiu entender certinho como funciona o benefício?"
+```
+
+E numa objeção (o nome do marcador aqui é só um exemplo):
+
+```
+Se disser "Acho que é golpe":
+[[audio:Objeção Golpe]]
+"Fico à disposição para tirar qualquer dúvida. Podemos seguir?"
+```
+
+<Note>
+"Envie o áudio e depois pergunte" vira duas mensagens: primeiro o áudio, depois a pergunta, cada um no seu balão.
+</Note>
+
+## Regras que a IA segue para mandar áudio
+
+Quando as instruções, as objeções ou a base têm mídia, a LawChat junta às regras da etapa um bloco próprio para mídias. Na prática:
+
+- **Só o link, sozinho, sem anunciar.** A IA não escreve "segue o áudio": o áudio vai num balão só dele.
+- **Na hora que o roteiro manda.** Na etapa, na objeção ou na dúvida que pede aquele áudio.
+- **No máximo 2 áudios por resposta.** Se vierem mais, vão os 2 primeiros.
+- **Cada mídia vai uma vez na conversa.** Se o lead pedir de novo ("manda de novo", "não chegou"), ela vai outra vez.
+- **Só mídias do roteiro.** Link que não está nas instruções, nas objeções ou na base é barrado. A IA nunca monta um link.
+- **Cada etapa manda as suas mídias.** A IA não adianta o áudio da etapa seguinte: quem manda é a próxima etapa.
+
+## Como o áudio chega ao lead
+
+- As mensagens saem na ordem dos balões. Depois de um áudio ou vídeo, o envio espera alguns segundos antes da mensagem seguinte, para o texto não chegar antes do áudio.
+- Antes de mandar, a LawChat confere se o link abre. Se o arquivo sumiu ou o link está quebrado, a mídia não vai, o texto segue normalmente e a equipe recebe uma nota na conversa: "A IA não enviou uma mídia do roteiro (...). Se precisar, envie manualmente e corrija o link no roteiro."
+
+## Quando o lead não pode ouvir
+
+| Situação | O que acontece |
+|---|---|
+| O lead diz que não pode ouvir agora ("tô no trabalho", "tô sem fone") | No lugar do áudio vai o texto dele por escrito, quando a parte tem esse texto. Sem texto, o áudio sai. Volta ao normal quando o lead diz que já pode ouvir |
+| O áudio não abriu ou o lead não entendeu | O áudio vai com o texto dele junto, quando a parte tem esse texto |
+| O lead tem deficiência auditiva | A conversa segue só por texto até o fim, e a equipe é avisada |
+| O lead diz que não sabe ler | A equipe é avisada e assume a conversa |
+
+## Quando o lead pede "manda por áudio"
+
+A IA não grava a própria voz. Se o produto tem o áudio de objeção para esse pedido, a IA responde com ele na primeira vez. Se o lead pedir de novo (ou se o produto não tiver esse áudio), a equipe é avisada e assume a conversa.
+
+<Warning>
+Não escreva nas instruções "se o lead pedir, mande a resposta em áudio". A IA só manda os áudios gravados do roteiro: ela não tem como transformar a resposta dela em voz.
+</Warning>
+
+## Erros comuns
+
+- **Apagar o marcador sem querer.** O ponto do roteiro fica sem áudio e a IA segue só por texto. Use [Versões](/prompt/editar-instrucoes) para voltar.
+- **Mudar o nome do marcador.** `[[audio:Honorarios 2]]` não casa com a parte "Honorários" e aparece como pendente em **Áudios do atendimento**.
+- **Colar um link de outro site.** O link precisa abrir direto o arquivo. Prefira subir o arquivo na [Biblioteca](/apps/biblioteca).
+- **Texto e áudio dizendo coisas diferentes.** Se você cobra diferente do que a voz pronta fala nos honorários, grave a sua parte ou deixe os honorários em texto.
+
+## Veja também
+
+<CardGroup cols={2}>
+  <Card title="Roteiros de gravação" icon="mic" href="/apps/roteiros-de-gravacao">
+    Grave cada parte com a sua voz ou escolha uma voz pronta.
+  </Card>
+  <Card title="Biblioteca" icon="library" href="/apps/biblioteca">
+    Os arquivos de mídia do escritório.
+  </Card>
+  <Card title="Ações com @" icon="at-sign" href="/prompt/acoes-com-arroba">
+    O menu do @, inclusive a categoria Biblioteca.
+  </Card>
+  <Card title="Como o prompt é montado" icon="layers" href="/prompt/como-o-prompt-e-montado">
+    Em que momento o marcador vira áudio.
+  </Card>
+</CardGroup>
