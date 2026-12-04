@@ -940,8 +940,11 @@ def _config_do_agente(dados: Ativar, catalogo: dict[str, Any], produto: dict[str
                      # Regras do sistema editadas pelo super admin no produto (aba "Regras do sistema"); vazio = o padrão.
                      "regras_sistema": _regras_sistema_do_produto(catalogo)},
         "conhecimento": {
-            "faq": [{"pergunta": f.get("pergunta") or f.get("q") or "", "resposta": f.get("resposta") or f.get("a") or ""} for f in faq],
-            "objecoes": [{"objecao": o.get("titulo") or o.get("gatilho") or o.get("objecao") or "", "resposta": o.get("resposta") or ""} for o in objecoes],
+            # `papeis` (escopo do item, salvo pela aba Conhecimento) continua quando o Editar salva.
+            "faq": [{"pergunta": f.get("pergunta") or f.get("q") or "", "resposta": f.get("resposta") or f.get("a") or "",
+                     **({"papeis": f["papeis"]} if f.get("papeis") else {})} for f in faq],
+            "objecoes": [{"objecao": o.get("titulo") or o.get("gatilho") or o.get("objecao") or "", "resposta": o.get("resposta") or "",
+                          **({"papeis": o["papeis"]} if o.get("papeis") else {})} for o in objecoes],
             "dados_escritorio": dados.dados_escritorio if dados.dados_escritorio is not None else produto.get("dados_escritorio") or "",
             **({"honorarios": honorarios} if (honorarios := _honorarios_texto(dados, catalogo)) else {}),
         },
@@ -970,7 +973,13 @@ def juntar_config(antigo: dict[str, Any], novo: dict[str, Any]) -> dict[str, Any
     sincronização (o CRM parava de mover card e trocar etiqueta sem ninguém saber). contrato_zapsign e buscar_cep
     continuam vindo da ativação."""
     funcoes = {**((antigo or {}).get("funcoes") or {}), **(novo.get("funcoes") or {})}
-    return {**(antigo or {}), **novo, "funcoes": funcoes}
+    juntado = {**(antigo or {}), **novo, "funcoes": funcoes}
+    # Os limites da busca que a aba Conhecimento grava (o Editar não tem esses campos) continuam.
+    busca = {k: v for k, v in ((antigo or {}).get("conhecimento") or {}).items()
+             if k in ("teto_documentos", "trechos_por_turno", "nota_minima")}
+    if busca and isinstance(novo.get("conhecimento"), dict):
+        juntado["conhecimento"] = {**busca, **novo["conhecimento"]}
+    return juntado
 
 
 async def _vincular_contrato(conexao: Any, id_escritorio: str, id_ativado: str, id_agente: str) -> None:

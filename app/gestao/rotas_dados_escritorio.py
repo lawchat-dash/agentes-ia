@@ -185,6 +185,13 @@ async def _levar_aos_agentes(pool: Any, id_escritorio: str, antes: dict[str, str
         if novo != config:
             await pool.execute("update agentesia_agentes set config = $2::jsonb where id = $1",
                                linha["id"], json.dumps(novo, ensure_ascii=False))
+            texto = (novo.get("conhecimento") or {}).get("dados_escritorio")
+            if texto is not None and texto != (config.get("conhecimento") or {}).get("dados_escritorio"):
+                # O "Editar" abre com os dados do produto: sem isto, o próximo salvar dele trazia os antigos de volta.
+                await pool.execute(
+                    """update agentesia_produtos_ativados set dados_escritorio = $3
+                       where id_agente = $1 and id_escritorio = $2::uuid and excluido_em is null""",
+                    linha["id"], id_escritorio, texto)
             mudaram += 1
     return mudaram
 

@@ -736,6 +736,58 @@ async def test_catalogo_rascunho_ativacao_midia_e_conhecimento(ambiente):
 
 
 
+async def test_conhecimento_salvo_no_agente_continua_depois_do_editar(ambiente):
+    """Aba Conhecimento (e "Virar FAQ") grava também no produto: o Editar abre com o que foi salvo e, ao salvar,
+    não traz a FAQ antiga de volta (bug visto ao escrever a central de ajuda, 02/12)."""
+    cliente, _simulada, email_admin, banco = ambiente
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    escritorio = (await cliente.post("/api/admin/escritorios", json={
+        "nome": "Conhecimento Ltda", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:8]})).json()["escritorio"]
+    h = {"x-escritorio": escritorio["id"]}
+    produto = (await cliente.post("/api/admin/biblioteca/produtos/padrao", json={
+        "nome": f"BPC {uuid.uuid4().hex[:4]}", "area_juridica": "Previdenciário", "descricao": "BPC"})).json()
+    await cliente.patch(f"/api/admin/biblioteca/produtos/{produto['id']}", json={
+        "status": "publicado", "faq": [{"pergunta": "Demora?", "resposta": "Uns meses."}]})
+    agentes = (await cliente.get(f"/api/biblioteca/produtos/{produto['id']}/agentes")).json()
+    rascunho = (await cliente.post("/api/produtos-ativados/rascunho", headers=h, json={"id_produto_biblioteca": produto["id"]})).json()
+    payload = {"nome": "Júlia", "delay_s": 10, "pausa_min": 30, "temperatura": 0.5, "modelo": "gpt-4.1-mini",
+               "agentes": [{"papel": a["papel"], "nome": a["nome_exibicao"], "prompt": f"Prompt do {a['papel']}"} for a in agentes]}
+    ativado = await cliente.post(f"/api/produtos-ativados/{rascunho['id']}/ativar", headers=h, json=payload)
+    assert ativado.status_code == 200, ativado.text
+    id_agente = ativado.json()["id_agente"]
+
+    # Aba Conhecimento: FAQ nova (com escopo), objeção e dados do escritório.
+    salvo = await cliente.patch(f"/api/agentes/{id_agente}", headers=h, json={"conhecimento": {
+        "faq": [{"pergunta": "Atende sábado?", "resposta": "Sim, até meio-dia.", "papeis": ["sdr"]}],
+        "objecoes": [{"objecao": "Está caro", "resposta": "Só paga se ganhar."}],
+        "dados_escritorio": "Rua Nova, 10", "nota_minima": 0.4}})
+    assert salvo.status_code == 200, salvo.text
+    detalhe = (await cliente.get(f"/api/produtos-ativados/{rascunho['id']}", headers=h)).json()
+    assert detalhe["faq"] == [{"pergunta": "Atende sábado?", "resposta": "Sim, até meio-dia.", "papeis": ["sdr"]}]
+    assert detalhe["objecoes"] == [{"titulo": "Está caro", "resposta": "Só paga se ganhar."}]
+    assert detalhe["dados_escritorio"] == "Rua Nova, 10"
+
+    # "Virar FAQ" também chega ao produto.
+    id_lacuna = await banco._pool.fetchval(
+        """insert into agentesia_conhecimento_lacunas (id_escritorio, id_agente, papel, pergunta, pergunta_normalizada)
+           values ($1::uuid, $2::uuid, 'sdr', 'Tem estacionamento?', 'tem estacionamento') returning id""",
+        escritorio["id"], id_agente)
+    virou = await cliente.post(f"/api/agentes/{id_agente}/lacunas/{id_lacuna}/responder", headers=h, json={"resposta": "Tem, na frente."})
+    assert virou.status_code == 200, virou.text
+    detalhe = (await cliente.get(f"/api/produtos-ativados/{rascunho['id']}", headers=h)).json()
+    assert [f["pergunta"] for f in detalhe["faq"]] == ["Atende sábado?", "Tem estacionamento?"]
+
+    # Editar: o painel manda o que abriu (o do produto) e salva. Nada se perde.
+    editado = await cliente.post(f"/api/produtos-ativados/{rascunho['id']}/sincronizar", headers=h, json={
+        **payload, "faq": detalhe["faq"], "objecoes": detalhe["objecoes"], "dados_escritorio": detalhe["dados_escritorio"]})
+    assert editado.status_code == 200, editado.text
+    conhecimento = json.loads(await banco._pool.fetchval("select config from agentesia_agentes where id = $1::uuid", id_agente))["conhecimento"]
+    assert conhecimento["faq"][0] == {"pergunta": "Atende sábado?", "resposta": "Sim, até meio-dia.", "papeis": ["sdr"]}
+    assert conhecimento["faq"][1]["pergunta"] == "Tem estacionamento?"
+    assert conhecimento["objecoes"] == [{"objecao": "Está caro", "resposta": "Só paga se ganhar."}]
+    assert conhecimento["dados_escritorio"] == "Rua Nova, 10" and conhecimento["nota_minima"] == 0.4
+
+
 async def test_importar_catalogo_pelo_admin(ambiente):
     """Importar catálogo: prévia não grava, aplicar grava, arquivo ruim dá mensagem, gestor não pode."""
     import base64

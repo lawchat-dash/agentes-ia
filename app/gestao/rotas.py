@@ -862,6 +862,7 @@ async def responder_lacuna(id_agente: str, id_lacuna: str, dados: RespostaDaLacu
         """update agentesia_conhecimento_lacunas set situacao = 'respondida', resposta = $2, respondida_por = $3::uuid
            where id = $1::uuid""", id_lacuna, item["resposta"], ctx.id_usuario)
     await _sincronizar_base(pedido, repo, ctx.escritorio(), id_agente, conhecimento)
+    await levar_conhecimento_ao_produto(repo.pool, ctx.escritorio(), id_agente, conhecimento)
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_agentes",
                                    id_registro=id_agente, acao="alterou",
                                    resumo=f"Pergunta sem resposta virou FAQ: {item['pergunta'][:80]}")
@@ -1612,6 +1613,33 @@ def _limpar_conhecimento(bruto: dict[str, Any]) -> dict[str, Any]:
     return limpo
 
 
+async def levar_conhecimento_ao_produto(pool: Any, id_escritorio: str, id_agente: str,
+                                        conhecimento: dict[str, Any] | None) -> None:
+    """O que foi salvo no agente (aba Conhecimento, "Virar FAQ", Dados do escritório) volta para o produto ativado.
+    O "Editar" abre com o FAQ, as objeções e os dados do produto e, ao salvar, remonta o agente com eles: sem isto,
+    o que a aba gravou sumia no próximo salvar do Editar."""
+    if pool is None or not isinstance(conhecimento, dict):
+        return
+
+    def com_papeis(item: dict[str, Any], limpo: dict[str, Any]) -> dict[str, Any]:
+        return {**limpo, "papeis": item["papeis"]} if item.get("papeis") else limpo
+
+    faq = [com_papeis(f, {"pergunta": f.get("pergunta") or "", "resposta": f.get("resposta") or ""})
+           for f in conhecimento.get("faq") or [] if isinstance(f, dict)]
+    objecoes = [com_papeis(o, {"titulo": o.get("objecao") or o.get("titulo") or "", "resposta": o.get("resposta") or ""})
+                for o in conhecimento.get("objecoes") or [] if isinstance(o, dict)]
+    try:
+        await pool.execute(
+            """update agentesia_produtos_ativados set faq = $3::jsonb, objecoes = $4::jsonb, dados_escritorio = $5
+               where id_agente = $1::uuid and id_escritorio = $2::uuid and excluido_em is null""",
+            id_agente, id_escritorio, json.dumps(faq, ensure_ascii=False), json.dumps(objecoes, ensure_ascii=False),
+            str(conhecimento.get("dados_escritorio") or ""))
+    except Exception:                                  # noqa: BLE001 - o agente já foi salvo; o produto fica como estava
+        import logging
+        logging.getLogger("agentesia").warning("não deu para levar o conhecimento do agente %s ao produto", id_agente,
+                                               exc_info=True)
+
+
 async def _sincronizar_base(pedido: Request, repo: Any, id_escritorio: str, id_agente: str,
                             conhecimento: dict[str, Any] | None) -> None:
     """FAQ/objeções mudaram: os documentos virtuais voltam para 'processando' (reindexa só o que mudou, pelo hash)."""
@@ -1841,6 +1869,7 @@ async def alterar_agente(id_agente: str, dados: AlterarAgente, pedido: Request,
     await repo.alterar_agente(ctx.escritorio(), id_agente, campos)
     if dados.conhecimento is not None:
         await _sincronizar_base(pedido, repo, ctx.escritorio(), id_agente, config.get("conhecimento"))
+        await levar_conhecimento_ao_produto(getattr(repo, "pool", None), ctx.escritorio(), id_agente, config.get("conhecimento"))
     depois = await repo.agente(ctx.escritorio(), id_agente)
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_agentes",
                                    id_registro=id_agente, acao="alterou", resumo=f"Agente {antes['nome']} alterado",
