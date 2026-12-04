@@ -7,6 +7,8 @@ WORKDIR /painel
 COPY painel/package.json painel/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY painel/ ./
+# Central de ajuda (/ajuda): as páginas .mdx entram no build do painel (src/ajuda lê ../../../ajuda = /ajuda).
+COPY ajuda/ /ajuda/
 RUN npm run build
 
 # ---- 2) servidor Python

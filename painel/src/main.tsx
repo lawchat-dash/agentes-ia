@@ -47,6 +47,7 @@ const TelaMinhaConta = lazy(() => import("./telas/MinhaConta").then((m) => ({ de
 const TelaCrm = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaCrm })));
 // Página-ponte do app "Controle da IA" na plataforma de atendimento: pública (usa o login do painel, se houver), sem menu.
 const PonteControleIA = lazy(() => import("./componentes/PonteControleIA"));
+const CentralAjuda = lazy(() => import("./ajuda/CentralAjuda"));
 const TelaCentral = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaCentral })));
 const TelaChatbots = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaChatbots })));
 const TelaErros = lazy(() => import("./telas/Erros").then((m) => ({ default: m.TelaErros })));
@@ -252,8 +253,12 @@ window.addEventListener("agentesia:alterou", () => { consultas.invalidateQueries
 window.addEventListener("agentesia:sair", () => { consultas.clear(); });
 
 const naPonte = window.location.pathname.replace(/\/+$/, "") === "/controle-ia/ponte";
+// Central de ajuda pública (sem login), em /ajuda e /doc/ajuda: tela própria, carregada à parte.
+const naAjuda = /^\/(doc\/)?ajuda(\/|$)/.test(window.location.pathname);
 createRoot(document.getElementById("raiz")!).render(naPonte ? (
   <StrictMode><Suspense fallback={null}><PonteControleIA /></Suspense></StrictMode>
+) : naAjuda ? (
+  <StrictMode><Suspense fallback={null}><CentralAjuda /></Suspense></StrictMode>
 ) : (
   <StrictMode>
     <QueryClientProvider client={consultas}>
