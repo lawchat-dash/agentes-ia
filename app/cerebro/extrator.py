@@ -479,8 +479,24 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
                 extracao.fatos.append(FatoExtraido("situacao", valor, achado.group(0)))
                 extracao.resolvidos.append({"chave": "situacao", "valor": valor, "trecho": achado.group(0), "pergunta": ""})
                 break
+    if ("aposentado" in aceitas and fatos_conhecidos.get("aposentado") != "sim"
+            and not any(f.chave == "aposentado" for f in extracao.fatos)
+            and (achado := _APOSENTADO_NA_FALA.search(texto_lead)) and not _NAO_E_APOSENTADO_HOJE.search(texto_lead)):
+        # Teste do dono (04/12, Auxílio, Closer): "posso ir te pagando com o dinheiro da minha aposentadoria?" e o
+        # extrator não gravou aposentado; sem o fato, a confirmação e a desqualificação do Closer não disparavam.
+        extracao.fatos.append(FatoExtraido("aposentado", "sim", achado.group(0)))
+        extracao.resolvidos.append({"chave": "aposentado", "valor": "sim", "trecho": achado.group(0), "pergunta": ""})
     _conferir_bpc(extracao, historico, novas, produto, texto_lead)
     return extracao
+
+
+# Aposentadoria do próprio lead dita de passagem: "da minha aposentadoria", "me aposentei", "sou aposentado". Não vale
+# para quem ainda vai pedir ("vou me aposentar", "dei entrada na minha aposentadoria") nem aposentadoria parada.
+_APOSENTADO_NA_FALA = re.compile(r"\b(?:minha aposentadoria|me aposentei|sou aposentad[oa]|(?:to|estou) aposentad[oa]|"
+                                 r"recebo (?:a |minha )?aposentadoria)\b")
+_NAO_E_APOSENTADO_HOJE = re.compile(
+    r"\b(?:vou|quero|queria|pretendo|esperando|espero|antes de|entrada|pedir|pedido|encaminh\w*|processo)\b.{0,25}"
+    r"\b(?:aposentar|aposentadoria)\b|\baposentadoria\b.{0,15}\b(?:cortad\w*|cessad\w*|suspens\w*|negad\w*|perdi)\b")
 
 
 # BPC P08/P27/P33 (conversas reais): "como faço pra aposentar meu filho pelo LOAS?", "quero me aposentar" e "vai me

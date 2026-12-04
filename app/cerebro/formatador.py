@@ -97,6 +97,15 @@ def limpar(texto: str) -> str:
         # balão ("...é aprovado. ✅ Uma renda ... ✅ Vale mesmo... Faz sentido pra você?" vinha num balão só).
         texto = re.sub(r"\s*([✅✔☑])", r"\n\n\1", texto).strip()
         itens = texto.split("\n\n")
+        # Teste do dono (04/12, Auxílio): "✅ ... ✅ ... Essas vantagens fariam diferença no seu dia a dia? ✅ ..." e a
+        # pergunta saía no meio da lista. Pergunta dentro de um ✅ que não é o último vai para o fim da lista.
+        perguntas_do_meio = []
+        for n, item in enumerate(itens[:-1]):
+            if re.match(r"[✅✔☑]", item) and (achada := re.search(r"(?<=[.!])\s+([^.!?\n✅✔☑]+\?)\s*$", item)):
+                itens[n] = item[:achada.start()].strip()
+                perguntas_do_meio.append(achada.group(1).strip())
+        if perguntas_do_meio:
+            itens[-1] = itens[-1].rstrip() + " " + " ".join(perguntas_do_meio)
         ultimo = itens[-1]
         if (pergunta := re.search(r"(?<=[.!])\s+([^.!?\n]+\?)\s*$", ultimo)) and re.match(r"[✅✔☑]", ultimo):
             itens[-1:] = [ultimo[:pergunta.start()].strip(), pergunta.group(1).strip()]

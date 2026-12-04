@@ -151,3 +151,33 @@ def test_confirmar_clt_ja_dita_e_eco_mas_motivo_de_desqualificar_confirma():
         {"vinculo_na_data": "clt"})
     assert turno._pergunta_de_dado_informado(["Só pra confirmar: você tem advogado nesse caso, certo?"],
                                              {"tem_advogado_no_caso": "sim"}) == []
+
+
+# ---- teste do dono no Auxílio-Acidente de um escritório (04/12)
+
+def test_faz_a_faz_sentido_e_resposta_e_nao_vazio():
+    historico = [{"autor": "você", "texto": "Faz sentido para você?"}]
+    assert turno._ecoa_a_pergunta(SimpleNamespace(historico=historico), ["faz"])
+    historico = [{"autor": "você", "texto": "Essas vantagens fariam diferença no seu dia a dia?"}]
+    assert turno._ecoa_a_pergunta(SimpleNamespace(historico=historico), ["fariam"])
+    assert not turno._ecoa_a_pergunta(SimpleNamespace(historico=historico), ["kkk"])
+    assert "💗" not in turno.LINHA_SEM_CONTEUDO
+
+
+def test_pergunta_no_meio_da_lista_de_vantagens_vai_para_o_fim():
+    texto = formatador.limpar("Quero te mostrar o que muda.\n✅ Renda extra mensal.\n✅ Retroativo de até 5 anos.\n"
+                              "Essas vantagens fariam diferença no seu dia a dia?\n✅ Você continua trabalhando.")
+    baloes = texto.split("\n\n")
+    assert baloes[-1] == "Essas vantagens fariam diferença no seu dia a dia?"
+    assert all("?" not in b for b in baloes[:-1])
+
+
+def test_aposentadoria_dita_de_passagem_vira_fato():
+    from app.cerebro import extrator
+    def vale(t):
+        n = extrator.normalizar(t)
+        return bool(extrator._APOSENTADO_NA_FALA.search(n)) and not extrator._NAO_E_APOSENTADO_HOJE.search(n)
+    assert vale("Entendi sim, posso ir te pagando com o dinheiro da minha aposentadoria?")
+    assert vale("consegui eu me aposentei recentemente")
+    assert not vale("vou me aposentar ano que vem") and not vale("dei entrada na minha aposentadoria")
+    assert not vale("minha aposentadoria foi cortada")

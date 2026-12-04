@@ -288,7 +288,7 @@ def _silencio_por_ruido(entrada: Entrada, limpeza: Any, saida: Saida) -> bool:
 # Lotes seguidos sem conteúdo (SM P15): só emoji, figurinha, "k", sequência de teclado. Na 2ª vez seguida a IA retoma a
 # pergunta pendente; no 3º lote seguido de texto desconexo a equipe olha (análise humana). Nunca silêncio automático.
 LINHA_SEM_CONTEUDO = ("(sistema) O lead mandou de novo uma mensagem sem conteúdo: diga \"Quero te ajudar direitinho. "
-                      "Quando puder, me responde {pendente} (pode ser por áudio) 💗\".")
+                      "Quando puder, me responde {pendente} (pode ser por áudio).\".")
 _FIGURINHA = re.compile(r"\[O lead enviou uma figurinha[^\]]*\]")
 _TECLADO = re.compile(r"(?:k+|(?:ha)+h?|(?:he)+h?|(?:hi)+|(?:rs)+|a+f+|u+e+|[a-z]*(?:asd|sdf|dfg|qwe|wer|zxc|jkl|hjk)[a-z]*"
                       r"|([a-z])\1{2,})")
@@ -331,11 +331,23 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
         return "vazio"
     if all(p in _RESPOSTA_CURTA for p in palavras):
         return "conteudo"                   # "sim", "não", "ok", "oi tudo bem": resposta ou conversa, não vazio
+    if _ecoa_a_pergunta(entrada, palavras):
+        return "conteudo"                   # "Faz" a "Faz sentido para você?", "fariam" a "fariam diferença?" (04/12)
     if sum(len(p) for p in palavras) <= 3 or all(_TECLADO.fullmatch(p) for p in palavras):
         return "vazio"
     if any(_VOCABULARIO.fullmatch(p) or p in _RESPOSTA_CURTA for p in palavras):
         return "conteudo"
     return "desconexo"
+
+
+def _ecoa_a_pergunta(entrada: Entrada, palavras: list[str]) -> bool:
+    """O lead respondeu com palavras da última pergunta da IA (o verbo dela): "Faz" a "Faz sentido para você?",
+    "fariam" a "Essas vantagens fariam diferença?". Raiz de 3 letras ou mais, comparada com as palavras da pergunta."""
+    from app.cerebro import resposta_curta
+
+    pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []))
+    raizes = {p[:4] for p in pergunta.split() if len(p) >= 3}
+    return bool(raizes) and 0 < len(palavras) <= 3 and all(len(p) >= 3 and p[:4] in raizes for p in palavras)
 
 
 def _pergunta_pendente(entrada: Entrada, produto: Any) -> str:
@@ -6438,10 +6450,11 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
             return ("Antes da Mensagem 2 do A.3 (a guia antes do parto e o advogado), o roteiro manda o vídeo da mudança "
                     "na lei: mande o link exato, sozinho no balão, e depois a Mensagem 2.")
         return None
+    if etapa == "closer" and (catalogo.e_bpc(familia) or familia in ("auxilio_acidente", "reativacao_bpc")):
+        # Teste do dono (04/12, Auxílio): os honorários saíram por texto, sem o áudio do roteiro.
+        return _midia_do_closer_faltando(entrada, falta, textos)
     if not catalogo.e_bpc(familia):
         return None
-    if etapa == "closer":
-        return _midia_do_closer_faltando(entrada, falta)
     if primeira and falta(r"\bvideo inicial\b"):
         return ("O roteiro manda o vídeo inicial na abertura: se o lead é lead de verdade e não pediu outro benefício, "
                 "mande o link do vídeo inicial do roteiro (exato, sozinho no balão) antes do texto.")
@@ -6466,7 +6479,7 @@ _PEDE_O_PRECO = re.compile(r"\b(?:quanto (?:voces |vcs |vc |voce )?cobra\w*|hono
                            r"cobram)\b")
 
 
-def _midia_do_closer_faltando(entrada: Entrada, falta: Any) -> str | None:
+def _midia_do_closer_faltando(entrada: Entrada, falta: Any, textos: str = "") -> str | None:
     """Closer do BPC: o áudio que explica o benefício na 1ª resposta (depois do "sim" à frase de troca, com ou sem
     dúvida junto) e o áudio de honorários depois do "sim" a "posso explicar os honorários?" (ou quando o lead pergunta
     o preço). O áudio da explicação só é cobrado enquanto o de honorários não saiu."""
@@ -6481,6 +6494,9 @@ def _midia_do_closer_faltando(entrada: Entrada, falta: Any) -> str | None:
     if explicacao and (honorarios or not tem_honorarios_no_roteiro):
         return ("Na 1ª resposta do Closer o roteiro manda o áudio que explica o benefício: responda antes em 1 frase à "
                 "dúvida do lead, se houver, e mande o link exato do áudio, sozinho no balão, com a pergunta do roteiro.")
+    if honorarios and _FALA_DE_HONORARIOS.search(textos) and re.search(r"\d|\bsalario|\bpor cento\b|%", textos):
+        return ("Os honorários se apresentam pelo áudio do roteiro: mande o link exato do áudio de honorários, sozinho no "
+                "balão, e a pergunta do roteiro depois dele, sem escrever os números antes do áudio.")
     if honorarios and _PEDE_O_PRECO.search(novas):
         return ("O lead perguntou dos honorários: mande o áudio de honorários do roteiro (o link exato, sozinho no balão) "
                 "e a pergunta do roteiro depois dele.")
