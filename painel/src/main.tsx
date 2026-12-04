@@ -253,8 +253,8 @@ window.addEventListener("agentesia:alterou", () => { consultas.invalidateQueries
 window.addEventListener("agentesia:sair", () => { consultas.clear(); });
 
 const naPonte = window.location.pathname.replace(/\/+$/, "") === "/controle-ia/ponte";
-// Central de ajuda pública (sem login), em /ajuda e /doc/ajuda: tela própria, carregada à parte.
-const naAjuda = /^\/(doc\/)?ajuda(\/|$)/.test(window.location.pathname);
+// Central de ajuda pública (sem login), em /ajuda: tela própria, carregada à parte.
+const naAjuda = /^\/ajuda(\/|$)/.test(window.location.pathname);
 createRoot(document.getElementById("raiz")!).render(naPonte ? (
   <StrictMode><Suspense fallback={null}><PonteControleIA /></Suspense></StrictMode>
 ) : naAjuda ? (

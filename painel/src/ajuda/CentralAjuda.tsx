@@ -1,4 +1,4 @@
-// Central de ajuda pública em /ajuda (e /doc/ajuda): lê as páginas .mdx de ajuda/ (as mesmas do site Mintlify) e a
+// Central de ajuda pública em /ajuda: lê as páginas .mdx de ajuda/ (as mesmas do site Mintlify) e a
 // navegação de ajuda/docs.json. Sem login. Carregada à parte (não pesa o painel).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BrowserRouter, Link, useLocation, useNavigate } from "react-router-dom";
@@ -22,7 +22,7 @@ function paginasDe(itens: Item[]): string[] {
 }
 const ORDEM: { pagina: string; aba: number }[] = ABAS.flatMap((a, ia) => a.groups.flatMap((g) => paginasDe(g.pages).map((p) => ({ pagina: p, aba: ia }))));
 
-export const baseDaAjuda = () => (window.location.pathname.startsWith("/doc/ajuda") ? "/doc/ajuda" : "/ajuda");
+export const baseDaAjuda = () => "/ajuda";
 
 function ItensDoMenu({ itens, base, atual, aoIr }: { itens: Item[]; base: string; atual: string; aoIr: () => void }) {
   return (
