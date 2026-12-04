@@ -116,18 +116,18 @@ def timeout_da_ia() -> float:
         return 60.0
 
 
+# O Timeout vem do próprio SDK (openai.Timeout / anthropic.Timeout), não do httpx: os SDKs passaram a usar o pacote
+# httpx2, e a versão 2.17+ recusa um httpx.Timeout ("Invalid timeout"), o que derrubou o app ia ao iniciar (04/12).
 def cliente_openai() -> Any:
-    import httpx
     import openai
 
-    return openai.AsyncOpenAI(timeout=httpx.Timeout(timeout_da_ia(), connect=5.0), max_retries=1)
+    return openai.AsyncOpenAI(timeout=openai.Timeout(timeout_da_ia(), connect=5.0), max_retries=1)
 
 
 def cliente_anthropic() -> Any:
     import anthropic
-    import httpx
 
-    return anthropic.AsyncAnthropic(timeout=httpx.Timeout(timeout_da_ia(), connect=5.0), max_retries=1)
+    return anthropic.AsyncAnthropic(timeout=anthropic.Timeout(timeout_da_ia(), connect=5.0), max_retries=1)
 
 
 def calcular_custo(modelo: str, entrada: int, saida: int, cache: int, cache_escrita: int = 0) -> float:
