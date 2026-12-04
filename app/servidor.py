@@ -136,10 +136,14 @@ async def _ciclo_painel(app: FastAPI):
     # Única tarefa de fundo do painel: conferir se a plataforma de login responde (sem mandar código), a cada 15 min.
     from app.gestao import login_codigo
     vigia = asyncio.create_task(login_codigo.vigiar_plataforma(app.state.gestao.pool if app.state.gestao else None))
+    # Sentinela do app ia (04/12): o ia caiu por mais de um dia sem ninguém saber; o painel, que segue no ar, avisa.
+    from app import sentinela
+    sentinela_ia = asyncio.create_task(sentinela.vigiar(app.state.gestao.pool if app.state.gestao else None))
     try:
         yield
     finally:
         vigia.cancel()
+        sentinela_ia.cancel()
         if repo:
             await repo.fechar()
 
