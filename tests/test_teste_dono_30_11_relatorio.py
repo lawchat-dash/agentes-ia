@@ -181,3 +181,19 @@ def test_aposentadoria_dita_de_passagem_vira_fato():
     assert vale("consegui eu me aposentei recentemente")
     assert not vale("vou me aposentar ano que vem") and not vale("dei entrada na minha aposentadoria")
     assert not vale("minha aposentadoria foi cortada")
+
+
+def test_abertura_de_robo_sai_antes_da_pergunta():
+    def primeiro(t):
+        return turno._sem_entendi_que_repete([{"tipo": "texto", "texto": t}], {}, ["Qual o seu nome?"])[0]["texto"]
+    assert primeiro("Anotado! Agora me passa o seu CPF?") == "Agora me passa o seu CPF?"
+    assert primeiro("Anotei seu nome. Qual é o seu CPF?") == "Qual é o seu CPF?"
+    assert primeiro("Certo, Ana. Qual o número da casa?") == "Qual o número da casa?"
+    assert primeiro("Entendi, depende do serviço. Quanto você tira por mês?").startswith("Entendi, depende")
+    assert primeiro("Perfeito! Estamos gerando o seu contrato.") == "Perfeito! Estamos gerando o seu contrato."
+
+
+def test_cep_sem_emoji_e_em_frase():
+    from app.cerebro import catalogo
+    regra = catalogo.FORMATO_FERRAMENTAS["buscar_cep"]
+    assert "📍" not in regra and "Achei aqui:" in regra

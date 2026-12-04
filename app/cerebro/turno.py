@@ -1315,7 +1315,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_oi_no_meio(entrada, mensagens, saida.fatos_depois)
     mensagens = _nome_sem_letra_repetida(mensagens, saida.fatos_depois)
     mensagens = _sem_balao_dobrado(mensagens)
-    if etapa in ("sdr", "closer", "periododegraca"):
+    if etapa in ("sdr", "closer", "periododegraca", "contratos", "assinatura"):
         mensagens = _sem_entendi_que_repete(mensagens, saida.fatos_depois, _ultima_resposta_da_ia(entrada.historico))
     if not saida.etapa_depois or saida.etapa_depois == etapa:
         mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
@@ -1787,19 +1787,31 @@ _ABERTURA_DO_BALAO = re.compile(r"^(?:entendi|entao|certo|perfeito|ok|beleza|oti
 # "Entendi[, Nome]." do começo também. "Entendo" (acolhimento) fica.
 _ECO_DE_ENTENDI = re.compile(r"^(?:entendi(?: que)?|obrigad[ao](?: por (?:compartilhar|me contar|explicar))?)\b")
 _ACOLHE_NO_ECO = re.compile(r"\b(?:sinto muito|imagino|poxa|que pena|lamento|deve ser)\b")
-_ENTENDI_SOZINHO = re.compile(r"^\s*(?:Entendi|Obrigad[ao])(?:,\s*[A-ZÀ-Ý][\wÀ-ÿ]*)?[.!]\s+(?=\S)")
+# Abertura curta de robô antes da pergunta (pedido do dono, 04/12: "reduzir os entendi, anotado, anotei, certo
+# 'nome do lead'"): "Entendi, Ana.", "Anotado!", "Anotei seu nome.", "Certo, Ana.", "Obrigada!". Sai sempre que sobra
+# texto com pergunta; "Entendo" (acolhimento) e "Perfeito!" das frases do roteiro ficam.
+_ENTENDI_SOZINHO = re.compile(r"^\s*(?:(?:Entendi|Obrigad[ao]|Anotado|Anotad[ao]|Anotei|Certo|Certinho|Ok)"
+                              r"(?:,\s*[A-ZÀ-Ý][\wÀ-ÿ]*)?|Anotei (?:o |a |seu |sua |aqui )[^.!?\n]{1,40})[.!]\s+(?=\S)")
 
 
 def _sem_entendi_que_repete(mensagens: list[dict[str, Any]], fatos: dict[str, Any],
                             anterior: list[str] | None = None) -> list[dict[str, Any]]:
-    """Só quando a resposta anterior da IA também abriu com "Entendi"/"Obrigada" (a repetição é que soa robô; um
-    "Entendi, depende do serviço." de vez em quando fica). Sem a resposta anterior (chamada direta), sempre."""
-    if anterior is not None and not any(_ECO_DE_ENTENDI.match(normalizar_texto(t)) for t in anterior[:1]):
-        return mensagens
+    """A abertura curta de robô ("Entendi, Ana.", "Anotado!", "Certo, Ana.") sai sempre que o balão segue com mais
+    texto e a resposta tem pergunta. O balão inteiro que só repete o lead sai só quando a resposta anterior da IA
+    também abriu com "Entendi"/"Obrigada" (a repetição é que soa robô; um "Entendi, depende do serviço." de vez em
+    quando fica). Sem a resposta anterior (chamada direta), sempre."""
     textos = [i for i, m in enumerate(mensagens) if m.get("tipo") == "texto"]
     com_pergunta = [i for i in textos if "?" in str(mensagens[i].get("texto") or "")]
     if not com_pergunta:
         return mensagens
+    if anterior is not None and not any(_ECO_DE_ENTENDI.match(normalizar_texto(t)) for t in anterior[:1]):
+        saida = []
+        for m in mensagens:
+            texto = str(m.get("texto") or "")
+            if m.get("tipo") == "texto" and (novo := _ENTENDI_SOZINHO.sub("", texto, count=1)) != texto:
+                m = {**m, "texto": novo[:1].upper() + novo[1:]}
+            saida.append(m)
+        return saida
     # A única pergunta é a de reserva ("Tem mais alguma coisa...?"): o balão da IA é o que sobrou de conteúdo, fica.
     reserva = all(TEXTO_SEM_O_BARRADO.split("! ", 1)[-1] in str(mensagens[i].get("texto") or "") for i in com_pergunta)
     saida = []
@@ -6246,7 +6258,7 @@ def _resposta_do_pedido_de_correcao(entrada: Entrada, extracao: Any, pergunta: s
 # como antes: não têm conserto por recorte, e o balão repetido já sai em _sem_baloes_ja_enviados.
 TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "pergunta_de_dado_informado",
                       "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise")
-TEXTO_SEM_O_BARRADO = "Entendi! Tem mais alguma coisa sobre o seu caso que você queira me contar?"
+TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
                           "entendi", "certinho", "combinado", "pronto", "isso", "ai", "aqui", "sim", "claro", "ah",

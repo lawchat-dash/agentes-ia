@@ -163,9 +163,10 @@ def _extrator_com_o_erro_do_llm(_sistema: str, conteudo: str):
 def _sdr_falso(_sistema: str, conteudo: str):
     """O SDR segue o roteiro; respondida a pergunta do advogado, passa ao Comercial com a frase de entrada."""
     conversa = conteudo.split("MENSAGENS NOVAS")[0]
-    if ROTEIRO_SDR[-1] in conversa:
+    # Compara só a pergunta: o motor tira a abertura "Entendi." / "Certo." do que sai (pedido do dono, 04/12).
+    if ROTEIRO_SDR[-1].split(". ", 1)[-1] in conversa:
         return responde("Perfeito, obrigado pelas respostas!", FRASE_CLOSER, transferir_para="closer")
-    proxima = next(p for p in ROTEIRO_SDR if p not in conversa)
+    proxima = next(p for p in ROTEIRO_SDR if p.split(". ", 1)[-1] not in conversa)
     return responde(proxima)
 
 
@@ -295,10 +296,10 @@ async def test_portao_desligado_a_passagem_marcada_pela_ia_acontece_direto(e2e: 
 
     def sdr(_s: str, conteudo: str):
         conversa = conteudo.split("MENSAGENS NOVAS")[0]
-        if ROTEIRO_SDR[-1] in conversa:
+        if ROTEIRO_SDR[-1].split(". ", 1)[-1] in conversa:
             return responde("Perfeito, obrigado pelas respostas!", FRASE_CLOSER,
                             transferir_para="closer" if como == "transferir_para" else "")
-        return responde(next(p for p in ROTEIRO_SDR if p not in conversa))
+        return responde(next(p for p in ROTEIRO_SDR if p.split(". ", 1)[-1] not in conversa))
 
     e2e.ia.extrator = _extrator_com_o_erro_do_llm
     e2e.ia.etapa = sdr
