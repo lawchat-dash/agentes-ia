@@ -170,7 +170,10 @@ class HelenaFalsa:
             return httpx.Response(200, json={
                 "token": token, "status": status, "signed_file": "https://zapsign.falsa/assinado.pdf" if self.zapsign_assinado else None,
                 "signers": [{"token": f"signer-{self.prefixo}-{n}", "name": "Carla Mendes Ribeiro", "status": status,
-                             "phone_number": "31977770000", "signed_at": "2026-11-25T15:00:00Z" if self.zapsign_assinado else None}]})
+                             # Data de agora (a fixa "2026-11-25" saiu da janela de 7 dias do sino em 02/12 e o
+                             # teste do funil passou a falhar sozinho, sem mudança no sistema).
+                             "phone_number": "31977770000",
+                             "signed_at": datetime.now(timezone.utc).isoformat() if self.zapsign_assinado else None}]})
         return httpx.Response(404, json={"message": "não encontrado"})
 
     # ---- leitura do que chegou
