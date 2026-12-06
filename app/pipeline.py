@@ -1896,7 +1896,6 @@ class Atendimento:
         "sem_saldo": "⛔ A IA recebeu a mensagem mas não respondeu: os créditos da IA acabaram. Recarregue em Créditos "
                      "da IA para ela voltar a atender.",
         "agente_sem_etapa": "⚠️ A IA não respondeu: o agente deste número está sem etapa configurada. Responda manualmente.",
-        "canal_sem_agente": "⚠️ A IA não respondeu: este número não tem agente ligado. Responda manualmente.",
         "sem_prompt": "⚠️ A IA não respondeu: a etapa em que este lead está não tem instruções no agente. Responda "
                       "manualmente; a configuração do agente precisa ser completada.",
         "card_nao_criado": automacoes.NOTA_CARD_NAO_CRIADO,
@@ -1956,7 +1955,8 @@ class Atendimento:
     # A IA não atende este lead: (gravidade, responsável, descrição do evento). O motivo vira o tipo do evento.
     SEM_ATENDIMENTO = {
         "agente_sem_etapa": ("aviso", "cadastro", "A IA não respondeu por problema de cadastro: agente_sem_etapa"),
-        "canal_sem_agente": ("aviso", "cadastro", "A IA não respondeu por problema de cadastro: canal_sem_agente"),
+        # canal_sem_agente fica de fora de propósito (pedido do dono, 06/12): número sem agente é atendimento manual
+        # do escritório, não erro. Silêncio total: sem evento em Erros e sem nota no chat.
         "limite_de_consumo": ("info", "cliente", "A IA não respondeu: o limite de consumo do mês acabou."),
         "sem_saldo": ("info", "cliente", "A IA não respondeu: o saldo da IA do escritório acabou."),
         "agente_pausado": ("aviso", "cliente", "Agente pausado: o lead mandou mensagem e não foi respondido."),

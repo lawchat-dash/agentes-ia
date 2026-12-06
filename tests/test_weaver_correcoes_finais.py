@@ -118,6 +118,17 @@ async def test_escritorio_inativo_fica_em_silencio_sem_nota_nem_card(situacao):
     assert next(iter(repo.turnos.values()))["motivo"] == "escritorio_inativo"
 
 
+async def test_canal_sem_agente_e_atendimento_manual_sem_nota_nem_erro():
+    # Pedido do dono (06/12): número sem agente é atendimento manual do escritório, não erro. Silêncio total.
+    atendimento, repo, helena = montar(SIMPLES)
+    repo.agentes.clear()
+    await atendimento.receber(webhook("oi"))
+    await atendimento.aguardar_esperas()
+    assert helena.enviadas == [] and _notas(repo) == []
+    assert not [e for e in repo.eventos if e["tipo"] == "canal_sem_agente"]
+    assert next(iter(repo.turnos.values()))["motivo"] == "canal_sem_agente"
+
+
 # ----------------------------------------------------------------------------- 4. contato sem número, por classe
 def _sem_to(corpo):
     corpo["content"]["details"]["to"] = ""
