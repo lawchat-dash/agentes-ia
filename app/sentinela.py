@@ -148,9 +148,9 @@ async def _checar_http(url: str) -> tuple[bool, str]:
         return False, f"sem resposta ({type(erro).__name__})"
 
 
-async def _enviar_pela_lawchat(pool: Any, texto: str) -> None:
+async def _enviar_pela_lawchat(pool: Any, texto: str, para: list[str] | None = None) -> None:
     """Manda pela conta da LawChat na plataforma (escritório da conta AGENTESIA_HELENA_CONTA_LAWCHAT), por um número
-    não oficial dela."""
+    não oficial dela. Sem `para`, vai para a equipe (destinos()). Também usado pelo "Enviar acesso" do Superadmin."""
     from app.banco.postgres import token_helena
     from app.canal.helena_conta import HelenaConta
     from app.notificacoes import canal_envia_aviso
@@ -171,7 +171,7 @@ async def _enviar_pela_lawchat(pool: Any, texto: str) -> None:
         raise RuntimeError("conta da LawChat sem número não oficial ou sem token")
     helena = HelenaConta(token, os.environ.get("AGENTESIA_HELENA_URL", "https://api.helena.run"))
     try:
-        for numero in destinos():
+        for numero in (para or destinos()):
             await helena.enviar_sem_atendimento(de=de, para=numero, texto=texto)
     finally:
         fechar = getattr(getattr(helena, "_http", None), "aclose", None)

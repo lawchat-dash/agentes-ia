@@ -1,7 +1,7 @@
 import fotoLawChat from "@/assets/lawchat-perfil.jpg";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, Bot, Building2, CheckCircle2, Clock, ExternalLink, RefreshCw, Search, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, Building2, CheckCircle2, Clock, ExternalLink, RefreshCw, Search, Send, ShieldCheck, XCircle } from "lucide-react";
 import { enviar } from "../api";
 import { Alerta, Carregando, Modal, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
@@ -171,6 +171,7 @@ export function TelaAdminEscritorios() {
   const [filtro, setFiltro] = useState<FiltroAgente>("todos");
   const [habilitar, setHabilitar] = useState<Linha | null>(null);
   const [passos, setPassos] = useState<Linha | null>(null);
+  const [acesso, setAcesso] = useState<Linha | null>(null);
   const conferir = useAcao();
   const [conferencia, setConferencia] = useState<Conferencia | null>(null);
   const conferirContas = () => conferir.executar(async () => {
@@ -324,6 +325,10 @@ export function TelaAdminEscritorios() {
                       title="Sincronizar esta conta com o LawChat" aria-label={`Sincronizar ${l.nome} com o LawChat`}>
                       <RefreshCw className={linhaOcupada === l.id ? "animate-spin" : ""} />
                     </button>
+                    <button className="btn sm ghost" onClick={() => setAcesso(l)} disabled={l.situacao !== "ativo" || !l.id_conta_helena}
+                      title="Mandar ao cliente, pelo WhatsApp da LawChat, como entrar no painel" aria-label={`Enviar acesso de ${l.nome}`}>
+                      <Send />
+                    </button>
                     <button className="btn sm" onClick={() => entrar(l.id)}><ExternalLink />Acessar</button>
                   </td>
                 </tr>
@@ -336,6 +341,7 @@ export function TelaAdminEscritorios() {
         aoVerPassos={() => { setPassos(habilitar); setHabilitar(null); }} aoAtivarProduto={() => ativarPrimeiro(habilitar.id)} />}
       {conferencia && <ResultadoConferencia dados={conferencia} aoFechar={() => setConferencia(null)}
         aoEntrar={(id) => { setConferencia(null); entrar(id); }} />}
+      {acesso && <EnviarAcesso linha={acesso} aoFechar={() => setAcesso(null)} />}
       {passos && <PassosDaConta linha={passos} aoFechar={() => { setPassos(null); recarregar(); }} aoAtivarProduto={() => ativarPrimeiro(passos.id)} />}
     </>
   );
@@ -818,3 +824,54 @@ function EditarLimite({ linha, aoFechar, aoSalvar }: { linha: Linha; aoFechar: (
   );
 }
 
+interface ResultadoAcesso { ok: boolean; motivo?: string; detalhe?: string; nome?: string; papel?: string; whatsapp?: string; mensagem?: string; enviado?: boolean }
+
+/** Enviar acesso: confere na conta da plataforma que a pessoa existe com o e-mail e manda, pelo WhatsApp da LawChat,
+ *  como entrar (painel + código, sem senha). Primeiro mostra a prévia; só manda no segundo clique. */
+function EnviarAcesso({ linha, aoFechar }: { linha: Linha; aoFechar: () => void }) {
+  const { ocupado, executar } = useAcao();
+  const [email, setEmail] = useState(linha.conta_helena?.email_contato ?? "");
+  const [whatsapp, setWhatsapp] = useState(linha.conta_helena?.telefone ?? "");
+  const [nome, setNome] = useState("");
+  const [previa, setPrevia] = useState<ResultadoAcesso | null>(null);
+  const corpo = (enviarDeVerdade: boolean) => ({ email: email.trim(), whatsapp: whatsapp.trim(), nome: nome.trim() || null, enviar: enviarDeVerdade });
+  const conferir = () => executar(async () => {
+    setPrevia(await enviar<ResultadoAcesso>(`/admin/escritorios/${linha.id}/enviar-acesso`, corpo(false)));
+  });
+  const mandar = () => executar(async () => {
+    const r = await enviar<ResultadoAcesso>(`/admin/escritorios/${linha.id}/enviar-acesso`, corpo(true));
+    setPrevia(r);
+    if (r.enviado) aoFechar();
+  }, "Acesso enviado pelo WhatsApp da LawChat.");
+  const mudou = () => setPrevia(null);
+  const pronto = email.includes("@") && whatsapp.replace(/\D/g, "").length >= 10;
+  return (
+    <Modal titulo={`Enviar acesso · ${linha.nome}`} aoFechar={aoFechar}
+      texto="Conferimos se a pessoa está cadastrada na conta com esse e-mail e mandamos pelo WhatsApp da LawChat como entrar: o painel e o código, sem senha."
+      rodape={<>
+        <button className="btn ghost" onClick={aoFechar}>Cancelar</button>
+        {previa?.ok
+          ? <button className="btn pri" disabled={ocupado} onClick={() => void mandar()}><Send />{ocupado ? "Enviando…" : "Enviar pelo WhatsApp"}</button>
+          : <button className="btn pri" disabled={ocupado || !pronto} onClick={() => void conferir()}>{ocupado ? "Conferindo…" : "Conferir e ver a mensagem"}</button>}
+      </>}>
+      <div className="form">
+        <label className="field"><span className="lbl">E-mail de login da pessoa</span>
+          <input className="inp" type="email" value={email} onChange={(e) => { setEmail(e.target.value); mudou(); }} placeholder="o mesmo e-mail da conta de atendimento" />
+        </label>
+        <label className="field"><span className="lbl">WhatsApp para mandar o acesso</span>
+          <input className="inp" inputMode="tel" value={whatsapp} onChange={(e) => { setWhatsapp(e.target.value); mudou(); }} placeholder="(31) 99999-9999" />
+        </label>
+        <label className="field"><span className="lbl">Nome (opcional)</span>
+          <input className="inp" value={nome} onChange={(e) => { setNome(e.target.value); mudou(); }} placeholder="Se vazio, usamos o nome do cadastro" />
+        </label>
+        {previa && !previa.ok && <Alerta tipo="warn" titulo="Não dá para mandar ainda">{previa.detalhe}</Alerta>}
+        {previa?.ok && (
+          <div className="field">
+            <span className="lbl">Vai para {previa.whatsapp} · entra como {previa.papel === "gestor" ? "gestor" : "atendente"}</span>
+            <pre style={{ whiteSpace: "pre-wrap", margin: 0, padding: 12, borderRadius: 12, background: "var(--bg-2, #F4F6F8)", fontFamily: "inherit", fontSize: 13, lineHeight: 1.5 }}>{previa.mensagem}</pre>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}

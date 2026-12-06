@@ -337,7 +337,7 @@ function TelaEntrada({ comSenha }: { comSenha: boolean }) {
             {modo === "codigo" ? (
               <>
                 <p className="lcauth-sub" style={{ marginBottom: 20 }}>
-                  Use o mesmo e-mail ou celular da sua conta de atendimento. Enviamos um código, sem senha.
+                  Use o mesmo e-mail ou celular da sua conta de atendimento. O código chega pelo <b>WTS Chat</b>, nosso parceiro de mensagens: confira o e-mail (ou o SMS). Não tem senha.
                 </p>
                 {codigoFora && (
                   <div role="status" style={{ marginBottom: 14, padding: "10px 12px", borderRadius: 12, background: "#FFF7E6",
@@ -448,7 +448,7 @@ function FormCodigo() {
       <form onSubmit={(e) => { e.preventDefault(); if (codigo.length === 6) void confirmar(codigo); }}
             noValidate style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <p style={{ fontSize: ".85rem", color: "var(--tdm)", margin: 0, overflowWrap: "anywhere" }}>
-          Digite o código de 6 dígitos enviado para <b style={{ color: "var(--td)" }}>{destino}</b>.
+          Digite o código de 6 dígitos enviado para <b style={{ color: "var(--td)" }}>{destino}</b>. Ele vem do <b>WTS Chat</b>, nosso parceiro de mensagens{meio === "email" ? " (se não achar, olhe o spam)" : ""}.
         </p>
         <div className="lcsplit-otp">
           <CodeSlots key={rodada} length={6} autoFocus disabled={ocupado && statusCodigo === "idle"} status={statusCodigo}

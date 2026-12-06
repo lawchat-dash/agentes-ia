@@ -251,6 +251,7 @@ from app.gestao.rotas_roteiro_gravacao import api as api_roteiro_gravacao; app.i
 from app.gestao.rotas_vozes_prontas import api as api_vozes_prontas; app.include_router(api_vozes_prontas)  # noqa: E402,E702  vozes prontas do roteiro (020)
 from app.gestao.rotas_filtro import api as api_filtro; app.include_router(api_filtro)  # noqa: E402,E702  filtro de número por agente (teste)
 from app.gestao.rotas_tutoriais import api as api_tutoriais; app.include_router(api_tutoriais)  # noqa: E402,E702  vídeos dos Primeiros passos (023)
+from app.gestao.rotas_enviar_acesso import api as api_enviar_acesso; app.include_router(api_enviar_acesso)  # noqa: E402,E702  Superadmin > Escritórios > Enviar acesso
 from app.gestao.rotas_execucoes import api as api_execucoes; app.include_router(api_execucoes)  # noqa: E402,E702  Superadmin > Execuções (cada turno da IA)
 from app.gestao.rotas_log_plataforma import api as api_log_plataforma; app.include_router(api_log_plataforma)  # noqa: E402,E702  Superadmin > Logs (log da plataforma)
 from app.gestao.rotas_relatorios import api as api_relatorios; app.include_router(api_relatorios)  # noqa: E402,E702  Relatórios: Dashboard e Rastreamento de campanhas
