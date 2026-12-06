@@ -213,6 +213,23 @@ ETIQUETA_DO_TIPO = {
 }
 
 
+# Etiqueta do agente (ideia do dono, 06/12): todo lead que um agente atende ganha a etiqueta dele, para separar na
+# plataforma qual IA e qual produto cuidou da conversa. Emoji do produto (não o 🤖, que já é o de "IA Desativada").
+_PRODUTO_DA_FAMILIA = {"auxilio_acidente": ("🦺", "Auxílio-Acidente"), "bpc_infantil": ("🧩", "BPC Autismo"),
+                       "bpc_idoso": ("👵", "BPC Idoso"), "bpc_geral": ("💙", "BPC/LOAS"),
+                       "salario_maternidade": ("🤰", "Salário-Maternidade"), "reativacao_bpc": ("🔄", "BPC Suspenso"),
+                       "previdenciario": ("📋", "Previdenciário")}
+
+
+def etiqueta_do_agente(nome_agente: str, config: dict[str, Any] | None) -> str:
+    """"🦺 Júlia · Auxílio-Acidente": emoji e nome curto do produto (pela família) com o nome do agente."""
+    from app.cerebro import catalogo
+
+    emoji, produto = _PRODUTO_DA_FAMILIA.get(catalogo.familia_do_produto(config or {}), _PRODUTO_DA_FAMILIA["previdenciario"])
+    nome = " ".join(str(nome_agente or "IA").split())[:20]
+    return f"{emoji} {nome} · {produto}"
+
+
 def _tipo_do_papel(papel: str) -> str | None:
     chave = papel.lower().replace("-", "_").replace(" ", "_")
     return PAPEL_PARA_TIPO.get(chave) or PAPEL_PARA_TIPO.get(chave.replace("_", ""))

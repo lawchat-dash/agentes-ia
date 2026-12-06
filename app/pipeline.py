@@ -1454,6 +1454,7 @@ class Atendimento:
             passos.append(seguro("nota_atendimento_iniciado", self._nota_interna(
                 escritorio, lead, f"{lead.id}:nota:atendimento_iniciado",
                 self._texto_atendimento_iniciado(escritorio, agente, entrada, saida))))
+            passos.append(seguro("etiqueta_do_agente", self._etiqueta_do_agente(escritorio, agente, lead)))
         if modo != "laboratorio" and lead.id_sessao_helena:
             passos.append(seguro("nota_dados_contrato", self._nota_dados_contrato(escritorio, agente, lead, saida)))
         with tempos.passo("pos_envio"):
@@ -1600,6 +1601,29 @@ class Atendimento:
             return
         await self._nota_interna(escritorio, lead, f"{lead.id}:nota:dados_contrato:{cdados.hash_dados(dados)[:16]}",
                                  cdados.nota_dos_dados(dados))
+
+    async def _etiqueta_do_agente(self, escritorio: Escritorio, agente: Agente, lead: Lead) -> None:
+        """Etiqueta do agente no contato (ideia do dono, 06/12: "🦺 Júlia · Auxílio-Acidente"), na 1ª resposta da IA ao
+        lead, pela fila. Tira as etiquetas dos outros agentes do escritório (troca de produto no mesmo número: fica só a
+        do agente que atende agora). O escritório desliga com config["etiqueta_por_agente"] = false."""
+        if not lead.id_sessao_helena or (escritorio.config or {}).get("etiqueta_por_agente") is False:
+            return
+        # Mesma regra das etiquetas das etapas: só com o CRM ligado no agente (ou o automático do escritório).
+        ler_crm = getattr(self.repo, "config_crm", None)
+        config_crm = await ler_crm(escritorio.id) if ler_crm else None
+        if not (automacoes.config_efetiva(agente.config or {}, config_crm).get("funcoes") or {}).get("crm"):
+            return
+        etiqueta = automacoes.etiqueta_do_agente(agente.nome, agente.config)
+        outras: list[str] = []
+        if ler := getattr(self.repo, "agentes_ativos_do_escritorio", None):
+            try:
+                outras = [e for a in await ler(escritorio.id) if str(a.get("id")) != str(agente.id)
+                          and (e := automacoes.etiqueta_do_agente(a.get("nome"), a.get("config"))) != etiqueta]
+            except Exception:                                # a lista é um extra: sem ela, só põe a do agente
+                log.exception("falha ao ler os agentes do escritório %s", escritorio.id)
+        await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=[
+            {"tipo": "etiquetar", "chave_unica": f"{lead.id}:etiqueta_agente:{agente.id}",
+             "dados": {"adicionar": [etiqueta], "remover": sorted(set(outras))}}])
 
     async def _nota_interna(self, escritorio: Escritorio, lead: Lead, chave: str, texto: str) -> None:
         """Nota interna no atendimento da Helena, pela fila (mesmo caminho das notas de aviso): não gasta IA e a chave
