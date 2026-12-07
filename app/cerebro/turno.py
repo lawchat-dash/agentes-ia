@@ -1000,6 +1000,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("crianca_dito_a_adulto", crianca_adulto))
         if dia_a_dia := _dia_a_dia_perguntado_demais(entrada, produto, textos_ditos):
             guardas.append(_Guarda("dia_a_dia_perguntado_demais", dia_a_dia))
+        if renda_fora := _renda_de_quem_nao_e_do_grupo(produto, saida.fatos_depois, textos_ditos):
+            guardas.append(_Guarda("renda_de_quem_nao_e_do_grupo", renda_fora))
+        if renda_demais := _renda_perguntada_demais(entrada, produto, textos_ditos):
+            guardas.append(_Guarda("renda_perguntada_demais", renda_demais))
         if sem_honorarios := _closer_sem_honorarios(entrada, produto, etapa, destino, mensagens, permitidas):
             guardas.append(_Guarda("honorarios_antes_de_contratos", sem_honorarios))   # na insistência, fica no Closer
         # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
@@ -3767,6 +3771,55 @@ def _dia_a_dia_perguntado_demais(entrada: Entrada, produto: Any, textos: list[st
     return ("O lead já contou como a condição afeta o dia a dia, e o que ele disse basta (mesmo que seja pouco): não "
             "pergunte disso de novo nem peça exemplos. Acolha em poucas palavras, sem repetir o acolhimento anterior, e "
             "siga para a próxima pergunta do roteiro (o laudo).")
+
+
+# Mesmo lead (Maria Elena, 07/12, 18:38): "E a cuidadora recebe algum dinheiro por mês?" — a cuidadora estava em
+# moradores_fora_do_grupo. Quem não entra no grupo não tem a renda perguntada.
+_PESSOA_FORA_DO_GRUPO = re.compile(r"\b(cuidador\w*|bab[aá]s?|empregad\w*|diarist\w*|net[oa]s?|av[oó]s?|vov[oó]s?|tios?|tias?|"
+                                   r"sobrinh\w*|prim[oa]s?|cunhad\w*|sogr[oa]s?|genros?|noras?|inquilin\w*|amig[oa]s?)\b")
+_PERGUNTA_DE_RENDA = re.compile(r"\b(?:recebe\w*|ganha\w*|renda|salario|trabalha\w*|dinheiro|valor)\b")
+
+
+def _renda_de_quem_nao_e_do_grupo(produto: Any, fatos: dict[str, Any], textos: list[str]) -> str | None:
+    if not _e_bpc(_familia(produto)):
+        return None
+    fora = {m.group(1)[:5] for m in _PESSOA_FORA_DO_GRUPO.finditer(normalizar_texto(str(fatos.get("moradores_fora_do_grupo") or "")))}
+    if not fora:
+        return None
+    for t in textos:
+        for q in _PERGUNTA.findall(t or ""):
+            normal = normalizar_texto(q)
+            if _PERGUNTA_DE_RENDA.search(normal) and any(m.group(1)[:5] in fora for m in _PESSOA_FORA_DO_GRUPO.finditer(normal)):
+                return ("Quem não entra no grupo familiar (veja moradores fora do grupo) não tem a renda perguntada: tire "
+                        "essa pergunta e siga com a próxima do roteiro.")
+    return None
+
+
+# Mesmo lead: a renda foi perguntada 6 vezes (total, correção, parte, "valor exato", "separadamente"…). O roteiro: sem
+# valor claro, reformule uma vez e siga com a renda "a confirmar". Depois de 3 rodadas respondidas, a 4ª é barrada.
+_PERGUNTA_DE_RENDA_DA_IA = re.compile(r"\b(?:quanto (?:\w+ )?(?:recebe|ganha|tira)\w*|renda|valor exato|separadament\w*|"
+                                      r"salario)\b")
+
+
+def _renda_perguntada_demais(entrada: Entrada, produto: Any, textos: list[str]) -> str | None:
+    if not _e_bpc(_familia(produto)):
+        return None
+    if not any(_PERGUNTA_DE_RENDA_DA_IA.search(normalizar_texto(q)) for t in textos for q in _PERGUNTA.findall(t or "")):
+        return None
+    respondidas, ia_perguntou = 0, False
+    for mensagem in entrada.historico or []:
+        texto = str(mensagem.get("texto") or "")
+        if mensagem.get("autor") == "você":
+            ia_perguntou = any(_PERGUNTA_DE_RENDA_DA_IA.search(normalizar_texto(q)) for q in _PERGUNTA.findall(texto))
+        elif mensagem.get("autor") == "lead" and ia_perguntou and texto.strip():
+            respondidas += 1
+            ia_perguntou = False
+    if ia_perguntou and any(t.strip() for t in entrada.novas):
+        respondidas += 1
+    if respondidas < 3:
+        return None
+    return ("A renda já foi perguntada várias vezes e o lead já respondeu: não pergunte de novo nem peça valor exato. "
+            "Siga com a renda \"a confirmar\" (a equipe confere depois) e faça a próxima pergunta do roteiro (o advogado).")
 
 
 _DIZ_CRIANCA = re.compile(r"\bcrianc\w*\b")

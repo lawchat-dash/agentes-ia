@@ -226,3 +226,34 @@ def test_primeira_pergunta_do_dia_a_dia_pode():
     dados = _entrada(["TDAH"], historico=_HIST_MIGUEL[:1])
     assert not turno._dia_a_dia_perguntado_demais(
         dados, BPC, ["Me conta um pouco do Miguel: como o TDAH afeta o dia a dia dele, na rotina, na escola?"])
+
+
+# ----------------------------------------------------- renda: quem não é do grupo e renda perguntada demais (lote 4)
+
+
+def test_renda_da_cuidadora_fora_do_grupo_e_barrada():
+    fatos = {"moradores_fora_do_grupo": "uma cuidadora e minha neta"}
+    assert turno._renda_de_quem_nao_e_do_grupo(BPC, fatos, ["E a cuidadora recebe algum dinheiro por mês?"])
+    assert turno._renda_de_quem_nao_e_do_grupo(BPC, fatos, ["E a sua neta, quanto ela ganha?"])
+    assert not turno._renda_de_quem_nao_e_do_grupo(BPC, fatos, ["E o seu filho, quanto recebe?"])
+    assert not turno._renda_de_quem_nao_e_do_grupo(BPC, {}, ["E a cuidadora recebe algum dinheiro por mês?"])
+
+
+_HIST_RENDA = [
+    {"autor": "você", "texto": "Agora, me conta qual é a renda mensal de cada um na casa, por favor?"},
+    {"autor": "lead", "texto": "salário meu e da minha neta é de 2984 00"},
+    {"autor": "você", "texto": "Agora, me conta qual é a sua renda mensal e a da sua neta?"},
+    {"autor": "lead", "texto": "2984 00 esta é nossa renda mensal"},
+    {"autor": "você", "texto": "Para entender melhor, qual é a sua renda mensal e a da sua neta, separadamente?"},
+]
+
+
+def test_quarta_pergunta_de_renda_e_barrada():
+    dados = _entrada(["A minha é 2456 32"], historico=_HIST_RENDA)
+    assert turno._renda_perguntada_demais(dados, BPC, ["E a sua neta, quanto ela recebe por mês?"])
+    assert not turno._renda_perguntada_demais(dados, BPC, ["Você já tem advogado cuidando desse pedido?"])
+
+
+def test_segunda_pergunta_de_renda_ainda_pode():
+    dados = _entrada(["Somente eu."], historico=_HIST_RENDA[:1])
+    assert not turno._renda_perguntada_demais(dados, BPC, ["E quanto você recebe por mês, mais ou menos?"])
