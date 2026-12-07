@@ -172,8 +172,7 @@ def test_caso_de_idoso_no_bpc_autismo_avisa_outro_beneficio_uma_vez():
     saida = turno.Saida()
     saida.fatos_depois.update({"beneficiario_idade": 69})
     turno._outro_beneficio_do_idoso(dados, BPC, saida, "sdr")
-    assert "outro_beneficio" in saida.sinais
-    assert any(e.get("tipo") == "sinal_outro_beneficio" for e in saida.eventos)
+    assert "outro_beneficio" in saida.sinais      # o aviso e a pausa (com a etiqueta) saem no fim do turno (07/12)
     de_novo = turno.Saida()
     de_novo.fatos_depois.update({"beneficiario_idade": 69})
     turno._outro_beneficio_do_idoso(_entrada(["oi"], fatos={turno.MARCA_AVISO_OUTRO_BENEFICIO: True}), BPC, de_novo, "sdr")

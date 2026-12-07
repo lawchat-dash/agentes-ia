@@ -1598,16 +1598,22 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if len(sem_pergunta) != len(saida.mensagens):
             saida.mensagens = sem_pergunta if any(m.get("tipo") == "texto" for m in sem_pergunta) \
                 else _fixa(entrada, "sinal")
-    if do_lead.get("outro_produto") and not saida.estado_lead:
+    # Pedido do dono (07/12): o aviso "o lead quer outro benefício" sempre tira a IA da conversa, com a etiqueta "🤖 IA
+    # Desativada", em todos os produtos. Antes, o pedido escrito pelo lead e o caso de BPC Idoso no BPC Autismo só
+    # avisavam a equipe e a IA seguia (Maria Elena: mais 40 min de perguntas de renda depois do aviso).
+    outro_pelo_texto = "outro_beneficio" in saida.sinais and bool(
+        saida.fatos_depois.get(MARCA_AVISO_OUTRO_BENEFICIO) and not entrada.fatos.get(MARCA_AVISO_OUTRO_BENEFICIO))
+    if (do_lead.get("outro_produto") or outro_pelo_texto) and not saida.estado_lead:
         # O aviso de sempre à equipe (sinal outro_beneficio): a resposta deste turno sai e a pausa vem depois dela.
-        nome = str(do_lead["outro_produto"])
+        nome = str(do_lead.get("outro_produto") or "")
         saida.sinais = list(dict.fromkeys([*saida.sinais, "outro_beneficio"]))
         saida.etapa_depois = etapa
         saida.estado_lead, saida.motivo_estado = "pausado", "sinal:outro_beneficio"
         saida.motivo = saida.motivo_estado
         saida.eventos.append(_evento("sinal_outro_beneficio", "aviso", "lead",
-                                     f"Lead sinalizou: outro_beneficio (a 1ª mensagem é o anúncio de {nome}).",
-                                     produto=nome))
+                                     f"Lead sinalizou: outro_beneficio (a 1ª mensagem é o anúncio de {nome})." if nome
+                                     else "Lead sinalizou: outro_beneficio (pedido na conversa): a IA saiu.",
+                                     produto=nome or None))
         sem_pergunta = [m for m in saida.mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
         if len(sem_pergunta) != len(saida.mensagens):
             saida.mensagens = sem_pergunta if any(m.get("tipo") == "texto" for m in sem_pergunta) \
@@ -2515,9 +2521,7 @@ def _avisar_outro_beneficio_pelo_texto(entrada: Entrada, produto: Any, saida: Sa
         return
     _gravar_controle(saida, MARCA_AVISO_OUTRO_BENEFICIO, True)
     saida.sinais = list(dict.fromkeys([*saida.sinais, "outro_beneficio"]))
-    saida.eventos.append(_evento("sinal_outro_beneficio", "aviso", "lead",
-                                 "O lead pediu outro benefício com as palavras dele: a IA seguiu o roteiro e a equipe "
-                                 "foi avisada.", pausa=False, etapa=etapa, texto=" ".join(entrada.novas)[:200]))
+    # O aviso à equipe (e a pausa da IA, com a etiqueta) sai no fim do turno, junto do outro_produto (_catalogo).
 
 
 _EMOCAO_DO_LEAD = re.compile(
@@ -4080,9 +4084,7 @@ def _outro_beneficio_do_idoso(entrada: Entrada, produto: Any, saida: Saida, etap
         return
     _gravar_controle(saida, MARCA_AVISO_OUTRO_BENEFICIO, True)
     saida.sinais = list(dict.fromkeys([*saida.sinais, "outro_beneficio"]))
-    saida.eventos.append(_evento("sinal_outro_beneficio", "aviso", "lead",
-                                 f"Caso de BPC Idoso na conversa ({idade} anos): outro benefício para a equipe ver. A IA "
-                                 "segue a conversa.", pausa=False, etapa=etapa, texto=" ".join(entrada.novas)[:200]))
+    # O aviso à equipe e a pausa da IA (com a etiqueta) saem no fim do turno (pedido do dono, 07/12).
 
 
 def _e_o_proprio_beneficiario(saida: Saida, outros: str) -> bool:

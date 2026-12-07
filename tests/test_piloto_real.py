@@ -154,12 +154,14 @@ def test_pede_outro_beneficio_por_familia():
     assert not turno._pede_outro_beneficio(["Não é BPC, é auxílio acidente"], "previdenciario")
 
 
-async def test_outro_beneficio_pelo_texto_avisa_uma_vez_sem_pausar():
-    # R1 do B0392 (a lead assinou na conversa real): o roteiro conduz; a equipe só é avisada, a IA segue.
+async def test_outro_beneficio_pelo_texto_avisa_uma_vez_e_tira_a_ia():
+    # Pedido do dono (07/12): o aviso de outro benefício sempre tira a IA (com a etiqueta), em todos os produtos. A
+    # resposta deste turno sai e a pausa vem depois dela (como no anúncio de outro produto).
     modelo, saida = await turno_com(["Olá, vim pelo anúncio. Gostaria de saber mais do auxílio acidente."], prod=GERAL)
-    assert "outro_beneficio" in saida.sinais and saida.estado_lead is None and saida.mensagens
+    assert "outro_beneficio" in saida.sinais and saida.mensagens
+    assert (saida.estado_lead, saida.motivo_estado) == ("pausado", "sinal:outro_beneficio")
     evento = next(e for e in saida.eventos if e["tipo"] == "sinal_outro_beneficio")
-    assert evento["detalhe"]["pausa"] is False
+    assert evento["detalhe"].get("pausa") is not False
     assert saida.fatos_depois.get(turno.MARCA_AVISO_OUTRO_BENEFICIO)
     assert any(p["papel"] == "etapa" for p in modelo.pedidos)                    # o turno foi respondido pela etapa
     # uma vez por conversa
