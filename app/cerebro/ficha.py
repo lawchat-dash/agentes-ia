@@ -43,6 +43,19 @@ ROTULOS_FATO = {
     "bpc_ativo_assunto": "Já recebe o BPC e fala de", "quer_trocar_advogado": "Quer trocar de advogado",
     "gastos_condicao_reais": "Gastos com a condição (R$/mês)", "idade_mae_anos": "Idade da mãe",
     "semanas_gestacao": "Semanas de gestação",
+    # Ficha legível (teste do dono, 07/12: saía "Beneficiario relacao: outro", "Crianca mora com: quem_fala").
+    "beneficiario_relacao": "Para quem é o benefício", "beneficiario_nome": "Nome de quem vai receber",
+    "beneficiario_idade": "Idade de quem vai receber", "crianca_mora_com": "Com quem a criança mora",
+    "pessoas_na_casa": "Pessoas na casa", "renda_casa": "Renda da casa (por mês)",
+    "renda_total_reais": "Renda total da casa (por mês)", "recebe_beneficio": "Já recebe algum benefício",
+    "cadunico": "CadÚnico",
+}
+# Valor de cada fato do BPC em português, não o código interno.
+VALORES_DO_FATO = {
+    "beneficiario_relacao": {"proprio": "para o próprio lead", "filho": "filho(a) do lead", "outro": "outra pessoa da família",
+                             "conjuge": "cônjuge do lead", "pai_mae": "pai ou mãe do lead"},
+    "crianca_mora_com": {"quem_fala": "com o lead (quem está falando)", "mae_pai": "com a mãe ou o pai",
+                         "outro": "com outra pessoa"},
 }
 ROTULOS_VALOR = {"sim": "sim", "nao": "não", "nao_sabe": "não sabe", "clt": "carteira assinada", "desempregado": "desempregado",
                  "mei_autonomo_ci": "MEI / autônomo", "rural": "trabalho rural", "servidor_estatutario": "servidor público",
@@ -76,7 +89,9 @@ def _rotulo_motivo(motivo: str | None) -> str:
     if base == "analise_manual" and resto in ROTULOS_MOTIVO:
         return ROTULOS_MOTIVO[resto]
     if base == "sinal" and resto:
-        return f"{ROTULOS_MOTIVO['sinal']} ({resto.replace('_', ' ').replace(',', ', ')})"
+        from app.automacoes import NOMES_SINAIS
+        sinais = ", ".join(NOMES_SINAIS.get(x.strip(), x.strip().replace("_", " ")) for x in resto.split(","))
+        return f"{ROTULOS_MOTIVO['sinal']} ({sinais})"
     return ROTULOS_MOTIVO.get(base) or bruto.replace("_", " ") or "passagem para a equipe"
 
 
@@ -88,7 +103,24 @@ def _valor(chave: str, valor: Any) -> str:
     if chave == "cpf":
         return mascarar_cpf(valor)
     texto = re.sub(r"\s+", " ", str(valor)).strip()
+    if texto in VALORES_DO_FATO.get(chave, {}):
+        return VALORES_DO_FATO[chave][texto]
+    if chave == "beneficiario_idade" and texto.isdigit():
+        return f"{texto} anos"
+    if (chave.startswith("renda") or chave.endswith("_reais")) and re.fullmatch(r"\d+(?:[.,]\d+)?", texto):
+        return "R$ " + texto
     return ROTULOS_VALOR.get(texto.lower(), texto)[:80]
+
+
+def _nome_do_beneficio(bruto: Any) -> str | None:
+    """"bpc loas autismo v2" vira "BPC/LOAS Autismo" (o nome do produto, sem a versão)."""
+    if not bruto:
+        return None
+    if not re.search(r"\bbpc\b|\sv\d+\b", str(bruto), re.I):
+        return str(bruto)
+    texto = re.sub(r"\s+v\d+\b", "", str(bruto)).strip()
+    texto = re.sub(r"\bbpc\s+loas\b", "BPC/LOAS", texto, flags=re.I)
+    return " ".join(p if p.isupper() or "/" in p else p.capitalize() if len(p) > 2 else p for p in texto.split()).replace("Bpc", "BPC")
 
 
 def montar_ficha(lead: Any, fatos: dict[str, Any] | None, etapa: str | None, motivo: str | None,
@@ -98,7 +130,7 @@ def montar_ficha(lead: Any, fatos: dict[str, Any] | None, etapa: str | None, mot
     rótulos prontos) que a IA ainda precisava descobrir."""
     fatos = {k: v for k, v in (fatos or {}).items() if not str(k).startswith("_") and v not in (None, "", [], {})}
     nome = _campo(lead, "nome", "nome_contato") or fatos.get("nome") or fatos.get("nome_completo") or "sem nome"
-    beneficio = _campo(lead, "beneficio", "produto")
+    beneficio = _nome_do_beneficio(_campo(lead, "beneficio", "produto"))
     # Em blocos separados por linha em branco e um fato por linha: na nota da LawChat fica fácil de ler.
     linhas = [f"📋 Ficha do caso: {_rotulo_motivo(motivo)}", "",
               f"👤 Lead: {str(nome)[:80]}" + (f" | Benefício: {str(beneficio)[:60]}" if beneficio else "")

@@ -4053,6 +4053,26 @@ def _outro_beneficio_do_idoso(entrada: Entrada, produto: Any, saida: Saida, etap
                                  "segue a conversa.", pausa=False, etapa=etapa, texto=" ".join(entrada.novas)[:200]))
 
 
+def _e_o_proprio_beneficiario(saida: Saida, outros: str) -> bool:
+    """outros_beneficiarios descreve quem já vai receber (mesma idade ou mesma condição), sem nome dele anotado."""
+    fatos = saida.fatos_depois
+    if _primeiros_nomes_de_quem_recebe(fatos) or str(fatos.get("beneficiario_relacao") or "") == "proprio":
+        return False
+    idade = str(fatos.get("beneficiario_idade") or "").strip()
+    condicao = normalizar_texto(str(fatos.get("condicao_saude") or ""))
+    mesma = bool(idade and re.search(rf"\b{re.escape(idade)}\b", outros)) or bool(
+        condicao and len(condicao) >= 3 and condicao in outros)
+    if not mesma:
+        return False
+    bruto = str(fatos.get("outros_beneficiarios") or "")
+    nome = next((p for p in re.findall(r"[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]+", bruto)
+                 if normalizar_texto(p) not in _NAO_E_PESSOA and normalizar_texto(p) != condicao), None)
+    if nome:
+        saida.fatos_novos.append({"chave": "beneficiario_nome", "valor": nome, "trecho": bruto[:120], "fonte": "sistema"})
+        fatos["beneficiario_nome"] = nome
+    return True
+
+
 def _mais_de_um_beneficiario(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> str | None:
     if not _e_bpc(_familia(produto)) or not saida.fatos_depois.get("outros_beneficiarios"):
         return None
@@ -4064,6 +4084,11 @@ def _mais_de_um_beneficiario(entrada: Entrada, produto: Any, saida: Saida, etapa
     # Teste do dono (07/12): "Olá quero falar de bpc loas" virou outros_beneficiarios = "bpc loas" e a equipe foi avisada
     # de duas pessoas. Nome de benefício (ou só palavras soltas, sem nome nem parente) não é outra pessoa.
     if not _parece_pessoa(outros):
+        return None
+    # Teste do dono (07/12): "Lucas e ele se chama Miguel" (o sobrinho) virou outros_beneficiarios = "Miguel, 16, TDAH"
+    # sem beneficiario_nome, e a equipe foi avisada de duas pessoas. Sem o nome de quem recebe, a idade ou a condição
+    # iguais às dele dizem que é a mesma pessoa: o nome vai para beneficiario_nome e não há aviso.
+    if _e_o_proprio_beneficiario(saida, outros):
         return None
     if not entrada.fatos.get(MARCA_MAIS_DE_UM):
         _gravar_controle(saida, MARCA_MAIS_DE_UM, True)

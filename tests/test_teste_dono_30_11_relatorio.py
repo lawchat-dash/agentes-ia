@@ -212,3 +212,28 @@ def test_cep_sem_emoji_e_em_frase():
     from app.cerebro import catalogo
     regra = catalogo.FORMATO_FERRAMENTAS["buscar_cep"]
     assert "📍" not in regra and "Achei aqui:" in regra
+
+
+def test_o_beneficiario_sem_nome_anotado_nao_vira_outra_pessoa():
+    # Teste do dono (07/12): "Lucas e ele se chama Miguel" (o sobrinho de 16 anos, TDAH) virou
+    # outros_beneficiarios = "Miguel, 16, TDAH" sem beneficiario_nome, e a equipe foi avisada de duas pessoas.
+    produto = SimpleNamespace(beneficio="bpc", familia="bpc", config={}, slug="bpc-loas-autismo-v2")
+    fatos = {"outros_beneficiarios": "Miguel, 16, TDAH", "beneficiario_relacao": "outro", "beneficiario_idade": 16,
+             "condicao_saude": "TDAH"}
+    saida = SimpleNamespace(fatos_depois=dict(fatos), sinais=[], eventos=[], fatos_novos=[])
+    if turno._familia(produto).startswith("bpc"):
+        assert turno._mais_de_um_beneficiario(SimpleNamespace(fatos={}), produto, saida, "sdr") is None
+        assert not saida.eventos and saida.fatos_depois["beneficiario_nome"] == "Miguel"
+        assert any(f["chave"] == "beneficiario_nome" for f in saida.fatos_novos)
+
+
+def test_ficha_em_portugues_e_nao_em_codigo():
+    from app.cerebro.ficha import montar_ficha
+    ficha = montar_ficha({"nome": "Lucas", "beneficio": "bpc loas autismo v2"},
+                         {"beneficiario_relacao": "outro", "crianca_mora_com": "quem_fala", "beneficiario_idade": 16,
+                          "renda_casa": "1200"}, "SDR", "sinal:analise_humana", None, None)
+    assert "Benefício: BPC/LOAS Autismo" in ficha and "v2" not in ficha
+    assert "Para quem é o benefício: outra pessoa da família" in ficha
+    assert "Com quem a criança mora: com o lead (quem está falando)" in ficha
+    assert "16 anos" in ficha and "R$ 1200" in ficha and "quem_fala" not in ficha
+    assert "pede análise humana do caso" in ficha

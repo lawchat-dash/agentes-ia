@@ -128,7 +128,7 @@ def test_b2_ficha_respeita_o_limite_e_os_motivos_compostos():
     fatos = {f"campo_{i}": "x" * 70 for i in range(60)}
     texto = ficha.montar_ficha({}, fatos, "SDR", "analise_manual:faltam_fatos", None, None)
     assert len(texto) <= ficha.LIMITE and "não conseguiu confirmar" in texto and "Lead: sem nome" in texto
-    assert "atenção da equipe (quer videochamada)" in ficha.montar_ficha({}, {}, "SDR", "sinal:quer_videochamada", None, [])
+    assert "atenção da equipe (pede videochamada)" in ficha.montar_ficha({}, {}, "SDR", "sinal:quer_videochamada", None, [])
     assert ficha.mascarar_cpf("123") == "***.***.***-23"
 
 
