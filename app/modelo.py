@@ -492,7 +492,13 @@ def _sem_controle(texto: str) -> str:
 def saneado(valor: Any) -> Any:
     """Tira da saída do modelo os caracteres de controle (o banco recusa alguns) e conserta o emoji escapado errado."""
     if isinstance(valor, str):
-        return _sem_controle(valor) if _CONTROLE.search(valor) else valor
+        if not _CONTROLE.search(valor):
+            return valor
+        limpo = _sem_controle(valor)
+        # 07/12: "benefcio", "voc", "famlia" e o emoji sumido, sem a saída crua guardada para ver o escape. Agora o log
+        # mostra o trecho cru (repr) sempre que a limpeza muda algo.
+        log.warning("saída do modelo com caractere de controle: %r -> %r", valor[:300], limpo[:300])
+        return limpo
     if isinstance(valor, dict):
         return {k: saneado(v) for k, v in valor.items()}
     if isinstance(valor, list):

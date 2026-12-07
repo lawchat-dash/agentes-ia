@@ -58,12 +58,27 @@ class ResultadoMidia:
     resumido: bool = False
     erro: str | None = None                 # link_expirado, grande_demais, sem_texto, formato_nao_suportado...
     chamadas: list[Chamada] = field(default_factory=list)
+    detalhe: str = ""                       # o que o provedor disse quando falhou (vai no aviso, para saber o motivo)
 
 
 class ErroMidia(Exception):
     def __init__(self, codigo: str, detalhe: str = "") -> None:
         super().__init__(detalhe or codigo)
         self.codigo = codigo
+
+
+async def _transcrever_convertido(dados: bytes, transcrever_audio: Callable[..., Awaitable[tuple[str, Chamada]]]
+                                  ) -> tuple[str, Chamada | None]:
+    """Segunda tentativa da transcrição com o áudio em Ogg/Opus. (texto, None) se não der (sem ffmpeg, conversão ou
+    transcrição falhou de novo)."""
+    from app.midia import conversao
+    from app.midia.extrair import nome_para_transcricao as _nome
+
+    try:
+        convertido = await conversao.para_ogg(dados, "." + _nome(dados).rsplit(".", 1)[-1])
+        return await transcrever_audio(convertido, "audio.ogg")
+    except (conversao.ErroConversao, ErroModelo, OSError):
+        return "", None
 
 
 def url_permitida(url: str) -> bool:
@@ -245,7 +260,11 @@ async def tratar_midia(*, tipo: str, url: str | None, mime: str | None, nome: st
         try:
             texto, chamada = await transcrever_audio(dados, nome_para_transcricao(dados))
         except ErroModelo as erro:
-            return ResultadoMidia(autor.audio_sem_fala(), "audio", erro=erro.motivo)
+            # 06-07/12 (Coelho): MP3 de 1 a 39 s voltaram com erro da transcrição e o lead teve de mandar de novo. Antes
+            # de pedir, uma nova tentativa com o áudio convertido para Ogg/Opus (o formato da mensagem de voz).
+            texto, chamada = await _transcrever_convertido(dados, transcrever_audio)
+            if chamada is None:
+                return ResultadoMidia(autor.audio_sem_fala(), "audio", erro=erro.motivo, detalhe=str(erro)[:300])
         fala, erro = fala_do_audio(texto)
         if erro:
             return ResultadoMidia(autor.audio_sem_fala(), "audio", erro=erro, chamadas=[chamada])

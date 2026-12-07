@@ -426,6 +426,11 @@ class Executor:
                 acao = "criou"
         if acao == "moveu":
             await helena.mover_card(id_card, dados["id_etapa_helena"])
+        # O card é do contato: uma conversa anterior dele (zerada, arquivada na troca de produto) pode ainda estar ligada
+        # ao mesmo card. Ele passa para esta conversa (07/12: o insert batia no id_card_helena único e a ação falhava 5
+        # vezes com UniqueViolationError, "card não criado").
+        await self._pool.execute("delete from agentesia_crm_cards where id_card_helena = $1 and id_lead <> $2",
+                                 id_card, lead["id"])
         await self._pool.execute(
             """insert into agentesia_crm_cards (id_escritorio, id_lead, id_card_helena, id_painel_helena, id_etapa_helena,
                                                 situacao, sincronizado_em)

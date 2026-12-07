@@ -279,6 +279,11 @@ class Atendimento:
             if existente is None or existente.autor != "lead" or existente.id_turno is not None:
                 return {"feito": "ignorado", "motivo": "repetido"}
             id_mensagem = existente.id
+        if lead.novo and self._fora_do_teste(escritorio, agente, lead):
+            # Pedido do dono (07/12): quem chega com o agente em teste (filtro de número ligado) entra com a IA
+            # desativada e continua assim depois que o filtro é desligado. Antes, a IA começava a responder esse contato
+            # na primeira mensagem depois do teste. A equipe religa pela etiqueta, pelo botão ou pelo painel.
+            await self._desligar_quem_chegou_no_teste(escritorio, lead)
         decisao = filtro.decidir(evento, filtro.Regras.de(escritorio.config, agente.config if agente else None),
                                  self._rajada, agora())
         if decisao.responder and (resultado := await self._barrar_lead_suspeito(escritorio, agente, lead, evento)):
@@ -519,7 +524,8 @@ class Atendimento:
                                                          "transcricao_em_laco", "sem_transcritor"):
                 await self._evento(lead.id_escritorio, lead.id, None, "midia_" + resultado.erro, "aviso",
                                    "provedor" if resultado.erro in self.ERROS_DE_MIDIA_DO_PROVEDOR else "lead",
-                                   f"Não foi possível ler o arquivo do lead ({resultado.erro}); a IA pediu de novo.")
+                                   f"Não foi possível ler o arquivo do lead ({resultado.erro}); a IA pediu de novo."
+                                   + (f" Motivo: {resultado.detalhe}" if getattr(resultado, "detalhe", "") else ""))
         except Exception as erro:
             log.exception("falha ao ler mídia da mensagem %s", id_mensagem)
             try:
@@ -781,6 +787,20 @@ class Atendimento:
                                                 normalizar_telefone(lead.telefone or ""), self.config.helena_url)
         log.info("número de teste zerado pelo ⚖️: %s leads apagados", resultado.get("leads_apagados"))
         return {"feito": "zerado", **resultado}
+
+    async def _desligar_quem_chegou_no_teste(self, escritorio: Escritorio, lead: Lead) -> None:
+        from app import ia_controle
+
+        pool = getattr(self.repo, "_pool", None) or getattr(self.repo, "pool", None)
+        try:
+            if pool is not None:
+                await ia_controle.mudar_ia(pool, escritorio.id, ligar=False, origem="filtro_teste", id_lead=lead.id)
+            else:                                         # repositório em memória (testes)
+                await self.repo.atualizar_lead(lead.id, estado="pausado", motivo_estado=ia_controle.MOTIVO,
+                                               pausado_ate=None)
+            lead.estado, lead.motivo_estado = "pausado", ia_controle.MOTIVO
+        except Exception:
+            log.exception("não deu para desativar a IA do lead que chegou no teste %s", lead.id)
 
     def _fora_do_teste(self, escritorio: Escritorio, agente: Agente | None, lead: Lead) -> bool:
         """Agente em modo teste e este número não está na lista de teste: a IA não atenderia (sem nota no chat)."""
@@ -2119,12 +2139,14 @@ class Atendimento:
             return "canal_sem_agente"
         if agente.situacao != "ativo":
             return "agente_pausado" if lead.estado == "ativo" else "lead_" + lead.estado
+        # Antes do estado do lead: quem chega no teste já entra com a IA desativada (07/12), e o motivo do turno segue
+        # sendo o teste enquanto o filtro estiver ligado.
+        if modo == "teste" and lead.telefone not in self._numeros_de_teste(escritorio, agente):
+            return "modo_teste"
         if lead.estado != "ativo":
             return "lead_" + lead.estado
         if not etapa:
             return "agente_sem_etapa"
-        if modo == "teste" and lead.telefone not in self._numeros_de_teste(escritorio, agente):
-            return "modo_teste"
         if agente.produto == "catalogo":
             if etapa.codigo not in produtos.carregar(agente.produto, agente.config).papeis:
                 # Contrato assinado (ou outra etapa fora dos papéis): sem papel não há agente. Antes o turno caía no

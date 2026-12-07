@@ -40,7 +40,8 @@ ECO_MINUTOS = 3                      # etiqueta mexida pela LawChat há menos qu
 # Vão na nota do chat e no histórico: sem o nome da plataforma ("Helena"), como todas as notas (a equipe só vê LawChat).
 ORIGENS = {"etiqueta": "pela etiqueta \"🤖 IA Desativada\" no contato", "botao": "pelo botão da IA na conversa",
            "painel": "pelo painel",
-           "link": "pelo link da conversa", "prazo": "porque o prazo acabou"}
+           "link": "pelo link da conversa", "prazo": "porque o prazo acabou",
+           "filtro_teste": "porque o contato chegou enquanto o agente estava em teste (filtro de número)"}
 
 
 def _tem_etiqueta(tags: Any) -> bool:

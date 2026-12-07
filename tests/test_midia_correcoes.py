@@ -459,3 +459,37 @@ def test_tipos_de_midia_servidos_com_o_mime_certo():
     assert mimetypes.guess_type("a.webp")[0] == "image/webp"
     assert mimetypes.guess_type("a.opus")[0] == "audio/ogg"
     assert mimetypes.guess_type("a.m4a")[0] == "audio/mp4"
+
+
+class _FalhaNaPrimeira(VisaoFalsa):
+    async def transcrever_audio(self, dados: bytes, nome: str):
+        self.nomes.append(nome)
+        if len(self.nomes) == 1:
+            raise ErroModelo("transcricao", "Invalid file format")
+        return self.fala, Chamada(papel="transcrever_audio", modelo="falso")
+
+
+async def test_transcricao_que_falha_tenta_de_novo_com_o_audio_convertido(monkeypatch):
+    """06-07/12 (Coelho): MP3 curtos voltavam com erro da transcrição e a IA pedia o áudio de novo. Agora há uma segunda
+    tentativa com o áudio em Ogg/Opus antes de pedir."""
+    from app.midia import conversao
+
+    async def para_ogg(bruto, sufixo=".wav"):
+        return b"OggS" + bruto[:10]
+
+    monkeypatch.setattr(conversao, "para_ogg", para_ogg)
+    visao = _FalhaNaPrimeira()
+    r, _ = await _tratar("audio", "https://cdn.helena.run/a.mp3", b"ID3" + b"\x00" * 64, visao=visao)
+    assert r.erro is None and "honorários" in r.texto
+    assert visao.nomes == ["audio.mp3", "audio.ogg"]
+
+
+async def test_transcricao_que_falha_duas_vezes_guarda_o_motivo(monkeypatch):
+    from app.midia import conversao
+
+    async def para_ogg(bruto, sufixo=".wav"):
+        return b"OggS"
+
+    monkeypatch.setattr(conversao, "para_ogg", para_ogg)
+    r, _ = await _tratar("audio", "https://cdn.helena.run/a.mp3", b"ID3" + b"\x00" * 64, visao=VisaoFalsa(falhar=True))
+    assert r.erro == "transcricao" and "Invalid file format" in r.detalhe

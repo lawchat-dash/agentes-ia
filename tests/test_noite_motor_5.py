@@ -541,3 +541,63 @@ def test_numero_solto_sem_a_pergunta_do_numero_nao_vira_numero_da_casa():
     turno._numero_da_casa_pela_resposta(entrada(["12"], etapa="sdr", historico=[
         {"autor": "você", "texto": "Quantos anos ele tem?"}]), saida)
     assert "numero_casa" not in saida.fatos_depois
+
+
+class _ProdutoBpc:
+    config = {"catalogo": {"slug": "bpc-loas-autismo-v2"}}
+
+
+def _renda(novas, historico, fatos):
+    dados = entrada(novas, historico=historico)
+    saida = turno.Saida()
+    saida.fatos_depois.update(fatos)
+    turno._renda_total_pela_fala(dados, _ProdutoBpc(), saida)
+    return saida.fatos_depois.get("renda_total_reais")
+
+
+def test_renda_so_do_lead_vira_renda_total_e_a_faixa_qualifica():
+    """07/12 (lead real): 3 pessoas, "Somente eu" e depois "1200". O extrator anotou só renda_casa e a IA disse "um
+    pouco acima do limite" para R$ 400 por pessoa."""
+    historico = [{"autor": "você", "texto": "Quem trabalha ou recebe algum dinheiro na casa?"},
+                 {"autor": "lead", "texto": "Somente eu"},
+                 {"autor": "você", "texto": "E quanto você recebe por mês, mais ou menos?"}]
+    fatos = {"pessoas_na_casa": 3, "renda_casa": "1200"}
+    assert _renda(["1200"], historico, fatos) == 1200
+    fatos["renda_total_reais"] = 1200
+    assert turno._faixa_da_renda_bpc(_ProdutoBpc(), fatos) == "qualifica"
+
+
+def test_renda_com_formatos_e_um_salario():
+    historico = [{"autor": "lead", "texto": "só eu trabalho"}]
+    assert _renda(["x"], historico, {"pessoas_na_casa": 2, "renda_casa": "R$ 1.500,00"}) == 1500
+    assert _renda(["x"], historico, {"pessoas_na_casa": 2, "renda_casa": "um salário mínimo"}) == 1621
+
+
+def test_renda_sem_dizer_que_e_so_dele_ou_com_tio_fica_para_o_extrator():
+    historico = [{"autor": "lead", "texto": "meu marido trabalha"}]
+    assert _renda(["1200"], historico, {"pessoas_na_casa": 3, "renda_casa": "1200"}) is None
+    tio = [{"autor": "lead", "texto": "somente eu"}]
+    assert _renda(["1621"], tio, {"pessoas_na_casa": 2, "renda_casa": "1621", "beneficiario_relacao": "outro"}) is None
+    bolsa = [{"autor": "lead", "texto": "somente eu, e o bolsa família"}]
+    assert _renda(["600"], bolsa, {"pessoas_na_casa": 2, "renda_casa": "600"}) is None
+
+
+def test_fala_de_limite_e_barrada():
+    assert turno._FALA_DE_LIMITE.search(turno.normalizar_texto("A conta fica um pouco acima do limite para o BPC."))
+    assert turno._FALA_DE_LIMITE.search(turno.normalizar_texto("Passa do limite de renda, infelizmente."))
+    assert not turno._FALA_DE_LIMITE.search(turno.normalizar_texto("Quantas pessoas moram na casa?"))
+
+
+def test_palavra_com_letra_faltando_e_achada():
+    """07/12: "O benefcio seria para o seu filho(a), para voc ou para outra pessoa da famlia?"."""
+    achadas = {p.group(0) for p in turno._PALAVRA_SEM_ACENTO.finditer(
+        "O benefcio seria para o seu filho(a), para voc ou para outra pessoa da famlia?")}
+    assert achadas == {"benefcio", "voc", "famlia"}
+    certo = ("O benefício seria para o seu filho(a), para você ou para outra pessoa da família? Também preciso do "
+             "número, da criança, da perícia e da análise. Pois no momento, alguma vez, sim senhor.")
+    assert not turno._PALAVRA_SEM_ACENTO.search(certo)
+
+
+def test_pergunta_de_gastos_e_achada():
+    assert turno._PERGUNTA_DE_GASTOS.search(turno.normalizar_texto("Vocês têm gastos fixos com terapias?"))
+    assert not turno._PERGUNTA_DE_GASTOS.search(turno.normalizar_texto("Você já tem advogado?"))

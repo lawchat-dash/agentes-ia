@@ -47,3 +47,25 @@ async def test_filtro_desligado_responde_todo_mundo():
     await atendimento.receber(webhook("oi", de=OUTRO))
     await atendimento.aguardar_esperas()
     assert len(helena.enviadas) >= 1
+
+
+async def test_quem_chega_no_teste_fica_com_a_ia_desativada_depois_do_teste():
+    """Pedido do dono (07/12): o contato que chegou com o filtro ligado entra com a IA desativada e continua assim
+    quando o filtro é desligado (antes, a IA começava a responder na primeira mensagem depois do teste)."""
+    atendimento, repo, helena = _montar_com_filtro_no_agente([MEU])
+    await atendimento.receber(webhook("oi, quero saber do auxílio", de=OUTRO))
+    await atendimento.aguardar_esperas()
+    lead = next(l for l in repo.leads.values() if OUTRO in str(l.telefone))
+    assert lead.estado == "pausado" and lead.motivo_estado == "desativada_pela_equipe"
+    next(iter(repo.agentes.values())).modo = "producao"                   # filtro desligado
+    await atendimento.receber(webhook("e aí, tem resposta?", de=OUTRO))
+    await atendimento.aguardar_esperas()
+    assert helena.enviadas == []
+
+
+async def test_numero_de_teste_nao_e_desativado():
+    atendimento, repo, _helena = _montar_com_filtro_no_agente([MEU])
+    await atendimento.receber(webhook("oi", de=MEU))
+    await atendimento.aguardar_esperas()
+    lead = next(l for l in repo.leads.values() if MEU in str(l.telefone))
+    assert lead.estado == "ativo"

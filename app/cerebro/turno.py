@@ -458,6 +458,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # Qualquer produto com contrato (pedido do dono, 07/12): não dependem do produto, só da pergunta e da resposta.
         _telefone_sem_pedido(entrada, saida)
         _numero_da_casa_pela_resposta(entrada, saida)
+    if catalogo:
+        _renda_total_pela_fala(entrada, produto, saida)
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
     _nome_so_do_audio(entrada, saida)
@@ -760,6 +762,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas += [""] + conferencias
     if linha_renda := _linha_da_renda_bpc(produto, saida.fatos_depois):
         linhas.append("\n" + linha_renda)
+    elif _e_bpc(_familia(produto)) and saida.fatos_depois.get("renda_casa") not in (None, ""):
+        linhas.append("\n" + LINHA_RENDA_SEM_CONTA)
     if _e_bpc(_familia(produto)) and (resposta_cad := _cadunico_respondido(entrada)):
         _gravar_controle(saida, MARCA_CADUNICO, resposta_cad)
         linhas.append(f"\nCadÚnico já respondido pelo lead (\"{resposta_cad}\"): não pergunte de novo.")
@@ -972,6 +976,26 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("pergunta_de_dado_informado",
                                    "O lead já informou " + ", ".join(ja_informados) + " (veja DADOS JÁ INFORMADOS): não "
                                    "pergunte de novo. Reconheça em poucas palavras e faça a próxima pergunta do roteiro."))
+        if _e_bpc(_familia(produto)) and _faixa_da_renda_bpc(produto, saida.fatos_depois) in (None, "qualifica") \
+                and not _LEAD_PERGUNTOU_DO_LIMITE.search(normalizar_texto(" ".join(entrada.novas))) and any(
+                _FALA_DE_LIMITE.search(normalizar_texto(m["texto"])) for m in mensagens if m["tipo"] == "texto"):
+            # 07/12 (lead real): R$ 1.200 para 3 pessoas e a IA disse "a conta fica um pouco acima do limite". A conta é
+            # do sistema e nunca vai ao lead; sem ela (ou na faixa que qualifica) ninguém fala de limite.
+            guardas.append(_Guarda("renda_falada_ao_lead",
+                                   "Não fale de limite, faixa ou conta da renda com o lead (a conta é interna do sistema "
+                                   "e nunca é mostrada). Tire essa parte e siga com a próxima pergunta do roteiro."))
+        if quebradas := sorted({p.group(0) for m in mensagens if m["tipo"] == "texto"
+                                for p in _PALAVRA_SEM_ACENTO.finditer(m["texto"] or "")}):
+            guardas.append(_Guarda("palavra_sem_letra",
+                                   "Sua resposta tem palavra com letra faltando (" + ", ".join(quebradas[:5]) + "). "
+                                   "Reescreva a mesma resposta com as palavras completas e acentuadas (você, benefício, "
+                                   "família, também...)."))
+        if _faixa_da_renda_bpc(produto, saida.fatos_depois) == "qualifica" and any(
+                _PERGUNTA_DE_GASTOS.search(normalizar_texto(q)) for m in mensagens if m["tipo"] == "texto"
+                for q in _PERGUNTA.findall(m["texto"] or "")):
+            guardas.append(_Guarda("gastos_com_renda_que_qualifica",
+                                   "Pela conta do sistema, a renda já está na faixa que qualifica: não pergunte gastos. "
+                                   "Tire essa pergunta e siga para o próximo passo do roteiro (o advogado)."))
         if (_faixa_da_renda_bpc(produto, saida.fatos_depois) == "qualifica" and _familia(produto) != "reativacao_bpc"
                 and (resposta.get("notificacao") == "analise_humana" or destino == "desqualificado")
                 and str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "sim"
@@ -3284,6 +3308,146 @@ def _renda_por_pessoa_bpc(produto: Any, fatos: dict[str, Any]) -> float | None:
     except (TypeError, ValueError):
         return None
     return renda / pessoas if pessoas > 0 else None
+
+
+SALARIO_MINIMO_REAIS = 1621
+# Fala da IA sobre limite, faixa ou conta da renda: nunca vai ao lead (a conta é interna do sistema).
+_FALA_DE_LIMITE = re.compile(
+    r"\b(?:acima|abaixo|passa|passou|ultrapass\w*|fora|dentro|perto) (?:do|de|desse|deste|da|dessa) "
+    r"(?:limite|teto|faixa|permitido)\b|\bum pouco acima\b|\bfica acima\b|\blimite (?:do|para o|de) (?:bpc|loas)\b"
+    r"|\blimite de renda\b|\bper capita\b|\bnao se enquadra\w*\b|\b(?:ficou|fica|esta|e) (?:um pouco |muito )?alta\b")
+# O lead perguntou da regra ("qual o limite de renda?", "quanto pode ganhar?"): explicar a regra geral pode.
+_LEAD_PERGUNTOU_DO_LIMITE = re.compile(r"\b(?:limite|teto|quanto (?:pode|posso|podemos|da para) ganhar|renda maxima)\b")
+
+# Quem tem renda, como o lead responde à pergunta "quem trabalha ou recebe algum dinheiro?" (texto normalizado).
+_SO_UMA_RENDA = re.compile(
+    r"^(?:eu|eu so|so eu|somente eu|apenas eu|eu mesm[oa]|so eu mesm[oa])$"
+    r"|\b(?:somente|so|apenas|soh) (?:eu|a minha|minha|o meu|meu|ele|ela)\b"
+    r"|\b(?:somente|so|apenas|soh) (?:o |a )?(?:meu |minha )?(?:pai|mae|marido|esposa|esposo|companheir[oa]|padrasto|"
+    r"madrasta|irmao|irma)\b"
+    r"|\bso (?:ele|ela)\b|\bninguem mais\b|\bmais ninguem\b|\bso eu (?:trabalho|tenho renda|recebo)\b")
+_SEM_RENDA = re.compile(r"^(?:ninguem|nenhum|nenhuma|ninguem trabalha|ninguem tem renda|ninguem recebe|nao temos renda|"
+                        r"nao tem renda|ninguem tem|sem renda|nada)$")
+# Fala mais nova que traz outra renda depois do "só eu" ("esqueci, meu marido ganha 800", "o pai dele também").
+_OUTRA_RENDA = re.compile(r"\b(?:tambem|esqueci|alem|outr[oa]s?|mais (?:o|a|um|uma)|marido|esposa|esposo|companheir[oa]|"
+                          r"pai|mae|padrasto|madrasta|irmao|irma|filho|filha|avo|tio|tia)\b")
+_NUMERO_SOLTO = re.compile(r"\d")
+# Valor que não dá para usar sozinho: semana, dia, faixa, "depende", mais de uma renda ou programa social junto.
+_VALOR_INCERTO = re.compile(r"\b(?:semana\w*|semanal|dia|diari\w*|hora|entre|depende|varia\w*|bolsa|auxilio|beneficio|"
+                            r"pensao|mais|e o|e a|cada)\b")
+_CENTENAS = {"cem": 100, "cento": 100, "duzentos": 200, "trezentos": 300, "quatrocentos": 400, "quinhentos": 500,
+             "seiscentos": 600, "setecentos": 700, "oitocentos": 800, "novecentos": 900}
+_QUANTOS = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "1": 1, "2": 2, "3": 3, "4": 4}
+
+
+def _sem_acento(texto: str) -> str:
+    import unicodedata
+
+    return unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().lower().strip()
+
+
+def valor_da_renda(texto: str) -> int | None:
+    """Reais por mês de UMA fala de renda ("1200", "R$ 1.200,00", "mil e duzentos", "1,2 mil", "um salário", "meio
+    salário", "nada"). None quando não dá para ter certeza (semana, dia, faixa, dois valores, programa social)."""
+    bruto = _sem_acento(texto)
+    if not bruto:
+        return None
+    limpo = re.sub(r"\b(?:uns|umas|cerca de|mais ou menos|aproximadamente|quase|reais|real|por mes|mensal|ao mes|no mes|"
+                   r"liquido|bruto|so|somente|apenas|de)\b|r\$", " ", bruto)
+    limpo = re.sub(r"\s+", " ", limpo).strip(" .!")
+    palavras = normalizar_texto(limpo)
+    if _VALOR_INCERTO.search(palavras) or len(re.findall(r"\d+(?:[.,]\d+)*", limpo)) > 1:
+        return None
+    if _SEM_RENDA.match(palavras) or palavras in ("zero", "0", "nao temos", "nao tenho renda"):
+        return 0
+    if achado := re.fullmatch(r"(?:(\w+) )?salarios?(?: minimos?)?", palavras):
+        quantos = achado.group(1)
+        if quantos == "meio":
+            return SALARIO_MINIMO_REAIS // 2
+        if quantos is None or quantos in _QUANTOS:
+            return SALARIO_MINIMO_REAIS * _QUANTOS.get(quantos or "um", 1)
+        return None
+    if achado := re.fullmatch(r"(?:(um|dois|tres) )?mil(?: e (\w+))?", palavras):
+        centena = achado.group(2)
+        if centena and centena not in _CENTENAS:
+            return None
+        return 1000 * _QUANTOS.get(achado.group(1) or "um", 1) + _CENTENAS.get(centena or "", 0)
+    if achado := re.fullmatch(r"(\d+)(?:[.,](\d))? ?(?:mil|k)", limpo):
+        return int(achado.group(1)) * 1000 + int(achado.group(2) or 0) * 100
+    if achado := re.fullmatch(r"(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?", limpo.replace(" ", "")):
+        return int(achado.group(1).replace(".", ""))
+    return None
+
+
+MARCA_RENDA_DO_SISTEMA = "_renda_total_do_sistema"
+# Renda dita sem um valor que dê para somar ("eu e meu marido", "1200 e 800" sem a soma do extrator): a IA não faz conta.
+LINHA_RENDA_SEM_CONTA = ("(sistema) A conta da renda é feita pelo sistema e ainda não existe: não faça conta, não fale "
+                         "de limite nem de faixa. Se faltar, pergunte quanto cada pessoa que tem renda recebe por mês.")
+# Faixa que qualifica e a IA pergunta gastos (07/12, 2º erro do mesmo lead): a pergunta sai, segue para o advogado.
+_PERGUNTA_DE_GASTOS = re.compile(r"\b(?:gastos?|despesas?|custos?)\b")
+# 07/12 (lead real): a abertura saiu "O benefcio seria para o seu filho(a), para voc ou para outra pessoa da famlia?"
+# (í, ê e o emoji sumiram na saída do modelo). Palavra comum com a letra acentuada faltando: a IA reescreve.
+_PALAVRA_SEM_ACENTO = re.compile(
+    r"\b(?:voc|vocs|benefcios?|famlias?|tambm|informa(?:es|o)|nmeros?|endereo|sade|mdic[oa]s?|salrios?|"
+    r"perodo|crianas?|condi(?:es|o)|ningum|percias?|documentao|mnimo|lmite|anlise)\b", re.I)
+
+
+def _renda_total_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
+    """A conta da renda do BPC nunca fica com o modelo (pedido do dono, 07/12: "nunca errar conta de renda"). O extrator
+    anotava só renda_casa ("1200") e sem renda_total_reais a conta do sistema não saía; o modelo dividia sozinho e
+    errava ("um pouco acima do limite" para R$ 400 por pessoa). Aqui o código grava renda_total_reais quando há UMA
+    renda (ou nenhuma) e o valor é claro; número errado nunca: na dúvida não grava (fica para o extrator e a IA pergunta).
+      - "só eu", "eu", "só o pai dele", "só ele" + um valor → esse valor; "ninguém trabalha" / "nada" → 0;
+      - outra renda contada depois do "só eu" → apaga o valor que o próprio sistema gravou (não soma no escuro);
+      - correção ("na verdade é 2000") → o valor novo;
+      - programa social, semana/dia, faixa, dois valores, quem fala fora do grupo (tio, avó) → não grava."""
+    from app.cerebro.extrator import _PROGRAMA_SOCIAL
+
+    fatos = saida.fatos_depois
+    if not _e_bpc(_familia(produto)):
+        return
+    atual = fatos.get("renda_total_reais")
+    do_sistema = fatos.get(MARCA_RENDA_DO_SISTEMA)
+    extrator_agora = any(f.get("chave") == "renda_total_reais" and f.get("fonte") != "sistema" for f in saida.fatos_novos)
+    if extrator_agora:
+        return                              # o extrator somou neste turno: vale a soma dele
+    falas = [str(m.get("texto") or "") for m in (entrada.historico or [])[-12:] if m.get("autor") == "lead"] \
+        + list(entrada.novas)
+    normais = [normalizar_texto(f) for f in falas]
+    if any(_PROGRAMA_SOCIAL.search(f) for f in normais):
+        return
+    if (fatos.get("moradores_fora_do_grupo") or str(fatos.get("beneficiario_relacao") or "") == "outro"
+            or any(_FORA_DO_GRUPO.search(f) for f in normais)):
+        return
+    # A última fala que diz quem tem renda; o que veio depois dela não pode trazer outra renda.
+    indice = max((i for i, f in enumerate(normais) if _SO_UMA_RENDA.search(f) or _SEM_RENDA.match(f)), default=None)
+    if indice is None and str(fatos.get("pessoas_na_casa")) != "1":
+        return
+    depois = normais[indice + 1:] if indice is not None else []
+    if any(_OUTRA_RENDA.search(f) and (_NUMERO_SOLTO.search(f) or "tambem" in f) for f in depois):
+        if do_sistema not in (None, "") and str(atual) == str(do_sistema):
+            # O sistema tinha gravado só uma renda e o lead contou outra: a conta velha sai (o extrator ou a IA somam).
+            saida.fatos_novos.append({"chave": "renda_total_reais", "valor": "", "trecho": "(outra renda contada depois)",
+                                      "fonte": "sistema"})
+            fatos.pop("renda_total_reais", None)
+        return
+    sem_renda = indice is not None and _SEM_RENDA.match(normais[indice])
+    valor = 0 if sem_renda and valor_da_renda(str(fatos.get("renda_casa") or "nada")) in (0, None) \
+        else valor_da_renda(str(fatos.get("renda_casa") or ""))
+    if valor is None or not 0 <= valor <= 200000:
+        return
+    if atual not in (None, ""):
+        if float(atual) == float(valor):
+            return
+        # Já havia renda total: só troca a que o próprio sistema gravou ou quando a fala nova traz o valor ("na verdade
+        # é 2000"). A soma do extrator de várias rendas não é trocada por um valor só.
+        novo_na_fala = any(str(valor) in re.sub(r"\D", "", f) for f in entrada.novas) if valor else False
+        if not (do_sistema not in (None, "") and str(atual) == str(do_sistema)) and not novo_na_fala:
+            return
+    saida.fatos_novos.append({"chave": "renda_total_reais", "valor": valor, "trecho": str(fatos.get("renda_casa") or ""),
+                              "fonte": "sistema"})
+    fatos["renda_total_reais"] = valor
+    _gravar_controle(saida, MARCA_RENDA_DO_SISTEMA, valor)
 
 
 def _faixa_da_renda_bpc(produto: Any, fatos: dict[str, Any]) -> str | None:

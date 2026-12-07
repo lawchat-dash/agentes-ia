@@ -11,3 +11,5 @@ pytest-asyncio==1.5.0
 pytest==9.2.0
 uvicorn[standard]==0.54.0
 pypdf==6.1.1
+# PDF protegido (extrato do Meu INSS, de banco): o pypdf só abre com ele (05/12: DependencyError e a IA respondeu sem ler).
+cryptography==46.0.7
