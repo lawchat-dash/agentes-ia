@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import logging
 from typing import Any
 
@@ -973,14 +974,18 @@ class Executor:
         # roteiro do agente) e só depois o link, na ordem áudio → vídeo → texto + link. Antes quem mandava era a IA, e
         # a mídia podia sair sem o contrato ter sido gerado, ou só na próxima mensagem do lead.
         midias = await self._midias_do_link(lead) if (reserva.versao or 1) == 1 and lead.get("id_sessao_helena") else []
+        # Varredura de 07/12 (Coelho): o texto "Assista o vídeo acima" chegou antes do vídeo, que demora mais para
+        # subir no WhatsApp. Depois de um vídeo, o próximo envio espera mais (0,5 min); depois de áudio, 3 s.
+        espera = 0.0
         for i, url in enumerate(midias):
             await self._enfileirar(contexto, "enviar_mensagem", f"{chave_versao}:midia:{i}", {"url_arquivo": url},
-                                   minutos=i * 0.05)
+                                   minutos=espera)
+            espera += 0.5 if re.search(r"\.(?:mp4|mov|webm|m4v|3gp)(?:\?|$)", url, re.I) else 0.05
         chave_texto = "nova_versao" if (reserva.versao or 1) > 1 else ("link_com_midia" if midias else "link")
         texto = cdados.texto(config, chave_texto, link=link)
         if lead.get("id_sessao_helena"):
             await self._enfileirar(contexto, "enviar_mensagem", f"{chave_versao}:link", {"texto": texto},
-                                   minutos=len(midias) * 0.05)
+                                   minutos=espera)
         await self._nota_unica(contexto, lead, f"{chave_versao}:nota", "Acompanhar lead pois acabou de gerar um contrato."
                                + (f" (versão {reserva.versao})" if (reserva.versao or 1) > 1 else ""))
         moveu = await servico.mover_lead_para_etapa(self._pool, str(lead["id"]), "assinatura")

@@ -692,3 +692,20 @@ def test_guarda_da_mae_nao_libera():
     turno._guarda_pela_resposta(dados, saida)
     assert saida.fatos_depois["guarda_com_quem_fala"] == "nao"
     assert turno._crianca_longe_dos_pais(saida.fatos_depois)
+
+
+def test_numero_com_palavra_vale_para_pessoas_na_casa():
+    """Varredura de 07/12 (lead 6d65aaf2): a correção "e 8 pessoas" foi recusada e ficou 6."""
+    from app.cerebro import catalogo
+    assert catalogo._validar_pela_regra("int:1-30", "8 pessoas") == 8
+    assert catalogo._validar_pela_regra("int:1-30", "e 8") == 8
+    assert catalogo._validar_pela_regra("int:1-30", "8.0") == 8
+    assert catalogo._validar_pela_regra("int:1-30", "6 ou 8") is None
+    assert catalogo._validar_pela_regra("int:1-30", "muitas") is None
+
+
+def test_equipe_que_ja_falou_tira_a_apresentacao():
+    """Varredura de 07/12 (lead 0b4c1e7b): a equipe atendia havia 1 h e a 1ª resposta da IA saiu com o vídeo de recepção."""
+    dados = entrada(["oi"], historico=[{"autor": "atendente", "texto": "Boa tarde, aqui é a Ana do escritório."}])
+    assert turno._apresentacao_faltando(dados, ["Me conta, para quem seria o benefício?"], False, "sdr",
+                                        "Olá! Sou a Júlia do escritório") is None

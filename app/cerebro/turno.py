@@ -747,7 +747,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
            if isinstance(c, dict) for k in ("mensagem_troca", "boas_vindas")], valores),
         sem_uso=produto.config.get(catalogo.VARIAVEIS_SEM_USO))
     sistema = _com_comeco_da_conversa(sistema, entrada)
-    primeira = not any(m.get("autor") == "você" for m in entrada.historico)
+    # A equipe também conta (varredura de 07/12, lead 0b4c1e7b): a equipe atendia havia 1 h e a 1ª resposta da IA saiu
+    # com o vídeo de boas-vindas. Conversa já aberta por alguém do escritório não tem abertura de novo.
+    primeira = not any(m.get("autor") in ("você", "atendente") for m in entrada.historico)
     # Boas-vindas do papel: na primeira resposta da conversa e na primeira do papel que acabou de receber o lead
     # (marca gravada na troca). Sem a marca, as boas-vindas de Closer, Contratos e Assinatura nunca eram usadas.
     assumiu = str(entrada.fatos.get(MARCA_BOAS_VINDAS) or "") == etapa
@@ -3784,7 +3786,7 @@ def _beneficiario_proprio_pela_fala(entrada: Entrada, produto: Any, saida: Saida
 # disse o nome dela nem o do escritório. Vale para todos os produtos do catálogo.
 def _apresentacao_faltando(entrada: Entrada, textos: list[str], outro_produto: bool, etapa: str = "sdr",
                            sistema: str = "") -> str | None:
-    if outro_produto or etapa != "sdr" or any(m.get("autor") == "você" for m in entrada.historico):
+    if outro_produto or etapa != "sdr" or any(m.get("autor") in ("você", "atendente") for m in entrada.historico):
         return None
     nome = normalizar_texto(str(entrada.agente or ""))
     # Só cobra quando o roteiro do SDR tem a apresentação com o nome da atendente (todo produto do catálogo tem).
@@ -7274,13 +7276,20 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
             if any(m.get("tipo") == "texto" for m in limpas) and (sem_texto or _resposta_pede_algo(limpas)):
                 mensagens, origem = limpas, "outra_tentativa"
                 break
-        if origem == "reserva":
+        despedida = _se_despediu(list(entrada.novas)) or any(
+            _CONVITE.search(normalizar_texto(str(m.get("texto") or ""))) for m in mensagens)
+        if origem == "reserva" and despedida and not contrato:
+            # Varredura de 07/12 (Maria Elena, 21:53): "Obrigada por tudo" e a IA respondeu "Tem mais alguma coisa sobre
+            # o seu caso...?". Com despedida, o enchimento não sai (sem texto nenhum, o turno fica em silêncio).
+            origem = "sem_enchimento"
+        elif origem == "reserva":
             mensagens = mensagens + [{"tipo": "texto", "texto": _pergunta_de_reserva(entrada, saida, contrato,
                                                                                     bool(mensagens))}]
     saida.eventos.append(_evento("trava_esgotada_recortada", "info", "lawchat",
                                  "A trava barrou a resposta e a correção não resolveu; a parte barrada não foi enviada"
                                  + {"recorte": ".", "outra_tentativa": " (foi a outra tentativa, sem ela).",
-                                    "reserva": " (não sobrou texto: foi o texto de reserva)."}[origem],
+                                    "reserva": " (não sobrou texto: foi o texto de reserva).",
+                                    "sem_enchimento": " (o lead se despediu: sem texto de reserva)."}[origem],
                                  etapa=etapa, travas=sorted(codigos), tiradas=[t[:160] for t in tiradas][:4],
                                  origem=origem))
     return mensagens

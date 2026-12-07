@@ -381,10 +381,16 @@ def _validar_pela_regra(regra: tuple[str, ...] | str | None, valor: Any) -> Any 
         return texto[:300] or None
     if isinstance(regra, str) and regra.startswith("int:"):
         minimo, maximo = (int(x) for x in regra[4:].split("-"))
+        texto = str(valor if valor is not None else "").strip()
         try:
-            numero = int(str(valor).strip())
+            numero = int(texto)
         except ValueError:
-            return None
+            # Varredura de 07/12 (lead 6d65aaf2): a correção "e 8 pessoas" veio como texto e foi recusada; ficou 6. Um
+            # número só no valor ("8 pessoas", "8.0") vale; dois números ou nenhum, não.
+            numeros = re.findall(r"\d+", re.sub(r"^(\d+)\.0+$", r"\1", texto))
+            if len(numeros) != 1:
+                return None
+            numero = int(numeros[0])
         return numero if minimo <= numero <= maximo else None
     texto = str(valor or "").strip().lower()
     return texto if texto in regra else None
