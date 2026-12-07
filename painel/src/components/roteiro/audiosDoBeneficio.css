@@ -92,3 +92,25 @@
   .ab-abas .vp-em-uso { padding: 2px 7px; font-size: 10.5px; }
   .ab-item video { max-height: 200px; }
 }
+
+/* Ativação guiada: primeiro as duas caixas de escolha (IA ou minha voz); a escolhida abre a sua parte. */
+.ab-trocar { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 7px 12px; border: 1px solid var(--vp-borda, #E2E9E4);
+  border-radius: 10px; background: #fff; font: inherit; font-size: 13px; font-weight: 600; color: var(--vp-ink); cursor: pointer; }
+.ab-trocar span { font-weight: 500; color: var(--vp-ink-3, #69786F); }
+.ab-trocar:hover { border-color: var(--vp-verde); }
+.ab-escolha { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 6px 0 4px; }
+.ab-escolha-caixa { position: relative; display: grid; justify-items: start; align-content: start; gap: 8px; text-align: left; padding: 22px 20px 18px;
+  border: 1.5px solid var(--vp-borda, #E2E9E4); border-radius: 16px; background: #fff; font: inherit; color: var(--vp-ink); cursor: pointer;
+  transition: border-color .15s, box-shadow .15s, transform .15s; }
+.ab-escolha-caixa:hover:not(:disabled) { border-color: var(--vp-verde); box-shadow: 0 14px 30px -20px rgb(0 133 42 / .55); transform: translateY(-2px); }
+.ab-escolha-caixa:focus-visible { outline: 2px solid var(--vp-verde); outline-offset: 2px; }
+.ab-escolha-caixa:disabled { opacity: .5; cursor: not-allowed; }
+.ab-escolha-caixa.on { border-color: var(--vp-verde); background: linear-gradient(180deg, #F2FBF4, #fff 60%); }
+.ab-escolha-ico { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: #E6F5EB; color: var(--vp-verde-2, #00852A); }
+.ab-escolha-selo { position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
+  background: #F2F5F3; font-size: 11.5px; font-weight: 650; color: var(--vp-ink-3, #69786F); }
+.ab-escolha-caixa.on .ab-escolha-selo { background: var(--vp-verde, #00BC33); color: #fff; }
+.ab-escolha-caixa b { font-size: 16px; font-weight: 650; margin-top: 4px; }
+.ab-escolha-caixa small { font-size: 13px; line-height: 1.5; color: var(--vp-ink-3, #69786F); }
+.ab-escolha-ir { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; font-weight: 650; color: var(--vp-verde-2, #00852A); }
+@media (max-width: 640px) { .ab-escolha { grid-template-columns: 1fr; } }

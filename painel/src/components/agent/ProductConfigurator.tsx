@@ -300,6 +300,9 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
 
   const [step, setStep] = useState(1);
   const [name, setName] = useState(editData?.name ?? "");
+  // O bootstrap roda dentro de um fechamento antigo (retomada do guia): lê o nome de agora por aqui, não pelo estado.
+  const nameRef = useRef(name);
+  nameRef.current = name;
   const saveHandlerRef = useRef<(() => Promise<void> | void) | null>(null);
   // Captura leve (sem rede/toast) das edições do agente em foco — usado ao trocar
   // de seção/agente para não perder o que está sendo digitado.
@@ -973,15 +976,20 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           const pede = (nome: string) => new RegExp("\\{\\{\\s*" + nome.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\}\\}").test(textoTodo);
           for (const campo of dadosEsc.campos) {
             const valor = (dadosEsc.valores[campo.chave] ?? "").trim();
-            if (!valor) continue;
+            // Marcado "Não tenho" nos Dados do escritório: sai daqui também (Excluir), sem pedir para preencher.
+            if (!valor) {
+              if ((dadosEsc.nao_tem ?? []).includes(campo.chave)) for (const nome of campo.preenche) if (pede(nome)) excludeGlobalField(nome);
+              continue;
+            }
             for (const nome of campo.preenche) if (pede(nome)) applyGlobalField(nome, valor);
           }
         }
-        // Guia: o nome que a IA usa no atendimento ({{NOME AGENTE}}) já vem com o nome escolhido no passo 1 (dá para
-        // trocar no Preenchimento rápido).
-        if (guia && name.trim()) {
+        // O nome que a IA usa no atendimento ({{NOME AGENTE}}) já vem com o nome escolhido no passo 1 (dá para
+        // trocar no Preenchimento rápido). Na retomada o nome vem do rascunho.
+        const nomeAgente = (nameRef.current || (typeof r.name === "string" ? r.name : "")).trim();
+        if (nomeAgente) {
           const textoAg = JSON.stringify([pipelineAgentsRef.current, r, draft, defRegras, defDados, defHonorarios, defFaq, defObj]);
-          for (const nome of NOMES_DO_AGENTE) if (textoAg.includes(`{{${nome}}}`)) applyGlobalField(nome, name.trim());
+          for (const nome of NOMES_DO_AGENTE) if (textoAg.includes(`{{${nome}}}`)) applyGlobalField(nome, nomeAgente);
         }
       }
       return true;

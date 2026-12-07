@@ -75,7 +75,7 @@ export function CascaGuia({ cores, produto, passo, aoSair, rodape, largo, aoPass
 }) {
   const atual = Math.min(Math.max(passo, 1), 7);   // 7 = comemoração (tudo feito)
   return (
-    <div className="ag-guia" style={temaDoGuia(cores)}>
+    <div className="ag-guia ag-casca" style={temaDoGuia(cores)}>
       <div className="ag-topo">
         <div className="ag-topo-in">
           <button type="button" className="ag-sair" onClick={aoSair}><ArrowLeft size={14} />Sair</button>

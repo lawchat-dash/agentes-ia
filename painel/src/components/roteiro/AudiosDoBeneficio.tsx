@@ -7,7 +7,7 @@
 //     falta vai em texto; nenhum áudio da IA entra).
 // Servidor: GET /roteiro-gravacao/{id}/vozes e /roteiro-gravacao/{id}; POST .../vozes/{voz}/usar; PUT .../escolha.
 import { useEffect, useRef, useState } from "react";
-import { Check, Headphones, Info, Mic, RefreshCw, Sparkles, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Headphones, Info, Mic, RefreshCw, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, enviar } from "@/api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -95,6 +95,8 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
   const [erro, setErro] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);
   const [aba, setAba] = useState<AbaAudios>("pronta");
+  // Embutido (ativação guiada): primeiro a pessoa ESCOLHE o caminho em duas caixas; só depois abre a parte escolhida.
+  const [escolheu, setEscolheu] = useState(false);
   const [vozId, setVozId] = useState<string | null>(null);
   const [pular, setPular] = useState<string[]>([]);
   const [aceite, setAceite] = useState(false);
@@ -186,13 +188,19 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
   const gravadasMinhas = partes.filter((p) => p.gravacao && (p.gravacao.origem ?? "propria") === "propria").length;
 
   const textoTitulo = `Áudios do agente${titulo ? ` · ${titulo}` : ""}`;
-  const textoSub = "Escolha um caminho: os áudios prontos da IA ou a sua voz. Um ou outro, sem misturar.";
+  const textoSub = embutido && !escolheu ? "Escolha um caminho. Um ou outro, sem misturar: dá para trocar depois." : "Escolha um caminho: os áudios prontos da IA ou a sua voz. Um ou outro, sem misturar.";
   return (
       <>
         <div className="ab-topo">
           {embutido ? <h2 className="ab-tit">{textoTitulo}</h2> : <DialogTitle className="ab-tit">{textoTitulo}</DialogTitle>}
           {embutido ? <p className="ab-sub">{textoSub}</p> : <DialogDescription className="ab-sub">{textoSub}</DialogDescription>}
-          <div className="ab-abas" role="tablist" aria-label="Como o agente manda os áudios">
+          {embutido && escolheu && (
+            <button type="button" className="ab-trocar" onClick={() => setEscolheu(false)}>
+              <ArrowLeft size={14} />Trocar a escolha
+              <span>· {aba === "pronta" ? "Áudios prontos da IA" : "Gravar com a minha voz"}</span>
+            </button>
+          )}
+          {!embutido && <div className="ab-abas" role="tablist" aria-label="Como o agente manda os áudios">
             {([["pronta", Headphones, "Áudios prontos (IA)", "Prontos (IA)"], ["gravar", Mic, "Gravar com a minha voz", "Minha voz"]] as const).map(([id, Icone, rotulo, curto]) => (
               <button key={id} type="button" role="tab" aria-selected={aba === id} className={aba === id ? "on" : ""}
                 disabled={id === "pronta" && !temVozes} onClick={() => setAba(id)}>
@@ -200,12 +208,33 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
                 {hoje?.modo === id && <span className="vp-em-uso"><Check size={11} strokeWidth={3} />Em uso</span>}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
 
         <div className="ab-corpo" ref={corpo}>
           {erro ? <p className="ab-vazio">{erro}</p>
             : !roteiro ? <p className="ab-vazio">Abrindo os áudios…</p>
+            : embutido && !escolheu ? (
+              <div className="ab-escolha" role="radiogroup" aria-label="Como o agente manda os áudios">
+                {([
+                  ["pronta", Headphones, "Áudios prontos da IA", "Já vêm gravados por uma voz profissional. Você só ouve, escolhe a voz e usa.", "Mais rápido"],
+                  ["gravar", Mic, "Gravar com a minha voz", "Você grava cada parte do roteiro com a voz da equipe, pelo computador ou pelo celular.", "Mais pessoal"],
+                ] as const).map(([id, Icone, rotulo, texto, selo]) => {
+                  const bloqueado = id === "pronta" && !temVozes;
+                  return (
+                    <button key={id} type="button" role="radio" aria-checked={hoje?.modo === id} disabled={bloqueado}
+                      className={`ab-escolha-caixa ${hoje?.modo === id ? "on" : ""}`}
+                      onClick={() => { setAba(id); setEscolheu(true); }}>
+                      <span className="ab-escolha-ico"><Icone size={22} /></span>
+                      <span className="ab-escolha-selo">{hoje?.modo === id ? <><Check size={11} strokeWidth={3} />Em uso</> : selo}</span>
+                      <b>{rotulo}</b>
+                      <small>{bloqueado ? "Este benefício ainda não tem áudios prontos." : texto}</small>
+                      <span className="ab-escolha-ir">{id === "pronta" ? "Ouvir e escolher" : "Ir para o roteiro"}<ArrowRight size={14} /></span>
+                    </button>
+                  );
+                })}
+              </div>
+            )
             : aba === "pronta" ? (
               !temVozes ? <p className="ab-vazio">Este benefício ainda não tem áudios prontos. Grave com a sua voz.</p> : <>
                 {(vozes?.vozes.length ?? 0) > 1 && (
@@ -238,7 +267,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
             )}
         </div>
 
-        <div className="ab-rodape">
+        {!(embutido && !escolheu) && <div className="ab-rodape">
           {aba === "pronta" && voz && roteiro ? <>
             {precisaAceite && (
               <label className={`ab-aceite ${aceite ? "on" : ""}`}>
@@ -264,7 +293,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
                     <Mic size={15} />{enviando ? "Guardando…" : "Usar a minha voz"}</button>}
             </div>
           ) : embutido ? null : <div className="ab-botoes"><button type="button" className="rg-btn" onClick={aoFechar}>Fechar</button></div>}
-        </div>
+        </div>}
       </>
   );
 }
