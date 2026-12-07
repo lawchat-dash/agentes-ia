@@ -345,6 +345,15 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
               <span className="lc-crumb-atual">{titulo}</span>
             </nav>
             <div className="lc-sp" />
+            {/* Equipe LawChat dentro da conta de um cliente (impersonate): pílula amarela forte, sempre à vista. */}
+            {impersonando && (
+              <button type="button" className="lc-impersonando" title="Você está usando a conta deste cliente. Clique para voltar à LawChat."
+                onClick={() => { trocarVisao("lawchat"); navegarConta("/admin/escritorios", { replace: true }); }}>
+                <span className="lc-imp-ponto" aria-hidden />
+                <span className="lc-imp-txt">Na conta de <b>{nomeEscritorio}</b></span>
+                <span className="lc-imp-sair">Sair</span>
+              </button>
+            )}
             {escritorio && podeGerir && !modoAdmin && <SaldoTopo escritorio={escritorio} />}
             {acoesTopo}
           </header>

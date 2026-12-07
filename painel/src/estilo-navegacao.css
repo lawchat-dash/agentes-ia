@@ -600,3 +600,14 @@ button.lc-faixa-voltar { border: 0; cursor: pointer; font-family: inherit; }
 .busca-lista-animada .animated-list__lead svg { width: 17px; height: 17px; }
 .busca-lista-animada .animated-list__title { font-weight: 500; font-size: 14px; }
 .busca-lista-animada .animated-list__meta { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; }
+
+/* Impersonate: a equipe LawChat dentro da conta de um cliente. Amarelo forte para nunca esquecer onde está. */
+.lc-impersonando { display: inline-flex; align-items: center; gap: 8px; height: 32px; max-width: 340px; padding: 0 4px 0 12px; margin-right: 8px;
+  border: 1.5px solid #CA8A04; border-radius: 999px; background: #FACC15; color: #422006; font: inherit; font-size: 12.5px; cursor: pointer;
+  box-shadow: 0 0 0 3px rgb(250 204 21 / .28), 0 6px 14px -8px rgb(161 98 7 / .7); flex-shrink: 1; min-width: 0; }
+.lc-impersonando:hover { background: #FDE047; }
+.lc-imp-ponto { width: 8px; height: 8px; border-radius: 50%; background: #B91C1C; flex: none; animation: lc-imp-pisca 1.4s ease-in-out infinite; }
+@keyframes lc-imp-pisca { 50% { opacity: .35; } }
+.lc-imp-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-imp-txt b { font-weight: 800; }
+.lc-imp-sair { flex: none; padding: 3px 10px; border-radius: 999px; background: #422006; color: #FACC15; font-weight: 700; font-size: 11.5px; }
