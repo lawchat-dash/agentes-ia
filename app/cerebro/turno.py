@@ -1004,6 +1004,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("renda_de_quem_nao_e_do_grupo", renda_fora))
         if renda_demais := _renda_perguntada_demais(entrada, produto, textos_ditos):
             guardas.append(_Guarda("renda_perguntada_demais", renda_demais))
+        if not destino and (fora_de_ordem := _grupo_antes_da_hora(entrada, produto, saida.fatos_depois, textos_ditos)):
+            guardas.append(_Guarda("grupo_antes_da_hora", fora_de_ordem))
         if sem_honorarios := _closer_sem_honorarios(entrada, produto, etapa, destino, mensagens, permitidas):
             guardas.append(_Guarda("honorarios_antes_de_contratos", sem_honorarios))   # na insistência, fica no Closer
         # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
@@ -3820,6 +3822,30 @@ def _renda_perguntada_demais(entrada: Entrada, produto: Any, textos: list[str]) 
         return None
     return ("A renda já foi perguntada várias vezes e o lead já respondeu: não pergunte de novo nem peça valor exato. "
             "Siga com a renda \"a confirmar\" (a equipe confere depois) e faça a próxima pergunta do roteiro (o advogado).")
+
+
+# Lead real (07/12, ansiedade, Elson): a IA foi direto da condição para "Quantas pessoas moram na mesma casa?" sem
+# perguntar a idade nem se já recebe algum benefício (o roteiro pergunta antes). Antes do grupo familiar, os dois vêm.
+_IDADE_PERGUNTADA = re.compile(r"\b(?:idade|quantos anos|data de nascimento|nasceu)\b")
+_BENEFICIO_PERGUNTADO = re.compile(r"\b(?:recebe algum beneficio|ja recebe|beneficio do inss|bpc ou pensao|aposentadoria ou pensao)\b")
+
+
+def _grupo_antes_da_hora(entrada: Entrada, produto: Any, fatos: dict[str, Any], textos: list[str]) -> str | None:
+    if not _e_bpc(_familia(produto)) or _familia(produto) == "reativacao_bpc":
+        return None
+    if not any(_PERGUNTA_DO_GRUPO.search(normalizar_texto(t)) for t in textos):
+        return None
+    perguntas_da_ia = normalizar_texto(" ".join(str(m.get("texto") or "") for m in entrada.historico or []
+                                                if m.get("autor") == "você"))
+    falta = []
+    if fatos.get("beneficiario_idade") in (None, "") and not _IDADE_PERGUNTADA.search(perguntas_da_ia):
+        falta.append("a idade de quem vai receber")
+    if fatos.get("recebe_beneficio") in (None, "") and not _BENEFICIO_PERGUNTADO.search(perguntas_da_ia):
+        falta.append("se quem vai receber já recebe algum benefício do INSS")
+    if not falta:
+        return None
+    return ("Antes de perguntar quem mora na casa, o roteiro pergunta " + " e ".join(falta) + ". Tire a pergunta do grupo "
+            "familiar (e o áudio dele) e faça agora só a primeira que falta, uma pergunta só.")
 
 
 _DIZ_CRIANCA = re.compile(r"\bcrianc\w*\b")

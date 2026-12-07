@@ -257,3 +257,37 @@ def test_quarta_pergunta_de_renda_e_barrada():
 def test_segunda_pergunta_de_renda_ainda_pode():
     dados = _entrada(["Somente eu."], historico=_HIST_RENDA[:1])
     assert not turno._renda_perguntada_demais(dados, BPC, ["E quanto você recebe por mês, mais ou menos?"])
+
+
+# ------------------------------------------- lote 5: "sou da paraiba" não é renda; grupo familiar antes da hora
+
+
+def test_local_nao_vira_renda():
+    assert BPC.validar_valor("renda_casa", "sou da paraiba") is None
+    assert BPC.validar_valor("renda_casa", "mas sou da Paraíba") is None
+    assert BPC.validar_valor("renda_casa", "1200") == "1200"
+    assert BPC.validar_valor("renda_casa", "Somente eu") == "Somente eu"
+    assert BPC.validar_valor("renda_casa", "um salário mínimo") == "um salário mínimo"
+    assert BPC.validar_valor("renda_casa", "ninguém trabalha") == "ninguém trabalha"
+
+
+_HIST_ANSIEDADE = [
+    {"autor": "você", "texto": "Olá! Sou a Emma, do Escritório Teste. O benefício seria para o seu filho(a), para você ou "
+                               "para outra pessoa da família?"},
+    {"autor": "lead", "texto": "para mim tenho ansiedade e tomo três medicamentos"},
+    {"autor": "você", "texto": "Pessoas com ansiedade podem ter direito ao BPC. Como a ansiedade impacta sua rotina hoje?"},
+]
+
+
+def test_grupo_familiar_antes_da_idade_e_do_beneficio_e_barrado():
+    dados = _entrada(["em tudo tomo remédio de ansiedade e depressão"], historico=_HIST_ANSIEDADE)
+    fatos = {"beneficiario_relacao": "proprio", "condicao_saude": "ansiedade e depressão"}
+    aviso = turno._grupo_antes_da_hora(dados, BPC, fatos, ["Quantas pessoas moram na mesma casa que você, contando com você?"])
+    assert aviso and "idade" in aviso and "benefício" in aviso
+
+
+def test_grupo_familiar_com_idade_e_beneficio_respondidos_pode():
+    dados = _entrada(["Não"], historico=_HIST_ANSIEDADE)
+    fatos = {"beneficiario_idade": 40, "recebe_beneficio": "nenhum"}
+    assert not turno._grupo_antes_da_hora(dados, BPC, fatos, ["Quantas pessoas moram na mesma casa que você?"])
+    assert not turno._grupo_antes_da_hora(dados, BPC, {}, ["Você já tem algum laudo?"])

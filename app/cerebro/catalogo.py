@@ -216,6 +216,18 @@ GLOSSARIO_BPC = (
     "palavras do lead.")
 
 
+# renda_casa só quando a fala é de dinheiro ou de quem ganha (07/12: "mas sou da paraiba" virou renda_casa e a IA
+# pulou para a frente achando que a renda já tinha sido dita).
+_FALA_DE_RENDA = re.compile(
+    r"\d|\b(?:salario|salarios|ganh\w*|receb\w*|renda|reais|real|mil|cem|duzentos|trezentos|quatrocentos|quinhentos|"
+    r"seiscentos|setecentos|oitocentos|novecentos|trabalh\w*|aposentad\w*|pens\w*|bolsa|auxilio|beneficio|bpc|loas|bico|"
+    r"faxina|diaria\w*|autonom\w*|mei|ninguem|nenhum\w*|nada|zero|so eu|somente|apenas|desempregad\w*|seguro)\b")
+
+
+def _sem_acento_minusculo(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
+
+
 # Fatos do Salário-Maternidade (família salario_maternidade). "mes_ano" = "MM/AAAA" (só mês e ano, nunca o dia).
 # seguro_desemprego e tem_advogado_no_caso já existem no Auxílio-Acidente: aqui valem com os valores desta família
 # (o seguro aceita nao_sabe e conta também o registro no SINE).
@@ -847,6 +859,8 @@ class ProdutoCatalogo:
             return _validar_pela_regra(FATOS_MATERNIDADE[chave], valor)
         if chave in FATOS_REATIVACAO and self.familia == "reativacao_bpc" and chave in self.fatos_de_qualificacao:
             return _validar_pela_regra(FATOS_REATIVACAO[chave], valor)
+        if chave == "renda_casa" and not _FALA_DE_RENDA.search(_sem_acento_minusculo(str(valor or ""))):
+            return None      # 07/12 (lead real): "mas sou da paraiba" virou renda_casa; renda fala de dinheiro ou de quem ganha
         if chave in FATOS_BPC and chave not in aa.FATOS and chave in self.fatos_de_qualificacao:
             return _validar_pela_regra(FATOS_BPC[chave], valor)
         if chave in self.fatos_do_periodo or chave in self.fatos_de_qualificacao:
