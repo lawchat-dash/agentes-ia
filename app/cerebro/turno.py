@@ -454,6 +454,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.fatos_depois[fato.chave] = fato.valor
     if catalogo and getattr(produto, "contrato", False) and not any(f.get("chave") == "cep" for f in saida.fatos_novos):
         _cep_pelo_texto(entrada, saida)
+    if catalogo and getattr(produto, "contrato", False):
+        _telefone_sem_pedido(entrada, saida)
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
     _nome_so_do_audio(entrada, saida)
@@ -3604,8 +3606,11 @@ def _cpf_da_fala(entrada: Entrada, saida: Saida) -> None:
 # em três, para quem não sabe ler). Nada de número por extenso, CEP ou número da casa.
 _GRUPO_DE_DIGITOS = re.compile(r"\d(?:[\d\s.,\-]*\d)?")
 DIGITOS_DE_TENTATIVA_DE_CPF = 9           # menos que isso é outro número (idade, CEP), não um CPF com dígito faltando
-LINHA_CPF_NAO_CONFERIU = ("(sistema) O CPF não conferiu. Peça com gentileza para mandar digitado, só os números (\"Às "
-                          "vezes os números chegam trocados aqui. Consegue me mandar o CPF digitado, só os números?\"). "
+# 07/12: "às vezes os números chegam trocados aqui" soava como defeito do sistema e culpa jogada no WhatsApp; o lead
+# que digitou o CPF errado entende melhor um "não passou, confere os números".
+LINHA_CPF_NAO_CONFERIU = ("(sistema) O CPF não conferiu. Peça com gentileza para conferir e mandar de novo, só os números "
+                          "(\"Esse CPF não passou aqui. Pode conferir os números e me mandar de novo, por favor?\"). "
+                          "Não diga que os números chegaram trocados nem culpe o sistema. "
                           "Se o lead tiver dito que não sabe ler, peça para falar de novo bem devagar, de três em três "
                           "números.")
 LINHA_CPF_NAO_CONFERIU_SEM_LEITURA = ("(sistema) O CPF não conferiu. O lead disse que não sabe ler: peça com gentileza "
@@ -4843,6 +4848,32 @@ def _cep_pelo_texto(entrada: Entrada, saida: Saida) -> None:
             saida.fatos_novos.append({"chave": "cep", "valor": valor, "trecho": texto, "fonte": "sistema"})
             saida.fatos_depois["cep"] = valor
             return
+
+
+_FALA_DE_TELEFONE = re.compile(r"\b(?:telefone|tel|fone|celular|cel|whats\w*|zap|contato|recado|ddd)\b")
+
+
+def _telefone_sem_pedido(entrada: Entrada, saida: Saida) -> None:
+    """Telefone do contrato que o extrator tirou de um número que não era telefone (07/12: a IA pediu o CPF, o lead mandou
+    11 dígitos que não conferiam como CPF e o número foi para o contrato como "telefone/WhatsApp"). Só vale quando a
+    última resposta da IA pediu o telefone ou o lead falou de telefone na mensagem; senão o fato sai (sem telefone, o
+    contrato usa o número da conversa)."""
+    from app.cerebro.extrator import normalizar
+
+    novos = [f for f in saida.fatos_novos if f.get("chave") == "telefone_contrato" and f.get("fonte") != "sistema"]
+    if not novos:
+        return
+    if _FALA_DE_TELEFONE.search(normalizar(" ".join(_ultima_resposta_da_ia(entrada.historico)))):
+        return
+    if _FALA_DE_TELEFONE.search(normalizar(_do_proprio_lead(entrada.novas))):
+        return
+    for fato in novos:
+        saida.fatos_novos.remove(fato)
+        saida.fatos_depois.pop("telefone_contrato", None)
+    if entrada.fatos.get("telefone_contrato"):
+        saida.fatos_depois["telefone_contrato"] = entrada.fatos["telefone_contrato"]
+    saida.eventos.append(_evento("telefone_sem_pedido", "info", "lawchat",
+                                 "Telefone do contrato ignorado: a IA não pediu telefone e o lead não falou de telefone."))
 
 
 def _conferir_cpfs(entrada: Entrada, saida: Saida) -> list[str]:

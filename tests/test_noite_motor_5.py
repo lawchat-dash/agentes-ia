@@ -471,3 +471,36 @@ def test_numero_do_rg_nao_vira_cep():
 def test_claro_fico_no_aguardo_passa_como_convite():
     assert not turno._sem_pergunta_no_fim([{"tipo": "texto", "texto": "Claro, fico no aguardo 😊"}], "contratos", "", "",
                                           {}, ["só um momento"])
+
+
+def _saida_com_telefone(valor):
+    saida = turno.Saida()
+    saida.fatos_novos.append({"chave": "telefone_contrato", "valor": valor, "trecho": valor, "fonte": "extrator"})
+    saida.fatos_depois["telefone_contrato"] = valor
+    return saida
+
+
+def test_cpf_que_nao_conferiu_nao_vira_telefone_do_contrato():
+    """07/12: a IA pediu o CPF, o lead mandou 11 dígitos que não conferiam e o número foi para o contrato como telefone."""
+    dados = entrada(["15625848955"], etapa="contratos",
+                    historico=[{"autor": "você", "texto": "Ótimo, Ana. Agora, por favor, me informe seu CPF para continuarmos."}])
+    saida = _saida_com_telefone("15625848955")
+    turno._telefone_sem_pedido(dados, saida)
+    assert not saida.fatos_novos and "telefone_contrato" not in saida.fatos_depois
+
+
+def test_telefone_pedido_ou_dito_continua():
+    pedido = entrada(["31988887777"], etapa="contratos",
+                     historico=[{"autor": "você", "texto": "Qual o seu telefone com DDD?"}])
+    saida = _saida_com_telefone("31988887777")
+    turno._telefone_sem_pedido(pedido, saida)
+    assert saida.fatos_depois["telefone_contrato"] == "31988887777"
+    dito = entrada(["meu whats é 31988887777"], etapa="contratos",
+                   historico=[{"autor": "você", "texto": "Qual o seu e-mail?"}])
+    saida = _saida_com_telefone("31988887777")
+    turno._telefone_sem_pedido(dito, saida)
+    assert saida.fatos_depois["telefone_contrato"] == "31988887777"
+
+
+def test_fala_do_cpf_que_nao_conferiu_nao_culpa_o_sistema():
+    assert "chegam trocados" not in turno.LINHA_CPF_NAO_CONFERIU
