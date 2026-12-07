@@ -136,3 +136,31 @@ def test_responsavel_pai_ou_mae_continua_sendo_quem_assina():
     historico = [{"autor": "você", "texto": "Qual o nome completo do responsável (pai ou mãe) que vai assinar?"}]
     assert _rodar_historico(historico, [("nome_menor", "Carla Exemplo Moura")], {"nome_menor": "Pedro Teste Ribeiro"}) \
         == {"nome_completo": "Carla Exemplo Moura"}
+
+
+def test_cpf_do_menor_do_extrator_nao_vai_para_quem_assina_so_pelo_nome():
+    """07/12: o nome da criança estava em nome_completo (a IA pediu os dados dela primeiro) e "qual é o CPF do Heitor?"
+    tirava o cpf_menor certo do extrator e o gravava como o CPF de quem assina."""
+    assert _rodar("Agora, qual é o CPF do Heitor? Se ele não tiver, não tem problema.", [("cpf_menor", "17459874442")],
+                  {"nome_completo": "Heitor de Itaca da Silva"}) == {"cpf_menor": "17459874442"}
+
+
+def _entrada_da_correcao(novas):
+    return turno.Entrada(escritorio="e", agente="a", etapa="contratos", novas=novas, historico=[
+        {"autor": "lead", "texto": "Sim"},
+        {"autor": "você", "texto": "Perfeito, Aquiles! Estamos gerando o seu contrato."},
+        {"autor": "automacao", "texto": "Para finalizar seu contrato, preciso confirmar algumas informações: o número "
+                                       "da sua casa e o CPF do(a) menor. Pode me enviar novamente, por favor?"}])
+
+
+def test_resposta_ao_pedido_de_correcao_grava_cpf_do_menor_e_numero():
+    """07/12: "Numero 12 e 17459874442" depois do pedido do sistema: o CPF da criança ia por cima do CPF de quem
+    assina e o número da casa não era gravado; o contrato pedia os dois de novo, sem fim."""
+    entrada = _entrada_da_correcao(["Numero 12 e 17459874442"])
+    saida = turno.Saida()
+    saida.fatos_depois.update({"cpf": "019.504.821-03", "nome_menor": "Heitor de Itaca da Silva"})
+    turno._cpf_da_fala(entrada, saida)
+    turno._numero_da_casa_pela_resposta(entrada, saida)
+    assert saida.fatos_depois["cpf"] == "019.504.821-03"
+    assert saida.fatos_depois["cpf_menor"] == "174.598.744-42"
+    assert saida.fatos_depois["numero_casa"] == "12"

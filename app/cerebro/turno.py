@@ -454,8 +454,10 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.fatos_depois[fato.chave] = fato.valor
     if catalogo and getattr(produto, "contrato", False) and not any(f.get("chave") == "cep" for f in saida.fatos_novos):
         _cep_pelo_texto(entrada, saida)
-    if catalogo and getattr(produto, "contrato", False):
+    if getattr(produto, "contrato", False):
+        # Qualquer produto com contrato (pedido do dono, 07/12): não dependem do produto, só da pergunta e da resposta.
         _telefone_sem_pedido(entrada, saida)
+        _numero_da_casa_pela_resposta(entrada, saida)
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
     _nome_so_do_audio(entrada, saida)
@@ -962,8 +964,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    f"O lead mostrou emoção (\"{emocao}\") e a resposta passou direto para o roteiro. Comece com "
                                    "1 frase calorosa sobre isso, com as palavras dele (ex.: \"Que alegria! …\", \"Entendo o "
                                    "seu medo…\"), e depois siga com a mesma resposta."))
-        if ja_informados := _pergunta_de_dado_informado([m["texto"] for m in mensagens if m["tipo"] == "texto"],
-                                                        saida.fatos_depois, entrada.novas):
+        ja_informados = _pergunta_de_dado_informado([m["texto"] for m in mensagens if m["tipo"] == "texto"],
+                                                    saida.fatos_depois, entrada.novas)
+        if _pergunta_de_quem_e_a_renda([m["texto"] for m in mensagens if m["tipo"] == "texto"], entrada, saida):
+            ja_informados.append("que só ele(a) tem renda na casa")
+        if ja_informados:
             guardas.append(_Guarda("pergunta_de_dado_informado",
                                    "O lead já informou " + ", ".join(ja_informados) + " (veja DADOS JÁ INFORMADOS): não "
                                    "pergunte de novo. Reconheça em poucas palavras e faça a próxima pergunta do roteiro."))
@@ -3587,17 +3592,40 @@ def _cpf_da_fala(entrada: Entrada, saida: Saida) -> None:
         achados = _cpf_ditado(entrada, saida)
     if len(achados) != 1 or any(f.get("chave") in ("cpf", "cpf_menor") for f in saida.fatos_novos):
         return
-    if _SOBRE_A_CRIANCA.search(" ".join(_ultima_resposta_da_ia(entrada.historico))):
-        return                          # pediram o CPF da criança: quem decide de quem é o dado é a realocação do contrato
     c = achados.pop()
     valor = f"{c[:3]}.{c[3:6]}.{c[6:9]}-{c[9:]}"
-    if re.sub(r"\D", "", str(saida.fatos_depois.get("cpf") or "")) in (c, ""):
-        if saida.fatos_depois.get("cpf"):
-            return
-    elif re.sub(r"\D", "", str(saida.fatos_depois.get("cpf_menor") or "")) == c:
+    # O pedido pode vir da IA ou do sistema ("Para finalizar seu contrato, preciso confirmar... o CPF do(a) menor"),
+    # que não é "você" no histórico. 07/12: o CPF da criança mandado depois desse pedido foi gravado por cima do CPF de
+    # quem assina e o contrato pediu o CPF do(a) menor de novo, sem fim.
+    pedido = " ".join(_ultimo_bloco_sem_o_lead(entrada.historico))
+    cpf_atual = re.sub(r"\D", "", str(saida.fatos_depois.get("cpf") or ""))
+    cpf_menor = re.sub(r"\D", "", str(saida.fatos_depois.get("cpf_menor") or ""))
+    if c in (cpf_atual, cpf_menor):
+        return                          # já gravado (de quem for)
+    if _SOBRE_A_CRIANCA.search(pedido) or _cita_o_nome_da_crianca(pedido, saida.fatos_depois):
+        if saida.fatos_depois.get("nome_menor") or "menor" in pedido.lower():
+            saida.fatos_novos.append({"chave": "cpf_menor", "valor": valor, "trecho": valor, "fonte": "extrator"})
+            saida.fatos_depois["cpf_menor"] = valor
         return
+    if cpf_atual and not re.search(r"\bcpf\b", normalizar_texto(pedido)):
+        return                          # já tem o CPF de quem assina e ninguém pediu outro: não troca por um número solto
     saida.fatos_novos.append({"chave": "cpf", "valor": valor, "trecho": valor, "fonte": "extrator"})
     saida.fatos_depois["cpf"] = valor
+
+
+def _ultimo_bloco_sem_o_lead(historico: list[dict[str, Any]]) -> list[str]:
+    """As mensagens depois da última fala do lead (da IA, da automação ou da equipe): o pedido a que ele responde."""
+    bloco: list[str] = []
+    for mensagem in reversed(historico or []):
+        if mensagem.get("autor") == "lead":
+            break
+        bloco.insert(0, str(mensagem.get("texto") or ""))
+    return bloco
+
+
+def _cita_o_nome_da_crianca(texto: str, fatos: dict[str, Any]) -> bool:
+    primeiro = (str(fatos.get("nome_menor") or "").split() or [""])[0]
+    return len(primeiro) >= 3 and bool(re.search(rf"\b{re.escape(primeiro)}\b", texto or "", re.I))
 
 
 # Maternidade A14 (conversas reais): o CPF ditado por áudio chega em grupos ("é 162, 951, 857, 38") e a transcrição pode
@@ -4255,6 +4283,29 @@ def _pergunta_de_dado_informado(textos: list[str], fatos: dict[str, Any], novas:
 
 _PERGUNTA = re.compile(r"[^?.!\n]*\?")
 
+# Teste do dono (07/12, BPC Autismo): "Somente eu, 1621" e a IA perguntou "é só seu ou tem mais alguém com renda?",
+# ouviu "somente eu" de novo e ainda confirmou "é só sua, certo?". Quem tem renda não vira fato: a trava olha a fala.
+_SO_EU_TENHO_RENDA = re.compile(r"\b(?:somente|so|apenas|soh) (?:eu|a minha|minha|o meu|meu)\b|\bninguem mais\b"
+                                r"|\bmais ninguem\b|\bso eu (?:trabalho|tenho renda|recebo)\b")
+_PERGUNTA_DE_QUEM_TEM_RENDA = re.compile(
+    r"\b(?:e|eh) (?:so|somente|apenas) (?:seu|sua|de voce)\b|\bmais alguem (?:com|que tem|tem|que trabalha|trabalha|"
+    r"recebe)\b|\balguem mais (?:com|tem|trabalha|recebe)\b|\b(?:so|somente|apenas) (?:voce|sua renda|a sua)\b")
+
+
+def _pergunta_de_quem_e_a_renda(textos: list[str], entrada: Entrada, saida: Saida) -> bool:
+    """A resposta pergunta (ou confirma com "certo?") se a renda é só do lead, depois de ele já ter dito que é só dele."""
+    from app.cerebro.extrator import normalizar
+
+    if not (saida.fatos_depois.get("renda_casa") or saida.fatos_depois.get("renda_total_reais") not in (None, "")):
+        return False
+    if _PEDE_ESCLARECIMENTO.search(normalizar(" ".join(entrada.novas))):
+        return False
+    falas_do_lead = list(entrada.novas) + [str(m.get("texto") or "") for m in (entrada.historico or [])[-6:]
+                                           if m.get("autor") == "lead"]
+    if not any(_SO_EU_TENHO_RENDA.search(normalizar(f)) for f in falas_do_lead):
+        return False
+    return any(_PERGUNTA_DE_QUEM_TEM_RENDA.search(normalizar(q)) for t in textos for q in _PERGUNTA.findall(t or ""))
+
 
 def _perguntas_respondidas(historico: list[dict[str, str]], novas: list[str]) -> list[str]:
     """Perguntas (normalizadas) que a IA já fez e que o lead respondeu depois (alguma mensagem dele veio em seguida,
@@ -4848,6 +4899,35 @@ def _cep_pelo_texto(entrada: Entrada, saida: Saida) -> None:
             saida.fatos_novos.append({"chave": "cep", "valor": valor, "trecho": texto, "fonte": "sistema"})
             saida.fatos_depois["cep"] = valor
             return
+
+
+# Teste do dono (07/12): "Qual o número da casa?" + "12", duas vezes, e o extrator não gravou nada; a IA perguntou de
+# novo e depois pediu para confirmar. Resposta que é só o número (com letra ou "s/n") à pergunta do número vira o fato.
+_PEDE_NUMERO_DA_CASA = re.compile(r"\bnumero (?:da|de) (?:sua )?(?:casa|residencia|endereco)\b|\bqual (?:e )?o numero\b")
+_SO_NUMERO_DA_CASA = re.compile(r"^\s*(?:n[º°o.]?\s*)?(\d{1,5}\s?[a-zA-Z]?|s\s*/?\s*n|sem numero)\s*[.!]?\s*$", re.I)
+_NUMERO_COM_ROTULO = re.compile(r"\bn[uú]mero(?: da casa| da resid[eê]ncia)?\s*(?:[:é=-]|[eé] o)?\s*(\d{1,5}[a-zA-Z]?)(?!\d)", re.I)
+
+
+def _numero_da_casa_pela_resposta(entrada: Entrada, saida: Saida) -> None:
+    from app.cerebro.extrator import normalizar
+
+    if any(f.get("chave") == "numero_casa" for f in saida.fatos_novos):
+        return
+    # O pedido pode ser da IA ou do sistema ("preciso confirmar... o número da sua casa", 07/12).
+    if not _PEDE_NUMERO_DA_CASA.search(normalizar(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+        return
+    for texto in entrada.novas:
+        # Só o número ("12") ou o número com rótulo no meio da frase ("Numero 12 e 17459874442").
+        achado = _SO_NUMERO_DA_CASA.match(texto or "") or _NUMERO_COM_ROTULO.search(texto or "")
+        if not achado:
+            continue
+        valor = achado.group(1).strip()
+        valor = "S/N" if not re.search(r"\d", valor) else valor.upper().replace(" ", "")
+        if re.sub(r"\D", "", valor) and re.sub(r"\D", "", valor) == re.sub(r"\D", "", str(saida.fatos_depois.get("cep") or "")):
+            return
+        saida.fatos_novos.append({"chave": "numero_casa", "valor": valor, "trecho": texto.strip(), "fonte": "extrator"})
+        saida.fatos_depois["numero_casa"] = valor
+        return
 
 
 _FALA_DE_TELEFONE = re.compile(r"\b(?:telefone|tel|fone|celular|cel|whats\w*|zap|contato|recado|ddd)\b")
@@ -6181,6 +6261,7 @@ def _dados_da_crianca_pela_pergunta(entrada: Entrada, produto: Any, extracao: An
         return
     pergunta = _ultima_pergunta_da_ia(entrada)
     trecho_da_pergunta = _trecho_do_pedido(pergunta)
+    so_pelo_nome = False
     pedido_de_correcao = "preciso confirmar uma informação" in pergunta.lower()
     _resposta_do_pedido_de_correcao(entrada, extracao, pergunta)
     # "do responsável que vai assinar" ganha de "do Pedro"/"dele" na mesma pergunta: é sobre quem assina.
@@ -6192,6 +6273,8 @@ def _dados_da_crianca_pela_pergunta(entrada: Entrada, produto: Any, extracao: An
         # Joana" é de quem assina.
         dono = _dono_pelo_nome(trecho_da_pergunta, entrada.fatos)
         sobre_crianca, sobre_quem_assina = dono == "crianca", dono == "assina"
+        # Sem nome_menor gravado, o nome em nome_completo pode ser o da criança (a IA pediu os dados dela primeiro).
+        so_pelo_nome = bool(dono) and not entrada.fatos.get("nome_menor")
     if not sobre_quem_assina and not sobre_crianca and not _SOBRE_QUEM_FALA.search(trecho_da_pergunta):
         # "Me passa o nome completo dessa pessoa": quem é "essa pessoa" está no resto da resposta (B0607 r17 e r29: "o
         # contrato fica no nome de quem vai receber o benefício" / "os dados de quem vai assinar como responsável").
@@ -6221,7 +6304,10 @@ def _dados_da_crianca_pela_pergunta(entrada: Entrada, produto: Any, extracao: An
                 destino = "descartar"
         elif sobre_crianca and fato.chave in _TROCA_PARA_O_MENOR:
             destino = _TROCA_PARA_O_MENOR[fato.chave]
-        elif sobre_quem_fala and fato.chave in _TROCA_PARA_QUEM_ASSINA:
+        elif sobre_quem_fala and fato.chave in _TROCA_PARA_QUEM_ASSINA and not so_pelo_nome:
+            # 07/12: "qual é o CPF do Heitor?" com o nome da criança ainda gravado como o de quem assina (a IA pediu os
+            # dados dela primeiro): o nome apontava para quem assina e o cpf_menor certo do extrator virou o cpf. Só pelo
+            # nome não se tira um dado do campo da criança.
             destino = _TROCA_PARA_QUEM_ASSINA[fato.chave]
         elif (sobre_quem_assina and fato.chave == "nome_menor"
               and str(fato.valor or "").strip().lower() != nome_menor):
@@ -6338,8 +6424,9 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
             return True
         if "pergunta_pela_terceira_vez" in codigos and _pergunta_pela_terceira_vez(entrada, [frase]):
             return True
-        if "pergunta_de_dado_informado" in codigos and _pergunta_de_dado_informado([frase], saida.fatos_depois,
-                                                                                   entrada.novas):
+        if "pergunta_de_dado_informado" in codigos and (
+                _pergunta_de_dado_informado([frase], saida.fatos_depois, entrada.novas)
+                or _pergunta_de_quem_e_a_renda([frase], entrada, saida)):
             return True
     if "recebeu_sem_arquivo" in codigos and _recebeu_sem_arquivo(entrada, [frase]):
         return True

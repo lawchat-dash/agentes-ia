@@ -504,3 +504,40 @@ def test_telefone_pedido_ou_dito_continua():
 
 def test_fala_do_cpf_que_nao_conferiu_nao_culpa_o_sistema():
     assert "chegam trocados" not in turno.LINHA_CPF_NAO_CONFERIU
+
+
+def test_renda_que_o_lead_disse_ser_so_dele_nao_e_perguntada_de_novo():
+    """07/12 (BPC Autismo): "Somente eu, 1621" e a IA perguntou duas vezes se a renda era só dela."""
+    dados = entrada(["somente eu"], historico=[
+        {"autor": "você", "texto": "E dessas pessoas, quem trabalha ou recebe algum dinheiro por mês, mais ou menos?"},
+        {"autor": "lead", "texto": "Somente eu, 1621"},
+        {"autor": "você", "texto": "E esse valor de R$ 1.621 é só seu ou tem mais alguém com renda na casa?"}])
+    saida = turno.Saida()
+    saida.fatos_depois["renda_casa"] = "1621"
+    assert turno._pergunta_de_quem_e_a_renda(["E essa renda de R$ 1.621 é só sua, certo?"], dados, saida)
+    assert turno._pergunta_de_quem_e_a_renda(["E tem mais alguém com renda na casa?"], dados, saida)
+    assert not turno._pergunta_de_quem_e_a_renda(["Você já tem advogado cuidando desse pedido?"], dados, saida)
+
+
+def test_renda_sem_dizer_de_quem_ainda_pode_perguntar():
+    dados = entrada(["1621"], historico=[{"autor": "você", "texto": "Quanto entra de renda na casa por mês?"}])
+    saida = turno.Saida()
+    saida.fatos_depois["renda_casa"] = "1621"
+    assert not turno._pergunta_de_quem_e_a_renda(["Esse valor é só seu ou tem mais alguém com renda?"], dados, saida)
+
+
+def test_numero_da_casa_respondido_so_com_o_numero_e_gravado():
+    """07/12: "Qual o número da casa?" + "12" duas vezes, e a IA perguntou de novo."""
+    pergunta = [{"autor": "você", "texto": "Achei aqui: Rua Petrínia Alves, no bairro Goiânia, em Belo Horizonte/MG. "
+                                           "Qual o número da casa? Se tiver complemento (apto, bloco, fundos), me manda junto."}]
+    for resposta, valor in (("12", "12"), ("nº 45B", "45B"), ("s/n", "S/N")):
+        saida = turno.Saida()
+        turno._numero_da_casa_pela_resposta(entrada([resposta], etapa="contratos", historico=pergunta), saida)
+        assert saida.fatos_depois.get("numero_casa") == valor, resposta
+
+
+def test_numero_solto_sem_a_pergunta_do_numero_nao_vira_numero_da_casa():
+    saida = turno.Saida()
+    turno._numero_da_casa_pela_resposta(entrada(["12"], etapa="sdr", historico=[
+        {"autor": "você", "texto": "Quantos anos ele tem?"}]), saida)
+    assert "numero_casa" not in saida.fatos_depois
