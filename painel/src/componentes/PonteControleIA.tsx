@@ -131,7 +131,8 @@ export default function PonteControleIA() {
   return (
     <div className="cia-ponte">
       <div className="cpc-cartao">
-        {p.conta && p.segredo ? <ControlePeloLink p={p} temConversa={temConversa} /> : <ControlePelaSessao p={p} temConversa={temConversa} />}
+        {/* Com a conta, sempre pelas rotas do link (sem login): com segredo, ou sem ele conferindo o atendimento na plataforma. */}
+        {p.conta ? <ControlePeloLink p={p} temConversa={temConversa} /> : <ControlePelaSessao p={p} temConversa={temConversa} />}
       </div>
       <footer className="cpc-rodape">LawChat © {new Date().getFullYear()}</footer>
     </div>

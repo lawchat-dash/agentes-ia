@@ -45,6 +45,7 @@ class HelenaSimulada:
         self.assinaturas: list[dict] = []
         self.canais: dict[str, list[dict]] = {}
         self.pedidos: list[tuple[str, str]] = []
+        self.sessoes: dict[str, tuple[str, str | None]] = {}     # atendimento -> (Authorization do dono, id do contato)
 
     def __call__(self, pedido: httpx.Request) -> httpx.Response:
         self.pedidos.append((pedido.method, pedido.url.path))
@@ -74,6 +75,12 @@ class HelenaSimulada:
             id_pedido = caminho.rsplit("/", 1)[1]
             if id_pedido == ATENDENTE["userId"]:
                 return httpx.Response(200, json=ATENDENTE)
+            return httpx.Response(404)
+        if caminho.startswith("/chat/v2/session/"):
+            sessao = caminho.rsplit("/", 1)[1]
+            dono = self.sessoes.get(sessao)
+            if dono and dono[0] == pedido.headers.get("authorization", ""):
+                return httpx.Response(200, json={"id": sessao, "contactId": dono[1]})
             return httpx.Response(404)
         if caminho == "/core/v1/tag":
             return httpx.Response(200, json=[{"id": "t1", "name": "📞 SDR", "color": "BLUE_500"}])

@@ -34,6 +34,7 @@ from collections import deque
 from datetime import datetime
 from typing import Any, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -320,9 +321,11 @@ def segredo_do_link(id_escritorio: str) -> str | None:
     return segredo_do_escritorio(id_escritorio, "controle")
 
 
-async def _escritorio_da_conta(pedido: Request, conta: str, segredo: str = "") -> str:
-    """Escritório pela conta da plataforma (id_da_conta = agentesia_escritorios.id_conta_helena), com limite de taxa,
-    e só com o segredo do link daquele escritório."""
+async def _escritorio_da_conta(pedido: Request, conta: str, segredo: str = "", sessao: str = "",
+                               contato: str = "") -> str:
+    """Escritório pela conta da plataforma (id_da_conta = agentesia_escritorios.id_conta_helena), com limite de taxa.
+    Com segredo no link: vale só o segredo daquele escritório. Sem segredo (link único cadastrado na plataforma para
+    todas as contas, 07/12): o atendimento precisa existir na plataforma, conferido com o token do escritório."""
     ip = pedido.client.host if pedido.client else "?"
     if not _dentro_do_limite(f"ip:{ip}", LIMITE_POR_IP):
         raise HTTPException(429, "Muitos pedidos seguidos. Espere um minuto e tente de novo.")
@@ -338,11 +341,53 @@ async def _escritorio_da_conta(pedido: Request, conta: str, segredo: str = "") -
         "select id from agentesia_escritorios where id_conta_helena = $1::uuid order by criado_em limit 1", conta)
     if not achado:
         raise HTTPException(404, CONTA_DESCONHECIDA)
-    esperado = segredo_do_link(str(achado)) or ""
     recebido = _limpo(segredo, 100)
-    if not esperado or not recebido or not hmac.compare_digest(esperado.encode(), recebido.encode()):
+    if not recebido:
+        await _conferir_na_plataforma(pedido, str(achado), _limpo(sessao), _limpo(contato))
+        return str(achado)
+    esperado = segredo_do_link(str(achado)) or ""
+    if not esperado or not hmac.compare_digest(esperado.encode(), recebido.encode()):
         raise HTTPException(401, SEGREDO_ERRADO)
     return str(achado)
+
+
+SEM_ATENDIMENTO = "Abra o Controle da IA pelo botão de dentro de uma conversa (o link veio sem o atendimento)."
+NAO_CONFIRMOU = ("Não conseguimos confirmar esta conversa na plataforma de atendimento desta conta. Feche e abra o "
+                 "Controle da IA de novo pelo botão da conversa.")
+SEM_TOKEN = "O escritório está sem o token da plataforma cadastrado (Integrações): não dá para confirmar a conversa."
+CONFERIDO_S = 600                 # atendimento já conferido na plataforma vale por 10 min (o popup atualiza a cada 30 s)
+_conferidos: dict[tuple[str, str], tuple[float, str | None]] = {}
+
+
+async def _conferir_na_plataforma(pedido: Request, id_escritorio: str, sessao: str, contato: str) -> None:
+    """Link sem segredo: o atendimento tem de existir na plataforma com o token DO escritório (outra conta não acha)
+    e, se o link trouxe o contato, ser desse contato. Sem isso, saber o id da conta não basta para mexer na IA."""
+    from app.banco.postgres import token_helena
+    from app.canal.helena_conta import ErroHelenaApi, HelenaConta
+
+    if not sessao or not ID_EXTERNO.fullmatch(sessao):
+        raise HTTPException(401, SEM_ATENDIMENTO)
+    agora = time.monotonic()
+    guardado = _conferidos.get((id_escritorio, sessao))
+    if guardado and agora - guardado[0] < CONFERIDO_S:
+        id_contato = guardado[1]
+    else:
+        token = await token_helena(_repo(pedido).pool, id_escritorio)
+        if not token:
+            raise HTTPException(401, SEM_TOKEN)
+        try:
+            async with httpx.AsyncClient(timeout=10) as http:
+                id_contato = await HelenaConta(token, pedido.app.state.cfg.helena_url, http=http).contato_da_sessao(sessao)
+        except ErroHelenaApi as erro:
+            if erro.motivo in ("nao_encontrado", "token_recusado"):
+                raise HTTPException(401, NAO_CONFIRMOU) from erro
+            raise HTTPException(503, "A plataforma de atendimento não respondeu agora. Tente de novo em instantes.") from erro
+        if len(_conferidos) > 5000:
+            for k in [k for k, v in _conferidos.items() if agora - v[0] >= CONFERIDO_S]:
+                _conferidos.pop(k, None)
+        _conferidos[(id_escritorio, sessao)] = (agora, str(id_contato) if id_contato else None)
+    if contato and id_contato and contato != id_contato:
+        raise HTTPException(401, NAO_CONFIRMOU)
 
 
 class NaoAchou(HTTPException):
@@ -354,7 +399,7 @@ class NaoAchou(HTTPException):
 
 async def _lead_do_link(pedido: Request, conta: str, segredo: str, sessao: str, contato: str,
                         telefone: str) -> tuple[str, Any, str]:
-    id_escritorio = await _escritorio_da_conta(pedido, conta, segredo)
+    id_escritorio = await _escritorio_da_conta(pedido, conta, segredo, sessao, contato)
     sessao, contato, telefone = _limpo(sessao), _limpo(contato), _limpo(telefone, 30)
     if not (sessao or contato or telefone):
         raise HTTPException(400, "O link veio sem os dados da conversa. Abra pelo botão dentro de uma conversa.")

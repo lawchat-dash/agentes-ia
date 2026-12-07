@@ -175,7 +175,7 @@ def test_rotas_publicas_e_cartao_do_link():
     assert "LinkControleIA" not in (RAIZ / "painel" / "src" / "telas" / "Integracoes.tsx").read_text(encoding="utf-8")
     ponte = (RAIZ / "painel" / "src" / "componentes" / "PonteControleIA.tsx").read_text(encoding="utf-8")
     assert "/api/controle-ia/publico" in ponte and "Não achamos este contato na IA" in ponte
-    assert 'segredo: v("segredo")' in ponte and "p.conta && p.segredo" in ponte
+    assert 'segredo: v("segredo")' in ponte and "p.conta ? <ControlePeloLink" in ponte
 
 
 def test_segredo_do_link_por_escritorio(monkeypatch):
@@ -218,7 +218,8 @@ async def test_link_da_conversa_sem_login(ambiente, monkeypatch):  # noqa: F811
     # Sem segredo, com segredo errado ou com o segredo de OUTRO escritório: recusa (só o id da conta não basta).
     for errado in ("", "{{segredo}}", "x" * 40, segredo2):
         r = await cliente.get("/api/controle-ia/publico/lead", params=q(segredo=errado))
-        assert r.status_code == 401 and "segredo" in r.json()["detail"], (errado, r.text)
+        # Vazio ou não preenchido = link sem segredo: aí vale a conferência na plataforma (este atendimento não existe lá).
+        assert r.status_code == 401 and ("segredo" in r.json()["detail"] or "confirmar" in r.json()["detail"]), (errado, r.text)
     r = await cliente.post("/api/controle-ia/publico/desativar",
                            json={**q(), "segredo": segredo2, "minutos": 0, "id_do_contato": ""})
     assert r.status_code == 401 and await _notas(pool, id_lead) == 0
@@ -355,3 +356,48 @@ async def test_desativar_contato_sem_lead_grava_desativado(ambiente):  # noqa: F
     # Sem telefone nenhum: não tem como guardar.
     r = await cliente.post("/api/controle-ia/desativar", json={"id_lead": "", "sessao": "nada"}, headers=h)
     assert r.status_code == 400
+
+
+@pg
+async def test_link_sem_segredo_confere_o_atendimento_na_plataforma(ambiente):  # noqa: F811
+    """Link único cadastrado na plataforma (sem segredo, 07/12): vale se o atendimento existe na plataforma com o
+    token do escritório da conta e é do contato do link. Funciona sem login no painel."""
+    from app.banco.postgres import token_helena
+    cliente, simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(ci.api)
+    pool = banco._pool
+    ci._pedidos.clear()
+    ci._conferidos.clear()
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    marca = uuid.uuid4().hex[:6]
+    esc, _h, canal, agente, conta = await _semear(cliente, pool, f"Sem segredo {marca}")
+    _esc2, _h2, _c2, _a2, conta2 = await _semear(cliente, pool, f"Sem segredo outro {marca}")
+    fone = "55439" + str(uuid.uuid4().int)[:8]
+    sessao, contato_ext = f"sess-s-{marca}", f"cont-s-{marca}"
+    id_lead = await _lead(pool, esc, canal, agente, f"Rita {marca}", fone, sessao, contato_ext)
+    token = await token_helena(pool, esc)
+    simulada.sessoes[sessao] = (f"Bearer {token}", contato_ext)
+    cliente.cookies.clear()                                     # atendente da plataforma, sem login no painel
+    q = {"id_da_conta": conta, "id_do_atendimento": sessao, "id_do_contato": contato_ext, "telefone_do_contato": fone,
+         "segredo": "{{segredo}}"}
+
+    r = await cliente.get("/api/controle-ia/publico/lead", params=q)
+    assert r.status_code == 200 and r.json()["por"] == "sessao" and r.json()["ia_ligada"] is True, r.text
+    r = await cliente.post("/api/controle-ia/publico/desativar", json={**q, "minutos": 30})
+    assert r.status_code == 200 and r.json()["lead"]["ia_ligada"] is False, r.text
+    assert await _notas(pool, id_lead) == 1
+    # Conferido uma vez só (o popup atualiza a cada 30 s: não pergunta de novo à plataforma).
+    assert sum(1 for _m, c in simulada.pedidos if c == f"/chat/v2/session/{sessao}") == 1
+
+    # Mesma conversa pela conta de outro escritório: a plataforma não acha o atendimento com o token dele.
+    r = await cliente.post("/api/controle-ia/publico/reativar", json={**q, "id_da_conta": conta2})
+    assert r.status_code == 401 and "confirmar" in r.json()["detail"]
+    # Contato que não é o do atendimento, sem atendimento, atendimento inventado: recusa.
+    r = await cliente.get("/api/controle-ia/publico/lead", params={**q, "id_do_contato": "outro-contato"})
+    assert r.status_code == 401 and "confirmar" in r.json()["detail"]
+    r = await cliente.get("/api/controle-ia/publico/lead", params={**q, "id_do_atendimento": "{{id_do_atendimento}}"})
+    assert r.status_code == 401 and "atendimento" in r.json()["detail"]
+    r = await cliente.get("/api/controle-ia/publico/lead", params={**q, "id_do_atendimento": f"inventado-{marca}"})
+    assert r.status_code == 401
+    assert await _notas(pool, id_lead) == 1
+    ci._conferidos.clear()
