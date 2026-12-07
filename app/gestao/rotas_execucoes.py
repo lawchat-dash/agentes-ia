@@ -69,7 +69,7 @@ ORIGENS = {"ia": "Modelo de IA", "plataforma": "Plataforma de atendimento", "ban
 # Motivos de silêncio em que a IA nem rodou (não é decisão dela): IA desligada, fora do horário, sem crédito...
 IGNORADOS = {
     "escritorio_inativo": "Escritório inativo", "ia_desligada_no_escritorio": "IA desligada no escritório",
-    "canal_sem_agente": "Canal sem agente", "agente_pausado": "Agente pausado",
+    "canal_sem_agente": "Atendimento manual: este número não tem agente (a equipe atende)", "agente_pausado": "Agente pausado",
     "agente_sem_etapa": "Agente sem etapa cadastrada", "modo_teste": "Modo teste: número fora da lista de teste",
     "etapa_terminal": "Lead no fim do funil", "sem_prompt": "Etapa sem prompt",
     "fora_do_horario": "Fora do horário do escritório", "janela_fechada": "Janela de 24 h do número oficial fechada",
