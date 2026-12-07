@@ -3411,6 +3411,24 @@ LINHA_CONTRATO_DE_UM = ("(sistema) Há mais de um beneficiário: gere o contrato
                         "fica no resumo para a equipe.")
 
 
+# Palavras que descrevem o benefício, o caso ou a ligação, nunca uma pessoa ("bpc loas", "o beneficio", "autismo").
+_NAO_E_PESSOA = frozenset("""bpc loas loa beneficio beneficios auxilio acidente aposentadoria pensao inss salario maternidade
+    autismo autista tea tdah tod deficiencia deficiente idoso idosa doenca laudo cid caso pedido processo revisao suspenso
+    cortado geral assistencial continuado prestacao de do da dos das o a os as e ou para pra pro um uma outro outra outros
+    outras tambem mais pessoa pessoas alguem familia""".split())
+# Parente: "meu irmão", "minha mãe" é outra pessoa mesmo sem nome.
+_PARENTE = re.compile(r"\b(filh[oa]s?|mae|pai|irma[os]?|irmaos|av[oó]s?|net[oa]s?|sobrinh[oa]s?|esposa|marido|companheir[oa]|"
+                      r"ti[oa]s?|prim[oa]s?|entead[oa]s?|sogr[oa]|cunhad[oa]|genro|nora|padrasto|madrasta|bisav[oó])\b")
+
+
+def _parece_pessoa(texto_normalizado: str) -> bool:
+    """O valor de outros_beneficiarios fala de uma pessoa (nome ou parente), e não só do benefício ou do caso."""
+    if _PARENTE.search(texto_normalizado):
+        return True
+    sobra = [p for p in re.findall(r"[a-z]+", texto_normalizado) if p not in _NAO_E_PESSOA and len(p) >= 3]
+    return bool(sobra)
+
+
 def _mais_de_um_beneficiario(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> str | None:
     if not _e_bpc(_familia(produto)) or not saida.fatos_depois.get("outros_beneficiarios"):
         return None
@@ -3418,6 +3436,10 @@ def _mais_de_um_beneficiario(entrada: Entrada, produto: Any, saida: Saida, etapa
     # equipe foi avisada de duas pessoas. O próprio beneficiário citado de novo não é outra pessoa.
     outros = normalizar_texto(str(saida.fatos_depois.get("outros_beneficiarios")))
     if any(nome and re.search(rf"\b{re.escape(nome)}\b", outros) for nome in _primeiros_nomes_de_quem_recebe(saida.fatos_depois)):
+        return None
+    # Teste do dono (07/12): "Olá quero falar de bpc loas" virou outros_beneficiarios = "bpc loas" e a equipe foi avisada
+    # de duas pessoas. Nome de benefício (ou só palavras soltas, sem nome nem parente) não é outra pessoa.
+    if not _parece_pessoa(outros):
         return None
     if not entrada.fatos.get(MARCA_MAIS_DE_UM):
         _gravar_controle(saida, MARCA_MAIS_DE_UM, True)

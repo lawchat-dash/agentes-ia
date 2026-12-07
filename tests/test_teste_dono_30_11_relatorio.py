@@ -119,6 +119,21 @@ def test_o_proprio_beneficiario_nao_e_outro_beneficiario():
         assert turno._mais_de_um_beneficiario(entrada, produto, saida, "sdr") is None and not saida.eventos
 
 
+def test_nome_do_beneficio_nao_e_outra_pessoa():
+    # Teste do dono (07/12): "Olá quero falar de bpc loas" virou outros_beneficiarios = "bpc loas" e a equipe foi avisada.
+    produto = SimpleNamespace(beneficio="bpc", familia="bpc", config={}, slug="bpc-loas-geral-v2")
+    for valor in ("bpc loas", "BPC Loas", "o benefício", "autismo", "BPC/LOAS do idoso"):
+        saida = SimpleNamespace(fatos_depois={"outros_beneficiarios": valor}, sinais=[], eventos=[], fatos_novos=[])
+        if turno._familia(produto).startswith("bpc"):
+            assert turno._mais_de_um_beneficiario(SimpleNamespace(fatos={}), produto, saida, "sdr") is None, valor
+            assert not saida.eventos, valor
+    # Pessoa de verdade (nome ou parente) continua avisando.
+    for valor in ("meu irmão", "a mãe dela", "Pedro"):
+        saida = SimpleNamespace(fatos_depois={"outros_beneficiarios": valor}, sinais=[], eventos=[], fatos_novos=[],
+                                controle={})
+        assert turno._parece_pessoa(turno.normalizar_texto(valor)), valor
+
+
 def test_obrigada_a_cada_resposta_sai():
     def textos(*t):
         return [{"tipo": "texto", "texto": x} for x in t]
