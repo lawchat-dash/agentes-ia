@@ -73,7 +73,11 @@ export function useLeadIA(alvo: Alvo | null, ativo: boolean) {
         if (alvo.contato) p.set("contato", alvo.contato);
         if (alvo.telefone) p.set("telefone", alvo.telefone);
         if (alvo.conta) p.set("conta", alvo.conta);
-        novo = await api<LeadIA>(`/controle-ia/lead?${p}`);
+        // Tempo-limite: servidor que não responde não deixa a tela girando para sempre.
+        novo = await Promise.race([
+          api<LeadIA>(`/controle-ia/lead?${p}`),
+          new Promise<never>((_, falhar) => window.setTimeout(() => falhar(new Error("O servidor demorou demais para responder. Clique em atualizar (↻) e tente de novo.")), 20_000)),
+        ]);
       }
       if (minha !== vez.current) return;
       setLead(novo);
