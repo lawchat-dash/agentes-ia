@@ -313,18 +313,40 @@ class Executor:
 
     async def _midias_do_link(self, lead: dict[str, Any]) -> list[str]:
         """Áudio e vídeo de como assinar: os links da seção de mídias de assinatura do roteiro da etapa Assinatura do
-        agente do lead (já com os arquivos escolhidos na ativação). Falha aqui nunca impede o envio do link."""
+        agente do lead. Desde os áudios dinâmicos (migração 021) o roteiro guarda o marcador [[audio:Nome]], não o link:
+        o marcador vira a mídia de hoje do escritório (a mesma troca do turno) antes de procurar os links. Sem isso o
+        contrato saía só com o texto (07/12). Falha aqui nunca impede o envio do link."""
         if not lead.get("id_agente"):
             return []
         try:
-            instrucao = await self._pool.fetchval(
-                "select instrucao from agentesia_agente_etapas where id_agente = $1::uuid and codigo = 'assinatura'",
+            linha = await self._pool.fetchrow(
+                """select e.instrucao, a.id_escritorio, a.config from agentesia_agente_etapas e
+                     join agentesia_agentes a on a.id = e.id_agente
+                    where e.id_agente = $1::uuid and e.codigo = 'assinatura'""",
                 str(lead["id_agente"]))
         except Exception:
             log.info("roteiro da assinatura indisponível", exc_info=True)
             return []
+        if not linha:
+            return []
+        from app.cerebro import catalogo
         from app.contrato import dados as cdados
+        from app.gestao import midias_do_roteiro
 
+        instrucao = linha["instrucao"] or ""
+        config = linha["config"]
+        if isinstance(config, str):
+            try:
+                config = json.loads(config)
+            except ValueError:
+                config = {}
+        id_produto = midias_do_roteiro.id_produto_do_config(config)
+        if id_produto and "[[" in instrucao.replace("\\[", "["):
+            try:
+                mapa = await midias_do_roteiro.midias_do_roteiro(self._pool, linha["id_escritorio"], id_produto)
+                instrucao = catalogo.com_midias_do_roteiro(instrucao, mapa)
+            except Exception:
+                log.info("mídias do roteiro indisponíveis para a assinatura", exc_info=True)
         return cdados.midias_de_como_assinar(instrucao)
 
     async def _mensagem_ao_lead(self, contexto: dict[str, Any], lead: dict[str, Any], chave: str, texto: str) -> None:
