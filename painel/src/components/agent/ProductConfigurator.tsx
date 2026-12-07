@@ -439,6 +439,14 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const [guiaPendencias, setGuiaPendencias] = useState<string[] | null>(null);
   // Passo 4 do guia: a tela é a de Integrações real; o passo a passo da ZapSign (3 partes) abre num popup.
   const [guiaZapAberto, setGuiaZapAberto] = useState(false);
+  // Guia, passo 4: a conta tem token da ZapSign? (null = ainda não sabe; lê de /integracoes e o popup atualiza na hora)
+  const [guiaTokenOk, setGuiaTokenOk] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!guia || step !== 4 || guiaTokenOk !== null) return;
+    api<{ integracoes: Record<string, any> }>("/integracoes")
+      .then((r) => { const z = r?.integracoes?.zapsign; setGuiaTokenOk((v) => v ?? !!(z?.tem_segredo || z?.final_segredo)); })
+      .catch(() => {});
+  }, [guia, step, guiaTokenOk]);
   // Retomada do guia ("voltar de onde parou"): até decidir o passo, a casca mostra "carregando" (não pisca o passo 1).
   const [guiaRetomadaPronta, setGuiaRetomadaPronta] = useState(!guia);
   // Agente já criado (modo teste ou já ligado) e aberto de novo pelo guia: o conteúdo NÃO foi carregado nesta tela
@@ -1892,7 +1900,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
 
   /** Tela REAL do passo 4 (Integrações): a mesma no fluxo antigo (Conectar abre o ZapsignDialog) e no guia (Conectar
    *  abre o passo a passo do contrato num popup). No guia o cabeçalho é o do guia e o cartão mostra o modelo salvo. */
-  const renderIntegracoes = (aoConectarZapsign: () => void, opcoes?: { semCabecalho?: boolean; conectado?: boolean; modelo?: string | null }) => {
+  const renderIntegracoes = (aoConectarZapsign: () => void, opcoes?: { semCabecalho?: boolean; conectado?: boolean; modelo?: string | null; tokenOk?: boolean }) => {
     const zapConectada = opcoes?.conectado ?? !!integrations.zapsign?.enabled;
     return (
             <motion.div key="s4" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
@@ -1917,6 +1925,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                         <span className="font-bold text-[#101828]">ZapSign</span>
                         {zapConectada ? (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />{opcoes?.modelo ? `Conectado · ${opcoes.modelo}` : "Conectado"}</span>
+                        ) : opcoes?.tokenOk ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF6E5] text-[#B25E09] border border-[#F7D9A8] inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />Token conectado · falta escolher o modelo</span>
                         ) : (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b]">Não conectado</span>
                         )}
@@ -2701,7 +2711,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             <GuiaAudios comAudio={comAudio} carregando={carregandoAudios} idProduto={template.id} nomeProduto={template.name} aoAplicar={aplicouAudios} />
           )}
           {step === 3 && <div className="ag-conteudo"><AnimatePresence mode="wait" initial={false}>{renderConteudo()}</AnimatePresence></div>}
-          {step === 4 && renderIntegracoes(() => setGuiaZapAberto(true), { semCabecalho: true, conectado: contratoOk, modelo: guiaContrato ?? zapModelo ?? null })}
+          {step === 4 && renderIntegracoes(() => setGuiaZapAberto(true), { semCabecalho: true, conectado: contratoOk, modelo: guiaContrato ?? zapModelo ?? null, tokenOk: !!guiaTokenOk })}
           {step === 4 && guiaErro && <div className="ag-erro" style={{ maxWidth: 768, margin: "16px auto 0" }}>{guiaErro}</div>}
           {step === 5 && (
             <GuiaTestar idAgente={guiaIdAgente} nomeAgente={name.trim()} produto={nomeProdutoGuia} numeroAgente={selectedWhatsapp}
@@ -2724,7 +2734,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           parte={guiaCtParte} aoParte={setGuiaCtParte} idAtivado={groupId} nomeProduto={nomeProdutoGuia}
           menor={/autis|tdah|tod/i.test(`${template.slug} ${template.name}`)} integracao={integrations.zapsign}
           aoSalvarIntegracao={salvarIntegracaoGuia} aoSalvo={setGuiaContrato}
-          aoConcluir={(m) => { setGuiaContrato(m); setGuiaZapAberto(false); }} />
+          aoConcluir={(m) => { setGuiaContrato(m); setGuiaZapAberto(false); }} aoToken={setGuiaTokenOk} />
       </FrasesProdutoProvider>
     );
   }

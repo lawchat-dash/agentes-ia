@@ -6,8 +6,8 @@
 //   - "Gravar com a minha voz": grava parte por parte aqui mesmo. O agente manda só o que o escritório gravou (o que
 //     falta vai em texto; nenhum áudio da IA entra).
 // Servidor: GET /roteiro-gravacao/{id}/vozes e /roteiro-gravacao/{id}; POST .../vozes/{voz}/usar; PUT .../escolha.
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Headphones, Info, Mic, RefreshCw, Sparkles, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Check, Headphones, Info, Mic, Pause, Play, RefreshCw, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, enviar } from "@/api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -97,6 +97,11 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
   const [aba, setAba] = useState<AbaAudios>("pronta");
   // Embutido (ativação guiada): primeiro a pessoa ESCOLHE o caminho em duas caixas; só depois abre a parte escolhida.
   const [escolheu, setEscolheu] = useState(false);
+  const [nomeEscritorio, setNomeEscritorio] = useState("");
+  useEffect(() => {
+    if (!embutido) return;
+    api<{ valores?: Record<string, string> }>("/escritorio/dados").then((d) => setNomeEscritorio((d?.valores?.nome ?? "").trim())).catch(() => {});
+  }, [embutido]);
   const [vozId, setVozId] = useState<string | null>(null);
   const [pular, setPular] = useState<string[]>([]);
   const [aceite, setAceite] = useState(false);
@@ -191,7 +196,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
   const textoSub = embutido && !escolheu ? "Escolha um caminho. Um ou outro, sem misturar: dá para trocar depois." : "Escolha um caminho: os áudios prontos da IA ou a sua voz. Um ou outro, sem misturar.";
   return (
       <>
-        <div className="ab-topo">
+        {!(embutido && !escolheu) && <div className="ab-topo">
           {embutido ? <h2 className="ab-tit">{textoTitulo}</h2> : <DialogTitle className="ab-tit">{textoTitulo}</DialogTitle>}
           {embutido ? <p className="ab-sub">{textoSub}</p> : <DialogDescription className="ab-sub">{textoSub}</DialogDescription>}
           {embutido && escolheu && (
@@ -209,31 +214,14 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
               </button>
             ))}
           </div>}
-        </div>
+        </div>}
 
-        <div className="ab-corpo" ref={corpo}>
+        <div className={`ab-corpo ${embutido && !escolheu ? "ab-corpo-escolha" : ""}`} ref={corpo}>
           {erro ? <p className="ab-vazio">{erro}</p>
             : !roteiro ? <p className="ab-vazio">Abrindo os áudios…</p>
             : embutido && !escolheu ? (
-              <div className="ab-escolha" role="radiogroup" aria-label="Como o agente manda os áudios">
-                {([
-                  ["pronta", Headphones, "Áudios prontos da IA", "Já vêm gravados por uma voz profissional. Você só ouve, escolhe a voz e usa.", "Mais rápido"],
-                  ["gravar", Mic, "Gravar com a minha voz", "Você grava cada parte do roteiro com a voz da equipe, pelo computador ou pelo celular.", "Mais pessoal"],
-                ] as const).map(([id, Icone, rotulo, texto, selo]) => {
-                  const bloqueado = id === "pronta" && !temVozes;
-                  return (
-                    <button key={id} type="button" role="radio" aria-checked={hoje?.modo === id} disabled={bloqueado}
-                      className={`ab-escolha-caixa ${hoje?.modo === id ? "on" : ""}`}
-                      onClick={() => { setAba(id); setEscolheu(true); }}>
-                      <span className="ab-escolha-ico"><Icone size={22} /></span>
-                      <span className="ab-escolha-selo">{hoje?.modo === id ? <><Check size={11} strokeWidth={3} />Em uso</> : selo}</span>
-                      <b>{rotulo}</b>
-                      <small>{bloqueado ? "Este benefício ainda não tem áudios prontos." : texto}</small>
-                      <span className="ab-escolha-ir">{id === "pronta" ? "Ouvir e escolher" : "Ir para o roteiro"}<ArrowRight size={14} /></span>
-                    </button>
-                  );
-                })}
-              </div>
+              <EscolhaDosAudios vozes={vozes} partes={partes} hoje={hoje?.modo ?? null} temVozes={temVozes}
+                escritorio={nomeEscritorio} aoEscolher={(id) => { setAba(id); setEscolheu(true); }} />
             )
             : aba === "pronta" ? (
               !temVozes ? <p className="ab-vazio">Este benefício ainda não tem áudios prontos. Grave com a sua voz.</p> : <>
@@ -389,5 +377,104 @@ export function ResumoAudios({ vozes, roteiro, aoAbrir }: {
         </>}
       </span>
     </div></div>
+  );
+}
+
+/** Ativação guiada, passo Áudios: as duas caixas (desenho C-2). Áudios prontos da IA, com a voz de verdade tocando
+ *  num balão de WhatsApp, ou gravar com a voz da equipe, com a primeira parte do roteiro. Clicar numa caixa abre a parte dela. */
+function EscolhaDosAudios({ vozes, partes, hoje, temVozes, escritorio, aoEscolher }: {
+  vozes: VozesDoProduto | null; partes: ParteRoteiro[]; hoje: AbaAudios | null; temVozes: boolean; escritorio: string;
+  aoEscolher: (aba: AbaAudios) => void;
+}) {
+  const voz = [...(vozes?.vozes ?? [])].sort((a, b) => b.partes_cobertas - a.partes_cobertas)[0] ?? null;
+  const audioDa = (p?: ParteRoteiro) => (p && voz ? voz.audios.find((a) => a.id_parte === p.id) ?? null : null);
+  const comAudio = partes.filter((p) => audioDa(p));
+  const primeira = comAudio[0];
+  const assinado = comAudio.find((p) => /assinad/i.test(p.titulo)) ?? comAudio[comAudio.length - 1];
+  const exemplos = [primeira, assinado !== primeira ? assinado : undefined].filter(Boolean) as ParteRoteiro[];
+  const quando = (p: ParteRoteiro, i: number) => i === 0 ? "Quando o lead chama pela 1ª vez" : /assinad/i.test(p.titulo) ? "Quando o lead assina o contrato" : p.titulo;
+  const videos = partes.filter((p) => p.tipo === "video").length;
+  const p1 = partes[0];
+  const marcada: AbaAudios = hoje ?? (temVozes ? "pronta" : "gravar");
+  return (
+    <div className="ab-escolha" role="radiogroup" aria-label="Como o agente fala com os leads">
+      <div role="radio" aria-checked={marcada === "pronta"} aria-disabled={!temVozes} tabIndex={temVozes ? 0 : -1}
+        className={`ab-op ${marcada === "pronta" ? "on" : ""} ${temVozes ? "" : "off"}`}
+        onClick={() => temVozes && aoEscolher("pronta")} onKeyDown={(e) => { if (temVozes && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); aoEscolher("pronta"); } }}>
+        {temVozes && <span className="ab-op-selo">★ Recomendado para começar hoje</span>}
+        <span className="ab-op-radio" aria-hidden />
+        <span className="ab-op-ico"><Headphones size={19} /></span>
+        <b className="ab-op-tit">Usar os áudios prontos da IA</b>
+        <span className="ab-op-txt">{temVozes ? "Uma voz profissional, já gravada para cada momento da conversa. O agente sai hoje com todos os áudios."
+          : "Este benefício ainda não tem áudios prontos. Grave com a voz da equipe."}</span>
+        {temVozes && exemplos.length > 0 && <>
+          <div className="ab-op-dica"><span className="ab-op-dica-ic"><Play size={12} fill="#fff" /></span>
+            <div><b>Aperte o play e escute a voz</b><small>É assim que o lead recebe no WhatsApp.</small></div></div>
+          <div className="ab-zap" onClick={(e) => e.stopPropagation()}>
+            <div className="ab-zap-topo"><span className="ab-zap-av">{(escritorio || "S")[0].toUpperCase()}</span>
+              <div><b>{escritorio || "Seu escritório"}</b><small>online</small></div></div>
+            <div className="ab-zap-chat">
+              {exemplos.map((p, i) => (
+                <div key={p.id} className="ab-zap-msg">
+                  <span className="ab-zap-quando">{quando(p, i)}</span>
+                  <BolhaDeAudio url={audioDa(p)!.url} hora={i === 0 ? "10:32" : "10:58"} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </>}
+        <span className="ab-op-muda"><b>O que muda:</b> nada para gravar. Começa a atender hoje.</span>
+        <span className="ab-op-ir">Ouvir todos e escolher a voz <ArrowRight size={14} /></span>
+      </div>
+
+      <div role="radio" aria-checked={marcada === "gravar"} tabIndex={0} className={`ab-op ${marcada === "gravar" ? "on" : ""}`}
+        onClick={() => aoEscolher("gravar")} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aoEscolher("gravar"); } }}>
+        <span className="ab-op-radio" aria-hidden />
+        <span className="ab-op-ico"><Mic size={19} /></span>
+        <b className="ab-op-tit">Gravar com a voz da equipe</b>
+        <span className="ab-op-txt">Você grava os áudios pelo roteiro, no celular ou no computador. O lead escuta a voz do seu escritório.</span>
+        {p1 && (
+          <div className="ab-rot">
+            <small>Como é o roteiro:</small>
+            <div className="ab-rot-linha"><span className="ab-rot-n">1</span>
+              <div><b>{p1.titulo}</b><q>“{p1.texto.length > 140 ? `${p1.texto.slice(0, 140).trim()}…` : p1.texto}”</q></div>
+              <span className="ab-rot-gr"><Mic size={11} />Gravar</span></div>
+            <div className="ab-rot-meta"><span>{partes.length} partes: {plural(videos, "vídeo", "vídeos")} e {plural(partes.length - videos, "áudio", "áudios")}</span>
+              <span>você lê o texto e grava</span><span>uns 20 minutos</span></div>
+          </div>
+        )}
+        <span className="ab-op-muda"><b>O que muda:</b> o agente ativa hoje. O que você ainda não gravou, ele manda em texto; cada áudio entra assim que você grava.</span>
+        <span className="ab-op-ir">Ir para o roteiro <ArrowRight size={14} /></span>
+      </div>
+    </div>
+  );
+}
+
+/** Balão de áudio do WhatsApp com a voz de verdade: play/pausa, ondas que acendem conforme toca e o tempo. */
+function BolhaDeAudio({ url, hora }: { url: string; hora: string }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const [tocando, setTocando] = useState(false);
+  const [pos, setPos] = useState(0);
+  const [dur, setDur] = useState(0);
+  const barras = useMemo(() => Array.from({ length: 30 }, (_, i) => 30 + Math.round(Math.abs(Math.sin(i * 1.7 + url.length)) * 70)), [url]);
+  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const alternar = () => {
+    const a = ref.current; if (!a) return;
+    if (a.paused) { document.querySelectorAll("audio").forEach((x) => { if (x !== a) x.pause(); }); void a.play(); } else a.pause();
+  };
+  const frac = dur ? pos / dur : 0;
+  return (
+    <div className={`ab-bolha ${tocando ? "tocando" : ""}`}>
+      <audio ref={ref} src={url} preload="metadata" onPlay={() => setTocando(true)} onPause={() => setTocando(false)}
+        onEnded={() => { setTocando(false); setPos(0); }} onTimeUpdate={(e) => setPos(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDur(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} />
+      <button type="button" className="ab-bolha-play" aria-label={tocando ? "Pausar" : "Ouvir"} onClick={alternar}>
+        {tocando ? <Pause size={16} fill="#fff" /> : <Play size={16} fill="#fff" />}</button>
+      <div className="ab-bolha-meio">
+        <div className="ab-bolha-onda" aria-hidden>{barras.map((h, i) => <i key={i} className={i / barras.length < frac ? "on" : ""} style={{ height: `${h}%` }} />)}</div>
+        <div className="ab-bolha-rodape"><span>{fmt(tocando || pos ? pos : dur)}</span><span>{hora}</span></div>
+      </div>
+      <span className="ab-bolha-av">IA<em><Mic size={8} /></em></span>
+    </div>
   );
 }

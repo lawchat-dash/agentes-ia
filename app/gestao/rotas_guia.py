@@ -54,12 +54,16 @@ async def _situacao(pool: Any, id_escritorio: str) -> dict[str, Any]:
     etapas = crm.get("etapas_por_tipo") or {}
     agentes = await pool.fetchval(
         "select count(*) from agentesia_agentes where id_escritorio = $1::uuid and situacao = 'ativo'", id_escritorio) or 0
+    # Agentes de qualquer situação (pausado, teste, ativo): conta que já teve agente não é travada pelo guia.
+    agentes_total = await pool.fetchval(
+        "select count(*) from agentesia_agentes where id_escritorio = $1::uuid", id_escritorio) or 0
     dados = config.get("dados_escritorio") or {}
     return {
         "canais": int(canais),
         "crm": bool(crm.get("id_painel") and etapas.get("SDR")),
         "dados": bool(dados.get("nome")),
         "agentes_ativos": int(agentes),
+        "agentes_total": int(agentes_total),
         "guia": config.get("guia") or {},
     }
 

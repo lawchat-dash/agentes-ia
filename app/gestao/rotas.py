@@ -1372,6 +1372,26 @@ async def salvar_zapsign(dados: TokenZapSign, pedido: Request, ctx: Contexto = D
     return integracao
 
 
+@api.delete("/integracoes/zapsign/token")
+async def remover_token_zapsign(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Remove o token da ZapSign do escritório (botão "Remover token" da ativação guiada): apaga o valor do segredo no cofre e
+    a integração fica sem token ("pendente"). Os modelos salvos ficam; o contrato só volta a sair com um token novo."""
+    repo = _repo(pedido)
+    atual = await repo.integracao(ctx.escritorio(), "zapsign")
+    if not atual or not atual.get("id_segredo_vault"):
+        return {"removido": False}
+    id_segredo = atual["id_segredo_vault"]
+    integracao = await repo.salvar_integracao(ctx.escritorio(), "zapsign", id_segredo_vault=None, final_segredo=None,
+                                              situacao="pendente",
+                                              config={"webhook_id": None, "webhook_em": None, "webhook_final": None})
+    # Apaga o valor guardado (o mesmo update que o salvar usa); a linha vazia no cofre não serve para mais nada.
+    await repo.pool.execute("select vault.update_secret($1::uuid, '')", id_segredo)
+    await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_integracoes",
+                                   id_registro=integracao["id"], acao="desconectou",
+                                   resumo=f"Token da ZapSign removido (final {atual.get('final_segredo') or '?'})")
+    return {"removido": True}
+
+
 @api.get("/integracoes/zapsign/modelos")
 async def modelos_zapsign(pedido: Request, id_modelo: str | None = None, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     """Modelos da conta; com id_modelo, também as variáveis dele (para ligar aos dados do lead)."""

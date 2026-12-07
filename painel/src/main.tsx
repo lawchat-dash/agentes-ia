@@ -24,6 +24,7 @@ import { enviar } from "./api";
 import { Estrutura } from "./componentes/Estrutura";
 import { Alerta, Carregando, Modal, ProvedorAvisos, useAcao } from "./componentes/ui";
 import { ProvedorSessao, useSessao } from "./sessao";
+import { PortaoGuia } from "@/components/dashboard/PortaoGuia";
 import { PortaoCarregamento } from "./componentes/TelaCarregamento";
 import { CarregandoEntrada, Entrar } from "./telas/Entrar";
 // Cada tela vira um arquivo JS próprio, baixado só quando a pessoa abre a tela (antes era um bundle único de ~2,5 MB).
@@ -180,6 +181,7 @@ function ComEstrutura() {
   return (
     <Estrutura titulo={<Titulo />}>
       <TrocarSenha />
+      <PortaoGuia>
       <Suspense fallback={<Carregando />}>
       <Routes>
         <Route path="/" element={<TelaInicio />} />
@@ -247,6 +249,7 @@ function ComEstrutura() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>
+      </PortaoGuia>
     </Estrutura>
   );
 }

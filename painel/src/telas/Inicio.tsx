@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   MessageSquare, Mail, Box, Users, Package, ChevronRight, Reply, ArrowUpRight, Sparkles, Activity, Zap, Trophy,
   CheckCircle2, ArrowUp, ArrowDown, Pause, TrendingUp, ShieldCheck, PlayCircle, Plus, PlugZap, Webhook,
-  Ban, Gauge, Bug, BotOff, FileSignature, ChevronDown, RefreshCw, CloudOff,
+  Ban, Gauge, Bug, FileSignature, ChevronDown, RefreshCw, CloudOff,
 } from "lucide-react";
 import { ResponsiveContainer, XAxis, YAxis, Tooltip, AreaChart, Area, BarChart, Bar } from "recharts";
 import { formatDistanceToNowStrict } from "date-fns";
@@ -27,7 +27,7 @@ import { PrimeirosPassos, lerOculto, type PrimeirosPassosDados } from "@/compone
 import { BentoIndicadores } from "@/components/dashboard/BentoIndicadores";
 import { SaudacaoHero } from "@/components/dashboard/SaudacaoHero";
 import { OnboardingInicial } from "@/components/dashboard/OnboardingInicial";
-import { ContaPronta, FaixaContinuarGuia } from "@/components/dashboard/ContaPronta";
+import { ContaPronta } from "@/components/dashboard/ContaPronta";
 import { ContinuarAtivacao } from "@/components/dashboard/ContinuarAtivacao";
 import { guiaSessao, type SituacaoGuia } from "@/lib/guiaSessao";
 import { GraficosInicio, type DashboardResumo } from "@/components/dashboard/GraficosInicio";
@@ -228,11 +228,7 @@ export function TelaInicio() {
     });
     // Erros NÃO aparecem no Início do escritório (nem quando a equipe LawChat entra na conta): ficam só no sino e em
     // Erros da IA, na área da equipe LawChat.
-    if (podeGerir && dadosInicio.agentes.length > 0 && !dadosInicio.agentes.some((a) => a.situacao === "ativo")) alertas.push({
-      chave: "agentes", tom: "info", icone: BotOff, titulo: "Nenhum agente ativo",
-      texto: <>Os leads ainda não estão sendo atendidos pela IA. Em <b>Meus agentes</b>, ligue o agente (ou abra e use <b>“Ativar em teste”</b>).</>,
-      acao: { rotulo: "Abrir Meus agentes", para: "/meus-produtos" },
-    });
+    // "Nenhum agente ativo" saiu do Painel (pedido do dono, 07/12): o cartão "Continue a ativação" já leva ao agente.
     const semFollowup = dadosInicio.followup_desligado ?? [];
     if (podeGerir && semFollowup.length > 0) alertas.push({
       chave: `followup:${semFollowup.map((p) => p.id_ativado).join(",")}`, tom: "info", icone: BellOff,
@@ -352,7 +348,6 @@ export function TelaInicio() {
       </section>
 
       {contaPronta ? <ContaPronta nome={firstName} /> : emOnboarding && passos.dados ? (<>
-        {guiaPendente && <FaixaContinuarGuia />}
         <OnboardingInicial dados={passos.dados} aoMudar={passos.recarregar} />
       </>) : (<>
       {/* Primeiros passos: marcam-se sozinhos e o cartão some quando tudo está feito */}

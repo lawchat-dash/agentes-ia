@@ -467,3 +467,14 @@
 .ag-guia .ag-popup-marca img { width: 26px; height: 26px; border-radius: 8px; object-fit: contain; }
 .ag-guia .ag-popup-tit { display: inline-flex; align-items: center; gap: 12px; }
 .ag-guia .ag-popup-tit img { width: 38px; height: 38px; border-radius: 11px; object-fit: contain; flex: none; }
+
+/* Parte 3 do contrato: token, modelo e conferência na MESMA coluna, ao lado do vídeo (um embaixo do outro, sem pular
+   lá para baixo). Na coluna estreita a conferência fica em uma coluna só. */
+.ag-guia .tok8 .fluxo8 { display: grid; gap: 12px; align-content: start; }
+.ag-guia .tok8 .conf8g { grid-template-columns: 1fr; }
+.ag-guia .tok-salvo { margin-top: 10px; display: flex; gap: 8px; align-items: flex-start; }
+.ag-guia .tok-salvo svg { flex: none; margin: 3px 0 0; }
+.ag-guia .tok-remover { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px;
+  background: #fff; font: inherit; font-size: 12.5px; font-weight: 600; color: #B42318; cursor: pointer; }
+.ag-guia .tok-remover:hover:not(:disabled) { border-color: #F3B4AE; background: #FEF3F2; }
+.ag-guia .tok-remover:disabled { opacity: .6; cursor: wait; }

@@ -3,7 +3,7 @@
 // estas telas só mostram e avisam. Passo 3 (Conteúdo) é a tela real do configurador, sem mudança.
 import { DemoAnimada } from "@/components/common/DemoAnimada";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, Check, Clock, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Clock, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, enviar, formatarTelefone } from "@/api";
 import { AudiosDoBeneficioEmbutido } from "@/components/roteiro/AudiosDoBeneficio";
@@ -424,9 +424,11 @@ function ContratoParte2() {
 
 interface LinhaConferida { variavel: string; campo: string | null; rotulo: string | null }
 
-function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao, aoSalvo, aoConcluir }: {
+function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao, aoSalvo, aoConcluir, aoToken }: {
   idAtivado: string | null; nomeProduto: string; integracao: ZapsignConfig | undefined;
   aoSalvarIntegracao: (z: ZapsignConfig) => Promise<void>; aoSalvo: (nomeModelo: string) => void; aoConcluir?: (nomeModelo: string) => void;
+  /** Avisa quem abriu se a conta tem token conectado (o cartão da ZapSign muda o status na hora). */
+  aoToken?: (ok: boolean) => void;
 }) {
   const conta = useZapsignAccount();
   const { syncing, sincronizarModelos } = useZapsign();
@@ -516,6 +518,25 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
 
   const temConta = conta.temToken || (modelos?.length ?? 0) > 0;
   const passo1Feito = temConta && !!modelos;
+  useEffect(() => { if (!conta.loading) aoToken?.(temConta); }, [temConta, conta.loading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Remover o token encontrado: a conta fica sem ZapSign até colar outro.
+  const [removendo, setRemovendo] = useState(false);
+  const removerToken = async () => {
+    if (!window.confirm("Remover o token da ZapSign? Os contratos param de sair até você colar um token de novo.")) return;
+    setRemovendo(true);
+    try {
+      await enviar("/integracoes/zapsign/token", {}, "DELETE");
+      setModelos(null); setModeloSel(null); setLinhas(null); setToken(""); setErroToken(null); setBuscouSozinho(true);
+      await conta.reload();
+      aoToken?.(false);
+      toast.success("Token removido", { description: "Cole um token novo para conectar a ZapSign de novo." });
+    } catch (e) {
+      toast.error("Não deu para remover o token", { description: (e as Error).message });
+    } finally {
+      setRemovendo(false);
+    }
+  };
   return (
     <div className="ct8 ag-cena">
       <section className="ag-cartao zap8">
@@ -537,11 +558,13 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
                 </div>
                 {syncing && <span className="ag-ok"><span className="ag-giro mini" />Buscando os modelos da sua ZapSign…</span>}
                 {erroToken && <div className="ag-erro">{erroToken}</div>}
-                {!syncing && modelos && <span className="ag-ok"><Check size={13} />Token aceito. {modelos.length === 1 ? "Encontramos 1 modelo" : `Encontramos ${modelos.length} modelos`} na sua conta.</span>}
+                {!syncing && modelos && <div className="salvo8 tok-salvo"><Check size={15} /><span><b>Token salvo e conectado!</b> {modelos.length === 1 ? "Achamos 1 modelo" : `Achamos ${modelos.length} modelos`} na sua ZapSign. Agora escolha o modelo aqui embaixo.</span></div>}
+                {!syncing && temConta && (
+                  <button type="button" className="tok-remover" disabled={removendo} onClick={() => void removerToken()}>
+                    {removendo ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}Remover token{conta.finalSegredo ? ` (final ${conta.finalSegredo})` : ""}
+                  </button>
+                )}
               </div></div>
-            </div>
-          </div>
-          <div className="fluxo8 baixo8" style={{ display: "grid" }}>
             <div className={`f8 ${modeloSel && linhas ? "feito" : passo1Feito ? "agora" : "espera"}`}><span className="ag-n">{modeloSel && linhas ? "✓" : "2"}</span><div className="f8-c">
               <b>Escolha o modelo que você criou</b><small>Escolha o contrato deste agente ({nomeProduto}).</small>
               {modelos && modelos.length > 0 ? (
@@ -574,6 +597,7 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
                 </>)}
               {!linhas && salvo && <div className="salvo8"><Check size={15} /><b>Salvo!</b> O agente {nomeProduto} manda o "{salvo}". Escolha outro modelo só se quiser trocar.</div>}
             </div></div>
+            </div>
           </div>
         </div>
       </section>
@@ -581,15 +605,16 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
   );
 }
 
-export function GuiaContrato({ parte, idAtivado, nomeProduto, menor, integracao, aoSalvarIntegracao, aoSalvo, aoConcluir }: {
+export function GuiaContrato({ parte, idAtivado, nomeProduto, menor, integracao, aoSalvarIntegracao, aoSalvo, aoConcluir, aoToken }: {
   parte: 1 | 2 | 3; idAtivado: string | null; nomeProduto: string; menor: boolean; integracao: ZapsignConfig | undefined;
   aoSalvarIntegracao: (z: ZapsignConfig) => Promise<void>; aoSalvo: (nomeModelo: string) => void;
   /** Chamado só quando a pessoa SALVA o contrato agora (não quando o modelo já salvo é lido ao abrir). */
   aoConcluir?: (nomeModelo: string) => void;
+  aoToken?: (ok: boolean) => void;
 }) {
   if (parte === 1) return <ContratoParte1 nomeProduto={nomeProduto} menor={menor} />;
   if (parte === 2) return <ContratoParte2 />;
-  return <ContratoParte3 idAtivado={idAtivado} nomeProduto={nomeProduto} integracao={integracao} aoSalvarIntegracao={aoSalvarIntegracao} aoSalvo={aoSalvo} aoConcluir={aoConcluir} />;
+  return <ContratoParte3 idAtivado={idAtivado} nomeProduto={nomeProduto} integracao={integracao} aoSalvarIntegracao={aoSalvarIntegracao} aoSalvo={aoSalvo} aoConcluir={aoConcluir} aoToken={aoToken} />;
 }
 
 /** Cabeçalho de cada parte do contrato (o mesmo que o passo 4 do guia mostrava antes do popup). */
@@ -604,10 +629,11 @@ export const PARTES_CONTRATO: { nome: string; titulo: ReactNode; sub: string }[]
 
 /** Popup do passo 4 do guia: o passo a passo da ZapSign em 3 partes (Word, subir o modelo, token e conferência).
  *  Abre pelo "Conectar" do cartão da ZapSign na tela de Integrações; ao salvar o contrato na parte 3, fecha sozinho. */
-export function GuiaContratoPopup({ aberto, aoFechar, cores, parte, aoParte, idAtivado, nomeProduto, menor, integracao, aoSalvarIntegracao, aoSalvo, aoConcluir }: {
+export function GuiaContratoPopup({ aberto, aoFechar, cores, parte, aoParte, idAtivado, nomeProduto, menor, integracao, aoSalvarIntegracao, aoSalvo, aoConcluir, aoToken }: {
   aberto: boolean; aoFechar: () => void; cores: [string, string]; parte: 1 | 2 | 3; aoParte: (p: 1 | 2 | 3) => void;
   idAtivado: string | null; nomeProduto: string; menor: boolean; integracao: ZapsignConfig | undefined;
   aoSalvarIntegracao: (z: ZapsignConfig) => Promise<void>; aoSalvo: (nomeModelo: string) => void; aoConcluir: (nomeModelo: string) => void;
+  aoToken?: (ok: boolean) => void;
 }) {
   const info = PARTES_CONTRATO[parte - 1];
   return (
@@ -632,7 +658,7 @@ export function GuiaContratoPopup({ aberto, aoFechar, cores, parte, aoParte, idA
             <CabecaGuia passo={4} tempo="2 min" sub={info.sub}
               titulo={<span className="ag-popup-tit"><img src={zapsignLogo} alt="ZapSign" />{info.titulo}</span>} />
             <GuiaContrato parte={parte} idAtivado={idAtivado} nomeProduto={nomeProduto} menor={menor} integracao={integracao}
-              aoSalvarIntegracao={aoSalvarIntegracao} aoSalvo={aoSalvo} aoConcluir={aoConcluir} />
+              aoSalvarIntegracao={aoSalvarIntegracao} aoSalvo={aoSalvo} aoConcluir={aoConcluir} aoToken={aoToken} />
           </div>
           <div className="ag-popup-rodape">
             {parte > 1

@@ -218,6 +218,7 @@ export default function Guia() {
       const r = await dados.salvar();
       toast.success(mensagemSalvo(r));
       await enviar("/guia", { etapa: 5, parte: 1, concluido: true }, "PUT");
+      guiaSessao.liberado = true;   // o portão do painel abre na hora
       navegar("/");
     } catch (e) {
       toast.error(msg(e));

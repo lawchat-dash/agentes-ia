@@ -56,7 +56,7 @@ async def test_progresso_do_guia_e_situacao(ambiente):  # noqa: F811
 
     inicio = (await cliente.get("/api/guia", headers=h)).json()
     assert inicio["etapas"] == 5 and inicio["etapa"] == 1 and inicio["concluido"] is False
-    assert set(inicio["situacao"]) == {"canais", "crm", "dados", "agentes_ativos"}
+    assert set(inicio["situacao"]) == {"canais", "crm", "dados", "agentes_ativos", "agentes_total"}
 
     r = (await cliente.put("/api/guia", json={"etapa": 4, "parte": 2}, headers=h)).json()
     assert r["etapa"] == 4 and r["parte"] == 2 and r["concluido"] is False
