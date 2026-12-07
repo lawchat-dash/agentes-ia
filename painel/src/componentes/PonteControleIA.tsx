@@ -27,11 +27,22 @@ function lerParametros(): Parametros {
 
 /** Pedido às rotas públicas, sem cache nem cookie (o link funciona sem login). */
 async function pedirPublico<T>(caminho: string, corpo?: unknown): Promise<T> {
-  const r = await fetch(`/api/controle-ia/publico${caminho}`, {
-    method: corpo === undefined ? "GET" : "POST", credentials: "omit", cache: "no-store",
-    headers: { Accept: "application/json", ...(corpo === undefined ? {} : { "Content-Type": "application/json" }) },
-    body: corpo === undefined ? undefined : JSON.stringify(corpo),
-  });
+  // Tempo-limite: sem ele, um servidor que não responde deixava a tela girando para sempre.
+  const parar = new AbortController();
+  const relogio = window.setTimeout(() => parar.abort(), 20_000);
+  let r: Response;
+  try {
+    r = await fetch(`/api/controle-ia/publico${caminho}`, {
+      method: corpo === undefined ? "GET" : "POST", credentials: "omit", cache: "no-store", signal: parar.signal,
+      headers: { Accept: "application/json", ...(corpo === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+    });
+  } catch {
+    throw new Error(parar.signal.aborted ? "O servidor demorou demais para responder. Clique em atualizar (↻) e tente de novo."
+      : "Sem conexão com o servidor da IA. Confira a internet e clique em atualizar (↻).");
+  } finally {
+    window.clearTimeout(relogio);
+  }
   const texto = await r.text();
   let dados: any = null;
   try { dados = texto ? JSON.parse(texto) : null; } catch { dados = null; }
@@ -167,6 +178,17 @@ function PainelControle({ ctl }: { ctl: Controle }) {
   const [perguntando, setPerguntando] = useState(false);
   const [duracao, setDuracao] = useState<number | null>(null);
   const lead = ctl.lead;
+  if (!lead && !ctl.carregando && ctl.erro) {
+    // Antes ficava para sempre em "Carregando a conversa…" quando o servidor respondia com erro (lead não achado,
+    // link sem os dados da conversa…): agora mostra o motivo.
+    return /não tem lead|não encontr/i.test(ctl.erro) ? (
+      <div className="cia-explica">
+        <SearchX size={28} aria-hidden />
+        <b>Não achamos este contato na IA</b>
+        <p>A IA ainda não atendeu esta conversa (ou ela é de outro número/escritório). Quando a IA responder este contato, o controle aparece aqui.</p>
+      </div>
+    ) : <div className="cia-aviso erro" role="alert">{ctl.erro}</div>;
+  }
   if (!lead) return <div className="cpc-carregando"><Loader2 size={22} className="cia-gira" /> Carregando a conversa…</div>;
   const ligada = lead.ia_ligada && !lead.encerrado;
   const continuar = async () => {
