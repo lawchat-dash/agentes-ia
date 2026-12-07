@@ -267,8 +267,10 @@ FATOS_REATIVACAO: dict[str, tuple[str, ...] | str | None] = {
 }
 GUIA_DA_REATIVACAO = {
     "situacao_bpc": ("cortado | voltou_integral | voltou_parcial | nunca_recebeu | negado (cortado = recebia o BPC e foi "
-                     "cortado, suspenso, cessado ou bloqueado, e hoje não cai nada; voltou_integral = disse que voltou a "
-                     "receber o BPC inteiro, todo mês; voltou_parcial = cai algum valor menor ou não sabe se é o BPC; "
+                     "cortado, suspenso, cessado ou bloqueado, e hoje não cai nada, ou ainda recebe mas chegou aviso ou carta de corte; "
+                     "voltou_integral = disse que voltou a receber o BPC inteiro, todo mês, e os meses parados já foram "
+                     "pagos, sem aviso de novo corte; voltou_parcial = cai algum valor menor, não sabe se é o BPC, ou "
+                     "voltou mas os meses parados não foram pagos; "
                      "nunca_recebeu = nunca recebeu o BPC; negado = pediu e foi negado, sem nunca ter recebido). "
                      "Bolsa Família, auxílio-doença ou aposentadoria cortados não são o BPC: não preencha"),
     "motivo_corte": ("motivo do corte nas palavras do lead (\"CadÚnico desatualizado\", \"renda\", \"perícia disse que "

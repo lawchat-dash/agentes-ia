@@ -47,4 +47,17 @@ def test_travas_de_renda_do_turno_valem_na_reativacao():
 
     assert turno._e_bpc("reativacao_bpc") and turno._e_bpc("bpc_geral") and not turno._e_bpc("auxilio_acidente")
     produto = SimpleNamespace(config=_cfg("bpc-suspenso-v2"))
-    assert turno._renda_por_pessoa_bpc(produto, {"renda_total_reais": 1518, "pessoas_na_casa": 3}) == 506.0
+    assert turno._renda_por_pessoa_bpc(produto, {"renda_total_reais": 1518, "pessoas_na_casa": 3, "situacao_bpc": "nunca_recebeu"}) == 506.0
+
+
+def test_renda_da_reativacao_so_na_rota_b():
+    """Rodada 2 (06/12): na Rota A (cortado) não há conta de renda; na Rota B (nunca recebeu ou negado), há."""
+    from types import SimpleNamespace
+    from app.cerebro import turno
+
+    produto = SimpleNamespace(config=_cfg("bpc-suspenso-v2"))
+    renda = {"renda_total_reais": 1518, "pessoas_na_casa": 3}
+    assert turno._renda_por_pessoa_bpc(produto, {**renda, "situacao_bpc": "cortado"}) is None
+    assert turno._renda_por_pessoa_bpc(produto, renda) is None
+    assert turno._renda_por_pessoa_bpc(produto, {**renda, "situacao_bpc": "negado"}) == 506.0
+    assert "meses parados já foram pagos" in catalogo.GUIA_DA_REATIVACAO["situacao_bpc"]

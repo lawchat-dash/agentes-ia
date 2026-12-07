@@ -965,7 +965,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("pergunta_de_dado_informado",
                                    "O lead já informou " + ", ".join(ja_informados) + " (veja DADOS JÁ INFORMADOS): não "
                                    "pergunte de novo. Reconheça em poucas palavras e faça a próxima pergunta do roteiro."))
-        if (_faixa_da_renda_bpc(produto, saida.fatos_depois) == "qualifica"
+        if (_faixa_da_renda_bpc(produto, saida.fatos_depois) == "qualifica" and _familia(produto) != "reativacao_bpc"
                 and (resposta.get("notificacao") == "analise_humana" or destino == "desqualificado")
                 and str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "sim"
                 and _beneficio_nao_impede(saida.fatos_depois)):
@@ -3265,7 +3265,12 @@ BPC_FAIXA_GASTOS = 1000.00
 def _renda_por_pessoa_bpc(produto: Any, fatos: dict[str, Any]) -> float | None:
     from app.cerebro import catalogo
 
-    if not _e_bpc(catalogo.familia_do_produto(getattr(produto, "config", {}) or {})):
+    familia = catalogo.familia_do_produto(getattr(produto, "config", {}) or {})
+    if not _e_bpc(familia):
+        return None
+    # BPC Suspenso: a conta de renda é só da Rota B (pedido novo). Na Rota A (recebia e foi cortado) não há pergunta de
+    # renda, e a linha de faixa ou a trava renda_bpc_qualifica atrapalhavam (100 cenários, rodada 2, 06/12).
+    if familia == "reativacao_bpc" and str(fatos.get("situacao_bpc") or "") not in ("nunca_recebeu", "negado"):
         return None
     try:
         renda, pessoas = float(fatos.get("renda_total_reais")), int(fatos.get("pessoas_na_casa"))
