@@ -438,12 +438,12 @@
   transition: background .2s, color .2s; }
 .ag-guia .ag-passo-n { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 700;
   background: var(--line); color: var(--ink-3); flex: none; }
-.ag-guia .ag-passo.feito { opacity: 1; color: var(--brand-800); font-weight: 600; }
+.ag-guia .ag-passo.feito { opacity: 1; color: var(--t9b); font-weight: 600; }
 .ag-guia .ag-passo.feito .ag-passo-n { background: var(--t9a); color: #fff; }
 .ag-guia .ag-passo.clica { cursor: pointer; }
-.ag-guia .ag-passo.feito.clica:hover { background: var(--mint); }
-.ag-guia .ag-passo.agora { opacity: 1; background: #ECEFED; color: var(--ink); font-weight: 700; }
-.ag-guia .ag-passo.agora .ag-passo-n { background: var(--ink); color: #fff; }
+.ag-guia .ag-passo.feito.clica:hover { background: color-mix(in srgb, var(--t9a) 10%, #fff); }
+.ag-guia .ag-passo.agora { opacity: 1; background: color-mix(in srgb, var(--t9a) 12%, #fff); color: var(--t9b); font-weight: 700; }
+.ag-guia .ag-passo.agora .ag-passo-n { background: var(--t9a); color: #fff; }
 .ag-guia .ag-passo:disabled { cursor: default; }
 .ag-guia .ag-passo-mob { display: none; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--ink-2); background: #fff; border: 1px solid var(--line);
   border-radius: 99px; padding: 5px 12px; white-space: nowrap; }
@@ -478,3 +478,9 @@
   background: #fff; font: inherit; font-size: 12.5px; font-weight: 600; color: #B42318; cursor: pointer; }
 .ag-guia .tok-remover:hover:not(:disabled) { border-color: #F3B4AE; background: #FEF3F2; }
 .ag-guia .tok-remover:disabled { opacity: .6; cursor: wait; }
+/* Coluna do token: nada passa da borda (o campo encolhe e o botão quebra para baixo se faltar espaço). */
+.ag-guia .tok8 > *, .ag-guia .tok8 .f8, .ag-guia .tok8 .f8-c { min-width: 0; }
+.ag-guia .tok8 .tokrow { flex-wrap: wrap; }
+.ag-guia .tok8 .tokrow input { flex: 1 1 180px; min-width: 0; }
+.ag-guia .tok8.so-fluxo { grid-template-columns: 1fr; max-width: 760px; margin: 0 auto; }
+.ag-guia .tok-ja { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

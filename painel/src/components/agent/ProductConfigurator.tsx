@@ -302,6 +302,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const [name, setName] = useState(editData?.name ?? "");
   // O bootstrap roda dentro de um fechamento antigo (retomada do guia): lê o nome de agora por aqui, não pelo estado.
   const nameRef = useRef(name);
+  // Campos {{ }} que o próprio sistema preencheu (dados do escritório, nome do agente): marcados "Puxado do sistema".
+  const camposDoSistema = useRef<Set<string>>(new Set());
   nameRef.current = name;
   const saveHandlerRef = useRef<(() => Promise<void> | void) | null>(null);
   // Captura leve (sem rede/toast) das edições do agente em foco — usado ao trocar
@@ -439,6 +441,10 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const [guiaPendencias, setGuiaPendencias] = useState<string[] | null>(null);
   // Passo 4 do guia: a tela é a de Integrações real; o passo a passo da ZapSign (3 partes) abre num popup.
   const [guiaZapAberto, setGuiaZapAberto] = useState(false);
+  // Passo Áudios: a tela das duas caixas avisa se ainda está escolhendo e como seguir com a caixa marcada (o Continuar
+  // de baixo abre a parte escolhida, em vez de pular o passo).
+  const escolhaAudiosRef = useRef<{ escolhendo: boolean; seguir: () => void; marcada: "pronta" | "gravar" } | null>(null);
+  const [escolhendoAudios, setEscolhendoAudios] = useState<"pronta" | "gravar" | null>(null);
   // Guia, passo 4: a conta tem token da ZapSign? (null = ainda não sabe; lê de /integracoes e o popup atualiza na hora)
   const [guiaTokenOk, setGuiaTokenOk] = useState<boolean | null>(null);
   useEffect(() => {
@@ -989,7 +995,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
               if ((dadosEsc.nao_tem ?? []).includes(campo.chave)) for (const nome of campo.preenche) if (pede(nome)) excludeGlobalField(nome);
               continue;
             }
-            for (const nome of campo.preenche) if (pede(nome)) applyGlobalField(nome, valor);
+            for (const nome of campo.preenche) if (pede(nome)) { camposDoSistema.current.add(nome); applyGlobalField(nome, valor); }
           }
         }
         // O nome que a IA usa no atendimento ({{NOME AGENTE}}) já vem com o nome escolhido no passo 1 (dá para
@@ -997,7 +1003,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         const nomeAgente = (nameRef.current || (typeof r.name === "string" ? r.name : "")).trim();
         if (nomeAgente) {
           const textoAg = JSON.stringify([pipelineAgentsRef.current, r, draft, defRegras, defDados, defHonorarios, defFaq, defObj]);
-          for (const nome of NOMES_DO_AGENTE) if (textoAg.includes(`{{${nome}}}`)) applyGlobalField(nome, nomeAgente);
+          for (const nome of NOMES_DO_AGENTE) if (textoAg.includes(`{{${nome}}}`)) { camposDoSistema.current.add(nome); applyGlobalField(nome, nomeAgente); }
         }
       }
       return true;
@@ -2302,6 +2308,24 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                           })}
                         </div>
                       )}
+                      {/* Campos que já entraram (dados do escritório, nome do agente ou digitados aqui): continuam à vista, com o
+                          valor, para a pessoa ver o que o sistema puxou sozinho. */}
+                      {Object.keys(fieldValues).length > 0 && (
+                        <div className="mt-4">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748b] mb-2">Já preenchidos ({Object.keys(fieldValues).length})</div>
+                          <div className="space-y-2">
+                            {Object.entries(fieldValues).map(([f, v]) => (
+                              <div key={f} className="rounded-xl border border-[#d1fadf] bg-[#f6fef9] p-3 flex items-center gap-3 flex-wrap">
+                                <code className="rounded px-1.5 py-1 text-[12px] font-semibold text-[#7c3aed] bg-[#ede9fe] shrink-0">{`{{${f}}}`}</code>
+                                <span className="flex-1 min-w-[160px] text-sm font-medium text-[#101828] truncate" title={v}>{v}</span>
+                                <span className="text-[10px] font-bold rounded-full px-2 py-0.5 bg-[#dcfce7] text-[#15803d] inline-flex items-center gap-1 shrink-0">
+                                  <Check className="size-3" strokeWidth={3} />{camposDoSistema.current.has(f) ? "Puxado do sistema" : "Preenchido"}</span>
+                              </div>
+                            ))}
+                          </div>
+                          <p className="text-[11px] text-[#98A2B3] mt-2">Os dados do escritório vêm de <Link to="/dados-escritorio" className="underline">Ajustes › Dados do escritório</Link>: mude lá e vale para todos os agentes.</p>
+                        </div>
+                      )}
                     </Card>
                   )}
 
@@ -2620,7 +2644,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         <BotaoVoltar aoClicar={() => { setGuiaIdParte(2); setStep(1); }} />
         <span className="dica">{comAudio ? (escolhida ? "Escolha feita. Dá para trocar depois." : "Escolha os áudios prontos ou a sua voz para continuar.") : "Não precisa fazer nada nesta etapa."}</span>
         <span className="sp" />
-        <BotaoSeguir texto="Continuar para o conteúdo" ocupado={bootstrapping} aoClicar={async () => {
+        <BotaoSeguir texto={escolhendoAudios ? (escolhendoAudios === "gravar" ? "Ir para o roteiro" : "Continuar") : "Continuar para o conteúdo"} ocupado={bootstrapping} aoClicar={async () => {
+          if (escolhaAudiosRef.current?.escolhendo) { escolhaAudiosRef.current.seguir(); return; }
           if (comAudio && !escolhida) {
             toast.error("Escolha como o agente manda os áudios", { id: "ativar-validacao", description: "Os áudios prontos da IA ou a sua voz." });
             return;
@@ -2708,7 +2733,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
               pausa={humanPause} aoPausa={setHumanPause} temperatura={temperature[0]} aoTemperatura={(v) => setTemperature([v])} />
           )}
           {step === 2 && (
-            <GuiaAudios comAudio={comAudio} carregando={carregandoAudios} idProduto={template.id} nomeProduto={template.name} aoAplicar={aplicouAudios} />
+            <GuiaAudios comAudio={comAudio} carregando={carregandoAudios} idProduto={template.id} nomeProduto={template.name} aoAplicar={aplicouAudios}
+              aoEscolha={(e) => { escolhaAudiosRef.current = e; setEscolhendoAudios(e?.escolhendo ? e.marcada : null); }} />
           )}
           {step === 3 && <div className="ag-conteudo"><AnimatePresence mode="wait" initial={false}>{renderConteudo()}</AnimatePresence></div>}
           {step === 4 && renderIntegracoes(() => setGuiaZapAberto(true), { semCabecalho: true, conectado: contratoOk, modelo: guiaContrato ?? zapModelo ?? null, tokenOk: !!guiaTokenOk })}

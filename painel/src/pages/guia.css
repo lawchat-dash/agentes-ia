@@ -359,3 +359,30 @@
   .guia .g-cabeca h1, .guia .g-boas h1 { font-size: 28px; }
   .guia .g-rodape .g-dica { display: none; }
 }
+
+/* Painel inicial sem agente (B-1): saudação, cartão escuro, vídeo + passos da ativação + suporte, e o espaço dos números. */
+.guia.g-pronta { min-height: 0; padding-bottom: 24px; }
+.guia .g-pi-topo { padding: 4px 2px 2px; }
+.guia .g-pi-topo h1 { margin: 6px 0 6px; font-size: 28px; line-height: 1.2; letter-spacing: -.02em; font-weight: 700; color: var(--ink); }
+.guia .g-pi-topo p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink-3); max-width: 760px; }
+.guia .g-pi-duas { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.guia .g-pi-col { display: grid; gap: 16px; }
+.guia .g-pi-cartao { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 18px; box-shadow: 0 1px 2px rgb(16 24 40/.04); }
+.guia .g-pi-cab { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; }
+.guia .g-pi-cab > svg { flex: none; margin-top: 2px; color: var(--brand-700); }
+.guia .g-pi-cab b, .guia .g-pi-ajuda b, .guia .g-pi-fantasma b { display: block; font-size: 15px; color: var(--ink); }
+.guia .g-pi-cab span, .guia .g-pi-ajuda span, .guia .g-pi-fantasma span { font-size: 13px; color: var(--ink-3); }
+.guia .g-pi-passos { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.guia .g-pi-passos li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 6px; border-radius: 10px; }
+.guia .g-pi-passos li:hover { background: var(--surface-2, #F8FAF9); }
+.guia .g-pi-n { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--mint); color: var(--brand-800); }
+.guia .g-pi-passos b { display: block; font-size: 13.5px; color: var(--ink); }
+.guia .g-pi-passos small { font-size: 12.5px; color: var(--ink-3); }
+.guia .g-pi-ajuda { display: grid; gap: 12px; }
+.guia .g-pi-ajuda .g-btn { justify-self: start; }
+.guia .g-pi-fantasma { display: grid; gap: 12px; }
+.guia .g-pi-fantasma dl { margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.guia .g-pi-fantasma dl div { border: 1px dashed var(--line-2, #CBD8CF); border-radius: 12px; padding: 10px 12px; }
+.guia .g-pi-fantasma dt { font-size: 12px; color: var(--ink-3); }
+.guia .g-pi-fantasma dd { margin: 4px 0 0; font-size: 18px; font-weight: 700; color: var(--ink-3); }
+@media (max-width: 900px) { .guia .g-pi-duas { grid-template-columns: 1fr; } .guia .g-pi-fantasma dl { grid-template-columns: 1fr 1fr; } }

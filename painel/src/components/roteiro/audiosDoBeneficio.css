@@ -103,7 +103,7 @@
 /* Escolha dos áudios (ativação guiada, desenho C-2): duas caixas lado a lado, sem a moldura do cartão. */
 .ab-embutido:has(.ab-corpo-escolha) { background: none !important; border: 0 !important; box-shadow: none !important; }
 .ab-corpo.ab-corpo-escolha { padding: 12px 0 0; overflow: visible; max-height: none; }
-.ab-escolha { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.ab-escolha { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: stretch; }
 .ab-op { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 20px 18px 16px; border: 1.5px solid #E2E9E4; border-radius: 16px;
   background: #fff; color: #0C1811; cursor: pointer; text-align: left; transition: border-color .15s, box-shadow .15s; }
 .ab-op:hover { border-color: #A7DDB5; }
@@ -158,3 +158,8 @@
 .ab-op-muda b { margin-right: 6px; }
 .ab-op-ir { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; font-weight: 650; color: #00852A; }
 @media (max-width: 760px) { .ab-escolha { grid-template-columns: 1fr; } }
+/* "O que muda" sempre no pé da caixa: as duas ficam da mesma altura e alinhadas. */
+.ab-op-muda { margin-top: auto !important; }
+.ab-abrindo { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.ab-giro { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #D8E3DB; border-top-color: #00852A; animation: ab-gira .8s linear infinite; }
+@keyframes ab-gira { to { transform: rotate(360deg); } }

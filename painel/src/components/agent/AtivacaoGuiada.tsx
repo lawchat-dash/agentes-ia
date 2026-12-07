@@ -303,12 +303,13 @@ export function GuiaComportamento({ espera, aoEspera, tamanho, aoTamanho, pausa,
 }
 
 // ------------------------------------------------------------------------------------------------ passo 2
-export function GuiaAudios({ comAudio, carregando, idProduto, nomeProduto, aoAplicar }: {
+export function GuiaAudios({ comAudio, carregando, idProduto, nomeProduto, aoAplicar, aoEscolha }: {
   /** false = este produto/plano não manda áudio: o agente responde por texto. */
   comAudio: boolean; carregando: boolean; idProduto: string; nomeProduto: string;
   aoAplicar: (escolhida: EscolhaDoProduto, resultado?: ResultadoUsarVoz) => void;
+  aoEscolha?: (e: { escolhendo: boolean; seguir: () => void; marcada: "pronta" | "gravar" } | null) => void;
 }) {
-  if (carregando) return <div className="ag-carregando"><span className="ag-giro" />Carregando os áudios…</div>;
+  if (carregando) return <div className="ag-carregando"><span className="ag-giro" />Preparando os áudios do agente…</div>;
   if (!comAudio) {
     return (
       <div className="au7 ag-cena">
@@ -319,7 +320,7 @@ export function GuiaAudios({ comAudio, carregando, idProduto, nomeProduto, aoApl
   }
   return (
     <div className="au7 ag-cena">
-      <AudiosDoBeneficioEmbutido idProduto={idProduto} nome={nomeProduto} aoAplicar={aoAplicar} />
+      <AudiosDoBeneficioEmbutido idProduto={idProduto} nome={nomeProduto} aoAplicar={aoAplicar} aoEscolha={aoEscolha} />
     </div>
   );
 }
@@ -464,7 +465,11 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
   const buscarModelos = async (tk: string) => {
     setErroToken(null);
     const { models, error } = await sincronizarModelos(tk);
-    if (error) { setErroToken(error); return; }
+    if (error) {
+      // "Erro 502" cru não diz nada: a ZapSign recusou ou não respondeu.
+      setErroToken(/^erro \d+$/i.test(error.trim()) ? "A ZapSign não respondeu agora. Confira se o token ainda vale (ZapSign › Integrações › API ZapSign) e tente de novo." : error);
+      return;
+    }
     if (tk) { setToken(""); await conta.reload(); }
     setModelos(models ?? []);
   };
@@ -517,6 +522,9 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
   };
 
   const temConta = conta.temToken || (modelos?.length ?? 0) > 0;
+  // Conta que já tem token (ex.: ativando o segundo produto): não precisa do passo a passo nem do vídeo.
+  const [trocando, setTrocando] = useState(false);
+  const jaConectado = conta.temToken && !trocando;
   const passo1Feito = temConta && !!modelos;
   useEffect(() => { if (!conta.loading) aoToken?.(temConta); }, [temConta, conta.loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -540,13 +548,23 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
   return (
     <div className="ct8 ag-cena">
       <section className="ag-cartao zap8">
-        <header className="ag-cab"><div><h3>Pegue o token e conecte aqui</h3><p>O token é a chave que deixa a LawChat usar o seu modelo. Veja onde ele fica e cole abaixo.</p></div></header>
+        <header className="ag-cab"><div>{jaConectado
+          ? <><h3>A sua ZapSign já está conectada</h3><p>Escolha o modelo de contrato deste agente. Criou um modelo novo? Clique em Sincronizar modelos.</p></>
+          : <><h3>Pegue o token e conecte aqui</h3><p>O token é a chave que deixa a LawChat usar o seu modelo. Veja onde ele fica e cole abaixo.</p></>}</div></header>
         <div className="ag-corpo">
-          <div className="tok8">
-            <div><Gif arquivo="etapa-08-6-pegar-token-zapsign.gif" alt="Onde pegar o token na ZapSign"
-              legenda={<>Na ZapSign: <b>Configurações › Integrações</b>, aba <b>API ZapSign</b>, ligue a API e clique em <b>Copiar</b>.</>} /></div>
+          <div className={`tok8 ${jaConectado ? "so-fluxo" : ""}`}>
+            {!jaConectado && <div><Gif arquivo="etapa-08-6-pegar-token-zapsign.gif" alt="Onde pegar o token na ZapSign"
+              legenda={<>Na ZapSign: <b>Configurações › Integrações</b>, aba <b>API ZapSign</b>, ligue a API e clique em <b>Copiar</b>.</>} /></div>}
             <div className="fluxo8">
               <div className={`f8 ${passo1Feito ? "feito" : "agora"}`}><span className="ag-n">{passo1Feito ? "✓" : "1"}</span><div className="f8-c">
+                {jaConectado ? <>
+                  <b>Token da ZapSign já conectado</b><small>A sua conta já tem o token{conta.finalSegredo ? ` (final ${conta.finalSegredo})` : ""}: não precisa colar de novo.</small>
+                  <div className="tok-ja">
+                    <button type="button" className="ag-btn verde" disabled={syncing} onClick={() => void buscarModelos("")}>
+                      {syncing ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}Sincronizar modelos</button>
+                    <button type="button" className="ag-btn" onClick={() => setTrocando(true)}>Trocar token</button>
+                  </div>
+                </> : <>
                 <b>Cole o token da ZapSign</b><small>O que você copiou em Integrações › API ZapSign.</small>
                 <div className="tokrow">
                   <input value={token} onChange={(e) => setToken(e.target.value)}
@@ -556,6 +574,7 @@ function ContratoParte3({ idAtivado, nomeProduto, integracao, aoSalvarIntegracao
                     {syncing ? <Loader2 size={15} className="animate-spin" /> : null}{token.trim() ? "Conectar" : "Buscar modelos"}
                   </button>
                 </div>
+                </>}
                 {syncing && <span className="ag-ok"><span className="ag-giro mini" />Buscando os modelos da sua ZapSign…</span>}
                 {erroToken && <div className="ag-erro">{erroToken}</div>}
                 {!syncing && modelos && <div className="salvo8 tok-salvo"><Check size={15} /><span><b>Token salvo e conectado!</b> {modelos.length === 1 ? "Achamos 1 modelo" : `Achamos ${modelos.length} modelos`} na sua ZapSign. Agora escolha o modelo aqui embaixo.</span></div>}

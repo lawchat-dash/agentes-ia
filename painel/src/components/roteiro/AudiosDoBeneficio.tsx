@@ -75,20 +75,23 @@ export function AudiosDoBeneficio(props: PropsAudios) {
 }
 
 /** O mesmo conteúdo do popup, dentro da página (ativação guiada, passo Áudios): sem o botão Fechar. */
-export function AudiosDoBeneficioEmbutido({ idProduto, nome, aoAplicar }: {
+export function AudiosDoBeneficioEmbutido({ idProduto, nome, aoAplicar, aoEscolha }: {
   idProduto: string; nome?: string; aoAplicar?: PropsAudios["aoAplicar"];
+  /** Tela das duas caixas: avisa quem abriu se ainda está escolhendo e como seguir com a caixa marcada. */
+  aoEscolha?: (e: { escolhendo: boolean; seguir: () => void; marcada: AbaAudios } | null) => void;
 }) {
   const [enviando, setEnviando] = useState(false);
   return (
     <div className="ab-dialogo vp-dialogo ab-embutido">
       <MioloAudios idProduto={idProduto} nome={nome} aberto aoFechar={() => {}} aoAplicar={aoAplicar}
-        enviando={enviando} setEnviando={setEnviando} embutido />
+        enviando={enviando} setEnviando={setEnviando} embutido aoEscolha={aoEscolha} />
     </div>
   );
 }
 
-function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoAplicar, enviando, setEnviando, embutido = false }: PropsAudios & {
+function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoAplicar, enviando, setEnviando, embutido = false, aoEscolha }: PropsAudios & {
   enviando: boolean; setEnviando: (v: boolean) => void; embutido?: boolean;
+  aoEscolha?: (e: { escolhendo: boolean; seguir: () => void; marcada: AbaAudios } | null) => void;
 }) {
   const [vozes, setVozes] = useState<VozesDoProduto | null>(null);
   const [roteiro, setRoteiro] = useState<RoteiroDoProduto | null>(null);
@@ -97,6 +100,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
   const [aba, setAba] = useState<AbaAudios>("pronta");
   // Embutido (ativação guiada): primeiro a pessoa ESCOLHE o caminho em duas caixas; só depois abre a parte escolhida.
   const [escolheu, setEscolheu] = useState(false);
+  const [marcada, setMarcada] = useState<AbaAudios | null>(null);
   const [nomeEscritorio, setNomeEscritorio] = useState("");
   useEffect(() => {
     if (!embutido) return;
@@ -192,6 +196,14 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
   const temVozes = !!vozes?.vozes.length;
   const gravadasMinhas = partes.filter((p) => p.gravacao && (p.gravacao.origem ?? "propria") === "propria").length;
 
+  const marcadaAgora: AbaAudios = marcada ?? hoje?.modo ?? (temVozes ? "pronta" : "gravar");
+  const escolhendoAgora = embutido && !escolheu && !!roteiro;
+  useEffect(() => {
+    if (!aoEscolha) return;
+    aoEscolha(escolhendoAgora ? { escolhendo: true, marcada: marcadaAgora, seguir: () => { setAba(marcadaAgora); setEscolheu(true); } } : null);
+  }, [escolhendoAgora, marcadaAgora]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => aoEscolha?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const textoTitulo = `Áudios do agente${titulo ? ` · ${titulo}` : ""}`;
   const textoSub = embutido && !escolheu ? "Escolha um caminho. Um ou outro, sem misturar: dá para trocar depois." : "Escolha um caminho: os áudios prontos da IA ou a sua voz. Um ou outro, sem misturar.";
   return (
@@ -218,10 +230,10 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
 
         <div className={`ab-corpo ${embutido && !escolheu ? "ab-corpo-escolha" : ""}`} ref={corpo}>
           {erro ? <p className="ab-vazio">{erro}</p>
-            : !roteiro ? <p className="ab-vazio">Abrindo os áudios…</p>
+            : !roteiro ? <p className="ab-vazio ab-abrindo"><span className="ab-giro" aria-hidden />Abrindo os áudios…</p>
             : embutido && !escolheu ? (
-              <EscolhaDosAudios vozes={vozes} partes={partes} hoje={hoje?.modo ?? null} temVozes={temVozes}
-                escritorio={nomeEscritorio} aoEscolher={(id) => { setAba(id); setEscolheu(true); }} />
+              <EscolhaDosAudios vozes={vozes} partes={partes} marcada={marcadaAgora} temVozes={temVozes}
+                escritorio={nomeEscritorio} aoMarcar={setMarcada} />
             )
             : aba === "pronta" ? (
               !temVozes ? <p className="ab-vazio">Este benefício ainda não tem áudios prontos. Grave com a sua voz.</p> : <>
@@ -382,9 +394,9 @@ export function ResumoAudios({ vozes, roteiro, aoAbrir }: {
 
 /** Ativação guiada, passo Áudios: as duas caixas (desenho C-2). Áudios prontos da IA, com a voz de verdade tocando
  *  num balão de WhatsApp, ou gravar com a voz da equipe, com a primeira parte do roteiro. Clicar numa caixa abre a parte dela. */
-function EscolhaDosAudios({ vozes, partes, hoje, temVozes, escritorio, aoEscolher }: {
-  vozes: VozesDoProduto | null; partes: ParteRoteiro[]; hoje: AbaAudios | null; temVozes: boolean; escritorio: string;
-  aoEscolher: (aba: AbaAudios) => void;
+function EscolhaDosAudios({ vozes, partes, marcada, temVozes, escritorio, aoMarcar }: {
+  vozes: VozesDoProduto | null; partes: ParteRoteiro[]; marcada: AbaAudios; temVozes: boolean; escritorio: string;
+  aoMarcar: (aba: AbaAudios) => void;
 }) {
   const voz = [...(vozes?.vozes ?? [])].sort((a, b) => b.partes_cobertas - a.partes_cobertas)[0] ?? null;
   const audioDa = (p?: ParteRoteiro) => (p && voz ? voz.audios.find((a) => a.id_parte === p.id) ?? null : null);
@@ -395,12 +407,11 @@ function EscolhaDosAudios({ vozes, partes, hoje, temVozes, escritorio, aoEscolhe
   const quando = (p: ParteRoteiro, i: number) => i === 0 ? "Quando o lead chama pela 1ª vez" : /assinad/i.test(p.titulo) ? "Quando o lead assina o contrato" : p.titulo;
   const videos = partes.filter((p) => p.tipo === "video").length;
   const p1 = partes[0];
-  const marcada: AbaAudios = hoje ?? (temVozes ? "pronta" : "gravar");
   return (
     <div className="ab-escolha" role="radiogroup" aria-label="Como o agente fala com os leads">
       <div role="radio" aria-checked={marcada === "pronta"} aria-disabled={!temVozes} tabIndex={temVozes ? 0 : -1}
         className={`ab-op ${marcada === "pronta" ? "on" : ""} ${temVozes ? "" : "off"}`}
-        onClick={() => temVozes && aoEscolher("pronta")} onKeyDown={(e) => { if (temVozes && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); aoEscolher("pronta"); } }}>
+        onClick={() => temVozes && aoMarcar("pronta")} onKeyDown={(e) => { if (temVozes && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); aoMarcar("pronta"); } }}>
         {temVozes && <span className="ab-op-selo">★ Recomendado para começar hoje</span>}
         <span className="ab-op-radio" aria-hidden />
         <span className="ab-op-ico"><Headphones size={19} /></span>
@@ -424,11 +435,10 @@ function EscolhaDosAudios({ vozes, partes, hoje, temVozes, escritorio, aoEscolhe
           </div>
         </>}
         <span className="ab-op-muda"><b>O que muda:</b> nada para gravar. Começa a atender hoje.</span>
-        <span className="ab-op-ir">Ouvir todos e escolher a voz <ArrowRight size={14} /></span>
       </div>
 
       <div role="radio" aria-checked={marcada === "gravar"} tabIndex={0} className={`ab-op ${marcada === "gravar" ? "on" : ""}`}
-        onClick={() => aoEscolher("gravar")} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aoEscolher("gravar"); } }}>
+        onClick={() => aoMarcar("gravar")} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aoMarcar("gravar"); } }}>
         <span className="ab-op-radio" aria-hidden />
         <span className="ab-op-ico"><Mic size={19} /></span>
         <b className="ab-op-tit">Gravar com a voz da equipe</b>
@@ -444,7 +454,6 @@ function EscolhaDosAudios({ vozes, partes, hoje, temVozes, escritorio, aoEscolhe
           </div>
         )}
         <span className="ab-op-muda"><b>O que muda:</b> o agente ativa hoje. O que você ainda não gravou, ele manda em texto; cada áudio entra assim que você grava.</span>
-        <span className="ab-op-ir">Ir para o roteiro <ArrowRight size={14} /></span>
       </div>
     </div>
   );
