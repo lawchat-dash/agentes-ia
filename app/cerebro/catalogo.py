@@ -111,7 +111,9 @@ GUIA_DA_QUALIFICACAO = {
     # Fatos do BPC/LOAS (famílias bpc_*). Sem eles no esquema, a IA enfiava "autismo" no bairro e "70 anos" na profissão.
     "beneficiario_relacao": "proprio | filho | pai_mae | conjuge | outro (quem vai receber o benefício, em relação a "
                             "quem está falando: \"é pro meu filho\" = filho; \"é pra mim\" = proprio; \"pra minha mãe\" = "
-                            "pai_mae; neto, sobrinho, irmão = outro)",
+                            "pai_mae; neto, sobrinho, irmão = outro. Se no meio da conversa o lead passa a contar o "
+                            "PRÓPRIO caso, com a idade e a condição dele (\"eu tenho 69 anos e sou cadeirante\"), = "
+                            "proprio, e quem era o caso antes vai para outros_beneficiarios)",
     "beneficiario_idade": "idade de quem vai receber o benefício, em anos (número inteiro; bebê de meses = 0)",
     "condicao_saude": "doença, deficiência ou condição de quem vai receber (\"autismo\", \"TEA\", \"cadeirante\"), nas "
                       "palavras do lead. Nunca vai para bairro, profissão nem outro dado do contrato",

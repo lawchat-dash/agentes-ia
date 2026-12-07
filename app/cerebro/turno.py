@@ -482,7 +482,9 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _telefone_sem_pedido(entrada, saida)
         _numero_da_casa_pela_resposta(entrada, saida)
     if catalogo:
+        _beneficiario_proprio_pela_fala(entrada, produto, saida)
         _renda_total_pela_fala(entrada, produto, saida)
+        _renda_junta(entrada, produto, saida)
         if _e_bpc(_familia(produto)):
             _crianca_mora_com_pela_resposta(entrada, saida)
     if entrada.enriquecer is not None:
@@ -789,8 +791,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_renda)
     elif _e_bpc(_familia(produto)) and saida.fatos_depois.get("renda_casa") not in (None, ""):
         linhas.append("\n" + LINHA_RENDA_SEM_CONTA)
+    if linha_que_falta := _linha_da_renda_que_falta(produto, saida.fatos_depois):
+        linhas.append("\n" + linha_que_falta)
     if _adulto_so_hiv_ou_dependencia(produto, saida.fatos_depois):
         linhas.append("\n" + LINHA_ADULTO_SO_HIV_OU_DEPENDENCIA)
+    _outro_beneficio_do_idoso(entrada, produto, saida, etapa)
     if _e_bpc(_familia(produto)) and (resposta_cad := _cadunico_respondido(entrada)):
         _gravar_controle(saida, MARCA_CADUNICO, resposta_cad)
         linhas.append(f"\nCadÚnico já respondido pelo lead (\"{resposta_cad}\"): não pergunte de novo.")
@@ -981,6 +986,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 bool(do_lead.get("outro_produto")) or _turno_de_outro_beneficio(entrada, produto, saida),
                 etapa=etapa, fatos=saida.fatos_depois)):
             guardas.append(_Guarda("midia_do_roteiro_faltando", faltando))     # leve: refaz uma vez
+        textos_ditos = [m["texto"] for m in mensagens if m["tipo"] == "texto"]
+        if not destino and (sem_abertura := _apresentacao_faltando(
+                entrada, textos_ditos,
+                bool(do_lead.get("outro_produto")) or _turno_de_outro_beneficio(entrada, produto, saida),
+                etapa=etapa, sistema=sistema)):
+            guardas.append(_Guarda("apresentacao_faltando", sem_abertura))     # leve: refaz uma vez
+        if _pede_renda_que_ja_tem(saida.fatos_depois, textos_ditos):
+            guardas.append(_Guarda("renda_que_o_sistema_deduziu",
+                                   "O sistema já fez a conta da renda (veja a linha do sistema): não pergunte esse valor. "
+                                   "Confirme numa frase o valor que falta e siga o roteiro."))
+        if crianca_adulto := _crianca_dito_a_adulto(produto, saida.fatos_depois, textos_ditos):
+            guardas.append(_Guarda("crianca_dito_a_adulto", crianca_adulto))
+        if dia_a_dia := _dia_a_dia_perguntado_demais(entrada, produto, textos_ditos):
+            guardas.append(_Guarda("dia_a_dia_perguntado_demais", dia_a_dia))
         if sem_honorarios := _closer_sem_honorarios(entrada, produto, etapa, destino, mensagens, permitidas):
             guardas.append(_Guarda("honorarios_antes_de_contratos", sem_honorarios))   # na insistência, fica no Closer
         # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
@@ -3411,6 +3430,8 @@ def valor_da_renda(texto: str) -> int | None:
     limpo = re.sub(r"\b(?:uns|umas|cerca de|mais ou menos|aproximadamente|quase|reais|real|por mes|mensal|ao mes|no mes|"
                    r"liquido|bruto|so|somente|apenas|de)\b|r\$", " ", bruto)
     limpo = re.sub(r"\s+", " ", limpo).strip(" .!")
+    # Centavos ditos com espaço (07/12, lead real: "2984 00", "2456 32"): vira "2984,00", nunca 298400.
+    limpo = re.sub(r"^(\d{1,3}(?:\.\d{3})+|\d{3,})\s(\d{2})$", r"\1,\2", limpo)
     palavras = normalizar_texto(limpo)
     if _VALOR_INCERTO.search(palavras) or len(re.findall(r"\d+(?:[.,]\d+)*", limpo)) > 1:
         return None
@@ -3578,6 +3599,192 @@ def _renda_total_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None
     _gravar_controle(saida, MARCA_RENDA_DO_SISTEMA, valor)
 
 
+# ------------------------------------------------------------------ renda junta e o que falta (decisão do dono, 07/12)
+# Lead real (Maria Elena, Elson): "salário meu e da minha neta é de 2984 00", depois "2984 00 esta é nossa renda
+# mensal", "digitei errado, é 3984 00" e "a minha é 2456 32" — e a IA pediu "separadamente" duas vezes e depois o valor
+# da neta. Regra do dono: o total que o lead disse vale; quando ele diz uma das partes, o sistema faz total − parte e a
+# IA só confirma ("Então a sua neta recebe uns R$ 1.527,68 por mês, certo?").
+MARCA_RENDA_JUNTA = "_renda_junta_dita"
+MARCA_PARTE_DA_RENDA = "_renda_parte_dita"
+_FALA_DE_TOTAL = re.compile(
+    r"\b(?:nossa renda|renda (?:da casa|de todos|total|nossa|junta)|no total|tudo junto|juntando|somando|soma|"
+    r"somad[oa]s?|nos dois juntos|a gente ganha|nos ganhamos|ganhamos)\b"
+    r"|\b(?:salario|renda|dinheiro)s? (?:meu|minha|nosso|nossa) e (?:d[oa] |o |a )?(?:minh[ao]|meu|seu|sua|del[ea])\b")
+_CORRECAO_DE_VALOR = re.compile(r"\b(?:digitei errado|escrevi errado|errei|na verdade|corrigindo|desculpa,? (?:e|eh)|"
+                                r"me enganei|o certo e)\b")
+_FALA_DE_PARTE = re.compile(r"^(?:a |o )?(?:minha|meu|dela|dele|da minha \w+|do meu \w+|eu (?:ganho|recebo)|"
+                            r"ela (?:ganha|recebe)|ele (?:ganha|recebe))\b")
+_PERGUNTA_DE_VALOR = re.compile(r"\bquanto (?:ela|ele|sua|seu|a sua|o seu|voce|vc|cada um|cada uma)?\s*\w*\s*"
+                                r"(?:recebe|ganha|tira)\b|\bseparad\w*\b|\bde cada um\b")
+_REAIS = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+)(?:(?:,|\s)(\d{2}))?(?![\d])"
+                    r"(?!\s*(?:anos?|pessoas?|meses|mes|filhos?|dias?|horas?)\b)")
+
+
+def valores_em_reais(texto: str) -> list[float]:
+    """Valores em reais numa fala, com centavos ditos de qualquer jeito: "2984 00", "2.456,32", "de2984 00", "1621".
+    Números pequenos (idade, pessoas da casa) ficam de fora (menos de 50)."""
+    valores = []
+    for inteiro, centavos in _REAIS.findall(re.sub(r"(?i)r\$", " ", str(texto or ""))):
+        valor = int(inteiro.replace(".", "")) + (int(centavos) / 100 if centavos else 0)
+        if valor >= 50:
+            valores.append(round(valor, 2))
+    return valores
+
+
+def _reais(valor: float) -> str:
+    return f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _renda_junta(entrada: Entrada, produto: Any, saida: Saida) -> None:
+    """Grava o total que o lead disse (MARCA_RENDA_JUNTA) e a parte de uma pessoa (MARCA_PARTE_DA_RENDA). O total vira
+    renda_total_reais só quando é seguro (ninguém de fora do grupo, sem programa social na fala); a dedução vale sempre."""
+    from app.cerebro.extrator import _PROGRAMA_SOCIAL
+
+    if not _e_bpc(_familia(produto)):
+        return
+    fala = " ".join(entrada.novas)
+    normal = normalizar_texto(fala)
+    valores = valores_em_reais(fala)
+    if len(valores) != 1:
+        return
+    valor = valores[0]
+    total_antes = entrada.fatos.get(MARCA_RENDA_JUNTA)
+    pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
+    e_total = bool(_FALA_DE_TOTAL.search(normal)) or (total_antes not in (None, "") and _CORRECAO_DE_VALOR.search(normal)
+                                                       and not _FALA_DE_PARTE.search(normal))
+    if e_total:
+        _gravar_controle(saida, MARCA_RENDA_JUNTA, valor)
+        saida.fatos_depois[MARCA_RENDA_JUNTA] = valor
+        if total_antes not in (None, "") and float(total_antes) != valor:
+            _gravar_controle(saida, MARCA_PARTE_DA_RENDA, "")      # total novo: a parte antiga não vale mais
+            saida.fatos_depois.pop(MARCA_PARTE_DA_RENDA, None)
+        fatos = saida.fatos_depois
+        seguro = (not _PROGRAMA_SOCIAL.search(normal) and not fatos.get("moradores_fora_do_grupo")
+                  and not _FORA_DO_GRUPO.search(normal)
+                  and not any(f.get("chave") == "renda_total_reais" and f.get("fonte") != "sistema"
+                              for f in saida.fatos_novos))
+        if seguro:
+            saida.fatos_novos.append({"chave": "renda_total_reais", "valor": int(round(valor)), "trecho": fala.strip(),
+                                      "fonte": "sistema"})
+            fatos["renda_total_reais"] = int(round(valor))
+            _gravar_controle(saida, MARCA_RENDA_DO_SISTEMA, int(round(valor)))
+        return
+    if total_antes in (None, "") or valor >= float(total_antes):
+        return
+    if _FALA_DE_PARTE.search(normal) or _PERGUNTA_DE_VALOR.search(pergunta):
+        _gravar_controle(saida, MARCA_PARTE_DA_RENDA, valor)
+        saida.fatos_depois[MARCA_PARTE_DA_RENDA] = valor
+
+
+def _linha_da_renda_que_falta(produto: Any, fatos: dict[str, Any]) -> str | None:
+    if not _e_bpc(_familia(produto)):
+        return None
+    total, parte = fatos.get(MARCA_RENDA_JUNTA), fatos.get(MARCA_PARTE_DA_RENDA)
+    if total in (None, ""):
+        return None
+    if parte in (None, ""):
+        return (f"(sistema) O lead já disse que a renda junta é R$ {_reais(float(total))} por mês: esse total vale. Não "
+                "peça a renda \"separadamente\" de novo; se precisar, pergunte UMA vez só a parte de uma das pessoas.")
+    resto = round(float(total) - float(parte), 2)
+    return (f"(sistema) Conta do sistema: renda junta R$ {_reais(float(total))} − parte informada R$ "
+            f"{_reais(float(parte))} = R$ {_reais(resto)} da outra pessoa. Não pergunte esse valor: confirme numa frase "
+            f"(\"Então [a outra pessoa] recebe uns R$ {_reais(resto)} por mês, certo?\") e siga o roteiro.")
+
+
+def _pede_renda_que_ja_tem(fatos: dict[str, Any], textos: list[str]) -> bool:
+    """A IA pede um valor que o sistema já deduziu (ou o total "separadamente" de novo, quando a parte já veio)."""
+    if fatos.get(MARCA_RENDA_JUNTA) in (None, "") or fatos.get(MARCA_PARTE_DA_RENDA) in (None, ""):
+        return False
+    return any(_PERGUNTA_DE_VALOR.search(normalizar_texto(q)) for t in textos for q in _PERGUNTA.findall(t or ""))
+
+
+# Troca de quem vai receber (mesmo lead, 20:48): "Eu tenho 69 anos e sou auditiva… estou em cadeira de rodas" — o
+# extrator gravou beneficiario_idade = 69, mas beneficiario_relacao ficou "filho" e a família/renda saíram erradas.
+_IDADE_DE_QUEM_FALA = re.compile(r"\beu (?:tenho|to com|estou com|fiz|vou fazer) (\d{1,3}) anos\b")
+
+
+def _beneficiario_proprio_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
+    if not _e_bpc(_familia(produto)):
+        return
+    fatos = saida.fatos_depois
+    achado = _IDADE_DE_QUEM_FALA.search(normalizar_texto(" ".join(entrada.novas)))
+    if not achado or str(fatos.get("beneficiario_relacao") or "") == "proprio":
+        return
+    if str(fatos.get("beneficiario_idade") or "") != achado.group(1):
+        return                               # a idade de quem fala não virou a do beneficiário: segue o caso de antes
+    saida.fatos_novos.append({"chave": "beneficiario_relacao", "valor": "proprio", "trecho": achado.group(0),
+                              "fonte": "sistema"})
+    fatos["beneficiario_relacao"] = "proprio"
+
+
+# Apresentação (lead real 9e498383, 07/12): na 1ª resposta a IA trocou a abertura do roteiro por um acolhimento e não
+# disse o nome dela nem o do escritório. Vale para todos os produtos do catálogo.
+def _apresentacao_faltando(entrada: Entrada, textos: list[str], outro_produto: bool, etapa: str = "sdr",
+                           sistema: str = "") -> str | None:
+    if outro_produto or etapa != "sdr" or any(m.get("autor") == "você" for m in entrada.historico):
+        return None
+    nome = normalizar_texto(str(entrada.agente or ""))
+    # Só cobra quando o roteiro do SDR tem a apresentação com o nome da atendente (todo produto do catálogo tem).
+    if not nome or nome not in normalizar_texto(sistema) or nome in normalizar_texto(" ".join(textos)):
+        return None
+    return ("É a primeira resposta da conversa: comece pela abertura do roteiro, com o seu nome e o do escritório (o texto "
+            "de apresentação). Se o lead contou algo difícil, acolha em 1 frase junto da abertura, não no lugar dela.")
+
+
+# Teste do dono (07/12, TDAH de 16 anos): a IA perguntou do dia a dia 3 vezes ("como afeta o dia a dia…", "ele tem
+# dificuldade na escola, fica agressivo…?", "ele tem muita dificuldade na escola por causa do TDAH?"). O roteiro deixa
+# perguntar uma vez e, se a resposta vier vaga, mais uma. Respondidas as duas, a 3ª é barrada e a IA segue (laudo).
+_PERGUNTA_DO_DIA_A_DIA = re.compile(r"\b(?:dia a dia|rotina|afeta|dificuldades?|na escola|agressiv\w*|obedece\w*|"
+                                    r"para quiet\w*|comportamento|crises?|sono|se alimentar|tomar banho|se vestir)\b")
+# A pergunta da 2.1 ("tem alguma condição de saúde… que dificulte o dia a dia?") e a do laudo não são a do dia a dia.
+_NAO_E_DO_DIA_A_DIA = re.compile(r"\b(?:condicao de saude|alguma condicao|laudo|relatorio|diagnostico\w*\?)")
+
+
+def _e_pergunta_do_dia_a_dia(pergunta: str) -> bool:
+    normal = normalizar_texto(pergunta)
+    return bool(_PERGUNTA_DO_DIA_A_DIA.search(normal)) and not _NAO_E_DO_DIA_A_DIA.search(normal)
+
+
+def _dia_a_dia_perguntado_demais(entrada: Entrada, produto: Any, textos: list[str]) -> str | None:
+    if not _e_bpc(_familia(produto)):
+        return None
+    if not any(_e_pergunta_do_dia_a_dia(q) for t in textos for q in _PERGUNTA.findall(t or "")):
+        return None
+    respondidas, ia_perguntou = 0, False
+    for mensagem in entrada.historico or []:
+        texto = str(mensagem.get("texto") or "")
+        if mensagem.get("autor") == "você":
+            ia_perguntou = any(_e_pergunta_do_dia_a_dia(q) for q in _PERGUNTA.findall(texto))
+        elif mensagem.get("autor") == "lead" and ia_perguntou and texto.strip():
+            respondidas += 1
+            ia_perguntou = False
+    if ia_perguntou and any(t.strip() for t in entrada.novas):
+        respondidas += 1                     # a resposta do lead chega agora, neste turno
+    if respondidas < 1:
+        return None
+    # Decisão do dono (07/12): "não é uma regra para insistir: o que ele falar continua, e a análise vê". Qualquer
+    # resposta sobre o dia a dia (mesmo vaga, "atrapalha muito") basta; não há segunda pergunta.
+    return ("O lead já contou como a condição afeta o dia a dia, e o que ele disse basta (mesmo que seja pouco): não "
+            "pergunte disso de novo nem peça exemplos. Acolha em poucas palavras, sem repetir o acolhimento anterior, e "
+            "siga para a próxima pergunta do roteiro (o laudo).")
+
+
+_DIZ_CRIANCA = re.compile(r"\bcrianc\w*\b")
+
+
+def _crianca_dito_a_adulto(produto: Any, fatos: dict[str, Any], textos: list[str]) -> str | None:
+    """Beneficiário adulto chamado de "criança" (07/12: "Qual o nome da criança?" a quem falava do filho de 48 anos)."""
+    from app.contrato.dados import idade_do_titular
+
+    if not _e_bpc(_familia(produto)):
+        return None
+    idade = idade_do_titular(fatos)
+    if idade is None or idade < 18 or not any(_DIZ_CRIANCA.search(normalizar_texto(t)) for t in textos):
+        return None
+    return (f"Quem vai receber é adulto ({idade} anos): não diga \"criança\". Fale \"ele\", \"ela\" ou o nome, e siga a "
+            "mesma resposta.")
+
+
 def _faixa_da_renda_bpc(produto: Any, fatos: dict[str, Any]) -> str | None:
     por_pessoa = _renda_por_pessoa_bpc(produto, fatos)
     if por_pessoa is None:
@@ -3719,6 +3926,25 @@ def _parece_pessoa(texto_normalizado: str) -> bool:
         return True
     sobra = [p for p in re.findall(r"[a-z]+", texto_normalizado) if p not in _NAO_E_PESSOA and len(p) >= 3]
     return bool(sobra)
+
+
+def _outro_beneficio_do_idoso(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> None:
+    """Pedido do dono (07/12, Maria Elena): no BPC do Autismo/TDAH/TOD, quando aparece como caso uma pessoa de 65 anos ou
+    mais (ela mesma, com 69), o aviso à equipe é também de OUTRO BENEFÍCIO (BPC Idoso), não só "mais de uma pessoa".
+    A IA segue a conversa (sem pausa), como no aviso de outro benefício pelo texto."""
+    from app.contrato.dados import idade_do_titular
+
+    if _familia(produto) != "bpc_infantil" or entrada.fatos.get(MARCA_AVISO_OUTRO_BENEFICIO) \
+            or "outro_beneficio" in saida.sinais:
+        return
+    idade = idade_do_titular(saida.fatos_depois)
+    if idade is None or idade < 65:
+        return
+    _gravar_controle(saida, MARCA_AVISO_OUTRO_BENEFICIO, True)
+    saida.sinais = list(dict.fromkeys([*saida.sinais, "outro_beneficio"]))
+    saida.eventos.append(_evento("sinal_outro_beneficio", "aviso", "lead",
+                                 f"Caso de BPC Idoso na conversa ({idade} anos): outro benefício para a equipe ver. A IA "
+                                 "segue a conversa.", pausa=False, etapa=etapa, texto=" ".join(entrada.novas)[:200]))
 
 
 def _mais_de_um_beneficiario(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> str | None:
@@ -6933,6 +7159,10 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
         urls = _urls_do_roteiro(entrada, permitidas, re.compile(nome))
         return [] if not urls or set(urls) & (ja_enviadas | na_resposta) else urls
 
+    if primeira and not catalogo.e_bpc(familia) and falta(r"\bvideo inicial\b"):
+        # 07/12: a cobrança do vídeo inicial era só do BPC; o Auxílio e a Maternidade que têm o vídeo no roteiro também.
+        return ("O roteiro manda o vídeo inicial na abertura: se o lead é lead de verdade e não pediu outro benefício, "
+                "mande o link do vídeo inicial do roteiro (exato, sozinho no balão) antes do texto.")
     if familia == "salario_maternidade":
         fatos = fatos or {}
         if (etapa == "sdr" and str(fatos.get("situacao") or "") == "gestante" and _MENSAGEM_2_DO_A3.search(textos)
