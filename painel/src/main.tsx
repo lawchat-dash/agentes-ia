@@ -76,10 +76,14 @@ function ConversaAntiga() {
   return <Navigate to={id ? `/atendimento?lead=${id}` : "/atendimento"} replace />;
 }
 const AdminProdutoEditor = lazy(() => import("@/pages/admin/AdminProdutoEditor"));
-const Ativar = lazy(() => import("@/pages/Ativar"));
 // Guia do primeiro login (tela cheia): o Painel inicial manda para cá quem ainda não terminou (telas/Inicio.tsx).
 const Guia = lazy(() => import("@/pages/Guia"));
 const AtivarGuiado = lazy(() => import("@/pages/AtivarGuiado"));
+/** O wizard antigo (/ativar/:slug) virou a ativação guiada: todo link antigo cai nela, que retoma onde parou. */
+function IrParaGuiada() {
+  const { slug } = useParams();
+  return <Navigate to={`/guia/ativar/${slug}`} replace />;
+}
 const ProdutoEditor = lazy(() => import("@/pages/ProdutoEditor"));
 
 /**
@@ -159,7 +163,7 @@ function Rotas() {
     <Routes>
       {/* Telas de tela cheia (fora da barra lateral), como no agents-lawchat-main */}
       {podeGerir && <>
-        <Route path="/ativar/:slug" element={precisaEscritorio(<Ativar />)} />
+        <Route path="/ativar/:slug" element={<IrParaGuiada />} />
         <Route path="/guia" element={precisaEscritorio(<Guia />)} />
         <Route path="/guia/ativar/:slug" element={precisaEscritorio(<AtivarGuiado />)} />
         <Route path="/meus-produtos/:id" element={precisaEscritorio(<ProdutoEditor />)} />

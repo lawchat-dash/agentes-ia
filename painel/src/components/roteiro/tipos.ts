@@ -70,8 +70,8 @@ export function ativacaoDoProduto(p: Pick<ProdutoComRoteiro, "slug" | "ativado" 
   { situacao: "ativo" | "rascunho" | "novo"; caminho: string; texto: string } {
   const status = p.status_ativacao !== undefined ? p.status_ativacao : (p.ativado ? "ativo" : null);
   if (status === "ativo") return { situacao: "ativo", caminho: "/meus-produtos", texto: "Já ativo: o agente já manda os áudios desta escolha." };
-  if (status === "rascunho") return { situacao: "rascunho", caminho: `/ativar/${p.slug}?continuar=1`, texto: "Ativação começada: continue de onde parou." };
-  return { situacao: "novo", caminho: `/ativar/${p.slug}`, texto: "Ainda não ativado." };
+  if (status === "rascunho") return { situacao: "rascunho", caminho: `/guia/ativar/${p.slug}`, texto: "Ativação começada: continue de onde parou." };
+  return { situacao: "novo", caminho: `/guia/ativar/${p.slug}`, texto: "Ainda não ativado." };
 }
 
 export const NOME_SECAO: Record<Secao, string> = { videos: "Vídeos", principais: "Áudios principais", objecoes: "Quebra de objeção" };
