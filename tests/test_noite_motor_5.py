@@ -638,3 +638,16 @@ def test_pedido_de_ajuda_por_dependencia_e_detectado():
     assert padrao.search(turno.normalizar_texto("não estou muito interessado no benefício, preciso é de ajuda"))
     assert not padrao.search(turno.normalizar_texto("preciso de ajuda com o benefício do meu filho"))
     assert "dependencia_e_pedido_de_ajuda" in turno.catalogo.REGRAS_DE_SITUACAO if hasattr(turno, "catalogo") else True
+
+
+def test_adulto_so_com_hiv_ou_dependencia_no_bpc_autismo_e_desqualificado():
+    """Decisão do dono (07/12, Maria Elena): filho de 48 anos com HIV e alcoolismo → desqualifica."""
+    assert turno._adulto_so_hiv_ou_dependencia(_ProdutoBpc(), {"beneficiario_idade": 48,
+                                                              "condicao_saude": "HIV e dependência química"})
+    assert turno._adulto_so_hiv_ou_dependencia(_ProdutoBpc(), {"beneficiario_idade": 30, "condicao_saude": "alcoolismo"})
+
+
+def test_crianca_com_hiv_ou_adulto_com_autismo_segue():
+    assert not turno._adulto_so_hiv_ou_dependencia(_ProdutoBpc(), {"beneficiario_idade": 12, "condicao_saude": "HIV"})
+    assert not turno._adulto_so_hiv_ou_dependencia(_ProdutoBpc(), {"beneficiario_idade": 20,
+                                                                  "condicao_saude": "autismo e uso de drogas"})

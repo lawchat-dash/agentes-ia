@@ -470,6 +470,9 @@ class ClienteHelena:
         texto: str | None = None, url_arquivo: str | None = None,
     ) -> str | None:
         """Envia texto ou arquivo no atendimento. Devolve o id da mensagem criada."""
+        from app.canal.sem_marca import sem_lawchat
+
+        texto = sem_lawchat(texto)              # "LawChat" nunca vai ao lead (regra do dono, 07/12)
         corpo: dict[str, Any] = {"text": texto} if texto is not None else {"fileUrl": url_arquivo}
         if id_canal:
             corpo["channelId"] = id_canal

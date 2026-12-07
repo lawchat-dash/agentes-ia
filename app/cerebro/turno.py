@@ -766,6 +766,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_renda)
     elif _e_bpc(_familia(produto)) and saida.fatos_depois.get("renda_casa") not in (None, ""):
         linhas.append("\n" + LINHA_RENDA_SEM_CONTA)
+    if _adulto_so_hiv_ou_dependencia(produto, saida.fatos_depois):
+        linhas.append("\n" + LINHA_ADULTO_SO_HIV_OU_DEPENDENCIA)
     if _e_bpc(_familia(produto)) and (resposta_cad := _cadunico_respondido(entrada)):
         _gravar_controle(saida, MARCA_CADUNICO, resposta_cad)
         linhas.append(f"\nCadÚnico já respondido pelo lead (\"{resposta_cad}\"): não pergunte de novo.")
@@ -3439,6 +3441,32 @@ def _crianca_mora_com_pela_resposta(entrada: Entrada, saida: Saida) -> None:
     saida.fatos_depois["crianca_mora_com"] = valor
 
 
+_SO_HIV_OU_DEPENDENCIA = re.compile(r"\b(?:hiv|aids|soropositiv\w*|alcool\w*|dependen\w*|drog\w*|crack|cocaina|"
+                                    r"maconha|vici\w*|bebida|caps ad)\b")
+_OUTRA_CONDICAO = re.compile(r"\b(?:autis\w*|tea|tdah|tod|down|deficien\w*|paralisia|epilep\w*|cegueira|cego|surd\w*|"
+                             r"esquizofren\w*|bipolar|depress\w*|intelectual|sindrome|cancer|avc|amput\w*|cadeirante)\b")
+LINHA_ADULTO_SO_HIV_OU_DEPENDENCIA = (
+    "(sistema) Decisão do escritório: este produto é para crianças e adolescentes com autismo, TDAH e TOD; adulto cuja "
+    "condição é só dependência química e/ou HIV não segue. Se o lead pediu ajuda (vício ou crise), acolha antes e diga "
+    "que o CAPS AD, pelo SUS, atende de graça. Depois explique com carinho, sem \"não garante\" nem \"não se enquadra\": "
+    "\"o nosso trabalho é focado em crianças e adolescentes com autismo, TDAH e TOD, então não conseguimos seguir com "
+    "esse caso\", e acione o Desqualificado.")
+
+
+def _adulto_so_hiv_ou_dependencia(produto: Any, fatos: dict[str, Any]) -> bool:
+    """Decisão do dono (07/12, Maria Elena: filho de 48 anos com HIV e alcoolismo): no BPC do Autismo/TDAH/TOD, adulto
+    (18+) cuja condição é só dependência química e/ou HIV é desqualificado. Criança ou adolescente com HIV segue."""
+    from app.contrato.dados import idade_do_titular
+
+    if _familia(produto) != "bpc_infantil":
+        return False
+    idade = idade_do_titular(fatos)
+    if idade is None or idade < 18:
+        return False
+    condicao = normalizar_texto(str(fatos.get("condicao_saude") or ""))
+    return bool(_SO_HIV_OU_DEPENDENCIA.search(condicao)) and not _OUTRA_CONDICAO.search(condicao)
+
+
 def _crianca_longe_dos_pais(fatos: dict[str, Any]) -> bool:
     """Quem vai receber é criança e não mora com a mãe nem com o pai (decisão de 30/11: guarda sem adoção desqualifica;
     o roteiro manda para a análise da equipe)."""
@@ -4342,6 +4370,8 @@ def _desqualificacao_sem_motivo(entrada: Entrada, produto: Any, saida: Saida, de
 
     if destino != "desqualificado" or saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
         return None                         # criança no Auxílio: o motivo é a idade (o lead contou), já marcado
+    if _adulto_so_hiv_ou_dependencia(produto, saida.fatos_depois):
+        return None                         # decisão do dono (07/12): adulto só com HIV/dependência no BPC infantil
     ultima = _ultima_resposta_da_ia(entrada.historico)
     confirmou = any(_CONFIRMACAO_FEITA.search(normalizar(t)) for t in ultima)
     # Já pediu a confirmação duas vezes seguidas: a 3ª seria laço (teste real, 29/11: "você não tinha outra renda?" ->

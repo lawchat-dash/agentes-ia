@@ -256,6 +256,9 @@ class HelenaConta:
     async def enviar_no_atendimento(self, id_sessao: str, *, texto: str | None = None, url_arquivo: str | None = None,
                                     id_canal: str | None = None) -> str | None:
         """Mensagem no atendimento do lead (link do contrato, confirmação de assinatura, lembrete)."""
+        from app.canal.sem_marca import sem_lawchat
+
+        texto = sem_lawchat(texto)              # "LawChat" nunca vai ao lead (regra do dono, 07/12)
         corpo: dict[str, Any] = {"text": texto} if texto is not None else {"fileUrl": url_arquivo}
         if id_canal:
             corpo["channelId"] = id_canal
@@ -270,6 +273,9 @@ class HelenaConta:
 
     async def enviar_modelo_no_atendimento(self, id_sessao: str, id_modelo: str, parametros: dict[str, str] | None = None) -> str | None:
         """Modelo aprovado no atendimento: único jeito de falar no número oficial depois de 24 h sem resposta."""
+        from app.canal.sem_marca import sem_lawchat
+
+        parametros = {k: (sem_lawchat(v) if isinstance(v, str) else v) for k, v in (parametros or {}).items()}
         dados = await self._pedir("POST", f"chat/v1/session/{id_sessao}/message",
                                   json={"templateId": id_modelo, "parameters": parametros or {}}) or {}
         return dados.get("id") if isinstance(dados, dict) else None

@@ -1189,8 +1189,9 @@ REGRAS_DE_SITUACAO = {
         "é de ajuda\"): nesta resposta só acolha em 1 ou 2 frases, sem julgar, e diga que o CAPS AD (pelo SUS, no posto "
         "de saúde ou no CRAS da cidade) atende de graça quem quer parar; não mande vídeo, áudio, preço nem pergunta do "
         "roteiro e termine perguntando, com cuidado, se ele quer seguir com o benefício agora ou prefere depois. Se a "
-        "dependência é de quem vai receber (o filho, o marido), é uma condição de saúde como outra: acolha em 1 frase, "
-        "siga o roteiro e nunca diga que ela \"não garante\", \"sozinha não basta\" ou \"não é deficiência\"."),
+        "dependência é de quem vai receber (o filho, o marido), acolha em 1 frase e siga o roteiro e a linha do sistema "
+        "(no BPC do Autismo, adulto só com dependência química ou HIV não segue: decisão do escritório); nunca diga que "
+        "ela \"não garante\", \"sozinha não basta\" ou \"não é deficiência\"."),
     "crise_de_saude": ("Lead em crise de saúde agora (hospital, crise): \"Cuida de você primeiro; quando estiver melhor, é "
                        "só me chamar aqui que seguimos.\", sem perguntas nem preço. Pedido de serviço de saúde: \"O posto "
                        "de saúde ou o CRAS mais perto de você orienta\", sem endereço nem telefone."),
