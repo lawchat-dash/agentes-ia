@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, Info, Inbox, KeyRound, XCircle } from "lucide-react";
 import { createPortal } from "react-dom";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { toast } from "sonner";
 import { api, geracaoAtual, guardarResposta, marcarEsperaSemDado, ultimaResposta } from "../api";
 
@@ -253,25 +254,54 @@ export interface OpcoesConfirmar {
 }
 
 /** Confirmação no estilo do painel, no lugar do window.confirm. Prefira o useConfirmar. */
+/** Acima de tudo: das janelas do painel (.ov, z-index 40) e dos popups Radix/shadcn (z-50, ex.: "Áudios do agente"). */
+export const Z_CONFIRMAR = 70;
+
+/**
+ * Confirmação. Feita com o Dialog do Radix (não com o Modal) para funcionar também DENTRO de um popup Radix: o popup
+ * deixa o resto da página sem clique (pointer-events: none no body) e prende o foco, e o Modal comum abria atrás dele
+ * (z-index 40 contra 50). Era o "a lixeira e o trocar áudio não fazem nada" no popup dos áudios do agente (07/12).
+ * Radix dentro de Radix empilha certo: só a de cima recebe clique, Esc e Tab.
+ */
 export function ConfirmarModal({ titulo, texto, confirmar = "Confirmar", cancelar = "Cancelar", perigo, aoResponder }: OpcoesConfirmar & { aoResponder: (sim: boolean) => void }) {
   const Icone = perigo ? AlertTriangle : Info;
   const cor = perigo ? "var(--bad)" : "var(--acento-forte)";
   const suave = perigo ? "var(--bad-soft)" : "var(--acento-suave)";
+  const caixa = useRef<HTMLDivElement>(null);
+  const respondida = useRef(false);
+  const responder = (sim: boolean) => { if (respondida.current) return; respondida.current = true; aoResponder(sim); };
+  // Na pilha das janelas: o Modal comum que estiver embaixo não fecha junto no Esc nem prende o Tab enquanto esta está aberta.
+  useEffect(() => {
+    const eu = Symbol("confirmar");
+    pilhaModais.push(eu);
+    return () => { const i = pilhaModais.indexOf(eu); if (i >= 0) pilhaModais.splice(i, 1); };
+  }, []);
   return (
-    <Modal titulo={titulo} largura={460} aoFechar={() => aoResponder(false)}
-      rodape={<>
-        <span className="sp" />
-        <button type="button" className="btn ghost" onClick={() => aoResponder(false)} data-autofocus={perigo ? "" : undefined}>{cancelar}</button>
-        <button type="button" className="btn pri" onClick={() => aoResponder(true)} data-autofocus={perigo ? undefined : ""}
-          style={perigo ? { background: "var(--bad)", borderColor: "var(--bad)", color: "#fff" } : undefined}>{confirmar}</button>
-      </>}>
-      {texto && (
-        <div className="flex items-start gap-3">
-          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl" style={{ background: suave, color: cor }}><Icone size={18} /></span>
-          <div className="pt-1.5 text-[13.5px] leading-relaxed" style={{ color: "var(--ink-2)" }}>{texto}</div>
-        </div>
-      )}
-    </Modal>
+    <DialogPrimitive.Root open onOpenChange={(aberta) => { if (!aberta) responder(false); }}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="ov" style={{ zIndex: Z_CONFIRMAR, pointerEvents: "auto" }}>
+          <DialogPrimitive.Content ref={caixa} className="modal outline-none" aria-describedby={undefined}
+            style={{ width: "min(460px, calc(100% - 32px))", pointerEvents: "auto" }}
+            onOpenAutoFocus={(e) => { e.preventDefault(); caixa.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true }); }}>
+            <div className="modal-h"><DialogPrimitive.Title asChild><h2>{titulo}</h2></DialogPrimitive.Title></div>
+            {texto && (
+              <div className="modal-b">
+                <div className="flex items-start gap-3">
+                  <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl" style={{ background: suave, color: cor }}><Icone size={18} /></span>
+                  <div className="pt-1.5 text-[13.5px] leading-relaxed" style={{ color: "var(--ink-2)" }}>{texto}</div>
+                </div>
+              </div>
+            )}
+            <div className="modal-f">
+              <span className="sp" />
+              <button type="button" className="btn ghost" onClick={() => responder(false)} data-autofocus={perigo ? "" : undefined}>{cancelar}</button>
+              <button type="button" className="btn pri" onClick={() => responder(true)} data-autofocus={perigo ? undefined : ""}
+                style={perigo ? { background: "var(--bad)", borderColor: "var(--bad)", color: "#fff" } : undefined}>{confirmar}</button>
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Overlay>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
