@@ -290,7 +290,7 @@ function ControlePeloLinkComConversa({ p }: { p: Parametros }) {
 }
 
 function ControlePelaSessao({ p, temConversa }: { p: Parametros; temConversa: boolean }) {
-  const alvo = useMemo<Alvo | null>(() => (temConversa ? { sessao: p.sessao, contato: p.contato, telefone: p.telefone } : null), [p, temConversa]);
+  const alvo = useMemo<Alvo | null>(() => (temConversa ? { sessao: p.sessao, contato: p.contato, telefone: p.telefone, conta: p.conta } : null), [p, temConversa]);
   const ctl = useLeadIA(alvo, true);
   const semLogin = /entre de novo|usuário desativado/i.test(ctl.erro || "");
   if (!temConversa) return <><Cabecalho /><SemConversa /></>;

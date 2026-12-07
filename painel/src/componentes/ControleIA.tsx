@@ -112,7 +112,9 @@ export function useLeadIA(alvo: Alvo | null, ativo: boolean) {
     if (!lead || ocupado) return;
     setOcupado(true); setAviso(null);
     try {
-      const corpo = acao === "desativar" ? { id_lead: lead.id_lead, minutos, conta: alvo?.conta } : { id_lead: lead.id_lead, conta: alvo?.conta };
+      // Contato sem lead (id_lead vazio): vão os dados da conversa e o servidor grava o contato já desativado.
+      const conversa = lead.id_lead ? {} : { sessao: alvo?.sessao, contato: alvo?.contato, telefone: alvo?.telefone };
+      const corpo = acao === "desativar" ? { id_lead: lead.id_lead, minutos, conta: alvo?.conta, ...conversa } : { id_lead: lead.id_lead, conta: alvo?.conta };
       const r = await enviar<RespostaAcao>(`/controle-ia/${acao}`, corpo);
       setLead({ ...r.lead, por: lead.por });
       setAviso({ tipo: "ok", texto: r.mensagem });

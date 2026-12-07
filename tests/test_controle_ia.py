@@ -231,8 +231,12 @@ async def test_link_da_conversa_sem_login(ambiente, monkeypatch):  # noqa: F811
     # Sem atendimento: pelo telefone.
     assert (await cliente.get("/api/controle-ia/publico/lead",
                               params=q(id_do_atendimento=""))).json()["por"] == "telefone"
-    # Conta de outro escritório (com o segredo dele): o lead não existe lá.
+    # Conta de outro escritório (com o segredo dele): o lead não existe lá. Com telefone, aparece como contato novo
+    # (dá para desativar); sem telefone, "não tem lead".
     r = await cliente.get("/api/controle-ia/publico/lead", params=q(id_da_conta=conta2, segredo=segredo2))
+    assert r.status_code == 200 and r.json()["sem_cadastro"] is True and r.json()["ia_ligada"] is True, r.text
+    r = await cliente.get("/api/controle-ia/publico/lead",
+                          params=q(id_da_conta=conta2, segredo=segredo2, telefone_do_contato=""))
     assert r.status_code == 404 and "não tem lead" in r.json()["detail"]
     # Conta desconhecida, inválida ou ausente.
     r = await cliente.get("/api/controle-ia/publico/lead", params=q(id_da_conta=str(uuid.uuid4())))
@@ -298,3 +302,56 @@ async def test_link_da_conversa_sem_login(ambiente, monkeypatch):  # noqa: F811
                for _ in range(3)]
     assert codigos == [404, 404, 429]
     ci._pedidos.clear()
+
+
+# ------------------------------------------------------------------ contato que a IA ainda não atendeu (07/12)
+@pg
+async def test_desativar_contato_sem_lead_grava_desativado(ambiente):  # noqa: F811
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(ci.api)
+    pool = banco._pool
+    ci._pedidos.clear()
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    marca = uuid.uuid4().hex[:6]
+    esc, h, canal, _agente, conta = await _semear(cliente, pool, f"Sem lead {marca}")
+    segredo = ci.segredo_do_link(esc)
+    fone = "55439" + str(uuid.uuid4().int)[:8]
+    sessao, contato_ext = f"sess-n-{marca}", f"cont-n-{marca}"
+    cliente.cookies.clear()
+    corpo = {"id_da_conta": conta, "segredo": segredo, "id_do_atendimento": sessao, "id_do_contato": contato_ext,
+             "telefone_do_contato": fone}
+
+    r = await cliente.get("/api/controle-ia/publico/lead", params=corpo)
+    assert r.status_code == 200 and r.json()["sem_cadastro"] is True and fone not in r.text, r.text
+    assert not await pool.fetchval("select count(*) from agentesia_contatos where telefone_normalizado = $1", fone)
+
+    # Reativar quem não existe: continua "não tem lead" (nada a religar).
+    assert (await cliente.post("/api/controle-ia/publico/reativar", json=corpo)).status_code == 404
+
+    r = await cliente.post("/api/controle-ia/publico/desativar", json={**corpo, "minutos": 0})
+    assert r.status_code == 200, r.text
+    assert r.json()["mudou"] is True and r.json()["lead"]["ia_ligada"] is False
+    lead = await pool.fetchrow(
+        """select l.id, l.estado, l.motivo_estado, l.id_sessao_helena, l.id_canal, l.origem, c.id_contato_helena
+           from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
+           where c.id_escritorio = $1::uuid and c.telefone_normalizado = $2""", esc, fone)
+    assert (lead["estado"], lead["motivo_estado"], lead["id_sessao_helena"], lead["id_contato_helena"]) ==         ("pausado", "desativada_pela_equipe", sessao, contato_ext)
+    assert str(lead["id_canal"]) == str(canal) and "controle_ia" in str(lead["origem"])
+    assert await _notas(pool, str(lead["id"])) == 1
+
+    # Agora o lead existe: o link acha, mostra desativada, e o reativar funciona.
+    r = await cliente.get("/api/controle-ia/publico/lead", params=corpo)
+    assert r.status_code == 200 and r.json()["ia_ligada"] is False and "sem_cadastro" not in r.json()
+    r = await cliente.post("/api/controle-ia/publico/reativar", json=corpo)
+    assert r.status_code == 200 and r.json()["lead"]["ia_ligada"] is True
+
+    # Pelo painel (sessão): contato sem lead e sem id_lead, pelos dados da conversa.
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    fone2 = "55439" + str(uuid.uuid4().int)[:8]
+    r = await cliente.get("/api/controle-ia/lead", params={"telefone": fone2}, headers=h)
+    assert r.status_code == 200 and r.json()["sem_cadastro"] is True and r.json()["id_lead"] == ""
+    r = await cliente.post("/api/controle-ia/desativar", json={"id_lead": "", "telefone": fone2, "minutos": 30}, headers=h)
+    assert r.status_code == 200 and r.json()["lead"]["ia_ligada"] is False and r.json()["lead"]["id_lead"], r.text
+    # Sem telefone nenhum: não tem como guardar.
+    r = await cliente.post("/api/controle-ia/desativar", json={"id_lead": "", "sessao": "nada"}, headers=h)
+    assert r.status_code == 400

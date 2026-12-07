@@ -157,8 +157,11 @@ async def lead_da_conversa(pedido: Request, sessao: str = "", contato: str = "",
     if not (sessao or contato or telefone):
         raise HTTPException(400, "Informe o atendimento, o contato ou o telefone da conversa.")
     pool = _repo(pedido).pool
-    achado = await _achar(pool, await _escritorio(pool, ctx, conta), sessao, contato, telefone)
+    id_escritorio = await _escritorio(pool, ctx, conta)
+    achado = await _achar(pool, id_escritorio, sessao, contato, telefone)
     if not achado:
+        if await _pode_guardar(pool, id_escritorio, telefone):
+            return _resumo_sem_cadastro(telefone)        # ainda sem lead: Desativar grava o contato já desativado
         raise HTTPException(404, NAO_ACHOU)
     return _resumo(*achado)
 
@@ -179,9 +182,12 @@ async def buscar(pedido: Request, q: str = "", conta: str = "", ctx: Contexto = 
 
 
 class Desativar(BaseModel):
-    id_lead: str
+    id_lead: str = ""                # vazio = contato sem lead: vale a conversa (sessao/contato/telefone)
     conta: str | None = None
     minutos: Literal[0, 30, 120, 1440] = 0
+    sessao: str | None = None
+    contato: str | None = None
+    telefone: str | None = None
 
 
 class Reativar(BaseModel):
@@ -255,6 +261,18 @@ async def _aplicar(pool: Any, id_escritorio: str, antes: Any, ligar: bool, minut
 
 @api.post("/desativar")
 async def desativar(dados: Desativar, pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    if not dados.id_lead:
+        pool = _repo(pedido).pool
+        id_escritorio = await _escritorio(pool, ctx, dados.conta)
+        sessao, contato, telefone = _limpo(dados.sessao), _limpo(dados.contato), _limpo(dados.telefone, 30)
+        if not (sessao or contato or telefone):
+            raise HTTPException(400, "Informe o atendimento, o contato ou o telefone da conversa.")
+        achado = await _achar(pool, id_escritorio, sessao, contato, telefone)
+        if achado:                   # o lead apareceu nesse meio tempo (a pessoa escreveu): desativa ele
+            return await _mudar(pedido, ctx, str(achado[0]["id"]), ligar=False, minutos=dados.minutos, conta=dados.conta)
+        r, depois = await _desativar_novo(pool, id_escritorio, sessao, contato, telefone, dados.minutos, origem="painel",
+                                          id_usuario=ctx.id_usuario)
+        return {**r, "lead": _resumo(depois, "novo")}
     return await _mudar(pedido, ctx, dados.id_lead, ligar=False, minutos=dados.minutos, conta=dados.conta)
 
 
@@ -327,6 +345,13 @@ async def _escritorio_da_conta(pedido: Request, conta: str, segredo: str = "") -
     return str(achado)
 
 
+class NaoAchou(HTTPException):
+    """Conversa sem lead no escritório (leva o escritório e os dados já limpos para gravar o contato novo)."""
+    def __init__(self, id_escritorio: str, sessao: str, contato: str, telefone: str) -> None:
+        super().__init__(404, NAO_ACHOU)
+        self.id_escritorio, self.sessao, self.contato, self.telefone = id_escritorio, sessao, contato, telefone
+
+
 async def _lead_do_link(pedido: Request, conta: str, segredo: str, sessao: str, contato: str,
                         telefone: str) -> tuple[str, Any, str]:
     id_escritorio = await _escritorio_da_conta(pedido, conta, segredo)
@@ -335,7 +360,7 @@ async def _lead_do_link(pedido: Request, conta: str, segredo: str, sessao: str, 
         raise HTTPException(400, "O link veio sem os dados da conversa. Abra pelo botão dentro de uma conversa.")
     achado = await _achar(_repo(pedido).pool, id_escritorio, sessao, contato, telefone)
     if not achado:
-        raise HTTPException(404, NAO_ACHOU)
+        raise NaoAchou(id_escritorio, sessao, contato, telefone)
     return id_escritorio, achado[0], achado[1]
 
 
@@ -359,15 +384,25 @@ async def lead_pelo_link(pedido: Request, id_da_conta: str = "", segredo: str = 
                          id_do_contato: str = "", telefone_do_contato: str = "") -> dict[str, Any]:
     """Popup do link da conversa: status da IA do lead (sem login; a conta da plataforma acha o escritório e o
     segredo do link prova que o link é daquele escritório)."""
-    _id, linha, por = await _lead_do_link(pedido, id_da_conta, segredo, id_do_atendimento, id_do_contato,
-                                          telefone_do_contato)
+    try:
+        _id, linha, por = await _lead_do_link(pedido, id_da_conta, segredo, id_do_atendimento, id_do_contato,
+                                              telefone_do_contato)
+    except NaoAchou as falta:
+        if await _pode_guardar(_repo(pedido).pool, falta.id_escritorio, falta.telefone):
+            return _publico(_resumo_sem_cadastro(falta.telefone))   # Desativar grava o contato já desativado
+        raise
     return _publico(_resumo(linha, por))
 
 
 async def _mudar_pelo_link(pedido: Request, dados: AcaoPublica, ligar: bool) -> dict[str, Any]:
-    id_escritorio, linha, por = await _lead_do_link(pedido, dados.id_da_conta or "", dados.segredo or "",
-                                                    dados.id_do_atendimento or "",
-                                                    dados.id_do_contato or "", dados.telefone_do_contato or "")
+    try:
+        id_escritorio, linha, por = await _lead_do_link(pedido, dados.id_da_conta or "", dados.segredo or "",
+                                                        dados.id_do_atendimento or "",
+                                                        dados.id_do_contato or "", dados.telefone_do_contato or "")
+    except NaoAchou as falta:
+        if ligar:
+            raise
+        return await _desativar_novo_pelo_link(pedido, falta, dados)
     if linha["estado"] == "encerrado":
         raise HTTPException(409, "Esta conversa está encerrada: a IA não atende mais. Para voltar, use a tela Conversas.")
     pool = _repo(pedido).pool
@@ -392,3 +427,128 @@ async def desativar_pelo_link(dados: AcaoPublica, pedido: Request) -> dict[str, 
 @api.post("/publico/reativar")
 async def reativar_pelo_link(dados: AcaoPublica, pedido: Request) -> dict[str, Any]:
     return await _mudar_pelo_link(pedido, dados, ligar=True)
+
+
+# ============================================================================ contato que a IA ainda não atendeu
+# Decisão do dono (07/12): a equipe desativa a IA de um contato que ainda não tem lead (a IA nunca respondeu, ou o
+# número chegou por outro caminho). O sistema grava o contato e um lead por número do escritório JÁ com a IA
+# desativada; quando a pessoa escrever, o motor acha esse lead pausado e fica quieto (achar_ou_criar_lead não mexe no
+# estado de um lead que já existe). origem.criado_por = 'controle_ia' marca esses leads.
+SEM_TELEFONE = ("Não achamos este contato na IA e o link veio sem o telefone da conversa, então não dá para guardar "
+                "o contato desativado. Confira se o link tem telefone_do_contato.")
+SEM_NUMERO = "O escritório ainda não tem nenhum número ligado à IA: não há onde desativar."
+
+
+def _resumo_sem_cadastro(telefone: str, nome: str | None = None) -> dict[str, Any]:
+    """Resumo de um contato sem lead: a tela mostra 'IA ligada' e o botão Desativar (que grava o contato)."""
+    return {
+        "id_lead": "", "nome": nome or "Contato novo", "telefone": mascarar_telefone(normalizar_telefone(telefone)),
+        "agente": None, "etapa": None, "etapa_nome": "ainda não atendido pela IA", "estado": "ativo",
+        "ia_ligada": True, "encerrado": False, "motivo": None, "pausado_ate": None, "tem_atendimento": False,
+        "ia_desligada_escritorio": False, "sem_cadastro": True, "por": "novo",
+    }
+
+
+def _telefone_valido(telefone: str) -> str | None:
+    normalizado = normalizar_telefone(telefone) if telefone else None
+    return normalizado if normalizado and normalizado.startswith("55") and len(normalizado) in (12, 13) else None
+
+
+async def _pode_guardar(pool: Any, id_escritorio: str, telefone: str) -> bool:
+    """Dá para guardar este contato desativado? (telefone de verdade e ao menos um número do escritório com agente)"""
+    if not _telefone_valido(telefone):
+        return False
+    return bool(await pool.fetchval(
+        """select 1 from agentesia_canais c join agentesia_agentes a on a.id_canal = c.id
+           where c.id_escritorio = $1::uuid and c.ativo and a.situacao <> 'arquivado' limit 1""", id_escritorio))
+
+
+async def _guardar_contato(pool: Any, id_escritorio: str, sessao: str, contato: str, telefone: str) -> list[str]:
+    """Grava o contato (ou reaproveita o que já existe) e um lead por número ativo do escritório, para a IA desativar.
+    Devolve os ids dos leads (o primeiro é o desta conversa). Sem telefone válido ou sem número: HTTP 400/409."""
+    normalizado = _telefone_valido(telefone)
+    if not normalizado:
+        raise HTTPException(400, SEM_TELEFONE)
+    contato_ext = contato if contato and ID_EXTERNO.fullmatch(contato) else None
+    sessao_ext = sessao if sessao and ID_EXTERNO.fullmatch(sessao) else None
+    async with pool.acquire() as conexao, conexao.transaction():
+        canais = await conexao.fetch(
+            """select distinct on (c.id) c.id as id_canal, a.id as id_agente,
+                      (select e.id from agentesia_agente_etapas e where e.id_agente = a.id and e.principal limit 1) as id_etapa
+               from agentesia_canais c join agentesia_agentes a on a.id_canal = c.id
+               where c.id_escritorio = $1::uuid and c.ativo and a.situacao <> 'arquivado'
+               order by c.id, (a.situacao = 'ativo') desc, a.criado_em desc""", id_escritorio)
+        if not canais:
+            raise HTTPException(409, SEM_NUMERO)
+        _normal, _ddd, oito = _partes_do_telefone(normalizado)
+        id_contato = await conexao.fetchval(
+            """select id from agentesia_contatos where id_escritorio = $1::uuid
+                 and (telefone_normalizado = $2 or ($3::text is not null and id_contato_helena = $3))
+               order by (telefone_normalizado = $2) desc limit 1""", id_escritorio, normalizado, contato_ext)
+        if id_contato is None:
+            # Mesmo número gravado sem o nono dígito (DDD + 8 últimos): só se for UM contato.
+            parecidos = await conexao.fetch(
+                """select id from agentesia_contatos where id_escritorio = $1::uuid and right(telefone_normalizado, 8) = $2
+                     and substr(telefone_normalizado, 1, 4) = $3 limit 2""", id_escritorio, oito, normalizado[:4])
+            if len(parecidos) == 1:
+                id_contato = parecidos[0]["id"]
+        if id_contato is None:
+            id_contato = await conexao.fetchval(
+                """insert into agentesia_contatos (id_escritorio, telefone_normalizado, id_contato_helena)
+                   values ($1::uuid, $2, $3)
+                   on conflict (id_escritorio, telefone_normalizado) where telefone_normalizado is not null
+                   do update set atualizado_em = now() returning id""", id_escritorio, normalizado, contato_ext)
+        elif contato_ext:
+            await conexao.execute(
+                """update agentesia_contatos set id_contato_helena = $2 where id = $1 and id_contato_helena is null
+                     and not exists (select 1 from agentesia_contatos o where o.id_escritorio = $3::uuid
+                                       and o.id_contato_helena = $2)""", id_contato, contato_ext, id_escritorio)
+        ids: list[str] = []
+        for canal in canais:
+            id_lead = await conexao.fetchval(
+                """insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_etapa, id_sessao_helena,
+                                                origem)
+                   values ($1::uuid, $2, $3::uuid, $4::uuid, $5::uuid, $6, '{"criado_por": "controle_ia"}'::jsonb)
+                   on conflict (id_canal, id_contato) where motivo_estado is distinct from 'produto_trocado' do update
+                     set id_sessao_helena = coalesce(agentesia_leads.id_sessao_helena, excluded.id_sessao_helena)
+                   returning id""", id_escritorio, id_contato, canal["id_canal"], canal["id_agente"], canal["id_etapa"],
+                sessao_ext)
+            ids.append(str(id_lead))
+    return ids
+
+
+async def _desativar_novo(pool: Any, id_escritorio: str, sessao: str, contato: str, telefone: str, minutos: int, *,
+                          origem: str, id_usuario: str | None, de_quem: str | None = None,
+                          extra: dict[str, Any] | None = None) -> tuple[dict[str, Any], Any]:
+    """Contato sem lead: grava e desativa. A nota/etiqueta saem uma vez (no lead desta conversa); os outros números do
+    escritório recebem o mesmo estado, para a IA também não responder se a pessoa escrever por eles."""
+    ids = await _guardar_contato(pool, id_escritorio, sessao, contato, telefone)
+    primeiro = await pool.fetchrow(_SELECAO + " and l.id = $2::uuid", id_escritorio, ids[0])
+    if primeiro["estado"] == "encerrado":
+        raise HTTPException(409, "Esta conversa está encerrada: a IA não atende mais. Para voltar, use a tela Conversas.")
+    r = await _aplicar(pool, id_escritorio, primeiro, False, minutos, origem=origem, id_usuario=id_usuario,
+                       de_quem=de_quem, extra=extra)
+    if len(ids) > 1:
+        await pool.execute(
+            """update agentesia_leads o set estado = p.estado, motivo_estado = p.motivo_estado,
+                      pausado_ate = p.pausado_ate, atualizado_em = now()
+               from agentesia_leads p
+               where p.id = $1::uuid and o.id = any($2::uuid[]) and o.estado = 'ativo'""", ids[0], ids[1:])
+    depois = await pool.fetchrow(_SELECAO + " and l.id = $2::uuid", id_escritorio, ids[0])
+    return r, depois
+
+
+async def _desativar_novo_pelo_link(pedido: Request, falta: NaoAchou, dados: AcaoPublica) -> dict[str, Any]:
+    pool = _repo(pedido).pool
+    usuario_plataforma = _limpo(dados.id_do_usuario)
+    usuario = None
+    if usuario_plataforma:
+        usuario = await pool.fetchrow(
+            "select id, nome from agentesia_usuarios where id_escritorio = $1::uuid and id_usuario_helena = $2 limit 1",
+            falta.id_escritorio, usuario_plataforma)
+    de_quem = "pelo link da conversa" + (f" ({usuario['nome']})" if usuario and usuario["nome"] else "")
+    r, depois = await _desativar_novo(pool, falta.id_escritorio, falta.sessao, falta.contato, falta.telefone,
+                                      dados.minutos, origem="link", id_usuario=str(usuario["id"]) if usuario else None,
+                                      de_quem=de_quem, extra={"id_usuario_plataforma": usuario_plataforma or None,
+                                                              "contato_novo": True})
+    return {**r, "lead": _publico(_resumo(depois, "novo"))}
