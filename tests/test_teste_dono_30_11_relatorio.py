@@ -231,9 +231,10 @@ def test_ficha_em_portugues_e_nao_em_codigo():
     from app.cerebro.ficha import montar_ficha
     ficha = montar_ficha({"nome": "Lucas", "beneficio": "bpc loas autismo v2"},
                          {"beneficiario_relacao": "outro", "crianca_mora_com": "quem_fala", "beneficiario_idade": 16,
-                          "renda_casa": "1200"}, "SDR", "sinal:analise_humana", None, None)
+                          "renda_casa": "1200", "guarda_com_quem_fala": "sim"}, "SDR", "sinal:analise_humana", None, None)
     assert "Benefício: BPC/LOAS Autismo" in ficha and "v2" not in ficha
     assert "Para quem é o benefício: outra pessoa da família" in ficha
     assert "Com quem a criança mora: com o lead (quem está falando)" in ficha
     assert "16 anos" in ficha and "R$ 1200" in ficha and "quem_fala" not in ficha
     assert "pede análise humana do caso" in ficha
+    assert "Quem fala tem a guarda da criança: sim" in ficha
