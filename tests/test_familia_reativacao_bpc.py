@@ -38,3 +38,13 @@ def test_regra_e_vocabulario_da_familia():
     assert "reativacao_bpc" in catalogo.REGRAS_DA_FAMILIA
     assert "recebia o BPC" in catalogo.REGRAS_DA_FAMILIA["reativacao_bpc"]
     assert "pente fino" in catalogo.vocabulario_transcricao("reativacao_bpc")
+
+
+def test_travas_de_renda_do_turno_valem_na_reativacao():
+    """100 cenários (06/12): a Rota B do BPC Suspenso (pedido novo) ficava sem a conta de renda por pessoa do motor."""
+    from types import SimpleNamespace
+    from app.cerebro import turno
+
+    assert turno._e_bpc("reativacao_bpc") and turno._e_bpc("bpc_geral") and not turno._e_bpc("auxilio_acidente")
+    produto = SimpleNamespace(config=_cfg("bpc-suspenso-v2"))
+    assert turno._renda_por_pessoa_bpc(produto, {"renda_total_reais": 1518, "pessoas_na_casa": 3}) == 506.0

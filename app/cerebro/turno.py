@@ -756,7 +756,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas += [""] + conferencias
     if linha_renda := _linha_da_renda_bpc(produto, saida.fatos_depois):
         linhas.append("\n" + linha_renda)
-    if _familia(produto).startswith("bpc") and (resposta_cad := _cadunico_respondido(entrada)):
+    if _e_bpc(_familia(produto)) and (resposta_cad := _cadunico_respondido(entrada)):
         _gravar_controle(saida, MARCA_CADUNICO, resposta_cad)
         linhas.append(f"\nCadÚnico já respondido pelo lead (\"{resposta_cad}\"): não pergunte de novo.")
     for linha_bpc in (_linha_moradores_fora_do_grupo(entrada, produto, saida.fatos_depois), linha_beneficio,
@@ -999,7 +999,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 and not _fatos_respondem(entrada, saida.fatos_novos, seguida)):
             guardas.append(_Guarda("pergunta_igual_seguida", ORIENTACAO_LEAD_NAO_SABE if _lead_nao_sabe(entrada)
                                    else ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA))     # leve: nunca pausa
-        if (etapa == "closer" and _familia(produto).startswith("bpc")
+        if (etapa == "closer" and _e_bpc(_familia(produto))
                 and _segue_vendendo_bpc(entrada, textos_da_resposta, str(resposta.get("notificacao") or ""))):
             guardas.append(_Guarda("segue_vendendo_bpc", ORIENTACAO_NAO_QUER_BPC))          # leve: refaz uma vez
         if etapa == "desqualificado" and (inventado := _motivo_inventado(
@@ -1725,7 +1725,7 @@ def _nome_de_quem_recebe(entrada: Entrada, produto: Any, extracao: Any, saida: S
     Sebastião a conversa inteira. Fora do contrato (lá, os campos do contrato decidem)."""
     from app.cerebro import resposta_curta
 
-    if not _familia(produto).startswith("bpc"):
+    if not _e_bpc(_familia(produto)):
         return
     pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico))
     if not _PERGUNTA_DO_NOME_DE_OUTRO.search(pergunta):
@@ -2679,7 +2679,7 @@ _NAO_E_BPC = re.compile(r"\b(?:nao (?:e|eh|seria|quero|queria|vou querer)|nem) (
 
 
 def _pede_outro_beneficio(novas: list[str], familia: str) -> bool:
-    proprio = "bpc" if familia.startswith("bpc") else familia
+    proprio = "bpc" if _e_bpc(familia) else familia
     if not familia or familia == "previdenciario":
         return False
     for frase in (normalizar_texto(f) for f in re.split(r"[.!?\n/;]+", _do_proprio_lead(list(novas or [])))):
@@ -2711,6 +2711,12 @@ def _familia(produto: Any) -> str:
     from app.cerebro import catalogo
 
     return catalogo.familia_do_produto(getattr(produto, "config", {}) or {})
+
+
+def _e_bpc(familia: str) -> bool:
+    """BPC novo e BPC Suspenso (reativacao_bpc): renda, CadÚnico, grupo familiar e beneficiário valem nos dois. Teste
+    de 100 cenários (06/12): a reativação ficava sem as travas de renda e de "já respondido" da Rota B (pedido novo)."""
+    return familia.startswith("bpc") or familia == "reativacao_bpc"
 
 
 # "Como conseguiram meu contato?" (AA P30, BPC P29, Autismo P36, conversas reais): a IA inventava "você se cadastrou no
@@ -3259,7 +3265,7 @@ BPC_FAIXA_GASTOS = 1000.00
 def _renda_por_pessoa_bpc(produto: Any, fatos: dict[str, Any]) -> float | None:
     from app.cerebro import catalogo
 
-    if not catalogo.familia_do_produto(getattr(produto, "config", {}) or {}).startswith("bpc"):
+    if not _e_bpc(catalogo.familia_do_produto(getattr(produto, "config", {}) or {})):
         return None
     try:
         renda, pessoas = float(fatos.get("renda_total_reais")), int(fatos.get("pessoas_na_casa"))
@@ -3321,7 +3327,7 @@ LINHA_MORADORES_FORA_DO_GRUPO = ("(sistema) Há na conversa pessoas que podem n�
 
 def _linha_moradores_fora_do_grupo(entrada: Entrada, produto: Any, fatos: dict[str, Any]) -> str | None:
     """Na mensagem nova, sempre; na conversa de antes, só enquanto o grupo familiar não foi contado nem anotado."""
-    if not _familia(produto).startswith("bpc"):
+    if not _e_bpc(_familia(produto)):
         return None
     if _FORA_DO_GRUPO.search(normalizar_texto(" ".join(entrada.novas))):
         return LINHA_MORADORES_FORA_DO_GRUPO
@@ -3350,7 +3356,7 @@ _PERGUNTOU_DE_QUEM_E = re.compile(r"\b(?:esse|este) beneficio e no nome\b|\bou d
 
 def _beneficio_a_confirmar(entrada: Entrada, produto: Any, saida: Saida) -> str | None:
     """Liga ou desliga a marca do benefício sem dono certo; devolve a linha "(sistema)" quando ela vale."""
-    if not _familia(produto).startswith("bpc"):
+    if not _e_bpc(_familia(produto)):
         return None
     fatos = saida.fatos_depois
     if entrada.fatos.get(MARCA_BENEFICIO_A_CONFIRMAR):
@@ -3394,7 +3400,7 @@ LINHA_CONTRATO_DE_UM = ("(sistema) Há mais de um beneficiário: gere o contrato
 
 
 def _mais_de_um_beneficiario(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> str | None:
-    if not _familia(produto).startswith("bpc") or not saida.fatos_depois.get("outros_beneficiarios"):
+    if not _e_bpc(_familia(produto)) or not saida.fatos_depois.get("outros_beneficiarios"):
         return None
     # Teste do dono (30/11): "nome dele é daniel" + "filho autista" virou outros_beneficiarios = "daniel, autista" e a
     # equipe foi avisada de duas pessoas. O próprio beneficiário citado de novo não é outra pessoa.
@@ -3458,7 +3464,7 @@ def _idade_pela_data(entrada: Entrada, produto: Any, saida: Saida, acoes: list[s
     Bateria real (B0378): "Tenho 63 anos" e depois "25/04/1970" (56 anos); ficava 63 e a lead ia para o fechamento
     futuro. A data de nascimento manda: vale a data dita (com "nasceu"/"nascimento", ou só a data em resposta à pergunta
     da data), fica guardada (MARCA_NASCIMENTO) e corrige a idade dita no texto, neste turno e nos seguintes."""
-    if not _familia(produto).startswith("bpc") or "zapsign" in acoes:
+    if not _e_bpc(_familia(produto)) or "zapsign" in acoes:
         return
     relacao = str(saida.fatos_depois.get("beneficiario_relacao") or "").strip().lower()
     achado = _nascimento_na_fala(list(entrada.novas), relacao, agora) or _data_solta_da_pergunta(entrada, agora)
@@ -4109,7 +4115,7 @@ def _gastos_perguntados(entrada: Entrada, fatos: dict[str, Any]) -> bool:
 def _renda_nao_desqualifica(entrada: Entrada, produto: Any, saida: Saida, destino: str, textos: list[str]) -> str | None:
     """Desqualificar por renda sem a conta: renda por pessoa até R$ 810,50 (ou até R$ 1.000 sem os gastos perguntados)
     não desqualifica; sem renda e pessoas nos fatos, não há conta para desqualificar. Leve: refaz uma vez."""
-    if destino != "desqualificado" or not _familia(produto).startswith("bpc") or "renda" not in _motivos_no_texto(textos):
+    if destino != "desqualificado" or not _e_bpc(_familia(produto)) or "renda" not in _motivos_no_texto(textos):
         return None
     fatos = saida.fatos_depois
     por_pessoa = _renda_por_pessoa_bpc(produto, fatos)
@@ -5876,7 +5882,7 @@ def _fechamento_futuro_bpc(produto: Any, fatos: dict[str, Any]) -> bool:
     from app.cerebro import catalogo
 
     config = getattr(produto, "config", {}) or {}
-    if not catalogo.familia_do_produto(config).startswith("bpc"):
+    if not _e_bpc(catalogo.familia_do_produto(config)):
         return False
     try:
         idade = int(str(fatos.get("beneficiario_idade") or "").strip())
@@ -6555,7 +6561,7 @@ def _closer_sem_honorarios(entrada: Entrada, produto: Any, etapa: str, destino: 
     """Reteste real (B2020 r16-r17): "Quero seguir com vocês" e o Closer passou para Contratos sem nenhum número de
     honorários no histórico (a ETAPA 3 manda nunca pular). Só quando o roteiro tem o que apresentar (o áudio de
     honorários do papel ou o card)."""
-    if etapa != "closer" or destino != "contratos" or not _familia(produto).startswith("bpc"):
+    if etapa != "closer" or destino != "contratos" or not _e_bpc(_familia(produto)):
         return None
     if not (_urls_do_roteiro(entrada, permitidas, re.compile(_NOME_DOS_HONORARIOS)) or str(entrada.honorarios or "").strip()):
         return None

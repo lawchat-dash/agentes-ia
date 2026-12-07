@@ -362,7 +362,8 @@ def _validar_pela_regra(regra: tuple[str, ...] | str | None, valor: Any) -> Any 
 FAMILIAS = ("auxilio_acidente", "bpc_infantil", "bpc_idoso", "bpc_geral", "salario_maternidade", "reativacao_bpc",
             "previdenciario")
 # "bpc_suspenso" antes do "bpc..." genérico: a reativação não pode cair nas regras do BPC novo (lá "recebe BPC"
-# desqualifica). A família não começa com "bpc", então e_bpc() é falso e as travas de renda do BPC não valem aqui.
+# desqualifica). A família não começa com "bpc", então e_bpc() é falso aqui; no turno, _e_bpc() inclui a reativação
+# para as travas de renda, CadÚnico e grupo familiar (Rota B, pedido novo), sem o "recebe BPC desqualifica".
 _PREFIXOS_DA_FAMILIA = (("bpc_suspenso", "reativacao_bpc"), ("reativacao_bpc", "reativacao_bpc"),
                         ("auxilio_acidente", "auxilio_acidente"), ("bpc_loas_autismo", "bpc_infantil"),
                         ("bpc_loas_infantil", "bpc_infantil"), ("bpc_loas_idoso", "bpc_idoso"),
