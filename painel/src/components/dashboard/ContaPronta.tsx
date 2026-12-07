@@ -5,12 +5,12 @@ import { useNavigate } from "react-router-dom";
 import { ArrowRight, Bot, Check, Compass } from "lucide-react";
 import "@/pages/guia.css";
 
-export function ContaPronta({ nome }: { nome: string }) {
+export function ContaPronta({ nome, pronta = true }: { nome: string; pronta?: boolean }) {
   const navegar = useNavigate();
   return (
     <div className="guia g-pronta">
-      <section className="g-pi-ok"><span className="g-pi-ok-ic"><Check size={22} /></span>
-        <div><b>Sua conta está pronta, {nome}!</b><span>WhatsApp conectado, CRM, etiquetas, equipe da IA e dados do escritório. O menu inteiro está liberado.</span></div></section>
+      {pronta && <section className="g-pi-ok"><span className="g-pi-ok-ic"><Check size={22} /></span>
+        <div><b>Sua conta está pronta, {nome}!</b><span>WhatsApp conectado, CRM, etiquetas, equipe da IA e dados do escritório. O menu inteiro está liberado.</span></div></section>}
       <section className="g-pi-cta">
         <div className="g-pi-cta-txt"><span className="g-ic-olho">Próximo passo</span><h2>Ative o seu primeiro agente de IA</h2>
           <p>Escolha na Biblioteca o benefício que mais chega no seu WhatsApp. A ativação é guiada, passo a passo: identidade, áudios, conteúdo, contrato, teste e ligar.</p>

@@ -1,6 +1,6 @@
 /* "Continue a ativação" no Painel inicial: desenho design-novo/jornada/guia-ativacao.html, TELAS[12] (guia pausado). */
 .lc-continuar-lista { display: grid; gap: 12px; margin: 4px 0 16px; }
-.lc-continuar { --ln: #E2E9E4; --ink: #0C1811; --ink-3: #69786F; --brand: #00BC33; --brand-700: #00852A;
+.lc-cativ { --ln: #E2E9E4; --ink: #0C1811; --ink-3: #69786F; --brand: #00BC33; --brand-700: #00852A;
   display: grid; grid-template-columns: minmax(0, 1fr) 300px; border-radius: 20px; background: #fff; border: 1px solid var(--ln);
   border-left: 5px solid #F59E0B; box-shadow: 0 10px 30px -22px rgb(12 24 17 / .4); overflow: hidden; color: var(--ink); }
 .lc-continuar-esq { padding: 20px 24px; min-width: 0; }
@@ -32,7 +32,7 @@
 .lc-continuar-btn:hover { background: var(--brand-700); transform: translateY(-1px); }
 .lc-continuar-btn:focus-visible { outline: 2px solid var(--brand-700); outline-offset: 2px; }
 @media (max-width: 1000px) {
-  .lc-continuar { grid-template-columns: 1fr; }
+  .lc-cativ { grid-template-columns: 1fr; }
   .lc-continuar-dir { border-left: 0; border-top: 1px solid var(--ln); }
 }
 @media (max-width: 600px) { .lc-continuar-trilha small { display: none; } }

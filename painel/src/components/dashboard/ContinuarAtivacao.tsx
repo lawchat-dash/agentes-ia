@@ -72,7 +72,7 @@ export function ContinuarAtivacao() {
         const emTeste = p.passo === 5;
         const nomePasso = PASSOS[p.passo - 1];
         return (
-          <section key={p.id} className="lc-continuar">
+          <section key={p.id} className="lc-cativ">
             <div className="lc-continuar-esq">
               <span className="lc-continuar-olho"><Pause size={11} fill="currentColor" />Continue a ativação</span>
               <div className="lc-continuar-prod">

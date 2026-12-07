@@ -184,7 +184,10 @@ export function TelaInicio() {
   const guiaPendente = emOnboarding && !!guia.dados && !guia.dados.concluido;
   if (guiaPendente && !admin && !guiaSessao.mostrou) return <Navigate to="/guia" replace />;
   // Guia concluído e nenhum agente no ar: o Painel inicial é o cartão "Ative o seu primeiro agente de IA".
-  const contaPronta = emOnboarding && !!guia.dados?.concluido;
+  // Sem nenhum agente no ar, o Painel inicial é SEMPRE o cartão "Ative o seu primeiro agente de IA" (tela B-1, pedido do
+  // dono 07/12), também para conta antiga que não passou pelo guia. A faixa verde "Sua conta está pronta" só com o guia feito.
+  const contaPronta = emOnboarding;
+  const guiaFeito = !!guia.dados?.concluido;
   if (emOnboarding && !contaPronta && !passos.dados && !passos.erro) return <Carregando />;
   // Primeiro acesso: enquanto as configurações não terminam, o Painel inicial é só o tutorial (vídeo e orientações).
   // Terminou (ou escondeu o tutorial): a tela vira o dashboard.
@@ -347,7 +350,7 @@ export function TelaInicio() {
         )}
       </section>
 
-      {contaPronta ? <ContaPronta nome={firstName} /> : emOnboarding && passos.dados ? (<>
+      {contaPronta ? <ContaPronta nome={firstName} pronta={guiaFeito} /> : emOnboarding && passos.dados ? (<>
         <OnboardingInicial dados={passos.dados} aoMudar={passos.recarregar} />
       </>) : (<>
       {/* Primeiros passos: marcam-se sozinhos e o cartão some quando tudo está feito */}
