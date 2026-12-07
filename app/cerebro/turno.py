@@ -6176,13 +6176,22 @@ def _lead_confirmou_dados(entrada: Entrada, saida: Saida) -> bool:
     correção pedida pelo sistema (o contrato já tinha sido pedido com os dados confirmados), vale o dado corrigido."""
     from app.cerebro.extrator import normalizar
     from app.contrato import dados as cdados
+    from app.contrato import resumo_confirmado
 
+    resposta = normalizar(" ".join(entrada.novas))
+    # O resumo que a IA mostrou e o lead confirmou vale (pedido do dono, 07/12): preenche e corrige os dados do contrato
+    # antes da conferência, em qualquer produto. Ver app/contrato/resumo_confirmado.py.
+    bloco = "\n".join(_ultima_resposta_da_ia(entrada.historico))
+    confirmou_o_resumo = (_e_um_sim(resposta) and not _NAO_CONFIRMA.search(resposta)
+                          and resumo_confirmado.parece_resumo(bloco))
+    if confirmou_o_resumo:
+        _aplicar_resumo_confirmado(saida, resumo_confirmado.dados_do_resumo(bloco))
     dados = _dados_validos(entrada, saida)
     assinatura = cdados.hash_dados(dados)
     pedido_de_correcao = normalizar("Para finalizar seu contrato, preciso confirmar")
-    resposta = normalizar(" ".join(entrada.novas))
     confirmou = bool(
-        saida.intencoes.get("confirmou_dados")
+        confirmou_o_resumo
+        or saida.intencoes.get("confirmou_dados")
         or entrada.fatos.get(MARCA_DADOS_CONFIRMADOS) == assinatura
         or any(pedido_de_correcao in normalizar(m.get("texto") or "") for m in entrada.historico if m.get("autor") != "lead")
         or (_e_um_sim(resposta) and not _NAO_CONFIRMA.search(resposta)
@@ -6190,6 +6199,25 @@ def _lead_confirmou_dados(entrada: Entrada, saida: Saida) -> bool:
     if confirmou and dados and entrada.fatos.get(MARCA_DADOS_CONFIRMADOS) != assinatura:
         _gravar_controle(saida, MARCA_DADOS_CONFIRMADOS, assinatura)
     return confirmou
+
+
+def _aplicar_resumo_confirmado(saida: Saida, resumo: dict[str, str]) -> None:
+    from app.contrato import resumo_confirmado
+
+    trocas = resumo_confirmado.mudancas(resumo, saida.fatos_depois)
+    if not trocas:
+        return
+    antes = {k: saida.fatos_depois.get(k) for k in trocas}
+    for chave, valor in trocas.items():
+        saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != chave]
+        saida.fatos_novos.append({"chave": chave, "valor": valor, "trecho": "(resumo confirmado pelo lead)",
+                                  "fonte": "sistema"})
+        saida.fatos_depois[chave] = valor
+    saida.eventos.append(_evento(
+        "dados_do_resumo_confirmado", "info", "lawchat",
+        "O lead confirmou o resumo dos dados: o contrato usa o que estava nele ("
+        + ", ".join(f"{k}: {antes[k] or 'vazio'} → {v}" for k, v in trocas.items()) + ").",
+        campos=sorted(trocas)))
 
 
 # ---------------------------------------------------------------------------- contrato do BPC infantil

@@ -54,6 +54,8 @@ import { RecuperarRascunhoBanner } from "@/components/common/RecuperarRascunhoBa
 import { Aviso } from "@/components/common/Aviso";
 import { AvisoFollowupDesligado, type FollowupSituacao } from "@/components/followup/AvisoFollowupDesligado";
 import { AbaFollowup, tempoLegivel } from "@/telas/AgenteFollowup";
+import { BotaoSeguir, BotaoVoltar, CabecaGuia, CascaGuia, GuiaAudios, GuiaComemoracao, GuiaComportamento, GuiaContratoPopup, GuiaIdentidade,
+  GuiaLigar, GuiaTestar, artigo, coresDoGuia, numeroBonito, type LinhaResumo } from "@/components/agent/AtivacaoGuiada";
 import type { Agente } from "@/api";
 
 // (sem dados mockados — tudo vem da API do painel: docs/API_PRODUTOS.md)
@@ -277,10 +279,17 @@ interface ProductConfiguratorProps {
   editData?: ProductConfiguratorEditData;
   /** Salvar no modo edição: recebe o payload montado (mesmo shape do n8n agent_product_updated). */
   onUpdate?: (payload: any) => Promise<void>;
+  /** "guia" = ativação guiada em 6 passos (Identidade, Áudios, Conteúdo, Contrato, Testar, Ligar), com a casca do
+   *  desenho design-novo/jornada/guia-ativacao.html. Mesmo estado e mesmo rascunho; só na ativação (mode="create"). */
+  variante?: "guia";
 }
 
-export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: ProductConfiguratorProps) => {
+/** Como o {{nome do agente}} aparece nos prompts do catálogo. */
+const NOMES_DO_AGENTE = ["NOME AGENTE", "NOME DO AGENTE", "Nome do Agente", "Nome do agente", "nome do agente"];
+
+export const ProductConfigurator = ({ mode = "create", editData, onUpdate, variante }: ProductConfiguratorProps) => {
   const isEdit = mode === "edit";
+  const guia = variante === "guia" && !isEdit;
   const { slug } = useParams();
   const navigate = useNavigate();
   const { workspace } = useAuth();
@@ -301,7 +310,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
   const [byok, setByok] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [temperature, setTemperature] = useState([editData?.temperature ?? TEMPERATURA_INDICADA]);
-  const [responseDelay, setResponseDelay] = useState<number>(editData?.responseDelay ?? 10); // segundos
+  // No guia a espera indicada é 30s (desenho aprovado: "Já vem no padrão indicado"); no fluxo antigo continua 10s.
+  const [responseDelay, setResponseDelay] = useState<number>(editData?.responseDelay ?? (guia ? 30 : 10)); // segundos
   const [charsMsg, setCharsMsg] = useState<number>(editData?.charsMsg ?? 0); // caracteres por mensagem (0 = padrão)
   const [humanPause, setHumanPause] = useState<number>(editData?.humanPause ?? 30); // minutos (-1 = nunca)
   const [activateNow, setActivateNow] = useState(true);
@@ -413,6 +423,28 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
   // Produto que voltou da lixeira (sem número): a escolha do número já começa aberta.
   const reativando = isEdit && !!editData?.precisaAtivar;
   const [changingNumber, setChangingNumber] = useState(reativando);
+  // ---- Ativação guiada (variante "guia"): partes dentro dos passos e o agente criado em modo teste ao sair do Contrato.
+  const [guiaIdParte, setGuiaIdParte] = useState<1 | 2>(1);        // passo 1: nome e número · como o agente atende
+  const [guiaCtParte, setGuiaCtParte] = useState<1 | 2 | 3>(1);    // passo 4: Word · ZapSign · token e conferência
+  const [guiaIdAgente, setGuiaIdAgente] = useState<string | null>(null);
+  const [guiaAtivando, setGuiaAtivando] = useState(false);
+  const [guiaErro, setGuiaErro] = useState<string | null>(null);
+  const [guiaContrato, setGuiaContrato] = useState<string | null>(null);
+  const [guiaObservados, setGuiaObservados] = useState<boolean[]>([false, false, false, false, false]);
+  const [guiaLigando, setGuiaLigando] = useState(false);
+  const [guiaLigado, setGuiaLigado] = useState(false);
+  const [guiaPendencias, setGuiaPendencias] = useState<string[] | null>(null);
+  // Passo 4 do guia: a tela é a de Integrações real; o passo a passo da ZapSign (3 partes) abre num popup.
+  const [guiaZapAberto, setGuiaZapAberto] = useState(false);
+  // Retomada do guia ("voltar de onde parou"): até decidir o passo, a casca mostra "carregando" (não pisca o passo 1).
+  const [guiaRetomadaPronta, setGuiaRetomadaPronta] = useState(!guia);
+  // Agente já criado (modo teste ou já ligado) e aberto de novo pelo guia: o conteúdo NÃO foi carregado nesta tela
+  // (o rascunho virou o agente). Voltar aos passos 1 a 4 leva à edição do produto (id do produto ativado).
+  const [guiaAgenteRetomado, setGuiaAgenteRetomado] = useState<string | null>(null);
+  // Rascunho criado no servidor ANTES do Conteúdo (só para guardar onde a pessoa parou nos passos 1 e 2). Não é o
+  // groupId: o bootstrap do Conteúdo continua rodando na hora certa (ao sair dos Áudios) e acha este mesmo rascunho.
+  const guiaRascunhoPre = useRef<{ id: string; rascunho: any } | null>(null);
+  useEffect(() => { if (guia) window.scrollTo({ top: 0, left: 0, behavior: "auto" }); }, [guia, guiaIdParte, guiaLigado, step]);
 
   // Salva o estado completo do wizard no rascunho (sistemaia_produtos_ativados).
   // Preserva tudo caso o usuário volte/atualize.
@@ -434,6 +466,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
       followupLigado, fuHoras, activateNow,
       // Respondeu "Sim, usar em texto" às objeções sem áudio: não pergunta de novo depois de recarregar.
       objecoesEmTextoOk: objecoesEmTextoOk.current,
+      // Guia: o tamanho das mensagens também volta na retomada (e a parte da identidade/contrato onde parou).
+      ...(guia ? { guia: true, charsMsg, guiaIdParte, guiaCtParte } : {}),
       ...extra,
     };
     try {
@@ -525,6 +559,16 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     if (isEdit || retomou.current || !template?.id || groupId || bootstrapping) return;
     retomou.current = true;
     const pediu = !!busca.get("continuar");
+    const tirarContinuar = () => {
+      if (!pediu) return;
+      const sem = new URLSearchParams(busca);
+      sem.delete("continuar");
+      setBusca(sem, { replace: true });
+    };
+    if (guia) {
+      void retomarGuia(pediu).finally(() => { tirarContinuar(); setGuiaRetomadaPronta(true); });
+      return;
+    }
     void (async () => {
       let temRascunho = pediu;
       if (!temRascunho) {
@@ -536,22 +580,28 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
       }
       if (!temRascunho) return;
       if (!(await bootstrapPipeline())) return;
+      // (O guia retoma pelo retomarGuia, acima: passo e parte exatos, de 1 a 4, ou Testar/Ligar se o agente já existe.)
       setStep(Math.max(3, passoSalvo.current ?? 3));
-      if (pediu) {
-        const sem = new URLSearchParams(busca);
-        sem.delete("continuar");
-        setBusca(sem, { replace: true });
-      }
+      tirarContinuar();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [template?.id, isEdit, groupId]);
   // Trocou de passo depois do Conteúdo (Integrações, Follow-up, Revisão): guarda a posição no rascunho, para quem sair e
   // voltar cair no mesmo passo (só mexer no conteúdo é que salvava antes).
+  // Guia: guarda TODA troca de passo (1 a 4) e de parte da Identidade/Contrato. Antes do Conteúdo (sem groupId) guarda
+  // só a posição e a identidade num rascunho leve (guardarPosicaoGuia), sem carregar o conteúdo antes da hora.
   useEffect(() => {
-    if (isEdit || !groupId || bootstrapping || step < 3) return;
+    if (isEdit || bootstrapping) return;
+    if (guia) {
+      if (!guiaRetomadaPronta || step >= 5 || guiaIdAgente || guiaAgenteRetomado) return;   // depois do Contrato o agente já existe
+      if (groupId) void salvarRascunho();
+      else void guardarPosicaoGuia();
+      return;
+    }
+    if (!groupId || step < 3) return;
     void salvarRascunho();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
+  }, [step, guiaIdParte, guiaCtParte]);
   useEffect(() => {
     if (!template?.id) return;
     let vivo = true;
@@ -869,6 +919,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
         if (typeof r.responseDelay === "number") setResponseDelay(r.responseDelay);
         if (typeof r.humanPause === "number") setHumanPause(r.humanPause);
         if (typeof r.schedule24 === "boolean") setSchedule24(r.schedule24);
+        if (guia && typeof r.charsMsg === "number") setCharsMsg(r.charsMsg);
         if (r.fieldValues && typeof r.fieldValues === "object") setFieldValues(r.fieldValues);
         if (Array.isArray(r.appliedValues)) setAppliedValues(r.appliedValues);
         restaurarEscolhasFinais(r);
@@ -897,6 +948,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
         if (typeof r.responseDelay === "number") setResponseDelay(r.responseDelay);
         if (typeof r.humanPause === "number") setHumanPause(r.humanPause);
         if (typeof r.schedule24 === "boolean") setSchedule24(r.schedule24);
+        if (guia && typeof r.charsMsg === "number") setCharsMsg(r.charsMsg);
         restaurarEscolhasFinais(r);
         if (hadDraft && draftStale) {
           toast.info("O modelo do catálogo foi atualizado", { description: "Recarregamos os prompts e o conteúdo padrão." });
@@ -917,6 +969,12 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
             for (const nome of campo.preenche) if (pede(nome)) applyGlobalField(nome, valor);
           }
         }
+        // Guia: o nome que a IA usa no atendimento ({{NOME AGENTE}}) já vem com o nome escolhido no passo 1 (dá para
+        // trocar no Preenchimento rápido).
+        if (guia && name.trim()) {
+          const textoAg = JSON.stringify([pipelineAgentsRef.current, r, draft, defRegras, defDados, defHonorarios, defFaq, defObj]);
+          for (const nome of NOMES_DO_AGENTE) if (textoAg.includes(`{{${nome}}}`)) applyGlobalField(nome, name.trim());
+        }
       }
       return true;
     } catch (e: any) {
@@ -925,6 +983,102 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     } finally {
       setBootstrapping(false);
     }
+  };
+
+  /** Guia, passos 1 e 2 (antes do Conteúdo): guarda onde a pessoa está e o que já escolheu (nome, número, como atende)
+   *  num rascunho do servidor, sem carregar os agentes do catálogo. O mesmo rascunho é achado depois pelo bootstrap
+   *  (POST /produtos-ativados/rascunho devolve o que já existe), que lê daqui o nome, o número e o comportamento. */
+  const guardarPosicaoGuia = async () => {
+    if (!guia || groupId || !template?.id) return;
+    if (!name.trim() || (step === 1 && guiaIdParte === 1)) return;   // só depois do nome (passo 1, parte 2 em diante)
+    try {
+      if (!guiaRascunhoPre.current) {
+        const d: any = await enviar(`/produtos-ativados/rascunho`, { id_produto_biblioteca: template.id, nome: name.trim(), numero_ia: selectedWhatsapp || undefined });
+        if (!d?.id) return;
+        guiaRascunhoPre.current = { id: String(d.id), rascunho: d.rascunho ?? {} };
+      }
+      const pre = guiaRascunhoPre.current;
+      const rascunho = {
+        ...(pre.rascunho ?? {}),
+        guia: true, step, guiaIdParte, guiaCtParte,
+        name, selectedWhatsapp, responseDelay, humanPause, schedule24, temperature, charsMsg,
+      };
+      await enviar(`/produtos-ativados/${pre.id}`, { nome: name.trim() || template.name, numero_ia: selectedWhatsapp || null, rascunho }, "PATCH");
+      pre.rascunho = rascunho;
+    } catch (e: any) {
+      console.warn("[guia] não deu para guardar onde parou", e?.message);
+    }
+  };
+
+  /** Guia: abre de onde a pessoa parou.
+   *  1) Rascunho deste produto (status "rascunho") marcado como do guia ou com conteúdo: volta ao passo e à parte
+   *     guardados (1 a 4). Com conteúdo, carrega pelo bootstrap; sem conteúdo (parou nos passos 1 e 2), só restaura
+   *     nome, número e comportamento, sem bootstrap.
+   *  2) Sem rascunho, mas com agente criado: em modo teste abre no passo 5 (Testar); já ligado, mostra que já está ligado. */
+  const retomarGuia = async (pediu: boolean) => {
+    let meus: any[] = [];
+    try { meus = (await api<any[]>("/produtos-ativados?lixeira=0")) ?? []; } catch { return; }
+    const doProduto = meus.filter((p) => p?.id_produto_biblioteca === template.id);
+    const rasc = doProduto.find((p) => p.status === "rascunho");
+    const r: any = rasc?.rascunho && typeof rasc.rascunho === "object" ? rasc.rascunho : null;
+    const temPipeline = Array.isArray(r?.pipelineAgents) && r.pipelineAgents.length > 0;
+    const doGuia = !!r && (r.guia === true || "charsMsg" in r);
+    if (rasc && (temPipeline || doGuia || pediu)) {
+      const salvo = typeof r?.step === "number" ? Math.min(4, Math.max(1, r.step)) : temPipeline ? 3 : 1;
+      if (temPipeline) {
+        if (!(await bootstrapPipeline())) return;
+      } else {
+        // Parou antes do Conteúdo: nada de bootstrap aqui (ele roda ao sair dos Áudios, como sempre).
+        if (r?.name) setName(r.name);
+        if (r?.selectedWhatsapp) setSelectedWhatsapp(r.selectedWhatsapp); else if (rasc.numero_ia) setSelectedWhatsapp(rasc.numero_ia);
+        if (typeof r?.responseDelay === "number") setResponseDelay(r.responseDelay);
+        if (typeof r?.humanPause === "number") setHumanPause(r.humanPause);
+        if (typeof r?.schedule24 === "boolean") setSchedule24(r.schedule24);
+        if (Array.isArray(r?.temperature)) setTemperature(r.temperature);
+        if (typeof r?.charsMsg === "number") setCharsMsg(r.charsMsg);
+        guiaRascunhoPre.current = { id: String(rasc.id), rascunho: r ?? {} };
+      }
+      const passo = temPipeline ? salvo : Math.min(2, salvo);
+      setGuiaIdParte(passo > 1 || r?.guiaIdParte === 2 ? 2 : 1);
+      if (r?.guiaCtParte === 1 || r?.guiaCtParte === 2 || r?.guiaCtParte === 3) setGuiaCtParte(r.guiaCtParte);
+      setStep(passo);
+      return;
+    }
+    // Agente já criado por esta ativação (o mais novo primeiro; a lista vem do mais novo para o mais velho).
+    const comAgente = doProduto.filter((p) => p.id_agente && !p.arquivado);
+    let ligado: { p: any; ag: any } | null = null;
+    for (const p of comAgente) {
+      let ag: any = null;
+      try { ag = await api<any>(`/agentes/${p.id_agente}`); } catch { continue; }
+      if (!ag || ag.situacao === "arquivado") continue;
+      if (ag.modo === "teste") { await abrirAgenteDoGuia(p, ag, false); return; }
+      if (!ligado) ligado = { p, ag };
+    }
+    if (ligado) await abrirAgenteDoGuia(ligado.p, ligado.ag, true);
+  };
+
+  /** Abre o guia num agente que já existe: passo 5 (Testar) se está em teste, ou a tela de "já está ligado". */
+  const abrirAgenteDoGuia = async (p: any, ag: any, jaLigado: boolean) => {
+    setName(String(p.nome || ag.nome || "").trim());
+    const numero = p.numero_ia || ag.numero_canal || "";
+    if (numero) setSelectedWhatsapp(String(numero));
+    if (p.integracoes && typeof p.integracoes === "object") setIntegrations(p.integracoes);
+    // Comportamento do agente (para o resumo do passo 6).
+    try {
+      const det: any = await api<any>(`/produtos-ativados/${p.id}`);
+      const c = det?.agente;
+      if (c) {
+        if (typeof c.delay_s === "number") setResponseDelay(c.delay_s);
+        if (typeof c.pausa_min === "number") setHumanPause(c.pausa_min);
+        if (typeof c.caracteres_msg === "number") setCharsMsg(c.caracteres_msg);
+        if (typeof c.temperatura === "number") setTemperature([c.temperatura]);
+      }
+      if (det?.integracoes && typeof det.integracoes === "object") setIntegrations(det.integracoes);
+    } catch { /* fica com o que veio da lista */ }
+    setGuiaAgenteRetomado(String(p.id));
+    setGuiaIdAgente(String(p.id_agente));
+    if (jaLigado) setGuiaLigado(true);
+    setStep(jaLigado ? 6 : 5);
   };
 
   const saveCurrentAgent = async (payload: { name: string; welcome: string; blocks: any[] }) => {
@@ -1083,7 +1237,21 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
   };
   const pedirAtivar = () => perguntarObjecoes(() => { void activate(); });
   // Saindo do Conteúdo (onde ficam as mídias): pergunta já aqui, uma vez; ao ativar não pergunta de novo.
+  /** Guia: escritório sem nome nos Dados do escritório e nome digitado no {{NOME ESCRITORIO}} do Preenchimento rápido:
+   *  o nome passa a ficar nos Dados do escritório (vale para os próximos agentes). */
+  const guardarNomeDoEscritorio = async () => {
+    try {
+      const valor = Object.entries(fieldValues as Record<string, string>)
+        .find(([k]) => appliedValues.includes(k) && /^\s*nome\s*(do\s*)?escrit[oó]rio\s*$/i.test(k))?.[1]?.trim();
+      if (!valor) return;
+      const dados = await lerDadosDoEscritorio();
+      if (!dados || (dados.valores?.nome ?? "").trim()) return;
+      await enviar("/escritorio/dados", { valores: { ...dados.valores, nome: valor }, nao_tem: dados.nao_tem ?? [] }, "PUT");
+    } catch { /* sem os dados do escritório: segue a ativação */ }
+  };
+
   const sairDoConteudo = async () => {
+    if (guia) await guardarNomeDoEscritorio();
     const ok = await saveAllAgents();
     if (ok) perguntarObjecoes(() => setStep(4));
   };
@@ -1645,6 +1813,905 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
     }
     return acc;
   })();
+
+  /** Popups do configurador (áudios, objeções sem áudio, follow-up, ZapSign): os mesmos no fluxo antigo e no guia. */
+  const renderDialogos = () => (
+    <>
+        {isAudio && template?.id && (
+          <AudiosDoBeneficio idProduto={template.id} nome={template.name} aberto={!!audiosAberto} aba={audiosAberto?.aba}
+            aoFechar={() => { setAudiosAberto(null); setRoteiroVersao((n) => n + 1); }} aoAplicar={aplicouAudios} />
+        )}
+
+        <Dialog open={perguntaObjecoes} onOpenChange={setPerguntaObjecoes}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader className="text-left">
+              <DialogTitle className="flex items-center gap-2"><Headphones className="size-5 text-[#0891b2]" />Áudio de objeções não encontrado</DialogTitle>
+            </DialogHeader>
+            <p className="text-sm text-muted-foreground">
+              {objecoesSemAudio.length === 1 ? "Uma objeção ainda não tem" : `${objecoesSemAudio.length} objeções ainda não têm`} áudio gravado.
+              Deseja substituir por objeções quebradas em texto?
+            </p>
+            <ul className="max-h-48 overflow-y-auto rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1 text-[13px]">
+              {objecoesSemAudio.map((o) => <li key={o.titulo} className="flex gap-2"><span className="text-[#0891b2]">•</span>{o.titulo}</li>)}
+            </ul>
+            <p className="text-[12.5px] text-muted-foreground">
+              Esses áudios não são obrigatórios: o agente responde essas objeções com o texto curto do roteiro, sem ocupar o
+              prompt. Mas, para um desempenho melhor da IA, vale gravar: a sua voz passa mais confiança na hora da dúvida.
+              Quando gravar, o agente já passa a mandar o áudio, sem mexer no prompt.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              {roteiro?.total ? <Button variant="outline" onClick={() => { setPerguntaObjecoes(false); gravarRoteiro(); }}>Gravar agora</Button> : null}
+              <Button className="lc-continuar" onClick={() => { guardarObjecoesEmTexto(); setPerguntaObjecoes(false); depoisDaPergunta.current(); }}>
+                Sim, usar em texto
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+        <Dialog open={followupPopup} onOpenChange={(v) => { if (!v) void fecharFollowupPopup(); }}>
+          <DialogContent className="max-w-5xl w-[calc(100vw-24px)] max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden">
+            <DialogHeader className="p-5 pb-3 text-left">
+              <DialogTitle className="flex items-center gap-2"><BellRing className="size-5 text-primary" />Follow-up do agente</DialogTitle>
+            </DialogHeader>
+            <div className="px-5 pb-5 overflow-y-auto">
+              {followupPopup && editData?.weaverAgentId && (
+                <AbaFollowup agente={{ id: editData.weaverAgentId, nome: "" } as Agente} />
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+        <ZapsignDialog
+          open={zapsignOpen}
+          onOpenChange={setZapsignOpen}
+          value={integrations.zapsign ?? {}}
+          saving={savingTab}
+          produtoId={groupId ?? undefined}
+          onSave={async (next) => {
+            const merged = { ...integrations, zapsign: next };
+            setIntegrations(merged);
+            await persistGroupField({ integrations: merged }, "ZapSign");
+          }}
+        />
+    </>
+  );
+
+  /** Tela REAL do passo 4 (Integrações): a mesma no fluxo antigo (Conectar abre o ZapsignDialog) e no guia (Conectar
+   *  abre o passo a passo do contrato num popup). No guia o cabeçalho é o do guia e o cartão mostra o modelo salvo. */
+  const renderIntegracoes = (aoConectarZapsign: () => void, opcoes?: { semCabecalho?: boolean; conectado?: boolean; modelo?: string | null }) => {
+    const zapConectada = opcoes?.conectado ?? !!integrations.zapsign?.enabled;
+    return (
+            <motion.div key="s4" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
+              {!opcoes?.semCabecalho && <div className="flex items-start gap-3.5">
+                <div className="size-11 rounded-2xl grid place-items-center text-white shadow-sm shrink-0" style={{ backgroundImage: `linear-gradient(135deg, ${catC1}, ${catC2})` }}>
+                  <Globe className="size-5" />
+                </div>
+                <div className="min-w-0 max-w-2xl">
+                  <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: catC1 }}>Passo 4 · Integrações</div>
+                  <h1 className="text-[1.8rem] font-bold tracking-tight text-[#101828] leading-tight">Integrações</h1>
+                  <p className="text-[#667085] mt-1 leading-relaxed">Conecte ferramentas externas que o agente vai usar no atendimento. Por enquanto, a integração disponível é o <strong>ZapSign</strong> (gerar contratos e coletar assinaturas).</p>
+                </div>
+              </div>}
+
+              <div className={opcoes?.semCabecalho ? "mx-auto max-w-3xl space-y-2.5" : "mt-8 max-w-3xl space-y-2.5"}>
+                {/* ZapSign */}
+                <Card className="p-4 lc-card">
+                  <div className="flex items-center gap-4">
+                    <img src={zapsignLogo} alt="ZapSign" className="size-11 rounded-xl object-contain shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-[#101828]">ZapSign</span>
+                        {zapConectada ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />{opcoes?.modelo ? `Conectado · ${opcoes.modelo}` : "Conectado"}</span>
+                        ) : (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b]">Não conectado</span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">Contratos personalizados e assinaturas com validade jurídica, direto pelo agente.</p>
+                    </div>
+                    <Button
+                      variant={zapConectada ? "outline" : "default"}
+                      className={zapConectada ? "shrink-0" : "shrink-0 bg-gradient-primary text-white shadow-glow"}
+                      onClick={aoConectarZapsign}
+                    >
+                      {zapConectada ? (<><Settings2 className="size-4 mr-1.5" />Configurar</>) : (<><Plus className="size-4 mr-1.5" />Conectar</>)}
+                    </Button>
+                  </div>
+                </Card>
+
+                {/* Em breve */}
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#98A2B3] pt-3 pb-0.5">Em breve</div>
+                {[
+                  { logo: advboxLogo, name: "ADV Box", desc: "O software jurídico que reúne a gestão do escritório de advocacia." },
+                  { logo: googleCalendarLogo, name: "Google Calendar", desc: "Consulta e agenda eventos de forma automatizada pelos agentes de IA." },
+                  { logo: asaasLogo, name: "Asaas", desc: "Cobranças e pagamentos (boleto, Pix, cartão) gerados e acompanhados pelo agente." },
+                  { logo: customToolLogo, name: "Integração sob medida", desc: "Ligar o agente a outros sistemas que o escritório já usa." },
+                ].map((it) => (
+                  <Card key={it.name} className="p-4 lc-card border-[#eef1f5] bg-[#fcfdfe]">
+                    <div className="flex items-center gap-4">
+                      <img src={it.logo} alt={it.name} className="size-11 rounded-xl object-contain shrink-0 opacity-90" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-[#475467]">{it.name}</span>
+                          <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#eef1f5] text-[#94a3b8]">Em breve</span>
+                        </div>
+                        <p className="text-xs text-[#98A2B3] mt-0.5 line-clamp-1">{it.desc}</p>
+                      </div>
+                      <div className="size-9 rounded-lg grid place-items-center text-[#cbd5e1] bg-[#f6f8fb] shrink-0" title="Em breve">
+                        <Settings2 className="size-4" />
+                      </div>
+                    </div>
+                  </Card>
+                ))}
+
+                <p className="text-[11px] text-[#98A2B3]">Sem a <strong>ZapSign</strong> o agente atende normalmente, mas não gera o contrato nem acompanha a assinatura. Dá para conectar depois.</p>
+              </div>
+            </motion.div>
+    );
+  };
+
+  /** Tela REAL do passo 3 (Configure o conteúdo): a mesma no fluxo antigo e no guia (variante "guia"). */
+  const renderConteudo = () => (
+            <motion.div key="s3" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <div className="size-11 rounded-2xl grid place-items-center text-white shadow-sm shrink-0" style={{ backgroundImage: `linear-gradient(135deg, ${catC1}, ${catC2})` }}>
+                    <Settings2 className="size-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: catC1 }}>Passo 3 · Conteúdo</div>
+                    <h1 className="text-[1.8rem] font-bold tracking-tight text-[#101828] leading-tight">Configure o conteúdo</h1>
+                    <p className="text-[#667085] mt-1 leading-relaxed">
+                      Tudo já vem pronto no padrão LawChat. Confira o <strong>Preenchimento rápido</strong> (dados que mudam de escritório para escritório); instruções de cada etapa, perguntas frequentes e objeções são opcionais.
+                    </p>
+                  </div>
+                </div>
+                {/* Dica rápida (estilo Linear/Notion) */}
+                <Aviso tipo="dica" compacto titulo="Dica rápida" className="hidden xl:block max-w-[280px] shrink-0">
+                  Nas instruções, digite <strong>@</strong> para inserir um áudio ou passar o lead para outra etapa.
+                </Aviso>
+              </div>
+
+              {bootstrapping || pipelineAgents.length === 0 ? (
+                <div className="grid place-items-center py-20">
+                  <Loader2 className="size-8 text-primary animate-spin" />
+                </div>
+              ) : (
+                <div className="mt-6 grid lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start" style={{ ["--cat" as any]: catC1 }}>
+                  {/* NAV vertical — uma lista só, sempre clara onde você está */}
+                  <nav className="lg:sticky lg:top-[5.5rem] rounded-2xl border border-[#E6EAF0] bg-white p-3 shadow-[0_1px_2px_rgba(16,24,40,.04)]">
+                    {/* Cabeçalho — neutro (personalizar é opcional, o padrão já é bom) */}
+                    {(() => {
+                      const personalizados = pipelineAgents.filter((a) => isAgentCustomized(a)).length;
+                      return (
+                        <div className="px-1.5 pb-3 mb-1 border-b border-[#f0f2f6]">
+                          <div className="text-[13px] font-bold text-[#101828]">Conteúdo do produto</div>
+                          <div className="text-[11px] text-[#98A2B3] mt-0.5">
+                            {personalizados > 0 ? (
+                              <><span className="font-semibold" style={{ color: catC1 }}>{personalizados}</span> agente{personalizados > 1 ? "s" : ""} personalizado{personalizados > 1 ? "s" : ""}</>
+                            ) : (
+                              "Tudo no padrão do catálogo"
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Atalho DESTACADO: Edição rápida de Prompt. Some o destaque quando tudo é preenchido. */}
+                    {(() => {
+                      const active = step3Tab === "campos";
+                      const done = productFields.length === 0; // nada pendente → fica apagado
+                      return (
+                        <button
+                          onClick={() => goToSection("campos")}
+                          className="w-full text-left rounded-xl p-3 transition-all"
+                          style={{
+                            border: `1px solid ${done ? "#e9edf3" : active ? "#7c3aed" : "#e6ddfb"}`,
+                            backgroundImage: done
+                              ? "none"
+                              : active
+                              ? "linear-gradient(135deg, #f1ebfe, #faf8ff)"
+                              : "linear-gradient(135deg, #faf8ff, #fdfcff)",
+                            backgroundColor: done ? "#fafbfc" : undefined,
+                            boxShadow: !done && active ? "0 4px 14px -6px rgba(124,58,237,.45)" : "none",
+                            opacity: done && !active ? 0.85 : 1,
+                          }}
+                        >
+                          <div className="flex items-center gap-2">
+                            <div
+                              className="size-7 rounded-lg grid place-items-center shrink-0 shadow-sm"
+                              style={done
+                                ? { backgroundColor: "#dcfce7", color: "#16a34a" }
+                                : { backgroundImage: "linear-gradient(135deg, #a855f7, #7c3aed)", color: "#fff" }}
+                            >
+                              {done ? <Check className="size-4" strokeWidth={3} /> : <Braces className="size-4" />}
+                            </div>
+                            <span className={`text-sm font-bold flex-1 min-w-0 truncate ${done ? "text-[#64748b]" : "text-[#101828]"}`}>Preenchimento rápido</span>
+                            {done ? (
+                              <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#dcfce7] text-[#16a34a] shrink-0 inline-flex items-center gap-0.5"><Check className="size-2.5" strokeWidth={3} />OK</span>
+                            ) : (
+                              <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#ede9fe] text-[#7c3aed] shrink-0">{productFields.length}</span>
+                            )}
+                          </div>
+                          <p className={`text-[10.5px] mt-1.5 leading-snug ${done ? "text-[#94a3b8]" : "text-[#7c5fc0]"}`}>
+                            {done ? (
+                              <>Tudo preenchido. Os valores já entraram em todos os agentes.</>
+                            ) : (
+                              <>⚡ Preencha aqui os dados do seu caso (ex.: nome do agente, honorários): entram em <strong>todas as etapas</strong> de uma vez.</>
+                            )}
+                          </p>
+                        </button>
+                      );
+                    })()}
+
+                    {/* Atalho ciano: Edição rápida de ÁUDIOS (só na variante mídia) — irmão do de Prompt. */}
+                    {isAudio && (() => {
+                      const active = step3Tab === "audios";
+                      const n = marcadoresPendentes.length; // marcadores sem mídia (nem gravação, nem a voz escolhida)
+                      return (
+                        <button
+                          onClick={() => goToSection("audios")}
+                          className="w-full text-left rounded-xl p-3 transition-all mt-2"
+                          style={{
+                            border: `1px solid ${active ? "#0891b2" : "#cffafe"}`,
+                            backgroundImage: active ? "linear-gradient(135deg, #ecfeff, #f0fdff)" : "linear-gradient(135deg, #f0fdff, #fafffe)",
+                            boxShadow: active ? "0 4px 14px -6px rgba(8,145,178,.45)" : "none",
+                          }}
+                        >
+                          <div className="flex items-center gap-2">
+                            <div className="size-7 rounded-lg grid place-items-center shrink-0 shadow-sm" style={{ backgroundImage: "linear-gradient(135deg, #22d3ee, #0891b2)", color: "#fff" }}>
+                              <Headphones className="size-4" />
+                            </div>
+                            <span className="text-sm font-bold flex-1 min-w-0 truncate text-[#101828]">Áudios do atendimento</span>
+                            {n > 0 && <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#cffafe] text-[#0891b2] shrink-0">{n}</span>}
+                          </div>
+                          <p className="text-[10.5px] mt-1.5 leading-snug text-[#0e7490]">
+                            🎧 Veja qual áudio vai em cada parte do atendimento: a sua gravação ou a voz escolhida.
+                          </p>
+                        </button>
+                      );
+                    })()}
+                    {isAudio && roteiro && <CardRoteiroAtivacao roteiro={roteiro} aoGravar={gravarRoteiro} />}
+
+                    <div className="my-2.5 border-t border-[#f0f2f6]" />
+
+                    <div className="px-1.5 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">Etapas do atendimento</div>
+
+                    {/* Etapas do atendimento: trilha numerada (a linha passa pelo centro dos números), a etapa aberta em destaque. */}
+                    <ol className="relative m-0 list-none p-0">
+                      <div className="absolute left-[21px] top-6 bottom-6 w-0.5 rounded-full bg-[#EDF0F4]" aria-hidden />
+                      {pipelineAgents.map((a, i) => {
+                        const meta = ROLE_META[a.role] ?? { label: a.role, Icon: FileSignature } as any;
+                        const active = step3Tab === "agente" && activeRoleIdx === i;
+                        const custom = isAgentCustomized(a);
+                        return (
+                          <li key={a.role}>
+                            <button
+                              type="button"
+                              onClick={() => goToSection("agente", i)}
+                              aria-current={active ? "step" : undefined}
+                              style={active ? { backgroundColor: `${catC1}12`, boxShadow: `inset 3px 0 0 ${catC1}` } : undefined}
+                              className={`relative w-full flex items-center gap-3 rounded-xl py-2 pl-2 pr-2.5 text-left transition-colors ${active ? "" : "hover:bg-[#f6f8fb]"}`}
+                            >
+                              <span
+                                className="relative z-10 size-7 shrink-0 rounded-full grid place-items-center text-[12px] font-bold tabular-nums ring-4 ring-white transition-colors"
+                                style={active
+                                  ? { backgroundColor: catC1, color: "#fff" }
+                                  : custom
+                                    ? { backgroundColor: `${catC1}1f`, color: catC1 }
+                                    : { backgroundColor: "#fff", color: "#98A2B3", boxShadow: "inset 0 0 0 1.5px #E1E6ED" }}
+                              >
+                                {custom && !active ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center gap-1.5">
+                                  <meta.Icon className="size-3.5 shrink-0" style={{ color: active ? catC1 : "#98A2B3" }} />
+                                  <span className="text-[13.5px] font-semibold truncate" style={{ color: active ? "#101828" : "#344054" }}>{meta.label}</span>
+                                </span>
+                                <span className="mt-0.5 block text-[11px] truncate" style={{ color: active ? catC1 : "#98A2B3" }}>
+                                  {active ? "Editando agora" : custom ? "Você personalizou" : "Pronto · padrão LawChat"}
+                                </span>
+                              </span>
+                              {active && <PencilLine className="size-3.5 shrink-0" style={{ color: catC1 }} />}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ol>
+
+                    <div className="px-1.5 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">Extras</div>
+                    {([
+                      { id: "faq", label: "FAQ", hint: "Perguntas frequentes", icon: <MessageSquare className="size-4" />, disabled: false },
+                      { id: "objecoes", label: "Objeções", hint: "Como contorná-las", icon: <Shield className="size-4" />, disabled: false },
+                      { id: "dados_escritorio", label: "Dados do Escritório", hint: "Informações da firma", icon: <Building2 className="size-4" />, disabled: false },
+                      { id: "honorarios", label: "Honorários", hint: "Como você cobra", icon: <Scale className="size-4" />, disabled: false },
+                      { id: "conhecimento", label: "Conhecimento", hint: "Documentos do agente", icon: <Bot className="size-4" />, disabled: false },
+                    ] as const).map((t) => (
+                      <NavRow
+                        key={t.id}
+                        icon={t.icon}
+                        label={t.label}
+                        hint={t.hint}
+                        active={step3Tab === t.id}
+                        accent={catC1}
+                        disabled={t.disabled}
+                        onClick={() => goToSection(t.id)}
+                      />
+                    ))}
+
+                    <div className="mt-3 rounded-lg bg-[#f6f8fb] px-3 py-2 text-[10px] leading-relaxed text-[#667085] flex items-center gap-1.5">
+                      <Check className="size-3 shrink-0" style={{ color: catC1 }} /> Tudo é salvo automaticamente ao navegar.
+                    </div>
+                  </nav>
+
+                  {/* PAINEL de conteúdo */}
+                  <div className="min-w-0 space-y-6">
+                  {step3Tab === "audios" && (
+                    <AudioSlotsPanel
+                      markers={audioMarkers}
+                      emTexto={marcadoresTexto}
+                      onFill={fillAudioMarker}
+                      onRemove={excludeAudioMarker}
+                      cobertas={cobertas}
+                      onGravarRoteiro={roteiro?.total ? gravarRoteiro : undefined}
+                      opcionais={marcadoresDeObjecao}
+                    />
+                  )}
+                  {step3Tab === "campos" && (
+                    <Card className="p-6 lc-card" style={{ borderColor: "#ece9fb" }}>
+                      <div className="flex items-center gap-2">
+                        <div className="size-7 rounded-lg grid place-items-center shrink-0 bg-[#ede9fe] text-[#7c3aed]"><Braces className="size-4" /></div>
+                        <span className="text-sm font-semibold text-[#101828]">Preenchimento rápido</span>
+                        {productFields.length > 0 && <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#ede9fe] text-[#7c3aed]">{productFields.length}</span>}
+                        <span className="text-[10px] font-bold uppercase tracking-wider rounded-full px-2 py-0.5 bg-[#f1f5f9] text-[#64748b]">Global</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-1.5 mb-3">
+                        Acha tudo que está em <code className="text-[#7c3aed] font-medium">{"{{ }}"}</code> nos <strong>5 agentes, no FAQ e nas objeções</strong>.
+                        Preencha <strong>uma vez</strong> aqui e o valor entra em todos os lugares que usam o campo.
+                        {productFields.length > 0 && <span className="text-[#94a3b8]"> Não tem algum (ex.: <code className="text-[#7c3aed]">{"{{Site}}"}</code>)? Use <strong>Excluir</strong> — não é obrigatório preencher todos.</span>}
+                      </p>
+                      {Object.keys(camposDaVozAplicados).length > 0 && (
+                        <div className="mb-3 flex items-start gap-2 rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-xs text-[#0a6b25]">
+                          <Headphones className="size-3.5 mt-0.5 shrink-0" />
+                          <span>
+                            Os honorários já foram preenchidos iguais ao áudio da voz pronta
+                            ({Object.entries(camposDaVozAplicados).map(([f, v]) => `${f} = ${v}`).join(" · ")}).
+                            {camposQueSairamDaVoz(camposDaVozAgora).length > 0
+                              ? " Agora os honorários vão em texto: se você cobra diferente, troque pelos seus valores na aba Honorários e nos agentes."
+                              : " Cobra diferente? No passo 1, deixe os honorários em texto e ajuste os valores na aba Honorários."}
+                          </span>
+                        </div>
+                      )}
+                      {productFields.length === 0 ? (
+                        appliedValues.length > 0 ? (
+                          <motion.div
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.35 }}
+                            className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] p-6 text-center"
+                          >
+                            <motion.div
+                              initial={{ scale: 0, rotate: -20 }}
+                              animate={{ scale: 1, rotate: 0 }}
+                              transition={{ type: "spring", stiffness: 320, damping: 16, delay: 0.08 }}
+                              className="size-12 rounded-full bg-[#22c55e] text-white grid place-items-center mx-auto shadow-[0_6px_16px_-4px_rgba(34,197,94,.55)]"
+                            >
+                              <Check className="size-6" strokeWidth={3} />
+                            </motion.div>
+                            <div className="text-base font-bold text-[#101828] mt-3">Tudo preenchido! 🎉</div>
+                            <p className="text-xs text-[#667085] mt-1 max-w-sm mx-auto leading-relaxed">
+                              Os valores entraram em <strong>todos os agentes</strong>, regras, FAQ e objeções. O que você preencheu aparece <span className="text-[#7c3aed] font-semibold">em roxo</span> dentro dos prompts.
+                            </p>
+                          </motion.div>
+                        ) : (
+                          <div className="rounded-xl border border-dashed border-[#e0d9f7] bg-[#faf8ff] p-5">
+                            <div className="flex items-start gap-3">
+                              <div className="size-9 rounded-xl grid place-items-center shrink-0 bg-[#ede9fe] text-[#7c3aed]">
+                                <Braces className="size-[18px]" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-[#101828]">Ainda não há campos para preencher</div>
+                                <p className="text-xs text-[#667085] mt-0.5 leading-relaxed">
+                                  Campos são "atalhos" do prompt: você escreve uma vez e reaproveita em todos os agentes, sem editar um por um.
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="mt-4 space-y-2.5">
+                              {[
+                                <>No prompt de um agente, escreva o que muda de cliente para cliente entre <code className="text-[#7c3aed] font-medium">{"{{ }}"}</code>. Ex: <code className="text-[#7c3aed]">{"{{nome_do_escritorio}}"}</code>, <code className="text-[#7c3aed]">{"{{valor_da_consulta}}"}</code>.</>,
+                                <>O campo <strong>aparece aqui sozinho</strong>, mostrando em quais lugares (agentes, FAQ, objeções) ele é usado.</>,
+                                <>Você <strong>preenche uma vez</strong> e o valor entra em todos os lugares de uma vez.</>,
+                              ].map((txt, i) => (
+                                <div key={i} className="flex items-start gap-2.5">
+                                  <span className="mt-0.5 size-5 shrink-0 rounded-full grid place-items-center text-[11px] font-bold bg-[#ede9fe] text-[#7c3aed]">{i + 1}</span>
+                                  <span className="text-xs text-[#475467] leading-relaxed">{txt}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )
+                      ) : (
+                        <div className="space-y-2.5">
+                          {productFields.map(({ field: f, locs }) => {
+                            const filled = !!(globalDraft[f] ?? "").trim();
+                            return (
+                            <div key={f} className="rounded-xl border border-[#eceaf6] bg-[#fcfbff] p-3">
+                              <div className="flex items-center gap-2 flex-wrap mb-2">
+                                <code className="rounded px-1.5 py-1 text-[12px] font-semibold text-[#7c3aed] bg-[#ede9fe]" title={`{{${f}}}`}>{`{{${f}}}`}</code>
+                                <span className="text-[10px] font-bold text-[#98A2B3] uppercase tracking-wide">Opcional</span>
+                                <span className="text-[10px] text-[#98A2B3]">· usado em</span>
+                                {locs.map((l) => (
+                                  <span key={l} className="text-[10px] font-semibold rounded-md px-1.5 py-0.5 bg-white border border-[#e5e8ee] text-[#64748b]">{l}</span>
+                                ))}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  value={globalDraft[f] ?? ""}
+                                  onChange={(e) => setGlobalDraft((d) => ({ ...d, [f]: e.target.value }))}
+                                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyGlobalField(f, globalDraft[f] ?? ""); } }}
+                                  placeholder={`Valor para ${f}…`}
+                                  className="h-9 text-sm bg-white focus-visible:ring-[#7c3aed]"
+                                />
+                                <Button
+                                  size="sm"
+                                  variant={filled ? "default" : "outline"}
+                                  className={`h-9 shrink-0 font-semibold disabled:opacity-100 ${filled ? "text-white border-transparent" : "bg-white border-[#d6cdf2] text-[#7c3aed] hover:bg-[#ede9fe]"}`}
+                                  style={filled ? { backgroundColor: "#7c3aed" } : undefined}
+                                  disabled={!filled}
+                                  onClick={() => applyGlobalField(f, globalDraft[f] ?? "")}
+                                >
+                                  <Check className="size-4 mr-1" />Aplicar
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-9 shrink-0 text-[#98A2B3] hover:text-[#dc2626] hover:bg-[#fef2f2]"
+                                  title="Remover este campo do prompt (para quem não tem esse dado)"
+                                  onClick={() => excludeGlobalField(f)}
+                                >
+                                  <X className="size-4 mr-1" />Excluir
+                                </Button>
+                              </div>
+                            </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </Card>
+                  )}
+
+                  {step3Tab === "agente" && currentAgent && (
+                    <div className={MOSTRAR_TESTE_RASCUNHO ? "grid xl:grid-cols-[minmax(0,1fr)_minmax(340px,380px)] gap-5 items-start" : "grid gap-5 items-start"}>
+                      <div className="space-y-4 min-w-0">
+                        {/* Faixa de contexto/navegação — qual agente, posição e ir/voltar */}
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="text-[11px] font-semibold text-[#667085]">
+                            <span style={{ color: catC1 }}>Editando</span> · agente {activeRoleIdx + 1} de {pipelineAgents.length}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <Button variant="outline" size="sm" onClick={() => goToSection("agente", Math.max(0, activeRoleIdx - 1))} disabled={activeRoleIdx === 0}>
+                              <ArrowLeft className="size-4 mr-1" />Anterior
+                            </Button>
+                            <Button variant="outline" size="sm" onClick={() => goToSection("agente", Math.min(pipelineAgents.length - 1, activeRoleIdx + 1))} disabled={activeRoleIdx === pipelineAgents.length - 1}>
+                              Próximo<ArrowRight className="size-4 ml-1" />
+                            </Button>
+                          </div>
+                        </div>
+
+                        <PipelineAgentEditor
+                          key={`${currentAgent.role}-${editorVersion}`}
+                          role={currentAgent.role}
+                          agentId={currentAgent.id}
+                          initialName={currentAgent.name}
+                          initialWelcome={currentAgent.welcome}
+                          initialBlocks={currentAgent.blocks}
+                          initialPromptText={currentAgent.promptText}
+                          saving={savingAgent}
+                          saved={currentAgent.saved}
+                          accent={catC1}
+                          accentTo={catC2}
+                          highlights={appliedValues}
+                          midiasLigadas={isAudio ? rotulosMidia : undefined}
+                          onSave={saveCurrentAgent}
+                          registerSaveHandler={(fn) => { saveHandlerRef.current = fn; }}
+                          onFlush={captureAgentEdits}
+                          registerFlushHandler={(fn) => { flushHandlerRef.current = fn; }}
+                          registerSnapshotHandler={(fn) => { snapshotHandlerRef.current = fn; }}
+                          onDirty={handleAgentDirty}
+                        />
+                      </div>
+
+                      {/* Painel lateral: teste do RASCUNHO no motor real do servidor (app/gestao/rotas_rascunho.py). */}
+                      {MOSTRAR_TESTE_RASCUNHO && <div className="xl:sticky xl:top-[5.5rem]">
+                        <TestePrompt idProduto={groupId} obterRascunho={obterRascunhoTeste} etapas={etapasTeste}
+                                     etapaSugerida={currentAgent.role} c1={catC1} />
+                      </div>}
+                    </div>
+                  )}
+
+                  {step3Tab === "faq" && (
+                    <Card className="p-6 lc-card space-y-5">
+                      <div className="flex items-center gap-3">
+                        <div className="size-9 rounded-xl grid place-items-center text-white shrink-0" style={{ backgroundColor: catC1 }}><MessageSquare className="size-[18px]" /></div>
+                        <div>
+                          <Label className="text-sm font-semibold text-[#101828]">Perguntas frequentes</Label>
+                          <p className="text-xs text-muted-foreground mt-0.5">Dúvidas comuns dos leads e como responder. Entram no conhecimento de todos os agentes deste produto.</p>
+                        </div>
+                      </div>
+
+                      {faqItems.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-[#e5e8ee] bg-[#fafbfc] p-6 text-center">
+                          <MessageSquare className="size-5 mx-auto text-[#cbd5e1] mb-2" />
+                          <p className="text-sm text-[#667085]">Nenhuma pergunta ainda.</p>
+                          <p className="text-xs text-[#98A2B3] mt-0.5">Ex.: "Quanto tempo demora o processo?", "Quais documentos preciso?"</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {faqItems.map((item, idx) => (
+                            <div key={idx} className="rounded-xl border border-[#eef1f5] bg-[#fafbfc] p-3">
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">Pergunta {idx + 1}</span>
+                                <button onClick={() => setFaqItems((p) => p.filter((_, i) => i !== idx))} className="text-[#cbd5e1] hover:text-rose-500 transition-colors" title="Remover"><X className="size-4" /></button>
+                              </div>
+                              <Input
+                                value={item.pergunta}
+                                onChange={(e) => setFaqItems((prev) => prev.map((it, i) => i === idx ? { ...it, pergunta: e.target.value } : it))}
+                                placeholder="Pergunta frequente (ex: Quanto tempo demora o processo?)"
+                                className="font-semibold bg-white"
+                              />
+                              <RespostaComMidia
+                                value={item.resposta}
+                                onChange={(v) => setFaqItems((prev) => prev.map((it, i) => i === idx ? { ...it, resposta: v } : it))}
+                                highlights={appliedValues}
+                                placeholder="Como o agente deve responder…"
+                                className="mt-2 min-h-[84px]"
+                                showMidia={isAudio}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <Button variant="outline" onClick={() => setFaqItems((p) => [...p, { pergunta: "", resposta: "" }])}>
+                        <Plus className="size-4 mr-1.5" />Adicionar pergunta
+                      </Button>
+                    </Card>
+                  )}
+
+                  {step3Tab === "objecoes" && (
+                    <Card className="p-6 lc-card space-y-5">
+                      <div className="flex items-center gap-3">
+                        <div className="size-9 rounded-xl grid place-items-center text-white shrink-0" style={{ backgroundColor: catC1 }}><Shield className="size-[18px]" /></div>
+                        <div>
+                          <Label className="text-sm font-semibold text-[#101828]">Objeções</Label>
+                          <p className="text-xs text-muted-foreground mt-0.5">Resistências comuns do lead e como o agente deve contorná-las com segurança.</p>
+                        </div>
+                      </div>
+
+                      {objectionItems.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-[#e5e8ee] bg-[#fafbfc] p-6 text-center">
+                          <Shield className="size-5 mx-auto text-[#cbd5e1] mb-2" />
+                          <p className="text-sm text-[#667085]">Nenhuma objeção cadastrada.</p>
+                          <p className="text-xs text-[#98A2B3] mt-0.5">Ex.: "Acho que é golpe", "Está caro", "Vou pensar".</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {objectionItems.map((item, idx) => (
+                            <div key={idx} className="rounded-xl border border-[#eef1f5] bg-[#fafbfc] p-3">
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">Objeção {idx + 1}</span>
+                                <button onClick={() => setObjectionItems((p) => p.filter((_, i) => i !== idx))} className="text-[#cbd5e1] hover:text-rose-500 transition-colors" title="Remover"><X className="size-4" /></button>
+                              </div>
+                              <Input
+                                value={item.titulo}
+                                onChange={(e) => setObjectionItems((prev) => prev.map((it, i) => i === idx ? { ...it, titulo: e.target.value } : it))}
+                                placeholder="Título da objeção (ex: Acho que é golpe)"
+                                className="font-semibold bg-white"
+                              />
+                              <RespostaComMidia
+                                value={item.resposta}
+                                onChange={(v) => setObjectionItems((prev) => prev.map((it, i) => i === idx ? { ...it, resposta: v } : it))}
+                                highlights={appliedValues}
+                                placeholder="Como o agente deve contornar essa objeção…"
+                                className="mt-2 min-h-[100px]"
+                                showMidia={isAudio}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <Button variant="outline" onClick={() => setObjectionItems((p) => [...p, { titulo: "", resposta: "" }])}>
+                        <Plus className="size-4 mr-1.5" />Adicionar objeção
+                      </Button>
+                    </Card>
+                  )}
+
+                  {step3Tab === "dados_escritorio" && (
+                    <DadosEscritorioPanel
+                      value={dadosEscritorio}
+                      onChange={setDadosEscritorio}
+                      accent={catC1}
+                      handoffOptions={pipelineAgents.map((a) => a.name).filter(Boolean)}
+                      highlights={appliedValues}
+                    />
+                  )}
+
+                  {step3Tab === "honorarios" && (
+                    <DadosEscritorioPanel
+                      titulo="Honorários (transcrição do áudio)"
+                      descricao="Como o escritório cobra, do jeito que está no áudio. A IA usa no Closer, no Contratos e na Assinatura quando o lead pergunta valor, porcentagem ou como paga. Os {{ }} entram na Edição rápida."
+                      Icone={Scale}
+                      value={honorariosTexto}
+                      onChange={setHonorariosTexto}
+                      accent={catC1}
+                      handoffOptions={pipelineAgents.map((a) => a.name).filter(Boolean)}
+                      highlights={appliedValues}
+                    />
+                  )}
+
+                  {step3Tab === "conhecimento" && (
+                    <ConhecimentoManager idAgente={isEdit ? (editData?.weaverAgentId ? String(editData.weaverAgentId) : null) : null} idProduto={template?.id ?? null} />
+                  )}
+
+                  </div>
+                </div>
+              )}
+            </motion.div>
+  );
+
+  // ===================================================================================== ATIVAÇÃO GUIADA (variante "guia")
+  // Mesmo estado, mesmo rascunho e a mesma tela real de Conteúdo; só a casca e as telas próprias do guia mudam.
+  // Passo = step: 1 Identidade (parte 1 nome/número, parte 2 como atende) · 2 Áudios · 3 Conteúdo · 4 Contrato (3 partes)
+  // · 5 Testar · 6 Ligar. O agente nasce em MODO TESTE ao sair do Contrato (POST /produtos-ativados/{id}/ativar).
+  if (guia) {
+    const coresGuia = coresDoGuia(template);
+    const nomeProdutoGuia = String(template.name ?? "").replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "").trim() || template.name;
+    const nomeAg = name.trim() || "o agente";
+    const liberadoAudios = vozesProntas?.liberado ?? roteiro?.liberado ?? true;
+    const comAudio = isAudio && !!roteiro?.total && liberadoAudios;
+    const carregandoAudios = isAudio && (vozesEstado === "carregando" || (!roteiro && vozesEstado !== "erro"));
+    const contratoOk = zapStatus === "ok" || !!guiaContrato;
+    const irPara = (p: number) => {
+      // Agente aberto de novo pelo guia (já criado): o conteúdo não está carregado aqui; mudar nome, áudios, conteúdo ou
+      // contrato é na edição do produto.
+      if (guiaAgenteRetomado && p <= 4) {
+        toast.info("Para mudar isso, abra o agente", { id: "guia-editar", description: "O agente já foi criado. As mudanças são feitas na edição dele." });
+        navigate(`/meus-produtos/${guiaAgenteRetomado}`);
+        return;
+      }
+      if (step === 3 && step3Tab === "agente") flushHandlerRef.current?.();
+      if (p === 1) setGuiaIdParte(1);
+      setStep(p);
+    };
+    /** Clique num passo já feito na barra do topo. */
+    const voltarPeloTopo = (p: number) => {
+      if (guiaAtivando || guiaLigando || bootstrapping || savingAgent) return;
+      if (p >= step || (step === 6 && guiaLigado)) return;
+      irPara(p);
+    };
+    const salvarIntegracaoGuia = async (z: any) => { const merged = { ...integrations, zapsign: z }; setIntegrations(merged); setPedidoSalvar((n) => n + 1); };
+
+    /** Sai do Contrato: cria o agente em modo teste (1ª vez) ou regrava o que mudou (voltou para ajustar). */
+    const criarOuAtualizarEmTeste = async (): Promise<boolean> => {
+      if (!groupId) { toast.error("O rascunho do produto não foi criado", { id: "ativar-pipeline", description: "Volte ao Conteúdo e tente de novo." }); return false; }
+      await carregarFrasesTroca(template?.id).catch(() => null);
+      setProdutoFrases(template?.id ?? null);
+      const semFrase = erroSemFraseDeSaida(pipelineAgentsRef.current);
+      if (semFrase) { toast.error("Não é possível ativar", { id: "ativar-validacao", description: semFrase }); setStep(3); return false; }
+      setGuiaAtivando(true);
+      setGuiaErro(null);
+      try {
+        if (!guiaIdAgente) await salvarRascunho();
+        const payload = await montarPayloadProduto();
+        if (payloadComTokenSolto(payload.agentes)) {
+          throw new Error("Há uma @Transferência sem frase cadastrada. Avise o suporte para revisar as frases para transferência.");
+        }
+        if (guiaIdAgente) {
+          await enviar(`/produtos-ativados/${groupId}/sincronizar`, payload);
+        } else {
+          const resp = await enviar<{ ok: boolean; id_agente?: string; erro?: string; detail?: string }>(
+            `/produtos-ativados/${groupId}/ativar`,
+            { ...payload, ativar_imediatamente: true, modo_inicial: "teste", numeros_teste: [] },
+          );
+          if (!resp?.ok) throw new Error(resp?.erro ?? resp?.detail ?? "Não foi possível criar o agente.");
+          let id = resp.id_agente ?? null;
+          if (!id) id = (await api<any>(`/produtos-ativados/${groupId}`).catch(() => null))?.id_agente ?? null;
+          if (!id) throw new Error("O agente foi criado, mas não achamos o número dele. Abra Meus agentes para continuar.");
+          setGuiaIdAgente(String(id));
+          rascunhoLocal.limpar();
+        }
+        queryClient.invalidateQueries({ queryKey: ["my-products"] });
+        return true;
+      } catch (e: any) {
+        const msg = e?.message ?? "Não foi possível criar o agente.";
+        setGuiaErro(msg);
+        toast.error(guiaIdAgente ? "Não deu para atualizar o agente" : "Não deu para criar o agente", { id: "guia-ativar", description: msg });
+        return false;
+      } finally {
+        setGuiaAtivando(false);
+      }
+    };
+
+    /** Passo 6: liga de verdade (sai do modo teste). 409 = a conferência achou problema: mostra os passos. */
+    const ligarAgente = async () => {
+      if (!guiaIdAgente) { toast.error("O agente ainda não foi criado. Volte ao Contrato e clique em Continuar."); return; }
+      setGuiaLigando(true);
+      setGuiaPendencias(null);
+      try {
+        await enviar(`/agentes/${guiaIdAgente}/ativacao`, { situacao: "ativo", modo: "producao" });
+        queryClient.invalidateQueries({ queryKey: ["my-products"] });
+        setGuiaLigado(true);
+      } catch (e: any) {
+        if (e?.status === 409) {
+          const msg = String(e?.message ?? "");
+          let itens = msg.replace(/^.*?falta:\s*/i, "").replace(/\.\s*$/, "").split(/;\s*/).map((x) => x.trim()).filter(Boolean);
+          try {
+            const c = await api<{ passos?: { titulo: string; situacao: string; detalhe: string }[] }>(`/agentes/${guiaIdAgente}/ativacao/checagem?modo=producao`);
+            const ruins = (c?.passos ?? []).filter((p) => p.situacao === "erro" || p.situacao === "pendente").map((p) => `${p.titulo}: ${p.detalhe}`);
+            if (ruins.length) itens = ruins;
+          } catch { /* fica com o texto da resposta */ }
+          setGuiaPendencias(itens.length ? itens : [msg || "A conferência achou um problema."]);
+        } else {
+          toast.error("Não deu para ligar o agente", { description: e?.message });
+        }
+      } finally {
+        setGuiaLigando(false);
+      }
+    };
+
+    // ---- títulos de cada passo (desenho)
+    const cab = (() => {
+      if (step === 1 && guiaIdParte === 1) return <CabecaGuia passo={1} tempo="1 min" titulo={<>Dê uma <em>identidade</em> ao seu agente</>} sub="O nome do agente e o número onde ele vai atender." />;
+      if (step === 1) return <CabecaGuia passo={1} tempo="1 min" titulo={<>Como o agente <em>atende</em></>} sub="Já vem no padrão indicado para este produto. Mude só se quiser." />;
+      if (step === 2) return comAudio || carregandoAudios
+        ? <CabecaGuia passo={2} tempo="1 min" titulo={<>Como você quer que o agente <em>fale com os leads</em>?</>} sub="Áudios deixam o atendimento mais humano e convertem mais. Escolha os áudios prontos da IA ou grave com a voz da equipe: dá para trocar depois, a qualquer hora." />
+        : <CabecaGuia passo={2} tempo="1 min" titulo={<>O seu agente vai <em>responder por texto</em></>} sub="Este agente conversa só escrevendo. Não há áudios para escolher aqui." />;
+      if (step === 4) return <CabecaGuia passo={4} tempo="2 min" titulo={<>Conecte o <em>contrato</em></>}
+        sub="Com a ZapSign conectada, o agente gera o contrato e acompanha a assinatura. Clique em Conectar e siga o passo a passo." />;
+      if (step === 5) return <CabecaGuia passo={5} tempo="5 min" titulo={<>Teste {artigo(nomeAg)} {nomeAg} <em>pelo seu celular</em></>}
+        sub={<>O agente já está ligado em <b>modo teste</b>: ele só responde o seu número. Converse como se fosse um cliente e veja tudo funcionando antes de ligar para os leads.</>} />;
+      if (step === 6 && !guiaLigado) return <CabecaGuia passo={6} tempo="1 min" titulo={<>Tudo pronto. <em>Ligue {artigo(nomeAg)} {nomeAg}</em></>}
+        sub={`Confira o resumo. Ao ligar, ${artigo(nomeAg)} ${nomeAg} sai do modo teste e passa a atender todo lead novo que chegar no seu WhatsApp.`} />;
+      return null;
+    })();
+
+    // ---- rodapé de cada passo
+    const rodape = (() => {
+      if (step === 1 && guiaIdParte === 1) return <>
+        <BotaoVoltar texto="Voltar ao produto" aoClicar={() => navigate(`/biblioteca/${slug}`)} />
+        <span className="dica">{name.trim() ? `Agente “${name.trim()}”${selectedWhatsapp ? ` no número ${numeroBonito(selectedWhatsapp)}` : " (número pode ser depois)"}. A seguir: como ele atende.` : "Dê um nome ao agente para continuar."}</span>
+        <span className="sp" />
+        <BotaoSeguir aoClicar={() => {
+          if (!name.trim()) { toast.error("Dê um nome ao agente", { id: "ativar-validacao", description: "É só para você achar ele no painel. Escolha uma sugestão ou escreva um." }); return; }
+          setGuiaIdParte(2);
+        }} />
+      </>;
+      if (step === 1) return <>
+        <BotaoVoltar texto="Voltar ao nome" aoClicar={() => setGuiaIdParte(1)} />
+        <span className="dica">Dá para mudar de novo depois, em Agentes.</span>
+        <span className="sp" />
+        <BotaoSeguir texto="Continuar para os áudios" aoClicar={() => setStep(2)} />
+      </>;
+      if (step === 2) return <>
+        <BotaoVoltar aoClicar={() => { setGuiaIdParte(2); setStep(1); }} />
+        <span className="dica">{comAudio ? (escolhida ? "Escolha feita. Dá para trocar depois." : "Escolha os áudios prontos ou a sua voz para continuar.") : "Não precisa fazer nada nesta etapa."}</span>
+        <span className="sp" />
+        <BotaoSeguir texto="Continuar para o conteúdo" ocupado={bootstrapping} aoClicar={async () => {
+          if (comAudio && !escolhida) {
+            toast.error("Escolha como o agente manda os áudios", { id: "ativar-validacao", description: "Os áudios prontos da IA ou a sua voz." });
+            return;
+          }
+          if (!(await bootstrapPipeline())) return;
+          setStep(3);
+        }} />
+      </>;
+      if (step === 3) return <>
+        <BotaoVoltar texto="Voltar aos áudios" aoClicar={() => { if (step3Tab === "agente") flushHandlerRef.current?.(); void salvarRascunho(); setStep(2); }} />
+        <span className="dica">{productFields.length ? `Faltam ${productFields.length} dado${productFields.length > 1 ? "s" : ""} no Preenchimento rápido.` : "Dados preenchidos. A seguir: o contrato."}</span>
+        <span className="sp" />
+        <BotaoSeguir texto="Continuar para o contrato" ocupado={savingAgent || bootstrapping} aoClicar={() => { void sairDoConteudo(); }} />
+      </>;
+      if (step === 4) {
+        const seguir = async () => { if (await criarOuAtualizarEmTeste()) setStep(5); };
+        return <>
+          <BotaoVoltar texto="Voltar ao conteúdo" aoClicar={() => setStep(3)} desligado={guiaAtivando} />
+          <span className="dica">{guiaAtivando ? (guiaIdAgente ? "Atualizando o agente…" : "Criando o agente em modo teste…")
+            : contratoOk ? "Contrato salvo e conferido." : "Clique em Conectar na ZapSign e siga o passo a passo."}</span>
+          {!contratoOk && !guiaAtivando && <button type="button" className="ag-link" onClick={() => void seguir()}>Seguir sem contrato por enquanto</button>}
+          <span className="sp" />
+          <BotaoSeguir texto={guiaIdAgente ? "Salvar e voltar ao teste" : "Continuar"} ocupado={guiaAtivando} aoClicar={() => {
+            if (!contratoOk) {
+              toast.error("Conecte o contrato antes de continuar", { id: "ativar-validacao", description: "Clique em Conectar na ZapSign e siga o passo a passo. Ou siga sem contrato por enquanto." });
+              return;
+            }
+            void seguir();
+          }} />
+        </>;
+      }
+      if (step === 5) {
+        const k = guiaObservados.filter(Boolean).length;
+        return <>
+          <BotaoVoltar texto="Voltar ao contrato" aoClicar={() => irPara(4)} />
+          <span className="dica">{k === 5 ? "Tudo conferido. Pode ligar!" : "Ainda não testou tudo? Dá para ligar mesmo assim."}</span>
+          <span className="sp" />
+          <BotaoSeguir texto={k === 5 ? "Tudo certo, ir para ligar" : "Ir para ligar"} aoClicar={() => setStep(6)} />
+        </>;
+      }
+      if (step === 6 && guiaLigado) return <>
+        <span className="dica">Pausar ou mudar o agente: Agentes › {nomeAg}.</span><span className="sp" />
+        <BotaoSeguir texto="Ir para o Painel inicial" aoClicar={() => navigate("/")} />
+      </>;
+      if (step === 6) return <>
+        <BotaoVoltar texto="Voltar ao teste" aoClicar={() => setStep(5)} desligado={guiaLigando} />
+        <span className="dica">Ao ligar, o agente atende só os leads novos.</span><span className="sp" />
+        <BotaoSeguir texto={`Ligar ${artigo(nomeAg)} ${nomeAg}`} ocupado={guiaLigando} aoClicar={() => void ligarAgente()} />
+      </>;
+      return null;
+    })();
+
+    const vozNome = escolhida?.modo === "pronta" ? vozesProntas?.vozes.find((v) => v.id === escolhida.id_voz)?.nome : null;
+    const resumoLigar: LinhaResumo[] = [
+      { titulo: "Número que atende", valor: selectedWhatsapp ? numeroBonito(selectedWhatsapp) : "Sem número ainda", pendente: !selectedWhatsapp, passo: 1 },
+      { titulo: "Comportamento", valor: `Espera ${responseDelay}s · pausa ${humanPause === -1 ? "não volta" : humanPause >= 60 ? `${humanPause / 60} h` : `${humanPause} min`}`, passo: 1 },
+      { titulo: "Áudios", valor: !comAudio ? "Só texto" : escolhida?.modo === "gravar" ? "Voz da equipe" : vozNome ? `Voz pronta · ${nomeCurtoDaVoz(vozNome)}` : escolhida ? "Voz pronta" : "Não escolhido", pendente: comAudio && !escolhida, passo: 2 },
+      { titulo: "Dados e honorários", valor: productFields.length ? `Faltam ${productFields.length}` : "Conferidos", pendente: productFields.length > 0, passo: 3 },
+      { titulo: "Contrato", valor: contratoOk ? `ZapSign · ${guiaContrato ?? zapModelo ?? "conferido"}` : "Sem contrato por enquanto", pendente: !contratoOk, passo: 4 },
+      { titulo: "Teste pelo celular", valor: guiaObservados.every(Boolean) ? "Tudo conferido" : guiaObservados.some(Boolean) ? "Feito" : "Não testado", pendente: !guiaObservados.some(Boolean), passo: 5 },
+    ];
+    const iconeProduto = emojiDoProduto(template.icon) ?? <Bot className="size-6" />;
+
+    return (
+      <FrasesProdutoProvider idProduto={template?.id ?? null}>
+        <CascaGuia cores={coresGuia} produto={nomeProdutoGuia} passo={step === 6 && guiaLigado ? 7 : step} largo={step === 3 && guiaRetomadaPronta}
+          aoSair={() => navigate(guiaIdAgente ? "/" : `/biblioteca/${slug}`)} rodape={guiaRetomadaPronta ? rodape : null}
+          aoPasso={guiaRetomadaPronta ? voltarPeloTopo : undefined}>
+          {!guiaRetomadaPronta ? (
+            <div style={{ display: "grid", placeItems: "center", gap: 12, padding: "96px 0", color: "var(--ink-3)" }}>
+              <Loader2 className="size-7 animate-spin" />
+              <span>Abrindo de onde você parou…</span>
+            </div>
+          ) : <>
+          {rascunhoLocal.pendente && (
+            <RecuperarRascunhoBanner className="mb-5" salvoEm={rascunhoLocal.pendente.salvoEm} onRecuperar={aplicarRascunhoLocal} onDescartar={rascunhoLocal.descartar} />
+          )}
+          {cab}
+          {step === 1 && guiaIdParte === 1 && (
+            <GuiaIdentidade nome={name} aoNome={setName} numeros={waNumbers} numero={selectedWhatsapp} aoNumero={setSelectedWhatsapp}
+              buscando={syncingWa} aoBuscar={() => void syncWhatsapp()} erro={waSyncError} />
+          )}
+          {step === 1 && guiaIdParte === 2 && (
+            <GuiaComportamento espera={responseDelay} aoEspera={setResponseDelay} tamanho={charsMsg} aoTamanho={setCharsMsg}
+              pausa={humanPause} aoPausa={setHumanPause} temperatura={temperature[0]} aoTemperatura={(v) => setTemperature([v])} />
+          )}
+          {step === 2 && (
+            <GuiaAudios comAudio={comAudio} carregando={carregandoAudios} idProduto={template.id} nomeProduto={template.name} aoAplicar={aplicouAudios} />
+          )}
+          {step === 3 && <div className="ag-conteudo"><AnimatePresence mode="wait" initial={false}>{renderConteudo()}</AnimatePresence></div>}
+          {step === 4 && renderIntegracoes(() => setGuiaZapAberto(true), { semCabecalho: true, conectado: contratoOk, modelo: guiaContrato ?? zapModelo ?? null })}
+          {step === 4 && guiaErro && <div className="ag-erro" style={{ maxWidth: 768, margin: "16px auto 0" }}>{guiaErro}</div>}
+          {step === 5 && (
+            <GuiaTestar idAgente={guiaIdAgente} nomeAgente={name.trim()} produto={nomeProdutoGuia} numeroAgente={selectedWhatsapp}
+              observados={guiaObservados} aoObservar={(i) => setGuiaObservados((o) => o.map((x, j) => (j === i ? !x : x)))}
+              aoAjustar={(p) => irPara(p)} />
+          )}
+          {step === 6 && !guiaLigado && (
+            <GuiaLigar nomeAgente={nomeAg} produto={nomeProdutoGuia} escritorio={workspace?.name ?? ""} icone={iconeProduto} resumo={resumoLigar}
+              aoAjustar={(p) => irPara(p)} ligando={guiaLigando} pendencias={guiaPendencias} aoLigar={() => void ligarAgente()}
+              aoDeixarEmTeste={() => { toast.info("O agente continua em modo teste", { description: `Para ligar depois: Agentes › ${nomeAg} › Ligar.` }); navigate("/"); }} />
+          )}
+          {step === 6 && guiaLigado && (
+            <GuiaComemoracao nomeAgente={nomeAg} produto={nomeProdutoGuia} escritorio={workspace?.name ?? ""} numero={selectedWhatsapp}
+              aoInicio={() => navigate("/")} aoConversas={() => navigate("/atendimento")} />
+          )}
+          </>}
+        </CascaGuia>
+        {renderDialogos()}
+        <GuiaContratoPopup aberto={guiaZapAberto && step === 4} aoFechar={() => setGuiaZapAberto(false)} cores={coresGuia}
+          parte={guiaCtParte} aoParte={setGuiaCtParte} idAtivado={groupId} nomeProduto={nomeProdutoGuia}
+          menor={/autis|tdah|tod/i.test(`${template.slug} ${template.name}`)} integracao={integrations.zapsign}
+          aoSalvarIntegracao={salvarIntegracaoGuia} aoSalvo={setGuiaContrato}
+          aoConcluir={(m) => { setGuiaContrato(m); setGuiaZapAberto(false); }} />
+      </FrasesProdutoProvider>
+    );
+  }
 
   return (
     <FrasesProdutoProvider idProduto={template?.id ?? null}>
@@ -2252,580 +3319,9 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
             </motion.div>
           )}
 
-          {step === 3 && (
-            <motion.div key="s3" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <div className="size-11 rounded-2xl grid place-items-center text-white shadow-sm shrink-0" style={{ backgroundImage: `linear-gradient(135deg, ${catC1}, ${catC2})` }}>
-                    <Settings2 className="size-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: catC1 }}>Passo 3 · Conteúdo</div>
-                    <h1 className="text-[1.8rem] font-bold tracking-tight text-[#101828] leading-tight">Configure o conteúdo</h1>
-                    <p className="text-[#667085] mt-1 leading-relaxed">
-                      Tudo já vem pronto no padrão LawChat. Confira o <strong>Preenchimento rápido</strong> (dados que mudam de escritório para escritório); instruções de cada etapa, perguntas frequentes e objeções são opcionais.
-                    </p>
-                  </div>
-                </div>
-                {/* Dica rápida (estilo Linear/Notion) */}
-                <Aviso tipo="dica" compacto titulo="Dica rápida" className="hidden xl:block max-w-[280px] shrink-0">
-                  Nas instruções, digite <strong>@</strong> para inserir um áudio ou passar o lead para outra etapa.
-                </Aviso>
-              </div>
+          {step === 3 && renderConteudo()}
 
-              {bootstrapping || pipelineAgents.length === 0 ? (
-                <div className="grid place-items-center py-20">
-                  <Loader2 className="size-8 text-primary animate-spin" />
-                </div>
-              ) : (
-                <div className="mt-6 grid lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start" style={{ ["--cat" as any]: catC1 }}>
-                  {/* NAV vertical — uma lista só, sempre clara onde você está */}
-                  <nav className="lg:sticky lg:top-[5.5rem] rounded-2xl border border-[#E6EAF0] bg-white p-3 shadow-[0_1px_2px_rgba(16,24,40,.04)]">
-                    {/* Cabeçalho — neutro (personalizar é opcional, o padrão já é bom) */}
-                    {(() => {
-                      const personalizados = pipelineAgents.filter((a) => isAgentCustomized(a)).length;
-                      return (
-                        <div className="px-1.5 pb-3 mb-1 border-b border-[#f0f2f6]">
-                          <div className="text-[13px] font-bold text-[#101828]">Conteúdo do produto</div>
-                          <div className="text-[11px] text-[#98A2B3] mt-0.5">
-                            {personalizados > 0 ? (
-                              <><span className="font-semibold" style={{ color: catC1 }}>{personalizados}</span> agente{personalizados > 1 ? "s" : ""} personalizado{personalizados > 1 ? "s" : ""}</>
-                            ) : (
-                              "Tudo no padrão do catálogo"
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    {/* Atalho DESTACADO: Edição rápida de Prompt. Some o destaque quando tudo é preenchido. */}
-                    {(() => {
-                      const active = step3Tab === "campos";
-                      const done = productFields.length === 0; // nada pendente → fica apagado
-                      return (
-                        <button
-                          onClick={() => goToSection("campos")}
-                          className="w-full text-left rounded-xl p-3 transition-all"
-                          style={{
-                            border: `1px solid ${done ? "#e9edf3" : active ? "#7c3aed" : "#e6ddfb"}`,
-                            backgroundImage: done
-                              ? "none"
-                              : active
-                              ? "linear-gradient(135deg, #f1ebfe, #faf8ff)"
-                              : "linear-gradient(135deg, #faf8ff, #fdfcff)",
-                            backgroundColor: done ? "#fafbfc" : undefined,
-                            boxShadow: !done && active ? "0 4px 14px -6px rgba(124,58,237,.45)" : "none",
-                            opacity: done && !active ? 0.85 : 1,
-                          }}
-                        >
-                          <div className="flex items-center gap-2">
-                            <div
-                              className="size-7 rounded-lg grid place-items-center shrink-0 shadow-sm"
-                              style={done
-                                ? { backgroundColor: "#dcfce7", color: "#16a34a" }
-                                : { backgroundImage: "linear-gradient(135deg, #a855f7, #7c3aed)", color: "#fff" }}
-                            >
-                              {done ? <Check className="size-4" strokeWidth={3} /> : <Braces className="size-4" />}
-                            </div>
-                            <span className={`text-sm font-bold flex-1 min-w-0 truncate ${done ? "text-[#64748b]" : "text-[#101828]"}`}>Preenchimento rápido</span>
-                            {done ? (
-                              <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#dcfce7] text-[#16a34a] shrink-0 inline-flex items-center gap-0.5"><Check className="size-2.5" strokeWidth={3} />OK</span>
-                            ) : (
-                              <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#ede9fe] text-[#7c3aed] shrink-0">{productFields.length}</span>
-                            )}
-                          </div>
-                          <p className={`text-[10.5px] mt-1.5 leading-snug ${done ? "text-[#94a3b8]" : "text-[#7c5fc0]"}`}>
-                            {done ? (
-                              <>Tudo preenchido. Os valores já entraram em todos os agentes.</>
-                            ) : (
-                              <>⚡ Preencha aqui os dados do seu caso (ex.: nome do agente, honorários): entram em <strong>todas as etapas</strong> de uma vez.</>
-                            )}
-                          </p>
-                        </button>
-                      );
-                    })()}
-
-                    {/* Atalho ciano: Edição rápida de ÁUDIOS (só na variante mídia) — irmão do de Prompt. */}
-                    {isAudio && (() => {
-                      const active = step3Tab === "audios";
-                      const n = marcadoresPendentes.length; // marcadores sem mídia (nem gravação, nem a voz escolhida)
-                      return (
-                        <button
-                          onClick={() => goToSection("audios")}
-                          className="w-full text-left rounded-xl p-3 transition-all mt-2"
-                          style={{
-                            border: `1px solid ${active ? "#0891b2" : "#cffafe"}`,
-                            backgroundImage: active ? "linear-gradient(135deg, #ecfeff, #f0fdff)" : "linear-gradient(135deg, #f0fdff, #fafffe)",
-                            boxShadow: active ? "0 4px 14px -6px rgba(8,145,178,.45)" : "none",
-                          }}
-                        >
-                          <div className="flex items-center gap-2">
-                            <div className="size-7 rounded-lg grid place-items-center shrink-0 shadow-sm" style={{ backgroundImage: "linear-gradient(135deg, #22d3ee, #0891b2)", color: "#fff" }}>
-                              <Headphones className="size-4" />
-                            </div>
-                            <span className="text-sm font-bold flex-1 min-w-0 truncate text-[#101828]">Áudios do atendimento</span>
-                            {n > 0 && <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#cffafe] text-[#0891b2] shrink-0">{n}</span>}
-                          </div>
-                          <p className="text-[10.5px] mt-1.5 leading-snug text-[#0e7490]">
-                            🎧 Veja qual áudio vai em cada parte do atendimento: a sua gravação ou a voz escolhida.
-                          </p>
-                        </button>
-                      );
-                    })()}
-                    {isAudio && roteiro && <CardRoteiroAtivacao roteiro={roteiro} aoGravar={gravarRoteiro} />}
-
-                    <div className="my-2.5 border-t border-[#f0f2f6]" />
-
-                    <div className="px-1.5 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">Etapas do atendimento</div>
-
-                    {/* lista de agentes com conector de funil */}
-                    <div className="relative">
-                      <div className="absolute left-[23px] top-5 bottom-5 w-px bg-[#E8ECF2]" aria-hidden />
-                      {pipelineAgents.map((a, i) => {
-                        const meta = ROLE_META[a.role] ?? { label: a.role, Icon: FileSignature } as any;
-                        const active = step3Tab === "agente" && activeRoleIdx === i;
-                        const custom = isAgentCustomized(a);
-                        const status = active ? "Editando…" : custom ? "Personalizado" : "Padrão";
-                        return (
-                          <button
-                            key={a.role}
-                            onClick={() => goToSection("agente", i)}
-                            style={active ? { backgroundColor: `${catC1}14` } : undefined}
-                            className={`relative w-full flex items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left transition-colors ${active ? "" : "hover:bg-[#f6f8fb]"}`}
-                          >
-                            <div className="relative z-10 shrink-0">
-                              <div
-                                className="size-8 rounded-lg grid place-items-center shadow-sm ring-2 ring-white transition-colors"
-                                style={custom
-                                  ? { backgroundImage: `linear-gradient(135deg, ${catC1}, ${catC2})`, color: "#fff" }
-                                  : { backgroundColor: "#eef1f6", color: "#aab2c0" }}
-                              >
-                                <meta.Icon className="size-4" />
-                              </div>
-                              {custom && (
-                                <span className="absolute -bottom-1 -right-1 size-3.5 rounded-full bg-white grid place-items-center shadow-sm" title="Personalizado">
-                                  <Check className="size-2.5" style={{ color: catC1 }} strokeWidth={3.5} />
-                                </span>
-                              )}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="text-sm font-semibold truncate" style={{ color: active ? catC1 : custom ? "#101828" : "#475467" }}>{meta.label}</div>
-                              <div className="text-[10px] truncate" style={{ color: active ? catC1 : "#98A2B3" }}>{status}</div>
-                            </div>
-                            {active && <span className="size-1.5 rounded-full shrink-0" style={{ backgroundColor: catC1 }} />}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="px-1.5 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">Extras</div>
-                    {([
-                      { id: "faq", label: "FAQ", hint: "Perguntas frequentes", icon: <MessageSquare className="size-4" />, disabled: false },
-                      { id: "objecoes", label: "Objeções", hint: "Como contorná-las", icon: <Shield className="size-4" />, disabled: false },
-                      { id: "dados_escritorio", label: "Dados do Escritório", hint: "Informações da firma", icon: <Building2 className="size-4" />, disabled: false },
-                      { id: "honorarios", label: "Honorários", hint: "Como você cobra", icon: <Scale className="size-4" />, disabled: false },
-                      { id: "conhecimento", label: "Conhecimento", hint: "Documentos do agente", icon: <Bot className="size-4" />, disabled: false },
-                    ] as const).map((t) => (
-                      <NavRow
-                        key={t.id}
-                        icon={t.icon}
-                        label={t.label}
-                        hint={t.hint}
-                        active={step3Tab === t.id}
-                        accent={catC1}
-                        disabled={t.disabled}
-                        onClick={() => goToSection(t.id)}
-                      />
-                    ))}
-
-                    <div className="mt-3 rounded-lg bg-[#f6f8fb] px-3 py-2 text-[10px] leading-relaxed text-[#667085] flex items-center gap-1.5">
-                      <Check className="size-3 shrink-0" style={{ color: catC1 }} /> Tudo é salvo automaticamente ao navegar.
-                    </div>
-                  </nav>
-
-                  {/* PAINEL de conteúdo */}
-                  <div className="min-w-0 space-y-6">
-                  {step3Tab === "audios" && (
-                    <AudioSlotsPanel
-                      markers={audioMarkers}
-                      emTexto={marcadoresTexto}
-                      onFill={fillAudioMarker}
-                      onRemove={excludeAudioMarker}
-                      cobertas={cobertas}
-                      onGravarRoteiro={roteiro?.total ? gravarRoteiro : undefined}
-                      opcionais={marcadoresDeObjecao}
-                    />
-                  )}
-                  {step3Tab === "campos" && (
-                    <Card className="p-6 lc-card" style={{ borderColor: "#ece9fb" }}>
-                      <div className="flex items-center gap-2">
-                        <div className="size-7 rounded-lg grid place-items-center shrink-0 bg-[#ede9fe] text-[#7c3aed]"><Braces className="size-4" /></div>
-                        <span className="text-sm font-semibold text-[#101828]">Preenchimento rápido</span>
-                        {productFields.length > 0 && <span className="text-[10px] font-bold rounded-full px-1.5 py-0.5 bg-[#ede9fe] text-[#7c3aed]">{productFields.length}</span>}
-                        <span className="text-[10px] font-bold uppercase tracking-wider rounded-full px-2 py-0.5 bg-[#f1f5f9] text-[#64748b]">Global</span>
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-1.5 mb-3">
-                        Acha tudo que está em <code className="text-[#7c3aed] font-medium">{"{{ }}"}</code> nos <strong>5 agentes, no FAQ e nas objeções</strong>.
-                        Preencha <strong>uma vez</strong> aqui e o valor entra em todos os lugares que usam o campo.
-                        {productFields.length > 0 && <span className="text-[#94a3b8]"> Não tem algum (ex.: <code className="text-[#7c3aed]">{"{{Site}}"}</code>)? Use <strong>Excluir</strong> — não é obrigatório preencher todos.</span>}
-                      </p>
-                      {Object.keys(camposDaVozAplicados).length > 0 && (
-                        <div className="mb-3 flex items-start gap-2 rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-xs text-[#0a6b25]">
-                          <Headphones className="size-3.5 mt-0.5 shrink-0" />
-                          <span>
-                            Os honorários já foram preenchidos iguais ao áudio da voz pronta
-                            ({Object.entries(camposDaVozAplicados).map(([f, v]) => `${f} = ${v}`).join(" · ")}).
-                            {camposQueSairamDaVoz(camposDaVozAgora).length > 0
-                              ? " Agora os honorários vão em texto: se você cobra diferente, troque pelos seus valores na aba Honorários e nos agentes."
-                              : " Cobra diferente? No passo 1, deixe os honorários em texto e ajuste os valores na aba Honorários."}
-                          </span>
-                        </div>
-                      )}
-                      {productFields.length === 0 ? (
-                        appliedValues.length > 0 ? (
-                          <motion.div
-                            initial={{ opacity: 0, y: 8 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.35 }}
-                            className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4] p-6 text-center"
-                          >
-                            <motion.div
-                              initial={{ scale: 0, rotate: -20 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              transition={{ type: "spring", stiffness: 320, damping: 16, delay: 0.08 }}
-                              className="size-12 rounded-full bg-[#22c55e] text-white grid place-items-center mx-auto shadow-[0_6px_16px_-4px_rgba(34,197,94,.55)]"
-                            >
-                              <Check className="size-6" strokeWidth={3} />
-                            </motion.div>
-                            <div className="text-base font-bold text-[#101828] mt-3">Tudo preenchido! 🎉</div>
-                            <p className="text-xs text-[#667085] mt-1 max-w-sm mx-auto leading-relaxed">
-                              Os valores entraram em <strong>todos os agentes</strong>, regras, FAQ e objeções. O que você preencheu aparece <span className="text-[#7c3aed] font-semibold">em roxo</span> dentro dos prompts.
-                            </p>
-                          </motion.div>
-                        ) : (
-                          <div className="rounded-xl border border-dashed border-[#e0d9f7] bg-[#faf8ff] p-5">
-                            <div className="flex items-start gap-3">
-                              <div className="size-9 rounded-xl grid place-items-center shrink-0 bg-[#ede9fe] text-[#7c3aed]">
-                                <Braces className="size-[18px]" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-sm font-semibold text-[#101828]">Ainda não há campos para preencher</div>
-                                <p className="text-xs text-[#667085] mt-0.5 leading-relaxed">
-                                  Campos são "atalhos" do prompt: você escreve uma vez e reaproveita em todos os agentes, sem editar um por um.
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="mt-4 space-y-2.5">
-                              {[
-                                <>No prompt de um agente, escreva o que muda de cliente para cliente entre <code className="text-[#7c3aed] font-medium">{"{{ }}"}</code>. Ex: <code className="text-[#7c3aed]">{"{{nome_do_escritorio}}"}</code>, <code className="text-[#7c3aed]">{"{{valor_da_consulta}}"}</code>.</>,
-                                <>O campo <strong>aparece aqui sozinho</strong>, mostrando em quais lugares (agentes, FAQ, objeções) ele é usado.</>,
-                                <>Você <strong>preenche uma vez</strong> e o valor entra em todos os lugares de uma vez.</>,
-                              ].map((txt, i) => (
-                                <div key={i} className="flex items-start gap-2.5">
-                                  <span className="mt-0.5 size-5 shrink-0 rounded-full grid place-items-center text-[11px] font-bold bg-[#ede9fe] text-[#7c3aed]">{i + 1}</span>
-                                  <span className="text-xs text-[#475467] leading-relaxed">{txt}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )
-                      ) : (
-                        <div className="space-y-2.5">
-                          {productFields.map(({ field: f, locs }) => {
-                            const filled = !!(globalDraft[f] ?? "").trim();
-                            return (
-                            <div key={f} className="rounded-xl border border-[#eceaf6] bg-[#fcfbff] p-3">
-                              <div className="flex items-center gap-2 flex-wrap mb-2">
-                                <code className="rounded px-1.5 py-1 text-[12px] font-semibold text-[#7c3aed] bg-[#ede9fe]" title={`{{${f}}}`}>{`{{${f}}}`}</code>
-                                <span className="text-[10px] font-bold text-[#98A2B3] uppercase tracking-wide">Opcional</span>
-                                <span className="text-[10px] text-[#98A2B3]">· usado em</span>
-                                {locs.map((l) => (
-                                  <span key={l} className="text-[10px] font-semibold rounded-md px-1.5 py-0.5 bg-white border border-[#e5e8ee] text-[#64748b]">{l}</span>
-                                ))}
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <Input
-                                  value={globalDraft[f] ?? ""}
-                                  onChange={(e) => setGlobalDraft((d) => ({ ...d, [f]: e.target.value }))}
-                                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyGlobalField(f, globalDraft[f] ?? ""); } }}
-                                  placeholder={`Valor para ${f}…`}
-                                  className="h-9 text-sm bg-white focus-visible:ring-[#7c3aed]"
-                                />
-                                <Button
-                                  size="sm"
-                                  variant={filled ? "default" : "outline"}
-                                  className={`h-9 shrink-0 font-semibold disabled:opacity-100 ${filled ? "text-white border-transparent" : "bg-white border-[#d6cdf2] text-[#7c3aed] hover:bg-[#ede9fe]"}`}
-                                  style={filled ? { backgroundColor: "#7c3aed" } : undefined}
-                                  disabled={!filled}
-                                  onClick={() => applyGlobalField(f, globalDraft[f] ?? "")}
-                                >
-                                  <Check className="size-4 mr-1" />Aplicar
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-9 shrink-0 text-[#98A2B3] hover:text-[#dc2626] hover:bg-[#fef2f2]"
-                                  title="Remover este campo do prompt (para quem não tem esse dado)"
-                                  onClick={() => excludeGlobalField(f)}
-                                >
-                                  <X className="size-4 mr-1" />Excluir
-                                </Button>
-                              </div>
-                            </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </Card>
-                  )}
-
-                  {step3Tab === "agente" && currentAgent && (
-                    <div className={MOSTRAR_TESTE_RASCUNHO ? "grid xl:grid-cols-[minmax(0,1fr)_minmax(340px,380px)] gap-5 items-start" : "grid gap-5 items-start"}>
-                      <div className="space-y-4 min-w-0">
-                        {/* Faixa de contexto/navegação — qual agente, posição e ir/voltar */}
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="text-[11px] font-semibold text-[#667085]">
-                            <span style={{ color: catC1 }}>Editando</span> · agente {activeRoleIdx + 1} de {pipelineAgents.length}
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <Button variant="outline" size="sm" onClick={() => goToSection("agente", Math.max(0, activeRoleIdx - 1))} disabled={activeRoleIdx === 0}>
-                              <ArrowLeft className="size-4 mr-1" />Anterior
-                            </Button>
-                            <Button variant="outline" size="sm" onClick={() => goToSection("agente", Math.min(pipelineAgents.length - 1, activeRoleIdx + 1))} disabled={activeRoleIdx === pipelineAgents.length - 1}>
-                              Próximo<ArrowRight className="size-4 ml-1" />
-                            </Button>
-                          </div>
-                        </div>
-
-                        <PipelineAgentEditor
-                          key={`${currentAgent.role}-${editorVersion}`}
-                          role={currentAgent.role}
-                          agentId={currentAgent.id}
-                          initialName={currentAgent.name}
-                          initialWelcome={currentAgent.welcome}
-                          initialBlocks={currentAgent.blocks}
-                          initialPromptText={currentAgent.promptText}
-                          saving={savingAgent}
-                          saved={currentAgent.saved}
-                          accent={catC1}
-                          accentTo={catC2}
-                          highlights={appliedValues}
-                          midiasLigadas={isAudio ? rotulosMidia : undefined}
-                          onSave={saveCurrentAgent}
-                          registerSaveHandler={(fn) => { saveHandlerRef.current = fn; }}
-                          onFlush={captureAgentEdits}
-                          registerFlushHandler={(fn) => { flushHandlerRef.current = fn; }}
-                          registerSnapshotHandler={(fn) => { snapshotHandlerRef.current = fn; }}
-                          onDirty={handleAgentDirty}
-                        />
-                      </div>
-
-                      {/* Painel lateral: teste do RASCUNHO no motor real do servidor (app/gestao/rotas_rascunho.py). */}
-                      {MOSTRAR_TESTE_RASCUNHO && <div className="xl:sticky xl:top-[5.5rem]">
-                        <TestePrompt idProduto={groupId} obterRascunho={obterRascunhoTeste} etapas={etapasTeste}
-                                     etapaSugerida={currentAgent.role} c1={catC1} />
-                      </div>}
-                    </div>
-                  )}
-
-                  {step3Tab === "faq" && (
-                    <Card className="p-6 lc-card space-y-5">
-                      <div className="flex items-center gap-3">
-                        <div className="size-9 rounded-xl grid place-items-center text-white shrink-0" style={{ backgroundColor: catC1 }}><MessageSquare className="size-[18px]" /></div>
-                        <div>
-                          <Label className="text-sm font-semibold text-[#101828]">Perguntas frequentes</Label>
-                          <p className="text-xs text-muted-foreground mt-0.5">Dúvidas comuns dos leads e como responder. Entram no conhecimento de todos os agentes deste produto.</p>
-                        </div>
-                      </div>
-
-                      {faqItems.length === 0 ? (
-                        <div className="rounded-xl border border-dashed border-[#e5e8ee] bg-[#fafbfc] p-6 text-center">
-                          <MessageSquare className="size-5 mx-auto text-[#cbd5e1] mb-2" />
-                          <p className="text-sm text-[#667085]">Nenhuma pergunta ainda.</p>
-                          <p className="text-xs text-[#98A2B3] mt-0.5">Ex.: "Quanto tempo demora o processo?", "Quais documentos preciso?"</p>
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          {faqItems.map((item, idx) => (
-                            <div key={idx} className="rounded-xl border border-[#eef1f5] bg-[#fafbfc] p-3">
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">Pergunta {idx + 1}</span>
-                                <button onClick={() => setFaqItems((p) => p.filter((_, i) => i !== idx))} className="text-[#cbd5e1] hover:text-rose-500 transition-colors" title="Remover"><X className="size-4" /></button>
-                              </div>
-                              <Input
-                                value={item.pergunta}
-                                onChange={(e) => setFaqItems((prev) => prev.map((it, i) => i === idx ? { ...it, pergunta: e.target.value } : it))}
-                                placeholder="Pergunta frequente (ex: Quanto tempo demora o processo?)"
-                                className="font-semibold bg-white"
-                              />
-                              <RespostaComMidia
-                                value={item.resposta}
-                                onChange={(v) => setFaqItems((prev) => prev.map((it, i) => i === idx ? { ...it, resposta: v } : it))}
-                                highlights={appliedValues}
-                                placeholder="Como o agente deve responder…"
-                                className="mt-2 min-h-[84px]"
-                                showMidia={isAudio}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      <Button variant="outline" onClick={() => setFaqItems((p) => [...p, { pergunta: "", resposta: "" }])}>
-                        <Plus className="size-4 mr-1.5" />Adicionar pergunta
-                      </Button>
-                    </Card>
-                  )}
-
-                  {step3Tab === "objecoes" && (
-                    <Card className="p-6 lc-card space-y-5">
-                      <div className="flex items-center gap-3">
-                        <div className="size-9 rounded-xl grid place-items-center text-white shrink-0" style={{ backgroundColor: catC1 }}><Shield className="size-[18px]" /></div>
-                        <div>
-                          <Label className="text-sm font-semibold text-[#101828]">Objeções</Label>
-                          <p className="text-xs text-muted-foreground mt-0.5">Resistências comuns do lead e como o agente deve contorná-las com segurança.</p>
-                        </div>
-                      </div>
-
-                      {objectionItems.length === 0 ? (
-                        <div className="rounded-xl border border-dashed border-[#e5e8ee] bg-[#fafbfc] p-6 text-center">
-                          <Shield className="size-5 mx-auto text-[#cbd5e1] mb-2" />
-                          <p className="text-sm text-[#667085]">Nenhuma objeção cadastrada.</p>
-                          <p className="text-xs text-[#98A2B3] mt-0.5">Ex.: "Acho que é golpe", "Está caro", "Vou pensar".</p>
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          {objectionItems.map((item, idx) => (
-                            <div key={idx} className="rounded-xl border border-[#eef1f5] bg-[#fafbfc] p-3">
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#98A2B3]">Objeção {idx + 1}</span>
-                                <button onClick={() => setObjectionItems((p) => p.filter((_, i) => i !== idx))} className="text-[#cbd5e1] hover:text-rose-500 transition-colors" title="Remover"><X className="size-4" /></button>
-                              </div>
-                              <Input
-                                value={item.titulo}
-                                onChange={(e) => setObjectionItems((prev) => prev.map((it, i) => i === idx ? { ...it, titulo: e.target.value } : it))}
-                                placeholder="Título da objeção (ex: Acho que é golpe)"
-                                className="font-semibold bg-white"
-                              />
-                              <RespostaComMidia
-                                value={item.resposta}
-                                onChange={(v) => setObjectionItems((prev) => prev.map((it, i) => i === idx ? { ...it, resposta: v } : it))}
-                                highlights={appliedValues}
-                                placeholder="Como o agente deve contornar essa objeção…"
-                                className="mt-2 min-h-[100px]"
-                                showMidia={isAudio}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      <Button variant="outline" onClick={() => setObjectionItems((p) => [...p, { titulo: "", resposta: "" }])}>
-                        <Plus className="size-4 mr-1.5" />Adicionar objeção
-                      </Button>
-                    </Card>
-                  )}
-
-                  {step3Tab === "dados_escritorio" && (
-                    <DadosEscritorioPanel
-                      value={dadosEscritorio}
-                      onChange={setDadosEscritorio}
-                      accent={catC1}
-                      handoffOptions={pipelineAgents.map((a) => a.name).filter(Boolean)}
-                      highlights={appliedValues}
-                    />
-                  )}
-
-                  {step3Tab === "honorarios" && (
-                    <DadosEscritorioPanel
-                      titulo="Honorários (transcrição do áudio)"
-                      descricao="Como o escritório cobra, do jeito que está no áudio. A IA usa no Closer, no Contratos e na Assinatura quando o lead pergunta valor, porcentagem ou como paga. Os {{ }} entram na Edição rápida."
-                      Icone={Scale}
-                      value={honorariosTexto}
-                      onChange={setHonorariosTexto}
-                      accent={catC1}
-                      handoffOptions={pipelineAgents.map((a) => a.name).filter(Boolean)}
-                      highlights={appliedValues}
-                    />
-                  )}
-
-                  {step3Tab === "conhecimento" && (
-                    <ConhecimentoManager idAgente={isEdit ? (editData?.weaverAgentId ? String(editData.weaverAgentId) : null) : null} idProduto={template?.id ?? null} />
-                  )}
-
-                  </div>
-                </div>
-              )}
-            </motion.div>
-          )}
-
-          {step === 4 && (
-            <motion.div key="s4" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
-              <div className="flex items-start gap-3.5">
-                <div className="size-11 rounded-2xl grid place-items-center text-white shadow-sm shrink-0" style={{ backgroundImage: `linear-gradient(135deg, ${catC1}, ${catC2})` }}>
-                  <Globe className="size-5" />
-                </div>
-                <div className="min-w-0 max-w-2xl">
-                  <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: catC1 }}>Passo 4 · Integrações</div>
-                  <h1 className="text-[1.8rem] font-bold tracking-tight text-[#101828] leading-tight">Integrações</h1>
-                  <p className="text-[#667085] mt-1 leading-relaxed">Conecte ferramentas externas que o agente vai usar no atendimento. Por enquanto, a integração disponível é o <strong>ZapSign</strong> (gerar contratos e coletar assinaturas).</p>
-                </div>
-              </div>
-
-              <div className="mt-8 max-w-3xl space-y-2.5">
-                {/* ZapSign */}
-                <Card className="p-4 lc-card">
-                  <div className="flex items-center gap-4">
-                    <img src={zapsignLogo} alt="ZapSign" className="size-11 rounded-xl object-contain shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-[#101828]">ZapSign</span>
-                        {integrations.zapsign?.enabled ? (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />Conectado</span>
-                        ) : (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b]">Não conectado</span>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">Contratos personalizados e assinaturas com validade jurídica, direto pelo agente.</p>
-                    </div>
-                    <Button
-                      variant={integrations.zapsign?.enabled ? "outline" : "default"}
-                      className={integrations.zapsign?.enabled ? "shrink-0" : "shrink-0 bg-gradient-primary text-white shadow-glow"}
-                      onClick={() => setZapsignOpen(true)}
-                    >
-                      {integrations.zapsign?.enabled ? (<><Settings2 className="size-4 mr-1.5" />Configurar</>) : (<><Plus className="size-4 mr-1.5" />Conectar</>)}
-                    </Button>
-                  </div>
-                </Card>
-
-                {/* Em breve */}
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[#98A2B3] pt-3 pb-0.5">Em breve</div>
-                {[
-                  { logo: advboxLogo, name: "ADV Box", desc: "O software jurídico que reúne a gestão do escritório de advocacia." },
-                  { logo: googleCalendarLogo, name: "Google Calendar", desc: "Consulta e agenda eventos de forma automatizada pelos agentes de IA." },
-                  { logo: asaasLogo, name: "Asaas", desc: "Cobranças e pagamentos (boleto, Pix, cartão) gerados e acompanhados pelo agente." },
-                  { logo: customToolLogo, name: "Integração sob medida", desc: "Ligar o agente a outros sistemas que o escritório já usa." },
-                ].map((it) => (
-                  <Card key={it.name} className="p-4 lc-card border-[#eef1f5] bg-[#fcfdfe]">
-                    <div className="flex items-center gap-4">
-                      <img src={it.logo} alt={it.name} className="size-11 rounded-xl object-contain shrink-0 opacity-90" />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-[#475467]">{it.name}</span>
-                          <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#eef1f5] text-[#94a3b8]">Em breve</span>
-                        </div>
-                        <p className="text-xs text-[#98A2B3] mt-0.5 line-clamp-1">{it.desc}</p>
-                      </div>
-                      <div className="size-9 rounded-lg grid place-items-center text-[#cbd5e1] bg-[#f6f8fb] shrink-0" title="Em breve">
-                        <Settings2 className="size-4" />
-                      </div>
-                    </div>
-                  </Card>
-                ))}
-
-                <p className="text-[11px] text-[#98A2B3]">Sem a <strong>ZapSign</strong> o agente atende normalmente, mas não gera o contrato nem acompanha a assinatura. Dá para conectar depois.</p>
-              </div>
-            </motion.div>
-          )}
+          {step === 4 && renderIntegracoes(() => setZapsignOpen(true))}
 
           {step === 5 && (
             <motion.div key="s5fu" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
@@ -3068,60 +3564,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate }: Pro
           )}
           </AnimatePresence>
 
-        {isAudio && template?.id && (
-          <AudiosDoBeneficio idProduto={template.id} nome={template.name} aberto={!!audiosAberto} aba={audiosAberto?.aba}
-            aoFechar={() => { setAudiosAberto(null); setRoteiroVersao((n) => n + 1); }} aoAplicar={aplicouAudios} />
-        )}
-
-        <Dialog open={perguntaObjecoes} onOpenChange={setPerguntaObjecoes}>
-          <DialogContent className="max-w-lg">
-            <DialogHeader className="text-left">
-              <DialogTitle className="flex items-center gap-2"><Headphones className="size-5 text-[#0891b2]" />Áudio de objeções não encontrado</DialogTitle>
-            </DialogHeader>
-            <p className="text-sm text-muted-foreground">
-              {objecoesSemAudio.length === 1 ? "Uma objeção ainda não tem" : `${objecoesSemAudio.length} objeções ainda não têm`} áudio gravado.
-              Deseja substituir por objeções quebradas em texto?
-            </p>
-            <ul className="max-h-48 overflow-y-auto rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1 text-[13px]">
-              {objecoesSemAudio.map((o) => <li key={o.titulo} className="flex gap-2"><span className="text-[#0891b2]">•</span>{o.titulo}</li>)}
-            </ul>
-            <p className="text-[12.5px] text-muted-foreground">
-              Esses áudios não são obrigatórios: o agente responde essas objeções com o texto curto do roteiro, sem ocupar o
-              prompt. Mas, para um desempenho melhor da IA, vale gravar: a sua voz passa mais confiança na hora da dúvida.
-              Quando gravar, o agente já passa a mandar o áudio, sem mexer no prompt.
-            </p>
-            <div className="flex flex-wrap justify-end gap-2 pt-1">
-              {roteiro?.total ? <Button variant="outline" onClick={() => { setPerguntaObjecoes(false); gravarRoteiro(); }}>Gravar agora</Button> : null}
-              <Button className="lc-continuar" onClick={() => { guardarObjecoesEmTexto(); setPerguntaObjecoes(false); depoisDaPergunta.current(); }}>
-                Sim, usar em texto
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-        <Dialog open={followupPopup} onOpenChange={(v) => { if (!v) void fecharFollowupPopup(); }}>
-          <DialogContent className="max-w-5xl w-[calc(100vw-24px)] max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden">
-            <DialogHeader className="p-5 pb-3 text-left">
-              <DialogTitle className="flex items-center gap-2"><BellRing className="size-5 text-primary" />Follow-up do agente</DialogTitle>
-            </DialogHeader>
-            <div className="px-5 pb-5 overflow-y-auto">
-              {followupPopup && editData?.weaverAgentId && (
-                <AbaFollowup agente={{ id: editData.weaverAgentId, nome: "" } as Agente} />
-              )}
-            </div>
-          </DialogContent>
-        </Dialog>
-        <ZapsignDialog
-          open={zapsignOpen}
-          onOpenChange={setZapsignOpen}
-          value={integrations.zapsign ?? {}}
-          saving={savingTab}
-          produtoId={groupId ?? undefined}
-          onSave={async (next) => {
-            const merged = { ...integrations, zapsign: next };
-            setIntegrations(merged);
-            await persistGroupField({ integrations: merged }, "ZapSign");
-          }}
-        />
+        {renderDialogos()}
 
         <div className="mt-10 flex justify-between">
           <Button variant="outline" onClick={prev} disabled={step === 1}><ArrowLeft className="size-4 mr-1" />Voltar</Button>

@@ -1,0 +1,184 @@
+"""Dados do contrato tirados do RESUMO que a IA mostrou e o lead confirmou. Puro (sem banco, sem IA).
+
+Pedido do dono (07/12): no n8n quem passava os dados ao contrato era a própria IA, lendo a conversa inteira; aqui o
+contrato saía só do que o extrator anotou, e quando ele falhava ("12" do número da casa nunca gravado, o CPF da criança
+no campo de quem assina) o contrato pedia de novo o que a IA já tinha mostrado certo e o lead confirmado. Agora, quando
+o lead diz "sim" ao resumo, o que está no resumo vale: preenche o que faltava e corrige o que o motor tinha gravado
+diferente. O motor só confere (CPF válido, campos obrigatórios), como antes.
+
+Vale para qualquer produto: a leitura é pelos rótulos do resumo ("Nome completo:", "CPF:", "Número:"...) e pelas
+seções ("DADOS DA CRIANÇA" / "DADOS DO RESPONSÁVEL" / "ENDEREÇO"). Sem seção de criança, tudo é de quem assina.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any
+
+# Valor que não é dado ("não informado", "pendente"): o campo fica como está.
+_SEM_VALOR = re.compile(r"^(?:nao informad[oa]|nao (?:possui|tem|tenho)|sem|pendente|a confirmar|-+|—|n/?a|nenhum[a]?|"
+                        r"nao se aplica|\?+)$")
+_SEM_COMPLEMENTO = re.compile(r"^(?:nao informad[oa]|nao (?:possui|tem|tenho)|sem(?: complemento)?|nenhum[a]?|-+)$")
+
+# Rótulo normalizado (começo da linha) -> fato de quem assina. A ordem importa: o mais específico antes.
+_ROTULOS: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(p), f) for p, f in (
+    (r"^nacionalidade e naturalidade$", "_nac_nat"),
+    (r"^nome(?: completo)?$", "nome_completo"),
+    (r"^cpf$", "cpf"),
+    (r"^(?:rg|identidade|carteira de identidade)$", "rg"),
+    (r"^estado civil$", "estado_civil"),
+    (r"^profissao$", "profissao"),
+    (r"^nacionalidade$", "nacionalidade"),
+    (r"^naturalidade$", "naturalidade"),
+    (r"^filiacao$", "filiacao"),
+    (r"^(?:endereco|rua|logradouro)$", "endereco"),
+    (r"^(?:numero|n|no|numero da casa)$", "numero_casa"),
+    (r"^complemento$", "complemento"),
+    (r"^bairro$", "bairro"),
+    (r"^cidade$", "cidade"),
+    (r"^(?:estado|uf)$", "uf"),
+    (r"^cep$", "cep"),
+    (r"^e ?mail$", "email"),
+    (r"^(?:telefone|celular|whatsapp|telefone whatsapp)$", "telefone_contrato"),
+))
+# Fato de quem assina -> fato da criança (seção de dados da criança).
+_DA_CRIANCA = {"nome_completo": "nome_menor", "cpf": "cpf_menor", "nacionalidade": "nacionalidade_menor",
+               "naturalidade": "naturalidade_menor", "filiacao": "filiacao_menor"}
+# Endereço é um só (da casa); nunca vai para campo da criança.
+_DO_ENDERECO = {"endereco", "numero_casa", "complemento", "bairro", "cidade", "uf", "cep"}
+# Campos que o resumo confirmado CORRIGE quando o motor gravou diferente. O resto do endereço (rua, bairro, cidade, UF)
+# veio da busca do CEP: o resumo só preenche se faltar.
+CORRIGE = {"nome_completo", "nome_menor", "cpf", "cpf_menor", "rg", "estado_civil", "profissao", "numero_casa",
+           "complemento", "email", "nacionalidade", "naturalidade", "filiacao", "nacionalidade_menor",
+           "naturalidade_menor", "filiacao_menor", "cep", "telefone_contrato"}
+
+
+def _normal(texto: str) -> str:
+    texto = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", texto).strip()
+
+
+def _limpo(valor: str) -> str:
+    return re.sub(r"[*_`]+", "", valor or "").strip().strip(".;").strip()
+
+
+def _secao(linha: str) -> str | None:
+    """Título de seção: 'crianca', 'assina', 'endereco' ou None (linha comum)."""
+    texto = _limpo(linha).rstrip(":").strip()
+    if ":" in texto or len(texto) > 60:
+        return None
+    n = _normal(texto)
+    if not n:
+        return None
+    if re.search(r"\b(?:crianca|menor|beneficiari\w*|titular|filh[oa])\b", n):
+        return "crianca"
+    if re.search(r"\b(?:responsavel|quem (?:vai )?assina|contratante|seus dados|seus|assinante)\b", n):
+        return "assina"
+    if re.search(r"\bendereco\b", n):
+        return "endereco"
+    return None
+
+
+def _endereco_sem_rotulo(valor: str) -> dict[str, str]:
+    """'Rua Petrínia Alves, bairro Goiânia, Belo Horizonte/MG' -> rua, bairro, cidade, UF (só o que dá para separar)."""
+    partes = [p.strip() for p in valor.split(",") if p.strip()]
+    saida: dict[str, str] = {}
+    if not partes:
+        return saida
+    if re.match(r"(?i)^(?:rua|r\.|av\.?|avenida|travessa|tv\.?|alameda|estrada|rodovia|praca|praça|beco|largo|"
+                r"servidao|servidão|quadra|viela)\b", partes[0]):
+        saida["endereco"] = partes[0]
+    for parte in partes[1:]:
+        if m := re.match(r"(?i)^bairro\s+(.+)$", parte):
+            saida["bairro"] = m.group(1).strip()
+        elif m := re.match(r"^(.+?)\s*[/-]\s*([A-Za-z]{2})$", parte):
+            saida["cidade"], saida["uf"] = m.group(1).strip(), m.group(2).upper()
+    return saida
+
+
+def dados_do_resumo(texto: str) -> dict[str, str]:
+    """Fatos do contrato lidos do resumo (chave do fato -> valor como está no resumo). Só o que tem rótulo conhecido
+    (ou a linha de endereço sem rótulo dentro da seção ENDEREÇO); "não informado" e afins ficam de fora."""
+    dados: dict[str, str] = {}
+    secao = "assina"
+    for linha in (texto or "").splitlines():
+        linha = re.sub(r"^\s*(?:[-•*]|\d+[.)])\s*", "", linha).strip()
+        if not linha:
+            continue
+        if (nova := _secao(linha)) is not None:
+            secao = nova
+            continue
+        if ":" not in linha:
+            if secao == "endereco":
+                for chave, valor in _endereco_sem_rotulo(_limpo(linha)).items():
+                    dados.setdefault(chave, valor)
+            continue
+        rotulo, _, valor = linha.partition(":")
+        rotulo_n, valor = _normal(_limpo(rotulo)), _limpo(valor)
+        fato = next((f for padrao, f in _ROTULOS if padrao.match(rotulo_n)), None)
+        if fato is None or not valor:
+            continue
+        if fato == "complemento" and _SEM_COMPLEMENTO.match(_normal(valor)):
+            dados["complemento"] = "sem complemento"
+            continue
+        if _SEM_VALOR.match(_normal(valor)):
+            continue
+        if fato == "endereco" and "," in valor:
+            for chave, v in _endereco_sem_rotulo(valor).items():
+                dados.setdefault(chave, v)
+            continue
+        alvo = [fato] if fato != "_nac_nat" else ["nacionalidade", "naturalidade"]
+        valores = [valor] if fato != "_nac_nat" else [p.strip() for p in valor.split(",", 1)]
+        if len(valores) != len(alvo):
+            continue
+        for chave, v in zip(alvo, valores):
+            if chave == "filiacao":
+                v = re.sub(r"(?i)\b(?:m[ãa]e|pai)\s*:?\s+", "", v).strip()
+            if secao == "crianca" and chave not in _DO_ENDERECO:
+                chave = _DA_CRIANCA.get(chave, "")
+                if not chave:
+                    continue          # estado civil, profissão, RG de criança: o contrato não usa
+            dados[chave] = v
+    return dados
+
+
+def parece_resumo(texto: str) -> bool:
+    """O bloco da IA é um resumo de dados do contrato: três ou mais campos com rótulo conhecido."""
+    return len(dados_do_resumo(texto)) >= 3
+
+
+def _digitos(valor: Any) -> str:
+    return re.sub(r"\D", "", str(valor or ""))
+
+
+def mudancas(resumo: dict[str, str], fatos: dict[str, Any]) -> dict[str, str]:
+    """O que o resumo confirmado muda nos fatos: preenche o que falta (qualquer campo) e corrige o que está diferente
+    (só os de CORRIGE). CPF inválido no resumo não entra (o motor pediria a correção do mesmo jeito)."""
+    from app.contrato import dados as cdados
+
+    saida: dict[str, str] = {}
+    for chave, valor in resumo.items():
+        if chave in ("cpf", "cpf_menor"):
+            formatado = cdados.formatar_cpf(valor)
+            if not formatado:
+                continue
+            valor = formatado
+            igual = _digitos(fatos.get(chave)) == _digitos(valor)
+        elif chave in ("cep", "telefone_contrato", "numero_casa"):
+            igual = _digitos(fatos.get(chave)) == _digitos(valor) and bool(_digitos(valor))
+            if chave == "numero_casa" and not _digitos(valor):
+                igual = _normal(str(fatos.get(chave) or "")) == _normal(valor)
+        else:
+            igual = _normal(str(fatos.get(chave) or "")) == _normal(valor)
+        if igual:
+            continue
+        if fatos.get(chave) in (None, "") or chave in CORRIGE:
+            saida[chave] = valor
+    # O CPF da criança não pode ficar também como o de quem assina (e vice-versa).
+    novo_cpf = _digitos(saida.get("cpf", fatos.get("cpf")))
+    novo_menor = _digitos(saida.get("cpf_menor", fatos.get("cpf_menor")))
+    if novo_cpf and novo_cpf == novo_menor:
+        saida.pop("cpf", None)
+        saida.pop("cpf_menor", None)
+    return saida

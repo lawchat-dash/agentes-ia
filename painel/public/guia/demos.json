@@ -1,0 +1,266 @@
+{
+ "etapa-08-6-pegar-token-zapsign": {
+  "duracao": 10.5,
+  "passos": [
+   {
+    "t": 0.0,
+    "linhas": [
+     "Abra",
+     "Configurações › Integrações"
+    ]
+   },
+   {
+    "t": 2.9,
+    "linhas": [
+     "Clique na aba",
+     "API ZapSign"
+    ]
+   },
+   {
+    "t": 4.5,
+    "linhas": [
+     "Ligue",
+     "a API"
+    ]
+   },
+   {
+    "t": 6.65,
+    "linhas": [
+     "Clique em",
+     "Copiar"
+    ]
+   }
+  ]
+ },
+ "etapa-03-conectar-whatsapp": {
+  "duracao": 12.5,
+  "passos": [
+   {
+    "t": 0.0,
+    "linhas": [
+     "Clique em",
+     "Novo canal"
+    ]
+   },
+   {
+    "t": 2.35,
+    "linhas": [
+     "Marque",
+     "API Lite - QR Code"
+    ]
+   },
+   {
+    "t": 4.6,
+    "linhas": [
+     "Siga as instruções",
+     "e leia o QR code"
+    ]
+   },
+   {
+    "t": 9.85,
+    "linhas": [
+     "Pronto: aparece",
+     "Estável"
+    ]
+   }
+  ]
+ },
+ "etapa-04-criar-crm": {
+  "duracao": 13.0,
+  "passos": [
+   {
+    "t": 0.0,
+    "linhas": [
+     "Clique em",
+     "Novo painel"
+    ]
+   },
+   {
+    "t": 2.05,
+    "linhas": [
+     "Preencha",
+     "o título"
+    ]
+   },
+   {
+    "t": 5.8,
+    "linhas": [
+     "Adicione",
+     "as 6 etapas"
+    ]
+   },
+   {
+    "t": 9.35,
+    "linhas": [
+     "Clique em",
+     "Salvar"
+    ]
+   }
+  ]
+ },
+ "etapa-08-1-preparar-no-word": {
+  "duracao": 10.0,
+  "passos": [
+   {
+    "t": 0.0,
+    "linhas": [
+     "Abra",
+     "o seu contrato"
+    ]
+   },
+   {
+    "t": 1.25,
+    "linhas": [
+     "Ache",
+     "um dado do cliente"
+    ]
+   },
+   {
+    "t": 1.65,
+    "linhas": [
+     "Troque",
+     "pela chave"
+    ]
+   },
+   {
+    "t": 8.0,
+    "linhas": [
+     "Salve",
+     "em .docx"
+    ]
+   }
+  ]
+ },
+ "etapa-08-2-subir-modelo-zapsign": {
+  "duracao": 15.5,
+  "passos": [
+   {
+    "t": 0.0,
+    "linhas": [
+     "Clique em",
+     "Criar modelo"
+    ]
+   },
+   {
+    "t": 2.95,
+    "linhas": [
+     "Escolha",
+     "Modelo Docx"
+    ]
+   },
+   {
+    "t": 5.65,
+    "linhas": [
+     "Suba",
+     "o seu .docx"
+    ]
+   },
+   {
+    "t": 9.5,
+    "linhas": [
+     "Confira",
+     "as chaves"
+    ]
+   }
+  ]
+ },
+ "etapa-08-3-configurar-signatarios": {
+  "duracao": 14.0,
+  "passos": [
+   {
+    "t": 0.0,
+    "linhas": [
+     "Clique em",
+     "Configurar modelo"
+    ]
+   },
+   {
+    "t": 1.85,
+    "linhas": [
+     "Abra",
+     "Editar modelo"
+    ]
+   },
+   {
+    "t": 3.65,
+    "linhas": [
+     "O lead assina",
+     "com selfie"
+    ]
+   },
+   {
+    "t": 6.35,
+    "linhas": [
+     "Adicione",
+     "o advogado"
+    ]
+   }
+  ]
+ },
+ "etapa-08-4-documentos-complementares": {
+  "duracao": 9.0,
+  "passos": [
+   {
+    "t": 0.0,
+    "linhas": [
+     "Abra",
+     "Documentos complementares"
+    ]
+   },
+   {
+    "t": 1.0,
+    "linhas": [
+     "Suba a",
+     "declaração"
+    ]
+   },
+   {
+    "t": 3.65,
+    "linhas": [
+     "Suba a",
+     "procuração"
+    ]
+   },
+   {
+    "t": 6.25,
+    "linhas": [
+     "Pronto:",
+     "tudo no mesmo link"
+    ]
+   }
+  ]
+ },
+ "etapa-08-5-posicionar-assinaturas": {
+  "duracao": 11.0,
+  "passos": [
+   {
+    "t": 0.0,
+    "linhas": [
+     "Clique em",
+     "Posicionar campos"
+    ]
+   },
+   {
+    "t": 1.55,
+    "linhas": [
+     "Assinatura",
+     "do lead"
+    ]
+   },
+   {
+    "t": 4.5,
+    "linhas": [
+     "Assinatura",
+     "do advogado"
+    ]
+   },
+   {
+    "t": 7.0,
+    "linhas": [
+     "Clique em",
+     "Salvar alterações"
+    ]
+   }
+  ]
+ }
+}

@@ -17,7 +17,7 @@ import secrets
 import unicodedata
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -892,6 +892,9 @@ class Ativar(BaseModel):
     # O que mudou, como o assistente mostra na Revisão ("Prompt do Closer", "FAQ (+2)"): vai para a versão gravada
     # (app/gestao/versoes.py). Vazio = calculado aqui pela diferença com a versão anterior. Não fica no rascunho.
     resumo_mudancas: list[str] | None = None
+    # Guia de ativação: o agente NOVO nasce em modo teste (só responde os numeros_teste) e liga depois, no último passo.
+    modo_inicial: Literal["teste", "producao"] = "producao"
+    numeros_teste: list[str] | None = None
 
 
 async def _canal(pool: asyncpg.Pool, id_escritorio: str, dados: Ativar, id_agente_atual: str | None) -> dict[str, Any] | None:
@@ -1059,8 +1062,13 @@ async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados:
             try:
                 id_agente = str(await conexao.fetchval(
                     """insert into agentesia_agentes (id_escritorio, id_canal, nome, produto, situacao, modo, minutos_pausa_humano, config, id_produto_ativado)
-                       values ($1::uuid, $2::uuid, $3, 'catalogo', $4, 'producao', $5, $6::jsonb, $7::uuid) returning id""",
-                    ctx.escritorio(), canal["id"] if canal else None, nome, "ativo" if dados.ativar_imediatamente else "pausado", pausa, _j(config), id_ativado))
+                       values ($1::uuid, $2::uuid, $3, 'catalogo', $4, $8, $5, $6::jsonb, $7::uuid) returning id""",
+                    ctx.escritorio(), canal["id"] if canal else None, nome, "ativo" if dados.ativar_imediatamente else "pausado", pausa, _j(config), id_ativado,
+                    dados.modo_inicial))
+                if dados.numeros_teste:
+                    from app.canal.helena import normalizar_telefone
+                    numeros = sorted({n for n in (normalizar_telefone(x) for x in dados.numeros_teste if x.strip()) if n})
+                    await conexao.execute("update agentesia_agentes set numeros_teste = $2 where id = $1::uuid", id_agente, numeros)
             except asyncpg.UniqueViolationError as erro:     # dois produtos ativando no mesmo número ao mesmo tempo
                 raise HTTPException(409, "Este número acabou de ser usado por outro agente. Escolha outro.") from erro
         codigos = [c for c, _ in etapas]
@@ -1119,7 +1127,7 @@ async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados:
     try:
         from app.gestao.rotas import _guardar_preparacao, _preparar
         agente = await _repo(pedido).agente(ctx.escritorio(), id_agente)
-        resultado = await _preparar(pedido, _repo(pedido), ctx.escritorio(), agente, "producao", aplicar=True)
+        resultado = await _preparar(pedido, _repo(pedido), ctx.escritorio(), agente, (agente or {}).get("modo") or "producao", aplicar=True)
         await _guardar_preparacao(_repo(pedido), ctx, agente, resultado)
         verificacao = resultado.como_dict()
     except HTTPException:

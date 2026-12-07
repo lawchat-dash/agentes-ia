@@ -1,0 +1,13 @@
+.demo-ani { display: grid; gap: 12px; }
+.demo-ani-tela { padding: 18px; border-radius: 20px; background: radial-gradient(110% 90% at 100% 0%, rgb(0 188 51 / .22), transparent 55%), linear-gradient(160deg, #0b2416 0%, #06130C 70%); box-shadow: 0 18px 40px -24px rgb(6 19 12 / .6); }
+.demo-ani-tela video { display: block; width: 100%; height: auto; border-radius: 12px; background: #fff; }
+.demo-ani-trilha { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.demo-ani-trilha button { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 8px 4px; border: 0; border-radius: 12px; background: transparent; font: inherit; color: #6B7A71; cursor: pointer; text-align: center; transition: background .15s; }
+.demo-ani-trilha button:hover { background: #F2F5F3; }
+.demo-ani-trilha .n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-family: var(--mono, "Geist Mono", monospace); font-size: 12.5px; font-weight: 600; border: 2px solid #E3E8E4; background: #fff; transition: all .2s; }
+.demo-ani-trilha .t { font-size: 12.5px; line-height: 1.35; }
+.demo-ani-trilha .t b { font-size: 13.5px; color: #3B4A42; }
+.demo-ani-trilha li.feito .n { border-color: #A7DDB5; color: #00852A; }
+.demo-ani-trilha li.on .n { background: #00852A; border-color: #00852A; color: #fff; box-shadow: 0 0 0 5px rgb(0 133 42 / .15); }
+.demo-ani-trilha li.on .t b { color: #00852A; }
+@media (max-width: 640px) { .demo-ani-trilha { grid-auto-flow: row; } }

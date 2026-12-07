@@ -214,14 +214,14 @@ const BibliotecaDetalhes = () => {
               </>
             ) : (
               <>
-                <Button onClick={() => navigate(`/ativar/${t.slug}`)}
+                <Button onClick={() => navigate(`/guia/ativar/${t.slug}`)}
                   className="group relative w-full mt-5 h-12 overflow-hidden rounded-xl text-white text-[15px] font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:brightness-[1.05] active:translate-y-0"
                   style={{ backgroundImage: `linear-gradient(135deg, ${c1}, ${c2})`, boxShadow: `0 12px 28px -8px ${c1}cc`, ["--btn-glow" as any]: `linear-gradient(90deg, ${c1}, ${c2})` }}>
                   <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform [transition-duration:900ms] ease-out bg-gradient-to-r from-transparent via-white/30 to-transparent pointer-events-none" />
                   <Rocket className="size-4 mr-1.5 relative transition-transform group-hover:-translate-y-0.5 group-hover:-rotate-12" />
                   <span className="relative">Ativar produto</span>
                 </Button>
-                <p className="text-[11px] text-muted-foreground text-center mt-3">A ativação mostra um passo por vez: número, dados do escritório, contrato e revisão.</p>
+                <p className="text-[11px] text-muted-foreground text-center mt-3">A ativação é guiada, um passo por vez: identidade, áudios, conteúdo, contrato, teste e ligar.</p>
               </>
             )}
           </motion.div>
@@ -247,7 +247,7 @@ const BibliotecaDetalhes = () => {
               <p className="text-[12.5px] text-muted-foreground mt-0.5 leading-snug">Antes de ativar, deixe prontos o WhatsApp, o CRM e os dados do escritório (Painel inicial › Primeiros passos): a ativação fica mais rápida.</p>
             </div>
             {!locked && !isComingSoon && (
-              <button type="button" onClick={() => navigate(`/ativar/${t.slug}`)} className={`size-9 rounded-lg grid place-items-center shrink-0 transition-opacity hover:opacity-80 ${FOCO}`} style={{ background: `${c1}1a`, color: c1 }} aria-label="Ativar produto">
+              <button type="button" onClick={() => navigate(`/guia/ativar/${t.slug}`)} className={`size-9 rounded-lg grid place-items-center shrink-0 transition-opacity hover:opacity-80 ${FOCO}`} style={{ background: `${c1}1a`, color: c1 }} aria-label="Ativar produto">
                 <ArrowRight className="size-4" />
               </button>
             )}

@@ -96,9 +96,15 @@ const ESTILO = `
 }
 `;
 
-export function ModalCrmPasso({ aoFechar, aoSalvar }: { aoFechar: () => void; aoSalvar?: () => void }) {
+export function ModalCrmPasso({ aoFechar, aoSalvar, inicial = "criar", aoAbrirCrm }: {
+  aoFechar: () => void; aoSalvar?: () => void;
+  /** Vista em que o pop-up abre (o guia /guia abre direto em "marcar", porque já mostrou como criar). */
+  inicial?: "criar" | "marcar";
+  /** "Abrir o CRM": por padrão fecha e vai ao CRM na mesma aba; o guia abre numa aba nova e fica aberto. */
+  aoAbrirCrm?: () => void;
+}) {
   const navegar = useNavigate();
-  const [vista, setVista] = useState<"criar" | "marcar">("criar");
+  const [vista, setVista] = useState<"criar" | "marcar">(inicial);
   const [paineis, setPaineis] = useState<PainelCrm[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [idPainel, setIdPainel] = useState("");
@@ -137,7 +143,7 @@ export function ModalCrmPasso({ aoFechar, aoSalvar }: { aoFechar: () => void; ao
     return (
       <Modal titulo="Criar o CRM" largura={720} aoFechar={aoFechar}
         texto="Crie no CRM um painel com estas etapas. É por elas que a IA move cada lead sozinha."
-        rodape={<><button type="button" className="btn" onClick={() => { aoFechar(); navegar("/crm"); }}><ExternalLink />Abrir o CRM</button><span className="sp" />
+        rodape={<><button type="button" className="btn" onClick={() => { if (aoAbrirCrm) { aoAbrirCrm(); return; } aoFechar(); navegar("/crm"); }}><ExternalLink />Abrir o CRM</button><span className="sp" />
           <button type="button" className="btn pri" onClick={() => setVista("marcar")}><CheckCircle2 />Já criei o CRM</button></>}>
         <style>{ESTILO}</style>
         <div className="crm-passo-aviso">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import BotaoBrilho from "@/components/reactbits/BotaoBrilho";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -27,6 +27,9 @@ import { PrimeirosPassos, lerOculto, type PrimeirosPassosDados } from "@/compone
 import { BentoIndicadores } from "@/components/dashboard/BentoIndicadores";
 import { SaudacaoHero } from "@/components/dashboard/SaudacaoHero";
 import { OnboardingInicial } from "@/components/dashboard/OnboardingInicial";
+import { ContaPronta, FaixaContinuarGuia } from "@/components/dashboard/ContaPronta";
+import { ContinuarAtivacao } from "@/components/dashboard/ContinuarAtivacao";
+import { guiaSessao, type SituacaoGuia } from "@/lib/guiaSessao";
 import { GraficosInicio, type DashboardResumo } from "@/components/dashboard/GraficosInicio";
 import "../estilo-inicio.css";
 
@@ -139,6 +142,9 @@ export function TelaInicio() {
   const hojeBr = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
   const dashHoje = useCarregar<DashboardResumo>(escritorio && podeGerir ? `/relatorios/dashboard?de=${hojeBr}&ate=${hojeBr}` : null, [escritorio, hojeBr]);
   const dash30 = useCarregar<DashboardResumo>(escritorio && podeGerir ? "/relatorios/dashboard" : null, [escritorio]);
+  // Guia do primeiro login (/guia): só importa para quem gere e ainda não tem agente no ar.
+  const semAgenteNoAr = metricas.dados?.agentes_ativos === 0;
+  const guia = useCarregar<SituacaoGuia>(escritorio && podeGerir && semAgenteNoAr ? "/guia" : null, [escritorio, semAgenteNoAr]);
   const rootRef = useRef<HTMLDivElement>(null);
   const reduzirMovimento = useReducedMotion();
   const [verTodosAlertas, setVerTodosAlertas] = useState(false);
@@ -172,7 +178,14 @@ export function TelaInicio() {
   if (!v || (!temAlertas && !semEsperarAlertas)) return <Carregando erro={metricas.erro} />;
   // Sem nenhum agente no ar: quem gere vê o onboarding (primeiros passos) no lugar do painel normal.
   const emOnboarding = podeGerir && v.agentes_ativos === 0;
-  if (emOnboarding && !passos.dados && !passos.erro) return <Carregando />;
+  if (emOnboarding && !guia.dados && !guia.erro) return <Carregando />;
+  // Guia não concluído: vai para o guia em tela cheia, uma vez por carregamento (quem saiu dele vê a faixa "Continuar o
+  // guia"). A equipe LawChat olhando como LawChat não é jogada para o guia ao abrir a conta de um cliente.
+  const guiaPendente = emOnboarding && !!guia.dados && !guia.dados.concluido;
+  if (guiaPendente && !admin && !guiaSessao.mostrou) return <Navigate to="/guia" replace />;
+  // Guia concluído e nenhum agente no ar: o Painel inicial é o cartão "Ative o seu primeiro agente de IA".
+  const contaPronta = emOnboarding && !!guia.dados?.concluido;
+  if (emOnboarding && !contaPronta && !passos.dados && !passos.erro) return <Carregando />;
   // Primeiro acesso: enquanto as configurações não terminam, o Painel inicial é só o tutorial (vídeo e orientações).
   // Terminou (ou escondeu o tutorial): a tela vira o dashboard.
   const configurando = !emOnboarding && podeGerir && !!passos.dados && !passos.dados.completo && !tutorialOculto;
@@ -297,8 +310,10 @@ export function TelaInicio() {
 
   return (
     <div ref={rootRef} className="lc-inicio pb-6 max-w-[1600px] mx-auto overflow-x-clip">
+      {/* Ativação guiada pela metade (rascunho do guia ou agente em modo teste): "Continuar de onde parei". */}
+      {podeGerir && <ContinuarAtivacao />}
       {/* Herói: saudação e números de hoje (fora do onboarding) */}
-      {!(emOnboarding && passos.dados) && !configurando && (
+      {!(emOnboarding && (passos.dados || contaPronta)) && !configurando && (
         <SaudacaoHero d={{
           nome: firstName,
           agentesNoAr: v.agentes_ativos,
@@ -336,7 +351,10 @@ export function TelaInicio() {
         )}
       </section>
 
-      {emOnboarding && passos.dados ? <OnboardingInicial dados={passos.dados} aoMudar={passos.recarregar} /> : (<>
+      {contaPronta ? <ContaPronta nome={firstName} /> : emOnboarding && passos.dados ? (<>
+        {guiaPendente && <FaixaContinuarGuia />}
+        <OnboardingInicial dados={passos.dados} aoMudar={passos.recarregar} />
+      </>) : (<>
       {/* Primeiros passos: marcam-se sozinhos e o cartão some quando tudo está feito */}
       {podeGerir && passos.dados && <PrimeirosPassos dados={passos.dados} aoMudar={passos.recarregar} aoOcultar={setTutorialOculto} />}
 

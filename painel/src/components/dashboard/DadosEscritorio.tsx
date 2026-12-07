@@ -24,7 +24,7 @@ export async function lerDadosDoEscritorio(): Promise<RespostaDados | null> {
   }
 }
 
-function useDados() {
+export function useDados() {
   const [dados, setDados] = useState<RespostaDados | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [valores, setValores] = useState<Record<string, string>>({});
@@ -45,7 +45,7 @@ function useDados() {
   return { dados, erro, valores, setValores, naoTem, setNaoTem, salvar };
 }
 
-const mensagemSalvo = (r: RespostaDados) => r.agentes_atualizados
+export const mensagemSalvo = (r: RespostaDados) => r.agentes_atualizados
   ? `Dados salvos e levados ${r.agentes_atualizados === 1 ? "ao agente" : `aos ${r.agentes_atualizados} agentes`} que você já tem.`
   : "Dados do escritório salvos.";
 
@@ -54,7 +54,7 @@ type PropsCampos = {
   naoTem: string[]; setNaoTem: (f: (x: string[]) => string[]) => void;
 };
 
-function Campos({ campos, valores, mudar, naoTem, setNaoTem }: PropsCampos) {
+export function Campos({ campos, valores, mudar, naoTem, setNaoTem }: PropsCampos) {
   const usados = campos.filter((c) => !naoTem.includes(c.chave));
   const tirados = campos.filter((c) => naoTem.includes(c.chave));
   const tirar = (c: CampoDados) => { mudar(c.chave, ""); setNaoTem((x) => [...x, c.chave]); };
@@ -98,7 +98,7 @@ function Campos({ campos, valores, mudar, naoTem, setNaoTem }: PropsCampos) {
   );
 }
 
-const ESTILO = `
+export const ESTILO_DADOS = `
 .dados-esc-lista { display: flex; flex-direction: column; border: 1px solid var(--line, #E2E9E4); border-radius: 12px; overflow: hidden; }
 .dados-esc-linha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 14px; align-items: center;
   padding: 10px 14px; border-top: 1px solid var(--line, #E2E9E4); background: #fff; }
@@ -150,7 +150,7 @@ export function ModalDadosEscritorio({ aoFechar, aoSalvar }: { aoFechar: () => v
     <Modal titulo="Dados do escritório" texto="Informações da firma aplicadas a todos os agentes." aoFechar={aoFechar} largura={760}
       rodape={<><button type="button" className="btn" onClick={aoFechar}>Depois</button><span className="sp" />
         <button type="button" className="btn pri" disabled={ocupado || !dados || !(valores.nome ?? "").trim()} onClick={salvar}><Save />Salvar dados</button></>}>
-      <style>{ESTILO}</style>
+      <style>{ESTILO_DADOS}</style>
       <Intro />
       {!dados ? <Carregando erro={erro} /> : <Campos campos={dados.campos} valores={valores} mudar={(k, v) => setValores((x) => ({ ...x, [k]: v }))}
         naoTem={naoTem} setNaoTem={setNaoTem} />}
@@ -165,7 +165,7 @@ export function TelaDadosEscritorio() {
   const avisar = useAvisar();
   return (
     <div className="stack">
-      <style>{ESTILO}</style>
+      <style>{ESTILO_DADOS}</style>
       <Cabecalho eyebrow="Ajustes" titulo="Dados do escritório" texto="Informações da firma aplicadas a todos os agentes." />
       <div className="panel" style={{ padding: 16 }}>
         <Intro />

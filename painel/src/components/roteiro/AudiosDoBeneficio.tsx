@@ -51,7 +51,7 @@ function Player({ url, tipo }: { url: string; tipo: string }) {
     : <audio src={url} controls preload="none" />;
 }
 
-export function AudiosDoBeneficio({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoAplicar }: {
+interface PropsAudios {
   idProduto: string;
   /** Nome do benefício (sem ele, o do roteiro). */
   nome?: string;
@@ -61,6 +61,34 @@ export function AudiosDoBeneficio({ idProduto, nome, aberto, aoFechar, aba: abaI
   aba?: AbaAudios;
   /** Depois de guardar uma escolha (usar a voz ou a minha voz): quem abriu atualiza a tela dele. */
   aoAplicar?: (escolhida: EscolhaDoProduto, resultado?: ResultadoUsarVoz) => void;
+}
+
+export function AudiosDoBeneficio(props: PropsAudios) {
+  const [enviando, setEnviando] = useState(false);
+  return (
+    <Dialog open={props.aberto} onOpenChange={(a) => { if (!a && !enviando) props.aoFechar(); }}>
+      <DialogContent className="ab-dialogo vp-dialogo max-w-3xl w-[calc(100vw-2rem)] p-0 gap-0 overflow-hidden rounded-2xl">
+        <MioloAudios {...props} enviando={enviando} setEnviando={setEnviando} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** O mesmo conteúdo do popup, dentro da página (ativação guiada, passo Áudios): sem o botão Fechar. */
+export function AudiosDoBeneficioEmbutido({ idProduto, nome, aoAplicar }: {
+  idProduto: string; nome?: string; aoAplicar?: PropsAudios["aoAplicar"];
+}) {
+  const [enviando, setEnviando] = useState(false);
+  return (
+    <div className="ab-dialogo vp-dialogo ab-embutido">
+      <MioloAudios idProduto={idProduto} nome={nome} aberto aoFechar={() => {}} aoAplicar={aoAplicar}
+        enviando={enviando} setEnviando={setEnviando} embutido />
+    </div>
+  );
+}
+
+function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoAplicar, enviando, setEnviando, embutido = false }: PropsAudios & {
+  enviando: boolean; setEnviando: (v: boolean) => void; embutido?: boolean;
 }) {
   const [vozes, setVozes] = useState<VozesDoProduto | null>(null);
   const [roteiro, setRoteiro] = useState<RoteiroDoProduto | null>(null);
@@ -70,7 +98,6 @@ export function AudiosDoBeneficio({ idProduto, nome, aberto, aoFechar, aba: abaI
   const [vozId, setVozId] = useState<string | null>(null);
   const [pular, setPular] = useState<string[]>([]);
   const [aceite, setAceite] = useState(false);
-  const [enviando, setEnviando] = useState(false);
   const iniciou = useRef(false);
   const corpo = useRef<HTMLDivElement>(null);
   useUmPlayerSo(corpo, aberto);
@@ -158,14 +185,13 @@ export function AudiosDoBeneficio({ idProduto, nome, aberto, aoFechar, aba: abaI
   const temVozes = !!vozes?.vozes.length;
   const gravadasMinhas = partes.filter((p) => p.gravacao && (p.gravacao.origem ?? "propria") === "propria").length;
 
+  const textoTitulo = `Áudios do agente${titulo ? ` · ${titulo}` : ""}`;
+  const textoSub = "Escolha um caminho: os áudios prontos da IA ou a sua voz. Um ou outro, sem misturar.";
   return (
-    <Dialog open={aberto} onOpenChange={(a) => { if (!a && !enviando) aoFechar(); }}>
-      <DialogContent className="ab-dialogo vp-dialogo max-w-3xl w-[calc(100vw-2rem)] p-0 gap-0 overflow-hidden rounded-2xl">
+      <>
         <div className="ab-topo">
-          <DialogTitle className="ab-tit">Áudios do agente{titulo ? ` · ${titulo}` : ""}</DialogTitle>
-          <DialogDescription className="ab-sub">
-            Escolha um caminho: os áudios prontos da IA ou a sua voz. Um ou outro, sem misturar.
-          </DialogDescription>
+          {embutido ? <h2 className="ab-tit">{textoTitulo}</h2> : <DialogTitle className="ab-tit">{textoTitulo}</DialogTitle>}
+          {embutido ? <p className="ab-sub">{textoSub}</p> : <DialogDescription className="ab-sub">{textoSub}</DialogDescription>}
           <div className="ab-abas" role="tablist" aria-label="Como o agente manda os áudios">
             {([["pronta", Headphones, "Áudios prontos (IA)", "Prontos (IA)"], ["gravar", Mic, "Gravar com a minha voz", "Minha voz"]] as const).map(([id, Icone, rotulo, curto]) => (
               <button key={id} type="button" role="tab" aria-selected={aba === id} className={aba === id ? "on" : ""}
@@ -221,7 +247,7 @@ export function AudiosDoBeneficio({ idProduto, nome, aberto, aoFechar, aba: abaI
               </label>
             )}
             <div className="ab-botoes">
-              <button type="button" className="rg-btn" disabled={enviando} onClick={aoFechar}>Fechar</button>
+              {!embutido && <button type="button" className="rg-btn" disabled={enviando} onClick={aoFechar}>Fechar</button>}
               {vozEmUso
                 ? <span className="ab-em-uso"><Check size={14} strokeWidth={3} />Voz {nomeCurto(voz.nome)} em uso</span>
                 : <button type="button" className="rg-btn rg-btn--pri" disabled={enviando || !liberado || (precisaAceite && !aceite)}
@@ -231,16 +257,15 @@ export function AudiosDoBeneficio({ idProduto, nome, aberto, aoFechar, aba: abaI
           </> : aba === "gravar" && roteiro ? (
             <div className="ab-botoes">
               <span className="ab-progresso">{plural(gravadasMinhas, "parte gravada", "partes gravadas")} de {partes.length}</span>
-              <button type="button" className="rg-btn" disabled={enviando} onClick={aoFechar}>Fechar</button>
+              {!embutido && <button type="button" className="rg-btn" disabled={enviando} onClick={aoFechar}>Fechar</button>}
               {hoje?.modo === "gravar"
                 ? <span className="ab-em-uso"><Check size={14} strokeWidth={3} />A sua voz em uso</span>
                 : <button type="button" className="rg-btn rg-btn--pri" disabled={enviando} onClick={() => { void usarMinhaVoz(); }}>
                     <Mic size={15} />{enviando ? "Guardando…" : "Usar a minha voz"}</button>}
             </div>
-          ) : <div className="ab-botoes"><button type="button" className="rg-btn" onClick={aoFechar}>Fechar</button></div>}
+          ) : embutido ? null : <div className="ab-botoes"><button type="button" className="rg-btn" onClick={aoFechar}>Fechar</button></div>}
         </div>
-      </DialogContent>
-    </Dialog>
+      </>
   );
 }
 
