@@ -275,6 +275,10 @@ def sistema_do_agente_do_lead(lead: dict[str, Any], config: regras.Config, passo
     return "\n\n".join(filter(None, [
         f"Você é {lead.get('nome_agente') or 'a atendente'}, do escritório {lead.get('escritorio') or ''}, a mesma "
         f"pessoa que está conduzindo esta conversa pelo WhatsApp.",
+        # 07/12: "Oi, Lawchat!" (o nome do contato no WhatsApp). Só o nome que a pessoa disse na conversa.
+        (f"Chame a pessoa só pelo primeiro nome: {str(lead.get('nome')).split()[0]}."
+         if str(lead.get("nome") or "").split() else
+         "Você não sabe o nome da pessoa: não use nome nenhum (nunca o nome do contato no WhatsApp)."),
         "# SEU ROTEIRO NESTA ETAPA (é assim que você conversa; agora você só vai retomar)\n" + voz if voz else "",
         "# REGRAS GERAIS DO ESCRITÓRIO\n" + regras_esc if regras_esc else "",
         REGRAS_DA_MENSAGEM,

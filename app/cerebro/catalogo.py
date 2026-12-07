@@ -143,6 +143,12 @@ GUIA_DA_QUALIFICACAO = {
                         "parentesco é sempre em relação a quem vai receber: quando a mãe da criança diz \"minha mãe\" ou "
                         "\"meu padrasto\", são avós (fora); \"minha irmã\" é tia (fora); \"meu marido\" é pai ou padrasto "
                         "(entra). Se ainda não deu para saber o parentesco ou o estado civil de algum morador, deixe vazio"),
+    # 07/12 (teste do dono): "Meu sobrinho" + "Eles moram com você ou com a mãe/pai?" + "comigo" virou
+    # moradores_fora_do_grupo = "comigo", a IA qualificou e o tio assinou como responsável.
+    "crianca_mora_com": ("mae_pai | quem_fala | outro (só quando quem vai receber é criança ou adolescente e quem conversa "
+                         "NÃO é a mãe nem o pai: com quem a criança mora. \"Com a mãe\", \"com o pai\", \"com os pais\" = "
+                         "mae_pai; \"comigo\", \"aqui em casa\", \"com a gente\" = quem_fala; com avó, tio ou outra "
+                         "pessoa = outro)"),
     "moradores_fora_do_grupo": ("quem mora na casa mas NÃO entra no grupo familiar (avó, tio, sobrinho, cunhado, "
                                 "cuidador...), em poucas palavras do lead (\"avó materna e um tio\"); só o que foi dito"),
     "renda_casa": "renda da casa como o lead disse (\"um salário mínimo\", \"uns 1.500\"), sem fazer conta",
@@ -183,6 +189,7 @@ FATOS_BPC: dict[str, tuple[str, ...] | str | None] = {
     "bpc_ativo_assunto": ("atrasados", "revisao_irregularidade", "nenhum"),
     "pessoas_na_casa": "int:1-30",
     "moradores_fora_do_grupo": None,
+    "crianca_mora_com": ("mae_pai", "quem_fala", "outro"),
     "renda_casa": None,
     "renda_total_reais": "int:0-200000",
     "renda_a_conferir": ("sim", "nao"),
@@ -200,8 +207,11 @@ GLOSSARIO_BPC = (
     "\"imperatividade\", TDH, TDA, TDHA, DTH, ttah, hiperatividade e déficit de atenção = TDAH; tody, thod, todi e "
     "opositor desafiador = TOD; autista, altista, aldista, autismozinho e espectro = TEA (grau, gral, nível ou suporte 1, "
     "2 ou 3 = nível do TEA); downe e Dow = síndrome de Down; aplepsia e pelepcia = epilepsia; ernia = hérnia; perisa = "
-    "perícia; sep = CEP; sid = CID; lodo = laudo. Grave a condição corrigida só quando a grafia for inequívoca; na "
-    "dúvida, deixe as palavras do lead.")
+    "perícia; sep = CEP; sid = CID; lodo = laudo; AHV, A H V, HVI, HV, aids, soropositivo e \"portador do vírus\" = HIV "
+    "(teste real de 07/12: \"meu filho é portador do A H V\"); alcoólatra, alcoolismo, \"bebe o dia todo\", dependente "
+    "químico, \"usa droga\" e \"está no CAPS AD\" = dependência química (condição de saúde, junto da que já foi dita; "
+    "nunca troca outra condição). Grave a condição corrigida só quando a grafia for inequívoca; na dúvida, deixe as "
+    "palavras do lead.")
 
 
 # Fatos do Salário-Maternidade (família salario_maternidade). "mes_ano" = "MM/AAAA" (só mês e ano, nunca o dia).
@@ -299,6 +309,7 @@ def mes_ano(valor: Any) -> str | None:
 
 
 _NAO_E_NOME = {"ola", "oi", "bom", "boa", "dia", "tarde", "noite", "eu", "minha", "meu", "sim", "nao", "ok", "isso",
+               "tu", "voce", "vc", "ele", "ela", "nos", "aqui",
                "infelizmente", "obrigado", "obrigada", "tudo", "bem", "quero", "sou", "estou", "tenho", "era", "foi",
                "estava", "trabalho", "trabalhava", "frentista", "auxiliar", "ajudante", "pedreiro", "motorista",
                "senhor", "senhora", "doutor", "doutora", "moca", "moco", "querida", "amiga", "amigo", "pode", "certo", "entendi", "acidente", "moto", "carro",
@@ -332,6 +343,13 @@ def nome_valido(valor: Any) -> str | None:
         return None
     sem_acento = ["".join(c for c in unicodedata.normalize("NFKD", p.lower()) if not unicodedata.combining(c))
                   for p in palavras]
+    # Teste real (07/12, Elson): "Tu" (resposta 3 h depois a "Qual seu nome?") e "Heitor e Aquiles" (o nome de quem
+    # fala e o do sobrinho numa resposta só) viraram o nome do lead. Palavra de 1 ou 2 letras não é nome, e dois nomes
+    # ligados por "e" são duas pessoas: fica vazio e a IA pergunta de novo, só o nome de quem fala.
+    if len(palavras) == 1 and len(sem_acento[0]) <= 2:
+        return None
+    if len(palavras) == 3 and sem_acento[1] in ("e", "&"):
+        return None
     if sem_acento[0] in _NAO_E_NOME or sum(p in _NAO_E_NOME for p in sem_acento) >= 2:
         return None
     if set(sem_acento) & _RELATO:
@@ -779,7 +797,9 @@ class ProdutoCatalogo:
             if assinante := GUIA_DO_ASSINANTE.get(self.familia):
                 linhas.append(assinante)
         linhas.append("- nome: como a pessoa que ESCREVE quer ser chamada (nome é sempre de quem escreve, nunca o de "
-                      "quem ela representa)")
+                      "quem ela representa). Dois nomes numa resposta só (\"Heitor e Aquiles\"): só preencha se der para "
+                      "saber qual é o de quem escreve; senão deixe vazio. O nome com que o lead cumprimenta a atendente "
+                      "(\"Oi, Laura\") é o da atendente, nunca o do lead")
         if self.fatos_do_periodo:
             linhas.append("Datas do trabalho e do acidente (só o que foi dito; \"em 2021\" preenche só o ano):")
             linhas.append("- acidente_mes / acidente_ano: mês (1 a 12) e ano do acidente. \"Até hoje dói/incha\", \"hoje anda "
@@ -1163,6 +1183,14 @@ REGRAS_DE_SITUACAO = {
     "luto": ("O lead contou que alguém próximo morreu: acolha sem pergunta do roteiro nesta resposta e feche com um "
              "convite (\"Sinto muito pela sua perda. Fica à vontade: quando quiser seguir, é só me chamar aqui.\"). Se "
              "quem morreu é o próprio beneficiário, marque notificacao analise_humana e não siga o roteiro."),
+    # 07/12 (lead real): quem contou que bebe e usa drogas e pediu ajuda recebeu o vídeo de vendas e o pedido de nomes.
+    "dependencia_e_pedido_de_ajuda": (
+        "Álcool, drogas ou pedido de ajuda pessoal. Se é o PRÓPRIO lead pedindo ajuda (\"não consigo parar\", \"preciso "
+        "é de ajuda\"): nesta resposta só acolha em 1 ou 2 frases, sem julgar, e diga que o CAPS AD (pelo SUS, no posto "
+        "de saúde ou no CRAS da cidade) atende de graça quem quer parar; não mande vídeo, áudio, preço nem pergunta do "
+        "roteiro e termine perguntando, com cuidado, se ele quer seguir com o benefício agora ou prefere depois. Se a "
+        "dependência é de quem vai receber (o filho, o marido), é uma condição de saúde como outra: acolha em 1 frase, "
+        "siga o roteiro e nunca diga que ela \"não garante\", \"sozinha não basta\" ou \"não é deficiência\"."),
     "crise_de_saude": ("Lead em crise de saúde agora (hospital, crise): \"Cuida de você primeiro; quando estiver melhor, é "
                        "só me chamar aqui que seguimos.\", sem perguntas nem preço. Pedido de serviço de saúde: \"O posto "
                        "de saúde ou o CRAS mais perto de você orienta\", sem endereço nem telefone."),

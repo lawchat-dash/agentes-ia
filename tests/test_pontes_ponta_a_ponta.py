@@ -434,6 +434,10 @@ async def test_cadencia_mudada_pelo_painel_reprograma_os_agendados_e_vale_para_o
         t, u, httpx.AsyncClient(transport=httpx.MockTransport(helena))))
     await pool.execute("update agentesia_followups set situacao = 'cancelado' where situacao = 'pendente' and id_lead <> all($1::uuid[])",
                        [lead_a, lead_b, lead_c])
+    # O follow-up usa o nome que o lead disse na conversa, nunca o do contato no WhatsApp (07/12: "Oi, Lawchat!").
+    esc_a = await pool.fetchval("select id_escritorio from agentesia_leads where id = $1", lead_a)
+    await pool.execute("""insert into agentesia_lead_fatos (id_escritorio, id_lead, chave, valor, trecho, fonte)
+                          values ($1, $2, 'nome', '"Carla"'::jsonb, 'Carla', 'extrator')""", esc_a, lead_a)
     assert await disparador.rodar_uma_vez() == 0                         # ninguém venceu ainda
     real = servico.agora
     monkeypatch.setattr(servico, "agora", lambda: real() + timedelta(hours=1, minutes=1))

@@ -601,3 +601,40 @@ def test_palavra_com_letra_faltando_e_achada():
 def test_pergunta_de_gastos_e_achada():
     assert turno._PERGUNTA_DE_GASTOS.search(turno.normalizar_texto("Vocês têm gastos fixos com terapias?"))
     assert not turno._PERGUNTA_DE_GASTOS.search(turno.normalizar_texto("Você já tem advogado?"))
+
+
+def test_crianca_que_mora_com_o_tio_vai_para_analise():
+    """07/12: "Meu sobrinho" + "Eles moram com você ou com a mãe/pai?" + "comigo" virou contrato com o tio assinando."""
+    dados = entrada(["comigo"], historico=[{"autor": "você", "texto": "Eles moram com você ou com a mãe/pai?"}])
+    saida = turno.Saida()
+    saida.fatos_depois.update({"beneficiario_relacao": "outro", "beneficiario_idade": 13,
+                               "moradores_fora_do_grupo": "comigo"})
+    saida.fatos_novos.append({"chave": "moradores_fora_do_grupo", "valor": "comigo", "trecho": "comigo"})
+    turno._crianca_mora_com_pela_resposta(dados, saida)
+    assert saida.fatos_depois["crianca_mora_com"] == "quem_fala"
+    assert "moradores_fora_do_grupo" not in saida.fatos_depois
+    assert turno._crianca_longe_dos_pais(saida.fatos_depois)
+
+
+def test_crianca_que_mora_com_a_mae_segue():
+    dados = entrada(["com a mãe dele"], historico=[{"autor": "você", "texto": "Ele mora com você ou com a mãe/o pai?"}])
+    saida = turno.Saida()
+    saida.fatos_depois.update({"beneficiario_relacao": "outro", "beneficiario_idade": 8})
+    turno._crianca_mora_com_pela_resposta(dados, saida)
+    assert saida.fatos_depois["crianca_mora_com"] == "mae_pai"
+    assert not turno._crianca_longe_dos_pais(saida.fatos_depois)
+
+
+def test_frase_proibida_do_bpc():
+    for fala in ("O alcoolismo sozinho não garante o benefício.", "Por si só, isso não dá direito.",
+                 "TDAH não é deficiência para o INSS.", "Ele não se enquadra no BPC."):
+        assert turno._FRASE_PROIBIDA_BPC.search(turno.normalizar_texto(fala)), fala
+    assert not turno._FRASE_PROIBIDA_BPC.search(turno.normalizar_texto("Quem decide é o INSS, e a gente cuida de tudo."))
+
+
+def test_pedido_de_ajuda_por_dependencia_e_detectado():
+    padrao = dict(turno._SITUACOES)["dependencia_e_pedido_de_ajuda"]
+    assert padrao.search(turno.normalizar_texto("bebo há muitos anos, uso drogas, não consigo parar"))
+    assert padrao.search(turno.normalizar_texto("não estou muito interessado no benefício, preciso é de ajuda"))
+    assert not padrao.search(turno.normalizar_texto("preciso de ajuda com o benefício do meu filho"))
+    assert "dependencia_e_pedido_de_ajuda" in turno.catalogo.REGRAS_DE_SITUACAO if hasattr(turno, "catalogo") else True

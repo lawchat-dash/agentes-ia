@@ -101,6 +101,20 @@ async def _contexto_do_lead(conexao: Any, id_lead: str) -> dict[str, Any] | None
     if not linha:
         return None
     lead = dict(linha)
+    # Teste real (07/12, Elson): o follow-up saiu "Oi, Lawchat!" com o nome do contato no WhatsApp. O nome que o lead
+    # disse na conversa (fato "nome", ou o nome completo do contrato) é o único usado nos textos; sem ele, o texto sai sem
+    # nome. O do contato fica só para o modelo oficial do WhatsApp, que exige a variável preenchida.
+    lead["nome_contato"] = lead.get("nome")
+    lead["nome"] = None
+    from app.cerebro.catalogo import nome_valido
+    ditos = await conexao.fetch(
+        """select valor #>> '{}' as valor from agentesia_lead_fatos
+           where id_lead = $1::uuid and chave in ('nome', 'nome_completo') and substituido_em is null
+             and coalesce(valor #>> '{}', '') <> ''
+           order by (chave = 'nome') desc, criado_em desc""", id_lead) or []
+    dito = next((v for v in (nome_valido(d["valor"]) for d in ditos) if v), None)
+    if dito:
+        lead["nome"] = dito
     for chave in ("config_agente", "config_escritorio"):
         if isinstance(lead.get(chave), str):
             lead[chave] = json.loads(lead[chave] or "{}")
@@ -360,7 +374,7 @@ class Disparador:
         enviadas: list[str] = []
         try:
             if modelo_aprovado:
-                id_msg = await helena.enviar_modelo_no_atendimento(lead["id_sessao_helena"], id_modelo, {"nome": (lead["nome"] or "").split(" ")[0]})
+                id_msg = await helena.enviar_modelo_no_atendimento(lead["id_sessao_helena"], id_modelo, {"nome": (lead["nome"] or lead.get("nome_contato") or "").split(" ")[0]})
                 await self._gravar_mensagem(lead, f"[modelo aprovado: {config.modelo_oficial.get('nome') or id_modelo}]", id_msg)
                 enviadas.append(f"modelo:{id_modelo}")
             else:

@@ -460,6 +460,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _numero_da_casa_pela_resposta(entrada, saida)
     if catalogo:
         _renda_total_pela_fala(entrada, produto, saida)
+        if _e_bpc(_familia(produto)):
+            _crianca_mora_com_pela_resposta(entrada, saida)
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
     _nome_so_do_audio(entrada, saida)
@@ -984,6 +986,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("renda_falada_ao_lead",
                                    "Não fale de limite, faixa ou conta da renda com o lead (a conta é interna do sistema "
                                    "e nunca é mostrada). Tire essa parte e siga com a próxima pergunta do roteiro."))
+        if _e_bpc(_familia(produto)) and any(_FRASE_PROIBIDA_BPC.search(normalizar_texto(m["texto"] or ""))
+                                             for m in mensagens if m["tipo"] == "texto"):
+            # 07/12 (lead real, o dono reclamou): "O alcoolismo sozinho não garante o benefício", duas vezes. O prompt
+            # proíbe; agora o motor barra e, se a IA insistir, a frase sai.
+            guardas.append(_Guarda("frase_proibida_bpc",
+                                   "Não diga que a condição \"não garante\", \"sozinha não basta\", \"por si só não\", "
+                                   "\"não é deficiência\" nem que a pessoa \"não se enquadra\": quem decide é o INSS. "
+                                   "Acolha e siga com a próxima pergunta do roteiro."))
         if quebradas := sorted({p.group(0) for m in mensagens if m["tipo"] == "texto"
                                 for p in _PALAVRA_SEM_ACENTO.finditer(m["texto"] or "")}):
             guardas.append(_Guarda("palavra_sem_letra",
@@ -996,7 +1006,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("gastos_com_renda_que_qualifica",
                                    "Pela conta do sistema, a renda já está na faixa que qualifica: não pergunte gastos. "
                                    "Tire essa pergunta e siga para o próximo passo do roteiro (o advogado)."))
+        longe_dos_pais = _e_bpc(_familia(produto)) and _crianca_longe_dos_pais(saida.fatos_depois)
+        if longe_dos_pais and destino in ("closer", "contratos"):
+            guardas.append(_Guarda("crianca_longe_dos_pais",
+                                   "A criança não mora com a mãe nem com o pai: não passe para o Closer nem para o "
+                                   "contrato. Diga com carinho que a equipe vai olhar o caso dela e já retorna, e marque "
+                                   "notificacao analise_humana (sem transferir)."))
         if (_faixa_da_renda_bpc(produto, saida.fatos_depois) == "qualifica" and _familia(produto) != "reativacao_bpc"
+                and not longe_dos_pais
                 and (resposta.get("notificacao") == "analise_humana" or destino == "desqualificado")
                 and str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "sim"
                 and _beneficio_nao_impede(saida.fatos_depois)):
@@ -2169,6 +2186,12 @@ _SITUACOES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("luto", re.compile(r"\b(?:luto|faleceu|falecid\w*|morreu|morreram|obito|velorio|enterro|"
                         r"perdi (?:o |a )?(?:meu|minha) (?:pai|mae|marido|esposo|esposa|filh\w*|irm\w*|av[oa]\w*|"
                         r"companheir\w*|net[oa]\w*))\b")),
+    # 07/12 (lead real): "bebo há muitos anos, uso drogas, não consigo parar" e "preciso é de ajuda"; a IA mandou o
+    # vídeo de vendas e pediu nomes.
+    ("dependencia_e_pedido_de_ajuda", re.compile(
+        r"\b(?:bebo|bebendo|bebida|alcool\w*|cachaca|droga\w*|crack|cocaina|maconha|vici\w*|dependen\w* quimic\w*|"
+        r"nao consigo parar|recaida|caps ad|preciso (?:e )?de ajuda(?! (?:com|pra|para|no|na) (?:o |a )?"
+        r"(?:beneficio|bpc|loas|pedido|inss|processo|contrato)))\b")),
     ("crise_de_saude", re.compile(r"\b(?:hospital|internad\w*|uti|pronto socorro|upa|em crise|passando mal|"
                                   r"(?:to|estou) no medico|cirurgia (?:hoje|agora|amanha)|posto de saude)\b")),
     ("outro_assunto", re.compile(r"\b(?:emprestim\w*|consignad\w*|cartao de credito|credito|dpvat|seguro de vida|"
@@ -3385,6 +3408,52 @@ LINHA_RENDA_SEM_CONTA = ("(sistema) A conta da renda é feita pelo sistema e ain
                          "de limite nem de faixa. Se faltar, pergunte quanto cada pessoa que tem renda recebe por mês.")
 # Faixa que qualifica e a IA pergunta gastos (07/12, 2º erro do mesmo lead): a pergunta sai, segue para o advogado.
 _PERGUNTA_DE_GASTOS = re.compile(r"\b(?:gastos?|despesas?|custos?)\b")
+_PERGUNTA_COM_QUEM_MORA = re.compile(r"\bmora(?:m)? com (?:voce|vc)\b.*\b(?:mae|pai|pais)\b|\bcom quem (?:ele|ela|eles|"
+                                     r"elas|a crianca|o menino|a menina) mora")
+_MORA_COM_QUEM_FALA = re.compile(r"^(?:mora |moram )?(?:comigo|aqui(?: em casa| comigo)?|com a gente|com nos|com eu|"
+                                 r"sim comigo|e comigo|eles moram comigo|ele mora comigo|ela mora comigo)$")
+_MORA_COM_OS_PAIS = re.compile(r"\bcom (?:a |o |os )?(?:mae|pai|pais)\b|^(?:a mae|o pai|os pais|mae|pai)(?: dele| dela)?$")
+
+
+def _crianca_mora_com_pela_resposta(entrada: Entrada, saida: Saida) -> None:
+    """Resposta curta a "Ele mora com você ou com a mãe/o pai?" grava crianca_mora_com (07/12: "comigo" virou
+    moradores_fora_do_grupo e a criança que mora com o tio foi para o contrato)."""
+    if saida.fatos_depois.get("crianca_mora_com") or str(saida.fatos_depois.get("beneficiario_relacao") or "") in (
+            "filho", "proprio"):
+        return
+    if not _PERGUNTA_COM_QUEM_MORA.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+        return
+    resposta = normalizar_texto(" ".join(entrada.novas))
+    valor = "quem_fala" if _MORA_COM_QUEM_FALA.match(resposta) else "mae_pai" if _MORA_COM_OS_PAIS.search(resposta) \
+        else None
+    if not valor:
+        return
+    if valor == "quem_fala":
+        # "comigo" não é morador fora do grupo: é com quem a criança mora.
+        saida.fatos_novos[:] = [f for f in saida.fatos_novos if not (
+            f.get("chave") == "moradores_fora_do_grupo" and normalizar_texto(str(f.get("valor"))) == "comigo")]
+        if normalizar_texto(str(saida.fatos_depois.get("moradores_fora_do_grupo") or "")) == "comigo":
+            saida.fatos_depois.pop("moradores_fora_do_grupo", None)
+    saida.fatos_novos.append({"chave": "crianca_mora_com", "valor": valor, "trecho": " ".join(entrada.novas).strip(),
+                              "fonte": "extrator"})
+    saida.fatos_depois["crianca_mora_com"] = valor
+
+
+def _crianca_longe_dos_pais(fatos: dict[str, Any]) -> bool:
+    """Quem vai receber é criança e não mora com a mãe nem com o pai (decisão de 30/11: guarda sem adoção desqualifica;
+    o roteiro manda para a análise da equipe)."""
+    from app.contrato.dados import idade_do_titular
+
+    if str(fatos.get("crianca_mora_com") or "") not in ("quem_fala", "outro"):
+        return False
+    if str(fatos.get("beneficiario_relacao") or "") in ("filho", "proprio"):
+        return False
+    idade = idade_do_titular(fatos)
+    return idade is None or idade < 18
+
+
+_FRASE_PROIBIDA_BPC = re.compile(r"\bnao garante\w*\b|\bsozinh[oa]s? nao\b|\bpor si sos?\b|\bnao (?:e|seria|conta como) "
+                                 r"(?:uma )?deficiencia\b|\bnao se enquadra\w*\b|\bnao da direito\b")
 # 07/12 (lead real): a abertura saiu "O benefcio seria para o seu filho(a), para voc ou para outra pessoa da famlia?"
 # (í, ê e o emoji sumiram na saída do modelo). Palavra comum com a letra acentuada faltando: a IA reescreve.
 _PALAVRA_SEM_ACENTO = re.compile(
@@ -6599,7 +6668,8 @@ def _resposta_do_pedido_de_correcao(entrada: Entrada, extracao: Any, pergunta: s
 # texto, um texto de reserva neutro (TEXTO_SEM_O_BARRADO). As outras travas leves (sem pergunta no fim, emoção...) seguem
 # como antes: não têm conserto por recorte, e o balão repetido já sai em _sem_baloes_ja_enviados.
 TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "pergunta_de_dado_informado",
-                      "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise")
+                      "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise",
+                      "frase_proibida_bpc", "renda_falada_ao_lead")
 TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
@@ -6645,6 +6715,10 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
     if "recebeu_sem_arquivo" in codigos and _recebeu_sem_arquivo(entrada, [frase]):
         return True
     if "dado_do_escritorio_de_modelo" in codigos and _dado_do_escritorio_inventado(entrada, [frase], valores):
+        return True
+    if "frase_proibida_bpc" in codigos and _FRASE_PROIBIDA_BPC.search(normalizar_texto(frase)):
+        return True
+    if "renda_falada_ao_lead" in codigos and _FALA_DE_LIMITE.search(normalizar_texto(frase)):
         return True
     return "promessa_de_analise" in codigos and bool(_PROMETE_ANALISE.search(normalizar_texto(frase)))
 
