@@ -294,7 +294,7 @@ async def test_link_da_conversa_sem_login(ambiente, monkeypatch):  # noqa: F811
     codigos = [(await cliente.get("/api/controle-ia/publico/lead", params=q())).status_code for _ in range(4)]
     assert codigos == [200, 200, 200, 429]
     assert (await cliente.get("/api/controle-ia/publico/lead",
-                              params=q(id_da_conta=conta2, segredo=segredo2))).status_code == 404
+                              params=q(id_da_conta=conta2, segredo=segredo2))).status_code == 200   # contato novo lá
     # Limite por IP (contas inventadas não escapam).
     ci._pedidos.clear()
     monkeypatch.setattr(ci, "LIMITE_POR_IP", 2)

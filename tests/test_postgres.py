@@ -138,3 +138,31 @@ async def test_campo_de_lead_desconhecido_e_recusado():
             await repo.atualizar_lead(str(uuid.uuid4()), **{"estado = 'x'; --": 1})
     finally:
         await repo.fechar()
+
+
+async def test_contato_desativado_antes_de_escrever_a_ia_fica_quieta():
+    """Controle da IA (07/12): a equipe desativa um contato que a IA ainda não atendeu (sem lead). Quando a pessoa
+    escreve, o motor acha o lead já desativado e não responde; a mensagem fica gravada."""
+    from app.gestao import rotas_controle_ia as ci
+    repo = await RepositorioPostgres.conectar(URL, max_conexoes=1)
+    try:
+        conta, numero_canal, id_escritorio = await _cenario(repo)
+        pool = repo._pool
+        r, depois = await ci._desativar_novo(pool, id_escritorio, "sess-antes", "cont-antes", "11988887777", 0,
+                                             origem="link", id_usuario=None, de_quem="pelo link da conversa")
+        assert r["mudou"] is True and depois["estado"] == "pausado"
+        helena = HelenaFalsa()
+        modelo = ModeloFalso({"extrator": lambda *_: extrai([]), "etapa": lambda *_: fala("Oi! Como posso ajudar?")})
+        atendimento = Atendimento(repo, modelo, _config(), helena, digitar=False)
+        corpo = webhook("oi, quero falar sobre auxílio", para=numero_canal)
+        corpo["content"]["companyId"] = conta
+        await atendimento.receber(corpo)
+        await atendimento.aguardar_esperas()
+        assert helena.enviadas == []
+        leads = await pool.fetch("select estado, motivo_estado from agentesia_leads where id_escritorio = $1::uuid",
+                                 id_escritorio)
+        assert [(x["estado"], x["motivo_estado"]) for x in leads] == [("pausado", "desativada_pela_equipe")]
+        assert await pool.fetchval(
+            "select count(*) from agentesia_mensagens where id_escritorio = $1::uuid and autor = 'lead'", id_escritorio) == 1
+    finally:
+        await repo.fechar()
