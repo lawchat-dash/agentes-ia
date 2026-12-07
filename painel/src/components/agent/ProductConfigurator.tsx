@@ -586,6 +586,14 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [template?.id, isEdit, groupId]);
+  // Guia: mudou o comportamento (espera, tamanho, pausa, regras) ou o nome/número: guarda 1,5 s depois, sem esperar a troca
+  // de passo (quem mudava a pausa e saía perdia a escolha).
+  useEffect(() => {
+    if (!guia || isEdit || bootstrapping || !guiaRetomadaPronta || step >= 5 || guiaIdAgente || guiaAgenteRetomado) return;
+    const t = window.setTimeout(() => { if (groupId) void salvarRascunho(); else void guardarPosicaoGuia(); }, 1500);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [responseDelay, charsMsg, humanPause, temperature, name, selectedWhatsapp]);
   // Trocou de passo depois do Conteúdo (Integrações, Follow-up, Revisão): guarda a posição no rascunho, para quem sair e
   // voltar cair no mesmo passo (só mexer no conteúdo é que salvava antes).
   // Guia: guarda TODA troca de passo (1 a 4) e de parte da Identidade/Contrato. Antes do Conteúdo (sem groupId) guarda
