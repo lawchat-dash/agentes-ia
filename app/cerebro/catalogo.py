@@ -192,6 +192,7 @@ FATOS_BPC: dict[str, tuple[str, ...] | str | None] = {
     "pessoas_na_casa": "int:1-30",
     "moradores_fora_do_grupo": None,
     "crianca_mora_com": ("mae_pai", "quem_fala", "outro"),
+    "guarda_com_quem_fala": ("sim", "nao"),
     "renda_casa": None,
     "renda_total_reais": "int:0-200000",
     "renda_a_conferir": ("sim", "nao"),

@@ -671,3 +671,24 @@ def test_explicacao_repetida_da_ultima_resposta_e_barrada():
         {"autor": "você", "texto": explicacao},
         {"autor": "você", "texto": "Ele não recebe nenhum benefício do INSS hoje, certo?"}])
     assert turno._baloes_ja_enviados(dados, [explicacao, "E na família, tem alguém com 65 anos?"], {}) == [explicacao]
+
+
+def test_tio_com_a_guarda_segue_normal():
+    """Decisão do dono (07/12, lead real): o tio tem a guarda do sobrinho de 16 anos. Quem tem a guarda é o responsável:
+    segue a triagem e passa para o Closer, sem ir para a equipe."""
+    dados = entrada(["Eu"], historico=[{"autor": "você", "texto": "Perfeito, Lucas. E quem tem a guarda do Miguel hoje?"}])
+    saida = turno.Saida()
+    saida.fatos_depois.update({"beneficiario_relacao": "outro", "beneficiario_idade": 16, "crianca_mora_com": "quem_fala"})
+    assert turno._crianca_longe_dos_pais(saida.fatos_depois)
+    turno._guarda_pela_resposta(dados, saida)
+    assert saida.fatos_depois["guarda_com_quem_fala"] == "sim"
+    assert not turno._crianca_longe_dos_pais(saida.fatos_depois)
+
+
+def test_guarda_da_mae_nao_libera():
+    dados = entrada(["a mãe dele"], historico=[{"autor": "você", "texto": "E quem tem a guarda do Miguel hoje?"}])
+    saida = turno.Saida()
+    saida.fatos_depois.update({"beneficiario_relacao": "outro", "beneficiario_idade": 16, "crianca_mora_com": "quem_fala"})
+    turno._guarda_pela_resposta(dados, saida)
+    assert saida.fatos_depois["guarda_com_quem_fala"] == "nao"
+    assert turno._crianca_longe_dos_pais(saida.fatos_depois)

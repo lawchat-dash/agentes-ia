@@ -487,6 +487,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _renda_junta(entrada, produto, saida)
         if _e_bpc(_familia(produto)):
             _crianca_mora_com_pela_resposta(entrada, saida)
+            _guarda_pela_resposta(entrada, saida)
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
     _nome_so_do_audio(entrada, saida)
@@ -795,6 +796,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_que_falta)
     if _adulto_so_hiv_ou_dependencia(produto, saida.fatos_depois):
         linhas.append("\n" + LINHA_ADULTO_SO_HIV_OU_DEPENDENCIA)
+    if (_e_bpc(_familia(produto)) and str(saida.fatos_depois.get("guarda_com_quem_fala") or "") == "sim"
+            and str(saida.fatos_depois.get("crianca_mora_com") or "") in ("quem_fala", "outro")):
+        linhas.append("\n" + LINHA_GUARDA_DE_QUEM_FALA)
     _outro_beneficio_do_idoso(entrada, produto, saida, etapa)
     if _e_bpc(_familia(produto)) and (resposta_cad := _cadunico_respondido(entrada)):
         _gravar_controle(saida, MARCA_CADUNICO, resposta_cad)
@@ -3561,8 +3565,34 @@ def _crianca_longe_dos_pais(fatos: dict[str, Any]) -> bool:
         return False
     if str(fatos.get("beneficiario_relacao") or "") in ("filho", "proprio"):
         return False
+    if str(fatos.get("guarda_com_quem_fala") or "") == "sim":
+        return False                        # decisão do dono (07/12): quem tem a guarda é o responsável e segue normal
     idade = idade_do_titular(fatos)
     return idade is None or idade < 18
+
+
+_PERGUNTA_DA_GUARDA = re.compile(r"\bguarda\b")
+_GUARDA_E_MINHA = re.compile(r"^(?:eu|sou eu|e eu|eh eu|eu mesm[oa]|eu tenho|tenho|tenho sim|sim eu|sim tenho|e minha|"
+                             r"minha|comigo|esta comigo|ta comigo|eu que tenho|sou eu que tenho)$")
+_GUARDA_DOS_PAIS = re.compile(r"\b(?:mae|pai|pais)\b")
+LINHA_GUARDA_DE_QUEM_FALA = ("(sistema) Quem conversa tem a guarda da criança: é o responsável legal. Siga a triagem "
+                             "normal e, qualificado, passe para o Closer (quem tem a guarda assina o contrato). Não mande "
+                             "para a equipe só porque a criança não mora com a mãe ou o pai.")
+
+
+def _guarda_pela_resposta(entrada: Entrada, saida: Saida) -> None:
+    """Decisão do dono (07/12, lead real: tio com a guarda do sobrinho de 16 anos, a IA fez a triagem inteira e mandou
+    para a equipe): a resposta "Eu" a "quem tem a guarda?" grava guarda_com_quem_fala = sim; "a mãe"/"o pai" = nao."""
+    if saida.fatos_depois.get("guarda_com_quem_fala"):
+        return
+    if not _PERGUNTA_DA_GUARDA.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+        return
+    resposta = normalizar_texto(" ".join(entrada.novas))
+    valor = "sim" if _GUARDA_E_MINHA.match(resposta) else "nao" if _GUARDA_DOS_PAIS.search(resposta) else None
+    if valor:
+        saida.fatos_novos.append({"chave": "guarda_com_quem_fala", "valor": valor,
+                                  "trecho": " ".join(entrada.novas).strip(), "fonte": "extrator"})
+        saida.fatos_depois["guarda_com_quem_fala"] = valor
 
 
 _FRASE_PROIBIDA_BPC = re.compile(r"\bnao garante\w*\b|\bsozinh[oa]s? nao\b|\bpor si sos?\b|\bnao (?:e|seria|conta como) "
