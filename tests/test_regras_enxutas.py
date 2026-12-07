@@ -164,6 +164,11 @@ def _sem_resposta(fala, pergunta, fatos_novos=()):
     ("sim", "Ele tem laudo?", False),
     ("sim", "Você tem advogado ou não?", False),
     ("ele mora comigo e com o pai", "Quem mora com ele na casa?", False),
+    # Teste real do dono (07/12, Auxílio-Acidente, Closer): "Entendi" à pergunta de entendimento é o sim.
+    ("Entendi", "Conseguiu entender certinho as condições dos honorários?", False),
+    ("ok", "Conseguiu entender certinho como funciona o benefício?", False),
+    ("certo", "Ficou claro pra você?", False),
+    ("tá bom", "Essas vantagens fariam diferença no seu dia a dia?", False),
 ])
 def test_linha_da_ultima_mensagem_sem_resposta(fala, pergunta, vale):
     assert (_sem_resposta(fala, pergunta) == turno.LINHA_SEM_RESPOSTA) is vale
@@ -176,3 +181,29 @@ def test_numero_que_virou_fato_e_resposta():
 async def test_linha_sem_resposta_chega_ao_modelo():
     modelo, _ = await turno_com(["ok"], historico=[{"autor": "você", "texto": "Quem mora com ele na casa?"}])
     assert turno.LINHA_SEM_RESPOSTA in conteudos(modelo)[0]
+
+
+# ---------------------------------------------------------------- teste real do dono (07/12): "Entendi" aos honorários
+P_HONORARIOS = "Conseguiu entender certinho as condições dos honorários?"
+
+
+@pytest.mark.parametrize("fala", ["Entendi", "entendi sim", "Sim, entendi", "ok", "Consegui", "Tudo certo"])
+def test_entendi_a_pergunta_de_entendimento_e_o_sim(fala):
+    e = entrada([fala], historico=[{"autor": "você", "texto": P_HONORARIOS}])
+    assert turno._reconheceu_entendimento(e)
+    # Pergunta que não é de entendimento: "ok" não vira sim.
+    assert not turno._reconheceu_entendimento(entrada(["ok"], historico=[{"autor": "você", "texto": "Ele tem laudo?"}]))
+
+
+async def test_entendi_aos_honorarios_nao_repete_a_pergunta_em_sim_ou_nao():
+    historico = [{"autor": "você", "texto": "Ótimo! Agora vou te explicar como funcionam os honorários."},
+                 {"autor": "você", "texto": P_HONORARIOS}]
+    modelo, saida = await turno_com(
+        ["Entendi"],
+        [resposta("Só para confirmar: você conseguiu entender certinho as condições dos honorários, sim ou não?"),
+         resposta("Perfeito! Vamos avançar para a formalização. Podemos iniciar a coleta dos seus dados?")],
+        historico=historico)
+    pedidos = [p for p in modelo.pedidos if p["papel"] == "etapa"]
+    assert turno.LINHA_SEM_RESPOSTA not in pedidos[0]["conteudo"]
+    assert "pergunta_igual_seguida" in codigos(saida)
+    assert any(turno.ORIENTACAO_JA_RESPONDEU.split("(")[0] in p["conteudo"] for p in pedidos[1:])

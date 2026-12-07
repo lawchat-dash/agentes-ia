@@ -1095,7 +1095,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 "que ele escreveu agora e siga para o próximo passo do roteiro.")))
         elif ((seguida := _pergunta_igual_seguida(entrada, textos_da_resposta))
                 and not _fatos_respondem(entrada, saida.fatos_novos, seguida)):
+            fala_sim = _reconheceu_entendimento(entrada)
             guardas.append(_Guarda("pergunta_igual_seguida", ORIENTACAO_LEAD_NAO_SABE if _lead_nao_sabe(entrada)
+                                   else ORIENTACAO_JA_RESPONDEU.format(fala=fala_sim) if fala_sim
                                    else ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA))     # leve: nunca pausa
         if (etapa == "closer" and _e_bpc(_familia(produto))
                 and _segue_vendendo_bpc(entrada, textos_da_resposta, str(resposta.get("notificacao") or ""))):
@@ -2376,6 +2378,30 @@ _PERGUNTA_DE_NUMERO = re.compile(r"\b(?:quando|que ano|qual ano|em que ano|data|
                                  r"quanto|valor|renda|numero|cpf|rg|cep|telefone|nis|ganha|recebe)\b")
 _LICENCA_AMPLA = re.compile(r"^(?:posso|podemos|pode ser|vamos|tudo bem|combinado|quer que|gostaria|"
                                     r"ficou alguma duvida|alguma duvida|faz sentido)\b|\bposso te\b")
+# Teste real do dono (07/12, Auxílio-Acidente, Closer): "Conseguiu entender certinho as condições dos honorários?" ->
+# "Entendi" -> a IA perguntou de novo "você conseguiu entender..., sim ou não?". Pergunta que quer saber se o lead
+# entendeu ou concorda: "entendi", "ok", "certo", "tá bom" são o sim.
+_PERGUNTA_DE_ENTENDIMENTO = re.compile(r"\b(?:conseguiu entender|consegue entender|deu (?:pra|para) entender|entendeu|"
+                                       r"ficou claro|esta claro|tudo claro|ficou alguma duvida|faz sentido|"
+                                       r"fariam? diferenca|tudo certo|ficou tudo certo|ficou entendido)\b")
+ORIENTACAO_JA_RESPONDEU = ("O lead já respondeu à sua pergunta (\"{fala}\" é o sim: entendeu ou concorda). Não pergunte "
+                           "de novo nem peça sim ou não: siga para o próximo passo do roteiro.")
+
+
+def _reconheceu_entendimento(entrada: Entrada) -> str | None:
+    """A última fala do lead é um "entendi"/"ok"/"sim" a uma pergunta de entendimento ou de concordância: devolve a fala."""
+    novas = [str(t) for t in entrada.novas or [] if str(t).strip() and not str(t).lstrip().startswith("[")]
+    pergunta = normalizar_texto(_ultima_pergunta(entrada.historico or []) or "")
+    if not novas or not _PERGUNTA_DE_ENTENDIMENTO.search(pergunta):
+        return None
+    from app.cerebro import resposta_curta
+
+    norma = normalizar_texto(novas[-1])
+    simples = re.sub(r"\b(?:sim|entendi|entendido|ok|certo|claro|ta|bom|beleza|perfeito|tudo|bem|consegui|faz|fariam?|"
+                     r"sentido|isso|obrigad[ao]|valeu|show|otimo)\b", " ", norma).strip()
+    if norma in _SO_RECONHECE or (norma and not simples) or (resposta_curta.sim_nao(norma, novas[-1]) or ("",))[0] == "sim":
+        return novas[-1].strip()[:40]
+    return None
 
 
 def _linha_sem_resposta(entrada: Entrada, saida: Saida) -> str | None:
@@ -2391,7 +2417,8 @@ def _linha_sem_resposta(entrada: Entrada, saida: Saida) -> str | None:
             return None                                     # 👍 a pergunta de sim ou não é o "sim" (respostas_curtas)
         return LINHA_SEM_RESPOSTA
     if norma in _SO_RECONHECE:
-        return None if _LICENCA_AMPLA.search(pergunta_n) else LINHA_SEM_RESPOSTA
+        return None if (_LICENCA_AMPLA.search(pergunta_n) or _PERGUNTA_DE_ENTENDIMENTO.search(pergunta_n)) \
+            else LINHA_SEM_RESPOSTA
     if re.fullmatch(r"\d{1,4}", norma.replace(" ", "")):
         if _PERGUNTA_DE_NUMERO.search(pergunta_n) or any(
                 f.get("fonte", "extrator") != "sistema" for f in saida.fatos_novos):
@@ -4439,13 +4466,22 @@ _VAZIAS_DO_ASSUNTO = frozenset({
     "medicos"})
 
 
+# "Só para confirmar: você conseguiu entender..., sim ou não?" é a mesma pergunta com moldura (teste real, 07/12).
+_MOLDURA = re.compile(r"^(?:so (?:para|pra) (?:eu )?confirmar|so confirmando|deixa eu confirmar|so para (?:eu )?entender)\s*"
+                      r"(?:voce\s+)?|[\s,]*(?:sim ou nao|ou nao)\s*$")
+
+
+def _sem_moldura(pergunta_normal: str) -> str:
+    return _MOLDURA.sub("", pergunta_normal).strip()
+
+
 def _raizes_do_assunto(pergunta: str) -> set[str]:
     return {p[:5] for p in re.findall(r"[a-z]+", normalizar_texto(pergunta)) if len(p) >= 4 and p not in _VAZIAS_DO_ASSUNTO}
 
 
 def _mesmo_assunto_da_pergunta(atual: str, anterior: str) -> bool:
     """A pergunta nova é a anterior com outras palavras (SequenceMatcher > 0,85 ou o mesmo assunto pelas raízes)."""
-    a, b = normalizar_texto(atual), normalizar_texto(anterior)
+    a, b = _sem_moldura(normalizar_texto(atual)), _sem_moldura(normalizar_texto(anterior))
     if a and b and difflib.SequenceMatcher(None, a, b).ratio() > 0.85:
         return True
     ra, rb = _raizes_do_assunto(atual), _raizes_do_assunto(anterior)
