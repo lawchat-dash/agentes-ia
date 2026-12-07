@@ -651,3 +651,23 @@ def test_crianca_com_hiv_ou_adulto_com_autismo_segue():
     assert not turno._adulto_so_hiv_ou_dependencia(_ProdutoBpc(), {"beneficiario_idade": 12, "condicao_saude": "HIV"})
     assert not turno._adulto_so_hiv_ou_dependencia(_ProdutoBpc(), {"beneficiario_idade": 20,
                                                                   "condicao_saude": "autismo e uso de drogas"})
+
+
+def test_letras_soltas_depois_de_pergunta_pedem_explicacao():
+    """07/12 (lead real): "H" e "AHV" (a mãe tentando escrever HIV) depois da pergunta de saúde."""
+    for msg in ("H", "AHV"):
+        dados = entrada([msg], historico=[{"autor": "você", "texto": "Ele tem alguma outra condição de saúde?"}])
+        r = turno._sem_conteudo(dados, _ProdutoBpc(), turno.Saida(), primeira=False)
+        assert "não entendi" in r.get("linha", "").lower(), msg
+    risada = entrada(["kkk"], historico=[{"autor": "você", "texto": "Ele tem alguma outra condição de saúde?"}])
+    assert "linha" not in turno._sem_conteudo(risada, _ProdutoBpc(), turno.Saida(), primeira=False)
+
+
+def test_explicacao_repetida_da_ultima_resposta_e_barrada():
+    """07/12: a explicação do BPC saiu igual às 17:35 e às 17:39 (com a pergunta diferente)."""
+    explicacao = ("O BPC é um benefício assistencial de 1 salário mínimo por mês para pessoas com deficiência ou condição "
+                  "de saúde de longo prazo que limite o dia a dia, como autismo, TDAH, TOD, entre outras.")
+    dados = entrada(["Meu filho é portador do A H V"], historico=[
+        {"autor": "você", "texto": explicacao},
+        {"autor": "você", "texto": "Ele não recebe nenhum benefício do INSS hoje, certo?"}])
+    assert turno._baloes_ja_enviados(dados, [explicacao, "E na família, tem alguém com 65 anos?"], {}) == [explicacao]

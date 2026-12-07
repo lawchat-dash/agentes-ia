@@ -289,6 +289,13 @@ def _silencio_por_ruido(entrada: Entrada, limpeza: Any, saida: Saida) -> bool:
 # pergunta pendente; no 3º lote seguido de texto desconexo a equipe olha (análise humana). Nunca silêncio automático.
 LINHA_SEM_CONTEUDO = ("(sistema) O lead mandou de novo uma mensagem sem conteúdo: diga \"Quero te ajudar direitinho. "
                       "Quando puder, me responde {pendente} (pode ser por áudio).\".")
+# 07/12 (lead real): "H" e "AHV" logo depois da pergunta de saúde eram a mãe tentando escrever "HIV"; a IA repetiu a
+# explicação do BPC e depois mandou "Quero te ajudar direitinho". Letras soltas que não dá para entender: pedir para
+# explicar, sem repetir nada.
+LINHA_NAO_ENTENDI = ("(sistema) A mensagem do lead (\"{texto}\") não ficou clara: pode ser uma palavra abreviada ou "
+                     "escrita errado. Diga com gentileza que não entendeu e peça para explicar (\"Não entendi bem, pode "
+                     "me explicar o que seria? Se preferir, pode mandar por áudio.\"). Não repita explicação nem "
+                     "pergunta de antes nesta resposta.")
 _FIGURINHA = re.compile(r"\[O lead enviou uma figurinha[^\]]*\]")
 _TECLADO = re.compile(r"(?:k+|(?:ha)+h?|(?:he)+h?|(?:hi)+|(?:rs)+|a+f+|u+e+|[a-z]*(?:asd|sdf|dfg|qwe|wer|zxc|jkl|hjk)[a-z]*"
                       r"|([a-z])\1{2,})")
@@ -381,9 +388,25 @@ def _sem_conteudo(entrada: Entrada, produto: Any, saida: Saida, primeira: bool) 
     _gravar_controle(saida, MARCA_SEM_CONTEUDO, {"seguidas": seguidas, "desconexas": desconexas})
     if desconexas >= 3:
         return {"analise": True, "desconexas": desconexas}
+    letras = re.sub(r"[^A-Za-zÀ-ÿ ]", "", _FIGURINHA.sub(" ", " ".join(entrada.novas))).strip()
+    pediu_algo = any("?" in str(m.get("texto") or "") for m in _ultima_resposta_da_ia_brutas(entrada.historico))
+    so_risada = all(_TECLADO.fullmatch(p) for p in normalizar_texto(letras).split()) if letras else True
+    if letras and not so_risada and pediu_algo and desconexas < 2:
+        # Letras soltas depois de uma pergunta: não entendeu, pede para explicar (antes do "Quero te ajudar").
+        return {"linha": LINHA_NAO_ENTENDI.format(texto=" ".join(entrada.novas).strip()[:40])}
     if seguidas >= 2:
         return {"linha": LINHA_SEM_CONTEUDO.format(pendente=_pergunta_pendente(entrada, produto))}
     return {}
+
+
+def _ultima_resposta_da_ia_brutas(historico: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    bloco: list[dict[str, Any]] = []
+    for mensagem in reversed(historico or []):
+        if mensagem.get("autor") == "você":
+            bloco.insert(0, mensagem)
+        elif bloco:
+            break
+    return bloco
 
 
 async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
@@ -1627,8 +1650,16 @@ def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, A
         atual = normalizar(texto)
         if len(atual) < 40 or atual in livres:
             continue
-        if any(difflib.SequenceMatcher(None, atual, u).ratio() > 0.9 for u in ultimas):
-            continue                    # repete a última resposta: é caso das travas de laço (resposta_repetida)
+        from app.contrato import resumo_confirmado
+
+        explicacao = (len(atual) >= 100 and "?" not in texto and not resumo_confirmado.parece_resumo(texto)
+                      and texto.count("\n") < 3
+                      and not re.search(r"\b(?:me (?:informe|passa|passe|envie|manda|mande|fala|diga|conta)|por favor|"
+                                        r"pode me|preciso (?:do|da|de))\b", atual))
+        if not explicacao and any(difflib.SequenceMatcher(None, atual, u).ratio() > 0.9 for u in ultimas):
+            # Retomar a pergunta da última resposta: é caso das travas de laço (resposta_repetida). 07/12 (lead real): a
+            # explicação do BPC (afirmação) saiu igual às 17:35 e às 17:39, com a pergunta diferente, e nenhuma trava pegou.
+            continue
         # Teste real (30/11): "Oi! Vou te explicar como funciona o Salário-Maternidade." (afirmação) barrou a frase de
         # passagem "Posso te explicar como funciona o Salário-Maternidade?" e a IA, sem a passagem, inventou outra
         # pergunta. Pergunta não repete afirmação: só conta quando os dois são pergunta ou os dois não são.
