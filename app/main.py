@@ -263,6 +263,7 @@ from app.gestao.rotas_reprocessar import api as api_reprocessar; app.include_rou
 from app.gestao.login_codigo import api as api_login_codigo; app.include_router(api_login_codigo)  # noqa: E402,E702  entrar com o código da plataforma
 from app.gestao.rotas_central_notificacoes import api as api_central_notificacoes; app.include_router(api_central_notificacoes)  # noqa: E402,E702  sino do topo: central de notificações
 from app.gestao.rotas_guia import api as api_guia; app.include_router(api_guia)  # noqa: E402,E702  guia de ativação do cliente (/guia)
+from app.gestao.rotas_gravar_celular import api as api_gravar_celular; app.include_router(api_gravar_celular)  # noqa: E402,E702  gravar o roteiro pelo celular (/g/{token})
 if os.environ.get("AGENTESIA_PAINEL_CRM_LIGADO", "").strip() == "1":
     # Painel padrão do CRM pela API interna da Helena (impersonate): desligado por padrão. Se um dia o recebimento de
     # webhooks virar um app separado, este router NÃO entra nele.

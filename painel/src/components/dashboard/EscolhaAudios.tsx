@@ -13,7 +13,7 @@ export function ModalEscolhaAudios({ aoFechar }: { aoFechar: () => void }) {
   const produtos = dados?.produtos ?? [];
   const unico = produtos.length === 1 ? produtos[0] : null;
   useEffect(() => {
-    if (erro || (dados && !unico)) { aoFechar(); navegar("/roteiros"); }
+    if (erro || (dados && !unico)) { aoFechar(); navegar("/meus-produtos"); }   // o roteiro fica dentro de cada produto
   }, [dados, erro, unico, aoFechar, navegar]);
   if (!unico) return null;
   return <AudiosDoBeneficio idProduto={unico.id} nome={unico.nome} aberto aoFechar={aoFechar} />;

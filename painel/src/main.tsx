@@ -267,7 +267,12 @@ window.addEventListener("agentesia:sair", () => { consultas.clear(); });
 const naPonte = window.location.pathname.replace(/\/+$/, "") === "/controle-ia/ponte";
 // Central de ajuda pública (sem login), em /ajuda: tela própria, carregada à parte.
 const naAjuda = /^\/ajuda(\/|$)/.test(window.location.pathname);
-createRoot(document.getElementById("raiz")!).render(naPonte ? (
+// Gravar o roteiro pelo celular (link do QR code), sem login: tela própria, sem o menu do painel.
+const naGravacao = /^\/g\/[^/]+/.test(window.location.pathname);
+const GravarCelular = lazy(() => import("./pages/GravarCelular"));
+createRoot(document.getElementById("raiz")!).render(naGravacao ? (
+  <StrictMode><Suspense fallback={null}><GravarCelular /><Toaster position="top-center" closeButton /></Suspense></StrictMode>
+) : naPonte ? (
   <StrictMode><Suspense fallback={null}><PonteControleIA /></Suspense></StrictMode>
 ) : naAjuda ? (
   <StrictMode><Suspense fallback={null}><CentralAjuda /></Suspense></StrictMode>

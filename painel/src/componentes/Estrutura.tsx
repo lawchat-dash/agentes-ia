@@ -449,7 +449,6 @@ const GRUPOS_DO_MENU: Record<string, GrupoDoMenu> = {
     filhos: [
       { para: "/meus-produtos", rotulo: "Agentes Inteligentes", icone: <Bot size={16} /> },
       { para: "/biblioteca", rotulo: "Biblioteca", icone: <Library size={16} /> },
-      { para: "/roteiros", rotulo: "Roteiros de gravação", icone: <Mic size={16} /> },
       { para: "/ferramentas", rotulo: "Ferramentas", icone: <Wrench size={16} /> },
       { para: "/chatbots", rotulo: "Chatbots", icone: <Cpu size={16} /> },
     ],

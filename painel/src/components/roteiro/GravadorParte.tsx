@@ -73,8 +73,10 @@ function TextoParaLer({ texto }: { texto: string }) {
   );
 }
 
-export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true }: {
+export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true, urlEnvio }: {
   parte: ParteRoteiro; aoMudar: (p: ParteRoteiro) => void; liberado?: boolean;
+  /** Para onde vai a gravação (sem isto, a rota da tela de Roteiros). O celular usa a do link: /publico/gravar/{token}/partes/{id}. */
+  urlEnvio?: string;
   /** Avisado quando passa a ter (ou deixa de ter) gravação em andamento ou prévia ainda não enviada. */
   aoOcupar?: (ocupado: boolean) => void;
 }) {
@@ -205,7 +207,7 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true }: {
   const subir = async (blob: Blob, nome?: string, medida?: Medida | null) => {
     setEnviando(true);
     try {
-      const r = await enviar<ParteRoteiro>(`/roteiro-gravacao/partes/${parte.id}`, {
+      const r = await enviar<ParteRoteiro>(urlEnvio ?? `/roteiro-gravacao/partes/${parte.id}`, {
         conteudo_base64: await arquivoParaBase64(blob), mime: blob.type, nome, como_audio: parte.tipo === "video" && comoAudio,
         ...(medida ? { duracao_s: medida.duracao_s, pico: medida.pico, silencio_pct: medida.silencio_pct, qualidade: medida.qualidade } : {}),
       });

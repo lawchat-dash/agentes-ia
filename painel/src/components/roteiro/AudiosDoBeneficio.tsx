@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { api, enviar } from "@/api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RoteiroGravacao } from "./RoteiroGravacao";
+import { BotaoGravarPeloCelular } from "./GravarPeloCelular";
 import { iniciais, nomeCurto } from "./VozesProntas";
 import { NOME_SECAO, falaDoAviso, parteComMidia, type EscolhaDoProduto, type ParteRoteiro, type ResultadoEscolha,
   type ResultadoUsarVoz, type RoteiroDoProduto, type VozPronta, type VozesDoProduto } from "./tipos";
@@ -100,6 +101,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
   const [aba, setAba] = useState<AbaAudios>("pronta");
   // Embutido (ativação guiada): primeiro a pessoa ESCOLHE o caminho em duas caixas; só depois abre a parte escolhida.
   const [escolheu, setEscolheu] = useState(false);
+  const [doCelular, setDoCelular] = useState(0);           // gravação chegou pelo celular: a lista do roteiro relê
   const [marcada, setMarcada] = useState<AbaAudios | null>(null);
   const [nomeEscritorio, setNomeEscritorio] = useState("");
   useEffect(() => {
@@ -258,7 +260,8 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
                   <p className="ab-aviso"><Info size={14} /><span>Hoje o agente usa os áudios prontos. Escolhendo a sua voz, nenhum áudio da IA
                     vai mais: o que você ainda não gravou vai em texto.</span></p>
                 )}
-                <RoteiroGravacao idProduto={idProduto} compacto soPropria aoGravou={(p) => {
+                <BotaoGravarPeloCelular idProduto={idProduto} aoChegar={() => { setDoCelular((n) => n + 1); setVersao((n) => n + 1); }} />
+                <RoteiroGravacao key={`rg-${doCelular}`} idProduto={idProduto} compacto soPropria aoGravou={(p) => {
                   // Gravou sem ter escolhido nada: a escolha passa a ser a voz do escritório (senão a ativação pediria de novo).
                   if (!hoje && p.gravacao) void usarMinhaVoz(true);
                   setVersao((n) => n + 1);
@@ -434,7 +437,7 @@ function EscolhaDosAudios({ vozes, partes, marcada, temVozes, escritorio, aoMarc
             </div>
           </div>
         </>}
-        <span className="ab-op-muda"><b>O que muda:</b> nada para gravar. Começa a atender hoje.</span>
+        {temVozes && <span className="ab-op-muda"><b>O que muda:</b> nada para gravar. Começa a atender hoje.</span>}
       </div>
 
       <div role="radio" aria-checked={marcada === "gravar"} tabIndex={0} className={`ab-op ${marcada === "gravar" ? "on" : ""}`}
@@ -449,7 +452,7 @@ function EscolhaDosAudios({ vozes, partes, marcada, temVozes, escritorio, aoMarc
             <div className="ab-rot-linha"><span className="ab-rot-n">1</span>
               <div><b>{p1.titulo}</b><q>“{p1.texto.length > 140 ? `${p1.texto.slice(0, 140).trim()}…` : p1.texto}”</q></div>
               <span className="ab-rot-gr"><Mic size={11} />Gravar</span></div>
-            <div className="ab-rot-meta"><span>{partes.length} partes: {plural(videos, "vídeo", "vídeos")} e {plural(partes.length - videos, "áudio", "áudios")}</span>
+            <div className="ab-rot-meta"><span>{plural(partes.length, "parte", "partes")}{videos ? `: ${plural(videos, "vídeo", "vídeos")} e ${plural(partes.length - videos, "áudio", "áudios")}` : `, todas em áudio`}</span>
               <span>você lê o texto e grava</span><span>uns 20 minutos</span></div>
           </div>
         )}

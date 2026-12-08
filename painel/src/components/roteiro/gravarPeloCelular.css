@@ -1,0 +1,31 @@
+/* Botão e janela "Gravar pelo celular" (QR code do link seguro do roteiro). */
+.gpc-botao { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 12px; border-radius: 14px;
+  border: 1.5px dashed #A7DDB5; background: #F2FBF4; color: #0B5E27; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
+.gpc-botao:hover { border-color: #00852A; background: #E6F5EB; }
+.gpc-botao > svg { flex: none; }
+.gpc-botao b { display: block; font-size: 14px; }
+.gpc-botao small { font-size: 12.5px; color: #3F6B52; }
+.gpc-topo { display: flex; gap: 12px; align-items: flex-start; padding: 18px 20px 12px; }
+.gpc-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: #E6F5EB; color: #00852A; flex: none; }
+.gpc-tit { font-size: 17px; font-weight: 700; }
+.gpc-sub { font-size: 13px; color: #69786F; margin-top: 2px; }
+.gpc-corpo { padding: 4px 20px 16px; display: grid; gap: 12px; min-width: 0; }
+.gpc-corpo > * { min-width: 0; }
+.gpc-topo > div { min-width: 0; }
+.gpc-qr { justify-self: center; width: 220px; height: 220px; border-radius: 16px; border: 1px solid #E2E9E4; padding: 8px; background: #fff; }
+.gpc-qr--vazio { display: grid; place-items: center; }
+.gpc-giro { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #D8E3DB; border-top-color: #00852A; animation: gpc-gira .8s linear infinite; }
+@keyframes gpc-gira { to { transform: rotate(360deg); } }
+.gpc-link { width: 100%; min-width: 0; box-sizing: border-box; display: flex; gap: 8px; align-items: center; padding: 6px 6px 6px 12px; border-radius: 12px; border: 1px solid #E2E9E4; background: #F8FAF9; }
+.gpc-link code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #3D4B43; }
+.gpc-link button { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 9px; border: 1px solid #E2E9E4; background: #fff; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.gpc-status { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: #FFF8EB; color: #8A5300; font-size: 13px; font-weight: 600; }
+.gpc-status.ok { background: #E6F5EB; color: #0B5E27; }
+.gpc-ponto { width: 8px; height: 8px; border-radius: 50%; background: #F59E0B; animation: gpc-pisca 1.4s ease-in-out infinite; }
+@keyframes gpc-pisca { 50% { opacity: .3; } }
+.gpc-seg { width: 100%; margin: 0; padding-left: 18px; font-size: 12px; color: #69786F; line-height: 1.6; }
+.gpc-erro { color: #B42318; font-size: 13px; text-align: center; }
+.gpc-rodape { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid #E2E9E4; background: #F8FAF9; }
+.gpc-cancelar { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; font: inherit; font-size: 13px; color: #B42318; cursor: pointer; }
+.gpc-pronto { height: 38px; padding: 0 18px; border: 0; border-radius: 11px; background: #00852A; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.gpc *, .gpc *::before, .gpc *::after { box-sizing: border-box; }
