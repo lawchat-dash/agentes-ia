@@ -39,3 +39,11 @@ async def test_envio_ao_lead_e_modelo_oficial_sem_lawchat():
     await helena.enviar_no_atendimento("s1", texto="Oi, Lawchat! Passando para saber de você.")
     await helena.enviar_modelo_no_atendimento("s1", "t1", {"nome": "Lawchat"})
     assert "lawchat" not in str(enviados).lower()
+
+
+def test_travessao_nunca_vai_ao_lead():
+    """Pedido do dono (08/12): "Entendi — obrigada por compartilhar, Adriana." não pode sair com o travessão."""
+    assert sem_lawchat("Entendi — obrigada por compartilhar, Adriana.") == "Entendi, obrigada por compartilhar, Adriana."
+    assert sem_lawchat("— Oi, tudo bem?") == "Oi, tudo bem?"
+    assert sem_lawchat("Renda – só eu.") == "Renda, só eu."
+    assert sem_lawchat("Veja https://x.com/a—b ok") == "Veja https://x.com/a—b ok"

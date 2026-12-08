@@ -3610,6 +3610,40 @@ _PALAVRA_SEM_ACENTO = re.compile(
     r"perodo|crianas?|condi(?:es|o)|ningum|percias?|documentao|mnimo|lmite|anlise)\b", re.I)
 
 
+_PERGUNTA_DE_RENDA = re.compile(r"\b(?:renda\w*|trabalha\w*|ganha\w*|dinheiro|salario|quanto (?:cada|voce|ele|ela|"
+                                r"recebe|recebem|ganha)|recebe\w* (?:algum |por mes|quanto))\b")
+_FALA_DE_RENDA_DO_LEAD = re.compile(r"\b(?:trabalh\w*|recebo|recebe|recebemos|ganho|ganha|ganhamos|renda|salario|"
+                                    r"dinheiro|biscate|bico)\b")
+_SO_PROGRAMA_SOCIAL = re.compile(
+    r"^(?:(?:so|somente|apenas|eu|a gente|nos|recebo|recebemos|tem|temos|o|a|so o|so a)\s+)*"
+    r"(?:bolsa familia|bolsa|auxilio gas|vale gas|pe de meia|mais infancia)"
+    r"(?:\s+e\s+(?:o |a )?(?:bolsa familia|auxilio gas|vale gas|pe de meia))?(?:\s+(?:so|mesmo|apenas))?$")
+
+
+def _falas_com_a_pergunta(entrada: Entrada) -> tuple[list[str], list[str]]:
+    """As falas do lead (as 12 últimas mensagens do histórico e o lote novo), cada uma com o bloco da IA logo antes dela
+    (a pergunta a que ela responde)."""
+    falas: list[str] = []
+    perguntas: list[str] = []
+    bloco: list[str] = []
+    anterior_era_lead = False
+    for m in (entrada.historico or [])[-12:]:
+        if m.get("autor") == "lead":
+            falas.append(str(m.get("texto") or ""))
+            perguntas.append(" ".join(bloco))
+            anterior_era_lead = True
+        else:
+            if anterior_era_lead:
+                bloco = []                   # novo bloco da IA depois de uma fala do lead
+            bloco.append(str(m.get("texto") or ""))
+            anterior_era_lead = False
+    ultimo = " ".join(_ultimo_bloco_sem_o_lead(entrada.historico))
+    for t in entrada.novas:
+        falas.append(str(t or ""))
+        perguntas.append(ultimo)
+    return falas, perguntas
+
+
 def _renda_total_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
     """A conta da renda do BPC nunca fica com o modelo (pedido do dono, 07/12: "nunca errar conta de renda"). O extrator
     anotava só renda_casa ("1200") e sem renda_total_reais a conta do sistema não saía; o modelo dividia sozinho e
@@ -3629,16 +3663,29 @@ def _renda_total_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None
     extrator_agora = any(f.get("chave") == "renda_total_reais" and f.get("fonte") != "sistema" for f in saida.fatos_novos)
     if extrator_agora:
         return                              # o extrator somou neste turno: vale a soma dele
-    falas = [str(m.get("texto") or "") for m in (entrada.historico or [])[-12:] if m.get("autor") == "lead"] \
-        + list(entrada.novas)
+    falas, perguntas = _falas_com_a_pergunta(entrada)
     normais = [normalizar_texto(f) for f in falas]
+    # A fala vale como resposta de renda quando respondia a uma pergunta de renda ou fala de renda ("só eu trabalho").
+    de_renda = [bool(_PERGUNTA_DE_RENDA.search(normalizar_texto(p)) or _FALA_DE_RENDA_DO_LEAD.search(f))
+                for p, f in zip(perguntas, [normalizar_texto(x) for x in falas])]
+    # 08/12 (lead real, Bolsa Família): "Só Bolsa família" à pergunta de renda é renda que conta zero (o roteiro manda
+    # qualificar sem perguntar gastos); a IA perguntou gastos duas vezes.
+    if atual in (None, "") and any(r and _SO_PROGRAMA_SOCIAL.match(f) for f, r in zip(normais, de_renda)):
+        saida.fatos_novos.append({"chave": "renda_total_reais", "valor": 0, "trecho": "(só programa social)",
+                                  "fonte": "sistema"})
+        fatos["renda_total_reais"] = 0
+        _gravar_controle(saida, MARCA_RENDA_DO_SISTEMA, 0)
+        return
     if any(_PROGRAMA_SOCIAL.search(f) for f in normais):
         return
     if (fatos.get("moradores_fora_do_grupo") or str(fatos.get("beneficiario_relacao") or "") == "outro"
             or any(_FORA_DO_GRUPO.search(f) for f in normais)):
         return
-    # A última fala que diz quem tem renda; o que veio depois dela não pode trazer outra renda.
-    indice = max((i for i, f in enumerate(normais) if _SO_UMA_RENDA.search(f) or _SEM_RENDA.match(f)), default=None)
+    # A última fala que diz quem tem renda; o que veio depois dela não pode trazer outra renda. Só vale a fala que
+    # respondia a uma pergunta de renda (08/12, lead real: "Ninguém" a "quem mais mora com você?" virou renda zero e o
+    # caso foi para o Closer sem a renda nem o benefício perguntados).
+    indice = max((i for i, f in enumerate(normais)
+                  if de_renda[i] and (_SO_UMA_RENDA.search(f) or _SEM_RENDA.match(f))), default=None)
     if indice is None and str(fatos.get("pessoas_na_casa")) != "1":
         return
     depois = normais[indice + 1:] if indice is not None else []

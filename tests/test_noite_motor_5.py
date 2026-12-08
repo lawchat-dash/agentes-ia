@@ -709,3 +709,35 @@ def test_equipe_que_ja_falou_tira_a_apresentacao():
     dados = entrada(["oi"], historico=[{"autor": "atendente", "texto": "Boa tarde, aqui é a Ana do escritório."}])
     assert turno._apresentacao_faltando(dados, ["Me conta, para quem seria o benefício?"], False, "sdr",
                                         "Olá! Sou a Júlia do escritório") is None
+
+
+def test_ninguem_a_quem_mora_na_casa_nao_e_renda_zero():
+    """08/12 (lead real, Wesley): "Ninguém" a "quem mais mora com você?" virou renda zero e o caso foi para o Closer sem
+    a renda nem o benefício perguntados."""
+    dados = entrada(["Ninguem"], historico=[{"autor": "você", "texto": "Wesley, quem mais mora com você na casa?"}])
+    saida = turno.Saida()
+    saida.fatos_depois.update({"beneficiario_relacao": "proprio", "beneficiario_idade": 42, "pessoas_na_casa": 1})
+    turno._renda_total_pela_fala(dados, _ProdutoBpc(), saida)
+    assert saida.fatos_depois.get("renda_total_reais") in (None, "")
+
+
+def test_ninguem_a_pergunta_de_renda_segue_zero():
+    dados = entrada(["ninguém trabalha"], historico=[
+        {"autor": "você", "texto": "E na sua casa, quem trabalha ou recebe algum dinheiro por mês?"}])
+    saida = turno.Saida()
+    saida.fatos_depois.update({"pessoas_na_casa": 3, "renda_casa": "nenhuma"})
+    turno._renda_total_pela_fala(dados, _ProdutoBpc(), saida)
+    assert saida.fatos_depois.get("renda_total_reais") == 0
+
+
+def test_so_bolsa_familia_a_pergunta_de_renda_e_renda_zero():
+    """08/12 (lead real, Karina): "Só Bolsa família" e a IA perguntou gastos duas vezes."""
+    dados = entrada(["Só Bolsa família"], historico=[
+        {"autor": "você", "texto": "E na sua casa, quem trabalha ou recebe algum dinheiro por mês?"},
+        {"autor": "lead", "texto": "Eu RECEBO Bolsa família"},
+        {"autor": "você", "texto": "O Bolsa Família não conta como renda para o BPC. E quem trabalha ou recebe dinheiro?"}])
+    saida = turno.Saida()
+    saida.fatos_depois.update({"pessoas_na_casa": 2})
+    turno._renda_total_pela_fala(dados, _ProdutoBpc(), saida)
+    assert saida.fatos_depois.get("renda_total_reais") == 0
+    assert turno._faixa_da_renda_bpc(_ProdutoBpc(), saida.fatos_depois) == "qualifica"

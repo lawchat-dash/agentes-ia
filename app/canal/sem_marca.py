@@ -23,14 +23,25 @@ def _limpar_trecho(texto: str) -> str:
     return texto
 
 
+_TRAVESSAO = re.compile(r"\s*[—–]\s*")
+
+
+def _sem_travessao(texto: str) -> str:
+    """Pedido do dono (08/12): o travessão ("Entendi — obrigada") nunca vai ao lead; vira vírgula (no começo da linha,
+    sai)."""
+    texto = re.sub(r"(?m)^\s*[—–]\s*", "", texto)
+    texto = _TRAVESSAO.sub(", ", texto)
+    return re.sub(r",\s*([,.!?;:])", r"\1", texto)
+
+
 def sem_lawchat(texto: str | None) -> str | None:
-    """O texto sem "LawChat" (qualquer grafia), fora dos links."""
-    if not texto or not _MARCA.search(texto):
+    """O texto que vai ao lead: sem "LawChat" (qualquer grafia) e sem travessão, fora dos links."""
+    if not texto or not (_MARCA.search(texto) or "—" in texto or "–" in texto):
         return texto
     partes, ultimo = [], 0
     for url in _URL.finditer(texto):
-        partes.append(_limpar_trecho(texto[ultimo:url.start()]))
+        partes.append(_sem_travessao(_limpar_trecho(texto[ultimo:url.start()])))
         partes.append(url.group(0))
         ultimo = url.end()
-    partes.append(_limpar_trecho(texto[ultimo:]))
+    partes.append(_sem_travessao(_limpar_trecho(texto[ultimo:])))
     return "".join(partes).strip()
