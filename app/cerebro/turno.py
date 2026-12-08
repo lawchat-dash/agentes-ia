@@ -1062,6 +1062,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("gastos_com_renda_que_qualifica",
                                    "Pela conta do sistema, a renda já está na faixa que qualifica: não pergunte gastos. "
                                    "Tire essa pergunta e siga para o próximo passo do roteiro (o advogado)."))
+        if destino == "closer" and (faltam := _falta_antes_do_closer_bpc(produto, saida.fatos_depois)):
+            # 08/12 (lead real, Wesley): o caso foi para o Closer sem a renda nem o benefício do INSS perguntados.
+            guardas.append(_Guarda("falta_antes_do_closer_bpc",
+                                   "Ainda falta perguntar antes de passar para o Closer: " + " e ".join(faltam) + ". "
+                                   "Deixe transferir_para vazio nesta resposta, não use a frase de passagem e faça UMA "
+                                   "pergunta sobre o primeiro item."))
         longe_dos_pais = _e_bpc(_familia(produto)) and _crianca_longe_dos_pais(saida.fatos_depois)
         if longe_dos_pais and destino in ("closer", "contratos"):
             guardas.append(_Guarda("crianca_longe_dos_pais",
@@ -2029,8 +2035,47 @@ def _perguntas_juntas(textos: list[str], sistema: str, contrato: bool) -> int:
             continue
         if _so_a_tag(frase, normal):
             continue
-        total += 1
+        emendados = _pedidos_emendados(frase)
+        total += emendados if emendados >= 3 else 1
+    # Pedido do dono (08/12, lead real): "precisamos saber: qual a sua idade, quantas pessoas moram na sua casa, se você
+    # recebe Bolsa Família e se já tem laudo..." (sem "?"): 4 perguntas numa frase. Três ou mais pedidos emendados contam
+    # como perguntas separadas, com ou sem ponto de interrogação.
+    for texto in textos:
+        for frase in re.split(r"(?<=[.!])\s+", texto or ""):
+            if "?" in frase:
+                continue
+            if (n := _pedidos_emendados(frase)) >= 3 and not _do_roteiro(frase, sistema_normal):
+                total += n
     return total
+
+
+def _falta_antes_do_closer_bpc(produto: Any, fatos: dict[str, Any]) -> list[str]:
+    """No BPC (Geral, Idoso, Autismo), o que precisa estar respondido antes do Closer: se quem vai receber já recebe
+    benefício do INSS (desqualifica) e a renda da casa (a conta do sistema). Renda dita sem valor ("não sei", "a
+    confirmar") conta como respondida: o roteiro deixa seguir com a renda a confirmar."""
+    familia = _familia(produto)
+    if not _e_bpc(familia) or familia == "reativacao_bpc":
+        return []
+    faltam = []
+    if fatos.get("recebe_beneficio") in (None, ""):
+        faltam.append("se quem vai receber já recebe algum benefício do INSS hoje (BPC, aposentadoria ou pensão)")
+    if fatos.get("renda_total_reais") in (None, "") and fatos.get("renda_casa") in (None, "") \
+            and str(fatos.get("renda_a_conferir") or "") != "sim":
+        faltam.append("quem trabalha ou recebe algum dinheiro na casa e mais ou menos quanto")
+    return faltam
+
+
+_PEDIDO_EMENDADO = re.compile(r"(?:^|,|:|\be\b)\s*(?:qual|quais|quantos|quantas|quanto|quem|como|onde|quando|"
+                              r"se (?:voce|vc|ele|ela|ja|tem|recebe|mora|faz|trabalha|esta|possui))\b")
+
+
+def _pedidos_emendados(frase: str) -> int:
+    """Quantos pedidos de dado a frase emenda ("qual a idade, quantas pessoas, se recebe ... e se tem laudo"). Sobre o
+    texto em minúsculas e sem acento, COM a pontuação (normalizar_texto tira as vírgulas)."""
+    import unicodedata
+
+    texto = unicodedata.normalize("NFKD", frase or "").encode("ascii", "ignore").decode().lower()
+    return len(_PEDIDO_EMENDADO.findall(texto))
 
 
 # Pendente 1 da simulação de BPC (90 de 326 casos): a pergunta-tag de uma instrução ou tranquilização ("Não precisa

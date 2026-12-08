@@ -741,3 +741,26 @@ def test_so_bolsa_familia_a_pergunta_de_renda_e_renda_zero():
     turno._renda_total_pela_fala(dados, _ProdutoBpc(), saida)
     assert saida.fatos_depois.get("renda_total_reais") == 0
     assert turno._faixa_da_renda_bpc(_ProdutoBpc(), saida.fatos_depois) == "qualifica"
+
+
+def test_bpc_nao_passa_ao_closer_sem_beneficio_e_renda():
+    """08/12 (lead real, Wesley): foi para o Closer sem a renda nem o benefício do INSS perguntados. Vale nos 3 BPC."""
+    from app.cerebro import catalogo
+    for slug in ("bpc-loas-autismo-v2", "bpc-loas-geral-v2", "bpc-loas-idoso-v2"):
+        class P:
+            config = {"catalogo": {"slug": slug}}
+        faltam = turno._falta_antes_do_closer_bpc(P(), {"beneficiario_idade": 42, "pessoas_na_casa": 1,
+                                                        "tem_advogado_no_caso": "nao"})
+        assert len(faltam) == 2, slug
+        assert not turno._falta_antes_do_closer_bpc(P(), {"recebe_beneficio": "nenhum", "renda_total_reais": 0})
+        assert not turno._falta_antes_do_closer_bpc(P(), {"recebe_beneficio": "nenhum", "renda_casa": "não sei"})
+
+
+def test_quatro_pedidos_numa_frase_contam_como_quatro_perguntas():
+    """08/12 (lead real, Adriana): quatro pedidos numa frase, sem "?"."""
+    texto = ("Entendi, obrigada por compartilhar, Adriana. Para avaliarmos o seu caso, precisamos saber: qual a sua "
+             "idade, quantas pessoas moram na sua casa, se você recebe Bolsa Família e se já tem laudo ou prontuário do "
+             "CAPS que comprove o tratamento.")
+    assert turno._perguntas_juntas([texto], "", False) >= 3
+    assert turno._perguntas_juntas(["E na sua casa, quem trabalha ou recebe algum dinheiro por mês, e mais ou menos "
+                                    "quanto cada um recebe?"], "", False) == 1
