@@ -23,7 +23,8 @@ interface Pendente {
 
 const limparNome = (n: string) => n.replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "").trim() || n;
 
-export function ContinuarAtivacao() {
+/** estreito: na tela B-1 (sem agente no ar) o cartão fica da mesma largura do conteúdo de baixo. */
+export function ContinuarAtivacao({ estreito = false }: { estreito?: boolean }) {
   const navegar = useNavigate();
   const [pendentes, setPendentes] = useState<Pendente[]>([]);
 
@@ -67,45 +68,30 @@ export function ContinuarAtivacao() {
 
   if (!pendentes.length) return null;
   return (
-    <div className="lc-continuar-lista" aria-label="Ativações pela metade">
+    <div className={`lc-continuar-lista ${estreito ? "estreito" : ""}`} aria-label="Ativações pela metade">
       {pendentes.map((p) => {
         const emTeste = p.passo === 5;
         const nomePasso = PASSOS[p.passo - 1];
         return (
           <section key={p.id} className="lc-cativ">
-            <div className="lc-continuar-esq">
-              <span className="lc-continuar-olho"><Pause size={11} fill="currentColor" />Continue a ativação</span>
-              <div className="lc-continuar-prod">
-                <span className="lc-continuar-ico" style={{ backgroundImage: `linear-gradient(135deg, ${p.cores[0]}, ${p.cores[1]})` }}>
-                  {p.icone ?? <Bot size={18} />}
-                </span>
-                <div>
-                  <h2>{p.produto}{p.agente && p.agente !== p.produto ? <span> · {p.agente}</span> : null}</h2>
-                  <p>{emTeste
-                    ? <>O agente já foi criado em modo teste. <b>Falta testar e ligar.</b></>
-                    : <>Você parou no <b>Passo {p.passo} de 6 · {nomePasso}</b>. O que você já fez está guardado.</>}</p>
-                </div>
-              </div>
-              <ol className="lc-continuar-trilha">
-                {PASSOS.map((nome, i) => {
-                  const n = i + 1;
-                  const cls = n < p.passo ? "feito" : n === p.passo ? "agora" : "";
-                  return (
-                    <li key={nome} className={cls}>
-                      <span>{n < p.passo ? <Check size={13} strokeWidth={3} /> : n}</span>
-                      <small>{nome}</small>
-                    </li>
-                  );
-                })}
-              </ol>
+            <span className="lc-continuar-ico" style={{ backgroundImage: `linear-gradient(135deg, ${p.cores[0]}, ${p.cores[1]})` }}>
+              {p.icone ?? <Bot size={16} />}
+            </span>
+            <div className="lc-cativ-txt">
+              <span className="lc-continuar-olho"><Pause size={9} fill="currentColor" />Continue a ativação</span>
+              <h2>{p.produto}{p.agente && p.agente !== p.produto ? <span> · {p.agente}</span> : null}</h2>
+              <p>{emTeste ? <>Agente criado em modo teste. <b>Falta testar e ligar.</b></> : <>Parou no <b>Passo {p.passo} · {nomePasso}</b>. Está tudo guardado.</>}</p>
             </div>
-            <div className="lc-continuar-dir">
-              <small>Próximo passo</small>
-              <b>{emTeste ? "Testar pelo celular e ligar" : `Passo ${p.passo} · ${nomePasso}`}</b>
-              <button type="button" className="lc-continuar-btn" onClick={() => navegar(`/guia/ativar/${p.slug}`)}>
-                Continuar de onde parei <ArrowRight size={16} />
-              </button>
-            </div>
+            <ol className="lc-cativ-trilha" aria-label={`Passo ${p.passo} de 6`}>
+              {PASSOS.map((nome, i) => {
+                const n = i + 1;
+                const cls = n < p.passo ? "feito" : n === p.passo ? "agora" : "";
+                return <li key={nome} className={cls} title={nome}><span>{n < p.passo ? <Check size={10} strokeWidth={3.5} /> : n}</span></li>;
+              })}
+            </ol>
+            <button type="button" className="lc-continuar-btn" onClick={() => navegar(`/guia/ativar/${p.slug}`)}>
+              {emTeste ? "Testar e ligar" : "Continuar de onde parei"} <ArrowRight size={15} />
+            </button>
           </section>
         );
       })}

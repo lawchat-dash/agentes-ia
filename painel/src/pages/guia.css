@@ -386,3 +386,4 @@
 .guia .g-pi-fantasma dt { font-size: 12px; color: var(--ink-3); }
 .guia .g-pi-fantasma dd { margin: 4px 0 0; font-size: 18px; font-weight: 700; color: var(--ink-3); }
 @media (max-width: 900px) { .guia .g-pi-duas { grid-template-columns: 1fr; } .guia .g-pi-fantasma dl { grid-template-columns: 1fr 1fr; } }
+.guia .g-pi-ajuda-linha { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 18px; }

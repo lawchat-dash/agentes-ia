@@ -310,7 +310,7 @@ export function TelaInicio() {
   return (
     <div ref={rootRef} className="lc-inicio pb-6 max-w-[1600px] mx-auto overflow-x-clip">
       {/* Ativação guiada pela metade (rascunho do guia ou agente em modo teste): "Continuar de onde parei". */}
-      {podeGerir && <ContinuarAtivacao />}
+      {podeGerir && <ContinuarAtivacao estreito={contaPronta} />}
       {/* Herói: saudação e números de hoje (fora do onboarding) */}
       {!(emOnboarding && (passos.dados || contaPronta)) && !configurando && (
         <SaudacaoHero d={{

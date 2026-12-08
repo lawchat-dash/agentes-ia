@@ -35,6 +35,7 @@ export function ContaPronta({ nome, pronta = true }: { nome: string; pronta?: bo
       </section>
 
       <div className="g-pi-duas">
+        <div className="g-pi-col">
         <section className="g-pi-cartao">
           <div className="g-pi-cab"><Play size={16} /><div><b>Veja como ativar o agente</b><span>Um vídeo curto com a ativação do começo ao fim.</span></div></div>
           <VideoDoPasso codigo="produto" titulo="Ativar o agente" grande url={videos.dados?.videos?.produto ?? null} lawchat={Boolean(lawchat)}
@@ -44,6 +45,7 @@ export function ContaPronta({ nome, pronta = true }: { nome: string; pronta?: bo
               return { videos: lista };
             })} />
         </section>
+        </div>
         <div className="g-pi-col">
           <section className="g-pi-cartao">
             <div className="g-pi-cab"><ListChecks size={16} /><div><b>Como é a ativação</b><span>Seis passos, um por vez. O que você faz fica guardado.</span></div></div>
@@ -53,17 +55,13 @@ export function ContaPronta({ nome, pronta = true }: { nome: string; pronta?: bo
               ))}
             </ol>
           </section>
-          <section className="g-pi-cartao g-pi-ajuda">
+        </div>
+      </div>
+      <section className="g-pi-cartao g-pi-ajuda g-pi-ajuda-linha">
             <div><b>Travou em algum passo?</b><span>A equipe LawChat acompanha a sua ativação e responde em horário comercial.</span></div>
             <button type="button" className="g-btn g-borda g-peq" onClick={() => setAjuda(true)}><LifeBuoy size={14} />Falar com o suporte</button>
           </section>
-        </div>
-      </div>
 
-      <section className="g-pi-cartao g-pi-fantasma" aria-label="O seu dia vai aparecer aqui">
-        <div><b>O seu dia vai aparecer aqui</b><span>Depois que o agente estiver no ar, estes números se enchem sozinhos.</span></div>
-        <dl>{["Conversas hoje", "Leads qualificados", "Contratos no mês", "Resposta média"].map((l) => <div key={l}><dt>{l}</dt><dd>—</dd></div>)}</dl>
-      </section>
 
       {ajuda && (
         <Modal titulo="Falar com o suporte" aoFechar={() => setAjuda(false)}
