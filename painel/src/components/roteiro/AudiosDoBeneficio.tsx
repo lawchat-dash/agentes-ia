@@ -200,7 +200,8 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
   const gravadasMinhas = partes.filter((p) => p.gravacao && (p.gravacao.origem ?? "propria") === "propria").length;
 
   const marcadaAgora: AbaAudios = marcada ?? hoje?.modo ?? (temVozes ? "pronta" : "gravar");
-  const escolhendoAgora = embutido && !escolheu && !!roteiro;
+  // Caixa marcada = a escolha já guardada (ex.: voltou depois de "Usar a voz"): o Continuar de baixo segue o passo.
+  const escolhendoAgora = embutido && !escolheu && !!roteiro && !(hoje?.modo && hoje.modo === marcadaAgora);
   useEffect(() => {
     if (!aoEscolha) return;
     aoEscolha(escolhendoAgora ? { escolhendo: true, marcada: marcadaAgora, seguir: () => { setAba(marcadaAgora); setEscolheu(true); } } : null);

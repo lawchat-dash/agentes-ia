@@ -285,6 +285,17 @@ interface ProductConfiguratorProps {
 }
 
 /** Como o {{nome do agente}} aparece nos prompts do catálogo. */
+/** O que cada etapa faz, em palavras simples (visão geral do Conteúdo, na ativação guiada). */
+const O_QUE_FAZ: Record<string, string> = {
+  sdr: "Recebe o lead, entende o caso e vê se tem direito",
+  periododegraca: "Confere se o lead ainda tem a qualidade de segurado",
+  closer: "Explica o serviço e os honorários e fecha o caso",
+  contratos: "Pega os dados e gera o contrato",
+  assinatura: "Acompanha até o contrato ser assinado",
+  follow_up: "Volta a falar com quem parou de responder",
+  desqualificado: "Quem não tem direito: encerra com educação",
+};
+
 const NOMES_DO_AGENTE = ["NOME AGENTE", "NOME DO AGENTE", "Nome do Agente", "Nome do agente", "nome do agente"];
 
 export const ProductConfigurator = ({ mode = "create", editData, onUpdate, variante }: ProductConfiguratorProps) => {
@@ -382,6 +393,9 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const depoisDaPergunta = useRef<() => void>(() => {});
   type Step3Tab = "campos" | "regras" | "agente" | "faq" | "objecoes" | "dados_escritorio" | "honorarios" | "conhecimento" | "integracoes" | "audios";
   const [step3Tab, setStep3Tab] = useState<Step3Tab>("agente");
+  // Guia, passo Conteúdo: abre na VISÃO GERAL (o que falta, o caminho do atendimento, os extras); o editor só quando a
+  // pessoa quer mexer em algo (pedido do dono, 08/12: a tela de prompt de cara assustava).
+  const [visaoGeralConteudo, setVisaoGeralConteudo] = useState(true);
   const [generalRules, setGeneralRules] = useState<string>(editData?.generalRules ?? "");
   const [testOpen, setTestOpen] = useState(false);
   // Modo edição: aba "Versões" (lista, diferenças, restaurar no rascunho) ao lado do editor.
@@ -1986,6 +2000,74 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   };
 
   /** Tela REAL do passo 3 (Configure o conteúdo): a mesma no fluxo antigo e no guia (variante "guia"). */
+  /** Guia, Conteúdo: a visão geral. O que falta preencher, o caminho do atendimento (as etapas, em ordem, cada uma
+   *  dizendo o que faz) e os extras. Clicar em qualquer coisa abre o editor naquele ponto. */
+  const renderVisaoGeralConteudo = () => {
+    const abrir = (aba: Step3Tab, idx?: number) => { setVisaoGeralConteudo(false); goToSection(aba, idx); };
+    const faltam = productFields.length;
+    const preenchidos = Object.keys(fieldValues).length;
+    const vozNome = escolhida?.modo === "pronta" ? (vozesProntas?.vozes.find((v) => v.id === escolhida.id_voz)?.nome ?? "Voz pronta") : null;
+    const extras: { aba: Step3Tab; titulo: string; det: string; Icone: any }[] = [
+      { aba: "faq", titulo: "Perguntas frequentes", det: faqItems.length ? (faqItems.length === 1 ? "1 resposta pronta" : `${faqItems.length} respostas prontas`) : "Nenhuma ainda", Icone: MessageSquare },
+      { aba: "objecoes", titulo: "Objeções", det: objectionItems.length ? (objectionItems.length === 1 ? "1 objeção com resposta" : `${objectionItems.length} objeções com resposta`) : "Nenhuma ainda", Icone: Shield },
+      { aba: "dados_escritorio", titulo: "Dados do escritório", det: "Endereço, contatos e redes", Icone: Building2 },
+      { aba: "honorarios", titulo: "Honorários", det: "Como você cobra", Icone: Scale },
+    ];
+    return (
+      <div className="cv mt-6">
+        <section className={`cv-faltam ${faltam ? "" : "ok"}`}>
+          <span className="cv-faltam-ic">{faltam ? <Braces className="size-5" /> : <Check className="size-5" strokeWidth={3} />}</span>
+          <div className="cv-faltam-txt">
+            <b>{faltam ? `Falta${faltam > 1 ? "m" : ""} ${faltam} dado${faltam > 1 ? "s" : ""} do seu escritório` : "Os dados do escritório estão preenchidos"}</b>
+            <span>{faltam ? "Preencha uma vez e o valor entra em todas as etapas. Não tem algum? Dá para excluir."
+              : `${preenchidos} dado${preenchidos === 1 ? "" : "s"} já entrou em todas as etapas${preenchidos ? ", a maioria puxada do sistema" : ""}.`}</span>
+            {faltam > 0 && <div className="cv-chips">{productFields.slice(0, 6).map(({ field }) => <code key={field}>{field}</code>)}{faltam > 6 && <em>+{faltam - 6}</em>}</div>}
+          </div>
+          <button type="button" className={`cv-btn ${faltam ? "pri" : ""}`} onClick={() => abrir("campos")}>{faltam ? "Preencher agora" : "Ver os dados"}<ArrowRight className="size-4" /></button>
+        </section>
+
+        <section className="cv-cartao">
+          <div className="cv-cab"><div><b>Como o agente atende</b><span>As etapas da conversa, na ordem. Cada uma já vem pronta no padrão LawChat.</span></div>
+            {vozNome || roteiro?.total ? <span className="cv-audio"><Headphones className="size-3.5" />{vozNome ? `Áudios: voz ${vozNome}` : `Áudios: ${roteiro?.gravadas ?? 0} de ${roteiro?.total} gravados`}</span> : null}</div>
+          <ol className="cv-fluxo">
+            {pipelineAgents.map((a, i) => {
+              const meta = ROLE_META[a.role as AgentRole];
+              const Icone = meta?.Icon ?? Bot;
+              const mexeu = isAgentCustomized(a);
+              const lateral = a.role === "desqualificado" || a.role === "periododegraca";
+              return (
+                <li key={a.role} className={lateral ? "lateral" : ""}>
+                  <button type="button" onClick={() => abrir("agente", i)} style={{ ["--cat" as any]: catC1 }}>
+                    <span className="cv-n">{i + 1}</span>
+                    <span className="cv-ic"><Icone className="size-4" /></span>
+                    <b>{meta?.label ?? a.name}</b>
+                    <small>{O_QUE_FAZ[a.role] ?? "Etapa do atendimento"}</small>
+                    <em className={mexeu ? "eu" : ""}>{mexeu ? "Você personalizou" : "Pronto · padrão"}</em>
+                    <span className="cv-ver"><PencilLine className="size-3.5" />Ver e editar</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+
+        <section className="cv-cartao">
+          <div className="cv-cab"><div><b>Extras</b><span>Opcionais. O agente já usa as respostas prontas do produto.</span></div></div>
+          <div className="cv-extras">
+            {extras.map(({ aba, titulo, det, Icone }) => (
+              <button key={aba} type="button" onClick={() => abrir(aba)}>
+                <span className="cv-ic"><Icone className="size-4" /></span>
+                <span><b>{titulo}</b><small>{det}</small></span>
+                <ArrowRight className="size-4 cv-seta" />
+              </button>
+            ))}
+          </div>
+        </section>
+        <p className="cv-nota"><Sparkles className="size-3.5" />Tudo já vem pronto. Se não quiser mexer em nada, é só continuar para o contrato.</p>
+      </div>
+    );
+  };
+
   const renderConteudo = () => (
             <motion.div key="s3" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
               <div className="flex items-start justify-between gap-4">
@@ -2011,7 +2093,12 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                 <div className="grid place-items-center py-20">
                   <Loader2 className="size-8 text-primary animate-spin" />
                 </div>
-              ) : (
+              ) : guia && visaoGeralConteudo ? renderVisaoGeralConteudo() : (<>
+                {guia && (
+                  <button type="button" className="cv-voltar" onClick={() => { if (step3Tab === "agente") flushHandlerRef.current?.(); void salvarRascunho(); setVisaoGeralConteudo(true); }}>
+                    <ArrowLeft className="size-4" />Voltar à visão geral do conteúdo
+                  </button>
+                )}
                 <div className="mt-6 grid lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start" style={{ ["--cat" as any]: catC1 }}>
                   {/* NAV vertical — uma lista só, sempre clara onde você está */}
                   <nav className="lg:sticky lg:top-[5.5rem] rounded-2xl border border-[#E6EAF0] bg-white p-3 shadow-[0_1px_2px_rgba(16,24,40,.04)]">
@@ -2508,7 +2595,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
 
                   </div>
                 </div>
-              )}
+              </>)}
             </motion.div>
   );
 
