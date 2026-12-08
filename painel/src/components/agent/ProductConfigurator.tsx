@@ -687,8 +687,13 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
 
       setWaNumbers(normalized);
       // Na edição NÃO pré-seleciona: o canal só muda quando o usuário escolhe outro número.
-      const firstActive = normalized.find((n) => n.status === "ativo");
-      if (firstActive && !isEdit) setSelectedWhatsapp(firstActive.id);
+      // Guia: com UM número livre ele já vem escolhido; com mais de um, a pessoa escolhe (fica o que já tinha escolhido).
+      const livresWa = normalized.filter((n) => n.status === "ativo");
+      if (!isEdit) setSelectedWhatsapp((atual) => {
+        if (atual && livresWa.some((n) => n.id === atual)) return atual;
+        if (guia && livresWa.length !== 1) return "";
+        return livresWa[0]?.id ?? atual;
+      });
 
       if (normalized.length === 0) {
         setWaSyncError({

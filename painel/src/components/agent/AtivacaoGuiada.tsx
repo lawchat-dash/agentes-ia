@@ -149,7 +149,8 @@ export function GuiaIdentidade({ nome, aoNome, numeros, numero, aoNumero, buscan
 
       <section className="ag-cartao"><div className="ag-corpo">
         <div className="id6-l"><span className="ag-n">2</span><b>Número onde a IA vai atender</b>
-          {escolhido ? <span className="id6-tag ok"><Check size={12} />Conectado</span> : <span className="id6-tag av">Pode ser depois</span>}
+          {escolhido ? <span className="id6-tag ok"><Check size={12} />{numeros.length > 1 ? "Escolhido" : "Conectado"}</span>
+            : livres.length > 1 ? <span className="id6-tag av">Escolha um</span> : <span className="id6-tag av">Pode ser depois</span>}
         </div>
         <p className="id6-ajuda" style={{ marginTop: 6 }}>A IA passa a <b>responder sozinha</b> as mensagens que chegarem neste número. Prefira um número novo ou só para a IA.</p>
         {escolhido && numeros.length <= 1 ? (

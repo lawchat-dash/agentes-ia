@@ -489,3 +489,5 @@
 .ag-guia .ch8 { min-width: 0; }
 .ag-guia .ch8 code { min-width: 0; overflow-wrap: anywhere; }
 .ag-guia .ch8 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.ag-guia .id6-tag { white-space: nowrap; flex: none; }
+.ag-guia .id6-l { flex-wrap: wrap; }

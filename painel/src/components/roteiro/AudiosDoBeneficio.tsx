@@ -46,10 +46,11 @@ function useUmPlayerSo(ref: React.RefObject<HTMLElement | null>, ligado: boolean
   });
 }
 
+/** Áudio: o balão de áudio do WhatsApp (como o lead recebe). Vídeo: em pé, num quadro de celular, sem tomar a tela. */
 function Player({ url, tipo }: { url: string; tipo: string }) {
   return tipo === "video"
-    ? <video src={url} controls preload="metadata" playsInline />
-    : <audio src={url} controls preload="none" />;
+    ? <div className="ab-video"><video src={url} controls preload="metadata" playsInline /></div>
+    : <div className="ab-audio"><BolhaDeAudio url={url} /></div>;
 }
 
 interface PropsAudios {
@@ -318,7 +319,7 @@ function ListaDaVoz({ voz, partes, pular, aoPular }: {
         return (
           <div key={p.id}>
             {(i === 0 || partes[i - 1].secao !== p.secao) && <p className="ab-secao">{NOME_SECAO[p.secao] ?? ""}</p>}
-            <div className={`ab-item ${!audio || emTexto ? "texto" : ""}`}>
+            <div className={`ab-item ${!audio || emTexto ? "texto" : ""} ${audio?.tipo === "video" ? "ab-item-video" : ""}`}>
               <div className="ab-item-topo">
                 <span className="ab-num">{i + 1}</span>
                 <b>{p.titulo}</b>
@@ -463,7 +464,7 @@ function EscolhaDosAudios({ vozes, partes, marcada, temVozes, escritorio, aoMarc
 }
 
 /** Balão de áudio do WhatsApp com a voz de verdade: play/pausa, ondas que acendem conforme toca e o tempo. */
-function BolhaDeAudio({ url, hora }: { url: string; hora: string }) {
+function BolhaDeAudio({ url, hora }: { url: string; hora?: string }) {
   const ref = useRef<HTMLAudioElement>(null);
   const [tocando, setTocando] = useState(false);
   const [pos, setPos] = useState(0);
@@ -484,7 +485,7 @@ function BolhaDeAudio({ url, hora }: { url: string; hora: string }) {
         {tocando ? <Pause size={16} fill="#fff" /> : <Play size={16} fill="#fff" />}</button>
       <div className="ab-bolha-meio">
         <div className="ab-bolha-onda" aria-hidden>{barras.map((h, i) => <i key={i} className={i / barras.length < frac ? "on" : ""} style={{ height: `${h}%` }} />)}</div>
-        <div className="ab-bolha-rodape"><span>{fmt(tocando || pos ? pos : dur)}</span><span>{hora}</span></div>
+        <div className="ab-bolha-rodape"><span>{fmt(tocando || pos ? pos : dur)}</span>{hora && <span>{hora}</span>}</div>
       </div>
       <span className="ab-bolha-av">IA<em><Mic size={8} /></em></span>
     </div>
