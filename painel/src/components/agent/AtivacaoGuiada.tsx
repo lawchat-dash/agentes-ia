@@ -51,11 +51,8 @@ export function temaDoGuia([c1, c2]: [string, string]): CSSProperties {
   };
 }
 
-/** "a" para nome terminado em a (a Sofia), senão "o". */
-export const artigo = (nome: string, maiusculo = false) => {
-  const f = /a$/i.test(nome.trim());
-  return maiusculo ? (f ? "A" : "O") : (f ? "a" : "o");
-};
+/** Antes do nome do agente: "o agente" (Teste o agente Beatriz). Adivinhar "a"/"o" pelo nome errava (Beatriz virava "o"). */
+export const artigo = (_nome: string, maiusculo = false) => (maiusculo ? "O agente" : "o agente");
 
 const digitos = (s: string | null | undefined) => String(s ?? "").replace(/\D/g, "");
 /** Número para mostrar: (31) 98583-0725 (sem o 55). */

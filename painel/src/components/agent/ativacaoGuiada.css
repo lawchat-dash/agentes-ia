@@ -484,3 +484,8 @@
 .ag-guia .tok8 .tokrow input { flex: 1 1 180px; min-width: 0; }
 .ag-guia .tok8.so-fluxo { grid-template-columns: 1fr; max-width: 760px; margin: 0 auto; }
 .ag-guia .tok-ja { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+/* Chaves do contrato: nada passa da borda na coluna estreita (a chave quebra e o rótulo encolhe com reticências). */
+.ag-guia .chaves8 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); }
+.ag-guia .ch8 { min-width: 0; }
+.ag-guia .ch8 code { min-width: 0; overflow-wrap: anywhere; }
+.ag-guia .ch8 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }

@@ -253,6 +253,8 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         "tokens_variacao": variacao(int(totais.get("tokens") or 0), int(totais.get("tokens_antes") or 0)),
         "custo_periodo_usd": round(float(totais.get("custo_usd") or 0), 4),
         "agentes_ativos": len(ativos),
+        # Ligados de verdade (fora do modo teste): o Painel inicial só sai da tela "Ative o seu primeiro agente" com um.
+        "agentes_no_ar": len([a for a in ativos if (a.get("modo") or "producao") != "teste"]),
         "agentes_total": len(agentes),
         "ranking_agentes": [{"id": a["id"], "nome": a["nome"], "situacao": a["situacao"], "modo": a["modo"],
                              "conversas": a["conversas"], "assinados": a["assinados"],

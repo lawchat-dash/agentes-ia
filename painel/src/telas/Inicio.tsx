@@ -51,6 +51,8 @@ interface Metricas {
   tokens: number; tokens_variacao: number | null;
   custo_periodo_usd: number;
   agentes_ativos: number; agentes_total: number;
+  /** Ligados de verdade (fora do modo teste). Servidor antigo não manda: vale agentes_ativos. */
+  agentes_no_ar?: number;
   ranking_agentes: { id: string; nome: string; situacao: string; modo: string; conversas: number; assinados: number; variacao: number | null }[];
   estados: { estado: string; total: number }[];
   resposta_media_s: number | null;
@@ -143,7 +145,8 @@ export function TelaInicio() {
   const dashHoje = useCarregar<DashboardResumo>(escritorio && podeGerir ? `/relatorios/dashboard?de=${hojeBr}&ate=${hojeBr}` : null, [escritorio, hojeBr]);
   const dash30 = useCarregar<DashboardResumo>(escritorio && podeGerir ? "/relatorios/dashboard" : null, [escritorio]);
   // Guia do primeiro login (/guia): só importa para quem gere e ainda não tem agente no ar.
-  const semAgenteNoAr = metricas.dados?.agentes_ativos === 0;
+  const noAr = (d?: { agentes_no_ar?: number; agentes_ativos: number } | null) => d ? (d.agentes_no_ar ?? d.agentes_ativos) : undefined;
+  const semAgenteNoAr = noAr(metricas.dados) === 0;
   const guia = useCarregar<SituacaoGuia>(escritorio && podeGerir && semAgenteNoAr ? "/guia" : null, [escritorio, semAgenteNoAr]);
   const rootRef = useRef<HTMLDivElement>(null);
   const reduzirMovimento = useReducedMotion();
@@ -177,7 +180,8 @@ export function TelaInicio() {
   // Espera também o /inicio (de onde vêm os alertas), para eles não surgirem depois empurrando os KPIs.
   if (!v || (!temAlertas && !semEsperarAlertas)) return <Carregando erro={metricas.erro} />;
   // Sem nenhum agente no ar: quem gere vê o onboarding (primeiros passos) no lugar do painel normal.
-  const emOnboarding = podeGerir && v.agentes_ativos === 0;
+  // Agente só em modo teste ainda não conta: segue a tela "Ative o seu primeiro agente" com o cartão "Testar e ligar".
+  const emOnboarding = podeGerir && noAr(v) === 0;
   if (emOnboarding && !guia.dados && !guia.erro) return <Carregando />;
   // Guia não concluído: vai para o guia em tela cheia, uma vez por carregamento (quem saiu dele vê a faixa "Continuar o
   // guia"). A equipe LawChat olhando como LawChat não é jogada para o guia ao abrir a conta de um cliente.
