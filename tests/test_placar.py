@@ -169,3 +169,13 @@ def test_rota_de_resolver_registrada():
     rotas = {(r.path, tuple(sorted(r.methods))) for r in pl.api.routes}
     assert ("/api/admin/placar/defeitos/resolver", ("POST",)) in rotas
     assert pl.TIPO_RESOLVIDO == "defeito_resolvido"
+
+
+def test_repetir_depois_de_oi_ou_de_pergunta_do_lead_nao_e_defeito():
+    from app.gestao.rotas_placar import defeitos_da_conversa
+    p = "Em que mês e ano aconteceu o acidente? Pode ser aproximado."
+    msgs = [{"autor": "ia", "texto": p}, {"autor": "lead", "texto": "Oi"}, {"autor": "ia", "texto": p},
+            {"autor": "lead", "texto": "Onde fica o escritório de vocês?"}, {"autor": "ia", "texto": p}]
+    assert "pergunta_repetida" not in defeitos_da_conversa(msgs)
+    msgs += [{"autor": "lead", "texto": "foi em 2018"}, {"autor": "ia", "texto": p}]
+    assert "pergunta_repetida" in defeitos_da_conversa(msgs)

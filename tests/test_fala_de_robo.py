@@ -27,3 +27,9 @@ def test_balao_so_de_eco_sai_quando_ha_outro_texto():
     assert _limpo("Certo, você recebeu auxílio-doença na época do acidente.", "E por quanto tempo?") == \
         ["E por quanto tempo?"]
     assert _limpo("Certo, você era promotor na época.")[0].startswith("Você era promotor")
+
+
+def test_abertura_com_nome():
+    assert _limpo("Certo, Damião, já entendi que você tem uma sequela. E hoje?") == ["E hoje?"]
+    assert _limpo("Entendi, Antonio. Seguimos sem o RG, então.") == ["Seguimos sem o RG, então."]
+    assert _limpo("Certo, Maria.") == ["Certo, Maria."]

@@ -98,6 +98,14 @@ def _mesma_pergunta(a: str, b: str) -> bool:
     return m.real_quick_ratio() >= 0.9 and m.quick_ratio() >= 0.9 and m.ratio() >= 0.9
 
 
+_SAUDACAO = re.compile(r"^(?:oi+|ola|bom dia|boa tarde|boa noite|tudo bem|opa|e ai|ok|oie)(?: [a-z]+)?$")
+
+
+def _respondeu(texto: str) -> bool:
+    normal = _normalizar(texto)
+    return bool(normal) and "?" not in texto and not _SAUDACAO.match(normal.replace("?", "").strip())
+
+
 def ocorrencias_de_defeitos(msgs: list[dict[str, Any]]) -> list[tuple[str, Any, str]]:
     """Cada defeito da conversa com o horário da mensagem: [(codigo, enviada_em, trecho)]. Uma passada só.
 
@@ -110,7 +118,10 @@ def ocorrencias_de_defeitos(msgs: list[dict[str, Any]]) -> list[tuple[str, Any, 
     seguidas = 0
     for m in msgs:
         if m.get("autor") == "lead":
-            lead_falou_depois = True
+            # 09/12 (Coelho): repetir a pergunta depois de um "Oi" ou de responder a uma pergunta do lead ("Onde fica o
+            # escritório?") não é defeito: o lead ainda não respondeu. Só conta quando ele disse outra coisa.
+            if _respondeu(m.get("texto") or ""):
+                lead_falou_depois = True
             seguidas = 0
             continue
         if m.get("autor") != "ia":

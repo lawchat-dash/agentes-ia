@@ -2039,7 +2039,8 @@ def _sem_entendi_que_repete(mensagens: list[dict[str, Any]], fatos: dict[str, An
 # obrigado por compartilhar tudo até aqui. Agora...", "Entendi a situação difícil... Agora me fala...". A 1ª frase que só
 # abre com Entendi/Anotado/Anotei/"Certo,"/"Obrigado por compartilhar" sai quando o balão segue com mais texto; o balão
 # que é só essa frase (sem pergunta) sai quando há outro texto na resposta.
-_ENTENDI_VIRGULA = re.compile(r"^\s*(?:Entendi|Anotado|Anotei|Certo),\s+(?=[a-zà-ÿ])")
+_ENTENDI_VIRGULA = re.compile(r"^\s*(?:Entendi|Anotado|Anotei|Certo),\s+(?:[A-ZÀ-Ý][a-zà-ÿ]+(?:,\s+|\.\s+)(?=\S)|"
+                              r"(?=[a-zà-ÿ]))")
 _ABRE_COMO_ROBO = r"^\s*(?:Entendi\b(?!,)|Anotado\b(?!,)|Anotei\b(?!,)|Certo,|Obrigad[ao] por (?:compartilhar|me contar))"
 _ENTENDI_QUE = re.compile(_ABRE_COMO_ROBO + r"[^.!?\n]{0,220}[.!]+\s+(?=\S)")
 _SO_ABERTURA_DE_ROBO = re.compile(_ABRE_COMO_ROBO + r"[^?\n]{0,240}$")
