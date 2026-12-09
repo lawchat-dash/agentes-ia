@@ -22,6 +22,7 @@ e o número de suporte da LawChat). Os defeitos são achados por regra
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import unicodedata
@@ -45,7 +46,7 @@ UUID = re.compile(r"[0-9a-fA-F-]{36}")
 PERIODOS = {"hoje": "Hoje", "ontem": "Ontem", "3d": "3 dias", "7d": "7 dias", "30d": "30 dias", "total": "Total"}
 SEMANAS = 8
 MAX_DIAS_DEFEITOS = 90          # as mensagens lidas para achar defeitos vão no máximo até 90 dias atrás
-_CACHE = CacheCurto(120.0, maximo=60)
+_CACHE = CacheCurto(300.0, maximo=60)
 
 # ------------------------------------------------------------------ defeitos (regra sobre o texto da IA)
 DEFEITOS = {
@@ -89,15 +90,21 @@ def _pergunta(texto: str) -> str | None:
 def _mesma_pergunta(a: str, b: str) -> bool:
     """Mesma pergunta com outras palavras em volta ("Me conta: você trabalha...?" contra "Você trabalha...?")."""
     curta, longa = sorted((a, b), key=len)
-    return curta in longa or SequenceMatcher(None, a, b).ratio() >= 0.9
+    if curta in longa:
+        return True
+    if len(curta) < 0.8 * len(longa):              # tamanhos muito diferentes nunca chegam a 0,9
+        return False
+    m = SequenceMatcher(None, a, b)
+    return m.real_quick_ratio() >= 0.9 and m.quick_ratio() >= 0.9 and m.ratio() >= 0.9
 
 
-def defeitos_da_conversa(msgs: list[dict[str, Any]]) -> dict[str, str]:
-    """Defeitos de uma conversa a partir das mensagens em ordem ({autor, texto, situacao_envio}).
+def ocorrencias_de_defeitos(msgs: list[dict[str, Any]]) -> list[tuple[str, Any, str]]:
+    """Cada defeito da conversa com o horário da mensagem: [(codigo, enviada_em, trecho)]. Uma passada só.
 
-    Devolve {codigo: trecho de exemplo}. Só olha o que a IA mandou; o erro de turno entra por fora.
+    msgs em ordem ({autor, texto, situacao_envio, enviada_em}). Só olha o que a IA mandou; o erro de turno entra por
+    fora. A mesma regra vale para qualquer janela: o placar separa por horário depois (período, anterior, semanas).
     """
-    achados: dict[str, str] = {}
+    achados: list[tuple[str, Any, str]] = []
     perguntas: list[str] = []
     lead_falou_depois = False
     seguidas = 0
@@ -110,21 +117,30 @@ def defeitos_da_conversa(msgs: list[dict[str, Any]]) -> dict[str, str]:
             seguidas = 0
             continue
         texto = m.get("texto") or ""
+        em = m.get("enviada_em")
         seguidas += 1
-        if seguidas >= BALOES_SEGUIDOS:
-            achados.setdefault("baloes_demais", texto[:160])
+        if seguidas == BALOES_SEGUIDOS:
+            achados.append(("baloes_demais", em, texto[:160]))
         if m.get("situacao_envio") == "falhou":
-            achados.setdefault("envio_falhou", texto[:160] or "(mídia)")
+            achados.append(("envio_falhou", em, texto[:160] or "(mídia)"))
         if _ROBO.match(texto):
-            achados.setdefault("fala_de_robo", texto[:160])
+            achados.append(("fala_de_robo", em, texto[:160]))
         if _ACENTO.search(texto):
-            achados.setdefault("acento_quebrado", texto[:160])
+            achados.append(("acento_quebrado", em, texto[:160]))
         p = _pergunta(texto)
         if p:
-            if lead_falou_depois and any(_mesma_pergunta(p, q) for q in perguntas):
-                achados.setdefault("pergunta_repetida", texto[:160])
+            if lead_falou_depois and any(_mesma_pergunta(p, q) for q in perguntas[-40:]):
+                achados.append(("pergunta_repetida", em, texto[:160]))
             perguntas.append(p)
             lead_falou_depois = False
+    return achados
+
+
+def defeitos_da_conversa(msgs: list[dict[str, Any]]) -> dict[str, str]:
+    """{codigo: trecho do 1º exemplo} da conversa inteira (atalho de ocorrencias_de_defeitos)."""
+    achados: dict[str, str] = {}
+    for codigo, _em, trecho in ocorrencias_de_defeitos(msgs):
+        achados.setdefault(codigo, trecho)
     return achados
 
 
@@ -185,22 +201,50 @@ def _var(atual: float | None, anterior: float | None) -> float | None:
     return round((atual - anterior) / anterior * 100)
 
 
+# ------------------------------------------------------------------ produto
+def produto_sql(l: str = "l") -> str:
+    """Nome do produto do lead (alias `l`): o do catálogo que o agente ativou; senão o código do produto do agente."""
+    return f"""(select coalesce(bp.nome,
+                                (select bs.nome from agentesia_biblioteca_produtos bs
+                                  where bs.slug in (a_p.config->'catalogo'->>'slug', replace(a_p.produto, '_', '-')) limit 1),
+                                nullif(initcap(replace(a_p.produto, '_', ' ')), ''), 'Sem produto')
+                  from agentesia_agentes a_p
+                  left join agentesia_biblioteca_produtos bp on bp.id::text = a_p.config->'catalogo'->>'id_produto_biblioteca'
+                 where a_p.id = {l}.id_agente)"""
+
+
+def _filtro_produto(produto: str | None):
+    """Devolve fp(alias) -> condição SQL extra (" and ...") que prende ao produto escolhido; vazio sem filtro."""
+    if not produto:
+        return lambda _alias: ""
+    literal = "'" + produto.replace("'", "''") + "'"
+    return lambda alias: f" and {produto_sql(alias)} = {literal}"
+
+
+def _chamada_do_produto(fp) -> str:
+    sem = fp("l_p")
+    return (f" and exists (select 1 from agentesia_turnos t_p join agentesia_leads l_p on l_p.id = t_p.id_lead "
+            f"where t_p.id = id_turno{sem})") if sem else ""
+
+
 # ------------------------------------------------------------------ rota
 @api.get("")
-async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = None,
+async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = None, produto: str | None = None,
                  ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     if periodo not in PERIODOS:
         raise HTTPException(400, "Período inválido.")
     if escritorio and not UUID.fullmatch(escritorio):
         raise HTTPException(400, "Escritório inválido.")
+    produto = (produto or "").strip()[:200] or None
     pool = _repo(pedido).pool
-    return await _CACHE.obter((id(pedido.app), periodo, escritorio),
-                              lambda: calcular_placar(pool, periodo, escritorio))
+    return await _CACHE.obter((id(pedido.app), periodo, escritorio, produto),
+                              lambda: calcular_placar(pool, periodo, escritorio, produto=produto))
 
 
 async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
-                          agora: datetime | None = None) -> dict[str, Any]:
+                          agora: datetime | None = None, produto: str | None = None) -> dict[str, Any]:
     agora = agora or datetime.now(_BRASILIA)
+    fp = _filtro_produto(produto)
     inicio, fim = _limites(periodo, agora)
     dur = fim - inicio
     ant_inicio, ant_fim = (inicio - dur, inicio) if periodo != "total" else (inicio, inicio)
@@ -213,18 +257,20 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         if escritorio:
             args.append(escritorio)
             onde += " and l.id_escritorio = $3::uuid"
-        sql = _lead_sql(onde, ", l.id_escritorio as esc") + " select " + ",\n".join([
+        onde += fp("l")
+        sql = _lead_sql(onde, f", l.id_escritorio as esc, {produto_sql('l')} as produto") + " select " + ",\n".join([
             _um(_TOTAIS) + " as totais",
             _lista("""select esc::text as id, count(*)::int as leads, count(*) filter (where assinado)::int as assinados,
                              count(*) filter (where desq)::int as desq from n group by 1""") + " as por_esc",
             _lista("""select count(*) filter (where k_gerado)::int as gerados from n""") + " as gerados",
+            _lista("""select produto as nome, count(*)::int as leads, count(*) filter (where assinado)::int as assinados,
+                             count(*) filter (where desq)::int as desq, count(distinct esc)::int as escritorios
+                        from n group by 1""") + " as por_produto",
         ])
         linha = dict(await pool.fetchrow(sql, *args))
         t = _j(linha["totais"], {})
-        return {"t": t, "por_esc": _j(linha["por_esc"], []), "gerados": (_j(linha["gerados"], [{}]) or [{}])[0].get("gerados", 0)}
+        return {"t": t, "por_esc": _j(linha["por_esc"], []), "por_produto": _j(linha["por_produto"], []), "gerados": (_j(linha["gerados"], [{}]) or [{}])[0].get("gerados", 0)}
 
-    atual = await totais(inicio, fim)
-    antes = await totais(ant_inicio, ant_fim) if periodo != "total" else None
 
     # ---- custo da IA
     async def custo(de: datetime, ate: datetime) -> dict[str, float]:
@@ -236,36 +282,54 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         linhas = await pool.fetch(f"""select id_escritorio::text as id, coalesce(sum(custo_usd), 0)::float8 as usd,
                                              coalesce(sum(tokens_entrada + tokens_saida), 0)::bigint as tokens
                                         from agentesia_chamadas_ia where criado_em >= $1 and criado_em < $2{filtro}
-                                         and {chamada_que_conta()}
+                                         and {chamada_que_conta()}{_chamada_do_produto(fp)}
                                        group by 1""", *args)
         return {r["id"]: float(r["usd"]) for r in linhas} | {"_tokens": float(sum(r["tokens"] for r in linhas))}
 
-    custo_atual = await custo(inicio, fim)
-    custo_antes = await custo(ant_inicio, ant_fim) if antes else {}
-    cotacao = await _cotacao(pool)
 
     # ---- conversas e defeitos (mensagens da IA e do lead, por lead)
-    ler_desde = max(min(inicio, ant_inicio if antes else inicio, sem_inicio), agora - timedelta(days=MAX_DIAS_DEFEITOS))
+    tem_antes = periodo != "total"
+    ler_desde = max(min(inicio, ant_inicio if tem_antes else inicio, sem_inicio), agora - timedelta(days=MAX_DIAS_DEFEITOS))
     args = [ler_desde]
     filtro = ""
     if escritorio:
         args.append(escritorio)
         filtro = " and m.id_escritorio = $2::uuid"
-    msgs = await pool.fetch(f"""select m.id_lead::text as lead, m.id_escritorio::text as esc, m.autor,
-                                       left(coalesce(m.texto, ''), 400) as texto, m.situacao_envio, m.enviada_em
+    q_msgs = pool.fetch(f"""select m.id_lead::text as lead, m.id_escritorio::text as esc, m.autor,
+                                       {produto_sql('l')} as produto,
+                                       case when m.autor = 'ia' then left(coalesce(m.texto, ''), 400) end as texto,
+                                       m.situacao_envio, m.enviada_em
                                   from agentesia_mensagens m
                                   join agentesia_leads l on l.id = m.id_lead
                                  where m.enviada_em >= $1 and m.autor in ('lead', 'ia', 'humano'){filtro}
-                                   and not {lead_de_teste('l')}
+                                   and not {lead_de_teste('l')}{fp('l')}
                                  order by m.id_lead, m.enviada_em""", *args)
-    erros = await pool.fetch(f"""select t.id_lead::text as lead, t.iniciado_em as em from agentesia_turnos t
+    q_erros = pool.fetch(f"""select t.id_lead::text as lead, t.iniciado_em as em from agentesia_turnos t
                                   where t.iniciado_em >= $1 and t.situacao = 'erro' and t.modo = 'producao'
-                                  {filtro.replace('m.', 't.')}""", *args)
-    travas = await pool.fetch(f"""select e.tipo, e.id_escritorio::text as esc, e.criado_em as em from agentesia_eventos e
-                                   where e.criado_em >= $1 and e.tipo = any($%d::text[]){filtro.replace('m.', 'e.')}"""
+                                  {filtro.replace('m.', 't.')}
+                                  {"and exists (select 1 from agentesia_leads l_e where l_e.id = t.id_lead" + fp('l_e') + ")" if produto else ""}""", *args)
+    q_travas = pool.fetch(f"""select e.tipo, e.id_escritorio::text as esc, e.criado_em as em from agentesia_eventos e
+                                   where e.criado_em >= $1 and e.tipo = any($%d::text[]){filtro.replace('m.', 'e.')}
+                                   {"and exists (select 1 from agentesia_leads l_e where l_e.id = e.id_lead" + fp('l_e') + ")" if produto else ""}"""
                               % (len(args) + 1), *args, sorted(TRAVAS))
 
-    # agrupa por (lead, janela): janela = semana (para a série) e período atual/anterior
+    async def nada(valor: Any = None) -> Any:
+        return valor
+
+    q_esc = pool.fetch("""select e.id::text as id, e.nome,
+                                 exists (select 1 from agentesia_agentes a where a.id_escritorio = e.id) as tem_agente
+                            from agentesia_escritorios e order by lower(e.nome)""")
+    (atual, antes, custo_atual, custo_antes, cotacao, msgs, erros, travas, resolvidos, todos_esc, sem_dados,
+     ad_linhas, ag_linhas) = await asyncio.gather(
+        totais(inicio, fim), totais(ant_inicio, ant_fim) if tem_antes else nada(),
+        custo(inicio, fim), custo(ant_inicio, ant_fim) if tem_antes else nada({}), _cotacao(pool),
+        q_msgs, q_erros, q_travas, defeitos_resolvidos(pool), q_esc,
+        _semanas_dados(pool, escritorio, sem_inicio, fp), _antes_depois(pool, escritorio, agora, {}),
+        _agentes_por_produto(pool, escritorio))
+    nomes = {r["id"]: r["nome"] for r in todos_esc}
+
+    # agrupa por lead (uma passada do detector por conversa) e separa por janela pelo horário:
+    # janela = semana (para a série) e período atual/anterior
     def janela_de(em: datetime) -> list[str]:
         nomes = []
         if inicio <= em < fim:
@@ -276,32 +340,47 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
             nomes.append("s" + _segunda(em).date().isoformat())
         return nomes
 
-    por_janela: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    por_lead: dict[str, list[dict[str, Any]]] = {}
     esc_do_lead: dict[str, str] = {}
+    produto_do_lead: dict[str, str] = {}
     for m in msgs:
         esc_do_lead[m["lead"]] = m["esc"]
-        for j in janela_de(m["enviada_em"]):
-            por_janela.setdefault((m["lead"], j), []).append(dict(m))
-    erro_janela: set[tuple[str, str]] = {(e["lead"], j) for e in erros for j in janela_de(e["em"])}
-    resolvidos = await defeitos_resolvidos(pool)
+        produto_do_lead[m["lead"]] = m["produto"] or "Sem produto"
+        por_lead.setdefault(m["lead"], []).append(m)
+    erros_do_lead: dict[str, list[Any]] = {}
+    for e in erros:
+        erros_do_lead.setdefault(e["lead"], []).append(e["em"])
+    por_janela: dict[tuple[str, str], dict[str, str]] = {}      # (lead, janela) -> {codigo: trecho}
+    for lead, lista in por_lead.items():
+        janelas = {j for m in lista if m["autor"] == "ia" for j in janela_de(m["enviada_em"])}
+        if not janelas:
+            continue
+        for j in janelas:
+            por_janela[(lead, j)] = {}
+        for codigo, em, trecho in ocorrencias_de_defeitos(lista):
+            for j in janela_de(em):
+                if j in janelas:
+                    por_janela[(lead, j)].setdefault(codigo, trecho)
+        for em in erros_do_lead.get(lead, []):
+            for j in janela_de(em):
+                if j in janelas:
+                    por_janela[(lead, j)].setdefault("erro_no_turno", "")
 
     # janela -> {conversas, com_defeito (todos, para o % sem defeito), com_defeito_aberto, por_tipo (em aberto),
     #            resolvidos (por tipo), exemplos (em aberto), por_esc}
     resumo: dict[str, dict[str, Any]] = {}
-    for (lead, j), lista in por_janela.items():
-        if not any(x["autor"] == "ia" for x in lista):
-            continue
-        achados = defeitos_da_conversa(lista)
-        if (lead, j) in erro_janela:
-            achados.setdefault("erro_no_turno", "")
+    for (lead, j), achados in por_janela.items():
         r = resumo.setdefault(j, {"conversas": 0, "com_defeito": 0, "com_defeito_aberto": 0, "por_tipo": {},
-                                  "resolvidos": {}, "exemplos": {}, "por_esc": {}})
+                                  "resolvidos": {}, "exemplos": {}, "por_esc": {}, "por_produto": {}})
         r["conversas"] += 1
         pe = r["por_esc"].setdefault(esc_do_lead[lead], [0, 0])
         pe[0] += 1
+        pp = r["por_produto"].setdefault(produto_do_lead.get(lead, "Sem produto"), [0, 0])
+        pp[0] += 1
         if achados:
             r["com_defeito"] += 1
             pe[1] += 1
+            pp[1] += 1
         abertos = {c: t for c, t in achados.items() if (lead, c) not in resolvidos}
         if abertos:
             r["com_defeito_aberto"] += 1
@@ -318,11 +397,6 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         r = resumo.get(j)
         return _pct(r["conversas"] - r["com_defeito"], r["conversas"]) if r and r["conversas"] else None
 
-    # ---- nomes dos escritórios
-    todos_esc = await pool.fetch("""select e.id::text as id, e.nome,
-                                         exists (select 1 from agentesia_agentes a where a.id_escritorio = e.id) as tem_agente
-                                    from agentesia_escritorios e order by lower(e.nome)""")
-    nomes = {r["id"]: r["nome"] for r in todos_esc}
 
     # ---- KPIs
     def kpis(tot: dict[str, Any], gerados: int, cus: dict[str, float], janela: str) -> dict[str, Any]:
@@ -371,7 +445,7 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                            for k, v in contagem.items()), key=lambda x: -x["vezes"])
 
     # ---- semanas
-    semanas = await _semanas(pool, escritorio, sem_inicio, agora, resumo, cotacao)
+    semanas = _semanas(sem_dados, sem_inicio, resumo, cotacao)
 
     # ---- por escritório
     custo_esc = {k: v for k, v in custo_atual.items() if not k.startswith("_")}
@@ -391,10 +465,28 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                             "custo_por_lead_brl": round(usd * cotacao / v["leads"], 2) if v["leads"] else None})
     escritorios.sort(key=lambda e: (-e["assinados"], -e["leads"], -e["conversas"]))
 
-    antes_depois = await _antes_depois(pool, escritorio, agora, nomes)
+    antes_depois = [{**a, "nome": nomes.get(a["id"], "?")} for a in ad_linhas]
+
+    # ---- por produto: agentes ligados (em produção), escritórios, leads, contratos e qualidade
+    agentes_prod = {r["nome"]: r for r in ag_linhas}
+    por_prod_conv = (resumo.get("atual") or {}).get("por_produto", {})
+    linhas_prod = {r["nome"]: r for r in atual["por_produto"]}
+    produtos = []
+    for nome_p in set(linhas_prod) | set(por_prod_conv) | {k for k, v in agentes_prod.items() if v["no_ar"] or v["em_teste"]}:
+        lp = linhas_prod.get(nome_p) or {}
+        ag = agentes_prod.get(nome_p) or {}
+        conv, comdef = por_prod_conv.get(nome_p, [0, 0])
+        leads_p, assin_p = int(lp.get("leads") or 0), int(lp.get("assinados") or 0)
+        produtos.append({"nome": nome_p, "agentes_no_ar": int(ag.get("no_ar") or 0), "agentes_em_teste": int(ag.get("em_teste") or 0),
+                         "escritorios": int(ag.get("escritorios_ativos") or 0), "leads": leads_p, "assinados": assin_p,
+                         "desqualificados": int(lp.get("desq") or 0), "conversao": _pct(assin_p, leads_p),
+                         "conversas": conv, "sem_defeito_pct": _pct(conv - comdef, conv) if conv else None})
+    produtos.sort(key=lambda x: (-x["assinados"], -x["leads"], -x["agentes_no_ar"], x["nome"]))
+    opcoes_produtos = sorted({p["nome"] for p in produtos} | ({produto} if produto else set()))
 
     return {
         "opcoes_escritorios": [{"id": r["id"], "nome": r["nome"], "tem_agente": r["tem_agente"]} for r in todos_esc],
+        "produtos": produtos, "opcoes_produtos": opcoes_produtos, "produto": produto,
         "periodo": {"codigo": periodo, "rotulo": PERIODOS[periodo], "de": inicio.isoformat(), "ate": fim.isoformat()},
         "cotacao": cotacao,
         "kpis": k_atual, "anterior": k_antes, "variacoes": variacoes,
@@ -425,30 +517,47 @@ async def _cotacao(pool: Any) -> float:
         return COTACAO_PADRAO
 
 
-async def _semanas(pool: Any, escritorio: str | None, sem_inicio: datetime, agora: datetime,
-                   resumo: dict[str, dict[str, Any]], cotacao: float) -> list[dict[str, Any]]:
+async def _agentes_por_produto(pool: Any, escritorio: str | None) -> list[Any]:
+    args: list[Any] = []
+    f_ag = ""
+    if escritorio:
+        args.append(escritorio)
+        f_ag = " and a.id_escritorio = $1::uuid"
+    return await pool.fetch(f"""
+        select {produto_sql('a')} as nome,
+               count(*) filter (where a.situacao = 'ativo' and a.modo = 'producao')::int as no_ar,
+               count(*) filter (where a.situacao = 'ativo' and a.modo = 'teste')::int as em_teste,
+               count(distinct a.id_escritorio) filter (where a.situacao = 'ativo')::int as escritorios_ativos
+          from agentesia_agentes a where true{f_ag} group by 1""".replace("a_p.id = a.id_agente", "a_p.id = a.id"), *args)
+
+
+async def _semanas_dados(pool: Any, escritorio: str | None, sem_inicio: datetime, fp=lambda _a: "") -> tuple[Any, Any, Any]:
     args: list[Any] = [sem_inicio]
     f_l = f_c = ""
     if escritorio:
         args.append(escritorio)
         f_l, f_c = " and l.id_escritorio = $2::uuid", " and id_escritorio = $2::uuid"
-    onde = "l.criado_em >= $1" + f_l
+    onde = "l.criado_em >= $1" + f_l + fp("l")
     sql = _lead_sql(onde) + f""" select to_char(date_trunc('week', criado_em at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD') as s,
                                  count(*)::int as leads, count(*) filter (where assinado)::int as assinados_safra
                                  from n group by 1"""
-    leads = {r["s"]: r for r in await pool.fetch(sql, *args)}
-    assin = {r["s"]: r["n"] for r in await pool.fetch(
-        f"""select to_char(date_trunc('week', coalesce(k.assinado_em, k.concluido_em, k.atualizado_em) at time zone
+    q_assin = f"""select to_char(date_trunc('week', coalesce(k.assinado_em, k.concluido_em, k.atualizado_em) at time zone
                    'America/Sao_Paulo'), 'YYYY-MM-DD') as s, count(distinct k.id_lead)::int as n
               from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
              where k.situacao = 'assinado' and coalesce(k.assinado_em, k.concluido_em, k.atualizado_em) >= $1{f_l}
-               and not {lead_de_teste('l')}
-             group by 1""", *args)}
-    custo = {r["s"]: float(r["usd"]) for r in await pool.fetch(
-        f"""select to_char(date_trunc('week', criado_em at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD') as s,
+               and not {lead_de_teste('l')}{fp('l')}
+             group by 1"""
+    q_custo = f"""select to_char(date_trunc('week', criado_em at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD') as s,
                    sum(custo_usd)::float8 as usd from agentesia_chamadas_ia where criado_em >= $1{f_c}
-                   and {chamada_que_conta()} group by 1""",
-        *args)}
+                   and {chamada_que_conta()}{_chamada_do_produto(fp)} group by 1"""
+    l_leads, l_assin, l_custo = await asyncio.gather(pool.fetch(sql, *args), pool.fetch(q_assin, *args),
+                                                     pool.fetch(q_custo, *args))
+    return ({r["s"]: r for r in l_leads}, {r["s"]: r["n"] for r in l_assin}, {r["s"]: float(r["usd"]) for r in l_custo})
+
+
+def _semanas(dados: tuple[Any, Any, Any], sem_inicio: datetime, resumo: dict[str, dict[str, Any]],
+             cotacao: float) -> list[dict[str, Any]]:
+    leads, assin, custo = dados
     saida = []
     for i in range(SEMANAS):
         seg = sem_inicio + timedelta(weeks=i)

@@ -230,3 +230,26 @@
 .pl-rank-resto b { text-align: right; }
 .pl-rank-resto .pl-top-barra { display: block; }
 .pl-degrau.vazio { opacity: .35; }
+
+/* por produto */
+.pl-prod-sel { height: 42px; min-width: 220px; padding: 0 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
+  font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; }
+.pl-prod-sel.on { border-color: #0f766e; background: #f0faf7; color: #0f5f5c; font-weight: 600; }
+.pl-prods { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
+.pl-prod { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
+  font: inherit; text-align: left; color: var(--ink); cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.pl-prod:hover { border-color: #0f766e; box-shadow: 0 0 0 3px rgba(15, 118, 110, .08); }
+.pl-prod.on { border-color: #0f766e; background: #f4faf6; box-shadow: 0 0 0 3px rgba(15, 118, 110, .12); }
+.pl-prod-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.pl-prod-topo b { font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+.pl-prod-ar { flex: none; padding: 2px 8px; border-radius: 999px; background: #e7f6ee; color: #12803f; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.pl-prod-ar.off { background: var(--surface-2); color: var(--ink-3); }
+.pl-prod-sub { font-size: 12px; color: var(--ink-3); }
+.pl-prod-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 4px; }
+.pl-prod-nums span { display: flex; flex-direction: column; }
+.pl-prod-nums small { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+.pl-prod-nums b { font-size: 16px; font-weight: 600; }
+.pl-prod-nums b.verde { color: #12803f; }
+
+/* defeitos no fim da página, na largura toda */
+.pl-linha-def { display: block; }

@@ -122,6 +122,19 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
     await pool.execute("update agentesia_turnos set modo = 'producao' where id = $1::uuid", a["t1"])
     assert (await pl.calcular_placar(pool, "hoje", a["escritorio"]))["kpis"]["leads"] == 1
 
+    # por produto: o agente sem catálogo cai no código do produto; o filtro prende a tela inteira ao produto
+    await pool.execute("update agentesia_agentes set produto = 'auxilio_acidente', situacao = 'ativo' where id = $1::uuid", a["agente"])
+    pr = await pl.calcular_placar(pool, "hoje", a["escritorio"])
+    nome_prod = await pool.fetchval(f"select {pl.produto_sql('l')} from agentesia_leads l where l.id = $1::uuid", a["lead"])
+    assert nome_prod and nome_prod != "Sem produto"
+    linha = next(x for x in pr["produtos"] if x["nome"] == nome_prod)
+    assert linha["leads"] == 1 and linha["conversas"] == 1 and linha["agentes_no_ar"] == 1 and linha["escritorios"] == 1
+    assert nome_prod in pr["opcoes_produtos"]
+    so = await pl.calcular_placar(pool, "hoje", a["escritorio"], produto=nome_prod)
+    assert so["kpis"]["leads"] == 1 and so["kpis"]["conversas"] == 1 and so["kpis"]["custo_usd"] > 0
+    outro = await pl.calcular_placar(pool, "hoje", a["escritorio"], produto="BPC O'Teste")
+    assert outro["kpis"]["leads"] == 0 and outro["kpis"]["conversas"] == 0 and outro["kpis"]["custo_usd"] == 0
+
     assert (await cliente.get("/api/admin/placar?periodo=30d")).status_code == 200
     assert (await cliente.get("/api/admin/placar?periodo=xx")).status_code == 400
     await cliente.post("/api/sair")

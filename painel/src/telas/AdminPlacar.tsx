@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, Building2, Check, CheckCheck, ChevronDown, Info, Search, X, CircleDollarSign, ClipboardList, FileCheck2,
+  Package, AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, Building2, Check, CheckCheck, ChevronDown, Info, Search, X, CircleDollarSign, ClipboardList, FileCheck2,
   Gauge, RefreshCw, ShieldCheck, Sparkles, Target, Trophy, TrendingUp, Zap,
 } from "lucide-react";
 import { api } from "../api";
@@ -30,6 +30,17 @@ interface Semana {
 interface Escritorio {
   id: string; nome: string; leads: number; assinados: number; desqualificados: number; conversao: number | null;
   conversas: number; sem_defeito_pct: number | null; custo_brl: number; custo_por_lead_brl: number | null;
+  nota?: number;
+}
+
+/** Nota geral 0-100 de cada escritório: contratos (40) + conversão (30) + conversas sem erro da IA (30), contra o
+ *  melhor do período. Com "Total" vira a nota de todo o tempo. */
+function comNota(escritorios: Escritorio[]): Escritorio[] {
+  const ativos = escritorios.filter((e) => e.leads > 0 || e.conversas > 0);
+  const maxAssin = Math.max(1, ...ativos.map((e) => e.assinados));
+  const maxConv = Math.max(1, ...ativos.map((e) => e.conversao ?? 0));
+  return escritorios.map((e) => ({ ...e, nota: e.leads > 0 || e.conversas > 0
+    ? Math.round(40 * (e.assinados / maxAssin) + 30 * ((e.conversao ?? 0) / maxConv) + 30 * ((e.sem_defeito_pct ?? 50) / 100)) : 0 }));
 }
 interface AntesDepois {
   id: string; nome: string; virada: string; dias_com_ia: number; antes_leads: number; antes_assinados: number;
@@ -41,8 +52,45 @@ interface Placar {
   funil: Etapa[]; defeitos: Defeito[]; travas: { tipo: string; nome: string; vezes: number }[]; travas_total: number;
   semanas: Semana[]; escritorios: Escritorio[]; antes_depois: AntesDepois[]; vitorias: { tipo: string; texto: string }[];
   aviso_defeitos: string | null; opcoes_escritorios?: OpcaoEscritorio[];
+  produtos?: ProdutoLinha[]; opcoes_produtos?: string[]; produto?: string | null;
 }
 interface OpcaoEscritorio { id: string; nome: string; tem_agente: boolean }
+interface ProdutoLinha {
+  nome: string; agentes_no_ar: number; agentes_em_teste: number; escritorios: number; leads: number; assinados: number;
+  desqualificados: number; conversao: number | null; conversas: number; sem_defeito_pct: number | null;
+}
+
+/** Por produto: o que cada produto está fechando. Clique num cartão para ver a tela toda só daquele produto. */
+function Produtos({ produtos, ativo, aoEscolher }: { produtos: ProdutoLinha[]; ativo: string; aoEscolher: (nome: string) => void }) {
+  if (!produtos.length) return null;
+  const max = Math.max(1, ...produtos.map((p) => p.leads));
+  return (
+    <section className="pl-card">
+      <div className="pl-card-topo">
+        <h3><Package size={17} style={{ color: "#0f766e" }} /> Produtos</h3>
+        <span className="pl-sub" style={{ margin: 0 }}>{ativo ? "Clique de novo para ver todos os produtos." : "Clique num produto para ver o placar só dele."}</span>
+      </div>
+      <div className="pl-prods">
+        {produtos.map((p) => (
+          <button key={p.nome} type="button" className={`pl-prod${ativo === p.nome ? " on" : ""}`} onClick={() => aoEscolher(ativo === p.nome ? "" : p.nome)}>
+            <div className="pl-prod-topo">
+              <b>{p.nome}</b>
+              <span className={`pl-prod-ar${p.agentes_no_ar ? "" : " off"}`}>{p.agentes_no_ar ? `${p.agentes_no_ar} no ar` : p.agentes_em_teste ? `${p.agentes_em_teste} em teste` : "nenhum no ar"}</span>
+            </div>
+            <div className="pl-prod-sub">{p.escritorios} {p.escritorios === 1 ? "escritório" : "escritórios"}{p.agentes_em_teste && p.agentes_no_ar ? ` · ${p.agentes_em_teste} em teste` : ""}</div>
+            <div className="pl-prod-nums">
+              <span><small>Leads</small><b>{num(p.leads)}</b></span>
+              <span><small>Contratos</small><b className="verde">{num(p.assinados)}</b></span>
+              <span><small>Conversão</small><b>{pct(p.conversao)}</b></span>
+              <span><small>Sem erro</small><b>{pct(p.sem_defeito_pct, 0)}</b></span>
+            </div>
+            <div className="pl-top-barra"><i style={{ width: `${(p.leads / max) * 100}%`, background: "#0f766e" }} /></div>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 /** Filtro de escritório: botão com o nome; abre uma lista com busca (primeiro os que têm agente). */
 function SeletorEscritorio({ opcoes, valor, aoMudar, numeros }: {
@@ -198,6 +246,7 @@ function Semanas({ semanas }: { semanas: Semana[] }) {
 
 
 const ABAS_TOP = [
+  { id: "geral", rotulo: "Geral", icone: "🏅", cor: "#0f766e", valor: (e: Escritorio) => e.nota ?? 0, txt: (e: Escritorio) => `${e.nota ?? 0} pts` },
   { id: "contratos", rotulo: "Top Contratos", icone: "🏆", cor: "#f59e0b", valor: (e: Escritorio) => e.assinados, txt: (e: Escritorio) => num(e.assinados) },
   { id: "qualidade", rotulo: "Top Qualidade", icone: "✨", cor: "#8b5cf6", valor: (e: Escritorio) => e.conversas >= 3 ? e.sem_defeito_pct ?? 0 : 0, txt: (e: Escritorio) => pct(e.sem_defeito_pct, 0) },
   { id: "leads", rotulo: "Top Leads", icone: "📥", cor: "#3b82f6", valor: (e: Escritorio) => e.leads, txt: (e: Escritorio) => num(e.leads) },
@@ -206,14 +255,15 @@ const ABAS_TOP = [
 /** Ranking dos escritórios (pedido do dono, 09/12: "estilo de ranking, com ênfase no Top Contratos"): pódio com os 3
  *  primeiros e a lista dos demais, em abas Top Contratos / Top Qualidade / Top Leads. */
 function TopEscritorios({ escritorios, periodo }: { escritorios: Escritorio[]; periodo: string }) {
-  const [aba, setAba] = useState<(typeof ABAS_TOP)[number]["id"]>("contratos");
+  const [aba, setAba] = useState<(typeof ABAS_TOP)[number]["id"]>("geral");
   const [todos, setTodos] = useState(false);
   const def = ABAS_TOP.find((a) => a.id === aba)!;
   const lista = escritorios.filter((e) => def.valor(e) > 0).sort((a, b) => def.valor(b) - def.valor(a));
   const max = Math.max(1, ...lista.map(def.valor));
   const podio = [lista[1], lista[0], lista[2]].map((e, i) => ({ e, pos: [2, 1, 3][i] }));
   const resto = lista.slice(3);
-  const detalhe = (e: Escritorio) => aba === "contratos" ? `${num(e.leads)} leads · ${pct(e.conversao)} conversão`
+  const detalhe = (e: Escritorio) => aba === "geral" ? `${num(e.assinados)} contratos · ${pct(e.conversao)} conversão · ${pct(e.sem_defeito_pct, 0)} sem erro`
+    : aba === "contratos" ? `${num(e.leads)} leads · ${pct(e.conversao)} conversão`
     : aba === "qualidade" ? `${num(e.conversas)} conversas` : `${num(e.assinados)} contratos`;
   return (
     <section className="pl-card pl-ranking">
@@ -260,19 +310,24 @@ function TopEscritorios({ escritorios, periodo }: { escritorios: Escritorio[]; p
   );
 }
 
+
 const ICONE_VITORIA: Record<string, string> = { contrato: "🏆", qualidade: "✨", conversao: "📈", custo: "💰", defeito: "🧹", recorde: "🥇" };
 
 export function TelaAdminPlacar() {
   const [periodo, setPeriodo] = useState("7d");
   const [escritorio, setEscritorio] = useState("");
+  const [produto, setProduto] = useState("");
   const [aberto, setAberto] = useState<string | null>(null);
   const [verTodos, setVerTodos] = useState(false);
   const [abaDir, setAbaDir] = useState<"defeitos" | "antes">("defeitos");
-  const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}`;
+  const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}`;
   const { dados, erro, carregando, recarregar } = useCarregar<Placar>(caminho, [], { guardar: true });
   // a lista de escritórios do filtro: todos (o servidor manda), guardada para não sumir ao filtrar
   const [opcoes, setOpcoes] = useState<OpcaoEscritorio[]>([]);
   useEffect(() => { if (dados?.opcoes_escritorios?.length) setOpcoes(dados.opcoes_escritorios); }, [dados]);
+  // produtos: a lista (cartões e opções) vem da visão sem filtro de produto, para não sumir ao escolher um
+  const [produtosTodos, setProdutosTodos] = useState<ProdutoLinha[]>([]);
+  useEffect(() => { if (dados && !dados.produto && dados.produtos) setProdutosTodos(dados.produtos); }, [dados]);
   const [atualizado, setAtualizado] = useState("");
   useEffect(() => { if (dados) setAtualizado(new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })); }, [dados]);
   const { ocupado, executar } = useAcao();
@@ -284,7 +339,7 @@ export function TelaAdminPlacar() {
   const acoes = (
     <div className="pl-acoes">
       {dados && <span className="pl-pill"><i style={{ background: "#3b82f6" }} />{dados.periodo.rotulo}{atualizado ? ` · atualizado às ${atualizado}` : ""}</span>}
-      {dados && <span className="pl-pill"><i style={{ background: "#16a34a" }} />{num(dados.kpis.conversas)} conversas · {pct(dados.kpis.sem_defeito_pct, 0)} sem defeito</span>}
+      {dados && <span className="pl-pill"><i style={{ background: "#16a34a" }} />{num(dados.kpis.conversas)} conversas · {pct(dados.kpis.sem_defeito_pct, 0)} sem erro da IA</span>}
       {dados && <span className="pl-pill"><i style={{ background: "#f59e0b" }} />{num(dados.kpis.assinados)} {dados.kpis.assinados === 1 ? "contrato" : "contratos"}</span>}
       <button className="btn" onClick={() => recarregar()} disabled={carregando}><RefreshCw size={15} className={carregando ? "gira" : ""} /> Atualizar</button>
     </div>
@@ -297,6 +352,10 @@ export function TelaAdminPlacar() {
 
       <div className="pl-filtros">
         <SeletorEscritorio opcoes={opcoes} valor={escritorio} aoMudar={setEscritorio} numeros={dados?.escritorios ?? []} />
+        <select className={`pl-prod-sel${produto ? " on" : ""}`} value={produto} onChange={(e) => setProduto(e.target.value)} aria-label="Filtrar por produto">
+          <option value="">Todos os produtos</option>
+          {[...new Set([...produtosTodos.map((p) => p.nome), ...(produto ? [produto] : [])])].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
         <div className="pl-seg" role="tablist">
           {PERIODOS.map(([v, r]) => <button key={v} role="tab" aria-selected={periodo === v} className={periodo === v ? "on" : ""} onClick={() => setPeriodo(v)}>{r}</button>)}
         </div>
@@ -335,7 +394,46 @@ export function TelaAdminPlacar() {
             </div>
           </div>
 
-          <div className="pl-linha3 so-defeitos">
+          <Produtos produtos={produto ? (dados.produtos ?? []) : produtosTodos} ativo={produto} aoEscolher={setProduto} />
+
+          <TopEscritorios escritorios={comNota(dados.escritorios)} periodo={dados.periodo.rotulo} />
+
+          <section className="pl-card">
+            <div className="pl-card-topo">
+              <h3><TrendingUp size={17} style={{ color: "#16a34a" }} /> Semana a semana</h3>
+              <span className="pl-legenda"><i className="bom" />conversa sem erro da IA <i className="def" />com algum erro · em cima: % sem erro</span>
+            </div>
+            <Semanas semanas={dados.semanas} />
+            <div className="pl-tabela-wrap">
+              <table className="pl-tabela">
+                <thead><tr><th>Semana</th><th>Leads</th><th>Contratos</th><th>Conversas</th><th title="Conversas em que a IA não cometeu nenhum dos erros da lista (pergunta repetida, fala de robô, mensagens demais, acento quebrado, mensagem que não chegou, erro na resposta)">Sem erro da IA</th><th>Custo da IA</th><th>Custo por lead</th></tr></thead>
+                <tbody>{[...dados.semanas].reverse().map((s) => (
+                  <tr key={s.semana} className={s.atual ? "atual" : ""}>
+                    <td>{s.atual ? "Esta semana" : `Semana de ${s.rotulo}`}</td><td>{num(s.leads)}</td><td className="verde">{num(s.assinados)}</td>
+                    <td>{num(s.conversas)}</td><td>{pct(s.sem_defeito_pct, 0)}</td><td>{reais(s.custo_brl)}</td><td>{reais(s.custo_por_lead_brl)}</td>
+                  </tr>))}</tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="pl-card">
+            <h3><Trophy size={17} style={{ color: "#d97706" }} /> Escritórios — {dados.periodo.rotulo}</h3>
+            <div className="pl-tabela-wrap">
+              <table className="pl-tabela">
+                <thead><tr><th>Escritório</th><th>Leads</th><th>Contratos</th><th>Conversão</th><th>Desqual.</th><th>Conversas</th><th title="Conversas em que a IA não cometeu nenhum dos erros da lista (pergunta repetida, fala de robô, mensagens demais, acento quebrado, mensagem que não chegou, erro na resposta)">Sem erro da IA</th><th>Custo da IA</th><th>Por lead</th></tr></thead>
+                <tbody>{(verTodos ? dados.escritorios : dados.escritorios.slice(0, 10)).map((e, i) => (
+                  <tr key={e.id}>
+                    <td>{i < 3 && e.assinados ? ["🥇", "🥈", "🥉"][i] + " " : ""}{e.nome}</td><td>{num(e.leads)}</td><td className="verde">{num(e.assinados)}</td>
+                    <td>{pct(e.conversao)}</td><td>{num(e.desqualificados)}</td><td>{num(e.conversas)}</td>
+                    <td><span className={`pl-nota ${e.sem_defeito_pct == null ? "" : e.sem_defeito_pct >= 80 ? "bom" : e.sem_defeito_pct >= 60 ? "medio" : "ruim"}`}>{pct(e.sem_defeito_pct, 0)}</span></td>
+                    <td>{reais(e.custo_brl)}</td><td>{reais(e.custo_por_lead_brl)}</td>
+                  </tr>))}</tbody>
+              </table>
+            </div>
+            {dados.escritorios.length > 10 && <button className="pl-ver-todos" onClick={() => setVerTodos(!verTodos)}>{verTodos ? "Ver menos" : `Ver todos (${dados.escritorios.length})`}</button>}
+          </section>
+
+          <div className="pl-linha-def">
             <section className="pl-card">
               <div className="pl-abas2" role="tablist">
                 <button role="tab" aria-selected={abaDir === "defeitos"} className={abaDir === "defeitos" ? "on" : ""} onClick={() => setAbaDir("defeitos")}>
@@ -394,43 +492,6 @@ export function TelaAdminPlacar() {
               )}
             </section>
           </div>
-
-          <section className="pl-card">
-            <div className="pl-card-topo">
-              <h3><TrendingUp size={17} style={{ color: "#16a34a" }} /> Semana a semana</h3>
-              <span className="pl-legenda"><i className="bom" />conversa sem erro da IA <i className="def" />com algum erro · em cima: % sem erro</span>
-            </div>
-            <Semanas semanas={dados.semanas} />
-            <div className="pl-tabela-wrap">
-              <table className="pl-tabela">
-                <thead><tr><th>Semana</th><th>Leads</th><th>Contratos</th><th>Conversas</th><th title="Conversas em que a IA não cometeu nenhum dos erros da lista (pergunta repetida, fala de robô, mensagens demais, acento quebrado, mensagem que não chegou, erro na resposta)">Sem erro da IA</th><th>Custo da IA</th><th>Custo por lead</th></tr></thead>
-                <tbody>{[...dados.semanas].reverse().map((s) => (
-                  <tr key={s.semana} className={s.atual ? "atual" : ""}>
-                    <td>{s.atual ? "Esta semana" : `Semana de ${s.rotulo}`}</td><td>{num(s.leads)}</td><td className="verde">{num(s.assinados)}</td>
-                    <td>{num(s.conversas)}</td><td>{pct(s.sem_defeito_pct, 0)}</td><td>{reais(s.custo_brl)}</td><td>{reais(s.custo_por_lead_brl)}</td>
-                  </tr>))}</tbody>
-              </table>
-            </div>
-          </section>
-
-          <TopEscritorios escritorios={dados.escritorios} periodo={dados.periodo.rotulo} />
-
-          <section className="pl-card">
-            <h3><Trophy size={17} style={{ color: "#d97706" }} /> Escritórios — {dados.periodo.rotulo}</h3>
-            <div className="pl-tabela-wrap">
-              <table className="pl-tabela">
-                <thead><tr><th>Escritório</th><th>Leads</th><th>Contratos</th><th>Conversão</th><th>Desqual.</th><th>Conversas</th><th title="Conversas em que a IA não cometeu nenhum dos erros da lista (pergunta repetida, fala de robô, mensagens demais, acento quebrado, mensagem que não chegou, erro na resposta)">Sem erro da IA</th><th>Custo da IA</th><th>Por lead</th></tr></thead>
-                <tbody>{(verTodos ? dados.escritorios : dados.escritorios.slice(0, 10)).map((e, i) => (
-                  <tr key={e.id}>
-                    <td>{i < 3 && e.assinados ? ["🥇", "🥈", "🥉"][i] + " " : ""}{e.nome}</td><td>{num(e.leads)}</td><td className="verde">{num(e.assinados)}</td>
-                    <td>{pct(e.conversao)}</td><td>{num(e.desqualificados)}</td><td>{num(e.conversas)}</td>
-                    <td><span className={`pl-nota ${e.sem_defeito_pct == null ? "" : e.sem_defeito_pct >= 80 ? "bom" : e.sem_defeito_pct >= 60 ? "medio" : "ruim"}`}>{pct(e.sem_defeito_pct, 0)}</span></td>
-                    <td>{reais(e.custo_brl)}</td><td>{reais(e.custo_por_lead_brl)}</td>
-                  </tr>))}</tbody>
-              </table>
-            </div>
-            {dados.escritorios.length > 10 && <button className="pl-ver-todos" onClick={() => setVerTodos(!verTodos)}>{verTodos ? "Ver menos" : `Ver todos (${dados.escritorios.length})`}</button>}
-          </section>
         </>
       )}
     </div>
