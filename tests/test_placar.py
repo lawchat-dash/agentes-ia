@@ -130,6 +130,8 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
     linha = next(x for x in pr["produtos"] if x["nome"] == nome_prod)
     assert linha["leads"] == 1 and linha["conversas"] == 1 and linha["agentes_no_ar"] == 1 and linha["escritorios"] == 1
     assert nome_prod in pr["opcoes_produtos"]
+    [esc_p] = linha["lista_escritorios"]                             # abre no cartão: escritório, agente ligado e números
+    assert esc_p["nome"] == "Placar A" and esc_p["leads"] == 1 and esc_p["agentes"][0]["no_ar"] is True
     so = await pl.calcular_placar(pool, "hoje", a["escritorio"], produto=nome_prod)
     assert so["kpis"]["leads"] == 1 and so["kpis"]["conversas"] == 1 and so["kpis"]["custo_usd"] > 0
     outro = await pl.calcular_placar(pool, "hoje", a["escritorio"], produto="BPC O'Teste")

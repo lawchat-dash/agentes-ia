@@ -10,6 +10,7 @@ import {
 import { api } from "../api";
 import { Cabecalho, Carregando, useAcao, useCarregar } from "../componentes/ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { IconeProduto, type ProdutoVisual } from "../componentes/IconeProduto";
 import "./placar.css";
 
 interface Kpis {
@@ -58,10 +59,37 @@ interface OpcaoEscritorio { id: string; nome: string; tem_agente: boolean }
 interface ProdutoLinha {
   nome: string; agentes_no_ar: number; agentes_em_teste: number; escritorios: number; leads: number; assinados: number;
   desqualificados: number; conversao: number | null; conversas: number; sem_defeito_pct: number | null;
+  visual?: ProdutoVisual | null; lista_escritorios?: EscritorioDoProduto[];
+}
+interface EscritorioDoProduto { id: string; nome: string; agentes: { nome: string; no_ar: boolean }[]; leads: number; assinados: number }
+
+/** Lista que abre dentro do cartão: cada escritório com o produto, os agentes ligados (no ar ou em teste), leads e contratos. */
+function EscritoriosDoProduto({ lista }: { lista: EscritorioDoProduto[] }) {
+  if (!lista.length) return <div className="pl-prod-vazio">Nenhum escritório com este produto ligado.</div>;
+  return (
+    <ul className="pl-prod-lista">
+      {lista.map((e) => (
+        <li key={e.id}>
+          <div className="pl-prod-esc">
+            <b title={e.nome}>{e.nome}</b>
+            <span>{num(e.leads)} {e.leads === 1 ? "lead" : "leads"} · <em className={e.assinados ? "verde" : ""}>{num(e.assinados)} {e.assinados === 1 ? "contrato" : "contratos"}</em></span>
+          </div>
+          {e.agentes.length ? (
+            <div className="pl-prod-ags">
+              {e.agentes.map((a, i) => (
+                <span key={i} className={`pl-prod-ag${a.no_ar ? "" : " teste"}`}><i />{a.nome}<small>{a.no_ar ? "no ar" : "em teste"}</small></span>
+              ))}
+            </div>
+          ) : <div className="pl-prod-ags"><span className="pl-prod-ag off"><i />Agente desligado (leads de antes)</span></div>}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** Por produto: o que cada produto está fechando. Clique num cartão para ver a tela toda só daquele produto. */
 function Produtos({ produtos, ativo, aoEscolher }: { produtos: ProdutoLinha[]; ativo: string; aoEscolher: (nome: string) => void }) {
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({});
   if (!produtos.length) return null;
   const max = Math.max(1, ...produtos.map((p) => p.leads));
   return (
@@ -71,22 +99,39 @@ function Produtos({ produtos, ativo, aoEscolher }: { produtos: ProdutoLinha[]; a
         <span className="pl-sub" style={{ margin: 0 }}>{ativo ? "Clique de novo para ver todos os produtos." : "Clique num produto para ver o placar só dele."}</span>
       </div>
       <div className="pl-prods">
-        {produtos.map((p) => (
-          <button key={p.nome} type="button" className={`pl-prod${ativo === p.nome ? " on" : ""}`} onClick={() => aoEscolher(ativo === p.nome ? "" : p.nome)}>
-            <div className="pl-prod-topo">
-              <b>{p.nome}</b>
-              <span className={`pl-prod-ar${p.agentes_no_ar ? "" : " off"}`}>{p.agentes_no_ar ? `${p.agentes_no_ar} no ar` : p.agentes_em_teste ? `${p.agentes_em_teste} em teste` : "nenhum no ar"}</span>
+        {produtos.map((p) => {
+          const aberto = !!abertos[p.nome];
+          const lista = p.lista_escritorios ?? [];
+          return (
+            <div key={p.nome} className={`pl-prod${ativo === p.nome ? " on" : ""}`}>
+              <button type="button" className="pl-prod-corpo" onClick={() => aoEscolher(ativo === p.nome ? "" : p.nome)}
+                title={ativo === p.nome ? "Ver todos os produtos" : "Ver o placar só deste produto"}>
+                <div className="pl-prod-topo">
+                  <IconeProduto visual={p.visual ? { ...p.visual, nome: p.nome } : null} tamanho={38} apagado={!p.agentes_no_ar} />
+                  <div className="pl-prod-tit">
+                    <b>{p.nome}</b>
+                    <div className="pl-prod-sub">{p.escritorios} {p.escritorios === 1 ? "escritório" : "escritórios"}{p.agentes_em_teste && p.agentes_no_ar ? ` · ${p.agentes_em_teste} em teste` : ""}</div>
+                  </div>
+                  <span className={`pl-prod-ar${p.agentes_no_ar ? "" : " off"}`}>{p.agentes_no_ar ? `${p.agentes_no_ar} no ar` : p.agentes_em_teste ? `${p.agentes_em_teste} em teste` : "nenhum no ar"}</span>
+                </div>
+                <div className="pl-prod-nums">
+                  <span><small>Leads</small><b>{num(p.leads)}</b></span>
+                  <span><small>Contratos</small><b className="verde">{num(p.assinados)}</b></span>
+                  <span><small>Conversão</small><b>{pct(p.conversao)}</b></span>
+                  <span><small>Sem erro</small><b>{pct(p.sem_defeito_pct, 0)}</b></span>
+                </div>
+                <div className="pl-top-barra"><i style={{ width: `${(p.leads / max) * 100}%`, background: "#0f766e" }} /></div>
+              </button>
+              <button type="button" className={`pl-prod-abrir${aberto ? " on" : ""}`} aria-expanded={aberto}
+                onClick={() => setAbertos((a) => ({ ...a, [p.nome]: !aberto }))}>
+                <Building2 size={14} /> {aberto ? "Fechar" : "Ver escritórios e agentes"}
+                <span className="pl-prod-cont">{lista.length}</span>
+                <ChevronDown size={14} className="pl-prod-seta" />
+              </button>
+              {aberto && <EscritoriosDoProduto lista={lista} />}
             </div>
-            <div className="pl-prod-sub">{p.escritorios} {p.escritorios === 1 ? "escritório" : "escritórios"}{p.agentes_em_teste && p.agentes_no_ar ? ` · ${p.agentes_em_teste} em teste` : ""}</div>
-            <div className="pl-prod-nums">
-              <span><small>Leads</small><b>{num(p.leads)}</b></span>
-              <span><small>Contratos</small><b className="verde">{num(p.assinados)}</b></span>
-              <span><small>Conversão</small><b>{pct(p.conversao)}</b></span>
-              <span><small>Sem erro</small><b>{pct(p.sem_defeito_pct, 0)}</b></span>
-            </div>
-            <div className="pl-top-barra"><i style={{ width: `${(p.leads / max) * 100}%`, background: "#0f766e" }} /></div>
-          </button>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

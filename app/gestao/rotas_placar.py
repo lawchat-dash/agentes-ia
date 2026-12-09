@@ -266,10 +266,14 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
             _lista("""select produto as nome, count(*)::int as leads, count(*) filter (where assinado)::int as assinados,
                              count(*) filter (where desq)::int as desq, count(distinct esc)::int as escritorios
                         from n group by 1""") + " as por_produto",
+            _lista("""select esc::text as id, produto as nome, count(*)::int as leads,
+                             count(*) filter (where assinado)::int as assinados from n group by 1, 2""") + " as por_esc_prod",
         ])
         linha = dict(await pool.fetchrow(sql, *args))
         t = _j(linha["totais"], {})
-        return {"t": t, "por_esc": _j(linha["por_esc"], []), "por_produto": _j(linha["por_produto"], []), "gerados": (_j(linha["gerados"], [{}]) or [{}])[0].get("gerados", 0)}
+        return {"t": t, "por_esc": _j(linha["por_esc"], []), "por_produto": _j(linha["por_produto"], []),
+                "por_esc_prod": _j(linha["por_esc_prod"], []),
+                "gerados": (_j(linha["gerados"], [{}]) or [{}])[0].get("gerados", 0)}
 
 
     # ---- custo da IA
@@ -468,19 +472,7 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
     antes_depois = [{**a, "nome": nomes.get(a["id"], "?")} for a in ad_linhas]
 
     # ---- por produto: agentes ligados (em produção), escritórios, leads, contratos e qualidade
-    agentes_prod = {r["nome"]: r for r in ag_linhas}
-    por_prod_conv = (resumo.get("atual") or {}).get("por_produto", {})
-    linhas_prod = {r["nome"]: r for r in atual["por_produto"]}
-    produtos = []
-    for nome_p in set(linhas_prod) | set(por_prod_conv) | {k for k, v in agentes_prod.items() if v["no_ar"] or v["em_teste"]}:
-        lp = linhas_prod.get(nome_p) or {}
-        ag = agentes_prod.get(nome_p) or {}
-        conv, comdef = por_prod_conv.get(nome_p, [0, 0])
-        leads_p, assin_p = int(lp.get("leads") or 0), int(lp.get("assinados") or 0)
-        produtos.append({"nome": nome_p, "agentes_no_ar": int(ag.get("no_ar") or 0), "agentes_em_teste": int(ag.get("em_teste") or 0),
-                         "escritorios": int(ag.get("escritorios_ativos") or 0), "leads": leads_p, "assinados": assin_p,
-                         "desqualificados": int(lp.get("desq") or 0), "conversao": _pct(assin_p, leads_p),
-                         "conversas": conv, "sem_defeito_pct": _pct(conv - comdef, conv) if conv else None})
+    produtos = _montar_produtos(ag_linhas, atual, (resumo.get("atual") or {}).get("por_produto", {}), nomes)
     produtos.sort(key=lambda x: (-x["assinados"], -x["leads"], -x["agentes_no_ar"], x["nome"]))
     opcoes_produtos = sorted({p["nome"] for p in produtos} | ({produto} if produto else set()))
 
@@ -518,17 +510,58 @@ async def _cotacao(pool: Any) -> float:
 
 
 async def _agentes_por_produto(pool: Any, escritorio: str | None) -> list[Any]:
+    """Um registro por agente ligado: produto, escritório, nome do agente, modo e o visual do catálogo (ícone e cor)."""
     args: list[Any] = []
     f_ag = ""
     if escritorio:
         args.append(escritorio)
         f_ag = " and a.id_escritorio = $1::uuid"
     return await pool.fetch(f"""
-        select {produto_sql('a')} as nome,
-               count(*) filter (where a.situacao = 'ativo' and a.modo = 'producao')::int as no_ar,
-               count(*) filter (where a.situacao = 'ativo' and a.modo = 'teste')::int as em_teste,
-               count(distinct a.id_escritorio) filter (where a.situacao = 'ativo')::int as escritorios_ativos
-          from agentesia_agentes a where true{f_ag} group by 1""".replace("a_p.id = a.id_agente", "a_p.id = a.id"), *args)
+        select {produto_sql('a')} as nome, a.id_escritorio::text as esc, a.nome as agente, a.modo,
+               (select json_build_object('icone', b.icone, 'gradiente', b.capa_gradiente, 'categoria', b.categoria)
+                  from agentesia_biblioteca_produtos b
+                 where b.id::text = a.config->'catalogo'->>'id_produto_biblioteca'
+                    or b.slug in (a.config->'catalogo'->>'slug', replace(a.produto, '_', '-'))
+                 order by (b.id::text = coalesce(a.config->'catalogo'->>'id_produto_biblioteca', '')) desc limit 1) as visual
+          from agentesia_agentes a where a.situacao = 'ativo'{f_ag}
+         order by a.nome""".replace("a_p.id = a.id_agente", "a_p.id = a.id"), *args)
+
+
+def _montar_produtos(ag_linhas: list[Any], atual: dict[str, Any], por_prod_conv: dict[str, list[int]],
+                     nomes: dict[str, str]) -> list[dict[str, Any]]:
+    """Cartões por produto, cada um com a lista dos escritórios que têm o produto (agentes ligados, leads e contratos)."""
+    agentes: dict[str, list[dict[str, Any]]] = {}
+    visual: dict[str, Any] = {}
+    for r in ag_linhas:
+        agentes.setdefault(r["nome"], []).append(dict(r))
+        if r["visual"] and r["nome"] not in visual:
+            visual[r["nome"]] = _j(r["visual"], None)
+    linhas_prod = {r["nome"]: r for r in atual["por_produto"]}
+    esc_prod: dict[str, dict[str, dict[str, int]]] = {}
+    for r in atual.get("por_esc_prod", []):
+        esc_prod.setdefault(r["nome"], {})[r["id"]] = r
+    produtos = []
+    for nome_p in set(linhas_prod) | set(por_prod_conv) | set(agentes):
+        lp = linhas_prod.get(nome_p) or {}
+        ags = agentes.get(nome_p, [])
+        conv, comdef = por_prod_conv.get(nome_p, [0, 0])
+        leads_p, assin_p = int(lp.get("leads") or 0), int(lp.get("assinados") or 0)
+        lista: dict[str, dict[str, Any]] = {}
+        for a in ags:
+            item = lista.setdefault(a["esc"], {"id": a["esc"], "nome": nomes.get(a["esc"], "?"), "agentes": [], "leads": 0, "assinados": 0})
+            item["agentes"].append({"nome": a["agente"] or "Agente", "no_ar": a["modo"] == "producao"})
+        for id_esc, r in esc_prod.get(nome_p, {}).items():
+            item = lista.setdefault(id_esc, {"id": id_esc, "nome": nomes.get(id_esc, "?"), "agentes": [], "leads": 0, "assinados": 0})
+            item["leads"], item["assinados"] = int(r["leads"]), int(r["assinados"])
+        escs = sorted(lista.values(), key=lambda e: (-e["assinados"], -e["leads"], -sum(a["no_ar"] for a in e["agentes"]), e["nome"].lower()))
+        produtos.append({"nome": nome_p, "visual": visual.get(nome_p),
+                         "agentes_no_ar": sum(1 for a in ags if a["modo"] == "producao"),
+                         "agentes_em_teste": sum(1 for a in ags if a["modo"] != "producao"),
+                         "escritorios": len({a["esc"] for a in ags}), "lista_escritorios": escs,
+                         "leads": leads_p, "assinados": assin_p,
+                         "desqualificados": int(lp.get("desq") or 0), "conversao": _pct(assin_p, leads_p),
+                         "conversas": conv, "sem_defeito_pct": _pct(conv - comdef, conv) if conv else None})
+    return produtos
 
 
 async def _semanas_dados(pool: Any, escritorio: str | None, sem_inicio: datetime, fp=lambda _a: "") -> tuple[Any, Any, Any]:
