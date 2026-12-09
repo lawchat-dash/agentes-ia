@@ -476,10 +476,31 @@ def hash_dados(dados: dict[str, str]) -> str:
     return hashlib.sha256(json.dumps(dados, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+_CAMPOS_DA_CRIANCA_E_DA_MAE = frozenset({"nomecompletomenor", "cpfdomenor", "nacionalidadedomenor", "naturalidadedomenor",
+                                         "filiacaodomenor", "naturalidade", "filiacao"})
+
+
 def montar_variaveis(dados: dict[str, str], mapeamento: list[dict[str, str]], agora: datetime) -> list[tuple[str, str]]:
-    """Variáveis do modelo: campo do lead, data da geração (@data_geracao) ou texto fixo (@fixo)."""
+    """Variáveis do modelo: campo do lead, data da geração (@data_geracao) ou texto fixo (@fixo).
+
+    09/12 (lead real, ELSON, BPC Autismo): o escritório salvou o mapeamento do modelo de Acidente no modelo do BPC, sem
+    as variáveis da criança e da mãe, e o contrato saiu com o nome e o CPF da criança em branco. O mapeamento salvo
+    manda nas variáveis que ele tem; as do padrão que ele não tem entram também (variável que o modelo não usa, a
+    ZapSign ignora)."""
     saida = []
-    for item in mapeamento or MAPEAMENTO_PADRAO:
+    salvos = list(mapeamento or [])
+    nomes = {str(i.get("variavel") or "").strip().lower() for i in salvos}
+    campos_salvos = {str(i.get("campo") or "") for i in salvos}
+    extras = [i for i in MAPEAMENTO_PADRAO
+              if i["variavel"].strip().lower() not in nomes and i["campo"] in _CAMPOS_DA_CRIANCA_E_DA_MAE
+              and i["campo"] not in campos_salvos and str(dados.get(i["campo"]) or "").strip()] \
+        if salvos else []
+    lista = (salvos + extras) or list(MAPEAMENTO_PADRAO)
+    # No modelo do ELSON a variável é "{{Qual o CPF do(a) menor}}", sem o "?": vai também com essa grafia.
+    if any(str(i.get("variavel") or "").strip() == "Qual o CPF do(a) menor?" for i in lista) \
+            and not any(str(i.get("variavel") or "").strip() == "Qual o CPF do(a) menor" for i in lista):
+        lista.append({"variavel": "Qual o CPF do(a) menor", "campo": "cpfdomenor"})
+    for item in lista:
         variavel = str(item.get("variavel") or "").strip()
         if not variavel:
             continue
