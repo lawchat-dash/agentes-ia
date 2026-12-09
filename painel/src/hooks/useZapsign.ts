@@ -66,14 +66,30 @@ const CAMPO_SERVIDOR: Record<string, string> = {
   profissao: "profissao", "estado civil": "estado_civil",
   data: "@data_geracao", "data assinatura": "@data_geracao",
 };
+// Pontuação e "(a)" fora: "{{Qual o CPF do(a) menor}}" e "Qual o CPF do(a) menor?" são a mesma variável (09/12, ELSON:
+// o modelo vinha sem o "?", não casava com o padrão e a variável sumia do contrato, que saiu sem o CPF da criança).
 const normalizar = (s: string) =>
-  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[{}]/g, "").replace(/[_-]+/g, " ").trim().toLowerCase();
+  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[{}]/g, "").replace(/\((?:a|o|sua|seu)\)/gi, "")
+    .replace(/[_\-?!.:;,()]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 
-/** Campo do servidor para uma variável do modelo (padrão da LawChat primeiro, depois pelo nome). */
+/** Pelo sentido, quando o nome não é o do padrão: dado da criança ("menor", "criança", "filho") ou de quem assina
+ *  ("mãe", "pai", "responsável", "representante"). */
+const DO_MENOR: [RegExp, string][] = [[/\bcpf\b/, "cpfdomenor"], [/\bnacionalidade\b/, "nacionalidadedomenor"],
+  [/\bnaturalidade\b/, "naturalidadedomenor"], [/\bfiliacao\b/, "filiacaodomenor"], [/\bnome\b/, "nomecompletomenor"]];
+const DE_QUEM_ASSINA: [RegExp, string][] = [[/\bcpf\b/, "cpf"], [/\bnacionalidade\b/, "nacionalidade"],
+  [/\bnaturalidade\b/, "naturalidade"], [/\bfiliacao\b/, "filiacao"], [/\bnome\b/, "nome"], [/\bestado civil\b/, "estado_civil"],
+  [/\bprofissao\b/, "profissao"]];
+const pelaFrase = (nome: string): string | null => {
+  const tabela = /\b(menor|crianca|filh[oa])\b/.test(nome) ? DO_MENOR
+    : /\b(mae|pai|responsavel|representante|genitora?)\b/.test(nome) ? DE_QUEM_ASSINA : null;
+  return tabela?.find(([re]) => re.test(nome))?.[1] ?? null;
+};
+
+/** Campo do servidor para uma variável do modelo (padrão da LawChat primeiro, depois pelo nome e pelo sentido). */
 export const campoDoServidor = (variavel: string, padrao: Ligacao[] = []): string | null => {
   const nome = normalizar(variavel);
   const doPadrao = padrao.find((m) => normalizar(m.variavel) === nome)?.campo;
-  return doPadrao || CAMPO_SERVIDOR[nome] || null;
+  return doPadrao || CAMPO_SERVIDOR[nome] || pelaFrase(nome) || null;
 };
 
 /** Resposta de GET /integracoes/zapsign/modelos. */
