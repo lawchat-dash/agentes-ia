@@ -226,3 +226,5 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 }
 /* Desempenho: cartões de gráfico só são desenhados quando chegam perto da tela. */
 .lc-ini-cartao { content-visibility: auto; contain-intrinsic-size: auto 300px; }
+.lc-ob-btn--zap { background: #25D366; border-color: #25D366; color: #fff; width: 100%; text-decoration: none; margin-bottom: 8px; }
+.lc-ob-btn--zap:hover { background: #1EBE5A; }

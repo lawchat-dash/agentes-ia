@@ -13,6 +13,7 @@ import { ModalCrmPasso } from "./CrmPasso";
 import { ModalDadosEscritorio } from "./DadosEscritorio";
 import { ModalEscolhaAudios } from "./EscolhaAudios";
 import { VideoDoPasso, fonteDoVideo } from "./VideoDoPasso";
+import { WHATSAPP_SUPORTE_BONITO, linkSuporte } from "@/lib/suporte";
 import "./inicioNovo.css";
 
 /** Texto de cada passo na tela (o servidor diz só se está pronto e para onde ir). */
@@ -213,6 +214,7 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
           <section className="lc-ob-cartao lc-ob-ajuda" aria-label="Ajuda">
             <b>Travou em algum passo?</b>
             <p>A equipe LawChat acompanha a sua ativação e responde em horário comercial.</p>
+            <a className="lc-ob-btn lc-ob-btn--zap" href={linkSuporte()} target="_blank" rel="noopener noreferrer">Chamar no WhatsApp</a>
             <button type="button" className="lc-ob-btn lc-ob-btn--borda" onClick={() => setAjuda(true)}><LifeBuoy aria-hidden /> Falar com o suporte</button>
           </section>
         </div>
@@ -243,7 +245,7 @@ export function OnboardingInicial({ dados, aoMudar }: { dados: PrimeirosPassosDa
         <Modal titulo="Falar com o suporte" aoFechar={() => setAjuda(false)}
           rodape={<><span className="sp" /><button type="button" className="btn pri" onClick={() => setAjuda(false)}>Entendi</button></>}>
           <div className="form">
-            <p className="sec" style={{ margin: 0 }}>Fale com a equipe LawChat pelo mesmo WhatsApp de sempre, em horário comercial. Diga em qual passo travou: a equipe vê a sua conta e ajuda a terminar.</p>
+            <p className="sec" style={{ margin: 0 }}>Fale com a equipe LawChat pelo WhatsApp <a href={linkSuporte()} target="_blank" rel="noopener noreferrer"><b>{WHATSAPP_SUPORTE_BONITO}</b></a>, em horário comercial. Diga em qual passo travou: a equipe vê a sua conta e ajuda a terminar.</p>
             <p className="sec" style={{ margin: 0 }}>Para colocar um agente no ar: <b>Apps</b> → <b>Biblioteca</b> → escolha o produto → <b>Ativar</b>. As conversas ficam no <b>Atendimento</b>.</p>
             <p className="sec" style={{ margin: 0 }}><b>Ctrl K</b> abre a busca de telas. <b>Ctrl B</b> recolhe o menu lateral.</p>
           </div>

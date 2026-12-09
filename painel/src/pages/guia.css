@@ -387,3 +387,6 @@
 .guia .g-pi-fantasma dd { margin: 4px 0 0; font-size: 18px; font-weight: 700; color: var(--ink-3); }
 @media (max-width: 900px) { .guia .g-pi-duas { grid-template-columns: 1fr; } .guia .g-pi-fantasma dl { grid-template-columns: 1fr 1fr; } }
 .guia .g-pi-ajuda-linha { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 18px; }
+.guia .g-pi-ajuda-bt { display: flex; gap: 8px; flex-wrap: wrap; }
+.guia .g-btn.g-zap { background: #25D366; color: #fff; border: 0; text-decoration: none; box-shadow: 0 6px 14px -8px rgb(37 211 102 / .8); }
+.guia .g-btn.g-zap:hover { background: #1EBE5A; }
