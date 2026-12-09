@@ -366,7 +366,24 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
         return "vazio"
     if any(_VOCABULARIO.fullmatch(p) or p in _RESPOSTA_CURTA for p in palavras):
         return "conteudo"
+    if _responde_pergunta_aberta(entrada, palavras):
+        return "conteudo"
     return "desconexo"
+
+
+# 09/12 (Auxílio, 3 leads): "Bancário", "Rodoviário / Cobrador de ônibus" e "Só remédios" responderam a "qual era a sua
+# profissão?" / "tem gasto fixo?" e viraram "Não entendi bem, pode me explicar?". Até 6 palavras de verdade depois de
+# uma pergunta aberta (qual, o que, como, onde, profissão, função) são a resposta.
+_PERGUNTA_ABERTA = re.compile(r"\b(?:qual|quais|o que|como|onde|quem|profissao|funcao|trabalhava|trabalha|fazia|cidade|"
+                              r"gasto\w*|remedio\w*|tratamento|nome)\b")
+
+
+def _responde_pergunta_aberta(entrada: Entrada, palavras: list[str]) -> bool:
+    from app.cerebro import resposta_curta
+
+    pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []))
+    return bool(pergunta) and bool(_PERGUNTA_ABERTA.search(pergunta)) and 0 < len(palavras) <= 6 \
+        and sum(len(p) for p in palavras) >= 4 and not all(_TECLADO.fullmatch(p) for p in palavras)
 
 
 def _ecoa_a_pergunta(entrada: Entrada, palavras: list[str]) -> bool:
@@ -3672,6 +3689,19 @@ _OBJECOES_DO_LEAD: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str]], ..
 )
 
 
+# 09/12 (Auxílio, 2 leads): "Onde fica o escritório de vc?" levou o áudio de "medo de golpe" e "Entendo totalmente o seu
+# receio". Pergunta só de lugar recebe o endereço (LINHA_DESCONFIANCA segue valendo); o áudio de golpe fica para quem
+# fala de golpe, confiança, OAB, verdade...
+_PERGUNTA_DE_LUGAR = re.compile(
+    r"onde fica\w*|onde (?:e|sao) (?:o escritorio|voces)|endereco(?: do escritorio| de voces)?|qual (?:e )?o endereco|"
+    r"de onde (?:e|sao) voces|(?:voces|vcs|vc|voce)\s+(?:sao|e|eh)\s+d[ae]\s*h?onde|d[ae]\s*h?onde\s+(?:voce|vc|vcs|voces)\s+"
+    r"(?:e|eh|sao)|qual (?:o )?seu endereco|voces sao de longe|sao daqui|(?:da|de) (?:qual )?cidade")
+
+
+def _so_pergunta_de_lugar(fala: str) -> bool:
+    return bool(_PERGUNTA_DE_LUGAR.search(fala)) and not _DESCONFIANCA.search(_PERGUNTA_DE_LUGAR.sub(" ", fala))
+
+
 def _objecao_do_lead(entrada: Entrada, produto: Any, etapa: str,
                      desconfia: bool) -> tuple[str | None, str, str] | None:
     """A objeção que o lead trouxe agora e a resposta do escritório, com o áudio de hoje: (link ou None, resposta,
@@ -3688,7 +3718,8 @@ def _objecao_do_lead(entrada: Entrada, produto: Any, etapa: str,
         return None
     fala = normalizar_texto(_do_proprio_lead(entrada.novas))
     for chave, do_lead, do_titulo in _OBJECOES_DO_LEAD:
-        if not ((desconfia if chave == "golpe" else bool(fala and do_lead and do_lead.search(fala)))):
+        if not (((desconfia and not _so_pergunta_de_lugar(fala)) if chave == "golpe"
+                 else bool(fala and do_lead and do_lead.search(fala)))):
             continue
         for o in objecoes:
             titulo = normalizar_texto(str(o.get("objecao") or ""))
