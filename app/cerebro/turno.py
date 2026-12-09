@@ -1538,6 +1538,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if etapa in ("sdr", "closer", "periododegraca", "contratos", "assinatura"):
         mensagens = _sem_entendi_que_repete(mensagens, saida.fatos_depois, _ultima_resposta_da_ia(entrada.historico))
         mensagens = _sem_entendi_na_abertura(mensagens)
+        mensagens = _abertura_do_resumo_sem_repetir(entrada, mensagens)
     if not saida.etapa_depois or saida.etapa_depois == etapa:
         mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
@@ -2074,6 +2075,28 @@ _ENTENDI_VIRGULA = re.compile(r"^\s*(?:Entendi|Anotado|Anotei|Certo),\s+(?:[A-Z�
 _ABRE_COMO_ROBO = r"^\s*(?:Entendi\b(?!,)|Anotado\b(?!,)|Anotei\b(?!,)|Certo,|Obrigad[ao] por (?:compartilhar|me contar))"
 _ENTENDI_QUE = re.compile(_ABRE_COMO_ROBO + r"[^.!?\n]{0,220}[.!]+\s+(?=\S)")
 _SO_ABERTURA_DE_ROBO = re.compile(_ABRE_COMO_ROBO + r"[^?\n]{0,240}$")
+# "Entendi, Heitor tem autismo. Me conta..." (BPC, 09/12): o nome logo depois da vírgula abre um eco do lead; a frase sai.
+_ENTENDI_NOME_FRASE = re.compile(r"^\s*(?:Entendi|Anotado|Anotei),\s+[A-ZÀ-Ý][a-zà-ÿ]+\s+[a-zà-ÿ][^.!?\n]{0,200}[.!]+\s+"
+                                 r"(?=\S)")
+
+
+# Placar do BPC (09/12): o resumo do contrato volta depois de uma correção e a abertura "Vamos confirmar juntos todos os
+# dados para garantir que está tudo certinho, tudo bem?" saía de novo, igual. Na 2ª vez, a abertura é a da atualização.
+_ABERTURA_DO_RESUMO = re.compile(r"vamos confirmar juntos (?:todos )?(?:os )?(?:seus )?dados")
+ABERTURA_DO_RESUMO_ATUALIZADO = "Confere os dados atualizados:"
+
+
+def _abertura_do_resumo_sem_repetir(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not any(m.get("autor") == "você" and _ABERTURA_DO_RESUMO.search(normalizar_texto(str(m.get("texto") or "")))
+               for m in entrada.historico or []):
+        return mensagens
+    saida = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") == "texto" and _ABERTURA_DO_RESUMO.search(normalizar_texto(texto)) and len(texto) <= 160:
+            m = {**m, "texto": ABERTURA_DO_RESUMO_ATUALIZADO}
+        saida.append(m)
+    return saida
 
 
 def _sem_entendi_na_abertura(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2085,7 +2108,8 @@ def _sem_entendi_na_abertura(mensagens: list[dict[str, Any]]) -> list[dict[str, 
             if len(com_texto) > 1 and _SO_ABERTURA_DE_ROBO.match(texto) and not _ENTENDI_QUE.match(texto):
                 com_texto.remove(i)
                 continue
-            novo = _ENTENDI_QUE.sub("", texto, count=1)
+            novo = _ENTENDI_NOME_FRASE.sub("", texto, count=1)
+            novo = _ENTENDI_QUE.sub("", novo, count=1)
             novo = _ENTENDI_QUE.sub("", novo, count=1)
             novo = _ENTENDI_VIRGULA.sub("", novo, count=1)
             if novo != texto and novo.strip():

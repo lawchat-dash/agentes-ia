@@ -23,7 +23,7 @@ from app.followup import regras
 
 ADIAR_MIN_H = 1
 ADIAR_MAX_H = 720                     # 30 dias, como no n8n
-MAX_MENSAGENS = 3
+MAX_MENSAGENS = 2      # 09/12 (Placar do BPC): 3 balões por retomada somavam 6+ seguidos sem o lead responder
 VOZ_MAX = 9000                        # caracteres do roteiro da etapa que entram no sistema do agente do lead
 
 FUNCOES = ("enviar_followup", "adiar_followup", "nao_enviar")
@@ -73,7 +73,7 @@ A pessoa parou de responder. Você vai mandar uma mensagem curta para retomar a 
 - Uma pergunta simples no fim, fácil de responder. Nada de pressão, urgência, culpa ou cobrança ("você sumiu").
 - Não avance de etapa, não transfira, não peça documento, não mande link, áudio ou vídeo. Não prometa resultado,
   prazo ou valor. Não diga que é mensagem automática nem que vai chamar de novo depois.
-- Devolva de 1 a 3 mensagens curtas em "mensagens" (texto puro de WhatsApp)."""
+- Devolva 1 ou 2 mensagens curtas em "mensagens" (texto puro de WhatsApp); de preferência 1."""
 
 
 @dataclass
@@ -301,7 +301,7 @@ _PROIBIDO = re.compile(r"https?://|www\.|R\$\s*\d|\{\{|\[\[", re.I)
 
 
 def limpar_mensagens(brutas: Any) -> list[str]:
-    """No máximo 3 mensagens, negrito do Markdown vira o do WhatsApp, sem aspas soltas. Lista vazia = usar a reserva
+    """No máximo MAX_MENSAGENS (2) mensagens, negrito do Markdown vira o do WhatsApp, sem aspas soltas. Lista vazia = usar a reserva
     (inclusive se alguma tem link, valor em R$ ou marcador do sistema)."""
     textos: list[str] = []
     for t in brutas if isinstance(brutas, list) else []:

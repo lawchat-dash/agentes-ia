@@ -51,16 +51,22 @@ _CACHE = CacheCurto(300.0, maximo=60)
 # ------------------------------------------------------------------ defeitos (regra sobre o texto da IA)
 DEFEITOS = {
     "pergunta_repetida": ("Pergunta repetida", "A IA fez de novo uma pergunta que já tinha feito na conversa."),
-    "fala_de_robo": ("Fala de robô", "Abriu a mensagem com \"Entendi\", \"Anotado\", \"Anotei\", \"Certo,\" ou "
-                                    "\"Obrigada por compartilhar\"."),
-    "baloes_demais": ("Mensagens demais seguidas", "6 ou mais mensagens da IA em sequência, sem o lead responder."),
+    # 09/12 (dono): abrir com "Entendi"/"Certo" não é erro. Fala de robô é o que soa como sistema: confirmação à toa,
+    # fecho de telemarketing, Markdown vazado e a IA dizendo que é IA.
+    "fala_de_robo": ("Fala de robô", "Confirmação à toa (\"Só pra eu não errar\"), fecho de telemarketing (\"Posso ajudar "
+                                    "em algo mais?\", \"Fico à disposição\"), marcação vazada (**, ###) ou \"sou uma IA\"."),
+    "baloes_demais": ("Mensagens demais seguidas", "6 ou mais mensagens da IA em sequência (em menos de 30 min), sem o lead responder."),
     "acento_quebrado": ("Acento quebrado", "Texto com caractere estragado (ex.: \"rE1pidas\", \"Ã§\")."),
     "envio_falhou": ("Mensagem não chegou", "Uma mensagem da IA falhou no envio pelo WhatsApp."),
     "erro_no_turno": ("Erro na resposta", "A IA deu erro ao responder (o lead pode ter ficado sem resposta)."),
 }
-_ROBO = re.compile(r"^\s*(entendi|anotado|anotei|certo\s*,|obrigad[ao] por (compartilhar|me contar))", re.I)
+_ROBO = re.compile(r"s[oó] pr[ao] (?:eu )?(?:n[aã]o errar|confirmar)|posso (?:te )?ajudar em (?:algo|mais alguma coisa)|"
+                   r"fico (?:a|à) (?:sua )?disposi[cç][aã]o|estou (?:a|à) (?:sua )?disposi[cç][aã]o|\*\*|^#{1,4} |"
+                   r"\b(?:sou|como) (?:uma|um) (?:ia|intelig[eê]ncia artificial|assistente virtual|rob[oô])\b",
+                   re.I | re.M)
 _ACENTO = re.compile(r"[a-z][A-F][0-9][a-z]|Ã[\u0080-¿§£©¡³ª]")
 BALOES_SEGUIDOS = 6
+JANELA_RAJADA_S = 30 * 60
 MAX_EXEMPLOS = 50               # conversas listadas por defeito (para abrir e marcar como resolvida)
 # Defeito que a equipe conferiu e marcou como resolvido (pedido do dono, 09/12): um evento 'info' por conversa e tipo
 # (não aparece em Erros). O defeito daquela conversa sai da contagem em aberto; o % sem defeito segue com todos.
@@ -116,6 +122,7 @@ def ocorrencias_de_defeitos(msgs: list[dict[str, Any]]) -> list[tuple[str, Any, 
     perguntas: list[str] = []
     lead_falou_depois = False
     seguidas = 0
+    anterior_ia = None
     for m in msgs:
         if m.get("autor") == "lead":
             # 09/12 (Coelho): repetir a pergunta depois de um "Oi" ou de responder a uma pergunta do lead ("Onde fica o
@@ -129,12 +136,16 @@ def ocorrencias_de_defeitos(msgs: list[dict[str, Any]]) -> list[tuple[str, Any, 
             continue
         texto = m.get("texto") or ""
         em = m.get("enviada_em")
+        # Rajada: balões a menos de 30 min um do outro. Retomadas (follow-ups) horas depois não somam (09/12).
+        if em and anterior_ia and (em - anterior_ia).total_seconds() > JANELA_RAJADA_S:
+            seguidas = 0
+        anterior_ia = em or anterior_ia
         seguidas += 1
         if seguidas == BALOES_SEGUIDOS:
             achados.append(("baloes_demais", em, texto[:160]))
         if m.get("situacao_envio") == "falhou":
             achados.append(("envio_falhou", em, texto[:160] or "(mídia)"))
-        if _ROBO.match(texto):
+        if _ROBO.search(texto):
             achados.append(("fala_de_robo", em, texto[:160]))
         if _ACENTO.search(texto):
             achados.append(("acento_quebrado", em, texto[:160]))
@@ -321,6 +332,9 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                                  order by m.id_lead, m.enviada_em""", *args)
     q_erros = pool.fetch(f"""select t.id_lead::text as lead, t.iniciado_em as em from agentesia_turnos t
                                   where t.iniciado_em >= $1 and t.situacao = 'erro' and t.modo = 'producao'
+                                    -- 09/12: o deploy reiniciou o servidor no meio da resposta e o sistema retomou o
+                                    -- envio sozinho (o lead recebeu a resposta): não é erro da IA.
+                                    and coalesce(t.motivo, '') <> 'turno_interrompido'
                                   {filtro.replace('m.', 't.')}
                                   {"and exists (select 1 from agentesia_leads l_e where l_e.id = t.id_lead" + fp('l_e') + ")" if produto else ""}""", *args)
     q_travas = pool.fetch(f"""select e.tipo, e.id_escritorio::text as esc, e.criado_em as em from agentesia_eventos e

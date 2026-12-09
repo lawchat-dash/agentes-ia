@@ -61,7 +61,7 @@ def test_o_agente_de_followup_recebe_o_prompt_e_as_funcoes():
 
 
 def test_limpa_as_mensagens_e_recusa_link_e_valor():
-    assert agente.limpar_mensagens(["**Oi** Ana", " ", "\"Tudo bem?\"", "a", "b"]) == ["*Oi* Ana", "Tudo bem?", "a\n\nb"]
+    assert agente.limpar_mensagens(["**Oi** Ana", " ", "\"Tudo bem?\"", "a", "b"]) == ["*Oi* Ana", "Tudo bem?\n\na\n\nb"]   # no máximo 2 (09/12)
     assert agente.limpar_mensagens(["Veja https://x.com"]) == []
     assert agente.limpar_mensagens(["Custa R$ 300"]) == []
     assert agente.limpar_mensagens(["Oi {{nome}}"]) == []

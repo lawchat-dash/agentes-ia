@@ -33,3 +33,18 @@ def test_abertura_com_nome():
     assert _limpo("Certo, Damião, já entendi que você tem uma sequela. E hoje?") == ["E hoje?"]
     assert _limpo("Entendi, Antonio. Seguimos sem o RG, então.") == ["Seguimos sem o RG, então."]
     assert _limpo("Certo, Maria.") == ["Certo, Maria."]
+
+
+def test_entendi_com_nome_que_abre_eco():
+    assert _limpo("Entendi, Heitor tem autismo. Me conta um pouco dele?") == ["Me conta um pouco dele?"]
+
+
+def test_abertura_do_resumo_na_segunda_vez():
+    abertura = "Vamos confirmar juntos todos os seus dados para garantir que está tudo certinho, tudo bem?"
+    entrada = turno.Entrada(escritorio="e", agente="Emma", etapa="contratos", novas=["sou casada no civil"],
+                            historico=[{"autor": "você", "texto": abertura}, {"autor": "lead", "texto": "Sim"}])
+    final = turno._abertura_do_resumo_sem_repetir(entrada, [{"tipo": "texto", "texto": abertura},
+                                                            {"tipo": "texto", "texto": "DADOS DO CONTRATO: ..."}])
+    assert final[0]["texto"] == turno.ABERTURA_DO_RESUMO_ATUALIZADO
+    nova = turno.Entrada(escritorio="e", agente="Emma", etapa="contratos", novas=["ok"], historico=[])
+    assert turno._abertura_do_resumo_sem_repetir(nova, [{"tipo": "texto", "texto": abertura}])[0]["texto"] == abertura
