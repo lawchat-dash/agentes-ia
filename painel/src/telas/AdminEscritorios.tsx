@@ -1,11 +1,13 @@
 import fotoLawChat from "@/assets/lawchat-perfil.jpg";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, Bot, Building2, CheckCircle2, Clock, ExternalLink, RefreshCw, Search, Send, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, Building2, Check, CheckCircle2, ChevronDown, Clock, ExternalLink, RefreshCw, Search, Send, ShieldCheck, XCircle } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { enviar } from "../api";
 import { Alerta, Carregando, Modal, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import "./adminContas.css";
 
 /** GET /api/admin/escritorios/primeiros-passos: os 7 primeiros passos de cada conta (app/gestao/primeiros_passos.py). */
 interface Progresso { feitos: number; total: number; completo: boolean; faltam: string[] }
@@ -269,13 +271,13 @@ export function TelaAdminEscritorios() {
       {!dados ? <Carregando erro={erro} /> : total === 0 ? (
         <div className="panel"><Vazio icone={<Building2 />}>Nenhuma conta ainda. Clique em <b>Sincronizar com LawChat</b> para puxar as contas.</Vazio></div>
       ) : (
-        <div className="lst"><table>
+        <div className="lst contas-lst"><table>
           <thead><tr>
-            <th>Nome fantasia / Razão social</th><th>CNPJ</th><th>Situação</th><th>Função de agente</th><th>Plano</th><th>Webhook</th><th>Progresso</th><th>Última sync</th>
+            <th>Conta</th><th>Situação</th><th>Função de agente</th><th>Plano</th><th>Progresso</th>
             <th style={{ textAlign: "right" }}>Ações</th>
           </tr></thead>
           <tbody>
-            {filtradas.length === 0 && <tr><td colSpan={9} className="muted" style={{ textAlign: "center", padding: 28 }}>Nenhuma conta encontrada.</td></tr>}
+            {filtradas.length === 0 && <tr><td colSpan={6} className="muted" style={{ textAlign: "center", padding: 28 }}>Nenhuma conta encontrada.</td></tr>}
             {filtradas.map((l) => {
               const c = l.conta_helena ?? {};
               const [classeSit, textoSit] = SITUACAO_CONTA[l.situacao] ?? ["", l.situacao];
@@ -286,13 +288,14 @@ export function TelaAdminEscritorios() {
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                       <FotoConta nome={l.nome} foto={l.conta_lawchat && !c.foto ? fotoLawChat : c.foto} />
                       <div style={{ minWidth: 0 }}>
-                        <div className="t" style={{ whiteSpace: "nowrap" }}>{l.nome}{l.conta_lawchat && <span className="chip ac" style={{ marginLeft: 6 }}>Conta admin LawChat</span>}</div>
-                        <div className="s" style={{ whiteSpace: "nowrap" }}>{c.razao_social ?? (l.id_conta_helena ? "—" : "sem conta no LawChat")}</div>
+                        <div className="t contas-nome">{l.nome}{l.conta_lawchat && <span className="chip ac" style={{ marginLeft: 6 }}>Conta admin LawChat</span>}</div>
+                        <div className="s contas-sub">{c.razao_social ?? (l.id_conta_helena ? "—" : "sem conta no LawChat")}
+                          {(c.documento_formatado ?? c.documento) && <span className="mono"> · {c.documento_formatado ?? c.documento}{c.tipo_pessoa ? ` ${c.tipo_pessoa}` : ""}</span>}</div>
                       </div>
                     </div>
                   </td>
-                  <td className="mono" style={{ fontSize: 13, whiteSpace: "nowrap" }}>{c.documento_formatado ?? c.documento ?? "—"}{c.tipo_pessoa && <span className="s" style={{ marginLeft: 6 }}>{c.tipo_pessoa}</span>}</td>
-                  <td><span className={`chip ${classeSit}`}><span className="d" />{textoSit}</span></td>
+                  <td><div className="contas-pilha"><span className={`chip ${classeSit}`}><span className="d" />{textoSit}</span>
+                    <span className={`chip ${classeWh}`} title={l.sync_helena?.erro ?? "Webhook da conta"}><span className="d" />{textoWh}</span></div></td>
                   <td>
                     {l.agente_habilitado ? (
                         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -307,19 +310,11 @@ export function TelaAdminEscritorios() {
                       )}
                   </td>
                   <td>
-                    <select className="inp" style={{ width: "auto", minWidth: 130, height: 32, fontSize: 13 }} aria-label={`Plano de ${l.nome}`}
-                      value={planoDe(l.id)} disabled={!carteiras.dados || !planos.dados || linhaOcupada === l.id}
-                      title="Sem plano = tudo liberado (conta antiga). Com plano, a Biblioteca segue o plano."
-                      onChange={(e) => trocarPlano(l, e.target.value)}>
-                      <option value="">Sem plano (tudo liberado)</option>
-                      {(planos.dados ?? []).filter((p) => p.ativo || p.id === planoDe(l.id)).map((p) => (
-                        <option key={p.id} value={p.id}>{p.selo ? `${p.selo} ` : ""}{p.nome}</option>
-                      ))}
-                    </select>
+                    <SeletorPlano planos={planos.dados ?? []} atual={planoDe(l.id)} nome={l.nome}
+                      desativado={!carteiras.dados || !planos.dados || linhaOcupada === l.id} aoTrocar={(id) => trocarPlano(l, id)} />
                   </td>
-                  <td><span className={`chip ${classeWh}`} title={l.sync_helena?.erro ?? undefined}><span className="d" />{textoWh}</span></td>
-                  <td><CelulaProgresso p={progresso.dados?.[l.id]} carregando={!progresso.dados && !progresso.erro} /></td>
-                  <td className="s" style={{ whiteSpace: "nowrap" }} title={quando(l.sincronizado_em)}>{haQuanto(l.sincronizado_em)}</td>
+                  <td><CelulaProgresso p={progresso.dados?.[l.id]} carregando={!progresso.dados && !progresso.erro} />
+                    <div className="s contas-sync" title={quando(l.sincronizado_em)}>sync {haQuanto(l.sincronizado_em)}</div></td>
                   <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
                     <button className="btn sm ghost" onClick={() => sincronizarUma(l)} disabled={!l.id_conta_helena || linhaOcupada === l.id}
                       title="Sincronizar esta conta com o LawChat" aria-label={`Sincronizar ${l.nome} com o LawChat`}>
@@ -344,6 +339,40 @@ export function TelaAdminEscritorios() {
       {acesso && <EnviarAcesso linha={acesso} aoFechar={() => setAcesso(null)} />}
       {passos && <PassosDaConta linha={passos} aoFechar={() => { setPassos(null); recarregar(); }} aoAtivarProduto={() => ativarPrimeiro(passos.id)} />}
     </>
+  );
+}
+
+type PlanoOpcao = { id: string; nome: string; selo?: string | null; ativo: boolean };
+
+/** Escolha do plano da conta: pílula com a medalha e o nome; abre uma lista com cada plano. */
+function SeletorPlano({ planos, atual, nome, desativado, aoTrocar }: {
+  planos: PlanoOpcao[]; atual: string; nome: string; desativado: boolean; aoTrocar: (id: string) => void;
+}) {
+  const escolhido = planos.find((p) => p.id === atual);
+  const opcoes = planos.filter((p) => p.ativo || p.id === atual);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild disabled={desativado}>
+        <button type="button" className={`plano-pilula${escolhido ? " tem" : ""}`} aria-label={`Plano de ${nome}`}
+          title="Sem plano = tudo liberado (conta antiga). Com plano, a Biblioteca segue o plano.">
+          <span className="plano-selo">{escolhido ? (escolhido.selo || "📦") : "∞"}</span>
+          <span className="plano-nome">{escolhido ? escolhido.nome : "Sem plano"}</span>
+          <ChevronDown size={14} />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="plano-menu">
+        <DropdownMenuItem onSelect={() => atual !== "" && aoTrocar("")}>
+          <span className="plano-selo">∞</span><span className="plano-op"><b>Sem plano</b><small>Tudo liberado (conta antiga)</small></span>
+          {atual === "" && <Check size={15} className="plano-ok" />}
+        </DropdownMenuItem>
+        {opcoes.map((p) => (
+          <DropdownMenuItem key={p.id} onSelect={() => p.id !== atual && aoTrocar(p.id)}>
+            <span className="plano-selo">{p.selo || "📦"}</span><span className="plano-op"><b>{p.nome}</b></span>
+            {p.id === atual && <Check size={15} className="plano-ok" />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
