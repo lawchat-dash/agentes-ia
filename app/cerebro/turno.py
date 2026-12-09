@@ -486,6 +486,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     if catalogo:
         _beneficiario_proprio_pela_fala(entrada, produto, saida)
         _renda_listada_pela_fala(entrada, produto, saida)
+        _data_na_virada_do_ano(entrada, saida)
+        _vinculo_sem_confirmacao(entrada, saida)
         _renda_total_pela_fala(entrada, produto, saida)
         _renda_junta(entrada, produto, saida)
         if _e_bpc(_familia(produto)):
@@ -1107,6 +1109,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("renda_nao_desqualifica", renda_fora))      # leve: na insistência não desqualifica
         if trocado := _motivo_trocado(produto, saida, tentativas, destino, textos_ditos):
             guardas.append(_Guarda("motivo_trocado", trocado))                  # só na 2ª: não desqualifica
+        if _pede_documento_ja_enviado(entrada, textos_ditos):
+            guardas.append(_Guarda("documento_ja_enviado", ORIENTACAO_DOCUMENTO_JA_ENVIADO))
+        if _so_eco_do_lead(entrada, textos_ditos):
+            guardas.append(_Guarda("eco_sozinho", ORIENTACAO_ECO_SOZINHO))
         if _advogado_negado(saida, destino, etapa, textos_ditos):
             guardas.append(_Guarda("advogado_negado", ORIENTACAO_ADVOGADO_NEGADO))
         if destino and destino != "desqualificado" and _nao_entendeu(entrada):
@@ -5346,6 +5352,103 @@ ORIENTACAO_ADVOGADO_NEGADO = ("O lead respondeu que NÃO tem advogado neste caso
                               "próxima pergunta do roteiro. Deixe transferir_para vazio.")
 
 
+# Lead real (09/12, Auxílio, Coelho): o lead mandou relatório médico, laudo de ultrassom e o deferimento do INSS e disse
+# "já mandei, tá aí com você"; a IA perguntou "Você possui algum documento médico da época do acidente?" mais duas vezes.
+_DOCUMENTO_MEDICO_NA_MIDIA = re.compile(
+    r"\b(?:relatorio medic\w*|laudo\w*|atestado\w*|exame\w*|ultrassom\w*|ultrassonografia|ressonancia|radiografia|raio ?x|"
+    r"tomografia|receita medica|pericia\w*|prontuario|comunicacao de decisao|auxilio doenca)\b")
+_LEAD_DIZ_QUE_MANDOU = re.compile(r"\b(?:mandei|enviei|te mandei|ja mandei|ja enviei|ta ai|esta ai|tá aí)\b.{0,60}"
+                                  r"\b(?:laudo|atestado|relatorio|exame|ultrassom|documento|ressonancia|raio)\w*")
+_PERGUNTA_DE_DOCUMENTO = re.compile(r"\b(?:possui|tem|teria|ainda tem|guardou|consegue)\b.{0,50}\b(?:documento|laudo|atestado|"
+                                    r"relatorio|exame)s?\b")
+ORIENTACAO_DOCUMENTO_JA_ENVIADO = ("O lead já mandou documentos médicos nesta conversa (estão no histórico). Não pergunte "
+                                   "se ele tem documento: agradeça em 1 frase curta e faça a próxima pergunta do roteiro.")
+
+
+def _lead_mandou_documento_medico(entrada: Entrada) -> bool:
+    falas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+    falas += [str(t or "") for t in entrada.novas or []]
+    for fala in falas:
+        normal = normalizar_texto(fala)
+        if fala.lstrip().startswith("[O lead enviou") and _DOCUMENTO_MEDICO_NA_MIDIA.search(normal) \
+                and "nao foi possivel" not in normal:
+            return True
+        if _LEAD_DIZ_QUE_MANDOU.search(normal):
+            return True
+    return False
+
+
+def _pede_documento_ja_enviado(entrada: Entrada, textos: list[str]) -> bool:
+    perguntas = [q for t in textos for q in _PERGUNTA.findall(t or "")]
+    return any(_PERGUNTA_DE_DOCUMENTO.search(normalizar_texto(q)) for q in perguntas) and _lead_mandou_documento_medico(entrada)
+
+
+# Lead real (09/12, Auxílio): "Auxiliar de refrigeração" -> "Você era auxiliar de refrigeração na época, certo?" e a conversa
+# parou num turno só para o lead dizer "Certo". Quando a ÚNICA pergunta da resposta só repete o que o lead acabou de dizer
+# com clareza, a IA faz a próxima pergunta do roteiro.
+_FIM_DE_ECO = re.compile(r",?\s*(?:certo|correto|e isso|isso mesmo|ne|confere|tudo certo)\s*\?\s*$")
+_PALAVRAS_VAZIAS = frozenset("""a o as os de da do das dos e em no na nos nas um uma que voce era eu foi com por para pra
+    na epoca isso mesmo certo correto entao so pra confirmar seu sua ja tem""".split())
+ORIENTACAO_ECO_SOZINHO = ("Você só repetiu o que o lead acabou de dizer, com \"certo?\" no fim. Não confirme: o lead foi "
+                          "claro. Faça a próxima pergunta do roteiro.")
+
+
+def _so_eco_do_lead(entrada: Entrada, textos: list[str]) -> bool:
+    perguntas = [q.strip() for t in textos for q in _PERGUNTA.findall(t or "")]
+    if len(perguntas) != 1 or not _FIM_DE_ECO.search(normalizar_texto(perguntas[0]) + "?"):
+        return False
+    fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
+    if not fala or len(fala) > 120 or re.search(r"\b(?:acho|talvez|nao sei|mais ou menos|ou)\b", fala):
+        return False
+    da_fala = {p for p in re.findall(r"[a-z0-9]{3,}", fala) if p not in _PALAVRAS_VAZIAS}
+    da_pergunta = {p for p in re.findall(r"[a-z0-9]{3,}", normalizar_texto(perguntas[0])) if p not in _PALAVRAS_VAZIAS}
+    return bool(da_fala) and len(da_fala & da_pergunta) >= max(1, round(len(da_fala) * 0.8)) \
+        and len(da_pergunta - da_fala) <= 3
+
+
+# Lead real (09/12, Auxílio): "foi no finalzinho de 2013, de dezembro para janeiro mais ou menos de 2014" virou
+# acidente_mes = 12 e acidente_ano = 2014 (dezembro de 2014, um ano depois). Dezembro na virada para janeiro de um ano
+# é dezembro do ano anterior.
+_VIRADA_DO_ANO = re.compile(r"\bdez(?:embro)?\b.{0,12}\b(?:para|pra|ou|e|a)\b.{0,6}\bjan(?:eiro)?\b.{0,40}?\b(20\d\d|19\d\d)\b")
+
+
+def _data_na_virada_do_ano(entrada: Entrada, saida: Saida) -> None:
+    fatos = saida.fatos_depois
+    if str(fatos.get("acidente_mes") or "") not in ("12", "12.0") and fatos.get("acidente_mes") != 12:
+        return
+    achado = _VIRADA_DO_ANO.search(normalizar_texto(" ".join(str(t or "") for t in entrada.novas or [])))
+    if not achado:
+        return
+    ano = int(achado.group(1)) - 1
+    if str(fatos.get("acidente_ano") or "") == str(ano):
+        return
+    saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "acidente_ano"]
+    saida.fatos_novos.append({"chave": "acidente_ano", "valor": ano, "trecho": achado.group(0)[:120], "fonte": "sistema"})
+    fatos["acidente_ano"] = ano
+
+
+# Lead real (09/12, Auxílio): "Você estava registrado com carteira assinada?" -> "Trabalhava em uma empresa chamada
+# Coprest Engenharia" virou vinculo_na_data = clt e a IA afirmou "você trabalhava registrado". Trabalhar numa empresa não
+# diz se era de carteira: sem uma palavra que confirme, o fato sai e a IA pergunta de novo, em sim ou não.
+_CONFIRMA_CARTEIRA = re.compile(r"\b(?:sim|isso|registrad\w*|carteira|clt|fichad\w*|assinad\w*|com certeza|claro|era sim|"
+                                r"estava sim|tinha sim|exato|correto|certo)\b")
+
+
+def _vinculo_sem_confirmacao(entrada: Entrada, saida: Saida) -> None:
+    novos = [f for f in saida.fatos_novos if f.get("chave") == "vinculo_na_data" and f.get("valor") == "clt"
+             and f.get("fonte") != "sistema"]
+    if not novos or _CONFIRMA_CARTEIRA.search(normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))):
+        return
+    saida.fatos_novos[:] = [f for f in saida.fatos_novos if f not in novos]
+    if entrada.fatos.get("vinculo_na_data") not in (None, ""):
+        saida.fatos_depois["vinculo_na_data"] = entrada.fatos["vinculo_na_data"]
+    else:
+        saida.fatos_depois.pop("vinculo_na_data", None)
+    saida.eventos.append(_evento("vinculo_sem_confirmacao", "info", "lawchat",
+                                 "O lead disse onde trabalhava, mas não que era de carteira assinada: o vínculo não foi "
+                                 "gravado como CLT."))
+
+
 def _advogado_negado(saida: Saida, destino: str, etapa: str, textos: list[str]) -> bool:
     if str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "nao":
         return False
@@ -7767,7 +7870,8 @@ def _resposta_do_pedido_de_correcao(entrada: Entrada, extracao: Any, pergunta: s
 # como antes: não têm conserto por recorte, e o balão repetido já sai em _sem_baloes_ja_enviados.
 TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "pergunta_de_dado_informado",
                       "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise",
-                      "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado")
+                      "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado",
+                      "documento_ja_enviado")
 TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
@@ -7817,6 +7921,8 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
     if "frase_proibida_bpc" in codigos and _FRASE_PROIBIDA_BPC.search(normalizar_texto(frase)):
         return True
     if "renda_falada_ao_lead" in codigos and _FALA_DE_LIMITE.search(normalizar_texto(frase)):
+        return True
+    if "documento_ja_enviado" in codigos and "?" in frase and _PERGUNTA_DE_DOCUMENTO.search(normalizar_texto(frase)):
         return True
     if "advogado_negado" in codigos and _DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(frase)):
         return True

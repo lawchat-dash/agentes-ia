@@ -290,8 +290,14 @@ _DE_COMPREENSAO = re.compile(r"\b(?:entend\w*|ficou claro|faz sentido|deu para o
 
 
 def pergunta_negativa(pergunta_normal: str) -> bool:
-    """A pergunta afirma uma negação ("Você não tem advogado..., correto?", "você nunca trabalhou de carteira?")."""
-    return bool(_NEGACAO_NA_PERGUNTA.search(_OPCAO_NEGATIVA.sub(" ", pergunta_normal or "")))
+    """A pergunta afirma uma negação ("Você não tem advogado..., correto?", "você nunca trabalhou de carteira?").
+
+    09/12 (lead real, Auxílio): "Você disse que não registraram como acidente de trabalho, MAS você estava afastado pelo
+    INSS com auxílio-doença, correto?" + "Sim" virou auxilio_doenca = nao. Com "mas"/"porém", o que se pergunta é o que
+    vem depois: a negação de antes é só o contexto."""
+    texto = _OPCAO_NEGATIVA.sub(" ", pergunta_normal or "")
+    partes = re.split(r"\b(?:mas|porem|entretanto|contudo)\b", texto)
+    return bool(_NEGACAO_NA_PERGUNTA.search(partes[-1]))
 
 
 def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterable[str],
