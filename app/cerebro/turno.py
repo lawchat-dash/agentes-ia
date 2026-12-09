@@ -1166,13 +1166,15 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("documento_ja_enviado", ORIENTACAO_DOCUMENTO_JA_ENVIADO))
         if _pede_prova_rural_sem_rural(entrada, textos_ditos):
             guardas.append(_Guarda("prova_rural_sem_rural", ORIENTACAO_PROVA_RURAL))
+        if _familia(produto) == "auxilio_acidente" and _so_depois_que_acabar(textos_ditos):
+            guardas.append(_Guarda("so_depois_que_acabar", ORIENTACAO_SO_DEPOIS_QUE_ACABAR))   # leve: refaz uma vez
         if _so_eco_do_lead(entrada, textos_ditos):
             guardas.append(_Guarda("eco_sozinho", ORIENTACAO_ECO_SOZINHO))
         if destino == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt":
             # 09/12 (lead real, Auxílio): carteira assinada na data do acidente já confirmada e a IA foi ao período de
             # graça (umas seis perguntas a mais: saída do emprego, seguro-desemprego, data de novo).
             guardas.append(_Guarda("periodo_de_graca_com_clt", ORIENTACAO_PERIODO_COM_CLT))
-        if _advogado_negado(saida, destino, etapa, textos_ditos):
+        if _advogado_negado(saida, destino, etapa, textos_ditos, entrada):
             guardas.append(_Guarda("advogado_negado", ORIENTACAO_ADVOGADO_NEGADO))
         if destino and destino != "desqualificado" and _nao_entendeu(entrada):
             guardas.append(_Guarda("nao_entendeu", ORIENTACAO_NAO_ENTENDEU))
@@ -5539,7 +5541,7 @@ _MOTIVOS_DO_TEXTO = (
 _DIZ_QUE_TEM_ADVOGADO = re.compile(
     r"(?<!nao )\b(?:tem|possui|ja tem|esta com) (?:um |outro |o )?a[dv]?[ei]?vogad\w*|\boutro a[dv]?[ei]?vogad\w*|"
     r"\bacompanhad\w* por (?:um |outro )?adv|\brepresentacao ativa\b|\bseu a[dv]?[ei]?vogad\w* (?:atual|ja)\b")
-ORIENTACAO_ADVOGADO_NEGADO = ("O lead respondeu que NÃO tem advogado neste caso. Não diga que ele já tem advogado, não fale "
+ORIENTACAO_ADVOGADO_NEGADO = ("O lead não disse que tem advogado neste caso. Não diga que ele já tem advogado, não fale "
                               "de conflito nem de representação, e não desqualifique por isso: siga a qualificação com a "
                               "próxima pergunta do roteiro. Deixe transferir_para vazio.")
 
@@ -5608,6 +5610,28 @@ def _lead_disse_rural(entrada: Entrada) -> bool:
 
 def _pede_prova_rural_sem_rural(entrada: Entrada, textos: list[str]) -> bool:
     return any(_PEDE_PROVA_RURAL.search(normalizar_texto(t or "")) for t in textos) and not _lead_disse_rural(entrada)
+
+
+# Ticket do n8n (08/12, Auxílio): lead com auxílio-doença até maio ouviu "você só pode pedir o auxílio-acidente depois que
+# o seu auxílio acabar" e foi embora ("em maio eu volto"). Decisão do dono (09/12): quem ainda recebe auxílio-doença
+# fecha o contrato já; a equipe dá entrada quando o benefício acabar. "Só depois que acabar" sozinho espanta o lead.
+_SO_DEPOIS_QUE_ACABAR = re.compile(
+    r"\b(?:so|somente|apenas) (?:pode|vai poder|consegue|e possivel|da pra|da para)\b[^.!?]{0,60}"
+    r"\b(?:pedir|dar entrada|solicitar|iniciar|entrar)\b[^.!?]{0,80}\b(?:depois|apos|quando)\b[^.!?]{0,60}"
+    r"\b(?:acabar|terminar|termino|fim|encerrar|cessar)\w*"
+    r"|\bnao (?:e possivel|pode|da pra|da para) (?:pedir|solicitar|dar entrada)\b[^.!?]{0,60}\benquanto\b"
+    r"|\benquanto\b[^.!?]{0,80}\bnao (?:e possivel|pode|da pra|da para) (?:pedir|solicitar|dar entrada)\b")
+_ASSINANDO_AGORA = re.compile(r"\b(?:assinando agora|deixar tudo pronto|deixa(?:mos|r)? tudo (?:pronto|preparado)|"
+                              r"ja (?:prepara|preparamos|deixamos)|na hora certa|sem perder)\b")
+ORIENTACAO_SO_DEPOIS_QUE_ACABAR = (
+    "Não diga só que o pedido tem que esperar o auxílio-doença acabar: isso faz o lead ir embora. Diga que o "
+    "auxílio-acidente começa quando o auxílio-doença acabar e que, assinando agora, a equipe já deixa tudo pronto e dá "
+    "entrada na hora certa, sem ele perder nenhum mês. Siga o roteiro (a formalização continua agora).")
+
+
+def _so_depois_que_acabar(textos: list[str]) -> bool:
+    texto = normalizar_texto(" ".join(t or "" for t in textos))
+    return bool(_SO_DEPOIS_QUE_ACABAR.search(texto)) and not _ASSINANDO_AGORA.search(texto)
 
 
 def _pede_documento_ja_enviado(entrada: Entrada, textos: list[str]) -> bool:
@@ -5768,8 +5792,24 @@ def _ano_dito_por_extenso(entrada: Entrada, saida: Saida) -> None:
     fatos["acidente_ano"] = ano
 
 
-def _advogado_negado(saida: Saida, destino: str, etapa: str, textos: list[str]) -> bool:
-    if str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "nao":
+# Ticket do n8n (09/12, Auxílio): desqualificado por período de graça, o lead respondeu "Tudo certo" e a IA mandou
+# "Vi aqui que o seu caso já está sendo acompanhado por outro advogado... representação ativa". Ele nunca falou de
+# advogado. A trava vale também quando o lead nunca disse que tem advogado (não só quando disse que não tem).
+_LEAD_DIZ_QUE_TEM_ADVOGADO = re.compile(r"\b(?:tenho|tem|meu|minha|com) (?:um |uma |o |a )?(?:advogad\w*|doutor\w*|dra?\b)|"
+                                        r"\badvogad\w* (?:ja )?(?:cuida|esta|ta|entrou)\b|\bprocesso com outr\w*")
+
+
+def _lead_falou_de_advogado(entrada: Entrada | None) -> bool:
+    if entrada is None:
+        return False
+    falas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+    falas += [str(t or "") for t in entrada.novas or []]
+    return any(_LEAD_DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(f)) for f in falas)
+
+
+def _advogado_negado(saida: Saida, destino: str, etapa: str, textos: list[str], entrada: Entrada | None = None) -> bool:
+    fato = str(saida.fatos_depois.get("tem_advogado_no_caso") or "")
+    if fato == "sim" or (fato != "nao" and (entrada is None or _lead_falou_de_advogado(entrada))):
         return False
     if destino != "desqualificado" and etapa != "desqualificado":
         return False
