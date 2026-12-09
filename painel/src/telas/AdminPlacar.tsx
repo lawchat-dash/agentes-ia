@@ -4,22 +4,23 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, Building2, Check, ChevronDown, Info, Search, X, CircleDollarSign, ClipboardList, FileCheck2,
+  AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, Building2, Check, CheckCheck, ChevronDown, Info, Search, X, CircleDollarSign, ClipboardList, FileCheck2,
   Gauge, RefreshCw, ShieldCheck, Sparkles, Target, Trophy, TrendingUp, Zap,
 } from "lucide-react";
-import { Cabecalho, Carregando, useCarregar } from "../componentes/ui";
+import { api } from "../api";
+import { Cabecalho, Carregando, useAcao, useCarregar } from "../componentes/ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import "./placar.css";
 
 interface Kpis {
   leads: number; assinados: number; confeccionados: number; desqualificados: number; conversao: number | null;
-  eficiencia: number | null; qualificados: number; qualificado_pct: number | null; conversas: number; com_defeito: number;
+  eficiencia: number | null; qualificados: number; qualificado_pct: number | null; conversas: number; com_defeito: number; com_defeito_aberto: number;
   sem_defeito_pct: number | null; custo_usd: number; custo_brl: number; tokens: number;
   custo_por_lead_brl: number | null; custo_por_contrato_brl: number | null;
 }
 interface Etapa { fase: string; nome: string; chegaram: number; pct_total: number | null }
 interface Defeito {
-  codigo: string; nome: string; explicacao: string; conversas: number; antes: number | null;
+  codigo: string; nome: string; explicacao: string; conversas: number; antes: number | null; resolvidos: number; todas: number;
   exemplos: { id_lead: string; escritorio: string; trecho: string }[];
 }
 interface Semana {
@@ -144,6 +145,20 @@ function Funil({ etapas, desq }: { etapas: Etapa[]; desq: number }) {
             <small>· {total ? Math.round((p.n / total) * 100) : 0}%</small></span>
         ))}
       </div>
+      {/* Passagem de uma etapa para a seguinte: onde os leads param (pedido do dono, 09/12: o funil tinha espaço vazio). */}
+      <div className="pl-passos">
+        {xy.slice(0, -2).map((p, i) => {
+          const prox = xy[i + 1];
+          const taxa = p.n ? Math.round((prox.n / p.n) * 100) : null;
+          return (
+            <div key={p.nome} className="pl-passo">
+              <span className="pl-passo-de"><i style={{ background: CORES_FUNIL[i] }} />{p.nome} → {prox.nome}</span>
+              <b className={taxa == null ? "" : taxa >= 50 ? "bom" : taxa >= 25 ? "medio" : "ruim"}>{taxa == null ? "—" : `${taxa}%`}</b>
+              <small>{prox.n} de {p.n}</small>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -231,11 +246,19 @@ export function TelaAdminPlacar() {
   // a lista de escritórios do filtro: todos (o servidor manda), guardada para não sumir ao filtrar
   const [opcoes, setOpcoes] = useState<OpcaoEscritorio[]>([]);
   useEffect(() => { if (dados?.opcoes_escritorios?.length) setOpcoes(dados.opcoes_escritorios); }, [dados]);
+  const [atualizado, setAtualizado] = useState("");
+  useEffect(() => { if (dados) setAtualizado(new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })); }, [dados]);
+  const { ocupado, executar } = useAcao();
+  const resolver = (codigo: string, leads: string[]) => executar(async () => {
+    await api("/admin/placar/defeitos/resolver", { metodo: "POST", corpo: { codigo, leads } });
+    await recarregar();
+  }, leads.length > 1 ? "Defeitos marcados como resolvidos." : "Defeito marcado como resolvido.");
 
   const acoes = (
     <div className="pl-acoes">
-      {dados && <span className="pl-pill"><i style={{ background: "#16a34a" }} />{num(dados.kpis.conversas)} conversas</span>}
-      {dados && <span className="pl-pill"><i style={{ background: "#f59e0b" }} />{num(dados.kpis.assinados)} contratos</span>}
+      {dados && <span className="pl-pill"><i style={{ background: "#3b82f6" }} />{dados.periodo.rotulo}{atualizado ? ` · atualizado às ${atualizado}` : ""}</span>}
+      {dados && <span className="pl-pill"><i style={{ background: "#16a34a" }} />{num(dados.kpis.conversas)} conversas · {pct(dados.kpis.sem_defeito_pct, 0)} sem defeito</span>}
+      {dados && <span className="pl-pill"><i style={{ background: "#f59e0b" }} />{num(dados.kpis.assinados)} {dados.kpis.assinados === 1 ? "contrato" : "contratos"}</span>}
       <button className="btn" onClick={() => recarregar()} disabled={carregando}><RefreshCw size={15} className={carregando ? "gira" : ""} /> Atualizar</button>
     </div>
   );
@@ -290,27 +313,39 @@ export function TelaAdminPlacar() {
             <section className="pl-card">
               <div className="pl-abas2" role="tablist">
                 <button role="tab" aria-selected={abaDir === "defeitos"} className={abaDir === "defeitos" ? "on" : ""} onClick={() => setAbaDir("defeitos")}>
-                  <ClipboardList size={15} /> Defeitos <span className="pl-badge">{num(dados.kpis.com_defeito)}</span></button>
+                  <ClipboardList size={15} /> Defeitos <span className="pl-badge">{num(dados.kpis.com_defeito_aberto)}</span></button>
                 <button role="tab" aria-selected={abaDir === "antes"} className={abaDir === "antes" ? "on" : ""} onClick={() => setAbaDir("antes")}>
                   <Target size={15} /> Antes × depois (n8n)</button>
               </div>
               {abaDir === "defeitos" ? (
                 <>
-                  <div className="pl-grande vermelho">{num(dados.kpis.com_defeito)}</div>
-                  <p className="pl-sub">conversas com defeito · {dados.periodo.rotulo}</p>
-              <p className="pl-sub">Achados automaticamente nas mensagens que a IA mandou. Clique para ver exemplos.{dados.aviso_defeitos ? ` ${dados.aviso_defeitos}` : ""}</p>
+                  <div className={`pl-grande ${dados.kpis.com_defeito_aberto ? "vermelho" : ""}`}>{num(dados.kpis.com_defeito_aberto)}</div>
+                  <p className="pl-sub">conversas com defeito em aberto · {dados.periodo.rotulo}
+                    {dados.kpis.com_defeito > dados.kpis.com_defeito_aberto ? ` · ${num(dados.kpis.com_defeito - dados.kpis.com_defeito_aberto)} já conferidas e resolvidas` : ""}</p>
+              <p className="pl-sub">Achados automaticamente nas mensagens que a IA mandou. Clique para ver as conversas e marque como resolvido o que já foi conferido e corrigido.{dados.aviso_defeitos ? ` ${dados.aviso_defeitos}` : ""}</p>
               <ul className="pl-defeitos">
                 {dados.defeitos.map((d) => (
                   <li key={d.codigo} className={d.conversas ? "" : "zero"}>
                     <button onClick={() => setAberto(aberto === d.codigo ? null : d.codigo)} disabled={!d.exemplos.length}>
                       <span className="pl-def-nome">{d.nome}<small>{d.explicacao}</small></span>
-                      <span className="pl-def-n">{d.antes != null && d.antes !== d.conversas && <small className={d.conversas < d.antes ? "bom" : "ruim"}>antes {d.antes}</small>}<b>{d.conversas}</b>
+                      <span className="pl-def-n">{d.resolvidos > 0 && <small className="ok">✓ {d.resolvidos} resolvido{d.resolvidos > 1 ? "s" : ""}</small>}
+                        {d.antes != null && d.antes !== d.todas && <small className={d.todas < d.antes ? "bom" : "ruim"}>antes {d.antes}</small>}<b>{d.conversas}</b>
                         {d.exemplos.length > 0 && <ChevronDown size={15} className={aberto === d.codigo ? "vira" : ""} />}</span>
                     </button>
                     {aberto === d.codigo && (
-                      <div className="pl-exemplos">{d.exemplos.map((x) => (
-                        <Link key={x.id_lead} to={`/admin/execucoes?busca=${x.id_lead}`}><b>{x.escritorio}</b>“{x.trecho}”</Link>
-                      ))}</div>
+                      <div className="pl-exemplos">
+                        {d.exemplos.map((x) => (
+                          <div key={x.id_lead} className="pl-exemplo">
+                            <Link to={`/admin/execucoes?busca=${x.id_lead}`}><b>{x.escritorio}</b>“{x.trecho}”</Link>
+                            <button className="btn sm" disabled={ocupado} onClick={() => resolver(d.codigo, [x.id_lead])} title="Já conferi e está corrigido">
+                              <Check size={14} /> Resolvido</button>
+                          </div>
+                        ))}
+                        {d.exemplos.length > 1 && (
+                          <button className="btn sm ghost pl-todos" disabled={ocupado} onClick={() => resolver(d.codigo, d.exemplos.map((x) => x.id_lead))}>
+                            <CheckCheck size={14} /> Marcar as {d.exemplos.length} como resolvidas</button>
+                        )}
+                      </div>
                     )}
                   </li>
                 ))}

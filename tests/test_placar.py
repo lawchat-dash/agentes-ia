@@ -139,3 +139,18 @@ async def test_numeros_da_lawchat_nao_contam(ambiente):  # noqa: F811
                       ("5531977770002", False), ("5521986936492", False)):
         achou = await banco._pool.fetchval(f"select {_chave('$1::text')} in ({lista})", tel)
         assert achou is fora, tel
+
+
+def test_resolvido_nao_vira_vitoria_falsa():
+    """Pedido do dono (09/12): marcar defeitos como resolvidos tira da contagem em aberto, mas a vitória compara o que
+    aconteceu de fato ("todas"), não o que sobrou em aberto."""
+    k = {"assinados": 0, "sem_defeito_pct": None, "conversao": None, "custo_por_lead_brl": None}
+    defeitos = [{"nome": "Pergunta repetida", "conversas": 0, "resolvidos": 5, "todas": 5, "antes": 5}]
+    textos = [v["texto"] for v in pl.vitorias(k, dict(k), [], defeitos)]
+    assert not any("Pergunta repetida" in t for t in textos)
+
+
+def test_rota_de_resolver_registrada():
+    rotas = {(r.path, tuple(sorted(r.methods))) for r in pl.api.routes}
+    assert ("/api/admin/placar/defeitos/resolver", ("POST",)) in rotas
+    assert pl.TIPO_RESOLVIDO == "defeito_resolvido"

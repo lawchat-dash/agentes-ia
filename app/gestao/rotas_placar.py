@@ -30,6 +30,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from app.cobranca import COTACAO_PADRAO
 from app.gestao.cache_curto import CacheCurto
@@ -59,6 +60,16 @@ DEFEITOS = {
 _ROBO = re.compile(r"^\s*(entendi|anotado|anotei|certo\s*,|obrigad[ao] por (compartilhar|me contar))", re.I)
 _ACENTO = re.compile(r"[a-z][A-F][0-9][a-z]|Ã[\u0080-¿§£©¡³ª]")
 BALOES_SEGUIDOS = 6
+MAX_EXEMPLOS = 50               # conversas listadas por defeito (para abrir e marcar como resolvida)
+# Defeito que a equipe conferiu e marcou como resolvido (pedido do dono, 09/12): um evento 'info' por conversa e tipo
+# (não aparece em Erros). O defeito daquela conversa sai da contagem em aberto; o % sem defeito segue com todos.
+TIPO_RESOLVIDO = "defeito_resolvido"
+
+
+async def defeitos_resolvidos(pool: Any) -> set[tuple[str, str]]:
+    linhas = await pool.fetch("select id_lead::text as lead, detalhe->>'codigo' as codigo from agentesia_eventos "
+                              "where tipo = $1 and id_lead is not null", TIPO_RESOLVIDO)
+    return {(r["lead"], r["codigo"]) for r in linhas}
 
 
 def _normalizar(texto: str) -> str:
@@ -115,6 +126,39 @@ def defeitos_da_conversa(msgs: list[dict[str, Any]]) -> dict[str, str]:
             perguntas.append(p)
             lead_falou_depois = False
     return achados
+
+
+# ------------------------------------------------------------------ marcar como resolvido
+class DefeitoResolvido(BaseModel):
+    codigo: str
+    leads: list[str] = Field(min_length=1, max_length=MAX_EXEMPLOS)
+
+
+@api.post("/defeitos/resolver")
+async def resolver_defeitos(dados: DefeitoResolvido, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Marca o defeito destas conversas como resolvido (conferido pela equipe). Pode marcar de novo sem duplicar."""
+    if dados.codigo not in DEFEITOS:
+        raise HTTPException(400, "Defeito inválido.")
+    leads = sorted({x for x in dados.leads if UUID.fullmatch(x)})
+    if not leads:
+        raise HTTPException(400, "Nenhuma conversa válida.")
+    pool = _repo(pedido).pool
+    feitos = await pool.fetchval(
+        """with novos as (
+             insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe,
+                                            resolvido_em, resolvido_por)
+             select l.id_escritorio, l.id, $1, 'info', 'lawchat', $2, jsonb_build_object('codigo', $3::text), now(),
+                    $5::uuid
+               from agentesia_leads l
+              where l.id = any($4::uuid[])
+                and not exists (select 1 from agentesia_eventos e where e.id_lead = l.id and e.tipo = $1
+                                  and e.detalhe->>'codigo' = $3)
+             returning 1)
+           select count(*)::int from novos""",
+        TIPO_RESOLVIDO, f"Defeito marcado como resolvido: {DEFEITOS[dados.codigo][0]}", dados.codigo, leads,
+        ctx.id_usuario)
+    _CACHE.limpar()
+    return {"ok": True, "marcados": feitos}
 
 
 # ------------------------------------------------------------------ períodos
@@ -239,26 +283,36 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         for j in janela_de(m["enviada_em"]):
             por_janela.setdefault((m["lead"], j), []).append(dict(m))
     erro_janela: set[tuple[str, str]] = {(e["lead"], j) for e in erros for j in janela_de(e["em"])}
+    resolvidos = await defeitos_resolvidos(pool)
 
-    resumo: dict[str, dict[str, Any]] = {}       # janela -> {conversas, com_defeito, por_tipo, exemplos, por_esc}
+    # janela -> {conversas, com_defeito (todos, para o % sem defeito), com_defeito_aberto, por_tipo (em aberto),
+    #            resolvidos (por tipo), exemplos (em aberto), por_esc}
+    resumo: dict[str, dict[str, Any]] = {}
     for (lead, j), lista in por_janela.items():
         if not any(x["autor"] == "ia" for x in lista):
             continue
         achados = defeitos_da_conversa(lista)
         if (lead, j) in erro_janela:
             achados.setdefault("erro_no_turno", "")
-        r = resumo.setdefault(j, {"conversas": 0, "com_defeito": 0, "por_tipo": {}, "exemplos": {}, "por_esc": {}})
+        r = resumo.setdefault(j, {"conversas": 0, "com_defeito": 0, "com_defeito_aberto": 0, "por_tipo": {},
+                                  "resolvidos": {}, "exemplos": {}, "por_esc": {}})
         r["conversas"] += 1
         pe = r["por_esc"].setdefault(esc_do_lead[lead], [0, 0])
         pe[0] += 1
         if achados:
             r["com_defeito"] += 1
             pe[1] += 1
-        for codigo, trecho in achados.items():
+        abertos = {c: t for c, t in achados.items() if (lead, c) not in resolvidos}
+        if abertos:
+            r["com_defeito_aberto"] += 1
+        for codigo in achados:
+            if codigo not in abertos:
+                r["resolvidos"][codigo] = r["resolvidos"].get(codigo, 0) + 1
+        for codigo, trecho in abertos.items():
             r["por_tipo"][codigo] = r["por_tipo"].get(codigo, 0) + 1
             ex = r["exemplos"].setdefault(codigo, [])
-            if len(ex) < 3 and trecho:
-                ex.append({"id_lead": lead, "id_escritorio": esc_do_lead[lead], "trecho": trecho})
+            if len(ex) < MAX_EXEMPLOS:
+                ex.append({"id_lead": lead, "id_escritorio": esc_do_lead[lead], "trecho": trecho or "(sem texto)"})
 
     def sem_defeito(j: str) -> float | None:
         r = resumo.get(j)
@@ -283,6 +337,7 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
             "conversao": _pct(assinados, leads), "eficiencia": _pct(assinados, base_ef) if base_ef > 0 else None,
             "qualificados": int(tot.get("qualificados") or 0), "qualificado_pct": _pct(int(tot.get("qualificados") or 0), leads),
             "conversas": int(r.get("conversas") or 0), "com_defeito": int(r.get("com_defeito") or 0),
+            "com_defeito_aberto": int(r.get("com_defeito_aberto") or 0),
             "sem_defeito_pct": sem_defeito(janela),
             "custo_usd": usd, "custo_brl": round(usd * cotacao, 2), "tokens": int(cus.get("_tokens") or 0),
             "custo_por_lead_brl": round(usd * cotacao / leads, 2) if leads else None,
@@ -298,7 +353,11 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
     r_atual = resumo.get("atual") or {"por_tipo": {}, "exemplos": {}}
     r_antes = resumo.get("antes") or {"por_tipo": {}}
     defeitos = sorted(({"codigo": c, "nome": n, "explicacao": e, "conversas": r_atual["por_tipo"].get(c, 0),
-                        "antes": r_antes["por_tipo"].get(c, 0) if antes else None,
+                        "resolvidos": (r_atual.get("resolvidos") or {}).get(c, 0),
+                        # Com os resolvidos (o que aconteceu de fato): para comparar com o período anterior.
+                        "todas": r_atual["por_tipo"].get(c, 0) + (r_atual.get("resolvidos") or {}).get(c, 0),
+                        "antes": (r_antes["por_tipo"].get(c, 0) + (r_antes.get("resolvidos") or {}).get(c, 0))
+                        if antes else None,
                         "exemplos": [{**x, "escritorio": nomes.get(x["id_escritorio"], "")}
                                      for x in r_atual["exemplos"].get(c, [])]}
                        for c, (n, e) in DEFEITOS.items()), key=lambda d: -d["conversas"])
@@ -473,8 +532,9 @@ def vitorias(k: dict[str, Any], antes: dict[str, Any] | None, semanas: list[dict
             v.append({"tipo": "custo", "texto": f"Cada lead custou menos: R$ {_br(antes['custo_por_lead_brl'], 2)} → "
                                                 f"R$ {_br(k['custo_por_lead_brl'], 2)}."})
         for d in defeitos:
-            if d["antes"] and d["conversas"] < d["antes"]:
-                v.append({"tipo": "defeito", "texto": f"{d['nome']}: {d['antes']} → {d['conversas']} conversas."})
+            feitas_tipo = d.get("todas", d["conversas"])
+            if d["antes"] and feitas_tipo < d["antes"]:
+                v.append({"tipo": "defeito", "texto": f"{d['nome']}: {d['antes']} → {feitas_tipo} conversas."})
     feitas = [s for s in semanas if s["sem_defeito_pct"] is not None]
     if len(feitas) >= 3 and feitas[-1]["sem_defeito_pct"] == max(s["sem_defeito_pct"] for s in feitas):
         v.append({"tipo": "recorde", "texto": f"Melhor semana de qualidade das últimas {len(feitas)}: "
