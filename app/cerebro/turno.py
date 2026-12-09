@@ -559,7 +559,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             # Acidente A08 (conversas reais): o 2º pedido de áudio é de quem tem dificuldade de ler; o áudio da objeção já
             # foi. Pausa pelo caminho normal dos sinais (não é troca de etapa).
             audio_de_novo = True
-        elif catalogo and tem_audio_de_pedido(entrada.conhecimento):
+        elif catalogo and (tem_audio_de_pedido(entrada.conhecimento) or _tem_audio_de_pedido_hoje(entrada, produto)):
             sem_pausa += ("quer_audio",)
             if "quer_audio" in validos:
                 _gravar_controle(saida, MARCA_PEDIU_AUDIO, True)
@@ -864,16 +864,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     elif _falou_de_militar(entrada, saida, produto):
         linhas.append("\n(sistema) " + LINHA_PERGUNTA_DO_REGIME)
     desconfia = _lead_desconfia(entrada.novas)
-    objecao_confianca = _objecao_de_confianca(produto.config) if desconfia else None
     if desconfia:
         linhas.append("\n" + LINHA_DESCONFIANCA)
-        if objecao_confianca:
-            # A busca na base nem sempre acha a objeção ("tá parecendo golpe ganhar quase 7 mil", teste do dono 29/11):
-            # a resposta do escritório para o medo de golpe vai junto, com o áudio, e o link passa a valer.
-            linhas.append("(sistema) Resposta do escritório para essa objeção (o áudio primeiro, sozinho no balão; depois "
-                          "o texto, com suas palavras): " + objecao_confianca[1])
-            if objecao_confianca[0]:
-                permitidas.add(catalogo.normalizar_url(objecao_confianca[0]))
+    # A busca na base nem sempre acha a objeção ("tá parecendo golpe ganhar quase 7 mil", teste do dono 29/11; 08/12: com
+    # 19 objeções elas só chegam pela busca, e a IA inventou o link do áudio de golpe). A objeção que o lead trouxe vai
+    # junto, com o áudio de hoje, e o link passa a valer (pedido do dono, 09/12: todos os produtos, todas as objeções).
+    objecao_confianca = _objecao_do_lead(entrada, produto, etapa, desconfia)
+    if objecao_confianca:
+        linhas.append(f"(sistema) O lead trouxe a objeção \"{objecao_confianca[2]}\". Resposta do escritório (o áudio "
+                      "primeiro, sozinho no balão; depois o texto, com suas palavras): " + objecao_confianca[1])
+        if objecao_confianca[0]:
+            permitidas.add(catalogo.normalizar_url(objecao_confianca[0]))
     if linha_senha := _linha_da_senha(saida, acoes):
         linhas.append("\n" + linha_senha)
     for linha_situacao in _linhas_de_situacao(entrada, produto, etapa):
@@ -1459,7 +1460,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _resumo_de_um_item(mensagens)
     mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
     mensagens = _para_na_pergunta_de_permissao(saida, mensagens, etapa)
-    mensagens = _com_audio_da_objecao(saida, mensagens, objecao_confianca, ja_enviadas, etapa)
+    mensagens = _com_audio_da_objecao(saida, mensagens, objecao_confianca, ja_enviadas, etapa, entrada.modo_audio)
     mensagens = _com_a_pergunta_retomada(entrada, saida, mensagens, etapa, saida.etapa_depois if saida.etapa_depois != etapa
                                          else "", acoes)
     mensagens = _apresentacao_separada(mensagens)
@@ -3355,6 +3356,19 @@ def _linha_da_senha(saida: Saida, acoes: list[str]) -> str | None:
 _OBJECAO_DE_CONFIANCA = re.compile(r"\b(?:golpe|engan\w*|confian\w*|fraude|seguranca|desconfi\w*)\b")
 
 
+def _tem_audio_de_pedido_hoje(entrada: Entrada, produto: Any) -> bool:
+    """A objeção "pede áudio / quer ouvir a voz" tem áudio hoje? Os produtos v2 guardam o marcador ([[audio:Objeção - Me
+    enviar um áudio]]), não o link: sem olhar o marcador, "manda um áudio" pausava o lead em vez de mandar o áudio."""
+    from app.cerebro import catalogo
+
+    for o in ((getattr(produto, "config", None) or {}).get("conhecimento") or {}).get("objecoes") or []:
+        titulo = normalizar_texto(str((o or {}).get("objecao") or "")) if isinstance(o, dict) else ""
+        if (re.search(r"\baudio\b|\bvoz\b", titulo) and not re.search(r"\brobo\b", titulo)
+                and catalogo.urls_de_midia(_com_midias(entrada, str(o.get("resposta") or "")))):
+            return True
+    return False
+
+
 def _objecao_de_confianca(config: dict[str, Any] | None) -> tuple[str | None, str] | None:
     """A objeção do escritório para o medo de golpe (conhecimento.objecoes): (link do áudio ou None, resposta)."""
     from app.cerebro import catalogo
@@ -3371,20 +3385,101 @@ def _objecao_de_confianca(config: dict[str, Any] | None) -> tuple[str | None, st
     return None
 
 
-def _com_audio_da_objecao(saida: Saida, mensagens: list[dict[str, Any]], objecao: tuple[str | None, str] | None,
-                          ja_enviadas: set[str], etapa: str) -> list[dict[str, Any]]:
-    """Lead desconfiado e a resposta sem o áudio da objeção do escritório (que ainda não foi na conversa): o áudio vai
-    primeiro, como a objeção manda (teste do dono, 29/11)."""
+# Objeções do roteiro (pedido do dono, 09/12: "garantir que a IA sempre envia os áudios certos de objeção, para todos os
+# produtos"). Cada uma: o que o lead diz (texto normalizado) e como a objeção se chama no conhecimento do produto. Na
+# ordem: a 1ª que casa vale (uma objeção por turno). O medo de golpe usa o detector de desconfiança (_lead_desconfia).
+_OBJECOES_DO_LEAD: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str]], ...] = (
+    ("golpe", None, _OBJECAO_DE_CONFIANCA),
+    ("robo", re.compile(r"\brobo\b|\bvoce e (?:uma )?(?:ia|maquina|inteligencia artificial)\b|\bpessoa de verdade\b|"
+                        r"\be gente de verdade\b|\bfalando com (?:um )?(?:robo|maquina)\b"), re.compile(r"\brobo\b")),
+    ("audio", re.compile(r"\b(?:manda|mande|envia|envie|me manda|me mande|grava|grave)\w* (?:um |uma )?(?:audio|mensagem de "
+                         r"voz)\b|\bouvir (?:a )?(?:sua|tua) voz\b|\bpor audio\b|\bfala(?:r)? por audio\b"),
+     re.compile(r"\baudio\b|\bvoz\b")),
+    ("outro_advogado", re.compile(r"\boutro advogado\b.{0,40}\b(?:barato|menos|cobra)\w*|\bmais barato\b|\bcobra(?:m)? "
+                                  r"menos\b"), re.compile(r"\boutro advogado\b|\bbarato\b")),
+    ("caro", re.compile(r"\b(?:muito |ta |esta |e )?caro\b|\bnao (?:consigo|tenho como|vou conseguir|tenho condicoes de) "
+                        r"pagar\b|\bsem dinheiro (?:pra|para) pagar\b"), re.compile(r"\bcaro\b|\bpagar\b")),
+    ("desistir", re.compile(r"\b(?:vou|quero|acho que vou) desistir\b|\bdesisti\b|\bdesisto\b"), re.compile(r"\bdesist")),
+    ("pensar", re.compile(r"\b(?:vou|preciso|deixa eu|deixe eu|vou ter que|tenho que) pensar\b|\bvou (?:ver|conversar|falar) "
+                          r"com (?:meu|minha) (?:marido|esposa|esposo|mulher|familia|filh[oa]|mae|pai)\b"),
+     re.compile(r"\bpensar\b")),
+    ("demora", re.compile(r"\b(?:demora|demoram|demorar|demorando) (?:muito|demais|anos|uma eternidade)\b|\bmuito demorad\w*|"
+                          r"\bperder (?:meu )?tempo\b"), re.compile(r"\bdemora")),
+    ("negaram", re.compile(r"\b(?:ja )?(?:me )?negaram\b|\bfoi negad\w*|\bindeferid\w*|\bja (?:tentei|dei entrada|pedi) "
+                           r"(?:no |pelo )?(?:inss|beneficio|antes|sozinh)"), re.compile(r"\bneg(?:ad\w*|aram|ou)\b")),
+    ("sem_tempo", re.compile(r"\bnao tenho tempo\b|\bsem tempo (?:agora|pra isso|para isso)\b|\bto sem tempo\b"),
+     re.compile(r"\bnao tenho tempo\b|\btempo agora\b")),
+    ("distancia", re.compile(r"\bpresencial\w*\b|\bpessoalmente\b|\bir (?:ai|ate ai|no escritorio|ao escritorio)\b|"
+                             r"\b(?:muito|fica|e muito) longe\b|\bsao de onde\b|\bnao (?:e|sao) da minha cidade\b"),
+     re.compile(r"\bdistancia\b|\bpresencial\b|\bonline\b")),
+    ("inseguro", re.compile(r"\binsegur[oa]\b|\b(?:to|estou|fico) com (?:um pouco de )?medo\b"), re.compile(r"\binsegur")),
+    ("nao_poder_trabalhar", re.compile(r"\b(?:vou|vai|preciso|tenho que|teria que) (?:ter que )?parar de trabalhar\b|"
+                                       r"\bnao (?:vou|posso) (?:mais )?trabalhar\b|\bperder (?:o |meu )?(?:emprego|trabalho)\b"),
+     re.compile(r"\btrabalhar\b")),
+)
+
+
+def _objecao_do_lead(entrada: Entrada, produto: Any, etapa: str,
+                     desconfia: bool) -> tuple[str | None, str, str] | None:
+    """A objeção que o lead trouxe agora e a resposta do escritório, com o áudio de hoje: (link ou None, resposta,
+    título). None se o lead não trouxe objeção do roteiro ou o produto não tem resposta para ela."""
+    from app import conhecimento as base
     from app.cerebro import catalogo
 
-    if not objecao or not objecao[0] or any(m.get("tipo") == "midia" for m in mensagens):
+    if etapa in ("desqualificado", "contrato_assinado"):
+        return None
+    objecoes = [o for o in ((getattr(produto, "config", None) or {}).get("conhecimento") or {}).get("objecoes") or []
+                if isinstance(o, dict) and str(o.get("resposta") or "").strip()
+                and base.serve_para(base.papeis_validos(o.get("papeis")), etapa)]
+    if not objecoes:
+        return None
+    fala = normalizar_texto(_do_proprio_lead(entrada.novas))
+    for chave, do_lead, do_titulo in _OBJECOES_DO_LEAD:
+        if not ((desconfia if chave == "golpe" else bool(fala and do_lead and do_lead.search(fala)))):
+            continue
+        for o in objecoes:
+            titulo = normalizar_texto(str(o.get("objecao") or ""))
+            if not do_titulo.search(titulo) or (chave == "audio" and re.search(r"\brobo\b", titulo)):
+                continue
+            resposta = _com_midias(entrada, str(o.get("resposta") or "").strip())
+            links = catalogo.urls_de_midia(resposta)
+            link = next((u for u in re.findall(r"https?://\S+", resposta)
+                         if catalogo.normalizar_url(catalogo._PONTUACAO_FINAL.sub("", u)) in links), None)
+            if link:
+                link = catalogo._PONTUACAO_FINAL.sub("", link)
+            resposta = catalogo.sem_marcadores_de_midia(resposta)
+            return link, resposta[:1200], str(o.get("objecao") or "").strip()[:120]
+        return None                               # o lead trouxe a objeção, mas o produto não tem resposta para ela
+    return None
+
+
+def _objecao_de_confianca(config: dict[str, Any] | None) -> tuple[str | None, str] | None:
+    """Compatível com os testes antigos: a objeção de golpe de uma config com o link já no texto."""
+    class _P:
+        pass
+    produto = _P()
+    produto.config = config or {}
+    entrada = Entrada(escritorio="", agente="", etapa="closer", novas=[])
+    achado = _objecao_do_lead(entrada, produto, "closer", True)
+    return (achado[0], achado[1]) if achado else None
+
+
+def _com_audio_da_objecao(saida: Saida, mensagens: list[dict[str, Any]], objecao: tuple[Any, ...] | None,
+                          ja_enviadas: set[str], etapa: str, modo_audio: str = "") -> list[dict[str, Any]]:
+    """O lead trouxe uma objeção do roteiro e a resposta saiu sem o áudio dela (que ainda não foi na conversa): o áudio
+    vai primeiro, como a objeção manda (teste do dono, 29/11; todas as objeções desde 09/12). Lead que não pode ouvir
+    agora (modo texto): nada muda."""
+    from app.cerebro import catalogo
+
+    if not objecao or not objecao[0] or modo_audio == "texto" or any(m.get("tipo") == "midia" for m in mensagens):
         return mensagens
     url = objecao[0]
     if catalogo.normalizar_url(url) in ja_enviadas:
         return mensagens
+    titulo = objecao[2] if len(objecao) > 2 else "medo de golpe"
     saida.eventos.append(_evento("audio_da_objecao_inserido", "info", "lawchat",
-                                 "O lead desconfiou e a IA não mandou o áudio da objeção do escritório; o sistema mandou.",
-                                 url=url, etapa=etapa))
+                                 f"O lead trouxe a objeção \"{titulo}\" e a IA não mandou o áudio do escritório; o "
+                                 "sistema mandou.", url=url, etapa=etapa, objecao=titulo))
     return [{"tipo": "midia", "url": url, "chave": url.rsplit("/", 1)[-1]}] + mensagens
 
 
