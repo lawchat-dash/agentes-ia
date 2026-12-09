@@ -1197,8 +1197,12 @@ async def _salvar_token_helena(pedido: Request, repo: RepositorioGestao, id_escr
 @api.get("/integracoes")
 async def ver_integracoes(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     repo = _repo(pedido)
-    integracoes, canais = await asyncio.gather(repo.integracoes(ctx.escritorio()), repo.canais(ctx.escritorio()))
+    integracoes, canais, escritorio = await asyncio.gather(repo.integracoes(ctx.escritorio()), repo.canais(ctx.escritorio()),
+                                                           repo.escritorio(ctx.escritorio()))
+    conta_lawchat = os.environ.get("AGENTESIA_HELENA_CONTA_LAWCHAT", "").strip().lower()
     return {"integracoes": integracoes, "canais": canais,
+            # Conta da própria LawChat (testes da equipe): ativa e liga agente sem ZapSign (pedido do dono, 09/12)
+            "conta_lawchat": bool(conta_lawchat) and str((escritorio or {}).get("id_conta_helena") or "").lower() == conta_lawchat,
             "url_webhook_configurada": bool(_url_webhook(pedido, ctx.escritorio())),
             "url_webhook_zapsign": url_do_escritorio(ctx.escritorio(), "zapsign"),
             "url_botao_ia": url_do_botao_ia(ctx.escritorio()),

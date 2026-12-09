@@ -111,6 +111,10 @@ async def test_sincronizar_cria_e_atualiza_sem_duplicar(ambiente, monkeypatch):
     assert conta["telefone"] == "5511912345678" and conta["email_contato"] == a["email"]
     assert conta["endereco"]["zipcode"] == "01310-100" and conta["endereco"]["state"] == "SP"
     assert linha_a["agente_habilitado"] is False and linha_a["conta_lawchat"] is False
+    # conta da LawChat: o guia de ativação segue sem ZapSign (o painel lê "conta_lawchat" de /api/integracoes)
+    linha_admin = await _linha(cliente, admin["id"])
+    assert (await cliente.get("/api/integracoes", headers={"x-escritorio": linha_admin["id"]})).json()["conta_lawchat"] is True
+    assert (await cliente.get("/api/integracoes", headers={"x-escritorio": linha_a["id"]})).json()["conta_lawchat"] is False
     assert conta["foto"] == "https://cdn.helena.run/empresa/alfa.png"
     linha_b = await _linha(cliente, b["id"])
     assert linha_b["conta_helena"]["documento_formatado"] == "123.456.789-09" and linha_b["conta_helena"]["tipo_pessoa"] == "PF"

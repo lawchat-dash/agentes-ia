@@ -461,10 +461,12 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const [escolhendoAudios, setEscolhendoAudios] = useState<"pronta" | "gravar" | null>(null);
   // Guia, passo 4: a conta tem token da ZapSign? (null = ainda não sabe; lê de /integracoes e o popup atualiza na hora)
   const [guiaTokenOk, setGuiaTokenOk] = useState<boolean | null>(null);
+  // Conta da própria LawChat (testes da equipe): segue e liga sem ZapSign (pedido do dono, 09/12).
+  const [contaLawchat, setContaLawchat] = useState(false);
   useEffect(() => {
     if (!guia || step !== 4 || guiaTokenOk !== null) return;
-    api<{ integracoes: Record<string, any> }>("/integracoes")
-      .then((r) => { const z = r?.integracoes?.zapsign; setGuiaTokenOk((v) => v ?? !!(z?.tem_segredo || z?.final_segredo)); })
+    api<{ integracoes: Record<string, any>; conta_lawchat?: boolean }>("/integracoes")
+      .then((r) => { const z = r?.integracoes?.zapsign; setContaLawchat(!!r?.conta_lawchat); setGuiaTokenOk((v) => v ?? !!(z?.tem_segredo || z?.final_segredo)); })
       .catch(() => {});
   }, [guia, step, guiaTokenOk]);
   // Retomada do guia ("voltar de onde parou"): até decidir o passo, a casca mostra "carregando" (não pisca o passo 1).
@@ -2753,11 +2755,12 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         return <>
           <BotaoVoltar texto="Voltar ao conteúdo" aoClicar={() => setStep(3)} desligado={guiaAtivando} />
           <span className="dica">{guiaAtivando ? (guiaIdAgente ? "Atualizando o agente…" : "Criando o agente em modo teste…")
-            : contratoOk ? "Contrato salvo e conferido." : "Clique em Conectar na ZapSign e siga o passo a passo."}</span>
-          {!contratoOk && !guiaAtivando && <button type="button" className="ag-link" onClick={() => void seguir()}>Seguir sem contrato por enquanto</button>}
+            : contratoOk ? "Contrato salvo e conferido." : contaLawchat ? "Conta LawChat: pode seguir sem ZapSign para testar."
+            : "Clique em Conectar na ZapSign e siga o passo a passo."}</span>
+          {!contratoOk && !contaLawchat && !guiaAtivando && <button type="button" className="ag-link" onClick={() => void seguir()}>Seguir sem contrato por enquanto</button>}
           <span className="sp" />
           <BotaoSeguir texto={guiaIdAgente ? "Salvar e voltar ao teste" : "Continuar"} ocupado={guiaAtivando} aoClicar={() => {
-            if (!contratoOk) {
+            if (!contratoOk && !contaLawchat) {
               toast.error("Conecte o contrato antes de continuar", { id: "ativar-validacao", description: "Clique em Conectar na ZapSign e siga o passo a passo. Ou siga sem contrato por enquanto." });
               return;
             }
