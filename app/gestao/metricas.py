@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.gestao.cache_curto import CacheCurto
+from app.gestao.leads_de_teste import chamada_fora, leads_de_teste_cte
 from app.gestao.rotas import TODOS, Contexto, _repo
 
 api = APIRouter(prefix="/api")
@@ -70,7 +71,13 @@ _BRASILIA = timezone(timedelta(hours=-3))
 
 def _por_dia(tabela: str, coluna: str, valores: str = "count(*)::bigint as n") -> str:
     return (f"select to_char({coluna} at time zone '{FUSO}', 'YYYY-MM-DD') as dia, {valores} "
-            f"from {tabela} where id_escritorio = $1::uuid and {coluna} >= $2 group by 1")
+            f"from {tabela} where id_escritorio = $1::uuid and {coluna} >= $2 and {_SEM_TESTE[tabela]} group by 1")
+
+
+# Leads de teste fora dos números (app/gestao/leads_de_teste.py): cada tabela por dia filtra do seu jeito.
+_SEM_TESTE = {"agentesia_leads": "id not in (select id from fora)",
+              "agentesia_mensagens": "id_lead not in (select id from fora)",
+              "agentesia_chamadas_ia": chamada_fora()}
 
 
 def _lista(sql: str) -> str:
@@ -84,36 +91,36 @@ def _um(sql: str) -> str:
 # Todos os números do Início numa consulta só (cada parte vira uma coluna JSON): antes eram 12 consultas em sequência,
 # e com o banco em us-west-2 cada ida custa ~200 ms. Parâmetros: $1 escritório, $2 início do período, $3 início do
 # período anterior, $4 hoje 00:00 e $5 ontem 00:00 (Brasília).
-_SQL_METRICAS = "select " + ",\n".join([
+_SQL_METRICAS = "with " + leads_de_teste_cte("l.id_escritorio = $1::uuid") + "\nselect " + ",\n".join([
     _lista(_por_dia("agentesia_leads", "criado_em")) + " as leads_dia",
     _lista(_por_dia("agentesia_mensagens", "enviada_em")) + " as msgs_dia",
     _lista(_por_dia("agentesia_chamadas_ia", "criado_em",
                     "sum(tokens_entrada + tokens_saida)::bigint as tokens, sum(custo_usd)::float8 as custo")) + " as ia_dia",
     _um("""select
-             (select count(*) from agentesia_leads where id_escritorio = $1::uuid and criado_em >= $4)::int as conv_hoje,
-             (select count(*) from agentesia_leads where id_escritorio = $1::uuid and criado_em >= $5 and criado_em < $4)::int as conv_ontem,
-             (select count(*) from agentesia_leads where id_escritorio = $1::uuid and criado_em >= $2)::int as conv,
-             (select count(*) from agentesia_leads where id_escritorio = $1::uuid and criado_em >= $3 and criado_em < $2)::int as conv_antes,
-             (select count(*) from agentesia_mensagens where id_escritorio = $1::uuid and enviada_em >= $2)::int as msgs,
-             (select count(*) from agentesia_mensagens where id_escritorio = $1::uuid and enviada_em >= $3 and enviada_em < $2)::int as msgs_antes,
-             (select coalesce(sum(tokens_entrada + tokens_saida), 0) from agentesia_chamadas_ia where id_escritorio = $1::uuid and criado_em >= $2)::bigint as tokens,
-             (select coalesce(sum(tokens_entrada + tokens_saida), 0) from agentesia_chamadas_ia where id_escritorio = $1::uuid and criado_em >= $3 and criado_em < $2)::bigint as tokens_antes,
-             (select coalesce(sum(custo_usd), 0) from agentesia_chamadas_ia where id_escritorio = $1::uuid and criado_em >= $2)::float8 as custo_usd""") + " as totais",
+             (select count(*) from agentesia_leads where id_escritorio = $1::uuid and id not in (select id from fora) and criado_em >= $4)::int as conv_hoje,
+             (select count(*) from agentesia_leads where id_escritorio = $1::uuid and id not in (select id from fora) and criado_em >= $5 and criado_em < $4)::int as conv_ontem,
+             (select count(*) from agentesia_leads where id_escritorio = $1::uuid and id not in (select id from fora) and criado_em >= $2)::int as conv,
+             (select count(*) from agentesia_leads where id_escritorio = $1::uuid and id not in (select id from fora) and criado_em >= $3 and criado_em < $2)::int as conv_antes,
+             (select count(*) from agentesia_mensagens where id_escritorio = $1::uuid and id_lead not in (select id from fora) and enviada_em >= $2)::int as msgs,
+             (select count(*) from agentesia_mensagens where id_escritorio = $1::uuid and id_lead not in (select id from fora) and enviada_em >= $3 and enviada_em < $2)::int as msgs_antes,
+             (select coalesce(sum(tokens_entrada + tokens_saida), 0) from agentesia_chamadas_ia where id_escritorio = $1::uuid and """ + chamada_fora() + """ and criado_em >= $2)::bigint as tokens,
+             (select coalesce(sum(tokens_entrada + tokens_saida), 0) from agentesia_chamadas_ia where id_escritorio = $1::uuid and """ + chamada_fora() + """ and criado_em >= $3 and criado_em < $2)::bigint as tokens_antes,
+             (select coalesce(sum(custo_usd), 0) from agentesia_chamadas_ia where id_escritorio = $1::uuid and """ + chamada_fora() + """ and criado_em >= $2)::float8 as custo_usd""") + " as totais",
     _lista("""select a.id, a.nome, a.situacao, a.modo, a.produto,
-                  (select count(*) from agentesia_leads l where l.id_agente = a.id and l.criado_em >= $2)::int as conversas,
-                  (select count(*) from agentesia_leads l where l.id_agente = a.id and l.criado_em >= $3 and l.criado_em < $2)::int as conversas_antes,
+                  (select count(*) from agentesia_leads l where l.id_agente = a.id and l.id not in (select id from fora) and l.criado_em >= $2)::int as conversas,
+                  (select count(*) from agentesia_leads l where l.id_agente = a.id and l.id not in (select id from fora) and l.criado_em >= $3 and l.criado_em < $2)::int as conversas_antes,
                   (select count(distinct k.id_lead) from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
-                    where l.id_agente = a.id and k.situacao = 'assinado'
+                    where l.id_agente = a.id and l.id not in (select id from fora) and k.situacao = 'assinado'
                       and coalesce(k.assinado_em, k.concluido_em, k.atualizado_em) >= $2)::int as assinados
            from agentesia_agentes a where a.id_escritorio = $1::uuid
            order by 6 desc, 8 desc, a.criado_em""") + " as agentes",
     _lista("""select estado, count(*)::int as total from agentesia_leads
-           where id_escritorio = $1::uuid and (criado_em >= $2 or ultima_mensagem_lead_em >= $2)
+           where id_escritorio = $1::uuid and id not in (select id from fora) and (criado_em >= $2 or ultima_mensagem_lead_em >= $2)
            group by 1 order by 2 desc""") + " as estados",
     """(select avg(extract(epoch from (x.ia - x.lead)))::float8 from (
              select (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'lead') as lead,
                     (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'ia') as ia
-             from agentesia_leads l where l.id_escritorio = $1::uuid and l.criado_em >= $2) x
+             from agentesia_leads l where l.id_escritorio = $1::uuid and l.id not in (select id from fora) and l.criado_em >= $2) x
            where x.lead is not null and x.ia is not null and x.ia >= x.lead) as resposta""",
     _lista("""select l.id, l.estado, l.motivo_estado, l.criado_em, c.nome, c.telefone_normalizado as telefone,
                   a.id as id_agente, a.nome as agente, e.codigo as etapa,
@@ -125,7 +132,7 @@ _SQL_METRICAS = "select " + ",\n".join([
            join agentesia_contatos c on c.id = l.id_contato
            left join agentesia_agentes a on a.id = l.id_agente
            left join agentesia_agente_etapas e on e.id = l.id_etapa
-           where l.id_escritorio = $1::uuid
+           where l.id_escritorio = $1::uuid and l.id not in (select id from fora)
            order by momento desc limit 8""") + " as atividades",
     _um("""select count(*) filter (where f.situacao in ('pendente', 'reservado'))::int as pendentes,
                   count(*) filter (where f.situacao = 'enviado' and f.enviado_em >= $2)::int as enviados,
@@ -134,13 +141,13 @@ _SQL_METRICAS = "select " + ",\n".join([
                   count(*) filter (where f.situacao = 'enviado' and f.enviado_em >= $3 and f.enviado_em < $2)::int as enviados_antes,
                   count(*) filter (where f.situacao = 'enviado' and f.enviado_em >= $3 and f.enviado_em < $2 and exists (
                     select 1 from agentesia_mensagens m where m.id_lead = f.id_lead and m.autor = 'lead' and m.enviada_em > f.enviado_em))::int as respondidos_antes
-           from agentesia_followups f where f.id_escritorio = $1::uuid""") + " as followup",
+           from agentesia_followups f where f.id_escritorio = $1::uuid and f.id_lead not in (select id from fora)""") + " as followup",
     _um("""select count(*) filter (where status = 'ativo')::int as ativos, count(*)::int as total
            from agentesia_produtos_ativados where id_escritorio = $1::uuid and excluido_em is null""") + " as produtos",
     _lista("""select c.telefone_normalizado as telefone, count(*)::int as leads,
                   count(*) filter (where exists (select 1 from agentesia_contratos k where k.id_lead = l.id and k.situacao = 'assinado'))::int as contratos
            from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
-           where l.id_escritorio = $1::uuid and l.criado_em >= $2 and c.telefone_normalizado is not null
+           where l.id_escritorio = $1::uuid and l.id not in (select id from fora) and l.criado_em >= $2 and c.telefone_normalizado is not null
            group by 1""") + " as por_ddd",
 ])
 

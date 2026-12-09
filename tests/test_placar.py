@@ -81,7 +81,7 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
     cliente._transport.app.include_router(pl.api)
     pool = banco._pool
     await _entrar(cliente, email_admin, "senha-admin-123")
-    a = await _semear(cliente, pool, "Placar A", f"Maria Placar {uuid.uuid4().hex[:6]}", "5531986936492")
+    a = await _semear(cliente, pool, "Placar A", f"Maria Placar {uuid.uuid4().hex[:6]}", "5531977770001")
     await pool.execute("update agentesia_agentes set modo = 'producao' where id = $1::uuid", a["agente"])
     agora = datetime.now(timezone.utc)
     for seg, autor, texto in ((60, "ia", "Anotei seu nome. Você trabalha de carteira assinada hoje?"),
@@ -104,12 +104,38 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
     assert [e["nome"] for e in r["escritorios"]] == ["Placar A"]
     assert [f["fase"] for f in r["funil"]] == ["sdr", "closer", "contratos", "assinatura", "assinado"]
 
-    # agente em modo teste não entra no placar
-    await pool.execute("update agentesia_agentes set modo = 'teste' where id = $1::uuid", a["agente"])
+    assert any(o["nome"] == "Placar A" for o in r["opcoes_escritorios"])
+
+    # o número de suporte da LawChat não conta, mesmo com a IA respondendo
+    await pool.execute("update agentesia_contatos set telefone_normalizado = '553140035627' "
+                       "where id = (select id_contato from agentesia_leads where id = $1::uuid)", a["lead"])
+    fora = await pl.calcular_placar(pool, "hoje", a["escritorio"])
+    assert fora["kpis"]["leads"] == 0 and fora["kpis"]["conversas"] == 0 and fora["kpis"]["custo_usd"] == 0
+    await pool.execute("update agentesia_contatos set telefone_normalizado = '5531977770001' "
+                       "where id = (select id_contato from agentesia_leads where id = $1::uuid)", a["lead"])
+
+    # lead que a IA só atendeu com o filtro de número ligado (turnos em modo teste) não conta
+    await pool.execute("update agentesia_turnos set modo = 'teste' where id_lead = $1::uuid", a["lead"])
     vazio = await pl.calcular_placar(pool, "hoje", a["escritorio"])
-    assert vazio["kpis"]["leads"] == 0 and vazio["kpis"]["conversas"] == 0
+    assert vazio["kpis"]["leads"] == 0 and vazio["kpis"]["conversas"] == 0 and vazio["kpis"]["custo_usd"] == 0
+    # quando o filtro sai e a IA responde em produção, passa a contar
+    await pool.execute("update agentesia_turnos set modo = 'producao' where id = $1::uuid", a["t1"])
+    assert (await pl.calcular_placar(pool, "hoje", a["escritorio"]))["kpis"]["leads"] == 1
 
     assert (await cliente.get("/api/admin/placar?periodo=30d")).status_code == 200
     assert (await cliente.get("/api/admin/placar?periodo=xx")).status_code == 400
     await cliente.post("/api/sair")
     assert (await cliente.get("/api/admin/placar")).status_code in (401, 403)
+
+
+@pg
+async def test_numeros_da_lawchat_nao_contam(ambiente):  # noqa: F811
+    """Suporte (31) 4003-5627 e os testes da equipe (31) 9258-3701 e (31) 98693-6492, com ou sem o nono dígito."""
+    _cliente, _simulada, _email, banco = ambiente
+    from app.gestao.leads_de_teste import NUMEROS_LAWCHAT, _chave
+    lista = ", ".join(f"'{n}'" for n in NUMEROS_LAWCHAT)
+    for tel, fora in (("553140035627", True), ("5531992583701", True), ("553192583701", True),
+                      ("5531986936492", True), ("553186936492", True), ("31986936492", True),
+                      ("5531977770002", False), ("5521986936492", False)):
+        achou = await banco._pool.fetchval(f"select {_chave('$1::text')} in ({lista})", tel)
+        assert achou is fora, tel

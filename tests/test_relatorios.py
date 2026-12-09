@@ -145,6 +145,18 @@ async def _semear(cliente, pool, nome_conta):
     ids["d"] = await lead("Pedro Relatório", "5541999990004", {}, ["sdr", "closer"])
     ids["velho"] = await lead("Antigo Relatório", "5551999990005", insta, ["sdr"], dias_atras=60)
 
+    # Só conta o lead que a IA respondeu em produção (app/gestao/leads_de_teste.py). B, C, D e o antigo ganham um turno
+    # respondido bem antigo (fora de qualquer período, para não mexer nos números da IA); A tem os turnos dele logo abaixo.
+    for chave in ("b", "c", "d", "velho"):
+        await pool.execute("""insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, iniciado_em)
+                              values ($1::uuid, $2::uuid, 'producao', 'respondido', now() - interval '3 years')""",
+                           id_esc, ids[chave])
+    nao_atendido = await lead("Sem IA Relatório", "5531999990009", insta, ["sdr"], assinado_horas=5)   # não conta
+    await lead("Suporte Relatório", "553140035627", insta, ["sdr"])                                   # não conta
+    await pool.execute("""insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, iniciado_em)
+                          select $1::uuid, l.id, 'teste', 'respondido', now() - interval '3 years' from agentesia_leads l
+                           where l.id = $2::uuid""", id_esc, nao_atendido)
+
     criado_a = await pool.fetchval("select criado_em from agentesia_leads where id = $1::uuid", ids["a"])
     for autor, seg in (("lead", 60), ("ia", 72), ("ia", 75)):
         await pool.execute(

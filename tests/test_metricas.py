@@ -96,7 +96,7 @@ async def test_metricas_do_inicio(ambiente):
     agente = (await cliente.post("/api/agentes", headers=h, json={"nome": "Júlia", "id_canal": canal["id"]})).json()
     await pool.execute("update agentesia_agentes set situacao = 'ativo' where id = $1::uuid", agente["id"])
 
-    async def lead(telefone, *, estado="ativo", dias_atras=0, assinado=False, nome="Contato"):
+    async def lead(telefone, *, estado="ativo", dias_atras=0, assinado=False, nome="Contato", atendido=True):
         contato = await pool.fetchval(
             "insert into agentesia_contatos (id_escritorio, nome, telefone_normalizado) values ($1::uuid, $2, $3) returning id",
             escritorio["id"], nome, telefone)
@@ -108,6 +108,9 @@ async def test_metricas_do_inicio(ambiente):
             await pool.execute(
                 "insert into agentesia_contratos (id_escritorio, id_lead, versao, situacao, dados, dados_hash, assinado_em) values ($1::uuid, $2, 1, 'assinado', '{}', 'h', now())",
                 escritorio["id"], id_lead)
+        if atendido:                                      # só conta o lead que a IA respondeu em produção
+            await pool.execute("insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao) values ($1::uuid, $2, 'producao', 'respondido')",
+                               escritorio["id"], id_lead)
         return id_lead
 
     sp = await lead("5511" + str(uuid.uuid4().int)[:9], nome="Ana")
@@ -115,6 +118,8 @@ async def test_metricas_do_inicio(ambiente):
     await lead("5531" + str(uuid.uuid4().int)[:9], estado="pausado", nome="Carla")
     await lead("5571" + str(uuid.uuid4().int)[:9], estado="encerrado", dias_atras=3, nome="Davi")
     await lead("5521" + str(uuid.uuid4().int)[:9], dias_atras=40, nome="Eva")      # fora do período
+    await lead("5531" + str(uuid.uuid4().int)[:9], atendido=False, assinado=True, nome="Gil")  # IA não atendeu: não conta
+    await lead("553140035627", nome="Suporte LawChat")                           # número de suporte: não conta
 
     # Mensagens: o lead fala, a IA responde 30 s depois.
     await pool.execute(

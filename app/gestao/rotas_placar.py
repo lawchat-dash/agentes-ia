@@ -15,7 +15,8 @@ Devolve, para todos os escritórios (ou um só):
   antes_depois por escritório: o CRM nos 30 dias antes da IA em código assumir (era do n8n) contra os últimos 30 dias
   vitorias     frases curtas do que melhorou (semana contra a anterior, contratos, recordes)
 
-Só leitura. Conta só leads de agentes em produção (o modo teste fica de fora). Os defeitos são achados por regra
+Só leitura. Conta só os leads que a IA atendeu de fato (app/gestao/leads_de_teste.py: fora o teste, a IA desligada
+e o número de suporte da LawChat). Os defeitos são achados por regra
 (texto das mensagens), não por leitura humana: servem para ver a tendência, não como nota final de cada conversa.
 """
 
@@ -32,6 +33,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.cobranca import COTACAO_PADRAO
 from app.gestao.cache_curto import CacheCurto
+from app.gestao.leads_de_teste import chamada_que_conta, lead_de_teste
 from app.gestao.rotas import ADMIN, Contexto, _repo
 from app.gestao.rotas_execucoes import TRAVAS, TITULOS_EXTRA
 from app.gestao.rotas_relatorios import _AGREGADOS_FUNIL, _BRASILIA, _TOTAIS, _funil, _lead_sql, _lista, _pct, _um
@@ -163,8 +165,7 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
     # ---- funil e totais (safra do período e do anterior), mesma regra do Dashboard
     async def totais(de: datetime, ate: datetime) -> dict[str, Any]:
         args: list[Any] = [de, ate]
-        onde = ("l.criado_em >= $1 and l.criado_em < $2 and exists (select 1 from agentesia_agentes ag "
-                "where ag.id = l.id_agente and ag.modo = 'producao')")
+        onde = "l.criado_em >= $1 and l.criado_em < $2"          # _lead_sql já tira os leads que não contam
         if escritorio:
             args.append(escritorio)
             onde += " and l.id_escritorio = $3::uuid"
@@ -191,6 +192,7 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         linhas = await pool.fetch(f"""select id_escritorio::text as id, coalesce(sum(custo_usd), 0)::float8 as usd,
                                              coalesce(sum(tokens_entrada + tokens_saida), 0)::bigint as tokens
                                         from agentesia_chamadas_ia where criado_em >= $1 and criado_em < $2{filtro}
+                                         and {chamada_que_conta()}
                                        group by 1""", *args)
         return {r["id"]: float(r["usd"]) for r in linhas} | {"_tokens": float(sum(r["tokens"] for r in linhas))}
 
@@ -209,8 +211,8 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                                        left(coalesce(m.texto, ''), 400) as texto, m.situacao_envio, m.enviada_em
                                   from agentesia_mensagens m
                                   join agentesia_leads l on l.id = m.id_lead
-                                  join agentesia_agentes ag on ag.id = l.id_agente and ag.modo = 'producao'
                                  where m.enviada_em >= $1 and m.autor in ('lead', 'ia', 'humano'){filtro}
+                                   and not {lead_de_teste('l')}
                                  order by m.id_lead, m.enviada_em""", *args)
     erros = await pool.fetch(f"""select t.id_lead::text as lead, t.iniciado_em as em from agentesia_turnos t
                                   where t.iniciado_em >= $1 and t.situacao = 'erro' and t.modo = 'producao'
@@ -263,7 +265,10 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         return _pct(r["conversas"] - r["com_defeito"], r["conversas"]) if r and r["conversas"] else None
 
     # ---- nomes dos escritórios
-    nomes = {r["id"]: r["nome"] for r in await pool.fetch("select id::text as id, nome from agentesia_escritorios")}
+    todos_esc = await pool.fetch("""select e.id::text as id, e.nome,
+                                         exists (select 1 from agentesia_agentes a where a.id_escritorio = e.id) as tem_agente
+                                    from agentesia_escritorios e order by lower(e.nome)""")
+    nomes = {r["id"]: r["nome"] for r in todos_esc}
 
     # ---- KPIs
     def kpis(tot: dict[str, Any], gerados: int, cus: dict[str, float], janela: str) -> dict[str, Any]:
@@ -330,6 +335,7 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
     antes_depois = await _antes_depois(pool, escritorio, agora, nomes)
 
     return {
+        "opcoes_escritorios": [{"id": r["id"], "nome": r["nome"], "tem_agente": r["tem_agente"]} for r in todos_esc],
         "periodo": {"codigo": periodo, "rotulo": PERIODOS[periodo], "de": inicio.isoformat(), "ate": fim.isoformat()},
         "cotacao": cotacao,
         "kpis": k_atual, "anterior": k_antes, "variacoes": variacoes,
@@ -367,8 +373,7 @@ async def _semanas(pool: Any, escritorio: str | None, sem_inicio: datetime, agor
     if escritorio:
         args.append(escritorio)
         f_l, f_c = " and l.id_escritorio = $2::uuid", " and id_escritorio = $2::uuid"
-    onde = ("l.criado_em >= $1 and exists (select 1 from agentesia_agentes ag where ag.id = l.id_agente "
-            "and ag.modo = 'producao')" + f_l)
+    onde = "l.criado_em >= $1" + f_l
     sql = _lead_sql(onde) + f""" select to_char(date_trunc('week', criado_em at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD') as s,
                                  count(*)::int as leads, count(*) filter (where assinado)::int as assinados_safra
                                  from n group by 1"""
@@ -378,10 +383,12 @@ async def _semanas(pool: Any, escritorio: str | None, sem_inicio: datetime, agor
                    'America/Sao_Paulo'), 'YYYY-MM-DD') as s, count(distinct k.id_lead)::int as n
               from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
              where k.situacao = 'assinado' and coalesce(k.assinado_em, k.concluido_em, k.atualizado_em) >= $1{f_l}
+               and not {lead_de_teste('l')}
              group by 1""", *args)}
     custo = {r["s"]: float(r["usd"]) for r in await pool.fetch(
         f"""select to_char(date_trunc('week', criado_em at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD') as s,
-                   sum(custo_usd)::float8 as usd from agentesia_chamadas_ia where criado_em >= $1{f_c} group by 1""",
+                   sum(custo_usd)::float8 as usd from agentesia_chamadas_ia where criado_em >= $1{f_c}
+                   and {chamada_que_conta()} group by 1""",
         *args)}
     saida = []
     for i in range(SEMANAS):
@@ -421,11 +428,11 @@ async def _antes_depois(pool: Any, escritorio: str | None, agora: datetime,
                   and c.fase = 'assinado'
                   and coalesce(c.criado_em_helena, c.atualizado_em_helena) >= v.virada - interval '30 days'
                   and coalesce(c.criado_em_helena, c.atualizado_em_helena) < v.virada)::int as antes_assinados,
-               (select count(*) from agentesia_leads l join agentesia_agentes ag on ag.id = l.id_agente and ag.modo = 'producao'
-                 where l.id_escritorio = v.id_escritorio and l.criado_em >= greatest(v.virada, now() - interval '30 days'))::int
+               (select count(*) from agentesia_leads l
+                 where l.id_escritorio = v.id_escritorio and not {lead_de_teste('l')} and l.criado_em >= greatest(v.virada, now() - interval '30 days'))::int
                  as depois_leads,
                (select count(distinct k.id_lead) from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
-                 where l.id_escritorio = v.id_escritorio and k.situacao = 'assinado'
+                 where l.id_escritorio = v.id_escritorio and k.situacao = 'assinado' and not {lead_de_teste('l')}
                    and l.criado_em >= greatest(v.virada, now() - interval '30 days'))::int as depois_assinados
           from v{filtro}""", *args)
     saida = []

@@ -46,6 +46,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.gestao.cache_curto import CacheCurto
+from app.gestao.leads_de_teste import lead_de_teste
 from app.gestao.metricas import uf_do_telefone, variacao
 from app.gestao.rotas import GESTAO, Contexto, _repo
 from app.gestao.rotas_execucoes import _nomes_por_agente, mascarar_telefone
@@ -168,7 +169,7 @@ def _lead_sql(onde: str, extra: str = "") -> str:
     left join lateral (select x.fase, x.atualizado_em_helena from agentesia_crm_espelho x
                         where x.id_lead = l.id and not x.arquivado
                         order by x.atualizado_em_helena desc nulls last limit 1) cd on true
-   where {onde}
+   where {onde} and not {lead_de_teste('l')}
 ), n as (
   select b.*, a.assinado_em, (a.assinado_em is not null) as assinado,
          greatest(1, {_nivel('b.fase_atual')}, {_nivel('b.fase_card')}, b.nivel_hist, case when b.k_gerado then 4 else 1 end,
@@ -411,6 +412,7 @@ async def filtros(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str,
         campanhas = await pool.fetch(
             f"""select {CAMPANHA_SQL} as campanha, count(*)::int as leads from agentesia_leads l
                  where l.id_escritorio = $1::uuid and l.origem <> '{{}}'::jsonb and l.criado_em >= now() - interval '400 days'
+                   and not {lead_de_teste('l')}
                  group by 1 order by 2 desc limit 200""", id_escritorio)
         return {"agentes": [dict(r) for r in agentes], "campanhas": [dict(r) for r in campanhas],
                 "plataformas": [{"valor": k, "rotulo": v} for k, v in PLATAFORMAS.items()],
@@ -460,10 +462,11 @@ async def _calcular_dashboard(pool: Any, id_escritorio: str, f: Filtros) -> dict
 
     # IA no período (o que aconteceu entre de e ate, com os mesmos filtros de lead quando houver).
     args_ia: list[Any] = [id_escritorio, inicio, fim]
-    junta, onde_lead = "", ""
+    # só o que é de leads que contam (app/gestao/leads_de_teste.py): a junção com o lead é sempre feita
+    junta = " join agentesia_leads l on l.id = {alias}.id_lead"
+    onde_lead = f" and not {lead_de_teste('l')}"
     if f.filtra_lead():
-        junta = " join agentesia_leads l on l.id = {alias}.id_lead"
-        onde_lead = " and " + " and ".join(f.condicoes_lead(args_ia))
+        onde_lead += " and " + " and ".join(f.condicoes_lead(args_ia))
     sql_ia = "select " + ",\n".join([
         _um(f"""select count(*)::int as turnos, count(*) filter (where t.situacao = 'respondido')::int as respondidos,
                        count(*) filter (where t.situacao in ('silencio', 'descartado'))::int as sem_resposta,
@@ -501,7 +504,7 @@ async def _calcular_dashboard(pool: Any, id_escritorio: str, f: Filtros) -> dict
                                                      count(*) filter (where (nivel >= 2 or analise) and not desq)::int as qualificados from n"""),
         *args_ant), {}) or {}
     args_custo: list[Any] = [id_escritorio, a0, a1]
-    onde_custo = (" and " + " and ".join(f.condicoes_lead(args_custo))) if f.filtra_lead() else ""
+    onde_custo = f" and not {lead_de_teste('l')}" + ((" and " + " and ".join(f.condicoes_lead(args_custo))) if f.filtra_lead() else "")
     custo_ant = float(await pool.fetchval(
         f"""select coalesce(sum(c.custo_brl), 0)::float8 from agentesia_chamadas_ia c{junta.format(alias='c')}
              where c.id_escritorio = $1::uuid and c.criado_em >= $2 and c.criado_em < $3{onde_custo}""",
