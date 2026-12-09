@@ -2035,16 +2035,27 @@ def _sem_entendi_que_repete(mensagens: list[dict[str, Any]], fatos: dict[str, An
 # Placar de 09/12 (pedido do dono, "zero Entendi"): "Entendi, deve estar sendo difícil..." e "Entendi que seu problema é
 # no joelho... Só pra eu não errar: ...?" passavam (o corte só pegava "Entendi, Ana."). O "Entendi, " antes de frase sai;
 # a frase "Entendi que..." que só repete o lead sai quando o balão segue com mais texto.
-_ENTENDI_VIRGULA = re.compile(r"^\s*Entendi,\s+(?=[a-zà-ÿ])")
-_ENTENDI_QUE = re.compile(r"^\s*Entendi que [^.!?\n]{3,220}[.!]\s+(?=\S)")
+# 09/12 (placar da Coelho, 8 conversas com "fala de robô"): "Certo, junho deste ano. Antes de continuar...", "Certo,
+# obrigado por compartilhar tudo até aqui. Agora...", "Entendi a situação difícil... Agora me fala...". A 1ª frase que só
+# abre com Entendi/Anotado/Anotei/"Certo,"/"Obrigado por compartilhar" sai quando o balão segue com mais texto; o balão
+# que é só essa frase (sem pergunta) sai quando há outro texto na resposta.
+_ENTENDI_VIRGULA = re.compile(r"^\s*(?:Entendi|Anotado|Anotei|Certo),\s+(?=[a-zà-ÿ])")
+_ABRE_COMO_ROBO = r"^\s*(?:Entendi\b(?!,)|Anotado\b(?!,)|Anotei\b(?!,)|Certo,|Obrigad[ao] por (?:compartilhar|me contar))"
+_ENTENDI_QUE = re.compile(_ABRE_COMO_ROBO + r"[^.!?\n]{0,220}[.!]+\s+(?=\S)")
+_SO_ABERTURA_DE_ROBO = re.compile(_ABRE_COMO_ROBO + r"[^?\n]{0,240}$")
 
 
 def _sem_entendi_na_abertura(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    com_texto = [i for i, m in enumerate(mensagens) if m.get("tipo") == "texto" and str(m.get("texto") or "").strip()]
     saida = []
-    for m in mensagens:
+    for i, m in enumerate(mensagens):
         texto = str(m.get("texto") or "")
         if m.get("tipo") == "texto" and texto:
+            if len(com_texto) > 1 and _SO_ABERTURA_DE_ROBO.match(texto) and not _ENTENDI_QUE.match(texto):
+                com_texto.remove(i)
+                continue
             novo = _ENTENDI_QUE.sub("", texto, count=1)
+            novo = _ENTENDI_QUE.sub("", novo, count=1)
             novo = _ENTENDI_VIRGULA.sub("", novo, count=1)
             if novo != texto and novo.strip():
                 m = {**m, "texto": novo[:1].upper() + novo[1:]}

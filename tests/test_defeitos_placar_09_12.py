@@ -35,7 +35,8 @@ def test_entendi_na_abertura_sai():
     final = [m["texto"] for m in turno._sem_entendi_na_abertura(msgs)]
     assert final[0].startswith("Deve estar sendo difícil")
     assert final[1].startswith("Só pra eu não errar")
-    assert final[2] == "Entendi."                       # sozinho não sobra texto: fica (o outro corte cuida)
+    assert len(final) == 2                              # 09/12: o balão só "Entendi." sai quando há outro texto
+    assert [m["texto"] for m in turno._sem_entendi_na_abertura([{"tipo": "texto", "texto": "Entendi."}])] == ["Entendi."]
 
 
 def test_pergunta_ja_respondida_volta_e_e_barrada():

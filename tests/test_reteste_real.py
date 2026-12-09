@@ -261,7 +261,7 @@ async def test_recorte_que_tira_a_pergunta_retoma_a_conversa():
     assert "pergunta_de_dado_informado" in codigos(saida)
     enviado = textos(saida)
     assert not any("advogado" in t for t in enviado) and "?" in enviado[-1]
-    assert any("mora sozinho" in t for t in enviado)
+    assert not any(t.startswith("Entendi") for t in enviado)      # 09/12: o eco "Entendi que..." sozinho sai
 
 
 def test_pergunta_de_reserva_no_contrato_pede_o_proximo_dado():
