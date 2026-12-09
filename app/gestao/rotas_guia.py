@@ -55,8 +55,9 @@ async def _situacao(pool: Any, id_escritorio: str) -> dict[str, Any]:
     agentes = await pool.fetchval(
         "select count(*) from agentesia_agentes where id_escritorio = $1::uuid and situacao = 'ativo'", id_escritorio) or 0
     # Agentes de qualquer situação (pausado, teste, ativo): conta que já teve agente não é travada pelo guia.
+    # Arquivado não conta: é o que sobra de um produto excluído que já tinha conversa (só guarda o histórico).
     agentes_total = await pool.fetchval(
-        "select count(*) from agentesia_agentes where id_escritorio = $1::uuid", id_escritorio) or 0
+        "select count(*) from agentesia_agentes where id_escritorio = $1::uuid and situacao <> 'arquivado'", id_escritorio) or 0
     dados = config.get("dados_escritorio") or {}
     return {
         "canais": int(canais),

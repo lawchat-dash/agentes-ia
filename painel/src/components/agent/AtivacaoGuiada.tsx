@@ -1,4 +1,4 @@
-// Ativação guiada do agente (6 passos) — a casca e as telas próprias do guia, copiadas do desenho aprovado
+// Ativação guiada do agente (5 passos) — a casca e as telas próprias do guia, copiadas do desenho aprovado
 // (design-novo/jornada/guia-ativacao.html, modo ativação). Quem guarda o estado é o ProductConfigurator (variante "guia"):
 // estas telas só mostram e avisam. Passo 3 (Conteúdo) é a tela real do configurador, sem mudança.
 import { DemoAnimada } from "@/components/common/DemoAnimada";
@@ -15,7 +15,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import zapsignLogo from "@/assets/zapsign-logo.png";
 import "./ativacaoGuiada.css";
 
-export const PASSOS_GUIA = ["Identidade", "Áudios", "Conteúdo", "Contrato", "Testar", "Ligar"] as const;
+// "Testar" saiu da barra (pedido do dono, 09/12): o teste pelo celular virou opcional, aberto pela tela de Ligar
+// (passo interno 5). Internamente os passos seguem 1 a 4, 5 (teste) e 6 (Ligar); a barra mostra 5 passos.
+export const PASSOS_GUIA = ["Identidade", "Áudios", "Conteúdo", "Contrato", "Ligar"] as const;
+/** Passo interno (1-4, 5 teste, 6 Ligar, 7 comemoração) -> número na barra (1-5, 6 = tudo feito). */
+export const passoNaBarra = (p: number) => (p <= 5 ? p : p - 1);
 
 // ------------------------------------------------------------------------------------------------ cor do produto
 /** Cores do desenho por produto (COR9). Usadas quando o produto não tem a cor própria (capa_gradiente). */
@@ -70,14 +74,14 @@ export function CascaGuia({ cores, produto, passo, aoSair, rodape, largo, aoPass
   /** Clique num passo já feito (barra do topo): volta para ele. Sem isto, os passos ficam só para ver. */
   aoPasso?: (passo: number) => void; children: ReactNode;
 }) {
-  const atual = Math.min(Math.max(passo, 1), 7);   // 7 = comemoração (tudo feito)
+  const atual = passoNaBarra(Math.min(Math.max(passo, 1), 7));   // 6 na barra = comemoração (tudo feito)
   return (
     <div className="ag-guia ag-casca" style={temaDoGuia(cores)}>
       <div className="ag-topo">
         <div className="ag-topo-in">
           <button type="button" className="ag-sair" onClick={aoSair}><ArrowLeft size={14} />Sair</button>
           <div className="ag-prod"><small>Produto</small><b title={produto}>{produto}</b></div>
-          {/* Barra dos 6 passos (como o assistente antigo, na cor do produto): feitos com ✓, o atual em destaque. */}
+          {/* Barra dos 5 passos (como o assistente antigo, na cor do produto): feitos com ✓, o atual em destaque. */}
           <nav className="ag-passos" aria-label="Passos da ativação">
             {PASSOS_GUIA.map((nome, i) => {
               const n = i + 1;
@@ -93,7 +97,7 @@ export function CascaGuia({ cores, produto, passo, aoSair, rodape, largo, aoPass
               );
             })}
           </nav>
-          <span className="ag-passo-mob">{Math.min(atual, 6)}/6 · {PASSOS_GUIA[Math.min(atual, 6) - 1]}</span>
+          <span className="ag-passo-mob">{Math.min(atual, 5)}/5 · {PASSOS_GUIA[Math.min(atual, 5) - 1]}</span>
           <span className="ag-topo-dir" aria-hidden />
         </div>
       </div>
@@ -108,7 +112,7 @@ export function CabecaGuia({ passo, titulo, sub, tempo }: { passo: number; titul
     <div className="ag-cabeca">
       {tempo && <span className="ag-tempo"><Clock size={14} />{tempo}</span>}
       <div>
-        <span className="ag-olho">Passo {passo} de 6 · {PASSOS_GUIA[passo - 1]}</span>
+        <span className="ag-olho">Passo {passo} de 5 · {PASSOS_GUIA[passo - 1]}</span>
         <h1>{titulo}</h1>
         {sub && <p>{sub}</p>}
       </div>

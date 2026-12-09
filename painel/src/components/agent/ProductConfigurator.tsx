@@ -279,7 +279,7 @@ interface ProductConfiguratorProps {
   editData?: ProductConfiguratorEditData;
   /** Salvar no modo edição: recebe o payload montado (mesmo shape do n8n agent_product_updated). */
   onUpdate?: (payload: any) => Promise<void>;
-  /** "guia" = ativação guiada em 6 passos (Identidade, Áudios, Conteúdo, Contrato, Testar, Ligar), com a casca do
+  /** "guia" = ativação guiada em 5 passos (Identidade, Áudios, Conteúdo, Contrato, Ligar; o teste pelo celular é opcional, aberto do Ligar), com a casca do
    *  desenho design-novo/jornada/guia-ativacao.html. Mesmo estado e mesmo rascunho; só na ativação (mode="create"). */
   variante?: "guia";
 }
@@ -514,8 +514,10 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       }, "PATCH");
       // Salvo no servidor: o rascunho local não tem mais nada a recuperar (evita oferecer uma versão mais velha).
       rascunhoLocal.limpar();
+      return true;
     } catch (e: any) {
       console.warn("[rascunho] falha ao salvar", e?.message);
+      return false;
     }
   };
 
@@ -855,6 +857,24 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pedidoSalvar]);
 
+  // Conteúdo: o que é digitado no prompt é guardado sozinho 2 s depois de parar de digitar (antes só ia ao trocar de
+  // etapa ou apertar Próximo, e quem recarregava ou fechava a página perdia o texto). Na edição de um produto já ativo
+  // nada vai ao servidor antes do "Confirmar e salvar" (fica no rascunho local); no guia, depois que o agente já foi
+  // criado, quem grava é o "Salvar e voltar ao teste".
+  const autoSalvarPrompt = useRef<number | null>(null);
+  const [promptSalvoEm, setPromptSalvoEm] = useState<Date | null>(null);
+  const aoMudarTextoAgente = () => {
+    if (isEdit || !groupId || (guia && (guiaIdAgente || guiaAgenteRetomado))) return;
+    if (autoSalvarPrompt.current) window.clearTimeout(autoSalvarPrompt.current);
+    setPromptSalvoEm(null);
+    autoSalvarPrompt.current = window.setTimeout(() => {
+      autoSalvarPrompt.current = null;
+      flushHandlerRef.current?.();
+      void salvarRascunho().then((ok) => { if (ok) setPromptSalvoEm(new Date()); });
+    }, 2000);
+  };
+  useEffect(() => () => { if (autoSalvarPrompt.current) window.clearTimeout(autoSalvarPrompt.current); }, []);
+
   // No Conteúdo, com o roteiro, as vozes e os agentes carregados: avisa (uma vez) quantos áudios do roteiro já estão
   // ligados. Nada é trocado por link nem tirado do prompt: o motor manda a mídia de hoje.
   useEffect(() => {
@@ -1129,7 +1149,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     setGuiaAgenteRetomado(String(p.id));
     setGuiaIdAgente(String(p.id_agente));
     if (jaLigado) setGuiaLigado(true);
-    setStep(jaLigado ? 6 : 5);
+    setStep(6);   // em teste ou já ligado: abre no Ligar (o teste pelo celular é opcional, aberto de lá)
   };
 
   const saveCurrentAgent = async (payload: { name: string; welcome: string; blocks: any[] }) => {
@@ -2426,6 +2446,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                         <div className="flex items-center justify-between gap-3">
                           <div className="text-[11px] font-semibold text-[#667085]">
                             <span style={{ color: catC1 }}>Editando</span> · agente {activeRoleIdx + 1} de {pipelineAgents.length}
+                            {!isEdit && promptSalvoEm && <span className="text-[#12803f]"> · salvo às {promptSalvoEm.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>}
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <Button variant="outline" size="sm" onClick={() => goToSection("agente", Math.max(0, activeRoleIdx - 1))} disabled={activeRoleIdx === 0}>
@@ -2457,6 +2478,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                           registerFlushHandler={(fn) => { flushHandlerRef.current = fn; }}
                           registerSnapshotHandler={(fn) => { snapshotHandlerRef.current = fn; }}
                           onDirty={handleAgentDirty}
+                          aoMudarTexto={aoMudarTextoAgente}
                         />
                       </div>
 
@@ -2708,7 +2730,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         sub="Com a ZapSign conectada, o agente gera o contrato e acompanha a assinatura. Clique em Conectar e siga o passo a passo." />;
       if (step === 5) return <CabecaGuia passo={5} tempo="5 min" titulo={<>Teste {artigo(nomeAg)} {nomeAg} <em>pelo seu celular</em></>}
         sub={<>O agente já está ligado em <b>modo teste</b>: ele só responde o seu número. Converse como se fosse um cliente e veja tudo funcionando antes de ligar para os leads.</>} />;
-      if (step === 6 && !guiaLigado) return <CabecaGuia passo={6} tempo="1 min" titulo={<>Tudo pronto. <em>Ligue {artigo(nomeAg)} {nomeAg}</em></>}
+      if (step === 6 && !guiaLigado) return <CabecaGuia passo={5} tempo="1 min" titulo={<>Tudo pronto. <em>Ligue {artigo(nomeAg)} {nomeAg}</em></>}
         sub={`Confira o resumo. Ao ligar, ${artigo(nomeAg)} ${nomeAg} sai do modo teste e passa a atender todo lead novo que chegar no seu WhatsApp.`} />;
       return null;
     })();
@@ -2751,7 +2773,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         <BotaoSeguir texto="Continuar para o contrato" ocupado={savingAgent || bootstrapping} aoClicar={() => { void sairDoConteudo(); }} />
       </>;
       if (step === 4) {
-        const seguir = async () => { if (await criarOuAtualizarEmTeste()) setStep(5); };
+        const seguir = async () => { if (await criarOuAtualizarEmTeste()) setStep(6); };
         return <>
           <BotaoVoltar texto="Voltar ao conteúdo" aoClicar={() => setStep(3)} desligado={guiaAtivando} />
           <span className="dica">{guiaAtivando ? (guiaIdAgente ? "Atualizando o agente…" : "Criando o agente em modo teste…")
@@ -2759,7 +2781,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             : "Clique em Conectar na ZapSign e siga o passo a passo."}</span>
           {!contratoOk && !contaLawchat && !guiaAtivando && <button type="button" className="ag-link" onClick={() => void seguir()}>Seguir sem contrato por enquanto</button>}
           <span className="sp" />
-          <BotaoSeguir texto={guiaIdAgente ? "Salvar e voltar ao teste" : "Continuar"} ocupado={guiaAtivando} aoClicar={() => {
+          <BotaoSeguir texto={guiaIdAgente ? "Salvar e voltar para ligar" : "Continuar"} ocupado={guiaAtivando} aoClicar={() => {
             if (!contratoOk && !contaLawchat) {
               toast.error("Conecte o contrato antes de continuar", { id: "ativar-validacao", description: "Clique em Conectar na ZapSign e siga o passo a passo. Ou siga sem contrato por enquanto." });
               return;
@@ -2771,7 +2793,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       if (step === 5) {
         const k = guiaObservados.filter(Boolean).length;
         return <>
-          <BotaoVoltar texto="Voltar ao contrato" aoClicar={() => irPara(4)} />
+          <BotaoVoltar texto="Voltar para ligar" aoClicar={() => setStep(6)} />
           <span className="dica">{k === 5 ? "Tudo conferido. Pode ligar!" : "Ainda não testou tudo? Dá para ligar mesmo assim."}</span>
           <span className="sp" />
           <BotaoSeguir texto={k === 5 ? "Tudo certo, ir para ligar" : "Ir para ligar"} aoClicar={() => setStep(6)} />
@@ -2782,8 +2804,10 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         <BotaoSeguir texto="Ir para o Painel inicial" aoClicar={() => navigate("/")} />
       </>;
       if (step === 6) return <>
-        <BotaoVoltar texto="Voltar ao teste" aoClicar={() => setStep(5)} desligado={guiaLigando} />
-        <span className="dica">Ao ligar, o agente atende só os leads novos.</span><span className="sp" />
+        <BotaoVoltar texto="Voltar ao contrato" aoClicar={() => irPara(4)} desligado={guiaLigando} />
+        <span className="dica">Ao ligar, o agente atende só os leads novos.</span>
+        <button type="button" className="ag-link" disabled={guiaLigando} onClick={() => setStep(5)}>Testar antes pelo celular</button>
+        <span className="sp" />
         <BotaoSeguir texto={`Ligar ${artigo(nomeAg)} ${nomeAg}`} ocupado={guiaLigando} aoClicar={() => void ligarAgente()} />
       </>;
       return null;
@@ -2796,7 +2820,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       { titulo: "Áudios", valor: !comAudio ? "Só texto" : escolhida?.modo === "gravar" ? "Voz da equipe" : vozNome ? `Voz pronta · ${nomeCurtoDaVoz(vozNome)}` : escolhida ? "Voz pronta" : "Não escolhido", pendente: comAudio && !escolhida, passo: 2 },
       { titulo: "Dados e honorários", valor: productFields.length ? `Faltam ${productFields.length}` : "Conferidos", pendente: productFields.length > 0, passo: 3 },
       { titulo: "Contrato", valor: contratoOk ? `ZapSign · ${guiaContrato ?? zapModelo ?? "conferido"}` : "Sem contrato por enquanto", pendente: !contratoOk, passo: 4 },
-      { titulo: "Teste pelo celular", valor: guiaObservados.every(Boolean) ? "Tudo conferido" : guiaObservados.some(Boolean) ? "Feito" : "Não testado", pendente: !guiaObservados.some(Boolean), passo: 5 },
+      { titulo: "Teste pelo celular", valor: guiaObservados.every(Boolean) ? "Tudo conferido" : guiaObservados.some(Boolean) ? "Feito" : "Opcional", passo: 5 },
     ];
     const iconeProduto = emojiDoProduto(template.icon) ?? <Bot className="size-6" />;
 

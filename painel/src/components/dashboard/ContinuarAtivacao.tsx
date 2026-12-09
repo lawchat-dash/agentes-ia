@@ -1,6 +1,6 @@
 // Painel inicial: "Continue a ativação" para quem deixou uma ativação guiada pela metade (pedido do dono, 07/12).
 // Visual do desenho design-novo/jornada/guia-ativacao.html (TELAS[12], "guia pausado"): faixa branca com borda laranja à
-// esquerda, a trilha dos 6 passos e o botão verde à direita. Leva a /guia/ativar/{slug}, que abre no passo onde parou.
+// esquerda, a trilha dos 5 passos e o botão verde à direita. Leva a /guia/ativar/{slug}, que abre no passo onde parou.
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, Bot, Check, Pause } from "lucide-react";
@@ -9,7 +9,7 @@ import { emojiDoProduto, resolveGradient } from "@/data/categories";
 import "./continuarAtivacao.css";
 
 // Os mesmos nomes de AtivacaoGuiada.PASSOS_GUIA (copiados aqui para o Painel inicial não carregar as telas do guia).
-const PASSOS = ["Identidade", "Áudios", "Conteúdo", "Contrato", "Testar", "Ligar"] as const;
+const PASSOS = ["Identidade", "Áudios", "Conteúdo", "Contrato", "Ligar"] as const;
 
 interface Pendente {
   id: string;
@@ -18,7 +18,7 @@ interface Pendente {
   agente: string;
   icone: string | null;
   cores: [string, string];
-  passo: number;          // 1 a 5 (5 = agente criado em modo teste: falta testar e ligar)
+  passo: number;          // 1 a 5 (5 = agente criado em modo teste: falta ligar)
 }
 
 const limparNome = (n: string) => n.replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "").trim() || n;
@@ -80,9 +80,9 @@ export function ContinuarAtivacao({ estreito = false }: { estreito?: boolean }) 
             <div className="lc-cativ-txt">
               <span className="lc-continuar-olho"><Pause size={9} fill="currentColor" />Continue a ativação</span>
               <h2>{p.produto}{p.agente && p.agente !== p.produto ? <span> · {p.agente}</span> : null}</h2>
-              <p>{emTeste ? <>Agente criado em modo teste. <b>Falta testar e ligar.</b></> : <>Parou no <b>Passo {p.passo} · {nomePasso}</b>. Está tudo guardado.</>}</p>
+              <p>{emTeste ? <>Agente criado em modo teste. <b>Falta ligar.</b></> : <>Parou no <b>Passo {p.passo} · {nomePasso}</b>. Está tudo guardado.</>}</p>
             </div>
-            <ol className="lc-cativ-trilha" aria-label={`Passo ${p.passo} de 6`}>
+            <ol className="lc-cativ-trilha" aria-label={`Passo ${p.passo} de 5`}>
               {PASSOS.map((nome, i) => {
                 const n = i + 1;
                 const cls = n < p.passo ? "feito" : n === p.passo ? "agora" : "";
@@ -90,7 +90,7 @@ export function ContinuarAtivacao({ estreito = false }: { estreito?: boolean }) 
               })}
             </ol>
             <button type="button" className="lc-continuar-btn" onClick={() => navegar(`/guia/ativar/${p.slug}`)}>
-              {emTeste ? "Testar e ligar" : "Continuar de onde parei"} <ArrowRight size={15} />
+              {emTeste ? "Ir para ligar" : "Continuar de onde parei"} <ArrowRight size={15} />
             </button>
           </section>
         );

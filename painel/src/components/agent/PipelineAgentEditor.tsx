@@ -35,6 +35,8 @@ interface Props {
   registerSnapshotHandler?: (fn: (() => { role: AgentRole; name: string; welcome: string; blocks: any[] }) | null) => void;
   /** Avisa o pai quando o conteúdo difere do original (padrão → personalizado). */
   onDirty?: (role: AgentRole, dirty: boolean) => void;
+  /** Avisa o pai a cada mudança no que está sendo digitado (o pai guarda sozinho, alguns segundos depois). */
+  aoMudarTexto?: () => void;
   /** Cor de destaque da categoria do produto. */
   accent?: string;
   accentTo?: string;
@@ -59,6 +61,7 @@ export const PipelineAgentEditor = ({
   registerFlushHandler,
   registerSnapshotHandler,
   onDirty,
+  aoMudarTexto,
   accent,
   accentTo,
   highlights,
@@ -139,6 +142,13 @@ export const PipelineAgentEditor = ({
     onDirty?.(role, dirty);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, welcome, freeText, handoffTrigger, role]);
+  // Cada mudança de verdade (não a primeira carga) avisa o pai, que salva o rascunho sozinho.
+  const primeiraCarga = useRef(true);
+  useEffect(() => {
+    if (primeiraCarga.current) { primeiraCarga.current = false; return; }
+    aoMudarTexto?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, welcome, freeText, handoffTrigger]);
 
   return (
     <div className="space-y-4">

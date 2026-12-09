@@ -268,7 +268,7 @@ export default function Guia() {
             <li><span className="g-ponto">2</span><div className="g-txt"><div className="g-lin"><b>Preparar a conta</b><em>5 min</em></div>
               <ul><li>Conectar o WhatsApp</li><li>CRM, etiquetas e equipe</li><li>Dados do escritório</li></ul></div></li>
             <li><span className="g-ponto">3</span><div className="g-txt"><div className="g-lin"><b>Ativar o agente</b><em>8 min</em></div>
-              <ul><li>Escolher o agente na Biblioteca</li><li>Áudios, contrato e nome</li><li>Testar e ligar</li></ul></div></li>
+              <ul><li>Escolher o agente na Biblioteca</li><li>Áudios, contrato e nome</li><li>Ligar o agente</li></ul></div></li>
           </ol>
           <footer><Check size={14} /> No fim, a IA atende os seus leads 24 horas por dia.</footer>
         </section>
