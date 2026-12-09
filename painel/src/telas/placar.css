@@ -201,3 +201,32 @@
   border-radius: 9px; background: var(--surface); font-size: 12.5px; cursor: pointer; }
 .pl-defeitos .pl-exemplos button.btn:hover:not(:disabled) { background: #e7f6ee; border-color: #b7e2c8; color: #12803f; }
 .pl-defeitos .pl-exemplos button.btn:disabled { opacity: .6; }
+
+/* Defeitos na linha toda; ranking dos escritórios embaixo, com pódio (09/12) */
+.pl-linha3.so-defeitos { grid-template-columns: 1fr; }
+.pl-ranking .pl-card-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.pl-ranking .pl-card-topo h3 { margin: 0; }
+.pl-podio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 14px; max-width: 760px;
+  margin: 14px auto 6px; }
+.pl-degrau { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; min-width: 0; }
+.pl-medalha { font-size: 30px; line-height: 1; }
+.p1 .pl-medalha { font-size: 40px; }
+.pl-podio-nome { max-width: 100%; font-size: 14px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.pl-podio-valor { font-size: 26px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); }
+.p1 .pl-podio-valor { font-size: 34px; }
+.pl-degrau small { font-size: 12px; color: var(--ink-3); }
+.pl-base { width: 100%; margin-top: 8px; display: flex; align-items: flex-start; justify-content: center; padding-top: 10px;
+  border-radius: 14px 14px 6px 6px; background: var(--surface-2); border: 1px solid var(--line); font-size: 15px; font-weight: 700;
+  color: var(--ink-3); }
+.p1 .pl-base { height: 96px; color: var(--ink); border-color: transparent; }
+.p2 .pl-base { height: 70px; }
+.p3 .pl-base { height: 52px; }
+.pl-rank-resto { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pl-rank-resto li { display: grid; grid-template-columns: 36px minmax(120px, 1.2fr) minmax(80px, 2fr) 64px; align-items: center; gap: 12px;
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
+.pl-rank-pos { font-weight: 700; color: var(--ink-3); }
+.pl-rank-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.pl-rank-resto b { text-align: right; }
+.pl-rank-resto .pl-top-barra { display: block; }
+.pl-degrau.vazio { opacity: .35; }

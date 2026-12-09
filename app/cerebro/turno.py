@@ -874,6 +874,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     desconfia = _lead_desconfia(entrada.novas)
     if desconfia:
         linhas.append("\n" + LINHA_DESCONFIANCA)
+    nao_entendeu = _nao_entendeu(entrada)
+    if nao_entendeu:
+        linhas.append("\n" + LINHA_NAO_ENTENDEU)
     # A busca na base nem sempre acha a objeção ("tá parecendo golpe ganhar quase 7 mil", teste do dono 29/11; 08/12: com
     # 19 objeções elas só chegam pela busca, e a IA inventou o link do áudio de golpe). A objeção que o lead trouxe vai
     # junto, com o áudio de hoje, e o link passa a valer (pedido do dono, 09/12: todos os produtos, todas as objeções).
@@ -1106,6 +1109,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("motivo_trocado", trocado))                  # só na 2ª: não desqualifica
         if _advogado_negado(saida, destino, etapa, textos_ditos):
             guardas.append(_Guarda("advogado_negado", ORIENTACAO_ADVOGADO_NEGADO))
+        if destino and destino != "desqualificado" and _nao_entendeu(entrada):
+            guardas.append(_Guarda("nao_entendeu", ORIENTACAO_NAO_ENTENDEU))
         if etapa != "periododegraca" and (sem_motivo := _desqualificacao_sem_motivo(entrada, produto, saida, destino)):
             # No Período de Graça quem decide é a conta das datas (linhas do sistema), não um fato de desqualificar.
             guardas.append(_Guarda("desqualificacao_sem_motivo", sem_motivo))
@@ -1129,6 +1134,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("pergunta_igual_seguida", ORIENTACAO_LEAD_NAO_SABE if _lead_nao_sabe(entrada)
                                    else ORIENTACAO_JA_RESPONDEU.format(fala=fala_sim) if fala_sim
                                    else ORIENTACAO_PERGUNTA_IGUAL_SEGUIDA))     # leve: nunca pausa
+        elif ((respondida := _pergunta_ja_respondida_na_resposta(entrada, textos_da_resposta))
+                and not _fatos_respondem(entrada, saida.fatos_novos, respondida)):
+            # Placar de 09/12: "tem alguém com 65 anos ou mais na família?" -> "Não"; laudo; e a mesma pergunta de novo.
+            guardas.append(_Guarda("pergunta_respondida_de_novo",
+                                   f"Você já fez esta pergunta e o lead respondeu: \"{respondida[:120]}\". Não pergunte de "
+                                   "novo: use a resposta dele e faça a próxima pergunta do roteiro."))
         if (etapa == "closer" and _e_bpc(_familia(produto))
                 and _segue_vendendo_bpc(entrada, textos_da_resposta, str(resposta.get("notificacao") or ""))):
             guardas.append(_Guarda("segue_vendendo_bpc", ORIENTACAO_NAO_QUER_BPC))          # leve: refaz uma vez
@@ -1308,6 +1319,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      travas=sorted(persistentes & {"desqualificacao_sem_motivo", "promessa_de_analise",
                                                                    "renda_nao_desqualifica", "motivo_trocado",
                                                                    "advogado_negado"})))
+    if destino and destino != "desqualificado" and "nao_entendeu" in persistentes:
+        # 09/12 (lead real): "Ficou claro como funciona a nossa cobrança?" -> "Não" e a IA seguiu para o contrato. Insistiu
+        # mesmo assim: a passagem não sai e a frase que anuncia o próximo passo também não.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = [m for m in mensagens if m["tipo"] != "texto" or not _ANUNCIA_PROXIMO_PASSO.search(
+            normalizar_texto(m["texto"]))] or [{"tipo": "texto", "texto": TEXTO_NAO_ENTENDEU}]
+        saida.eventos.append(_evento("passagem_sem_entendimento", "aviso", "lawchat",
+                                     "O lead disse que não entendeu e a IA quis seguir para a próxima etapa; a passagem "
+                                     "não foi feita.", etapa=etapa))
     if destino == "contratos" and "honorarios_antes_de_contratos" in persistentes:
         # Reteste real (B2020 r16-r17): a IA insistiu em passar para Contratos sem apresentar os honorários. A passagem
         # não sai: o motor apresenta os honorários (o áudio do roteiro ou o card) e pergunta se pode seguir.
@@ -1461,6 +1482,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_balao_dobrado(mensagens)
     if etapa in ("sdr", "closer", "periododegraca", "contratos", "assinatura"):
         mensagens = _sem_entendi_que_repete(mensagens, saida.fatos_depois, _ultima_resposta_da_ia(entrada.historico))
+        mensagens = _sem_entendi_na_abertura(mensagens)
     if not saida.etapa_depois or saida.etapa_depois == etapa:
         mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
@@ -1564,6 +1586,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      destino=destino, etapa=etapa))
     if destino:
         saida.mensagens = _com_frase_de_troca(saida, saida.mensagens, destino, papeis, etapa)
+    saida.mensagens = _pedido_do_proprio(saida, saida.mensagens)
     saida.etapa_depois = destino or etapa
     saida.motivo = f"transferencia:{destino}" if destino else "catalogo"
     ferramenta = resposta.get("ferramenta") or ""
@@ -1981,6 +2004,26 @@ def _sem_entendi_que_repete(mensagens: list[dict[str, Any]], fatos: dict[str, An
             m = {**m, "texto": novo[:1].upper() + novo[1:]}
         saida.append(m)
     return saida if any(m.get("tipo") == "texto" for m in saida) else mensagens
+
+
+# Placar de 09/12 (pedido do dono, "zero Entendi"): "Entendi, deve estar sendo difícil..." e "Entendi que seu problema é
+# no joelho... Só pra eu não errar: ...?" passavam (o corte só pegava "Entendi, Ana."). O "Entendi, " antes de frase sai;
+# a frase "Entendi que..." que só repete o lead sai quando o balão segue com mais texto.
+_ENTENDI_VIRGULA = re.compile(r"^\s*Entendi,\s+(?=[a-zà-ÿ])")
+_ENTENDI_QUE = re.compile(r"^\s*Entendi que [^.!?\n]{3,220}[.!]\s+(?=\S)")
+
+
+def _sem_entendi_na_abertura(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    saida = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") == "texto" and texto:
+            novo = _ENTENDI_QUE.sub("", texto, count=1)
+            novo = _ENTENDI_VIRGULA.sub("", novo, count=1)
+            if novo != texto and novo.strip():
+                m = {**m, "texto": novo[:1].upper() + novo[1:]}
+        saida.append(m)
+    return saida
 
 
 def _sem_balao_dobrado(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2542,6 +2585,35 @@ _PERGUNTA_DE_ENTENDIMENTO = re.compile(r"\b(?:conseguiu entender|consegue entend
                                        r"fariam? diferenca|tudo certo|ficou tudo certo|ficou entendido)\b")
 ORIENTACAO_JA_RESPONDEU = ("O lead já respondeu à sua pergunta (\"{fala}\" é o sim: entendeu ou concorda). Não pergunte "
                            "de novo nem peça sim ou não: siga para o próximo passo do roteiro.")
+# 09/12 (lead real, Closer): "Ficou claro pra você como funciona a nossa forma de cobrança?" -> "Não" -> "Entendi,
+# Cristiano. Vamos seguir com a formalização então." e o contrato. "Não" a uma pergunta de entendimento (fora "ficou
+# alguma dúvida?", em que "não" é o sim) segura a passagem: a IA explica de novo, mais simples.
+_PERGUNTA_SE_ENTENDEU = re.compile(r"\b(?:conseguiu entender|consegue entender|deu (?:pra|para) entender|entendeu|"
+                                   r"ficou claro|esta claro|tudo claro|faz sentido|ficou entendido)\b")
+_NAO_ENTENDI = re.compile(r"^(?:nao|n|nn|num entendi|mediano|mais ou menos|mais o menos|nem tanto|nem muito|ainda nao|tenho duvidas?|"
+                          r"fiquei com duvidas?)\b|\bnao (?:entendi|ficou|consegui entender|entendo|compreendi|muito)\b")
+_ENTENDEU_MESMO = re.compile(r"\b(?:nao tenho duvida|sem duvida|entendi sim|entendi tudo|(?<!nao )ficou sim|"
+                             r"(?<!nao )ficou claro|(?<!nao )esta tudo certo|(?<!nao )tudo certo)\b"
+                             r"|^nao (?:ta |esta )?tudo certo\b")
+_ANUNCIA_PROXIMO_PASSO = re.compile(r"\b(?:vamos seguir|seguir com a formalizacao|vamos (?:para|pra) (?:a )?(?:formalizacao|"
+                                    r"contrato)|pra comecar|para comecar|me passa o nome completo|estamos gerando)\b")
+LINHA_NAO_ENTENDEU = ("(sistema) O lead respondeu que NÃO entendeu (ou ficou com dúvida). Não siga para o próximo passo: "
+                      "explique de novo o mesmo ponto em palavras mais simples, em 2 ou 3 frases curtas, e pergunte "
+                      "qual parte ficou confusa.")
+ORIENTACAO_NAO_ENTENDEU = ("O lead disse que não entendeu. Não passe para a próxima etapa nem anuncie o próximo passo: "
+                           "explique de novo em palavras mais simples e pergunte qual parte ficou confusa. Deixe "
+                           "transferir_para vazio.")
+TEXTO_NAO_ENTENDEU = "Sem problema, vou explicar de outro jeito. Qual parte ficou confusa pra você?"
+
+
+def _nao_entendeu(entrada: Entrada) -> bool:
+    """A última pergunta da IA perguntava se o lead entendeu e ele respondeu que não."""
+    novas = [str(t) for t in entrada.novas or [] if str(t).strip() and not str(t).lstrip().startswith("[")]
+    pergunta = normalizar_texto(_ultima_pergunta(entrada.historico or []) or "")
+    if not novas or not _PERGUNTA_SE_ENTENDEU.search(pergunta):
+        return False
+    fala = normalizar_texto(" ".join(novas))
+    return bool(_NAO_ENTENDI.search(fala)) and not _ENTENDEU_MESMO.search(fala)
 
 
 def _reconheceu_entendimento(entrada: Entrada) -> str | None:
@@ -5437,6 +5509,44 @@ def _perguntas_respondidas(historico: list[dict[str, str]], novas: list[str]) ->
     return respondidas
 
 
+_SAUDACAO_SO = re.compile(r"^(?:oi+|ola|bom dia|boa tarde|boa noite|ok|okay|ta|blz|beleza|hum+|ah|kk+|rs+)$")
+
+
+def _pergunta_ja_respondida_na_resposta(entrada: Entrada, textos: list[str]) -> str | None:
+    """Pergunta da resposta quase igual a uma que a IA já fez e o lead respondeu depois (com texto). O lead pedindo para
+    repetir ou explicar libera; a conferência do contrato e "faz sentido?/ficou claro?" ficam de fora."""
+    from app.cerebro.extrator import normalizar
+
+    if _liberou_repetir(entrada) or _PEDE_ESCLARECIMENTO.search(normalizar(" ".join(entrada.novas))):
+        return None
+    # Só as perguntas de blocos ANTERIORES ao último (a repetição da última pergunta é da trava pergunta_igual_seguida)
+    # e respondidas com texto de verdade (figurinha, mídia que não abriu e "bom dia" não respondem).
+    historico = list(entrada.historico or [])
+    ultimo_bloco = max((i for i, m in enumerate(historico) if m.get("autor") in ("você", "ia")), default=-1)
+    while ultimo_bloco > 0 and historico[ultimo_bloco - 1].get("autor") in ("você", "ia"):
+        ultimo_bloco -= 1
+    respondidas: list[str] = []
+    for i, m in enumerate(historico[:max(ultimo_bloco, 0)]):
+        if m.get("autor") not in ("você", "ia"):
+            continue
+        seguinte = next((x for x in historico[i + 1:] if x.get("autor") != m.get("autor")), None)
+        fala = normalizar(str((seguinte or {}).get("texto") or ""))
+        if not seguinte or seguinte.get("autor") != "lead" or not fala or str(seguinte.get("texto") or "").lstrip().startswith("[") \
+                or _SAUDACAO_SO.match(fala):
+            continue
+        respondidas += [p for p in (normalizar(q) for q in _PERGUNTA.findall(str(m.get("texto") or ""))) if p]
+    for texto in textos:
+        for q in _PERGUNTA.findall(texto or ""):
+            atual = normalizar(q)
+            if len(atual) < 25 or _CONFERENCIA_DO_CONTRATO.search(atual) or _PERGUNTA_DE_ENTENDIMENTO.search(atual) \
+                    or _PERGUNTA_DE_SIM.search(atual):
+                continue
+            if any(difflib.SequenceMatcher(None, atual, antiga).ratio() > 0.85
+                   or (len(antiga) >= 25 and (antiga in atual or atual in antiga)) for antiga in respondidas):
+                return q.strip()
+    return None
+
+
 def _sem_pergunta_ja_respondida(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], destino: str,
                                 etapa: str) -> list[dict[str, Any]]:
     """Balão da IA cujas perguntas todas repetem (quase igual) uma pergunta que ela já fez e o lead já respondeu sai
@@ -6050,6 +6160,11 @@ _SO_NUMERO_DA_CASA = re.compile(r"^\s*(?:n[º°o.]?\s*)?(\d{1,5}\s?[a-zA-Z]?|s\s
 _NUMERO_COM_ROTULO = re.compile(r"\bn[uú]mero(?: da casa| da resid[eê]ncia)?\s*(?:[:é=-]|[eé] o)?\s*(\d{1,5}[a-zA-Z]?)(?!\d)", re.I)
 
 
+_QUADRA_LOTE = re.compile(r"\b(?:quadra|qd|q)\s*\.?\s*(\d{1,4}[a-z]?)\s*,?\s*(?:e\s*)?(?:lote|lt|l)\s*\.?\s*(\d{1,4}[a-z]?)\b")
+_CASA_SEM_NUMERO = re.compile(r"^(?:e |eh |a casa e |minha casa e |e uma |uma )?(?:chacara|sitio|fazenda|roca)\b|\bsem numero\b|"
+                              r"\bnao tem numero\b|\bs\s*/\s*n\b")
+
+
 def _numero_da_casa_pela_resposta(entrada: Entrada, saida: Saida) -> None:
     from app.cerebro.extrator import normalizar
 
@@ -6062,7 +6177,18 @@ def _numero_da_casa_pela_resposta(entrada: Entrada, saida: Saida) -> None:
         # Só o número ("12") ou o número com rótulo no meio da frase ("Numero 12 e 17459874442").
         achado = _SO_NUMERO_DA_CASA.match(texto or "") or _NUMERO_COM_ROTULO.search(texto or "")
         if not achado:
-            continue
+            # Placar de 09/12 (lead real): "Quadra 24lote28" e "Chácara" / "Sem número casa chácara" à pergunta do número
+            # da casa, e a IA perguntou de novo. Quadra e lote valem como o número; casa sem número vira S/N.
+            normal = normalizar(texto or "")
+            if lote := _QUADRA_LOTE.search(normal):
+                valor = f"QD {lote.group(1)} LT {lote.group(2)}"
+            elif _CASA_SEM_NUMERO.search(normal):
+                valor = "S/N"
+            else:
+                continue
+            saida.fatos_novos.append({"chave": "numero_casa", "valor": valor, "trecho": texto.strip(), "fonte": "extrator"})
+            saida.fatos_depois["numero_casa"] = valor
+            return
         valor = achado.group(1).strip()
         valor = "S/N" if not re.search(r"\d", valor) else valor.upper().replace(" ", "")
         if re.sub(r"\D", "", valor) and re.sub(r"\D", "", valor) == re.sub(r"\D", "", str(saida.fatos_depois.get("cep") or "")):
@@ -6836,6 +6962,34 @@ def _guardas_do_catalogo(entrada: Entrada, produto: Any, saida: Saida, *, etapa:
                                    "Pelos FATOS DO SISTEMA a pessoa estava coberta na data do acidente: só desqualifique "
                                    "por outro motivo do roteiro (aposentadoria, advogado no caso, sem sequela)."))
     return guardas
+
+
+# Contratos assinados de 08/12 (revisão do dono): a frase de entrada do Contratos do BPC infantil ("me passa o nome
+# completo do(a) seu(sua) filho(a)") foi a adultos que pedem para si, e os dados caíram nos campos da criança. Com o
+# próprio beneficiário, o pedido vira "o seu nome completo" (vale para qualquer produto e para a fala da IA).
+_PEDE_NOME_DO_FILHO = re.compile(r"o nome completo d(?:o\(a\) seu\(sua\) filho\(a\)|o seu filho|a sua filha|o filho|a filha|"
+                                 r"a crian[çc]a)", re.I)
+
+
+def _pedido_do_proprio(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from app.contrato.dados import idade_do_titular
+
+    fatos = saida.fatos_depois
+    idade = idade_do_titular(fatos)
+    if str(fatos.get("beneficiario_relacao") or "") != "proprio" or (idade is not None and idade < 18):
+        return mensagens
+    trocou = False
+    saida_msgs = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") == "texto" and _PEDE_NOME_DO_FILHO.search(texto):
+            m = {**m, "texto": _PEDE_NOME_DO_FILHO.sub("o seu nome completo", texto)}
+            trocou = True
+        saida_msgs.append(m)
+    if trocou:
+        saida.eventos.append(_evento("pedido_do_proprio", "info", "lawchat",
+                                     "Quem recebe é o próprio lead: o pedido do nome da criança virou o nome dele."))
+    return saida_msgs
 
 
 def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: str, papeis: dict[str, Any],

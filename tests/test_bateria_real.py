@@ -42,7 +42,8 @@ async def test_pergunta_repetida_esgotada_sai_do_texto():
                         historico=hist)
     assert "pergunta_igual_seguida" in codigos(saida)
     enviado = " ".join(textos(saida))
-    assert "quanto você acha que recebe" not in enviado and "depende muito do serviço" in enviado
+    # 09/12: o "Entendi, " do começo sai (zero "Entendi"): a frase começa em "Depende".
+    assert "quanto você acha que recebe" not in enviado and "depende muito do serviço" in enviado.lower()
     assert "trava_esgotada_recortada" in tipos(saida)
 
 

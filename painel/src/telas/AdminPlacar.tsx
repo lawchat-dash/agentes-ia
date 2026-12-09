@@ -203,32 +203,59 @@ const ABAS_TOP = [
   { id: "leads", rotulo: "Top Leads", icone: "📥", cor: "#3b82f6", valor: (e: Escritorio) => e.leads, txt: (e: Escritorio) => num(e.leads) },
 ] as const;
 
-/** Ranking dos escritórios em abas, como o card "Top Contratos / Top Leads" do dashboard de resultados. */
-function TopEscritorios({ escritorios }: { escritorios: Escritorio[] }) {
+/** Ranking dos escritórios (pedido do dono, 09/12: "estilo de ranking, com ênfase no Top Contratos"): pódio com os 3
+ *  primeiros e a lista dos demais, em abas Top Contratos / Top Qualidade / Top Leads. */
+function TopEscritorios({ escritorios, periodo }: { escritorios: Escritorio[]; periodo: string }) {
   const [aba, setAba] = useState<(typeof ABAS_TOP)[number]["id"]>("contratos");
   const [todos, setTodos] = useState(false);
   const def = ABAS_TOP.find((a) => a.id === aba)!;
   const lista = escritorios.filter((e) => def.valor(e) > 0).sort((a, b) => def.valor(b) - def.valor(a));
   const max = Math.max(1, ...lista.map(def.valor));
+  const podio = [lista[1], lista[0], lista[2]].map((e, i) => ({ e, pos: [2, 1, 3][i] }));
+  const resto = lista.slice(3);
+  const detalhe = (e: Escritorio) => aba === "contratos" ? `${num(e.leads)} leads · ${pct(e.conversao)} conversão`
+    : aba === "qualidade" ? `${num(e.conversas)} conversas` : `${num(e.assinados)} contratos`;
   return (
-    <section className="pl-card">
-      <div className="pl-abas-top" role="tablist">
-        {ABAS_TOP.map((a) => (
-          <button key={a.id} role="tab" aria-selected={aba === a.id} className={aba === a.id ? "on" : ""} onClick={() => { setAba(a.id); setTodos(false); }}>
-            <span>{a.icone}</span>{a.rotulo}</button>
-        ))}
+    <section className="pl-card pl-ranking">
+      <div className="pl-card-topo">
+        <h3><Trophy size={17} style={{ color: "#d97706" }} /> Ranking dos escritórios — {periodo}</h3>
+        <div className="pl-abas-top" role="tablist">
+          {ABAS_TOP.map((a) => (
+            <button key={a.id} role="tab" aria-selected={aba === a.id} className={aba === a.id ? "on" : ""} onClick={() => { setAba(a.id); setTodos(false); }}>
+              <span>{a.icone}</span>{a.rotulo}</button>
+          ))}
+        </div>
       </div>
       {lista.length ? (
-        <ul className="pl-top">
-          {(todos ? lista : lista.slice(0, 8)).map((e, i) => (
-            <li key={e.id}>
-              <div className="pl-top-linha"><span>{["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`} {e.nome}</span><b>{def.txt(e)}</b></div>
-              <div className="pl-top-barra"><i style={{ width: `${(def.valor(e) / max) * 100}%`, background: def.cor }} /></div>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="pl-podio">
+            {podio.map(({ e, pos }) => !e ? (
+              <div key={`vazio${pos}`} className={`pl-degrau p${pos} vazio`}><span className="pl-podio-nome">—</span><div className="pl-base">{pos}º</div></div>
+            ) : (
+              <div key={e.id} className={`pl-degrau p${pos}`}>
+                <span className="pl-medalha">{["🥇", "🥈", "🥉"][pos - 1]}</span>
+                <span className="pl-podio-nome" title={e.nome}>{e.nome}</span>
+                <b className="pl-podio-valor" style={{ color: pos === 1 ? def.cor : undefined }}>{def.txt(e)}</b>
+                <small>{detalhe(e)}</small>
+                <div className="pl-base" style={pos === 1 ? { background: `linear-gradient(180deg, ${def.cor}33, ${def.cor}14)` } : undefined}>{pos}º</div>
+              </div>
+            ))}
+          </div>
+          {resto.length > 0 && (
+            <ol className="pl-rank-resto" start={4}>
+              {(todos ? resto : resto.slice(0, 7)).map((e, i) => (
+                <li key={e.id}>
+                  <span className="pl-rank-pos">{i + 4}º</span>
+                  <span className="pl-rank-nome" title={e.nome}>{e.nome}</span>
+                  <span className="pl-top-barra"><i style={{ width: `${(def.valor(e) / max) * 100}%`, background: def.cor }} /></span>
+                  <b>{def.txt(e)}</b>
+                </li>
+              ))}
+            </ol>
+          )}
+        </>
       ) : <p className="pl-vazio">Nenhum escritório com números neste período ainda.</p>}
-      {lista.length > 8 && <button className="pl-ver-todos" onClick={() => setTodos(!todos)}>{todos ? "Ver menos" : `Ver todos (${lista.length}) →`}</button>}
+      {resto.length > 7 && <button className="pl-ver-todos" onClick={() => setTodos(!todos)}>{todos ? "Ver menos" : `Ver todos (${lista.length}) →`}</button>}
     </section>
   );
 }
@@ -308,8 +335,7 @@ export function TelaAdminPlacar() {
             </div>
           </div>
 
-          <div className="pl-linha3">
-            <TopEscritorios escritorios={dados.escritorios} />
+          <div className="pl-linha3 so-defeitos">
             <section className="pl-card">
               <div className="pl-abas2" role="tablist">
                 <button role="tab" aria-selected={abaDir === "defeitos"} className={abaDir === "defeitos" ? "on" : ""} onClick={() => setAbaDir("defeitos")}>
@@ -386,6 +412,8 @@ export function TelaAdminPlacar() {
               </table>
             </div>
           </section>
+
+          <TopEscritorios escritorios={dados.escritorios} periodo={dados.periodo.rotulo} />
 
           <section className="pl-card">
             <h3><Trophy size={17} style={{ color: "#d97706" }} /> Escritórios — {dados.periodo.rotulo}</h3>
