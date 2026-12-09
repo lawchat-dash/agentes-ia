@@ -443,6 +443,10 @@ async def _antes_depois(pool: Any, escritorio: str | None, agora: datetime,
     return saida
 
 
+def _br(valor: float, casas: int) -> str:
+    return f"{valor:.{casas}f}".replace(".", ",")
+
+
 def vitorias(k: dict[str, Any], antes: dict[str, Any] | None, semanas: list[dict[str, Any]],
              defeitos: list[dict[str, Any]]) -> list[dict[str, str]]:
     """Frases curtas do que melhorou (as pequenas vitórias). Só fatos que os números mostram."""
@@ -456,11 +460,11 @@ def vitorias(k: dict[str, Any], antes: dict[str, Any] | None, semanas: list[dict
             v.append({"tipo": "qualidade", "texto": f"Conversas sem defeito subiram de {antes['sem_defeito_pct']:.0f}% "
                                                     f"para {k['sem_defeito_pct']:.0f}%."})
         if k["conversao"] is not None and antes["conversao"] is not None and k["conversao"] > antes["conversao"]:
-            v.append({"tipo": "conversao", "texto": f"Conversão subiu de {antes['conversao']:.1f}% "
-                                                    f"para {k['conversao']:.1f}%."})
+            v.append({"tipo": "conversao", "texto": f"Conversão subiu de {_br(antes['conversao'], 1)}% "
+                                                    f"para {_br(k['conversao'], 1)}%."})
         if k["custo_por_lead_brl"] and antes["custo_por_lead_brl"] and k["custo_por_lead_brl"] < antes["custo_por_lead_brl"]:
-            v.append({"tipo": "custo", "texto": f"Cada lead custou menos: R$ {antes['custo_por_lead_brl']:.2f} → "
-                                                f"R$ {k['custo_por_lead_brl']:.2f}."})
+            v.append({"tipo": "custo", "texto": f"Cada lead custou menos: R$ {_br(antes['custo_por_lead_brl'], 2)} → "
+                                                f"R$ {_br(k['custo_por_lead_brl'], 2)}."})
         for d in defeitos:
             if d["antes"] and d["conversas"] < d["antes"]:
                 v.append({"tipo": "defeito", "texto": f"{d['nome']}: {d['antes']} → {d['conversas']} conversas."})

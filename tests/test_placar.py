@@ -60,7 +60,7 @@ def test_vitorias_so_com_o_que_melhorou():
     assert any("2 contratos" in t for t in textos)
     assert any("60%" in t and "80%" in t for t in textos)
     assert not any("Conversão" in t for t in textos)                # a conversão caiu: não vira vitória
-    assert any("R$ 0.80" in t for t in textos)
+    assert any("R$ 0,80" in t for t in textos)
     assert any("Fala de robô: 4 → 1" in t for t in textos)
 
 
