@@ -238,3 +238,30 @@ def test_ficha_em_portugues_e_nao_em_codigo():
     assert "16 anos" in ficha and "R$ 1200" in ficha and "quem_fala" not in ficha
     assert "pede análise humana do caso" in ficha
     assert "Quem fala tem a guarda da criança: sim" in ficha
+
+
+def test_dificuldade_descrita_ja_e_a_limitacao_e_nao_se_pergunta_de_novo():
+    # Teste do dono (07/12, BPC do sobrinho com TDAH): a IA perguntou 3 vezes como o TDAH atrapalha; a limitação só virou
+    # fato no "Sim" e o lead se estressou.
+    def rodada(pergunta, resposta, fatos=None):
+        entrada = SimpleNamespace(historico=[{"autor": "lead", "texto": "oi"}, {"autor": "você", "texto": pergunta}],
+                                  novas=[resposta])
+        saida = SimpleNamespace(fatos_depois=dict(fatos or {}), fatos_novos=[])
+        turno._limitacao_pela_resposta(entrada, saida)
+        return saida.fatos_depois.get("sequela")
+
+    pergunta = ("Me conta um pouco do Miguel: quando veio o diagnóstico e como o TDAH afeta o dia a dia dele, na rotina, "
+                "na escola, no sono?")
+    assert rodada(pergunta, "Esse ano, é isso atrapalha muito o desenvolvimento dele") == "sim"
+    assert rodada("Ele tem dificuldade na escola, fica agressivo, não para quieto?",
+                  "Muita dificuldade, não assimila as instruções, etc") == "sim"
+    assert rodada("Ele tem dificuldade na escola?", "não consegue ficar parado na sala") == "sim"
+    # Resposta que nega não vira limitação; pergunta de outro assunto não grava nada.
+    assert rodada("Como o TDAH afeta o dia a dia dele?", "não") is None
+    assert rodada("Como o TDAH afeta o dia a dia dele?", "não atrapalha não") is None
+    assert rodada("Quantas pessoas moram com ele?", "muito difícil dizer") is None
+    # Já anotada: a pergunta da dificuldade com outras palavras é barrada como repetida.
+    repetidas = turno._pergunta_de_dado_informado(["Entendo. Ele tem muita dificuldade na escola por causa do TDAH?"],
+                                                  {"sequela": "sim"})
+    assert repetidas
+    assert not turno._pergunta_de_dado_informado(["Ele tem muita dificuldade na escola por causa do TDAH?"], {})

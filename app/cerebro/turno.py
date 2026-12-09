@@ -500,6 +500,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         if _e_bpc(_familia(produto)):
             _crianca_mora_com_pela_resposta(entrada, saida)
             _guarda_pela_resposta(entrada, saida)
+            _limitacao_pela_resposta(entrada, saida)
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
     _nome_so_do_audio(entrada, saida)
@@ -3949,6 +3950,34 @@ def _guarda_pela_resposta(entrada: Entrada, saida: Saida) -> None:
         saida.fatos_depois["guarda_com_quem_fala"] = valor
 
 
+# Teste do dono (07/12, BPC do sobrinho com TDAH): "como o TDAH afeta o dia a dia?" -> "isso atrapalha muito o
+# desenvolvimento dele"; "ele tem dificuldade na escola, fica agressivo...?" -> "Muita dificuldade, não assimila as
+# instruções"; e a IA perguntou pela 3ª vez "Ele tem muita dificuldade na escola por causa do TDAH?". A limitação só virou
+# fato no "Sim". O lead estressa e pode parar de responder. Resposta que descreve a dificuldade já é o "sim".
+_PERGUNTA_DA_LIMITACAO = re.compile(r"\b(?:afeta\w*|atrapalha\w*|dificuldade\w*|dia a dia|rotina|limita\w*|agressiv\w*|"
+                                    r"para quiet\w*|obedece\w*|consegue|desenvolvimento|comportamento)\b")
+_RESPOSTA_DE_LIMITACAO = re.compile(r"\b(?:atrapalha\w*|dificuldade\w*|dificil|nao consegue|nao assimila|nao aprende|"
+                                    r"nao entende|nao fala|nao obedece|nao para|agressiv\w*|prejudica\w*|afeta\w*|"
+                                    r"limita\w*|crises?|depende de|precisa de ajuda|muito|bastante|demais|sim)\b")
+_RESPOSTA_SEM_LIMITACAO = re.compile(r"^(?:nao|nada|nenhum\w*|normal\w*|tranquil\w*|nao tem|nao muito)$|\bnao (?:atrapalha|afeta|limita)\b"
+                                     r"|\bnenhuma dificuldade\b|\b(?:vive|leva uma vida) normal\b")
+
+
+def _limitacao_pela_resposta(entrada: Entrada, saida: Saida) -> None:
+    """BPC: a resposta que descreve a dificuldade do dia a dia grava sequela = sim (a limitação), para a IA não perguntar
+    a mesma coisa de novo com outras palavras."""
+    if saida.fatos_depois.get("sequela") not in (None, "", "nao_sabe"):
+        return
+    if not _PERGUNTA_DA_LIMITACAO.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+        return
+    resposta = normalizar_texto(" ".join(entrada.novas))
+    if not resposta or _RESPOSTA_SEM_LIMITACAO.search(resposta) or not _RESPOSTA_DE_LIMITACAO.search(resposta):
+        return
+    saida.fatos_novos.append({"chave": "sequela", "valor": "sim", "trecho": " ".join(entrada.novas).strip()[:200],
+                              "fonte": "extrator"})
+    saida.fatos_depois["sequela"] = "sim"
+
+
 _FRASE_PROIBIDA_BPC = re.compile(r"\bnao garante\w*\b|\bsozinh[oa]s? nao\b|\bpor si sos?\b|\bnao (?:e|seria|conta como) "
                                  r"(?:uma )?deficiencia\b|\bnao se enquadra\w*\b|\bnao da direito\b")
 # 07/12 (lead real): a abertura saiu "O benefcio seria para o seu filho(a), para voc ou para outra pessoa da famlia?"
@@ -5717,6 +5746,11 @@ _PERGUNTA_DO_DADO: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     # Qualquer pergunta sobre sequela/limitação (teste do dono, 28/11: "muita dificuldade de andar" e depois "O acidente
     # gerou alguma sequela ou limitação, mesmo que leve?").
     ("sequela", "a sequela", re.compile(r"\b(?:sequela\w*|limitac\w*)\b")),
+    # Teste do dono (07/12, BPC): "Ele tem muita dificuldade na escola por causa do TDAH?" depois de "não assimila as
+    # instruções". A dificuldade do dia a dia já respondida não é perguntada de novo com outras palavras.
+    ("sequela", "a dificuldade do dia a dia", re.compile(
+        r"\b(?:tem|ele tem|ela tem|sente|apresenta) (?:muita |alguma )?dificuldade\w*\b|\bafeta\w* (?:o|a|no|na) (?:dia a dia|rotina)\b"
+        r"|\bfica agressiv\w*|\bnao para quiet\w*|\bnao obedece\w*")),
     # Todos os produtos
     ("tem_advogado_no_caso", "se tem advogado no caso", re.compile(r"\b(?:tem|possui|ja tem|esta com) (?:algum )?advogad")),
     # Salário-Maternidade (revisão de 28/11: "Você está grávida?" para quem abriu com "Estou gestante", em 29 de 30)
