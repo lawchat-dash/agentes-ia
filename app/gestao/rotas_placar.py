@@ -334,6 +334,8 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                                     -- 09/12: o deploy reiniciou o servidor no meio da resposta e o sistema retomou o
                                     -- envio sozinho (o lead recebeu a resposta): não é erro da IA.
                                     and coalesce(t.motivo, '') <> 'turno_interrompido'
+                                    -- erro passageiro do banco: a IA refaz o turno sozinha (09/12)
+                                    and coalesce(t.motivo, '') not like 'banco_passageiro:%'
                                   {filtro.replace('m.', 't.')}
                                   {"and exists (select 1 from agentesia_leads l_e where l_e.id = t.id_lead" + fp('l_e') + ")" if produto else ""}""", *args)
     q_travas = pool.fetch(f"""select e.tipo, e.id_escritorio::text as esc, e.criado_em as em from agentesia_eventos e
