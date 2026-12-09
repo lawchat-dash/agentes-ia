@@ -42,8 +42,8 @@ async def test_pergunta_repetida_esgotada_sai_do_texto():
                         historico=hist)
     assert "pergunta_igual_seguida" in codigos(saida)
     enviado = " ".join(textos(saida))
-    # 09/12: o "Entendi, " do começo sai (zero "Entendi"): a frase começa em "Depende".
-    assert "quanto você acha que recebe" not in enviado and "depende muito do serviço" in enviado.lower()
+    # 09/12: sem a pergunta repetida, vai a próxima pergunta do roteiro que falta na ficha (não o "Tem mais alguma coisa").
+    assert "quanto você acha que recebe" not in enviado and "?" in enviado
     assert "trava_esgotada_recortada" in tipos(saida)
 
 
@@ -59,7 +59,8 @@ async def test_sem_texto_que_sobre_vai_o_texto_de_reserva():
     hist = [{"autor": "você", "texto": "E mais ou menos quanto você tira por mês com esse trabalho rural?"}]
     pergunta = "E mais ou menos, somando tudo, quanto você acha que tira por mês com o trabalho rural?"
     saida = await rodar(["Não sei certinho depende muito"], [resposta(pergunta), resposta(pergunta)], historico=hist)
-    assert textos(saida) == [turno.TEXTO_SEM_O_BARRADO]
+    # 09/12 (pedido do dono, "a IA parece lerda"): no SDR vai a próxima pergunta que falta na ficha.
+    assert textos(saida) == [turno._proxima_pergunta_do_sdr(BPC, "sdr", saida.fatos_depois) or turno.TEXTO_SEM_O_BARRADO]
 
 
 async def test_recebi_sem_arquivo_esgotado_sai_e_o_resto_fica():

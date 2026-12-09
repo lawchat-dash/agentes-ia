@@ -305,7 +305,11 @@ _RESPOSTA_CURTA = {"sim", "s", "ss", "nao", "n", "nn", "ok", "oi", "ola", "ta", 
                    # (3 seguidas chamavam a equipe e tiravam a IA).
                    "beleza", "combinado", "perfeito", "certinho", "entendido", "claro", "show", "otimo", "joia",
                    "valeu", "tranquilo", "tranquila", "amem", "gloria", "deus", "abencoe", "obrigada", "obrigado",
-                   "pode", "ser", "sei", "beijo", "beijos", "abraco"}
+                   "pode", "ser", "sei", "beijo", "beijos", "abraco",
+                   # 09/12 (lead real, Auxílio): "Si" a "o acidente foi no fim de 2013, certo?" virou "Não entendi bem,
+                   # pode me explicar?" e a conversa travou um turno. Grafias comuns de sim e não.
+                   "si", "sm", "simm", "siim", "sin", "isos", "iso", "iss", "issu", "exato", "certo", "correto",
+                   "verdade", "positivo", "naum", "nop", "nops", "na", "uhm", "hum", "unhum", "ahan"}
 # 👍 👌 ✅ 🙏 sozinhos respondem à pergunta (resposta_curta e REGRAS_CONVERSA tratam o "sim" do emoji): não são vazio.
 _EMOJI_DE_RESPOSTA = re.compile("[\U0001F44D\U0001F44C✅\U0001F64F]")
 _VOCABULARIO = re.compile(
@@ -486,6 +490,9 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     if catalogo:
         _beneficiario_proprio_pela_fala(entrada, produto, saida)
         _renda_listada_pela_fala(entrada, produto, saida)
+        _conta_propria_do_pedido(entrada, saida)
+        _data_confirmada_pela_pergunta(entrada, saida)
+        _ano_dito_por_extenso(entrada, saida)
         _data_na_virada_do_ano(entrada, saida)
         _vinculo_sem_confirmacao(entrada, saida)
         _renda_total_pela_fala(entrada, produto, saida)
@@ -1113,6 +1120,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("documento_ja_enviado", ORIENTACAO_DOCUMENTO_JA_ENVIADO))
         if _so_eco_do_lead(entrada, textos_ditos):
             guardas.append(_Guarda("eco_sozinho", ORIENTACAO_ECO_SOZINHO))
+        if destino == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt":
+            # 09/12 (lead real, Auxílio): carteira assinada na data do acidente já confirmada e a IA foi ao período de
+            # graça (umas seis perguntas a mais: saída do emprego, seguro-desemprego, data de novo).
+            guardas.append(_Guarda("periodo_de_graca_com_clt", ORIENTACAO_PERIODO_COM_CLT))
         if _advogado_negado(saida, destino, etapa, textos_ditos):
             guardas.append(_Guarda("advogado_negado", ORIENTACAO_ADVOGADO_NEGADO))
         if destino and destino != "desqualificado" and _nao_entendeu(entrada):
@@ -1325,6 +1336,13 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      travas=sorted(persistentes & {"desqualificacao_sem_motivo", "promessa_de_analise",
                                                                    "renda_nao_desqualifica", "motivo_trocado",
                                                                    "advogado_negado"})))
+    if destino == "periododegraca" and "periodo_de_graca_com_clt" in persistentes:
+        # Carteira assinada na data do acidente já confirmada: a passagem ao período de graça não sai.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        saida.eventos.append(_evento("periodo_de_graca_evitado", "info", "lawchat",
+                                     "O lead estava de carteira assinada na data do acidente: a IA não foi ao período de "
+                                     "graça.", etapa=etapa))
     if destino and destino != "desqualificado" and "nao_entendeu" in persistentes:
         # 09/12 (lead real): "Ficou claro como funciona a nossa cobrança?" -> "Não" e a IA seguiu para o contrato. Insistiu
         # mesmo assim: a passagem não sai e a frase que anuncia o próximo passo também não.
@@ -5449,6 +5467,93 @@ def _vinculo_sem_confirmacao(entrada: Entrada, saida: Saida) -> None:
                                  "gravado como CLT."))
 
 
+ORIENTACAO_PERIODO_COM_CLT = ("O lead estava de carteira assinada na data do acidente (já está na ficha): o período de "
+                              "graça não é preciso. Não passe para ele: siga as perguntas que faltam do roteiro "
+                              "(aposentado, advogado) e, com tudo certo, a passagem para o Closer. Deixe transferir_para "
+                              "vazio nesta resposta se ainda faltar pergunta.")
+
+# 09/12 (lead real, Auxílio): "Esse pedido está com a gente ou você fez por conta própria?" -> "Conta própria" virou
+# "trabalhava por conta própria" e o lead, que era de carteira na data do acidente, foi desqualificado. Pergunta sobre
+# QUEM FEZ O PEDIDO não diz nada do vínculo nem de contribuição.
+_PERGUNTA_DO_PEDIDO = re.compile(r"\b(?:pedido|deu entrada|dei entrada|fez o pedido|fez a solicitacao|solicitou|"
+                                 r"esta com a gente|com outro escritorio|com advogado)\b")
+_PERGUNTA_DE_TRABALHO = re.compile(r"\b(?:trabalh\w*|contribu\w*|carne|recolh\w*|vinculo|carteira|clt|mei|autonom\w*|"
+                                   r"profiss\w*|emprego)\b")
+
+
+def _conta_propria_do_pedido(entrada: Entrada, saida: Saida) -> None:
+    pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
+    if not _PERGUNTA_DO_PEDIDO.search(pergunta) or _PERGUNTA_DE_TRABALHO.search(pergunta):
+        return
+    if not re.search(r"\bconta propria\b|\bsozinh[oa]\b|\beu mesm[oa]\b", normalizar_texto(" ".join(entrada.novas or []))):
+        return
+    tirar = [f for f in saida.fatos_novos if f.get("fonte") != "sistema" and (
+        f.get("chave") == "contribuiu_por_conta_propria"
+        or (f.get("chave") == "vinculo_na_data" and f.get("valor") == "mei_autonomo_ci"))]
+    if not tirar:
+        return
+    saida.fatos_novos[:] = [f for f in saida.fatos_novos if f not in tirar]
+    for f in tirar:
+        chave = f.get("chave")
+        if entrada.fatos.get(chave) not in (None, ""):
+            saida.fatos_depois[chave] = entrada.fatos[chave]
+        else:
+            saida.fatos_depois.pop(chave, None)
+    saida.eventos.append(_evento("conta_propria_do_pedido", "info", "lawchat",
+                                 "\"Conta própria\" respondia quem fez o pedido no INSS, não o trabalho: não virou fato."))
+
+
+# 09/12 (lead real, Auxílio): "Pela foto, a saída do emprego foi em outubro de 2018, é isso mesmo?" -> "Sim" e o motor
+# descartou o mês (só vinha da imagem); a IA perguntou de novo "quando exatamente você saiu?" e o lead reclamou. A data
+# que a IA leu e o lead confirmou vale.
+_MESES = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junho": 6, "julho": 7, "agosto": 8,
+          "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
+_DATA_NA_PERGUNTA = re.compile(r"\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|"
+                               r"dezembro) de (19\d\d|20\d\d)\b")
+_PEDE_CONFIRMACAO = re.compile(r"\b(?:e isso|isso mesmo|certo|correto|confere|foi isso|e mesmo)\b")
+
+
+def _data_confirmada_pela_pergunta(entrada: Entrada, saida: Saida) -> None:
+    from app.cerebro import resposta_curta
+
+    pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []) or "")
+    datas = _DATA_NA_PERGUNTA.findall(pergunta)
+    if len(datas) != 1 or not _PEDE_CONFIRMACAO.search(pergunta):
+        return
+    fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
+    if (resposta_curta.sim_nao(fala, fala) or ("",))[0] != "sim":
+        return
+    if re.search(r"\b(?:sai\w*|demiss\w*|demitid\w*|deslig\w*|mandad\w* embora|ultimo dia)\b", pergunta):
+        base = "demissao"
+    elif re.search(r"\bacident\w*\b", pergunta):
+        base = "acidente"
+    else:
+        return
+    mes, ano = _MESES[datas[0][0]], int(datas[0][1])
+    for chave, valor in ((f"{base}_mes", mes), (f"{base}_ano", ano)):
+        if str(saida.fatos_depois.get(chave) or "") != str(valor):
+            saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != chave]
+            saida.fatos_novos.append({"chave": chave, "valor": valor, "trecho": fala[:80] or "sim", "fonte": "sistema"})
+            saida.fatos_depois[chave] = valor
+
+
+# 09/12 (lead real, Auxílio): "junho deste ano" ficou só com o mês (o ano foi descartado).
+def _ano_dito_por_extenso(entrada: Entrada, saida: Saida) -> None:
+    fatos = saida.fatos_depois
+    if fatos.get("acidente_mes") in (None, "") or fatos.get("acidente_ano") not in (None, ""):
+        return
+    fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
+    hoje = (entrada.agora or datetime.now()).year
+    if re.search(r"\b(?:deste|desse|este|esse|neste|nesse) ano\b", fala):
+        ano = hoje
+    elif re.search(r"\bano passado\b", fala):
+        ano = hoje - 1
+    else:
+        return
+    saida.fatos_novos.append({"chave": "acidente_ano", "valor": ano, "trecho": fala[:80], "fonte": "sistema"})
+    fatos["acidente_ano"] = ano
+
+
 def _advogado_negado(saida: Saida, destino: str, etapa: str, textos: list[str]) -> bool:
     if str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "nao":
         return False
@@ -6884,6 +6989,14 @@ def _recebeu_sem_arquivo(entrada: Entrada, textos: list[str]) -> bool:
     lote = entrada.novas_do_modelo if entrada.novas_do_modelo is not None else entrada.novas
     if any("[O lead enviou" in str(t or "") for t in lote or []):
         return False
+    # 09/12 (lead real, Auxílio): o lead mandou cinco documentos e depois um áudio ("já te mandei, tá aí"); a trava
+    # barrou o "Recebi seu áudio" e o reconhecimento dos documentos, e sobrou o texto de reserva. Arquivo mandado nas
+    # mensagens recentes do lead, ou áudio neste lote, é recebido de verdade.
+    if entrada.novas_de_audio:
+        return False
+    recentes = [m for m in (entrada.historico or [])[-14:] if m.get("autor") == "lead"]
+    if any(str(m.get("texto") or "").lstrip().startswith("[O lead enviou") for m in recentes):
+        return False
     for texto in textos:
         n = _RECEBEU_OUTRA_COISA.sub(" ", normalizar_texto(texto))
         if _DIZ_QUE_RECEBEU.search(n):
@@ -7969,7 +8082,8 @@ def _recortar(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], c
     return ficam, tiradas
 
 
-def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_texto: bool) -> str:
+def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_texto: bool, produto: Any = None,
+                         etapa: str = "") -> str:
     """O que retoma a conversa quando o recorte tirou a pergunta: no contrato, o próximo dado que falta (B0607 r25: o
     "Tem mais alguma coisa sobre o seu caso?" saiu no meio da coleta); fora dele, a pergunta de reserva (sem o
     "Entendi!" quando sobrou o texto da IA)."""
@@ -7983,7 +8097,41 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
         if pedidos:
             return f"Agora me passa {pedidos[0]}, por favor?"
         return "Posso te mostrar o resumo dos dados para você conferir?"
+    if proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois):
+        return proxima
     return TEXTO_SEM_O_BARRADO.split("! ", 1)[-1] if com_texto else TEXTO_SEM_O_BARRADO
+
+
+# Pedido do dono (09/12: "o motor trava e a IA fica repetindo, parece lerda"): quando o recorte tira a pergunta, o
+# "Tem mais alguma coisa sobre o seu caso...?" desviava do roteiro. No SDR, vale a próxima pergunta que falta na ficha.
+_PROXIMAS_DO_SDR: dict[str, tuple[tuple[tuple[str, ...], str], ...]] = {
+    "auxilio_acidente": (
+        (("acidente_ano",), "Em que mês e ano aconteceu o acidente? Pode ser aproximado."),
+        (("auxilio_doenca",), "Você recebeu auxílio-doença na época do acidente?"),
+        (("sequela",), "O acidente deixou alguma sequela ou limitação, mesmo que leve?"),
+        (("vinculo_na_data",), "Na época do acidente, você trabalhava de carteira assinada?"),
+        (("aposentado",), "Você está aposentado hoje?"),
+        (("tem_advogado_no_caso",), "Você já tem advogado cuidando desse pedido?"),
+    ),
+    "bpc": (
+        (("recebe_beneficio",), "Quem vai receber já recebe algum benefício do INSS hoje, como BPC, aposentadoria ou pensão?"),
+        (("pessoas_na_casa",), "Quantas pessoas moram na mesma casa, contando com quem vai receber?"),
+        (("renda_total_reais", "renda_casa"), "E dessas pessoas, quem trabalha ou recebe algum dinheiro por mês, e mais ou "
+                                              "menos quanto?"),
+        (("tem_advogado_no_caso",), "Você já tem advogado cuidando desse pedido?"),
+    ),
+}
+
+
+def _proxima_pergunta_do_sdr(produto: Any, etapa: str, fatos: dict[str, Any]) -> str | None:
+    if etapa != "sdr" or produto is None:
+        return None
+    familia = _familia(produto)
+    lista = _PROXIMAS_DO_SDR.get("bpc" if _e_bpc(familia) and familia != "reativacao_bpc" else familia)
+    for chaves, pergunta in lista or ():
+        if all(fatos.get(c) in (None, "") for c in chaves):
+            return pergunta
+    return None
 
 
 def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tentativas: list["_Tentativa"],
@@ -8031,7 +8179,7 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
             origem = "sem_enchimento"
         elif origem == "reserva":
             mensagens = mensagens + [{"tipo": "texto", "texto": _pergunta_de_reserva(entrada, saida, contrato,
-                                                                                    bool(mensagens))}]
+                                                                                    bool(mensagens), produto, etapa)}]
     saida.eventos.append(_evento("trava_esgotada_recortada", "info", "lawchat",
                                  "A trava barrou a resposta e a correção não resolveu; a parte barrada não foi enviada"
                                  + {"recorte": ".", "outra_tentativa": " (foi a outra tentativa, sem ela).",
