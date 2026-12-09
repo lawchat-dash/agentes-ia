@@ -73,7 +73,8 @@ IGNORADOS = {
     "agente_sem_etapa": "Agente sem etapa cadastrada", "modo_teste": "Modo teste: número fora da lista de teste",
     "etapa_terminal": "Lead no fim do funil", "sem_prompt": "Etapa sem prompt",
     "fora_do_horario": "Fora do horário do escritório", "janela_fechada": "Janela de 24 h do número oficial fechada",
-    "equipe_respondeu": "A equipe já tinha respondido", "limite_de_consumo": "Limite de consumo do mês atingido",
+    "equipe_respondeu": "A equipe já tinha respondido", "equipe_atendendo": "A equipe está atendendo esta conversa",
+"limite_de_consumo": "Limite de consumo do mês atingido",
     "sem_saldo": "Sem crédito de IA", "conversa_consigo_mesmo": "Conversa do número com ele mesmo",
     "numero_bloqueado": "Número bloqueado",
 }

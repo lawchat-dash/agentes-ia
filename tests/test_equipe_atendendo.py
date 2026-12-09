@@ -1,0 +1,76 @@
+"""A IA não atropela a equipe nem recomeça o roteiro com cliente antigo (conversas da Coelho, 09/12)."""
+from __future__ import annotations
+
+from datetime import timedelta
+
+from app.banco.tipos import Mensagem
+from app.cerebro import turno
+from app.pipeline import Atendimento as Pipeline, agora
+
+
+def _m(autor, texto, minutos_atras):
+    return Mensagem(id="x", autor=autor, tipo="texto", texto=texto, texto_extraido=None,
+                    enviada_em=agora() - timedelta(minutes=minutos_atras))
+
+
+def test_equipe_que_respondeu_nas_ultimas_horas_tira_a_ia():
+    hist = [_m("lead", "Olá, quero saber do auxílio", 300), _m("humano", "[O atendente enviou um áudio ao lead.]", 91)]
+    assert Pipeline._equipe_atendendo(hist)
+
+
+def test_saudacao_automatica_e_disparo_nao_contam():
+    assert not Pipeline._equipe_atendendo([_m("lead", "Olá", 30), _m("humano", "Olá! 😊 É um prazer conversar com você!", 29)])
+    assert not Pipeline._equipe_atendendo([_m("humano", "Oi! Temos novidades sobre o seu benefício", 20)])
+
+
+def test_equipe_que_falou_ha_muito_tempo_nao_segura():
+    assert not Pipeline._equipe_atendendo([_m("lead", "oi", 600), _m("humano", "Me manda o laudo?", 4 * 60)])
+
+
+def _entrada(novas, historico=(), midias=None):
+    return turno.Entrada(escritorio="Coelho Advogados", agente="Laura", etapa="sdr", novas=list(novas),
+                         historico=list(historico), midias_roteiro=midias or {})
+
+
+def test_apresentacao_e_video_saem_quando_a_equipe_ja_falou():
+    hist = [{"autor": "lead", "texto": "Olá, quero ajuda"}, {"autor": "atendente", "texto": "Qual o seu problema na coluna?"}]
+    video = "https://x.supabase.co/storage/v1/object/public/m/video/abc-video-inicialvtp.mp4"
+    msgs = [{"tipo": "midia", "url": video},
+            {"tipo": "texto", "texto": "Olá! Me chamo Laura, do escritório Coelho Advogados."},
+            {"tipo": "texto", "texto": "Em que mês e ano aconteceu o acidente?"}]
+    final = turno._sem_apresentacao_depois_da_equipe(_entrada(["Não"], hist, {"video inicial": video}), msgs)
+    assert final == [{"tipo": "texto", "texto": "Em que mês e ano aconteceu o acidente?"}]
+
+
+def test_lead_novo_mantem_a_apresentacao():
+    msgs = [{"tipo": "texto", "texto": "Olá! Me chamo Laura, do escritório Coelho Advogados."}]
+    hist = [{"autor": "lead", "texto": "Olá"}, {"autor": "atendente", "texto": "Olá! 😊 É um prazer conversar com você!"}]
+    assert turno._sem_apresentacao_depois_da_equipe(_entrada(["oi"], hist), msgs) == msgs
+
+
+def test_cliente_antigo_pela_fala():
+    for fala in ("boa tarde o número do processo eu quero", "Aquele prazo dos 5 dias do processo são corridos ou úteis?",
+                 "Já está com determinação do juiz pro INSS se posicionar", "E já estava falando com vcs"):
+        assert turno._cliente_antigo_pela_fala(_entrada([fala])), fala
+    for fala in ("o INSS me deu prazo de 30 dias", "dei entrada no processo no INSS sozinha", "foi em 2018"):
+        assert not turno._cliente_antigo_pela_fala(_entrada([fala])), fala
+
+
+async def test_lead_responde_a_equipe_e_a_ia_fica_calada_mesmo_com_a_pausa_vencida():
+    from datetime import datetime, timezone
+    from tests.test_pipeline import CANAL, LEAD, SIMPLES, montar, webhook
+
+    atendimento, repo, helena = montar(SIMPLES)
+    await atendimento.receber(webhook("oi"))
+    await atendimento.aguardar_esperas()
+    enviadas = len(helena.enviadas)
+    humano = webhook("Qual o problema na coluna?", de=CANAL, para=LEAD, direcao="TO_HUB", origem="DEFAULT",
+                     evento="MESSAGE_SENT")
+    assert (await atendimento.receber(humano))["feito"] == "pausado"
+    lead = next(iter(repo.leads.values()))
+    lead.pausado_ate = datetime.now(timezone.utc) - timedelta(seconds=1)      # os 15 min venceram
+    await atendimento.receber(webhook("é hérnia de disco"))
+    await atendimento.aguardar_esperas()
+    assert len(helena.enviadas) == enviadas                                  # a equipe segue: a IA não fala por cima
+    turno_final = [t for t in repo.turnos.values()][-1]
+    assert turno_final["situacao"] == "silencio" and turno_final["motivo"] == "equipe_atendendo"

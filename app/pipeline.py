@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -1186,7 +1187,10 @@ class Atendimento:
         if modo != "laboratorio" and lead.estado == "ativo" and not fora_do_horario \
                 and await self._equipe_falou_por_ultimo(id_lead, pendentes, historico):
             fora_do_horario = "equipe_respondeu"     # guardadas na desativação e já respondidas pela equipe: silêncio
-        abrir = self.repo.abrir_turno(lead=lead, modo=modo, etapa_antes=etapa.codigo if etapa else None)
+        if modo != "laboratorio" and lead.estado == "ativo" and not fora_do_horario \
+                and self._equipe_atendendo(historico, self._horas_equipe_atendendo(agente)):
+            fora_do_horario = "equipe_atendendo"     # a equipe está conduzindo a conversa: a IA não fala por cima
+        abrir =self.repo.abrir_turno(lead=lead, modo=modo, etapa_antes=etapa.codigo if etapa else None)
         preparo: dict[str, Any] | None = None
         if self._por_que_nao_atende(escritorio, agente, lead, etapa, modo) or fora_do_horario:
             id_turno = await abrir                   # a IA não atende: nada mais a ler
@@ -2108,6 +2112,44 @@ class Atendimento:
                 await self.repo.atualizar_lead(lead.id, estado="ativo", motivo_estado=None, pausado_ate=None)
             lead.estado, lead.motivo_estado, lead.pausado_ate = "ativo", None, None
         return lead
+
+    # 09/12 (Coelho, 9 conversas): a pausa por atendente dura 15 min; a equipe leva mais que isso entre uma mensagem e
+    # outra e a IA voltava no meio do atendimento (se apresentava de novo, perguntava o que a equipe já tinha perguntado).
+    # Enquanto a equipe falou de verdade nas últimas horas, a IA fica calada. A saudação automática do WhatsApp da equipe
+    # ("Olá! É um prazer conversar com você!") não conta.
+    HORAS_EQUIPE_ATENDENDO = 3
+    _SAUDACAO_AUTOMATICA = re.compile(r"prazer (?:em )?conversar com voce|seja bem.?vind|recebemos sua mensagem|"
+                                      r"em breve (?:um|uma|retornaremos|vamos)|obrigad[ao] pelo contato", re.I)
+
+    @classmethod
+    def _fala_real_da_equipe(cls, m: Any) -> bool:
+        if getattr(m, "autor", None) != "humano":
+            return False
+        texto = unicodedata.normalize("NFKD", str(getattr(m, "texto", "") or "")).encode("ascii", "ignore").decode()
+        return not cls._SAUDACAO_AUTOMATICA.search(texto)
+
+    @classmethod
+    def _horas_equipe_atendendo(cls, agente: Agente | None) -> float:
+        try:
+            return float((agente.config or {}).get("horas_equipe_atendendo", cls.HORAS_EQUIPE_ATENDENDO)) if agente                 else float(cls.HORAS_EQUIPE_ATENDENDO)
+        except (TypeError, ValueError):
+            return float(cls.HORAS_EQUIPE_ATENDENDO)
+
+    @classmethod
+    def _equipe_atendendo(cls, historico: list[Any] | None, horas: float | None = None) -> bool:
+        # Só conta a fala da equipe que responde ao lead (depois de uma mensagem dele): um disparo da equipe para um
+        # contato que ainda não falou (campanha, remarketing) não tira a IA da conversa.
+        horas = cls.HORAS_EQUIPE_ATENDENDO if horas is None else horas
+        if horas <= 0:
+            return False                             # agente com horas_equipe_atendendo = 0: vale só a pausa configurada
+        limite = agora() - timedelta(hours=horas)
+        lead_ja_falou = False
+        for m in (historico or [])[-40:]:
+            if getattr(m, "autor", None) == "lead":
+                lead_ja_falou = True
+            elif lead_ja_falou and cls._fala_real_da_equipe(m) and m.enviada_em and m.enviada_em >= limite:
+                return True
+        return False
 
     async def _equipe_falou_por_ultimo(self, id_lead: str, pendentes: list[Any],
                                        historico: list[Any] | None = None) -> bool:

@@ -246,6 +246,8 @@ def test_fala_do_atendente_sem_assinatura_e_com_marcadores():
 
 async def test_ia_volta_sabendo_o_que_o_atendente_mandou():
     atendimento, repo, helena = montar(SIMPLES)
+    # 09/12: aqui se testa só o fim da pausa; a janela "equipe atendendo" (3 h) fica desligada.
+    next(iter(repo.agentes.values())).config["horas_equipe_atendendo"] = 0
     await atendimento.receber(webhook("oi"))
     await atendimento.aguardar_esperas()
     await atendimento.receber(_do_atendente("*Paula:* segue o modelo", tipo="IMAGE"))

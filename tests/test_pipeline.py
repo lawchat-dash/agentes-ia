@@ -112,6 +112,8 @@ async def test_eco_da_ia_e_ignorado_e_outra_integracao_e_gravada():
 
 async def test_atendente_fala_e_a_ia_pausa_e_depois_volta():
     atendimento, repo, helena = montar(SIMPLES)
+    # 09/12: aqui se testa só o fim da pausa; a janela "equipe atendendo" (3 h) fica desligada.
+    next(iter(repo.agentes.values())).config["horas_equipe_atendendo"] = 0
     await atendimento.receber(webhook("oi"))
     await atendimento.aguardar_esperas()
     humano = webhook("Olá, aqui é a Paula", de=CANAL, para=LEAD, direcao="TO_HUB", origem="DEFAULT", evento="MESSAGE_SENT")

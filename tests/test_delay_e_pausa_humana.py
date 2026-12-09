@@ -69,6 +69,8 @@ async def test_duas_mensagens_dentro_do_delay_viram_uma_resposta_so():
 async def test_atendente_pausa_30_min_e_depois_a_ia_volta(monkeypatch):
     atendimento, repo, helena, agente = _producao()
     agente.minutos_pausa_humano = 30
+    # 09/12: aqui se testa só o fim da pausa; a janela "equipe atendendo" (3 h) fica desligada.
+    agente.config["horas_equipe_atendendo"] = 0
     await atendimento.receber(webhook("oi"))
     await atendimento.aguardar_esperas()
     assert len(helena.enviadas) == 1

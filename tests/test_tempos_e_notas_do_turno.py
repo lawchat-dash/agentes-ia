@@ -169,6 +169,8 @@ async def test_nota_que_falha_nao_derruba_o_turno():
 async def test_nota_de_pausa_pela_equipe_so_na_primeira_fala(monkeypatch):
     atendimento, repo, helena = montar(SIMPLES)
     repo.agentes["canal-1"].minutos_pausa_humano = 30
+    # 09/12: aqui se testa só o fim da pausa; a janela "equipe atendendo" (3 h) fica desligada.
+    repo.agentes["canal-1"].config["horas_equipe_atendendo"] = 0
     await atendimento.receber(webhook("oi"))
     await atendimento.aguardar_esperas()
     assert (await atendimento.receber(_humano()))["feito"] == "pausado"

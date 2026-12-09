@@ -114,6 +114,24 @@ def _evento(tipo: str, gravidade: str, responsavel: str, descricao: str, **detal
             "descricao": descricao, "detalhe": detalhe}
 
 
+# 09/12 (Coelho): clientes do escritório perguntando do processo ("o número do processo eu quero", "aquele prazo dos 5
+# dias do processo são corridos ou úteis?", "já está com determinação do juiz", "e já estava falando com vcs") receberam
+# a apresentação e "em que mês foi o acidente?". O extrator ou o auditor deixavam passar; estas falas valem sozinhas.
+_CLIENTE_ANTIGO_PELA_FALA = re.compile(
+    r"\b(?:ja (?:estava|tava|estou|to|estive) (?:falando|conversando) com (?:voces|vcs|vc|a equipe|a doutora|o doutor|a dra|o dr)"
+    r"|ja (?:falei|conversei) com (?:voces|vcs|a doutora|o doutor)"
+    r"|ja sou cliente|sou cliente (?:de|da|do|dos|das) (?:voces|vcs|escritorio)"
+    r"|numero do (?:meu )?processo|andamento do (?:meu )?processo|meu processo (?:com|ai com) (?:voces|vcs)"
+    r"|determinacao do juiz|despacho do juiz|prazo d[oe]s? \d+ dias do processo"
+    r"|(?:assinei|mandei|enviei) (?:o|a) (?:termo|procuracao|contrato) (?:pra|para) (?:voces|vcs))\b")
+
+
+def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
+    fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
+    achado = _CLIENTE_ANTIGO_PELA_FALA.search(fala)
+    return achado.group(0) if achado else ""
+
+
 async def _auditar_sinais(modelo: Modelo, entrada: Entrada, sinais: list[str], saida: "Saida",
                           partes: dict[str, tuple[str, ...]] | None = None) -> tuple[list[str], str]:
     """Confere cada sinal com o auditor. Devolve os válidos e a mensagem para o lead (do primeiro válido)."""
@@ -554,11 +572,21 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             return saida
     if barreira := _barreiras(entrada, saida, extracao.intencoes):
         return barreira
+    cliente_antigo_pela_fala = _cliente_antigo_pela_fala(entrada)
+    if cliente_antigo_pela_fala and "cliente_antigo" not in extracao.sinais:
+        extracao.sinais = [*extracao.sinais, "cliente_antigo"]
     if extracao.sinais:
         from app.cerebro.sinais import partes_do_auditor
         with tempos.passo("auditor"):
             validos, mensagem = await _auditar_sinais(modelo, entrada, extracao.sinais, saida,
                                                       partes_do_auditor(getattr(produto, "beneficio", None)) if catalogo else None)
+        if cliente_antigo_pela_fala and "cliente_antigo" not in validos:
+            # A fala é inequívoca (número do processo, prazo do juiz, "já estava falando com vocês"): vale sem o auditor.
+            validos = [*validos, "cliente_antigo"]
+            saida.eventos.append(_evento("cliente_antigo_pela_fala", "info", "lawchat",
+                                         "O lead falou de um atendimento ou processo já em andamento com o escritório: "
+                                         "tratado como cliente antigo (a equipe assume).",
+                                         trecho=cliente_antigo_pela_fala))
         saida.sinais = validos
         from app.cerebro.sinais import SEM_PAUSA
         # "Quero ir pessoalmente": na 1ª vez a IA quebra a objeção (por aqui é mais rápido); se insistir, a equipe assume.
@@ -1520,6 +1548,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _com_audio_da_objecao(saida, mensagens, objecao_confianca, ja_enviadas, etapa, entrada.modo_audio)
     mensagens = _com_a_pergunta_retomada(entrada, saida, mensagens, etapa, saida.etapa_depois if saida.etapa_depois != etapa
                                          else "", acoes)
+    mensagens = _sem_apresentacao_depois_da_equipe(entrada, mensagens)
     mensagens = _apresentacao_separada(mensagens)
     if risco_de_terceiro and (TEXTOS_DE_CRISE_APROVADOS or not _risco_a_vida(entrada.novas)):
         # BPC Autismo P30: alguém da família (o filho) fala em se machucar. Mesmo aviso à equipe do risco à vida; o texto
@@ -2813,6 +2842,51 @@ def _emocao_ignorada(novas: list[str], textos: list[str]) -> str | None:
 
 
 _SE_APRESENTA = re.compile(r"\b(?:sou (?:a|o)|me chamo|aqui (?:e|quem fala e) (?:a|o))\b")
+
+
+# 09/12 (Coelho): a equipe atendia o lead (áudios, perguntas) e a IA, ao voltar, mandou o vídeo inicial e "Olá! Me chamo
+# Laura, do escritório..." como se a conversa começasse ali. Com a equipe já tendo falado com o lead, a apresentação e o
+# vídeo inicial saem; o resto da resposta segue.
+_SAUDACAO_AUTOMATICA_DA_EQUIPE = re.compile(r"prazer (?:em )?conversar com voce|seja bem.?vind|recebemos sua mensagem|"
+                                            r"obrigad[ao] pelo contato")
+_VIDEO_INICIAL = re.compile(r"video[\s_-]*inicial")
+
+
+def _equipe_ja_falou(entrada: Entrada) -> bool:
+    lead_falou = False
+    for m in entrada.historico or []:
+        if m.get("autor") == "lead":
+            lead_falou = True
+        elif m.get("autor") == "atendente" and lead_falou \
+                and not _SAUDACAO_AUTOMATICA_DA_EQUIPE.search(normalizar_texto(str(m.get("texto") or ""))):
+            return True
+    return False
+
+
+def _sem_apresentacao_depois_da_equipe(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not _equipe_ja_falou(entrada):
+        return mensagens
+    from app.cerebro import catalogo
+
+    videos = {catalogo.normalizar_url(str(v.get("url") if isinstance(v, dict) else v))
+              for k, v in (entrada.midias_roteiro or {}).items() if _VIDEO_INICIAL.search(normalizar_texto(str(k)))}
+    saida = []
+    for m in mensagens:
+        if m.get("tipo") == "midia":
+            url = str(m.get("url") or "")
+            if catalogo.normalizar_url(url) in videos or _VIDEO_INICIAL.search(normalizar_texto(url)):
+                continue
+        elif m.get("tipo") == "texto":
+            frases = _FRASE.findall(str(m.get("texto") or ""))
+            restantes = [f for f in frases if not (_SE_APRESENTA.search(normalizar_texto(f))
+                                                   or (_SAUDACAO.match(normalizar_texto(f)) and len(f.strip()) <= 20))]
+            if len(restantes) != len(frases):
+                texto = " ".join(f.strip() for f in restantes).strip()
+                if not texto:
+                    continue
+                m = {**m, "texto": texto[:1].upper() + texto[1:]}
+        saida.append(m)
+    return saida if any(m.get("tipo") == "texto" for m in saida) else mensagens
 
 
 def _apresentacao_separada(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
