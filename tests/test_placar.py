@@ -1,0 +1,115 @@
+"""Superadmin > Placar da IA (app/gestao/rotas_placar.py): defeitos achados nas conversas, KPIs, semanas e bloqueio.
+
+Os testes com banco só rodam com AGENTESIA_TESTE_PG_URL. Nenhuma IA é chamada.
+"""
+
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from app.gestao import rotas_placar as pl
+from tests.test_execucoes import _semear
+from tests.test_gestao import _entrar, ambiente  # noqa: F401  (fixture)
+
+URL = os.environ.get("AGENTESIA_TESTE_PG_URL")
+RAIZ = Path(__file__).resolve().parent.parent
+pg = pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+
+
+def _m(autor, texto, situacao="enviada"):
+    return {"autor": autor, "texto": texto, "situacao_envio": situacao}
+
+
+# ------------------------------------------------------------------ sem banco
+def test_conversa_limpa_nao_tem_defeito():
+    conversa = [_m("lead", "oi"), _m("ia", "Oi! Qual é o seu nome completo?"), _m("lead", "Ana Souza"),
+                _m("ia", "Prazer, Ana. Você trabalha de carteira assinada hoje?"), _m("lead", "sim")]
+    assert pl.defeitos_da_conversa(conversa) == {}
+
+
+def test_acha_pergunta_repetida_so_depois_do_lead_responder():
+    repetida = [_m("ia", "Você trabalha de carteira assinada hoje?"), _m("lead", "sim"),
+                _m("ia", "Me conta: você trabalha de carteira assinada hoje?")]
+    assert "pergunta_repetida" in pl.defeitos_da_conversa(repetida)
+    # a mesma pergunta em dois balões seguidos, sem o lead responder no meio, não é repetição
+    seguida = [_m("ia", "Você trabalha de carteira assinada hoje?"), _m("ia", "Você trabalha de carteira assinada hoje?")]
+    assert "pergunta_repetida" not in pl.defeitos_da_conversa(seguida)
+    # pergunta curta ("certo?") não conta
+    assert pl.defeitos_da_conversa([_m("ia", "Tudo certo?"), _m("lead", "sim"), _m("ia", "Tudo certo?")]) == {}
+
+
+def test_acha_fala_de_robo_acento_baloes_e_envio():
+    achados = pl.defeitos_da_conversa(
+        [_m("lead", "meu nome é Ana"), _m("ia", "Anotei seu nome. E a sua idade?"), _m("ia", "São rE1pidas as etapas")]
+        + [_m("ia", f"parte {i}") for i in range(5)] + [_m("ia", "", "falhou")])
+    assert {"fala_de_robo", "acento_quebrado", "baloes_demais", "envio_falhou"} <= set(achados)
+    assert pl.defeitos_da_conversa([_m("ia", "Certo, Ana. Qual a sua cidade?")]).keys() == {"fala_de_robo"}
+    assert pl.defeitos_da_conversa([_m("ia", "Certamente vamos te ajudar.")]) == {}
+    # a mensagem do humano quebra a sequência de balões
+    assert "baloes_demais" not in pl.defeitos_da_conversa(
+        [_m("ia", "a")] * 3 + [_m("humano", "oi")] + [_m("ia", "b")] * 3)
+
+
+def test_vitorias_so_com_o_que_melhorou():
+    k = {"assinados": 2, "sem_defeito_pct": 80.0, "conversao": 5.0, "custo_por_lead_brl": 0.5}
+    antes = {"assinados": 1, "sem_defeito_pct": 60.0, "conversao": 6.0, "custo_por_lead_brl": 0.8}
+    textos = [v["texto"] for v in pl.vitorias(k, antes, [], [{"nome": "Fala de robô", "conversas": 1, "antes": 4}])]
+    assert any("2 contratos" in t for t in textos)
+    assert any("60%" in t and "80%" in t for t in textos)
+    assert not any("Conversão" in t for t in textos)                # a conversão caiu: não vira vitória
+    assert any("R$ 0.80" in t for t in textos)
+    assert any("Fala de robô: 4 → 1" in t for t in textos)
+
+
+def test_rota_registrada_e_item_no_menu_superadmin():
+    main = (RAIZ / "app" / "main.py").read_text(encoding="utf-8")
+    assert "from app.gestao.rotas_placar import api as api_placar" in main
+    estrutura = (RAIZ / "painel" / "src" / "componentes" / "Estrutura.tsx").read_text(encoding="utf-8")
+    superadmin = estrutura[estrutura.index('titulo: "Superadmin"'):]
+    assert '{ para: "/admin/placar"' in superadmin[:1500]
+    assert 'path="/admin/placar"' in (RAIZ / "painel" / "src" / "main.tsx").read_text(encoding="utf-8")
+    assert "Helena" not in (RAIZ / "painel" / "src" / "telas" / "AdminPlacar.tsx").read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------------ com banco
+@pg
+async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # noqa: F811
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(pl.api)
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await _semear(cliente, pool, "Placar A", f"Maria Placar {uuid.uuid4().hex[:6]}", "5531986936492")
+    await pool.execute("update agentesia_agentes set modo = 'producao' where id = $1::uuid", a["agente"])
+    agora = datetime.now(timezone.utc)
+    for seg, autor, texto in ((60, "ia", "Anotei seu nome. Você trabalha de carteira assinada hoje?"),
+                              (70, "lead", "sim"), (80, "ia", "Você trabalha de carteira assinada hoje?")):
+        await pool.execute(
+            """insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em, situacao_envio)
+               values ($1::uuid, $2::uuid, $3, 'texto', $4, $5, 'enviada')""",
+            a["escritorio"], a["lead"], autor, texto, agora - timedelta(minutes=29) + timedelta(seconds=seg))
+
+    r = await pl.calcular_placar(pool, "7d", a["escritorio"])
+    k = r["kpis"]
+    assert k["leads"] == 1 and k["conversas"] == 1 and k["com_defeito"] == 1 and k["sem_defeito_pct"] == 0.0
+    assert k["custo_usd"] == pytest.approx(0.011) and k["custo_por_lead_brl"] > 0
+    por = {d["codigo"]: d for d in r["defeitos"]}
+    assert por["pergunta_repetida"]["conversas"] == 1 and por["fala_de_robo"]["conversas"] == 1
+    assert por["erro_no_turno"]["conversas"] == 1                   # o turno 3 do lead deu erro
+    assert por["fala_de_robo"]["exemplos"][0]["escritorio"] == "Placar A"
+    assert any(t["tipo"] == "pergunta_ja_respondida" for t in r["travas"])
+    assert len(r["semanas"]) == 8 and r["semanas"][-1]["atual"] and r["semanas"][-1]["conversas"] == 1
+    assert [e["nome"] for e in r["escritorios"]] == ["Placar A"]
+    assert [f["fase"] for f in r["funil"]] == ["sdr", "closer", "contratos", "assinatura", "assinado"]
+
+    # agente em modo teste não entra no placar
+    await pool.execute("update agentesia_agentes set modo = 'teste' where id = $1::uuid", a["agente"])
+    vazio = await pl.calcular_placar(pool, "hoje", a["escritorio"])
+    assert vazio["kpis"]["leads"] == 0 and vazio["kpis"]["conversas"] == 0
+
+    assert (await cliente.get("/api/admin/placar?periodo=30d")).status_code == 200
+    assert (await cliente.get("/api/admin/placar?periodo=xx")).status_code == 400
+    await cliente.post("/api/sair")
+    assert (await cliente.get("/api/admin/placar")).status_code in (401, 403)

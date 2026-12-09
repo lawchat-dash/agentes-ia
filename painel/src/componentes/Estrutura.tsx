@@ -10,7 +10,7 @@ import { MotionConfig, motion } from "framer-motion";
 import {
   BarChart3, Cpu, Workflow, Activity, AlertOctagon, Headset, BellRing, BookOpen, Bot, Building2, ChevronDown, ChevronRight, History, Home, LayoutGrid, Library,
   CreditCard, LogOut, Target, Menu, MessagesSquare, Package, ShieldCheck, Wrench, PanelLeftClose, PanelLeftOpen, PlugZap, Search, Settings, Users, Wallet, X,
-  Mic,
+  Mic, Trophy,
 } from "lucide-react";
 import { NOME_PAPEL, type Agente } from "../api";
 import iconeLawChat from "@/assets/lawchat-icone.svg";
@@ -170,6 +170,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
   if (modoAdmin) {
     grupos.push({ titulo: "Superadmin", itens: [
       { para: "/admin/escritorios", rotulo: "Contas", icone: <Building2 className="i" /> },
+      { para: "/admin/placar", rotulo: "Placar da IA", icone: <Trophy className="i" /> },
       { para: "/admin/produtos", rotulo: "Produtos", icone: <LayoutGrid className="i" /> },
       { para: "/admin/modelos", rotulo: "Modelos de agente", icone: <BookOpen className="i" /> },
       { para: "/admin/planos", rotulo: "Planos", icone: <Package className="i" /> },

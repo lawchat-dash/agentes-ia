@@ -1,0 +1,340 @@
+// Superadmin > Placar da IA: como a IA está indo, semana a semana, para acompanhar cada pequena vitória.
+// Leads, contratos, funil, conversas sem defeito, o que o motor segurou, custo por lead, por escritório e o antes (n8n)
+// contra o depois (IA em código). Backend: app/gestao/rotas_placar.py (só a equipe LawChat).
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, ChevronDown, CircleDollarSign, ClipboardList, FileCheck2,
+  Gauge, RefreshCw, ShieldCheck, Sparkles, Target, Trophy, TrendingUp, Zap,
+} from "lucide-react";
+import { Cabecalho, Carregando, useCarregar } from "../componentes/ui";
+import "./placar.css";
+
+interface Kpis {
+  leads: number; assinados: number; confeccionados: number; desqualificados: number; conversao: number | null;
+  eficiencia: number | null; qualificados: number; qualificado_pct: number | null; conversas: number; com_defeito: number;
+  sem_defeito_pct: number | null; custo_usd: number; custo_brl: number; tokens: number;
+  custo_por_lead_brl: number | null; custo_por_contrato_brl: number | null;
+}
+interface Etapa { fase: string; nome: string; chegaram: number; pct_total: number | null }
+interface Defeito {
+  codigo: string; nome: string; explicacao: string; conversas: number; antes: number | null;
+  exemplos: { id_lead: string; escritorio: string; trecho: string }[];
+}
+interface Semana {
+  semana: string; rotulo: string; atual: boolean; leads: number; assinados: number; conversas: number; com_defeito: number;
+  sem_defeito_pct: number | null; custo_brl: number; custo_por_lead_brl: number | null;
+}
+interface Escritorio {
+  id: string; nome: string; leads: number; assinados: number; desqualificados: number; conversao: number | null;
+  conversas: number; sem_defeito_pct: number | null; custo_brl: number; custo_por_lead_brl: number | null;
+}
+interface AntesDepois {
+  id: string; nome: string; virada: string; dias_com_ia: number; antes_leads: number; antes_assinados: number;
+  antes_conversao: number | null; depois_leads: number; depois_assinados: number; depois_conversao: number | null;
+  diferenca: number | null;
+}
+interface Placar {
+  periodo: { codigo: string; rotulo: string }; kpis: Kpis; anterior: Kpis | null; variacoes: Record<string, number | null>;
+  funil: Etapa[]; defeitos: Defeito[]; travas: { tipo: string; nome: string; vezes: number }[]; travas_total: number;
+  semanas: Semana[]; escritorios: Escritorio[]; antes_depois: AntesDepois[]; vitorias: { tipo: string; texto: string }[];
+  aviso_defeitos: string | null;
+}
+
+const PERIODOS = [["hoje", "Hoje"], ["ontem", "Ontem"], ["3d", "3 dias"], ["7d", "7 dias"], ["30d", "30 dias"], ["total", "Total"]] as const;
+const num = (v: number | null | undefined) => v == null ? "—" : v.toLocaleString("pt-BR");
+const pct = (v: number | null | undefined, casas = 1) => v == null ? "—" : `${v.toLocaleString("pt-BR", { maximumFractionDigits: casas })}%`;
+const reais = (v: number | null | undefined) => v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** Variação contra o período anterior. `menorMelhor`: custo e defeitos (cair é bom). */
+function Variacao({ valor, menorMelhor = false }: { valor: number | null | undefined; menorMelhor?: boolean }) {
+  if (valor == null || valor === 0) return null;
+  const bom = menorMelhor ? valor < 0 : valor > 0;
+  const Icone = valor > 0 ? ArrowUpRight : ArrowDownRight;
+  return <span className={`pl-var ${bom ? "bom" : "ruim"}`}><Icone size={12} />{Math.abs(valor)}%</span>;
+}
+
+function Kpi({ rotulo, valor, sub, icone: Icone, cor, variacao, menorMelhor }: {
+  rotulo: string; valor: string; sub?: string; icone: typeof Trophy; cor: string; variacao?: number | null; menorMelhor?: boolean;
+}) {
+  return (
+    <div className="pl-kpi">
+      <div className="pl-kpi-topo"><span>{rotulo}</span><Icone size={18} style={{ color: cor }} /></div>
+      <div className="pl-kpi-valor" style={{ color: rotulo === "Desqualificados" ? "#c0392b" : undefined }}>{valor}</div>
+      <div className="pl-kpi-sub">{sub}<Variacao valor={variacao} menorMelhor={menorMelhor} /></div>
+    </div>
+  );
+}
+
+const CORES_FUNIL = ["#3b82f6", "#f26b1d", "#f59e0b", "#8b5cf6", "#16a34a", "#e5484d"];
+
+/** Funil em curva, como o dashboard de resultados: SDR > Closer > Contratos > Assinatura > Assinado > Desqual. */
+function Funil({ etapas, desq }: { etapas: Etapa[]; desq: number }) {
+  const pontos = [...etapas.map((e) => ({ nome: e.fase === "assinado" ? "Assinado" : e.nome, n: e.chegaram })), { nome: "Desqual.", n: desq }];
+  const total = etapas[0]?.chegaram || 0;
+  const L = 900, A = 230, topo = 30, base = 200;
+  const max = Math.max(1, ...pontos.map((p) => p.n));
+  const xy = pontos.map((p, i) => ({ ...p, x: 30 + (i * (L - 60)) / (pontos.length - 1), y: base - ((base - topo) * p.n) / max }));
+  let d = `M ${xy[0].x} ${xy[0].y}`;
+  for (let i = 1; i < xy.length; i++) {
+    const a = xy[i - 1], b = xy[i], meio = (a.x + b.x) / 2;
+    d += ` C ${meio} ${a.y}, ${meio} ${b.y}, ${b.x} ${b.y}`;
+  }
+  return (
+    <div>
+      <svg viewBox={`0 0 ${L} ${A + 20}`} className="pl-funil-svg" role="img" aria-label="Funil do período">
+        <defs>
+          <linearGradient id="plf-linha" x1="0" x2="1">{CORES_FUNIL.map((c, i) => <stop key={c} offset={i / (CORES_FUNIL.length - 1)} stopColor={c} />)}</linearGradient>
+          <linearGradient id="plf-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#3b82f6" stopOpacity=".16" /><stop offset="1" stopColor="#3b82f6" stopOpacity="0" /></linearGradient>
+        </defs>
+        {[0, 1, 2, 3].map((i) => <line key={i} x1="30" x2={L - 30} y1={topo + i * ((base - topo) / 3)} y2={topo + i * ((base - topo) / 3)} className="pl-grade" />)}
+        <path d={`${d} L ${xy[xy.length - 1].x} ${base} L ${xy[0].x} ${base} Z`} fill="url(#plf-area)" />
+        <path d={d} fill="none" stroke="url(#plf-linha)" strokeWidth="3" strokeLinecap="round" />
+        {xy.map((p, i) => (
+          <g key={p.nome}>
+            <circle cx={p.x} cy={p.y} r="5" fill={CORES_FUNIL[i]} stroke="#fff" strokeWidth="2" />
+            <text x={p.x} y={p.y - 12} textAnchor="middle" className="pl-funil-n">{p.n}</text>
+            <text x={p.x} y={A + 12} textAnchor="middle" className="pl-funil-rot">{p.nome}</text>
+          </g>
+        ))}
+      </svg>
+      <div className="pl-chips">
+        {pontos.map((p, i) => (
+          <span key={p.nome} className="pl-chip"><i style={{ background: CORES_FUNIL[i] }} />{p.nome} <b>{p.n}</b>
+            <small>· {total ? Math.round((p.n / total) * 100) : 0}%</small></span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Semana a semana: barras de conversas (verde = sem defeito) e a linha do % sem defeito. */
+function Semanas({ semanas }: { semanas: Semana[] }) {
+  const L = 900, A = 220, topo = 24, base = 180;
+  const max = Math.max(1, ...semanas.map((s) => s.conversas));
+  const passo = (L - 60) / semanas.length;
+  const linha = semanas.map((s, i) => s.sem_defeito_pct == null ? null
+    : { x: 30 + passo * i + passo / 2, y: base - ((base - topo) * s.sem_defeito_pct) / 100, v: s.sem_defeito_pct });
+  const comPonto = linha.filter(Boolean) as { x: number; y: number; v: number }[];
+  return (
+    <svg viewBox={`0 0 ${L} ${A}`} className="pl-semanas-svg" role="img" aria-label="Conversas por semana e % sem defeito">
+      <line x1="30" x2={L - 30} y1={base} y2={base} className="pl-grade" />
+      {semanas.map((s, i) => {
+        const x = 30 + passo * i + passo * 0.22, w = passo * 0.56;
+        const hTotal = ((base - topo) * s.conversas) / max;
+        const hBom = ((base - topo) * (s.conversas - s.com_defeito)) / max;
+        return (
+          <g key={s.semana} className={s.atual ? "atual" : ""}>
+            <rect x={x} y={base - hTotal} width={w} height={hTotal} rx="5" className="pl-barra-def" />
+            <rect x={x} y={base - hBom} width={w} height={hBom} rx="5" className="pl-barra-bom" />
+            <text x={x + w / 2} y={A - 22} textAnchor="middle" className="pl-funil-rot">{s.atual ? "Esta semana" : s.rotulo}</text>
+            <text x={x + w / 2} y={A - 6} textAnchor="middle" className="pl-sem-sub">{s.assinados ? `🏆 ${s.assinados}` : `${s.leads} leads`}</text>
+          </g>
+        );
+      })}
+      {comPonto.length > 1 && <polyline points={comPonto.map((p) => `${p.x},${p.y}`).join(" ")} className="pl-linha-pct" />}
+      {comPonto.map((p) => (
+        <g key={p.x}><circle cx={p.x} cy={p.y} r="4.5" className="pl-ponto-pct" />
+          <text x={p.x} y={p.y - 9} textAnchor="middle" className="pl-funil-n">{Math.round(p.v)}%</text></g>
+      ))}
+    </svg>
+  );
+}
+
+
+const ABAS_TOP = [
+  { id: "contratos", rotulo: "Top Contratos", icone: "🏆", cor: "#f59e0b", valor: (e: Escritorio) => e.assinados, txt: (e: Escritorio) => num(e.assinados) },
+  { id: "qualidade", rotulo: "Top Qualidade", icone: "✨", cor: "#8b5cf6", valor: (e: Escritorio) => e.conversas >= 3 ? e.sem_defeito_pct ?? 0 : 0, txt: (e: Escritorio) => pct(e.sem_defeito_pct, 0) },
+  { id: "leads", rotulo: "Top Leads", icone: "📥", cor: "#3b82f6", valor: (e: Escritorio) => e.leads, txt: (e: Escritorio) => num(e.leads) },
+] as const;
+
+/** Ranking dos escritórios em abas, como o card "Top Contratos / Top Leads" do dashboard de resultados. */
+function TopEscritorios({ escritorios }: { escritorios: Escritorio[] }) {
+  const [aba, setAba] = useState<(typeof ABAS_TOP)[number]["id"]>("contratos");
+  const [todos, setTodos] = useState(false);
+  const def = ABAS_TOP.find((a) => a.id === aba)!;
+  const lista = escritorios.filter((e) => def.valor(e) > 0).sort((a, b) => def.valor(b) - def.valor(a));
+  const max = Math.max(1, ...lista.map(def.valor));
+  return (
+    <section className="pl-card">
+      <div className="pl-abas-top" role="tablist">
+        {ABAS_TOP.map((a) => (
+          <button key={a.id} role="tab" aria-selected={aba === a.id} className={aba === a.id ? "on" : ""} onClick={() => { setAba(a.id); setTodos(false); }}>
+            <span>{a.icone}</span>{a.rotulo}</button>
+        ))}
+      </div>
+      {lista.length ? (
+        <ul className="pl-top">
+          {(todos ? lista : lista.slice(0, 5)).map((e, i) => (
+            <li key={e.id}>
+              <div className="pl-top-linha"><span>{["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`} {e.nome}</span><b>{def.txt(e)}</b></div>
+              <div className="pl-top-barra"><i style={{ width: `${(def.valor(e) / max) * 100}%`, background: def.cor }} /></div>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="pl-vazio">Nenhum escritório com números neste período ainda.</p>}
+      {lista.length > 5 && <button className="pl-ver-todos" onClick={() => setTodos(!todos)}>{todos ? "Ver menos" : `Ver todos (${lista.length}) →`}</button>}
+    </section>
+  );
+}
+
+const ICONE_VITORIA: Record<string, string> = { contrato: "🏆", qualidade: "✨", conversao: "📈", custo: "💰", defeito: "🧹", recorde: "🥇" };
+
+export function TelaAdminPlacar() {
+  const [periodo, setPeriodo] = useState("7d");
+  const [escritorio, setEscritorio] = useState("");
+  const [aberto, setAberto] = useState<string | null>(null);
+  const [verTodos, setVerTodos] = useState(false);
+  const [abaDir, setAbaDir] = useState<"defeitos" | "antes">("defeitos");
+  const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}`;
+  const { dados, erro, carregando, recarregar } = useCarregar<Placar>(caminho, [], { guardar: true });
+  // a lista de escritórios do filtro vem da visão de todos (guardada na primeira carga)
+  const [opcoes, setOpcoes] = useState<{ id: string; nome: string }[]>([]);
+  useEffect(() => {
+    if (dados && !escritorio && dados.escritorios.length) setOpcoes(dados.escritorios.map((e) => ({ id: e.id, nome: e.nome })).sort((a, b) => a.nome.localeCompare(b.nome)));
+  }, [dados, escritorio]);
+
+  const acoes = (
+    <div className="pl-acoes">
+      {dados && <span className="pl-pill"><i style={{ background: "#16a34a" }} />{num(dados.kpis.conversas)} conversas</span>}
+      {dados && <span className="pl-pill"><i style={{ background: "#f59e0b" }} />{num(dados.kpis.assinados)} contratos</span>}
+      <button className="btn" onClick={() => recarregar()} disabled={carregando}><RefreshCw size={15} className={carregando ? "gira" : ""} /> Atualizar</button>
+    </div>
+  );
+
+  return (
+    <div className="page pl">
+      <Cabecalho eyebrow="Resultados · Placar da IA" titulo="Placar da IA."
+        texto="Como a IA está indo: leads, contratos, qualidade das conversas e custo, semana a semana." acoes={acoes} />
+
+      <div className="pl-filtros">
+        <select className="pl-sel" value={escritorio} onChange={(e) => setEscritorio(e.target.value)} aria-label="Escritório">
+          <option value="">Todos os escritórios</option>
+          {opcoes.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
+        </select>
+        <div className="pl-seg" role="tablist">
+          {PERIODOS.map(([v, r]) => <button key={v} role="tab" aria-selected={periodo === v} className={periodo === v ? "on" : ""} onClick={() => setPeriodo(v)}>{r}</button>)}
+        </div>
+      </div>
+
+      {!dados ? <Carregando erro={erro} /> : (
+        <>
+          <div className="pl-kpis">
+            <Kpi rotulo="Total de leads" valor={num(dados.kpis.leads)} sub="entraram no período" icone={BarChart3} cor="#3b82f6" variacao={dados.variacoes.leads} />
+            <Kpi rotulo="Contratos assinados" valor={num(dados.kpis.assinados)} sub={`${num(dados.kpis.confeccionados)} confeccionados`} icone={FileCheck2} cor="#16a34a" variacao={dados.variacoes.assinados} />
+            <Kpi rotulo="Desqualificados" valor={num(dados.kpis.desqualificados)} sub="fora do perfil" icone={AlertTriangle} cor="#e5484d" />
+            <Kpi rotulo="Taxa de conversão" valor={pct(dados.kpis.conversao)} sub="assinados / leads" icone={TrendingUp} cor="#8b5cf6" variacao={dados.variacoes.conversao} />
+            <Kpi rotulo="Eficiência" valor={pct(dados.kpis.eficiencia)} sub={`${pct(dados.kpis.qualificado_pct)} qualificados`} icone={Gauge} cor="#0f766e" />
+            <Kpi rotulo="Conversas sem defeito" valor={pct(dados.kpis.sem_defeito_pct, 0)} sub={`${num(dados.kpis.com_defeito)} de ${num(dados.kpis.conversas)} com defeito`} icone={ShieldCheck} cor="#16a34a" variacao={dados.variacoes.sem_defeito_pct} />
+            <Kpi rotulo="Custo por lead" valor={reais(dados.kpis.custo_por_lead_brl)} sub={`${reais(dados.kpis.custo_brl)} no período`} icone={CircleDollarSign} cor="#d97706" variacao={dados.variacoes.custo_por_lead_brl} menorMelhor />
+          </div>
+
+          <div className="pl-linha2">
+            <section className="pl-card">
+              <h3><Zap size={17} style={{ color: "#f26b1d" }} /> Funil — {dados.periodo.rotulo}</h3>
+              <Funil etapas={dados.funil} desq={dados.kpis.desqualificados} />
+            </section>
+            <div className="pl-coluna">
+              <section className="pl-card">
+                <h3><Sparkles size={17} style={{ color: "#d97706" }} /> Pequenas vitórias</h3>
+                {dados.vitorias.length ? (
+                  <ul className="pl-vitorias">{dados.vitorias.map((v) => <li key={v.texto}><span>{ICONE_VITORIA[v.tipo] ?? "⭐"}</span>{v.texto}</li>)}</ul>
+                ) : <p className="pl-vazio">Nenhuma vitória nova neste período ainda. Elas aparecem quando um número melhora em relação ao período anterior.</p>}
+              </section>
+              <section className="pl-card">
+                <h3><ShieldCheck size={17} style={{ color: "#0f766e" }} /> O motor segurou</h3>
+                <div className="pl-grande">{num(dados.travas_total)}</div>
+                <p className="pl-sub">erros barrados antes de chegar ao lead</p>
+                <ul className="pl-lista">{dados.travas.slice(0, 4).map((t) => <li key={t.tipo}><span>{t.nome}</span><b>{num(t.vezes)}</b></li>)}</ul>
+              </section>
+            </div>
+          </div>
+
+          <div className="pl-linha3">
+            <TopEscritorios escritorios={dados.escritorios} />
+            <section className="pl-card">
+              <div className="pl-abas2" role="tablist">
+                <button role="tab" aria-selected={abaDir === "defeitos"} className={abaDir === "defeitos" ? "on" : ""} onClick={() => setAbaDir("defeitos")}>
+                  <ClipboardList size={15} /> Defeitos <span className="pl-badge">{num(dados.kpis.com_defeito)}</span></button>
+                <button role="tab" aria-selected={abaDir === "antes"} className={abaDir === "antes" ? "on" : ""} onClick={() => setAbaDir("antes")}>
+                  <Target size={15} /> Antes × depois (n8n)</button>
+              </div>
+              {abaDir === "defeitos" ? (
+                <>
+                  <div className="pl-grande vermelho">{num(dados.kpis.com_defeito)}</div>
+                  <p className="pl-sub">conversas com defeito · {dados.periodo.rotulo}</p>
+              <p className="pl-sub">Achados automaticamente nas mensagens que a IA mandou. Clique para ver exemplos.{dados.aviso_defeitos ? ` ${dados.aviso_defeitos}` : ""}</p>
+              <ul className="pl-defeitos">
+                {dados.defeitos.map((d) => (
+                  <li key={d.codigo} className={d.conversas ? "" : "zero"}>
+                    <button onClick={() => setAberto(aberto === d.codigo ? null : d.codigo)} disabled={!d.exemplos.length}>
+                      <span className="pl-def-nome">{d.nome}<small>{d.explicacao}</small></span>
+                      <span className="pl-def-n">{d.antes != null && d.antes !== d.conversas && <small className={d.conversas < d.antes ? "bom" : "ruim"}>antes {d.antes}</small>}<b>{d.conversas}</b>
+                        {d.exemplos.length > 0 && <ChevronDown size={15} className={aberto === d.codigo ? "vira" : ""} />}</span>
+                    </button>
+                    {aberto === d.codigo && (
+                      <div className="pl-exemplos">{d.exemplos.map((x) => (
+                        <Link key={x.id_lead} to={`/admin/execucoes?busca=${x.id_lead}`}><b>{x.escritorio}</b>“{x.trecho}”</Link>
+                      ))}</div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+                </>
+              ) : (
+                <>
+              <p className="pl-sub">Conversão no CRM nos 30 dias antes da IA em código assumir (n8n) contra os últimos 30 dias.</p>
+              {dados.antes_depois.length ? (
+                <ul className="pl-ad">{dados.antes_depois.map((a) => (
+                  <li key={a.id}>
+                    <div className="pl-ad-nome">{a.nome}<small>IA nova há {a.dias_com_ia} dias</small></div>
+                    <div className="pl-ad-num"><span title={`${a.antes_assinados} de ${a.antes_leads}`}>{pct(a.antes_conversao)}</span>→
+                      <b title={`${a.depois_assinados} de ${a.depois_leads}`}>{pct(a.depois_conversao)}</b>
+                      {a.diferenca != null && <span className={`pl-var ${a.diferenca >= 0 ? "bom" : "ruim"}`}>{a.diferenca > 0 ? "+" : ""}{a.diferenca.toLocaleString("pt-BR")} pts</span>}
+                    </div>
+                  </li>))}</ul>
+              ) : <p className="pl-vazio">Sem dados do CRM de antes da IA nova para comparar.</p>}
+                </>
+              )}
+            </section>
+          </div>
+
+          <section className="pl-card">
+            <div className="pl-card-topo">
+              <h3><TrendingUp size={17} style={{ color: "#16a34a" }} /> Semana a semana</h3>
+              <span className="pl-legenda"><i className="bom" />sem defeito <i className="def" />com defeito <i className="linha" />% sem defeito</span>
+            </div>
+            <Semanas semanas={dados.semanas} />
+            <div className="pl-tabela-wrap">
+              <table className="pl-tabela">
+                <thead><tr><th>Semana</th><th>Leads</th><th>Contratos</th><th>Conversas</th><th>Sem defeito</th><th>Custo da IA</th><th>Custo por lead</th></tr></thead>
+                <tbody>{[...dados.semanas].reverse().map((s) => (
+                  <tr key={s.semana} className={s.atual ? "atual" : ""}>
+                    <td>{s.atual ? "Esta semana" : `Semana de ${s.rotulo}`}</td><td>{num(s.leads)}</td><td className="verde">{num(s.assinados)}</td>
+                    <td>{num(s.conversas)}</td><td>{pct(s.sem_defeito_pct, 0)}</td><td>{reais(s.custo_brl)}</td><td>{reais(s.custo_por_lead_brl)}</td>
+                  </tr>))}</tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="pl-card">
+            <h3><Trophy size={17} style={{ color: "#d97706" }} /> Escritórios — {dados.periodo.rotulo}</h3>
+            <div className="pl-tabela-wrap">
+              <table className="pl-tabela">
+                <thead><tr><th>Escritório</th><th>Leads</th><th>Contratos</th><th>Conversão</th><th>Desqual.</th><th>Conversas</th><th>Sem defeito</th><th>Custo da IA</th><th>Por lead</th></tr></thead>
+                <tbody>{(verTodos ? dados.escritorios : dados.escritorios.slice(0, 10)).map((e, i) => (
+                  <tr key={e.id}>
+                    <td>{i < 3 && e.assinados ? ["🥇", "🥈", "🥉"][i] + " " : ""}{e.nome}</td><td>{num(e.leads)}</td><td className="verde">{num(e.assinados)}</td>
+                    <td>{pct(e.conversao)}</td><td>{num(e.desqualificados)}</td><td>{num(e.conversas)}</td>
+                    <td><span className={`pl-nota ${e.sem_defeito_pct == null ? "" : e.sem_defeito_pct >= 80 ? "bom" : e.sem_defeito_pct >= 60 ? "medio" : "ruim"}`}>{pct(e.sem_defeito_pct, 0)}</span></td>
+                    <td>{reais(e.custo_brl)}</td><td>{reais(e.custo_por_lead_brl)}</td>
+                  </tr>))}</tbody>
+              </table>
+            </div>
+            {dados.escritorios.length > 10 && <button className="pl-ver-todos" onClick={() => setVerTodos(!verTodos)}>{verTodos ? "Ver menos" : `Ver todos (${dados.escritorios.length})`}</button>}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
