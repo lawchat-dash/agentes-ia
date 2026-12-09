@@ -37,7 +37,7 @@
 .pl-vazio { margin: 6px 0 0; font-size: 13px; color: var(--ink-3); }
 
 .pl-linha2 { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; }
-.pl-linha3 { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; }
+.pl-linha3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 18px; align-items: start; }
 @media (max-width: 1100px) { .pl-linha2, .pl-linha3 { grid-template-columns: 1fr; } }
 .pl-coluna { display: flex; flex-direction: column; gap: 18px; }
 
@@ -130,3 +130,51 @@
 .pl-badge { padding: 0 7px; border-radius: 999px; background: #fdecec; color: #c0392b; font-size: 12px; font-weight: 600; }
 .pl-abas2 .on .pl-badge { background: rgba(255,255,255,.2); color: #fff; }
 .pl-grande.vermelho { color: #c0392b; }
+
+/* defeitos em duas colunas: o cartão fica baixo e o ranking ao lado não sobra em branco */
+.pl-defeitos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 1300px) { .pl-defeitos { grid-template-columns: 1fr; } }
+.pl-defeitos li { align-self: start; }
+
+/* semana a semana em HTML: texto em tamanho fixo */
+.pl-sem { display: grid; gap: 10px; margin: 10px 0 14px; }
+.pl-sem-col { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px; border-radius: 14px; min-width: 0; }
+.pl-sem-col.atual { background: #f4faf6; }
+.pl-sem-pct { display: flex; align-items: baseline; gap: 6px; font-size: 18px; min-height: 24px; }
+.pl-sem-pct b { font-weight: 600; color: #0f766e; }
+.pl-sem-pct .vazio { color: var(--ink-3); }
+.pl-sem-pct small { font-size: 11.5px; font-weight: 600; }
+.pl-sem-pct small.bom { color: #12803f; } .pl-sem-pct small.ruim { color: #c0392b; }
+.pl-sem-barra { width: 100%; max-width: 64px; height: 120px; display: flex; align-items: flex-end; justify-content: center;
+  border-bottom: 1px dashed var(--line-2); }
+.pl-sem-pilha { width: 100%; display: flex; flex-direction: column; border-radius: 8px 8px 4px 4px; overflow: hidden; }
+.pl-sem-pilha i { display: block; min-height: 0; }
+.pl-sem-pilha i.bom { background: #34c27a; } .pl-sem-pilha i.def { background: #f6c3c3; }
+.atual .pl-sem-pilha i.bom { background: #12a35a; }
+.pl-sem-nada { font-size: 11px; color: var(--ink-3); padding-bottom: 6px; text-align: center; }
+.pl-sem-rot { font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+.atual .pl-sem-rot { color: #0f766e; font-weight: 600; }
+.pl-sem-info { font-size: 11.5px; color: var(--ink-3); text-align: center; line-height: 1.35; }
+
+/* seletor de escritório com busca */
+.pl-esc { display: inline-flex; align-items: center; gap: 9px; height: 42px; min-width: 270px; max-width: 380px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font: inherit; font-size: 14px; color: var(--ink);
+  cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.pl-esc span { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-esc svg { color: var(--ink-3); flex: none; }
+.pl-esc:hover, .pl-esc[data-state="open"] { border-color: #0f766e; box-shadow: 0 0 0 3px rgba(15, 118, 110, .1); }
+.pl-esc.on { border-color: #0f766e; background: #f0faf7; color: #0f5f5c; font-weight: 600; }
+.pl-esc-limpar:hover { color: #c0392b !important; }
+.pl-esc-menu { width: 360px; padding: 8px; }
+.pl-esc-busca { display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 38px; border: 1px solid var(--line); border-radius: 10px;
+  margin-bottom: 6px; color: var(--ink-3); }
+.pl-esc-busca input { flex: 1; border: 0; outline: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); }
+.pl-esc-menu ul { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.pl-esc-menu li button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 0; border-radius: 9px;
+  background: none; font: inherit; font-size: 13.5px; color: var(--ink); text-align: left; cursor: pointer; }
+.pl-esc-menu li button:hover { background: var(--surface-2); }
+.pl-esc-menu li button.on { background: #f0faf7; color: #0f5f5c; font-weight: 600; }
+.pl-esc-menu li button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-esc-menu li button small { color: var(--ink-3); font-weight: 400; }
+.pl-esc-menu li button em { font-style: normal; font-size: 11.5px; color: var(--ink-3); }
+.pl-esc-nada { padding: 12px 10px; font-size: 13px; color: var(--ink-3); }

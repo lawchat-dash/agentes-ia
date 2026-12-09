@@ -393,9 +393,9 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const depoisDaPergunta = useRef<() => void>(() => {});
   type Step3Tab = "campos" | "regras" | "agente" | "faq" | "objecoes" | "dados_escritorio" | "honorarios" | "conhecimento" | "integracoes" | "audios";
   const [step3Tab, setStep3Tab] = useState<Step3Tab>("agente");
-  // Guia, passo Conteúdo: abre na VISÃO GERAL (o que falta, o caminho do atendimento, os extras); o editor só quando a
-  // pessoa quer mexer em algo (pedido do dono, 08/12: a tela de prompt de cara assustava).
-  const [visaoGeralConteudo, setVisaoGeralConteudo] = useState(true);
+  // Guia, passo Conteúdo: abre direto no editor de prompt, como antes (pedido do dono, 09/12: voltou atrás da visão geral
+  // de 08/12). A visão geral fica guardada aqui, desligada.
+  const [visaoGeralConteudo, setVisaoGeralConteudo] = useState(false);
   const [generalRules, setGeneralRules] = useState<string>(editData?.generalRules ?? "");
   const [testOpen, setTestOpen] = useState(false);
   // Modo edição: aba "Versões" (lista, diferenças, restaurar no rascunho) ao lado do editor.
@@ -2094,11 +2094,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                   <Loader2 className="size-8 text-primary animate-spin" />
                 </div>
               ) : guia && visaoGeralConteudo ? renderVisaoGeralConteudo() : (<>
-                {guia && (
-                  <button type="button" className="cv-voltar" onClick={() => { if (step3Tab === "agente") flushHandlerRef.current?.(); void salvarRascunho(); setVisaoGeralConteudo(true); }}>
-                    <ArrowLeft className="size-4" />Voltar à visão geral do conteúdo
-                  </button>
-                )}
+
                 <div className="mt-6 grid lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start" style={{ ["--cat" as any]: catC1 }}>
                   {/* NAV vertical — uma lista só, sempre clara onde você está */}
                   <nav className="lg:sticky lg:top-[5.5rem] rounded-2xl border border-[#E6EAF0] bg-white p-3 shadow-[0_1px_2px_rgba(16,24,40,.04)]">

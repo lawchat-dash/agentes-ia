@@ -464,7 +464,7 @@ def vitorias(k: dict[str, Any], antes: dict[str, Any] | None, semanas: list[dict
     if antes:
         if k["sem_defeito_pct"] is not None and antes["sem_defeito_pct"] is not None \
                 and k["sem_defeito_pct"] > antes["sem_defeito_pct"]:
-            v.append({"tipo": "qualidade", "texto": f"Conversas sem defeito subiram de {antes['sem_defeito_pct']:.0f}% "
+            v.append({"tipo": "qualidade", "texto": f"Conversas sem erro da IA subiram de {antes['sem_defeito_pct']:.0f}% "
                                                     f"para {k['sem_defeito_pct']:.0f}%."})
         if k["conversao"] is not None and antes["conversao"] is not None and k["conversao"] > antes["conversao"]:
             v.append({"tipo": "conversao", "texto": f"Conversão subiu de {_br(antes['conversao'], 1)}% "
@@ -478,7 +478,7 @@ def vitorias(k: dict[str, Any], antes: dict[str, Any] | None, semanas: list[dict
     feitas = [s for s in semanas if s["sem_defeito_pct"] is not None]
     if len(feitas) >= 3 and feitas[-1]["sem_defeito_pct"] == max(s["sem_defeito_pct"] for s in feitas):
         v.append({"tipo": "recorde", "texto": f"Melhor semana de qualidade das últimas {len(feitas)}: "
-                                              f"{feitas[-1]['sem_defeito_pct']:.0f}% sem defeito."})
+                                              f"{feitas[-1]['sem_defeito_pct']:.0f}% sem erro da IA."})
     if len(semanas) >= 2 and semanas[-1]["assinados"] > max(s["assinados"] for s in semanas[:-1]):
         v.append({"tipo": "recorde", "texto": f"Semana com mais contratos assinados: {semanas[-1]['assinados']}."})
     return v[:8]
