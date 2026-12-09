@@ -1118,6 +1118,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("motivo_trocado", trocado))                  # só na 2ª: não desqualifica
         if _pede_documento_ja_enviado(entrada, textos_ditos):
             guardas.append(_Guarda("documento_ja_enviado", ORIENTACAO_DOCUMENTO_JA_ENVIADO))
+        if _pede_prova_rural_sem_rural(entrada, textos_ditos):
+            guardas.append(_Guarda("prova_rural_sem_rural", ORIENTACAO_PROVA_RURAL))
         if _so_eco_do_lead(entrada, textos_ditos):
             guardas.append(_Guarda("eco_sozinho", ORIENTACAO_ECO_SOZINHO))
         if destino == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt":
@@ -5396,6 +5398,46 @@ def _lead_mandou_documento_medico(entrada: Entrada) -> bool:
     return False
 
 
+# Lead real (09/12, Auxílio, Coelho): "tava trabalhando avulso", "era só um vizinho que me chamou pra fazer bico" (obra,
+# reforma de escola) e a IA pediu "prova do trabalho rural: bloco de produtor, PRONAF...". Prova rural só se pede a quem
+# disse que trabalhava na roça/pesca ou respondeu "sim" à pergunta de trabalhador rural.
+_PEDE_PROVA_RURAL = re.compile(r"prova do trabalho rural|bloco de produtor|nota de venda da producao|\bpronaf\b|"
+                               r"documento rural|\bitr\b|\bccir\b|caf/dap")
+_FALA_RURAL = re.compile(r"\b(?:roca|rural|lavoura|lavrador|agricultor|agricultura|pescador|pesca|sitio|fazenda|"
+                         r"plantac|plantava|plantio|colheita|boia.?fria|meeiro|segurado especial|gado|curral|ordenha)")
+_NEGA_RURAL = re.compile(r"\bnao\b.{0,25}\b(?:rural|roca|lavoura|agricultor|pescador|pesca|fazenda|sitio)")
+_PERGUNTA_RURAL = re.compile(r"\b(?:rural|roca|agricultor|pescador|segurado especial|lavoura)")
+_SIM_CURTO = re.compile(r"^\s*(?:sim|s|si|sm|isso|era|sou|fui|trabalhava|com certeza|uhum|aham|claro)\b")
+ORIENTACAO_PROVA_RURAL = ("O lead nunca disse que trabalhava na roça, lavoura ou pesca. Não peça prova de trabalho rural "
+                          "(bloco de produtor, PRONAF, nota de venda). Se ele já contou que o trabalho era na cidade (obra, "
+                          "loja, bico, reforma), siga o roteiro sem falar de trabalho rural. Se ainda não sabe, pergunte só: "
+                          "\"Esse trabalho era na roça ou na pesca, ou era na cidade?\"")
+
+
+def _lead_disse_rural(entrada: Entrada) -> bool:
+    historico = list(entrada.historico or [])
+    falas = [str(m.get("texto") or "") for m in historico if m.get("autor") == "lead"]
+    falas += [str(t or "") for t in entrada.novas or []]
+    for f in falas:
+        normal = normalizar_texto(f)
+        if _FALA_RURAL.search(normal) and not _NEGA_RURAL.search(normal):
+            return True
+    # "Sim" logo depois da pergunta de trabalhador rural.
+    for i, m in enumerate(historico):
+        texto = str(m.get("texto") or "")
+        if m.get("autor") == "lead" or "?" not in texto or not _PERGUNTA_RURAL.search(normalizar_texto(texto)):
+            continue
+        seguintes = [str(x.get("texto") or "") for x in historico[i + 1:] if x.get("autor") == "lead"][:1] \
+            or [str(t or "") for t in entrada.novas or []][:1]
+        if seguintes and _SIM_CURTO.search(normalizar_texto(seguintes[0])):
+            return True
+    return False
+
+
+def _pede_prova_rural_sem_rural(entrada: Entrada, textos: list[str]) -> bool:
+    return any(_PEDE_PROVA_RURAL.search(normalizar_texto(t or "")) for t in textos) and not _lead_disse_rural(entrada)
+
+
 def _pede_documento_ja_enviado(entrada: Entrada, textos: list[str]) -> bool:
     perguntas = [q for t in textos for q in _PERGUNTA.findall(t or "")]
     return any(_PERGUNTA_DE_DOCUMENTO.search(normalizar_texto(q)) for q in perguntas) and _lead_mandou_documento_medico(entrada)
@@ -7984,7 +8026,7 @@ def _resposta_do_pedido_de_correcao(entrada: Entrada, extracao: Any, pergunta: s
 TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "pergunta_de_dado_informado",
                       "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise",
                       "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado",
-                      "documento_ja_enviado")
+                      "documento_ja_enviado", "prova_rural_sem_rural")
 TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
@@ -8036,6 +8078,8 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
     if "renda_falada_ao_lead" in codigos and _FALA_DE_LIMITE.search(normalizar_texto(frase)):
         return True
     if "documento_ja_enviado" in codigos and "?" in frase and _PERGUNTA_DE_DOCUMENTO.search(normalizar_texto(frase)):
+        return True
+    if "prova_rural_sem_rural" in codigos and _PEDE_PROVA_RURAL.search(normalizar_texto(frase)):
         return True
     if "advogado_negado" in codigos and _DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(frase)):
         return True
