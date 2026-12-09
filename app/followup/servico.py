@@ -513,6 +513,13 @@ class Disparador:
             return "equipe_falou"
         if not lead["id_sessao_helena"]:
             return "lead_sem_atendimento"
+        # Conversa real (09/12): as 5 mensagens da IA falharam na entrega (número que não recebe) e o follow-up saiu
+        # mesmo assim. Se as últimas mensagens nossas não chegaram, o follow-up também não chegaria.
+        envios = await self._pool.fetch(
+            "select situacao_envio from agentesia_mensagens where id_lead = $1 and autor in ('ia', 'automacao') "
+            "order by registrada_em desc limit 3", f["id_lead"])
+        if envios and all(e["situacao_envio"] == "falhou" for e in envios):
+            return "whatsapp_nao_entrega"
         from app import cobranca
         if await cobranca.bloqueado(self._pool, lead["id_escritorio"]):
             # Saldo da IA acabou: cancela (não adia). Quando o crédito voltar não sai uma rajada de follow-ups

@@ -475,6 +475,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     saida.sinais, saida.intencoes = extracao.sinais, extracao.intencoes
     for fato in extracao.fatos:
         saida.fatos_depois[fato.chave] = fato.valor
+    if getattr(produto, "contrato", False):
+        _cep_que_e_cpf(entrada, saida)
     if catalogo and getattr(produto, "contrato", False) and not any(f.get("chave") == "cep" for f in saida.fatos_novos):
         _cep_pelo_texto(entrada, saida)
     if getattr(produto, "contrato", False):
@@ -483,6 +485,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _numero_da_casa_pela_resposta(entrada, saida)
     if catalogo:
         _beneficiario_proprio_pela_fala(entrada, produto, saida)
+        _renda_listada_pela_fala(entrada, produto, saida)
         _renda_total_pela_fala(entrada, produto, saida)
         _renda_junta(entrada, produto, saida)
         if _e_bpc(_familia(produto)):
@@ -890,6 +893,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if linha_cpf := _linha_do_cpf_ditado(entrada, saida):
         linhas.append("\n" + linha_cpf)
     _contato_da_titular(entrada, saida)
+    if _equipe_falou_por_ultimo(entrada):
+        linhas.append("\n" + LINHA_DEPOIS_DA_EQUIPE)
     retomada = str(entrada.fatos_sistema.get("retomada_agendada") or "").strip()
     if retomada:
         linhas.append(f"\n(sistema) Retomada agendada para {retomada}")
@@ -906,10 +911,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # BPC P18 / Autismo P38: pausa com volta. A IA responde uma vez, o lead segue aberto e o follow-up fica
         # PAUSA_TEMPORARIA_HORAS para depois (o pipeline lê saida.contexto["pausa_temporaria"] ao agendar).
         linhas.append("\n" + LINHA_PAUSA_TEMPORARIA)
-        saida.contexto["pausa_temporaria"] = {"horas": PAUSA_TEMPORARIA_HORAS}
+        horas = horas_da_pausa(entrada.novas)
+        saida.contexto["pausa_temporaria"] = {"horas": horas}
+        prazo = f"{horas // 24} dias" if horas >= 48 else f"{horas} horas"
         saida.eventos.append(_evento("pausa_temporaria", "info", "lead",
-                                     f"O lead pediu um tempo: o follow-up fica {PAUSA_TEMPORARIA_HORAS // 24} dias para "
-                                     "depois e a conversa segue aberta.", horas=PAUSA_TEMPORARIA_HORAS))
+                                     f"O lead pediu um tempo: o follow-up fica {prazo} para depois e a conversa segue "
+                                     "aberta.", horas=horas))
     so_texto = bool(saida.fatos_depois.get(MARCA_SO_TEXTO))
     if so_texto:
         linhas.append("\n(sistema) " + sinais_catalogo.ORIENTACAO_SEM_PAUSA["deficiencia_auditiva"])
@@ -1088,6 +1095,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("renda_nao_desqualifica", renda_fora))      # leve: na insistência não desqualifica
         if trocado := _motivo_trocado(produto, saida, tentativas, destino, textos_ditos):
             guardas.append(_Guarda("motivo_trocado", trocado))                  # só na 2ª: não desqualifica
+        if _advogado_negado(saida, destino, etapa, textos_ditos):
+            guardas.append(_Guarda("advogado_negado", ORIENTACAO_ADVOGADO_NEGADO))
         if etapa != "periododegraca" and (sem_motivo := _desqualificacao_sem_motivo(entrada, produto, saida, destino)):
             # No Período de Graça quem decide é a conta das datas (linhas do sistema), não um fato de desqualificar.
             guardas.append(_Guarda("desqualificacao_sem_motivo", sem_motivo))
@@ -1268,7 +1277,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _com_midia_da_1a_tentativa(saida, mensagens, escolhida, tentativas, permitidas, ja_enviadas, etapa)
     persistentes = {g.codigo for g in escolhida.guardas}
     if destino == "desqualificado" and etapa != "desqualificado" and not _gestante_sem_motivo(produto, saida.fatos_depois) \
-            and ("promessa_de_analise" in persistentes or persistentes & {"renda_nao_desqualifica", "motivo_trocado"}
+            and ("promessa_de_analise" in persistentes
+                 or persistentes & {"renda_nao_desqualifica", "motivo_trocado", "advogado_negado"}
                  or ("desqualificacao_sem_motivo" in persistentes and any(
                 _PASSA_PARA_A_EQUIPE.search(normalizar_texto(m["texto"])) for m in mensagens if m["tipo"] == "texto"))):
         # Bateria real (B0384 r2, B0607 r8): a IA insistiu em desqualificar sem motivo do roteiro (ou prometendo uma
@@ -1278,15 +1288,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                     "notificacao": "analise_humana" if "analise_humana" in notificacoes else resposta.get("notificacao")}
         if "analise_humana" in notificacoes:
             mensagens = _texto_da_analise(entrada, mensagens)
-        elif persistentes & {"renda_nao_desqualifica", "motivo_trocado"}:
-            mensagens = [m for m in mensagens if m["tipo"] != "texto" or not _NEGATIVA_OU_MOTIVO.search(
-                normalizar_texto(m["texto"]))] or [{"tipo": "texto", "texto": TEXTO_SEM_O_BARRADO}]
+        elif persistentes & {"renda_nao_desqualifica", "motivo_trocado", "advogado_negado"}:
+            mensagens = [m for m in mensagens if m["tipo"] != "texto" or not (
+                _NEGATIVA_OU_MOTIVO.search(normalizar_texto(m["texto"]))
+                or _DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(m["texto"])))]                 or [{"tipo": "texto", "texto": TEXTO_SEM_O_BARRADO}]
         saida.eventos.append(_evento("desqualificacao_recusada", "aviso", "lawchat",
                                      "A IA insistiu em desqualificar sem um motivo do roteiro; o lead não foi "
                                      "desqualificado" + (" e a equipe vai olhar o caso." if "analise_humana" in notificacoes
                                                          else "."), etapa=etapa,
                                      travas=sorted(persistentes & {"desqualificacao_sem_motivo", "promessa_de_analise",
-                                                                   "renda_nao_desqualifica", "motivo_trocado"})))
+                                                                   "renda_nao_desqualifica", "motivo_trocado",
+                                                                   "advogado_negado"})))
     if destino == "contratos" and "honorarios_antes_de_contratos" in persistentes:
         # Reteste real (B2020 r16-r17): a IA insistiu em passar para Contratos sem apresentar os honorários. A passagem
         # não sai: o motor apresenta os honorários (o áudio do roteiro ou o card) e pergunta se pode seguir.
@@ -1369,6 +1381,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "o sistema fez a troca pela frase exata.", destino=destino, etapa=etapa, exata=True,
                                      trecho=" ".join(m.get("texto", "") for m in mensagens if m["tipo"] == "texto")[:200]))
     if fora := catalogo.midias_fora_do_roteiro(mensagens, permitidas):
+        # Link com o nome de uma mídia do roteiro, mas inventado (08/12: ".../objeção-medodegolpe.mp3"): vai a do roteiro.
+        trocas = {u: certa for u in fora if (certa := catalogo.midia_mais_parecida(u, permitidas))
+                  and catalogo.normalizar_url(certa) not in ja_enviadas}
+        if trocas:
+            mensagens = [{**m, "url": trocas[m["url"]], "chave": trocas[m["url"]].rsplit("/", 1)[-1]}
+                         if m["tipo"] == "midia" and m.get("url") in trocas else m for m in mensagens]
+            saida.eventos.append(_evento("midia_trocada_pela_do_roteiro", "info", "lawchat",
+                                         "A IA escreveu errado o link de uma mídia do roteiro; foi a mídia certa.",
+                                         trocas={k[-80:]: v[-80:] for k, v in trocas.items()}, etapa=etapa))
+            fora = catalogo.midias_fora_do_roteiro(mensagens, permitidas)
+    if fora:
         # Link de mídia que não está no roteiro, mesmo depois da CORRIJA: não vai para a Helena (404 calado ou mídia de
         # outro escritório). A parte sai; sem nada além dela, vai a mensagem fixa. Não pausa o lead.
         mensagens = [m for m in mensagens if not (m["tipo"] == "midia" and m.get("url") in fora)]
@@ -2281,6 +2304,39 @@ def _linha_da_situacao_diferente(novas: list[str]) -> str | None:
 # BPC P18 / Autismo P38: "não me mande mensagem por agora, vou cuidar da minha mãe; vou retomar sim" era lido como
 # pedido para parar e o lead era encerrado. 720 h = 30 dias.
 PAUSA_TEMPORARIA_HORAS = 720
+# Conversa real (08/12, Auxílio): a equipe atendeu o lead por 15 min (perguntou o acidente, ofereceu auxílio-doença e
+# guiou o acesso ao gov.br); a pausa humana venceu, o lead voltou com "consegui entrar" e a IA respondeu "Recebi aqui!"
+# e perguntou de novo o mês e o ano do acidente. Voltando depois da equipe, a IA continua de onde ela parou.
+LINHA_DEPOIS_DA_EQUIPE = (
+    "(sistema) Quem falou com o lead por último foi a equipe do escritório (as mensagens de \"atendente\"). Continue de "
+    "onde a equipe parou: responda ao que o lead acabou de dizer dentro do que a equipe estava fazendo, não se apresente, "
+    "não repita pergunta que a equipe já fez e o lead respondeu, e não troque o caminho que a equipe deu ao caso (por "
+    "exemplo, outro benefício que ela ofereceu).")
+
+
+def _equipe_falou_por_ultimo(entrada: Entrada) -> bool:
+    ultimo = next((m.get("autor") for m in reversed(entrada.historico or []) if m.get("autor") in ("você", "atendente")),
+                  None)
+    return ultimo == "atendente"
+# Conversa real (08/12): "Mais tarde" virou follow-up para daqui a 30 dias e o lead quente esfriou. O prazo segue o
+# que o lead disse: "mais tarde", "daqui a pouco", "à noite" = poucas horas; "amanhã" = no dia seguinte; "semana que vem"
+# = 7 dias; sem prazo dito ("por enquanto não posso", "quando ela melhorar") = os 30 dias de antes.
+_PAUSA_DE_HORAS = re.compile(r"\b(?:mais tarde|daqui a pouco|daqui (?:uma|1|duas|2) horas?|a noite|de noite|hoje a noite|"
+                             r"depois do (?:trabalho|servico|almoco)|quando (?:eu )?(?:chegar|sair)|to trabalhando|"
+                             r"estou trabalhando|agora nao (?:posso|da)|ja (?:ja|volto)|logo mais)\b")
+_PAUSA_DE_UM_DIA = re.compile(r"\b(?:amanha|outro dia|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b")
+_PAUSA_DE_SEMANA = re.compile(r"\b(?:semana que vem|proxima semana|outra semana|fim de semana)\b")
+
+
+def horas_da_pausa(novas: list[str]) -> int:
+    fala = normalizar_texto(" ".join(str(t or "") for t in novas))
+    if _PAUSA_DE_SEMANA.search(fala):
+        return 168
+    if _PAUSA_DE_UM_DIA.search(fala):
+        return 20
+    if _PAUSA_DE_HORAS.search(fala):
+        return 4
+    return PAUSA_TEMPORARIA_HORAS
 LINHA_PAUSA_TEMPORARIA = ("(sistema) O lead pediu um tempo: responda só \"Claro, cuide disso com calma. Quando puder, é "
                           "só me chamar aqui que seguimos de onde paramos 💛\".")
 # Uma palavra só, a mensagem inteira: pedido para parar sem depender do extrator. "Pare" e "cancelar" sozinhos ficam com
@@ -3689,6 +3745,90 @@ def _falas_com_a_pergunta(entrada: Entrada) -> tuple[list[str], list[str]]:
     return falas, perguntas
 
 
+# Renda de várias pessoas numa fala só (09/12, lead real): "Minha mãe recebe um salário mínimo / Minha filha recebe
+# pensão alimentícia, 800 reais mais ou menos / E eu trabalho, meu salário sujo é 1900" — o sistema não somou, depois um
+# "1000" solto (resposta a "tem mais algum adulto na casa?") virou a renda total e o caso foi para o Closer com uns
+# R$ 1.400 por pessoa. Aqui o código soma quando cada parte diz quem e quanto; na dúvida não soma.
+_PARTE_DE_RENDA = re.compile(r"\b(?:recebe\w*|recebo|ganh\w*|trabalh\w*|salario|aposent\w*|pensao|renda|tira|bico|"
+                             r"biscate)\b")
+_SALARIOS_DITOS = re.compile(r"\b(meio|um|1|dois|2|tres|3)?\s*salarios? minimos?\b|\b(meio|um|1|dois|2|tres|3) salarios?\b")
+
+
+def _valor_da_parte(parte: str) -> float | None:
+    """O valor de UMA parte da lista ("minha mãe recebe um salário mínimo" → 1621; "800 reais mais ou menos" → 800)."""
+    normal = normalizar_texto(parte)
+    if _VALOR_INCERTO.search(re.sub(r"\b(?:pensao|mais ou menos|beneficio)\b", " ", normal)):
+        return None
+    valores = valores_em_reais(parte)
+    salarios = _SALARIOS_DITOS.findall(normal)
+    if salarios and not valores and len(salarios) == 1:
+        quantos = next((q for q in salarios[0] if q), "um")
+        return SALARIO_MINIMO_REAIS / 2 if quantos == "meio" else SALARIO_MINIMO_REAIS * _QUANTOS.get(quantos, 1)
+    if len(valores) == 1 and not salarios:
+        return valores[0]
+    return None
+
+
+def renda_listada(fala: str) -> float | None:
+    """Soma de uma fala que lista a renda de duas ou mais pessoas, cada parte com um valor. None se alguma parte que
+    fala de renda vier sem valor claro, se houver programa social ou gente de fora do grupo."""
+    from app.cerebro.extrator import _PROGRAMA_SOCIAL
+
+    normal = normalizar_texto(fala)
+    if _PROGRAMA_SOCIAL.search(normal) or _FORA_DO_GRUPO.search(normal):
+        return None
+    # "Minha filha recebe pensão alimentícia, 800 reais" fica numa parte só (a vírgula não separa).
+    partes = [p for p in re.split(r"\n+|[;.](?!\d)|,? e (?=(?:eu|minha|meu|ele|ela|o pai|a mae|o marido|a esposa)\b)",
+                                  str(fala or "")) if p.strip()]
+    valores: list[float] = []
+    for parte in partes:
+        normal_parte = normalizar_texto(parte)
+        tem_valor = bool(valores_em_reais(parte) or _SALARIOS_DITOS.search(normal_parte))
+        if not _PARTE_DE_RENDA.search(normal_parte) and not tem_valor:
+            continue
+        if not tem_valor:
+            return None                      # alguém tem renda e o valor não veio: não soma no escuro
+        valor = _valor_da_parte(parte)
+        if valor is None:
+            return None
+        valores.append(valor)
+    return round(sum(valores), 2) if len(valores) >= 2 else None
+
+
+def _renda_listada_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
+    """Grava a soma da renda listada (resposta a uma pergunta de renda). E segura a renda total do sistema contra um
+    número solto que o extrator tirou de uma fala que não era sobre renda."""
+    if not _e_bpc(_familia(produto)):
+        return
+    fatos = saida.fatos_depois
+    pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
+    fala = "\n".join(str(t or "") for t in entrada.novas)
+    normal = normalizar_texto(fala)
+    responde_renda = bool(_PERGUNTA_DE_RENDA.search(pergunta) or _FALA_DE_RENDA_DO_LEAD.search(normal))
+    antes = entrada.fatos.get("renda_total_reais")
+    do_sistema = entrada.fatos.get(MARCA_RENDA_DO_SISTEMA)
+    do_extrator = [f for f in saida.fatos_novos if f.get("chave") == "renda_total_reais" and f.get("fonte") != "sistema"]
+    if do_extrator and not responde_renda and antes not in (None, "") and do_sistema not in (None, "") \
+            and str(antes) == str(do_sistema):
+        saida.fatos_novos[:] = [f for f in saida.fatos_novos if f not in do_extrator]
+        fatos["renda_total_reais"] = antes
+        saida.eventos.append(_evento("renda_solta_ignorada", "info", "lawchat",
+                                     "Um número solto, fora de uma resposta de renda, não trocou a renda que o sistema "
+                                     "somou.", valor=do_extrator[-1].get("valor"), mantida=antes))
+        return
+    if not responde_renda:
+        return
+    soma = renda_listada(fala)
+    if soma is None:
+        return
+    total = int(round(soma))
+    saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "renda_total_reais"]
+    saida.fatos_novos.append({"chave": "renda_total_reais", "valor": total, "trecho": fala.strip()[:300],
+                              "fonte": "sistema"})
+    fatos["renda_total_reais"] = total
+    _gravar_controle(saida, MARCA_RENDA_DO_SISTEMA, total)
+
+
 def _renda_total_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
     """A conta da renda do BPC nunca fica com o modelo (pedido do dono, 07/12: "nunca errar conta de renda"). O extrator
     anotava só renda_casa ("1200") e sem renda_total_reais a conta do sistema não saía; o modelo dividia sozinho e
@@ -4154,6 +4294,11 @@ _PARENTE = re.compile(r"\b(filh[oa]s?|mae|pai|irma[os]?|irmaos|av[oó]s?|net[oa]
                       r"ti[oa]s?|prim[oa]s?|entead[oa]s?|sogr[oa]|cunhad[oa]|genro|nora|padrasto|madrasta|bisav[oó])\b")
 
 
+_OUTRO_NAO_E_CASO = re.compile(
+    r"\b(?:cad ?unico|cadastro unico|bolsa familia|baixa renda|recebe(?!r)\w*|recebo|ja tem (?:o |a )?(?:bpc|loas|"
+    r"beneficio)|pensao alimenticia|aposentad[oa]s?|salario|trabalha(?!r)\w*|tratamento|caps|consultas?|terapias?)\b")
+
+
 def _parece_pessoa(texto_normalizado: str) -> bool:
     """O valor de outros_beneficiarios fala de uma pessoa (nome ou parente), e não só do benefício ou do caso."""
     if _PARENTE.search(texto_normalizado):
@@ -4210,6 +4355,11 @@ def _mais_de_um_beneficiario(entrada: Entrada, produto: Any, saida: Saida, etapa
     # Teste do dono (07/12): "Olá quero falar de bpc loas" virou outros_beneficiarios = "bpc loas" e a equipe foi avisada
     # de duas pessoas. Nome de benefício (ou só palavras soltas, sem nome nem parente) não é outra pessoa.
     if not _parece_pessoa(outros):
+        return None
+    # Conversas reais de 08/12 (6 avisos falsos): "Cadastro Único" (texto do anúncio), "filha, recebe pensão alimentícia,
+    # 800 reais", "o pai já recebe LOAS", "tratamento no CAPS". Quem JÁ recebe é renda da casa, não outro caso; programa
+    # social e tratamento não são pessoa.
+    if _OUTRO_NAO_E_CASO.search(outros):
         return None
     # Teste do dono (07/12): "Lucas e ele se chama Miguel" (o sobrinho) virou outros_beneficiarios = "Miguel, 16, TDAH"
     # sem beneficiario_nome, e a equipe foi avisada de duas pessoas. Sem o nome de quem recebe, a idade ou a condição
@@ -4937,6 +5087,26 @@ _MOTIVOS_DO_TEXTO = (
     ("beneficio", re.compile(r"\bja recebe\b|\brecebe (?:o |um |uma )?(?:bpc|loas|beneficio|aposentadoria|pensao)\b")),
     ("aposentado", re.compile(r"\b(?:e|esta) aposentad\w*")),
 )
+# Fluxo antigo (n8n, Auxílio-Acidente, 05/12): "Você já possui advogado atuando no Auxílio-Acidente?" → "Não" → "Verifiquei
+# aqui e vi que seu caso já está sendo acompanhado por outro advogado" e o lead foi desqualificado. Pedido do dono (09/12):
+# trava firme em todos os produtos. Com tem_advogado_no_caso = "nao", a frase de que já tem advogado nunca sai e a
+# desqualificação por isso não acontece.
+_DIZ_QUE_TEM_ADVOGADO = re.compile(
+    r"(?<!nao )\b(?:tem|possui|ja tem|esta com) (?:um |outro |o )?a[dv]?[ei]?vogad\w*|\boutro a[dv]?[ei]?vogad\w*|"
+    r"\bacompanhad\w* por (?:um |outro )?adv|\brepresentacao ativa\b|\bseu a[dv]?[ei]?vogad\w* (?:atual|ja)\b")
+ORIENTACAO_ADVOGADO_NEGADO = ("O lead respondeu que NÃO tem advogado neste caso. Não diga que ele já tem advogado, não fale "
+                              "de conflito nem de representação, e não desqualifique por isso: siga a qualificação com a "
+                              "próxima pergunta do roteiro. Deixe transferir_para vazio.")
+
+
+def _advogado_negado(saida: Saida, destino: str, etapa: str, textos: list[str]) -> bool:
+    if str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "nao":
+        return False
+    if destino != "desqualificado" and etapa != "desqualificado":
+        return False
+    return any(_DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(t)) for t in textos)
+
+
 ORIENTACAO_RENDA_DENTRO = ("Pela conta do sistema, a renda por pessoa da casa é R$ {valor} ({renda} / {pessoas} pessoas): "
                            "está dentro do limite do BPC. Não desqualifique por renda: siga o roteiro (advogado e, sem "
                            "advogado, a passagem para o Closer). Deixe transferir_para vazio.")
@@ -5660,6 +5830,33 @@ _CEP_NO_TEXTO = re.compile(r"(?<!\d)(\d{2})\.?(\d{3})-?(\d{3})(?!\d)")       # o
 # Rótulo de outro dado antes do número ("meu rg é 12345678", "data de nascimento 15031980"): não é o CEP.
 _ROTULO_DE_OUTRO_DADO = re.compile(r"\b(?:rg|identidade|cpf|nis|pis|cnh|nasc\w*|data|telefone|tel|celular|cel|whats\w*|zap|"
                                    r"numero|n|casa|apto|apartamento)\b")
+
+
+def _cep_que_e_cpf(entrada: Entrada, saida: Saida) -> None:
+    """Conversa real (08/12): à pergunta do CPF o lead mandou "067" e "123.456 78" (o CPF em duas partes); o extrator
+    gravou o CPF e também um CEP com parte dos mesmos dígitos, a busca falhou e a IA respondeu "O CEP que você passou
+    não foi encontrado" sem nunca ter pedido o CEP. CEP cujos dígitos estão dentro do CPF, sem a IA ter pedido o CEP
+    nem o lead ter escrito "cep", sai."""
+    from app.cerebro.extrator import normalizar
+
+    novos = [f for f in saida.fatos_novos if f.get("chave") == "cep" and f.get("fonte") != "sistema"]
+    if not novos:
+        return
+    if re.search(r"\bcep\b", normalizar(" ".join(_ultima_resposta_da_ia(entrada.historico)) + " " +
+                                       " ".join(str(t or "") for t in entrada.novas))):
+        return
+    cpfs = [_so_digitos(saida.fatos_depois.get(k)) for k in ("cpf", "cpf_menor")]
+    cpfs += [re.sub(r"\D", "", " ".join(str(t or "") for t in entrada.novas))]
+    cep = _so_digitos(novos[-1].get("valor"))
+    if not cep or not any(c and len(c) >= 11 and cep in c for c in cpfs):
+        return
+    saida.fatos_novos[:] = [f for f in saida.fatos_novos if f not in novos]
+    if entrada.fatos.get("cep") not in (None, ""):
+        saida.fatos_depois["cep"] = entrada.fatos["cep"]
+    else:
+        saida.fatos_depois.pop("cep", None)
+    saida.eventos.append(_evento("cep_que_era_cpf", "info", "lawchat",
+                                 "Os dígitos do CPF não viraram CEP (a IA não tinha pedido o CEP)."))
 
 
 def _cep_pelo_texto(entrada: Entrada, saida: Saida) -> None:
@@ -7222,7 +7419,7 @@ def _resposta_do_pedido_de_correcao(entrada: Entrada, extracao: Any, pergunta: s
 # como antes: não têm conserto por recorte, e o balão repetido já sai em _sem_baloes_ja_enviados.
 TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "pergunta_de_dado_informado",
                       "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise",
-                      "frase_proibida_bpc", "renda_falada_ao_lead")
+                      "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado")
 TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
@@ -7272,6 +7469,8 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
     if "frase_proibida_bpc" in codigos and _FRASE_PROIBIDA_BPC.search(normalizar_texto(frase)):
         return True
     if "renda_falada_ao_lead" in codigos and _FALA_DE_LIMITE.search(normalizar_texto(frase)):
+        return True
+    if "advogado_negado" in codigos and _DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(frase)):
         return True
     return "promessa_de_analise" in codigos and bool(_PROMETE_ANALISE.search(normalizar_texto(frase)))
 

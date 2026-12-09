@@ -13,10 +13,10 @@
 -- Se mudar o nome do bucket (AGENTESIA_MIDIA_BUCKET), troque 'agentesia-midia' em todo o arquivo.
 
 -- 1) O bucket: público para leitura, 16 MB por arquivo (limite do WhatsApp para áudio e vídeo; imagem até 5 MB é
---    conferida pelo servidor), só os formatos que a biblioteca aceita.
+--    conferida pelo servidor), só os formatos que a biblioteca aceita, mais o PDF do contrato assinado (09/12).
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('agentesia-midia', 'agentesia-midia', true, 16777216,
-        array['audio/ogg', 'audio/mpeg', 'audio/mp4', 'video/mp4', 'image/jpeg', 'image/png'])
+        array['audio/ogg', 'audio/mpeg', 'audio/mp4', 'video/mp4', 'image/jpeg', 'image/png', 'application/pdf'])
 on conflict (id) do update
   set public = excluded.public,
       file_size_limit = excluded.file_size_limit,

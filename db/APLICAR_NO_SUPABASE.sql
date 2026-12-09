@@ -1581,7 +1581,7 @@ commit;
 --    conferida pelo servidor), só os formatos que a biblioteca aceita.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('agentesia-midia', 'agentesia-midia', true, 16777216,
-        array['audio/ogg', 'audio/mpeg', 'audio/mp4', 'video/mp4', 'image/jpeg', 'image/png'])
+        array['audio/ogg', 'audio/mpeg', 'audio/mp4', 'video/mp4', 'image/jpeg', 'image/png', 'application/pdf'])
 on conflict (id) do update
   set public = excluded.public,
       file_size_limit = excluded.file_size_limit,

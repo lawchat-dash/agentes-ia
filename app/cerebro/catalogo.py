@@ -340,7 +340,10 @@ _NAO_E_NOME = {"ola", "oi", "bom", "boa", "dia", "tarde", "noite", "eu", "minha"
                "montador", "operario", "metalurgico", "professor", "professora", "enfermeiro", "enfermeira", "tecnico",
                "tecnica", "cuidadora", "cuidador", "baba", "domestica", "empregada", "repositor", "estoquista", "caixa",
                "atendente", "recepcionista", "gari", "lixeiro", "borracheiro", "funileiro", "torneiro", "armador",
-               "carregador", "chapa", "safrista", "boiadeiro", "vaqueiro", "pedreira", "mestre", "obras", "construcao"}
+               "carregador", "chapa", "safrista", "boiadeiro", "vaqueiro", "pedreira", "mestre", "obras", "construcao",
+               # Conversas reais de 08/12: "eu sou primo jogando bola" virou nome = "primo"; "Oii pra meu filho" = "Oii"
+               "primo", "prima", "tio", "tia", "avo", "sobrinho", "sobrinha", "irmao", "irma", "pai",
+               "cunhado", "cunhada", "sogro", "sogra", "genro", "nora", "oie", "opa", "eae", "salve", "blz", "beleza"}
 
 
 _RELATO = {"bati", "cai", "sofri", "fui", "tive", "quebrei", "fiquei", "machuquei", "estava", "indo", "na", "no", "em",
@@ -358,6 +361,9 @@ def nome_valido(valor: Any) -> str | None:
         return None
     sem_acento = ["".join(c for c in unicodedata.normalize("NFKD", p.lower()) if not unicodedata.combining(c))
                   for p in palavras]
+    # Letra esticada ("Oii", "Oiiee", "Boaaa"): confere a palavra sem a repetição.
+    if any(re.sub(r"(.)\1+", r"\1", p) in _NAO_E_NOME for p in sem_acento[:1]):
+        return None
     # Teste real (07/12, Elson): "Tu" (resposta 3 h depois a "Qual seu nome?") e "Heitor e Aquiles" (o nome de quem
     # fala e o do sobrinho numa resposta só) viraram o nome do lead. Palavra de 1 ou 2 letras não é nome, e dois nomes
     # ligados por "e" são duas pessoas: fica vazio e a IA pergunta de novo, só o nome de quem fala.
@@ -2007,6 +2013,48 @@ def midias_permitidas(*textos: str | None, config: dict[str, Any] | None = None)
 def midias_fora_do_roteiro(mensagens: list[dict[str, Any]], permitidas: set[str]) -> list[str]:
     """URLs de mídia da resposta que não estão no roteiro (inventadas, trocadas ou de outro escritório)."""
     return [m["url"] for m in mensagens if m["tipo"] == "midia" and normalizar_url(m.get("url") or "") not in permitidas]
+
+
+def _nome_da_midia(url: str) -> str:
+    """O nome legível do arquivo, sem pasta, extensão, prefixo hexadecimal nem números ("…/a7f3…-08-tenho-medo-de-golpe
+    .ogg" → "tenho medo de golpe")."""
+    import unicodedata
+
+    arquivo = normalizar_url(url).rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    arquivo = "".join(c for c in unicodedata.normalize("NFKD", arquivo.lower()) if not unicodedata.combining(c))
+    partes = [p for p in re.split(r"[^a-z0-9]+", arquivo) if p and not re.fullmatch(r"[0-9a-f]{6,}|\d+", p)]
+    return " ".join(partes)
+
+
+def midia_mais_parecida(url: str, permitidas: set[str]) -> str | None:
+    """Conversas reais (08/12): a IA escreveu ".../audio/objeção-medodegolpe.mp3" e um link com o nome do áudio do laudo
+    mas o caminho emendado; o motor barrava e o lead ficava sem o áudio. A mídia do roteiro (do mesmo tipo, áudio ou
+    não) cujo nome bate com o nome inventado vale no lugar; empate ou nenhum nome em comum: None (o link sai)."""
+    inventado = _nome_da_midia(url)
+    junto = inventado.replace(" ", "")
+    if len(junto) < 4:
+        return None
+    pontos: list[tuple[float, str]] = []
+    for permitida in permitidas:
+        if e_audio(permitida) != e_audio(url):
+            continue
+        nome = _nome_da_midia(permitida)
+        compacto = nome.replace(" ", "")
+        if compacto and compacto in junto:
+            pontos.append((100.0 + len(compacto), permitida))     # o nome do roteiro inteiro está no inventado
+            continue
+        if compacto and junto in compacto:
+            pontos.append((50.0, permitida))                       # pedaço do nome: vale só se for o único
+            continue
+        comuns = [p for p in nome.split() if len(p) >= 4 and p in junto]
+        if comuns:
+            pontos.append((float(sum(len(p) for p in comuns)), permitida))
+    if not pontos:
+        return None
+    pontos.sort(reverse=True)
+    if len(pontos) > 1 and pontos[0][0] == pontos[1][0]:
+        return None
+    return pontos[0][1]
 
 
 # Áudios por resposta: o roteiro pode pedir dois juntos (endereço + "como funciona"); três de uma vez é demais.
