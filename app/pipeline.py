@@ -129,6 +129,7 @@ class Atendimento:
         self._avisos_de_consumo: set[str] = set()          # faixas já avisadas neste processo
         self._descartes: dict[str, int] = {}               # turnos descartados seguidos por mensagem nova, por lead
         self._falhas_ia: dict[str, int] = {}               # falhas passageiras da IA seguidas, por lead
+        self._passageiros: dict[str, int] = {}             # turnos quebrados por erro passageiro do banco, por lead
         self._prazos_gravados: dict[str, datetime] = {}    # último responder_apos que este processo gravou, por lead
         self._fundo: set[asyncio.Task[None]] = set()       # notas e extras em segundo plano (não atrasam o lead)
         self._reservados: set[str] = set()                 # leads com reserva deste processo (soltas ao desligar)
@@ -537,6 +538,12 @@ class Atendimento:
                                    "conseguir ler. Confira a conversa.")
             except Exception:
                 log.exception("falha ao registrar a leitura de mídia que falhou (%s)", id_mensagem)
+
+    # Erros do banco que passam sozinhos (só-leitura do pooler, conexão caída): o turno é refeito, o lead não fica sem resposta.
+    ERROS_PASSAGEIROS_DO_BANCO = ("ReadOnlySQLTransactionError", "ConnectionDoesNotExistError", "CannotConnectNowError",
+                                  "TooManyConnectionsError", "ConnectionResetError", "InterfaceError")
+    TENTATIVAS_BANCO = 5
+    ESPERA_BANCO_S = 60.0
 
     # Erros da leitura de mídia que são do provedor (download, link, OpenAI da visão/transcrição), não do lead.
     ERROS_DE_MIDIA_DO_PROVEDOR = ("link_expirado", "download", "visao", "transcricao", "provedor_fora_do_ar",
@@ -1216,6 +1223,18 @@ class Atendimento:
                              erro: Exception) -> None:
         log.error("erro inesperado no turno %s do lead %s", id_turno, lead.id, exc_info=erro)
         nome = type(erro).__name__
+        if nome in self.ERROS_PASSAGEIROS_DO_BANCO and self._passageiros.get(lead.id, 0) < self.TENTATIVAS_BANCO:
+            # 09/12 (17:28-17:49): o banco ficou só-leitura uns 20 min e 5 leads ficaram sem resposta. Erro passageiro
+            # do banco não descarta as mensagens: elas seguem esperando resposta e a IA tenta de novo em 1 minuto.
+            self._passageiros[lead.id] = self._passageiros.get(lead.id, 0) + 1
+            try:
+                await self.repo.fechar_turno(id_turno, situacao="erro", motivo=f"banco_passageiro:{nome}",
+                                             etapa_depois=None, contexto=None, resposta=None)
+            except Exception:
+                log.exception("banco ainda sem escrita ao fechar o turno %s", id_turno)
+            self._agendar(lead.id, self.ESPERA_BANCO_S)
+            return
+        self._passageiros.pop(lead.id, None)
         try:
             if chamadas := list(getattr(erro, "chamadas", None) or []):
                 await self.repo.gravar_chamadas(id_escritorio=escritorio.id, id_turno=id_turno, chamadas=chamadas)

@@ -74,3 +74,25 @@ async def test_lead_responde_a_equipe_e_a_ia_fica_calada_mesmo_com_a_pausa_venci
     assert len(helena.enviadas) == enviadas                                  # a equipe segue: a IA não fala por cima
     turno_final = [t for t in repo.turnos.values()][-1]
     assert turno_final["situacao"] == "silencio" and turno_final["motivo"] == "equipe_atendendo"
+
+
+async def test_banco_so_leitura_nao_deixa_o_lead_sem_resposta():
+    from tests.test_pipeline import SIMPLES, montar
+
+    atendimento, repo, helena = montar(SIMPLES)
+
+    class ReadOnlySQLTransactionError(Exception):
+        pass
+
+    agendados = []
+    atendimento._agendar = lambda id_lead, espera: agendados.append((id_lead, espera))
+    marcadas = []
+
+    async def marcar(ids, id_turno):
+        marcadas.append(ids)
+    repo.marcar_no_turno = marcar
+    from types import SimpleNamespace
+    lead = SimpleNamespace(id="lead-1")
+    esc = SimpleNamespace(id="esc-1")
+    await atendimento._turno_quebrou(esc, lead, "turno-1", ["m1"], ReadOnlySQLTransactionError("read-only"))
+    assert agendados == [("lead-1", atendimento.ESPERA_BANCO_S)] and marcadas == []   # a mensagem segue esperando
