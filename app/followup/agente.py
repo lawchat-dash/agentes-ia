@@ -313,7 +313,8 @@ def limpar_mensagens(brutas: Any) -> list[str]:
         textos = [*textos[:MAX_MENSAGENS - 1], "\n\n".join(textos[MAX_MENSAGENS - 1:])]
     if any(_PROIBIDO.search(t) for t in textos):
         return []
-    return textos
+    from app.cerebro.sem_robo import limpar_lista
+    return limpar_lista(textos)                       # 09/12: sem "Só pra confirmar" nem "Posso ajudar em algo mais?"
 
 
 # "Você comentou que ..." e o que vem logo depois (AA P01 / Autismo P26: a retomada citava o que o lead nunca disse).

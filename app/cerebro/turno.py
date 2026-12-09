@@ -1535,6 +1535,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_oi_no_meio(entrada, mensagens, saida.fatos_depois)
     mensagens = _nome_sem_letra_repetida(mensagens, saida.fatos_depois)
     mensagens = _sem_balao_dobrado(mensagens)
+    from app.cerebro.sem_robo import sem_fala_de_robo
+    mensagens = sem_fala_de_robo(mensagens)          # 09/12: "Só pra confirmar", "Fico à disposição", Markdown
     if etapa in ("sdr", "closer", "periododegraca", "contratos", "assinatura"):
         mensagens = _sem_entendi_que_repete(mensagens, saida.fatos_depois, _ultima_resposta_da_ia(entrada.historico))
         mensagens = _sem_entendi_na_abertura(mensagens)
