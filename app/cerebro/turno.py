@@ -4736,6 +4736,34 @@ def _prazo_vencido_sem_o_sistema(produto: Any, textos: list[str], fatos_sistema:
     return any(_PRAZO_VENCIDO.search(normalizar_texto(t)) for t in textos)
 
 
+# Lead real (09/12, BPC Autismo, contrato): "O CPF dele é 001...", "esse 020... é meu", "Meu CPF é 020..." e "O CPF do
+# Anthony é 001..." — o motor seguia a última pergunta da IA ("o CPF ... é seu, correto?") e trocava os CPFs da mãe e da
+# criança de lugar, quatro vezes; a IA pedia o mesmo CPF sem parar. Quando o lead diz de quem é, vale o que ele disse.
+_CPF_DA_CRIANCA_NA_FALA = re.compile(r"\b(?:dele|dela|da crianca|do menino|da menina|do (?:meu |seu )?filho|da (?:minha |sua )?filha|"
+                                     r"do bebe|do beneficiario|da beneficiaria)\b")
+_CPF_DE_QUEM_FALA = re.compile(r"\b(?:meu cpf|o meu|e meu|e o meu|eh meu|sou eu|cpf meu|esse e meu|esse eh meu)\b|\bmeu$|"
+                               r"\d\s*(?:\d|e|eh)?\s*meu\b")
+
+
+def _dono_do_cpf_na_fala(entrada: Entrada, valor: Any, fatos: dict[str, Any]) -> str:
+    """'crianca', 'assina' ou '' (a fala não diz) para o CPF `valor`, pela mensagem do lead que tem o número."""
+    digitos = re.sub(r"\D", "", str(valor or ""))
+    if len(digitos) != 11:
+        return ""
+    for texto in entrada.novas or []:
+        bruto = str(texto or "")
+        if digitos not in re.sub(r"\D", "", bruto):
+            continue
+        normal = normalizar_texto(bruto)
+        primeiro = normalizar_texto((str(fatos.get("nome_menor") or "").split() or [""])[0])
+        if _CPF_DA_CRIANCA_NA_FALA.search(normal) or (len(primeiro) >= 3 and re.search(rf"\b(?:do|da) {re.escape(primeiro)}\b",
+                                                                                          normal)):
+            return "crianca"
+        if _CPF_DE_QUEM_FALA.search(normal):
+            return "assina"
+    return ""
+
+
 def _cpf_da_fala(entrada: Entrada, saida: Saida) -> None:
     """CPF válido (11 dígitos, dígitos verificadores certos) escrito pelo lead vira o fato cpf, mesmo que o extrator não
     grave (lote 2 do teste real, 28/11: "Já te passei, 162.951.857.38" e a IA pediu o CPF 3 vezes). Só um CPF na fala
@@ -4756,6 +4784,16 @@ def _cpf_da_fala(entrada: Entrada, saida: Saida) -> None:
     pedido = " ".join(_ultimo_bloco_sem_o_lead(entrada.historico))
     cpf_atual = re.sub(r"\D", "", str(saida.fatos_depois.get("cpf") or ""))
     cpf_menor = re.sub(r"\D", "", str(saida.fatos_depois.get("cpf_menor") or ""))
+    dono = _dono_do_cpf_na_fala(entrada, c, saida.fatos_depois)
+    if dono:
+        chave = "cpf_menor" if dono == "crianca" else "cpf"
+        outro = cpf_atual if chave == "cpf_menor" else cpf_menor
+        if c == outro:
+            return                      # o mesmo CPF da outra pessoa: a conferência avisa (nunca grava igual)
+        if re.sub(r"\D", "", str(saida.fatos_depois.get(chave) or "")) != c:
+            saida.fatos_novos.append({"chave": chave, "valor": valor, "trecho": valor, "fonte": "extrator"})
+            saida.fatos_depois[chave] = valor
+        return
     if c in (cpf_atual, cpf_menor):
         return                          # já gravado (de quem for)
     if _SOBRE_A_CRIANCA.search(pedido) or _cita_o_nome_da_crianca(pedido, saida.fatos_depois):
@@ -7619,6 +7657,25 @@ def _dados_da_crianca_pela_pergunta(entrada: Entrada, produto: Any, extracao: An
     pede_nome = bool(re.search(r"\bnome\b", trecho_da_pergunta, re.I)) and not de_parente
     for fato in extracao.fatos:
         destino = None
+        if fato.chave in ("cpf", "cpf_menor"):
+            # O lead disse de quem é o CPF ("meu CPF é...", "o CPF do Anthony é..."): vale a fala, não a pergunta.
+            dono = _dono_do_cpf_na_fala(entrada, fato.valor, fatos_agora)
+            certo = "cpf_menor" if dono == "crianca" else "cpf" if dono == "assina" else None
+            if not certo:
+                # Sem dono dito: o CPF da criança já gravado não é trocado por outro número (09/12: o CPF da mãe, mandado
+                # junto com o nome dela, apagou o do filho). O número novo é de quem assina.
+                menor_antes = re.sub(r"\D", "", str(entrada.fatos.get("cpf_menor") or ""))
+                novo = re.sub(r"\D", "", str(fato.valor or ""))
+                vai_para_menor = fato.chave == "cpf_menor" or (sobre_crianca and fato.chave == "cpf")
+                if vai_para_menor and menor_antes and novo and novo != menor_antes:
+                    certo = "cpf"
+            if certo:
+                if certo != fato.chave:
+                    saida.eventos.append(_evento("dado_do_contrato_realocado", "info", "lawchat",
+                                                 f"{fato.chave} → {certo} pelo que o lead disse (de quem é o CPF).",
+                                                 pergunta=trecho_da_pergunta[-160:]))
+                    fato.chave = certo
+                continue
         e_nome = fato.chave in ("nome_completo", "nome_menor")
         if e_nome and not pede_nome and not pedido_de_correcao:
             # O pedido não é de nome ("o estado civil dela"): o nome que o extrator repetiu não troca de dono.
