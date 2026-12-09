@@ -535,6 +535,38 @@ class RepositorioGestao:
                ) x where n = 1
                order by criado_em desc limit $3""", id_escritorio, abertos, limite))
 
+    async def evento_detalhe(self, id_evento: str, id_escritorio: str | None) -> dict[str, Any] | None:
+        """Um erro aberto na tela (pedido do dono, 09/12: "abrir o erro e detalhar melhor"): o evento com o detalhe, as
+        outras vezes que ele aconteceu no mesmo lead e as mensagens da conversa em volta (as 8 antes e as 4 depois)."""
+        evento = _linha(await self.pool.fetchrow(
+            """select v.id, v.id_escritorio, e.nome as escritorio, v.id_lead, v.id_turno, v.tipo, v.gravidade,
+                      v.responsavel, v.descricao, v.detalhe, v.criado_em, v.resolvido_em,
+                      c.nome as lead_nome, a.nome as agente, et.codigo as etapa, l.estado as lead_estado
+               from agentesia_eventos v left join agentesia_escritorios e on e.id = v.id_escritorio
+               left join agentesia_leads l on l.id = v.id_lead
+               left join agentesia_contatos c on c.id = l.id_contato
+               left join agentesia_agentes a on a.id = l.id_agente
+               left join agentesia_agente_etapas et on et.id = l.id_etapa
+               where v.id = $1::uuid and ($2::uuid is null or v.id_escritorio = $2::uuid)""", id_evento, id_escritorio))
+        if not evento:
+            return None
+        evento["ocorrencias"] = []
+        evento["mensagens"] = []
+        if evento.get("id_lead"):
+            evento["ocorrencias"] = _linhas(await self.pool.fetch(
+                """select id, descricao, detalhe, criado_em, resolvido_em from agentesia_eventos
+                   where id_lead = $1::uuid and tipo = $2 and id <> $3::uuid order by criado_em desc limit 20""",
+                evento["id_lead"], evento["tipo"], id_evento))
+            evento["mensagens"] = _linhas(await self.pool.fetch(
+                """select * from (
+                     (select autor, tipo, texto, texto_extraido, situacao_envio, registrada_em from agentesia_mensagens
+                       where id_lead = $1::uuid and registrada_em <= $2 order by registrada_em desc limit 8)
+                     union all
+                     (select autor, tipo, texto, texto_extraido, situacao_envio, registrada_em from agentesia_mensagens
+                       where id_lead = $1::uuid and registrada_em > $2 order by registrada_em limit 4)
+                   ) m order by registrada_em""", evento["id_lead"], evento["criado_em"]))
+        return evento
+
     async def resolver_evento(self, id_evento: str, id_escritorio: str | None, id_usuario: str) -> bool:
         """Resolve o erro e as repetições abertas dele (mesmo escritório, lead e tipo)."""
         resultado = await self.pool.execute(

@@ -143,8 +143,7 @@ class Veredito:
     def nota(self) -> str:
         """Nota interna para a equipe (nada vai para o lead)."""
         return (f"🚫 IA desativada automaticamente: comportamento suspeito do lead ({self.razao} nas últimas "
-                f"{self.janela} mensagens). Revise e religue se for um lead real (tire a etiqueta \"🤖 IA Desativada\" "
-                "do contato ou use o painel).")
+                f"{self.janela} mensagens). Revise se for um lead real.")
 
     def descricao(self) -> str:
         return (f"IA desativada automaticamente: {self.razao} nas últimas {self.janela} mensagens do lead. "

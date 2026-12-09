@@ -169,10 +169,11 @@ async def mudar_ia(pool: asyncpg.Pool, id_escritorio: str, *, ligar: bool, orige
             elif minutos:
                 texto = (f"🤖 IA desativada nesta conversa até {_quando(lead['ate'])} ({minutos} min, {codigo}), {de_quem}. "
                          "Depois disso ela volta sozinha, sem mandar mensagem; se o lead escrever no meio tempo, "
-                         "ela responde quando voltar. Para religar antes, tire a etiqueta \"" + ETIQUETA + "\".")
+                         "ela responde quando voltar.")
             else:
-                texto = (f"🤖 IA desativada nesta conversa ({codigo}), {de_quem}, até alguém religar. "
-                         f"Para religar, tire a etiqueta \"{ETIQUETA}\" do contato ou use o painel.")
+                # Pedido do dono (09/12): as notas não ensinam mais a religar tirando a etiqueta (por ora não há opção de
+                # reativar por ali); os leads antigos ficam como estão.
+                texto = f"🤖 IA desativada nesta conversa ({codigo}), {de_quem}."
             await _enfileirar(conexao, id_escritorio, lead["id"], "nota", f"{lead['id']}:ia:{codigo}:nota", {"texto": texto})
             if origem != "etiqueta":                    # quem veio pela etiqueta já mexeu nela
                 await _enfileirar(conexao, id_escritorio, lead["id"], "etiquetar", f"{lead['id']}:ia:{codigo}:etiqueta",

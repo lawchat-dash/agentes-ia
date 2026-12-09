@@ -71,7 +71,7 @@ async def test_ia_desativada_na_conversa_sem_prazo_nota_uma_vez():
     assert len(helena.enviadas) == 1
     desativada = [n for n in _notas(repo) if n.startswith("⏸️")]
     assert desativada == [atendimento.NOTAS_DE_PROBLEMA["ia_desativada"]]
-    assert "IA Desativada" in desativada[0] and "Helena" not in desativada[0]
+    assert "desativada" in desativada[0] and "Helena" not in desativada[0] and "tire a etiqueta" not in desativada[0]
 
 
 async def test_ia_desativada_ha_pouco_nao_repete_a_nota_da_desativacao():

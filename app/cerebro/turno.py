@@ -494,7 +494,15 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
     _nome_so_do_audio(entrada, saida)
+    if catalogo:
+        _fatos_pelos_descartados(entrada, produto, extracao.rejeitados, saida)
+    vistos: set[tuple[str, str, str]] = set()
     for rejeitado in extracao.rejeitados:
+        # 07/12: o mesmo descarte saiu 15 vezes no mesmo turno: uma vez basta.
+        chave = (str(rejeitado.get("chave")), str(rejeitado.get("motivo")), str(rejeitado.get("valor")))
+        if chave in vistos:
+            continue
+        vistos.add(chave)
         saida.eventos.append(_evento(
             "fato_sem_prova", "aviso", "lawchat",
             f"Fato descartado ({rejeitado['motivo']}): {rejeitado.get('chave')}", fato=rejeitado,
@@ -2073,6 +2081,36 @@ def _perguntas_juntas(textos: list[str], sistema: str, contrato: bool) -> int:
     return total
 
 
+_MORA_SOZINHO = re.compile(r"\b(?:nao moro com ninguem|moro sozinh[oa]|so eu (?:mesm[oa] )?(?:moro|aqui)|so mora eu|"
+                           r"mora so eu|vivo sozinh[oa]|sozinh[oa])\b")
+_NASCI_EM = re.compile(r"\bnasci (?:em|no ano de) (\d{4})\b|\bsou de (\d{4})\b")
+
+
+def _fatos_pelos_descartados(entrada: Entrada, produto: Any, rejeitados: list[dict[str, Any]], saida: Saida) -> None:
+    """Descartes que dizem o dado de outro jeito (lista de erros de 09/12):
+      - "eu não moro com ninguém" virou pessoas_na_casa = 0 (descartado): é 1 pessoa;
+      - "eu nasci em 1994" virou beneficiario_idade = 1994 (descartado): é a idade pelo ano (fora da beira de 18 e 65,
+        onde o mês do aniversário muda a regra: lá a IA pergunta)."""
+    if not _e_bpc(_familia(produto)):
+        return
+    fatos = saida.fatos_depois
+    for r in rejeitados:
+        chave, trecho = r.get("chave"), normalizar_texto(str(r.get("trecho") or ""))
+        if chave == "pessoas_na_casa" and fatos.get("pessoas_na_casa") in (None, "") and _MORA_SOZINHO.search(trecho):
+            saida.fatos_novos.append({"chave": "pessoas_na_casa", "valor": 1, "trecho": str(r.get("trecho") or "")[:200],
+                                      "fonte": "sistema"})
+            fatos["pessoas_na_casa"] = 1
+        elif chave == "beneficiario_idade" and fatos.get("beneficiario_idade") in (None, "") \
+                and (achado := _NASCI_EM.search(trecho)):
+            ano = int(achado.group(1) or achado.group(2))
+            hoje = (entrada.agora or datetime.now()).year
+            idade = hoje - ano
+            if 0 <= idade <= 110 and idade not in (17, 18, 64, 65):
+                saida.fatos_novos.append({"chave": "beneficiario_idade", "valor": idade,
+                                          "trecho": str(r.get("trecho") or "")[:200], "fonte": "sistema"})
+                fatos["beneficiario_idade"] = idade
+
+
 def _falta_antes_do_closer_bpc(produto: Any, fatos: dict[str, Any]) -> list[str]:
     """No BPC (Geral, Idoso, Autismo), o que precisa estar respondido antes do Closer: se quem vai receber já recebe
     benefício do INSS (desqualifica) e a renda da casa (a conta do sistema). Renda dita sem valor ("não sei", "a
@@ -2086,6 +2124,10 @@ def _falta_antes_do_closer_bpc(produto: Any, fatos: dict[str, Any]) -> list[str]
     if fatos.get("renda_total_reais") in (None, "") and fatos.get("renda_casa") in (None, "") \
             and str(fatos.get("renda_a_conferir") or "") != "sim":
         faltam.append("quem trabalha ou recebe algum dinheiro na casa e mais ou menos quanto")
+    # Conversa real (08/12): "Sim tenho" (era do laudo) foi descartado como advogado, com razão, e a IA passou para o
+    # Closer sem nunca perguntar do advogado. O roteiro dos 3 BPC pergunta antes da passagem.
+    if fatos.get("tem_advogado_no_caso") in (None, ""):
+        faltam.append("se já tem advogado cuidando deste caso")
     return faltam
 
 

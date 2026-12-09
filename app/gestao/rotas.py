@@ -2759,6 +2759,20 @@ async def eventos(pedido: Request, abertos: bool = True, todos_escritorios: bool
     return await _repo(pedido).eventos(escopo, abertos=abertos)
 
 
+@api.get("/eventos/{id_evento}")
+async def evento_detalhe(id_evento: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """O erro aberto na tela: detalhe, outras vezes no mesmo lead e a conversa em volta. Só a equipe LawChat."""
+    if not ctx.lawchat:
+        raise HTTPException(403, "Só a equipe LawChat vê os erros.")
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", id_evento):
+        raise HTTPException(404, "Erro não encontrado.")
+    escopo = None if ctx.admin else ctx.escritorio()
+    evento = await _repo(pedido).evento_detalhe(id_evento, escopo)
+    if not evento:
+        raise HTTPException(404, "Erro não encontrado.")
+    return evento
+
+
 @api.post("/eventos/{id_evento}/resolver")
 async def resolver_evento(id_evento: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     if not ctx.lawchat:

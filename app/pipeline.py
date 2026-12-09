@@ -1949,8 +1949,7 @@ class Atendimento:
                                       "para ela voltar a atender.",
         "ia_desativada_ate": "⏸️ O lead escreveu, mas a IA está desativada nesta conversa até {detalhe}. A mensagem "
                              "ficou guardada: ela responde quando voltar.",
-        "ia_desativada": "⏸️ O lead escreveu, mas a IA está desativada nesta conversa. Responda manualmente ou religue "
-                         "a IA (tire a etiqueta \"🤖 IA Desativada\" do contato ou use o painel).",
+        "ia_desativada": "⏸️ O lead escreveu, mas a IA está desativada nesta conversa. Responda manualmente.",
         "rajada": "🚦 A IA saiu desta conversa por 1 hora: chegaram mensagens demais em pouco tempo (parece robô ou "
                   "spam). Se for um cliente de verdade, responda manualmente.",
         "pediu_para_parar": "🛑 O lead pediu para não receber mais mensagens. A IA encerrou o atendimento desta conversa.",
@@ -1994,7 +1993,8 @@ class Atendimento:
     # Notas de quando a IA sai da conversa: dizem que ela foi desativada e como religar (teste do dono, 30/11).
     NOTAS_QUE_PAUSAM = frozenset({"pediu_humano", "trava_persistente", "analise_manual", "sinal", "formato_invalido",
                                   "trocas_demais", "fora_do_tema_repetido", "pedido_repetido"})
-    RELIGAR_PELA_ETIQUETA = " 🤖 IA desativada nesta conversa (etiqueta \"🤖 IA Desativada\"): para religar, tire a etiqueta."
+    # Pedido do dono (09/12): sem "para religar, tire a etiqueta" (por ora não há opção de reativar por ali).
+    RELIGAR_PELA_ETIQUETA = " 🤖 IA desativada nesta conversa (etiqueta \"🤖 IA Desativada\")."
 
     # A IA não atende este lead: (gravidade, responsável, descrição do evento). O motivo vira o tipo do evento.
     SEM_ATENDIMENTO = {

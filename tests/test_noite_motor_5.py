@@ -752,8 +752,8 @@ def test_bpc_nao_passa_ao_closer_sem_beneficio_e_renda():
         faltam = turno._falta_antes_do_closer_bpc(P(), {"beneficiario_idade": 42, "pessoas_na_casa": 1,
                                                         "tem_advogado_no_caso": "nao"})
         assert len(faltam) == 2, slug
-        assert not turno._falta_antes_do_closer_bpc(P(), {"recebe_beneficio": "nenhum", "renda_total_reais": 0})
-        assert not turno._falta_antes_do_closer_bpc(P(), {"recebe_beneficio": "nenhum", "renda_casa": "não sei"})
+        assert not turno._falta_antes_do_closer_bpc(P(), {"recebe_beneficio": "nenhum", "renda_total_reais": 0, "tem_advogado_no_caso": "nao"})
+        assert not turno._falta_antes_do_closer_bpc(P(), {"recebe_beneficio": "nenhum", "renda_casa": "não sei", "tem_advogado_no_caso": "nao"})
 
 
 def test_quatro_pedidos_numa_frase_contam_como_quatro_perguntas():
