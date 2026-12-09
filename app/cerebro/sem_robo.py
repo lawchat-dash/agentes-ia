@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+TIRAR_ENFEITE_DE_CONFIRMACAO = False
 _ENFEITE_DE_CONFIRMACAO = re.compile(
     r"(?:(?<=^)|(?<=[.!?]\s)|(?<=\n))\s*(?:(?:Oi|Ol[áa]|Agora|Perfeito|Certo|Tudo bem)(?:,?\s+[A-ZÀ-Ý][a-zà-ÿ]+)?[!,.]?\s+)?"
     r"(?:[Aa]gora,?\s+)?[Ss][óo] (?:pra|para) (?:eu )?(?:n[ãa]o errar|confirmar)(?: rapidinho| certinho)?\s*[:,]?\s*")
@@ -26,13 +27,15 @@ def limpar_texto(texto: str) -> str:
     def _sem_enfeite(achado: re.Match[str]) -> str:
         return ""
 
-    partes = []
-    for linha in novo.split("\n"):
-        limpa = _ENFEITE_DE_CONFIRMACAO.sub(_sem_enfeite, linha)
-        if limpa != linha:
-            limpa = re.sub(r"(^|[.!?]\s+)([a-zà-ÿ])", lambda m: m.group(1) + m.group(2).upper(), limpa.strip())
-        partes.append(limpa)
-    novo = "\n".join(partes)
+    # 09/12 (dono, revendo o placar): "Só pra confirmar..." às vezes é a confirmação certa: não sai mais da mensagem.
+    if TIRAR_ENFEITE_DE_CONFIRMACAO:
+        partes = []
+        for linha in novo.split("\n"):
+            limpa = _ENFEITE_DE_CONFIRMACAO.sub(_sem_enfeite, linha)
+            if limpa != linha:
+                limpa = re.sub(r"(^|[.!?]\s+)([a-zà-ÿ])", lambda m: m.group(1) + m.group(2).upper(), limpa.strip())
+            partes.append(limpa)
+        novo = "\n".join(partes)
     sem_fecho = _FECHO_DE_TELEMARKETING.sub("", novo)
     if sem_fecho.strip() and sem_fecho != novo:
         novo = re.sub(r"[ \t]{2,}", " ", sem_fecho).strip()

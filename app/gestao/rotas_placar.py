@@ -51,17 +51,16 @@ _CACHE = CacheCurto(300.0, maximo=60)
 # ------------------------------------------------------------------ defeitos (regra sobre o texto da IA)
 DEFEITOS = {
     "pergunta_repetida": ("Pergunta repetida", "A IA fez de novo uma pergunta que já tinha feito na conversa."),
-    # 09/12 (dono): abrir com "Entendi"/"Certo" não é erro. Fala de robô é o que soa como sistema: confirmação à toa,
-    # fecho de telemarketing, Markdown vazado e a IA dizendo que é IA.
-    "fala_de_robo": ("Fala de robô", "Confirmação à toa (\"Só pra eu não errar\"), fecho de telemarketing (\"Posso ajudar "
-                                    "em algo mais?\", \"Fico à disposição\"), marcação vazada (**, ###) ou \"sou uma IA\"."),
+    # 09/12 (dono): abrir com "Entendi"/"Certo", confirmar ("Só pra confirmar") e "Fico à disposição" na despedida não
+    # são erro. Fala de robô é o que soa como sistema: "Posso ajudar em algo mais?", Markdown vazado e "sou uma IA".
+    "fala_de_robo": ("Fala de robô", "Fecho de telemarketing (\"Posso ajudar em algo mais?\"), marcação vazada (**, ###) "
+                                    "ou a IA dizendo que é IA ou assistente virtual."),
     "baloes_demais": ("Mensagens demais seguidas", "6 ou mais mensagens da IA em sequência (em menos de 30 min), sem o lead responder."),
     "acento_quebrado": ("Acento quebrado", "Texto com caractere estragado (ex.: \"rE1pidas\", \"Ã§\")."),
     "envio_falhou": ("Mensagem não chegou", "Uma mensagem da IA falhou no envio pelo WhatsApp."),
     "erro_no_turno": ("Erro na resposta", "A IA deu erro ao responder (o lead pode ter ficado sem resposta)."),
 }
-_ROBO = re.compile(r"s[oó] pr[ao] (?:eu )?(?:n[aã]o errar|confirmar)|posso (?:te )?ajudar em (?:algo|mais alguma coisa)|"
-                   r"fico (?:a|à) (?:sua )?disposi[cç][aã]o|estou (?:a|à) (?:sua )?disposi[cç][aã]o|\*\*|^#{1,4} |"
+_ROBO = re.compile(r"posso (?:te )?ajudar em (?:algo|mais alguma coisa)|\*\*|^#{1,4} |"
                    r"\b(?:sou|como) (?:uma|um) (?:ia|intelig[eê]ncia artificial|assistente virtual|rob[oô])\b",
                    re.I | re.M)
 _ACENTO = re.compile(r"[a-z][A-F][0-9][a-z]|Ã[\u0080-¿§£©¡³ª]")

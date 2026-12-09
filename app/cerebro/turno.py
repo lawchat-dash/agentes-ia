@@ -8331,7 +8331,7 @@ _PROXIMAS_DO_SDR: dict[str, tuple[tuple[tuple[str, ...], str], ...]] = {
         (("auxilio_doenca",), "Você recebeu auxílio-doença na época do acidente?"),
         (("sequela",), "O acidente deixou alguma sequela ou limitação, mesmo que leve?"),
         (("vinculo_na_data",), "Na época do acidente, você trabalhava de carteira assinada?"),
-        (("aposentado",), "Você está aposentado hoje?"),
+        # 09/12 (dono): aposentadoria não é pergunta do roteiro (só vale quando o lead conta); fora da reserva.
         (("tem_advogado_no_caso",), "Você já tem advogado cuidando desse pedido?"),
     ),
     "bpc": (

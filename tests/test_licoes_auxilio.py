@@ -24,3 +24,11 @@ def test_pergunta_de_lugar_nao_e_golpe():
     assert turno._so_pergunta_de_lugar(turno.normalizar_texto("Vcs são de onde"))
     assert not turno._so_pergunta_de_lugar(turno.normalizar_texto("Onde fica? Tenho medo de golpe"))
     assert not turno._so_pergunta_de_lugar(turno.normalizar_texto("isso é verdade mesmo?"))
+
+
+def test_reserva_nunca_pergunta_aposentadoria():
+    from types import SimpleNamespace
+    produto = SimpleNamespace(config={"familia": "auxilio_acidente"}, beneficio="auxilio_acidente")
+    fatos = {"acidente_ano": 2018, "auxilio_doenca": "nao", "sequela": "sim", "vinculo_na_data": "clt"}
+    pergunta = turno._proxima_pergunta_do_sdr(produto, "sdr", fatos) or ""
+    assert "aposent" not in pergunta.lower()

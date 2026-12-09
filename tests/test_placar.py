@@ -43,12 +43,15 @@ def test_acha_pergunta_repetida_so_depois_do_lead_responder():
 
 def test_acha_fala_de_robo_acento_baloes_e_envio():
     achados = pl.defeitos_da_conversa(
-        [_m("lead", "meu nome é Ana"), _m("ia", "Só pra eu não errar: Ana?"), _m("ia", "São rE1pidas as etapas")]
+        [_m("lead", "meu nome é Ana"), _m("ia", "**Ana**, qual a sua idade?"), _m("ia", "São rE1pidas as etapas")]
         + [_m("ia", f"parte {i}") for i in range(5)] + [_m("ia", "", "falhou")])
     assert {"fala_de_robo", "acento_quebrado", "baloes_demais", "envio_falhou"} <= set(achados)
     # 09/12 (dono): abrir com "Certo"/"Entendi" não é erro; fecho de telemarketing e Markdown são
     assert pl.defeitos_da_conversa([_m("ia", "Certo, Ana. Qual a sua cidade?")]) == {}
     assert pl.defeitos_da_conversa([_m("ia", "Fico à disposição! Posso ajudar em algo mais?")]).keys() == {"fala_de_robo"}
+    # confirmação e "Fico à disposição" na despedida não são erro (dono, 09/12)
+    assert pl.defeitos_da_conversa([_m("ia", "Só pra confirmar, você conseguiu assinar o contrato?")]) == {}
+    assert pl.defeitos_da_conversa([_m("ia", "Fico à disposição para quando puder assinar.")]) == {}
     assert pl.defeitos_da_conversa([_m("ia", "**Resumo**: tudo certo")]).keys() == {"fala_de_robo"}
     assert pl.defeitos_da_conversa([_m("ia", "Certamente vamos te ajudar.")]) == {}
     # a mensagem do humano quebra a sequência de balões
@@ -87,7 +90,7 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
     a = await _semear(cliente, pool, "Placar A", f"Maria Placar {uuid.uuid4().hex[:6]}", "5531977770001")
     await pool.execute("update agentesia_agentes set modo = 'producao' where id = $1::uuid", a["agente"])
     agora = datetime.now(timezone.utc)
-    for seg, autor, texto in ((60, "ia", "Só pra eu não errar: você trabalha de carteira assinada hoje?"),
+    for seg, autor, texto in ((60, "ia", "**Atenção**: você trabalha de carteira assinada hoje?"),
                               (70, "lead", "sim"), (80, "ia", "Você trabalha de carteira assinada hoje?")):
         await pool.execute(
             """insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em, situacao_envio)
