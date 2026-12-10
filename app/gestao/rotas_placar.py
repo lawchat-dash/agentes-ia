@@ -336,6 +336,9 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                                     and coalesce(t.motivo, '') <> 'turno_interrompido'
                                     -- erro passageiro do banco: a IA refaz o turno sozinha (09/12)
                                     and coalesce(t.motivo, '') not like 'banco_passageiro:%'
+                                    -- provedor de IA sem crédito, fora do ar ou no limite (10/12, OpenAI sem crédito
+                                    -- 09:03-09:57): não é erro da IA; os leads são retomados quando o provedor volta
+                                    and coalesce(t.motivo, '') !~ '(limite_de_uso|sem_credito|chave_recusada|provedor_fora_do_ar|sem_conexao)'
                                   {filtro.replace('m.', 't.')}
                                   {"and exists (select 1 from agentesia_leads l_e where l_e.id = t.id_lead" + fp('l_e') + ")" if produto else ""}""", *args)
     q_travas = pool.fetch(f"""select e.tipo, e.id_escritorio::text as esc, e.criado_em as em from agentesia_eventos e
