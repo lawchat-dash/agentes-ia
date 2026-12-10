@@ -552,3 +552,7 @@
   background: #fff; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; }
 .ag-guia .cv-voltar:hover { border-color: var(--t9a); }
 @media (max-width: 700px) { .ag-guia .cv-faltam { flex-wrap: wrap; } .ag-guia .cv-fluxo li::after { display: none; } }
+/* Tela Ligar: follow-up do agente (já vem ligado; "Ajustar" abre a cadência, que salva na hora). */
+.ag-guia .fu-guia { margin-top: 16px; }
+.ag-guia .fu-guia .ag-cab { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.ag-guia .fu-guia .ag-cab p b { color: var(--ink); }

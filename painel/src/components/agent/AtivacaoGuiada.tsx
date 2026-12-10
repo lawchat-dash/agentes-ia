@@ -800,11 +800,11 @@ export function GuiaTestar({ idAgente, nomeAgente, produto, numeroAgente, aoAjus
 }
 
 // ------------------------------------------------------------------------------------------------ passo 6
-export interface LinhaResumo { titulo: string; valor: string; pendente?: boolean; passo: 1 | 2 | 3 | 4 | 5 }
+export interface LinhaResumo { titulo: string; valor: string; pendente?: boolean; passo: 1 | 2 | 3 | 4 | 5 | 6 }
 
 export function GuiaLigar({ nomeAgente, produto, escritorio, icone, resumo, aoAjustar, ligando, pendencias, aoLigar, aoDeixarEmTeste }: {
   nomeAgente: string; produto: string; escritorio: string; icone: ReactNode; resumo: LinhaResumo[];
-  aoAjustar: (passo: 1 | 2 | 3 | 4 | 5) => void; ligando: boolean; pendencias: string[] | null; aoLigar: () => void; aoDeixarEmTeste: () => void;
+  aoAjustar: (passo: 1 | 2 | 3 | 4 | 5 | 6) => void; ligando: boolean; pendencias: string[] | null; aoLigar: () => void; aoDeixarEmTeste: () => void;
 }) {
   const art = artigo(nomeAgente);
   return (

@@ -353,6 +353,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const [fuPrevia, setFuPrevia] = useState<{ resumo: string[]; passos?: number[]; por_que: string; aviso_oficial: string; do_produto: boolean } | null>(null);
   // Cadência escolhida na ativação (horas de cada tentativa). null = a padrão do produto, sem mexer.
   const [fuHoras, setFuHoras] = useState<number[] | null>(null);
+  const [guiaFuAberto, setGuiaFuAberto] = useState(false);   // guia, tela Ligar: abre a cadência do follow-up do agente
   const [submitting, setSubmitting] = useState(false);
 
   // Pipeline (step 3)
@@ -2824,6 +2825,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       { titulo: "Áudios", valor: !comAudio ? "Só texto" : escolhida?.modo === "gravar" ? "Voz da equipe" : vozNome ? `Voz pronta · ${nomeCurtoDaVoz(vozNome)}` : escolhida ? "Voz pronta" : "Não escolhido", pendente: comAudio && !escolhida, passo: 2 },
       { titulo: "Dados e honorários", valor: productFields.length ? `Faltam ${productFields.length}` : "Conferidos", pendente: productFields.length > 0, passo: 3 },
       { titulo: "Contrato", valor: contratoOk ? `ZapSign · ${guiaContrato ?? zapModelo ?? "conferido"}` : "Sem contrato por enquanto", pendente: !contratoOk, passo: 4 },
+      { titulo: "Follow-up", valor: fuPrevia?.resumo?.length ? `Ligado · ${fuPrevia.resumo.length} lembretes` : "Ligado · cadência padrão", passo: 6 },
       { titulo: "Teste pelo celular", valor: guiaObservados.every(Boolean) ? "Tudo conferido" : guiaObservados.some(Boolean) ? "Feito" : "Opcional", passo: 5 },
     ];
     const iconeProduto = emojiDoProduto(template.icon) ?? <Bot className="size-6" />;
@@ -2865,8 +2867,18 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           )}
           {step === 6 && !guiaLigado && (
             <GuiaLigar nomeAgente={nomeAg} produto={nomeProdutoGuia} escritorio={workspace?.name ?? ""} icone={iconeProduto} resumo={resumoLigar}
-              aoAjustar={(p) => irPara(p)} ligando={guiaLigando} pendencias={guiaPendencias} aoLigar={() => void ligarAgente()}
+              aoAjustar={(p) => { if (p === 6) { setGuiaFuAberto(true); window.setTimeout(() => document.querySelector(".fu-guia")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); } else irPara(p); }} ligando={guiaLigando} pendencias={guiaPendencias} aoLigar={() => void ligarAgente()}
               aoDeixarEmTeste={() => { toast.info("O agente continua em modo teste", { description: `Para ligar depois: Agentes › ${nomeAg} › Ligar.` }); navigate("/"); }} />
+          )}
+          {step === 6 && !guiaLigado && guiaIdAgente && (
+            <section className="ag-cartao fu-guia">
+              <header className="ag-cab"><div><h3>🔔 Follow-up · já vem ligado</h3>
+                <p>Quando o lead para de responder, a IA manda lembretes curtos e para sozinha quando ele responde ou a equipe assume.
+                  {fuPrevia?.resumo?.length ? <> Cadência padrão: <b>{fuPrevia.resumo.join(", ")}</b>.</> : null}</p></div>
+                <button type="button" className="ag-btn borda peq" onClick={() => setGuiaFuAberto((v) => !v)}>{guiaFuAberto ? "Fechar" : "Ajustar o follow-up"}</button>
+              </header>
+              {guiaFuAberto && <div className="ag-corpo"><AbaFollowup agente={{ id: guiaIdAgente, nome: nomeAg } as Agente} soCadencia /></div>}
+            </section>
           )}
           {step === 6 && guiaLigado && (
             <GuiaComemoracao nomeAgente={nomeAg} produto={nomeProdutoGuia} escritorio={workspace?.name ?? ""} numero={selectedWhatsapp}
