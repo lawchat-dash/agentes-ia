@@ -503,3 +503,16 @@ def test_acoes_que_mandam_mensagem_nao_repetem_sem_confirmacao():
 
     assert {"enviar_mensagem", "reenviar_link", "notificar"} <= ENVIAM_MENSAGEM
     assert "nota" not in ENVIAM_MENSAGEM and "etiquetar" not in ENVIAM_MENSAGEM
+
+
+async def test_sem_credito_da_openai_nao_vira_nota_no_chat_do_escritorio(monkeypatch):
+    # 10/12 (dono): OpenAI sem crédito é problema interno da LawChat: nada no atendimento do escritório.
+    def etapa_sem_credito(_s, _c):
+        raise ErroModelo("limite_de_uso", "Error code: 429 - You have no credits remaining.")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "chave-de-teste")            # a chave é a da LawChat (servidor)
+    atendimento, repo, helena = montar({"extrator": extrai(), "etapa": etapa_sem_credito})
+    atendimento.esperas_nova_tentativa_ia = (0.02, 0.02)
+    await atendimento.receber(webhook("oi"))
+    await atendimento.aguardar_esperas()
+    assert helena.enviadas == [] and notas(repo, "ia_nao_respondeu") == [] and notas(repo, "ia_sem_credito") == []

@@ -545,6 +545,10 @@ class Atendimento:
     TENTATIVAS_BANCO = 5
     ESPERA_BANCO_S = 60.0
 
+    # Problema da conta da LawChat no provedor de IA (crédito, limite, chave): sem nota no atendimento do escritório
+    # (pedido do dono, 10/12); o alerta vai só para o superadmin e o lead é retomado quando o provedor volta.
+    FALHAS_INTERNAS_DO_PROVEDOR = frozenset({"sem_credito", "limite_de_uso", "chave_recusada", "sem_permissao"})
+
     # Erros da leitura de mídia que são do provedor (download, link, OpenAI da visão/transcrição), não do lead.
     ERROS_DE_MIDIA_DO_PROVEDOR = ("link_expirado", "download", "visao", "transcricao", "provedor_fora_do_ar",
                                   "sem_conexao", "limite_de_uso", "chave_recusada", "sem_credito")
@@ -1481,9 +1485,14 @@ class Atendimento:
                 acoes=[{"tipo": "etiquetar", "chave_unica": f"{lead.id}:ia:pausa:{id_turno}:etiqueta",
                         "dados": {"adicionar": [ia_controle.ETIQUETA], "remover": []}}])))
         notas = []
+        provedor_interno = bool(set((saida.motivo or "").split(":")) & self.FALHAS_INTERNAS_DO_PROVEDOR)
         for evento in saida.eventos:
             if self._automacao_ja_anota(agente, evento["tipo"], saida.etapa_depois):
                 continue                                 # a nota configurada pelo escritório já vai: sem nota dobrada
+            if provedor_interno and evento["tipo"] in ("ia_nao_respondeu", "ia_sem_credito") \
+                    and self._chave_do_servidor(saida):
+                continue                                 # conta da LawChat sem crédito/limite/chave: nada no chat do cliente
+                                                         # (com a chave do próprio escritório, a nota é dele e segue)
             # Sinal que só avisa (pausa=False: deficiência auditiva, mais de um beneficiário): a IA segue na conversa,
             # então a nota não pode dizer que ela saiu nem leva a ficha de passagem.
             sem_pausa = (evento.get("detalhe") or {}).get("pausa") is False

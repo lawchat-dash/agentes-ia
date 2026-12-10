@@ -195,7 +195,9 @@ async def test_sem_credito_com_a_chave_do_servidor_e_da_lawchat(monkeypatch, com
     await atendimento.aguardar_esperas()
     evento = next(e for e in repo.eventos if e["tipo"] == "ia_sem_credito")
     assert evento["responsavel"] == responsavel
-    assert _notas(repo) == [atendimento.NOTAS_DE_PROBLEMA["ia_sem_credito"]]
+    # 10/12 (dono): sem crédito na chave da LawChat é problema interno, sem nota no chat do escritório; com a chave
+    # do próprio escritório a nota é dele e segue.
+    assert _notas(repo) == ([] if com_chave else [atendimento.NOTAS_DE_PROBLEMA["ia_sem_credito"]])
 
 
 async def test_chave_recusada_continua_ia_nao_respondeu_mas_da_lawchat(monkeypatch):
