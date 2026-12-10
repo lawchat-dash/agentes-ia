@@ -295,6 +295,47 @@ async def followup_dashboard(pedido: Request, agente: str | None = None, dias: i
                             "total": item["cancelados"]})
         else:
             por_agente.append({"id_agente": r["chave"] or None, **item})
+    # O que o follow-up trouxe de volta: leads alcançados, leads que voltaram a responder, contratos assinados depois do
+    # lembrete (por lead e por agente) e as voltas mais recentes, para a tela de resultados de Ferramentas › Follow-up.
+    volta = await _repo(pedido).pool.fetch(
+        f"""with env as (
+              select f.id_lead, f.id_agente, f.passo, f.enviado_em, {_RESPONDEU} as respondeu
+                from agentesia_followups f
+               where f.id_escritorio = $1::uuid {filtro_agente} and f.situacao = 'enviado'
+                 and f.enviado_em > now() - make_interval(days => $2)),
+            por_lead as (
+              select id_lead, id_agente, min(enviado_em) as primeiro, bool_or(respondeu) as voltou,
+                     min(enviado_em) filter (where respondeu) as voltou_em,
+                     (array_agg(passo + 1 order by enviado_em) filter (where respondeu))[1] as tentativa
+                from env group by 1, 2),
+            com_contrato as (
+              select p.*, exists (select 1 from agentesia_contratos k where k.id_lead = p.id_lead and k.situacao = 'assinado'
+                                   and k.assinado_em > p.primeiro) as assinou
+                from por_lead p)
+            select 'agente' as tipo, coalesce(id_agente::text, '') as chave, count(*) as alcancados,
+                   count(*) filter (where voltou) as voltaram, count(*) filter (where assinou) as contratos,
+                   null::text as nome, null::text as agente, null::timestamptz as quando, null::int as tentativa
+              from com_contrato group by 2
+            union all
+            select * from (
+              select 'recente', c.id_lead::text, 0, 0, 0, ct.nome, ag.nome, c.voltou_em, c.tentativa
+                from com_contrato c join agentesia_leads l on l.id = c.id_lead
+                left join agentesia_contatos ct on ct.id = l.id_contato left join agentesia_agentes ag on ag.id = c.id_agente
+               where c.voltou order by c.voltou_em desc limit 8) r""", *valores)
+    recuperacao = {"alcancados": 0, "voltaram": 0, "contratos": 0}
+    voltas: list[dict[str, Any]] = []
+    por_agente_volta: dict[str, dict[str, int]] = {}
+    for r in volta:
+        if r["tipo"] == "agente":
+            linha = {k: int(r[k] or 0) for k in ("alcancados", "voltaram", "contratos")}
+            por_agente_volta[r["chave"]] = linha
+            for k in recuperacao:
+                recuperacao[k] += linha[k]
+        else:
+            voltas.append({"id_lead": r["chave"], "nome": r["nome"], "agente": r["agente"], "quando": r["quando"],
+                           "tentativa": r["tentativa"]})
+    for p in por_agente:
+        p.update(por_agente_volta.get(p["id_agente"] or "", {"alcancados": 0, "voltaram": 0, "contratos": 0}))
     por_dia.sort(key=lambda x: x["dia"])
     por_passo.sort(key=lambda x: x["tentativa"])
     motivos.sort(key=lambda x: -x["total"])
@@ -305,4 +346,6 @@ async def followup_dashboard(pedido: Request, agente: str | None = None, dias: i
                        "taxa_resposta": round(100 * respondidos / enviados, 1) if enviados else 0.0,
                        "falhas": sum(p["falhas"] for p in por_passo), "nao_enviados": sum(p["cancelados"] for p in por_passo),
                        "pendentes": sum(p["pendentes"] for p in por_passo)},
-            "por_dia": por_dia, "por_passo": por_passo, "motivos": motivos[:10], "por_agente": por_agente}
+            "recuperacao": recuperacao, "voltas": voltas,
+            "por_dia": por_dia, "por_passo": por_passo, "motivos": motivos[:10],
+            "por_agente": sorted(por_agente, key=lambda x: (-x.get("contratos", 0), -x.get("voltaram", 0), -x["enviados"]))}

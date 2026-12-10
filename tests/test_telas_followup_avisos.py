@@ -134,6 +134,15 @@ async def test_followup_visao_historico_e_dashboard(ambiente):  # noqa: F811
     assert {p["tentativa"]: p["enviados"] for p in painel["por_passo"]} == {1: 1, 2: 1, 3: 0}
     assert painel["motivos"][0]["motivo"] == "equipe_falou"
     assert sum(d["enviados"] for d in painel["por_dia"]) == 2
+    # O que voltou: Ana e Bia receberam; Ana respondeu. Sem contrato ainda.
+    assert painel["recuperacao"] == {"alcancados": 2, "voltaram": 1, "contratos": 0}
+    assert [v["nome"] for v in painel["voltas"]] == ["Ana"] and painel["voltas"][0]["tentativa"] == 1
+    # Ana assina depois do lembrete: conta como contrato que veio do follow-up (no total e no agente).
+    await pool.execute("""insert into agentesia_contratos (id_escritorio, id_lead, versao, dados, dados_hash, situacao, assinado_em)
+                          values ($1::uuid, $2, 1, '{}'::jsonb, 'h-ana', 'assinado', now() - interval '1 day')""", esc, ana)
+    painel = (await cliente.get("/api/followup/dashboard", headers=h)).json()
+    assert painel["recuperacao"]["contratos"] == 1
+    assert next(p for p in painel["por_agente"] if p["id_agente"] == agente["id"])["contratos"] == 1
 
     # Outro escritório não vê nada deste.
     _, h2, _, _ = await _conta(cliente, f"Outra {uuid.uuid4().hex[:5]}")

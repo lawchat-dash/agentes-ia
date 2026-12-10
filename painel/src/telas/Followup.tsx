@@ -4,7 +4,7 @@
 import { Fragment, useMemo, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BarChart3, ChevronDown, ChevronRight, History, LayoutGrid, Repeat, Search, Settings2 } from "lucide-react";
+import { BarChart3, ChevronDown, ChevronRight, FileCheck2, History, LayoutGrid, MessageCircleReply, Repeat, Search, Send, Settings2, Timer } from "lucide-react";
 import { api, enviar, formatarTelefone, quando } from "../api";
 import { Alerta, Cabecalho, Carregando, Interruptor, Painel, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
@@ -30,7 +30,11 @@ interface DadosPainel {
   dias: number; resposta_h: number;
   totais: { enviados: number; respondidos: number; taxa_resposta: number; falhas: number; nao_enviados: number; pendentes: number };
   por_dia: (Linha & { dia: string })[]; por_passo: (Linha & { tentativa: number })[];
-  motivos: { motivo: string | null; texto: string; total: number }[]; por_agente: (Linha & { id_agente: string | null })[];
+  motivos: { motivo: string | null; texto: string; total: number }[];
+  por_agente: (Linha & { id_agente: string | null; alcancados?: number; voltaram?: number; contratos?: number })[];
+  /** Leads que receberam lembrete, que voltaram a responder e que assinaram depois do lembrete. */
+  recuperacao?: { alcancados: number; voltaram: number; contratos: number };
+  voltas?: { id_lead: string; nome: string | null; agente: string | null; quando: string; tentativa: number }[];
 }
 
 // --------------------------------------------------------------------------- formatos
@@ -71,13 +75,16 @@ export function TelaFollowup() {
     <>
       <Cabecalho eyebrow="Automação" titulo="Follow-up"
         texto="Quando o lead para de responder, o agente retoma a conversa no ritmo da cadência. Aqui você acompanha os resultados e o histórico, de um agente ou de todos. A cadência se ajusta dentro de cada agente."
-        acoes={<SeletorPeriodo dias={dias} aoMudar={(d) => mudar("dias", String(d))} />} />
-      <div className="kpis">
-        <div className="kpi"><span>Agentes</span><b>{t ? t.agentes : "…"}</b><small>da conta</small></div>
-        <div className="kpi ok"><span>Com follow-up ligado</span><b>{t ? t.ligados : "…"}</b><small>{t ? `${t.desligados} desligado${t.desligados === 1 ? "" : "s"}` : " "}</small></div>
-        <div className="kpi"><span>Agendados</span><b>{t ? t.pendentes : "…"}</b><small>próximos envios</small></div>
-        <div className="kpi"><span>Pontos de cadência</span><b>{t ? t.pontos : "…"}</b><small>nos agentes ligados</small></div>
-      </div>
+        acoes={<div className="fu-acoes">
+          {(visao.dados?.agentes.length ?? 0) > 0 && (
+            <select className="inp" aria-label="Filtrar por agente" value={doAgente} onChange={(e) => mudar("agente", e.target.value)}>
+              <option value="">Todos os agentes</option>
+              {[...(visao.dados?.agentes ?? [])].sort((a, b) => Number(b.situacao === "ativo") - Number(a.situacao === "ativo") || a.nome.localeCompare(b.nome))
+                .map((a) => <option key={a.id} value={a.id}>{a.nome}{a.situacao !== "ativo" ? " (pausado)" : a.modo === "teste" ? " (em teste)" : ""}</option>)}
+            </select>
+          )}
+          <SeletorPeriodo dias={dias} aoMudar={(d) => mudar("dias", String(d))} />
+        </div>} />
       <div className="au-barra">
         <div className="seg" role="tablist" aria-label="Seções do follow-up">
           {([["dashboard", "Resultados", BarChart3], ["historico", "Histórico", History], ["agentes", "Agentes", LayoutGrid]] as const).map(([chave, rotulo, Icone]) => (
@@ -86,17 +93,13 @@ export function TelaFollowup() {
             </button>
           ))}
         </div>
-        {aba !== "agentes" && (visao.dados?.agentes.length ?? 0) > 0 && (
-          <select className="inp" aria-label="Filtrar por agente" style={{ maxWidth: 260 }} value={doAgente} onChange={(e) => mudar("agente", e.target.value)}>
-            <option value="">Todos os agentes</option>
-            {[...(visao.dados?.agentes ?? [])].sort((a, b) => Number(b.situacao === "ativo") - Number(a.situacao === "ativo") || a.nome.localeCompare(b.nome))
-              .map((a) => <option key={a.id} value={a.id}>{a.nome}{a.situacao !== "ativo" ? " (pausado)" : a.modo === "teste" ? " (em teste)" : ""}</option>)}
-          </select>
-        )}
+        <span className="fu-config">{t ? <>{t.ligados} de {t.agentes} agente{t.agentes === 1 ? "" : "s"} com follow-up ligado · {t.pendentes} na fila.
+          {" "}<button type="button" className="ag-linkzinho" onClick={() => mudar("aba", "agentes")}>Ver agentes</button></> : " "}</span>
       </div>
       {aba === "agentes" && <ListaAgentes visao={visao.dados} erro={visao.erro} aoMudar={visao.recarregar} />}
       {aba === "historico" && <HistoricoFollowup key={doAgente} dias={dias} agente={doAgente || undefined} />}
-      {aba === "dashboard" && <DashboardFollowup key={doAgente} dias={dias} agentes={visao.dados?.agentes} agente={doAgente || undefined} />}
+      {aba === "dashboard" && <DashboardFollowup key={doAgente} dias={dias} agentes={visao.dados?.agentes} agente={doAgente || undefined} completo
+        aoAgente={(id) => mudar("agente", id)} />}
     </>
   );
 }
@@ -249,7 +252,11 @@ export function HistoricoFollowup({ dias, agentes, agente, compacto = false, sit
 }
 
 // --------------------------------------------------------------------------- dashboard
-export function DashboardFollowup({ dias, agentes, agente, compacto = false }: { dias: number; agentes?: AgenteFu[]; agente?: string; compacto?: boolean }) {
+export function DashboardFollowup({ dias, agentes, agente, compacto = false, completo = false, aoAgente }: {
+  dias: number; agentes?: AgenteFu[]; agente?: string; compacto?: boolean;
+  /** Tela de Ferramentas › Follow-up: herói com o que voltou, lista de quem voltou e por agente com contratos. */
+  completo?: boolean; aoAgente?: (id: string) => void;
+}) {
   const caminho = `/followup/dashboard?dias=${dias}${agente ? `&agente=${agente}` : ""}`;
   const { dados, erro } = useCarregar<DadosPainel>(caminho);
   const serie = useMemo(() => {
@@ -267,6 +274,112 @@ export function DashboardFollowup({ dias, agentes, agente, compacto = false }: {
   const t = dados.totais;
   const nomes = new Map((agentes ?? []).map((a) => [a.id, a.nome]));
   const maxMotivo = Math.max(1, ...dados.motivos.map((m) => m.total));
+
+  const r = dados.recuperacao ?? { alcancados: 0, voltaram: 0, contratos: 0 };
+  const vazio = t.enviados + t.falhas + t.nao_enviados + t.pendentes === 0;
+  if (completo) return (
+    <div className="stack">
+      <section className="fu-heroi">
+        <div className="fu-heroi-principal">
+          <span className="fu-heroi-olho"><MessageCircleReply size={14} />Últimos {dados.dias} dias</span>
+          <b className="fu-heroi-num">{r.voltaram}</b>
+          <span className="fu-heroi-rot">{r.voltaram === 1 ? "lead voltou" : "leads voltaram"} a conversar depois de um lembrete</span>
+          <small>{r.alcancados ? `de ${r.alcancados} que receberam · ${Math.round((100 * r.voltaram) / r.alcancados)}% voltaram em até ${Math.round(dados.resposta_h / 24)} dias` : "Ninguém recebeu lembrete no período ainda."}</small>
+        </div>
+        <div className="fu-heroi-cartoes">
+          <div className="fu-heroi-c verde"><FileCheck2 size={16} /><b>{r.contratos}</b><span>{r.contratos === 1 ? "contrato assinado" : "contratos assinados"} depois do lembrete</span></div>
+          <div className="fu-heroi-c"><Send size={16} /><b>{t.enviados}</b><span>lembretes enviados</span></div>
+          <div className="fu-heroi-c"><Timer size={16} /><b>{t.pendentes}</b><span>na fila para sair</span></div>
+          <div className={`fu-heroi-c ${t.falhas ? "ruim" : ""}`}><Repeat size={16} /><b>{t.falhas}</b><span>{t.falhas === 1 ? "falha" : "falhas"} no envio</span></div>
+        </div>
+      </section>
+      {vazio ? (
+        <div className="panel"><Vazio icone={<BarChart3 />}>Ainda não saiu nenhum lembrete nos últimos {dados.dias} dias. Os resultados aparecem aqui assim que o primeiro sair.</Vazio></div>
+      ) : (
+        <>
+          <div className="fu-graficos">
+            <Painel titulo="Lembretes por dia">
+              <div className="fu-legenda"><span style={{ "--c": COR.enviados } as CSSProperties}>Enviados</span><span style={{ "--c": COR.respondidos } as CSSProperties}>Voltaram a responder</span><span style={{ "--c": COR.falhas } as CSSProperties}>Falhas</span></div>
+              <div style={{ height: 230 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={serie} margin={{ top: 4, right: 8, left: -18, bottom: 0 }}>
+                    <CartesianGrid stroke="var(--line)" vertical={false} />
+                    <XAxis dataKey="dia" tick={{ fontSize: 11, fill: "var(--ink-3)" }} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={18} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "var(--ink-3)" }} tickLine={false} axisLine={false} />
+                    <Tooltip contentStyle={{ borderRadius: 10, border: "1px solid var(--line)", fontSize: 12 }} />
+                    <Area type="monotone" dataKey="enviados" name="Enviados" stroke={COR.enviados} fill={COR.enviados} fillOpacity={0.12} strokeWidth={2} />
+                    <Area type="monotone" dataKey="respondidos" name="Voltaram a responder" stroke={COR.respondidos} fill={COR.respondidos} fillOpacity={0.1} strokeWidth={2} />
+                    <Area type="monotone" dataKey="falhas" name="Falhas" stroke={COR.falhas} fill="transparent" strokeWidth={1.5} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </Painel>
+            <Painel titulo="Voltaram a responder">
+              {(dados.voltas ?? []).length === 0 ? <span className="sec">Ninguém respondeu a um lembrete no período ainda.</span> : (
+                <ul className="fu-voltas">
+                  {(dados.voltas ?? []).map((v) => (
+                    <li key={v.id_lead}>
+                      <span className="fu-voltas-av" aria-hidden>{(v.nome ?? "?").trim().charAt(0).toUpperCase() || "?"}</span>
+                      <div><b>{v.nome ?? "Lead sem nome"}</b><small>{v.tentativa}ª tentativa{!agente && v.agente ? ` · ${v.agente}` : ""}</small></div>
+                      <span className="fu-voltas-q">{quando(v.quando)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Painel>
+          </div>
+          <div className="fu-graficos">
+            <Painel titulo="Qual tentativa traz o lead de volta">
+              <div className="fu-tentativas">
+                {dados.por_passo.filter((p) => p.enviados || p.pendentes).map((p) => {
+                  const pctResp = p.enviados ? Math.round((100 * p.respondidos) / p.enviados) : 0;
+                  return (
+                    <div key={p.tentativa} className="fu-tent">
+                      <span className="fu-tent-n">{p.tentativa}ª</span>
+                      <div className="fu-tent-barra"><i style={{ width: `${pctResp}%` }} /></div>
+                      <b>{p.enviados ? `${pctResp}%` : "—"}</b>
+                      <small>{p.respondidos} de {p.enviados} voltaram{p.pendentes ? ` · ${p.pendentes} na fila` : ""}</small>
+                    </div>
+                  );
+                })}
+                {dados.por_passo.every((p) => !p.enviados && !p.pendentes) && <span className="sec">Nenhum envio ainda.</span>}
+              </div>
+            </Painel>
+            <Painel titulo={agente ? "Por que não foi enviado" : "Por agente"} sem_corpo={!agente}>
+              {agente ? (dados.motivos.length === 0 ? <span className="sec">Nenhum lembrete cancelado no período.</span> : dados.motivos.map((m) => (
+                <div key={m.motivo ?? "—"} className="fu-barra-h" style={{ "--fu-cor": "#94A3B8" } as CSSProperties}>
+                  <span>{m.texto}</span><b className="num">{m.total}</b><i><s style={{ width: `${(100 * m.total) / maxMotivo}%` }} /></i>
+                </div>
+              ))) : dados.por_agente.length === 0 ? <Vazio>Sem dados.</Vazio> : (
+                <div className="lst"><table>
+                  <thead><tr><th>Agente</th><th className="num">Receberam</th><th className="num">Voltaram</th><th className="num">Contratos</th></tr></thead>
+                  <tbody>{dados.por_agente.map((p) => (
+                    <tr key={p.id_agente ?? "-"} className={p.id_agente && aoAgente ? "clica" : ""} title={p.id_agente && aoAgente ? "Ver só este agente" : undefined}
+                      onClick={() => p.id_agente && aoAgente?.(p.id_agente)}>
+                      <td className="t">{(p.id_agente && nomes.get(p.id_agente)) || "agente apagado"}</td>
+                      <td className="num">{p.alcancados ?? p.enviados}</td>
+                      <td className="num">{p.voltaram ?? p.respondidos}{p.alcancados ? <small className="muted"> · {Math.round((100 * (p.voltaram ?? 0)) / p.alcancados)}%</small> : null}</td>
+                      <td className="num"><b style={{ color: p.contratos ? "#12803f" : undefined }}>{p.contratos ?? 0}</b></td></tr>
+                  ))}</tbody>
+                </table></div>
+              )}
+            </Painel>
+          </div>
+          {!agente && dados.motivos.length > 0 && (
+            <Painel titulo="Por que alguns não foram enviados">
+              {dados.motivos.map((m) => (
+                <div key={m.motivo ?? "—"} className="fu-barra-h" style={{ "--fu-cor": "#94A3B8" } as CSSProperties}>
+                  <span>{m.texto}</span><b className="num">{m.total}</b><i><s style={{ width: `${(100 * m.total) / maxMotivo}%` }} /></i>
+                </div>
+              ))}
+              <span className="sec" style={{ display: "block", marginTop: 10, fontSize: 12 }}>É normal: o lembrete não sai quando o lead respondeu, a equipe assumiu ou fora do horário.</span>
+            </Painel>
+          )}
+        </>
+      )}
+      {t.falhas > 0 && <Alerta tipo="warn">Houve {t.falhas} falha{t.falhas > 1 ? "s" : ""} no envio. Veja o motivo no Histórico (filtro "Falhas").</Alerta>}
+    </div>
+  );
 
   return (
     <div className="stack">
