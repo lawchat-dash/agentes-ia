@@ -79,3 +79,30 @@ def test_mensagem_antes_da_pergunta():
     assert Atendimento._novas_antes_da_pergunta(antes, hist)
     assert not Atendimento._novas_antes_da_pergunta(depois, hist)
     assert not Atendimento._novas_antes_da_pergunta(antes, [])
+
+
+def test_respostas_claras_nao_viram_nao_entendi():
+    from types import SimpleNamespace
+    saida = SimpleNamespace(fatos_novos=[], intencoes={}, sinais=[])
+    e = _e(["Com certeza"], "Essas vantagens fariam diferença no seu dia a dia?")
+    assert turno._tipo_de_conteudo(e, saida) == "conteudo"
+    e = _e(["Auxiliar de manutenção de máquina de padaria"], "E qual era a sua profissão na época do acidente?")
+    assert turno._tipo_de_conteudo(e, saida) == "conteudo"
+
+
+def test_respostas_claras_nao_viram_nao_entendi():
+    from types import SimpleNamespace
+    saida = SimpleNamespace(fatos_novos=[], intencoes={}, sinais=[])
+    e = _e(["Com certeza"], "Essas vantagens fariam diferença no seu dia a dia?")
+    assert turno._tipo_de_conteudo(e, saida) == "conteudo"
+    e = _e(["Auxiliar de manutenção de máquina de padaria"], "E qual era a sua profissão na época do acidente?")
+    assert turno._tipo_de_conteudo(e, saida) == "conteudo"
+
+
+def test_assinou_com_outro_advogado():
+    for fala in ("Eu até assinei com o advogado, mas ele não entrou em contato comigo mais.",
+                 "ele pegou, mas nem começou, só assinei os contratos e não resolveu nada",
+                 "fiz procuração pra uma doutora lá"):
+        assert turno._assinou_com_outro_advogado(_e([fala], "Você já possui advogado?")), fala
+    for fala in ("conversei com um advogado mas não assinei nada" , "assinei a carteira em 2019", "não tenho advogado"):
+        assert not turno._assinou_com_outro_advogado(_e([fala], "Você já possui advogado?")), fala

@@ -430,7 +430,11 @@ class ModeloOpenAI:
         except openai.PermissionDeniedError as erro:
             raise ErroModelo("sem_permissao", str(erro)) from erro
         except openai.RateLimitError as erro:
-            sem_credito = getattr(erro, "code", None) == "insufficient_quota"
+            # 10/12: "You have no credits remaining. Add credits..." veio sem o code insufficient_quota e foi lido como
+            # limite de uso: o alerta não disse que faltava crédito. O texto do erro também conta.
+            texto = str(erro).lower()
+            sem_credito = getattr(erro, "code", None) == "insufficient_quota" or any(
+                p in texto for p in ("no credits", "add credits", "insufficient_quota", "billing", "exceeded your current quota"))
             raise ErroModelo("sem_credito" if sem_credito else "limite_de_uso", str(erro)) from erro
         except openai.BadRequestError as erro:
             raise ErroModelo("pedido_invalido", str(erro)) from erro

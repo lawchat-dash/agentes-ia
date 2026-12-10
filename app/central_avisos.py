@@ -35,8 +35,22 @@ def configurada() -> dict[str, Any] | None:
     return {"token": token, "de": de, "para": para}
 
 
+TEXTO_SEM_CREDITO = (
+    "🚨🚨🚨 *ATENÇÃO: A IA PAROU* 🚨🚨🚨\n\n"
+    "*ACABOU O CRÉDITO DA OPENAI*\n"
+    "Nenhum lead está recebendo resposta agora.\n\n"
+    "👉 *O que fazer:* coloque crédito em platform.openai.com → Settings → Billing.\n"
+    "Assim que o crédito entrar, a IA volta sozinha e responde quem ficou esperando (últimas 24 h).\n\n"
+    "{detalhe}\n{quando}")
+
+
 def texto_do_aviso(evento: dict[str, Any]) -> str:
     quando = evento["criado_em"].astimezone(fuso()).strftime("%d/%m %H:%M")
+    descricao = str(evento.get("descricao") or "")
+    if evento["tipo"] in ("ia_falhando", "ia_sem_credito") and ("sem crédito" in descricao or "sem_credito" in descricao
+                                                                 or "credit" in descricao.lower()):
+        # 10/12: a OpenAI ficou sem crédito das 09:03 às 10:00 e ninguém soube; o aviso de crédito é grande e diz o que fazer.
+        return TEXTO_SEM_CREDITO.format(detalhe=descricao[:300], quando=quando)
     gravidade = {"critico": "CRÍTICO", "erro": "erro"}.get(evento["gravidade"], evento["gravidade"] or "aviso")
     quem = {"provedor": "provedor", "cadastro": "cadastro"}.get(evento["responsavel"], "LawChat")
     linhas = [f"🚨 *LawChat IA · {gravidade}*",

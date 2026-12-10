@@ -330,7 +330,9 @@ _RESPOSTA_CURTA = {"sim", "s", "ss", "nao", "n", "nn", "ok", "oi", "ola", "ta", 
                    # 09/12 (lead real, Auxílio): "Si" a "o acidente foi no fim de 2013, certo?" virou "Não entendi bem,
                    # pode me explicar?" e a conversa travou um turno. Grafias comuns de sim e não.
                    "si", "sm", "simm", "siim", "sin", "isos", "iso", "iss", "issu", "exato", "certo", "correto",
-                   "verdade", "positivo", "naum", "nop", "nops", "na", "uhm", "hum", "unhum", "ahan"}
+                   "verdade", "positivo", "naum", "nop", "nops", "na", "uhm", "hum", "unhum", "ahan",
+                   # 09/12 (Auxílio): "Com certeza" a "fariam diferença?" virou "Não entendi bem".
+                   "com", "certeza", "demais", "muito", "bastante", "faria", "fariam", "ajudaria", "senhor", "senhora"}
 # 👍 👌 ✅ 🙏 sozinhos respondem à pergunta (resposta_curta e REGRAS_CONVERSA tratam o "sim" do emoji): não são vazio.
 _EMOJI_DE_RESPOSTA = re.compile("[\U0001F44D\U0001F44C✅\U0001F64F]")
 _VOCABULARIO = re.compile(
@@ -385,7 +387,7 @@ def _responde_pergunta_aberta(entrada: Entrada, palavras: list[str]) -> bool:
     from app.cerebro import resposta_curta
 
     pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []))
-    return bool(pergunta) and bool(_PERGUNTA_ABERTA.search(pergunta)) and 0 < len(palavras) <= 6 \
+    return bool(pergunta) and bool(_PERGUNTA_ABERTA.search(pergunta)) and 0 < len(palavras) <= 10 \
         and sum(len(p) for p in palavras) >= 4 and not all(_TECLADO.fullmatch(p) for p in palavras)
 
 
@@ -1175,6 +1177,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("so_depois_que_acabar", ORIENTACAO_SO_DEPOIS_QUE_ACABAR))   # leve: refaz uma vez
         if _so_eco_do_lead(entrada, textos_ditos):
             guardas.append(_Guarda("eco_sozinho", ORIENTACAO_ECO_SOZINHO))
+        if destino == "closer" and _assinou_com_outro_advogado(entrada):
+            # 10/12 (lead real, Valmir): "assinei com o advogado, mas ele sumiu" e a IA foi ao Closer. Regra geral do dono
+            # (todos os escritórios e produtos): contrato com outro advogado para este caso desqualifica.
+            guardas.append(_Guarda("advogado_com_contrato", ORIENTACAO_ADVOGADO_COM_CONTRATO))
         if etapa == "periododegraca" and destino == "closer" and _saida_depois_do_acidente(saida.fatos_depois):
             # 09/12 (lead real, Gil): acidente em 1996, "última carteira antes do acidente" em 2008 e a IA disse "você
             # estava protegido pelo INSS" e foi ao Closer. Saída depois do acidente não conta para o período de graça.
@@ -1396,6 +1402,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      travas=sorted(persistentes & {"desqualificacao_sem_motivo", "promessa_de_analise",
                                                                    "renda_nao_desqualifica", "motivo_trocado",
                                                                    "advogado_negado"})))
+    if destino == "closer" and "advogado_com_contrato" in persistentes:
+        # A IA insistiu em ir ao Closer: o lead tem contrato com outro advogado, a passagem não sai (fica na etapa; a
+        # próxima resposta desqualifica pelo roteiro).
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = [m for m in mensagens if m.get("tipo") != "texto" or not re.search(
+            r"\b(?:podemos te ajudar|maravilha|vamos seguir|posso te explicar)\b", normalizar_texto(str(m.get("texto") or "")))]
+        saida.eventos.append(_evento("closer_barrado_advogado_com_contrato", "aviso", "lawchat",
+                                     "O lead assinou contrato com outro advogado para este caso: a IA não foi ao Closer.",
+                                     etapa=etapa))
     if destino == "closer" and "saida_depois_do_acidente" in persistentes:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
@@ -8706,6 +8722,26 @@ _ANUNCIA_NEGATIVA = re.compile(r"\binfelizmente\b|\bnao (?:havia|ha|tem|tinha|te
 # A negativa ou o motivo de renda dito como fato ("a renda da sua casa está acima do limite"): sai quando a
 # desqualificação não vale.
 _NEGATIVA_OU_MOTIVO = re.compile(_ANUNCIA_NEGATIVA.pattern + "|" + _MOTIVO_RENDA.pattern)
+
+
+_ASSINOU_COM_ADVOGADO = re.compile(
+    r"\b(?:assinei|assinou|assinamos|fiz|fechei)\b[^.!?]{0,40}\b(?:contrato|procuracao|com (?:o |um |uma |a )?"
+    r"(?:advogad\w*|doutor\w*|dra?\b|escritorio))"
+    r"|\b(?:advogad\w*|doutor\w*|escritorio)\b[^.!?]{0,60}\b(?:assinei|assinou|contrato assinado|procuracao)\b")
+# Decisão do dono (10/12): quem já assinou contrato ou procuração com outro advogado para este caso é desqualificado,
+# mesmo que o advogado tenha sumido e o lead queira trocar.
+ORIENTACAO_ADVOGADO_COM_CONTRATO = (
+    "Decisão do escritório: o lead disse que assinou contrato ou procuração com outro advogado para este caso (mesmo que o "
+    "advogado tenha sumido ou ele queira trocar). Não siga para o Closer: marque transferir_para = \"desqualificado\" e "
+    "explique com carinho que, como já existe um contrato com outro advogado, não podemos assumir o caso enquanto ele "
+    "estiver ativo.")
+
+
+def _assinou_com_outro_advogado(entrada: Entrada) -> bool:
+    falas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+    falas += [str(t or "") for t in entrada.novas or []]
+    return any(_ASSINOU_COM_ADVOGADO.search(n) and not re.search(r"\bnao (?:cheguei a )?(?:assinei|assinou|fiz|fechei)\b", n)
+               for n in (normalizar_texto(f) for f in falas))
 
 
 def _texto_da_analise(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:

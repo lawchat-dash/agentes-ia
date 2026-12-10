@@ -360,7 +360,8 @@ async def ia_falhando(pool: Any, *, minimo: int | None = None) -> int:
     linha = await pool.fetchrow(
         """select count(*) as falhas, count(distinct v.id_lead) as leads,
                   count(*) filter (where v.tipo = 'ia_sem_credito'
-                                   or v.descricao ilike '%chave_recusada%' or v.descricao ilike '%sem_credito%') as conta,
+                                   or v.descricao ilike '%chave_recusada%' or v.descricao ilike '%sem_credito%'
+                                   or v.detalhe::text ilike '%credits%' or v.detalhe::text ilike '%quota%') as conta,
                   (array_agg(v.id_escritorio order by v.criado_em desc))[1] as id_escritorio
            from agentesia_eventos v
            where v.tipo = any($1::text[]) and v.criado_em > now() - interval '15 minutes'""", list(TIPOS_DE_FALHA_DA_IA))
