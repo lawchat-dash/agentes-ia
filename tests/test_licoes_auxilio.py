@@ -190,3 +190,14 @@ def test_auditoria_10_12_casos_graves():
         assert turno._adulto_so_hiv_ou_dependencia(BPC, fatos)
         assert not turno._adulto_so_hiv_ou_dependencia(BPC, {"beneficiario_relacao": "filho", "condicao_saude": "crack"})
     assert "comissionado ou de confiança" in turno.LINHA_PERGUNTA_DO_REGIME
+
+
+def test_texto_quebrado_auditoria_10_12():
+    from app.cerebro import sem_robo
+    t = "O benefcio seria para o seu filho(a), para voc ou para outra pessoa da famlia?"
+    assert sem_robo.limpar_texto(t) == "O benefício seria para o seu filho(a), para você ou para outra pessoa da família?"
+    assert sem_robo.limpar_texto("Voc recebeu?") == "Você recebeu?"
+    assert sem_robo.limpar_texto("Você recebeu o benefício?") == "Você recebeu o benefício?"
+    assert turno._complemento_da_anterior("Pode ser aproximado. ")
+    assert turno._complemento_da_anterior("Se sim, por quanto tempo? ")
+    assert not turno._complemento_da_anterior("Você trabalhava de carteira assinada na época do acidente? ")

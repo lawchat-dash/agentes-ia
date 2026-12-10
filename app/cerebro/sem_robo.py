@@ -20,8 +20,28 @@ _NEGRITO_MARKDOWN = re.compile(r"\*\*(.+?)\*\*")
 _TITULO_MARKDOWN = re.compile(r"^#{1,4}\s+", re.M)
 
 
+# 07/12 e 10/12 (leads reais, BPC): o modelo às vezes devolve a abertura sem as letras acentuadas ("O benefcio seria
+# para o seu filho(a), para voc ou para outra pessoa da famlia?") e a reescrita pedida pela trava não resolvia. Agora o
+# código conserta as palavras comuns antes do envio.
+_SEM_ACENTO = {"voc": "você", "vocs": "vocês", "benefcio": "benefício", "benefcios": "benefícios", "famlia": "família",
+               "famlias": "famílias", "tambm": "também", "informaes": "informações", "informao": "informação",
+               "nmero": "número", "nmeros": "números", "endereo": "endereço", "sade": "saúde", "mdico": "médico",
+               "mdica": "médica", "mdicos": "médicos", "mdicas": "médicas", "salrio": "salário", "salrios": "salários",
+               "perodo": "período", "criana": "criança", "crianas": "crianças", "condies": "condições",
+               "condio": "condição", "ningum": "ninguém", "percia": "perícia", "percias": "perícias",
+               "documentao": "documentação", "mnimo": "mínimo", "lmite": "limite", "anlise": "análise"}
+_PALAVRA_SEM_ACENTO = re.compile(r"\b(" + "|".join(sorted(_SEM_ACENTO, key=len, reverse=True)) + r")\b", re.I)
+
+
+def _com_acento(achado: re.Match[str]) -> str:
+    palavra = achado.group(0)
+    certa = _SEM_ACENTO[palavra.lower()]
+    return certa[0].upper() + certa[1:] if palavra[0].isupper() else certa
+
+
 def limpar_texto(texto: str) -> str:
-    novo = _NEGRITO_MARKDOWN.sub(r"*\1*", texto)
+    novo = _PALAVRA_SEM_ACENTO.sub(_com_acento, texto)
+    novo = _NEGRITO_MARKDOWN.sub(r"*\1*", novo)
     novo = _TITULO_MARKDOWN.sub("", novo)
 
     def _sem_enfeite(achado: re.Match[str]) -> str:

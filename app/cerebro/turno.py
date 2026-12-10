@@ -1178,7 +1178,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "\"não é deficiência\" nem que a pessoa \"não se enquadra\": quem decide é o INSS. "
                                    "Acolha e siga com a próxima pergunta do roteiro."))
         if quebradas := sorted({p.group(0) for m in mensagens if m["tipo"] == "texto"
-                                for p in _PALAVRA_SEM_ACENTO.finditer(m["texto"] or "")}):
+                                for p in _PALAVRA_SEM_ACENTO.finditer(m["texto"] or "")
+                                # 10/12: as palavras que o código conserta antes do envio (sem_robo) não pedem reescrita
+                                if p.group(0).lower() not in _CONSERTADAS_NO_ENVIO}):
             guardas.append(_Guarda("palavra_sem_letra",
                                    "Sua resposta tem palavra com letra faltando (" + ", ".join(quebradas[:5]) + "). "
                                    "Reescreva a mesma resposta com as palavras completas e acentuadas (você, benefício, "
@@ -4251,6 +4253,7 @@ _FRASE_PROIBIDA_BPC = re.compile(r"\bnao garante\w*\b|\bsozinh[oa]s? nao\b|\bpor
                                  r"(?:uma )?deficiencia\b|\bnao se enquadra\w*\b|\bnao da direito\b")
 # 07/12 (lead real): a abertura saiu "O benefcio seria para o seu filho(a), para voc ou para outra pessoa da famlia?"
 # (í, ê e o emoji sumiram na saída do modelo). Palavra comum com a letra acentuada faltando: a IA reescreve.
+from app.cerebro.sem_robo import _SEM_ACENTO as _CONSERTADAS_NO_ENVIO  # noqa: E402
 _PALAVRA_SEM_ACENTO = re.compile(
     r"\b(?:voc|vocs|benefcios?|famlias?|tambm|informa(?:es|o)|nmeros?|endereo|sade|mdic[oa]s?|salrios?|"
     r"perodo|crianas?|condi(?:es|o)|ningum|percias?|documentao|mnimo|lmite|anlise)\b", re.I)
@@ -8465,6 +8468,18 @@ ORIENTACAO_PROMESSA_DE_ANALISE = ("Não prometa análise, cálculo nem reavalia�
                                   "pergunta.")
 
 
+# Auditoria de 10/12: a trava tirava a pergunta e o complemento dela ficava sozinho no balão ("Pode ser aproximado.",
+# "Se sim, por quanto tempo?", "Se não lembrar, tudo bem."). O complemento sai junto com a pergunta barrada.
+_COMPLEMENTO = re.compile(r"^(?:e |ou )?(?:se (?:sim|nao|for|lembrar|souber|tiver)|caso (?:sim|nao|tenha|lembre)|"
+                          r"pode ser (?:aproximad\w*|mais ou menos|so o ano)|(?:mesmo )?que seja (?:aproximad\w*|"
+                          r"mais ou menos)|nao precisa ser exat\w*|por quanto tempo|quanto tempo|quando|qual|desde quando)\b")
+
+
+def _complemento_da_anterior(frase: str) -> bool:
+    texto = normalizar_texto(frase)
+    return bool(_COMPLEMENTO.search(texto)) or len(texto.split()) <= 3
+
+
 def _balao_quebrado(texto: str, fatos: dict[str, Any]) -> bool:
     """O texto só tem vocativo e conectores (o nome do lead, "Então.", "Perfeito,"): sozinho no balão não diz nada."""
     nomes = {p for c in ("nome", "nome_completo", "nome_menor") for p in normalizar_texto(str(fatos.get(c) or "")).split()}
@@ -8528,12 +8543,16 @@ def _recortar(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], c
             continue
         partes = []
         tiradas_aqui = 0
+        anterior_tirada = False
         # Frase = até o ponto seguido de espaço (o CNPJ "12.345.678/0001-90" e o "R$ 1.750" ficam inteiros).
         for frase in (f + " " for f in re.split(r"(?<=[.!?…])\s+|\n+", texto) if f.strip()):
-            if _frase_barrada(entrada, saida, frase, codigos, valores):
+            if _frase_barrada(entrada, saida, frase, codigos, valores) or (
+                    anterior_tirada and _complemento_da_anterior(frase)):
                 tiradas.append(frase.strip())
                 tiradas_aqui += 1
+                anterior_tirada = True
                 continue
+            anterior_tirada = False
             if "?" in frase and "duas_perguntas" in codigos and _perguntas_juntas([frase], sistema, contrato):
                 if ja_tem_pergunta:
                     tiradas.append(frase.strip())
