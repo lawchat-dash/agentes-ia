@@ -149,3 +149,13 @@ def test_numero_colado_no_texto_da_ia():
     saida2 = SimpleNamespace(fatos_novos=[], fatos_depois={})
     turno._numero_da_casa_pela_resposta(e2, saida2)
     assert saida2.fatos_depois.get("numero_casa") == "12"
+
+
+def test_dados_descartados_vao_para_a_ia_conferir():
+    from types import SimpleNamespace
+    saida = SimpleNamespace(fatos_rejeitados=[
+        {"chave": "acidente_ano", "valor": 2020, "motivo": "data_sem_prova"},
+        {"chave": "nome", "valor": "Oii", "motivo": "valor_nao_aceito"},
+        {"chave": "sequela", "valor": "sim", "motivo": "fora_do_assunto"}], fatos_depois={"sequela": "sim"})
+    assert turno._dados_a_conferir(saida) == "acidente_ano=2020"
+    assert "vale o que ele disse na conversa" in turno.LINHA_FICHA_E_RASCUNHO

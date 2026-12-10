@@ -884,6 +884,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         _cpf_da_fala(entrada, saida)
     if dados := _dados_informados(saida):
         linhas.append("\nDADOS JÁ INFORMADOS PELO LEAD (não pergunte de novo): " + dados)
+        # 10/12 (dono: "a IA manda, o motor auxilia"): a ficha é anotação do sistema e pode errar (renda "1000" no lugar
+        # da soma, "conta própria" de quem fez o pedido virando vínculo). A conversa vale mais.
+        linhas.append(LINHA_FICHA_E_RASCUNHO)
+    if duvidosos := _dados_a_conferir(saida):
+        linhas.append("\nPOSSÍVEIS DADOS QUE O SISTEMA NÃO CONFIRMOU (confira na CONVERSA ATÉ AQUI antes de perguntar de "
+                      "novo; se o lead disse, use e siga): " + duvidosos)
     if primeiro := _primeiro_nome(saida.fatos_depois):
         linhas.append(f"\nChame o lead só pelo primeiro nome: {primeiro} (nunca pelo nome completo, fora o resumo dos "
                       "dados do contrato).")
@@ -6935,6 +6941,24 @@ def _cadunico_respondido(entrada: Entrada) -> str:
         if resposta:
             return resposta[:60]
     return ""
+
+
+LINHA_FICHA_E_RASCUNHO = ("(Esses dados são anotações do sistema e podem ter erro: se algum não bater com o que o lead disse "
+                          "na CONVERSA ATÉ AQUI, vale o que ele disse na conversa.)")
+
+
+def _dados_a_conferir(saida: Saida) -> str:
+    """Dados que o extrator achou e o motor descartou (10/12: 142 em 7 dias; parte era dado bom e a IA perguntou de novo,
+    como o ano do acidente "2020" descartado). Vão como "possíveis", para a IA conferir na conversa. Nome fica de fora
+    (quase sempre o descarte é certo: "Oii", "primo")."""
+    partes = []
+    for r in saida.fatos_rejeitados or []:
+        chave, valor = str(r.get("chave") or ""), r.get("valor")
+        if not chave or chave.startswith("_") or chave in ("nome", "nome_completo", "acidentado_nome") \
+                or valor in (None, "", []) or saida.fatos_depois.get(chave) not in (None, "", []):
+            continue
+        partes.append(f"{chave}={valor}")
+    return "; ".join(dict.fromkeys(partes))
 
 
 def _dados_informados(saida: Saida) -> str:
