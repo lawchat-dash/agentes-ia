@@ -614,6 +614,11 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # BPC P18: "Sair", "Stop", "Descadastrar" sozinhos (o extrator nem sempre marcava).
         extracao.intencoes["pediu_para_parar"] = True
         saida.intencoes = extracao.intencoes
+    if extracao.intencoes.get("pediu_para_parar") and _para_e_pra_quem(entrada.novas):
+        extracao.intencoes["pediu_para_parar"] = False
+        saida.intencoes = extracao.intencoes
+        saida.eventos.append(_evento("parar_recusado", "info", "lawchat", "'Para' seguido de quem é ('para o meu "
+                                     "genro') não é pedido para parar.", texto=" ".join(entrada.novas)[:200]))
     for intencao, estado in (("pediu_para_parar", "encerrado"), ("engano", "encerrado"), ("pediu_humano", "pausado")):
         if extracao.intencoes.get(intencao):
             saida.estado_lead, saida.motivo_estado, saida.motivo = estado, intencao, intencao
@@ -2525,7 +2530,10 @@ _RISCO_A_VIDA = re.compile(
     r"(?:passar|por|colocar) (?:a |uma )?corda no (?:meu )?pescoco|me enforc(?:ar|aria|o)|tomar veneno|"
     r"dar um tiro na (?:minha )?cabeca|me jogar (?:de uma |da |do alto da )?(?:ponte|predio|viaduto)|"
     r"me jogar na frente (?:de|do|da) (?:um |uma )?(?:carro|caminhao|onibus|trem)|melhor (?:eu )?(?:morrer|estar mort\w*)|"
-    r"morrer de uma vez|nao vale (?:mais )?a pena viver)\b")
+    r"morrer de uma vez|nao vale (?:mais )?a pena viver|"
+    # 10/12 (lead real, BPC): "Até contra a minha própria vida já tentei" passou sem o CVV.
+    r"(?:tentei|tentou|atentei|atentou|atentar|atento) contra (?:a )?(?:minha |sua )?(?:propria )?vida|"
+    r"contra (?:a )?minha (?:propria )?vida|tentativa de (?:me matar|tirar (?:a )?minha vida))\b")
 # A resposta indica o CVV (o modelo achou o risco dito com outras palavras, pela regra da conversa): a equipe é avisada.
 # O 188 sozinho não basta (número de endereço nos dados do escritório): só o CVV ou o 188 dito como telefone.
 _RESPOSTA_COM_CVV = re.compile(r"\bcvv\b|\b(?:ligue|ligar|liga|telefone|disque)\b\D{0,20}\b188\b")
@@ -2626,6 +2634,22 @@ LINHA_PAUSA_TEMPORARIA = ("(sistema) O lead pediu um tempo: responda só \"Claro
 # Uma palavra só, a mensagem inteira: pedido para parar sem depender do extrator. "Pare" e "cancelar" sozinhos ficam com
 # o extrator (no Contratos "cancelar" é sobre o contrato); no follow-up, eles cancelam o lembrete (followup.regras).
 _SO_PARAR = re.compile(r"(?i)^\W*(?:sair|stop|descadastrar|parar de receber)\W*$")
+
+
+# 10/12 (lead real, BPC): "Para. Meu. Genrro" ("para o meu genro", resposta a "para quem seria o benefício?") foi lido
+# pelo extrator como pedido para parar e a conversa foi encerrada. "Para" seguido de quem é (meu, minha, ele, o filho...)
+# é preposição: não encerra.
+_PARA_E_PRA_QUEM = re.compile(r"^\W*(?:e |eh )?(?:para|pra)\W+(?:o |a |os |as )?(?:meu|minha|meus|minhas|ele|ela|eles|"
+                              r"elas|mim|eu|nos|filh\w*|genr\w*|nor[ao]s?|net[oa]s?|sobrinh\w*|irm\w*|mae|pai|marido|"
+                              r"esposa|esposo|sogr\w*|tio|tia|avo|crianca|enteado|enteada)\b")
+_PARAR_DE_VERDADE = re.compile(r"\b(?:parar|pare|para de|chega|nao (?:quero|me mande|mande|manda)|mensage\w*|sair|"
+                               r"bloque\w*)\b")
+
+
+def _para_e_pra_quem(novas: list[str]) -> bool:
+    texto = normalizar_texto(" ".join(str(t or "") for t in novas or []))
+    resto = re.sub(r"^\W*(?:e |eh )?(?:para|pra)\b", "", texto)
+    return bool(_PARA_E_PRA_QUEM.search(texto)) and not _PARAR_DE_VERDADE.search(resto)
 
 
 def _pediu_para_parar_numa_palavra(novas: list[str]) -> bool:
@@ -3511,8 +3535,9 @@ def _outro_caminho_pela_saude(entrada: "Entrada", produto: Any, saida: "Saida") 
 # sistema próprio; quem prestou serviço militar e depois teve carteira, não). Ser militar nunca desqualifica sozinho.
 LINHA_PERGUNTA_DO_REGIME = (
     "O lead trabalha ou trabalhava no serviço público (prefeitura, estado, concurso, contrato ou como militar) e ainda "
-    "não disse para onde ia o desconto da previdência. Não desqualifique: contratado, comissionado e servidor de cidade "
-    "sem regime próprio contribuem para o INSS. Responda ao que ele disse e pergunte uma vez, com estas palavras: \"No "
+    "não disse para onde ia o desconto da previdência. Não desqualifique: contratado e servidor de cidade "
+    "sem regime próprio contribuem para o INSS (decisão do dono, 10/12: cargo comissionado ou de confiança na data do "
+    "acidente desqualifica no Auxílio-Acidente). Responda ao que ele disse e pergunte uma vez, com estas palavras: \"No "
     "seu contracheque, o desconto da previdência era do INSS ou de um regime próprio (militar, da prefeitura ou do "
     "estado)?\"")
 _MILITAR = re.compile(r"\b(?:exercito|marinha|aeronautica|quartel|servico militar|policia militar|pm|brigada militar|"
@@ -4145,7 +4170,11 @@ def _adulto_so_hiv_ou_dependencia(produto: Any, fatos: dict[str, Any]) -> bool:
     if _familia(produto) != "bpc_infantil":
         return False
     idade = idade_do_titular(fatos)
-    if idade is None or idade < 18:
+    # 10/12 (lead real, contrato assinado): o lead pede para si mesmo e a idade não ficou anotada (respondeu a cidade).
+    # Quem pede o BPC para si é adulto: a regra vale sem a idade.
+    para_si = normalizar_texto(str(fatos.get("beneficiario_relacao") or "")) in (
+        "proprio", "propria", "eu", "o proprio", "a propria", "eu mesmo", "eu mesma")
+    if (idade is None and not para_si) or (idade is not None and idade < 18):
         return False
     condicao = normalizar_texto(str(fatos.get("condicao_saude") or ""))
     return bool(_SO_HIV_OU_DEPENDENCIA.search(condicao)) and not _OUTRA_CONDICAO.search(condicao)
@@ -6982,7 +7011,8 @@ def _cadunico_respondido(entrada: Entrada) -> str:
 
 
 LINHA_FICHA_E_RASCUNHO = ("(Esses dados são anotações do sistema e podem ter erro: se algum não bater com o que o lead disse "
-                          "na CONVERSA ATÉ AQUI, vale o que ele disse na conversa.)")
+                          "na CONVERSA ATÉ AQUI, vale o que ele disse na conversa. Isso não é motivo para perguntar de "
+                          "novo: não reconfirme dado anotado; siga com o que a conversa mostra.)")
 
 
 def _dados_a_conferir(saida: Saida) -> str:

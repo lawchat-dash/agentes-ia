@@ -174,3 +174,19 @@ def test_renda_da_conversa_diverge_da_ficha_no_bpc():
     entrada.novas = ["isso"]
     assert "NÃO bate" not in (turno._renda_da_conversa_diverge(entrada, bpc, fatos) or "NÃO bate")
     assert turno._renda_da_conversa_diverge(entrada, bpc, {"renda_total_reais": 4300, "pessoas_na_casa": 3}) is None
+
+
+def test_auditoria_10_12_casos_graves():
+    from tests.test_noite_motor_3 import BPC
+    n = turno.normalizar_texto
+    assert turno._RISCO_A_VIDA.search(n("Até contra a minha própria vida já tentei não aguento mais"))
+    assert not turno._RISCO_A_VIDA.search(n("minha vida está difícil com essa dor"))
+    assert turno._para_e_pra_quem(["Para. Meu. Genrro"])
+    assert turno._para_e_pra_quem(["pra minha filha"])
+    assert not turno._para_e_pra_quem(["Para de me mandar mensagem"])
+    assert not turno._para_e_pra_quem(["Pare"])
+    fatos = {"beneficiario_relacao": "proprio", "condicao_saude": "dependente de crack"}
+    if turno._familia(BPC) == "bpc_infantil":
+        assert turno._adulto_so_hiv_ou_dependencia(BPC, fatos)
+        assert not turno._adulto_so_hiv_ou_dependencia(BPC, {"beneficiario_relacao": "filho", "condicao_saude": "crack"})
+    assert "comissionado ou de confiança" in turno.LINHA_PERGUNTA_DO_REGIME
