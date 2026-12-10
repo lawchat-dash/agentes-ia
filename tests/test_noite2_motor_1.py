@@ -305,3 +305,30 @@ def test_numero_fora_do_card_continua_barrado_no_sdr():
     assert base_conhecimento.PAPEIS_SEM_HONORARIOS == ("sdr", "periododegraca")
     assert "pelo card, em qualquer etapa" not in catalogo.REGRAS_CONVERSA
     assert "Honorários: números só do Closer em diante, pelo card" in catalogo.REGRAS_CONVERSA
+
+
+def test_primeira_mensagem_de_texto_espera_curta():
+    """Pedido do dono (10/12): a 1ª mensagem de texto de quem nunca escreveu sai na espera curta (10 s), nunca maior
+    que a do agente; áudio e as mensagens seguintes seguem a espera normal."""
+    from app.canal.helena import Evento
+
+    p = _pipeline()
+
+    class _Ag50:
+        numeros_teste: list[str] = []
+        config = {"espera_s": 50}
+
+    texto = Evento("lead", tipo="texto", texto="Olá, quero saber mais")
+    assert p._tempo_de_espera(_Esc(), _Ag50(), _Lead(), texto, primeira=True) == 10.0
+    assert p._tempo_de_espera(_Esc(), _Ag50(), _Lead(), texto) == 50.0                    # 2ª em diante: a normal
+    assert p._tempo_de_espera(_Esc(), _Ag50(), _Lead(), _audio("x" * 80), primeira=True) == 60.0   # áudio não encurta
+
+    class _Ag5:
+        numeros_teste: list[str] = []
+        config = {"espera_s": 5}
+    assert p._tempo_de_espera(_Esc(), _Ag5(), _Lead(), texto, primeira=True) == 5.0      # nunca maior que a escolhida
+
+    class _AgCurta:
+        numeros_teste: list[str] = []
+        config = {"espera_s": 50, "espera_primeira_s": 15}
+    assert p._tempo_de_espera(_Esc(), _AgCurta(), _Lead(), texto, primeira=True) == 15.0

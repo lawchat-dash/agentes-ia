@@ -270,7 +270,7 @@ export function GuiaComportamento({ espera, aoEspera, tamanho, aoTamanho, pausa,
           : <><span className="v6-tudo mud">Você mudou alguma coisa.</span><button type="button" className="ag-btn borda peq" onClick={voltarAoIndicado}>↺ Voltar ao indicado</button></>}
       </div>
       <div className="v6-grade">
-        <CartaoV6 ico="⏱️" titulo="Espera antes de responder" sub="Junta as mensagens e responde de uma vez" ok={espera === COMPORTAMENTO_INDICADO.espera} indicado={`${COMPORTAMENTO_INDICADO.espera}s`}
+        <CartaoV6 ico="⏱️" titulo="Espera antes de responder" sub="Junta as mensagens e responde de uma vez. O 1º “oi” de um lead novo sai em 10 s." ok={espera === COMPORTAMENTO_INDICADO.espera} indicado={`${COMPORTAMENTO_INDICADO.espera}s`}
           visual={<div className="v6-esp">
             <div className="v6-col"><i className="l">Oi</i><i className="l">sofri um acidente</i><i className="l">fiquei com sequela</i></div>
             <div className="v6-rel" style={{ ["--p" as any]: Math.min(espera / 60, 1) }}><b>{espera}s</b></div>

@@ -295,8 +295,11 @@ class Atendimento:
             return resultado
         relogio, chegou_em = chegada or (asyncio.get_running_loop().time(), agora())
         em_rajada = self._audio_em_rajada(lead.id, relogio) if evento.tipo == "audio" else False
+        # Primeira mensagem de texto de quem nunca escreveu (pedido do dono, 10/12): a IA responde rápido (espera curta).
+        # Se o lead mandar a 2ª antes disso, o relógio reinicia com a espera normal e as duas saem juntas.
+        primeira = decisao.responder and agente is not None and evento.tipo == "texto"             and await self._primeiro_contato(lead, antes_de=id_mensagem)
         espera = self._tempo_de_espera(escritorio, agente, lead, evento, em_rajada=em_rajada,
-                                       agora_s=relogio) if decisao.responder else 0.0
+                                       agora_s=relogio, primeira=primeira) if decisao.responder else 0.0
         if evento.tipo == "audio":
             if len(self._ultimo_audio) > 1000:          # só a rajada importa: as horas velhas saem
                 self._ultimo_audio = {k: v for k, v in self._ultimo_audio.items()
@@ -724,9 +727,14 @@ class Atendimento:
 
     def _tempo_de_espera(self, escritorio: Escritorio, agente: Agente | None, lead: Lead, evento: Evento,
                          transcricao: str | None = None, em_rajada: bool | None = None,
-                         agora_s: float | None = None) -> float:
+                         agora_s: float | None = None, primeira: bool = False) -> float:
         if lead.telefone in self._numeros_de_teste(escritorio, agente):
             return float(escritorio.config.get("espera_teste_s", 1))
+        if primeira and evento.tipo == "texto":
+            # 1ª mensagem do lead: a espera curta do agente (padrão ESPERA_PRIMEIRA_S), nunca maior que a escolhida.
+            curta = float((agente.config.get("espera_primeira_s") if agente else None) or self.ESPERA_PRIMEIRA_S)
+            normal = self._tempo_de_espera(escritorio, agente, lead, evento, transcricao, em_rajada, agora_s)
+            return min(curta, normal)
         if agente and agente.config.get("espera_s"):
             fixo = float(agente.config["espera_s"])         # o escritório escolheu um tempo fixo de resposta
             if evento.tipo == "audio" or evento.tipo in self.MIDIAS_EM_RAJADA:
@@ -760,6 +768,7 @@ class Atendimento:
         return max(self.config.espera_minima_s, min(self.config.espera_maxima_s, proporcional))
 
     MIDIAS_EM_RAJADA = ("imagem", "video", "documento")
+    ESPERA_PRIMEIRA_S = 10.0     # 1ª mensagem de texto do lead (o mínimo do painel)
     ESPERA_EXTRA_DA_MIDIA_S = 20.0
     AUDIOS_EM_RAJADA_S = 180.0
 
