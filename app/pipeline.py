@@ -2186,13 +2186,19 @@ class Atendimento:
         if ultima_do_lead is None:
             return False
         if historico is not None:
-            return any(m.autor == "humano" and m.enviada_em and m.enviada_em > ultima_do_lead for m in historico[-20:])
+            return any(self._resposta_da_equipe(m, ultima_do_lead) for m in historico[-20:])
         try:
             historico = await self.repo.historico(id_lead, 20)
         except Exception:
             log.exception("falha ao ler o histórico do lead %s", id_lead)
             return False
-        return any(m.autor == "humano" and m.enviada_em and m.enviada_em > ultima_do_lead for m in historico)
+        return any(self._resposta_da_equipe(m, ultima_do_lead) for m in historico)
+
+    @classmethod
+    def _resposta_da_equipe(cls, m: Any, depois_de: Any) -> bool:
+        """Fala da equipe depois da mensagem do lead; a boas-vindas automática do WhatsApp não é resposta (09/12)."""
+        texto = unicodedata.normalize("NFKD", str(getattr(m, "texto", "") or "")).encode("ascii", "ignore").decode()
+        return getattr(m, "autor", None) == "humano" and bool(m.enviada_em) and m.enviada_em > depois_de             and not cls._BOAS_VINDAS_AUTOMATICA.search(texto)
 
     def _por_que_nao_atende(self, escritorio: Escritorio, agente: Agente | None, lead: Lead,
                             etapa: Any, modo: str) -> str | None:
