@@ -201,3 +201,21 @@ def test_texto_quebrado_auditoria_10_12():
     assert turno._complemento_da_anterior("Pode ser aproximado. ")
     assert turno._complemento_da_anterior("Se sim, por quanto tempo? ")
     assert not turno._complemento_da_anterior("Você trabalhava de carteira assinada na época do acidente? ")
+
+
+def test_ainda_nao_e_nao():
+    from app.cerebro import resposta_curta
+    from app.cerebro.extrator import normalizar
+    assert resposta_curta.sim_nao(normalizar("Ainda não"), "Ainda não") == ("nao", True)
+    assert resposta_curta.sim_nao(normalizar("ainda"), "ainda") is None
+
+
+def test_profissao_ja_respondida():
+    from types import SimpleNamespace
+    h = [{"autor": "você", "texto": "Qual era a sua profissão na época do acidente?"},
+         {"autor": "lead", "texto": "Encarregada Serviço Gerais"}]
+    e = SimpleNamespace(historico=h, novas=["Em condomínio"])
+    assert turno._profissao_ja_respondida(e, ["Me fala qual era sua profissão na época do acidente?"])
+    e2 = SimpleNamespace(historico=[h[0]], novas=["não entendi"])
+    assert not turno._profissao_ja_respondida(e2, ["Qual era a sua profissão na época do acidente?"])
+    assert not turno._profissao_ja_respondida(e, ["Você trabalhava de carteira assinada?"])

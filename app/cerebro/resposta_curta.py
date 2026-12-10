@@ -27,7 +27,9 @@ _SIM = (r"sim+|s|ss|si|isso|isso mesmo|exato|exatamente|claro|claro que sim|com 
         r"positivo|afirmativo|aham|uhum|unhum|sim senhor|sim senhora|pode ser|recebi|recebo|tenho|tive|fiquei|estava|"
         r"era|sou|trabalhava|ja|e|eh|e sim|e isso")   # "é" sozinho (01/12: "é" ao "já é aposentado?" não valia)
 _NAO = (r"nao+|n|nn|nunca|jamais|negativo|de jeito nenhum|nem|nada|nenhum|nenhuma|nao senhor|nao senhora|"
-        r"nao tenho|nao recebo|nao recebi|nao sou|nao estava|nao era|nao fiquei|nunca tive|nunca recebi")
+        r"nao tenho|nao recebo|nao recebi|nao sou|nao estava|nao era|nao fiquei|nunca tive|nunca recebi|"
+        # Auditoria de 10/12: "Ainda não" ao "já tem advogado?" ficava sem leitura e a IA perguntava de novo (3 leads).
+        r"ainda nao|nao ainda|ainda nao tenho|por enquanto nao|ainda nada|nenhum ainda|ainda nenhum")
 _NAO_SEI = r"nao sei|sei la|nao lembro|nao me lembro|nao tenho certeza|talvez|nao sei dizer|nao sei te dizer"
 # Cortesias que podem vir junto ("não, senhora, obrigado"): não mudam a resposta.
 _COMPLEMENTO = r"(?:\s+(?:senhor|senhora|sr|sra|moca|doutor|doutora|obrigad[oa]|obg|viu|ta|tá|ok|kk+|rs+|hein|ne|uai|so|mesmo))*"

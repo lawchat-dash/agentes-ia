@@ -1157,6 +1157,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                                     saida.fatos_depois, entrada.novas)
         if _pergunta_de_quem_e_a_renda([m["texto"] for m in mensagens if m["tipo"] == "texto"], entrada, saida):
             ja_informados.append("que só ele(a) tem renda na casa")
+        if _profissao_ja_respondida(entrada, [m["texto"] for m in mensagens if m["tipo"] == "texto"]):
+            ja_informados.append("a profissão na época")
         if ja_informados:
             guardas.append(_Guarda("pergunta_de_dado_informado",
                                    "O lead já informou " + ", ".join(ja_informados) + " (veja DADOS JÁ INFORMADOS): não "
@@ -6159,6 +6161,29 @@ def _pergunta_de_dado_informado(textos: list[str], fatos: dict[str, Any], novas:
 
 
 _PERGUNTA = re.compile(r"[^?.!\n]*\?")
+
+# Auditoria de 10/12 (4 leads do Auxílio): "Encarregada de serviços gerais, em condomínio" e a IA perguntou de novo "qual
+# era sua profissão na época do acidente?". A profissão do SDR não vira fato; a trava olha a conversa: a IA já perguntou
+# a profissão e o lead respondeu logo depois com alguma coisa que não é "não sei"/"não entendi".
+_PERGUNTA_DE_PROFISSAO = re.compile(r"\b(?:profissao|o que voce fazia|qual (?:era )?(?:o )?seu (?:trabalho|servico|cargo)|"
+                                    r"em que voce trabalhava|trabalhava (?:com|de) que)\b")
+_NAO_RESPONDEU_PROFISSAO = re.compile(r"^\W*(?:nao sei|nao entendi|como assim|oi|ola|\?+|hum+|o que)\W*$")
+
+
+def _profissao_ja_respondida(entrada: Entrada, textos: list[str]) -> bool:
+    if getattr(entrada, "etapa", "sdr") not in ("sdr", "periododegraca"):
+        return False                          # no contrato a profissão de hoje é outro dado (qualificação do contrato)
+    if not any(_PERGUNTA_DE_PROFISSAO.search(normalizar_texto(q)) for t in textos for q in _PERGUNTA.findall(t or "")):
+        return False
+    mensagens = [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]
+    perguntou = False
+    for m in mensagens:
+        texto = normalizar_texto(str(m.get("texto") or ""))
+        if m.get("autor") != "lead":
+            perguntou = bool(_PERGUNTA_DE_PROFISSAO.search(texto)) and "?" in str(m.get("texto") or "")
+        elif perguntou and texto and not _NAO_RESPONDEU_PROFISSAO.match(texto):
+            return True
+    return False
 
 # Teste do dono (07/12, BPC Autismo): "Somente eu, 1621" e a IA perguntou "é só seu ou tem mais alguém com renda?",
 # ouviu "somente eu" de novo e ainda confirmou "é só sua, certo?". Quem tem renda não vira fato: a trava olha a fala.
