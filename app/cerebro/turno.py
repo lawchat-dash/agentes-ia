@@ -1250,6 +1250,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # estava protegido pelo INSS" e foi ao Closer. Saída depois do acidente não conta para o período de graça.
             guardas.append(_Guarda("saida_depois_do_acidente", ORIENTACAO_SAIDA_DEPOIS_DO_ACIDENTE.format(
                 saida=_ano(saida.fatos_depois.get("demissao_ano")), acidente=_ano(saida.fatos_depois.get("acidente_ano")))))
+        if destino in ("periododegraca", "desqualificado") and _familia(produto) == "auxilio_acidente" \
+                and _segurado_especial(entrada, saida):
+            # 10/12 (dono): pescador artesanal é segurado especial, igual ao rural. Auditoria do dia: um pescador foi
+            # desqualificado "por não ter carteira" e um rural e uma pescadora foram para o período de graça.
+            guardas.append(_Guarda("segurado_especial", ORIENTACAO_SEGURADO_ESPECIAL))
         if destino == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt":
             # 09/12 (lead real, Auxílio): carteira assinada na data do acidente já confirmada e a IA foi ao período de
             # graça (umas seis perguntas a mais: saída do emprego, seguro-desemprego, data de novo).
@@ -5772,6 +5777,22 @@ def _lead_mandou_documento_medico(entrada: Entrada) -> bool:
 # disse que trabalhava na roça/pesca ou respondeu "sim" à pergunta de trabalhador rural.
 _PEDE_PROVA_RURAL = re.compile(r"prova do trabalho rural|bloco de produtor|nota de venda da producao|\bpronaf\b|"
                                r"documento rural|\bitr\b|\bccir\b|caf/dap")
+ORIENTACAO_SEGURADO_ESPECIAL = (
+    "O lead é segurado especial (trabalho rural ou pescador artesanal na época do acidente). Segurado especial não "
+    "precisa de carteira assinada nem vai para o período de graça, e não é desqualificado por falta de carteira (decisão "
+    "do escritório). Siga o roteiro do rural: pergunte se tem algum documento do trabalho rural ou da pesca (carteira de "
+    "pescador, RGP, bloco de produtor, declaração do sindicato ou da colônia, nota de venda) e siga para o próximo passo.")
+
+
+def _segurado_especial(entrada: "Entrada", saida: "Saida") -> bool:
+    if str(saida.fatos_depois.get("vinculo_na_data") or "") == "rural":
+        return True
+    falas = normalizar_texto(" ".join([*(str(m.get("texto") or "") for m in entrada.historico or []
+                                         if m.get("autor") == "lead"), *(str(t or "") for t in entrada.novas or [])]))
+    return bool(re.search(r"\b(?:pescador\w* artesana\w*|pesca artesana\w*|segurad\w* (?:especial|como pescador))\b",
+                          falas)) and not _NEGA_RURAL.search(falas)
+
+
 _FALA_RURAL = re.compile(r"\b(?:roca|rural|lavoura|lavrador|agricultor|agricultura|pescador|pesca|sitio|fazenda|"
                          r"plantac|plantava|plantio|colheita|boia.?fria|meeiro|segurado especial|gado|curral|ordenha)")
 _NEGA_RURAL = re.compile(r"\bnao\b.{0,25}\b(?:rural|roca|lavoura|agricultor|pescador|pesca|fazenda|sitio)")

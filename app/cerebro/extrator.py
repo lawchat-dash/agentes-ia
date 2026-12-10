@@ -79,7 +79,8 @@ GUIA_AUXILIO_ACIDENTE = f"""Fatos possíveis e valores aceitos:
 Como preencher alguns deles:
 - vinculo_na_data é a situação NA DATA DO ACIDENTE ("não trabalho" hoje é diferente de "não trabalhava" na época): \
 clt (carteira assinada) | empregado_sem_registro (trabalhava para patrão ou empresa sem carteira) | desempregado | \
-mei_autonomo_ci (por conta própria, MEI, bico, autônomo) | rural (roça, lavoura, agricultura familiar) | \
+mei_autonomo_ci (por conta própria, MEI, bico, autônomo) | rural (roça, lavoura, agricultura familiar, pescador \
+artesanal) | \
 servidor_estatutario (concursado) | nunca_trabalhou | nao_sabe. {aa.GUIA_DO_VINCULO}
 - tem_advogado_no_caso é só advogado cuidando DESTE caso. Advogado para outro assunto não conta.
 - auxilio_doenca: {aa.GUIA_DO_AUXILIO_DOENCA}

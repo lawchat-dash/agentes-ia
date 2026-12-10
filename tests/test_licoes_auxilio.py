@@ -236,3 +236,12 @@ def test_profissao_nao_vira_nome():
     from app.cerebro.catalogo import nome_valido
     assert nome_valido("Encarregada Serviço Gerais") is None
     assert nome_valido("Maria Aparecida") == "Maria Aparecida"
+
+
+def test_pescador_artesanal_e_segurado_especial():
+    from types import SimpleNamespace
+    e = SimpleNamespace(historico=[{"autor": "lead", "texto": "Era segurado como pescador artesanal."}], novas=["sim"])
+    assert turno._segurado_especial(e, SimpleNamespace(fatos_depois={}))
+    e2 = SimpleNamespace(historico=[{"autor": "lead", "texto": "trabalhava numa loja"}], novas=["sim"])
+    assert not turno._segurado_especial(e2, SimpleNamespace(fatos_depois={}))
+    assert turno._segurado_especial(e2, SimpleNamespace(fatos_depois={"vinculo_na_data": "rural"}))

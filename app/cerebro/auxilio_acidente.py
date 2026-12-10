@@ -106,7 +106,8 @@ GUIA_DO_VINCULO = (
     "Também são clt: contrato de experiência, temporário, terceirizado, registrado pela empreiteira, doméstica "
     "registrada. empregado_sem_registro: trabalhava para patrão ou empresa sem carteira (\"não era registrado\", \"iam "
     "assinar\", \"o patrão pagava o INSS pra mim\", doméstica ou cuidadora sem registro, diária para o mesmo patrão). Com "
-    "duas respostas seguidas, vale a que fala da época.")
+    "duas respostas seguidas, vale a que fala da época. Pescador ou pescadora artesanal (vive da pesca, com ou sem "
+    "carteira de pescador) é rural: segurado especial, igual ao trabalhador da roça (decisão do dono, 10/12).")
 GUIA_DO_AUXILIO_DOENCA = (
     "sim | nao. sim só se o INSS PAGOU por causa DESTE acidente. INPS, encostado, me assistiram ou recebi do INSS = sim. "
     "Recebeu um tempo e depois cortaram ou negaram a prorrogação = sim. Pediu e o INSS negou, recurso negado, DPVAT, "
