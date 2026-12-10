@@ -331,7 +331,6 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const [byok, setByok] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [temperature, setTemperature] = useState([editData?.temperature ?? TEMPERATURA_INDICADA]);
-  // No guia a espera indicada é 30s (desenho aprovado: "Já vem no padrão indicado"); no fluxo antigo continua 10s.
   const [responseDelay, setResponseDelay] = useState<number>(editData?.responseDelay ?? 50); // segundos (50 s recomendado, 10/12)
   const [charsMsg, setCharsMsg] = useState<number>(editData?.charsMsg ?? 0); // caracteres por mensagem (0 = padrão)
   const [humanPause, setHumanPause] = useState<number>(editData?.humanPause ?? 30); // minutos (-1 = nunca)

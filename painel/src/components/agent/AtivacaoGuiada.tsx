@@ -270,13 +270,13 @@ export function GuiaComportamento({ espera, aoEspera, tamanho, aoTamanho, pausa,
           : <><span className="v6-tudo mud">Você mudou alguma coisa.</span><button type="button" className="ag-btn borda peq" onClick={voltarAoIndicado}>↺ Voltar ao indicado</button></>}
       </div>
       <div className="v6-grade">
-        <CartaoV6 ico="⏱️" titulo="Espera antes de responder" sub="Junta as mensagens e responde de uma vez" ok={espera === 30} indicado="30s"
+        <CartaoV6 ico="⏱️" titulo="Espera antes de responder" sub="Junta as mensagens e responde de uma vez" ok={espera === COMPORTAMENTO_INDICADO.espera} indicado={`${COMPORTAMENTO_INDICADO.espera}s`}
           visual={<div className="v6-esp">
             <div className="v6-col"><i className="l">Oi</i><i className="l">sofri um acidente</i><i className="l">fiquei com sequela</i></div>
-            <div className="v6-rel" style={{ ["--p" as any]: espera / 45 }}><b>{espera}s</b></div>
+            <div className="v6-rel" style={{ ["--p" as any]: Math.min(espera / 60, 1) }}><b>{espera}s</b></div>
             <div className="v6-col v6-resp"><i className="dig6"><b /><b /><b /></i><i className="ia">Oi! Sinto muito pelo acidente…</i></div>
           </div>}
-          controle={<Seg valor={espera} aoMudar={aoEspera} opcoes={[[5, "5s"], [10, "10s"], [15, "15s"], [20, "20s"], [30, "30s", true], [45, "45s"]]} />} />
+          controle={<Seg valor={espera} aoMudar={aoEspera} opcoes={[[10, "10s"], [20, "20s"], [30, "30s"], [45, "45s"], [50, "50s", true], [60, "60s"]]} />} />
         <CartaoV6 ico="💬" titulo="Tamanho das mensagens" sub="Em quantos balões a resposta chega" ok={tamanho === 0} indicado="Médias"
           visual={<div className="v6-bal" key={tamanho}>{baloes.map((t, i) => <i key={i}>{t}</i>)}</div>}
           controle={<Seg valor={tamanho} aoMudar={aoTamanho} opcoes={[[160, "Curtas"], [0, "Médias", true], [600, "Longas"], [2000, "Um balão"]]} />} />

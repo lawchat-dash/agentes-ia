@@ -317,21 +317,28 @@ export default function Guia() {
               <span className="g-an-txt">A IA responde todo mundo que manda mensagem. Se um cliente ou lead antigo escrever, ela pode tratar como lead novo e tentar fechar, porque o histórico fica no WhatsApp do celular, não na memória da IA.</span></div></section>
           </div>
           {video("whatsapp", "Como conectar o número da IA", "3")}
-          <section className={`g-cta${conexao ? " feito" : ""}`}>
-            <span className="g-cta-ico">{conexao ? <Check size={24} /> : <MessageCircle size={24} />}</span>
-            <div className="g-cta-txt"><span className="g-cta-olho">{conexao ? "Pronto" : "Faça agora · próximo passo"}</span>
-              <b>{conexao ? "Canais de atendimento aberto numa nova aba" : "Abra os Canais de atendimento e conecte o número"}</b>
-              <span className="g-cta-sub">{conexao ? "Conecte o número por lá e volte para esta aba. Na parte 2 tem a demonstração, passo a passo." : "Abre numa aba nova. Este guia continua aberto aqui."}</span></div>
-            {conexao
-              ? <a className="g-btn g-borda" href="/minha-conta/canais" target="_blank" rel="noreferrer"><ArrowRight size={14} />Abrir de novo</a>
-              : <a className="g-btn g-verde" href="/minha-conta/canais" target="_blank" rel="noreferrer" onClick={() => setConexao(true)}>Abrir os Canais <ArrowRight size={16} /></a>}
+          <section className={`g-cta g-cta-canal${conexao ? " andando" : ""}`}>
+            <div className="g-cta-topo">
+              <span className="g-cta-ico"><MessageCircle size={24} /></span>
+              <div className="g-cta-txt"><span className="g-cta-olho">{conexao ? "Agora é lá na outra aba" : "Faça agora · é aqui que você conecta o número"}</span>
+                <b>{conexao ? "Conecte o número na aba dos Canais que abriu" : "Clique no botão para abrir a tela de conectar o número"}</b>
+                <span className="g-cta-sub">{conexao ? "Não achou a aba? Clique em Abrir de novo. Este guia continua aqui." : "A conexão do WhatsApp é feita na tela Canais de atendimento. Ela abre numa aba nova e este guia continua aqui."}</span></div>
+              {conexao
+                ? <a className="g-btn g-borda" href="/minha-conta/canais" target="_blank" rel="noreferrer"><ArrowRight size={14} />Abrir de novo</a>
+                : <a className="g-btn g-verde" href="/minha-conta/canais" target="_blank" rel="noreferrer" onClick={() => setConexao(true)}>Abrir tela de conectar <ArrowRight size={16} /></a>}
+            </div>
+            <ol className="g-cta-passos">
+              <li className={conexao ? "ok" : "agora"}><span>{conexao ? <Check size={13} /> : 1}</span><div><b>Abrir os Canais</b><small>pelo botão acima</small></div></li>
+              <li className={conexao ? "agora" : ""}><span>2</span><div><b>Novo canal → API Lite - QR Code</b><small>leia o QR code com o celular do número</small></div></li>
+              <li><span>3</span><div><b>Voltar aqui e ir para a parte 2</b><small>para conferir se conectou</small></div></li>
+            </ol>
           </section>
         </div>
       </>
     );
     voltar = { rotulo: "Voltar", acao: () => ir(2) };
     const t = travaVideo("3", "whatsapp");
-    dica = t ? <><Lock size={13} /> Dê play no vídeo da etapa para liberar o próximo passo.</> : conexao ? "Canais aberto. Agora conecte o número seguindo a parte 2." : "Abra os Canais e depois continue para a parte 2.";
+    dica = t ? <><Lock size={13} /> Dê play no vídeo da etapa para liberar o próximo passo.</> : conexao ? "Conectou na outra aba? Vá para a parte 2 para conferir." : "Primeiro clique em Abrir tela de conectar, ali em cima.";
     extra = <button type="button" className="g-btn g-borda g-peq" onClick={() => setPular(true)}>Não vou conectar agora</button>;
     continuar = { rotulo: "Ir para a parte 2", travado: t, acao: () => ir(3, 2) };
   } else if (etapa === 3) {
@@ -605,9 +612,7 @@ export default function Guia() {
         <div className="g-menu"><span className="g-item"><Home size={16} />Guia de ativação</span></div>
         <div className="g-dir">
           <a className="g-pilula" href="/ajuda" target="_blank" rel="noreferrer"><LifeBuoy size={15} />Ajuda</a>
-          <button type="button" className="g-pilula" onClick={sairDepois} title="O guia continua de onde você parou">Continuar depois</button>
-          <span className="g-avatar" aria-hidden>{primeiroNome.charAt(0).toUpperCase()}</span>
-        </div>
+          <button type="button" className="g-pilula" onClick={sairDepois} title="O guia continua de onde você parou">Continuar depois</button>        </div>
       </nav></div>
 
       <div className="g-fases">{fases}</div>
