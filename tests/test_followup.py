@@ -75,6 +75,9 @@ async def test_envia_segue_a_cadencia_cancela_e_desiste():
         lead = await pool.fetchval(
             """insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_etapa, id_sessao_helena, ultima_mensagem_lead_em)
                values ($1, $2, $3, $4, $5, 'sessao-fu', $6) returning id""", esc, contato, canal, agente, sdr, base - timedelta(minutes=1))
+        # 07/12: o follow-up só usa o nome dito na conversa (fato), nunca o do contato no WhatsApp.
+        await pool.execute("""insert into agentesia_lead_fatos (id_escritorio, id_lead, chave, valor, fonte)
+                              values ($1, $2, 'nome', to_jsonb('Maria'::text), 'extrator')""", esc, lead)
 
         quando = await servico.agendar(pool, str(lead), base)
         assert quando is not None and abs((quando - (base + timedelta(hours=1))).total_seconds()) < 60

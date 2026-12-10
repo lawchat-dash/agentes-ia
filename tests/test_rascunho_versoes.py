@@ -83,7 +83,7 @@ async def test_laboratorio_roda_o_motor_com_o_rascunho_sem_numero_e_sem_gastar(a
     assert r.status_code == 200, r.text
     corpo = r.json()
     assert corpo["etapa"] == "sdr" and corpo["etapa_nome"]
-    assert [m["texto"] for m in corpo["mensagens"]] == ["Entendi. Ficou com alguma sequela?"]
+    assert [m["texto"] for m in corpo["mensagens"]] == ["Ficou com alguma sequela?"]   # 09/12: o "Entendi." da abertura sai
     assert corpo["fatos"].get("acidente_descricao") == "caí da moto"
     assert any(f["chave"] == "acidente_descricao" for f in corpo["fatos_novos"])
     assert corpo["travas"] and all(t["codigo"] and t["orientacao"] for t in corpo["travas"]), corpo["travas"]

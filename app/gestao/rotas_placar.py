@@ -322,7 +322,7 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         filtro = " and m.id_escritorio = $2::uuid"
     q_msgs = pool.fetch(f"""select m.id_lead::text as lead, m.id_escritorio::text as esc, m.autor,
                                        {produto_sql('l')} as produto,
-                                       case when m.autor = 'ia' then left(coalesce(m.texto, ''), 400) end as texto,
+                                       case when m.autor in ('ia', 'lead') then left(coalesce(m.texto, ''), 400) end as texto,  -- o do lead: só para saber se respondeu (09/12)
                                        m.situacao_envio, m.enviada_em
                                   from agentesia_mensagens m
                                   join agentesia_leads l on l.id = m.id_lead

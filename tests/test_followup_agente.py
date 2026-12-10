@@ -116,6 +116,9 @@ async def base():
             """insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_etapa, id_sessao_helena, ultima_mensagem_lead_em)
                values ($1, $2, $3, $4, $5, $6, $7) returning id""", esc, contato, canal, agente_id, sdr, "sessao-" + uuid.uuid4().hex[:6],
             b - timedelta(minutes=5))
+        # 07/12: o follow-up só usa o nome dito na conversa (fato), nunca o do contato no WhatsApp.
+        await pool.execute("""insert into agentesia_lead_fatos (id_escritorio, id_lead, chave, valor, fonte)
+                              values ($1, $2, 'nome', to_jsonb('Ana'::text), 'extrator')""", esc, lead)
         for autor, minutos, texto in [("ia", 30, "Oi! Como posso ajudar?"), ("lead", 10, "estou no trabalho agora"),
                                       ("ia", 2, "Sem problema! Ficou com alguma sequela?")]:
             await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, $3, 'texto', $4, $5)",

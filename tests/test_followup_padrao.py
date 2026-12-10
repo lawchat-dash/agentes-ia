@@ -269,6 +269,9 @@ async def disparo():
             """insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_etapa, id_sessao_helena, ultima_mensagem_lead_em)
                values ($1, $2, $3, $4, $5, $6, $7) returning id""", esc, contato, canal, agente, etapas["sdr"], "sessao-" + uuid.uuid4().hex[:6],
             base - timedelta(minutes=1))
+        # 07/12: o follow-up só usa o nome dito na conversa (fato), nunca o do contato no WhatsApp.
+        await pool.execute("""insert into agentesia_lead_fatos (id_escritorio, id_lead, chave, valor, fonte)
+                              values ($1, $2, 'nome', to_jsonb('Maria'::text), 'extrator')""", esc, lead)
         await pool.execute(
             "insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para) values ($1, $2, $3, 0, $4, now() - interval '1 minute')",
             esc, lead, agente, base)

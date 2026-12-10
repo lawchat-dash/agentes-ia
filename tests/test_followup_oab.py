@@ -138,6 +138,9 @@ async def fu():
         conversa = [("lead", 30, "oi"), ("ia", 25, "Olá! Como posso ajudar?")]
         if respondeu:
             conversa += [("lead", 10, "sofri um acidente"), ("ia", 2, "Entendi. Ficou com sequela?")]
+        # 07/12: o follow-up só usa o nome dito na conversa (fato), nunca o do contato no WhatsApp.
+        await pool.execute("""insert into agentesia_lead_fatos (id_escritorio, id_lead, chave, valor, fonte)
+                              values ($1, $2, 'nome', to_jsonb('Maria'::text), 'extrator')""", esc, lead)
         for autor, minutos, texto in conversa:
             await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, $3, 'texto', $4, $5)",
                                esc, lead, autor, texto, base - timedelta(minutes=minutos))
