@@ -75,7 +75,7 @@ class Entrada:
     modo_audio: str = ""
     # Mensagens novas que vieram de áudio (a transcrição): o nome dito só no áudio não vai para o cumprimento (AA P34).
     novas_de_audio: list[str] = field(default_factory=list)
-    # 09/12 (lead real, Gil): o áudio do lead saiu ANTES da última pergunta da IA (chegou enquanto ela respondia) e foi lido
+    # 09/12 (lead real D): o áudio do lead saiu ANTES da última pergunta da IA (chegou enquanto ela respondia) e foi lido
     # como a resposta dela ("fariam diferença?" -> "boas chances" -> honorários). Com isso marcado, não avança de etapa.
     novas_antes_da_pergunta: bool = False
     # Entrada do lead (app/cerebro/entrada_do_lead.py): o que o modelo da etapa vê (a mensagem original). None = novas.
@@ -939,6 +939,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_NAO_ENTENDEU)
     if entrada.novas_antes_da_pergunta:
         linhas.append("\n" + LINHA_ANTES_DA_PERGUNTA)
+    if _enxurrada(entrada):
+        linhas.append("\n" + LINHA_ENXURRADA)
+    if entrada.etapa in ("sdr", "closer", "periododegraca") and _assinou_com_outro_advogado(entrada) \
+            and str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "nao":
+        # Regra geral do dono (10/12): contrato com outro advogado desqualifica; a IA fica sabendo já no SDR.
+        linhas.append("\n(sistema) " + ORIENTACAO_ADVOGADO_COM_CONTRATO)
     # A busca na base nem sempre acha a objeção ("tá parecendo golpe ganhar quase 7 mil", teste do dono 29/11; 08/12: com
     # 19 objeções elas só chegam pela busca, e a IA inventou o link do áudio de golpe). A objeção que o lead trouxe vai
     # junto, com o áudio de hoje, e o link passa a valer (pedido do dono, 09/12: todos os produtos, todas as objeções).
@@ -1175,14 +1181,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("prova_rural_sem_rural", ORIENTACAO_PROVA_RURAL))
         if _familia(produto) == "auxilio_acidente" and _so_depois_que_acabar(textos_ditos):
             guardas.append(_Guarda("so_depois_que_acabar", ORIENTACAO_SO_DEPOIS_QUE_ACABAR))   # leve: refaz uma vez
+        if _familia(produto) == "auxilio_acidente" and any(_PERGUNTA_DE_PENSAO.search(normalizar_texto(q))
+                                                           for t in textos_ditos for q in _PERGUNTA.findall(t or "")):
+            # 10/12 (lead real, lead B): "pensão por morte do meu marido" e a IA perguntou 2 vezes se era do INSS ou
+            # alimentícia (pergunta do BPC). No auxílio-acidente a pensão não muda nada (dono, 10/12).
+            guardas.append(_Guarda("pensao_no_auxilio", ORIENTACAO_PENSAO_NO_AUXILIO))
         if _so_eco_do_lead(entrada, textos_ditos):
             guardas.append(_Guarda("eco_sozinho", ORIENTACAO_ECO_SOZINHO))
-        if destino == "closer" and _assinou_com_outro_advogado(entrada):
-            # 10/12 (lead real, Valmir): "assinei com o advogado, mas ele sumiu" e a IA foi ao Closer. Regra geral do dono
+        if destino == "closer" and _assinou_com_outro_advogado(entrada) \
+                and str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "nao":
+            # 10/12 (lead real, lead C): "assinei com o advogado, mas ele sumiu" e a IA foi ao Closer. Regra geral do dono
             # (todos os escritórios e produtos): contrato com outro advogado para este caso desqualifica.
             guardas.append(_Guarda("advogado_com_contrato", ORIENTACAO_ADVOGADO_COM_CONTRATO))
         if etapa == "periododegraca" and destino == "closer" and _saida_depois_do_acidente(saida.fatos_depois):
-            # 09/12 (lead real, Gil): acidente em 1996, "última carteira antes do acidente" em 2008 e a IA disse "você
+            # 09/12 (lead real D): acidente em 1996, "última carteira antes do acidente" em 2008 e a IA disse "você
             # estava protegido pelo INSS" e foi ao Closer. Saída depois do acidente não conta para o período de graça.
             guardas.append(_Guarda("saida_depois_do_acidente", ORIENTACAO_SAIDA_DEPOIS_DO_ACIDENTE.format(
                 saida=_ano(saida.fatos_depois.get("demissao_ano")), acidente=_ano(saida.fatos_depois.get("acidente_ano")))))
@@ -5310,6 +5322,12 @@ def _lead_nao_sabe(entrada: Entrada) -> bool:
     return bool(_LEAD_NAO_SABE.search(normalizar_texto(_do_proprio_lead(list(entrada.novas or [])))))
 
 
+_PERGUNTA_DE_PENSAO = re.compile(r"\bpensao\b")
+ORIENTACAO_PENSAO_NO_AUXILIO = ("No auxílio-acidente a pensão (por morte de outra pessoa ou alimentícia) não muda nada: "
+                                "não pergunte sobre ela nem peça o tipo. Siga para a próxima pergunta do roteiro.")
+_RAIZES_GENERICAS = frozenset({"acide", "epoca", "hoje", "agora", "antes", "depoi", "voce", "senho", "caso", "pedid"})
+
+
 def _fatos_respondem(entrada: Entrada, fatos_novos: list[dict[str, Any]], pergunta: str) -> bool:
     """Um fato novo do lead (não do sistema) responde à pergunta repetida: perguntar de novo é o certo (corrigiu a cidade,
     mandou o CPF). Fora da coleta do contrato o fato tem de ser do assunto da pergunta (raiz em comum na chave ou no
@@ -5317,7 +5335,10 @@ def _fatos_respondem(entrada: Entrada, fatos_novos: list[dict[str, Any]], pergun
     coleta (contratos, assinatura) qualquer dado novo é avanço. Quem disse que não sabe não libera."""
     if _lead_nao_sabe(entrada):
         return False
-    alvo = _raizes_do_assunto(pergunta)
+    # 10/12 (lead real, lead B): "qual era sua profissão na época do acidente?" repetida passou porque um fato novo
+    # qualquer do acidente casava com "acidente"/"época" (e o nome do lead na pergunta). Só o assunto de verdade conta.
+    nome = _raizes_do_assunto(" ".join(str(entrada.fatos.get(c) or "") for c in ("nome", "acidentado_nome")))
+    alvo = _raizes_do_assunto(pergunta) - _RAIZES_GENERICAS - nome
     for fato in fatos_novos or []:
         if fato.get("fonte", "extrator") == "sistema":
             continue
@@ -8303,7 +8324,7 @@ def _resposta_do_pedido_de_correcao(entrada: Entrada, extracao: Any, pergunta: s
 TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "pergunta_de_dado_informado",
                       "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise",
                       "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado",
-                      "documento_ja_enviado", "prova_rural_sem_rural")
+                      "documento_ja_enviado", "prova_rural_sem_rural", "pensao_no_auxilio")
 TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
@@ -8357,6 +8378,8 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
     if "documento_ja_enviado" in codigos and "?" in frase and _PERGUNTA_DE_DOCUMENTO.search(normalizar_texto(frase)):
         return True
     if "prova_rural_sem_rural" in codigos and _PEDE_PROVA_RURAL.search(normalizar_texto(frase)):
+        return True
+    if "pensao_no_auxilio" in codigos and "?" in frase and _PERGUNTA_DE_PENSAO.search(normalizar_texto(frase)):
         return True
     if "advogado_negado" in codigos and _DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(frase)):
         return True
@@ -8727,7 +8750,12 @@ _NEGATIVA_OU_MOTIVO = re.compile(_ANUNCIA_NEGATIVA.pattern + "|" + _MOTIVO_RENDA
 _ASSINOU_COM_ADVOGADO = re.compile(
     r"\b(?:assinei|assinou|assinamos|fiz|fechei)\b[^.!?]{0,40}\b(?:contrato|procuracao|com (?:o |um |uma |a )?"
     r"(?:advogad\w*|doutor\w*|dra?\b|escritorio))"
-    r"|\b(?:advogad\w*|doutor\w*|escritorio)\b[^.!?]{0,60}\b(?:assinei|assinou|contrato assinado|procuracao)\b")
+    r"|\b(?:advogad\w*|doutor\w*|escritorio)\b[^.!?]{0,60}\b(?:assinei|assinou|contrato assinado|procuracao)\b"
+    # 10/12 (lead real, lead A): "arrumei uma advogada aqui da cidade, ela tá mexendo com isso" e o áudio encaminhado
+    # "sou a advogada responsável pelo seu processo".
+    r"|\b(?:arrumei|contratei|peguei|tenho|ja tenho|estou com|to com|ta com)\b (?:um |uma |o |a |meu |minha )?"
+    r"(?:advogad\w*|doutor\w*|dra\b)"
+    r"|\badvogad\w* responsavel pel[oa] (?:seu|meu|teu|processo)")
 # Decisão do dono (10/12): quem já assinou contrato ou procuração com outro advogado para este caso é desqualificado,
 # mesmo que o advogado tenha sumido e o lead queira trocar.
 ORIENTACAO_ADVOGADO_COM_CONTRATO = (
@@ -8740,8 +8768,26 @@ ORIENTACAO_ADVOGADO_COM_CONTRATO = (
 def _assinou_com_outro_advogado(entrada: Entrada) -> bool:
     falas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
     falas += [str(t or "") for t in entrada.novas or []]
-    return any(_ASSINOU_COM_ADVOGADO.search(n) and not re.search(r"\bnao (?:cheguei a )?(?:assinei|assinou|fiz|fechei)\b", n)
+    return any(_ASSINOU_COM_ADVOGADO.search(n) and not re.search(
+        r"\bnao (?:cheguei a )?(?:assinei|assinou|fiz|fechei|tenho|arrumei|contratei|peguei|estou com|to com)\b", n)
                for n in (normalizar_texto(f) for f in falas))
+
+
+# 10/12 (lead real, lead A): à pergunta do nome, o lead encaminhou de uma vez 8 laudos, o aviso da perícia e o áudio da
+# advogada dele; a IA disse "Recebi aqui os laudos" e repetiu a pergunta do roteiro. Lote grande: entender antes de seguir.
+_MIDIA_NO_LOTE = re.compile(r"^\s*\[O lead enviou")
+LINHA_ENXURRADA = (
+    "(sistema) O lead mandou de uma vez vários documentos e/ou mensagens encaminhadas. Antes de seguir o roteiro, leia "
+    "tudo e use o que mostram: diga em 1 frase o que você entendeu (ex.: \"Vi os laudos das varizes e o aviso da perícia "
+    "do INSS\"). Se aparecer advogado, processo ou perícia judicial já em andamento, siga a regra do advogado. Não "
+    "pergunte o que os documentos já respondem.")
+
+
+def _enxurrada(entrada: Entrada) -> bool:
+    novas = [str(t or "") for t in entrada.novas or []]
+    midias = sum(1 for t in novas if _MIDIA_NO_LOTE.match(t))
+    encaminhadas = sum(1 for t in novas if len(t) > 300 and not _MIDIA_NO_LOTE.match(t))
+    return midias >= 3 or (midias + encaminhadas) >= 4
 
 
 def _texto_da_analise(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:

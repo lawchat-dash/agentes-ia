@@ -46,7 +46,9 @@ CADENCIA_ANTIGA = (1, 5, 24, 72, 168, 360, 720)
 MAX_TOQUES_PADRAO = 4
 LEAD_PARADO_APOS = 3                 # toque depois do qual o lead parado vira tarefa da equipe (todas as configs)
 LEAD_PARADO_ESPERA_H = 24            # horas sem resposta depois desse toque
-LIMITES_PADRAO = {"max_toques_sem_resposta": 2, "oferecer_parar": True, "lead_parado_apos": LEAD_PARADO_APOS}
+# 10/12 (dono, pedido da Coelho): sem a frase "Se preferir que eu não mande mais mensagens" (os advogados não gostam da
+# saída oferecida). Pedido para parar dito pelo lead continua cancelando os follow-ups.
+LIMITES_PADRAO = {"max_toques_sem_resposta": 2, "oferecer_parar": False, "lead_parado_apos": LEAD_PARADO_APOS}
 FRASE_PARAR = "Se preferir que eu não mande mais mensagens, é só me avisar."
 NOTA_LEAD_PARADO = "Lead parado: retomar contato"
 

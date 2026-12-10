@@ -106,3 +106,31 @@ def test_assinou_com_outro_advogado():
         assert turno._assinou_com_outro_advogado(_e([fala], "Você já possui advogado?")), fala
     for fala in ("conversei com um advogado mas não assinei nada" , "assinei a carteira em 2019", "não tenho advogado"):
         assert not turno._assinou_com_outro_advogado(_e([fala], "Você já possui advogado?")), fala
+
+
+def test_advogada_arrumada_e_enxurrada_da_antonia():
+    fala = ("Ela arrebentou na minha viria, eu trabalhava na fábrica na época, e aí eu arrumei uma advogada aqui da "
+            "cidade, ela tá mexendo com esse estranho, nunca dá resposta de nada")
+    assert turno._assinou_com_outro_advogado(_e([fala], "Qual era sua profissão?"))
+    audio = "Olá, aqui é do escritório X. Eu sou a advogada responsável pelo seu processo."
+    assert turno._assinou_com_outro_advogado(_e([audio], "Me diz seu nome?"))
+    assert not turno._assinou_com_outro_advogado(_e(["não tenho advogado nenhum"], "Você já possui advogado?"))
+    lote = ["[O lead enviou uma imagem. O que dá para ver:] laudo"] * 8 + ["A sua PERÍCIA MÉDICA do INSS foi agendada " * 10]
+    assert turno._enxurrada(_e(lote, "Me diz seu nome?"))
+    assert not turno._enxurrada(_e(["[O lead enviou uma imagem. O que dá para ver:] laudo", "oi"], "Me diz seu nome?"))
+
+
+def test_profissao_repetida_nao_e_liberada_por_fato_do_acidente():
+    hist = [{"autor": "você", "texto": "E qual era a sua profissão na época do acidente?"},
+            {"autor": "lead", "texto": "Recepcionista no hospital"}, {"autor": "lead", "texto": "Mas estava como cargo comicidado"}]
+    e = turno.Entrada(escritorio="e", agente="Laura", etapa="sdr", novas=["Que e cargo de confiança"], historico=hist,
+                      fatos={"nome": "Ana Maria Souza"})
+    fatos = [{"chave": "acidente_tipo", "valor": "queda fora do trabalho", "fonte": "extrator"}]
+    assert not turno._fatos_respondem(e, fatos, "Ana, qual era sua profissão na época do acidente?")
+    assert turno._fatos_respondem(e, [{"chave": "profissao", "valor": "recepcionista", "fonte": "extrator"}],
+                                  "Ana, qual era sua profissão na época do acidente?")
+
+
+def test_pergunta_de_pensao_no_auxilio_e_barrada():
+    assert "pensao_no_auxilio" in turno.TRAVAS_COM_RECORTE
+    assert turno._PERGUNTA_DE_PENSAO.search(turno.normalizar_texto("Essa pensão é do INSS, por morte de alguém?"))

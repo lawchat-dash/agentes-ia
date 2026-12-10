@@ -70,7 +70,12 @@ A pessoa parou de responder. Você vai mandar uma mensagem curta para retomar a 
   sem resposta, com o nome do beneficiário se souber.
 - Não use valor do benefício, retroativo, quantia de outro cliente, "agenda cheia", "garantir", "vitalício" nem prazo.
   Não repita o gancho de uma retomada anterior; nunca mande "??" ou "." sozinhos.
-- Uma pergunta simples no fim, fácil de responder. Nada de pressão, urgência, culpa ou cobrança ("você sumiu").
+- Uma pergunta simples no fim, fácil de responder. Nada de culpa ou cobrança ("você sumiu").
+- Dê um motivo concreto e gentil para responder agora, ligado ao caso (pedido do dono, 10/12). Ex.: "Oi! Preciso só
+  confirmar em que mês e ano aproximados foi a cirurgia do seu afastamento para eu não deixar sua análise parar aqui no
+  sistema. Você lembra mais ou menos quando foi?" ou "Oi! Estava revisando o seu caso por aqui e só ficou faltando
+  confirmar o mês e o ano aproximados da cirurgia. Você se lembra mais ou menos da data?".
+- Nunca ofereça parar de mandar mensagens ("se preferir que eu não mande mais...").
 - Não avance de etapa, não transfira, não peça documento, não mande link, áudio ou vídeo. Não prometa resultado,
   prazo ou valor. Não diga que é mensagem automática nem que vai chamar de novo depois.
 - Devolva 1 ou 2 mensagens curtas em "mensagens" (texto puro de WhatsApp); de preferência 1."""
