@@ -134,3 +134,18 @@ def test_profissao_repetida_nao_e_liberada_por_fato_do_acidente():
 def test_pergunta_de_pensao_no_auxilio_e_barrada():
     assert "pensao_no_auxilio" in turno.TRAVAS_COM_RECORTE
     assert turno._PERGUNTA_DE_PENSAO.search(turno.normalizar_texto("Essa pensão é do INSS, por morte de alguém?"))
+
+
+def test_numero_colado_no_texto_da_ia():
+    from types import SimpleNamespace
+    pergunta = "Achei aqui: Rua D, no bairro X, em Y/PA. Qual o número da casa? Se tiver complemento, me manda junto."
+    e = turno.Entrada(escritorio="e", agente="Laura", etapa="contratos", historico=[{"autor": "você", "texto": pergunta}],
+                      novas=["Achei aqui: Rua D, n° 41B, no bairro X, em Y/PA. Qual o número da casa?"])
+    saida = SimpleNamespace(fatos_novos=[], fatos_depois={})
+    turno._numero_da_casa_pela_resposta(e, saida)
+    assert saida.fatos_depois.get("numero_casa") == "41B"
+    e2 = turno.Entrada(escritorio="e", agente="Laura", etapa="contratos", historico=[{"autor": "você", "texto": pergunta}],
+                       novas=["12"])
+    saida2 = SimpleNamespace(fatos_novos=[], fatos_depois={})
+    turno._numero_da_casa_pela_resposta(e2, saida2)
+    assert saida2.fatos_depois.get("numero_casa") == "12"

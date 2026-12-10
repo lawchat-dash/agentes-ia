@@ -6743,7 +6743,9 @@ def _cep_pelo_texto(entrada: Entrada, saida: Saida) -> None:
 # novo e depois pediu para confirmar. Resposta que é só o número (com letra ou "s/n") à pergunta do número vira o fato.
 _PEDE_NUMERO_DA_CASA = re.compile(r"\bnumero (?:da|de) (?:sua )?(?:casa|residencia|endereco)\b|\bqual (?:e )?o numero\b")
 _SO_NUMERO_DA_CASA = re.compile(r"^\s*(?:n[º°o.]?\s*)?(\d{1,5}\s?[a-zA-Z]?|s\s*/?\s*n|sem numero)\s*[.!]?\s*$", re.I)
-_NUMERO_COM_ROTULO = re.compile(r"\bn[uú]mero(?: da casa| da resid[eê]ncia)?\s*(?:[:é=-]|[eé] o)?\s*(\d{1,5}[a-zA-Z]?)(?!\d)", re.I)
+# 09/12 (lead real): o lead colou o texto da IA com o número no meio ("Rua D, n° 41B, no bairro...") e a IA pediu de novo.
+_NUMERO_COM_ROTULO = re.compile(r"\bn[uú]mero(?: da casa| da resid[eê]ncia)?\s*(?:[:é=-]|[eé] o)?\s*(\d{1,5}[a-zA-Z]?)(?!\d)"
+                                r"|\bn\s*[º°]\s*(\d{1,5}[a-zA-Z]?)(?!\d)", re.I)
 
 
 _QUADRA_LOTE = re.compile(r"\b(?:quadra|qd|q)\s*\.?\s*(\d{1,4}[a-z]?)\s*,?\s*(?:e\s*)?(?:lote|lt|l)\s*\.?\s*(\d{1,4}[a-z]?)\b")
@@ -6775,7 +6777,7 @@ def _numero_da_casa_pela_resposta(entrada: Entrada, saida: Saida) -> None:
             saida.fatos_novos.append({"chave": "numero_casa", "valor": valor, "trecho": texto.strip(), "fonte": "extrator"})
             saida.fatos_depois["numero_casa"] = valor
             return
-        valor = achado.group(1).strip()
+        valor = next(g for g in achado.groups() if g).strip()
         valor = "S/N" if not re.search(r"\d", valor) else valor.upper().replace(" ", "")
         if re.sub(r"\D", "", valor) and re.sub(r"\D", "", valor) == re.sub(r"\D", "", str(saida.fatos_depois.get("cep") or "")):
             return
