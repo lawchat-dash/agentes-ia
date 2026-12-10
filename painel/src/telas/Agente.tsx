@@ -320,7 +320,7 @@ function AbaGeral({ agente, aoSalvar }: { agente: Agente; aoSalvar: (a: Agente) 
                 <label className="field"><span className="lbl">Tempo de resposta (segundos)</span>
                   <select value={form.espera_s} onChange={(e) => setForm({ ...form, espera_s: Number(e.target.value) })}>
                     <option value={0}>Automático (pelo tamanho da mensagem)</option>
-                    {[5, 10, 15, 20, 30, 45].map((s) => <option key={s} value={s}>{s} s</option>)}
+                    {[10, 20, 30, 45, 50, 60].map((s) => <option key={s} value={s}>{s} s{s === 50 ? " (recomendado)" : ""}</option>)}
                   </select></label>
               </div>
               <label className="field"><span className="lbl">Honorários</span>

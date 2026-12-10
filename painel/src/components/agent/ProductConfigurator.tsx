@@ -332,7 +332,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const [apiKey, setApiKey] = useState("");
   const [temperature, setTemperature] = useState([editData?.temperature ?? TEMPERATURA_INDICADA]);
   // No guia a espera indicada é 30s (desenho aprovado: "Já vem no padrão indicado"); no fluxo antigo continua 10s.
-  const [responseDelay, setResponseDelay] = useState<number>(editData?.responseDelay ?? (guia ? 30 : 10)); // segundos
+  const [responseDelay, setResponseDelay] = useState<number>(editData?.responseDelay ?? 50); // segundos (50 s recomendado, 10/12)
   const [charsMsg, setCharsMsg] = useState<number>(editData?.charsMsg ?? 0); // caracteres por mensagem (0 = padrão)
   const [humanPause, setHumanPause] = useState<number>(editData?.humanPause ?? 30); // minutos (-1 = nunca)
   const [activateNow, setActivateNow] = useState(true);
@@ -1414,8 +1414,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         before: editData.numeroIa || "—", after: selectedWhatsapp || "—" },
       { key: "modelo", label: "Modelo de IA", changed: selectedModel !== editData.selectedModel,
         before: modelName(editData.selectedModel), after: modelName(selectedModel) },
-      { key: "comportamento", label: "Comportamento", changed: (temperature[0] !== (editData.temperature ?? TEMPERATURA_INDICADA)) || (humanPause !== (editData.humanPause ?? 30)) || (schedule24 !== (editData.schedule24 ?? true)) || (responseDelay !== (editData.responseDelay ?? 10)),
-        before: comportamentoStr(editData.temperature ?? TEMPERATURA_INDICADA, editData.responseDelay ?? 10, editData.humanPause ?? 30, editData.schedule24 ?? true),
+      { key: "comportamento", label: "Comportamento", changed: (temperature[0] !== (editData.temperature ?? TEMPERATURA_INDICADA)) || (humanPause !== (editData.humanPause ?? 30)) || (schedule24 !== (editData.schedule24 ?? true)) || (responseDelay !== (editData.responseDelay ?? 50)),
+        before: comportamentoStr(editData.temperature ?? TEMPERATURA_INDICADA, editData.responseDelay ?? 50, editData.humanPause ?? 30, editData.schedule24 ?? true),
         after: comportamentoStr(temperature[0], responseDelay, humanPause, schedule24) },
       { key: "faq", label: "FAQ", changed: norm(faqItems) !== norm(editData.faqItems),
         before: ePlural((editData.faqItems ?? []).length, "pergunta", "perguntas"), after: ePlural(faqItems.length, "pergunta", "perguntas") },
@@ -3279,7 +3279,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                     <span className="text-xs font-semibold px-2.5 py-1 rounded-md" style={{ color: catC1, backgroundColor: `${catC1}14` }}>{responseDelay}s</span>
                   </div>
                   <div className="mt-4 flex flex-wrap gap-2">
-                    {[5, 10, 15, 20, 30, 45].map((s) => (
+                    {[10, 20, 30, 45, 50, 60].map((s) => (
                       <button
                         key={s}
                         onClick={() => setResponseDelay(s)}

@@ -200,7 +200,7 @@ export function GuiaIdentidade({ nome, aoNome, numeros, numero, aoNumero, buscan
 }
 
 // ------------------------------------------------------------------------------------------------ passo 1 · parte 2
-export const COMPORTAMENTO_INDICADO = { espera: 30, tamanho: 0, pausa: 30, temperatura: 0.5 };
+export const COMPORTAMENTO_INDICADO = { espera: 50, tamanho: 0, pausa: 30, temperatura: 0.5 };
 
 export function comportamentoNoIndicado(espera: number, tamanho: number, pausa: number, temperatura: number) {
   return espera === COMPORTAMENTO_INDICADO.espera && tamanho === COMPORTAMENTO_INDICADO.tamanho

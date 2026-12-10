@@ -10,7 +10,7 @@ import { useSessao } from "../sessao";
 import { EditorDefinicao } from "./EditorDefinicao";
 
 const PASSOS = ["Modelo", "Identidade", "Comportamento", "Conteúdo", "Integrações", "Revisão"];
-const ESPERAS = [5, 10, 15, 20, 30, 45];
+const ESPERAS = [10, 20, 30, 45, 50, 60];
 const PAUSAS: [string, number | null][] = [["15 min", 15], ["30 min", 30], ["1 hora", 60], ["2 horas", 120], ["Só a equipe religa", null]];
 const NOMES_SUGERIDOS = ["Júlia", "Sofia", "Laura", "LawChat", "Ana", "Clara"];
 
@@ -34,7 +34,7 @@ export function TelaAgenteNovo() {
   const [nome, setNome] = useState("");
   const [idCanal, setIdCanal] = useState("");
   // Comportamento
-  const [espera, setEspera] = useState(10);
+  const [espera, setEspera] = useState(50);   // 50 s recomendado (10/12)
   const [pausa, setPausa] = useState<number | null>(30);
   const [modelo, setModelo] = useState("gpt-4.1-mini");
   // Conteúdo

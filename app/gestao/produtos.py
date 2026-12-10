@@ -633,7 +633,7 @@ async def ver_ativado(id_ativado: str, pedido: Request, ctx: Contexto = Depends(
         config = json.loads(agente["config"]) if agente and isinstance(agente["config"], str) else (agente["config"] if agente else {}) or {}
         if agente:
             comportamento = {"id": produto["id_agente"], "modelo": (config.get("modelos") or {}).get("etapa") or "gpt-4.1-mini",
-                             "temperatura": config.get("temperatura", 0.5), "delay_s": config.get("espera_s", 10),
+                             "temperatura": config.get("temperatura", 0.5), "delay_s": config.get("espera_s", 50),
                              "caracteres_msg": int(config.get("caracteres_por_mensagem") or 0),
                              "pausa_min": -1 if config.get("pausa_sem_volta") else agente["minutos_pausa_humano"],
                              "id_canal": str(agente["id_canal"]) if agente["id_canal"] else None}
@@ -866,7 +866,7 @@ class Ativar(BaseModel):
     nome: str | None = None
     numero_ia: str | None = None
     id_canal: str | None = None
-    delay_s: int = 10
+    delay_s: int = 50                     # 10/12: 50 s recomendado (lead manda em várias mensagens)
     pausa_min: int = 30
     # Tamanho das mensagens da IA (caracteres por balão): 0 = padrão (~320); 160 curtas, 600 longas, 2000 uma só.
     caracteres_msg: int = 0
