@@ -17,6 +17,7 @@ export interface AgenteFu {
   followup: { ligado: boolean; configurado: boolean; passos: number[]; etapas: string[] };
   pendentes: number; enviados: number; respondidos: number; falhas: number; ultimo_envio: string | null;
   produto_visual?: ProdutoVisual | null;
+  id_ativado?: string | null;   // produto ativado do agente: "Ajustar cadência" abre a edição no passo Follow-up
 }
 interface Visao { agentes: AgenteFu[]; dias: number; totais: { agentes: number; ligados: number; desligados: number; pendentes: number; pontos: number } }
 interface ItemHistorico {
@@ -58,7 +59,9 @@ function SeletorPeriodo({ dias, aoMudar }: { dias: number; aoMudar: (d: number) 
 export function TelaFollowup() {
   const { escritorio } = useSessao();
   const [busca, setBusca] = useSearchParams();
-  const aba = (["agentes", "historico", "dashboard"] as const).find((a) => a === busca.get("aba")) ?? "agentes";
+  // Painel de resultados primeiro (pedido do dono, 09/12): a cadência se ajusta dentro do agente; aqui se acompanha.
+  const aba = (["agentes", "historico", "dashboard"] as const).find((a) => a === busca.get("aba")) ?? "dashboard";
+  const doAgente = busca.get("agente") ?? "";
   const dias = PERIODOS.includes(Number(busca.get("dias"))) ? Number(busca.get("dias")) : 30;
   const mudar = (chave: string, valor: string) => { const p = new URLSearchParams(busca); p.set(chave, valor); setBusca(p, { replace: true }); };
   const visao = useCarregar<Visao>(`/followup/visao?dias=${dias}`, [escritorio]);
@@ -67,7 +70,7 @@ export function TelaFollowup() {
   return (
     <>
       <Cabecalho eyebrow="Automação" titulo="Follow-up"
-        texto="Quando o lead para de responder, o agente retoma a conversa no ritmo da cadência. Aqui você liga por agente, vê o que foi enviado e acompanha os resultados."
+        texto="Quando o lead para de responder, o agente retoma a conversa no ritmo da cadência. Aqui você acompanha os resultados e o histórico, de um agente ou de todos. A cadência se ajusta dentro de cada agente."
         acoes={<SeletorPeriodo dias={dias} aoMudar={(d) => mudar("dias", String(d))} />} />
       <div className="kpis">
         <div className="kpi"><span>Agentes</span><b>{t ? t.agentes : "…"}</b><small>da conta</small></div>
@@ -77,16 +80,23 @@ export function TelaFollowup() {
       </div>
       <div className="au-barra">
         <div className="seg" role="tablist" aria-label="Seções do follow-up">
-          {([["agentes", "Agentes", LayoutGrid], ["historico", "Histórico", History], ["dashboard", "Dashboard", BarChart3]] as const).map(([chave, rotulo, Icone]) => (
+          {([["dashboard", "Resultados", BarChart3], ["historico", "Histórico", History], ["agentes", "Agentes", LayoutGrid]] as const).map(([chave, rotulo, Icone]) => (
             <button key={chave} type="button" role="tab" aria-selected={aba === chave} className={aba === chave ? "on" : ""} onClick={() => mudar("aba", chave)}>
               <Icone size={13} style={{ marginRight: 6, verticalAlign: -2 }} />{rotulo}
             </button>
           ))}
         </div>
+        {aba !== "agentes" && (visao.dados?.agentes.length ?? 0) > 0 && (
+          <select className="inp" aria-label="Filtrar por agente" style={{ maxWidth: 260 }} value={doAgente} onChange={(e) => mudar("agente", e.target.value)}>
+            <option value="">Todos os agentes</option>
+            {[...(visao.dados?.agentes ?? [])].sort((a, b) => Number(b.situacao === "ativo") - Number(a.situacao === "ativo") || a.nome.localeCompare(b.nome))
+              .map((a) => <option key={a.id} value={a.id}>{a.nome}{a.situacao !== "ativo" ? " (pausado)" : a.modo === "teste" ? " (em teste)" : ""}</option>)}
+          </select>
+        )}
       </div>
       {aba === "agentes" && <ListaAgentes visao={visao.dados} erro={visao.erro} aoMudar={visao.recarregar} />}
-      {aba === "historico" && <HistoricoFollowup dias={dias} agentes={visao.dados?.agentes} />}
-      {aba === "dashboard" && <DashboardFollowup dias={dias} agentes={visao.dados?.agentes} />}
+      {aba === "historico" && <HistoricoFollowup key={doAgente} dias={dias} agente={doAgente || undefined} />}
+      {aba === "dashboard" && <DashboardFollowup key={doAgente} dias={dias} agentes={visao.dados?.agentes} agente={doAgente || undefined} />}
     </>
   );
 }
@@ -147,7 +157,7 @@ function ListaAgentes({ visao, erro, aoMudar }: { visao: Visao | null; erro: str
                   {fu.ligado && a.tipo_canal === "oficial" && <span className="muted" style={{ fontSize: 12 }}>Número oficial: depois de 24 h sem o lead escrever, só sai com modelo aprovado.</span>}
                 </div>
                 <div className="au-cartao-rodape">
-                  <Link className="au-link" to={`/agentes/${a.id}/followup`}><Settings2 />Configurar</Link>
+                  <Link className="au-link" to={a.id_ativado ? `/meus-produtos/${a.id_ativado}?passo=5` : `/agentes/${a.id}/followup`}><Settings2 />Ajustar cadência</Link>
                   <span className="sp" />
                   <span className="muted">{fu.ligado ? "Ligado" : "Desligado"}</span>
                   <Interruptor rotulo={`Follow-up de ${a.nome}`} ligado={fu.ligado} desligado={ocupado && mexendo === a.id} aoMudar={(v) => alternar(a, v)} />

@@ -58,7 +58,7 @@ export function ContaPronta({ nome, pronta = true }: { nome: string; pronta?: bo
         </div>
         <div className="g-pi-col">
           <section className="g-pi-cartao">
-            <div className="g-pi-cab"><ListChecks size={16} /><div><b>Como é a ativação</b><span>Seis passos, um por vez. O que você faz fica guardado.</span></div></div>
+            <div className="g-pi-cab"><ListChecks size={16} /><div><b>Como é a ativação</b><span>Cinco passos, um por vez. O que você faz fica guardado.</span></div></div>
             <ol className="g-pi-passos">
               {PASSOS_ATIVACAO.map(([t, d], i) => (
                 <li key={t}><span className="g-pi-n">{i + 1}</span><div><b>{t}</b><small>{d}</small></div></li>
@@ -94,8 +94,7 @@ const PASSOS_ATIVACAO: [string, string][] = [
   ["Áudios", "Voz pronta da IA ou gravada pela equipe"],
   ["Conteúdo", "Já vem pronto; confira os dados do escritório"],
   ["Contrato", "Conecte a ZapSign e escolha o modelo"],
-  ["Testar", "Converse com o agente pelo seu celular"],
-  ["Ligar", "O agente passa a atender os leads"],
+  ["Ligar", "O agente passa a atender os leads (dá para testar antes pelo celular)"],
 ];
 
 export function FaixaContinuarGuia() {

@@ -309,7 +309,12 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const template: any = isEdit ? editData?.template : createTemplate;
   const isLoading = isEdit ? false : createLoading;
 
-  const [step, setStep] = useState(1);
+  // Edição aberta com ?passo=N (ex.: "Ajustar o follow-up" depois de ligar): começa naquele passo.
+  const [step, setStep] = useState(() => {
+    if (mode !== "edit" || typeof window === "undefined") return 1;
+    const n = Number(new URLSearchParams(window.location.search).get("passo"));
+    return Number.isInteger(n) && n >= 1 && n <= 6 ? n : 1;
+  });
   const [name, setName] = useState(editData?.name ?? "");
   // O bootstrap roda dentro de um fechamento antigo (retomada do guia): lê o nome de agora por aqui, não pelo estado.
   const nameRef = useRef(name);
@@ -2866,7 +2871,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           )}
           {step === 6 && guiaLigado && (
             <GuiaComemoracao nomeAgente={nomeAg} produto={nomeProdutoGuia} escritorio={workspace?.name ?? ""} numero={selectedWhatsapp}
-              aoInicio={() => navigate("/")} aoConversas={() => navigate("/atendimento")} />
+              aoInicio={() => navigate("/")} aoConversas={() => navigate("/atendimento")} aoAbrir={(rota) => navigate(rota)}
+              rotaFollowup={(guiaAgenteRetomado ?? groupId) ? `/meus-produtos/${guiaAgenteRetomado ?? groupId}?passo=5` : "/meus-produtos"} />
           )}
           </>}
         </CascaGuia>
@@ -3503,17 +3509,14 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                 </div>
               </div>
 
-              <div className="mt-8 max-w-3xl space-y-3">
-                <Card className="p-4 lc-card">
+              <div className={`mt-8 space-y-3 ${isEdit && !reativando ? "max-w-6xl" : "max-w-3xl"}`}>
+                <Card className={`p-4 lc-card ${isEdit && !reativando && editData?.weaverAgentId ? "hidden" : ""}`}>
                   {isEdit && !reativando ? (
                     <div className="flex flex-wrap items-center gap-3">
                       <div className="flex-1 min-w-0">
                         <div className="font-bold text-[#101828]">Follow-up {followupEdicao?.ligado ? "ligado" : "desligado"}</div>
-                        <p className="text-xs text-muted-foreground mt-0.5">Cadência: {(followupEdicao?.resumo ?? []).join(", ") || "—"}. Para mudar tempos, mensagens e horário, clique em Configurar follow-up (abre aqui mesmo, sem sair da ativação).</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">Já vem ligado com a cadência padrão do produto. Abaixo dá para mudar os tempos, o horário e os limites; as mensagens seguem o padrão. Isto salva na hora, separado do “Confirmar e salvar”.</p>
                       </div>
-                      {editData?.weaverAgentId && (
-                        <Button type="button" variant="outline" size="sm" className="font-semibold" onClick={() => setFollowupPopup(true)}><Settings2 className="size-4 mr-1.5" />Configurar follow-up</Button>
-                      )}
                     </div>
                   ) : (
                     <div className="flex items-start gap-4">
@@ -3536,6 +3539,9 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                     </div>
                   )}
                 </Card>
+                {isEdit && !reativando && editData?.weaverAgentId && (
+                  <AbaFollowup agente={{ id: editData.weaverAgentId, nome: "" } as Agente} soCadencia />
+                )}
                 {!(isEdit && !reativando) && !followupLigado && (
                   <Aviso tipo="atencao" titulo="Follow-up desligado">Leads que param de responder não vão receber lembrete. Dá para ligar depois na tela do produto, com o botão “Ligar com o padrão”.</Aviso>
                 )}

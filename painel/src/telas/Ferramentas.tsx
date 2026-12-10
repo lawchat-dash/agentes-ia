@@ -11,10 +11,12 @@ export function TelaFerramentas() {
   return (
     <>
       <Cabecalho eyebrow="Recursos extras" titulo="Ferramentas"
-        texto="Recursos extras para potencializar seus agentes: follow-up, avisos, mídias, roteiros de áudio e contratos num só lugar." />
+        texto="Recursos extras para potencializar seus agentes: resultados do follow-up, avisos, mídias e resumo de contrato num só lugar." />
       <div className="fer-grade">
+        {/* Follow-Up (pedido do dono, 09/12): aqui ficam os resultados e o histórico, com filtro por agente; a cadência é
+            ajustada dentro do agente (edição, passo Follow-up, depois do contrato). */}
         <Cartao icone={<Send />} cor="#DB2777" titulo="Follow-Up" onClick={() => navegar("/ferramentas/followup")}
-          texto="Cadências automáticas de reengajamento por etapa do funil: recupere leads parados sem esforço manual." />
+          texto="Resultados e histórico dos lembretes: quantos saíram, quantos leads voltaram a responder, por agente ou de todos." />
         <Cartao icone={<Bell />} cor="#2563EB" titulo="Avisos no WhatsApp" onClick={() => navegar("/avisos")}
           texto="Seja avisado no WhatsApp quando algo importante acontecer com um cliente: novos leads, contratos assinados e mais." />
         <Cartao icone={<Library />} cor="#7C3AED" titulo="Biblioteca de Mídia" onClick={() => navegar("/ferramentas/midia")}

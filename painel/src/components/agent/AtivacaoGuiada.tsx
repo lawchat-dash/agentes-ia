@@ -3,7 +3,7 @@
 // estas telas só mostram e avisam. Passo 3 (Conteúdo) é a tela real do configurador, sem mudança.
 import { DemoAnimada } from "@/components/common/DemoAnimada";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, Check, Clock, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bell, Check, Clock, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, RefreshCw, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, enviar, formatarTelefone } from "@/api";
 import { AudiosDoBeneficioEmbutido } from "@/components/roteiro/AudiosDoBeneficio";
@@ -853,9 +853,20 @@ export function GuiaLigar({ nomeAgente, produto, escritorio, icone, resumo, aoAj
   );
 }
 
-export function GuiaComemoracao({ nomeAgente, produto, escritorio, numero, aoInicio, aoConversas }: {
+export function GuiaComemoracao({ nomeAgente, produto, escritorio, numero, aoInicio, aoConversas, aoAbrir, rotaFollowup }: {
   nomeAgente: string; produto: string; escritorio: string; numero: string; aoInicio: () => void; aoConversas: () => void;
+  /** Abre uma tela do painel (os atalhos de "Mais coisas que você pode fazer"). */
+  aoAbrir: (rota: string) => void;
+  /** Edição do agente já no passo Follow-up (ex.: /meus-produtos/{id}?passo=5). */
+  rotaFollowup: string;
 }) {
+  // Depois de ligar: o que mais dá para fazer no agente. O follow-up já vem ligado com a cadência padrão (pedido do dono,
+  // 09/12: sai da ativação para ela ficar rápida e é ajustado na edição do agente, depois do contrato).
+  const extras = [
+    { I: Send, cor: "#DB2777", olho: "Já ligado", t: "Follow-up", d: "Quando o lead para de responder, a IA manda um lembrete na cadência padrão. Mude os tempos e o horário no agente.", rota: rotaFollowup, b: "Ajustar o follow-up" },
+    { I: Bell, cor: "#2563EB", olho: "Recomendado", t: "Avisos no WhatsApp", d: "Receba no seu WhatsApp quando chegar lead novo, quando um contrato for assinado e mais.", rota: "/avisos", b: "Ligar os avisos" },
+    { I: FileText, cor: "#B26B00", olho: "Quando quiser", t: "Resumo de contrato", d: "Quando o contrato é assinado, a IA escreve o resumo do caso para a sua equipe.", rota: "/ferramentas/resumo-contrato", b: "Ver o resumo" },
+  ];
   const C = useMemo(() => 2 * Math.PI * 54, []);
   return (
     <div className="ag-cena">
@@ -870,12 +881,22 @@ export function GuiaComemoracao({ nomeAgente, produto, escritorio, numero, aoIni
           </div>
         </div>
         <div className="anel"><svg viewBox="0 0 120 120"><circle className="fundo" cx="60" cy="60" r="54" /><circle className="frente" cx="60" cy="60" r="54" style={{ strokeDasharray: C, strokeDashoffset: 0 }} /></svg>
-          <b>6/6<small>passos</small></b></div>
+          <b>5/5<small>passos</small></b></div>
       </section>
       <div className="prox">
         <section className="ag-cartao"><em>Agora</em><b>Acompanhe no Atendimento</b><span>Veja as conversas acontecendo. Entre quando quiser: a IA pausa naquele lead e a sua equipe assume.</span></section>
         <section className="ag-cartao"><em>Hoje</em><b>Olhe o CRM</b><span>Os cartões andam sozinhos de coluna, e as etiquetas mostram em que etapa cada lead está.</span></section>
         <section className="ag-cartao"><em>Quando quiser</em><b>Ative outro agente</b><span>Os outros produtos ficam na Biblioteca, com a mesma ativação guiada.</span></section>
+      </div>
+      <h3 className="extras-tit">Mais coisas que você pode fazer no seu agente</h3>
+      <div className="extras">
+        {extras.map(({ I, cor, olho, t, d, rota, b }) => (
+          <button key={t} type="button" className="ag-cartao extra" style={{ "--extra-cor": cor } as CSSProperties} onClick={() => aoAbrir(rota)}>
+            <span className="extra-ic" aria-hidden><I size={18} /></span>
+            <em>{olho}</em><b>{t}</b><span>{d}</span>
+            <i className="extra-ir">{b} <ArrowRight size={14} /></i>
+          </button>
+        ))}
       </div>
     </div>
   );

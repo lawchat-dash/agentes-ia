@@ -165,6 +165,10 @@ async def followup_visao(pedido: Request, dias: int = 30, ctx: Contexto = Depend
                    max(f.enviado_em) as ultimo_envio
             from agentesia_followups f where f.id_escritorio = $1::uuid group by f.id_agente""", esc, _dias(dias)))
     por_agente = {str(n["id_agente"]): dict(n) for n in numeros}
+    # Produto ativado de cada agente: "Ajustar cadência" abre a edição do agente já no passo Follow-up.
+    ativado = {str(r["id_agente"]): str(r["id"]) for r in await repo.pool.fetch(
+        """select id, id_agente from agentesia_produtos_ativados
+            where id_escritorio = $1::uuid and id_agente is not null and excluido_em is null""", esc)}
     from app.gestao import visual_produto
     visual = await visual_produto.dos_agentes(repo.pool, [dict(a) for a in agentes])
     lista = []
@@ -176,7 +180,8 @@ async def followup_visao(pedido: Request, dias: int = 30, ctx: Contexto = Depend
                       "followup": resumo_da_config(config),
                       "pendentes": int(n.get("pendentes") or 0), "enviados": int(n.get("enviados") or 0),
                       "respondidos": int(n.get("respondidos") or 0), "falhas": int(n.get("falhas") or 0),
-                      "ultimo_envio": n.get("ultimo_envio"), "produto_visual": visual.get(str(a["id"]))})
+                      "ultimo_envio": n.get("ultimo_envio"), "produto_visual": visual.get(str(a["id"])),
+                      "id_ativado": ativado.get(str(a["id"]))})
     ligados = sum(1 for x in lista if x["followup"]["ligado"])
     return {"agentes": lista, "dias": _dias(dias),
             "totais": {"agentes": len(lista), "ligados": ligados, "desligados": len(lista) - ligados,

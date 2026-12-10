@@ -202,7 +202,7 @@ const ABAS: { k: Aba; t: string; I: typeof Workflow }[] = [
   { k: "cadencia", t: "Cadência", I: Workflow }, { k: "mensagens", t: "Mensagens", I: MessageSquare },
   { k: "resultados", t: "Resultados", I: BarChart3 }, { k: "historico", t: "Histórico", I: History },
 ];
-function AbasDeslizantes({ atual, aoMudar }: { atual: Aba; aoMudar: (a: Aba) => void }) {
+function AbasDeslizantes({ atual, aoMudar, abas = ABAS }: { atual: Aba; aoMudar: (a: Aba) => void; abas?: typeof ABAS }) {
   const caixa = useRef<HTMLDivElement>(null);
   const [ind, setInd] = useState<{ x: number; w: number } | null>(null);
   useLayoutEffect(() => {
@@ -222,7 +222,7 @@ function AbasDeslizantes({ atual, aoMudar }: { atual: Aba; aoMudar: (a: Aba) => 
   return (
     <div className="fu2-abas" role="tablist" aria-label="Partes do follow-up" ref={caixa}>
       <span className="fu2-abas-ind" aria-hidden style={estilo} />
-      {ABAS.map(({ k, t, I }) => (
+      {abas.map(({ k, t, I }) => (
         <button key={k} type="button" role="tab" data-aba={k} aria-selected={atual === k} className={atual === k ? "on" : ""} onClick={() => aoMudar(k)}>
           <I size={15} />{t}
         </button>
@@ -252,7 +252,10 @@ function errosDosPassos(passos: Passo[]): Record<number, string> {
 
 // =========================================================================== página Follow-up do agente
 /** Follow-up do agente num lugar só: ligar/desligar, cadência, horário, etapas, mensagem, resultados e histórico. */
-export function AbaFollowup({ agente }: { agente: Agente }) {
+/** `soCadencia`: só a aba Cadência, sem Mensagens (o prompt), Resultados e Histórico. É como aparece na edição do agente:
+ * o cliente mexe na cadência, no horário e nos limites; as mensagens seguem o padrão do produto, e os resultados ficam em
+ * Ferramentas › Follow-up (pedido do dono, 09/12). */
+export function AbaFollowup({ agente, soCadencia = false }: { agente: Agente; soCadencia?: boolean }) {
   const { dados, erro, recarregar } = useCarregar<Dados>(`/agentes/${agente.id}/followup`, [], { guardar: false }); // formulário
   const modelos = useCarregar<{ id: string; nome: string; texto: string }[]>(dados?.tipo_canal === "oficial" ? "/integracoes/helena/modelos-aprovados" : null, [dados?.tipo_canal]);
   // Números do herói (o mesmo painel da aba Resultados, fixo em 30 dias).
@@ -375,7 +378,7 @@ export function AbaFollowup({ agente }: { agente: Agente }) {
       </section>
 
       <div className="fu2-abas-linha">
-        <AbasDeslizantes atual={aba} aoMudar={setAba} />
+        {!soCadencia && <AbasDeslizantes atual={aba} aoMudar={setAba} />}
         <span className="fu2-dica"><Info size={14} />As mudanças valem depois de salvar, a partir da próxima resposta da IA.</span>
       </div>
 
