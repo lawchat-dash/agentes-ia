@@ -96,3 +96,19 @@ async def test_banco_so_leitura_nao_deixa_o_lead_sem_resposta():
     esc = SimpleNamespace(id="esc-1")
     await atendimento._turno_quebrou(esc, lead, "turno-1", ["m1"], ReadOnlySQLTransactionError("read-only"))
     assert agendados == [("lead-1", atendimento.ESPERA_BANCO_S)] and marcadas == []   # a mensagem segue esperando
+
+
+async def test_boas_vindas_automatica_nao_pausa_a_ia():
+    from tests.test_pipeline import CANAL, LEAD, SIMPLES, montar, webhook
+
+    atendimento, repo, helena = montar(SIMPLES)
+    await atendimento.receber(webhook("oi"))
+    await atendimento.aguardar_esperas()
+    texto = ("Olá! 😊 É um prazer conversar com você! Me conta, o que aconteceu com você? Pode me mandar um áudio "
+             "explicando sua situação!")
+    await atendimento.receber(webhook(texto, de=CANAL, para=LEAD, direcao="TO_HUB", origem="DEFAULT", evento="MESSAGE_SENT"))
+    lead = next(iter(repo.leads.values()))
+    assert lead.estado == "ativo"
+    await atendimento.receber(webhook("Pode me ajudar com outra pergunta?", de=CANAL, para=LEAD, direcao="TO_HUB",
+                                      origem="DEFAULT", evento="MESSAGE_SENT"))
+    assert next(iter(repo.leads.values())).estado == "pausado"            # fala de verdade da equipe pausa

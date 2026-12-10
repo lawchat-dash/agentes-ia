@@ -589,6 +589,12 @@ class Atendimento:
         """Grava a fala, cancela o follow-up e pausa a IA de uma vez. Se falhar, nada fica pela metade:
         evento crítico 'pausa_falhou' (vai para a central da LawChat) e o reenvio do webhook volta a valer."""
         pausa = self._pausa_por_humano(lead, agente)
+        if pausa and self._BOAS_VINDAS_AUTOMATICA.search(
+                unicodedata.normalize("NFKD", str(evento.texto or "")).encode("ascii", "ignore").decode()):
+            # 09/12 20:17 (Coelho): a saudação automática do WhatsApp do escritório ("Olá! É um prazer conversar com
+            # você! Me conta...") saiu em massa e pausou a IA em vários leads no meio da conversa, como se a equipe
+            # tivesse assumido; os leads responderam e ficaram sem resposta. Saudação automática não pausa a IA.
+            pausa = None
         try:
             id_mensagem = await self.repo.registrar_fala_do_atendente(
                 lead=lead, tipo=evento.tipo, texto=evento.texto, texto_extraido=evento.texto_extraido,
@@ -2137,6 +2143,8 @@ class Atendimento:
     # Enquanto a equipe falou de verdade nas últimas horas, a IA fica calada. A saudação automática do WhatsApp da equipe
     # ("Olá! É um prazer conversar com você!") não conta.
     HORAS_EQUIPE_ATENDENDO = 3
+    # Só a mensagem de boas-vindas do WhatsApp do escritório (texto fixo, sai sozinha): não pausa a IA.
+    _BOAS_VINDAS_AUTOMATICA = re.compile(r"prazer (?:em )?conversar com voce.{0,80}me conta,? o que aconteceu", re.I | re.S)
     _SAUDACAO_AUTOMATICA = re.compile(r"prazer (?:em )?conversar com voce|seja bem.?vind|recebemos sua mensagem|"
                                       r"em breve (?:um|uma|retornaremos|vamos)|obrigad[ao] pelo contato", re.I)
 
