@@ -4066,7 +4066,9 @@ _OUTRA_CONDICAO = re.compile(r"\b(?:autis\w*|tea|tdah|tod|down|deficien\w*|paral
                              r"esquizofren\w*|bipolar|depress\w*|intelectual|sindrome|cancer|avc|amput\w*|cadeirante)\b")
 LINHA_ADULTO_SO_HIV_OU_DEPENDENCIA = (
     "(sistema) Decisão do escritório: este produto é para crianças e adolescentes com autismo, TDAH e TOD; adulto cuja "
-    "condição é só dependência química e/ou HIV não segue. Se o lead pediu ajuda (vício ou crise), acolha antes e diga "
+    "condição é só dependência química e/ou HIV não segue. Se ainda não perguntou nesta conversa, pergunte UMA vez, antes "
+    "de encerrar: \"Além disso, ele(a) tem alguma outra condição de saúde, como depressão, problema psiquiátrico ou "
+    "físico?\" (com outra condição, siga a qualificação). Se o lead pediu ajuda (vício ou crise), acolha antes e diga "
     "que o CAPS AD, pelo SUS, atende de graça. Depois explique com carinho, sem \"não garante\" nem \"não se enquadra\": "
     "\"o nosso trabalho é focado em crianças e adolescentes com autismo, TDAH e TOD, então não conseguimos seguir com "
     "esse caso\", e acione o Desqualificado.")
