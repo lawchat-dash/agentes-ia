@@ -895,7 +895,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                       "dados do contrato).")
     if conferencias:
         linhas += [""] + conferencias
-    if linha_renda := _linha_da_renda_bpc(produto, saida.fatos_depois):
+    if linha_renda := (_renda_da_conversa_diverge(entrada, produto, saida.fatos_depois, saida)
+                       or _linha_da_renda_bpc(produto, saida.fatos_depois)):
         linhas.append("\n" + linha_renda)
     elif _e_bpc(_familia(produto)) and saida.fatos_depois.get("renda_casa") not in (None, ""):
         linhas.append("\n" + LINHA_RENDA_SEM_CONTA)
@@ -4693,6 +4694,43 @@ FRASE_MORADOR_A_ESCLARECER = ("Se ainda houver morador com parentesco ou estado 
 
 def _renda_a_conferir(fatos: dict[str, Any]) -> bool:
     return str(fatos.get("renda_a_conferir") or "").strip().lower() == "sim"
+
+
+def _renda_da_conversa_diverge(entrada: Entrada, produto: Any, fatos: dict[str, Any],
+                               saida: Saida | None = None) -> str | None:
+    """10/12 (validação com a IA real, caso da Patrícia): a ficha tinha renda R$ 1.000 e o lead tinha listado na conversa
+    "mãe 1 salário + pensão 800 + eu 1.900". A conta do sistema saía da ficha e a IA seguia como qualificada. Aqui a
+    lista mais nova do lead na conversa é somada; se não bate com a ficha (diferença de mais de 15% e R$ 200), vale a
+    conversa: a IA confirma o total com o lead antes de seguir. Se ela já perguntou e o lead confirmou, a conta usa a
+    soma da conversa."""
+    if not _e_bpc(_familia(produto)):
+        return None
+    anotada = fatos.get("renda_total_reais")
+    try:
+        anotada = float(str(anotada).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas)
+    soma = next((s for s in (renda_listada(f) for f in reversed(falas)) if s is not None), None)
+    if soma is None or abs(soma - anotada) <= max(200.0, 0.15 * max(soma, anotada)):
+        return None
+    ultima_da_ia = normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico)))
+    if re.search(r"\b(?:renda|total|somando|soma)\b", ultima_da_ia) and re.search(r"\d", ultima_da_ia):
+        # A IA já confirmou o total com o lead: a conta usa a soma da conversa (sem perguntar de novo).
+        total = int(round(soma))
+        if saida is not None:
+            # Grava a soma confirmada: no turno seguinte a ficha já bate e a pergunta não volta.
+            saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "renda_total_reais"]
+            saida.fatos_novos.append({"chave": "renda_total_reais", "valor": total, "trecho": "(soma da conversa, "
+                                      "confirmada pelo lead)", "fonte": "sistema"})
+            fatos["renda_total_reais"] = total
+            _gravar_controle(saida, MARCA_RENDA_DO_SISTEMA, total)
+        return _linha_da_renda_bpc(produto, {**fatos, "renda_total_reais": total})
+    return (f"(sistema) A renda anotada (R$ {_reais(anotada)}) NÃO bate com o que o lead contou na conversa (somando o "
+            f"que ele listou dá uns R$ {_reais(soma)} por mês). Vale a conversa: antes de seguir, confirme com o lead a "
+            "renda total da casa em uma pergunta curta (ex.: \"Só pra eu anotar certinho: somando tudo, a renda da casa "
+            f"fica uns R$ {_reais(soma)} por mês, certo?\"). Não diga que qualifica nem siga para o advogado antes disso; "
+            "não fale de limite nem de conta.")
 
 
 def _linha_da_renda_bpc(produto: Any, fatos: dict[str, Any]) -> str | None:

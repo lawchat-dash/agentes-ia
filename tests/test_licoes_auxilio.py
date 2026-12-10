@@ -159,3 +159,18 @@ def test_dados_descartados_vao_para_a_ia_conferir():
         {"chave": "sequela", "valor": "sim", "motivo": "fora_do_assunto"}], fatos_depois={"sequela": "sim"})
     assert turno._dados_a_conferir(saida) == "acidente_ano=2020"
     assert "vale o que ele disse na conversa" in turno.LINHA_FICHA_E_RASCUNHO
+
+
+def test_renda_da_conversa_diverge_da_ficha_no_bpc():
+    from types import SimpleNamespace
+    from tests.test_noite_motor_3 import BPC as bpc
+    lista = "Minha mãe recebe um salário mínimo. Minha filha recebe pensão alimentícia de uns 800 reais. E eu trabalho, ganho 1900"
+    entrada = SimpleNamespace(historico=[{"autor": "você", "texto": "quem trabalha?"}, {"autor": "lead", "texto": lista}],
+                              novas=["só isso mesmo"])
+    fatos = {"renda_total_reais": 1000, "pessoas_na_casa": 3}
+    linha = turno._renda_da_conversa_diverge(entrada, bpc, fatos)
+    assert linha and "NÃO bate" in linha and "4.321" in linha
+    entrada.historico.append({"autor": "você", "texto": "Somando tudo, a renda da casa fica uns R$ 4.321 por mês, certo?"})
+    entrada.novas = ["isso"]
+    assert "NÃO bate" not in (turno._renda_da_conversa_diverge(entrada, bpc, fatos) or "NÃO bate")
+    assert turno._renda_da_conversa_diverge(entrada, bpc, {"renda_total_reais": 4300, "pessoas_na_casa": 3}) is None
