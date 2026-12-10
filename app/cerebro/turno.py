@@ -75,6 +75,9 @@ class Entrada:
     modo_audio: str = ""
     # Mensagens novas que vieram de áudio (a transcrição): o nome dito só no áudio não vai para o cumprimento (AA P34).
     novas_de_audio: list[str] = field(default_factory=list)
+    # 09/12 (lead real, Gil): o áudio do lead saiu ANTES da última pergunta da IA (chegou enquanto ela respondia) e foi lido
+    # como a resposta dela ("fariam diferença?" -> "boas chances" -> honorários). Com isso marcado, não avança de etapa.
+    novas_antes_da_pergunta: bool = False
     # Entrada do lead (app/cerebro/entrada_do_lead.py): o que o modelo da etapa vê (a mensagem original). None = novas.
     # O turno troca `novas` pelo texto limpo (sem anúncio, citação nem ruído) para o extrator e os detectores.
     novas_do_modelo: list[str] | None = None
@@ -932,6 +935,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     nao_entendeu = _nao_entendeu(entrada)
     if nao_entendeu:
         linhas.append("\n" + LINHA_NAO_ENTENDEU)
+    if entrada.novas_antes_da_pergunta:
+        linhas.append("\n" + LINHA_ANTES_DA_PERGUNTA)
     # A busca na base nem sempre acha a objeção ("tá parecendo golpe ganhar quase 7 mil", teste do dono 29/11; 08/12: com
     # 19 objeções elas só chegam pela busca, e a IA inventou o link do áudio de golpe). A objeção que o lead trouxe vai
     # junto, com o áudio de hoje, e o link passa a valer (pedido do dono, 09/12: todos os produtos, todas as objeções).
@@ -1170,6 +1175,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("so_depois_que_acabar", ORIENTACAO_SO_DEPOIS_QUE_ACABAR))   # leve: refaz uma vez
         if _so_eco_do_lead(entrada, textos_ditos):
             guardas.append(_Guarda("eco_sozinho", ORIENTACAO_ECO_SOZINHO))
+        if etapa == "periododegraca" and destino == "closer" and _saida_depois_do_acidente(saida.fatos_depois):
+            # 09/12 (lead real, Gil): acidente em 1996, "última carteira antes do acidente" em 2008 e a IA disse "você
+            # estava protegido pelo INSS" e foi ao Closer. Saída depois do acidente não conta para o período de graça.
+            guardas.append(_Guarda("saida_depois_do_acidente", ORIENTACAO_SAIDA_DEPOIS_DO_ACIDENTE.format(
+                saida=_ano(saida.fatos_depois.get("demissao_ano")), acidente=_ano(saida.fatos_depois.get("acidente_ano")))))
         if destino == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt":
             # 09/12 (lead real, Auxílio): carteira assinada na data do acidente já confirmada e a IA foi ao período de
             # graça (umas seis perguntas a mais: saída do emprego, seguro-desemprego, data de novo).
@@ -1386,6 +1396,18 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      travas=sorted(persistentes & {"desqualificacao_sem_motivo", "promessa_de_analise",
                                                                    "renda_nao_desqualifica", "motivo_trocado",
                                                                    "advogado_negado"})))
+    if destino == "closer" and "saida_depois_do_acidente" in persistentes:
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        saida.eventos.append(_evento("closer_adiado_saida_depois", "info", "lawchat",
+                                     "A saída do emprego informada é depois do acidente: a IA não foi ao Closer.", etapa=etapa))
+    if destino and destino != "desqualificado" and entrada.novas_antes_da_pergunta:
+        # A mensagem do lead saiu antes da última pergunta da IA: não é a resposta dela; a passagem espera.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        saida.eventos.append(_evento("passagem_adiada_mensagem_antiga", "info", "lawchat",
+                                     "A mensagem do lead foi enviada antes da última pergunta da IA: a passagem de etapa "
+                                     "esperou a resposta dele.", etapa=etapa))
     if destino == "periododegraca" and "periodo_de_graca_com_clt" in persistentes:
         # Carteira assinada na data do acidente já confirmada: a passagem ao período de graça não sai.
         destino = ""
@@ -2681,6 +2703,26 @@ def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]
 # reagia com "Que bom!"/"Combinado!" e seguia como se fosse resposta. A linha entra quando a ÚLTIMA mensagem do lead é
 # curta e não responde à pergunta pendente. Ano ou data logo depois de pergunta de "quando" (e número a pergunta de
 # idade, quantidade, valor ou documento) é resposta; número que o extrator gravou como fato também.
+ORIENTACAO_SAIDA_DEPOIS_DO_ACIDENTE = (
+    "A saída do emprego de carteira assinada que o lead informou ({saida}) é DEPOIS do acidente ({acidente}): ela não conta "
+    "para o período de graça. Não diga que ele estava protegido pelo INSS e não passe para o Closer. Pergunte uma vez: "
+    "\"E antes do acidente, você chegou a trabalhar de carteira assinada?\" Deixe transferir_para vazio.")
+
+
+def _ano(valor: Any) -> int | None:
+    achado = re.search(r"(19|20)\d{2}", str(valor or ""))
+    return int(achado.group(0)) if achado else None
+
+
+def _saida_depois_do_acidente(fatos: dict[str, Any]) -> bool:
+    saida, acidente = _ano(fatos.get("demissao_ano")), _ano(fatos.get("acidente_ano"))
+    return bool(saida and acidente and saida > acidente)
+
+
+LINHA_ANTES_DA_PERGUNTA = ("(sistema) A mensagem nova do lead foi enviada ANTES da sua última pergunta (ele ainda não "
+                           "tinha lido): ela NÃO responde a essa pergunta. Responda em 1 frase só ao que ele trouxe de "
+                           "novo, se trouxe, e espere a resposta da sua última pergunta (pode repeti-la, curta). Não "
+                           "avance o roteiro nem passe de etapa.")
 LINHA_SEM_RESPOSTA = ("(sistema) A última mensagem não responde à pergunta: não reaja com \"Que bom!\" ou \"Combinado!\"; "
                       "se for número solto, pergunte uma vez o que quer dizer; senão, refaça a pergunta pendente em sim "
                       "ou não.")

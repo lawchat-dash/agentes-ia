@@ -2338,6 +2338,14 @@ class Atendimento:
             return {}
         return dict(resultado) if isinstance(resultado, dict) else {}
 
+    @staticmethod
+    def _novas_antes_da_pergunta(pendentes: list[Any], historico: list[Any] | None) -> bool:
+        """Todas as mensagens novas do lead saíram antes da última pergunta da IA (chegaram enquanto ela respondia)."""
+        envios = [m.enviada_em for m in pendentes if getattr(m, "enviada_em", None)]
+        pergunta = max((m.enviada_em for m in historico or [] if getattr(m, "autor", None) == "ia"
+                        and "?" in str(getattr(m, "texto", "") or "") and getattr(m, "enviada_em", None)), default=None)
+        return bool(envios) and pergunta is not None and len(envios) == len(pendentes) and max(envios) < pergunta
+
     async def _montar_entrada(self, escritorio: Escritorio, agente: Agente, lead: Lead,
                               etapa: str, pendentes: list[Any], lidos: dict[str, Any] | None = None) -> cerebro.Entrada:
         if lidos is None:
@@ -2377,6 +2385,7 @@ class Atendimento:
             midias_roteiro=self._midias_do_roteiro(lidos.get("midias_roteiro", {})),
             # A origem de cada mensagem nova (AA P34): o nome dito só no áudio transcrito não vai para o cumprimento.
             novas_de_audio=[m.para_a_ia() for m in pendentes if m.tipo == "audio" and m.para_a_ia()],
+            novas_antes_da_pergunta=self._novas_antes_da_pergunta(pendentes, historico),
             anuncios_de_outros=await self._anuncios_de_outros(escritorio, agente, historico),
         )
 

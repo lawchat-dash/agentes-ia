@@ -60,3 +60,22 @@ def test_advogado_inventado_no_encerramento():
     assert not turno._advogado_negado(saida, "", "desqualificado", textos, com_advogado)
     assert not turno._advogado_negado(SimpleNamespace(fatos_depois={"tem_advogado_no_caso": "sim"}), "",
                                       "desqualificado", textos, entrada)
+
+
+def test_saida_depois_do_acidente():
+    assert turno._saida_depois_do_acidente({"demissao_ano": 2008, "acidente_ano": "1996"})
+    assert not turno._saida_depois_do_acidente({"demissao_ano": 1995, "acidente_ano": 1996})
+    assert not turno._saida_depois_do_acidente({"acidente_ano": 1996})
+
+
+def test_mensagem_antes_da_pergunta():
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from app.pipeline import Atendimento
+    t = datetime(2026, 12, 9, 22, 38, tzinfo=timezone.utc)
+    hist = [SimpleNamespace(autor="ia", texto="Essas vantagens fariam diferença no seu dia a dia?", enviada_em=t + timedelta(seconds=13))]
+    antes = [SimpleNamespace(enviada_em=t + timedelta(seconds=1))]
+    depois = [SimpleNamespace(enviada_em=t + timedelta(seconds=40))]
+    assert Atendimento._novas_antes_da_pergunta(antes, hist)
+    assert not Atendimento._novas_antes_da_pergunta(depois, hist)
+    assert not Atendimento._novas_antes_da_pergunta(antes, [])
