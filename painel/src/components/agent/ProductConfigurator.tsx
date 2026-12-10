@@ -2880,6 +2880,20 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
               {guiaFuAberto && <div className="ag-corpo"><AbaFollowup agente={{ id: guiaIdAgente, nome: nomeAg } as Agente} soCadencia /></div>}
             </section>
           )}
+          {step === 6 && !guiaLigado && guiaIdAgente && (
+            <div className="fu-guia-extras">
+              {([
+                ["🔔", "Recomendado", "Avisos no WhatsApp", "Receba no seu WhatsApp quando chegar lead novo, quando um contrato for assinado e mais.", "/avisos", "Ligar os avisos"],
+                ["📄", "Quando quiser", "Resumo de contrato", "Quando o contrato é assinado, a IA escreve o resumo do caso para a sua equipe.", "/ferramentas/resumo-contrato", "Ver o resumo"],
+              ] as const).map(([ic, olho, t, d, rota, b]) => (
+                <section key={t} className="ag-cartao fu-guia-extra">
+                  <span className="fge-ic">{ic}</span>
+                  <div className="fge-txt"><small>{olho}</small><b>{t}</b><span>{d}</span></div>
+                  <a className="ag-btn borda peq" href={rota} target="_blank" rel="noreferrer">{b}</a>
+                </section>
+              ))}
+            </div>
+          )}
           {step === 6 && guiaLigado && (
             <GuiaComemoracao nomeAgente={nomeAg} produto={nomeProdutoGuia} escritorio={workspace?.name ?? ""} numero={selectedWhatsapp}
               aoInicio={() => navigate("/")} aoConversas={() => navigate("/atendimento")} aoAbrir={(rota) => navigate(rota)}
