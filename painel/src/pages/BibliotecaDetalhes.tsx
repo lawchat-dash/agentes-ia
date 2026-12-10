@@ -221,7 +221,7 @@ const BibliotecaDetalhes = () => {
                   <Rocket className="size-4 mr-1.5 relative transition-transform group-hover:-translate-y-0.5 group-hover:-rotate-12" />
                   <span className="relative">Ativar produto</span>
                 </Button>
-                <p className="text-[11px] text-muted-foreground text-center mt-3">A ativação é guiada, um passo por vez: identidade, áudios, conteúdo, contrato, teste e ligar.</p>
+                <p className="text-[11px] text-muted-foreground text-center mt-3">A ativação é guiada, um passo por vez: identidade, áudios, conteúdo, contrato e ligar.</p>
               </>
             )}
           </motion.div>

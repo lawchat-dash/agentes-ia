@@ -37,8 +37,8 @@ export function ContaPronta({ nome, pronta = true }: { nome: string; pronta?: bo
         <div><b>Sua conta está pronta, {nome}!</b><span>WhatsApp conectado, CRM, etiquetas, equipe da IA e dados do escritório. O menu inteiro está liberado.</span></div></section>}
       <section className="g-pi-cta">
         <div className="g-pi-cta-txt"><span className="g-ic-olho">Próximo passo</span><h2>Ative o seu primeiro agente de IA</h2>
-          <p>Escolha na Biblioteca o benefício que mais chega no seu WhatsApp. A ativação é guiada, passo a passo: identidade, áudios, conteúdo, contrato, teste e ligar.</p>
-          <div className="g-pi-meta"><span>⏱ uns 20 minutos</span><span>🧪 testa antes de ligar</span><span>⏸ dá para parar e voltar</span></div>
+          <p>Escolha na Biblioteca o benefício que mais chega no seu WhatsApp. A ativação é guiada, passo a passo: identidade, áudios, conteúdo, contrato e ligar.</p>
+          <div className="g-pi-meta"><span>⏱ uns 20 minutos</span><span>🧪 dá para testar antes de ligar</span><span>⏸ dá para parar e voltar</span></div>
           <button type="button" className="g-btn g-verde" onClick={() => navegar("/biblioteca")}><Bot size={16} />Ativar primeiro agente <ArrowRight size={16} /></button>
         </div>
         <div className="g-pi-cta-ag" aria-hidden>{["🦺", "👵", "♿", "🧩"].map((i) => <span key={i}>{i}</span>)}</div>
