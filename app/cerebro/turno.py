@@ -360,7 +360,11 @@ _RESPOSTA_CURTA = {"sim", "s", "ss", "nao", "n", "nn", "ok", "oi", "ola", "ta", 
                    "si", "sm", "simm", "siim", "sin", "isos", "iso", "iss", "issu", "exato", "certo", "correto",
                    "verdade", "positivo", "naum", "nop", "nops", "na", "uhm", "hum", "unhum", "ahan",
                    # 09/12 (Auxílio): "Com certeza" a "fariam diferença?" virou "Não entendi bem".
-                   "com", "certeza", "demais", "muito", "bastante", "faria", "fariam", "ajudaria", "senhor", "senhora"}
+                   "com", "certeza", "demais", "muito", "bastante", "faria", "fariam", "ajudaria", "senhor", "senhora",
+                   # Auditoria de 10/12: "Sem problemas" e "Solteiro" viraram "Não entendi bem".
+                   "sem", "problema", "problemas", "imagina", "pois", "nada", "nenhum", "nenhuma", "ninguem",
+                   "solteiro", "solteira", "casado", "casada", "viuvo", "viuva", "separado", "separada", "divorciado",
+                   "divorciada", "amasiado", "amasiada", "junto", "juntos", "uniao", "estavel"}
 # 👍 👌 ✅ 🙏 sozinhos respondem à pergunta (resposta_curta e REGRAS_CONVERSA tratam o "sim" do emoji): não são vazio.
 _EMOJI_DE_RESPOSTA = re.compile("[\U0001F44D\U0001F44C✅\U0001F64F]")
 _VOCABULARIO = re.compile(
@@ -395,9 +399,13 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
         return "conteudo"                   # "sim", "não", "ok", "oi tudo bem": resposta ou conversa, não vazio
     if _ecoa_a_pergunta(entrada, palavras):
         return "conteudo"                   # "Faz" a "Faz sentido para você?", "fariam" a "fariam diferença?" (04/12)
+    # Auditoria de 10/12: "Eu" à pergunta "para o seu filho, para você ou para outra pessoa?" tinha só 2 letras e virou
+    # "Não entendi bem". Palavra do caso (eu, mãe, pai, ele) vale antes da conta de letras; plural também ("contratos").
+    if any(_VOCABULARIO.fullmatch(p) or (p.endswith("s") and _VOCABULARIO.fullmatch(p[:-1])) for p in palavras):
+        return "conteudo"
     if sum(len(p) for p in palavras) <= 3 or all(_TECLADO.fullmatch(p) for p in palavras):
         return "vazio"
-    if any(_VOCABULARIO.fullmatch(p) or p in _RESPOSTA_CURTA for p in palavras):
+    if any(p in _RESPOSTA_CURTA for p in palavras):
         return "conteudo"
     if _responde_pergunta_aberta(entrada, palavras):
         return "conteudo"

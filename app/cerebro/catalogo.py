@@ -343,7 +343,12 @@ _NAO_E_NOME = {"ola", "oi", "bom", "boa", "dia", "tarde", "noite", "eu", "minha"
                "carregador", "chapa", "safrista", "boiadeiro", "vaqueiro", "pedreira", "mestre", "obras", "construcao",
                # Conversas reais de 08/12: "eu sou primo jogando bola" virou nome = "primo"; "Oii pra meu filho" = "Oii"
                "primo", "prima", "tio", "tia", "avo", "sobrinho", "sobrinha", "irmao", "irma", "pai",
-               "cunhado", "cunhada", "sogro", "sogra", "genro", "nora", "oie", "opa", "eae", "salve", "blz", "beleza"}
+               "cunhado", "cunhada", "sogro", "sogra", "genro", "nora", "oie", "opa", "eae", "salve", "blz", "beleza",
+               # Auditoria de 10/12: "Encarregada Serviço Gerais" (resposta à profissão) virou o nome do lead.
+               "encarregado", "encarregada", "servico", "servicos", "gerais", "geral", "limpeza", "producao",
+               "cobrador", "cobradora", "bancario", "bancaria", "rodoviario", "frigorifico", "fabrica", "condominio",
+               "seguranca", "almoxarife", "supervisor", "supervisora", "gerente", "lider", "conferente", "ajudante",
+               "manobrista", "frentista", "copeira", "copeiro", "camareira", "lavadeira", "passadeira", "manicure"}
 
 
 _RELATO = {"bati", "cai", "sofri", "fui", "tive", "quebrei", "fiquei", "machuquei", "estava", "indo", "na", "no", "em",

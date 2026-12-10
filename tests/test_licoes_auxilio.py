@@ -219,3 +219,20 @@ def test_profissao_ja_respondida():
     e2 = SimpleNamespace(historico=[h[0]], novas=["não entendi"])
     assert not turno._profissao_ja_respondida(e2, ["Qual era a sua profissão na época do acidente?"])
     assert not turno._profissao_ja_respondida(e, ["Você trabalhava de carteira assinada?"])
+
+
+def test_respostas_validas_nao_viram_nao_entendi():
+    from types import SimpleNamespace
+    h = [{"autor": "você", "texto": "O benefício seria para o seu filho(a), para você ou para outra pessoa da família?"}]
+    for fala in ("Eu", "Sem problemas", "Solteiro", "Vou ter alguns contratos talvez alguma nota de café em vendas"):
+        e = SimpleNamespace(novas=[fala], historico=h)
+        s = SimpleNamespace(fatos_novos=[], intencoes={}, sinais=[])
+        assert turno._tipo_de_conteudo(e, s) == "conteudo", fala
+    e = SimpleNamespace(novas=["kkk"], historico=h)
+    assert turno._tipo_de_conteudo(e, SimpleNamespace(fatos_novos=[], intencoes={}, sinais=[])) == "vazio"
+
+
+def test_profissao_nao_vira_nome():
+    from app.cerebro.catalogo import nome_valido
+    assert nome_valido("Encarregada Serviço Gerais") is None
+    assert nome_valido("Maria Aparecida") == "Maria Aparecida"
