@@ -18,7 +18,7 @@ export interface DadosBento {
   agentesAtivos: number; agentesTotal: number; nomesAgentes: string[];
   contratos: number;
   followup: { pendentes: number; enviados: number; respondidos: number; taxa: number | null; taxaVariacao: number | null };
-  produtos: { ativos: number; total: number };
+  produtos: { ativos: number; total: number; nomes?: string[] };
   podeGerir: boolean;
 }
 
@@ -79,6 +79,12 @@ function Linha({ serie, chave, cor }: { serie: DadosBento["serie"]; chave: "conv
   );
 }
 
+/** "Sofia, Clara e Lia" · com limite: "Auxílio-acidente, BPC Idoso e mais 2". */
+function listaNomes(nomes: string[], max = 3): string {
+  if (nomes.length <= max) return nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}` : nomes[0] ?? "";
+  return `${nomes.slice(0, max).join(", ")} e mais ${nomes.length - max}`;
+}
+
 const corEstado = (p: number) => (p >= 66 ? "#16a34a" : p >= 40 ? "#f59e0b" : "#ef4444");
 
 export function BentoIndicadores({ d, chave }: { d: DadosBento; chave: string }) {
@@ -89,7 +95,7 @@ export function BentoIndicadores({ d, chave }: { d: DadosBento; chave: string })
     const pend = d.followup.pendentes;
     const lista: MagicBentoItem[] = [
       {
-        id: "mensagens", colSpan: 2,
+        id: "mensagens",
         content: (
           <div className="lc-bento__corpo">
             <Topo icone={Mail} rotulo={`Mensagens (${d.dias}d)`} cor="#2563eb" fundo="#eaf1ff" mexida="balanco" />
@@ -100,53 +106,41 @@ export function BentoIndicadores({ d, chave }: { d: DadosBento; chave: string })
         ),
       },
       {
-        id: "tokens",
-        content: (
-          <div className="lc-bento__corpo">
-            <Topo icone={Box} rotulo={`Tokens (${d.dias}d)`} cor="#0891b2" fundo="#e0f2fe" mexida="giro" />
-            <div className="lc-bento__valor"><Numero valor={d.tokens} chave={`${chave}-tokens`} /><Variacao v={d.tokensVariacao} /></div>
-            <span className="lc-bento__sub">{d.tokensSub}</span>
-            <Linha serie={d.serie} chave="tokens" cor="#0ea5e9" id="lcb-tokens" />
-          </div>
-        ),
-      },
-      {
         id: "agentes",
         content: (
           <div className="lc-bento__corpo">
             <Topo icone={Users} rotulo="Agentes ativos" cor="#d97706" fundo="#fff4df" />
             <div className="lc-bento__valor">
-              <Numero valor={d.agentesAtivos} chave={`${chave}-agentes`} />
+              <Numero valor={d.agentesAtivos} chave={`${chave}-agentes`} /><span className="lc-bento__unidade">de {d.agentesTotal}</span>
               {d.nomesAgentes.length > 0 && (
                 <span className="lc-bento__avatares">
                   {d.nomesAgentes.slice(0, 3).map((nome, i) => (
                     <span key={i} title={nome} style={{ background: CORES_AGENTES[i % CORES_AGENTES.length] }}>{nome.charAt(0).toUpperCase()}</span>
                   ))}
-                  {d.agentesTotal > 3 && <span className="is-mais">+{d.agentesTotal - 3}</span>}
+                  {d.nomesAgentes.length > 3 && <span className="is-mais">+{d.nomesAgentes.length - 3}</span>}
                 </span>
               )}
             </div>
-            <span className="lc-bento__sub">de {d.agentesTotal} {d.agentesTotal === 1 ? "agente" : "agentes"}</span>
+            <span className="lc-bento__sub">{d.nomesAgentes.length ? `${listaNomes(d.nomesAgentes)} no ar` : d.agentesAtivos ? "no ar agora" : "nenhum agente no ar"}</span>
             <Faixa pct={pctAgentes} cor={corEstado(pctAgentes)} />
           </div>
         ),
       },
       {
-        id: "followup", colSpan: 2,
+        id: "followup",
         content: (
           <div className="lc-bento__corpo">
             <Topo icone={Reply} rotulo="Follow-up" cor="#00bc33" fundo="#e8f9ee" mexida="giro" />
-            <div className="lc-bento__valor"><Numero valor={pend} chave={`${chave}-followup`} /><span className="lc-bento__unidade">pendentes</span></div>
+            <div className="lc-bento__valor">{d.followup.enviados ? <>{d.followup.taxa ?? 0}%</> : <Numero valor={pend} chave={`${chave}-followup`} />}<Variacao v={d.followup.enviados ? d.followup.taxaVariacao : null} /></div>
             <span className="lc-bento__sub">
-              {d.followup.enviados ? <>Resposta {d.followup.taxa ?? 0}% · {d.followup.respondidos} de {d.followup.enviados}</> : "sem follow-up enviado"}
-              {" "}<Variacao v={d.followup.taxaVariacao} sufixo=" p.p." />
+              {d.followup.enviados ? <>{d.followup.respondidos.toLocaleString("pt-BR")} de {d.followup.enviados.toLocaleString("pt-BR")} voltaram a responder</> : pend ? `${pend} lembretes na fila` : "nenhum lembrete enviado ainda"}
             </span>
-            <Faixa pct={Math.min(100, (pend / 40) * 100)} cor={pend <= 10 ? "#16a34a" : pend <= 25 ? "#f59e0b" : "#ef4444"} />
+            <Faixa pct={d.followup.enviados ? d.followup.taxa ?? 0 : 0} cor="#16a34a" />
           </div>
         ),
       },
       {
-        id: "produtos", colSpan: 2,
+        id: "produtos",
         onClick: d.podeGerir ? () => navegar("/meus-produtos") : undefined,
         title: "Produtos ativos",
         content: (
@@ -154,7 +148,7 @@ export function BentoIndicadores({ d, chave }: { d: DadosBento; chave: string })
             <Topo icone={Package} rotulo="Produtos ativos" cor="#00bc33" fundo="#e8f9ee"
               acao={d.podeGerir ? <span className="lc-bento__ver">Ver <ChevronRight aria-hidden /></span> : undefined} />
             <div className="lc-bento__valor"><Numero valor={d.produtos.ativos} chave={`${chave}-produtos`} /></div>
-            <span className="lc-bento__sub">de {d.produtos.total} produtos</span>
+            <span className="lc-bento__sub">{d.produtos.nomes?.length ? listaNomes(d.produtos.nomes, 2) : `de ${d.produtos.total} produtos`}</span>
             <Faixa pct={pctProdutos} cor="#16a34a" />
           </div>
         ),

@@ -145,9 +145,9 @@ function ItemMetrica({ m, n }: { m: Metrica; n: number }) {
 
 /** Faixa de métricas lado a lado (quebra em 2 colunas no celular). */
 export default function FaixaMetricas({ metricas, className }: { metricas: Metrica[]; className?: string }) {
-  const colunas = metricas.length >= 4 ? "lg:grid-cols-4" : metricas.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-2";
+  const colunas = metricas.length >= 4 ? "lg:grid-cols-4" : metricas.length === 3 ? "lg:grid-cols-3" : metricas.length === 1 ? "lg:grid-cols-1" : "lg:grid-cols-2";
   return (
-    <div className={cn("lc-g-faixa grid grid-cols-1 overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.06),0_8px_24px_-12px_rgba(15,23,42,0.10)] sm:grid-cols-2", colunas, className)}>
+    <div className={cn("lc-g-faixa grid grid-cols-1 overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.06),0_8px_24px_-12px_rgba(15,23,42,0.10)]", metricas.length > 1 && "sm:grid-cols-2", colunas, className)}>
       {metricas.map((m, n) => <ItemMetrica key={m.rotulo} m={m} n={n} />)}
     </div>
   );

@@ -142,8 +142,10 @@ _SQL_METRICAS = "with " + leads_de_teste_cte("l.id_escritorio = $1::uuid") + "\n
                   count(*) filter (where f.situacao = 'enviado' and f.enviado_em >= $3 and f.enviado_em < $2 and exists (
                     select 1 from agentesia_mensagens m where m.id_lead = f.id_lead and m.autor = 'lead' and m.enviada_em > f.enviado_em))::int as respondidos_antes
            from agentesia_followups f where f.id_escritorio = $1::uuid and f.id_lead not in (select id from fora)""") + " as followup",
-    _um("""select count(*) filter (where status = 'ativo')::int as ativos, count(*)::int as total
-           from agentesia_produtos_ativados where id_escritorio = $1::uuid and excluido_em is null""") + " as produtos",
+    _um("""select count(*) filter (where p.status = 'ativo')::int as ativos, count(*)::int as total,
+                  coalesce(array_agg(distinct b.nome) filter (where p.status = 'ativo' and b.nome is not null), '{}') as nomes
+           from agentesia_produtos_ativados p left join agentesia_biblioteca_produtos b on b.id = p.id_produto_biblioteca
+           where p.id_escritorio = $1::uuid and p.excluido_em is null""") + " as produtos",
     _lista("""select c.telefone_normalizado as telefone, count(*)::int as leads,
                   count(*) filter (where exists (select 1 from agentesia_contratos k where k.id_lead = l.id and k.situacao = 'assinado'))::int as contratos
            from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
@@ -273,7 +275,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         "followup": {"pendentes": followup.get("pendentes", 0), "enviados": enviados,
                      "respondidos": followup.get("respondidos", 0), "taxa_resposta": taxa,
                      "taxa_variacao": (taxa - taxa_antes) if taxa is not None and taxa_antes is not None else None},
-        "produtos": {"ativos": produtos.get("ativos", 0), "total": produtos.get("total", 0)},
+        "produtos": {"ativos": produtos.get("ativos", 0), "total": produtos.get("total", 0), "nomes": list(produtos.get("nomes") or [])},
         "uf": {"leads": geo_leads, "contratos": geo_contratos},
         "consumo": consumo_mes,
     }

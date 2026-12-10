@@ -33,6 +33,10 @@ export function GraficosInicio({ d, mostrarCusto }: { d: DashboardResumo; mostra
       { rotulo: "Contratos assinados", valor: k.assinados, icone: FileSignature, variacao: k.assinados_variacao, sub: `nos últimos ${d.periodo.dias} dias`,
         serie: d.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.assinados })) },
     ];
+    return lista;
+  }, [d, k]);
+  const custo = useMemo<Metrica[]>(() => {
+    const lista: Metrica[] = [];
     if (mostrarCusto) lista.push({ rotulo: "Custo da IA", valor: k.custo_brl, formatar: fmtBRL, icone: CircleDollarSign, variacao: k.custo_variacao,
       inverter: true, cor: "#00852A", sub: `nos últimos ${d.periodo.dias} dias`, serie: d.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.custo_brl })) });
     return lista;
@@ -46,8 +50,18 @@ export function GraficosInicio({ d, mostrarCusto }: { d: DashboardResumo; mostra
 
   return (
     <div className="lc-ini-graficos">
-      <FaixaMetricas metricas={metricas} />
       <div className="lc-ini-graficos__linha">
+        <FaixaMetricas metricas={metricas} />
+        <section className="lc-ini-cartao lc-ini-cartao--meta" aria-label="Conversão">
+          <header className="lc-ini-cartao__cab"><h3><Target aria-hidden /> Conversão</h3><span className="lc-ini-cartao__sub" style={{ margin: 0 }}>Leads → contrato</span></header>
+          <div className="lc-ini-cartao__centro">
+            <MedidorMeta rotulo="Leads → contrato" valor={k.conversao} tamanho={148} atraso={0.15}
+              sub={`${k.assinados.toLocaleString("pt-BR")} de ${k.leads.toLocaleString("pt-BR")} leads`}
+              referencia={k.conversao_anterior != null ? { valor: k.conversao_anterior, rotulo: "antes" } : null} />
+          </div>
+        </section>
+      </div>
+      <div className={`lc-ini-graficos__linha${custo.length ? "" : " is-uma"}`}>
         <section className="lc-ini-cartao lc-ini-cartao--calor" aria-label="Quando seus leads chegam">
           <header className="lc-ini-cartao__cab">
             <h3><Clock aria-hidden /> Quando seus leads chegam</h3>
@@ -60,15 +74,7 @@ export function GraficosInicio({ d, mostrarCusto }: { d: DashboardResumo; mostra
           </p>
           <MapaCalor grade={d.horarios.leads} unidade="lead" />
         </section>
-        <section className="lc-ini-cartao lc-ini-cartao--meta" aria-label="Conversão">
-          <header className="lc-ini-cartao__cab"><h3><Target aria-hidden /> Conversão</h3></header>
-          <p className="lc-ini-cartao__sub">Leads que viraram contrato assinado</p>
-          <div className="lc-ini-cartao__centro">
-            <MedidorMeta rotulo="Leads → contrato" valor={k.conversao} tamanho={148} atraso={0.15}
-              sub={`${k.assinados.toLocaleString("pt-BR")} de ${k.leads.toLocaleString("pt-BR")} leads`}
-              referencia={k.conversao_anterior != null ? { valor: k.conversao_anterior, rotulo: "antes" } : null} />
-          </div>
-        </section>
+        {custo.length > 0 && <FaixaMetricas metricas={custo} />}
       </div>
     </div>
   );

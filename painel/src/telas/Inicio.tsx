@@ -238,7 +238,7 @@ export function TelaInicio() {
     // "Nenhum agente ativo" saiu do Painel (pedido do dono, 07/12): o cartão "Continue a ativação" já leva ao agente.
     const semFollowup = dadosInicio.followup_desligado ?? [];
     if (podeGerir && semFollowup.length > 0) alertas.push({
-      chave: `followup:${semFollowup.map((p) => p.id_ativado).join(",")}`, tom: "info", icone: BellOff,
+      chave: `followup:${semFollowup.map((p) => p.id_ativado).join(",")}`, tom: "atencao", icone: BellOff,
       titulo: semFollowup.length === 1 ? `${semFollowup[0].nome}: follow-up desligado` : `Follow-up desligado em ${semFollowup.length} produtos`,
       texto: semFollowup.length === 1 ? `${TEXTO_FOLLOWUP_DESLIGADO}.` : <>{TEXTO_FOLLOWUP_DESLIGADO}: {semFollowup.map((p) => p.nome).join(", ")}.</>,
       acao: semFollowup.length === 1
@@ -368,7 +368,7 @@ export function TelaInicio() {
         conversasHoje: v.conversas_hoje, conversasHojeVariacao: v.conversas_hoje_variacao,
         mensagens: v.mensagens, mensagensVariacao: v.mensagens_variacao,
         tokens: v.tokens, tokensVariacao: v.tokens_variacao, tokensSub: admin ? `consumidos · ${formatUSD(v.custo_periodo_usd)}` : "consumidos",
-        agentesAtivos: v.agentes_ativos, agentesTotal: v.agentes_total, nomesAgentes: v.ranking_agentes.map((a) => a.nome),
+        agentesAtivos: v.agentes_ativos, agentesTotal: v.agentes_total, nomesAgentes: v.ranking_agentes.filter((a) => a.situacao === "ativo").map((a) => a.nome),
         contratos: v.ranking_agentes.reduce((s, a) => s + (a.assinados || 0), 0),
         followup: { pendentes: v.followup.pendentes, enviados: v.followup.enviados, respondidos: v.followup.respondidos, taxa: v.followup.taxa_resposta, taxaVariacao: v.followup.taxa_variacao },
         produtos: v.produtos, podeGerir,
