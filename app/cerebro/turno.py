@@ -131,7 +131,12 @@ _CLIENTE_ANTIGO_PELA_FALA = re.compile(
     # equipe (a IA pausa e avisa).
     r"|(?:ja )?(?:sou|era|fui) client\w*|(?:ta|esta|esteja|fica|ficou|ja e) com (?:voces|vcs)\b"
     r"|(?:voces|vcs) (?:ja )?(?:cuidam|cuidaram|estao cuidando|pegaram|entraram com|deram entrada)"
-    r"|o escritorio (?:de voces|de vcs|ai) (?:ja )?(?:cuida|cuidou|entrou|pegou))\b")
+    r"|o escritorio (?:de voces|de vcs|ai) (?:ja )?(?:cuida|cuidou|entrou|pegou)"
+    # Auditoria de 10/12: cliente com o caso andando ("Oi boa tarde como está o andamento das coisas", termo assinado e
+    # documentos com a equipe) recebeu "em que mês e ano aconteceu o acidente?".
+    r"|como (?:esta|ta|anda|vai|ficou) (?:o )?andamento|andamento (?:do|da|das|dos) (?:meu |minha |meus |minhas )?"
+    r"(?:caso|pedido|coisas|beneficio|documentos|acao)"
+    r"|(?:alguma|tem|teve) novidade (?:do|da|sobre o|sobre a|no|na) (?:meu |minha )?(?:caso|processo|pedido|beneficio|acao))\b")
 # Resposta à pergunta da IA "esse pedido está com o nosso escritório ou foi por conta própria?" (10/12: "Acredito que
 # esteja com vcs" e a IA seguiu perguntando a profissão).
 _PERGUNTA_SE_E_DO_ESCRITORIO = re.compile(r"\b(?:nosso escritorio|com a gente|aqui com a gente|com o escritorio)\b")

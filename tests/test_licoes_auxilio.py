@@ -245,3 +245,11 @@ def test_pescador_artesanal_e_segurado_especial():
     e2 = SimpleNamespace(historico=[{"autor": "lead", "texto": "trabalhava numa loja"}], novas=["sim"])
     assert not turno._segurado_especial(e2, SimpleNamespace(fatos_depois={}))
     assert turno._segurado_especial(e2, SimpleNamespace(fatos_depois={"vinculo_na_data": "rural"}))
+
+
+def test_cliente_pergunta_do_andamento():
+    n = turno.normalizar_texto
+    assert turno._CLIENTE_ANTIGO_PELA_FALA.search(n("Oi boa tarde como está o andamento das coisas"))
+    assert turno._CLIENTE_ANTIGO_PELA_FALA.search(n("tem novidade do meu processo?"))
+    assert not turno._CLIENTE_ANTIGO_PELA_FALA.search(n("como funciona o auxílio?"))
+    assert not turno._CLIENTE_ANTIGO_PELA_FALA.search(n("já mandei os documentos pra vocês"))
