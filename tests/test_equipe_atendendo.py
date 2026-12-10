@@ -112,3 +112,18 @@ async def test_boas_vindas_automatica_nao_pausa_a_ia():
     await atendimento.receber(webhook("Pode me ajudar com outra pergunta?", de=CANAL, para=LEAD, direcao="TO_HUB",
                                       origem="DEFAULT", evento="MESSAGE_SENT"))
     assert next(iter(repo.leads.values())).estado == "pausado"            # fala de verdade da equipe pausa
+
+
+def test_cliente_do_escritorio_pela_fala():
+    pergunta = "Esse pedido que está em análise até agora está com o nosso escritório, ou foi feito por conta própria?"
+    hist = [{"autor": "você", "texto": pergunta}]
+    def e(fala, h=hist, conhecimento=None):
+        return turno.Entrada(escritorio="Coelho Advogados", agente="Laura", etapa="sdr", novas=[fala], historico=list(h),
+                             conhecimento=conhecimento or {})
+    assert turno._cliente_antigo_pela_fala(e("Acredito que esteja com vcs"))
+    assert turno._cliente_antigo_pela_fala(e("eu já sou cliente de vocês", []))
+    assert turno._cliente_antigo_pela_fala(e("o meu caso já está com vocês", []))
+    assert not turno._cliente_antigo_pela_fala(e("fiz por conta própria"))
+    dados = {"dados_escritorio": "ELISANGELA DA COSTA COELHO ROCHA SOCIEDADE INDIVIDUAL DE ADVOCACIA"}
+    assert turno._cliente_antigo_pela_fala(e("deu dinheiro da doutora Elisângel, tudo certo", [], dados))
+    assert not turno._cliente_antigo_pela_fala(e("a doutora Mariana do posto me atendeu", [], dados))

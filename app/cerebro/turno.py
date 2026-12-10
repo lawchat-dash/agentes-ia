@@ -126,13 +126,41 @@ _CLIENTE_ANTIGO_PELA_FALA = re.compile(
     r"|ja sou cliente|sou cliente (?:de|da|do|dos|das) (?:voces|vcs|escritorio)"
     r"|numero do (?:meu )?processo|andamento do (?:meu )?processo|meu processo (?:com|ai com) (?:voces|vcs)"
     r"|determinacao do juiz|despacho do juiz|prazo d[oe]s? \d+ dias do processo"
-    r"|(?:assinei|mandei|enviei) (?:o|a) (?:termo|procuracao|contrato) (?:pra|para) (?:voces|vcs))\b")
+    r"|(?:assinei|mandei|enviei) (?:o|a) (?:termo|procuracao|contrato) (?:pra|para) (?:voces|vcs)"
+    # 10/12 (regra geral do dono): quem diz que é ou foi cliente, ou que o caso já está com o escritório, vai para a
+    # equipe (a IA pausa e avisa).
+    r"|(?:ja )?(?:sou|era|fui) client\w*|(?:ta|esta|esteja|fica|ficou|ja e) com (?:voces|vcs)\b"
+    r"|(?:voces|vcs) (?:ja )?(?:cuidam|cuidaram|estao cuidando|pegaram|entraram com|deram entrada)"
+    r"|o escritorio (?:de voces|de vcs|ai) (?:ja )?(?:cuida|cuidou|entrou|pegou))\b")
+# Resposta à pergunta da IA "esse pedido está com o nosso escritório ou foi por conta própria?" (10/12: "Acredito que
+# esteja com vcs" e a IA seguiu perguntando a profissão).
+_PERGUNTA_SE_E_DO_ESCRITORIO = re.compile(r"\b(?:nosso escritorio|com a gente|aqui com a gente|com o escritorio)\b")
+_RESPOSTA_E_DO_ESCRITORIO = re.compile(r"\b(?:com voces|com vcs|com vc|com o escritorio|com a doutora|com o doutor|"
+                                       r"acredito que (?:esteja|esta)|acho que (?:esta|esteja))\b")
 
 
 def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
     fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
     achado = _CLIENTE_ANTIGO_PELA_FALA.search(fala)
-    return achado.group(0) if achado else ""
+    if achado:
+        return achado.group(0)
+    pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
+    if _PERGUNTA_SE_E_DO_ESCRITORIO.search(pergunta) and _RESPOSTA_E_DO_ESCRITORIO.search(fala) \
+            and not re.search(r"\b(?:conta propria|eu mesm\w*|sozinh\w*|outro escritorio|outr\w* advogad\w*)\b", fala):
+        return fala[:80]
+    # O lead cita pelo nome o advogado do próprio escritório ("paguei a doutora Elisângela"): é cliente da casa.
+    for nome in re.findall(r"\b(?:doutora|doutor|dra|dr)\.?\s+([a-z]{4,})", fala):
+        if nome[:5] in _nomes_do_escritorio(entrada):
+            return f"doutor(a) {nome}"
+    return ""
+
+
+def _nomes_do_escritorio(entrada: Entrada) -> set[str]:
+    """Raízes (5 letras) dos nomes próprios do escritório: o nome dele e os do cadastro (razão social, advogados)."""
+    texto = normalizar_texto(f"{entrada.escritorio} {(entrada.conhecimento or {}).get('dados_escritorio') or ''}")
+    vazias = {"advog", "advoc", "escri", "assoc", "socie", "indiv", "ltda", "endere", "telef", "email", "cnpj",
+              "rua", "centro", "avali", "googl", "conhe", "traba", "atend", "brasi", "onlin", "insta"}
+    return {p[:5] for p in re.findall(r"[a-z]{5,}", texto)} - vazias
 
 
 async def _auditar_sinais(modelo: Modelo, entrada: Entrada, sinais: list[str], saida: "Saida",
