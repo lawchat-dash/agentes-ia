@@ -7010,9 +7010,11 @@ def _cadunico_respondido(entrada: Entrada) -> str:
     return ""
 
 
-LINHA_FICHA_E_RASCUNHO = ("(Esses dados são anotações do sistema e podem ter erro: se algum não bater com o que o lead disse "
-                          "na CONVERSA ATÉ AQUI, vale o que ele disse na conversa. Isso não é motivo para perguntar de "
-                          "novo: não reconfirme dado anotado; siga com o que a conversa mostra.)")
+# 10/12 (dono): a ficha é consulta, sempre consultada; nunca dizer à IA que ela "pode ter erro" (a IA passou a
+# reconfirmar sequela e auxílio-doença: 0,5 → 3,4 tentativas por 100 respostas na tarde).
+LINHA_FICHA_E_RASCUNHO = ("(Consulte sempre estes dados antes de perguntar: o que está aqui já foi respondido, não pergunte "
+                          "nem reconfirme. A CONVERSA ATÉ AQUI vale mais que estes dados: quando o lead disse outra coisa "
+                          "na conversa, siga o que ele disse.)")
 
 
 def _dados_a_conferir(saida: Saida) -> str:

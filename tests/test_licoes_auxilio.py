@@ -158,7 +158,7 @@ def test_dados_descartados_vao_para_a_ia_conferir():
         {"chave": "nome", "valor": "Oii", "motivo": "valor_nao_aceito"},
         {"chave": "sequela", "valor": "sim", "motivo": "fora_do_assunto"}], fatos_depois={"sequela": "sim"})
     assert turno._dados_a_conferir(saida) == "acidente_ano=2020"
-    assert "vale o que ele disse na conversa" in turno.LINHA_FICHA_E_RASCUNHO
+    assert "siga o que ele disse" in turno.LINHA_FICHA_E_RASCUNHO and "erro" not in turno.LINHA_FICHA_E_RASCUNHO
 
 
 def test_renda_da_conversa_diverge_da_ficha_no_bpc():
