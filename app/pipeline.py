@@ -728,7 +728,12 @@ class Atendimento:
         if lead.telefone in self._numeros_de_teste(escritorio, agente):
             return float(escritorio.config.get("espera_teste_s", 1))
         if agente and agente.config.get("espera_s"):
-            return float(agente.config["espera_s"])         # o escritório escolheu um tempo fixo de resposta
+            fixo = float(agente.config["espera_s"])         # o escritório escolheu um tempo fixo de resposta
+            if evento.tipo == "audio" or evento.tipo in self.MIDIAS_EM_RAJADA:
+                # 10/12: o fixo é o mínimo; áudio e foto seguem a regra deles (60 s, ou a máxima com vários seguidos),
+                # para a IA não responder ao 1º áudio enquanto o lead grava o 2º.
+                return max(fixo, self._tempo_de_espera(escritorio, None, lead, evento, transcricao, em_rajada, agora_s))
+            return fixo
         if evento.tipo == "audio":
             # Acidente A02 (conversas reais): o lead fala em vários áudios seguidos, e a IA respondia ao 1º enquanto ele
             # gravava o 2º. Depois de um áudio a espera é pelo menos espera_audio_s (ou a proporcional à fala); outro
