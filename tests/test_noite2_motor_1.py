@@ -212,7 +212,10 @@ def test_espera_fixa_teste_e_texto_nao_mudam():
     from app.canal.helena import Evento
 
     p = _pipeline()
-    assert p._tempo_de_espera(_Esc(), _Agente(), _Lead(), _audio("x" * 80)) == 25.0
+    # 10/12: o tempo fixo do agente é o mínimo; no áudio vale o maior entre ele e a regra do áudio. No texto, o fixo.
+    regra_do_audio = p._tempo_de_espera(_Esc(), None, _Lead(), _audio("x" * 80))
+    assert p._tempo_de_espera(_Esc(), _Agente(), _Lead(), _audio("x" * 80)) == max(25.0, regra_do_audio)
+    assert p._tempo_de_espera(_Esc(), _Agente(), _Lead(), Evento("lead", tipo="texto", texto="laudo")) == 25.0
 
     class Teste(_Lead):
         telefone = "5511900000001"
