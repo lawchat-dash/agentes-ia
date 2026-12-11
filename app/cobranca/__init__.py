@@ -19,6 +19,7 @@ follow-ups do período foram cancelados.
 from __future__ import annotations
 
 import json
+import os
 import logging
 import time
 from dataclasses import dataclass
@@ -32,6 +33,9 @@ MODOS = ("pre_pago", "so_registrar")
 TIPOS_MANUAIS = ("bonus_manual", "ajuste", "recarga")      # o que o admin pode lançar à mão
 FAIXA_BONUS = 80
 CACHE_S = 15.0
+# 11/12 (dono): o saldo pode ficar até R$ 20 negativo antes de a IA pausar (a conversa não para no meio por centavos).
+# Abaixo disso a IA pausa, a equipe recebe a nota no chat e o aviso; a equipe segue atendendo o lead à mão.
+LIMITE_NEGATIVO_BRL = float(os.environ.get("AGENTESIA_LIMITE_NEGATIVO_BRL", "20") or 20)
 COTACAO_PADRAO = 5.50
 MARKUP_PADRAO = 1.00
 
@@ -176,7 +180,7 @@ class Situacao:
 
     @property
     def bloqueado(self) -> bool:
-        return self.modo == "pre_pago" and self.disponivel_brl <= 0
+        return self.modo == "pre_pago" and self.disponivel_brl <= -LIMITE_NEGATIVO_BRL
 
 
 async def situacao(conexao: Any, id_escritorio: str) -> Situacao | None:
@@ -329,13 +333,23 @@ def avisos_devidos(carteira: dict[str, Any], mes: str) -> list[dict[str, Any]]:
     nome = carteira.get("nome") or "o escritório"
     saldo, bonus, base = float(carteira["saldo_brl"]), float(carteira["bonus_brl"]), float(carteira["bonus_do_mes_brl"])
     devidos: list[dict[str, Any]] = []
+    marca = str(carteira.get("pausado_em") or "")
+    if carteira.get("pausado_por_saldo") and saldo + bonus > -LIMITE_NEGATIVO_BRL:
+        # zerou, mas a IA segue até -R$ 20: avisa uma vez para recarregar antes de ela pausar
+        if ja.get("saldo_acabando") != marca:
+            devidos.append({"chave": "saldo_acabando", "marca": marca, "tipo_evento": "saldo_acabando", "faixa": 100,
+                            "gravidade": "aviso",
+                            "texto": f"⚠️ *Os créditos da IA acabaram*\nEscritório: {nome}\nA IA continua atendendo até "
+                                     f"{_brl(-LIMITE_NEGATIVO_BRL)} e depois pausa. Recarregue em Créditos da IA no painel "
+                                     "ou fale com a equipe LawChat."})
+        return devidos
     if carteira.get("pausado_por_saldo"):
-        marca = str(carteira.get("pausado_em") or "")
         if ja.get("saldo_zero") != marca:
             devidos.append({"chave": "saldo_zero", "marca": marca, "tipo_evento": "saldo_esgotado", "faixa": 100,
                             "gravidade": "critico",
-                            "texto": f"🚫 *Saldo da IA acabou*\nEscritório: {nome}\nA IA parou de responder. As conversas "
-                                     "seguem na Helena com a equipe. Peça uma recarga no painel (Consumo e saldo): ela "
+                            "texto": f"🚫 *Saldo da IA acabou*\nEscritório: {nome}\nO saldo passou de "
+                                     f"{_brl(-LIMITE_NEGATIVO_BRL)} e a IA parou de responder. As conversas seguem com a "
+                                     "equipe. Recarregue em Créditos da IA no painel ou fale com a equipe LawChat: a IA "
                                      "volta sozinha quando o crédito entrar."})
         return devidos
     if base > 0:

@@ -86,7 +86,8 @@ async def _carteira(pool: Any, id_escritorio: str) -> dict[str, Any]:
     base = linha["bonus_do_mes_brl"] or 0
     return {**linha, "disponivel_brl": disponivel,
             "bonus_usado_pct": round((base - linha["bonus_brl"]) / base * 100, 1) if base > 0 else None,
-            "bloqueado": linha["modo"] == "pre_pago" and disponivel <= 0, "mes": cobranca.mes_atual()}
+            "bloqueado": linha["modo"] == "pre_pago" and disponivel <= -cobranca.LIMITE_NEGATIVO_BRL,
+            "limite_negativo_brl": cobranca.LIMITE_NEGATIVO_BRL, "mes": cobranca.mes_atual()}
 
 
 def _para_cliente(carteira: dict[str, Any]) -> dict[str, Any]:

@@ -465,3 +465,19 @@ async def test_chave_propria_byok_ignorada_e_nao_apagada(api_cobranca, monkeypat
     resultado = await ativacao.preparar(repo=RepositorioGestao(pool), id_escritorio=esc, agente=agente, modo="teste",
                                         aplicar=False, helena_de=sem_helena)
     assert "chave da LawChat" in next(p for p in resultado.passos if p.codigo == "modelo_ia").detalhe
+
+
+# ============================================================================ margem de -R$ 20 (dono, 11/12)
+@pytest.mark.limite20
+def test_ia_segue_ate_menos_20_e_depois_pausa():
+    assert cobranca.LIMITE_NEGATIVO_BRL == 20
+    assert not cobranca.Situacao("pre_pago", -10.0, 0.0, 5.0, True).bloqueado          # -15: ainda atende
+    assert cobranca.Situacao("pre_pago", -15.0, 0.0, 5.0, True).bloqueado               # -20: pausa
+    assert not cobranca.Situacao("so_registrar", -500.0, 0.0, 0.0, False).bloqueado     # só registrar nunca pausa
+    base = {"modo": "pre_pago", "saldo_brl": -5.0, "bonus_brl": 0.0, "bonus_do_mes_brl": 0.0, "pausado_por_saldo": True,
+            "pausado_em": "2026-12-11 10:00", "avisos": {}, "nome": "Sousa"}
+    acabando = cobranca.avisos_devidos(base, "2026-12")
+    assert [a["chave"] for a in acabando] == ["saldo_acabando"] and "R$ -20,00" in acabando[0]["texto"]
+    assert cobranca.avisos_devidos({**base, "avisos": {"saldo_acabando": "2026-12-11 10:00"}}, "2026-12") == []
+    pausou = cobranca.avisos_devidos({**base, "saldo_brl": -21.0, "avisos": {"saldo_acabando": "2026-12-11 10:00"}}, "2026-12")
+    assert [a["tipo_evento"] for a in pausou] == ["saldo_esgotado"] and pausou[0]["gravidade"] == "critico"

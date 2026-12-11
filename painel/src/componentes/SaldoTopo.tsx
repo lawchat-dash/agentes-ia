@@ -8,10 +8,11 @@ export function SaldoTopo({ escritorio }: { escritorio: string }) {
   const { dados } = useCarregar<{ bloqueado: boolean; disponivel_brl?: number | string | null }>("/carteira/estado", [escritorio]);
   if (dados?.disponivel_brl == null) return null;
   const valor = Number(dados.disponivel_brl) || 0;
-  const tom = dados.bloqueado || valor <= 0 ? "zerado" : valor < 50 ? "baixo" : "ok";
+  // 11/12: a IA só pausa abaixo de -R$ 20; entre 0 e -20 o saldo está negativo, mas ela ainda atende
+  const tom = dados.bloqueado ? "zerado" : valor < 50 ? "baixo" : "ok";
   const texto = valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   return (
-    <span className={`lc-saldo-topo lc-saldo-${tom}`} title={tom === "zerado" ? "Sem saldo: a IA está pausada" : "Saldo disponível para a IA"}>
+    <span className={`lc-saldo-topo lc-saldo-${tom}`} title={tom === "zerado" ? "Sem saldo: a IA está pausada" : valor <= 0 ? "Créditos acabaram: a IA segue até -R$ 20 e depois pausa. Recarregue." : "Saldo disponível para a IA"}>
       <i className="lc-saldo-ponto" aria-hidden />
       <span className="lc-saldo-rotulo">Saldo</span>
       <b className="lc-saldo-valor">{texto}</b>

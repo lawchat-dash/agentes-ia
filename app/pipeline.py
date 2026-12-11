@@ -2057,8 +2057,9 @@ class Atendimento:
         "envio_sem_confirmacao": "📭 O WhatsApp não confirmou a entrega de uma mensagem da IA. Vale conferir se ela "
                                  "chegou ao lead; se não chegou, envie manualmente.",
         "limite_de_consumo": "🚫 A IA não respondeu: o limite de consumo da IA deste mês acabou. Responda manualmente.",
-        "sem_saldo": "⛔ A IA recebeu a mensagem mas não respondeu: os créditos da IA acabaram. Recarregue em Créditos "
-                     "da IA para ela voltar a atender.",
+        "sem_saldo": "⛔ Os tokens da IA acabaram e ela pausou: recebeu a mensagem mas não respondeu. A equipe pode "
+                     "seguir com este lead normalmente. Para a IA voltar, faça a recarga em Créditos da IA no painel ou "
+                     "fale com a equipe LawChat.",
         "agente_sem_etapa": "⚠️ A IA não respondeu: o agente deste número está sem etapa configurada. Responda manualmente.",
         "sem_prompt": "⚠️ A IA não respondeu: a etapa em que este lead está não tem instruções no agente. Responda "
                       "manualmente; a configuração do agente precisa ser completada.",

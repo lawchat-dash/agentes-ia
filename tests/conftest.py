@@ -42,3 +42,12 @@ def _sem_cache_curto(monkeypatch):
     from app.gestao import cache_curto
     monkeypatch.setattr(cache_curto, "LIGADO", False)
     cache_curto.limpar_todos()
+
+
+@pytest.fixture(autouse=True)
+def _limite_negativo_zero(monkeypatch, request):
+    """Os testes antigos de saldo pausam em R$ 0; a margem de -R$ 20 (dono, 11/12) tem testes próprios (marca 'limite20')."""
+    if request.node.get_closest_marker("limite20"):
+        return
+    from app import cobranca
+    monkeypatch.setattr(cobranca, "LIMITE_NEGATIVO_BRL", 0.0)
