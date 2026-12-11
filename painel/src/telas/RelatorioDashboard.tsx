@@ -97,8 +97,8 @@ export function TelaRelatorioDashboard() {
                ["Cards do CRM", "Taxa de conversão (%)", c.conversao], ["Cards do CRM", "Taxa de eficiência (%)", c.eficiencia],
                ["Cards do CRM", "% lead qualificado", c.qualificados_pct],
                ...c.por_fase.map((f) => ["Cards por etapa", f.nome, f.total] as (string | number)[])] as (string | number | null)[][] : []),
-      ["Leads da IA", "Leads", k.leads], ["Leads da IA", "Contratos assinados", k.assinados],
-      ["Leads da IA", "Taxa de conversão (%)", k.conversao], ["Leads da IA", "Desqualificados", k.desqualificados],
+      ["Leads (equipe + IA)", "Leads", k.leads], ["Leads (equipe + IA)", "Contratos assinados", k.assinados],
+      ["Leads (equipe + IA)", "Taxa de conversão (%)", k.conversao], ["Leads (equipe + IA)", "Desqualificados", k.desqualificados],
       ["IA", "Custo da IA (R$)", k.custo_brl], ["IA", "Custo por lead (R$)", k.custo_por_lead],
       ["IA", "Custo por contrato (R$)", k.custo_por_contrato], ["IA", "Chamadas à IA", k.chamadas_ia],
       ...(c?.funil ?? d.funil).map((e) => ["Funil", e.nome, e.chegaram] as (string | number)[]),
@@ -1159,16 +1159,16 @@ function FaixaIA({ d }: { d: Dashboard }) {
       if (ca) porContrato.push({ rotulo: curta(s.dia), valor: cc / ca });
     });
     return [
-      { rotulo: "Leads atendidos pela IA", valor: k.leads, icone: Bot, variacao: k.leads_variacao,
+      { rotulo: "Leads atendidos", valor: k.leads, icone: Bot, variacao: k.leads_variacao,
         sub: `${fmtNum(k.assinados)} assinaram · ${fmtNum(k.desqualificados)} desqualificados`,
-        dica: <Dica texto="Leads que entraram no período e conversaram com a IA. Passe o mouse na curva para ver cada dia." />,
+        dica: <Dica texto="Leads que entraram no período, atendidos pela sua equipe com a IA. Passe o mouse na curva para ver cada dia." />,
         serie: d.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.leads })) },
       { rotulo: "Custo da IA", valor: k.custo_brl, formatar: fmtBRL, icone: CircleDollarSign, variacao: k.custo_variacao, inverter: true, cor: "#00a32c",
         sub: `${fmtNum(k.chamadas_ia)} chamadas à IA`, dica: <Dica texto="Quanto as chamadas à IA custaram no período (e em cada dia, na curva)." />,
         serie: d.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.custo_brl })) },
       { rotulo: "Custo por Lead", valor: k.custo_por_lead, formatar: fmtBRL, icone: Gauge, sub: "custo da IA ÷ leads", prefixoDia: "até",
         dica: <Dica texto="Custo da IA ÷ leads que entraram no período. Na curva: o valor acumulado até cada dia." />, serie: porLead },
-      { rotulo: "Custo por Contrato", valor: k.custo_por_contrato, formatar: fmtBRL, icone: FileSignature, sub: `${fmtNum(k.assinados)} contratos da IA`, prefixoDia: "até",
+      { rotulo: "Custo por Contrato", valor: k.custo_por_contrato, formatar: fmtBRL, icone: FileSignature, sub: `${fmtNum(k.assinados)} contratos (equipe + IA)`, prefixoDia: "até",
         dica: <Dica texto="Custo da IA ÷ contratos assinados pelos leads do período. Na curva: o valor acumulado até cada dia." />, serie: porContrato },
     ];
   }, [d.serie, k]);
@@ -1192,7 +1192,7 @@ function TaxasDoPeriodo({ d }: { d: Dashboard }) {
         <div>
           <div className="flex items-center gap-2"><h3 className="text-sm font-semibold text-foreground">Taxas do período</h3>
             <Dica texto="Cada anel cheio é 100%. Na conversão, o tracinho escuro marca o período anterior do mesmo tamanho." /></div>
-          <p className="text-[11px] text-muted-foreground">{c ? "Pelos cards do CRM; a última pelos atendimentos da IA" : "Pelos leads da IA no período"}</p>
+          <p className="text-[11px] text-muted-foreground">{c ? "Pelos cards do CRM; a última pelos atendimentos da IA" : "Pelos leads do período (equipe + IA)"}</p>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-6 md:grid-cols-4">

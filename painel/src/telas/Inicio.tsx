@@ -73,7 +73,7 @@ interface Metricas {
 
 const AI_FEATURES = [
   { icon: Zap, title: "Respostas instantâneas 24/7", desc: "Atendimento sem parar, todos os dias." },
-  { icon: TrendingUp, title: "Mais conversões", desc: "A IA qualifica e conduz até o fechamento." },
+  { icon: TrendingUp, title: "Mais conversões", desc: "A IA qualifica e prepara o lead; sua equipe fecha mais." },
   { icon: ShieldCheck, title: "Segurança e conformidade", desc: "Seus dados protegidos e em conformidade." },
 ];
 

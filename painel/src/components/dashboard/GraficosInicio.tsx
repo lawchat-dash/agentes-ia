@@ -34,11 +34,11 @@ export function GraficosInicio({ d, mostrarCusto, contratosTotal = 0, honorarios
   const metricas = useMemo<Metrica[]>(() => {
     const lista: Metrica[] = [
       atendidos
-        ? { rotulo: "Atendidos pela IA", valor: atendidos.total, icone: Bot, sub: `leads que a IA respondeu nos últimos ${d.periodo.dias} dias`,
+        ? { rotulo: "Leads atendidos", valor: atendidos.total, icone: Bot, sub: `sua equipe com a IA · últimos ${d.periodo.dias} dias`,
             serie: atendidos.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.n })) }
         : { rotulo: "Leads", valor: k.leads, icone: Bot, variacao: k.leads_variacao, sub: `nos últimos ${d.periodo.dias} dias`,
             serie: d.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.leads })) },
-      { rotulo: "Contratos assinados", valor: k.assinados, icone: FileSignature, variacao: k.assinados_variacao, sub: `nos últimos ${d.periodo.dias} dias`,
+      { rotulo: "Contratos assinados", valor: k.assinados, icone: FileSignature, variacao: k.assinados_variacao, sub: `equipe + IA · últimos ${d.periodo.dias} dias`,
         serie: d.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.assinados })) },
     ];
     return lista;

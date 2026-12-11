@@ -23,9 +23,9 @@ export function CartaoInteracao({ escritorio }: { escritorio: string | null | un
   const { dados } = useCarregar<Interacao>(escritorio ? `/inicio/interacao?dias=${dias}` : null, [escritorio, dias]);
   if (!dados) return null;
   return (
-    <section className="lc-ini-cartao lc-interacao" aria-label="Interação dos leads com a IA">
+    <section className="lc-ini-cartao lc-interacao" aria-label="Interação dos leads">
       <header className="lc-ini-cartao__cab">
-        <h3><MessagesSquare aria-hidden /> Interação dos leads com a IA</h3>
+        <h3><MessagesSquare aria-hidden /> Interação dos leads</h3>
         <div className="lc-interacao__dias" role="group" aria-label="Período">
           {[7, 30].map((d) => (
             <button key={d} type="button" className={d === dias ? "is-ativo" : ""} aria-pressed={d === dias} onClick={() => setDias(d)}>
@@ -37,7 +37,7 @@ export function CartaoInteracao({ escritorio }: { escritorio: string | null | un
       <p className="lc-ini-cartao__sub">
         De <b>{dados.leads.toLocaleString("pt-BR")}</b> leads que a IA atendeu nos últimos {dados.dias} dias, quantos responderam a cada mensagem dela.
       </p>
-      {dados.leads === 0 ? <p className="lc-ini-cartao__sub">Ainda não há leads atendidos pela IA no período.</p> : (
+      {dados.leads === 0 ? <p className="lc-ini-cartao__sub">Ainda não há leads atendidos no período.</p> : (
         <div className="lc-interacao__corpo">
           <ol className="lc-interacao__lista">
             {dados.etapas.map((e) => {

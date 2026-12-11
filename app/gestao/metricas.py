@@ -185,7 +185,9 @@ def _em_jogo() -> str:
 @functools.lru_cache(maxsize=1)
 def _sql_metricas() -> str:
     _FECHADOS = _fechados()
-    return "with " + leads_de_teste_cte("l.id_escritorio = $1::uuid") + "\nselect " + ",\n".join([
+    # fech: os contratos fechados (IA + equipe) uma vez só, para o total, o ranking dos agentes, as atividades e os produtos.
+    return ("with " + leads_de_teste_cte("l.id_escritorio = $1::uuid") + ",\nfech as materialized (" + _FECHADOS + ")"
+            + "\nselect " + ",\n".join([
         _lista(_por_dia("agentesia_leads", "criado_em")) + " as leads_dia",
         _lista(_por_dia("agentesia_mensagens", "enviada_em")) + " as msgs_dia",
         _lista(_por_dia("agentesia_chamadas_ia", "criado_em",
@@ -205,9 +207,7 @@ def _sql_metricas() -> str:
                         where pa.id_agente = a.id and pa.excluido_em is null order by pa.criado_em desc limit 1) as produto_nome,
                       (select count(*) from agentesia_leads l where l.id_agente = a.id and l.id not in (select id from fora) and l.criado_em >= $2)::int as conversas,
                       (select count(*) from agentesia_leads l where l.id_agente = a.id and l.id not in (select id from fora) and l.criado_em >= $3 and l.criado_em < $2)::int as conversas_antes,
-                      (select count(distinct k.id_lead) from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
-                        where l.id_agente = a.id and l.id not in (select id from fora) and k.situacao = 'assinado'
-                          and coalesce(k.assinado_em, k.concluido_em, k.atualizado_em) >= $2)::int as assinados
+                      (select count(*) from fech f where f.id_agente = a.id and f.quando >= $2)::int as assinados
                from agentesia_agentes a where a.id_escritorio = $1::uuid
                order by 6 desc, 8 desc, a.criado_em""") + " as agentes",
         _lista("""select estado, count(*)::int as total from agentesia_leads
@@ -220,7 +220,7 @@ def _sql_metricas() -> str:
                where x.lead is not null and x.ia is not null and x.ia >= x.lead) as resposta""",
         _lista("""select l.id, l.estado, l.motivo_estado, l.criado_em, c.nome, c.telefone_normalizado as telefone,
                       a.id as id_agente, a.nome as agente, e.codigo as etapa,
-                      exists (select 1 from agentesia_contratos k where k.id_lead = l.id and k.situacao = 'assinado') as assinado,
+                      l.id in (select id from fech) as assinado,
                       l.criado_em > now() - interval '24 hours' as recente,
                       greatest(l.atualizado_em, coalesce(l.ultima_mensagem_lead_em, l.criado_em),
                                coalesce(l.ultima_resposta_ia_em, l.criado_em)) as momento
@@ -238,7 +238,7 @@ def _sql_metricas() -> str:
                       count(*) filter (where f.situacao = 'enviado' and f.enviado_em >= $3 and f.enviado_em < $2 and exists (
                         select 1 from agentesia_mensagens m where m.id_lead = f.id_lead and m.autor = 'lead' and m.enviada_em > f.enviado_em))::int as respondidos_antes
                from agentesia_followups f where f.id_escritorio = $1::uuid and f.id_lead not in (select id from fora)""") + " as followup",
-        _um("select count(*)::int as total from (" + _FECHADOS + ") f") + " as contratos_total",
+        _um("select count(*)::int as total from fech") + " as contratos_total",
         # Atendidos de fato (dono, 11/12): leads que receberam resposta da IA no período (o que gasta token), por dia e no total.
         _lista(f"""select to_char(m.enviada_em at time zone '{FUSO}', 'YYYY-MM-DD') as dia, count(distinct m.id_lead)::int as n
                from agentesia_mensagens m where m.id_escritorio = $1::uuid and m.autor = 'ia' and m.enviada_em >= $2
@@ -249,7 +249,7 @@ def _sql_metricas() -> str:
         # sem ajuste vale o da equipe LawChat (Admin › Produtos).
         _lista("""select coalesce(pa.id_produto_biblioteca::text, pa.id::text) as id_produto,
                       count(*)::int as total, count(*) filter (where f.quando >= $2)::int as periodo
-               from (""" + _FECHADOS + """) f
+               from fech f
                join agentesia_produtos_ativados pa on pa.id_agente = f.id_agente and pa.id_escritorio = $1::uuid
                group by 1""") + " as contratos_por_produto",
         _lista("""select coalesce(pa.id_produto_biblioteca::text, pa.id::text) as id_produto, count(*)::int as n
@@ -268,11 +268,11 @@ def _sql_metricas() -> str:
                from agentesia_produtos_ativados p left join agentesia_biblioteca_produtos b on b.id = p.id_produto_biblioteca
                where p.id_escritorio = $1::uuid and p.excluido_em is null""") + " as produtos",
         _lista("""select c.telefone_normalizado as telefone, count(*)::int as leads,
-                      count(*) filter (where exists (select 1 from agentesia_contratos k where k.id_lead = l.id and k.situacao = 'assinado'))::int as contratos
+                      count(*) filter (where l.id in (select id from fech))::int as contratos
                from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
                where l.id_escritorio = $1::uuid and l.id not in (select id from fora) and l.criado_em >= $2 and c.telefone_normalizado is not null
                group by 1""") + " as por_ddd",
-    ])
+    ]))
 
 
 def _json(valor: Any, vazio: Any) -> Any:

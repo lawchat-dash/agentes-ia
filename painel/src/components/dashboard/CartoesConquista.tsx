@@ -32,7 +32,7 @@ export function CartaoConquistas({ total }: { total: number }) {
         <div className="lc-conq-txt">
           <span className="lc-conq-olho">{atual ? `Nível ${atual.nome}` : "Primeira placa"}</span>
           <b>{atual ? `${fmt(total)} ${total === 1 ? "contrato assinado" : "contratos assinados"}` : "Ainda sem contrato assinado"}</b>
-          <small>{atual ? "Cada contrato (IA + equipe) conta para a próxima placa." : "A primeira placa chega no 1º contrato assinado."}</small>
+          <small>{atual ? "Cada contrato da sua equipe com a IA conta para a próxima placa." : "A primeira placa chega no 1º contrato assinado."}</small>
           {proximo ? <>
             <div className="lc-conq-barra" role="progressbar" aria-valuemin={base} aria-valuemax={proximo.marca} aria-valuenow={total}
               aria-label={`Progresso até a placa ${proximo.nome}`}><span style={{ width: `${pct}%` }} /></div>
@@ -192,14 +192,14 @@ export function CartaoHonorarios({ h: inicial, dias }: { h: Honorarios; dias: nu
         </span>
       </header>
       {ajuda && (
-        <p className="lc-hon-balao">Seguindo os processos operacionais certinho (atender, conferir o caso e protocolar), os contratos que a IA fechou
+        <p className="lc-hon-balao">Seguindo os processos operacionais certinho (atender, conferir o caso e protocolar), os contratos que a sua equipe fechou com a IA
           projetam este valor de honorários: <b>contratos assinados × ticket médio</b> de cada produto. O ticket médio é configurado em
           <b> definido pela equipe LawChat</b> para cada produto, e você pode ajustar no lápis para a realidade do seu escritório.</p>
       )}
       {semTicket ? (
         <div className="lc-hon-vazio">
           <b>Em breve, os seus honorários projetados</b>
-          <span>A equipe LawChat define o valor médio de honorários de cada produto. Assim que estiver definido, este cartão mostra quanto os contratos da IA projetam.</span>
+          <span>A equipe LawChat define o valor médio de honorários de cada produto. Assim que estiver definido, este cartão mostra quanto os contratos da sua equipe com a IA projetam.</span>
         </div>
       ) : <>
         <b className="lc-hon-valor">{reaisCurto(h.periodo)}</b>
