@@ -110,6 +110,16 @@ async def zerar_numero_de_teste(pool: Any, id_escritorio: str, id_agente: str, n
               and (l.id_agente = $3::uuid or l.id_agente is null
                    or (l.motivo_estado = 'produto_trocado'      -- arquivado na troca de produto, neste número
                        and l.id_canal = (select g.id_canal from agentesia_agentes g where g.id = $3::uuid)))""", id_escritorio, numero, id_agente)
+    # 11/12 (auditoria): apagar o lead deixava as chamadas dele sem dono e ainda cobradas. O consumo de um número de
+    # teste zerado não é cobrado: o que ainda não foi debitado fica isento (o já debitado volta por estorno no admin).
+    await pool.execute(
+        """update agentesia_chamadas_ia ch set cobranca = 'isenta'
+             from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato
+            where ch.id_lead = l.id and ch.cobranca = 'pendente' and l.id_escritorio = $1::uuid and c.telefone_normalizado = $2
+              and (l.id_agente = $3::uuid or l.id_agente is null
+                   or (l.motivo_estado = 'produto_trocado'
+                       and l.id_canal = (select g.id_canal from agentesia_agentes g where g.id = $3::uuid)))""",
+        id_escritorio, numero, id_agente)
     apagados = await pool.fetch(
         """delete from agentesia_leads l using agentesia_contatos c
             where l.id_contato = c.id and l.id_escritorio = $1::uuid and c.telefone_normalizado = $2

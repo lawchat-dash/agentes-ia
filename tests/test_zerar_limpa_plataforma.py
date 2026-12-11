@@ -65,3 +65,22 @@ async def test_sem_lead_ou_sem_coluna_nao_mexe(monkeypatch):
     helena = Helena()
     feito = await _rodar(monkeypatch, helena, crm={})
     assert feito["card"] is False and not any(f[0] == "card" for f in helena.feito)
+
+
+async def test_zerar_isenta_o_consumo_pendente_antes_de_apagar(monkeypatch):
+    """11/12 (auditoria): o lead apagado deixava as chamadas sem dono e cobradas; agora o pendente vira isento antes."""
+    ordem = []
+
+    class PoolZerar:
+        async def fetch(self, sql, *_a):
+            ordem.append("apaga" if sql.lstrip().startswith("delete") else "le")
+            return []
+
+        async def execute(self, sql, *_a):
+            ordem.append("isenta" if "set cobranca = 'isenta'" in sql else "outro")
+
+    async def limpar(*_a, **_k):
+        return {}
+    monkeypatch.setattr(rotas_filtro, "_limpar_na_plataforma", limpar)
+    r = await rotas_filtro.zerar_numero_de_teste(PoolZerar(), "esc", "ag", "5531999999999")
+    assert r["leads_apagados"] == 0 and ordem.index("isenta") < ordem.index("apaga")
