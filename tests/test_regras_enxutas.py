@@ -218,3 +218,31 @@ def test_crise_de_saude_so_vale_a_de_agora():
     regra = catalogo.REGRAS_DE_SITUACAO["crise_de_saude"]
     assert "HISTÓRIA do acidente" in regra and "fiquei em coma" in regra and "siga o roteiro" in regra
     assert "sem pausar nem passar para a equipe" in regra
+
+
+def test_profissao_respondida_nao_e_fora_do_tema():
+    # 11/12 (Gasparotto): "Telemarketing" respondendo "qual era a sua profissão?" contou como fora do tema (3 seguidas = a
+    # IA sai do lead). Pedido de verdade fora do tema continua contando.
+    from types import SimpleNamespace
+
+    from app.cerebro import produto, turno
+
+    def entrada(nova, pergunta):
+        return SimpleNamespace(novas=[nova], fatos={}, historico=[{"autor": "você", "texto": pergunta}])
+
+    for nova, pergunta in (("Telemarketing", "E qual era a sua profissão na época do acidente?"),
+                           ("Programador", "Você trabalhava com o quê?")):
+        intencoes = {"fora_do_tema": True}
+        assert turno._barreiras(entrada(nova, pergunta), SimpleNamespace(), intencoes) is None
+        assert intencoes["fora_do_tema"] is False
+    assert not turno._responde_pergunta_de_trabalho(entrada("me faz uma receita de bolo", "Como aconteceu o acidente?"))
+    assert "Telemarketing" in produto.DESCRICAO_INTENCOES_BASE["fora_do_tema"]
+
+
+def test_email_e_site_com_ponto_com_nao_perdem_o_com():
+    # 11/12 (Gasparotto): "escritorio@advocaciagasparotto.com.br" saiu "..br" (a limpeza de "para o ." comia o "com")
+    from app.cerebro import formatador
+    texto = "📧 E-mail: escritorio@advocaciagasparotto.com.br | site https://www.advocaciagasparotto.com.br"
+    assert formatador.tirar_chips(texto) == texto
+    assert formatador.limpar(texto) == texto
+    assert formatador.tirar_chips("Enviei para o @Transferência para o .") == "Enviei para o @Transferência."

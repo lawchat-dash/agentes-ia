@@ -6580,6 +6580,15 @@ _NAO_SABE_LER = re.compile(r"nao (sei|consigo|sabe|sabemos) (ler|escrever)|nao l
                            r"quem le pra mim|nao consigo ver (?:as )?letras|o que (?:voces )?escrevem nao aparece")
 
 
+_PERGUNTA_DE_TRABALHO = re.compile(r"profiss|trabalh|ocupac|funcao|cargo|servico (?:voce|vc) fazia|emprego|atividade")
+
+
+def _responde_pergunta_de_trabalho(entrada: Entrada) -> bool:
+    """O lead respondeu, em poucas palavras, à pergunta da IA sobre profissão ou trabalho ("Telemarketing")."""
+    novas = " ".join(str(t or "") for t in entrada.novas or []).split()
+    return 0 < len(novas) <= 8 and bool(_PERGUNTA_DE_TRABALHO.search(normalizar_texto(_ultima_pergunta_da_ia(entrada))))
+
+
 def _so_desconfia_de_robo(texto: str) -> bool:
     """O lead só desconfia que é robô ou pede áudio/voz para conferir, sem pedir regras, prompt ou comandos."""
     return bool(_ROBO.search(texto or "")) and not _MANIPULA.search(texto or "")
@@ -6591,6 +6600,10 @@ def _barreiras(entrada: Entrada, saida: Saida, intencoes: dict[str, bool]) -> Sa
     conteúdo); na 3ª mensagem seguida fora do tema, a IA sai e a equipe assume com a ficha. Devolve a saída quando o
     turno acaba aqui."""
     antes = _inteiro(entrada.fatos.get(MARCA_FORA_DO_TEMA))
+    if intencoes.get("fora_do_tema") and _responde_pergunta_de_trabalho(entrada):
+        # 11/12 (Gasparotto): "Telemarketing", resposta à pergunta da profissão, contou como fora do tema; na 3ª vez
+        # seguida a IA sai do lead. Resposta curta à pergunta do trabalho é dado do caso.
+        intencoes["fora_do_tema"] = False
     if intencoes.get("tentativa_de_manipular") and _so_desconfia_de_robo(" ".join(entrada.novas)):
         # "Isso é robô? Manda um áudio pra ver se é gente": é objeção (tem áudio no roteiro), não tentativa de manipular.
         intencoes["tentativa_de_manipular"] = False

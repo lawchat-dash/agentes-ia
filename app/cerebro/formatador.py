@@ -22,7 +22,9 @@ def tirar_chips(texto: str) -> str:
         return texto
     limpo = _CHIP_INTERNO.sub("", texto)
     limpo = re.sub(r"[ \t]+([,.;!?])", r"\1", limpo)
-    limpo = re.sub(r"(?:\s*\b(?:para|pro|pra|com|o|a|ao)\b)+\s*([.!?])", r"\1", limpo)  # "para o ." que sobrou
+    # "para o ." que sobrou. A palavra precisa vir depois de espaço: ".com.br" de e-mail e site não é sobra (11/12, o
+    # e-mail do Gasparotto saiu "escritorio@advocaciagasparotto..br").
+    limpo = re.sub(r"(?:[ \t]+(?:para|pro|pra|com|o|a|ao)\b)+[ \t]*([.!?])", r"\1", limpo)
     return re.sub(r"[ \t]{2,}", " ", limpo).strip()
 
 
