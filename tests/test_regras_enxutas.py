@@ -209,3 +209,12 @@ async def test_entendi_aos_honorarios_nao_repete_a_pergunta_em_sim_ou_nao():
     assert turno.LINHA_SEM_RESPOSTA not in pedidos[0]["conteudo"]
     assert "pergunta_igual_seguida" in codigos(saida)
     assert any(turno.ORIENTACAO_JA_RESPONDEU.split("(")[0] in p["conteudo"] for p in pedidos[1:])
+
+
+def test_crise_de_saude_so_vale_a_de_agora():
+    # 11/12 (Gasparotto): "fiquei em coma 11 dias na UTI" num acidente de 2011 virou "Cuida de você primeiro" e o lead
+    # ficou parado. A regra diz que hospital/UTI/coma da história do acidente não é crise e o roteiro segue.
+    from app.cerebro import catalogo
+    regra = catalogo.REGRAS_DE_SITUACAO["crise_de_saude"]
+    assert "HISTÓRIA do acidente" in regra and "fiquei em coma" in regra and "siga o roteiro" in regra
+    assert "sem pausar nem passar para a equipe" in regra

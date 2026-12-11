@@ -1248,9 +1248,15 @@ REGRAS_DE_SITUACAO = {
         "dependência é de quem vai receber (o filho, o marido), acolha em 1 frase e siga o roteiro e a linha do sistema "
         "(no BPC do Autismo, adulto só com dependência química ou HIV não segue: decisão do escritório); nunca diga que "
         "ela \"não garante\", \"sozinha não basta\" ou \"não é deficiência\"."),
-    "crise_de_saude": ("Lead em crise de saúde agora (hospital, crise): \"Cuida de você primeiro; quando estiver melhor, é "
-                       "só me chamar aqui que seguimos.\", sem perguntas nem preço. Pedido de serviço de saúde: \"O posto "
-                       "de saúde ou o CRAS mais perto de você orienta\", sem endereço nem telefone."),
+    # 11/12 (Gasparotto, lead real): "fiquei em coma 11 dias na UTI" contado na história de um acidente de 2011 virou
+    # "Cuida de você primeiro" e análise humana; o lead ficou parado sem resposta. Só vale a crise de AGORA.
+    "crise_de_saude": ("Lead em crise de saúde agora (está internado, no hospital ou passando mal hoje): \"Cuida de você "
+                       "primeiro; quando estiver melhor, é só me chamar aqui que seguimos.\", sem perguntas nem preço. "
+                       "Hospital, UTI, coma ou cirurgia contados na HISTÓRIA do acidente (\"fiquei internado\", \"fiquei "
+                       "em coma\", \"fiz cirurgia\" no passado) não são crise: acolha em 1 frase (\"Poxa, imagino como "
+                       "foi difícil\") e siga o roteiro com a próxima pergunta, sem pausar nem passar para a equipe. Pedido "
+                       "de serviço de saúde: \"O posto de saúde ou o CRAS mais perto de você orienta\", sem endereço nem "
+                       "telefone."),
     "outro_assunto": ("Outro benefício ou assunto jurídico: quando é o ÚNICO motivo do contato, o sistema avisa a equipe "
                       "(outro_beneficio): diga que deixou registrado para a equipe ver se consegue ajudar. Com um caso "
                       "deste benefício em andamento, diga em 1 frase que o escritório explica esse assunto quando cuidar "
