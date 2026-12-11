@@ -568,5 +568,8 @@
 /* Edição no visual novo (10/12): abas Editar / Versões no topo e a Revisão dentro da casca. */
 .ag-guia .ag-abas-ed { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: #fff; border: 1px solid #E3E9E5; flex: none; }
 .ag-guia .ag-abas-ed button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
-.ag-guia .ag-abas-ed button.on { background: var(--t9a, #E6F5EB); color: var(--ink); }
+.ag-guia .ag-abas-ed button { transition: background .2s, color .2s; }
+.ag-guia .ag-abas-ed button:hover:not(.on) { background: #F2F5F3; color: #1D2939; }
+.ag-guia .ag-abas-ed button.on { background: #101828; color: #fff; box-shadow: 0 2px 6px -2px rgb(16 24 40 / .35); }
+.ag-guia .ag-abas-ed button.on svg { color: #fff; }
 .ag-guia .ag-revisao-ed { max-width: 1100px; margin: 0 auto; }
