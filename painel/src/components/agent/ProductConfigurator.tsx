@@ -200,6 +200,8 @@ const hexToHsl = (hex: string): string => {
 
 const STEP_LABELS = ["Identidade", "Comportamento", "Conteúdo", "Integrações", "Follow-up", "Revisão"];
 const STEP_COUNT = STEP_LABELS.length;
+/** Barra do editor no visual novo (os mesmos 6 passos do editor; "Revisão" vira "Salvar"). */
+const PASSOS_EDICAO = ["Identidade", "Comportamento", "Conteúdo", "Contrato", "Follow-up", "Salvar"] as const;
 // Transição entre etapas: entra devagar (ease-out suave) e sai rápido, para o mode="wait"
 // do AnimatePresence não deixar a troca de etapa arrastada.
 const STEP_ENTER = { duration: 0.38, ease: [0.16, 1, 0.3, 1] as const };
@@ -2631,6 +2633,194 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   // Mesmo estado, mesmo rascunho e a mesma tela real de Conteúdo; só a casca e as telas próprias do guia mudam.
   // Passo = step: 1 Identidade (parte 1 nome/número, parte 2 como atende) · 2 Áudios · 3 Conteúdo · 4 Contrato (3 partes)
   // · 5 Testar · 6 Ligar. O agente nasce em MODO TESTE ao sair do Contrato (POST /produtos-ativados/{id}/ativar).
+
+  /** Passo 6 do editor (e da ativação antiga): a Revisão com o que vai mudar. */
+  const renderRevisao = () => (step === 6 ? (
+            <motion.div key="s5" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
+              <h1 className="text-[1.8rem] font-bold tracking-tight text-[#101828]">{reativando ? "Pronto para ativar de novo 🚀" : isEdit ? "Revise o que vai mudar" : podeAtivar ? "Pronto para ativar 🚀" : "Revise antes de ativar"}</h1>
+              <p className="text-[#667085] mt-1.5">{isEdit ? "Confira as alterações antes de salvar — elas serão sincronizadas no agente." : podeAtivar ? "Tudo certo — confira o resumo e coloque seu agente em operação." : "Há itens obrigatórios pendentes. Resolva-os para liberar a ativação."}</p>
+
+              {/* MODO EDIÇÃO: diff do que mudou (a "grande jogada") */}
+              {isEdit && editChanges && (
+                <Card className="mt-6 p-5 lc-card">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">O que vai ser atualizado</div>
+                    {editChanges.total > 0 ? (
+                      <span className="text-[11px] font-bold inline-flex items-center gap-1 px-2 py-0.5 rounded-full border" style={{ backgroundColor: `${catC1}1f`, color: catC1, borderColor: `${catC1}4d` }}>{editChanges.total} alteração{editChanges.total > 1 ? "ões" : ""}</span>
+                    ) : (
+                      <span className="text-[11px] font-bold inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-muted-foreground">Nenhuma alteração</span>
+                    )}
+                  </div>
+
+                  {editChanges.total === 0 ? (
+                    <div className="rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
+                      Você não alterou nada ainda. Volte e edite os prompts, FAQ, comportamento ou o número.
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {/* Prompts alterados — com antes/depois */}
+                      {editChanges.promptChanges.length > 0 && (
+                        <div>
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#98A2B3] mb-2">Prompts alterados</div>
+                          <div className="space-y-2.5">
+                            {editChanges.promptChanges.map((pc) => {
+                              const RoleIcon = ROLE_META[pc.role]?.Icon ?? FileSignature;
+                              return (
+                              <details key={pc.role} className="rounded-xl border border-border bg-muted/20 p-3">
+                                <summary className="cursor-pointer text-sm font-semibold flex items-center gap-2">
+                                  <span className="size-6 rounded-md grid place-items-center text-white shrink-0" style={{ backgroundImage: `linear-gradient(135deg, ${catC1}, ${catC2})` }}><RoleIcon className="size-3.5" /></span>
+                                  {pc.label}
+                                  <span className="ml-auto flex items-center gap-2 shrink-0">
+                                    {pc.delta !== 0 && (
+                                      <span className={`text-[10px] font-bold tabular-nums ${pc.delta > 0 ? "text-success" : "text-destructive"}`}>{pc.delta > 0 ? "+" : ""}{pc.delta} car.</span>
+                                    )}
+                                    <span className="text-[10px] font-bold text-amber-600">alterado</span>
+                                  </span>
+                                </summary>
+                                <div className="mt-3 grid md:grid-cols-2 gap-2.5">
+                                  <div className="rounded-lg border border-border bg-background p-2.5">
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Antes</div>
+                                    <pre className="text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-44 overflow-auto text-muted-foreground">{pc.before || "(vazio)"}</pre>
+                                  </div>
+                                  <div className="rounded-lg border p-2.5" style={{ borderColor: `${catC1}55`, backgroundColor: `${catC1}0a` }}>
+                                    <div className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: catC1 }}>Depois</div>
+                                    <pre className="text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-44 overflow-auto">{pc.after || "(vazio)"}</pre>
+                                  </div>
+                                </div>
+                              </details>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Demais campos alterados */}
+                      {editChanges.changedItems.length > 0 && (
+                        <div>
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#98A2B3] mb-2">Outras alterações</div>
+                          <div className="divide-y divide-[#f1f4f8] rounded-xl border border-border">
+                            {editChanges.changedItems.map((it) => (
+                              <div key={it.key} className="flex items-start gap-3 px-3 py-2.5">
+                                <span className="size-6 rounded-md grid place-items-center shrink-0 mt-0.5" style={{ backgroundColor: `${catC1}1f`, color: catC1 }}><Check className="size-3.5" strokeWidth={3} /></span>
+                                <div className="flex-1 min-w-0">
+                                  <div className="text-sm font-semibold text-[#101828]">{it.label}</div>
+                                  <div className="mt-1 flex items-center gap-2 flex-wrap text-xs">
+                                    <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground line-through max-w-[46%] truncate" title={(it as any).before}>{(it as any).before}</span>
+                                    <ArrowRight className="size-3 text-muted-foreground shrink-0" />
+                                    <span className="inline-flex items-center rounded-md px-1.5 py-0.5 font-semibold max-w-[46%] truncate" style={{ backgroundColor: `${catC1}14`, color: catC1 }} title={(it as any).after}>{(it as any).after}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </Card>
+              )}
+
+              {/* Checklist de revisão — valida cada etapa (só no modo ativação) */}
+              {!isEdit && (
+              <Card className="mt-6 p-5 lc-card">
+                <div className="flex items-center justify-between mb-1">
+                  <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">Checklist de ativação</div>
+                  {podeAtivar ? (
+                    <span className="text-[11px] font-bold inline-flex items-center gap-1 px-2 py-0.5 rounded-full border" style={{ backgroundColor: `${catC1}1f`, color: catC1, borderColor: `${catC1}4d` }}><Check className="size-3" strokeWidth={3} />Tudo pronto</span>
+                  ) : (
+                    <span className="text-[11px] font-bold inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800"><AlertTriangle className="size-3 text-amber-600" />{pendencias.length} pendência{pendencias.length > 1 ? "s" : ""}</span>
+                  )}
+                </div>
+                <div className="divide-y divide-[#f1f4f8]">
+                  {revisao.map((it) => {
+                    const pend = it.obrig && !it.ok;
+                    const dash = it.opcional && it.vazio;
+                    return (
+                      <div key={it.key} className="flex items-center gap-3 py-2.5">
+                        <span className="size-7 rounded-lg grid place-items-center shrink-0" style={pend ? { backgroundColor: "#fef3c7", color: "#d97706" } : dash ? { backgroundColor: "#f1f4f8", color: "#cbd5e1" } : { backgroundColor: `${catC1}1f`, color: catC1 }}>
+                          {pend ? <AlertTriangle className="size-3.5" /> : dash ? <span className="text-base leading-none">–</span> : <Check className="size-3.5" strokeWidth={3} />}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm font-semibold text-[#101828] flex items-center gap-1.5">
+                            {it.label}
+                            {it.opcional && <span className="text-[9px] font-bold uppercase tracking-wider text-[#94a3b8]">opcional</span>}
+                          </div>
+                          <div className={`text-xs mt-0.5 ${pend ? "text-amber-700 font-medium" : "text-[#667085]"}`}>{it.det}</div>
+                        </div>
+                        {pend && (
+                          <Button size="sm" variant="outline" className="shrink-0 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={it.ir}>Corrigir</Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {!podeAtivar && (
+                  <Aviso tipo="atencao" compacto className="mt-3" titulo="Não dá para ativar ainda">
+                    Resolva os itens marcados acima com <strong>Corrigir</strong>. FAQ e Objeções são opcionais e não bloqueiam.
+                  </Aviso>
+                )}
+              </Card>
+              )}
+
+              <div className="mt-6 grid md:grid-cols-2 gap-4">
+                <Card className="p-5 lc-card">
+                  <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">Identidade</div>
+                  <div className="mt-3 space-y-2 text-sm">
+                    <Row label="Nome">{name}</Row>
+                    <Row label="Baseado em">{template.name} v{template.version}</Row>
+                    <Row label="Categoria">{template.category}</Row>
+                  </div>
+                </Card>
+                <Card className="p-5 lc-card">
+                  <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">Configuração</div>
+                  <div className="mt-3 space-y-2 text-sm">
+                    <Row label="Modelo">{llmModels.find((m) => m.id === selectedModel)?.name}</Row>
+                    <Row label="WhatsApp">{selectedWhatsapp ? selectedWhatsapp : "sem número (conecte depois)"}</Row>
+                  </div>
+                </Card>
+
+                <Card className="p-5 lc-card md:col-span-2">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">{pipelineAgents.length} etapas de atendimento</div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">Funil de atendimento</span>
+                  </div>
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {pipelineAgents.map((a, i) => {
+                      const meta = ROLE_META[a.role] ?? { label: a.role, Icon: FileSignature } as any;
+                      const Icon = meta.Icon;
+                      return (
+                        <div key={a.role} className="relative flex items-center gap-3 p-3 rounded-xl border border-[#eef1f5] bg-[#fcfdfe]">
+                          <div className="absolute top-2 right-2.5 text-[10px] font-bold text-[#cbd5e1]">{i + 1}</div>
+                          <div className="size-9 rounded-xl grid place-items-center text-white shrink-0 shadow-sm" style={{ backgroundImage: `linear-gradient(135deg, ${catC1}, ${catC2})` }}>
+                            <Icon className="size-[18px]" />
+                          </div>
+                          <div className="flex-1 min-w-0 pr-3">
+                            <div className="text-[13px] font-semibold text-[#101828] truncate" title={a.name}>{a.name}</div>
+                            <div className="text-[11px] text-[#98A2B3] truncate inline-flex items-center gap-1">
+                              <Check className="size-2.5" strokeWidth={3} style={{ color: catC1 }} />
+                              {a.saved ? "Personalizado" : "Configurado"}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </Card>
+
+                {(!isEdit || reativando) && (
+                <Card className="p-5 lc-card md:col-span-2 flex items-center justify-between">
+                  <div>
+                    <Label className="text-sm font-semibold">Ativar imediatamente</Label>
+                    <p className="text-xs text-muted-foreground">{reativando ? "Desligado, o produto fica pausado no número escolhido." : "Desligado, o produto fica como rascunho."}</p>
+                  </div>
+                  <Switch checked={activateNow} onCheckedChange={setActivateNow} />
+                </Card>
+                )}
+
+              </div>
+            </motion.div>
+          ) : null);
+
   if (guia) {
     const coresGuia = coresDoGuia(template);
     const nomeProdutoGuia = String(template.name ?? "").replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "").trim() || template.name;
@@ -2919,6 +3109,93 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           menor={/autis|tdah|tod/i.test(`${template.slug} ${template.name}`)} integracao={integrations.zapsign}
           aoSalvarIntegracao={salvarIntegracaoGuia} aoSalvo={setGuiaContrato}
           aoConcluir={(m) => { setGuiaContrato(m); setGuiaZapAberto(false); }} aoToken={setGuiaTokenOk} />
+      </FrasesProdutoProvider>
+    );
+  }
+
+  // Edição (pedido do dono, 10/12): o mesmo visual da ativação guiada nova, nos 6 passos do editor (sem a escolha de áudios
+  // por enquanto). Nada vai ao agente antes do "Confirmar e salvar"; o follow-up salva na hora, como em Ferramentas.
+  if (isEdit && !reativando) {
+    const coresEd = coresDoGuia(template);
+    const nomeProdEd = String(template.name ?? "").replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "").trim() || template.name;
+    const totalMud = editChanges?.total ?? 0;
+    const irEd = (p: number) => { if (step === 3 && step3Tab === "agente") flushHandlerRef.current?.(); setAba("editar"); setStep(p); };
+    const cabEd = (() => {
+      if (step === 1) return <CabecaGuia passo={1} passos={PASSOS_EDICAO} titulo={<>A <em>identidade</em> do agente</>} sub="O nome (só para a sua equipe) e o número onde ele atende." />;
+      if (step === 2) return <CabecaGuia passo={2} passos={PASSOS_EDICAO} titulo={<>Como o agente <em>atende</em></>} sub="Espera antes de responder, tamanho das mensagens, quando a equipe entra e o quanto segue as regras." />;
+      if (step === 4) return <CabecaGuia passo={4} passos={PASSOS_EDICAO} titulo={<>O <em>contrato</em> do agente</>} sub="A ZapSign e o modelo que o agente manda para o lead assinar." />;
+      if (step === 5) return <CabecaGuia passo={5} passos={PASSOS_EDICAO} titulo={<>O <em>follow-up</em> do agente</>} sub="Os lembretes para quem para de responder. O que você muda aqui salva na hora." />;
+      return null;
+    })();
+    const rodapeEd = aba === "versoes" ? null : <>
+      {step > 1
+        ? <BotaoVoltar aoClicar={() => irEd(step - 1)} />
+        : <BotaoVoltar texto="Voltar aos produtos" aoClicar={() => navigate("/meus-produtos")} />}
+      <span className="dica">{totalMud ? `${totalMud} ${totalMud === 1 ? "alteração" : "alterações"} para salvar. Nada muda no agente antes de salvar.` : "Nenhuma alteração para salvar ainda."}</span>
+      <span className="sp" />
+      {step < 6
+        ? <BotaoSeguir texto={step === 5 ? "Revisar e salvar" : "Continuar"} aoClicar={() => irEd(step + 1)} />
+        : <BotaoSeguir texto={submitting ? "Salvando…" : `Confirmar e salvar${totalMud ? ` (${totalMud})` : ""}`} ocupado={submitting} desligado={totalMud === 0} aoClicar={pedirAtivar} />}
+    </>;
+    return (
+      <FrasesProdutoProvider idProduto={template?.id ?? null}>
+        <CascaGuia cores={coresEd} produto={nomeProdEd} rotulo="Editando" passos={PASSOS_EDICAO} passo={step} livre
+          largo={step === 3 && aba === "editar"} aoSair={() => navigate("/meus-produtos")} rodape={rodapeEd} aoPasso={irEd}
+          topo={groupId ? (
+            <div className="ag-abas-ed" role="tablist" aria-label="Editor ou versões">
+              {([["editar", "Editar", PencilLine], ["versoes", "Versões", History]] as const).map(([id, rotulo, Icone]) => (
+                <button key={id} type="button" role="tab" aria-selected={aba === id} className={aba === id ? "on" : ""}
+                  onClick={() => { if (step === 3 && step3Tab === "agente") flushHandlerRef.current?.(); setAba(id); }}>
+                  <Icone size={13} />{rotulo}
+                </button>
+              ))}
+            </div>
+          ) : undefined}>
+          {rascunhoLocal.pendente && (
+            <RecuperarRascunhoBanner className="mb-5" salvoEm={rascunhoLocal.pendente.salvoEm} onRecuperar={aplicarRascunhoLocal} onDescartar={rascunhoLocal.descartar} />
+          )}
+          {editData?.atualizacaoDisponivel && !updateRevisado && (
+            <Aviso tipo="info" icone={Sparkles} className="mb-5" titulo={`Atualização do produto disponível${editData?.versaoCatalogo ? ` (v${editData.versaoCatalogo})` : ""}`}
+              acoes={<Button size="sm" onClick={() => setRevisarOpen(true)}>Revisar o que mudou</Button>}>
+              A equipe LawChat atualizou este produto. Revise as mudanças e escolha o que trazer para o seu agente.
+            </Aviso>
+          )}
+          {updateRevisado && <Aviso tipo="sucesso" className="mb-5" titulo="Atualização revisada">Falta só salvar para confirmar as mudanças no agente.</Aviso>}
+          {editData && !editData.precisaAtivar && step !== 5 && (
+            <AvisoFollowupDesligado className="mb-5" idAtivado={editData.groupId} situacao={followupEdicao} aoLigar={setFollowupEdicao} />
+          )}
+          {versaoRestaurada && aba === "editar" && (
+            <Aviso tipo="info" icone={History} className="mb-5" titulo={`Versão ${versaoRestaurada} carregada no rascunho`}
+              acoes={<Button size="sm" variant="outline" onClick={() => irEd(6)}>Ver o que vai mudar</Button>}>
+              Confira e salve para publicar. Até lá, o agente no ar continua como está.
+            </Aviso>
+          )}
+          {aba === "versoes" && groupId ? (
+            <VersoesProduto idProduto={groupId} mudancasNaoSalvas={totalMud} onRestaurar={aplicarVersao} c1={catC1}
+              onIrParaRevisao={() => { setAba("editar"); setStep(STEP_COUNT); }} />
+          ) : <>
+            {cabEd}
+            {step === 1 && (
+              <GuiaIdentidade nome={name} aoNome={setName} numeros={waNumbers} numero={selectedWhatsapp} aoNumero={setSelectedWhatsapp}
+                buscando={syncingWa} aoBuscar={() => void syncWhatsapp()} erro={waSyncError} />
+            )}
+            {step === 2 && (
+              <GuiaComportamento espera={responseDelay} aoEspera={setResponseDelay} tamanho={charsMsg} aoTamanho={setCharsMsg}
+                pausa={humanPause} aoPausa={setHumanPause} temperatura={temperature[0]} aoTemperatura={(v) => setTemperature([v])} />
+            )}
+            {step === 3 && <div className="ag-conteudo"><AnimatePresence mode="wait" initial={false}>{renderConteudo()}</AnimatePresence></div>}
+            {step === 4 && renderIntegracoes(() => setZapsignOpen(true), { semCabecalho: true, conectado: zapStatus === "ok", modelo: zapModelo ?? null })}
+            {step === 5 && (editData?.weaverAgentId
+              ? <div className="ag-cena fu-guia-etapa"><AbaFollowup agente={{ id: editData.weaverAgentId, nome: name } as Agente} soCadencia /></div>
+              : <div className="ag-erro">Este produto ainda não tem agente criado: o follow-up aparece depois de ativar.</div>)}
+            {step === 6 && <div className="ag-revisao-ed"><AnimatePresence mode="wait">{renderRevisao()}</AnimatePresence></div>}
+          </>}
+        </CascaGuia>
+        {renderDialogos()}
+        {template?.id && (
+          <RevisarAtualizacao open={revisarOpen} onOpenChange={setRevisarOpen} templateId={template.id} versaoCatalogo={editData?.versaoCatalogo}
+            objecoesAtuais={objectionItems} faqAtuais={faqItems} regrasAtuais={generalRules} dadosAtuais={dadosEscritorio} onAplicar={aplicarAtualizacao} />
+        )}
       </FrasesProdutoProvider>
     );
   }
@@ -3587,191 +3864,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             </motion.div>
           )}
 
-          {step === 6 && (
-            <motion.div key="s5" initial={{ opacity: 0, x: 24, filter: "blur(4px)" }} animate={{ opacity: 1, x: 0, filter: "blur(0px)" }} exit={{ opacity: 0, x: -24, filter: "blur(4px)", transition: STEP_EXIT }} transition={STEP_ENTER}>
-              <h1 className="text-[1.8rem] font-bold tracking-tight text-[#101828]">{reativando ? "Pronto para ativar de novo 🚀" : isEdit ? "Revise o que vai mudar" : podeAtivar ? "Pronto para ativar 🚀" : "Revise antes de ativar"}</h1>
-              <p className="text-[#667085] mt-1.5">{isEdit ? "Confira as alterações antes de salvar — elas serão sincronizadas no agente." : podeAtivar ? "Tudo certo — confira o resumo e coloque seu agente em operação." : "Há itens obrigatórios pendentes. Resolva-os para liberar a ativação."}</p>
-
-              {/* MODO EDIÇÃO: diff do que mudou (a "grande jogada") */}
-              {isEdit && editChanges && (
-                <Card className="mt-6 p-5 lc-card">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">O que vai ser atualizado</div>
-                    {editChanges.total > 0 ? (
-                      <span className="text-[11px] font-bold inline-flex items-center gap-1 px-2 py-0.5 rounded-full border" style={{ backgroundColor: `${catC1}1f`, color: catC1, borderColor: `${catC1}4d` }}>{editChanges.total} alteração{editChanges.total > 1 ? "ões" : ""}</span>
-                    ) : (
-                      <span className="text-[11px] font-bold inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-muted-foreground">Nenhuma alteração</span>
-                    )}
-                  </div>
-
-                  {editChanges.total === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
-                      Você não alterou nada ainda. Volte e edite os prompts, FAQ, comportamento ou o número.
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {/* Prompts alterados — com antes/depois */}
-                      {editChanges.promptChanges.length > 0 && (
-                        <div>
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#98A2B3] mb-2">Prompts alterados</div>
-                          <div className="space-y-2.5">
-                            {editChanges.promptChanges.map((pc) => {
-                              const RoleIcon = ROLE_META[pc.role]?.Icon ?? FileSignature;
-                              return (
-                              <details key={pc.role} className="rounded-xl border border-border bg-muted/20 p-3">
-                                <summary className="cursor-pointer text-sm font-semibold flex items-center gap-2">
-                                  <span className="size-6 rounded-md grid place-items-center text-white shrink-0" style={{ backgroundImage: `linear-gradient(135deg, ${catC1}, ${catC2})` }}><RoleIcon className="size-3.5" /></span>
-                                  {pc.label}
-                                  <span className="ml-auto flex items-center gap-2 shrink-0">
-                                    {pc.delta !== 0 && (
-                                      <span className={`text-[10px] font-bold tabular-nums ${pc.delta > 0 ? "text-success" : "text-destructive"}`}>{pc.delta > 0 ? "+" : ""}{pc.delta} car.</span>
-                                    )}
-                                    <span className="text-[10px] font-bold text-amber-600">alterado</span>
-                                  </span>
-                                </summary>
-                                <div className="mt-3 grid md:grid-cols-2 gap-2.5">
-                                  <div className="rounded-lg border border-border bg-background p-2.5">
-                                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Antes</div>
-                                    <pre className="text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-44 overflow-auto text-muted-foreground">{pc.before || "(vazio)"}</pre>
-                                  </div>
-                                  <div className="rounded-lg border p-2.5" style={{ borderColor: `${catC1}55`, backgroundColor: `${catC1}0a` }}>
-                                    <div className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: catC1 }}>Depois</div>
-                                    <pre className="text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-44 overflow-auto">{pc.after || "(vazio)"}</pre>
-                                  </div>
-                                </div>
-                              </details>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Demais campos alterados */}
-                      {editChanges.changedItems.length > 0 && (
-                        <div>
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#98A2B3] mb-2">Outras alterações</div>
-                          <div className="divide-y divide-[#f1f4f8] rounded-xl border border-border">
-                            {editChanges.changedItems.map((it) => (
-                              <div key={it.key} className="flex items-start gap-3 px-3 py-2.5">
-                                <span className="size-6 rounded-md grid place-items-center shrink-0 mt-0.5" style={{ backgroundColor: `${catC1}1f`, color: catC1 }}><Check className="size-3.5" strokeWidth={3} /></span>
-                                <div className="flex-1 min-w-0">
-                                  <div className="text-sm font-semibold text-[#101828]">{it.label}</div>
-                                  <div className="mt-1 flex items-center gap-2 flex-wrap text-xs">
-                                    <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground line-through max-w-[46%] truncate" title={(it as any).before}>{(it as any).before}</span>
-                                    <ArrowRight className="size-3 text-muted-foreground shrink-0" />
-                                    <span className="inline-flex items-center rounded-md px-1.5 py-0.5 font-semibold max-w-[46%] truncate" style={{ backgroundColor: `${catC1}14`, color: catC1 }} title={(it as any).after}>{(it as any).after}</span>
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </Card>
-              )}
-
-              {/* Checklist de revisão — valida cada etapa (só no modo ativação) */}
-              {!isEdit && (
-              <Card className="mt-6 p-5 lc-card">
-                <div className="flex items-center justify-between mb-1">
-                  <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">Checklist de ativação</div>
-                  {podeAtivar ? (
-                    <span className="text-[11px] font-bold inline-flex items-center gap-1 px-2 py-0.5 rounded-full border" style={{ backgroundColor: `${catC1}1f`, color: catC1, borderColor: `${catC1}4d` }}><Check className="size-3" strokeWidth={3} />Tudo pronto</span>
-                  ) : (
-                    <span className="text-[11px] font-bold inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800"><AlertTriangle className="size-3 text-amber-600" />{pendencias.length} pendência{pendencias.length > 1 ? "s" : ""}</span>
-                  )}
-                </div>
-                <div className="divide-y divide-[#f1f4f8]">
-                  {revisao.map((it) => {
-                    const pend = it.obrig && !it.ok;
-                    const dash = it.opcional && it.vazio;
-                    return (
-                      <div key={it.key} className="flex items-center gap-3 py-2.5">
-                        <span className="size-7 rounded-lg grid place-items-center shrink-0" style={pend ? { backgroundColor: "#fef3c7", color: "#d97706" } : dash ? { backgroundColor: "#f1f4f8", color: "#cbd5e1" } : { backgroundColor: `${catC1}1f`, color: catC1 }}>
-                          {pend ? <AlertTriangle className="size-3.5" /> : dash ? <span className="text-base leading-none">–</span> : <Check className="size-3.5" strokeWidth={3} />}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm font-semibold text-[#101828] flex items-center gap-1.5">
-                            {it.label}
-                            {it.opcional && <span className="text-[9px] font-bold uppercase tracking-wider text-[#94a3b8]">opcional</span>}
-                          </div>
-                          <div className={`text-xs mt-0.5 ${pend ? "text-amber-700 font-medium" : "text-[#667085]"}`}>{it.det}</div>
-                        </div>
-                        {pend && (
-                          <Button size="sm" variant="outline" className="shrink-0 border-amber-300 text-amber-700 hover:bg-amber-50" onClick={it.ir}>Corrigir</Button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                {!podeAtivar && (
-                  <Aviso tipo="atencao" compacto className="mt-3" titulo="Não dá para ativar ainda">
-                    Resolva os itens marcados acima com <strong>Corrigir</strong>. FAQ e Objeções são opcionais e não bloqueiam.
-                  </Aviso>
-                )}
-              </Card>
-              )}
-
-              <div className="mt-6 grid md:grid-cols-2 gap-4">
-                <Card className="p-5 lc-card">
-                  <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">Identidade</div>
-                  <div className="mt-3 space-y-2 text-sm">
-                    <Row label="Nome">{name}</Row>
-                    <Row label="Baseado em">{template.name} v{template.version}</Row>
-                    <Row label="Categoria">{template.category}</Row>
-                  </div>
-                </Card>
-                <Card className="p-5 lc-card">
-                  <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">Configuração</div>
-                  <div className="mt-3 space-y-2 text-sm">
-                    <Row label="Modelo">{llmModels.find((m) => m.id === selectedModel)?.name}</Row>
-                    <Row label="WhatsApp">{selectedWhatsapp ? selectedWhatsapp : "sem número (conecte depois)"}</Row>
-                  </div>
-                </Card>
-
-                <Card className="p-5 lc-card md:col-span-2">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="text-xs uppercase tracking-widest text-[#98A2B3] font-semibold">{pipelineAgents.length} etapas de atendimento</div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">Funil de atendimento</span>
-                  </div>
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {pipelineAgents.map((a, i) => {
-                      const meta = ROLE_META[a.role] ?? { label: a.role, Icon: FileSignature } as any;
-                      const Icon = meta.Icon;
-                      return (
-                        <div key={a.role} className="relative flex items-center gap-3 p-3 rounded-xl border border-[#eef1f5] bg-[#fcfdfe]">
-                          <div className="absolute top-2 right-2.5 text-[10px] font-bold text-[#cbd5e1]">{i + 1}</div>
-                          <div className="size-9 rounded-xl grid place-items-center text-white shrink-0 shadow-sm" style={{ backgroundImage: `linear-gradient(135deg, ${catC1}, ${catC2})` }}>
-                            <Icon className="size-[18px]" />
-                          </div>
-                          <div className="flex-1 min-w-0 pr-3">
-                            <div className="text-[13px] font-semibold text-[#101828] truncate" title={a.name}>{a.name}</div>
-                            <div className="text-[11px] text-[#98A2B3] truncate inline-flex items-center gap-1">
-                              <Check className="size-2.5" strokeWidth={3} style={{ color: catC1 }} />
-                              {a.saved ? "Personalizado" : "Configurado"}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </Card>
-
-                {(!isEdit || reativando) && (
-                <Card className="p-5 lc-card md:col-span-2 flex items-center justify-between">
-                  <div>
-                    <Label className="text-sm font-semibold">Ativar imediatamente</Label>
-                    <p className="text-xs text-muted-foreground">{reativando ? "Desligado, o produto fica pausado no número escolhido." : "Desligado, o produto fica como rascunho."}</p>
-                  </div>
-                  <Switch checked={activateNow} onCheckedChange={setActivateNow} />
-                </Card>
-                )}
-
-              </div>
-            </motion.div>
-          )}
+          {renderRevisao()}
           </AnimatePresence>
 
         {renderDialogos()}

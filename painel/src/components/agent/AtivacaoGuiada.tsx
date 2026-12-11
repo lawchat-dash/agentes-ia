@@ -70,36 +70,38 @@ export function numeroBonito(n: string | null | undefined): string {
 }
 
 // ------------------------------------------------------------------------------------------------ casca
-export function CascaGuia({ cores, produto, passo, aoSair, rodape, largo, aoPasso, children }: {
+export function CascaGuia({ cores, produto, passo, aoSair, rodape, largo, aoPasso, children, passos = PASSOS_GUIA, rotulo = "Produto", livre = false, topo }: {
   cores: [string, string]; produto: string; passo: number; aoSair: () => void; rodape?: ReactNode; largo?: boolean;
   /** Clique num passo já feito (barra do topo): volta para ele. Sem isto, os passos ficam só para ver. */
   aoPasso?: (passo: number) => void; children: ReactNode;
+  /** Edição (10/12): outros nomes de passo, qualquer passo clicável e um extra no topo (Editar/Versões). */
+  passos?: readonly string[]; rotulo?: string; livre?: boolean; topo?: ReactNode;
 }) {
-  const atual = passoNaBarra(Math.min(Math.max(passo, 1), 7));   // 6 na barra = comemoração (tudo feito)
+  const atual = passoNaBarra(Math.min(Math.max(passo, 1), passos.length + 1));   // além do último = comemoração (tudo feito)
   return (
     <div className="ag-guia ag-casca" style={temaDoGuia(cores)}>
       <div className="ag-topo">
         <div className="ag-topo-in">
           <button type="button" className="ag-sair" onClick={aoSair}><ArrowLeft size={14} />Sair</button>
-          <div className="ag-prod"><small>Produto</small><b title={produto}>{produto}</b></div>
+          <div className="ag-prod"><small>{rotulo}</small><b title={produto}>{produto}</b></div>
           {/* Barra dos 6 passos (como o assistente antigo, na cor do produto): feitos com ✓, o atual em destaque. */}
           <nav className="ag-passos" aria-label="Passos da ativação">
-            {PASSOS_GUIA.map((nome, i) => {
+            {passos.map((nome, i) => {
               const n = i + 1;
               const feito = n < atual;
               const agora = n === atual;
-              const clicavel = feito && !!aoPasso;
+              const clicavel = (livre ? n !== atual : feito) && !!aoPasso;
               return (
                 <button key={nome} type="button" className={`ag-passo ${feito ? "feito" : agora ? "agora" : ""} ${clicavel ? "clica" : ""}`}
                   aria-current={agora ? "step" : undefined} disabled={!clicavel} onClick={() => clicavel && aoPasso?.(n)}
-                  title={clicavel ? `Voltar para ${nome}` : undefined}>
+                  title={clicavel ? `Ir para ${nome}` : undefined}>
                   <span className="ag-passo-n">{feito ? <Check size={11} strokeWidth={3} /> : n}</span>{nome}
                 </button>
               );
             })}
           </nav>
-          <span className="ag-passo-mob">{Math.min(atual, 6)}/6 · {PASSOS_GUIA[Math.min(atual, 6) - 1]}</span>
-          <span className="ag-topo-dir" aria-hidden />
+          <span className="ag-passo-mob">{Math.min(atual, passos.length)}/{passos.length} · {passos[Math.min(atual, passos.length) - 1]}</span>
+          {topo ?? <span className="ag-topo-dir" aria-hidden />}
         </div>
       </div>
       <main className={`ag-main ${largo ? "largo" : ""}`}>{children}</main>
@@ -108,12 +110,12 @@ export function CascaGuia({ cores, produto, passo, aoSair, rodape, largo, aoPass
   );
 }
 
-export function CabecaGuia({ passo, titulo, sub, tempo }: { passo: number; titulo: ReactNode; sub?: ReactNode; tempo?: string }) {
+export function CabecaGuia({ passo, titulo, sub, tempo, passos = PASSOS_GUIA }: { passo: number; titulo: ReactNode; sub?: ReactNode; tempo?: string; passos?: readonly string[] }) {
   return (
     <div className="ag-cabeca">
       {tempo && <span className="ag-tempo"><Clock size={14} />{tempo}</span>}
       <div>
-        <span className="ag-olho">Passo {passo} de 6 · {PASSOS_GUIA[passo - 1]}</span>
+        <span className="ag-olho">Passo {passo} de {passos.length} · {passos[passo - 1]}</span>
         <h1>{titulo}</h1>
         {sub && <p>{sub}</p>}
       </div>
