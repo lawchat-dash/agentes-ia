@@ -1401,3 +1401,116 @@ export function Insight({ children, tom = "verde", icone }: { children: ReactNod
     </div>
   );
 }
+
+// --------------------------------------------------------------------------- blocos do desenho de 10/12 (Dashboard e Campanhas)
+export const CARTAO_LIMPO = "rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:shadow-[0_16px_36px_-20px_rgba(15,23,42,0.30)]";
+
+/** Entrada suave de cada bloco quando aparece na tela (uma vez só). */
+export function Surge({ children, atraso = 0, className }: { children: ReactNode; atraso?: number; className?: string }) {
+  return (
+    <motion.div className={className} initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-40px" }}
+      transition={{ duration: 0.5, delay: atraso, ease: [0.22, 1, 0.36, 1] }}>
+      {children}
+    </motion.div>
+  );
+}
+
+/** Funil em barras com a conversão entre etapas (desenho de 10/12). */
+export function FunilCompacto({ etapas }: { etapas: EtapaFunil[] }) {
+  const max = Math.max(1, ...etapas.map((e) => e.chegaram));
+  return (
+    <section className={cn(CARTAO_LIMPO, "h-full")} aria-label="Funil de vendas">
+      <header className="mb-4 flex items-baseline justify-between gap-2">
+        <h3 className="text-[15px] font-semibold text-slate-900">Funil de Vendas</h3>
+        <span className="text-[11px] text-slate-400">conversão entre etapas</span>
+      </header>
+      {etapas.length === 0 || etapas.every((e) => !e.chegaram) ? <p className="py-6 text-center text-sm text-slate-400">Nenhum lead entrou no período escolhido.</p> : (
+        <div className="space-y-3">
+          {etapas.map((e, k) => {
+            const ant = k > 0 ? etapas[k - 1].chegaram : 0;
+            const conv = k > 0 ? (e.conversao ?? (ant ? (e.chegaram / ant) * 100 : null)) : null;
+            return (
+              <div key={e.fase} className="grid grid-cols-[128px_1fr_44px_48px] items-center gap-3">
+                <span className="truncate text-[13px] text-slate-700">{e.nome}</span>
+                <div className="h-3.5 overflow-hidden rounded-full bg-slate-100">
+                  <motion.div className="h-full rounded-full" style={{ background: VISUAL_FASE[e.fase]?.ate ?? "#64748b" }}
+                    initial={{ width: 0 }} animate={{ width: `${Math.max(2, (e.chegaram / max) * 100)}%` }} transition={{ duration: 0.7, delay: k * 0.06 }} />
+                </div>
+                <span className="text-right text-[13px] tabular-nums text-slate-700">{fmtNum(e.chegaram)}</span>
+                {conv != null ? <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-center text-[11px] font-bold text-emerald-700">{Math.round(conv)}%</span> : <span />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Novos leads (ou cards) e contratos por dia, com média, pico e tendência (desenho de 10/12). A linha se desenha da
+ *  esquerda para a direita ao aparecer; passando o mouse, mostra o dia e os números. */
+export function EvolucaoDia({ leads, assin, dias, rotuloLeads = "Novos leads" }: { leads: number[]; assin: number[]; dias?: string[]; rotuloLeads?: string }) {
+  const W = 600, H = 150;
+  const [foco, setFoco] = useState<number | null>(null);
+  const caixa = useRef<HTMLDivElement>(null);
+  const max = Math.max(1, ...leads, ...assin);
+  const x = (k: number) => (k / Math.max(1, leads.length - 1)) * W;
+  const y = (v: number) => H - 6 - (v / max) * (H - 16);
+  const linha = (v: number[]) => v.map((val, k) => `${k ? "L" : "M"}${x(k).toFixed(1)},${y(val).toFixed(1)}`).join(" ");
+  const total = leads.reduce((a, b) => a + b, 0);
+  const media = leads.length ? total / leads.length : 0;
+  const pico = Math.max(0, ...leads);
+  const meio = Math.floor(leads.length / 2);
+  const soma = (v: number[]) => v.reduce((a, b) => a + b, 0);
+  const antes = soma(leads.slice(0, meio)), depois = soma(leads.slice(meio));
+  const tendencia = depois > antes * 1.1 ? "subindo" : depois < antes * 0.9 ? "caindo" : "estável";
+  const mover = (e: React.MouseEvent) => {
+    const r = caixa.current?.getBoundingClientRect();
+    if (!r || leads.length < 2) return;
+    setFoco(Math.max(0, Math.min(leads.length - 1, Math.round(((e.clientX - r.left) / r.width) * (leads.length - 1)))));
+  };
+  const diaTxt = (k: number) => (dias?.[k] ? `${dias[k].slice(8, 10)}/${dias[k].slice(5, 7)}` : `dia ${k + 1}`);
+  return (
+    <section className={cn(CARTAO_LIMPO, "flex h-full flex-col")} aria-label="Evolução por dia">
+      <header className="mb-2 flex items-baseline justify-between gap-2">
+        <h3 className="text-[15px] font-semibold text-slate-900">Evolução por dia</h3>
+        <span className="flex items-center gap-3 text-[11px] text-slate-500">
+          <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-emerald-600" />{rotuloLeads}</span>
+          <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-violet-500" />Contratos</span>
+        </span>
+      </header>
+      <div ref={caixa} className="relative h-[150px] w-full flex-1 cursor-crosshair" onMouseMove={mover} onMouseLeave={() => setFoco(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" role="img" aria-label="Novos leads e contratos por dia">
+          <defs>
+            <linearGradient id="rl-evo" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#16a34a" stopOpacity="0.24" /><stop offset="100%" stopColor="#16a34a" stopOpacity="0" /></linearGradient>
+            <clipPath id="rl-evo-corte"><motion.rect x={0} y={0} height={H} initial={{ width: 0 }} whileInView={{ width: W }} viewport={{ once: true }} transition={{ duration: 1.2, ease: [0.65, 0, 0.35, 1] }} /></clipPath>
+          </defs>
+          {[0.25, 0.5, 0.75].map((f) => <line key={f} x1={0} x2={W} y1={H * f} y2={H * f} stroke="#eef2f6" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
+          {leads.length > 1 && <g clipPath="url(#rl-evo-corte)">
+            <path d={`${linha(leads)} L${W},${H} L0,${H} Z`} fill="url(#rl-evo)" />
+            <path d={linha(leads)} fill="none" stroke="#16a34a" strokeWidth={2.4} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            <path d={linha(assin)} fill="none" stroke="#8b5cf6" strokeWidth={2.4} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          </g>}
+          {foco != null && <line x1={x(foco)} x2={x(foco)} y1={0} y2={H} stroke="#94a3b8" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+        </svg>
+        {foco != null && <>
+          <span className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-emerald-600 shadow" style={{ left: `${(x(foco) / W) * 100}%`, top: `${(y(leads[foco]) / H) * 100}%` }} />
+          <span className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-violet-500 shadow" style={{ left: `${(x(foco) / W) * 100}%`, top: `${(y(assin[foco] ?? 0) / H) * 100}%` }} />
+          <div className="pointer-events-none absolute top-0 z-10 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] shadow-lg backdrop-blur"
+            style={{ left: `${(x(foco) / W) * 100}%`, transform: `translateX(${foco > leads.length / 2 ? "calc(-100% - 8px)" : "8px"})` }}>
+            <b className="block text-slate-900">{diaTxt(foco)}</b>
+            <span className="block text-emerald-700">{fmtNum(leads[foco])} {rotuloLeads.toLowerCase()}</span>
+            <span className="block text-violet-600">{fmtNum(assin[foco] ?? 0)} contratos</span>
+          </div>
+        </>}
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-3 border-t border-slate-100 pt-3">
+        <div><span className="block text-[11px] text-slate-500">Média por dia</span><b className="text-lg font-semibold tabular-nums text-slate-900"><Contador valor={media} casas={1} /></b></div>
+        <div><span className="block text-[11px] text-slate-500">Pico de volume</span><b className="text-lg font-semibold tabular-nums text-slate-900"><Contador valor={pico} /></b></div>
+        <div><span className="block text-[11px] text-slate-500">Tendência</span>
+          <b className={cn("text-lg font-semibold", tendencia === "subindo" ? "text-emerald-600" : tendencia === "caindo" ? "text-red-600" : "text-slate-700")}>
+            {tendencia === "subindo" ? "▲ " : tendencia === "caindo" ? "▼ " : ""}{tendencia}</b></div>
+      </div>
+    </section>
+  );
+}
