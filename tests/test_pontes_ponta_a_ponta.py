@@ -310,7 +310,7 @@ async def test_prompt_mudado_pelo_painel_vale_no_proximo_turno_e_troca_a_chave_d
 
     async def sincronizar(prompt_sdr: str) -> None:
         resposta = await e2e.http.post(f"/api/produtos-ativados/{id_ativado}/sincronizar", json={
-            "nome": "Ana", "id_canal": e2e.ids["canal"], "followup_ativo": False,
+            "nome": "Ana", "id_canal": e2e.ids["canal"], "followup_ativo": False, "delay_s": 0,  # 10/12: padrão virou 50 s
             "agentes": [{"papel": p, "nome": p.title(), "prompt": prompt_sdr if p == "sdr" else f"Prompt do {p}."}
                         for p in papeis]})
         assert resposta.status_code == 200, resposta.text
