@@ -85,7 +85,10 @@ def test_normalizacao_estado_civil_rg_e_profissao():
 
 
 def test_plano_consulta_periodica_e_config_do_resumo():
-    assert problema_do_plano({"number_of_credits": "0", "status": "paid"}) == "sem_credito"
+    assert problema_do_plano({"name": "API", "number_of_credits": "0", "status": "paid"}) == "sem_credito"
+    # 11/12 (Gasparotto): plano de assinatura mostra 0 crédito e cria documento normalmente
+    assert problema_do_plano({"name": "Equipe Plus", "number_of_credits": 0, "status": "paid"}) is None
+    assert problema_do_plano({"number_of_credits": "0", "status": "paid"}) is None
     assert problema_do_plano({"number_of_credits": "100", "status": "overdue"}) == "plano_pendente"
     assert problema_do_plano({"number_of_credits": "100", "status": "paid"}) is None
     assert problema_do_plano({}) is None and problema_do_plano({"number_of_credits": "ilimitado"}) is None

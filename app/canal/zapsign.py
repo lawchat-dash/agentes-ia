@@ -242,6 +242,11 @@ def problema_do_plano(plano: dict[str, Any]) -> str | None:
     if status in PLANO_PENDENTE:
         return "plano_pendente"
     creditos = plano.get("number_of_credits")
+    # 11/12 (Gasparotto, contrato travado no teste): plano de assinatura ("Equipe Plus", anual, pago) mostra
+    # number_of_credits 0 e mesmo assim a API cria documentos (o n8n criou 4 no dia 10/12). Crédito zerado só trava o
+    # plano de API (pago por crédito); nos outros, se faltar documento a própria criação devolve o erro.
+    if "api" not in str(plano.get("name") or "").lower():
+        return None
     try:
         if creditos is not None and str(creditos).strip() != "" and float(str(creditos).replace(",", ".")) <= 0:
             return "sem_credito"
