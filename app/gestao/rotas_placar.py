@@ -319,6 +319,58 @@ async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = 
                               calcular, fresco=fresco)
 
 
+@api.get("/contratos")
+async def contratos_do_placar(pedido: Request, periodo: str = "7d", escritorio: str | None = None,
+                              produto: str | None = None, origem: str | None = None, sistema: str = "todos",
+                              atendimento: str | None = None, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """11/12 (dono): a lista por trás do cartão "Contratos assinados" do topo, com os mesmos filtros e a mesma regra
+    (_lead_sql): cada lead, quando assinou, por que conta e, se a equipe entrou, em que etapa o humano assumiu."""
+    if periodo not in PERIODOS or sistema not in SISTEMAS:
+        raise HTTPException(400, "Filtro inválido.")
+    if escritorio and not UUID.fullmatch(escritorio):
+        raise HTTPException(400, "Escritório inválido.")
+    produto = (produto or "").strip()[:200] or None
+    fp = _filtro_produto(produto, origem if origem in ORIGENS else None, sistema,
+                         atendimento if atendimento in ATENDIMENTOS else None)
+    return {"contratos": await listar_contratos(_repo(pedido).pool, periodo, escritorio, fp)}
+
+
+async def listar_contratos(pool: Any, periodo: str, escritorio: str | None, fp: Any,
+                           agora: datetime | None = None) -> list[dict[str, Any]]:
+    from app.gestao.rotas_equipe_ia import _BOAS_VINDAS, NOMES_ETAPA
+    from app.gestao.rotas_relatorios import _fase
+    inicio, fim = _limites(periodo, agora or datetime.now(_BRASILIA))
+    args: list[Any] = [inicio, fim]
+    onde = "l.criado_em >= $1 and l.criado_em < $2"
+    if escritorio:
+        args.append(escritorio)
+        onde += " and l.id_escritorio = $3::uuid"
+    onde += fp("l")
+    extra = (f", l.id_escritorio as esc, {produto_sql('l')} as produto, "
+             "(select ct2.nome from agentesia_contatos ct2 where ct2.id = l.id_contato) as nome, "
+             "(select e2.nome from agentesia_escritorios e2 where e2.id = l.id_escritorio) as escritorio_nome, "
+             "(select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'humano' "
+             f"and coalesce(m.texto, '') !~ '{_BOAS_VINDAS}' and m.enviada_em > (select min(mi.enviada_em) "
+             "from agentesia_mensagens mi where mi.id_lead = l.id and mi.autor = 'ia')) as equipe_em")
+    fase_entrada = _fase("(select h.etapa_para from agentesia_lead_etapas h where h.id_lead = n.id "
+                         "and h.criado_em <= n.equipe_em order by h.criado_em desc limit 1)")
+    sql = _lead_sql(onde, extra) + f""" select n.id::text as id, n.nome, n.escritorio_nome, n.produto, n.assinado_em,
+           n.equipe_em, case when n.equipe_em is null then null else coalesce({fase_entrada}, 'sdr') end as fase_entrada,
+           (n.k_assinado is not null) as pelo_contrato, coalesce(n.conferido, false) as pelo_conferido,
+           (n.h_equipe_contrato is not null) as pelo_card_equipe, (n.conversa_assinou is not null) as pela_conversa
+      from n where n.assinado order by n.assinado_em desc nulls last limit 500"""
+    linhas = await pool.fetch(sql, *args)
+    saida = []
+    for r in linhas:
+        motivo = ("contrato_ia" if r["pelo_contrato"] else "conferido" if r["pelo_conferido"]
+                  else "card_equipe" if r["pelo_card_equipe"] else "conversa" if r["pela_conversa"] else "card")
+        saida.append({"id": r["id"], "nome": r["nome"], "escritorio": r["escritorio_nome"], "produto": r["produto"],
+                      "assinado_em": r["assinado_em"].isoformat() if r["assinado_em"] else None, "motivo": motivo,
+                      "equipe_em": r["equipe_em"].isoformat() if r["equipe_em"] else None,
+                      "etapa_na_entrada": NOMES_ETAPA.get(r["fase_entrada"], r["fase_entrada"]) if r["fase_entrada"] else None})
+    return saida
+
+
 async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                           agora: datetime | None = None, produto: str | None = None,
                           origem: str | None = None, sistema: str | None = None,

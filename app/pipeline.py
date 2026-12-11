@@ -941,7 +941,9 @@ class Atendimento:
 
     async def aguardar_esperas(self) -> None:
         """Só para testes: espera todos os turnos agendados (e as notas em segundo plano) terminarem."""
-        while tarefas := [t for t in [*self._esperas.values(), *self._fundo] if not t.done()]:
+        # As leituras de mídia em segundo plano também (a da equipe não tem turno esperando por ela).
+        while tarefas := [t for t in [*self._esperas.values(), *self._fundo,
+                                      *(m for grupo in self._midias.values() for m in grupo)] if not t.done()]:
             await asyncio.gather(*tarefas, return_exceptions=True)
 
     @staticmethod

@@ -14,7 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { IconeProduto, type ProdutoVisual } from "../../componentes/IconeProduto";
 import "./inicioNovo.css";
 
-interface LeadConferir {
+export interface LeadConferir {
   id: string; nome: string | null; equipe_em: string; etapa_na_entrada: string; sinais: string[];
   conferido: boolean | null; pelo_card?: boolean; escritorio?: string | null; produto?: string | null;
   /** por que contou sozinho, sem conferência: card movido pela equipe, a conversa mostrou a assinatura, ou o sistema */
@@ -149,9 +149,9 @@ function Balao({ m }: { m: Mensagem }) {
   );
 }
 
-type Marca = boolean | null | "pular";
+export type Marca = boolean | null | "pular";
 
-function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: () => void; aoMarcar: (v: Marca) => Promise<void> }) {
+export function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: () => void; aoMarcar: (v: Marca) => Promise<void> }) {
   const { dados, erro } = useCarregar<{ mensagens: Mensagem[] }>(`/equipe-ia/conversa/${lead.id}`, [lead.id], { guardar: false });
   const [salvando, setSalvando] = useState(false);
   const caixa = useRef<HTMLDivElement>(null);
@@ -176,7 +176,7 @@ function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: 
           <span className="lc-conf-av" aria-hidden>{(lead.nome || "?").trim().charAt(0).toUpperCase()}</span>
           <div style={{ minWidth: 0 }}>
             <DialogTitle className="lc-eq-dialogo__nome">{lead.nome || "Lead sem nome"}</DialogTitle>
-            <p className="lc-eq-dialogo__sub">{[lead.escritorio, lead.produto].filter(Boolean).join(" · ") || "Conversa do lead"} · equipe entrou na etapa <b>{lead.etapa_na_entrada}</b></p>
+            <p className="lc-eq-dialogo__sub">{[lead.escritorio, lead.produto].filter(Boolean).join(" · ") || "Conversa do lead"} · {lead.etapa_na_entrada ? <>equipe entrou na etapa <b>{lead.etapa_na_entrada}</b></> : "só a IA conduziu"}</p>
             {lead.sinais.length > 0 && <div className="lc-conf-sinais" style={{ marginTop: 6 }}>{lead.sinais.map((x) => <span key={x}>{x}</span>)}</div>}
           </div>
         </div>
@@ -193,7 +193,12 @@ function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: 
         </div>
         <div className="lc-eq-dialogo__rodape">
           {lead.pelo_card ? (
-            <span className="lc-eq-dialogo__ok"><Check size={15} /> Já conta como contrato: {contouPor(lead)[1]}. Se não assinou, desmarque na lista.</span>
+            <>
+              <span className="lc-eq-dialogo__ok"><Check size={15} /> Já conta como contrato: {contouPor(lead)[1]}.</span>
+              <div className="lc-eq-dialogo__botoes">
+                <button type="button" className="lc-eq-bt is-nao" disabled={salvando} onClick={() => marcar(false)}><X size={15} /> Não assinou</button>
+              </div>
+            </>
           ) : <>
             <span className="lc-eq-dialogo__pergunta">Pelo que aconteceu depois do link do contrato, o lead assinou?</span>
             <div className="lc-eq-dialogo__botoes">

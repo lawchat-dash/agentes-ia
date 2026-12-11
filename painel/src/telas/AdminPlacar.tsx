@@ -3,6 +3,7 @@
 // contra o depois (IA em código). Backend: app/gestao/rotas_placar.py (só a equipe LawChat).
 import { FiltroPilula } from "@/components/placar/FiltroPilula";
 import { CartaoEquipeIA } from "@/components/dashboard/CartaoEquipeIA";
+import { ListaContratos } from "@/components/placar/ListaContratos";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -192,11 +193,16 @@ function Variacao({ valor, menorMelhor = false }: { valor: number | null | undef
   return <span className={`pl-var ${bom ? "bom" : "ruim"}`}><Icone size={12} />{Math.abs(valor)}%</span>;
 }
 
-function Kpi({ rotulo, valor, sub, icone: Icone, cor, variacao, menorMelhor }: {
+function Kpi({ rotulo, valor, sub, icone: Icone, cor, variacao, menorMelhor, aoClicar }: {
   rotulo: string; valor: string; sub?: string; icone: typeof Trophy; cor: string; variacao?: number | null; menorMelhor?: boolean;
+  aoClicar?: () => void;
 }) {
+  // aoClicar (11/12): o cartão abre a lista por trás do número (Contratos assinados)
+  const clicavel = aoClicar ? { role: "button", tabIndex: 0, onClick: aoClicar, title: "Ver a lista",
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aoClicar(); } },
+    style: { cursor: "pointer" } } : {};
   return (
-    <div className="pl-kpi">
+    <div className={`pl-kpi${aoClicar ? " pl-kpi-clicavel" : ""}`} {...clicavel}>
       <div className="pl-kpi-topo"><span>{rotulo}</span><Icone size={18} style={{ color: cor }} /></div>
       <div className="pl-kpi-valor" style={{ color: rotulo === "Desqualificados" ? "#c0392b" : undefined }}>{valor}</div>
       <div className="pl-kpi-sub">{sub}<Variacao valor={variacao} menorMelhor={menorMelhor} /></div>
@@ -379,6 +385,7 @@ export function TelaAdminPlacar() {
   const { dados, erro, carregando, recarregar, setDados } = useCarregar<Placar>(caminho, [], { guardar: true });
   // Atualizar (11/12): o servidor guarda o Placar e renova a cada 10 min; o botão pede o cálculo na hora.
   const [atualizando, setAtualizando] = useState(false);
+  const [verContratos, setVerContratos] = useState(false);
   const atualizarAgora = async () => {
     setAtualizando(true);
     try { setDados(await api<Placar>(`${caminho}&fresco=1`)); } catch { await recarregar(); } finally { setAtualizando(false); }
@@ -433,7 +440,8 @@ export function TelaAdminPlacar() {
         <>
           <div className="pl-kpis">
             <Kpi rotulo="Total de leads" valor={num(dados.kpis.leads)} sub="entraram no período" icone={BarChart3} cor="#3b82f6" variacao={dados.variacoes.leads} />
-            <Kpi rotulo="Contratos assinados" valor={num(dados.kpis.assinados)} sub={`${num(dados.kpis.confeccionados)} confeccionados`} icone={FileCheck2} cor="#16a34a" variacao={dados.variacoes.assinados} />
+            <Kpi rotulo="Contratos assinados" valor={num(dados.kpis.assinados)} sub={`${num(dados.kpis.confeccionados)} confeccionados · ver lista`} icone={FileCheck2} cor="#16a34a" variacao={dados.variacoes.assinados}
+              aoClicar={() => setVerContratos(true)} />
             <Kpi rotulo="Desqualificados" valor={num(dados.kpis.desqualificados)} sub="fora do perfil" icone={AlertTriangle} cor="#e5484d" />
             <Kpi rotulo="Taxa de conversão" valor={pct(dados.kpis.conversao)} sub="assinados / leads" icone={TrendingUp} cor="#8b5cf6" variacao={dados.variacoes.conversao} />
             <Kpi rotulo="Eficiência" valor={pct(dados.kpis.eficiencia)} sub={`${pct(dados.kpis.qualificado_pct)} qualificados`} icone={Gauge} cor="#0f766e" />
@@ -465,6 +473,10 @@ export function TelaAdminPlacar() {
           <Produtos produtos={produto ? (dados.produtos ?? []) : produtosTodos} ativo={produto} aoEscolher={setProduto} />
           {/* 10/12: equipe × IA (onde a equipe entra, contratos da equipe com ajuda da IA, cards movidos) */}
           <CartaoEquipeIA admin escritorio={escritorio || null} produtos={produtosTodos} />
+          {verContratos && dados && (
+            <ListaContratos filtros={caminho.split("?")[1] ?? ""} total={dados.kpis.assinados}
+              aoFechar={() => setVerContratos(false)} aoMudar={() => void atualizarAgora()} />
+          )}
 
           <TopEscritorios escritorios={comNota(dados.escritorios)} periodo={dados.periodo.rotulo} />
 
