@@ -52,6 +52,37 @@ def detalhe_do_erro(erro: BaseException) -> dict[str, Any]:
             "status": status if isinstance(status, int) else None}
 
 
+# Só cortesia, sem nada do caso: não muda a resposta que a IA já escreveu. "Sim", "não", número, pergunta com palavras e
+# mídia ficam de fora (podem responder o que a IA perguntou ou trazer fato novo).
+_CORTESIA = re.compile(
+    r"(?:ok+|okay|blz|beleza|ta|ta bom|ta certo|certo|entendi|entendido|combinado|show|perfeito|otimo|"
+    r"obrigad[oa]s?|obg|brigad[oa]|muito obrigad[oa]|valeu|vlw|grat[oa]|gratidao|amem|deus abencoe|"
+    r"aguardo|fico no aguardo|no aguardo|aguardando|kk+|rs+|hum+|hm+|ah|ate mais|bom dia|boa tarde|boa noite|"
+    r"oi+|ola|opa|fala)")
+_SEPARADOR = re.compile(r"[\s,.!?;:\-–—~*_()]+")
+
+
+def so_cortesia(mensagens: list[Any]) -> bool:
+    """Todas as mensagens são texto de cortesia ("ok", "obrigado", "👍", "Deus abençoe", "??")?"""
+    if not mensagens:
+        return False
+    for m in mensagens:
+        if getattr(m, "tipo", "texto") not in ("texto", None) or getattr(m, "url_midia", None):
+            return False
+        bruto = str(getattr(m, "texto", "") or "").strip().lower()
+        if not bruto or len(bruto) > 40:
+            return False
+        normal = unicodedata.normalize("NFKD", bruto).encode("ascii", "ignore").decode()
+        partes = [p for p in _SEPARADOR.split(normal) if p]
+        juntas = " ".join(partes)
+        if not partes:                       # só emoji ou pontuação ("👍", "??", "🙏🙏")
+            continue
+        if _CORTESIA.fullmatch(juntas) or all(_CORTESIA.fullmatch(p) for p in partes):
+            continue
+        return False
+    return True
+
+
 def agora() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -1422,7 +1453,13 @@ class Atendimento:
                 await self.repo.marcar_no_turno(ids_lote, id_turno)
             await self._fechar(id_turno, saida, "descartado", "etapa_mudou")
             return None, pode_descartar
-        if pode_descartar and len(agora_pendentes) > len(pendentes):
+        novas_no_meio = [m for m in agora_pendentes if m.id not in set(ids_lote)]
+        if pode_descartar and novas_no_meio and saida.situacao == "respondido" and saida.mensagens \
+                and so_cortesia(novas_no_meio):
+            # Auditoria de 11/12: resposta pronta (e paga) jogada fora porque o lead mandou só "ok", "obrigado", 👍
+            # no meio. Cortesia não muda a resposta: ela vai assim mesmo e a cortesia entra neste turno.
+            ids_lote = ids_lote + [m.id for m in novas_no_meio]
+        elif pode_descartar and len(agora_pendentes) > len(pendentes):
             await self._fechar(id_turno, saida, "descartado", "chegou_mensagem_nova")
             self._descartes[id_lead] = self._descartes.get(id_lead, 0) + 1
             # Quem responde é a espera da mensagem nova (o lead ainda pode estar digitando). Só repete aqui quando a

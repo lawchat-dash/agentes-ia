@@ -105,6 +105,8 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
     assert por["pergunta_repetida"]["conversas"] == 1 and por["fala_de_robo"]["conversas"] == 1
     assert por["erro_no_turno"]["conversas"] == 1                   # o turno 3 do lead deu erro
     assert por["fala_de_robo"]["exemplos"][0]["escritorio"] == "Placar A"
+    # 11/12: o horário da mensagem do defeito vai junto (o popup abre a conversa nela, destacada)
+    assert por["fala_de_robo"]["exemplos"][0]["enviada_em"] and por["erro_no_turno"]["exemplos"][0]["enviada_em"]
     assert any(t["tipo"] == "pergunta_ja_respondida" for t in r["travas"])
     assert len(r["semanas"]) == 8 and r["semanas"][-1]["atual"] and r["semanas"][-1]["conversas"] == 1
     assert [e["nome"] for e in r["escritorios"]] == ["Placar A"]

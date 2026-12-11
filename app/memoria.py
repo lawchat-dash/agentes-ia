@@ -29,7 +29,7 @@ CORTE_DA_CONVERSA = 40_000      # caracteres do trecho mandado à IA do resumo
 CORTE_DA_FICHA = 4000           # proteção: a ficha pedida tem até 220 palavras
 MODELO = "gpt-4.1-mini"
 TEMPERATURA = 0.2
-MAX_TOKENS = 500
+MAX_TOKENS = 900                 # 11/12: 220 palavras em português passam de 500 tokens (a ficha cortava 16 vezes)
 PAPEL = "resumo_conversa"
 AUTORES = ("lead", "ia", "humano", "automacao")   # quem entra no resumo (mensagem de 'sistema' fica de fora)
 
@@ -145,7 +145,7 @@ async def pedir_resumo_se_preciso(repo: Any, *, id_escritorio: str, id_lead: str
 
 
 def _extras_do_modelo(modelo: Any) -> dict[str, Any]:
-    """Temperatura 0,2 e até 500 tokens de saída, quando o modelo aceita esses ajustes."""
+    """Temperatura 0,2 e até 900 tokens de saída, quando o modelo aceita esses ajustes."""
     try:
         parametros = inspect.signature(modelo.gerar).parameters
     except (TypeError, ValueError):

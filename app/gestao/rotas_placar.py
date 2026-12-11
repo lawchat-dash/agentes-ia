@@ -499,7 +499,8 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
     erros_do_lead: dict[str, list[Any]] = {}
     for e in erros:
         erros_do_lead.setdefault(e["lead"], []).append(e["em"])
-    por_janela: dict[tuple[str, str], dict[str, str]] = {}      # (lead, janela) -> {codigo: trecho}
+    # (lead, janela) -> {codigo: (trecho, horário da mensagem)}; o horário abre a conversa naquela mensagem (11/12)
+    por_janela: dict[tuple[str, str], dict[str, tuple[str, Any]]] = {}
     for lead, lista in por_lead.items():
         janelas = {j for m in lista if m["autor"] == "ia" for j in janela_de(m["enviada_em"])}
         if not janelas:
@@ -509,11 +510,11 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         for codigo, em, trecho in ocorrencias_de_defeitos(lista):
             for j in janela_de(em):
                 if j in janelas:
-                    por_janela[(lead, j)].setdefault(codigo, trecho)
+                    por_janela[(lead, j)].setdefault(codigo, (trecho, em))
         for em in erros_do_lead.get(lead, []):
             for j in janela_de(em):
                 if j in janelas:
-                    por_janela[(lead, j)].setdefault("erro_no_turno", "")
+                    por_janela[(lead, j)].setdefault("erro_no_turno", ("", em))
 
     # janela -> {conversas, com_defeito (todos, para o % sem defeito), com_defeito_aberto, por_tipo (em aberto),
     #            resolvidos (por tipo), exemplos (em aberto), por_esc}
@@ -536,11 +537,12 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         for codigo in achados:
             if codigo not in abertos:
                 r["resolvidos"][codigo] = r["resolvidos"].get(codigo, 0) + 1
-        for codigo, trecho in abertos.items():
+        for codigo, (trecho, em) in abertos.items():
             r["por_tipo"][codigo] = r["por_tipo"].get(codigo, 0) + 1
             ex = r["exemplos"].setdefault(codigo, [])
             if len(ex) < MAX_EXEMPLOS:
-                ex.append({"id_lead": lead, "id_escritorio": esc_do_lead[lead], "trecho": trecho or "(sem texto)"})
+                ex.append({"id_lead": lead, "id_escritorio": esc_do_lead[lead], "trecho": trecho or "(sem texto)",
+                           "enviada_em": em.isoformat() if hasattr(em, "isoformat") else None})
 
     def sem_defeito(j: str) -> float | None:
         r = resumo.get(j)

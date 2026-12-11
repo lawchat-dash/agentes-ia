@@ -4,8 +4,8 @@
 import { FiltroPilula } from "@/components/placar/FiltroPilula";
 import { CartaoEquipeIA } from "@/components/dashboard/CartaoEquipeIA";
 import { ListaContratos } from "@/components/placar/ListaContratos";
+import { ConversaDoDefeito, type ExemploDefeito } from "@/components/placar/ConversaDoDefeito";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import {
   Package, AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, Building2, Check, CheckCheck, ChevronDown, Info, Search, X, CircleDollarSign, ClipboardList, FileCheck2,
   Gauge, RefreshCw, ShieldCheck, Sparkles, Target, Trophy, TrendingUp, Zap,
@@ -25,7 +25,7 @@ interface Kpis {
 interface Etapa { fase: string; nome: string; chegaram: number; pct_total: number | null }
 interface Defeito {
   codigo: string; nome: string; explicacao: string; conversas: number; antes: number | null; resolvidos: number; todas: number;
-  exemplos: { id_lead: string; escritorio: string; trecho: string }[];
+  exemplos: ExemploDefeito[];
 }
 interface Semana {
   semana: string; rotulo: string; atual: boolean; leads: number; assinados: number; conversas: number; com_defeito: number;
@@ -386,6 +386,8 @@ export function TelaAdminPlacar() {
   // Atualizar (11/12): o servidor guarda o Placar e renova a cada 10 min; o botão pede o cálculo na hora.
   const [atualizando, setAtualizando] = useState(false);
   const [verContratos, setVerContratos] = useState(false);
+  // defeito aberto no popup da conversa (11/12): a mensagem com o contexto antes de marcar "Resolvido"
+  const [defeitoAberto, setDefeitoAberto] = useState<{ codigo: string; nome: string; exemplo: ExemploDefeito } | null>(null);
   const atualizarAgora = async () => {
     setAtualizando(true);
     try { setDados(await api<Placar>(`${caminho}&fresco=1`)); } catch { await recarregar(); } finally { setAtualizando(false); }
@@ -477,6 +479,11 @@ export function TelaAdminPlacar() {
             <ListaContratos filtros={caminho.split("?")[1] ?? ""} total={dados.kpis.assinados}
               aoFechar={() => setVerContratos(false)} aoMudar={() => void atualizarAgora()} />
           )}
+          {defeitoAberto && (
+            <ConversaDoDefeito exemplo={defeitoAberto.exemplo} defeito={defeitoAberto.nome} ocupado={ocupado}
+              aoFechar={() => setDefeitoAberto(null)}
+              aoResolver={() => resolver(defeitoAberto.codigo, [defeitoAberto.exemplo.id_lead])} />
+          )}
 
           <TopEscritorios escritorios={comNota(dados.escritorios)} periodo={dados.periodo.rotulo} />
 
@@ -542,7 +549,9 @@ export function TelaAdminPlacar() {
                       <div className="pl-exemplos">
                         {d.exemplos.map((x) => (
                           <div key={x.id_lead} className="pl-exemplo">
-                            <Link to={`/admin/execucoes?busca=${x.id_lead}`}><b>{x.escritorio}</b>“{x.trecho}”</Link>
+                            <button className="pl-ex-msg" title="Ver a conversa com esta mensagem destacada"
+                              onClick={() => setDefeitoAberto({ codigo: d.codigo, nome: d.nome, exemplo: x })}>
+                              <b>{x.escritorio}</b>“{x.trecho}”</button>
                             <button className="btn sm" disabled={ocupado} onClick={() => resolver(d.codigo, [x.id_lead])} title="Já conferi e está corrigido">
                               <Check size={14} /> Resolvido</button>
                           </div>

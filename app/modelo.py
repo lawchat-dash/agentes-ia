@@ -366,9 +366,14 @@ class ModeloOpenAI:
             chamada = Chamada(papel=papel, modelo=modelo)
             chamadas.append(chamada)
             inicio = time.monotonic()
+            temp, teto = temperatura, max_tokens
+            if ultimo_erro is not None and ultimo_erro.motivo == "saida_cortada":
+                # Auditoria de 11/12: repetir o MESMO pedido cortado cortava de novo (6 de 13 turnos pagaram duas vezes o
+                # extrator em laço; a ficha da memória bateu no teto 16 vezes). A 2ª tentativa muda: mais espaço e,
+                # no gpt-4, um pouco de temperatura para sair do laço de repetição.
+                teto, temp = proxima_tentativa_cortada(papel, modelo, temperatura, max_tokens)
             try:
-                dados = await self._uma_chamada(chamada, papel, sistema, conteudo, esquema, modelo, esforco, temperatura,
-                                                max_tokens)
+                dados = await self._uma_chamada(chamada, papel, sistema, conteudo, esquema, modelo, esforco, temp, teto)
                 if validar:
                     try:
                         validar(dados)
@@ -419,7 +424,9 @@ class ModeloOpenAI:
             parametros["extra_body"] = {"prompt_cache_key": chave_de_cache(papel, modelo, sistema)}
         if modelo.startswith("gpt-4"):
             # Temperatura baixa: zero para extrair fatos, um pouco de variação para conversar.
-            parametros["temperature"] = 0 if papel == "extrator" else (0.4 if temperatura is None else max(0.0, min(float(temperatura), 2.0)))
+            # (o extrator só sai do zero na 2ª tentativa depois de uma saída cortada: proxima_tentativa_cortada)
+            padrao = 0.0 if papel == "extrator" else 0.4
+            parametros["temperature"] = padrao if temperatura is None else max(0.0, min(float(temperatura), 2.0))
         else:
             # Modelos de raciocínio não aceitam temperatura; o controle é o esforço.
             parametros["reasoning_effort"] = esforco if esforco in ("low", "medium", "high") else "medium"
@@ -470,6 +477,18 @@ class ModeloOpenAI:
         if not isinstance(dados, dict):
             raise ErroModelo("saida_invalida", "JSON não é objeto")
         return saneado(dados)
+
+
+def proxima_tentativa_cortada(papel: str, modelo: str, temperatura: float | None,
+                              max_tokens: int | None) -> tuple[int, float | None]:
+    """Teto e temperatura da 2ª tentativa depois de uma saída cortada: o dobro do teto (até o teto geral) e, no gpt-4
+    (o extrator roda a 0), temperatura 0,3 para não cair no mesmo laço."""
+    teto = min(2 * (max_tokens or MAX_TOKENS_OPENAI), MAX_TOKENS_OPENAI)
+    temp = temperatura
+    if str(modelo or "").startswith("gpt-4"):
+        base = 0.0 if papel == "extrator" else (0.4 if temperatura is None else float(temperatura))
+        temp = max(base, 0.3)
+    return teto, temp
 
 
 # Teste real (30/11): o gpt-4.1-mini escreveu o 💗 (U+1F497) como "\u001F497" no JSON. Saiu um caractere de controle

@@ -12,6 +12,7 @@ import { useCarregar } from "../../componentes/ui";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { IconeProduto, type ProdutoVisual } from "../../componentes/IconeProduto";
+import { useConversaAoVivo, useRolagemDaConversa, type MensagemDaConversa } from "./conversaAoVivo";
 import "./inicioNovo.css";
 
 export interface LeadConferir {
@@ -54,7 +55,7 @@ interface EquipeIA {
   calculado_em?: string;
 }
 interface BlocoInterrupcao { leads: number; pct: number | null; minutos_mediana: number | null; ate_5_min: number; contratos: number; conversao: number | null }
-interface Mensagem { autor: string; tipo: string; texto: string | null; url_midia: string | null; enviada_em: string | null }
+export type Mensagem = MensagemDaConversa;
 
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
 const n = (v: number) => v.toLocaleString("pt-BR");
@@ -108,7 +109,7 @@ function Transcricao({ texto }: { texto: string }) {
   );
 }
 
-function Balao({ m }: { m: Mensagem }) {
+export function Balao({ m }: { m: Mensagem }) {
   const texto = (m.texto || "").trim();
   const audioTexto = texto.match(AUDIO_TRANSCRITO);
   if (audioTexto) {
@@ -151,23 +152,23 @@ function Balao({ m }: { m: Mensagem }) {
 
 export type Marca = boolean | null | "pular";
 
+const LISTA_A_CADA_MS = 90_000;
+
 export function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: () => void; aoMarcar: (v: Marca) => Promise<void> }) {
-  const { dados, erro } = useCarregar<{ mensagens: Mensagem[] }>(`/equipe-ia/conversa/${lead.id}`, [lead.id], { guardar: false });
+  // 11/12: a conversa se atualiza sozinha a cada 10 s enquanto a janela está aberta (sem tirar a rolagem do lugar).
+  const { mensagens: ao_vivo, erro } = useConversaAoVivo(lead.id);
+  const dados = ao_vivo ? { mensagens: ao_vivo } : null;
   const [salvando, setSalvando] = useState(false);
   const caixa = useRef<HTMLDivElement>(null);
-  const mensagens = useMemo(() => dados?.mensagens ?? [], [dados]);
+  const mensagens = useMemo(() => ao_vivo ?? [], [ao_vivo]);
   const idxContrato = useMemo(() => {
     let k = -1;
     mensagens.forEach((m, i) => { if (/zapsign/i.test(m.texto || "")) k = i; });
     return k;
   }, [mensagens]);
-  useEffect(() => {
-    // Abre no último link do contrato (o que importa é o que veio depois dele); sem link, no fim da conversa.
-    const el = caixa.current;
-    if (!el || !mensagens.length) return;
-    const alvo = idxContrato >= 0 ? el.querySelector<HTMLElement>(`[data-i="${idxContrato}"]`) : null;
-    el.scrollTop = alvo ? Math.max(0, alvo.offsetTop - 80) : el.scrollHeight;
-  }, [mensagens.length, idxContrato]);
+  // Abre no último link do contrato (o que importa é o que veio depois dele); sem link, no fim da conversa.
+  const aoRolar = useRolagemDaConversa(caixa, ao_vivo,
+    () => (idxContrato >= 0 ? caixa.current?.querySelector<HTMLElement>(`[data-i="${idxContrato}"]`) ?? null : null));
   const marcar = async (v: Marca) => { setSalvando(true); try { await aoMarcar(v); } finally { setSalvando(false); } };
   return (
     <Dialog open onOpenChange={(aberto) => { if (!aberto) aoFechar(); }}>
@@ -180,8 +181,8 @@ export function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoF
             {lead.sinais.length > 0 && <div className="lc-conf-sinais" style={{ marginTop: 6 }}>{lead.sinais.map((x) => <span key={x}>{x}</span>)}</div>}
           </div>
         </div>
-        <div className="lc-equipe-chat lc-eq-chat" role="log" aria-label="Conversa do lead" ref={caixa}>
-          {erro && <p className="lc-eq-chat__vazio">{erro}</p>}
+        <div className="lc-equipe-chat lc-eq-chat" role="log" aria-label="Conversa do lead" ref={caixa} onScroll={aoRolar}>
+          {erro && !dados && <p className="lc-eq-chat__vazio">{erro}</p>}
           {!dados && !erro && <p className="lc-eq-chat__vazio">Carregando a conversa…</p>}
           {dados && !mensagens.length && <p className="lc-eq-chat__vazio">Sem mensagens nesta conversa.</p>}
           {mensagens.map((m, i) => (
@@ -273,6 +274,15 @@ export function CartaoEquipeIA({ admin = false, escritorio, produtos = [] }: {
     ? `/admin/equipe-ia?dias=${dias}${escritorioFinal ? `&escritorio=${escritorioFinal}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}`
     : (escritorio ? `/relatorios/equipe-ia?dias=${dias}` : null);
   const { dados, recarregar, setDados } = useCarregar<EquipeIA>(caminho, [escritorioFinal, dias, admin, produto]);
+  // 11/12 (dono): a lista e os números se atualizam sozinhos a cada 90 s e quando a aba volta a ficar visível. Sem
+  // fresco=1 (o servidor serve do cache que ele mesmo renova); a tela não pisca e a janela aberta não fecha.
+  useEffect(() => {
+    if (!caminho) return;
+    const atualizar = () => { if (!document.hidden) void recarregar(); };
+    const t = window.setInterval(atualizar, LISTA_A_CADA_MS);
+    document.addEventListener("visibilitychange", atualizar);
+    return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", atualizar); };
+  }, [caminho, recarregar]);
   // As opções dos filtros ficam guardadas para não sumirem ao filtrar.
   const [opcoesEsc, setOpcoesEsc] = useState<{ id: string; nome: string }[]>([]);
   const [opcoesProd, setOpcoesProd] = useState<string[]>([]);
