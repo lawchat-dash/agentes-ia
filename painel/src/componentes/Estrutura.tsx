@@ -353,7 +353,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
               <button type="button" className="lc-impersonando" title={`Você está na conta de ${nomeEscritorio}. Clique para voltar à LawChat.`}
                 onClick={() => { if (escritorioLawchat) trocarEscritorio(escritorioLawchat); trocarVisao("lawchat"); navegarConta("/admin/escritorios", { replace: true }); }}>
                 <span className="lc-imp-ponto" aria-hidden />
-                <span className="lc-imp-txt">Na conta de <b>{nomeEscritorio}</b></span>
+                <span className="lc-imp-txt"><b>{nomeEscritorio}</b></span>
                 <span className="lc-imp-sair">Sair</span>
               </button>
             )}
