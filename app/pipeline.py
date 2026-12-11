@@ -638,10 +638,15 @@ class Atendimento:
             self._em_segundo_plano("nota_pausa_humano", self._nota_interna(
                 escritorio, lead, f"{lead.id}:nota:pausa_humano:{id_mensagem or self._carimbo()}", texto),
                 escritorio, lead, None)
+<<<<<<< Updated upstream
         if id_mensagem and agente and self._LINK_DE_CONTRATO.search(evento.texto or ""):
             self._em_segundo_plano("card_aguardando_assinatura",
                                    self._card_aguardando_assinatura(escritorio, agente, lead), escritorio, lead, None)
         if id_mensagem and self._precisa_ler_midia(evento, de_quem="atendente")                 and not self._ia_nao_atende(escritorio, agente, lead):
+=======
+        if id_mensagem and self._precisa_ler_midia(evento, de_quem="atendente") \
+                and not self._ia_nao_atende(escritorio, agente, lead):
+>>>>>>> Stashed changes
             # Áudio, imagem ou vídeo da equipe: lido depois da pausa, sem segurar o webhook (o n8n transcrevia o áudio e
             # descrevia a imagem). Assim a IA sabe o que a atendente disse quando a conversa voltar para ela.
             self._ler_em_segundo_plano(id_mensagem, lead, agente, evento, quem="o atendente")
@@ -883,8 +888,13 @@ class Atendimento:
         marcada, e aí a leitura serve na volta)."""
         if agente is None:
             return "canal_sem_agente"
+        # Filtro de números de teste ligado: fora dele não se gasta token nenhum (dono, 11/12), só se grava a conversa.
         if self._fora_do_teste(escritorio, agente, lead):
             return "modo_teste"
+        if getattr(escritorio, "situacao", "ativo") != "ativo" or getattr(escritorio, "ia_desligada", False):
+            return "ia_desligada_no_escritorio"
+        if getattr(agente, "situacao", "ativo") != "ativo":
+            return "agente_pausado"
         if lead.estado == "encerrado":
             return "lead_encerrado"
         if lead.estado == "pausado" and lead.pausado_ate is None:
@@ -1940,6 +1950,11 @@ class Atendimento:
             # Lead desqualificado sem nota de automação (a do CRM automático ou a configurada já explicam): ponte própria.
             acoes.append({"tipo": "nota", "chave_unica": f"{lead.id}:{id_turno}:nota:desqualificado",
                           "dados": {"texto": self._texto_desqualificado(agente, saida)}})
+        from app.contrato import resumo_closer
+        if lead.id_sessao_helena and resumo_closer.ligado(agente.config) \
+                and resumo_closer.entrou_qualificado(saida.etapa_antes, saida.etapa_depois):
+            # 11/12 (dono): lead qualificado foi para o Closer: resumo da conversa para quem assume (uma vez por lead).
+            acoes.append({"tipo": resumo_closer.CHAVE, "chave_unica": f"{lead.id}:{resumo_closer.CHAVE}", "dados": {}})
         await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno, acoes=acoes)
         saida.contexto["automacoes"] = {"gatilhos": gatilhos, "acoes": [a["tipo"] for a in acoes]}
 

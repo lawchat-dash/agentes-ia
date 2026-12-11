@@ -144,9 +144,9 @@ def nota(resumo: str | None, caso: str | None = None, avisos: list[str] | None =
     return "\n\n".join(partes)
 
 
-def descricao_do_card(descricao_base: str | None, resumo: str) -> str:
+def descricao_do_card(descricao_base: str | None, resumo: str, titulo: str = TITULO_NOTA) -> str:
     """Descrição do card no CRM: a de sempre (origem do lead) + o resumo (a Helena corta em 4000)."""
-    partes = [p for p in (str(descricao_base or "").strip(), f"{TITULO_NOTA}\n\n{resumo}") if p]
+    partes = [p for p in (str(descricao_base or "").strip(), f"{titulo}\n\n{resumo}") if p]
     return "\n\n".join(partes)[:4000]
 
 

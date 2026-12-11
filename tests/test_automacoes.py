@@ -80,7 +80,7 @@ async def test_pipeline_poe_as_acoes_na_fila():
                                       "não sou aposentado e não tenho advogado"))
     await atendimento.aguardar_esperas()
     assert [(a["tipo"], a["dados"].get("id_etapa_helena")) for a in crm()[2:]] == [
-        ("mover_card", "s2"), ("etiquetar", None)]
+        ("mover_card", "s2"), ("etiquetar", None), ("resumir_qualificacao", None)]   # 11/12: resumo para o Closer
     assert list(repo.turnos.values())[-1]["contexto"]["automacoes"]["gatilhos"] == ["etapa:closer"]
 
 

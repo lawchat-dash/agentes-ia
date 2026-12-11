@@ -1483,6 +1483,57 @@ class Executor:
             await self._enfileirar(contexto, "descrever_card", f"{contrato['id']}:resumo:card", {"resumo": resumo})
         return {"resumo": "feito", "caracteres": len(resumo), "prompt": ajustes["origem"], "modelo": ajustes["modelo"], **tokens}
 
+    async def _resumir_qualificacao(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """11/12 (dono): o lead qualificado entrou no Closer. A IA resume a conversa até ali, focada na qualificação, para
+        quem da equipe vai assumir: nota no atendimento e na descrição do card, com "📝 Resumo da conversa" no topo.
+        Tokens no consumo do escritório (papel resumo_qualificacao). Uma nova tentativa se a IA falhar; depois desiste
+        calada (é ajuda, não trava nada)."""
+        from app.contrato import resumo as cresumo
+        from app.contrato import resumo_closer
+        from app.modelo import ErroModelo
+
+        if not contexto.get("lead"):
+            return {"resumo": "sem_lead"}
+        if self._modelo is None:
+            return {"resumo": "sem_modelo_configurado"}
+        if await cobranca.bloqueado(self._pool, contexto["id_escritorio"]):
+            return {"resumo": cobranca.MOTIVO}
+        lead = await self._lead_completo(str(contexto["lead"]["id"]), contexto["id_escritorio"])
+        if not resumo_closer.ligado(lead.get("config_agente")):
+            return {"resumo": "desligado"}
+        mensagens = await self._pool.fetch(
+            """select autor, coalesce(texto_extraido, texto) as texto from agentesia_mensagens
+               where id_lead = $1 and coalesce(texto_extraido, texto) is not null order by enviada_em desc limit 300""", lead["id"])
+        conversa = cresumo.conversa_para_resumo([dict(m) for m in reversed(mensagens)])
+        if not conversa:
+            return {"resumo": "sem_conversa"}
+
+        async def gravar(chamadas: list[Any]) -> None:   # custo no consumo do escritório, por agente
+            await cobranca.gravar_chamadas(self._pool, id_escritorio=contexto["id_escritorio"], chamadas=chamadas,
+                                           id_lead=str(lead["id"]), id_agente=str(lead["id_agente"]) if lead.get("id_agente") else None,
+                                           codigo_etapa=lead.get("etapa") or "closer")
+        try:
+            resultado = await self._modelo.gerar(
+                papel=resumo_closer.PAPEL_IA, sistema=resumo_closer.PROMPT, conteudo="Conversa:\n\n" + conversa,
+                esquema={"type": "object", "additionalProperties": False, "properties": {"resumo": {"type": "string"}}, "required": ["resumo"]},
+                modelo=resumo_closer.MODELO_PADRAO, esforco="low")
+        except ErroModelo as erro:
+            await gravar(getattr(erro, "chamadas", []) or [])
+            tentativas = await self._pool.fetchval("select tentativas from agentesia_acoes where id = $1", dados.get("_id_acao")) or 99
+            if tentativas < 2:
+                raise ErroHelenaApi("indisponivel", f"IA do resumo da conversa: {erro.motivo}") from erro
+            return {"resumo": "falhou", "motivo": str(erro.motivo)}
+        await gravar(resultado.chamadas)
+        resumo = cresumo.limpar_resumo(resultado.dados.get("resumo"))
+        if not resumo:
+            return {"resumo": "vazio"}
+        caso = await self._nome_do_caso(lead.get("produto"), lead.get("config_agente"))
+        await self._nota_unica(contexto, lead, f"{lead['id']}:{resumo_closer.CHAVE}:nota", resumo_closer.nota(resumo, caso))
+        if await self._pool.fetchval("select exists(select 1 from agentesia_crm_cards where id_lead = $1)", lead["id"]):
+            await self._enfileirar(contexto, "descrever_card", f"{lead['id']}:{resumo_closer.CHAVE}:card",
+                                   {"resumo": resumo, "titulo": resumo_closer.TITULO})
+        return {"resumo": "feito", "caracteres": len(resumo)}
+
     async def _descrever_card(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         """Resumo do contrato na descrição do card do lead no CRM (a descrição de sempre + o resumo)."""
         from app import automacoes
@@ -1495,7 +1546,8 @@ class Executor:
         origem = lead.get("origem")
         origem = json.loads(origem or "{}") if isinstance(origem, str) else (origem or {})
         base = automacoes.descricao_do_card(origem, lead.get("criado_em"))
-        await contexto["helena"].descrever_card(card["id_card_helena"], cresumo.descricao_do_card(base, dados["resumo"]))
+        await contexto["helena"].descrever_card(card["id_card_helena"], cresumo.descricao_do_card(
+            base, dados["resumo"], **({"titulo": dados["titulo"]} if dados.get("titulo") else {})))
         return {"card": card["id_card_helena"]}
 
     async def _resumir_conversa(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
@@ -1689,6 +1741,7 @@ DESCRICOES = {"mover_card": "mover o card do CRM", "etiquetar": "trocar as etiqu
               "enviar_mensagem": "enviar a mensagem ao lead", "gerar_contrato": "gerar o contrato na ZapSign",
               "verificar_assinatura": "conferir a assinatura na ZapSign", "lembrar_assinatura": "lembrar o lead de assinar",
               "reenviar_link": "reenviar o link do contrato", "resumir_contrato": "fazer o resumo do contrato assinado",
+              "resumir_qualificacao": "fazer o resumo da conversa para o Closer",
               "aviso_consumo": "avisar do consumo da IA", "alertar_lawchat": "avisar a equipe LawChat", "classificar_origem": "descobrir o benefício do anúncio", "buscar_origem": "ler o anúncio de origem do lead",
               "resumir_conversa": "refazer a ficha de memória da conversa",
               "conferir_entrega": "conferir a entrega das mensagens da IA",
