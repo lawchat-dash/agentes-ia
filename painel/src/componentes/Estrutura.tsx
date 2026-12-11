@@ -111,6 +111,8 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
   const nomeEscritorio = (escritorios.dados ?? []).find((e) => e.id === escritorio)?.nome ?? eu?.nome_escritorio ?? "este escritório";
   // Equipe LawChat "como cliente": vê exatamente o que o cliente vê (sem seletor nem grupo LawChat).
   const impersonando = lawchat && Boolean(escritorio) && visao !== "lawchat";
+  // Equipe LawChat na conta de um cliente, mesmo na visão Admin (pedido do dono, 10/12): a pílula mostra de quem é a conta.
+  const naContaDoCliente = lawchat && Boolean(escritorio) && escritorio !== escritorioLawchat;
   // Recolhido em ícones só no computador; a gaveta do celular sempre abre inteira.
   // Telas da LawChat abertas aqui dentro (CRM, ajustes da conta): o menu recolhe para ícones e dá a largura para elas,
   // que têm o próprio menu de ajustes; as abas do grupo ficam na faixa de cima da tela.
@@ -347,9 +349,9 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
             </nav>
             <div className="lc-sp" />
             {/* Equipe LawChat dentro da conta de um cliente (impersonate): pílula amarela forte, sempre à vista. */}
-            {impersonando && (
-              <button type="button" className="lc-impersonando" title="Você está usando a conta deste cliente. Clique para voltar à LawChat."
-                onClick={() => { trocarVisao("lawchat"); navegarConta("/admin/escritorios", { replace: true }); }}>
+            {(impersonando || naContaDoCliente) && (
+              <button type="button" className="lc-impersonando" title={`Você está na conta de ${nomeEscritorio}. Clique para voltar à LawChat.`}
+                onClick={() => { if (escritorioLawchat) trocarEscritorio(escritorioLawchat); trocarVisao("lawchat"); navegarConta("/admin/escritorios", { replace: true }); }}>
                 <span className="lc-imp-ponto" aria-hidden />
                 <span className="lc-imp-txt">Na conta de <b>{nomeEscritorio}</b></span>
                 <span className="lc-imp-sair">Sair</span>
