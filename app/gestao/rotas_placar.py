@@ -257,11 +257,15 @@ def sistema_sql(alias: str, sistema: str | None) -> str:
 
 
 # Quem atendeu (11/12, pedido do dono): "ia_equipe" = a equipe falou na conversa depois que a IA começou (a boas-vindas
-# automática do WhatsApp não conta); "so_ia" = só a IA conduziu.
+# automática do WhatsApp não conta) e o contrato não saiu da IA; "so_ia" = só a IA conduziu ou a IA gerou o contrato.
 _EQUIPE_ENTROU = ("exists (select 1 from agentesia_mensagens mh_q where mh_q.id_lead = {a}.id and mh_q.autor = 'humano' "
                   "and coalesce(mh_q.texto, '') !~ '^\\s*Olá! 😊 É um prazer' and mh_q.enviada_em > "
                   "(select min(mi_q.enviada_em) from agentesia_mensagens mi_q where mi_q.id_lead = {a}.id and mi_q.autor = 'ia'))")
-ATENDIMENTOS = {"ia_equipe": _EQUIPE_ENTROU, "so_ia": "not " + _EQUIPE_ENTROU}
+# 11/12 (dono): contrato que a IA gerou no sistema (agentesia_contratos) conta como da IA, mesmo que a equipe tenha
+# falado na conversa: se o lead assinou o contrato da IA, o fechamento é dela.
+_CONTRATO_DA_IA = "exists (select 1 from agentesia_contratos kq where kq.id_lead = {a}.id)"
+ATENDIMENTOS = {"ia_equipe": f"({_EQUIPE_ENTROU} and not {_CONTRATO_DA_IA})",
+                "so_ia": f"(not {_EQUIPE_ENTROU} or {_CONTRATO_DA_IA})"}
 
 
 def _filtro_produto(produto: str | None, origem: str | None = None, sistema: str | None = None,

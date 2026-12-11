@@ -434,14 +434,32 @@ async def plano_da_conta(conexao: Any, id_escritorio: str) -> dict[str, Any] | N
     return dict(linha) if linha else None
 
 
-async def motivo_bloqueio_produto(conexao: Any, id_escritorio: str, plano_minimo: str | None) -> str | None:
+# Recursos do plano Ouro para cima (dono, 11/12): o resumo do contrato e os agentes com áudio. Prata vê, mas indisponível.
+PLANO_OURO = "master"
+SEM_AUDIO_NO_PLANO = "Os agentes com áudio estão disponíveis a partir do plano Ouro. Faça a migração de plano para ativar."
+
+
+async def libera_no_plano(conexao: Any, id_escritorio: str, codigo_minimo: str = PLANO_OURO) -> bool:
+    """A conta tem plano igual ou acima de `codigo_minimo`? Sem plano (legado) ou banco sem planos: liberado."""
+    plano = await plano_da_conta(conexao, id_escritorio)
+    if plano is None:
+        return True
+    minimo = await conexao.fetchval("select ordem from agentesia_planos where codigo = $1", codigo_minimo)
+    return minimo is None or plano["ordem"] >= minimo
+
+
+async def motivo_bloqueio_produto(conexao: Any, id_escritorio: str, plano_minimo: str | None,
+                                  modo_midia: str | None = None) -> str | None:
     """Mesma regra do Weaver: sem plano = liberado; plano que não cria agentes bloqueia; plano mínimo do produto
-    (código) precisa ter ordem <= a do plano da conta. Plano mínimo vazio ou desconhecido não trava."""
+    (código) precisa ter ordem <= a do plano da conta. Plano mínimo vazio ou desconhecido não trava. Produto com
+    áudio pede o plano Ouro para cima."""
     plano = await plano_da_conta(conexao, id_escritorio)
     if plano is None:
         return None
     if not plano["cria_agentes"]:
         return SEM_CRIAR_AGENTES
+    if modo_midia == "audio" and not await libera_no_plano(conexao, id_escritorio, PLANO_OURO):
+        return SEM_AUDIO_NO_PLANO
     if not plano_minimo:
         return None
     minimo = await conexao.fetchrow("select nome, ordem from agentesia_planos where codigo = $1", plano_minimo)

@@ -1201,7 +1201,8 @@ class Executor:
                 await self._enfileirar(contexto, "guardar_pdf_assinado", f"{contrato['id']}:pdf:1", {"id_contrato": str(contrato["id"])})
             caso = await self._nome_do_caso(lead.get("produto"), lead.get("config_agente"))
             ajustes = cresumo.configuracao(lead.get("config_agente"), config, caso)
-            resumir = ajustes["ativo"] and self._modelo is not None
+            # Resumo do contrato é do plano Ouro para cima (dono, 11/12): abaixo, a nota e o aviso saem sem ele.
+            resumir = ajustes["ativo"] and self._modelo is not None                 and await cobranca.libera_no_plano(self._pool, contexto["id_escritorio"], cobranca.PLANO_OURO)
             # Resumo no aviso "contrato assinado": o aviso espera o resumo (que dispara no fim, com ou sem resumo).
             # Card, etiquetas e o resto das automações não esperam.
             aviso_depois = resumir and ajustes["no_aviso"]
@@ -1439,6 +1440,8 @@ class Executor:
         ajustes = cresumo.configuracao(lead.get("config_agente"), config, caso)
         if not ajustes["ativo"]:
             return {"resumo": "desligado"}
+        if not await cobranca.libera_no_plano(self._pool, contexto["id_escritorio"], cobranca.PLANO_OURO):
+            return {"resumo": "plano_sem_resumo"}
         mensagens = await self._pool.fetch(
             """select autor, coalesce(texto_extraido, texto) as texto from agentesia_mensagens
                where id_lead = $1 and coalesce(texto_extraido, texto) is not null order by enviada_em desc limit 300""", lead["id"])

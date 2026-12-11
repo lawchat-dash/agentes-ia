@@ -157,7 +157,8 @@ async def ver_resumo(id_agente: str, pedido: Request, ctx: Contexto = Depends(GE
            from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead join agentesia_contatos c on c.id = l.id_contato
            where k.id_escritorio = $1::uuid and l.id_agente = $2::uuid and k.situacao = 'assinado'
            order by k.assinado_em desc nulls last limit 5""", ctx.escritorio(), agente["id"])
-    return {**visao, "consumo": await _consumo(pool, ctx.escritorio(), str(agente["id"])),
+    return {**visao, "liberado_no_plano": await cobranca.libera_no_plano(pool, ctx.escritorio(), cobranca.PLANO_OURO),
+            "consumo": await _consumo(pool, ctx.escritorio(), str(agente["id"])),
             "ultimos": [{"id": str(u["id"]), "versao": u["versao"], "nome": u["nome"],
                          "assinado_em": u["assinado_em"].isoformat() if u["assinado_em"] else None,
                          "resumo": u["resumo"]} for u in ultimos]}
@@ -168,6 +169,8 @@ async def salvar_resumo(id_agente: str, dados: ResumoDoAgente, pedido: Request, 
     repo = _repo(pedido)
     if dados.modelo and dados.modelo not in MODELOS_PERMITIDOS:
         raise HTTPException(400, "Modelo de IA não permitido para o resumo.")
+    if not await cobranca.libera_no_plano(repo.pool, ctx.escritorio(), cobranca.PLANO_OURO):
+        raise HTTPException(403, "O resumo do contrato está disponível a partir do plano Ouro.")
     agente = await _agente(repo.pool, id_agente, ctx.escritorio())
     caso = cresumo.nome_do_caso(agente.get("produto"), agente["config"], agente.get("nome_biblioteca"))
     prompt = (dados.prompt or "").strip()

@@ -161,7 +161,11 @@ async def _post(http: httpx.AsyncClient, cfg: dict[str, str], caminho: str, corp
 # 403 em HTML = firewall barrando o servidor; sem resposta = rede. O resultado fica em ESTADO (a tela de entrar e o
 # /saude leem), escolhe o endereço que funciona e, quando muda, vai para Superadmin › Logs.
 INTERVALO_CONFERIR_S = 15 * 60
-ESTADO: dict[str, Any] = {"ok": None, "endereco": None, "detalhe": {}, "conferido_em": None}
+# 11/12 (dono: "o aviso de instável aparece à toa"): uma falha solta não acende o aviso; só FALHAS_PARA_AVISAR seguidas.
+# Depois de uma falha, confere de novo em INTERVALO_REFAZER_S (não espera 15 min com a tela avisando).
+FALHAS_PARA_AVISAR = 2
+INTERVALO_REFAZER_S = 2 * 60
+ESTADO: dict[str, Any] = {"ok": None, "endereco": None, "detalhe": {}, "conferido_em": None, "falhas_seguidas": 0}
 
 
 async def conferir_plataforma(http: httpx.AsyncClient | None = None) -> dict[str, Any]:
@@ -191,7 +195,9 @@ async def conferir_plataforma(http: httpx.AsyncClient | None = None) -> dict[str
             await http.aclose()
     if bom:
         _URL_BOA[cfg["url"].rstrip("/")] = bom
-    ESTADO.update(ok=bom is not None, endereco=bom, detalhe=detalhe, conferido_em=time.time())
+    falhas = 0 if bom else int(ESTADO.get("falhas_seguidas") or 0) + 1
+    ESTADO.update(ok=bom is not None or falhas < FALHAS_PARA_AVISAR, endereco=bom, detalhe=detalhe,
+                  conferido_em=time.time(), falhas_seguidas=falhas)
     return dict(ESTADO)
 
 
@@ -216,7 +222,7 @@ async def vigiar_plataforma(pool: Any = None) -> None:
                     resultado=estado["detalhe"], status="ok" if estado["ok"] else "erro",
                     erro=None if estado["ok"] else "; ".join(f"{u}: {d}" for u, d in estado["detalhe"].items()))
             antes = estado["ok"]
-        await asyncio.sleep(INTERVALO_CONFERIR_S)
+        await asyncio.sleep(INTERVALO_REFAZER_S if estado.get("falhas_seguidas") else INTERVALO_CONFERIR_S)
 
 
 def _cliente() -> httpx.AsyncClient:

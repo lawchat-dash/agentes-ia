@@ -116,7 +116,7 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
     for r in equipe:
         nome = NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"] or "SDR (triagem)")
         por_etapa[nome] = por_etapa.get(nome, 0) + 1
-    ajuda = [r for r in linhas if r["contrato_com_ajuda"]]
+    ajuda = [r for r in linhas if r["contrato_com_ajuda"] and not r["assinado"]]
     # Contrato IA + equipe: a IA conversou antes, a equipe entrou, e o contrato saiu (marcado "assinou" na conferência
     # ou assinado no sistema). "Não assinou" na conferência tira o lead da conta.
     # 10/12 (dono): card na etapa de contrato (contrato, assinatura, assinado) conta como fechado direto, sem
@@ -124,8 +124,10 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
     def no_contrato(r: dict[str, Any]) -> bool:
         return (r.get("fase_card") or "") in ETAPAS_DE_CONTRATO or r["assinado"]
 
-    fechou = [r for r in equipe if r.get("conferido") is True
-              or (r.get("conferido") is None and r["fase_na_entrada"] != "assinado" and no_contrato(r))]
+    # 11/12 (dono): contrato gerado pela IA e assinado é da IA ("só IA"); aqui ficam só os fechados pela equipe (card na
+    # etapa de contrato ou conferido "assinou") sem contrato da IA, para o mesmo lead não contar nos dois.
+    fechou = [r for r in equipe if not r["assinado"] and (r.get("conferido") is True
+              or (r.get("conferido") is None and r["fase_na_entrada"] != "assinado" and no_contrato(r)))]
     conversao: dict[str, list[int]] = {}
     for r in equipe:
         nome = NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"] or "SDR (triagem)")
@@ -169,7 +171,8 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
         "a_conferir": sum(1 for r in ajuda if r.get("conferido") is None and not no_contrato(r)),
         "conversao_por_etapa": sorted(({"etapa": k, "leads": v[0], "contratos": v[1], "pct": pct(v[1], v[0])}
                                        for k, v in conversao.items()), key=lambda x: -x["leads"]),
-        "contratos_so_ia": sum(1 for r in linhas if r["assinado"] and (not r["equipe_em"] or r["fase_na_entrada"] == "assinado")),
+        # 11/12 (dono): contrato gerado pela IA no sistema e assinado conta como da IA, mesmo com a equipe na conversa.
+        "contratos_so_ia": sum(1 for r in linhas if r["assinado"]),
         "leads_para_conferir": lista,
     }
 

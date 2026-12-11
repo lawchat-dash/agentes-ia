@@ -414,7 +414,7 @@ export function TelaAdminPlacar() {
         <FiltroPilula rotulo="Filtrar pelo sistema de onde o lead veio" valor={sistema === "todos" ? "" : sistema}
           aoMudar={(v) => setSistema(v || "todos")} todos="Todos os sistemas" opcoes={SISTEMAS.filter(([v]) => v !== "todos")} />
         {/* 11/12: quem atendeu — só a IA ou a IA com a equipe entrando na conversa */}
-        <FiltroPilula rotulo="Filtrar por quem atendeu" valor={atendimento} aoMudar={setAtendimento} todos="IA e IA + equipe"
+        <FiltroPilula rotulo="Filtrar por quem atendeu" valor={atendimento} aoMudar={setAtendimento} todos="Todos"
           opcoes={[["ia_equipe", "IA + equipe"], ["so_ia", "Só IA"]]} />
         <div className="pl-seg" role="tablist">
           {PERIODOS.map(([v, r]) => <button key={v} role="tab" aria-selected={periodo === v} className={periodo === v ? "on" : ""} onClick={() => setPeriodo(v)}>{r}</button>)}
