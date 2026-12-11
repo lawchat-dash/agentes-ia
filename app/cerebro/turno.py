@@ -1022,6 +1022,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_NAO_ENTENDEU)
     if entrada.novas_antes_da_pergunta:
         linhas.append("\n" + LINHA_ANTES_DA_PERGUNTA)
+    if linha_midia := _linha_da_midia_do_roteiro(entrada, produto, etapa, permitidas, ja_enviadas,
+                                                  bool(do_lead.get("outro_produto")), saida.fatos_depois):
+        linhas.append("\n(sistema) " + linha_midia)
     if _enxurrada(entrada):
         linhas.append("\n" + LINHA_ENXURRADA)
     if entrada.etapa in ("sdr", "closer", "periododegraca") and _assinou_com_outro_advogado(entrada) \
@@ -9121,6 +9124,43 @@ def _urls_do_roteiro(entrada: Entrada, permitidas: set[str], nome: re.Pattern[st
         if url and nome.search(str(chave)) and catalogo.normalizar_url(str(url)) in permitidas:
             urls.append(catalogo.normalizar_url(str(url)))
     return urls
+
+
+def _linha_da_midia_do_roteiro(entrada: Entrada, produto: Any, etapa: str, permitidas: set[str],
+                               ja_enviadas: set[str], outro_produto: bool,
+                               fatos: dict[str, Any] | None = None) -> str | None:
+    """11/12 (7 dias de produção: trava_midia_do_roteiro_faltando 23 vezes em 20 leads, quase tudo no SDR do BPC do
+    Elson): a IA só ficava sabendo do áudio do laudo e do grupo familiar depois de errar (a trava refazia). "A IA manda,
+    o motor auxilia": o aviso vai antes, no conteúdo, com o link exato. A trava continua como rede."""
+    from app.cerebro import catalogo
+
+    if outro_produto or etapa != "sdr" or not catalogo.e_bpc(_familia(produto)):
+        return None
+
+    def links(nome: str) -> list[str]:
+        saida = []
+        for chave, valor in (entrada.midias_roteiro or {}).items():
+            url = str((valor.get("url") if isinstance(valor, dict) else valor) or "")
+            norm = catalogo.normalizar_url(url)
+            if url and re.search(nome, str(chave)) and norm in permitidas:
+                if norm in ja_enviadas:
+                    return []
+                saida.append(url)
+        return saida
+
+    pergunta = normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico)))
+    novas = normalizar_texto(" ".join(entrada.novas))
+    partes = []
+    if _FALA_DO_LAUDO.search(pergunta) and novas and (laudo := links(r"\blaudo\b")):
+        opcoes = " ou ".join(laudo)
+        partes.append("o lead respondeu sobre o laudo: mande agora o áudio do laudo do roteiro que combina com o que ele "
+                      f"disse ({opcoes}), o link exato sozinho no balão, e siga com a próxima pergunta.")
+    fatos = fatos or {}
+    na_vez_do_grupo = all(fatos.get(c) not in (None, "") for c in ("beneficiario_idade", "recebe_beneficio"))
+    if na_vez_do_grupo and (grupo := links(r"\bgrupo familiar\b")):
+        partes.append("quando for perguntar quem mora na casa, mande antes o áudio do grupo familiar "
+                      f"({grupo[0]}), o link exato sozinho no balão, e depois a pergunta.")
+    return ("Mídia do roteiro: " + " Também: ".join(partes)) if partes else None
 
 
 def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[dict[str, Any]], permitidas: set[str],

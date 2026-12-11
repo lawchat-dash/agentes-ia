@@ -41,7 +41,10 @@ NÃO é erro (repete = false):
 - pedir um detalhe que ele ainda não deu e não disse que não sabe (deu o ano; a pergunta pede o mês);
 - o resumo final dos dados do contrato para ele conferir, ou pedir um dado do contrato que ele não mandou;
 - perguntar se ficou alguma dúvida depois de uma explicação nova;
-- a resposta não tem pergunta.
+- a resposta não tem pergunta;
+- perguntar o que o lead só deu a entender, sem dizer ("tenho direito ao BPC?" não diz para quem é o benefício; um
+  documento na foto não diz a data do acidente nem o nome de quem escreve; "não trabalho" não diz quem mais da família
+  tem doença ou deficiência).
 Na dúvida, repete = false.
 
 PROVA OBRIGATÓRIA: só marque repete = true se puder copiar, de uma mensagem do LEAD (nunca da atendente nem da equipe),

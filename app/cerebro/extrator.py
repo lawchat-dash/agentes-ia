@@ -270,6 +270,10 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
         chave, trecho = item.get("chave", ""), str(item.get("trecho", ""))
         valor = produto.validar_valor(chave, item.get("valor"))
         trecho_normalizado = normalizar(trecho)
+        if valor is None and not str(item.get("valor") or "").strip():
+            # 11/12 (produção, 7 dias): 154 "valor_nao_aceito", quase todos nome vazio. Vazio é "não achei", não é fato
+            # sem prova: sai calado, sem evento.
+            continue
         if valor is None:
             extracao.rejeitados.append({**item, "motivo": "valor_nao_aceito"})
         elif fatos_conhecidos.get(chave) == valor:

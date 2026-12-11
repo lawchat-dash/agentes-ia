@@ -830,8 +830,11 @@ class ProdutoCatalogo:
                 linhas.append(assinante)
         linhas.append("- nome: como a pessoa que ESCREVE quer ser chamada (nome é sempre de quem escreve, nunca o de "
                       "quem ela representa). Dois nomes numa resposta só (\"Heitor e Aquiles\"): só preencha se der para "
-                      "saber qual é o de quem escreve; senão deixe vazio. O nome com que o lead cumprimenta a atendente "
-                      "(\"Oi, Laura\") é o da atendente, nunca o do lead")
+                      "saber qual é o de quem escreve; senão não inclua o fato. O nome com que o lead cumprimenta a atendente "
+                      "(\"Oi, Laura\") é o da atendente, nunca o do lead. Só inclua nome quando o trecho trouxer um nome "
+                      "de pessoa de verdade (\"meu nome é Ana\", \"aqui é o José\", a assinatura): saudação (\"Olá\"), "
+                      "profissão, \"sou de baixa renda\", \"Doutor\", \"lead\" ou frase sem nome não são nome; nunca "
+                      "mande nome vazio")
         if self.fatos_do_periodo:
             linhas.append("Datas do trabalho e do acidente (só o que foi dito; \"em 2021\" preenche só o ano):")
             linhas.append("- acidente_mes / acidente_ano: mês (1 a 12) e ano do acidente. \"Até hoje dói/incha\", \"hoje anda "
