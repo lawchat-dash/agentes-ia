@@ -192,6 +192,11 @@ def pecas_da_linha(id_linha: int, tabela: str, mensagem: dict[str, Any]) -> list
     if tipo == "human":
         return [Peca(base, "lead", "texto", texto)]
     texto = FUNCOES.sub("", texto).strip()
+    if texto.startswith("{") and '"mensagem"' in texto:      # saída estruturada do n8n: {"nome_usuario": ..., "mensagem": ...}
+        try:
+            texto = str(json.loads(texto).get("mensagem") or "").strip() or texto
+        except ValueError:
+            pass
     humano = ASSINATURA_HUMANA.match(texto)
     if humano:                                      # o n8n gravou como 'ai' o que a equipe mandou pelo outro número
         return [Peca(base, "humano", "texto", texto)]
