@@ -1,6 +1,7 @@
 // Superadmin > Placar da IA: como a IA está indo, semana a semana, para acompanhar cada pequena vitória.
 // Leads, contratos, funil, conversas sem defeito, o que o motor segurou, custo por lead, por escritório e o antes (n8n)
 // contra o depois (IA em código). Backend: app/gestao/rotas_placar.py (só a equipe LawChat).
+import { CartaoEquipeIA } from "@/components/dashboard/CartaoEquipeIA";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -362,10 +363,11 @@ export function TelaAdminPlacar() {
   const [periodo, setPeriodo] = useState("7d");
   const [escritorio, setEscritorio] = useState("");
   const [produto, setProduto] = useState("");
+  const [origem, setOrigem] = useState("");
   const [aberto, setAberto] = useState<string | null>(null);
   const [verTodos, setVerTodos] = useState(false);
   const [abaDir, setAbaDir] = useState<"defeitos" | "antes">("defeitos");
-  const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}`;
+  const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}${origem ? `&origem=${origem}` : ""}`;
   const { dados, erro, carregando, recarregar } = useCarregar<Placar>(caminho, [], { guardar: true });
   // a lista de escritórios do filtro: todos (o servidor manda), guardada para não sumir ao filtrar
   const [opcoes, setOpcoes] = useState<OpcaoEscritorio[]>([]);
@@ -400,6 +402,12 @@ export function TelaAdminPlacar() {
         <select className={`pl-prod-sel${produto ? " on" : ""}`} value={produto} onChange={(e) => setProduto(e.target.value)} aria-label="Filtrar por produto">
           <option value="">Todos os produtos</option>
           {[...new Set([...produtosTodos.map((p) => p.nome), ...(produto ? [produto] : [])])].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        {/* 10/12: só os leads que vieram de anúncio (campanha/UTM gravada) ou só os sem anúncio */}
+        <select className={`pl-prod-sel${origem ? " on" : ""}`} value={origem} onChange={(e) => setOrigem(e.target.value)} aria-label="Filtrar pela origem do lead">
+          <option value="">Todas as origens</option>
+          <option value="anuncio">Leads de anúncio (UTM)</option>
+          <option value="sem_anuncio">Leads sem anúncio</option>
         </select>
         <div className="pl-seg" role="tablist">
           {PERIODOS.map(([v, r]) => <button key={v} role="tab" aria-selected={periodo === v} className={periodo === v ? "on" : ""} onClick={() => setPeriodo(v)}>{r}</button>)}
@@ -440,6 +448,8 @@ export function TelaAdminPlacar() {
           </div>
 
           <Produtos produtos={produto ? (dados.produtos ?? []) : produtosTodos} ativo={produto} aoEscolher={setProduto} />
+          {/* 10/12: equipe × IA (onde a equipe entra, contratos da equipe com ajuda da IA, cards movidos) */}
+          <CartaoEquipeIA admin escritorio={escritorio || null} />
 
           <TopEscritorios escritorios={comNota(dados.escritorios)} periodo={dados.periodo.rotulo} />
 

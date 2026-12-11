@@ -253,3 +253,12 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
   .lc-interacao__lista li { grid-template-columns: 1fr 56px 40px; }
   .lc-interacao__barra, .lc-interacao__dif { display: none; }
 }
+.lc-interacao__conferir { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.lc-interacao__conferir small { opacity: .65; }
+.lc-equipe-chat { max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: rgb(0 0 0 / .03); }
+.lc-equipe-chat__msg { max-width: 82%; padding: 7px 10px; border-radius: 10px; background: #fff; font-size: 13px; line-height: 1.4; white-space: pre-wrap; box-shadow: 0 1px 2px rgb(0 0 0 / .06); }
+.lc-equipe-chat__msg small { display: block; font-size: 11px; opacity: .6; margin-bottom: 2px; }
+.lc-equipe-chat__msg.is-ia { align-self: flex-end; background: #e8f8ec; }
+.lc-equipe-chat__msg.is-humano { align-self: flex-end; background: #e7f0ff; }
+.lc-equipe-chat__acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.lc-equipe-chat__acoes > span { flex: 1 1 100%; opacity: .75; }

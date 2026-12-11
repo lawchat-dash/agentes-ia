@@ -1,0 +1,195 @@
+"""Equipe × IA (pedido do dono, 10/12): o que a equipe faz com os leads que a IA começou a atender.
+
+Só métrica (nada disso entra no prompt nem muda a IA). Para cada lead que a IA atendeu no período:
+- a equipe entrou na conversa? (1ª fala da equipe depois da 1ª da IA; a boas-vindas automática do WhatsApp não conta)
+- em que etapa da IA o lead estava quando a equipe entrou;
+- a equipe moveu o card no CRM (agentesia_lead_etapas.origem = 'equipe_crm', vindo do PANEL_CARD_STEP_CHANGE);
+- sinais de contrato feito pela equipe: link de contrato/ZapSign mandado pela equipe, pedido de documentos (RG, CPF,
+  comprovante), card em contrato/assinatura/assinado ou contrato assinado no sistema.
+"Contrato com ajuda da IA" = a IA conversou antes e depois a equipe entrou e houve sinal de contrato. Muita fala da
+equipe é áudio (sem texto): a lista dos leads com sinal serve para conferir à mão.
+
+GET /api/relatorios/equipe-ia?dias=30          o escritório da sessão (Relatórios do cliente)
+GET /api/admin/equipe-ia?dias=30&escritorio=   todos ou um escritório (Placar da IA)
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+
+from app.gestao.leads_de_teste import lead_de_teste
+from app.gestao.rotas import ADMIN, GESTAO, Contexto, _repo
+from app.gestao.rotas_relatorios import _fase
+
+api = APIRouter(prefix="/api")
+
+_BOAS_VINDAS = r"^\s*Olá! 😊 É um prazer"
+_LINK_CONTRATO = r"zapsign|app\.zap|assinatura eletr|link (do|para) (o )?contrato|assinar o contrato|contrato (para|pra) (voc|assin)"
+_PEDE_DOCS = (r"(foto|envi|mand|precis)\w* .{0,60}(\mrg\M|\mcpf\M|\mcnh\M|comprovante de resid|documento pessoal|"
+              r"documentos pessoais|identidade)")
+NOMES_ETAPA = {"sdr": "SDR (triagem)", "periodo_graca": "Período de graça", "closer": "Closer (proposta)",
+               "contratos": "Contrato", "assinatura": "Assinatura", "assinado": "Assinado",
+               "desqualificado": "Desqualificado", "analise": "Análise", None: "Sem etapa"}
+
+
+def _sql(onde: str) -> str:
+    return f"""
+with base as materialized (
+  select l.id, l.id_escritorio, l.criado_em, ct.nome, coalesce(et.codigo, 'sdr') as etapa_atual,
+         (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'ia') as prim_ia
+    from agentesia_leads l
+    join agentesia_contatos ct on ct.id = l.id_contato
+    left join agentesia_agente_etapas et on et.id = l.id_etapa
+   where {onde} and not {lead_de_teste('l')}
+), b as (
+  select base.*,
+         (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = base.id and m.autor = 'humano'
+            and m.enviada_em > base.prim_ia and coalesce(m.texto, '') !~ '{_BOAS_VINDAS}') as equipe_em
+    from base
+), c as (
+  select b.*,
+         {_fase("coalesce((select h.etapa_para from agentesia_lead_etapas h where h.id_lead = b.id and h.criado_em <= b.equipe_em order by h.criado_em desc limit 1), 'sdr')")} as fase_na_entrada,
+         exists (select 1 from agentesia_lead_etapas h where h.id_lead = b.id and h.origem = 'equipe_crm') as card_equipe,
+         exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor = 'humano' and m.enviada_em >= b.equipe_em
+                   and m.texto ~* '{_LINK_CONTRATO}') as link_contrato,
+         exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor = 'humano' and m.enviada_em >= b.equipe_em
+                   and m.texto ~* '{_PEDE_DOCS}') as pediu_docs,
+         exists (select 1 from agentesia_contratos k where k.id_lead = b.id and k.situacao = 'assinado') as assinado,
+         (select x.fase from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado
+           order by x.atualizado_em_helena desc nulls last limit 1) as fase_card,
+         -- conferência manual no Placar ("assinou" / "não assinou"): a última marcação vale
+         (select (ev.detalhe->>'assinou')::boolean from agentesia_eventos ev where ev.id_lead = b.id
+             and ev.tipo = 'contrato_conferido' order by ev.criado_em desc limit 1) as conferido
+    from b where b.prim_ia is not null
+)
+select c.*, (equipe_em is not null and coalesce(fase_na_entrada, '') <> 'assinado' and (link_contrato or pediu_docs or assinado
+             or coalesce(fase_card, '') in ('contratos', 'assinatura', 'assinado'))) as contrato_com_ajuda
+  from c"""
+
+
+def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
+    total = len(linhas)
+    equipe = [r for r in linhas if r["equipe_em"]]
+    por_etapa: dict[str, int] = {}
+    for r in equipe:
+        nome = NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"] or "SDR (triagem)")
+        por_etapa[nome] = por_etapa.get(nome, 0) + 1
+    ajuda = [r for r in linhas if r["contrato_com_ajuda"]]
+    # Contrato IA + equipe: a IA conversou antes, a equipe entrou, e o contrato saiu (marcado "assinou" na conferência
+    # ou assinado no sistema). "Não assinou" na conferência tira o lead da conta.
+    fechou = [r for r in equipe if r.get("conferido") is True
+              or (r.get("conferido") is None and r["assinado"] and r["fase_na_entrada"] != "assinado")]
+    conversao: dict[str, list[int]] = {}
+    for r in equipe:
+        nome = NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"] or "SDR (triagem)")
+        par = conversao.setdefault(nome, [0, 0])
+        par[0] += 1
+        par[1] += r in fechou
+
+    def pct(a: int, b: int) -> float | None:
+        return round(100.0 * a / b, 1) if b else None
+
+    lista = []
+    # Os que faltam conferir primeiro, depois os mais recentes.
+    for r in sorted(ajuda, key=lambda x: (x.get("conferido") is not None, -x["equipe_em"].timestamp()))[:80]:
+        sinais = [s for s, ok in (("link de contrato enviado pela equipe", r["link_contrato"]),
+                                  ("equipe pediu documentos", r["pediu_docs"]),
+                                  ("contrato assinado no sistema", r["assinado"]),
+                                  (f"card em {r['fase_card']}", (r["fase_card"] or "") in ("contratos", "assinatura", "assinado")),
+                                  ("card movido pela equipe", r["card_equipe"])) if ok]
+        lista.append({"id": str(r["id"]), "nome": r["nome"], "criado_em": r["criado_em"].isoformat(),
+                      "equipe_em": r["equipe_em"].isoformat(),
+                      "etapa_na_entrada": NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"]), "sinais": sinais,
+                      "conferido": r.get("conferido")})
+    return {
+        "dias": dias, "leads_ia": total,
+        "equipe_entrou": len(equipe), "equipe_entrou_pct": pct(len(equipe), total),
+        "equipe_por_etapa": sorted(({"etapa": k, "leads": v} for k, v in por_etapa.items()), key=lambda x: -x["leads"]),
+        "card_movido_pela_equipe": sum(1 for r in linhas if r["card_equipe"]),
+        "link_contrato_equipe": sum(1 for r in equipe if r["link_contrato"]),
+        "pediu_documentos": sum(1 for r in equipe if r["pediu_docs"]),
+        "contratos_com_ajuda_da_ia": len(ajuda),
+        "contratos_com_ajuda_pct": pct(len(ajuda), len(equipe)),
+        # A IA fechou sozinha: assinado sem a equipe, ou a equipe só entrou depois de assinado.
+        "contratos_ia_mais_equipe": len(fechou),
+        "a_conferir": sum(1 for r in ajuda if r.get("conferido") is None),
+        "conversao_por_etapa": sorted(({"etapa": k, "leads": v[0], "contratos": v[1], "pct": pct(v[1], v[0])}
+                                       for k, v in conversao.items()), key=lambda x: -x["leads"]),
+        "contratos_so_ia": sum(1 for r in linhas if r["assinado"] and (not r["equipe_em"] or r["fase_na_entrada"] == "assinado")),
+        "leads_para_conferir": lista,
+    }
+
+
+async def _calcular(pool: Any, dias: int, escritorio: str | None) -> dict[str, Any]:
+    dias = max(1, min(int(dias or 30), 180))
+    desde = datetime.now(timezone.utc) - timedelta(days=dias)
+    args: list[Any] = [desde]
+    onde = "l.criado_em >= $1"
+    if escritorio:
+        args.append(escritorio)
+        onde += " and l.id_escritorio = $2::uuid"
+    linhas = [dict(r) for r in await pool.fetch(_sql(onde), *args)]
+    return montar(linhas, dias)
+
+
+@api.get("/relatorios/equipe-ia")
+async def equipe_ia(pedido: Request, dias: int = 30, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    return await _calcular(_repo(pedido).pool, dias, ctx.escritorio())
+
+
+async def _lead_do_contexto(pool: Any, ctx: Contexto, id_lead: str) -> dict[str, Any]:
+    import re
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", id_lead or ""):
+        raise HTTPException(404, "Lead não encontrado.")
+    lead = await pool.fetchrow("select id, id_escritorio from agentesia_leads where id = $1::uuid", id_lead)
+    if not lead or (not ctx.admin and str(lead["id_escritorio"]) != ctx.escritorio()):
+        raise HTTPException(404, "Lead não encontrado.")
+    return dict(lead)
+
+
+@api.get("/equipe-ia/conversa/{id_lead}")
+async def conversa(id_lead: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """A conversa do lead (as 150 últimas mensagens), para conferir no Placar se o contrato da equipe foi assinado."""
+    pool = _repo(pedido).pool
+    await _lead_do_contexto(pool, ctx, id_lead)
+    linhas = await pool.fetch(
+        """select autor, tipo, coalesce(nullif(texto_extraido, ''), texto) as texto, url_midia, enviada_em
+             from (select * from agentesia_mensagens where id_lead = $1::uuid order by enviada_em desc limit 150) m
+            order by enviada_em""", id_lead)
+    return {"mensagens": [{**dict(r), "enviada_em": r["enviada_em"].isoformat() if r["enviada_em"] else None} for r in linhas]}
+
+
+class Conferencia(BaseModel):
+    id_lead: str
+    assinou: bool | None = None          # None = desfaz a marcação
+
+
+@api.post("/equipe-ia/conferir")
+async def conferir(dados: Conferencia, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Marca o lead como contrato assinado (ou não) depois de olhar a conversa. Fica em agentesia_eventos (resolvido:
+    não aparece em Erros) e entra na conta "IA + equipe"."""
+    pool = _repo(pedido).pool
+    lead = await _lead_do_contexto(pool, ctx, dados.id_lead)
+    await pool.execute(
+        """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe, resolvido_em)
+           values ($1, $2, 'contrato_conferido', 'info', 'equipe', $3, $4::jsonb, now())""",
+        lead["id_escritorio"], lead["id"],
+        {True: "Contrato da equipe conferido: assinou.", False: "Contrato da equipe conferido: não assinou.",
+         None: "Conferência do contrato desfeita."}[dados.assinou],
+        json.dumps({"assinou": dados.assinou, "por": ctx.id_usuario}))
+    return {"ok": True}
+
+
+@api.get("/admin/equipe-ia")
+async def equipe_ia_admin(pedido: Request, dias: int = 30, escritorio: str | None = None,
+                          ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    import re
+    if escritorio and not re.fullmatch(r"[0-9a-fA-F-]{36}", escritorio):
+        raise HTTPException(400, "Escritório inválido.")
+    return await _calcular(_repo(pedido).pool, dias, escritorio or None)

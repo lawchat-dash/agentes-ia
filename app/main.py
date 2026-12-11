@@ -237,6 +237,7 @@ from app.gestao.produtos import api as api_produtos, pasta_midia  # noqa: E402
 app.include_router(api_produtos)
 from app.gestao.rotas_followup import api as api_followup  # noqa: E402
 from app.gestao.rotas_interacao import api as api_interacao; app.include_router(api_interacao)  # noqa: E402,E702  Início: interação do lead com a IA
+from app.gestao.rotas_equipe_ia import api as api_equipe_ia; app.include_router(api_equipe_ia)  # noqa: E402,E702  Equipe × IA (Relatórios e Placar)
 app.include_router(api_followup)                      # follow-up padrão: ativação, "Ligar com o padrão" e admin
 from app.gestao.metricas import api as api_metricas  # noqa: E402
 app.include_router(api_metricas)                      # números da tela Início

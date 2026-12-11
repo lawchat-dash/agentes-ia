@@ -234,12 +234,25 @@ def produto_sql(l: str = "l") -> str:
                  where a_p.id = {l}.id_agente)"""
 
 
-def _filtro_produto(produto: str | None):
-    """Devolve fp(alias) -> condição SQL extra (" and ...") que prende ao produto escolhido; vazio sem filtro."""
-    if not produto:
+# Origem do lead (10/12, pedido do dono): "anuncio" = veio de anúncio com campanha/UTM gravada (agentesia_leads.origem,
+# lida da sessão da Helena); "sem_anuncio" = sem origem gravada.
+ORIGENS = {"anuncio": "coalesce({a}.origem, '{{}}'::jsonb) <> '{{}}'::jsonb",
+           "sem_anuncio": "coalesce({a}.origem, '{{}}'::jsonb) = '{{}}'::jsonb"}
+
+
+def _filtro_produto(produto: str | None, origem: str | None = None):
+    """Devolve fp(alias) -> condição SQL extra (" and ...") que prende ao produto (e à origem) escolhidos; vazio sem
+    filtro."""
+    if not produto and origem not in ORIGENS:
         return lambda _alias: ""
-    literal = "'" + produto.replace("'", "''") + "'"
-    return lambda alias: f" and {produto_sql(alias)} = {literal}"
+    literal = "'" + (produto or "").replace("'", "''") + "'"
+
+    def fp(alias: str) -> str:
+        sql = f" and {produto_sql(alias)} = {literal}" if produto else ""
+        if origem in ORIGENS:
+            sql += " and " + ORIGENS[origem].format(a=alias)
+        return sql
+    return fp
 
 
 def _chamada_do_produto(fp) -> str:
@@ -251,21 +264,23 @@ def _chamada_do_produto(fp) -> str:
 # ------------------------------------------------------------------ rota
 @api.get("")
 async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = None, produto: str | None = None,
-                 ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+                 origem: str | None = None, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     if periodo not in PERIODOS:
         raise HTTPException(400, "Período inválido.")
     if escritorio and not UUID.fullmatch(escritorio):
         raise HTTPException(400, "Escritório inválido.")
     produto = (produto or "").strip()[:200] or None
+    origem = origem if origem in ORIGENS else None
     pool = _repo(pedido).pool
-    return await _CACHE.obter((id(pedido.app), periodo, escritorio, produto),
-                              lambda: calcular_placar(pool, periodo, escritorio, produto=produto))
+    return await _CACHE.obter((id(pedido.app), periodo, escritorio, produto, origem),
+                              lambda: calcular_placar(pool, periodo, escritorio, produto=produto, origem=origem))
 
 
 async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
-                          agora: datetime | None = None, produto: str | None = None) -> dict[str, Any]:
+                          agora: datetime | None = None, produto: str | None = None,
+                          origem: str | None = None) -> dict[str, Any]:
     agora = agora or datetime.now(_BRASILIA)
-    fp = _filtro_produto(produto)
+    fp = _filtro_produto(produto, origem)
     inicio, fim = _limites(periodo, agora)
     dur = fim - inicio
     ant_inicio, ant_fim = (inicio - dur, inicio) if periodo != "total" else (inicio, inicio)

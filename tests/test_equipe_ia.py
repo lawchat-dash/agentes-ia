@@ -1,0 +1,25 @@
+from datetime import datetime, timezone
+
+from app.gestao import rotas_equipe_ia as r
+
+T = datetime(2026, 12, 10, tzinfo=timezone.utc)
+
+
+def _l(**k):
+    base = {"id": "x", "nome": "Ana", "criado_em": T, "equipe_em": None, "fase_na_entrada": None, "card_equipe": False,
+            "link_contrato": False, "pediu_docs": False, "assinado": False, "fase_card": "sdr", "contrato_com_ajuda": False}
+    return {**base, **k}
+
+
+def test_montar_equipe_ia():
+    linhas = [_l(), _l(equipe_em=T, fase_na_entrada="sdr", link_contrato=True, contrato_com_ajuda=True),
+              _l(equipe_em=T, fase_na_entrada="closer"), _l(assinado=True),
+              _l(equipe_em=T, fase_na_entrada="assinado", assinado=True)]
+    d = r.montar(linhas, 30)
+    assert d["leads_ia"] == 5 and d["equipe_entrou"] == 3 and d["equipe_entrou_pct"] == 60.0
+    assert d["contratos_com_ajuda_da_ia"] == 1 and d["contratos_so_ia"] == 2
+    assert {e["etapa"] for e in d["equipe_por_etapa"]} == {"SDR (triagem)", "Closer (proposta)", "Assinado"}
+    assert d["leads_para_conferir"][0]["sinais"] == ["link de contrato enviado pela equipe"]
+    assert d["a_conferir"] == 1 and d["contratos_ia_mais_equipe"] == 0
+    linhas[1]["conferido"] = True
+    assert r.montar(linhas, 30)["contratos_ia_mais_equipe"] == 1
