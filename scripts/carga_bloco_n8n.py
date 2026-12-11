@@ -22,6 +22,8 @@ import urllib.request
 LOTE = 100
 PROJETO = "berkrzciqjrrlhdvtyin"
 SAUDE = "https://agentesia.lawchat.com.br/saude"
+LIMITE_CONEXOES = 0.5   # para se o banco passar de 50% das conexões em uso
+LIMITE_ESPERANDO = 3    # ou se houver consultas presas esperando trava
 
 
 class Executor:
@@ -181,6 +183,29 @@ async def contexto(ex: Executor, e: str, numero: str) -> tuple[str, str, dict[st
     return canal[0]["id"], ag[0]["id"], {r["codigo"]: r["id"] for r in et}
 
 
+async def banco_folgado(ex: "Executor") -> tuple[bool, str]:
+    """Olha o próprio Postgres: conexões em uso contra o máximo e consultas presas em trava."""
+    if os.environ.get("CARGA_PG_URL"):
+        return True, "local"
+    r = (await ex.rodar(
+        "select (select count(*) from pg_stat_activity)::int as usadas, "
+        "current_setting('max_connections')::int as maximo, "
+        "(select count(*) from pg_stat_activity where wait_event_type = 'Lock')::int as esperando"))[0]
+    fatia = r["usadas"] / r["maximo"]
+    texto = f"{r['usadas']}/{r['maximo']} conexões, {r['esperando']} esperando trava"
+    return fatia <= LIMITE_CONEXOES and r["esperando"] <= LIMITE_ESPERANDO, texto
+
+
+async def vigia(ex: "Executor", antes_de: str) -> str:
+    ok, como = saude()
+    if not ok:
+        raise SystemExit(f"Parei antes de {antes_de}: sistema lento ({como}). Rode de novo depois.")
+    ok, banco = await banco_folgado(ex)
+    if not ok:
+        raise SystemExit(f"Parei antes de {antes_de}: banco perto do limite ({banco}). Rode de novo depois.")
+    return f"{como}; {banco}"
+
+
 async def principal() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("acao", choices=["subir", "aplicar", "contar", "limpar"])
@@ -192,9 +217,11 @@ async def principal() -> None:
     ex = await Executor().abrir()
     if a.acao == "subir":
         linhas = [json.loads(x) for x in open(a.arquivo, encoding="utf-8") if x.strip()]
+        await vigia(ex, "subir")
         await ex.rodar(TABELA)
         for i in range(0, len(linhas), LOTE):
             lote = i // LOTE + 1
+            await vigia(ex, f"subir o lote {lote}")
             tag = "c" + secrets.token_hex(6)
             corpo = json.dumps(linhas[i:i + LOTE], ensure_ascii=False)
             await ex.rodar(f"insert into agentesia_mig_carga (lote, tel, dados) "
@@ -208,9 +235,7 @@ async def principal() -> None:
         for lote in lotes:
             if lote > a.ate_lote:
                 break
-            ok, como = saude()
-            if not ok:
-                raise SystemExit(f"Parei antes do lote {lote}: sistema mal ({como}). Rode de novo depois.")
+            como = await vigia(ex, f"o lote {lote}")
             inicio = time.monotonic()
             await ex.rodar(sql_do_lote(lote, a.escritorio, canal, agente, etapas))
             print(f"  lote {lote} aplicado em {time.monotonic() - inicio:.1f} s ({como})", flush=True)
