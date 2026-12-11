@@ -148,6 +148,22 @@ _IDENT_ANUNCIO = ("coalesce(nullif(btrim(l.origem->>'id_anuncio'), ''), nullif(b
 CHAVE_ANUNCIO_SQL = f"left(md5({CAMPANHA_SQL} || '|' || {_IDENT_ANUNCIO}), 16)"
 
 
+# 11/12 (dono): "Equipe × IA alimenta sozinho, eu só confiro". Assinatura percebida na conversa: o lead dizendo que
+# assinou ("assinei", "já assinei", "pronto, assinado") ou a equipe dizendo que recebeu ("recebi a assinatura",
+# "contrato assinado", "obrigado por assinar"). Pergunta e negação ("ainda não assinei") não contam.
+ASSINOU_LEAD = r"(\massinei\M|\m(t[aá]|est[aá]) assinad|\mj[aá] (est[aá] |t[aá] )?assinad|\m(pronto|feito|prontinho),? *(j[aá] )?assinad|^ *assinad[oa] *[.!]* *$)"
+ASSINOU_EQUIPE = (r"((recebi|recebemos|chegou|caiu)( aqui)?( a| sua)? assinatura|\mcontrato (j[aá] )?(foi |est[aá] |t[aá] )?assinado"
+                  r"|assinatura (foi )?(recebida|confirmada)|obrigad[oa] (por|pela) assina)")
+NEGA_ASSINOU = r"(\mn[aã]o\M[^.!]{0,20}assin|\mainda\M[^.!]{0,12}assin|\mvai\M[^.!]{0,12}assin|\?)"
+
+
+def conversa_assinou_sql(lead: str) -> str:
+    """Quando a conversa mostrou o contrato assinado (null se não mostrou)."""
+    return (f"(select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = {lead} and m.texto is not null "
+            f"and m.texto !~* '{NEGA_ASSINOU}' and ((m.autor = 'lead' and m.texto ~* '{ASSINOU_LEAD}') "
+            f"or (m.autor = 'humano' and m.texto ~* '{ASSINOU_EQUIPE}')))")
+
+
 def _lead_sql(onde: str, extra: str = "") -> str:
     """CTEs ld (lead do período + filtros), b (histórico e contrato) e n (fase, nível alcançado, assinatura)."""
     passou_assinado = (f"(select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id "
@@ -162,13 +178,19 @@ def _lead_sql(onde: str, extra: str = "") -> str:
            where k.id_lead = l.id and k.situacao = 'assinado') as k_assinado,
          exists (select 1 from agentesia_contratos k where k.id_lead = l.id
                   and k.situacao in ('gerado', 'assinado', 'substituido')) as k_gerado,
-         {passou_assinado} as h_assinado, cd.fase as fase_card, cd.atualizado_em_helena as card_em{extra}
+         {passou_assinado} as h_assinado, cd.fase as fase_card, cd.atualizado_em_helena as card_em,
+         (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and h.origem = 'equipe_crm'
+           and {_fase('h.etapa_para')} in ('contratos', 'assinatura', 'assinado')) as h_equipe_contrato,
+         cf.assinou as conferido, cf.criado_em as conferido_em, {conversa_assinou_sql('l.id')} as conversa_assinou{extra}
     from agentesia_leads l
     join agentesia_contatos ct on ct.id = l.id_contato
     left join agentesia_agente_etapas e on e.id = l.id_etapa
     left join lateral (select x.fase, x.atualizado_em_helena from agentesia_crm_espelho x
                         where x.id_lead = l.id and not x.arquivado
                         order by x.atualizado_em_helena desc nulls last limit 1) cd on true
+    left join lateral (select (ev.detalhe->>'assinou')::boolean as assinou, ev.criado_em from agentesia_eventos ev
+                        where ev.id_lead = l.id and ev.tipo = 'contrato_conferido'
+                        order by ev.criado_em desc limit 1) cf on true
    where {onde} and not {lead_de_teste('l')}
 ), n as (
   select b.*, a.assinado_em, (a.assinado_em is not null) as assinado,
@@ -179,9 +201,14 @@ def _lead_sql(onde: str, extra: str = "") -> str:
          coalesce(b.fase_atual = 'analise' or b.passou_analise, false) as analise,
          extract(epoch from (a.assinado_em - b.criado_em)) / 3600.0 as horas_ate_assinar
     from b
-    cross join lateral (select coalesce(b.k_assinado, b.h_assinado,
+    -- Conta o contrato da IA, o card em assinado, o card que a EQUIPE moveu para a etapa de contrato e o que foi
+    -- conferido como "assinou" no Placar; o conferido "não assinou" tira (a não ser que haja contrato assinado no sistema).
+    cross join lateral (select case when b.conferido is false and b.k_assinado is null then null
+                                    else coalesce(b.k_assinado, b.h_assinado,
                                         case when b.fase_atual = 'assinado' then b.atualizado_em end,
-                                        case when b.fase_card = 'assinado' then coalesce(b.card_em, b.atualizado_em) end) as assinado_em) a
+                                        case when b.fase_card = 'assinado' then coalesce(b.card_em, b.atualizado_em) end,
+                                        b.h_equipe_contrato, b.conversa_assinou,
+                                        case when b.conferido then b.conferido_em end) end as assinado_em) a
 )"""
 
 

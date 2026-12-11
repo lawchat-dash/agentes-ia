@@ -5,17 +5,29 @@
 // janela no formato do WhatsApp (lead à esquerda; IA e equipe à direita; avisos do sistema no meio), já no link do
 // contrato, e marca "Assinou", "Não assinou" ou "Não dá para saber" (POST /api/equipe-ia/conferir).
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Check, HelpCircle, MessagesSquare, Users, X } from "lucide-react";
+import { Building2, Check, ChevronDown, HelpCircle, MessagesSquare, Package, Search, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../api";
 import { useCarregar } from "../../componentes/ui";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { IconeProduto, type ProdutoVisual } from "../../componentes/IconeProduto";
 import "./inicioNovo.css";
 
 interface LeadConferir {
   id: string; nome: string | null; equipe_em: string; etapa_na_entrada: string; sinais: string[];
   conferido: boolean | null; pelo_card?: boolean; escritorio?: string | null; produto?: string | null;
+  /** por que contou sozinho, sem conferência: card movido pela equipe, a conversa mostrou a assinatura, ou o sistema */
+  contou_por?: "card" | "conversa" | "sistema" | null;
 }
+
+/** Texto do selo e do rodapé da conversa para o que contou sozinho. */
+const CONTOU_POR: Record<string, [string, string]> = {
+  card: ["Contrato (card movido pela equipe)", "a equipe moveu o card para a etapa de contrato"],
+  conversa: ["Assinou (visto na conversa)", "a conversa mostra o contrato assinado"],
+  sistema: ["Assinado no sistema", "o contrato consta como assinado no sistema"],
+};
+const contouPor = (l: LeadConferir) => CONTOU_POR[l.contou_por ?? "card"] ?? CONTOU_POR.card;
 interface EquipeIA {
   dias: number;
   leads_ia: number;
@@ -39,6 +51,7 @@ interface EquipeIA {
   opcoes_escritorios?: { id: string; nome: string }[];
   opcoes_produtos?: string[];
   leads_para_conferir: LeadConferir[];
+  calculado_em?: string;
 }
 interface BlocoInterrupcao { leads: number; pct: number | null; minutos_mediana: number | null; ate_5_min: number; contratos: number; conversao: number | null }
 interface Mensagem { autor: string; tipo: string; texto: string | null; url_midia: string | null; enviada_em: string | null }
@@ -180,7 +193,7 @@ function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: 
         </div>
         <div className="lc-eq-dialogo__rodape">
           {lead.pelo_card ? (
-            <span className="lc-eq-dialogo__ok"><Check size={15} /> Já conta como contrato: a equipe moveu o card para a etapa de contrato.</span>
+            <span className="lc-eq-dialogo__ok"><Check size={15} /> Já conta como contrato: {contouPor(lead)[1]}. Se não assinou, desmarque na lista.</span>
           ) : <>
             <span className="lc-eq-dialogo__pergunta">Pelo que aconteceu depois do link do contrato, o lead assinou?</span>
             <div className="lc-eq-dialogo__botoes">
@@ -196,8 +209,53 @@ function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: 
   );
 }
 
+interface OpcaoMenu { valor: string; rotulo: string; visual?: ProdutoVisual | null }
+
+/** Filtro em menu (11/12, dono: "menu de seleção errado"): o mesmo botão com lista e busca do topo do Placar. */
+function MenuFiltro({ tipo, opcoes, valor, aoMudar, todos }: {
+  tipo: "escritorio" | "produto"; opcoes: OpcaoMenu[]; valor: string; aoMudar: (v: string) => void; todos: string;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [busca, setBusca] = useState("");
+  const atual = opcoes.find((o) => o.valor === valor);
+  const termo = busca.trim().toLowerCase();
+  const lista = opcoes.filter((o) => !termo || o.rotulo.toLowerCase().includes(termo));
+  const escolher = (v: string) => { aoMudar(v); setAberto(false); setBusca(""); };
+  const Icone = tipo === "escritorio" ? Building2 : Package;
+  const icone = (o?: OpcaoMenu) => (tipo === "produto" && o
+    ? <IconeProduto visual={o.visual ? { ...o.visual, nome: o.rotulo } : null} tamanho={22} />
+    : <Icone size={16} />);
+  return (
+    <Popover open={aberto} onOpenChange={setAberto}>
+      <PopoverTrigger asChild>
+        <button type="button" className={`pl-esc lc-eq-menu${valor ? " on" : ""}`} aria-label={tipo === "escritorio" ? "Filtrar por escritório" : "Filtrar por produto"}>
+          {icone(atual)}<span>{atual ? atual.rotulo : todos}</span>
+          {valor ? <X size={15} className="pl-esc-limpar" onClick={(e) => { e.stopPropagation(); escolher(""); }} /> : <ChevronDown size={15} />}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="pl-esc-menu">
+        {opcoes.length > 6 && (
+          <div className="pl-esc-busca"><Search size={15} />
+            <input autoFocus placeholder={tipo === "escritorio" ? "Buscar escritório…" : "Buscar produto…"} value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+        )}
+        <ul>
+          {!termo && <li><button className={!valor ? "on" : ""} onClick={() => escolher("")}><span>{todos}</span>{!valor && <Check size={15} />}</button></li>}
+          {lista.map((o) => (
+            <li key={o.valor}><button className={`lc-eq-menu__item${o.valor === valor ? " on" : ""}`} onClick={() => escolher(o.valor)}>
+              {tipo === "produto" && icone(o)}<span>{o.rotulo}</span>{o.valor === valor && <Check size={15} />}
+            </button></li>
+          ))}
+          {!lista.length && <li className="pl-esc-nada">Nada com esse nome.</li>}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 /** `admin`: usa a rota do Placar (todos os escritórios ou o escolhido); traz os filtros de escritório e produto. */
-export function CartaoEquipeIA({ admin = false, escritorio }: { admin?: boolean; escritorio?: string | null }) {
+export function CartaoEquipeIA({ admin = false, escritorio, produtos = [] }: {
+  admin?: boolean; escritorio?: string | null; produtos?: { nome: string; visual?: ProdutoVisual | null }[];
+}) {
   const [dias, setDias] = useState(30);
   const [esc, setEsc] = useState("");
   const [produto, setProduto] = useState("");
@@ -256,18 +314,15 @@ export function CartaoEquipeIA({ admin = false, escritorio }: { admin?: boolean;
       <header className="lc-eq-cab">
         <div>
           <h3><Users aria-hidden /> Equipe × IA</h3>
-          <p>O que a equipe faz com os <b>{n(dados.leads_ia)}</b> leads que a IA atendeu nos últimos {dados.dias} dias.</p>
+          <p>O que a equipe faz com os <b>{n(dados.leads_ia)}</b> leads que a IA atendeu nos últimos {dados.dias} dias.
+            {dados.calculado_em && <span className="lc-eq-atualizado"> Atualizado às {new Date(dados.calculado_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}; os contratos do card e da conversa entram sozinhos.</span>}</p>
         </div>
         <div className="lc-eq-filtros" role="group" aria-label="Filtros">
           {admin && <>
-            <select className="lc-interacao__sel" value={esc} onChange={(e) => setEsc(e.target.value)} aria-label="Escritório">
-              <option value="">{escritorio ? "Escritório do Placar" : "Todos os escritórios"}</option>
-              {opcoesEsc.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
-            </select>
-            <select className="lc-interacao__sel" value={produto} onChange={(e) => setProduto(e.target.value)} aria-label="Produto">
-              <option value="">Todos os produtos</option>
-              {opcoesProd.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
+            <MenuFiltro tipo="escritorio" valor={esc} aoMudar={setEsc} todos={escritorio ? "Escritório do Placar" : "Todos os escritórios"}
+              opcoes={opcoesEsc.map((o) => ({ valor: o.id, rotulo: o.nome }))} />
+            <MenuFiltro tipo="produto" valor={produto} aoMudar={setProduto} todos="Todos os produtos"
+              opcoes={opcoesProd.map((p) => ({ valor: p, rotulo: p, visual: produtos.find((x) => x.nome === p)?.visual ?? null }))} />
           </>}
           <div className="lc-eq-seg">
             {[7, 30, 90].map((d) => <button key={d} type="button" className={d === dias ? "on" : ""} aria-pressed={d === dias} onClick={() => setDias(d)}>{d} dias</button>)}
@@ -341,7 +396,7 @@ export function CartaoEquipeIA({ admin = false, escritorio }: { admin?: boolean;
               {lista.length === 0 ? <p className="lc-ini-cartao__sub">{aba === "abertos" ? "Nada para conferir agora. 🎉" : "Nenhum ainda."}</p> : (
                 <ul className="lc-conf-lista">
                   {lista.map((l) => {
-                    const st = l.pelo_card ? ["ok", "Contrato (card movido pela equipe)"] : l.conferido === true ? ["ok", "Assinou"]
+                    const st = l.pelo_card ? ["ok", contouPor(l)[0]] : l.conferido === true ? ["ok", "Assinou"]
                       : l.conferido === false ? ["nao", "Não assinou"] : pulados.has(l.id) ? ["neutro", "Não deu para saber"] : ["pendente", "A conferir"];
                     return (
                       <li key={l.id} className="lc-conf-item">

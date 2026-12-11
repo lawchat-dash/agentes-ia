@@ -52,6 +52,7 @@ interface AntesDepois {
 }
 interface Placar {
   periodo: { codigo: string; rotulo: string }; kpis: Kpis; anterior: Kpis | null; variacoes: Record<string, number | null>;
+  calculado_em?: string;
   funil: Etapa[]; defeitos: Defeito[]; travas: { tipo: string; nome: string; vezes: number }[]; travas_total: number;
   semanas: Semana[]; escritorios: Escritorio[]; antes_depois: AntesDepois[]; vitorias: { tipo: string; texto: string }[];
   aviso_defeitos: string | null; opcoes_escritorios?: OpcaoEscritorio[];
@@ -375,7 +376,13 @@ export function TelaAdminPlacar() {
   const [verTodos, setVerTodos] = useState(false);
   const [abaDir, setAbaDir] = useState<"defeitos" | "antes">("defeitos");
   const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}${origem ? `&origem=${origem}` : ""}${sistema !== "todos" ? `&sistema=${sistema}` : ""}${atendimento ? `&atendimento=${atendimento}` : ""}`;
-  const { dados, erro, carregando, recarregar } = useCarregar<Placar>(caminho, [], { guardar: true });
+  const { dados, erro, carregando, recarregar, setDados } = useCarregar<Placar>(caminho, [], { guardar: true });
+  // Atualizar (11/12): o servidor guarda o Placar e renova a cada 10 min; o botão pede o cálculo na hora.
+  const [atualizando, setAtualizando] = useState(false);
+  const atualizarAgora = async () => {
+    setAtualizando(true);
+    try { setDados(await api<Placar>(`${caminho}&fresco=1`)); } catch { await recarregar(); } finally { setAtualizando(false); }
+  };
   // a lista de escritórios do filtro: todos (o servidor manda), guardada para não sumir ao filtrar
   const [opcoes, setOpcoes] = useState<OpcaoEscritorio[]>([]);
   useEffect(() => { if (dados?.opcoes_escritorios?.length) setOpcoes(dados.opcoes_escritorios); }, [dados]);
@@ -383,7 +390,8 @@ export function TelaAdminPlacar() {
   const [produtosTodos, setProdutosTodos] = useState<ProdutoLinha[]>([]);
   useEffect(() => { if (dados && !dados.produto && dados.produtos) setProdutosTodos(dados.produtos); }, [dados]);
   const [atualizado, setAtualizado] = useState("");
-  useEffect(() => { if (dados) setAtualizado(new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })); }, [dados]);
+  // a hora em que o servidor calculou (o Placar fica guardado e se renova sozinho a cada 10 min)
+  useEffect(() => { if (dados) setAtualizado(new Date(dados.calculado_em ?? Date.now()).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })); }, [dados]);
   const { ocupado, executar } = useAcao();
   const resolver = (codigo: string, leads: string[]) => executar(async () => {
     await api("/admin/placar/defeitos/resolver", { metodo: "POST", corpo: { codigo, leads } });
@@ -395,7 +403,7 @@ export function TelaAdminPlacar() {
       {dados && <span className="pl-pill"><i style={{ background: "#3b82f6" }} />{dados.periodo.rotulo}{atualizado ? ` · atualizado às ${atualizado}` : ""}</span>}
       {dados && <span className="pl-pill"><i style={{ background: "#16a34a" }} />{num(dados.kpis.conversas)} conversas · {pct(dados.kpis.sem_defeito_pct, 0)} sem erro da IA</span>}
       {dados && <span className="pl-pill"><i style={{ background: "#f59e0b" }} />{num(dados.kpis.assinados)} {dados.kpis.assinados === 1 ? "contrato" : "contratos"}</span>}
-      <button className="btn" onClick={() => recarregar()} disabled={carregando}><RefreshCw size={15} className={carregando ? "gira" : ""} /> Atualizar</button>
+      <button className="btn" onClick={() => void atualizarAgora()} disabled={carregando || atualizando}><RefreshCw size={15} className={carregando || atualizando ? "gira" : ""} /> Atualizar</button>
     </div>
   );
 
@@ -456,7 +464,7 @@ export function TelaAdminPlacar() {
 
           <Produtos produtos={produto ? (dados.produtos ?? []) : produtosTodos} ativo={produto} aoEscolher={setProduto} />
           {/* 10/12: equipe × IA (onde a equipe entra, contratos da equipe com ajuda da IA, cards movidos) */}
-          <CartaoEquipeIA admin escritorio={escritorio || null} />
+          <CartaoEquipeIA admin escritorio={escritorio || null} produtos={produtosTodos} />
 
           <TopEscritorios escritorios={comNota(dados.escritorios)} periodo={dados.periodo.rotulo} />
 

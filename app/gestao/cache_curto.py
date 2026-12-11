@@ -76,3 +76,94 @@ class LimparAoEscrever:
         finally:
             limpar_todos()
 
+
+
+class CacheQuente:
+    """Cache dos painéis pesados (Placar da IA, Equipe × IA), 11/12 (dono: "carregar de 10 em 10 minutos e abrir rápido").
+
+    - Entrega o que está guardado na hora. Passados `segundos`, entrega o guardado e recalcula em segundo plano.
+    - Um laço recalcula a cada `segundos` as visões abertas nas últimas 24 h (as 12 mais recentes): ao abrir, já está pronto.
+    - NÃO é apagado pelas escritas do painel (seria recalcular a cada clique); quem muda o que ele mostra chama limpar().
+    - `fresco=True` (botão Atualizar) recalcula na hora.
+    """
+
+    def __init__(self, segundos: float = 600.0, maximo: int = 80, janela_s: float = 86400.0, laco_max: int = 12) -> None:
+        self.segundos, self.maximo, self.janela_s, self.laco_max = segundos, maximo, janela_s, laco_max
+        self._itens: dict[Any, tuple[float, Any]] = {}
+        self._usados: dict[Any, tuple[float, Callable[[], Awaitable[Any]]]] = {}
+        self._calculando: dict[Any, Any] = {}
+        self._laco: Any = None
+
+    async def obter(self, chave: Any, calcular: Callable[[], Awaitable[Any]], fresco: bool = False) -> Any:
+        if not LIGADO:
+            return await calcular()
+        agora = time.monotonic()
+        self._usados[chave] = (agora, calcular)
+        self._garantir_laco()
+        guardado = self._itens.get(chave)
+        if guardado and not fresco:
+            if agora - guardado[0] >= self.segundos:
+                self._em_fundo(chave, calcular)
+            return guardado[1]
+        return await self._calcular(chave, calcular)
+
+    async def _calcular(self, chave: Any, calcular: Callable[[], Awaitable[Any]]) -> Any:
+        import asyncio
+        andamento = self._calculando.get(chave)
+        if andamento is not None:            # o mesmo cálculo já está rodando: espera por ele
+            return await asyncio.shield(andamento)
+        tarefa = asyncio.ensure_future(calcular())
+        self._calculando[chave] = tarefa
+        geracao = self._geracao
+        try:
+            valor = await tarefa
+        finally:
+            self._calculando.pop(chave, None)
+        if geracao == self._geracao:         # limpar() no meio: o valor pode estar velho, não guarda
+            if len(self._itens) >= self.maximo:
+                self._itens.clear()
+            self._itens[chave] = (time.monotonic(), valor)
+        return valor
+
+    _geracao = 0
+
+    def _em_fundo(self, chave: Any, calcular: Callable[[], Awaitable[Any]]) -> None:
+        import asyncio
+        if chave in self._calculando:
+            return
+
+        async def rodar() -> None:
+            try:
+                await self._calcular(chave, calcular)
+            except Exception:  # noqa: BLE001 - o próximo pedido tenta de novo
+                import logging
+                logging.getLogger(__name__).warning("cache quente: falha ao recalcular", exc_info=True)
+        asyncio.ensure_future(rodar())
+
+    def _garantir_laco(self) -> None:
+        import asyncio
+        if self._laco is not None and not self._laco.done():
+            return
+
+        async def laco() -> None:
+            while True:
+                await asyncio.sleep(self.segundos)
+                limite = time.monotonic() - self.janela_s
+                for chave, (quando, _calc) in list(self._usados.items()):
+                    if quando < limite:
+                        self._usados.pop(chave, None)
+                recentes = sorted(self._usados.items(), key=lambda kv: -kv[1][0])[: self.laco_max]
+                for chave, (_quando, calcular) in recentes:
+                    try:
+                        await self._calcular(chave, calcular)
+                    except Exception:  # noqa: BLE001
+                        import logging
+                        logging.getLogger(__name__).warning("cache quente: falha no laço", exc_info=True)
+        try:
+            self._laco = asyncio.get_running_loop().create_task(laco())
+        except RuntimeError:
+            self._laco = None
+
+    def limpar(self) -> None:
+        self._geracao += 1
+        self._itens.clear()

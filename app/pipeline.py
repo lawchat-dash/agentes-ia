@@ -331,7 +331,7 @@ class Atendimento:
                 # Número fora da lista de teste (agente em teste) não ganha nota: é conversa que a IA nem atenderia.
                 await self._nota_de_problema(escritorio, lead, decisao.motivo, decisao.detalhe, inteiro=True)
             return {"feito": "gravado", "motivo": decisao.motivo, "id_lead": lead.id}
-        if self._precisa_ler_midia(evento):
+        if self._precisa_ler_midia(evento) and not self._ia_nao_atende(escritorio, agente, lead):
             await self._marcar_midia_pendente(id_mensagem)
             ao_transcrever = None
             if evento.tipo == "audio":
@@ -638,7 +638,7 @@ class Atendimento:
             self._em_segundo_plano("nota_pausa_humano", self._nota_interna(
                 escritorio, lead, f"{lead.id}:nota:pausa_humano:{id_mensagem or self._carimbo()}", texto),
                 escritorio, lead, None)
-        if id_mensagem and self._precisa_ler_midia(evento, de_quem="atendente"):
+        if id_mensagem and self._precisa_ler_midia(evento, de_quem="atendente")                 and not self._ia_nao_atende(escritorio, agente, lead):
             # Áudio, imagem ou vídeo da equipe: lido depois da pausa, sem segurar o webhook (o n8n transcrevia o áudio e
             # descrevia a imagem). Assim a IA sabe o que a atendente disse quando a conversa voltar para ela.
             self._ler_em_segundo_plano(id_mensagem, lead, agente, evento, quem="o atendente")
@@ -844,6 +844,20 @@ class Atendimento:
             lead.estado, lead.motivo_estado = "pausado", ia_controle.MOTIVO
         except Exception:
             log.exception("não deu para desativar a IA do lead que chegou no teste %s", lead.id)
+
+    def _ia_nao_atende(self, escritorio: Escritorio, agente: Agente | None, lead: Lead) -> str | None:
+        """11/12 (dono: "IA desativada não tem por que gastar token"): o motivo de a IA não ir atender este lead, para
+        não ler (e cobrar) áudio, imagem e documento à toa. None = a IA atende (ou volta sozinha de uma pausa com hora
+        marcada, e aí a leitura serve na volta)."""
+        if agente is None:
+            return "canal_sem_agente"
+        if self._fora_do_teste(escritorio, agente, lead):
+            return "modo_teste"
+        if lead.estado == "encerrado":
+            return "lead_encerrado"
+        if lead.estado == "pausado" and lead.pausado_ate is None:
+            return "ia_desligada"
+        return None
 
     def _fora_do_teste(self, escritorio: Escritorio, agente: Agente | None, lead: Lead) -> bool:
         """Agente em modo teste e este número não está na lista de teste: a IA não atenderia (sem nota no chat)."""

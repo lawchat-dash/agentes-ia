@@ -23,10 +23,11 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from app.gestao.cache_curto import CacheQuente
 from app.gestao.leads_de_teste import lead_de_teste
 from app.gestao.rotas import ADMIN, GESTAO, Contexto, _repo
 from app.gestao.rotas_placar import produto_sql
-from app.gestao.rotas_relatorios import _fase
+from app.gestao.rotas_relatorios import _fase, conversa_assinou_sql
 
 api = APIRouter(prefix="/api")
 
@@ -73,6 +74,7 @@ with base as materialized (
          exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor = 'humano' and m.enviada_em >= b.equipe_em
                    and m.texto ~* '{_PEDE_DOCS}') as pediu_docs,
          exists (select 1 from agentesia_contratos k where k.id_lead = b.id and k.situacao = 'assinado') as assinado,
+         {conversa_assinou_sql('b.id')} is not null as conversa_assinou,
          (select x.fase from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado
            order by x.atualizado_em_helena desc nulls last limit 1) as fase_card,
          -- Interrupção da IA (11/12): quem falou por último antes da equipe entrar (a IA esperando o lead = a equipe
@@ -86,7 +88,7 @@ with base as materialized (
              and ev.tipo = 'contrato_conferido' order by ev.criado_em desc limit 1) as conferido
     from b where b.prim_ia is not null
 )
-select c.*, (equipe_em is not null and coalesce(fase_na_entrada, '') <> 'assinado' and (link_contrato or pediu_docs or assinado
+select c.*, (equipe_em is not null and coalesce(fase_na_entrada, '') <> 'assinado' and (link_contrato or pediu_docs or assinado or conversa_assinou
              or coalesce(fase_card, '') in ('contratos', 'assinatura', 'assinado'))) as contrato_com_ajuda
   from c"""
 
@@ -125,8 +127,10 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
     # ou assinado no sistema). "Não assinou" na conferência tira o lead da conta.
     # 10/12 (dono): card na etapa de contrato (contrato, assinatura, assinado) conta como fechado direto, sem
     # conferência, para qualquer cliente. O que não tem card nem contrato no sistema fica para conferir.
+    # 11/12 (dono): também conta sozinho quando a conversa mostra a assinatura (lead "assinei", equipe "recebi a
+    # assinatura"). A pessoa só confere; "Não assinou" tira.
     def no_contrato(r: dict[str, Any]) -> bool:
-        return bool(r.get("card_equipe_contrato")) or r["assinado"]
+        return bool(r.get("card_equipe_contrato")) or bool(r.get("conversa_assinou")) or r["assinado"]
 
     # 11/12 (dono): contrato gerado pela IA e assinado é da IA ("só IA"); aqui ficam só os fechados pela equipe (card na
     # etapa de contrato ou conferido "assinou") sem contrato da IA, para o mesmo lead não contar nos dois.
@@ -148,6 +152,7 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
         sinais = [s for s, ok in (("link de contrato enviado pela equipe", r["link_contrato"]),
                                   ("equipe pediu documentos", r["pediu_docs"]),
                                   ("contrato assinado no sistema", r["assinado"]),
+                                  ("a conversa mostra a assinatura", r.get("conversa_assinou")),
                                   (f"card em {r['fase_card']}", (r["fase_card"] or "") in ("contratos", "assinatura", "assinado")),
                                   ("card movido pela equipe", r["card_equipe"])) if ok]
         lista.append({"id": str(r["id"]), "nome": r["nome"], "criado_em": r["criado_em"].isoformat(),
@@ -155,7 +160,10 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
                       "equipe_em": r["equipe_em"].isoformat(),
                       "etapa_na_entrada": NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"]), "sinais": sinais,
                       "conferido": True if r.get("conferido") is None and no_contrato(r) else r.get("conferido"),
-                      "pelo_card": r.get("conferido") is None and no_contrato(r)})
+                      "pelo_card": r.get("conferido") is None and no_contrato(r),
+                      # por que contou sozinho (mostrado no selo): card movido pela equipe, a conversa ou o sistema
+                      "contou_por": None if r.get("conferido") is not None or not no_contrato(r) else
+                                    "card" if r.get("card_equipe_contrato") else "conversa" if r.get("conversa_assinou") else "sistema"})
     opcoes = sorted({(str(r.get("id_escritorio") or ""), r.get("escritorio_nome") or "") for r in linhas if r.get("id_escritorio")},
                     key=lambda x: x[1])
     return {
@@ -216,9 +224,21 @@ async def _calcular(pool: Any, dias: int, escritorio: str | None, produto: str |
     return resultado
 
 
+# 11/12 (dono): abre na hora e se renova sozinho a cada 10 min; a conferência limpa (o número muda na hora).
+_CACHE = CacheQuente(600.0)
+
+
+async def _calcular_guardado(pool: Any, dias: int, escritorio: str | None, produto: str | None = None,
+                             fresco: bool = False) -> dict[str, Any]:
+    async def calcular() -> dict[str, Any]:
+        r = await _calcular(pool, dias, escritorio, produto)
+        return {**r, "calculado_em": datetime.now(timezone.utc).isoformat()}
+    return await _CACHE.obter((id(pool), dias, escritorio, produto), calcular, fresco=fresco)
+
+
 @api.get("/relatorios/equipe-ia")
-async def equipe_ia(pedido: Request, dias: int = 30, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
-    return await _calcular(_repo(pedido).pool, dias, ctx.escritorio())
+async def equipe_ia(pedido: Request, dias: int = 30, fresco: bool = False, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    return await _calcular_guardado(_repo(pedido).pool, dias, ctx.escritorio(), fresco=fresco)
 
 
 async def _lead_do_contexto(pool: Any, ctx: Contexto, id_lead: str) -> dict[str, Any]:
@@ -293,7 +313,15 @@ async def conferir(dados: Conferencia, pedido: Request, ctx: Contexto = Depends(
          None: "Conferência do contrato desfeita."}[dados.assinou],
         json.dumps({"assinou": dados.assinou, "por": ctx.id_usuario}))
     movido = await _mover_card_para_assinado(pool, lead) if dados.assinou else False
+    _limpar_paineis()
     return {"ok": True, "card_movido": movido}
+
+
+def _limpar_paineis() -> None:
+    """A conferência muda os números da Equipe × IA e do Placar: os dois recalculam no próximo pedido."""
+    _CACHE.limpar()
+    from app.gestao import rotas_placar
+    rotas_placar._CACHE.limpar()
 
 
 async def _mover_card_para_assinado(pool: Any, lead: dict[str, Any]) -> bool:
@@ -330,8 +358,9 @@ async def _mover_card_para_assinado(pool: Any, lead: dict[str, Any]) -> bool:
 
 @api.get("/admin/equipe-ia")
 async def equipe_ia_admin(pedido: Request, dias: int = 30, escritorio: str | None = None, produto: str | None = None,
-                          ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+                          fresco: bool = False, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     import re
     if escritorio and not re.fullmatch(r"[0-9a-fA-F-]{36}", escritorio):
         raise HTTPException(400, "Escritório inválido.")
-    return await _calcular(_repo(pedido).pool, dias, escritorio or None, (produto or "").strip()[:200] or None)
+    return await _calcular_guardado(_repo(pedido).pool, dias, escritorio or None, (produto or "").strip()[:200] or None,
+                                    fresco=fresco)

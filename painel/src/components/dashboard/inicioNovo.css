@@ -410,3 +410,9 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 .lc-eq-transc p { margin: 0; font-size: 13px; line-height: 1.5; color: #1D2939; font-style: italic; white-space: pre-wrap; }
 .lc-eq-transc p.is-curto { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .lc-eq-transc button { margin-top: 4px; border: 0; background: none; padding: 0; font-size: 12px; font-weight: 700; color: #00852A; cursor: pointer; }
+
+/* Equipe × IA, filtros em menu (11/12): o botão do Placar, um pouco mais estreito ao lado dos dias. */
+.lc-eq-menu { min-width: 210px; max-width: 300px; height: 38px; }
+.lc-eq-menu__item { display: flex; align-items: center; gap: 10px; }
+.lc-eq-menu__item > span { flex: 1; }
+.lc-eq-atualizado { color: #667085; font-size: 12.5px; }

@@ -34,7 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.cobranca import COTACAO_PADRAO
-from app.gestao.cache_curto import CacheCurto
+from app.gestao.cache_curto import CacheQuente
 from app.gestao.leads_de_teste import chamada_que_conta, lead_de_teste
 from app.gestao.rotas import ADMIN, Contexto, _repo
 from app.gestao.rotas_execucoes import TRAVAS, TITULOS_EXTRA
@@ -46,7 +46,7 @@ UUID = re.compile(r"[0-9a-fA-F-]{36}")
 PERIODOS = {"hoje": "Hoje", "ontem": "Ontem", "3d": "3 dias", "7d": "7 dias", "30d": "30 dias", "total": "Total"}
 SEMANAS = 8
 MAX_DIAS_DEFEITOS = 90          # as mensagens lidas para achar defeitos vão no máximo até 90 dias atrás
-_CACHE = CacheCurto(300.0, maximo=60)
+_CACHE = CacheQuente(600.0)   # 11/12: renova sozinho a cada 10 min (ver CacheQuente)
 
 # ------------------------------------------------------------------ defeitos (regra sobre o texto da IA)
 DEFEITOS = {
@@ -299,7 +299,7 @@ def _chamada_do_produto(fp) -> str:
 @api.get("")
 async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = None, produto: str | None = None,
                  origem: str | None = None, sistema: str = "todos", atendimento: str | None = None,
-                 ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+                 fresco: bool = False, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     if periodo not in PERIODOS:
         raise HTTPException(400, "Período inválido.")
     if sistema not in SISTEMAS:
@@ -310,9 +310,13 @@ async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = 
     origem = origem if origem in ORIGENS else None
     pool = _repo(pedido).pool
     atendimento = atendimento if atendimento in ATENDIMENTOS else None
+
+    async def calcular() -> dict[str, Any]:
+        r = await calcular_placar(pool, periodo, escritorio, produto=produto, origem=origem, sistema=sistema,
+                                  atendimento=atendimento)
+        return {**r, "calculado_em": datetime.now(_BRASILIA).isoformat()}
     return await _CACHE.obter((id(pedido.app), periodo, escritorio, produto, origem, sistema, atendimento),
-                              lambda: calcular_placar(pool, periodo, escritorio, produto=produto, origem=origem,
-                                                      sistema=sistema, atendimento=atendimento))
+                              calcular, fresco=fresco)
 
 
 async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
