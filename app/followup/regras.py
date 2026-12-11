@@ -57,7 +57,7 @@ PROMPT_PADRAO = """Você está retomando uma conversa de WhatsApp com uma pessoa
 - Retome pelo último assunto (o que faltou responder ou decidir), sem repetir a última mensagem.
 - Uma pergunta simples no fim, fácil de responder.
 - Não prometa resultado, prazo ou valor. Não mande link. Não diga que é mensagem automática.
-- Nas últimas tentativas, diga que fica à disposição quando a pessoa puder."""
+- Nas últimas tentativas, não se despeça nem diga que fica à disposição: retome com um motivo concreto para responder."""
 
 INSTRUCAO_PASSO_PADRAO = {
     0: "Primeira retomada: lembre com leveza onde a conversa parou.",

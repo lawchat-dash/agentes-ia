@@ -244,7 +244,10 @@ def instrucao_do_passo(config: regras.Config, passo: int, total: int) -> str:
     instrucao = config.passos[passo].instrucao if passo < len(config.passos) else ""
     instrucao = instrucao or regras.INSTRUCAO_PASSO_PADRAO.get(passo, "Retomada breve e gentil.")
     if passo == total - 1:
-        instrucao += " Esta é a última tentativa: diga que fica à disposição quando a pessoa puder."
+        # 10/12 (dono): a última tentativa não desiste nem se despede ("fico à disposição quando puder"); é a retomada
+        # mais forte, com o motivo concreto de responder agora.
+        instrucao += (" Esta é a última tentativa: não se despeça, não diga que fica à disposição nem que vai parar de "
+                      "chamar. Retome a pergunta pendente com o motivo mais forte e concreto para responder agora.")
     return f"Tentativa {passo + 1} de {total}. {instrucao}"
 
 
