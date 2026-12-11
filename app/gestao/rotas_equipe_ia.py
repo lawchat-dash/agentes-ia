@@ -64,6 +64,10 @@ with base as materialized (
   select b.*,
          {_fase("coalesce((select h.etapa_para from agentesia_lead_etapas h where h.id_lead = b.id and h.criado_em <= b.equipe_em order by h.criado_em desc limit 1), 'sdr')")} as fase_na_entrada,
          exists (select 1 from agentesia_lead_etapas h where h.id_lead = b.id and h.origem = 'equipe_crm') as card_equipe,
+         -- 11/12 (dono): "contrato pelo card" só quando a EQUIPE moveu o card para contrato/assinatura/assinado (card que
+         -- o sistema moveu não conta por aqui; o contrato da IA já entra como "só IA").
+         exists (select 1 from agentesia_lead_etapas h where h.id_lead = b.id and h.origem = 'equipe_crm'
+                   and {_fase('h.etapa_para')} in ('contratos', 'assinatura', 'assinado')) as card_equipe_contrato,
          exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor = 'humano' and m.enviada_em >= b.equipe_em
                    and m.texto ~* '{_LINK_CONTRATO}') as link_contrato,
          exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor = 'humano' and m.enviada_em >= b.equipe_em
@@ -122,7 +126,7 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
     # 10/12 (dono): card na etapa de contrato (contrato, assinatura, assinado) conta como fechado direto, sem
     # conferência, para qualquer cliente. O que não tem card nem contrato no sistema fica para conferir.
     def no_contrato(r: dict[str, Any]) -> bool:
-        return (r.get("fase_card") or "") in ETAPAS_DE_CONTRATO or r["assinado"]
+        return bool(r.get("card_equipe_contrato")) or r["assinado"]
 
     # 11/12 (dono): contrato gerado pela IA e assinado é da IA ("só IA"); aqui ficam só os fechados pela equipe (card na
     # etapa de contrato ou conferido "assinou") sem contrato da IA, para o mesmo lead não contar nos dois.
@@ -283,12 +287,45 @@ async def conferir(dados: Conferencia, pedido: Request, ctx: Contexto = Depends(
     lead = await _lead_do_contexto(pool, ctx, dados.id_lead)
     await pool.execute(
         """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe, resolvido_em)
-           values ($1, $2, 'contrato_conferido', 'info', 'equipe', $3, $4::jsonb, now())""",
+           values ($1, $2, 'contrato_conferido', 'info', 'cliente', $3, $4::jsonb, now())""",
         lead["id_escritorio"], lead["id"],
         {True: "Contrato da equipe conferido: assinou.", False: "Contrato da equipe conferido: não assinou.",
          None: "Conferência do contrato desfeita."}[dados.assinou],
         json.dumps({"assinou": dados.assinou, "por": ctx.id_usuario}))
-    return {"ok": True}
+    movido = await _mover_card_para_assinado(pool, lead) if dados.assinou else False
+    return {"ok": True, "card_movido": movido}
+
+
+async def _mover_card_para_assinado(pool: Any, lead: dict[str, Any]) -> bool:
+    """11/12 (dono): marcado "assinou", o card do lead vai para a coluna de contrato assinado do CRM (a mesma da automação),
+    para os números e o CRM ficarem completos. Só move: sem nota, sem etiqueta, sem aviso. Falha não derruba a marcação."""
+    from app import automacoes
+    try:
+        linha = await pool.fetchrow(
+            """select a.config as config_agente,
+                      (select i.config from agentesia_integracoes i where i.id_escritorio = l.id_escritorio and i.tipo = 'crm') as config_crm
+                 from agentesia_leads l join agentesia_agentes a on a.id = l.id_agente where l.id = $1""", lead["id"])
+        if not linha:
+            return False
+        def _j(v: Any) -> dict[str, Any]:
+            return (json.loads(v) if isinstance(v, str) else dict(v or {})) if v else {}
+        config_crm = _j(linha["config_crm"])
+        regras = automacoes.config_efetiva(_j(linha["config_agente"]), config_crm).get("automacoes") or {}
+        coluna = (regras.get("etapa:contrato_assinado") or {}).get("coluna_crm")
+        id_painel = config_crm.get("id_painel")
+        if not coluna or not id_painel:
+            return False
+        await pool.execute(
+            """insert into agentesia_acoes (id_escritorio, id_lead, id_turno, tipo, chave_unica, dados, proxima_em)
+               values ($1::uuid, $2::uuid, null, 'mover_card', $3, $4::jsonb, now())
+               on conflict (chave_unica) do nothing""",
+            lead["id_escritorio"], lead["id"], f"{lead['id']}:conferido_assinou:card",
+            json.dumps({"id_painel": id_painel, "id_etapa_helena": coluna, "gatilho": "conferido_assinou"}))
+        return True
+    except Exception:
+        import logging
+        logging.getLogger("agentesia.equipe_ia").exception("falha ao pedir o card em contrato assinado (lead %s)", lead["id"])
+        return False
 
 
 @api.get("/admin/equipe-ia")

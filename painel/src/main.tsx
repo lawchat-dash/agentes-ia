@@ -43,8 +43,6 @@ const TelaRoteiroGravacao = lazy(() => import("./telas/RoteiroGravacaoTela").the
 const TelaVozesProntas = lazy(() => import("./telas/RoteiroGravacaoTela").then((m) => ({ default: m.TelaVozesAntiga })));
 const TelaFollowup = lazy(() => import("./telas/Followup").then((m) => ({ default: m.TelaFollowup })));
 const TelaBibliotecaMidia = lazy(() => import("./telas/BibliotecaMidia").then((m) => ({ default: m.TelaBibliotecaMidia })));
-const TelaResumosContrato = lazy(() => import("./telas/ResumoContrato").then((m) => ({ default: m.TelaResumosContrato })));
-const TelaResumoContrato = lazy(() => import("./telas/ResumoContrato").then((m) => ({ default: m.TelaResumoContrato })));
 const TelaMinhaConta = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaMinhaConta })));
 const TelaCrm = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaCrm })));
 // Página-ponte do app "Controle da IA" na plataforma de atendimento: pública (usa o login do painel, se houver), sem menu.
@@ -215,8 +213,9 @@ function ComEstrutura() {
           <Route path="/follow-up" element={<Navigate to="/relatorios/followup" replace />} />
           <Route path="/midia" element={<Navigate to="/ferramentas/midia" replace />} />
           <Route path="/ferramentas/roteiros/:id" element={precisaEscritorio(<TelaRoteiro />)} />
-          <Route path="/ferramentas/resumo-contrato" element={precisaEscritorio(<TelaResumosContrato />)} />
-          <Route path="/ferramentas/resumo-contrato/:id" element={precisaEscritorio(<TelaResumoContrato />)} />
+          {/* Resumo de contrato agora fica dentro do produto (edição › Contrato), dono 11/12. */}
+          <Route path="/ferramentas/resumo-contrato" element={<Navigate to="/meus-produtos" replace />} />
+          <Route path="/ferramentas/resumo-contrato/:id" element={<Navigate to="/meus-produtos" replace />} />
           <Route path="/minha-conta" element={precisaEscritorio(<TelaMinhaConta />)} />
           <Route path="/minha-conta/:pagina" element={precisaEscritorio(<TelaMinhaConta />)} />
           <Route path="/crm" element={precisaEscritorio(<TelaCrm />)} />

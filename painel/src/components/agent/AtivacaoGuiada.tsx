@@ -869,7 +869,7 @@ export function GuiaComemoracao({ nomeAgente, produto, escritorio, numero, aoIni
   const extras = [
     { I: Send, cor: "#DB2777", olho: "Já ligado", t: "Follow-up", d: "Quando o lead para de responder, a IA manda um lembrete na cadência padrão. Mude os tempos e o horário no agente.", rota: rotaFollowup, b: "Ajustar o follow-up" },
     { I: Bell, cor: "#2563EB", olho: "Recomendado", t: "Avisos no WhatsApp", d: "Receba no seu WhatsApp quando chegar lead novo, quando um contrato for assinado e mais.", rota: "/avisos", b: "Ligar os avisos" },
-    { I: FileText, cor: "#B26B00", olho: "Quando quiser", t: "Resumo de contrato", d: "Quando o contrato é assinado, a IA escreve o resumo do caso para a sua equipe.", rota: "/ferramentas/resumo-contrato", b: "Ver o resumo" },
+    { I: FileText, cor: "#B26B00", olho: "Já vem ligado", t: "Resumo de contrato", d: "Quando o contrato é assinado, a IA escreve o resumo do caso na nota e no card. Ajuste dentro do produto, no passo Contrato.", rota: "/meus-produtos", b: "Ver o produto" },
   ];
   const C = useMemo(() => 2 * Math.PI * 54, []);
   return (

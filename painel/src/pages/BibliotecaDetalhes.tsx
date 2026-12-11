@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { emojiDoProduto, getCategoryIcon, resolveGradient } from "@/data/categories";
 import { ROLE_META, ROLE_ORDER } from "@/hooks/useProducts";
-import { usePlanGate } from "@/hooks/usePlanGate";
+import { PLANO_AUDIO, usePlanGate } from "@/hooks/usePlanGate";
 
 const ROLE_DESC: Record<string, string> = {
   sdr: "Triagem: recebe o lead, faz as perguntas iniciais e vê se o caso tem direito",
@@ -60,7 +60,7 @@ const BibliotecaDetalhes = () => {
   const audioLocked = t.modo_midia === "audio" && !gate.recursoAudio;
   const locked = !isComingSoon && (planLocked || audioLocked);
   const planNeeded = gate.neededPlan(t.plan_min);
-  const lockLabel = planLocked ? `plano ${planNeeded}` : "plano com áudio";
+  const lockLabel = planLocked ? `plano ${planNeeded}` : `plano ${gate.nameOf(PLANO_AUDIO)} (agentes com áudio)`;
   const useCases: string[] =
     Array.isArray(t.use_cases) && t.use_cases.length > 0
       ? t.use_cases

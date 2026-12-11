@@ -54,6 +54,7 @@ import { RecuperarRascunhoBanner } from "@/components/common/RecuperarRascunhoBa
 import { Aviso } from "@/components/common/Aviso";
 import { AvisoFollowupDesligado, type FollowupSituacao } from "@/components/followup/AvisoFollowupDesligado";
 import { AbaFollowup, tempoLegivel } from "@/telas/AgenteFollowup";
+import { ResumoContratoProduto } from "@/components/agent/ResumoContratoProduto";
 import { BotaoSeguir, BotaoVoltar, CabecaGuia, CascaGuia, GuiaAudios, GuiaComemoracao, GuiaComportamento, GuiaContratoPopup, GuiaIdentidade,
   GuiaLigar, GuiaTestar, artigo, coresDoGuia, numeroBonito, type LinhaResumo } from "@/components/agent/AtivacaoGuiada";
 import type { Agente } from "@/api";
@@ -3086,7 +3087,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             <div className="fu-guia-extras">
               {([
                 ["🔔", "Recomendado", "Avisos no WhatsApp", "Receba no seu WhatsApp quando chegar lead novo, quando um contrato for assinado e mais.", "/avisos", "Ligar os avisos"],
-                ["📄", "Quando quiser", "Resumo de contrato", "Quando o contrato é assinado, a IA escreve o resumo do caso para a sua equipe.", "/ferramentas/resumo-contrato", "Ver o resumo"],
+                ["📄", "Já vem ligado", "Resumo de contrato", "Quando o contrato é assinado, a IA escreve o resumo do caso na nota do atendimento e no card do CRM.", "/meus-produtos", "Ver os produtos"],
               ] as const).map(([ic, olho, t, d, rota, b]) => (
                 <section key={t} className="ag-cartao fu-guia-extra">
                   <span className="fge-ic">{ic}</span>
@@ -3185,6 +3186,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             )}
             {step === 3 && <div className="ag-conteudo"><AnimatePresence mode="wait" initial={false}>{renderConteudo()}</AnimatePresence></div>}
             {step === 4 && renderIntegracoes(() => setZapsignOpen(true), { semCabecalho: true, conectado: zapStatus === "ok", modelo: zapModelo ?? null })}
+            {step === 4 && editData?.weaverAgentId && <div style={{ maxWidth: 980, margin: "0 auto" }}><ResumoContratoProduto idAgente={editData.weaverAgentId} /></div>}
             {step === 5 && (editData?.weaverAgentId
               ? <div className="ag-cena fu-guia-etapa"><AbaFollowup agente={{ id: editData.weaverAgentId, nome: name } as Agente} soCadencia /></div>
               : <div className="ag-erro">Este produto ainda não tem agente criado: o follow-up aparece depois de ativar.</div>)}

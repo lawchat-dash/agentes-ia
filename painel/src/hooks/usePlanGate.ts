@@ -15,7 +15,7 @@ export interface PlanGate {
   isLoading: boolean;
   /** plano da conta cria agentes? */
   canCreateAgents: boolean;
-  /** o plano da conta libera envio de áudio? (sem regra de áudio por enquanto: sempre true) */
+  /** o plano da conta libera os agentes com áudio? (Ouro para cima) */
   recursoAudio: boolean;
   /** ordem de um plano por código (sem plano conhecido = 0, não trava) */
   rankOf: (slug?: string | null) => number;
@@ -31,6 +31,9 @@ interface RespostaPlano {
   plano: { codigo: string; nome: string; ordem: number; cria_agentes: boolean } | null;
   planos: { codigo: string; nome: string; ordem: number }[];
 }
+
+/** Plano a partir do qual os agentes com áudio e o resumo do contrato ficam liberados (o "Ouro"). */
+export const PLANO_AUDIO = "master";
 
 export const usePlanGate = (): PlanGate => {
   const { data, isLoading } = useQuery({
@@ -53,7 +56,9 @@ export const usePlanGate = (): PlanGate => {
   // Sem criar agentes, o próximo plano que cria é o "necessário" (o Weaver mostra "Disponível no plano Prata").
   const primeiroQueCria = planos.find((p) => p.ordem > plano.ordem);
   return {
-    myOrdem: plano.ordem, myPlanName: plano.nome, isLoading, canCreateAgents: plano.cria_agentes, recursoAudio: true,
+    // Agentes com áudio: do plano Ouro ("master") para cima (dono, 11/12; o servidor barra igual na ativação).
+    myOrdem: plano.ordem, myPlanName: plano.nome, isLoading, canCreateAgents: plano.cria_agentes,
+    recursoAudio: !achar(PLANO_AUDIO) || plano.ordem >= rankOf(PLANO_AUDIO),
     rankOf, nameOf: (slug) => achar(slug)?.nome ?? slug ?? "",
     isLocked: (minimo) => !plano.cria_agentes || rankOf(minimo) > plano.ordem,
     neededPlan: (minimo) => {

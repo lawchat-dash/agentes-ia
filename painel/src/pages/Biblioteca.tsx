@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import { useSessao } from "@/sessao";
 import { useTemplates } from "@/hooks/useTemplates";
-import { usePlanGate } from "@/hooks/usePlanGate";
+import { PLANO_AUDIO, usePlanGate } from "@/hooks/usePlanGate";
 import { categories, emojiDoProduto, getCategoryIcon, resolveGradient } from "@/data/categories";
 import biblioteca3d from "@/assets/biblioteca-3d.png";
 
@@ -219,7 +219,7 @@ const Biblioteca = () => {
             const dimmed = locked; // em_breve agora é clicável (abre o detalhe); só plano apaga/trava
             const planNeeded = gate.neededPlan(t.plan_min);
             // Trava por TIER de plano → mostra o plano; trava só por áudio → "com áudio".
-            const lockLabel = gate.isLocked(t.plan_min) ? planNeeded : "com áudio";
+            const lockLabel = gate.isLocked(t.plan_min) ? planNeeded : gate.nameOf(PLANO_AUDIO);
 
             const cardBody = (
               <div
@@ -312,7 +312,7 @@ const Biblioteca = () => {
             return (
               <motion.div key={t.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i * 0.02, 0.3) }}>
                 {locked ? (
-                  <div className="block h-full" title={audioLocked && !gate.isLocked(t.plan_min) ? "Disponível em planos com áudio liberado" : `Disponível no plano ${planNeeded}`}>{cardBody}</div>
+                  <div className="block h-full" title={audioLocked && !gate.isLocked(t.plan_min) ? `Agente com áudio: disponível a partir do plano ${gate.nameOf(PLANO_AUDIO)}. Faça a migração de plano.` : `Disponível no plano ${planNeeded}. Faça a migração de plano.`}>{cardBody}</div>
                 ) : (
                   <Link to={`/biblioteca/${t.slug}`} className={`group block h-full rounded-2xl ${FOCO}`} title={isComingSoon ? "Em breve — veja os detalhes" : undefined}>{cardBody}</Link>
                 )}

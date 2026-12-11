@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, Bell, FileText, Library, Lock, Mic } from "lucide-react";
+import { ArrowRight, Bell, Library, Lock, Mic } from "lucide-react";
 import { Cabecalho } from "../componentes/ui";
 import SpotlightCard from "@/components/reactbits/SpotlightCard";
 import "../estilo-ferramentas.css";
@@ -11,7 +11,7 @@ export function TelaFerramentas() {
   return (
     <>
       <Cabecalho eyebrow="Recursos extras" titulo="Ferramentas"
-        texto="Recursos extras para potencializar seus agentes: avisos, mídias e resumo de contrato num só lugar." />
+        texto="Recursos extras para potencializar seus agentes: avisos e mídias num só lugar." />
       <div className="fer-grade">
         {/* Follow-up foi para Relatórios › Follow-up (pedido do dono, 11/12). */}
         <Cartao icone={<Bell />} cor="#2563EB" titulo="Avisos no WhatsApp" onClick={() => navegar("/avisos")}
@@ -20,8 +20,7 @@ export function TelaFerramentas() {
           texto="Áudios, vídeos e imagens num só lugar, prontos para inserir nos prompts dos agentes." />
         {/* "Roteiros de gravação" saiu (pedido do dono, 08/12): o roteiro fica só dentro do produto, na ativação
             (passo Áudios) e no editor do agente. */}
-        <Cartao icone={<FileText />} cor="#B26B00" titulo="Resumo de contrato" novo onClick={() => navegar("/ferramentas/resumo-contrato")}
-          texto="Quando o contrato é assinado, a IA escreve o resumo do caso para a equipe. Ajuste o prompt, o modelo e veja o consumo por agente." />
+        {/* Resumo de contrato foi para dentro do produto (edição › Contrato), ligado por padrão (dono, 11/12). */}
       </div>
     </>
   );
