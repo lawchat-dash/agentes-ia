@@ -3054,18 +3054,21 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
             raise HTTPException(409, f"O e-mail {email} não é usuário desta conta na LawChat e a conta não tem outro "
                                      "usuário ativo com e-mail. Cadastre um usuário em Ajustes › Usuários.") from erro
         resposta = None
+        ultima_recusa = erro.detalhe
         for candidato in candidatos:
             try:
                 resposta = await helena.login_integrado(email=candidato, id_conta=str(id_conta), destino=destino)
             except ErroHelenaApi as erro2:
                 if _usuario_fora_da_conta(erro2):
+                    ultima_recusa = erro2.detalhe
                     continue
                 raise _erro_helena(erro2) from erro2
             email = candidato
             break
         if resposta is None:
+            # Só a equipe LawChat chega aqui: a resposta da plataforma ajuda a achar a causa (não tem token nem link).
             raise HTTPException(409, "Nenhum administrador desta conta conseguiu entrar pelo atendimento "
-                                     f"({', '.join(candidatos)}). Confira os usuários em Ajustes › Usuários.") from erro
+                                     f"({', '.join(candidatos)}). Resposta da plataforma: {str(ultima_recusa)[:160]}") from erro
     url = str(resposta.get("urlRedirect") or "")
     if not _link_da_helena_e_seguro(url, pedido.app.state.cfg.helena_url):
         raise HTTPException(502, "A LawChat não devolveu um link de entrada válido.")
