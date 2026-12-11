@@ -3040,8 +3040,12 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
             # contato nem sempre é usuário: no Gasparotto, 11/12, não era). No máximo 4 tentativas.
             from app.gestao import sincronizar_conta, usuarios_helena
             conta = (await sincronizar_conta.ler_dados_helena(repo.pool, id_escritorio)).get("conta") or {}
+            # 1º o usuário da LawChat que existe em toda conta como Super administrador (dono, 11/12).
+            suporte = os.environ.get("AGENTESIA_HELENA_EMAIL_SUPORTE", "admin@lawchat.com.br").strip().lower()
+            if suporte:
+                candidatos.append(suporte)
             contato = str(conta.get("email_contato") or conta.get("email") or "").strip().lower()
-            if contato:
+            if contato and contato not in candidatos:
                 candidatos.append(contato)
             try:
                 usuarios = await usuarios_helena.listar(helena)
@@ -3051,7 +3055,7 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
                 e = str(u.get("email") or "").strip().lower()
                 if u.get("ativo") and e and not e.endswith(".helena.local") and e not in candidatos:
                     candidatos.append(e)
-            candidatos = [c for c in candidatos if c != email][:4]
+            candidatos = [c for c in candidatos if c != email][:5]
         if not candidatos:
             if not ctx.lawchat:                         # cliente: sem termo técnico, diz quem resolve
                 raise HTTPException(409, f"O seu e-mail ({email}) ainda não é usuário do atendimento desta conta. Peça a "
@@ -3060,21 +3064,22 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
             raise HTTPException(409, f"O e-mail {email} não é usuário desta conta na LawChat e a conta não tem outro "
                                      "usuário ativo com e-mail. Cadastre um usuário em Ajustes › Usuários.") from erro
         resposta = None
-        ultima_recusa = erro.detalhe
+        recusas: list[str] = []
         for candidato in candidatos:
             try:
                 resposta = await helena.login_integrado(email=candidato, id_conta=str(id_conta), destino=destino)
             except ErroHelenaApi as erro2:
                 if _usuario_fora_da_conta(erro2):
-                    ultima_recusa = erro2.detalhe
+                    chave = re.search(r'"key"\s*:\s*"([A-Z_]+)"', str(erro2.detalhe or ""))
+                    recusas.append(f"{candidato}: {chave.group(1) if chave else str(erro2.detalhe or '')[:60]}")
                     continue
                 raise _erro_helena(erro2) from erro2
             email = candidato
             break
         if resposta is None:
             # Só a equipe LawChat chega aqui: a resposta da plataforma ajuda a achar a causa (não tem token nem link).
-            raise HTTPException(409, "Nenhum administrador desta conta conseguiu entrar pelo atendimento "
-                                     f"({', '.join(candidatos)}). Resposta da plataforma: {str(ultima_recusa)[:160]}") from erro
+            raise HTTPException(409, "Nenhum usuário desta conta conseguiu entrar pelo atendimento. Resposta da "
+                                     f"plataforma para cada um: {'; '.join(recusas)}") from erro
     url = str(resposta.get("urlRedirect") or "")
     if not _link_da_helena_e_seguro(url, pedido.app.state.cfg.helena_url):
         raise HTTPException(502, "A LawChat não devolveu um link de entrada válido.")

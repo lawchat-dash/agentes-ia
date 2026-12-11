@@ -167,6 +167,7 @@ async def test_equipe_lawchat_entra_como_admin_na_conta_do_cliente(ambiente, mon
     monkeypatch.setattr(helena_conta.HelenaConta, "login_integrado", login_falso)
     monkeypatch.setattr(sincronizar_conta, "ler_dados_helena", dados_falsos)
     monkeypatch.delenv("AGENTESIA_HELENA_CONTA_LAWCHAT", raising=False)
+    monkeypatch.setenv("AGENTESIA_HELENA_EMAIL_SUPORTE", "")
     await _entrar(cliente, email_admin, "senha-admin-123")
     esc = (await cliente.post("/api/admin/escritorios", json={
         "nome": "Cliente X", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:8]})).json()["escritorio"]
@@ -227,3 +228,28 @@ async def test_login_integrado_desligado_na_conta(ambiente, monkeypatch):
         "nome": "Sem login", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:8]})).json()["escritorio"]
     r = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={})
     assert r.status_code == 409 and "login integrado não está ligado" in r.json()["detail"] and len(chamadas) == 1
+
+
+@pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+async def test_equipe_lawchat_tenta_primeiro_o_usuario_lawchat_da_conta(ambiente, monkeypatch):
+    """admin@lawchat.com.br é Super administrador em toda conta (dono, 11/12): vem antes dos usuários do cliente."""
+    from tests.test_gestao import _entrar
+
+    cliente, _simulada, email_admin, _banco = ambiente
+    chamadas: list[str] = []
+
+    async def login_falso(self, *, email, id_conta, destino=None):
+        chamadas.append(email)
+        if email != "admin@lawchat.com.br":
+            raise helena_conta.ErroHelenaApi("erro_helena", 'HTTP 400: {"key":"OTP_USER_NOT_FOUND"}', 400)
+        return {"urlRedirect": "https://advmidia.wts.chat/auth/external-login?code=x"}
+
+    monkeypatch.setattr(helena_conta.HelenaConta, "login_integrado", login_falso)
+    monkeypatch.delenv("AGENTESIA_HELENA_EMAIL_SUPORTE", raising=False)
+    monkeypatch.delenv("AGENTESIA_HELENA_CONTA_LAWCHAT", raising=False)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    esc = (await cliente.post("/api/admin/escritorios", json={
+        "nome": "Cliente Y", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:8]})).json()["escritorio"]
+    r = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={})
+    assert r.status_code == 200, r.text
+    assert chamadas == [email_admin, "admin@lawchat.com.br"]
