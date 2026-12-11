@@ -154,7 +154,12 @@ CHAVE_ANUNCIO_SQL = f"left(md5({CAMPANHA_SQL} || '|' || {_IDENT_ANUNCIO}), 16)"
 ASSINOU_LEAD = r"(\massinei\M|\m(t[aá]|est[aá]) assinad|\mj[aá] (est[aá] |t[aá] )?assinad|\m(pronto|feito|prontinho),? *(j[aá] )?assinad|^ *assinad[oa] *[.!]* *$)"
 ASSINOU_EQUIPE = (r"((recebi|recebemos|chegou|caiu)( aqui)?( a| sua)? assinatura|\mcontrato (j[aá] )?(foi |est[aá] |t[aá] )?assinado"
                   r"|assinatura (foi )?(recebida|confirmada)|obrigad[oa] (por|pela) assina)")
-NEGA_ASSINOU = r"(\mn[aã]o\M[^.!]{0,20}assin|\mainda\M[^.!]{0,12}assin|\mvai\M[^.!]{0,12}assin|\?)"
+# 11/12 (migração do Gasparotto, 44 contratos falsos): "nunca assinei carteira", "assinei a rescisão", "carteira
+# assinada", "me assinei jogando bola" e a descrição automática de imagem ("Usuário enviou uma imagem...") não são
+# o contrato assinado.
+NEGA_ASSINOU = (r"(\mn[aã]o\M[^.!]{0,20}assin|\mainda\M[^.!]{0,12}assin|\mvai\M[^.!]{0,12}assin|\?"
+                r"|\mnunca\M[^.!]{0,25}assin|assin\w*[^.!]{0,12}(carteira|rescis)|carteira[^.!]{0,15}assin"
+                r"|\mme assinei|descri[cç][aã]o da imagem|enviou uma imagem)")
 
 
 def conversa_assinou_sql(lead: str) -> str:
@@ -163,6 +168,8 @@ def conversa_assinou_sql(lead: str) -> str:
     # passava do tempo (erro 500) rodando as expressões em todas as mensagens de todos os leads.
     return (f"(select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = {lead} and m.autor in ('lead', 'humano') "
             f"and strpos(lower(m.texto), 'assin') > 0 "
+            # a conversa trazida do fluxo antigo (n8n) já foi decidida na importação (card, ZapSign, data do n8n)
+            f"and coalesce(m.id_externo, '') not like 'n8n:%' "
             f"and m.texto !~* '{NEGA_ASSINOU}' and ((m.autor = 'lead' and m.texto ~* '{ASSINOU_LEAD}') "
             f"or (m.autor = 'humano' and m.texto ~* '{ASSINOU_EQUIPE}')))")
 

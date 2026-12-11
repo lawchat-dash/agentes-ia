@@ -69,6 +69,11 @@ def _assinou(autor: str, texto: str) -> bool:
     ("lead", "tá assinado já", True), ("lead", "assinado!", True),
     ("lead", "ainda não assinei", False), ("lead", "assinei?", False), ("lead", "vou assinar amanhã", False),
     ("lead", "não consegui assinar", False),
+    # 11/12 (Gasparotto): carteira, rescisão, "me assinei" (machuquei) e descrição de imagem não são o contrato
+    ("lead", "Nunca assinei carteira de trabalho", False), ("lead", "Assinei a rescisão dia 19 de dezembro", False),
+    ("lead", "Eu trabalhei como carteira assinada", False), ("lead", "me assinei jogando bola", False),
+    ("lead", "Usuário enviou uma imagem, descrição da imagem: documento assinado", False),
+    ("lead", "Pronto já assinei demorou só na assinatura", True), ("lead", "Já está assinado senhora!", True),
     ("humano", "Recebi a assinatura, obrigado!", True), ("humano", "Contrato assinado com sucesso", True),
     ("humano", "Obrigado por assinar", True), ("humano", "Assim que o contrato for assinado eu te aviso", False),
     ("humano", "precisa assinar o contrato", False),
