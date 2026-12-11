@@ -279,3 +279,11 @@
 
 /* defeitos no fim da página, na largura toda */
 .pl-linha-def { display: block; }
+/* filtros em lista suspensa (11/12) */
+.pl-filtro { height: 42px; min-width: 200px; width: auto; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font-size: 14px; gap: 10px; box-shadow: 0 1px 2px rgb(0 0 0 / .04); transition: border-color .15s, background .15s; }
+.pl-filtro:hover { border-color: #0f766e55; }
+.pl-filtro.on { border-color: #0f766e; background: #f0faf7; color: #0f5f5c; font-weight: 600; }
+.pl-filtro-lista { border-radius: 14px; padding: 4px; box-shadow: 0 14px 34px -12px rgb(6 19 12 / .28); border: 1px solid var(--line, #e5e7eb); }
+.pl-filtro-lista [role="option"] { border-radius: 10px; padding: 9px 12px 9px 32px; font-size: 14px; cursor: pointer; }
+.pl-filtro-lista [role="option"][data-highlighted] { background: #f0faf7; color: #0f5f5c; }
+.pl-filtro-lista [role="option"][data-state="checked"] { font-weight: 600; color: #0f5f5c; }

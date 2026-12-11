@@ -256,10 +256,19 @@ def sistema_sql(alias: str, sistema: str | None) -> str:
     return f" and {alias}.origem->>'importado_de' = '{sistema}'"
 
 
-def _filtro_produto(produto: str | None, origem: str | None = None, sistema: str | None = None):
-    """Devolve fp(alias) -> condição SQL extra (" and ...") que prende ao produto, à origem (anúncio) e ao sistema
-    escolhidos; vazio sem filtro."""
-    if not produto and origem not in ORIGENS and not sistema_sql("l", sistema):
+# Quem atendeu (11/12, pedido do dono): "ia_equipe" = a equipe falou na conversa depois que a IA começou (a boas-vindas
+# automática do WhatsApp não conta); "so_ia" = só a IA conduziu.
+_EQUIPE_ENTROU = ("exists (select 1 from agentesia_mensagens mh_q where mh_q.id_lead = {a}.id and mh_q.autor = 'humano' "
+                  "and coalesce(mh_q.texto, '') !~ '^\\s*Olá! 😊 É um prazer' and mh_q.enviada_em > "
+                  "(select min(mi_q.enviada_em) from agentesia_mensagens mi_q where mi_q.id_lead = {a}.id and mi_q.autor = 'ia'))")
+ATENDIMENTOS = {"ia_equipe": _EQUIPE_ENTROU, "so_ia": "not " + _EQUIPE_ENTROU}
+
+
+def _filtro_produto(produto: str | None, origem: str | None = None, sistema: str | None = None,
+                    atendimento: str | None = None):
+    """Devolve fp(alias) -> condição SQL extra (" and ...") que prende ao produto, à origem (anúncio), ao sistema e a
+    quem atendeu (só a IA ou IA + equipe); vazio sem filtro."""
+    if not produto and origem not in ORIGENS and not sistema_sql("l", sistema) and atendimento not in ATENDIMENTOS:
         return lambda _alias: ""
     literal = "'" + (produto or "").replace("'", "''") + "'"
 
@@ -267,6 +276,8 @@ def _filtro_produto(produto: str | None, origem: str | None = None, sistema: str
         sql = f" and {produto_sql(alias)} = {literal}" if produto else ""
         if origem in ORIGENS:
             sql += " and " + ORIGENS[origem].format(a=alias)
+        if atendimento in ATENDIMENTOS:
+            sql += " and " + ATENDIMENTOS[atendimento].format(a=alias)
         return sql + sistema_sql(alias, sistema)
     return fp
 
@@ -280,7 +291,8 @@ def _chamada_do_produto(fp) -> str:
 # ------------------------------------------------------------------ rota
 @api.get("")
 async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = None, produto: str | None = None,
-                 origem: str | None = None, sistema: str = "todos", ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+                 origem: str | None = None, sistema: str = "todos", atendimento: str | None = None,
+                 ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     if periodo not in PERIODOS:
         raise HTTPException(400, "Período inválido.")
     if sistema not in SISTEMAS:
@@ -290,16 +302,18 @@ async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = 
     produto = (produto or "").strip()[:200] or None
     origem = origem if origem in ORIGENS else None
     pool = _repo(pedido).pool
-    return await _CACHE.obter((id(pedido.app), periodo, escritorio, produto, origem, sistema),
+    atendimento = atendimento if atendimento in ATENDIMENTOS else None
+    return await _CACHE.obter((id(pedido.app), periodo, escritorio, produto, origem, sistema, atendimento),
                               lambda: calcular_placar(pool, periodo, escritorio, produto=produto, origem=origem,
-                                                      sistema=sistema))
+                                                      sistema=sistema, atendimento=atendimento))
 
 
 async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                           agora: datetime | None = None, produto: str | None = None,
-                          origem: str | None = None, sistema: str | None = None) -> dict[str, Any]:
+                          origem: str | None = None, sistema: str | None = None,
+                          atendimento: str | None = None) -> dict[str, Any]:
     agora = agora or datetime.now(_BRASILIA)
-    fp = _filtro_produto(produto, origem, sistema)
+    fp = _filtro_produto(produto, origem, sistema, atendimento)
     inicio, fim = _limites(periodo, agora)
     dur = fim - inicio
     ant_inicio, ant_fim = (inicio - dur, inicio) if periodo != "total" else (inicio, inicio)

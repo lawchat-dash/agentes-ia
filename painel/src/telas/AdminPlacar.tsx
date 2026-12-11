@@ -1,6 +1,7 @@
 // Superadmin > Placar da IA: como a IA está indo, semana a semana, para acompanhar cada pequena vitória.
 // Leads, contratos, funil, conversas sem defeito, o que o motor segurou, custo por lead, por escritório e o antes (n8n)
 // contra o depois (IA em código). Backend: app/gestao/rotas_placar.py (só a equipe LawChat).
+import { FiltroPilula } from "@/components/placar/FiltroPilula";
 import { CartaoEquipeIA } from "@/components/dashboard/CartaoEquipeIA";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -369,10 +370,11 @@ export function TelaAdminPlacar() {
   const [origem, setOrigem] = useState("");
   // sistema de onde o lead veio (10/12): direto na IA nova ou trazido dos fluxos antigos (n8n por escritório, Weaver)
   const [sistema, setSistema] = useState("todos");
+  const [atendimento, setAtendimento] = useState("");
   const [aberto, setAberto] = useState<string | null>(null);
   const [verTodos, setVerTodos] = useState(false);
   const [abaDir, setAbaDir] = useState<"defeitos" | "antes">("defeitos");
-  const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}${origem ? `&origem=${origem}` : ""}${sistema !== "todos" ? `&sistema=${sistema}` : ""}`;
+  const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}${origem ? `&origem=${origem}` : ""}${sistema !== "todos" ? `&sistema=${sistema}` : ""}${atendimento ? `&atendimento=${atendimento}` : ""}`;
   const { dados, erro, carregando, recarregar } = useCarregar<Placar>(caminho, [], { guardar: true });
   // a lista de escritórios do filtro: todos (o servidor manda), guardada para não sumir ao filtrar
   const [opcoes, setOpcoes] = useState<OpcaoEscritorio[]>([]);
@@ -404,19 +406,16 @@ export function TelaAdminPlacar() {
 
       <div className="pl-filtros">
         <SeletorEscritorio opcoes={opcoes} valor={escritorio} aoMudar={setEscritorio} numeros={dados?.escritorios ?? []} />
-        <select className={`pl-prod-sel${produto ? " on" : ""}`} value={produto} onChange={(e) => setProduto(e.target.value)} aria-label="Filtrar por produto">
-          <option value="">Todos os produtos</option>
-          {[...new Set([...produtosTodos.map((p) => p.nome), ...(produto ? [produto] : [])])].map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
+        <FiltroPilula rotulo="Filtrar por produto" valor={produto} aoMudar={setProduto} todos="Todos os produtos"
+          opcoes={[...new Set([...produtosTodos.map((p) => p.nome), ...(produto ? [produto] : [])])].map((n) => [n, n] as [string, string])} />
         {/* 10/12: só os leads que vieram de anúncio (campanha/UTM gravada) ou só os sem anúncio */}
-        <select className={`pl-prod-sel${origem ? " on" : ""}`} value={origem} onChange={(e) => setOrigem(e.target.value)} aria-label="Filtrar pela origem do lead">
-          <option value="">Todas as origens</option>
-          <option value="anuncio">Leads de anúncio (UTM)</option>
-          <option value="sem_anuncio">Leads sem anúncio</option>
-        </select>
-        <select className={`pl-prod-sel${sistema !== "todos" ? " on" : ""}`} value={sistema} onChange={(e) => setSistema(e.target.value)} aria-label="Filtrar pelo sistema de onde o lead veio">
-          {SISTEMAS.map(([v, r]) => <option key={v} value={v}>{r}</option>)}
-        </select>
+        <FiltroPilula rotulo="Filtrar pela origem do lead" valor={origem} aoMudar={setOrigem} todos="Todas as origens"
+          opcoes={[["anuncio", "Leads de anúncio (UTM)"], ["sem_anuncio", "Leads sem anúncio"]]} />
+        <FiltroPilula rotulo="Filtrar pelo sistema de onde o lead veio" valor={sistema === "todos" ? "" : sistema}
+          aoMudar={(v) => setSistema(v || "todos")} todos="Todos os sistemas" opcoes={SISTEMAS.filter(([v]) => v !== "todos")} />
+        {/* 11/12: quem atendeu — só a IA ou a IA com a equipe entrando na conversa */}
+        <FiltroPilula rotulo="Filtrar por quem atendeu" valor={atendimento} aoMudar={setAtendimento} todos="IA e IA + equipe"
+          opcoes={[["ia_equipe", "IA + equipe"], ["so_ia", "Só IA"]]} />
         <div className="pl-seg" role="tablist">
           {PERIODOS.map(([v, r]) => <button key={v} role="tab" aria-selected={periodo === v} className={periodo === v ? "on" : ""} onClick={() => setPeriodo(v)}>{r}</button>)}
         </div>
