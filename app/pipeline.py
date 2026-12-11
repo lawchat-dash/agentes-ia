@@ -638,11 +638,43 @@ class Atendimento:
             self._em_segundo_plano("nota_pausa_humano", self._nota_interna(
                 escritorio, lead, f"{lead.id}:nota:pausa_humano:{id_mensagem or self._carimbo()}", texto),
                 escritorio, lead, None)
+        if id_mensagem and agente and self._LINK_DE_CONTRATO.search(evento.texto or ""):
+            self._em_segundo_plano("card_aguardando_assinatura",
+                                   self._card_aguardando_assinatura(escritorio, agente, lead), escritorio, lead, None)
         if id_mensagem and self._precisa_ler_midia(evento, de_quem="atendente")                 and not self._ia_nao_atende(escritorio, agente, lead):
             # Áudio, imagem ou vídeo da equipe: lido depois da pausa, sem segurar o webhook (o n8n transcrevia o áudio e
             # descrevia a imagem). Assim a IA sabe o que a atendente disse quando a conversa voltar para ela.
             self._ler_em_segundo_plano(id_mensagem, lead, agente, evento, quem="o atendente")
         return {"feito": "pausado", "autor": "humano", "id_lead": lead.id}
+
+    # 11/12 (dono): a equipe mandou o link do contrato na conversa = o lead passou por proposta e contrato e está
+    # assinando. O card do CRM vai sozinho para a coluna de assinatura (a mesma da etapa "assinatura" das automações) e
+    # fica uma nota curta no atendimento. Uma vez por lead; não volta card que já está em assinatura ou assinado.
+    _LINK_DE_CONTRATO = re.compile(r"(?:app\.)?zapsign\.com\.br/(?:verificar|sign|assinar)|zapsign\.com\.br/\S+", re.I)
+    NOTA_AGUARDANDO_ASSINATURA = ("🤖✍️ Vi o link do contrato aqui na conversa e movi o card para *Aguardando "
+                                  "Assinatura*. Sigo de olho!")
+
+    async def _card_aguardando_assinatura(self, escritorio: Escritorio, agente: Agente, lead: Lead) -> None:
+        etapa = next((e.codigo for e in agente.etapas if e.id == lead.id_etapa), None)
+        if etapa in ("assinatura", "contrato_assinado"):
+            return                                   # a IA já está na assinatura (ela mesma moveu o card)
+        config_crm = await self.repo.config_crm(escritorio.id)
+        config = automacoes.config_efetiva(agente.config, config_crm)
+        regra = (config.get("automacoes") or {}).get("etapa:assinatura") or {}
+        id_painel = (config_crm or {}).get("id_painel")
+        if not ((config.get("funcoes") or {}).get("crm") and id_painel and regra.get("coluna_crm")):
+            return
+        ja = getattr(self.repo, "fase_do_card", None)
+        if ja is not None and (await ja(lead.id)) in ("assinatura", "assinado"):
+            return
+        chave = f"{lead.id}:link_contrato:assinatura"
+        acoes = [{"tipo": "mover_card", "chave_unica": f"{chave}:card",
+                  "dados": {"id_painel": id_painel, "id_etapa_helena": regra["coluna_crm"], "gatilho": "link_contrato"}}]
+        if lead.id_sessao_helena:
+            acoes.append({"tipo": "nota", "chave_unica": f"{chave}:nota", "dados": {"texto": self.NOTA_AGUARDANDO_ASSINATURA}})
+        await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=acoes)
+        await self._evento(escritorio.id, lead.id, None, "card_aguardando_assinatura", "info", "lawchat",
+                           "A equipe mandou o link do contrato: o card foi para Aguardando Assinatura.")
 
     async def _lead_novo(self, escritorio: Escritorio, agente: Agente, lead: Lead) -> None:
         """Lead acabou de chegar: card na coluna SDR e etiqueta SDR já, mesmo que a IA não vá responder

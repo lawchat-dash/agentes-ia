@@ -922,6 +922,12 @@ class RepositorioPostgres:
                order by responder_apos limit $1""", limite)
         return [(str(r["id"]), r["responder_apos"]) for r in linhas]
 
+    async def fase_do_card(self, id_lead: str):
+        """Fase do card do lead no CRM (espelho), ou None."""
+        return await self._pool.fetchval(
+            """select fase from agentesia_crm_espelho where id_lead = $1::uuid and not arquivado
+                order by atualizado_em_helena desc nulls last limit 1""", id_lead)
+
     async def religada_em(self, id_lead: str):
         """Quando a equipe religou a IA nesta conversa pela última vez (botão, painel ou etiqueta), ou None."""
         return await self._pool.fetchval(
