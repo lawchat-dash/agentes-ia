@@ -130,28 +130,20 @@
 @keyframes lc-vidro { 0%, 60% { left: -60%; } 100% { left: 130%; } }
 @media (prefers-reduced-motion: reduce) { .lc-conq-vidro::after { animation: none; } }
 
-/* Vitrine 3D (11/12): placa grande, arrasta para girar, verso com a marca, setas para trocar. */
-.vp-fundo { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
-  background: radial-gradient(ellipse at 50% 35%, #1b2b22 0%, #0a120d 55%, #050806 100%); color: #fff; animation: vp-entra .25s ease-out; overflow: hidden; }
+/* Vitrine 3D (11/12): troféu em WebGL na tela cheia; o texto e as setas ficam por cima, embaixo. */
+.vp-fundo { position: fixed; inset: 0; z-index: 90; background: #040705; color: #fff; animation: vp-entra .25s ease-out; overflow: hidden; }
 @keyframes vp-entra { from { opacity: 0; } }
-.vp-luz { position: absolute; left: 50%; top: 38%; width: 720px; height: 720px; transform: translate(-50%, -50%); border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--c2) 45%, transparent) 0%, transparent 62%); filter: blur(30px); opacity: .55; pointer-events: none; }
+.vp-tela { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .5s; }
+.vp-tela.on { opacity: 1; }
+.vp-plana { position: absolute; inset: 0 0 190px; display: grid; place-items: center; }
+.vp-carregando { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.vp-carregando span { width: 46px; height: 46px; border-radius: 50%; border: 3px solid rgb(255 255 255 / .15); border-top-color: var(--c2); animation: vp-gira .8s linear infinite; }
+@keyframes vp-gira { to { transform: rotate(360deg); } }
 .vp-fechar { position: absolute; top: 18px; right: 18px; width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgb(255 255 255 / .18);
-  background: rgb(255 255 255 / .08); color: #fff; display: grid; place-items: center; cursor: pointer; z-index: 2; }
-.vp-palco { position: relative; perspective: 1400px; cursor: grab; touch-action: none; user-select: none; }
-.vp-palco:active { cursor: grabbing; }
-.vp-giro { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
-.vp-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-.vp-frente .pm { pointer-events: none; }
-.vp-verso { transform: rotateY(180deg); display: grid; place-items: center; }
-.vp-verso__placa { width: 62%; height: 74%; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-  background: linear-gradient(145deg, var(--c1), var(--c2) 50%, var(--c3)); box-shadow: inset 0 0 0 6px rgb(255 255 255 / .35), 0 30px 60px rgb(0 0 0 / .45); color: #0c111d; text-align: center; padding: 20px; }
-.vp-verso__placa img { width: 54px; height: 54px; opacity: .9; }
-.vp-verso__placa b { font-size: 34px; font-weight: 800; letter-spacing: -.02em; } .vp-verso__placa b span { font-weight: 400; }
-.vp-verso__placa small { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; opacity: .75; }
-.vp-verso__placa em { font-style: normal; font-size: 14px; font-weight: 600; opacity: .8; }
-.vp-chao { position: absolute; left: 12%; right: 12%; bottom: -26px; height: 40px; border-radius: 50%; background: radial-gradient(ellipse, rgb(0 0 0 / .55), transparent 70%); filter: blur(6px); }
-.vp-info { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 0 16px; }
+  background: rgb(255 255 255 / .08); color: #fff; display: grid; place-items: center; cursor: pointer; z-index: 2; backdrop-filter: blur(8px); }
+.vp-info { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+  padding: 60px 16px 22px; background: linear-gradient(180deg, transparent, rgb(4 7 5 / .88) 55%); pointer-events: none; }
+.vp-info > * { pointer-events: auto; }
 .vp-nivel { font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--c2); }
 .vp-info h2 { margin: 0; font-size: 26px; font-weight: 700; }
 .vp-info p { margin: 0; display: inline-flex; align-items: center; gap: 6px; color: rgb(255 255 255 / .75); font-size: 14px; }
