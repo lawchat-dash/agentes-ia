@@ -2568,6 +2568,10 @@ class Atendimento:
                                   if (agente.config.get("funcoes") or {}).get("contrato_zapsign") else None,
             modelo_auditor=None if (self.config.modelo_falso or agente.config.get("auditor") is False)
                            else (modelos.get("auditor") or os.environ.get("AGENTESIA_MODELO_AUDITOR", "gpt-6-luna")),
+            # Verificador antes do envio (11/12): pergunta que o lead já respondeu não sai. `verificador: false` desliga.
+            modelo_verificador=None if (self.config.modelo_falso or agente.config.get("verificador") is False)
+                               else (modelos.get("verificador") or os.environ.get("AGENTESIA_MODELO_VERIFICADOR",
+                                                                                  "gpt-6-luna")),
             modelo_etapa=(etapa_atual.modelo if etapa_atual and etapa_atual.modelo else None)
                          or modelos.get("etapa") or self.config.modelo_padrao,
             esforco_etapa=modelos.get("esforco", "medium"),

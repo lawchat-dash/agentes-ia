@@ -60,6 +60,8 @@ class Entrada:
     modelo_etapa: str = "gpt-4.1"
     esforco_etapa: str = "medium"
     modelo_auditor: str | None = None                           # None = sinal vale sem conferir
+    # Verificador antes do envio (11/12): um modelo lê a conversa e barra a pergunta que o lead já respondeu. None = sem.
+    modelo_verificador: str | None = None
     enriquecer: Any = None      # async (fatos) -> [fatos novos com fonte], ex.: endereço pelo CEP
     conhecimento: dict[str, Any] = field(default_factory=dict)  # FAQ, objeções e dados do escritório
     fatos_sistema: dict[str, Any] = field(default_factory=dict) # nome, primeiro contato, contrato (do banco)
@@ -1104,6 +1106,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     marcas = [str(m) for m in (entrada.fatos.get(MARCA_PERGUNTOU) or []) if m]
     novas_marcas: list[str] = []
     tentativas: list[_Tentativa] = []
+    repeticao_barrada = False
     for _tentativa in range(2):
         conteudo = "\n".join(linhas) + ("\n\nCORRIJA: " + " ".join(correcao) if correcao else "")
         try:
@@ -1419,6 +1422,21 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    f"Sua resposta tem {juntas} perguntas. Faça UMA pergunta só, no fim (a mais importante "
                                    "para o roteiro); o resto vira frase afirmativa ou sai. Não confirme com \"..., certo?\" "
                                    "o que o lead disse com clareza."))
+        if entrada.modelo_verificador and not erros and not any(g.dura for g in guardas):
+            verificacao = await _verificar_repeticao(modelo, entrada, saida, [m["texto"] for m in mensagens
+                                                                              if m["tipo"] == "texto"])
+            if verificacao is not None and _tentativa == 0:
+                repeticao_barrada = True
+                guardas.append(_Guarda("ja_respondida_na_conversa", ORIENTACAO_JA_RESPONDIDA.format(
+                    prova=verificacao.prova[:200], pergunta=verificacao.pergunta[:200])))
+            elif verificacao is not None:
+                mensagens = _sem_a_pergunta(mensagens, verificacao.pergunta)
+            if (_tentativa == 1 and repeticao_barrada and not destino and etapa not in ETAPAS_SEM_PERGUNTA_NO_FIM
+                    and not _resposta_pede_algo(mensagens)):
+                # A IA tirou a pergunta repetida e não pôs outra: sem pergunta a conversa para. Vai o próximo dado
+                # do contrato, a próxima pergunta do roteiro que a IA ainda não fez ou a de reserva.
+                mensagens = mensagens + [{"tipo": "texto", "texto": _pergunta_de_reserva(
+                    entrada, saida, "zapsign" in acoes, True, produto, etapa)}]
         novas_marcas += [g.marca for g in guardas if g.marca and g.marca not in novas_marcas]
         saida.reprovacoes.append([{"codigo": "catalogo", "orientacao": e} for e in erros]
                                  + [{"codigo": g.codigo, "orientacao": g.orientacao} for g in guardas])
@@ -6693,6 +6711,45 @@ def _sem_retomar_a_pergunta(entrada: Entrada, mensagens: list[dict[str, Any]]) -
 
 
 _AGUARDA_A_RESPOSTA = re.compile(r"\b(?:aguardo|fico no aguardo|espero) (?:a |sua )?resposta\b")
+
+
+ORIENTACAO_JA_RESPONDIDA = ("O lead JÁ respondeu isto na conversa: \"{prova}\". Não pergunte \"{pergunta}\" de novo nem "
+                            "peça para confirmar: use a resposta dele (reconheça em poucas palavras) e termine com a "
+                            "PRÓXIMA pergunta do roteiro que ele ainda não respondeu (a conversa não pode parar).")
+
+
+async def _verificar_repeticao(modelo: Modelo, entrada: Entrada, saida: Saida, textos: list[str]) -> Any:
+    from app.cerebro import verificador
+
+    v = await verificador.verificar(modelo, historico=entrada.historico, novas=list(entrada.novas), resposta=textos,
+                                    nome_modelo=str(entrada.modelo_verificador))
+    saida.chamadas.extend(v.chamadas)
+    if v.falhou:
+        saida.eventos.append(_evento("verificador_falhou", "aviso", "provedor", v.motivo))
+        return None
+    if not v.repete or not v.pergunta:
+        return None
+    saida.eventos.append(_evento("pergunta_ja_respondida_barrada", "info", "lawchat",
+                                 "O verificador viu que a resposta perguntava algo que o lead já respondeu.",
+                                 trecho=v.pergunta[:160], prova=v.prova[:160], motivo=v.motivo[:200]))
+    return v
+
+
+def _sem_a_pergunta(mensagens: list[dict[str, Any]], pergunta: str) -> list[dict[str, Any]]:
+    """2ª tentativa ainda perguntou o que o lead já respondeu: a frase sai (o resto da resposta fica)."""
+    alvo = normalizar_texto(pergunta)
+    ficam = []
+    for m in mensagens:
+        if m.get("tipo") != "texto":
+            ficam.append(m)
+            continue
+        frases = _FRASE.findall(str(m.get("texto") or ""))
+        boas = [f for f in frases if not ("?" in f and (normalizar_texto(f).strip() in alvo or alvo in normalizar_texto(f)
+                                                         or _mesmo_assunto_da_pergunta(f, pergunta)))]
+        texto = "".join(boas).strip()
+        if texto:
+            ficam.append(m if len(boas) == len(frases) else {**m, "texto": texto})
+    return ficam if any(m.get("tipo") == "texto" for m in ficam) else mensagens
 
 
 def _avisos_de_pergunta_uma_vez(entrada: Entrada, saida: Saida, linhas: list[str]) -> list[str]:

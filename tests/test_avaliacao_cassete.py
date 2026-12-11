@@ -77,7 +77,8 @@ async def test_relogio_do_sistema_nao_entra_no_cassete(tmp_path):
     caso = cenario.casos(["06"])[0]
     await _gravar(caso, tmp_path)
     linhas = [json.loads(l) for l in executar.caminho_do_cassete(caso, tmp_path).read_text(encoding="utf-8").splitlines()]
-    conteudos = [l["conteudo"] for l in linhas if l["tipo"] == "pedido"]
+    # O verificador antes do envio (11/12) lê só a conversa e a resposta: não tem a linha do relógio.
+    conteudos = [l["conteudo"] for l in linhas if l["tipo"] == "pedido" and l.get("papel") != "verificador"]
     assert conteudos and all("Hoje é 10/03/2026" in c for c in conteudos)       # o relógio congelado do cenário
     hoje = datetime.now().strftime("%d/%m/%Y")
     assert hoje == "10/03/2026" or not any(hoje in c for c in conteudos)
