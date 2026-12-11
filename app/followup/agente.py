@@ -325,6 +325,9 @@ def limpar_mensagens(brutas: Any) -> list[str]:
 # "Você comentou que ..." e o que vem logo depois (AA P01 / Autismo P26: a retomada citava o que o lead nunca disse).
 _VOCE_DISSE = re.compile(r"voc[eê] (?:j[aá] )?(?:me )?(?:comentou|falou|contou|disse)\s+(?:que\s+|sobre\s+|d[oa]s?\s+)?"
                          r"((?:\S+\s*){1,8})", re.I)
+_EU_DISSE = re.compile(r"(?:j[aá] (?:te |lhe )?(?:expliquei|falei|contei|mostrei|mandei|disse)|como (?:eu )?(?:te |lhe )?"
+                       r"(?:expliquei|falei|disse|mostrei))\s+(?:que\s+|sobre\s+|d[oa]s?\s+|antes\s*,?\s*)?((?:\S+\s*){1,8})",
+                       re.I)
 _PALAVRAS_VAZIAS = {"que", "sobre", "seu", "sua", "seus", "suas", "uma", "para", "pra", "com", "ainda", "esta", "estava",
                     "tinha", "tem", "voce", "isso", "esse", "essa", "mais", "muito", "quando", "como", "aqui"}
 
@@ -344,6 +347,14 @@ def retomada_insegura(textos: list[str], historico: list[dict[str, Any]], sistem
                     if len(p) >= 4 and p not in _PALAVRAS_VAZIAS]
         if not palavras or not any(re.search(rf"\b{re.escape(p[:6])}", do_lead) for p in palavras):
             return "citou fala que o lead não disse"
+    # Auditoria de 10/12: "Já te expliquei que o auxílio-acidente é um benefício mensal..." sem a IA ter explicado (só
+    # tinha perguntado "Posso te explicar?"). O que a IA diz que já explicou precisa estar nas falas dela.
+    da_ia = _normal(" ".join(str(m.get("texto") or "") for m in historico if m.get("autor") != "lead"))
+    for achado in _EU_DISSE.finditer(junto):
+        palavras = [p for p in _normal(achado.group(1)).replace(",", " ").replace(".", " ").split()
+                    if len(p) >= 4 and p not in _PALAVRAS_VAZIAS]
+        if not palavras or sum(bool(re.search(rf"\b{re.escape(p[:6])}", da_ia)) for p in palavras) < max(1, -(-3 * len(palavras) // 4)):
+            return "disse que já explicou algo que não explicou"
     if inventado := conhecimento.fato_sem_fonte(textos, [sistema], falas):
         return f"valor ou prazo sem fonte: {inventado}"
     return None

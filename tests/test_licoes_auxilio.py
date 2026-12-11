@@ -253,3 +253,25 @@ def test_cliente_pergunta_do_andamento():
     assert turno._CLIENTE_ANTIGO_PELA_FALA.search(n("tem novidade do meu processo?"))
     assert not turno._CLIENTE_ANTIGO_PELA_FALA.search(n("como funciona o auxílio?"))
     assert not turno._CLIENTE_ANTIGO_PELA_FALA.search(n("já mandei os documentos pra vocês"))
+
+
+def test_bpc_autismo_com_adulto():
+    from types import SimpleNamespace
+    from tests.test_noite_motor_3 import BPC
+    assert turno._beneficiario_adulto_no_bpc_infantil(BPC, {"beneficiario_idade": 43})
+    assert turno._beneficiario_adulto_no_bpc_infantil(BPC, {"beneficiario_relacao": "proprio"})
+    assert not turno._beneficiario_adulto_no_bpc_infantil(BPC, {"beneficiario_idade": 7})
+    saida = SimpleNamespace(fatos_depois={"beneficiario_idade": 41}, eventos=[])
+    msgs = [{"tipo": "midia", "url": "https://x/audio/como-funciona-o-bpc-para-a-crianca.mp3"},
+            {"tipo": "texto", "texto": "O BPC é um salário mínimo por mês."}]
+    assert turno._sem_midia_de_crianca_para_adulto(BPC, saida, msgs) == msgs[1:]
+    assert turno._sem_midia_de_crianca_para_adulto(BPC, saida, msgs[:1]) == msgs[:1]
+
+
+def test_followup_nao_diz_que_explicou_o_que_nao_explicou():
+    from app.followup.agente import retomada_insegura
+    h = [{"autor": "você", "texto": "Posso te explicar como funciona o Auxílio Acidente?"}]
+    t = ["Já te expliquei que o auxílio-acidente é um benefício mensal que você recebe mesmo trabalhando. Ficou alguma dúvida?"]
+    assert retomada_insegura(t, h) == "disse que já explicou algo que não explicou"
+    h2 = h + [{"autor": "você", "texto": "O auxílio-acidente é um benefício mensal que você recebe mesmo trabalhando."}]
+    assert retomada_insegura(t, h2) is None

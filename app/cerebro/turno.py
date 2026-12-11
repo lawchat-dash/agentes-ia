@@ -643,6 +643,14 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     cliente_antigo_pela_fala = _cliente_antigo_pela_fala(entrada)
     if cliente_antigo_pela_fala and "cliente_antigo" not in extracao.sinais:
         extracao.sinais = [*extracao.sinais, "cliente_antigo"]
+    if "atendimento_presencial" in extracao.sinais and not _PEDE_PRESENCIAL.search(
+            normalizar_texto(" ".join(str(t or "") for t in entrada.novas))):
+        # Auditoria de 10/12 (3 leads do BPC): "é pra quem faz tratamento no CAPS", "estou no Poupatempo" e "como faz pra
+        # pedir?" viraram pedido de atendimento presencial e a IA respondeu "o atendimento é todo por aqui". Citar um
+        # lugar não é pedir para ser atendido lá.
+        extracao.sinais = [s for s in extracao.sinais if s != "atendimento_presencial"]
+        saida.eventos.append(_evento("presencial_recusado", "info", "lawchat", "O lead citou um lugar, mas não pediu "
+                                     "atendimento presencial.", texto=" ".join(entrada.novas)[:200]))
     if extracao.sinais:
         from app.cerebro.sinais import partes_do_auditor
         with tempos.passo("auditor"):
@@ -922,6 +930,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_que_falta)
     if _adulto_so_hiv_ou_dependencia(produto, saida.fatos_depois):
         linhas.append("\n" + LINHA_ADULTO_SO_HIV_OU_DEPENDENCIA)
+    elif _beneficiario_adulto_no_bpc_infantil(produto, saida.fatos_depois):
+        linhas.append("\n" + LINHA_BENEFICIARIO_ADULTO)
     if (_e_bpc(_familia(produto)) and str(saida.fatos_depois.get("guarda_com_quem_fala") or "") == "sim"
             and str(saida.fatos_depois.get("crianca_mora_com") or "") in ("quem_fala", "outro")):
         linhas.append("\n" + LINHA_GUARDA_DE_QUEM_FALA)
@@ -1668,6 +1678,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_balao_dobrado(mensagens)
     from app.cerebro.sem_robo import sem_fala_de_robo
     mensagens = sem_fala_de_robo(mensagens)          # 09/12: "Só pra confirmar", "Fico à disposição", Markdown
+    mensagens = _sem_midia_de_crianca_para_adulto(produto, saida, mensagens)
     if etapa in ("sdr", "closer", "periododegraca", "contratos", "assinatura"):
         mensagens = _sem_entendi_que_repete(mensagens, saida.fatos_depois, _ultima_resposta_da_ia(entrada.historico))
         mensagens = _sem_entendi_na_abertura(mensagens)
@@ -4184,6 +4195,41 @@ LINHA_ADULTO_SO_HIV_OU_DEPENDENCIA = (
     "esse caso\", e acione o Desqualificado.")
 
 
+# Auditoria de 10/12 (BPC Autismo, 3 leads adultos de 38, 43 e 41 anos): a IA perguntou "e na escola?", pediu laudo
+# "das terapeutas ou da escola" e mandou o áudio "como funciona o BPC para a criança" para quem pedia para si.
+LINHA_BENEFICIARIO_ADULTO = ("(sistema) Quem vai receber é ADULTO (18 anos ou mais). Não pergunte de escola, professora "
+                             "nem terapeutas da escola, e não fale \"a criança\": pergunte como a condição atrapalha o dia "
+                             "a dia, o trabalho e a vida em casa; laudo e relatório são do médico ou do CAPS. Não mande "
+                             "áudio ou vídeo feito para criança.")
+
+
+def _beneficiario_adulto_no_bpc_infantil(produto: Any, fatos: dict[str, Any]) -> bool:
+    from app.contrato.dados import idade_do_titular
+
+    if _familia(produto) != "bpc_infantil":
+        return False
+    idade = idade_do_titular(fatos)
+    if idade is not None:
+        return idade >= 18
+    return normalizar_texto(str(fatos.get("beneficiario_relacao") or "")) in (
+        "proprio", "propria", "eu", "o proprio", "a propria", "eu mesmo", "eu mesma")
+
+
+_MIDIA_DE_CRIANCA = re.compile(r"crianca|infantil|seu-filho|filho-a|para-o-seu-filho|bebe")
+
+
+def _sem_midia_de_crianca_para_adulto(produto: Any, saida: "Saida", mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not _beneficiario_adulto_no_bpc_infantil(produto, saida.fatos_depois):
+        return mensagens
+    ficam = [m for m in mensagens if not (m.get("tipo") == "midia" and _MIDIA_DE_CRIANCA.search(
+        normalizar_texto(str(m.get("url") or "")).replace(" ", "-") + " " + str(m.get("url") or "").lower()))]
+    if len(ficam) == len(mensagens) or not any(m.get("tipo") == "texto" for m in ficam):
+        return mensagens                       # sem outro texto, a mídia fica (melhor que a resposta vazia)
+    saida.eventos.append(_evento("midia_de_crianca_para_adulto", "info", "lawchat",
+                                 "Áudio ou vídeo feito para criança não foi enviado: quem vai receber é adulto."))
+    return ficam
+
+
 def _adulto_so_hiv_ou_dependencia(produto: Any, fatos: dict[str, Any]) -> bool:
     """Decisão do dono (07/12, Maria Elena: filho de 48 anos com HIV e alcoolismo): no BPC do Autismo/TDAH/TOD, adulto
     (18+) cuja condição é só dependência química e/ou HIV é desqualificado. Criança ou adolescente com HIV segue."""
@@ -6626,6 +6672,12 @@ MARCA_VARIAVEIS_SEM_VALOR = "_variaveis_sem_valor"      # ["LINK AVALIACAO GOOGL
 MARCA_FORA_DO_TEMA = "_fora_do_tema_seguidas"           # quantas mensagens seguidas fora do tema (B6)
 MARCA_SEM_CONTEUDO = "_sem_conteudo_seguidas"           # {"seguidas", "desconexas"}: lotes seguidos sem conteúdo
 MARCA_CORRENTE_SEGUIDAS = "_corrente_seguidas"          # lotes seguidos só com corrente encaminhada (1 resposta a cada 3)
+# Pedido de atendimento presencial de verdade: ir ao escritório, ser atendido pessoalmente, marcar horário, visita.
+_PEDE_PRESENCIAL = re.compile(
+    r"\b(?:pessoalmente|presencial\w*|pessoa a pessoa|cara a cara|ir (?:ai|ate ai|ate o escritorio|no escritorio|ao escritorio|"
+    r"la no escritorio|la|conversar|falar)|vou ai|posso ir|da (?:pra|para) ir|passar (?:ai|no escritorio|la)|"
+    r"(?:marcar|agendar) (?:um )?(?:horario|hora|atendimento|visita|reuniao)|visitar|atendimento (?:ai|no escritorio)|"
+    r"no escritorio de voces|ir ate voces|onde (?:voces )?atendem|vcs atendem (?:ai|la)|voces atendem (?:ai|la))\b")
 MARCA_PRESENCIAL = "_pediu_presencial"                # já pediu atendimento presencial uma vez (na 2ª, pausa)
 MARCA_PEDIU_PESSOA = "_pediu_pessoa"                   # o lead já pediu uma pessoa uma vez (no 2º pedido, pausa)
 MARCA_PEDIU_AUDIO = "_pediu_audio"                     # 1º "manda áudio" já foi com o áudio da objeção (no 2º, pausa)
