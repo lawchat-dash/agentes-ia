@@ -400,3 +400,13 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 .lc-eq-bt.is-sim { background: #00A32C; border-color: #00A32C; color: #fff; } .lc-eq-bt.is-sim:hover:not(:disabled) { background: #008A25; }
 .lc-eq-bt.is-nao { border-color: #FDA29B; color: #B42318; } .lc-eq-bt.is-nao:hover:not(:disabled) { background: #FEF3F2; }
 .lc-eq-bt.is-link { border: 0; background: none; color: #475467; text-decoration: underline; padding: 0 6px; }
+
+/* Áudio na conversa (Equipe × IA, 11/12): player largo e a transcrição numa caixa própria, com "ver tudo". */
+.lc-eq-msg-audio { min-width: min(360px, 100%); }
+.lc-eq-audio { display: block; width: 100%; min-width: 260px; height: 40px; margin: 6px 0 4px; border-radius: 999px; }
+.lc-eq-transc { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: rgb(255 255 255 / .7); border-left: 3px solid #00A32C; }
+.lc-equipe-chat__msg.is-humano .lc-eq-transc { border-left-color: #2563EB; }
+.lc-eq-transc__rot { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #667085; margin-bottom: 3px; }
+.lc-eq-transc p { margin: 0; font-size: 13px; line-height: 1.5; color: #1D2939; font-style: italic; white-space: pre-wrap; }
+.lc-eq-transc p.is-curto { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.lc-eq-transc button { margin-top: 4px; border: 0; background: none; padding: 0; font-size: 12px; font-weight: 700; color: #00852A; cursor: pointer; }

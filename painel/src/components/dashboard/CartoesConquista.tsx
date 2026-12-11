@@ -63,7 +63,7 @@ export function CartaoConquistas({ total }: { total: number }) {
                       <div className="lc-conq-vidro"><span>?</span><b>Placa surpresa</b></div>
                     </div>
                   )}
-                  <small>{tem ? <b>Conquistada</b> : ehProxima ? <>Próxima: faltam <b>{fmt(n.marca - total)}</b></> : `Desbloqueia em ${fmt(n.marca)} contratos`}</small>
+                  <small>{tem ? <b>Conquistada</b> : ehProxima ? <>Próxima: faltam <b>{fmt(n.marca - total)}</b></> : "Ainda escondida"}</small>
                 </div>
               );
             })}

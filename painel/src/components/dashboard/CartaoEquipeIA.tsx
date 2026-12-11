@@ -62,7 +62,7 @@ function tipoPelaUrl(url: string): string {
 }
 
 function Midia({ url, tipo }: { url: string; tipo: string }) {
-  if (tipo === "audio") return <audio controls preload="none" src={url} className="lc-equipe-chat__audio" />;
+  if (tipo === "audio") return <audio controls preload="metadata" src={url} className="lc-eq-audio" />;
   if (tipo === "video") return <video controls preload="none" src={url} className="lc-equipe-chat__video" />;
   if (tipo === "imagem") return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Imagem da conversa" className="lc-equipe-chat__img" /></a>;
   return <a href={url} target="_blank" rel="noreferrer">📎 Abrir arquivo</a>;
@@ -80,8 +80,39 @@ function Texto({ texto }: { texto: string }) {
   );
 }
 
+/** "[O atendente enviou um áudio. O que ele disse: …]" → a fala; "[O atendente enviou um áudio ao lead.]" → "" (só o aviso). */
+const AUDIO_TRANSCRITO = /^\[\s*(?:o|a)\s+(?:atendente|lead|cliente|equipe)[^\]]*?enviou (?:um )?áudio[^\]]*?(?:o que (?:ele|ela) disse:\s*([\s\S]*?))?\.?\s*\]$/i;
+
+function Transcricao({ texto }: { texto: string }) {
+  const [aberto, setAberto] = useState(false);
+  const longo = texto.length > 220;
+  return (
+    <div className="lc-eq-transc">
+      <span className="lc-eq-transc__rot">📝 Transcrição do áudio</span>
+      <p className={longo && !aberto ? "is-curto" : ""}>“{texto}”</p>
+      {longo && <button type="button" onClick={() => setAberto((v) => !v)}>{aberto ? "Ver menos" : "Ver tudo"}</button>}
+    </div>
+  );
+}
+
 function Balao({ m }: { m: Mensagem }) {
   const texto = (m.texto || "").trim();
+  const audioTexto = texto.match(AUDIO_TRANSCRITO);
+  if (audioTexto) {
+    const fala = (audioTexto[1] || "").trim();
+    const lado = m.autor === "lead" ? "esq" : "dir";
+    const rotulo = m.autor === "lead" ? "Lead" : m.autor === "ia" ? "IA" : m.autor === "humano" ? "Equipe" : "Automático";
+    if (!m.url_midia && !fala) return <div className="lc-equipe-chat__aviso">🎤 {rotulo} enviou um áudio · {hora(m.enviada_em)}</div>;
+    return (
+      <div className={`lc-equipe-chat__linha is-${lado}`}>
+        <div className={`lc-equipe-chat__msg is-${m.autor} lc-eq-msg-audio`}>
+          <small><b>{rotulo}</b> · {hora(m.enviada_em)} · 🎤 áudio</small>
+          {m.url_midia ? <audio controls preload="metadata" src={m.url_midia} className="lc-eq-audio" /> : <div className="lc-equipe-chat__sem">Áudio sem arquivo disponível</div>}
+          {fala && <Transcricao texto={fala} />}
+        </div>
+      </div>
+    );
+  }
   const enviada = texto.match(MIDIA_ENVIADA);
   const descricao = !enviada ? texto.match(CONTEUDO_MIDIA) : null;
   const url = m.url_midia || (enviada ? enviada[1] : null);
@@ -99,7 +130,7 @@ function Balao({ m }: { m: Mensagem }) {
         <small><b>{rotulo}</b> · {hora(m.enviada_em)}</small>
         {url && <Midia url={url} tipo={tipo} />}
         {!url && tipo !== "texto" && <div className="lc-equipe-chat__sem">[{tipo} sem arquivo disponível]</div>}
-        {corpo && (descricao ? <div className="lc-equipe-chat__desc">📝 {corpo}</div> : <Texto texto={corpo} />)}
+        {corpo && (descricao ? (tipo === "audio" ? <Transcricao texto={corpo} /> : <div className="lc-equipe-chat__desc">📝 {corpo}</div>) : <Texto texto={corpo} />)}
       </div>
     </div>
   );
