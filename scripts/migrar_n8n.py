@@ -142,6 +142,7 @@ DATAS_DAS_ETAPAS = [("sdr_at", "sdr"), ("closer_at", "closer"), ("contrato_at", 
 # ------------------------------------------------------------------------------------------------ limpeza da memória
 INVISIVEIS = re.compile("[​-‏⁠-⁤﻿]")    # o código TRACK do anúncio vem nesses caracteres
 FUNCOES = re.compile(r"functions?\.\w+\(\)")
+CHAMADA = re.compile(r"^Calling \w+ with input:", re.IGNORECASE)     # 11/12: 1.786 entraram como fala da IA
 ASSINATURA_HUMANA = re.compile(r"^\s*\*([^*\n]{2,60}?)\s+-\s+[^*\n]{2,60}:\*\s*")   # "*Nataly - Atendimento:*"
 URL = re.compile(r"https?://\S+")
 EXT_TIPO = {"ogg": "audio", "oga": "audio", "opus": "audio", "mp3": "audio", "m4a": "audio", "mp4": "video",
@@ -192,6 +193,8 @@ def pecas_da_linha(id_linha: int, tabela: str, mensagem: dict[str, Any]) -> list
     if tipo == "human":
         return [Peca(base, "lead", "texto", texto)]
     texto = FUNCOES.sub("", texto).strip()
+    if CHAMADA.match(texto):                          # registro de ferramenta do n8n ("Calling x with input: {...}")
+        return []
     if texto.startswith("{") and '"mensagem"' in texto:      # saída estruturada do n8n: {"nome_usuario": ..., "mensagem": ...}
         try:
             texto = str(json.loads(texto).get("mensagem") or "").strip() or texto

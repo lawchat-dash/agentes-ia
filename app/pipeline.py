@@ -136,6 +136,21 @@ class ModeloQueAnota:
         return getattr(self._modelo, nome)
 
 
+def _sem_eco_importado(historico: list[Any] | None) -> list[Any]:
+    """Migração do n8n (11/12): a mesma fala da IA antiga chegou duas vezes, pelo webhook (autor 'automacao') e pela
+    carga (autor 'ia'), com segundos de diferença. A IA via cada pergunta em dobro. Fica a da carga."""
+    if not historico:
+        return historico or []
+    da_ia = [(m.enviada_em, (m.para_a_ia() or "").strip()) for m in historico if getattr(m, "autor", "") == "ia"]
+    saida = []
+    for m in historico:
+        if getattr(m, "autor", "") == "automacao" and m.enviada_em and (texto := (m.para_a_ia() or "").strip()) and any(
+                t == texto and quando and abs((quando - m.enviada_em).total_seconds()) <= 180 for quando, t in da_ia):
+            continue
+        saida.append(m)
+    return saida
+
+
 class Atendimento:
     def __init__(self, repo: Repositorio, modelo: Modelo, config: Configuracao,
                  helena: ClienteHelena | None = None, digitar: bool = True, visao: Any | None = None,
@@ -2539,7 +2554,7 @@ class Atendimento:
                               etapa: str, pendentes: list[Any], lidos: dict[str, Any] | None = None) -> cerebro.Entrada:
         if lidos is None:
             lidos = await self._ler_para_o_turno(escritorio, agente, lead, None, consumo=False)
-        historico = self._valor(lidos["historico"])
+        historico = _sem_eco_importado(self._valor(lidos["historico"]))
         modelos = agente.config.get("modelos", {})
         produto = produtos.carregar(agente.produto, agente.config)
         etapa_atual = agente.etapa(etapa)

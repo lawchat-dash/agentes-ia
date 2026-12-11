@@ -522,11 +522,19 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     # extrator de IA nem é chamado: não há o que extrair, e o anúncio não vira fato.
     try:
         with tempos.passo("extrator"):
-            if limpeza.sobrou:
+            antigas = _conversa_antiga_sem_ficha(entrada, limpeza.historico)
+            if antigas:
+                # Lead importado (migração do n8n, 11/12) chega com a conversa e a ficha vazia: sem isto o motor e a
+                # IA perguntavam de novo tudo o que ele já tinha respondido no n8n. Uma vez: o extrator lê as falas
+                # antigas do lead junto com as novas.
+                _gravar_controle(saida, MARCA_FICHA_DA_CONVERSA_ANTIGA, True)
+                saida.eventos.append(_evento("ficha_da_conversa_antiga", "info", "lawchat",
+                                             f"A ficha foi montada lendo a conversa antiga ({len(antigas)} falas do lead)."))
+            if limpeza.sobrou or antigas:
                 extracao = await extrator.extrair(
                     modelo, nome_modelo=entrada.modelo_extrator, fatos_conhecidos=entrada.fatos,
                     historico=limpeza.historico, novas=entrada.novas, produto=produto, agora=agora,
-                    tolerar_falha=catalogo, de_audio=entrada.novas_de_audio,
+                    tolerar_falha=catalogo, de_audio=entrada.novas_de_audio, conversa_inteira=bool(antigas),
                 )
             else:
                 extracao = extrator.conferir({}, [], entrada.fatos, produto)
@@ -903,7 +911,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # Mídias que este turno pode mandar: só as do roteiro (sistema do papel, regras, objeções, base, boas-vindas) e de
     # config.midias. As URLs que vieram dos marcadores já estão nesses textos.
     permitidas = catalogo.midias_permitidas(sistema, bloco_base, boas_vindas, config=produto.config)
-    ja_enviadas = _midias_ja_enviadas(entrada)
+    ja_enviadas = _midias_ja_enviadas(entrada, permitidas)
     if entrada.modo_audio == "texto":
         # O áudio saiu do roteiro deste turno (vai o texto dele); se a IA ainda mandar o link, ele é trocado pelo texto
         # lá embaixo, em vez de cair como mídia desconhecida.
@@ -6752,6 +6760,22 @@ def _sem_a_pergunta(mensagens: list[dict[str, Any]], pergunta: str) -> list[dict
     return ficam if any(m.get("tipo") == "texto" for m in ficam) else mensagens
 
 
+MARCA_FICHA_DA_CONVERSA_ANTIGA = "_ficha_da_conversa_antiga"
+MINIMO_FALAS_ANTIGAS = 3
+
+
+def _conversa_antiga_sem_ficha(entrada: Entrada, historico: list[dict[str, Any]]) -> list[str]:
+    """Falas do lead na conversa anterior quando a ficha está vazia (só marcas do sistema) e a conversa já é longa:
+    lead importado. Uma vez por lead (marca)."""
+    if entrada.fatos.get(MARCA_FICHA_DA_CONVERSA_ANTIGA):
+        return []
+    if any(not str(k).startswith("_") and v not in (None, "") for k, v in (entrada.fatos or {}).items()):
+        return []
+    falas = [str(m.get("texto") or "").strip() for m in historico if m.get("autor") == "lead"]
+    falas = [f for f in falas if f]
+    return falas[-40:] if len(falas) >= MINIMO_FALAS_ANTIGAS else []
+
+
 def _avisos_de_pergunta_uma_vez(entrada: Entrada, saida: Saida, linhas: list[str]) -> list[str]:
     import hashlib
 
@@ -7620,12 +7644,34 @@ def _cpf_valido_pedido_de_novo(entrada: Entrada, fatos: dict[str, Any], textos: 
 _MIDIA_ENVIADA = re.compile(r"\[m[íi]dia enviada:\s*(https?://[^\]\s]+)\s*\]", re.IGNORECASE)
 
 
-def _midias_ja_enviadas(entrada: Entrada) -> set[str]:
-    """URLs das mídias que a IA já mandou nesta conversa (o pipeline grava "[mídia enviada: URL]"), normalizadas."""
+def _midias_ja_enviadas(entrada: Entrada, permitidas: set[str] | None = None) -> set[str]:
+    """URLs das mídias que a IA já mandou nesta conversa (o pipeline grava "[mídia enviada: URL]"), normalizadas.
+
+    Lead importado do n8n (11/12): a mídia antiga vem como "[Você enviou um vídeo ao lead: videoinicialPTV.]" e o
+    arquivo foi copiado para a biblioteca com o nome no fim ("<hex>-videoinicialptv.mp4"). A mídia do roteiro com o
+    mesmo nome conta como já enviada (senão o vídeo inicial e o "como funciona" iam de novo)."""
     from app.cerebro import catalogo
 
-    return {catalogo.normalizar_url(achado.group(1)) for m in entrada.historico if m.get("autor") == "você"
-            for achado in _MIDIA_ENVIADA.finditer(str(m.get("texto") or ""))}
+    enviadas = {catalogo.normalizar_url(achado.group(1)) for m in entrada.historico if m.get("autor") == "você"
+                for achado in _MIDIA_ENVIADA.finditer(str(m.get("texto") or ""))}
+    nomes = {_slug_do_arquivo(achado.group(1)) for m in entrada.historico if m.get("autor") == "você"
+             for achado in _MIDIA_IMPORTADA.finditer(str(m.get("texto") or ""))}
+    nomes.discard("")
+    for url in permitidas or ():
+        arquivo = catalogo.normalizar_url(url).rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
+        if any(arquivo == n or arquivo.endswith("-" + n) for n in nomes):
+            enviadas.add(catalogo.normalizar_url(url))
+    return enviadas
+
+
+_MIDIA_IMPORTADA = re.compile(r"\[Você enviou (?:um|uma) (?:vídeo|áudio|imagem|documento) ao lead: (.+?)\.?\]")
+
+
+def _slug_do_arquivo(nome: str) -> str:
+    import unicodedata
+
+    sem = "".join(c for c in unicodedata.normalize("NFKD", nome) if not unicodedata.combining(c)).casefold()
+    return re.sub(r"[^a-z0-9]+", "-", sem).strip("-")
 
 
 _LINK_SOZINHO = re.compile(r"^[ \t]*(https?://\S+)[ \t]*$", re.MULTILINE)

@@ -342,6 +342,7 @@ async def extrair(
     agora: datetime | None = None,
     tolerar_falha: bool = False,
     de_audio: Any = (),
+    conversa_inteira: bool = False,
 ) -> Extracao:
     from app.modelo import ErroModelo
 
@@ -349,6 +350,11 @@ async def extrair(
         from app.cerebro.produto import AuxilioAcidente
         produto = AuxilioAcidente()
     conteudo = montar_conteudo(fatos_conhecidos, historico, novas, agora, de_audio)
+    if conversa_inteira:
+        # Lead importado (11/12): a ficha está vazia e a conversa já aconteceu em outro sistema.
+        conteudo += ("\n\nATENÇÃO: este lead veio de outro sistema e a ficha está vazia. Extraia os fatos de TODA a "
+                     "CONVERSA ANTERIOR (as falas [lead]) e das mensagens novas; o trecho de prova pode ser de qualquer "
+                     "fala do lead.")
     extras = {"max_tokens": max_tokens_do_extrator(nome_modelo)} if _aceita_max_tokens(modelo) else {}
     textos_do_lead = [sem_nota_do_audio(t) for t in novas] + [m["texto"] for m in historico if m["autor"] == "lead"]
     try:

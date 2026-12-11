@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
 from app.modelo import Chamada
 
+
+
+# Migração do n8n (11/12): 1.786 linhas "Calling desqualificado with input: {...}" entraram como fala da IA. A IA lia
+# "você: Calling desqualificado..." na conversa (risco de copiar ou de achar que já desqualificou).
+CHAMADA_DE_FERRAMENTA = re.compile(r"^Calling \w+ with input:", re.IGNORECASE)
 
 @dataclass
 class Escritorio:
@@ -97,7 +104,10 @@ class Mensagem:
     midia_pendente_desde: datetime | None = None   # leitura de mídia em andamento (marca no banco, ver 005)
 
     def para_a_ia(self) -> str:
-        return (self.texto_extraido or self.texto or "").strip()
+        texto = (self.texto_extraido or self.texto or "").strip()
+        if self.autor in ("ia", "automacao") and CHAMADA_DE_FERRAMENTA.match(texto):
+            return ""          # registro de ferramenta do n8n importado ("Calling desqualificado with input: ..."), 11/12
+        return texto
 
 
 class Repositorio(Protocol):
