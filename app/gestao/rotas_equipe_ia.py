@@ -71,6 +71,12 @@ with base as materialized (
          exists (select 1 from agentesia_contratos k where k.id_lead = b.id and k.situacao = 'assinado') as assinado,
          (select x.fase from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado
            order by x.atualizado_em_helena desc nulls last limit 1) as fase_card,
+         -- Interrupção da IA (11/12): quem falou por último antes da equipe entrar (a IA esperando o lead = a equipe
+         -- interrompeu; o lead = a equipe foi responder) e quantos minutos depois dessa fala.
+         (select m.autor from agentesia_mensagens m where m.id_lead = b.id and m.enviada_em < b.equipe_em
+             and m.autor in ('ia', 'lead') order by m.enviada_em desc limit 1) as antes_autor,
+         extract(epoch from b.equipe_em - (select max(m.enviada_em) from agentesia_mensagens m where m.id_lead = b.id
+             and m.enviada_em < b.equipe_em and m.autor in ('ia', 'lead'))) / 60.0 as minutos_ate_equipe,
          -- conferência manual no Placar ("assinou" / "não assinou"): a última marcação vale
          (select (ev.detalhe->>'assinou')::boolean from agentesia_eventos ev where ev.id_lead = b.id
              and ev.tipo = 'contrato_conferido' order by ev.criado_em desc limit 1) as conferido
@@ -79,6 +85,28 @@ with base as materialized (
 select c.*, (equipe_em is not null and coalesce(fase_na_entrada, '') <> 'assinado' and (link_contrato or pediu_docs or assinado
              or coalesce(fase_card, '') in ('contratos', 'assinatura', 'assinado'))) as contrato_com_ajuda
   from c"""
+
+
+def _interrupcao(equipe: list[dict[str, Any]], fechou: list[dict[str, Any]]) -> dict[str, Any]:
+    """Quando a equipe entra: com a IA esperando a resposta do lead (interrompeu) ou para responder o lead (ajudou);
+    tempo até entrar (mediana, em minutos); em que etapa interrompe; e quanto cada caso vira contrato."""
+    ids_fechou = {id(r) for r in fechou}
+
+    def bloco(grupo: list[dict[str, Any]]) -> dict[str, Any]:
+        minutos = sorted(float(r["minutos_ate_equipe"]) for r in grupo if r.get("minutos_ate_equipe") is not None)
+        contratos = sum(1 for r in grupo if id(r) in ids_fechou)
+        return {"leads": len(grupo), "pct": round(100.0 * len(grupo) / len(equipe), 1) if equipe else None,
+                "minutos_mediana": round(minutos[len(minutos) // 2]) if minutos else None,
+                "ate_5_min": sum(1 for m in minutos if m <= 5),
+                "contratos": contratos, "conversao": round(100.0 * contratos / len(grupo), 1) if grupo else None}
+    interrompeu = [r for r in equipe if r.get("antes_autor") == "ia"]
+    ajudou = [r for r in equipe if r.get("antes_autor") == "lead"]
+    por_etapa: dict[str, int] = {}
+    for r in interrompeu:
+        nome = NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"] or "SDR (triagem)")
+        por_etapa[nome] = por_etapa.get(nome, 0) + 1
+    return {"interrompeu": bloco(interrompeu), "ajudou": bloco(ajudou),
+            "interrompeu_por_etapa": sorted(({"etapa": k, "leads": v} for k, v in por_etapa.items()), key=lambda x: -x["leads"])}
 
 
 def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
@@ -137,6 +165,7 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
         "contratos_com_ajuda_pct": pct(len(ajuda), len(equipe)),
         # A IA fechou sozinha: assinado sem a equipe, ou a equipe só entrou depois de assinado.
         "contratos_ia_mais_equipe": len(fechou),
+        "interrupcao": _interrupcao(equipe, fechou),
         "a_conferir": sum(1 for r in ajuda if r.get("conferido") is None and not no_contrato(r)),
         "conversao_por_etapa": sorted(({"etapa": k, "leads": v[0], "contratos": v[1], "pct": pct(v[1], v[0])}
                                        for k, v in conversao.items()), key=lambda x: -x["leads"]),

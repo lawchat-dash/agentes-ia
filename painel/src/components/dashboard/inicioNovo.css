@@ -309,3 +309,11 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 .lc-equipe-chat__img { max-width: 220px; border-radius: 8px; display: block; }
 .lc-interacao__sel { height: 26px; border-radius: 999px; border: 1px solid rgb(0 0 0 / .12); padding: 0 8px; font-size: 12px; background: #fff; max-width: 220px; }
 .lc-interacao__dias { flex-wrap: wrap; align-items: center; }
+/* interrupção da IA (11/12) */
+.lc-interrupcao__par { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 6px; }
+.lc-interrupcao__par > div { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgb(0 0 0 / .06); }
+.lc-interrupcao__par strong { font-family: var(--mono, ui-monospace, monospace); font-size: 22px; }
+.lc-interrupcao__par span { font-size: 13px; }
+.lc-interrupcao__par small { font-size: 12px; opacity: .7; }
+.lc-interrupcao__par .is-interrompeu { background: #fff7ed; border-color: #fed7aa; }
+.lc-interrupcao__par .is-ajudou { background: #f0faf7; border-color: #bbe5d6; }

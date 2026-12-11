@@ -33,10 +33,14 @@ interface EquipeIA {
   contratos_assinados?: number;
   contratos_fora_do_horario?: number;
   contratos_fora_do_horario_pct?: number | null;
+  interrupcao?: {
+    interrompeu: BlocoInterrupcao; ajudou: BlocoInterrupcao; interrompeu_por_etapa: { etapa: string; leads: number }[];
+  };
   opcoes_escritorios?: { id: string; nome: string }[];
   opcoes_produtos?: string[];
   leads_para_conferir: LeadConferir[];
 }
+interface BlocoInterrupcao { leads: number; pct: number | null; minutos_mediana: number | null; ate_5_min: number; contratos: number; conversao: number | null }
 interface Mensagem { autor: string; tipo: string; texto: string | null; url_midia: string | null; enviada_em: string | null }
 
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
@@ -235,6 +239,34 @@ export function CartaoEquipeIA({ admin = false, escritorio }: { admin?: boolean;
         <div><dt>Equipe pediu documentos</dt><dd>{n(dados.pediu_documentos)}</dd></div>
         <div><dt>Cards movidos pela equipe</dt><dd>{n(dados.card_movido_pela_equipe)}</dd></div>
       </dl>
+      {dados.interrupcao && dados.equipe_entrou > 0 && (
+        <div className="lc-interrupcao">
+          <p className="lc-ini-cartao__sub" style={{ marginTop: 14 }}><b>Interrupção da IA</b>: quando a equipe entra na conversa.</p>
+          <div className="lc-interrupcao__par">
+            <div className="is-interrompeu">
+              <strong>{pct(dados.interrupcao.interrompeu.pct)}</strong>
+              <span>entrou com a IA <b>esperando o lead</b> responder ({n(dados.interrupcao.interrompeu.leads)})</span>
+              <small>
+                {dados.interrupcao.interrompeu.minutos_mediana != null ? `${n(dados.interrupcao.interrompeu.minutos_mediana)} min depois da IA (mediana) · ` : ""}
+                {n(dados.interrupcao.interrompeu.ate_5_min)} em até 5 min · viraram contrato: {n(dados.interrupcao.interrompeu.contratos)} ({pct(dados.interrupcao.interrompeu.conversao)})
+              </small>
+            </div>
+            <div className="is-ajudou">
+              <strong>{pct(dados.interrupcao.ajudou.pct)}</strong>
+              <span>entrou para <b>responder o lead</b> ({n(dados.interrupcao.ajudou.leads)})</span>
+              <small>
+                {dados.interrupcao.ajudou.minutos_mediana != null ? `${n(dados.interrupcao.ajudou.minutos_mediana)} min depois do lead (mediana) · ` : ""}
+                viraram contrato: {n(dados.interrupcao.ajudou.contratos)} ({pct(dados.interrupcao.ajudou.conversao)})
+              </small>
+            </div>
+          </div>
+          {dados.interrupcao.interrompeu_por_etapa.length > 0 && (
+            <p className="lc-ini-cartao__sub" style={{ margin: "6px 0 0" }}>
+              Onde interrompe: {dados.interrupcao.interrompeu_por_etapa.map((e) => `${e.etapa} ${n(e.leads)}`).join(" · ")}
+            </p>
+          )}
+        </div>
+      )}
       {dados.conversao_por_etapa.length > 0 && (
         <>
           <p className="lc-ini-cartao__sub" style={{ marginTop: 14 }}>Onde a equipe entrou e quanto virou contrato:</p>
