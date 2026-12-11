@@ -3,6 +3,8 @@ import asyncio, json, os, sys, urllib.request
 from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import migrar_n8n as m
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from app.gestao.leads_de_teste import NUMEROS_LAWCHAT
 S = sys.argv[1]; E = "af041f5c-ea00-48a5-9bf4-048217d35da5"
 m.DECISOES.update(json.load(open(f"{S}/decisoes_gasp.json", encoding="utf-8")))
 m.EXTRAS.extend(json.load(open(f"{S}/extras_gasp.json", encoding="utf-8")))
@@ -21,6 +23,7 @@ async def principal():
     with open(f"{S}/carga_gasp.jsonl", "w", encoding="utf-8") as f:
         for lead in leads:
             if lead.telefone in ja: continue
+            if (lead.telefone[2:4] + lead.telefone[-8:]) in NUMEROS_LAWCHAT: continue   # suporte e testes da LawChat
             d = lead.linha
             codigo, estado, motivo = m._etapa_e_estado(d)
             dec = m.DECISOES.get(str(d.get("user_number") or ""))
