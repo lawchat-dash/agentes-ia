@@ -25,6 +25,10 @@ from app.gestao.rotas import GESTAO, Contexto, _helena_do_escritorio, _repo
 api = APIRouter(prefix="/api")
 
 ETAPAS = 5                       # 01 boas-vindas · 02 como funciona · 03 WhatsApp · 04 CRM · 05 dados do escritório
+# 11/12 (dono): toda conta passa pelo guia, mesmo quando a equipe LawChat já ativou o agente antes do 1º acesso do cliente
+# (a conta caía direto no painel porque o portão só travava conta sem nenhum agente). Contas criadas antes desta data
+# (Coelho, Elson: já operando antes do guia existir) seguem a regra antiga: só travam se não tiverem nenhum agente.
+GUIA_OBRIGATORIO_DESDE = datetime(2026, 12, 5, tzinfo=timezone.utc)
 
 
 class Progresso(BaseModel):
@@ -44,7 +48,7 @@ def _json(valor: Any) -> dict[str, Any]:
 
 async def _situacao(pool: Any, id_escritorio: str) -> dict[str, Any]:
     """O que já está feito na conta, lido do banco (rápido, sem chamar a LawChat/Helena)."""
-    linha = await pool.fetchrow("select config from agentesia_escritorios where id = $1::uuid", id_escritorio)
+    linha = await pool.fetchrow("select config, criado_em from agentesia_escritorios where id = $1::uuid", id_escritorio)
     config = _json(linha["config"]) if linha else {}
     canais = await pool.fetchval(
         "select count(*) from agentesia_canais where id_escritorio = $1::uuid and ativo", id_escritorio) or 0
@@ -66,6 +70,7 @@ async def _situacao(pool: Any, id_escritorio: str) -> dict[str, Any]:
         "agentes_ativos": int(agentes),
         "agentes_total": int(agentes_total),
         "guia": config.get("guia") or {},
+        "conta_nova": bool(linha and linha["criado_em"] and linha["criado_em"] >= GUIA_OBRIGATORIO_DESDE),
     }
 
 
@@ -73,7 +78,11 @@ async def _situacao(pool: Any, id_escritorio: str) -> dict[str, Any]:
 async def ler_guia(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     situacao = await _situacao(_repo(pedido).pool, ctx.escritorio())
     guia = situacao.pop("guia")
-    return {"etapas": ETAPAS, "etapa": guia.get("etapa") or 1, "parte": guia.get("parte") or 1,
+    conta_nova = situacao.pop("conta_nova")
+    concluido = bool(guia.get("concluido_em"))
+    # Trava o painel até o guia terminar: conta nova sempre; conta antiga só sem nenhum agente.
+    obrigatorio = not concluido and (conta_nova or situacao["agentes_total"] == 0)
+    return {"obrigatorio": obrigatorio,"etapas": ETAPAS, "etapa": guia.get("etapa") or 1, "parte": guia.get("parte") or 1,
             "concluido": bool(guia.get("concluido_em")), "concluido_em": guia.get("concluido_em"),
             "atualizado_em": guia.get("atualizado_em"), "situacao": situacao}
 

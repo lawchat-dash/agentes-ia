@@ -8,6 +8,8 @@ export interface SituacaoGuia {
   etapa: number;
   parte: number;
   concluido: boolean;
+  /** O painel fica travado até o guia terminar (conta nova, mesmo com agente no ar). */
+  obrigatorio?: boolean;
   concluido_em: string | null;
   situacao: { canais: number; crm: boolean; dados: boolean; agentes_ativos: number; agentes_total?: number };
 }

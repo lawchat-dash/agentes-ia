@@ -115,3 +115,29 @@ async def test_agente_do_guia_nasce_em_modo_teste(ambiente):  # noqa: F811
     normal = await cliente.post(f"/api/produtos-ativados/{id_b}/ativar", headers=h, json=_payload(agentes_b, _oficial))
     assert normal.status_code == 200, normal.text
     assert await pool.fetchval("select modo from agentesia_agentes where id = $1::uuid", normal.json()["id_agente"]) == "producao"
+
+
+@pg
+async def test_guia_obrigatorio_mesmo_com_agente_ativado(ambiente):  # noqa: F811
+    """11/12 (dono): conta nova passa pelo guia mesmo com o agente já ativado pela equipe LawChat; conta antiga (criada
+    antes de GUIA_OBRIGATORIO_DESDE) só trava sem nenhum agente; guia concluído destrava."""
+    from tests.test_lixeira_solta_numero import _escritorio, _payload, _produto
+
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    _incluir_rotas(cliente)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    esc, h, zapi, _oficial = await _escritorio(cliente, pool, "Guia obrig", "token-bom-555555-" + uuid.uuid4().hex[:6])
+    assert (await cliente.get("/api/guia", headers=h)).json()["obrigatorio"] is True
+    id_a, agentes = await _produto(cliente, h, "Obrig")
+    ativado = await cliente.post(f"/api/produtos-ativados/{id_a}/ativar", headers=h, json=_payload(agentes, zapi))
+    assert ativado.status_code == 200, ativado.text
+    g = (await cliente.get("/api/guia", headers=h)).json()
+    assert g["situacao"]["agentes_total"] >= 1 and g["obrigatorio"] is True
+    # Conta antiga com agente: não trava.
+    await pool.execute("update agentesia_escritorios set criado_em = '2026-12-01' where id = $1::uuid", esc)
+    assert (await cliente.get("/api/guia", headers=h)).json()["obrigatorio"] is False
+    # Conta nova com o guia concluído: não trava.
+    await pool.execute("update agentesia_escritorios set criado_em = now() where id = $1::uuid", esc)
+    fim = (await cliente.put("/api/guia", json={"etapa": 5, "parte": 1, "concluido": True}, headers=h)).json()
+    assert fim["obrigatorio"] is False
