@@ -207,3 +207,23 @@ async def test_equipe_lawchat_entra_como_admin_na_conta_do_cliente(ambiente, mon
     await _entrar(cliente, email_g, "senha-gestor-123")
     r = await cliente.post("/api/atendimento/entrar", json={})
     assert r.status_code == 409 and chamadas == [email_g]
+
+
+@pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+async def test_login_integrado_desligado_na_conta(ambiente, monkeypatch):
+    """EXTERNAL_LOGIN_SETUP (Gasparotto, 11/12): mensagem clara e uma tentativa só, sem passar por outros usuários."""
+    from tests.test_gestao import _entrar
+
+    cliente, _simulada, email_admin, _banco = ambiente
+    chamadas: list[str] = []
+
+    async def login_falso(self, *, email, id_conta, destino=None):
+        chamadas.append(email)
+        raise helena_conta.ErroHelenaApi("erro_helena", 'HTTP 400: {"key":"EXTERNAL_LOGIN_SETUP","text":"O login integrado..."}', 400)
+
+    monkeypatch.setattr(helena_conta.HelenaConta, "login_integrado", login_falso)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    esc = (await cliente.post("/api/admin/escritorios", json={
+        "nome": "Sem login", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:8]})).json()["escritorio"]
+    r = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={})
+    assert r.status_code == 409 and "login integrado não está ligado" in r.json()["detail"] and len(chamadas) == 1

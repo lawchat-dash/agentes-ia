@@ -3022,6 +3022,12 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
     try:
         resposta = await helena.login_integrado(email=email, id_conta=str(id_conta), destino=destino)
     except ErroHelenaApi as erro:
+        if _login_integrado_desligado(erro):
+            # Gasparotto, 11/12: a plataforma responde EXTERNAL_LOGIN_SETUP para qualquer e-mail quando o login
+            # integrado não foi configurado na conta. Não adianta tentar outro usuário.
+            raise HTTPException(409, "O login integrado não está ligado nesta conta da LawChat, então o atendimento não "
+                                     "abre aqui dentro. Ligue o login integrado nos ajustes da conta (ou peça ao suporte "
+                                     "da plataforma) e tente de novo. Enquanto isso, use “Abrir em janela separada”.") from erro
         if not _usuario_fora_da_conta(erro):
             raise _erro_helena(erro) from erro
         # Equipe LawChat (superadmin): o e-mail dela não pertence à conta e a Helena só faz o login integrado com
@@ -3078,6 +3084,11 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
                                           + (f" como {email}" if email != str(ctx.usuario.get("email") or "").lower() else ""),
                                    depois={"id_lead": dados.id_lead, "pagina": dados.pagina, "entrou_como": email})
     return {"url": url, "expira_em": resposta.get("expiresIn")}
+
+
+def _login_integrado_desligado(erro: ErroHelenaApi) -> bool:
+    """A Helena responde 400 com a chave EXTERNAL_LOGIN_SETUP quando a conta não tem o login integrado configurado."""
+    return "EXTERNAL_LOGIN_SETUP" in str(erro.detalhe or "")
 
 
 def _usuario_fora_da_conta(erro: ErroHelenaApi) -> bool:
