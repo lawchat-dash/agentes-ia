@@ -25,19 +25,24 @@ const curta = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const fmtBRL = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
 
-export function GraficosInicio({ d, mostrarCusto, contratosTotal = 0, honorarios = null }: {
+export function GraficosInicio({ d, mostrarCusto, contratosTotal = 0, honorarios = null, atendidos = null }: {
   d: DashboardResumo; mostrarCusto: boolean; contratosTotal?: number; honorarios?: Honorarios | null;
+  /** Leads que a IA atendeu de fato (receberam resposta) no período: é o que gasta token (dono, 11/12). */
+  atendidos?: { total: number; serie: { dia: string; n: number }[] } | null;
 }) {
   const k = d.kpis;
   const metricas = useMemo<Metrica[]>(() => {
     const lista: Metrica[] = [
-      { rotulo: "Leads", valor: k.leads, icone: Bot, variacao: k.leads_variacao, sub: `nos últimos ${d.periodo.dias} dias`,
-        serie: d.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.leads })) },
+      atendidos
+        ? { rotulo: "Atendidos pela IA", valor: atendidos.total, icone: Bot, sub: `leads que a IA respondeu nos últimos ${d.periodo.dias} dias`,
+            serie: atendidos.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.n })) }
+        : { rotulo: "Leads", valor: k.leads, icone: Bot, variacao: k.leads_variacao, sub: `nos últimos ${d.periodo.dias} dias`,
+            serie: d.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.leads })) },
       { rotulo: "Contratos assinados", valor: k.assinados, icone: FileSignature, variacao: k.assinados_variacao, sub: `nos últimos ${d.periodo.dias} dias`,
         serie: d.serie.map((s) => ({ rotulo: curta(s.dia), valor: s.assinados })) },
     ];
     return lista;
-  }, [d, k]);
+  }, [d, k, atendidos]);
   const custo = useMemo<Metrica[]>(() => {
     const lista: Metrica[] = [];
     if (mostrarCusto) lista.push({ rotulo: "Custo da IA", valor: k.custo_brl, formatar: fmtBRL, icone: CircleDollarSign, variacao: k.custo_variacao,

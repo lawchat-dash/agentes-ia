@@ -54,7 +54,7 @@ interface Metricas {
   agentes_ativos: number; agentes_total: number;
   /** Ligados de verdade (fora do modo teste). Servidor antigo não manda: vale agentes_ativos. */
   agentes_no_ar?: number;
-  ranking_agentes: { id: string; nome: string; situacao: string; modo: string; conversas: number; assinados: number; variacao: number | null }[];
+  ranking_agentes: { id: string; nome: string; situacao: string; modo: string; produto?: string | null; conversas: number; assinados: number; variacao: number | null }[];
   estados: { estado: string; total: number }[];
   resposta_media_s: number | null;
   atividades: { id: string; tipo: string; estado: string; motivo_estado: string | null; nome: string | null; telefone: string | null;
@@ -63,6 +63,8 @@ interface Metricas {
   produtos: { ativos: number; total: number };
   uf: { leads: Record<string, number>; contratos: Record<string, number> };
   consumo: ConsumoMes | null;
+  /** Leads que a IA atendeu de fato no período (11/12). */
+  atendidos?: { total: number; serie: { dia: string; n: number }[] };
   /** Contratos assinados de todo o tempo (placas de mérito, 10/12). */
   contratos_total?: number;
   /** Honorários projetados (só quem gere a conta recebe). */
@@ -380,7 +382,7 @@ export function TelaInicio() {
       }} />
 
       {/* Gráficos leves (SVG) dos últimos 30 dias: leads, contratos, custo, horários e conversão */}
-      {dash30.dados && <GraficosInicio d={dash30.dados} mostrarCusto={podeGerir} contratosTotal={v.contratos_total ?? 0} honorarios={podeGerir ? v.honorarios ?? null : null} />}
+      {dash30.dados && <GraficosInicio d={dash30.dados} mostrarCusto={podeGerir} contratosTotal={v.contratos_total ?? 0} honorarios={podeGerir ? v.honorarios ?? null : null} atendidos={v.atendidos ?? null} />}
 
       {/* Interação dos leads com a IA: 1ª a 4ª mensagem, parada na abertura e volta pelo follow-up (10/12) */}
       {podeGerir && <CartaoInteracao escritorio={escritorio} />}
@@ -461,7 +463,7 @@ export function TelaInicio() {
                           <span className="text-[11px] font-bold text-[#cbd5e1] tabular-nums w-3 text-right shrink-0">{i + 1}</span>
                           <div className="size-9 rounded-full grid place-items-center text-[13px] font-bold text-white shrink-0" style={{ background: CORES_AGENTES[i % CORES_AGENTES.length] }}>{inicial}</div>
                           <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-[#101828] truncate leading-tight">{a.nome}</div>
+                            <div className="text-[13px] font-semibold text-[#101828] truncate leading-tight" title={a.produto ? `${a.nome} · ${a.produto}` : a.nome}>{a.nome}{a.produto && <span className="font-normal text-[#667085]"> · {a.produto.replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "")}</span>}</div>
                             <div className="text-[11px] text-[#98A2B3] truncate">{a.conversas} {a.conversas === 1 ? "conversa" : "conversas"} · {a.situacao === "ativo" ? (a.modo === "producao" ? "ativo" : "em teste") : "pausado"}</div>
                           </div>
                         </div>

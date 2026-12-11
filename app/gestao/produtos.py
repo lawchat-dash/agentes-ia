@@ -616,14 +616,6 @@ async def meus_produtos(pedido: Request, lixeira: int = 0, ctx: Contexto = Depen
     return [_com_followup(linha) for linha in linhas]
 
 
-@api.get("/produtos-ativados/tickets-medios")
-async def ler_tickets_medios(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
-    """Ticket médio de cada produto ativado (honorários projetados do Painel inicial, 10/12)."""
-    cfg = await _pool(pedido).fetchval("select config from agentesia_escritorios where id = $1::uuid", ctx.escritorio())
-    cfg = (json.loads(cfg) if isinstance(cfg, str) else cfg) or {}
-    return {"tickets": cfg.get("tickets_medios") or {}}
-
-
 @api.get("/produtos-ativados/{id_ativado}")
 async def ver_ativado(id_ativado: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     pool = _pool(pedido)
@@ -701,29 +693,6 @@ SEM_NUMERO = ("Este produto está sem número de WhatsApp (o número foi liberad
 
 CAMPOS_ATIVADO = {"nome", "descricao", "faq", "objecoes", "conhecimento", "dados_escritorio", "regras_markdown", "integracoes",
                   "numero_ia", "rascunho", "status", "versao_template", "periodo_graca_ativo", "excluido_em", "canais"}
-
-
-@api.put("/produtos-ativados/{id_ativado}/ticket-medio")
-async def salvar_ticket_medio(id_ativado: str, dados: dict[str, Any], pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
-    """Guarda o ticket médio (R$) do produto em config.tickets_medios do escritório; 0 ou vazio apaga."""
-    pool = _pool(pedido)
-    await _ativado(pool, ctx.escritorio(), id_ativado)          # 404 se o produto não é deste escritório
-    try:
-        valor = round(float(dados.get("valor") or 0), 2)
-    except (TypeError, ValueError):
-        raise HTTPException(400, "Valor inválido.")
-    if valor < 0 or valor > 10_000_000:
-        raise HTTPException(400, "Valor fora do limite.")
-    if valor:
-        await pool.execute(
-            """update agentesia_escritorios set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('tickets_medios',
-                 coalesce(config->'tickets_medios', '{}'::jsonb) || jsonb_build_object($2::text, $3::numeric)) where id = $1::uuid""",
-            ctx.escritorio(), id_ativado, valor)
-    else:
-        await pool.execute(
-            """update agentesia_escritorios set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('tickets_medios',
-                 coalesce(config->'tickets_medios', '{}'::jsonb) - $2::text) where id = $1::uuid""", ctx.escritorio(), id_ativado)
-    return {"id_ativado": id_ativado, "valor": valor}
 
 
 @api.patch("/produtos-ativados/{id_ativado}")

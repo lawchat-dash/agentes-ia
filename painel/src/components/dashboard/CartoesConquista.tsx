@@ -24,7 +24,7 @@ export function CartaoConquistas({ total }: { total: number }) {
       </header>
       <div className="lc-conq-linha">
         <button type="button" onClick={() => setGaleria(true)} aria-label="Abrir todas as placas" style={{ padding: 0, background: "none", border: 0, cursor: "pointer" }}>
-          <PlacaMerito nivel={nivel} tamanho={150} bloqueada={!atual} />
+          <PlacaMerito nivel={nivel} tamanho={210} bloqueada={!atual} />
         </button>
         <div className="lc-conq-txt">
           <span className="lc-conq-olho">{atual ? `Nível ${atual.nome}` : "Primeira placa"}</span>
@@ -53,10 +53,17 @@ export function CartaoConquistas({ total }: { total: number }) {
           <div className="lc-conq-galeria">
             {NIVEIS_PLACA.map((n) => {
               const tem = total >= n.marca;
+              const ehProxima = !tem && proximo?.chave === n.chave;
+              // Só as conquistadas e a próxima à mostra; as outras ficam atrás do vidro até chegar a vez (dono, 11/12).
               return (
                 <div key={n.chave} className="lc-conq-item">
-                  <PlacaMerito nivel={n} tamanho={200} bloqueada={!tem} />
-                  <small>{tem ? <b>Conquistada</b> : `Faltam ${fmt(n.marca - total)} contratos`}</small>
+                  {tem || ehProxima ? <PlacaMerito nivel={n} tamanho={200} bloqueada={!tem} /> : (
+                    <div className="lc-conq-oculta" style={{ width: 200, height: 200 }}>
+                      <PlacaMerito nivel={n} tamanho={200} bloqueada animada={false} />
+                      <div className="lc-conq-vidro"><span>?</span><b>Placa surpresa</b></div>
+                    </div>
+                  )}
+                  <small>{tem ? <b>Conquistada</b> : ehProxima ? <>Próxima: faltam <b>{fmt(n.marca - total)}</b></> : `Desbloqueia em ${fmt(n.marca)} contratos`}</small>
                 </div>
               );
             })}
@@ -89,13 +96,12 @@ export function CartaoHonorarios({ h, dias }: { h: Honorarios; dias: number }) {
       {ajuda && (
         <p className="lc-hon-balao">Seguindo os processos operacionais certinho (atender, conferir o caso e protocolar), os contratos que a IA fechou
           projetam este valor de honorários: <b>contratos assinados × ticket médio</b> de cada produto. O ticket médio é configurado em
-          <b> Meus produtos › produto</b>.</p>
+          <b> definido pela equipe LawChat</b> para cada produto.</p>
       )}
       {semTicket ? (
         <div className="lc-hon-vazio">
-          <b>Configure o ticket médio dos seus produtos</b>
-          <span>Com o valor médio de honorários de cada produto, este cartão mostra quanto os contratos da IA projetam.</span>
-          <Link to="/meus-produtos" className="lc-hon-btn">Configurar em Meus produtos</Link>
+          <b>Em breve, os seus honorários projetados</b>
+          <span>A equipe LawChat define o valor médio de honorários de cada produto. Assim que estiver definido, este cartão mostra quanto os contratos da IA projetam.</span>
         </div>
       ) : <>
         <b className="lc-hon-valor">{reaisCurto(h.periodo)}</b>

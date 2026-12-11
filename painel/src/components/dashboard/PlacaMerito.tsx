@@ -1,7 +1,7 @@
 // Placas de mérito do Painel inicial (pedido do dono, 10/12): uma placa por marca de contratos assinados, no desenho do
 // artefato "Placas de mérito por nível" (acrílico na base escura com a marca LawChat). A placa é desenhada num quadro de
 // 360 × 360 e escalada para o tamanho pedido; flutua, brilha e solta faíscas (sem animação para quem pede menos movimento).
-import type { CSSProperties, ReactNode } from "react";
+import { useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import iconeLawChat from "@/assets/lawchat-icone.svg";
 import "./placaMerito.css";
 
@@ -23,6 +23,7 @@ export interface NivelPlaca {
 
 export const NIVEIS_PLACA: NivelPlaca[] = [
   { marca: 1, chave: "cristal", nome: "Cristal", cor: ["#B9F5C9", "#3FD56A", "#0A8A2E"], numero: ["#2BD45A", "#05581F"], base: ["#17402A", "#061A0D"], fundo: ["#F7FCF9", "#E4F2E8"], icone: "estrela" },
+  { marca: 10, chave: "turquesa", nome: "Turquesa", cor: ["#A7F3EF", "#14B8A6", "#0F766E"], numero: ["#2DD4BF", "#0F5F59"], base: ["#134E4A", "#042F2C"], fundo: ["#F0FDFB", "#D3F3EE"], icone: "estrela" },
   { marca: 20, chave: "esmeralda", nome: "Esmeralda", cor: ["#6BEA8E", "#00BC33", "#07762A"], numero: ["#2BD45A", "#05581F"], base: ["#17402A", "#061A0D"], fundo: ["#F3FBF5", "#D9EEDF"], icone: "trofeu" },
   { marca: 50, chave: "bronze", nome: "Bronze", cor: ["#F2C29A", "#C9814A", "#7A4420"], numero: ["#D88A4F", "#6E3A14"], base: ["#5A3418", "#2A170A"], fundo: ["#FCF6F1", "#F1E1D3"], icone: "trofeu" },
   { marca: 100, chave: "prata", nome: "Prata", cor: ["#EEF1F5", "#AEB6C2", "#6B7480"], numero: ["#9AA3AF", "#3F4752"], base: ["#374151", "#111827"], fundo: ["#F6F8FA", "#E4E8EE"], icone: "trofeu" },
@@ -72,15 +73,26 @@ export function PlacaMerito({ nivel, tamanho = 180, bloqueada = false, animada =
     "--pm-f1": nivel.fundo[0], "--pm-f2": nivel.fundo[1],
     width: tamanho, height: tamanho,
   } as CSSProperties;
+  // Inclina em 3D seguindo o mouse (só a placa viva).
+  const raiz = useRef<HTMLDivElement>(null);
+  const mover = (e: MouseEvent) => {
+    const el = raiz.current; if (!el || !animada || bloqueada) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty("--pm-rx", `${(((e.clientY - r.top) / r.height) - 0.5) * -14}deg`);
+    el.style.setProperty("--pm-ry", `${(((e.clientX - r.left) / r.width) - 0.5) * 16}deg`);
+  };
+  const sair = () => { raiz.current?.style.setProperty("--pm-rx", "0deg"); raiz.current?.style.setProperty("--pm-ry", "0deg"); };
   return (
-    <div className={`pm ${bloqueada ? "pm-bloq" : ""} ${animada && !bloqueada ? "pm-viva" : ""}`} style={vars}
+    <div ref={raiz} onMouseMove={mover} onMouseLeave={sair}
+      className={`pm ${bloqueada ? "pm-bloq" : ""} ${animada && !bloqueada ? "pm-viva" : ""}`} style={vars}
       role="img" aria-label={`Placa de mérito nível ${nivel.nome}: ${numero} ${nivel.marca === 1 ? "contrato assinado" : "contratos assinados"}${bloqueada ? " (ainda não conquistada)" : ""}`}>
       <div className="pm-quadro" style={{ transform: `scale(${tamanho / 360})` }}>
         <div className="pm-pontos" aria-hidden />
         <div className="pm-halo" aria-hidden />
         {!bloqueada && <div className="pm-faiscas" aria-hidden>{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} />)}</div>}
         <div className="pm-sombra" aria-hidden />
-        <div className="pm-flutua">
+        {!bloqueada && animada && <div className="pm-onda" aria-hidden />}
+        <div className="pm-inclina"><div className="pm-flutua">
           <div className="pm-costas" aria-hidden />
           <div className="pm-placa">
             <div className="pm-reflexo" aria-hidden />
@@ -110,8 +122,9 @@ export function PlacaMerito({ nivel, tamanho = 180, bloqueada = false, animada =
             <span className="pm-marca"><img src={iconeLawChat} alt="" /><b>law</b>chat</span>
             <i aria-hidden />
           </div>
-        </div>
+        </div></div>
       </div>
+      {bloqueada && <span className="pm-cadeado" aria-hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg></span>}
     </div>
   );
 }

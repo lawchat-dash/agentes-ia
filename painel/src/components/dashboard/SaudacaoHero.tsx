@@ -66,7 +66,6 @@ export function SaudacaoHero({ d }: { d: DadosHero }) {
     { rotulo: "conversas hoje", valor: <Conta v={d.pessoasHoje} /> },
     { rotulo: "leads qualificados", valor: <Conta v={d.qualificadosHoje} /> },
     { rotulo: "contratos assinados", valor: <Conta v={d.contratosHoje} /> },
-    { rotulo: "resposta média", valor: tempoCurto(d.respostaMediaS) },
   ];
   return (
     <section className="lc-hero" aria-label="Resumo de hoje">

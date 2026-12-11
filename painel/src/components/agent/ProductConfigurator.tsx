@@ -54,7 +54,6 @@ import { RecuperarRascunhoBanner } from "@/components/common/RecuperarRascunhoBa
 import { Aviso } from "@/components/common/Aviso";
 import { AvisoFollowupDesligado, type FollowupSituacao } from "@/components/followup/AvisoFollowupDesligado";
 import { AbaFollowup, tempoLegivel } from "@/telas/AgenteFollowup";
-import { TicketMedio } from "@/components/agent/TicketMedio";
 import { BotaoSeguir, BotaoVoltar, CabecaGuia, CascaGuia, GuiaAudios, GuiaComemoracao, GuiaComportamento, GuiaContratoPopup, GuiaIdentidade,
   GuiaLigar, GuiaTestar, artigo, coresDoGuia, numeroBonito, type LinhaResumo } from "@/components/agent/AtivacaoGuiada";
 import type { Agente } from "@/api";
@@ -3180,7 +3179,6 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
               <GuiaIdentidade nome={name} aoNome={setName} numeros={waNumbers} numero={selectedWhatsapp} aoNumero={setSelectedWhatsapp}
                 buscando={syncingWa} aoBuscar={() => void syncWhatsapp()} erro={waSyncError} />
             )}
-            {step === 1 && editData?.groupId && <div style={{ maxWidth: 760, margin: "0 auto" }}><TicketMedio idAtivado={editData.groupId} /></div>}
             {step === 2 && (
               <GuiaComportamento espera={responseDelay} aoEspera={setResponseDelay} tamanho={charsMsg} aoTamanho={setCharsMsg}
                 pausa={humanPause} aoPausa={setHumanPause} temperatura={temperature[0]} aoTemperatura={(v) => setTemperature([v])} />

@@ -216,7 +216,7 @@ section.lc-hero .lc-hero__pilula.is-off { background: #F1F3F2; color: var(--ink-
 section.lc-hero .lc-hero__pilula.is-off i { background: #A3ADA7; }
 section.lc-hero .lc-hero__titulo { color: var(--ink, #0C1811); font-size: 27px; font-weight: 650; letter-spacing: -.025em; max-width: 52ch; }
 section.lc-hero .lc-hero__hl { color: var(--brand-700, #00852A); }
-section.lc-hero .lc-hero__stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+section.lc-hero .lc-hero__stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
 section.lc-hero .lc-hero__stats > div { padding: 12px 14px; border-radius: 14px; background: #fff; border: 1px solid var(--line, #E2E9E4); }
 section.lc-hero .lc-hero__stats dt { color: var(--ink-3, #69786F); font-size: 12.5px; margin-top: 2px; }
 section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font-weight: 700; letter-spacing: -.02em; color: var(--ink, #0C1811); }

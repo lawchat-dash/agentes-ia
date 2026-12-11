@@ -91,6 +91,25 @@ def _um(sql: str) -> str:
 # Todos os números do Início numa consulta só (cada parte vira uma coluna JSON): antes eram 12 consultas em sequência,
 # e com o banco em us-west-2 cada ida custa ~200 ms. Parâmetros: $1 escritório, $2 início do período, $3 início do
 # período anterior, $4 hoje 00:00 e $5 ontem 00:00 (Brasília).
+# Contrato fechado para o cliente (dono, 10/12: "IA + equipe, sempre"; só o superadmin vê "só da IA", no Placar):
+# contrato assinado no sistema, card do CRM em contrato/assinatura/assinado ou conferido "assinou" no Placar; o que foi
+# conferido "não assinou" sai. Mesma regra do Placar (rotas_equipe_ia). Um por lead; "quando" = a assinatura, senão o card.
+_FECHADOS = """select l.id, l.id_agente,
+         coalesce((select min(coalesce(k.lead_assinou_em, k.assinado_em, k.concluido_em, k.atualizado_em)) from agentesia_contratos k
+                    where k.id_lead = l.id and k.situacao = 'assinado'),
+                  (select max(x.atualizado_em_helena) from agentesia_crm_espelho x
+                    where x.id_lead = l.id and not x.arquivado and x.fase in ('contratos', 'assinatura', 'assinado')),
+                  l.atualizado_em) as quando
+    from agentesia_leads l
+   where l.id_escritorio = $1::uuid and l.id not in (select id from fora)
+     and coalesce((select (ev.detalhe->>'assinou')::boolean from agentesia_eventos ev where ev.id_lead = l.id
+                    and ev.tipo = 'contrato_conferido' order by ev.criado_em desc limit 1), true)
+     and (exists (select 1 from agentesia_contratos k where k.id_lead = l.id and k.situacao = 'assinado')
+          or exists (select 1 from agentesia_crm_espelho x where x.id_lead = l.id and not x.arquivado
+                       and x.fase in ('contratos', 'assinatura', 'assinado'))
+          or exists (select 1 from agentesia_eventos ev where ev.id_lead = l.id and ev.tipo = 'contrato_conferido'
+                       and (ev.detalhe->>'assinou')::boolean))"""
+
 _SQL_METRICAS = "with " + leads_de_teste_cte("l.id_escritorio = $1::uuid") + "\nselect " + ",\n".join([
     _lista(_por_dia("agentesia_leads", "criado_em")) + " as leads_dia",
     _lista(_por_dia("agentesia_mensagens", "enviada_em")) + " as msgs_dia",
@@ -107,6 +126,8 @@ _SQL_METRICAS = "with " + leads_de_teste_cte("l.id_escritorio = $1::uuid") + "\n
              (select coalesce(sum(tokens_entrada + tokens_saida), 0) from agentesia_chamadas_ia where id_escritorio = $1::uuid and """ + chamada_fora() + """ and criado_em >= $3 and criado_em < $2)::bigint as tokens_antes,
              (select coalesce(sum(custo_usd), 0) from agentesia_chamadas_ia where id_escritorio = $1::uuid and """ + chamada_fora() + """ and criado_em >= $2)::float8 as custo_usd""") + " as totais",
     _lista("""select a.id, a.nome, a.situacao, a.modo, a.produto,
+                  (select b.nome from agentesia_produtos_ativados pa join agentesia_biblioteca_produtos b on b.id = pa.id_produto_biblioteca
+                    where pa.id_agente = a.id and pa.excluido_em is null order by pa.criado_em desc limit 1) as produto_nome,
                   (select count(*) from agentesia_leads l where l.id_agente = a.id and l.id not in (select id from fora) and l.criado_em >= $2)::int as conversas,
                   (select count(*) from agentesia_leads l where l.id_agente = a.id and l.id not in (select id from fora) and l.criado_em >= $3 and l.criado_em < $2)::int as conversas_antes,
                   (select count(distinct k.id_lead) from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
@@ -142,14 +163,23 @@ _SQL_METRICAS = "with " + leads_de_teste_cte("l.id_escritorio = $1::uuid") + "\n
                   count(*) filter (where f.situacao = 'enviado' and f.enviado_em >= $3 and f.enviado_em < $2 and exists (
                     select 1 from agentesia_mensagens m where m.id_lead = f.id_lead and m.autor = 'lead' and m.enviada_em > f.enviado_em))::int as respondidos_antes
            from agentesia_followups f where f.id_escritorio = $1::uuid and f.id_lead not in (select id from fora)""") + " as followup",
-    _um("""select count(distinct k.id_lead)::int as total from agentesia_contratos k
-           where k.id_escritorio = $1::uuid and k.situacao = 'assinado'""") + " as contratos_total",
-    _lista("""select pa.id::text as id_ativado, count(distinct k.id_lead)::int as total,
-                  count(distinct k.id_lead) filter (where coalesce(k.assinado_em, k.concluido_em, k.atualizado_em) >= $2)::int as periodo
-           from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
-           join agentesia_produtos_ativados pa on pa.id_agente = l.id_agente and pa.id_escritorio = $1::uuid
-           where k.id_escritorio = $1::uuid and k.situacao = 'assinado' and l.id not in (select id from fora)
-           group by 1""") + " as contratos_por_produto",
+    _um("select count(*)::int as total from (" + _FECHADOS + ") f") + " as contratos_total",
+    # Atendidos de fato (dono, 11/12): leads que receberam resposta da IA no período (o que gasta token), por dia e no total.
+    _lista(f"""select to_char(m.enviada_em at time zone '{FUSO}', 'YYYY-MM-DD') as dia, count(distinct m.id_lead)::int as n
+           from agentesia_mensagens m where m.id_escritorio = $1::uuid and m.autor = 'ia' and m.enviada_em >= $2
+             and m.id_lead not in (select id from fora) group by 1""") + " as atendidos_dia",
+    _um("""select count(distinct m.id_lead)::int as n from agentesia_mensagens m
+           where m.id_escritorio = $1::uuid and m.autor = 'ia' and m.enviada_em >= $2 and m.id_lead not in (select id from fora)""") + " as atendidos",
+    _lista("""select pa.id::text as id_ativado,
+                  coalesce(nullif(b.config_modelo->>'ticket_medio', '')::numeric, 0)::float8 as ticket,
+                  count(*)::int as total, count(*) filter (where f.quando >= $2)::int as periodo
+           from (""" + _FECHADOS + """) f
+           join agentesia_produtos_ativados pa on pa.id_agente = f.id_agente and pa.id_escritorio = $1::uuid
+           left join agentesia_biblioteca_produtos b on b.id = pa.id_produto_biblioteca
+           group by 1, 2""") + " as contratos_por_produto",
+    _um("""select count(*)::int as n from agentesia_produtos_ativados pa join agentesia_biblioteca_produtos b on b.id = pa.id_produto_biblioteca
+           where pa.id_escritorio = $1::uuid and pa.excluido_em is null
+             and coalesce(nullif(b.config_modelo->>'ticket_medio', '')::numeric, 0) > 0""") + " as produtos_com_ticket",
     _um("""select count(*) filter (where p.status = 'ativo')::int as ativos, count(*)::int as total,
                   coalesce(array_agg(distinct b.nome) filter (where p.status = 'ativo' and b.nome is not null), '{}') as nomes
            from agentesia_produtos_ativados p left join agentesia_biblioteca_produtos b on b.id = p.id_produto_biblioteca
@@ -197,17 +227,16 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         raise HTTPException(404, "Escritório não encontrado.")
 
     contratos_total = int((_json(linha["contratos_total"], {}) or {}).get("total") or 0)
-    # Honorários projetados (pedido do dono, 10/12): contratos assinados de cada produto × o ticket médio que a conta
-    # configurou nele (config.tickets_medios). Só quem gere a conta vê (o atendente não).
-    cfg_esc = (escritorio.get("config") if isinstance(escritorio, dict) else getattr(escritorio, "config", None)) or {}
-    cfg_esc = json.loads(cfg_esc) if isinstance(cfg_esc, str) else cfg_esc
-    tickets = {k: float(v) for k, v in (cfg_esc.get("tickets_medios") or {}).items() if v}
+    atendidos_dia = {r["dia"]: r["n"] for r in _json(linha["atendidos_dia"], [])}
+    atendidos = int((_json(linha["atendidos"], {}) or {}).get("n") or 0)
+    # Honorários projetados (pedido do dono, 10/12): contratos assinados de cada produto × o ticket médio que a equipe
+    # LawChat definiu no produto da biblioteca (Admin › Produtos, config_modelo.ticket_medio). Só quem gere a conta vê.
     por_produto = _json(linha["contratos_por_produto"], [])
     honorarios = {
-        "periodo": round(sum(r["periodo"] * tickets.get(r["id_ativado"], 0) for r in por_produto), 2),
-        "total": round(sum(r["total"] * tickets.get(r["id_ativado"], 0) for r in por_produto), 2),
-        "produtos_com_ticket": len(tickets),
-        "contratos_sem_ticket": sum(r["total"] for r in por_produto if not tickets.get(r["id_ativado"])),
+        "periodo": round(sum(r["periodo"] * (r["ticket"] or 0) for r in por_produto), 2),
+        "total": round(sum(r["total"] * (r["ticket"] or 0) for r in por_produto), 2),
+        "produtos_com_ticket": int((_json(linha["produtos_com_ticket"], {}) or {}).get("n") or 0),
+        "contratos_sem_ticket": sum(r["total"] for r in por_produto if not r["ticket"]),
     } if ve_consumo else None
     leads_dia = {r["dia"]: r["n"] for r in _json(linha["leads_dia"], [])}
     msgs_dia = {r["dia"]: r["n"] for r in _json(linha["msgs_dia"], [])}
@@ -287,6 +316,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         "agentes_no_ar": len([a for a in ativos if (a.get("modo") or "producao") != "teste"]),
         "agentes_total": len(agentes),
         "ranking_agentes": [{"id": a["id"], "nome": a["nome"], "situacao": a["situacao"], "modo": a["modo"],
+                             "produto": a.get("produto_nome") or None,
                              "conversas": a["conversas"], "assinados": a["assinados"],
                              "variacao": variacao(a["conversas"], a["conversas_antes"])} for a in agentes[:5]],
         "estados": estados,
@@ -298,6 +328,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
                      "taxa_variacao": (taxa - taxa_antes) if taxa is not None and taxa_antes is not None else None},
         # Placas de mérito do Painel inicial (10/12): contratos assinados de todo o tempo (um por lead).
         "contratos_total": contratos_total,
+        "atendidos": {"total": atendidos, "serie": [{"dia": d["date"], "n": int(atendidos_dia.get(d["date"], 0))} for d in serie]},
         "honorarios": honorarios,
         "produtos": {"ativos": produtos.get("ativos", 0), "total": produtos.get("total", 0), "nomes": list(produtos.get("nomes") or [])},
         "uf": {"leads": geo_leads, "contratos": geo_contratos},

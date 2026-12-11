@@ -116,13 +116,31 @@ async def gravar_chamadas(conexao: Any, *, id_escritorio: str | None, chamadas: 
                                                    custo_usd, duracao_ms, sucesso, erro)
                values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10)""", linhas)
         return
+    # Conversa com um número da LawChat (suporte e testes da equipe) nunca é cobrada do cliente (dono, 11/12): isenta.
+    cobranca = "isenta" if await _conversa_da_lawchat(conexao, id_lead, id_turno) else "pendente"
     await conexao.executemany(
         """insert into agentesia_chamadas_ia (id_escritorio, id_turno, papel, modelo, tokens_entrada, tokens_saida,
                                                custo_usd, duracao_ms, sucesso, erro, tokens_cache, id_lead, id_agente,
-                                               codigo_etapa, origem, sem_preco)
-           values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::uuid, $13::uuid, $14, $15, $16)""",
-        [(*linha, (getattr(c, "tokens_cache", 0) or 0), id_lead, id_agente, codigo_etapa, origem, _sem_preco(c))
+                                               codigo_etapa, origem, sem_preco, cobranca)
+           values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::uuid, $13::uuid, $14, $15, $16, $17)""",
+        [(*linha, (getattr(c, "tokens_cache", 0) or 0), id_lead, id_agente, codigo_etapa, origem, _sem_preco(c), cobranca)
          for linha, c in zip(linhas, chamadas)])
+
+
+async def _conversa_da_lawchat(conexao: Any, id_lead: str | None, id_turno: str | None) -> bool:
+    """O lead da chamada (dado ou o do turno) escreve de um número da LawChat (NUMEROS_LAWCHAT)? Falha = cobra (False)."""
+    if not id_lead and not id_turno:
+        return False
+    from app.gestao.leads_de_teste import NUMEROS_LAWCHAT, _chave
+    numeros = ", ".join(f"'{n}'" for n in NUMEROS_LAWCHAT)
+    try:
+        return bool(await conexao.fetchval(
+            f"""select exists (select 1 from agentesia_leads l join agentesia_contatos ct on ct.id = l.id_contato
+                 where l.id = coalesce($1::uuid, (select t.id_lead from agentesia_turnos t where t.id = $2::uuid))
+                   and {_chave('ct.telefone_normalizado')} in ({numeros}))""", id_lead, id_turno))
+    except Exception:
+        log.exception("falha ao conferir se a conversa é de um número da LawChat")
+        return False
 
 
 async def gravar_teste(conexao: Any, *, id_escritorio: str, chamadas: list[Any], origem: str = "laboratorio",

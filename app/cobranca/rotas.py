@@ -95,6 +95,14 @@ def _para_cliente(carteira: dict[str, Any]) -> dict[str, Any]:
 
 
 # ============================================================================ cliente
+
+# Toda chamada à IA pertence a um agente (dono, 10/12: "Sem agente" não existe). Chamada sem agente gravado (transcrição,
+# leitura de imagem, resumo) vai para o agente do lead da conversa; sem lead, para o agente principal do escritório.
+_AGENTE_DA_CHAMADA = """coalesce(c.id_agente,
+    (select l.id_agente from agentesia_leads l where l.id = c.id_lead),
+    (select a0.id from agentesia_agentes a0 where a0.id_escritorio = c.id_escritorio
+      order by (a0.situacao = 'ativo') desc, a0.criado_em limit 1))"""
+
 @api.get("/carteira")
 async def ver_carteira(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     pool = _pool(pedido)
@@ -142,8 +150,8 @@ async def consumo_da_carteira(pedido: Request, dias: int = 30, detalhe: bool = F
     por_dia, por_agente, por_etapa, por_funcao = map(_linhas, await asyncio.gather(pool.fetch(
         f"""select (c.criado_em at time zone '{FUSO}')::date::text as dia, sum(c.custo_brl)::float8 as valor_brl
             from agentesia_chamadas_ia c where {filtro} group by 1 order by 1""", ctx.escritorio(), dias), pool.fetch(
-        f"""select coalesce(a.nome, 'Sem agente') as agente, sum(c.custo_brl)::float8 as valor_brl
-            from agentesia_chamadas_ia c left join agentesia_agentes a on a.id = c.id_agente
+        f"""select coalesce(a.nome, 'Agente removido') as agente, sum(c.custo_brl)::float8 as valor_brl
+            from agentesia_chamadas_ia c left join agentesia_agentes a on a.id = {_AGENTE_DA_CHAMADA}
             where {filtro} group by 1 order by 2 desc""", ctx.escritorio(), dias), pool.fetch(
         f"""select coalesce(c.codigo_etapa, 'fora da conversa') as etapa, sum(c.custo_brl)::float8 as valor_brl
             from agentesia_chamadas_ia c where {filtro} group by 1 order by 2 desc""", ctx.escritorio(), dias), pool.fetch(
@@ -224,9 +232,9 @@ async def _painel_de_consumo(pool: Any, esc: str, horas: int) -> dict[str, Any]:
                        sum(c.tokens_entrada + c.tokens_saida)::bigint as tokens
                 from agentesia_chamadas_ia c where {f} group by 1 order by 2 desc""", esc, horas),
         pool.fetch(
-            f"""with base as (select c.id_agente, c.id_lead, c.custo_brl, c.tokens_entrada + c.tokens_saida as tokens
+            f"""with base as (select {_AGENTE_DA_CHAMADA} as id_agente, c.id_lead, c.custo_brl, c.tokens_entrada + c.tokens_saida as tokens
                                 from agentesia_chamadas_ia c where {f})
-                select b.id_agente, coalesce(a.nome, 'Sem agente') as agente, sum(b.custo_brl)::float8 as valor_brl,
+                select b.id_agente, coalesce(a.nome, 'Agente removido') as agente, sum(b.custo_brl)::float8 as valor_brl,
                        sum(b.tokens)::bigint as tokens, count(*)::int as chamadas,
                        count(distinct b.id_lead)::int as conversas,
                        (select count(distinct k.id_lead) from agentesia_contratos k
@@ -277,13 +285,14 @@ async def _painel_de_consumo(pool: Any, esc: str, horas: int) -> dict[str, Any]:
                            and k.id_lead in (select b.id_lead from base b where not b.atual and b.id_lead is not null))::int as contratos_ant
                 from base""", esc),
         pool.fetch(
-            f"""select c.id_agente, coalesce(a.nome, 'Sem agente') as agente,
+            f"""with base as (select {_AGENTE_DA_CHAMADA} as id_agente, c.custo_brl from agentesia_chamadas_ia c
+                                where c.id_escritorio = $1::uuid and c.cobranca <> 'isenta' and c.criado_em >= {ini})
+                select b.id_agente, coalesce(a.nome, 'Agente removido') as agente,
                        (select pa.nome from agentesia_produtos_ativados pa
-                         where pa.id_agente = c.id_agente and pa.excluido_em is null order by pa.criado_em desc limit 1) as produto,
-                       sum(c.custo_brl)::float8 as valor_brl
-                from agentesia_chamadas_ia c left join agentesia_agentes a on a.id = c.id_agente
-                where c.id_escritorio = $1::uuid and c.cobranca <> 'isenta' and c.criado_em >= {ini}
-                group by c.id_agente, a.nome order by valor_brl desc""", esc))
+                         where pa.id_agente = b.id_agente and pa.excluido_em is null order by pa.criado_em desc limit 1) as produto,
+                       sum(b.custo_brl)::float8 as valor_brl
+                from base b left join agentesia_agentes a on a.id = b.id_agente
+                group by b.id_agente, a.nome order by valor_brl desc""", esc))
     t = _linha(totais) or {}
     total = round(t.get("creditos_brl") or 0, 6)
     conversas, contratos = t.get("conversas") or 0, t.get("contratos") or 0
@@ -422,7 +431,7 @@ async def _conversas_que_consumiram(pool: Any, esc: str, horas: int, ordem: str,
                 group by c.id_lead)
             select b.id_lead, b.valor_brl, b.tokens, b.chamadas, b.turnos, b.primeiro_em, b.ultimo_em, b.total_linhas,
                    ct.nome as contato, ct.telefone_normalizado as telefone, ca.numero_normalizado as canal,
-                   coalesce(a.nome, 'Sem agente') as agente, coalesce(b.id_agente_chamada, l.id_agente) as id_agente,
+                   coalesce(a.nome, 'Agente removido') as agente, coalesce(b.id_agente_chamada, l.id_agente) as id_agente,
                    (select count(*)::int from agentesia_mensagens m where m.id_lead = b.id_lead
                      and m.enviada_em >= now() - make_interval(hours => $2)) as mensagens,
                    exists (select 1 from agentesia_contratos k where k.id_lead = b.id_lead and k.situacao = 'assinado') as contrato_assinado

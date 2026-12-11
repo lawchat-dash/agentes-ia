@@ -133,7 +133,7 @@ export function BentoIndicadores({ d, chave }: { d: DadosBento; chave: string })
             <Topo icone={Reply} rotulo="Follow-up" cor="#00bc33" fundo="#e8f9ee" mexida="giro" />
             <div className="lc-bento__valor">{d.followup.enviados ? <>{d.followup.taxa ?? 0}%</> : <Numero valor={pend} chave={`${chave}-followup`} />}<Variacao v={d.followup.enviados ? d.followup.taxaVariacao : null} /></div>
             <span className="lc-bento__sub">
-              {d.followup.enviados ? <>{d.followup.respondidos.toLocaleString("pt-BR")} de {d.followup.enviados.toLocaleString("pt-BR")} voltaram a responder</> : pend ? `${pend} lembretes na fila` : "nenhum lembrete enviado ainda"}
+              {d.followup.enviados ? <>{d.followup.respondidos.toLocaleString("pt-BR")} de {d.followup.enviados.toLocaleString("pt-BR")} lembretes tiveram resposta</> : pend ? `${pend} lembretes na fila` : "nenhum lembrete enviado ainda"}
             </span>
             <Faixa pct={d.followup.enviados ? d.followup.taxa ?? 0 : 0} cor="#16a34a" />
           </div>

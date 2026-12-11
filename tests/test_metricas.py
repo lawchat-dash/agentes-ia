@@ -155,12 +155,15 @@ async def test_metricas_do_inicio(ambiente):
     assert m["ranking_agentes"][0]["assinados"] == 1
     # Placas de mérito e honorários projetados (10/12): total de contratos e contratos × ticket médio do produto.
     assert m["contratos_total"] >= 1 and m["honorarios"]["total"] == 0
-    id_ativado = await pool.fetchval(
-        "insert into agentesia_produtos_ativados (id_escritorio, id_agente, nome, status) values ($1::uuid, $2::uuid, 'Auxílio', 'ativo') returning id::text",
-        escritorio["id"], agente["id"])
-    assert (await cliente.put(f"/api/produtos-ativados/{id_ativado}/ticket-medio", json={"valor": 2000}, headers=h)).status_code == 200
-    assert (await cliente.get("/api/produtos-ativados/tickets-medios", headers=h)).json()["tickets"] == {id_ativado: 2000}
-    assert (await cliente.put(f"/api/produtos-ativados/{id_ativado}/ticket-medio", json={"valor": -5}, headers=h)).status_code == 400
+    assert m["atendidos"]["total"] >= 0 and len(m["atendidos"]["serie"]) == 30 and sum(d["n"] for d in m["atendidos"]["serie"]) >= m["atendidos"]["total"]
+    biblioteca = await pool.fetchval(
+        "insert into agentesia_biblioteca_produtos (nome, slug, status, config_modelo) values ('Auxílio', $1, 'publicado', '{\"ticket_medio\": 2000}'::jsonb) returning id",
+        "aux-" + uuid.uuid4().hex[:6])
+    await pool.execute(
+        "insert into agentesia_produtos_ativados (id_escritorio, id_agente, id_produto_biblioteca, nome, status) values ($1::uuid, $2::uuid, $3, 'Auxílio', 'ativo')",
+        escritorio["id"], agente["id"], biblioteca)
+    # O ticket médio é da equipe LawChat (produto da biblioteca); o cliente não tem rota para mudar.
+    assert (await cliente.put(f"/api/produtos-ativados/{biblioteca}/ticket-medio", json={"valor": 1}, headers=h)).status_code in (404, 405)
     hon = (await cliente.get("/api/inicio/metricas?dias=31", headers=h)).json()["honorarios"]
     assert hon["total"] >= 2000 and hon["total"] % 2000 == 0 and hon["periodo"] == hon["total"] and hon["produtos_com_ticket"] == 1
     assert {e["estado"]: e["total"] for e in m["estados"]} == {"ativo": 3, "pausado": 1, "encerrado": 1}

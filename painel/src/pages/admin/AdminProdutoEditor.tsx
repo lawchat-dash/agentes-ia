@@ -243,6 +243,8 @@ export default function AdminProdutoEditor() {
   const [regrasSistema, setRegrasSistema] = useState<Record<string, string>>({});
   // Honorários (transcrição do áudio) com {{campos}} → config_modelo.honorarios_texto.
   const [honorariosTexto, setHonorariosTexto] = useState("");
+  // Ticket médio do produto (honorários projetados do Painel inicial, 10/12): só a equipe LawChat define, aqui.
+  const [ticketMedio, setTicketMedio] = useState("");
   // Follow-up (padrão do catálogo)
   const [fupCadence, setFupCadence] = useState<FollowupCadenceItem[]>([]);
   const [fupRestart, setFupRestart] = useState(true);
@@ -310,6 +312,7 @@ export default function AdminProdutoEditor() {
       const rs = t.config_modelo?.regras_sistema;
       setRegrasSistema(rs && typeof rs === "object" && !Array.isArray(rs) ? rs : {});
       setHonorariosTexto(typeof t.config_modelo?.honorarios_texto === "string" ? t.config_modelo.honorarios_texto : "");
+      setTicketMedio(Number(t.config_modelo?.ticket_medio) > 0 ? String(Math.round(Number(t.config_modelo.ticket_medio))) : "");
 
       // Agentes do funil (o que o cliente realmente consome)
       const ags = await api<any[]>(`/biblioteca/produtos/${t.id}/agentes`).catch(() => [] as any[]);
@@ -427,7 +430,8 @@ export default function AdminProdutoEditor() {
       versao: form.versao,
       status: finalStatus,
       // O servidor junta com o config_modelo salvo (merge) e confere as regras do sistema (placeholders).
-      config_modelo: { ...(preserva.config_modelo ?? {}), regras_sistema: regrasSistema, honorarios_texto: honorariosTexto.trim() },
+      config_modelo: { ...(preserva.config_modelo ?? {}), regras_sistema: regrasSistema, honorarios_texto: honorariosTexto.trim(),
+        ticket_medio: Number(ticketMedio.replace(/\D/g, "")) || 0 },
       // Follow-up padrão: cadência + prompts por etapa, tudo no jsonb do produto.
       padrao_followup: {
         ...(preserva.padrao_followup ?? {}),
@@ -780,6 +784,14 @@ export default function AdminProdutoEditor() {
                 </SelectContent>
               </Select>
               <p className="text-[11px] text-muted-foreground">Contas com plano abaixo veem o produto bloqueado com “Disponível no plano …”. Quem já ativou continua com ele.</p>
+            </div>
+
+            {/* Ticket médio: entra nos "Honorários projetados" do Painel inicial dos clientes (contratos assinados × ticket). */}
+            <div className="space-y-1.5">
+              <Label>Ticket médio de honorários (R$)</Label>
+              <Input inputMode="numeric" placeholder="Ex.: 3500" value={ticketMedio}
+                onChange={(e) => setTicketMedio(e.target.value.replace(/\D/g, ""))} className="max-w-[220px]" />
+              <p className="text-[11px] text-muted-foreground">Valor médio de honorários de um contrato deste produto. Os clientes veem os <b>Honorários projetados</b> no Painel inicial (contratos assinados × este valor); eles não podem mudar. Vazio = não entra na conta.</p>
             </div>
 
             {/* Produto com MÍDIA: libera a Edição rápida de mídias / marcadores [[midia:]] no cliente. */}
