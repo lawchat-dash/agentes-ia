@@ -160,6 +160,12 @@ class HelenaConta:
                 "email": (dados.get("email") or "").strip().lower() or None}
 
     # ---------------------------------------------------------------- ações do atendimento
+    async def utm_da_sessao(self, id_sessao: str) -> dict[str, Any] | None:
+        """O anúncio de origem da conversa (10/12: o TRACK não chega pelo webhook, mas a sessão guarda o utm)."""
+        dados = await self._pedir("GET", f"chat/v2/session/{id_sessao}") or {}
+        utm = dados.get("utm")
+        return utm if isinstance(utm, dict) and utm else None
+
     async def contato_da_sessao(self, id_sessao: str) -> str | None:
         dados = await self._pedir("GET", f"chat/v2/session/{id_sessao}") or {}
         return dados.get("contactId")

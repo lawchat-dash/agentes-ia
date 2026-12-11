@@ -72,7 +72,7 @@ async def test_pipeline_poe_as_acoes_na_fila():
     def crm():                                           # sem a conferência de entrega (fila própria, fora do CRM)
         # sem a nota interna "atendimento iniciado" (pipeline, fora das automações)
         # nem a etiqueta do agente (06/12), conferida à parte
-        return [a for a in repo.acoes if a["tipo"] != "conferir_entrega" and not a["chave_unica"].endswith(":nota:atendimento_iniciado")
+        return [a for a in repo.acoes if a["tipo"] not in ("conferir_entrega", "buscar_origem") and not a["chave_unica"].endswith(":nota:atendimento_iniciado")
                 and ":etiqueta_agente:" not in a["chave_unica"]]
     assert [a["tipo"] for a in crm()] == ["mover_card", "etiquetar"]             # lead novo
     # frase completa: "sim"/"não" soltos sem a pergunta certa não viram fato (trava das respostas curtas)

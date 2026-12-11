@@ -1516,6 +1516,33 @@ class Executor:
             raise ErroHelenaApi("indisponivel", f"IA do resumo da conversa: {erro.motivo}") from erro
         return resultado
 
+    async def _buscar_origem(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """De onde o lead veio (10/12): o evento TRACK da Helena não chega pelo webhook, mas a sessão do atendimento
+        guarda o utm do anúncio (campanha, anúncio, título, link, clid). Lido uma vez, no lead novo; primeiro toque."""
+        from app import origem as origens
+
+        lead = contexto.get("lead") or {}
+        atual = lead.get("origem")
+        atual = atual if isinstance(atual, dict) else json.loads(atual or "{}")
+        if atual:
+            return {"motivo": "ja_tem_origem"}
+        if not lead.get("id_sessao_helena"):
+            return {"motivo": "sem_sessao"}
+        utm = await contexto["helena"].utm_da_sessao(lead["id_sessao_helena"])
+        origem = origens.ler_origem({"utm": utm}) if utm else None
+        if not origem:
+            return {"motivo": "sem_anuncio"}
+        gravou = await self._pool.fetchval(
+            """update agentesia_leads set origem = $2::jsonb
+                where id = $1::uuid and (origem is null or origem = '{}'::jsonb) returning true""",
+            lead["id"], json.dumps(origem, ensure_ascii=False))
+        if not gravou:
+            return {"motivo": "ja_tem_origem"}
+        await self._enfileirar(contexto, "nota", f"{lead['id']}:origem", {"texto": origens.nota_da_origem(origem)})
+        if any(origem.get(c) for c in ("campanha", "titulo", "conteudo", "termo")):
+            await self._enfileirar(contexto, "classificar_origem", f"{lead['id']}:origem:produto", {})
+        return {"origem": origem.get("origem"), "campanha": origem.get("campanha")}
+
     async def _classificar_origem(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         """Qual benefício o anúncio oferece (o antigo "UTM -> PRODUTO"). Mesmo anúncio = mesma resposta, sem chamar a IA."""
         from app import origem as origens
@@ -1659,7 +1686,7 @@ DESCRICOES = {"mover_card": "mover o card do CRM", "etiquetar": "trocar as etiqu
               "enviar_mensagem": "enviar a mensagem ao lead", "gerar_contrato": "gerar o contrato na ZapSign",
               "verificar_assinatura": "conferir a assinatura na ZapSign", "lembrar_assinatura": "lembrar o lead de assinar",
               "reenviar_link": "reenviar o link do contrato", "resumir_contrato": "fazer o resumo do contrato assinado",
-              "aviso_consumo": "avisar do consumo da IA", "alertar_lawchat": "avisar a equipe LawChat", "classificar_origem": "descobrir o benefício do anúncio",
+              "aviso_consumo": "avisar do consumo da IA", "alertar_lawchat": "avisar a equipe LawChat", "classificar_origem": "descobrir o benefício do anúncio", "buscar_origem": "ler o anúncio de origem do lead",
               "resumir_conversa": "refazer a ficha de memória da conversa",
               "conferir_entrega": "conferir a entrega das mensagens da IA",
               "cancelar_contrato": "cancelar a versão antiga do contrato na ZapSign",

@@ -641,6 +641,8 @@ class Atendimento:
         try:
             acoes, problema = automacoes.acoes_do_lead_novo(
                 agente.config, await self.repo.config_crm(escritorio.id), id_lead=lead.id)
+            # 10/12: o anúncio de origem (utm) vem da sessão da Helena; o TRACK não chega pelo webhook.
+            acoes = [*acoes, {"tipo": "buscar_origem", "chave_unica": f"{lead.id}:buscar_origem", "dados": {}}]
             await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=acoes)
             if problema:
                 await self._evento(escritorio.id, lead.id, None, "card_nao_criado", "aviso", "cadastro",
