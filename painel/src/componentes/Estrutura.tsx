@@ -217,7 +217,8 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
         <div className="lc-pilula">
           {/* Sino: central de notificações da IA (lead qualificado, IA pausada, contrato). Os erros técnicos entram só
               para a equipe LawChat na visão dela; na visão de cliente (e para o cliente), só as notificações de negócio. */}
-          {escritorio && <CentralNotificacoes escritorio={escritorio} erros={erros} mostrarErros={lawchat && !impersonando} />}
+          {/* O sino não soma os erros da IA (dono, 11/12): eles ficam só em Erros da IA. */}
+          {escritorio && <CentralNotificacoes escritorio={escritorio} />}
           {lawchat && !impersonando && !modoAdmin && (
             <Link to="/admin/escritorios" className="lc-btn-admin" title="Entrar no modo superadmin"><ShieldCheck />Admin</Link>
           )}

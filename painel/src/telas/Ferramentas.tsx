@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, Bell, BellRing, Library, Lock } from "lucide-react";
+import { ArrowRight, BellRing, Library, Lock } from "lucide-react";
 import { Cabecalho } from "../componentes/ui";
 import SpotlightCard from "@/components/reactbits/SpotlightCard";
 import "../estilo-ferramentas.css";
@@ -13,11 +13,9 @@ export function TelaFerramentas() {
       <Cabecalho eyebrow="Recursos extras" titulo="Ferramentas"
         texto="Recursos extras para potencializar seus agentes: avisos e mídias num só lugar." />
       <div className="fer-grade">
+        {/* Central de notificações e Avisos no WhatsApp num cartão só (dono, 11/12): os avisos ficam dentro da central. */}
         <Cartao icone={<BellRing />} cor="#00A32C" titulo="Central de notificações" novo onClick={() => navegar("/ferramentas/notificacoes")}
-          texto="Acompanhe ao vivo tudo o que acontece com os leads: qualificados, contratos, assinaturas e quem precisa da equipe." />
-        {/* Follow-up foi para Relatórios › Follow-up (pedido do dono, 11/12). */}
-        <Cartao icone={<Bell />} cor="#2563EB" titulo="Avisos no WhatsApp" onClick={() => navegar("/avisos")}
-          texto="Seja avisado no WhatsApp quando algo importante acontecer com um cliente: novos leads, contratos assinados e mais." />
+          texto="Acompanhe ao vivo o que acontece com os leads (qualificados, contratos, quem precisa da equipe) e escolha o que avisar no WhatsApp." />
         <Cartao icone={<Library />} cor="#7C3AED" titulo="Biblioteca de Mídia" onClick={() => navegar("/ferramentas/midia")}
           texto="Áudios, vídeos e imagens num só lugar, prontos para inserir nos prompts dos agentes." />
         {/* "Roteiros de gravação" saiu (pedido do dono, 08/12): o roteiro fica só dentro do produto, na ativação

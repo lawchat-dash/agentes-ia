@@ -314,14 +314,22 @@ export function TelaCentralAoVivo() {
       {/* ---------- lista + gráfico ---------- */}
       <div className="cv-grade" ref={listaRef}>
         <div className="cv-coluna">
+          {/* Abas (dono, 11/12: "melhore aqui tudo"): cada uma com a sua contagem no período, a cor do que ela mostra e
+              o fundo branco que desliza até a ativa. "Esperando" fica laranja forte quando tem alguém. */}
           <div className="cv-abas" role="tablist" aria-label="O que mostrar">
             {([
-              ["tudo", "Tudo", Inbox, null], ["esperando", "Esperando", Bell, esperando],
-              ["funil", "Funil", TrendingUp, null], ["intervencao", "Intervenção", Hand, c?.intervencao ?? null],
-            ] as [Aba, string, LucideIcon, number | null][]).map(([id, rotulo, Icone, n]) => (
-              <button key={id} type="button" role="tab" aria-selected={aba === id} className={`cv-aba${aba === id ? " on" : ""}`}
-                onClick={() => escolher(id, null, false)}>
-                <Icone size={16} />{rotulo}{n ? <span className="cv-aba-n">{n}</span> : null}
+              ["tudo", "Tudo", Inbox, prefs.grupos.reduce((s, g) => s + (c?.[g] ?? 0), 0), "#0B5E27"],
+              ["esperando", "Esperando", Bell, esperando, "#C2410C"],
+              ["funil", "Funil", TrendingUp, FUNIL.filter((g) => prefs.grupos.includes(g)).reduce((s, g) => s + (c?.[g] ?? 0), 0), "#00852A"],
+              ["intervencao", "Intervenção", Hand, c?.intervencao ?? null, "#DC5A26"],
+            ] as [Aba, string, LucideIcon, number | null, string][]).map(([id, rotulo, Icone, n, cor]) => (
+              <button key={id} type="button" role="tab" aria-selected={aba === id}
+                className={`cv-aba${aba === id ? " on" : ""}${id === "esperando" && n ? " alerta" : ""}`}
+                style={{ "--cv-cor": cor } as CSSProperties} onClick={() => escolher(id, null, false)}>
+                {aba === id && <motion.span layoutId="cv-aba-fundo" className="cv-aba-fundo" transition={{ type: "spring", stiffness: 480, damping: 38 }} />}
+                <span className="cv-aba-ic"><Icone size={16} /></span>
+                <span className="cv-aba-txt">{rotulo}</span>
+                {n !== null && dados && <span className="cv-aba-n">{n}</span>}
               </button>
             ))}
           </div>
