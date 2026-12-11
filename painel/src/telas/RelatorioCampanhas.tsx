@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import {
   Abas, BarraFiltros, BotoesExportar, CARTAO, CartaoHorarios, Cascata, Contador, DetalheDoAnuncio, EsqueletoRelatorio, FunilDegraus,
   ITEM_CASCATA, MenuFiltro, ModalTodosAnuncios, Posicao, Vazio, baixarCsv, exportarAnuncios, fmtBRL, fmtData, fmtHoras, fmtNum, fmtPct,
-  infoPlataforma, textoPeriodo, useAnimaGrafico, useFiltros, useFundoRelatorios, useOpcoesFiltro, type Anuncio, type EtapaFunil,
+  infoPlataforma, textoPeriodo, useAnimaGrafico, useFiltros, useFundoRelatorios, useOpcoesFiltro, CARTAO_LIMPO, EvolucaoDia, FunilCompacto, Surge, type Anuncio, type EtapaFunil,
 } from "./relatoriosComum";
 
 interface Grupo {
@@ -73,22 +73,12 @@ export function TelaRelatorioCampanhas() {
       <TooltipProvider delayDuration={150}>
         <div className="rl-relatorio space-y-6 pb-4">
           <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}
-            className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h1 className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight text-foreground md:text-2xl">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-[0_8px_18px_-8px_rgba(16,185,129,0.8)]"
-                  style={{ background: "linear-gradient(135deg,#34d36b,#0ea64a)" }}>
-                  <Megaphone className="h-[18px] w-[18px]" />
-                </span>
-                Análise de Campanhas
-              </h1>
-              <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                  {d ? `${fmtNum(d.kpis.leads)} leads sincronizados` : "Carregando…"}
-                </span>
-                <span className="text-muted-foreground/40">·</span>
-                Leads com dados UTM reais · {filtros.periodo === "tudo" ? "todo o período" : textoPeriodo(filtros.de, filtros.ate)}
+              <span className="block text-[11px] font-extrabold uppercase tracking-[0.1em] text-emerald-600">Relatórios</span>
+              <h1 className="text-[26px] font-bold leading-tight tracking-tight text-slate-900">Campanhas</h1>
+              <p className="mt-0.5 text-sm text-slate-500">
+                {d ? `${fmtNum(d.kpis.leads)} leads de anúncio ou link com UTM` : "Carregando…"} · {filtros.periodo === "tudo" ? "todo o período" : textoPeriodo(filtros.de, filtros.ate)}
               </p>
             </div>
             <FiltroCampanha valor={filtros.campanha} aoEscolher={(c) => mudar({ campanha: c })} />
@@ -141,53 +131,100 @@ const CURVAS = {
 };
 
 function CartoesQualificacao({ d }: { d: Campanhas }) {
+  // Desenho de 10/12 (igual ao Dashboard): cartões brancos, rótulo, número e o detalhe embaixo.
   const k = d.kpis;
-  const itens = [
-    { rotulo: "Total de Leads", valor: k.leads, pct: false, sub: "com dados UTM", icone: Users, cor: ["#60a5fa", "#2563eb"], curva: CURVAS.sobe },
-    { rotulo: "Qualificados", valor: k.qualificados_pct ?? 0, pct: true, sub: `${fmtNum(k.qualificados)} leads`, icone: UserCheck, cor: ["#38bdf8", "#0284c7"], curva: CURVAS.onda },
-    { rotulo: "Contratos Assinados", valor: k.conversao ?? 0, pct: true, sub: `${fmtNum(k.assinados)} leads`, icone: FileCheck, cor: ["#4ade80", "#16a34a"], curva: CURVAS.arco, destaque: true },
-    { rotulo: "Desqualificados", valor: k.desqualificados_pct ?? 0, pct: true, sub: `${fmtNum(k.desqualificados)} leads`, icone: UserX, cor: ["#f87171", "#dc2626"], curva: CURVAS.desce },
+  const itens: { rotulo: string; valor: number; pct?: boolean; sub: string; cor?: string }[] = [
+    { rotulo: "Leads de campanha", valor: k.leads, sub: "anúncio ou link com UTM" },
+    { rotulo: "Qualificados", valor: k.qualificados_pct ?? 0, pct: true, sub: `${fmtNum(k.qualificados)} leads` },
+    { rotulo: "Contratos assinados", valor: k.assinados, sub: `${fmtPct(k.conversao ?? 0)} dos leads viraram contrato`, cor: "text-emerald-700" },
+    { rotulo: "Desqualificados", valor: k.desqualificados_pct ?? 0, pct: true, sub: `${fmtNum(k.desqualificados)} leads` },
+    { rotulo: "Campanhas e anúncios", valor: k.campanhas, sub: `${fmtNum(k.anuncios)} anúncios · ${k.media_leads_por_anuncio != null ? `${k.media_leads_por_anuncio.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} leads por anúncio` : "sem anúncio"}` },
   ];
   return (
-    <Cascata className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4" passo={0.08}>
-      {itens.map((it, i) => {
-        const gid = `rl-camp-kpi-${i}`;
-        const [claro, forte] = it.cor;
-        return (
-          <motion.div key={it.rotulo} variants={ITEM_CASCATA} whileHover={{ y: -4 }}
-            className={cn("group relative overflow-hidden rounded-2xl border bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_28px_-16px_rgba(15,23,42,0.22)] transition-shadow hover:shadow-[0_18px_40px_-18px_var(--rl-sombra)]",
-              it.destaque ? "col-span-2 border-emerald-300 ring-2 ring-emerald-500/25 md:col-span-1" : "border-white")}
-            style={{ background: `linear-gradient(160deg, ${claro}3d 0%, ${claro}14 42%, #ffffff 78%)`, ["--rl-sombra" as string]: `${forte}66` }}>
-            <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: `linear-gradient(90deg, ${claro}, ${forte})` }} />
-            <div className="relative px-4 pb-2 pt-4 md:px-5">
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-[11px] font-semibold text-slate-700 md:text-xs">{it.rotulo}</p>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl text-white transition-transform duration-300 group-hover:rotate-[-6deg] group-hover:scale-110"
-                  style={{ background: `linear-gradient(135deg, ${claro}, ${forte})`, boxShadow: `0 8px 16px -8px ${forte}` }}>
-                  <it.icone className="h-[18px] w-[18px]" />
-                </div>
-              </div>
-              <div className="mt-2 text-2xl font-extrabold leading-none tracking-tight tabular-nums md:text-[32px]" style={{ color: forte }}>
-                <Contador valor={it.valor} casas={it.pct ? 1 : 0} sufixo={it.pct ? "%" : ""} />
-              </div>
-              <p className="mt-1.5 text-xs text-slate-500">{it.sub}</p>
+    <Cascata className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5" passo={0.05}>
+      {itens.map((it) => (
+        <motion.div key={it.rotulo} variants={ITEM_CASCATA} className="h-full">
+          <div className={cn(CARTAO_LIMPO, "flex h-full flex-col px-5 py-4")}>
+            <span className="text-[13px] font-medium text-slate-600">{it.rotulo}</span>
+            <div className={cn("mt-2 text-[30px] font-semibold leading-none tracking-tight tabular-nums", it.cor ?? "text-slate-900")}>
+              <Contador valor={it.valor} casas={it.pct ? 1 : 0} sufixo={it.pct ? "%" : ""} />
             </div>
-            <div className="relative mt-1 h-[46px] w-full" aria-hidden>
-              <svg className="absolute inset-0 h-full w-full" viewBox="0 0 320 80" preserveAspectRatio="none" fill="none">
-                <defs>
-                  <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={forte} stopOpacity="0.42" /><stop offset="100%" stopColor={claro} stopOpacity="0.02" />
-                  </linearGradient>
-                </defs>
-                <motion.path d={`${it.curva} L320,80 L0,80 Z`} fill={`url(#${gid})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.35 + i * 0.08, duration: 0.8 }} />
-                <motion.path d={it.curva} stroke={forte} strokeWidth={2.6} strokeLinecap="round" fill="none"
-                  initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.2 + i * 0.08, duration: 1.1, ease: [0.65, 0, 0.35, 1] }} />
-              </svg>
-            </div>
-          </motion.div>
-        );
-      })}
+            <p className="mt-auto truncate pt-3 text-xs text-slate-500">{it.sub}</p>
+          </div>
+        </motion.div>
+      ))}
     </Cascata>
+  );
+}
+
+function CampanhasTop({ d, filtrar }: { d: Campanhas; filtrar: (c: string) => void }) {
+  const top = [...d.campanhas].sort((a, b) => b.leads - a.leads).slice(0, 5);
+  const max = Math.max(1, ...top.map((c) => c.leads));
+  return (
+    <section className={cn(CARTAO_LIMPO, "h-full")} aria-label="Melhores campanhas">
+      <header className="mb-3 flex items-baseline justify-between gap-2">
+        <h3 className="text-[15px] font-semibold text-slate-900">Melhores campanhas</h3>
+        <span className="text-[11px] text-slate-400">clique para filtrar</span>
+      </header>
+      <ul className="space-y-2.5">
+        {top.map((c, k) => (
+          <li key={c.campanha}>
+            <button type="button" onClick={() => filtrar(c.campanha)} className="w-full text-left">
+              <span className="flex items-baseline justify-between gap-2 text-[13px]">
+                <span className="truncate text-slate-700">{c.campanha}</span>
+                <span className="shrink-0 tabular-nums text-slate-500"><b className="font-semibold text-slate-900">{fmtNum(c.leads)}</b> leads · <b className="font-semibold text-emerald-700">{fmtNum(c.assinados)}</b> contratos</span>
+              </span>
+              <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <motion.span className="block h-full rounded-full bg-emerald-500" initial={{ width: 0 }} whileInView={{ width: `${(c.leads / max) * 100}%` }}
+                  viewport={{ once: true }} transition={{ duration: 0.7, delay: k * 0.05 }} />
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function OrigemCompacta({ d }: { d: Campanhas }) {
+  const lista = [...d.plataformas].sort((a, b) => b.leads - a.leads).slice(0, 5);
+  const total = Math.max(1, lista.reduce((s, p) => s + p.leads, 0));
+  return (
+    <section className={cn(CARTAO_LIMPO, "h-full")} aria-label="De onde vêm">
+      <h3 className="mb-3 text-[15px] font-semibold text-slate-900">De onde vêm</h3>
+      {lista.length === 0 ? <p className="text-sm text-slate-400">Sem origem no período.</p> : (
+        <ul className="space-y-3">
+          {lista.map((p) => {
+            const info = infoPlataforma(p.plataforma);
+            return (
+              <li key={p.plataforma} className="flex items-center gap-3">
+                <span className="w-24 shrink-0 truncate text-[13px] text-slate-700">{p.nome}</span>
+                <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                  <motion.span className="block h-full rounded-full" style={{ background: info.cor }} initial={{ width: 0 }}
+                    whileInView={{ width: `${(p.leads / total) * 100}%` }} viewport={{ once: true }} transition={{ duration: 0.7 }} />
+                </span>
+                <span className="w-16 shrink-0 text-right text-[12px] tabular-nums text-slate-500">{fmtPct((p.leads / total) * 100)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function TempoCompacto({ d }: { d: Campanhas }) {
+  const h = d.tempo_ate_assinar.media_horas;
+  const dias = h == null ? null : h / 24;
+  return (
+    <section className={cn(CARTAO_LIMPO, "h-full")} aria-label="Tempo até fechamento">
+      <h3 className="text-[15px] font-semibold text-slate-900">Tempo até fechamento</h3>
+      <b className="mt-2 block text-[26px] font-semibold leading-tight tabular-nums text-slate-900">
+        {dias == null ? "–" : dias < 1 ? `${Math.max(1, Math.round(h ?? 0))} h` : `${dias.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${dias < 2 ? "dia" : "dias"}`}
+      </b>
+      <span className="text-[11px] text-slate-500">em média, do primeiro contato à assinatura{d.tempo_ate_assinar.mediana_horas != null ? ` · metade fecha em até ${fmtHoras(d.tempo_ate_assinar.mediana_horas)}` : ""}</span>
+      {dias == null && <p className="mt-3 text-[12px] text-slate-400">Ainda sem contrato assinado vindo de campanha.</p>}
+    </section>
   );
 }
 
@@ -661,25 +698,32 @@ function Conteudo({ d, abrir, filtrarCampanha, exportarCampanhas, exportarAnunci
     );
   }
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <CartoesQualificacao d={d} />
+      <Surge className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-5">
+        <div className="lg:col-span-2"><FunilCompacto etapas={d.funil.filter((e) => !["desqualificado", "nao_assinou"].includes(e.fase))} /></div>
+        <div className="lg:col-span-3"><EvolucaoDia leads={d.serie.map((x) => x.leads)} assin={d.serie.map((x) => x.assinados)} dias={d.serie.map((x) => x.dia)} rotuloLeads="Leads de campanha" /></div>
+      </Surge>
+      <Surge atraso={0.06} className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
+        <CampanhasTop d={d} filtrar={filtrarCampanha} />
+        <OrigemCompacta d={d} />
+        <TempoCompacto d={d} />
+      </Surge>
+      <h2 className="flex items-center gap-2 pt-3 text-sm font-bold uppercase tracking-[0.08em] text-slate-500"><Filter className="h-4 w-4 text-emerald-600" />Mais detalhes</h2>
+      <Alertas d={d} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <FunilDegraus etapas={d.funil} total={d.kpis.leads} titulo="Funil de Conversão por Campanha" icone={<Filter className="h-4 w-4 shrink-0 text-primary" />}
-          subtitulo="Jornada dos leads de anúncio ou UTM · passe o mouse para ver as campanhas" larguras={[100, 88, 76, 64, 52]} campanhasPorFase={campanhasPorFase} />
+        <FunilDegraus etapas={d.funil} total={d.kpis.leads} titulo="Funil por campanha" icone={<Filter className="h-4 w-4 shrink-0 text-primary" />}
+          subtitulo="Passe o mouse em cada etapa para ver as campanhas" larguras={[100, 88, 76, 64, 52]} campanhasPorFase={campanhasPorFase} />
         <RankingAnuncios d={d} abrir={abrir} />
       </div>
       <Comparacao d={d} />
       <TabelaCampanhas d={d} filtrar={filtrarCampanha} />
-      <Alertas d={d} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <TempoConversao d={d} />
         <Plataformas d={d} />
       </div>
       <CartaoHorarios horarios={d.horarios} subtitulo="Chegada dos leads de campanha e assinaturas (horário de Brasília)" />
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <LeadsPorDia d={d} />
-        <TesteAutomatico d={d} abrir={abrir} />
-      </div>
+      <TesteAutomatico d={d} abrir={abrir} />
       <p className="text-center text-[11px] text-muted-foreground/80">
         A origem é a do primeiro contato do lead (anúncio de clique para WhatsApp ou link com UTM). Atualizado em {new Date(d.gerado_em).toLocaleTimeString("pt-BR")}.
       </p>
