@@ -2331,9 +2331,12 @@ class Atendimento:
 
     @classmethod
     def _resposta_da_equipe(cls, m: Any, depois_de: Any) -> bool:
-        """Fala da equipe depois da mensagem do lead; a boas-vindas automática do WhatsApp não é resposta (09/12)."""
+        """Fala da equipe depois da mensagem do lead; a boas-vindas automática do WhatsApp não é resposta (09/12) e o
+        aviso "🕘 Aguardando mensagem" também não (11/12: dois leads da Coelho ficaram sem resposta por ele, um com
+        pergunta aberta). Mesmo filtro da equipe atendendo (_fala_real_da_equipe)."""
         texto = unicodedata.normalize("NFKD", str(getattr(m, "texto", "") or "")).encode("ascii", "ignore").decode()
-        return getattr(m, "autor", None) == "humano" and bool(m.enviada_em) and m.enviada_em > depois_de             and not cls._BOAS_VINDAS_AUTOMATICA.search(texto)
+        return getattr(m, "autor", None) == "humano" and bool(m.enviada_em) and m.enviada_em > depois_de \
+            and not cls._BOAS_VINDAS_AUTOMATICA.search(texto) and cls._fala_real_da_equipe(m)
 
     def _por_que_nao_atende(self, escritorio: Escritorio, agente: Agente | None, lead: Lead,
                             etapa: Any, modo: str) -> str | None:
