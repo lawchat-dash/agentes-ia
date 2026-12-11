@@ -969,6 +969,13 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             rotulos = ", ".join(_CAMPOS_OPCIONAIS[c][1] for c in sem_resposta if c in _CAMPOS_OPCIONAIS)
             linhas.append(f"\n(sistema) O lead já disse que não tem ou não sabe: {rotulos}. Não pergunte de novo nem "
                           "peça para confirmar; no resumo, \"não informado\".")
+    if _familia(produto) == "auxilio_acidente" and (idade := _idade_do_lead_no_acidente(entrada.novas)) is not None \
+            and idade != saida.fatos_depois.get(MARCA_IDADE_NO_ACIDENTE):
+        _gravar_controle(saida, MARCA_IDADE_NO_ACIDENTE, idade)
+    idade = saida.fatos_depois.get(MARCA_IDADE_NO_ACIDENTE)
+    if _familia(produto) == "auxilio_acidente" and isinstance(idade, int) and 14 <= idade < 18 \
+            and str(saida.fatos_depois.get("vinculo_na_data") or "") != "clt":
+        linhas.append("\n(sistema) " + LINHA_MENOR_DE_IDADE.format(idade=idade))
     if _familia(produto) == "auxilio_acidente" and (
             saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) or _acidente_de_crianca(entrada.novas)) \
             and _crianca_nao_vale(entrada, saida):
@@ -3341,10 +3348,42 @@ _TRABALHO_NO_ACIDENTE = re.compile(r"\b(?:trabalh\w*|servico|firma|empresa|obra|
 LINHA_INFANCIA_NAO_CONTA = "O acidente da infância não conta para este benefício; siga com o acidente de {ano}."
 
 
+# 11/12 (dono, lead da Coelho: "sofri um acidente de trabalho quando tinha 14 anos"): a idade do PRÓPRIO lead no
+# acidente. Menos de 14 = não existe registro (a marca da criança não cai nem com "ajudava na roça"); de 14 a 17, a IA
+# confirma se naquela idade ele já era registrado em carteira antes de seguir.
+MARCA_IDADE_NO_ACIDENTE = "_idade_no_acidente"
+LINHA_MENOR_DE_IDADE = ("O lead tinha {idade} anos no acidente: é raro ter carteira tão novo. Na pergunta da carteira, "
+                        "confirme a idade junto (\"Com {idade} anos você já era registrado(a) em carteira, CLT ou menor "
+                        "aprendiz?\"). Só siga com um \"sim\" claro; sem registro, desqualifica; não sabe, \"Análise da "
+                        "equipe\".")
+_IDADE_DO_LEAD = re.compile(
+    r"\b(?:quando (?:eu )?tinha|eu tinha|eu tava com|eu estava com|eu era de menor,? (?:com|tinha))\s+(\d{1,2})\s+anos\b"
+    r"(?!\s+de\s+(?:empresa|casa|servico|trabalho|carteira|registro|firma|contribuic\w*|inss|idade\s+(?:o|a)\s))|"
+    r"\b(?:com|aos) (\d{1,2}) anos,? (?:de idade,? )?(?:eu )?(?:sofri|me acidentei|cai|cortei|quebrei|me machuquei|perdi)\b")
+
+
+def _idade_do_lead_no_acidente(novas: list[str]) -> int | None:
+    """Idade do próprio lead no acidente, quando ele conta ("quando eu tinha 14 anos", "aos 12 anos sofri")."""
+    texto = normalizar_texto(" ".join(novas or []))
+    for m in _IDADE_DO_LEAD.finditer(texto):
+        if _PARENTE_COM_IDADE.search(texto[max(0, m.start() - 40):m.start()]):
+            continue                                     # "meu filho... quando tinha 7 anos": é o acidente de outro
+        idade = int(next(g for g in m.groups() if g))
+        if idade < 18:
+            return idade
+    return None
+
+
 def _crianca_nao_vale(entrada: "Entrada", saida: "Saida") -> bool:
     """A marca da criança deixa de valer: vínculo de trabalho na data do acidente, trabalho dito na descrição do acidente
-    ou o ano do acidente corrigido pelo extrator."""
+    ou o ano do acidente corrigido pelo extrator. Com a idade do próprio lead abaixo de 14 só a troca de acidente vale."""
     fatos = saida.fatos_depois
+    idade = fatos.get(MARCA_IDADE_NO_ACIDENTE)
+    if isinstance(idade, int) and idade < 14:
+        antes = entrada.fatos.get("acidente_ano")
+        return antes not in (None, "") and any(
+            f.get("chave") == "acidente_ano" and f.get("fonte", "extrator") != "sistema" and str(f.get("valor")) != str(antes)
+            for f in saida.fatos_novos)
     if str(fatos.get("vinculo_na_data") or "") in VINCULOS_QUE_TIRAM_A_CRIANCA:
         return True
     if _TRABALHO_NO_ACIDENTE.search(normalizar_texto(str(fatos.get("acidente_descricao") or ""))):
