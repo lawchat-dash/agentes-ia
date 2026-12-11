@@ -186,6 +186,28 @@ async def receber_evento_de_card(pool: asyncpg.Pool, id_escritorio: str, corpo: 
     return resultado
 
 
+async def _registrar_card_da_equipe(pool: asyncpg.Pool, id_escritorio: str, id_lead: str, evento: dict[str, Any],
+                                    config: dict[str, Any], lead: Any) -> None:
+    """Métrica: a equipe moveu o card (evento card_movido_pela_equipe, com a etapa da coluna). O card que NÓS movemos
+    (automação, link do contrato) volta como aviso da Helena e não conta."""
+    nosso = await pool.fetchval(
+        """select exists(select 1 from agentesia_acoes where id_lead = $1::uuid and tipo = 'mover_card'
+                         and dados->>'id_etapa_helena' = $2 and situacao in ('feita', 'executando', 'pendente')
+                         and criado_em > now() - make_interval(mins => $3))""",
+        id_lead, evento["id_etapa"], JANELA_DO_ECO_MIN)
+    if nosso:
+        return
+    etapas = etapas_da_coluna(config, evento["id_etapa"], lead["etapa_inicial"])
+    await pool.execute(
+        """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe, resolvido_em)
+           values ($1::uuid, $2::uuid, 'card_movido_pela_equipe', 'info', 'cliente', $3, $4::jsonb, now())""",
+        id_escritorio, id_lead,
+        "A equipe moveu o card no CRM" + (f" para a coluna de {etapas[0]}" if len(etapas) == 1 else "")
+        + "; o agente da IA não mudou.",
+        json.dumps({"coluna": evento["id_etapa"], "etapa_da_coluna": etapas[0] if len(etapas) == 1 else None,
+                    "etapa_atual": lead["etapa"], "id_card": evento["id_card"]}))
+
+
 async def _espelho_do_card(pool: asyncpg.Pool, id_escritorio: str, evento: dict[str, Any]) -> None:
     """Relatórios: o card já espelhado (agentesia_crm_espelho, migração 012) passa para a coluna nova na hora, sem
     esperar a varredura. Nome e fase da coluna vêm de outro card já visto nela; o resto a varredura completa."""
@@ -227,8 +249,12 @@ async def _mudou_de_coluna(pool: asyncpg.Pool, id_escritorio: str, evento: dict[
              situacao = 'ok', erro = null, sincronizado_em = now(), atualizado_em = now()""",
         id_escritorio, id_lead, evento["id_card"], evento["id_painel"] or crm.get("id_painel"), evento["id_etapa"])
     config = automacoes.config_efetiva(_json(lead["config_agente"]), crm)   # CRM automático: colunas fixas da conta
-    if config.get("seguir_coluna_do_crm") is False:
-        return {**base, "feito": "ignorado", "motivo": "seguir_coluna_desligado"}
+    if not config.get("seguir_coluna_do_crm"):
+        # 11/12 (dono, REGRA GERAL): mover o card nunca troca o agente nem a etapa da IA (o lead em Closer cujo card vai
+        # para "Contrato em elaboração" continua no Closer; trocar de agente confundia). O card só alimenta os relatórios
+        # (o espelho acima) e a métrica "card movido pela equipe". Só volta a trocar com seguir_coluna_do_crm = true.
+        await _registrar_card_da_equipe(pool, id_escritorio, id_lead, evento, config, lead)
+        return {**base, "feito": "ignorado", "motivo": "card_nao_muda_agente"}
     etapas = etapas_da_coluna(config, evento["id_etapa"], lead["etapa_inicial"])
     if not etapas:
         return {**base, "feito": "ignorado", "motivo": "coluna_sem_etapa"}

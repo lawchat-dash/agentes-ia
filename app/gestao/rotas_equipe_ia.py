@@ -64,11 +64,16 @@ with base as materialized (
 ), c as (
   select b.*,
          {_fase("coalesce((select h.etapa_para from agentesia_lead_etapas h where h.id_lead = b.id and h.criado_em <= b.equipe_em order by h.criado_em desc limit 1), 'sdr')")} as fase_na_entrada,
-         exists (select 1 from agentesia_lead_etapas h where h.id_lead = b.id and h.origem = 'equipe_crm') as card_equipe,
+         (exists (select 1 from agentesia_lead_etapas h where h.id_lead = b.id and h.origem = 'equipe_crm')
+          or exists (select 1 from agentesia_eventos ev where ev.id_lead = b.id and ev.tipo = 'card_movido_pela_equipe'))
+           as card_equipe,
          -- 11/12 (dono): "contrato pelo card" só quando a EQUIPE moveu o card para contrato/assinatura/assinado (card que
          -- o sistema moveu não conta por aqui; o contrato da IA já entra como "só IA").
          exists (select 1 from agentesia_lead_etapas h where h.id_lead = b.id and h.origem = 'equipe_crm'
-                   and {_fase('h.etapa_para')} in ('contratos', 'assinatura', 'assinado')) as card_equipe_contrato,
+                   and {_fase('h.etapa_para')} in ('contratos', 'assinatura', 'assinado'))
+         -- 11/12: o card não troca mais a etapa; o movimento da equipe fica no evento card_movido_pela_equipe
+         or exists (select 1 from agentesia_eventos ev where ev.id_lead = b.id and ev.tipo = 'card_movido_pela_equipe'
+                   and {_fase("ev.detalhe->>'etapa_da_coluna'")} in ('contratos', 'assinatura', 'assinado')) as card_equipe_contrato,
          exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor = 'humano' and m.enviada_em >= b.equipe_em
                    and m.texto ~* '{_LINK_CONTRATO}') as link_contrato,
          exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor = 'humano' and m.enviada_em >= b.equipe_em
