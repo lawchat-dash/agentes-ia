@@ -638,15 +638,11 @@ class Atendimento:
             self._em_segundo_plano("nota_pausa_humano", self._nota_interna(
                 escritorio, lead, f"{lead.id}:nota:pausa_humano:{id_mensagem or self._carimbo()}", texto),
                 escritorio, lead, None)
-<<<<<<< Updated upstream
         if id_mensagem and agente and self._LINK_DE_CONTRATO.search(evento.texto or ""):
             self._em_segundo_plano("card_aguardando_assinatura",
                                    self._card_aguardando_assinatura(escritorio, agente, lead), escritorio, lead, None)
-        if id_mensagem and self._precisa_ler_midia(evento, de_quem="atendente")                 and not self._ia_nao_atende(escritorio, agente, lead):
-=======
         if id_mensagem and self._precisa_ler_midia(evento, de_quem="atendente") \
                 and not self._ia_nao_atende(escritorio, agente, lead):
->>>>>>> Stashed changes
             # Áudio, imagem ou vídeo da equipe: lido depois da pausa, sem segurar o webhook (o n8n transcrevia o áudio e
             # descrevia a imagem). Assim a IA sabe o que a atendente disse quando a conversa voltar para ela.
             self._ler_em_segundo_plano(id_mensagem, lead, agente, evento, quem="o atendente")
