@@ -1175,7 +1175,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if sem_honorarios := _closer_sem_honorarios(entrada, produto, etapa, destino, mensagens, permitidas):
             guardas.append(_Guarda("honorarios_antes_de_contratos", sem_honorarios))   # na insistência, fica no Closer
         # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
-        if not do_lead.get("outro_produto") and _sem_pergunta_no_fim(
+        # 11/12 (Elson): mensagens cruzadas, a pergunta da IA acabou de sair; terminar sem outra pergunta é o certo.
+        if not do_lead.get("outro_produto") and not entrada.novas_antes_da_pergunta and _sem_pergunta_no_fim(
                 mensagens, etapa, destino, str(resposta.get("ferramenta") or ""), saida.fatos_depois, entrada.novas):
             guardas.append(_Guarda("sem_pergunta_no_fim",
                                    "A resposta terminou sem pergunta e a conversa para aí. Termine com UMA pergunta curta "
@@ -1778,6 +1779,13 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             mensagens = sem_pergunta
     saida.mensagens = [m if m["tipo"] == "midia" else p for m in mensagens
                        for p in (formatador.formatar([m]) if m["tipo"] == "texto" else [{**m, "espera_s": 2.0}])]
+    if destino and destino != "desqualificado" and _LEAD_DESISTIU.search(normalizar_texto(" ".join(entrada.novas))):
+        # 11/12 (Elson, lead real): "deixa quieto, vou deixar que ele se vire" e o motor passou para o Closer com
+        # "Maravilha! Nesse caso, conseguimos ajudar sim!" logo depois do "se mudar de ideia, estou por aqui".
+        saida.eventos.append(_evento("transferencia_segurada_lead_desistiu", "info", "lawchat",
+                                     f"Passagem para {destino} segurada: o lead disse que vai deixar para lá.",
+                                     destino=destino, etapa=etapa))
+        destino = ""
     if ferramentas["calculadora"] or _espera_um_sim(mensagens):
         # Nos papéis de qualificação (os que têm a calculadora) a resposta à pergunta em aberto decide o destino. Nos
         # outros, só quando a pergunta em aberto espera um "sim" ("Podemos iniciar a coleta dos seus dados?"): 28/11, o
@@ -2854,8 +2862,8 @@ def _saida_depois_do_acidente(fatos: dict[str, Any]) -> bool:
 
 LINHA_ANTES_DA_PERGUNTA = ("(sistema) A mensagem nova do lead foi enviada ANTES da sua última pergunta (ele ainda não "
                            "tinha lido): ela NÃO responde a essa pergunta. Responda em 1 frase só ao que ele trouxe de "
-                           "novo, se trouxe, e espere a resposta da sua última pergunta (pode repeti-la, curta). Não "
-                           "avance o roteiro nem passe de etapa.")
+                           "novo, se trouxe, e espere a resposta da sua última pergunta. NÃO repita essa pergunta nem "
+                           "com outras palavras (ele acabou de recebê-la). Não avance o roteiro nem passe de etapa.")
 LINHA_SEM_RESPOSTA = ("(sistema) A última mensagem não responde à pergunta: não reaja com \"Que bom!\" ou \"Combinado!\"; "
                       "se for número solto, pergunte uma vez o que quer dizer; senão, refaça a pergunta pendente em sim "
                       "ou não.")
@@ -5565,6 +5573,9 @@ def _fatos_respondem(entrada: Entrada, fatos_novos: list[dict[str, Any]], pergun
     return False
 
 
+_PEDIDO_SEM_INTERROGACAO = re.compile(r"\b(?:confirme|confirma|me (?:diga|diz|fala|informe|conta)|preciso saber)\b")
+
+
 def _pergunta_igual_seguida(entrada: Entrada, textos: list[str]) -> str | None:
     """Pergunta da resposta igual (semelhança > 0,85) ou do mesmo assunto (_mesmo_assunto_da_pergunta) de uma pergunta
     da ÚLTIMA mensagem da IA (sessão BPc, v3: a mesma pergunta 3 a 4 vezes seguidas; a trava da 3ª vez só via a 3ª).
@@ -5573,18 +5584,33 @@ def _pergunta_igual_seguida(entrada: Entrada, textos: list[str]) -> str | None:
     Também ficam de fora as retomadas que já eram o certo (testes da rodada 2 e da avaliação): o lead perguntou ou
     desconfiou e a IA respondeu e retomou; mandou só mídia, figurinha ou cumprimento; ou a pergunta é de permissão
     ("Podemos seguir com o seu caso?"). O "não sei" do lead conta como resposta de qualquer tamanho (piloto real)."""
+    from app.cerebro import resposta_curta
+
     if _liberou_repetir(entrada):
         return None
     novas = [str(t) for t in entrada.novas or [] if str(t).strip()]
     palavras = normalizar_texto(" ".join(t for t in novas if not t.lstrip().startswith("["))).split()
     # Só a resposta curta (o lead tentou responder: "sim", "ok", um número) ou o "não sei": depois de um relato ou de uma
     # objeção, a IA responde e retoma a pergunta pendente (o FORMATO manda; sousa_costa sc02).
-    if (not palavras or (len(palavras) > 6 and not _lead_nao_sabe(entrada)) or any("?" in t for t in novas)
+    # 11/12 (Elson, lead real): mensagem cruzada (enviada antes da última pergunta) não é relato que pede retomar: a
+    # pergunta acabou de sair, e a IA mandou a renda de novo 1 minuto depois.
+    # 11/12 (Coelho, lead real): "Sim,vou por o celular pra carregar mas pode enviar" ao "Podemos iniciar a coleta dos
+    # seus dados?" é um sim; a IA perguntou de novo. O sim no começo (com pontuação) é resposta, de qualquer tamanho.
+    comeca_com_sim = bool(novas) and (_sn := resposta_curta.sim_nao(normalizar_texto(novas[0]), novas[0])) is not None \
+        and _sn[0] == "sim"
+    if (not palavras or (len(palavras) > 6 and not _lead_nao_sabe(entrada) and not entrada.novas_antes_da_pergunta
+                         and not comeca_com_sim)
+            or any("?" in t for t in novas)
             or _lead_desconfia(novas) or all(p in _CUMPRIMENTO for p in palavras)):
         return None
     ultima = next((str(m.get("texto") or "") for m in reversed(entrada.historico or [])
                    if m.get("autor") in ("você", "ia") and str(m.get("texto") or "").strip()), "")
     anteriores = [normalizar_texto(q) for q in _PERGUNTA.findall(ultima)]
+    if not anteriores:
+        # 11/12 (Coelho, lead real): "preciso que você confirme se podemos iniciar a coleta dos seus dados" (pedido sem
+        # "?"), o lead disse "Sim" e a IA perguntou "Podemos iniciar a coleta dos seus dados?". O pedido conta.
+        frases = [f for f in _FRASE.findall(ultima) if _PEDIDO_SEM_INTERROGACAO.search(normalizar_texto(f))]
+        anteriores = [normalizar_texto(frases[-1])] if frases else []
     if not anteriores:
         return None
     if len({a for a in anteriores if len(a) >= 15}) >= 2:
@@ -5595,8 +5621,9 @@ def _pergunta_igual_seguida(entrada: Entrada, textos: list[str]) -> str | None:
         for q in _PERGUNTA.findall(texto or ""):
             atual = normalizar_texto(q)
             # A pergunta curta só conta quando é a mesma (A/B do BPC: "Sim pode." e de novo "É para você?").
+            # Pedir licença de novo vale depois de um relato; depois de um "sim" à licença, é a mesma pergunta (11/12).
             if (not atual or (len(atual) < 15 and atual not in anteriores) or _CONFERENCIA_DO_CONTRATO.search(atual)
-                    or _LICENCA_AMPLA.search(atual)):
+                    or (_LICENCA_AMPLA.search(atual) and not (comeca_com_sim or palavras[:1] == ["sim"]))):
                 continue
             if any(_mesmo_assunto_da_pergunta(atual, f) for f in anteriores):
                 return q.strip()
@@ -7995,6 +8022,11 @@ def _espera_um_sim(mensagens: list[dict[str, Any]]) -> bool:
     return bool(perguntas) and bool(_PERGUNTA_DE_SIM.search(perguntas[-1]))
 
 
+_LEAD_DESISTIU = re.compile(r"\b(?:deix\w* (?:quieto|pra la|para la|de lado)|esquece|desisti|desisto|"
+                            r"nao quero mais|vou desistir|nao vou (?:querer|fazer|continuar|seguir)|"
+                            r"(?:ele|ela) que se vir\w*|que (?:ele|ela) se vir\w*)\b")
+
+
 def _segurar_transferencia(entrada: Entrada, saida: Saida, destino: str, mensagens: list[dict[str, Any]],
                            papeis: dict[str, Any], etapa: str) -> str:
     """Passagem sem a frase de troca do destino e com uma pergunta do papel atual em aberto: a troca espera um turno
@@ -8828,6 +8860,7 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
               and not any(_CONVITE.search(normalizar_texto(str(m.get("texto") or ""))) for m in mensagens)
               and not _VAI_FAZER_DEPOIS.search(normalizar_texto(" ".join(entrada.novas)))
               and not _se_despediu(list(entrada.novas))
+              and not entrada.novas_antes_da_pergunta        # cruzadas: a última pergunta da IA continua valendo
               # o lead perguntou e a resposta dele ficou: a resposta é o próximo passo (a dúvida foi respondida)
               and not any("?" in str(t) for t in entrada.novas))
     if sem_texto or parada:

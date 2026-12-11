@@ -1429,6 +1429,8 @@ FORMATO_FERRAMENTAS = {
                   "    sem emoji nem lista, e a pergunta na mesma mensagem, assim:\n"
                   "      \"Achei aqui: Rua Maria de Lourdes da Cruz, no bairro Mantiqueira, em Belo Horizonte/MG. Qual o número\n"
                   "      da casa? Se tiver complemento (apto, bloco, fundos), me manda junto.\"\n"
+                  "    Se o lead já mandou o número junto (\"Rua Bahia lote 38\", \"nº 12\", \"casa 5\", \"quadra 3 lote 7\"),\n"
+                  "    não pergunte o número: diga o endereço com ele e pergunte só o complemento, se não disse.\n"
                   "    Não diga \"buscamos nos Correios\" nem \"encontrei seu endereço pelo CEP\". Número e complemento: se o lead\n"
                   "    mandou o número e o complemento, ou disse\n"
                   "    que é casa ou que não tem complemento (\"13 casa\", \"só o número\", \"não tem\"), está respondido: não\n"
