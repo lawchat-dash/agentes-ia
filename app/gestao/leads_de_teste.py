@@ -6,6 +6,8 @@ Pedido do dono (09/12): os números contam só os leads que a IA ATENDEU de fato
   - os números da LawChat (NUMEROS_LAWCHAT): o suporte (31) 4003-5627 e os de teste da equipe, (31) 9258-3701 e
     (31) 98693-6492. Vale para o lead que escreve desses números e para o que chega no canal (número da IA) deles.
     Comparados por DDD + 8 últimos dígitos (com ou sem o nono dígito).
+  Exceção (11/12, dono): o lead trazido de um fluxo antigo (origem.importado_de, ver scripts/migrar_n8n.py) conta mesmo
+  sem resposta da IA nova: o fluxo antigo é que o atendeu, e o filtro "Sistema" do Placar separa esses números.
 O custo da IA conta só as chamadas de turnos em produção de leads que contam (o teste e o laboratório ficam de fora).
 
 Nada é apagado: só deixa de ser contado. As conversas, o consumo do mês (limite e cobrança) e o histórico seguem iguais.
@@ -40,8 +42,9 @@ def lead_de_teste(l: str = "l") -> str:
                   and {_chave('ct_t.telefone_normalizado')} in ({numeros}))
       or exists (select 1 from agentesia_canais ca_t where ca_t.id = {l}.id_canal
                   and {_chave('ca_t.numero_normalizado')} in ({numeros}))
-      or not exists (select 1 from agentesia_turnos t_t where t_t.id_lead = {l}.id and t_t.modo = 'producao'
-                        and t_t.situacao = 'respondido'))"""
+      or (coalesce({l}.origem->>'importado_de', '') = ''
+          and not exists (select 1 from agentesia_turnos t_t where t_t.id_lead = {l}.id and t_t.modo = 'producao'
+                            and t_t.situacao = 'respondido')))"""
 
 
 def leads_de_teste_cte(onde_escritorio: str) -> str:

@@ -103,7 +103,14 @@ ESTADO = {
     "bloquearmensagem": ("encerrado", "pediu_para_parar"),       # mandou "SAIR" / "Não tenho interesse" no n8n
     "iadesativada": ("pausado", "desativada_pela_equipe"),
 }
-SEM_CONVERSA = {"iadesativada", "contratoassinado"}               # decisão do dono (10/12): só cadastro
+SEM_CONVERSA = {"contratoassinado"}               # decisão do dono (10/12): só cadastro; 11/12: IA desativada traz a conversa
+# 11/12: decisão lead a lead vinda de fora (etapa da IA x carimbos de data x coluna do card na Helena x ZapSign).
+# telefone -> [codigo, estado, motivo, ia_mais_humano, evidencias, etapa_em_que_a_equipe_entrou, assinado_em].
+# Sem o arquivo, vale _etapa_e_estado.
+DECISOES: dict[str, list[Any]] = {}
+# Leads que só existem no CRM (card criado à mão): linhas no formato do Dashboard (user_number, user_name, id_cardcrm,
+# agente, created_at). Entram sem conversa e seguem a decisão do mesmo telefone.
+EXTRAS: list[dict[str, Any]] = []
 DATAS_DAS_ETAPAS = [("sdr_at", "sdr"), ("closer_at", "closer"), ("contrato_at", "contratos"),
                     ("etapa_assinatura_at", "assinatura"), ("contrato_assinado_at", "contrato_assinado"),
                     ("desqualificado_at", "desqualificado")]
@@ -339,6 +346,10 @@ async def ler_origem(cfg: dict[str, Any], origem: Banco, memoria: Banco) -> list
         tel = normalizar_telefone(d.get("user_number"))
         if tel:
             leads[tel] = LeadAntigo(d, tel, followup=follow.get(d.get("user_number")))
+    for d in EXTRAS:                       # 11/12: card que a equipe criou à mão no CRM, sem linha no Dashboard do n8n
+        tel = normalizar_telefone(d.get("user_number"))
+        if tel and tel not in leads:
+            leads[tel] = LeadAntigo(dict(d), tel)
 
     com_conversa = {t for t, l in leads.items() if (l.linha.get("agente") or "") not in SEM_CONVERSA}
     tabela = cfg["tabela_memoria"]
@@ -444,6 +455,9 @@ async def _gravar_lead(con: Any, lead: LeadAntigo, ctx: dict[str, Any], id_escri
         "from agentesia_leads l where l.id_canal = $1::uuid and l.id_contato = $2 "
         "and l.motivo_estado is distinct from 'produto_trocado'", ctx["id_canal"], id_contato)
     codigo, estado, motivo = _etapa_e_estado(d)
+    decisao = DECISOES.get(str(d.get("user_number") or ""))
+    if decisao:
+        codigo, estado, motivo = decisao[0], decisao[1], decisao[2]
     origem_existente = (json.loads(existente["origem"]) if isinstance(existente["origem"], str) else existente["origem"] or {})         if existente else {}
     if existente and origem_existente.get("importado_de") != MARCA:
         if existente["ia_falou"]:
@@ -487,6 +501,17 @@ async def _gravar_lead(con: Any, lead: LeadAntigo, ctx: dict[str, Any], id_escri
                 await con.execute("insert into agentesia_lead_etapas (id_escritorio, id_lead, etapa_de, etapa_para, origem, "
                                   "criado_em) values ($1::uuid, $2, null, $3, $4, $5)",
                                   id_escritorio, id_lead, etapa, ORIGEM_ETAPA, quando)
+        if codigo == "contrato_assinado" and not _em_brasilia(d.get("contrato_assinado_at")):
+            # 11/12: assinado pelo card ou pela ZapSign sem o carimbo do n8n. O Placar conta o contrato pela data em
+            # agentesia_lead_etapas; sem ela, contaria na data da importação.
+            assinado_em = (_em_brasilia((decisao or [None] * 7)[6] if decisao and len(decisao) > 6 else None)
+                           or _em_brasilia(d.get("data_contrato_assinado"))
+                           or max((p.enviada_em for p in lead.pecas if p.enviada_em), default=None)
+                           or _em_brasilia(d.get("created_at")))
+            if assinado_em:
+                await con.execute("insert into agentesia_lead_etapas (id_escritorio, id_lead, etapa_de, etapa_para, origem, "
+                                  "criado_em) values ($1::uuid, $2, null, 'contrato_assinado', $3, $4)",
+                                  id_escritorio, id_lead, ORIGEM_ETAPA, assinado_em)
     if d.get("id_cardcrm"):
         r = await con.execute(
             "insert into agentesia_crm_cards (id_escritorio, id_lead, id_card_helena, id_painel_helena, situacao, "
@@ -518,7 +543,18 @@ def _origem(d: dict[str, Any], cliente: int, agora: datetime) -> dict[str, Any]:
         "agente_anterior_n8n": d.get("agente_anterior"), "id_campanha_link": d.get("id_campanha_link") or None,
         "contrato_n8n": {k: _json_ok(d.get(k)) for k in ("resumo_do_contrato", "valor_do_contrato", "user_nome_contrato",
                                                         "data_contrato_assinado", "contrato_realizado") if d.get(k)} or None,
+        **_marca_decisao(d),
     }}
+
+
+def _marca_decisao(d: dict[str, Any]) -> dict[str, Any]:
+    """IA + humano (a equipe desligou a IA no n8n) e de onde veio o 'contrato assinado' (carimbo, ia, card, zapsign)."""
+    decisao = DECISOES.get(str(d.get("user_number") or ""))
+    if not decisao:
+        return {"ia_mais_humano": (d.get("agente") or "") == "iadesativada"}
+    extra = list(decisao) + [None] * (7 - len(decisao))
+    return {"ia_mais_humano": bool(extra[3]), "evidencias": extra[4] or None, "etapa_equipe": extra[5],
+            "assinado_em": extra[6]}
 
 
 def _json_ok(valor: Any) -> Any:
@@ -722,8 +758,14 @@ async def principal(argv: list[str] | None = None) -> int:
     ap.add_argument("--fonte", choices=["pg", "api"], default="pg", help="como ler a origem (api = SUPABASE_ACCESS_TOKEN)")
     ap.add_argument("--amostra", type=int, default=0, help="importar só N leads (ensaio)")
     ap.add_argument("--atualizar", action="store_true", help="importar: lead já importado segue a etapa/estado do n8n")
+    ap.add_argument("--decisoes", help="importar: JSON telefone -> [etapa, estado, motivo, ia_mais_humano, evidências]")
+    ap.add_argument("--extras", help="importar: JSON com leads que só existem no CRM (card criado à mão)")
     ap.add_argument("--incluir-pausados", action="store_true", help="helena: move também quem a equipe atende")
     a = ap.parse_args(argv)
+    if getattr(a, "decisoes", None):
+        DECISOES.update(json.load(open(a.decisoes, encoding="utf-8")))
+    if getattr(a, "extras", None):
+        EXTRAS.extend(json.load(open(a.extras, encoding="utf-8")))
     cfg = CLIENTES.get(a.cliente)
     if not cfg:
         raise SystemExit(f"Cliente {a.cliente} sem configuração em CLIENTES.")

@@ -261,9 +261,12 @@ def sistema_sql(alias: str, sistema: str | None) -> str:
 
 # Quem atendeu (11/12, pedido do dono): "ia_equipe" = a equipe falou na conversa depois que a IA começou (a boas-vindas
 # automática do WhatsApp não conta) e o contrato não saiu da IA; "so_ia" = só a IA conduziu ou a IA gerou o contrato.
-_EQUIPE_ENTROU = ("exists (select 1 from agentesia_mensagens mh_q where mh_q.id_lead = {a}.id and mh_q.autor = 'humano' "
+# Lead migrado de fluxo antigo (11/12): a equipe desligou a IA no n8n e atendeu direto no WhatsApp, sem deixar mensagem
+# na memória; a importação marca origem.importacao.ia_mais_humano (e a etapa em que a equipe entrou, etapa_equipe).
+_EQUIPE_ENTROU = ("(exists (select 1 from agentesia_mensagens mh_q where mh_q.id_lead = {a}.id and mh_q.autor = 'humano' "
                   "and coalesce(mh_q.texto, '') !~ '^\\s*Olá! 😊 É um prazer' and mh_q.enviada_em > "
-                  "(select min(mi_q.enviada_em) from agentesia_mensagens mi_q where mi_q.id_lead = {a}.id and mi_q.autor = 'ia'))")
+                  "(select min(mi_q.enviada_em) from agentesia_mensagens mi_q where mi_q.id_lead = {a}.id and mi_q.autor = 'ia')) "
+                  "or coalesce(({a}.origem->'importacao'->>'ia_mais_humano')::boolean, false))")
 # 11/12 (dono): contrato que a IA gerou no sistema (agentesia_contratos) conta como da IA, mesmo que a equipe tenha
 # falado na conversa: se o lead assinou o contrato da IA, o fechamento é dela.
 _CONTRATO_DA_IA = "exists (select 1 from agentesia_contratos kq where kq.id_lead = {a}.id)"
@@ -355,7 +358,9 @@ async def listar_contratos(pool: Any, periodo: str, escritorio: str | None, fp: 
     fase_entrada = _fase("(select h.etapa_para from agentesia_lead_etapas h where h.id_lead = n.id "
                          "and h.criado_em <= n.equipe_em order by h.criado_em desc limit 1)")
     sql = _lead_sql(onde, extra) + f""" select n.id::text as id, n.nome, n.escritorio_nome, n.produto, n.assinado_em,
-           n.equipe_em, case when n.equipe_em is null then null else coalesce({fase_entrada}, 'sdr') end as fase_entrada,
+           n.equipe_em, case when n.equipe_em is not null then coalesce({fase_entrada}, 'sdr')
+                             when coalesce((n.origem->'importacao'->>'ia_mais_humano')::boolean, false)
+                             then coalesce({_fase("n.origem->'importacao'->>'etapa_equipe'")}, 'sdr') end as fase_entrada,
            (n.k_assinado is not null) as pelo_contrato, coalesce(n.conferido, false) as pelo_conferido,
            (n.h_equipe_contrato is not null) as pelo_card_equipe, (n.conversa_assinou is not null) as pela_conversa
       from n where n.assinado order by n.assinado_em desc nulls last limit 500"""
