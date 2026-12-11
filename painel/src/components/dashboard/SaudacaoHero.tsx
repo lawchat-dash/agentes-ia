@@ -40,24 +40,39 @@ function Conta({ v }: { v: number | null }) {
   return <>{v == null ? "—" : fmt(n)}</>;
 }
 
-/** A frase do topo é sempre uma pequena comemoração do que a IA já fez hoje: nunca "ainda não". Mostra a melhor
- *  conquista primeiro (contrato > lead qualificado > pessoas atendidas); sem conversa ainda, fala que ela está pronta. */
+/** 11/12 (dono): a frase do topo comemora o dia da EQUIPE, com a IA como apoio (braço direito do comercial), nunca
+ *  "a IA fez tudo sozinha". Varia por dia (a mesma frase no dia todo) e mostra a melhor conquista primeiro
+ *  (contrato > lead qualificado > pessoas atendidas); sem conversa ainda, fala que a IA está pronta para apoiar. */
+type Hl = (n: number, um: string, varios: string) => ReactNode;
+const FRASES_CONTRATO: ((c: Hl, n: number) => ReactNode)[] = [
+  (h, n) => <>Hoje a sua equipe, com o apoio da IA, já fechou {h(n, "contrato", "contratos")}. Que dia! 🎉</>,
+  (h, n) => <>Equipe afiada: {h(n, "contrato fechado", "contratos fechados")} hoje, com a IA preparando o caminho. 🏆</>,
+  (h, n) => <>Trabalho de time! A IA qualificou e a sua equipe fechou {h(n, "contrato", "contratos")} hoje. 🤝</>,
+  (h, n) => <>Mais {h(n, "contrato", "contratos")} para a conta hoje: a sua equipe no comando e a IA de braço direito. 🚀</>,
+];
+const FRASES_QUALIFICADO: ((c: Hl, n: number) => ReactNode)[] = [
+  (h, n) => <>A IA já deixou {h(n, "lead qualificado", "leads qualificados")} prontos para a sua equipe hoje. Contrato a caminho! 🚀</>,
+  (h, n) => <>{h(n, "lead qualificado", "leads qualificados")} hoje esperando o toque da sua equipe para virar contrato. 💪</>,
+  (h, n) => <>A IA fez a triagem e separou {h(n, "lead qualificado", "leads qualificados")} hoje. Agora é com a sua equipe! 🎯</>,
+];
+const FRASES_ATENDIDO: ((c: Hl, n: number) => ReactNode)[] = [
+  (h, n) => <>A IA já atendeu {h(n, "pessoa", "pessoas")} hoje, ganhando tempo para a sua equipe focar em fechar. 👏</>,
+  (h, n) => <>{h(n, "conversa", "conversas")} hoje com a IA dando apoio à sua equipe desde a primeira mensagem. ⚡</>,
+  (h, n) => <>Seu escritório não parou: {h(n, "pessoa atendida", "pessoas atendidas")} hoje, com a IA de apoio ao time. 🙌</>,
+];
+
 function Frase({ pessoas, contratos, qualificados, noAr }: { pessoas: number; contratos: number | null; qualificados: number | null; noAr: boolean }) {
-  const hl = (n: number, um: string, varios: string) => <span className="lc-hero__hl">{fmt(n)} {n === 1 ? um : varios}</span>;
+  const hl: Hl = (n, um, varios) => <span className="lc-hero__hl">{fmt(n)} {n === 1 ? um : varios}</span>;
+  const dia = Math.floor(Date.now() / 86_400_000);
+  const uma = <T,>(lista: T[]) => lista[dia % lista.length];
   const c = contratos ?? 0;
   const q = qualificados ?? 0;
-  if (c > 0) {
-    return <>Hoje a IA já fechou {hl(c, "contrato", "contratos")}{pessoas > 0 && <> e atendeu {hl(pessoas, "pessoa", "pessoas")}</>}. Que dia! 🎉</>;
-  }
-  if (q > 0) {
-    return <>Hoje a IA já qualificou {hl(q, "lead", "leads")}{pessoas > 0 && <> e atendeu {hl(pessoas, "pessoa", "pessoas")}</>}. Contrato a caminho! 🚀</>;
-  }
-  if (pessoas > 0) {
-    return <>Hoje a IA já atendeu {hl(pessoas, "pessoa", "pessoas")}. {pessoas === 1 ? "Cada conversa é um cliente a caminho." : "Seu escritório não parou um minuto."} 👏</>;
-  }
+  if (c > 0) return <>{uma(FRASES_CONTRATO)(hl, c)}</>;
+  if (q > 0) return <>{uma(FRASES_QUALIFICADO)(hl, q)}</>;
+  if (pessoas > 0) return <>{uma(FRASES_ATENDIDO)(hl, pessoas)}</>;
   return noAr
-    ? <>A IA está no ar e pronta para atender cada lead que chegar hoje. ✨</>
-    : <>Sua IA está pronta para entrar no ar e começar a atender. ✨</>;
+    ? <>A IA está no ar e pronta para apoiar a sua equipe em cada lead que chegar hoje. ✨</>
+    : <>Sua IA está pronta para entrar no ar e apoiar a sua equipe. ✨</>;
 }
 
 export function SaudacaoHero({ d }: { d: DadosHero }) {

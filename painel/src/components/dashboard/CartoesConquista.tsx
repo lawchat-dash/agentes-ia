@@ -41,7 +41,8 @@ export function CartaoConquistas({ total }: { total: number }) {
         </div>
       </div>
       <div className="lc-conq-trilha" aria-label="Todas as placas">
-        {NIVEIS_PLACA.map((n) => (
+        {/* 11/12 (dono): só as conquistadas e a próxima; as outras ficam escondidas, como na galeria */}
+        {NIVEIS_PLACA.filter((n) => total >= n.marca || proximo?.chave === n.chave).map((n) => (
           <button key={n.chave} type="button" className={total >= n.marca ? "" : "off"}
             onClick={() => (total >= n.marca || proximo?.chave === n.chave ? setVitrine(n.chave) : setGaleria(true))}
             title={`${n.nome}: ${n.marca === 2000 ? "+2.000" : fmt(n.marca)} ${n.marca === 1 ? "contrato" : "contratos"}${total >= n.marca ? " · conquistada" : ""}`}
