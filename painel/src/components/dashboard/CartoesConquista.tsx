@@ -90,11 +90,17 @@ export function reaisCurto(v: number): string {
 }
 
 export interface ProdutoTicket { id_produto: string; nome: string; ticket_padrao: number | null; ticket_escritorio: number | null; contratos: number; contratos_periodo: number }
-export interface Honorarios { periodo: number; total: number; produtos_com_ticket: number; contratos_sem_ticket: number; produtos?: ProdutoTicket[]; em_jogo?: number; leads_em_jogo?: number }
+export interface Honorarios { periodo: number; total: number; produtos_com_ticket: number; contratos_sem_ticket: number; produtos?: ProdutoTicket[]; em_jogo?: number; leads_em_jogo?: number; funil?: Funil }
+export interface Funil { ativo: boolean; protocolo: number; procedencia: number }
+const FUNIL_PADRAO: Funil = { ativo: false, protocolo: 70, procedencia: 50 };
 
 /** 11/12 (dono): lápis no cartão — o escritório ajusta o ticket médio de cada produto; vazio volta ao valor da LawChat. */
-function EditarTicket({ produtos, aoSalvar, aoFechar }: { produtos: ProdutoTicket[]; aoSalvar: (p: ProdutoTicket[]) => void; aoFechar: () => void }) {
+function EditarTicket({ produtos, funil: funilInicial, aoSalvar, aoFechar }: { produtos: ProdutoTicket[]; funil: Funil; aoSalvar: (p: ProdutoTicket[], f: Funil) => void; aoFechar: () => void }) {
   const { ocupado, executar } = useAcao();
+  const [funil, setFunil] = useState<Funil>(funilInicial);
+  const contratos = produtos.reduce((s, p) => s + p.contratos, 0);
+  const protocolados = Math.round(contratos * funil.protocolo / 100);
+  const ganhas = Math.round(contratos * funil.protocolo / 100 * funil.procedencia / 100);
   const [valores, setValores] = useState<Record<string, string>>(
     Object.fromEntries(produtos.map((p) => [p.id_produto, String(Math.round(p.ticket_escritorio ?? p.ticket_padrao ?? 0) || "")])));
   const salvar = () => executar(async () => {
@@ -105,7 +111,9 @@ function EditarTicket({ produtos, aoSalvar, aoFechar }: { produtos: ProdutoTicke
       if (escritorio !== (p.ticket_escritorio ?? null)) await enviar("/inicio/ticket-medio", { id_produto: p.id_produto, valor_brl: escritorio }, "PUT");
       novos.push({ ...p, ticket_escritorio: escritorio });
     }
-    aoSalvar(novos); aoFechar();
+    if (funil.ativo !== funilInicial.ativo || funil.protocolo !== funilInicial.protocolo || funil.procedencia !== funilInicial.procedencia)
+      await enviar("/inicio/funil-honorarios", funil, "PUT");
+    aoSalvar(novos, funil); aoFechar();
   }, "Ticket médio atualizado.");
   return (
     <Modal titulo="Ticket médio de honorários" aoFechar={aoFechar} largura={560}
@@ -129,6 +137,29 @@ function EditarTicket({ produtos, aoSalvar, aoFechar }: { produtos: ProdutoTicke
           );
         })}
       </div>
+      <div className={`lc-funil${funil.ativo ? " ligado" : ""}`}>
+        <div className="lc-funil-cab">
+          <div><b>Funil completo</b><small>Considera o protocolo e a procedência das causas para um valor ainda mais fiel</small></div>
+          <button type="button" role="switch" aria-checked={funil.ativo} aria-label="Funil completo" className="lc-funil-chave"
+            onClick={() => setFunil({ ...funil, ativo: !funil.ativo })}><span /></button>
+        </div>
+        {funil.ativo && <>
+          <div className="lc-funil-taxas">
+            {([["protocolo", "Taxa de protocolo"], ["procedencia", "Procedência"]] as const).map(([k, rotulo]) => (
+              <label key={k}>
+                <span>{rotulo}<em>{funil[k]}%</em></span>
+                <input type="range" min={1} max={100} value={funil[k]} style={{ ["--p" as string]: `${funil[k]}%` }}
+                  onChange={(e) => setFunil({ ...funil, [k]: Number(e.target.value) })} aria-label={rotulo} />
+              </label>
+            ))}
+          </div>
+          <div className="lc-funil-cadeia">
+            <div><b>{fmt(contratos)}</b><small>contratos</small></div><i>→</i>
+            <div className="amar"><b>{fmt(protocolados)}</b><small>protocolados</small></div><i>→</i>
+            <div className="verde"><b>{fmt(ganhas)}</b><small>causas ganhas</small></div>
+          </div>
+        </>}
+      </div>
     </Modal>
   );
 }
@@ -137,13 +168,17 @@ export function CartaoHonorarios({ h: inicial, dias }: { h: Honorarios; dias: nu
   const [ajuda, setAjuda] = useState(false);
   const [editar, setEditar] = useState(false);
   const [produtos, setProdutos] = useState<ProdutoTicket[] | null>(null);
+  const [funil, setFunil] = useState<Funil>(inicial.funil ?? FUNIL_PADRAO);
+  const fator = funil.ativo ? (funil.protocolo / 100) * (funil.procedencia / 100) : 1;
   // depois de editar, recalcula aqui mesmo (contratos de cada produto × ticket do escritório ou da LawChat)
-  const h: Honorarios = produtos ? {
+  const base: Honorarios = produtos ? {
     ...inicial, produtos,
     periodo: produtos.reduce((s, p) => s + p.contratos_periodo * (p.ticket_escritorio ?? p.ticket_padrao ?? 0), 0),
     total: produtos.reduce((s, p) => s + p.contratos * (p.ticket_escritorio ?? p.ticket_padrao ?? 0), 0),
     produtos_com_ticket: produtos.filter((p) => (p.ticket_escritorio ?? p.ticket_padrao ?? 0) > 0).length,
   } : inicial;
+  // Funil completo ligado: contratos × protocolo × procedência × ticket (o que de fato vira honorário).
+  const h: Honorarios = { ...base, periodo: base.periodo * fator, total: base.total * fator, em_jogo: (base.em_jogo ?? 0) * fator };
   const semTicket = h.produtos_com_ticket === 0;
   return (
     <section className="lc-ini-cartao lc-hon" aria-label="Honorários projetados">
@@ -167,7 +202,7 @@ export function CartaoHonorarios({ h: inicial, dias }: { h: Honorarios; dias: nu
         </div>
       ) : <>
         <b className="lc-hon-valor">{reaisCurto(h.periodo)}</b>
-        <span className="lc-hon-sub">projetados nos últimos {dias} dias</span>
+        <span className="lc-hon-sub">projetados nos últimos {dias} dias{funil.ativo ? ` · funil completo (${funil.protocolo}% protocolo, ${funil.procedencia}% procedência)` : ""}</span>
         <div className="lc-hon-total"><span>Desde o início</span><b>{reaisCurto(h.total)}</b></div>
         {(h.leads_em_jogo ?? 0) > 0 && (h.em_jogo ?? 0) > 0 && (
           <div className="lc-hon-jogo" title="Leads já qualificados, com o card em Contrato em elaboração ou Aguardando assinatura">
@@ -177,7 +212,7 @@ export function CartaoHonorarios({ h: inicial, dias }: { h: Honorarios; dias: nu
         )}
         {h.contratos_sem_ticket > 0 && <span className="lc-hon-nota">{fmt(h.contratos_sem_ticket)} {h.contratos_sem_ticket === 1 ? "contrato" : "contratos"} de produto sem ticket médio não {h.contratos_sem_ticket === 1 ? "entra" : "entram"} na conta.</span>}
       </>}
-      {editar && h.produtos && <EditarTicket produtos={h.produtos} aoSalvar={setProdutos} aoFechar={() => setEditar(false)} />}
+      {editar && h.produtos && <EditarTicket produtos={h.produtos} funil={funil} aoSalvar={(p, f) => { setProdutos(p); setFunil(f); }} aoFechar={() => setEditar(false)} />}
     </section>
   );
 }

@@ -97,6 +97,40 @@ async def ajustar_ticket(dados: TicketDoEscritorio, pedido: Request, ctx: Contex
     return {"ok": True}
 
 
+FUNIL_PADRAO = {"ativo": False, "protocolo": 70, "procedencia": 50}
+
+
+def funil_do_escritorio(config: Any) -> dict[str, Any]:
+    """Funil completo dos honorários (dono, 11/12): desligado por padrão; ligado, o valor projetado considera a taxa de
+    protocolo e a procedência das causas (contratos × protocolo% × procedência% × ticket)."""
+    config = (json.loads(config) if isinstance(config, str) else config) or {}
+    salvo = config.get("funil_honorarios") or {}
+    return {"ativo": bool(salvo.get("ativo", False)),
+            "protocolo": int(salvo.get("protocolo") or FUNIL_PADRAO["protocolo"]),
+            "procedencia": int(salvo.get("procedencia") or FUNIL_PADRAO["procedencia"])}
+
+
+class FunilDoEscritorio(BaseModel):
+    ativo: bool
+    protocolo: int = Field(ge=1, le=100)
+    procedencia: int = Field(ge=1, le=100)
+
+
+@api.put("/inicio/funil-honorarios")
+async def ajustar_funil(dados: FunilDoEscritorio, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Liga/desliga o funil completo do cartão Honorários projetados e guarda as duas taxas."""
+    esc = ctx.escritorio()
+    await _repo(pedido).pool.execute(
+        """update agentesia_escritorios set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('funil_honorarios', $2::jsonb)
+            where id = $1::uuid""", esc, json.dumps(dados.model_dump()))
+    _METRICAS_CACHE.limpar()
+    await _repo(pedido).registrar_alteracao(
+        id_usuario=ctx.id_usuario, id_escritorio=esc, tabela="agentesia_escritorios", id_registro=esc, acao="funil_honorarios",
+        resumo=(f"Funil completo dos honorários ligado: protocolo {dados.protocolo}%, procedência {dados.procedencia}%"
+                if dados.ativo else "Funil completo dos honorários desligado"))
+    return {"ok": True}
+
+
 # Brasília não tem horário de verão desde 2019: UTC-3 fixo (os limites do período saem daqui, sem ida ao banco).
 _BRASILIA = timezone(timedelta(hours=-3))
 
@@ -291,6 +325,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         "contratos_sem_ticket": sum(r["total"] for r in por_produto if not r["ticket"]),
         "em_jogo": round(sum(r["n"] * ticket_de.get(r["id_produto"], 0) for r in _json(linha["em_jogo"], [])), 2),
         "leads_em_jogo": sum(r["n"] for r in _json(linha["em_jogo"], [])),
+        "funil": funil_do_escritorio(escritorio.get("config")),
         "produtos": [{"id_produto": p["id_produto"], "nome": p["nome"], "ticket_padrao": p["ticket_padrao"] or None,
                       "ticket_escritorio": p["ticket_escritorio"], "contratos": (contratos_de.get(p["id_produto"]) or {}).get("total", 0),
                       "contratos_periodo": (contratos_de.get(p["id_produto"]) or {}).get("periodo", 0)}

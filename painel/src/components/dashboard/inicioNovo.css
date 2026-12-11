@@ -436,3 +436,28 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 .lc-ag-cartao { border: 1px solid #e6ebe8; border-radius: 18px; padding: 16px 18px; background: linear-gradient(180deg, #fff, #fbfdfc); box-shadow: 0 1px 2px rgb(16 24 40 / .04); }
 .lc-ag-rot { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #667085; }
 .lc-ag-num { display: block; font-size: 20px; font-weight: 700; color: #101828; font-variant-numeric: tabular-nums; }
+
+/* Funil completo (honorários, 11/12) */
+.lc-funil { margin-top: 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid #E6E8EC; background: #FAFBFC; transition: border-color .2s, background .2s; }
+.lc-funil.ligado { border-color: #9BE3B4; background: #F3FCF6; }
+.lc-funil-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lc-funil-cab b { display: block; font-size: 14px; color: #1F2937; }
+.lc-funil-cab small { display: block; font-size: 12px; color: #6B7280; margin-top: 2px; }
+.lc-funil-chave { flex: none; width: 44px; height: 24px; border-radius: 99px; border: 0; background: #D1D5DB; position: relative; cursor: pointer; transition: background .2s; }
+.lc-funil-chave span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .2s; }
+.lc-funil-chave[aria-checked="true"] { background: #16A34A; }
+.lc-funil-chave[aria-checked="true"] span { transform: translateX(20px); }
+.lc-funil-taxas { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 14px; }
+.lc-funil-taxas label { display: flex; flex-direction: column; gap: 8px; }
+.lc-funil-taxas label > span { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 600; color: #374151; }
+.lc-funil-taxas em { font-style: normal; font-size: 12px; font-weight: 700; color: #15803D; background: #DCFCE7; border: 1px solid #86EFAC; border-radius: 99px; padding: 1px 9px; }
+.lc-funil-taxas input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 99px; background: linear-gradient(90deg, #16A34A var(--p), #E5E7EB var(--p)); outline: none; }
+.lc-funil-taxas input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid #16A34A; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.lc-funil-taxas input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #16A34A; cursor: pointer; }
+.lc-funil-cadeia { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 14px; padding: 10px; border: 1px dashed #86EFAC; border-radius: 12px; background: #fff; }
+.lc-funil-cadeia div { text-align: center; }
+.lc-funil-cadeia b { display: block; font-size: 20px; color: #111827; line-height: 1.1; }
+.lc-funil-cadeia small { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: #6B7280; }
+.lc-funil-cadeia .amar b { color: #D97706; }
+.lc-funil-cadeia .verde b { color: #16A34A; }
+.lc-funil-cadeia i { font-style: normal; color: #9CA3AF; }
