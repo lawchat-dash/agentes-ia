@@ -1099,6 +1099,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                       "(\"sou aposentado, tenho direito?\"), depois da boas-vindas responda a isso e siga o roteiro a "
                       "partir daí (confirmar o que desqualifica, ou a próxima pergunta que ainda falta), em vez de "
                       "ignorar o que ele disse.")
+    linhas = _avisos_de_pergunta_uma_vez(entrada, saida, linhas)
     correcao: list[str] | None = None
     marcas = [str(m) for m in (entrada.fatos.get(MARCA_PERGUNTOU) or []) if m]
     novas_marcas: list[str] = []
@@ -6646,6 +6647,61 @@ def _orientacao_do_portao(destino: str, faltam: list[str]) -> str:
                          for f in faltam)
     return (f"Ainda falta perguntar antes de passar o lead para \"{destino}\": {perguntas} Deixe transferir_para vazio "
             "nesta resposta, não use a frase de passagem e faça a pergunta.")
+
+
+# Dono, 11/12 ("a IA manda, o motor auxilia": o prompt manda, a ficha e o motor só ajudam). Nas 197 conversas até
+# 11/12, as perguntas repetidas vinham de aviso do motor que mandava perguntar a cada turno enquanto a ficha estava
+# vazia, mesmo com a resposta na conversa (em áudio, junto de outra resposta, "não não..."). Aviso que manda perguntar
+# vai inteiro uma vez; na segunda vira lembrete (a conversa vale mais); da terceira em diante não vai. Regra dura do
+# escritório (criança, contrato com outro advogado, adulto só com HIV/dependência, conferência de documento) fica fora.
+MARCA_AVISOS_DE_PERGUNTA = "_avisos_de_pergunta"
+_MANDA_PERGUNTAR = re.compile(r"(?<!nao )(?<!nunca )(?<!nem )\b(?:pergunte|peca|retome)\b")
+_LEMBRETE_DO_AVISO = ("(sistema) Lembrete do sistema (já avisado antes; a CONVERSA vale mais que este lembrete): se o lead "
+                      "já respondeu, mesmo em áudio, com outras palavras ou junto de outra resposta, NÃO pergunte de novo: "
+                      "use a resposta dele e siga o roteiro. Só se ainda não respondeu: ")
+
+
+def _aviso_duro(linha: str) -> bool:
+    return "CONFERÊNCIA" in linha or "CONTRATO" in linha or "CPF" in linha or "senha" in linha or "é raro ter carteira tão novo" in linha or any(
+        str(c).split("{")[0][:60] in linha for c in (ORIENTACAO_CRIANCA, ORIENTACAO_ADVOGADO_COM_CONTRATO,
+                                                     LINHA_ADULTO_SO_HIV_OU_DEPENDENCIA, LINHA_INFANCIA_NAO_CONTA))
+
+
+def _avisos_de_pergunta_uma_vez(entrada: Entrada, saida: Saida, linhas: list[str]) -> list[str]:
+    import hashlib
+
+    try:
+        inicio = linhas.index("\nMENSAGENS NOVAS DO LEAD:")
+    except ValueError:
+        return linhas
+    vistos = entrada.fatos.get(MARCA_AVISOS_DE_PERGUNTA)
+    vistos = dict(vistos) if isinstance(vistos, dict) else {}
+    novos = dict(vistos)
+    saida_linhas = linhas[:inicio]
+    for linha in linhas[inicio:]:
+        texto = str(linha)
+        if "(sistema)" not in texto or not _MANDA_PERGUNTAR.search(normalizar_texto(texto)) or _aviso_duro(texto):
+            saida_linhas.append(linha)
+            continue
+        chave = hashlib.sha1(normalizar_texto(texto)[:160].encode()).hexdigest()[:10]
+        vezes = int(vistos.get(chave) or 0)
+        novos[chave] = vezes + 1
+        if vezes == 0:
+            saida_linhas.append(linha)
+        elif vezes == 1:
+            corpo = texto.split("(sistema)", 1)[1].strip()
+            saida_linhas.append("\n" + _LEMBRETE_DO_AVISO + corpo)
+        else:
+            saida.eventos.append(_evento("aviso_de_pergunta_calado", "info", "lawchat",
+                                         "Aviso do motor que manda perguntar já foi dado 2 vezes: a IA decide pela "
+                                         "conversa.", trecho=corpo_curto(texto)))
+    if novos != vistos:
+        _gravar_controle(saida, MARCA_AVISOS_DE_PERGUNTA, novos)
+    return saida_linhas
+
+
+def corpo_curto(texto: str) -> str:
+    return texto.split("(sistema)", 1)[-1].strip()[:160]
 
 
 def _linha_do_portao(entrada: Entrada, produto: Any, papeis: dict[str, Any]) -> str | None:
