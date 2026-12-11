@@ -117,8 +117,9 @@ async def test_creditos_acabaram_nota_com_o_caminho_da_recarga():
     repo.sem_saldo = {"esc-1"}
     await _manda(atendimento, "oi", "oi?")
     assert helena.enviadas == []
-    assert _notas(repo) == ["⛔ A IA recebeu a mensagem mas não respondeu: os créditos da IA acabaram. Recarregue em "
-                            "Créditos da IA para ela voltar a atender."]
+    assert _notas(repo) == ["⛔ Os tokens da IA acabaram e ela pausou: recebeu a mensagem mas não respondeu. A equipe pode "
+                            "seguir com este lead normalmente. Para a IA voltar, faça a recarga em Créditos da IA no painel ou "
+                            "fale com a equipe LawChat."]
 
 
 async def test_creditos_acabando_nota_uma_vez_por_conversa_por_dia():

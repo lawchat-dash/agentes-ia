@@ -23,6 +23,16 @@ def _chave(expr: str) -> str:
             f"when length({d}) in (10, 11) then left({d}, 2) || right({d}, 8) else {d} end)")
 
 
+def lead_da_lawchat(l: str = "l") -> str:
+    """Só os números da LawChat (suporte e testes): o lead escreve deles ou chega no canal deles. 11/12 (dono): nunca
+    aparecem no consumo do cliente."""
+    numeros = ", ".join(f"'{n}'" for n in NUMEROS_LAWCHAT)
+    return f"""(exists (select 1 from agentesia_contatos ct_w where ct_w.id = {l}.id_contato
+                  and {_chave('ct_w.telefone_normalizado')} in ({numeros}))
+      or exists (select 1 from agentesia_canais ca_w where ca_w.id = {l}.id_canal
+                  and {_chave('ca_w.numero_normalizado')} in ({numeros})))"""
+
+
 def lead_de_teste(l: str = "l") -> str:
     """Expressão SQL (boolean) verdadeira quando o lead do alias `l` NÃO conta nos números."""
     numeros = ", ".join(f"'{n}'" for n in NUMEROS_LAWCHAT)

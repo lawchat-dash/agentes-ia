@@ -34,6 +34,7 @@ from app.cobranca import gateways
 from app.gestao import log_plataforma
 from app.gestao.cache_curto import CacheCurto
 from app.gestao.log_plataforma import registrado
+from app.gestao.leads_de_teste import lead_da_lawchat
 from app.gestao.repositorio import _linha, _linhas
 from app.gestao.rotas import ADMIN, GESTAO, TODOS, Contexto, _repo
 
@@ -171,6 +172,13 @@ async def consumo_da_carteira(pedido: Request, dias: int = 30, detalhe: bool = F
 # ---------------------------------------------------------------------------- tela "Créditos & Consumo"
 # Tudo em R$ cobrado (cobranca <> 'isenta'), só do escritório da sessão. Conversa = lead com consumo no período.
 _CACHE_PAINEL = CacheCurto(30)
+def _assinados() -> str:
+    """11/12 (dono: "aqui não está contabilizando todos os contratos"): contratos pela mesma regra do Placar e do Painel
+    (rotas_relatorios._lead_sql: contrato assinado, card da equipe, conferido, conversa). id_lead e assinado_em; usa $1."""
+    from app.gestao.rotas_relatorios import _lead_sql
+    return "(" + _lead_sql("l.id_escritorio = $1::uuid") + " select id as id_lead, assinado_em from n where assinado)"
+
+
 _FILTRO_PERIODO = ("c.id_escritorio = $1::uuid and c.cobranca <> 'isenta' "
                    "and c.criado_em >= now() - make_interval(hours => $2)")
 
@@ -219,8 +227,8 @@ async def _painel_de_consumo(pool: Any, esc: str, horas: int) -> dict[str, Any]:
                        coalesce(sum(tokens_saida), 0)::bigint as tokens_saida,
                        coalesce(sum(tokens_cache), 0)::bigint as tokens_cache,
                        count(distinct id_lead)::int as conversas,
-                       (select count(distinct k.id_lead) from agentesia_contratos k
-                         where k.id_escritorio = $1::uuid and k.situacao = 'assinado'
+                       (select count(distinct k.id_lead) from {_assinados()} k
+                         where true
                            and k.assinado_em >= now() - make_interval(hours => $2)
                            and k.id_lead in (select b.id_lead from base b where b.id_lead is not null))::int as contratos
                 from base""", esc, horas),
@@ -238,8 +246,8 @@ async def _painel_de_consumo(pool: Any, esc: str, horas: int) -> dict[str, Any]:
                 select b.id_agente, coalesce(a.nome, 'Agente removido') as agente, sum(b.custo_brl)::float8 as valor_brl,
                        sum(b.tokens)::bigint as tokens, count(*)::int as chamadas,
                        count(distinct b.id_lead)::int as conversas,
-                       (select count(distinct k.id_lead) from agentesia_contratos k
-                         where k.id_escritorio = $1::uuid and k.situacao = 'assinado'
+                       (select count(distinct k.id_lead) from {_assinados()} k
+                         where true
                            and k.assinado_em >= now() - make_interval(hours => $2)
                            and k.id_lead in (select b2.id_lead from base b2
                                               where b2.id_agente is not distinct from b.id_agente and b2.id_lead is not null))::int as contratos
@@ -277,11 +285,11 @@ async def _painel_de_consumo(pool: Any, esc: str, horas: int) -> dict[str, Any]:
                 select coalesce(sum(custo_brl) filter (where atual), 0)::float8 as creditos_brl,
                        coalesce(sum(tokens) filter (where atual), 0)::bigint as tokens,
                        coalesce(sum(custo_brl) filter (where not atual), 0)::float8 as creditos_ant_brl,
-                       (select count(distinct k.id_lead) from agentesia_contratos k
-                         where k.id_escritorio = $1::uuid and k.situacao = 'assinado' and k.assinado_em >= {ini}
+                       (select count(distinct k.id_lead) from {_assinados()} k
+                         where true and k.assinado_em >= {ini}
                            and k.id_lead in (select b.id_lead from base b where b.atual and b.id_lead is not null))::int as contratos,
-                       (select count(distinct k.id_lead) from agentesia_contratos k
-                         where k.id_escritorio = $1::uuid and k.situacao = 'assinado'
+                       (select count(distinct k.id_lead) from {_assinados()} k
+                         where true
                            and k.assinado_em >= {ini_ant} and k.assinado_em < {ini}
                            and k.id_lead in (select b.id_lead from base b where not b.atual and b.id_lead is not null))::int as contratos_ant
                 from base""", esc),
@@ -435,9 +443,9 @@ async def _conversas_que_consumiram(pool: Any, esc: str, horas: int, ordem: str,
                    coalesce(a.nome, 'Agente removido') as agente, coalesce(b.id_agente_chamada, l.id_agente) as id_agente,
                    (select count(*)::int from agentesia_mensagens m where m.id_lead = b.id_lead
                      and m.enviada_em >= now() - make_interval(hours => $2)) as mensagens,
-                   exists (select 1 from agentesia_contratos k where k.id_lead = b.id_lead and k.situacao = 'assinado') as contrato_assinado
+                   b.id_lead in (select k.id_lead from {_assinados()} k) as contrato_assinado
             from base b
-            join agentesia_leads l on l.id = b.id_lead and l.id_escritorio = $1::uuid
+            join agentesia_leads l on l.id = b.id_lead and l.id_escritorio = $1::uuid and not {lead_da_lawchat('l')}
             left join agentesia_contatos ct on ct.id = l.id_contato
             left join agentesia_canais ca on ca.id = l.id_canal
             left join agentesia_agentes a on a.id = coalesce(b.id_agente_chamada, l.id_agente)

@@ -70,6 +70,8 @@ async def test_painel_por_agente_conversas_e_mais_caras(api_cobranca):  # noqa: 
     await pool.execute(
         "insert into agentesia_contratos (id_escritorio, id_lead, versao, dados, dados_hash, situacao, assinado_em) values ($1::uuid, $2::uuid, 1, '{}', 'h', 'assinado', now())",
         esc, l1)
+    # O contrato conta pela regra do Placar (_lead_sql): o lead precisa ter sido atendido pela IA em produção.
+    await pool.execute("insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao) values ($1::uuid, $2::uuid, 'producao', 'respondido')", esc, l1)
     await cobranca.lancar(pool, esc, "recarga", 200, motivo="recarga de teste")
 
     # Outro escritório com consumo: não pode aparecer.
@@ -175,6 +177,7 @@ async def test_painel_bloco_do_mes_e_saldo_depois_da_recarga(api_cobranca):  # n
         await pool.execute(
             f"insert into agentesia_contratos (id_escritorio, id_lead, versao, dados, dados_hash, situacao, assinado_em) values ($1::uuid, $2::uuid, 1, '{{}}', 'h', 'assinado', {quando})",
             esc, lead)
+        await pool.execute("insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao) values ($1::uuid, $2::uuid, 'producao', 'respondido')", esc, lead)
     rec = str(await pool.fetchval("insert into agentesia_recargas (id_escritorio, valor_brl, gateway) values ($1::uuid, 150, 'manual') returning id", esc))
     await cobranca.confirmar_recarga(pool, rec)
     await pool.fetchval("insert into agentesia_recargas (id_escritorio, valor_brl, gateway) values ($1::uuid, 50, 'manual') returning id", esc)
