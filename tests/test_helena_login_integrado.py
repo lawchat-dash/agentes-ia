@@ -143,3 +143,49 @@ async def test_conta_lawchat_entra_com_o_email_do_atendimento(ambiente, monkeypa
     # Em conta de cliente, nunca: vale o próprio e-mail de quem está logado.
     r = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": outra["id"]}, json={})
     assert r.status_code == 200 and chamadas[-1]["email"] == email_admin
+
+
+@pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+async def test_equipe_lawchat_entra_como_admin_na_conta_do_cliente(ambiente, monkeypatch):
+    """Dono, 11/12 ("entrar como o admin"): na conta de um cliente, se o e-mail da equipe LawChat não é usuário da
+    conta, entra como o administrador dela e fica registrado. O gestor do cliente nunca entra como outra pessoa."""
+    from app.gestao import seguranca, sincronizar_conta
+    from tests.test_gestao import _entrar
+
+    cliente, _simulada, email_admin, banco = ambiente
+    chamadas: list[str] = []
+
+    async def login_falso(self, *, email, id_conta, destino=None):
+        chamadas.append(email)
+        if email != "dono@cliente.test":
+            raise helena_conta.ErroHelenaApi("nao_encontrado", "OTP_USER_NOT_FOUND", status=400)
+        return {"urlRedirect": "https://advmidia.wts.chat/auth/external-login?code=x"}
+
+    async def dados_falsos(_pool, _id):
+        return {"conta": {"email_contato": "dono@cliente.test"}}
+
+    monkeypatch.setattr(helena_conta.HelenaConta, "login_integrado", login_falso)
+    monkeypatch.setattr(sincronizar_conta, "ler_dados_helena", dados_falsos)
+    monkeypatch.delenv("AGENTESIA_HELENA_CONTA_LAWCHAT", raising=False)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    esc = (await cliente.post("/api/admin/escritorios", json={
+        "nome": "Cliente X", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:8]})).json()["escritorio"]
+    r = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={})
+    assert r.status_code == 200, r.text
+    assert chamadas == [email_admin, "dono@cliente.test"]
+    linha = await banco._pool.fetchrow(
+        "select resumo, depois->>'entrou_como' as como from agentesia_alteracoes where id_escritorio = $1::uuid "
+        "and acao = 'abriu_atendimento' order by criado_em desc limit 1", esc["id"])
+    assert linha["como"] == "dono@cliente.test" and "como dono@cliente.test" in linha["resumo"]
+
+    # O gestor do cliente, com e-mail fora da conta: 409, sem entrar como o administrador.
+    email_g = f"gestor-{uuid.uuid4().hex[:6]}@cliente.test"
+    await banco._pool.execute(
+        """insert into agentesia_usuarios (email, nome, senha_hash, papel, id_escritorio, trocar_senha)
+           values ($1, 'Gestor', $2, 'gestor', $3::uuid, false)""", email_g, seguranca.gerar_hash("senha-gestor-123"), esc["id"])
+    await cliente.post("/api/sair")
+    cliente.cookies.clear()
+    chamadas.clear()
+    await _entrar(cliente, email_g, "senha-gestor-123")
+    r = await cliente.post("/api/atendimento/entrar", json={})
+    assert r.status_code == 409 and chamadas == [email_g]

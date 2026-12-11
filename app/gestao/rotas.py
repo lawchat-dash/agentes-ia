@@ -3024,12 +3024,12 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
     except ErroHelenaApi as erro:
         if not _usuario_fora_da_conta(erro):
             raise _erro_helena(erro) from erro
-        # Equipe LawChat na CONTA DA PRÓPRIA LAWCHAT: o super administrador do parceiro não pertence à conta, e a
-        # Helena só faz o login integrado com usuário da conta. Ali (só ali) entra como o administrador da conta.
-        # Em conta de cliente isso seria se passar pelo cliente: não faz.
-        conta_lawchat = os.environ.get("AGENTESIA_HELENA_CONTA_LAWCHAT", "").strip().lower()
+        # Equipe LawChat (superadmin): o e-mail dela não pertence à conta e a Helena só faz o login integrado com
+        # usuário da conta. Então entra como o administrador da conta (dono, 11/12: "entrar como o admin", para ver os
+        # chats do cliente). Fica registrado em agentesia_alteracoes ("entrou_como") e no log da plataforma.
+        # O cliente (gestor/atendente) nunca usa esse caminho: entra só com o próprio e-mail.
         admin_da_conta = None
-        if ctx.lawchat and conta_lawchat and str(id_conta).lower() == conta_lawchat:
+        if ctx.lawchat:
             from app.gestao import sincronizar_conta
             conta = (await sincronizar_conta.ler_dados_helena(repo.pool, id_escritorio)).get("conta") or {}
             admin_da_conta = str(conta.get("email_contato") or conta.get("email") or "").strip().lower() or None
