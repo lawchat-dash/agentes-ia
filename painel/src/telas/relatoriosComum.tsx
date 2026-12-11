@@ -326,7 +326,7 @@ export function MenuFiltro({ icone, textoTodos, opcoes, valor, aoMudar, multi = 
 function GrupoFiltro({ rotulo, children, className }: { rotulo: string; children: ReactNode; className?: string }) {
   return (
     <div className={cn("flex min-w-0 flex-col gap-1", rotulo !== "Período" && "max-sm:basis-[calc(50%-0.5rem)]", className)}>
-      <span className="pl-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">{rotulo}</span>
+      <span className="rl-grupo-rotulo pl-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">{rotulo}</span>
       <div className="flex flex-wrap items-center gap-1.5">{children}</div>
     </div>
   );
@@ -337,14 +337,21 @@ const fmtCurta = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 export type CampoFiltro = "modo" | "campanha" | "painel" | "etapa" | "responsavel" | "numero" | "origem" | "tags" | "agente";
 
 /** Barra de filtros: período em pílulas + "Mais" (com calendário) e os menus, numa barra limpa que quebra no celular. */
-export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, campos, gerado }: {
+export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, campos, gerado, titulo, principais }: {
   filtros: Filtros; mudar: (f: Mudanca) => void; aoAtualizar: () => void; atualizando?: boolean; id: string;
   campos: CampoFiltro[]; gerado?: string | null;
+  /** Barra compacta (Dashboard, 10/12): título à esquerda, filtros sem rótulo à direita. */
+  titulo?: string;
+  /** Campos sempre à vista; os outros ficam atrás de "Mais filtros". */
+  principais?: CampoFiltro[];
 }) {
   const opcoes = useOpcoesFiltro();
   const o = opcoes.dados;
   const [maisAberto, setMaisAberto] = useState(false);
   const tem = (c: CampoFiltro) => campos.includes(c);
+  const [maisFiltros, setMaisFiltros] = useState(false);
+  const mostrar = (c: CampoFiltro) => tem(c) && (!principais || principais.includes(c) || maisFiltros);
+  const escondidos = principais ? campos.filter((c) => !principais.includes(c)) : [];
   const ativoNaLinha = NA_LINHA.includes(filtros.periodo);
   const rotuloMais = filtros.periodo === "personalizado" ? `${fmtCurta(filtros.de)} → ${fmtCurta(filtros.ate)}`
     : !ativoNaLinha ? PERIODOS.find((p) => p.valor === filtros.periodo)?.rotulo ?? "Mais" : "Mais";
@@ -360,9 +367,17 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
     transition={{ type: "spring", stiffness: 420, damping: 32 }} />;
 
   return (
-    <div className="rl-barra relative z-30 rounded-2xl border border-white/80 bg-white/75 p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.25)] backdrop-blur-md print:hidden md:p-4"
+    <div className={cn("rl-barra relative z-30 print:hidden", titulo
+        ? "[&_.rl-grupo-rotulo]:hidden"
+        : "rounded-2xl border border-white/80 bg-white/75 p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_10px_30px_-18px_rgba(15,23,42,0.25)] backdrop-blur-md md:p-4")}
       role="group" aria-label="Filtros do relatório">
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+      <div className={cn("flex flex-wrap items-end gap-y-3", titulo ? "gap-x-2" : "gap-x-4")}>
+        {titulo && (
+          <div className="mr-auto pr-4">
+            <span className="block text-[11px] font-extrabold uppercase tracking-[0.1em] text-emerald-600">Relatórios</span>
+            <h1 className="text-[26px] font-bold leading-tight tracking-tight text-slate-900">{titulo}</h1>
+          </div>
+        )}
         <GrupoFiltro rotulo="Período">
           <div className="flex flex-wrap items-center gap-0.5 rounded-xl bg-slate-100/80 p-0.5" role="radiogroup" aria-label="Período">
             {PERIODOS.filter((p) => NA_LINHA.includes(p.valor)).map((p) => {
@@ -408,7 +423,7 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
           </div>
         </GrupoFiltro>
 
-        {tem("modo") && (
+        {mostrar("modo") && (
           <GrupoFiltro rotulo="Modo">
             <div className="flex items-center gap-0.5 rounded-xl bg-slate-100/80 p-0.5 max-sm:w-full" role="radiogroup" aria-label="Data do card que conta">
               {([["criacao", "Criação"], ["atualizacao", "Atualização"]] as const).map(([v, r]) => (
@@ -423,7 +438,7 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
           </GrupoFiltro>
         )}
 
-        {tem("campanha") && (
+        {mostrar("campanha") && (
           <GrupoFiltro rotulo="Campanha">
             <MenuFiltro icone={<Filter className="h-4 w-4" />} textoTodos="Todas campanhas" buscaRotulo="Buscar campanha…" largura={360}
               totalTodos={`${fmtNum(totalCampanhas)} leads`} valor={filtros.campanha ? [filtros.campanha] : []}
@@ -432,21 +447,21 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
                 ...(o?.campanhas ?? [])].sort((a, b) => b.leads - a.leads).map((c) => ({ valor: c.campanha, rotulo: c.campanha, sub: `${fmtNum(c.leads)} leads` }))} />
           </GrupoFiltro>
         )}
-        {tem("painel") && (
+        {mostrar("painel") && (
           <GrupoFiltro rotulo="Painel CRM">
             <MenuFiltro multi icone={<Kanban className="h-4 w-4" />} textoTodos="Todos os Painéis" valor={filtros.painel} aoMudar={(v) => mudar({ painel: v })}
               vazio="Os painéis aparecem depois da conferência do CRM"
               opcoes={(o?.paineis ?? []).map((p) => ({ valor: p.id, rotulo: p.titulo || "Painel sem nome", sub: fmtNum(p.cards) }))} />
           </GrupoFiltro>
         )}
-        {tem("etapa") && (
+        {mostrar("etapa") && (
           <GrupoFiltro rotulo="Etapa">
             <MenuFiltro multi icone={<Layers className="h-4 w-4" />} textoTodos="Todas etapas" valor={filtros.etapa} aoMudar={(v) => mudar({ etapa: v })}
               opcoes={(o?.etapas ?? []).filter((e) => e.valor !== "outra").map((e) => ({ valor: e.valor, rotulo: e.rotulo,
                 icone: <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: COR_ETAPA[e.valor] }} /> }))} />
           </GrupoFiltro>
         )}
-        {tem("responsavel") && (
+        {mostrar("responsavel") && (
           <GrupoFiltro rotulo="Responsável">
             <MenuFiltro multi icone={<UserRound className="h-4 w-4" />} textoTodos="Todos" buscaRotulo="Buscar atendente…" valor={filtros.responsavel}
               aoMudar={(v) => mudar({ responsavel: v })} vazio="Nenhum card com responsável ainda"
@@ -454,28 +469,28 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
                 icone: <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-[9px] font-bold text-white">{(r.nome || "?").slice(0, 1).toUpperCase()}</span> }))} />
           </GrupoFiltro>
         )}
-        {tem("numero") && (
+        {mostrar("numero") && (
           <GrupoFiltro rotulo="Número">
             <MenuFiltro multi icone={<Phone className="h-4 w-4" />} textoTodos="Todos os números" buscaRotulo="Buscar número…" valor={filtros.numero}
               aoMudar={(v) => mudar({ numero: v })} vazio="Nenhum número de WhatsApp ligado"
               opcoes={(o?.numeros ?? []).map((n) => ({ valor: n.numero, rotulo: fmtTelefone(n.numero), sub: n.cards ? fmtNum(n.cards) : undefined }))} />
           </GrupoFiltro>
         )}
-        {tem("agente") && (
+        {mostrar("agente") && (
           <GrupoFiltro rotulo="Agente">
             <MenuFiltro icone={<Bot className="h-4 w-4" />} textoTodos="Todos os agentes" valor={filtros.agente ? [filtros.agente] : []}
               aoMudar={(v) => mudar({ agente: v[0] ?? "" })}
               opcoes={(o?.agentes ?? []).map((a) => ({ valor: a.id, rotulo: a.nome, sub: a.situacao !== "ativo" ? "pausado" : undefined }))} />
           </GrupoFiltro>
         )}
-        {tem("origem") && (
+        {mostrar("origem") && (
           <GrupoFiltro rotulo="Origem">
             <MenuFiltro icone={<Megaphone className="h-4 w-4" />} textoTodos="Todas as origens" valor={filtros.fonte ? [filtros.fonte] : []}
               aoMudar={(v) => mudar({ fonte: v[0] ?? "" })}
               opcoes={(o?.plataformas ?? []).map((p) => ({ valor: p.valor, rotulo: p.rotulo, icone: <SeloOrigem valor={p.valor} /> }))} />
           </GrupoFiltro>
         )}
-        {tem("tags") && (
+        {mostrar("tags") && (
           <GrupoFiltro rotulo="Tags">
             <MenuFiltro multi icone={<Tag className="h-4 w-4" />} textoTodos="Todas as tags" buscaRotulo="Buscar tag…" valor={filtros.tag}
               aoMudar={(v) => mudar({ tag: v })} vazio="Nenhuma etiqueta nos cards ainda"
@@ -484,7 +499,13 @@ export function BarraFiltros({ filtros, mudar, aoAtualizar, atualizando, id, cam
           </GrupoFiltro>
         )}
 
-        <div className="ml-auto flex items-end gap-2">
+        <div className={cn("flex items-end gap-2", !titulo && "ml-auto")}>
+          {escondidos.length > 0 && (
+            <button type="button" onClick={() => setMaisFiltros((v) => !v)} aria-expanded={maisFiltros}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50">
+              <Filter className="h-3.5 w-3.5" />{maisFiltros ? "Menos filtros" : "Mais filtros"}
+            </button>
+          )}
           {qtd > 0 && (
             <button type="button" onClick={limpar}
               className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 text-sm font-medium text-red-600 transition-all hover:-translate-y-px hover:bg-red-50 active:translate-y-0">

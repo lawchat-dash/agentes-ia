@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 import {
   Abas, BarraFiltros, BotoesExportar, CARTAO, Cascata, Contador, DetalheDoAnuncio, Dica, EsqueletoRelatorio, FunilDegraus,
   ITEM_CASCATA, Insight, MapaEstados, ModalTodosAnuncios, Posicao, Vazio, baixarCsv, exportarAnuncios, fmtBRL, fmtData, fmtHoras, fmtNum,
-  fmtPct, fmtSegundos, infoPlataforma, useFiltros, useFundoRelatorios, type Anuncio, type EtapaFunil,
+  fmtPct, fmtSegundos, infoPlataforma, useFiltros, useFundoRelatorios, VISUAL_FASE, type Anuncio, type EtapaFunil,
 } from "./relatoriosComum";
 
 interface CardsCrm {
@@ -127,7 +127,8 @@ export function TelaRelatorioDashboard() {
     <MotionConfig reducedMotion="user">
       <TooltipProvider delayDuration={150}>
         <div className="rl-relatorio space-y-5 pb-4">
-          <BarraFiltros id="dashboard" filtros={filtros} mudar={mudar} aoAtualizar={atualizar} atualizando={dados.carregando}
+          <BarraFiltros id="dashboard" filtros={filtros} mudar={mudar} aoAtualizar={atualizar} atualizando={dados.carregando} titulo="Dashboard"
+            principais={["campanha", "etapa", "origem"]}
             gerado={d?.gerado_em} campos={["modo", "campanha", "painel", "etapa", "responsavel", "numero", "origem", "tags"]} />
 
           <AnimatePresence mode="wait" initial={false}>
@@ -185,64 +186,172 @@ function ValorIndicador({ i }: { i: Indicador }) {
   return <Counter value={Math.round(i.valor)} locale="pt-BR" fontSize="inherit" fontWeight="inherit" textColor="inherit" />;
 }
 
-function CartaoIndicador({ i, n }: { i: Indicador; n: number }) {
-  const gid = `rl-kpi-${n}`;
-  const [claro, forte] = i.cor;
+function CartaoIndicador({ i }: { i: Indicador; n: number }) {
+  // Desenho aprovado (10/12): cartão branco, rótulo, número grande e a variação embaixo.
   const subiu = i.variacao != null && i.variacao > 0;
   const bom = i.variacao == null || i.variacao === 0 ? null : i.inverter ? !subiu : subiu;
   return (
-    <motion.div variants={ITEM_CASCATA} whileHover={{ y: -4 }} transition={{ type: "spring", stiffness: 300, damping: 22 }} className="rl-kpi-brilho h-full">
-    {/* Brilho na borda que segue o cursor (BorderGlow do React Bits), suave e em verde. */}
-    <BorderGlow className="h-full" backgroundColor="#ffffff" borderRadius={16} glowColor="140 70 45" glowIntensity={0.6} glowRadius={22}
-      coneSpread={20} edgeSensitivity={28} fillOpacity={0.2} colors={["#00bc33", "#34d399", "#a7f3d0"]}>
-    <div
-      className={cn("rl-kpi group relative h-full overflow-hidden rounded-2xl border bg-white transition-shadow hover:shadow-[0_18px_40px_-18px_var(--rl-sombra)]",
-        i.destaque ? "border-transparent ring-2" : "border-white")}
-      style={{ background: `linear-gradient(160deg, ${claro}3d 0%, ${claro}14 42%, #ffffff 78%)`, ["--rl-sombra" as string]: `${forte}66`,
-               ...(i.destaque ? { ["--tw-ring-color" as string]: `${forte}55` } : {}) }}>
-      <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: `linear-gradient(90deg, ${claro}, ${forte})` }} />
-      <div className="relative flex items-start justify-between gap-2 px-5 pb-2 pt-5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-slate-700 md:text-xs">{i.rotulo}</span>
+    <motion.div variants={ITEM_CASCATA} className="h-full">
+      <div className="flex h-full flex-col rounded-2xl border border-slate-200/70 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[13px] font-medium text-slate-600">{i.rotulo}</span>
           <Dica texto={i.dica} />
         </div>
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white transition-transform duration-300 group-hover:rotate-[-6deg] group-hover:scale-110"
-          style={{ background: `linear-gradient(135deg, ${claro}, ${forte})`, boxShadow: `0 8px 16px -8px ${forte}` }}>
-          <i.icone className="h-[18px] w-[18px]" />
-        </div>
-      </div>
-      <div className="relative px-5">
-        <div className="text-3xl font-extrabold leading-none tracking-tight tabular-nums md:text-[34px]" style={{ color: i.corValor ? forte : "#0f172a" }}>
+        <div className="mt-2 text-[30px] font-semibold leading-none tracking-tight tabular-nums text-slate-900">
           <ValorIndicador i={i} />
         </div>
-        <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+        <p className="mt-auto flex flex-wrap items-center gap-1.5 pt-3 text-xs text-slate-500">
           {i.variacao != null && (
-            <span className={cn("inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold",
-              bom === null ? "bg-slate-100 text-slate-500" : bom ? "bg-emerald-500/15 text-emerald-700" : "bg-red-500/15 text-red-600")}
-              title="Em relação ao período anterior do mesmo tamanho">
-              {subiu ? <ArrowUpRight className="h-3 w-3" /> : i.variacao < 0 ? <ArrowDownRight className="h-3 w-3" /> : null}
-              {i.variacao > 0 ? "+" : ""}{i.variacao}%
+            <span className={cn("inline-flex items-center gap-0.5 font-bold",
+              bom === null ? "text-slate-500" : bom ? "text-emerald-600" : "text-red-600")} title="Em relação ao período anterior do mesmo tamanho">
+              {subiu ? "▲" : i.variacao < 0 ? "▼" : ""} {Math.abs(i.variacao)}%
             </span>
           )}
-          <span>{i.sub}</span>
+          <span className="truncate">{i.sub}</span>
         </p>
       </div>
-      <div className="relative mt-3 h-[60px] w-full" aria-hidden>
-        <svg className="absolute inset-0 h-full w-full" viewBox="0 0 320 80" preserveAspectRatio="none" fill="none">
-          <defs>
-            <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={forte} stopOpacity="0.42" /><stop offset="100%" stopColor={claro} stopOpacity="0.02" />
-            </linearGradient>
-          </defs>
-          <motion.path d={`${i.curva} L320,80 L0,80 Z`} fill={`url(#${gid})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-            transition={{ delay: 0.35 + n * 0.06, duration: 0.8 }} />
-          <motion.path d={i.curva} stroke={forte} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none"
-            initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.2 + n * 0.06, duration: 1.1, ease: [0.65, 0, 0.35, 1] }} />
-        </svg>
-      </div>
-    </div>
-    </BorderGlow>
     </motion.div>
+  );
+}
+
+// --------------------------------------------------------------------------- blocos do desenho de 10/12
+const CARTAO_LIMPO = "rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]";
+
+function FunilCompacto({ etapas }: { etapas: EtapaFunil[] }) {
+  const max = Math.max(1, ...etapas.map((e) => e.chegaram));
+  return (
+    <section className={cn(CARTAO_LIMPO, "h-full")} aria-label="Funil de vendas">
+      <header className="mb-4 flex items-baseline justify-between gap-2">
+        <h3 className="text-[15px] font-semibold text-slate-900">Funil de Vendas</h3>
+        <span className="text-[11px] text-slate-400">conversão entre etapas</span>
+      </header>
+      {etapas.length === 0 || etapas.every((e) => !e.chegaram) ? <p className="py-6 text-center text-sm text-slate-400">Nenhum lead entrou no período escolhido.</p> : (
+        <div className="space-y-3">
+          {etapas.map((e, k) => {
+            const ant = k > 0 ? etapas[k - 1].chegaram : 0;
+            const conv = k > 0 ? (e.conversao ?? (ant ? (e.chegaram / ant) * 100 : null)) : null;
+            return (
+              <div key={e.fase} className="grid grid-cols-[128px_1fr_44px_48px] items-center gap-3">
+                <span className="truncate text-[13px] text-slate-700">{e.nome}</span>
+                <div className="h-3.5 overflow-hidden rounded-full bg-slate-100">
+                  <motion.div className="h-full rounded-full" style={{ background: VISUAL_FASE[e.fase]?.ate ?? "#64748b" }}
+                    initial={{ width: 0 }} animate={{ width: `${Math.max(2, (e.chegaram / max) * 100)}%` }} transition={{ duration: 0.7, delay: k * 0.06 }} />
+                </div>
+                <span className="text-right text-[13px] tabular-nums text-slate-700">{fmtNum(e.chegaram)}</span>
+                {conv != null ? <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-center text-[11px] font-bold text-emerald-700">{Math.round(conv)}%</span> : <span />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function EvolucaoDia({ d }: { d: Dashboard }) {
+  const pelosCards = Boolean(d.cards);
+  const leads = d.serie.map((x) => (pelosCards ? x.cards ?? 0 : x.leads));
+  const assin = d.serie.map((x) => x.assinados);
+  const W = 600, H = 150;
+  const max = Math.max(1, ...leads, ...assin);
+  const linha = (v: number[]) => v.map((y, k) => `${k ? "L" : "M"}${((k / Math.max(1, v.length - 1)) * W).toFixed(1)},${(H - 6 - (y / max) * (H - 16)).toFixed(1)}`).join(" ");
+  const total = leads.reduce((a, b) => a + b, 0);
+  const media = leads.length ? total / leads.length : 0;
+  const pico = Math.max(0, ...leads);
+  const meio = Math.floor(leads.length / 2);
+  const soma = (v: number[]) => v.reduce((a, b) => a + b, 0);
+  const antes = soma(leads.slice(0, meio)), depois = soma(leads.slice(meio));
+  const tendencia = depois > antes * 1.1 ? "subindo" : depois < antes * 0.9 ? "caindo" : "estável";
+  return (
+    <section className={cn(CARTAO_LIMPO, "flex h-full flex-col")} aria-label="Evolução por dia">
+      <header className="mb-2 flex items-baseline justify-between gap-2">
+        <h3 className="text-[15px] font-semibold text-slate-900">Evolução por dia</h3>
+        <span className="flex items-center gap-3 text-[11px] text-slate-500">
+          <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-emerald-600" />{pelosCards ? "Novos cards" : "Novos leads"}</span>
+          <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-violet-500" />Contratos</span>
+        </span>
+      </header>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-[150px] w-full flex-1" role="img" aria-label="Novos leads e contratos por dia">
+        <defs><linearGradient id="rl-evo" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#16a34a" stopOpacity="0.22" /><stop offset="100%" stopColor="#16a34a" stopOpacity="0" /></linearGradient></defs>
+        {leads.length > 1 && <>
+          <path d={`${linha(leads)} L${W},${H} L0,${H} Z`} fill="url(#rl-evo)" />
+          <motion.path d={linha(leads)} fill="none" stroke="#16a34a" strokeWidth={2.4} vectorEffect="non-scaling-stroke" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6 }} />
+          <motion.path d={linha(assin)} fill="none" stroke="#8b5cf6" strokeWidth={2.4} vectorEffect="non-scaling-stroke" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, delay: 0.15 }} />
+        </>}
+      </svg>
+      <div className="mt-3 grid grid-cols-3 gap-3 border-t border-slate-100 pt-3">
+        <div><span className="block text-[11px] text-slate-500">Média por dia</span><b className="text-lg font-semibold tabular-nums text-slate-900">{media.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</b></div>
+        <div><span className="block text-[11px] text-slate-500">Pico de volume</span><b className="text-lg font-semibold tabular-nums text-slate-900">{fmtNum(pico)}</b></div>
+        <div><span className="block text-[11px] text-slate-500">Tendência</span>
+          <b className={cn("text-lg font-semibold", tendencia === "subindo" ? "text-emerald-600" : tendencia === "caindo" ? "text-red-600" : "text-slate-700")}>
+            {tendencia === "subindo" ? "▲ " : tendencia === "caindo" ? "▼ " : ""}{tendencia}</b></div>
+      </div>
+    </section>
+  );
+}
+
+function AnunciosTop({ anuncios, abrir }: { anuncios: Anuncio[] | null; abrir: (c: string) => void }) {
+  const top = [...(anuncios ?? [])].sort((a, b) => b.leads - a.leads).slice(0, 4);
+  return (
+    <section className={cn(CARTAO_LIMPO, "h-full")} aria-label="Melhores anúncios">
+      <header className="mb-2 flex items-baseline justify-between gap-2">
+        <h3 className="text-[15px] font-semibold text-slate-900">Melhores Anúncios</h3>
+        {top.length > 0 && <button type="button" className="text-[11px] font-semibold text-emerald-700 hover:underline"
+          onClick={() => document.getElementById("rl-anuncios")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Ver todos</button>}
+      </header>
+      {top.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Nenhum anúncio com lead no período.</p> : (
+        <ul className="divide-y divide-slate-100">
+          {top.map((a) => (
+            <li key={a.chave}>
+              <button type="button" onClick={() => abrir(a.chave)} className="flex w-full items-center justify-between gap-3 py-2.5 text-left hover:bg-slate-50/70">
+                <span className="truncate text-[13px] text-slate-700">{a.nome}</span>
+                <b className="shrink-0 text-[13px] font-semibold text-emerald-700">{fmtNum(a.leads)} {a.leads === 1 ? "lead" : "leads"}</b>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AtendimentoIACompacto({ d }: { d: Dashboard }) {
+  const ia = d.ia;
+  const pct = ia.turnos ? (ia.respondidos / ia.turnos) * 100 : null;
+  const itens: [string, string][] = [
+    [fmtNum(ia.turnos), "atendimentos da IA"],
+    [pct == null ? "–" : `${Math.round(pct)}%`, "respondidos pela IA"],
+    [fmtNum(ia.trocas), "trocas de etapa"],
+  ];
+  return (
+    <section className={cn(CARTAO_LIMPO, "h-full")} aria-label="Atendimento da IA">
+      <h3 className="mb-4 text-[15px] font-semibold text-slate-900">Atendimento da IA</h3>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        {itens.map(([v, r]) => (
+          <div key={r}><b className="block text-[26px] font-semibold leading-tight tabular-nums text-slate-900">{v}</b><span className="text-[11px] text-slate-500">{r}</span></div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function TempoFechamento({ d }: { d: Dashboard }) {
+  const t = d.tempo_ate_assinar;
+  const dias = t.media_horas == null ? null : t.media_horas / 24;
+  const max = Math.max(1, ...t.faixas.map((f) => f.total));
+  return (
+    <section className={cn(CARTAO_LIMPO, "flex h-full flex-col")} aria-label="Tempo até fechamento">
+      <h3 className="text-[15px] font-semibold text-slate-900">Tempo até fechamento</h3>
+      <b className="mt-2 text-[26px] font-semibold leading-tight tabular-nums text-slate-900">
+        {dias == null ? "–" : dias < 1 ? `${Math.max(1, Math.round(t.media_horas ?? 0))} h` : `${dias.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${dias < 2 ? "dia" : "dias"}`}
+      </b>
+      <span className="text-[11px] text-slate-500">em média, do primeiro “oi” à assinatura</span>
+      {t.faixas.some((f) => f.total > 0) ? <div className="mt-3 flex h-16 items-end gap-1.5" aria-hidden>
+        {t.faixas.map((f) => (
+          <span key={f.faixa} title={`${f.faixa}: ${f.total}`} className="flex-1 rounded-t bg-emerald-400" style={{ height: `${Math.max(6, (f.total / max) * 100)}%` }} />
+        ))}
+      </div> : <p className="mt-3 text-[12px] text-slate-400">Ainda sem contrato assinado no período.</p>}
+    </section>
   );
 }
 
@@ -1241,18 +1350,21 @@ function Conteudo({ d, anuncios, abrirAnuncio, pedirImportacao, pedindo, filtran
   ];
   return (
     <div className="space-y-5">
-      <Cascata className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5" passo={0.07}>
+      <Cascata className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5" passo={0.05}>
         {linha1.map((i, n) => <CartaoIndicador key={i.rotulo} i={i} n={n} />)}
       </Cascata>
-      <Etapas d={d} />
-      <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-5">
-        <div className="lg:col-span-3">
-          <FunilDegraus etapas={c?.funil ?? d.funil} total={c ? c.total : k.leads} titulo="Funil de Vendas"
-            subtitulo={c ? "Fluxo dos cards do CRM por etapa (até onde cada card chegou)" : "Visualização do fluxo de leads por etapa (até onde cada lead já chegou)"}
-            dica="Cada etapa conta quem chegou a ela ou foi além. O selo entre as etapas mostra quantos passaram da anterior para esta." classe="lg:min-h-[700px]" />
-        </div>
-        <div className="lg:col-span-2"><MelhoresAnuncios anuncios={anuncios} abrir={abrirAnuncio} de={d.periodo.de} ate={d.periodo.ate} gerado={d.gerado_em} /></div>
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-5">
+        <div className="lg:col-span-2"><FunilCompacto etapas={(c?.funil ?? d.funil).filter((e) => !["desqualificado", "nao_assinou"].includes(e.fase))} /></div>
+        <div className="lg:col-span-3"><EvolucaoDia d={d} /></div>
       </div>
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
+        <AnunciosTop anuncios={anuncios} abrir={abrirAnuncio} />
+        <AtendimentoIACompacto d={d} />
+        <TempoFechamento d={d} />
+      </div>
+      <h2 className="flex items-center gap-2 pt-3 text-sm font-bold uppercase tracking-[0.08em] text-slate-500"><Layers className="h-4 w-4 text-emerald-600" />Mais detalhes</h2>
+      <Etapas d={d} />
+      <div id="rl-anuncios" className="scroll-mt-20"><MelhoresAnuncios anuncios={anuncios} abrir={abrirAnuncio} de={d.periodo.de} ate={d.periodo.ate} gerado={d.gerado_em} /></div>
       <div>
         <h2 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-[0.08em] text-slate-500"><Bot className="h-4 w-4 text-emerald-600" />Atendimento da IA</h2>
         <AoAparecer altura={180}><FaixaIA d={d} /></AoAparecer>
