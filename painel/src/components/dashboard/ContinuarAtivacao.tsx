@@ -9,9 +9,9 @@ import { emojiDoProduto, resolveGradient } from "@/data/categories";
 import "./continuarAtivacao.css";
 
 // Os mesmos nomes de AtivacaoGuiada.PASSOS_GUIA (copiados aqui para o Painel inicial não carregar as telas do guia).
-const PASSOS = ["Identidade", "Áudios", "Conteúdo", "Contrato", "Ligar"] as const;
+export const PASSOS = ["Identidade", "Áudios", "Conteúdo", "Contrato", "Ligar"] as const;
 
-interface Pendente {
+export interface Pendente {
   id: string;
   slug: string;
   produto: string;
@@ -23,9 +23,8 @@ interface Pendente {
 
 const limparNome = (n: string) => n.replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "").trim() || n;
 
-/** estreito: na tela B-1 (sem agente no ar) o cartão fica da mesma largura do conteúdo de baixo. */
-export function ContinuarAtivacao({ estreito = false }: { estreito?: boolean }) {
-  const navegar = useNavigate();
+/** Ativações guiadas pela metade (rascunho do guia ou agente em modo teste), da mais nova para a mais velha. */
+export function useAtivacoesPendentes(): Pendente[] {
   const [pendentes, setPendentes] = useState<Pendente[]>([]);
 
   useEffect(() => {
@@ -66,6 +65,13 @@ export function ContinuarAtivacao({ estreito = false }: { estreito?: boolean }) 
     return () => { vivo = false; };
   }, []);
 
+  return pendentes;
+}
+
+/** estreito: na tela B-1 (sem agente no ar) o cartão fica da mesma largura do conteúdo de baixo. */
+export function ContinuarAtivacao({ estreito = false }: { estreito?: boolean }) {
+  const navegar = useNavigate();
+  const pendentes = useAtivacoesPendentes();
   if (!pendentes.length) return null;
   return (
     <div className={`lc-continuar-lista ${estreito ? "estreito" : ""}`} aria-label="Ativações pela metade">

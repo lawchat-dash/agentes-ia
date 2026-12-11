@@ -7,6 +7,7 @@ import { ArrowRight, Bot, Check, Compass, LifeBuoy, ListChecks, Play } from "luc
 import { Modal, useCarregar } from "@/componentes/ui";
 import { useSessao } from "@/sessao";
 import { VideoDoPasso } from "./VideoDoPasso";
+import { PASSOS as PASSOS_ATIV, useAtivacoesPendentes } from "./ContinuarAtivacao";
 import { WHATSAPP_SUPORTE_BONITO, linkSuporte } from "@/lib/suporte";
 
 /** Logo do WhatsApp (glifo cheio). */
@@ -25,6 +26,9 @@ export function ContaPronta({ nome, pronta = true }: { nome: string; pronta?: bo
   // O mesmo vídeo "Ativar o agente" dos Primeiros passos (código "produto"); a equipe LawChat troca o link na engrenagem.
   const videos = useCarregar<{ videos: Record<string, string> }>("/inicio/tutoriais-video", []);
   const [ajuda, setAjuda] = useState(false);
+  // Primeiro agente com a ativação pela metade (pedido do dono, 10/12): o próprio cartão vira o "continuar de onde parei"
+  // (a faixa "Continue a ativação" do topo fica só a partir do 2º produto).
+  const pendente = useAtivacoesPendentes()[0] ?? null;
   return (
     <div className="guia g-pronta">
       <header className="g-pi-topo">
@@ -41,11 +45,20 @@ export function ContaPronta({ nome, pronta = true }: { nome: string; pronta?: bo
             {["WhatsApp conectado", "CRM criado", "Etiquetas e equipe da IA", "Dados do escritório"].map((t) => <li key={t}><Check size={13} />{t}</li>)}
           </ul></div></section>}
       <section className="g-pi-cta">
-        <div className="g-pi-cta-txt"><span className="g-ic-olho">Próximo passo</span><h2>Ative o seu primeiro agente de IA</h2>
-          <p>Escolha na Biblioteca o benefício que mais chega no seu WhatsApp. A ativação é guiada, passo a passo: identidade, áudios, conteúdo, contrato e ligar.</p>
-          <div className="g-pi-meta"><span>⏱ uns 20 minutos</span><span>🧪 dá para testar antes de ligar</span><span>⏸ dá para parar e voltar</span></div>
-          <button type="button" className="g-btn g-verde" onClick={() => navegar("/biblioteca")}><Bot size={16} />Ativar primeiro agente <ArrowRight size={16} /></button>
-        </div>
+        {pendente ? (
+          <div className="g-pi-cta-txt"><span className="g-ic-olho">Continue a ativação</span>
+            <h2>{pendente.produto}{pendente.agente && pendente.agente !== pendente.produto ? ` · ${pendente.agente}` : ""}</h2>
+            <p>{pendente.passo === 5 ? <>O agente já foi criado em modo teste. <b>Falta só ligar.</b></> : <>Você parou no <b>Passo {pendente.passo} · {PASSOS_ATIV[pendente.passo - 1]}</b>. Está tudo guardado: continue de onde parou.</>}</p>
+            <div className="g-pi-meta">{PASSOS_ATIV.map((n, i) => <span key={n}>{i + 1 < pendente.passo ? "✓" : i + 1 === pendente.passo ? "▶" : "○"} {n}</span>)}</div>
+            <button type="button" className="g-btn g-verde" onClick={() => navegar(`/guia/ativar/${pendente.slug}`)}><Bot size={16} />{pendente.passo === 5 ? "Ir para ligar" : "Continuar de onde parei"} <ArrowRight size={16} /></button>
+          </div>
+        ) : (
+          <div className="g-pi-cta-txt"><span className="g-ic-olho">Próximo passo</span><h2>Ative o seu primeiro agente de IA</h2>
+            <p>Escolha na Biblioteca o benefício que mais chega no seu WhatsApp. A ativação é guiada, passo a passo: identidade, áudios, conteúdo, contrato e ligar.</p>
+            <div className="g-pi-meta"><span>⏱ uns 20 minutos</span><span>🧪 dá para testar antes de ligar</span><span>⏸ dá para parar e voltar</span></div>
+            <button type="button" className="g-btn g-verde" onClick={() => navegar("/biblioteca")}><Bot size={16} />Ativar primeiro agente <ArrowRight size={16} /></button>
+          </div>
+        )}
         <div className="g-pi-cta-ag" aria-hidden>{["🦺", "👵", "♿", "🧩"].map((i) => <span key={i}>{i}</span>)}</div>
       </section>
 
