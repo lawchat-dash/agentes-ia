@@ -3028,27 +3028,44 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
         # usuário da conta. Então entra como o administrador da conta (dono, 11/12: "entrar como o admin", para ver os
         # chats do cliente). Fica registrado em agentesia_alteracoes ("entrou_como") e no log da plataforma.
         # O cliente (gestor/atendente) nunca usa esse caminho: entra só com o próprio e-mail.
-        admin_da_conta = None
+        candidatos: list[str] = []
         if ctx.lawchat:
-            from app.gestao import sincronizar_conta
+            # 1º o e-mail de contato da conta; depois os administradores ativos que a própria conta lista (o e-mail de
+            # contato nem sempre é usuário: no Gasparotto, 11/12, não era). No máximo 4 tentativas.
+            from app.gestao import sincronizar_conta, usuarios_helena
             conta = (await sincronizar_conta.ler_dados_helena(repo.pool, id_escritorio)).get("conta") or {}
-            admin_da_conta = str(conta.get("email_contato") or conta.get("email") or "").strip().lower() or None
-        if not admin_da_conta or admin_da_conta == email:
+            contato = str(conta.get("email_contato") or conta.get("email") or "").strip().lower()
+            if contato:
+                candidatos.append(contato)
+            try:
+                usuarios = await usuarios_helena.listar(helena)
+            except Exception:  # noqa: BLE001  (sem a lista, fica só o e-mail de contato)
+                usuarios = []
+            for u in sorted(usuarios, key=lambda u: u.get("papel") != "gestor"):
+                e = str(u.get("email") or "").strip().lower()
+                if u.get("ativo") and e and not e.endswith(".helena.local") and e not in candidatos:
+                    candidatos.append(e)
+            candidatos = [c for c in candidatos if c != email][:4]
+        if not candidatos:
             if not ctx.lawchat:                         # cliente: sem termo técnico, diz quem resolve
                 raise HTTPException(409, f"O seu e-mail ({email}) ainda não é usuário do atendimento desta conta. Peça a "
                                          "quem administra a conta para cadastrá-lo em Ajustes › Usuários, ou fale com a "
                                          "equipe LawChat.") from erro
-            raise HTTPException(409, f"O e-mail {email} não é usuário desta conta na LawChat (super administrador do "
-                                     "parceiro não entra pelo atendimento). Cadastre esse e-mail como usuário da conta "
-                                     "em Ajustes › Usuários, ou entre com um usuário da conta.") from erro
-        try:
-            resposta = await helena.login_integrado(email=admin_da_conta, id_conta=str(id_conta), destino=destino)
-        except ErroHelenaApi as erro2:
-            if _usuario_fora_da_conta(erro2):
-                raise HTTPException(409, f"Nem {email} nem o administrador da conta ({admin_da_conta}) entram pelo "
-                                         "atendimento. Cadastre um usuário da conta em Ajustes › Usuários.") from erro2
-            raise _erro_helena(erro2) from erro2
-        email = admin_da_conta
+            raise HTTPException(409, f"O e-mail {email} não é usuário desta conta na LawChat e a conta não tem outro "
+                                     "usuário ativo com e-mail. Cadastre um usuário em Ajustes › Usuários.") from erro
+        resposta = None
+        for candidato in candidatos:
+            try:
+                resposta = await helena.login_integrado(email=candidato, id_conta=str(id_conta), destino=destino)
+            except ErroHelenaApi as erro2:
+                if _usuario_fora_da_conta(erro2):
+                    continue
+                raise _erro_helena(erro2) from erro2
+            email = candidato
+            break
+        if resposta is None:
+            raise HTTPException(409, "Nenhum administrador desta conta conseguiu entrar pelo atendimento "
+                                     f"({', '.join(candidatos)}). Confira os usuários em Ajustes › Usuários.") from erro
     url = str(resposta.get("urlRedirect") or "")
     if not _link_da_helena_e_seguro(url, pedido.app.state.cfg.helena_url):
         raise HTTPException(502, "A LawChat não devolveu um link de entrada válido.")

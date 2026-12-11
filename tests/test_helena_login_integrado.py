@@ -178,6 +178,24 @@ async def test_equipe_lawchat_entra_como_admin_na_conta_do_cliente(ambiente, mon
         "and acao = 'abriu_atendimento' order by criado_em desc limit 1", esc["id"])
     assert linha["como"] == "dono@cliente.test" and "como dono@cliente.test" in linha["resumo"]
 
+    # O e-mail de contato não é usuário (Gasparotto, 11/12): vai para o administrador ativo que a conta lista.
+    from app.gestao import usuarios_helena
+
+    async def dados_contato_fora(_pool, _id):
+        return {"conta": {"email_contato": "contato@cliente.test"}}
+
+    async def lista_falsa(_helena, **_k):
+        return [{"email": "atendente@cliente.test", "papel": "atendente", "ativo": True},
+                {"email": "saiu@cliente.test", "papel": "gestor", "ativo": False},
+                {"email": "dono@cliente.test", "papel": "gestor", "ativo": True}]
+
+    monkeypatch.setattr(sincronizar_conta, "ler_dados_helena", dados_contato_fora)
+    monkeypatch.setattr(usuarios_helena, "listar", lista_falsa)
+    chamadas.clear()
+    r = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={})
+    assert r.status_code == 200, r.text
+    assert chamadas == [email_admin, "contato@cliente.test", "dono@cliente.test"]
+
     # O gestor do cliente, com e-mail fora da conta: 409, sem entrar como o administrador.
     email_g = f"gestor-{uuid.uuid4().hex[:6]}@cliente.test"
     await banco._pool.execute(
