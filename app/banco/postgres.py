@@ -922,6 +922,12 @@ class RepositorioPostgres:
                order by responder_apos limit $1""", limite)
         return [(str(r["id"]), r["responder_apos"]) for r in linhas]
 
+    async def religada_em(self, id_lead: str):
+        """Quando a equipe religou a IA nesta conversa pela última vez (botão, painel ou etiqueta), ou None."""
+        return await self._pool.fetchval(
+            """select max(criado_em) from agentesia_alteracoes
+                where acao = 'religou_ia' and (id_registro = $1::uuid or depois -> 'leads' ? $1::text)""", id_lead)
+
     async def religar_pausas_vencidas(self, id_lead=None) -> list[str]:
         """Desativação da IA com prazo (30 min, 2 h, 24 h) que acabou: religa, tira a etiqueta e deixa nota."""
         from app import ia_controle

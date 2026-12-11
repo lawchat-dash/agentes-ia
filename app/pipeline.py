@@ -1219,7 +1219,7 @@ class Atendimento:
                 and await self._equipe_falou_por_ultimo(id_lead, pendentes, historico):
             fora_do_horario = "equipe_respondeu"     # guardadas na desativação e já respondidas pela equipe: silêncio
         if modo != "laboratorio" and lead.estado == "ativo" and not fora_do_horario \
-                and self._equipe_atendendo(historico, self._horas_equipe_atendendo(agente)):
+                and self._equipe_atendendo(historico, self._horas_equipe_atendendo(agente), await self._religada_em(lead.id)):
             fora_do_horario = "equipe_atendendo"     # a equipe está conduzindo a conversa: a IA não fala por cima
         abrir =self.repo.abrir_turno(lead=lead, modo=modo, etapa_antes=etapa.codigo if etapa else None)
         preparo: dict[str, Any] | None = None
@@ -2186,13 +2186,17 @@ class Atendimento:
             return float(cls.HORAS_EQUIPE_ATENDENDO)
 
     @classmethod
-    def _equipe_atendendo(cls, historico: list[Any] | None, horas: float | None = None) -> bool:
+    def _equipe_atendendo(cls, historico: list[Any] | None, horas: float | None = None, desde: Any = None) -> bool:
         # Só conta a fala da equipe que responde ao lead (depois de uma mensagem dele): um disparo da equipe para um
         # contato que ainda não falou (campanha, remarketing) não tira a IA da conversa.
         horas = cls.HORAS_EQUIPE_ATENDENDO if horas is None else horas
         if horas <= 0:
             return False                             # agente com horas_equipe_atendendo = 0: vale só a pausa configurada
         limite = agora() - timedelta(hours=horas)
+        if desde is not None and desde > limite:
+            # A equipe religou a IA (botão ou painel): o que ela falou antes disso não segura mais a IA (teste e2e, 10/12:
+            # religada pelo botão, a IA ficou calada por "equipe_atendendo").
+            limite = desde
         lead_ja_falou = False
         for m in (historico or [])[-40:]:
             if getattr(m, "autor", None) == "lead":
@@ -2200,6 +2204,16 @@ class Atendimento:
             elif lead_ja_falou and cls._fala_real_da_equipe(m) and m.enviada_em and m.enviada_em >= limite:
                 return True
         return False
+
+    async def _religada_em(self, id_lead: str) -> Any:
+        ler = getattr(self.repo, "religada_em", None)
+        if ler is None:
+            return None
+        try:
+            return await ler(id_lead)
+        except Exception:
+            log.exception("falha ao ler quando a IA foi religada no lead %s", id_lead)
+            return None
 
     async def _equipe_falou_por_ultimo(self, id_lead: str, pendentes: list[Any],
                                        historico: list[Any] | None = None) -> bool:

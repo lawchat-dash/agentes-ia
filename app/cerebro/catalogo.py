@@ -2039,6 +2039,13 @@ def midia_mais_parecida(url: str, permitidas: set[str]) -> str | None:
     junto = inventado.replace(" ", "")
     if len(junto) < 4:
         return None
+    # 10/12 (teste de ponta a ponta): link de OUTRO site ("outro-escritorio.exemplo/.../audio-qualquer.ogg") virava um
+    # áudio do roteiro. Só se corrige link do mesmo endereço das mídias do roteiro; de fora, o link sai.
+    from urllib.parse import urlparse
+    host = (urlparse(str(url or "")).hostname or "").lower()
+    permitidas = {p for p in permitidas if (urlparse(str(p)).hostname or "").lower() == host}
+    if not host or not permitidas:
+        return None
     pontos: list[tuple[float, str]] = []
     for permitida in permitidas:
         if e_audio(permitida) != e_audio(url):

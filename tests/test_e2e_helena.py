@@ -622,7 +622,7 @@ async def test_audio_com_transcricao_da_helena_nao_baixa_nada(e2e: Cenario):
     arquivo = e2e.arquivo("audio-lead.ogg", OGG, "audio/ogg")
     await e2e.chega(e2e.do_lead(None, tipo="AUDIO", arquivo=arquivo, transcricao="me machuquei no serviço ano passado"))
     assert e2e.helena.baixados == [] and e2e.visao.pedidos == []
-    assert e2e.helena.textos() == ["Entendi, foi no trabalho então."]
+    assert e2e.helena.textos() == ["Foi no trabalho então."]           # 10/12: o "Entendi," da abertura sai
 
 
 # ============================================================================ 5) imagem de documento
@@ -664,7 +664,7 @@ async def test_sdr_qualifica_e_passa_para_o_closer(e2e: Cenario):
 
     lead = await e2e.lead()
     assert lead["etapa"] == "closer" and lead["estado"] == "ativo"
-    assert e2e.helena.textos()[-2:] == ["Entendi, Carla. Pelo que você contou, seu caso tem chance.", FRASE_CLOSER]
+    assert e2e.helena.textos()[-2:] == ["Pelo que você contou, seu caso tem chance.", FRASE_CLOSER]
     turnos = await e2e.turnos()
     assert [(t["etapa_antes"], t["etapa_depois"]) for t in turnos if t["situacao"] == "respondido"] == [("sdr", "sdr"), ("sdr", "closer")]
     troca = (await e2e.eventos("etapa_trocada"))[-1]
