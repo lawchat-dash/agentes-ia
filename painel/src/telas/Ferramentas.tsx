@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, Bell, Library, Lock, Mic } from "lucide-react";
+import { ArrowRight, Bell, BellRing, Library, Lock } from "lucide-react";
 import { Cabecalho } from "../componentes/ui";
 import SpotlightCard from "@/components/reactbits/SpotlightCard";
 import "../estilo-ferramentas.css";
@@ -13,6 +13,8 @@ export function TelaFerramentas() {
       <Cabecalho eyebrow="Recursos extras" titulo="Ferramentas"
         texto="Recursos extras para potencializar seus agentes: avisos e mídias num só lugar." />
       <div className="fer-grade">
+        <Cartao icone={<BellRing />} cor="#00A32C" titulo="Central de notificações" novo onClick={() => navegar("/ferramentas/notificacoes")}
+          texto="Acompanhe ao vivo tudo o que acontece com os leads: qualificados, contratos, assinaturas e quem precisa da equipe." />
         {/* Follow-up foi para Relatórios › Follow-up (pedido do dono, 11/12). */}
         <Cartao icone={<Bell />} cor="#2563EB" titulo="Avisos no WhatsApp" onClick={() => navegar("/avisos")}
           texto="Seja avisado no WhatsApp quando algo importante acontecer com um cliente: novos leads, contratos assinados e mais." />

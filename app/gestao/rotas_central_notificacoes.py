@@ -66,6 +66,7 @@ with itens as (
     join agentesia_contatos c on c.id = l.id_contato
     left join agentesia_agentes a on a.id = l.id_agente
    where le.id_escritorio = $1::uuid and le.etapa_para = 'closer' and le.etapa_de is distinct from 'closer'
+     and le.etapa_de is not null and le.origem is distinct from 'importacao_n8n'   -- lead que ENTROU já na etapa (carga) não é troca
      and le.criado_em >= $2
   union all
   select 'e:' || ev.id::text, ev.tipo, ev.criado_em, l.id, c.nome, a.nome
@@ -319,3 +320,181 @@ async def marcar_lidas(pedido: Request, dados: Lidas | None = None, ctx: Context
            do update set lido_ate = greatest(agentesia_notificacoes_leitura.lido_ate, excluded.lido_ate)
            returning lido_ate""", ctx.id_usuario, ctx.escritorio(), ate)
     return {"ok": True, "lido_ate": _iso(lido)}
+
+
+# =============================================================================================================
+# Feed ao vivo (Ferramentas › Central de notificações, dono 11/12): tudo o que está acontecendo com os leads, com
+# filtro de período e de etapa e um botão para abrir a conversa. Mesmas fontes do sino, mais as etapas do funil:
+#
+#   novo            lead que chegou (agentesia_leads.criado_em)
+#   qualificado     troca para o Closer
+#   elaboracao      troca para 'contratos' (o lead está passando os dados do contrato)
+#   assinatura      troca para 'assinatura' ou contrato enviado (sem a troca de etapa perto, para não repetir)
+#   assinado        contrato assinado (ou card movido para 'contrato_assinado' sem contrato da plataforma perto)
+#   desqualificado  troca para 'desqualificado'
+#   intervencao     IA pausada, sinais do lead e IA desligada pela equipe (os mesmos do sino)
+#
+# Troca de etapa só conta quando o lead MUDOU de etapa (etapa_de preenchida): a carga de leads antigos (Gasparotto,
+# 11/12: 2.645 "desqualificados" e 444 "closer" em minutos) grava o lead já entrando na etapa, e isso não é novidade.
+# Sem divisão "IA" x "equipe" aqui: para o cliente o resultado é sempre da equipe com a IA.
+# =============================================================================================================
+
+GRUPOS_FEED = ("novo", "qualificado", "elaboracao", "assinatura", "assinado", "desqualificado", "intervencao")
+PERIODOS = ("hoje", "ontem", "7d", "30d", "todos")
+TODOS_DIAS = 90
+
+_ETAPA_GRUPO = {"closer": "qualificado", "contratos": "elaboracao", "assinatura": "assinatura",
+                "contrato_assinado": "assinado", "desqualificado": "desqualificado"}
+
+_SQL_FEED = """
+with base as (
+  select 'n:' || l.id::text as chave, 'lead_novo' as tipo, 'novo' as grupo, l.criado_em as momento, l.id as id_lead,
+         null::uuid as id_usuario
+    from agentesia_leads l
+   where l.id_escritorio = $1::uuid and l.criado_em >= $2 and l.criado_em < $3
+  union all
+  select 't:' || le.id::text, 'etapa_' || le.etapa_para,
+         case le.etapa_para when 'closer' then 'qualificado' when 'contratos' then 'elaboracao'
+              when 'assinatura' then 'assinatura' when 'contrato_assinado' then 'assinado' else 'desqualificado' end,
+         le.criado_em, le.id_lead, null::uuid
+    from agentesia_lead_etapas le
+   where le.id_escritorio = $1::uuid and le.criado_em >= $2 and le.criado_em < $3
+     and le.etapa_para in ('closer', 'contratos', 'assinatura', 'contrato_assinado', 'desqualificado')
+     and le.etapa_de is not null and le.etapa_de is distinct from le.etapa_para
+     and le.origem is distinct from 'importacao_n8n'
+     -- a troca para assinatura/assinado que veio do próprio contrato da plataforma já aparece pelo contrato
+     and not (le.etapa_para in ('assinatura', 'contrato_assinado') and exists (
+           select 1 from agentesia_contratos k
+            where k.id_lead = le.id_lead and k.id_escritorio = le.id_escritorio
+              and abs(extract(epoch from (case when le.etapa_para = 'assinatura' then k.gerado_em
+                                               else coalesce(k.lead_assinou_em, k.assinado_em) end) - le.criado_em)) < 7200))
+  union all
+  select 'g:' || k.id::text, 'contrato_enviado', 'assinatura', k.gerado_em, k.id_lead, null::uuid
+    from agentesia_contratos k
+   where k.id_escritorio = $1::uuid and k.gerado_em >= $2 and k.gerado_em < $3
+  union all
+  select 's:' || k.id::text, 'contrato_assinado', 'assinado', coalesce(k.lead_assinou_em, k.assinado_em), k.id_lead,
+         null::uuid
+    from agentesia_contratos k
+   where k.id_escritorio = $1::uuid and coalesce(k.lead_assinou_em, k.assinado_em) >= $2
+     and coalesce(k.lead_assinou_em, k.assinado_em) < $3
+  union all
+  select 'e:' || ev.id::text, ev.tipo, 'intervencao', ev.criado_em, ev.id_lead, null::uuid
+    from agentesia_eventos ev
+   where ev.id_escritorio = $1::uuid and ev.criado_em >= $2 and ev.criado_em < $3 and ev.id_lead is not null
+     and (ev.tipo = any($4::text[]) or (ev.tipo like 'sinal\\_%' and ev.tipo <> 'sinal_recusado'))
+  union all
+  select 'd:' || al.id::text, 'ia_desativada', 'intervencao', al.criado_em,
+         coalesce(al.id_registro::text, al.depois -> 'leads' ->> 0)::uuid, al.id_usuario
+    from agentesia_alteracoes al
+   where al.id_escritorio = $1::uuid and al.acao = 'desligou_ia' and al.tabela = 'agentesia_leads'
+     and al.criado_em >= $2 and al.criado_em < $3 and al.id_usuario is distinct from $5::uuid
+     and coalesce(al.id_registro::text, al.depois -> 'leads' ->> 0) ~ '^[0-9a-fA-F-]{36}$'
+),
+itens as (
+  select b.* from base b
+    join agentesia_leads l on l.id = b.id_lead and l.id_escritorio = $1::uuid
+   where b.momento is not null
+)
+"""
+
+
+def _janela(periodo: str, agora: datetime) -> tuple[datetime, datetime]:
+    """(início, fim) do período no fuso de Brasília. 'todos' = últimos TODOS_DIAS dias."""
+    from app.notificacoes import fuso
+    local = agora.astimezone(fuso(FUSO))
+    meia_noite = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    fim = agora + timedelta(minutes=1)
+    if periodo == "hoje":
+        return meia_noite, fim
+    if periodo == "ontem":
+        return meia_noite - timedelta(days=1), meia_noite
+    if periodo == "7d":
+        return meia_noite - timedelta(days=6), fim
+    if periodo == "30d":
+        return meia_noite - timedelta(days=29), fim
+    return agora - timedelta(days=TODOS_DIAS), fim
+
+
+_ACAO_FEED = {
+    "lead_novo": "chegou como lead novo",
+    "etapa_closer": "virou lead qualificado",
+    "etapa_contratos": "está passando os dados do contrato",
+    "etapa_assinatura": "está na etapa de assinatura",
+    "contrato_enviado": "recebeu o contrato para assinar",
+    "contrato_assinado": "assinou o contrato",
+    "etapa_contrato_assinado": "teve o contrato assinado",
+    "etapa_desqualificado": "foi desqualificado",
+    "ia_desativada": "teve a IA desativada na conversa",
+}
+
+
+def texto_feed(tipo: str, extra: str | None = None) -> str:
+    """O que aconteceu, para vir depois do nome do lead ("Maria Souza virou lead qualificado")."""
+    if tipo in _ACAO_FEED:
+        return _ACAO_FEED[tipo] + (f" por {extra}" if tipo == "ia_desativada" and extra else "")
+    if tipo.startswith("sinal_"):
+        nome = NOMES_DE_EVENTO.get(f"sinal:{tipo.removeprefix('sinal_')}")
+        if not nome:
+            return "sinalizou algo para a equipe"
+        return nome[5:] if nome.startswith("Lead ") else "sinalizou: " + nome[0].lower() + nome[1:]
+    return _PAUSA_FEED.get(tipo, "teve a IA pausada na conversa")
+
+
+_PAUSA_FEED = {
+    "pediu_humano": "pediu para falar com uma pessoa (IA pausada)",
+    "pediu_para_parar": "pediu para parar (a IA saiu da conversa)",
+    "lead_suspeito": "parece robô, repetição ou só figurinhas (IA pausada)",
+    "analise_manual": "precisa de análise da equipe (IA pausada)",
+    "trava_persistente": "travou a conversa e precisa da equipe (IA pausada)",
+    "pedido_repetido": "repetiu o mesmo pedido (IA pausada)",
+    "fora_do_tema_repetido": "saiu do tema do atendimento (IA pausada)",
+}
+
+
+@api.get("/feed")
+async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None, antes: datetime | None = None,
+               limite: int = Query(50, ge=1, le=200), ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    """Lista (mais novas primeiro) + quantas de cada grupo no período. `grupos` = lista separada por vírgula
+    (vazio = todos); `antes` = para "carregar mais" (momento do último item já mostrado)."""
+    pool = _repo(pedido).pool
+    id_escritorio = ctx.escritorio()
+    agora = datetime.now(timezone.utc)
+    periodo = periodo if periodo in PERIODOS else "hoje"
+    inicio, fim = _janela(periodo, agora)
+    filtro = [g for g in (grupos or "").split(",") if g in GRUPOS_FEED] or list(GRUPOS_FEED)
+    teto = fim
+    if antes is not None:
+        antes = antes if antes.tzinfo else antes.replace(tzinfo=timezone.utc)
+        teto = min(fim, antes)
+    params = (id_escritorio, inicio, fim, list(PAUSAS), ctx.id_usuario)
+    linhas, contagem = await asyncio.gather(
+        pool.fetch(
+            _SQL_FEED + """
+            select i.chave, i.tipo, i.grupo, i.momento, i.id_lead, c.nome, c.telefone_normalizado as telefone,
+                   a.nome as agente, l.id_sessao_helena as sessao,
+                   u.nome as quem,
+                   (select max(m.enviada_em) from agentesia_mensagens m
+                     where m.id_lead = i.id_lead and m.id_escritorio = $1::uuid and m.autor = 'humano') as ultima_equipe
+              from itens i
+              join agentesia_leads l on l.id = i.id_lead
+              join agentesia_contatos c on c.id = l.id_contato
+              left join agentesia_agentes a on a.id = l.id_agente
+              left join agentesia_usuarios u on u.id = i.id_usuario
+             where i.grupo = any($6::text[]) and i.momento < $7
+             order by i.momento desc, i.chave limit $8""",
+            *params, filtro, teto, limite + 1),
+        pool.fetch(_SQL_FEED + " select grupo, count(*)::int as n from itens group by grupo", *params))
+    mais = len(linhas) > limite
+    itens = []
+    for linha in linhas[:limite]:
+        nome = (linha["nome"] or "").strip() or "Lead sem nome"
+        itens.append({
+            "id": linha["chave"], "tipo": linha["tipo"], "grupo": linha["grupo"], "nome": nome,
+            "acao": texto_feed(linha["tipo"], linha["quem"]), "agente": linha["agente"],
+            "telefone": linha["telefone"], "momento": _iso(linha["momento"]), "id_lead": str(linha["id_lead"]),
+            "sessao": str(linha["sessao"]) if linha["sessao"] else None,
+            "precisa": pede_acao(linha["tipo"]) and (linha["ultima_equipe"] is None or linha["ultima_equipe"] < linha["momento"]),
+        })
+    return {"itens": itens, "mais": mais, "contagem": {g: 0 for g in GRUPOS_FEED} | {r["grupo"]: r["n"] for r in contagem},
+            "periodo": periodo, "inicio": _iso(inicio), "agora": _iso(agora)}

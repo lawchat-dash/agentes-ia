@@ -144,3 +144,75 @@ async def test_central_lista_conta_marca_e_isola(ambiente):  # noqa: F811
     # A leitura é por usuário: a do gestor A não marca nada para outro usuário do mesmo escritório.
     assert await pool.fetchval("select count(*) from agentesia_notificacoes_leitura where id_escritorio = $1::uuid",
                                esc_b) == 0
+
+
+# ------------------------------------------------------------------ feed ao vivo (Ferramentas › Central, 11/12)
+def test_feed_textos_e_janelas():
+    from datetime import datetime, timezone
+    assert cn.texto_feed("etapa_closer") == "virou lead qualificado"
+    assert cn.texto_feed("contrato_assinado") == "assinou o contrato"
+    assert cn.texto_feed("ia_desativada", "Ana") == "teve a IA desativada na conversa por Ana"
+    assert cn.texto_feed("sinal_quer_videochamada") == "pediu videochamada"
+    assert cn.texto_feed("sinal_cliente_antigo") == "sinalizou: cliente antigo"
+    assert cn.texto_feed("pediu_humano") == "pediu para falar com uma pessoa (IA pausada)"
+    assert set(cn._PAUSA_FEED) == set(cn.PAUSAS)
+    agora = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)           # 12:00 em Brasília
+    ini, fim = cn._janela("hoje", agora)
+    assert ini.astimezone(timezone.utc).hour == 3 and fim > agora         # meia-noite de Brasília = 03:00 UTC
+    ini_o, fim_o = cn._janela("ontem", agora)
+    assert fim_o == ini and (ini - ini_o).days == 1
+    assert (agora - cn._janela("todos", agora)[0]).days == cn.TODOS_DIAS
+
+
+@pg
+async def test_feed_grupos_filtro_carga_e_isolamento(ambiente):  # noqa: F811
+    cliente, _simulada, _email_admin, banco = ambiente
+    cliente._transport.app.include_router(cn.api)
+    pool = banco._pool
+    marca = uuid.uuid4().hex[:6]
+    esc_a, canal_a, agente_a, email_a = await _escritorio(pool, f"Feed A {marca}")
+    esc_b, canal_b, agente_b, email_b = await _escritorio(pool, f"Feed B {marca}")
+    maria, joao = await _semear_tudo(pool, esc_a, canal_a, agente_a, marca)
+    ana = await _lead(pool, esc_a, canal_a, agente_a, f"Ana {marca}")
+    # Ana passou a dados do contrato; um lead da carga ENTROU já desqualificado (não é novidade e não aparece).
+    carga = await _lead(pool, esc_a, canal_a, agente_a, f"Carga {marca}")
+    await pool.execute("""insert into agentesia_lead_etapas (id_escritorio, id_lead, etapa_de, etapa_para, origem)
+                          values ($1::uuid, $2::uuid, 'closer', 'contratos', 'ia'),
+                                 ($1::uuid, $3::uuid, null, 'desqualificado', 'entrada'),
+                                 ($1::uuid, $3::uuid, null, 'closer', 'entrada')""", esc_a, ana, carga)
+    # A troca para 'contrato_assinado' feita pelo próprio contrato não repete o "assinou o contrato".
+    await pool.execute("""insert into agentesia_lead_etapas (id_escritorio, id_lead, etapa_de, etapa_para, origem)
+                          values ($1::uuid, $2::uuid, 'assinatura', 'contrato_assinado', 'contrato')""", esc_a, joao)
+    lead_b = await _lead(pool, esc_b, canal_b, agente_b, f"Pedro B {marca}")
+    await pool.execute("""insert into agentesia_lead_etapas (id_escritorio, id_lead, etapa_de, etapa_para, origem)
+                          values ($1::uuid, $2::uuid, 'sdr', 'closer', 'ia')""", esc_b, lead_b)
+
+    await _entrar(cliente, email_a, "senha-gestor-123")
+    r = await cliente.get("/api/central-notificacoes/feed", params={"periodo": "hoje"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    c = d["contagem"]
+    assert c["qualificado"] == 1 and c["elaboracao"] == 1 and c["assinatura"] == 1 and c["assinado"] == 1
+    assert c["intervencao"] == 2 and c["desqualificado"] == 0 and c["novo"] == 4
+    nomes = [i["nome"] for i in d["itens"]]
+    assert f"Carga {marca}" in nomes                      # só como lead novo
+    assert all(i["grupo"] == "novo" for i in d["itens"] if i["nome"] == f"Carga {marca}")
+    assert f"Pedro B {marca}" not in r.text and "resposta_vazia" not in r.text and "Helena" not in r.text
+    q = next(i for i in d["itens"] if i["grupo"] == "qualificado")
+    assert q["id_lead"] == maria and q["acao"] == "virou lead qualificado" and q["agente"] == "Previdenciário BPC"
+    pediu = next(i for i in d["itens"] if i["tipo"] == "pediu_humano")
+    assert pediu["precisa"] is True and pediu["id_lead"] == joao
+
+    # Filtro por etapa e "carregar mais".
+    so = (await cliente.get("/api/central-notificacoes/feed", params={"grupos": "assinado,intervencao"})).json()
+    assert {i["grupo"] for i in so["itens"]} == {"assinado", "intervencao"} and so["contagem"]["novo"] == 4
+    p1 = (await cliente.get("/api/central-notificacoes/feed", params={"limite": 3})).json()
+    assert len(p1["itens"]) == 3 and p1["mais"] is True
+    p2 = (await cliente.get("/api/central-notificacoes/feed",
+                            params={"limite": 50, "antes": p1["itens"][-1]["momento"]})).json()
+    assert not ({i["id"] for i in p1["itens"]} & {i["id"] for i in p2["itens"]})
+    assert (await cliente.get("/api/central-notificacoes/feed", params={"periodo": "ontem"})).json()["itens"] == []
+
+    await _entrar(cliente, email_b, "senha-gestor-123")
+    d = (await cliente.get("/api/central-notificacoes/feed")).json()
+    assert marca in str([i["nome"] for i in d["itens"]]) and f"Maria Souza {marca}" not in str(d)

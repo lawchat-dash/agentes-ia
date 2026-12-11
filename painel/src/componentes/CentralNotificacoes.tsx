@@ -309,7 +309,7 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
                 {verCompleta && aba === "todas" ? (
                   <button type="button" className="cn-rod-link" onClick={() => setVerCompleta(false)}>Ver só as recentes</button>
                 ) : (
-                  <button type="button" className="cn-rod-link" onClick={() => void verCentral()}>Ver central <ArrowRight /></button>
+                  <button type="button" className="cn-rod-link" onClick={() => ir("/ferramentas/notificacoes")}>Ver central <ArrowRight /></button>
                 )}
                 <button type="button" className="cn-rod-config" onClick={() => ir("/avisos")}><Settings />Configurar</button>
               </div>
