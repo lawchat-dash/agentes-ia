@@ -283,6 +283,10 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 .lc-hon-sub { font-size: 12.5px; color: #7A5A1A; }
 .lc-hon-total { position: relative; margin-top: auto; padding-top: 12px; display: flex; justify-content: space-between; align-items: baseline; border-top: 1px dashed #EBC873; font-size: 12.5px; color: #7A5A1A; }
 .lc-hon-total b { font-size: 16px; color: #5C3D00; }
+.lc-hon-jogo { position: relative; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.55); border: 1px solid #F1DDA6; }
+.lc-hon-jogo > div { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: #7A5A1A; }
+.lc-hon-jogo b { font-size: 13.5px; color: #8A6410; }
+.lc-hon-jogo small { display: block; margin-top: 3px; font-size: 10.5px; line-height: 1.35; color: #8A6A2A; }
 .lc-hon-nota { font-size: 11px; color: #8A6A2A; margin-top: 6px; }
 .lc-hon-vazio { position: relative; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .lc-hon-vazio b { font-size: 15px; color: #5C3D00; } .lc-hon-vazio span { font-size: 12.5px; color: #7A5A1A; line-height: 1.45; }

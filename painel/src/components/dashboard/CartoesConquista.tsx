@@ -90,7 +90,7 @@ export function reaisCurto(v: number): string {
 }
 
 export interface ProdutoTicket { id_produto: string; nome: string; ticket_padrao: number | null; ticket_escritorio: number | null; contratos: number; contratos_periodo: number }
-export interface Honorarios { periodo: number; total: number; produtos_com_ticket: number; contratos_sem_ticket: number; produtos?: ProdutoTicket[] }
+export interface Honorarios { periodo: number; total: number; produtos_com_ticket: number; contratos_sem_ticket: number; produtos?: ProdutoTicket[]; em_jogo?: number; leads_em_jogo?: number }
 
 /** 11/12 (dono): lápis no cartão — o escritório ajusta o ticket médio de cada produto; vazio volta ao valor da LawChat. */
 function EditarTicket({ produtos, aoSalvar, aoFechar }: { produtos: ProdutoTicket[]; aoSalvar: (p: ProdutoTicket[]) => void; aoFechar: () => void }) {
@@ -169,6 +169,12 @@ export function CartaoHonorarios({ h: inicial, dias }: { h: Honorarios; dias: nu
         <b className="lc-hon-valor">{reaisCurto(h.periodo)}</b>
         <span className="lc-hon-sub">projetados nos últimos {dias} dias</span>
         <div className="lc-hon-total"><span>Desde o início</span><b>{reaisCurto(h.total)}</b></div>
+        {(h.leads_em_jogo ?? 0) > 0 && (h.em_jogo ?? 0) > 0 && (
+          <div className="lc-hon-jogo" title="Leads já qualificados, com o card em Contrato em elaboração ou Aguardando assinatura">
+            <div><span>🎯 Em jogo</span><b>{reaisCurto(h.em_jogo ?? 0)}</b></div>
+            <small>{fmt(h.leads_em_jogo ?? 0)} {h.leads_em_jogo === 1 ? "lead qualificado" : "leads qualificados"} em contrato e assinatura. Uma ação da equipe agora faz toda a diferença para virar contrato.</small>
+          </div>
+        )}
         {h.contratos_sem_ticket > 0 && <span className="lc-hon-nota">{fmt(h.contratos_sem_ticket)} {h.contratos_sem_ticket === 1 ? "contrato" : "contratos"} de produto sem ticket médio não {h.contratos_sem_ticket === 1 ? "entra" : "entram"} na conta.</span>}
       </>}
       {editar && h.produtos && <EditarTicket produtos={h.produtos} aoSalvar={setProdutos} aoFechar={() => setEditar(false)} />}

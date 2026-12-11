@@ -136,6 +136,18 @@ def _fechados() -> str:
             + _lead_sql("l.id_escritorio = $1::uuid and l.id not in (select id from fora)")
             + " select id, id_agente, assinado_em from n where assinado) n")
 
+
+def _em_jogo() -> str:
+    """Honorários em jogo (dono, 11/12): leads já qualificados cujo card está em "Contrato em elaboração" ou "Aguardando
+    assinatura" (ou a IA os levou a essas etapas) e que ainda não contam como fechados."""
+    return """select l.id, l.id_agente from agentesia_leads l
+     left join agentesia_agente_etapas e on e.id = l.id_etapa
+    where l.id_escritorio = $1::uuid and l.id not in (select id from fora) and l.estado <> 'encerrado'
+      and l.id not in (select id from (""" + _fechados() + """) f)
+      and (e.codigo in ('contratos', 'assinatura')
+           or (select x.fase from agentesia_crm_espelho x where x.id_lead = l.id and not x.arquivado
+                order by x.atualizado_em_helena desc nulls last limit 1) in ('contratos', 'assinatura'))"""
+
 @functools.lru_cache(maxsize=1)
 def _sql_metricas() -> str:
     _FECHADOS = _fechados()
@@ -206,6 +218,10 @@ def _sql_metricas() -> str:
                from (""" + _FECHADOS + """) f
                join agentesia_produtos_ativados pa on pa.id_agente = f.id_agente and pa.id_escritorio = $1::uuid
                group by 1""") + " as contratos_por_produto",
+        _lista("""select coalesce(pa.id_produto_biblioteca::text, pa.id::text) as id_produto, count(*)::int as n
+               from (""" + _em_jogo() + """) j
+               join agentesia_produtos_ativados pa on pa.id_agente = j.id_agente and pa.id_escritorio = $1::uuid
+               group by 1""") + " as em_jogo",
         _lista("""select distinct on (pa.id_produto_biblioteca) pa.id_produto_biblioteca::text as id_produto, b.nome,
                       coalesce(nullif(b.config_modelo->>'ticket_medio', '')::numeric, 0)::float8 as ticket_padrao,
                       nullif(e.config->'ticket_medio_produtos'->>(pa.id_produto_biblioteca::text), '')::float8 as ticket_escritorio
@@ -273,6 +289,8 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         "total": round(sum(r["total"] * (r["ticket"] or 0) for r in por_produto), 2),
         "produtos_com_ticket": sum(1 for v in ticket_de.values() if v and v > 0),
         "contratos_sem_ticket": sum(r["total"] for r in por_produto if not r["ticket"]),
+        "em_jogo": round(sum(r["n"] * ticket_de.get(r["id_produto"], 0) for r in _json(linha["em_jogo"], [])), 2),
+        "leads_em_jogo": sum(r["n"] for r in _json(linha["em_jogo"], [])),
         "produtos": [{"id_produto": p["id_produto"], "nome": p["nome"], "ticket_padrao": p["ticket_padrao"] or None,
                       "ticket_escritorio": p["ticket_escritorio"], "contratos": (contratos_de.get(p["id_produto"]) or {}).get("total", 0),
                       "contratos_periodo": (contratos_de.get(p["id_produto"]) or {}).get("periodo", 0)}
