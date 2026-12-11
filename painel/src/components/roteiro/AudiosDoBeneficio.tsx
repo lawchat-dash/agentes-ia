@@ -77,23 +77,26 @@ export function AudiosDoBeneficio(props: PropsAudios) {
 }
 
 /** O mesmo conteúdo do popup, dentro da página (ativação guiada, passo Áudios): sem o botão Fechar. */
-export function AudiosDoBeneficioEmbutido({ idProduto, nome, aoAplicar, aoEscolha }: {
+export function AudiosDoBeneficioEmbutido({ idProduto, nome, aoAplicar, aoEscolha, aoVoltarDentro }: {
   idProduto: string; nome?: string; aoAplicar?: PropsAudios["aoAplicar"];
   /** Tela das duas caixas: avisa quem abriu se ainda está escolhendo e como seguir com a caixa marcada. */
   aoEscolha?: (e: { escolhendo: boolean; seguir: () => void; marcada: AbaAudios } | null) => void;
+  /** Dentro de um caminho (roteiro ou vozes): como voltar às duas caixas; null = já está nas caixas. */
+  aoVoltarDentro?: (voltar: (() => void) | null) => void;
 }) {
   const [enviando, setEnviando] = useState(false);
   return (
     <div className="ab-dialogo vp-dialogo ab-embutido">
       <MioloAudios idProduto={idProduto} nome={nome} aberto aoFechar={() => {}} aoAplicar={aoAplicar}
-        enviando={enviando} setEnviando={setEnviando} embutido aoEscolha={aoEscolha} />
+        enviando={enviando} setEnviando={setEnviando} embutido aoEscolha={aoEscolha} aoVoltarDentro={aoVoltarDentro} />
     </div>
   );
 }
 
-function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoAplicar, enviando, setEnviando, embutido = false, aoEscolha }: PropsAudios & {
+function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoAplicar, enviando, setEnviando, embutido = false, aoEscolha, aoVoltarDentro }: PropsAudios & {
   enviando: boolean; setEnviando: (v: boolean) => void; embutido?: boolean;
   aoEscolha?: (e: { escolhendo: boolean; seguir: () => void; marcada: AbaAudios } | null) => void;
+  aoVoltarDentro?: (voltar: (() => void) | null) => void;
 }) {
   const [vozes, setVozes] = useState<VozesDoProduto | null>(null);
   const [roteiro, setRoteiro] = useState<RoteiroDoProduto | null>(null);
@@ -207,6 +210,9 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
     aoEscolha(escolhendoAgora ? { escolhendo: true, marcada: marcadaAgora, seguir: () => { setAba(marcadaAgora); setEscolheu(true); } } : null);
   }, [escolhendoAgora, marcadaAgora]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => aoEscolha?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Ativação guiada (10/12): dentro do roteiro ou das vozes, o Voltar de baixo volta às duas caixas (antes saía do passo).
+  useEffect(() => { aoVoltarDentro?.(embutido && escolheu ? () => setEscolheu(false) : null); }, [embutido, escolheu]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => aoVoltarDentro?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const textoTitulo = `Áudios do agente${titulo ? ` · ${titulo}` : ""}`;
   const textoSub = embutido && !escolheu ? "Escolha um caminho. Um ou outro, sem misturar: dá para trocar depois." : "Escolha um caminho: os áudios prontos da IA ou a sua voz. Um ou outro, sem misturar.";

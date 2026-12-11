@@ -464,6 +464,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   // de baixo abre a parte escolhida, em vez de pular o passo).
   const escolhaAudiosRef = useRef<{ escolhendo: boolean; seguir: () => void; marcada: "pronta" | "gravar" } | null>(null);
   const [escolhendoAudios, setEscolhendoAudios] = useState<"pronta" | "gravar" | null>(null);
+  // Passo Áudios por dentro (roteiro ou vozes): o Voltar de baixo volta às duas caixas primeiro.
+  const [voltarAudios, setVoltarAudios] = useState<(() => void) | null>(null);
   // Guia, passo 4: a conta tem token da ZapSign? (null = ainda não sabe; lê de /integracoes e o popup atualiza na hora)
   const [guiaTokenOk, setGuiaTokenOk] = useState<boolean | null>(null);
   // Conta da própria LawChat (testes da equipe): segue e liga sem ZapSign (pedido do dono, 09/12).
@@ -2758,7 +2760,9 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         <BotaoSeguir texto="Continuar para os áudios" aoClicar={() => setStep(2)} />
       </>;
       if (step === 2) return <>
-        <BotaoVoltar aoClicar={() => { setGuiaIdParte(2); setStep(1); }} />
+        {voltarAudios
+          ? <BotaoVoltar texto="Voltar às opções" aoClicar={() => voltarAudios()} />
+          : <BotaoVoltar aoClicar={() => { setGuiaIdParte(2); setStep(1); }} />}
         <span className="dica">{comAudio ? (escolhida ? "Escolha feita. Dá para trocar depois." : "Escolha os áudios prontos ou a sua voz para continuar.") : "Não precisa fazer nada nesta etapa."}</span>
         <span className="sp" />
         <BotaoSeguir texto={escolhendoAudios ? (escolhendoAudios === "gravar" ? "Ir para o roteiro" : "Continuar") : "Continuar para o conteúdo"} ocupado={bootstrapping} aoClicar={async () => {
@@ -2855,7 +2859,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           )}
           {step === 2 && (
             <GuiaAudios comAudio={comAudio} carregando={carregandoAudios} idProduto={template.id} nomeProduto={template.name} aoAplicar={aplicouAudios}
-              aoEscolha={(e) => { escolhaAudiosRef.current = e; setEscolhendoAudios(e?.escolhendo ? e.marcada : null); }} />
+              aoEscolha={(e) => { escolhaAudiosRef.current = e; setEscolhendoAudios(e?.escolhendo ? e.marcada : null); }}
+              aoVoltarDentro={(fn) => setVoltarAudios(() => fn)} />
           )}
           {step === 3 && <div className="ag-conteudo"><AnimatePresence mode="wait" initial={false}>{renderConteudo()}</AnimatePresence></div>}
           {step === 4 && renderIntegracoes(() => setGuiaZapAberto(true), { semCabecalho: true, conectado: contratoOk, modelo: guiaContrato ?? zapModelo ?? null, tokenOk: !!guiaTokenOk })}

@@ -305,11 +305,12 @@ export function GuiaComportamento({ espera, aoEspera, tamanho, aoTamanho, pausa,
 }
 
 // ------------------------------------------------------------------------------------------------ passo 2
-export function GuiaAudios({ comAudio, carregando, idProduto, nomeProduto, aoAplicar, aoEscolha }: {
+export function GuiaAudios({ comAudio, carregando, idProduto, nomeProduto, aoAplicar, aoEscolha, aoVoltarDentro }: {
   /** false = este produto/plano não manda áudio: o agente responde por texto. */
   comAudio: boolean; carregando: boolean; idProduto: string; nomeProduto: string;
   aoAplicar: (escolhida: EscolhaDoProduto, resultado?: ResultadoUsarVoz) => void;
   aoEscolha?: (e: { escolhendo: boolean; seguir: () => void; marcada: "pronta" | "gravar" } | null) => void;
+  aoVoltarDentro?: (voltar: (() => void) | null) => void;
 }) {
   if (carregando) return <div className="ag-carregando"><span className="ag-giro" />Preparando os áudios do agente…</div>;
   if (!comAudio) {
@@ -322,7 +323,7 @@ export function GuiaAudios({ comAudio, carregando, idProduto, nomeProduto, aoApl
   }
   return (
     <div className="au7 ag-cena">
-      <AudiosDoBeneficioEmbutido idProduto={idProduto} nome={nomeProduto} aoAplicar={aoAplicar} aoEscolha={aoEscolha} />
+      <AudiosDoBeneficioEmbutido idProduto={idProduto} nome={nomeProduto} aoAplicar={aoAplicar} aoEscolha={aoEscolha} aoVoltarDentro={aoVoltarDentro} />
     </div>
   );
 }
