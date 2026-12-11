@@ -127,3 +127,16 @@ def test_cliente_do_escritorio_pela_fala():
     dados = {"dados_escritorio": "ELISANGELA DA COSTA COELHO ROCHA SOCIEDADE INDIVIDUAL DE ADVOCACIA"}
     assert turno._cliente_antigo_pela_fala(e("deu dinheiro da doutora Elisângel, tudo certo", [], dados))
     assert not turno._cliente_antigo_pela_fala(e("a doutora Mariana do posto me atendeu", [], dados))
+
+
+def test_aviso_do_whatsapp_e_audio_automatico_nao_contam_como_equipe():
+    # 11/12 (lead da Coelho nunca atendido): "🕘 Aguardando mensagem" e dois áudios 1 min depois da 1ª mensagem
+    aguardando = _m("humano", "🕘 _Aguardando mensagem. Essa ação pode levar alguns instantes._", 90)
+    assert not Pipeline._equipe_atendendo([_m("lead", "Olá, quero ajuda", 92), aguardando])
+    audio = Mensagem(id="a", autor="humano", tipo="audio", texto="[O atendente enviou um áudio ao lead.]",
+                     texto_extraido=None, enviada_em=agora() - timedelta(minutes=91))
+    assert not Pipeline._equipe_atendendo([_m("lead", "Olá, quero ajuda", 92), audio])
+    # áudio da equipe bem depois da chegada do lead: é a equipe de verdade
+    tarde = Mensagem(id="b", autor="humano", tipo="audio", texto="[O atendente enviou um áudio ao lead.]",
+                     texto_extraido=None, enviada_em=agora() - timedelta(minutes=30))
+    assert Pipeline._equipe_atendendo([_m("lead", "Olá, quero ajuda", 92), tarde])

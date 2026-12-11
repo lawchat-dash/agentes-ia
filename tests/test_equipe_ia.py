@@ -26,7 +26,7 @@ def test_montar_equipe_ia():
 
 
 def test_card_em_contrato_conta_sem_conferencia():
-    linhas = [_l(equipe_em=T, fase_na_entrada="sdr", fase_card="contratos", contrato_com_ajuda=True)]
+    linhas = [_l(equipe_em=T, fase_na_entrada="sdr", fase_card="contratos", card_equipe_contrato=True, contrato_com_ajuda=True)]
     d = r.montar(linhas, 30)
     assert d["contratos_ia_mais_equipe"] == 1 and d["a_conferir"] == 0
     assert d["leads_para_conferir"][0]["pelo_card"] is True
@@ -36,7 +36,7 @@ def test_card_em_contrato_conta_sem_conferencia():
 
 def test_interrupcao_da_ia():
     linhas = [_l(equipe_em=T, fase_na_entrada="sdr", antes_autor="ia", minutos_ate_equipe=4.0),
-              _l(equipe_em=T, fase_na_entrada="closer", antes_autor="lead", minutos_ate_equipe=2.0, fase_card="assinado")]
+              _l(equipe_em=T, fase_na_entrada="closer", antes_autor="lead", minutos_ate_equipe=2.0, fase_card="assinado", card_equipe_contrato=True)]
     i = r.montar(linhas, 30)["interrupcao"]
     assert i["interrompeu"]["leads"] == 1 and i["interrompeu"]["ate_5_min"] == 1 and i["interrompeu"]["contratos"] == 0
     assert i["ajudou"]["contratos"] == 1 and i["interrompeu_por_etapa"] == [{"etapa": "SDR (triagem)", "leads": 1}]

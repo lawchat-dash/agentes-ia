@@ -602,6 +602,15 @@ class Atendimento:
             # você! Me conta...") saiu em massa e pausou a IA em vários leads no meio da conversa, como se a equipe
             # tivesse assumido; os leads responderam e ficaram sem resposta. Saudação automática não pausa a IA.
             pausa = None
+        if pausa and filtro.AGUARDANDO.search(evento.texto or ""):
+            # 11/12 (lead da Coelho, nunca atendido): o "🕘 Aguardando mensagem" do WhatsApp do escritório chegou como fala
+            # da equipe e pausou a IA. É aviso do WhatsApp, não a equipe.
+            pausa = None
+        if pausa and evento.tipo in ("audio", "video") and await self._midia_automatica(lead):
+            # 11/12 (mesmo lead): dois áudios da "equipe" 1 min depois da 1ª mensagem do lead eram o fluxo automático do
+            # escritório; a IA pausou e ninguém atendeu. Áudio ou vídeo da equipe nos 3 primeiros minutos do lead, sem
+            # nenhuma fala escrita da equipe antes, é automação: não pausa.
+            pausa = None
         try:
             id_mensagem = await self.repo.registrar_fala_do_atendente(
                 lead=lead, tipo=evento.tipo, texto=evento.texto, texto_extraido=evento.texto_extraido,
@@ -2174,11 +2183,36 @@ class Atendimento:
                                       r"em breve (?:um|uma|retornaremos|vamos)|obrigad[ao] pelo contato", re.I)
 
     @classmethod
-    def _fala_real_da_equipe(cls, m: Any) -> bool:
+    def _fala_real_da_equipe(cls, m: Any, primeira_do_lead: Any = None) -> bool:
         if getattr(m, "autor", None) != "humano":
             return False
-        texto = unicodedata.normalize("NFKD", str(getattr(m, "texto", "") or "")).encode("ascii", "ignore").decode()
+        bruto = str(getattr(m, "texto", "") or "")
+        if filtro.AGUARDANDO.search(bruto):
+            return False                         # "🕘 Aguardando mensagem": aviso do WhatsApp, não a equipe (11/12)
+        if (getattr(m, "tipo", "") in ("audio", "video") and primeira_do_lead is not None and m.enviada_em
+                and m.enviada_em <= primeira_do_lead + timedelta(minutes=cls.MINUTOS_MIDIA_AUTOMATICA)):
+            return False                         # áudio automático do escritório logo na chegada do lead (11/12)
+        texto = unicodedata.normalize("NFKD", bruto).encode("ascii", "ignore").decode()
         return not cls._SAUDACAO_AUTOMATICA.search(texto)
+
+    MINUTOS_MIDIA_AUTOMATICA = 3
+
+    async def _midia_automatica(self, lead: Lead) -> bool:
+        """Áudio ou vídeo da "equipe" que chega nos 3 primeiros minutos da 1ª mensagem do lead, sem fala escrita da
+        equipe antes: é o fluxo automático do escritório (boas-vindas em áudio), não alguém assumindo."""
+        try:
+            historico = await self.repo.historico(lead.id, 20)
+        except Exception:
+            log.exception("falha ao ler o histórico do lead %s", lead.id)
+            return False
+        do_lead = [m.enviada_em for m in historico if getattr(m, "autor", None) == "lead" and m.enviada_em]
+        if not do_lead:
+            return False
+        primeira = min(do_lead)
+        if agora() > primeira + timedelta(minutes=self.MINUTOS_MIDIA_AUTOMATICA):
+            return False
+        return not any(getattr(m, "autor", None) == "humano" and getattr(m, "tipo", "") == "texto"
+                       and self._fala_real_da_equipe(m) for m in historico)
 
     @classmethod
     def _horas_equipe_atendendo(cls, agente: Agente | None) -> float:
@@ -2200,10 +2234,12 @@ class Atendimento:
             # religada pelo botão, a IA ficou calada por "equipe_atendendo").
             limite = desde
         lead_ja_falou = False
+        primeira_do_lead = None
         for m in (historico or [])[-40:]:
             if getattr(m, "autor", None) == "lead":
                 lead_ja_falou = True
-            elif lead_ja_falou and cls._fala_real_da_equipe(m) and m.enviada_em and m.enviada_em >= limite:
+                primeira_do_lead = primeira_do_lead or m.enviada_em
+            elif lead_ja_falou and cls._fala_real_da_equipe(m, primeira_do_lead) and m.enviada_em and m.enviada_em >= limite:
                 return True
         return False
 

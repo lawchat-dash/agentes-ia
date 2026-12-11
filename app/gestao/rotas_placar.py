@@ -111,6 +111,9 @@ def _respondeu(texto: str) -> bool:
     return bool(normal) and "?" not in texto and not _SAUDACAO.match(normal.replace("?", "").strip())
 
 
+# 11/12 (dono): o pedido da nota de avaliação no encerramento pode voltar (outro encerramento) e não é defeito.
+_PODE_REPETIR = re.compile(r"(?i)avaliar com uma nota|nota de 1 a 5|avalie (?:o|nosso) atendimento")
+
 def ocorrencias_de_defeitos(msgs: list[dict[str, Any]]) -> list[tuple[str, Any, str]]:
     """Cada defeito da conversa com o horário da mensagem: [(codigo, enviada_em, trecho)]. Uma passada só.
 
@@ -150,7 +153,7 @@ def ocorrencias_de_defeitos(msgs: list[dict[str, Any]]) -> list[tuple[str, Any, 
             achados.append(("acento_quebrado", em, texto[:160]))
         p = _pergunta(texto)
         if p:
-            if lead_falou_depois and any(_mesma_pergunta(p, q) for q in perguntas[-40:]):
+            if lead_falou_depois and not _PODE_REPETIR.search(texto) and any(_mesma_pergunta(p, q) for q in perguntas[-40:]):
                 achados.append(("pergunta_repetida", em, texto[:160]))
             perguntas.append(p)
             lead_falou_depois = False

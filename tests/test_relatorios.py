@@ -81,7 +81,7 @@ def test_rotas_menu_e_telas_sem_o_nome_da_plataforma():
     estrutura = (RAIZ / "painel" / "src" / "componentes" / "Estrutura.tsx").read_text(encoding="utf-8")
     assert 'rotulo: "Relatórios"' in estrutura
     assert '{ para: "/relatorios/dashboard", rotulo: "Dashboard"' in estrutura
-    assert '{ para: "/relatorios/campanhas", rotulo: "Rastreamento de campanhas"' in estrutura
+    assert '{ para: "/relatorios/campanhas", rotulo: "UTM Campanhas"' in estrutura
     rotas = (RAIZ / "painel" / "src" / "main.tsx").read_text(encoding="utf-8")
     assert 'path="/relatorios/dashboard"' in rotas and 'path="/relatorios/campanhas"' in rotas
     for arquivo in (RAIZ / "painel" / "src" / "telas").glob("Relatorio*.tsx"):
