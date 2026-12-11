@@ -10,7 +10,7 @@ import { useCarregar } from "../../componentes/ui";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import "./inicioNovo.css";
 
-interface LeadConferir { id: string; nome: string | null; equipe_em: string; etapa_na_entrada: string; sinais: string[]; conferido: boolean | null }
+interface LeadConferir { id: string; nome: string | null; equipe_em: string; etapa_na_entrada: string; sinais: string[]; conferido: boolean | null; pelo_card?: boolean }
 interface EquipeIA {
   dias: number;
   leads_ia: number;
@@ -25,6 +25,9 @@ interface EquipeIA {
   contratos_ia_mais_equipe: number;
   a_conferir: number;
   contratos_so_ia: number;
+  contratos_assinados?: number;
+  contratos_fora_do_horario?: number;
+  contratos_fora_do_horario_pct?: number | null;
   leads_para_conferir: LeadConferir[];
 }
 interface Mensagem { autor: string; tipo: string; texto: string | null; url_midia: string | null; enviada_em: string | null }
@@ -97,6 +100,9 @@ export function CartaoEquipeIA({ admin = false, escritorio }: { admin?: boolean;
         <div><dt>A equipe entrou na conversa</dt><dd>{pct(dados.equipe_entrou_pct)} <small>({n(dados.equipe_entrou)})</small></dd></div>
         <div><dt>Contratos IA + equipe</dt><dd>{n(dados.contratos_ia_mais_equipe)} <small>({n(dados.a_conferir)} a conferir)</small></dd></div>
         <div><dt>Contratos só da IA</dt><dd>{n(dados.contratos_so_ia)}</dd></div>
+        {dados.contratos_assinados != null && (
+          <div><dt>Contratos fora do horário comercial</dt><dd>{n(dados.contratos_fora_do_horario ?? 0)} <small>({pct(dados.contratos_fora_do_horario_pct)} de {n(dados.contratos_assinados)} · fora de seg a sex, 8h às 18h)</small></dd></div>
+        )}
         <div><dt>Link de contrato pela equipe</dt><dd>{n(dados.link_contrato_equipe)}</dd></div>
         <div><dt>Equipe pediu documentos</dt><dd>{n(dados.pediu_documentos)}</dd></div>
         <div><dt>Cards movidos pela equipe</dt><dd>{n(dados.card_movido_pela_equipe)}</dd></div>
@@ -127,7 +133,7 @@ export function CartaoEquipeIA({ admin = false, escritorio }: { admin?: boolean;
               {dados.leads_para_conferir.map((l) => (
                 <li key={l.id}>
                   <button type="button" className="lc-ini-link" onClick={() => setAberto(l)}><MessagesSquare size={13} /> {l.nome || "Lead sem nome"}</button>
-                  <span> · {l.conferido === true ? "✅ assinou" : l.conferido === false ? "❌ não assinou" : "⏳ a conferir"}</span>
+                  <span> · {l.pelo_card ? "✅ contrato (pelo card)" : l.conferido === true ? "✅ assinou" : l.conferido === false ? "❌ não assinou" : "⏳ a conferir"}</span>
                   <span> · equipe entrou em {data(l.equipe_em)}, na etapa {l.etapa_na_entrada}</span>
                   <small> · {l.sinais.join(" · ")}</small>
                 </li>

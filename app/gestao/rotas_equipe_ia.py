@@ -33,6 +33,11 @@ _BOAS_VINDAS = r"^\s*Olá! 😊 É um prazer"
 _LINK_CONTRATO = r"zapsign|app\.zap|assinatura eletr|link (do|para) (o )?contrato|assinar o contrato|contrato (para|pra) (voc|assin)"
 _PEDE_DOCS = (r"(foto|envi|mand|precis)\w* .{0,60}(\mrg\M|\mcpf\M|\mcnh\M|comprovante de resid|documento pessoal|"
               r"documentos pessoais|identidade)")
+ETAPAS_DE_CONTRATO = ("contratos", "assinatura", "assinado")
+# Horário comercial (10/12, dono): segunda a sexta, das 8h às 18h (Brasília). Sábado e domingo são fora do horário.
+FORA_DO_HORARIO_SQL = ("(extract(isodow from {c} at time zone 'America/Sao_Paulo') in (6, 7) "
+                       "or extract(hour from {c} at time zone 'America/Sao_Paulo') < 8 "
+                       "or extract(hour from {c} at time zone 'America/Sao_Paulo') >= 18)")
 NOMES_ETAPA = {"sdr": "SDR (triagem)", "periodo_graca": "Período de graça", "closer": "Closer (proposta)",
                "contratos": "Contrato", "assinatura": "Assinatura", "assinado": "Assinado",
                "desqualificado": "Desqualificado", "analise": "Análise", None: "Sem etapa"}
@@ -83,8 +88,13 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
     ajuda = [r for r in linhas if r["contrato_com_ajuda"]]
     # Contrato IA + equipe: a IA conversou antes, a equipe entrou, e o contrato saiu (marcado "assinou" na conferência
     # ou assinado no sistema). "Não assinou" na conferência tira o lead da conta.
+    # 10/12 (dono): card na etapa de contrato (contrato, assinatura, assinado) conta como fechado direto, sem
+    # conferência, para qualquer cliente. O que não tem card nem contrato no sistema fica para conferir.
+    def no_contrato(r: dict[str, Any]) -> bool:
+        return (r.get("fase_card") or "") in ETAPAS_DE_CONTRATO or r["assinado"]
+
     fechou = [r for r in equipe if r.get("conferido") is True
-              or (r.get("conferido") is None and r["assinado"] and r["fase_na_entrada"] != "assinado")]
+              or (r.get("conferido") is None and r["fase_na_entrada"] != "assinado" and no_contrato(r))]
     conversao: dict[str, list[int]] = {}
     for r in equipe:
         nome = NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"] or "SDR (triagem)")
@@ -97,7 +107,7 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
 
     lista = []
     # Os que faltam conferir primeiro, depois os mais recentes.
-    for r in sorted(ajuda, key=lambda x: (x.get("conferido") is not None, -x["equipe_em"].timestamp()))[:80]:
+    for r in sorted(ajuda, key=lambda x: (x.get("conferido") is not None or no_contrato(x), -x["equipe_em"].timestamp()))[:80]:
         sinais = [s for s, ok in (("link de contrato enviado pela equipe", r["link_contrato"]),
                                   ("equipe pediu documentos", r["pediu_docs"]),
                                   ("contrato assinado no sistema", r["assinado"]),
@@ -106,7 +116,8 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
         lista.append({"id": str(r["id"]), "nome": r["nome"], "criado_em": r["criado_em"].isoformat(),
                       "equipe_em": r["equipe_em"].isoformat(),
                       "etapa_na_entrada": NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"]), "sinais": sinais,
-                      "conferido": r.get("conferido")})
+                      "conferido": True if r.get("conferido") is None and no_contrato(r) else r.get("conferido"),
+                      "pelo_card": r.get("conferido") is None and no_contrato(r)})
     return {
         "dias": dias, "leads_ia": total,
         "equipe_entrou": len(equipe), "equipe_entrou_pct": pct(len(equipe), total),
@@ -118,7 +129,7 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
         "contratos_com_ajuda_pct": pct(len(ajuda), len(equipe)),
         # A IA fechou sozinha: assinado sem a equipe, ou a equipe só entrou depois de assinado.
         "contratos_ia_mais_equipe": len(fechou),
-        "a_conferir": sum(1 for r in ajuda if r.get("conferido") is None),
+        "a_conferir": sum(1 for r in ajuda if r.get("conferido") is None and not no_contrato(r)),
         "conversao_por_etapa": sorted(({"etapa": k, "leads": v[0], "contratos": v[1], "pct": pct(v[1], v[0])}
                                        for k, v in conversao.items()), key=lambda x: -x["leads"]),
         "contratos_so_ia": sum(1 for r in linhas if r["assinado"] and (not r["equipe_em"] or r["fase_na_entrada"] == "assinado")),
@@ -135,7 +146,23 @@ async def _calcular(pool: Any, dias: int, escritorio: str | None) -> dict[str, A
         args.append(escritorio)
         onde += " and l.id_escritorio = $2::uuid"
     linhas = [dict(r) for r in await pool.fetch(_sql(onde), *args)]
-    return montar(linhas, dias)
+    resultado = montar(linhas, dias)
+    # Contratos assinados no período (pela data da assinatura) e quantos fora do horário comercial.
+    quando = "coalesce(k.lead_assinou_em, k.assinado_em, k.concluido_em)"
+    args_k: list[Any] = [desde]
+    onde_k = f"{quando} >= $1"
+    if escritorio:
+        args_k.append(escritorio)
+        onde_k += " and k.id_escritorio = $2::uuid"
+    k = await pool.fetchrow(
+        f"""select count(*)::int as total, count(*) filter (where {FORA_DO_HORARIO_SQL.format(c=quando)})::int as fora
+              from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
+             where k.situacao = 'assinado' and {onde_k} and not {lead_de_teste('l')}""", *args_k)
+    total, fora = int(k["total"] or 0), int(k["fora"] or 0)
+    resultado["contratos_assinados"] = total
+    resultado["contratos_fora_do_horario"] = fora
+    resultado["contratos_fora_do_horario_pct"] = round(100.0 * fora / total, 1) if total else None
+    return resultado
 
 
 @api.get("/relatorios/equipe-ia")

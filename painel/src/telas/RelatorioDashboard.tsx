@@ -4,7 +4,6 @@
  * tempo até assinar, evolução por dia, origem + estados, horários, agentes, leads por etapa e os cards do CRM.
  * Dados: GET /api/relatorios/dashboard (e /api/relatorios/campanhas para o ranking de anúncios).
  */
-import { CartaoEquipeIA } from "@/components/dashboard/CartaoEquipeIA";
 import Counter from "@/components/reactbits/Counter";
 import BorderGlow from "@/components/reactbits/BorderGlow";
 import GooeyNav from "@/components/reactbits/GooeyNav";
@@ -144,8 +143,7 @@ export function TelaRelatorioDashboard() {
               </motion.div>
             )}
           </AnimatePresence>
-          {/* 10/12: o que a equipe faz com os leads da IA e os contratos fechados com a ajuda dela */}
-          <CartaoEquipeIA escritorio={escritorio} />
+          {/* Equipe × IA: por ora só no Placar da IA (o dono valida antes de mostrar ao cliente, 10/12) */}
           <DetalheDoAnuncio chave={anuncioAberto} consulta={consulta} aoFechar={() => setAnuncioAberto(null)} />
         </div>
       </TooltipProvider>

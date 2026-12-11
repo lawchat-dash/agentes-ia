@@ -23,3 +23,12 @@ def test_montar_equipe_ia():
     assert d["a_conferir"] == 1 and d["contratos_ia_mais_equipe"] == 0
     linhas[1]["conferido"] = True
     assert r.montar(linhas, 30)["contratos_ia_mais_equipe"] == 1
+
+
+def test_card_em_contrato_conta_sem_conferencia():
+    linhas = [_l(equipe_em=T, fase_na_entrada="sdr", fase_card="contratos", contrato_com_ajuda=True)]
+    d = r.montar(linhas, 30)
+    assert d["contratos_ia_mais_equipe"] == 1 and d["a_conferir"] == 0
+    assert d["leads_para_conferir"][0]["pelo_card"] is True
+    linhas[0]["conferido"] = False
+    assert r.montar(linhas, 30)["contratos_ia_mais_equipe"] == 0
