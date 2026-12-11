@@ -1,4 +1,4 @@
-// Ferramentas › Follow-up: os agentes com o follow-up de cada um (ligar/desligar e abrir a configuração), o histórico
+// Relatórios › Follow-up (antes em Ferramentas; dono, 11/12): os agentes com o follow-up de cada um (ligar/desligar e abrir a configuração), o histórico
 // (o que saiu, o que não saiu e por quê) e o dashboard. Backend: app/gestao/rotas_followup.py (/followup/*).
 // HistoricoFollowup e DashboardFollowup também aparecem na aba Follow-up do agente (AgenteFollowup.tsx), filtrados.
 import { Fragment, useMemo, useState, type CSSProperties } from "react";
@@ -73,7 +73,7 @@ export function TelaFollowup() {
 
   return (
     <>
-      <Cabecalho eyebrow="Automação" titulo="Follow-up"
+      <Cabecalho eyebrow="Relatórios" titulo="Follow-up"
         texto="Quando o lead para de responder, o agente retoma a conversa no ritmo da cadência. Aqui você acompanha os resultados e o histórico, de um agente ou de todos. A cadência se ajusta dentro de cada agente."
         acoes={<div className="fu-acoes">
           {(visao.dados?.agentes.length ?? 0) > 0 && (

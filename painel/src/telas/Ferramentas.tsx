@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, Bell, FileText, Library, Lock, Mic, Send } from "lucide-react";
+import { ArrowRight, Bell, FileText, Library, Lock, Mic } from "lucide-react";
 import { Cabecalho } from "../componentes/ui";
 import SpotlightCard from "@/components/reactbits/SpotlightCard";
 import "../estilo-ferramentas.css";
@@ -11,12 +11,9 @@ export function TelaFerramentas() {
   return (
     <>
       <Cabecalho eyebrow="Recursos extras" titulo="Ferramentas"
-        texto="Recursos extras para potencializar seus agentes: resultados do follow-up, avisos, mídias e resumo de contrato num só lugar." />
+        texto="Recursos extras para potencializar seus agentes: avisos, mídias e resumo de contrato num só lugar." />
       <div className="fer-grade">
-        {/* Follow-Up (pedido do dono, 09/12): aqui ficam os resultados e o histórico, com filtro por agente; a cadência é
-            ajustada dentro do agente (edição, passo Follow-up, depois do contrato). */}
-        <Cartao icone={<Send />} cor="#DB2777" titulo="Follow-Up" onClick={() => navegar("/ferramentas/followup")}
-          texto="Resultados e histórico dos lembretes: quantos saíram, quantos leads voltaram a responder, por agente ou de todos." />
+        {/* Follow-up foi para Relatórios › Follow-up (pedido do dono, 11/12). */}
         <Cartao icone={<Bell />} cor="#2563EB" titulo="Avisos no WhatsApp" onClick={() => navegar("/avisos")}
           texto="Seja avisado no WhatsApp quando algo importante acontecer com um cliente: novos leads, contratos assinados e mais." />
         <Cartao icone={<Library />} cor="#7C3AED" titulo="Biblioteca de Mídia" onClick={() => navegar("/ferramentas/midia")}

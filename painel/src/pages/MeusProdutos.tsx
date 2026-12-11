@@ -331,7 +331,7 @@ const MeusProdutos = () => {
           <GlassIcons theme="light" labels="always" columns={2} size={52} gap={34} hover="lift" tilt={22} items={[
             { icon: <Library />, label: "Biblioteca", color: "#00bc33", onClick: () => navigate("/biblioteca") },
             { icon: <Wrench />, label: "Ferramentas", color: "#0d9488", onClick: () => navigate("/ferramentas") },
-            { icon: <Send />, label: "Follow-up", color: "#059669", onClick: () => navigate("/ferramentas/followup") },
+            { icon: <Send />, label: "Follow-up", color: "#059669", onClick: () => navigate("/relatorios/followup") },
             { icon: <BarChart3 />, label: "Relatórios", color: "#0284c7", onClick: () => navigate("/relatorios/dashboard") },
           ]} />
         </div>

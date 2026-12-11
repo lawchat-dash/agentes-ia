@@ -208,10 +208,11 @@ function ComEstrutura() {
           <Route path="/roteiros/vozes" element={precisaEscritorio(<TelaVozesProntas />)} />
           <Route path="/roteiros/:produto" element={precisaEscritorio(<TelaRoteiroGravacao />)} />
           <Route path="/ferramentas/roteiros" element={precisaEscritorio(<TelaRoteiros />)} />
-          <Route path="/ferramentas/followup" element={precisaEscritorio(<TelaFollowup />)} />
+          <Route path="/relatorios/followup" element={precisaEscritorio(<TelaFollowup />)} />
+          <Route path="/ferramentas/followup" element={<Navigate to="/relatorios/followup" replace />} />
           <Route path="/ferramentas/midia" element={precisaEscritorio(<TelaBibliotecaMidia />)} />
-          <Route path="/followup" element={<Navigate to="/ferramentas/followup" replace />} />
-          <Route path="/follow-up" element={<Navigate to="/ferramentas/followup" replace />} />
+          <Route path="/followup" element={<Navigate to="/relatorios/followup" replace />} />
+          <Route path="/follow-up" element={<Navigate to="/relatorios/followup" replace />} />
           <Route path="/midia" element={<Navigate to="/ferramentas/midia" replace />} />
           <Route path="/ferramentas/roteiros/:id" element={precisaEscritorio(<TelaRoteiro />)} />
           <Route path="/ferramentas/resumo-contrato" element={precisaEscritorio(<TelaResumosContrato />)} />

@@ -654,7 +654,7 @@ export function AbaFollowup({ agente, soCadencia = false }: { agente: Agente; so
       {/* ===== Resultados ===== */}
       {aba === "resultados" && <section className="fu2-aba fu2-resultados" key="resultados">
         <div className="fu2-abas-linha topo">
-          <span className="fu2-dica">Resultados do follow-up deste agente. Visão de todos os agentes em <Link to="/ferramentas/followup">Ferramentas › Follow-up</Link>.</span>
+          <span className="fu2-dica">Resultados do follow-up deste agente. Visão de todos os agentes em <Link to="/relatorios/followup">Relatórios › Follow-up</Link>.</span>
           <Periodo dias={dias} aoMudar={setDias} />
         </div>
         <DashboardFollowup dias={dias} agente={agente.id} compacto />

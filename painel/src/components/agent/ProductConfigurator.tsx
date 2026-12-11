@@ -3012,7 +3012,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       </>;
       if (step === 6 && guiaNoFu) return <>
         <BotaoVoltar texto="Voltar ao contrato" aoClicar={() => { setGuiaNoFu(false); irPara(4); }} />
-        <span className="dica">O que você muda aqui salva na hora. Dá para ajustar depois em Ferramentas › Follow-up.</span>
+        <span className="dica">O que você muda aqui salva na hora. Os resultados ficam em Relatórios › Follow-up.</span>
         <span className="sp" />
         <BotaoSeguir texto="Continuar para ligar" aoClicar={() => setGuiaNoFu(false)} />
       </>;

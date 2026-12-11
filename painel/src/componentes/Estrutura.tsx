@@ -11,6 +11,7 @@ import {
   BarChart3, Cpu, Workflow, Activity, AlertOctagon, Headset, BellRing, BookOpen, Bot, Building2, ChevronDown, ChevronRight, History, Home, LayoutGrid, Library,
   CreditCard, LogOut, Target, Menu, MessagesSquare, Package, ShieldCheck, Wrench, PanelLeftClose, PanelLeftOpen, PlugZap, Search, Settings, Users, Wallet, X,
   Mic, Trophy,
+  Send,
 } from "lucide-react";
 import { NOME_PAPEL, type Agente } from "../api";
 import iconeLawChat from "@/assets/lawchat-icone.svg";
@@ -460,7 +461,8 @@ const GRUPOS_DO_MENU: Record<string, GrupoDoMenu> = {
     prefixo: "/relatorios",
     filhos: [
       { para: "/relatorios/dashboard", rotulo: "Dashboard", icone: <BarChart3 size={15} /> },
-      { para: "/relatorios/campanhas", rotulo: "Rastreamento de campanhas", icone: <Target size={15} /> },
+      { para: "/relatorios/followup", rotulo: "Follow-up", icone: <Send size={15} /> },
+      { para: "/relatorios/campanhas", rotulo: "UTM Campanhas", icone: <Target size={15} /> },
     ],
   },
   "/crm/paineis": { prefixo: "/crm", filhos: PAGINAS_CRM.map((p) => ({ para: `/crm/${p.codigo}`, rotulo: p.rotulo, icone: <p.icone size={15} /> })) },
