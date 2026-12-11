@@ -20,10 +20,10 @@ import json
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app import automacoes, notificacoes
@@ -2761,6 +2761,94 @@ async def eventos(pedido: Request, abertos: bool = True, todos_escritorios: bool
         raise HTTPException(403, "Só a equipe LawChat vê os erros.")
     escopo = None if (ctx.admin and todos_escritorios) else ctx.escritorio()
     return await _repo(pedido).eventos(escopo, abertos=abertos)
+
+
+# Resumo da tela de Erros (dono, 11/12: "melhore esse dado para termos métricas melhores"). Mesma regra de impacto do
+# painel (telas/Erros.tsx): erro/crítico = precisa de ação; trava_* e as correções do motor = o motor corrigiu sozinho;
+# o resto = aviso para a equipe. "info" é registro e não entra. "Incidente" = hora com 5 ou mais erros de verdade
+# (queda do banco, deploy): um problema só, não dezenas.
+MOTOR_CORRIGIU = ("fato_sem_prova", "midia_desconhecida", "midia_repetida", "desqualificacao_recusada",
+                  "contratos_sem_honorarios", "balao_repetido_retirado", "frase_repetida_retirada")
+_IMPACTO_SQL = """case when v.gravidade in ('erro', 'critico') then 'acao'
+                       when v.tipo like 'trava\\_%' or v.tipo = any($4::text[]) then 'motor' else 'equipe' end"""
+
+
+@api.get("/eventos/resumo")
+async def eventos_resumo(pedido: Request, dias: int = Query(7, ge=1, le=60), todos_escritorios: bool = False,
+                         ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    if not ctx.lawchat:
+        raise HTTPException(403, "Só a equipe LawChat vê os erros.")
+    escopo = None if (ctx.admin and todos_escritorios) else ctx.escritorio()
+    pool = _repo(pedido).pool
+    agora = datetime.now(timezone.utc)
+    inicio, anterior = agora - timedelta(days=dias), agora - timedelta(days=2 * dias)
+    base = """from agentesia_eventos v
+              where ($1::uuid is null or v.id_escritorio = $1::uuid) and v.gravidade <> 'info'
+                and v.criado_em >= $2 and v.criado_em < $3"""
+    args = (escopo, inicio, agora, list(MOTOR_CORRIGIU))
+    tipos, anteriores, por_dia, respostas, incidentes = await asyncio.gather(
+        pool.fetch(f"""select v.tipo, {_IMPACTO_SQL} as impacto,
+                              max(case v.gravidade when 'critico' then 3 when 'erro' then 2 else 1 end) as peso,
+                              count(*)::int as n, count(distinct v.id_lead)::int as leads,
+                              count(distinct v.id_escritorio)::int as escritorios,
+                              count(*) filter (where v.resolvido_em is null)::int as abertos, max(v.criado_em) as ultimo
+                         {base} group by 1, 2 order by 4 desc""", *args),
+        pool.fetch(f"select v.tipo, count(*)::int as n {base} and $4::text[] is not null group by 1",
+                   escopo, anterior, inicio, list(MOTOR_CORRIGIU)),
+        pool.fetch(f"""select (v.criado_em at time zone 'America/Sao_Paulo')::date as dia, {_IMPACTO_SQL} as impacto,
+                              count(*)::int as n {base} group by 1, 2 order by 1""", *args),
+        pool.fetch("""select (t.iniciado_em at time zone 'America/Sao_Paulo')::date as dia, count(*)::int as n
+                        from agentesia_turnos t join agentesia_leads l on l.id = t.id_lead
+                       where ($1::uuid is null or l.id_escritorio = $1::uuid) and t.iniciado_em >= $2 and t.iniciado_em < $3
+                       group by 1""", escopo, inicio, agora),
+        pool.fetch(f"""select date_trunc('hour', v.criado_em) as hora, count(*)::int as n,
+                              array_agg(distinct v.tipo) as tipos, count(distinct v.id_escritorio)::int as escritorios,
+                              count(*) filter (where v.resolvido_em is null)::int as abertos
+                         {base} and v.gravidade in ('erro', 'critico') and $4::text[] is not null
+                        group by 1 having count(*) >= 5 order by 1 desc""", *args))
+    antes = {r["tipo"]: r["n"] for r in anteriores}
+    dias_map: dict[str, dict[str, int]] = {}
+    for r in por_dia:
+        dias_map.setdefault(r["dia"].isoformat(), {"acao": 0, "equipe": 0, "motor": 0})[r["impacto"]] = r["n"]
+    resp = {r["dia"].isoformat(): r["n"] for r in respostas}
+    serie = []
+    for k in range(dias - 1, -1, -1):
+        d = (agora - timedelta(days=k)).astimezone(timezone(timedelta(hours=-3))).date().isoformat()
+        serie.append({"dia": d, **dias_map.get(d, {"acao": 0, "equipe": 0, "motor": 0}), "respostas": resp.get(d, 0)})
+    return {
+        "dias": dias,
+        "tipos": [{"tipo": r["tipo"], "impacto": r["impacto"],
+                   "gravidade": {3: "critico", 2: "erro"}.get(r["peso"], "aviso"), "n": r["n"], "leads": r["leads"],
+                   "escritorios": r["escritorios"], "abertos": r["abertos"], "ultimo": r["ultimo"].isoformat(),
+                   "n_anterior": antes.get(r["tipo"], 0)} for r in tipos],
+        "por_dia": serie,
+        "respostas": sum(resp.values()),
+        "incidentes": [{"hora": r["hora"].isoformat(), "n": r["n"], "tipos": sorted(r["tipos"]),
+                        "escritorios": r["escritorios"], "abertos": r["abertos"]} for r in incidentes],
+    }
+
+
+class ResolverTipo(BaseModel):
+    tipo: str
+    todos_escritorios: bool = False
+    ate: datetime | None = None          # resolve só o que aconteceu até esse momento (ex.: o fim de um incidente)
+    desde: datetime | None = None
+
+
+@api.post("/eventos/resolver-tipo")
+async def resolver_tipo(dados: ResolverTipo, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Marca como resolvidos, de uma vez, todos os abertos de um tipo (no escritório, ou em todos para o admin)."""
+    if not ctx.lawchat:
+        raise HTTPException(403, "Só a equipe LawChat vê os erros.")
+    if not re.fullmatch(r"[a-z0-9_:]{2,80}", dados.tipo):
+        raise HTTPException(400, "Tipo inválido.")
+    escopo = None if (ctx.admin and dados.todos_escritorios) else ctx.escritorio()
+    resultado = await _repo(pedido).pool.execute(
+        """update agentesia_eventos set resolvido_em = now(), resolvido_por = $2::uuid
+            where tipo = $1 and resolvido_em is null and ($3::uuid is null or id_escritorio = $3::uuid)
+              and ($4::timestamptz is null or criado_em <= $4) and ($5::timestamptz is null or criado_em >= $5)""",
+        dados.tipo, ctx.id_usuario, escopo, dados.ate, dados.desde)
+    return {"ok": True, "resolvidos": int(resultado.split()[-1])}
 
 
 @api.get("/eventos/{id_evento}")

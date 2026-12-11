@@ -4,6 +4,7 @@ import { CheckCircle2 } from "lucide-react";
 import { api, quando } from "../api";
 import { Cabecalho, Carregando, Modal, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
+import { NOME_TIPO, ResumoErros } from "./ErrosResumo";
 
 interface Evento {
   id: string; escritorio: string | null; id_lead: string | null; tipo: string; gravidade: string;
@@ -86,6 +87,7 @@ function ListaDeErros({ todos }: { todos: boolean }) {
     <>
       <Cabecalho eyebrow="Acompanhar" titulo={todos ? "Erros de todos os escritórios" : "Erros"}
         texto="Tudo o que o sistema registrou, separado pelo impacto. Clique numa linha para ver o detalhe e a conversa. Marque como resolvido quando tratar." />
+      <ResumoErros todos={todos} aoMudar={() => void recarregar()} />
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-start", marginBottom: 14 }}>
         <div className="seg" role="radiogroup" aria-label="Situação dos erros">
           <button type="button" role="radio" aria-checked={abertos} className={abertos ? "on" : ""} onClick={() => setAbertos(true)}>Abertos</button>
@@ -117,7 +119,7 @@ function ListaDeErros({ todos }: { todos: boolean }) {
               {todos && <td>{e.escritorio ?? "—"}</td>}
               <td><span className={`chip ${IMPACTOS[impacto(e)].chip}`}>{IMPACTOS[impacto(e)].rotulo}</span></td>
               <td><Situacao valor={e.gravidade} /></td>
-              <td>{e.descricao}<div className="s mono">{e.tipo}{(e.repeticoes ?? 1) > 1 ? ` · repetiu ${e.repeticoes}×` : ""}</div></td>
+              <td>{NOME_TIPO[e.tipo] && <b style={{ display: "block", marginBottom: 2 }}>{NOME_TIPO[e.tipo]}</b>}{e.descricao}<div className="s mono">{e.tipo}{(e.repeticoes ?? 1) > 1 ? ` · repetiu ${e.repeticoes}×` : ""}</div></td>
               <td onClick={(ev) => ev.stopPropagation()}>
                 {!e.resolvido_em ? <button className="btn sm" disabled={ocupado} onClick={() => resolver(e.id)}>Resolvido</button>
                   : <span className="chip ok">resolvido</span>}

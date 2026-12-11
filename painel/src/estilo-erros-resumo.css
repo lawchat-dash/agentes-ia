@@ -1,0 +1,55 @@
+/* Resumo da tela de Erros (telas/ErrosResumo.tsx). Só classes er-*. */
+.er-resumo { display: flex; flex-direction: column; gap: 14px; margin-bottom: 22px; }
+.er-topo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.er-topo > b { font-size: 15px; }
+
+.er-kpis { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1000px) { .er-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.er-kpi {
+  --c: var(--ink-2); --s: var(--surface-2);
+  position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; text-align: left; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--surface); font: inherit; color: inherit; cursor: pointer;
+  transition: border-color .15s, box-shadow .15s;
+}
+div.er-kpi { cursor: default; }
+.er-kpi.bad { --c: var(--bad); --s: var(--bad-soft); }
+.er-kpi.warn { --c: var(--warn); --s: var(--warn-soft); }
+.er-kpi.ok { --c: var(--brand-700); --s: var(--mint); }
+button.er-kpi:hover { border-color: var(--line-2); box-shadow: var(--sombra); }
+.er-kpi.on { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 14%, transparent); }
+.er-kpi-ic { width: 34px; height: 34px; flex: none; border-radius: 10px; display: grid; place-items: center; color: var(--c); background: var(--s); }
+.er-kpi-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.er-kpi-txt small { font-size: 12px; color: var(--ink-3); font-weight: 600; }
+.er-kpi-txt b { font-size: 24px; font-weight: 750; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.er-kpi-txt em { font-style: normal; font-size: 12px; color: var(--ink-3); }
+.er-kpi .er-tend { position: absolute; top: 12px; right: 12px; }
+
+.er-tend { display: inline-flex; align-items: center; gap: 2px; padding: 1px 7px; border-radius: 99px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.er-tend.sobe { color: var(--bad); background: var(--bad-soft); }
+.er-tend.desce { color: var(--brand-700); background: var(--mint); }
+.er-tend.igual { color: var(--ink-3); background: var(--surface-2); }
+.er-tend.novo { color: #1d64d8; background: #eaf2ff; }
+
+.er-serie {
+  display: flex; align-items: stretch; gap: 6px; height: 110px; padding: 12px 14px 8px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--surface);
+}
+.er-dia { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 5px; }
+.er-pilha { width: 100%; max-width: 38px; min-height: 2px; display: flex; flex-direction: column-reverse; border-radius: 4px; overflow: hidden; }
+.er-pilha > span { min-height: 0; }
+.er-pilha .motor { background: #7fd3a0; }
+.er-pilha .equipe { background: #f6c06a; }
+.er-pilha .acao { background: #e8735a; }
+.er-dia small { font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+.er-incidentes { display: flex; flex-direction: column; gap: 8px; }
+.er-incidente {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; border: 1px solid #f3c9bf;
+  background: #fff6f3; color: var(--bad); font-size: 13px;
+}
+.er-incidente > span { flex: 1; color: var(--ink-2); }
+.er-incidente b { color: var(--ink); }
+.er-incidente small { color: var(--ink-3); }
+
+.er-tabela td { vertical-align: middle; }
+.er-tabela .btn svg { margin-right: -2px; }
