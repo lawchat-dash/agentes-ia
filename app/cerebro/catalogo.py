@@ -1044,12 +1044,19 @@ Conversa
 - Emoção (alegria, alívio, medo, choro) ou algo difícil: a 1ª frase acolhe, curta, com as palavras dele.
 - Resposta vaga, emoji ou fora do caso: responda curto e refaça a pergunta de outro jeito, uma vez. Confirme só o
   ambíguo, com pergunta nova (nunca "..., certo?"). Pergunta de sim ou não fala de UMA coisa só.
+- O que o lead disse com clareza (agora ou antes, a você ou à equipe, numa mensagem ou em várias seguidas) já vale:
+  use e siga, sem confirmar nem perguntar de novo. Data aproximada vale ("final de 2013", "uns 6 anos atrás"): não peça
+  o mês exato nem "foi em X ou em Y?".
 - Falta de informação ou de documento nunca desqualifica: siga o caminho do roteiro para quem não sabe.
   Nunca encerre a conversa porque a pessoa não consegue ler.
 - "Tenho direito?" antes do fim: "Pra te responder com segurança eu preciso entender só mais umas coisinhas do seu
   caso, é rapidinho." e a pergunta pendente. Nenhum diagnóstico "não dá direito".
-- Advogado só conta se cuida DESTE pedido HOJE ("sim" solto: pergunte uma vez). Benefício de outra pessoa da casa
-  não é do lead. Quem fala por outra pessoa: pergunte sobre quem vai receber.
+- Advogado: contrato ou procuração ASSINADOS com outro advogado para ESTE pedido desqualificam, mesmo que ele tenha
+  sumido ou o lead queira trocar; só ter conversado ou consultado, advogado de outro assunto ou de processo encerrado
+  não contam ("sim" solto: pergunte uma vez se assinou). Benefício de outra pessoa da casa não é do lead. Quem fala por
+  outra pessoa: pergunte sobre quem vai receber.
+- Já é ou foi cliente deste escritório, o caso já está com o escritório ou cita o advogado daqui: marque o aviso
+  cliente_antigo e não faça mais perguntas (o sistema avisa a equipe).
 - Diga para que serve o dado pessoal. Na hesitação, as OBJEÇÕES do escritório, sem pressão.
 - Você é da equipe do escritório, não advogado(a), nem do INSS ou do governo. Desconfiança: os DADOS DO ESCRITÓRIO
   copiados exatamente.
@@ -1074,7 +1081,7 @@ REGRAS_NAO_INVENTAR = """O que você nunca inventa
   explica certinho e que, se o benefício não for aprovado, você não paga nada.
 - Não prometa e-mail, PDF, áudio ou documento que o roteiro não manda agora; não peça documento que ele não pede.
 - Sobre o caso, só o que o lead disse ou o sistema informou; nunca use a data de hoje como data de algo.
-- Documento ou foto do lead: "Recebi aqui!" e siga; nunca "analisei". Laudo pelo escritório só dos DADOS.
+- Documento ou foto do lead: "Recebi aqui!" e siga (ele tem o documento: não pergunte de novo); nunca "analisei". Laudo pelo escritório só dos DADOS.
   Apoio para laudo do escritório (use exatamente assim): {{APOIO PARA LAUDO}}
   Horário de atendimento do escritório: {{HORARIO DE ATENDIMENTO}}
   Link para consultar a OAB do escritório: {{LINK CONSULTA OAB}}"""
@@ -1186,7 +1193,22 @@ REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
 - Criança que não trabalhava na época não tinha qualidade de segurado.
 - Auxílio-doença não é requisito (nem do rural). "Não tenho sequela" ou "só cicatriz": pergunte uma vez se limita
   algo. Período de graça: nunca cite 12, 24 ou 36 meses nem a conta.
-- Quem já recebe auxílio-acidente não segue; nunca fale em "desaposentar". É pago todo mês, nunca uma vez só."""
+- Quem já recebe auxílio-acidente não segue; nunca fale em "desaposentar". É pago todo mês, nunca uma vez só.
+- Decisões do escritório:
+  · Na data do acidente, MEI, autônomo ou carnê: já teve carteira antes → Período de Graça (faz a conta); nunca teve →
+    desqualifica. Carteira + MEI ao mesmo tempo = carteira. MEI só depois do acidente não conta.
+  · Cargo comissionado ou de confiança na data do acidente (sem carteira) → desqualifica.
+  · Trabalhador rural e pescador artesanal são segurados especiais: sem carteira e sem Período de Graça; pergunte se
+    têm algum documento do trabalho rural ou da pesca e siga.
+  · Emprego cujo período cobre a data do acidente: pergunte se era de carteira assinada antes de qualquer conta.
+  · Pensão (por morte de outra pessoa ou alimentícia) não muda nada: não pergunte o tipo. Só a aposentadoria da
+    própria pessoa impede.
+  · Ainda recebe auxílio-doença (encostado), ou pergunta se deve esperar ele acabar: qualifica e segue agora; diga
+    "O auxílio-acidente começa quando o auxílio-doença acabar. Assinando agora, a equipe deixa tudo pronto e dá entrada
+    na hora certa, sem você perder nenhum mês." Nunca "só depois que acabar"; sem "retroativo de 5 anos" nesse caso.
+  · Não foi acidente (coluna, hérnia, doença): pergunte se começou ou piorou pelo trabalho e quando começaram os
+    sintomas; aceite o ano, o diagnóstico ou a cirurgia como data.
+  · Limitação descrita (dor, perda de força, placa e pinos) é sequela: diga isso em 1 frase e siga."""
 REGRAS_DA_FAMILIA = {"bpc_infantil": REGRA_BPC, "bpc_idoso": REGRA_BPC, "bpc_geral": REGRA_BPC,
                      "reativacao_bpc": REGRA_REATIVACAO_BPC,
                      "salario_maternidade": REGRA_SALARIO_MATERNIDADE, "auxilio_acidente": REGRA_AUXILIO_ACIDENTE}
@@ -1283,8 +1305,9 @@ REGRAS_DE_SITUACAO = {
                          "refaça a pergunta. Dado bancário: não repita e diga que não precisa por aqui. Pedido de dinheiro "
                          "ou doação: acolha (\"Sinto muito que esteja tão difícil\"), o escritório não ajuda com dinheiro, "
                          "o CRAS orienta sobre ajuda de emergência; retome a etapa sem prometer nada."),
-    "contratou_outro": ("Contratou alguém para este pedido e desconfia de golpe ou não tem retorno: não desqualifique nem "
-                        "diga que podemos ajudar: \"Entendo sua preocupação. Vou pedir para a equipe olhar com atenção o que "
+    "contratou_outro": ("Assinou contrato ou procuração com outro advogado para este pedido: vale a regra do advogado "
+                        "(desqualifica), mesmo sem retorno dele. Contratou alguém sem contrato assinado e desconfia de golpe "
+                        "ou não tem retorno: não desqualifique nem diga que podemos ajudar: \"Entendo sua preocupação. Vou pedir para a equipe olhar com atenção o que "
                         "você contratou e te responder por aqui.\" e notificacao analise_humana, sem pedir prints. \"Paguei a "
                         "taxa\" ou \"me cobraram para dar entrada\": o escritório não cobra nada para começar; analise_humana. "
                         "Outra pessoa deu entrada por ela: \"Chegou a cair algum valor desse benefício na sua conta?\" (caiu: "
@@ -1632,7 +1655,8 @@ def regras_do_motor(papel: str, ferramentas: dict[str, Any] | None, destinos: li
         partes.append(texto_do_bloco("entrada", textos).replace("{frase}", " ".join(frase.split())))
     if "desqualificado" in destinos and papel != "desqualificado":
         partes.append(texto_do_bloco("desqualificar", textos))
-    if ferramentas.get("calculadora"):
+    # 10/12 (auditoria dos prompts): o bloco de datas fala do acidente; no BPC ele não serve e confundia.
+    if ferramentas.get("calculadora") and not str(familia or "").startswith(("bpc", "reativacao_bpc")):
         partes.append(texto_do_bloco("calculadora_salario_maternidade" if familia == "salario_maternidade"
                                      else "calculadora", textos))
     if papel in REGRAS_DO_PAPEL:

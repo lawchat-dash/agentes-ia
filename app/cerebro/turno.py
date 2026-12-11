@@ -369,7 +369,9 @@ _RESPOSTA_CURTA = {"sim", "s", "ss", "nao", "n", "nn", "ok", "oi", "ola", "ta", 
                    # Auditoria de 10/12: "Sem problemas" e "Solteiro" viraram "Não entendi bem".
                    "sem", "problema", "problemas", "imagina", "pois", "nada", "nenhum", "nenhuma", "ninguem",
                    "solteiro", "solteira", "casado", "casada", "viuvo", "viuva", "separado", "separada", "divorciado",
-                   "divorciada", "amasiado", "amasiada", "junto", "juntos", "uniao", "estavel"}
+                   "divorciada", "amasiado", "amasiada", "junto", "juntos", "uniao", "estavel",
+                   # Validação de 10/12: "só essa" (a pensão) e "vivo da pesca" viraram "Não entendi bem".
+                   "essa", "esse", "esta", "este", "isto", "mesma", "aquela", "aquele", "vivo", "sempre", "toda", "vida"}
 # 👍 👌 ✅ 🙏 sozinhos respondem à pergunta (resposta_curta e REGRAS_CONVERSA tratam o "sim" do emoji): não são vazio.
 _EMOJI_DE_RESPOSTA = re.compile("[\U0001F44D\U0001F44C✅\U0001F64F]")
 _VOCABULARIO = re.compile(
@@ -381,7 +383,8 @@ _VOCABULARIO = re.compile(
     r"informac\w*|saber|gravid\w*|gestant\w*|gestacao|parto|nasc\w*|maternidade|licenca|adot\w*|adocao|aborto|perd\w*|"
     r"acident\w*|sequela\w*|queda|cai\w*|quebr\w*|fratur\w*|cirurgi\w*|moto|carro|afastad\w*|auxilio|bpc|loas|"
     r"autis\w*|tea|tdah|deficien\w*|cadeirante|idos\w*|cid|terapia\w*|escola|cadunico|cras|aposent\w*|pensao|"
-    r"contribu\w*|desempregad\w*|mei|autonom\w*|roca|lavoura)\b")
+    r"contribu\w*|desempregad\w*|mei|autonom\w*|roca|lavoura|pesca\w*|rural|sitio|fazenda|colonia|encostad\w*|"
+    r"pensao|morte|faleceu|comissionad\w*|prefeitura)\b")
 
 
 def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
@@ -2788,6 +2791,9 @@ def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]
     achadas = [chave for chave, padrao in _SITUACOES if padrao.search(texto)]
     if "golpe_e_dinheiro" in achadas and _so_link_solto(texto):
         achadas.remove("golpe_e_dinheiro")
+    if familia == "auxilio_acidente" and "pensao_e_beneficio_da_casa" in achadas:
+        # 10/12 (dono): no Auxílio a pensão não muda nada; a situação mandava perguntar o tipo (pergunta do BPC).
+        achadas.remove("pensao_e_beneficio_da_casa")
     if any(_SITUACAO_RESPOSTA_CURTA.match(normalizar_texto(t)) or not normalizar_texto(t)
            for t in brutas if t.strip() and not t.lstrip().startswith("[")):
         achadas.append("respostas_curtas")

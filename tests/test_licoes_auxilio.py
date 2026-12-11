@@ -275,3 +275,12 @@ def test_followup_nao_diz_que_explicou_o_que_nao_explicou():
     assert retomada_insegura(t, h) == "disse que já explicou algo que não explicou"
     h2 = h + [{"autor": "você", "texto": "O auxílio-acidente é um benefício mensal que você recebe mesmo trabalhando."}]
     assert retomada_insegura(t, h2) is None
+
+
+def test_reorganizacao_10_12_regras_no_motor():
+    from app.cerebro import catalogo
+    aa = catalogo.regras_do_motor("sdr", {"calculadora": True}, ["desqualificado", "closer"], familia="auxilio_acidente")
+    assert "Período de Graça (faz a conta)" in aa and "pescador artesanal" in aa and "cliente_antigo" in aa
+    bpc = catalogo.regras_do_motor("sdr", {"calculadora": True}, ["desqualificado"], familia="bpc_infantil")
+    assert "data do acidente" not in bpc and "pescador" not in bpc
+    assert "ASSINADOS com outro advogado" in bpc

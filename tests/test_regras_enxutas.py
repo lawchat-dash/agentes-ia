@@ -15,7 +15,9 @@ PAPEIS = ("sdr", "periododegraca", "closer", "contratos", "assinatura", "desqual
 # passagem para o Desqualificado e mídia no roteiro.
 FERRAMENTAS = {"sdr": {"calculadora": True}, "periododegraca": {"calculadora": True},
                "contratos": {"acoes": ["zapsign", "buscar_cep"]}, "assinatura": {"acoes": ["zapsign"]}}
-TETO = 8000
+# 10/12: as regras que estavam coladas no fim dos roteiros (≈6 mil caracteres por SDR do Auxílio) vieram para o motor,
+# curtas (≈2,2 mil): o turno fica menor, mas a parte do motor cresce. O teto acompanha.
+TETO = 10000
 
 
 @pytest.mark.parametrize("familia", catalogo.FAMILIAS)
