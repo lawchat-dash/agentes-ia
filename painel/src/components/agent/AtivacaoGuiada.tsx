@@ -1,4 +1,4 @@
-// Ativação guiada do agente (5 passos) — a casca e as telas próprias do guia, copiadas do desenho aprovado
+// Ativação guiada do agente (6 passos) — a casca e as telas próprias do guia, copiadas do desenho aprovado
 // (design-novo/jornada/guia-ativacao.html, modo ativação). Quem guarda o estado é o ProductConfigurator (variante "guia"):
 // estas telas só mostram e avisam. Passo 3 (Conteúdo) é a tela real do configurador, sem mudança.
 import { DemoAnimada } from "@/components/common/DemoAnimada";
@@ -16,10 +16,11 @@ import zapsignLogo from "@/assets/zapsign-logo.png";
 import "./ativacaoGuiada.css";
 
 // "Testar" saiu da barra (pedido do dono, 09/12): o teste pelo celular virou opcional, aberto pela tela de Ligar
-// (passo interno 5). Internamente os passos seguem 1 a 4, 5 (teste) e 6 (Ligar); a barra mostra 5 passos.
-export const PASSOS_GUIA = ["Identidade", "Áudios", "Conteúdo", "Contrato", "Ligar"] as const;
+// (passo interno 5). Internamente os passos seguem 1 a 4, 5 (teste) e 6 (Follow-up e Ligar); a barra mostra 6 passos (Follow-up = 5, 10/12).
+export const PASSOS_GUIA = ["Identidade", "Áudios", "Conteúdo", "Contrato", "Follow-up", "Ligar"] as const;
 /** Passo interno (1-4, 5 teste, 6 Ligar, 7 comemoração) -> número na barra (1-5, 6 = tudo feito). */
-export const passoNaBarra = (p: number) => (p <= 5 ? p : p - 1);
+/** A casca já recebe a posição na barra (1 a 6; 7 = comemoração). */
+export const passoNaBarra = (p: number) => p;
 
 // ------------------------------------------------------------------------------------------------ cor do produto
 /** Cores do desenho por produto (COR9). Usadas quando o produto não tem a cor própria (capa_gradiente). */
@@ -81,7 +82,7 @@ export function CascaGuia({ cores, produto, passo, aoSair, rodape, largo, aoPass
         <div className="ag-topo-in">
           <button type="button" className="ag-sair" onClick={aoSair}><ArrowLeft size={14} />Sair</button>
           <div className="ag-prod"><small>Produto</small><b title={produto}>{produto}</b></div>
-          {/* Barra dos 5 passos (como o assistente antigo, na cor do produto): feitos com ✓, o atual em destaque. */}
+          {/* Barra dos 6 passos (como o assistente antigo, na cor do produto): feitos com ✓, o atual em destaque. */}
           <nav className="ag-passos" aria-label="Passos da ativação">
             {PASSOS_GUIA.map((nome, i) => {
               const n = i + 1;
@@ -97,7 +98,7 @@ export function CascaGuia({ cores, produto, passo, aoSair, rodape, largo, aoPass
               );
             })}
           </nav>
-          <span className="ag-passo-mob">{Math.min(atual, 5)}/5 · {PASSOS_GUIA[Math.min(atual, 5) - 1]}</span>
+          <span className="ag-passo-mob">{Math.min(atual, 6)}/6 · {PASSOS_GUIA[Math.min(atual, 6) - 1]}</span>
           <span className="ag-topo-dir" aria-hidden />
         </div>
       </div>
@@ -112,7 +113,7 @@ export function CabecaGuia({ passo, titulo, sub, tempo }: { passo: number; titul
     <div className="ag-cabeca">
       {tempo && <span className="ag-tempo"><Clock size={14} />{tempo}</span>}
       <div>
-        <span className="ag-olho">Passo {passo} de 5 · {PASSOS_GUIA[passo - 1]}</span>
+        <span className="ag-olho">Passo {passo} de 6 · {PASSOS_GUIA[passo - 1]}</span>
         <h1>{titulo}</h1>
         {sub && <p>{sub}</p>}
       </div>
@@ -882,7 +883,7 @@ export function GuiaComemoracao({ nomeAgente, produto, escritorio, numero, aoIni
           </div>
         </div>
         <div className="anel"><svg viewBox="0 0 120 120"><circle className="fundo" cx="60" cy="60" r="54" /><circle className="frente" cx="60" cy="60" r="54" style={{ strokeDasharray: C, strokeDashoffset: 0 }} /></svg>
-          <b>5/5<small>passos</small></b></div>
+          <b>6/6<small>passos</small></b></div>
       </section>
       <div className="prox">
         <section className="ag-cartao"><em>Agora</em><b>Acompanhe no Atendimento</b><span>Veja as conversas acontecendo. Entre quando quiser: a IA pausa naquele lead e a sua equipe assume.</span></section>

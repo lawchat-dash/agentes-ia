@@ -279,7 +279,7 @@ interface ProductConfiguratorProps {
   editData?: ProductConfiguratorEditData;
   /** Salvar no modo edição: recebe o payload montado (mesmo shape do n8n agent_product_updated). */
   onUpdate?: (payload: any) => Promise<void>;
-  /** "guia" = ativação guiada em 5 passos (Identidade, Áudios, Conteúdo, Contrato, Ligar; o teste pelo celular é opcional, aberto do Ligar), com a casca do
+  /** "guia" = ativação guiada em 6 passos (Identidade, Áudios, Conteúdo, Contrato, Follow-up, Ligar; o teste pelo celular é opcional, aberto do Ligar), com a casca do
    *  desenho design-novo/jornada/guia-ativacao.html. Mesmo estado e mesmo rascunho; só na ativação (mode="create"). */
   variante?: "guia";
 }
@@ -353,7 +353,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const [fuPrevia, setFuPrevia] = useState<{ resumo: string[]; passos?: number[]; por_que: string; aviso_oficial: string; do_produto: boolean } | null>(null);
   // Cadência escolhida na ativação (horas de cada tentativa). null = a padrão do produto, sem mexer.
   const [fuHoras, setFuHoras] = useState<number[] | null>(null);
-  const [guiaFuAberto, setGuiaFuAberto] = useState(false);   // guia, tela Ligar: abre a cadência do follow-up do agente
+  // Guia (10/12): etapa Follow-up depois do Contrato (passo interno 6, antes do Ligar), com a cadência do agente.
+  const [guiaNoFu, setGuiaNoFu] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Pipeline (step 3)
@@ -2648,12 +2649,16 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       }
       if (step === 3 && step3Tab === "agente") flushHandlerRef.current?.();
       if (p === 1) setGuiaIdParte(1);
+      setGuiaNoFu(false);
       setStep(p);
     };
     /** Clique num passo já feito na barra do topo. */
+    /** Posição na barra de cima (1 a 6; 7 = comemoração): o Follow-up (5) é a parte do passo interno 6 antes do Ligar. */
+    const passoBarra = step === 6 && guiaLigado ? 7 : step <= 4 ? step : step === 6 && guiaNoFu ? 5 : 6;
     const voltarPeloTopo = (p: number) => {
       if (guiaAtivando || guiaLigando || bootstrapping || savingAgent) return;
-      if (p >= step || (step === 6 && guiaLigado)) return;
+      if (p >= passoBarra || (step === 6 && guiaLigado)) return;
+      if (p === 5) { setStep(6); setGuiaNoFu(true); return; }
       irPara(p);
     };
     const salvarIntegracaoGuia = async (z: any) => { const merged = { ...integrations, zapsign: z }; setIntegrations(merged); setPedidoSalvar((n) => n + 1); };
@@ -2735,9 +2740,11 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         : <CabecaGuia passo={2} tempo="1 min" titulo={<>O seu agente vai <em>responder por texto</em></>} sub="Este agente conversa só escrevendo. Não há áudios para escolher aqui." />;
       if (step === 4) return <CabecaGuia passo={4} tempo="2 min" titulo={<>Conecte o <em>contrato</em></>}
         sub="Com a ZapSign conectada, o agente gera o contrato e acompanha a assinatura. Clique em Conectar e siga o passo a passo." />;
-      if (step === 5) return <CabecaGuia passo={5} tempo="5 min" titulo={<>Teste {artigo(nomeAg)} {nomeAg} <em>pelo seu celular</em></>}
+      if (step === 6 && guiaNoFu && !guiaLigado) return <CabecaGuia passo={5} tempo="1 min" titulo={<>Confira o <em>follow-up</em></>}
+        sub="Quando o lead para de responder, a IA manda lembretes curtos e para sozinha quando ele responde ou a equipe assume. Já vem ligado com a cadência indicada: mude só se quiser." />;
+      if (step === 5) return <CabecaGuia passo={6} tempo="5 min" titulo={<>Teste {artigo(nomeAg)} {nomeAg} <em>pelo seu celular</em></>}
         sub={<>O agente já está ligado em <b>modo teste</b>: ele só responde o seu número. Converse como se fosse um cliente e veja tudo funcionando antes de ligar para os leads.</>} />;
-      if (step === 6 && !guiaLigado) return <CabecaGuia passo={5} tempo="1 min" titulo={<>Tudo pronto. <em>Ligue {artigo(nomeAg)} {nomeAg}</em></>}
+      if (step === 6 && !guiaLigado) return <CabecaGuia passo={6} tempo="1 min" titulo={<>Tudo pronto. <em>Ligue {artigo(nomeAg)} {nomeAg}</em></>}
         sub={`Confira o resumo. Ao ligar, ${artigo(nomeAg)} ${nomeAg} sai do modo teste e passa a atender todo lead novo que chegar no seu WhatsApp.`} />;
       return null;
     })();
@@ -2782,7 +2789,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         <BotaoSeguir texto="Continuar para o contrato" ocupado={savingAgent || bootstrapping} aoClicar={() => { void sairDoConteudo(); }} />
       </>;
       if (step === 4) {
-        const seguir = async () => { if (await criarOuAtualizarEmTeste()) setStep(6); };
+        const jaTinha = Boolean(guiaIdAgente);
+        const seguir = async () => { if (await criarOuAtualizarEmTeste()) { setGuiaNoFu(!jaTinha); setStep(6); } };
         return <>
           <BotaoVoltar texto="Voltar ao conteúdo" aoClicar={() => setStep(3)} desligado={guiaAtivando} />
           <span className="dica">{guiaAtivando ? (guiaIdAgente ? "Atualizando o agente…" : "Criando o agente em modo teste…")
@@ -2812,8 +2820,14 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         <span className="dica">Pausar ou mudar o agente: Agentes › {nomeAg}.</span><span className="sp" />
         <BotaoSeguir texto="Ir para o Painel inicial" aoClicar={() => navigate("/")} />
       </>;
+      if (step === 6 && guiaNoFu) return <>
+        <BotaoVoltar texto="Voltar ao contrato" aoClicar={() => { setGuiaNoFu(false); irPara(4); }} />
+        <span className="dica">O que você muda aqui salva na hora. Dá para ajustar depois em Ferramentas › Follow-up.</span>
+        <span className="sp" />
+        <BotaoSeguir texto="Continuar para ligar" aoClicar={() => setGuiaNoFu(false)} />
+      </>;
       if (step === 6) return <>
-        <BotaoVoltar texto="Voltar ao contrato" aoClicar={() => irPara(4)} desligado={guiaLigando} />
+        <BotaoVoltar texto="Voltar ao follow-up" aoClicar={() => setGuiaNoFu(true)} desligado={guiaLigando} />
         <span className="dica">Ao ligar, o agente atende só os leads novos.</span>
         <button type="button" className="ag-link" disabled={guiaLigando} onClick={() => setStep(5)}>Testar antes pelo celular</button>
         <span className="sp" />
@@ -2836,7 +2850,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
 
     return (
       <FrasesProdutoProvider idProduto={template?.id ?? null}>
-        <CascaGuia cores={coresGuia} produto={nomeProdutoGuia} passo={step === 6 && guiaLigado ? 7 : step} largo={step === 3 && guiaRetomadaPronta}
+        <CascaGuia cores={coresGuia} produto={nomeProdutoGuia} passo={passoBarra} largo={step === 3 && guiaRetomadaPronta}
           aoSair={() => navigate(guiaIdAgente ? "/" : `/biblioteca/${slug}`)} rodape={guiaRetomadaPronta ? rodape : null}
           aoPasso={guiaRetomadaPronta ? voltarPeloTopo : undefined}>
           {!guiaRetomadaPronta ? (
@@ -2870,22 +2884,15 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
               observados={guiaObservados} aoObservar={(i) => setGuiaObservados((o) => o.map((x, j) => (j === i ? !x : x)))}
               aoAjustar={(p) => irPara(p)} />
           )}
-          {step === 6 && !guiaLigado && (
+          {step === 6 && guiaNoFu && !guiaLigado && (guiaIdAgente
+            ? <div className="ag-cena fu-guia-etapa"><AbaFollowup agente={{ id: guiaIdAgente, nome: nomeAg } as Agente} soCadencia /></div>
+            : <div className="ag-erro">O agente ainda não foi criado. Volte ao Contrato e clique em Continuar.</div>)}
+          {step === 6 && !guiaNoFu && !guiaLigado && (
             <GuiaLigar nomeAgente={nomeAg} produto={nomeProdutoGuia} escritorio={workspace?.name ?? ""} icone={iconeProduto} resumo={resumoLigar}
-              aoAjustar={(p) => { if (p === 6) { setGuiaFuAberto(true); window.setTimeout(() => document.querySelector(".fu-guia")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); } else irPara(p); }} ligando={guiaLigando} pendencias={guiaPendencias} aoLigar={() => void ligarAgente()}
+              aoAjustar={(p) => { if (p === 6) setGuiaNoFu(true); else irPara(p); }} ligando={guiaLigando} pendencias={guiaPendencias} aoLigar={() => void ligarAgente()}
               aoDeixarEmTeste={() => { toast.info("O agente continua em modo teste", { description: `Para ligar depois: Agentes › ${nomeAg} › Ligar.` }); navigate("/"); }} />
           )}
-          {step === 6 && !guiaLigado && guiaIdAgente && (
-            <section className="ag-cartao fu-guia">
-              <header className="ag-cab"><div><h3>🔔 Follow-up · já vem ligado</h3>
-                <p>Quando o lead para de responder, a IA manda lembretes curtos e para sozinha quando ele responde ou a equipe assume.
-                  {fuPrevia?.resumo?.length ? <> Cadência padrão: <b>{fuPrevia.resumo.join(", ")}</b>.</> : null}</p></div>
-                <button type="button" className="ag-btn borda peq" onClick={() => setGuiaFuAberto((v) => !v)}>{guiaFuAberto ? "Fechar" : "Ajustar o follow-up"}</button>
-              </header>
-              {guiaFuAberto && <div className="ag-corpo"><AbaFollowup agente={{ id: guiaIdAgente, nome: nomeAg } as Agente} soCadencia /></div>}
-            </section>
-          )}
-          {step === 6 && !guiaLigado && guiaIdAgente && (
+          {step === 6 && !guiaNoFu && !guiaLigado && guiaIdAgente && (
             <div className="fu-guia-extras">
               {([
                 ["🔔", "Recomendado", "Avisos no WhatsApp", "Receba no seu WhatsApp quando chegar lead novo, quando um contrato for assinado e mais.", "/avisos", "Ligar os avisos"],

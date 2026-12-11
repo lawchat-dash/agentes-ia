@@ -48,13 +48,13 @@ export function ContaPronta({ nome, pronta = true }: { nome: string; pronta?: bo
         {pendente ? (
           <div className="g-pi-cta-txt"><span className="g-ic-olho">Continue a ativação</span>
             <h2>{pendente.produto}{pendente.agente && pendente.agente !== pendente.produto ? ` · ${pendente.agente}` : ""}</h2>
-            <p>{pendente.passo === 5 ? <>O agente já foi criado em modo teste. <b>Falta só ligar.</b></> : <>Você parou no <b>Passo {pendente.passo} · {PASSOS_ATIV[pendente.passo - 1]}</b>. Está tudo guardado: continue de onde parou.</>}</p>
+            <p>{pendente.passo === 6 ? <>O agente já foi criado em modo teste. <b>Falta só ligar.</b></> : <>Você parou no <b>Passo {pendente.passo} · {PASSOS_ATIV[pendente.passo - 1]}</b>. Está tudo guardado: continue de onde parou.</>}</p>
             <div className="g-pi-meta">{PASSOS_ATIV.map((n, i) => <span key={n}>{i + 1 < pendente.passo ? "✓" : i + 1 === pendente.passo ? "▶" : "○"} {n}</span>)}</div>
-            <button type="button" className="g-btn g-verde" onClick={() => navegar(`/guia/ativar/${pendente.slug}`)}><Bot size={16} />{pendente.passo === 5 ? "Ir para ligar" : "Continuar de onde parei"} <ArrowRight size={16} /></button>
+            <button type="button" className="g-btn g-verde" onClick={() => navegar(`/guia/ativar/${pendente.slug}`)}><Bot size={16} />{pendente.passo === 6 ? "Ir para ligar" : "Continuar de onde parei"} <ArrowRight size={16} /></button>
           </div>
         ) : (
           <div className="g-pi-cta-txt"><span className="g-ic-olho">Próximo passo</span><h2>Ative o seu primeiro agente de IA</h2>
-            <p>Escolha na Biblioteca o benefício que mais chega no seu WhatsApp. A ativação é guiada, passo a passo: identidade, áudios, conteúdo, contrato e ligar.</p>
+            <p>Escolha na Biblioteca o benefício que mais chega no seu WhatsApp. A ativação é guiada, passo a passo: identidade, áudios, conteúdo, contrato, follow-up e ligar.</p>
             <div className="g-pi-meta"><span>⏱ uns 20 minutos</span><span>🧪 dá para testar antes de ligar</span><span>⏸ dá para parar e voltar</span></div>
             <button type="button" className="g-btn g-verde" onClick={() => navegar("/biblioteca")}><Bot size={16} />Ativar primeiro agente <ArrowRight size={16} /></button>
           </div>
@@ -76,7 +76,7 @@ export function ContaPronta({ nome, pronta = true }: { nome: string; pronta?: bo
         </div>
         <div className="g-pi-col">
           <section className="g-pi-cartao">
-            <div className="g-pi-cab"><ListChecks size={16} /><div><b>Como é a ativação</b><span>Cinco passos, um por vez. O que você faz fica guardado.</span></div></div>
+            <div className="g-pi-cab"><ListChecks size={16} /><div><b>Como é a ativação</b><span>Seis passos, um por vez. O que você faz fica guardado.</span></div></div>
             <ol className="g-pi-passos">
               {PASSOS_ATIVACAO.map(([t, d], i) => (
                 <li key={t}><span className="g-pi-n">{i + 1}</span><div><b>{t}</b><small>{d}</small></div></li>
@@ -112,6 +112,7 @@ const PASSOS_ATIVACAO: [string, string][] = [
   ["Áudios", "Voz pronta da IA ou gravada pela equipe"],
   ["Conteúdo", "Já vem pronto; confira os dados do escritório"],
   ["Contrato", "Conecte a ZapSign e escolha o modelo"],
+  ["Follow-up", "Já vem ligado; confira os lembretes"],
   ["Ligar", "O agente passa a atender os leads (dá para testar antes pelo celular)"],
 ];
 
