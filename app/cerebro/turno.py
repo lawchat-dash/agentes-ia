@@ -1778,6 +1778,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             sem_pergunta.append(m)
         if any(m.get("tipo") == "texto" for m in sem_pergunta):
             mensagens = sem_pergunta
+    if entrada.novas_antes_da_pergunta:
+        mensagens = _sem_retomar_a_pergunta(entrada, mensagens)
     saida.mensagens = [m if m["tipo"] == "midia" else p for m in mensagens
                        for p in (formatador.formatar([m]) if m["tipo"] == "texto" else [{**m, "espera_s": 2.0}])]
     if destino and destino != "desqualificado" and _LEAD_DESISTIU.search(normalizar_texto(" ".join(entrada.novas))):
@@ -6667,6 +6669,32 @@ def _aviso_duro(linha: str) -> bool:
                                                      LINHA_ADULTO_SO_HIV_OU_DEPENDENCIA, LINHA_INFANCIA_NAO_CONTA))
 
 
+def _sem_retomar_a_pergunta(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Mensagens cruzadas (11/12, Elson, IA real): a pergunta da IA acabou de sair e a resposta pedia de novo o mesmo
+    ("me conta quanto cada um recebe", "aguardo a resposta sobre..."). Frase do mesmo assunto da última pergunta sai;
+    fica o acolhimento."""
+    ultima = next((str(m.get("texto") or "") for m in reversed(entrada.historico or [])
+                   if m.get("autor") in ("você", "ia") and "?" in str(m.get("texto") or "")), "")
+    perguntas = [q for q in _PERGUNTA.findall(ultima)]
+    if not perguntas:
+        return mensagens
+    ficam: list[dict[str, Any]] = []
+    for m in mensagens:
+        if m.get("tipo") != "texto":
+            ficam.append(m)
+            continue
+        frases = _FRASE.findall(str(m.get("texto") or ""))
+        boas = [f for f in frases if not (any(_mesmo_assunto_da_pergunta(f, q) for q in perguntas)
+                                          or _AGUARDA_A_RESPOSTA.search(normalizar_texto(f)))]
+        texto = "".join(boas).strip()
+        if texto:
+            ficam.append(m if len(boas) == len(frases) else {**m, "texto": texto})
+    return ficam if any(m.get("tipo") == "texto" for m in ficam) else mensagens
+
+
+_AGUARDA_A_RESPOSTA = re.compile(r"\b(?:aguardo|fico no aguardo|espero) (?:a |sua )?resposta\b")
+
+
 def _avisos_de_pergunta_uma_vez(entrada: Entrada, saida: Saida, linhas: list[str]) -> list[str]:
     import hashlib
 
@@ -6682,6 +6710,14 @@ def _avisos_de_pergunta_uma_vez(entrada: Entrada, saida: Saida, linhas: list[str
         texto = str(linha)
         if "(sistema)" not in texto or not _MANDA_PERGUNTAR.search(normalizar_texto(texto)) or _aviso_duro(texto):
             saida_linhas.append(linha)
+            continue
+        citadas = [normalizar_texto(q) for q in re.findall(r'"([^"]{15,}\?)"', texto)]
+        if citadas and any(q in normalizar_texto(str(h.get("texto") or "")) for q in citadas
+                           for h in entrada.historico or [] if h.get("autor") in ("você", "ia")):
+            # A pergunta que o aviso manda fazer já foi feita na conversa: o lead já teve a chance de responder.
+            saida.eventos.append(_evento("aviso_de_pergunta_calado", "info", "lawchat",
+                                         "A pergunta que o aviso do motor manda fazer já foi feita: a IA decide pela "
+                                         "conversa.", trecho=corpo_curto(texto)))
             continue
         chave = hashlib.sha1(normalizar_texto(texto)[:160].encode()).hexdigest()[:10]
         vezes = int(vistos.get(chave) or 0)
