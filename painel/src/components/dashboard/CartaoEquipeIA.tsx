@@ -1,16 +1,21 @@
 // Equipe × IA (pedido do dono, 10/12): o que a equipe faz com os leads que a IA começou a atender. Só métrica (não
 // muda a IA). Dados de GET /api/relatorios/equipe-ia (cliente) ou /api/admin/equipe-ia (Placar da IA).
-// Os leads com sinal de contrato pela equipe (link da ZapSign, pedido de documentos, card em contrato) ficam "a
-// conferir": abre a conversa numa janela, como no chat, e marca "Assinou" ou "Não assinou" (POST /api/equipe-ia/conferir).
-// Marcado "Assinou", conta como contrato IA + equipe.
-import { useState } from "react";
-import { Check, MessagesSquare, Users, X } from "lucide-react";
+// Card movido para etapa de contrato (contrato, assinatura, assinado) conta como contrato IA + equipe direto (regra do
+// dono, 11/12). Os que só têm sinal (link da ZapSign, pedido de documentos) ficam "a conferir": abre a conversa numa
+// janela no formato do WhatsApp (lead à esquerda; IA e equipe à direita; avisos do sistema no meio), já no link do
+// contrato, e marca "Assinou", "Não assinou" ou "Não dá para saber" (POST /api/equipe-ia/conferir).
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Check, HelpCircle, MessagesSquare, Users, X } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "../../api";
 import { useCarregar } from "../../componentes/ui";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import "./inicioNovo.css";
 
-interface LeadConferir { id: string; nome: string | null; equipe_em: string; etapa_na_entrada: string; sinais: string[]; conferido: boolean | null; pelo_card?: boolean }
+interface LeadConferir {
+  id: string; nome: string | null; equipe_em: string; etapa_na_entrada: string; sinais: string[];
+  conferido: boolean | null; pelo_card?: boolean; escritorio?: string | null; produto?: string | null;
+}
 interface EquipeIA {
   dias: number;
   leads_ia: number;
@@ -28,6 +33,8 @@ interface EquipeIA {
   contratos_assinados?: number;
   contratos_fora_do_horario?: number;
   contratos_fora_do_horario_pct?: number | null;
+  opcoes_escritorios?: { id: string; nome: string }[];
+  opcoes_produtos?: string[];
   leads_para_conferir: LeadConferir[];
 }
 interface Mensagem { autor: string; tipo: string; texto: string | null; url_midia: string | null; enviada_em: string | null }
@@ -36,58 +43,179 @@ const pct = (v: number | null | undefined) => (v == null ? "—" : `${v.toLocale
 const n = (v: number) => v.toLocaleString("pt-BR");
 const data = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
-const QUEM: Record<string, string> = { lead: "Lead", ia: "IA", humano: "Equipe", automacao: "Automação" };
 
-function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: () => void; aoMarcar: (assinou: boolean | null) => Promise<void> }) {
+const URL_RE = /(https?:\/\/[^\s\]]+)/g;
+const MIDIA_ENVIADA = /\[mídia enviada:\s*(https?:\/\/[^\s\]]+)\]/i;
+const CONTEUDO_MIDIA = /^\s*\[conteúdo da mídia:\s*([\s\S]*?)\]\s*$/i;
+const PLACEHOLDER = /^\s*\[(audio|áudio|video|vídeo|imagem|image|documento|sticker|figurinha)\]\s*$/i;
+
+function tipoPelaUrl(url: string): string {
+  const u = url.toLowerCase().split("?")[0];
+  if (/\.(mp3|ogg|oga|opus|m4a|wav|aac)$/.test(u) || u.includes("/audio/")) return "audio";
+  if (/\.(mp4|mov|webm|3gp)$/.test(u) || u.includes("/video/")) return "video";
+  if (/\.(jpe?g|png|webp|gif)$/.test(u) || u.includes("/image")) return "imagem";
+  return "documento";
+}
+
+function Midia({ url, tipo }: { url: string; tipo: string }) {
+  if (tipo === "audio") return <audio controls preload="none" src={url} className="lc-equipe-chat__audio" />;
+  if (tipo === "video") return <video controls preload="none" src={url} className="lc-equipe-chat__video" />;
+  if (tipo === "imagem") return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Imagem da conversa" className="lc-equipe-chat__img" /></a>;
+  return <a href={url} target="_blank" rel="noreferrer">📎 Abrir arquivo</a>;
+}
+
+/** Texto com os links clicáveis (o do contrato em destaque). */
+function Texto({ texto }: { texto: string }) {
+  const partes = texto.split(URL_RE);
+  return (
+    <div className="lc-equipe-chat__texto">
+      {partes.map((p, i) => (i % 2 === 1
+        ? <a key={i} href={p} target="_blank" rel="noreferrer" className={/zapsign/i.test(p) ? "is-contrato" : ""}>{/zapsign/i.test(p) ? "🔗 Link do contrato (ZapSign)" : p}</a>
+        : <Fragment key={i}>{p}</Fragment>))}
+    </div>
+  );
+}
+
+function Balao({ m }: { m: Mensagem }) {
+  const texto = (m.texto || "").trim();
+  const enviada = texto.match(MIDIA_ENVIADA);
+  const descricao = !enviada ? texto.match(CONTEUDO_MIDIA) : null;
+  const url = m.url_midia || (enviada ? enviada[1] : null);
+  const tipo = m.tipo && m.tipo !== "texto" ? m.tipo : url ? tipoPelaUrl(url) : "texto";
+  const corpo = enviada ? texto.replace(MIDIA_ENVIADA, "").replace(/^\[conteúdo da mídia:\s*\]?$/i, "").trim()
+    : PLACEHOLDER.test(texto) ? "" : descricao ? descricao[1] : texto;
+  if (m.autor === "automacao" && !url && corpo && corpo.length < 160 && !/zapsign/i.test(corpo)) {
+    return <div className="lc-equipe-chat__aviso">⚙️ {corpo} · {hora(m.enviada_em)}</div>;
+  }
+  const lado = m.autor === "lead" ? "esq" : "dir";
+  const rotulo = m.autor === "lead" ? "Lead" : m.autor === "ia" ? "IA" : m.autor === "humano" ? "Equipe" : "Automático";
+  return (
+    <div className={`lc-equipe-chat__linha is-${lado}`}>
+      <div className={`lc-equipe-chat__msg is-${m.autor}`}>
+        <small><b>{rotulo}</b> · {hora(m.enviada_em)}</small>
+        {url && <Midia url={url} tipo={tipo} />}
+        {!url && tipo !== "texto" && <div className="lc-equipe-chat__sem">[{tipo} sem arquivo disponível]</div>}
+        {corpo && (descricao ? <div className="lc-equipe-chat__desc">📝 {corpo}</div> : <Texto texto={corpo} />)}
+      </div>
+    </div>
+  );
+}
+
+type Marca = boolean | null | "pular";
+
+function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: () => void; aoMarcar: (v: Marca) => Promise<void> }) {
   const { dados, erro } = useCarregar<{ mensagens: Mensagem[] }>(`/equipe-ia/conversa/${lead.id}`, [lead.id], { guardar: false });
   const [salvando, setSalvando] = useState(false);
-  const marcar = async (v: boolean | null) => { setSalvando(true); try { await aoMarcar(v); } finally { setSalvando(false); } };
+  const caixa = useRef<HTMLDivElement>(null);
+  const mensagens = useMemo(() => dados?.mensagens ?? [], [dados]);
+  const idxContrato = useMemo(() => {
+    let k = -1;
+    mensagens.forEach((m, i) => { if (/zapsign/i.test(m.texto || "")) k = i; });
+    return k;
+  }, [mensagens]);
+  useEffect(() => {
+    // Abre no último link do contrato (o que importa é o que veio depois dele); sem link, no fim da conversa.
+    const el = caixa.current;
+    if (!el || !mensagens.length) return;
+    const alvo = idxContrato >= 0 ? el.querySelector<HTMLElement>(`[data-i="${idxContrato}"]`) : null;
+    el.scrollTop = alvo ? Math.max(0, alvo.offsetTop - 80) : el.scrollHeight;
+  }, [mensagens.length, idxContrato]);
+  const marcar = async (v: Marca) => { setSalvando(true); try { await aoMarcar(v); } finally { setSalvando(false); } };
   return (
     <Dialog open onOpenChange={(aberto) => { if (!aberto) aoFechar(); }}>
       <DialogContent className="max-w-2xl">
         <DialogTitle>{lead.nome || "Lead sem nome"} · equipe entrou na etapa {lead.etapa_na_entrada}</DialogTitle>
-        <p className="lc-ini-cartao__sub" style={{ margin: 0 }}>{lead.sinais.join(" · ")}</p>
-        <div className="lc-equipe-chat" role="log" aria-label="Conversa do lead">
+        <p className="lc-ini-cartao__sub" style={{ margin: 0 }}>{[lead.escritorio, lead.produto].filter(Boolean).join(" · ")}{lead.escritorio ? " · " : ""}{lead.sinais.join(" · ")}</p>
+        <div className="lc-equipe-chat" role="log" aria-label="Conversa do lead" ref={caixa}>
           {erro && <p>{erro}</p>}
           {!dados && !erro && <p>Carregando a conversa…</p>}
-          {dados?.mensagens.map((m, i) => (
-            <div key={i} className={`lc-equipe-chat__msg is-${m.autor}`}>
-              <small>{QUEM[m.autor] ?? m.autor} · {hora(m.enviada_em)}</small>
-              <div>{m.texto || (m.url_midia ? `[${m.tipo}]` : "")}{/zapsign/i.test(m.texto || "") ? " 🔗" : ""}</div>
+          {mensagens.map((m, i) => (
+            <div key={i} data-i={i}>
+              {i === idxContrato && <div className="lc-equipe-chat__marco">— último link do contrato —</div>}
+              <Balao m={m} />
             </div>
           ))}
         </div>
-        <div className="lc-equipe-chat__acoes">
-          <span>Pelo que aconteceu depois do link do contrato, o lead assinou?</span>
-          <button type="button" className="btn" disabled={salvando} onClick={() => marcar(true)}><Check size={15} /> Assinou</button>
-          <button type="button" className="btn" disabled={salvando} onClick={() => marcar(false)}><X size={15} /> Não assinou</button>
-          {lead.conferido != null && <button type="button" className="lc-ini-link" disabled={salvando} onClick={() => marcar(null)}>Desfazer</button>}
-        </div>
+        {lead.pelo_card ? (
+          <div className="lc-equipe-chat__acoes"><span>✅ Já conta como contrato: o card está na etapa de contrato.</span></div>
+        ) : (
+          <div className="lc-equipe-chat__acoes">
+            <span>Pelo que aconteceu depois do link do contrato, o lead assinou?</span>
+            <button type="button" className="btn" disabled={salvando} onClick={() => marcar(true)}><Check size={15} /> Assinou</button>
+            <button type="button" className="btn" disabled={salvando} onClick={() => marcar(false)}><X size={15} /> Não assinou</button>
+            <button type="button" className="btn" disabled={salvando} onClick={() => marcar("pular")}><HelpCircle size={15} /> Não dá para saber</button>
+            {lead.conferido != null && <button type="button" className="lc-ini-link" disabled={salvando} onClick={() => marcar(null)}>Desfazer</button>}
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-/** `admin`: usa a rota do Placar (todos os escritórios ou o escolhido). */
+/** `admin`: usa a rota do Placar (todos os escritórios ou o escolhido); traz os filtros de escritório e produto. */
 export function CartaoEquipeIA({ admin = false, escritorio }: { admin?: boolean; escritorio?: string | null }) {
   const [dias, setDias] = useState(30);
-  const [verLista, setVerLista] = useState(false);
+  const [esc, setEsc] = useState("");
+  const [produto, setProduto] = useState("");
+  const [verLista, setVerLista] = useState(true);
+  const [aba, setAba] = useState<"abertos" | "feitos">("abertos");
   const [aberto, setAberto] = useState<LeadConferir | null>(null);
-  const caminho = admin ? `/admin/equipe-ia?dias=${dias}${escritorio ? `&escritorio=${escritorio}` : ""}`
-                        : (escritorio ? `/relatorios/equipe-ia?dias=${dias}` : null);
-  const { dados, recarregar } = useCarregar<EquipeIA>(caminho, [escritorio, dias, admin]);
+  const [pulados, setPulados] = useState<Set<string>>(new Set());
+  const escritorioFinal = esc || escritorio || "";
+  const caminho = admin
+    ? `/admin/equipe-ia?dias=${dias}${escritorioFinal ? `&escritorio=${escritorioFinal}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}`
+    : (escritorio ? `/relatorios/equipe-ia?dias=${dias}` : null);
+  const { dados, recarregar, setDados } = useCarregar<EquipeIA>(caminho, [escritorioFinal, dias, admin, produto]);
+  // As opções dos filtros ficam guardadas para não sumirem ao filtrar.
+  const [opcoesEsc, setOpcoesEsc] = useState<{ id: string; nome: string }[]>([]);
+  const [opcoesProd, setOpcoesProd] = useState<string[]>([]);
+  useEffect(() => {
+    if (dados?.opcoes_escritorios?.length && !escritorioFinal) setOpcoesEsc(dados.opcoes_escritorios);
+    if (dados?.opcoes_produtos?.length) setOpcoesProd((p) => [...new Set([...p, ...(dados.opcoes_produtos ?? [])])].sort());
+  }, [dados, escritorioFinal]);
   if (!dados) return null;
-  const marcar = async (assinou: boolean | null) => {
+  const aConferir = (l: LeadConferir) => l.conferido == null && !l.pelo_card && !pulados.has(l.id);
+  const pendentes = dados.leads_para_conferir.filter(aConferir);
+  const feitos = dados.leads_para_conferir.filter((l) => !aConferir(l));
+  const lista = aba === "abertos" ? pendentes : feitos;
+  const marcar = async (v: Marca) => {
     if (!aberto) return;
-    await api("/equipe-ia/conferir", { metodo: "POST", corpo: { id_lead: aberto.id, assinou } });
-    setAberto(null);
-    await recarregar();
+    const lead = aberto;
+    const proximo = pendentes.find((l) => l.id !== lead.id) ?? null;
+    if (v === "pular") {                       // fica fora da conta e sai da lista nesta abertura
+      setPulados((p) => new Set(p).add(lead.id));
+      setAberto(proximo);
+      return;
+    }
+    try {
+      await api("/equipe-ia/conferir", { metodo: "POST", corpo: { id_lead: lead.id, assinou: v } });
+    } catch (e) {
+      toast.error(`Não deu para salvar: ${(e as Error).message}`);
+      return;
+    }
+    // Sai da lista "a conferir" na hora e abre o próximo; os números vêm do servidor em seguida.
+    setDados((d) => (d ? { ...d, leads_para_conferir: d.leads_para_conferir.map((l) => (l.id === lead.id ? { ...l, conferido: v } : l)) } : d));
+    toast.success(v === true ? "Marcado: assinou." : v === false ? "Marcado: não assinou." : "Marcação desfeita.");
+    setAberto(v === null ? null : proximo);
+    void recarregar();
   };
   return (
     <section className="lc-ini-cartao lc-interacao" aria-label="Equipe e IA">
       <header className="lc-ini-cartao__cab">
         <h3><Users aria-hidden /> Equipe × IA</h3>
-        <div className="lc-interacao__dias" role="group" aria-label="Período">
+        <div className="lc-interacao__dias" role="group" aria-label="Filtros">
+          {admin && (
+            <>
+              <select className="lc-interacao__sel" value={esc} onChange={(e) => setEsc(e.target.value)} aria-label="Escritório">
+                <option value="">{escritorio ? "Escritório do Placar" : "Todos os escritórios"}</option>
+                {opcoesEsc.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
+              </select>
+              <select className="lc-interacao__sel" value={produto} onChange={(e) => setProduto(e.target.value)} aria-label="Produto">
+                <option value="">Todos os produtos</option>
+                {opcoesProd.map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </>
+          )}
           {[7, 30, 90].map((d) => (
             <button key={d} type="button" className={d === dias ? "is-ativo" : ""} aria-pressed={d === dias} onClick={() => setDias(d)}>{d} dias</button>
           ))}
@@ -98,7 +226,7 @@ export function CartaoEquipeIA({ admin = false, escritorio }: { admin?: boolean;
       </p>
       <dl className="lc-interacao__rodape" style={{ borderTop: 0, paddingTop: 0, marginTop: 8 }}>
         <div><dt>A equipe entrou na conversa</dt><dd>{pct(dados.equipe_entrou_pct)} <small>({n(dados.equipe_entrou)})</small></dd></div>
-        <div><dt>Contratos IA + equipe</dt><dd>{n(dados.contratos_ia_mais_equipe)} <small>({n(dados.a_conferir)} a conferir)</small></dd></div>
+        <div><dt>Contratos IA + equipe</dt><dd>{n(dados.contratos_ia_mais_equipe)} <small>({n(pendentes.length)} a conferir)</small></dd></div>
         <div><dt>Contratos só da IA</dt><dd>{n(dados.contratos_so_ia)}</dd></div>
         {dados.contratos_assinados != null && (
           <div><dt>Contratos fora do horário comercial</dt><dd>{n(dados.contratos_fora_do_horario ?? 0)} <small>({pct(dados.contratos_fora_do_horario_pct)} de {n(dados.contratos_assinados)} · fora de seg a sex, 8h às 18h)</small></dd></div>
@@ -126,23 +254,32 @@ export function CartaoEquipeIA({ admin = false, escritorio }: { admin?: boolean;
       {dados.leads_para_conferir.length > 0 && (
         <div style={{ marginTop: 14 }}>
           <button type="button" className="lc-ini-link" onClick={() => setVerLista((v) => !v)} aria-expanded={verLista}>
-            {verLista ? "Esconder" : "Ver"} os contratos da equipe para conferir ({n(dados.a_conferir)} em aberto de {n(dados.leads_para_conferir.length)})
+            {verLista ? "Esconder" : "Ver"} os contratos da equipe ({n(pendentes.length)} a conferir)
           </button>
           {verLista && (
-            <ul className="lc-interacao__conferir">
-              {dados.leads_para_conferir.map((l) => (
-                <li key={l.id}>
-                  <button type="button" className="lc-ini-link" onClick={() => setAberto(l)}><MessagesSquare size={13} /> {l.nome || "Lead sem nome"}</button>
-                  <span> · {l.pelo_card ? "✅ contrato (pelo card)" : l.conferido === true ? "✅ assinou" : l.conferido === false ? "❌ não assinou" : "⏳ a conferir"}</span>
-                  <span> · equipe entrou em {data(l.equipe_em)}, na etapa {l.etapa_na_entrada}</span>
-                  <small> · {l.sinais.join(" · ")}</small>
-                </li>
-              ))}
-            </ul>
+            <>
+              <div className="lc-interacao__dias" role="tablist" style={{ marginTop: 10 }}>
+                <button type="button" role="tab" className={aba === "abertos" ? "is-ativo" : ""} aria-selected={aba === "abertos"} onClick={() => setAba("abertos")}>A conferir ({n(pendentes.length)})</button>
+                <button type="button" role="tab" className={aba === "feitos" ? "is-ativo" : ""} aria-selected={aba === "feitos"} onClick={() => setAba("feitos")}>Contados e conferidos ({n(feitos.length)})</button>
+              </div>
+              {lista.length === 0 ? <p className="lc-ini-cartao__sub">{aba === "abertos" ? "Nada para conferir agora. 🎉" : "Nenhum ainda."}</p> : (
+                <ul className="lc-interacao__conferir">
+                  {lista.map((l) => (
+                    <li key={l.id}>
+                      <button type="button" className="lc-ini-link" onClick={() => setAberto(l)}><MessagesSquare size={13} /> {l.nome || "Lead sem nome"}</button>
+                      <span> · {l.pelo_card ? "✅ contrato (pelo card)" : l.conferido === true ? "✅ assinou" : l.conferido === false ? "❌ não assinou" : pulados.has(l.id) ? "⏭️ não deu para saber" : "⏳ a conferir"}</span>
+                      {(l.escritorio || l.produto) && <span> · {[l.escritorio, l.produto].filter(Boolean).join(" / ")}</span>}
+                      <span> · equipe entrou em {data(l.equipe_em)}, na etapa {l.etapa_na_entrada}</span>
+                      <small> · {l.sinais.join(" · ")}</small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </div>
       )}
-      {aberto && <Conversa lead={aberto} aoFechar={() => setAberto(null)} aoMarcar={marcar} />}
+      {aberto && <Conversa key={aberto.id} lead={aberto} aoFechar={() => setAberto(null)} aoMarcar={marcar} />}
     </section>
   );
 }

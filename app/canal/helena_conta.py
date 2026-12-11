@@ -160,6 +160,13 @@ class HelenaConta:
                 "email": (dados.get("email") or "").strip().lower() or None}
 
     # ---------------------------------------------------------------- ações do atendimento
+    async def arquivo_da_mensagem(self, id_mensagem: str) -> str | None:
+        """Link do arquivo de uma mensagem (10/12: áudio ou vídeo que a equipe manda pelo celular chega no webhook sem o
+        arquivo; consultada depois, a mensagem já traz o publicUrl)."""
+        dados = await self._pedir("GET", f"chat/v1/message/{id_mensagem}") or {}
+        arquivo = (dados.get("details") or {}).get("file") or {}
+        return arquivo.get("publicUrl") or arquivo.get("publicUrlDownload") if isinstance(arquivo, dict) else None
+
     async def utm_da_sessao(self, id_sessao: str) -> dict[str, Any] | None:
         """O anúncio de origem da conversa (10/12: o TRACK não chega pelo webhook, mas a sessão guarda o utm)."""
         dados = await self._pedir("GET", f"chat/v2/session/{id_sessao}") or {}

@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from app.gestao.leads_de_teste import lead_de_teste
 from app.gestao.rotas import ADMIN, GESTAO, Contexto, _repo
+from app.gestao.rotas_placar import produto_sql
 from app.gestao.rotas_relatorios import _fase
 
 api = APIRouter(prefix="/api")
@@ -47,6 +48,8 @@ def _sql(onde: str) -> str:
     return f"""
 with base as materialized (
   select l.id, l.id_escritorio, l.criado_em, ct.nome, coalesce(et.codigo, 'sdr') as etapa_atual,
+         (select es.nome from agentesia_escritorios es where es.id = l.id_escritorio) as escritorio_nome,
+         {produto_sql('l')} as produto,
          (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'ia') as prim_ia
     from agentesia_leads l
     join agentesia_contatos ct on ct.id = l.id_contato
@@ -114,12 +117,17 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
                                   (f"card em {r['fase_card']}", (r["fase_card"] or "") in ("contratos", "assinatura", "assinado")),
                                   ("card movido pela equipe", r["card_equipe"])) if ok]
         lista.append({"id": str(r["id"]), "nome": r["nome"], "criado_em": r["criado_em"].isoformat(),
+                      "escritorio": r.get("escritorio_nome"), "produto": r.get("produto"),
                       "equipe_em": r["equipe_em"].isoformat(),
                       "etapa_na_entrada": NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"]), "sinais": sinais,
                       "conferido": True if r.get("conferido") is None and no_contrato(r) else r.get("conferido"),
                       "pelo_card": r.get("conferido") is None and no_contrato(r)})
+    opcoes = sorted({(str(r.get("id_escritorio") or ""), r.get("escritorio_nome") or "") for r in linhas if r.get("id_escritorio")},
+                    key=lambda x: x[1])
     return {
         "dias": dias, "leads_ia": total,
+        "opcoes_escritorios": [{"id": i, "nome": nm} for i, nm in opcoes],
+        "opcoes_produtos": sorted({r.get("produto") for r in linhas if r.get("produto")}),
         "equipe_entrou": len(equipe), "equipe_entrou_pct": pct(len(equipe), total),
         "equipe_por_etapa": sorted(({"etapa": k, "leads": v} for k, v in por_etapa.items()), key=lambda x: -x["leads"]),
         "card_movido_pela_equipe": sum(1 for r in linhas if r["card_equipe"]),
@@ -137,7 +145,7 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
     }
 
 
-async def _calcular(pool: Any, dias: int, escritorio: str | None) -> dict[str, Any]:
+async def _calcular(pool: Any, dias: int, escritorio: str | None, produto: str | None = None) -> dict[str, Any]:
     dias = max(1, min(int(dias or 30), 180))
     desde = datetime.now(timezone.utc) - timedelta(days=dias)
     args: list[Any] = [desde]
@@ -146,7 +154,14 @@ async def _calcular(pool: Any, dias: int, escritorio: str | None) -> dict[str, A
         args.append(escritorio)
         onde += " and l.id_escritorio = $2::uuid"
     linhas = [dict(r) for r in await pool.fetch(_sql(onde), *args)]
+    opcoes_produtos = sorted({r.get("produto") for r in linhas if r.get("produto")})
+    opcoes_escritorios = sorted({(str(r["id_escritorio"]), r.get("escritorio_nome") or "") for r in linhas}, key=lambda x: x[1])
+    if produto:
+        linhas = [r for r in linhas if r.get("produto") == produto]
     resultado = montar(linhas, dias)
+    # As opções dos filtros vêm de todos os leads do período (não somem ao escolher um produto).
+    resultado["opcoes_produtos"] = opcoes_produtos
+    resultado["opcoes_escritorios"] = [{"id": i, "nome": nm} for i, nm in opcoes_escritorios]
     # Contratos assinados no período (pela data da assinatura) e quantos fora do horário comercial.
     quando = "coalesce(k.lead_assinou_em, k.assinado_em, k.concluido_em)"
     args_k: list[Any] = [desde]
@@ -184,12 +199,43 @@ async def _lead_do_contexto(pool: Any, ctx: Contexto, id_lead: str) -> dict[str,
 async def conversa(id_lead: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     """A conversa do lead (as 150 últimas mensagens), para conferir no Placar se o contrato da equipe foi assinado."""
     pool = _repo(pedido).pool
-    await _lead_do_contexto(pool, ctx, id_lead)
-    linhas = await pool.fetch(
-        """select autor, tipo, coalesce(nullif(texto_extraido, ''), texto) as texto, url_midia, enviada_em
+    lead = await _lead_do_contexto(pool, ctx, id_lead)
+    linhas = [dict(r) for r in await pool.fetch(
+        """select id, id_externo, autor, tipo, coalesce(nullif(texto_extraido, ''), texto) as texto, url_midia, enviada_em
              from (select * from agentesia_mensagens where id_lead = $1::uuid order by enviada_em desc limit 150) m
-            order by enviada_em""", id_lead)
-    return {"mensagens": [{**dict(r), "enviada_em": r["enviada_em"].isoformat() if r["enviada_em"] else None} for r in linhas]}
+            order by enviada_em""", id_lead)]
+    await _completar_midias(pedido, pool, str(lead["id_escritorio"]), linhas)
+    return {"mensagens": [{"autor": r["autor"], "tipo": r["tipo"], "texto": r["texto"], "url_midia": r["url_midia"],
+                           "enviada_em": r["enviada_em"].isoformat() if r["enviada_em"] else None} for r in linhas]}
+
+
+async def _completar_midias(pedido: Request, pool: Any, id_escritorio: str, linhas: list[dict[str, Any]]) -> None:
+    """Áudio, vídeo, imagem ou documento da equipe sem link (veio do celular, o webhook chega sem o arquivo): busca o
+    link na Helena e guarda na mensagem, para tocar na janela da conferência. No máximo 30 por abertura."""
+    import asyncio
+    faltam = [r for r in linhas if r["tipo"] in ("audio", "video", "imagem", "documento") and not r["url_midia"]
+              and r["id_externo"]][-30:]
+    if not faltam:
+        return
+    from app.banco.postgres import token_helena
+    from app.canal.helena_conta import HelenaConta
+    token = await token_helena(pool, id_escritorio)
+    if not token:
+        return
+    conta = HelenaConta(token, pedido.app.state.cfg.helena_url)
+    sem = asyncio.Semaphore(5)
+
+    async def um(r: dict[str, Any]) -> None:
+        async with sem:
+            try:
+                link = await conta.arquivo_da_mensagem(str(r["id_externo"]))
+            except Exception:                         # noqa: BLE001 - sem o link, a mensagem só não toca
+                return
+            if link:
+                r["url_midia"] = link
+                await pool.execute("update agentesia_mensagens set url_midia = $2 where id = $1 and url_midia is null",
+                                   r["id"], link)
+    await asyncio.gather(*(um(r) for r in faltam))
 
 
 class Conferencia(BaseModel):
@@ -214,9 +260,9 @@ async def conferir(dados: Conferencia, pedido: Request, ctx: Contexto = Depends(
 
 
 @api.get("/admin/equipe-ia")
-async def equipe_ia_admin(pedido: Request, dias: int = 30, escritorio: str | None = None,
+async def equipe_ia_admin(pedido: Request, dias: int = 30, escritorio: str | None = None, produto: str | None = None,
                           ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     import re
     if escritorio and not re.fullmatch(r"[0-9a-fA-F-]{36}", escritorio):
         raise HTTPException(400, "Escritório inválido.")
-    return await _calcular(_repo(pedido).pool, dias, escritorio or None)
+    return await _calcular(_repo(pedido).pool, dias, escritorio or None, (produto or "").strip()[:200] or None)
