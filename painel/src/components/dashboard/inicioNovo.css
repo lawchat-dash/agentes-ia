@@ -229,3 +229,27 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 .lc-ini-cartao { content-visibility: auto; contain-intrinsic-size: auto 300px; }
 .lc-ob-btn--zap { background: #25D366; border-color: #25D366; color: #fff; width: 100%; text-decoration: none; margin-bottom: 8px; }
 .lc-ob-btn--zap:hover { background: #1EBE5A; }
+
+/* ---------- interação dos leads com a IA (10/12) ---------- */
+.lc-interacao { margin-top: 12px; }
+.lc-interacao__dias { display: inline-flex; gap: 4px; }
+.lc-interacao__dias button { height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid rgb(0 0 0 / .1); background: transparent; font-size: 12px; cursor: pointer; color: inherit; }
+.lc-interacao__dias button.is-ativo { background: var(--brand, #00BC33); border-color: transparent; color: #fff; font-weight: 600; }
+.lc-interacao__lista { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.lc-interacao__lista li { display: grid; grid-template-columns: minmax(150px, 210px) 1fr 56px 40px 70px; align-items: center; gap: 10px; font-size: 13px; }
+.lc-interacao__barra { height: 10px; border-radius: 999px; background: rgb(0 0 0 / .06); overflow: hidden; }
+.lc-interacao__barra i { display: block; height: 100%; border-radius: inherit; background: var(--brand, #00BC33); transition: width .5s cubic-bezier(.22, 1, .36, 1); }
+.lc-interacao__valor { font-family: var(--mono, ui-monospace, monospace); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.lc-interacao__qtd { font-size: 12px; opacity: .6; text-align: right; font-variant-numeric: tabular-nums; }
+.lc-interacao__dif { font-size: 11.5px; font-weight: 600; }
+.lc-interacao__dif.is-sobe { color: #00852A; }
+.lc-interacao__dif.is-desce { color: #C0392B; }
+.lc-interacao__rodape { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 16px 0 0; padding-top: 12px; border-top: 1px solid rgb(0 0 0 / .06); }
+.lc-interacao__rodape > div { display: flex; flex-direction: column-reverse; }
+.lc-interacao__rodape dt { font-size: 12px; opacity: .65; }
+.lc-interacao__rodape dd { margin: 0; font-family: var(--mono, ui-monospace, monospace); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lc-interacao__rodape small { font-size: 12px; font-weight: 400; opacity: .6; }
+@media (max-width: 720px) {
+  .lc-interacao__lista li { grid-template-columns: 1fr 56px 40px; }
+  .lc-interacao__barra, .lc-interacao__dif { display: none; }
+}

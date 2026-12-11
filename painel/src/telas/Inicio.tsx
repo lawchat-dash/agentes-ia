@@ -31,6 +31,7 @@ import { ContaPronta } from "@/components/dashboard/ContaPronta";
 import { ContinuarAtivacao } from "@/components/dashboard/ContinuarAtivacao";
 import { guiaSessao, type SituacaoGuia } from "@/lib/guiaSessao";
 import { GraficosInicio, type DashboardResumo } from "@/components/dashboard/GraficosInicio";
+import { CartaoInteracao } from "@/components/dashboard/CartaoInteracao";
 import "../estilo-inicio.css";
 
 /* ---------- dados da API ---------- */
@@ -376,6 +377,9 @@ export function TelaInicio() {
 
       {/* Gráficos leves (SVG) dos últimos 30 dias: leads, contratos, custo, horários e conversão */}
       {dash30.dados && <GraficosInicio d={dash30.dados} mostrarCusto={podeGerir} />}
+
+      {/* Interação dos leads com a IA: 1ª a 4ª mensagem, parada na abertura e volta pelo follow-up (10/12) */}
+      {podeGerir && <CartaoInteracao escritorio={escritorio} />}
 
       {/* Bloco superior: charts (esq, 2 sub-colunas) + Atividades (coluna alta à direita) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 mt-3 items-stretch">
