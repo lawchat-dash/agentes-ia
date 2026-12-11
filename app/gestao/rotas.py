@@ -3027,7 +3027,8 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
             # integrado não foi configurado na conta. Não adianta tentar outro usuário.
             raise HTTPException(409, "O login integrado não está ligado nesta conta da LawChat, então o atendimento não "
                                      "abre aqui dentro. Ligue o login integrado nos ajustes da conta (ou peça ao suporte "
-                                     "da plataforma) e tente de novo. Enquanto isso, use “Abrir em janela separada”.") from erro
+                                     "da plataforma) e tente de novo. Enquanto isso, use “Abrir em janela separada”."
+                                     + (f" Resposta da plataforma: {_texto_da_helena(erro)}" if ctx.lawchat else "")) from erro
         if not _usuario_fora_da_conta(erro):
             raise _erro_helena(erro) from erro
         # Equipe LawChat (superadmin): o e-mail dela não pertence à conta e a Helena só faz o login integrado com
@@ -3089,6 +3090,12 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
                                           + (f" como {email}" if email != str(ctx.usuario.get("email") or "").lower() else ""),
                                    depois={"id_lead": dados.id_lead, "pagina": dados.pagina, "entrou_como": email})
     return {"url": url, "expira_em": resposta.get("expiresIn")}
+
+
+def _texto_da_helena(erro: ErroHelenaApi) -> str:
+    """O "text" da resposta de erro da Helena (sem token nem link), para a equipe LawChat ler a causa."""
+    achado = re.search(r'"text"\s*:\s*"([^"]{1,300})', str(erro.detalhe or ""))
+    return achado.group(1) if achado else str(erro.detalhe or "")[:200]
 
 
 def _login_integrado_desligado(erro: ErroHelenaApi) -> bool:

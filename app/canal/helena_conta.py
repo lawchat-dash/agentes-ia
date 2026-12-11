@@ -48,7 +48,7 @@ class HelenaConta:
         if resposta.status_code == 429:
             raise ErroHelenaApi("limite_de_uso", "muitas chamadas; tente em alguns minutos", 429)
         if resposta.status_code >= 400:
-            raise ErroHelenaApi("erro_helena", f"HTTP {resposta.status_code}: {resposta.text[:200]}", resposta.status_code)
+            raise ErroHelenaApi("erro_helena", f"HTTP {resposta.status_code}: {resposta.text[:500]}", resposta.status_code)
         if not resposta.content:
             return None
         try:
