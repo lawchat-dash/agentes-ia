@@ -255,6 +255,8 @@ from app.gestao.rotas_conta import api as api_conta  # noqa: E402
 app.include_router(api_conta)                         # onboarding e "Sincronizar conta" da Helena
 from app.cobranca.rotas import api as api_cobranca  # noqa: E402
 app.include_router(api_cobranca)                      # carteira, recargas, planos, cotação e markup (cobrança em R$)
+from app.cobranca.rotas_pagamento import api as api_pagamento  # noqa: E402
+app.include_router(api_pagamento)                     # pagamento online da recarga pelo Asaas (Pix, cartão, automática)
 from app.gestao.rotas_contrato import api as api_contrato  # noqa: E402
 app.include_router(api_contrato)                      # contratos do lead e prompt do resumo do contrato assinado
 from app.gestao.rotas_rascunho import api as api_rascunho; app.include_router(api_rascunho)  # noqa: E402,E702  testar o rascunho e versões

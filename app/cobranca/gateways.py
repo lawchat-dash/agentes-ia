@@ -71,13 +71,16 @@ EVENTOS_ASAAS = {
     "PAYMENT_RECEIVED": "paga", "PAYMENT_CONFIRMED": "paga",
     "PAYMENT_OVERDUE": "expirada", "PAYMENT_DELETED": "cancelada",
     "PAYMENT_REFUNDED": "estornada", "PAYMENT_CHARGEBACK_REQUESTED": "estornada",
+    "PAYMENT_PARTIALLY_REFUNDED": "estornada",
+    # cartão recusado depois (captura ou análise de risco): a recarga não foi paga
+    "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED": "cancelada", "PAYMENT_REPROVED_BY_RISK_ANALYSIS": "cancelada",
+    "PAYMENT_CREDIT_CARD_INVALID": "cartao_invalido",
 }
 
 
 class GatewayAsaas:
-    """DESENHADO, NÃO LIGADO. Falta (ver docs): criar o cliente e a cobrança pela API (POST /v3/customers,
-    POST /v3/payments com externalReference = id da recarga, GET /v3/payments/{id}/pixQrCode) e cadastrar o webhook no
-    Asaas apontando para /api/pagamentos/asaas/webhook com o token de autenticação.
+    """Asaas (11/12): a cobrança é criada em app/cobranca/asaas.py (Pix, cartão, link, recarga automática, Pix
+    Automático); aqui ficam a conferência e a leitura do webhook.
 
     O Asaas não assina o corpo com HMAC: ele manda o token configurado no webhook no cabeçalho `asaas-access-token`.
     A conferência é em tempo constante contra AGENTESIA_ASAAS_WEBHOOK_TOKEN (sem o token, todo webhook é recusado)."""
@@ -88,7 +91,8 @@ class GatewayAsaas:
         self._token = token_webhook if token_webhook is not None else os.environ.get("AGENTESIA_ASAAS_WEBHOOK_TOKEN", "")
 
     async def criar_cobranca(self, recarga: dict[str, Any], escritorio: dict[str, Any]) -> Cobranca:
-        raise NotImplementedError("integração com o Asaas ainda não ligada (só o desenho): use o gateway manual")
+        # a criação depende da forma de pagamento escolhida: app/cobranca/asaas.py (rota POST /carteira/pagar)
+        raise NotImplementedError("use app/cobranca/asaas.py")
 
     def webhook_autentico(self, cabecalhos: dict[str, str], corpo: bytes) -> bool:
         recebido = {k.lower(): v for k, v in cabecalhos.items()}.get("asaas-access-token", "")
@@ -97,10 +101,11 @@ class GatewayAsaas:
     def ler_webhook(self, corpo: dict[str, Any]) -> EventoPagamento:
         pagamento = corpo.get("payment") or {}
         bruto = str(corpo.get("event") or "")
+        from app.cobranca.asaas import id_da_referencia
         return EventoPagamento(
             id_evento=str(corpo.get("id") or f"{bruto}:{pagamento.get('id')}"),
             tipo=EVENTOS_ASAAS.get(bruto, "ignorado"), id_externo=pagamento.get("id"),
-            id_recarga=pagamento.get("externalReference"), bruto=bruto)
+            id_recarga=id_da_referencia(pagamento.get("externalReference")), bruto=bruto)
 
 
 def gateway(nome: str | None = None) -> Any:
@@ -128,8 +133,18 @@ async def _processar(conexao: Any, nome_gateway: str, evento: EventoPagamento, p
         nome_gateway, evento.id_evento, evento.bruto, evento.id_externo, json.dumps(payload, ensure_ascii=False, default=str))
     if not novo:
         return "repetido"
+    from app.cobranca import asaas as _asaas
+    if nome_gateway == "asaas" and evento.bruto.startswith("PIX_AUTOMATIC_"):
+        resultado = await _asaas.evento_pix_automatico(conexao, payload)
+        await conexao.execute("update agentesia_pagamento_eventos set resultado = $2 where id = $1", novo, resultado)
+        return resultado
+    pagamento = payload.get("payment") if isinstance(payload.get("payment"), dict) else {}
+    if (nome_gateway == "asaas" and evento.tipo == "paga" and not evento.id_recarga
+            and (pagamento.get("pixAutomaticAuthorizationId") or pagamento.get("subscription"))):
+        # cobrança do mês do Pix Automático: não leva a nossa referência; cria a recarga do escritório
+        evento.id_recarga = await _asaas.recarga_do_pix_automatico(conexao, pagamento)
     recarga = await conexao.fetchrow(
-        """select id, situacao from agentesia_recargas
+        """select id, situacao, id_escritorio, detalhe from agentesia_recargas
            where (gateway = $1 and id_externo = $2) or id::text = $3 order by (id_externo = $2) desc nulls last limit 1""",
         nome_gateway, evento.id_externo or "", evento.id_recarga or "")
     if not recarga:
@@ -142,6 +157,9 @@ async def _processar(conexao: Any, nome_gateway: str, evento: EventoPagamento, p
         await conexao.fetchval("select agentesia_estornar_recarga($1, null, $2)", recarga["id"], f"{nome_gateway}: {evento.bruto}")
         cobranca.esquecer()
         resultado = "estornada"
+    elif evento.tipo == "cartao_invalido":
+        await _asaas.cartao_invalido(conexao, str(recarga["id_escritorio"]))
+        resultado = "cartao_invalido"
     elif evento.tipo in ("cancelada", "expirada"):
         await conexao.execute(
             """update agentesia_recargas set situacao = $2, encerrada_em = now() where id = $1 and situacao = 'pendente'""",

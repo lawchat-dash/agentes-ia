@@ -102,7 +102,7 @@ export default function TopoCreditos({ p, recargas, erroRecargas, valor, setValo
               </div>
             </div>
             <div className="mt-auto flex flex-wrap gap-2 pt-2">
-              <button type="button" className="crt-btn crt-btn-pri crt-btn-lg" onClick={() => aoRecarregar(valor)}><IconePix />Recarregar com Pix</button>
+              <button type="button" className="crt-btn crt-btn-pri crt-btn-lg" onClick={() => aoRecarregar(valor)}><IconePix />Recarregar</button>
               <button type="button" className="crt-btn crt-btn-noite crt-btn-lg"
                 onClick={() => document.getElementById("crt-recargas")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Histórico</button>
             </div>

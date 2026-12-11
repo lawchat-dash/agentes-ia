@@ -10,7 +10,7 @@ export function AvisoSaldo({ escritorio, podeGerir }: { escritorio: string; pode
       display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", borderBottom: "1px solid var(--line, #f3c2bd)" }}>
       <b>A IA está pausada: o saldo acabou.</b>
       <span>As mensagens novas ficam com a equipe na LawChat. Ela volta sozinha quando entrar crédito.</span>
-      {podeGerir && dados.pode_pedir_recarga && <Link to="/consumo" className="btn pri" style={{ marginLeft: "auto" }}>Pedir recarga</Link>}
+      {podeGerir && dados.pode_pedir_recarga && <Link to="/consumo" className="btn pri" style={{ marginLeft: "auto" }}>Recarregar</Link>}
     </div>
   );
 }

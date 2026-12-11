@@ -407,6 +407,11 @@ class Cobrador:
                 await ciclo(self._pool)
             except Exception:
                 log.exception("falha no ciclo de cobrança")
+            try:                                   # recarga automática no cartão (Asaas), depois do débito
+                from app.cobranca.asaas import verificar_recargas_automaticas
+                await verificar_recargas_automaticas(self._pool)
+            except Exception:
+                log.exception("falha na recarga automática")
             try:
                 await asyncio.wait_for(self._parar.wait(), self._intervalo)
             except asyncio.TimeoutError:

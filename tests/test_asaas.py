@@ -1,0 +1,222 @@
+"""Recarga pelo Asaas (app/cobranca/asaas.py): referência filtrável, documento, cliente, Pix, cartão salvo, recarga
+automática (gatilho, uma por vez, teto, recusa desliga), Pix Automático e webhook. O Asaas é falso (httpx.MockTransport)."""
+
+import json
+import os
+import uuid
+
+import httpx
+import pytest
+
+from app.cobranca import asaas, gateways
+
+URL = os.environ.get("AGENTESIA_TESTE_PG_URL")
+com_banco = pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+
+
+# ============================================================================ sem banco
+def test_referencia_filtravel_e_documento():
+    rid = str(uuid.uuid4())
+    assert asaas.referencia(rid) == f"recarga_ia:{rid}" and asaas.id_da_referencia(asaas.referencia(rid)) == rid
+    assert asaas.id_da_referencia(rid) == rid and asaas.id_da_referencia("056984") is None and asaas.id_da_referencia(None) is None
+    assert asaas.documento_valido("11.222.333/0001-81") and asaas.documento_valido("529.982.247-25")
+    assert not asaas.documento_valido("11.222.333/0001-80") and not asaas.documento_valido("111.111.111-11")
+    assert asaas._descricao("Coelho", 150).startswith("Créditos de IA LawChat · Coelho")
+
+
+def test_validar_recarga_automatica():
+    assert asaas.validar_recarga_auto({"ligada": True, "gatilho_brl": 20, "valor_brl": 100})["valor_brl"] == 100
+    assert asaas.validar_recarga_auto({"ligada": False})["ligada"] is False
+    for ruim in ({"ligada": True, "gatilho_brl": 1, "valor_brl": 100}, {"ligada": True, "gatilho_brl": 20},
+                 {"ligada": True, "gatilho_brl": 20, "valor_brl": 100, "limite_mes_brl": 50}):
+        with pytest.raises(asaas.ErroAsaas):
+            asaas.validar_recarga_auto(ruim)
+
+
+def test_painel_nunca_ve_o_token_do_cartao():
+    cfg = {"cartao": {"token": "tok_secreto", "bandeira": "VISA", "final": "1234", "titular": "ANA"},
+           "recarga_auto": {"ligada": True, "gatilho_brl": 10, "valor_brl": 50}}
+    painel = asaas.para_painel(cfg)
+    assert "tok_secreto" not in json.dumps(painel) and painel["cartao"]["final"] == "1234"
+
+
+def test_webhook_le_a_referencia_com_prefixo():
+    rid = str(uuid.uuid4())
+    ev = gateways.GatewayAsaas("x").ler_webhook(
+        {"id": "evt_9", "event": "PAYMENT_CONFIRMED", "payment": {"id": "pay_9", "externalReference": f"recarga_ia:{rid}"}})
+    assert (ev.tipo, ev.id_recarga) == ("paga", rid)
+    assert gateways.GatewayAsaas("x").ler_webhook({"event": "PAYMENT_CREDIT_CARD_INVALID", "payment": {}}).tipo == "cartao_invalido"
+
+
+async def test_erro_do_asaas_vira_mensagem():
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        assert pedido.headers["access_token"] == "chave"
+        return httpx.Response(400, json={"errors": [{"code": "invalid_creditCard", "description": "Cartão recusado."}]})
+    api = asaas.ApiAsaas("chave", "https://falso", httpx.AsyncClient(transport=httpx.MockTransport(responder)))
+    with pytest.raises(asaas.ErroAsaas) as erro:
+        await api.pedir("POST", "payments", {})
+    assert erro.value.mensagem == "Cartão recusado." and erro.value.codigo == "invalid_creditCard"
+    with pytest.raises(asaas.ErroAsaas):
+        await asaas.ApiAsaas("", "https://falso").pedir("GET", "customers")
+
+
+# ============================================================================ Asaas falso
+class AsaasFalso:
+    def __init__(self) -> None:
+        self.pedidos: list[tuple[str, str, dict]] = []
+        self.recusar_cartao = False
+        self.n = 0
+        self.prefixo = uuid.uuid4().hex[:8]
+
+    def __call__(self, pedido: httpx.Request) -> httpx.Response:
+        corpo = json.loads(pedido.content) if pedido.content else {}
+        caminho = pedido.url.path
+        self.pedidos.append((pedido.method, caminho, corpo))
+        self.n += 1
+        if caminho.endswith("/customers") and pedido.method == "GET":
+            return httpx.Response(200, json={"object": "list", "data": []})
+        if caminho.endswith("/customers"):
+            return httpx.Response(200, json={"id": "cus_1", **corpo})
+        if caminho.endswith("/pixQrCode"):
+            return httpx.Response(200, json={"payload": "000201PIX", "encodedImage": "QUJD", "expirationDate": "2026-12-12 23:59:59"})
+        if caminho.endswith("/creditCard/tokenizeCreditCard"):
+            return httpx.Response(200, json={"creditCardToken": "tok_1", "creditCardBrand": "VISA", "creditCardNumber": "4444"})
+        if caminho.endswith("/payments") and pedido.method == "POST":
+            if corpo.get("billingType") == "CREDIT_CARD" and self.recusar_cartao:
+                return httpx.Response(400, json={"errors": [{"code": "invalid", "description": "Transação não autorizada."}]})
+            status = "CONFIRMED" if corpo.get("billingType") == "CREDIT_CARD" else "PENDING"
+            return httpx.Response(200, json={"id": f"pay_{self.prefixo}_{self.n}", "status": status, "invoiceUrl": "https://asaas/i/1",
+                                             "dueDate": corpo.get("dueDate")})
+        if "pix/automatic/authorizations" in caminho:
+            return httpx.Response(200, json={"id": f"aut_{self.prefixo}", "status": "CREATED", "payload": "PIXAUTO",
+                                             "encodedImage": "QR", "subscriptionId": f"sub_{self.prefixo}"})
+        return httpx.Response(404, json={})
+
+
+def _api(falso: AsaasFalso) -> asaas.ApiAsaas:
+    return asaas.ApiAsaas("chave", "https://falso", httpx.AsyncClient(transport=httpx.MockTransport(falso)))
+
+
+async def _repo():
+    from app.banco.postgres import RepositorioPostgres
+    return await RepositorioPostgres.conectar(URL, max_conexoes=1)
+
+
+async def _escritorio(pool) -> str:
+    esc = str(await pool.fetchval(
+        """insert into agentesia_escritorios (nome, dados_helena) values ('Asaas Adv',
+           '{"conta": {"razao_social": "Asaas Advocacia", "documento": "11222333000181", "email_contato": "a@b.com"}}'::jsonb)
+           returning id"""))
+    await pool.execute("insert into agentesia_carteiras (id_escritorio, modo) values ($1::uuid, 'pre_pago')", esc)
+    return esc
+
+
+async def _saldo(pool, esc) -> float:
+    return float(await pool.fetchval("select saldo_brl from agentesia_carteiras where id_escritorio = $1::uuid", esc))
+
+
+@com_banco
+async def test_pix_identificado_e_webhook_credita_uma_vez():
+    repo = await _repo()
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        falso = AsaasFalso()
+        rid = await pool.fetchval(
+            "insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo) values ($1::uuid, 150, 'asaas', 'pix') returning id", esc)
+        async with pool.acquire() as c:
+            cob = await asaas.cobrar_pix(c, _api(falso), {"id": rid, "id_escritorio": esc, "valor_brl": 150}, "Asaas Adv")
+        assert cob["pix_copia_cola"] == "000201PIX" and cob["pix_qr_base64"] == "QUJD"
+        cliente = next(c for m, p, c in falso.pedidos if p.endswith("/customers") and m == "POST")
+        assert cliente["groupName"] == "LawChat IA" and cliente["externalReference"] == f"lawchat_escritorio:{esc}"
+        pagamento = next(c for m, p, c in falso.pedidos if p.endswith("/payments"))
+        assert pagamento["description"].startswith("Créditos de IA LawChat") and pagamento["externalReference"] == f"recarga_ia:{rid}"
+        await pool.execute("update agentesia_recargas set id_externo = $2 where id = $1", rid, cob["id_externo"])
+        # o cliente fica guardado: a segunda cobrança não cria outro
+        async with pool.acquire() as c:
+            assert await asaas.garantir_cliente(c, _api(falso), esc) == "cus_1"
+        corpo = {"id": "evt_" + uuid.uuid4().hex[:6], "event": "PAYMENT_RECEIVED",
+                 "payment": {"id": cob["id_externo"], "externalReference": f"recarga_ia:{rid}"}}
+        ev = gateways.GatewayAsaas("x").ler_webhook(corpo)
+        assert await gateways.processar_evento(pool, "asaas", ev, corpo) == "creditada"
+        assert await gateways.processar_evento(pool, "asaas", ev, corpo) == "repetido"
+        assert await _saldo(pool, esc) == pytest.approx(150)
+    finally:
+        await repo.fechar()
+
+
+@com_banco
+async def test_recarga_automatica_no_cartao(monkeypatch):
+    monkeypatch.setenv("AGENTESIA_GATEWAY_RECARGA", "asaas")
+    monkeypatch.setenv("AGENTESIA_ASAAS_API_KEY", "chave")
+    repo = await _repo()
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        falso = AsaasFalso()
+        async with pool.acquire() as c:
+            await asaas.tokenizar_cartao(c, _api(falso), esc, {"numero": "4444 4444 4444 4444", "titular": "ANA", "mes": 1,
+                                                               "ano": 2030, "cvv": "123"}, {"name": "Ana"}, "1.2.3.4")
+            await asaas.gravar_config(c, esc, {"recarga_auto": {"ligada": True, "gatilho_brl": 20, "valor_brl": 100,
+                                                                "limite_mes_brl": 150}})
+        cfg = json.dumps(await asaas.config_asaas(pool, esc))
+        assert "4444 4444" not in cfg and "123" not in cfg.replace("1.2.3.4", "")
+        # saldo 0 < gatilho 20: cobra R$ 100 no cartão e credita na hora
+        async def pagas() -> int:
+            return await pool.fetchval("select count(*) from agentesia_recargas where id_escritorio = $1::uuid and situacao = 'paga'", esc)
+        await asaas.verificar_recargas_automaticas(pool, _api(falso))
+        assert await _saldo(pool, esc) == pytest.approx(100) and await pagas() == 1
+        # saldo 100 >= gatilho: nada
+        await asaas.verificar_recargas_automaticas(pool, _api(falso))
+        assert await pagas() == 1
+        # saldo volta a 0: dentro dos 20 min não cobra de novo
+        await pool.execute("select agentesia_carteira_lancar($1::uuid, 'ajuste', -100, null, 'teste')", esc)
+        await asaas.verificar_recargas_automaticas(pool, _api(falso))
+        assert await pagas() == 1
+        # depois do intervalo, o teto do mês (150) segura a segunda de 100
+        await pool.execute("update agentesia_recargas set criado_em = now() - interval '1 hour' where id_escritorio = $1::uuid", esc)
+        await asaas.verificar_recargas_automaticas(pool, _api(falso))
+        assert await pagas() == 1
+        # sem teto: cartão recusado 3 vezes desliga e avisa
+        auto = (await asaas.config_asaas(pool, esc))["recarga_auto"]
+        await asaas.gravar_config(pool, esc, {"recarga_auto": {**auto, "limite_mes_brl": None}})
+        falso.recusar_cartao = True
+        for _ in range(3):
+            await pool.execute("update agentesia_recargas set criado_em = now() - interval '1 hour' where id_escritorio = $1::uuid", esc)
+            await asaas.verificar_recargas_automaticas(pool, _api(falso))
+        assert await pagas() == 1
+        auto = (await asaas.config_asaas(pool, esc))["recarga_auto"]
+        assert auto["ligada"] is False and auto["falhas"] == 3
+        assert await pool.fetchval("select count(*) from agentesia_eventos where id_escritorio = $1::uuid and tipo = 'recarga_automatica_recusada'", esc) == 3
+    finally:
+        await repo.fechar()
+
+
+@com_banco
+async def test_pix_automatico_credita_a_cobranca_do_mes():
+    repo = await _repo()
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        falso = AsaasFalso()
+        async with pool.acquire() as c:
+            pix = await asaas.criar_pix_automatico(c, _api(falso), esc, 300, "Asaas Adv")
+        assert pix["payload"] == "PIXAUTO" and pix["status"] == "CREATED"
+        corpo = {"id": f"evt_a1{falso.prefixo}", "event": "PIX_AUTOMATIC_RECURRING_AUTHORIZATION_ACTIVATED",
+                 "authorization": {"id": f"aut_{falso.prefixo}", "status": "ACTIVE"}}
+        ev = gateways.GatewayAsaas("x").ler_webhook(corpo)
+        assert await gateways.processar_evento(pool, "asaas", ev, corpo) == "pix_automatico_active"
+        assert (await asaas.config_asaas(pool, esc))["pix_automatico"]["status"] == "ACTIVE"
+        corpo = {"id": f"evt_a2{falso.prefixo}", "event": "PAYMENT_RECEIVED",
+                 "payment": {"id": f"pay_mes{falso.prefixo}", "value": 300, "subscription": f"sub_{falso.prefixo}",
+                             "externalReference": None}}
+        ev = gateways.GatewayAsaas("x").ler_webhook(corpo)
+        assert await gateways.processar_evento(pool, "asaas", ev, corpo) == "creditada"
+        assert await _saldo(pool, esc) == pytest.approx(300)
+        # pagamento de outra coisa da conta Asaas (sem referência e sem assinatura nossa): ignorado
+        corpo = {"id": f"evt_a3{falso.prefixo}", "event": "PAYMENT_RECEIVED",
+                 "payment": {"id": f"pay_outro{falso.prefixo}", "value": 99, "subscription": "sub_x"}}
+        ev = gateways.GatewayAsaas("x").ler_webhook(corpo)
+        assert await gateways.processar_evento(pool, "asaas", ev, corpo) == "recarga_nao_encontrada"
+    finally:
+        await repo.fechar()

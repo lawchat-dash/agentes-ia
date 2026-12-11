@@ -11,7 +11,8 @@ import {
 import { quando } from "../api";
 import { useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
-import { ListaRecargas, PedirRecarga, reais, type Movimento, type Recarga } from "./Carteira";
+import { ListaRecargas, reais, type Movimento, type Recarga } from "./Carteira";
+import { PagamentoAutomatico, RecargaOnline } from "@/components/creditos/RecargaOnline";
 import TopoCreditos from "@/components/creditos/TopoCreditos";
 import type { Agente, PainelConsumo } from "@/components/creditos/tipos";
 
@@ -125,7 +126,7 @@ export function TelaCreditos() {
           {aba === "avancado" && <Avancado p={p} />}
         </div>
       )}
-      {pedir != null && <PedirRecarga valorInicial={pedir} aoFechar={() => setPedir(null)} aoPedir={aposPedir} />}
+      {pedir != null && <RecargaOnline valorInicial={pedir} aoFechar={() => setPedir(null)} aoPagar={aposPedir} />}
     </div>
   );
 }
@@ -473,6 +474,7 @@ function Recargas({ p, dias, recargas, erro, aoMudar }: { p: PainelConsumo; dias
   const pendentes = (recargas ?? []).filter((r) => r.situacao === "pendente");
   return (
     <div className="flex flex-col gap-5">
+      <PagamentoAutomatico aoMudar={aoMudar} />
       <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 lg:grid-cols-4">
         <Kpi icone={<ArrowDownLeft />} cor="verde" rotulo="Total recarregado" valor={reais(cr.recargas_brl)} nota={nomePeriodo(dias)} />
         <Kpi icone={<Sparkles />} cor="roxo" rotulo="Bônus recebido" valor={reais(cr.bonus_brl)} nota={cr.bonus ? `${cr.bonus} bônus no período` : "sem bônus no período"} />

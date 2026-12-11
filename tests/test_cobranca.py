@@ -58,8 +58,8 @@ def test_gateway_asaas_so_aceita_o_token_e_traduz_os_eventos():
     assert not gw.webhook_autentico({"asaas-access-token": "outro"}, b"{}")
     assert not gw.webhook_autentico({}, b"{}")
     assert not gateways.GatewayAsaas(token_webhook="").webhook_autentico({"asaas-access-token": ""}, b"{}")
-    ev = gw.ler_webhook({"id": "evt_1", "event": "PAYMENT_RECEIVED", "payment": {"id": "pay_1", "externalReference": "r-1"}})
-    assert (ev.id_evento, ev.tipo, ev.id_externo, ev.id_recarga) == ("evt_1", "paga", "pay_1", "r-1")
+    ev = gw.ler_webhook({"id": "evt_1", "event": "PAYMENT_RECEIVED", "payment": {"id": "pay_1", "externalReference": "recarga_ia:00000000-0000-0000-0000-000000000001"}})
+    assert (ev.id_evento, ev.tipo, ev.id_externo, ev.id_recarga) == ("evt_1", "paga", "pay_1", "00000000-0000-0000-0000-000000000001")
     assert gw.ler_webhook({"event": "PAYMENT_OVERDUE", "payment": {"id": "p"}}).tipo == "expirada"
     assert gw.ler_webhook({"event": "PAYMENT_CREATED", "payment": {"id": "p"}}).tipo == "ignorado"
     assert gateways.gateway("manual").nome == "manual" and gateways.gateway("asaas").nome == "asaas"
