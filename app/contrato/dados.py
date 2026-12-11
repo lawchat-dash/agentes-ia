@@ -501,8 +501,10 @@ def montar_variaveis(dados: dict[str, str], mapeamento: list[dict[str, str]], ag
             and not any(str(i.get("variavel") or "").strip() == "Qual o CPF do(a) menor" for i in lista):
         lista.append({"variavel": "Qual o CPF do(a) menor", "campo": "cpfdomenor"})
     for item in lista:
-        variavel = str(item.get("variavel") or "").strip()
-        if not variavel:
+        # O nome vai como está no modelo: "{{ Estado}}" (modelo do Gasparotto, migração do n8n, 10/12) só casa com
+        # " Estado"; sem o espaço o campo saía em branco no contrato.
+        variavel = str(item.get("variavel") or "").strip("\r\n\t")
+        if not variavel.strip():
             continue
         campo = item.get("campo") or ""
         if campo == "@data_geracao":

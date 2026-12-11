@@ -235,15 +235,31 @@ def produto_sql(l: str = "l") -> str:
 
 
 # Origem do lead (10/12, pedido do dono): "anuncio" = veio de anúncio com campanha/UTM gravada (agentesia_leads.origem,
-# lida da sessão da Helena); "sem_anuncio" = sem origem gravada.
-ORIGENS = {"anuncio": "coalesce({a}.origem, '{{}}'::jsonb) <> '{{}}'::jsonb",
-           "sem_anuncio": "coalesce({a}.origem, '{{}}'::jsonb) = '{{}}'::jsonb"}
+# lida da sessão da Helena); "sem_anuncio" = sem origem gravada. A marca da migração dos fluxos antigos (chaves
+# importado_de e importacao, ver SISTEMAS) não conta como anúncio.
+_SEM_IMPORTACAO = "(coalesce({a}.origem, '{{}}'::jsonb) - 'importado_de' - 'importacao')"
+ORIGENS = {"anuncio": _SEM_IMPORTACAO + " <> '{{}}'::jsonb",
+           "sem_anuncio": _SEM_IMPORTACAO + " = '{{}}'::jsonb"}
+
+# Sistema de onde o lead veio (filtro do placar, pedido do dono 10/12): os leads trazidos dos fluxos antigos levam
+# origem.importado_de ('n8n' = fluxo por escritório, como o Gasparotto; 'weaver' = fluxos 99); "nativo" = chegou direto
+# na IA nova. Ver docs/MIGRACAO_CLIENTES_ANTIGOS_OURO.md (6d) e scripts/migrar_n8n.py.
+SISTEMAS = ("todos", "nativo", "n8n", "weaver")
 
 
-def _filtro_produto(produto: str | None, origem: str | None = None):
-    """Devolve fp(alias) -> condição SQL extra (" and ...") que prende ao produto (e à origem) escolhidos; vazio sem
-    filtro."""
-    if not produto and origem not in ORIGENS:
+def sistema_sql(alias: str, sistema: str | None) -> str:
+    """Condição extra (" and ...") que prende ao sistema de onde o lead veio; vazio em "todos"."""
+    if not sistema or sistema == "todos" or sistema not in SISTEMAS:
+        return ""
+    if sistema == "nativo":
+        return f" and coalesce({alias}.origem->>'importado_de', '') = ''"
+    return f" and {alias}.origem->>'importado_de' = '{sistema}'"
+
+
+def _filtro_produto(produto: str | None, origem: str | None = None, sistema: str | None = None):
+    """Devolve fp(alias) -> condição SQL extra (" and ...") que prende ao produto, à origem (anúncio) e ao sistema
+    escolhidos; vazio sem filtro."""
+    if not produto and origem not in ORIGENS and not sistema_sql("l", sistema):
         return lambda _alias: ""
     literal = "'" + (produto or "").replace("'", "''") + "'"
 
@@ -251,7 +267,7 @@ def _filtro_produto(produto: str | None, origem: str | None = None):
         sql = f" and {produto_sql(alias)} = {literal}" if produto else ""
         if origem in ORIGENS:
             sql += " and " + ORIGENS[origem].format(a=alias)
-        return sql
+        return sql + sistema_sql(alias, sistema)
     return fp
 
 
@@ -264,23 +280,26 @@ def _chamada_do_produto(fp) -> str:
 # ------------------------------------------------------------------ rota
 @api.get("")
 async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = None, produto: str | None = None,
-                 origem: str | None = None, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+                 origem: str | None = None, sistema: str = "todos", ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     if periodo not in PERIODOS:
         raise HTTPException(400, "Período inválido.")
+    if sistema not in SISTEMAS:
+        raise HTTPException(400, "Sistema inválido.")
     if escritorio and not UUID.fullmatch(escritorio):
         raise HTTPException(400, "Escritório inválido.")
     produto = (produto or "").strip()[:200] or None
     origem = origem if origem in ORIGENS else None
     pool = _repo(pedido).pool
-    return await _CACHE.obter((id(pedido.app), periodo, escritorio, produto, origem),
-                              lambda: calcular_placar(pool, periodo, escritorio, produto=produto, origem=origem))
+    return await _CACHE.obter((id(pedido.app), periodo, escritorio, produto, origem, sistema),
+                              lambda: calcular_placar(pool, periodo, escritorio, produto=produto, origem=origem,
+                                                      sistema=sistema))
 
 
 async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                           agora: datetime | None = None, produto: str | None = None,
-                          origem: str | None = None) -> dict[str, Any]:
+                          origem: str | None = None, sistema: str | None = None) -> dict[str, Any]:
     agora = agora or datetime.now(_BRASILIA)
-    fp = _filtro_produto(produto, origem)
+    fp = _filtro_produto(produto, origem, sistema)
     inicio, fim = _limites(periodo, agora)
     dur = fim - inicio
     ant_inicio, ant_fim = (inicio - dur, inicio) if periodo != "total" else (inicio, inicio)
@@ -355,10 +374,10 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                                     -- 09:03-09:57): não é erro da IA; os leads são retomados quando o provedor volta
                                     and coalesce(t.motivo, '') !~ '(limite_de_uso|sem_credito|chave_recusada|provedor_fora_do_ar|sem_conexao)'
                                   {filtro.replace('m.', 't.')}
-                                  {"and exists (select 1 from agentesia_leads l_e where l_e.id = t.id_lead" + fp('l_e') + ")" if produto else ""}""", *args)
+                                  {"and exists (select 1 from agentesia_leads l_e where l_e.id = t.id_lead" + fp('l_e') + ")" if fp('l_e') else ""}""", *args)
     q_travas = pool.fetch(f"""select e.tipo, e.id_escritorio::text as esc, e.criado_em as em from agentesia_eventos e
                                    where e.criado_em >= $1 and e.tipo = any($%d::text[]){filtro.replace('m.', 'e.')}
-                                   {"and exists (select 1 from agentesia_leads l_e where l_e.id = e.id_lead" + fp('l_e') + ")" if produto else ""}"""
+                                   {"and exists (select 1 from agentesia_leads l_e where l_e.id = e.id_lead" + fp('l_e') + ")" if fp('l_e') else ""}"""
                               % (len(args) + 1), *args, sorted(TRAVAS))
 
     async def nada(valor: Any = None) -> Any:
@@ -523,6 +542,7 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
     return {
         "opcoes_escritorios": [{"id": r["id"], "nome": r["nome"], "tem_agente": r["tem_agente"]} for r in todos_esc],
         "produtos": produtos, "opcoes_produtos": opcoes_produtos, "produto": produto,
+        "sistema": sistema or "todos", "opcoes_sistema": list(SISTEMAS),
         "periodo": {"codigo": periodo, "rotulo": PERIODOS[periodo], "de": inicio.isoformat(), "ate": fim.isoformat()},
         "cotacao": cotacao,
         "kpis": k_atual, "anterior": k_antes, "variacoes": variacoes,

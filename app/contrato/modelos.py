@@ -30,7 +30,8 @@ def normalizar(m: dict[str, Any]) -> dict[str, Any] | None:
     id_modelo = str(m.get("id_modelo") or "").strip()
     if not id_modelo:
         return None
-    mapeamento = [{"variavel": str(x.get("variavel") or "").strip(), "campo": str(x.get("campo") or ""),
+    # O nome da variável fica como está no modelo (pode ter espaço: "{{ Estado}}"); só a linha vazia sai.
+    mapeamento = [{"variavel": str(x.get("variavel") or "").strip("\r\n\t"), "campo": str(x.get("campo") or ""),
                    **({"valor": str(x.get("valor") or "")} if x.get("campo") == "@fixo" else {})}
                   for x in m.get("mapeamento") or cdados.MAPEAMENTO_PADRAO if str(x.get("variavel") or "").strip()]
     if any(x["campo"] not in CAMPOS_VALIDOS for x in mapeamento):

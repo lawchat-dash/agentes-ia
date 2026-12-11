@@ -178,8 +178,10 @@ class ZapSign:
     async def variaveis_do_modelo(self, id_modelo: str) -> list[str]:
         dados = await self._pedir("GET", f"api/v1/templates/{id_modelo}/", tentativas=2) or {}
         campos = dados.get("inputs") or dados.get("variables") or []
-        nomes = [str(c.get("variable") or c.get("label") or "").strip("{} ") for c in campos if isinstance(c, dict)]
-        return [n for n in nomes if n]
+        # Tira só as chaves: o espaço dentro de "{{ Estado}}" faz parte do nome que a ZapSign casa na geração.
+        nomes = [str(c.get("variable") or c.get("label") or "").strip().removeprefix("{{").removesuffix("}}")
+                 for c in campos if isinstance(c, dict)]
+        return [n for n in nomes if n.strip()]
 
     async def cancelar(self, token_documento: str, motivo: str) -> None:
         """POST /api/v1/refuse/: o documento vira recusado (marca d'água) e não pode mais ser assinado.

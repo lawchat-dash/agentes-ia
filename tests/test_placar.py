@@ -143,8 +143,27 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
     outro = await pl.calcular_placar(pool, "hoje", a["escritorio"], produto="BPC O'Teste")
     assert outro["kpis"]["leads"] == 0 and outro["kpis"]["conversas"] == 0 and outro["kpis"]["custo_usd"] == 0
 
+    # por sistema de onde o lead veio (10/12): lead nativo some no filtro "n8n" e volta quando vira importado do n8n
+    assert (await pl.calcular_placar(pool, "hoje", a["escritorio"], sistema="nativo"))["kpis"]["leads"] == 1
+    assert (await pl.calcular_placar(pool, "hoje", a["escritorio"], sistema="n8n"))["kpis"]["leads"] == 0
+    await pool.execute("""update agentesia_leads set origem = origem || '{"importado_de": "n8n"}'::jsonb where id = $1::uuid""", a["lead"])
+    so_n8n = await pl.calcular_placar(pool, "hoje", a["escritorio"], sistema="n8n")
+    assert so_n8n["kpis"]["leads"] == 1 and so_n8n["sistema"] == "n8n" and "weaver" in so_n8n["opcoes_sistema"]
+    assert (await pl.calcular_placar(pool, "hoje", a["escritorio"], sistema="nativo"))["kpis"]["leads"] == 0
+    assert (await pl.calcular_placar(pool, "hoje", a["escritorio"], sistema="todos"))["kpis"]["leads"] == 1
+    # a marca da migração (importado_de e importacao) não faz o lead virar "de anúncio"
+    await pool.execute("""update agentesia_leads set origem = origem || '{"importacao": {"cliente_n8n": 17}}'::jsonb
+                          where id = $1::uuid""", a["lead"])
+    if hasattr(pl, "ORIGENS") and "sem_anuncio" in pl.ORIGENS:
+        assert (await pl.calcular_placar(pool, "hoje", a["escritorio"], origem="anuncio", sistema="n8n"))["kpis"]["leads"] == 0
+        assert (await pl.calcular_placar(pool, "hoje", a["escritorio"], origem="sem_anuncio", sistema="n8n"))["kpis"]["leads"] == 1
+    await pool.execute("update agentesia_leads set origem = origem - 'importacao' where id = $1::uuid", a["lead"])
+    await pool.execute("update agentesia_leads set origem = origem - 'importado_de' where id = $1::uuid", a["lead"])
+
     assert (await cliente.get("/api/admin/placar?periodo=30d")).status_code == 200
     assert (await cliente.get("/api/admin/placar?periodo=xx")).status_code == 400
+    assert (await cliente.get("/api/admin/placar?periodo=7d&sistema=n8n")).status_code == 200
+    assert (await cliente.get("/api/admin/placar?periodo=7d&sistema=xx")).status_code == 400
     await cliente.post("/api/sair")
     assert (await cliente.get("/api/admin/placar")).status_code in (401, 403)
 

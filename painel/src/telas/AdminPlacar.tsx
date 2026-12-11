@@ -55,6 +55,7 @@ interface Placar {
   semanas: Semana[]; escritorios: Escritorio[]; antes_depois: AntesDepois[]; vitorias: { tipo: string; texto: string }[];
   aviso_defeitos: string | null; opcoes_escritorios?: OpcaoEscritorio[];
   produtos?: ProdutoLinha[]; opcoes_produtos?: string[]; produto?: string | null;
+  sistema?: string; opcoes_sistema?: string[];
 }
 interface OpcaoEscritorio { id: string; nome: string; tem_agente: boolean }
 interface ProdutoLinha {
@@ -357,6 +358,8 @@ function TopEscritorios({ escritorios, periodo }: { escritorios: Escritorio[]; p
 }
 
 
+const SISTEMAS: [string, string][] = [["todos", "Todos os sistemas"], ["nativo", "IA nova"], ["n8n", "IA N8N"], ["weaver", "IA Weaver"]];
+
 const ICONE_VITORIA: Record<string, string> = { contrato: "🏆", qualidade: "✨", conversao: "📈", custo: "💰", defeito: "🧹", recorde: "🥇" };
 
 export function TelaAdminPlacar() {
@@ -364,10 +367,12 @@ export function TelaAdminPlacar() {
   const [escritorio, setEscritorio] = useState("");
   const [produto, setProduto] = useState("");
   const [origem, setOrigem] = useState("");
+  // sistema de onde o lead veio (10/12): direto na IA nova ou trazido dos fluxos antigos (n8n por escritório, Weaver)
+  const [sistema, setSistema] = useState("todos");
   const [aberto, setAberto] = useState<string | null>(null);
   const [verTodos, setVerTodos] = useState(false);
   const [abaDir, setAbaDir] = useState<"defeitos" | "antes">("defeitos");
-  const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}${origem ? `&origem=${origem}` : ""}`;
+  const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}${origem ? `&origem=${origem}` : ""}${sistema !== "todos" ? `&sistema=${sistema}` : ""}`;
   const { dados, erro, carregando, recarregar } = useCarregar<Placar>(caminho, [], { guardar: true });
   // a lista de escritórios do filtro: todos (o servidor manda), guardada para não sumir ao filtrar
   const [opcoes, setOpcoes] = useState<OpcaoEscritorio[]>([]);
@@ -408,6 +413,9 @@ export function TelaAdminPlacar() {
           <option value="">Todas as origens</option>
           <option value="anuncio">Leads de anúncio (UTM)</option>
           <option value="sem_anuncio">Leads sem anúncio</option>
+        </select>
+        <select className={`pl-prod-sel${sistema !== "todos" ? " on" : ""}`} value={sistema} onChange={(e) => setSistema(e.target.value)} aria-label="Filtrar pelo sistema de onde o lead veio">
+          {SISTEMAS.map(([v, r]) => <option key={v} value={v}>{r}</option>)}
         </select>
         <div className="pl-seg" role="tablist">
           {PERIODOS.map(([v, r]) => <button key={v} role="tab" aria-selected={periodo === v} className={periodo === v ? "on" : ""} onClick={() => setPeriodo(v)}>{r}</button>)}

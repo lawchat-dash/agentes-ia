@@ -203,3 +203,13 @@ def test_assinatura_aceita_correcao_e_fatos_do_sistema_vao_no_prompt():
                                       historico=[], novas=["oi"], produto=produto,
                                       fatos_sistema={"contrato": "gerado, aguardando assinatura (versão 1)", "vazio": ""})
     assert "FATOS DO SISTEMA" in conteudo and "versão 1" in conteudo and "vazio" not in conteudo
+
+
+def test_variavel_com_espaco_no_nome_vai_como_no_modelo():
+    """Modelo do Gasparotto (migração do n8n, 10/12): "{{ Estado}}" só casa com " Estado"."""
+    from app.contrato import modelos as cmodelos
+    item = cmodelos.normalizar({"id_modelo": "m1", "mapeamento": [{"variavel": " Estado", "campo": "estado"},
+                                                                  {"variavel": "NOME", "campo": "nome"}]})
+    assert [x["variavel"] for x in item["mapeamento"]] == [" Estado", "NOME"]
+    variaveis = dict(cdados.montar_variaveis({"estado": "SP", "nome": "Maria"}, item["mapeamento"], datetime.now()))
+    assert variaveis[" Estado"] == "SP" and variaveis["NOME"] == "Maria"

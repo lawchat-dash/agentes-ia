@@ -275,10 +275,12 @@ export function useProdutoContrato(produtoId?: string) {
       const mapeamento: Ligacao[] = Object.entries(patch.mapeamento ?? {})
         .filter(([, v]) => v?.origem === "sistema")
         .map(([variavel]) => {
-          const nome = variavel.replace(/[{}]/g, "").trim();
-          return { variavel: nome, campo: campoDoServidor(nome, PADRAO_CACHE) ?? "" };
+          // O nome vai como está no modelo ("{{ Estado}}" -> " Estado"): a ZapSign só preenche se casar exato. O campo
+          // é achado pelo nome sem espaços (modelo do Gasparotto, migração do n8n, 10/12).
+          const nome = variavel.replace(/[{}]/g, "");
+          return { variavel: nome, campo: campoDoServidor(nome.trim(), PADRAO_CACHE) ?? "" };
         })
-        .filter((l) => l.variavel && l.campo);
+        .filter((l) => l.variavel.trim() && l.campo);
       // Só o item deste produto (o servidor não mexe no dos outros nem tira o padrão de ninguém).
       const r = await enviar<LeituraContratoProduto>(`/integracoes/zapsign/produtos/${encodeURIComponent(produtoId)}`, {
         id_modelo: patch.modelo_token, nome: patch.modelo_nome ?? patch.modelo_token, mapeamento,
