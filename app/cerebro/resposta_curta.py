@@ -42,6 +42,10 @@ _COMECA_SIM = re.compile(r"^\s*(?:sim+|isso|claro|com certeza|exato)\s*(?:[,.!;:
                          r"(?:te\s+)?(?:falei|disse|respondi|informei|expliquei|acabei|como)\b))", re.I)
 # "Sim falei acima", "sim acabei de falar", "sim já disse": o sim reclamando da repetição, mesmo sem pontuação.
 _COMECA_NAO = re.compile(r"^\s*(?:n[aã]o+|nunca)\s*[,.!;:\-–—]", re.I)
+# 11/12 (lead real da Coelho, "Não não eu nunca interessei mexer com isso" / "Não eu nunca tive advogado"): o "não"
+# reforçado, sem pontuação, é resposta. A IA perguntou o advogado quatro vezes porque o "não" ficava sem leitura.
+_COMECA_NAO_REFORCADO = re.compile(r"^\s*n[aã]o+\s+(?:n[aã]o+|nunca|jamais|eu\s+(?:nunca|n[aã]o)|nenhum|nenhuma)\b"
+                                   r"(?!\s+(?:sei|entendi|lembro|compreendi|me lembro)\b)", re.I)
 
 
 def sim_nao(normal: str, bruto: str = "") -> tuple[str, bool] | None:
@@ -55,7 +59,7 @@ def sim_nao(normal: str, bruto: str = "") -> tuple[str, bool] | None:
         return "sim", True
     if _SO_NAO.match(normal):
         return "nao", True
-    if _COMECA_NAO.match(bruto):
+    if _COMECA_NAO.match(bruto) or _COMECA_NAO_REFORCADO.match(bruto or normal):
         return "nao", False
     if _COMECA_SIM.match(bruto):
         return "sim", False

@@ -8740,7 +8740,7 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
         if pedidos:
             return f"Agora me passa {pedidos[0]}, por favor?"
         return "Posso te mostrar o resumo dos dados para você conferir?"
-    if proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois):
+    if proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico):
         return proxima
     return TEXTO_SEM_O_BARRADO.split("! ", 1)[-1] if com_texto else TEXTO_SEM_O_BARRADO
 
@@ -8766,13 +8766,40 @@ _PROXIMAS_DO_SDR: dict[str, tuple[tuple[tuple[str, ...], str], ...]] = {
 }
 
 
-def _proxima_pergunta_do_sdr(produto: Any, etapa: str, fatos: dict[str, Any]) -> str | None:
+# 11/12 (leads reais da Coelho): a reserva mandou "Você já tem advogado cuidando desse pedido?" depois de o lead dizer
+# "não" (a leitura do "não" falhou) e "Em que mês e ano aconteceu o acidente?" logo depois de a IA perguntar o mesmo.
+# Assunto que a IA já perguntou na conversa não volta pela reserva: a ficha pode estar vazia, mas o lead já ouviu.
+_ASSUNTO_DA_RESERVA: dict[str, re.Pattern[str]] = {
+    "acidente_ano": re.compile(r"\b(?:mes|ano|quando)\b.{0,40}\bacidente|\bacidente\b.{0,40}\b(?:mes|ano|quando)\b"),
+    "auxilio_doenca": re.compile(r"auxilio.?doenca|\bafastad"),
+    "sequela": re.compile(r"\bsequela|\blimitac"),
+    "vinculo_na_data": re.compile(r"\bcarteira\b|\bclt\b|\bregistrad"),
+    "tem_advogado_no_caso": re.compile(r"\badvogad|\bpor conta propria\b"),
+    "recebe_beneficio": re.compile(r"\brecebe\b.{0,40}\bbeneficio"),
+    "pessoas_na_casa": re.compile(r"\bquantas pessoas\b|\bmoram\b"),
+    "renda_total_reais": re.compile(r"\brenda\b|\bquanto\b.{0,30}\b(?:ganha|recebe)|\btrabalha\b"),
+}
+
+
+def _ia_ja_perguntou(chave: str, historico: list[dict[str, Any]] | None) -> bool:
+    padrao = _ASSUNTO_DA_RESERVA.get(chave)
+    if padrao is None:
+        return False
+    for m in historico or ():
+        texto = str(m.get("texto") or "")
+        if m.get("autor") in ("ia", "você", "atendente") and "?" in texto and padrao.search(normalizar_texto(texto)):
+            return True
+    return False
+
+
+def _proxima_pergunta_do_sdr(produto: Any, etapa: str, fatos: dict[str, Any],
+                             historico: list[dict[str, Any]] | None = None) -> str | None:
     if etapa != "sdr" or produto is None:
         return None
     familia = _familia(produto)
     lista = _PROXIMAS_DO_SDR.get("bpc" if _e_bpc(familia) and familia != "reativacao_bpc" else familia)
     for chaves, pergunta in lista or ():
-        if all(fatos.get(c) in (None, "") for c in chaves):
+        if all(fatos.get(c) in (None, "") for c in chaves) and not _ia_ja_perguntou(chaves[0], historico):
             return pergunta
     return None
 
