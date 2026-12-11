@@ -452,11 +452,21 @@ _PAUSA_FEED = {
 }
 
 
+_SEM_RESPOSTA = """(i.tipo = any($6::text[]) or i.tipo like 'sinal\\_%')
+       and not exists (select 1 from agentesia_mensagens m where m.id_lead = i.id_lead and m.id_escritorio = $1::uuid
+                         and m.autor = 'humano' and m.enviada_em >= i.momento)"""
+
+
 @api.get("/feed")
 async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None, antes: datetime | None = None,
-               limite: int = Query(50, ge=1, le=200), ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
-    """Lista (mais novas primeiro) + quantas de cada grupo no período. `grupos` = lista separada por vírgula
-    (vazio = todos); `antes` = para "carregar mais" (momento do último item já mostrado)."""
+               esperando: bool = False, limite: int = Query(50, ge=1, le=200),
+               ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    """Lista (mais novas primeiro) + quantas de cada grupo no período, quantas por hora do dia e quem está esperando a
+    equipe. `grupos` = lista separada por vírgula (vazio = todos); `antes` = para "carregar mais" (momento do último
+    item já mostrado); `esperando` = só o que pede ação e ninguém da equipe respondeu (últimos 7 dias, qualquer período).
+
+    "Esperando" (o círculo grande da tela): leads com aviso que pede ação (IA pausada, pediu atendente, sinais) nos
+    últimos JANELA_DIAS dias sem mensagem da equipe depois do aviso; conta leads, não avisos."""
     pool = _repo(pedido).pool
     id_escritorio = ctx.escritorio()
     agora = datetime.now(timezone.utc)
@@ -467,10 +477,14 @@ async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None
     if antes is not None:
         antes = antes if antes.tzinfo else antes.replace(tzinfo=timezone.utc)
         teto = min(fim, antes)
+    pedem = sorted(PEDEM_ACAO)
     params = (id_escritorio, inicio, fim, list(PAUSAS), ctx.id_usuario)
-    linhas, contagem = await asyncio.gather(
+    params_espera = (id_escritorio, agora - timedelta(days=JANELA_DIAS), fim, list(PAUSAS), ctx.id_usuario)
+    filtro_lista = f"i.grupo = any($7::text[]) and i.momento < $8" + (f" and {_SEM_RESPOSTA}" if esperando else "")
+    lista_params = (params_espera if esperando else params) + (pedem, filtro, teto, limite + 1)
+    linhas, contagem, horas, espera = await asyncio.gather(
         pool.fetch(
-            _SQL_FEED + """
+            _SQL_FEED + f"""
             select i.chave, i.tipo, i.grupo, i.momento, i.id_lead, c.nome, c.telefone_normalizado as telefone,
                    a.nome as agente, l.id_sessao_helena as sessao,
                    u.nome as quem,
@@ -481,10 +495,15 @@ async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None
               join agentesia_contatos c on c.id = l.id_contato
               left join agentesia_agentes a on a.id = l.id_agente
               left join agentesia_usuarios u on u.id = i.id_usuario
-             where i.grupo = any($6::text[]) and i.momento < $7
-             order by i.momento desc, i.chave limit $8""",
-            *params, filtro, teto, limite + 1),
-        pool.fetch(_SQL_FEED + " select grupo, count(*)::int as n from itens group by grupo", *params))
+             where $6::text[] is not null and {filtro_lista}
+             order by i.momento desc, i.chave limit $9""",
+            *lista_params),
+        pool.fetch(_SQL_FEED + " select grupo, count(*)::int as n from itens group by grupo", *params),
+        pool.fetch(_SQL_FEED + f""" select extract(hour from i.momento at time zone '{FUSO}')::int as hora, i.grupo,
+                                          count(*)::int as n
+                                     from itens i where i.grupo = any($6::text[]) group by 1, 2""", *params, filtro),
+        pool.fetchrow(_SQL_FEED + f""" select count(distinct i.id_lead)::int as leads, min(i.momento) as mais_antiga
+                                         from itens i where {_SEM_RESPOSTA}""", *params_espera, pedem))
     mais = len(linhas) > limite
     itens = []
     for linha in linhas[:limite]:
@@ -496,5 +515,10 @@ async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None
             "sessao": str(linha["sessao"]) if linha["sessao"] else None,
             "precisa": pede_acao(linha["tipo"]) and (linha["ultima_equipe"] is None or linha["ultima_equipe"] < linha["momento"]),
         })
+    por_hora = [{g: 0 for g in GRUPOS_FEED} for _ in range(24)]
+    for h in horas:
+        por_hora[h["hora"] % 24][h["grupo"]] = h["n"]
     return {"itens": itens, "mais": mais, "contagem": {g: 0 for g in GRUPOS_FEED} | {r["grupo"]: r["n"] for r in contagem},
+            "por_hora": por_hora, "esperando": {"leads": espera["leads"] if espera else 0,
+                                                "mais_antiga": _iso(espera["mais_antiga"]) if espera else None},
             "periodo": periodo, "inicio": _iso(inicio), "agora": _iso(agora)}

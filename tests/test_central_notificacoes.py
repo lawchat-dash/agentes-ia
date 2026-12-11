@@ -202,6 +202,17 @@ async def test_feed_grupos_filtro_carga_e_isolamento(ambiente):  # noqa: F811
     assert q["id_lead"] == maria and q["acao"] == "virou lead qualificado" and q["agente"] == "Previdenciário BPC"
     pediu = next(i for i in d["itens"] if i["tipo"] == "pediu_humano")
     assert pediu["precisa"] is True and pediu["id_lead"] == joao
+    # Quem está esperando a equipe (o círculo): 1 lead (João pediu atendente; ninguém respondeu).
+    assert d["esperando"]["leads"] == 1 and d["esperando"]["mais_antiga"]
+    assert sum(sum(h.values()) for h in d["por_hora"]) == sum(c.values()) and len(d["por_hora"]) == 24
+    so_espera = (await cliente.get("/api/central-notificacoes/feed", params={"esperando": "true"})).json()
+    assert [i["tipo"] for i in so_espera["itens"]] == ["pediu_humano"]
+    # A equipe respondeu: sai de "esperando".
+    await pool.execute("""insert into agentesia_mensagens (id_escritorio, id_lead, autor, texto, enviada_em)
+                          values ($1::uuid, $2::uuid, 'humano', 'Oi, sou da equipe', now())""", esc_a, joao)
+    d2 = (await cliente.get("/api/central-notificacoes/feed")).json()
+    assert d2["esperando"]["leads"] == 0
+    assert (await cliente.get("/api/central-notificacoes/feed", params={"esperando": "true"})).json()["itens"] == []
 
     # Filtro por etapa e "carregar mais".
     so = (await cliente.get("/api/central-notificacoes/feed", params={"grupos": "assinado,intervencao"})).json()
