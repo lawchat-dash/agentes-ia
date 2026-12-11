@@ -431,14 +431,19 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
     if escritorio:
         args.append(escritorio)
         filtro = " and m.id_escritorio = $2::uuid"
-    q_msgs = pool.fetch(f"""select m.id_lead::text as lead, m.id_escritorio::text as esc, m.autor,
-                                       {produto_sql('l')} as produto,
+    # 11/12 (erro 500 no Placar de 7 dias): o "lead de teste?" e o produto eram calculados em CADA mensagem (7 s com o
+    # volume novo); agora uma vez por lead (ld) e as mensagens só juntam. Mesmo resultado, ~0,8 s.
+    q_msgs = pool.fetch(f"""with ld as materialized (
+                                  select l.id, {produto_sql('l')} as produto from agentesia_leads l
+                                   where l.id in (select distinct m0.id_lead from agentesia_mensagens m0
+                                                   where m0.enviada_em >= $1{filtro.replace('m.', 'm0.')})
+                                     and not {lead_de_teste('l')}{fp('l')})
+                                select m.id_lead::text as lead, m.id_escritorio::text as esc, m.autor, ld.produto,
                                        case when m.autor in ('ia', 'lead') then left(coalesce(m.texto, ''), 400) end as texto,  -- o do lead: só para saber se respondeu (09/12)
                                        m.situacao_envio, m.enviada_em
                                   from agentesia_mensagens m
-                                  join agentesia_leads l on l.id = m.id_lead
+                                  join ld on ld.id = m.id_lead
                                  where m.enviada_em >= $1 and m.autor in ('lead', 'ia', 'humano'){filtro}
-                                   and not {lead_de_teste('l')}{fp('l')}
                                  order by m.id_lead, m.enviada_em""", *args)
     q_erros = pool.fetch(f"""select t.id_lead::text as lead, t.iniciado_em as em from agentesia_turnos t
                                   where t.iniciado_em >= $1 and t.situacao = 'erro' and t.modo = 'producao'

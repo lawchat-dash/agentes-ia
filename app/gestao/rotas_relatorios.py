@@ -159,7 +159,10 @@ NEGA_ASSINOU = r"(\mn[aã]o\M[^.!]{0,20}assin|\mainda\M[^.!]{0,12}assin|\mvai\M[
 
 def conversa_assinou_sql(lead: str) -> str:
     """Quando a conversa mostrou o contrato assinado (null se não mostrou)."""
-    return (f"(select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = {lead} and m.texto is not null "
+    # 11/12: o filtro barato ("assin" no texto, só lead e equipe) vem antes das expressões regulares: o Placar de 7 dias
+    # passava do tempo (erro 500) rodando as expressões em todas as mensagens de todos os leads.
+    return (f"(select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = {lead} and m.autor in ('lead', 'humano') "
+            f"and strpos(lower(m.texto), 'assin') > 0 "
             f"and m.texto !~* '{NEGA_ASSINOU}' and ((m.autor = 'lead' and m.texto ~* '{ASSINOU_LEAD}') "
             f"or (m.autor = 'humano' and m.texto ~* '{ASSINOU_EQUIPE}')))")
 
