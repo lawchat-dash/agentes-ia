@@ -1987,7 +1987,8 @@ class Atendimento:
             motivo_estado=saida.motivo_estado, situacao=saida.situacao, sinais=saida.sinais,
             intencoes=saida.intencoes,
         )
-        if not gatilhos:
+        entrada_do_importado = modo == "producao" and await self._entrada_do_importado(lead, id_turno, saida)
+        if not gatilhos and not entrada_do_importado:
             return
         config_crm, avisos = await self._juntos(self.repo.config_crm(escritorio.id),
                                                 self.repo.eventos_com_aviso(escritorio.id))
@@ -2005,8 +2006,50 @@ class Atendimento:
                 and resumo_closer.entrou_qualificado(saida.etapa_antes, saida.etapa_depois):
             # 11/12 (dono): lead qualificado foi para o Closer: resumo da conversa para quem assume (uma vez por lead).
             acoes.append({"tipo": resumo_closer.CHAVE, "chave_unica": f"{lead.id}:{resumo_closer.CHAVE}", "dados": {}})
+        if entrada_do_importado:
+            acoes.extend(self._acoes_da_entrada_do_importado(agente, config_crm, lead, saida.etapa_depois))
+            await self._etiqueta_do_agente(escritorio, agente, lead)
         await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno, acoes=acoes)
         saida.contexto["automacoes"] = {"gatilhos": gatilhos, "acoes": [a["tipo"] for a in acoes]}
+
+    async def _entrada_do_importado(self, lead: Lead, id_turno: str, saida: cerebro.Saida) -> bool:
+        """11/12 (dono, migração do Gasparotto): lead trazido do fluxo antigo que volta a conversar passa pela entrada
+        que o lead novo tem: na 1ª resposta desta IA (em produção) ganha a etiqueta e a coluna da etapa em que está, a
+        etiqueta do agente e vai para a equipe da IA. Quem a equipe atende (pausado) não responde e não passa aqui; as
+        equipes dos outros ficam como estão."""
+        if saida.situacao != "respondido" or not saida.etapa_depois:
+            return False
+        try:
+            if not await self.repo.importado_sem_resposta_da_ia(lead.id, id_turno):
+                return False
+        except Exception:                                   # é um extra: nunca derruba o turno
+            log.exception("falha ao conferir o lead importado %s", lead.id)
+            return False
+        return True
+
+    @staticmethod
+    def _acoes_da_entrada_do_importado(agente: Agente, config_crm: dict[str, Any] | None, lead: Lead,
+                                       etapa: str) -> list[dict[str, Any]]:
+        """Só a parte do CRM da regra da etapa atual (etiqueta e coluna do card) e a equipe da IA: sem nota nem aviso
+        ("entrou no Closer"), porque o lead já estava nessa etapa. Chaves por lead: uma vez só."""
+        config = automacoes.config_efetiva(agente.config or {}, config_crm)
+        if not (config.get("funcoes") or {}).get("crm"):
+            return []
+        regra = (config.get("automacoes") or {}).get(f"etapa:{etapa}") or {}
+        id_painel = (config_crm or {}).get("id_painel")
+        base = f"{lead.id}:entrada_importado"
+        acoes: list[dict[str, Any]] = []
+        if id_painel and regra.get("coluna_crm"):
+            acoes.append({"tipo": "mover_card", "chave_unica": f"{base}:card",
+                          "dados": {"id_painel": id_painel, "id_etapa_helena": regra["coluna_crm"], "gatilho": f"etapa:{etapa}"}})
+        if regra.get("adicionar_etiquetas") or regra.get("remover_etiquetas"):
+            acoes.append({"tipo": "etiquetar", "chave_unica": f"{base}:etiquetas",
+                          "dados": {"adicionar": regra.get("adicionar_etiquetas", []),
+                                    "remover": regra.get("remover_etiquetas", []), "gatilho": f"etapa:{etapa}"}})
+        if lead.id_sessao_helena:
+            from app.gestao.sincronizar_conta import EQUIPE_IA
+            acoes.append({"tipo": "transferir", "chave_unica": f"{base}:transferir", "dados": {"equipe_nome": EQUIPE_IA}})
+        return acoes
 
     async def _acoes_do_contrato(self, escritorio: Escritorio, agente: Agente, lead: Lead, id_turno: str,
                                  saida: cerebro.Saida, modo: str) -> None:

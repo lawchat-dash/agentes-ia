@@ -14,3 +14,8 @@ def test_montar_interacao():
 def test_montar_sem_leads():
     d = ri.montar({})
     assert d["leads"] == 0 and d["etapas"][0]["pct"] is None and d["followup"]["pct"] is None
+
+
+def test_lead_importado_de_fluxo_antigo_fica_fora():
+    # 11/12 (Gasparotto): os 47 leads trazidos do n8n davam 0% de resposta e 100% parados na abertura
+    assert "importado_de" in ri._sql("")

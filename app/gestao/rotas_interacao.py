@@ -28,6 +28,9 @@ with base as materialized (
   select l.id from agentesia_leads l
    where l.id_escritorio = $1::uuid and l.criado_em >= $2 and l.criado_em < $3 {onde_agente}
      and not {lead_de_teste('l')}
+     -- 11/12 (migração do Gasparotto): lead trazido do fluxo antigo conversou com o outro robô; as rodadas daqui não
+     -- contam a conversa dele (dava 0% de resposta e 100% parados na abertura). O quadro é da IA daqui.
+     and coalesce(l.origem->>'importado_de', '') = ''
 ), r as (
   select b.id, (select count(*) from agentesia_turnos t where t.id_lead = b.id and t.modo = 'producao'
                  and t.situacao = 'respondido') as rodadas

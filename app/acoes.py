@@ -498,8 +498,16 @@ class Executor:
         sessao = (contexto.get("lead") or {}).get("id_sessao_helena")
         if not sessao:
             raise ErroDeCadastro("lead sem atendimento da Helena")
-        await contexto["helena"].transferir(sessao, dados["id_equipe"])
-        return {"equipe": dados["id_equipe"]}
+        equipe = dados.get("id_equipe")
+        if not equipe and dados.get("equipe_nome"):
+            # 11/12 (migração): a equipe da IA pelo nome ("🤖 Comercial IA"), achada na conta na hora
+            from app.gestao.sincronizar_conta import _chave_nome
+            alvo = _chave_nome(dados["equipe_nome"])
+            equipe = next((e["id"] for e in await contexto["helena"].equipes() if _chave_nome(e.get("nome")) == alvo), None)
+            if not equipe:
+                return {"pulado": "equipe da IA não existe na conta"}
+        await contexto["helena"].transferir(sessao, equipe)
+        return {"equipe": equipe}
 
 
     # ------------------------------------------------------------------ avisos à equipe

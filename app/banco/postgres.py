@@ -553,6 +553,15 @@ class RepositorioPostgres:
             enviada_em, situacao_envio, erro)
         return _texto(id_mensagem)
 
+    async def importado_sem_resposta_da_ia(self, id_lead, id_turno) -> bool:
+        """Lead trazido de fluxo antigo (origem.importado_de) que ainda não teve resposta desta IA em produção (fora o
+        turno `id_turno`, o atual): o primeiro turno dele aqui faz a entrada que o lead novo faz (etiqueta e equipe)."""
+        return bool(await self._pool.fetchval(
+            """select coalesce(l.origem->>'importado_de', '') <> ''
+                      and not exists (select 1 from agentesia_turnos t where t.id_lead = l.id and t.id <> $2::uuid
+                                         and t.situacao = 'respondido' and t.modo = 'producao')
+                 from agentesia_leads l where l.id = $1::uuid""", id_lead, id_turno))
+
     async def lead_ja_escreveu(self, id_lead, *, antes_de=None) -> bool:
         """O lead já tinha mandado alguma mensagem ANTES da `antes_de` (a que acabou de chegar)?
 

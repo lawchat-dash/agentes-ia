@@ -186,6 +186,10 @@ class RepositorioMemoria:
         self.__dict__.setdefault("situacoes", {})[mensagem.id] = (situacao_envio, erro)
         return mensagem.id
 
+    async def importado_sem_resposta_da_ia(self, id_lead, id_turno) -> bool:
+        """Nos testes: ids em `importados_sem_resposta` (padrão: nenhum)."""
+        return id_lead in self.__dict__.get("importados_sem_resposta", set())
+
     async def lead_ja_escreveu(self, id_lead, *, antes_de=None) -> bool:
         mensagens = self.mensagens.get(id_lead, [])
         if antes_de is None:
