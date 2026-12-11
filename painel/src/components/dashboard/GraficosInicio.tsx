@@ -79,18 +79,7 @@ export function GraficosInicio({ d, mostrarCusto, contratosTotal = 0, honorarios
         <CartaoConquistas total={contratosTotal} />
         {custo.length > 0 && <FaixaMetricas metricas={custo} />}
       </div>
-      <section className="lc-ini-cartao lc-ini-cartao--calor" aria-label="Quando seus leads chegam">
-        <header className="lc-ini-cartao__cab">
-          <h3><Clock aria-hidden /> Quando seus leads chegam</h3>
-          <Link to="/relatorios/dashboard" className="lc-ini-link">Ver relatórios</Link>
-        </header>
-        <p className="lc-ini-cartao__sub">
-          {pico.v > 0
-            ? <>Mais leads chegam na <b>{DIAS[pico.dia]} às {String(pico.hora).padStart(2, "0")}h</b>. Dia da semana × hora, horário de Brasília.</>
-            : "Dia da semana × hora, horário de Brasília. Ainda não chegaram leads no período."}
-        </p>
-        <MapaCalor grade={d.horarios.leads} unidade="lead" />
-      </section>
+      {/* 11/12 (dono): o mapa "Quando seus leads chegam" saiu do Painel inicial; está no Dashboard de Relatórios. */}
     </div>
   );
 }

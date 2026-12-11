@@ -38,7 +38,7 @@ export function CartaoInteracao({ escritorio }: { escritorio: string | null | un
         De <b>{dados.leads.toLocaleString("pt-BR")}</b> leads que a IA atendeu nos últimos {dados.dias} dias, quantos responderam a cada mensagem dela.
       </p>
       {dados.leads === 0 ? <p className="lc-ini-cartao__sub">Ainda não há leads atendidos pela IA no período.</p> : (
-        <>
+        <div className="lc-interacao__corpo">
           <ol className="lc-interacao__lista">
             {dados.etapas.map((e) => {
               const dif = e.pct != null && e.pct_anterior != null ? Math.round((e.pct - e.pct_anterior) * 10) / 10 : null;
@@ -61,7 +61,7 @@ export function CartaoInteracao({ escritorio }: { escritorio: string | null | un
             <div><dt>Pararam na abertura</dt><dd>{fmt(dados.parou_na_abertura_pct)} <small>({dados.parou_na_abertura.toLocaleString("pt-BR")})</small></dd></div>
             <div><dt>Voltaram depois de um lembrete</dt><dd>{fmt(dados.followup.pct)} <small>({dados.followup.voltaram.toLocaleString("pt-BR")} de {dados.followup.leads.toLocaleString("pt-BR")})</small></dd></div>
           </dl>
-        </>
+        </div>
       )}
     </section>
   );

@@ -197,11 +197,17 @@ async def garantir_cliente(conexao: Any, api: ApiAsaas, id_escritorio: str, docu
     ref = f"{PREFIXO_CLIENTE}{id_escritorio}"
     achados = await api.pedir("GET", "customers", params={"externalReference": ref, "limit": 1})
     existentes = [c for c in achados.get("data") or [] if isinstance(c, dict) and not c.get("deleted")]
+    conta = await _dados_da_conta(conexao, id_escritorio)
+    doc = so_digitos(documento or cfg.get("documento") or conta.get("documento"))
+    if not existentes and documento_valido(doc):
+        # 11/12 (dono): o escritório pode já ser cliente no Asaas (mesmo CNPJ): usa o cadastro que existe
+        pelo_doc = await api.pedir("GET", "customers", params={"cpfCnpj": doc, "limit": 10})
+        existentes = [c for c in pelo_doc.get("data") or [] if isinstance(c, dict) and not c.get("deleted")]
     if existentes:
         cliente_id = str(existentes[0]["id"])
+        if doc and not cfg.get("documento"):
+            await gravar_config(conexao, id_escritorio, {"documento": doc})
     else:
-        conta = await _dados_da_conta(conexao, id_escritorio)
-        doc = so_digitos(documento or cfg.get("documento") or conta.get("documento"))
         if not documento_valido(doc):
             raise ErroAsaas("Informe o CPF ou CNPJ do escritório para emitir a cobrança.", 422, "sem_documento")
         endereco = conta.get("endereco") if isinstance(conta.get("endereco"), dict) else {}
@@ -221,6 +227,32 @@ async def garantir_cliente(conexao: Any, api: ApiAsaas, id_escritorio: str, docu
         await gravar_config(conexao, id_escritorio, {"documento": doc_guardar})
     await gravar_config(conexao, id_escritorio, {"cliente_id": cliente_id})
     return cliente_id
+
+
+CAMPOS_TITULAR = ("name", "email", "cpfCnpj", "postalCode", "addressNumber", "phone")
+
+
+async def dados_titular(conexao: Any, id_escritorio: str) -> dict[str, str]:
+    """Titular do cartão a partir da conta (dados da Helena + documento guardado): o cliente não digita de novo."""
+    cfg = await config_asaas(conexao, id_escritorio)
+    conta = await _dados_da_conta(conexao, id_escritorio)
+    endereco = conta.get("endereco") if isinstance(conta.get("endereco"), dict) else {}
+    doc = so_digitos(cfg.get("documento") or conta.get("documento"))
+    titular = {"name": (conta.get("razao_social") or conta.get("nome") or "").strip(),
+               "email": (conta.get("email_contato") or "").strip(),
+               "cpfCnpj": doc if documento_valido(doc) else "",
+               "postalCode": so_digitos(endereco.get("zipcode")) if len(so_digitos(endereco.get("zipcode"))) == 8 else "",
+               "addressNumber": str(endereco.get("number") or "").strip()[:10],
+               "phone": so_digitos(conta.get("telefone"))[-11:] if len(so_digitos(conta.get("telefone"))) >= 10 else ""}
+    return titular
+
+
+def titular_para_painel(t: dict[str, str]) -> dict[str, Any]:
+    """O que a tela mostra do titular (documento e telefone mascarados) e o que falta pedir."""
+    doc = t.get("cpfCnpj") or ""
+    return {"nome": t.get("name") or None, "email": t.get("email") or None,
+            "documento": (f"{doc[:2]}.***.***/****-{doc[-2:]}" if len(doc) == 14 else f"***.{doc[3:6]}.***-{doc[-2:]}") if doc else None,
+            "faltando": [k for k in CAMPOS_TITULAR if not t.get(k)]}
 
 
 def _descricao(nome_escritorio: str, valor: float, extra: str = "") -> str:
@@ -265,6 +297,11 @@ async def cobrar_link(conexao: Any, api: ApiAsaas, recarga: dict[str, Any], nome
 async def tokenizar_cartao(conexao: Any, api: ApiAsaas, id_escritorio: str, cartao: dict[str, Any],
                            titular: dict[str, Any], ip: str) -> dict[str, Any]:
     """Transforma o cartão em token no Asaas e guarda só token, bandeira e final. Os dados do cartão não ficam."""
+    base = await dados_titular(conexao, id_escritorio)
+    titular = {k: (titular.get(k) or base.get(k) or "") for k in CAMPOS_TITULAR}
+    faltando = [k for k in CAMPOS_TITULAR if not titular.get(k)]
+    if faltando:
+        raise ErroAsaas("Complete os dados do titular do cartão.", 422, "titular_incompleto")
     cliente = await garantir_cliente(conexao, api, id_escritorio, titular.get("cpfCnpj"))
     resposta = await api.pedir("POST", "creditCard/tokenizeCreditCard", {
         "customer": cliente,

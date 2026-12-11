@@ -97,22 +97,13 @@ def _um(sql: str) -> str:
 # conferido "não assinou" sai. Mesma regra do Placar (rotas_equipe_ia). Um por lead; "quando" = a assinatura, senão o card.
 
 def _fechados() -> str:
-    from app.gestao.rotas_relatorios import _fase   # aqui dentro: rotas_relatorios importa este módulo
-    return """select l.id, l.id_agente,
-         coalesce((select min(coalesce(k.lead_assinou_em, k.assinado_em, k.concluido_em, k.atualizado_em)) from agentesia_contratos k
-                    where k.id_lead = l.id and k.situacao = 'assinado'),
-                  (select max(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and h.origem = 'equipe_crm'
-                    and """ + _fase("h.etapa_para") + """ in ('contratos', 'assinatura', 'assinado')),
-                  l.atualizado_em) as quando
-    from agentesia_leads l
-   where l.id_escritorio = $1::uuid and l.id not in (select id from fora)
-     and coalesce((select (ev.detalhe->>'assinou')::boolean from agentesia_eventos ev where ev.id_lead = l.id
-                    and ev.tipo = 'contrato_conferido' order by ev.criado_em desc limit 1), true)
-     and (exists (select 1 from agentesia_contratos k where k.id_lead = l.id and k.situacao = 'assinado')
-          or exists (select 1 from agentesia_lead_etapas h where h.id_lead = l.id and h.origem = 'equipe_crm'
-                       and """ + _fase("h.etapa_para") + """ in ('contratos', 'assinatura', 'assinado'))
-          or exists (select 1 from agentesia_eventos ev where ev.id_lead = l.id and ev.tipo = 'contrato_conferido'
-                       and (ev.detalhe->>'assinou')::boolean))"""
+    """11/12 (dono: "Conquistas 4 e contratos 6 não batem"): a MESMA regra do Placar e do Dashboard (_lead_sql de
+    rotas_relatorios): contrato assinado no sistema, card em assinado, card que a equipe moveu para contrato, conferido
+    "assinou" no Placar ou assinatura vista na conversa; conferido "não assinou" sai. Um por lead; quando = a assinatura."""
+    from app.gestao.rotas_relatorios import _lead_sql   # aqui dentro: rotas_relatorios importa este módulo
+    return ("select n.id, n.id_agente, n.assinado_em as quando from ("
+            + _lead_sql("l.id_escritorio = $1::uuid and l.id not in (select id from fora)")
+            + " select id, id_agente, assinado_em from n where assinado) n")
 
 @functools.lru_cache(maxsize=1)
 def _sql_metricas() -> str:

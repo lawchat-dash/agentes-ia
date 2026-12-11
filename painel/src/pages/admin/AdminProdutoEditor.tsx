@@ -788,9 +788,16 @@ export default function AdminProdutoEditor() {
 
             {/* Ticket médio: entra nos "Honorários projetados" do Painel inicial dos clientes (contratos assinados × ticket). */}
             <div className="space-y-1.5">
-              <Label>Ticket médio de honorários (R$)</Label>
-              <Input inputMode="numeric" placeholder="Ex.: 3500" value={ticketMedio}
-                onChange={(e) => setTicketMedio(e.target.value.replace(/\D/g, ""))} className="max-w-[220px]" />
+              <Label>Ticket médio de honorários</Label>
+              {/* 11/12 (dono): valor legível, com R$ fixo e milhar ("20.000"), não um número cru */}
+              <div className="flex max-w-[260px] items-center gap-2 rounded-xl border border-input bg-background px-3 focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-500/15">
+                <span className="text-sm font-semibold text-muted-foreground">R$</span>
+                <input inputMode="numeric" placeholder="3.500" aria-label="Ticket médio de honorários em reais"
+                  value={ticketMedio ? Number(ticketMedio).toLocaleString("pt-BR") : ""}
+                  onChange={(e) => setTicketMedio(e.target.value.replace(/\D/g, "").slice(0, 9))}
+                  className="h-10 w-full border-0 bg-transparent text-base font-semibold tabular-nums outline-none" />
+                <span className="text-xs text-muted-foreground whitespace-nowrap">por contrato</span>
+              </div>
               <p className="text-[11px] text-muted-foreground">Valor médio de honorários de um contrato deste produto. Os clientes veem os <b>Honorários projetados</b> no Painel inicial (contratos assinados × este valor); eles não podem mudar. Vazio = não entra na conta.</p>
             </div>
 

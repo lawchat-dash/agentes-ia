@@ -18,6 +18,7 @@ export interface InfoPagamento {
   recarga_auto: { ligada: boolean; gatilho_brl: number | null; valor_brl: number | null; limite_mes_brl: number | null; falhas: number; ultima_falha: string | null };
   pix_automatico: { status: string; valor_brl: number; payload: string | null; qr: string | null; criada_em: string | null } | null;
   tem_documento: boolean;
+  titular?: { nome: string | null; email: string | null; documento: string | null; faltando: string[] };
 }
 interface Resultado { id: string; valor_brl: number; situacao: string; metodo: string; url_pagamento: string | null; pix_copia_cola: string | null; pix_qr_base64: string | null }
 
@@ -94,9 +95,13 @@ export function RecargaOnline({ valorInicial = 150, aoFechar, aoPagar }: { valor
   const cartaoSalvo = d?.cartao && d.cartao.valido ? d.cartao : null;
   const usandoNovo = forma === "cartao" && (novoCartao || !cartaoSalvo);
   const [mes, ano] = c.validade.split("/").map((x) => x.trim());
+  // 11/12 (dono): o titular vem dos dados da conta; só pede o que faltar
+  const falta = new Set(d?.titular?.faltando ?? ["name", "email", "cpfCnpj", "postalCode", "addressNumber", "phone"]);
+  const titularOk = (!falta.has("email") || c.email.includes("@")) && (!falta.has("cpfCnpj") || soDigitos(c.cpf).length >= 11)
+    && (!falta.has("postalCode") || soDigitos(c.cep).length === 8) && (!falta.has("addressNumber") || !!c.numeroEnd.trim())
+    && (!falta.has("phone") || soDigitos(c.telefone).length >= 10);
   const cartaoOk = !usandoNovo || (soDigitos(c.numero).length >= 13 && c.titular.trim().length > 2 && Number(mes) >= 1 && Number(mes) <= 12
-    && soDigitos(ano ?? "").length >= 2 && soDigitos(c.cvv).length >= 3 && soDigitos(c.cpf).length >= 11 && c.email.includes("@")
-    && soDigitos(c.cep).length === 8 && c.numeroEnd.trim() && soDigitos(c.telefone).length >= 10);
+    && soDigitos(ano ?? "").length >= 2 && soDigitos(c.cvv).length >= 3 && titularOk);
   const pedeDocumento = d && !d.tem_documento && forma !== "cartao";
   const podePagar = v >= 20 && v <= 20000 && cartaoOk && (!pedeDocumento || soDigitos(documento).length >= 11);
 
@@ -106,7 +111,9 @@ export function RecargaOnline({ valorInicial = 150, aoFechar, aoPagar }: { valor
     if (usandoNovo) {
       const a = soDigitos(ano ?? "");
       corpo.cartao = { numero: soDigitos(c.numero), titular: c.titular.trim().toUpperCase(), mes: Number(mes), ano: Number(a.length === 2 ? `20${a}` : a), cvv: soDigitos(c.cvv) };
-      corpo.titular = { nome: c.titular.trim(), email: c.email.trim(), cpf_cnpj: soDigitos(c.cpf), cep: soDigitos(c.cep), numero_endereco: c.numeroEnd.trim(), telefone: soDigitos(c.telefone) };
+      corpo.titular = { nome: falta.has("name") ? c.titular.trim() : null, email: falta.has("email") ? c.email.trim() : null,
+        cpf_cnpj: falta.has("cpfCnpj") ? soDigitos(c.cpf) : null, cep: falta.has("postalCode") ? soDigitos(c.cep) : null,
+        numero_endereco: falta.has("addressNumber") ? c.numeroEnd.trim() : null, telefone: falta.has("phone") ? soDigitos(c.telefone) : null };
       corpo.salvar_cartao = salvar;
     }
     const r = await enviar<Resultado>("/carteira/pagar", corpo);
@@ -181,11 +188,19 @@ export function RecargaOnline({ valorInicial = 150, aoFechar, aoPagar }: { valor
                     <Campo rotulo="Nome impresso no cartão" largo><input autoComplete="cc-name" value={c.titular} onChange={(e) => setC({ ...c, titular: e.target.value })} /></Campo>
                     <Campo rotulo="Validade (MM/AA)"><input inputMode="numeric" autoComplete="cc-exp" value={c.validade} onChange={(e) => setC({ ...c, validade: e.target.value.replace(/[^\d/]/g, "").slice(0, 7) })} placeholder="08/29" /></Campo>
                     <Campo rotulo="CVV"><input inputMode="numeric" autoComplete="cc-csc" value={c.cvv} onChange={(e) => setC({ ...c, cvv: soDigitos(e.target.value).slice(0, 4) })} /></Campo>
-                    <Campo rotulo="CPF ou CNPJ do titular"><input inputMode="numeric" value={c.cpf} onChange={(e) => setC({ ...c, cpf: e.target.value })} /></Campo>
-                    <Campo rotulo="E-mail"><input type="email" value={c.email} onChange={(e) => setC({ ...c, email: e.target.value })} /></Campo>
-                    <Campo rotulo="CEP"><input inputMode="numeric" value={c.cep} onChange={(e) => setC({ ...c, cep: e.target.value })} /></Campo>
-                    <Campo rotulo="Número do endereço"><input value={c.numeroEnd} onChange={(e) => setC({ ...c, numeroEnd: e.target.value })} /></Campo>
-                    <Campo rotulo="Celular" largo><input inputMode="tel" value={c.telefone} onChange={(e) => setC({ ...c, telefone: e.target.value })} placeholder="(31) 99999-9999" /></Campo>
+                    {d?.titular && (d.titular.nome || d.titular.documento) && (
+                      <div className="ro-titular is-largo">
+                        <span>Cobrança em nome de</span>
+                        <b>{d.titular.nome ?? "—"}</b>
+                        <small>{[d.titular.documento, d.titular.email].filter(Boolean).join(" · ")}</small>
+                        <em>dados da sua conta</em>
+                      </div>
+                    )}
+                    {falta.has("cpfCnpj") && <Campo rotulo="CPF ou CNPJ do titular"><input inputMode="numeric" value={c.cpf} onChange={(e) => setC({ ...c, cpf: e.target.value })} /></Campo>}
+                    {falta.has("email") && <Campo rotulo="E-mail"><input type="email" value={c.email} onChange={(e) => setC({ ...c, email: e.target.value })} /></Campo>}
+                    {falta.has("postalCode") && <Campo rotulo="CEP"><input inputMode="numeric" value={c.cep} onChange={(e) => setC({ ...c, cep: e.target.value })} /></Campo>}
+                    {falta.has("addressNumber") && <Campo rotulo="Número do endereço"><input value={c.numeroEnd} onChange={(e) => setC({ ...c, numeroEnd: e.target.value })} /></Campo>}
+                    {falta.has("phone") && <Campo rotulo="Celular"><input inputMode="tel" value={c.telefone} onChange={(e) => setC({ ...c, telefone: e.target.value })} placeholder="(31) 99999-9999" /></Campo>}
                     <label className="ro-check is-largo"><input type="checkbox" checked={salvar} onChange={(e) => setSalvar(e.target.checked)} /> Salvar este cartão para as próximas recargas e para a recarga automática</label>
                   </div>
                 )}

@@ -453,6 +453,34 @@ export function TelaInicio() {
               <PanelHead title="Desempenho dos Agentes" icon={Trophy} iconColor="#d97706" action={podeGerir ? "Ver agentes" : undefined} to="/meus-produtos" />
               {v.ranking_agentes.filter((a) => a.conversas > 0).length === 0 ? (
                 <div className="text-[12px] text-[#98A2B3] py-5">{v.agentes_total === 0 ? "Nenhum agente criado ainda." : `Nenhuma conversa nos últimos ${v.dias} dias.`}</div>
+              ) : v.ranking_agentes.filter((a) => a.conversas > 0).length <= 2 ? (
+                // 11/12 (dono): com 1 ou 2 agentes a lista deixava um vazio enorme; vira cartão como os produtos do Placar.
+                <div className={`mt-4 flex-1 grid gap-3 content-center ${v.ranking_agentes.filter((a) => a.conversas > 0).length === 2 ? "sm:grid-cols-2" : ""}`}>
+                  {v.ranking_agentes.filter((a) => a.conversas > 0).map((a, i) => {
+                    const conv = a.conversas > 0 ? (100 * a.assinados) / a.conversas : 0;
+                    const produto = a.produto ? a.produto.replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "") : null;
+                    return (
+                      <div key={a.id} className="lc-ag-cartao">
+                        <div className="flex items-start gap-3">
+                          <div className="size-12 rounded-2xl grid place-items-center text-[18px] font-extrabold text-white shrink-0 shadow-sm" style={{ background: CORES_AGENTES[i % CORES_AGENTES.length] }}>{(a.nome || "?").charAt(0).toUpperCase()}</div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[15px] font-bold text-[#101828] leading-tight truncate">{a.nome}</div>
+                            <div className="text-[12px] text-[#667085] truncate">{produto ?? "Agente de IA"}</div>
+                          </div>
+                          <span className={`text-[11px] font-bold rounded-full px-2.5 py-1 whitespace-nowrap ${a.situacao === "ativo" && a.modo === "producao" ? "bg-[#e8f8ee] text-[#0a8f35]" : "bg-[#fffaeb] text-[#b54708]"}`}>
+                            {a.situacao === "ativo" ? (a.modo === "producao" ? "no ar" : "em teste") : "pausado"}</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 mt-4">
+                          <div><span className="lc-ag-rot">Conversas</span><b className="lc-ag-num">{a.conversas.toLocaleString("pt-BR")}</b></div>
+                          <div><span className="lc-ag-rot">Contratos</span><b className="lc-ag-num text-[#0a8f35]">{a.assinados.toLocaleString("pt-BR")}</b></div>
+                          <div><span className="lc-ag-rot">Conversão</span><b className="lc-ag-num">{conv.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</b></div>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#edf2f7] overflow-hidden mt-3"><div className="h-full rounded-full" style={{ width: `${Math.max(3, Math.min(100, conv * 4))}%`, background: "linear-gradient(90deg,#0a8f35,#00bc33)" }} /></div>
+                        {a.variacao != null && <div className={`mt-2 text-[11.5px] font-semibold ${a.variacao >= 0 ? "text-[#16a34a]" : "text-[#dc2626]"}`}>{a.variacao >= 0 ? "▲" : "▼"} {Math.abs(a.variacao)}% de conversas contra o período anterior</div>}
+                      </div>
+                    );
+                  })}
+                </div>
               ) : (
                 <div className="mt-3 flex flex-col gap-3.5">
                   {v.ranking_agentes.map((a, i) => {

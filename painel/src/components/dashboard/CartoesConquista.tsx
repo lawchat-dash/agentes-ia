@@ -5,12 +5,14 @@ import { Link } from "react-router-dom";
 import { CircleHelp, Trophy } from "lucide-react";
 import { Modal } from "@/componentes/ui";
 import { NIVEIS_PLACA, PlacaMerito, nivelDaConta } from "./PlacaMerito";
+import { VitrinePlaca } from "./VitrinePlaca";
 import "./placaMerito.css";
 
 const fmt = (n: number) => n.toLocaleString("pt-BR");
 
 export function CartaoConquistas({ total }: { total: number }) {
   const [galeria, setGaleria] = useState(false);
+  const [vitrine, setVitrine] = useState<string | null>(null);   // 11/12: placa grande em 3D
   const { atual, proximo } = nivelDaConta(total);
   const nivel = atual ?? NIVEIS_PLACA[0];
   const base = atual?.marca ?? 0;
@@ -23,13 +25,13 @@ export function CartaoConquistas({ total }: { total: number }) {
         <button type="button" className="lc-ini-link" onClick={() => setGaleria(true)}>Ver todas</button>
       </header>
       <div className="lc-conq-linha">
-        <button type="button" onClick={() => setGaleria(true)} aria-label="Abrir todas as placas" style={{ padding: 0, background: "none", border: 0, cursor: "pointer" }}>
+        <button type="button" onClick={() => setVitrine(nivel.chave)} aria-label="Ver a placa em 3D" style={{ padding: 0, background: "none", border: 0, cursor: "zoom-in" }}>
           <PlacaMerito nivel={nivel} tamanho={210} bloqueada={!atual} />
         </button>
         <div className="lc-conq-txt">
           <span className="lc-conq-olho">{atual ? `Nível ${atual.nome}` : "Primeira placa"}</span>
           <b>{atual ? `${fmt(total)} ${total === 1 ? "contrato assinado" : "contratos assinados"}` : "Ainda sem contrato assinado"}</b>
-          <small>{atual ? "Cada contrato da IA conta para a próxima placa." : "A primeira placa chega no 1º contrato assinado."}</small>
+          <small>{atual ? "Cada contrato (IA + equipe) conta para a próxima placa." : "A primeira placa chega no 1º contrato assinado."}</small>
           {proximo ? <>
             <div className="lc-conq-barra" role="progressbar" aria-valuemin={base} aria-valuemax={proximo.marca} aria-valuenow={total}
               aria-label={`Progresso até a placa ${proximo.nome}`}><span style={{ width: `${pct}%` }} /></div>
@@ -39,13 +41,15 @@ export function CartaoConquistas({ total }: { total: number }) {
       </div>
       <div className="lc-conq-trilha" aria-label="Todas as placas">
         {NIVEIS_PLACA.map((n) => (
-          <button key={n.chave} type="button" className={total >= n.marca ? "" : "off"} onClick={() => setGaleria(true)}
+          <button key={n.chave} type="button" className={total >= n.marca ? "" : "off"}
+            onClick={() => (total >= n.marca || proximo?.chave === n.chave ? setVitrine(n.chave) : setGaleria(true))}
             title={`${n.nome}: ${n.marca === 2000 ? "+2.000" : fmt(n.marca)} ${n.marca === 1 ? "contrato" : "contratos"}${total >= n.marca ? " · conquistada" : ""}`}
             style={{ "--c1": n.cor[0], "--c2": n.cor[1], "--c3": n.cor[2] } as CSSProperties}>
             {n.marca >= 1000 ? `${n.marca / 1000}k` : n.marca === 1 ? "1º" : n.marca}
           </button>
         ))}
       </div>
+      {vitrine && <VitrinePlaca total={total} inicial={vitrine} aoFechar={() => setVitrine(null)} />}
       {galeria && (
         <Modal titulo="Placas de mérito" aoFechar={() => setGaleria(false)} largura={980}
           rodape={<><span className="sp" /><button type="button" className="btn pri" onClick={() => setGaleria(false)}>Fechar</button></>}>
@@ -57,7 +61,10 @@ export function CartaoConquistas({ total }: { total: number }) {
               // Só as conquistadas e a próxima à mostra; as outras ficam atrás do vidro até chegar a vez (dono, 11/12).
               return (
                 <div key={n.chave} className="lc-conq-item">
-                  {tem || ehProxima ? <PlacaMerito nivel={n} tamanho={200} bloqueada={!tem} /> : (
+                  {tem || ehProxima ? (
+                    <button type="button" onClick={() => { setGaleria(false); setVitrine(n.chave); }} aria-label={`Ver a placa ${n.nome} em 3D`}
+                      style={{ padding: 0, background: "none", border: 0, cursor: "zoom-in" }}><PlacaMerito nivel={n} tamanho={200} bloqueada={!tem} /></button>
+                  ) : (
                     <div className="lc-conq-oculta" style={{ width: 200, height: 200 }}>
                       <PlacaMerito nivel={n} tamanho={200} bloqueada animada={false} />
                       <div className="lc-conq-vidro"><span>?</span><b>Placa surpresa</b></div>

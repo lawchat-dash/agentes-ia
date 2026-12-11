@@ -416,3 +416,19 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 .lc-eq-menu__item { display: flex; align-items: center; gap: 10px; }
 .lc-eq-menu__item > span { flex: 1; }
 .lc-eq-atualizado { color: #667085; font-size: 12.5px; }
+
+/* 11/12 (dono: "ocupando muito espaço"): Interação compacta — barras finas à esquerda, os dois números numa coluna à direita. */
+.lc-interacao__corpo { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 8px 28px; align-items: center; margin-top: 10px; }
+.lc-interacao__corpo .lc-interacao__lista { margin: 0; gap: 6px; }
+.lc-interacao__corpo .lc-interacao__lista li { grid-template-columns: minmax(140px, 180px) 1fr 52px 34px 64px; font-size: 12.5px; gap: 8px; }
+.lc-interacao__corpo .lc-interacao__barra { height: 7px; }
+.lc-interacao__corpo .lc-interacao__rodape { flex-direction: column; gap: 10px; margin: 0; padding: 0 0 0 20px; border-top: 0; border-left: 1px solid rgb(0 0 0 / .06); }
+.lc-interacao__corpo .lc-interacao__rodape dd { font-size: 18px; }
+@media (max-width: 900px) {
+  .lc-interacao__corpo { grid-template-columns: 1fr; }
+  .lc-interacao__corpo .lc-interacao__rodape { flex-direction: row; padding: 10px 0 0; border-left: 0; border-top: 1px solid rgb(0 0 0 / .06); }
+}
+/* Agente único/dois agentes no Painel inicial: cartão no estilo dos produtos do Placar. */
+.lc-ag-cartao { border: 1px solid #e6ebe8; border-radius: 18px; padding: 16px 18px; background: linear-gradient(180deg, #fff, #fbfdfc); box-shadow: 0 1px 2px rgb(16 24 40 / .04); }
+.lc-ag-rot { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #667085; }
+.lc-ag-num { display: block; font-size: 20px; font-weight: 700; color: #101828; font-variant-numeric: tabular-nums; }

@@ -156,7 +156,8 @@ async def test_recarga_automatica_no_cartao(monkeypatch):
         falso = AsaasFalso()
         async with pool.acquire() as c:
             await asaas.tokenizar_cartao(c, _api(falso), esc, {"numero": "4444 4444 4444 4444", "titular": "ANA", "mes": 1,
-                                                               "ano": 2030, "cvv": "123"}, {"name": "Ana"}, "1.2.3.4")
+                                                               "ano": 2030, "cvv": "123"},
+                                         {"postalCode": "30140000", "addressNumber": "10", "phone": "31999999999"}, "1.2.3.4")
             await asaas.gravar_config(c, esc, {"recarga_auto": {"ligada": True, "gatilho_brl": 20, "valor_brl": 100,
                                                                 "limite_mes_brl": 150}})
         cfg = json.dumps(await asaas.config_asaas(pool, esc))
@@ -218,5 +219,35 @@ async def test_pix_automatico_credita_a_cobranca_do_mes():
                  "payment": {"id": f"pay_outro{falso.prefixo}", "value": 99, "subscription": "sub_x"}}
         ev = gateways.GatewayAsaas("x").ler_webhook(corpo)
         assert await gateways.processar_evento(pool, "asaas", ev, corpo) == "recarga_nao_encontrada"
+    finally:
+        await repo.fechar()
+
+
+@com_banco
+async def test_cliente_achado_pelo_cnpj_e_titular_da_conta():
+    repo = await _repo()
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        pedidos = []
+
+        def responder(pedido: httpx.Request) -> httpx.Response:
+            pedidos.append((pedido.method, pedido.url.path, dict(pedido.url.params)))
+            if pedido.url.path.endswith("/customers") and pedido.url.params.get("cpfCnpj"):
+                return httpx.Response(200, json={"data": [{"id": "cus_ja_existe"}]})
+            if pedido.url.path.endswith("/customers"):
+                return httpx.Response(200, json={"data": []})
+            return httpx.Response(404, json={})
+        api = asaas.ApiAsaas("chave", "https://falso", httpx.AsyncClient(transport=httpx.MockTransport(responder)))
+        async with pool.acquire() as c:
+            assert await asaas.garantir_cliente(c, api, esc) == "cus_ja_existe"
+            assert not any(m == "POST" for m, _p, _q in pedidos)          # não criou outro cliente
+            titular = await asaas.dados_titular(c, esc)
+            assert titular["cpfCnpj"] == "11222333000181" and titular["email"] == "a@b.com"
+            painel = asaas.titular_para_painel(titular)
+            assert "11222333000181" not in json.dumps(painel) and set(painel["faltando"]) == {"postalCode", "addressNumber", "phone"}
+            with pytest.raises(asaas.ErroAsaas):
+                await asaas.tokenizar_cartao(c, api, esc, {"numero": "4111111111111111", "titular": "ANA", "mes": 1, "ano": 2030,
+                                                           "cvv": "123"}, {}, "1.2.3.4")
     finally:
         await repo.fechar()

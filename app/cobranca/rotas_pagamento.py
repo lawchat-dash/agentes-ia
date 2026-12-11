@@ -54,7 +54,8 @@ async def _nome(pool: Any, id_escritorio: str) -> str:
 async def ver_pagamento(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     pool = _pool(pedido)
     cfg = await asaas.config_asaas(pool, ctx.escritorio())
-    return {"ligado": asaas.ligado(), **asaas.para_painel(cfg)}
+    titular = asaas.titular_para_painel(await asaas.dados_titular(pool, ctx.escritorio()))
+    return {"ligado": asaas.ligado(), **asaas.para_painel(cfg), "titular": titular}
 
 
 class Cartao(BaseModel):
@@ -66,12 +67,13 @@ class Cartao(BaseModel):
 
 
 class Titular(BaseModel):
-    nome: str = Field(min_length=3, max_length=100)
-    email: str = Field(min_length=5, max_length=120)
-    cpf_cnpj: str = Field(min_length=11, max_length=18)
-    cep: str = Field(min_length=8, max_length=9)
-    numero_endereco: str = Field(min_length=1, max_length=10)
-    telefone: str = Field(min_length=10, max_length=15)
+    """Só o que a conta não tem (o resto vem dos dados da conta: app/cobranca/asaas.py dados_titular)."""
+    nome: str | None = Field(default=None, max_length=100)
+    email: str | None = Field(default=None, max_length=120)
+    cpf_cnpj: str | None = Field(default=None, max_length=18)
+    cep: str | None = Field(default=None, max_length=9)
+    numero_endereco: str | None = Field(default=None, max_length=10)
+    telefone: str | None = Field(default=None, max_length=15)
 
 
 class Pagar(BaseModel):
@@ -91,8 +93,8 @@ async def pagar(dados: Pagar, pedido: Request, ctx: Contexto = Depends(GESTAO)) 
     valor = round(dados.valor_brl, 2)
     if dados.documento and not asaas.documento_valido(dados.documento):
         raise HTTPException(422, "CPF ou CNPJ inválido.")
-    if dados.metodo == "cartao" and not (dados.cartao and dados.titular):
-        raise HTTPException(422, "Preencha os dados do cartão e do titular.")
+    if dados.metodo == "cartao" and not dados.cartao:
+        raise HTTPException(422, "Preencha os dados do cartão.")
     nome = await _nome(pool, id_escritorio)
     api_asaas = asaas.ApiAsaas()
     metodo_recarga = {"pix": "pix", "cartao": "cartao", "cartao_salvo": "cartao", "link": "boleto"}[dados.metodo]
@@ -110,7 +112,7 @@ async def pagar(dados: Pagar, pedido: Request, ctx: Contexto = Depends(GESTAO)) 
                 cob = await asaas.cobrar_link(conexao, api_asaas, recarga, nome, dados.documento)
             else:
                 if dados.metodo == "cartao":
-                    t = dados.titular
+                    t = dados.titular or Titular()
                     await asaas.tokenizar_cartao(
                         conexao, api_asaas, id_escritorio, dados.cartao.model_dump(),
                         {"name": t.nome, "email": t.email, "cpfCnpj": asaas.so_digitos(t.cpf_cnpj),
