@@ -166,6 +166,15 @@ async def test_metricas_do_inicio(ambiente):
     assert (await cliente.put(f"/api/produtos-ativados/{biblioteca}/ticket-medio", json={"valor": 1}, headers=h)).status_code in (404, 405)
     hon = (await cliente.get("/api/inicio/metricas?dias=31", headers=h)).json()["honorarios"]
     assert hon["total"] >= 2000 and hon["total"] % 2000 == 0 and hon["periodo"] == hon["total"] and hon["produtos_com_ticket"] == 1
+    # 11/12 (dono): o escritório ajusta o ticket do produto dele (lápis); vazio volta ao da LawChat; produto de outra conta, 404
+    contratos = hon["total"] / 2000
+    assert hon["produtos"][0]["ticket_padrao"] == 2000 and hon["produtos"][0]["ticket_escritorio"] is None
+    assert (await cliente.put("/api/inicio/ticket-medio", json={"id_produto": str(biblioteca), "valor_brl": 3000}, headers=h)).status_code == 200
+    hon = (await cliente.get("/api/inicio/metricas?dias=31", headers=h)).json()["honorarios"]
+    assert hon["total"] == contratos * 3000 and hon["produtos"][0]["ticket_escritorio"] == 3000
+    assert (await cliente.put("/api/inicio/ticket-medio", json={"id_produto": str(biblioteca), "valor_brl": None}, headers=h)).status_code == 200
+    assert (await cliente.get("/api/inicio/metricas?dias=31", headers=h)).json()["honorarios"]["total"] == contratos * 2000
+    assert (await cliente.put("/api/inicio/ticket-medio", json={"id_produto": str(uuid.uuid4()), "valor_brl": 5}, headers=h)).status_code == 404
     assert {e["estado"]: e["total"] for e in m["estados"]} == {"ativo": 3, "pausado": 1, "encerrado": 1}
     assert m["resposta_media_s"] == 30
     assert m["uf"]["leads"] == {"sp": 2, "mg": 2, "ba": 1} and m["uf"]["contratos"] == {"mg": 1}

@@ -13,10 +13,11 @@ from datetime import time as dtime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from app.gestao.cache_curto import CacheCurto
 from app.gestao.leads_de_teste import chamada_fora, leads_de_teste_cte
-from app.gestao.rotas import TODOS, Contexto, _repo
+from app.gestao.rotas import GESTAO, TODOS, Contexto, _repo
 
 api = APIRouter(prefix="/api")
 
@@ -64,6 +65,36 @@ _METRICAS_CACHE = CacheCurto(METRICAS_CACHE_S)
 async def metricas(pedido: Request, dias: int = 30, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
     chave = (id(pedido.app), ctx.escritorio(), max(1, min(int(dias), 365)), ctx.papel)
     return await _METRICAS_CACHE.obter(chave, lambda: _calcular_metricas(pedido, dias, ctx))
+
+
+class TicketDoEscritorio(BaseModel):
+    id_produto: str = Field(pattern=r"^[0-9a-fA-F-]{36}$")
+    valor_brl: float | None = Field(default=None, ge=0, le=10_000_000)   # None = volta ao valor da LawChat
+
+
+@api.put("/inicio/ticket-medio")
+async def ajustar_ticket(dados: TicketDoEscritorio, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """11/12 (dono): o escritório ajusta o ticket médio de um produto dele (lápis no cartão Honorários projetados)."""
+    pool = _repo(pedido).pool
+    esc = ctx.escritorio()
+    if not await pool.fetchval(
+            """select 1 from agentesia_produtos_ativados where id_escritorio = $1::uuid and id_produto_biblioteca = $2::uuid
+                and excluido_em is null limit 1""", esc, dados.id_produto):
+        raise HTTPException(404, "Produto não encontrado nesta conta.")
+    if dados.valor_brl:
+        await pool.execute(
+            """update agentesia_escritorios
+                  set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('ticket_medio_produtos',
+                        coalesce(config->'ticket_medio_produtos', '{}'::jsonb) || jsonb_build_object($2::text, round($3::numeric, 2)))
+                where id = $1::uuid""", esc, dados.id_produto, dados.valor_brl)
+    else:
+        await pool.execute("update agentesia_escritorios set config = config #- array['ticket_medio_produtos', $2::text] where id = $1::uuid",
+                           esc, dados.id_produto)
+    _METRICAS_CACHE.limpar()
+    await _repo(pedido).registrar_alteracao(
+        id_usuario=ctx.id_usuario, id_escritorio=esc, tabela="agentesia_escritorios", id_registro=esc, acao="ticket_medio",
+        resumo=f"Ticket médio do produto ajustado para R$ {dados.valor_brl:.2f}" if dados.valor_brl else "Ticket médio voltou ao valor da LawChat")
+    return {"ok": True}
 
 
 # Brasília não tem horário de verão desde 2019: UTC-3 fixo (os limites do período saem daqui, sem ida ao banco).
@@ -168,16 +199,20 @@ def _sql_metricas() -> str:
                  and m.id_lead not in (select id from fora) group by 1""") + " as atendidos_dia",
         _um("""select count(distinct m.id_lead)::int as n from agentesia_mensagens m
                where m.id_escritorio = $1::uuid and m.autor = 'ia' and m.enviada_em >= $2 and m.id_lead not in (select id from fora)""") + " as atendidos",
-        _lista("""select pa.id::text as id_ativado,
-                      coalesce(nullif(b.config_modelo->>'ticket_medio', '')::numeric, 0)::float8 as ticket,
+        # 11/12 (dono): o escritório pode ajustar o ticket do produto (config.ticket_medio_produtos[id do produto]);
+        # sem ajuste vale o da equipe LawChat (Admin › Produtos).
+        _lista("""select coalesce(pa.id_produto_biblioteca::text, pa.id::text) as id_produto,
                       count(*)::int as total, count(*) filter (where f.quando >= $2)::int as periodo
                from (""" + _FECHADOS + """) f
                join agentesia_produtos_ativados pa on pa.id_agente = f.id_agente and pa.id_escritorio = $1::uuid
-               left join agentesia_biblioteca_produtos b on b.id = pa.id_produto_biblioteca
-               group by 1, 2""") + " as contratos_por_produto",
-        _um("""select count(*)::int as n from agentesia_produtos_ativados pa join agentesia_biblioteca_produtos b on b.id = pa.id_produto_biblioteca
+               group by 1""") + " as contratos_por_produto",
+        _lista("""select distinct on (pa.id_produto_biblioteca) pa.id_produto_biblioteca::text as id_produto, b.nome,
+                      coalesce(nullif(b.config_modelo->>'ticket_medio', '')::numeric, 0)::float8 as ticket_padrao,
+                      nullif(e.config->'ticket_medio_produtos'->>(pa.id_produto_biblioteca::text), '')::float8 as ticket_escritorio
+               from agentesia_produtos_ativados pa join agentesia_biblioteca_produtos b on b.id = pa.id_produto_biblioteca
+               join agentesia_escritorios e on e.id = pa.id_escritorio
                where pa.id_escritorio = $1::uuid and pa.excluido_em is null
-                 and coalesce(nullif(b.config_modelo->>'ticket_medio', '')::numeric, 0) > 0""") + " as produtos_com_ticket",
+               order by pa.id_produto_biblioteca, pa.criado_em desc""") + " as produtos_ticket",
         _um("""select count(*) filter (where p.status = 'ativo')::int as ativos, count(*)::int as total,
                       coalesce(array_agg(distinct b.nome) filter (where p.status = 'ativo' and b.nome is not null), '{}') as nomes
                from agentesia_produtos_ativados p left join agentesia_biblioteca_produtos b on b.id = p.id_produto_biblioteca
@@ -229,12 +264,19 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
     atendidos = int((_json(linha["atendidos"], {}) or {}).get("n") or 0)
     # Honorários projetados (pedido do dono, 10/12): contratos assinados de cada produto × o ticket médio que a equipe
     # LawChat definiu no produto da biblioteca (Admin › Produtos, config_modelo.ticket_medio). Só quem gere a conta vê.
-    por_produto = _json(linha["contratos_por_produto"], [])
+    produtos_ticket = _json(linha["produtos_ticket"], [])
+    ticket_de = {p["id_produto"]: (p["ticket_escritorio"] or p["ticket_padrao"] or 0) for p in produtos_ticket}
+    por_produto = [{**r, "ticket": ticket_de.get(r["id_produto"], 0)} for r in _json(linha["contratos_por_produto"], [])]
+    contratos_de = {r["id_produto"]: r for r in por_produto}
     honorarios = {
         "periodo": round(sum(r["periodo"] * (r["ticket"] or 0) for r in por_produto), 2),
         "total": round(sum(r["total"] * (r["ticket"] or 0) for r in por_produto), 2),
-        "produtos_com_ticket": int((_json(linha["produtos_com_ticket"], {}) or {}).get("n") or 0),
+        "produtos_com_ticket": sum(1 for v in ticket_de.values() if v and v > 0),
         "contratos_sem_ticket": sum(r["total"] for r in por_produto if not r["ticket"]),
+        "produtos": [{"id_produto": p["id_produto"], "nome": p["nome"], "ticket_padrao": p["ticket_padrao"] or None,
+                      "ticket_escritorio": p["ticket_escritorio"], "contratos": (contratos_de.get(p["id_produto"]) or {}).get("total", 0),
+                      "contratos_periodo": (contratos_de.get(p["id_produto"]) or {}).get("periodo", 0)}
+                     for p in produtos_ticket],
     } if ve_consumo else None
     leads_dia = {r["dia"]: r["n"] for r in _json(linha["leads_dia"], [])}
     msgs_dia = {r["dia"]: r["n"] for r in _json(linha["msgs_dia"], [])}

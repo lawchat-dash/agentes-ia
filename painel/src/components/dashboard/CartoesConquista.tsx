@@ -2,8 +2,9 @@
 // e "Honorários projetados" (contratos assinados × ticket médio de cada produto; só quem gere a conta vê).
 import { useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { CircleHelp, Trophy } from "lucide-react";
-import { Modal } from "@/componentes/ui";
+import { CircleHelp, Pencil, Trophy } from "lucide-react";
+import { Modal, useAcao } from "@/componentes/ui";
+import { enviar } from "@/api";
 import { NIVEIS_PLACA, PlacaMerito, nivelDaConta } from "./PlacaMerito";
 import { VitrinePlaca } from "./VitrinePlaca";
 import "./placaMerito.css";
@@ -88,22 +89,76 @@ export function reaisCurto(v: number): string {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 }
 
-export interface Honorarios { periodo: number; total: number; produtos_com_ticket: number; contratos_sem_ticket: number }
+export interface ProdutoTicket { id_produto: string; nome: string; ticket_padrao: number | null; ticket_escritorio: number | null; contratos: number; contratos_periodo: number }
+export interface Honorarios { periodo: number; total: number; produtos_com_ticket: number; contratos_sem_ticket: number; produtos?: ProdutoTicket[] }
 
-export function CartaoHonorarios({ h, dias }: { h: Honorarios; dias: number }) {
+/** 11/12 (dono): lápis no cartão — o escritório ajusta o ticket médio de cada produto; vazio volta ao valor da LawChat. */
+function EditarTicket({ produtos, aoSalvar, aoFechar }: { produtos: ProdutoTicket[]; aoSalvar: (p: ProdutoTicket[]) => void; aoFechar: () => void }) {
+  const { ocupado, executar } = useAcao();
+  const [valores, setValores] = useState<Record<string, string>>(
+    Object.fromEntries(produtos.map((p) => [p.id_produto, String(Math.round(p.ticket_escritorio ?? p.ticket_padrao ?? 0) || "")])));
+  const salvar = () => executar(async () => {
+    const novos: ProdutoTicket[] = [];
+    for (const p of produtos) {
+      const v = Number(valores[p.id_produto] || 0);
+      const escritorio = v > 0 && v !== Math.round(p.ticket_padrao ?? -1) ? v : null;
+      if (escritorio !== (p.ticket_escritorio ?? null)) await enviar("/inicio/ticket-medio", { id_produto: p.id_produto, valor_brl: escritorio }, "PUT");
+      novos.push({ ...p, ticket_escritorio: escritorio });
+    }
+    aoSalvar(novos); aoFechar();
+  }, "Ticket médio atualizado.");
+  return (
+    <Modal titulo="Ticket médio de honorários" aoFechar={aoFechar} largura={560}
+      texto="Quanto o escritório costuma receber de honorários por contrato de cada produto. Já vem com o valor médio da LawChat; ajuste para a realidade do seu escritório."
+      rodape={<><span className="sp" /><button type="button" className="btn" onClick={aoFechar}>Cancelar</button>
+        <button type="button" className="btn pri" disabled={ocupado} onClick={() => void salvar()}>Salvar</button></>}>
+      <div className="lc-tk-lista">
+        {produtos.map((p) => {
+          const v = valores[p.id_produto] ?? "";
+          return (
+            <div key={p.id_produto} className="lc-tk-item">
+              <div className="lc-tk-nome"><b>{p.nome.replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "")}</b>
+                <small>{p.ticket_padrao ? `Média LawChat: R$ ${fmt(Math.round(p.ticket_padrao))}` : "Sem valor da LawChat ainda"} · {fmt(p.contratos)} {p.contratos === 1 ? "contrato" : "contratos"}</small></div>
+              <div className="lc-tk-campo"><span>R$</span>
+                <input inputMode="numeric" value={v ? Number(v).toLocaleString("pt-BR") : ""} placeholder={p.ticket_padrao ? fmt(Math.round(p.ticket_padrao)) : "0"}
+                  onChange={(e) => setValores({ ...valores, [p.id_produto]: e.target.value.replace(/\D/g, "").slice(0, 9) })} aria-label={`Ticket médio de ${p.nome}`} /></div>
+              {p.ticket_padrao && Number(v) !== Math.round(p.ticket_padrao) && (
+                <button type="button" className="lc-tk-voltar" onClick={() => setValores({ ...valores, [p.id_produto]: String(Math.round(p.ticket_padrao!)) })}>usar o da LawChat</button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Modal>
+  );
+}
+
+export function CartaoHonorarios({ h: inicial, dias }: { h: Honorarios; dias: number }) {
   const [ajuda, setAjuda] = useState(false);
+  const [editar, setEditar] = useState(false);
+  const [produtos, setProdutos] = useState<ProdutoTicket[] | null>(null);
+  // depois de editar, recalcula aqui mesmo (contratos de cada produto × ticket do escritório ou da LawChat)
+  const h: Honorarios = produtos ? {
+    ...inicial, produtos,
+    periodo: produtos.reduce((s, p) => s + p.contratos_periodo * (p.ticket_escritorio ?? p.ticket_padrao ?? 0), 0),
+    total: produtos.reduce((s, p) => s + p.contratos * (p.ticket_escritorio ?? p.ticket_padrao ?? 0), 0),
+    produtos_com_ticket: produtos.filter((p) => (p.ticket_escritorio ?? p.ticket_padrao ?? 0) > 0).length,
+  } : inicial;
   const semTicket = h.produtos_com_ticket === 0;
   return (
     <section className="lc-ini-cartao lc-hon" aria-label="Honorários projetados">
       <div className="lc-hon-brilho" aria-hidden />
       <header className="lc-ini-cartao__cab">
         <h3><span className="lc-hon-ico" aria-hidden>💰</span> Honorários projetados</h3>
-        <button type="button" className="lc-hon-ajuda" aria-label="Como é calculado" aria-expanded={ajuda} onClick={() => setAjuda((v) => !v)}><CircleHelp size={16} /></button>
+        <span className="lc-hon-botoes">
+          {(h.produtos?.length ?? 0) > 0 && <button type="button" className="lc-hon-ajuda" aria-label="Ajustar o ticket médio" title="Ajustar o ticket médio do seu escritório" onClick={() => setEditar(true)}><Pencil size={15} /></button>}
+          <button type="button" className="lc-hon-ajuda" aria-label="Como é calculado" aria-expanded={ajuda} onClick={() => setAjuda((v) => !v)}><CircleHelp size={16} /></button>
+        </span>
       </header>
       {ajuda && (
         <p className="lc-hon-balao">Seguindo os processos operacionais certinho (atender, conferir o caso e protocolar), os contratos que a IA fechou
           projetam este valor de honorários: <b>contratos assinados × ticket médio</b> de cada produto. O ticket médio é configurado em
-          <b> definido pela equipe LawChat</b> para cada produto.</p>
+          <b> definido pela equipe LawChat</b> para cada produto, e você pode ajustar no lápis para a realidade do seu escritório.</p>
       )}
       {semTicket ? (
         <div className="lc-hon-vazio">
@@ -116,6 +171,7 @@ export function CartaoHonorarios({ h, dias }: { h: Honorarios; dias: number }) {
         <div className="lc-hon-total"><span>Desde o início</span><b>{reaisCurto(h.total)}</b></div>
         {h.contratos_sem_ticket > 0 && <span className="lc-hon-nota">{fmt(h.contratos_sem_ticket)} {h.contratos_sem_ticket === 1 ? "contrato" : "contratos"} de produto sem ticket médio não {h.contratos_sem_ticket === 1 ? "entra" : "entram"} na conta.</span>}
       </>}
+      {editar && h.produtos && <EditarTicket produtos={h.produtos} aoSalvar={setProdutos} aoFechar={() => setEditar(false)} />}
     </section>
   );
 }
