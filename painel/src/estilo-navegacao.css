@@ -543,6 +543,10 @@ button.lc-faixa-voltar { border: 0; cursor: pointer; font-family: inherit; }
 @media (min-width: 821px) and (max-width: 1280px) {
   .lc-menu-topo > .lc-mt-item span, .lc-mt-grupo > button span { display: none; }
 }
+/* Na conta de um cliente a pílula amarela ocupa espaço: até 1500px o menu fica só com os ícones (não passa por baixo dela). */
+@media (min-width: 821px) and (max-width: 1500px) {
+  .lc-topo.com-conta .lc-menu-topo > .lc-mt-item span, .lc-topo.com-conta .lc-mt-grupo > button span { display: none; }
+}
 
 /* Agente aberto: as seções dele em abas logo abaixo do topo. */
 .lc-abas-agente { display: flex; align-items: center; gap: 4px; margin: 8px 16px 0; padding: 6px 8px; overflow-x: auto;

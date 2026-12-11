@@ -1,0 +1,107 @@
+/* Placas de mérito (10/12): o desenho do artefato em 1080 px, reduzido a um quadro de 360 px e escalado (PlacaMerito). */
+.pm { position: relative; overflow: hidden; border-radius: 16px; flex: none; }
+.pm-quadro { position: absolute; left: 0; top: 0; width: 360px; height: 360px; transform-origin: 0 0;
+  background: linear-gradient(180deg, var(--pm-f1) 0%, var(--pm-f2) 82%, var(--pm-f1) 100%); }
+.pm-pontos { position: absolute; inset: 0; background-image: radial-gradient(color-mix(in srgb, var(--pm-c3) 14%, transparent) 0.6px, transparent 0.8px); background-size: 9px 9px; }
+.pm-halo { position: absolute; left: 50%; top: 50px; width: 290px; height: 240px; margin-left: -145px; border-radius: 50%;
+  background: var(--pm-c2); filter: blur(44px); opacity: .32; }
+.pm-sombra { position: absolute; left: 50%; top: 318px; width: 300px; height: 22px; margin-left: -150px; border-radius: 50%; background: rgba(15, 25, 20, .35); filter: blur(10px); }
+
+.pm-flutua { position: absolute; inset: 0; }
+.pm-costas { position: absolute; left: 71px; top: 23px; width: 227px; height: 273px; border-radius: 10px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--pm-c2) 45%, transparent), color-mix(in srgb, var(--pm-c3) 70%, transparent));
+  box-shadow: 0 13px 24px rgba(20, 40, 30, .22); }
+.pm-placa { position: absolute; left: 67px; top: 19px; width: 227px; height: 273px; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(140deg, rgba(255,255,255,.97) 0%, rgba(250,252,250,.92) 45%, color-mix(in srgb, var(--pm-c2) 16%, #fff) 100%);
+  border: 1px solid #fff;
+  box-shadow: inset 0 0 0 4px rgba(255,255,255,.45), inset 0 0 0 4.5px color-mix(in srgb, var(--pm-c2) 26%, transparent), inset -5px -5px 10px color-mix(in srgb, var(--pm-c2) 14%, transparent); }
+.pm-reflexo { position: absolute; top: -90px; left: 20px; width: 50px; height: 470px; transform: rotate(24deg);
+  background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.8), rgba(255,255,255,0)); }
+.pm-brilho { position: absolute; top: -90px; left: -80px; width: 34px; height: 470px; transform: rotate(24deg);
+  background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.95), rgba(255,255,255,0)); opacity: 0; }
+.pm-parafuso { position: absolute; width: 6px; height: 6px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff, var(--pm-c2) 60%, var(--pm-c3)); box-shadow: 0 1px 1px rgba(0,0,0,.25); }
+.pm-tl { left: 8px; top: 8px; } .pm-tr { right: 8px; top: 8px; } .pm-bl { left: 8px; bottom: 8px; } .pm-br { right: 8px; bottom: 8px; }
+
+.pm-conteudo { position: relative; height: 100%; box-sizing: border-box; padding: 20px 14px 16px; display: flex; flex-direction: column;
+  align-items: center; justify-content: space-between; text-align: center; color: #14211A; font-family: "Plus Jakarta Sans", Inter, system-ui, sans-serif; }
+.pm-topo { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.pm-medalha { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  background: linear-gradient(145deg, var(--pm-c1) 0%, var(--pm-c2) 40%, var(--pm-c3) 75%, var(--pm-c1) 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.75), inset 0 -2px 5px rgba(0,0,0,.22), 0 5px 10px color-mix(in srgb, var(--pm-c2) 45%, transparent),
+    0 0 17px color-mix(in srgb, var(--pm-c2) 45%, transparent); }
+.pm-medalha svg { width: 17px; height: 17px; }
+.pm-titulo { display: flex; align-items: center; gap: 5px; font-size: 6.7px; font-weight: 800; letter-spacing: .28em; color: var(--pm-c3); }
+.pm-titulo i { width: 15px; height: 1px; background: var(--pm-c3); opacity: .7; }
+.pm-selo { padding: 3px 7px; border-radius: 999px; font-size: 5.4px; font-weight: 800; letter-spacing: .2em; color: #fff;
+  background: linear-gradient(180deg, var(--pm-c1) 0%, var(--pm-c2) 40%, var(--pm-c3) 80%); box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 2px 5px color-mix(in srgb, var(--pm-c2) 40%, transparent); }
+.pm-meio { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.pm-frase { font-size: 9px; font-weight: 500; color: #3F4A45; }
+.pm-num-linha { display: flex; align-items: center; gap: 2px; }
+.pm-num { font-size: 76px; line-height: .95; font-weight: 800; letter-spacing: -.05em; white-space: nowrap;
+  background: linear-gradient(180deg, var(--pm-n1) 0%, var(--pm-n2) 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 4px 7px color-mix(in srgb, var(--pm-c2) 38%, transparent)); }
+.pm-num.pm-num-5 { font-size: 60px; } .pm-num.pm-num-6 { font-size: 52px; }
+.pm-louro { width: 13px; height: 32px; fill: var(--pm-c2); opacity: .9; }
+.pm-rodape { font-size: 12.3px; font-weight: 800; letter-spacing: -.015em; color: #14211A; margin-top: 3px; }
+.pm-espaco { min-height: 10px; font-size: 6.5px; font-weight: 700; letter-spacing: .14em; color: #3F4A45; }
+
+.pm-friso { position: absolute; left: 50px; top: 289px; width: 260px; height: 7px;
+  background: linear-gradient(180deg, var(--pm-c2), var(--pm-c3)); clip-path: polygon(3% 0, 97% 0, 100% 100%, 0 100%); }
+.pm-base { position: absolute; left: 50px; top: 296px; width: 260px; height: 31px; border-radius: 0 0 6px 6px;
+  background: linear-gradient(180deg, var(--pm-b1) 0%, var(--pm-b2) 100%); display: flex; align-items: center; justify-content: center; gap: 9px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), inset 0 -2px 4px rgba(0,0,0,.4), 0 6px 11px rgba(10,20,15,.35); }
+.pm-base > i { width: 30px; height: 1px; background: linear-gradient(90deg, transparent, #E9C46A); }
+.pm-base > i:last-child { background: linear-gradient(90deg, #E9C46A, transparent); }
+.pm-marca { display: inline-flex; align-items: center; gap: 3px; color: #fff; font-size: 12px; font-weight: 600; letter-spacing: -.01em;
+  filter: drop-shadow(0 0 5px rgba(0,188,51,.45)); }
+.pm-marca img { width: 14px; height: 14px; }
+.pm-marca b { font-weight: 800; color: #4ADE80; }
+
+.pm-faiscas i { position: absolute; width: 5px; height: 5px; border-radius: 1px; background: var(--pm-c2); transform: rotate(45deg); opacity: 0;
+  box-shadow: 0 0 6px var(--pm-c2); }
+.pm-faiscas i:nth-child(1) { left: 34px; top: 70px; } .pm-faiscas i:nth-child(2) { left: 48px; top: 190px; background: #F2B90F; }
+.pm-faiscas i:nth-child(3) { left: 24px; top: 250px; } .pm-faiscas i:nth-child(4) { left: 318px; top: 90px; background: #F2B90F; }
+.pm-faiscas i:nth-child(5) { left: 326px; top: 200px; } .pm-faiscas i:nth-child(6) { left: 306px; top: 268px; }
+
+.pm-bloq .pm-quadro { filter: grayscale(.8) saturate(.7); opacity: .6; }
+
+/* Vida: entra, flutua, o brilho passa e as faíscas piscam. */
+.pm-viva .pm-quadro { animation: pm-entra .7s cubic-bezier(.22, 1, .36, 1) both; }
+.pm-viva .pm-flutua { animation: pm-flutua 4.6s ease-in-out infinite; }
+.pm-viva .pm-brilho { animation: pm-brilho 5.5s ease-in-out 1s infinite; }
+.pm-viva .pm-faiscas i { animation: pm-pisca 2.8s ease-in-out infinite; }
+.pm-viva .pm-faiscas i:nth-child(2) { animation-delay: .5s; } .pm-viva .pm-faiscas i:nth-child(3) { animation-delay: 1.1s; }
+.pm-viva .pm-faiscas i:nth-child(4) { animation-delay: 1.6s; } .pm-viva .pm-faiscas i:nth-child(5) { animation-delay: .8s; }
+.pm-viva .pm-faiscas i:nth-child(6) { animation-delay: 2s; }
+.pm-viva .pm-medalha { animation: pm-medalha 3.2s ease-in-out infinite; }
+@keyframes pm-entra { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: 0 0; } }
+@keyframes pm-flutua { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes pm-brilho { 0% { left: -80px; opacity: 0; } 15% { opacity: 1; } 45% { left: 260px; opacity: 0; } 100% { left: 260px; opacity: 0; } }
+@keyframes pm-pisca { 0%, 100% { opacity: 0; transform: rotate(45deg) scale(.4); } 50% { opacity: 1; transform: rotate(45deg) scale(1); } }
+@keyframes pm-medalha { 0%, 100% { box-shadow: inset 0 1px 0 rgba(255,255,255,.75), inset 0 -2px 5px rgba(0,0,0,.22), 0 5px 10px color-mix(in srgb, var(--pm-c2) 45%, transparent), 0 0 12px color-mix(in srgb, var(--pm-c2) 35%, transparent); }
+  50% { box-shadow: inset 0 1px 0 rgba(255,255,255,.75), inset 0 -2px 5px rgba(0,0,0,.22), 0 5px 10px color-mix(in srgb, var(--pm-c2) 45%, transparent), 0 0 24px color-mix(in srgb, var(--pm-c2) 65%, transparent); } }
+@media (prefers-reduced-motion: reduce) {
+  .pm-viva .pm-quadro, .pm-viva .pm-flutua, .pm-viva .pm-brilho, .pm-viva .pm-faiscas i, .pm-viva .pm-medalha { animation: none; }
+  .pm-faiscas i { opacity: .8; }
+}
+
+/* Cartão "Conquistas" do Painel inicial. */
+.lc-conq { display: flex; flex-direction: column; gap: 12px; }
+.lc-conq-linha { display: flex; gap: 14px; align-items: center; }
+.lc-conq-txt { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.lc-conq-olho { font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #00852A; }
+.lc-conq-txt b { font-size: 17px; line-height: 1.2; color: #101828; letter-spacing: -.01em; }
+.lc-conq-txt small { font-size: 12px; color: #667085; line-height: 1.4; }
+.lc-conq-barra { height: 7px; border-radius: 99px; background: #EEF2F0; overflow: hidden; margin-top: 4px; }
+.lc-conq-barra span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #34D36B, #00A32C); transition: width 1s cubic-bezier(.22, 1, .36, 1); }
+.lc-conq-faltam { font-size: 12px; color: #475467; } .lc-conq-faltam b { font-size: 12px; color: #101828; }
+.lc-conq-trilha { display: flex; gap: 6px; flex-wrap: wrap; }
+.lc-conq-trilha button { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 9px; font-weight: 800; color: #fff; cursor: pointer;
+  background: linear-gradient(145deg, var(--c1), var(--c2) 45%, var(--c3)); box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 2px 5px rgba(0,0,0,.12); transition: transform .2s; }
+.lc-conq-trilha button:hover { transform: translateY(-2px) scale(1.06); }
+.lc-conq-trilha button.off { filter: grayscale(1); opacity: .45; }
+.lc-conq-galeria { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+.lc-conq-item { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.lc-conq-item small { font-size: 12px; color: #667085; }
+.lc-conq-item small b { color: #00852A; }

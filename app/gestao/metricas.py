@@ -142,6 +142,14 @@ _SQL_METRICAS = "with " + leads_de_teste_cte("l.id_escritorio = $1::uuid") + "\n
                   count(*) filter (where f.situacao = 'enviado' and f.enviado_em >= $3 and f.enviado_em < $2 and exists (
                     select 1 from agentesia_mensagens m where m.id_lead = f.id_lead and m.autor = 'lead' and m.enviada_em > f.enviado_em))::int as respondidos_antes
            from agentesia_followups f where f.id_escritorio = $1::uuid and f.id_lead not in (select id from fora)""") + " as followup",
+    _um("""select count(distinct k.id_lead)::int as total from agentesia_contratos k
+           where k.id_escritorio = $1::uuid and k.situacao = 'assinado'""") + " as contratos_total",
+    _lista("""select pa.id::text as id_ativado, count(distinct k.id_lead)::int as total,
+                  count(distinct k.id_lead) filter (where coalesce(k.assinado_em, k.concluido_em, k.atualizado_em) >= $2)::int as periodo
+           from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
+           join agentesia_produtos_ativados pa on pa.id_agente = l.id_agente and pa.id_escritorio = $1::uuid
+           where k.id_escritorio = $1::uuid and k.situacao = 'assinado' and l.id not in (select id from fora)
+           group by 1""") + " as contratos_por_produto",
     _um("""select count(*) filter (where p.status = 'ativo')::int as ativos, count(*)::int as total,
                   coalesce(array_agg(distinct b.nome) filter (where p.status = 'ativo' and b.nome is not null), '{}') as nomes
            from agentesia_produtos_ativados p left join agentesia_biblioteca_produtos b on b.id = p.id_produto_biblioteca
@@ -188,6 +196,19 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
     if not escritorio:
         raise HTTPException(404, "Escritório não encontrado.")
 
+    contratos_total = int((_json(linha["contratos_total"], {}) or {}).get("total") or 0)
+    # Honorários projetados (pedido do dono, 10/12): contratos assinados de cada produto × o ticket médio que a conta
+    # configurou nele (config.tickets_medios). Só quem gere a conta vê (o atendente não).
+    cfg_esc = (escritorio.get("config") if isinstance(escritorio, dict) else getattr(escritorio, "config", None)) or {}
+    cfg_esc = json.loads(cfg_esc) if isinstance(cfg_esc, str) else cfg_esc
+    tickets = {k: float(v) for k, v in (cfg_esc.get("tickets_medios") or {}).items() if v}
+    por_produto = _json(linha["contratos_por_produto"], [])
+    honorarios = {
+        "periodo": round(sum(r["periodo"] * tickets.get(r["id_ativado"], 0) for r in por_produto), 2),
+        "total": round(sum(r["total"] * tickets.get(r["id_ativado"], 0) for r in por_produto), 2),
+        "produtos_com_ticket": len(tickets),
+        "contratos_sem_ticket": sum(r["total"] for r in por_produto if not tickets.get(r["id_ativado"])),
+    } if ve_consumo else None
     leads_dia = {r["dia"]: r["n"] for r in _json(linha["leads_dia"], [])}
     msgs_dia = {r["dia"]: r["n"] for r in _json(linha["msgs_dia"], [])}
     ia_dia = {r["dia"]: (r["tokens"], r["custo"]) for r in _json(linha["ia_dia"], [])}
@@ -275,6 +296,9 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         "followup": {"pendentes": followup.get("pendentes", 0), "enviados": enviados,
                      "respondidos": followup.get("respondidos", 0), "taxa_resposta": taxa,
                      "taxa_variacao": (taxa - taxa_antes) if taxa is not None and taxa_antes is not None else None},
+        # Placas de mérito do Painel inicial (10/12): contratos assinados de todo o tempo (um por lead).
+        "contratos_total": contratos_total,
+        "honorarios": honorarios,
         "produtos": {"ativos": produtos.get("ativos", 0), "total": produtos.get("total", 0), "nomes": list(produtos.get("nomes") or [])},
         "uf": {"leads": geo_leads, "contratos": geo_contratos},
         "consumo": consumo_mes,

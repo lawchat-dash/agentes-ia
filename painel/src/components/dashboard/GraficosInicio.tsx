@@ -6,6 +6,7 @@ import { Bot, CircleDollarSign, Clock, FileSignature, Target } from "lucide-reac
 import FaixaMetricas, { type Metrica } from "@/components/graficos/FaixaMetricas";
 import MedidorMeta from "@/components/graficos/MedidorMeta";
 import MapaCalor from "@/components/graficos/MapaCalor";
+import { CartaoConquistas, CartaoHonorarios, type Honorarios } from "./CartoesConquista";
 import "./inicioNovo.css";
 
 /** Só o que o Painel Inicial usa do dashboard de relatórios. */
@@ -24,7 +25,9 @@ const curta = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const fmtBRL = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
 
-export function GraficosInicio({ d, mostrarCusto }: { d: DashboardResumo; mostrarCusto: boolean }) {
+export function GraficosInicio({ d, mostrarCusto, contratosTotal = 0, honorarios = null }: {
+  d: DashboardResumo; mostrarCusto: boolean; contratosTotal?: number; honorarios?: Honorarios | null;
+}) {
   const k = d.kpis;
   const metricas = useMemo<Metrica[]>(() => {
     const lista: Metrica[] = [
@@ -42,16 +45,7 @@ export function GraficosInicio({ d, mostrarCusto }: { d: DashboardResumo; mostra
     return lista;
   }, [d, k, mostrarCusto]);
 
-  const pico = useMemo(() => {
-    let m = { v: 0, dia: 0, hora: 0 };
-    d.horarios.leads.forEach((l, dia) => l.forEach((v, hora) => { if (v > m.v) m = { v, dia, hora }; }));
-    return m;
-  }, [d.horarios.leads]);
-
-  return (
-    <div className="lc-ini-graficos">
-      <div className="lc-ini-graficos__linha">
-        <FaixaMetricas metricas={metricas} />
+  const conversao = (
         <section className="lc-ini-cartao lc-ini-cartao--meta" aria-label="Conversão">
           <header className="lc-ini-cartao__cab"><h3><Target aria-hidden /> Conversão</h3><span className="lc-ini-cartao__sub" style={{ margin: 0 }}>Leads → contrato</span></header>
           <div className="lc-ini-cartao__centro">
@@ -60,22 +54,38 @@ export function GraficosInicio({ d, mostrarCusto }: { d: DashboardResumo; mostra
               referencia={k.conversao_anterior != null ? { valor: k.conversao_anterior, rotulo: "antes" } : null} />
           </div>
         </section>
+  );
+  const pico = useMemo(() => {
+    let m = { v: 0, dia: 0, hora: 0 };
+    d.horarios.leads.forEach((l, dia) => l.forEach((v, hora) => { if (v > m.v) m = { v, dia, hora }; }));
+    return m;
+  }, [d.horarios.leads]);
+
+  return (
+    <div className="lc-ini-graficos">
+      {/* Linha 1: leads e contratos + honorários projetados (quem gere) ou a conversão. */}
+      <div className="lc-ini-graficos__linha">
+        <FaixaMetricas metricas={metricas} />
+        {honorarios ? <CartaoHonorarios h={honorarios} dias={d.periodo.dias} /> : conversao}
       </div>
-      <div className={`lc-ini-graficos__linha${custo.length ? "" : " is-uma"}`}>
-        <section className="lc-ini-cartao lc-ini-cartao--calor" aria-label="Quando seus leads chegam">
-          <header className="lc-ini-cartao__cab">
-            <h3><Clock aria-hidden /> Quando seus leads chegam</h3>
-            <Link to="/relatorios/dashboard" className="lc-ini-link">Ver relatórios</Link>
-          </header>
-          <p className="lc-ini-cartao__sub">
-            {pico.v > 0
-              ? <>Mais leads chegam na <b>{DIAS[pico.dia]} às {String(pico.hora).padStart(2, "0")}h</b>. Dia da semana × hora, horário de Brasília.</>
-              : "Dia da semana × hora, horário de Brasília. Ainda não chegaram leads no período."}
-          </p>
-          <MapaCalor grade={d.horarios.leads} unidade="lead" />
-        </section>
+      {/* Linha 2: conversão, conquistas (placas de mérito) e custo da IA. */}
+      <div className={`lc-ini-graficos__tres${honorarios ? "" : " sem-conv"}${custo.length ? "" : " sem-custo"}`}>
+        {honorarios && conversao}
+        <CartaoConquistas total={contratosTotal} />
         {custo.length > 0 && <FaixaMetricas metricas={custo} />}
       </div>
+      <section className="lc-ini-cartao lc-ini-cartao--calor" aria-label="Quando seus leads chegam">
+        <header className="lc-ini-cartao__cab">
+          <h3><Clock aria-hidden /> Quando seus leads chegam</h3>
+          <Link to="/relatorios/dashboard" className="lc-ini-link">Ver relatórios</Link>
+        </header>
+        <p className="lc-ini-cartao__sub">
+          {pico.v > 0
+            ? <>Mais leads chegam na <b>{DIAS[pico.dia]} às {String(pico.hora).padStart(2, "0")}h</b>. Dia da semana × hora, horário de Brasília.</>
+            : "Dia da semana × hora, horário de Brasília. Ainda não chegaram leads no período."}
+        </p>
+        <MapaCalor grade={d.horarios.leads} unidade="lead" />
+      </section>
     </div>
   );
 }

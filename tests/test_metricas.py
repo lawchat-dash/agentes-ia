@@ -16,6 +16,7 @@ from app.canal import helena_conta
 from app.config import Configuracao
 from app.gestao import seguranca
 from app.gestao.metricas import api as api_metricas
+from app.gestao.produtos import api as api_produtos
 from app.gestao.metricas import uf_do_telefone, variacao
 from app.gestao.repositorio import RepositorioGestao
 from app.gestao.rotas import api
@@ -57,6 +58,7 @@ async def ambiente(monkeypatch):
     app = FastAPI()
     app.include_router(api)
     app.include_router(api_metricas)
+    app.include_router(api_produtos)
     app.state.gestao = RepositorioGestao(banco._pool)
     app.state.assinador = seguranca.Assinador("segredo-de-teste")
     app.state.cfg = Configuracao(banco_url=URL, helena_url="https://api.helena.run", modelo_padrao="falso", modelo_falso=True,
@@ -151,6 +153,16 @@ async def test_metricas_do_inicio(ambiente):
     assert m["agentes_ativos"] == 1 and m["agentes_total"] == 1
     assert m["ranking_agentes"][0]["nome"] == "Júlia" and m["ranking_agentes"][0]["conversas"] == 5
     assert m["ranking_agentes"][0]["assinados"] == 1
+    # Placas de mérito e honorários projetados (10/12): total de contratos e contratos × ticket médio do produto.
+    assert m["contratos_total"] >= 1 and m["honorarios"]["total"] == 0
+    id_ativado = await pool.fetchval(
+        "insert into agentesia_produtos_ativados (id_escritorio, id_agente, nome, status) values ($1::uuid, $2::uuid, 'Auxílio', 'ativo') returning id::text",
+        escritorio["id"], agente["id"])
+    assert (await cliente.put(f"/api/produtos-ativados/{id_ativado}/ticket-medio", json={"valor": 2000}, headers=h)).status_code == 200
+    assert (await cliente.get("/api/produtos-ativados/tickets-medios", headers=h)).json()["tickets"] == {id_ativado: 2000}
+    assert (await cliente.put(f"/api/produtos-ativados/{id_ativado}/ticket-medio", json={"valor": -5}, headers=h)).status_code == 400
+    hon = (await cliente.get("/api/inicio/metricas?dias=31", headers=h)).json()["honorarios"]
+    assert hon["total"] >= 2000 and hon["total"] % 2000 == 0 and hon["periodo"] == hon["total"] and hon["produtos_com_ticket"] == 1
     assert {e["estado"]: e["total"] for e in m["estados"]} == {"ativo": 3, "pausado": 1, "encerrado": 1}
     assert m["resposta_media_s"] == 30
     assert m["uf"]["leads"] == {"sp": 2, "mg": 2, "ba": 1} and m["uf"]["contratos"] == {"mg": 1}

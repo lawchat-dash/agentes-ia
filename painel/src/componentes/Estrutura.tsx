@@ -336,7 +336,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
         <div className="lc-veu" onClick={() => setAbertos(false)} aria-hidden />
 
         <div className="lc-conteudo">
-          <header className="lc-topo">
+          <header className={`lc-topo${impersonando || naContaDoCliente ? " com-conta" : ""}`}>
             <button type="button" className="lc-topo-menu" onClick={() => setAbertos(true)} aria-label="Abrir menu" aria-expanded={abertos} aria-controls="lc-menu">
               <Menu />
             </button>

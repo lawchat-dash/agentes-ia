@@ -262,3 +262,29 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 .lc-equipe-chat__msg.is-humano { align-self: flex-end; background: #e7f0ff; }
 .lc-equipe-chat__acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .lc-equipe-chat__acoes > span { flex: 1 1 100%; opacity: .75; }
+
+/* Linha 2 do Painel inicial (10/12): conversão, conquistas e custo. */
+.lc-ini-graficos__tres { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+.lc-ini-graficos__tres.sem-conv { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+.lc-ini-graficos__tres.sem-custo { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); }
+.lc-ini-graficos__tres.sem-conv.sem-custo { grid-template-columns: 1fr; }
+@media (max-width: 1100px) { .lc-ini-graficos__tres { grid-template-columns: 1fr !important; } }
+
+/* Honorários projetados: cartão amarelo (só quem gere a conta). */
+.lc-hon { position: relative; overflow: hidden; background: linear-gradient(150deg, #FFF8E1 0%, #FFEFC2 55%, #FDE3A0 100%); border-color: #F6D78B; gap: 2px; }
+.lc-hon-brilho { position: absolute; right: -60px; top: -60px; width: 200px; height: 200px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.75), transparent 65%); pointer-events: none; }
+.lc-hon .lc-ini-cartao__cab h3 { color: #5C3D00; }
+.lc-hon-ico { font-size: 16px; line-height: 1; }
+.lc-hon-ajuda { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: #8A5A0B; background: rgba(255,255,255,.6); border: 1px solid #F0CF7C; cursor: pointer; }
+.lc-hon-ajuda:hover { background: #fff; }
+.lc-hon-balao { position: relative; margin: 8px 0 4px; padding: 10px 12px; border-radius: 12px; background: #fff; border: 1px solid #F0CF7C; font-size: 12.5px; line-height: 1.5; color: #4A3608; animation: lc-ini-sobe .3s ease both; }
+.lc-hon-valor { position: relative; margin-top: 10px; font-size: 38px; line-height: 1; font-weight: 800; letter-spacing: -.03em;
+  background: linear-gradient(180deg, #B07A0C, #6E4A05); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lc-hon-sub { font-size: 12.5px; color: #7A5A1A; }
+.lc-hon-total { position: relative; margin-top: auto; padding-top: 12px; display: flex; justify-content: space-between; align-items: baseline; border-top: 1px dashed #EBC873; font-size: 12.5px; color: #7A5A1A; }
+.lc-hon-total b { font-size: 16px; color: #5C3D00; }
+.lc-hon-nota { font-size: 11px; color: #8A6A2A; margin-top: 6px; }
+.lc-hon-vazio { position: relative; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.lc-hon-vazio b { font-size: 15px; color: #5C3D00; } .lc-hon-vazio span { font-size: 12.5px; color: #7A5A1A; line-height: 1.45; }
+.lc-hon-btn { align-self: flex-start; margin-top: 6px; padding: 7px 12px; border-radius: 10px; background: #5C3D00; color: #FFE9A8; font-size: 12.5px; font-weight: 700; text-decoration: none; }
+.lc-hon-btn:hover { background: #3F2A00; }

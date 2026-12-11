@@ -63,6 +63,10 @@ interface Metricas {
   produtos: { ativos: number; total: number };
   uf: { leads: Record<string, number>; contratos: Record<string, number> };
   consumo: ConsumoMes | null;
+  /** Contratos assinados de todo o tempo (placas de mérito, 10/12). */
+  contratos_total?: number;
+  /** Honorários projetados (só quem gere a conta recebe). */
+  honorarios?: { periodo: number; total: number; produtos_com_ticket: number; contratos_sem_ticket: number } | null;
 }
 
 const AI_FEATURES = [
@@ -376,7 +380,7 @@ export function TelaInicio() {
       }} />
 
       {/* Gráficos leves (SVG) dos últimos 30 dias: leads, contratos, custo, horários e conversão */}
-      {dash30.dados && <GraficosInicio d={dash30.dados} mostrarCusto={podeGerir} />}
+      {dash30.dados && <GraficosInicio d={dash30.dados} mostrarCusto={podeGerir} contratosTotal={v.contratos_total ?? 0} honorarios={podeGerir ? v.honorarios ?? null : null} />}
 
       {/* Interação dos leads com a IA: 1ª a 4ª mensagem, parada na abertura e volta pelo follow-up (10/12) */}
       {podeGerir && <CartaoInteracao escritorio={escritorio} />}
