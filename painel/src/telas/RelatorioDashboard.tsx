@@ -127,9 +127,8 @@ export function TelaRelatorioDashboard() {
     <MotionConfig reducedMotion="user">
       <TooltipProvider delayDuration={150}>
         <div className="rl-relatorio space-y-5 pb-4">
-          <BarraFiltros id="dashboard" filtros={filtros} mudar={mudar} aoAtualizar={atualizar} atualizando={dados.carregando} titulo="Dashboard"
-            principais={["campanha", "etapa", "origem"]}
-            gerado={d?.gerado_em} campos={["modo", "campanha", "painel", "etapa", "responsavel", "numero", "origem", "tags"]} />
+          <BarraFiltros id="dashboard" filtros={filtros} mudar={mudar} aoAtualizar={atualizar} atualizando={dados.carregando}
+            gerado={d?.gerado_em} campos={["modo", "campanha", "painel", "etapa", "responsavel", "agente", "numero", "origem", "tags"]} />
 
           <AnimatePresence mode="wait" initial={false}>
             {!d ? (
