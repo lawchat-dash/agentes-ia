@@ -127,12 +127,19 @@ function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: 
   const marcar = async (v: Marca) => { setSalvando(true); try { await aoMarcar(v); } finally { setSalvando(false); } };
   return (
     <Dialog open onOpenChange={(aberto) => { if (!aberto) aoFechar(); }}>
-      <DialogContent className="max-w-2xl">
-        <DialogTitle>{lead.nome || "Lead sem nome"} · equipe entrou na etapa {lead.etapa_na_entrada}</DialogTitle>
-        <p className="lc-ini-cartao__sub" style={{ margin: 0 }}>{[lead.escritorio, lead.produto].filter(Boolean).join(" · ")}{lead.escritorio ? " · " : ""}{lead.sinais.join(" · ")}</p>
-        <div className="lc-equipe-chat" role="log" aria-label="Conversa do lead" ref={caixa}>
-          {erro && <p>{erro}</p>}
-          {!dados && !erro && <p>Carregando a conversa…</p>}
+      <DialogContent className="lc-eq-dialogo max-w-3xl w-[calc(100vw-24px)] p-0 gap-0 overflow-hidden">
+        <div className="lc-eq-dialogo__topo">
+          <span className="lc-conf-av" aria-hidden>{(lead.nome || "?").trim().charAt(0).toUpperCase()}</span>
+          <div style={{ minWidth: 0 }}>
+            <DialogTitle className="lc-eq-dialogo__nome">{lead.nome || "Lead sem nome"}</DialogTitle>
+            <p className="lc-eq-dialogo__sub">{[lead.escritorio, lead.produto].filter(Boolean).join(" · ") || "Conversa do lead"} · equipe entrou na etapa <b>{lead.etapa_na_entrada}</b></p>
+            {lead.sinais.length > 0 && <div className="lc-conf-sinais" style={{ marginTop: 6 }}>{lead.sinais.map((x) => <span key={x}>{x}</span>)}</div>}
+          </div>
+        </div>
+        <div className="lc-equipe-chat lc-eq-chat" role="log" aria-label="Conversa do lead" ref={caixa}>
+          {erro && <p className="lc-eq-chat__vazio">{erro}</p>}
+          {!dados && !erro && <p className="lc-eq-chat__vazio">Carregando a conversa…</p>}
+          {dados && !mensagens.length && <p className="lc-eq-chat__vazio">Sem mensagens nesta conversa.</p>}
           {mensagens.map((m, i) => (
             <div key={i} data-i={i}>
               {i === idxContrato && <div className="lc-equipe-chat__marco">— último link do contrato —</div>}
@@ -140,17 +147,19 @@ function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: 
             </div>
           ))}
         </div>
-        {lead.pelo_card ? (
-          <div className="lc-equipe-chat__acoes"><span>✅ Já conta como contrato: o card está na etapa de contrato.</span></div>
-        ) : (
-          <div className="lc-equipe-chat__acoes">
-            <span>Pelo que aconteceu depois do link do contrato, o lead assinou?</span>
-            <button type="button" className="btn" disabled={salvando} onClick={() => marcar(true)}><Check size={15} /> Assinou</button>
-            <button type="button" className="btn" disabled={salvando} onClick={() => marcar(false)}><X size={15} /> Não assinou</button>
-            <button type="button" className="btn" disabled={salvando} onClick={() => marcar("pular")}><HelpCircle size={15} /> Não dá para saber</button>
-            {lead.conferido != null && <button type="button" className="lc-ini-link" disabled={salvando} onClick={() => marcar(null)}>Desfazer</button>}
-          </div>
-        )}
+        <div className="lc-eq-dialogo__rodape">
+          {lead.pelo_card ? (
+            <span className="lc-eq-dialogo__ok"><Check size={15} /> Já conta como contrato: a equipe moveu o card para a etapa de contrato.</span>
+          ) : <>
+            <span className="lc-eq-dialogo__pergunta">Pelo que aconteceu depois do link do contrato, o lead assinou?</span>
+            <div className="lc-eq-dialogo__botoes">
+              <button type="button" className="lc-eq-bt is-sim" disabled={salvando} onClick={() => marcar(true)}><Check size={15} /> Assinou</button>
+              <button type="button" className="lc-eq-bt is-nao" disabled={salvando} onClick={() => marcar(false)}><X size={15} /> Não assinou</button>
+              <button type="button" className="lc-eq-bt" disabled={salvando} onClick={() => marcar("pular")}><HelpCircle size={15} /> Não dá para saber</button>
+              {lead.conferido != null && <button type="button" className="lc-eq-bt is-link" disabled={salvando} onClick={() => marcar(null)}>Desfazer</button>}
+            </div>
+          </>}
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -203,108 +212,124 @@ export function CartaoEquipeIA({ admin = false, escritorio }: { admin?: boolean;
     setAberto(v === null ? null : proximo);
     void recarregar();
   };
+  const irParaLista = () => { setVerLista(true); setAba("abertos"); window.setTimeout(() => document.getElementById("lc-eq-lista")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
+  const sinais: [string, string, string?][] = [
+    ["A equipe entrou na conversa", `${pct(dados.equipe_entrou_pct)}`, `${n(dados.equipe_entrou)} leads`],
+    ["Link de contrato pela equipe", n(dados.link_contrato_equipe)],
+    ["Equipe pediu documentos", n(dados.pediu_documentos)],
+    ["Cards movidos pela equipe", n(dados.card_movido_pela_equipe)],
+    ...(dados.contratos_assinados != null ? [["Contratos fora do horário", n(dados.contratos_fora_do_horario ?? 0), `${pct(dados.contratos_fora_do_horario_pct)} · fora de seg a sex, 8h–18h`] as [string, string, string]] : []),
+  ];
   return (
-    <section className="lc-ini-cartao lc-interacao" aria-label="Equipe e IA">
-      <header className="lc-ini-cartao__cab">
-        <h3><Users aria-hidden /> Equipe × IA</h3>
-        <div className="lc-interacao__dias" role="group" aria-label="Filtros">
-          {admin && (
-            <>
-              <select className="lc-interacao__sel" value={esc} onChange={(e) => setEsc(e.target.value)} aria-label="Escritório">
-                <option value="">{escritorio ? "Escritório do Placar" : "Todos os escritórios"}</option>
-                {opcoesEsc.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
-              </select>
-              <select className="lc-interacao__sel" value={produto} onChange={(e) => setProduto(e.target.value)} aria-label="Produto">
-                <option value="">Todos os produtos</option>
-                {opcoesProd.map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
-            </>
-          )}
-          {[7, 30, 90].map((d) => (
-            <button key={d} type="button" className={d === dias ? "is-ativo" : ""} aria-pressed={d === dias} onClick={() => setDias(d)}>{d} dias</button>
-          ))}
+    <section className="lc-ini-cartao lc-interacao lc-eq" aria-label="Equipe e IA">
+      <header className="lc-eq-cab">
+        <div>
+          <h3><Users aria-hidden /> Equipe × IA</h3>
+          <p>O que a equipe faz com os <b>{n(dados.leads_ia)}</b> leads que a IA atendeu nos últimos {dados.dias} dias.</p>
+        </div>
+        <div className="lc-eq-filtros" role="group" aria-label="Filtros">
+          {admin && <>
+            <select className="lc-interacao__sel" value={esc} onChange={(e) => setEsc(e.target.value)} aria-label="Escritório">
+              <option value="">{escritorio ? "Escritório do Placar" : "Todos os escritórios"}</option>
+              {opcoesEsc.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
+            </select>
+            <select className="lc-interacao__sel" value={produto} onChange={(e) => setProduto(e.target.value)} aria-label="Produto">
+              <option value="">Todos os produtos</option>
+              {opcoesProd.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </>}
+          <div className="lc-eq-seg">
+            {[7, 30, 90].map((d) => <button key={d} type="button" className={d === dias ? "on" : ""} aria-pressed={d === dias} onClick={() => setDias(d)}>{d} dias</button>)}
+          </div>
         </div>
       </header>
-      <p className="lc-ini-cartao__sub">
-        O que a equipe faz com os <b>{n(dados.leads_ia)}</b> leads que a IA atendeu: onde entra na conversa, em que etapa converte mais e os contratos fechados juntos.
-      </p>
-      <dl className="lc-interacao__rodape" style={{ borderTop: 0, paddingTop: 0, marginTop: 8 }}>
-        <div><dt>A equipe entrou na conversa</dt><dd>{pct(dados.equipe_entrou_pct)} <small>({n(dados.equipe_entrou)})</small></dd></div>
-        <div><dt>Contratos IA + equipe</dt><dd>{n(dados.contratos_ia_mais_equipe)} <small>({n(pendentes.length)} a conferir)</small></dd></div>
-        <div><dt>Contratos só da IA</dt><dd>{n(dados.contratos_so_ia)}</dd></div>
-        {dados.contratos_assinados != null && (
-          <div><dt>Contratos fora do horário comercial</dt><dd>{n(dados.contratos_fora_do_horario ?? 0)} <small>({pct(dados.contratos_fora_do_horario_pct)} de {n(dados.contratos_assinados)} · fora de seg a sex, 8h às 18h)</small></dd></div>
-        )}
-        <div><dt>Link de contrato pela equipe</dt><dd>{n(dados.link_contrato_equipe)}</dd></div>
-        <div><dt>Equipe pediu documentos</dt><dd>{n(dados.pediu_documentos)}</dd></div>
-        <div><dt>Cards movidos pela equipe</dt><dd>{n(dados.card_movido_pela_equipe)}</dd></div>
-      </dl>
-      {dados.interrupcao && dados.equipe_entrou > 0 && (
-        <div className="lc-interrupcao">
-          <p className="lc-ini-cartao__sub" style={{ marginTop: 14 }}><b>Interrupção da IA</b>: quando a equipe entra na conversa.</p>
-          <div className="lc-interrupcao__par">
-            <div className="is-interrompeu">
-              <strong>{pct(dados.interrupcao.interrompeu.pct)}</strong>
-              <span>entrou com a IA <b>esperando o lead</b> responder ({n(dados.interrupcao.interrompeu.leads)})</span>
-              <small>
-                {dados.interrupcao.interrompeu.minutos_mediana != null ? `${n(dados.interrupcao.interrompeu.minutos_mediana)} min depois da IA (mediana) · ` : ""}
-                {n(dados.interrupcao.interrompeu.ate_5_min)} em até 5 min · viraram contrato: {n(dados.interrupcao.interrompeu.contratos)} ({pct(dados.interrupcao.interrompeu.conversao)})
-              </small>
+
+      <div className="lc-eq-kpis">
+        <div className="lc-eq-kpi is-ia"><span>Contratos só da IA</span><b>{n(dados.contratos_so_ia)}</b><small>a IA gerou o contrato e o lead assinou</small></div>
+        <div className="lc-eq-kpi is-junto"><span>Contratos IA + equipe</span><b>{n(dados.contratos_ia_mais_equipe)}</b><small>a IA atendeu e a equipe fechou</small></div>
+        <button type="button" className="lc-eq-kpi is-conferir" onClick={irParaLista}>
+          <span>A conferir</span><b>{n(pendentes.length)}</b><small>{pendentes.length ? "abrir a lista e marcar →" : "tudo conferido 🎉"}</small>
+        </button>
+      </div>
+
+      <div className="lc-eq-sinais">
+        {sinais.map(([r, v, sub]) => <div key={r}><span>{r}</span><b>{v}</b>{sub && <small>{sub}</small>}</div>)}
+      </div>
+
+      <div className="lc-eq-duas">
+        {dados.interrupcao && dados.equipe_entrou > 0 && (
+          <div className="lc-eq-painel">
+            <h4>Interrupção da IA</h4>
+            <p className="lc-eq-painel__sub">Quando a equipe entra na conversa</p>
+            <div className="lc-interrupcao__par">
+              <div className="is-interrompeu">
+                <strong>{pct(dados.interrupcao.interrompeu.pct)}</strong>
+                <span>entrou com a IA <b>esperando o lead</b> ({n(dados.interrupcao.interrompeu.leads)})</span>
+                <small>{dados.interrupcao.interrompeu.minutos_mediana != null ? `${n(dados.interrupcao.interrompeu.minutos_mediana)} min depois da IA (mediana) · ` : ""}{n(dados.interrupcao.interrompeu.ate_5_min)} em até 5 min · contratos: {n(dados.interrupcao.interrompeu.contratos)} ({pct(dados.interrupcao.interrompeu.conversao)})</small>
+              </div>
+              <div className="is-ajudou">
+                <strong>{pct(dados.interrupcao.ajudou.pct)}</strong>
+                <span>entrou para <b>responder o lead</b> ({n(dados.interrupcao.ajudou.leads)})</span>
+                <small>{dados.interrupcao.ajudou.minutos_mediana != null ? `${n(dados.interrupcao.ajudou.minutos_mediana)} min depois do lead (mediana) · ` : ""}contratos: {n(dados.interrupcao.ajudou.contratos)} ({pct(dados.interrupcao.ajudou.conversao)})</small>
+              </div>
             </div>
-            <div className="is-ajudou">
-              <strong>{pct(dados.interrupcao.ajudou.pct)}</strong>
-              <span>entrou para <b>responder o lead</b> ({n(dados.interrupcao.ajudou.leads)})</span>
-              <small>
-                {dados.interrupcao.ajudou.minutos_mediana != null ? `${n(dados.interrupcao.ajudou.minutos_mediana)} min depois do lead (mediana) · ` : ""}
-                viraram contrato: {n(dados.interrupcao.ajudou.contratos)} ({pct(dados.interrupcao.ajudou.conversao)})
-              </small>
-            </div>
+            {dados.interrupcao.interrompeu_por_etapa.length > 0 && (
+              <p className="lc-eq-painel__sub" style={{ marginTop: 8 }}>Onde interrompe: {dados.interrupcao.interrompeu_por_etapa.map((e) => `${e.etapa} ${n(e.leads)}`).join(" · ")}</p>
+            )}
           </div>
-          {dados.interrupcao.interrompeu_por_etapa.length > 0 && (
-            <p className="lc-ini-cartao__sub" style={{ margin: "6px 0 0" }}>
-              Onde interrompe: {dados.interrupcao.interrompeu_por_etapa.map((e) => `${e.etapa} ${n(e.leads)}`).join(" · ")}
-            </p>
-          )}
-        </div>
-      )}
-      {dados.conversao_por_etapa.length > 0 && (
-        <>
-          <p className="lc-ini-cartao__sub" style={{ marginTop: 14 }}>Onde a equipe entrou e quanto virou contrato:</p>
-          <ol className="lc-interacao__lista">
-            {dados.conversao_por_etapa.map((e) => (
-              <li key={e.etapa}>
-                <span className="lc-interacao__rotulo">{e.etapa} · {n(e.leads)} {e.leads === 1 ? "lead" : "leads"}</span>
-                <span className="lc-interacao__barra" aria-hidden><i style={{ width: `${Math.min(100, e.pct ?? 0)}%` }} /></span>
-                <span className="lc-interacao__valor">{pct(e.pct)}</span>
-                <span className="lc-interacao__qtd">{n(e.contratos)}</span>
-                <span />
-              </li>
-            ))}
-          </ol>
-        </>
-      )}
+        )}
+        {dados.conversao_por_etapa.length > 0 && (
+          <div className="lc-eq-painel">
+            <h4>Onde a equipe entra e quanto converte</h4>
+            <p className="lc-eq-painel__sub">Leads em que a equipe entrou, por etapa, e quantos viraram contrato</p>
+            <ol className="lc-eq-barras">
+              {dados.conversao_por_etapa.map((e) => (
+                <li key={e.etapa}>
+                  <span className="lc-eq-barras__rot">{e.etapa}<small>{n(e.leads)} {e.leads === 1 ? "lead" : "leads"}</small></span>
+                  <span className="lc-eq-barras__barra" aria-hidden><i style={{ width: `${Math.max(2, Math.min(100, e.pct ?? 0))}%` }} /></span>
+                  <span className="lc-eq-barras__val">{pct(e.pct)}<small>{n(e.contratos)} contr.</small></span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </div>
+
       {dados.leads_para_conferir.length > 0 && (
-        <div style={{ marginTop: 14 }}>
-          <button type="button" className="lc-ini-link" onClick={() => setVerLista((v) => !v)} aria-expanded={verLista}>
-            {verLista ? "Esconder" : "Ver"} os contratos da equipe ({n(pendentes.length)} a conferir)
-          </button>
+        <div id="lc-eq-lista" className="lc-eq-lista">
+          <div className="lc-eq-lista__cab">
+            <h4>Contratos da equipe</h4>
+            <button type="button" className="lc-ini-link" onClick={() => setVerLista((v) => !v)} aria-expanded={verLista}>{verLista ? "Esconder" : "Mostrar"}</button>
+          </div>
           {verLista && (
             <>
-              <div className="lc-interacao__dias" role="tablist" style={{ marginTop: 10 }}>
-                <button type="button" role="tab" className={aba === "abertos" ? "is-ativo" : ""} aria-selected={aba === "abertos"} onClick={() => setAba("abertos")}>A conferir ({n(pendentes.length)})</button>
-                <button type="button" role="tab" className={aba === "feitos" ? "is-ativo" : ""} aria-selected={aba === "feitos"} onClick={() => setAba("feitos")}>Contados e conferidos ({n(feitos.length)})</button>
+              <div className="lc-eq-seg" role="tablist">
+                <button type="button" role="tab" className={aba === "abertos" ? "on" : ""} aria-selected={aba === "abertos"} onClick={() => setAba("abertos")}>A conferir ({n(pendentes.length)})</button>
+                <button type="button" role="tab" className={aba === "feitos" ? "on" : ""} aria-selected={aba === "feitos"} onClick={() => setAba("feitos")}>Contados e conferidos ({n(feitos.length)})</button>
               </div>
               {lista.length === 0 ? <p className="lc-ini-cartao__sub">{aba === "abertos" ? "Nada para conferir agora. 🎉" : "Nenhum ainda."}</p> : (
-                <ul className="lc-interacao__conferir">
-                  {lista.map((l) => (
-                    <li key={l.id}>
-                      <button type="button" className="lc-ini-link" onClick={() => setAberto(l)}><MessagesSquare size={13} /> {l.nome || "Lead sem nome"}</button>
-                      <span> · {l.pelo_card ? "✅ contrato (pelo card)" : l.conferido === true ? "✅ assinou" : l.conferido === false ? "❌ não assinou" : pulados.has(l.id) ? "⏭️ não deu para saber" : "⏳ a conferir"}</span>
-                      {(l.escritorio || l.produto) && <span> · {[l.escritorio, l.produto].filter(Boolean).join(" / ")}</span>}
-                      <span> · equipe entrou em {data(l.equipe_em)}, na etapa {l.etapa_na_entrada}</span>
-                      <small> · {l.sinais.join(" · ")}</small>
-                    </li>
-                  ))}
+                <ul className="lc-conf-lista">
+                  {lista.map((l) => {
+                    const st = l.pelo_card ? ["ok", "Contrato (card movido pela equipe)"] : l.conferido === true ? ["ok", "Assinou"]
+                      : l.conferido === false ? ["nao", "Não assinou"] : pulados.has(l.id) ? ["neutro", "Não deu para saber"] : ["pendente", "A conferir"];
+                    return (
+                      <li key={l.id} className="lc-conf-item">
+                        <span className="lc-conf-av" aria-hidden>{(l.nome || "?").trim().charAt(0).toUpperCase()}</span>
+                        <div className="lc-conf-meio">
+                          <div className="lc-conf-linha1">
+                            <button type="button" className="lc-conf-nome" onClick={() => setAberto(l)} title="Abrir a conversa">{l.nome || "Lead sem nome"}</button>
+                            <span className={`lc-conf-st is-${st[0]}`}>{st[1]}</span>
+                          </div>
+                          <div className="lc-conf-linha2">
+                            {(l.escritorio || l.produto) && <span className="lc-conf-onde">{[l.escritorio, l.produto].filter(Boolean).join(" · ")}</span>}
+                            <span>Equipe entrou em <b>{data(l.equipe_em)}</b>, na etapa <b>{l.etapa_na_entrada}</b></span>
+                          </div>
+                          {l.sinais.length > 0 && <div className="lc-conf-sinais">{l.sinais.map((x) => <span key={x}>{x}</span>)}</div>}
+                        </div>
+                        <button type="button" className="lc-conf-abrir" onClick={() => setAberto(l)}><MessagesSquare size={14} />{st[0] === "pendente" ? "Conferir" : "Ver conversa"}</button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </>

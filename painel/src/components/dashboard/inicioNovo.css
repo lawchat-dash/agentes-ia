@@ -317,3 +317,86 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 .lc-interrupcao__par small { font-size: 12px; opacity: .7; }
 .lc-interrupcao__par .is-interrompeu { background: #fff7ed; border-color: #fed7aa; }
 .lc-interrupcao__par .is-ajudou { background: #f0faf7; border-color: #bbe5d6; }
+
+/* Contratos da equipe (Placar, 11/12): cada lead num cartão separado. */
+.lc-conf-lista { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.lc-conf-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px;
+  border-radius: 14px; background: #fff; border: 1px solid #E6ECE8; transition: border-color .2s, box-shadow .2s; }
+.lc-conf-item:hover { border-color: #C9E8D2; box-shadow: 0 6px 18px -12px rgb(16 24 40 / .25); }
+.lc-conf-av { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; color: #fff;
+  background: linear-gradient(145deg, #34D36B, #00852A); }
+.lc-conf-meio { min-width: 0; display: grid; gap: 4px; }
+.lc-conf-linha1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lc-conf-nome { font-size: 14px; font-weight: 700; color: #101828; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.lc-conf-nome:hover { color: #00852A; text-decoration: underline; }
+.lc-conf-st { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 99px; }
+.lc-conf-st.is-ok { background: #E6F7EC; color: #067A2B; } .lc-conf-st.is-nao { background: #FEECEC; color: #B42318; }
+.lc-conf-st.is-pendente { background: #FFF4E0; color: #9A5B00; } .lc-conf-st.is-neutro { background: #F2F4F7; color: #475467; }
+.lc-conf-linha2 { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; color: #475467; }
+.lc-conf-linha2 b { color: #101828; font-weight: 600; }
+.lc-conf-onde { font-weight: 600; color: #344054; }
+.lc-conf-onde::after { content: "·"; margin-left: 10px; color: #98A2B3; font-weight: 400; }
+.lc-conf-sinais { display: flex; flex-wrap: wrap; gap: 5px; }
+.lc-conf-sinais span { font-size: 11px; padding: 2px 8px; border-radius: 8px; background: #F4F6F5; border: 1px solid #E6ECE8; color: #475467; }
+.lc-conf-abrir { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+  background: #fff; border: 1px solid #D0D5DD; color: #344054; cursor: pointer; white-space: nowrap; }
+.lc-conf-abrir:hover { border-color: #00A32C; color: #00852A; }
+@media (max-width: 720px) { .lc-conf-item { grid-template-columns: auto minmax(0, 1fr); } .lc-conf-abrir { grid-column: 1 / -1; justify-self: start; } }
+
+/* Equipe × IA redesenhado (dono, 11/12): números grandes, sinais em faixa, dois painéis e a lista em cartões. */
+.lc-eq { gap: 16px; }
+.lc-eq-cab { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.lc-eq-cab h3 { margin: 0; display: flex; align-items: center; gap: 7px; font-size: 16px; font-weight: 700; color: #101828; }
+.lc-eq-cab h3 svg { width: 17px; height: 17px; color: #00A32C; }
+.lc-eq-cab p { margin: 4px 0 0; font-size: 13px; color: #667085; } .lc-eq-cab p b { color: #101828; }
+.lc-eq-filtros { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.lc-eq-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: #F2F4F7; }
+.lc-eq-seg button { padding: 6px 12px; border-radius: 9px; border: 0; background: none; font-size: 12.5px; font-weight: 600; color: #475467; cursor: pointer; }
+.lc-eq-seg button.on { background: #fff; color: #101828; box-shadow: 0 1px 3px rgb(16 24 40 / .12); }
+.lc-eq-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.lc-eq-kpi { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: 16px; border: 1px solid #E6ECE8; background: #fff; text-align: left; }
+.lc-eq-kpi span { font-size: 13px; font-weight: 600; color: #475467; }
+.lc-eq-kpi b { font-size: 34px; line-height: 1; font-weight: 800; letter-spacing: -.03em; color: #101828; }
+.lc-eq-kpi small { font-size: 12px; color: #667085; }
+.lc-eq-kpi.is-ia { background: linear-gradient(150deg, #ECFBF1, #fff 70%); border-color: #C9EFD5; } .lc-eq-kpi.is-ia b { color: #067A2B; }
+.lc-eq-kpi.is-junto { background: linear-gradient(150deg, #EEF4FF, #fff 70%); border-color: #D1E0FF; } .lc-eq-kpi.is-junto b { color: #1D4ED8; }
+.lc-eq-kpi.is-conferir { background: linear-gradient(150deg, #FFF6E5, #fff 70%); border-color: #F7DFA9; cursor: pointer; transition: transform .2s, box-shadow .2s; }
+.lc-eq-kpi.is-conferir b { color: #9A5B00; }
+.lc-eq-kpi.is-conferir:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -16px rgb(154 91 0 / .5); }
+.lc-eq-sinais { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.lc-eq-sinais > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: #F8FAF9; border: 1px solid #EEF2F0; }
+.lc-eq-sinais span { font-size: 11.5px; color: #667085; } .lc-eq-sinais b { font-size: 18px; color: #101828; } .lc-eq-sinais small { font-size: 11px; color: #98A2B3; }
+.lc-eq-duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.lc-eq-painel { padding: 16px; border-radius: 16px; border: 1px solid #E6ECE8; background: #fff; }
+.lc-eq-painel h4 { margin: 0; font-size: 14px; font-weight: 700; color: #101828; }
+.lc-eq-painel__sub { margin: 2px 0 10px; font-size: 12px; color: #667085; }
+.lc-eq-barras { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.lc-eq-barras li { display: grid; grid-template-columns: minmax(110px, 1.1fr) 2fr auto; gap: 10px; align-items: center; }
+.lc-eq-barras__rot { font-size: 13px; color: #344054; display: flex; flex-direction: column; } .lc-eq-barras__rot small { font-size: 11px; color: #98A2B3; }
+.lc-eq-barras__barra { height: 8px; border-radius: 99px; background: #EEF2F0; overflow: hidden; }
+.lc-eq-barras__barra i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #34D36B, #00A32C); }
+.lc-eq-barras__val { font-size: 13px; font-weight: 700; color: #101828; text-align: right; display: flex; flex-direction: column; } .lc-eq-barras__val small { font-size: 11px; font-weight: 400; color: #98A2B3; }
+.lc-eq-lista { padding-top: 4px; border-top: 1px dashed #E6ECE8; }
+.lc-eq-lista__cab { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 10px; }
+.lc-eq-lista__cab h4 { margin: 0; font-size: 14px; font-weight: 700; color: #101828; }
+@media (max-width: 900px) { .lc-eq-kpis { grid-template-columns: 1fr; } }
+
+/* Janela da conversa: topo, conversa no fundo do WhatsApp e os botões fixos embaixo. */
+.lc-eq-dialogo { max-height: 92vh; display: flex; flex-direction: column; }
+.lc-eq-dialogo__topo { display: flex; gap: 12px; align-items: flex-start; padding: 18px 20px 14px; border-bottom: 1px solid #EEF2F0; }
+.lc-eq-dialogo__nome { font-size: 17px; font-weight: 700; color: #101828; }
+.lc-eq-dialogo__sub { margin: 2px 0 0; font-size: 12.5px; color: #667085; } .lc-eq-dialogo__sub b { color: #344054; }
+.lc-eq-chat { flex: 1; min-height: 260px; max-height: 58vh; overflow-y: auto; margin: 0; border-radius: 0;
+  background: #EFEAE2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='2' cy='2' r='1' fill='%23d9d2c5'/%3E%3C/svg%3E"); padding: 16px; }
+.lc-eq-chat__vazio { text-align: center; color: #667085; font-size: 13px; padding: 30px 0; }
+.lc-eq-dialogo__rodape { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 14px 20px; border-top: 1px solid #EEF2F0; background: #fff; }
+.lc-eq-dialogo__pergunta { font-size: 13.5px; font-weight: 600; color: #101828; }
+.lc-eq-dialogo__ok { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; font-weight: 600; color: #067A2B; }
+.lc-eq-dialogo__botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.lc-eq-bt { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 11px; font-size: 13.5px; font-weight: 700;
+  border: 1px solid #D0D5DD; background: #fff; color: #344054; cursor: pointer; transition: background .15s, transform .1s; }
+.lc-eq-bt:hover:not(:disabled) { background: #F8FAFC; } .lc-eq-bt:active:not(:disabled) { transform: scale(.98); }
+.lc-eq-bt:disabled { opacity: .55; cursor: wait; }
+.lc-eq-bt.is-sim { background: #00A32C; border-color: #00A32C; color: #fff; } .lc-eq-bt.is-sim:hover:not(:disabled) { background: #008A25; }
+.lc-eq-bt.is-nao { border-color: #FDA29B; color: #B42318; } .lc-eq-bt.is-nao:hover:not(:disabled) { background: #FEF3F2; }
+.lc-eq-bt.is-link { border: 0; background: none; color: #475467; text-decoration: underline; padding: 0 6px; }
