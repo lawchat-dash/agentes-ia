@@ -53,6 +53,30 @@ from typing import Any, Iterable
 BRASILIA = timezone(timedelta(hours=-3))      # sem horário de verão desde 2019 (e o Windows não tem tzdata)
 MARCA = "n8n"
 MOTIVO_TURNO = "importado_n8n"
+# 11/12: com 10 conexões a importação ocupou o pool do Supabase e DERRUBOU o sistema em produção. Agora: no máximo
+# 2 conexões (teto 3), pausa entre leads e vigia da saúde do sistema (para sozinho se ele ficar lento ou cair).
+TRABALHADORES = 2
+TETO_TRABALHADORES = 3
+PAUSA_ENTRE_LEADS_S = 0.2
+VIGIA_A_CADA = 25                    # leads
+VIGIA_URL = os.environ.get("AGENTESIA_SAUDE_URL", "https://agentesia.lawchat.com.br/saude")
+VIGIA_LIMITE_S = 2.0
+
+
+class SistemaSobCarga(SystemExit):
+    """O sistema em produção ficou lento ou caiu durante a importação: para tudo (retomar depois é seguro)."""
+
+
+def _saude() -> tuple[bool, str]:
+    import time
+    import urllib.request
+    inicio = time.monotonic()
+    try:
+        with urllib.request.urlopen(VIGIA_URL, timeout=VIGIA_LIMITE_S * 3) as r:
+            gasto = time.monotonic() - inicio
+            return (r.status == 200 and gasto <= VIGIA_LIMITE_S), f"HTTP {r.status} em {gasto:.1f} s"
+    except Exception as erro:          # noqa: BLE001 — qualquer falha conta como sistema mal
+        return False, f"falhou ({erro})"
 ORIGEM_ETAPA = "importacao_n8n"
 
 # ------------------------------------------------------------------------------------------------ configuração por cliente
@@ -272,7 +296,7 @@ class Banco:
     async def abrir(self) -> "Banco":
         if self.url:
             import asyncpg
-            self.pool = await asyncpg.create_pool(self.url, min_size=1, max_size=4, statement_cache_size=0)
+            self.pool = await asyncpg.create_pool(self.url, min_size=1, max_size=min(TRABALHADORES, TETO_TRABALHADORES), statement_cache_size=0)
         return self
 
     async def fechar(self) -> None:
@@ -411,11 +435,34 @@ async def importar(leads: list[LeadAntigo], destino: Banco, id_escritorio: str, 
     ctx = await contexto_destino(destino, id_escritorio, cfg["numero_ia"])
     agora = datetime.now(timezone.utc)
     conta: Counter = Counter()
-    for i in range(0, len(leads), 200):
-        async with destino.pool.acquire() as con, con.transaction():
-            for lead in leads[i:i + 200]:
+    # 11/12: o banco fica longe (us-west-2) e cada lead faz ~12 idas e voltas; um lead por vez levaria ~6 h para o
+    # Gasparotto. TRABALHADORES leads em paralelo, cada um na sua transação (cada lead é um telefone diferente).
+    fila = list(leads)
+    feitos = 0
+    parar: list[str] = []
+    ok, como = await asyncio.to_thread(_saude)
+    if not ok:
+        raise SistemaSobCarga(f"O sistema não está saudável antes de começar ({como}). Nada foi gravado.")
+
+    async def trabalhador() -> None:
+        nonlocal feitos
+        while fila and not parar:
+            lead = fila.pop()
+            async with destino.pool.acquire() as con, con.transaction():
                 await _gravar_lead(con, lead, ctx, id_escritorio, cfg, cliente, agora, conta, atualizar)
-        print(f"  {min(i + 200, len(leads))}/{len(leads)} leads", flush=True)
+            feitos += 1
+            if feitos % VIGIA_A_CADA == 0:
+                ok, como = await asyncio.to_thread(_saude)
+                if not ok:
+                    parar.append(como)
+            if feitos % 200 == 0 or feitos == len(leads):
+                print(f"  {feitos}/{len(leads)} leads", flush=True)
+            await asyncio.sleep(PAUSA_ENTRE_LEADS_S)
+
+    await asyncio.gather(*(trabalhador() for _ in range(min(TRABALHADORES, TETO_TRABALHADORES))))
+    if parar:
+        raise SistemaSobCarga(f"Parei em {feitos}/{len(leads)}: o sistema ficou mal ({parar[0]}). O que entrou fica; "
+                              "rode de novo quando ele estiver bem (o já importado é pulado).")
     return conta
 
 
