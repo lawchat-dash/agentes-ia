@@ -114,6 +114,14 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
 
     assert any(o["nome"] == "Placar A" for o in r["opcoes_escritorios"])
 
+    # 11/12 (migração do Gasparotto): a conversa trazida do n8n (id_externo "n8n:...") não é desta IA e não vira defeito
+    await pool.execute("update agentesia_mensagens set id_externo = 'n8n:' || id::text "
+                       "where id_lead = $1::uuid and texto ilike '%carteira assinada%'", a["lead"])
+    importada = {d["codigo"]: d for d in (await pl.calcular_placar(pool, "7d", a["escritorio"]))["defeitos"]}
+    assert importada["pergunta_repetida"]["conversas"] == 0 and importada["fala_de_robo"]["conversas"] == 0
+    await pool.execute("update agentesia_mensagens set id_externo = null where id_lead = $1::uuid "
+                       "and id_externo like 'n8n:%'", a["lead"])
+
     # o número de suporte da LawChat não conta, mesmo com a IA respondendo
     await pool.execute("update agentesia_contatos set telefone_normalizado = '553140035627' "
                        "where id = (select id_contato from agentesia_leads where id = $1::uuid)", a["lead"])

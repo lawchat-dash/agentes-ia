@@ -449,6 +449,9 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                                   from agentesia_mensagens m
                                   join ld on ld.id = m.id_lead
                                  where m.enviada_em >= $1 and m.autor in ('lead', 'ia', 'humano'){filtro}
+                                   -- 11/12 (migração do Gasparotto): a conversa trazida do fluxo antigo (id_externo
+                                   -- "n8n:...") é do n8n, não desta IA: não entra nos defeitos (pergunta repetida etc.)
+                                   and coalesce(m.id_externo, '') not like 'n8n:%'
                                  order by m.id_lead, m.enviada_em""", *args)
     q_erros = pool.fetch(f"""select t.id_lead::text as lead, t.iniciado_em as em from agentesia_turnos t
                                   where t.iniciado_em >= $1 and t.situacao = 'erro' and t.modo = 'producao'

@@ -717,7 +717,7 @@ async def _transcrever(bruto: bytes, nome: str) -> str | None:
 
 
 # ------------------------------------------------------------------------------------------------ Helena (noite da virada)
-async def helena(destino: Banco, id_escritorio: str, gravar: bool, incluir_pausados: bool = False) -> Counter:
+async def helena(destino: Banco, id_escritorio: str, gravar: bool, incluir_pausados: bool = False, dias: int = 0) -> Counter:
     """Atendimentos ABERTOS dos leads importados -> 🤖 Comercial IA; etiqueta da etapa no contato.
 
     - O atendimento aberto é procurado pelo contato (telefone), não pelo id_chat do Dashboard: esse é o da 1ª conversa e
@@ -747,17 +747,25 @@ async def helena(destino: Banco, id_escritorio: str, gravar: bool, incluir_pausa
              join agentesia_contatos c on c.id = l.id_contato
              left join agentesia_agente_etapas e on e.id = l.id_etapa
             where l.id_escritorio = $1::uuid and l.origem->>'importado_de' = $2
-              and not (coalesce(l.origem->'importacao', '{}'::jsonb) ? 'helena_antes')""",
-        id_escritorio, MARCA)
+              and not (coalesce(l.origem->'importacao', '{}'::jsonb) ? 'helena_antes')
+              and ($3::int = 0 or greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em)
+                                   > now() - make_interval(days => $3::int))""",
+        id_escritorio, MARCA, dias)
     for lead in leads:
         if lead["estado"] == "pausado" and not incluir_pausados:
             conta["pausado_fica_com_a_equipe"] += 1
             continue
         try:
-            achados = await h._pedir("POST", "core/v1/contact/filter",
-                                     json={"phoneNumber": lead["telefone_normalizado"], "includeDetails": ["Tags"]})
-            itens = achados.get("items", achados) if isinstance(achados, dict) else (achados or [])
-            contato = itens[0] if itens else None
+            # A Helena acha o contato pelo número SEM o 55 (com o 55 a busca volta vazia, 11/12); confere o final.
+            fone = lead["telefone_normalizado"] or ""
+            contato = None
+            for busca in ([fone[2:], fone] if fone.startswith("55") else [fone]):
+                achados = await h._pedir("POST", "core/v1/contact/filter",
+                                         json={"phoneNumber": busca, "includeDetails": ["Tags"]})
+                itens = achados.get("items", achados) if isinstance(achados, dict) else (achados or [])
+                contato = next((c for c in itens if re.sub(r"\D", "", str(c.get("phoneNumber") or ""))[-8:] == fone[-8:]), None)
+                if contato:
+                    break
             if not contato:
                 conta["contato_nao_encontrado"] += 1
                 continue
@@ -816,6 +824,7 @@ async def principal(argv: list[str] | None = None) -> int:
     ap.add_argument("--decisoes", help="importar: JSON telefone -> [etapa, estado, motivo, ia_mais_humano, evidências]")
     ap.add_argument("--extras", help="importar: JSON com leads que só existem no CRM (card criado à mão)")
     ap.add_argument("--incluir-pausados", action="store_true", help="helena: move também quem a equipe atende")
+    ap.add_argument("--dias", type=int, default=0, help="helena: só leads com conversa nos últimos N dias (0 = todos)")
     a = ap.parse_args(argv)
     if getattr(a, "decisoes", None):
         DECISOES.update(json.load(open(a.decisoes, encoding="utf-8")))
@@ -835,7 +844,7 @@ async def principal(argv: list[str] | None = None) -> int:
                 print(linha)
             return 0
         if a.acao == "helena":
-            print(dict(await helena(destino, a.escritorio, a.gravar, a.incluir_pausados)))
+            print(dict(await helena(destino, a.escritorio, a.gravar, a.incluir_pausados, a.dias)))
             return 0
         api = a.fonte == "api"
         origem = await Banco(None if api else os.environ.get("N8N_ORIGEM_PG_URL"), "qgkllziifgiydrcpdgyl").abrir()
