@@ -683,7 +683,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     detail?: string;
     tecnico?: string;
   } | null>(null);
-  const syncWhatsapp = async () => {
+  const syncWhatsapp = async (opcoes?: { silencioso?: boolean }) => {
     setSyncingWa(true);
     setWaSyncError(null);
     try {
@@ -732,7 +732,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         });
         toast.warning("Nenhum número encontrado", { id: "ativar-sync-whatsapp" });
       } else {
-        toast.success(`${normalized.length} número(s) encontrado(s)`, { id: "ativar-sync-whatsapp" });
+        if (!opcoes?.silencioso) toast.success(`${normalized.length} número(s) encontrado(s)`, { id: "ativar-sync-whatsapp" });
       }
     } catch (e: any) {
       setWaNumbers([]);
@@ -749,12 +749,14 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     }
   };
 
-  // Ativação nova (ou voltou da lixeira): já busca os números ao abrir, sem o cliente ter de achar o "Sincronizar"
+  // Ao abrir (ativação nova, volta da lixeira ou edição): já busca os números, sem o cliente ter de achar o "Sincronizar"
   // (o anterior pode estar com outro produto). Uma vez só, quando a conta estiver carregada.
   const buscouNumeros = useRef(false);
   useEffect(() => {
     if (buscouNumeros.current || !workspace?.id) return;
-    if (reativando || !isEdit) { buscouNumeros.current = true; syncWhatsapp(); }
+    // 11/12 (dono): na edição também busca sozinho; sem isso o passo do número abria vazio ("Pode ser depois") até
+    // a pessoa clicar em Buscar de novo, parecendo erro. Na edição a busca não troca o número escolhido.
+    buscouNumeros.current = true; syncWhatsapp({ silencioso: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace?.id]);
 
@@ -2001,6 +2003,9 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                   </div>
                 </Card>
 
+                {/* Resumo do contrato (11/12): integração à parte, logo abaixo da ZapSign */}
+                {editData?.weaverAgentId && <ResumoContratoProduto idAgente={editData.weaverAgentId} />}
+
                 {/* Em breve */}
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#98A2B3] pt-3 pb-0.5">Em breve</div>
                 {[
@@ -3186,7 +3191,6 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             )}
             {step === 3 && <div className="ag-conteudo"><AnimatePresence mode="wait" initial={false}>{renderConteudo()}</AnimatePresence></div>}
             {step === 4 && renderIntegracoes(() => setZapsignOpen(true), { semCabecalho: true, conectado: zapStatus === "ok", modelo: zapModelo ?? null })}
-            {step === 4 && editData?.weaverAgentId && <div style={{ maxWidth: 980, margin: "0 auto" }}><ResumoContratoProduto idAgente={editData.weaverAgentId} /></div>}
             {step === 5 && (editData?.weaverAgentId
               ? <div className="ag-cena fu-guia-etapa"><AbaFollowup agente={{ id: editData.weaverAgentId, nome: name } as Agente} soCadencia /></div>
               : <div className="ag-erro">Este produto ainda não tem agente criado: o follow-up aparece depois de ativar.</div>)}
@@ -3399,7 +3403,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                       </span>
                     </Label>
                     {(!isEdit || changingNumber) && (
-                      <Button onClick={syncWhatsapp} disabled={syncingWa} variant="outline" size="sm" className="shrink-0">
+                      <Button onClick={() => void syncWhatsapp()} disabled={syncingWa} variant="outline" size="sm" className="shrink-0">
                         {syncingWa ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="size-3.5 mr-1.5" />}
                         Buscar de novo
                       </Button>
@@ -3468,7 +3472,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                           tipo={waSyncError.tipo}
                           titulo={waSyncError.title}
                           acoes={<>
-                            <Button type="button" size="sm" variant="outline" onClick={syncWhatsapp} disabled={syncingWa}>
+                            <Button type="button" size="sm" variant="outline" onClick={() => void syncWhatsapp()} disabled={syncingWa}>
                               {syncingWa ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="size-3.5 mr-1.5" />}
                               {syncingWa ? "Tentando..." : "Tentar de novo"}
                             </Button>
