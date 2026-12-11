@@ -247,8 +247,16 @@ async def test_b_analise_humana_sem_transferencia_configurada_so_pausa_e_avisa(e
 
 
 # ============================================================================ c) a equipe move o card na Helena
+async def _seguir_coluna(e2e: Cenario) -> None:
+    """11/12 (regra geral do dono, bc983ac): mover o card não troca o agente. Estes testes cobrem a opção que ainda
+    troca (seguir_coluna_do_crm = true)."""
+    await e2e.pool.execute("update agentesia_agentes set config = config || '{\"seguir_coluna_do_crm\": true}'::jsonb where id = $1::uuid",
+                           e2e.ids["agente"])
+
+
 async def test_c_equipe_move_o_card_e_a_ia_responde_como_o_agente_da_coluna(e2e: Cenario):
     await _funil_completo(e2e)
+    await _seguir_coluna(e2e)
     await e2e.pool.execute(
         """update agentesia_agentes set config = jsonb_set(config, '{catalogo,papeis,closer,boas_vindas}',
                   '"Oi! Sou a Ana, do time comercial, e agora sigo com você."'::jsonb) where id = $1::uuid""", e2e.ids["agente"])
@@ -281,6 +289,7 @@ async def test_c_equipe_move_o_card_e_a_ia_responde_como_o_agente_da_coluna(e2e:
 
 async def test_c_coluna_sem_etapa_card_de_outro_painel_e_lead_encerrado_nao_mudam_nada(e2e: Cenario):
     await _funil_completo(e2e)
+    await _seguir_coluna(e2e)
     e2e.ia.etapa = lambda _s, _c: responde("Oi!")
     await e2e.chega(e2e.do_lead("oi"))
     assert (await e2e.chega(_card_movido(e2e, "col-arquivo")))["motivo"] == "coluna_sem_etapa"
@@ -306,7 +315,7 @@ async def test_c_escritorio_pode_desligar_a_troca_pelo_card(e2e: Cenario):
                            e2e.ids["agente"])
     e2e.ia.etapa = lambda _s, _c: responde("Oi!")
     await e2e.chega(e2e.do_lead("oi"))
-    assert (await e2e.chega(_card_movido(e2e, COLUNAS["closer"])))["motivo"] == "seguir_coluna_desligado"
+    assert (await e2e.chega(_card_movido(e2e, COLUNAS["closer"])))["motivo"] == "card_nao_muda_agente"   # regra geral (11/12): o card só alimenta os relatórios
     assert (await e2e.lead())["etapa"] == "sdr"
 
 
@@ -329,7 +338,7 @@ async def test_d_troca_pelo_painel_move_card_etiqueta_e_nota_na_helena(e2e: Cena
         "select count(*) from agentesia_alteracoes where id_registro = $1::uuid and acao = 'trocar_etapa'", lead["id"]) == 1
 
     # A Helena avisa que o card mudou de coluna (foi a LawChat que moveu): nada muda de novo, sem laço.
-    assert (await e2e.chega(_card_movido(e2e, COLUNAS["contratos"])))["motivo"] == "ja_estava"
+    assert (await e2e.chega(_card_movido(e2e, COLUNAS["contratos"])))["motivo"] == "card_nao_muda_agente"   # 11/12: o card não troca o agente (o eco não muda nada)
     assert _nota(e2e, "contratos") == 1 and e2e.helena.movimentos_de_card()[-1] == (card, COLUNAS["contratos"])
     await e2e.chega(e2e.do_lead("certo"))
     assert linhas["contratos"] in e2e.pedidos("etapa")[-1]["sistema"]
@@ -393,6 +402,7 @@ async def test_e_arroba_invalido_e_barrado_e_avisado(e2e: Cenario):
 # ============================================================================ f) troca dupla e concorrente
 async def test_f_aviso_do_card_repetido_ou_simultaneo_troca_uma_vez_so(e2e: Cenario):
     await _funil_completo(e2e)
+    await _seguir_coluna(e2e)
     e2e.ia.etapa = lambda _s, _c: responde("Oi!")
     await e2e.chega(e2e.do_lead("oi"))
     corpo = _card_movido(e2e, COLUNAS["closer"])
@@ -411,6 +421,7 @@ async def test_f_aviso_atrasado_do_card_que_a_lawchat_moveu_nao_volta_o_lead(e2e
     """A IA passou SDR -> Closer (a LawChat moveu o card) e a equipe, pelo painel, já pôs o lead em Contratos. O aviso
     da Helena sobre o movimento para a coluna do Closer chega atrasado: o lead não volta (troca dupla barrada)."""
     await _funil_completo(e2e)
+    await _seguir_coluna(e2e)
     e2e.ia.etapa = lambda _s, c: responde("Entendi.", FRASE_CLOSER, transferir_para="closer") \
         if "sequela" in c.split("MENSAGENS NOVAS")[-1] else responde("Oi!")
     await e2e.chega(e2e.do_lead("oi"))

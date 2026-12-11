@@ -192,10 +192,11 @@ async def _cenario_pg(pool, nome, quantas, *, etapa=None, nome_contato="'Maria'"
         esc, contato, canal, id_etapa, datetime(2026, 11, 20, 13, 5, tzinfo=timezone.utc)))
     turno_id = await pool.fetchval("insert into agentesia_turnos (id_escritorio, id_lead, modo) values ($1, $2, 'teste') returning id", esc, lead)
     inicio = datetime(2026, 11, 20, 13, 0, tzinfo=timezone.utc)
-    await pool.executemany(
-        """insert into agentesia_mensagens (id_escritorio, id_lead, id_turno, autor, texto, enviada_em)
-           values ($1, $2, $3, $4, $5, $6)""",
-        [(esc, lead, turno_id, "lead" if i % 2 == 0 else "ia", f"antiga {i}", inicio + timedelta(minutes=i)) for i in range(quantas)])
+    if quantas:     # executemany com lista vazia deixa a conexão "ocupada" no banco de teste (asyncpg + PGlite)
+        await pool.executemany(
+            """insert into agentesia_mensagens (id_escritorio, id_lead, id_turno, autor, texto, enviada_em)
+               values ($1, $2, $3, $4, $5, $6)""",
+            [(esc, lead, turno_id, "lead" if i % 2 == 0 else "ia", f"antiga {i}", inicio + timedelta(minutes=i)) for i in range(quantas)])
     # mensagem do lead ainda sem turno: fica fora do histórico e da conta
     await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, texto, enviada_em) values ($1, $2, 'lead', 'pendente', $3)",
                        esc, lead, inicio + timedelta(days=1))

@@ -145,6 +145,9 @@ async def test_executor_cria_move_etiqueta_e_tenta_de_novo():
         await enfileirar(lead, automacoes.montar_acoes(CONFIG, {"id_painel": "p1"}, ["lead_novo"],
                                                        id_lead=str(lead), id_turno="t1"))
         helena = HelenaGravando(falhar_tags=1)
+        # Ações pendentes de outros testes no mesmo banco (ex.: o resumo para o Closer) não podem passar na frente.
+        await pool.execute("""update agentesia_acoes set situacao = 'cancelada'
+                               where situacao in ('pendente', 'executando') and id_lead <> $1""", lead)
         executor = Executor(pool, "https://api.helena.run", helena_por_token=lambda token, url: HelenaConta(
             token, url, httpx.AsyncClient(transport=httpx.MockTransport(helena))))
         await executor.rodar_uma_vez()

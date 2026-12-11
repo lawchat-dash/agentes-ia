@@ -152,7 +152,7 @@ async def test_saude_do_numero_e_testar_conexao(ambiente):  # noqa: F811
     saude = (await cliente.get("/api/saude/numeros", headers=h)).json()
     por_agente = {a["id"]: a for a in saude["agentes"]}
     assert por_agente[a1["id"]]["selo"]["tipo"] == "recebendo" and 4 <= por_agente[a1["id"]]["selo"]["minutos"] <= 6
-    assert por_agente[a2["id"]]["selo"]["tipo"] == "parado" and por_agente[a2["id"]]["selo"]["minutos"] >= 3 * 24 * 60
+    assert por_agente[a2["id"]]["selo"]["tipo"] == "parado" and por_agente[a2["id"]]["selo"]["minutos"] >= 3 * 24 * 60 - 2   # relógio do banco x do app
     por_canal = {c["id"]: c for c in saude["canais"]}
     assert por_canal[comum["id"]]["selo"]["tipo"] == "recebendo" and por_canal[comum["id"]]["nome_agente"] == "Júlia"
 

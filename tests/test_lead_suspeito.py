@@ -261,7 +261,10 @@ async def test_postgres_dispara_eco_da_etiqueta_ignorado_e_religar_pela_etiqueta
             return corpo
 
         for _ in range(4):
-            assert (await atendimento.receber(chega(CLARO)))["feito"] == "agendado"
+            # Da 2ª em diante a mensagem de robô também é reconhecida como resposta automática (só grava, a IA não
+            # responde); a contagem de iguais segue e a 5ª dispara a suspeita.
+            r_ = await atendimento.receber(chega(CLARO))
+            assert r_["feito"] == "agendado" or r_.get("motivo") == "resposta_automatica"
         resultado = await atendimento.receber(chega(CLARO))
         assert resultado["suspeita"] == "repetidas"
         await atendimento.aguardar_esperas()
@@ -300,7 +303,8 @@ async def test_postgres_dispara_eco_da_etiqueta_ignorado_e_religar_pela_etiqueta
         assert "descartadas" in nota
         # Só o que veio depois do disparo conta: as 5 antigas não disparam de novo.
         assert await repo.mensagens_para_suspeita(id_lead, 18) == []
-        assert (await atendimento.receber(chega(CLARO)))["feito"] == "agendado"
+        r_ = await atendimento.receber(chega(CLARO))             # robô repetido: agenda ou só grava (resposta automática)
+        assert r_["feito"] == "agendado" or r_.get("motivo") == "resposta_automatica"
         assert len(await repo.mensagens_para_suspeita(id_lead, 18)) == 1
         for tarefa in list(atendimento._esperas.values()):
             tarefa.cancel()
