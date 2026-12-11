@@ -158,8 +158,18 @@ async def _ciclo(app: FastAPI):
 
         async def indexar_conhecimento() -> None:
             # Documentos novos da base de conhecimento viram trechos com vetor (na hora do envio ou a cada 30 s).
-            from app.conhecimento_indice import indexar_pendentes
+            # A cada 10 min, o FAQ e as objeções de todos os agentes viram documento da base (10/12): o que mudou pela
+            # ativação ou pela sincronização do produto também ganha vetor, sem depender de salvar o agente.
+            import time
+            from app.conhecimento_indice import indexar_pendentes, sincronizar_virtuais_de_todos
+            ultima_sincronia = float("-inf")
             while True:
+                if time.monotonic() - ultima_sincronia >= 600:
+                    ultima_sincronia = time.monotonic()
+                    try:
+                        await sincronizar_virtuais_de_todos(repo._pool)
+                    except Exception:
+                        log.exception("falha ao sincronizar o FAQ e as objeções na base")
                 try:
                     await indexar_pendentes(repo._pool, vetorizador)
                 except Exception:

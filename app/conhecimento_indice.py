@@ -268,6 +268,24 @@ async def sincronizar_virtuais(pool: Any, id_escritorio: str, id_agente: str, co
     return mudaram
 
 
+async def sincronizar_virtuais_de_todos(pool: Any) -> int:
+    """FAQ e objeções de todos os agentes vivos viram documento da base (10/12: só o salvar do agente no painel fazia
+    isso; os agentes da ativação e da sincronização de produto nunca tiveram o FAQ com vetor, e o FAQ grande — 75
+    perguntas no BPC — só chegava à IA pela busca por palavras). Texto igual não muda nada (upsert só marca
+    'processando' quando o texto mudou). Devolve quantos documentos vão ser reindexados."""
+    agentes = await pool.fetch(
+        """select id, id_escritorio, config->'conhecimento' as conhecimento from agentesia_agentes
+            where situacao <> 'arquivado' and config ? 'conhecimento'""")
+    total = 0
+    for a in agentes:
+        conhecimento = a["conhecimento"]
+        conhecimento = json.loads(conhecimento) if isinstance(conhecimento, str) else (conhecimento or {})
+        if not any(base.itens_da_config(conhecimento)):
+            continue
+        total += await sincronizar_virtuais(pool, str(a["id_escritorio"]), str(a["id"]), conhecimento)
+    return total
+
+
 async def _trechos_do_documento(pool: Any, doc: Any) -> list[dict[str, Any]]:
     """Trechos a gravar: [{titulo, conteudo, fonte, papeis}]."""
     if doc["tipo"] in FONTE_DO_TIPO:
