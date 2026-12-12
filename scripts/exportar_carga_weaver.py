@@ -138,8 +138,10 @@ def principal() -> None:
                 "id_sessao": l["sessao"], "card": l["card"], "criado_em": iso(l["created_at"]),
                 "ultima_lead": ultima_lead, "ultima_ia": ultima_ia,
                 "fim": max((c[6] for c in conversa), default=iso(l["updated_at"])),
-                "etapas": [[ETAPA[h["etapa_para"]], iso(h["created_at"])] for h in etapas_antigas]
-                          or [[codigo, iso(l["created_at"])]],
+                # A assinatura entra com a data real (é ela que o Placar e a tela do cliente contam).
+                "etapas": ([[ETAPA[h["etapa_para"]], iso(h["created_at"])] for h in etapas_antigas]
+                           or [[ETAPA[etapa], iso(l["created_at"])]])
+                          + ([["contrato_assinado", d["assinado_em"]]] if d.get("assinado_em") else []),
                 "msgs": conversa,
             }
             f.write(json.dumps(registro, ensure_ascii=False, default=str) + "\n")

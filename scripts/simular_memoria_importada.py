@@ -35,7 +35,7 @@ for c in ("config",):
     if isinstance(ag.get(c), str): ag[c] = json.loads(ag[c])
 
 leads = q(f"""select l.id, e.codigo etapa, l.estado from agentesia_leads l join agentesia_agente_etapas e on e.id=l.id_etapa
-  where l.id_escritorio='{E}' and l.origem->>'importado_de'='n8n' and l.estado='ativo' and e.codigo in ('sdr','closer','contratos')
+  where l.id_escritorio='{E}' and coalesce(l.origem->>'importado_de','')<>'' and l.estado='ativo' and e.codigo in ('sdr','closer','contratos','periododegraca')
     and (select count(*) from agentesia_mensagens m where m.id_lead=l.id) between 10 and 60
     and (select m.autor from agentesia_mensagens m where m.id_lead=l.id order by m.enviada_em desc limit 1) in ('ia','automacao')
     and l.ultima_resposta_ia_em > now() - interval '40 days'
