@@ -331,7 +331,9 @@ _NAO_E_NOME = {"ola", "oi", "bom", "boa", "dia", "tarde", "noite", "eu", "minha"
                "estava", "trabalho", "trabalhava", "frentista", "auxiliar", "ajudante", "pedreiro", "motorista",
                "senhor", "senhora", "doutor", "doutora", "moca", "moco", "querida", "amiga", "amigo", "pode", "certo", "entendi", "acidente", "moto", "carro",
                # Salário-Maternidade e rótulos do sistema (teste com a IA real, 29/11: "Certo, Lead." e nome = "gravida")
-               "lead", "cliente", "contato", "teste", "usuario", "gravida", "gestante", "gravidez", "mae", "bebe", "nenem",
+               "lead", "cliente", "contato", "teste", "usuario",
+               # 12/12 (lead real, Elson): "Cadastro Único" virou o nome do lead ("Perfeito, Cadastro!" em 8 mensagens)
+               "cadastro", "cadunico", "unico", "cras", "bolsa", "inss", "loas", "bpc", "beneficio", "laudo", "renda", "gravida", "gestante", "gravidez", "mae", "bebe", "nenem",
                "filho", "filha", "esposa", "marido", "desempregada", "desempregado", "autonoma", "autonomo", "mei", "clt",
                # Auxílio-Acidente (teste do dono, 01/12: "carpinteiro" à pergunta de nome e profissão virou nome)
                "carpinteiro", "carpinteira", "digitador", "digitadora", "eletricista", "soldador", "servente", "pintor",

@@ -2677,7 +2677,10 @@ _RISCO_A_VIDA = re.compile(
     r"morrer de uma vez|nao vale (?:mais )?a pena viver|"
     # 10/12 (lead real, BPC): "Até contra a minha própria vida já tentei" passou sem o CVV.
     r"(?:tentei|tentou|atentei|atentou|atentar|atento) contra (?:a )?(?:minha |sua )?(?:propria )?vida|"
-    r"contra (?:a )?minha (?:propria )?vida|tentativa de (?:me matar|tirar (?:a )?minha vida))\b")
+    r"contra (?:a )?minha (?:propria )?vida|tentativa de (?:me matar|tirar (?:a )?minha vida)|"
+    # 12/12 (lead real, Elson): "veio mim dopei / se não eu ia fazer merda" passou sem o CVV nem o aviso à equipe.
+    r"me dopei|m[ei]m dopei|ia fazer (?:uma )?(?:merda|besteira|bobagem)(?: comigo)?|fazer (?:uma )?(?:merda|besteira|"
+    r"bobagem) comigo|tomei (?:um monte de|varios|todos os|a cartela de) (?:remedios?|comprimidos?))\b")
 # A resposta indica o CVV (o modelo achou o risco dito com outras palavras, pela regra da conversa): a equipe é avisada.
 # O 188 sozinho não basta (número de endereço nos dados do escritório): só o CVV ou o 188 dito como telefone.
 _RESPOSTA_COM_CVV = re.compile(r"\bcvv\b|\b(?:ligue|ligar|liga|telefone|disque)\b\D{0,20}\b188\b")
@@ -2800,8 +2803,18 @@ def _para_e_pra_quem(novas: list[str]) -> bool:
     return bool(_PARA_E_PRA_QUEM.search(texto)) and not _PARAR_DE_VERDADE.search(resto)
 
 
+# 12/12 (lead real, Elson): "por favor chega", "chegaaaa", "quero mais fala da minha vida com ia não", "melhor eu
+# bloquear" e a IA seguiu perguntando. Recado claro de parar, sem depender do extrator.
+_PAROU_DE_VEZ = re.compile(
+    r"^\W*(?:por favor\W*)?cheg(?:a+|ou)\W*(?:por favor|pf|pfv|ne)?\W*$"
+    r"|\b(?:vou|vo|melhor (?:e |eh )?eu|eu vou) (?:te |lhe )?bloque\w*"
+    r"|\bnao quero (?:mais )?fal\w* (?:\w+ ){0,4}com (?:a |uma |essa )?(?:ia|robo|maquina)\b"
+    r"|\bquero mais fal\w* (?:\w+ ){0,5}com (?:a |essa )?(?:ia|robo|maquina) nao\b")
+
+
 def _pediu_para_parar_numa_palavra(novas: list[str]) -> bool:
-    return any(_SO_PARAR.match(normalizar_texto(str(t or ""))) for t in novas or [])
+    return any(_SO_PARAR.match(normalizar_texto(str(t or ""))) or _PAROU_DE_VEZ.search(normalizar_texto(str(t or "")))
+               for t in novas or [])
 
 
 # ---------------------------------------------------------------------------- regras de situação rara (enxuto, 29/11)

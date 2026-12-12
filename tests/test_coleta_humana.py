@@ -48,3 +48,20 @@ def test_filho_a_vira_filho_quando_o_lead_disse_meu_filho():
     assert msgs[0]["texto"] == "Pra começar, me passa o nome completo do seu filho? Como está a rotina dele?"
     msgs = turno._sem_genero_neutro(_entrada(["minha filha"]), turno.Saida(), [_t("O(a) seu(sua) filho(a) estuda?")])
     assert msgs[0]["texto"] == "A sua filha estuda?"
+
+
+def test_chega_e_bloquear_param_e_dopei_e_risco():
+    assert turno._pediu_para_parar_numa_palavra(["por favor chega"])
+    assert turno._pediu_para_parar_numa_palavra(["chegaaaa"])
+    assert turno._pediu_para_parar_numa_palavra(["bom melhor e eu bloquear pois já não aguento"])
+    assert turno._pediu_para_parar_numa_palavra(["quero mais fala da minha vida com ia não"])
+    assert not turno._pediu_para_parar_numa_palavra(["chegou o laudo hoje"])
+    assert not turno._pediu_para_parar_numa_palavra(["chega de sofrer, quero o benefício dele"])
+    assert turno._risco_a_vida(["ontem pedi o meu outro filho olhar ele pra mim veio mim dopei", "se não eu ia fazer merda"])
+    assert not turno._risco_a_vida(["ele fez besteira na escola"])
+
+
+def test_cadastro_nao_e_nome():
+    from app.cerebro.catalogo import nome_valido
+    assert not nome_valido("Cadastro Único")
+    assert nome_valido("Carlos")
