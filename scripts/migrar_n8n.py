@@ -113,6 +113,29 @@ CLIENTES: dict[int, dict[str, Any]] = {
         # Partes do roteiro v2 sem gravação dele: ficam em texto (decisão do dono, 10/12). O produto vai para voz própria.
         "partes_em_texto": ["Objeção - Me enviar um áudio", "Objeção - Você é robô", "Como Fazer a Assinatura"],
     },
+    22: {
+        "nome": "Claudio Murilo Miranda",
+        "id_uuid_n8n": "7f0c97a9-d95e-4314-b62d-4aa913a57695",
+        "tabela_dashboard": "22 - Claudio Miranda Dashboard",
+        "tabela_followup": "22 - Claudio Miranda Followup",
+        "tabela_memoria": "claudiomiranda",
+        "numero_ia": "5531971176860",
+        "painel_crm": "70ca1c5a-d562-4a97-a583-df1c2837adb6",
+        "agente_nome": "Cláudio",
+        # 12/12: subidas pelo painel (roteiro de gravação), sempre a gravação MAIS NOVA de cada parte. O honorários.ogg
+        # de 11/2025 (mínimo de 3 salários) foi trocado pelo horarioclaudiomiranda.ogg de 03/2026 (mínimo de 4), que é
+        # o que o Closer do n8n manda hoje. O zapsing.mp4 (32 MB) foi em 720p (5 MB).
+        "midias": [
+            ("contatoinicial.ogg", "Video Inicial"),
+            ("comofunciona.ogg", "Como Funciona o Auxílio-Acidente"),
+            ("horarioclaudiomiranda.ogg", "Honorários"),
+            ("assinaturacontrato.ogg", "Assinatura do Contrato"),
+            ("zapsing.mp4", "Vídeo Como Fazer a Assinatura"),
+            ("contratoassinado.ogg", "geral:contrato_assinado"),
+        ],
+        "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/22%20-%20Claudio%20Miranda/",
+        "partes_em_texto": [],
+    },
 }
 PRODUTO_AUXILIO_V2 = "125c949d-c803-42b9-bec9-c604bf9ff147"
 
@@ -141,6 +164,7 @@ DATAS_DAS_ETAPAS = [("sdr_at", "sdr"), ("closer_at", "closer"), ("contrato_at", 
 
 # ------------------------------------------------------------------------------------------------ limpeza da memória
 INVISIVEIS = re.compile("[​-‏⁠-⁤﻿]")    # o código TRACK do anúncio vem nesses caracteres
+GATILHO_FOLLOWUP = re.compile(r"^\s*fa[çc]a\s+o\s+follow[\s-]*up\b", re.IGNORECASE)    # gatilho do fluxo de follow-up do n8n
 FUNCOES = re.compile(r"functions?\.\w+\(\)")
 CHAMADA = re.compile(r"^Calling \w+ with input:", re.IGNORECASE)     # 11/12: 1.786 entraram como fala da IA
 ASSINATURA_HUMANA = re.compile(r"^\s*\*([^*\n]{2,60}?)\s+-\s+[^*\n]{2,60}:\*\s*")   # "*Nataly - Atendimento:*"
@@ -191,6 +215,10 @@ def pecas_da_linha(id_linha: int, tabela: str, mensagem: dict[str, Any]) -> list
         return []
     base = f"n8n:{tabela}:{id_linha}"
     if tipo == "human":
+        if GATILHO_FOLLOWUP.match(texto):
+            # "Faça o Follow Up (ETAPA SDR)": o fluxo de follow-up do n8n grava o gatilho como fala do lead. Não é o
+            # lead (12/12: 6.553 no Gasparotto, 7.651 no Cláudio); a resposta da IA a ele fica (é o follow-up enviado).
+            return []
         return [Peca(base, "lead", "texto", texto)]
     texto = FUNCOES.sub("", texto).strip()
     if CHAMADA.match(texto):                          # registro de ferramenta do n8n ("Calling x with input: {...}")

@@ -69,3 +69,13 @@ def test_etapa_e_estado():
 def test_telefone():
     assert normalizar_telefone("551899168722") == "5518999168722"
     assert normalizar_telefone("5518991687227") == "5518991687227"
+
+
+def test_gatilho_do_follow_up_do_n8n_nao_vira_fala_do_lead():
+    """12/12: o fluxo de follow-up do n8n grava "Faça o Follow Up (ETAPA SDR)" como mensagem 'human' na memória
+    (6.509 no Gasparotto, 7.651 no Cláudio). Não é o lead: some na importação; a fala de verdade do lead fica."""
+    from scripts import migrar_n8n as m
+    assert m.pecas_da_linha(1, "t", {"type": "human", "content": "Faça o Follow Up (ETAPA SDR)"}) == []
+    assert m.pecas_da_linha(2, "t", {"type": "human", "content": "faca o follow-up (ETAPA CLOSER)"}) == []
+    assert [p.autor for p in m.pecas_da_linha(3, "t", {"type": "human", "content": "Sim, pode fazer"})] == ["lead"]
+    assert 22 in m.CLIENTES and m.CLIENTES[22]["tabela_memoria"] == "claudiomiranda"
