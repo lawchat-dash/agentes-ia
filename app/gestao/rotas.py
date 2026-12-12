@@ -2966,8 +2966,36 @@ def _link_da_helena_e_seguro(url: str, url_api_helena: str = "") -> bool:
     return partes.scheme == "https" and any(host == d or host.endswith("." + d) for d in ("helena.run", "wts.chat"))
 
 
+# 12/12 (dono: "resolva esses erros"): conta sem login integrado na plataforma (EXTERNAL_LOGIN_SETUP). O painel abre ~15
+# telas da LawChat por trás ao entrar, e cada uma pedia o link de novo: 943 erros no log em 2 dias. Lembra por 10 min
+# por escritório e responde na hora, sem chamar a plataforma nem gravar outro erro no log.
+_SEM_LOGIN_INTEGRADO: dict[str, float] = {}
+SEM_LOGIN_INTEGRADO_S = 600.0
+MSG_SEM_LOGIN_INTEGRADO = ("A plataforma ainda não liberou o login integrado nesta conta, então as telas da LawChat não abrem "
+                           "por aqui (nem em janela separada). Peça ao suporte da plataforma para ligar o login integrado "
+                           "na conta deste escritório; até lá, entre direto na LawChat com o usuário da conta.")
+
+
+def _sem_login_integrado(id_escritorio: str | None) -> bool:
+    import time
+    ate = _SEM_LOGIN_INTEGRADO.get(str(id_escritorio or ""))
+    return bool(ate and ate > time.monotonic())
+
+
+def _funcao_entrar(a: dict[str, Any]) -> str | None:
+    ctx = a["ctx"]
+    if not ctx.lawchat:
+        return None                                          # só a equipe LawChat entrando no cliente
+    try:
+        if _sem_login_integrado(ctx.escritorio()):
+            return None                                      # já registrado na 1ª vez; não repete o erro
+    except Exception:  # noqa: BLE001
+        pass
+    return "acesso.atendimento_cliente"
+
+
 @api.post("/atendimento/entrar")
-@registrado(lambda a: "acesso.atendimento_cliente" if a["ctx"].lawchat else None,   # só a equipe LawChat entrando no cliente
+@registrado(_funcao_entrar,
             "Equipe LawChat entrou no atendimento da conta (login integrado)",
             payload=lambda a: {"pagina": a["dados"].pagina, "conversa_de_lead": bool(a["dados"].id_lead)},
             resultado=lambda _a, r: {"link_gerado": bool((r or {}).get("url")), "expira_em": (r or {}).get("expira_em")})
@@ -2977,6 +3005,8 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
     (só ela, sem o menu da Helena). O token da conta nunca sai do servidor e o link não vai para log."""
     repo = _repo(pedido)
     id_escritorio = ctx.escritorio()
+    if _sem_login_integrado(id_escritorio):
+        raise HTTPException(409, MSG_SEM_LOGIN_INTEGRADO)
     escritorio = await repo.escritorio(id_escritorio) or {}
     id_conta = escritorio.get("id_conta_helena")
     if not id_conta:
@@ -3027,9 +3057,9 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
         if _login_integrado_desligado(erro):
             # Gasparotto, 11/12: a plataforma responde EXTERNAL_LOGIN_SETUP para qualquer e-mail quando o login
             # integrado não foi configurado na conta. Não adianta tentar outro usuário.
-            raise HTTPException(409, "O login integrado não está ligado nesta conta da LawChat, então o atendimento não "
-                                     "abre aqui dentro. Ligue o login integrado nos ajustes da conta (ou peça ao suporte "
-                                     "da plataforma) e tente de novo. Enquanto isso, use “Abrir em janela separada”."
+            import time
+            _SEM_LOGIN_INTEGRADO[str(id_escritorio)] = time.monotonic() + SEM_LOGIN_INTEGRADO_S
+            raise HTTPException(409, MSG_SEM_LOGIN_INTEGRADO
                                      + (f" Resposta da plataforma: {_texto_da_helena(erro)}" if ctx.lawchat else "")) from erro
         if not _usuario_fora_da_conta(erro):
             raise _erro_helena(erro) from erro

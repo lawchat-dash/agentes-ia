@@ -227,7 +227,22 @@ async def test_login_integrado_desligado_na_conta(ambiente, monkeypatch):
     esc = (await cliente.post("/api/admin/escritorios", json={
         "nome": "Sem login", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:8]})).json()["escritorio"]
     r = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={})
-    assert r.status_code == 409 and "login integrado não está ligado" in r.json()["detail"] and len(chamadas) == 1
+    assert r.status_code == 409 and "não liberou o login integrado" in r.json()["detail"] and len(chamadas) == 1
+    assert "janela separada" in r.json()["detail"]          # avisa que a janela separada também não abre
+    # 12/12 (943 erros em 2 dias): as outras telas pedidas logo depois respondem na hora, sem chamar a plataforma
+    # nem gravar outro erro no log
+    from app.gestao import rotas as rotas_gestao
+    pool = _banco._pool
+    antes = await pool.fetchval("select count(*) from agentesia_log_plataforma where funcao = 'acesso.atendimento_cliente' "
+                                "and id_escritorio = $1::uuid", esc["id"])
+    for pagina in ("integracoes", "modelos"):
+        r2 = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={"pagina": pagina})
+        assert r2.status_code == 409 and "não liberou o login integrado" in r2.json()["detail"]
+    assert len(chamadas) == 1
+    depois = await pool.fetchval("select count(*) from agentesia_log_plataforma where funcao = 'acesso.atendimento_cliente' "
+                                 "and id_escritorio = $1::uuid", esc["id"])
+    assert depois == antes
+    rotas_gestao._SEM_LOGIN_INTEGRADO.clear()
 
 
 @pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")

@@ -94,6 +94,8 @@ const CAMINHOS: Record<string, string> = {
 let origemLawChat: string | null = null;
 let ultimaCaixa: { width: number; height: number } | null = null;
 let loginPronto = false;
+// 12/12: a conta não tem login integrado na plataforma (a 1ª tela respondeu isso): as outras não são abertas por trás.
+let semLoginIntegrado = false;
 
 export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | null; escondida: boolean }) {
   const atual = useSyncExternalStore(assinar, lerVaga);
@@ -147,7 +149,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   }, [naCentral, leadPedido, local.key, central?.pronto, central?.erro]);
 
   // Trocou de escritório: começa do zero (as telas eram da outra conta).
-  useEffect(() => { setQuadros({}); preabrir = []; origemLawChat = null; loginPronto = false; }, [escritorio]);
+  useEffect(() => { setQuadros({}); preabrir = []; origemLawChat = null; loginPronto = false; semLoginIntegrado = false; }, [escritorio]);
 
   const abrir = (codigo: string, titulo: string, estilo: CSSProperties, comLogin = false) => {
     setQuadros((q) => ({ ...q, [codigo]: { codigo, titulo, estilo, url: null, erro: null, pronto: false, vez: (q[codigo]?.vez ?? 0) + 1 } }));
@@ -170,7 +172,11 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     pedirLink()
       .then((url) => { try { origemLawChat = new URL(url).origin; } catch { /* fica sem */ } return url; })
       .then((url) => setQuadros((q) => (q[codigo] ? { ...q, [codigo]: { ...q[codigo], url } } : q)))
-      .catch((e) => setQuadros((q) => (q[codigo] ? { ...q, [codigo]: { ...q[codigo], erro: (e as Error).message, pronto: true } } : q)));
+      .catch((e) => {
+        // 12/12: conta sem login integrado na plataforma: não adianta abrir as outras telas por trás (cada uma virava erro)
+        if (/login integrado/i.test((e as Error).message || "")) semLoginIntegrado = true;
+        setQuadros((q) => (q[codigo] ? { ...q, [codigo]: { ...q[codigo], erro: (e as Error).message, pronto: true } } : q));
+      });
   };
 
   // 1ª vez numa tela: pede o link de entrada (uma vez só; depois o quadro fica montado).
@@ -181,7 +187,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
 
   // Abre por trás as telas pedidas, uma a cada 0,6 s (não disputa com a tela que está na frente).
   useEffect(() => {
-    if (!escritorio) return;
+    if (!escritorio || semLoginIntegrado) return;
     const faltam = fila.filter((p) => !quadros[p.codigo]);
     if (!faltam.length) return;
     const algumaEntrando = Object.values(quadros).some((q) => !q.pronto);
