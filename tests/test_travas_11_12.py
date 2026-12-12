@@ -47,3 +47,58 @@ def test_guia_do_nome_nao_manda_deixar_vazio():
 
 def test_verificador_nao_conta_o_que_o_lead_so_deu_a_entender():
     assert "tenho direito ao BPC?" in verificador.SISTEMA
+
+
+# ---------------------------------------------------------------- varredura da noite (11/12)
+from app.modelo import ModeloFalso  # noqa: E402
+from tests.test_noite_motor_4 import codigos, extrai, resposta, textos, tipos  # noqa: E402
+
+
+def test_aviso_com_proibicao_nunca_e_calado():
+    linha = "\n(sistema) " + turno.LINHA_RENDA_SEM_CONTA.split("(sistema) ", 1)[1]
+    fatos = {}
+    for _ in range(4):
+        e = entrada(["280"], fatos=fatos)
+        s = turno.Saida()
+        linhas = turno._avisos_de_pergunta_uma_vez(e, s, ["\nMENSAGENS NOVAS DO LEAD:", "- 280", linha])
+        assert any("não faça conta" in x for x in linhas)
+        fatos = {turno.MARCA_AVISOS_DE_PERGUNTA: s.fatos_depois.get(turno.MARCA_AVISOS_DE_PERGUNTA)}
+
+
+def test_resumo_com_pendente():
+    resumo = "DADOS:\nNome completo: Ana\nEstado civil: pendente\nProfissão: pendente\nCPF: pendente"
+    hist = [{"autor": "você", "texto": resumo}, {"autor": "você", "texto": "Está tudo certo para eu gerar o contrato?"}]
+    assert turno._resumo_com_pendente(entrada(["sim"], historico=hist))
+    completo = "DADOS:\nNome completo: Ana\nEstado civil: casada\nProfissão: do lar\nCPF: 529.982.247-25"
+    assert not turno._resumo_com_pendente(entrada(["sim"], historico=hist + [{"autor": "você", "texto": completo}]))
+
+
+def test_frase_tirada_nao_cola_o_texto():
+    msgs = [{"tipo": "texto", "texto": "Olá! Sou a Emma, do ESCRITÓRIO\nVou te fazer perguntas. Para quem é o benefício?"}]
+    saida = turno._sem_a_pergunta(msgs, "Para quem é o benefício?")
+    assert saida[0]["texto"] == "Olá! Sou a Emma, do ESCRITÓRIO Vou te fazer perguntas."
+
+
+def test_confirmacao_no_meio_do_balao():
+    assert turno._CONFIRMACAO_NO_MEIO.search("Vejo que você já recebe aposentadoria hoje, certo? O BPC é para quem...")
+
+
+async def test_confirmou_e_desqualificou_na_mesma_resposta_nao_desqualifica():
+    texto = "Vejo que você já recebe aposentadoria hoje, certo? O BPC é para quem não recebe."
+    r = {**resposta(texto), "transferir_para": "desqualificado"}
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": [r, r]})
+    saida = await turno.processar(modelo, entrada(["Já aposentadoria", "Sai"]))
+    assert "desqualificacao_adiada" in tipos(saida)
+    assert not (saida.contexto.get("catalogo") or {}).get("transferir_para")
+    assert "certo?" in " ".join(textos(saida))
+
+
+def test_audio_da_explicacao_pelo_motor():
+    url = "https://midia.invalid/roteiro/explicando-o-beneficio.ogg"
+    e = entrada(["sim"], etapa="closer", midias_roteiro={"explicando o beneficio": url})
+    saida = turno.Saida()
+    msgs = [{"tipo": "texto", "texto": "Conseguiu entender como o benefício funciona?"}]
+    permitidas = {catalogo.normalizar_url(url)}
+    novas = turno._com_audio_da_explicacao(e, saida, msgs, permitidas, set())
+    assert novas[0] == {"tipo": "midia", "url": url}
+    assert turno._com_audio_da_explicacao(e, saida, msgs, permitidas, permitidas) == msgs   # já foi: nada

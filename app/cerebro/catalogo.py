@@ -153,7 +153,9 @@ GUIA_DA_QUALIFICACAO = {
                          "pessoa = outro)"),
     "moradores_fora_do_grupo": ("quem mora na casa mas NÃO entra no grupo familiar (avó, tio, sobrinho, cunhado, "
                                 "cuidador...), em poucas palavras do lead (\"avó materna e um tio\"); só o que foi dito"),
-    "renda_casa": "renda da casa como o lead disse (\"um salário mínimo\", \"uns 1.500\"), sem fazer conta",
+    "renda_casa": "renda da casa como o lead disse (\"um salário mínimo\", \"uns 1.500\"), sem fazer conta; junte tudo o "
+                  "que ele contou, inclusive a resposta curta com o valor (\"280\" depois de \"quanto ganha com os "
+                  "temperos?\" = \"bolsa família + 280 dos temperos\"), e reenvie o fato quando chegar um valor novo",
     "renda_total_reais": ("soma em reais, por mês, só da renda das pessoas do grupo familiar (as de pessoas_na_casa). "
                           "Salário, bico, autônomo, MEI, aluguel recebido e seguro-desemprego contam inteiros. Bolsa "
                           "Família, Auxílio Gás, Tarifa Social, cesta, ajuda de parente ou de igreja, auxílios eventuais "
@@ -1241,7 +1243,9 @@ REGRAS_DE_SITUACAO = {
     # Luto (BPC Idoso P04): convite sem pergunta; beneficiário morto vai para a equipe.
     "luto": ("O lead contou que alguém próximo morreu: acolha sem pergunta do roteiro nesta resposta e feche com um "
              "convite (\"Sinto muito pela sua perda. Fica à vontade: quando quiser seguir, é só me chamar aqui.\"). Se "
-             "quem morreu é o próprio beneficiário, marque notificacao analise_humana e não siga o roteiro."),
+             "quem morreu é o próprio beneficiário, marque notificacao analise_humana e não siga o roteiro. Morte de alguém que "
+             "não é próximo, contada como parte do caso (\"quem faleceu foi o homem que me acidentou\"), não é luto: "
+             "responda ao que ele disse e siga o roteiro com a próxima pergunta."),
     # 07/12 (lead real): quem contou que bebe e usa drogas e pediu ajuda recebeu o vídeo de vendas e o pedido de nomes.
     "dependencia_e_pedido_de_ajuda": (
         "Álcool, drogas ou pedido de ajuda pessoal. Se é o PRÓPRIO lead pedindo ajuda (\"não consigo parar\", \"preciso "

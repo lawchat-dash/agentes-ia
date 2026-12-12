@@ -1308,7 +1308,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # No Período de Graça quem decide é a conta das datas (linhas do sistema), não um fato de desqualificar.
             guardas.append(_Guarda("desqualificacao_sem_motivo", sem_motivo))
         if destino == "desqualificado" and any(
-                "?" in t and _CONFIRMACAO_FEITA.search(normalizar_texto(t)) for t in
+                "?" in t and (_CONFIRMACAO_FEITA.search(normalizar_texto(t)) or _CONFIRMACAO_NO_MEIO.search(t)) for t in
                 (m["texto"] for m in mensagens if m["tipo"] == "texto")):
             guardas.append(_Guarda("desqualificou_sem_esperar",
                                    "Você pediu para o lead confirmar e desqualificou na mesma resposta. Mande só a "
@@ -1352,6 +1352,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "escreveu agora e siga o próximo passo do roteiro."))
         if resposta.get("ferramenta") == "zapsign" and "zapsign" in acoes and not confirmou:
             guardas.append(_Guarda("contrato_sem_confirmacao", ORIENTACAO_SEM_CONFIRMACAO))
+        if resposta.get("ferramenta") == "zapsign" and "zapsign" in acoes and _resumo_com_pendente(entrada):
+            guardas.append(_Guarda("resumo_com_pendente", ORIENTACAO_RESUMO_COM_PENDENTE))
         if (ferramentas["calculadora"] and etapa == "periododegraca" and resposta.get("notificacao") == "analise_humana"
                 and (cob := contexto.cobertura_na_data_do_acidente(saida.fatos_depois, regras)) and cob[0] == "dentro"):
             # Lead coberto pelas datas e a IA mandou para a equipe ("não lembro do seguro"): o seguro só importa fora do
@@ -1503,6 +1505,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     resposta, mensagens, destino = escolhida.resposta, escolhida.mensagens, escolhida.destino
     mensagens = _sem_o_barrado(entrada, saida, escolhida, tentativas, sistema, "zapsign" in acoes, produto, etapa)
     mensagens = _com_midia_da_1a_tentativa(saida, mensagens, escolhida, tentativas, permitidas, ja_enviadas, etapa)
+    if etapa == "closer" and not destino and any(
+            g.codigo == "midia_do_roteiro_faltando" and g.orientacao.startswith("Na 1ª resposta do Closer")
+            for g in escolhida.guardas):
+        mensagens = _com_audio_da_explicacao(entrada, saida, mensagens, permitidas, ja_enviadas)
     persistentes = {g.codigo for g in escolhida.guardas}
     if destino == "desqualificado" and etapa != "desqualificado" and not _gestante_sem_motivo(produto, saida.fatos_depois) \
             and ("promessa_de_analise" in persistentes
@@ -1527,6 +1533,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      travas=sorted(persistentes & {"desqualificacao_sem_motivo", "promessa_de_analise",
                                                                    "renda_nao_desqualifica", "motivo_trocado",
                                                                    "advogado_negado"})))
+    if destino == "desqualificado" and etapa != "desqualificado" and "desqualificou_sem_esperar" in persistentes:
+        # 11/12 (varredura da noite, lead ac531d60): a IA perguntou "...certo?" e desqualificou na mesma resposta duas
+        # vezes; a passagem saía e o lead nem chegava a responder. A pergunta vai; a decisão fica para a resposta dele.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        saida.eventos.append(_evento("desqualificacao_adiada", "aviso", "lawchat",
+                                     "A IA pediu confirmação e desqualificou na mesma resposta: a pergunta foi e o lead "
+                                     "só é desqualificado depois de responder.", etapa=etapa))
     if destino == "closer" and "advogado_com_contrato" in persistentes:
         # A IA insistiu em ir ao Closer: o lead tem contrato com outro advogado, a passagem não sai (fica na etapa; a
         # próxima resposta desqualifica pelo roteiro).
@@ -1870,6 +1884,15 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("contrato_sem_confirmacao", "aviso", "lawchat",
                                      "A IA gerou o contrato sem o lead confirmar o resumo dos dados, mesmo depois da "
                                      "correção; vale conferir os dados do contrato.", etapa=etapa))
+    if ferramenta == "zapsign" and "zapsign" in acoes and _resumo_com_pendente(entrada):
+        # 11/12 (varredura da noite, lead fa8c3574): o resumo mostrou "Estado civil: pendente", "CPF: pendente" de quem
+        # assina, o lead disse "está tudo certo" e o contrato saiu sem esses dados. Com "pendente" no resumo, não gera.
+        ferramenta = ""
+        if not any(m.get("tipo") == "texto" and "?" in str(m.get("texto") or "") for m in saida.mensagens):
+            saida.mensagens = formatador.formatar([{"tipo": "texto", "texto": TEXTO_DO_RESUMO_COM_PENDENTE}])
+        saida.eventos.append(_evento("contrato_barrado_resumo_pendente", "aviso", "lawchat",
+                                     "O resumo dos dados tinha campo pendente: o contrato não foi gerado; a IA pede o "
+                                     "que falta.", etapa=etapa))
     repetida = _correcao_repetida(entrada, saida) if ferramenta == "zapsign" and ferramenta in acoes else None
     if ferramenta == "zapsign" and ferramenta in acoes and not repetida:
         saida.motivo = "dados_confirmados"            # o pipeline confere os dados e gera o contrato pela fila
@@ -5759,6 +5782,11 @@ _CONFIRMACAO_FEITA = re.compile(r"\b(?:so pra|so para|apenas para|pra eu|para eu
                                 r"ter certeza)\b|\bconfirm\w*\b|\b(?:e isso|certo|correto)$")
 
 
+# 11/12 (lead 4dd09b42): "Vejo que você já recebe aposentadoria hoje, certo? O BPC é para..." e a passagem na mesma
+# resposta; o "certo?" no meio do balão não casava com o fim do texto.
+_CONFIRMACAO_NO_MEIO = re.compile(r"\b(?:é isso|e isso|certo|correto)\s*\?", re.I)
+
+
 _SIM_CLARO = {"sim", "s", "ss", "simm", "isso", "mesmo", "exato", "exatamente", "correto", "certo", "confirmo", "tenho",
               "tem", "e", "ja", "recebi", "recebo", "sou", "estou", "senhor", "senhora", "ta", "esta"}
 
@@ -6705,6 +6733,17 @@ _LEMBRETE_DO_AVISO = ("(sistema) Lembrete do sistema (já avisado antes; a CONVE
                       "use a resposta dele e siga o roteiro. Só se ainda não respondeu: ")
 
 
+# 11/12 (varredura da noite, lead ac531d60): "A conta da renda é feita pelo sistema...: não faça conta, não fale de
+# limite" e "Quem vai receber é ADULTO... Não pergunte de escola" foram calados por terem "pergunte"; sem a regra, a IA
+# fez a conta sozinha e desqualificou quem mora sozinha e ganha R$ 280. Aviso com proibição é regra: vai sempre.
+_AVISO_COM_PROIBICAO = re.compile(r"\b(?:nao|nunca|nem) (?:faca|fale|diga|pergunte|peca|desqualifique|transfira|"
+                                  r"passe|use|cite|prometa|mande|conte|some|calcule|repita|chame)\b")
+
+
+def _aviso_com_regra(linha: str) -> bool:
+    return bool(_AVISO_COM_PROIBICAO.search(normalizar_texto(linha)))
+
+
 def _aviso_duro(linha: str) -> bool:
     return "CONFERÊNCIA" in linha or "CONTRATO" in linha or "CPF" in linha or "senha" in linha or "é raro ter carteira tão novo" in linha or any(
         str(c).split("{")[0][:60] in linha for c in (ORIENTACAO_CRIANCA, ORIENTACAO_ADVOGADO_COM_CONTRATO,
@@ -6728,7 +6767,7 @@ def _sem_retomar_a_pergunta(entrada: Entrada, mensagens: list[dict[str, Any]]) -
         frases = _FRASE.findall(str(m.get("texto") or ""))
         boas = [f for f in frases if not (any(_mesmo_assunto_da_pergunta(f, q) for q in perguntas)
                                           or _AGUARDA_A_RESPOSTA.search(normalizar_texto(f)))]
-        texto = "".join(boas).strip()
+        texto = " ".join(f.strip() for f in boas if f.strip())
         if texto:
             ficam.append(m if len(boas) == len(frases) else {**m, "texto": texto})
     return ficam if any(m.get("tipo") == "texto" for m in ficam) else mensagens
@@ -6770,7 +6809,7 @@ def _sem_a_pergunta(mensagens: list[dict[str, Any]], pergunta: str) -> list[dict
         frases = _FRASE.findall(str(m.get("texto") or ""))
         boas = [f for f in frases if not ("?" in f and (normalizar_texto(f).strip() in alvo or alvo in normalizar_texto(f)
                                                          or _mesmo_assunto_da_pergunta(f, pergunta)))]
-        texto = "".join(boas).strip()
+        texto = " ".join(f.strip() for f in boas if f.strip())
         if texto:
             ficam.append(m if len(boas) == len(frases) else {**m, "texto": texto})
     return ficam if any(m.get("tipo") == "texto" for m in ficam) else mensagens
@@ -6809,7 +6848,8 @@ def _avisos_de_pergunta_uma_vez(entrada: Entrada, saida: Saida, linhas: list[str
             saida_linhas.append(linha)
             continue
         citadas = [normalizar_texto(q) for q in re.findall(r'"([^"]{15,}\?)"', texto)]
-        if citadas and any(q in normalizar_texto(str(h.get("texto") or "")) for q in citadas
+        regra = _aviso_com_regra(texto)
+        if citadas and not regra and any(q in normalizar_texto(str(h.get("texto") or "")) for q in citadas
                            for h in entrada.historico or [] if h.get("autor") in ("você", "ia")):
             # A pergunta que o aviso manda fazer já foi feita na conversa: o lead já teve a chance de responder.
             saida.eventos.append(_evento("aviso_de_pergunta_calado", "info", "lawchat",
@@ -6821,7 +6861,9 @@ def _avisos_de_pergunta_uma_vez(entrada: Entrada, saida: Saida, linhas: list[str
         novos[chave] = vezes + 1
         if vezes == 0:
             saida_linhas.append(linha)
-        elif vezes == 1:
+        elif vezes == 1 or regra:
+            # Aviso que traz regra ("não faça conta", "não desqualifique"): da 2ª vez em diante vira lembrete, mas a
+            # regra nunca sai (11/12, ac531d60: sem ela a IA fez a conta da renda e desqualificou errado).
             corpo = texto.split("(sistema)", 1)[1].strip()
             saida_linhas.append("\n" + _LEMBRETE_DO_AVISO + corpo)
         else:
@@ -8187,6 +8229,25 @@ def _termina_pedindo_licenca(mensagens: list[dict[str, Any]]) -> bool:
                                               r"(?:explique|mostre))\b", perguntas[-1]))
 
 
+ORIENTACAO_RESUMO_COM_PENDENTE = ("O resumo dos dados que você mostrou tem campo \"pendente\": não gere o contrato "
+                                  "ainda (deixe ferramenta vazia). Peça ao lead, um de cada vez, os dados que ficaram "
+                                  "pendentes e mostre o resumo de novo depois.")
+TEXTO_DO_RESUMO_COM_PENDENTE = ("Antes de gerar o contrato, ainda faltam alguns dados que ficaram pendentes no resumo. "
+                                "Vou te pedir um de cada vez, tudo bem?")
+_PENDENTE = re.compile(r":\s*pendente\b", re.I)
+
+
+def _resumo_com_pendente(entrada: Entrada) -> bool:
+    """O último resumo dos dados que a IA mostrou (a fala com mais linhas "Campo: valor") tem campo "pendente"."""
+    for m in reversed(entrada.historico or []):
+        if m.get("autor") not in ("você", "ia"):
+            continue
+        texto = str(m.get("texto") or "")
+        if texto.count(":") >= 4:
+            return bool(_PENDENTE.search(texto))
+    return False
+
+
 def _linha_dados_que_faltam(entrada: Entrada, saida: Saida) -> str | None:
     """Linha do conteúdo no papel Contratos: os obrigatórios do contrato (do modelo ZapSign do agente, ou o padrão) que
     ainda faltam ou estão inválidos, pela mesma conferência da geração do contrato."""
@@ -9308,6 +9369,29 @@ def _texto_dos_honorarios(entrada: Entrada, permitidas: set[str]) -> list[dict[s
     card = str(entrada.honorarios or "").strip()
     return [{"tipo": "texto", "texto": f"Antes de seguirmos, os honorários do escritório: {card}"},
             {"tipo": "texto", "texto": "Podemos seguir nessas condições?"}]
+
+
+def _com_audio_da_explicacao(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], permitidas: set[str],
+                             ja_enviadas: set[str]) -> list[dict[str, Any]]:
+    """11/12 (varredura da noite, Elson, leads 229bedcc e 20933774): a 1ª resposta do Closer saiu sem o áudio que
+    explica o benefício nas duas tentativas ("Posso te explicar?" e, em seguida, "Conseguiu entender?"; o lead: "Você não
+    explicou"). Na 2ª insistência o motor põe o áudio do roteiro antes do texto, uma vez."""
+    from app.cerebro import catalogo
+
+    if _honorarios_apresentados(entrada, mensagens):
+        return mensagens
+    na_resposta = {catalogo.normalizar_url(str(m.get("url") or "")) for m in mensagens if m.get("tipo") == "midia"}
+    for chave, valor in (entrada.midias_roteiro or {}).items():
+        url = str((valor.get("url") if isinstance(valor, dict) else valor) or "")
+        norm = catalogo.normalizar_url(url)
+        if url and re.search(_NOME_DA_EXPLICACAO, normalizar_texto(str(chave))) and norm in permitidas:
+            if norm in ja_enviadas or norm in na_resposta:
+                return mensagens
+            saida.eventos.append(_evento("audio_da_explicacao_pelo_motor", "aviso", "lawchat",
+                                         "A IA não mandou o áudio que explica o benefício na 1ª resposta do Closer, nem "
+                                         "depois da correção; o sistema mandou.", url=url))
+            return [{"tipo": "midia", "url": url}, *mensagens]
+    return mensagens
 
 
 def _com_midia_da_1a_tentativa(saida: Saida, mensagens: list[dict[str, Any]], escolhida: "_Tentativa",
