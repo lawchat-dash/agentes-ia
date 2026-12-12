@@ -164,10 +164,11 @@ def test_formatador():
 
 async def test_auditor_confirma_recusa_ou_falha():
     # Confirmado: pausa e manda a mensagem do auditor.
-    modelo = ModeloFalso({"extrator": extrai(sinais=["nao_sabe_ler"]),
-                          "auditor": {"valido": True, "motivo": "disse que não sabe ler", "mensagem": "Sem problema! Vou te mandar um áudio, tá bom?"}})
-    saida = await turno.processar(modelo, entrada(["eu nao sei ler"], modelo_auditor="gpt-6-luna"))
-    assert saida.estado_lead == "pausado" and saida.sinais == ["nao_sabe_ler"]
+    # (12/12: "não sabe ler" deixou de pausar; o exemplo de sinal que pausa passou a ser a videochamada.)
+    modelo = ModeloFalso({"extrator": extrai(sinais=["quer_videochamada"]),
+                          "auditor": {"valido": True, "motivo": "pediu videochamada", "mensagem": "Sem problema! Vou te mandar um áudio, tá bom?"}})
+    saida = await turno.processar(modelo, entrada(["quero falar por videochamada"], modelo_auditor="gpt-6-luna"))
+    assert saida.estado_lead == "pausado" and saida.sinais == ["quer_videochamada"]
     assert saida.mensagens[0]["texto"] == "Sem problema! Vou te mandar um áudio, tá bom?"
     assert saida.contexto["auditor"][0]["valido"] is True
 

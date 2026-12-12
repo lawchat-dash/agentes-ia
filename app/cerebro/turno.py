@@ -2049,6 +2049,11 @@ _CONTRATO_PRONTO = re.compile(r"pront[ao]s? para (?:a )?assinatura|link (?:que c
 AVISO_DE_GERANDO = "Perfeito! Estamos gerando o seu contrato."
 
 
+# Maria Anesia (Fernando, 12/12): a IA antiga respondeu pelo webhook (autor 'automacao', "me passa a data de nascimento")
+# e a nossa pediu a mesma coisa de novo. O que outro sistema da casa já mandou ao lead conta como já perguntado/enviado.
+_FALAS_DA_CASA = ("você", "ia", "automacao")
+
+
 def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, Any]) -> list[str]:
     """Balões da resposta (40+ letras) quase iguais (> 0,9) a um balão que a IA já mandou em QUALQUER ponto da conversa
     (revisão de 28/11: bloco de vantagens, "Conseguiu acessar o contrato?", despedida e resumo do desqualificado
@@ -2059,7 +2064,7 @@ def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, A
     if _PEDE_ESCLARECIMENTO.search(normalizar(" ".join(entrada.novas))) or \
             _PEDE_REENVIO.search(normalizar(" ".join(entrada.novas))):
         return []
-    ja = [normalizar(m.get("texto") or "") for m in entrada.historico if m.get("autor") in ("você", "ia")]
+    ja = [normalizar(m.get("texto") or "") for m in entrada.historico if m.get("autor") in _FALAS_DA_CASA]
     ja = [t for t in ja if len(t) >= 40]
     if not ja:
         return []
@@ -2087,7 +2092,7 @@ def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, A
         # passagem "Posso te explicar como funciona o Salário-Maternidade?" e a IA, sem a passagem, inventou outra
         # pergunta. Pergunta não repete afirmação: só conta quando os dois são pergunta ou os dois não são.
         pergunta = texto.strip().endswith("?")
-        ja_brutos = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") in ("você", "ia")]
+        ja_brutos = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") in _FALAS_DA_CASA]
         if any(len(normalizar(b)) >= 40 and b.strip().endswith("?") == pergunta
                and difflib.SequenceMatcher(None, atual, normalizar(b)).ratio() > 0.9 for b in ja_brutos):
             repetidos.append(texto)
@@ -5881,7 +5886,7 @@ def _pergunta_pela_terceira_vez(entrada: Entrada, textos: list[str]) -> str | No
     fibromialgia afeta...?" 4 a 9 vezes; piloto real (29/11): paráfrase. O lead pedindo para repetir ou explicar libera."""
     if _liberou_repetir(entrada):
         return None                     # pediu para explicar ou corrigiu um dado: perguntar de novo é o certo
-    feitas = [normalizar_texto(q) for m in entrada.historico if m.get("autor") in ("você", "ia")
+    feitas = [normalizar_texto(q) for m in entrada.historico if m.get("autor") in _FALAS_DA_CASA
               for q in _PERGUNTA.findall(str(m.get("texto") or ""))]
     for texto in textos:
         for q in _PERGUNTA.findall(texto or ""):

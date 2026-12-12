@@ -45,13 +45,14 @@ async def reprocessar_conversa(id_lead: str, pedido: Request, ctx: Contexto = De
     if lead["ocupado"]:
         raise HTTPException(409, "A IA está respondendo esta conversa agora. Espere um minuto e confira.")
     async with repo.pool.acquire() as conexao, conexao.transaction():
-        # As mensagens do lead depois da última fala que chegou a ele (IA entregue ou equipe): as que esperam resposta.
+        # As mensagens do lead depois da última fala que chegou a ele (IA entregue, equipe ou outro sistema da casa pela API,
+        # como a IA antiga numa migração: 12/12, a Maria Anesia recebeu de novo o pedido que o Weaver já tinha feito).
         ids = [r["id"] for r in await conexao.fetch(
             """select m.id from agentesia_mensagens m
                where m.id_lead = $1::uuid and m.autor = 'lead'
                  and m.enviada_em > now() - make_interval(secs => $2)
                  and m.enviada_em > coalesce((select max(s.enviada_em) from agentesia_mensagens s
-                                              where s.id_lead = $1::uuid and (s.autor = 'humano' or (s.autor = 'ia'
+                                              where s.id_lead = $1::uuid and (s.autor in ('humano', 'automacao') or (s.autor = 'ia'
                                                     and coalesce(s.situacao_envio, 'enviada') <> 'falhou'))),
                                              '-infinity'::timestamptz)""", id_lead, _janela_h() * 3600)]
         if not ids:
