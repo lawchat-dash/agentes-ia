@@ -11,7 +11,7 @@ import {
   Package, AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, Building2, Check, CheckCheck, ChevronDown, Info, Search, X, CircleDollarSign, ClipboardList, FileCheck2,
   Gauge, RefreshCw, ShieldCheck, Sparkles, Target, Trophy, TrendingUp, Zap,
 } from "lucide-react";
-import { api } from "../api";
+import { api, geracaoAtual, guardarResposta, ultimaResposta } from "../api";
 import { Cabecalho, Carregando, useAcao, useCarregar } from "../componentes/ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { IconeProduto, type ProdutoVisual } from "../componentes/IconeProduto";
@@ -389,6 +389,14 @@ export function TelaAdminPlacar() {
   const [verContratos, setVerContratos] = useState(false);
   // defeito aberto no popup da conversa (11/12): a mensagem com o contexto antes de marcar "Resolvido"
   const [defeitoAberto, setDefeitoAberto] = useState<{ codigo: string; nome: string; exemplo: ExemploDefeito } | null>(null);
+  // 12/12 (dono: Placar lento): o Equipe × IA só montava depois do Placar chegar (mais 2-3 s em fila). Pede os dois
+  // juntos; o cartão acha a resposta guardada ao montar.
+  useEffect(() => {
+    const equipe = "/admin/equipe-ia?dias=30";
+    if (ultimaResposta(equipe) !== undefined) return;
+    const g = geracaoAtual();
+    api(equipe).then((r) => guardarResposta(equipe, r, g)).catch(() => undefined);
+  }, []);
   const atualizarAgora = async () => {
     setAtualizando(true);
     try { setDados(await api<Placar>(`${caminho}&fresco=1`)); } catch { await recarregar(); } finally { setAtualizando(false); }
@@ -413,7 +421,7 @@ export function TelaAdminPlacar() {
       {dados && <span className="pl-pill"><i style={{ background: "#3b82f6" }} />{dados.periodo.rotulo}{atualizado ? ` · atualizado às ${atualizado}` : ""}</span>}
       {dados && <span className="pl-pill"><i style={{ background: "#16a34a" }} />{num(dados.kpis.conversas)} conversas · {pct(dados.kpis.sem_defeito_pct, 0)} sem erro da IA</span>}
       {dados && <span className="pl-pill"><i style={{ background: "#f59e0b" }} />{num(dados.kpis.assinados)} {dados.kpis.assinados === 1 ? "contrato" : "contratos"}</span>}
-      <button className="btn" onClick={() => void atualizarAgora()} disabled={carregando || atualizando}><RefreshCw size={15} className={carregando || atualizando ? "gira" : ""} /> Atualizar</button>
+      <button className="btn" onClick={() => void atualizarAgora()} disabled={atualizando || (carregando && !dados)}><RefreshCw size={15} className={atualizando || (carregando && !dados) ? "gira" : ""} /> Atualizar</button>
     </div>
   );
 

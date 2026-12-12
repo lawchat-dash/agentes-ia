@@ -92,6 +92,20 @@ def _montar_rotas(app: FastAPI, papel: str) -> None:
         app.router.routes.append(catch_all)
 
 
+async def _aquecer_paineis(app: FastAPI) -> None:
+    from app.gestao import rotas_equipe_ia, rotas_placar
+    await asyncio.sleep(3)
+    pool = app.state.gestao.pool
+    for nome, passo in (("placar", lambda: rotas_placar.aquecer(id(app), pool)),
+                        ("equipe_ia", lambda: rotas_equipe_ia.aquecer(pool))):
+        try:
+            await passo()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - sem o aquecimento a tela só demora na primeira abertura
+            log.warning("não deu para pré-calcular o %s", nome, exc_info=True)
+
+
 @asynccontextmanager
 async def _ciclo_painel(app: FastAPI):
     """Igual ao do main.py, menos o atendimento e os laços de fundo: só pool, gestão, sessão e laboratórios."""
@@ -139,11 +153,16 @@ async def _ciclo_painel(app: FastAPI):
     # Sentinela do app ia (04/12): o ia caiu por mais de um dia sem ninguém saber; o painel, que segue no ar, avisa.
     from app import sentinela
     sentinela_ia = asyncio.create_task(sentinela.vigiar(app.state.gestao.pool if app.state.gestao else None))
+    # 12/12 (dono: Placar lento): o Placar e o Equipe × IA levam ~5 s para calcular e o cache zera a cada versão no
+    # ar; calcula as visões de abertura logo ao subir, para a primeira pessoa não esperar.
+    aquecer = asyncio.create_task(_aquecer_paineis(app)) if app.state.gestao else None
     try:
         yield
     finally:
         vigia.cancel()
         sentinela_ia.cancel()
+        if aquecer:
+            aquecer.cancel()
         if repo:
             await repo.fechar()
 

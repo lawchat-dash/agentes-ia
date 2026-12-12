@@ -314,12 +314,23 @@ async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = 
     pool = _repo(pedido).pool
     atendimento = atendimento if atendimento in ATENDIMENTOS else None
 
+    return await _guardado(id(pedido.app), pool, periodo, escritorio, produto, origem, sistema, atendimento, fresco)
+
+
+async def _guardado(id_app: int, pool: Any, periodo: str, escritorio: str | None, produto: str | None,
+                    origem: str | None, sistema: str, atendimento: str | None, fresco: bool = False) -> dict[str, Any]:
     async def calcular() -> dict[str, Any]:
         r = await calcular_placar(pool, periodo, escritorio, produto=produto, origem=origem, sistema=sistema,
                                   atendimento=atendimento)
         return {**r, "calculado_em": datetime.now(_BRASILIA).isoformat()}
-    return await _CACHE.obter((id(pedido.app), periodo, escritorio, produto, origem, sistema, atendimento),
-                              calcular, fresco=fresco)
+    return await _CACHE.obter((id_app, periodo, escritorio, produto, origem, sistema, atendimento), calcular,
+                              fresco=fresco)
+
+
+async def aquecer(id_app: int, pool: Any) -> None:
+    """12/12 (dono: Placar lento): o cache vive na memória e zera a cada versão nova no ar. O painel calcula a visão
+    de abertura (7 dias, sem filtro) logo ao subir, e o laço do CacheQuente a mantém renovada: abre na hora."""
+    await _guardado(id_app, pool, "7d", None, None, None, "todos", None)
 
 
 @api.get("/contratos")

@@ -273,6 +273,11 @@ async def _calcular_guardado(pool: Any, dias: int, escritorio: str | None, produ
     return await _CACHE.obter((id(pool), dias, escritorio, produto), calcular, fresco=fresco)
 
 
+async def aquecer(pool: Any) -> None:
+    """12/12: a visão de abertura do Placar (30 dias, todos os escritórios) já calculada ao subir o painel."""
+    await _calcular_guardado(pool, 30, None)
+
+
 @api.get("/relatorios/equipe-ia")
 async def equipe_ia(pedido: Request, dias: int = 30, fresco: bool = False, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     return await _calcular_guardado(_repo(pedido).pool, dias, ctx.escritorio(), fresco=fresco)
