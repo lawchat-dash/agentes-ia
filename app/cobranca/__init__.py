@@ -449,15 +449,18 @@ async def plano_da_conta(conexao: Any, id_escritorio: str) -> dict[str, Any] | N
         " and column_name = 'cria_agentes'")
     if not tem_017:
         return None
+    tem_midia = await conexao.fetchval(
+        "select 1 from information_schema.columns where table_schema = 'public' and table_name = 'agentesia_planos'"
+        " and column_name = 'midia'")
     linha = await conexao.fetchrow(
-        """select p.codigo, p.nome, p.ordem, p.cria_agentes from agentesia_carteiras c
+        f"""select p.codigo, p.nome, p.ordem, p.cria_agentes{', p.midia' if tem_midia else ''} from agentesia_carteiras c
            join agentesia_planos p on p.id = c.id_plano where c.id_escritorio = $1::uuid""", id_escritorio)
     return dict(linha) if linha else None
 
 
 # Recursos do plano Ouro para cima (dono, 11/12): o resumo do contrato e os agentes com áudio. Prata vê, mas indisponível.
 PLANO_OURO = "master"
-SEM_AUDIO_NO_PLANO = "Os agentes com áudio estão disponíveis a partir do plano Ouro. Faça a migração de plano para ativar."
+SEM_AUDIO_NO_PLANO = "Os agentes com áudio não estão no plano atual da conta (estão no Prata Plus, Ouro e Diamante). Faça a migração de plano para ativar."
 
 
 async def libera_no_plano(conexao: Any, id_escritorio: str, codigo_minimo: str = PLANO_OURO) -> bool:
@@ -479,8 +482,12 @@ async def motivo_bloqueio_produto(conexao: Any, id_escritorio: str, plano_minimo
         return None
     if not plano["cria_agentes"]:
         return SEM_CRIAR_AGENTES
-    if modo_midia == "audio" and not await libera_no_plano(conexao, id_escritorio, PLANO_OURO):
-        return SEM_AUDIO_NO_PLANO
+    if modo_midia == "audio":
+        # 12/12 (dono, migração da Alves & Guimarães): vale o que o plano diz (agentesia_planos.midia: Prata Plus, Ouro e
+        # Diamante com áudio; Prata e Bronze sem). Sem a coluna, a regra antiga (Ouro para cima).
+        com_audio = plano["midia"] if "midia" in plano else await libera_no_plano(conexao, id_escritorio, PLANO_OURO)
+        if not com_audio:
+            return SEM_AUDIO_NO_PLANO
     if not plano_minimo:
         return None
     minimo = await conexao.fetchrow("select nome, ordem from agentesia_planos where codigo = $1", plano_minimo)

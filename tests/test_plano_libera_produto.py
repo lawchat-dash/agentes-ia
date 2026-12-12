@@ -50,3 +50,19 @@ async def test_plano_trava_e_libera_a_ativacao(ambiente):
     await _plano(pool, esc, "start")
     r = await cliente.post(f"/api/produtos-ativados/{id_p}/sincronizar", headers=h, json=_payload(agentes, zapi))
     assert r.status_code == 200, r.text
+
+
+async def test_audio_segue_o_plano_prata_plus_libera_prata_nao(ambiente):
+    """12/12 (dono): "o Prata Plus tem acesso a áudios". Vale agentesia_planos.midia (019): Prata Plus, Ouro e Diamante
+    ativam produto de áudio; Prata e Bronze não."""
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    esc, _h, _zapi, _oficial = await _escritorio(cliente, pool, "Planos áudio", "token-bom-" + uuid.uuid4().hex[:8])
+    for codigo, libera in (("pro", False), ("pro_plus", True), ("master", True), ("enterprise", True)):
+        await _plano(pool, esc, codigo)
+        motivo = await cobranca.motivo_bloqueio_produto(pool, esc, None, "audio")
+        assert (motivo is None) is libera, (codigo, motivo)
+        assert await cobranca.motivo_bloqueio_produto(pool, esc, None, "texto") is None
+    await _plano(pool, esc, "pro")
+    assert "Prata Plus" in await cobranca.motivo_bloqueio_produto(pool, esc, None, "audio")
