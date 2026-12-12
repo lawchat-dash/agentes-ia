@@ -186,6 +186,12 @@ class HelenaConta:
                 return texto[:120]
         return None
 
+    async def card(self, id_card: str) -> dict[str, Any] | None:
+        """Um card pelo id (GET v1). A listagem do painel pula card com a mesma hora de atualização de outros (paginação
+        por data com empate): a varredura busca um por um os cards ligados que ficaram de fora (Alves, 12/12)."""
+        dados = await self._pedir("GET", f"crm/v1/panel/card/{id_card}")
+        return dados if isinstance(dados, dict) and dados.get("id") else None
+
     async def card_do_contato(self, id_painel: str, id_contato: str) -> str | None:
         dados = await self._pedir("GET", "crm/v2/panel/card", params={
             "PanelId": id_painel, "ContactId": id_contato, "PageSize": 5,

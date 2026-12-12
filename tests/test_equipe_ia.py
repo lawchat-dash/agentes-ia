@@ -26,7 +26,8 @@ def test_montar_equipe_ia():
 
 
 def test_card_em_contrato_conta_sem_conferencia():
-    linhas = [_l(equipe_em=T, fase_na_entrada="sdr", fase_card="contratos", card_equipe_contrato=True, contrato_com_ajuda=True)]
+    # (12/12: card em "contratos" sem link da ZapSign não conta mais; em assinatura conta direto)
+    linhas = [_l(equipe_em=T, fase_na_entrada="sdr", fase_card="assinatura", card_equipe_contrato=True, contrato_com_ajuda=True)]
     d = r.montar(linhas, 30)
     assert d["contratos_ia_mais_equipe"] == 1 and d["a_conferir"] == 0
     assert d["leads_para_conferir"][0]["pelo_card"] is True
@@ -78,3 +79,21 @@ async def test_sem_direito_desqualifica_o_lead_e_nao_conta():
         assert await eq._desqualificar(pool, info) is False          # já estava: nada de novo
     finally:
         await repo.fechar()
+
+
+def test_card_em_contrato_sem_link_da_zapsign_nao_entra():
+    """12/12 (dono): card na coluna Contrato sem link da ZapSign não entra em "Contratos da equipe"; entra quando muda."""
+    from datetime import datetime, timezone
+    from app.gestao.rotas_equipe_ia import montar
+    agora = datetime.now(timezone.utc)
+
+    def lead(i, fase, link, **extra):
+        return {"id": f"l{i}", "nome": f"L{i}", "criado_em": agora, "equipe_em": agora, "fase_na_entrada": "contratos",
+                "card_equipe": True, "card_equipe_contrato": True, "link_contrato": link, "pediu_docs": False,
+                "assinado": False, "conversa_assinou": False, "fase_card": fase, "conferido": None, "sem_direito": False,
+                "contrato_com_ajuda": True, "link_zapsign": link, "antes_autor": "lead", "minutos_ate_equipe": 3, **extra}
+    r = montar([lead(1, "contratos", False), lead(2, "contratos", True), lead(3, "assinatura", False),
+                lead(4, "assinado", False)], 30)
+    ids = {x["id"] for x in r["leads_para_conferir"]}
+    assert "l1" not in ids and {"l2", "l3", "l4"} <= ids
+    assert r["contratos_ia_mais_equipe"] == 3 and r["a_conferir"] == 0

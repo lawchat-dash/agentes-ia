@@ -46,6 +46,7 @@ INTERVALO_S = 15 * 60          # varredura incremental de cada conta
 CHECAR_PEDIDOS_S = 60          # importação pedida pelo painel começa em até 1 min
 POR_PAGINA = 100
 PAGINAS_INCREMENTAL = 5
+MAX_RECUPERAR = 500           # cards ligados buscados um por um depois da importação
 PAGINAS_IMPORTACAO = 300       # até 30 mil cards por conta na importação
 PAUSA_ENTRE_PAGINAS_S = 0.4
 MARGEM = timedelta(minutes=5)  # relógio da plataforma x o nosso
@@ -270,6 +271,37 @@ async def varrer_escritorio(pool: Any, id_escritorio: str, helena: Any, *, impor
             pagina += 1
             await asyncio.sleep(PAUSA_ENTRE_PAGINAS_S)
 
+    # Cards ligados a lead que a listagem não trouxe (empate na hora de atualização pula card entre páginas): um por um.
+    recuperados = 0
+    if importar and hasattr(helena, "card"):
+        todos_titulos = {str(e["id"]): e.get("titulo") or "" for p in paineis for e in p.get("etapas") or [] if e.get("id")}
+        faltam = await pool.fetch(
+            """select cc.id_card_helena from agentesia_crm_cards cc
+                where cc.id_escritorio = $1::uuid and cc.id_card_helena is not null
+                  and not exists (select 1 from agentesia_crm_espelho x where x.id_escritorio = cc.id_escritorio
+                                     and x.id_card_helena = cc.id_card_helena)
+                limit $2""", id_escritorio, MAX_RECUPERAR)
+        for linha in faltam:
+            try:
+                bruto = await helena.card(str(linha["id_card_helena"]))
+            except Exception as erro:                        # um card que falha não para a varredura
+                log.warning("varredura do CRM: card %s não lido (%s)", linha["id_card_helena"], erro)
+                continue
+            card = ler_card(bruto) if bruto else None
+            if not card:
+                continue
+            titulo = card["etapa_titulo"] or todos_titulos.get(card["id_etapa"] or "")
+            tipos = por_tipo if str(card["id_painel"] or "") == str(id_painel) else {}
+            nomes = [nomes_etiquetas[t] for t in card["ids_etiquetas"] if nomes_etiquetas.get(t)]
+            await _gravar(pool, id_escritorio, card["id_card"], card["id_painel"] or str(id_painel), card["id_etapa"], titulo,
+                          fase_do_card(card["id_etapa"], titulo, tipos), card["id_contato"], card["titulo"], card["valor"],
+                          card["arquivado"], card["criado_em"], card["atualizado_em"], card["titulo_painel"],
+                          card["fase_helena"], card["situacao"], card["id_responsavel"], card["responsavel_nome"],
+                          card["ids_etiquetas"], nomes, card["id_sessao"])
+            recuperados += 1
+            vistos += 1
+            await asyncio.sleep(PAUSA_ENTRE_PAGINAS_S)
+
     await pool.execute(
         """insert into agentesia_crm_varredura (id_escritorio, cursor_atualizado, importado_em, ultima_em, cards_vistos,
                                                 cards_mudados, erro)
@@ -282,7 +314,7 @@ async def varrer_escritorio(pool: Any, id_escritorio: str, helena: Any, *, impor
              ultima_em = now(), cards_vistos = excluded.cards_vistos, cards_mudados = excluded.cards_mudados,
              erro = null, atualizado_em = now()""",
         id_escritorio, maior, bool(importar), vistos, mudados)
-    return {"feito": "importado" if importar else "incremental", "vistos": vistos, "mudados": mudados,
+    return {"feito": "importado" if importar else "incremental", "vistos": vistos, "mudados": mudados, "recuperados": recuperados,
             "colunas_atualizadas": colunas, "paginas": paginas, "paineis": len(paineis)}
 
 

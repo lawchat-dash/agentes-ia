@@ -36,6 +36,8 @@ _LINK_CONTRATO = r"zapsign|app\.zap|assinatura eletr|link (do|para) (o )?contrat
 _PEDE_DOCS = (r"(foto|envi|mand|precis)\w* .{0,60}(\mrg\M|\mcpf\M|\mcnh\M|comprovante de resid|documento pessoal|"
               r"documentos pessoais|identidade)")
 ETAPAS_DE_CONTRATO = ("contratos", "assinatura", "assinado")
+# Nome da coluna padrão do CRM (o mesmo das colunas criadas no onboarding), quando o espelho não tem o título.
+COLUNA_PADRAO = {"contratos": "📄 Contrato em Elaboração", "assinatura": "✍️ Aguardando Assinatura", "assinado": "✅ Contrato Assinado"}
 # Horário comercial (10/12, dono): segunda a sexta, das 8h às 18h (Brasília). Sábado e domingo são fora do horário.
 FORA_DO_HORARIO_SQL = ("(extract(isodow from {c} at time zone 'America/Sao_Paulo') in (6, 7) "
                        "or extract(hour from {c} at time zone 'America/Sao_Paulo') < 8 "
@@ -49,6 +51,7 @@ def _sql(onde: str) -> str:
     return f"""
 with base as materialized (
   select l.id, l.id_escritorio, l.criado_em, ct.nome, coalesce(et.codigo, 'sdr') as etapa_atual,
+         coalesce(l.origem->>'importado_de', '') <> '' as importado,
          (select es.nome from agentesia_escritorios es where es.id = l.id_escritorio) as escritorio_nome,
          {produto_sql('l')} as produto,
          (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'ia') as prim_ia
@@ -73,15 +76,27 @@ with base as materialized (
                    and {_fase('h.etapa_para')} in ('contratos', 'assinatura', 'assinado'))
          -- 11/12: o card não troca mais a etapa; o movimento da equipe fica no evento card_movido_pela_equipe
          or exists (select 1 from agentesia_eventos ev where ev.id_lead = b.id and ev.tipo = 'card_movido_pela_equipe'
-                   and {_fase("ev.detalhe->>'etapa_da_coluna'")} in ('contratos', 'assinatura', 'assinado')) as card_equipe_contrato,
+                   and {_fase("ev.detalhe->>'etapa_da_coluna'")} in ('contratos', 'assinatura', 'assinado'))
+         -- 12/12 (dono, migração da Alves): lead trazido do fluxo antigo (n8n, Weaver) com o card já numa etapa de contrato
+         -- ou que veio como contrato assinado (ZapSign, conferido na importação): quem moveu foi a equipe, lá. Conta
+         -- direto, como o card movido aqui; sem isso ficava "a conferir" mesmo com o card em assinado.
+         or (b.importado and (exists (select 1 from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado
+                                         and x.fase in ('contratos', 'assinatura', 'assinado'))
+                              or exists (select 1 from agentesia_lead_etapas h where h.id_lead = b.id
+                                            and h.etapa_para = 'contrato_assinado'))) as card_equipe_contrato,
          exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor = 'humano' and m.enviada_em >= b.equipe_em
                    and m.texto ~* '{_LINK_CONTRATO}') as link_contrato,
          exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor = 'humano' and m.enviada_em >= b.equipe_em
                    and m.texto ~* '{_PEDE_DOCS}') as pediu_docs,
+         -- link da ZapSign mandado ao lead (pela equipe ou pela IA, aqui ou no fluxo antigo)
+         exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor in ('humano', 'ia')
+                   and m.texto ~* 'zapsign[.]com[.]br') as link_zapsign,
          exists (select 1 from agentesia_contratos k where k.id_lead = b.id and k.situacao = 'assinado') as assinado,
          {conversa_assinou_sql('b.id')} is not null as conversa_assinou,
          (select x.fase from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado
            order by x.atualizado_em_helena desc nulls last limit 1) as fase_card,
+         (select x.etapa_titulo from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado
+           order by x.atualizado_em_helena desc nulls last limit 1) as coluna_card,
          -- Interrupção da IA (11/12): quem falou por último antes da equipe entrar (a IA esperando o lead = a equipe
          -- interrompeu; o lead = a equipe foi responder) e quantos minutos depois dessa fala.
          (select m.autor from agentesia_mensagens m where m.id_lead = b.id and m.enviada_em < b.equipe_em
@@ -130,18 +145,28 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
     for r in equipe:
         nome = NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"] or "SDR (triagem)")
         por_etapa[nome] = por_etapa.get(nome, 0) + 1
-    ajuda = [r for r in linhas if r["contrato_com_ajuda"] and not r["assinado"]]
+    ajuda = [r for r in linhas if r["contrato_com_ajuda"] and not r["assinado"]]   # (filtrado abaixo)
     # Contrato IA + equipe: a IA conversou antes, a equipe entrou, e o contrato saiu (marcado "assinou" na conferência
     # ou assinado no sistema). "Não assinou" na conferência tira o lead da conta.
     # 10/12 (dono): card na etapa de contrato (contrato, assinatura, assinado) conta como fechado direto, sem
     # conferência, para qualquer cliente. O que não tem card nem contrato no sistema fica para conferir.
     # 11/12 (dono): também conta sozinho quando a conversa mostra a assinatura (lead "assinei", equipe "recebi a
     # assinatura"). A pessoa só confere; "Não assinou" tira.
+    def so_card_em_contrato(r: dict[str, Any]) -> bool:
+        # 12/12 (dono): card na coluna "Contrato" sem link da ZapSign ainda é coleta de dados: não entra em "Contratos da
+        # equipe" (nem conta, nem fica a conferir). Entra quando muda: link enviado, card em assinatura/assinado, ou
+        # assinatura na conversa ou no sistema.
+        return (r.get("fase_card") == "contratos" and not r.get("link_zapsign") and not r["assinado"]
+                and not r.get("conversa_assinou") and r.get("conferido") is None)
+
     def no_contrato(r: dict[str, Any]) -> bool:
+        if so_card_em_contrato(r):
+            return False
         return bool(r.get("card_equipe_contrato")) or bool(r.get("conversa_assinou")) or r["assinado"]
 
     # 11/12 (dono): contrato gerado pela IA e assinado é da IA ("só IA"); aqui ficam só os fechados pela equipe (card na
     # etapa de contrato ou conferido "assinou") sem contrato da IA, para o mesmo lead não contar nos dois.
+    ajuda = [r for r in ajuda if not so_card_em_contrato(r)]
     fechou = [r for r in equipe if not r["assinado"] and (r.get("conferido") is True
               or (r.get("conferido") is None and r["fase_na_entrada"] != "assinado" and no_contrato(r)))]
     conversao: dict[str, list[int]] = {}
@@ -161,7 +186,10 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
                                   ("equipe pediu documentos", r["pediu_docs"]),
                                   ("contrato assinado no sistema", r["assinado"]),
                                   ("a conversa mostra a assinatura", r.get("conversa_assinou")),
-                                  (f"card em {r['fase_card']}", (r["fase_card"] or "") in ("contratos", "assinatura", "assinado")),
+                                  # 12/12 (dono): o nome da coluna como está no CRM, com o emoji ("✅ Contrato Assinado"),
+                                  # em vez de "card em assinado"/"card em assinatura", que confundiam
+                                  (f"Card em {r.get('coluna_card') or COLUNA_PADRAO.get(r['fase_card'], r['fase_card'])}",
+                                   (r["fase_card"] or "") in ("contratos", "assinatura", "assinado")),
                                   ("card movido pela equipe", r["card_equipe"])) if ok]
         lista.append({"id": str(r["id"]), "nome": r["nome"], "criado_em": r["criado_em"].isoformat(),
                       "escritorio": r.get("escritorio_nome"), "produto": r.get("produto"),
