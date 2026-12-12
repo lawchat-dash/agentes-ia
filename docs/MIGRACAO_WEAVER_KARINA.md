@@ -83,6 +83,10 @@ seções 1 a 7 são o levantamento e as decisões da Karina, guardados como hist
 | W23 | Exportador apagava a mensagem com o link da ZapSign | link da ZapSign fica no texto |
 | W24 | Ajuste da carteira não entrou (chave já usada pela Karina) | a chave única é do sistema inteiro: usar `migracao_weaver:<id_escritorio>:saldo` |
 | W25 | Bônus do mês | olhar `bonus_plano_ultimo_mes` do Weaver: se o do mês não foi dado (Paloma), o bônus da conta nova fica; se foi (Karina), `expira_bonus` |
+| W26 | Alves (12/12): IA parada no Weaver por saldo negativo | olhar `sistemaia_saldos.ultimo_evento_saldo` e `sistemaia_uso` por lead: um robô ("Familhão") em looping consumiu R$ 44,19 em 20 h; devolvido em `ajuste` com o motivo (aprovado pelo dono). No sistema novo o lead robô é barrado; encerrar o lead robô importado (`lead_suspeito`) |
+| W27 | Produto com áudio barrado no Prata Plus | a regra segue `agentesia_planos.midia` (Prata Plus, Ouro, Diamante com áudio), no servidor e no painel |
+| W28 | Contrato do Weaver com documentos extras (procuração, declarações) | são "modelos complementares" dentro do modelo da ZapSign: o create-doc já anexa; conferir `extra_docs` no contrato de teste |
+| W29 | Lead que assinou e o Weaver não marcou | conferir pela ZapSign (link da conversa): na Alves eram 15 assinados, o Weaver marcava 14 |
 
 ## W4. Conferência (a mesma do Gasparotto, com o que a Karina ensinou)
 
