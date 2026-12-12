@@ -330,11 +330,12 @@ def test_marca_do_pipeline_vale_mesmo_sem_as_objecoes_no_turno():
     assert not sinais.tem_audio_de_pedido({"_tem_audio_de_pedido": False, "objecoes": [OBJ_AUDIO]})
 
 
-async def test_manda_audio_porque_nao_sei_ler_pausa_como_nao_sabe_ler():
+async def test_manda_audio_porque_nao_sei_ler_avisa_e_a_ia_segue():
+    # Dono, 12/12: não saber ler não tira a IA; ela segue para o fechamento (a equipe é avisada).
     modelo = ModeloFalso({"extrator": extrai(sinais_=["quer_audio"]), "auditor": AUDITOR_OK, "etapa": resposta()})
     dados = entrada(["manda áudio por favor, eu não sei ler direito"], modelo_auditor="falso", historico=list(CONVERSA))
     dados.conhecimento = {**(dados.conhecimento or {}), "objecoes": [OBJ_AUDIO]}
     saida = await turno.processar(modelo, dados)
-    assert saida.estado_lead == "pausado" and "nao_sabe_ler" in saida.motivo_estado
+    assert saida.estado_lead != "pausado"
     assert "nao_sabe_ler" in saida.sinais and "sinal_nao_sabe_ler" in [e["tipo"] for e in saida.eventos]
-    assert "etapa" not in [p["papel"] for p in modelo.pedidos]                             # a equipe assume
+    assert "etapa" in [p["papel"] for p in modelo.pedidos]                                 # a IA segue

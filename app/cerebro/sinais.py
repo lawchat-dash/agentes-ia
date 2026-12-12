@@ -36,9 +36,15 @@ SO_NO_CONTRATO = ("foto_contrato", "endereco_sem_falar", "contrato_manual")
 # tinha as rendas de várias pessoas somadas; a equipe é avisada e a IA começa por uma pessoa. AA P32: violência contada
 # pelo lead avisa a equipe sem pausar (o motor marca, turno._VIOLENCIA).
 # C02 e Acidente A04: 2 áudios seguidos que não deu para ouvir avisam a equipe (alguém ouve no chat) sem tirar a IA.
+# Não sabe ler (dono, 12/12, lead "Baixinho" da Fernando: "sou meio analfabeto, tô ouvindo") também não tira a IA: ela
+# segue para o fechamento com frases curtas e os áudios do roteiro; a equipe só entra se a IA não conseguir entender.
 SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial", "mais_de_um_beneficiario",
-             "indicacao_em_grupo", "violencia", "audio_nao_ouvido", "assunto_trabalhista")
+             "indicacao_em_grupo", "violencia", "audio_nao_ouvido", "assunto_trabalhista", "nao_sabe_ler")
 ORIENTACAO_SEM_PAUSA = {
+    "nao_sabe_ler": ("O lead lê com dificuldade: siga o atendimento normalmente até o fechamento, com frases bem curtas e "
+                     "simples, uma pergunta por vez, e mande os áudios do roteiro quando houver. Não diga que vai passar "
+                     "para a equipe nem que o atendimento é só por mensagem. Só se você não conseguir entender o que ele "
+                     "responde, depois de pedir de novo de um jeito mais simples, peça a análise da equipe."),
     "indicacao_em_grupo": ("O lead fala por um grupo de pessoas: agradeça, diga que a equipe vai falar com ele sobre o "
                            "grupo e ofereça começar por uma pessoa; cada caso tem os seus próprios dados (nunca some "
                            "rendas, idades ou laudos de pessoas diferentes)."),

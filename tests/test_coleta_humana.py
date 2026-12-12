@@ -80,3 +80,14 @@ def test_vou_olhar_na_carteira_e_pausa_e_anuncio_de_novo_nao_e_resposta():
     assert not turno._so_texto_de_anuncio(e2)
     e3 = turno.Entrada(escritorio="E", agente="Dr. Vander", etapa="sdr", novas=["Foi em março de 2019"], historico=hist)
     assert not turno._so_texto_de_anuncio(e3)
+
+
+def test_comeco_com_audio_que_nao_abriu_vira_abertura():
+    from app.midia import AUDIO_NAO_OUVIDO
+    e = turno.Entrada(escritorio="E", agente="Dr. Vander", etapa="sdr", novas=[AUDIO_NAO_OUVIDO], historico=[])
+    assert turno._comeco_sem_leitura(e)
+    e2 = turno.Entrada(escritorio="E", agente="Dr. Vander", etapa="sdr", novas=[AUDIO_NAO_OUVIDO],
+                       historico=[{"autor": "você", "texto": "Em que ano foi o acidente?"}])
+    assert not turno._comeco_sem_leitura(e2)
+    e3 = turno.Entrada(escritorio="E", agente="Dr. Vander", etapa="sdr", novas=["Olá"], historico=[])
+    assert not turno._comeco_sem_leitura(e3)

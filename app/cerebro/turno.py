@@ -1087,6 +1087,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_fraude)
     if _so_texto_de_anuncio(entrada):
         linhas.append("\n" + LINHA_ANUNCIO_DE_NOVO)
+    if _comeco_sem_leitura(entrada):
+        linhas.append("\n" + LINHA_ABERTURA_SEM_LEITURA)
     if saida.intencoes.get("pausa_temporaria"):
         # BPC P18 / Autismo P38: pausa com volta. A IA responde uma vez, o lead segue aberto e o follow-up fica
         # PAUSA_TEMPORARIA_HORAS para depois (o pipeline lê saida.contexto["pausa_temporaria"] ao agendar).
@@ -3678,6 +3680,24 @@ _AUDIO_NAO_OUVIDO = "enviou um áudio que não foi possível ouvir"
 
 def _audio_nao_ouvido(entrada: Entrada) -> bool:
     return any(_AUDIO_NAO_OUVIDO in str(t) for t in entrada.novas)
+
+
+# Dono (12/12, Fernando: lead do anúncio cuja 1ª mensagem foi um áudio de 1 s sem transcrição): o começo da conversa
+# que não dá para ler (áudio não ouvido, mensagem que não abre, vazia) vira a abertura padrão do roteiro, em qualquer
+# cliente. Sem isso a IA respondia "não consegui ouvir seu áudio" a quem nem tinha falado nada ainda.
+_SEM_LEITURA = re.compile(r"enviou um audio que nao foi possivel ouvir|nao foi possivel transcrever|tipo da mensagem enviada "
+                          r"pelo contato nao e suportado|^\(?mensagem vazia\)?$|nao foi possivel abrir|nao e possivel assistir")
+LINHA_ABERTURA_SEM_LEITURA = ("(sistema) É o começo da conversa e a primeira mensagem do lead não pôde ser lida (áudio ou "
+                              "mídia que não abriu): faça a abertura do roteiro normalmente, como para um lead que acabou "
+                              "de chegar (mídia de abertura, apresentação e a primeira pergunta). Não comente o áudio, não "
+                              "peça para repetir e ignore a orientação de áudio não ouvido desta mensagem.")
+
+
+def _comeco_sem_leitura(entrada: Entrada) -> bool:
+    if any(m.get("autor") in ("você", "atendente") for m in entrada.historico):
+        return False
+    novas = [normalizar_texto(str(t or "")) for t in entrada.novas if str(t or "").strip()]
+    return bool(novas) and all(_SEM_LEITURA.search(t) for t in novas)
 
 
 # C02 (59 + 14 conversas reais) e Acidente A04: o lead que só fala por áudio mandava o 2º e o 3º áudio que não abriam e
