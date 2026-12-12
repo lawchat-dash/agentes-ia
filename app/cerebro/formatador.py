@@ -84,6 +84,8 @@ def limpar(texto: str) -> str:
     # "salário maternidade" no meio da frase); dentro de link não mexe. "Você sabia disso?" soa hostil: sai.
     texto = re.sub(r"(?<![/\w-])sal[aá]rio[ \t-]+maternidade(?![\w/-])", "Salário-Maternidade", texto, flags=re.I)
     texto = re.sub(r"[ \t]*\b(?:e )?voc[eê] (?:j[aá] )?sabia (?:disso|dessa)\?", "", texto, flags=re.I)
+    # Erro de digitação do modelo (12/12, Paloma: "hoje vocêa tem algum advogado"): "vocêa/vocêe/vocêo" volta a "você".
+    texto = re.sub(r"\b([Vv])oc[êe](?:a|e|o)\b", r"\1ocê", texto)
     texto = re.sub(r"\*\*(.+?)\*\*", r"\1", texto)            # negrito de Markdown
     texto = re.sub(r"^#{1,6}\s*", "", texto, flags=re.MULTILINE)  # títulos
     texto = re.sub(r"^\s*[-•]\s+", "", texto, flags=re.MULTILINE)  # marcadores de lista
@@ -115,10 +117,33 @@ def limpar(texto: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", texto).strip()
 
 
+# Linha que é dado ou item, não frase: "CNPJ: ...", "📍 Endereço ...", "1. ...", "✅ ...". Bloco com uma dessas fica junto.
+_LINHA_DE_DADO = re.compile(r"^(?:[^\w\s\"“'(¿¡]|\d+[.)]\s|[\wÀ-ÿ ]{1,25}:\s)")
+_FIM_DE_FRASE = re.compile(r"(?:[.!?…:]|[^\w\s.,;:!?…\"”')\]])\s*$")
+
+
+def _frases_por_linha(paragrafo: str) -> list[str]:
+    """Teste do dono (12/12, Paloma): o roteiro tem duas falas ("...a gente cuida de tudo pra você 💗" e "Pra eu seguir:
+    ... advogado?"), o modelo as separou com uma quebra só e as duas iam num balão (o n8n mandava cada linha num balão).
+    Linhas que são frases completas (a anterior fecha a frase, a seguinte começa com maiúscula) viram balões; bloco
+    de dados ou lista (CNPJ:, 📍, 1., ✅) e linha curta ficam juntos como estavam."""
+    linhas = [l.strip() for l in paragrafo.split("\n") if l.strip()]
+    if len(linhas) < 2 or any(_LINHA_DE_DADO.match(l) or len(l) < 25 for l in linhas):
+        return [paragrafo]
+    grupos = [linhas[0]]
+    for linha in linhas[1:]:
+        if _FIM_DE_FRASE.search(grupos[-1]) and linha[0].isupper():
+            grupos.append(linha)
+        else:
+            grupos[-1] = f"{grupos[-1]}\n{linha}"
+    return grupos
+
+
 def dividir(texto: str, limite: int = LIMITE_POR_MENSAGEM) -> list[str]:
-    """Quebra texto longo em mensagens menores, primeiro por parágrafo e depois por frase."""
+    """Quebra texto longo em mensagens menores: por parágrafo, por linha que é frase completa e depois por frase."""
     partes: list[str] = []
-    for paragrafo in (p.strip() for p in texto.split("\n\n")):
+    paragrafos = [f for p in texto.split("\n\n") if p.strip() for f in _frases_por_linha(p.strip())]
+    for paragrafo in (p.strip() for p in paragrafos):
         if not paragrafo:
             continue
         if len(paragrafo) <= limite:

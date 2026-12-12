@@ -3319,7 +3319,11 @@ _DESCONFIANCA = re.compile(
     r"(?:voces|vcs|vc|voce)\s+(?:sao|e|eh)\s+d[ae]\s*h?onde|d[ae]\s*h?onde\s+(?:voce|vc|vcs|voces)\s+(?:e|eh|sao)|"
     r"qual (?:o )?seu endereco|endereco de voces|quantos anos (?:de )?(?:profissao|experiencia|atuacao|mercado)|"
     r"ha quanto tempo voces (?:atuam|trabalham|existem)|(?:e|sao) advogad\w* (?:do|de) inss|so confio pessoalmente|"
-    r"voces sao de longe|(?:meu|minha) (?:marido|esposo|esposa|mae|familia)\b.{0,15}\bdesconfiad\w*)\b")
+    r"voces sao de longe|(?:meu|minha) (?:marido|esposo|esposa|mae|familia)\b.{0,15}\bdesconfiad\w*|"
+    # Teste do dono (12/12, Paloma): "meu marido falou que vocês são do presídio" passava e a IA respondeu sem os dados
+    # do escritório. Alguém de fora dizendo o que "vocês são" é desconfiança.
+    r"(?:falou|falaram|disse|disseram|acha|acham|achou|pensou|pensa|ouvi|ouviu) (?:que|qui|q) (?:voces|vcs|vc|voce|isso|esse "
+    r"(?:numero|contato|zap)) (?:sao|e|eh)|(?:sao|e) (?:do|da) (?:presidio|cadeia|penitenciaria|policia))\b")
 # "É verdade?" sozinho (a mensagem inteira) também é desconfiança.
 _DESCONFIANCA_CURTA = re.compile(r"^\s*(?:mas |e |sera que )?(?:isso )?e verdade\s*\??\s*$")
 # A lead mandou uma senha no chat (replay de 29/11: "Senha 157429"; "essa é a senha do meu INSS"). BPC P12/P13/P29

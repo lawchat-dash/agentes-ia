@@ -458,9 +458,38 @@ class Executor:
         id_contato = await self._id_contato(contexto)
         if dados.get("gatilho") == "lead_novo" and (motivo := await self._ja_tinha_card(contexto, dados, id_contato)):
             return {"acao": "ignorada", "motivo": motivo}
-        await contexto["helena"].etiquetar(id_contato, dados.get("remover", []), remover=True)
+        remover = list(dados.get("remover", []))
+        de_outros: set[str] = set()
+        if remover and (lead := contexto.get("lead")) and lead.get("id"):
+            de_outros = await self._etiquetas_de_outros_leads(lead["id"])
+            remover = [e for e in remover if e not in de_outros]
+        await contexto["helena"].etiquetar(id_contato, remover, remover=True)
         await contexto["helena"].etiquetar(id_contato, dados.get("adicionar", []))
-        return {"contato": id_contato}
+        return {"contato": id_contato, **({"mantidas": sorted(de_outros & set(dados.get("remover", [])))}
+                                         if de_outros & set(dados.get("remover", [])) else {})}
+
+    async def _etiquetas_de_outros_leads(self, id_lead: Any) -> set[str]:
+        """Etiquetas que outro lead ativo do MESMO contato pôs e não tirou. Na Helena a etiqueta é do contato, não do
+        atendimento (teste do dono, 12/12, Paloma: o mesmo número em Salário-Maternidade e Auxílio-Acidente; um lead
+        tirava a etiqueta do agente e da etapa do outro e o contato ficava com 'Comercial' e uma etiqueta de agente só)."""
+        try:
+            linhas = await self._pool.fetch(
+                """select a.id_lead, a.dados from agentesia_acoes a
+                     join agentesia_leads l2 on l2.id = a.id_lead
+                     join agentesia_leads l on l.id = $1::uuid
+                    where l2.id_contato = l.id_contato and l2.id_escritorio = l.id_escritorio and l2.id <> l.id
+                      and l2.estado in ('ativo', 'pausado') and a.tipo = 'etiquetar' and a.situacao = 'feita'
+                    order by a.criado_em""", str(id_lead))
+        except Exception:                                      # extra: sem a leitura, etiqueta como antes
+            log.exception("falha ao ler as etiquetas dos outros leads do contato (%s)", id_lead)
+            return set()
+        por_lead: dict[str, set[str]] = {}
+        for linha in linhas:
+            d = linha["dados"] if isinstance(linha["dados"], dict) else json.loads(linha["dados"] or "{}")
+            atuais = por_lead.setdefault(str(linha["id_lead"]), set())
+            atuais.difference_update(d.get("remover") or [])
+            atuais.update(d.get("adicionar") or [])
+        return set().union(*por_lead.values()) if por_lead else set()
 
     async def _ja_tinha_card(self, contexto: dict[str, Any], dados: dict[str, Any], id_contato: str) -> str | None:
         """Etiqueta do lead novo: o contato já tinha card (no banco ou aberto no painel) que NÃO foi criado por este
