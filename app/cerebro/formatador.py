@@ -119,7 +119,9 @@ def limpar(texto: str) -> str:
 
 # Linha que é dado ou item, não frase: "CNPJ: ...", "📍 Endereço ...", "1. ...", "✅ ...". Bloco com uma dessas fica junto.
 _LINHA_DE_DADO = re.compile(r"^(?:[^\w\s\"“'(¿¡]|\d+[.)]\s|[\wÀ-ÿ ]{1,25}:\s)")
-_FIM_DE_FRASE = re.compile(r"(?:[.!?…:]|[^\w\s.,;:!?…\"”')\]])\s*$")
+# Fecha a frase com ponto, exclamação ou emoji. Linha que termina em "?" ou ":" puxa o que vem depois (a lista de
+# documentos abaixo de "Você possui algum desses documentos?"): fica no mesmo balão.
+_FIM_DE_FRASE = re.compile(r"(?:[.!…]|[^\w\s.,;:!?…\"”')\]])\s*$")
 
 
 def _frases_por_linha(paragrafo: str) -> list[str]:
