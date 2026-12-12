@@ -1,4 +1,4 @@
-// Portão do guia do primeiro login: enquanto o guia (/guia) não termina (conta nova, com ou sem agente), o painel
+// Portão do guia do primeiro login: enquanto o guia (/guia) não termina (toda conta, com ou sem agente), o painel
 // fica BLOQUEADO (pedido do dono, 07/12). Ao abrir, vai direto para o guia; quem saiu dele ("Continuar depois") vê o
 // painel apagado atrás da caixa "Que bom te ver de novo", só com o botão de continuar (desenho A-guia-pausado-parou-na-03).
 // A equipe LawChat (admin) não é travada, e quem não gere a conta (atendente) também não.
@@ -31,8 +31,8 @@ export function PortaoGuia({ children }: { children: ReactNode }) {
   }, [deveOlhar, escritorio]);
 
   if (!lido) return null;
-  // 11/12 (dono): toda conta nova passa pelo guia, mesmo com agente já ativado pela equipe LawChat (o servidor decide em
-  // "obrigatorio"; conta antiga só trava sem nenhum agente). Sem o campo (servidor antigo): a regra de antes.
+  // 11/12 e 12/12 (dono): toda conta passa pelo guia, nova ou antiga, com ou sem agente no ar (o servidor decide em
+  // "obrigatorio"). Sem o campo (servidor antigo): a regra de antes.
   const travado = deveOlhar && !!guia && !guia.concluido && (guia.obrigatorio
     ?? (guia.situacao?.agentes_total ?? guia.situacao?.agentes_ativos ?? 0) === 0);
   if (!travado) { if (guia) guiaSessao.liberado = true; return <>{children}</>; }

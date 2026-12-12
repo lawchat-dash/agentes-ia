@@ -119,8 +119,8 @@ async def test_agente_do_guia_nasce_em_modo_teste(ambiente):  # noqa: F811
 
 @pg
 async def test_guia_obrigatorio_mesmo_com_agente_ativado(ambiente):  # noqa: F811
-    """11/12 (dono): conta nova passa pelo guia mesmo com o agente já ativado pela equipe LawChat; conta antiga (criada
-    antes de GUIA_OBRIGATORIO_DESDE) só trava sem nenhum agente; guia concluído destrava."""
+    """11/12 (dono): conta nova passa pelo guia mesmo com o agente já ativado pela equipe LawChat; 12/12: conta antiga com
+    agente também trava (aplicar a todos os clientes); guia concluído destrava."""
     from tests.test_lixeira_solta_numero import _escritorio, _payload, _produto
 
     cliente, _simulada, email_admin, banco = ambiente
@@ -134,9 +134,9 @@ async def test_guia_obrigatorio_mesmo_com_agente_ativado(ambiente):  # noqa: F81
     assert ativado.status_code == 200, ativado.text
     g = (await cliente.get("/api/guia", headers=h)).json()
     assert g["situacao"]["agentes_total"] >= 1 and g["obrigatorio"] is True
-    # Conta antiga com agente: não trava.
-    await pool.execute("update agentesia_escritorios set criado_em = '2026-12-01' where id = $1::uuid", esc)
-    assert (await cliente.get("/api/guia", headers=h)).json()["obrigatorio"] is False
+    # Conta antiga com agente: também trava (12/12).
+    await pool.execute("update agentesia_escritorios set criado_em = '2026-11-26' where id = $1::uuid", esc)
+    assert (await cliente.get("/api/guia", headers=h)).json()["obrigatorio"] is True
     # Conta nova com o guia concluído: não trava.
     await pool.execute("update agentesia_escritorios set criado_em = now() where id = $1::uuid", esc)
     fim = (await cliente.put("/api/guia", json={"etapa": 5, "parte": 1, "concluido": True}, headers=h)).json()

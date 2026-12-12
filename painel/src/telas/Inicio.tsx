@@ -23,7 +23,7 @@ import { TEXTO_FOLLOWUP_DESLIGADO, ligarFollowupComPadrao } from "@/components/f
 import { BellOff } from "lucide-react";
 import { conectarAvisoAssinatura } from "@/hooks/useZapsign";
 import { toast } from "sonner";
-import { PrimeirosPassos, lerOculto, type PrimeirosPassosDados } from "@/components/dashboard/PrimeirosPassos";
+import { type PrimeirosPassosDados } from "@/components/dashboard/PrimeirosPassos";
 import { BentoIndicadores } from "@/components/dashboard/BentoIndicadores";
 import { SaudacaoHero } from "@/components/dashboard/SaudacaoHero";
 import { OnboardingInicial } from "@/components/dashboard/OnboardingInicial";
@@ -158,9 +158,6 @@ export function TelaInicio() {
   const rootRef = useRef<HTMLDivElement>(null);
   const reduzirMovimento = useReducedMotion();
   const [verTodosAlertas, setVerTodosAlertas] = useState(false);
-  // Tutorial escondido pela pessoa ("Esconder tutorial"): volta a mostrar o dashboard mesmo sem terminar os passos.
-  const [tutorialOculto, setTutorialOculto] = useState(() => lerOculto(eu?.id ?? "anonimo"));
-  useEffect(() => { setTutorialOculto(lerOculto(eu?.id ?? "anonimo")); }, [eu?.id]);
   const { dispensados, dispensar } = useAlertasDispensados(escritorio);
   // Os números chegaram e o /inicio (alertas) não: espera no máximo ESPERA_ALERTAS_MS e mostra o resto (os alertas
   // entram depois, com animação). Antes a tela toda ficava no esqueleto esperando a rota mais lenta.
@@ -202,7 +199,7 @@ export function TelaInicio() {
   if (emOnboarding && !contaPronta && !passos.dados && !passos.erro) return <Carregando />;
   // Primeiro acesso: enquanto as configurações não terminam, o Painel inicial é só o tutorial (vídeo e orientações).
   // Terminou (ou escondeu o tutorial): a tela vira o dashboard.
-  const configurando = !emOnboarding && podeGerir && !!passos.dados && !passos.dados.completo && !tutorialOculto;
+  const configurando = false;   // 12/12: tutorial antigo de 7 passos desligado
 
   /* ---------- alertas operacionais (topo) ---------- */
   const alertas: (AlertaOperacionalProps & { chave: string })[] = [];
@@ -364,8 +361,8 @@ export function TelaInicio() {
       {contaPronta ? <ContaPronta nome={firstName} pronta={guiaFeito} /> : emOnboarding && passos.dados ? (<>
         <OnboardingInicial dados={passos.dados} aoMudar={passos.recarregar} />
       </>) : (<>
-      {/* Primeiros passos: marcam-se sozinhos e o cartão some quando tudo está feito */}
-      {podeGerir && passos.dados && <PrimeirosPassos dados={passos.dados} aoMudar={passos.recarregar} aoOcultar={setTutorialOculto} />}
+      {/* 12/12 (dono): o tutorial antigo "Deixe a sua IA pronta em 7 passos" saiu; o caminho é o guia novo (/guia),
+          o cartão "Ative o seu primeiro agente" e a ativação guiada. */}
 
       {!configurando && (<>
 
