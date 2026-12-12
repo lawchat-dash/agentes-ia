@@ -15,7 +15,7 @@ export interface PlanGate {
   isLoading: boolean;
   /** plano da conta cria agentes? */
   canCreateAgents: boolean;
-  /** o plano da conta libera os agentes com áudio? (Ouro para cima) */
+  /** o plano da conta libera os agentes com áudio? (o "midia" do plano: Prata Plus, Ouro e Diamante) */
   recursoAudio: boolean;
   /** ordem de um plano por código (sem plano conhecido = 0, não trava) */
   rankOf: (slug?: string | null) => number;
@@ -28,7 +28,7 @@ export interface PlanGate {
 }
 
 interface RespostaPlano {
-  plano: { codigo: string; nome: string; ordem: number; cria_agentes: boolean } | null;
+  plano: { codigo: string; nome: string; ordem: number; cria_agentes: boolean; midia?: boolean } | null;
   planos: { codigo: string; nome: string; ordem: number }[];
 }
 
@@ -58,7 +58,8 @@ export const usePlanGate = (): PlanGate => {
   return {
     // Agentes com áudio: do plano Ouro ("master") para cima (dono, 11/12; o servidor barra igual na ativação).
     myOrdem: plano.ordem, myPlanName: plano.nome, isLoading, canCreateAgents: plano.cria_agentes,
-    recursoAudio: !achar(PLANO_AUDIO) || plano.ordem >= rankOf(PLANO_AUDIO),
+    // 12/12 (dono): "o Prata Plus tem acesso a áudios": vale o "midia" do plano (o servidor barra igual); sem ele, Ouro para cima.
+    recursoAudio: typeof plano.midia === "boolean" ? plano.midia : (!achar(PLANO_AUDIO) || plano.ordem >= rankOf(PLANO_AUDIO)),
     rankOf, nameOf: (slug) => achar(slug)?.nome ?? slug ?? "",
     isLocked: (minimo) => !plano.cria_agentes || rankOf(minimo) > plano.ordem,
     neededPlan: (minimo) => {
