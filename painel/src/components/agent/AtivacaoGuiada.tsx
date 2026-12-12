@@ -172,10 +172,10 @@ export function GuiaIdentidade({ nome, aoNome, numeros, numero, aoNumero, buscan
         ) : (
           <div className="num6-vazio">
             <b>{erro?.title ?? "Nenhum número escolhido"}</b><br />
-            {erro?.detail ?? "Conecte um número de WhatsApp em Canais e depois clique em Buscar de novo. Dá para seguir sem número: o agente começa a atender quando o número entrar."}
+            {/* 12/12 (dono): conectar o WhatsApp é do guia obrigatório da conta; a ativação só escolhe o número já conectado. */}
+            O número aparece aqui depois de conectado no guia da conta (etapa WhatsApp). Dá para seguir sem número: o agente começa a atender quando o número entrar.
             <div>
               <button type="button" className="ag-btn borda peq" onClick={aoBuscar}><RefreshCw size={14} />Buscar de novo</button>
-              <button type="button" className="ag-btn borda peq" onClick={() => window.open("/minha-conta/canais", "_blank", "noopener")}><ExternalLink size={14} />Conectar um número</button>
             </div>
           </div>
         )}

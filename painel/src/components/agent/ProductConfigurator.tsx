@@ -2045,12 +2045,15 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     const faltam = productFields.length;
     const preenchidos = Object.keys(fieldValues).length;
     const vozNome = escolhida?.modo === "pronta" ? (vozesProntas?.vozes.find((v) => v.id === escolhida.id_voz)?.nome ?? "Voz pronta") : null;
-    const extras: { aba: Step3Tab; titulo: string; det: string; Icone: any }[] = [
+    type Extra = { aba: Step3Tab; titulo: string; det: string; Icone: any };
+    const extras = ([
       { aba: "faq", titulo: "Perguntas frequentes", det: faqItems.length ? (faqItems.length === 1 ? "1 resposta pronta" : `${faqItems.length} respostas prontas`) : "Nenhuma ainda", Icone: MessageSquare },
       { aba: "objecoes", titulo: "Objeções", det: objectionItems.length ? (objectionItems.length === 1 ? "1 objeção com resposta" : `${objectionItems.length} objeções com resposta`) : "Nenhuma ainda", Icone: Shield },
       { aba: "dados_escritorio", titulo: "Dados do escritório", det: "Endereço, contatos e redes", Icone: Building2 },
       { aba: "honorarios", titulo: "Honorários", det: "Como você cobra", Icone: Scale },
-    ];
+    // 12/12 (dono): na ativação guiada, os dados do escritório não aparecem; já foram preenchidos no guia obrigatório
+    // da conta e entram no agente sozinhos. Continuam na edição do agente.
+    ] as Extra[]).filter((x) => !(guia && x.aba === "dados_escritorio"));
     return (
       <div className="cv mt-6">
         <section className={`cv-faltam ${faltam ? "" : "ok"}`}>

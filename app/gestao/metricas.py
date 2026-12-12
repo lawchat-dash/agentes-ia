@@ -207,7 +207,11 @@ def _sql_metricas() -> str:
                         where pa.id_agente = a.id and pa.excluido_em is null order by pa.criado_em desc limit 1) as produto_nome,
                       (select count(*) from agentesia_leads l where l.id_agente = a.id and l.id not in (select id from fora) and l.criado_em >= $2)::int as conversas,
                       (select count(*) from agentesia_leads l where l.id_agente = a.id and l.id not in (select id from fora) and l.criado_em >= $3 and l.criado_em < $2)::int as conversas_antes,
-                      (select count(*) from fech f where f.id_agente = a.id and f.quando >= $2)::int as assinados
+                      -- 12/12 (dono: "a conversão não bate"): mesma safra do Dashboard e do círculo de Conversão do Painel
+                      -- inicial (dos leads que chegaram no período, quantos assinaram). Antes contava toda assinatura do
+                      -- período, também de lead antigo, e dividia pelos leads novos (Karina: 6/144 = 4,2% contra 4/144 = 2,8%).
+                      (select count(*) from fech f join agentesia_leads lf on lf.id = f.id
+                        where f.id_agente = a.id and lf.criado_em >= $2)::int as assinados
                from agentesia_agentes a where a.id_escritorio = $1::uuid
                order by 6 desc, 8 desc, a.criado_em""") + " as agentes",
         _lista("""select estado, count(*)::int as total from agentesia_leads
