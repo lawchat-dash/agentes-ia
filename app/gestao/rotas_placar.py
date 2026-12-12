@@ -330,6 +330,7 @@ async def _guardado(id_app: int, pool: Any, periodo: str, escritorio: str | None
 async def aquecer(id_app: int, pool: Any) -> None:
     """12/12 (dono: Placar lento): o cache vive na memória e zera a cada versão nova no ar. O painel calcula a visão
     de abertura (7 dias, sem filtro) logo ao subir, e o laço do CacheQuente a mantém renovada: abre na hora."""
+    await _analise_defeitos(pool)
     await _guardado(id_app, pool, "7d", None, None, None, "todos", None)
 
 
@@ -387,6 +388,69 @@ async def listar_contratos(pool: Any, periodo: str, escritorio: str | None, fp: 
     return saida
 
 
+# 12/12 (dono: "deixa os outros filtros do Placar rápidos"): ler 8-13 semanas de mensagens e passar o detector levava
+# ~4 s em QUALQUER período ou filtro. A análise é feita uma vez (90 dias, todos os escritórios, sem os leads de teste),
+# guardada e renovada a cada 10 min pelo CacheQuente; cada período/filtro só recorta por lead, escritório e horário.
+_CACHE_ANALISE = CacheQuente(600.0)
+
+
+async def _analise_defeitos(pool: Any, fresco: bool = False) -> dict[str, dict[str, Any]]:
+    async def calcular() -> dict[str, dict[str, Any]]:
+        return await analisar_defeitos(pool, datetime.now(_BRASILIA) - timedelta(days=MAX_DIAS_DEFEITOS))
+    return await _CACHE_ANALISE.obter(id(pool), calcular, fresco=fresco)
+
+
+async def analisar_defeitos(pool: Any, desde: datetime) -> dict[str, dict[str, Any]]:
+    """lead -> {esc, produto, ia_em (horários das mensagens da IA), ocorrencias [(codigo, em, trecho)], erros [em]}."""
+    msgs, erros = await asyncio.gather(
+        pool.fetch(f"""with ld as materialized (
+                          select l.id, {produto_sql('l')} as produto from agentesia_leads l
+                           where l.id in (select distinct m0.id_lead from agentesia_mensagens m0 where m0.enviada_em >= $1)
+                             and not {lead_de_teste('l')})
+                        select m.id_lead::text as lead, m.id_escritorio::text as esc, m.autor, ld.produto,
+                               case when m.autor in ('ia', 'lead') then left(coalesce(m.texto, ''), 400) end as texto,  -- o do lead: só para saber se respondeu (09/12)
+                               m.situacao_envio, m.enviada_em
+                          from agentesia_mensagens m
+                          join ld on ld.id = m.id_lead
+                         where m.enviada_em >= $1 and m.autor in ('lead', 'ia', 'humano')
+                           -- 11/12 (migração do Gasparotto): a conversa trazida do fluxo antigo (id_externo
+                           -- "n8n:..." ou "weaver:...") é do robô antigo, não desta IA: não entra nos defeitos
+                           and coalesce(m.id_externo, '') !~ '^(n8n|weaver):'
+                         order by m.id_lead, m.enviada_em""", desde),
+        pool.fetch("""select t.id_lead::text as lead, t.iniciado_em as em from agentesia_turnos t
+                       where t.iniciado_em >= $1 and t.situacao = 'erro' and t.modo = 'producao'
+                         -- 09/12: o deploy reiniciou o servidor no meio da resposta e o sistema retomou o
+                         -- envio sozinho (o lead recebeu a resposta): não é erro da IA.
+                         and coalesce(t.motivo, '') <> 'turno_interrompido'
+                         -- erro passageiro do banco: a IA refaz o turno sozinha (09/12)
+                         and coalesce(t.motivo, '') not like 'banco_passageiro:%'
+                         -- provedor de IA sem crédito, fora do ar ou no limite (10/12, OpenAI sem crédito
+                         -- 09:03-09:57): não é erro da IA; os leads são retomados quando o provedor volta
+                         and coalesce(t.motivo, '') !~ '(limite_de_uso|sem_credito|chave_recusada|provedor_fora_do_ar|sem_conexao)'
+                         and t.id_lead is not null""", desde))
+    por_lead: dict[str, list[Any]] = {}
+    for m in msgs:
+        por_lead.setdefault(m["lead"], []).append(m)
+    erros_do_lead: dict[str, list[Any]] = {}
+    for e in erros:
+        erros_do_lead.setdefault(e["lead"], []).append(e["em"])
+    analise: dict[str, dict[str, Any]] = {}
+    for lead, lista in por_lead.items():
+        lista_d = [dict(m) for m in lista]
+        analise[lead] = {"esc": lista[0]["esc"], "produto": lista[-1]["produto"] or "Sem produto",
+                         "ia_em": [m["enviada_em"] for m in lista if m["autor"] == "ia"],
+                         "ocorrencias": ocorrencias_de_defeitos(lista_d), "erros": erros_do_lead.get(lead, [])}
+    return analise
+
+
+async def _leads_do_filtro(pool: Any, ids: list[str], fp: Any) -> set[str]:
+    """Os leads da análise que passam no filtro de produto, origem, sistema e atendimento (fp)."""
+    if not ids:
+        return set()
+    linhas = await pool.fetch(f"select l.id::text as id from agentesia_leads l where l.id = any($1::uuid[]){fp('l')}", ids)
+    return {r["id"] for r in linhas}
+
+
 async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                           agora: datetime | None = None, produto: str | None = None,
                           origem: str | None = None, sistema: str | None = None,
@@ -439,43 +503,14 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         return {r["id"]: float(r["usd"]) for r in linhas} | {"_tokens": float(sum(r["tokens"] for r in linhas))}
 
 
-    # ---- conversas e defeitos (mensagens da IA e do lead, por lead)
+    # ---- conversas e defeitos: a análise das mensagens (90 dias, todos os escritórios) é a mesma para qualquer período
+    # e filtro; vem do cache compartilhado (_analise_defeitos) e aqui só se recorta (12/12, Placar lento nos filtros).
     tem_antes = periodo != "total"
-    ler_desde = max(min(inicio, ant_inicio if tem_antes else inicio, sem_inicio), agora - timedelta(days=MAX_DIAS_DEFEITOS))
-    args = [ler_desde]
+    args = [agora - timedelta(days=MAX_DIAS_DEFEITOS)]
     filtro = ""
     if escritorio:
         args.append(escritorio)
         filtro = " and m.id_escritorio = $2::uuid"
-    # 11/12 (erro 500 no Placar de 7 dias): o "lead de teste?" e o produto eram calculados em CADA mensagem (7 s com o
-    # volume novo); agora uma vez por lead (ld) e as mensagens só juntam. Mesmo resultado, ~0,8 s.
-    q_msgs = pool.fetch(f"""with ld as materialized (
-                                  select l.id, {produto_sql('l')} as produto from agentesia_leads l
-                                   where l.id in (select distinct m0.id_lead from agentesia_mensagens m0
-                                                   where m0.enviada_em >= $1{filtro.replace('m.', 'm0.')})
-                                     and not {lead_de_teste('l')}{fp('l')})
-                                select m.id_lead::text as lead, m.id_escritorio::text as esc, m.autor, ld.produto,
-                                       case when m.autor in ('ia', 'lead') then left(coalesce(m.texto, ''), 400) end as texto,  -- o do lead: só para saber se respondeu (09/12)
-                                       m.situacao_envio, m.enviada_em
-                                  from agentesia_mensagens m
-                                  join ld on ld.id = m.id_lead
-                                 where m.enviada_em >= $1 and m.autor in ('lead', 'ia', 'humano'){filtro}
-                                   -- 11/12 (migração do Gasparotto): a conversa trazida do fluxo antigo (id_externo
-                                   -- "n8n:..." ou "weaver:...") é do robô antigo, não desta IA: não entra nos defeitos
-                                   and coalesce(m.id_externo, '') !~ '^(n8n|weaver):'
-                                 order by m.id_lead, m.enviada_em""", *args)
-    q_erros = pool.fetch(f"""select t.id_lead::text as lead, t.iniciado_em as em from agentesia_turnos t
-                                  where t.iniciado_em >= $1 and t.situacao = 'erro' and t.modo = 'producao'
-                                    -- 09/12: o deploy reiniciou o servidor no meio da resposta e o sistema retomou o
-                                    -- envio sozinho (o lead recebeu a resposta): não é erro da IA.
-                                    and coalesce(t.motivo, '') <> 'turno_interrompido'
-                                    -- erro passageiro do banco: a IA refaz o turno sozinha (09/12)
-                                    and coalesce(t.motivo, '') not like 'banco_passageiro:%'
-                                    -- provedor de IA sem crédito, fora do ar ou no limite (10/12, OpenAI sem crédito
-                                    -- 09:03-09:57): não é erro da IA; os leads são retomados quando o provedor volta
-                                    and coalesce(t.motivo, '') !~ '(limite_de_uso|sem_credito|chave_recusada|provedor_fora_do_ar|sem_conexao)'
-                                  {filtro.replace('m.', 't.')}
-                                  {"and exists (select 1 from agentesia_leads l_e where l_e.id = t.id_lead" + fp('l_e') + ")" if fp('l_e') else ""}""", *args)
     q_travas = pool.fetch(f"""select e.tipo, e.id_escritorio::text as esc, e.criado_em as em from agentesia_eventos e
                                    where e.criado_em >= $1 and e.tipo = any($%d::text[]){filtro.replace('m.', 'e.')}
                                    {"and exists (select 1 from agentesia_leads l_e where l_e.id = e.id_lead" + fp('l_e') + ")" if fp('l_e') else ""}"""
@@ -487,11 +522,11 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
     q_esc = pool.fetch("""select e.id::text as id, e.nome,
                                  exists (select 1 from agentesia_agentes a where a.id_escritorio = e.id) as tem_agente
                             from agentesia_escritorios e order by lower(e.nome)""")
-    (atual, antes, custo_atual, custo_antes, cotacao, msgs, erros, travas, resolvidos, todos_esc, sem_dados,
+    (atual, antes, custo_atual, custo_antes, cotacao, analise, travas, resolvidos, todos_esc, sem_dados,
      ad_linhas, ag_linhas) = await asyncio.gather(
         totais(inicio, fim), totais(ant_inicio, ant_fim) if tem_antes else nada(),
         custo(inicio, fim), custo(ant_inicio, ant_fim) if tem_antes else nada({}), _cotacao(pool),
-        q_msgs, q_erros, q_travas, defeitos_resolvidos(pool), q_esc,
+        _analise_defeitos(pool), q_travas, defeitos_resolvidos(pool), q_esc,
         _semanas_dados(pool, escritorio, sem_inicio, fp), _antes_depois(pool, escritorio, agora, {}),
         _agentes_por_produto(pool, escritorio))
     nomes = {r["id"]: r["nome"] for r in todos_esc}
@@ -508,29 +543,26 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
             nomes.append("s" + _segunda(em).date().isoformat())
         return nomes
 
-    por_lead: dict[str, list[dict[str, Any]]] = {}
+    permitidos = await _leads_do_filtro(pool, list(analise), fp) if fp("l") else None
     esc_do_lead: dict[str, str] = {}
     produto_do_lead: dict[str, str] = {}
-    for m in msgs:
-        esc_do_lead[m["lead"]] = m["esc"]
-        produto_do_lead[m["lead"]] = m["produto"] or "Sem produto"
-        por_lead.setdefault(m["lead"], []).append(m)
-    erros_do_lead: dict[str, list[Any]] = {}
-    for e in erros:
-        erros_do_lead.setdefault(e["lead"], []).append(e["em"])
     # (lead, janela) -> {codigo: (trecho, horário da mensagem)}; o horário abre a conversa naquela mensagem (11/12)
     por_janela: dict[tuple[str, str], dict[str, tuple[str, Any]]] = {}
-    for lead, lista in por_lead.items():
-        janelas = {j for m in lista if m["autor"] == "ia" for j in janela_de(m["enviada_em"])}
+    for lead, d in analise.items():
+        if (escritorio and d["esc"] != escritorio) or (permitidos is not None and lead not in permitidos):
+            continue
+        esc_do_lead[lead] = d["esc"]
+        produto_do_lead[lead] = d["produto"]
+        janelas = {j for em in d["ia_em"] for j in janela_de(em)}
         if not janelas:
             continue
         for j in janelas:
             por_janela[(lead, j)] = {}
-        for codigo, em, trecho in ocorrencias_de_defeitos(lista):
+        for codigo, em, trecho in d["ocorrencias"]:
             for j in janela_de(em):
                 if j in janelas:
                     por_janela[(lead, j)].setdefault(codigo, (trecho, em))
-        for em in erros_do_lead.get(lead, []):
+        for em in d["erros"]:
             for j in janela_de(em):
                 if j in janelas:
                     por_janela[(lead, j)].setdefault("erro_no_turno", ("", em))
