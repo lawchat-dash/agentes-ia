@@ -20,6 +20,15 @@ from __future__ import annotations
 NUMEROS_LAWCHAT = ("3140035627", "3192583701", "3186936492")   # DDD + 8 últimos dígitos
 
 
+def e_numero_da_lawchat(numero: str | None) -> bool:
+    """O telefone (55 + DDD + número, com ou sem o nono dígito) é um dos números da LawChat?"""
+    import re
+    d = re.sub(r"\D", "", numero or "")
+    if d.startswith("55") and len(d) in (12, 13):
+        d = d[2:]
+    return len(d) in (10, 11) and (d[:2] + d[-8:]) in NUMEROS_LAWCHAT
+
+
 def _chave(expr: str) -> str:
     """DDD + 8 últimos dígitos de um telefone (55 + DDD + número, com ou sem o nono dígito)."""
     d = f"regexp_replace(coalesce({expr}, ''), '[^0-9]', '', 'g')"

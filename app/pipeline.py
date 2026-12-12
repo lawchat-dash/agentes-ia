@@ -33,6 +33,7 @@ from app.cerebro import turno as cerebro
 from app.cerebro import produto as produtos
 from app.config import Configuracao
 from app.modelo import ErroModelo, Modelo
+from app.gestao.leads_de_teste import e_numero_da_lawchat
 
 log = logging.getLogger("agentesia")
 
@@ -366,6 +367,11 @@ class Atendimento:
         # ou por API (campanha) já existe quando o contato responde. A fila é idempotente (chave {id_lead}:lead_novo).
         if agente and primeiro and self._vira_card(escritorio, agente, evento, decisao.motivo):
             await self._lead_novo(escritorio, agente, lead)       # card e etiqueta na chegada, sem esperar a IA
+        if e_numero_da_lawchat(evento.numero_lead):
+            # 12/12 (dono): teste da LawChat no número do cliente. A equipe do escritório vê no chat que é teste e não
+            # entra na conversa. Uma nota por atendimento da Helena (a chave única não repete).
+            await self._nota_segura(escritorio, lead, f"{lead.id}:nota:contato_lawchat:{lead.id_sessao_helena or ''}",
+                                    self.NOTA_CONTATO_LAWCHAT)
         if not decisao.responder:
             if decisao.pausar_lead and lead.estado == "ativo":
                 await self.repo.atualizar_lead(lead.id, estado="pausado", motivo_estado=decisao.motivo,
@@ -2332,6 +2338,8 @@ class Atendimento:
     # Enquanto a equipe falou de verdade nas últimas horas, a IA fica calada. A saudação automática do WhatsApp da equipe
     # ("Olá! É um prazer conversar com você!") não conta.
     HORAS_EQUIPE_ATENDENDO = 3
+    NOTA_CONTATO_LAWCHAT = ("🧪 Contato da LawChat (teste do atendimento da IA). Não precisa responder nem interferir: "
+                            "esta conversa não entra nos números do escritório.")
     # Só a mensagem de boas-vindas do WhatsApp do escritório (texto fixo, sai sozinha): não pausa a IA.
     _BOAS_VINDAS_AUTOMATICA = re.compile(r"prazer (?:em )?conversar com voce.{0,80}me conta,? o que aconteceu", re.I | re.S)
     _SAUDACAO_AUTOMATICA = re.compile(r"prazer (?:em )?conversar com voce|seja bem.?vind|recebemos sua mensagem|"

@@ -345,3 +345,18 @@ async def test_resposta_agendada_sobrevive_a_um_reinicio_e_reserva_evita_respost
     await novo.aguardar_esperas()
     assert helena.enviadas == ["Oi! Me conta o que aconteceu?"]
     assert lead.id not in repo.esperas                    # respondeu: a espera sai do banco
+
+
+async def test_numero_da_lawchat_ganha_nota_de_teste_uma_vez_por_atendimento():
+    """12/12 (dono): teste da LawChat no número do cliente: nota no chat para a equipe não entrar na conversa."""
+    lawchat = "5531986936492"
+    atendimento, repo, _helena = montar({**SIMPLES, "etapa": fala("Oi!")}, numeros_teste=(lawchat, LEAD))
+    await atendimento.receber(webhook("oi", de=lawchat))
+    await atendimento.aguardar_esperas()
+    await atendimento.receber(webhook("tudo bem?", de=lawchat))
+    await atendimento.aguardar_esperas()
+    notas = [a for a in repo.acoes if a["tipo"] == "nota" and ":nota:contato_lawchat:" in a["chave_unica"]]
+    assert len(notas) == 1 and "Contato da LawChat" in notas[0]["dados"]["texto"]
+    await atendimento.receber(webhook("oi", de=LEAD))                    # número comum: sem a nota
+    await atendimento.aguardar_esperas()
+    assert len([a for a in repo.acoes if ":nota:contato_lawchat:" in a["chave_unica"]]) == 1
