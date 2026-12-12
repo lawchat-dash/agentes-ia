@@ -31,6 +31,7 @@ import { CarregandoEntrada, Entrar } from "./telas/Entrar";
 const TelaAdminEscritorios = lazy(() => import("./telas/AdminEscritorios").then((m) => ({ default: m.TelaAdminEscritorios })));
 const TelaAdminLogs = lazy(() => import("./telas/AdminLogs").then((m) => ({ default: m.TelaAdminLogs })));
 const TelaAdminPlacar = lazy(() => import("./telas/AdminPlacar").then((m) => ({ default: m.TelaAdminPlacar })));
+const TelaAdminPlacarEscritorios = lazy(() => import("./telas/AdminPlacarEscritorios").then((m) => ({ default: m.TelaAdminPlacarEscritorios })));
 const TelaAdminFollowup = lazy(() => import("./telas/AdminFollowup").then((m) => ({ default: m.TelaAdminFollowup })));
 const TelaAgente = lazy(() => import("./telas/Agente").then((m) => ({ default: m.TelaAgente })));
 const TelaAgenteNovo = lazy(() => import("./telas/AgenteNovo").then((m) => ({ default: m.TelaAgenteNovo })));
@@ -240,6 +241,7 @@ function ComEstrutura() {
           <Route path="/admin/execucoes/:id" element={<TelaExecucoes />} />
           <Route path="/admin/logs" element={<TelaAdminLogs />} />
           <Route path="/admin/placar" element={<TelaAdminPlacar />} />
+          <Route path="/admin/placar/escritorios" element={<TelaAdminPlacarEscritorios />} />
           <Route path="/admin/cobranca" element={<TelaAdminCobranca />} />
           <Route path="/admin/followup" element={<TelaAdminFollowup />} />
           <Route path="/admin/produtos" element={<AdminProdutos />} />

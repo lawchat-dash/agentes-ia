@@ -93,11 +93,12 @@ def _montar_rotas(app: FastAPI, papel: str) -> None:
 
 
 async def _aquecer_paineis(app: FastAPI) -> None:
-    from app.gestao import rotas_equipe_ia, rotas_placar
+    from app.gestao import rotas_equipe_ia, rotas_placar, rotas_placar_escritorios
     await asyncio.sleep(3)
     pool = app.state.gestao.pool
     for nome, passo in (("placar", lambda: rotas_placar.aquecer(id(app), pool)),
-                        ("equipe_ia", lambda: rotas_equipe_ia.aquecer(pool))):
+                        ("equipe_ia", lambda: rotas_equipe_ia.aquecer(pool)),
+                        ("escritorios", lambda: rotas_placar_escritorios.aquecer(pool))):
         try:
             await passo()
         except asyncio.CancelledError:

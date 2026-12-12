@@ -7,6 +7,7 @@ import { CasosEstudo } from "@/components/placar/CasosEstudo";
 import { ListaContratos } from "@/components/placar/ListaContratos";
 import { ConversaDoDefeito, type ExemploDefeito } from "@/components/placar/ConversaDoDefeito";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Package, AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, Building2, Check, CheckCheck, ChevronDown, Info, Search, X, CircleDollarSign, ClipboardList, FileCheck2,
   Gauge, RefreshCw, ShieldCheck, Sparkles, Target, Trophy, TrendingUp, Zap,
@@ -421,6 +422,7 @@ export function TelaAdminPlacar() {
       {dados && <span className="pl-pill"><i style={{ background: "#3b82f6" }} />{dados.periodo.rotulo}{atualizado ? ` · atualizado às ${atualizado}` : ""}</span>}
       {dados && <span className="pl-pill"><i style={{ background: "#16a34a" }} />{num(dados.kpis.conversas)} conversas · {pct(dados.kpis.sem_defeito_pct, 0)} sem erro da IA</span>}
       {dados && <span className="pl-pill"><i style={{ background: "#f59e0b" }} />{num(dados.kpis.assinados)} {dados.kpis.assinados === 1 ? "contrato" : "contratos"}</span>}
+      <Link className="btn" to="/admin/placar/escritorios"><Building2 size={15} /> Escritórios</Link>
       <button className="btn" onClick={() => void atualizarAgora()} disabled={atualizando || (carregando && !dados)}><RefreshCw size={15} className={atualizando || (carregando && !dados) ? "gira" : ""} /> Atualizar</button>
     </div>
   );

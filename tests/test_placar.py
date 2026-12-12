@@ -230,3 +230,34 @@ def test_retomadas_horas_depois_nao_viram_rajada():
     assert "baloes_demais" not in defeitos_da_conversa(msgs)
     rajada = [{"autor": "ia", "texto": f"r{i}", "enviada_em": t0 + timedelta(minutes=i)} for i in range(6)]
     assert "baloes_demais" in defeitos_da_conversa(rajada)
+
+
+def test_performance_dos_escritorios_registrada_e_com_botao_no_placar():
+    """12/12 (dono): Placar da IA › Performance dos escritórios (rota, tela e o botão no Placar)."""
+    main = (RAIZ / "app" / "main.py").read_text(encoding="utf-8")
+    assert "from app.gestao.rotas_placar_escritorios import api as api_placar_esc" in main
+    assert 'path="/admin/placar/escritorios"' in (RAIZ / "painel" / "src" / "main.tsx").read_text(encoding="utf-8")
+    assert 'to="/admin/placar/escritorios"' in (RAIZ / "painel" / "src" / "telas" / "AdminPlacar.tsx").read_text(encoding="utf-8")
+    assert "Helena" not in (RAIZ / "painel" / "src" / "telas" / "AdminPlacarEscritorios.tsx").read_text(encoding="utf-8")
+
+
+@pg
+async def test_performance_dos_escritorios_conta_por_periodo_e_nivel(ambiente):  # noqa: F811
+    from app.gestao import rotas_placar_escritorios as pe
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await _semear(cliente, pool, "Escritório Perf", f"Maria Perf {uuid.uuid4().hex[:6]}", "5531977770031")
+
+    r = await pe.calcular(pool)
+    e = next(x for x in r["escritorios"] if x["id"] == a["escritorio"])
+    assert set(e["periodos"]) == {"hoje", "ontem", "3d", "7d", "30d", "total"}
+    p = e["periodos"]["7d"]
+    assert p["leads"] == 1 and sum(p["etapas"].values()) == 1 and p["etapas"]["sdr"] == 1
+    assert p["assinados"] == 0 and p["parados_sdr_pct"] == 100.0 and p["diagnostico"]
+    assert e["nivel"] == 0                                  # agente em teste, nada no ar: em implantação
+    assert [x["codigo"] for x in r["etapas"]] == ["sdr", "closer", "confeccao", "assinatura", "assinado", "desq"]
+
+    await pool.execute("update agentesia_agentes set modo = 'producao', situacao = 'ativo' where id = $1::uuid", a["agente"])
+    e = next(x for x in (await pe.calcular(pool))["escritorios"] if x["id"] == a["escritorio"])
+    assert e["nivel"] == 3 and e["nivel_motivo"] == "Nenhum contrato em 30 dias"
