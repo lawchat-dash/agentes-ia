@@ -189,9 +189,13 @@ async def _ciclo(app: FastAPI):
         from app.gestao.reconciliar_crm import Reconciliador
         reconciliador = Reconciliador(repo._pool, cfg.helena_url, http=http)
         tarefa_crm = asyncio.create_task(reconciliador.rodar())
+        # Contas: sincronização diária com a LawChat (12/12): cria as novas e encerra a que foi cancelada lá.
+        from app.gestao.sincronizar_conta import SincronizadorDiario
+        tarefa_contas = asyncio.create_task(SincronizadorDiario(
+            repo._pool, cfg.helena_url, int(os.environ.get("AGENTESIA_SYNC_CONTAS_HORA", "6"))).rodar())
         app.state.tarefas = {"executor": tarefa_executor, "followup": tarefa_followup, "retomar": tarefa_esperas,
                              "central": tarefa_central, "indice": tarefa_indice, "cobranca": tarefa_cobranca,
-                             "crm": tarefa_crm}
+                             "crm": tarefa_crm, "contas": tarefa_contas}
         log.info("atendimento, painel e executor de ações ligados ao banco")
     else:
         log.info("sem AGENTESIA_BANCO_URL: só o Laboratório está disponível")
@@ -203,10 +207,11 @@ async def _ciclo(app: FastAPI):
         tarefa_esperas.cancel()
         tarefa_central.cancel()
         tarefa_indice.cancel()
+        tarefa_contas.cancel()
         cobrador.parar()
         reconciliador.parar()
         await asyncio.gather(tarefa_executor, tarefa_followup, tarefa_esperas, tarefa_central, tarefa_indice, tarefa_cobranca,
-                             tarefa_crm, return_exceptions=True)
+                             tarefa_crm, tarefa_contas, return_exceptions=True)
         # Turnos em andamento terminam (até 30 s) antes de fechar o banco; o que for cortado vira 'turno_interrompido'.
         try:
             await app.state.atendimento.encerrar(teto_s=float(os.environ.get("AGENTESIA_DESLIGAR_TETO_S", "8")))

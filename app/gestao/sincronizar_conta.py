@@ -182,6 +182,36 @@ def _uuid_ou_none(valor: Any) -> str | None:
         return None
 
 
+def empresa_cancelada(empresa: dict[str, Any]) -> bool:
+    """12/12 (dono): conta cancelada na LawChat (setupStatus CANCELED no token de parceiro; 'active' continua true)."""
+    return str(empresa.get("setupStatus") or "").strip().upper() in ("CANCELED", "CANCELLED")
+
+
+async def encerrar_conta_cancelada(pool: Any, id_escritorio: str) -> bool:
+    """Conta que virou cancelada na LawChat (dono, 12/12: "tudo que precisa para ela não funcionar"): situação
+    'encerrado' (a IA não responde, sem follow-up, sem vigia, sem bônus do mês e o login do cliente é recusado), agentes
+    pausados e follow-ups pendentes cancelados. Não apaga nada: voltar a conta é mudar a situação para 'ativo' e ligar os
+    agentes de novo. Devolve True se encerrou agora (False se já estava encerrada)."""
+    async with pool.acquire() as conexao, conexao.transaction():
+        mudou = await conexao.fetchval(
+            """update agentesia_escritorios set situacao = 'encerrado', atualizado_em = now()
+                where id = $1::uuid and situacao <> 'encerrado' returning true""", id_escritorio)
+        if not mudou:
+            return False
+        await conexao.execute(
+            "update agentesia_agentes set situacao = 'pausado' where id_escritorio = $1::uuid and situacao = 'ativo'",
+            id_escritorio)
+        await conexao.execute(
+            """update agentesia_followups set situacao = 'cancelado', motivo = 'conta_cancelada'
+                where id_escritorio = $1::uuid and situacao in ('pendente', 'reservado')""", id_escritorio)
+        await conexao.execute(
+            """insert into agentesia_alteracoes (id_escritorio, tabela, id_registro, acao, resumo)
+               values ($1::uuid, 'agentesia_escritorios', $1::uuid, 'conta_cancelada',
+                       'Conta cancelada na LawChat: conta encerrada, agentes pausados e follow-ups cancelados')""",
+            id_escritorio)
+    return True
+
+
 async def gravar_empresa(pool: Any, empresa: dict[str, Any], *, conta_lawchat: str | None = None) -> tuple[str, str]:
     """Upsert de uma empresa da Helena como conta (linha de agentesia_escritorios), casada por id_conta_helena.
     Atualiza nome (fantasia), dados_helena.conta e sincronizado_em; cria a que falta. Devolve (id, 'criada'|'atualizada').
@@ -195,6 +225,18 @@ async def gravar_empresa(pool: Any, empresa: dict[str, Any], *, conta_lawchat: s
     eh_lawchat = bool(conta_lawchat) and id_conta.lower() == str(conta_lawchat).strip().lower()
     extra = {"conta": conta, "conta_lawchat": eh_lawchat,
              "sync": {"situacao": "ok", "erro": None, "em": datetime.now(timezone.utc).isoformat()}}
+    # 12/12 (dono): conta cancelada na LawChat não entra; a que já existe é encerrada (e fica marcada como cancelada).
+    if empresa_cancelada(empresa) and not eh_lawchat:
+        existente = await pool.fetchval("select id from agentesia_escritorios where id_conta_helena = $1::uuid", id_conta)
+        if not existente:
+            return "", "pulada"
+        conta["cancelada"] = True
+        await pool.execute(
+            """update agentesia_escritorios set dados_helena = coalesce(dados_helena, '{}'::jsonb) || $2::jsonb,
+                      sincronizado_em = now() where id = $1""",
+            existente, json.dumps(extra, ensure_ascii=False, default=str))
+        encerrou = await encerrar_conta_cancelada(pool, str(existente))
+        return str(existente), ("encerrada" if encerrou else "cancelada")
     async with pool.acquire() as conexao, conexao.transaction():
         linha = await conexao.fetchrow(
             """insert into agentesia_escritorios (nome, id_conta_helena, situacao)
@@ -222,13 +264,21 @@ async def marcar_erro_sync(pool: Any, id_conta_helena: str, erro: str) -> None:
 
 async def sincronizar_contas(pool: Any, empresas: list[dict[str, Any]], *, conta_lawchat: str | None = None) -> dict[str, Any]:
     """"Sincronizar com LawChat": upsert de cada empresa do token de parceiro. Uma que falha não para as outras."""
-    criadas = atualizadas = 0
+    criadas = atualizadas = puladas = 0
+    encerradas: list[str] = []
+    canceladas = 0
     erros: list[dict[str, Any]] = []
     for indice, empresa in enumerate(empresas):
         try:
             _, como = await gravar_empresa(pool, empresa, conta_lawchat=conta_lawchat)
             if como == "criada":
                 criadas += 1
+            elif como == "pulada":
+                puladas += 1
+            elif como == "encerrada":
+                encerradas.append(str(empresa.get("name") or empresa.get("legalName") or empresa.get("id")))
+            elif como == "cancelada":
+                canceladas += 1
             else:
                 atualizadas += 1
         except Exception as erro:                   # noqa: BLE001 — conta a falha e segue
@@ -239,7 +289,8 @@ async def sincronizar_contas(pool: Any, empresas: list[dict[str, Any]], *, conta
             except Exception:                       # noqa: BLE001
                 pass
     return {"total": len(empresas), "criadas": criadas, "atualizadas": atualizadas, "com_erro": len(erros),
-            "erros": erros[:20]}
+            "erros": erros[:20], "canceladas_puladas": puladas, "encerradas": encerradas,
+            "canceladas": canceladas + len(encerradas)}
 
 
 async def salvar_dados_helena(pool: Any, id_escritorio: str, *, conta: dict[str, Any] | None = None,
@@ -541,3 +592,66 @@ async def listar(pool: Any, id_escritorio: str, *, tipo: str | None = None, incl
             item["dados"] = json.loads(item["dados"] or "{}")
         saida.append(item)
     return saida
+
+
+# ---------------------------------------------------------------------------------------- sincronização diária (12/12)
+def segundos_ate(hora: int, agora: datetime | None = None) -> float:
+    """Segundos até a próxima `hora` cheia no horário de Brasília."""
+    from datetime import timedelta
+    from app.notificacoes import fuso
+    agora = (agora or datetime.now(timezone.utc)).astimezone(fuso())
+    alvo = agora.replace(hour=hora, minute=0, second=0, microsecond=0)
+    if alvo <= agora:
+        alvo += timedelta(days=1)
+    return (alvo - agora).total_seconds()
+
+
+async def sincronizar_com_lawchat_agora(pool: Any, *, token: str, url_base: str, conta_lawchat: str | None,
+                                        origem: str = "diaria") -> dict[str, Any]:
+    """O mesmo "Sincronizar com LawChat" da tela Contas, sem pessoa: puxa todas as empresas do parceiro, cria/atualiza,
+    pula as canceladas novas e encerra a que virou cancelada. Fica registrado em agentesia_alteracoes."""
+    from app.canal.helena_conta import HelenaParceiro
+    parceiro = HelenaParceiro(token, url_base)
+    try:
+        empresas = await parceiro.todas_as_empresas_completas()
+    finally:
+        try:
+            await parceiro._http.aclose()
+        except Exception:                           # noqa: BLE001
+            pass
+    feito = await sincronizar_contas(pool, empresas, conta_lawchat=conta_lawchat)
+    resumo = (f"Sincronização {origem} com LawChat: {feito['criadas']} criadas, {feito['atualizadas']} atualizadas, "
+              f"{feito['canceladas']} canceladas ({len(feito['encerradas'])} encerradas agora), {feito['com_erro']} com erro")
+    await pool.execute(
+        """insert into agentesia_alteracoes (tabela, acao, resumo, depois)
+           values ('agentesia_escritorios', 'sincronizou_contas', $1, $2::jsonb)""",
+        resumo, json.dumps({k: feito[k] for k in ("total", "criadas", "atualizadas", "canceladas", "encerradas", "com_erro")},
+                           ensure_ascii=False))
+    return feito
+
+
+class SincronizadorDiario:
+    """12/12 (dono): "faça um cron 1 vez ao dia para puxar status": todo dia às AGENTESIA_SYNC_CONTAS_HORA (padrão 6h,
+    Brasília) roda a sincronização com a LawChat. Sem AGENTESIA_HELENA_TOKEN_PARCEIRO no servidor, não faz nada."""
+
+    def __init__(self, pool: Any, url_base: str, hora: int = 6) -> None:
+        self.pool, self.url_base, self.hora = pool, url_base, hora
+
+    async def rodar(self) -> None:
+        import asyncio
+        import logging
+        import os
+        log = logging.getLogger("agentesia.sync_contas")
+        while True:
+            await asyncio.sleep(segundos_ate(self.hora))
+            token = os.environ.get("AGENTESIA_HELENA_TOKEN_PARCEIRO")
+            if not token:
+                log.warning("sincronização diária de contas: sem AGENTESIA_HELENA_TOKEN_PARCEIRO, pulada")
+                continue
+            try:
+                feito = await sincronizar_com_lawchat_agora(
+                    self.pool, token=token, url_base=self.url_base,
+                    conta_lawchat=os.environ.get("AGENTESIA_HELENA_CONTA_LAWCHAT", "").strip().lower() or None)
+                log.info("sincronização diária de contas: %s", {k: feito[k] for k in ("total", "criadas", "canceladas", "com_erro")})
+            except Exception:                       # noqa: BLE001 — tenta de novo amanhã
+                log.exception("sincronização diária de contas falhou")

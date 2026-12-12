@@ -293,11 +293,13 @@ async def debitar_pendentes(conexao: Any, id_escritorio: str | None = None) -> l
 
 
 async def renovar_bonus(conexao: Any, mes: str | None = None, id_escritorio: str | None = None) -> int:
-    """Bônus do plano do mês para quem ainda não recebeu (idempotente por mês)."""
+    """Bônus do plano do mês para quem ainda não recebeu (idempotente por mês). Conta suspensa ou encerrada (cancelada
+    na LawChat, 12/12) não recebe."""
     mes = mes or mes_atual()
     ids = await conexao.fetch(
-        """select id_escritorio from agentesia_carteiras
-           where id_plano is not null and bonus_mes is distinct from $1 and ($2::uuid is null or id_escritorio = $2::uuid)""",
+        """select c.id_escritorio from agentesia_carteiras c join agentesia_escritorios e on e.id = c.id_escritorio
+           where c.id_plano is not null and c.bonus_mes is distinct from $1 and e.situacao = 'ativo'
+             and ($2::uuid is null or c.id_escritorio = $2::uuid)""",
         mes, id_escritorio)
     feitos = 0
     for linha in ids:

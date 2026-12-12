@@ -128,8 +128,46 @@ async def test_sincronizar_cria_e_atualiza_sem_duplicar(ambiente, monkeypatch):
     registro = await banco._pool.fetchrow(
         """select resumo, situacao, erro from agentesia_alteracoes where acao = 'sincronizou_contas'
            order by criado_em desc limit 1""")
-    assert registro["resumo"] == "Sincronizar com LawChat: 0 criadas, 3 atualizadas, 1 com erro"
+    assert registro["resumo"] == "Sincronizar com LawChat: 0 criadas, 3 atualizadas, 0 canceladas (0 encerradas agora), 1 com erro"
     assert registro["situacao"] == "erro" and "Quebrada" in registro["erro"]
+
+
+async def test_conta_cancelada_nao_entra_e_a_existente_e_encerrada(ambiente, monkeypatch):
+    """12/12 (dono): setupStatus CANCELED na LawChat. A nova não entra; a que já existe vira 'encerrado', com agentes
+    pausados, follow-ups cancelados e sem bônus; o login do cliente é recusado."""
+    from app.cobranca import renovar_bonus
+    cliente, falsa, banco = ambiente
+    pool = banco._pool
+    nova = _empresa("Gama Cancelada", setupStatus="CANCELED")
+    velha = _empresa("Delta Advocacia", setupStatus="PRODUCTION")
+    for e in (nova, velha):
+        falsa.empresas[e["id"]] = e
+    primeira = await _sincronizar(cliente)
+    assert primeira["criadas"] == 1 and primeira["canceladas_puladas"] == 1
+    assert await pool.fetchval("select count(*) from agentesia_escritorios where id_conta_helena = $1::uuid", nova["id"]) == 0
+    id_velha = await pool.fetchval("select id from agentesia_escritorios where id_conta_helena = $1::uuid", velha["id"])
+    assert id_velha
+    # conta com plano: sem cancelar receberia o bônus do mês
+    tem_planos = await pool.fetchval("select to_regclass('public.agentesia_planos') is not null")
+    velha["setupStatus"] = "CANCELED"
+    segunda = await _sincronizar(cliente)
+    assert segunda["encerradas"] == ["Delta Advocacia"] and segunda["canceladas"] == 1
+    assert await pool.fetchval("select situacao from agentesia_escritorios where id = $1", id_velha) == "encerrado"
+    assert await pool.fetchval(
+        "select count(*) from agentesia_alteracoes where acao = 'conta_cancelada' and id_escritorio = $1", id_velha) == 1
+    terceira = await _sincronizar(cliente)                      # idempotente: não encerra de novo
+    assert terceira["encerradas"] == [] and terceira["canceladas"] == 1
+    linha = await _linha(cliente, velha["id"])
+    assert linha["conta_helena"]["cancelada"] is True and linha["situacao"] == "encerrado"
+    if tem_planos:
+        plano = await pool.fetchval("select id from agentesia_planos order by ordem desc limit 1")
+        if plano:
+            await pool.execute(
+                """insert into agentesia_carteiras (id_escritorio, id_plano) values ($1, $2)
+                   on conflict (id_escritorio) do update set id_plano = excluded.id_plano, bonus_mes = null""", id_velha, plano)
+            async with pool.acquire() as c:
+                await renovar_bonus(c, id_escritorio=str(id_velha))
+            assert await pool.fetchval("select bonus_mes from agentesia_carteiras where id_escritorio = $1", id_velha) is None
 
 
 async def test_sincronizar_sem_token_de_parceiro_avisa_e_registra(ambiente, monkeypatch):

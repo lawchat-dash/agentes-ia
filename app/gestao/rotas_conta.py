@@ -241,6 +241,7 @@ async def sincronizar_com_lawchat(pedido: Request, ctx: Contexto = Depends(ADMIN
         raise _erro_helena(erro) from erro
     feito = await sincronizar_conta.sincronizar_contas(repo.pool, empresas, conta_lawchat=_conta_lawchat())
     await registrar(f"Sincronizar com LawChat: {feito['criadas']} criadas, {feito['atualizadas']} atualizadas, "
+                    f"{feito['canceladas']} canceladas ({len(feito['encerradas'])} encerradas agora), "
                     f"{feito['com_erro']} com erro",
                     situacao="erro" if feito["com_erro"] else "ok",
                     erro="; ".join(f"{e.get('nome') or e.get('id_conta_helena')}: {e['erro']}" for e in feito["erros"]) or None,

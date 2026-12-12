@@ -90,7 +90,7 @@ function haQuanto(iso?: string | null): string {
   return new Date(iso).toLocaleDateString("pt-BR");
 }
 
-const SITUACAO_CONTA: Record<string, [string, string]> = { ativo: ["ok", "ativo"], suspenso: ["warn", "suspenso"], encerrado: ["", "encerrado"] };
+const SITUACAO_CONTA: Record<string, [string, string]> = { ativo: ["ok", "ativo"], suspenso: ["warn", "suspenso"], encerrado: ["", "cancelada"] };   // 12/12: encerrada = cancelada na LawChat (sincronização)
 const WEBHOOK: Record<string, [string, string]> = { synced: ["ok", "synced"], pending: ["warn", "pending"], error: ["bad", "error"] };
 type FiltroAgente = "todos" | "habilitado" | "desativado";
 

@@ -73,6 +73,7 @@ GENERICO = "Se este acesso tiver permissão, o código chega em instantes."
 FORA_DO_AR = "Não foi possível falar com a plataforma agora. Tente de novo em instantes."
 CODIGO_ERRADO = "Código errado ou vencido. Confira os 6 dígitos ou peça um novo código."
 SEM_ESCRITORIO = "Este acesso não está ligado a nenhum escritório ativo no LawChat. Fale com o responsável do escritório."
+CONTA_CANCELADA = "A conta deste escritório está cancelada no LawChat, e o acesso foi encerrado. Para voltar, fale com a equipe LawChat."
 
 # Envio de código: por e-mail/telefone 5 em 15 min; por IP 20 em 15 min.
 _ENVIOS: dict[str, list[float]] = {}
@@ -565,6 +566,8 @@ async def _achar_ou_criar(pedido: Request, repo: Any, quem: dict[str, Any],
                                             usuario["id_escritorio"])
         if situacao == "ativo":
             return usuario
+        if situacao == "encerrado":
+            raise HTTPException(403, CONTA_CANCELADA)
         raise HTTPException(403, SEM_ESCRITORIO)
 
     ativos = await _escritorios_ativos(repo)
