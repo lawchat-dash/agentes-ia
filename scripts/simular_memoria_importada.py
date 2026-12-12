@@ -28,21 +28,23 @@ from app.main import _modelo
 from app.pipeline import Atendimento
 
 esc = q(f"select nome, config from agentesia_escritorios where id='{E}'")[0]
-ag = q(f"select id, nome, produto, config from agentesia_agentes where id_escritorio='{E}' and nome='{AGENTE}' and situacao='ativo'")[0]
+# Nome ou id do agente (Paloma, 12/12: duas "Camila" no mesmo escritório, uma por número).
+_filtro = f"id='{AGENTE}'" if len(AGENTE) == 36 and AGENTE.count("-") == 4 else f"nome='{AGENTE}'"
+ag = q(f"select id, nome, produto, config from agentesia_agentes where id_escritorio='{E}' and {_filtro} and situacao='ativo'")[0]
 ag["etapas"] = q(f"select id, codigo, principal, instrucao, modelo from agentesia_agente_etapas where id_agente='{ag['id']}' order by ordem")
 for c in ("config",):
     if isinstance(esc.get(c), str): esc[c] = json.loads(esc[c])
     if isinstance(ag.get(c), str): ag[c] = json.loads(ag[c])
 
 leads = q(f"""select l.id, e.codigo etapa, l.estado from agentesia_leads l join agentesia_agente_etapas e on e.id=l.id_etapa
-  where l.id_escritorio='{E}' and coalesce(l.origem->>'importado_de','')<>'' and l.estado='ativo' and e.codigo in ('sdr','closer','contratos','periododegraca')
+  where l.id_escritorio='{E}' and l.id_agente='{ag["id"]}' and coalesce(l.origem->>'importado_de','')<>'' and l.estado='ativo' and e.codigo in ('sdr','closer','contratos','periododegraca')
     and (select count(*) from agentesia_mensagens m where m.id_lead=l.id) between 10 and 60
     and (select m.autor from agentesia_mensagens m where m.id_lead=l.id order by m.enviada_em desc limit 1) in ('ia','automacao')
     and l.ultima_resposta_ia_em > now() - interval '40 days'
   order by e.codigo desc, random() limit {QUANTOS}""")
 if os.environ.get("SIM_TEXTO"):
     leads = q(f"""select l.id, e.codigo etapa, l.estado from agentesia_leads l join agentesia_agente_etapas e on e.id=l.id_etapa
-      where l.id_escritorio='{E}' and l.id in (select m.id_lead from agentesia_mensagens m where m.id_escritorio='{E}'
+      where l.id_escritorio='{E}' and l.id_agente='{ag["id"]}' and l.id in (select m.id_lead from agentesia_mensagens m where m.id_escritorio='{E}'
       and m.texto ilike '%{os.environ['SIM_TEXTO']}%' limit 1)""")
 
 NOVA = "Oi, desculpa a demora. Podemos continuar?"
@@ -76,7 +78,7 @@ async def main():
         print(f"--- lead (simulado): {NOVA}")
         d = saida.como_dict() if saida else {}
         for p in (d.get("mensagens") or d.get("partes") or []):
-            print("  NAYARA:", (p.get("texto") if isinstance(p, dict) else str(p))[:400].replace("\n", " "))
+            print(f"  {ag['nome'].upper()} (nova):", (p.get("texto") if isinstance(p, dict) else str(p))[:400].replace("\n", " "))
         if os.environ.get("SIM_TUDO") or not (d.get("mensagens") or d.get("partes")):
             print("  saída:", json.dumps(d, ensure_ascii=False, default=str)[:1500])
         print("  fatos:", json.dumps(await repo.fatos_vigentes(lead.id), ensure_ascii=False, default=str)[:600])

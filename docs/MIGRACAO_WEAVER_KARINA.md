@@ -74,6 +74,15 @@ seções 1 a 7 são o levantamento e as decisões da Karina, guardados como hist
 | W14 | Bônus do mês em dobro (Weaver já tinha dado) | passo 4 (`expira_bonus` do bônus novo, saldo do Weaver em `ajuste`) |
 | W15 | Upload de áudios no guia fechava a lista depois do 1º arquivo | usar "Continuar gravando" no passo Conteúdo |
 | W16 | Teto de R$ 4.000 da família (regra dela) | no prompt do SDR; limite conhecido: a trava `renda_bpc_qualifica` do motor pode segurar famílias de 5+ pessoas |
+| W17 | Paloma (12/12): token da ZapSign pedido ao dono de novo | `scripts/migrar_zapsign_weaver.py <conta Weaver> <escritório>` traz o token do Weaver direto para o cofre (mesmo caminho do painel, sem imprimir); o guia mostra "já conectado" |
+| W18 | Escritório com dois números (Auxílio + Maternidade) | um agente por número; exportar e carregar cada um com `--numero`; conferir que cada modelo da ZapSign tem o `id_agente` do seu agente (senão o Maternidade gera o contrato do Auxílio) |
+| W19 | Parte "geral" do roteiro vale para os dois produtos | ler a transcrição: áudio que fala do produto ("acidente", "gestante") só em parte própria; os genéricos nas gerais |
+| W20 | "Mãe que assinou os dois" era o número de teste da LawChat | conferir número da LawChat antes de tirar conclusão; o exportador já pula |
+| W21 | Assinou na ZapSign com outro telefone (2 na Paloma) | cruzar também pelo link da conversa (`signers/<token>`), não só pelo telefone |
+| W22 | Contrato gerado no Weaver e ainda não assinado | ligar o documento ao lead (`contrato.servico.vincular_documento`, como `migracao_weaver`), senão a assinatura depois da virada não é reconhecida |
+| W23 | Exportador apagava a mensagem com o link da ZapSign | link da ZapSign fica no texto |
+| W24 | Ajuste da carteira não entrou (chave já usada pela Karina) | a chave única é do sistema inteiro: usar `migracao_weaver:<id_escritorio>:saldo` |
+| W25 | Bônus do mês | olhar `bonus_plano_ultimo_mes` do Weaver: se o do mês não foi dado (Paloma), o bônus da conta nova fica; se foi (Karina), `expira_bonus` |
 
 ## W4. Conferência (a mesma do Gasparotto, com o que a Karina ensinou)
 

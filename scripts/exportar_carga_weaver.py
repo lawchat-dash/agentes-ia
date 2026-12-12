@@ -1,7 +1,7 @@
 """Exporta um cliente do Weaver (banco "Organização", AGENT WEAVER) para o arquivo da carga em bloco
 (scripts/carga_bloco_n8n.py subir/aplicar). Só leitura; lê pela API do Supabase (SUPABASE_ACCESS_TOKEN).
 
-  python scripts/exportar_carga_weaver.py <id_cliente no Weaver> <id_agente no Weaver> <pasta de saída> --escritorio <id no sistema novo> [--decisoes arq.json]
+  python scripts/exportar_carga_weaver.py <id_cliente no Weaver> <id_agente no Weaver> <pasta de saída> --escritorio <id no sistema novo> [--numero <número da IA>] [--decisoes arq.json]
 
 Plano e decisões: docs/MIGRACAO_WEAVER_KARINA.md. A conversa do Weaver já vem inteira e com hora (`mensagens`):
 origem gateway = lead, ai_agent = IA, plataforma = equipe. `lead.ia_ligada = false` = a equipe desligou a IA (fica
@@ -86,9 +86,14 @@ def principal() -> None:
     escritorio = sys.argv[sys.argv.index("--escritorio") + 1]
     if not re.fullmatch(r"[0-9a-f-]{36}", escritorio):
         sys.exit("--escritorio inválido")
+    # --numero (escritório com mais de um número da IA): o lead é por número + pessoa; a mesma mãe pode estar nos dois
+    # agentes (Paloma, 12/12: assinou o Auxílio e o Maternidade). Sem ele, vale o escritório inteiro (como antes).
+    numero = re.sub(r"\D", "", sys.argv[sys.argv.index("--numero") + 1]) if "--numero" in sys.argv else ""
+    so_canal = (f" and exists (select 1 from agentesia_canais k where k.id = l.id_canal "
+                f"and right(k.numero_normalizado, 8) = '{numero[-8:]}')") if numero else ""
     ja = {r["t"] for r in q(NOVO, f"""select right(c.telefone_normalizado, 8) t from agentesia_leads l
             join agentesia_contatos c on c.id = l.id_contato
-           where l.id_escritorio = '{escritorio}'::uuid and coalesce(l.origem->>'importado_de', '') <> ''""")}
+           where l.id_escritorio = '{escritorio}'::uuid and coalesce(l.origem->>'importado_de', '') <> ''{so_canal}""")}
     # Os números do próprio escritório (canais dele: o da IA e o interno da equipe) não são lead (12/12, Karina: os dois
     # vieram do Weaver como lead, e um contrato de cliente feito com o telefone do escritório contava).
     proprios = {r["t"] for r in q(NOVO, f"""select right(numero_normalizado, 8) t from agentesia_canais
@@ -109,8 +114,9 @@ def principal() -> None:
                 texto = (m["mensagem"] or "").strip()
                 autor = AUTOR.get(m["origem"], "humano")
                 tipo = TIPO.get(str(m["tipo_mensagem"] or "").upper(), "texto")
-                if texto.startswith("http") and " " not in texto:
+                if texto.startswith("http") and " " not in texto and "zapsign" not in texto:
                     texto = ""                                    # o Weaver guarda o link da mídia no texto
+                    # (o link da ZapSign fica: é o contrato mandado ao lead; Paloma, 12/12, sumia da conversa)
                 # A fala da equipe vem em dobro (envio + eco do webhook): mesmo autor, texto e minuto, só uma.
                 marca = (autor, texto or m["arquivo_url"], str(m["timestamp"])[:16])
                 if (not texto and not m["arquivo_url"]) or marca in vistos:
