@@ -2004,7 +2004,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                 </Card>
 
                 {/* Resumo do contrato (11/12): integração à parte, logo abaixo da ZapSign */}
-                {editData?.weaverAgentId && <ResumoContratoProduto idAgente={editData.weaverAgentId} />}
+                {/* 12/12: também na ativação guiada (antes só na edição; na ativação aparecia no Ligar, em outro lugar) */}
+                <ResumoContratoProduto idAgente={editData?.weaverAgentId ? String(editData.weaverAgentId) : guiaIdAgente} />
 
                 {/* Em breve */}
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#98A2B3] pt-3 pb-0.5">Em breve</div>
@@ -3095,7 +3096,6 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             <div className="fu-guia-extras">
               {([
                 ["🔔", "Recomendado", "Avisos no WhatsApp", "Receba no seu WhatsApp quando chegar lead novo, quando um contrato for assinado e mais.", "/avisos", "Ligar os avisos"],
-                ["📄", "Já vem ligado", "Resumo de contrato", "Quando o contrato é assinado, a IA escreve o resumo do caso na nota do atendimento e no card do CRM.", "/meus-produtos", "Ver os produtos"],
               ] as const).map(([ic, olho, t, d, rota, b]) => (
                 <section key={t} className="ag-cartao fu-guia-extra">
                   <span className="fge-ic">{ic}</span>

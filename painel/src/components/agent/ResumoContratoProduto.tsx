@@ -29,7 +29,9 @@ function Chave({ ligado, aoMudar, desligado, rotulo }: { ligado: boolean; aoMuda
   );
 }
 
-export function ResumoContratoProduto({ idAgente }: { idAgente: string }) {
+/** idAgente null: agente ainda não criado (ativação guiada antes de passar do Contrato). O cartão aparece no mesmo lugar,
+ *  abaixo da ZapSign, como "Já vem ligado" (12/12, dono: o resumo mudava de lugar entre a ativação e a edição). */
+export function ResumoContratoProduto({ idAgente }: { idAgente: string | null }) {
   const [v, setV] = useState<Visao | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -38,6 +40,7 @@ export function ResumoContratoProduto({ idAgente }: { idAgente: string }) {
   const [texto, setTexto] = useState("");
 
   useEffect(() => {
+    if (!idAgente) return;
     let vivo = true;
     api<Visao>(`/agentes/${idAgente}/contrato/resumo`).then((r) => { if (vivo) setV(r); })
       .catch((e) => { if (vivo) setErro((e as Error).message || "Não deu para abrir o resumo do contrato."); });
@@ -80,6 +83,7 @@ export function ResumoContratoProduto({ idAgente }: { idAgente: string }) {
               <span className="font-bold text-[#101828]">Resumo do contrato</span>
               <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E6F5EB] text-[#00852A] inline-flex items-center gap-1"><Sparkles className="size-2.5" />IA</span>
               {erro ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FEF3F2] text-[#B42318]">Não carregou</span>
+                : !idAgente ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />Já vem ligado</span>
                 : !v ? null
                 : !liberado ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#f1f5f9] text-[#64748b] inline-flex items-center gap-1"><Lock className="size-2.5" />Plano Ouro ou acima</span>
                 : ativo ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 inline-flex items-center gap-1"><Check className="size-2.5" strokeWidth={3} />Ativo{v.config.no_aviso ? " · vai no aviso" : ""}</span>
