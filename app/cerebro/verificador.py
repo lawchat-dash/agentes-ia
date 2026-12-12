@@ -1,4 +1,6 @@
-"""Verificador antes do envio: a resposta pergunta algo que o lead já respondeu?
+"""Verificador antes do envio: a resposta pergunta algo que o lead já respondeu? E deixou sem resposta a pergunta que o
+lead acabou de fazer (11/12, varredura da noite: "como é que dá entrada?", "tenho direito ou não?", "quero agendar uma
+visita" ficaram sem resposta em 6 leads)?
 
 Dono, 11/12: "ela tem inteligência, consegue interpretar as palavras". Cada jeito novo de responder ("Não não eu
 nunca...", áudio com duas respostas, "foi em 2000, o mês não lembro", mensagens cruzadas) virava uma regra nova no motor
@@ -17,8 +19,8 @@ from app.modelo import Chamada, ErroModelo, Modelo
 ESQUEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {"repete": {"type": "boolean"}, "pergunta": {"type": "string"}, "prova": {"type": "string"},
-                   "motivo": {"type": "string"}},
-    "required": ["repete", "pergunta", "prova", "motivo"],
+                   "motivo": {"type": "string"}, "duvida_ignorada": {"type": "string"}},
+    "required": ["repete", "pergunta", "prova", "motivo", "duvida_ignorada"],
 }
 
 SISTEMA = """Você confere, ANTES do envio, a resposta que a atendente vai mandar a um lead no WhatsApp (escritório de
@@ -51,8 +53,15 @@ PROVA OBRIGATÓRIA: só marque repete = true se puder copiar, de uma mensagem do
 o trecho exato que traz a MESMA informação que a pergunta pede (ou a recusa/o "não sei" dela). Se o trecho do lead fala
 de outra coisa, repete = false.
 
+SEGUNDA CONFERÊNCIA (duvida_ignorada): nas MENSAGENS NOVAS (as marcadas "lead (nova)") o lead fez uma pergunta direta
+à atendente sobre o caso, o benefício, documentos, pagamento, como funciona, prazo, se tem direito, ou pediu algo
+(agendar, visita, falar com alguém)? Se a resposta não responde nem reconhece essa pergunta ou pedido (nem diz que o
+escritório explica depois), duvida_ignorada = o trecho exato da pergunta do lead; senão "". Não conta: saudação, "tudo
+bem?", pergunta retórica, pergunta que a própria resposta já responde, nem pergunta de mensagem antiga.
+
 SAÍDA: repete; pergunta = a frase exata da resposta que é o erro ("" se não houver); prova = o trecho exato do lead que
-já responde ("" se não houver); motivo = 1 frase."""
+já responde ("" se não houver); motivo = 1 frase; duvida_ignorada = o trecho exato da pergunta do lead ("" se não
+houver)."""
 
 
 @dataclass
@@ -61,6 +70,7 @@ class Verificacao:
     pergunta: str = ""
     prova: str = ""
     motivo: str = ""
+    duvida_ignorada: str = ""
     falhou: bool = False
     chamadas: list[Chamada] = field(default_factory=list)
 
@@ -68,14 +78,15 @@ class Verificacao:
 def conteudo(historico: list[dict[str, Any]], novas: list[str], resposta: list[str], limite: int = 40) -> str:
     nomes = {"você": "atendente", "ia": "atendente", "atendente": "equipe", "lead": "lead"}
     linhas = [f"{nomes.get(str(m.get('autor')), m.get('autor'))}: {m.get('texto', '')}" for m in historico[-limite:]]
-    linhas += [f"lead: {t}" for t in novas]
+    linhas += [f"lead (nova): {t}" for t in novas]
     return ("CONVERSA (mais antiga primeiro; a última parte são as mensagens novas do lead):\n" + "\n".join(linhas)
             + "\n\nRESPOSTA QUE A ATENDENTE VAI ENVIAR AGORA:\n" + "\n".join(resposta))
 
 
 async def verificar(modelo: Modelo, *, historico: list[dict[str, Any]], novas: list[str], resposta: list[str],
                     nome_modelo: str) -> Verificacao:
-    if not any("?" in t for t in resposta):
+    if not any("?" in t for t in resposta) and not any(_PERGUNTA_DO_LEAD.search(_normal(t)) or "?" in t
+                                                        for t in novas):
         return Verificacao(False)
     try:
         resultado = await modelo.gerar(papel="verificador", sistema=SISTEMA,
@@ -86,9 +97,20 @@ async def verificar(modelo: Modelo, *, historico: list[dict[str, Any]], novas: l
                            chamadas=list(getattr(erro, "chamadas", [])))
     d = resultado.dados
     prova = str(d.get("prova") or "").strip()
-    repete = bool(d.get("repete")) and _do_lead(prova, historico, novas)
+    repete = bool(d.get("repete")) and _do_lead(prova, historico, novas) and any("?" in t for t in resposta)
+    duvida = str(d.get("duvida_ignorada") or "").strip()
+    if duvida and not _do_lead(duvida, [], novas):
+        duvida = ""                     # só vale pergunta que está nas mensagens novas do lead
     return Verificacao(repete, str(d.get("pergunta") or "").strip(), prova, str(d.get("motivo") or "").strip(),
-                       chamadas=resultado.chamadas)
+                       duvida_ignorada=duvida, chamadas=resultado.chamadas)
+
+
+# Pergunta sem "?" (áudio transcrito, "como faz pra dar entrada"): também chama o verificador.
+import re as _re  # noqa: E402
+
+_PERGUNTA_DO_LEAD = _re.compile(r"\b(?:como (?:faz|e|funciona|que)|quanto|qual|quais|quando|onde|tenho direito|"
+                                r"posso|da pra|consigo|precisa|quero (?:agendar|marcar|falar)|gostaria de (?:agendar|"
+                                r"marcar|falar))\b")
 
 
 def _normal(texto: str) -> str:

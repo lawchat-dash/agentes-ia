@@ -102,3 +102,46 @@ def test_audio_da_explicacao_pelo_motor():
     novas = turno._com_audio_da_explicacao(e, saida, msgs, permitidas, set())
     assert novas[0] == {"tipo": "midia", "url": url}
     assert turno._com_audio_da_explicacao(e, saida, msgs, permitidas, permitidas) == msgs   # já foi: nada
+
+
+def test_desqualificado_desmentido():
+    assert turno._LEAD_DESMENTE.search("nao recebo")
+    assert turno._LEAD_DESMENTE.search("na verdade eu trabalho sem carteira")
+    assert not turno._LEAD_DESMENTE.search("obrigado pela atencao")
+
+
+def test_saudacao_automatica_nao_e_a_equipe():
+    hist = [{"autor": "atendente", "texto": "É um prazer conversar com você! Pode me mandar um áudio explicando sua situação!"}]
+    assert not turno._equipe_falou_por_ultimo(entrada(["Posso ter mais informações?"], historico=hist))
+    hist2 = hist + [{"autor": "atendente", "texto": "Oi, o laudo ficou pronto?"}]
+    assert turno._equipe_falou_por_ultimo(entrada(["sim"], historico=hist2))
+
+
+def test_cliente_antigo_pela_fala_novas_formas():
+    for fala in ("minha pericia vcs marcaram eu fui", "ja contei tudinho pra vcs", "eu arrumei mais um cliente pra voces aqui",
+                 "vcs ficaram de marcar de novo"):
+        assert turno._CLIENTE_ANTIGO_PELA_FALA.search(fala), fala
+
+
+def test_preco_no_sdr_sem_pergunta_sai():
+    msgs = [{"tipo": "texto", "texto": "Você só paga se o benefício for aprovado, nada antes. Já já te explico os valores "
+                                        "certinho. Você tem o laudo?"}]
+    s = turno.Saida()
+    fica = turno._sem_preco_sem_pergunta(entrada(["Quais são os papéis que vc precisa"]), s, msgs)
+    assert fica[0]["texto"] == "Você tem o laudo?"
+    assert turno._sem_preco_sem_pergunta(entrada(["quanto vocês cobram?"]), turno.Saida(), msgs) == msgs
+
+
+def test_baloes_afirmacao_curta_repetida_conta():
+    hist = [{"autor": "você", "texto": "✅ Renda extra mensal até a aposentadoria"},
+            {"autor": "você", "texto": "✅ Você continua trabalhando normalmente"}]
+    e = entrada(["poxa como faria em"], historico=hist)
+    rep = turno._baloes_ja_enviados(e, ["✅ Renda extra mensal até a aposentadoria", "Quer que eu te explique?"], {})
+    assert rep == ["✅ Renda extra mensal até a aposentadoria"]
+
+
+def test_recebi_com_audio_que_nao_fala_de_envio():
+    e = entrada(["Não, eu não consegui pegar o laudo"], novas_de_audio=[0])
+    assert turno._recebeu_sem_arquivo(e, ["Recebi aqui! Você já tem o laudo?"])
+    e2 = entrada(["já te mandei, tá aí"], novas_de_audio=[0])
+    assert not turno._recebeu_sem_arquivo(e2, ["Recebi aqui!"])

@@ -42,3 +42,23 @@ def test_tira_so_a_pergunta():
     msgs = [{"tipo": "texto", "texto": "Entendi, obrigado. Você já tem advogado cuidando desse pedido?"}]
     assert _sem_a_pergunta(msgs, "Você já tem advogado cuidando desse pedido?") == [
         {"tipo": "texto", "texto": "Entendi, obrigado."}]
+
+
+def _rodar_novas(dados, novas, resposta=("Entendi.",)):
+    return asyncio.run(verificador.verificar(_Falso(dados), historico=HIST, novas=list(novas), resposta=list(resposta),
+                                             nome_modelo="x"))
+
+
+def test_duvida_ignorada_vale_so_se_esta_nas_novas():
+    base = {"repete": False, "pergunta": "", "prova": "", "motivo": ""}
+    v = _rodar_novas({**base, "duvida_ignorada": "como é que é para dar entrada"},
+                     ["e como é que é para dar entrada no pedido"])
+    assert v.duvida_ignorada and not v.repete
+    v = _rodar_novas({**base, "duvida_ignorada": "pergunta inventada"}, ["como é que é para dar entrada"])
+    assert not v.duvida_ignorada
+
+
+def test_resposta_sem_pergunta_nao_marca_repeticao():
+    v = _rodar_novas({"repete": True, "pergunta": "x", "prova": "Não não", "motivo": "", "duvida_ignorada": ""},
+                     ["tenho direito ou não?"])
+    assert not v.repete
