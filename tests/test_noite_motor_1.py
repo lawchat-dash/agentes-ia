@@ -397,3 +397,20 @@ def test_letras_estilizadas_viram_texto_comum():
     assert extrator.normalizar("𝐌𝐞𝐮 𝐟𝐢𝐥𝐡𝐨 𝐭𝐞𝐦 𝟓 𝐚𝐧𝐨𝐬") == "meu filho tem 5 anos"
     assert extrator.normalizar("Não, já tive") == "nao ja tive"
     assert turno.normalizar_texto("𝐌𝐞𝐮 𝐟𝐢𝐥𝐡𝐨") == "meu filho"
+
+
+def test_cartao_do_anuncio_do_whatsapp_business_nao_e_fala_do_lead():
+    """12/12 (Fernando, BPC Idoso): "anúncio | FACEBOOK" + link + texto do anúncio + pergunta pronta. O texto do
+    anúncio sai (vira linha do sistema); a pergunta do último parágrafo fica como fala do lead."""
+    cfg = {"catalogo": {"slug": "bpc-loas-idoso-v2"}}
+    lote = ["anúncio | FACEBOOK\nhttps://fb.me/2aANOh2T5B\nO Benefício de Prestação Continuada (BPC/LOAS) garante um "
+            "salário mínimo mensal ao idoso com baixa renda, mesmo sem contribuições ao INSS.\n\n"
+            "Quais são os requisitos para solicitar o BPC/LOAS?"]
+    limpeza = entrada_do_lead.limpar(lote, config=cfg, historico=[])
+    assert limpeza.novas == ["Quais são os requisitos para solicitar o BPC/LOAS?"]
+    assert limpeza.anuncio.startswith("O Benefício de Prestação Continuada")
+    assert limpeza.linhas and "texto pronto do anúncio" in limpeza.linhas[0]
+    so_cartao = entrada_do_lead.limpar(["anúncio | INSTAGRAM\nhttps://fb.me/x\nTexto do anúncio"], config=cfg,
+                                       historico=[])
+    assert so_cartao.novas == [] and so_cartao.anuncio == "Texto do anúncio"
+    assert entrada_do_lead.tirar_cartao_do_anuncio("vi o anúncio no facebook") == ("", "vi o anúncio no facebook")

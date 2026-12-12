@@ -137,6 +137,22 @@ def tirar_anuncio(texto: str, grupos: Iterable[tuple[str, list[re.Pattern[str]]]
     return Anuncio(resto=resto, trecho=alvo[inicio:fim].strip(), codigo=codigo, grupo=grupo, tema=tema)
 
 
+# Cartão do anúncio que o WhatsApp Business cola na 1ª mensagem: "anúncio | FACEBOOK", o link fb.me e o texto do
+# anúncio; a pergunta pronta (ou a fala do lead) vem no último parágrafo. O texto do anúncio ("garante um salário
+# mínimo ao idoso...") não é fala do lead: o agente antigo do Fernando respondia a ele e inventava requisito (12/12).
+_CARTAO_ANUNCIO = re.compile(r"^\s*an[uú]ncio\s*[|:\-–]\s*(?:facebook|instagram|meta|whatsapp)\b", re.IGNORECASE)
+
+
+def tirar_cartao_do_anuncio(texto: str) -> tuple[str, str]:
+    """(cartão do anúncio, o que sobra). Sem o cabeçalho "anúncio | FACEBOOK", devolve ("", texto)."""
+    if not _CARTAO_ANUNCIO.match(texto or ""):
+        return "", texto
+    paragrafos = [p.strip() for p in re.split(r"\n\s*\n", texto.strip()) if p.strip()]
+    if len(paragrafos) > 1:
+        return "\n\n".join(paragrafos[:-1]), paragrafos[-1]
+    return texto.strip(), ""
+
+
 def _casar(texto: str, grupos: list[tuple[str, list[re.Pattern[str]]]]) -> tuple[str, int, int, str] | None:
     normal, mapa = _com_mapa(texto)
     recuo = len(normal) - len(normal.lstrip())
@@ -322,6 +338,15 @@ def limpar(novas: list[str], *, config: dict[str, Any] | None, historico: list[d
             if primeira and not limpeza.anuncio:
                 limpeza.anuncio = texto.strip()
             continue
+        cartao, texto = tirar_cartao_do_anuncio(texto)
+        if cartao:
+            trecho = next((linha.strip() for linha in cartao.splitlines()[1:]
+                           if linha.strip() and not _LINK_SOZINHO.match(linha)), cartao.splitlines()[0].strip())
+            if sem_acento(trecho) not in vistos_anuncios:
+                vistos_anuncios.add(sem_acento(trecho))
+                limpeza.anuncio = limpeza.anuncio or trecho
+            if not texto.strip():
+                continue
         sem_citacao = tirar_citacao(texto, historico or [], agente)
         if sem_citacao != texto.strip():
             limpeza.citacoes += 1
