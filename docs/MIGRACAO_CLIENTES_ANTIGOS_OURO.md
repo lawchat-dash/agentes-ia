@@ -80,6 +80,11 @@
 | 14 | E-mail saiu `…gasparotto..br` | a limpeza de "para o ." não come mais o "com" de `.com.br` |
 | 15 | Quem estava na cadência do n8n ficou sem follow-up | passo 12 do roteiro |
 | 16 | Lead reativado à mão não era respondido | além de `estado='ativo'` e soltar o turno das mensagens, pôr `responder_apos = now()` |
+| 17 | 6 leads da Karina não vieram (Weaver, 12/12) | o exportador pulava telefone importado em **qualquer** escritório; as mães tinham falado também com o Gasparotto. Agora o pulo é só no mesmo escritório (`--escritorio` obrigatório) |
+| 18 | Cards fora do Dashboard/Placar (Karina: 350 de 363) | o espelho do CRM foi feito antes da carga e a varredura só regrava card que muda: ficou sem `id_lead`. A carga agora liga o espelho ao lead (passo 5b) |
+| 19 | Contrato fechado pela equipe fora da ZapSign (papel) | card em "Contrato Assinado" conta (7 na Karina). Alinhar o lead (etapa `contrato_assinado`, encerrado, histórico `equipe_crm` com a data do card) senão a IA requalifica um cliente |
+| 20 | Follow-ups cancelados com motivo `modo_teste` | ligar o filtro de número (modo teste) cancela os follow-ups pendentes. Na ativação de migração, nunca passar por modo teste depois de agendar follow-up |
+| 21 | Tela da ZapSign marcava "fora do padrão" e o Concluir tirava variáveis | a regra de reconhecer a variável mora no servidor (`campo_da_variavel`); o painel usa a resposta (`sugestoes`) |
 
 ## A5. Checklist do próximo cliente
 

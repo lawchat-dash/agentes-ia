@@ -101,6 +101,64 @@ MAPEAMENTO_PADRAO: list[dict[str, str]] = [
     {"variavel": "filiação da mae", "campo": "filiacao"},
 ]
 
+# ---------------------------------------------------------------- reconhecer a variável do modelo (uma regra só)
+# 12/12 (dono, migração da Karina): "mude isso no sistema de reconhecer caso tenha variáveis novas". A tela da ZapSign
+# tinha uma lista própria, menor, e marcava "fora do padrão" (e tirava do contrato) os dados da criança e da mãe. A regra
+# mora aqui e o painel usa a resposta do servidor (GET /integracoes/zapsign/modelos -> "sugestoes").
+def _chave_variavel(nome: Any) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(nome or "")).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[{}]", "", s)
+    s = re.sub(r"\((?:a|o|sua|seu)\)", "", s)          # "do(a) menor" = "do menor"
+    s = re.sub(r"[_\-?!.:;,()/]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+_SINONIMOS = {
+    "nome": "nome", "nome completo": "nome", "nome do cliente": "nome", "nome do contratante": "nome",
+    "cpf": "cpf", "rg": "rg", "identidade": "rg", "documento de identidade": "rg",
+    "endereco": "endereco", "logradouro": "endereco", "rua": "endereco", "endereco completo": "endereco",
+    "numero": "numero", "n": "numero", "no": "numero", "numero da casa": "numero",
+    "complemento": "complemento", "bairro": "bairro", "cidade": "cidade", "municipio": "cidade",
+    "estado": "estado", "uf": "estado", "cep": "cep",
+    "telefone": "telefone", "celular": "telefone", "whatsapp": "telefone", "telefone de contato": "telefone",
+    "email": "email", "e mail": "email", "endereco eletronico": "email",
+    "profissao": "profissao", "ocupacao": "profissao", "estado civil": "estado_civil",
+    "nacionalidade": "nacionalidade", "naturalidade": "naturalidade", "filiacao": "filiacao",
+    "data": "@data_geracao", "data atual": "@data_geracao", "data de hoje": "@data_geracao",
+    "data assinatura": "@data_geracao", "data da assinatura": "@data_geracao", "data do contrato": "@data_geracao",
+}
+_DO_MENOR = ((r"\bcpf\b", "cpfdomenor"), (r"\bnacionalidade\b", "nacionalidadedomenor"),
+             (r"\bnaturalidade\b", "naturalidadedomenor"), (r"\bfiliacao\b", "filiacaodomenor"),
+             (r"\bnome\b", "nomecompletomenor"))
+_DE_QUEM_ASSINA = ((r"\bcpf\b", "cpf"), (r"\bnacionalidade\b", "nacionalidade"), (r"\bnaturalidade\b", "naturalidade"),
+                   (r"\bfiliacao\b", "filiacao"), (r"\bnome\b", "nome"), (r"\bestado civil\b", "estado_civil"),
+                   (r"\bprofissao\b", "profissao"), (r"\brg\b", "rg"), (r"\bidentidade\b", "rg"))
+
+
+def campo_da_variavel(variavel: Any) -> str | None:
+    """Campo do sistema para uma variável do modelo da ZapSign: o padrão da LawChat, um sinônimo conhecido ou o sentido
+    (dado da criança: "menor", "criança", "filho(a)"; de quem assina: "mãe", "pai", "responsável", "genitora"...).
+    None = o sistema não sabe preencher (fica "fora do padrão" na tela)."""
+    chave = _chave_variavel(variavel)
+    if not chave:
+        return None
+    for item in MAPEAMENTO_PADRAO:
+        if _chave_variavel(item["variavel"]) == chave:
+            return item["campo"]
+    if chave in _SINONIMOS:
+        return _SINONIMOS[chave]
+    tabela = _DO_MENOR if re.search(r"\b(menor|crianca|filh[oa]|beneficiari[oa]|dependente)\b", chave) else \
+        _DE_QUEM_ASSINA if re.search(r"\b(mae|pai|responsavel|representante|genitor[a]?|contratante|tutor[a]?|guardia[o]?)\b", chave) \
+        else None
+    for padrao, campo in tabela or ():
+        if re.search(padrao, chave):
+            return campo
+    # Pergunta escrita no modelo ("Qual o seu CPF?", "Qual a sua profissão?"): tira o "qual o/a seu/sua" e tenta de novo.
+    curta = re.sub(r"^(qual|quais) (e )?(o|a|os|as)? ?(seu|sua|seus|suas)? ?", "", chave).strip()
+    return _SINONIMOS.get(curta) if curta != chave else None
+
+
 TEXTOS = {
     "link": "Segue o link de contrato:\n{link}",
     # Link mandado logo depois do áudio e do vídeo de como assinar (o roteiro do agente tem a seção de mídias).

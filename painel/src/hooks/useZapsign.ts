@@ -93,12 +93,18 @@ export const campoDoServidor = (variavel: string, padrao: Ligacao[] = []): strin
 };
 
 /** Resposta de GET /integracoes/zapsign/modelos. */
-interface LeituraModelos { modelos: { id: string; nome: string }[]; variaveis?: string[]; campos?: Record<string, string>; mapeamento_padrao?: Ligacao[] }
+interface LeituraModelos { modelos: { id: string; nome: string }[]; variaveis?: string[]; campos?: Record<string, string>; mapeamento_padrao?: Ligacao[];
+  /** Campo que o servidor reconhece para cada variável do modelo (app/contrato/dados.py campo_da_variavel). */
+  sugestoes?: Record<string, string | null> }
 
 let PADRAO_CACHE: Ligacao[] = [];
+/** O que o servidor reconheceu em cada variável dos modelos lidos (normalizada -> campo). Manda sobre a regra local. */
+const SUGESTOES_CACHE: Record<string, string> = {};
 
-/** O mesmo, com o padrão da LawChat já lido do servidor (a tela de conferência e o salvar usam a mesma regra). */
-export const campoDoServidorPadrao = (variavel: string): string | null => campoDoServidor(variavel.trim(), PADRAO_CACHE);
+/** Campo de uma variável: o que o servidor reconheceu (a regra única, 12/12) e, sem ele, a regra local de reserva. A tela
+ *  de conferência e o salvar usam esta mesma função. */
+export const campoDoServidorPadrao = (variavel: string): string | null =>
+  SUGESTOES_CACHE[normalizar(variavel)] || campoDoServidor(variavel.trim(), PADRAO_CACHE);
 
 /** Executa as promessas em lotes pequenos (não martelar a ZapSign com N pedidos de uma vez). */
 async function emLotes<T, R>(itens: T[], tamanho: number, fn: (t: T) => Promise<R>): Promise<R[]> {
@@ -131,6 +137,7 @@ export function useZapsign() {
       const models = await emLotes(base, 4, async (m): Promise<ZapsignModel> => {
         const det = await api<LeituraModelos>(`/integracoes/zapsign/modelos?id_modelo=${encodeURIComponent(m.id)}`).catch(() => null);
         const variables = det?.variaveis ?? [];
+        for (const [v, campo] of Object.entries(det?.sugestoes ?? {})) if (campo) SUGESTOES_CACHE[normalizar(v)] = campo;
         return {
           id: m.id,
           name: m.nome ?? m.id,
@@ -281,7 +288,7 @@ export function useProdutoContrato(produtoId?: string) {
           // O nome vai como está no modelo ("{{ Estado}}" -> " Estado"): a ZapSign só preenche se casar exato. O campo
           // é achado pelo nome sem espaços (modelo do Gasparotto, migração do n8n, 10/12).
           const nome = variavel.replace(/[{}]/g, "");
-          return { variavel: nome, campo: campoDoServidor(nome.trim(), PADRAO_CACHE) ?? "" };
+          return { variavel: nome, campo: campoDoServidorPadrao(nome) ?? "" };
         })
         .filter((l) => l.variavel.trim() && l.campo);
       // Só o item deste produto (o servidor não mexe no dos outros nem tira o padrão de ninguém).

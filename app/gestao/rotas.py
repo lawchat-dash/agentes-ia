@@ -1411,6 +1411,8 @@ async def modelos_zapsign(pedido: Request, id_modelo: str | None = None, ctx: Co
     resposta["campos"] = {**{k: cdados.PEDIR.get(k, k) for k in cdados.CAMPOS},
                           "@data_geracao": "data e hora da geração", "@fixo": "texto fixo"}
     resposta["mapeamento_padrao"] = cdados.MAPEAMENTO_PADRAO
+    # Campo reconhecido de cada variável do modelo (a mesma regra do servidor para todos os clientes; o painel usa esta).
+    resposta["sugestoes"] = {v: cdados.campo_da_variavel(v) for v in resposta.get("variaveis") or []}
     return resposta
 
 

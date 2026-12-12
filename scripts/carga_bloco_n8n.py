@@ -139,6 +139,10 @@ insert into agentesia_crm_cards (id_escritorio, id_lead, id_card_helena, id_pain
 select {E}, m.id_lead, m.dados->>'card', {lit(painel) if painel else 'null'}, 'ok', now()
   from mig m where not m.pular and m.dados->>'card' is not null and {'true' if painel else 'false'}
 on conflict do nothing;
+-- 5b. o card já espelhado pela varredura do CRM (Dashboard, Placar) passa a apontar para o lead. A varredura só regrava
+--     card que mudou: sem isto o espelho feito antes da carga ficava sem lead (Karina, 12/12: 350 de 363 cards).
+update agentesia_crm_espelho x set id_lead = m.id_lead
+  from mig m where x.id_escritorio = {E} and x.id_card_helena = m.dados->>'card' and x.id_lead is null and not m.pular;
 
 -- 6. turno fechado que segura as mensagens importadas (sem ele o motor responderia a elas)
 create temp table mig_turno on commit drop as

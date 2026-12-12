@@ -1,11 +1,12 @@
 """Exporta um cliente do Weaver (banco "Organização", AGENT WEAVER) para o arquivo da carga em bloco
 (scripts/carga_bloco_n8n.py subir/aplicar). Só leitura; lê pela API do Supabase (SUPABASE_ACCESS_TOKEN).
 
-  python scripts/exportar_carga_weaver.py <id_cliente no Weaver> <id_agente no Weaver> <pasta de saída> [--decisoes arq.json]
+  python scripts/exportar_carga_weaver.py <id_cliente no Weaver> <id_agente no Weaver> <pasta de saída> --escritorio <id no sistema novo> [--decisoes arq.json]
 
 Plano e decisões: docs/MIGRACAO_WEAVER_KARINA.md. A conversa do Weaver já vem inteira e com hora (`mensagens`):
 origem gateway = lead, ai_agent = IA, plataforma = equipe. `lead.ia_ligada = false` = a equipe desligou a IA (fica
-pausado, "IA + equipe"). Pula os números da LawChat e quem já está no sistema novo como importado.
+pausado, "IA + equipe"). Pula os números da LawChat e quem já está importado NESTE escritório do sistema novo (o
+mesmo lead pode ter falado com dois escritórios: 6 mães da Karina já tinham vindo do Gasparotto e ficaram de fora, 12/12).
 --decisoes: JSON {telefone: {"codigo": ..., "estado": ..., "motivo": ..., "assinado_em": ...}} conferido contra o CRM e a
 ZapSign; vale mais que a etapa do Weaver.
 """
@@ -80,8 +81,14 @@ def principal() -> None:
                            where ca.id_agente = {agente} and ca.id_lead is not null and not coalesce(m.apagada, false)
                            order by m.timestamp, m.id"""):
         msgs[m["lead"]].append(m)
-    ja = {r["t"] for r in q(NOVO, """select right(c.telefone_normalizado, 8) t from agentesia_leads l
-            join agentesia_contatos c on c.id = l.id_contato where coalesce(l.origem->>'importado_de', '') <> ''""")}
+    if "--escritorio" not in sys.argv:
+        sys.exit("Falta --escritorio <id do escritório no sistema novo> (o pulo de já importados é por escritório).")
+    escritorio = sys.argv[sys.argv.index("--escritorio") + 1]
+    if not re.fullmatch(r"[0-9a-f-]{36}", escritorio):
+        sys.exit("--escritorio inválido")
+    ja = {r["t"] for r in q(NOVO, f"""select right(c.telefone_normalizado, 8) t from agentesia_leads l
+            join agentesia_contatos c on c.id = l.id_contato
+           where l.id_escritorio = '{escritorio}'::uuid and coalesce(l.origem->>'importado_de', '') <> ''""")}
     agora = datetime.now(timezone.utc).isoformat()
     os.makedirs(pasta, exist_ok=True)
     saida = os.path.join(pasta, "carga_weaver.jsonl")
