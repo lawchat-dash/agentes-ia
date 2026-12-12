@@ -707,6 +707,13 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             sem_pausa += ("quer_audio",)
             if "quer_audio" in validos:
                 _gravar_controle(saida, MARCA_PEDIU_AUDIO, True)
+        if "nao_sabe_ler" in validos:
+            # Dono (12/12): quem não sabe ler segue com a IA, que manda os áudios do roteiro (o pedido de áudio junto também
+            # não pausa). Não ler e não ouvir ao mesmo tempo: a IA não tem como falar com ele, a equipe assume.
+            if "deficiencia_auditiva" in validos:
+                sem_pausa = tuple(x for x in sem_pausa if x not in ("nao_sabe_ler", "deficiencia_auditiva"))
+            elif not audio_de_novo:
+                sem_pausa += ("quer_audio",)
         if validos and all(s in sem_pausa for s in validos):
             if "atendimento_presencial" in validos:
                 _gravar_controle(saida, MARCA_PRESENCIAL, True)
