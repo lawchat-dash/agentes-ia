@@ -153,6 +153,13 @@ async def _semear(cliente, pool, nome_conta):
                            id_esc, ids[chave])
     nao_atendido = await lead("Sem IA Relatório", "5531999990009", insta, ["sdr"], assinado_horas=5)   # não conta
     await lead("Suporte Relatório", "553140035627", insta, ["sdr"])                                   # não conta
+    # 12/12 (migração da Karina): o número do próprio escritório (um canal dele) não é lead, mesmo respondido pela IA.
+    numero_canal = await pool.fetchval("select numero_normalizado from agentesia_canais where id = $1::uuid", canal["id"])
+    assert numero_canal
+    proprio = await lead("Número do Escritório", numero_canal, insta, ["sdr", "closer", "contratos", "assinatura",
+                                                                       "contrato_assinado"], assinado_horas=3)  # não conta
+    await pool.execute("""insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, iniciado_em)
+                          values ($1::uuid, $2::uuid, 'producao', 'respondido', now() - interval '3 years')""", id_esc, proprio)
     await pool.execute("""insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, iniciado_em)
                           select $1::uuid, l.id, 'teste', 'respondido', now() - interval '3 years' from agentesia_leads l
                            where l.id = $2::uuid""", id_esc, nao_atendido)

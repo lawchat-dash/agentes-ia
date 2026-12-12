@@ -89,6 +89,10 @@ def principal() -> None:
     ja = {r["t"] for r in q(NOVO, f"""select right(c.telefone_normalizado, 8) t from agentesia_leads l
             join agentesia_contatos c on c.id = l.id_contato
            where l.id_escritorio = '{escritorio}'::uuid and coalesce(l.origem->>'importado_de', '') <> ''""")}
+    # Os números do próprio escritório (canais dele: o da IA e o interno da equipe) não são lead (12/12, Karina: os dois
+    # vieram do Weaver como lead, e um contrato de cliente feito com o telefone do escritório contava).
+    proprios = {r["t"] for r in q(NOVO, f"""select right(numero_normalizado, 8) t from agentesia_canais
+           where id_escritorio = '{escritorio}'::uuid and coalesce(numero_normalizado, '') <> ''""")}
     agora = datetime.now(timezone.utc).isoformat()
     os.makedirs(pasta, exist_ok=True)
     saida = os.path.join(pasta, "carga_weaver.jsonl")
@@ -96,7 +100,7 @@ def principal() -> None:
     with open(saida, "w", encoding="utf-8") as f:
         for l in leads:
             tel = normalizar(l["tel"])
-            if not tel or tel[-8:] in NUMEROS_LAWCHAT or tel[-8:] in ja:
+            if not tel or tel[-8:] in NUMEROS_LAWCHAT or tel[-8:] in ja or tel[-8:] in proprios:
                 pulados += 1
                 continue
             vistos: set = set()

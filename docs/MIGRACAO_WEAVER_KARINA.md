@@ -3,6 +3,93 @@
 12/12/2026. Levantamento só de leitura no projeto **AGENT WEAVER** (`iufswlfeceviybrbpbaq`). Segue o roteiro testado no
 Gasparotto ([MIGRACAO_CLIENTES_ANTIGOS_OURO.md](MIGRACAO_CLIENTES_ANTIGOS_OURO.md), parte A); aqui só o que muda.
 
+**Comece pela PARTE W** (o que aprendemos fazendo a Karina, 12/12): é o roteiro para o próximo cliente do Weaver. As
+seções 1 a 7 são o levantamento e as decisões da Karina, guardados como histórico.
+
+---
+
+# PARTE W — Roteiro testado (Karina, 12/12/2026)
+
+## W1. Resultado
+
+| | Karina |
+|---|---|
+| Leads | 459 que contam (461 importados − os 2 números do próprio escritório) |
+| Mensagens | ~18 mil (lead 8,4 mil, IA 5,7 mil, equipe 3,7 mil), com hora certa |
+| Cards ligados ao Dashboard | 363 (366 do Weaver − 3 do número da própria Karina) |
+| Contratos | **18** = 11 pela ZapSign + 7 fechados pela equipe no papel (card em "✅ Contrato Assinado"); 13 IA + equipe, 2 só IA, 3 só equipe |
+| Carteira | Ouro; saldo do Weaver creditado (R$ 154,38) e o bônus do mês novo zerado (já tinha sido dado no Weaver) |
+| Contrato de teste | 21 de 21 variáveis preenchidas no PDF; aviso de assinatura chegando ao servidor |
+
+## W2. Roteiro (na ordem que funcionou)
+
+**Antes (sem risco):**
+1. **Levantar no Weaver** (só leitura, `iufswlfeceviybrbpbaq`): `lead` (por `id_agente`), `mensagens` via
+   `conversas_agentes`, `card`, `etapas`, `lead_etapa_historico`, `followup_queue`, `sistemaia_integracoes` (token da
+   ZapSign), `sistemaia_produto_contratos` (modelo e variáveis), `sistemaia_saldos/recargas/uso` (carteira), bucket
+   `agent-media/<conta>/` (áudios e vídeos). Ler o prompt dela e **listar as micro-mudanças** do escritório.
+2. **Conta**: onboarding normal. Produto v2 da biblioteca + as micro-mudanças (só as que o dono aprovar). Mídias dela
+   casadas pelo nome de cada parte; o que ela não gravou vai como texto (`agentesia_voz_do_produto.partes_em_texto`).
+3. **ZapSign**: o **dono cola o token** (nós não digitamos token). Escolher o modelo, conferir que todas as variáveis
+   estão "no padrão" (a tela usa `campo_da_variavel` do servidor) e **gerar 1 contrato de teste**, ler o PDF e excluir.
+4. **Carteira**: plano que o dono escolher. Creditar o saldo do Weaver (`ajuste`, chave única, histórico no `detalhe`)
+   e **zerar o bônus do mês** se o Weaver já deu o deste mês (`expira_bonus`). Só por `agentesia_carteira_lancar`.
+5. **Decisões por lead** (`.migracao_privada/<cliente>/decisoes.json`): contratos da ZapSign dela com a data real
+   (`signed_at`), cruzados pelo telefone.
+6. **Exportar**: `scripts/exportar_carga_weaver.py <id_cliente> <id_agente> <pasta> --escritorio <id novo> --decisoes ...`
+   (pula números da LawChat, os do próprio escritório e quem já está importado **neste** escritório).
+7. **Carga**: `scripts/carga_bloco_n8n.py subir|aplicar|contar|limpar --arquivo ... --escritorio ... --numero ...`
+   (1 conexão, vigia de saúde; liga o espelho do CRM ao lead).
+8. **Conferir** (W4) antes da virada.
+
+**Virada:**
+9. **Weaver pelo banco** (seção 6b): IA desligada nos leads dela, fila de follow-up cancelada, cadências e repescagem
+   paradas, agente `ativo=false`. Guardar o "antes" em `.migracao_privada/<cliente>/weaver_antes_da_virada.json`.
+10. **Ligar o agente novo em produção pela página Agentes** (filtro "Responder só a estes números" desmarcado → Salvar).
+    **Não** usar o "Ligar" do guia (ele recarrega o rascunho e pode trocar o número) e **não** passar pelo modo teste
+    depois de agendar follow-up (o modo teste cancela os pendentes).
+11. **Follow-up** de quem a IA do Weaver deixou no meio (última fala da IA nos últimos 5 dias, etapa de conversa):
+    `followup.servico._agendar(pool, id_lead, base = última resposta da IA)`. Com o OK do dono: manda mensagem a lead real.
+12. **Dono remove o webhook do Weaver** na Helena dela. É o único desligamento de verdade: os fluxos do Weaver são de
+    todos os clientes e o agente pausado escreve "agente pausado" na conversa.
+13. **Vigiar**: turnos sem erro, a 1ª mensagem real respondida, nada novo chegando no Weaver.
+
+## W3. O que deu errado na Karina e a correção (para não repetir)
+
+| # | O que aconteceu | Correção |
+|---|---|---|
+| W1 | Exportador devolvia 0 mensagens | apelido `id` colidia com `m.id` (corrigido) |
+| W2 | Fala da equipe em dobro (envio + eco do webhook) | exportador tira a repetida (autor, texto, minuto) |
+| W3 | Contrato assinado com a data de criação do lead | etapa `contrato_assinado` com a data real da ZapSign (decisões) |
+| W4 | Carga usava o painel do CRM do Gasparotto fixo | lê o painel do CRM do escritório |
+| W5 | Placar e "assinou na conversa" contavam a conversa importada | `weaver:` fora, como `n8n:` |
+| W6 | 6 leads não vieram (tinham falado também com o Gasparotto) | pulo de já importado só no **mesmo** escritório (`--escritorio`) |
+| W7 | 350 de 363 cards fora do Dashboard/Placar | o espelho do CRM foi feito antes da carga; a carga agora liga espelho ↔ lead |
+| W8 | 7 contratos fechados no papel não contavam e a IA via como SDR/desqualificado | card em "Contrato Assinado" conta; lead alinhado (`contrato_assinado`, encerrado, histórico `equipe_crm` com a data do card) |
+| W9 | O número da IA e o número interno da equipe viraram "leads" (um contava como contrato) | números do próprio escritório não contam (`leads_de_teste`) e o exportador pula |
+| W10 | Tela da ZapSign: 7 variáveis "fora do padrão" e o Concluir as tirava do contrato | regra única no servidor (`campo_da_variavel`, por nome e sentido); a tela usa as `sugestoes` |
+| W11 | Agente voltou para modo teste no meio da ativação e cancelou 14 follow-ups | passo 10 (ligar pela página Agentes, nunca modo teste depois de agendar); reagendados |
+| W12 | Passo "Roteiro gravado" do guia nunca fechava (voz própria + partes em texto) | parte marcada como texto conta nos dois modos |
+| W13 | Contrato do v2 não pedia e-mail (o Weaver pedia, o modelo tem `{{Email}}`) | e-mail opcional no prompt de contrato do BPC Autismo v2 (biblioteca, Elisa, Emma e rascunhos) |
+| W14 | Bônus do mês em dobro (Weaver já tinha dado) | passo 4 (`expira_bonus` do bônus novo, saldo do Weaver em `ajuste`) |
+| W15 | Upload de áudios no guia fechava a lista depois do 1º arquivo | usar "Continuar gravando" no passo Conteúdo |
+| W16 | Teto de R$ 4.000 da família (regra dela) | no prompt do SDR; limite conhecido: a trava `renda_bpc_qualifica` do motor pode segurar famílias de 5+ pessoas |
+
+## W4. Conferência (a mesma do Gasparotto, com o que a Karina ensinou)
+
+- [ ] Leads: telefones distintos do Weaver (sem LawChat e sem os do escritório) = leads importados.
+- [ ] Cards: cards do Weaver = `agentesia_crm_cards` = espelho com `id_lead`.
+- [ ] Contratos: ZapSign (por telefone) + cards em "Contrato Assinado" = Placar. Ler a conversa dos que só têm card.
+- [ ] Nenhum lead com card assinado em etapa de SDR/desqualificado (a IA requalificaria um cliente).
+- [ ] Mídias: cada `[[audio:]]`/`[[video:]]` das etapas resolve (`midias_do_roteiro` com o **id do produto da
+      biblioteca**) e cada URL responde 200.
+- [ ] Contrato de teste: todas as variáveis no PDF; excluir depois.
+- [ ] Carteira: saldo, bônus e consumo registrando.
+- [ ] Simulação de memória com 3 leads reais (`scripts/simular_memoria_importada.py`).
+- [ ] Guia de primeiros passos todo verde.
+
+---
+
 ## 1. O cliente
 
 | | Weaver | Sistema novo |

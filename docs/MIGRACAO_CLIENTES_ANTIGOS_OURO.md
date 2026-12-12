@@ -1,6 +1,7 @@
 # Migração dos clientes antigos (n8n) para o plano Ouro — piloto: Advocacia Gasparotto
 
-**Comece pela parte A** (o que aprendemos fazendo, 11/12): é o roteiro para o próximo cliente. A parte B (seções 0 a 8)
+**Comece pela parte A** (o que aprendemos fazendo, 11/12): é o roteiro para o próximo cliente. **Cliente do Weaver:** use a
+PARTE W de [MIGRACAO_WEAVER_KARINA.md](MIGRACAO_WEAVER_KARINA.md) (testada na Karina, 12/12). A parte B (seções 0 a 8)
 é o planejamento de 10/12, guardado como histórico e para os detalhes de origem dos dados.
 
 ---
