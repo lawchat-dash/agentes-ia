@@ -331,7 +331,9 @@ async def aquecer(id_app: int, pool: Any) -> None:
     """12/12 (dono: Placar lento): o cache vive na memória e zera a cada versão nova no ar. O painel calcula a visão
     de abertura (7 dias, sem filtro) logo ao subir, e o laço do CacheQuente a mantém renovada: abre na hora."""
     await _analise_defeitos(pool)
-    await _guardado(id_app, pool, "7d", None, None, None, "todos", None)
+    # o 7 dias (abertura) primeiro; depois os outros períodos sem filtro, para trocar de período abrir na hora
+    for periodo in ("7d", "hoje", "ontem", "3d", "30d", "total"):
+        await _guardado(id_app, pool, periodo, None, None, None, "todos", None)
 
 
 @api.get("/contratos")
