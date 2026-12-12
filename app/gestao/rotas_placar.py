@@ -443,6 +443,19 @@ async def analisar_defeitos(pool: Any, desde: datetime) -> dict[str, dict[str, A
     return analise
 
 
+# 12/12: a série das 8 semanas, o antes x depois e os agentes por produto não dependem do período: guardados por
+# escritório + filtros (10 min, renovados sozinhos), para trocar de período não recalcular o que não muda.
+_CACHE_FIXOS = CacheQuente(600.0)
+
+
+async def _fixos(pool: Any, escritorio: str | None, sem_inicio: datetime, fp: Any, filtros: tuple, agora: datetime,
+                 ) -> tuple[Any, Any, Any]:
+    async def calcular() -> tuple[Any, Any, Any]:
+        return await asyncio.gather(_semanas_dados(pool, escritorio, sem_inicio, fp),
+                                    _antes_depois(pool, escritorio, agora, {}), _agentes_por_produto(pool, escritorio))
+    return tuple(await _CACHE_FIXOS.obter((id(pool), escritorio, sem_inicio, filtros), calcular))
+
+
 async def _leads_do_filtro(pool: Any, ids: list[str], fp: Any) -> set[str]:
     """Os leads da análise que passam no filtro de produto, origem, sistema e atendimento (fp)."""
     if not ids:
@@ -522,13 +535,12 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
     q_esc = pool.fetch("""select e.id::text as id, e.nome,
                                  exists (select 1 from agentesia_agentes a where a.id_escritorio = e.id) as tem_agente
                             from agentesia_escritorios e order by lower(e.nome)""")
-    (atual, antes, custo_atual, custo_antes, cotacao, analise, travas, resolvidos, todos_esc, sem_dados,
-     ad_linhas, ag_linhas) = await asyncio.gather(
+    (atual, antes, custo_atual, custo_antes, cotacao, analise, travas, resolvidos, todos_esc,
+     (sem_dados, ad_linhas, ag_linhas)) = await asyncio.gather(
         totais(inicio, fim), totais(ant_inicio, ant_fim) if tem_antes else nada(),
         custo(inicio, fim), custo(ant_inicio, ant_fim) if tem_antes else nada({}), _cotacao(pool),
         _analise_defeitos(pool), q_travas, defeitos_resolvidos(pool), q_esc,
-        _semanas_dados(pool, escritorio, sem_inicio, fp), _antes_depois(pool, escritorio, agora, {}),
-        _agentes_por_produto(pool, escritorio))
+        _fixos(pool, escritorio, sem_inicio, fp, (produto, origem, sistema, atendimento), agora))
     nomes = {r["id"]: r["nome"] for r in todos_esc}
 
     # agrupa por lead (uma passada do detector por conversa) e separa por janela pelo horário:
