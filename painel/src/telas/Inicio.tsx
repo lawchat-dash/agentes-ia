@@ -23,10 +23,8 @@ import { TEXTO_FOLLOWUP_DESLIGADO, ligarFollowupComPadrao } from "@/components/f
 import { BellOff } from "lucide-react";
 import { conectarAvisoAssinatura } from "@/hooks/useZapsign";
 import { toast } from "sonner";
-import { type PrimeirosPassosDados } from "@/components/dashboard/PrimeirosPassos";
 import { BentoIndicadores } from "@/components/dashboard/BentoIndicadores";
 import { SaudacaoHero } from "@/components/dashboard/SaudacaoHero";
-import { OnboardingInicial } from "@/components/dashboard/OnboardingInicial";
 import { ContaPronta } from "@/components/dashboard/ContaPronta";
 import { ContinuarAtivacao } from "@/components/dashboard/ContinuarAtivacao";
 import { guiaSessao, type SituacaoGuia } from "@/lib/guiaSessao";
@@ -146,7 +144,6 @@ export function TelaInicio() {
   const inicio = useCarregar<Inicio>(escritorio ? "/inicio" : null, [escritorio]);
   const metricas = useCarregar<Metricas>(escritorio ? `/inicio/metricas?dias=${DIAS}` : null, [escritorio]);
   const carteira = useCarregar<CarteiraResumo>(escritorio && podeGerir ? "/carteira" : null, [escritorio]);
-  const passos = useCarregar<PrimeirosPassosDados>(escritorio && podeGerir ? "/inicio/primeiros-passos" : null, [escritorio]);
   // Relatórios (quem gere): hoje (qualificados e resposta média do herói) e os últimos 30 dias (gráficos e contratos de hoje).
   const hojeBr = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
   const dashHoje = useCarregar<DashboardResumo>(escritorio && podeGerir ? `/relatorios/dashboard?de=${hojeBr}&ate=${hojeBr}` : null, [escritorio, hojeBr]);
@@ -183,7 +180,7 @@ export function TelaInicio() {
   const v = metricas.dados;
   // Espera também o /inicio (de onde vêm os alertas), para eles não surgirem depois empurrando os KPIs.
   if (!v || (!temAlertas && !semEsperarAlertas)) return <Carregando erro={metricas.erro} />;
-  // Sem nenhum agente no ar: quem gere vê o onboarding (primeiros passos) no lugar do painel normal.
+  // Sem nenhum agente no ar: quem gere vê o cartão "Ative o seu primeiro agente" no lugar do painel normal.
   // Agente só em modo teste ainda não conta: segue a tela "Ative o seu primeiro agente" com o cartão "Testar e ligar".
   const emOnboarding = podeGerir && noAr(v) === 0;
   if (emOnboarding && !guia.dados && !guia.erro) return <Carregando />;
@@ -196,10 +193,6 @@ export function TelaInicio() {
   // dono 07/12), também para conta antiga que não passou pelo guia. A faixa verde "Sua conta está pronta" só com o guia feito.
   const contaPronta = emOnboarding;
   const guiaFeito = !!guia.dados?.concluido;
-  if (emOnboarding && !contaPronta && !passos.dados && !passos.erro) return <Carregando />;
-  // Primeiro acesso: enquanto as configurações não terminam, o Painel inicial é só o tutorial (vídeo e orientações).
-  // Terminou (ou escondeu o tutorial): a tela vira o dashboard.
-  const configurando = false;   // 12/12: tutorial antigo de 7 passos desligado
 
   /* ---------- alertas operacionais (topo) ---------- */
   const alertas: (AlertaOperacionalProps & { chave: string })[] = [];
@@ -320,7 +313,7 @@ export function TelaInicio() {
       {/* Ativação guiada pela metade (rascunho do guia ou agente em modo teste): "Continuar de onde parei". */}
       {podeGerir && !contaPronta && <ContinuarAtivacao />}
       {/* Herói: saudação e números de hoje (fora do onboarding) */}
-      {!(emOnboarding && (passos.dados || contaPronta)) && !configurando && (
+      {!contaPronta && (
         <SaudacaoHero d={{
           nome: firstName,
           agentesNoAr: v.agentes_ativos,
@@ -358,13 +351,11 @@ export function TelaInicio() {
         )}
       </section>
 
-      {contaPronta ? <ContaPronta nome={firstName} pronta={guiaFeito} /> : emOnboarding && passos.dados ? (<>
-        <OnboardingInicial dados={passos.dados} aoMudar={passos.recarregar} />
-      </>) : (<>
+      {contaPronta ? <ContaPronta nome={firstName} pronta={guiaFeito} /> : (<>
       {/* 12/12 (dono): o tutorial antigo "Deixe a sua IA pronta em 7 passos" saiu; o caminho é o guia novo (/guia),
           o cartão "Ative o seu primeiro agente" e a ativação guiada. */}
 
-      {!configurando && (<>
+      {(<>
 
       {/* Indicadores num bento (MagicBento + Counter, React Bits) */}
       <BentoIndicadores chave={escritorio} d={{
@@ -436,7 +427,7 @@ export function TelaInicio() {
         {/* Atividades recentes — coluna à direita */}
         <div className="lg:col-span-4 flex flex-col gap-3">
           {!carteira.dados && <StatusPanel total={totalConv} donutDelta={v.conversas_variacao} items={statusItems} ops={ops} countKey={`${escritorio}-status`} />}
-          <ActivityFeed className="flex-1" items={activities} onRefresh={() => { metricas.recarregar(); inicio.recarregar(); passos.recarregar(); }} atualizando={metricas.carregando}
+          <ActivityFeed className="flex-1" items={activities} onRefresh={() => { metricas.recarregar(); inicio.recarregar(); }} atualizando={metricas.carregando}
             verTodas={podeGerir ? "/meus-produtos" : null} />
         </div>
       </div>

@@ -15,7 +15,7 @@ type Lista = (string | false | null | undefined)[];
 
 function caminhosInicio(c: ContextoPreCarga): Lista {
   if (!c.escritorio) return [];
-  return ["/inicio/metricas?dias=30", "/inicio", c.podeGerir && "/carteira", c.podeGerir && "/inicio/primeiros-passos", "/funil?dias=30"];
+  return ["/inicio/metricas?dias=30", "/inicio", c.podeGerir && "/carteira", "/funil?dias=30"];
 }
 function caminhosMeusProdutos(c: ContextoPreCarga): Lista {
   if (!c.escritorio || !c.podeGerir) return [];
