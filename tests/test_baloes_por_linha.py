@@ -28,3 +28,13 @@ def test_frase_quebrada_no_meio_continua_junta():
 
 def test_vocês_nao_muda():
     assert _textos("Vocês já têm o laudo do neuropediatra em mãos hoje?") == ["Vocês já têm o laudo do neuropediatra em mãos hoje?"]
+
+
+def test_marcador_vazado_e_idade_do_bpc_idoso():
+    assert _textos("Antes de mais nada, [nome do beneficiário] já recebe algum benefício?") == [
+        "Antes de mais nada, quem vai receber já recebe algum benefício?"]
+    assert _textos("[Enviando áudio de honorários]") == []
+    assert _textos("Assine aqui: [[LINK_ASSINATURA_CONTRATO]]") == ["Assine aqui:"]
+    assert _textos("É para idoso com 64 anos ou mais.") == ["É para idoso com 65 anos ou mais."]
+    assert _textos("O BPC é pago a partir de 64 anos.") == ["O BPC é pago a partir de 65 anos."]
+    assert _textos("Você tem 64 anos, então em julho completa 65.") == ["Você tem 64 anos, então em julho completa 65."]

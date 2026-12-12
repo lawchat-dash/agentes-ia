@@ -86,6 +86,15 @@ def limpar(texto: str) -> str:
     texto = re.sub(r"[ \t]*\b(?:e )?voc[eê] (?:j[aá] )?sabia (?:disso|dessa)\?", "", texto, flags=re.I)
     # Erro de digitação do modelo (12/12, Paloma: "hoje vocêa tem algum advogado"): "vocêa/vocêe/vocêo" volta a "você".
     texto = re.sub(r"\b([Vv])oc[êe](?:a|e|o)\b", r"\1ocê", texto)
+    # Migração do Fernando (12/12, conversas do Weaver e teste do agente novo): marcador que vazou para o lead
+    # ("[[LINK_ASSINATURA_CONTRATO]]", "[Enviando áudio de honorários]", "[nome do beneficiário] já recebe...") e a idade
+    # errada do BPC idoso ("idoso com 64 anos ou mais": é 65).
+    texto = re.sub(r"[ \t]*\[\[[A-Z0-9_]+\]\][ \t]*", " ", texto)
+    texto = re.sub(r"[ \t]*\[(?:enviando|envio|mandando|anexo|inserir|insira)\b[^\]\n]*\][ \t]*", " ", texto, flags=re.I)
+    texto = re.sub(r"\[nome d[oa] (?:benefici[aá]ri[oa]|crian[cç]a|filh[oa]|idos[oa]|pessoa)\]", "quem vai receber", texto,
+                   flags=re.I)
+    texto = re.sub(r"\b64 anos ou mais\b", "65 anos ou mais", texto)
+    texto = re.sub(r"\b(a partir d[eo]s? |idade m[ií]nima (?:é |de |e )?(?:de )?)64 anos\b", r"\g<1>65 anos", texto, flags=re.I)
     texto = re.sub(r"\*\*(.+?)\*\*", r"\1", texto)            # negrito de Markdown
     texto = re.sub(r"^#{1,6}\s*", "", texto, flags=re.MULTILINE)  # títulos
     texto = re.sub(r"^\s*[-•]\s+", "", texto, flags=re.MULTILINE)  # marcadores de lista
