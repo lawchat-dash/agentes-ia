@@ -489,6 +489,12 @@ class RepositorioGestao:
         from datetime import timedelta
         desde = timedelta(days=int(dias))
         import asyncio
+
+        from app.gestao.rotas_relatorios import _lead_sql
+        # 12/12 (dono): o assinado do Funil é a mesma conta do Placar e do Painel inicial (contrato da ZapSign, card ou
+        # histórico em assinado, n8n, conversa, conferido), sem os leads de teste; antes era só o contrato da ZapSign.
+        assinados = _lead_sql("l.id_agente = $1::uuid and l.criado_em >= now() - $2::interval") + \
+            " select id from n where assinado"
         # As três leituras (etapas, totais e origens) são independentes: em paralelo.
         etapas, totais, origens = await asyncio.gather(self.pool.fetch(
             """with et as (select id, codigo, ordem from agentesia_agente_etapas where id_agente = $1::uuid and not (codigo = any($3::text[]))),
@@ -501,18 +507,18 @@ class RepositorioGestao:
                       from ld)
                select et.codigo, et.ordem, (select count(*)::int from alcance a where a.maxima >= et.ordem) as leads
                from et order by et.ordem""", id_agente, desde, list(self.DESVIOS)), self.pool.fetchrow(
-            """select count(*)::int as leads,
+            f"""select count(*)::int as leads,
                       count(*) filter (where e.codigo = 'desqualificado')::int as desqualificados,
                       count(*) filter (where e.codigo = 'analise_manual')::int as analise_manual,
                       count(*) filter (where l.estado = 'pausado')::int as pausados,
-                      count(*) filter (where exists (select 1 from agentesia_contratos k where k.id_lead = l.id and k.situacao = 'assinado'))::int as assinados
+                      count(*) filter (where l.id in ({assinados}))::int as assinados
                from agentesia_leads l left join agentesia_agente_etapas e on e.id = l.id_etapa
                where l.id_agente = $1::uuid and l.criado_em >= now() - $2::interval""", id_agente, desde), self.pool.fetch(
-            """select coalesce(nullif(l.origem->>'campanha', ''),
+            f"""select coalesce(nullif(l.origem->>'campanha', ''),
                                case when l.origem->>'origem' = 'anuncio' then 'Anúncio (sem campanha)'
                                     when l.origem->>'origem' = 'utm' then 'UTM (sem campanha)' else 'Direto' end) as origem,
                       count(*)::int as leads,
-                      count(*) filter (where exists (select 1 from agentesia_contratos k where k.id_lead = l.id and k.situacao = 'assinado'))::int as assinados
+                      count(*) filter (where l.id in ({assinados}))::int as assinados
                from agentesia_leads l where l.id_agente = $1::uuid and l.criado_em >= now() - $2::interval
                group by 1 order by 2 desc limit 12""", id_agente, desde))
         return {"etapas": _linhas(etapas), "totais": _linha(totais) or {}, "origens": _linhas(origens)}

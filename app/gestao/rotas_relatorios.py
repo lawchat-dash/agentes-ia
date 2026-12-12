@@ -619,6 +619,16 @@ async def _calcular_dashboard(pool: Any, id_escritorio: str, f: Filtros) -> dict
         for r in cards.pop("por_dia"):
             if r["dia"] in por_dia:
                 por_dia[r["dia"]]["cards"] = r["cards"]
+        if not f.filtra_card():
+            # 12/12 (dono: "dashboard em cima das métricas que temos"): o "Contratos Assinados" contava só card na coluna
+            # "assinado" (perdia o contrato visto na conversa, conferido ou vindo do n8n com o card parado; contava os
+            # testes da LawChat). Agora é a mesma conta do Placar e do Painel inicial (_lead_sql). Com filtro de card
+            # (painel, etapa, responsável, número, etiqueta) segue a conta dos cards, que é o que o filtro recorta.
+            cards["assinados_cards"] = cards["assinados"]
+            cards["assinados"] = assinados
+            cards["assinados_variacao"] = variacao(assinados, ant.get("assinados", 0))
+            cards["conversao"] = _pct(assinados, cards["total"])
+            cards["eficiencia"] = _pct(assinados, cards.get("avancaram") or 0)
     for x in por_dia.values():
         x.setdefault("cards", 0)
     return {

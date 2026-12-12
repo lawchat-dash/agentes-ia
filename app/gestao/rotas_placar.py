@@ -730,12 +730,11 @@ async def _semanas_dados(pool: Any, escritorio: str | None, sem_inicio: datetime
     sql = _lead_sql(onde) + f""" select to_char(date_trunc('week', criado_em at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD') as s,
                                  count(*)::int as leads, count(*) filter (where assinado)::int as assinados_safra
                                  from n group by 1"""
-    q_assin = f"""select to_char(date_trunc('week', coalesce(k.assinado_em, k.concluido_em, k.atualizado_em) at time zone
-                   'America/Sao_Paulo'), 'YYYY-MM-DD') as s, count(distinct k.id_lead)::int as n
-              from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
-             where k.situacao = 'assinado' and coalesce(k.assinado_em, k.concluido_em, k.atualizado_em) >= $1{f_l}
-               and not {lead_de_teste('l')}{fp('l')}
-             group by 1"""
+    # 12/12 (dono): o assinado da semana é a mesma conta do KPI (_lead_sql: ZapSign, card, histórico, n8n, conversa,
+    # conferido), pela data da assinatura; antes só o contrato da ZapSign (o n8n e o card da equipe não apareciam).
+    q_assin = _lead_sql("true" + f_l + fp("l")) + """ select to_char(date_trunc('week', assinado_em at time zone
+                   'America/Sao_Paulo'), 'YYYY-MM-DD') as s, count(*)::int as n
+              from n where assinado and assinado_em >= $1 group by 1"""
     q_custo = f"""select to_char(date_trunc('week', criado_em at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD') as s,
                    sum(custo_usd)::float8 as usd from agentesia_chamadas_ia where criado_em >= $1{f_c}
                    and {chamada_que_conta()}{_chamada_do_produto(fp)} group by 1"""
@@ -788,10 +787,14 @@ async def _antes_depois(pool: Any, escritorio: str | None, agora: datetime,
                (select count(*) from agentesia_leads l
                  where l.id_escritorio = v.id_escritorio and not {lead_de_teste('l')} and l.criado_em >= greatest(v.virada, now() - interval '30 days'))::int
                  as depois_leads,
-               (select count(distinct k.id_lead) from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
-                 where l.id_escritorio = v.id_escritorio and k.situacao = 'assinado' and not {lead_de_teste('l')}
-                   and l.criado_em >= greatest(v.virada, now() - interval '30 days'))::int as depois_assinados
+               0 as depois_assinados
           from v{filtro}""", *args)
+    # 12/12 (dono): o "depois" conta o assinado pela mesma regra do KPI (_lead_sql), não só o contrato da ZapSign.
+    assinados = await pool.fetch(_lead_sql("l.criado_em >= now() - interval '30 days'" + (
+        " and l.id_escritorio = $1::uuid" if escritorio else ""), ", l.id_escritorio") +
+        " select id_escritorio::text as id, criado_em from n where assinado", *args)
+    linhas = [{**dict(r), "depois_assinados": sum(1 for x in assinados if x["id"] == r["id"]
+                                                  and x["criado_em"] >= r["virada"])} for r in linhas]
     saida = []
     for r in linhas:
         if not (r["antes_leads"] or r["depois_leads"]):

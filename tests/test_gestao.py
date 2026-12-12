@@ -632,6 +632,9 @@ async def test_funil_do_inicio(ambiente):
             await banco._pool.execute("insert into agentesia_turnos (id_escritorio, id_lead, modo, etapa_depois, situacao) values ($1::uuid, $2, 'teste', $3, 'respondido')",
                                       escritorio["id"], id_lead, codigo)
         if assinado:
+            # 12/12: o assinado do Funil é a conta do Placar, que ignora lead sem turno de produção respondido (teste)
+            await banco._pool.execute("insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao) values ($1::uuid, $2, 'producao', 'respondido')",
+                                      escritorio["id"], id_lead)
             await banco._pool.execute("insert into agentesia_contratos (id_escritorio, id_lead, versao, situacao, dados, dados_hash) values ($1::uuid, $2, 1, 'assinado', '{}', 'h')",
                                       escritorio["id"], id_lead)
 

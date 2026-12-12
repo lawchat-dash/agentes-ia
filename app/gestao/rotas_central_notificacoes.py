@@ -35,6 +35,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
 from app.gestao.cache_curto import CacheCurto
+from app.gestao.leads_de_teste import lead_da_lawchat
 from app.gestao.rotas import TODOS, Contexto, _repo
 from app.notificacoes import NOMES_DE_EVENTO
 
@@ -99,6 +100,7 @@ with itens as (
     join agentesia_contatos c on c.id = l.id_contato
     left join agentesia_agentes a on a.id = l.id_agente
    where k.id_escritorio = $1::uuid and coalesce(k.lead_assinou_em, k.assinado_em) >= $2
+     and not @@TESTE_LAWCHAT@@
 )
 """
 
@@ -376,8 +378,10 @@ with base as (
   select 's:' || k.id::text, 'contrato_assinado', 'assinado', coalesce(k.lead_assinou_em, k.assinado_em), k.id_lead,
          null::uuid
     from agentesia_contratos k
+    join agentesia_leads l on l.id = k.id_lead
    where k.id_escritorio = $1::uuid and coalesce(k.lead_assinou_em, k.assinado_em) >= $2
      and coalesce(k.lead_assinou_em, k.assinado_em) < $3
+     and not @@TESTE_LAWCHAT@@
   union all
   select 'e:' || ev.id::text, ev.tipo, 'intervencao', ev.criado_em, ev.id_lead, null::uuid
     from agentesia_eventos ev
@@ -451,6 +455,10 @@ _PAUSA_FEED = {
     "fora_do_tema_repetido": "saiu do tema do atendimento (IA pausada)",
 }
 
+
+# 12/12 (dono): contrato de número de teste da LawChat não aparece na Central (era o "1 assinado" da Baruffi).
+_SQL = _SQL.replace("@@TESTE_LAWCHAT@@", lead_da_lawchat("l"))
+_SQL_FEED = _SQL_FEED.replace("@@TESTE_LAWCHAT@@", lead_da_lawchat("l"))
 
 _SEM_RESPOSTA = """(i.tipo = any($6::text[]) or i.tipo like 'sinal\\_%')
        and not exists (select 1 from agentesia_mensagens m where m.id_lead = i.id_lead and m.id_escritorio = $1::uuid
