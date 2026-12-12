@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Clapperboard, Copy, FileSignature, KeyRound, Library, RefreshCw, Save } from "lucide-react";
 import { MediaLibrary } from "@/components/agent/MediaLibrary";
 import { api, enviar } from "../api";
-import { Alerta, Painel, Situacao, useAcao } from "../componentes/ui";
+import { Alerta, MolduraOpcional, Situacao, useAcao } from "../componentes/ui";
 
 interface Ligacao { variavel: string; campo: string; valor?: string }
 interface ModeloContrato { id_modelo: string; nome: string; padrao: boolean; mapeamento: Ligacao[]; obrigatorios?: string[]; id_agente?: string | null; id_ativado?: string | null }
@@ -16,7 +16,7 @@ const MENSAGENS: [string, string][] = [
 ];
 
 /** Contrato na ZapSign: token no cofre, modelo, ligação das variáveis com os dados do lead e o que acontece depois. */
-export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar }: { integracao?: Integracao; urlWebhook: string | null; aoMudar: () => void }) {
+export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura }: { integracao?: Integracao; urlWebhook: string | null; aoMudar: () => void; semMoldura?: boolean }) {
   const { ocupado, executar } = useAcao();
   const config = integracao?.config ?? {};
   const [token, setToken] = useState("");
@@ -61,7 +61,7 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar }: { integra
   const campos = leitura?.campos ?? {};
 
   return (
-    <Painel titulo={<h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><FileSignature className="i" />ZapSign (contrato) <Situacao valor={integracao?.situacao ?? "pendente"} /></h3>}>
+    <MolduraOpcional semMoldura={semMoldura} titulo={<h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><FileSignature className="i" />ZapSign (contrato) <Situacao valor={integracao?.situacao ?? "pendente"} /></h3>}>
       <div className="form">
         <div className="grid2">
           <div className="field">
@@ -174,6 +174,6 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar }: { integra
           <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Depois, abra o agente (Apps › Agentes Inteligentes › Editar), vá ao passo 4 Integrações e clique em Conectar na ZapSign. A IA pede os dados, confirma com o lead e o sistema gera, manda o link, lembra e confere a assinatura.</p>
         </>}
       </div>
-    </Painel>
+    </MolduraOpcional>
   );
 }

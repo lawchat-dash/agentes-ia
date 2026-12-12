@@ -1,36 +1,165 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import BotaoBrilho from "@/components/reactbits/BotaoBrilho";
-import { CheckCircle2, Copy, KeyRound, Link2, PlugZap, RefreshCw, Save } from "lucide-react";
+import { ArrowUpRight, Building2, CheckCircle2, ChevronRight, Copy, KeyRound, Link2, Lock, Mail, MapPin, Phone, PlugZap, RefreshCw, Save } from "lucide-react";
 import { api, enviar, formatarTelefone, quando, type Canal } from "../api";
-import { Alerta, Cabecalho, Carregando, Painel, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
+import { Alerta, Cabecalho, Carregando, Modal, MolduraOpcional, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
 import { IntegracaoZapSign } from "./IntegracaoZapSign";
 import { SeloSaude, TestarConexao, TipoNumero, useSaudeNumeros, type SaudeCanal } from "../componentes/SaudeNumero";
+import logoLawChat from "../assets/lawchat-icone.svg";
+import fotoLawChat from "../assets/lawchat-perfil.jpg";
+import logoZapSign from "../assets/zapsign-logo.png";
+import logoAsaas from "../assets/asaas.png";
+import "./integracoes.css";
 
 interface Integracao { situacao: string; final_segredo: string | null; config: Record<string, any>; erro: string | null; testado_em: string | null; tem_segredo: boolean; }
-interface Dados { integracoes: Record<string, Integracao>; canais: Canal[]; url_webhook_configurada: boolean; url_webhook_zapsign: string | null; url_botao_ia: string | null; segredo_controle_ia?: string | null; }
+interface Empresa { nome?: string | null; razao_social?: string | null; documento?: string | null; tipo_pessoa?: string | null; email?: string | null;
+  telefone?: string | null; foto?: string | null; cidade?: string | null; sincronizado_em?: string | null }
+interface Dados { integracoes: Record<string, Integracao>; canais: Canal[]; url_webhook_configurada: boolean; url_webhook_zapsign: string | null; url_botao_ia: string | null;
+  segredo_controle_ia?: string | null; conta_lawchat?: boolean; empresa?: Empresa }
 interface PainelCrm { id: string; titulo: string; tipo: string; etapas: { id: string; titulo: string }[] }
+type Aberto = "lawchat" | "crm" | "zapsign" | null;
+type Estado = "ok" | "atencao" | "erro" | "pendente" | "bloqueado";
+const ROTULO_ESTADO: Record<Estado, string> = { ok: "Conectada", atencao: "Atenção", erro: "Com erro", pendente: "Não configurada", bloqueado: "Depois da LawChat" };
 
+function estadoDe(i?: Integracao): Estado {
+  if (!i) return "pendente";
+  if (i.situacao === "ok") return "ok";
+  if (i.situacao === "erro" || i.erro) return "erro";
+  return "pendente";
+}
+
+/** Integrações em caixas (dono, 12/12): cada integração numa caixa com a logo, o estado e o resumo; o clique abre a
+ *  configuração dela num popup. No topo, a empresa como a LawChat conhece (nome, documento, contato), com a foto. */
 export function TelaIntegracoes() {
   const { escritorio } = useSessao();
   const { dados, erro, recarregar } = useCarregar<Dados>("/integracoes", [escritorio]);
   const saude = useSaudeNumeros(escritorio);
+  const [aberto, setAberto] = useState<Aberto>(null);
   if (!dados) return <Carregando erro={erro} />;
   const helena = dados.integracoes.helena;
+  const crm = dados.integracoes.crm;
+  const zap = dados.integracoes.zapsign;
+  const lawchatOk = helena?.situacao === "ok";
+  const aoMudar = () => { recarregar(); saude.recarregar(); };
+
+  const caiu = helena?.config?.webhook_situacao === "desconectado";
+  const recebendo = !caiu && Boolean(helena?.config?.webhook_conectado);
+  const comAgente = dados.canais.filter((c) => c.nome_agente).length;
+  const estLawChat: Estado = !lawchatOk ? estadoDe(helena) : caiu ? "erro" : recebendo ? "ok" : "atencao";
+  const estCrm: Estado = !lawchatOk ? "bloqueado" : crm?.config?.id_painel ? "ok" : "pendente";
+  const zc = zap?.config ?? {};
+  const modelos = (zc.modelos ?? []) as { nome: string; padrao: boolean; id_ativado?: string | null; id_agente?: string | null }[];
+  const modeloPadrao = modelos.find((m) => m.padrao && !m.id_ativado && !m.id_agente) ?? modelos.find((m) => m.padrao);
+  const deProdutos = modelos.filter((m) => m.id_ativado || m.id_agente).length;
+  const estZap: Estado = estadoDe(zap) === "ok" && !modelos.length ? "atencao" : estadoDe(zap);
+
   return (
     <>
-      <Cabecalho eyebrow="Configurar" titulo="Integrações" texto="Conexão com o WhatsApp e o CRM da LawChat, e a ZapSign para os contratos. O consumo da IA sai dos Créditos do escritório." />
-      <div className="stack">
-        <IntegracaoHelena integracao={helena} canais={dados.canais} saude={saude.dados?.canais ?? []} webhookPossivel={dados.url_webhook_configurada}
-          aoMudar={() => { recarregar(); saude.recarregar(); }} />
-        {helena?.situacao === "ok" && <IntegracaoCrm integracao={dados.integracoes.crm} aoMudar={recarregar} />}
-        <IntegracaoZapSign integracao={dados.integracoes.zapsign} urlWebhook={dados.url_webhook_zapsign} aoMudar={recarregar} />
+      <Cabecalho eyebrow="Configurar" titulo="Integrações" texto="Cada caixa é uma integração do escritório. Clique para ver e mudar a configuração." />
+      <CartaoEmpresa empresa={dados.empresa} contaLawChat={Boolean(dados.conta_lawchat)} />
+      <div className="ig-grade">
+        <Caixa logo={logoLawChat} nome="LawChat" desc="Central de Atendimento, WhatsApp e recebimento das mensagens para a IA." estado={estLawChat}
+          linhas={[
+            [lawchatOk ? `${dados.canais.length} ${dados.canais.length === 1 ? "número" : "números"} · ${comAgente} com agente` : "Chave de acesso não salva", true],
+            [caiu ? "Recebimento caiu: clique para religar" : recebendo ? "Recebendo as mensagens" : "Recebimento não ligado", !caiu && recebendo],
+            [helena?.final_segredo ? `Chave termina em ${helena.final_segredo}` : "", true],
+          ]} aoAbrir={() => setAberto("lawchat")} />
+        <Caixa logo={logoLawChat} marca="CRM" nome="CRM da LawChat" desc="O painel onde os leads da IA aparecem e andam pelas colunas." estado={estCrm}
+          linhas={[[estCrm === "bloqueado" ? "Conecte a LawChat primeiro" : crm?.config?.titulo_painel ? `Painel: ${crm.config.titulo_painel}` : "Nenhum painel escolhido", Boolean(crm?.config?.titulo_painel)]]}
+          aoAbrir={estCrm === "bloqueado" ? undefined : () => setAberto("crm")} />
+        <Caixa logo={logoZapSign} nome="ZapSign" desc="Contrato gerado pela IA, link de assinatura, lembretes e o que acontece depois que o lead assina." estado={estZap}
+          linhas={[
+            [modeloPadrao ? `Modelo: ${modeloPadrao.nome}` : "Nenhum modelo de contrato", Boolean(modeloPadrao)],
+            [deProdutos ? `${deProdutos} ${deProdutos === 1 ? "modelo de produto" : "modelos de produtos"}` : "", true],
+            [zc.lembretes?.ativo === false ? "Lembretes de assinatura desligados" : "Lembretes de assinatura ligados", zc.lembretes?.ativo !== false],
+            [zc.mensagens?.pos_assinatura ? "Mensagem depois da assinatura: personalizada" : "Mensagem depois da assinatura: padrão", true],
+          ]} aoAbrir={() => setAberto("zapsign")} />
+        <Caixa logo={logoAsaas} nome="Créditos da IA" desc="O consumo da IA sai do saldo do escritório. Recarga por Pix, cartão ou automática." estado="ok" rotuloEstado="Pelo Asaas"
+          linhas={[["Ver saldo, consumo e recarregar", true]]} para="/consumo" />
       </div>
+
+      {aberto === "lawchat" && (
+        <Popup titulo="LawChat" logo={logoLawChat} aoFechar={() => setAberto(null)}>
+          <IntegracaoHelena semMoldura integracao={helena} canais={dados.canais} saude={saude.dados?.canais ?? []} webhookPossivel={dados.url_webhook_configurada} aoMudar={aoMudar} />
+        </Popup>
+      )}
+      {aberto === "crm" && (
+        <Popup titulo="CRM da LawChat" logo={logoLawChat} aoFechar={() => setAberto(null)}>
+          <IntegracaoCrm semMoldura integracao={crm} aoMudar={recarregar} />
+        </Popup>
+      )}
+      {aberto === "zapsign" && (
+        <Popup titulo="ZapSign" logo={logoZapSign} largura={1040} aoFechar={() => setAberto(null)}>
+          <IntegracaoZapSign semMoldura integracao={zap} urlWebhook={dados.url_webhook_zapsign} aoMudar={recarregar} />
+        </Popup>
+      )}
     </>
   );
 }
 
-function IntegracaoHelena({ integracao, canais, saude, webhookPossivel, aoMudar }: { integracao?: Integracao; canais: Canal[]; saude: SaudeCanal[]; webhookPossivel: boolean; aoMudar: () => void }) {
+function iniciais(nome: string): string {
+  const p = nome.replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter(Boolean);
+  return ((p[0]?.[0] ?? "?") + (p[1]?.[0] ?? "")).toUpperCase();
+}
+
+function CartaoEmpresa({ empresa, contaLawChat }: { empresa?: Empresa; contaLawChat: boolean }) {
+  const [falhou, setFalhou] = useState(false);
+  if (!empresa?.nome) return null;
+  const foto = contaLawChat && !empresa.foto ? fotoLawChat : empresa.foto;
+  return (
+    <div className="ig-empresa">
+      {foto && !falhou ? <img className="ig-empresa-foto" src={foto} alt="" referrerPolicy="no-referrer" onError={() => setFalhou(true)} />
+        : <span className="ig-empresa-foto ig-iniciais">{iniciais(empresa.nome)}</span>}
+      <div className="ig-empresa-txt">
+        <b>{empresa.nome}</b>
+        {empresa.razao_social && empresa.razao_social !== empresa.nome && <span className="ig-razao">{empresa.razao_social}</span>}
+        <div className="ig-empresa-dados">
+          {empresa.documento && <span><Building2 size={13} />{empresa.tipo_pessoa === "PF" ? "CPF" : "CNPJ"} {empresa.documento}</span>}
+          {empresa.email && <span><Mail size={13} />{empresa.email}</span>}
+          {empresa.telefone && <span><Phone size={13} />{empresa.telefone}</span>}
+          {empresa.cidade && <span><MapPin size={13} />{empresa.cidade}</span>}
+        </div>
+      </div>
+      <span className="ig-empresa-fonte"><img src={logoLawChat} alt="" />Dados da conta na LawChat{empresa.sincronizado_em ? ` · atualizados ${quando(empresa.sincronizado_em)}` : ""}</span>
+    </div>
+  );
+}
+
+function Caixa({ logo, marca, nome, desc, estado, rotuloEstado, linhas, aoAbrir, para }: {
+  logo: string; marca?: string; nome: string; desc: string; estado: Estado; rotuloEstado?: string; linhas: [string, boolean][];
+  aoAbrir?: () => void; para?: string;
+}) {
+  const conteudo = (
+    <>
+      <div className="ig-caixa-topo">
+        <span className="ig-logo"><img src={logo} alt="" />{marca && <i>{marca}</i>}</span>
+        <span className={`ig-estado ${estado}`}>{estado === "bloqueado" && <Lock size={11} />}{rotuloEstado ?? ROTULO_ESTADO[estado]}</span>
+      </div>
+      <b className="ig-nome">{nome}</b>
+      <p className="ig-desc">{desc}</p>
+      <ul className="ig-linhas">
+        {linhas.filter(([t]) => t).map(([t, bom]) => <li key={t} className={bom ? "" : "aviso"}>{t}</li>)}
+      </ul>
+      <span className="ig-abrir">{para ? <>Abrir <ArrowUpRight size={14} /></> : aoAbrir ? <>Configurar <ChevronRight size={14} /></> : "Conecte a LawChat para liberar"}</span>
+    </>
+  );
+  if (para) return <Link className="ig-caixa" to={para}>{conteudo}</Link>;
+  return <button type="button" className={`ig-caixa${aoAbrir ? "" : " travada"}`} onClick={aoAbrir} disabled={!aoAbrir}>{conteudo}</button>;
+}
+
+function Popup({ titulo, logo, largura = 900, aoFechar, children }: { titulo: string; logo: string; largura?: number; aoFechar: () => void; children: ReactNode }) {
+  return (
+    <Modal titulo={titulo} largura={largura} aoFechar={aoFechar}
+      texto={<span className="ig-popup-sub"><img src={logo} alt="" />As mudanças salvam em cada botão Salvar.</span>}
+      rodape={<button className="btn" onClick={aoFechar}>Fechar</button>}>
+      <div className="ig-popup">{children}</div>
+    </Modal>
+  );
+}
+
+function IntegracaoHelena({ integracao, canais, saude, webhookPossivel, aoMudar, semMoldura }: { integracao?: Integracao; canais: Canal[]; saude: SaudeCanal[]; webhookPossivel: boolean; aoMudar: () => void; semMoldura?: boolean }) {
   const saudeDo = new Map(saude.map((c) => [c.id, c]));
   const { ocupado, executar } = useAcao();
   const [token, setToken] = useState("");
@@ -40,7 +169,7 @@ function IntegracaoHelena({ integracao, canais, saude, webhookPossivel, aoMudar 
   const webhook = !caiu && Boolean(integracao?.config?.webhook_conectado);
 
   return (
-    <Painel titulo={<h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><PlugZap className="i" />LawChat <Situacao valor={integracao?.situacao ?? "pendente"} /></h3>}>
+    <MolduraOpcional semMoldura={semMoldura} titulo={<h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><PlugZap className="i" />LawChat <Situacao valor={integracao?.situacao ?? "pendente"} /></h3>}>
       <div className="form">
         <div className="grid2">
           <div className="field">
@@ -98,11 +227,11 @@ function IntegracaoHelena({ integracao, canais, saude, webhookPossivel, aoMudar 
         </div>
         {integracao?.testado_em && <span className="muted" style={{ fontSize: 12 }}>Última conferência: {quando(integracao.testado_em)}</span>}
       </div>
-    </Painel>
+    </MolduraOpcional>
   );
 }
 
-function IntegracaoCrm({ integracao, aoMudar }: { integracao?: Integracao; aoMudar: () => void }) {
+function IntegracaoCrm({ integracao, aoMudar, semMoldura }: { integracao?: Integracao; aoMudar: () => void; semMoldura?: boolean }) {
   const { ocupado, executar } = useAcao();
   const [paineis, setPaineis] = useState<PainelCrm[] | null>(null);
   const [escolhido, setEscolhido] = useState<string>(integracao?.config?.id_painel ?? "");
@@ -110,7 +239,7 @@ function IntegracaoCrm({ integracao, aoMudar }: { integracao?: Integracao; aoMud
   const painel = paineis?.find((p) => p.id === escolhido);
 
   return (
-    <Painel titulo="CRM da LawChat" acoes={<button className="btn sm" onClick={carregar} disabled={ocupado}><RefreshCw />Ler painéis</button>}>
+    <MolduraOpcional semMoldura={semMoldura} titulo="CRM da LawChat" acoes={<button className="btn sm" onClick={carregar} disabled={ocupado}><RefreshCw />Ler painéis</button>}>
       <div className="form">
         <p className="sec" style={{ margin: 0 }}>Escolha o painel onde os leads da IA aparecem. Depois, ligue cada momento do atendimento a uma coluna em Painel Inicial › Primeiros passos › Criar o CRM.</p>
         {integracao?.config?.titulo_painel && !paineis && <div><span className="lbl">Painel em uso: </span>{integracao.config.titulo_painel}</div>}
@@ -126,6 +255,6 @@ function IntegracaoCrm({ integracao, aoMudar }: { integracao?: Integracao; aoMud
         {paineis && <BotaoBrilho size="md" radius={10} style={{ alignSelf: "flex-start" }} disabled={ocupado || !escolhido}
           onClick={() => executar(async () => { await enviar("/integracoes/crm", { id_painel: escolhido, titulo_painel: painel?.titulo }, "PUT"); setPaineis(null); aoMudar(); }, "Painel do CRM salvo.")}><Save />Usar este painel</BotaoBrilho>}
       </div>
-    </Painel>
+    </MolduraOpcional>
   );
 }

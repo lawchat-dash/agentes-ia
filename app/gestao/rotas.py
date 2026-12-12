@@ -1200,7 +1200,17 @@ async def ver_integracoes(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> d
     integracoes, canais, escritorio = await asyncio.gather(repo.integracoes(ctx.escritorio()), repo.canais(ctx.escritorio()),
                                                            repo.escritorio(ctx.escritorio()))
     conta_lawchat = os.environ.get("AGENTESIA_HELENA_CONTA_LAWCHAT", "").strip().lower()
-    return {"integracoes": integracoes, "canais": canais,
+    # 12/12 (dono: Integrações em caixas, "o ícone da empresa, os dados e tal"): os dados da empresa que a
+    # sincronização com a LawChat trouxe, só o que aparece na caixa (nome, documento, contato, cidade, foto).
+    from app.gestao import sincronizar_conta
+    c = (await sincronizar_conta.ler_dados_helena(repo.pool, ctx.escritorio())).get("conta") or {}
+    end = c.get("endereco") or {}
+    empresa = {"nome": c.get("nome") or (escritorio or {}).get("nome"), "razao_social": c.get("razao_social"),
+               "documento": c.get("documento_formatado"), "tipo_pessoa": c.get("tipo_pessoa"),
+               "email": c.get("email_contato"), "telefone": c.get("telefone"), "foto": c.get("foto"),
+               "cidade": " / ".join(x for x in (end.get("city"), end.get("state")) if x) or None,
+               "sincronizado_em": (escritorio or {}).get("sincronizado_em")}
+    return {"integracoes": integracoes, "canais": canais, "empresa": empresa,
             # Conta da própria LawChat (testes da equipe): ativa e liga agente sem ZapSign (pedido do dono, 09/12)
             "conta_lawchat": bool(conta_lawchat) and str((escritorio or {}).get("id_conta_helena") or "").lower() == conta_lawchat,
             "url_webhook_configurada": bool(_url_webhook(pedido, ctx.escritorio())),

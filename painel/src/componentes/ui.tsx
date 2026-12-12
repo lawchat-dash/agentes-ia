@@ -138,6 +138,12 @@ export function Painel({ titulo, acoes, children, sem_corpo }: { titulo?: ReactN
 }
 
 /** Alerta em linha. bad/warn são anunciados na hora por leitor de tela (role="alert"); info/ok, de forma educada (role="status"). */
+/** Painel com título, ou só o conteúdo quando já está dentro de um popup (Integrações em caixas, 12/12). */
+export function MolduraOpcional({ semMoldura, titulo, acoes, children }: { semMoldura?: boolean; titulo?: ReactNode; acoes?: ReactNode; children: ReactNode }) {
+  if (semMoldura) return <>{acoes && <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>{acoes}</div>}{children}</>;
+  return <Painel titulo={titulo} acoes={acoes}>{children}</Painel>;
+}
+
 export function Alerta({ tipo = "info", titulo, children }: { tipo?: "info" | "ok" | "warn" | "bad"; titulo?: ReactNode; children: ReactNode }) {
   const Icone = { info: Info, ok: CheckCircle2, warn: AlertTriangle, bad: XCircle }[tipo];
   return (
