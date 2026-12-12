@@ -85,7 +85,7 @@ TABELA = """create table if not exists agentesia_mig_carga (
   primary key (lote, tel))"""
 
 
-def sql_do_lote(lote: int, e: str, canal: str, agente: str, etapas: dict[str, str]) -> str:
+def sql_do_lote(lote: int, e: str, canal: str, agente: str, etapas: dict[str, str], painel: str | None = None) -> str:
     """Um script, uma transação. As tabelas temporárias somem no commit."""
     mapa = lit(json.dumps(etapas))
     E = f"'{e}'::uuid"
@@ -108,7 +108,7 @@ update mig m set pular = true where m.ctid not in (select min(ctid) from mig gro
 
 -- 2. lead que já existe no número da IA: já importado -> pula; a IA nova já falou -> pula; senão adota
 update mig m set id_lead = l.id,
-       pular = m.pular or coalesce(l.origem->>'importado_de', '') = 'n8n'
+       pular = m.pular or coalesce(l.origem->>'importado_de', '') <> ''
                 or exists (select 1 from agentesia_mensagens x where x.id_lead = l.id and x.autor = 'ia')
   from agentesia_leads l
  where l.id_canal = '{canal}'::uuid and l.id_contato = m.id_contato and l.motivo_estado is distinct from 'produto_trocado';
@@ -136,8 +136,8 @@ select {E}, m.id_lead, null, x->>0, 'importacao_n8n', (x->>1)::timestamptz
 
 -- 5. card do CRM
 insert into agentesia_crm_cards (id_escritorio, id_lead, id_card_helena, id_painel_helena, situacao, sincronizado_em)
-select {E}, m.id_lead, m.dados->>'card', '2fa7d91b-556e-4044-bbb0-5842eb55103f', 'ok', now()
-  from mig m where not m.pular and m.dados->>'card' is not null
+select {E}, m.id_lead, m.dados->>'card', {lit(painel) if painel else 'null'}, 'ok', now()
+  from mig m where not m.pular and m.dados->>'card' is not null and {'true' if painel else 'false'}
 on conflict do nothing;
 
 -- 6. turno fechado que segura as mensagens importadas (sem ele o motor responderia a elas)
@@ -181,6 +181,13 @@ async def contexto(ex: Executor, e: str, numero: str) -> tuple[str, str, dict[st
         raise SystemExit("Agente não encontrado.")
     et = await ex.rodar(f"select codigo, id::text as id from agentesia_agente_etapas where id_agente = '{ag[0]['id']}'::uuid")
     return canal[0]["id"], ag[0]["id"], {r["codigo"]: r["id"] for r in et}
+
+
+async def painel_do_crm(ex: "Executor", e: str) -> str | None:
+    """Painel do CRM ligado no escritório (integração crm): o card importado fica nele."""
+    r = await ex.rodar(f"select config->>'id_painel' as p from agentesia_integracoes where id_escritorio = '{e}'::uuid "
+                       "and tipo = 'crm'")
+    return (r[0]["p"] if r else None) or None
 
 
 async def banco_folgado(ex: "Executor") -> tuple[bool, str]:
@@ -230,6 +237,7 @@ async def principal() -> None:
             print(f"  subiu lote {lote} ({min(i + LOTE, len(linhas))}/{len(linhas)})", flush=True)
     elif a.acao == "aplicar":
         canal, agente, etapas = await contexto(ex, a.escritorio, a.numero)
+        painel = await painel_do_crm(ex, a.escritorio)
         lotes = [r["lote"] for r in await ex.rodar(
             "select distinct lote from agentesia_mig_carga where aplicado_em is null order by lote")]
         for lote in lotes:
@@ -237,7 +245,7 @@ async def principal() -> None:
                 break
             como = await vigia(ex, f"o lote {lote}")
             inicio = time.monotonic()
-            await ex.rodar(sql_do_lote(lote, a.escritorio, canal, agente, etapas))
+            await ex.rodar(sql_do_lote(lote, a.escritorio, canal, agente, etapas, painel))
             print(f"  lote {lote} aplicado em {time.monotonic() - inicio:.1f} s ({como})", flush=True)
             time.sleep(2)
     elif a.acao == "contar":

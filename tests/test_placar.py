@@ -119,8 +119,13 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
                        "where id_lead = $1::uuid and texto ilike '%carteira assinada%'", a["lead"])
     importada = {d["codigo"]: d for d in (await pl.calcular_placar(pool, "7d", a["escritorio"]))["defeitos"]}
     assert importada["pergunta_repetida"]["conversas"] == 0 and importada["fala_de_robo"]["conversas"] == 0
+    # 12/12 (Karina): a trazida do Weaver ("weaver:...") também fica fora
+    await pool.execute("update agentesia_mensagens set id_externo = 'weaver:' || id::text "
+                       "where id_lead = $1::uuid and id_externo like 'n8n:%'", a["lead"])
+    do_weaver = {d["codigo"]: d for d in (await pl.calcular_placar(pool, "7d", a["escritorio"]))["defeitos"]}
+    assert do_weaver["pergunta_repetida"]["conversas"] == 0 and do_weaver["fala_de_robo"]["conversas"] == 0
     await pool.execute("update agentesia_mensagens set id_externo = null where id_lead = $1::uuid "
-                       "and id_externo like 'n8n:%'", a["lead"])
+                       "and id_externo ~ '^(n8n|weaver):'", a["lead"])
 
     # o número de suporte da LawChat não conta, mesmo com a IA respondendo
     await pool.execute("update agentesia_contatos set telefone_normalizado = '553140035627' "

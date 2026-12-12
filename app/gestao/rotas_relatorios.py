@@ -168,8 +168,8 @@ def conversa_assinou_sql(lead: str) -> str:
     # passava do tempo (erro 500) rodando as expressões em todas as mensagens de todos os leads.
     return (f"(select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = {lead} and m.autor in ('lead', 'humano') "
             f"and strpos(lower(m.texto), 'assin') > 0 "
-            # a conversa trazida do fluxo antigo (n8n) já foi decidida na importação (card, ZapSign, data do n8n)
-            f"and coalesce(m.id_externo, '') not like 'n8n:%' "
+            # a conversa trazida do fluxo antigo (n8n, Weaver) já foi decidida na importação (card, ZapSign, data)
+            f"and coalesce(m.id_externo, '') !~ '^(n8n|weaver):' "
             f"and m.texto !~* '{NEGA_ASSINOU}' and ((m.autor = 'lead' and m.texto ~* '{ASSINOU_LEAD}') "
             f"or (m.autor = 'humano' and m.texto ~* '{ASSINOU_EQUIPE}')))")
 
