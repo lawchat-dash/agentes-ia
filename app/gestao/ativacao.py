@@ -194,7 +194,13 @@ async def preparar(
 
     # 7. CRM
     p_crm = passo("crm", "CRM da LawChat")
-    if not funcoes.get("crm"):
+    # Vale o que o motor usa (automacoes.config_efetiva): sem regras próprias e sem o CRM desligado no agente, o CRM
+    # automático liga sozinho. Antes olhava só o config cru e avisava "função desligada" em todos os agentes da
+    # migração, que moviam card normalmente (auditoria 12/12).
+    from app import automacoes as _automacoes
+    efetiva = _automacoes.config_efetiva(config, (integracoes.get("crm") or {}).get("config") or {})
+    config = {**config, "automacoes": efetiva.get("automacoes") or config.get("automacoes")}
+    if not (efetiva.get("funcoes") or {}).get("crm"):
         if ((integracoes.get("crm") or {}).get("config") or {}).get("id_painel"):
             # O escritório escolheu o painel, mas o agente não move card nem troca etiqueta: antes saía "pulado", calado.
             p_crm("aviso", "CRM configurado mas a função Etapa do CRM está desligada no agente")

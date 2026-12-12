@@ -326,7 +326,8 @@ async def test_roteiro_conclui_so_com_os_obrigatorios(ambiente):
 async def test_parte_em_texto_e_situacao_da_ativacao(ambiente):
     """Parte deixada em texto (021, agentesia_voz_do_produto.partes_em_texto) só vale nos áudios prontos: no modo
     'gravar' o que não foi gravado já vai em texto e continua faltando (29/11: sem mistura). A lista de roteiros traz o
-    slug e a situação da ativação do produto (nada, rascunho ou ativo)."""
+    slug e a situação da ativação do produto (nada, rascunho ou ativo). O guia de primeiros passos conta a parte em
+    texto nos dois modos."""
     cliente, _simulada, email_admin, banco = ambiente
     from app.gestao.rotas_roteiro_gravacao import api
     cliente._transport.app.include_router(api)
@@ -357,9 +358,10 @@ async def test_parte_em_texto_e_situacao_da_ativacao(ambiente):
     linha = next(p for p in (await item()).json()["produtos"] if p["id"] == produto)
     slug = await pool.fetchval("select slug from agentesia_biblioteca_produtos where id = $1::uuid", produto)
     assert (linha["slug"], linha["status_ativacao"], linha["concluido"], linha["em_texto"]) == (slug, None, False, 0)
-    # O passo do roteiro não conclui: no modo gravar a parte "em texto" não conta.
+    # O guia de primeiros passos conta a parte "em texto" nos dois modos (12/12, migração da Karina e do Fernando:
+    # voz própria com as partes sem gravação em texto chega a 7/7): 2 gravadas + Honorários em texto fecham o passo.
     passos = (await cliente.get("/api/inicio/primeiros-passos", headers=h)).json()["passos"]
-    assert next(x for x in passos if x["codigo"] == "roteiro")["situacao"] != "feito"
+    assert next(x for x in passos if x["codigo"] == "roteiro")["situacao"] == "feito"
 
     await pool.execute("insert into agentesia_produtos_ativados (id_escritorio, id_produto_biblioteca, nome, status) "
                        "values ($1::uuid, $2::uuid, 'Em Texto', 'rascunho')", esc["id"], produto)

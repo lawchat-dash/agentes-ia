@@ -69,6 +69,8 @@ def marcadores_sem_gravacao(agente: dict[str, Any], midias: dict[str, Any] | Non
     achados: list[str] = []
     for onde, texto in textos_do_agente(agente).items():
         for marcador in catalogo._MARCADOR_DE_MIDIA.findall(catalogo.com_midias_do_roteiro(texto, midias)):
+            if not marcador.split(":", 1)[1].strip(" ]\\"):
+                continue        # "[[audio:]]" sem nome é texto de regra ("os [[audio:]] ficam como estão"), não ponto de mídia
             achados.append(f"{marcador.strip()} ({onde})")
     return list(dict.fromkeys(achados))
 

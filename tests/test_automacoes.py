@@ -138,8 +138,11 @@ async def test_executor_cria_move_etiqueta_e_tenta_de_novo():
                                    "values ($1, $2, $3, 'sessao-1') returning id", esc, contato, canal)
 
         async def enfileirar(id_lead, acoes):
+            sufixo = uuid.uuid4().hex                                   # turno inventado: chave única por teste
             for a in acoes:
-                a["chave_unica"] += uuid.uuid4().hex                  # turno inventado: chave única por teste
+                a["chave_unica"] += sufixo
+                if (a.get("dados") or {}).get("chave_card"):            # a etiqueta do lead novo acha o card irmão pela chave
+                    a["dados"]["chave_card"] += sufixo
             await repo.enfileirar_acoes(id_escritorio=str(esc), id_lead=str(id_lead), id_turno=None, acoes=acoes)
 
         await enfileirar(lead, automacoes.montar_acoes(CONFIG, {"id_painel": "p1"}, ["lead_novo"],
