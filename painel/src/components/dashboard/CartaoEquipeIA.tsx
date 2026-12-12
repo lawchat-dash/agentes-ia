@@ -154,7 +154,7 @@ export type Marca = boolean | null | "pular" | "sem_direito";
 
 const LISTA_A_CADA_MS = 90_000;
 
-export function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: () => void; aoMarcar: (v: Marca) => Promise<void> }) {
+export function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoFechar: () => void; aoMarcar: (v: Marca, motivo?: string) => Promise<void> }) {
   // 11/12: a conversa se atualiza sozinha a cada 10 s enquanto a janela está aberta (sem tirar a rolagem do lugar).
   const { mensagens: ao_vivo, erro } = useConversaAoVivo(lead.id);
   const dados = ao_vivo ? { mensagens: ao_vivo } : null;
@@ -169,7 +169,21 @@ export function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoF
   // Abre no último link do contrato (o que importa é o que veio depois dele); sem link, no fim da conversa.
   const aoRolar = useRolagemDaConversa(caixa, ao_vivo,
     () => (idxContrato >= 0 ? caixa.current?.querySelector<HTMLElement>(`[data-i="${idxContrato}"]`) ?? null : null));
-  const marcar = async (v: Marca) => { setSalvando(true); try { await aoMarcar(v); } finally { setSalvando(false); } };
+  const marcar = async (v: Marca, motivo?: string) => { setSalvando(true); try { await aoMarcar(v, motivo); } finally { setSalvando(false); } };
+  // "Não tem direito" (dono, 12/12): pede o motivo (opcional) antes de salvar; o caso vai para "Casos para estudo".
+  const [semDireito, setSemDireito] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  const campoSemDireito = semDireito && (
+    <div className="lc-eq-semdireito">
+      <label htmlFor="lc-eq-motivo">Por que não tem direito? <small>(opcional, ajuda a estudar o caso e melhorar a IA)</small></label>
+      <textarea id="lc-eq-motivo" rows={2} maxLength={500} value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus
+        placeholder="Ex.: sem documentação médica da época do acidente" />
+      <div className="lc-eq-dialogo__botoes">
+        <button type="button" className="lc-eq-bt is-descartado-ok" disabled={salvando} onClick={() => marcar("sem_direito", motivo)}><Ban size={15} /> Confirmar: não tem direito</button>
+        <button type="button" className="lc-eq-bt is-link" disabled={salvando} onClick={() => setSemDireito(false)}>Cancelar</button>
+      </div>
+    </div>
+  );
   return (
     <Dialog open onOpenChange={(aberto) => { if (!aberto) aoFechar(); }}>
       <DialogContent className="lc-eq-dialogo max-w-3xl w-[calc(100vw-24px)] p-0 gap-0 overflow-hidden">
@@ -193,12 +207,12 @@ export function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoF
           ))}
         </div>
         <div className="lc-eq-dialogo__rodape">
-          {lead.pelo_card ? (
+          {campoSemDireito || (lead.pelo_card ? (
             <>
               <span className="lc-eq-dialogo__ok"><Check size={15} /> Já conta como contrato: {contouPor(lead)[1]}.</span>
               <div className="lc-eq-dialogo__botoes">
                 <button type="button" className="lc-eq-bt is-nao" disabled={salvando} onClick={() => marcar(false)}><X size={15} /> Não assinou</button>
-                <button type="button" className="lc-eq-bt is-descartado" disabled={salvando} onClick={() => marcar("sem_direito")}
+                <button type="button" className="lc-eq-bt is-descartado" disabled={salvando} onClick={() => setSemDireito(true)}
                   title="O escritório descartou o caso: o lead não tem direito"><Ban size={15} /> Não tem direito</button>
               </div>
             </>
@@ -207,12 +221,12 @@ export function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoF
             <div className="lc-eq-dialogo__botoes">
               <button type="button" className="lc-eq-bt is-sim" disabled={salvando} onClick={() => marcar(true)}><Check size={15} /> Assinou</button>
               <button type="button" className="lc-eq-bt is-nao" disabled={salvando} onClick={() => marcar(false)}><X size={15} /> Não assinou</button>
-              <button type="button" className="lc-eq-bt is-descartado" disabled={salvando} onClick={() => marcar("sem_direito")}
+              <button type="button" className="lc-eq-bt is-descartado" disabled={salvando} onClick={() => setSemDireito(true)}
                 title="O escritório descartou o caso: o lead não tem direito"><Ban size={15} /> Não tem direito</button>
               <button type="button" className="lc-eq-bt" disabled={salvando} onClick={() => marcar("pular")}><HelpCircle size={15} /> Não dá para saber</button>
               {lead.conferido != null && <button type="button" className="lc-eq-bt is-link" disabled={salvando} onClick={() => marcar(null)}>Desfazer</button>}
             </div>
-          </>}
+          </>)}
         </div>
       </DialogContent>
     </Dialog>
@@ -299,7 +313,7 @@ export function CartaoEquipeIA({ admin = false, escritorio, produtos = [] }: {
   const pendentes = dados.leads_para_conferir.filter(aConferir);
   const feitos = dados.leads_para_conferir.filter((l) => !aConferir(l));
   const lista = aba === "abertos" ? pendentes : feitos;
-  const marcar = async (v: Marca) => {
+  const marcar = async (v: Marca, motivo?: string) => {
     if (!aberto) return;
     const lead = aberto;
     const proximo = pendentes.find((l) => l.id !== lead.id) ?? null;
@@ -309,14 +323,14 @@ export function CartaoEquipeIA({ admin = false, escritorio, produtos = [] }: {
       return;
     }
     try {
-      await api("/equipe-ia/conferir", { metodo: "POST", corpo: v === "sem_direito" ? { id_lead: lead.id, assinou: false, sem_direito: true } : { id_lead: lead.id, assinou: v } });
+      await api("/equipe-ia/conferir", { metodo: "POST", corpo: v === "sem_direito" ? { id_lead: lead.id, assinou: false, sem_direito: true, motivo } : { id_lead: lead.id, assinou: v } });
     } catch (e) {
       toast.error(`Não deu para salvar: ${(e as Error).message}`);
       return;
     }
     // Sai da lista "a conferir" na hora e abre o próximo; os números vêm do servidor em seguida.
     setDados((d) => (d ? { ...d, leads_para_conferir: d.leads_para_conferir.map((l) => (l.id === lead.id ? { ...l, conferido: v === "sem_direito" ? false : v, sem_direito: v === "sem_direito", pelo_card: false } : l)) } : d));
-    toast.success(v === true ? "Marcado: assinou." : v === false ? "Marcado: não assinou." : v === "sem_direito" ? "Marcado: não tem direito (descartado)." : "Marcação desfeita.");
+    toast.success(v === true ? "Marcado: assinou." : v === false ? "Marcado: não assinou." : v === "sem_direito" ? "Marcado: não tem direito. Foi para os casos de estudo." : "Marcação desfeita.");
     setAberto(v === null ? null : proximo);
     void recarregar();
   };

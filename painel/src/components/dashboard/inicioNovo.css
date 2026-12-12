@@ -462,3 +462,17 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 .lc-funil-cadeia .amar b { color: #D97706; }
 .lc-funil-cadeia .verde b { color: #16A34A; }
 .lc-funil-cadeia i { font-style: normal; color: #9CA3AF; }
+/* "Não tem direito" (12/12): campo do motivo no rodapé da conversa e o botão que confirma. */
+.lc-eq-semdireito { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.lc-eq-semdireito label { font-size: 13.5px; font-weight: 600; color: #101828; }
+.lc-eq-semdireito label small { font-weight: 400; color: #667085; }
+.lc-eq-semdireito textarea { width: 100%; resize: vertical; border: 1px solid #D0D5DD; border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 13.5px; }
+.lc-eq-semdireito textarea:focus { outline: none; border-color: #98A2B3; box-shadow: 0 0 0 3px rgba(152, 162, 179, .2); }
+.lc-eq-bt.is-descartado-ok { background: #344054; border-color: #344054; color: #fff; } .lc-eq-bt.is-descartado-ok:hover:not(:disabled) { background: #1D2939; }
+/* Placar › Casos para estudo (12/12) */
+.lc-estudo { display: flex; flex-direction: column; gap: 12px; }
+.lc-estudo__topo { display: flex; gap: 12px; align-items: flex-start; }
+.lc-estudo__topo h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.lc-estudo__ic { width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center; background: #F2F4F7; color: #344054; }
+.lc-estudo__n { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 99px; display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; background: #FEF0C7; color: #B54708; }
+.lc-estudo__motivo { margin: 4px 0 0; font-size: 13px; color: #475467; font-style: italic; }

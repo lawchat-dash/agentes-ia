@@ -3,6 +3,7 @@
 // contra o depois (IA em código). Backend: app/gestao/rotas_placar.py (só a equipe LawChat).
 import { FiltroPilula } from "@/components/placar/FiltroPilula";
 import { CartaoEquipeIA } from "@/components/dashboard/CartaoEquipeIA";
+import { CasosEstudo } from "@/components/placar/CasosEstudo";
 import { ListaContratos } from "@/components/placar/ListaContratos";
 import { ConversaDoDefeito, type ExemploDefeito } from "@/components/placar/ConversaDoDefeito";
 import { useEffect, useState } from "react";
@@ -475,6 +476,8 @@ export function TelaAdminPlacar() {
           <Produtos produtos={produto ? (dados.produtos ?? []) : produtosTodos} ativo={produto} aoEscolher={setProduto} />
           {/* 10/12: equipe × IA (onde a equipe entra, contratos da equipe com ajuda da IA, cards movidos) */}
           <CartaoEquipeIA admin escritorio={escritorio || null} produtos={produtosTodos} />
+          {/* 12/12: leads "Não tem direito" da conferência, para estudar e melhorar a IA */}
+          <CasosEstudo escritorio={escritorio || null} />
           {verContratos && dados && (
             <ListaContratos filtros={caminho.split("?")[1] ?? ""} total={dados.kpis.assinados}
               aoFechar={() => setVerContratos(false)} aoMudar={() => void atualizarAgora()} />

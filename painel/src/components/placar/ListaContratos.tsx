@@ -40,15 +40,16 @@ export function ListaContratos({ filtros, total, aoFechar, aoMudar }: {
   const { dados, erro, recarregar } = useCarregar<{ contratos: Contrato[] }>(`/admin/placar/contratos?${filtros}`, [filtros], { guardar: false });
   const [aberto, setAberto] = useState<Contrato | null>(null);
   const lista = dados?.contratos ?? [];
-  const marcar = async (v: Marca) => {
+  const marcar = async (v: Marca, motivo?: string) => {
     if (!aberto || v === "pular") { setAberto(null); return; }
     try {
-      await api("/equipe-ia/conferir", { metodo: "POST", corpo: { id_lead: aberto.id, assinou: v } });
+      await api("/equipe-ia/conferir", { metodo: "POST", corpo: v === "sem_direito"
+        ? { id_lead: aberto.id, assinou: false, sem_direito: true, motivo } : { id_lead: aberto.id, assinou: v } });
     } catch (e) {
       toast.error(`Não deu para salvar: ${(e as Error).message}`);
       return;
     }
-    toast.success(v === false ? "Marcado: não assinou. Sai da conta." : v === true ? "Marcado: assinou." : "Marcação desfeita.");
+    toast.success(v === "sem_direito" ? "Marcado: não tem direito. Sai da conta e vai para os casos de estudo." : v === false ? "Marcado: não assinou. Sai da conta." : v === true ? "Marcado: assinou." : "Marcação desfeita.");
     setAberto(null);
     await recarregar();
     aoMudar();

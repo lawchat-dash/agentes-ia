@@ -307,6 +307,7 @@ class Conferencia(BaseModel):
     id_lead: str
     assinou: bool | None = None          # None = desfaz a marcação
     sem_direito: bool = False            # "não tem direito" (dono, 12/12): contrato descartado = não assinou, com motivo
+    motivo: str | None = None            # por que não tem direito (opcional): vai para os casos de estudo
 
 
 @api.post("/equipe-ia/conferir")
@@ -324,7 +325,9 @@ async def conferir(dados: Conferencia, pedido: Request, ctx: Contexto = Depends(
         """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe, resolvido_em)
            values ($1, $2, 'contrato_conferido', 'info', 'cliente', $3, $4::jsonb, now())""",
         lead["id_escritorio"], lead["id"], descricao,
-        json.dumps({"assinou": dados.assinou, "sem_direito": dados.sem_direito, "por": ctx.id_usuario}))
+        json.dumps({"assinou": dados.assinou, "sem_direito": dados.sem_direito, "por": ctx.id_usuario,
+                    **({"motivo": dados.motivo.strip()[:500]} if dados.sem_direito and (dados.motivo or "").strip() else {})},
+                   ensure_ascii=False))
     movido = await _mover_card_para_assinado(pool, lead) if dados.assinou else False
     desqualificado = await _desqualificar(pool, lead) if dados.sem_direito else False
     _limpar_paineis()
@@ -408,3 +411,54 @@ async def equipe_ia_admin(pedido: Request, dias: int = 30, escritorio: str | Non
         raise HTTPException(400, "Escritório inválido.")
     return await _calcular_guardado(_repo(pedido).pool, dias, escritorio or None, (produto or "").strip()[:200] or None,
                                     fresco=fresco)
+
+
+# ---------------------------------------------------------------------------------------------- casos de estudo
+# 12/12 (dono): lead marcado "não tem direito" (a IA levou até o contrato um caso que o escritório descartou) vai para
+# uma lista à parte no Placar, para estudar depois e melhorar a IA. Vale a última conferência do lead (se depois
+# alguém desfez ou marcou outra coisa, sai da lista). "Estudado" é um evento 'caso_estudado' (o último vale).
+@api.get("/admin/equipe-ia/estudo")
+async def casos_de_estudo(pedido: Request, escritorio: str | None = None, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    import re
+    if escritorio and not re.fullmatch(r"[0-9a-fA-F-]{36}", escritorio):
+        raise HTTPException(400, "Escritório inválido.")
+    linhas = await _repo(pedido).pool.fetch(
+        """with ultima as (
+             select distinct on (ev.id_lead) ev.id_lead, ev.criado_em, ev.detalhe
+               from agentesia_eventos ev where ev.tipo = 'contrato_conferido'
+              order by ev.id_lead, ev.criado_em desc)
+           select l.id, c.nome, e.nome as escritorio, a.nome as agente, u.criado_em as marcado_em,
+                  u.detalhe->>'motivo' as motivo, us.nome as quem, c.telefone_normalizado as telefone,
+                  (select coalesce((x.detalhe->>'estudado')::boolean, true) from agentesia_eventos x
+                    where x.id_lead = l.id and x.tipo = 'caso_estudado' order by x.criado_em desc limit 1) as estudado
+             from ultima u
+             join agentesia_leads l on l.id = u.id_lead
+             join agentesia_contatos c on c.id = l.id_contato
+             join agentesia_escritorios e on e.id = l.id_escritorio
+             left join agentesia_agentes a on a.id = l.id_agente
+             left join agentesia_usuarios us on us.id::text = u.detalhe->>'por'
+            where coalesce((u.detalhe->>'sem_direito')::boolean, false)
+              and ($1::uuid is null or l.id_escritorio = $1::uuid)
+            order by u.criado_em desc limit 300""", escritorio or None)
+    casos = [{"id": str(r["id"]), "nome": r["nome"], "escritorio": r["escritorio"], "agente": r["agente"],
+              "telefone": r["telefone"], "marcado_em": r["marcado_em"].isoformat(), "motivo": r["motivo"],
+              "quem": r["quem"], "estudado": bool(r["estudado"])} for r in linhas]
+    return {"casos": casos, "a_estudar": sum(1 for c in casos if not c["estudado"])}
+
+
+class Estudado(BaseModel):
+    estudado: bool = True
+    nota: str | None = None
+
+
+@api.post("/admin/equipe-ia/estudo/{id_lead}")
+async def marcar_estudado(id_lead: str, dados: Estudado, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    pool = _repo(pedido).pool
+    lead = await _lead_do_contexto(pool, ctx, id_lead)
+    await pool.execute(
+        """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe, resolvido_em)
+           values ($1, $2, 'caso_estudado', 'info', 'lawchat', $3, $4::jsonb, now())""",
+        lead["id_escritorio"], lead["id"], "Caso de estudo: estudado." if dados.estudado else "Caso de estudo: reaberto.",
+        json.dumps({"estudado": dados.estudado, "por": ctx.id_usuario,
+                    **({"nota": dados.nota.strip()[:1000]} if (dados.nota or "").strip() else {})}, ensure_ascii=False))
+    return {"ok": True}
