@@ -1,5 +1,108 @@
 # Migração dos clientes antigos (n8n) para o plano Ouro — piloto: Advocacia Gasparotto
 
+**Comece pela parte A** (o que aprendemos fazendo, 11/12): é o roteiro para o próximo cliente. A parte B (seções 0 a 8)
+é o planejamento de 10/12, guardado como histórico e para os detalhes de origem dos dados.
+
+---
+
+# PARTE A — Roteiro testado (piloto feito em 11/12/2026)
+
+## A1. Resultado do piloto
+
+| | Gasparotto |
+|---|---|
+| Leads importados | 6.954 (6.956 do n8n − 2 números da LawChat) + 8 que só existiam no CRM |
+| Mensagens | ~130 mil (72 mil da IA do n8n, 55 mil do lead, 3,4 mil da equipe) |
+| Contratos | **201** = CRM (191 no painel + datas do n8n/ZapSign): 103 só IA, 98 IA + equipe |
+| Etapas | SDR 3.387 · desqualificado 2.645 · closer 445 · contratos 164 · assinatura 39 · período de graça 74 |
+| IA desativada | 1.540 leads pausados com a equipe (inclui 28 ativos que tinham a etiqueta 🤖 IA DESATIVADA) |
+| Tempo | um dia de preparo + virada à noite; carga em bloco dos 1.621 mais antigos em ~1 min |
+| Primeiras horas | 30+ respostas da Nayara sem falha; contrato de teste gerado, assinado e reconhecido |
+
+## A2. Roteiro (na ordem que funcionou)
+
+**Antes (de dia, sem risco):**
+1. **Conta**: onboarding normal pelo Chrome (Ajustes, preenchimento rápido a partir do prompt antigo), plano do
+   cliente, token da Helena (o nosso interno), assinatura do webhook, equipe 🤖 Comercial IA, painel do CRM com
+   `etapas_por_tipo`.
+2. **ZapSign**: token, modelo (casar as variáveis), aviso de assinatura cadastrado. Conferir o plano (A4, item 6).
+3. **Produto e agente**: Auxílio v2 da biblioteca, mesmo nome do agente antigo, **modo teste** só com o número da
+   LawChat. O agente liga por último, depois de prompt, contrato, follow-up e mídias.
+4. **Mídias**: baixar o bucket do cliente, **transcrever cada áudio** (honorários, objeções) e casar com a parte do
+   roteiro; comprimir vídeo > 16 MB (o de 19 MB virou 3 MB em 720p). Conferir o texto de honorários contra o áudio.
+5. **Decisões por lead** (`.migracao_privada/decisoes_*.json`, nunca no git): etapa do agente antigo × coluna do card ×
+   `contrato_assinado_at` × ZapSign (`signed_at`) × `updatedAt` do card. Marca `ia_mais_humano` e a etapa em que a
+   equipe entrou. Leads só do CRM entram como `extras`.
+6. **Carga**: primeiro os ~400 mais recentes (quem está conversando), o resto à noite, **sempre por carga em bloco**
+   (A3). Zerar o histórico do número de teste.
+7. **Conferir**: totais contra o CRM do cliente (contratos!), memória em ordem, simulação com 3 leads reais
+   (`scripts/simular_memoria_importada.py`: a IA continua de onde parou?), Placar e tela inicial do cliente.
+
+**Virada (à noite):**
+8. Cliente/dono **desliga os fluxos do n8n daquele cliente** (principal, follow-up, mensagem enviada; contrato se for o caso).
+9. Conferir que não entra mais mensagem `automacao` no número (o n8n parou mesmo).
+10. Apagar as cópias que o webhook gravou durante o dia e que também vieram da memória (mensagem da
+    equipe fica; `scripts/duplicadas_n8n.sql`). No Gasparotto: 13 mensagens de 1 lead.
+11. **Ligar o agente** (tirar o modo teste). Não precisa mexer em equipe da Helena (A4, item 9).
+12. **Follow-up de quem estava na cadência do n8n**: cruzar a tabela `Followup` do n8n com os leads ativos cuja última
+    fala foi da IA nos últimos 5 dias e agendar o 1º toque (`followup.servico._agendar`, base = última fala da IA).
+    No Gasparotto: 8 leads; 5 responderam com o fio da conversa.
+13. **Vigiar 2 h**: turnos e erros, fila de ações, follow-ups, conversas reais lidas uma a uma, contrato de teste ponta a ponta.
+
+## A3. Carga sem derrubar o banco (regra fixa)
+
+- **Nunca** mais de 2 conexões. Em 11/12, 10 trabalhadores em paralelo esgotaram o pool do Supabase e o sistema de
+  todos os clientes caiu.
+- Caminho bom: `scripts/exportar_carga_n8n.py <pasta>` (lê a origem pela API e pula quem já está no sistema e os números
+  da LawChat) → `scripts/carga_bloco_n8n.py subir|aplicar|contar|limpar` (tabela de passagem, 1 transação por lote de
+  100, 1 conexão, 2 s entre lotes).
+- Antes de cada lote o script olha a página `/saude` (para se > 2 s) **e o próprio Postgres** (para se > 50% das
+  conexões ou houver consulta presa em trava).
+- `migrar_n8n.py importar` (lead a lead) ficou para ensaio e delta pequeno.
+
+## A4. O que deu errado e a correção (para não repetir)
+
+| # | O que aconteceu | Correção (já no código, vale para todos) |
+|---|---|---|
+| 1 | Importação paralela derrubou o banco | carga em bloco + teto de 2 conexões + vigia (A3) |
+| 2 | Parecia que a IA "alucinava" no teste | era o **n8n respondendo junto** no mesmo número. Testar a IA nova só pelo Laboratório ou depois da virada |
+| 3 | Mensagem da IA do n8n gravada como JSON (`{"mensagem": …}`) | o importador desembrulha |
+| 4 | Número de teste entrou com a conversa velha do n8n | exportador pula os números da LawChat |
+| 5 | Placar julgava as falas do n8n como defeito da IA nova (339 em 7 dias) | mensagens `n8n:` fora dos defeitos |
+| 6 | Contratos 245 em vez de 201 | a leitura "assinei" na conversa ignora a conversa importada e não confunde "nunca assinei carteira", "assinei a rescisão", "me assinei" (machuquei) nem descrição de imagem |
+| 7 | "Interação dos leads" com 0% de resposta | o quadro conta só os leads da IA nova |
+| 8 | "Cards totais" 8.540 maior que os leads | não é erro: soma todos os painéis da Helena do cliente. Filtrar pelo painel comercial |
+| 9 | Mover todo mundo para a 🤖 Comercial IA tirou conversa da equipe (Contrato Assinado, Operacional…) | **não mover em massa**. Desfeito (62 devolvidas). Agora o lead antigo só vai para a equipe da IA quando a IA responde a ele pela 1ª vez (com etiqueta e coluna da etapa) |
+| 10 | Busca de contato na Helena voltava vazia | a Helena acha pelo número **sem o 55** |
+| 11 | Contrato não gerou: "ZapSign sem crédito" | plano de assinatura (Equipe Plus) mostra 0 crédito e cria normalmente; crédito zerado só trava plano de API |
+| 12 | "Coma na UTI" de um acidente de 2011 pausou o lead ("Cuida de você primeiro") | crise de saúde só vale a de agora |
+| 13 | "Telemarketing" (profissão) contou como fora do tema | resposta curta à pergunta do trabalho não conta |
+| 14 | E-mail saiu `…gasparotto..br` | a limpeza de "para o ." não come mais o "com" de `.com.br` |
+| 15 | Quem estava na cadência do n8n ficou sem follow-up | passo 12 do roteiro |
+| 16 | Lead reativado à mão não era respondido | além de `estado='ativo'` e soltar o turno das mensagens, pôr `responder_apos = now()` |
+
+## A5. Checklist do próximo cliente
+
+- [ ] Ler o prompt e o fluxo antigos; transcrever os áudios; conferir honorários.
+- [ ] Conferir o plano da ZapSign do cliente (`/info-plan`) e gerar 1 contrato de teste **antes** da virada.
+- [ ] Decisões por lead com contrato conferido contra o CRM (número final igual ao do painel do cliente).
+- [ ] Carga em bloco com vigia; nada de paralelo.
+- [ ] Simulação de memória com 3 leads reais e leitura de 3 conversas reais depois da virada.
+- [ ] Placar e tela do cliente conferidos cartão a cartão (contratos, interação, em jogo).
+- [ ] Follow-up de quem estava na cadência do n8n.
+- [ ] Equipe da Helena: não mexer em massa.
+- [ ] Depois: rodar `vigia_erros.py`, ler as primeiras 20 conversas reais e revogar os tokens que passaram pela conversa.
+
+## A6. Pendências do Gasparotto
+
+- **"Em jogo" (R$ 4,1 mi)** soma 148 leads parados há mais de 90 dias; decidir janela de 30 ou 90 dias (vale para todos).
+- Revogar as chaves que passaram pela conversa (Supabase, ZapSign, Helena, senha do banco).
+- Equipes antigas da Helena: ficam (a equipe usa); só leads novos e quem a IA voltar a atender vão para a 🤖 Comercial IA.
+
+---
+
+# PARTE B — Planejamento de 10/12 (histórico)
+
 10/12/2026. Leitura só com `select` (nenhum `SET`, nada gravado em banco nenhum). Números abaixo são do dia.
 
 ## 0. Resumo de como fica (versão atual, depois das decisões de 10/12)
