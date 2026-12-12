@@ -135,10 +135,12 @@ _EXISTE_GRAVACAO = """exists (select 1 from agentesia_roteiro_gravacoes g where 
 # Com a 021, no modo 'gravar' só a gravação PRÓPRIA conta (a da voz pronta não vai: não se mistura voz, 29/11).
 _EXISTE_GRAVACAO_021 = _EXISTE_GRAVACAO[:-1] + " and (v.modo is distinct from 'gravar' or g.origem = 'propria'))"
 # Com a 021: parte deixada em texto conta como resolvida, e escolher a voz pronta do produto conclui o passo.
+# 12/12 (migração da Karina, voz própria com as partes sem gravação em texto, decisão do dono): a parte marcada como
+# texto (partes_em_texto) conta nos dois modos; antes só no 'pronta' e o passo nunca fechava.
 _SQL_ROTEIRO_021 = f"""select b.nome,
                       count(*) filter (where r.secao <> 'objecoes') as obrigatorias,
                       count(*) filter (where r.secao <> 'objecoes' and ({_EXISTE_GRAVACAO_021}
-                                       or (v.modo = 'pronta' and r.id = any(coalesce(v.partes_em_texto, '{{}}'::uuid[]))))) as gravadas,
+                                       or r.id = any(coalesce(v.partes_em_texto, '{{}}'::uuid[])))) as gravadas,
                       coalesce(bool_or(v.modo = 'pronta'), false) as voz_pronta
                  from agentesia_biblioteca_produtos b
                  join agentesia_roteiro_partes r on r.id_produto_biblioteca = b.id and r.ativo
