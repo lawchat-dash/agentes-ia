@@ -167,11 +167,9 @@ def test_rotas_publicas_e_cartao_do_link():
     caminhos = rotas_montadas(criar_app("painel"))
     assert {"/api/controle-ia/publico/lead", "/api/controle-ia/publico/desativar",
             "/api/controle-ia/publico/reativar"} <= caminhos
-    cartao = (RAIZ / "painel" / "src" / "componentes" / "LinkControleIA.tsx").read_text(encoding="utf-8")
-    assert ("/controle-ia/ponte?segredo=" in cartao and "id_da_conta={{id_da_conta}}" in cartao
-            and "telefone_do_contato={{telefone_do_contato}}" in cartao and "id_do_usuario={{id_do_usuario}}" in cartao)
-    assert "Helena" not in cartao
-    # O cartão do link saiu da tela Integrações (pedido do dono, 3e35fca); o componente e as rotas continuam.
+    # O cartão do link saiu da tela Integrações (pedido do dono, 3e35fca) e o componente, que não era usado em lugar
+    # nenhum, foi apagado na limpeza de 12/12; as rotas e a ponte continuam.
+    assert not (RAIZ / "painel" / "src" / "componentes" / "LinkControleIA.tsx").exists()
     assert "LinkControleIA" not in (RAIZ / "painel" / "src" / "telas" / "Integracoes.tsx").read_text(encoding="utf-8")
     ponte = (RAIZ / "painel" / "src" / "componentes" / "PonteControleIA.tsx").read_text(encoding="utf-8")
     assert "/api/controle-ia/publico" in ponte and "Não achamos este contato na IA" in ponte

@@ -435,8 +435,15 @@ section.lc-hero .lc-hero__stats dd { font-family: inherit; font-size: 24px; font
 }
 /* Agente único/dois agentes no Painel inicial: cartão no estilo dos produtos do Placar. */
 .lc-ag-cartao { border: 1px solid #e6ebe8; border-radius: 18px; padding: 16px 18px; background: linear-gradient(180deg, #fff, #fbfdfc); box-shadow: 0 1px 2px rgb(16 24 40 / .04); }
-.lc-ag-rot { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #667085; }
-.lc-ag-num { display: block; font-size: 20px; font-weight: 700; color: #101828; font-variant-numeric: tabular-nums; }
+.lc-ag-rot { display: block; font-size: 10px; font-weight: 700; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; color: #667085; }
+.lc-ag-caixa { min-width: 0; padding: 8px 10px; border-radius: 12px; background: #f6f8f7; border: 1px solid #edf1ef; }
+.lc-ag-resumo { display: grid; grid-template-columns: 1.25fr 1fr 1fr; border-radius: 14px; border: 1px solid #e3efe7; background: linear-gradient(180deg, #f4fbf6, #fbfdfc); }
+.lc-ag-resumo > div { padding: 10px 14px; min-width: 0; }
+.lc-ag-resumo > div + div { border-left: 1px solid #e3efe7; }
+.lc-ag-resumo b { display: block; margin-top: 2px; font-size: 22px; line-height: 1.1; font-weight: 800; color: #101828; font-variant-numeric: tabular-nums; }
+.lc-ag-resumo small { display: block; margin-top: 2px; font-size: 10.5px; color: #98a2b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lc-ag-resumo__destaque b { font-size: 26px; }
+.lc-ag-num { display: block; margin-top: 2px; line-height: 1.15; font-size: 19px; font-weight: 700; color: #101828; font-variant-numeric: tabular-nums; }
 
 /* Funil completo (honorários, 11/12) */
 .lc-funil { margin-top: 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid #E6E8EC; background: #FAFBFC; transition: border-color .2s, background .2s; }
