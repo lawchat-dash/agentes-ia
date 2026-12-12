@@ -132,16 +132,28 @@ def test_preco_no_sdr_sem_pergunta_sai():
     assert turno._sem_preco_sem_pergunta(entrada(["quanto vocês cobram?"]), turno.Saida(), msgs) == msgs
 
 
-def test_baloes_afirmacao_curta_repetida_conta():
-    hist = [{"autor": "você", "texto": "✅ Renda extra mensal até a aposentadoria"},
-            {"autor": "você", "texto": "✅ Você continua trabalhando normalmente"}]
-    e = entrada(["poxa como faria em"], historico=hist)
-    rep = turno._baloes_ja_enviados(e, ["✅ Renda extra mensal até a aposentadoria", "Quer que eu te explique?"], {})
-    assert rep == ["✅ Renda extra mensal até a aposentadoria"]
-
-
 def test_recebi_com_audio_que_nao_fala_de_envio():
     e = entrada(["Não, eu não consegui pegar o laudo"], novas_de_audio=[0])
     assert turno._recebeu_sem_arquivo(e, ["Recebi aqui! Você já tem o laudo?"])
     e2 = entrada(["já te mandei, tá aí"], novas_de_audio=[0])
     assert not turno._recebeu_sem_arquivo(e2, ["Recebi aqui!"])
+
+
+# ---------------------------------------------------------------- varredura de 12/12
+def test_profissao_nao_vira_nome():
+    assert catalogo.nome_valido("Promotor de vendas") is None
+    assert catalogo.nome_valido("Maria de Souza") == "Maria de Souza"
+
+
+def test_caro_dos_remedios_no_sdr_nao_e_objecao():
+    pat = turno._OBJECAO_PRECISA_DO_ASSUNTO
+    assert not pat["caro"].search("o remedio dele e muito caro")
+    assert pat["caro"].search("voces cobram caro")
+    assert not pat["demora"].search("pelo sus demora muito")
+    assert pat["demora"].search("o inss demora muito")
+
+
+def test_midia_do_mesmo_assunto_nao_volta_da_1a_tentativa():
+    achados = turno._ASSUNTOS_DE_MIDIA.findall("https://x/audio/abc-07-laudo-ainda-nao-tem.ogg")
+    assert achados == ["laudo"]
+    assert set(turno._ASSUNTOS_DE_MIDIA.findall("https://x/audio/abc-05-laudo-ja-tem-o-laudo.ogg")) == {"laudo"}

@@ -348,6 +348,13 @@ _NAO_E_NOME = {"ola", "oi", "bom", "boa", "dia", "tarde", "noite", "eu", "minha"
                "cunhado", "cunhada", "sogro", "sogra", "genro", "nora", "oie", "opa", "eae", "salve", "blz", "beleza",
                # Auditoria de 10/12: "Encarregada Serviço Gerais" (resposta à profissão) virou o nome do lead.
                "encarregado", "encarregada", "servico", "servicos", "gerais", "geral", "limpeza", "producao",
+               # Varredura de 12/12 (lead 865276a7): "Promotor de vendas" (resposta à profissão) virou "Tá certo, Promotor".
+               "promotor", "promotora", "vendas", "telemarketing", "seguranca", "balconista", "analista", "assistente",
+               "supervisor", "supervisora", "gerente", "coordenador", "coordenadora", "auxiliar", "conferente",
+               "manobrista", "frentista", "maquinista", "operario", "pedagoga", "pedagogo", "copeira", "copeiro",
+               "camareira", "lavadeira", "passadeira", "manicure", "cabeleireira", "cabeleireiro", "barbeiro", "feirante",
+               "ambulante", "camelo", "catador", "catadora", "reciclagem", "ajudante", "aprendiz", "estagiario",
+               "estagiaria", "militar", "soldado", "policial", "bombeiro", "carteiro", "cobrador", "taxista", "uber",
                "cobrador", "cobradora", "bancario", "bancaria", "rodoviario", "frigorifico", "fabrica", "condominio",
                "seguranca", "almoxarife", "supervisor", "supervisora", "gerente", "lider", "conferente", "ajudante",
                "manobrista", "frentista", "copeira", "copeiro", "camareira", "lavadeira", "passadeira", "manicure"}

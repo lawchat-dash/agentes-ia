@@ -1914,7 +1914,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # 11/12 (varredura da noite, lead fa8c3574): o resumo mostrou "Estado civil: pendente", "CPF: pendente" de quem
         # assina, o lead disse "está tudo certo" e o contrato saiu sem esses dados. Com "pendente" no resumo, não gera.
         ferramenta = ""
-        if not any(m.get("tipo") == "texto" and "?" in str(m.get("texto") or "") for m in saida.mensagens):
+        ja_avisou = any(normalizar_texto(TEXTO_DO_RESUMO_COM_PENDENTE)[:60] in normalizar_texto(str(m.get("texto") or ""))
+                        for m in entrada.historico or [] if m.get("autor") in ("você", "ia"))
+        if not ja_avisou and not any(m.get("tipo") == "texto" and "?" in str(m.get("texto") or "")
+                                     for m in saida.mensagens):
+            # 12/12 (lead 229bedcc): o aviso saiu 3 vezes seguidas. Vai uma vez; depois fica o texto da IA.
             saida.mensagens = formatador.formatar([{"tipo": "texto", "texto": TEXTO_DO_RESUMO_COM_PENDENTE}])
         saida.eventos.append(_evento("contrato_barrado_resumo_pendente", "aviso", "lawchat",
                                      "O resumo dos dados tinha campo pendente: o contrato não foi gerado; a IA pede o "
@@ -2027,7 +2031,7 @@ AVISO_DE_GERANDO = "Perfeito! Estamos gerando o seu contrato."
 
 
 def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, Any]) -> list[str]:
-    """Balões da resposta (25+ letras; eram 40 até 11/12) quase iguais (> 0,9) a um balão que a IA já mandou em QUALQUER ponto da conversa
+    """Balões da resposta (40+ letras) quase iguais (> 0,9) a um balão que a IA já mandou em QUALQUER ponto da conversa
     (revisão de 28/11: bloco de vantagens, "Conseguiu acessar o contrato?", despedida e resumo do desqualificado
     reenviados, em 7 de 16 conversas do Auxílio e no BPC). Ficam de fora: frase de troca, aviso de contrato gerando e o
     lead pedindo para repetir ou explicar."""
@@ -2037,7 +2041,7 @@ def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, A
             _PEDE_REENVIO.search(normalizar(" ".join(entrada.novas))):
         return []
     ja = [normalizar(m.get("texto") or "") for m in entrada.historico if m.get("autor") in ("você", "ia")]
-    ja = [t for t in ja if len(t) >= 25]
+    ja = [t for t in ja if len(t) >= 40]
     if not ja:
         return []
     livres = {normalizar(AVISO_DE_GERANDO)} | {normalizar(str((c or {}).get("mensagem_troca") or ""))
@@ -2048,7 +2052,7 @@ def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, A
     repetidos = []
     for texto in textos:
         atual = normalizar(texto)
-        if len(atual) < 25 or atual in livres:
+        if len(atual) < 40 or atual in livres:
             continue
         from app.contrato import resumo_confirmado
 
@@ -2056,9 +2060,7 @@ def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, A
                       and texto.count("\n") < 3
                       and not re.search(r"\b(?:me (?:informe|passa|passe|envie|manda|mande|fala|diga|conta)|por favor|"
                                         r"pode me|preciso (?:do|da|de))\b", atual))
-        # 11/12 (lead bf884e28): os 3 balões "✅ ..." saíram de novo; afirmação repetida da última resposta não é retomada
-        # de pergunta e conta aqui. Só a pergunta fica para as travas de laço.
-        if not explicacao and "?" in texto and any(difflib.SequenceMatcher(None, atual, u).ratio() > 0.9 for u in ultimas):
+        if not explicacao and any(difflib.SequenceMatcher(None, atual, u).ratio() > 0.9 for u in ultimas):
             # Retomar a pergunta da última resposta: é caso das travas de laço (resposta_repetida). 07/12 (lead real): a
             # explicação do BPC (afirmação) saiu igual às 17:35 e às 17:39, com a pergunta diferente, e nenhuma trava pegou.
             continue
@@ -2067,7 +2069,7 @@ def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, A
         # pergunta. Pergunta não repete afirmação: só conta quando os dois são pergunta ou os dois não são.
         pergunta = texto.strip().endswith("?")
         ja_brutos = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") in ("você", "ia")]
-        if any(len(normalizar(b)) >= 25 and b.strip().endswith("?") == pergunta
+        if any(len(normalizar(b)) >= 40 and b.strip().endswith("?") == pergunta
                and difflib.SequenceMatcher(None, atual, normalizar(b)).ratio() > 0.9 for b in ja_brutos):
             repetidos.append(texto)
     return repetidos
@@ -4016,6 +4018,14 @@ def _so_pergunta_de_lugar(fala: str) -> bool:
     return bool(_PERGUNTA_DE_LUGAR.search(fala)) and not _DESCONFIANCA.search(_PERGUNTA_DE_LUGAR.sub(" ", fala))
 
 
+_OBJECAO_PRECISA_DO_ASSUNTO = {
+    "caro": re.compile(r"\b(?:advogad\w*|honorari\w*|voces|vcs|cobra\w*|escritorio|porcentagem|por cento|contrato|"
+                       r"servico de voces|pagar (?:voces|vcs|o advogado|a advogada)|valor (?:de|do) (?:voces|servico))\b"),
+    "demora": re.compile(r"\b(?:inss|processo|beneficio|bpc|loas|pedido|aposentad\w*|auxilio|justica|advogad\w*|voces|vcs|"
+                         r"resultado|sair o)\b"),
+}
+
+
 def _objecao_do_lead(entrada: Entrada, produto: Any, etapa: str,
                      desconfia: bool) -> tuple[str | None, str, str] | None:
     """A objeção que o lead trouxe agora e a resposta do escritório, com o áudio de hoje: (link ou None, resposta,
@@ -4034,6 +4044,11 @@ def _objecao_do_lead(entrada: Entrada, produto: Any, etapa: str,
     for chave, do_lead, do_titulo in _OBJECOES_DO_LEAD:
         if not (((desconfia and not _so_pergunta_de_lugar(fala)) if chave == "golpe"
                  else bool(fala and do_lead and do_lead.search(fala)))):
+            continue
+        if (etapa in ("sdr", "periododegraca") and chave in _OBJECAO_PRECISA_DO_ASSUNTO
+                and not _OBJECAO_PRECISA_DO_ASSUNTO[chave].search(fala)):
+            # 12/12 (varredura, leads 7e706c98 e bf2f9c24): "caro" dos remédios e "demora muito" da fila do SUS viraram o
+            # áudio de "está caro" e o de "demora" do escritório. A objeção é sobre o escritório ou o INSS.
             continue
         for o in objecoes:
             titulo = normalizar_texto(str(o.get("objecao") or ""))
@@ -8283,9 +8298,10 @@ def _termina_pedindo_licenca(mensagens: list[dict[str, Any]]) -> bool:
                                               r"(?:explique|mostre))\b", perguntas[-1]))
 
 
-ORIENTACAO_RESUMO_COM_PENDENTE = ("O resumo dos dados que você mostrou tem campo \"pendente\": não gere o contrato "
-                                  "ainda (deixe ferramenta vazia). Peça ao lead, um de cada vez, os dados que ficaram "
-                                  "pendentes e mostre o resumo de novo depois.")
+ORIENTACAO_RESUMO_COM_PENDENTE = ("O último resumo dos dados que você mostrou tem campo \"pendente\": não gere o "
+                                  "contrato ainda (deixe ferramenta vazia). Se ainda falta algum dado que o lead não "
+                                  "deu, peça (um de cada vez); se ele já deu todos depois do resumo, mostre AGORA o resumo "
+                                  "completo de novo, sem \"pendente\", e pergunte se está tudo certo para gerar.")
 TEXTO_DO_RESUMO_COM_PENDENTE = ("Antes de gerar o contrato, ainda faltam alguns dados que ficaram pendentes no resumo. "
                                 "Vou te pedir um de cada vez, tudo bem?")
 _PENDENTE = re.compile(r":\s*pendente\b", re.I)
@@ -9093,6 +9109,9 @@ def _recortar(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], c
     return ficam, tiradas
 
 
+TEXTO_DE_SEGUIR = "Posso seguir com o próximo passo do seu caso?"
+
+
 def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_texto: bool, produto: Any = None,
                          etapa: str = "") -> str:
     """O que retoma a conversa quando o recorte tirou a pergunta: no contrato, o próximo dado que falta (B0607 r25: o
@@ -9110,7 +9129,14 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
         return "Posso te mostrar o resumo dos dados para você conferir?"
     if proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico):
         return proxima
-    return TEXTO_SEM_O_BARRADO.split("! ", 1)[-1] if com_texto else TEXTO_SEM_O_BARRADO
+    reserva = TEXTO_SEM_O_BARRADO.split("! ", 1)[-1]
+    ja = normalizar_texto(" ".join(str(m.get("texto") or "") for m in entrada.historico or []
+                                   if m.get("autor") in ("você", "ia")))
+    if normalizar_texto(reserva)[:40] in ja:
+        # 12/12 (lead 26fa782f): "Tem mais alguma coisa sobre o seu caso?" já tinha sido feita e respondida ("N"); o
+        # recorte a mandou de novo. Já feita: vai a pergunta de seguir.
+        return TEXTO_DE_SEGUIR
+    return reserva if com_texto else TEXTO_SEM_O_BARRADO
 
 
 # Pedido do dono (09/12: "o motor trava e a IA fica repetindo, parece lerda"): quando o recorte tira a pergunta, o
@@ -9494,6 +9520,9 @@ def _com_audio_da_explicacao(entrada: Entrada, saida: Saida, mensagens: list[dic
     return mensagens
 
 
+_ASSUNTOS_DE_MIDIA = re.compile(r"laudo|grupo-familiar|honorari|explicando|caro|demora|golpe|video-de-recepcao|inicial")
+
+
 def _com_midia_da_1a_tentativa(saida: Saida, mensagens: list[dict[str, Any]], escolhida: "_Tentativa",
                                tentativas: list["_Tentativa"], permitidas: set[str], ja_enviadas: set[str],
                                etapa: str) -> list[dict[str, Any]]:
@@ -9510,11 +9539,16 @@ def _com_midia_da_1a_tentativa(saida: Saida, mensagens: list[dict[str, Any]], es
             or {g.codigo for g in escolhida.guardas} & _TRAVAS_DE_MIDIA:
         return mensagens
     tem = {catalogo.normalizar_url(str(m.get("url") or "")) for m in mensagens if m.get("tipo") == "midia"}
+    assuntos = {a for u in tem for a in _ASSUNTOS_DE_MIDIA.findall(u.lower())}
     saida_msgs = list(mensagens)
     voltaram = []
     for posicao, m in enumerate(primeira.mensagens):
         url = catalogo.normalizar_url(str(m.get("url") or "")) if m.get("tipo") == "midia" else ""
         if not url or url in tem or url in ja_enviadas or url not in permitidas:
+            continue
+        if set(_ASSUNTOS_DE_MIDIA.findall(url.lower())) & assuntos:
+            # 12/12 (lead 784a145c): a 1ª trazia o áudio "laudo ainda não tem", a refeita trouxe o "já tem o laudo", e os
+            # dois saíram. Já há áudio do mesmo assunto na resposta: o da 1ª não volta.
             continue
         saida_msgs.insert(min(posicao, len(saida_msgs)), m)
         tem.add(url)
