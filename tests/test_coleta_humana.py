@@ -65,3 +65,18 @@ def test_cadastro_nao_e_nome():
     from app.cerebro.catalogo import nome_valido
     assert not nome_valido("Cadastro Único")
     assert nome_valido("Carlos")
+
+
+def test_vou_olhar_na_carteira_e_pausa_e_anuncio_de_novo_nao_e_resposta():
+    assert turno._vai_procurar(["Vou olhar na minha carteira de trabalho aqui"])
+    assert turno.horas_da_pausa(["Vou olhar na minha carteira de trabalho aqui"]) == 4
+    assert not turno._vai_procurar(["vou ver se consigo o benefício pro meu pai que tem 70 anos e mora comigo em casa"])
+    hist = [{"autor": "você", "texto": "Qual foi a última vez que trabalhou de carteira assinada?"}]
+    e = turno.Entrada(escritorio="E", agente="Dr. Vander", etapa="periododegraca",
+                      novas=["Olá! Gostaria de mais informações sobre o auxílio acidente."], historico=hist)
+    assert turno._so_texto_de_anuncio(e)
+    e2 = turno.Entrada(escritorio="E", agente="Dr. Vander", etapa="sdr",
+                       novas=["Olá! Gostaria de mais informações sobre o auxílio acidente."], historico=[])
+    assert not turno._so_texto_de_anuncio(e2)
+    e3 = turno.Entrada(escritorio="E", agente="Dr. Vander", etapa="sdr", novas=["Foi em março de 2019"], historico=hist)
+    assert not turno._so_texto_de_anuncio(e3)

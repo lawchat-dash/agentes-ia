@@ -646,6 +646,9 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # BPC P18: "Sair", "Stop", "Descadastrar" sozinhos (o extrator nem sempre marcava).
         extracao.intencoes["pediu_para_parar"] = True
         saida.intencoes = extracao.intencoes
+    if _vai_procurar(entrada.novas) and not extracao.intencoes.get("pausa_temporaria"):
+        extracao.intencoes["pausa_temporaria"] = True
+        saida.intencoes = extracao.intencoes
     if extracao.intencoes.get("pediu_para_parar") and _para_e_pra_quem(entrada.novas):
         extracao.intencoes["pediu_para_parar"] = False
         saida.intencoes = extracao.intencoes
@@ -1082,6 +1085,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_RISCO_DE_TERCEIRO)
     if linha_fraude := _linha_da_situacao_diferente(entrada.novas):
         linhas.append("\n" + linha_fraude)
+    if _so_texto_de_anuncio(entrada):
+        linhas.append("\n" + LINHA_ANUNCIO_DE_NOVO)
     if saida.intencoes.get("pausa_temporaria"):
         # BPC P18 / Autismo P38: pausa com volta. A IA responde uma vez, o lead segue aberto e o follow-up fica
         # PAUSA_TEMPORARIA_HORAS para depois (o pipeline lê saida.contexto["pausa_temporaria"] ao agendar).
@@ -1879,6 +1884,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("transferencia_adiada_concluida", "info", "lawchat",
                                      f"O lead disse sim e a passagem para {destino}, que estava esperando, foi feita.",
                                      destino=destino, etapa=etapa))
+    if destino and destino != "desqualificado" and _so_texto_de_anuncio(entrada):
+        saida.eventos.append(_evento("troca_barrada_anuncio_de_novo", "info", "lawchat",
+                                     "O lead mandou de novo o texto do anúncio: a etapa não muda.", destino=destino, etapa=etapa))
+        destino = ""
     if destino:
         saida.mensagens = _com_frase_de_troca(saida, saida.mensagens, destino, papeis, etapa)
     saida.mensagens = _pedido_do_proprio(saida, saida.mensagens)
@@ -2771,13 +2780,40 @@ _PAUSA_DE_UM_DIA = re.compile(r"\b(?:amanha|outro dia|segunda|terca|quarta|quint
 _PAUSA_DE_SEMANA = re.compile(r"\b(?:semana que vem|proxima semana|outra semana|fim de semana)\b")
 
 
+# Fernando (Weaver, 07/12): "Vou olhar na minha carteira de trabalho aqui" e a IA cobrou a mesma data 4 vezes em 3 dias.
+# Ir procurar o dado é uma pausa curta: responde uma vez e o lembrete fica para daqui a algumas horas.
+_VAI_PROCURAR = re.compile(r"\b(?:vou|vo|deixa eu|deixe eu|preciso|tenho que) (?:olhar|ver|procurar|conferir|pegar|buscar|"
+                           r"achar|verificar|dar uma olhada)\b.{0,40}\b(?:carteira|ctps|documento\w*|papel|papeis|"
+                           r"papelada|laudo\w*|exames?|data|certidao|comprovante\w*|gaveta|pasta|aqui|direitinho|certinho)\b")
+# Texto pronto do botão do anúncio (Meta) mandado de novo no meio da conversa (Fernando, Weaver 10/12: o lead reenviou
+# "Olá! Gostaria de mais informações sobre o auxílio acidente." e a IA pulou para o Closer sem a data que faltava).
+_TEXTO_DE_ANUNCIO = re.compile(r"^\W*(?:ola|oi|bom dia|boa tarde|boa noite)?\W*(?:gostaria de (?:mais|saber mais|receber mais) "
+                               r"informac\w*|quero (?:mais informac\w*|saber mais|falar com (?:um|uma) especialista)|"
+                               r"quais sao os requisitos para (?:solicitar|pedir)|tenho interesse e queria mais informac\w*)")
+LINHA_ANUNCIO_DE_NOVO = ("(sistema) A mensagem nova do lead é o texto pronto do botão do anúncio, mandado de novo: não é "
+                         "resposta nem pedido novo. Não recomece a conversa, não se apresente de novo e não mude de etapa: "
+                         "retome com naturalidade a última pergunta que ficou sem resposta.")
+
+
+def _vai_procurar(novas: list[str]) -> bool:
+    fala = normalizar_texto(" ".join(str(t or "") for t in novas))
+    return bool(fala) and len(fala) <= 90 and bool(_VAI_PROCURAR.search(fala))
+
+
+def _so_texto_de_anuncio(entrada: Entrada) -> bool:
+    if not any(m.get("autor") == "você" for m in entrada.historico):
+        return False
+    novas = [normalizar_texto(str(t or "")) for t in entrada.novas if str(t or "").strip()]
+    return bool(novas) and all(_TEXTO_DE_ANUNCIO.match(t) and len(t) <= 120 for t in novas)
+
+
 def horas_da_pausa(novas: list[str]) -> int:
     fala = normalizar_texto(" ".join(str(t or "") for t in novas))
     if _PAUSA_DE_SEMANA.search(fala):
         return 168
     if _PAUSA_DE_UM_DIA.search(fala):
         return 20
-    if _PAUSA_DE_HORAS.search(fala):
+    if _PAUSA_DE_HORAS.search(fala) or _VAI_PROCURAR.search(fala):
         return 4
     return PAUSA_TEMPORARIA_HORAS
 LINHA_PAUSA_TEMPORARIA = ("(sistema) O lead pediu um tempo: responda só \"Claro, cuide disso com calma. Quando puder, é "
