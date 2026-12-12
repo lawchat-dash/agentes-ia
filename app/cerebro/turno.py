@@ -1847,6 +1847,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             sem_pergunta.append(m)
         if any(m.get("tipo") == "texto" for m in sem_pergunta):
             mensagens = sem_pergunta
+    mensagens = _sem_anuncio_orfao(entrada, saida, escolhida.mensagens, mensagens, destino, etapa,
+                                   str(resposta.get("ferramenta") or ""), "zapsign" in acoes, produto,
+                                   bool(do_lead.get("outro_produto")))
     if entrada.novas_antes_da_pergunta:
         mensagens = _sem_retomar_a_pergunta(entrada, mensagens)
     saida.mensagens = [m if m["tipo"] == "midia" else p for m in mensagens
@@ -4380,6 +4383,59 @@ def _beneficiario_adulto_no_bpc_infantil(produto: Any, fatos: dict[str, Any]) ->
 
 
 _MIDIA_DE_CRIANCA = re.compile(r"crianca|infantil|seu-filho|filho-a|para-o-seu-filho|bebe")
+
+
+# 12/12 (Elson e Coelho, produção): a IA mandou "Claro, vou mandar um áudio que explica…" + áudio + "Conseguiu entender?";
+# o filtro de mídia tirou o áudio (já enviado, ou de criança para adulto), o de repetição tirou a pergunta, e o lead
+# recebeu só o anúncio, sem nada depois. Sobre o texto normalizado.
+_ANUNCIO_DE_MIDIA = re.compile(
+    r"\b(?:vou (?:te |lhe )?(?:mandar|enviar|explicar|mostrar|contar)|(?:te |lhe )?(?:mando|envio) (?:um|o|uma|a) "
+    r"(?:audio|video)|segue (?:o|um|a|uma) (?:audio|video)|escuta (?:so|aqui|esse|este|com atencao)|"
+    r"(?:da|de) uma (?:olhada|escutada|ouvida)|olha so|vamos la)\b")
+_PERGUNTA_SOBRE_MIDIA = re.compile(
+    r"\b(?:conseguiu (?:ouvir|escutar|entender|ver|assistir|abrir)|deu (?:pra|para) (?:ouvir|entender|ver)|"
+    r"ficou claro|ouviu o audio|viu o video)\b")
+
+
+def _sem_anuncio_orfao(entrada: Entrada, saida: "Saida", original: list[dict[str, Any]], mensagens: list[dict[str, Any]],
+                       destino: str, etapa: str, ferramenta: str, contrato: bool, produto: Any,
+                       outro_produto: bool) -> list[dict[str, Any]]:
+    """Depois de todos os filtros: (1) se a mídia da resposta saiu, saem também o anúncio dela ("vou mandar um áudio",
+    "escuta só") e a pergunta sobre ela ("conseguiu entender?"); (2) se o recorte deixou a resposta sem nada que puxe o
+    próximo passo, vai a próxima pergunta do roteiro (a mesma reserva do recorte da trava). Só age quando algum filtro
+    tirou parte do que a IA escreveu; despedida, "faço depois", luto, crise, passagem e contrato ficam como estão."""
+    if any(e.get("tipo") in ("midia_desconhecida", "midia_de_outra_situacao") for e in saida.eventos):
+        # Link inventado ou de outra situação: já tem tratamento próprio (a parte sai, ou a mensagem fixa).
+        return mensagens
+    midia_antes = [m for m in original if m.get("tipo") == "midia"]
+    midia_depois = [m for m in mensagens if m.get("tipo") == "midia"]
+    tirou_midia = bool(midia_antes) and not midia_depois
+    if tirou_midia:
+        def _da_midia(texto: str) -> bool:
+            normal = normalizar_texto(texto)
+            # O anúncio sai só sem pergunta junto ("Então vamos lá: qual a idade dele?" fica).
+            return bool(_PERGUNTA_SOBRE_MIDIA.search(normal) or ("?" not in texto and _ANUNCIO_DE_MIDIA.search(normal)))
+        sem_anuncio = [m for m in mensagens if not (m.get("tipo") == "texto" and _da_midia(str(m.get("texto") or "")))]
+        if len(sem_anuncio) != len(mensagens):
+            saida.eventos.append(_evento("anuncio_sem_midia_retirado", "info", "lawchat",
+                                         "A mídia da resposta não foi enviada; o anúncio dela e a pergunta sobre ela "
+                                         "também saíram.", etapa=etapa))
+            mensagens = sem_anuncio
+    textos_antes = [str(m.get("texto") or "") for m in original if m.get("tipo") == "texto"]
+    textos_depois = [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]
+    recortou = tirou_midia or len(textos_depois) < len(textos_antes) or (
+        any("?" in t for t in textos_antes) and not any("?" in t for t in textos_depois))
+    if not recortou or outro_produto or entrada.novas_antes_da_pergunta or midia_depois:
+        return mensagens
+    if mensagens and not _sem_pergunta_no_fim(mensagens, etapa, destino, ferramenta, saida.fatos_depois, entrada.novas):
+        return mensagens
+    if not mensagens and (destino or etapa in ETAPAS_SEM_PERGUNTA_NO_FIM or ferramenta == "zapsign"):
+        return mensagens
+    pergunta = _pergunta_de_reserva(entrada, saida, contrato, bool(mensagens), produto, etapa)
+    saida.eventos.append(_evento("pergunta_depois_do_recorte", "info", "lawchat",
+                                 "Os filtros tiraram a mídia ou a pergunta da resposta e ela ficou sem o próximo passo; "
+                                 "foi a próxima pergunta do roteiro.", pergunta=pergunta[:200], etapa=etapa))
+    return mensagens + [{"tipo": "texto", "texto": pergunta}]
 
 
 def _sem_midia_de_crianca_para_adulto(produto: Any, saida: "Saida", mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
