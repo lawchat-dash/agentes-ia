@@ -40,3 +40,41 @@ def test_interrupcao_da_ia():
     i = r.montar(linhas, 30)["interrupcao"]
     assert i["interrompeu"]["leads"] == 1 and i["interrompeu"]["ate_5_min"] == 1 and i["interrompeu"]["contratos"] == 0
     assert i["ajudou"]["contratos"] == 1 and i["interrompeu_por_etapa"] == [{"etapa": "SDR (triagem)", "leads": 1}]
+
+
+# ------------------------------------------------------------------ "não tem direito" (dono, 12/12)
+import os as _os  # noqa: E402
+import uuid as _uuid  # noqa: E402
+
+import pytest as _pytest  # noqa: E402
+
+_URL = _os.environ.get("AGENTESIA_TESTE_PG_URL")
+
+
+@_pytest.mark.skipif(not _URL, reason="sem AGENTESIA_TESTE_PG_URL")
+async def test_sem_direito_desqualifica_o_lead_e_nao_conta():
+    from app.banco.postgres import RepositorioPostgres
+    from app.gestao import rotas_equipe_ia as eq
+
+    repo = await RepositorioPostgres.conectar(_URL, max_conexoes=1)
+    pool = repo._pool
+    try:
+        esc = await pool.fetchval("insert into agentesia_escritorios (nome) values ('Sem direito') returning id")
+        canal = await pool.fetchval("insert into agentesia_canais (id_escritorio, numero_normalizado) values ($1, $2) returning id",
+                                    esc, "5511" + str(_uuid.uuid4().int)[:9])
+        agente = await pool.fetchval("insert into agentesia_agentes (id_escritorio, id_canal, nome) values ($1, $2, 'A') returning id", esc, canal)
+        contratos = await pool.fetchval("insert into agentesia_agente_etapas (id_agente, codigo, ordem, principal) values ($1, 'contratos', 0, true) returning id", agente)
+        desq = await pool.fetchval("insert into agentesia_agente_etapas (id_agente, codigo, ordem) values ($1, 'desqualificado', 1) returning id", agente)
+        contato = await pool.fetchval("insert into agentesia_contatos (id_escritorio, telefone_normalizado) values ($1, $2) returning id",
+                                      esc, "5511" + str(_uuid.uuid4().int)[:9])
+        lead = await pool.fetchval("insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_etapa) "
+                                   "values ($1, $2, $3, $4, $5) returning id", esc, contato, canal, agente, contratos)
+        info = {"id": lead, "id_escritorio": esc}
+        assert await eq._desqualificar(pool, info) is True
+        assert await pool.fetchval("select id_etapa from agentesia_leads where id = $1", lead) == desq
+        assert await pool.fetchval("select origem from agentesia_lead_etapas where id_lead = $1 order by criado_em desc limit 1",
+                                   lead) == "equipe_conferencia"
+        assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'etapa_trocada'", lead) == 1
+        assert await eq._desqualificar(pool, info) is False          # já estava: nada de novo
+    finally:
+        await repo.fechar()

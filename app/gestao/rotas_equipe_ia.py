@@ -90,7 +90,10 @@ with base as materialized (
              and m.enviada_em < b.equipe_em and m.autor in ('ia', 'lead'))) / 60.0 as minutos_ate_equipe,
          -- conferência manual no Placar ("assinou" / "não assinou"): a última marcação vale
          (select (ev.detalhe->>'assinou')::boolean from agentesia_eventos ev where ev.id_lead = b.id
-             and ev.tipo = 'contrato_conferido' order by ev.criado_em desc limit 1) as conferido
+             and ev.tipo = 'contrato_conferido' order by ev.criado_em desc limit 1) as conferido,
+         -- "não tem direito" (dono, 12/12): contrato descartado; conta como não assinou, com o motivo à parte
+         (select coalesce((ev.detalhe->>'sem_direito')::boolean, false) from agentesia_eventos ev where ev.id_lead = b.id
+             and ev.tipo = 'contrato_conferido' order by ev.criado_em desc limit 1) as sem_direito
     from b where b.prim_ia is not null
 )
 select c.*, (equipe_em is not null and coalesce(fase_na_entrada, '') <> 'assinado' and (link_contrato or pediu_docs or assinado or conversa_assinou
@@ -165,6 +168,7 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
                       "equipe_em": r["equipe_em"].isoformat(),
                       "etapa_na_entrada": NOMES_ETAPA.get(r["fase_na_entrada"], r["fase_na_entrada"]), "sinais": sinais,
                       "conferido": True if r.get("conferido") is None and no_contrato(r) else r.get("conferido"),
+                      "sem_direito": bool(r.get("sem_direito")) and r.get("conferido") is False,
                       "pelo_card": r.get("conferido") is None and no_contrato(r),
                       # por que contou sozinho (mostrado no selo): card movido pela equipe, a conversa ou o sistema
                       "contou_por": None if r.get("conferido") is not None or not no_contrato(r) else
@@ -302,6 +306,7 @@ async def _completar_midias(pedido: Request, pool: Any, id_escritorio: str, linh
 class Conferencia(BaseModel):
     id_lead: str
     assinou: bool | None = None          # None = desfaz a marcação
+    sem_direito: bool = False            # "não tem direito" (dono, 12/12): contrato descartado = não assinou, com motivo
 
 
 @api.post("/equipe-ia/conferir")
@@ -310,16 +315,45 @@ async def conferir(dados: Conferencia, pedido: Request, ctx: Contexto = Depends(
     não aparece em Erros) e entra na conta "IA + equipe"."""
     pool = _repo(pedido).pool
     lead = await _lead_do_contexto(pool, ctx, dados.id_lead)
+    if dados.sem_direito:
+        dados.assinou = False
+    descricao = ("Contrato descartado: o lead não tem direito." if dados.sem_direito else
+                 {True: "Contrato da equipe conferido: assinou.", False: "Contrato da equipe conferido: não assinou.",
+                  None: "Conferência do contrato desfeita."}[dados.assinou])
     await pool.execute(
         """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe, resolvido_em)
            values ($1, $2, 'contrato_conferido', 'info', 'cliente', $3, $4::jsonb, now())""",
-        lead["id_escritorio"], lead["id"],
-        {True: "Contrato da equipe conferido: assinou.", False: "Contrato da equipe conferido: não assinou.",
-         None: "Conferência do contrato desfeita."}[dados.assinou],
-        json.dumps({"assinou": dados.assinou, "por": ctx.id_usuario}))
+        lead["id_escritorio"], lead["id"], descricao,
+        json.dumps({"assinou": dados.assinou, "sem_direito": dados.sem_direito, "por": ctx.id_usuario}))
     movido = await _mover_card_para_assinado(pool, lead) if dados.assinou else False
+    desqualificado = await _desqualificar(pool, lead) if dados.sem_direito else False
     _limpar_paineis()
-    return {"ok": True, "card_movido": movido}
+    return {"ok": True, "card_movido": movido, "desqualificado": desqualificado}
+
+
+async def _desqualificar(pool: Any, lead: dict[str, Any]) -> bool:
+    """12/12 (dono): "não tem direito" = contrato ruim; o lead vai para a etapa Desqualificado e o card para a coluna de
+    desqualificado do CRM. Como no "assinou": só move (sem nota, sem etiqueta, sem aviso, sem a IA falar com o lead).
+    Falha não derruba a marcação."""
+    from app.contrato import servico as contrato_servico
+    try:
+        de = await pool.fetchval(
+            """select et.codigo from agentesia_leads l left join agentesia_agente_etapas et on et.id = l.id_etapa
+                where l.id = $1""", lead["id"])
+        mudou = await contrato_servico.mover_lead_para_etapa(pool, str(lead["id"]), "desqualificado",
+                                                              origem="equipe_conferencia")
+        if mudou:
+            await pool.execute(
+                """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+                   values ($1, $2, 'etapa_trocada', 'info', 'cliente', $3, $4::jsonb)""",
+                lead["id_escritorio"], lead["id"], f"Etapa do lead: {de or '-'} → desqualificado (não tem direito, Placar).",
+                json.dumps({"de": de, "para": "desqualificado", "origem": "equipe_conferencia"}))
+        await _mover_card(pool, lead, "etapa:desqualificado", "conferido_sem_direito")
+        return mudou
+    except Exception:
+        import logging
+        logging.getLogger("agentesia.equipe_ia").exception("falha ao desqualificar pela conferência (lead %s)", lead["id"])
+        return False
 
 
 def _limpar_paineis() -> None:
@@ -332,6 +366,11 @@ def _limpar_paineis() -> None:
 async def _mover_card_para_assinado(pool: Any, lead: dict[str, Any]) -> bool:
     """11/12 (dono): marcado "assinou", o card do lead vai para a coluna de contrato assinado do CRM (a mesma da automação),
     para os números e o CRM ficarem completos. Só move: sem nota, sem etiqueta, sem aviso. Falha não derruba a marcação."""
+    return await _mover_card(pool, lead, "etapa:contrato_assinado", "conferido_assinou")
+
+
+async def _mover_card(pool: Any, lead: dict[str, Any], gatilho_regra: str, gatilho: str) -> bool:
+    """Põe na fila só o 'mover_card' para a coluna que a automação do `gatilho_regra` usa."""
     from app import automacoes
     try:
         linha = await pool.fetchrow(
@@ -344,7 +383,7 @@ async def _mover_card_para_assinado(pool: Any, lead: dict[str, Any]) -> bool:
             return (json.loads(v) if isinstance(v, str) else dict(v or {})) if v else {}
         config_crm = _j(linha["config_crm"])
         regras = automacoes.config_efetiva(_j(linha["config_agente"]), config_crm).get("automacoes") or {}
-        coluna = (regras.get("etapa:contrato_assinado") or {}).get("coluna_crm")
+        coluna = (regras.get(gatilho_regra) or {}).get("coluna_crm")
         id_painel = config_crm.get("id_painel")
         if not coluna or not id_painel:
             return False
@@ -352,8 +391,8 @@ async def _mover_card_para_assinado(pool: Any, lead: dict[str, Any]) -> bool:
             """insert into agentesia_acoes (id_escritorio, id_lead, id_turno, tipo, chave_unica, dados, proxima_em)
                values ($1::uuid, $2::uuid, null, 'mover_card', $3, $4::jsonb, now())
                on conflict (chave_unica) do nothing""",
-            lead["id_escritorio"], lead["id"], f"{lead['id']}:conferido_assinou:card",
-            json.dumps({"id_painel": id_painel, "id_etapa_helena": coluna, "gatilho": "conferido_assinou"}))
+            lead["id_escritorio"], lead["id"], f"{lead['id']}:{gatilho}:card",
+            json.dumps({"id_painel": id_painel, "id_etapa_helena": coluna, "gatilho": gatilho}))
         return True
     except Exception:
         import logging

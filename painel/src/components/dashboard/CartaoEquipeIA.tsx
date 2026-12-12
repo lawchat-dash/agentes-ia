@@ -5,7 +5,7 @@
 // janela no formato do WhatsApp (lead à esquerda; IA e equipe à direita; avisos do sistema no meio), já no link do
 // contrato, e marca "Assinou", "Não assinou" ou "Não dá para saber" (POST /api/equipe-ia/conferir).
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Building2, Check, ChevronDown, HelpCircle, MessagesSquare, Package, Search, Users, X } from "lucide-react";
+import { Ban, Building2, Check, ChevronDown, HelpCircle, MessagesSquare, Package, Search, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../api";
 import { useCarregar } from "../../componentes/ui";
@@ -17,7 +17,7 @@ import "./inicioNovo.css";
 
 export interface LeadConferir {
   id: string; nome: string | null; equipe_em: string; etapa_na_entrada: string; sinais: string[];
-  conferido: boolean | null; pelo_card?: boolean; escritorio?: string | null; produto?: string | null;
+  conferido: boolean | null; sem_direito?: boolean; pelo_card?: boolean; escritorio?: string | null; produto?: string | null;
   /** por que contou sozinho, sem conferência: card movido pela equipe, a conversa mostrou a assinatura, ou o sistema */
   contou_por?: "card" | "conversa" | "sistema" | null;
 }
@@ -150,7 +150,7 @@ export function Balao({ m }: { m: Mensagem }) {
   );
 }
 
-export type Marca = boolean | null | "pular";
+export type Marca = boolean | null | "pular" | "sem_direito";
 
 const LISTA_A_CADA_MS = 90_000;
 
@@ -198,6 +198,8 @@ export function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoF
               <span className="lc-eq-dialogo__ok"><Check size={15} /> Já conta como contrato: {contouPor(lead)[1]}.</span>
               <div className="lc-eq-dialogo__botoes">
                 <button type="button" className="lc-eq-bt is-nao" disabled={salvando} onClick={() => marcar(false)}><X size={15} /> Não assinou</button>
+                <button type="button" className="lc-eq-bt is-descartado" disabled={salvando} onClick={() => marcar("sem_direito")}
+                  title="O escritório descartou o caso: o lead não tem direito"><Ban size={15} /> Não tem direito</button>
               </div>
             </>
           ) : <>
@@ -205,6 +207,8 @@ export function Conversa({ lead, aoFechar, aoMarcar }: { lead: LeadConferir; aoF
             <div className="lc-eq-dialogo__botoes">
               <button type="button" className="lc-eq-bt is-sim" disabled={salvando} onClick={() => marcar(true)}><Check size={15} /> Assinou</button>
               <button type="button" className="lc-eq-bt is-nao" disabled={salvando} onClick={() => marcar(false)}><X size={15} /> Não assinou</button>
+              <button type="button" className="lc-eq-bt is-descartado" disabled={salvando} onClick={() => marcar("sem_direito")}
+                title="O escritório descartou o caso: o lead não tem direito"><Ban size={15} /> Não tem direito</button>
               <button type="button" className="lc-eq-bt" disabled={salvando} onClick={() => marcar("pular")}><HelpCircle size={15} /> Não dá para saber</button>
               {lead.conferido != null && <button type="button" className="lc-eq-bt is-link" disabled={salvando} onClick={() => marcar(null)}>Desfazer</button>}
             </div>
@@ -305,14 +309,14 @@ export function CartaoEquipeIA({ admin = false, escritorio, produtos = [] }: {
       return;
     }
     try {
-      await api("/equipe-ia/conferir", { metodo: "POST", corpo: { id_lead: lead.id, assinou: v } });
+      await api("/equipe-ia/conferir", { metodo: "POST", corpo: v === "sem_direito" ? { id_lead: lead.id, assinou: false, sem_direito: true } : { id_lead: lead.id, assinou: v } });
     } catch (e) {
       toast.error(`Não deu para salvar: ${(e as Error).message}`);
       return;
     }
     // Sai da lista "a conferir" na hora e abre o próximo; os números vêm do servidor em seguida.
-    setDados((d) => (d ? { ...d, leads_para_conferir: d.leads_para_conferir.map((l) => (l.id === lead.id ? { ...l, conferido: v } : l)) } : d));
-    toast.success(v === true ? "Marcado: assinou." : v === false ? "Marcado: não assinou." : "Marcação desfeita.");
+    setDados((d) => (d ? { ...d, leads_para_conferir: d.leads_para_conferir.map((l) => (l.id === lead.id ? { ...l, conferido: v === "sem_direito" ? false : v, sem_direito: v === "sem_direito", pelo_card: false } : l)) } : d));
+    toast.success(v === true ? "Marcado: assinou." : v === false ? "Marcado: não assinou." : v === "sem_direito" ? "Marcado: não tem direito (descartado)." : "Marcação desfeita.");
     setAberto(v === null ? null : proximo);
     void recarregar();
   };
@@ -412,7 +416,7 @@ export function CartaoEquipeIA({ admin = false, escritorio, produtos = [] }: {
                 <ul className="lc-conf-lista">
                   {lista.map((l) => {
                     const st = l.pelo_card ? ["ok", contouPor(l)[0]] : l.conferido === true ? ["ok", "Assinou"]
-                      : l.conferido === false ? ["nao", "Não assinou"] : pulados.has(l.id) ? ["neutro", "Não deu para saber"] : ["pendente", "A conferir"];
+                      : l.conferido === false ? (l.sem_direito ? ["nao", "Sem direito (descartado)"] : ["nao", "Não assinou"]) : pulados.has(l.id) ? ["neutro", "Não deu para saber"] : ["pendente", "A conferir"];
                     return (
                       <li key={l.id} className="lc-conf-item">
                         <span className="lc-conf-av" aria-hidden>{(l.nome || "?").trim().charAt(0).toUpperCase()}</span>
