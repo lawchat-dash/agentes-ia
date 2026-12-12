@@ -9,7 +9,7 @@ import {
   FileSignature, Bot, Settings2, Sparkles, FileText, PenLine, CheckCircle2, ShieldCheck, ChevronRight, Plus, X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useZapsign, useZapsignAccount, useProdutoContrato, ZapsignConfig, ZapsignModel } from "@/hooks/useZapsign";
+import { useZapsign, useZapsignAccount, useProdutoContrato, campoDoServidorPadrao, ZapsignConfig, ZapsignModel } from "@/hooks/useZapsign";
 import zapsignLogo from "@/assets/zapsign-logo.png";
 
 interface Props {
@@ -377,18 +377,22 @@ export function ZapsignDialog({ open, onOpenChange, value, onSave, saving, produ
   );
 }
 
-/** Campos que o sistema/IA já sabe coletar (normalizado → rótulo amigável). */
-const CAMPOS_SISTEMA: Record<string, string> = {
-  nome: "Nome", "nome completo": "Nome", email: "E-mail", "e mail": "E-mail",
-  telefone: "Telefone", celular: "Telefone", whatsapp: "Telefone", cpf: "CPF", rg: "RG",
-  endereco: "Endereço", logradouro: "Endereço", numero: "Número", complemento: "Complemento",
-  bairro: "Bairro", cidade: "Cidade", estado: "Estado", uf: "Estado", cep: "CEP",
-  profissao: "Profissão", "estado civil": "Estado civil", nacionalidade: "Nacionalidade",
-  data: "Data", "data assinatura": "Data", oab: "OAB",
+/** Rótulo amigável do campo do servidor. A conferência ("no padrão" / "fora do padrão") usa a MESMA regra do salvar e do
+ *  motor (campoDoServidor: padrão da LawChat, nome e sentido). Antes esta tela tinha uma lista própria, menor: os dados da
+ *  criança e da mãe ("Qual o CPF do(a) menor", "Naturalidade da mae") apareciam "fora do padrão" e o Concluir os tirava
+ *  do contrato (dono, 12/12, migração da Karina). */
+const ROTULO_CAMPO: Record<string, string> = {
+  nome: "Nome", email: "E-mail", telefone: "Telefone", cpf: "CPF", rg: "RG", endereco: "Endereço", numero: "Número",
+  complemento: "Complemento", bairro: "Bairro", cidade: "Cidade", estado: "Estado", cep: "CEP", profissao: "Profissão",
+  estado_civil: "Estado civil", nacionalidade: "Nacionalidade", naturalidade: "Naturalidade", filiacao: "Filiação",
+  "@data_geracao": "Data", nomecompletomenor: "Nome da criança", cpfdomenor: "CPF da criança",
+  nacionalidadedomenor: "Nacionalidade da criança", naturalidadedomenor: "Naturalidade da criança",
+  filiacaodomenor: "Filiação da criança",
 };
-const normaliza = (s: string) =>
-  s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[{}]/g, "").replace(/[_-]+/g, " ").trim().toLowerCase();
-const campoNoSistema = (label: string): string | null => CAMPOS_SISTEMA[normaliza(label)] ?? null;
+const campoNoSistema = (label: string): string | null => {
+  const campo = campoDoServidorPadrao(label);
+  return campo ? (ROTULO_CAMPO[campo] ?? campo) : null;
+};
 
 /* ---------- Aba 2: variáveis do contrato (a IA coleta na conversa) ---------- */
 type VarMap = Record<string, { origem: string; campo?: string }>;

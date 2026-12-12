@@ -97,6 +97,9 @@ interface LeituraModelos { modelos: { id: string; nome: string }[]; variaveis?: 
 
 let PADRAO_CACHE: Ligacao[] = [];
 
+/** O mesmo, com o padrão da LawChat já lido do servidor (a tela de conferência e o salvar usam a mesma regra). */
+export const campoDoServidorPadrao = (variavel: string): string | null => campoDoServidor(variavel.trim(), PADRAO_CACHE);
+
 /** Executa as promessas em lotes pequenos (não martelar a ZapSign com N pedidos de uma vez). */
 async function emLotes<T, R>(itens: T[], tamanho: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
