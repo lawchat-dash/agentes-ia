@@ -882,6 +882,9 @@ class Executor:
         faltam = partes[enviadas:]
         for i, parte in enumerate(faltam):
             corpo = {"texto": parte["texto"]} if parte.get("texto") else {"url_arquivo": parte.get("url")}
+            # A parte reenviada é fala da IA neste turno (12/12, Coelho: gravada como 'automacao' pelo eco, o lead
+            # parecia sem resposta e a métrica não a contava).
+            corpo["id_turno_ia"] = id_turno
             if not corpo.get("texto") and not corpo.get("url_arquivo"):
                 continue
             await self._enfileirar(contexto, "enviar_mensagem", f"{id_turno}:retomar:parte:{enviadas + i}", corpo,
@@ -899,7 +902,28 @@ class Executor:
             raise ErroDeCadastro("lead sem atendimento da Helena")
         id_mensagem = await contexto["helena"].enviar_no_atendimento(
             lead["id_sessao_helena"], texto=dados.get("texto"), url_arquivo=dados.get("url_arquivo"), id_canal=lead["id_canal_helena"])
+        if dados.get("id_turno_ia"):
+            await self._gravar_parte_da_ia(contexto, lead, dados, id_mensagem)
         return {"id_mensagem": id_mensagem}
+
+    async def _gravar_parte_da_ia(self, contexto: dict[str, Any], lead: dict[str, Any], dados: dict[str, Any],
+                                  id_mensagem: Any) -> None:
+        """Parte de resposta reenviada (retomar_envio): grava como fala da IA no turno, como o envio normal faz (o eco
+        da Helena com o mesmo id vira a mesma linha, sem 'automacao'), e marca a última resposta da IA."""
+        from datetime import datetime, timezone
+
+        from app.banco.postgres import _GRAVAR_MENSAGEM_DA_IA
+
+        url = dados.get("url_arquivo")
+        ext = str(url or "").rsplit(".", 1)[-1].lower()
+        tipo = "texto" if dados.get("texto") else ("video" if ext in ("mp4", "mov", "webm") else
+                                                   "audio" if ext in ("ogg", "mp3", "m4a", "wav", "opus") else
+                                                   "imagem" if ext in ("jpg", "jpeg", "png", "webp") else "documento")
+        await self._pool.execute(
+            _GRAVAR_MENSAGEM_DA_IA, contexto["id_escritorio"], lead["id"], dados["id_turno_ia"],
+            str(id_mensagem) if id_mensagem else None, "ia", tipo, dados.get("texto"), None, url, datetime.now(timezone.utc),
+            "enviada", None)
+        await self._pool.execute("update agentesia_leads set ultima_resposta_ia_em = now() where id = $1::uuid", lead["id"])
 
     # ------------------------------------------------------------------ contrato
     async def _gerar_contrato(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
