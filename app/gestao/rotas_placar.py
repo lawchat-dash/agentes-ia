@@ -789,9 +789,12 @@ async def _semanas_dados(pool: Any, escritorio: str | None, sem_inicio: datetime
                                  from n group by 1"""
     # 12/12 (dono): o assinado da semana é a mesma conta do KPI (_lead_sql: ZapSign, card, histórico, n8n, conversa,
     # conferido), pela data da assinatura; antes só o contrato da ZapSign (o n8n e o card da equipe não apareciam).
-    q_assin = _lead_sql("true" + f_l + fp("l")) + """ select to_char(date_trunc('week', assinado_em at time zone
+    # 12/12 (filtro "IA N8N" dava erro 500 depois de 15 s): com o filtro do sistema dentro do CTE o banco errava o plano
+    # (18 s); sem filtro, a mesma conta sobre todos os leads leva ~2 s. O filtro (produto, origem, sistema, atendimento)
+    # vai para fora, sobre n (que tem id, id_agente e origem). Mesmo resultado.
+    q_assin = _lead_sql("true" + f_l) + """ select to_char(date_trunc('week', assinado_em at time zone
                    'America/Sao_Paulo'), 'YYYY-MM-DD') as s, count(*)::int as n
-              from n where assinado and assinado_em >= $1 group by 1"""
+              from n where assinado and assinado_em >= $1""" + fp("n") + """ group by 1"""
     q_custo = f"""select to_char(date_trunc('week', criado_em at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD') as s,
                    sum(custo_usd)::float8 as usd from agentesia_chamadas_ia where criado_em >= $1{f_c}
                    and {chamada_que_conta()}{_chamada_do_produto(fp)} group by 1"""
