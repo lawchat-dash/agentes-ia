@@ -87,6 +87,9 @@ seções 1 a 7 são o levantamento e as decisões da Karina, guardados como hist
 | W27 | Produto com áudio barrado no Prata Plus | a regra segue `agentesia_planos.midia` (Prata Plus, Ouro, Diamante com áudio), no servidor e no painel |
 | W28 | Contrato do Weaver com documentos extras (procuração, declarações) | são "modelos complementares" dentro do modelo da ZapSign: o create-doc já anexa; conferir `extra_docs` no contrato de teste |
 | W29 | Lead que assinou e o Weaver não marcou | conferir pela ZapSign (link da conversa): na Alves eram 15 assinados, o Weaver marcava 14 |
+| W30 | Saldo copiado antes da virada | o Weaver segue gastando até o agente pausar: conferir `sistemaia_saldos.saldo_brl` DEPOIS da virada e lançar a diferença (Fernando: R$ 0,44). O gasto real está em `sistemaia_uso.custo_brl_cobrado`; `consumo_tokens.custo_brl` vem vazio |
+| W31 | Anúncio da Meta pelo WhatsApp Business | a 1ª mensagem chega com "anúncio \| FACEBOOK" + link + texto do anúncio + pergunta pronta; o agente antigo respondia ao anúncio (requisitos gerais). O motor novo tira o cartão (commit 2781cfd). Conferir quem ficou parado depois dessa resposta e reenviar a abertura do roteiro (fila `enviar_mensagem` com `id_turno_ia` do turno da importação) |
+| W32 | Regra própria do escritório no prompt antigo | ler o prompt do Weaver antes de ligar: o Fernando fechava BPC idoso com 64 anos e se apresentava como "DR PREV"; o produto v2 traz 65 e o nome jurídico. Perguntar ao dono e ajustar só nos agentes dele |
 
 ## W4. Conferência (a mesma do Gasparotto, com o que a Karina ensinou)
 
