@@ -74,3 +74,18 @@ def test_pedido_do_nome_do_filho_vira_o_do_proprio():
     saida2 = turno.Saida()
     saida2.fatos_depois.update({"beneficiario_relacao": "filho", "beneficiario_idade": 7})
     assert turno._pedido_do_proprio(saida2, msgs) == msgs
+
+
+def test_numero_13_casa_responde_o_complemento():
+    """Teste do dono (12/12, Paloma): "numero 13 casa" e a IA perguntou o complemento de novo."""
+    pedido = {"autor": "você", "texto": "Achei aqui: Rua X, no bairro Y. Qual o número da casa? Se tiver complemento "
+                                        "(apto, bloco, fundos), me manda junto."}
+    for fala, valor in (("numero 13 casa", "casa"), ("não tem", "sem complemento"), ("só o número", "sem complemento"),
+                        ("13", None), ("apto 12 bloco B", None)):
+        saida = turno.Saida()
+        turno._numero_da_casa_pela_resposta(_entrada([fala], [pedido], "contratos"), saida)
+        turno._complemento_pela_resposta(_entrada([fala], [pedido], "contratos"), saida)
+        assert saida.fatos_depois.get("complemento") == valor, fala
+    saida = turno.Saida()
+    turno._complemento_pela_resposta(_entrada(["casa"], [{"autor": "você", "texto": "Qual o seu e-mail?"}], "contratos"), saida)
+    assert "complemento" not in saida.fatos_depois

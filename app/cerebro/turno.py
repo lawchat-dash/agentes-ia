@@ -586,6 +586,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # Qualquer produto com contrato (pedido do dono, 07/12): não dependem do produto, só da pergunta e da resposta.
         _telefone_sem_pedido(entrada, saida)
         _numero_da_casa_pela_resposta(entrada, saida)
+        _complemento_pela_resposta(entrada, saida)
     if catalogo:
         _beneficiario_proprio_pela_fala(entrada, produto, saida)
         _renda_listada_pela_fala(entrada, produto, saida)
@@ -1881,6 +1882,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if destino:
         saida.mensagens = _com_frase_de_troca(saida, saida.mensagens, destino, papeis, etapa)
     saida.mensagens = _pedido_do_proprio(saida, saida.mensagens)
+    saida.mensagens = _sem_genero_neutro(entrada, saida, saida.mensagens)
+    if etapa == "contratos" and not destino:
+        saida.mensagens = _coleta_sem_eco(entrada, saida, saida.mensagens)
+        saida.mensagens = _email_opcional(saida, saida.mensagens)
     saida.etapa_depois = destino or etapa
     saida.motivo = f"transferencia:{destino}" if destino else "catalogo"
     ferramenta = resposta.get("ferramenta") or ""
@@ -7430,6 +7435,37 @@ def _numero_da_casa_pela_resposta(entrada: Entrada, saida: Saida) -> None:
         return
 
 
+_PEDE_COMPLEMENTO = re.compile(r"\bcomplemento\b")
+_SEM_COMPLEMENTO = re.compile(r"\b(?:sem complemento|nao tem(?: complemento)?|nao possui|nao ha|nenhum|so o numero|"
+                              r"somente o numero|apenas o numero|nao)\b")
+_COMPLEMENTO_CASA = re.compile(r"\b(?:e |eh |uma )?casa\b")
+
+
+def _complemento_pela_resposta(entrada: Entrada, saida: Saida) -> None:
+    """Teste do dono (12/12, Paloma): "Qual o número da casa? Se tiver complemento, me manda junto." → "numero 13 casa".
+    O extrator anotou só o número e a IA perguntou o complemento de novo. "Casa" ou "não tem" à pergunta que pedia o
+    complemento é a resposta: complemento "casa" ou "sem complemento"."""
+    from app.cerebro.extrator import normalizar
+
+    if saida.fatos_depois.get("complemento") or any(f.get("chave") == "complemento" for f in saida.fatos_novos):
+        return
+    if not _PEDE_COMPLEMENTO.search(normalizar(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+        return
+    for texto in entrada.novas:
+        normal = normalizar(texto or "")
+        if not normal or len(normal) > 60:
+            continue
+        if _COMPLEMENTO_CASA.search(normal) and not re.search(r"\b(?:apto|apartamento|ap|bloco|bl|fundos|sala|lote)\b", normal):
+            valor = "casa"
+        elif _SEM_COMPLEMENTO.search(normal):
+            valor = "sem complemento"
+        else:
+            continue
+        saida.fatos_novos.append({"chave": "complemento", "valor": valor, "trecho": texto.strip(), "fonte": "extrator"})
+        saida.fatos_depois["complemento"] = valor
+        return
+
+
 _FALA_DE_TELEFONE = re.compile(r"\b(?:telefone|tel|fone|celular|cel|whats\w*|zap|contato|recado|ddd)\b")
 
 
@@ -8276,6 +8312,96 @@ def _pedido_do_proprio(saida: Saida, mensagens: list[dict[str, Any]]) -> list[di
         saida.eventos.append(_evento("pedido_do_proprio", "info", "lawchat",
                                      "Quem recebe é o próprio lead: o pedido do nome da criança virou o nome dele."))
     return saida_msgs
+
+
+# ------------------------------------------------- fala humana (teste do dono na Karina, 12/12: "muita cara de robô")
+_FILHO_M = re.compile(r"\b(?:filho|menino|garoto)\b")
+_FILHO_F = re.compile(r"\b(?:filha|menina|garota)\b")
+_NEUTRO_M = ((r"\bfilho\(a\)", "filho"), (r"\bseu\(sua\)", "seu"), (r"\bdele\(a\)", "dele"), (r"\bele\(a\)", "ele"),
+             (r"\bdo\(a\)", "do"), (r"\bo\(a\)", "o"), (r"\bao\(à\)", "ao"), (r"\b(\w+)o\(a\)", r"\1o"))
+_NEUTRO_F = ((r"\bfilho\(a\)", "filha"), (r"\bseu\(sua\)", "sua"), (r"\bdele\(a\)", "dela"), (r"\bele\(a\)", "ela"),
+             (r"\bdo\(a\)", "da"), (r"\bo\(a\)", "a"), (r"\bao\(à\)", "à"), (r"\b(\w+)o\(a\)", r"\1a"))
+
+
+def _sem_genero_neutro(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """"Me passa o nome completo do(a) seu(sua) filho(a)" depois de o lead dizer "meu filho" (teste do dono, 12/12):
+    com o lead falando só de filho (ou só de filha), as formas "(a)" do roteiro viram a do filho certo."""
+    if not any("(" in str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"):
+        return mensagens
+    if str(saida.fatos_depois.get("beneficiario_relacao") or "") not in ("filho", ""):
+        return mensagens
+    falas = normalizar_texto(" ".join([str(h.get("texto") or "") for h in entrada.historico if h.get("autor") == "lead"]
+                                      + list(entrada.novas)))
+    m, f = bool(_FILHO_M.search(falas)), bool(_FILHO_F.search(falas))
+    if m == f:
+        return mensagens
+    trocas = _NEUTRO_M if m else _NEUTRO_F
+    saida_msgs = []
+    for msg in mensagens:
+        texto = str(msg.get("texto") or "")
+        if msg.get("tipo") == "texto" and "(" in texto:
+            for padrao, troca in trocas:
+                texto = re.sub(padrao, lambda a, t=troca: (a.expand(t)[:1].upper() + a.expand(t)[1:])
+                               if a.group(0)[:1].isupper() else a.expand(t), texto, flags=re.I)
+            msg = {**msg, "texto": texto}
+        saida_msgs.append(msg)
+    return saida_msgs
+
+
+_ECO_DE_DADO = re.compile(r"^(?:(?:otimo|perfeito|certo|beleza|show|anotado|anotei|entendi)[,.!]?\s*)?"
+                          r"(?:obrigad[oa] (?:por|pel[oa]s?)|ja tenho|anotei|anotado|registrei|registrado)\b")
+
+
+def _coleta_sem_eco(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Coleta dos dados do contrato: um balão que só devolve o dado que o lead acabou de mandar ("Ótimo, já tenho o nome
+    completo do seu filho: X.", "O Joao Vitor é brasileiro de Minas Gerais.", "Obrigado por informar os nomes...") antes
+    da próxima pergunta sai (teste do dono, 12/12). O roteiro já confirma tudo no resumo final."""
+    textos = [i for i, m in enumerate(mensagens) if m.get("tipo") == "texto"]
+    if len(textos) < 2:
+        return mensagens
+    palavras_lead = {p for p in normalizar_texto(" ".join(entrada.novas)).split() if len(p) >= 3}
+    tirar = set()
+    for i, j in zip(textos, textos[1:]):
+        eco, prox = str(mensagens[i].get("texto") or ""), str(mensagens[j].get("texto") or "")
+        normal = normalizar_texto(eco)
+        if "?" in eco or "?" not in prox or "\n" in eco.strip() or len(eco) > 140 or not normal:
+            continue
+        if re.search(r"\b(?:resumo|confer\w*|dados do contrato|link|assinatura)\b", normal):
+            continue
+        palavras = [p for p in normal.split() if len(p) >= 3]
+        repete = palavras_lead and sum(p in palavras_lead for p in palavras) >= max(2, len(palavras_lead) // 2)
+        if _ECO_DE_DADO.match(normal) or repete:
+            tirar.add(i)
+    if not tirar:
+        return mensagens
+    saida.eventos.append(_evento("eco_da_coleta_tirado", "info", "lawchat",
+                                 "Balão que só repetia o dado que o lead mandou saiu da coleta.", baloes=len(tirar)))
+    return [m for k, m in enumerate(mensagens) if k not in tirar]
+
+
+_PEDE_EMAIL = re.compile(r"\be-?mail\b", re.I)
+_EMAIL_JA_OPCIONAL = re.compile(r"\b(?:nao tiver|nao tem|obrigatori\w*|seguimos sem|pode deixar|alguem de confianca)\b")
+TEXTO_EMAIL_OPCIONAL = "Se não tiver, pode deixar, não é obrigatório."
+
+
+def _email_opcional(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pedido do dono (12/12): o pedido do e-mail na coleta diz que não é obrigatório ("Agora, por favor, me informe seu
+    e-mail para contato." saía seco). Vale para todo agente."""
+    if saida.fatos_depois.get("email"):
+        return mensagens
+    for k in range(len(mensagens) - 1, -1, -1):
+        m = mensagens[k]
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") != "texto" or not _PEDE_EMAIL.search(texto):
+            continue
+        if _EMAIL_JA_OPCIONAL.search(normalizar_texto(texto)) or re.search(r"[\w.+-]+@[\w-]+\.", texto):
+            return mensagens
+        if not re.search(r"\?|\b(?:informe|passa|manda|envie|me fala)\b", normalizar_texto(texto) + texto):
+            return mensagens
+        novo = texto.rstrip()
+        novo = f"{novo} {TEXTO_EMAIL_OPCIONAL}" if novo.endswith(("?", ".", "!")) else f"{novo}. {TEXTO_EMAIL_OPCIONAL}"
+        return mensagens[:k] + [{**m, "texto": novo}] + mensagens[k + 1:]
+    return mensagens
 
 
 def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: str, papeis: dict[str, Any],

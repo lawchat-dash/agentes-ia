@@ -1,0 +1,50 @@
+"""Teste do dono na Karina e na Paloma (12/12): coleta com cara de robô."""
+from app.cerebro import turno
+
+
+def _entrada(novas, historico=()):
+    return turno.Entrada(escritorio="Escritório Teste", agente="Elisa", etapa="contratos", novas=list(novas),
+                         historico=list(historico))
+
+
+def _t(texto):
+    return {"tipo": "texto", "texto": texto}
+
+
+def test_eco_do_dado_sai_e_a_pergunta_fica():
+    casos = [
+        ("Joao Vitor duarte teste", "Ótimo, já tenho o nome completo do seu filho: Joao Vitor Duarte Teste."),
+        ("ele brasileiro de minas gerais", "O Joao Vitor é brasileiro de Minas Gerais."),
+        ("João pedro duarte teste, marcela duarte teste", "Obrigado por informar os nomes da mãe e do pai do João Vitor."),
+    ]
+    for fala, eco in casos:
+        saida = turno.Saida()
+        msgs = turno._coleta_sem_eco(_entrada([fala]), saida, [_t(eco), _t("Agora, qual é o CPF dele?")])
+        assert [m["texto"] for m in msgs] == ["Agora, qual é o CPF dele?"], eco
+
+
+def test_explicacao_e_resumo_ficam():
+    saida = turno.Saida()
+    msgs = [_t("O contrato é assinado pelo celular, sem sair de casa."), _t("Qual é o seu e-mail?")]
+    assert turno._coleta_sem_eco(_entrada(["casa"]), saida, msgs) == msgs
+    resumo = [_t("Confere o resumo dos dados:\nNome: Joao Vitor\nCPF: 000"), _t("Está tudo certo?")]
+    assert turno._coleta_sem_eco(_entrada(["Joao Vitor"]), saida, resumo) == resumo
+
+
+def test_email_diz_que_nao_e_obrigatorio():
+    saida = turno.Saida()
+    msgs = turno._email_opcional(saida, [_t("Agora, por favor, me informe seu e-mail para contato.")])
+    assert msgs[0]["texto"] == "Agora, por favor, me informe seu e-mail para contato. " + turno.TEXTO_EMAIL_OPCIONAL
+    ja = [_t("Qual o seu e-mail? Se não tiver, seguimos sem.")]
+    assert turno._email_opcional(saida, ja) == ja
+    saida.fatos_depois["email"] = "a@b.com"
+    assert turno._email_opcional(saida, [_t("Qual o seu e-mail?")]) == [_t("Qual o seu e-mail?")]
+
+
+def test_filho_a_vira_filho_quando_o_lead_disse_meu_filho():
+    saida = turno.Saida()
+    msgs = turno._sem_genero_neutro(_entrada(["sim"], [{"autor": "lead", "texto": "e um bpc para meu filho"}]), saida,
+                                    [_t("Pra começar, me passa o nome completo do(a) seu(sua) filho(a)? Como está a rotina dele(a)?")])
+    assert msgs[0]["texto"] == "Pra começar, me passa o nome completo do seu filho? Como está a rotina dele?"
+    msgs = turno._sem_genero_neutro(_entrada(["minha filha"]), turno.Saida(), [_t("O(a) seu(sua) filho(a) estuda?")])
+    assert msgs[0]["texto"] == "A sua filha estuda?"
