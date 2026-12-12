@@ -75,8 +75,10 @@ As correções do Gasparotto olham o prefixo `n8n:` do `id_externo`. Para o Weav
 5. Virada: desligar a Elisa no Weaver (`agentes.ativo`/`ia_ligada`) → limpar duplicadas → ligar a Elisa nova → follow-up
    de quem estava na cadência → vigiar 2 h.
 
-## 7. Perguntar à Karina
+## 7. Decisões (dono, 12/12)
 
-- Mantém o teto de R$ 4.000 de renda total? (senão vale a regra do v2)
-- OAB, horário de atendimento e YouTube.
-- Áudios: usar os gravados dela (voz própria) e os faltantes em texto, ou tudo na voz pronta?
+- **Teto de R$ 4.000 de renda total da família: mantém** ("muito importante para ela"). Entra como ajuste no prompt do
+  agente dela (SDR): renda por pessoa acima de R$ 810,50 e renda total até R$ 4.000 segue a regra de gastos/análise do
+  v2; renda total acima de R$ 4.000 desqualifica. O resto das regras é o v2.
+- **Áudios: voz própria** com os que ela gravou; as partes sem gravação (grupo familiar, laudo) ficam **em texto**.
+- OAB, horário de atendimento e YouTube: campos opcionais em Ajustes; ficam em branco (a IA só usa se preenchidos).
