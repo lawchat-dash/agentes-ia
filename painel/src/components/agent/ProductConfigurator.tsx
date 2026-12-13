@@ -1279,6 +1279,10 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     return { modo: "pronta", id_voz: emUso.id, partes_em_texto: pulou };
   })();
   const vozesComEscolha: VozesDoProduto | null = vozesProntas ? { ...vozesProntas, escolhida } : null;
+  // Escolha SALVA (servidor ou feita agora no popup). A deduzida (voz em uso em outro produto) não conta para a ativação
+  // seguir: sem linha na agentesia_voz_do_produto o motor só manda o que já está gravado e as partes novas do produto
+  // ficam sem áudio (13/12, Pedido em Análise na conta LawChat: 4 de 11).
+  const escolhaGuardada = vozesProntas?.escolhida ?? escolhidaLocal;
   // Para a cobertura, a reserva "áudio da voz escolhida" só vale com a escolha guardada no servidor (é o que o motor lê);
   // a escolha local/deduzida só serve para as partes em texto (as gravações da voz cobrem o resto).
   const vozesDoMotor: VozesDoProduto | null = vozesProntas ? { ...vozesProntas, escolhida: vozesProntas.escolhida
@@ -1676,7 +1680,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       // Sem número dá para seguir: o agente é criado e configurado; o número entra quando o WhatsApp for conectado.
       // Áudios do agente: sem escolha, a ativação pede uma (abre o popup). Na edição dá para seguir.
       const liberadoVozes = vozesProntas?.liberado ?? roteiro?.liberado ?? true;
-      if (isAudio && roteiro?.total && !escolhida && !isEdit && liberadoVozes) {
+      if (isAudio && roteiro?.total && !escolhaGuardada && !isEdit && liberadoVozes) {
         toast.error("Escolha como o agente manda os áudios", { id: "ativar-validacao",
           description: "Os áudios prontos da IA ou a sua voz." });
         abrirAudios();
@@ -2970,11 +2974,11 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         {voltarAudios
           ? <BotaoVoltar texto="Voltar às opções" aoClicar={() => voltarAudios()} />
           : <BotaoVoltar aoClicar={() => { setGuiaIdParte(2); setStep(1); }} />}
-        <span className="dica">{comAudio ? (escolhida ? "Escolha feita. Dá para trocar depois." : "Escolha os áudios prontos ou a sua voz para continuar.") : "Não precisa fazer nada nesta etapa."}</span>
+        <span className="dica">{comAudio ? (escolhaGuardada ? "Escolha feita. Dá para trocar depois." : "Escolha os áudios prontos ou a sua voz para continuar.") : "Não precisa fazer nada nesta etapa."}</span>
         <span className="sp" />
         <BotaoSeguir texto={escolhendoAudios ? (escolhendoAudios === "gravar" ? "Ir para o roteiro" : "Continuar") : "Continuar para o conteúdo"} ocupado={bootstrapping} aoClicar={async () => {
           if (escolhaAudiosRef.current?.escolhendo) { escolhaAudiosRef.current.seguir(); return; }
-          if (comAudio && !escolhida) {
+          if (comAudio && !escolhaGuardada) {
             toast.error("Escolha como o agente manda os áudios", { id: "ativar-validacao", description: "Os áudios prontos da IA ou a sua voz." });
             return;
           }
@@ -3040,7 +3044,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     const resumoLigar: LinhaResumo[] = [
       { titulo: "Número que atende", valor: selectedWhatsapp ? numeroBonito(selectedWhatsapp) : "Sem número ainda", pendente: !selectedWhatsapp, passo: 1 },
       { titulo: "Comportamento", valor: `Espera ${responseDelay}s · pausa ${humanPause === -1 ? "não volta" : humanPause >= 60 ? `${humanPause / 60} h` : `${humanPause} min`}`, passo: 1 },
-      { titulo: "Áudios", valor: !comAudio ? "Só texto" : escolhida?.modo === "gravar" ? "Voz da equipe" : vozNome ? `Voz pronta · ${nomeCurtoDaVoz(vozNome)}` : escolhida ? "Voz pronta" : "Não escolhido", pendente: comAudio && !escolhida, passo: 2 },
+      { titulo: "Áudios", valor: !comAudio ? "Só texto" : escolhida?.modo === "gravar" ? "Voz da equipe" : vozNome ? `Voz pronta · ${nomeCurtoDaVoz(vozNome)}` : escolhida ? "Voz pronta" : "Não escolhido", pendente: comAudio && !escolhaGuardada, passo: 2 },
       { titulo: "Dados e honorários", valor: productFields.length ? `Faltam ${productFields.length}` : "Conferidos", pendente: productFields.length > 0, passo: 3 },
       { titulo: "Contrato", valor: contratoOk ? `ZapSign · ${guiaContrato ?? zapModelo ?? "conferido"}` : "Sem contrato por enquanto", pendente: !contratoOk, passo: 4 },
       { titulo: "Follow-up", valor: fuPrevia?.resumo?.length ? `Ligado · ${fuPrevia.resumo.length} lembretes` : "Ligado · cadência padrão", passo: 6 },
@@ -3554,7 +3558,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                 {isAudio && (roteiro?.total || vozesEstado !== "ok") && (
                   <Card className="p-6 lc-card">
                     <Label className="text-sm font-semibold flex items-center gap-2">
-                      <Headphones className="size-4 text-primary" />Áudios do agente {!isEdit && !escolhida && <span className="text-destructive">*</span>}
+                      <Headphones className="size-4 text-primary" />Áudios do agente {!isEdit && !escolhaGuardada && <span className="text-destructive">*</span>}
                     </Label>
                     <p className="text-xs text-muted-foreground mt-1 mb-4">
                       {escolhida
