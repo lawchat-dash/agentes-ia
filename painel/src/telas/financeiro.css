@@ -1,0 +1,42 @@
+/* Financeiro (superadmin, 13/12): KPIs, filtros e tabelas com a foto da conta. */
+.fin-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.fin-kpis-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1300px) { .fin-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.fin-kpi { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.fin-kpi-topo { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); }
+.fin-kpi-ic { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; }
+.fin-kpi b { margin-top: 6px; font-size: 21px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.fin-kpi > span { font-size: 11.5px; color: var(--ink-3); }
+.fin-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.fin-filtros select { height: 38px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; background: var(--surface); font: inherit; }
+.fin-busca { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; min-width: 230px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--surface); color: var(--ink-3); }
+.fin-busca input { border: 0; outline: 0; background: none; font: inherit; color: var(--ink); width: 100%; }
+.fin-conta-n { margin-left: auto; font-size: 12.5px; color: var(--ink-3); }
+.fin-tabela td { vertical-align: middle; }
+.fin-tabela tbody tr:hover { background: #f6faf8; }
+.fin-conta { display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: 340px; vertical-align: middle; }
+.fin-conta img, .fin-ini { width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; object-fit: contain; background: #fff; border: 1px solid var(--line); }
+.fin-ini { display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--acento-forte, #0a8f35); background: #e8f8ee; border-color: transparent; }
+.fin-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.fin-forte { font-weight: 700; color: var(--ink); }
+.fin-neg { color: #c0392b !important; }
+.fin-recarga { font-weight: 700; color: #0369a1; }
+.fin-sub { margin-left: 6px; font-size: 11px; color: var(--ink-3); }
+.fin-bonus { color: #7c3aed; }
+.fin-lucro { color: #0a8f35; font-weight: 600; }
+.fin-planos { padding: 14px 16px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+.fin-planos-tit { font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px; }
+.fin-plano-linha { display: grid; grid-template-columns: 170px 190px 1fr 130px; align-items: center; gap: 14px; padding: 8px 10px; border: 0;
+  border-radius: 10px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.fin-plano-linha:hover, .fin-plano-linha.on { background: #f1f7f4; }
+.fin-plano-nome { font-weight: 600; }
+.fin-plano-qtd { font-size: 12.5px; color: var(--ink-3); }
+.fin-plano-trilho { height: 8px; border-radius: 999px; background: #edf2f0; overflow: hidden; }
+.fin-plano-trilho i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #22c55e, #16a34a); }
+.fin-plano-linha b { text-align: right; font-variant-numeric: tabular-nums; }
+/* Abas de grupo (Monitoramento, Produtos): links com o mesmo visual do .seg */
+.abas-grupo a { border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 500; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.abas-grupo a:hover:not(.on) { background: var(--surface-2); color: var(--ink); }
+.abas-grupo a.on { background: var(--acento-suave); color: var(--acento-texto); font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acento) 28%, transparent); }

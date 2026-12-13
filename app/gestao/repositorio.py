@@ -184,7 +184,10 @@ class RepositorioGestao:
                          and c.criado_em >= date_trunc('month', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo') as gasto_mes_usd,
                       e.config -> 'limite_consumo' as limite_consumo,
                       to_jsonb(e) -> 'onboarding' as onboarding, to_jsonb(e) ->> 'sincronizado_em' as sincronizado_em,
-                      to_jsonb(e) -> 'dados_helena' -> 'conta' as conta_helena,
+                      -- a logo do cadastro (config.dados_escritorio.logo) vale quando a LawChat não manda foto da empresa
+                      coalesce(to_jsonb(e) -> 'dados_helena' -> 'conta', '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object('foto',
+                        coalesce(nullif(e.dados_helena -> 'conta' ->> 'foto', ''), nullif(e.config -> 'dados_escritorio' ->> 'logo', ''))))
+                        as conta_helena,
                       to_jsonb(e) -> 'dados_helena' -> 'sync' as sync_helena,
                       e.config -> 'criar_agente' as criar_agente
                from agentesia_escritorios e order by e.nome"""))

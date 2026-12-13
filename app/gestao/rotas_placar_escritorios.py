@@ -129,8 +129,8 @@ async def _ler(pool: Any, sql: str, args: list[Any]) -> tuple[list[Any], list[di
     import asyncio
     linhas, escs = await asyncio.gather(pool.fetch(sql, *args), pool.fetch(f"""
         select e.id::text as id, e.nome,
-               coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.dados_helena->'foto_canal'->>'url', ''),
-                        nullif(e.config->'dados_escritorio'->>'logo', '')) as foto,
+               coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.config->'dados_escritorio'->>'logo', ''),
+                        nullif(e.dados_helena->'foto_canal'->>'url', '')) as foto,
                (select count(*) from agentesia_agentes a where a.id_escritorio = e.id)::int as agentes,
                (select count(*) from agentesia_agentes a where a.id_escritorio = e.id and a.situacao = 'ativo'
                   and a.modo = 'producao')::int as agentes_no_ar,

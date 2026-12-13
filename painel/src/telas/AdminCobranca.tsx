@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Check, Plus, Save, Wallet, X } from "lucide-react";
+import { BadgeDollarSign, Building2, Check, ChevronRight, Gift, Plus, Save, Search, TrendingUp, Wallet, X } from "lucide-react";
 import { enviar, quando } from "../api";
 import { Alerta, Cabecalho, Carregando, Modal, Painel, Vazio, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
 import { Extrato, reais, type Movimento } from "./Carteira";
+import "./financeiro.css";
+
+const AdminPlanos = lazy(() => import("@/pages/admin/AdminPlanos"));
 
 /*
  * Cobrança (equipe LawChat): carteiras de todos, lançamentos com motivo, recargas, planos, cotação e markup, e o
@@ -12,7 +15,9 @@ import { Extrato, reais, type Movimento } from "./Carteira";
 
 interface LinhaCarteira { id_escritorio: string; nome: string; modo: string; saldo_brl: number; bonus_brl: number; bonus_do_mes_brl: number;
   pausado_por_saldo: boolean; pausado_em: string | null; markup: number | null; id_plano: string | null; plano: string | null; pendente_brl: number;
-  custo_usd: number; custo_brl_real: number; cobrado_brl: number; recargas_pendentes: number }
+  custo_usd: number; custo_brl_real: number; cobrado_brl: number; recargas_pendentes: number;
+  situacao: string; foto: string | null; markup_efetivo: number; recarregado_brl: number; recargas: number; ultima_recarga_em: string | null;
+  bonus_total_brl: number; gasto_total_brl: number; custo_real_total_brl: number }
 interface Plano { id: string; codigo: string; nome: string; descricao: string | null; preco_mensal_brl: number; bonus_mensal_brl: number;
   bonus_acumula: boolean; ativo: boolean; ordem: number; escritorios: number }
 interface Config { vigente: { cotacao_usd_brl: number; markup: number; markup_percentual: number; vigente_desde: string | null };
@@ -23,72 +28,268 @@ interface Soma { chamadas: number; tokens: number; custo_usd: number; custo_brl_
 interface ConsumoAdmin { dias: number; total: { custo_usd: number; custo_brl_real: number; cobrado_brl: number; margem_brl: number };
   por_escritorio: (Soma & { id_escritorio: string; nome: string })[]; por_modelo: (Soma & { modelo: string; sem_preco: number })[]; chamadas_sem_preco: number }
 
-type Aba = "carteiras" | "recargas" | "planos" | "cotacao" | "consumo";
-const ABAS: [Aba, string][] = [["carteiras", "Carteiras"], ["recargas", "Recargas"], ["planos", "Planos"], ["cotacao", "Cotação e markup"], ["consumo", "Consumo e margem"]];
+type Aba = "carteiras" | "recargas" | "faturamento" | "planos" | "cotacao" | "consumo";
+const ABAS: [Aba, string][] = [["carteiras", "Visão geral"], ["recargas", "Recargas"], ["faturamento", "Faturamento"], ["planos", "Planos"],
+  ["cotacao", "Cotação e markup"], ["consumo", "Consumo e margem"]];
 const usd = (v: number | null | undefined) => `US$ ${(v ?? 0).toFixed(4)}`;
 
-// Financeiro = Carteiras, Cotação e markup e Consumo e margem. Recargas é uma tela própria (item do menu).
-// Planos fica fora por enquanto (o componente Planos continua no arquivo para quando voltar).
-const ABAS_FINANCEIRO: [Aba, string][] = [["carteiras", "Carteiras"], ["cotacao", "Cotação e markup"], ["consumo", "Consumo e margem"]];
-
+// 13/12 (dono): Financeiro e Recargas numa tela só, em abas — visão geral (saldos e recargas por conta), histórico de
+// recargas (bônus não é recarga), faturamento pelos planos, o catálogo de planos, cotação/markup e consumo.
 export function TelaAdminCobranca() {
-  // A aba vem do endereço (?aba=recargas): o menu do superadmin abre Recargas e Financeiro direto.
   const [params, setParams] = useSearchParams();
   const pedida = params.get("aba") as Aba | null;
-  const aba: Aba = pedida && ABAS.some(([id]) => id === pedida) && pedida !== "planos" ? pedida : "carteiras";
+  const aba: Aba = pedida && ABAS.some(([id]) => id === pedida) ? pedida : "carteiras";
   const setAba = (nova: Aba) => setParams({ aba: nova });
-  if (aba === "recargas") {
-    return (
-      <>
-        <Cabecalho eyebrow="Superadmin" titulo="Recargas"
-          texto="Pedidos de crédito dos escritórios. Quando o pagamento cair na conta, confirme aqui: o valor entra no saldo e a IA volta a responder se estava pausada." />
-        <Recargas />
-      </>
-    );
-  }
   return (
     <>
       <Cabecalho eyebrow="Superadmin" titulo="Financeiro"
-        texto="Saldo de cada escritório em R$, o preço cobrado pela IA (cotação do dólar e markup) e quanto cada escritório consumiu." />
+        texto="Saldos, recargas, faturamento dos planos e o preço da IA de todas as contas da plataforma." />
       <div className="seg" role="tablist" aria-label="Seções do financeiro" style={{ marginBottom: 16 }}>
-        {ABAS_FINANCEIRO.map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} className={aba === id ? "on" : ""} onClick={() => setAba(id)}>{nome}</button>)}
+        {ABAS.map(([id, nome]) => <button key={id} role="tab" aria-selected={aba === id} className={aba === id ? "on" : ""} onClick={() => setAba(id)}>{nome}</button>)}
       </div>
       {aba === "carteiras" && <Carteiras />}
+      {aba === "recargas" && <HistoricoRecargas />}
+      {aba === "faturamento" && <Faturamento />}
+      {aba === "planos" && <Suspense fallback={<Carregando />}><AdminPlanos /></Suspense>}
       {aba === "cotacao" && <Cotacao />}
       {aba === "consumo" && <ConsumoMargem />}
     </>
   );
 }
 
-// ---------------------------------------------------------------------------- carteiras
+/** Foto (logo) da conta com o nome; sem foto, a inicial. */
+export function ContaComFoto({ nome, foto }: { nome: string; foto?: string | null }) {
+  const [falhou, setFalhou] = useState(false);
+  return (
+    <span className="fin-conta">
+      {foto && !falhou ? <img src={foto} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFalhou(true)} />
+        : <span className="fin-ini">{(nome || "?").replace(/[^\p{L}\p{N}]/gu, "").charAt(0).toUpperCase()}</span>}
+      <span className="fin-nome" title={nome}>{nome}</span>
+    </span>
+  );
+}
+
+function Kpi({ icone, cor, rotulo, valor, sub }: { icone: React.ReactNode; cor: string; rotulo: string; valor: string; sub: string }) {
+  return (
+    <div className="fin-kpi">
+      <div className="fin-kpi-topo"><span className="fin-kpi-ic" style={{ background: `${cor}1a`, color: cor }}>{icone}</span>{rotulo}</div>
+      <b>{valor}</b><span>{sub}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------- visão geral (carteiras)
+type Ordem = "saldo" | "recarregado" | "gasto" | "lucro" | "nome";
 function Carteiras() {
-  const { dados, erro, recarregar } = useCarregar<LinhaCarteira[]>("/admin/carteiras", [], { guardar: false }); // saldos e formulário do detalhe
+  const { dados, erro, recarregar } = useCarregar<LinhaCarteira[]>("/admin/carteiras", [], { guardar: false });
   const planos = useCarregar<Plano[]>("/admin/planos");
   const [aberta, setAberta] = useState<LinhaCarteira | null>(null);
+  const [busca, setBusca] = useState("");
+  const [filtro, setFiltro] = useState("ativas");
+  const [plano, setPlano] = useState("");
+  const [ordem, setOrdem] = useState<Ordem>("saldo");
+  const lista = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    const lucro = (c: LinhaCarteira) => c.gasto_total_brl - c.custo_real_total_brl;
+    const f = (dados ?? []).filter((c) => (!termo || c.nome.toLowerCase().includes(termo))
+      && (!plano || (plano === "sem" ? !c.id_plano : c.id_plano === plano))
+      && (filtro === "todas" || (filtro === "ativas" ? c.situacao === "ativo" : filtro === "encerradas" ? c.situacao !== "ativo"
+        : filtro === "negativo" ? c.saldo_brl < 0 : filtro === "pausadas" ? c.pausado_por_saldo : filtro === "recarregaram" ? c.recarregado_brl > 0 : true)));
+    const ord: Record<Ordem, (a: LinhaCarteira, b: LinhaCarteira) => number> = {
+      saldo: (a, b) => b.saldo_brl - a.saldo_brl, recarregado: (a, b) => b.recarregado_brl - a.recarregado_brl,
+      gasto: (a, b) => b.gasto_total_brl - a.gasto_total_brl, lucro: (a, b) => lucro(b) - lucro(a), nome: (a, b) => a.nome.localeCompare(b.nome, "pt-BR") };
+    return [...f].sort(ord[ordem]);
+  }, [dados, busca, filtro, plano, ordem]);
   if (!dados) return <Carregando erro={erro} />;
   if (dados.length === 0) return <div className="panel"><Vazio icone={<Wallet />}>Nenhum escritório.</Vazio></div>;
+  const ativas = dados.filter((c) => c.situacao === "ativo");
+  const soma = (k: (c: LinhaCarteira) => number) => ativas.reduce((t, c) => t + k(c), 0);
+  const recargasPagas = soma((c) => c.recargas);
   return (
     <>
-      <div className="lst"><table>
-        <thead><tr><th>Escritório</th><th>Modo</th><th>Plano</th><th className="num">Saldo</th><th className="num">Bônus</th><th className="num">A debitar</th>
-          <th className="num">Cobrado no mês</th><th className="num">Custo real</th><th className="num">Margem</th><th>Situação</th><th /></tr></thead>
-        <tbody>{dados.map((c) => (
+      <div className="fin-kpis">
+        <Kpi icone={<Wallet size={16} />} cor="#16a34a" rotulo="Saldo na plataforma" valor={reais(soma((c) => c.saldo_brl))} sub={`${ativas.filter((c) => c.saldo_brl > 0).length} contas com saldo`} />
+        <Kpi icone={<TrendingUp size={16} />} cor="#0ea5e9" rotulo="Total recarregado" valor={reais(soma((c) => c.recarregado_brl))} sub={`${recargasPagas} ${recargasPagas === 1 ? "recarga paga" : "recargas pagas"}`} />
+        <Kpi icone={<Gift size={16} />} cor="#8b5cf6" rotulo="Bônus concedido" valor={reais(soma((c) => c.bonus_total_brl))} sub="não conta como recarga" />
+        <Kpi icone={<BadgeDollarSign size={16} />} cor="#16a34a" rotulo="Cobrado (clientes)" valor={reais(soma((c) => c.gasto_total_brl))} sub="consumo de IA cobrado" />
+        <Kpi icone={<BadgeDollarSign size={16} />} cor="#0a8f35" rotulo="Lucro" valor={reais(soma((c) => c.gasto_total_brl - c.custo_real_total_brl))} sub="cobrado − custo real" />
+        <Kpi icone={<Building2 size={16} />} cor="#f59e0b" rotulo="Contas" valor={String(ativas.length)} sub={`${ativas.filter((c) => c.pausado_por_saldo).length} com a IA pausada por saldo`} />
+      </div>
+      <div className="fin-filtros">
+        <label className="fin-busca"><Search size={15} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar conta..." /></label>
+        <div className="seg" role="group" aria-label="Filtro">
+          {[["ativas", "Ativas"], ["recarregaram", "Já recarregaram"], ["negativo", "Saldo negativo"], ["pausadas", "IA pausada"], ["encerradas", "Encerradas"], ["todas", "Todas"]].map(([v, n]) =>
+            <button key={v} className={filtro === v ? "on" : ""} onClick={() => setFiltro(v)}>{n}</button>)}
+        </div>
+        <select value={plano} onChange={(e) => setPlano(e.target.value)} aria-label="Plano">
+          <option value="">Todos os planos</option><option value="sem">Sem plano</option>
+          {(planos.dados ?? []).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+        </select>
+        <select value={ordem} onChange={(e) => setOrdem(e.target.value as Ordem)} aria-label="Ordenar">
+          <option value="saldo">Maior saldo</option><option value="recarregado">Mais recarregado</option><option value="gasto">Mais gasto</option>
+          <option value="lucro">Mais lucro</option><option value="nome">Nome</option>
+        </select>
+        <span className="fin-conta-n">{lista.length} de {dados.length}</span>
+      </div>
+      <div className="lst fin-tabela"><table>
+        <thead><tr><th>Conta</th><th>Plano</th><th className="num">Saldo</th><th className="num">Recarregado</th><th className="num">Bônus</th>
+          <th className="num">Gasto</th><th className="num">Lucro</th><th className="num">Markup</th><th>Status</th><th /></tr></thead>
+        <tbody>{lista.map((c) => {
+          const lucro = c.gasto_total_brl - c.custo_real_total_brl;
+          return (
+            <tr key={c.id_escritorio} onClick={() => setAberta(c)} style={{ cursor: "pointer" }}>
+              <td><ContaComFoto nome={c.nome} foto={c.foto} />{c.recargas_pendentes > 0 && <span className="chip warn" style={{ marginLeft: 6 }}>{c.recargas_pendentes} pendente(s)</span>}</td>
+              <td className="s">{c.plano ?? "—"}</td>
+              <td className={`num fin-forte${c.saldo_brl < 0 ? " fin-neg" : ""}`}>{reais(c.saldo_brl)}</td>
+              <td className="num" title={c.ultima_recarga_em ? `Última recarga: ${quando(c.ultima_recarga_em)}` : "Nunca recarregou"}>
+                <span className={c.recarregado_brl > 0 ? "fin-recarga" : "muted"}>{reais(c.recarregado_brl)}</span>
+                {c.recargas > 0 && <span className="fin-sub">{c.recargas}×</span>}</td>
+              <td className="num fin-bonus">{reais(c.bonus_total_brl)}</td>
+              <td className="num">{reais(c.gasto_total_brl)}</td>
+              <td className="num fin-lucro">{reais(lucro)}</td>
+              <td className="num">{Math.round((c.markup_efetivo - 1) * 100)}%</td>
+              <td>{c.situacao !== "ativo" ? <span className="chip">encerrada</span> : c.pausado_por_saldo ? <span className="chip bad">IA pausada</span> : <span className="chip ok">ativa</span>}</td>
+              <td><ChevronRight size={16} className="muted" /></td>
+            </tr>
+          );
+        })}</tbody>
+      </table></div>
+      {aberta && <CarteiraDetalhe linha={aberta} planos={planos.dados ?? []} aoFechar={() => { setAberta(null); recarregar(); }} />}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------- histórico de recargas (13/12)
+interface RecargaHist { id: string; id_escritorio: string; escritorio: string; foto: string | null; valor_brl: number; situacao: string;
+  origem: string; metodo: string | null; data: string; motivo: string | null }
+const NOME_ORIGEM: Record<string, string> = { asaas: "Asaas", manual: "Lançada à mão" };
+
+function HistoricoRecargas() {
+  const { dados, erro, recarregar } = useCarregar<RecargaHist[]>("/admin/recargas/historico", [], { guardar: false });
+  const { ocupado, executar } = useAcao();
+  const [confirmar, modal] = useConfirmar();
+  const [busca, setBusca] = useState("");
+  const [situacao, setSituacao] = useState("");
+  const [origem, setOrigem] = useState("");
+  const [dias, setDias] = useState("0");
+  const lista = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    const desde = Number(dias) ? Date.now() - Number(dias) * 86400000 : 0;
+    return (dados ?? []).filter((r) => (!termo || r.escritorio.toLowerCase().includes(termo)) && (!situacao || r.situacao === situacao)
+      && (!origem || r.origem === origem) && (!desde || new Date(r.data).getTime() >= desde));
+  }, [dados, busca, situacao, origem, dias]);
+  if (!dados) return <Carregando erro={erro} />;
+  const pagas = lista.filter((r) => r.situacao === "paga");
+  const pendentes = lista.filter((r) => r.situacao === "pendente");
+  const confirmarPagamento = async (r: RecargaHist) => {
+    if (!await confirmar({ titulo: "Confirmar pagamento", texto: `Creditar ${reais(r.valor_brl)} para ${r.escritorio}? Confira se o valor caiu na conta.`, confirmar: "Confirmar e creditar" })) return;
+    executar(async () => { await enviar(`/admin/recargas/${r.id}/confirmar`, {}); recarregar(); }, "Recarga creditada.");
+  };
+  const origens = [...new Set(dados.map((r) => r.origem))];
+  return (
+    <>
+      {modal}
+      <div className="fin-kpis fin-kpis-3">
+        <Kpi icone={<TrendingUp size={16} />} cor="#0ea5e9" rotulo="Recebido em recargas" valor={reais(pagas.reduce((t, r) => t + r.valor_brl, 0))} sub={`${pagas.length} paga(s) no filtro`} />
+        <Kpi icone={<Wallet size={16} />} cor="#f59e0b" rotulo="Aguardando pagamento" valor={reais(pendentes.reduce((t, r) => t + r.valor_brl, 0))} sub={`${pendentes.length} pedido(s)`} />
+        <Kpi icone={<Building2 size={16} />} cor="#16a34a" rotulo="Contas que recarregaram" valor={String(new Set(pagas.map((r) => r.id_escritorio)).size)} sub="bônus não entra aqui" />
+      </div>
+      <div className="fin-filtros">
+        <label className="fin-busca"><Search size={15} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar conta..." /></label>
+        <div className="seg" role="group" aria-label="Situação">
+          {[["", "Todas"], ["paga", "Pagas"], ["pendente", "Pendentes"], ["cancelada", "Canceladas"]].map(([v, n]) =>
+            <button key={v} className={situacao === v ? "on" : ""} onClick={() => setSituacao(v)}>{n}</button>)}
+        </div>
+        <div className="seg" role="group" aria-label="Período">
+          {[["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"], ["0", "Tudo"]].map(([v, n]) =>
+            <button key={v} className={dias === v ? "on" : ""} onClick={() => setDias(v)}>{n}</button>)}
+        </div>
+        <select value={origem} onChange={(e) => setOrigem(e.target.value)} aria-label="Origem">
+          <option value="">Todas as origens</option>{origens.map((o) => <option key={o} value={o}>{NOME_ORIGEM[o] ?? o}</option>)}
+        </select>
+        <span className="fin-conta-n">{lista.length} recarga(s)</span>
+      </div>
+      {lista.length === 0 ? <div className="panel"><Vazio icone={<Wallet />}>Nenhuma recarga com esse filtro.<br />
+        <span className="muted" style={{ fontSize: 12 }}>Os escritórios recarregam em Créditos (Pix, cartão ou boleto pelo Asaas). Bônus do plano não é recarga.</span></Vazio></div> : (
+        <div className="lst fin-tabela"><table>
+          <thead><tr><th>Data</th><th>Conta</th><th>Método</th><th className="num">Valor</th><th>Status</th><th>Origem</th><th /></tr></thead>
+          <tbody>{lista.map((r) => (
+            <tr key={r.id}>
+              <td className="s num">{quando(r.data)}</td>
+              <td><ContaComFoto nome={r.escritorio} foto={r.foto} /></td>
+              <td className="s">{(r.metodo ?? "—").toUpperCase()}</td>
+              <td className="num fin-forte">{reais(r.valor_brl)}</td>
+              <td><span className={`chip ${r.situacao === "paga" ? "ok" : r.situacao === "pendente" ? "warn" : ""}`}>{r.situacao}</span></td>
+              <td className="s" title={r.motivo ?? ""}>{NOME_ORIGEM[r.origem] ?? r.origem}</td>
+              <td style={{ whiteSpace: "nowrap" }}>{r.situacao === "pendente" && r.origem !== "manual" && <>
+                <button className="btn sm pri" disabled={ocupado} onClick={() => confirmarPagamento(r)}><Check />Confirmar</button>{" "}
+                <button className="btn sm" disabled={ocupado} onClick={() => executar(async () => { await enviar(`/admin/recargas/${r.id}/cancelar`, {}); recarregar(); }, "Recarga cancelada.")}><X />Cancelar</button>
+              </>}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------- faturamento pelos planos (13/12)
+interface DadosFaturamento { mrr_brl: number; arr_brl: number; sem_plano: number; sob_proposta: number; recargas_mes_brl: number; consumo_mes_brl: number;
+  custo_real_mes_brl: number; por_plano: { plano: string; selo: string | null; contas: number; mensal_brl: number; sob_proposta: boolean; total_brl: number }[];
+  contas: { id_escritorio: string; nome: string; foto: string | null; plano: string | null; selo: string | null; mensal_brl: number; sob_proposta: boolean;
+    recargas_mes_brl: number; consumo_mes_brl: number; custo_real_mes_brl: number }[] }
+
+function Faturamento() {
+  const { dados, erro } = useCarregar<DadosFaturamento>("/admin/faturamento", [], { guardar: false });
+  const [busca, setBusca] = useState("");
+  const [plano, setPlano] = useState("");
+  const lista = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return (dados?.contas ?? []).filter((c) => (!termo || c.nome.toLowerCase().includes(termo)) && (!plano || (c.plano ?? "Sem plano") === plano));
+  }, [dados, busca, plano]);
+  if (!dados) return <Carregando erro={erro} />;
+  const maior = Math.max(1, ...dados.por_plano.map((p) => p.total_brl));
+  return (
+    <>
+      <div className="fin-kpis">
+        <Kpi icone={<TrendingUp size={16} />} cor="#16a34a" rotulo="Faturamento mensal (planos)" valor={reais(dados.mrr_brl)} sub="contas ativas × preço do plano" />
+        <Kpi icone={<TrendingUp size={16} />} cor="#0ea5e9" rotulo="Projeção em 12 meses" valor={reais(dados.arr_brl)} sub="mensal × 12" />
+        <Kpi icone={<Wallet size={16} />} cor="#8b5cf6" rotulo="Recargas no mês" valor={reais(dados.recargas_mes_brl)} sub="crédito de IA pago" />
+        <Kpi icone={<BadgeDollarSign size={16} />} cor="#0a8f35" rotulo="Lucro da IA no mês" valor={reais(dados.consumo_mes_brl - dados.custo_real_mes_brl)} sub={`cobrado ${reais(dados.consumo_mes_brl)}`} />
+        <Kpi icone={<Building2 size={16} />} cor="#f59e0b" rotulo="Sem plano" valor={String(dados.sem_plano)} sub="contas ativas sem plano escolhido" />
+        <Kpi icone={<Building2 size={16} />} cor="#64748b" rotulo="Sob proposta" valor={String(dados.sob_proposta)} sub="Diamante (fora da soma)" />
+      </div>
+      <div className="panel fin-planos">
+        <div className="fin-planos-tit">Faturamento por plano</div>
+        {dados.por_plano.map((p) => (
+          <button key={p.plano} className={`fin-plano-linha${plano === p.plano ? " on" : ""}`} onClick={() => setPlano(plano === p.plano ? "" : p.plano)}>
+            <span className="fin-plano-nome">{p.selo ?? "📦"} {p.plano}</span>
+            <span className="fin-plano-qtd">{p.contas} {p.contas === 1 ? "conta" : "contas"}{!p.sob_proposta && p.mensal_brl ? ` × ${reais(p.mensal_brl)}` : ""}</span>
+            <span className="fin-plano-trilho"><i style={{ width: `${(p.total_brl / maior) * 100}%` }} /></span>
+            <b>{p.sob_proposta ? "Sob proposta" : reais(p.total_brl)}</b>
+          </button>
+        ))}
+      </div>
+      <div className="fin-filtros">
+        <label className="fin-busca"><Search size={15} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar conta..." /></label>
+        <select value={plano} onChange={(e) => setPlano(e.target.value)} aria-label="Plano">
+          <option value="">Todos os planos</option>{dados.por_plano.map((p) => <option key={p.plano} value={p.plano}>{p.plano}</option>)}
+        </select>
+        <span className="fin-conta-n">{lista.length} conta(s)</span>
+      </div>
+      <div className="lst fin-tabela"><table>
+        <thead><tr><th>Conta</th><th>Plano</th><th className="num">Mensalidade</th><th className="num">Recargas no mês</th><th className="num">IA cobrada no mês</th><th className="num">Custo real</th></tr></thead>
+        <tbody>{lista.map((c) => (
           <tr key={c.id_escritorio}>
-            <td>{c.nome}{c.recargas_pendentes > 0 && <span className="chip warn" style={{ marginLeft: 6 }}>{c.recargas_pendentes} recarga(s)</span>}</td>
-            <td><span className="chip">{c.modo === "pre_pago" ? "pré-pago" : "só registrar"}</span></td>
-            <td>{c.plano ?? "—"}</td>
-            <td className="num">{reais(c.saldo_brl)}</td>
-            <td className="num">{reais(c.bonus_brl)}</td>
-            <td className="num">{reais(c.pendente_brl)}</td>
-            <td className="num">{reais(c.cobrado_brl)}</td>
-            <td className="num" title={usd(c.custo_usd)}>{reais(c.custo_brl_real)}</td>
-            <td className="num">{reais(c.cobrado_brl - c.custo_brl_real)}</td>
-            <td>{c.pausado_por_saldo ? <span className="chip bad">IA pausada</span> : <span className="chip ok">ativa</span>}</td>
-            <td><button className="btn" onClick={() => setAberta(c)}>Abrir</button></td>
+            <td><ContaComFoto nome={c.nome} foto={c.foto} /></td>
+            <td>{c.plano ? `${c.selo ?? ""} ${c.plano}` : <span className="chip warn">sem plano</span>}</td>
+            <td className="num fin-forte">{c.sob_proposta ? "Sob proposta" : reais(c.mensal_brl)}</td>
+            <td className="num">{reais(c.recargas_mes_brl)}</td>
+            <td className="num">{reais(c.consumo_mes_brl)}</td>
+            <td className="num muted">{reais(c.custo_real_mes_brl)}</td>
           </tr>
         ))}</tbody>
       </table></div>
-      {aberta && <CarteiraDetalhe linha={aberta} planos={planos.dados ?? []} aoFechar={() => { setAberta(null); recarregar(); }} />}
     </>
   );
 }

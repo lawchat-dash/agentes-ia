@@ -896,10 +896,22 @@ async def listar_carteiras(pedido: Request, _: Contexto = Depends(ADMIN)) -> lis
                    (select coalesce(sum(ch.custo_brl), 0)::float8 from agentesia_chamadas_ia ch
                      where ch.id_escritorio = e.id and ch.cobranca = 'pendente') as pendente_brl,
                    m.custo_usd, m.custo_brl_real, m.cobrado_brl,
-                   (select count(*)::int from agentesia_recargas r where r.id_escritorio = e.id and r.situacao = 'pendente') as recargas_pendentes
+                   (select count(*)::int from agentesia_recargas r where r.id_escritorio = e.id and r.situacao = 'pendente') as recargas_pendentes,
+                   e.situacao, coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.config->'dados_escritorio'->>'logo', '')) as foto, coalesce(c.markup, (select markup from agentesia_cobranca_config where vigente_desde <= now()
+                                                     order by vigente_desde desc, criado_em desc limit 1), 1)::float8 as markup_efetivo,
+                   t.recarregado_brl, t.recargas, t.ultima_recarga_em, t.bonus_total_brl, t.gasto_total_brl,
+                   (select coalesce(sum(ch.custo_brl_real), 0)::float8 from agentesia_chamadas_ia ch
+                     where ch.id_escritorio = e.id and ch.cobranca <> 'isenta') as custo_real_total_brl
             from agentesia_escritorios e
             left join agentesia_carteiras c on c.id_escritorio = e.id
             left join agentesia_planos p on p.id = c.id_plano
+            -- 13/12 (dono, Financeiro): o que cada conta já recarregou, ganhou de bônus e gastou desde o início (livro).
+            left join lateral (select coalesce(sum(mv.valor_brl) filter (where mv.tipo = 'recarga'), 0)::float8 as recarregado_brl,
+                                      count(*) filter (where mv.tipo = 'recarga')::int as recargas,
+                                      max(mv.criado_em) filter (where mv.tipo = 'recarga') as ultima_recarga_em,
+                                      coalesce(sum(mv.valor_brl) filter (where mv.tipo in ('bonus_plano', 'bonus_manual')), 0)::float8 as bonus_total_brl,
+                                      coalesce(-sum(mv.valor_brl) filter (where mv.tipo = 'consumo'), 0)::float8 as gasto_total_brl
+                                 from agentesia_carteira_movimentos mv where mv.id_escritorio = e.id) t on true
             left join lateral (select coalesce(sum(ch.custo_usd), 0)::float8 as custo_usd,
                                       coalesce(sum(ch.custo_brl_real), 0)::float8 as custo_brl_real,
                                       coalesce(sum(ch.custo_brl), 0)::float8 as cobrado_brl
@@ -1027,6 +1039,64 @@ async def listar_recargas(pedido: Request, situacao: str | None = None, _: Conte
            left join agentesia_usuarios u on u.id = r.pedido_por left join agentesia_usuarios c on c.id = r.confirmada_por
            where ($1::text is null or r.situacao = $1) order by (r.situacao = 'pendente') desc, r.criado_em desc limit 300""",
         situacao))
+
+
+@api.get("/admin/recargas/historico")
+async def historico_recargas(pedido: Request, _: Contexto = Depends(ADMIN)) -> list[dict[str, Any]]:
+    """13/12 (dono, Financeiro › Recargas): todo dinheiro que entrou como recarga, de todas as contas. Pedidos do
+    Asaas/manuais (qualquer situação) e créditos de recarga lançados à mão no livro. Bônus NÃO é recarga e não entra."""
+    pool = _pool(pedido)
+    await _exigir_007(pool)
+    return _linhas(await pool.fetch(
+        """select * from (
+             select r.id, r.id_escritorio, e.nome as escritorio, coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.config->'dados_escritorio'->>'logo', '')) as foto, r.valor_brl::float8 as valor_brl, r.situacao,
+                    r.gateway as origem, r.metodo, coalesce(r.paga_em, r.criado_em) as data, r.criado_em, r.paga_em,
+                    r.observacao as motivo
+               from agentesia_recargas r join agentesia_escritorios e on e.id = r.id_escritorio
+             union all
+             select m.id, m.id_escritorio, e.nome, coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.config->'dados_escritorio'->>'logo', '')), m.valor_brl::float8, 'paga', 'manual', 'lançamento', m.criado_em,
+                    m.criado_em, m.criado_em, m.motivo
+               from agentesia_carteira_movimentos m join agentesia_escritorios e on e.id = m.id_escritorio
+              where m.tipo = 'recarga' and m.id_recarga is null
+           ) x order by data desc limit 1000"""))
+
+
+@api.get("/admin/faturamento")
+async def faturamento(pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """13/12 (dono): quanto entra por mês pelos planos (cada conta ativa × preço mensal do plano), com as recargas e
+    o consumo de IA do mês ao lado. Diamante é sob proposta (sem valor no catálogo) e aparece à parte."""
+    pool = _pool(pedido)
+    await _exigir_007(pool)
+    contas = _linhas(await pool.fetch(
+        f"""select e.id as id_escritorio, e.nome, coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.config->'dados_escritorio'->>'logo', '')) as foto, p.id as id_plano, p.nome as plano, p.selo, p.ordem,
+                   coalesce(p.preco_mensal_brl, 0)::float8 as mensal_brl, coalesce(p.sob_proposta, false) as sob_proposta,
+                   coalesce(p.bonus_mensal_brl, 0)::float8 as bonus_mensal_brl,
+                   (select coalesce(sum(m.valor_brl), 0)::float8 from agentesia_carteira_movimentos m where m.id_escritorio = e.id
+                      and m.tipo = 'recarga' and m.criado_em >= {_inicio_mes_sql()}) as recargas_mes_brl,
+                   (select coalesce(sum(ch.custo_brl), 0)::float8 from agentesia_chamadas_ia ch where ch.id_escritorio = e.id
+                      and ch.cobranca <> 'isenta' and ch.criado_em >= {_inicio_mes_sql()}) as consumo_mes_brl,
+                   (select coalesce(sum(ch.custo_brl_real), 0)::float8 from agentesia_chamadas_ia ch where ch.id_escritorio = e.id
+                      and ch.cobranca <> 'isenta' and ch.criado_em >= {_inicio_mes_sql()}) as custo_real_mes_brl
+            from agentesia_escritorios e
+            left join agentesia_carteiras c on c.id_escritorio = e.id
+            left join agentesia_planos p on p.id = c.id_plano
+           where e.situacao = 'ativo'
+           order by p.ordem nulls last, e.nome"""))
+    por_plano: dict[str, dict[str, Any]] = {}
+    for c in contas:
+        chave = c["plano"] or "Sem plano"
+        item = por_plano.setdefault(chave, {"plano": chave, "selo": c["selo"], "ordem": c["ordem"] if c["ordem"] is not None else 999,
+                                            "contas": 0, "mensal_brl": c["mensal_brl"], "sob_proposta": c["sob_proposta"], "total_brl": 0.0})
+        item["contas"] += 1
+        item["total_brl"] += 0 if c["sob_proposta"] else c["mensal_brl"]
+    mrr = round(sum(0 if c["sob_proposta"] else c["mensal_brl"] for c in contas), 2)
+    return {"mrr_brl": mrr, "arr_brl": round(mrr * 12, 2), "contas": contas,
+            "por_plano": sorted(por_plano.values(), key=lambda x: x["ordem"]),
+            "sem_plano": sum(1 for c in contas if not c["plano"]),
+            "sob_proposta": sum(1 for c in contas if c["sob_proposta"]),
+            "recargas_mes_brl": round(sum(c["recargas_mes_brl"] for c in contas), 2),
+            "consumo_mes_brl": round(sum(c["consumo_mes_brl"] for c in contas), 2),
+            "custo_real_mes_brl": round(sum(c["custo_real_mes_brl"] for c in contas), 2)}
 
 
 @api.post("/admin/recargas/{id_recarga}/confirmar")

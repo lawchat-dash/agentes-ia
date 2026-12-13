@@ -3,16 +3,21 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, Bot, Building2, Check, CheckCircle2, ChevronDown, Clock, ExternalLink, RefreshCw, Search, Send, ShieldCheck, XCircle } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { enviar } from "../api";
+import { enviar, quando as quandoCurto } from "../api";
 import { Alerta, Carregando, Modal, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import "./adminContas.css";
+import "./contaDetalhe.css";
+import { reais } from "./Carteira";
 
 /** GET /api/admin/escritorios/primeiros-passos: os 7 primeiros passos de cada conta (app/gestao/primeiros_passos.py). */
 interface Progresso { feitos: number; total: number; completo: boolean; faltam: string[] }
 
-interface ContaEmpresa { nome?: string | null; razao_social?: string | null; documento?: string | null; documento_formatado?: string | null;
+/** GET /api/admin/carteiras: uma linha por escritório (resumo da carteira e das recargas). */
+interface ResumoCarteira { id_escritorio: string; id_plano: string | null; saldo_brl?: number; pausado_por_saldo?: boolean; recarregado_brl?: number; recargas?: number; ultima_recarga_em?: string | null;
+  bonus_total_brl?: number; gasto_total_brl?: number; custo_real_total_brl?: number; markup_efetivo?: number; situacao?: string }
+interface ContaEmpresa { criada_em?: string | null; nome?: string | null; razao_social?: string | null; documento?: string | null; documento_formatado?: string | null;
   tipo_pessoa?: string | null; administrador?: string | null; email_contato?: string | null; telefone?: string | null; ativa?: boolean; foto?: string | null;
   endereco?: { city?: string; state?: string } }
 interface Linha { id: string; nome: string; situacao: string; ia_desligada: boolean; id_conta_helena: string | null; criado_em: string; agentes: number; agentes_ativos: number; erros_abertos: number; helena: string | null; id_responsavel: string | null; responsavel: string | null;
@@ -153,7 +158,7 @@ export function TelaAdminEscritorios() {
   const navegar = useNavigate();
   const { dados, erro, recarregar: recarregarContas } = useCarregar<Linha[]>("/admin/escritorios");
   const progresso = useCarregar<Record<string, Progresso>>("/admin/escritorios/primeiros-passos");
-  const carteiras = useCarregar<{ id_escritorio: string; id_plano: string | null }[]>("/admin/carteiras");
+  const carteiras = useCarregar<ResumoCarteira[]>("/admin/carteiras");
   const planos = useCarregar<{ id: string; nome: string; selo?: string | null; ativo: boolean }[]>("/admin/planos");
   const recarregar = () => { recarregarContas(); progresso.recarregar(); carteiras.recarregar(); };
   const planoDe = (id: string) => carteiras.dados?.find((c) => c.id_escritorio === id)?.id_plano ?? "";
@@ -174,6 +179,8 @@ export function TelaAdminEscritorios() {
   const [habilitar, setHabilitar] = useState<Linha | null>(null);
   const [passos, setPassos] = useState<Linha | null>(null);
   const [acesso, setAcesso] = useState<Linha | null>(null);
+  const [detalhe, setDetalhe] = useState<string | null>(null);
+  const linhaDetalhe = detalhe ? linhas.find((x) => x.id === detalhe) ?? null : null;
   const conferir = useAcao();
   const [conferencia, setConferencia] = useState<Conferencia | null>(null);
   const conferirContas = () => conferir.executar(async () => {
@@ -286,9 +293,11 @@ export function TelaAdminEscritorios() {
                 <tr key={l.id}>
                   <td style={{ paddingTop: 10, paddingBottom: 10 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <FotoConta nome={l.nome} foto={l.conta_lawchat && !c.foto ? fotoLawChat : c.foto} />
+                      <button type="button" className="cd-abrir" onClick={() => setDetalhe(l.id)} aria-label={`Ver detalhes de ${l.nome}`}>
+                        <FotoConta nome={l.nome} foto={l.conta_lawchat && !c.foto ? fotoLawChat : c.foto} /></button>
                       <div style={{ minWidth: 0 }}>
-                        <div className="t contas-nome">{l.nome}{l.conta_lawchat && <span className="chip ac" style={{ marginLeft: 6 }}>Conta admin LawChat</span>}</div>
+                        <div className="t contas-nome cd-clicavel" role="button" tabIndex={0} title="Ver detalhes da conta"
+                          onClick={() => setDetalhe(l.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetalhe(l.id); } }}>{l.nome}{l.conta_lawchat && <span className="chip ac" style={{ marginLeft: 6 }}>Conta admin LawChat</span>}</div>
                         <div className="s contas-sub">{c.razao_social ?? (l.id_conta_helena ? "—" : "sem conta no LawChat")}
                           {(c.documento_formatado ?? c.documento) && <span className="mono"> · {c.documento_formatado ?? c.documento}{c.tipo_pessoa ? ` ${c.tipo_pessoa}` : ""}</span>}</div>
                       </div>
@@ -312,6 +321,7 @@ export function TelaAdminEscritorios() {
                   <td>
                     <SeletorPlano planos={planos.dados ?? []} atual={planoDe(l.id)} nome={l.nome}
                       desativado={!carteiras.dados || !planos.dados || linhaOcupada === l.id} aoTrocar={(id) => trocarPlano(l, id)} />
+                    <SaldoLinha carteira={carteiras.dados?.find((x) => x.id_escritorio === l.id)} />
                   </td>
                   <td><CelulaProgresso p={progresso.dados?.[l.id]} carregando={!progresso.dados && !progresso.erro} />
                     <div className="s contas-sync" title={quando(l.sincronizado_em)}>sync {haQuanto(l.sincronizado_em)}</div></td>
@@ -336,10 +346,187 @@ export function TelaAdminEscritorios() {
         aoVerPassos={() => { setPassos(habilitar); setHabilitar(null); }} aoAtivarProduto={() => ativarPrimeiro(habilitar.id)} />}
       {conferencia && <ResultadoConferencia dados={conferencia} aoFechar={() => setConferencia(null)}
         aoEntrar={(id) => { setConferencia(null); entrar(id); }} />}
+      {linhaDetalhe && <ContaDetalhe linha={linhaDetalhe} carteira={carteiras.dados?.find((x) => x.id_escritorio === linhaDetalhe.id) ?? null}
+        planos={planos.dados ?? []} planoAtual={planoDe(linhaDetalhe.id)}
+        planoDesativado={!carteiras.dados || !planos.dados || linhaOcupada === linhaDetalhe.id}
+        aoTrocarPlano={(id) => trocarPlano(linhaDetalhe, id)} aoEntrar={() => entrar(linhaDetalhe.id)}
+        aoPassos={() => { setDetalhe(null); setPassos(linhaDetalhe); }} aoHabilitar={() => { setDetalhe(null); setHabilitar(linhaDetalhe); }}
+        aoMudar={() => carteiras.recarregar()} aoFechar={() => setDetalhe(null)} />}
       {acesso && <EnviarAcesso linha={acesso} aoFechar={() => setAcesso(null)} />}
       {passos && <PassosDaConta linha={passos} aoFechar={() => { setPassos(null); recarregar(); }} aoAtivarProduto={() => ativarPrimeiro(passos.id)} />}
     </>
   );
+}
+
+const NOME_MOVIMENTO: Record<string, string> = { recarga: "Recarga", bonus_plano: "Bônus do plano", bonus_manual: "Bônus LawChat", ajuste: "Ajuste" };
+interface MovimentoCarteira { id: string; tipo: string; valor_brl: number; criado_em: string; motivo?: string | null }
+interface DetalheCarteira { saldo_brl?: number; bonus_brl?: number; disponivel_brl?: number; modo?: string; pausado_por_saldo?: boolean; markup?: number | null;
+  extrato?: MovimentoCarteira[] }
+
+/** Linha "rótulo / valor" dos cartões do detalhe da conta. */
+function CampoDetalhe({ rotulo, valor, mono }: { rotulo: string; valor?: string | null; mono?: boolean }) {
+  return <div className="cd-campo"><span className="cd-lbl">{rotulo}</span><span className={`cd-val${mono ? " mono" : ""}`}>{valor || "—"}</span></div>;
+}
+
+/** Detalhes da conta (clique no nome ou na foto): empresa, plano, função de agente e saldo/recargas com a margem interna. */
+function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado, aoTrocarPlano, aoEntrar, aoPassos, aoHabilitar, aoMudar, aoFechar }: {
+  linha: Linha; carteira: ResumoCarteira | null; planos: PlanoOpcao[]; planoAtual: string; planoDesativado: boolean;
+  aoTrocarPlano: (id: string) => void; aoEntrar: () => void; aoPassos: () => void; aoHabilitar: () => void; aoMudar: () => void; aoFechar: () => void;
+}) {
+  const c = l.conta_helena ?? {};
+  const det = useCarregar<DetalheCarteira>(`/admin/carteiras/${l.id}`);
+  const { ocupado, executar } = useAcao();
+  const [lancando, setLancando] = useState<"bonus_manual" | "ajuste" | null>(null);
+  const [valor, setValor] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [classeSit, textoSit] = SITUACAO_CONTA[l.situacao] ?? ["", l.situacao];
+  const [classeWh, textoWh] = WEBHOOK[l.webhook ?? "pending"];
+  const foto = l.conta_lawchat && !c.foto ? fotoLawChat : c.foto;
+  const cidade = c.endereco?.city ? `${c.endereco.city}${c.endereco.state ? `/${c.endereco.state}` : ""}` : null;
+  const gasto = carteira?.gasto_total_brl ?? 0;
+  const custo = carteira?.custo_real_total_brl ?? 0;
+  const markup = carteira?.markup_efetivo != null ? Math.round((carteira.markup_efetivo - 1) * 1000) / 10 : null;
+  const numero = Number(valor.replace(",", "."));
+  const valido = valor.trim() !== "" && Number.isFinite(numero) && numero !== 0 && (lancando === "ajuste" || numero > 0) && motivo.trim().length >= 3;
+  const movimentos = (det.dados?.extrato ?? []).filter((m) => m.tipo in NOME_MOVIMENTO).slice(0, 12);
+  const abrirLancamento = (tipo: "bonus_manual" | "ajuste") => { setLancando(lancando === tipo ? null : tipo); setValor(""); setMotivo(""); };
+  const lancar = () => executar(async () => {
+    await enviar(`/admin/carteiras/${l.id}/lancamentos`, { tipo: lancando, valor_brl: numero, motivo: motivo.trim() });
+    setLancando(null); setValor(""); setMotivo(""); det.recarregar(); aoMudar();
+  }, lancando === "ajuste" ? "Ajuste lançado." : "Bônus creditado.");
+  return (
+    <Modal titulo={`Conta · ${l.nome}`} largura={760} aoFechar={aoFechar}
+      rodape={<><span className="sp" /><button className="btn" onClick={aoFechar}>Fechar</button></>}>
+      <div className="cd">
+        <div className="cd-topo">
+          <FotoGrande nome={l.nome} foto={foto} />
+          <div className="cd-ident">
+            <div className="cd-nome">{l.nome}</div>
+            <div className="cd-razao">{c.razao_social ?? (l.id_conta_helena ? "—" : "sem conta no LawChat")}</div>
+            <div className="cd-chips">
+              <span className={`chip ${classeSit}`}><span className="d" />{textoSit}</span>
+              <span className={`chip ${l.agente_habilitado ? "ok" : ""}`}><span className="d" />Agente: {l.agente_habilitado ? "habilitado" : "desativado"}</span>
+              <span className={`chip ${classeWh}`} title={l.sync_helena?.erro ?? "Webhook da conta"}><span className="d" />Sync: {textoWh}</span>
+            </div>
+          </div>
+          <button className="btn pri" onClick={aoEntrar}><ExternalLink />Acessar como cliente</button>
+        </div>
+
+        <div className="cd-tres">
+          <div className="cd-card"><span className="cd-lbl">ID da conta (LawChat)</span>
+            <span className="cd-val mono cd-trunca" title={l.id_conta_helena ?? ""}>{l.id_conta_helena ?? "—"}</span></div>
+          <div className="cd-card"><span className="cd-lbl">Última sincronização</span><span className="cd-val">{quando(l.sincronizado_em)}</span></div>
+          <div className="cd-card"><span className="cd-lbl">Criada em</span>
+            <span className="cd-val">{new Date(c.criada_em ?? l.criado_em).toLocaleDateString("pt-BR")}</span></div>
+        </div>
+
+        <div className="cd-dois">
+          <div className="cd-card">
+            <div className="cd-tit">Empresa</div>
+            <CampoDetalhe rotulo={c.tipo_pessoa === "PF" ? "CPF" : "CNPJ / CPF"} valor={c.documento_formatado ?? c.documento} mono />
+            <CampoDetalhe rotulo="E-mail" valor={c.email_contato} />
+            <CampoDetalhe rotulo="Telefone" valor={c.telefone} />
+            {cidade && <CampoDetalhe rotulo="Cidade" valor={cidade} />}
+            <CampoDetalhe rotulo="Situação" valor={textoSit} />
+          </div>
+          <div className="cd-card">
+            <div className="cd-tit">Administrador</div>
+            <CampoDetalhe rotulo="Nome" valor={c.administrador ?? c.razao_social} />
+            {c.administrador && c.razao_social && <CampoDetalhe rotulo="Razão social" valor={c.razao_social} />}
+          </div>
+        </div>
+
+        <div className="cd-dois">
+          <div className="cd-card">
+            <div className="cd-tit">Plano</div>
+            <SeletorPlano planos={planos} atual={planoAtual} nome={l.nome} desativado={planoDesativado} aoTrocar={aoTrocarPlano} />
+          </div>
+          <div className="cd-card">
+            <div className="cd-tit">Funções</div>
+            {l.agente_habilitado ? (
+              <div className="cd-funcao">
+                <span className="cd-ok"><CheckCircle2 size={16} aria-hidden />Função de agente habilitada</span>
+                <button className="btn sm ghost" onClick={aoPassos}>Ver passos da integração</button>
+              </div>
+            ) : (
+              <button className="btn sm" onClick={aoHabilitar} disabled={!l.id_conta_helena}
+                title={l.id_conta_helena ? "Habilitar a função de agente (integração inicial)" : "Sincronize com o LawChat antes"}><Bot />Habilitar função de agente</button>
+            )}
+          </div>
+        </div>
+
+        <div className="cd-card">
+          <div className="cd-tit">Saldo &amp; recargas</div>
+          <div className="cd-kpis">
+            <div><span className="cd-lbl">Saldo atual</span><span className="cd-kpi">{det.dados ? reais(det.dados.saldo_brl) : "…"}</span>
+              {det.dados?.pausado_por_saldo && <span className="chip bad">IA pausada</span>}</div>
+            <div><span className="cd-lbl">Recarregado total</span><span className="cd-kpi">{carteira ? reais(carteira.recarregado_brl) : "—"}</span>
+              <span className="cd-sub">{carteira?.recargas ?? 0} {carteira?.recargas === 1 ? "recarga" : "recargas"}{carteira?.ultima_recarga_em ? ` · última ${quandoCurto(carteira.ultima_recarga_em)}` : ""}</span></div>
+            <div><span className="cd-lbl">Gasto total</span><span className="cd-kpi">{carteira ? reais(gasto) : "—"}</span></div>
+          </div>
+          <div className="cd-interno">
+            <div className="cd-interno-tit">Interno · controle de margem (o cliente não vê)</div>
+            <div className="cd-interno-grid">
+              <div><span className="cd-lbl">Bônus concedido</span><b>{reais(carteira?.bonus_total_brl)}</b></div>
+              <div><span className="cd-lbl">Custo real (tokens)</span><b>{reais(custo)}</b></div>
+              <div><span className="cd-lbl">Lucro</span><b className={gasto - custo < 0 ? "cd-neg" : ""}>{reais(gasto - custo)}</b></div>
+              <div><span className="cd-lbl">Markup</span><b>{markup == null ? "—" : `Markup +${markup.toLocaleString("pt-BR")}%`}</b></div>
+            </div>
+            <div className="cd-acoes">
+              <button className={`btn sm${lancando === "bonus_manual" ? " pri" : ""}`} onClick={() => abrirLancamento("bonus_manual")}>Creditar bônus</button>
+              <button className={`btn sm${lancando === "ajuste" ? " pri" : ""}`} onClick={() => abrirLancamento("ajuste")}>Ajustar (±)</button>
+            </div>
+            {lancando && (
+              <div className="cd-form">
+                <label className="field"><span className="lbl">{lancando === "ajuste" ? "Valor (R$, use - para tirar)" : "Valor do bônus (R$)"}</span>
+                  <input className="inp" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder={lancando === "ajuste" ? "ex.: -10,00" : "ex.: 50,00"} /></label>
+                <label className="field cd-motivo"><span className="lbl">Motivo</span>
+                  <input className="inp" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="mínimo 3 letras" /></label>
+                <button className="btn sm pri" disabled={!valido || ocupado} onClick={() => void lancar()}>{ocupado ? "Lançando…" : "Lançar"}</button>
+                <button className="btn sm ghost" disabled={ocupado} onClick={() => setLancando(null)}>Cancelar</button>
+              </div>
+            )}
+          </div>
+          {!det.dados ? <Carregando erro={det.erro} /> : movimentos.length === 0 ? (
+            <p className="muted cd-vazio">Nenhuma recarga ou bônus ainda.</p>
+          ) : (
+            <div className="lst cd-tabela"><table>
+              <thead><tr><th>Data</th><th>Valor</th><th>Tipo</th></tr></thead>
+              <tbody>{movimentos.map((m) => (
+                <tr key={m.id}>
+                  <td title={m.motivo ?? ""}>{quandoCurto(m.criado_em)}</td>
+                  <td className={`num${m.valor_brl < 0 ? " cd-neg" : ""}`}>{reais(m.valor_brl)}</td>
+                  <td>{NOME_MOVIMENTO[m.tipo]}{m.motivo ? <span className="muted"> · {m.motivo}</span> : null}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Saldo da carteira na linha da tabela: vermelho quando negativo; "IA pausada" quando o saldo travou a IA. */
+function SaldoLinha({ carteira }: { carteira?: ResumoCarteira }) {
+  if (!carteira) return null;
+  const saldo = carteira.saldo_brl ?? 0;
+  return (
+    <div className="cd-saldo-linha" title="Saldo da carteira (sem o bônus)">
+      <span className="cd-saldo-lbl">Saldo</span>
+      <b className={saldo < 0 ? "cd-neg" : ""}>{reais(saldo)}</b>
+      {carteira.pausado_por_saldo && <span className="chip bad">IA pausada</span>}
+    </div>
+  );
+}
+
+/** Logo grande do cabeçalho do detalhe; sem foto (ou se não carregar), a inicial num quadrado verde. */
+function FotoGrande({ nome, foto }: { nome: string; foto?: string | null }) {
+  const [falhou, setFalhou] = useState(false);
+  if (foto && (foto.startsWith("https://") || foto.startsWith("/")) && !falhou) {
+    return <img className="cd-foto" src={foto} alt="" aria-hidden referrerPolicy="no-referrer" onError={() => setFalhou(true)} />;
+  }
+  return <span className="cd-foto cd-inicial" aria-hidden>{(nome || "?").charAt(0).toUpperCase()}</span>;
 }
 
 type PlanoOpcao = { id: string; nome: string; selo?: string | null; ativo: boolean };

@@ -1207,7 +1207,8 @@ async def ver_integracoes(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> d
     end = c.get("endereco") or {}
     empresa = {"nome": c.get("nome") or (escritorio or {}).get("nome"), "razao_social": c.get("razao_social"),
                "documento": c.get("documento_formatado"), "tipo_pessoa": c.get("tipo_pessoa"),
-               "email": c.get("email_contato"), "telefone": c.get("telefone"), "foto": c.get("foto"),
+               "email": c.get("email_contato"), "telefone": c.get("telefone"),
+               "foto": c.get("foto") or (((escritorio or {}).get("config") or {}).get("dados_escritorio") or {}).get("logo"),
                "cidade": " / ".join(x for x in (end.get("city"), end.get("state")) if x) or None,
                "sincronizado_em": (escritorio or {}).get("sincronizado_em")}
     return {"integracoes": integracoes, "canais": canais, "empresa": empresa,
