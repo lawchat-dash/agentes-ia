@@ -336,6 +336,8 @@ _NAO_E_NOME = {"ola", "oi", "bom", "boa", "dia", "tarde", "noite", "eu", "minha"
                "cadastro", "cadunico", "unico", "cras", "bolsa", "inss", "loas", "bpc", "beneficio", "laudo", "renda", "gravida", "gestante", "gravidez", "mae", "bebe", "nenem",
                "filho", "filha", "esposa", "marido", "desempregada", "desempregado", "autonoma", "autonomo", "mei", "clt",
                # Auxílio-Acidente (teste do dono, 01/12: "carpinteiro" à pergunta de nome e profissão virou nome)
+               # 13/12 (Coelho): "Promotor de vendas" virou o nome ("Oi, Promotor!" no follow-up)
+               "promotor", "promotora", "repositor", "repositora", "operador", "operadora", "atendente", "zelador",
                "carpinteiro", "carpinteira", "digitador", "digitadora", "eletricista", "soldador", "servente", "pintor",
                "mecanico", "cozinheiro", "cozinheira", "faxineira", "faxineiro", "diarista", "vendedor", "vendedora",
                "costureira", "operador", "operadora", "agricultor", "agricultora", "lavrador", "lavradora", "pescador",

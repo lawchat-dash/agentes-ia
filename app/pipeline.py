@@ -658,21 +658,14 @@ class Atendimento:
         """Grava a fala, cancela o follow-up e pausa a IA de uma vez. Se falhar, nada fica pela metade:
         evento crítico 'pausa_falhou' (vai para a central da LawChat) e o reenvio do webhook volta a valer."""
         pausa = self._pausa_por_humano(lead, agente)
-        if pausa and self._BOAS_VINDAS_AUTOMATICA.search(
-                unicodedata.normalize("NFKD", str(evento.texto or "")).encode("ascii", "ignore").decode()):
-            # 09/12 20:17 (Coelho): a saudação automática do WhatsApp do escritório ("Olá! É um prazer conversar com
-            # você! Me conta...") saiu em massa e pausou a IA em vários leads no meio da conversa, como se a equipe
-            # tivesse assumido; os leads responderam e ficaram sem resposta. Saudação automática não pausa a IA.
-            pausa = None
-        if pausa and filtro.AGUARDANDO.search(evento.texto or ""):
-            # 11/12 (lead da Coelho, nunca atendido): o "🕘 Aguardando mensagem" do WhatsApp do escritório chegou como fala
-            # da equipe e pausou a IA. É aviso do WhatsApp, não a equipe.
-            pausa = None
-        if pausa and evento.tipo in ("audio", "video") and await self._midia_automatica(lead):
-            # 11/12 (mesmo lead): dois áudios da "equipe" 1 min depois da 1ª mensagem do lead eram o fluxo automático do
-            # escritório; a IA pausou e ninguém atendeu. Áudio ou vídeo da equipe nos 3 primeiros minutos do lead, sem
-            # nenhuma fala escrita da equipe antes, é automação: não pausa.
-            pausa = None
+        texto_ascii = unicodedata.normalize("NFKD", str(evento.texto or "")).encode("ascii", "ignore").decode()
+        if self._BOAS_VINDAS_AUTOMATICA.search(texto_ascii) or filtro.AGUARDANDO.search(evento.texto or "") or (
+                evento.tipo in ("audio", "video") and await self._midia_automatica(lead)):
+            # 13/12 (Coelho): a saudação automática do WhatsApp do escritório era gravada como fala da equipe ('humano').
+            # Não pausava mais a IA, mas cancelava o follow-up ("equipe_falou") e 12 leads ativos ficaram sem toque
+            # nenhum. Mensagem automática do escritório fica como 'automacao': não pausa nem cancela o follow-up.
+            await self._gravar(lead, evento, "automacao")
+            return {"feito": "gravado", "autor": "automacao", "id_lead": lead.id}
         try:
             id_mensagem = await self.repo.registrar_fala_do_atendente(
                 lead=lead, tipo=evento.tipo, texto=evento.texto, texto_extraido=evento.texto_extraido,

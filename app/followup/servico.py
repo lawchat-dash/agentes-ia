@@ -23,6 +23,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -36,7 +37,13 @@ from app.modelo import ErroModelo, Modelo
 log = logging.getLogger("agentesia.followup")
 RESERVA_MIN = 15
 MAX_TENTATIVAS = 3
-TEXTO_RESERVA = "Oi{virgula}{nome}! Passando para saber se ficou alguma dúvida. Quando puder, é só me responder por aqui."
+# 13/12 (varredura): a reserva "Passando para saber se ficou alguma dúvida" saía igual ao toque genérico que os ângulos
+# por etapa vieram trocar. A reserva só retoma a conversa, sem pergunta de "dúvida".
+TEXTO_RESERVA = "Oi{virgula}{nome}! Sigo aqui para continuar o seu atendimento. Quando puder, me responde por aqui."
+# "Obrigado", "ok", emoji: cortesia depois de um pedido de tempo não desfaz a pausa (13/12, Coelho: "🤝 obrigado" apagou a
+# pausa de 30 dias e a cadência normal voltou no dia seguinte).
+_SO_CORTESIA = re.compile(r"^(?:\W|_|ok|okay|blz|beleza|obrigad[oa]|obg|valeu|vlw|ta|ta bom|certo|combinado|amem|"
+                          r"deus abencoe|tmj|show|top|joia|sim|s)*$")
 
 ESQUEMA = agente_fu.ESQUEMA_MENSAGENS
 INTERVALO_PADRAO_S = 60.0
@@ -165,6 +172,9 @@ async def agendar(pool: asyncpg.Pool, id_lead: str, base: datetime) -> datetime 
 async def _agendar(pool: asyncpg.Pool, id_lead: str, base: datetime) -> datetime | None:
     async with pool.acquire() as conexao, conexao.transaction():
         lead = await _contexto_do_lead(conexao, id_lead)
+        pausa_antes = await conexao.fetchval(
+            """select max(agendado_para) from agentesia_followups
+               where id_lead = $1::uuid and situacao in ('pendente', 'reservado')""", id_lead)
         await conexao.execute(
             """update agentesia_followups set situacao = 'cancelado', motivo = 'nova_resposta_da_ia'
                where id_lead = $1::uuid and situacao in ('pendente', 'reservado')""", id_lead)
@@ -173,7 +183,8 @@ async def _agendar(pool: asyncpg.Pool, id_lead: str, base: datetime) -> datetime
         config = regras.Config.de(lead["config_agente"].get("followup"))
         if not config.ativo or lead["estado"] != "ativo" or not config.vale_para(lead["etapa"], _etapas_de_conversa(lead)):
             return None
-        if regras.pediu_para_parar(await ultima_do_lead(conexao, id_lead)):
+        ultima = await ultima_do_lead(conexao, id_lead)
+        if regras.pediu_para_parar(ultima):
             # Pediu para parar: não agenda e deixa marcado (o painel mostra o motivo na lista do follow-up).
             await conexao.execute(
                 """insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para, situacao, motivo)
@@ -183,6 +194,9 @@ async def _agendar(pool: asyncpg.Pool, id_lead: str, base: datetime) -> datetime
         quando = regras.horario_do_passo(base, 0, config, str(id_lead))
         if quando is None:
             return None
+        maior = max((p.apos_horas for p in config.passos), default=0)
+        if pausa_antes and pausa_antes > quando + timedelta(hours=maior) and _SO_CORTESIA.match(regras._sem_acento(ultima or "").strip()):
+            quando = pausa_antes            # pausa pedida pelo lead continua: só cortesia depois dela
         await conexao.execute(
             """insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para)
                values ($1, $2, $3, 0, $4, $5)""", lead["id_escritorio"], lead["id"], lead["id_agente"], base, quando)
@@ -652,10 +666,10 @@ class Disparador:
         if seguinte < total:
             quando = regras.horario_do_passo(f["base"], seguinte, config, str(f["id_lead"]))
             if quando is not None and f["passo"] < len(config.passos):
-                # Atrasou (servidor fora do ar, adiamento): o toque seguinte guarda pelo menos metade do espaço da
-                # cadência, em vez de sair logo depois (dois lembretes seguidos).
-                metade = (config.passos[seguinte].apos_horas - config.passos[f["passo"]].apos_horas) / 2
-                quando = max(quando, regras.ajustar_ao_horario(agora() + timedelta(hours=metade), config, f"{f['id_lead']}:{seguinte}"))
+                # Atrasou (servidor fora do ar, adiamento, noite): o toque seguinte guarda o espaço inteiro da
+                # cadência. Com metade, quem parou à noite recebia 3 toques no mesmo dia (08h, 10h30, 19h40; 12/12).
+                espaco = config.passos[seguinte].apos_horas - config.passos[f["passo"]].apos_horas
+                quando = max(quando, regras.ajustar_ao_horario(agora() + timedelta(hours=espaco), config, f"{f['id_lead']}:{seguinte}"))
         elif seguinte == total and config.desistir_ativo:
             seguinte = len(config.passos)
             quando = regras.ajustar_ao_horario(agora() + timedelta(hours=config.desistir_apos_horas), config, str(f["id_lead"]))

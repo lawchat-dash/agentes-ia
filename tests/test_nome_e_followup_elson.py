@@ -61,4 +61,4 @@ def test_followup_sem_nome_dito_sai_sem_nome():
     lead = _contexto(["Heitor e Aquiles"])
     assert lead["nome"] is None and lead["nome_contato"] == "Lawchat"
     primeiro = (lead["nome"] or "").split(" ")[0]
-    assert servico.TEXTO_RESERVA.format(virgula=", " if primeiro else "", nome=primeiro).startswith("Oi! Passando")
+    assert servico.TEXTO_RESERVA.format(virgula=", " if primeiro else "", nome=primeiro).startswith("Oi! Sigo aqui")

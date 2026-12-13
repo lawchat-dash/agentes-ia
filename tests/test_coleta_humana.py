@@ -273,3 +273,19 @@ def test_aposentadoria_em_terceira_pessoa_nao_e_do_lead_e_auxilio_doenca_pergunt
         assert turno._linha_auxilio_doenca(perguntou, None, {"recebe_beneficio": "auxilio_doenca"}) is None
     finally:
         turno._familia = orig
+
+
+def test_followup_varredura_13_12():
+    """Varredura dos follow-ups (13/12): reserva sem "dúvida", cortesia não desfaz a pausa, profissão não vira nome e
+    "vou mostrar pro meu marido" não é pausa temporária."""
+    from app.cerebro.catalogo import nome_valido
+    from app.cerebro.produto import DESCRICAO_INTENCOES_BASE
+    from app.followup import regras, servico
+
+    assert "dúvida" not in servico.TEXTO_RESERVA
+    for t in ("🤝 obrigado", "Ok", "Obrigado, Deus abençoe"):
+        assert servico._SO_CORTESIA.match(regras._sem_acento(t).strip()), t
+    for t in ("voltei, quero seguir", "pode mandar o contrato"):
+        assert not servico._SO_CORTESIA.match(regras._sem_acento(t).strip()), t
+    assert nome_valido("Promotor") is None and nome_valido("Promotor de vendas") is None
+    assert "mostrar/falar com meu" in DESCRICAO_INTENCOES_BASE["pausa_temporaria"]

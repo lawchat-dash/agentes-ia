@@ -31,7 +31,9 @@ DESCRICAO_INTENCOES_BASE = {
               "querem saber?\" não é engano (é desconfiança)",
     "pausa_temporaria": "pede um tempo e diz que volta depois (\"não me mande mensagem por agora\", \"por enquanto não "
                         "posso\", \"depois eu chamo\", \"quando ela melhorar eu retomo\"). NÃO é: pedido definitivo para "
-                        "parar (isso é pediu_para_parar), \"vou pensar\", \"depois vejo\"",
+                        "parar (isso é pediu_para_parar), \"vou pensar\", \"depois vejo\", \"vou mostrar/falar com meu "
+                        "marido (esposa, filho, família)\", \"vou juntar os documentos\", \"vou ver e te falo\" (isso é "
+                        "adiamento de decisão: a conversa segue, sem pausa)",
     "fora_do_tema": "pede algo que não tem nada a ver com o escritório nem com o caso dele (trabalho de escola, receita, "
                     "programação, piada, outro serviço, pedido para FAZER empréstimo, crédito ou cartão). NÃO contam: "
                     "saudação, \"ok\", pergunta sobre preço, prazo, atendimento, documentos, endereço do escritório, outro "

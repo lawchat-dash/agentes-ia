@@ -369,5 +369,5 @@ async def test_respeita_horario_janela_oficial_e_saldo(disparo):
            values ($1, 'etapa', 'gpt-4.1-mini', 1, 1, 5, 1, true)""", d["esc"])
     chamadas = await pool.fetchval("select count(*) from agentesia_chamadas_ia where id_escritorio = $1", d["esc"])
     linha, saidas = await rodar(d)
-    assert linha["situacao"] == "enviado" and saidas[0]["text"].startswith("Oi, Maria! Passando para saber")
+    assert linha["situacao"] == "enviado" and saidas[0]["text"].startswith("Oi, Maria! Sigo aqui para continuar")
     assert await pool.fetchval("select count(*) from agentesia_chamadas_ia where id_escritorio = $1", d["esc"]) == chamadas

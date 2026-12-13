@@ -258,4 +258,4 @@ async def test_sem_saldo_nao_chama_ia_nem_o_agente_de_followup(base, monkeypatch
         return True
     monkeypatch.setattr(servico.Disparador, "_consumo_estourado", estourado)
     await disparador(modelo).rodar_uma_vez()
-    assert modelo.pedidos == [] and enviadas[-1]["text"].startswith("Oi, Ana! Passando para saber")
+    assert modelo.pedidos == [] and enviadas[-1]["text"].startswith("Oi, Ana! Sigo aqui para continuar")
