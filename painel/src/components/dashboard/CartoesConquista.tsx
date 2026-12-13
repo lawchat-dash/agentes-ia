@@ -208,7 +208,7 @@ export function CartaoHonorarios({ h: inicial, dias }: { h: Honorarios; dias: nu
         {(h.leads_em_jogo ?? 0) > 0 && (h.em_jogo ?? 0) > 0 && (
           <div className="lc-hon-jogo" title="Leads já qualificados, com o card em Contrato em elaboração ou Aguardando assinatura">
             <div><span>🎯 Em jogo</span><b>{reaisCurto(h.em_jogo ?? 0)}</b></div>
-            <small>{fmt(h.leads_em_jogo ?? 0)} {h.leads_em_jogo === 1 ? "lead qualificado" : "leads qualificados"} em contrato e assinatura. Uma ação da equipe agora faz toda a diferença para virar contrato.</small>
+            <small>{fmt(h.leads_em_jogo ?? 0)} {h.leads_em_jogo === 1 ? "lead qualificado" : "leads qualificados"} em contrato e assinatura, com movimento nos últimos 90 dias. Uma ação da equipe agora faz toda a diferença para virar contrato.</small>
           </div>
         )}
         {h.contratos_sem_ticket > 0 && <span className="lc-hon-nota">{fmt(h.contratos_sem_ticket)} {h.contratos_sem_ticket === 1 ? "contrato" : "contratos"} de produto sem ticket médio não {h.contratos_sem_ticket === 1 ? "entra" : "entram"} na conta.</span>}

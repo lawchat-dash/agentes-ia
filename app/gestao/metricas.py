@@ -171,13 +171,21 @@ def _fechados() -> str:
             + " select id, id_agente, assinado_em from n where assinado) n")
 
 
+EM_JOGO_DIAS = 90   # janela do "em jogo" (dono, 12/12: 90 dias, vale para todos)
+
+
 def _em_jogo() -> str:
     """Honorários em jogo (dono, 11/12): leads já qualificados cujo card está em "Contrato em elaboração" ou "Aguardando
-    assinatura" (ou a IA os levou a essas etapas) e que ainda não contam como fechados."""
+    assinatura" (ou a IA os levou a essas etapas) e que ainda não contam como fechados.
+    12/12 (dono): só quem teve movimento nos últimos EM_JOGO_DIAS (conversa do lead, resposta da IA ou card mexido). Sem a
+    janela, lead parado havia meses contava (Gasparotto R$ 4,1 mi, 148 parados há +90 dias; Meire R$ 1,94 mi)."""
     return """select l.id, l.id_agente from agentesia_leads l
      left join agentesia_agente_etapas e on e.id = l.id_etapa
     where l.id_escritorio = $1::uuid and l.id not in (select id from fora) and l.estado <> 'encerrado'
       and l.id not in (select id from (""" + _fechados() + """) f)
+      and greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em,
+                   (select max(x.atualizado_em_helena) from agentesia_crm_espelho x where x.id_lead = l.id))
+          >= now() - interval '""" + str(EM_JOGO_DIAS) + """ days'
       and (e.codigo in ('contratos', 'assinatura')
            or (select x.fase from agentesia_crm_espelho x where x.id_lead = l.id and not x.arquivado
                 order by x.atualizado_em_helena desc nulls last limit 1) in ('contratos', 'assinatura'))"""
