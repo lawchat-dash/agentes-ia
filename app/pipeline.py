@@ -373,6 +373,9 @@ class Atendimento:
             else self._nada(),
             self.repo.cancelar_followups(lead.id, "lead_respondeu") if resposta_do_lead else self._nada(),
             self._primeiro_contato(lead, antes_de=id_mensagem) if agente else self._nada(False))
+        if resposta_do_lead and evento.ruido != "resposta_automatica" and not lead.novo:
+            self._em_segundo_plano("tirar_nunca_respondeu", self._tirar_nunca_respondeu(escritorio, lead),
+                                   escritorio, lead, None)
         # Card e etiqueta SDR na PRIMEIRA mensagem do lead, não só na criação da linha: o lead aberto pela atendente
         # ou por API (campanha) já existe quando o contato responde. A fila é idempotente (chave {id_lead}:lead_novo).
         if agente and primeiro and self._vira_card(escritorio, agente, evento, decisao.motivo):
@@ -628,6 +631,15 @@ class Atendimento:
             texto_extraido=evento.texto_extraido, url_midia=evento.url_midia,
             enviada_em=evento.enviada_em or agora(), id_externo=evento.id_externo,
         )
+
+    async def _tirar_nunca_respondeu(self, escritorio: Escritorio, lead: Lead) -> None:
+        """O lead voltou a responder: sai a etiqueta "Nunca Respondeu" que ele tinha ganhado (pedido do dono, 13/12)."""
+        ler = getattr(self.repo, "nunca_respondeu_a_tirar", None)
+        if ler is None or not (marca := await ler(lead.id)):
+            return
+        await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=[{
+            "tipo": "etiquetar", "chave_unica": f"{lead.id}:nunca_respondeu_saiu:{marca}",
+            "dados": {"adicionar": [], "remover": [automacoes.ETIQUETA_NUNCA_RESPONDEU], "gatilho": "lead_respondeu"}}])
 
     async def _lead_ja_falou(self, lead: Lead) -> bool:
         """O contato já mandou alguma mensagem como lead (a IA esteve ou estaria nessa conversa)."""

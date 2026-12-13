@@ -321,3 +321,26 @@ def test_toque_do_sdr_atrasado_demais_nao_sai():
     assert servico.toque_velho_do_sdr(velho, "sdr", config, agora)
     assert not servico.toque_velho_do_sdr(velho, "closer", config, agora)
     assert not servico.toque_velho_do_sdr(recente, "sdr", config, agora)
+
+
+async def test_lead_que_volta_perde_a_etiqueta_nunca_respondeu():
+    """Pedido do dono (13/12): quem ganhou "Nunca Respondeu" e volta a responder perde a etiqueta."""
+    from types import SimpleNamespace
+    from app import automacoes
+    from app.pipeline import Atendimento
+
+    filas = []
+
+    async def a_tirar(id_lead):
+        return "m1" if id_lead == "L" else None
+
+    async def enfileirar(**k):
+        filas.append(k)
+
+    eu = SimpleNamespace(repo=SimpleNamespace(nunca_respondeu_a_tirar=a_tirar, enfileirar_acoes=enfileirar))
+    await Atendimento._tirar_nunca_respondeu(eu, SimpleNamespace(id="E"), SimpleNamespace(id="L"))
+    await Atendimento._tirar_nunca_respondeu(eu, SimpleNamespace(id="E"), SimpleNamespace(id="X"))
+    assert len(filas) == 1
+    acao = filas[0]["acoes"][0]
+    assert acao["chave_unica"] == "L:nunca_respondeu_saiu:m1"
+    assert acao["dados"]["remover"] == [automacoes.ETIQUETA_NUNCA_RESPONDEU] and acao["dados"]["adicionar"] == []

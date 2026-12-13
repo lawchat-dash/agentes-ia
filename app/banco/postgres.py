@@ -964,6 +964,21 @@ class RepositorioPostgres:
         return [{"id": str(l["id"]), "nome": l["nome"], "produto": l["produto"], "config": _json(l["config"])}
                 for l in linhas]
 
+    async def nunca_respondeu_a_tirar(self, id_lead) -> str | None:
+        """Marca (id da ação ou do evento) da última vez que o lead ganhou a etiqueta "Nunca Respondeu" e que ainda não
+        foi tirada; None se não tem (pedido do dono, 13/12: lead que volta a responder perde a etiqueta)."""
+        return await self._pool.fetchval(
+            """with ganhou as (
+                 select a.id::text marca, a.criado_em from agentesia_acoes a
+                  where a.id_lead = $1::uuid and a.tipo = 'etiquetar' and a.chave_unica like '%:nunca_respondeu'
+                 union all
+                 select v.id::text, v.criado_em from agentesia_eventos v
+                  where v.id_lead = $1::uuid and v.tipo = 'etiqueta_nunca_respondeu')
+               select g.marca from ganhou g
+                where not exists (select 1 from agentesia_acoes x where x.id_lead = $1::uuid
+                                  and x.chave_unica = $1::text || ':nunca_respondeu_saiu:' || g.marca)
+                order by g.criado_em desc limit 1""", id_lead)
+
     async def adiar_followups(self, id_lead, horas, depois_de) -> None:
         from app.followup import servico
         await servico.adiar(self._pool, id_lead, horas, depois_de)

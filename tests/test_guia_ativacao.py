@@ -85,8 +85,9 @@ async def test_etiquetas_e_equipe_pelo_cliente(ambiente, monkeypatch):  # noqa: 
     r = await cliente.post("/api/guia/etiquetas", headers=h)
     assert r.status_code == 200, r.text
     corpo = r.json()
-    assert corpo["total"] == 7 and len(corpo["etiquetas"]) == 7
-    assert len(corpo["criadas"]) + len(corpo["ja_existiam"]) == 7
+    total = len(sincronizar_conta.ETIQUETAS_PADRAO)
+    assert corpo["total"] == total and len(corpo["etiquetas"]) == total
+    assert len(corpo["criadas"]) + len(corpo["ja_existiam"]) == total
     r = await cliente.post("/api/guia/equipe", headers=h)
     assert r.status_code == 200, r.text
     assert r.json() == {"id": "dep-ia", "nome": sincronizar_conta.EQUIPE_IA, "criada": True}
