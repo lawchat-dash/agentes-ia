@@ -18,8 +18,7 @@ type Resposta = { escritorios: Escritorio[]; periodos: Record<string, string>; e
 
 const PERIODOS: [string, string][] = [["hoje", "Hoje"], ["ontem", "Ontem"], ["3d", "3 dias"], ["7d", "7 dias"], ["30d", "30 dias"], ["total", "Total"]];
 const NIVEIS: { v: string; rotulo: string; cor: string }[] = [
-  { v: "1", rotulo: "N1", cor: "#22c55e" }, { v: "2", rotulo: "N2", cor: "#eab308" }, { v: "3", rotulo: "N3", cor: "#ef4444" },
-  { v: "0", rotulo: "Implantação", cor: "#94a3b8" }];
+  { v: "1", rotulo: "N1", cor: "#22c55e" }, { v: "2", rotulo: "N2", cor: "#eab308" }, { v: "3", rotulo: "N3", cor: "#ef4444" }];
 const COR_NIVEL: Record<number, { fundo: string; texto: string; nome: string }> = {
   1: { fundo: "#e8f8ee", texto: "#0a8f35", nome: "Nível 1" }, 2: { fundo: "#fef6dc", texto: "#a16207", nome: "Nível 2" },
   3: { fundo: "#fdecec", texto: "#c0392b", nome: "Nível 3" }, 0: { fundo: "#f1f5f9", texto: "#64748b", nome: "Implantação" } };
@@ -73,7 +72,8 @@ export function TelaAdminPlacarEscritorios() {
     try { setDados(await api<Resposta>("/admin/placar/escritorios?fresco=1")); } finally { setAtualizando(false); }
   };
 
-  const todos = dados?.escritorios ?? [];
+  // Em implantação (sem agente no ar) não entra nesta tela (dono, 13/12): só quem já está atendendo.
+  const todos = useMemo(() => (dados?.escritorios ?? []).filter((e) => e.nivel !== 0), [dados]);
   const contagem = useMemo(() => {
     const c: Record<string, number> = { todos: todos.length, "0": 0, "1": 0, "2": 0, "3": 0 };
     for (const e of todos) c[String(e.nivel)] = (c[String(e.nivel)] ?? 0) + 1;
@@ -102,7 +102,6 @@ export function TelaAdminPlacarEscritorios() {
       {dados && <>
         <span className="pl-pill"><i style={{ background: "#16a34a" }} />{noAr} com IA no ar</span>
         <span className="pl-pill"><i style={{ background: "#f59e0b" }} />{comContrato} com contrato · {rotuloPeriodo.toLowerCase()}</span>
-        <span className="pl-pill"><i style={{ background: "#8b5cf6" }} />{contagem["0"]} em implantação</span>
       </>}
       <Link className="btn" to="/admin/placar"><ArrowLeft size={15} /> Placar</Link>
       <button className="btn" onClick={() => void atualizar()} disabled={atualizando || (carregando && !dados)}>
@@ -123,7 +122,7 @@ export function TelaAdminPlacarEscritorios() {
               {NIVEIS.map((n) => (
                 <button key={n.v} className={nivel === n.v ? "on" : ""} onClick={() => setNivel(n.v)}
                   title={n.v === "1" ? "Contrato nos últimos 7 dias e conversão de 30 dias de 3% ou mais" : n.v === "2" ? "Tem leads, mas fecha pouco"
-                    : n.v === "3" ? "Sem lead nos últimos 3 dias ou sem contrato em 30 dias" : "Sem agente no ar"}>
+                    : "Sem lead nos últimos 3 dias ou sem contrato em 30 dias"}>
                   <i className="pe-bola" style={{ background: n.cor }} />{n.rotulo} ({contagem[n.v] ?? 0})</button>
               ))}
             </div>
