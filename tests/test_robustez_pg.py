@@ -292,6 +292,6 @@ async def test_followup_com_limite_de_consumo_estourado_nao_chama_a_ia():
             t, u, httpx.AsyncClient(transport=httpx.MockTransport(helena))))
         await disparador.rodar_uma_vez()
         assert modelo.pedidos == [] and helena.envios == 1
-        assert "Passando para saber" in helena.chamadas[0][2]["text"]
+        assert "Sigo aqui para continuar" in helena.chamadas[0][2]["text"]
     finally:
         await repo.fechar()
