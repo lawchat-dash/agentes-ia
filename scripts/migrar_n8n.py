@@ -136,6 +136,29 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/22%20-%20Claudio%20Miranda/",
         "partes_em_texto": [],
     },
+    3: {
+        "nome": "Meire Aparecida De Castro Lopes",
+        "id_uuid_n8n": "36ef098b-86f9-487c-b797-f3ef3b07235f",
+        "tabela_dashboard": "03 - Meire Castro Dashboard",
+        "tabela_followup": "03  - Meire Castro Followup",          # 12/12: DOIS espaços depois do 03 (nome real no n8n)
+        "tabela_memoria": "meirecastro",
+        "numero_ia": "5563992302401",                              # 12/12: o 5563992325494 do cadastro saiu da conta; o fluxo manda pelo canal e4ec39e6 = 99230-2401
+        "painel_crm": "4ceb8858-39b5-4328-9b44-0908d39dd99c",       # painel do CRIAR CARD CRM que grava o id_cardcrm
+        "agente_nome": "Bia",
+        # 12/12: uma gravação por parte no bucket (honorarios.ogg de 05/2026 = texto do Closer: 5 salários de benefício,
+        # nunca abaixo do mínimo, até 12x no boleto, + 30% do retroativo). Nenhum arquivo passa de 16 MB.
+        "midias": [
+            ("videoinicialPTV.mp4", "Video Inicial"),
+            ("como funciona o auxilio.ogg", "Como Funciona o Auxílio-Acidente"),
+            ("honorarios.ogg", "Honorários"),
+            ("comoassinarocontrato.ogg", "Assinatura do Contrato"),
+            ("assinarcontrato.mp4", "Vídeo Como Fazer a Assinatura"),
+            ("contratoassinado.ogg", "geral:contrato_assinado"),
+        ],
+        # O bucket se chama "03  - Meire Castro" (dois espaços), como na URL do prompt antigo.
+        "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/03%20%20-%20Meire%20Castro/",
+        "partes_em_texto": [],
+    },
 }
 PRODUTO_AUXILIO_V2 = "125c949d-c803-42b9-bec9-c604bf9ff147"
 

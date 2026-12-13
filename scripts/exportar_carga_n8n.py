@@ -3,6 +3,8 @@
   exportar_carga_n8n.py <pasta> [--cliente 17] [--escritorio <id>] [--sufixo gasp]
 
 Lê <pasta>/decisoes_<sufixo>.json e <pasta>/extras_<sufixo>.json (se existirem) e grava <pasta>/carga_<sufixo>.jsonl.
+<pasta>/pular_<sufixo>.json (lista de user_number) fica de fora: Meire (12/12), 2.260 contatos antigos carregados de uma vez
+em 21/09 com a IA desativada, sem conversa com a IA; a equipe trabalha num painel próprio.
 Sem opções é o Gasparotto (cliente 17), como no piloto. Cláudio Miranda (12/12): --cliente 22 --escritorio 018a0ec9-...
 --sufixo claudio.
 """
@@ -21,6 +23,7 @@ for _nome, _destino in (("decisoes", m.DECISOES), ("extras", m.EXTRAS)):
     _arq = f"{S}/{_nome}_{SUF}.json"
     if os.path.exists(_arq):
         (_destino.update if isinstance(_destino, dict) else _destino.extend)(json.load(open(_arq, encoding="utf-8")))
+PULAR = set(json.load(open(f"{S}/pular_{SUF}.json", encoding="utf-8"))) if os.path.exists(f"{S}/pular_{SUF}.json") else set()
 
 def iso(d): return d.isoformat() if d else None
 
@@ -36,6 +39,7 @@ async def principal():
     with open(f"{S}/carga_{SUF}.jsonl", "w", encoding="utf-8") as f:
         for lead in leads:
             if lead.telefone in ja: continue
+            if str(lead.linha.get("user_number") or "") in PULAR: continue
             if (lead.telefone[2:4] + lead.telefone[-8:]) in NUMEROS_LAWCHAT: continue   # suporte e testes da LawChat
             d = lead.linha
             codigo, estado, motivo = m._etapa_e_estado(d)

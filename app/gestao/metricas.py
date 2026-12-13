@@ -218,8 +218,12 @@ def _sql_metricas() -> str:
                where id_escritorio = $1::uuid and id not in (select id from fora) and (criado_em >= $2 or ultima_mensagem_lead_em >= $2)
                group by 1 order by 2 desc""") + " as estados",
         """(select avg(extract(epoch from (x.ia - x.lead)))::float8 from (
-                 select (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'lead') as lead,
-                        (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'ia') as ia
+                 -- 12/12 (migrações): conversa trazida do sistema antigo (id_externo "n8n:..."/"weaver:...") não mede esta
+                 -- IA; a Meire mostrava 1h49 de resposta média, que era o tempo do n8n.
+                 select (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'lead'
+                           and coalesce(m.id_externo, '') !~ '^(n8n|weaver):') as lead,
+                        (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'ia'
+                           and coalesce(m.id_externo, '') !~ '^(n8n|weaver):') as ia
                  from agentesia_leads l where l.id_escritorio = $1::uuid and l.id not in (select id from fora) and l.criado_em >= $2) x
                where x.lead is not null and x.ia is not null and x.ia >= x.lead) as resposta""",
         _lista("""select l.id, l.estado, l.motivo_estado, l.criado_em, c.nome, c.telefone_normalizado as telefone,

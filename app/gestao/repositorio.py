@@ -465,7 +465,8 @@ class RepositorioGestao:
                  (select count(*) from agentesia_leads where id_escritorio = $1::uuid
                     and criado_em >= date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo') as leads_hoje,
                  (select count(*) from agentesia_mensagens where id_escritorio = $1::uuid and autor = 'ia'
-                    and registrada_em > now() - interval '24 hours') as respostas_24h,
+                    and registrada_em > now() - interval '24 hours'
+                    and coalesce(id_externo, '') !~ '^(n8n|weaver):') as respostas_24h,     -- 12/12: a carga da migração não é resposta de hoje
                  (select count(*) from agentesia_turnos where id_escritorio = $1::uuid and situacao = 'erro'
                     and iniciado_em > now() - interval '24 hours') as turnos_com_erro_24h,
                  (select count(*) from agentesia_eventos where id_escritorio = $1::uuid and resolvido_em is null
