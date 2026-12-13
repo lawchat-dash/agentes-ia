@@ -156,6 +156,29 @@ Lead de anúncio respondido rápido (FEP): os dois primeiros toques fora da jane
 6. Avisos à equipe fora do número oficial.
 7. Testar num escritório com número oficial antes de liberar.
 
+## 5.1 Regra central: o canal decide o modo (dono, 12/12)
+
+O sistema reconhece sozinho pelo canal do agente (`agentesia_canais.tipo = 'oficial'`, que vem do tipo da Helena
+`CLOUDAPI_WHATSAPP`). Ninguém escolhe "modo oficial" na mão.
+
+| | Canal não oficial (Z-API) | Canal oficial (Cloud API) |
+|---|---|---|
+| Cadência padrão | A do produto (hoje 1 h, 24 h, 72 h, 7 dias) | **A do oficial**: 1 h e 20 h com a IA livre; 72 h e 7 dias com modelo |
+| Toque fora da janela de 24 h | IA livre | **Só modelo aprovado** da etapa e do tempo |
+| O que o escritório precisa ter | Nada | **Os modelos já criados e aprovados na Helena**, um conjunto por etapa (SDR, Closer, Contrato, Assinatura) e por tempo (3dias, 7dias...), com o nome `[etapa]_<texto>_<tempo>_lawchat` |
+
+**Na ativação do produto num número oficial** (passo Follow-up):
+
+1. O sistema consulta a Helena e mostra a lista de modelos que o follow-up vai usar, com ✅ aprovado, ⏳ em análise,
+   ❌ rejeitado/pausado ou **faltando**.
+2. Para os que faltam, mostra o texto sugerido do produto (com `{{1}}` nome e `{{2}}` benefício e os botões) e um
+   botão "criar na Helena" (se a API da Helena permitir criar modelo; senão, "copiar texto" e o passo a passo).
+3. Pode ativar mesmo com modelo faltando: os toques livres (1 h e 20 h) já funcionam; os de modelo ficam
+   **pendentes** e o aviso "falta modelo aprovado" aparece no Início e na aba Follow-up até resolver.
+4. Trocar o canal do agente (de Z-API para oficial ou o contrário) troca a cadência junto e refaz a conferência.
+
+O mesmo vale na migração: escritório oficial do n8n já tem os modelos com esse nome, então a conferência sai toda ✅.
+
 ## 6. O que as tabelas mostram (12/12, só estrutura e contagens)
 
 ### Banco do n8n (projeto LAWChat)
