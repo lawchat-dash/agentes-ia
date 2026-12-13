@@ -249,8 +249,9 @@ def test_pescador_artesanal_e_segurado_especial():
 
 def test_cliente_pergunta_do_andamento():
     n = turno.normalizar_texto
-    assert turno._CLIENTE_ANTIGO_PELA_FALA.search(n("Oi boa tarde como está o andamento das coisas"))
-    assert turno._CLIENTE_ANTIGO_PELA_FALA.search(n("tem novidade do meu processo?"))
+    # 13/12: "andamento"/"novidade" saíram para _ANDAMENTO_DO_CASO (não vale no Pedido em Análise); fora dele, segue igual
+    assert turno._ANDAMENTO_DO_CASO.search(n("Oi boa tarde como está o andamento das coisas"))
+    assert turno._ANDAMENTO_DO_CASO.search(n("tem novidade do meu processo?"))
     assert not turno._CLIENTE_ANTIGO_PELA_FALA.search(n("como funciona o auxílio?"))
     assert not turno._CLIENTE_ANTIGO_PELA_FALA.search(n("já mandei os documentos pra vocês"))
 

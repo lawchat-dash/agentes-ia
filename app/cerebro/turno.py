@@ -134,16 +134,21 @@ _CLIENTE_ANTIGO_PELA_FALA = re.compile(
     r"|(?:ja )?(?:sou|era|fui) client\w*|(?:ta|esta|esteja|fica|ficou|ja e) com (?:voces|vcs)\b"
     r"|(?:voces|vcs) (?:ja )?(?:cuidam|cuidaram|estao cuidando|pegaram|entraram com|deram entrada)"
     r"|o escritorio (?:de voces|de vcs|ai) (?:ja )?(?:cuida|cuidou|entrou|pegou)"
-    # Auditoria de 10/12: cliente com o caso andando ("Oi boa tarde como está o andamento das coisas", termo assinado e
-    # documentos com a equipe) recebeu "em que mês e ano aconteceu o acidente?".
-    r"|como (?:esta|ta|anda|vai|ficou) (?:o )?andamento|andamento (?:do|da|das|dos) (?:meu |minha |meus |minhas )?"
-    r"(?:caso|pedido|coisas|beneficio|documentos|acao)"
-    r"|(?:alguma|tem|teve) novidade (?:do|da|sobre o|sobre a|no|na) (?:meu |minha )?(?:caso|processo|pedido|beneficio|acao)"
     # 11/12 (varredura da noite, leads 278ba153 e 48c8e75f): "minha perícia vcs marcaram", "vcs ficaram de marcar de
     # novo", "já contei tudinho pra vcs", "arrumei mais um cliente pra vocês".
     r"|(?:voces|vcs) (?:ja )?(?:marcaram|agendaram|ficaram de|pediram (?:pra|para) eu|mandaram (?:eu|o meu|a minha))"
     r"|(?:ja )?(?:contei|falei|expliquei) (?:tudo|tudinho) (?:pra|para|a) (?:voces|vcs)"
     r"|(?:arrumei|indiquei|mandei) (?:mais )?(?:um|uma|outro|outra) client\w* (?:pra|para) (?:voces|vcs))\b")
+# Auditoria de 10/12: cliente com o caso andando ("Oi boa tarde como está o andamento das coisas", termo assinado e
+# documentos com a equipe) recebeu "em que mês e ano aconteceu o acidente?". No Pedido em Análise (13/12) o lead fala do
+# andamento do pedido NO INSS ("como está o andamento do meu pedido?"): ali essas falas não valem.
+_ANDAMENTO_DO_CASO = re.compile(
+    r"\b(?:como (?:esta|ta|anda|vai|ficou) (?:o )?andamento|andamento (?:do|da|das|dos) (?:meu |minha |meus |minhas )?"
+    r"(?:caso|pedido|coisas|beneficio|documentos|acao)"
+    r"|(?:alguma|tem|teve) novidade (?:do|da|sobre o|sobre a|no|na) (?:meu |minha )?(?:caso|processo|pedido|beneficio|acao))\b")
+# A IA ofereceu trocar de advogado ("quer continuar com ele ou prefere seguir com a gente?"): "com vocês" é a escolha,
+# não um caso que já está no escritório (teste do Pedido em Análise, 13/12).
+_PERGUNTA_DE_TROCA_DE_ADVOGADO = re.compile(r"\b(?:continuar com (?:ele|ela)|prefere seguir|seguir com a gente)\b")
 # Resposta à pergunta da IA "esse pedido está com o nosso escritório ou foi por conta própria?" (10/12: "Acredito que
 # esteja com vcs" e a IA seguiu perguntando a profissão).
 _PERGUNTA_SE_E_DO_ESCRITORIO = re.compile(r"\b(?:nosso escritorio|com a gente|aqui com a gente|com o escritorio)\b")
@@ -154,10 +159,13 @@ _RESPOSTA_E_DO_ESCRITORIO = re.compile(r"\b(?:com voces|com vcs|com vc|com o esc
 def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
     fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
     achado = _CLIENTE_ANTIGO_PELA_FALA.search(fala)
+    if not achado and _familia(entrada.produto) != "pedido_em_analise":
+        achado = _ANDAMENTO_DO_CASO.search(fala)
     if achado:
         return achado.group(0)
     pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
     if _PERGUNTA_SE_E_DO_ESCRITORIO.search(pergunta) and _RESPOSTA_E_DO_ESCRITORIO.search(fala) \
+            and not _PERGUNTA_DE_TROCA_DE_ADVOGADO.search(pergunta) \
             and not re.search(r"\b(?:conta propria|eu mesm\w*|sozinh\w*|outro escritorio|outr\w* advogad\w*)\b", fala):
         return fala[:80]
     # O lead cita pelo nome o advogado do próprio escritório ("paguei a doutora Elisângela"): é cliente da casa.

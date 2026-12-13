@@ -44,3 +44,26 @@ def test_nao_deu_entrada_vai_para_a_equipe():
     regra = catalogo.REGRAS_DA_FAMILIA["pedido_em_analise"]
     assert "ainda não deu entrada" in regra
     assert "analise_humana" in regra
+
+
+class _ProdutoAnalise:
+    config = {"catalogo": {"slug": "pedido-em-analise-v2"}}
+
+
+def _entrada(novas, historico=(), produto=None):
+    return turno.Entrada(escritorio="Ferraz Advocacia", agente="Bia", etapa="sdr", novas=list(novas),
+                         historico=list(historico), produto=produto)
+
+
+def test_andamento_do_pedido_no_inss_nao_e_cliente_antigo():
+    """Teste real de 13/12: no Pedido em Análise o lead fala do andamento do pedido NO INSS."""
+    for fala in ("como está o andamento do meu pedido?", "tem novidade do meu pedido?", "alguma novidade do meu benefício"):
+        assert not turno._cliente_antigo_pela_fala(_entrada([fala], produto=_ProdutoAnalise())), fala
+        assert turno._cliente_antigo_pela_fala(_entrada([fala])), fala          # nos outros produtos continua valendo
+    assert turno._cliente_antigo_pela_fala(_entrada(["já sou cliente de vocês"], produto=_ProdutoAnalise()))
+
+
+def test_escolher_seguir_com_o_escritorio_nao_e_cliente_antigo():
+    hist = [{"autor": "lead", "texto": "Só conversei com um advogado"},
+            {"autor": "atendente", "texto": "Você quer continuar com ele ou prefere seguir com a gente?"}]
+    assert not turno._cliente_antigo_pela_fala(_entrada(["Quero seguir com vocês"], hist, _ProdutoAnalise()))
