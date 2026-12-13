@@ -426,6 +426,8 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
     # "Não entendi bem". Palavra do caso (eu, mãe, pai, ele) vale antes da conta de letras; plural também ("contratos").
     if any(_VOCABULARIO.fullmatch(p) or (p.endswith("s") and _VOCABULARIO.fullmatch(p[:-1])) for p in palavras):
         return "conteudo"
+    if _responde_o_nome(entrada, palavras):
+        return "conteudo"                   # 13/12 (Coelho): "Lea" a "me diz seu nome?" virou "Não entendi bem"
     if sum(len(p) for p in palavras) <= 3 or all(_TECLADO.fullmatch(p) for p in palavras):
         return "vazio"
     if any(p in _RESPOSTA_CURTA for p in palavras):
@@ -440,6 +442,15 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
 # uma pergunta aberta (qual, o que, como, onde, profissão, função) são a resposta.
 _PERGUNTA_ABERTA = re.compile(r"\b(?:qual|quais|o que|como|onde|quem|profissao|funcao|trabalhava|trabalha|fazia|cidade|"
                               r"gasto\w*|remedio\w*|tratamento|nome)\b")
+
+
+def _responde_o_nome(entrada: Entrada, palavras: list[str]) -> bool:
+    """Nome curto ("Lea", "Ivo", "Ana Lu") logo depois de a IA pedir o nome: é a resposta, não mensagem vazia."""
+    from app.cerebro import resposta_curta
+
+    pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []))
+    return bool(re.search(r"\bnome\b", pergunta)) and 0 < len(palavras) <= 4 \
+        and all(re.fullmatch(r"[a-z]{2,}", p) for p in palavras) and not all(_TECLADO.fullmatch(p) for p in palavras)
 
 
 def _responde_pergunta_aberta(entrada: Entrada, palavras: list[str]) -> bool:
@@ -9052,6 +9063,7 @@ _NAO_CONFIRMA = re.compile(r"\b(?:nao|errad\w*|corrig\w*|mud\w*|troc\w*|falta\w*
 # dado, ressalva nem "vou conferir".
 _SIM_DO_COMECO = {"sim", "isso", "exato", "exatamente", "correto", "corretos", "certo", "certos", "certinho", "confirmo",
                   "confirmado", "confirmados", "perfeito", "positivo", "certissimo", "corretissimo", "simm", "ss"}
+_TUDO_CERTO = re.compile(r"\b(?:(?:esta|ta|tao|estao) (?:tudo )?|tudo )(?:certo|certinho|certos|correto|corretos|ok)\b")
 _RESSALVA = re.compile(r"\b(?:mas|porem|so que|exceto|menos|alias|confer\w*|verific\w*|olhar|revis\w*|depois)\b")
 
 
@@ -9064,6 +9076,8 @@ def _confirma_o_resumo(normal: str) -> bool:
     palavras = normal.split()
     if re.search(r"\d", normal) or _RESSALVA.search(normal):
         return False
+    if len(palavras) <= 8 and _TUDO_CERTO.search(normal):
+        return True             # 13/12 (Alves): "Sempre está tudo certo" (ditado: "Sim, está tudo certo") reenviou o resumo
     for k in range(min(len(palavras), 7), 0, -1):
         inicio = palavras[:k]
         if set(inicio) <= _PALAVRAS_DO_SIM and set(inicio) & _SIM_DO_COMECO:

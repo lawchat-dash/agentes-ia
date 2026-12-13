@@ -202,3 +202,46 @@ def test_preco_pesado_nao_vira_que_bom():
                                     ["Que bom que o valor cabe no seu orçamento, fico feliz em ajudar!"])
     assert not _preco_lido_ao_contrario(["Pode ser, tá ótimo"], ["Que bom que deu certo!"])
     assert not _preco_lido_ao_contrario(["Ficou caro"], ["Entendo. Você só paga se o benefício sair."])
+
+
+def test_tudo_certo_confirma_o_resumo():
+    """Alves (13/12): "Sempre está tudo certo" (ditado de "Sim, está tudo certo") reenviou o resumo e o contrato não saiu."""
+    from app.cerebro.extrator import normalizar
+    from app.cerebro.turno import _confirma_o_resumo
+
+    for t in ["Sempre está tudo certo", "Tá tudo certinho", "Olha, está tudo correto"]:
+        assert _confirma_o_resumo(normalizar(t)), t
+    for t in ["Não está tudo certo", "Tá tudo certo mas o CEP é outro", "Está tudo certo menos o número 12"]:
+        assert not _confirma_o_resumo(normalizar(t)), t
+
+
+def test_nome_curto_responde_a_pergunta_do_nome():
+    """Coelho (12/12): "Lea" a "Antes de continuar, me diz seu nome?" virou "Não entendi bem, pode me explicar?"."""
+    from types import SimpleNamespace
+    from app.cerebro.turno import _responde_o_nome
+
+    pediu = SimpleNamespace(historico=[{"autor": "você", "texto": "Antes de continuar, me diz seu nome?"}])
+    outra = SimpleNamespace(historico=[{"autor": "você", "texto": "Em que ano foi o acidente?"}])
+    assert _responde_o_nome(pediu, ["lea"])
+    assert _responde_o_nome(pediu, ["ana", "lu"])
+    assert not _responde_o_nome(outra, ["lea"])
+
+
+async def test_rua_do_cep_vence_a_rua_anotada_que_nao_bate(monkeypatch):
+    """Coelho (13/12, contrato assinado): o lead escreveu "Conselheiro nebias / Republica / Centro de SP" antes do CEP e o
+    contrato saiu com "Republica" de rua. CEP de rua manda quando a rua anotada não tem nada dela."""
+    from app.ferramentas import cep as ferramenta_cep
+    from app.pipeline import Atendimento
+
+    async def consultar(cep, **_):
+        return ferramenta_cep.Endereco(cep="01203000", valido=True, mensagem="ok", tipo="rua",
+                                       logradouro="Rua Conselheiro Nébias", bairro="Campos Elíseos", cidade="São Paulo",
+                                       uf="SP", origem="teste")
+    monkeypatch.setattr(ferramenta_cep, "consultar", consultar)
+    fatos = {f["chave"]: f["valor"] for f in await Atendimento._enriquecer_por_cep(
+        {"cep": "01203-000", "endereco": "Republica", "bairro": "Centro de Sp", "cidade": "São Paulo", "uf": "SP"})}
+    assert fatos["endereco"] == "Rua Conselheiro Nébias" and fatos["bairro"] == "Campos Elíseos"
+    # Rua que bate com a do CEP fica como o lead escreveu.
+    fatos = {f["chave"]: f["valor"] for f in await Atendimento._enriquecer_por_cep(
+        {"cep": "01203-000", "endereco": "R. Conselheiro Nebias", "bairro": "Centro", "cidade": "São Paulo", "uf": "SP"})}
+    assert "endereco" not in fatos and "bairro" not in fatos

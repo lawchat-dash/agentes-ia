@@ -84,6 +84,16 @@ def so_cortesia(mensagens: list[Any]) -> bool:
     return True
 
 
+_GENERICAS_DO_ENDERECO = {"rua", "r", "avenida", "av", "travessa", "tv", "alameda", "praca", "estrada", "rodovia", "de",
+                          "da", "do", "das", "dos", "e", "sao", "santa", "santo", "conselheiro", "doutor", "dr", "professor"}
+
+
+def _palavras_do_endereco(texto: Any) -> set[str]:
+    """Palavras que identificam a rua (sem tipo, preposição nem título), sem acento e em minúsculas."""
+    base = "".join(c for c in unicodedata.normalize("NFKD", str(texto or "").lower()) if not unicodedata.combining(c))
+    return {p for p in re.findall(r"[a-z]{3,}", base) if p not in _GENERICAS_DO_ENDERECO}
+
+
 def agora() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -2113,7 +2123,9 @@ class Atendimento:
             # A cidade NÃO é trocada pela do CEP quando diverge: seria apagar a correção do lead (CEP geral, distrito).
             return not fatos.get(chave) or (chave == "uf" and not normalizar_uf(fatos.get(chave)))
 
-        if not fatos.get("cep") or not any(vazio(k) for k in ("endereco", "bairro", "cidade", "uf")):
+        # Com tudo preenchido a busca roda igual (uma vez por CEP, ver turno._enriquecer): a rua anotada pode não ser a do
+        # CEP (13/12, contrato com "Republica" no lugar de "Rua Conselheiro Nébias").
+        if not fatos.get("cep"):
             return []
         endereco = await ferramenta_cep.consultar(fatos["cep"])
         # Situação da busca para o turno (não vira fato): sem ela a IA dizia "buscamos nos Correios" sem busca nenhuma.
@@ -2131,6 +2143,13 @@ class Atendimento:
             return [situacao]
         trecho = f"(pelo CEP {endereco.cep}, fonte {endereco.origem})"
         novos = {"endereco": endereco.logradouro, "bairro": endereco.bairro, "cidade": endereco.cidade, "uf": endereco.uf}
+        # 13/12 (Coelho, contrato assinado): o lead escreveu "Conselheiro nebias / Republica / Centro de SP" antes do CEP e a
+        # IA gravou "Republica" como rua. CEP de rua (não geral) manda: a rua anotada que não tem nada da rua do CEP é
+        # bairro ou referência, e cede lugar (o bairro junto). Rua que bate com a do CEP fica como o lead escreveu.
+        rua_cep = _palavras_do_endereco(endereco.logradouro)
+        if fatos.get("endereco") and rua_cep and not (_palavras_do_endereco(fatos["endereco"]) & rua_cep):
+            return [{"chave": k, "valor": v, "trecho": trecho, "fonte": "sistema"} for k, v in novos.items()
+                    if v and (k in ("endereco", "bairro") or vazio(k))] + [situacao]
         # A cidade vem do CEP agora: a UF que já estava gravada não é do endereço (veio da naturalidade, "nasceu em
         # Montes Claros/MG"); vale a do CEP. Reteste BPC de 26/11: contrato com "São Paulo/MG".
         troca_uf = bool(vazio("cidade") and endereco.uf and normalizar_uf(fatos.get("uf")) not in (None, endereco.uf))
