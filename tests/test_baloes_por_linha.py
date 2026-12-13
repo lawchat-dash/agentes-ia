@@ -38,3 +38,11 @@ def test_marcador_vazado_e_idade_do_bpc_idoso():
     assert _textos("É para idoso com 64 anos ou mais.") == ["É para idoso com 65 anos ou mais."]
     assert _textos("O BPC é pago a partir de 64 anos.") == ["O BPC é pago a partir de 65 anos."]
     assert _textos("Você tem 64 anos, então em julho completa 65.") == ["Você tem 64 anos, então em julho completa 65."]
+
+
+def test_alcancou_64_anos_vira_65():
+    from app.cerebro.formatador import limpar
+
+    assert "65 anos" in limpar("A sua idade ainda não alcançou os 64 anos, e o BPC é a partir de 65.")
+    assert "64 anos" in limpar("Você me disse que tem 64 anos.")
+    assert "menos de 65 anos" in limpar("Para pessoas com menos de 64 anos, é preciso ter uma condição de saúde.")

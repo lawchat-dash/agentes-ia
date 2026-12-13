@@ -91,3 +91,114 @@ def test_comeco_com_audio_que_nao_abriu_vira_abertura():
     assert not turno._comeco_sem_leitura(e2)
     e3 = turno.Entrada(escritorio="E", agente="Dr. Vander", etapa="sdr", novas=["Olá"], historico=[])
     assert not turno._comeco_sem_leitura(e3)
+
+
+def test_sim_no_comeco_de_resposta_longa_confirma_o_resumo():
+    """Baixinho (12/12): "É isso aí mesmo tá certo muito obrigado por enquanto se tiver mais alguma tem que esperar"
+    não valia como sim (mais de 10 palavras) e o resumo saiu de novo."""
+    from app.cerebro.extrator import normalizar
+    from app.cerebro.turno import _confirma_o_resumo
+
+    sim = ["É isso aí mesmo tá certo muito obrigado por enquanto se tiver mais alguma tem que esperar",
+           "Sim", "Tá certo sim, pode gerar", "Certinho, muito obrigada pela atenção de vocês viu, Deus abençoe"]
+    nao = ["Sim, mas o CPF tá errado", "Certo, só que o bairro é outro", "Isso mesmo, o número é 125",
+           "Sim vou conferir depois", "Não está certo", "Ok vou ver com minha filha e te falo amanhã de manhã cedo"]
+    for t in sim:
+        assert _confirma_o_resumo(normalizar(t)), t
+    for t in nao:
+        assert not _confirma_o_resumo(normalizar(t)), t
+
+
+def test_resumo_com_representante_legal_nao_troca_o_nome_da_crianca():
+    """Baixinho (12/12): "Titular do contrato" + "Representante legal". O nome da mãe ia para o nome da criança e o
+    contrato saiu com a criança errada e quem assina sem trocar."""
+    from app.contrato.resumo_confirmado import dados_do_resumo
+
+    bloco = ("*Titular do contrato*\nNome: Ana Teste Souza\nCPF: 529.982.247-25\nRG: não informado\n"
+             "Data de nascimento: 31/08/2023\nEstado civil: solteira\n"
+             "Endereço: Rua Um, nº 301, complemento quarto, bairro Centro, Vacaria/RS, CEP 95190-000\n"
+             "*Representante legal*\nNome: Maria Teste Souza\nVínculo: mãe\nCPF: 111.444.777-35\n"
+             "Estado civil: juntada\nEndereço: mesmo da Ana")
+    d = dados_do_resumo(bloco)
+    assert d["nome_menor"] == "Ana Teste Souza"
+    assert d["cpf_menor"] == "529.982.247-25"
+    assert d["nome_completo"] == "Maria Teste Souza"
+    assert d["cpf"] == "111.444.777-35"
+    assert d["estado_civil"] == "juntada"
+    assert "mesmo" not in d.get("endereco", "")
+
+
+def test_modelo_sem_campo_de_menor_contrato_no_nome_do_titular():
+    """Baixinho (12/12): modelo LOAS do Fernando só tem CONTRATANTE. O titular do resumo vira quem assina."""
+    from app.cerebro.turno import _resumo_no_modelo
+    from app.contrato.resumo_confirmado import dados_do_resumo
+
+    bloco = ("*Titular do contrato*\nNome: Ana Teste Souza\nCPF: 529.982.247-25\nEstado civil: solteira\n"
+             "*Representante legal*\nNome: Maria Teste Souza\nVínculo: mãe\nCPF: 111.444.777-35\nEstado civil: juntada")
+    loas = ("nome", "cpf", "endereco", "numero", "bairro", "cidade", "estado", "cep")
+    d = _resumo_no_modelo(dados_do_resumo(bloco), loas)
+    assert d["nome_completo"] == "Maria Teste Souza" and d["cpf"] == "111.444.777-35"
+    assert "nome_menor" not in d and "cpf_menor" not in d
+    so_titular = "*Titular do contrato*\nNome: Ana Teste Souza\nCPF: 529.982.247-25\nEstado civil: viúva"
+    d = _resumo_no_modelo(dados_do_resumo(so_titular), loas)
+    assert d["nome_completo"] == "Ana Teste Souza" and d["cpf"] == "529.982.247-25"
+    com_menor = _resumo_no_modelo(dados_do_resumo(bloco), loas + ("nomecompletomenor",))
+    assert com_menor["nome_menor"] == "Ana Teste Souza" and com_menor["nome_completo"] == "Maria Teste Souza"
+
+
+def test_posso_seguir_nao_repete():
+    """Elson (12/12): "Posso seguir com o próximo passo do seu caso?" saiu 3 vezes seguidas depois de "Sim"."""
+    from app.cerebro.turno import TEXTO_DE_SEGUIR, TEXTO_SEM_O_BARRADO, Entrada, Saida, _pergunta_de_reserva
+
+    hist = [{"autor": "você", "texto": TEXTO_SEM_O_BARRADO}, {"autor": "lead", "texto": "N"},
+            {"autor": "você", "texto": TEXTO_DE_SEGUIR}, {"autor": "lead", "texto": "Sim"}]
+    entrada = Entrada(escritorio={}, agente={}, etapa="sdr", historico=hist, novas=["Sim"], fatos={})
+    assert _pergunta_de_reserva(entrada, Saida(fatos_depois={}), False, True) == ""
+
+
+def test_mora_sozinha_vira_grupo_de_uma_pessoa():
+    """Auditoria Fernando (12/12): "Moro sozinha" três vezes e a IA perguntava quem mora na casa."""
+    from types import SimpleNamespace
+    from app.cerebro import turno
+
+    produto = SimpleNamespace(familia="bpc_idoso")
+    for fala, esperado in (("Moro sozinha só vivo com o bolsa familia", 1), ("Eu moro sozinho", 1),
+                           ("Moro com minha filha", None)):
+        entrada = turno.Entrada(escritorio={}, agente={}, etapa="sdr", novas=[fala], historico=[], fatos={})
+        saida = turno.Saida(fatos_depois={"beneficiario_relacao": "proprio"})
+        orig = turno._familia
+        turno._familia = lambda p: "bpc_idoso"
+        try:
+            turno._mora_sozinho_pela_fala(entrada, produto, saida)
+        finally:
+            turno._familia = orig
+        assert saida.fatos_depois.get("pessoas_na_casa") == esperado, fala
+
+
+def test_followup_com_angulo_por_toque_e_etapa():
+    """Varredura 12/12: o 2º toque padrão era "pergunte se ficou alguma dúvida"; no Closer cada toque tem um ângulo."""
+    from app.followup import regras
+
+    closer = [regras.instrucao_padrao(i, "closer") for i in range(4)]
+    assert len(set(closer)) == 4 and "ficou alguma dúvida" not in closer[1]
+    assert "documentos" in closer[1] and "só paga" in closer[1]
+    assert regras.instrucao_padrao(9, "sdr") == regras.ANGULO_POR_ETAPA["sdr"][-1]
+    assert regras.instrucao_padrao(1, "etapa_sem_angulo") == regras.INSTRUCAO_PASSO_PADRAO[1]
+
+
+def test_closer_recebe_a_regra_de_fechamento():
+    from app.cerebro import catalogo
+
+    texto = catalogo.texto_do_bloco("papel_closer")
+    assert "Adiamento" in texto and "OBJEÇÃO" in texto and "nunca \"que bom\"" in texto
+    assert catalogo.REGRAS_DO_PAPEL["closer"] is catalogo.REGRA_FECHAMENTO
+
+
+def test_preco_pesado_nao_vira_que_bom():
+    """Elson (12/12): "Esse valor da pra mim / Sair pessado" → "Que bom que o valor cabe no seu orçamento!"."""
+    from app.cerebro.turno import _preco_lido_ao_contrario
+
+    assert _preco_lido_ao_contrario(["Esse valor da pra mim", "Sair pessado obrigada"],
+                                    ["Que bom que o valor cabe no seu orçamento, fico feliz em ajudar!"])
+    assert not _preco_lido_ao_contrario(["Pode ser, tá ótimo"], ["Que bom que deu certo!"])
+    assert not _preco_lido_ao_contrario(["Ficou caro"], ["Entendo. Você só paga se o benefício sair."])

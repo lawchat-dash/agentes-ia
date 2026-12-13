@@ -56,7 +56,7 @@ def test_o_agente_de_followup_recebe_o_prompt_e_as_funcoes():
     conteudo = agente.conteudo_do_decisor([{"autor": "lead", "texto": "oi"}], c, 2, 4, "quarta-feira, 26/11/2026, 10:00")
     assert "Tentativa 3 de 4" not in sistema and "26/11/2026" not in sistema
     assert conteudo.startswith("Conversa até aqui (mais antiga primeiro):\nlead: oi")
-    assert conteudo.endswith("Agora: quarta-feira, 26/11/2026, 10:00. " + agente.instrucao_do_passo(c, 2, 4))
+    assert conteudo.endswith("Agora: quarta-feira, 26/11/2026, 10:00. " + agente.instrucao_do_passo(c, 2, 4))  # sem etapa: o padrão
     assert agente.ESQUEMA_DECISAO["properties"]["funcao"]["enum"] == list(agente.FUNCOES)
 
 

@@ -1172,8 +1172,23 @@ REGRA_ENCERRAMENTO = """Encerramento
 - Uma etapa do roteiro por resposta: depois da pergunta de confirmação, espere a resposta antes de pedir a nota.
 - "Algo mudou" e o roteiro manda voltar: volte uma vez só. Depois do fecho, uma frase cordial, sem repetir mídias."""
 
+# Varredura de 12/12 (dono, "como especialista de vendas"): 26 leads passaram ao Closer e só 2 assinaram. "Só segunda",
+# "vou juntar os documentos", "vou ver com minha esposa" e "esperar 15 dias" eram aceitos calados (ou pressionados 3
+# vezes); "esse valor sai pesado" foi lido como "que bom que cabe no orçamento"; depois do áudio de honorários vinha
+# "ficou alguma dúvida?".
+REGRA_FECHAMENTO = """Fechamento
+- Adiamento ("vou juntar os documentos", "ver com minha esposa"): numa resposta, tire o obstáculo (para começar basta
+  nome, CPF e endereço; documento a equipe pede depois; a família pode falar por aqui) e ofereça deixar a ficha pronta.
+  Mantido: combine o dia e o período e não insista. Não pode agora (dirigindo, trabalhando): só confirme o dia.
+- Depois dos honorários, pergunta de avanço ("Posso começar a sua ficha?"), nunca "ficou alguma dúvida?".
+- "Caro", "pesado", "não dá pra mim" sobre o valor é OBJEÇÃO, mesmo que diga também que "dá": nunca "que bom"; use a
+  objeção de honorários do roteiro.
+- "Vou pensar"/"estou decidindo" sem motivo: pergunte uma vez o que pesa (valor, confiança, documentos, falar com
+  alguém) e responda isso."""
+
 # Regras de cada papel do funil (além das que valem por ferramenta ou destino).
-REGRAS_DO_PAPEL = {"contratos": REGRA_COLETA, "assinatura": REGRA_ASSINATURA, "desqualificado": REGRA_ENCERRAMENTO}
+REGRAS_DO_PAPEL = {"closer": REGRA_FECHAMENTO, "contratos": REGRA_COLETA, "assinatura": REGRA_ASSINATURA,
+                   "desqualificado": REGRA_ENCERRAMENTO}
 
 # Regras de cada família de produto (familia_do_produto). Previdenciário: nada além das gerais.
 # BPC: conversas reais de 01/2026 (P01-P49). O detalhe do laudo mandado pelo chat é situação (laudo_bpc).
@@ -1565,6 +1580,7 @@ def blocos_do_sistema() -> list[dict[str, Any]]:
         _bloco("calculadora_salario_maternidade", "Datas e contas do Salário-Maternidade (calculadora)", "Conduta",
                "Etapas com a calculadora ligada, só nos produtos Salário-Maternidade (no lugar do bloco acima)",
                REGRA_CALCULADORA_MATERNIDADE),
+        _bloco("papel_closer", "Fechamento", "Etapa", "Só no Closer", REGRA_FECHAMENTO),
         _bloco("papel_contratos", "Coleta dos dados do contrato", "Etapa", "Só no Contratos", REGRA_COLETA),
         _bloco("papel_assinatura", "Etapa de assinatura", "Etapa", "Só na Assinatura", REGRA_ASSINATURA, ("{dado_errado}",)),
         _bloco("papel_desqualificado", "Encerramento", "Etapa", "Só no Desqualificado", REGRA_ENCERRAMENTO),

@@ -589,6 +589,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _complemento_pela_resposta(entrada, saida)
     if catalogo:
         _beneficiario_proprio_pela_fala(entrada, produto, saida)
+        _mora_sozinho_pela_fala(entrada, produto, saida)
         _renda_listada_pela_fala(entrada, produto, saida)
         _conta_propria_do_pedido(entrada, saida)
         _data_confirmada_pela_pergunta(entrada, saida)
@@ -1210,6 +1211,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("renda_perguntada_demais", renda_demais))
         if not destino and (fora_de_ordem := _grupo_antes_da_hora(entrada, produto, saida.fatos_depois, textos_ditos)):
             guardas.append(_Guarda("grupo_antes_da_hora", fora_de_ordem))
+            # Fernando (12/12, lead de 57 anos): a mesma correção mandava pôr o áudio do grupo familiar e tirar a
+            # pergunta do grupo; saiu o áudio solto seguido de outra pergunta. Grupo fora de hora: o áudio dele também.
+            guardas = [g for g in guardas if not (g.codigo == "midia_do_roteiro_faltando"
+                                                  and "grupo familiar" in normalizar_texto(g.orientacao))]
+        if _preco_lido_ao_contrario(entrada.novas, textos_ditos):
+            guardas.append(_Guarda("preco_lido_ao_contrario", ORIENTACAO_PRECO_AO_CONTRARIO))
         if sem_honorarios := _closer_sem_honorarios(entrada, produto, etapa, destino, mensagens, permitidas):
             guardas.append(_Guarda("honorarios_antes_de_contratos", sem_honorarios))   # na insistência, fica no Closer
         # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
@@ -1487,8 +1494,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                     and not _resposta_pede_algo(mensagens)):
                 # A IA tirou a pergunta repetida e não pôs outra: sem pergunta a conversa para. Vai o próximo dado
                 # do contrato, a próxima pergunta do roteiro que a IA ainda não fez ou a de reserva.
-                mensagens = mensagens + [{"tipo": "texto", "texto": _pergunta_de_reserva(
-                    entrada, saida, "zapsign" in acoes, True, produto, etapa)}]
+                if reserva := _pergunta_de_reserva(entrada, saida, "zapsign" in acoes, True, produto, etapa):
+                    mensagens = mensagens + [{"tipo": "texto", "texto": reserva}]
         novas_marcas += [g.marca for g in guardas if g.marca and g.marca not in novas_marcas]
         saida.reprovacoes.append([{"codigo": "catalogo", "orientacao": e} for e in erros]
                                  + [{"codigo": g.codigo, "orientacao": g.orientacao} for g in guardas])
@@ -3377,7 +3384,7 @@ _DESCONFIANCA = re.compile(
     # "Trabalho numa loja virtual sem CNPJ" (reteste real C0458 R5) não é desconfiança: só o pedido do CNPJ.
     r"(?:qual|tem|tem o|qual e o|qual o|me passa o|manda o|numero do) cnpj|cnpj d[eoa]s? (?:escritorio|voces)|onde fica\w*|onde (?:e|sao) "
     r"(?:o escritorio|voces)|endereco do escritorio|qual (?:e )?o endereco|de onde (?:e|sao) voces|quem (?:sao|e) voces|"
-    r"medo de cair|ja cai em|me enganar|enganad\w*|"
+    r"medo de cair|ja cai em|me enganar|enganad\w*|(?:esta|estao|estava|ta|tao) (?:me )?enrolando|me enrolar|"
     # Replay das conversas reais (29/11): "isso é verdade, não é um truque?", "de onde vocês são", "posso confiar?",
     # "vou fazer uma checagem na OAB".
     r"truque|de onde voces sao|posso confiar|da pra confiar|checagem na oab|consultar (?:a|na) oab|"
@@ -4522,6 +4529,8 @@ def _sem_anuncio_orfao(entrada: Entrada, saida: "Saida", original: list[dict[str
     if not mensagens and (destino or etapa in ETAPAS_SEM_PERGUNTA_NO_FIM or ferramenta == "zapsign"):
         return mensagens
     pergunta = _pergunta_de_reserva(entrada, saida, contrato, bool(mensagens), produto, etapa)
+    if not pergunta:
+        return mensagens
     saida.eventos.append(_evento("pergunta_depois_do_recorte", "info", "lawchat",
                                  "Os filtros tiraram a mídia ou a pergunta da resposta e ela ficou sem o próximo passo; "
                                  "foi a próxima pergunta do roteiro.", pergunta=pergunta[:200], etapa=etapa))
@@ -4942,6 +4951,24 @@ def _beneficiario_proprio_pela_fala(entrada: Entrada, produto: Any, saida: Saida
     fatos["beneficiario_relacao"] = "proprio"
 
 
+# Auditoria do Fernando (12/12, a88ac842): "Moro sozinha" (três vezes) e a IA seguiu perguntando "Quem mora na mesma
+# casa que você?". Quem vai receber é o próprio lead e ele diz que mora só: o grupo é de 1 pessoa.
+_MORA_SOZINHO_DO_LEAD = re.compile(r"\b(?:moro|vivo|fico|to morando|estou morando)\s+(?:so|sozinh[oa])\b|\bmoro so eu\b|"
+                           r"\bso eu (?:moro|mesm[oa])\b|\bmoro sem ninguem\b")
+
+
+def _mora_sozinho_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
+    if not _e_bpc(_familia(produto)) or saida.fatos_depois.get("pessoas_na_casa") not in (None, ""):
+        return
+    if str(saida.fatos_depois.get("beneficiario_relacao") or "") != "proprio":
+        return
+    achado = _MORA_SOZINHO_DO_LEAD.search(normalizar_texto(" ".join(entrada.novas)))
+    if not achado:
+        return
+    saida.fatos_novos.append({"chave": "pessoas_na_casa", "valor": 1, "trecho": achado.group(0), "fonte": "sistema"})
+    saida.fatos_depois["pessoas_na_casa"] = 1
+
+
 # Apresentação (lead real 9e498383, 07/12): na 1ª resposta a IA trocou a abertura do roteiro por um acolhimento e não
 # disse o nome dela nem o do escritório. Vale para todos os produtos do catálogo.
 def _apresentacao_faltando(entrada: Entrada, textos: list[str], outro_produto: bool, etapa: str = "sdr",
@@ -4953,7 +4980,11 @@ def _apresentacao_faltando(entrada: Entrada, textos: list[str], outro_produto: b
     if not nome or nome not in normalizar_texto(sistema) or nome in normalizar_texto(" ".join(textos)):
         return None
     return ("É a primeira resposta da conversa: comece pela abertura do roteiro, com o seu nome e o do escritório (o texto "
-            "de apresentação). Se o lead contou algo difícil, acolha em 1 frase junto da abertura, não no lugar dela.")
+            "de apresentação). Se o lead contou algo difícil, acolha em 1 frase junto da abertura, não no lugar dela. "
+            # Leila (Fernando, 12/12): a 1ª mensagem trazia idade, TAG, sem renda e sem benefício; a correção virou a
+            # abertura de quem não contou nada ("para você ou para alguém da família?").
+            "Só ACRESCENTE a apresentação: mantenha o resto da sua resposta (o que já usou do que o lead contou e a "
+            "pergunta que faltava). Nunca pergunte o que a mensagem dele já disse (para quem é, idade, condição, renda).")
 
 
 # Teste do dono (07/12, TDAH de 16 anos): a IA perguntou do dia a dia 3 vezes ("como afeta o dia a dia…", "ele tem
@@ -5047,6 +5078,22 @@ def _renda_perguntada_demais(entrada: Entrada, produto: Any, textos: list[str]) 
 # perguntar a idade nem se já recebe algum benefício (o roteiro pergunta antes). Antes do grupo familiar, os dois vêm.
 _IDADE_PERGUNTADA = re.compile(r"\b(?:idade|quantos anos|data de nascimento|nasceu)\b")
 _BENEFICIO_PERGUNTADO = re.compile(r"\b(?:recebe algum beneficio|ja recebe|beneficio do inss|bpc ou pensao|aposentadoria ou pensao)\b")
+
+
+# Varredura de 12/12 (Elson, 26fa782f): "Esse valor da pra mim / Sair pessado" e a IA respondeu "Que bom que o valor
+# cabe no seu orçamento!" (o laboratório repetiu o erro mesmo com a regra de fechamento no prompt).
+_PRECO_PESADO = re.compile(r"\b(?:pesad[oa]|pessad[oa]|car[oa]|caro demais|muito caro|nao da pra mim|nao da para mim|"
+                           r"nao cabe|nao tenho como pagar|alto demais|muito alto|salgad[oa])\b")
+_COMEMORA_O_PRECO = re.compile(r"\b(?:que bom que|cabe no (?:seu )?orcamento|fico feliz (?:que|em saber)|otimo que o valor)\b")
+ORIENTACAO_PRECO_AO_CONTRARIO = ("O lead disse que o valor ficou pesado ou caro: é OBJEÇÃO, não concordância. Não diga "
+                                 "\"que bom\" nem \"cabe no orçamento\". Pergunte com cuidado se o valor ficou pesado e "
+                                 "responda pela objeção de honorários do roteiro (só paga se o benefício sair, sai do que "
+                                 "ele receber, nada antes); não peça dado do contrato nesta resposta.")
+
+
+def _preco_lido_ao_contrario(novas: list[str], textos: list[str]) -> bool:
+    return bool(_PRECO_PESADO.search(normalizar_texto(" ".join(novas or [])))
+                and _COMEMORA_O_PRECO.search(normalizar_texto(" ".join(textos or []))))
 
 
 def _grupo_antes_da_hora(entrada: Entrada, produto: Any, fatos: dict[str, Any], textos: list[str]) -> str | None:
@@ -5967,7 +6014,7 @@ def _resumo_aceito(entrada: Entrada, saida: Saida) -> bool:
     from app.contrato import dados as cdados
 
     resposta = normalizar(" ".join(entrada.novas))
-    if not _e_um_sim(resposta) or _NAO_CONFIRMA.search(resposta):
+    if not _confirma_o_resumo(resposta):
         return False
     dados, erros = cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), entrada.fatos_sistema.get("telefone"),
                                         entrada.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO, fatos=saida.fatos_depois)
@@ -6981,9 +7028,13 @@ _AGUARDA_A_RESPOSTA = re.compile(r"\b(?:aguardo|fico no aguardo|espero) (?:a |su
 ORIENTACAO_DESQUALIFIQUE_SEM_CONFIRMAR = ("O lead já disse com clareza: \"{prova}\". Não peça confirmação: siga o "
                                          "encerramento do roteiro para esse motivo agora, explicando o motivo com "
                                          "cuidado (mantenha transferir_para desqualificado).")
-ORIENTACAO_DUVIDA_IGNORADA = ("O lead acabou de perguntar: \"{duvida}\". Responda a isso primeiro, em 1 ou 2 frases, "
-                              "como o roteiro e as regras permitem (se o roteiro deixa para depois, diga que o escritório "
-                              "explica certinho na hora certa), e depois siga com a próxima pergunta do roteiro.")
+# Baixinho (12/12): "Bate uma foto aí do nome da rua" (o lead falando com alguém de casa) e "Sim sim pode mostrar"
+# viraram "O escritório explica certinho como funciona tudo na hora certa, inclusive sobre documentos e fotos".
+ORIENTACAO_DUVIDA_IGNORADA = ("O lead acabou de escrever: \"{duvida}\". Se for uma pergunta de verdade, responda primeiro, "
+                              "em 1 frase, como o roteiro e as regras permitem; \"o escritório explica na hora certa\" só "
+                              "vale para valores, prazos e etapas do processo que o roteiro deixa para depois. Se não for "
+                              "pergunta (ele está falando com alguém de casa, oferecendo mandar foto ou documento, ou só "
+                              "concordando), não comente isso. Depois siga com a próxima pergunta do roteiro.")
 ORIENTACAO_JA_RESPONDIDA = ("O lead JÁ respondeu isto na conversa: \"{prova}\". Não pergunte \"{pergunta}\" de novo nem "
                             "peça para confirmar: use a resposta dele (reconheça em poucas palavras) e termine com a "
                             "PRÓXIMA pergunta do roteiro que ele ainda não respondeu (a conversa não pode parar).")
@@ -7405,6 +7456,22 @@ def _cep_que_e_cpf(entrada: Entrada, saida: Saida) -> None:
     novos = [f for f in saida.fatos_novos if f.get("chave") == "cep" and f.get("fonte") != "sistema"]
     if not novos:
         return
+    # Baixinho (12/12): pedido o CEP, o lead mandou "02901320023" (o CPF da esposa) e o extrator gravou o CEP 02901-320;
+    # a IA disse "Achei o CEP 02901-320". Um CPF válido de 11 dígitos na fala nunca vira CEP, mesmo com o CEP pedido.
+    from app.contrato.dados import cpf_valido
+
+    cep_novo = _so_digitos(novos[-1].get("valor"))
+    cpf_na_fala = [d for t in entrada.novas for d in re.findall(r"(?<!\d)\d{11}(?!\d)", re.sub(r"[.\-\s]", "", str(t or "")))
+                   if cpf_valido(d)]
+    if cep_novo and any(cep_novo in d for d in cpf_na_fala):
+        saida.fatos_novos[:] = [f for f in saida.fatos_novos if f not in novos]
+        if entrada.fatos.get("cep") not in (None, ""):
+            saida.fatos_depois["cep"] = entrada.fatos["cep"]
+        else:
+            saida.fatos_depois.pop("cep", None)
+        saida.eventos.append(_evento("cep_que_era_cpf", "info", "lawchat",
+                                     "O número que o lead mandou é um CPF (11 dígitos), não o CEP."))
+        return
     if re.search(r"\bcep\b", normalizar(" ".join(_ultima_resposta_da_ia(entrada.historico)) + " " +
                                        " ".join(str(t or "") for t in entrada.novas))):
         return
@@ -7431,6 +7498,10 @@ def _cep_pelo_texto(entrada: Entrada, saida: Saida) -> None:
 
     ultima_da_ia = " ".join(_ultima_resposta_da_ia(entrada.historico))
     pediu = bool(re.search(r"\bcep\b", normalizar(ultima_da_ia)))
+    # Varredura 12/12 (Paloma, cd177789): "errei" + o CEP certo, e o contrato ficou com o CEP errado (a troca só
+    # valia quando a IA tinha pedido o CEP). O lead corrigindo vale como pedido.
+    pediu = pediu or bool(re.search(r"\b(?:errei|errado|errada|corrig\w*|na verdade|o certo e|digitei errado)\b",
+                                    normalizar(" ".join(str(t or "") for t in entrada.novas))))
     ja_tem = _so_digitos(saida.fatos_depois.get("cep"))
     if ja_tem and not pediu:
         return
@@ -8968,6 +9039,28 @@ def _e_um_sim(normal: str) -> bool:
 
 
 _NAO_CONFIRMA = re.compile(r"\b(?:nao|errad\w*|corrig\w*|mud\w*|troc\w*|falta\w*)\b")
+# Baixinho (Fernando, 12/12): "É isso aí mesmo tá certo muito obrigado por enquanto se tiver mais alguma tem que esperar"
+# passava de 10 palavras e não valia como sim: o resumo saiu de novo. O sim no começo vale quando o resto não traz
+# dado, ressalva nem "vou conferir".
+_SIM_DO_COMECO = {"sim", "isso", "exato", "exatamente", "correto", "corretos", "certo", "certos", "certinho", "confirmo",
+                  "confirmado", "confirmados", "perfeito", "positivo", "certissimo", "corretissimo", "simm", "ss"}
+_RESSALVA = re.compile(r"\b(?:mas|porem|so que|exceto|menos|alias|confer\w*|verific\w*|olhar|revis\w*|depois)\b")
+
+
+def _confirma_o_resumo(normal: str) -> bool:
+    """Um "sim" ao resumo: a resposta curta inteira, ou um sim claro no começo seguido de agradecimento/conversa."""
+    if _NAO_CONFIRMA.search(normal):
+        return False
+    if _e_um_sim(normal):
+        return True
+    palavras = normal.split()
+    if re.search(r"\d", normal) or _RESSALVA.search(normal):
+        return False
+    for k in range(min(len(palavras), 7), 0, -1):
+        inicio = palavras[:k]
+        if set(inicio) <= _PALAVRAS_DO_SIM and set(inicio) & _SIM_DO_COMECO:
+            return True
+    return False
 
 
 def _dados_validos(entrada: Entrada, saida: Saida) -> dict[str, str]:
@@ -9006,10 +9099,10 @@ def _lead_confirmou_dados(entrada: Entrada, saida: Saida) -> bool:
     # O resumo que a IA mostrou e o lead confirmou vale (pedido do dono, 07/12): preenche e corrige os dados do contrato
     # antes da conferência, em qualquer produto. Ver app/contrato/resumo_confirmado.py.
     bloco = "\n".join(_ultima_resposta_da_ia(entrada.historico))
-    confirmou_o_resumo = (_e_um_sim(resposta) and not _NAO_CONFIRMA.search(resposta)
-                          and resumo_confirmado.parece_resumo(bloco))
+    confirmou_o_resumo = _confirma_o_resumo(resposta) and resumo_confirmado.parece_resumo(bloco)
     if confirmou_o_resumo:
-        _aplicar_resumo_confirmado(saida, resumo_confirmado.dados_do_resumo(bloco))
+        _aplicar_resumo_confirmado(saida, _resumo_no_modelo(resumo_confirmado.dados_do_resumo(bloco),
+                                                            entrada.obrigatorios_contrato))
     dados = _dados_validos(entrada, saida)
     assinatura = cdados.hash_dados(dados)
     pedido_de_correcao = normalizar("Para finalizar seu contrato, preciso confirmar")
@@ -9018,11 +9111,33 @@ def _lead_confirmou_dados(entrada: Entrada, saida: Saida) -> bool:
         or saida.intencoes.get("confirmou_dados")
         or entrada.fatos.get(MARCA_DADOS_CONFIRMADOS) == assinatura
         or any(pedido_de_correcao in normalizar(m.get("texto") or "") for m in entrada.historico if m.get("autor") != "lead")
-        or (_e_um_sim(resposta) and not _NAO_CONFIRMA.search(resposta)
-            and _parece_resumo(_ultima_resposta_da_ia(entrada.historico), dados)))
+        or (_confirma_o_resumo(resposta) and _parece_resumo(_ultima_resposta_da_ia(entrada.historico), dados)))
     if confirmou and dados and entrada.fatos.get(MARCA_DADOS_CONFIRMADOS) != assinatura:
         _gravar_controle(saida, MARCA_DADOS_CONFIRMADOS, assinatura)
     return confirmou
+
+
+# Baixinho (Fernando, 12/12): o modelo LOAS do BPC idoso tem um CONTRATANTE só (sem campos de criança). O resumo
+# "Titular do contrato" (a beneficiária) + "Representante legal" (a mãe) gravava a titular em nome_menor, que o modelo
+# não usa, e o contrato saiu no nome de quem conversava (o padrasto). Modelo sem campo de menor: com representante no
+# resumo, assina ele (com os dados dele); sem representante, o titular é quem assina (idoso falando pelo filho).
+def _modelo_sem_menor(obrigatorios: Any) -> bool:
+    return bool(obrigatorios) and not any("menor" in str(c) for c in obrigatorios)
+
+
+def _resumo_no_modelo(resumo: dict[str, str], obrigatorios: Any) -> dict[str, str]:
+    if not _modelo_sem_menor(obrigatorios) or not resumo.get("nome_menor"):
+        return resumo
+    if resumo.get("nome_completo"):
+        # Titular + representante (criança com mãe, adulto com curador): no modelo de uma parte só, assina o
+        # representante; os dados do titular ficam fora (não há campo para eles).
+        return {k: v for k, v in resumo.items() if not k.endswith("_menor")}
+    saida = {k: v for k, v in resumo.items() if k not in ("nome_completo", "cpf", "estado_civil", "profissao", "rg")}
+    for menor, assina in (("nome_menor", "nome_completo"), ("cpf_menor", "cpf"), ("filiacao_menor", "filiacao"),
+                          ("nacionalidade_menor", "nacionalidade"), ("naturalidade_menor", "naturalidade")):
+        if menor in saida:
+            saida[assina] = saida.pop(menor)
+    return saida
 
 
 def _aplicar_resumo_confirmado(saida: Saida, resumo: dict[str, str]) -> None:
@@ -9402,6 +9517,10 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
     if normalizar_texto(reserva)[:40] in ja:
         # 12/12 (lead 26fa782f): "Tem mais alguma coisa sobre o seu caso?" já tinha sido feita e respondida ("N"); o
         # recorte a mandou de novo. Já feita: vai a pergunta de seguir.
+        # Varredura 12/12 (Elson, 9492cdc5): "Posso seguir...?" saiu 3 vezes, cada uma depois de um "Sim". Já feita
+        # também: nada de reserva (a resposta vai sem ela, em vez de repetir).
+        if normalizar_texto(TEXTO_DE_SEGUIR)[:40] in ja:
+            return ""
         return TEXTO_DE_SEGUIR
     return reserva if com_texto else TEXTO_SEM_O_BARRADO
 
@@ -9510,8 +9629,8 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
             # o seu caso...?". Com despedida, o enchimento não sai (sem texto nenhum, o turno fica em silêncio).
             origem = "sem_enchimento"
         elif origem == "reserva":
-            mensagens = mensagens + [{"tipo": "texto", "texto": _pergunta_de_reserva(entrada, saida, contrato,
-                                                                                    bool(mensagens), produto, etapa)}]
+            if reserva := _pergunta_de_reserva(entrada, saida, contrato, bool(mensagens), produto, etapa):
+                mensagens = mensagens + [{"tipo": "texto", "texto": reserva}]
     saida.eventos.append(_evento("trava_esgotada_recortada", "info", "lawchat",
                                  "A trava barrou a resposta e a correção não resolveu; a parte barrada não foi enviada"
                                  + {"recorte": ".", "outra_tentativa": " (foi a outra tentativa, sem ela).",

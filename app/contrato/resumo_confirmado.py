@@ -18,7 +18,7 @@ from typing import Any
 
 # Valor que não é dado ("não informado", "pendente"): o campo fica como está.
 _SEM_VALOR = re.compile(r"^(?:nao informad[oa]|nao (?:possui|tem|tenho)|sem|pendente|a confirmar|-+|—|n/?a|nenhum[a]?|"
-                        r"nao se aplica|\?+)$")
+                        r"nao se aplica|\?+|mesm[oa] (?:da|do|de|que)\b.*|igual (?:a|ao|da|do)\b.*)$")
 _SEM_COMPLEMENTO = re.compile(r"^(?:nao informad[oa]|nao (?:possui|tem|tenho)|sem(?: complemento)?|nenhum[a]?|-+)$")
 
 # Rótulo normalizado (começo da linha) -> fato de quem assina. A ordem importa: o mais específico antes.
@@ -71,9 +71,12 @@ def _secao(linha: str) -> str | None:
     n = _normal(texto)
     if not n:
         return None
+    if re.search(r"\b(?:responsavel|representante)\b", n):
+        return "assina"
     if re.search(r"\b(?:crianca|menor|beneficiari\w*|titular|filh[oa])\b", n):
         return "crianca"
-    if re.search(r"\b(?:responsavel|quem (?:vai )?assina|contratante|seus dados|seus|assinante)\b", n):
+    # "Representante legal" (Baixinho, 12/12): sem isso o "Nome:" da mãe caía no nome da criança.
+    if re.search(r"\b(?:responsavel|representante|quem (?:vai )?assina|contratante|seus dados|seus|assinante)\b", n):
         return "assina"
     if re.search(r"\bendereco\b", n):
         return "endereco"

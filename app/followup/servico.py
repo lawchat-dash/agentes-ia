@@ -466,7 +466,8 @@ class Disparador:
         try:
             resultado = await self._modelo.gerar(
                 papel="followup_decisor", sistema=sistema, esquema=agente_fu.ESQUEMA_DECISAO,
-                conteudo=agente_fu.conteudo_do_decisor(historico, config, f["passo"], total, contexto.linha_de_hoje()),
+                conteudo=agente_fu.conteudo_do_decisor(historico, config, f["passo"], total, contexto.linha_de_hoje(),
+                                                     lead.get("etapa")),
                 modelo=self._nome_modelo(lead, config), esforco="low")
         except ErroModelo as erro:
             await self._gravar_chamadas(lead, getattr(erro, "chamadas", []))     # a tentativa que falhou também foi paga

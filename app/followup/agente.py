@@ -240,9 +240,9 @@ def _prompts_do_followup(lead: dict[str, Any], config: regras.Config) -> tuple[s
     return preencher(config.prompt, vals), preencher(config.por_etapa.get(lead.get("etapa") or ""), vals)
 
 
-def instrucao_do_passo(config: regras.Config, passo: int, total: int) -> str:
+def instrucao_do_passo(config: regras.Config, passo: int, total: int, etapa: str | None = None) -> str:
     instrucao = config.passos[passo].instrucao if passo < len(config.passos) else ""
-    instrucao = instrucao or regras.INSTRUCAO_PASSO_PADRAO.get(passo, "Retomada breve e gentil.")
+    instrucao = instrucao or regras.instrucao_padrao(passo, etapa)
     if passo == total - 1:
         # 10/12 (dono): a última tentativa não desiste nem se despede ("fico à disposição quando puder"); é a retomada
         # mais forte, com o motivo concreto de responder agora.
@@ -268,10 +268,10 @@ def sistema_do_decisor(lead: dict[str, Any], config: regras.Config) -> str:
 
 
 def conteudo_do_decisor(historico: list[dict[str, Any]], config: regras.Config, passo: int, total: int,
-                        agora_txt: str) -> str:
+                        agora_txt: str, etapa: str | None = None) -> str:
     """A conversa (mais antiga primeiro) e, por último, a hora e a tentativa: o que muda entre chamadas fica no fim."""
     return ("Conversa até aqui (mais antiga primeiro):\n" + (conversa_em_texto(historico) or "(vazia)")
-            + f"\n\nAgora: {agora_txt}. {instrucao_do_passo(config, passo, total)}")
+            + f"\n\nAgora: {agora_txt}. {instrucao_do_passo(config, passo, total, etapa)}")
 
 
 def sistema_do_agente_do_lead(lead: dict[str, Any], config: regras.Config, passo: int, total: int,
@@ -292,7 +292,7 @@ def sistema_do_agente_do_lead(lead: dict[str, Any], config: regras.Config, passo
         REGRAS_DA_MENSAGEM,
         "# COMO RETOMAR (do agente de follow-up)\n" + geral if geral else "",
         "# NESTA ETAPA\n" + da_etapa if da_etapa else "",
-        instrucao_do_passo(config, passo, total),
+        instrucao_do_passo(config, passo, total, lead.get("etapa")),
         "Orientação para esta retomada: " + orientacao if orientacao else "",
     ]))
 

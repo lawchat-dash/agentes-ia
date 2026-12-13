@@ -165,6 +165,17 @@ def test_cep_pedido_continua():
     assert saida.fatos_depois["cep"] == "12345-678"
 
 
+def test_cpf_mandado_quando_pediu_o_cep_nao_vira_cep():
+    """Baixinho (12/12): pedido o CEP, veio um CPF de 11 dígitos; o extrator gravou os 8 primeiros como CEP."""
+    pedido = {"autor": "você", "texto": "Agora, me passa o CEP da casa onde ela mora, por favor."}
+    entrada = _entrada(["52998224725"], [pedido], etapa="contratos")
+    saida = turno.Saida()
+    saida.fatos_novos.append({"chave": "cep", "valor": "52998-224", "fonte": "extrator"})
+    saida.fatos_depois.update({"cep": "52998-224"})
+    turno._cep_que_e_cpf(entrada, saida)
+    assert "cep" not in saida.fatos_depois
+
+
 # ------------------------------------------------------------------ mídia com o link inventado
 BASE = "https://x.supabase.co/storage/v1/object/public/agentesia-midia/d5364871-9694-469d-a8ab-83383e19b2e8/audio/"
 ROTEIRO = {BASE + "17bac9d6-08-tenho-medo-de-golpe-ja-fui-enganado.ogg", BASE + "aa11bb22cc-05-laudo-ja-tem-o-laudo.ogg",

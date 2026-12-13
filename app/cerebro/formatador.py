@@ -94,6 +94,11 @@ def limpar(texto: str) -> str:
     texto = re.sub(r"\[nome d[oa] (?:benefici[aá]ri[oa]|crian[cç]a|filh[oa]|idos[oa]|pessoa)\]", "quem vai receber", texto,
                    flags=re.I)
     texto = re.sub(r"\b64 anos ou mais\b", "65 anos ou mais", texto)
+    # Auditoria 12/12 (Fernando): "Para pessoas com menos de 64 anos, é preciso ter uma condição de saúde".
+    texto = re.sub(r"\b((?:menos|abaixo) d[eo]s?\s+)64 anos\b", r"\g<1>65 anos", texto, flags=re.I)
+    # Varredura 12/12 (Fernando, 1ea79564): "a idade ainda não alcançou os 64 anos, e o BPC para idoso é a partir de 65".
+    texto = re.sub(r"\b((?:alcan[çc]\w*|complet\w*|atingi\w*|cheg\w* a(?:os)?)\s+(?:os\s+)?)64 anos\b", r"\g<1>65 anos",
+                   texto, flags=re.I)
     texto = re.sub(r"\b(a partir d[eo]s? |idade m[ií]nima (?:é |de |e )?(?:de )?)64 anos\b", r"\g<1>65 anos", texto, flags=re.I)
     texto = re.sub(r"\*\*(.+?)\*\*", r"\1", texto)            # negrito de Markdown
     texto = re.sub(r"^#{1,6}\s*", "", texto, flags=re.MULTILINE)  # títulos

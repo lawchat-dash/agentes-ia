@@ -69,6 +69,51 @@ INSTRUCAO_PASSO_PADRAO = {
 
 # Nunca recebem follow-up, nem listadas em config.etapas: o lead que ouviu que não tem direito não recebe "ainda tem
 # interesse?" e quem já assinou não recebe cobrança de resposta (como ETAPAS_SEM_FOLLOW do Weaver).
+# Varredura de 12/12 (dono: "pensando como especialista de vendas"): os 4 toques repetiam a mesma pergunta ou o genérico
+# "ficou alguma dúvida?" (2º toque padrão), e os leads sumiam no SDR e depois do áudio de honorários. Cada toque agora
+# tem um ângulo diferente por etapa (ideia guardada de 26/11). Sem valores do benefício (REGRAS_DA_MENSAGEM).
+ANGULO_POR_ETAPA: dict[str, tuple[str, ...]] = {
+    "sdr": (
+        "Retome a pergunta que ficou sem resposta, com um motivo concreto e ligado ao caso (\"só falta isso para eu "
+        "ver se você tem direito\").",
+        "Tire o peso: são poucas perguntas e a análise não custa nada. Refaça a pergunta pendente de um jeito mais "
+        "fácil (de sim ou não, ou com 2 opções).",
+        "Lembre, com as palavras do roteiro e sem valores, o que muda na vida da pessoa se o benefício sair, e refaça "
+        "a pergunta pendente.",
+        "A pergunta mais fácil possível, de sim ou não, ligada ao caso.",
+    ),
+    "closer": (
+        "Retome o ponto exato em que parou (a explicação, os honorários ou a pergunta pendente) e termine com uma "
+        "pergunta de avanço fechada (\"Posso começar a sua ficha?\"), nunca \"ficou alguma dúvida?\".",
+        "Quebre a dúvida mais comum: só paga se o benefício for aprovado, nada antes; e para começar basta nome, CPF e "
+        "endereço, sem precisar de documentos agora. Termine com a pergunta de avanço.",
+        "Confiança e facilidade: é tudo por aqui, pelo celular, em poucos minutos, com a equipe do escritório cuidando "
+        "do pedido. Termine com a pergunta de avanço.",
+        "Pergunta direta de sim ou não para começar a ficha agora.",
+    ),
+    "contratos": (
+        "Retome o próximo dado que falta, dizendo que falta pouco para o contrato ficar pronto.",
+        "Facilidade: são poucos dados e o contrato chega aqui para assinar pelo celular. Peça o próximo dado.",
+        "Segurança: os dados são usados só para o contrato e o pedido. Peça o próximo dado.",
+        "Pergunta direta pelo próximo dado que falta.",
+    ),
+    "assinatura": (
+        "Pergunte com leveza se conseguiu abrir o link do contrato.",
+        "Facilidade: a assinatura é pelo celular e leva 1 minuto; pergunte se ficou alguma dificuldade no link.",
+        "Lembre que, com a assinatura, a equipe já começa a cuidar do pedido; pergunte se pode ajudar com o link.",
+        "Pergunta direta: conseguiu assinar?",
+    ),
+}
+ANGULO_POR_ETAPA["periododegraca"] = ANGULO_POR_ETAPA["sdr"]
+
+
+def instrucao_padrao(passo: int, etapa: str | None = None) -> str:
+    angulos = ANGULO_POR_ETAPA.get(etapa or "")
+    if angulos:
+        return angulos[min(passo, len(angulos) - 1)]
+    return INSTRUCAO_PASSO_PADRAO.get(passo, "Retomada breve e gentil.")
+
+
 ETAPAS_SEM_FOLLOWUP = frozenset({"desqualificado", "contrato_assinado"})
 
 NOTA_DESISTENCIA = "Lead não respondeu aos follow-ups. A IA encerrou a conversa; a equipe pode retomar quando quiser."
