@@ -32,6 +32,8 @@ const TelaAdminEscritorios = lazy(() => import("./telas/AdminEscritorios").then(
 const TelaAdminLogs = lazy(() => import("./telas/AdminLogs").then((m) => ({ default: m.TelaAdminLogs })));
 const TelaAdminPlacar = lazy(() => import("./telas/AdminPlacar").then((m) => ({ default: m.TelaAdminPlacar })));
 const TelaAdminPlacarEscritorios = lazy(() => import("./telas/AdminPlacarEscritorios").then((m) => ({ default: m.TelaAdminPlacarEscritorios })));
+import { ABAS_MONITORAMENTO, ABAS_PRODUTOS, ComAbas } from "./componentes/AbasGrupo";
+const TelaAdminStatus = lazy(() => import("./telas/AdminStatus").then((m) => ({ default: m.TelaAdminStatus })));
 const TelaAdminFollowup = lazy(() => import("./telas/AdminFollowup").then((m) => ({ default: m.TelaAdminFollowup })));
 const TelaAgente = lazy(() => import("./telas/Agente").then((m) => ({ default: m.TelaAgente })));
 const TelaAgenteNovo = lazy(() => import("./telas/AgenteNovo").then((m) => ({ default: m.TelaAgenteNovo })));
@@ -70,7 +72,6 @@ const Biblioteca = lazy(() => import("@/pages/Biblioteca"));
 const BibliotecaDetalhes = lazy(() => import("@/pages/BibliotecaDetalhes"));
 const MeusProdutos = lazy(() => import("@/pages/MeusProdutos"));
 const AdminProdutos = lazy(() => import("@/pages/admin/AdminProdutos"));
-const AdminPlanos = lazy(() => import("@/pages/admin/AdminPlanos"));
 
 /** Endereço antigo da tela Conversas (/conversas/<lead>): abre o chat do lead na Central de Atendimento. */
 function ConversaAntiga() {
@@ -124,7 +125,7 @@ const TITULOS: [RegExp, string][] = [
   [/^\/biblioteca\/./, "Biblioteca › Produto"], [/^\/biblioteca/, "Biblioteca"], [/^\/meus-produtos/, "Meus agentes"],
   [/^\/integracoes/, "Integrações"], [/^\/avisos/, "Avisos no WhatsApp"], [/^\/configuracoes/, "Escritório"], [/^\/historico/, "Histórico"], [/^\/consumo/, "Créditos"], [/^\/dados-escritorio/, "Ajustes › Dados do escritório"], [/^\/ferramentas\/followup/, "Ferramentas › Follow-up"], [/^\/ferramentas\/midia/, "Ferramentas › Biblioteca de mídia"], [/^\/ferramentas\/notificacoes/, "Ferramentas › Central de notificações"], [/^\/ferramentas/, "Ferramentas"], [/^\/minha-conta/, "Minha Conta"], [/^\/crm/, "CRM"], [/^\/chatbots/, "Chatbots"], [/^\/admin\/cobranca/, "LawChat › Cobrança da IA"],
   [/^\/admin\/escritorios/, "LawChat › Escritórios"], [/^\/admin\/equipe/, "LawChat › Equipe"], [/^\/admin\/modelos/, "LawChat › Modelos de agente"],
-  [/^\/admin\/produtos\/./, "LawChat › Produtos › Editar"], [/^\/admin\/produtos/, "LawChat › Produtos (catálogo)"], [/^\/admin\/erros/, "LawChat › Erros"], [/^\/admin\/execucoes/, "LawChat › Execuções"], [/^\/admin\/followup/, "LawChat › Follow-up"],
+  [/^\/admin\/produtos\/./, "LawChat › Produtos › Editar"], [/^\/admin\/produtos/, "LawChat › Produtos (catálogo)"], [/^\/admin\/erros/, "LawChat › Erros"], [/^\/admin\/execucoes/, "LawChat › Execuções"], [/^\/admin\/status/, "LawChat › Status da plataforma"], [/^\/admin\/followup/, "LawChat › Follow-up"],
 ];
 
 function Titulo() {
@@ -234,18 +235,19 @@ function ComEstrutura() {
         {admin && <>
           <Route path="/admin/escritorios" element={<TelaAdminEscritorios />} />
           <Route path="/admin/equipe" element={<TelaEquipe />} />
-          <Route path="/admin/modelos" element={<TelaModelos />} />
+          <Route path="/admin/modelos" element={<ComAbas abas={ABAS_PRODUTOS}><TelaModelos /></ComAbas>} />
           <Route path="/admin/modelos/:id" element={<TelaModelo />} />
-          <Route path="/admin/erros" element={<TelaErros todos />} />
-          <Route path="/admin/execucoes" element={<TelaExecucoes />} />
-          <Route path="/admin/execucoes/:id" element={<TelaExecucoes />} />
-          <Route path="/admin/logs" element={<TelaAdminLogs />} />
+          <Route path="/admin/erros" element={<ComAbas abas={ABAS_MONITORAMENTO}><TelaErros todos /></ComAbas>} />
+          <Route path="/admin/execucoes" element={<ComAbas abas={ABAS_MONITORAMENTO}><TelaExecucoes /></ComAbas>} />
+          <Route path="/admin/execucoes/:id" element={<ComAbas abas={ABAS_MONITORAMENTO}><TelaExecucoes /></ComAbas>} />
+          <Route path="/admin/logs" element={<ComAbas abas={ABAS_MONITORAMENTO}><TelaAdminLogs /></ComAbas>} />
+          <Route path="/admin/status" element={<ComAbas abas={ABAS_MONITORAMENTO}><TelaAdminStatus /></ComAbas>} />
           <Route path="/admin/placar" element={<TelaAdminPlacar />} />
           <Route path="/admin/placar/escritorios" element={<TelaAdminPlacarEscritorios />} />
           <Route path="/admin/cobranca" element={<TelaAdminCobranca />} />
           <Route path="/admin/followup" element={<TelaAdminFollowup />} />
-          <Route path="/admin/produtos" element={<AdminProdutos />} />
-          <Route path="/admin/planos" element={<AdminPlanos />} />
+          <Route path="/admin/produtos" element={<ComAbas abas={ABAS_PRODUTOS}><AdminProdutos /></ComAbas>} />
+          <Route path="/admin/planos" element={<Navigate to="/admin/cobranca?aba=planos" replace />} />
           <Route path="/admin/produtos/:id" element={<AdminProdutoEditor />} />
         </>}
         <Route path="/entrar" element={<Navigate to="/" replace />} />

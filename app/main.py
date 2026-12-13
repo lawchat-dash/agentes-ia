@@ -275,6 +275,7 @@ from app.gestao.rotas_execucoes import api as api_execucoes; app.include_router(
 from app.gestao.rotas_log_plataforma import api as api_log_plataforma; app.include_router(api_log_plataforma)  # noqa: E402,E702  Superadmin > Logs (log da plataforma)
 from app.gestao.rotas_placar import api as api_placar; app.include_router(api_placar)  # noqa: E402,E702  Superadmin > Placar da IA (qualidade, contratos e custo por semana)
 from app.gestao.rotas_placar_escritorios import api as api_placar_esc; app.include_router(api_placar_esc)  # noqa: E402,E702  Placar da IA > Performance dos escritórios (12/12)
+from app.gestao.rotas_status import api as api_status; app.include_router(api_status)  # noqa: E402,E702  Superadmin > Status da plataforma (13/12)
 from app.gestao.rotas_relatorios import api as api_relatorios; app.include_router(api_relatorios)  # noqa: E402,E702  Relatórios: Dashboard e Rastreamento de campanhas
 from app.gestao.rotas_controle_ia import api as api_controle_ia; app.include_router(api_controle_ia)  # noqa: E402,E702  bolinha da IA na Central
 from app.gestao.rotas_avisos import api as api_avisos; app.include_router(api_avisos)  # noqa: E402,E702  Avisos no WhatsApp (conta e catálogo)

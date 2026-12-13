@@ -7,12 +7,7 @@ import { estiloDaCentral, estiloDoQuadro, estiloDoQuadroConfig } from "../telas/
 import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { MotionConfig, motion } from "framer-motion";
-import {
-  BarChart3, Cpu, Workflow, Activity, AlertOctagon, Headset, BellRing, BookOpen, Bot, Building2, ChevronDown, ChevronRight, History, Home, LayoutGrid, Library,
-  CreditCard, LogOut, Target, Menu, MessagesSquare, Package, ShieldCheck, Wrench, PanelLeftClose, PanelLeftOpen, PlugZap, Search, Settings, Users, Wallet, X,
-  Mic, Trophy,
-  Send,
-} from "lucide-react";
+import { BarChart3, Cpu, Workflow, Activity, Headset, BellRing, Bot, Building2, ChevronDown, ChevronRight, Home, LayoutGrid, Library, LogOut, Target, Menu, MessagesSquare, ShieldCheck, Wrench, PanelLeftClose, PanelLeftOpen, PlugZap, Search, Settings, Users, Wallet, X, Mic, Trophy, Send } from "lucide-react";
 import { NOME_PAPEL, type Agente } from "../api";
 import iconeLawChat from "@/assets/lawchat-icone.svg";
 import escritaLawChat from "@/assets/lawchat-escrita.svg";
@@ -40,7 +35,9 @@ import { GuiaRealce } from "./GuiaRealce";
 
 export { NomeDoEscritorio } from "./nomeEscritorio";
 
-interface Item { para: string; rotulo: string; icone: ReactNode; contador?: number; grupo?: string; selo?: string }
+interface Item { para: string; rotulo: string; icone: ReactNode; contador?: number; grupo?: string; selo?: string;
+  /** Outras telas que acendem este item (13/12: itens do superadmin que juntam várias telas em abas). */
+  tambem?: string[] }
 const CHAVE_RECOLHIDO = "agentesia_menu_recolhido";
 const CELULAR = "(max-width: 820px)";
 
@@ -174,14 +171,11 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
     grupos.push({ titulo: "Superadmin", itens: [
       { para: "/admin/escritorios", rotulo: "Contas", icone: <Building2 className="i" /> },
       { para: "/admin/placar", rotulo: "Placar da IA", icone: <Trophy className="i" /> },
-      { para: "/admin/produtos", rotulo: "Produtos", icone: <LayoutGrid className="i" /> },
-      { para: "/admin/modelos", rotulo: "Modelos de agente", icone: <BookOpen className="i" /> },
-      { para: "/admin/planos", rotulo: "Planos", icone: <Package className="i" /> },
-      { para: "/admin/cobranca?aba=recargas", rotulo: "Recargas", icone: <CreditCard className="i" /> },
-      { para: "/admin/cobranca?aba=carteiras", rotulo: "Financeiro", icone: <Wallet className="i" /> },
-      { para: "/admin/erros", rotulo: "Erros da IA", icone: <AlertOctagon className="i" /> },
-      { para: "/admin/execucoes", rotulo: "Execuções", icone: <Activity className="i" /> },
-      { para: "/admin/logs", rotulo: "Logs", icone: <History className="i" /> },
+      // 13/12 (dono): um item por assunto, com abas dentro (Modelos em Produtos; Recargas e Planos no Financeiro;
+      // Status, Erros, Execuções e Logs no Monitoramento).
+      { para: "/admin/produtos", rotulo: "Produtos", icone: <LayoutGrid className="i" />, tambem: ["/admin/modelos"] },
+      { para: "/admin/cobranca", rotulo: "Financeiro", icone: <Wallet className="i" />, tambem: ["/admin/planos"] },
+      { para: "/admin/status", rotulo: "Monitoramento", icone: <Activity className="i" />, tambem: ["/admin/erros", "/admin/execucoes", "/admin/logs"] },
       { para: "/admin/equipe", rotulo: "Usuários admin", icone: <Users className="i" /> },
     ] });
   } else {
@@ -399,7 +393,8 @@ function MenuDoTopo({ itens }: { itens: Item[] }) {
   }, [aberto]);
   const caminho = local.pathname;
   const busca = local.search;
-  const ativo = (para: string) => {
+  const ativo = (para: string, tambem?: string[]) => {
+    if (tambem?.some((t) => caminho === t || caminho.startsWith(t + "/"))) return true;
     const [base, consulta] = para.split("?");
     // Itens com ?aba= (Recargas, Financeiro, Planos) dividem a mesma tela: aceso só o da aba aberta.
     if (consulta) {
@@ -416,7 +411,7 @@ function MenuDoTopo({ itens }: { itens: Item[] }) {
         const grupo = GRUPOS_DO_MENU[i.para];
         if (!grupo) {
           return (
-            <Link key={i.para} to={i.para} className={`lc-mt-item${ativo(i.para) ? " on" : ""}`} aria-current={ativo(i.para) ? "page" : undefined}>
+            <Link key={i.para} to={i.para} className={`lc-mt-item${ativo(i.para, i.tambem) ? " on" : ""}`} aria-current={ativo(i.para, i.tambem) ? "page" : undefined}>
               {i.icone}<span>{i.rotulo}</span>
               {i.contador ? <em className="num">{i.contador > 99 ? "99+" : i.contador}</em> : null}
             </Link>
@@ -513,7 +508,8 @@ function ItemMenu({ item, compacto, end, ativo = false }: { item: Item; compacto
   const abaAtual = new URLSearchParams(local.search).get("aba") ?? "carteiras";
   const ativoPorAba = comAba && local.pathname === item.para.split("?")[0] && new URLSearchParams(item.para.split("?")[1]).get("aba") === abaAtual;
   // "Meus agentes" fica aceso também com um agente aberto (/agentes/:id/...), que aparece como submenu dele.
-  const aceso = (padrao: boolean) => ativo || (comAba ? ativoPorAba : padrao);
+  const porTambem = Boolean(item.tambem?.some((t) => local.pathname === t || local.pathname.startsWith(t + "/")));
+  const aceso = (padrao: boolean) => ativo || porTambem || (comAba ? ativoPorAba : padrao);
   const link = (
     <NavLink to={item.para} end={end} aria-label={compacto ? item.rotulo : undefined}
       className={({ isActive: ativoPadrao }) => `lc-item${aceso(ativoPadrao) ? " active" : ""}`}
