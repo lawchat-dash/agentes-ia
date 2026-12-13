@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import {
   Ban, BarChart3, BellRing, CalendarClock, Check, CircleAlert, CirclePause, Clock, Eye, Hand, History, Hourglass, Info, Layers,
   ListOrdered, Lock, MessageCircleOff, MessageSquare, Moon, Plus, Power, Reply, RotateCcw, Save, Send, Settings2, ShieldCheck,
-  Smartphone, Sparkles, Trash2, Undo2, UserRound, Workflow,
+  Smartphone, Sparkles, Trash2, Undo2, UserRound, Workflow, ChevronRight,
 } from "lucide-react";
 import { api, enviar, quando, type Agente } from "../api";
 import { Alerta, Carregando, Interruptor, Painel, Vazio, useAcao, useAvisar, useCarregar } from "../componentes/ui";
@@ -376,12 +376,7 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
                 <small>{ligadoSalvo ? "Para sozinho quando o lead responde" : "Ligue para voltar a retomar os leads (salva na hora)"}</small></span>
             </label>
           </div>
-          {oficial && (faltamOficial
-            ? <button type="button" className="fu2-of-chamada" onClick={() => setAba("oficial")}>
-                <CircleAlert size={15} /><span><b>Número oficial: escolha as mensagens aprovadas</b>
-                  <small>{faltamOficial === etapasOficial.length ? "Nenhuma etapa tem mensagem" : `${faltamOficial} ${faltamOficial === 1 ? "etapa está" : "etapas estão"} sem mensagem`}: as tentativas depois de 24 h não saem.</small></span>
-                <em>Escolher agora</em></button>
-            : <p className="fu2-nota"><Info size={13} />Número oficial: depois de 24 h sem o lead escrever, sai uma das mensagens aprovadas escolhidas para a etapa.</p>)}
+          {oficial && !faltamOficial && <p className="fu2-nota"><Info size={13} />Número oficial: depois de 24 h sem o lead escrever, sai uma das mensagens aprovadas escolhidas para a etapa.</p>}
         </div>
         <div className="fu2-stats">
           <div className="fu2-stat"><span className="fu2-chip azul"><CalendarClock size={16} /></span><div>
@@ -395,6 +390,13 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
         </div>
       </section>
 
+      {oficial && faltamOficial > 0 && aba !== "oficial" && (
+        <div className="fu2-of-faixa" role="status">
+          <CircleAlert size={15} />
+          <span><b>{faltamOficial === etapasOficial.length ? "Nenhuma etapa" : `${faltamOficial} ${faltamOficial === 1 ? "etapa" : "etapas"}`} sem mensagem aprovada.</b> Neste número oficial, as tentativas depois de 24 h dessas etapas não saem.</span>
+          <button type="button" onClick={() => setAba("oficial")}>Escolher mensagens<ChevronRight size={14} /></button>
+        </div>
+      )}
       <div className="fu2-abas-linha">
         {abas.length > 1 && <AbasDeslizantes atual={aba} aoMudar={setAba} abas={abas} selos={selos} />}
         <span className="fu2-dica"><Info size={14} />As mudanças valem depois de salvar, a partir da próxima resposta da IA.</span>
@@ -413,7 +415,7 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
                   [Clock, "Primeira mensagem", horasOrd.length ? tempoLegivel(horasOrd[0]) : "—", "depois da IA"],
                   [Clock, "Última mensagem", horasOrd.length ? tempoLegivel(ultimaH) : "—", "depois da IA"],
                   [Hourglass, "Duração total", tempoLegivel(ultimaH + (c.desistir.ativo ? c.desistir.apos_horas || 0 : 0)), c.desistir.ativo ? "até encerrar" : "de sequência"],
-                  [Smartphone, "Canal", dados.tipo_canal === "oficial" ? "API oficial" : "WhatsApp", "a IA escreve cada uma"],
+                  [Smartphone, "Canal", dados.tipo_canal === "oficial" ? "API oficial" : "WhatsApp", oficial ? "depois de 24 h, mensagem aprovada" : "a IA escreve cada uma"],
                 ] as const).map(([I, a, b, s]) => (
                   <div key={a}><span className="fu2-chip claro"><I size={16} /></span><div><small>{a}</small><b>{b}</b><small>{s}</small></div></div>
                 ))}
@@ -431,7 +433,9 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
                         <div className="fu2-tit">{NOMES[i] ?? `${i + 1}ª`} tentativa</div>
                         <div className="fu2-tags">
                           <span className="fu2-tag wa"><MessageSquare size={12} />{dados.tipo_canal === "oficial" ? "API oficial" : "WhatsApp"}</span>
-                          <span className="fu2-tag ia"><Sparkles size={12} />IA escreve</span>
+                          {oficial && p.apos_horas >= 23
+                            ? <span className="fu2-tag az"><ShieldCheck size={12} />mensagem aprovada</span>
+                            : <span className="fu2-tag ia"><Sparkles size={12} />IA escreve</span>}
                           {max > 0 && i >= max && <span className="fu2-tag cz">só para quem já respondeu</span>}
                           {limites.oferecer_parar && totalPassos >= 2 && i === totalPassos - 2 && <span className="fu2-tag az"><Hand size={12} />oferece parar</span>}
                           {limites.lead_parado_apos > 0 && i === limites.lead_parado_apos - 1 && <span className="fu2-tag amb"><BellRing size={12} />avisa a equipe</span>}
