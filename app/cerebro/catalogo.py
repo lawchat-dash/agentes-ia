@@ -423,14 +423,15 @@ def _validar_pela_regra(regra: tuple[str, ...] | str | None, valor: Any) -> Any 
 # os motivos de desqualificar e um bloco curto nas regras do motor. A família sai do slug do produto (começo do nome):
 # a ordem importa (o prefixo mais específico primeiro; qualquer outro "bpc..." é o BPC geral).
 FAMILIAS = ("auxilio_acidente", "bpc_infantil", "bpc_idoso", "bpc_geral", "salario_maternidade", "reativacao_bpc",
-            "previdenciario")
+            "pedido_em_analise", "previdenciario")
 # "bpc_suspenso" antes do "bpc..." genérico: a reativação não pode cair nas regras do BPC novo (lá "recebe BPC"
 # desqualifica). A família não começa com "bpc", então e_bpc() é falso aqui; no turno, _e_bpc() inclui a reativação
 # para as travas de renda, CadÚnico e grupo familiar (Rota B, pedido novo), sem o "recebe BPC desqualifica".
 _PREFIXOS_DA_FAMILIA = (("bpc_suspenso", "reativacao_bpc"), ("reativacao_bpc", "reativacao_bpc"),
                         ("auxilio_acidente", "auxilio_acidente"), ("bpc_loas_autismo", "bpc_infantil"),
                         ("bpc_loas_infantil", "bpc_infantil"), ("bpc_loas_idoso", "bpc_idoso"),
-                        ("bpc_loas_geral", "bpc_geral"), ("salario_maternidade", "salario_maternidade"))
+                        ("bpc_loas_geral", "bpc_geral"), ("salario_maternidade", "salario_maternidade"),
+                        ("pedido_em_analise", "pedido_em_analise"))
 # Fatos que entram SEMPRE no esquema do extrator da família, mesmo com o portão de fatos desligado (o portão continua
 # desligado: nada segura a passagem por eles). Com o portão desligado o esquema só tinha o contrato, e o lead que dizia
 # "sou aposentado" ou "já tenho advogado nesse caso" no Closer passava por sorte.
@@ -446,6 +447,8 @@ FATOS_DA_FAMILIA: dict[str, tuple[str, ...]] = {
     # Sem recebe_beneficio: "eu recebia o BPC" é o caso da reativação, nunca "já recebe" (o roteiro trata a Rota B).
     "reativacao_bpc": tuple(FATOS_REATIVACAO) + tuple(f for f in FATOS_BPC if f not in ("recebe_beneficio",
                                                                                           "bpc_ativo_assunto")),
+    # Pedido em Análise (12/12): o lead pede qualquer benefício; só o advogado neste pedido conta para o motor.
+    "pedido_em_analise": ("tem_advogado_no_caso",),
     "previdenciario": (),
 }
 # Quem assina o contrato em cada família (vai na guia do extrator, junto dos campos do contrato).
@@ -461,6 +464,10 @@ GUIA_DO_ASSINANTE = {
     "reativacao_bpc": ("Contrato da reativação do BPC: se o benefício é de uma criança, quem assina é o responsável que "
                        "está conversando (os campos sem _menor são dele; os com _menor são da criança). Adulto ou idoso "
                        "assina por si (ou o curador): os campos sem _menor são do próprio titular do benefício."),
+    "pedido_em_analise": ("Contrato do Pedido em Análise: o titular é quem pediu o benefício ao INSS. Se o pedido é de uma "
+                          "criança (BPC infantil, pensão de filho menor), quem assina é o responsável que está conversando "
+                          "(os campos sem _menor são dele; os com _menor são da criança). Adulto assina por si (ou o "
+                          "curador): os campos sem _menor são do próprio titular, mesmo que um filho esteja conversando."),
     "salario_maternidade": ("Contrato do Salário-Maternidade: quem assina é a MÃE (ou quem adotou), mesmo que outra pessoa "
                             "(marido, mãe dela, outro parente) esteja conversando. Todos os campos do contrato são dela; "
                             "nome e CPF de quem fala por ela nunca vão para o contrato."),
@@ -524,6 +531,9 @@ VOCABULARIO_TRANSCRICAO = {
                        "CadÚnico, CRAS, biometria, perícia, laudo, TEA, autismo, Bolsa Família."),
     "salario_maternidade": ("Conversa sobre salário-maternidade no INSS: grávida, gestante, carteira assinada, MEI, "
                             "pré-natal, Bolsa Família, roça."),
+    "pedido_em_analise": ("Conversa sobre pedido parado no INSS: em análise, Meu INSS, gov.br, exigência, perícia, "
+                          "BPC LOAS, aposentadoria, auxílio-doença, pensão por morte, salário-maternidade, mandado de "
+                          "segurança."),
     "auxilio_acidente": ("Conversa sobre benefício do INSS: auxílio-doença, auxílio-acidente, encostado, perícia, CAT, "
                          "CNIS, DPVAT, carteira assinada, MEI, lavrador, sequela."),
 }
@@ -598,6 +608,11 @@ MOTIVOS_DE_DESQUALIFICAR["salario_maternidade"] = {"ja_recebeu_por_esse_filho": 
 PORTAO_DE_FATOS["bpc_suspenso"] = {"closer": ("tem_advogado_no_caso",), "contratos": ("aceite_honorarios=sim",)}
 MOTIVOS_DE_DESQUALIFICAR["bpc_suspenso"] = {"tem_advogado_no_caso": ("sim",), "situacao_bpc": ("voltou_integral",)}
 PORTAO_DE_FATOS["reativacao_bpc"] = PORTAO_DE_FATOS["bpc_suspenso"]
+# Pedido em Análise (demora do INSS, 12/12): o pedido pode ser de aposentadoria, auxílio-doença, BPC, pensão etc.; nada
+# do "previdenciário" (aposentado, sequela, vínculo) vale aqui. Só o advogado neste pedido desqualifica no código; pedido
+# já concedido e "ainda não deu entrada" ficam com o roteiro.
+PORTAO_DE_FATOS["pedido_em_analise"] = {"closer": ("tem_advogado_no_caso",), "contratos": ("aceite_honorarios=sim",)}
+MOTIVOS_DE_DESQUALIFICAR["pedido_em_analise"] = {"tem_advogado_no_caso": ("sim",)}
 MOTIVOS_DE_DESQUALIFICAR["reativacao_bpc"] = MOTIVOS_DE_DESQUALIFICAR["bpc_suspenso"]
 # Motivo que não vale quando outro fato o anula: {família: {fato do motivo: {fato: valores que anulam}}}.
 # BPC P04: quem recebe o BPC e fala de atrasados ou de revisão não é desqualificado (a equipe olha); BPC P16: quem tem
@@ -1223,9 +1238,19 @@ REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
   · Não foi acidente (coluna, hérnia, doença): pergunte se começou ou piorou pelo trabalho e quando começaram os
     sintomas; aceite o ano, o diagnóstico ou a cirurgia como data.
   · Limitação descrita (dor, perda de força, placa e pinos) é sequela: diga isso em 1 frase e siga."""
+# Pedido em Análise (demora do INSS, 12/12/2026).
+REGRA_PEDIDO_EM_ANALISE = """Pedido em Análise (demora do INSS)
+- O lead já pediu um benefício ao INSS e o pedido está parado. Qualquer benefício é o caso deste produto: "pedi a
+  aposentadoria", "recebo outro benefício" ou "o auxílio-doença está em análise" nunca desqualificam.
+- Não avalie se a pessoa tem direito ao benefício (renda, contribuição, doença): o produto cobra a decisão do INSS.
+- Pedido ainda dentro do prazo também segue. Nunca mostre a conta do prazo nem cite lei ou número de dias.
+- Nunca prometa prazo, aprovação nem valor de atrasados; o mandado de segurança obriga o INSS a decidir, não a aprovar.
+- Não peça protocolo, print do Meu INSS, documento nem senha do gov.br, e não mande o lead conferir exigência, ligar no
+  135 ou fazer outro pedido: quem confere é o jurídico, depois do contrato."""
 REGRAS_DA_FAMILIA = {"bpc_infantil": REGRA_BPC, "bpc_idoso": REGRA_BPC, "bpc_geral": REGRA_BPC,
                      "reativacao_bpc": REGRA_REATIVACAO_BPC,
-                     "salario_maternidade": REGRA_SALARIO_MATERNIDADE, "auxilio_acidente": REGRA_AUXILIO_ACIDENTE}
+                     "salario_maternidade": REGRA_SALARIO_MATERNIDADE, "auxilio_acidente": REGRA_AUXILIO_ACIDENTE,
+                     "pedido_em_analise": REGRA_PEDIDO_EM_ANALISE}
 # Datas e contas do Salário-Maternidade: entra no lugar do bloco "calculadora" (que fala do acidente) nesta família.
 REGRA_CALCULADORA_MATERNIDADE = """Datas e contas (Salário-Maternidade)
 - As contas de datas vêm prontas nos FATOS DO SISTEMA: nunca calcule nem mostre conta, meses ou prazos.
@@ -1513,7 +1538,7 @@ _QUEM_PASSA_PARA = {"sdr": "o Desqualificado (quando o lead diz que algo mudou)"
                     "desqualificado": "todas as etapas de qualificação e o Contratos"}
 _FAMILIAS_EDITAVEIS = {"bpc_infantil": "BPC infantil", "bpc_idoso": "BPC idoso", "bpc_geral": "BPC (geral)",
                        "salario_maternidade": "Salário-Maternidade", "auxilio_acidente": "Auxílio-Acidente",
-                       "reativacao_bpc": "BPC Suspenso (reativação)"}
+                       "reativacao_bpc": "BPC Suspenso (reativação)", "pedido_em_analise": "Pedido em Análise"}
 
 
 def _bloco(chave: str, titulo: str, grupo: str, quando_entra: str, padrao: str, obrigatorios: tuple[str, ...] = (),

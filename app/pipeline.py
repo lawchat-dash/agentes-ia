@@ -2650,7 +2650,7 @@ class Atendimento:
 
     NOME_DA_FAMILIA = {"auxilio_acidente": "Auxílio-Acidente", "salario_maternidade": "Salário-Maternidade",
                        "bpc_infantil": "BPC/LOAS", "bpc_idoso": "BPC/LOAS", "bpc_geral": "BPC/LOAS",
-                       "reativacao_bpc": "BPC suspenso"}
+                       "reativacao_bpc": "BPC suspenso", "pedido_em_analise": "Pedido em Análise"}
 
     async def _anuncios_de_outros(self, escritorio: Escritorio, agente: Agente, historico: list[Any]) -> list[dict[str, Any]]:
         """Na 1ª resposta da conversa: a mensagem do anúncio de cada OUTRO produto ativo do escritório (outra família).

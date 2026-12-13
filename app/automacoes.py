@@ -218,6 +218,7 @@ ETIQUETA_DO_TIPO = {
 _PRODUTO_DA_FAMILIA = {"auxilio_acidente": ("🦺", "Auxílio-Acidente"), "bpc_infantil": ("🧩", "BPC Autismo"),
                        "bpc_idoso": ("👵", "BPC Idoso"), "bpc_geral": ("💙", "BPC/LOAS"),
                        "salario_maternidade": ("🤰", "Salário-Maternidade"), "reativacao_bpc": ("🔄", "BPC Suspenso"),
+                       "pedido_em_analise": ("⏳", "Pedido em Análise"),
                        "previdenciario": ("📋", "Previdenciário")}
 
 

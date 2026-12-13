@@ -3591,7 +3591,7 @@ _NAO_E_BPC = re.compile(r"\b(?:nao (?:e|eh|seria|quero|queria|vou querer)|nem) (
 
 def _pede_outro_beneficio(novas: list[str], familia: str) -> bool:
     proprio = "bpc" if _e_bpc(familia) else familia
-    if not familia or familia == "previdenciario":
+    if not familia or familia in ("previdenciario", "pedido_em_analise"):   # no Pedido em Análise todo benefício é o caso
         return False
     for frase in (normalizar_texto(f) for f in re.split(r"[.!?\n/;]+", _do_proprio_lead(list(novas or [])))):
         for chave, nome in _BENEFICIOS_PELO_NOME:
