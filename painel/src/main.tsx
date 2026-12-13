@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, lazy, useEffect, useState } from "react";
+import { Component, StrictMode, Suspense, lazy as lazyReact, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import "./index.css";
@@ -20,6 +20,42 @@ function recarregarParaVersaoNova() {
   return true;
 }
 window.addEventListener("vite:preloadError", (e) => { if (recarregarParaVersaoNova()) e.preventDefault(); });
+
+// Baixar o arquivo de uma tela pode falhar por um instante (deploy trocando a versão, rede piscando): tenta de novo
+// antes de desistir. Se continuar falhando, a CaixaDeErroDaTela mostra um aviso com "Recarregar" em vez de deixar a
+// tela presa no carregamento.
+function lazy<T extends ComponentType<any>>(importar: () => Promise<{ default: T }>) {
+  return lazyReact(async () => {
+    let ultimoErro: unknown;
+    for (const espera of [0, 1000, 3000]) {
+      if (espera) await new Promise((ok) => window.setTimeout(ok, espera));
+      try {
+        const m = await importar();
+        if (m && m.default) return m;
+      } catch (erro) { ultimoErro = erro; }
+    }
+    throw ultimoErro ?? new Error("Não deu para abrir esta tela.");
+  });
+}
+
+class CaixaDeErroDaTela extends Component<{ chave: string; children: ReactNode }, { erro: boolean; chave: string }> {
+  state = { erro: false, chave: this.props.chave };
+  static getDerivedStateFromError() { return { erro: true }; }
+  static getDerivedStateFromProps(p: { chave: string }, s: { erro: boolean; chave: string }) {
+    return p.chave !== s.chave ? { erro: false, chave: p.chave } : null;   // mudou de tela: tenta de novo
+  }
+  componentDidCatch(erro: unknown) { console.error("tela falhou ao abrir", erro); }
+  render() {
+    if (!this.state.erro) return this.props.children;
+    return (
+      <div className="card" style={{ padding: 24, maxWidth: 520, margin: "40px auto", textAlign: "center" }}>
+        <h3 style={{ margin: "0 0 6px" }}>Não deu para abrir esta tela</h3>
+        <p className="muted" style={{ margin: "0 0 16px" }}>Pode ser uma atualização do painel ou a internet oscilando. Recarregue para tentar de novo.</p>
+        <button className="btn primary" onClick={() => window.location.reload()}>Recarregar</button>
+      </div>
+    );
+  }
+}
 import { enviar } from "./api";
 import { Estrutura } from "./componentes/Estrutura";
 import { Alerta, Carregando, Modal, ProvedorAvisos, useAcao } from "./componentes/ui";
@@ -157,11 +193,13 @@ function TrocarSenha() {
 
 function Rotas() {
   const { eu, carregando, admin, podeGerir, escritorio } = useSessao();
+  const local = useLocation();
   usePreCarregarTelas(Boolean(eu), podeGerir, admin);
   if (carregando) return <CarregandoEntrada />;
   if (!eu) return <Entrar />;
   const precisaEscritorio = (tela: JSX.Element) => escritorio ? tela : <Alerta tipo="info">Abra uma conta em Admin › Contas (botão Acessar).</Alerta>;
   return (
+    <CaixaDeErroDaTela chave={local.pathname}>
     <Suspense fallback={<CarregandoEntrada />}>
     <Routes>
       {/* Telas de tela cheia (fora da barra lateral), como no agents-lawchat-main */}
@@ -174,16 +212,19 @@ function Rotas() {
       <Route path="*" element={<ComEstrutura />} />
     </Routes>
     </Suspense>
+    </CaixaDeErroDaTela>
   );
 }
 
 function ComEstrutura() {
   const { admin, podeGerir, escritorio } = useSessao();
+  const local = useLocation();
   const precisaEscritorio = (tela: JSX.Element) => escritorio ? tela : <Alerta tipo="info">Abra uma conta em Admin › Contas (botão Acessar).</Alerta>;
   return (
     <Estrutura titulo={<Titulo />}>
       <TrocarSenha />
       <PortaoGuia>
+      <CaixaDeErroDaTela chave={local.pathname}>
       <Suspense fallback={<Carregando />}>
       <Routes>
         <Route path="/" element={<TelaInicio />} />
@@ -258,6 +299,7 @@ function ComEstrutura() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>
+      </CaixaDeErroDaTela>
       </PortaoGuia>
     </Estrutura>
   );

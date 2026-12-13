@@ -150,13 +150,52 @@ export function assinarEsperas(f: () => void): () => void {
 // app/gestao/cache_curto.py).
 const NAO_ALTERAM = ["/atendimento/entrar", "/admin/logs/acesso-cliente"];
 
+// Um GET nunca fica pendurado: sem resposta em PRAZO_GET_MS ele é cortado (a tela mostra o erro em vez de ficar no
+// esqueleto para sempre). Queda de rede, prazo estourado ou servidor reiniciando (502/503/504, ex.: durante um deploy)
+// tentam de novo sozinhos antes de desistir.
+const PRAZO_GET_MS = 30_000;
+const ESPERAS_RETENTATIVA_MS = [1500, 4000];
+const REINICIANDO = new Set([502, 503, 504]);
+
+type Resposta = { status: number; ok: boolean; texto: string };
+
+async function buscar(caminho: string, metodo: string, cabecalhos: Record<string, string>, corpo: unknown): Promise<Resposta> {
+  const controle = metodo === "GET" ? new AbortController() : null;
+  const prazo = controle ? window.setTimeout(() => controle.abort(), PRAZO_GET_MS) : 0;
+  try {
+    const r = await fetch(`/api${caminho}`, {
+      method: metodo,
+      headers: cabecalhos,
+      credentials: "same-origin",
+      body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
+      signal: controle?.signal,
+    });
+    return { status: r.status, ok: r.ok, texto: await r.text() };
+  } finally {
+    if (prazo) window.clearTimeout(prazo);
+  }
+}
+
+async function buscarComRetentativa(caminho: string, metodo: string, cabecalhos: Record<string, string>, corpo: unknown): Promise<Resposta> {
+  if (metodo !== "GET") return buscar(caminho, metodo, cabecalhos, corpo);   // escrita nunca repete sozinha
+  for (let tentativa = 0; ; tentativa++) {
+    const ultima = tentativa >= ESPERAS_RETENTATIVA_MS.length;
+    try {
+      const r = await buscar(caminho, metodo, cabecalhos, corpo);
+      if (!REINICIANDO.has(r.status) || ultima) return r;
+    } catch (erro) {
+      if (ultima) {
+        const cortado = (erro as Error)?.name === "AbortError";
+        throw new ErroApi(0, cortado ? "O servidor demorou para responder. Tente de novo em instantes."
+          : "Sem conexão com o servidor. Confira a internet e tente de novo.");
+      }
+    }
+    await new Promise((ok) => window.setTimeout(ok, ESPERAS_RETENTATIVA_MS[tentativa]));
+  }
+}
+
 function pedirUmaVez(caminho: string, metodo: string, cabecalhos: Record<string, string>, corpo: unknown) {
-  const fazer = () => fetch(`/api${caminho}`, {
-    method: metodo,
-    headers: cabecalhos,
-    credentials: "same-origin",
-    body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
-  }).then(async (r) => ({ status: r.status, ok: r.ok, texto: await r.text() }));
+  const fazer = () => buscarComRetentativa(caminho, metodo, cabecalhos, corpo);
   if (metodo !== "GET" && NAO_ALTERAM.includes(caminho)) return fazer();
   if (metodo !== "GET") {
     esquecerRespostas();
