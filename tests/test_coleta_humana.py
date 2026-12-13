@@ -289,3 +289,20 @@ def test_followup_varredura_13_12():
         assert not servico._SO_CORTESIA.match(regras._sem_acento(t).strip()), t
     assert nome_valido("Promotor") is None and nome_valido("Promotor de vendas") is None
     assert "mostrar/falar com meu" in DESCRICAO_INTENCOES_BASE["pausa_temporaria"]
+
+
+def test_closer_confere_motivo_que_veio_do_sdr():
+    """Varredura de 13/12 (Coelho c21da191): "já recebo auxílio-acidente" ficou gravado no SDR e o lead assinou contrato
+    no Closer. O Closer confirma uma vez o motivo que já estava nos fatos (não desqualifica direto)."""
+    from app.cerebro import turno
+
+    config = {"catalogo": {"slug": "auxilio_acidente"}}
+    entrada = turno.Entrada(escritorio={}, agente={}, etapa="closer", novas=["ok"], historico=[], fatos={})
+    saida = turno.Saida(fatos_depois={"ja_recebe_auxilio_acidente": "sim"})
+    linha = turno._motivo_que_veio_do_sdr(entrada, config, saida)
+    assert linha and "Só pra eu não errar" in linha
+    assert saida.fatos_depois.get(turno.MARCA_DESQ_DO_SDR_CONFERIDA) == "ja_recebe_auxilio_acidente"
+    # Já conferido: não pergunta de novo.
+    entrada2 = turno.Entrada(escritorio={}, agente={}, etapa="closer", novas=["ok"], historico=[],
+                             fatos={turno.MARCA_DESQ_DO_SDR_CONFERIDA: "ja_recebe_auxilio_acidente"})
+    assert turno._motivo_que_veio_do_sdr(entrada2, config, turno.Saida(fatos_depois={"ja_recebe_auxilio_acidente": "sim"})) is None

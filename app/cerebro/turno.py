@@ -5290,7 +5290,9 @@ def _beneficio_a_confirmar(entrada: Entrada, produto: Any, saida: Saida) -> str 
     if novo is None:
         return None
     trecho = normalizar_texto(str(novo.get("trecho") or ""))
-    if not relacao or relacao == "proprio":
+    if not relacao:
+        return None
+    if relacao == "proprio":
         # 13/12 (Fernando, Sergio): o lead pediu o BPC para si, contou que recebe auxílio-doença e, à pergunta "tem
         # alguém na família com 65 anos?", respondeu "Já é aposentada" (de outra pessoa). Virou a aposentadoria DELE e o
         # caso foi desqualificado. Benefício dito na 3ª pessoa, sem "eu/sou/recebo", fica a confirmar.
@@ -6563,7 +6565,10 @@ def _motivo_trocado(produto: Any, saida: Saida, tentativas: list["_Tentativa"], 
     config = getattr(produto, "config", {}) or {}
     motivo = (catalogo.motivo_de_desqualificar(config, fatos) or ("",))[0]
     sustenta = {"advogado": str(fatos.get("tem_advogado_no_caso") or "") == "sim",
-                "beneficio": motivo == "recebe_beneficio",
+                # 13/12 (Coelho e28e6564): "recebe aposentadoria" casa com "beneficio" no texto; aposentado confirmado
+                # sustenta os dois (a desqualificação certa era recusada como "motivo trocado").
+                "beneficio": motivo in ("recebe_beneficio", "aposentado", "ja_recebe_auxilio_acidente")
+                or str(fatos.get("aposentado") or "") == "sim",
                 "aposentado": motivo == "aposentado" or str(fatos.get("aposentado") or "") == "sim",
                 "renda": _faixa_da_renda_bpc(produto, fatos) in ("acima", "gastos")}
     return None if all(sustenta.get(m, True) for m in novos) else ORIENTACAO_MOTIVO_TROCADO
@@ -9036,7 +9041,7 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
             rotulo=ROTULO_DO_MOTIVO.get(chave, chave.replace("_", " ")), trecho=str(novo.get("trecho") or "")[:120],
             pergunta=PERGUNTA_DO_MOTIVO.get(chave, "é isso mesmo?"))
     if not pendente:
-        return None
+        return _motivo_que_veio_do_sdr(entrada, config, saida) if ligado else None
     _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, "")          # a marca vale só para o turno seguinte
     if not ligado:
         return None
@@ -9044,6 +9049,33 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
         return None                                      # o lead corrigiu o dado: nada a confirmar
     saida.contexto["desqualificacao_no_closer"] = "confirmou"
     return ORIENTACAO_CONFIRMOU_NO_CLOSER.format(rotulo=ROTULO_DO_MOTIVO.get(pendente, pendente.replace("_", " ")))
+
+
+MARCA_DESQ_DO_SDR_CONFERIDA = "_desq_do_sdr_conferida"   # motivo vindo do SDR que o Closer já conferiu com o lead
+
+
+def _motivo_que_veio_do_sdr(entrada: Entrada, config: dict[str, Any], saida: Saida) -> str | None:
+    """Varredura de 13/12 (Coelho c21da191): "eu já recebo um auxílio de acidente" ficou gravado no SDR, o lead foi ao
+    Closer e assinou contrato. O Closer só olhava os fatos novos do turno. Motivo que já estava nos fatos e ainda não foi
+    conferido: o Closer confirma uma vez com o lead (nunca desqualifica direto; o fato pode ter sido mal lido)."""
+    from app.cerebro import catalogo
+
+    motivo = catalogo.motivo_de_desqualificar(config, saida.fatos_depois)
+    if not motivo or entrada.fatos.get(MARCA_DESQ_DO_SDR_CONFERIDA) == motivo[0]:
+        return None
+    chave = motivo[0]
+    _gravar_controle(saida, MARCA_DESQ_DO_SDR_CONFERIDA, chave)
+    _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, chave)
+    saida.contexto["desqualificacao_no_closer"] = "confirmar"
+    return ORIENTACAO_CONFIRMAR_DO_SDR.format(
+        rotulo=ROTULO_DO_MOTIVO.get(chave, chave.replace("_", " ")),
+        pergunta=PERGUNTA_DO_MOTIVO.get(chave, "é isso mesmo?"))
+
+
+ORIENTACAO_CONFIRMAR_DO_SDR = (
+    "Ficou anotado na qualificação que o lead disse {rotulo}, o que desqualifica o caso pelo roteiro. Antes de seguir "
+    "com a venda, confirme uma vez, numa pergunta curta (ex.: \"Só pra eu não errar: {pergunta}\"), sem explicar o "
+    "motivo. Se ele confirmar, a desqualificação segue o roteiro; se negar ou corrigir, siga a venda normalmente.")
 
 
 def exigir_confirmacao_contrato(config: dict[str, Any] | None) -> bool:
