@@ -93,7 +93,7 @@ da fase A antes disso (com margem de 1 h).
 
 ### 4.2 Modelos por etapa (em vez de um só)
 
-Trocar o `modelo_oficial` único pela **busca por nome do n8n** (seção 1.1): na hora do toque, pedir à Helena os
+*(Substituído pela seção 5.2, versão 2: sem regra de nome; o cliente escolhe por etapa.)* Trocar o `modelo_oficial` único pela **busca por nome do n8n** (seção 1.1): na hora do toque, pedir à Helena os
 modelos aprovados do canal com o nome `[etapa]_%_<tempo>_lawchat` e sortear um. O `modelo_oficial` fixo de hoje vira
 o reserva (quando não houver nenhum com o nome). Assim os migrados funcionam sem cadastro novo e os novos seguem a
 mesma regra de nome. Conteúdo sugerido para cada um:
@@ -165,88 +165,105 @@ O sistema reconhece sozinho pelo canal do agente (`agentesia_canais.tipo = 'ofic
 |---|---|---|
 | Cadência padrão | A do produto (hoje 1 h, 24 h, 72 h, 7 dias) | **A do oficial**: 1 h e 20 h com a IA livre; 72 h e 7 dias com modelo |
 | Toque fora da janela de 24 h | IA livre | **Só modelo aprovado** da etapa e do tempo |
-| O que o escritório precisa ter | Nada | **Os modelos já criados e aprovados na Helena**, um conjunto por etapa (SDR, Closer, Contrato, Assinatura) e por tempo (3dias, 7dias...), com o nome `[etapa]_<texto>_<tempo>_lawchat` |
+| O que o escritório precisa ter | Nada | **Mensagens já aprovadas na Helena para este número**, escolhidas por etapa na aba Follow-up (pelo menos 2 por etapa para revezar). Sem regra de nome |
 
-**Na ativação do produto num número oficial** (passo Follow-up):
+**Na ativação do produto num número oficial** (passo Follow-up): o mesmo cartão por etapa da aba Follow-up (seção
+5.2), para o cliente já escolher as mensagens de cada etapa. Pode ativar sem escolher: os toques em que a IA escreve
+(1 h e 20 h) já funcionam; os de mensagem aprovada ficam pendentes e o aviso aparece no Início e na aba até resolver.
+Trocar o canal do agente (Z-API ↔ oficial) troca a cadência junto.
 
-1. O sistema consulta a Helena e mostra a lista de modelos que o follow-up vai usar, com ✅ aprovado, ⏳ em análise,
-   ❌ rejeitado/pausado ou **faltando**.
-2. Para os que faltam, mostra o texto sugerido do produto (com `{{1}}` nome e `{{2}}` benefício e os botões) e um
-   botão "criar na Helena" (se a API da Helena permitir criar modelo; senão, "copiar texto" e o passo a passo).
-3. Pode ativar mesmo com modelo faltando: os toques livres (1 h e 20 h) já funcionam; os de modelo ficam
-   **pendentes** e o aviso "falta modelo aprovado" aparece no Início e na aba Follow-up até resolver.
-4. Trocar o canal do agente (de Z-API para oficial ou o contrário) troca a cadência junto e refaz a conferência.
+Na migração de um escritório oficial do n8n, as mensagens que hoje seguem o nome `[etapa]_..._lawchat` podem ser
+**pré-marcadas** na etapa certa, uma vez só, para ninguém começar do zero. Depois disso vale só a escolha do cliente.
 
-O mesmo vale na migração: escritório oficial do n8n já tem os modelos com esse nome, então a conferência sai toda ✅.
+## 5.2 Plano completo (versão 2, 12/12, revisado pelo dono)
 
-## 5.2 Plano completo: tela, dados e envio
+Mudanças em relação à versão 1: **sem regra de nome de modelo** (o cliente escolhe os modelos por etapa numa lista,
+vendo o texto da mensagem, sem nome técnico da Helena), e o envio passa a **revezar os modelos** com regras contra
+queda de qualidade e bloqueio do número.
 
-### Como o cliente é separado
+### O que a Meta faz com modelos e números (documentação da Meta lida em 12/12)
 
-Pelo **canal do lead** (`agentesia_canais.tipo`, já lido no disparador como `lead["tipo_canal"]`). Um escritório com
-um número Z-API e um oficial tem dois agentes (um por canal): cada um segue o seu modo. Nada novo no cadastro do
-escritório; nenhum plano ou flag a ligar.
+| Regra | Como é | O que fazemos com isso |
+|---|---|---|
+| Qualidade **por modelo** | Verde / amarelo / vermelho / pendente, medida por denúncias e bloqueios de várias pessoas e **leitura baixa**, nos últimos 7 dias, pesando mais o recente | Revezar espalha o volume: nenhum modelo concentra as reações ruins |
+| Pausa do modelo | No vermelho: 1ª vez pausado **3 h**, 2ª vez **6 h**, 3ª vez **desativado** de vez. Volta sozinho depois da pausa. Envio para modelo pausado é recusado (erro 132015), sem custo | Tirar da roleta na hora; avisar o cliente no 1º amarelo, antes de perder o modelo |
+| Freio de modelo novo (pacing) | Modelo novo, despausado ou sem verde: a Meta segura as mensagens depois de um volume não informado e avalia as primeiras reações; ruim = pausa | Modelo novo entra na roleta com peso baixo até ficar verde |
+| Número | Qualidade do número = bloqueios, denúncias, silenciados e arquivados dos últimos 7 dias. "Se o escritório manda sempre modelos que caem para baixa qualidade, o número pode ser atingido" | Disjuntor por número (abaixo) |
+| Limite do portfólio | 250 → 2.000 → 10.000 → 100.000 → ilimitado pessoas por 24 h fora da janela, **somado entre todos os números do portfólio**. Sobe um degrau se usar metade do limite em 7 dias com boa qualidade | Número reserva no mesmo portfólio não dá "contingência": divide o mesmo limite e a mesma fama |
+| Limite por pessoa (marketing) | A Meta segura modelos de marketing para quem **lê pouco** marketing e tem muita mensagem na caixa (sem número fixo). Erro 131049: esperar **24 h** antes de tentar de novo a mesma pessoa. Não afeta os outros leads | Nunca reenviar no mesmo dia; esse lead vai para "lead parado" (tarefa da equipe) |
+| Modelo igual | Modelo com corpo e rodapé iguais a outro é rejeitado na criação | Textos sugeridos já vêm diferentes entre si |
+| Boas práticas da Meta | Só para quem pediu contato, mensagem pessoal e útil, evitar muitas por dia, nada de mensagem genérica | Variáveis de nome e benefício; no máximo 1 modelo por lead por dia |
 
-### A tela (Agente › Follow-up, só aparece com canal oficial)
+Rodízio não é regra da Meta: é conclusão nossa, porque qualidade, pausa e freio são medidos **por modelo**.
 
-A aba Follow-up ganha um bloco **"Número oficial"** no lugar do seletor único de hoje:
+### A tela (Agente › Follow-up, só com canal oficial)
 
-1. **Cadência travada em duas fases.** Os passos até 23 h ficam "IA escreve" (editáveis como hoje); os passos depois
-   de 23 h ficam "Modelo aprovado" com um cadeado e a explicação curta ("Depois de 24 h sem o lead escrever, o
-   WhatsApp só aceita modelo aprovado pela Meta"). O cliente pode mudar os tempos, não o modo.
-2. **Instrução de como criar os modelos** (recolhível): o que é um modelo, a regra do nome
-   `[etapa]_<texto>_<tempo>_lawchat`, os textos sugeridos do produto para copiar (com `{{1}}` nome e `{{2}}`
-   benefício) e o botão **Abrir modelos na Helena** (login integrado que já existe, destino `/settings/chat/templates`).
-3. **Grade etapa × tempo.** Linhas = etapas com follow-up (SDR, Closer, Contrato, Assinatura); colunas = os passos de
-   modelo (ex.: 3 dias, 7 dias). Cada célula mostra quantos modelos estão marcados e abre a lista.
-4. **Lista de modelos da célula** (vem do GET na Helena, **só do número deste agente**): nome, texto, situação
-   (aprovado, em análise, rejeitado/pausado) e uma caixa de marcar. O cliente marca os que **podem** ser usados
-   naquela etapa e tempo. Os que seguem o padrão de nome já chegam marcados. Só aprovado pode ser marcado; em
-   análise aparece cinza com "aguardando a Meta".
-5. **Botão Atualizar da Helena** (refaz o GET) e a data da última leitura.
-6. **Selo de prontidão** no topo do bloco: "Pronto" (toda célula com pelo menos 1 aprovado), "Faltam 3 de 8" ou
-   "Nenhum modelo". O mesmo selo aparece no passo Follow-up da ativação, no Início e no Admin › Follow-up.
+1. **Linha do tempo da cadência** no topo: 1 h e 20 h "a IA escreve"; 3 dias e 7 dias "mensagem aprovada pela Meta".
+   O cliente muda os tempos, não o modo.
+2. **Um cartão por etapa** (SDR, Closer, Contrato, Assinatura). Dentro, as mensagens escolhidas para aquela etapa,
+   mostradas como **balão de WhatsApp** com o texto já com exemplo ("Oi Maria, conseguiu ver a análise do seu
+   BPC?"), uma bolinha de saúde (verde, amarela, vermelha, pausada) e o tipo em português (Marketing / Aviso).
+   Botão **Escolher mensagens**.
+3. **Janela de escolha:** todas as mensagens aprovadas **deste número**, como balões, com caixa de marcar. Filtro
+   "não usadas em nenhuma etapa". Em análise aparece cinza ("aguardando a Meta"); rejeitada não aparece. Nada de nome
+   técnico. Uma mesma mensagem pode estar em mais de uma etapa.
+4. **Aviso de rodízio** no cartão: com 1 mensagem, "Escolha pelo menos 2 para revezar e proteger o número"; com 3 ou
+   mais, "Rodízio ativo".
+5. **Como criar mensagens** (recolhível): passo a passo, textos sugeridos por etapa para copiar (já diferentes entre
+   si, com `{{1}}` nome e `{{2}}` benefício) e o botão **Abrir na Helena**.
+6. **Saúde do número** (faixa no fim): qualidade do número, limite de pessoas por dia, mensagens pausadas, e quando o
+   disjuntor está ligado, o motivo e quando volta.
+7. O mesmo selo de prontidão ("2 etapas sem mensagem") no passo da ativação, no Início e no Admin › Follow-up.
 
-### Onde fica guardado (sem tabela nova)
+### Como o envio escolhe a mensagem (rodízio)
 
-Em `agentesia_agentes.config.followup`, ao lado do que já existe:
+Para cada toque de modelo, entre as mensagens marcadas na etapa do lead:
 
-```json
-"oficial": {
-  "modelos": {
-    "sdr":    { "72": [{"id": "…", "nome": "[sdr]_retomada_3dias_lawchat"}], "168": [ … ] },
-    "closer": { "72": [ … ], "168": [ … ] }
-  },
-  "lido_em": "2026-12-12T15:00:00-03:00"
-}
-```
+1. **Tira** as que não estão aprovadas, as pausadas ou desativadas e as vermelhas.
+2. **Tira** as que **este lead já recebeu** (nunca a mesma mensagem duas vezes para a mesma pessoa).
+3. Entre as que sobram, pega **a menos usada no número nas últimas 24 h** (espalha o volume); empate → sorteio.
+   Verde pesa mais que amarela; modelo novo (sem nota) pesa pouco até ganhar nota.
+4. Sobrou nenhuma → usa uma marcada de outra etapa que o lead não recebeu → senão o toque fica `sem_mensagem`, a
+   equipe é avisada e o cartão da etapa fica vermelho.
 
-A chave de dentro é o tempo do passo em horas. O `modelo_oficial` único de hoje fica como **reserva geral** (vale
-para qualquer célula vazia), para não quebrar quem já escolheu.
+### Proteções do número (cadência segura)
+
+| Proteção | Regra |
+|---|---|
+| Máximo de modelos por lead | 2 por ciclo (3 dias e 7 dias), e nunca 2 no mesmo dia. Quem nunca respondeu já recebe só os 2 toques livres (regra da OAB) e **nunca** recebe modelo |
+| Erro 131049 | Não tenta de novo; o lead vira "lead parado" para a equipe |
+| Espalhar no dia | Modelos saem distribuídos no horário do escritório (com folga entre envios), na hora em que o lead costuma responder, nunca todos às 8 h |
+| Disjuntor do número | Se um modelo do número foi pausado, ou se mais de 30% dos modelos falharam nas últimas 24 h, os toques de modelo **marketing** do número param por 24 h (os de contrato/assinatura seguem) e o escritório recebe aviso |
+| Teto do limite | Nunca passar de 80% do limite de pessoas por dia do portfólio; o resto espera o dia seguinte, Contrato/Assinatura primeiro |
+| Botão de sair | Toda mensagem sugerida tem "Não quero mais receber": quem clica para de receber (melhor que bloquear, que derruba a nota) |
+
+### Onde fica guardado
+
+- Escolha do cliente: `agentesia_agentes.config.followup.oficial = {"por_etapa": {"sdr": ["id1","id2"], ...}}`.
+  O `modelo_oficial` único de hoje vira reserva geral.
+- **Tabela nova pequena `agentesia_modelos_oficiais`** (uma linha por mensagem aprovada por número): id na Helena,
+  número, texto, tipo, situação, qualidade, pausada até, enviados e falhas em 24 h e 30 dias, lida em. É o que
+  alimenta a roleta, a bolinha de saúde e o disjuntor. Atualizada pelo GET da Helena (a cada 10 min e no botão
+  Atualizar) e pelo status de cada envio.
+- `agentesia_followups`: `id_modelo`, `id_mensagem_externa`, `status_meta`, `erro_meta` (para "nunca repetir para o
+  mesmo lead" e para a taxa de falha).
+- `agentesia_canais`: `disjuntor_ate` e o motivo.
 
 ### Rotas
 
 | Rota | O que faz |
 |---|---|
-| `GET /api/agentes/{id}/followup/modelos-oficiais` | Lê da Helena os modelos **do canal do agente** (`ChannelId` = `id_canal_helena`), aprovados e em análise, e devolve cada um com a sugestão de etapa e tempo tirada do nome. Hoje a rota `/integracoes/helena/modelos-aprovados` traz os da conta inteira, sem filtrar o número: um modelo aprovado em outro número aparece como opção e falha no envio |
-| `PUT /api/agentes/{id}/followup` | O mesmo de hoje, aceitando o bloco `oficial`. Valida: só id que veio do GET; avisa (não bloqueia) célula vazia |
+| `GET /api/agentes/{id}/followup/mensagens-oficiais` | Mensagens do **número do agente** (filtra pelo `id_canal_helena`; a rota atual traz as da conta inteira e deixa escolher modelo de outro número), com texto de exemplo, tipo, situação e saúde |
+| `PUT /api/agentes/{id}/followup` | Aceita `oficial.por_etapa`; só ids que vieram do GET; avisa etapa vazia ou com 1 só |
+| `GET /api/agentes/{id}/followup/saude-numero` | Qualidade, limite, pausadas, disjuntor |
 
-### Na hora do envio
+### Fases
 
-1. Passo depois de 23 h (ou janela fechada) num lead de canal oficial → pega a lista marcada de (etapa, tempo).
-2. Confere na Helena (com cache de 10 min) quais ainda estão aprovados; sorteia um entre eles.
-3. Lista vazia → tenta os do padrão de nome → tenta a reserva geral → senão o toque fica `falta_modelo`, a equipe é
-   avisada e o selo vira vermelho.
-4. Grava no `agentesia_followups` o modelo usado e o id da mensagem; o status da Meta (enviado, entregue, lido,
-   falhou + código) chega pelo webhook e é gravado na mesma linha.
-
-### Precisa de tudo? Ordem em fases
-
-| Fase | Entra | Por quê |
-|---|---|---|
-| **1 (mínimo para migrar os 6 oficiais do n8n)** | GET por canal; grade com marcação e auto-marcação pelo nome; bloco `oficial` no config; envio por etapa e tempo com sorteio; cadência travada em duas fases; selo de prontidão | Com isso o oficial funciona igual ao n8n, com o cliente vendo e escolhendo |
-| **2** | Colunas de status e erro da Meta em `agentesia_followups`; "saúde do modelo" na grade (taxa de falha dos últimos 30 dias por modelo); tratar 131049 | O n8n perde ~40% dos modelos sem saber por quê |
-| **3** | Criar modelo pela API da Helena a partir do texto sugerido; botões de resposta rápida; janela grátis do anúncio; custo por categoria no Placar | Conforto e custo; depende do que a Helena expõe |
+| Fase | Entra |
+|---|---|
+| **1** | GET por número; cartões por etapa com escolha em balões; `config.followup.oficial`; rodízio passos 1, 2 e 4 (sem repetir para o lead, sorteio); cadência travada; 131049 sem reenvio; selo de prontidão |
+| **2** | `agentesia_modelos_oficiais` com saúde; "menos usada" e peso por qualidade; disjuntor; espalhar no dia; status e erro da Meta por envio |
+| **3** | Criar mensagem pela Helena a partir do texto sugerido; botões; janela grátis do anúncio; custo no Placar |
 
 ## 6. O que as tabelas mostram (12/12, só estrutura e contagens)
 
@@ -292,7 +309,7 @@ para qualquer célula vazia), para não quebrar quem já escolheu.
 | `agentesia_followups` | `categoria_cobrada` (`servico` / `utilidade` / `marketing` / `gratis_fep`) | Custo no Placar |
 | `agentesia_leads` | `janela_gratis_ate` (FEP do anúncio) | Mandar modelo sem custo enquanto vale |
 | `agentesia_canais` | `limite_meta` (250 / 2.000 / ...) e `qualidade` | Fila do limite do portfólio |
-| Nenhuma tabela nova para os modelos | A lista vem da Helena na hora, pelo nome `[etapa]_%_<tempo>_lawchat` (como o n8n) | Sem cadastro duplicado |
+| `agentesia_modelos_oficiais` (nova, pequena) | Mensagens aprovadas por número com situação e saúde (seção 5.2) | Rodízio, bolinha de saúde e disjuntor |
 
 Na migração de um escritório oficial do n8n, o que está em `followups` (tempos já feitos, adiado até) vira o passo
 e o `agendado_para` em `agentesia_followups`, para o lead continuar de onde parou.
