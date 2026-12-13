@@ -22,6 +22,9 @@ from app.cerebro import auxilio_acidente
 from app.cerebro.sinais import DO_AGENTE as SINAIS_DO_AGENTE
 
 ETIQUETA_SDR = "📞 SDR"
+# Pedido do dono (13/12): lead que parou de responder e passou pelos follow-ups sem voltar (o mesmo momento do "lead
+# parado") ganha esta etiqueta em todos os escritórios, para filtro e métrica. Também é etiqueta padrão da conta.
+ETIQUETA_NUNCA_RESPONDEU = "🔕 Nunca Respondeu"
 NOTA_CARD_NAO_CRIADO = "⚠️ Card do lead não foi criado no CRM.\nMotivo: {detalhe}"
 
 GATILHOS_FIXOS: dict[str, str] = {
@@ -342,8 +345,10 @@ def acoes_do_lead_parado(config_agente: dict[str, Any], config_crm: dict[str, An
     nota = str(regra.pop("nota", "") or "").strip() or NOTA_LEAD_PARADO      # a nota configurada troca a padrão (uma só)
     sem_nota = {**config_agente, "automacoes": {**(config_agente.get("automacoes") or {}), "lead_parado": regra}}
     acoes = [{"tipo": "nota", "chave_unica": chave_lead_parado(id_lead, id_followup), "dados": {"texto": nota}}]
+    etiqueta = {"tipo": "etiquetar", "chave_unica": f"{chave_lead_parado(id_lead, id_followup)}:nunca_respondeu",
+                "dados": {"adicionar": [ETIQUETA_NUNCA_RESPONDEU], "remover": [], "gatilho": "lead_parado"}}
     return acoes + montar_acoes(sem_nota, config_crm, ["lead_parado"], id_lead=id_lead,
-                                id_turno=f"lead_parado-{id_followup}", avisos=avisos)
+                                id_turno=f"lead_parado-{id_followup}", avisos=avisos) + [etiqueta]
 
 
 def chave_lead_parado(id_lead: str, id_followup: str) -> str:

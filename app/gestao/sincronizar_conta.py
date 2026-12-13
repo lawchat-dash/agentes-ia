@@ -33,6 +33,7 @@ ETIQUETAS_PADRAO: list[tuple[str, str]] = [
     ("📞 SDR", "BLUE_500"),
     ("❌ Desqualificado", "RED_300"),
     ("🤖 IA Desativada", "GRAY_600"),
+    ("🔕 Nunca Respondeu", "GRAY_400"),      # lead parado depois dos follow-ups (automacoes.ETIQUETA_NUNCA_RESPONDEU)
 ]
 
 # Equipe (departamento) que o n8n cria para a IA: POST core/v1/department {"name", "isDefault": true}.

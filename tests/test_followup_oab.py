@@ -85,14 +85,16 @@ def test_acoes_do_lead_parado():
     config = {"funcoes": {"crm": True, "avisos": True},
               "automacoes": {"lead_parado": {"adicionar_etiquetas": ["⏸️ Parado"], "coluna_crm": "c9"}}}
     acoes = automacoes.acoes_do_lead_parado(config, {"id_painel": "p1"}, id_lead="L", id_followup="F", avisos={"lead_parado"})
-    assert [a["tipo"] for a in acoes] == ["nota", "preparar_aviso", "mover_card", "etiquetar"]
+    assert [a["tipo"] for a in acoes] == ["nota", "preparar_aviso", "mover_card", "etiquetar", "etiquetar"]
+    assert acoes[-1]["dados"]["adicionar"] == [automacoes.ETIQUETA_NUNCA_RESPONDEU]
     assert acoes[0] == {"tipo": "nota", "chave_unica": "L:lead_parado:F", "dados": {"texto": "Lead parado: retomar contato"}}
     assert acoes[1]["dados"] == {"evento": "lead_parado"} and acoes[3]["dados"]["adicionar"] == ["⏸️ Parado"]
     # Nota configurada troca a padrão (sai uma só); sem automação nem aviso, sai só a nota.
     proprio = automacoes.acoes_do_lead_parado({"funcoes": {"avisos": True}, "automacoes": {"lead_parado": {"nota": "Ligar para o lead"}}},
                                               None, id_lead="L", id_followup="F")
-    assert proprio == [{"tipo": "nota", "chave_unica": "L:lead_parado:F", "dados": {"texto": "Ligar para o lead"}}]
-    assert [a["tipo"] for a in automacoes.acoes_do_lead_parado({}, None, id_lead="L", id_followup="F")] == ["nota"]
+    assert proprio[0] == {"tipo": "nota", "chave_unica": "L:lead_parado:F", "dados": {"texto": "Ligar para o lead"}}
+    # Sem automação nem aviso: a nota e a etiqueta "Nunca Respondeu" (vale para todos os escritórios, 13/12).
+    assert [a["tipo"] for a in automacoes.acoes_do_lead_parado({}, None, id_lead="L", id_followup="F")] == ["nota", "etiquetar"]
 
 
 # ------------------------------------------------------------------ banco local
