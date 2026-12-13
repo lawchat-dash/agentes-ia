@@ -145,3 +145,25 @@ def test_parametros_so_os_que_a_mensagem_declara():
     assert regras.parametros_do_modelo(["NOME"], "Ana") == {"NOME": "Ana"}
     assert regras.parametros_do_modelo(["1"], "Ana") == {"1": "Ana"}
     assert regras.parametros_do_modelo(["ATENDENTE"], "Ana") == {}
+
+
+def test_toque_do_oficial_nao_passa_de_24h_por_causa_do_horario():
+    from datetime import datetime, timedelta
+    from app.followup import regras
+    fuso = regras.fuso()
+    cfg = regras.Config.de({"ativo": True, "passos": [{"apos_horas": 1}, {"apos_horas": 20}, {"apos_horas": 72}],
+                            "horario": {"inicio": 8, "fim": 18, "dias": [0, 1, 2, 3, 4]}})
+    base = datetime(2026, 12, 14, 23, 0, tzinfo=fuso)                     # segunda, 23 h (IA falou à noite)
+    comum = regras.horario_do_passo(base, 1, cfg, "x")                     # 20 h = terça 19 h -> fora -> quarta 8 h
+    assert comum - base > timedelta(hours=24)
+    oficial = regras.horario_do_passo(base, 1, cfg, "x", oficial=True)
+    assert oficial - base <= timedelta(hours=24) and regras.no_horario(oficial, cfg)
+    assert oficial.astimezone(fuso).hour == 17                              # último horário permitido antes de fechar
+    # Já dentro do horário: não muda.
+    base2 = datetime(2026, 12, 14, 10, 0, tzinfo=fuso)
+    assert regras.horario_do_passo(base2, 1, cfg, "x", oficial=True) == regras.horario_do_passo(base2, 1, cfg, "x")
+    # 72 h: é mensagem aprovada de qualquer jeito, não puxa.
+    assert regras.horario_do_passo(base, 2, cfg, "x", oficial=True) == regras.horario_do_passo(base, 2, cfg, "x")
+    # Sexta 23 h: sábado e domingo sem expediente -> não há horário dentro da janela, fica como estava.
+    sexta = datetime(2026, 12, 18, 23, 0, tzinfo=fuso)
+    assert regras.horario_do_passo(sexta, 1, cfg, "x", oficial=True) == regras.horario_do_passo(sexta, 1, cfg, "x")

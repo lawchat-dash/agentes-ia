@@ -376,11 +376,40 @@ def ajustar_ao_horario(momento: datetime, config: Config, semente: str = "") -> 
     return atual
 
 
-def horario_do_passo(base: datetime, passo: int, config: Config, semente: str = "") -> datetime | None:
-    """Quando sai o passo (0, 1, ...). None se acabaram os passos."""
+def horario_do_passo(base: datetime, passo: int, config: Config, semente: str = "", *, oficial: bool = False,
+                     minimo: datetime | None = None) -> datetime | None:
+    """Quando sai o passo (0, 1, ...). None se acabaram os passos. `oficial`: número da API oficial (ver
+    antes_da_janela_fechar); `minimo`: não sai antes disso."""
     if passo >= len(config.passos):
         return None
-    return ajustar_ao_horario(base + timedelta(hours=config.passos[passo].apos_horas), config, f"{semente}:{passo}")
+    bruto = base + timedelta(hours=config.passos[passo].apos_horas)
+    quando = ajustar_ao_horario(bruto, config, f"{semente}:{passo}")
+    return antes_da_janela_fechar(base, bruto, quando, config, minimo) if oficial else quando
+
+
+MARGEM_JANELA_MIN = 30          # folga antes das 24 h (a janela conta da última fala do lead, um pouco antes da IA)
+
+
+def no_horario(momento: datetime, config: Config) -> bool:
+    local = momento.astimezone(fuso())
+    return local.weekday() in config.dias and config.inicio <= local.hour < config.fim
+
+
+def antes_da_janela_fechar(base: datetime, bruto: datetime, quando: datetime, config: Config,
+                           minimo: datetime | None = None) -> datetime:
+    """Número oficial (dono, 13/12): o toque que cairia dentro das 24 h, mas que o horário do escritório empurraria para
+    depois delas (e aí sairia como mensagem aprovada, paga e contando no limite de marketing), é puxado para o último
+    horário permitido antes da janela fechar. Sem horário permitido entre a última fala e o fim da janela, fica como estava."""
+    limite = base + timedelta(hours=JANELA_OFICIAL_H) - timedelta(minutes=MARGEM_JANELA_MIN)
+    if bruto > limite or quando <= limite:
+        return quando
+    piso = max(minimo or base, base + timedelta(hours=1))
+    candidato = limite.replace(second=0, microsecond=0)
+    while candidato > piso:
+        if no_horario(candidato, config):
+            return candidato
+        candidato -= timedelta(minutes=15)
+    return quando
 
 
 def preencher(texto: str, *, nome: str | None) -> str:

@@ -191,7 +191,7 @@ async def _agendar(pool: asyncpg.Pool, id_lead: str, base: datetime) -> datetime
                    values ($1, $2, $3, 0, $4, $4, 'cancelado', 'lead_pediu_para_parar')""",
                 lead["id_escritorio"], lead["id"], lead["id_agente"], base)
             return None
-        quando = regras.horario_do_passo(base, 0, config, str(id_lead))
+        quando = regras.horario_do_passo(base, 0, config, str(id_lead), oficial=lead["tipo_canal"] == "oficial")
         if quando is None:
             return None
         maior = max((p.apos_horas for p in config.passos), default=0)
@@ -664,12 +664,16 @@ class Disparador:
         total = len(config.passos) if total is None else total
         seguinte = f["passo"] + 1
         if seguinte < total:
-            quando = regras.horario_do_passo(f["base"], seguinte, config, str(f["id_lead"]))
+            oficial = lead.get("tipo_canal") == "oficial"
+            quando = regras.horario_do_passo(f["base"], seguinte, config, str(f["id_lead"]), oficial=oficial, minimo=agora())
             if quando is not None and f["passo"] < len(config.passos):
                 # Atrasou (servidor fora do ar, adiamento, noite): o toque seguinte guarda o espaço inteiro da
                 # cadência. Com metade, quem parou à noite recebia 3 toques no mesmo dia (08h, 10h30, 19h40; 12/12).
                 espaco = config.passos[seguinte].apos_horas - config.passos[f["passo"]].apos_horas
                 quando = max(quando, regras.ajustar_ao_horario(agora() + timedelta(hours=espaco), config, f"{f['id_lead']}:{seguinte}"))
+                if oficial:
+                    bruto = f["base"] + timedelta(hours=config.passos[seguinte].apos_horas)
+                    quando = regras.antes_da_janela_fechar(f["base"], bruto, quando, config, agora() + timedelta(hours=espaco))
         elif seguinte == total and config.desistir_ativo:
             seguinte = len(config.passos)
             quando = regras.ajustar_ao_horario(agora() + timedelta(hours=config.desistir_apos_horas), config, str(f["id_lead"]))

@@ -49,7 +49,7 @@ Se o produto não definiu cadência, vale a do sistema: **1 h, 24 h, 72 h e 7 di
 produto definiu mais de 4 tempos, só os 4 primeiros entram. Se nenhuma etapa foi marcada, valem todas as etapas de
 conversa. A desistência automática (encerrar o lead depois da última tentativa) vem desligada.
 Em número da API oficial (dono, 13/12), na ativação e no "Ligar com o padrão" o toque entre 20 h e 24 h vira **20 h**
-(`padrao.para_numero_oficial`): sai escrito pela IA ainda dentro da janela grátis, em vez de gastar mensagem aprovada.
+(`padrao.para_numero_oficial`): sai escrito pela IA ainda dentro da janela grátis, em vez de gastar mensagem aprovada. Se o horário do escritório empurraria esse toque para depois das 24 h (IA falou à noite), ele é puxado para o último horário permitido antes da janela fechar (`regras.antes_da_janela_fechar`, folga de 30 min); sem horário permitido no meio (fim de semana), fica como estava.
 
 ### 2.1 Regras da OAB e da Meta
 
