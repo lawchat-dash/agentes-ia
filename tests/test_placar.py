@@ -261,3 +261,15 @@ async def test_performance_dos_escritorios_conta_por_periodo_e_nivel(ambiente): 
     await pool.execute("update agentesia_agentes set modo = 'producao', situacao = 'ativo' where id = $1::uuid", a["agente"])
     e = next(x for x in (await pe.calcular(pool))["escritorios"] if x["id"] == a["escritorio"])
     assert e["nivel"] == 3 and e["nivel_motivo"] == "Nenhum contrato em 30 dias"
+
+
+def test_foto_do_escritorio_vem_do_whatsapp_do_numero_com_agente():
+    from app.gestao.rotas_placar_escritorios import _foto_do_canal
+    canais = [{"id": "a", "ativo": True, "foto": "https://pps.whatsapp.net/a.jpg"},
+              {"id": "b", "ativo": True, "foto": "https://pps.whatsapp.net/b.jpg"},
+              {"id": "c", "ativo": False, "foto": "https://pps.whatsapp.net/c.jpg"},
+              {"id": "d", "ativo": True, "foto": "http://inseguro/d.jpg"}]
+    assert _foto_do_canal(canais, {"b"}) == "https://pps.whatsapp.net/b.jpg"
+    assert _foto_do_canal(canais, set()) == "https://pps.whatsapp.net/a.jpg"
+    assert _foto_do_canal(canais[2:], {"c"}) is None
+    assert _foto_do_canal([], set()) is None

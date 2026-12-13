@@ -3,7 +3,7 @@
 // Dados: GET /api/admin/placar/escritorios (app/gestao/rotas_placar_escritorios.py), os 6 períodos numa leitura só.
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ArrowUpRight, Clock, Eye, FileSignature, LayoutGrid, Percent, RefreshCw, Search, Table2, Users } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Clock, Eye, LayoutGrid, RefreshCw, Search, Table2 } from "lucide-react";
 import { api, escolherEscritorio } from "../api";
 import { Cabecalho, Carregando, Modal, useCarregar } from "../componentes/ui";
 import "./placar.css";
@@ -139,6 +139,7 @@ export function TelaAdminPlacarEscritorios() {
 
           <div className="pe-barra">
             <b>Escritórios ({lista.length})</b>
+            {vista === "cartoes" && <span className="pe-legenda">{dados.etapas.map((et) => <span key={et.codigo}><i style={{ background: COR_ETAPA[et.codigo] }} />{et.nome}</span>)}</span>}
             <div className="pl-seg" role="group" aria-label="Visualização">
               <button className={vista === "ranking" ? "on" : ""} onClick={() => setVista("ranking")}><Table2 size={14} /> Ranking</button>
               <button className={vista === "cartoes" ? "on" : ""} onClick={() => setVista("cartoes")}><Eye size={14} /> Visualização rápida</button>
@@ -150,20 +151,33 @@ export function TelaAdminPlacarEscritorios() {
               {lista.map((e) => {
                 const p = e.periodos[periodo];
                 return (
-                  <button key={e.id} className="pe-cartao" onClick={() => setAberto(e)}>
-                    <div className="pe-topo">
-                      <Avatar e={e} />
-                      <div className="pe-nome">
-                        <b title={e.nome}>{e.nome}</b>
-                        <span><SeloNivel nivel={e.nivel} titulo={e.nivel_motivo} /> · {haQuanto(e.ultimo_lead_em)}</span>
+                  <button key={e.id} className={`pe-cartao n${e.nivel}`} onClick={() => setAberto(e)}>
+                    <div className="pe-capa">
+                      <SeloNivel nivel={e.nivel} titulo={e.nivel_motivo} />
+                      <span className="pe-capa-quando"><Clock size={12} /> {haQuanto(e.ultimo_lead_em)}</span>
+                    </div>
+                    <div className="pe-ident">
+                      <Avatar e={e} grande />
+                      <b className="pe-titulo" title={e.nome}>{e.nome}</b>
+                      <span className="pe-agentes">{e.agentes_no_ar ? `${e.agentes_no_ar} ${e.agentes_no_ar === 1 ? "agente no ar" : "agentes no ar"}` : "Sem agente no ar"}</span>
+                    </div>
+                    <div className="pe-resultado">
+                      <div className="pe-res-principal">
+                        <b>{num(p.assinados)}</b>
+                        <span>{p.assinados === 1 ? "contrato fechado" : "contratos fechados"}</span>
+                      </div>
+                      <div className="pe-res-lado">
+                        <div><b>{num(p.leads)}</b><span>leads</span></div>
+                        <div><b>{pct(p.conversao)}</b><span>conversão</span></div>
                       </div>
                     </div>
-                    <p className="pe-diag" title={p.diagnostico}><i style={{ background: COR_DIAG[p.cor] }} />{p.diagnostico}</p>
-                    <div className="pe-nums">
-                      <span><Users size={13} /> <b>{num(p.leads)}</b> leads</span>
-                      <span><FileSignature size={13} /> <b className="ok">{num(p.assinados)}</b> assin.</span>
-                      <span><Percent size={13} /> <b>{pct(p.conversao)}</b></span>
+                    <div className="pe-mini-funil" title={dados.etapas.map((et) => `${et.nome}: ${p.etapas[et.codigo]}`).join(" · ")}>
+                      {p.leads ? dados.etapas.map((et) => p.etapas[et.codigo] ? (
+                        <i key={et.codigo} style={{ flexGrow: p.etapas[et.codigo], background: COR_ETAPA[et.codigo] }} />) : null)
+                        : <i style={{ flexGrow: 1, background: "#e5ebe8" }} />}
                     </div>
+                    <p className="pe-diag" title={p.diagnostico}><i style={{ background: COR_DIAG[p.cor] }} />{p.diagnostico}</p>
+                    <span className="pe-abrir">Ver detalhes <ArrowUpRight size={13} /></span>
                   </button>
                 );
               })}

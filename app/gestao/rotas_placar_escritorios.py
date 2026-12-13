@@ -129,7 +129,8 @@ async def _ler(pool: Any, sql: str, args: list[Any]) -> tuple[list[Any], list[di
     import asyncio
     linhas, escs = await asyncio.gather(pool.fetch(sql, *args), pool.fetch(f"""
         select e.id::text as id, e.nome,
-               coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.config->'dados_escritorio'->>'logo', '')) as foto,
+               coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.dados_helena->'foto_canal'->>'url', ''),
+                        nullif(e.config->'dados_escritorio'->>'logo', '')) as foto,
                (select count(*) from agentesia_agentes a where a.id_escritorio = e.id)::int as agentes,
                (select count(*) from agentesia_agentes a where a.id_escritorio = e.id and a.situacao = 'ativo'
                   and a.modo = 'producao')::int as agentes_no_ar,
@@ -156,7 +157,67 @@ async def desempenho_escritorios(pedido: Request, fresco: bool = False, ctx: Con
     return await _CACHE.obter(id(pool), calc, fresco=fresco)
 
 
-async def aquecer(pool: Any) -> None:
+# ------------------------------------------------------------------------------------- foto do escritório (13/12)
+# A empresa na LawChat quase nunca tem foto (pictureUrl vazio nas 34 contas); a foto de perfil do WhatsApp do número
+# tem. Lida com o token de cada escritório e guardada em dados_helena.foto_canal ({url, em}); o link do WhatsApp
+# vence com o tempo, por isso é relido a cada FOTO_VALIDADE_H (a tela cai nas iniciais se a imagem não abrir).
+FOTO_VALIDADE_H = 12
+FOTO_LEITURAS_JUNTAS = 2
+
+
+def _foto_do_canal(canais: list[dict[str, Any]], preferidos: set[str]) -> str | None:
+    """Foto https do número: primeiro o número com agente, depois qualquer número ativo."""
+    def ok(c: dict[str, Any]) -> str | None:
+        url = str(c.get("foto") or "").strip()
+        return url if url.startswith("https://") and len(url) <= 2000 else None
+    ordem = sorted((c for c in canais if c.get("ativo", True)), key=lambda c: str(c.get("id")) not in preferidos)
+    return next((ok(c) for c in ordem if ok(c)), None)
+
+
+async def atualizar_fotos(repo: Any, helena_url: str, *, todas: bool = False) -> int:
+    """Relê a foto do WhatsApp dos escritórios ativos com token da LawChat cuja foto venceu. Devolve quantas mudaram.
+    Falha de um escritório não para os outros (fica sem foto e a tela mostra as iniciais)."""
+    import asyncio
+    import json
+    from app.canal.helena_conta import HelenaConta
+    pool = repo.pool
+    linhas = await pool.fetch(f"""
+        select e.id::text as id, i.id_segredo_vault::text as segredo,
+               coalesce(e.dados_helena->'foto_canal'->>'url', '') as atual,
+               (select array_agg(distinct c.id_canal_helena) from agentesia_agentes a
+                  join agentesia_canais c on c.id = a.id_canal where a.id_escritorio = e.id) as preferidos
+          from agentesia_escritorios e
+          join agentesia_integracoes i on i.id_escritorio = e.id and i.tipo = 'helena' and i.id_segredo_vault is not null
+         where e.situacao = 'ativo'
+           and ($1 or coalesce((e.dados_helena->'foto_canal'->>'em')::timestamptz, 'epoch') < now() - interval '{FOTO_VALIDADE_H} hours')""",
+        todas)
+    vez = asyncio.Semaphore(FOTO_LEITURAS_JUNTAS)
+    mudaram = 0
+
+    async def uma(r: Any) -> None:
+        nonlocal mudaram
+        async with vez:
+            try:
+                token = await repo.ler_segredo(r["segredo"])
+                if not token:
+                    return
+                canais = await asyncio.wait_for(HelenaConta(token, helena_url).canais(), 15)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - sem foto agora; tenta de novo na próxima volta
+                return
+            url = _foto_do_canal(canais, set(r["preferidos"] or []))
+            await pool.execute(
+                """update agentesia_escritorios set dados_helena = coalesce(dados_helena, '{}'::jsonb)
+                     || jsonb_build_object('foto_canal', $2::jsonb) where id = $1::uuid""",
+                r["id"], json.dumps({"url": url, "em": datetime.now(_BRASILIA).isoformat()}))
+            if (url or "") != r["atual"]:
+                mudaram += 1
+    await asyncio.gather(*(uma(r) for r in linhas))
+    return mudaram
+
+
+async def aquecer(pool: Any, fresco: bool = False) -> None:
     async def calc() -> dict[str, Any]:
         return await calcular(pool)
-    await _CACHE.obter(id(pool), calc)
+    await _CACHE.obter(id(pool), calc, fresco=fresco)

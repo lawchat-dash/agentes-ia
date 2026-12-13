@@ -105,6 +105,16 @@ async def _aquecer_paineis(app: FastAPI) -> None:
             raise
         except Exception:  # noqa: BLE001 - sem o aquecimento a tela só demora na primeira abertura
             log.warning("não deu para pré-calcular o %s", nome, exc_info=True)
+    # Foto do WhatsApp de cada escritório (Performance dos escritórios): relida quando vence; mudou, recalcula a tela.
+    while True:
+        try:
+            if await rotas_placar_escritorios.atualizar_fotos(app.state.gestao, app.state.cfg.helena_url):
+                await rotas_placar_escritorios.aquecer(pool, fresco=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - sem foto a tela mostra as iniciais
+            log.warning("não deu para atualizar as fotos dos escritórios", exc_info=True)
+        await asyncio.sleep(3600)
 
 
 @asynccontextmanager
