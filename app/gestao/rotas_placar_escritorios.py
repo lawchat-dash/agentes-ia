@@ -142,8 +142,7 @@ async def _ler(pool: Any, sql: str, args: list[Any]) -> tuple[list[Any], list[di
     escritorios = []
     for r in escs:
         d = dict(r)
-        foto = d.get("foto") or ""
-        d["foto"] = foto if foto.startswith("https://") else None
+        d["foto"] = _foto_real(d.get("foto"))
         escritorios.append(d)
     return linhas, escritorios
 
@@ -165,11 +164,18 @@ FOTO_VALIDADE_H = 12
 FOTO_LEITURAS_JUNTAS = 2
 
 
+def _foto_real(url: Any) -> str | None:
+    """https e não a imagem padrão da LawChat para número sem foto (cdn.flw.chat/static/whatsapp-mini.png)."""
+    texto = str(url or "").strip()
+    if not texto.startswith("https://") or len(texto) > 2000 or "/static/" in texto:
+        return None
+    return texto
+
+
 def _foto_do_canal(canais: list[dict[str, Any]], preferidos: set[str]) -> str | None:
     """Foto https do número: primeiro o número com agente, depois qualquer número ativo."""
     def ok(c: dict[str, Any]) -> str | None:
-        url = str(c.get("foto") or "").strip()
-        return url if url.startswith("https://") and len(url) <= 2000 else None
+        return _foto_real(c.get("foto"))
     ordem = sorted((c for c in canais if c.get("ativo", True)), key=lambda c: str(c.get("id")) not in preferidos)
     return next((ok(c) for c in ordem if ok(c)), None)
 

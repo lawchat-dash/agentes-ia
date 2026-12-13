@@ -273,3 +273,5 @@ def test_foto_do_escritorio_vem_do_whatsapp_do_numero_com_agente():
     assert _foto_do_canal(canais, set()) == "https://pps.whatsapp.net/a.jpg"
     assert _foto_do_canal(canais[2:], {"c"}) is None
     assert _foto_do_canal([], set()) is None
+    # a LawChat manda uma imagem padrão quando o número não tem foto: conta como sem foto (a tela mostra as iniciais)
+    assert _foto_do_canal([{"id": "a", "ativo": True, "foto": "https://cdn.flw.chat/static/whatsapp-mini.png"}], {"a"}) is None
