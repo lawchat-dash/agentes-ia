@@ -1463,7 +1463,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "O lead desconfia (golpe, se o escritório é real). Mande, num balão, os DADOS DO "
                                    "ESCRITÓRIO (nome, endereço, OAB, CNPJ, site ou Instagram: o que houver), copiados "
                                    "exatamente, depois de acolher em 1 frase; e siga a etapa."))
+        # 13/12 (Coelho, lead faf3ce3d): "Segue o link para avaliação ⬇️" com o link do Google no balão seguinte é o
+        # link enviado (como texto). A trava mandava "mande a mídia" e a IA refazia mandando a página como vídeo.
         if (not any(m["tipo"] == "midia" for m in mensagens) and resposta.get("ferramenta") != "zapsign"
+                and not any(re.search(r"https?://\S", t) for t in textos_turno)
                 and any(_disse_que_enviou(t) and (n := normalizar_texto(t))
                         # "o áudio que te mandei" com áudio já no histórico é lembrança, não promessa
                         and not (ja_enviadas and re.search(r"\b(?:audio|video)\b", n)) for t in textos_turno)):

@@ -88,6 +88,13 @@ async def test_guarda_disse_que_enviou_no_turno():
     assert "disse_que_enviou" in codigos(saida)
 
 
+
+async def test_guarda_disse_que_enviou_aceita_o_link_mandado_no_texto():
+    # 13/12 (Coelho): o link de avaliação do Google foi no texto; a trava fazia a IA mandá-lo de novo como vídeo.
+    _, saida = await turno_com(["5"], "Segue o link para avaliação ⬇️\nhttps://g.co/kgs/6EHhtGs")
+    assert "disse_que_enviou" not in codigos(saida)
+
+
 # ---------------------------------------------------------------- Maternidade A01: gravidez negada por inteiro
 def _situacao(texto, fatos_ia=()):
     ex = extrator.Extracao(fatos=[extrator.FatoExtraido(c, v, t) for c, v, t in fatos_ia])
