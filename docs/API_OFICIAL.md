@@ -124,7 +124,13 @@ mesma regra de nome. Conteúdo sugerido para cada um:
    antes de SDR) e o resto espera o dia seguinte.
 4. **Custo no Placar:** cada toque grava a categoria cobrada (serviço, utilidade, marketing, grátis-FEP) para
    mostrarmos custo de follow-up por escritório (primeiro no Placar da IA, regra de métricas).
-5. Tudo o que já existe continua: horário, intervalo mínimo, lead pausado, equipe falou, desqualificado, contrato
+5. **Hora da pessoa (como no n8n).** Se o lead disse quando quer ser chamado ("amanhã à tarde", "depois do
+   trabalho", "semana que vem"), o toque é adiado para essa hora (já temos: `adiar_followup`, 1 h a 30 dias). No
+   oficial: se essa hora cai **dentro** da janela de 24 h, a IA escreve livre; se cai **fora**, sai o modelo da etapa
+   (no n8n, o retorno pedido depois de 23 h pula direto para o modelo de 24 h). A cadência não reinicia: volta de onde
+   parou. Ideia a mais: sem pedido de espera, mandar os modelos de 72 h e 7 dias no horário do dia em que o lead
+   costuma responder (a hora da última mensagem dele), dentro do horário do escritório.
+6. Tudo o que já existe continua: horário, intervalo mínimo, lead pausado, equipe falou, desqualificado, contrato
    assinado, pedido para parar, máximo de 4 toques, lead parado vira tarefa.
 
 ### 4.4 Custo estimado por lead (oficial, sem FEP)
