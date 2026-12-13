@@ -78,8 +78,7 @@ def test_audio_de_honorarios_do_beneficio_certo():
     def motivo(fala_do_lead, url):
         e = turno.Entrada(escritorio="Ferraz", agente="Bia", etapa="closer", novas=["sim"], produto=_ProdutoAnalise(),
                           historico=[{"autor": "lead", "texto": fala_do_lead}], midias_roteiro=roteiro)
-        return turno._midia_do_roteiro_faltando(e, _ProdutoAnalise(), [{"tipo": "midia", "url": url}], permitidas,
-                                                set(), False, False, etapa="closer")
+        return turno._honorario_de_outro_beneficio(e, {catalogo.normalizar_url(url)}, permitidas)
 
     assert "NÃO têm áudio" in motivo("Salário maternidade", inc)
     assert "NÃO têm áudio" in motivo("auxílio-reclusão do meu marido", men)
@@ -89,3 +88,8 @@ def test_audio_de_honorarios_do_beneficio_certo():
     assert not motivo("aposentadoria por invalidez", inc)
     assert not motivo("pedi o BPC", men)
     assert not motivo("fiz a cirurgia e o INSS negou", men)                       # benefício não dito: nada
+
+
+def test_audio_de_honorarios_errado_nao_volta_no_refazer():
+    """Rodada 8 (13/12): a trava pediu o texto, mas o refazer devolveu o áudio da 1ª tentativa e saíram os dois."""
+    assert "honorario_de_outro_beneficio" in turno._TRAVAS_DE_MIDIA

@@ -1211,6 +1211,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 bool(do_lead.get("outro_produto")) or _turno_de_outro_beneficio(entrada, produto, saida),
                 etapa=etapa, fatos=saida.fatos_depois)):
             guardas.append(_Guarda("midia_do_roteiro_faltando", faltando))     # leve: refaz uma vez
+        if not destino and etapa == "closer" and _familia(produto) == "pedido_em_analise" and (
+                errado := _honorario_de_outro_beneficio(entrada, {catalogo.normalizar_url(str(m.get("url") or ""))
+                                                                  for m in mensagens if m.get("tipo") == "midia"},
+                                                        permitidas)):
+            # Trava de mídia: no refazer, o áudio errado da 1ª tentativa NÃO volta (teste real 13/12, rodada 8).
+            guardas.append(_Guarda("honorario_de_outro_beneficio", errado))
         textos_ditos = [m["texto"] for m in mensagens if m["tipo"] == "texto"]
         if not destino and (sem_abertura := _apresentacao_faltando(
                 entrada, textos_ditos,
@@ -9726,7 +9732,7 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
 # insistência segue como antes (há motivos do roteiro que não viram fato, como o AVC).
 _PASSA_PARA_A_EQUIPE = re.compile(r"\b(?:passar|passo|encaminhar|encaminho|levar|levo)\b.{0,70}\bequipe\b|\bequipe\b.{0,30}"
                                   r"\b(?:vai|vao|pode|podem) (?:olhar|analisar|avaliar|cuidar|falar)")
-_TRAVAS_DE_MIDIA = {"midia_desconhecida", "midia_repetida", "disse_que_enviou"}
+_TRAVAS_DE_MIDIA = {"midia_desconhecida", "midia_repetida", "disse_que_enviou", "honorario_de_outro_beneficio"}
 _PERGUNTA_DO_GRUPO = re.compile(r"\bquem (?:mais )?mora\b|\bmora(?:m)? (?:na mesma casa|junto|com voce)\b")
 _FALA_DO_LAUDO = re.compile(r"\b(?:laudo\w*|relatorio\w*|atestado\w*|cid)\b")
 
@@ -9839,7 +9845,7 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
         return ("O roteiro manda o vídeo inicial na abertura: se o lead é lead de verdade e não pediu outro benefício, "
                 "mande o link do vídeo inicial do roteiro (exato, sozinho no balão) antes do texto.")
     if familia == "pedido_em_analise":
-        return _honorario_de_outro_beneficio(entrada, na_resposta, permitidas) if etapa == "closer" else None
+        return None     # o áudio de honorários de outro benefício é trava própria (honorario_de_outro_beneficio)
     if familia == "salario_maternidade":
         fatos = fatos or {}
         if (etapa == "sdr" and str(fatos.get("situacao") or "") == "gestante" and _MENSAGEM_2_DO_A3.search(textos)
