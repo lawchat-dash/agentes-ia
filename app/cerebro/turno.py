@@ -989,6 +989,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         _gravar_controle(saida, MARCA_CADUNICO, resposta_cad)
         linhas.append(f"\nCadÚnico já respondido pelo lead (\"{resposta_cad}\"): não pergunte de novo.")
     for linha_bpc in (_linha_moradores_fora_do_grupo(entrada, produto, saida.fatos_depois), linha_beneficio,
+                      _linha_auxilio_doenca(entrada, produto, saida.fatos_depois),
                       _mais_de_um_beneficiario(entrada, produto, saida, etapa), _parto_proximo(entrada, produto, saida)):
         if linha_bpc:
             linhas.append("\n" + linha_bpc)
@@ -5258,6 +5259,9 @@ _BENEFICIO_QUE_DESQUALIFICA = ("bpc", "aposentadoria", "pensao_morte")
 _BENEFICIO_EM_PRIMEIRA_PESSOA = re.compile(r"\b(?:eu (?:ja )?receb\w*|ja recebo|recebo|meu (?:bpc|loas|beneficio)|"
                                            r"minha (?:aposentadoria|pensao)|sou aposentad\w*|sou pensionista|"
                                            r"me aposentei|no meu nome)\b")
+_BENEFICIO_EM_TERCEIRA_PESSOA = re.compile(
+    r"^(?:ja )?e (?:aposentad|pensionista)|\b(?:ela|ele)(?: ja)? (?:e|recebe|ganha)\b|\b(?:minha|meu) (?:mae|pai|esposa|marido|"
+    r"mulher|avo|irma|irmao|filh[oa]|companheir[oa]|sogr[oa])\b")
 _OUTRO_FILHO_OU_IRMAO = re.compile(r"\b(?:outr[oa]s? filh\w*|irma[oa]s?|irmaos|irmazinh\w*|irmaozinh\w*)\b")
 LINHA_BENEFICIO_DE_QUEM = ("(sistema) Não está claro de quem é esse benefício: pergunte \"Esse benefício é no nome "
                            "do(a) [beneficiário] ou de outra pessoa da casa? É BPC, aposentadoria, pensão ou o Bolsa "
@@ -5281,20 +5285,42 @@ def _beneficio_a_confirmar(entrada: Entrada, produto: Any, saida: Saida) -> str 
             return None
         return LINHA_BENEFICIO_DE_QUEM
     relacao = str(fatos.get("beneficiario_relacao") or "").strip().lower()
-    if not relacao or relacao == "proprio":
-        return None
     novo = next((f for f in saida.fatos_novos if f.get("chave") == "recebe_beneficio" and f.get("fonte") != "sistema"
                  and str(f.get("valor") or "").strip().lower() in _BENEFICIO_QUE_DESQUALIFICA), None)
     if novo is None:
         return None
     trecho = normalizar_texto(str(novo.get("trecho") or ""))
-    if not (_BENEFICIO_EM_PRIMEIRA_PESSOA.search(trecho) or _OUTRO_FILHO_OU_IRMAO.search(trecho)):
+    if not relacao or relacao == "proprio":
+        # 13/12 (Fernando, Sergio): o lead pediu o BPC para si, contou que recebe auxílio-doença e, à pergunta "tem
+        # alguém na família com 65 anos?", respondeu "Já é aposentada" (de outra pessoa). Virou a aposentadoria DELE e o
+        # caso foi desqualificado. Benefício dito na 3ª pessoa, sem "eu/sou/recebo", fica a confirmar.
+        if not _BENEFICIO_EM_TERCEIRA_PESSOA.search(trecho) or _BENEFICIO_EM_PRIMEIRA_PESSOA.search(trecho):
+            return None
+    elif not (_BENEFICIO_EM_PRIMEIRA_PESSOA.search(trecho) or _OUTRO_FILHO_OU_IRMAO.search(trecho)):
         return None
     _gravar_controle(saida, MARCA_BENEFICIO_A_CONFIRMAR, True)
     saida.eventos.append(_evento("beneficio_a_confirmar", "info", "lawchat",
                                  "O lead falou do benefício em 1ª pessoa (ou de outro filho/irmão): a IA pergunta de quem "
                                  "é antes de usar o benefício para desqualificar.", trecho=str(novo.get("trecho"))[:200]))
     return LINHA_BENEFICIO_DE_QUEM
+
+
+# 13/12 (Fernando, Sergio): "já recebo auxílio-doença" e "último pagamento 1.083". A IA não perguntou se ainda é pago e o
+# lead foi desqualificado como se tivesse o BPC. O auxílio-doença não acumula com o BPC, mas pode ter sido cortado.
+LINHA_AUXILIO_DOENCA = ("(sistema) Quem vai receber disse que recebe auxílio-doença. Antes de seguir, pergunte se ainda "
+                        "recebe todo mês ou se foi cortado (e quando foi o último pagamento). Se ainda recebe: o BPC não "
+                        "pode ser pedido junto com ele; explique isso em 1 frase e diga que a equipe vai olhar o caminho "
+                        "certo (prorrogação ou aposentadoria por incapacidade). Se foi cortado: o valor não conta na "
+                        "renda de hoje e siga o roteiro. Nunca diga que ele já tem o BPC ou que é aposentado.")
+_PERGUNTOU_SE_AINDA_RECEBE = re.compile(r"\bainda (?:esta |esta recebendo|recebe|cai)|\bfoi cortad|\bparou de (?:receber|cair)")
+
+
+def _linha_auxilio_doenca(entrada: Entrada, produto: Any, fatos: dict[str, Any]) -> str | None:
+    """Enquanto o lead diz que recebe auxílio-doença e a IA ainda não perguntou se continua sendo pago."""
+    if not _e_bpc(_familia(produto)) or str(fatos.get("recebe_beneficio") or "") != "auxilio_doenca":
+        return None
+    perguntas = " ".join(str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "você")
+    return None if _PERGUNTOU_SE_AINDA_RECEBE.search(normalizar_texto(perguntas)) else LINHA_AUXILIO_DOENCA
 
 
 def _beneficio_nao_impede(fatos: dict[str, Any]) -> bool:

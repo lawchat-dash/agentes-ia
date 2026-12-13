@@ -245,3 +245,31 @@ async def test_rua_do_cep_vence_a_rua_anotada_que_nao_bate(monkeypatch):
     fatos = {f["chave"]: f["valor"] for f in await Atendimento._enriquecer_por_cep(
         {"cep": "01203-000", "endereco": "R. Conselheiro Nebias", "bairro": "Centro", "cidade": "São Paulo", "uf": "SP"})}
     assert "endereco" not in fatos and "bairro" not in fatos
+
+
+def test_aposentadoria_em_terceira_pessoa_nao_e_do_lead_e_auxilio_doenca_pergunta_se_ainda_recebe():
+    """Fernando (13/12, Sergio): pediu o BPC para si, recebe auxílio-doença, e "Já é aposentada" (de outra pessoa) virou
+    a aposentadoria dele: desqualificado. Fica a confirmar; e com auxílio-doença a IA pergunta se ainda é pago."""
+    from app.cerebro import turno
+
+    orig = turno._familia
+    turno._familia = lambda p: "bpc_idoso"
+    try:
+        def rodar(trecho):
+            entrada = turno.Entrada(escritorio={}, agente={}, etapa="sdr", novas=[trecho], historico=[], fatos={})
+            saida = turno.Saida(fatos_depois={"beneficiario_relacao": "proprio", "recebe_beneficio": "aposentadoria"},
+                                fatos_novos=[{"chave": "recebe_beneficio", "valor": "aposentadoria", "trecho": trecho}])
+            return turno._beneficio_a_confirmar(entrada, None, saida), saida
+        linha, saida = rodar("Já é aposentada")
+        assert linha == turno.LINHA_BENEFICIO_DE_QUEM
+        assert saida.fatos_depois.get(turno.MARCA_BENEFICIO_A_CONFIRMAR) is True
+        for trecho in ("Sou aposentado", "Eu já recebo aposentadoria"):
+            assert rodar(trecho)[0] is None, trecho
+
+        entrada = turno.Entrada(escritorio={}, agente={}, etapa="sdr", novas=["ok"], historico=[], fatos={})
+        assert turno._linha_auxilio_doenca(entrada, None, {"recebe_beneficio": "auxilio_doenca"}) == turno.LINHA_AUXILIO_DOENCA
+        perguntou = turno.Entrada(escritorio={}, agente={}, etapa="sdr", novas=["ok"], fatos={},
+                                  historico=[{"autor": "você", "texto": "Você ainda recebe esse auxílio todo mês?"}])
+        assert turno._linha_auxilio_doenca(perguntou, None, {"recebe_beneficio": "auxilio_doenca"}) is None
+    finally:
+        turno._familia = orig
