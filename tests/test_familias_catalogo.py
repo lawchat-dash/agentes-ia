@@ -187,10 +187,17 @@ async def test_closer_lead_corrigiu_nao_pede_desqualificar():
 
 
 async def test_orientacao_so_no_closer_e_o_escritorio_pode_desligar():
+    # Conferência de 13/12: no SDR do Auxílio-Acidente a aposentadoria também é confirmada (e depois desqualifica);
+    # os outros motivos, no SDR, seguem com o roteiro.
     fato = extrai(("aposentado", "sim", "eu já sou aposentado"))
-    modelo = ModeloFalso({"extrator": fato, "etapa": resposta("Certo. E como foi o acidente?")})
+    modelo = ModeloFalso({"extrator": fato, "etapa": resposta("Só pra eu não errar: você já é aposentado hoje?")})
     await turno.processar(modelo, entrada(["eu já sou aposentado"], etapa="sdr"))
+    assert "Só pra eu não errar" in conteudos(modelo)[0]
+    advogado = extrai(("tem_advogado_no_caso", "sim", "tenho advogado nesse caso"))
+    modelo = ModeloFalso({"extrator": advogado, "etapa": resposta("Certo. E como foi o acidente?")})
+    await turno.processar(modelo, entrada(["tenho advogado nesse caso"], etapa="sdr"))
     assert "Só pra eu não errar" not in conteudos(modelo)[0]
+    fato = extrai(("aposentado", "sim", "eu já sou aposentado"))
     modelo = ModeloFalso({"extrator": fato, "etapa": resposta("Certo.")})
     desligado = produto(confirmar_desqualificacao_no_closer=False)
     await turno.processar(modelo, entrada(["eu já sou aposentado"], etapa="closer", prod=desligado))

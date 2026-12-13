@@ -1134,6 +1134,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_AUDIO_INDISPONIVEL)
     if _audio_nao_abriu(entrada):
         linhas.append("\n" + LINHA_AUDIO_NAO_ABRIU)
+    if etapa in ("sdr", "closer") and _ainda_recebe_auxilio_doenca(entrada, produto, saida):
+        linhas.append("\n(sistema) " + ORIENTACAO_AINDA_RECEBE_AUXILIO_DOENCA)
     if orientacao_closer := _desqualificacao_no_closer(entrada, produto, saida, etapa, destinos):
         saida.contexto.setdefault("orientacoes_sinal", []).append(orientacao_closer)
     for orientacao in saida.contexto.get("orientacoes_sinal") or []:
@@ -1821,6 +1823,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
     mensagens = _sem_frase_repetida(entrada, saida, mensagens)
+    if etapa in ("sdr", "closer") and saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD):
+        mensagens = _sem_retroativo(saida, mensagens)
     mensagens = _resumo_de_um_item(mensagens)
     mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
     mensagens = _para_na_pergunta_de_permissao(saida, mensagens, etapa)
@@ -3353,6 +3357,17 @@ def _apresentacao_separada(mensagens: list[dict[str, Any]]) -> list[dict[str, An
     return mensagens[:i] + [{**mensagens[i], "texto": apresentacao}, {**mensagens[i], "texto": resto}] + mensagens[i + 1:]
 
 
+_LINHA_DE_LISTA = re.compile(r"(?m)^\s*(?:[-•·*✅✔️☑️❌📍📧📞]|\d+[.)]|[^\n:]{1,30}:)")
+
+
+def _abertura_ja_dita(linha: str, ja: str) -> bool:
+    """Linha de texto corrido (sem marca de lista, sem pergunta, número ou link) que a IA já mandou igual antes."""
+    normal = normalizar_texto(linha).strip()
+    if len(normal) < 25 or _LINHA_DE_LISTA.search(linha) or "?" in linha or re.search(r"\d|https?://", linha):
+        return False
+    return normal in ja
+
+
 def _sem_frase_repetida(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Tira a frase afirmativa que a IA já mandou igual antes na conversa (teste do dono, 28/11: "Sei que não é a
     resposta que você esperava." duas vezes no Desqualificado). Perguntas, links e números ficam (podem ser a retomada
@@ -3368,8 +3383,20 @@ def _sem_frase_repetida(entrada: Entrada, saida: Saida, mensagens: list[dict[str
     novas: list[dict[str, Any]] = []
     for m in mensagens:
         texto = str(m.get("texto") or "")
-        if m.get("tipo") != "texto" or re.search(r"(?m)^\s*(?:[-•·*✅✔️☑️❌📍📧📞]|\d+[.)]|[^\n:]{1,30}:)", texto):
-            novas.append(m)                 # listas, resumos de dados ("Nome: ...") e mídia: ficam como estão
+        if m.get("tipo") == "texto" and _LINHA_DE_LISTA.search(texto):
+            # Listas e resumos de dados ("Nome: ...") ficam como estão; só a linha de abertura, sem marca de lista, que
+            # já foi dita sai (conferência de 13/12, Coelho 6d3b2a25: "Quero te mostrar, de forma bem simples..." saiu
+            # sozinho num turno e de novo, junto com as vantagens ✅, no seguinte).
+            linhas = texto.split("\n")
+            ficam_linhas = [l for l in linhas if not _abertura_ja_dita(l, ja)]
+            if len(ficam_linhas) != len(linhas) and any(l.strip() for l in ficam_linhas):
+                tiradas.extend(l.strip() for l in linhas if l not in ficam_linhas)
+                novas.append({**m, "texto": "\n".join(ficam_linhas).strip()})
+            else:
+                novas.append(m)
+            continue
+        if m.get("tipo") != "texto":
+            novas.append(m)                 # mídia: fica como está
             continue
         ficam = []
         antes = len(tiradas)
@@ -6318,6 +6345,76 @@ def _pede_prova_rural_sem_rural(entrada: Entrada, textos: list[str]) -> bool:
     return any(_PEDE_PROVA_RURAL.search(normalizar_texto(t or "")) for t in textos) and not _lead_disse_rural(entrada)
 
 
+# Conferência de 13/12 (Coelho 6d3b2a25): "Recebo auxílio por incapacidade sem tempo pra terminar" virou só
+# auxilio_doenca = sim; o Closer prometeu "retroativo de até 5 anos" e "boas chances", contra a regra do escritório
+# (catalogo.REGRA do AA: quem ainda recebe segue agora, ouve a frase da hora certa e nunca ouve falar em retroativo).
+# O motor reconhece o "ainda recebo" na fala do lead, grava a marca, lembra a IA da regra e tira a frase do retroativo.
+MARCA_AINDA_RECEBE_AD = "_ainda_recebe_auxilio_doenca"
+_AINDA_RECEBE_AD = re.compile(
+    r"\b(?:ainda|hoje|atualmente|continuo|sigo|estou|to|tou|esta)\b[^.!?\n]{0,25}\breceb\w*\b[^.!?\n]{0,25}"
+    r"\b(?:auxilio|beneficio|inss|b31|b91|encostad\w*)"
+    r"|\b(?:recebo|recebendo)\b[^.!?\n]{0,25}\b(?:auxilio|beneficio)\b[^.!?\n]{0,15}"
+    r"\b(?:por incapacidade|incapacidade temporaria|doenca|b31|b91)\b"
+    r"|\b(?:recebo|recebendo)\b[^.!?\n]{0,15}\b(?:b31|b91)\b"
+    r"|\b(?:estou|to|tou|sigo|continuo|ainda)\b[^.!?\n]{0,10}\bencostad\w*")
+_NAO_RECEBE_MAIS = re.compile(r"\b(?:nao|nunca|parou|parei|cortaram|cortou|cessou|cessaram|acabou|terminou|mais)\b")
+ORIENTACAO_AINDA_RECEBE_AUXILIO_DOENCA = (
+    "O lead disse que AINDA recebe o auxílio-doença (auxílio por incapacidade). Regra do escritório: o caso segue agora "
+    "(não é motivo para parar nem para dizer que tem que esperar). Quando falar disso, diga: \"O auxílio-acidente começa "
+    "quando o auxílio-doença acabar. Assinando agora, a equipe deixa tudo pronto e dá entrada na hora certa, sem você "
+    "perder nenhum mês.\" Nunca fale em retroativo com ele, nem nas vantagens.")
+
+
+def _ainda_recebe_auxilio_doenca(entrada: Entrada, produto: Any, saida: Saida) -> bool:
+    """AA: o lead disse que ainda recebe auxílio-doença (fala dele, nunca da IA). Grava MARCA_AINDA_RECEBE_AD uma vez."""
+    if _familia(produto) != "auxilio_acidente":
+        return False
+    if saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD) or entrada.fatos.get(MARCA_AINDA_RECEBE_AD):
+        return True
+    falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"]
+    falas += [str(t or "") for t in entrada.novas or []]
+    for fala in falas:
+        normal = normalizar_texto(fala)
+        for achado in _AINDA_RECEBE_AD.finditer(normal):
+            volta = normal[max(0, achado.start() - 15):achado.end()]
+            depois = normal[achado.end():achado.end() + 20]
+            if _NAO_RECEBE_MAIS.search(volta) or re.search(r"\bacidente\b", achado.group(0) + " " + depois):
+                continue
+            _gravar_controle(saida, MARCA_AINDA_RECEBE_AD, "sim")
+            return True
+    return False
+
+
+_FALA_DE_RETROATIVO = re.compile(r"(?i)retroativ|atrasad[oa]s? d[oe]s? [uú]ltimos")
+
+
+def _sem_retroativo(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Quem ainda recebe auxílio-doença não ouve falar em retroativo (regra do AA): a frase sai; balão vazio sai."""
+    novas: list[dict[str, Any]] = []
+    tiradas: list[str] = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") != "texto" or not _FALA_DE_RETROATIVO.search(texto):
+            novas.append(m)
+            continue
+        linhas = []
+        for linha in texto.split("\n"):
+            frases = _FRASE.findall(linha)
+            ficam = [f for f in frases if not _FALA_DE_RETROATIVO.search(f)]
+            tiradas += [f.strip() for f in frases if f not in ficam]
+            if not frases or ficam:
+                linhas.append("".join(ficam).strip() if frases else linha)
+        resto = "\n".join(linhas).strip()
+        if resto:
+            novas.append({**m, "texto": resto})
+    if not tiradas or not any(m.get("tipo") == "texto" for m in novas):
+        return mensagens
+    saida.eventos.append(_evento("retroativo_tirado", "info", "lawchat",
+                                 "O lead ainda recebe auxílio-doença: a frase sobre retroativo saiu da resposta.",
+                                 trecho=" | ".join(tiradas)[:300]))
+    return novas
+
+
 # Ticket do n8n (08/12, Auxílio): lead com auxílio-doença até maio ouviu "você só pode pedir o auxílio-acidente depois que
 # o seu auxílio acabar" e foi embora ("em maio eu volto"). Decisão do dono (09/12): quem ainda recebe auxílio-doença
 # fecha o contrato já; a equipe dá entrada quando o benefício acabar. "Só depois que acabar" sozinho espanta o lead.
@@ -8617,6 +8714,15 @@ def _email_opcional(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[
     return mensagens
 
 
+# Conferência de 13/12 (Coelho e17f7065): o Closer desqualificou o aposentado, o sistema pôs a entrada do encerramento
+# e o resto da resposta era o bloco de vendas ("Quero te mostrar...", "✅ Renda extra...", "Essas vantagens fariam
+# diferença?"). Na desqualificação, frase que vende sai; a explicação do motivo fica.
+_VENDA_NA_DESQUALIFICACAO = re.compile(
+    r"✅|(?i:quero te mostrar|vantage|fariam diferen|faz sentido pra|renda extra|retroativo|honor[aá]ri|"
+    r"vale a pena fazer|pr[oó]xima etapa|seguir com a contrata|podemos seguir|posso te explicar|"
+    r"podemos te ajudar|boas chances)")
+
+
 def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: str, papeis: dict[str, Any],
                         etapa: str) -> list[dict[str, Any]]:
     """Passagem sem a frase de troca do destino: o motor põe a frase exata como ÚLTIMO balão (depois do texto de saída do
@@ -8643,7 +8749,8 @@ def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: 
             # Pedaço da entrada copiado pela IA ("Analisei com atenção... não vamos conseguir seguir"): sai, a entrada
             # inteira já vai (teste com a IA real, 28/11: a entrada saiu duas vezes).
             ficam = [f for f in _FRASE.findall(m.get("texto") or "")
-                     if not (len(normalizar_texto(f).strip()) >= 20 and normalizar_texto(f).strip() in frase_normal)]
+                     if not (len(normalizar_texto(f).strip()) >= 20 and normalizar_texto(f).strip() in frase_normal)
+                     and not _VENDA_NA_DESQUALIFICACAO.search(f)]
             texto = "".join(ficam).strip()
             if texto:
                 resto.append({**m, "texto": texto} if texto != str(m.get("texto") or "").strip() else m)
@@ -9023,6 +9130,9 @@ PERGUNTA_DO_MOTIVO = {"aposentado": "você já é aposentado(a) hoje?",
                       "menor_16_no_parto": "você tinha menos de 16 anos quando o bebê nasceu?"}
 
 
+_CONFIRMA_NO_SDR_DO_AA = ("aposentado",)
+
+
 def confirmar_desqualificacao_no_closer(config: dict[str, Any] | None) -> bool:
     """Orientar o Closer a confirmar e desqualificar quando o lead diz algo novo que desqualifica. Padrão: ligado (só no
     papel closer; nos outros vale corrigir_desqualificacao_esquecida, desligada); "confirmar_desqualificacao_no_closer":
@@ -9040,8 +9150,15 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
     if not pendente and saida.contexto.get("beneficio_confirmado"):
         # BPC P08: o lead acabou de dizer de quem é o benefício (a marca "a confirmar" saiu): vale como a confirmação.
         pendente = "recebe_beneficio"
-    ligado = etapa == "closer" and "desqualificado" in destinos and confirmar_desqualificacao_no_closer(config)
+    # Conferência de 13/12 (Coelho 5816c49f): "eu já aposentei em 2015" no SDR do Auxílio-Acidente ficou gravado, a IA
+    # explicou que não acumula e o lead seguiu ativo no SDR, sem desqualificar. No SDR do AA vale o mesmo confirmar e
+    # desqualificar do Closer, só para a aposentadoria (os outros motivos o roteiro do SDR já pergunta e trata).
+    no_sdr = etapa == "sdr" and catalogo.familia_do_produto(config) == "auxilio_acidente"
+    ligado = (etapa == "closer" or no_sdr) and "desqualificado" in destinos \
+        and confirmar_desqualificacao_no_closer(config)
     motivos = catalogo.motivos_de_desqualificar(config)
+    if no_sdr:
+        motivos = {c: v for c, v in motivos.items() if c in _CONFIRMA_NO_SDR_DO_AA}
     novo = next((f for f in saida.fatos_novos if ligado and str(f.get("chave") or "") in motivos
                  and catalogo.motivo_vale(config, str(f.get("chave")), f.get("valor"), saida.fatos_depois)), None)
     if novo is not None:
@@ -9052,7 +9169,7 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
             rotulo=ROTULO_DO_MOTIVO.get(chave, chave.replace("_", " ")), trecho=str(novo.get("trecho") or "")[:120],
             pergunta=PERGUNTA_DO_MOTIVO.get(chave, "é isso mesmo?"))
     if not pendente:
-        return _motivo_que_veio_do_sdr(entrada, config, saida) if ligado else None
+        return _motivo_que_veio_do_sdr(entrada, config, saida) if ligado and etapa == "closer" else None
     _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, "")          # a marca vale só para o turno seguinte
     if not ligado:
         return None
