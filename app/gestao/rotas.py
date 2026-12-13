@@ -2796,7 +2796,7 @@ async def eventos(pedido: Request, abertos: bool = True, todos_escritorios: bool
     if not ctx.lawchat:                      # a tela de Erros é só da equipe LawChat (o cliente não vê)
         raise HTTPException(403, "Só a equipe LawChat vê os erros.")
     escopo = None if (ctx.admin and todos_escritorios) else ctx.escritorio()
-    return await _repo(pedido).eventos(escopo, abertos=abertos)
+    return await _repo(pedido).eventos(escopo, abertos=abertos, limite=400)
 
 
 # Resumo da tela de Erros (dono, 11/12: "melhore esse dado para termos métricas melhores"). Mesma regra de impacto do

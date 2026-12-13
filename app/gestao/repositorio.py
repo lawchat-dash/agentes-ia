@@ -531,7 +531,7 @@ class RepositorioGestao:
         # O mesmo erro do mesmo lead (ex.: o turno tentou de novo e falhou outra vez) aparece UMA vez, com "repeticoes";
         # sem isso, resolver um deixava o gêmeo na lista e parecia que "voltou".
         return _linhas(await self.pool.fetch(
-            """select * from (
+            """select x.*, c.nome as lead_nome, u.autor as ultima_fala_autor, u.registrada_em as ultima_fala_em from (
                  select v.id, v.id_escritorio, e.nome as escritorio, v.id_lead, v.id_turno, v.tipo, v.gravidade,
                         v.responsavel, v.descricao, v.detalhe, v.criado_em, v.resolvido_em,
                         count(*) over g as repeticoes,
@@ -542,8 +542,15 @@ class RepositorioGestao:
                    and v.gravidade <> 'info'          -- "Etapa do lead: sdr → closer" é registro, não erro
                  window g as (partition by v.id_escritorio, coalesce(v.id_lead::text, v.id::text), v.tipo,
                                            (v.resolvido_em is null))
-               ) x where n = 1
-               order by criado_em desc limit $3""", id_escritorio, abertos, limite))
+               ) x
+               -- 13/12 (dono: tela de Erros mais clara): nome do lead e quem falou por último (lead esperando resposta?)
+               left join agentesia_leads l on l.id = x.id_lead
+               left join agentesia_contatos c on c.id = l.id_contato
+               left join lateral (select m.autor, m.registrada_em from agentesia_mensagens m where m.id_lead = x.id_lead
+                                   order by m.registrada_em desc limit 1) u on x.id_lead is not null
+               where n = 1
+               -- os que pedem ação primeiro: os avisos do motor (muitos) não empurram um erro para fora do limite
+               order by (x.gravidade in ('erro', 'critico')) desc, x.criado_em desc limit $3""", id_escritorio, abertos, limite))
 
     async def evento_detalhe(self, id_evento: str, id_escritorio: str | None) -> dict[str, Any] | None:
         """Um erro aberto na tela (pedido do dono, 09/12: "abrir o erro e detalhar melhor"): o evento com o detalhe, as
