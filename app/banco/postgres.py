@@ -647,6 +647,17 @@ class RepositorioPostgres:
                  and (($2::text is not null and btrim(texto) = btrim($2)) or ($3::text is not null and url_midia = $3))
                order by enviada_em desc limit 1""", id_lead, texto, url_midia, int(minutos))
 
+    async def repete_envio_nosso(self, id_lead, *, texto, minutos=3) -> bool:
+        """O texto que chegou como fala da equipe é igual a uma mensagem da IA ou de automação deste lead de poucos
+        minutos atrás (12/12, Coelho: o link do contrato chegou duas vezes e a cópia foi gravada como 'humano')."""
+        if not texto or len(texto.strip()) < 20:
+            return False
+        return bool(await self._pool.fetchval(
+            """select exists(select 1 from agentesia_mensagens
+                             where id_lead = $1::uuid and autor in ('ia', 'automacao') and btrim(texto) = btrim($2)
+                               and coalesce(enviada_em, registrada_em) >= now() - make_interval(mins => $3))""",
+            id_lead, texto, int(minutos)))
+
     async def mensagem_e_da_ia(self, id_escritorio, id_externo) -> bool:
         return bool(await self._pool.fetchval(
             "select exists(select 1 from agentesia_mensagens where id_escritorio = $1::uuid and id_externo = $2 and autor = 'ia')",

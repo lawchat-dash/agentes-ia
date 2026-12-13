@@ -672,7 +672,8 @@ class Atendimento:
         pausa = self._pausa_por_humano(lead, agente)
         texto_ascii = unicodedata.normalize("NFKD", str(evento.texto or "")).encode("ascii", "ignore").decode()
         if self._BOAS_VINDAS_AUTOMATICA.search(texto_ascii) or filtro.AGUARDANDO.search(evento.texto or "") or (
-                evento.tipo in ("audio", "video") and await self._midia_automatica(lead)):
+                evento.tipo in ("audio", "video") and await self._midia_automatica(lead)) or (
+                evento.tipo == "texto" and await self._repete_envio_nosso(lead, evento.texto)):
             # 13/12 (Coelho): a saudação automática do WhatsApp do escritório era gravada como fala da equipe ('humano').
             # Não pausava mais a IA, mas cancelava o follow-up ("equipe_falou") e 12 leads ativos ficaram sem toque
             # nenhum. Mensagem automática do escritório fica como 'automacao': não pausa nem cancela o follow-up.
@@ -714,6 +715,15 @@ class Atendimento:
             # descrevia a imagem). Assim a IA sabe o que a atendente disse quando a conversa voltar para ela.
             self._ler_em_segundo_plano(id_mensagem, lead, agente, evento, quem="o atendente")
         return {"feito": "pausado", "autor": "humano", "id_lead": lead.id}
+
+    async def _repete_envio_nosso(self, lead: Lead, texto: str | None) -> bool:
+        """12/12 (Coelho): o link do contrato chegou duas vezes; a segunda cópia virou fala da equipe, pausou a IA e a
+        pergunta da lead sobre os honorários ficou sem resposta. Cópia de mensagem nossa não é a equipe assumindo."""
+        try:
+            return bool(await self.repo.repete_envio_nosso(lead.id, texto=texto))
+        except Exception:
+            log.exception("falha ao conferir se a fala da equipe repete mensagem nossa no lead %s", lead.id)
+            return False
 
     # 11/12 (dono): a equipe mandou o link do contrato na conversa = o lead passou por proposta e contrato e está
     # assinando. O card do CRM vai sozinho para a coluna de assinatura (a mesma da etapa "assinatura" das automações) e

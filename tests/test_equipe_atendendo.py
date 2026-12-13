@@ -140,3 +140,24 @@ def test_aviso_do_whatsapp_e_audio_automatico_nao_contam_como_equipe():
     tarde = Mensagem(id="b", autor="humano", tipo="audio", texto="[O atendente enviou um áudio ao lead.]",
                      texto_extraido=None, enviada_em=agora() - timedelta(minutes=30))
     assert Pipeline._equipe_atendendo([_m("lead", "Olá, quero ajuda", 92), tarde])
+
+
+async def test_copia_de_mensagem_nossa_nao_pausa_a_ia():
+    # 12/12 (Coelho): o link do contrato chegou duas vezes; a cópia virou fala da equipe, pausou a IA 15 min e a pergunta
+    # da lead sobre os honorários ficou sem resposta.
+    from tests.test_pipeline import CANAL, LEAD, SIMPLES, montar, webhook
+
+    atendimento, repo, helena = montar(SIMPLES)
+    await atendimento.receber(webhook("oi"))
+    await atendimento.aguardar_esperas()
+    lead = next(iter(repo.leads.values()))
+    texto = "SUA DOCUMENTAÇÃO JÁ ESTÁ PRONTA PARA ASSINATURA 📝 Assista o vídeo acima até o final antes de assinar."
+    await repo.gravar_mensagem(lead=lead, autor="automacao", tipo="texto", texto=texto, texto_extraido=None,
+                               url_midia=None, enviada_em=agora(), id_externo="auto-1")
+    await atendimento.receber(webhook(texto, de=CANAL, para=LEAD, direcao="TO_HUB", origem="DEFAULT", evento="MESSAGE_SENT"))
+    lead = next(iter(repo.leads.values()))
+    assert lead.estado == "ativo"
+    assert [m.autor for m in repo.mensagens[lead.id] if m.texto == texto] == ["automacao", "automacao"]
+    await atendimento.receber(webhook("Oi, aqui é a Ana da equipe, vou te ajudar com o contrato.", de=CANAL, para=LEAD,
+                                      direcao="TO_HUB", origem="DEFAULT", evento="MESSAGE_SENT"))
+    assert next(iter(repo.leads.values())).estado == "pausado"            # fala de verdade da equipe pausa

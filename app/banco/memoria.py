@@ -261,6 +261,14 @@ class RepositorioMemoria:
                    and m.enviada_em >= limite and self._mesmo_conteudo(m, texto, url_midia)]
         return achadas[-1].id_externo if achadas else None
 
+    async def repete_envio_nosso(self, id_lead, *, texto, minutos=3) -> bool:
+        from datetime import datetime, timedelta, timezone
+        if not texto or len(texto.strip()) < 20:
+            return False
+        limite = datetime.now(timezone.utc) - timedelta(minutes=minutos)
+        return any(m.autor in ("ia", "automacao") and (m.texto or "").strip() == texto.strip()
+                   and m.enviada_em and m.enviada_em >= limite for m in self.mensagens.get(id_lead, []))
+
     async def mensagem_e_da_ia(self, id_escritorio, id_externo) -> bool:
         return any(m.id_externo == id_externo and m.autor == "ia"
                    for lead in self.leads.values() if lead.id_escritorio == id_escritorio
