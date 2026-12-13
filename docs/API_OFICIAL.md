@@ -179,6 +179,75 @@ O sistema reconhece sozinho pelo canal do agente (`agentesia_canais.tipo = 'ofic
 
 O mesmo vale na migração: escritório oficial do n8n já tem os modelos com esse nome, então a conferência sai toda ✅.
 
+## 5.2 Plano completo: tela, dados e envio
+
+### Como o cliente é separado
+
+Pelo **canal do lead** (`agentesia_canais.tipo`, já lido no disparador como `lead["tipo_canal"]`). Um escritório com
+um número Z-API e um oficial tem dois agentes (um por canal): cada um segue o seu modo. Nada novo no cadastro do
+escritório; nenhum plano ou flag a ligar.
+
+### A tela (Agente › Follow-up, só aparece com canal oficial)
+
+A aba Follow-up ganha um bloco **"Número oficial"** no lugar do seletor único de hoje:
+
+1. **Cadência travada em duas fases.** Os passos até 23 h ficam "IA escreve" (editáveis como hoje); os passos depois
+   de 23 h ficam "Modelo aprovado" com um cadeado e a explicação curta ("Depois de 24 h sem o lead escrever, o
+   WhatsApp só aceita modelo aprovado pela Meta"). O cliente pode mudar os tempos, não o modo.
+2. **Instrução de como criar os modelos** (recolhível): o que é um modelo, a regra do nome
+   `[etapa]_<texto>_<tempo>_lawchat`, os textos sugeridos do produto para copiar (com `{{1}}` nome e `{{2}}`
+   benefício) e o botão **Abrir modelos na Helena** (login integrado que já existe, destino `/settings/chat/templates`).
+3. **Grade etapa × tempo.** Linhas = etapas com follow-up (SDR, Closer, Contrato, Assinatura); colunas = os passos de
+   modelo (ex.: 3 dias, 7 dias). Cada célula mostra quantos modelos estão marcados e abre a lista.
+4. **Lista de modelos da célula** (vem do GET na Helena, **só do número deste agente**): nome, texto, situação
+   (aprovado, em análise, rejeitado/pausado) e uma caixa de marcar. O cliente marca os que **podem** ser usados
+   naquela etapa e tempo. Os que seguem o padrão de nome já chegam marcados. Só aprovado pode ser marcado; em
+   análise aparece cinza com "aguardando a Meta".
+5. **Botão Atualizar da Helena** (refaz o GET) e a data da última leitura.
+6. **Selo de prontidão** no topo do bloco: "Pronto" (toda célula com pelo menos 1 aprovado), "Faltam 3 de 8" ou
+   "Nenhum modelo". O mesmo selo aparece no passo Follow-up da ativação, no Início e no Admin › Follow-up.
+
+### Onde fica guardado (sem tabela nova)
+
+Em `agentesia_agentes.config.followup`, ao lado do que já existe:
+
+```json
+"oficial": {
+  "modelos": {
+    "sdr":    { "72": [{"id": "…", "nome": "[sdr]_retomada_3dias_lawchat"}], "168": [ … ] },
+    "closer": { "72": [ … ], "168": [ … ] }
+  },
+  "lido_em": "2026-12-12T15:00:00-03:00"
+}
+```
+
+A chave de dentro é o tempo do passo em horas. O `modelo_oficial` único de hoje fica como **reserva geral** (vale
+para qualquer célula vazia), para não quebrar quem já escolheu.
+
+### Rotas
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/agentes/{id}/followup/modelos-oficiais` | Lê da Helena os modelos **do canal do agente** (`ChannelId` = `id_canal_helena`), aprovados e em análise, e devolve cada um com a sugestão de etapa e tempo tirada do nome. Hoje a rota `/integracoes/helena/modelos-aprovados` traz os da conta inteira, sem filtrar o número: um modelo aprovado em outro número aparece como opção e falha no envio |
+| `PUT /api/agentes/{id}/followup` | O mesmo de hoje, aceitando o bloco `oficial`. Valida: só id que veio do GET; avisa (não bloqueia) célula vazia |
+
+### Na hora do envio
+
+1. Passo depois de 23 h (ou janela fechada) num lead de canal oficial → pega a lista marcada de (etapa, tempo).
+2. Confere na Helena (com cache de 10 min) quais ainda estão aprovados; sorteia um entre eles.
+3. Lista vazia → tenta os do padrão de nome → tenta a reserva geral → senão o toque fica `falta_modelo`, a equipe é
+   avisada e o selo vira vermelho.
+4. Grava no `agentesia_followups` o modelo usado e o id da mensagem; o status da Meta (enviado, entregue, lido,
+   falhou + código) chega pelo webhook e é gravado na mesma linha.
+
+### Precisa de tudo? Ordem em fases
+
+| Fase | Entra | Por quê |
+|---|---|---|
+| **1 (mínimo para migrar os 6 oficiais do n8n)** | GET por canal; grade com marcação e auto-marcação pelo nome; bloco `oficial` no config; envio por etapa e tempo com sorteio; cadência travada em duas fases; selo de prontidão | Com isso o oficial funciona igual ao n8n, com o cliente vendo e escolhendo |
+| **2** | Colunas de status e erro da Meta em `agentesia_followups`; "saúde do modelo" na grade (taxa de falha dos últimos 30 dias por modelo); tratar 131049 | O n8n perde ~40% dos modelos sem saber por quê |
+| **3** | Criar modelo pela API da Helena a partir do texto sugerido; botões de resposta rápida; janela grátis do anúncio; custo por categoria no Placar | Conforto e custo; depende do que a Helena expõe |
+
 ## 6. O que as tabelas mostram (12/12, só estrutura e contagens)
 
 ### Banco do n8n (projeto LAWChat)
