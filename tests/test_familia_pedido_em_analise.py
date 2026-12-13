@@ -67,3 +67,25 @@ def test_escolher_seguir_com_o_escritorio_nao_e_cliente_antigo():
     hist = [{"autor": "lead", "texto": "Só conversei com um advogado"},
             {"autor": "atendente", "texto": "Você quer continuar com ele ou prefere seguir com a gente?"}]
     assert not turno._cliente_antigo_pela_fala(_entrada(["Quero seguir com vocês"], hist, _ProdutoAnalise()))
+
+
+def test_audio_de_honorarios_do_beneficio_certo():
+    """Teste real de 13/12 (M286348): salário-maternidade recebeu o áudio de honorários do auxílio-doença."""
+    inc, men = "https://m.invalid/hon-inc.ogg", "https://m.invalid/hon-men.ogg"
+    permitidas = {catalogo.normalizar_url(inc), catalogo.normalizar_url(men)}
+    roteiro = {"honorarios incapacidade": inc, "honorarios beneficio mensal": men}
+
+    def motivo(fala_do_lead, url):
+        e = turno.Entrada(escritorio="Ferraz", agente="Bia", etapa="closer", novas=["sim"], produto=_ProdutoAnalise(),
+                          historico=[{"autor": "lead", "texto": fala_do_lead}], midias_roteiro=roteiro)
+        return turno._midia_do_roteiro_faltando(e, _ProdutoAnalise(), [{"tipo": "midia", "url": url}], permitidas,
+                                                set(), False, False, etapa="closer")
+
+    assert "NÃO têm áudio" in motivo("Salário maternidade", inc)
+    assert "NÃO têm áudio" in motivo("auxílio-reclusão do meu marido", men)
+    assert "incapacidade" in motivo("Auxílio doença", men)
+    assert "BPC" in motivo("pedi o BPC LOAS", inc)
+    assert not motivo("Auxílio por incapacidade . acidente de trabalho", inc)     # auxílio-doença acidentário
+    assert not motivo("aposentadoria por invalidez", inc)
+    assert not motivo("pedi o BPC", men)
+    assert not motivo("fiz a cirurgia e o INSS negou", men)                       # benefício não dito: nada

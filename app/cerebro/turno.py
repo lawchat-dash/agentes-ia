@@ -9783,6 +9783,36 @@ def _linha_da_midia_do_roteiro(entrada: Entrada, produto: Any, etapa: str, permi
     return ("Mídia do roteiro: " + " Também: ".join(partes)) if partes else None
 
 
+_BENEFICIO_SEM_AUDIO_DE_HONORARIO = re.compile(r"\bmaternidade\b|\breclusao\b|\bauxilio[ -]acidente\b")
+_BENEFICIO_POR_INCAPACIDADE = re.compile(r"\bauxilio[ -]doenca\b|\bincapacidade\b|\binvalidez\b")
+_BENEFICIO_MENSAL = re.compile(r"\bbpc\b|\bloas\b|\bpensao\b|\baposentadoria\b(?! por invalidez)")
+
+
+def _honorario_de_outro_beneficio(entrada: Entrada, na_resposta: set[str], permitidas: set[str]) -> str | None:
+    """Pedido em Análise, teste real de 13/12 (M286348, duas rodadas): o Closer mandou o áudio de honorários do
+    auxílio-doença para salário-maternidade, mesmo com a tabela no prompt. Cada benefício tem o seu áudio (ou nenhum);
+    pelo que o LEAD disse do benefício, refaz uma vez quando o áudio da resposta é de outro. Benefício não dito: nada."""
+    incapacidade = set(_urls_do_roteiro(entrada, permitidas, re.compile(r"\bhonorarios incapacidade\b")))
+    mensal = set(_urls_do_roteiro(entrada, permitidas, re.compile(r"\bhonorarios beneficio mensal\b")))
+    if not na_resposta & (incapacidade | mensal):
+        return None
+    falas = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"]
+                                      + list(entrada.novas)))
+    e_incapacidade, e_mensal = bool(_BENEFICIO_POR_INCAPACIDADE.search(falas)), bool(_BENEFICIO_MENSAL.search(falas))
+    if _BENEFICIO_SEM_AUDIO_DE_HONORARIO.search(falas) and not (e_incapacidade or e_mensal):
+        return ("Salário-maternidade, auxílio-reclusão e auxílio-acidente NÃO têm áudio de honorários: tire o link do "
+                "áudio e mande o texto da tabela da ETAPA 3 (\"Funciona assim: não tem nenhum custo pra começar. Os "
+                "honorários são 30% do total que você receber do INSS, e só depois que receber.\" e \"Ficou claro como "
+                "funciona?\").")
+    if na_resposta & mensal and e_incapacidade and not e_mensal and incapacidade:
+        return (f"O benefício do lead é por incapacidade: o áudio de honorários certo é o {sorted(incapacidade)[0]}, "
+                "não o do benefício mensal. Troque o link (exato, sozinho no balão).")
+    if na_resposta & incapacidade and e_mensal and not e_incapacidade and mensal:
+        return (f"O benefício do lead é BPC, pensão ou aposentadoria: o áudio de honorários certo é o {sorted(mensal)[0]}, "
+                "não o do auxílio-doença. Troque o link (exato, sozinho no balão).")
+    return None
+
+
 def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[dict[str, Any]], permitidas: set[str],
                                ja_enviadas: set[str], primeira: bool, outro_produto: bool, etapa: str = "sdr",
                                fatos: dict[str, Any] | None = None) -> str | None:
@@ -9808,6 +9838,8 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
         # 07/12: a cobrança do vídeo inicial era só do BPC; o Auxílio e a Maternidade que têm o vídeo no roteiro também.
         return ("O roteiro manda o vídeo inicial na abertura: se o lead é lead de verdade e não pediu outro benefício, "
                 "mande o link do vídeo inicial do roteiro (exato, sozinho no balão) antes do texto.")
+    if familia == "pedido_em_analise":
+        return _honorario_de_outro_beneficio(entrada, na_resposta, permitidas) if etapa == "closer" else None
     if familia == "salario_maternidade":
         fatos = fatos or {}
         if (etapa == "sdr" and str(fatos.get("situacao") or "") == "gestante" and _MENSAGEM_2_DO_A3.search(textos)
