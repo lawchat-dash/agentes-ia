@@ -148,9 +148,13 @@ Outros casos adiam ou trocam a mensagem, sem cancelar:
 - **Horário:** fora do horário (padrão segunda a sábado, 8h às 20h, Brasília) a tentativa vai para a próxima
   abertura, com alguns minutos de diferença entre leads (`fora_do_horario`).
 - **Intervalo mínimo:** nunca menos de 30 min depois da última mensagem enviada ao lead (`intervalo_minimo`).
-- **Janela de 24 h do número oficial:** depois de 24 h sem mensagem do lead, o WhatsApp só aceita modelo aprovado.
-  Com o modelo escolhido na aba Follow-up, sai o modelo. Sem ele, a tentativa falha
-  (`janela_fechada_sem_modelo`) e a equipe recebe um aviso. A ativação liga o follow-up também no número oficial: as
+- **Janela de 24 h do número oficial:** depois de 24 h sem mensagem do lead, o WhatsApp só aceita mensagem aprovada
+  pela Meta (modelo). Na aba Follow-up, o bloco "Mensagens aprovadas do número oficial" lista só as do número do
+  agente (`GET /api/agentes/{id}/followup/mensagens-oficiais`) e o escritório escolhe as de cada etapa
+  (`config.followup.oficial.por_etapa`). O disparador reveza (`regras.escolher_modelo`): tira as que o lead já recebeu
+  e as que deixaram de estar aprovadas; sem nenhuma, usa a reserva geral (`modelo_oficial`, o modelo único de antes);
+  sem reserva, a tentativa falha (`janela_fechada_sem_modelo`) e a equipe recebe um aviso. Erro 131049 (limite de
+  marketing por pessoa da Meta) não é reenviado (`meta_limite_por_pessoa`). Desenho completo em docs/API_OFICIAL.md. A ativação liga o follow-up também no número oficial: as
   tentativas dentro das 24 h saem normalmente, e a tela do admin mostra “falta modelo aprovado”.
 - **Saldo:** com o limite de consumo do mês estourado, a tentativa sai com um texto simples de reserva, sem gastar
   IA. A frente de cobrança está criando o “pode gastar”, que ainda não existe no código. Quando existir, o ponto a

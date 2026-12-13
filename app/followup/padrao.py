@@ -30,8 +30,9 @@ ETAPAS_DO_CATALOGO = {"sdr": ("sdr", "periododegraca"), "closer": ("closer",), "
 POR_QUE_LIGAR = ("Muitos leads param de responder no meio da conversa e esfriam. O follow-up manda um lembrete curto, "
                  "no tom do agente, e para sozinho quando o lead responde ou alguém da equipe assume.")
 AVISO_DESLIGADO = "Follow-up desligado — leads que param de responder não recebem lembrete"
-AVISO_OFICIAL = ("Número da API oficial: depois de 24 h sem resposta do lead, o WhatsApp só aceita modelo aprovado. "
-                 "Escolha o modelo em Agente › Follow-up; sem ele, as tentativas depois de 24 h não saem.")
+AVISO_OFICIAL = ("Número da API oficial: depois de 24 h sem resposta do lead, o WhatsApp só aceita mensagem aprovada pela "
+                 "Meta. Escolha as mensagens de cada etapa em Agente › Follow-up; sem elas, as tentativas depois de 24 h "
+                 "não saem.")
 
 
 def _obj(valor: Any) -> dict[str, Any]:
@@ -167,7 +168,12 @@ def _linha_panorama(r: Any) -> dict[str, Any]:
     linha = dict(r)
     config = _obj(linha.pop("config_agente"))
     linha.pop("padrao_followup", None)
-    return {**linha, "followup": situacao(config), "modelo_oficial": bool((_obj(config.get("followup")).get("modelo_oficial") or {}).get("id_modelo"))}
+    return {**linha, "followup": situacao(config), "modelo_oficial": tem_mensagem_oficial(_obj(config.get("followup")))}
+
+
+def tem_mensagem_oficial(followup: dict[str, Any]) -> bool:
+    """Tem mensagem aprovada para quando a janela de 24 h fecha: escolhida por etapa ou a reserva geral."""
+    return bool((followup.get("modelo_oficial") or {}).get("id_modelo")) or bool(regras.Config.de(followup).oficial_por_etapa)
 
 
 async def panorama(pool: Any, id_escritorio: str | None = None) -> list[dict[str, Any]]:
@@ -212,6 +218,8 @@ async def ligar_com_padrao(pool: Any, id_ativado: str, *, id_usuario: str | None
     anterior = _obj(antes)
     if anterior.get("modelo_oficial"):
         novo["modelo_oficial"] = anterior["modelo_oficial"]
+    if anterior.get("oficial"):
+        novo["oficial"] = anterior["oficial"]          # mensagens aprovadas escolhidas por etapa (são do número)
     if anterior.get("horario"):
         novo["horario"] = anterior["horario"]
     if anterior.get("modelo"):
@@ -223,6 +231,6 @@ async def ligar_com_padrao(pool: Any, id_ativado: str, *, id_usuario: str | None
     await registrar(pool, id_usuario=id_usuario, id_escritorio=linha["id_escritorio"], id_agente=linha["id_agente"],
                     resumo_txt=f"Follow-up de {linha['nome']} ligado com o padrão do produto ({origem}): {texto}",
                     antes=antes, depois=novo)
-    aviso = AVISO_OFICIAL if linha["tipo_canal"] == "oficial" and not (novo.get("modelo_oficial") or {}).get("id_modelo") else None
+    aviso = AVISO_OFICIAL if linha["tipo_canal"] == "oficial" and not tem_mensagem_oficial(novo) else None
     return {"id_ativado": id_ativado, "id_agente": linha["id_agente"], "nome": linha["nome"], "followup": situacao({"followup": novo}),
             "aviso": aviso}

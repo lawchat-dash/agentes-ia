@@ -261,7 +261,7 @@ Para cada toque de modelo, entre as mensagens marcadas na etapa do lead:
 
 | Fase | Entra |
 |---|---|
-| **1** | GET por número; cartões por etapa com escolha em balões; `config.followup.oficial`; rodízio passos 1, 2 e 4 (sem repetir para o lead, sorteio); cadência travada; 131049 sem reenvio; selo de prontidão |
+| **1 (feita em 12/12)** | GET por número; cartões por etapa com escolha em balões; `config.followup.oficial`; rodízio passos 1, 2 e 4 (sem repetir para o lead, sorteio); cadência travada; 131049 sem reenvio; selo de prontidão |
 | **2** | `agentesia_modelos_oficiais` com saúde; "menos usada" e peso por qualidade; disjuntor; espalhar no dia; status e erro da Meta por envio |
 | **3** | Criar mensagem pela Helena a partir do texto sugerido; botões; janela grátis do anúncio; custo no Placar |
 

@@ -10,7 +10,8 @@ Configuração em agentesia_agentes.config["followup"], editável no painel:
       "por_etapa": {"closer": "lembre dos honorários combinados"},
       "passos": [{"apos_horas": 1, "modo": "ia", "instrucao": "..."},     # modo: ia | texto | modelo
                  {"apos_horas": 24, "modo": "texto", "texto": "Oi {nome}! ..."}, ...],
-      "modelo_oficial": {"id_modelo": "...", "nome": "..."},              # canal oficial com janela de 24 h fechada
+      "modelo_oficial": {"id_modelo": "...", "nome": "..."},              # reserva geral do canal oficial (janela fechada)
+      "oficial": {"por_etapa": {"sdr": [{"id": "...", "texto": "..."}]}},  # mensagens aprovadas escolhidas por etapa (rodízio)
       "desistir": {"ativo": true, "apos_horas": 24, "nota": "..."},
       "limites": {"max_toques_sem_resposta": 2, "oferecer_parar": true, "lead_parado_apos": 3},
       "decidir": true                                                      # o agente de follow-up decide antes (agente.py)
@@ -93,6 +94,7 @@ class Config:
     por_etapa: dict[str, str] = field(default_factory=dict)
     passos: list[Passo] = field(default_factory=lambda: [Passo(h) for h in CADENCIA_PADRAO])
     modelo_oficial: dict[str, Any] = field(default_factory=dict)
+    oficial_por_etapa: dict[str, list[dict[str, str]]] = field(default_factory=dict)
     desistir_ativo: bool = False
     desistir_apos_horas: float = 24
     desistir_nota: str = NOTA_DESISTENCIA
@@ -117,6 +119,7 @@ class Config:
             prompt=str(b.get("prompt") or PROMPT_PADRAO), por_etapa=dict(b.get("por_etapa") or {}),
             passos=sorted(passos, key=lambda p: p.apos_horas) or [Passo(h) for h in CADENCIA_PADRAO],
             modelo_oficial=dict(b.get("modelo_oficial") or {}),
+            oficial_por_etapa=_por_etapa_oficial((b.get("oficial") or {}).get("por_etapa") if isinstance(b.get("oficial"), dict) else None),
             desistir_ativo=bool(desistir.get("ativo")), desistir_apos_horas=float(desistir.get("apos_horas", 24)),
             desistir_nota=str(desistir.get("nota") or NOTA_DESISTENCIA),
             modelo=str(b.get("modelo") or "") or None,
@@ -140,6 +143,44 @@ class Config:
         if not etapa or etapa in ETAPAS_SEM_FOLLOWUP:
             return False
         return etapa in self.etapas if self.etapas else etapa in etapas_de_conversa
+
+
+MAX_MENSAGENS_POR_ETAPA = 10
+JANELA_OFICIAL_H = 24                # depois disso, sem o lead escrever, o número oficial só aceita mensagem aprovada
+
+
+def _por_etapa_oficial(bruto: Any) -> dict[str, list[dict[str, str]]]:
+    """{"sdr": [{"id": "...", "texto": "..."}]} limpo: ids únicos, no máximo MAX_MENSAGENS_POR_ETAPA por etapa."""
+    if not isinstance(bruto, dict):
+        return {}
+    limpo: dict[str, list[dict[str, str]]] = {}
+    for etapa, itens in bruto.items():
+        vistos: set[str] = set()
+        lista = []
+        for item in itens if isinstance(itens, list) else []:
+            item = {"id": item} if isinstance(item, str) else item
+            if not isinstance(item, dict) or not str(item.get("id") or "").strip():
+                continue
+            ident = str(item["id"]).strip()[:120]
+            if ident in vistos:
+                continue
+            vistos.add(ident)
+            lista.append({"id": ident, "texto": str(item.get("texto") or "").strip()[:1024]})
+        if lista:
+            limpo[str(etapa)] = lista[:MAX_MENSAGENS_POR_ETAPA]
+    return limpo
+
+
+def escolher_modelo(candidatos: list[dict[str, str]], ja_recebidos: set[str], aprovados: set[str] | None,
+                    semente: str = "") -> dict[str, str] | None:
+    """Rodízio das mensagens aprovadas (docs/API_OFICIAL.md, 5.2): tira as que não estão aprovadas (quando a lista de
+    aprovados é conhecida) e as que este lead já recebeu; entre as que sobram, sorteia pela semente (lead + passo), para
+    espalhar o volume entre os modelos. Sem nenhuma, None."""
+    livres = [c for c in candidatos if (aprovados is None or c["id"] in aprovados) and c["id"] not in ja_recebidos]
+    if not livres:
+        return None
+    indice = int(hashlib.sha256(semente.encode()).hexdigest()[:8], 16) % len(livres) if semente else 0
+    return livres[indice]
 
 
 def _limites(bruto: Any) -> dict[str, Any] | None:
@@ -233,6 +274,7 @@ def _validar(bruto: dict[str, Any], anterior: dict[str, Any] | None = None) -> d
         "por_etapa": {str(k): str(v).strip()[:1500] for k, v in (bruto.get("por_etapa") or {}).items() if str(v).strip()},
         "passos": sorted(passos, key=lambda p: p["apos_horas"]) or [{"apos_horas": h, "modo": "ia", "instrucao": "", "texto": ""} for h in CADENCIA_PADRAO],
         "modelo_oficial": {k: str(v) for k, v in (bruto.get("modelo_oficial") or {}).items() if k in ("id_modelo", "nome") and v},
+        "oficial": {"por_etapa": _por_etapa_oficial(_oficial_bruto(bruto, anterior).get("por_etapa"))},
         "modelo": str(bruto.get("modelo") or "").strip()[:60] or None,
         "desistir": {"ativo": bool(desistir.get("ativo")), "apos_horas": max(1.0, float(desistir.get("apos_horas", 24))),
                      "nota": str(desistir.get("nota") or "").strip()[:500] or NOTA_DESISTENCIA},
@@ -245,6 +287,12 @@ def _validar(bruto: dict[str, Any], anterior: dict[str, Any] | None = None) -> d
     if decidir is False:
         limpo["decidir"] = False
     return limpo
+
+
+def _oficial_bruto(bruto: dict[str, Any], anterior: dict[str, Any] | None) -> dict[str, Any]:
+    """O bloco "oficial" que veio; se não veio, o da config anterior (tela que não conhece o campo não apaga a escolha)."""
+    valor = bruto["oficial"] if "oficial" in bruto else (anterior or {}).get("oficial")
+    return valor if isinstance(valor, dict) else {}
 
 
 def ajustar_ao_horario(momento: datetime, config: Config, semente: str = "") -> datetime:

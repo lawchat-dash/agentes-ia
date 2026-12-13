@@ -71,6 +71,16 @@ async def adiar(pool: asyncpg.Pool, id_lead: str, horas: float, depois_de: datet
     return int(resultado.split()[-1])
 
 
+def _lista(valor: Any) -> list[Any]:
+    """jsonb de agentesia_followups.mensagens (lista, ou texto JSON) como lista."""
+    if isinstance(valor, str):
+        try:
+            valor = json.loads(valor)
+        except ValueError:
+            return []
+    return valor if isinstance(valor, list) else []
+
+
 async def ultima_do_lead(conexao: Any, id_lead: Any) -> str | None:
     return await conexao.fetchval(
         """select coalesce(nullif(btrim(texto), ''), texto_extraido) from agentesia_mensagens
@@ -249,6 +259,7 @@ class Disparador:
         self._helena_por_token = helena_por_token
         self._modelo_padrao = modelo_padrao
         self._parar = asyncio.Event()
+        self._cache_modelos: dict[str, tuple[datetime, set[str]]] = {}     # mensagens aprovadas por número (10 min)
 
     async def rodar(self, intervalo_s: float | None = None) -> None:
         """Laço de fundo (app/main.py, lifespan): de intervalo_s em intervalo_s confere a fila e os leads parados."""
@@ -343,10 +354,14 @@ class Disparador:
         janela_fechada = lead["tipo_canal"] == "oficial" and (
             not lead["ultima_mensagem_lead_em"] or momento - lead["ultima_mensagem_lead_em"] >= timedelta(hours=24))
         modelo_aprovado = janela_fechada or passo.modo == "modelo"
-        id_modelo = config.modelo_oficial.get("id_modelo")
-        if modelo_aprovado and not id_modelo:
-            return await self._fechar(f, "falhou", "janela_fechada_sem_modelo", evento=(
-                "cadastro", "Follow-up no número oficial depois de 24 h precisa de modelo aprovado (Agente › Follow-up)."))
+        escolhido: dict[str, str] | None = None
+        if modelo_aprovado:
+            escolhido = await self._escolher_modelo(f, lead, config, helena)
+            if not escolhido:
+                return await self._fechar(f, "falhou", "janela_fechada_sem_modelo", evento=(
+                    "cadastro", f"Follow-up no número oficial depois de 24 h sem mensagem aprovada para a etapa "
+                                f"{_nome_da_etapa(lead)}: escolha as mensagens em Agente › Follow-up."))
+        id_modelo = (escolhido or {}).get("id")
         sem_ia = await self._consumo_estourado(lead)
         historico = await self._historico(f["id_lead"])
         ultima_fala = next((str(m.get("texto") or "") for m in reversed(historico) if m.get("autor") == "lead"), "")
@@ -375,7 +390,7 @@ class Disparador:
         try:
             if modelo_aprovado:
                 id_msg = await helena.enviar_modelo_no_atendimento(lead["id_sessao_helena"], id_modelo, {"nome": (lead["nome"] or lead.get("nome_contato") or "").split(" ")[0]})
-                await self._gravar_mensagem(lead, f"[modelo aprovado: {config.modelo_oficial.get('nome') or id_modelo}]", id_msg)
+                await self._gravar_mensagem(lead, f"[mensagem aprovada] {(escolhido or {}).get('texto') or (escolhido or {}).get('nome') or id_modelo}", id_msg)
                 enviadas.append(f"modelo:{id_modelo}")
             else:
                 for texto in textos:
@@ -383,6 +398,12 @@ class Disparador:
                     await self._gravar_mensagem(lead, texto, id_msg)
                     enviadas.append(texto)
         except ErroHelenaApi as erro:
+            if modelo_aprovado and not enviadas and "131049" in f"{erro.detalhe} {erro}":
+                # Limite de marketing por pessoa da Meta: tentar de novo no mesmo dia piora a nota do número. Não
+                # reenvia; o lead fica para a equipe (docs/API_OFICIAL.md, 5.2).
+                return await self._fechar(f, "cancelado", "meta_limite_por_pessoa", evento=(
+                    "lead", "A Meta segurou a mensagem aprovada para este lead (limite de mensagens de marketing por "
+                            "pessoa). O follow-up não tenta de novo; a equipe pode retomar o contato."), gravidade="info")
             if not enviadas and erro.motivo != "talvez_enviado":
                 return await self._adiar_ou_falhar(f, f"envio: {erro.motivo}")
             # Uma parte saiu (ou pode ter saído): a cadência conta como feita e nada é reenviado (senão o lead
@@ -398,6 +419,43 @@ class Disparador:
         if atualizado:                                 # cancelado no meio do envio: não agenda o passo seguinte
             await self._nota_do_envio(f, lead, total)
             await self._proximo(f, lead, config, total)
+
+    # ---------------------------------------------------------------- número oficial: rodízio das mensagens aprovadas
+    async def _escolher_modelo(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config,
+                               helena: Any) -> dict[str, str] | None:
+        """Mensagem aprovada para este toque: as escolhidas para a etapa do lead (sem as que ele já recebeu e sem as que
+        deixaram de estar aprovadas); sem nenhuma, a reserva geral (modelo_oficial). Ver regras.escolher_modelo."""
+        candidatos = list(config.oficial_por_etapa.get(lead.get("etapa") or "", []))
+        reserva = config.modelo_oficial.get("id_modelo")
+        if not candidatos and not reserva:
+            return None
+        ja = await self._pool.fetch(
+            "select mensagens from agentesia_followups where id_lead = $1 and situacao = 'enviado' and mensagens is not null",
+            f["id_lead"])
+        recebidos = {str(m)[len("modelo:"):] for linha in ja for m in _lista(linha["mensagens"]) if str(m).startswith("modelo:")}
+        aprovados = await self._aprovados_do_canal(lead, helena)
+        escolhido = regras.escolher_modelo(candidatos, recebidos, aprovados, f"{f['id_lead']}:{f['passo']}")
+        if escolhido is None and reserva:
+            # Reserva geral (o modelo único de antes): pode repetir para o mesmo lead, como sempre fez.
+            escolhido = regras.escolher_modelo([{"id": str(reserva), "texto": "", "nome": str(config.modelo_oficial.get("nome") or "")}],
+                                               set(), aprovados)
+        return escolhido
+
+    async def _aprovados_do_canal(self, lead: dict[str, Any], helena: Any) -> set[str] | None:
+        """Ids aprovados do número (cache de 10 min). None = não deu para saber (segue sem filtrar; a Helena recusa)."""
+        chave = str(lead.get("id_canal_helena") or "")
+        guardado = self._cache_modelos.get(chave)
+        if guardado and guardado[0] > agora():
+            return guardado[1]
+        try:
+            modelos = await helena.modelos_do_canal(lead.get("id_canal_helena"))
+        except Exception:                                   # noqa: BLE001 - sem a lista, não filtra
+            return None
+        if not modelos:
+            return None
+        aprovados = {m["id"] for m in modelos if m["situacao"] == "aprovado"}
+        self._cache_modelos[chave] = (agora() + timedelta(minutes=10), aprovados)
+        return aprovados
 
     # ---------------------------------------------------------------- agente de follow-up (decide)
     async def _decidir(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config, total: int,

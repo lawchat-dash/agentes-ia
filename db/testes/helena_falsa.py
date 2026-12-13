@@ -37,6 +37,24 @@ async def canais():
     ]
 
 
+@app.get("/chat/v1/template")
+async def modelos(pedido: Request):
+    """Mensagens aprovadas (modelos) do número oficial da demonstração, para o follow-up escolher por etapa."""
+    itens = [
+        {"id": "tpl-1", "name": "retomada_a", "text": "Oi {{1}}, conseguiu ver a análise do seu caso? Se quiser seguir, é só me responder.",
+         "status": "APPROVED", "category": "MARKETING", "channelId": "canal-demo-2", "params": [{"name": "1"}]},
+        {"id": "tpl-2", "name": "retomada_b", "text": "{{1}}, ficou alguma dúvida? Posso te explicar por aqui.",
+         "status": "APPROVED", "category": "MARKETING", "channelId": "canal-demo-2", "params": [{"name": "1"}]},
+        {"id": "tpl-3", "name": "contrato_lembrete", "text": "{{1}}, seu contrato está aguardando a assinatura. Ficou alguma dúvida?",
+         "status": "APPROVED", "category": "UTILITY", "channelId": "canal-demo-2", "params": [{"name": "1"}]},
+        {"id": "tpl-4", "name": "retomada_c", "text": "{{1}}, seu atendimento continua aberto com a gente. Quer continuar?",
+         "status": "PENDING", "category": "MARKETING", "channelId": "canal-demo-2"},
+        {"id": "tpl-9", "name": "outro_numero", "text": "Mensagem de outro número", "status": "APPROVED", "channelId": "canal-x"},
+    ]
+    canal = pedido.query_params.get("ChannelId")
+    return {"items": [t for t in itens if not canal or t["channelId"] == canal]}
+
+
 @app.get("/core/v1/webhook/subscription")
 async def listar_assinaturas():
     return [{**a, "events": [{"event": e, "description": e} for e in a["events"]]} for a in ASSINATURAS]

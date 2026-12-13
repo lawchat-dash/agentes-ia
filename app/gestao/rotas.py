@@ -2128,6 +2128,7 @@ def _followup_para_tela(bruto: dict[str, Any] | None) -> dict[str, Any]:
     tela = {"ativo": c.ativo, "horario": {"inicio": c.inicio, "fim": c.fim, "dias": list(c.dias)},
             "intervalo_minimo_min": c.intervalo_minimo_min, "etapas": list(c.etapas), "prompt": c.prompt,
             "por_etapa": c.por_etapa, "passos": [vars(p) for p in c.passos], "modelo_oficial": c.modelo_oficial,
+            "oficial": {"por_etapa": c.oficial_por_etapa},
             "desistir": {"ativo": c.desistir_ativo, "apos_horas": c.desistir_apos_horas, "nota": c.desistir_nota},
             "modelo": c.modelo, "decidir": c.decidir}
     if (limites := regras._limites((bruto or {}).get("limites"))) is not None:
@@ -2224,8 +2225,9 @@ async def salvar_followup(id_agente: str, dados: dict[str, Any], pedido: Request
     codigos = {e.codigo for e in _produto_do(agente).etapas}
     novo["etapas"] = [e for e in novo["etapas"] if e in codigos]
     novo["por_etapa"] = {k: v for k, v in novo["por_etapa"].items() if k in codigos}
-    if novo["ativo"] and agente.get("tipo_canal") == "oficial" and not novo["modelo_oficial"].get("id_modelo"):
-        raise HTTPException(400, "Número da API oficial: escolha um modelo aprovado para quando a janela de 24 h fechar.")
+    novo["oficial"]["por_etapa"] = {k: v for k, v in novo["oficial"]["por_etapa"].items() if k in codigos}
+    # Número oficial sem mensagem aprovada numa etapa: salva assim mesmo (os toques em que a IA escreve, dentro das
+    # 24 h, já funcionam); a tela mostra o aviso por etapa (docs/API_OFICIAL.md, 5.2).
     antes = (agente.get("config") or {}).get("followup")
     config = {**(agente.get("config") or {}), "followup": novo}
     await repo.alterar_agente(ctx.escritorio(), id_agente, {"config": config})
@@ -2251,6 +2253,27 @@ async def salvar_followup(id_agente: str, dados: dict[str, Any], pedido: Request
             payload={"ativo": novo["ativo"], "passos": [p.get("apos_horas") for p in novo.get("passos") or []]},
             resultado=reprogramacao)
     return {**_followup_para_tela(novo), "reprogramacao": reprogramacao}
+
+
+@api.get("/agentes/{id_agente}/followup/mensagens-oficiais")
+async def mensagens_oficiais(id_agente: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Mensagens aprovadas pela Meta (modelos da Helena) do NÚMERO deste agente, para escolher por etapa na aba
+    Follow-up. Só o texto vai para a tela de escolha; aprovadas primeiro."""
+    repo = _repo(pedido)
+    agente = await repo.agente(ctx.escritorio(), id_agente)
+    if not agente:
+        raise HTTPException(404, "Agente não encontrado.")
+    if agente.get("tipo_canal") != "oficial":
+        return {"oficial": False, "mensagens": []}
+    helena = await _helena_do_escritorio(pedido, repo, ctx.escritorio())
+    try:
+        modelos = await helena.modelos_do_canal(agente.get("id_canal_helena"))
+    except ErroHelenaApi as erro:
+        raise _erro_helena(erro) from erro
+    ordem = {"aprovado": 0, "em_analise": 1, "pausado": 2, "desconhecido": 3}
+    mensagens = sorted((m for m in modelos if m["situacao"] in ordem), key=lambda m: (ordem[m["situacao"]], m["texto"]))
+    return {"oficial": True, "mensagens": [{k: m[k] for k in ("id", "texto", "situacao", "categoria", "parametros")} for m in mensagens],
+            "lido_em": datetime.now(timezone.utc).isoformat()}
 
 
 class PreviaFollowup(BaseModel):

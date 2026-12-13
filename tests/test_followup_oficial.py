@@ -1,0 +1,124 @@
+"""Follow-up no número oficial (docs/API_OFICIAL.md, 5.2, fase 1).
+
+- o escritório escolhe as mensagens aprovadas por etapa (config.followup.oficial.por_etapa), sem regra de nome;
+- o disparador reveza: tira as que o lead já recebeu e as que deixaram de estar aprovadas; sem nenhuma, usa a reserva
+  geral (modelo_oficial); sem reserva, falha com aviso para a etapa;
+- a Helena lista as mensagens de UM número (ChannelId), com a situação traduzida;
+- salvar a aba sem o bloco "oficial" não apaga a escolha.
+"""
+
+import json
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from app.canal.helena_conta import HelenaConta, categoria_do_modelo, situacao_do_modelo
+from app.followup import padrao, regras
+from tests.test_followup_padrao import COM_BANCO, disparo  # noqa: F401  (fixture do disparador com a Helena simulada)
+
+M1 = {"id": "m1", "texto": "Oi {{1}}, conseguiu ver a análise?"}
+M2 = {"id": "m2", "texto": "{{1}}, ficou alguma dúvida?"}
+
+
+def test_escolher_modelo_reveza_sem_repetir_e_so_aprovado():
+    assert regras.escolher_modelo([M1, M2], {"m1"}, None) == M2               # o lead já recebeu a m1
+    assert regras.escolher_modelo([M1, M2], set(), {"m2"}) == M2              # a m1 deixou de estar aprovada
+    assert regras.escolher_modelo([M1, M2], {"m1", "m2"}, None) is None       # já recebeu todas
+    assert regras.escolher_modelo([], set(), None) is None
+    # A semente (lead + passo) espalha entre as livres: leads diferentes não caem todos na mesma.
+    escolhas = {regras.escolher_modelo([M1, M2], set(), None, f"lead-{i}:2")["id"] for i in range(20)}
+    assert escolhas == {"m1", "m2"}
+
+
+def test_config_guarda_por_etapa_e_salvar_sem_o_bloco_nao_apaga():
+    bruto = {"passos": [{"apos_horas": 1}], "oficial": {"por_etapa": {"sdr": [M1, M2, M1, {"id": ""}, "m3"], "closer": []}}}
+    limpo = regras.validar(bruto)
+    assert limpo["oficial"]["por_etapa"] == {"sdr": [M1, M2, {"id": "m3", "texto": ""}]}      # sem repetida nem vazia
+    assert regras.Config.de(limpo).oficial_por_etapa["sdr"][0] == M1
+    # Tela que não manda "oficial" (outra aba salvando): guarda a escolha anterior.
+    assert regras.validar({"passos": [{"apos_horas": 1}]}, anterior=limpo)["oficial"] == limpo["oficial"]
+    many = {"oficial": {"por_etapa": {"sdr": [{"id": f"x{i}"} for i in range(30)]}}}
+    assert len(regras.validar(many)["oficial"]["por_etapa"]["sdr"]) == regras.MAX_MENSAGENS_POR_ETAPA
+    assert padrao.tem_mensagem_oficial(limpo) and not padrao.tem_mensagem_oficial({})
+    assert padrao.tem_mensagem_oficial({"modelo_oficial": {"id_modelo": "r1"}})
+
+
+def test_situacao_e_categoria_do_modelo():
+    assert [situacao_do_modelo(s) for s in ("APPROVED", "PENDING", "PAUSED", "DISABLED", "REJECTED", None)] == [
+        "aprovado", "em_analise", "pausado", "desativado", "rejeitado", "desconhecido"]
+    assert categoria_do_modelo("MARKETING") == "marketing" and categoria_do_modelo("UTILITY") == "utilidade"
+
+
+async def test_helena_lista_mensagens_so_do_numero():
+    pedidos = []
+
+    def resposta(pedido: httpx.Request) -> httpx.Response:
+        pedidos.append(pedido)
+        return httpx.Response(200, json={"items": [
+            {"id": "a", "name": "x", "text": "Oi {{1}}", "status": "APPROVED", "category": "MARKETING", "channelId": "ch-1",
+             "params": [{"name": "nome"}]},
+            {"id": "b", "name": "y", "text": "Outro número", "status": "APPROVED", "channelId": "ch-2"},
+            {"id": "c", "name": "z", "text": "Em análise", "status": "PENDING", "channelId": "ch-1"}]})
+
+    helena = HelenaConta("token", "https://api.helena.run", httpx.AsyncClient(transport=httpx.MockTransport(resposta)))
+    modelos = await helena.modelos_do_canal("ch-1")
+    assert pedidos[0].url.params["ChannelId"] == "ch-1"
+    assert [(m["id"], m["situacao"], m["categoria"]) for m in modelos] == [("a", "aprovado", "marketing"), ("c", "em_analise", None)]
+    assert modelos[0]["parametros"] == ["nome"]
+
+
+@COM_BANCO
+async def test_disparador_reveza_mensagens_da_etapa(disparo):  # noqa: F811
+    pool, montar, rodar_tudo, _servico = disparo
+
+    async def rodar(d):
+        linha, saidas = await rodar_tudo(d)
+        return linha, [s for s in saidas if not s["caminho"].endswith("/template")]     # sem a consulta das mensagens
+
+    async def oficial_com(por_etapa, reserva=None):
+        d = await montar(tipo_canal="oficial")
+        fu = {"oficial": {"por_etapa": por_etapa}}
+        if reserva:
+            fu["modelo_oficial"] = {"id_modelo": reserva, "nome": "reserva"}
+        await pool.execute("update agentesia_agentes set config = jsonb_set(config, '{followup}', (config->'followup') || $2::jsonb) where id = $1",
+                           d["agente"], json.dumps(fu))
+        await pool.execute("update agentesia_leads set ultima_mensagem_lead_em = now() - interval '30 hours' where id = $1", d["lead"])
+        return d
+
+    async def ja_recebeu(d, *ids):
+        await pool.execute(
+            """insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para, situacao, mensagens, enviado_em)
+               values ($1, $2, $3, 9, now() - interval '3 days', now() - interval '3 days', 'enviado', $4::jsonb, now() - interval '3 days')""",
+            d["esc"], d["lead"], d["agente"], json.dumps([f"modelo:{i}" for i in ids]))
+
+    # Janela fechada: sai uma das mensagens escolhidas para a etapa do lead, como mensagem aprovada (templateId).
+    d = await oficial_com({"sdr": [M1, M2]})
+    linha, saidas = await rodar(d)
+    assert linha["situacao"] == "enviado" and saidas[0]["templateId"] in {"m1", "m2"}
+    gravada = await pool.fetchval("select texto from agentesia_mensagens where id_lead = $1 and autor = 'ia' order by enviada_em desc limit 1", d["lead"])
+    assert gravada.startswith("[mensagem aprovada]")
+
+    # Já recebeu a m1: vai a m2 (nunca a mesma mensagem duas vezes para a mesma pessoa).
+    d = await oficial_com({"sdr": [M1, M2]})
+    await ja_recebeu(d, "m1")
+    _linha, saidas = await rodar(d)
+    assert saidas[0]["templateId"] == "m2"
+
+    # Recebeu todas da etapa: usa a reserva geral (o modelo único de antes).
+    d = await oficial_com({"sdr": [M1]}, reserva="r1")
+    await ja_recebeu(d, "m1")
+    _linha, saidas = await rodar(d)
+    assert saidas[0]["templateId"] == "r1"
+
+    # Mensagens só de outra etapa e sem reserva: não sai nada e a equipe é avisada.
+    d = await oficial_com({"closer": [M1]})
+    assert await rodar(d) == ({"situacao": "falhou", "motivo": "janela_fechada_sem_modelo"}, [])
+    assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'followup_janela_fechada_sem_modelo'", d["lead"]) == 1
+
+    # Dentro da janela de 24 h, a IA escreve (não usa mensagem aprovada).
+    d = await oficial_com({"sdr": [M1]})
+    await pool.execute("update agentesia_leads set ultima_mensagem_lead_em = $2 where id = $1", d["lead"], d["base"] - timedelta(minutes=1))
+    _linha, saidas = await rodar(d)
+    assert saidas and "templateId" not in saidas[0]

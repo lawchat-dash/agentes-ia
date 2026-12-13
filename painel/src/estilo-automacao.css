@@ -617,3 +617,36 @@
 .fu-tent small { grid-column: 2 / 4; font-size: 11.5px; color: var(--ink-3); }
 tr.clica { cursor: pointer; }
 tr.clica:hover td { background: var(--surface-2, #f6f8f7); }
+
+/* Follow-up no número oficial: mensagens aprovadas por etapa (components/followup/MensagensOficiais.tsx) */
+.fu2-of { margin-top: 16px; }
+.fu2-of-selo { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 99px; white-space: nowrap; }
+.fu2-of-selo.ok { background: var(--fu-verde-s, #E8F6EC); color: var(--fu-verde, #15803D); }
+.fu2-of-selo.aviso { background: var(--fu-ambar-s); color: var(--fu-ambar); }
+.fu2-of-selo.ruim { background: #FDECEC; color: #B42318; }
+.fu2-of-linha { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.fu2-of-passo { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 4px 10px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); }
+.fu2-of-passo.modelo { background: var(--fu-azul-s); border-color: transparent; color: var(--fu-azul); }
+.fu2-of-erro { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #B42318; margin: 10px 0 0; }
+.fu2-of-etapas { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 14px; }
+.fu2-of-etapa { border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: #fff; min-width: 0; }
+.fu2-of-etapa > .fu2-btn-borda { align-self: flex-start; margin-top: 4px; }
+.fu2-of-etapa .fu2-ajuda { margin-top: 0; }
+.fu2-of-etapa-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fu2-of-etapa-cab b { font-size: 13.5px; color: var(--ink); }
+.fu2-of-msg { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fu2-of-balao { background: #DCF8C6; color: #111B21; border-radius: 10px 10px 10px 3px; padding: 7px 10px; font-size: 13px; line-height: 1.4; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fu2-of-balao.apagado { background: var(--surface-2); color: var(--ink-3); }
+.fu2-of-msg .fu2-of-balao { flex: 1; min-width: 0; }
+.fu2-of-saude { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #22C55E; }
+.fu2-of-saude.espera { background: #9CA3AF; }
+.fu2-of-saude.ruim { background: #EF4444; }
+.fu2-of-tipo { font-size: 11px; color: var(--ink-3); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; flex: none; }
+.fu2-of-tirar { flex: none; width: 26px; height: 26px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--ink-3); display: grid; place-items: center; cursor: pointer; }
+.fu2-of-tirar:hover { border-color: var(--line); color: var(--ink); }
+.fu2-of-lista { display: flex; flex-direction: column; gap: 2px; max-height: 52vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+.fu2-of-opcao { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; padding: 9px 10px; border-radius: 10px; cursor: pointer; }
+.fu2-of-opcao:hover { background: var(--surface-2); }
+.fu2-of-opcao small { grid-column: 2; font-size: 11.5px; color: var(--ink-3); }
+.fu2-of-opcao.off { cursor: default; }
+.fu2-of-rodape { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin-top: 12px; }

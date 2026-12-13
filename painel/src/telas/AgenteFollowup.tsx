@@ -13,6 +13,7 @@ import { DashboardFollowup, HistoricoFollowup } from "./Followup";
 import BotaoBrilho from "@/components/reactbits/BotaoBrilho";
 import { LIMITE_ETAPA_FOLLOWUP, LIMITE_PROMPT_FOLLOWUP, PromptFollowupEditor, type VariavelFollowup } from "@/components/followup/PromptFollowupEditor";
 import { ROLE_META, type AgentRole } from "@/hooks/useProducts";
+import { MensagensOficiais, type PorEtapa } from "@/components/followup/MensagensOficiais";
 import "../estilo-automacao.css";
 
 // Backend: GET/PUT /agentes/:id/followup (app/gestao/rotas.py), motor em app/followup/ (regras.validar é quem manda).
@@ -24,6 +25,7 @@ interface Config {
   desistir: { ativo: boolean; apos_horas: number; nota: string }; modelo: string | null;
   decidir?: boolean;   // o agente de follow-up decide antes (enviar, adiar se o lead pediu para esperar, não enviar)
   limites?: Limites;   // regras da OAB e da Meta (quem ligou com o padrão novo)
+  oficial?: { por_etapa: PorEtapa };   // número oficial: mensagens aprovadas escolhidas por etapa (rodízio)
 }
 interface Linha { passo: number; situacao: string; motivo: string | null; motivo_texto?: string | null; nome: string | null; desistencia?: boolean }
 interface Dados {
@@ -88,8 +90,7 @@ function conferir(c: Config, tipoCanal: string): string | null {
     return `O prompt do follow-up passou de ${LIMITE_PROMPT_FOLLOWUP.toLocaleString("pt-BR")} caracteres. Encurte para salvar.`;
   const longa = Object.entries(c.por_etapa).find(([, t]) => (t ?? "").length > LIMITE_ETAPA_FOLLOWUP);
   if (longa) return `A instrução de uma etapa passou de ${LIMITE_ETAPA_FOLLOWUP.toLocaleString("pt-BR")} caracteres. Encurte para salvar.`;
-  if (c.ativo && tipoCanal === "oficial" && !c.modelo_oficial.id_modelo)
-    return "Número do WhatsApp oficial: escolha o modelo aprovado (em \"Modelo aprovado do número oficial\", na aba Cadência) antes de ligar.";
+  void tipoCanal;   // número oficial sem mensagem numa etapa: salva assim mesmo (o bloco mostra o aviso por etapa)
   return null;
 }
 
@@ -257,7 +258,6 @@ function errosDosPassos(passos: Passo[]): Record<number, string> {
  * Ferramentas › Follow-up (pedido do dono, 09/12). */
 export function AbaFollowup({ agente, soCadencia = false }: { agente: Agente; soCadencia?: boolean }) {
   const { dados, erro, recarregar } = useCarregar<Dados>(`/agentes/${agente.id}/followup`, [], { guardar: false }); // formulário
-  const modelos = useCarregar<{ id: string; nome: string; texto: string }[]>(dados?.tipo_canal === "oficial" ? "/integracoes/helena/modelos-aprovados" : null, [dados?.tipo_canal]);
   // Números do herói (o mesmo painel da aba Resultados, fixo em 30 dias).
   const numeros = useCarregar<{ totais: { enviados: number; respondidos: number; taxa_resposta: number } }>(`/followup/dashboard?dias=30&agente=${agente.id}`, [agente.id]);
   const { ocupado, executar } = useAcao();
@@ -363,7 +363,7 @@ export function AbaFollowup({ agente, soCadencia = false }: { agente: Agente; so
             </label>
             <button type="button" className="fu2-btn-borda alto" onClick={() => setAba("mensagens")}><Eye size={15} />Ver como o lead recebe</button>
           </div>
-          {ligadoSalvo && dados.tipo_canal === "oficial" && <p className="fu2-nota"><Info size={13} />Número oficial: depois de 24 h sem o lead escrever, sai o modelo aprovado.</p>}
+          {ligadoSalvo && dados.tipo_canal === "oficial" && <p className="fu2-nota"><Info size={13} />Número oficial: depois de 24 h sem o lead escrever, sai uma das mensagens aprovadas escolhidas para a etapa.</p>}
         </div>
         <div className="fu2-stats">
           <div className="fu2-stat"><span className="fu2-chip azul"><CalendarClock size={16} /></span><div>
@@ -583,22 +583,15 @@ export function AbaFollowup({ agente, soCadencia = false }: { agente: Agente; so
               <Interruptor rotulo="Desistir do lead" ligado={c.desistir.ativo} aoMudar={(v) => setC({ ...c, desistir: { ...c.desistir, ativo: v } })} />
             </div>
 
-            {dados.tipo_canal === "oficial" && (
-              <div className="fu2-regra" style={{ marginTop: 10 }}>
-                <span className="fu2-chip azul"><Smartphone size={16} /></span>
-                <div className="fu2-regra-corpo"><b>Modelo aprovado do número oficial</b>
-                  <span className="aj">{modelos.erro ? `Não deu para buscar os modelos aprovados: ${modelos.erro}` : "Na API oficial, depois de 24 h sem o lead escrever, só modelo aprovado pela Meta abre a conversa."}</span>
-                  <select className="fu2-campo" style={{ marginTop: 10, maxWidth: 360 }} aria-label="Modelo aprovado" value={c.modelo_oficial.id_modelo ?? ""} onChange={(e) => {
-                    const m = (modelos.dados ?? []).find((x) => x.id === e.target.value);
-                    setC({ ...c, modelo_oficial: m ? { id_modelo: m.id, nome: m.nome } : {} });
-                  }}>
-                    <option value="">Escolher…</option>
-                    {(modelos.dados ?? []).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
-                  </select></div>
-              </div>
-            )}
           </div>
         </div>
+        {dados.tipo_canal === "oficial" && (
+          <MensagensOficiais idAgente={agente.id}
+            etapas={etapasPossiveis.filter((e) => etapasMarcadas.length === 0 || etapasMarcadas.includes(e.codigo))}
+            passos={c.passos.map((p) => p.apos_horas)}
+            valor={c.oficial?.por_etapa ?? {}}
+            aoMudar={(por_etapa) => setC({ ...c, oficial: { por_etapa } })} />
+        )}
       </section>}
 
       {/* ===== Mensagens ===== */}

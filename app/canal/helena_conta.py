@@ -22,6 +22,27 @@ class ErroHelenaApi(Exception):
         self.motivo, self.detalhe, self.status = motivo, detalhe, status
 
 
+def situacao_do_modelo(status: Any) -> str:
+    """Status do modelo na Helena/Meta -> aprovado | em_analise | pausado | desativado | rejeitado | desconhecido."""
+    s = str(status or "").strip().lower()
+    if s in ("approved", "aprovado", "active", "ativo"):
+        return "aprovado"
+    if s in ("pending", "in_appeal", "pendente", "em_analise", "submitted"):
+        return "em_analise"
+    if s in ("paused", "pausado"):
+        return "pausado"
+    if s in ("disabled", "desativado", "deleted", "archived"):
+        return "desativado"
+    if s in ("rejected", "rejeitado"):
+        return "rejeitado"
+    return "desconhecido"
+
+
+def categoria_do_modelo(categoria: Any) -> str | None:
+    c = str(categoria or "").strip().lower()
+    return {"marketing": "marketing", "utility": "utilidade", "authentication": "autenticacao"}.get(c)
+
+
 class HelenaConta:
     def __init__(self, token: str, url_base: str = "https://api.helena.run",
                  http: httpx.AsyncClient | None = None) -> None:
@@ -305,6 +326,27 @@ class HelenaConta:
         return [{"id": t.get("id"), "nome": t.get("name"), "texto": t.get("text"), "canal": t.get("channelId"),
                  "parametros": [p.get("name") for p in t.get("params") or [] if isinstance(p, dict)]}
                 for t in itens or [] if isinstance(t, dict)]
+
+    async def modelos_do_canal(self, id_canal_helena: str | None) -> list[dict[str, Any]]:
+        """Modelos (mensagens aprovadas pela Meta) de UM número, aprovados ou não, para o follow-up do número oficial
+        escolher por etapa (docs/API_OFICIAL.md, 5.2). A rota antiga (modelos_aprovados) traz os da conta inteira, e um
+        modelo de outro número falha no envio."""
+        params: dict[str, Any] = {"PageSize": 100, "IncludeDetails": "All"}
+        if id_canal_helena:
+            params["ChannelId"] = id_canal_helena
+        dados = await self._pedir("GET", "chat/v1/template", params=params) or {}
+        itens = dados.get("items") if isinstance(dados, dict) else dados
+        saida = []
+        for t in itens if isinstance(itens, list) else []:
+            if not isinstance(t, dict) or not t.get("id"):
+                continue
+            canal = t.get("channelId")
+            if id_canal_helena and canal and str(canal) != str(id_canal_helena):
+                continue
+            saida.append({"id": str(t["id"]), "nome": t.get("name") or "", "texto": t.get("text") or "",
+                          "situacao": situacao_do_modelo(t.get("status")), "categoria": categoria_do_modelo(t.get("category")),
+                          "parametros": [p.get("name") for p in t.get("params") or [] if isinstance(p, dict)]})
+        return saida
 
     async def enviar_sem_atendimento(self, *, de: str, para: str, texto: str, ref_id: str | None = None) -> str | None:
         """Mensagem para um número fora de atendimento aberto (aviso à equipe), sem abrir atendimento visível."""
