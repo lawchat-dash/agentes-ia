@@ -646,12 +646,11 @@ tr.clica:hover td { background: var(--surface-2, #f6f8f7); }
 .fu2-of-tirar:hover { border-color: var(--line); color: var(--ink); }
 
 /* Aba "Número oficial": selo na aba e chamada no topo quando falta mensagem */
-.fu2-abas-selo { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
-  font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; transition: background .2s, color .2s; }
-.fu2-abas-selo.aviso { background: #E5484D; color: #fff; box-shadow: 0 0 0 2px #fff; }
+.fu2-abas-selo { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; margin-left: 1px; border-radius: 6px;
+  font-size: 10.5px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; transition: background .2s, color .2s; }
+.fu2-abas-selo.aviso { background: #FDECEC; color: #C2262D; }
 .fu2-abas-selo.ok { background: #E7F6EC; color: #157F3C; padding: 0; }
-.fu2-abas button.on .fu2-abas-selo.aviso { background: #fff; color: #C2262D; box-shadow: none; }
-.fu2-abas button.on .fu2-abas-selo.ok { background: rgba(255, 255, 255, .25); color: #fff; }
+.fu2-abas button.on .fu2-abas-selo.aviso, .fu2-abas button.on .fu2-abas-selo.ok { background: rgba(255, 255, 255, .22); color: #fff; }
 .fu2-of-chamada { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 12px; padding: 10px 12px; border-radius: 12px;
   border: 1px solid #F5C2C0; background: #FEF3F2; color: #912018; text-align: left; cursor: pointer; transition: background .15s; }
 .fu2-of-chamada:hover { background: #FDE6E4; }
