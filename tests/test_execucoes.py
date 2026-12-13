@@ -44,7 +44,10 @@ def test_rota_registrada_e_item_no_menu_superadmin():
     assert "from app.gestao.rotas_execucoes import api as api_execucoes" in main
     estrutura = (RAIZ / "painel" / "src" / "componentes" / "Estrutura.tsx").read_text(encoding="utf-8")
     superadmin = estrutura[estrutura.index('titulo: "Superadmin"'):]
-    assert '{ para: "/admin/execucoes", rotulo: "Execuções"' in superadmin[:1200]
+    # 13/12 (dono): Execuções é uma aba do Monitoramento (um item no menu, abas dentro)
+    assert '"/admin/execucoes"' in superadmin[:2000] and 'rotulo: "Monitoramento"' in superadmin[:2000]
+    abas = (RAIZ / "painel" / "src" / "componentes" / "AbasGrupo.tsx").read_text(encoding="utf-8")
+    assert '{ para: "/admin/execucoes", rotulo: "Execuções" }' in abas
     rotas = (RAIZ / "painel" / "src" / "main.tsx").read_text(encoding="utf-8")
     assert 'path="/admin/execucoes"' in rotas
     tela = (RAIZ / "painel" / "src" / "telas" / "Execucoes.tsx").read_text(encoding="utf-8")

@@ -25,7 +25,7 @@ def test_rota_registrada_menu_e_sem_helena_na_tela():
         assert "/api/admin/status" in set().union(*(_caminhos(r) for r in aplicacao.router.routes))
     estrutura = (RAIZ / "painel" / "src" / "componentes" / "Estrutura.tsx").read_text(encoding="utf-8")
     superadmin = estrutura[estrutura.index('titulo: "Superadmin"'):]
-    assert '{ para: "/admin/status", rotulo: "Status"' in superadmin[:2000]
+    assert '{ para: "/admin/status", rotulo: "Monitoramento"' in superadmin[:2000]  # 13/12: o Status abre o Monitoramento
     assert 'path="/admin/status"' in (RAIZ / "painel" / "src" / "main.tsx").read_text(encoding="utf-8")
     assert "Helena" not in (RAIZ / "painel" / "src" / "telas" / "AdminStatus.tsx").read_text(encoding="utf-8")
 
