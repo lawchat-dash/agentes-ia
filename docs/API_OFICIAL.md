@@ -156,6 +156,55 @@ Lead de anúncio respondido rápido (FEP): os dois primeiros toques fora da jane
 6. Avisos à equipe fora do número oficial.
 7. Testar num escritório com número oficial antes de liberar.
 
+## 6. O que as tabelas mostram (12/12, só estrutura e contagens)
+
+### Banco do n8n (projeto LAWChat)
+
+- `canais_atendimento`: **10 canais oficiais ativos (`cloudapi_whatsapp`) em 6 contas**, contra 10 Z-API em 6 contas
+  (mais 3 Instagram e 3 Messenger). O oficial já é metade dos números de WhatsApp do n8n.
+- `followups`: uma linha por lead com uma coluna por tempo (`followup_1_hora` ... `followup_720_horas`), adiamento
+  (`followup_adiado`, `adiado_em`, `proximo_followup_at`) e trava de envio (`envio_status`, `envio_etapa`).
+- `followup_events`, últimos 30 dias:
+
+| Tempo | Texto livre enviado (Z-API, ou oficial dentro da janela) | Modelo enviado (oficial) | Modelo com falha |
+|---|---|---|---|
+| 1 h | 1.508 | — | 19 |
+| 5 h | 965 | — | 23 |
+| 24 h | 214 | 326 | **277** |
+| 72 h | 247 | 266 | **197** |
+| 7 dias | 369 | 183 | **137** |
+| 15 dias | 461 | 166 | 1 |
+| 30 dias | 558 | 120 | — |
+
+  **Quase metade dos modelos de 24 h, 72 h e 7 dias falha** (611 de 1.556), e a falha chega **sem texto de erro**: o
+  status `FAILED` vem depois, da Meta, e o motivo (limite de marketing por pessoa, número sem WhatsApp, modelo
+  pausado) se perde. "Template não cadastrado" foram só 4. Isso confirma as regras da seção 4.3: precisamos guardar o
+  código de erro da Meta e tratar o limite de marketing (131049) em vez de só marcar como falha.
+  (Os 15 e 30 dias quase não falham: provável que a Meta já tenha barrado antes quem ia falhar.)
+
+### Banco do sistema novo (Lawchat - Projetos, `agentesia_*`)
+
+- `agentesia_canais.tipo` já separa `oficial` / `nao_oficial`. Hoje **só há canais `nao_oficial`** (21 Z-API em 11
+  escritórios): o oficial chega quando os 6 escritórios oficiais do n8n migrarem.
+- `agentesia_leads` já tem `ultima_mensagem_lead_em` (é com ela que se calcula quando a janela fecha) e `origem`
+  (preenchida em todos os leads; é de onde sai "veio de anúncio").
+- `agentesia_followups` tem `passo`, `agendado_para`, `situacao`, `motivo`, `mensagens`, `tentativas`. Não guarda se
+  saiu livre ou modelo, qual modelo, nem a categoria cobrada.
+
+### O que mudaria nas tabelas (proposta, nada aplicado)
+
+| Tabela | Mudança | Para quê |
+|---|---|---|
+| `agentesia_followups` | `tipo_envio` (`livre` / `modelo`), `modelo_nome`, `id_mensagem_externa` | Saber o que saiu e casar com o status da Meta |
+| `agentesia_followups` | `status_meta` (`sent` / `delivered` / `read` / `failed`) e `erro_meta` (código + texto) | Não perder o motivo da falha (o buraco do n8n) |
+| `agentesia_followups` | `categoria_cobrada` (`servico` / `utilidade` / `marketing` / `gratis_fep`) | Custo no Placar |
+| `agentesia_leads` | `janela_gratis_ate` (FEP do anúncio) | Mandar modelo sem custo enquanto vale |
+| `agentesia_canais` | `limite_meta` (250 / 2.000 / ...) e `qualidade` | Fila do limite do portfólio |
+| Nenhuma tabela nova para os modelos | A lista vem da Helena na hora, pelo nome `[etapa]_%_<tempo>_lawchat` (como o n8n) | Sem cadastro duplicado |
+
+Na migração de um escritório oficial do n8n, o que está em `followups` (tempos já feitos, adiado até) vira o passo
+e o `agendado_para` em `agentesia_followups`, para o lead continuar de onde parou.
+
 ## Fontes
 
 - Meta, preços da plataforma: https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing
