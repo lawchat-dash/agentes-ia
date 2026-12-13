@@ -88,6 +88,20 @@ def _lista(valor: Any) -> list[Any]:
     return valor if isinstance(valor, list) else []
 
 
+# 13/12: a migração (n8n/Weaver) agendou toques com a base antiga (última fala da IA em 29/11 a 06/12) e 63 deles iam
+# sair juntos na segunda às 08h para leads calados há semanas. Toque do SDR que já passou mais de 3 dias da hora dele não
+# sai (vira conversa fria, risco para o número). Do Closer em diante (lead quente, decisão do dono) sai mesmo atrasado.
+HORAS_TOQUE_VELHO = 72
+ETAPAS_DE_TOPO = ("sdr", "periododegraca")
+
+
+def toque_velho_do_sdr(f: dict[str, Any], etapa: str | None, config: regras.Config, agora_: datetime | None = None) -> bool:
+    if (etapa or "sdr") not in ETAPAS_DE_TOPO or f["passo"] >= len(config.passos):
+        return False
+    devido = f["base"] + timedelta(hours=config.passos[f["passo"]].apos_horas)
+    return ((agora_ or agora()) - devido) > timedelta(hours=HORAS_TOQUE_VELHO)
+
+
 async def ultima_do_lead(conexao: Any, id_lead: Any) -> str | None:
     return await conexao.fetchval(
         """select coalesce(nullif(btrim(texto), ''), texto_extraido) from agentesia_mensagens
@@ -587,6 +601,8 @@ class Disparador:
             "select 1 from agentesia_mensagens where id_lead = $1 and autor = 'humano' and enviada_em > $2 limit 1", f["id_lead"], f["base"])
         if equipe:
             return "equipe_falou"
+        if toque_velho_do_sdr(f, lead["etapa"], config):
+            return "toque_atrasado_demais"
         if not lead["id_sessao_helena"]:
             return "lead_sem_atendimento"
         # Conversa real (09/12): as 5 mensagens da IA falharam na entrega (número que não recebe) e o follow-up saiu

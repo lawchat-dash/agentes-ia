@@ -306,3 +306,18 @@ def test_closer_confere_motivo_que_veio_do_sdr():
     entrada2 = turno.Entrada(escritorio={}, agente={}, etapa="closer", novas=["ok"], historico=[],
                              fatos={turno.MARCA_DESQ_DO_SDR_CONFERIDA: "ja_recebe_auxilio_acidente"})
     assert turno._motivo_que_veio_do_sdr(entrada2, config, turno.Saida(fatos_depois={"ja_recebe_auxilio_acidente": "sim"})) is None
+
+
+def test_toque_do_sdr_atrasado_demais_nao_sai():
+    """13/12: toques da migração com base de 29/11 a 06/12 iam sair juntos na segunda. SDR atrasado > 3 dias não sai;
+    do Closer em diante sai."""
+    from datetime import datetime, timedelta, timezone
+    from app.followup import regras, servico
+
+    config = regras.Config.de({"ativo": True})
+    agora = datetime(2026, 12, 14, 11, 0, tzinfo=timezone.utc)
+    velho = {"passo": 0, "base": agora - timedelta(days=9)}
+    recente = {"passo": 0, "base": agora - timedelta(hours=40)}
+    assert servico.toque_velho_do_sdr(velho, "sdr", config, agora)
+    assert not servico.toque_velho_do_sdr(velho, "closer", config, agora)
+    assert not servico.toque_velho_do_sdr(recente, "sdr", config, agora)
