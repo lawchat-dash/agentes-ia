@@ -1261,7 +1261,9 @@ REGRA_PEDIDO_EM_ANALISE = """Pedido em Análise (demora do INSS)
 - Pedido ainda dentro do prazo também segue. Nunca mostre a conta do prazo nem cite lei ou número de dias.
 - Nunca prometa prazo, aprovação nem valor de atrasados; o mandado de segurança obriga o INSS a decidir, não a aprovar.
 - Não peça protocolo, print do Meu INSS, documento nem senha do gov.br, e não mande o lead conferir exigência, ligar no
-  135 ou fazer outro pedido: quem confere é o jurídico, depois do contrato."""
+  135 ou fazer outro pedido: quem confere é o jurídico, depois do contrato.
+- Quem ainda não deu entrada no INSS não é desqualificado e não segue a qualificação: a frase do roteiro e o aviso à
+  equipe ("notificacao" = "analise_humana"), sem mais perguntas."""
 REGRAS_DA_FAMILIA = {"bpc_infantil": REGRA_BPC, "bpc_idoso": REGRA_BPC, "bpc_geral": REGRA_BPC,
                      "reativacao_bpc": REGRA_REATIVACAO_BPC,
                      "salario_maternidade": REGRA_SALARIO_MATERNIDADE, "auxilio_acidente": REGRA_AUXILIO_ACIDENTE,

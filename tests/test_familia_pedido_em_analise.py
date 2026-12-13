@@ -38,3 +38,9 @@ def test_regra_vocabulario_e_etiqueta():
 
 def test_guia_do_assinante():
     assert "quem pediu o benefício" in catalogo.GUIA_DO_ASSINANTE["pedido_em_analise"]
+
+
+def test_nao_deu_entrada_vai_para_a_equipe():
+    regra = catalogo.REGRAS_DA_FAMILIA["pedido_em_analise"]
+    assert "ainda não deu entrada" in regra
+    assert "analise_humana" in regra
