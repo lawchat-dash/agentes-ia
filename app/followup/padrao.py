@@ -9,7 +9,8 @@ vêm do produto da biblioteca (agentesia_biblioteca_produtos.padrao_followup, ed
 
 Cada "delay" conta a partir da última mensagem da IA (não é cumulativo), igual a regras.Passo.apos_horas.
 Regras da OAB e da Meta (a partir de 25/11/2026, só para quem ativa ou liga com o padrão daqui em diante): no máximo
-4 toques (os 4 primeiros da cadência do produto; sem cadência no produto, 1 h, 24 h, 72 h e 7 dias), no máximo 2 para
+4 toques (os 4 primeiros da cadência do produto; sem cadência no produto, 1 h, 24 h, 72 h e 7 dias; em número da API
+oficial o toque de 24 h vira 20 h, para caber na janela grátis), no máximo 2 para
 quem nunca respondeu à IA e o penúltimo toque oferece parar (config.followup.limites, ver regras.py).
 Etapas do CRM do catálogo -> etapas do agente: sdr -> sdr e periododegraca (o Weaver espelhava, migração 0126),
 closer -> closer, contrato -> contratos, assinatura -> assinatura. Desqualificado e contrato assinado nunca recebem.
@@ -94,11 +95,25 @@ def horas_escolhidas(bruto: Any) -> list[float]:
     return horas
 
 
-def config_do_produto(catalogo: dict[str, Any] | None, *, ativo: bool, horas: list[float] | None = None) -> dict[str, Any]:
+TOQUE_OFICIAL_H = 20.0
+
+
+def para_numero_oficial(horas: list[float]) -> list[float]:
+    """Número da API oficial (dono, 13/12): o toque entre 20 h e 24 h vira 20 h, para sair escrito pela IA ainda dentro
+    da janela grátis de 24 h em vez de gastar uma mensagem aprovada. Os outros tempos ficam iguais."""
+    ajustadas = [TOQUE_OFICIAL_H if TOQUE_OFICIAL_H < h <= regras.JANELA_OFICIAL_H else h for h in horas]
+    return sorted(dict.fromkeys(ajustadas))
+
+
+def config_do_produto(catalogo: dict[str, Any] | None, *, ativo: bool, horas: list[float] | None = None,
+                      oficial: bool = False) -> dict[str, Any]:
     """config.followup do agente a partir do padrão do produto (já validada por regras.validar). `horas`: a cadência
-    escolhida na ativação (já conferida por horas_escolhidas); sem ela vale a do produto/sistema."""
+    escolhida na ativação (já conferida por horas_escolhidas); sem ela vale a do produto/sistema. `oficial`: o número
+    do agente é da API oficial (o toque de 24 h vira 20 h, ver para_numero_oficial)."""
     padrao = _obj((catalogo or {}).get("padrao_followup"))
     horas = list(horas) if horas else (cadencia_do_produto(padrao) or list(regras.CADENCIA_PADRAO))[:regras.MAX_TOQUES_PADRAO]
+    if oficial:
+        horas = para_numero_oficial(horas)
     etapas: list[str] = []
     por_etapa: dict[str, str] = {}
     for estagio, item in sorted((_obj(padrao.get("agentes")) or {}).items(), key=lambda kv: (_obj(kv[1]).get("ordem") or 0)):
@@ -214,7 +229,7 @@ async def ligar_com_padrao(pool: Any, id_ativado: str, *, id_usuario: str | None
         return None
     config = _obj(linha["config"])
     antes = config.get("followup")
-    novo = config_do_produto({"padrao_followup": linha["padrao_followup"]}, ativo=True)
+    novo = config_do_produto({"padrao_followup": linha["padrao_followup"]}, ativo=True, oficial=linha["tipo_canal"] == "oficial")
     anterior = _obj(antes)
     if anterior.get("modelo_oficial"):
         novo["modelo_oficial"] = anterior["modelo_oficial"]

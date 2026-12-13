@@ -122,3 +122,17 @@ async def test_disparador_reveza_mensagens_da_etapa(disparo):  # noqa: F811
     await pool.execute("update agentesia_leads set ultima_mensagem_lead_em = $2 where id = $1", d["lead"], d["base"] - timedelta(minutes=1))
     _linha, saidas = await rodar(d)
     assert saidas and "templateId" not in saidas[0]
+
+
+def test_numero_oficial_troca_toque_de_24h_por_20h():
+    from app.followup import padrao
+    assert padrao.para_numero_oficial([1, 24, 72, 168]) == [1, 20, 72, 168]
+    assert padrao.para_numero_oficial([1, 22, 48]) == [1, 20, 48]
+    assert padrao.para_numero_oficial([1, 20, 24]) == [1, 20]          # sem repetir
+    assert padrao.para_numero_oficial([2, 12, 30]) == [2, 12, 30]      # fora da faixa fica igual
+    oficial = padrao.config_do_produto({}, ativo=True, oficial=True)
+    assert [p["apos_horas"] for p in oficial["passos"]] == [1, 20, 72, 168]
+    comum = padrao.config_do_produto({}, ativo=True)
+    assert [p["apos_horas"] for p in comum["passos"]] == [1, 24, 72, 168]
+    escolhidas = padrao.config_do_produto({}, ativo=True, horas=[1, 24], oficial=True)
+    assert [p["apos_horas"] for p in escolhidas["passos"]] == [1, 20]

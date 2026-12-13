@@ -1046,7 +1046,10 @@ async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados:
             antigo = await conexao.fetchval("select config from agentesia_agentes where id = $1::uuid", id_agente)
             antigo = json.loads(antigo) if isinstance(antigo, str) else (antigo or {})
             config = juntar_config(antigo, config)
-            config = _com_followup_padrao(config, catalogo, dados, sincronizar and not reativando)
+            # Sem número escolhido agora, vale o que o agente já tem.
+            oficial = canal.get("tipo") == "oficial" if canal else bool(await conexao.fetchval(
+                "select c.tipo = 'oficial' from agentesia_agentes a join agentesia_canais c on c.id = a.id_canal where a.id = $1::uuid", id_agente))
+            config = _com_followup_padrao(config, catalogo, dados, sincronizar and not reativando, oficial)
             try:
                 await conexao.execute(
                     """update agentesia_agentes set nome = $2, id_canal = coalesce($3::uuid, id_canal), minutos_pausa_humano = $4, config = $5::jsonb,
@@ -1058,7 +1061,7 @@ async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados:
             except asyncpg.UniqueViolationError as erro:     # outro produto pegou o número entre a conferência e agora
                 raise HTTPException(409, "Este número acabou de ser usado por outro agente. Escolha outro.") from erro
         else:
-            config = _com_followup_padrao(config, catalogo, dados, False)
+            config = _com_followup_padrao(config, catalogo, dados, False, (canal or {}).get("tipo") == "oficial")
             try:
                 id_agente = str(await conexao.fetchval(
                     """insert into agentesia_agentes (id_escritorio, id_canal, nome, produto, situacao, modo, minutos_pausa_humano, config, id_produto_ativado)
@@ -1157,9 +1160,11 @@ async def _gravar_versao(pool: asyncpg.Pool, ctx: Contexto, id_ativado: str, dad
         return None
 
 
-def _com_followup_padrao(config: dict[str, Any], catalogo: dict[str, Any], dados: Ativar, sincronizando: bool) -> dict[str, Any]:
+def _com_followup_padrao(config: dict[str, Any], catalogo: dict[str, Any], dados: Ativar, sincronizando: bool,
+                        oficial: bool = False) -> dict[str, Any]:
     """Opt-out (decisão do dono, docs/FOLLOWUP.md): agente sem follow-up recebe a cadência e os prompts padrão do
-    produto da biblioteca, ligado na ativação. Quem já tem config.followup fica como está."""
+    produto da biblioteca, ligado na ativação. Quem já tem config.followup fica como está. `oficial`: número da API
+    oficial (o toque de 24 h vira 20 h)."""
     if isinstance(config.get("followup"), dict):
         return config
     from app.followup import padrao as padrao_fu
@@ -1170,7 +1175,7 @@ def _com_followup_padrao(config: dict[str, Any], catalogo: dict[str, Any], dados
             horas = padrao_fu.horas_escolhidas(dados.followup_horas)
         except ValueError as erro:
             raise HTTPException(400, str(erro)) from None
-    return {**config, "followup": padrao_fu.config_do_produto(catalogo, ativo=ligar, horas=horas)}
+    return {**config, "followup": padrao_fu.config_do_produto(catalogo, ativo=ligar, horas=horas, oficial=oficial)}
 
 
 def _resumo_followup(config: dict[str, Any]) -> str:

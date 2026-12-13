@@ -48,6 +48,8 @@ Na ativação, isso vira a configuração do agente (`app/followup/padrao.py`, `
 Se o produto não definiu cadência, vale a do sistema: **1 h, 24 h, 72 h e 7 dias** (`regras.CADENCIA_PADRAO`). Se o
 produto definiu mais de 4 tempos, só os 4 primeiros entram. Se nenhuma etapa foi marcada, valem todas as etapas de
 conversa. A desistência automática (encerrar o lead depois da última tentativa) vem desligada.
+Em número da API oficial (dono, 13/12), na ativação e no "Ligar com o padrão" o toque entre 20 h e 24 h vira **20 h**
+(`padrao.para_numero_oficial`): sai escrito pela IA ainda dentro da janela grátis, em vez de gastar mensagem aprovada.
 
 ### 2.1 Regras da OAB e da Meta
 

@@ -74,7 +74,8 @@ Se o nosso motor procurar pelo mesmo padrão, eles passam a funcionar no oficial
 ### 4.1 A ideia: gastar a janela inteira antes de precisar de modelo
 
 A cadência de hoje (1 h, 24 h, 72 h, 7 dias) tem um toque **exatamente** na borda das 24 h: às vezes sai livre, às
-vezes cai no modelo. No oficial a cadência passa a ser pensada em duas fases:
+vezes cai no modelo. No oficial a cadência passa a ser pensada em duas fases (**feito em 13/12**: ativar ou "Ligar
+com o padrão" num número oficial troca o toque de 24 h por 20 h, `padrao.para_numero_oficial`):
 
 | Fase | Quando | Como sai | Custo |
 |---|---|---|---|

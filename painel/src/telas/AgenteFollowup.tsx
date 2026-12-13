@@ -198,12 +198,15 @@ function eventosDaPrevia(c: Config, limites: Limites, base: Date): Evento[] {
 const ICONE_EVENTO = { lead: MessageSquare, envio: Send, equipe: BellRing, corte: MessageCircleOff, fim: Ban };
 
 // --------------------------------------------------------------------------- abas com indicador que desliza
-type Aba = "cadencia" | "mensagens" | "resultados" | "historico";
+type Aba = "cadencia" | "oficial" | "mensagens" | "resultados" | "historico";
 const ABAS: { k: Aba; t: string; I: typeof Workflow }[] = [
   { k: "cadencia", t: "Cadência", I: Workflow }, { k: "mensagens", t: "Mensagens", I: MessageSquare },
   { k: "resultados", t: "Resultados", I: BarChart3 }, { k: "historico", t: "Histórico", I: History },
 ];
-function AbasDeslizantes({ atual, aoMudar, abas = ABAS }: { atual: Aba; aoMudar: (a: Aba) => void; abas?: typeof ABAS }) {
+const ABA_OFICIAL = { k: "oficial" as Aba, t: "Número oficial", I: ShieldCheck };
+function AbasDeslizantes({ atual, aoMudar, abas = ABAS, selos = {} }: {
+  atual: Aba; aoMudar: (a: Aba) => void; abas?: typeof ABAS; selos?: Partial<Record<Aba, { tipo: "aviso" | "ok"; texto: string; n?: number }>>;
+}) {
   const caixa = useRef<HTMLDivElement>(null);
   const [ind, setInd] = useState<{ x: number; w: number } | null>(null);
   useLayoutEffect(() => {
@@ -218,14 +221,16 @@ function AbasDeslizantes({ atual, aoMudar, abas = ABAS }: { atual: Aba; aoMudar:
     ro?.observe(el);
     return () => ro?.disconnect();
   }, [atual]);
-  // Só transform: o indicador tem 100px de base e escala até a largura da aba.
-  const estilo: CSSProperties = ind ? { transform: `translateX(${ind.x}px) scaleX(${ind.w / 100})`, opacity: 1 } : { opacity: 0 };
+  // Largura de verdade (não scaleX): esticar com scale deformava as pontas arredondadas na aba larga (a do selo).
+  const estilo: CSSProperties = ind ? { transform: `translateX(${ind.x}px)`, width: ind.w, opacity: 1 } : { opacity: 0 };
   return (
     <div className="fu2-abas" role="tablist" aria-label="Partes do follow-up" ref={caixa}>
       <span className="fu2-abas-ind" aria-hidden style={estilo} />
       {abas.map(({ k, t, I }) => (
         <button key={k} type="button" role="tab" data-aba={k} aria-selected={atual === k} className={atual === k ? "on" : ""} onClick={() => aoMudar(k)}>
           <I size={15} />{t}
+          {selos[k] && <span className={`fu2-abas-selo ${selos[k]!.tipo}`} title={selos[k]!.texto} aria-label={selos[k]!.texto}>
+            {selos[k]!.tipo === "aviso" ? selos[k]!.n : <Check size={11} strokeWidth={3} />}</span>}
         </button>
       ))}
     </div>
@@ -253,10 +258,11 @@ function errosDosPassos(passos: Passo[]): Record<number, string> {
 
 // =========================================================================== página Follow-up do agente
 /** Follow-up do agente num lugar só: ligar/desligar, cadência, horário, etapas, mensagem, resultados e histórico. */
-/** `soCadencia`: só a aba Cadência, sem Mensagens (o prompt), Resultados e Histórico. É como aparece na edição do agente:
+/** `soCadencia` (edição do agente): hoje igual à página cheia — Cadência, Número oficial (se for), Resultados e Histórico
+ * (dono, 13/12). O texto antigo: só a aba Cadência, sem Mensagens (o prompt), Resultados e Histórico. É como aparecia na edição do agente:
  * o cliente mexe na cadência, no horário e nos limites; as mensagens seguem o padrão do produto, e os resultados ficam em
  * Ferramentas › Follow-up (pedido do dono, 09/12). */
-export function AbaFollowup({ agente, soCadencia = false }: { agente: Agente; soCadencia?: boolean }) {
+export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }) {
   const { dados, erro, recarregar } = useCarregar<Dados>(`/agentes/${agente.id}/followup`, [], { guardar: false }); // formulário
   // Números do herói (o mesmo painel da aba Resultados, fixo em 30 dias).
   const numeros = useCarregar<{ totais: { enviados: number; respondidos: number; taxa_resposta: number } }>(`/followup/dashboard?dias=30&agente=${agente.id}`, [agente.id]);
@@ -335,6 +341,14 @@ export function AbaFollowup({ agente, soCadencia = false }: { agente: Agente; so
   const ultimaH = horasOrd[horasOrd.length - 1] ?? 0;
   const iconeEtapa = (codigo: string) => ROLE_META[codigo as AgentRole]?.Icon ?? Layers;
   const d = (n: number) => ({ "--d": n } as CSSProperties);
+  // Número da API oficial: aba própria para as mensagens aprovadas por etapa, com selo do que falta.
+  const oficial = dados.tipo_canal === "oficial";
+  const etapasOficial = etapasPossiveis.filter((e) => etapasMarcadas.length === 0 || etapasMarcadas.includes(e.codigo));
+  const faltamOficial = oficial ? etapasOficial.filter((e) => !(c.oficial?.por_etapa?.[e.codigo] ?? []).length).length : 0;
+  // Dono, 13/12: a aba Mensagens (editar o prompt) não aparece mais; Resultados e Histórico aparecem em todo lugar.
+  const abas = ABAS.filter((a) => a.k !== "mensagens");
+  if (oficial) abas.splice(1, 0, ABA_OFICIAL);
+  const selos = oficial ? { oficial: faltamOficial ? { tipo: "aviso" as const, texto: `${faltamOficial} ${faltamOficial === 1 ? "etapa" : "etapas"} sem mensagem`, n: faltamOficial } : { tipo: "ok" as const, texto: "Pronto" } } : {};
 
   return (
     <div className="fu2">
@@ -361,9 +375,13 @@ export function AbaFollowup({ agente, soCadencia = false }: { agente: Agente; so
               <span><b>{ligadoSalvo ? "Retomando leads parados" : "Follow-up desligado"}</b>
                 <small>{ligadoSalvo ? "Para sozinho quando o lead responde" : "Ligue para voltar a retomar os leads (salva na hora)"}</small></span>
             </label>
-            <button type="button" className="fu2-btn-borda alto" onClick={() => setAba("mensagens")}><Eye size={15} />Ver como o lead recebe</button>
           </div>
-          {ligadoSalvo && dados.tipo_canal === "oficial" && <p className="fu2-nota"><Info size={13} />Número oficial: depois de 24 h sem o lead escrever, sai uma das mensagens aprovadas escolhidas para a etapa.</p>}
+          {oficial && (faltamOficial
+            ? <button type="button" className="fu2-of-chamada" onClick={() => setAba("oficial")}>
+                <CircleAlert size={15} /><span><b>Número oficial: escolha as mensagens aprovadas</b>
+                  <small>{faltamOficial === etapasOficial.length ? "Nenhuma etapa tem mensagem" : `${faltamOficial} ${faltamOficial === 1 ? "etapa está" : "etapas estão"} sem mensagem`}: as tentativas depois de 24 h não saem.</small></span>
+                <em>Escolher agora</em></button>
+            : <p className="fu2-nota"><Info size={13} />Número oficial: depois de 24 h sem o lead escrever, sai uma das mensagens aprovadas escolhidas para a etapa.</p>)}
         </div>
         <div className="fu2-stats">
           <div className="fu2-stat"><span className="fu2-chip azul"><CalendarClock size={16} /></span><div>
@@ -378,7 +396,7 @@ export function AbaFollowup({ agente, soCadencia = false }: { agente: Agente; so
       </section>
 
       <div className="fu2-abas-linha">
-        {!soCadencia && <AbasDeslizantes atual={aba} aoMudar={setAba} />}
+        {abas.length > 1 && <AbasDeslizantes atual={aba} aoMudar={setAba} abas={abas} selos={selos} />}
         <span className="fu2-dica"><Info size={14} />As mudanças valem depois de salvar, a partir da próxima resposta da IA.</span>
       </div>
 
@@ -585,13 +603,14 @@ export function AbaFollowup({ agente, soCadencia = false }: { agente: Agente; so
 
           </div>
         </div>
-        {dados.tipo_canal === "oficial" && (
-          <MensagensOficiais idAgente={agente.id}
-            etapas={etapasPossiveis.filter((e) => etapasMarcadas.length === 0 || etapasMarcadas.includes(e.codigo))}
-            passos={c.passos.map((p) => p.apos_horas)}
-            valor={c.oficial?.por_etapa ?? {}}
-            aoMudar={(por_etapa) => setC({ ...c, oficial: { por_etapa } })} />
-        )}
+      </section>}
+
+      {/* ===== Número oficial (só API oficial) ===== */}
+      {aba === "oficial" && oficial && <section className="fu2-aba" key="oficial">
+        <MensagensOficiais idAgente={agente.id} etapas={etapasOficial}
+          passos={c.passos.map((p) => p.apos_horas)}
+          valor={c.oficial?.por_etapa ?? {}}
+          aoMudar={(por_etapa) => setC({ ...c, oficial: { por_etapa } })} />
       </section>}
 
       {/* ===== Mensagens ===== */}
