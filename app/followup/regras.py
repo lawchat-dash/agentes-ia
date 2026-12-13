@@ -216,6 +216,19 @@ def _por_etapa_oficial(bruto: Any) -> dict[str, list[dict[str, str]]]:
     return limpo
 
 
+NOMES_DO_PARAMETRO_NOME = {"nome", "name", "1", "primeiro_nome", "primeironome", "cliente", "lead"}
+
+
+def parametros_do_modelo(declarados: list[str] | None, primeiro_nome: str) -> dict[str, str]:
+    """Parâmetros para a mensagem aprovada: só os que ela declara. Sem parâmetro (o recomendado no guia do painel), vai
+    só o templateId, como o n8n sempre fez. Parâmetro de nome ([NOME], {{1}}) recebe o primeiro nome do lead."""
+    saida: dict[str, str] = {}
+    for nome in declarados or []:
+        if str(nome).strip().lower() in NOMES_DO_PARAMETRO_NOME and primeiro_nome:
+            saida[str(nome)] = primeiro_nome
+    return saida
+
+
 def escolher_modelo(candidatos: list[dict[str, str]], ja_recebidos: set[str], aprovados: set[str] | None,
                     semente: str = "") -> dict[str, str] | None:
     """Rodízio das mensagens aprovadas (docs/API_OFICIAL.md, 5.2): tira as que não estão aprovadas (quando a lista de

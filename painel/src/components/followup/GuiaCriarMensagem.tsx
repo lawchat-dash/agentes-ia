@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 
 const URL_MODELOS = "https://painel.lawchat.com.br/minha-conta/modelos";
 const TEMPO_MS = 5600;
-const TEXTO = "Oi *[NOME]*, conseguiu ver a análise do seu caso? Se quiser seguir, é só me responder por aqui.";
+const TEXTO = "Oi! Conseguiu ver a análise do seu caso? Se quiser seguir, é só me responder por aqui.";
 
 /** Texto que vai aparecendo letra a letra (t = milissegundos desde que o passo abriu). */
 function digitando(texto: string, t: number, inicio = 500, porLetra = 40) {
@@ -25,8 +25,8 @@ const Alvo = ({ on, children, className = "" }: { on: boolean; children: ReactNo
 // ---------------------------------------------------------------- telas
 function Lista({ t, nova }: { t: number; nova?: boolean }) {
   const linhas: [string, string, string][] = [
-    ["Boas-vindas", "Olá [NOME], recebemos seu contato. Em instantes nossa equipe te responde.", "Atendimento"],
-    ["Aviso de documento", "[NOME], seu documento foi recebido. Qualquer dúvida, estamos por aqui.", "Atendimento"],
+    ["Boas-vindas", "Olá! Recebemos seu contato. Em instantes nossa equipe te responde.", "Atendimento"],
+    ["Aviso de documento", "Seu documento foi recebido. Qualquer dúvida, estamos por aqui.", "Atendimento"],
     ["Lembrete", "[Mensagem]", "Mensagem agendada"],
   ];
   return (
@@ -49,7 +49,7 @@ function Lista({ t, nova }: { t: number; nova?: boolean }) {
         <div className="gm-tab">
           <div className="gm-tab-h"><span>Modelo</span><span>Tipo</span><span>Disponibilidade</span><span>Status</span></div>
           {nova && <div className={`gm-tab-l nova${t > 2600 ? " aprovada" : ""}`}>
-            <i><ClipboardList size={12} /></i><span><b>Retomada primeiro atendimento</b><small>Oi [NOME], conseguiu ver a análise do seu caso?…</small></span>
+            <i><ClipboardList size={12} /></i><span><b>Retomada primeiro atendimento</b><small>Oi! Conseguiu ver a análise do seu caso?…</small></span>
             <span>Atendimento</span><span>Número da IA</span>
             <Alvo on={t > 2600}><em className={t > 2600 ? "ativo" : "analise"}>{t > 2600 ? "ATIVO" : "EM ANÁLISE"}</em></Alvo></div>}
           {linhas.map(([n, txt, tipo]) => (
@@ -95,7 +95,7 @@ function Formulario({ t, foco }: { t: number; foco: "dados" | "texto" | "salvar"
           <div className="gm-wa">
             <div className="gm-wa-cartao">
               <div className="gm-wa-midia"><span><Camera size={10} /></span><span><Video size={10} /></span><span><File size={10} /></span></div>
-              <Alvo on={texto && t < 3200} className="bloco">
+              <Alvo on={texto} className="bloco">
                 <div className="gm-wa-txt">{texto ? digitando(TEXTO, t, 300, 26) : TEXTO}<Smile size={10} className="gm-wa-emo" /></div>
               </Alvo>
               <div className="gm-wa-rod">Mensagem de rodapé</div>
@@ -116,12 +116,6 @@ function Formulario({ t, foco }: { t: number; foco: "dados" | "texto" | "salvar"
                   <span className="on"><b>Marketing</b><small>Para iniciar ou reativar uma conversa.</small></span>
                 </span>)}
             </label>
-            <div className="gm-params">
-              <b>Parâmetros</b><small>Defina abaixo como os parâmetros serão tratados</small>
-              <div className="gm-par cab"><span>Nome</span><span>Tipo</span><span>Variável</span><span>Exemplo de uso</span></div>
-              <div className="gm-par"><b>NOME</b><span className="gm-in mini">Tт <ChevronDown size={8} /></span><span className="gm-in">Informar no momento do envio <ChevronDown size={9} /></span>
-                <Alvo on={texto && t >= 3200} className="bloco"><span className="gm-in">{texto ? (t > 3500 ? digitando("Maria", t, 3500, 90) : <em>Exemplo de uso</em>) : "Maria"}</span></Alvo></div>
-            </div>
           </div>
         </div>
         <div className="gm-form-pe">
@@ -134,7 +128,7 @@ function Formulario({ t, foco }: { t: number; foco: "dados" | "texto" | "salvar"
 }
 
 function Escolher({ t }: { t: number }) {
-  const msgs = ["Oi Maria, conseguiu ver a análise do seu caso? Se quiser seguir, é só me responder por aqui.", "Maria, ficou alguma dúvida? Posso te explicar por aqui."];
+  const msgs = ["Oi! Conseguiu ver a análise do seu caso? Se quiser seguir, é só me responder por aqui.", "Ficou alguma dúvida? Posso te explicar por aqui."];
   return (
     <div className="gm-app escuro claro">
       <div className="gm-janela larga">
@@ -160,8 +154,8 @@ const PASSOS: Passo[] = [
     tela: (t) => <Tipos t={t} />, cursor: [[48, 26], [66, 86]], zoom: [55, 50, 1.25] },
   { titulo: "Dê um nome, escolha o número da IA e a categoria Marketing", texto: "O nome é só para você achar depois. Em Canal, o número deste agente. Em Categoria, Marketing: é a certa para retomar conversa.",
     tela: (t) => <Formulario t={t} foco="dados" />, cursor: [[52, 18], [80, 18], [80, 30], [78, 41]], zoom: [66, 24, 1.35] },
-  { titulo: "Escreva a mensagem e use [NOME] onde vai o nome", texto: "Curta, no tom de conversa e sem link. Em Exemplo de uso, coloque um nome qualquer, como Maria: a Meta pede isso para aprovar.",
-    tela: (t) => <Formulario t={t} foco="texto" />, cursor: [[14, 30], [80, 50]], zoom: [45, 40, 1.2] },
+  { titulo: "Escreva a mensagem", texto: "Curta, no tom de uma conversa e sem link. Não precisa colocar o nome do lead.",
+    tela: (t) => <Formulario t={t} foco="texto" />, cursor: [[14, 30]], zoom: [18, 32, 1.5] },
   { titulo: "Clique em Salvar", texto: "A mensagem vai para a Meta analisar.",
     tela: (t) => <Formulario t={t} foco="salvar" />, cursor: [[95, 96]], zoom: [96, 97, 1.45] },
   { titulo: "Espere a Meta aprovar", texto: "Costuma levar de alguns minutos a 24 horas. Quando aprovar, a mensagem aparece como ATIVO na lista.",

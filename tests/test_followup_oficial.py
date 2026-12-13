@@ -136,3 +136,12 @@ def test_numero_oficial_troca_toque_de_24h_por_20h():
     assert [p["apos_horas"] for p in comum["passos"]] == [1, 24, 72, 168]
     escolhidas = padrao.config_do_produto({}, ativo=True, horas=[1, 24], oficial=True)
     assert [p["apos_horas"] for p in escolhidas["passos"]] == [1, 20]
+
+
+def test_parametros_so_os_que_a_mensagem_declara():
+    from app.followup import regras
+    assert regras.parametros_do_modelo([], "Ana") == {}                 # sem parâmetro: vai só o templateId
+    assert regras.parametros_do_modelo(None, "Ana") == {}
+    assert regras.parametros_do_modelo(["NOME"], "Ana") == {"NOME": "Ana"}
+    assert regras.parametros_do_modelo(["1"], "Ana") == {"1": "Ana"}
+    assert regras.parametros_do_modelo(["ATENDENTE"], "Ana") == {}

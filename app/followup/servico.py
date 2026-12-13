@@ -260,6 +260,7 @@ class Disparador:
         self._modelo_padrao = modelo_padrao
         self._parar = asyncio.Event()
         self._cache_modelos: dict[str, tuple[datetime, set[str]]] = {}     # mensagens aprovadas por número (10 min)
+        self._parametros_modelos: dict[str, list[str]] = {}                  # id da mensagem -> parâmetros que ela declara
 
     async def rodar(self, intervalo_s: float | None = None) -> None:
         """Laço de fundo (app/main.py, lifespan): de intervalo_s em intervalo_s confere a fila e os leads parados."""
@@ -389,7 +390,8 @@ class Disparador:
         enviadas: list[str] = []
         try:
             if modelo_aprovado:
-                id_msg = await helena.enviar_modelo_no_atendimento(lead["id_sessao_helena"], id_modelo, {"nome": (lead["nome"] or lead.get("nome_contato") or "").split(" ")[0]})
+                id_msg = await helena.enviar_modelo_no_atendimento(lead["id_sessao_helena"], id_modelo, regras.parametros_do_modelo(
+                    self._parametros_modelos.get(str(id_modelo)), (lead["nome"] or lead.get("nome_contato") or "").split(" ")[0]))
                 await self._gravar_mensagem(lead, f"[mensagem aprovada] {(escolhido or {}).get('texto') or (escolhido or {}).get('nome') or id_modelo}", id_msg)
                 enviadas.append(f"modelo:{id_modelo}")
             else:
@@ -454,6 +456,7 @@ class Disparador:
         if not modelos:
             return None
         aprovados = {m["id"] for m in modelos if m["situacao"] == "aprovado"}
+        self._parametros_modelos.update({m["id"]: list(m.get("parametros") or []) for m in modelos})
         self._cache_modelos[chave] = (agora() + timedelta(minutes=10), aprovados)
         return aprovados
 

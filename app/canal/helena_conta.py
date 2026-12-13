@@ -317,7 +317,7 @@ class HelenaConta:
 
         parametros = {k: (sem_lawchat(v) if isinstance(v, str) else v) for k, v in (parametros or {}).items()}
         dados = await self._pedir("POST", f"chat/v1/session/{id_sessao}/message",
-                                  json={"templateId": id_modelo, "parameters": parametros or {}}) or {}
+                                  json={"templateId": id_modelo, **({"parameters": parametros} if parametros else {})}) or {}
         return dados.get("id") if isinstance(dados, dict) else None
 
     async def modelos_aprovados(self) -> list[dict[str, Any]]:
