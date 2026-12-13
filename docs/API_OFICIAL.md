@@ -14,6 +14,25 @@ API da Meta, conectada pela Helena). Nada daqui está no código ainda, fora o q
 Ou seja: hoje o oficial "funciona", mas o follow-up depois de 24 h é sempre o mesmo texto, sem etapa, sem IA, sem
 áudio, e cobrado como marketing.
 
+### 1.1 Como o n8n (GERAL - Follow-up) já faz no oficial
+
+O fluxo antigo resolve o oficial melhor que o nosso código em um ponto: **o modelo é escolhido por etapa e por tempo,
+pelo nome, direto na Helena**.
+
+| O que o n8n faz | Nosso código hoje |
+|---|---|
+| Cadência de 7 tempos: 1 h, 5 h, 24 h, 72 h, 7, 15 e 30 dias (contando da **última mensagem do lead**) | 4 toques contando da última resposta da IA |
+| Canal oficial (todo canal que não é `zapi_whatsapp`): do toque de 24 h em diante é **sempre modelo** | Modelo só quando a janela fechou |
+| Texto livre só até 23 h; se chegou em 23 h sem ter feito o de 5 h, pula direto para o modelo de 24 h | Mesmo corte, mas sem pular etapa |
+| Busca na Helena (`GET /chat/v1/template`, `ApprovedOnly=true`, `ChannelId` do canal) pelo nome **`[etapa]_%_<tempo>_lawchat`**: `[sdr]_..._24horas_lawchat`, `[closer]_..._3dias_lawchat`, `[contrato]_..._7dias_lawchat`... Período de graça usa os do SDR | Um `id_modelo` fixo escolhido na aba |
+| Vários aprovados com o mesmo padrão → **sorteia um** (rodízio natural, protege a nota do modelo) | Sempre o mesmo |
+| Sem modelo com o nome → falha "template não cadastrado" e erro de cadastro para a equipe | `janela_fechada_sem_modelo` |
+| Envia com `POST /chat/v1/session/{id}/message` `{templateId}` e grava o texto do modelo na memória da IA | Grava "[modelo aprovado: nome]" |
+| Antes de enviar, pergunta à IA se o lead pediu para esperar e adia (1 h a 30 dias) | Já temos (`adiar_followup` no agente de follow-up) |
+
+Consequência prática: **os escritórios migrados do n8n já têm modelos aprovados na Helena com esse padrão de nome.**
+Se o nosso motor procurar pelo mesmo padrão, eles passam a funcionar no oficial sem cadastrar nada de novo.
+
 ## 2. Como a API oficial está hoje (dez/2026)
 
 | Regra | Como é | Peso para nós |
@@ -74,7 +93,10 @@ da fase A antes disso (com margem de 1 h).
 
 ### 4.2 Modelos por etapa (em vez de um só)
 
-Trocar o `modelo_oficial` único por um conjunto por etapa e por toque:
+Trocar o `modelo_oficial` único pela **busca por nome do n8n** (seção 1.1): na hora do toque, pedir à Helena os
+modelos aprovados do canal com o nome `[etapa]_%_<tempo>_lawchat` e sortear um. O `modelo_oficial` fixo de hoje vira
+o reserva (quando não houver nenhum com o nome). Assim os migrados funcionam sem cadastro novo e os novos seguem a
+mesma regra de nome. Conteúdo sugerido para cada um:
 
 | Etapa | Toque 72 h | Toque 7 dias | Categoria esperada |
 |---|---|---|---|
@@ -120,8 +142,9 @@ Lead de anúncio respondido rápido (FEP): os dois primeiros toques fora da jane
 1. Confirmar com a Helena: tipos de modelo e botões aceitos, se manda a origem do anúncio (`referral`) e o status da
    mensagem com a categoria cobrada, se dá para criar modelo pela API, e que não somos tratados como "provedor de IA".
 2. Lead: guardar `ultima_msg_lead_em`, origem anúncio e `fep_ate`.
-3. Follow-up: cadência do oficial (fase A até 23 h, fase B com modelo), modelos por etapa com fallback, botão "não
-   tenho interesse" = parar, tratar 131049 e limite do portfólio.
+3. Follow-up: cadência do oficial (fase A até 23 h, fase B com modelo), **busca do modelo pelo nome
+   `[etapa]_%_<tempo>_lawchat` com sorteio (igual ao n8n)** e o fixo como reserva, botão "não tenho interesse" =
+   parar, tratar 131049 e limite do portfólio. Primeiro passo, pequeno e já útil: só a busca por nome.
 4. Painel: aba Follow-up mostra as duas fases e o status de cada modelo; textos sugeridos vindos do produto.
 5. Placar: custo por categoria; juntar balões no oficial.
 6. Avisos à equipe fora do número oficial.
