@@ -292,6 +292,29 @@ _OPCAO_NEGATIVA = re.compile(r"\bou (?:nao|nenhum\w*)\b|\bnao sei\b|"
                              r"\b(?:pra|para) (?:eu )?nao (?:errar|esquecer|confundir)\b|\bse nao for incomodo\b")
 # Pergunta de compreensão ("conseguiu entender?", "ficou claro?", "faz sentido?"): o "sim" não responde fato nenhum
 # (B2020 r15: "Sim, entendi" à explicação da perícia virou auxilio_doenca = sim).
+# 14/12 (lead real, Coelho, 40b74ee4): "Você ... já pediu aposentadoria por invalidez, certo?" + "Sim" virou aposentado =
+# sim e o lead do Auxílio foi para a desqualificação. Pedir (dar entrada, tentar) não é receber.
+_PEDIU_APOSENTADORIA = re.compile(r"\b(?:pediu|pedir|pedido|pediram|deu entrada|dar entrada|entrou com|entrar com|"
+                                  r"solicit\w*|requer\w*|tentou|tentar|encaminh\w*)\b.{0,30}\baposentad\w*")
+# 14/12 (lead real, Coelho, 320cd4a0): "Não" e, no mesmo lote, "Foi sim fiquei 3 meses em cima": o "Não" sozinho
+# valia mais que o extrator e a correção do lead se perdia. Mensagem seguinte que desdiz a resposta curta (o sim/não
+# contrário, ou "foi sim", "na verdade") deixa a decisão para o extrator de IA, que lê o lote inteiro.
+_CORRIGE_PARA_SIM = re.compile(r"\b(?:foi|era|tive|recebi|tinha|fiquei|estava|tenho|sou|trabalhava|recebia) sim\b|"
+                               r"\b(?:na verdade|pensando bem|me enganei|errei|corrigindo)\b")
+_CORRIGE_PARA_NAO = re.compile(r"\b(?:na verdade|pensando bem|me enganei|errei|corrigindo)\b")
+
+
+def _corrigida_depois(valor_sn: str, depois: list[str], normalizar: Callable[[str], str]) -> bool:
+    for texto in depois:
+        normal = normalizar(texto)
+        outra = sim_nao(normal, texto)
+        if outra is not None and outra[0] in ("sim", "nao") and valor_sn in ("sim", "nao") and outra[0] != valor_sn:
+            return True
+        if (_CORRIGE_PARA_SIM if valor_sn == "nao" else _CORRIGE_PARA_NAO).search(normal):
+            return True
+    return False
+
+
 _DE_COMPREENSAO = re.compile(r"\b(?:entend\w*|ficou claro|faz sentido|deu para ouvir|conseguiu ouvir|ouviu|assistiu)\b")
 
 
@@ -321,6 +344,8 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
         return []
     if regra.chave in _CHAVES_DE_UMA_PERGUNTA and perguntas_do_bloco(historico) >= 2:
         return []
+    if regra.chave == "aposentado" and _PEDIU_APOSENTADORIA.search(pergunta):
+        return []           # "já pediu aposentadoria por invalidez?" + "Sim": pedir não é receber (fica para o extrator)
     for indice, texto in enumerate(novas):   # a primeira mensagem do lote que é uma resposta curta
         # Emoji sozinho ("👍", "✅") normaliza para vazio e não vira resposta (sim_nao devolve None): emoji nunca grava
         # fato, nem o que desqualifica (AA P07, item 3).
@@ -354,6 +379,8 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
             return []                         # "Não" a "estava registrado?" não diz qual era o vínculo
         if valor_sn == "sim" and sim_ambiguo(pergunta, aceitas):
             return []                         # "carteira ou por conta?" + "sim": não diz qual
+        if _corrigida_depois(valor_sn, novas[indice + 1:], normalizar):
+            return []                         # "Não" + "Foi sim, fiquei 3 meses": vale a correção (fica para o extrator)
         trecho = texto.strip() if sozinha else re.split(r"[,.!;:\-–—]", texto.strip(), maxsplit=1)[0].strip()
         if regra.chave == "auxilio_doenca" and valor == "sim" and _INSS_NAO_PAGOU.search(
                 normalizar(" ".join([texto.strip()[len(trecho):], *novas[indice + 1:]]))):
@@ -389,6 +416,10 @@ ASSUNTO: dict[str, re.Pattern[str]] = {
                                             r"mandad\w*|embora|desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|"
                                             r"parei|parou|ultimo emprego|emprego)\b"),
     "seguro_desemprego": _re(r"\b(?:seguro\w*|desemprego)\b"),
+    # 14/12 (leads reais, Coelho e Alves): "hoje estou sem trabalhar pq não aguento de dor" (resposta à data) e "tenho
+    # sim" (resposta ao documento médico) viraram auxilio_doenca = sim e a IA disse "Vi que você recebeu auxílio-doença".
+    "auxilio_doenca": _re(r"\b(?:auxilio\w*|beneficio\w*|inss|inps|b31|b91|encost\w*|afastad\w*|afastament\w*|"
+                          r"pericia\w*|perito|incapacidade|receb\w*|pag\w*|assisti\w*)\b"),
     "contribuiu_por_conta_propria": _re(r"\b(?:carne\w*|inss|contribu\w*|recolh\w*|mei|pag\w*|guia\w*|gps|"
                                         r"conta propria|autonom\w*)\b"),
     # BPC: recebe_beneficio desqualifica (bpc, aposentadoria, pensão por morte): só vale quando o assunto apareceu.

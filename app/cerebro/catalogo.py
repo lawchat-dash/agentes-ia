@@ -114,8 +114,13 @@ GUIA_DA_QUALIFICACAO = {
                             "quem está falando: \"é pro meu filho\" = filho; \"é pra mim\" = proprio; \"pra minha mãe\" = "
                             "pai_mae; neto, sobrinho, irmão = outro. Se no meio da conversa o lead passa a contar o "
                             "PRÓPRIO caso, com a idade e a condição dele (\"eu tenho 69 anos e sou cadeirante\"), = "
-                            "proprio, e quem era o caso antes vai para outros_beneficiarios)",
-    "beneficiario_idade": "idade de quem vai receber o benefício, em anos (número inteiro; bebê de meses = 0)",
+                            "proprio, e quem era o caso antes vai para outros_beneficiarios). \"Sim\" ou \"não\" não "
+                            "dizem quem vai receber: não preencha. Se o lead contar que a condição é de outra pessoa "
+                            "(\"meu filho tem TDAH\", \"meus filhos têm autismo\"), quem vai receber é essa pessoa: "
+                            "corrija (filho), mesmo que antes estivesse proprio. A idade de quem fala (\"eu tenho 60 "
+                            "anos, só eu trabalho\") não muda quem vai receber",
+    "beneficiario_idade": ("idade de quem vai receber o benefício, em anos (número inteiro; bebê de meses = 0). A idade "
+                           "de quem fala por outra pessoa (a mãe dizendo \"eu tenho 60 anos\") não é esta"),
     "condicao_saude": "doença, deficiência ou condição de quem vai receber (\"autismo\", \"TEA\", \"cadeirante\"), nas "
                       "palavras do lead. Nunca vai para bairro, profissão nem outro dado do contrato",
     # BPC P08/P27/P33 e P04 (conversas reais): "já recebo" solto, BPC do irmão, "quero aposentar meu filho pelo LOAS"
@@ -174,7 +179,8 @@ GUIA_DA_QUALIFICACAO = {
                          "acima de 1 salário mínimo, ou de morador que não é idoso 65+ nem pessoa com deficiência; pensão "
                          "alimentícia; ou só o valor líquido de um benefício com consignado ou empréstimo descontado)"),
     "gastos_condicao_reais": ("gasto em reais, por mês, com a condição de quem vai receber (remédio, terapia, consulta, "
-                              "fralda e transporte da condição), só o que o lead disse; sem valor dito, deixe vazio"),
+                              "fralda e transporte da condição), só o que o lead disse; sem valor dito, deixe vazio. "
+                              "Dia de data (\"começa dia 25 de janeiro\") não é valor"),
     # BPC P18/P22 e Idoso P02: dois filhos ou mãe e pai na mesma conversa; os dados da 2ª pessoa sobrescreviam os da 1ª.
     "outros_beneficiarios": ("dados de uma 2ª pessoa (ou mais) que também pode receber, em poucas palavras (nome, idade, "
                              "condição: \"irmão, 9 anos, TDAH\"). Esses dados vão aqui, não em beneficiario_idade nem em "
@@ -366,7 +372,12 @@ _NAO_E_NOME = {"ola", "oi", "bom", "boa", "dia", "tarde", "noite", "eu", "minha"
 
 
 _RELATO = {"bati", "cai", "sofri", "fui", "tive", "quebrei", "fiquei", "machuquei", "estava", "indo", "na", "no", "em",
-           "com", "pra", "para", "pelo", "pela", "uma", "um", "que", "porque", "quando", "aconteceu", "trabalhando"}
+           "com", "pra", "para", "pelo", "pela", "uma", "um", "que", "porque", "quando", "aconteceu", "trabalhando",
+           # 14/12 (lead real, Elson): "Nunca procurei algum benefício" virou o nome ("..., Nunca." na resposta).
+           "nunca", "procurei", "algum", "alguma", "nenhum", "nenhuma", "beneficio", "nada", "ja", "tambem"}
+# 14/12 (lead real, Paloma): o lead chamou a atendente de "Doutoura" e virou o nome dele. O tratamento com que o lead
+# chama a atendente, do jeito que ele escreve ("doutora", "doutoura", "dotora", "dra"), nunca é nome.
+_TRATAMENTO = re.compile(r"^(?:d[oa]?u?to?u?r[ao]?s?|dra?|sra?)$")
 
 
 def nome_valido(valor: Any) -> str | None:
@@ -391,6 +402,8 @@ def nome_valido(valor: Any) -> str | None:
     if len(palavras) == 3 and sem_acento[1] in ("e", "&"):
         return None
     if sem_acento[0] in _NAO_E_NOME or sum(p in _NAO_E_NOME for p in sem_acento) >= 2:
+        return None
+    if _TRATAMENTO.match(sem_acento[0]):
         return None
     if set(sem_acento) & _RELATO:
         return None                    # "Bati de moto na dutra", "Eu estava indo para o serviço": relato, não nome
@@ -879,7 +892,9 @@ class ProdutoCatalogo:
                       "(\"Oi, Laura\") é o da atendente, nunca o do lead. Só inclua nome quando o trecho trouxer um nome "
                       "de pessoa de verdade (\"meu nome é Ana\", \"aqui é o José\", a assinatura): saudação (\"Olá\"), "
                       "profissão, \"sou de baixa renda\", \"Doutor\", \"lead\" ou frase sem nome não são nome; nunca "
-                      "mande nome vazio")
+                      "mande nome vazio. O jeito como o lead chama a atendente (\"Doutora\", \"Doutoura\", \"moça\") "
+                      "nunca é o nome dele, e uma frase que responde outra pergunta (\"Nunca procurei algum benefício\") "
+                      "também não")
         if self.fatos_do_periodo:
             linhas.append("Datas do trabalho e do acidente (só o que foi dito; \"em 2021\" preenche só o ano):")
             linhas.append("- acidente_mes / acidente_ano: mês (1 a 12) e ano do acidente. \"Até hoje dói/incha\", \"hoje anda "
@@ -891,7 +906,9 @@ class ProdutoCatalogo:
                           "pelo INSS\" é tempo de auxílio-doença, nunca demissão; \"sou registrado desde 2021\" é vínculo atual")
             linhas.append("- demissao_ha_muitos_anos: sim | nao (\"sim\" quando diz que saiu \"faz anos\", sem número)")
             linhas.append("- seguro_desemprego: sim | nao (recebeu seguro-desemprego quando saiu do emprego)")
-            linhas.append("- contribuiu_por_conta_propria: sim | nao (pagou o INSS por conta própria depois de sair: carnê, MEI)")
+            linhas.append("- contribuiu_por_conta_propria: sim | nao (pagou o INSS por conta própria depois de sair: carnê, "
+                          "MEI). \"Não trabalho como MEI\" respondendo à pergunta da carteira é \"Não, trabalho como MEI\": "
+                          "nunca nao")
             linhas.append("- dez_anos_contribuicao: " + aa.GUIA_DOS_DEZ_ANOS)
         if self.fatos_de_qualificacao:
             # Os fatos que desqualificam estão sempre aqui: só valem ditos pelo lead, com as palavras dele. O "não" curto

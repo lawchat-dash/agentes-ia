@@ -403,6 +403,10 @@ def _chaves_travadas(produto: "Produto") -> set[str]:
 # O "não" do começo da frase a estas perguntas não desqualifica ninguém (11/12: "Não não eu nunca..." ao "já tem
 # advogado?" ficava para o extrator de IA, que deixou passar, e a IA perguntou de novo).
 _NAO_QUE_NAO_DESQUALIFICA = frozenset({"tem_advogado_no_caso", "aposentado"})
+# Fatos que, mesmo sem desqualificar, só valem com o assunto na fala do lead ou na pergunta antes dela (14/12, leads
+# reais: auxilio_doenca = sim saiu de "hoje estou sem trabalhar pq não aguento de dor" e de "tenho sim", resposta ao
+# documento médico; a IA afirmou "Vi que você recebeu auxílio-doença").
+_SEMPRE_NO_ASSUNTO = frozenset({"auxilio_doenca"})
 
 
 def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: list[str],
@@ -420,7 +424,8 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
     _so_da_fala_encaminhada(extracao, historico, novas, travadas)
     ficam: list[FatoExtraido] = []
     for fato in extracao.fatos:
-        if fato.chave in travadas and resposta_curta.fora_do_assunto(fato.chave, fato.trecho, historico, novas, normalizar):
+        if (fato.chave in travadas or fato.chave in _SEMPRE_NO_ASSUNTO) and resposta_curta.fora_do_assunto(
+                fato.chave, fato.trecho, historico, novas, normalizar):
             extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho,
                                         "motivo": "fora_do_assunto",
                                         "pergunta": resposta_curta.ultima_pergunta(historico)[-200:]})
@@ -504,8 +509,67 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
         # extrator não gravou aposentado; sem o fato, a confirmação e a desqualificação do Closer não disparavam.
         extracao.fatos.append(FatoExtraido("aposentado", "sim", achado.group(0)))
         extracao.resolvidos.append({"chave": "aposentado", "valor": "sim", "trecho": achado.group(0), "pergunta": ""})
-    _conferir_bpc(extracao, historico, novas, produto, texto_lead)
+    _conferir_vinculo(extracao)
+    _conferir_bpc(extracao, historico, novas, produto, texto_lead, fatos_conhecidos)
+    _conferir_valor_em_reais(extracao)
     return extracao
+
+
+# Vínculo e contribuição do Auxílio-Acidente (14/12, leads reais):
+# - "Assim que me acidentei eles assinaram minha carteira": a carteira veio DEPOIS; na data era sem registro (virava clt).
+# - "Não estou trabalhando." (hoje) trocou o clt da época por desempregado.
+# - "Não me lembro do mês nem do ano, mas sofri um acidente de trabalho" (a data) virou vinculo_na_data = nao_sabe e o
+#   lead foi para o período de graça.
+# - "Nao trabalho como mei" respondendo "estava de carteira assinada?" é "Não, trabalho como MEI": virava
+#   contribuiu_por_conta_propria = nao.
+_CARTEIRA_DEPOIS_DO_ACIDENTE = re.compile(
+    r"\b(?:assim que|depois que|depois do|depois de|apos (?:o|a)?)\b.{0,25}\b(?:acident\w*|machuquei|me machuc\w*)\b"
+    r".{0,40}\b(?:assinaram|assinou|registraram|registrou|fichou|ficharam)\b|"
+    r"\b(?:assinaram|assinou|registraram|registrou|fichou|ficharam)\b.{0,40}\b(?:depois|apos|so quando|assim que)\b"
+    r".{0,25}\b(?:acident\w*|machuc\w*)\b")
+_SITUACAO_DE_HOJE = re.compile(r"\b(?:estou|to|tou|ando|sigo|continuo|fico|ta|esta)\s+(?:trabalhando|desempregad\w*|"
+                               r"parad\w*|sem (?:trabalho|emprego|trabalhar|servico))\b|\bnao trabalho\b|\bhoje\b|"
+                               r"\batualmente\b|\bagora\b")
+_FALA_DA_EPOCA = re.compile(r"\b(?:trabalhava|era|estava|tava|eramos|fui|na epoca|no dia|naquela|quando (?:me )?"
+                            r"acident\w*|quando (?:eu )?(?:cai|sofri|machuquei|bati))\b")
+_FALA_DA_DATA = re.compile(r"\b(?:mes|meses|ano|anos|data|dia|quando)\b")
+_FALA_DO_VINCULO = re.compile(r"\b(?:carteira|registr\w*|clt|fichad\w*|mei|autonom\w*|conta propria|patrao|"
+                              r"empregad\w*|desempregad\w*|vinculo|contribu\w*|carne|bico\w*|informal)\b")
+_NAO_TRABALHO_COMO_MEI = re.compile(r"^n[aã]o\s+(?:eu\s+)?(?:trabalho|sou|trabalhava|era|to|tou|estou)\s+(?:como\s+|de\s+)?"
+                                    r"(?:mei|autonom\w*|microempreendedor\w*)\b")
+
+
+def _conferir_vinculo(extracao: Extracao) -> None:
+    for fato in list(extracao.fatos):
+        trecho = normalizar(fato.trecho)
+        if fato.chave == "vinculo_na_data":
+            if fato.valor == "clt" and _CARTEIRA_DEPOIS_DO_ACIDENTE.search(trecho):
+                _descartar(extracao, fato, "carteira_depois_do_acidente")
+                extracao.fatos.append(FatoExtraido("vinculo_na_data", "empregado_sem_registro", fato.trecho))
+            elif _SITUACAO_DE_HOJE.search(trecho) and not _FALA_DA_EPOCA.search(trecho):
+                _descartar(extracao, fato, "vinculo_de_hoje")
+            elif fato.valor == "nao_sabe" and _FALA_DA_DATA.search(trecho) and not _FALA_DO_VINCULO.search(trecho):
+                _descartar(extracao, fato, "nao_sabe_da_data")
+        elif fato.chave == "contribuiu_por_conta_propria" and fato.valor == "nao" \
+                and _NAO_TRABALHO_COMO_MEI.search(trecho):
+            _descartar(extracao, fato, "nao_trabalho_como_mei")
+
+
+# 14/12 (lead real, BPC): "Sim tenho e vó começa a fazer o tratamento dia 25 de janeiro" virou gastos_condicao_reais
+# = 25. Número que é dia de data ("dia 25", "25 de janeiro", "25/01") não é valor em reais.
+_NUMERO_DE_DATA = r"(?:\bdia\s+{n}\b|\b{n}\s+de\s+(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|" \
+                  r"outubro|novembro|dezembro)\b|\b{n}\s*/\s*\d{{1,2}}\b)"
+
+
+def _conferir_valor_em_reais(extracao: Extracao) -> None:
+    for fato in list(extracao.fatos):
+        if not fato.chave.endswith("_reais"):
+            continue
+        numero = str(fato.valor)
+        trecho = normalizar(fato.trecho)
+        if re.search(_NUMERO_DE_DATA.format(n=re.escape(numero)), trecho) and not re.search(
+                rf"\b{re.escape(numero)}\s*(?:reais|real|conto|contos|pila|mil)\b|\br\s*{re.escape(numero)}\b", trecho):
+            _descartar(extracao, fato, "numero_de_data")
 
 
 # Aposentadoria do próprio lead dita de passagem: "da minha aposentadoria", "me aposentei", "sou aposentado". Não vale
@@ -615,8 +679,25 @@ def _descartar(extracao: Extracao, fato: FatoExtraido, motivo: str) -> None:
     extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho, "motivo": motivo})
 
 
+# BPC, quem vai receber (14/12, leads reais do Elson):
+# - "O benefício seria para o seu filho(a), para você ou para outra pessoa?" + "Sim" virou beneficiario_relacao =
+#   proprio, e o caso dos filhos com TDAH seguiu como se fosse do pai. Sim/não não escolhe quem recebe.
+# - A mãe do filho de 38 anos disse "Eu tenho 60 anos, só eu trabalho" (renda da casa) e a idade dela virou a do
+#   beneficiário (e o sistema trocou para proprio). Idade de quem fala só vira a de quem recebe quando o lead conta o
+#   próprio caso, com a condição dele ("eu tenho 69 anos e sou cadeirante").
+_SO_SIM_OU_NAO = frozenset({"sim", "nao", "ok", "isso", "claro", "certo", "aham", "uhum", "s", "n", "ta", "beleza",
+                            "pode", "exato", "correto", "com", "certeza", "e"})
+_IDADE_EM_PRIMEIRA_PESSOA = re.compile(r"\beu (?:tenho|to com|tou com|estou com|fiz|vou fazer) (\d{1,3}) anos\b")
+_CONDICAO_DE_QUEM_FALA = re.compile(
+    r"\b(?:sou|estou|to|tou|fiquei|vivo)\s+(?:\w+\s+){0,2}?(?:cadeirante|deficiente|surd\w*|ceg[oa]|auditiv\w*|autista|"
+    r"acamad\w*|paraplegic\w*|tetraplegic\w*|amputad\w*|doente|especial|pcd)\b|\bcadeira de rodas\b|"
+    r"\b(?:eu tenho|tenho|to com|tou com|estou com|sofro de|sofro com)\s+(?:\w+\s+){0,2}?(?:autismo|tea|tdah|deficiencia|"
+    r"cancer|doenca\w*|depressao|ansiedade|esquizofrenia|bipolar\w*|epilepsia|sindrome|paralisia|avc|hiv|sequela\w*|"
+    r"transtorno\w*|problema\w* (?:de saude|na|no|nas|nos|psiq\w*|mental\w*)|artrose|hernia|lupus|diabetes)\b")
+
+
 def _conferir_bpc(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], produto: Any,
-                  texto_lead: str) -> None:
+                  texto_lead: str, fatos_conhecidos: dict[str, Any] | None = None) -> None:
     """Conferências determinísticas dos fatos do BPC (pedido de aposentar, renda de programa social, carnê)."""
     from app.cerebro import catalogo
 
@@ -624,9 +705,18 @@ def _conferir_bpc(extracao: Extracao, historico: list[dict[str, str]], novas: li
         return
     pede_aposentar = bool(PEDIDO_DE_APOSENTAR.search(texto_lead)) and not _JA_APOSENTADO.search(texto_lead)
     pergunta = normalizar(resposta_curta.ultima_pergunta(historico))
+    conhecidos = fatos_conhecidos or {}
+    relacao_nova = next((f.valor for f in extracao.fatos if f.chave == "beneficiario_relacao"), None)
+    relacao = str(relacao_nova or conhecidos.get("beneficiario_relacao") or "")
     for fato in list(extracao.fatos):
         trecho = normalizar(fato.trecho)
-        if fato.chave == "recebe_beneficio" and pede_aposentar and (
+        if fato.chave == "beneficiario_relacao" and trecho and set(trecho.split()) <= _SO_SIM_OU_NAO:
+            _descartar(extracao, fato, "sim_nao_nao_diz_quem_recebe")
+        elif (fato.chave == "beneficiario_idade" and relacao not in ("", "proprio")
+              and (achado := _IDADE_EM_PRIMEIRA_PESSOA.search(trecho)) and achado.group(1) == str(fato.valor)
+              and not _CONDICAO_DE_QUEM_FALA.search(texto_lead)):
+            _descartar(extracao, fato, "idade_de_quem_fala")
+        elif fato.chave == "recebe_beneficio" and pede_aposentar and (
                 fato.valor == "aposentadoria" or (fato.valor == "bpc" and PEDIDO_DE_APOSENTAR.search(trecho))):
             _descartar(extracao, fato, "pedido_de_aposentar")
         elif fato.chave == "recebe_beneficio" and fato.valor == "pensao_morte" and not _PENSAO_DE_MORTE.search(

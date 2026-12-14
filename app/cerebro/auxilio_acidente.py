@@ -109,16 +109,24 @@ GUIA_DO_VINCULO = (
     "registrada. empregado_sem_registro: trabalhava para patrão ou empresa sem carteira (\"não era registrado\", \"iam "
     "assinar\", \"o patrão pagava o INSS pra mim\", doméstica ou cuidadora sem registro, diária para o mesmo patrão). Com "
     "duas respostas seguidas, vale a que fala da época. Pescador ou pescadora artesanal (vive da pesca, com ou sem "
-    "carteira de pescador) é rural: segurado especial, igual ao trabalhador da roça (decisão do dono, 10/12).")
+    "carteira de pescador) é rural: segurado especial, igual ao trabalhador da roça (decisão do dono, 10/12). Carteira "
+    "assinada DEPOIS do acidente (\"assim que me acidentei assinaram minha carteira\") = empregado_sem_registro. CAT "
+    "aberta (\"fizeram a CAT\", \"cati\") = clt, salvo se disse que não era registrado. nao_sabe só quando ele diz que não "
+    "sabe o VÍNCULO; \"não lembro o mês nem o ano\" é da data, não do vínculo. \"Não trabalho como MEI\" respondendo à "
+    "pergunta da carteira é \"Não, trabalho como MEI\".")
 GUIA_DO_AUXILIO_DOENCA = (
     "sim | nao. sim só se o INSS PAGOU por causa DESTE acidente. INPS, encostado, me assistiram ou recebi do INSS = sim. "
     "Recebeu um tempo e depois cortaram ou negaram a prorrogação = sim. Pediu e o INSS negou, recurso negado, DPVAT, "
     "seguro de vida ou privado, indenização da empresa ou atestado de poucos dias sem pagamento do INSS = nao. Auxílio "
-    "por outra doença = nao (anote em acidente_descricao).")
+    "por outra doença = nao (anote em acidente_descricao). Afastado com a EMPRESA pagando = nao. \"Afastado\" ou "
+    "\"parado\" sem dizer que o INSS pagou, \"hoje estou sem trabalhar\" ou um \"sim\" que responde a outra pergunta "
+    "(documento, sequela): não preencha. Se o lead disser \"não\" e logo corrigir (\"foi sim, fiquei 3 meses\"), vale a "
+    "correção.")
 GUIA_DO_APOSENTADO = (
     "sim | nao: recebe aposentadoria HOJE, do próprio lead. Aposentadoria cortada, cessada, suspensa ou perdida = nao. "
     "Dei entrada, estou encaminhando, vou me aposentar, esperando aposentar ou está na justiça = nao. Encostado, afastado "
-    "ou auxílio-doença = nao. Aposentadoria de outra pessoa da casa: não preencha.")
+    "ou auxílio-doença = nao. Aposentadoria de outra pessoa da casa: não preencha. \"Sim\" a \"já pediu aposentadoria?\" "
+    "diz que PEDIU, não que recebe: não preencha sim.")
 GUIA_DO_JA_RECEBE = (
     "sim | nao | nao_sabe. sim quando recebe HOJE, todo mês, o auxílio-acidente (B36/B94) por ESTE acidente. O lead pode "
     "chamar de pecúlio, auxílio vitalício, meio salário, metade do salário até aposentar ou ajuda que paga junto com o "
@@ -162,6 +170,11 @@ def validar_valor(chave: str, valor: Any) -> Any | None:
     if chave not in FATOS:
         return None
     regra = FATOS[chave]
+    if chave in ("nome", "acidentado_nome"):
+        # 13/12 (lead real, Elson): "eu não tive acidente" virou acidentado_nome. Nome de pessoa passa pela mesma
+        # conferência do nome do lead (saudação, frase, relato e tratamento não são nome).
+        from app.cerebro.catalogo import nome_valido
+        return nome_valido(valor)
     if chave == "uf":
         # Sigla, sempre: "Minas gerais" gravado em uf travava o contrato (cortava "MI") e o CEP não corrigia.
         from app.contrato.dados import normalizar_uf
