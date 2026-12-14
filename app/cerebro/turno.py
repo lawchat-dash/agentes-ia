@@ -1227,6 +1227,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                                         permitidas)):
             # Trava de mídia: no refazer, o áudio errado da 1ª tentativa NÃO volta (teste real 13/12, rodada 8).
             guardas.append(_Guarda("honorario_de_outro_beneficio", errado))
+        if _beneficiario_adulto_no_bpc_infantil(produto, saida.fatos_depois) and any(
+                _e_midia_de_crianca(m) for m in mensagens):
+            # 14/12 (Elson 71cf45a7): o Closer mandou o áudio de explicação feito para criança a um adulto; o filtro tirou
+            # o áudio, o anúncio e a pergunta, a resposta ficou vazia e o lead ficou sem resposta (3 retomadas iguais).
+            # Trava de mídia: refaz em texto, e no refazer a mídia de criança não volta.
+            guardas.append(_Guarda("midia_de_crianca", ORIENTACAO_MIDIA_DE_CRIANCA))
         textos_ditos = [m["texto"] for m in mensagens if m["tipo"] == "texto"]
         if not destino and (sem_abertura := _apresentacao_faltando(
                 entrada, textos_ditos,
@@ -4605,11 +4611,22 @@ def _sem_anuncio_orfao(entrada: Entrada, saida: "Saida", original: list[dict[str
     return mensagens + [{"tipo": "texto", "texto": pergunta}]
 
 
+ORIENTACAO_MIDIA_DE_CRIANCA = (
+    "Quem vai receber o benefício é adulto: o áudio ou vídeo que você escolheu é feito para criança e não vai. Nesta "
+    "resposta não mande mídia: explique em texto curto (2 ou 3 frases), falando do adulto, e termine com a pergunta do "
+    "roteiro.")
+
+
+def _e_midia_de_crianca(m: dict[str, Any]) -> bool:
+    url = str(m.get("url") or "")
+    return m.get("tipo") == "midia" and bool(_MIDIA_DE_CRIANCA.search(
+        normalizar_texto(url).replace(" ", "-") + " " + url.lower()))
+
+
 def _sem_midia_de_crianca_para_adulto(produto: Any, saida: "Saida", mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not _beneficiario_adulto_no_bpc_infantil(produto, saida.fatos_depois):
         return mensagens
-    ficam = [m for m in mensagens if not (m.get("tipo") == "midia" and _MIDIA_DE_CRIANCA.search(
-        normalizar_texto(str(m.get("url") or "")).replace(" ", "-") + " " + str(m.get("url") or "").lower()))]
+    ficam = [m for m in mensagens if not _e_midia_de_crianca(m)]
     if len(ficam) == len(mensagens) or not any(m.get("tipo") == "texto" for m in ficam):
         return mensagens                       # sem outro texto, a mídia fica (melhor que a resposta vazia)
     saida.eventos.append(_evento("midia_de_crianca_para_adulto", "info", "lawchat",
@@ -9875,7 +9892,8 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
 # insistência segue como antes (há motivos do roteiro que não viram fato, como o AVC).
 _PASSA_PARA_A_EQUIPE = re.compile(r"\b(?:passar|passo|encaminhar|encaminho|levar|levo)\b.{0,70}\bequipe\b|\bequipe\b.{0,30}"
                                   r"\b(?:vai|vao|pode|podem) (?:olhar|analisar|avaliar|cuidar|falar)")
-_TRAVAS_DE_MIDIA = {"midia_desconhecida", "midia_repetida", "disse_que_enviou", "honorario_de_outro_beneficio"}
+_TRAVAS_DE_MIDIA = {"midia_desconhecida", "midia_repetida", "disse_que_enviou", "honorario_de_outro_beneficio",
+                    "midia_de_crianca"}
 _PERGUNTA_DO_GRUPO = re.compile(r"\bquem (?:mais )?mora\b|\bmora(?:m)? (?:na mesma casa|junto|com voce)\b")
 _FALA_DO_LAUDO = re.compile(r"\b(?:laudo\w*|relatorio\w*|atestado\w*|cid)\b")
 

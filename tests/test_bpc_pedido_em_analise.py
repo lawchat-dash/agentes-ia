@@ -34,3 +34,23 @@ def test_andamento_do_pedido_nao_vira_cliente_antigo_no_bpc():
     # Fora do BPC: andamento sem dizer onde ainda é cliente antigo; pedido no INSS, não.
     assert turno._cliente_antigo_pela_fala(entrada(["como está o andamento do meu pedido?"], prod=AA))
     assert turno._cliente_antigo_pela_fala(entrada(["como está o andamento do meu pedido no INSS?"], prod=AA)) == ""
+
+
+async def test_midia_de_crianca_para_adulto_refaz_em_texto():
+    """14/12 (Elson 71cf45a7): áudio de criança para adulto; o filtro tirou áudio, anúncio e pergunta, a resposta ficou
+    vazia e o lead ficou sem resposta. Agora a trava refaz em texto e a mídia de criança não volta."""
+    from app.modelo import ModeloFalso
+    from tests.test_noite_motor_4 import extrai, resposta
+
+    url = "https://midia.exemplo/audios/como-funciona-o-bpc-para-a-crianca.ogg"
+    modelo = ModeloFalso({"extrator": extrai(),
+                          "etapa": [resposta("Vou te mandar um áudio que explica.", url, "Conseguiu entender?"),
+                                    resposta("O BPC é um salário mínimo por mês para quem tem deficiência. "
+                                             "Posso seguir com o seu caso?")]})
+    saida = await turno.processar(modelo, entrada(["Sim"], etapa="closer", fatos={"beneficiario_idade": 45},
+                                                  instrucao=f"Explique com o áudio {url}",
+                                                  midias_roteiro={"Explicação BPC criança": url}))
+    etapa = [p["conteudo"] for p in modelo.pedidos if p["papel"] == "etapa"]
+    assert len(etapa) == 2 and "Quem vai receber o benefício é adulto" in etapa[1]
+    assert not any(m.get("tipo") == "midia" for m in saida.mensagens)
+    assert saida.mensagens and saida.mensagens[-1]["texto"].endswith("Posso seguir com o seu caso?")
