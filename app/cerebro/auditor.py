@@ -95,18 +95,6 @@ PARTES: dict[str, tuple[str, str, str, str, str, str]] = {
         "pediu chamada de vídeo (isso seria quer_videochamada); só passou o número de telefone; pediu áudio; nenhuma menção",
         'Pergunte o melhor horário, sem garantir. Tom: "Claro! Vou pedir para a nossa equipe te ligar. Qual o melhor horário para você?"',
         "Siga a conversa; não ofereça ligação."),
-    "parceria_comercial": (
-        "CONTATO COMERCIAL (NÃO É LEAD)", "encaminha o contato ao responsável do escritório",
-        "oferece serviço, parceria, indicação paga, anúncio, sistema ou venda ao escritório; não procura benefício para si nem para alguém da família",
-        "procura benefício para si; indica um parente ou conhecido que precisa do benefício; fala por um grupo de pessoas que precisam do benefício (isso é indicacao_em_grupo); só perguntou como o escritório trabalha",
-        'Sem falar de benefício. Tom: "Obrigado pelo contato! Vou repassar a sua mensagem para o responsável do escritório, que retorna por aqui, combinado?"',
-        "Siga a conversa do benefício."),
-    "indicacao_em_grupo": (
-        "LEAD FALA POR UM GRUPO DE PESSOAS", "avisa a equipe e a conversa segue com uma pessoa por vez",
-        "fala por várias pessoas que não são da família (projeto social, ONG, igreja, associação, CRAS, agente de saúde); diz que tem vários casos ou muitas pessoas para o benefício",
-        "indica só um parente ou conhecido; oferece serviço, parceria ou venda ao escritório (isso é contato comercial); fala só do próprio caso",
-        'Agradeça e comece por uma pessoa. Tom: "Que bom que você está ajudando essas pessoas! Vou avisar a nossa equipe sobre o grupo. Podemos começar por uma delas?"',
-        "Siga a conversa."),
     "deficiencia_auditiva": (
         "LEAD COM DEFICIÊNCIA AUDITIVA", "avisa a equipe e a conversa segue só por texto",
         "diz que é surdo, tem deficiência auditiva ou não consegue ouvir áudios por causa da audição",

@@ -81,22 +81,6 @@ def test_nao_confunde_com_pedido_para_parar(texto):
     assert not regras.pediu_para_parar(texto)
 
 
-def test_acoes_do_lead_parado():
-    config = {"funcoes": {"crm": True, "avisos": True},
-              "automacoes": {"lead_parado": {"adicionar_etiquetas": ["⏸️ Parado"], "coluna_crm": "c9"}}}
-    acoes = automacoes.acoes_do_lead_parado(config, {"id_painel": "p1"}, id_lead="L", id_followup="F", avisos={"lead_parado"})
-    assert [a["tipo"] for a in acoes] == ["nota", "preparar_aviso", "mover_card", "etiquetar", "etiquetar"]
-    assert acoes[-1]["dados"]["adicionar"] == [automacoes.ETIQUETA_NUNCA_RESPONDEU]
-    assert acoes[0] == {"tipo": "nota", "chave_unica": "L:lead_parado:F", "dados": {"texto": "Lead parado: retomar contato"}}
-    assert acoes[1]["dados"] == {"evento": "lead_parado"} and acoes[3]["dados"]["adicionar"] == ["⏸️ Parado"]
-    # Nota configurada troca a padrão (sai uma só); sem automação nem aviso, sai só a nota.
-    proprio = automacoes.acoes_do_lead_parado({"funcoes": {"avisos": True}, "automacoes": {"lead_parado": {"nota": "Ligar para o lead"}}},
-                                              None, id_lead="L", id_followup="F")
-    assert proprio[0] == {"tipo": "nota", "chave_unica": "L:lead_parado:F", "dados": {"texto": "Ligar para o lead"}}
-    # Sem automação nem aviso: a nota e a etiqueta "Nunca Respondeu" (vale para todos os escritórios, 13/12).
-    assert [a["tipo"] for a in automacoes.acoes_do_lead_parado({}, None, id_lead="L", id_followup="F")] == ["nota", "etiquetar"]
-
-
 # ------------------------------------------------------------------ banco local
 @pytest.fixture
 async def fu():
@@ -226,43 +210,3 @@ async def test_pedido_para_parar_cancela_e_marca(fu):
     assert await servico.agendar(pool, str(d["lead"]), datetime.now(timezone.utc)) is not None
 
 
-@COM_BANCO
-async def test_lead_parado_vira_tarefa_da_equipe_uma_vez(fu):
-    pool, montar, proximo, linhas, disparador, _servico = fu
-    d = await montar(respondeu=True, funcoes={"avisos": True, "crm": True},
-                     automacoes_cfg={"lead_parado": {"adicionar_etiquetas": ["⏸️ Parado"]}})
-    await pool.execute(
-        """insert into agentesia_notificacoes (id_escritorio, tipo_evento, nome, modelo_mensagem, destinatarios)
-           values ($1, 'lead_parado', 'Lead parado', 'Retomar {{nome}}', '[{"numero": "11977776666"}]'::jsonb)""", d["esc"])
-    for _ in range(3):
-        await proximo(d)
-    assert [r["passo"] for r in await linhas(d)] == [0, 1, 2, 3]                     # 3 enviados, o 4º pendente
-
-    assert await disparador.varrer_parados() == 0                                   # o 3º acabou de sair: espera 24 h
-    await pool.execute("update agentesia_followups set enviado_em = now() - interval '2 hours' where id_lead = $1 and passo = 1", d["lead"])
-    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1 and passo = 2", d["lead"])
-    assert await disparador.varrer_parados() == 1
-    acoes = {r["tipo"]: r for r in await pool.fetch(
-        "select tipo, chave_unica, dados from agentesia_acoes where id_lead = $1 and chave_unica not like '%:enviado'", d["lead"])}
-    nota = json.loads(acoes["nota"]["dados"]) if isinstance(acoes["nota"]["dados"], str) else acoes["nota"]["dados"]
-    assert nota == {"texto": "Lead parado: retomar contato"} and ":lead_parado:" in acoes["nota"]["chave_unica"]
-    assert "preparar_aviso" in acoes and "etiquetar" in acoes                          # aviso à equipe e a etiqueta do gatilho
-    evento = await pool.fetchrow("select gravidade, responsavel, descricao from agentesia_eventos where id_lead = $1 and tipo = 'lead_parado'", d["lead"])
-    assert (evento["gravidade"], evento["responsavel"]) == ("info", "lead") and "3 follow-ups sem resposta" in evento["descricao"]
-    assert await disparador.varrer_parados() == 0                                   # uma vez por ciclo
-    assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'lead_parado'", d["lead"]) == 1
-
-    # Lead que respondeu depois do 3º toque não é parado; desligado por config (lead_parado_apos = 0) também não.
-    d2 = await montar(respondeu=True)
-    for _ in range(3):
-        await proximo(d2)
-    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1 and passo = 2", d2["lead"])
-    await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, 'lead', 'texto', 'oi', now())",
-                       d2["esc"], d2["lead"])
-    assert await disparador.varrer_parados() == 0
-    d3 = await montar(respondeu=True)
-    await pool.execute("update agentesia_agentes set config = jsonb_set(config, '{followup,limites,lead_parado_apos}', '0') where id = $1", d3["agente"])
-    for _ in range(3):
-        await proximo(d3)
-    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1 and passo = 2", d3["lead"])
-    assert await disparador.varrer_parados() == 0

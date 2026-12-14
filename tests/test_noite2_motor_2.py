@@ -52,22 +52,6 @@ def _lote_nao_ouvido(fatos=None):
                      novas_de_audio=[NAO_OUVIDO])
 
 
-async def test_dois_audios_nao_ouvidos_seguidos_avisam_sem_pausar():
-    modelo, primeiro = await _lote_nao_ouvido()
-    assert primeiro.fatos_depois.get(turno.MARCA_AUDIO_NAO_OUVIDO) == 1
-    assert "audio_nao_ouvido" not in primeiro.sinais
-    assert turno.LINHA_AUDIO_NAO_OUVIDO_DE_NOVO not in conteudos(modelo)[0]
-    modelo, segundo = await _lote_nao_ouvido(dict(primeiro.fatos_depois))
-    assert "audio_nao_ouvido" in segundo.sinais and segundo.estado_lead is None
-    evento = next(e for e in segundo.eventos if e["tipo"] == "sinal_audio_nao_ouvido")
-    assert evento["detalhe"]["pausa"] is False and evento["descricao"] == turno.AVISO_AUDIO_NAO_OUVIDO
-    assert turno.LINHA_AUDIO_NAO_OUVIDO_DE_NOVO in conteudos(modelo)[0]
-    modelo, terceiro = await _lote_nao_ouvido(dict(segundo.fatos_depois))
-    assert terceiro.fatos_depois.get(turno.MARCA_AUDIO_NAO_OUVIDO) == 3
-    assert "sinal_audio_nao_ouvido" not in tipos(terceiro)                     # o aviso vai uma vez (no 2º)
-    assert turno.LINHA_AUDIO_NAO_OUVIDO_DE_NOVO in conteudos(modelo)[0]
-
-
 async def test_conteudo_zera_o_contador():
     _, primeiro = await _lote_nao_ouvido()
     _, depois = await turno_com(["ele tem laudo sim"], fatos=dict(primeiro.fatos_depois))
@@ -88,13 +72,6 @@ async def test_primeira_resposta_leva_o_marcador_do_audio_ao_modelo():
     conteudo = conteudos(modelo)[0]
     novas = conteudo.split("MENSAGENS NOVAS DO LEAD:", 1)[1]
     assert NAO_OUVIDO in novas and "[áudio] " + COMECO not in novas
-
-
-def test_sinal_do_motor_sem_pausa_e_regra_da_conversa():
-    assert "audio_nao_ouvido" in sinais.DO_MOTOR and "audio_nao_ouvido" in sinais.SEM_PAUSA
-    assert "audio_nao_ouvido" in sinais.SINAIS
-    # Enxuto (29/11): a regra entra como linha (sistema) quando há áudio do lead (situação audio_do_lead).
-    assert "nunca diga que o áudio do lead não abriu, não chegou ou veio sem som" in         catalogo.REGRAS_DE_SITUACAO["audio_do_lead"]
 
 
 # ---------------------------------------------------------------- Autismo A22 / Maternidade A19: laço da transcrição

@@ -101,8 +101,9 @@ async def test_sinal_no_catalogo_pausa_com_prioridade_para_videochamada():
     modelo = ModeloFalso({"extrator": extrai(sinais_=["nao_sabe_ler", "quer_videochamada"]),
                           "auditor": {"valido": True, "motivo": "pediu", "mensagem": "Claro! Qual o melhor dia e horário?"}})
     saida = await turno.processar(modelo, entrada(["não sei ler, dá pra fazer chamada de vídeo?"], modelo_auditor="auditor"))
-    assert saida.sinais == ["quer_videochamada", "nao_sabe_ler"]
-    assert (saida.estado_lead, saida.motivo_estado) == ("pausado", "sinal:quer_videochamada,nao_sabe_ler")
+    # Dono, 14/12: com "não sabe ler" junto, a IA sai sem mandar nada (ele não leria) e o motivo começa por ele.
+    assert saida.sinais == ["nao_sabe_ler", "quer_videochamada"] and saida.mensagens == []
+    assert (saida.estado_lead, saida.motivo_estado) == ("pausado", "sinal:nao_sabe_ler,quer_videochamada")
     assert "SOLICITOU VÍDEO CHAMADA" in modelo.pedidos[1]["sistema"]       # a videochamada foi auditada primeiro
     assert not [p for p in modelo.pedidos if p["papel"] == "etapa"]       # o agente não fala depois do sinal
     gatilhos = automacoes.gatilhos_do_turno(primeira_resposta=False, etapa_antes="sdr", etapa_depois="sdr",

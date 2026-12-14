@@ -199,15 +199,11 @@ async def test_agente_decide_nao_enviar_e_o_ciclo_vira_tarefa_da_equipe(base):
     assert [(r["situacao"], r["motivo"]) for r in await linhas(d)][-1] == ("cancelado", "agente_decidiu_nao_enviar")
     assert "vai mandar o laudo" in await pool.fetchval(
         "select descricao from agentesia_eventos where id_lead = $1 and tipo = 'followup_agente_decidiu_nao_enviar'", d["lead"])
-    # 24 h depois do último toque que saiu, sem resposta: lead parado (mesmo antes do 3º toque).
-    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1 and situacao = 'enviado'", d["lead"])
-    assert await fu.varrer_parados() == 1
-    assert "1 follow-ups sem resposta" in await pool.fetchval(
-        "select descricao from agentesia_eventos where id_lead = $1 and tipo = 'lead_parado'", d["lead"])
+    # O aviso de lead parado saiu (dono, 14/12): o ciclo só termina, sem tarefa nem evento.
 
 
 @COM_BANCO
-async def test_nunca_respondeu_recebe_2_e_vira_lead_parado(base):
+async def test_nunca_respondeu_recebe_2(base):
     from app.modelo import ModeloFalso
     pool, montar, disparador, enviadas, linhas = base
     d = await montar({"limites": dict(regras.LIMITES_PADRAO),
@@ -219,16 +215,7 @@ async def test_nunca_respondeu_recebe_2_e_vira_lead_parado(base):
         await pool.execute("update agentesia_mensagens set enviada_em = now() - interval '3 hours' where id_lead = $1", d["lead"])
         await fu.rodar_uma_vez()
     assert [(r["passo"], r["situacao"]) for r in await linhas(d)] == [(0, "enviado"), (1, "enviado")]   # e nada depois
-    assert await fu.varrer_parados() == 0                                                                # ainda não deu 24 h
-    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1", d["lead"])
-    assert await fu.varrer_parados() == 1
-    # Follow-up desligado: não vira tarefa.
-    d2 = await montar({"limites": dict(regras.LIMITES_PADRAO)})
-    await pool.execute("insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para, situacao, enviado_em) "
-                       "values ($1, $2, $3, 1, $4, now(), 'enviado', now() - interval '25 hours')", d2["esc"], d2["lead"], d2["agente"], d2["base"])
-    await pool.execute("update agentesia_followups set situacao = 'cancelado' where id_lead = $1 and situacao = 'pendente'", d2["lead"])
-    await pool.execute("update agentesia_agentes set config = jsonb_set(config, '{followup,ativo}', 'false') where id = $1", d2["agente"])
-    assert await fu.varrer_parados() == 0
+    assert not hasattr(fu, "varrer_parados")                       # lead parado saiu (dono, 14/12)
 
 
 @COM_BANCO

@@ -2275,6 +2275,8 @@ class Atendimento:
                              "Responda manualmente.",
         "analise_manual": "🔎 Caso para a equipe avaliar ({detalhe}). A IA saiu da conversa: responda manualmente.",
         "sinal": "🔔 O lead precisa de atenção da equipe ({detalhe}). A IA saiu da conversa: responda manualmente.",
+        # Dono (14/12): a IA não manda nada a quem não sabe ler; a nota diz isso e pede o atendimento por áudio.
+        "sinal_nao_sabe_ler": "📵 Lead não sabe ler: a IA não enviou mensagem e saiu da conversa. Responda por áudio.",
         "sinal_sem_pausa": "🔔 Atenção da equipe: o lead {detalhe}. A IA segue a conversa; acompanhe por aqui.",
         # Leva 1 (25/11): passagens decididas pelo código (B3, B6, B7), sempre com a ficha do caso.
         "formato_invalido": "⚠️ A IA respondeu fora do formato e saiu da conversa (o lead recebeu a mensagem padrão). "
@@ -2288,7 +2290,8 @@ class Atendimento:
     }
 
     # Notas de quando a IA sai da conversa: dizem que ela foi desativada e como religar (teste do dono, 30/11).
-    NOTAS_QUE_PAUSAM = frozenset({"pediu_humano", "trava_persistente", "analise_manual", "sinal", "formato_invalido",
+    NOTAS_QUE_PAUSAM = frozenset({"pediu_humano", "trava_persistente", "analise_manual", "sinal", "sinal_nao_sabe_ler",
+                                  "formato_invalido",
                                   "trocas_demais", "fora_do_tema_repetido", "pedido_repetido"})
     # Pedido do dono (09/12): sem "para religar, tire a etiqueta" (por ora não há opção de reativar por ali).
     RELIGAR_PELA_ETIQUETA = " 🤖 IA desativada nesta conversa (etiqueta \"🤖 IA Desativada\")."
@@ -2320,7 +2323,8 @@ class Atendimento:
         trava = tipo                                         # cada sinal tem a própria trava de 6 h
         if tipo.startswith("sinal_") and tipo != "sinal_recusado":
             sinal = tipo.removeprefix("sinal_")
-            tipo, detalhe, inteiro = ("sinal_sem_pausa" if sem_pausa else "sinal",
+            tipo, detalhe, inteiro = ("sinal_sem_pausa" if sem_pausa else
+                                      "sinal_nao_sabe_ler" if sinal == "nao_sabe_ler" else "sinal",
                                       automacoes.NOMES_SINAIS.get(sinal, sinal.replace("_", " ")), True)
         modelo = self.NOTAS_DE_PROBLEMA.get(tipo)
         if not modelo or not lead.id_sessao_helena or self._desligada_de_vez(lead):

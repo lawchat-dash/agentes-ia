@@ -198,8 +198,8 @@ async def test_avisos_conta_catalogo_e_formato_guardado(ambiente):  # noqa: F811
     assert config["avisos_numero_envio"] == comum["id"] and len(config["avisos_destinatarios"]) == 2
 
     # Editar a mensagem de um aviso desligado não liga; desligar pelo cartão desliga.
-    assert (await cliente.put("/api/avisos/item/videochamada", headers=h, json={"modelo": "📹 {{nome}} quer vídeo"})).status_code == 200
-    video = await pool.fetchrow("select habilitada, modelo_mensagem from agentesia_notificacoes where id_escritorio = $1::uuid and tipo_evento = 'sinal:quer_videochamada'", esc)
+    assert (await cliente.put("/api/avisos/item/fora_do_chat", headers=h, json={"modelo": "📹 {{nome}} quer vídeo"})).status_code == 200
+    video = await pool.fetchrow("select habilitada, modelo_mensagem from agentesia_notificacoes where id_escritorio = $1::uuid and tipo_evento = 'fora_do_chat'", esc)
     assert video["habilitada"] is False and video["modelo_mensagem"] == "📹 {{nome}} quer vídeo"
     assert (await cliente.put("/api/avisos/item/lead_qualificado", headers=h, json={"ligado": False})).status_code == 200
     tela = (await cliente.get("/api/avisos", headers=h)).json()

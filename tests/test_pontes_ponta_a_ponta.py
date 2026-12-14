@@ -145,8 +145,8 @@ def test_textos_das_pontes_sem_codigo_nem_nome_generico():
     assert regras["etapa:closer"]["nota"] == "🔄 Lead passou para o agente Closer."
     # Passagens para a equipe que não tinham aviso na tela: análise manual, ligação, presencial, auditiva, comercial.
     from app.gestao.rotas_avisos import TODAS_AS_CHAVES
-    for tipo in ("etapa:analise_manual", "sinal:ligacao_telefonica", "sinal:atendimento_presencial",
-                 "sinal:deficiencia_auditiva", "sinal:parceria_comercial", "contrato_falhou", "trava"):
+    for tipo in ("etapa:analise_manual", "sinal:ligacao_telefonica", "sinal:atendimento_presencial", "fora_do_chat",
+                 "sinal:deficiencia_auditiva", "contrato_falhou", "trava"):
         assert tipo in TODAS_AS_CHAVES, tipo
     gatilhos = automacoes.gatilhos_do_turno(primeira_resposta=False, etapa_antes="sdr", etapa_depois="sdr",
                                             motivo_estado="analise_manual:portao_preso", situacao="respondido", sinais=[])

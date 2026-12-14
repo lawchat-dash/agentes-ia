@@ -202,30 +202,3 @@ async def test_trava_leve_do_closer_que_segue_vendendo_o_bpc():
     assert "segue_vendendo_bpc" in codigos(saida)
     _, saida = await turno_com(["Não queria saber do BPC não"], [resposta(BENEFICIOS)], etapa="closer", prod=AA)
     assert "segue_vendendo_bpc" not in codigos(saida)
-
-
-# ---------------------------------------------------------------- Maternidade: assunto trabalhista registrado
-REGISTRADO = "Deixei registrado esse assunto para o escritório ver."
-
-
-@pytest.mark.parametrize("fala, dispara", [
-    ("minha empresa não depositou o FGTS", True),
-    ("ainda não recebi a rescisão", True),
-    ("foi uma demissão injusta, me mandaram embora grávida", True),
-    ("quero entrar com processo trabalhista", True),
-    ("fui demitida sem justa causa em março", False),         # fato do caso (desemprego), não assunto à parte
-    ("trabalhei de carteira assinada até 2024", False),
-])
-async def test_assunto_trabalhista_avisa_sem_pausar_e_a_frase_passa(fala, dispara):
-    _, saida = await turno_com([fala], [resposta(REGISTRADO + " Qual a data de nascimento do bebê?"),
-                                        resposta("Qual a data de nascimento do bebê?")], prod=SM)
-    assert ("assunto_trabalhista" in saida.sinais) is dispara and saida.estado_lead is None
-    assert ("registrou_sem_passar" in codigos(saida)) is not dispara       # sem o aviso, a frase seria falsa
-    if dispara:
-        evento = next(e for e in saida.eventos if e["tipo"] == "sinal_assunto_trabalhista")
-        assert evento["detalhe"]["pausa"] is False
-
-
-async def test_assunto_trabalhista_avisa_uma_vez_por_conversa():
-    _, saida = await turno_com(["e o FGTS?"], prod=SM, fatos={turno.MARCA_AVISO_TRABALHISTA: True})
-    assert "assunto_trabalhista" not in saida.sinais

@@ -18,8 +18,8 @@ Pesos padrão (previdenciário). Somam 10:
 Desqualificadores ZERAM a nota (faixa frio): etapa desqualificado, aposentado, já tem advogado no caso, sem sequela,
 servidor estatutário ou nunca trabalhou, disse que foi engano ou pediu para parar.
 
-Faixas: 0 a 3 frio, 4 a 6 morno, 7 a 10 quente. A primeira vez que chega a quente sai o evento "lead_quente" e o aviso à
-equipe ("Avisos à equipe", evento lead_quente) com nome, benefício, nota e motivos. Nunca com CPF.
+Faixas: 0 a 3 frio, 4 a 6 morno, 7 a 10 quente. O aviso de lead quente à equipe saiu (dono,
+14/12): a nota fica só no painel.
 
 Onde fica: agentesia_lead_fatos, chave "_temperatura" (fonte 'sistema'; chaves com "_" são de controle e não vão para o
 prompt). Valor: {"nota", "faixa", "motivos", "avisou_quente", "calculada_em"}. Sem migração.
@@ -288,48 +288,5 @@ async def atualizar(pool: Any, id_lead: str) -> dict[str, Any] | None:
             """insert into agentesia_lead_fatos (id_escritorio, id_lead, chave, valor, fonte)
                values ($1, $2, $3, $4::jsonb, 'sistema')""",
             dados["id_escritorio"], dados["id"], CHAVE, json.dumps(novo, ensure_ascii=False))
-        if cruzou:
-            await _lead_quente(conexao, dados, resultado)
     return resultado
 
-
-async def _lead_quente(conexao: Any, dados: dict[str, Any], resultado: dict[str, Any]) -> None:
-    from app import automacoes, notificacoes
-    from app.cerebro import sinais
-
-    beneficio = _beneficio(dados)
-    motivos = motivos_em_texto(resultado["motivos"])
-    await conexao.execute(
-        """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
-           values ($1, $2, 'lead_quente', 'info', 'lead', $3, $4::jsonb)""",
-        dados["id_escritorio"], dados["id"],
-        sem_cpf(f"Lead quente: nota {resultado['nota']}/10 ({motivos})."),
-        json.dumps({"nota": resultado["nota"], "faixa": resultado["faixa"], "motivos": resultado["motivos"],
-                    "beneficio": beneficio}, ensure_ascii=False))
-    config_agente = dados["config_agente"]
-    acoes: list[dict[str, Any]] = []
-    crm = _json(await conexao.fetchval(
-        "select config from agentesia_integracoes where id_escritorio = $1 and tipo = 'crm'", dados["id_escritorio"])) or {}
-    # Etiqueta, coluna do CRM e nota configuradas na automação "lead_quente" (o aviso sai abaixo, com nota e motivos).
-    acoes += automacoes.montar_acoes(config_agente, crm if isinstance(crm, dict) else {}, ["lead_quente"],
-                                     id_lead=str(dados["id"]), id_turno="temperatura", contexto=f"Nota {resultado['nota']}/10: {motivos}")
-    aviso = await conexao.fetchrow(
-        "select * from agentesia_notificacoes where id_escritorio = $1 and tipo_evento = 'lead_quente' and habilitada",
-        dados["id_escritorio"])
-    if aviso and (config_agente.get("funcoes") or {}).get("avisos"):
-        destinatarios = notificacoes.filtrar_destinatarios(_json(aviso["destinatarios"]) or [], dados["numero_canal"])
-        valores = notificacoes.valores_do_aviso(
-            evento="lead_quente", nome=dados["nome"], telefone=dados["telefone_normalizado"], produto=beneficio,
-            etapa=notificacoes.NOMES_DE_EVENTO.get(f"etapa:{dados['etapa']}", dados["etapa"]),
-            link_conversa=sinais.link_da_conversa(dados["config_escritorio"], dados["id_sessao_helena"]))
-        texto = notificacoes.texto_lead_quente(aviso["modelo_mensagem"], valores, nota=resultado["nota"],
-                                               faixa=resultado["faixa"], motivos=motivos, beneficio=beneficio)
-        for d in destinatarios:
-            acoes.append({"tipo": "notificar", "chave_unica": f"{dados['id']}:lead_quente:{d.numero}",
-                          "dados": {"de": dados["numero_canal"], "para": d.numero, "rotulo": d.rotulo, "texto": texto,
-                                    "tipo_canal": dados["tipo_canal"], "evento": "lead_quente"}})
-    for a in acoes:
-        await conexao.execute(
-            """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
-               values ($1, $2, $3, $4, $5::jsonb) on conflict (chave_unica) do nothing""",
-            dados["id_escritorio"], dados["id"], a["tipo"], a["chave_unica"], json.dumps(a["dados"], ensure_ascii=False))

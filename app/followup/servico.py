@@ -9,11 +9,10 @@ A cada AGENTESIA_FOLLOWUP_INTERVALO_S (padrão 60 s) o disparador:
 4. o agente do lead (o da etapa atual, com a voz dele) escreve a mensagem (ou sai o texto fixo / modelo aprovado);
 5. confere de novo logo antes de enviar, envia pela conta do escritório, grava na conversa (memória da IA), deixa a
    nota "Follow-up N de T enviado" no atendimento e agenda o passo seguinte (ou, no fim, a desistência).
-Lead parado (todas as tentativas sem resposta) vira tarefa da equipe em varrer_parados.
 
 Regras da OAB e da Meta (regras.py): quem nunca respondeu à IA recebe no máximo `max_toques_sem_resposta`; o penúltimo
-toque oferece parar; pedido para parar na última mensagem do lead cancela tudo (lead_pediu_para_parar). Lead parado:
-24 h depois do 3º toque sem resposta vira tarefa da equipe (varrer_parados).
+toque oferece parar; pedido para parar na última mensagem do lead cancela tudo (lead_pediu_para_parar). O aviso de lead parado saiu (dono, 14/12).
+
 Depois de cada turno o agendar também chama o gancho da nota do lead (automacoes.depois_do_turno).
 """
 
@@ -302,10 +301,6 @@ class Disparador:
                 await self.rodar_uma_vez()
             except Exception:
                 log.exception("falha no disparador de follow-up")
-            try:
-                await self.varrer_parados()
-            except Exception:
-                log.exception("falha na varredura de leads parados")
             try:                                       # follow-up ausente e avisos (app/vigia.py), de 10 em 10 min
                 from app import vigia
                 await vigia.rodar_se_for_hora(self._pool)
@@ -318,9 +313,6 @@ class Disparador:
 
     def parar(self) -> None:
         self._parar.set()
-
-    async def varrer_parados(self, limite: int = 20) -> int:
-        return await varrer_parados(self._pool, limite)
 
     async def rodar_uma_vez(self, limite: int = 5) -> int:
         reservados = await self._pool.fetch(
@@ -773,64 +765,3 @@ class Disparador:
                       reservado_ate = null where id = $1 and situacao = 'reservado'""", f["id"], erro[:200])
 
 
-# ------------------------------------------------------------------ lead parado (B12)
-_PARADOS = """
-    select f.id, f.id_escritorio, f.id_lead, f.passo, f.base, f.enviado_em, a.config as config_agente
-    from agentesia_followups f
-    join agentesia_leads l on l.id = f.id_lead
-    join agentesia_agentes a on a.id = f.id_agente
-    cross join lateral (select coalesce((a.config->'followup'->'limites'->>'lead_parado_apos')::int, $2) as apos) lp
-    left join agentesia_agente_etapas et on et.id = l.id_etapa
-    where f.situacao = 'enviado' and f.enviado_em <= now() - make_interval(hours => $1)
-      and f.enviado_em > now() - interval '30 days'
-      and lp.apos > 0 and f.passo < jsonb_array_length(coalesce(a.config->'followup'->'passos', '[]'::jsonb))
-      -- o toque lead_parado_apos (3º) ou o último que este lead recebeu, se o ciclo acabou antes (quem nunca respondeu
-      -- recebe só 2; o agente de follow-up decidiu não enviar; falhou sem próximo)
-      and (f.passo + 1 = lp.apos
-           or (f.passo + 1 < lp.apos and not exists (
-                 select 1 from agentesia_followups g where g.id_lead = f.id_lead and g.base = f.base and g.passo > f.passo
-                   and g.situacao in ('pendente', 'reservado', 'enviado'))))
-      and a.situacao = 'ativo' and coalesce(a.config->'followup'->>'ativo', 'false') = 'true'
-      and l.estado = 'ativo' and coalesce(et.codigo, '') not in ('desqualificado', 'contrato_assinado')
-      and not exists (select 1 from agentesia_mensagens m where m.id_lead = f.id_lead and m.autor in ('lead', 'humano')
-                      and m.enviada_em > f.base)
-      and not exists (select 1 from agentesia_contratos k where k.id_lead = f.id_lead and k.situacao = 'assinado')
-      and not exists (select 1 from agentesia_acoes x where x.chave_unica = f.id_lead::text || ':lead_parado:' || f.id::text)
-    order by f.enviado_em limit $3"""
-
-
-async def varrer_parados(pool: asyncpg.Pool, limite: int = 20) -> int:
-    """Lead parado vira tarefa da equipe: 24 h depois do 3º toque (lead_parado_apos) sem resposta do lead nem da equipe
-    (ou do último toque, se este lead recebeu menos: quem nunca respondeu à IA fica nos 2),
-    põe na fila a nota "Lead parado: retomar contato", a etiqueta/coluna/aviso do gatilho "lead_parado" e grava o
-    evento lead_parado. Uma vez por ciclo de follow-up (a chave da nota leva o id do toque). Devolve quantos."""
-    from app import automacoes
-
-    linhas = await pool.fetch(_PARADOS, regras.LEAD_PARADO_ESPERA_H, regras.LEAD_PARADO_APOS, limite)
-    feitos = 0
-    for r in linhas:
-        config_agente = r["config_agente"] if isinstance(r["config_agente"], dict) else json.loads(r["config_agente"] or "{}")
-        crm = await pool.fetchval("select config from agentesia_integracoes where id_escritorio = $1 and tipo = 'crm'", r["id_escritorio"])
-        avisos = {x["tipo_evento"] for x in await pool.fetch(
-            "select tipo_evento from agentesia_notificacoes where id_escritorio = $1 and habilitada", r["id_escritorio"])}
-        acoes = automacoes.acoes_do_lead_parado(config_agente, crm if isinstance(crm, dict) else json.loads(crm or "{}"),
-                                                id_lead=str(r["id_lead"]), id_followup=str(r["id"]), avisos=avisos)
-        async with pool.acquire() as conexao, conexao.transaction():
-            primeira = await conexao.fetchval(
-                """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
-                   values ($1, $2, $3, $4, $5::jsonb) on conflict (chave_unica) do nothing returning true""",
-                r["id_escritorio"], r["id_lead"], acoes[0]["tipo"], acoes[0]["chave_unica"], json.dumps(acoes[0]["dados"], ensure_ascii=False))
-            if not primeira:                           # outro servidor já fez este ciclo
-                continue
-            for a in acoes[1:]:
-                await conexao.execute(
-                    """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
-                       values ($1, $2, $3, $4, $5::jsonb) on conflict (chave_unica) do nothing""",
-                    r["id_escritorio"], r["id_lead"], a["tipo"], a["chave_unica"], json.dumps(a["dados"], ensure_ascii=False))
-            await conexao.execute(
-                """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
-                   values ($1, $2, 'lead_parado', 'info', 'lead', $3, $4::jsonb)""", r["id_escritorio"], r["id_lead"],
-                f"Lead parado: {r['passo'] + 1} follow-ups sem resposta. Tarefa para a equipe retomar o contato.",
-                json.dumps({"id_followup": str(r["id"]), "passo": r["passo"] + 1}, ensure_ascii=False))
-            feitos += 1
-    return feitos

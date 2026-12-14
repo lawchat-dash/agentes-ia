@@ -35,12 +35,7 @@ NOMES_DE_EVENTO: dict[str, str] = {
     "sinal:analise_humana": "Pediu análise humana",
     "sinal:atendimento_presencial": "Lead quer atendimento presencial",
     "sinal:ligacao_telefonica": "Lead pediu ligação",
-    "sinal:parceria_comercial": "Contato comercial (não é lead)",
     "sinal:deficiencia_auditiva": "Lead com deficiência auditiva",
-    "sinal:mais_de_um_beneficiario": "Mais de um beneficiário na conversa",
-    "sinal:indicacao_em_grupo": "Lead fala por um grupo de pessoas",
-    "sinal:violencia": "Lead contou uma situação de violência",
-    "sinal:audio_nao_ouvido": "Áudios do lead que não deu para ouvir",
     # Etapas do catálogo (papéis do n8n): closer -> lead_qualificado, contratos -> lead_iniciou_coleta,
     # assinatura -> aguardando_assinatura, contrato_assinado -> contrato_assinado.
     "etapa:contratos": "Lead começou a passar os dados",
@@ -50,10 +45,9 @@ NOMES_DE_EVENTO: dict[str, str] = {
     "contrato_assinado": "Contrato assinado",
     "contrato_falhou": "Contrato não foi gerado",
     "followup_desistiu": "Lead não respondeu aos follow-ups",
-    "lead_parado": "Lead parado: retomar contato",
-    "lead_quente": "Lead quente",
     "trava": "IA barrada pela trava",
     "ia_falhou": "IA não conseguiu responder",
+    "fora_do_chat": "Lead quer falar fora do chat",
     "consumo_limite": "Consumo da IA perto do limite",
 }
 
@@ -70,21 +64,10 @@ Valor: {{valor}}
 Conversa: {{link_conversa}}
 {{data_hora}}"""
 
-# Lead quente (nota do lead, app/cerebro/temperatura.py): nome, benefício, nota e motivos. Nunca CPF nem a mensagem do lead.
-MODELO_LEAD_QUENTE = """🔥 *{{evento}}*
-Lead: {{nome}}
-Benefício: {{beneficio}}
-Nota: {{nota}}
-Motivos: {{motivos}}
-Telefone: {{telefone}}
-Etapa: {{etapa}}
-Conversa: {{link_conversa}}
-{{data_hora}}"""
-
 LIMITE_MENSAGEM_LEAD = 500          # o aviso é um resumo: mensagem longa do lead vai cortada
 
 # Contra spam: o mesmo aviso (tipo de evento) para o mesmo lead sai no máximo 1 vez nesta janela. O escritório pode
-# mudar em config "avisos_janela_h" (0 = sem janela). O lead_quente já é 1 vez por lead (app/cerebro/temperatura.py).
+# mudar em config "avisos_janela_h" (0 = sem janela).
 JANELA_AVISO_H = 12
 # Eventos que são o mesmo fato com dois nomes: contam juntos na janela.
 MESMO_FATO: dict[str, str] = {"etapa:contrato_assinado": "contrato_assinado"}
@@ -252,17 +235,3 @@ def valores_do_aviso(*, evento: str, nome: str | None, telefone: str | None, pro
         "mensagem_lead": mensagem,
     }
 
-
-def texto_lead_quente(modelo: str | None, valores: Mapping[str, Any], *, nota: int, faixa: str, motivos: str,
-                      beneficio: str) -> str:
-    """Aviso de lead quente. Usa o modelo do escritório; se ele não cita a nota ou os motivos (o modelo padrão não cita),
-    eles entram no fim. Nunca leva CPF nem a mensagem do lead (que pode ter o CPF)."""
-    from app.cerebro.temperatura import sem_cpf
-
-    completos = {**valores, "mensagem_lead": "", "beneficio": beneficio, "nota": f"{nota}/10 ({faixa})", "motivos": motivos}
-    base = (modelo or "").strip() or MODELO_LEAD_QUENTE
-    texto = renderizar_modelo(base, completos)
-    marcadores = set(_MARCADOR.findall(base))
-    extras = [f"{rotulo}: {completos[chave]}" for chave, rotulo in (("beneficio", "Benefício"), ("nota", "Nota"), ("motivos", "Motivos"))
-              if chave not in marcadores and str(completos[chave] or "").strip()]
-    return sem_cpf("\n".join([texto, *extras]).strip())

@@ -227,24 +227,6 @@ def test_gastos_ja_ditos_nao_sao_perguntados_de_novo():
 
 
 # ---------------------------------------------------------------- BPC P18 / P22 / Idoso P02: dois beneficiários
-async def test_dois_beneficiarios_avisa_a_equipe_uma_vez_sem_pausar():
-    fala = "o irmão dele também tem TDAH, 9 anos"
-    modelo = ModeloFalso({"extrator": extrai(("outros_beneficiarios", "irmão, 9 anos, TDAH", fala)),
-                          "etapa": resposta("Dá para ver o caso de cada um. Vamos começar pelo caso de quem?")})
-    saida = await turno.processar(modelo, entrada([fala]))
-    assert saida.estado_lead is None and "mais_de_um_beneficiario" in saida.sinais
-    avisos = [e for e in saida.eventos if e["tipo"] == "sinal_mais_de_um_beneficiario"]
-    assert len(avisos) == 1 and avisos[0]["detalhe"]["pausa"] is False
-    # No turno seguinte, com a marca, o aviso não sai de novo.
-    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Certo! Quantos anos ele tem?")})
-    saida = await turno.processar(modelo, entrada(["tá bom"], fatos=saida.fatos_depois))
-    assert not any(e["tipo"] == "sinal_mais_de_um_beneficiario" for e in saida.eventos)
-    assert "mais_de_um_beneficiario" in sinais.SEM_PAUSA and "mais_de_um_beneficiario" not in sinais.DO_EXTRATOR
-    # A nota do aviso sem pausa não diz que a IA saiu da conversa (ela segue).
-    from app.pipeline import Atendimento
-    assert "saiu" not in Atendimento.NOTAS_DE_PROBLEMA["sinal_sem_pausa"]
-
-
 async def test_contratos_gera_so_de_quem_esta_em_foco():
     modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Qual é o seu nome completo?")})
     await turno.processar(modelo, entrada(["ok"], etapa="contratos", fatos={"outros_beneficiarios": "irmão, 9 anos"}))

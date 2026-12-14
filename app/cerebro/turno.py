@@ -727,6 +727,16 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         extracao.sinais = [s for s in extracao.sinais if s != "atendimento_presencial"]
         saida.eventos.append(_evento("presencial_recusado", "info", "lawchat", "O lead citou um lugar, mas não pediu "
                                      "atendimento presencial.", texto=" ".join(entrada.novas)[:200]))
+    # Dono (14/12): "prefiro passar o CPF aí no escritório" é pedido de atendimento presencial, e a IA não pode seguir
+    # pedindo o CPF por aqui. Vale sem depender do extrator; e a IA sai já na 1ª vez (insistir é o erro).
+    presencial_para_dados = _presencial_para_dados(entrada.novas)
+    if presencial_para_dados and "atendimento_presencial" not in extracao.sinais:
+        extracao.sinais = [*extracao.sinais, "atendimento_presencial"]
+    # Dono (14/12, Julio Cesar da Laura): "manda em áudio porque eu não sei ler" e a IA seguiu escrevendo. Dito com
+    # todas as letras, vale sem depender do extrator nem do auditor.
+    nao_le_pela_fala = _nao_sabe_ler_pela_fala(entrada)
+    if nao_le_pela_fala and "nao_sabe_ler" not in extracao.sinais:
+        extracao.sinais = [*extracao.sinais, "nao_sabe_ler"]
     if extracao.sinais:
         from app.cerebro.sinais import partes_do_auditor
         with tempos.passo("auditor"):
@@ -739,10 +749,18 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                                          "O lead falou de um atendimento ou processo já em andamento com o escritório: "
                                          "tratado como cliente antigo (a equipe assume).",
                                          trecho=cliente_antigo_pela_fala))
+        if nao_le_pela_fala and "nao_sabe_ler" not in validos:
+            validos = ["nao_sabe_ler", *validos]
+            saida.eventos.append(_evento("nao_sabe_ler_pela_fala", "info", "lawchat", "O lead disse que não sabe ler: "
+                                         "vale sem o auditor (a equipe assume).", trecho=nao_le_pela_fala))
         saida.sinais = validos
         from app.cerebro.sinais import SEM_PAUSA
         # "Quero ir pessoalmente": na 1ª vez a IA quebra a objeção (por aqui é mais rápido); se insistir, a equipe assume.
-        sem_pausa = tuple(s for s in SEM_PAUSA if not (s == "atendimento_presencial" and entrada.fatos.get(MARCA_PRESENCIAL)))
+        sem_pausa = tuple(s for s in SEM_PAUSA if not (s == "atendimento_presencial" and (
+            entrada.fatos.get(MARCA_PRESENCIAL) or presencial_para_dados)))
+        if presencial_para_dados and "atendimento_presencial" not in validos:
+            validos = [*validos, "atendimento_presencial"]
+            saida.sinais = validos
         # "Manda um áudio": com o áudio gravado da objeção no produto, a IA responde com ele em vez de pausar.
         from app.cerebro.sinais import tem_audio_de_pedido
         # Mas "manda áudio porque não sei ler" é outro caso: a equipe assume (notificação de não sabe ler, IA pausada).
@@ -762,12 +780,17 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             if "quer_audio" in validos:
                 _gravar_controle(saida, MARCA_PEDIU_AUDIO, True)
         if "nao_sabe_ler" in validos:
-            # Dono (12/12): quem não sabe ler segue com a IA, que manda os áudios do roteiro (o pedido de áudio junto também
-            # não pausa). Não ler e não ouvir ao mesmo tempo: a IA não tem como falar com ele, a equipe assume.
-            if "deficiencia_auditiva" in validos:
-                sem_pausa = tuple(x for x in sem_pausa if x not in ("nao_sabe_ler", "deficiencia_auditiva"))
-            elif not audio_de_novo:
-                sem_pausa += ("quer_audio",)
+            # Dono (14/12): quem não sabe ler não lê o que a IA escreve. A IA sai da conversa SEM mandar nada ao lead
+            # (nem a frase de passagem, que ele não leria): fica a nota "Lead não sabe ler", a etiqueta 🤖 IA Desativada e
+            # o aviso à equipe, que segue por áudio. Os outros sinais do mesmo lote vão juntos no motivo.
+            validos = ["nao_sabe_ler", *[s for s in validos if s != "nao_sabe_ler"]]
+            saida.sinais = validos
+            saida.estado_lead, saida.motivo_estado = "pausado", "sinal:" + ",".join(validos)
+            saida.motivo = saida.motivo_estado
+            saida.mensagens = []
+            for sinal in validos:
+                saida.eventos.append(_evento("sinal_" + sinal, "aviso", "lead", f"Lead sinalizou: {sinal}"))
+            return saida
         if validos and all(s in sem_pausa for s in validos):
             if "atendimento_presencial" in validos:
                 _gravar_controle(saida, MARCA_PRESENCIAL, True)
@@ -1146,7 +1169,6 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append(f"\n(sistema) Retomada agendada para {retomada}")
     if linha_violencia := _avisar_violencia(entrada, saida, etapa):
         linhas.append("\n" + linha_violencia)
-    _avisar_assunto_trabalhista(entrada, saida, etapa)
     _avisar_outro_beneficio_pelo_texto(entrada, produto, saida, etapa)
     risco_de_terceiro = _risco_de_terceiro(entrada.novas)
     if risco_de_terceiro:
@@ -2862,7 +2884,6 @@ _PERIGO_AGORA = re.compile(r"\b(?:ainda corro perigo|ele (?:esta|ta) aqui agora|
 TEXTO_VIOLENCIA = "Se houver perigo agora, ligue 190; para orientação, o Ligue 180 atende de graça, 24h."
 LINHA_VIOLENCIA = ("(sistema) O lead contou uma violência: a 1ª frase acolhe, sem pedir detalhes nem comentar culpa; siga "
                    "com cuidado.")
-MARCA_AVISO_VIOLENCIA = "_aviso_violencia"
 
 
 # BPC P17 / Autismo P49 (conversas reais): "pode pôr como mãe solteira", "dá pra comprar um laudo?". Só a PROPOSTA
@@ -3286,40 +3307,10 @@ def _perigo_agora(novas: list[str]) -> bool:
 
 
 def _avisar_violencia(entrada: Entrada, saida: Saida, etapa: str) -> str | None:
-    """Violência contada pelo lead: aviso sem pausa à equipe (uma vez por conversa) e a linha de acolhimento."""
+    """Violência contada pelo lead: a linha de acolhimento (dono, 14/12: sem aviso nem sinal à equipe)."""
     if not (_violencia(entrada.novas) or _perigo_agora(entrada.novas)):
         return None
-    if not entrada.fatos.get(MARCA_AVISO_VIOLENCIA):
-        _gravar_controle(saida, MARCA_AVISO_VIOLENCIA, True)
-        saida.sinais = list(dict.fromkeys([*saida.sinais, "violencia"]))
-        saida.eventos.append(_evento("sinal_violencia", "aviso", "lead",
-                                     "O lead contou uma situação de violência: a IA acolheu e seguiu com cuidado.",
-                                     pausa=False, etapa=etapa))
     return LINHA_VIOLENCIA
-
-
-# Assunto trabalhista (Maternidade e todos os produtos): a base manda responder "Deixei registrado esse assunto para o
-# escritório ver". O motor avisa a equipe sem pausar (sinal assunto_trabalhista, uma vez por conversa): sem o aviso, a
-# frase era falsa (e a trava registrou_sem_passar a barra).
-_ASSUNTO_TRABALHISTA = re.compile(
-    # "Demitida sem justa causa" fica de fora: é fato do caso (desemprego, período de graça), não assunto à parte.
-    r"\b(?:fgts|rescisao|rescisori\w*|aviso previo|multa (?:de|dos) 40|demiss\w* injust\w*|demitid\w* injust\w*|"
-    r"horas? extras?|processo trabalhista|acao trabalhista|direitos trabalhistas|trabalhist\w*|"
-    r"(?:me )?(?:mandaram|mandou) embora (?:gravida|na gravidez|de licenca)|"
-    r"nao (?:me )?(?:pagou|pagaram) (?:a |as |o |os |meu |minha |meus |minhas )?(?:rescisao|salario\w*|ferias|13|decimo)|"
-    r"nao (?:depositou|depositaram|recolheu|recolheram))\b")
-MARCA_AVISO_TRABALHISTA = "_aviso_trabalhista"
-
-
-def _avisar_assunto_trabalhista(entrada: Entrada, saida: Saida, etapa: str) -> None:
-    if entrada.fatos.get(MARCA_AVISO_TRABALHISTA) or not _ASSUNTO_TRABALHISTA.search(
-            normalizar_texto(_do_proprio_lead(entrada.novas))):
-        return
-    _gravar_controle(saida, MARCA_AVISO_TRABALHISTA, True)
-    saida.sinais = list(dict.fromkeys([*saida.sinais, "assunto_trabalhista"]))
-    saida.eventos.append(_evento("sinal_assunto_trabalhista", "aviso", "lead",
-                                 "O lead trouxe um assunto trabalhista: a IA registrou para o escritório ver e seguiu.",
-                                 pausa=False, etapa=etapa))
 
 
 # Outro benefício pedido com as palavras do lead e que o extrator e o auditor não levantaram (piloto real, B0392: "não é
@@ -3882,7 +3873,6 @@ def _comeco_sem_leitura(entrada: Entrada) -> bool:
 # equipe é avisada sem tirar a IA (alguém pode ouvir no chat) e, daí em diante, a IA só refaz a pergunta.
 MARCA_AUDIO_NAO_OUVIDO = "_audio_nao_ouvido_seguidos"
 LINHA_AUDIO_NAO_OUVIDO_DE_NOVO = "(sistema) Refaça só a pergunta pendente, com opções curtas, sem falar do áudio."
-AVISO_AUDIO_NAO_OUVIDO = "O lead mandou 2 áudios seguidos que não deu para ouvir: alguém da equipe pode ouvir no chat."
 
 
 def _audios_nao_ouvidos_seguidos(entrada: Entrada, saida: Saida, etapa: str) -> int:
@@ -3895,11 +3885,20 @@ def _audios_nao_ouvidos_seguidos(entrada: Entrada, saida: Saida, etapa: str) -> 
         return 0
     seguidos = antes + 1
     _gravar_controle(saida, MARCA_AUDIO_NAO_OUVIDO, seguidos)
-    if seguidos == 2:
-        saida.sinais = list(dict.fromkeys([*saida.sinais, "audio_nao_ouvido"]))
-        saida.eventos.append(_evento("sinal_audio_nao_ouvido", "aviso", "lead", AVISO_AUDIO_NAO_OUVIDO, pausa=False,
-                                     etapa=etapa))
     return seguidos
+
+
+# Só a frase inequívoca (sem "minha vista", "não enxergo": no Auxílio-Acidente isso costuma ser a sequela).
+_NAO_SABE_LER_INEQUIVOCO = re.compile(
+    r"\bnao (?:sei|consigo|sabe|aprendi a) (?:ler|le)\b|\bnao leio\b|analfabet|\bpouco sei ler\b|\bsei ler pouco\b|"
+    r"\bnao entendo (?:nada )?(?:de )?letras?\b|\bquem le (?:pra|para) mim\b|\bnao sei (?:ler nem )?escrever\b")
+
+
+def _nao_sabe_ler_pela_fala(entrada: Entrada) -> str | None:
+    """Trecho em que o lead, nas mensagens novas, diz com todas as letras que não sabe ler (ou None)."""
+    texto = normalizar_texto(_do_proprio_lead(entrada.novas))
+    achado = _NAO_SABE_LER_INEQUIVOCO.search(texto)
+    return texto[max(0, achado.start() - 40):achado.end() + 40] if achado else None
 
 
 def _nao_sabe_ler(entrada: Entrada, saida: Saida) -> bool:
@@ -5484,7 +5483,6 @@ def _beneficio_nao_impede(fatos: dict[str, Any]) -> bool:
 
 # BPC P18/P22 e Idoso P02 (conversas reais): duas pessoas que podem receber na mesma conversa. A equipe é avisada uma
 # vez (sem tirar a IA) e o contrato sai só de quem está em foco.
-MARCA_MAIS_DE_UM = "_aviso_mais_de_um_beneficiario"
 LINHA_CONTRATO_DE_UM = ("(sistema) Há mais de um beneficiário: gere o contrato só de quem está em foco; o outro caso "
                         "fica no resumo para a equipe.")
 
@@ -5571,13 +5569,7 @@ def _mais_de_um_beneficiario(entrada: Entrada, produto: Any, saida: Saida, etapa
     # iguais às dele dizem que é a mesma pessoa: o nome vai para beneficiario_nome e não há aviso.
     if _e_o_proprio_beneficiario(saida, outros):
         return None
-    if not entrada.fatos.get(MARCA_MAIS_DE_UM):
-        _gravar_controle(saida, MARCA_MAIS_DE_UM, True)
-        saida.sinais = list(dict.fromkeys([*saida.sinais, "mais_de_um_beneficiario"]))
-        saida.eventos.append(_evento("sinal_mais_de_um_beneficiario", "aviso", "lead",
-                                     "Há mais de uma pessoa que pode receber nesta conversa: a IA segue com uma e a "
-                                     "outra fica para a equipe.", pausa=False,
-                                     outros=str(saida.fatos_depois.get("outros_beneficiarios"))[:200]))
+    # Dono (14/12): sem aviso nem sinal à equipe; fica só o contrato de quem está em foco.
     return LINHA_CONTRATO_DE_UM if etapa == "contratos" else None
 
 
@@ -7564,6 +7556,23 @@ _PEDE_PRESENCIAL = re.compile(
     r"la no escritorio|la|conversar|falar)|vou ai|posso ir|da (?:pra|para) ir|passar (?:ai|no escritorio|la)|"
     r"(?:marcar|agendar) (?:um )?(?:horario|hora|atendimento|visita|reuniao)|visitar|atendimento (?:ai|no escritorio)|"
     r"no escritorio de voces|ir ate voces|onde (?:voces )?atendem|vcs atendem (?:ai|la)|voces atendem (?:ai|la))\b")
+# Dados do contrato (CPF, RG, documentos, assinatura) que o lead prefere entregar pessoalmente: na mesma frase, um verbo de
+# entregar, o dado e o "pessoalmente/no escritório".
+_DADO_DO_CONTRATO = re.compile(r"\b(?:cpf|rg|identidade|documentos?|dados|papeis|papelada|contrato|assinatura)\b")
+_EM_PESSOA = re.compile(r"\b(?:pessoalmente|presencial\w*|no escritorio|ai no escritorio|la no escritorio|em maos|"
+                        r"cara a cara|quando (?:eu )?for (?:ai|la))\b")
+_ENTREGAR = re.compile(r"\b(?:passar|passo|entregar|entrego|levar|levo|mostrar|mostro|dar|dou|informar|assinar|assino|"
+                       r"fazer|faco|prefiro|quero|gostaria)\b")
+
+
+def _presencial_para_dados(novas: list[str]) -> str | None:
+    """Frase em que o lead diz que prefere passar o CPF, os documentos ou assinar pessoalmente (ou None)."""
+    for frase in re.split(r"[.!?\n]+", normalizar_texto(_do_proprio_lead(novas))):
+        if _DADO_DO_CONTRATO.search(frase) and _EM_PESSOA.search(frase) and _ENTREGAR.search(frase):
+            return frase.strip()[:200]
+    return None
+
+
 MARCA_PRESENCIAL = "_pediu_presencial"                # já pediu atendimento presencial uma vez (na 2ª, pausa)
 MARCA_PEDIU_PESSOA = "_pediu_pessoa"                   # o lead já pediu uma pessoa uma vez (no 2º pedido, pausa)
 MARCA_PEDIU_AUDIO = "_pediu_audio"                     # 1º "manda áudio" já foi com o áudio da objeção (no 2º, pausa)

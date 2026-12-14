@@ -27,8 +27,7 @@ from typing import Any
 # Marcados pelo extrator (gatilho literal nas palavras do lead).
 DO_EXTRATOR = ("quer_videochamada", "quer_audio", "nao_sabe_ler", "cliente_antigo", "outro_beneficio",
                "dificuldade_assinatura", "muitas_objecoes", "foto_contrato", "endereco_sem_falar", "contrato_manual",
-               "atendimento_presencial", "ligacao_telefonica", "parceria_comercial", "deficiencia_auditiva",
-               "indicacao_em_grupo")
+               "atendimento_presencial", "ligacao_telefonica", "deficiencia_auditiva")
 # Só fazem sentido onde há contrato em andamento (papéis com a ação zapsign): fora dali o turno descarta.
 SO_NO_CONTRATO = ("foto_contrato", "endereco_sem_falar", "contrato_manual")
 # Avisam a equipe sem tirar a IA da conversa: ela segue, com a orientação abaixo (e sem áudio, no caso da surdez).
@@ -36,18 +35,11 @@ SO_NO_CONTRATO = ("foto_contrato", "endereco_sem_falar", "contrato_manual")
 # tinha as rendas de várias pessoas somadas; a equipe é avisada e a IA começa por uma pessoa. AA P32: violência contada
 # pelo lead avisa a equipe sem pausar (o motor marca, turno._VIOLENCIA).
 # C02 e Acidente A04: 2 áudios seguidos que não deu para ouvir avisam a equipe (alguém ouve no chat) sem tirar a IA.
-# Não sabe ler (dono, 12/12, lead "Baixinho" da Fernando: "sou meio analfabeto, tô ouvindo") também não tira a IA: ela
-# segue para o fechamento com frases curtas e os áudios do roteiro; a equipe só entra se a IA não conseguir entender.
-SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial", "mais_de_um_beneficiario",
-             "indicacao_em_grupo", "violencia", "audio_nao_ouvido", "assunto_trabalhista", "nao_sabe_ler")
+# Não sabe ler: desde 14/12 (dono) a IA sai da conversa sem mandar nada ao lead (turno.py); antes seguia por texto.
+# Dono (14/12): "mais de um beneficiário", "lead fala por um grupo", "lead contou uma violência", "áudios que não deu
+# para ouvir", "assunto trabalhista" e "contato comercial" saíram (sem aviso nem sinal). Ficam só as proteções da conversa: o contrato só de quem está em foco e o acolhimento com o 190/180.
+SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial")
 ORIENTACAO_SEM_PAUSA = {
-    "nao_sabe_ler": ("O lead lê com dificuldade: siga o atendimento normalmente até o fechamento, com frases bem curtas e "
-                     "simples, uma pergunta por vez, e mande os áudios do roteiro quando houver. Não diga que vai passar "
-                     "para a equipe nem que o atendimento é só por mensagem. Só se você não conseguir entender o que ele "
-                     "responde, depois de pedir de novo de um jeito mais simples, peça a análise da equipe."),
-    "indicacao_em_grupo": ("O lead fala por um grupo de pessoas: agradeça, diga que a equipe vai falar com ele sobre o "
-                           "grupo e ofereça começar por uma pessoa; cada caso tem os seus próprios dados (nunca some "
-                           "rendas, idades ou laudos de pessoas diferentes)."),
     "deficiencia_auditiva": ("O lead tem deficiência auditiva: converse só por texto, com frases claras; nunca mande "
                              "áudio nem peça para ele ouvir algo."),
     # Objeção insistente: a equipe é avisada e acompanha, mas a IA não sai da conversa (o lead segue sendo atendido).
@@ -85,7 +77,7 @@ DO_AGENTE = ("analise_humana",)
 # mais de uma pessoa que pode receber na mesma conversa (fato outros_beneficiarios).
 # Assunto trabalhista (rescisão, FGTS, demissão): a base da Maternidade manda responder "Deixei registrado esse assunto
 # para o escritório ver"; o motor avisa a equipe sem pausar (uma vez por conversa), e a frase passa a ser verdade.
-DO_MOTOR = ("mais_de_um_beneficiario", "violencia", "audio_nao_ouvido", "assunto_trabalhista")
+DO_MOTOR: tuple[str, ...] = ()
 SINAIS = DO_EXTRATOR + DO_AGENTE + DO_MOTOR
 # Havendo mais de um, a videochamada vem primeiro (prioridade máxima no n8n); o resto segue a ordem em que veio.
 PRIORIDADE = ("quer_videochamada",)
@@ -109,7 +101,7 @@ def do_papel(sinais: tuple[str, ...], ferramentas: dict[str, Any]) -> tuple[str,
 # Descrição de cada sinal para o extrator, com os 'NÃO é' do prompt do n8n. Editável por produto no painel do super
 # admin (config.catalogo.regras_sistema["notificacao_<sinal>"]); "{conversa}" vira o benefício em conversa.
 DESCRICAO_DOS_SINAIS = {
-    "quer_videochamada": "pede chamada de vídeo (vídeo, Zoom, Meet, \"te ver por chamada\"). NÃO é: \"deixa eu ver\", "
+    "quer_videochamada": "pede chamada de vídeo ou reunião online (vídeo, Zoom, Meet, \"te ver por chamada\", \"marcar uma reunião por vídeo\"). NÃO é: \"deixa eu ver\", "
                          "\"ver com a esposa\", \"quero conversar\", pedido de áudio, querer ver a atendente ou alguém "
                          "da equipe por interesse pessoal (elogio, cantada).",
     "quer_audio": "pede áudio ou voz (\"manda um áudio\", \"prefiro voz\", \"explica em áudio\"). NÃO é: \"ouvi falar\", "
@@ -152,19 +144,14 @@ DESCRICAO_DOS_SINAIS = {
                        "quem assina tem menos de 18 anos; não consegue assinatura digital de jeito nenhum. NÃO é: mãe ou "
                        "pai assinando pelo filho menor; CPF da criança ainda não emitido (fica pendente); dificuldade "
                        "pontual com o link (isso é dificuldade_assinatura).",
-    "atendimento_presencial": "quer ir pessoalmente ao escritório ou ser atendido presencialmente (\"posso ir aí?\", "
-                              "\"prefiro ir pessoalmente\", \"quero marcar para ir no escritório\"). NÃO é: só perguntar onde fica o escritório "
-                              "ou o endereço dele.",
+    "atendimento_presencial": "quer ir pessoalmente ao escritório, ser atendido presencialmente ou marcar uma reunião lá "
+                              "(\"posso ir aí?\", \"prefiro ir pessoalmente\", \"quero marcar uma reunião no escritório\", "
+                              "\"quero conversar com o advogado pessoalmente\"); inclui preferir passar o CPF, os documentos ou "
+                              "assinar o contrato pessoalmente (\"prefiro passar o CPF aí no escritório\", \"levo os documentos "
+                              "aí\"). NÃO é: só perguntar onde fica o escritório ou o endereço dele.",
     "ligacao_telefonica": "pede uma ligação de telefone (\"me liga\", \"pode me ligar?\", \"prefiro por telefone\", \"vou "
                           "ligar\", \"posso ligar nesse número?\", \"liguei e ninguém atendeu\"). "
                           "NÃO é: chamada de vídeo (isso é quer_videochamada), pedido de áudio, passar o número para o contrato.",
-    "parceria_comercial": "não procura benefício para si; oferece serviço, parceria, indicação paga, anúncio ou "
-                          "venda ao escritório (\"sou de uma agência\", \"quero ser parceiro\", \"tenho uma proposta para o escritório\"). "
-                          "NÃO é: indicar um parente que precisa do benefício; quem fala por um grupo de pessoas que "
-                          "precisam do benefício (isso é indicacao_em_grupo).",
-    "indicacao_em_grupo": "fala por várias pessoas que não são da família (projeto social, ONG, igreja, associação, CRAS, "
-                          "agente de saúde: \"tenho vários casos\", \"mais de 40 pessoas\"). NÃO é: indicar um parente; "
-                          "parceria comercial ou venda ao escritório (isso é parceria_comercial).",
     "deficiencia_auditiva": "diz que é surdo, tem deficiência auditiva ou não consegue ouvir áudio (\"sou surda\", "
                             "\"sou sudra\", \"sou surda muda\", \"falo libras\", \"não escuto áudio\", \"tenho problema de "
                             "audição\"). NÃO é: estar sem fone, em lugar barulhento, não poder ouvir agora; o filho ou o "
@@ -200,11 +187,6 @@ PARTES_DO_AUDITOR: dict[str, tuple[str, str, str, str, str, str]] = {
         'especialista da nossa equipe falar com você e esclarecer tudo direitinho, pode ser?"',
         "Responda à dúvida e siga."),
 }
-# BPC Idoso P17: sem a entrada no auditor, auditar_sinal confirmava o sinal "sem auditor" (e avisava falha). O texto é
-# o mesmo de auditor.PARTES (fonte única).
-from app.cerebro.auditor import PARTES as _PARTES_GERAIS  # noqa: E402
-
-PARTES_DO_AUDITOR["indicacao_em_grupo"] = _PARTES_GERAIS["indicacao_em_grupo"]
 
 
 def partes_do_auditor(beneficio: str | None = None) -> dict[str, tuple[str, str, str, str, str, str]]:

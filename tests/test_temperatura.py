@@ -86,27 +86,9 @@ def test_fatos_de_controle_e_vazios_nao_quebram():
     assert nota_do_lead({"_temperatura": {"nota": 9}}, "sdr", [{"autor": "lead", "texto": "oi"}])["nota"] == 0
 
 
-def test_aviso_do_lead_quente_tem_nota_e_motivos_e_nunca_cpf():
-    valores = notificacoes.valores_do_aviso(evento="lead_quente", nome="Maria 123.456.789-09", telefone="5511988887777",
-                                            produto="Auxílio-Acidente", etapa="closer", mensagem_lead="meu cpf 12345678909")
-    texto = notificacoes.texto_lead_quente(notificacoes.MODELO_PADRAO, valores, nota=8, faixa="quente",
-                                           motivos="+2 ficou com sequela; +2 aceitou a proposta", beneficio="Auxílio-Acidente")
-    assert texto.startswith("🔔 *Lead quente*")
-    assert "Benefício: Auxílio-Acidente" in texto and "Nota: 8/10 (quente)" in texto
-    assert "Motivos: +2 ficou com sequela; +2 aceitou a proposta" in texto and "(11) 98888-7777" in texto
-    assert "123.456.789-09" not in texto and "12345678909" not in texto and "Mensagem do lead" not in texto
-    # Modelo próprio para lead quente com os marcadores: não repete as linhas.
-    proprio = notificacoes.texto_lead_quente(notificacoes.MODELO_LEAD_QUENTE, valores, nota=8, faixa="quente",
-                                             motivos="+2 ficou com sequela", beneficio="Auxílio-Acidente")
-    assert proprio.count("Nota:") == 1 and proprio.count("Benefício:") == 1
-    assert {"nota", "motivos", "beneficio"} <= set(notificacoes.MARCADORES)
-    assert notificacoes.NOMES_DE_EVENTO["lead_quente"] == "Lead quente"
-    assert "lead_quente" in automacoes.GATILHOS_FIXOS and "lead_parado" in automacoes.GATILHOS_FIXOS
-
-
 # ------------------------------------------------------------------ banco local
 @pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
-async def test_gancho_grava_a_nota_e_avisa_lead_quente_uma_vez():
+async def test_gancho_grava_a_nota_sem_aviso_de_lead_quente():
     from app.banco.postgres import RepositorioPostgres
     from app.followup import servico
 
@@ -149,31 +131,24 @@ async def test_gancho_grava_a_nota_e_avisa_lead_quente_uma_vez():
         assert (gravada["nota"], gravada["faixa"], gravada["avisou_quente"]) == (5, "morno", False)
         assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'lead_quente'", lead) == 0
 
-        # Turno 2: aceitou os honorários (intenção do turno) = 7, quente: evento, etiqueta e aviso à equipe.
+        # Turno 2: aceitou os honorários (intenção do turno) = 7, quente. O aviso de lead quente saiu (dono, 14/12):
+        # a nota fica gravada, sem evento, etiqueta nem WhatsApp à equipe.
         await pool.execute(
             """insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, resposta)
                values ($1, $2, 'producao', 'respondido', $3::jsonb)""", esc, lead, json.dumps({"intencoes": {"aceitou_honorarios": True}}))
         resultado = await automacoes.depois_do_turno(pool, str(lead))
         assert (resultado["nota"], resultado["faixa"]) == (7, "quente")
         assert (await nota_gravada())["avisou_quente"] is True
-        evento = await pool.fetchrow("select descricao, detalhe from agentesia_eventos where id_lead = $1 and tipo = 'lead_quente'", lead)
-        assert "nota 7/10" in evento["descricao"]
-        acoes = {r["tipo"]: json.loads(r["dados"]) if isinstance(r["dados"], str) else r["dados"]
-                 for r in await pool.fetch("select tipo, dados from agentesia_acoes where id_lead = $1", lead)}
-        assert acoes["etiquetar"]["adicionar"] == ["🔥 Quente"]
-        aviso = acoes["notificar"]
-        assert aviso["para"] == "5511977776666" and aviso["evento"] == "lead_quente"
-        assert "Lead: Maria da Silva" in aviso["texto"] and "Benefício: Auxílio-Acidente" in aviso["texto"]
-        assert "Nota: 7/10 (quente)" in aviso["texto"] and "+2 aceitou a proposta" in aviso["texto"]
-        assert "123.456.789-09" not in aviso["texto"]
+        assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'lead_quente'", lead) == 0
+        assert await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1", lead) == 0
 
         # Turno 3: continua quente (e até sobe): não avisa de novo.
         await pool.execute("update agentesia_turnos set resposta = $2::jsonb where id_lead = $1", lead,
                            json.dumps({"intencoes": {"aceitou_honorarios": True, "pediu_link": True}}))
         assert (await automacoes.depois_do_turno(pool, str(lead)))["nota"] == 8
         await automacoes.depois_do_turno(pool, str(lead))
-        assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'lead_quente'", lead) == 1
-        assert await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'notificar'", lead) == 1
+        assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'lead_quente'", lead) == 0
+        assert await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'notificar'", lead) == 0
         # Nota igual: não regrava o fato.
         antes = await pool.fetchval("select count(*) from agentesia_lead_fatos where id_lead = $1 and chave = '_temperatura'", lead)
         await automacoes.depois_do_turno(pool, str(lead))

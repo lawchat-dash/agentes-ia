@@ -36,11 +36,12 @@ GATILHOS_FIXOS: dict[str, str] = {
     "contrato_assinado": "O lead assinou o contrato",
     "contrato_falhou": "O contrato não pôde ser gerado",
     "followup_desistiu": "O lead não respondeu a nenhum follow-up (desistência)",
-    "lead_parado": "Lead parado: 3 follow-ups sem resposta (tarefa para a equipe retomar o contato)",
-    "lead_quente": "Lead ficou quente (nota 7 ou mais)",
     "trava": "A IA foi barrada duas vezes e passou a conversa para a equipe",
     "ia_falhou": "A IA não conseguiu responder (provedor fora do ar, sem crédito...)",
+    "fora_do_chat": "Lead quer falar fora do chat (ligação, vídeo, reunião ou ir ao escritório)",
 }
+# Dono (14/12): ligação, videochamada e atendimento presencial são o mesmo pedido ("falar fora do chat"): um aviso só.
+SINAIS_FORA_DO_CHAT = ("quer_videochamada", "ligacao_telefonica", "atendimento_presencial")
 CAMPOS = {"coluna_crm", "adicionar_etiquetas", "remover_etiquetas", "transferir", "id_equipe", "nota"}
 NOMES_SINAIS = {
     "nao_sabe_ler": "diz que não sabe ler", "quer_audio": "quer receber áudio", "quer_videochamada": "pede videochamada",
@@ -49,11 +50,7 @@ NOMES_SINAIS = {
     "muitas_objecoes": "tem muitas objeções", "endereco_sem_falar": "não quer passar o endereço",
     "contrato_manual": "precisa de contrato manual", "analise_humana": "pede análise humana do caso",
     "atendimento_presencial": "quer atendimento presencial", "ligacao_telefonica": "pede uma ligação",
-    "parceria_comercial": "é contato comercial (não é lead)", "deficiencia_auditiva": "tem deficiência auditiva",
-    "mais_de_um_beneficiario": "tem mais de uma pessoa que pode receber",
-    "indicacao_em_grupo": "fala por um grupo de pessoas", "violencia": "contou uma situação de violência",
-    "audio_nao_ouvido": "mandou 2 áudios seguidos que não deu para ouvir",
-    "assunto_trabalhista": "trouxe um assunto trabalhista (rescisão, FGTS, demissão)",
+    "deficiencia_auditiva": "tem deficiência auditiva",
 }
 INTENCOES_FIXAS = {"pediu_humano", "pediu_para_parar", "engano"}
 
@@ -124,6 +121,8 @@ def gatilhos_do_turno(*, primeira_resposta: bool, etapa_antes: str, etapa_depois
     if sinais:
         gatilhos.append("sinal")
         gatilhos.extend(f"sinal:{s}" for s in sinais)
+        if any(s in SINAIS_FORA_DO_CHAT for s in sinais):
+            gatilhos.append("fora_do_chat")
     if situacao == "erro":
         gatilhos.append("ia_falhou")
     for intencao, marcada in (intencoes or {}).items():
@@ -182,9 +181,13 @@ def aviso_repetido(gatilho: str, gatilhos: list[str], avisos: set[str] | frozens
     'sinal' (qualquer sinal) fica de fora quando todos os sinais do turno já têm aviso próprio; quando só alguns
     têm, o genérico vai e cita só os que ficaram sem aviso. 'etapa:contrato_assinado' é o mesmo fato que
     'contrato_assinado'."""
+    fora = "fora_do_chat" in gatilhos and "fora_do_chat" in avisos
     if gatilho == "sinal":
         especificos = [g for g in gatilhos if g.startswith("sinal:")]
-        return bool(especificos) and all(g in avisos for g in especificos)
+        return bool(especificos) and all(g in avisos or (fora and g.split(":", 1)[1] in SINAIS_FORA_DO_CHAT)
+                                         for g in especificos)
+    if fora and gatilho.startswith("sinal:") and gatilho.split(":", 1)[1] in SINAIS_FORA_DO_CHAT:
+        return True                                    # o aviso único "fora do chat" já vai
     equivalente = AVISO_EQUIVALENTE.get(gatilho)
     return equivalente is not None and equivalente in gatilhos and equivalente in avisos
 
@@ -245,10 +248,8 @@ NOTAS_PADRAO: dict[str, str] = {
     "pediu_humano": "🙋 O lead pediu para falar com uma pessoa.",
     "trava": "🛑 A IA foi barrada duas vezes e passou a conversa para a equipe.",
     "ia_falhou": "⚠️ A IA não conseguiu responder. Confira a conversa.",
-    "lead_quente": "🔥 Lead quente: boa chance de fechar.",
     "pediu_para_parar": "🔕 O lead pediu para não receber mais mensagens.",
     "followup_desistiu": "💤 O lead não respondeu a nenhum follow-up.",
-    "lead_parado": "⏸️ Lead parado: retomar contato.",
 }
 
 
@@ -334,30 +335,8 @@ def acoes_do_lead_novo(config_agente: dict[str, Any], config_crm: dict[str, Any]
     return acoes, problema
 
 
-def acoes_do_lead_parado(config_agente: dict[str, Any], config_crm: dict[str, Any] | None, *, id_lead: str,
-                         id_followup: str, avisos: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
-    """Lead parado (3 follow-ups sem resposta) vira tarefa da equipe: a nota "Lead parado: retomar contato" no chat
-    (sempre; é a primeira ação e a chave dela não repete o mesmo ciclo), e o que o escritório configurou no gatilho
-    "lead_parado": etiqueta, coluna do CRM e o aviso por WhatsApp ("Avisos à equipe")."""
-    from app.followup.regras import NOTA_LEAD_PARADO
-
-    regra = dict((config_agente.get("automacoes") or {}).get("lead_parado") or {})
-    nota = str(regra.pop("nota", "") or "").strip() or NOTA_LEAD_PARADO      # a nota configurada troca a padrão (uma só)
-    sem_nota = {**config_agente, "automacoes": {**(config_agente.get("automacoes") or {}), "lead_parado": regra}}
-    acoes = [{"tipo": "nota", "chave_unica": chave_lead_parado(id_lead, id_followup), "dados": {"texto": nota}}]
-    etiqueta = {"tipo": "etiquetar", "chave_unica": f"{chave_lead_parado(id_lead, id_followup)}:nunca_respondeu",
-                "dados": {"adicionar": [ETIQUETA_NUNCA_RESPONDEU], "remover": [], "gatilho": "lead_parado"}}
-    return acoes + montar_acoes(sem_nota, config_crm, ["lead_parado"], id_lead=id_lead,
-                                id_turno=f"lead_parado-{id_followup}", avisos=avisos) + [etiqueta]
-
-
-def chave_lead_parado(id_lead: str, id_followup: str) -> str:
-    return f"{id_lead}:lead_parado:{id_followup}"
-
-
 async def depois_do_turno(pool: Any, id_lead: str) -> dict[str, Any] | None:
-    """Gancho depois de cada turno (só banco, sem IA): recalcula a nota do lead e avisa a equipe na primeira vez que ele
-    fica quente (app/cerebro/temperatura.py). Hoje é chamado por app/followup/servico.agendar, que o pipeline já chama
+    """Gancho depois de cada turno (só banco, sem IA): recalcula a nota do lead (app/cerebro/temperatura.py). Hoje é chamado por app/followup/servico.agendar, que o pipeline já chama
     depois de cada resposta da IA."""
     from app.cerebro import temperatura
     return await temperatura.atualizar(pool, id_lead)

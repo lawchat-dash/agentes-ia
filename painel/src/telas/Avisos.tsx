@@ -6,9 +6,9 @@ import BellToggle from "@/components/reactbits/BellToggle";
 import { Fragment, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
-  AlertTriangle, ArrowLeft, BadgeCheck, Bell, BookX, BotOff, Check, ClipboardList, Contact, FileCheck, FileSignature, Flame,
-  Handshake, Hourglass, Image, MapPinOff, MessagesSquare, Mic, Pencil, Phone, Plus, Printer, RotateCcw, Scale, Search, Send,
-  Shuffle, Trash2, UserPlus, UserRound, UserX, Video, X,
+  AlertTriangle, ArrowLeft, BadgeCheck, Bell, BookX, BotOff, Building2, Check, ClipboardList, Contact, EarOff, FileCheck,
+  FileSearch, FileSignature, FileX, Hand, Handshake, Image, MapPinOff, MessageSquareWarning, Mic, PenOff, Pencil, Phone,
+  PhoneCall, Plus, Printer, RotateCcw, Scale, Search, Send, ShieldAlert, Shuffle, Trash2, UserPlus, UserRound, UserX, Video, X,
 } from "lucide-react";
 import { api, enviar, formatarTelefone } from "../api";
 import { Alerta, Carregando, Modal, Vazio, useAcao, useAvisar, useCarregar, useConfirmar } from "../componentes/ui";
@@ -18,7 +18,7 @@ import "../estilo-automacao.css";
 // --------------------------------------------------------------------------- tipos
 interface Canal { id: string; numero: string; nome: string | null; tipo: string | null; tipo_helena: string | null; ativo: boolean; agente: string | null; oficial: boolean; pode_enviar: boolean }
 interface Pessoa { rotulo: string; numero: string }
-interface Item { chave: string; nome: string; descricao: string; icone: string; ligado: boolean; configurado: boolean; nome_interno: string; modelo: string; modelo_padrao: string }
+interface Item { chave: string; nome: string; descricao: string; icone: string; acoes: string[]; pausa: boolean; ligado: boolean; configurado: boolean; nome_interno: string; modelo: string; modelo_padrao: string }
 interface Grupo { chave: string; titulo: string; itens: Item[] }
 interface Dados {
   numero_envio: Canal | null; numero_escolhido: boolean; canais: Canal[]; destinatarios: Pessoa[]; grupos: Grupo[];
@@ -30,11 +30,12 @@ interface Dados {
 const ICONES: Record<string, typeof Bell> = {
   "user-plus": UserPlus, "badge-check": BadgeCheck, handshake: Handshake, "clipboard-list": ClipboardList, "file-signature": FileSignature,
   "file-check": FileCheck, "user-x": UserX, "user-round": UserRound, scale: Scale, "book-x": BookX, mic: Mic, video: Video,
-  contact: Contact, shuffle: Shuffle, "messages-square": MessagesSquare, image: Image, "map-pin-off": MapPinOff, printer: Printer,
-  flame: Flame, hourglass: Hourglass, "alert-triangle": AlertTriangle, "bot-off": BotOff,
+  contact: Contact, shuffle: Shuffle, image: Image, "map-pin-off": MapPinOff, printer: Printer, "alert-triangle": AlertTriangle,
+  "bot-off": BotOff, hand: Hand, "file-search": FileSearch, "phone-call": PhoneCall, building: Building2,
+  "message-warning": MessageSquareWarning, "ear-off": EarOff, "pen-off": PenOff, "file-x": FileX, "shield-alert": ShieldAlert,
 };
 const COR_GRUPO: Record<string, string> = { funil: "#00A32C", atencao: "#2563EB", problema: "#DC2626" };
-const corDo = (grupo: string, item: Item) => (item.icone === "alert-triangle" ? "#D97706" : COR_GRUPO[grupo] ?? "#00A32C");
+const corDo = (grupo: string, _item: Item) => COR_GRUPO[grupo] ?? "#00A32C";
 const iniciais = (nome: string) => nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
 const pessoas = (n: number) => `${n} ${n === 1 ? "pessoa" : "pessoas"}`;
 
@@ -186,6 +187,13 @@ export function TelaAvisos() {
                         badge={false} clapper waves className="av-sino" />
                     </div>
                     <p>{item.descricao}</p>
+                    {/* O movimento fixo da IA que dispara este aviso (troca de agente, pausa, card, etiqueta, nota). */}
+                    {item.acoes.length > 0 && (
+                      <div className="av-acoes">
+                        <span className="av-acoes-tit">O que acontece{item.pausa && <span className="chip warn">IA pausa</span>}</span>
+                        <ul>{item.acoes.map((a) => <li key={a}>{a}</li>)}</ul>
+                      </div>
+                    )}
                   </div>
                   <div className="au-cartao-rodape">
                     <button type="button" className="au-link" onClick={() => setEditando({ item, grupo: g.chave })}><Pencil />Editar mensagem</button>
@@ -363,7 +371,7 @@ function JanelaGerenciar({ dados, itens, aoFechar, aoSalvar }: { dados: Dados; i
               <label key={i.chave} className="av-opcao">
                 <input type="checkbox" checked={marcados.has(i.chave)} onChange={() => marcar(i.chave)} />
                 <span className="au-icone" style={{ "--au-cor": corDo(i.grupo, i) } as CSSProperties}><Icone /></span>
-                <span style={{ flex: 1, minWidth: 0 }}>{i.nome} <small>• Mensagem pronta</small></span>
+                <span style={{ flex: 1, minWidth: 0 }}>{i.nome} <small>• {i.pausa ? "IA pausa" : "IA segue"}</small></span>
               </label>
             );
           })}

@@ -245,14 +245,6 @@ async def test_filho_em_risco_sem_aprovacao_avisa_sem_os_telefones():
     assert not any("192" in t for t in textos(saida)) and "risco_a_vida" in tipos(saida)
 
 
-async def test_violencia_avisa_sem_pausar():
-    modelo, saida = await turno_com(["ele me bate quando bebe"], "Sinto muito que você passe por isso. Quer seguir?")
-    assert turno.LINHA_VIOLENCIA in conteudos(modelo)[0]
-    assert "violencia" in saida.sinais and "sinal_violencia" in tipos(saida)
-    assert saida.estado_lead is None
-    assert "violencia" in sinais.SEM_PAUSA and "violencia" in sinais.DO_MOTOR
-
-
 async def test_perigo_agora_chama_a_equipe(monkeypatch):
     monkeypatch.setattr(turno, "TEXTOS_DE_CRISE_APROVADOS", True)
     _, saida = await turno_com(["estou em perigo, ele está aqui agora"], "Sinto muito. Você está segura?")
@@ -422,20 +414,3 @@ async def test_pericia_de_lead_novo_nao_vira_cliente_antigo():
 
 
 # ---------------------------------------------------------------- 10. indicação em grupo (BPC Idoso P17)
-def test_indicacao_em_grupo_e_sinal_sem_pausa_com_auditor():
-    assert "indicacao_em_grupo" in sinais.SEM_PAUSA and "indicacao_em_grupo" in sinais.DO_EXTRATOR
-    assert "indicacao_em_grupo" in sinais.partes_do_auditor() and "indicacao_em_grupo" in auditor.PARTES
-    assert "indicacao_em_grupo" in sinais.DESCRICAO_DOS_SINAIS["parceria_comercial"]
-    from app import automacoes, notificacoes
-    assert "indicacao_em_grupo" in automacoes.NOMES_SINAIS and "sinal:indicacao_em_grupo" in notificacoes.NOMES_DE_EVENTO
-
-
-async def test_turno_com_indicacao_em_grupo_segue_com_a_orientacao():
-    modelo = ModeloFalso({"extrator": extrai(sinais_=["indicacao_em_grupo"]),
-                          "auditor": {"valido": True, "motivo": "fala por um grupo", "mensagem": ""},
-                          "etapa": resposta("Que bom! Vou avisar a equipe. Podemos começar por uma pessoa?")})
-    saida = await turno.processar(modelo, entrada(["sou de um projeto social, tenho mais de 40 pessoas"],
-                                                  modelo_auditor="gpt-4.1-mini"))
-    assert sinais.ORIENTACAO_SEM_PAUSA["indicacao_em_grupo"] in conteudos(modelo)[0]
-    assert "sinal_indicacao_em_grupo" in tipos(saida) and saida.estado_lead is None
-    assert "indicacao_em_grupo" in saida.sinais

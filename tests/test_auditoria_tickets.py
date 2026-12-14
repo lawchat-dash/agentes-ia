@@ -13,7 +13,7 @@ from app.modelo import ModeloFalso
 from tests.test_catalogo_weaver import entrada, extrai, produto, resposta
 from tests.test_correcoes_rodada_real import CONTRATO_SEM_CPF, CPF_VALIDO
 
-NOVOS = ("atendimento_presencial", "ligacao_telefonica", "parceria_comercial", "deficiencia_auditiva")
+NOVOS = ("atendimento_presencial", "ligacao_telefonica", "deficiencia_auditiva")
 AUDITOR_OK = {"valido": True, "motivo": "pediu", "mensagem": "Combinado! A equipe vai falar com você por aqui."}
 CONVERSA = [{"autor": "lead", "texto": "oi"}, {"autor": "você", "texto": "Oi! Me conta o seu caso?"}]
 FATOS_CONTRATO = {**CONTRATO_SEM_CPF, "cpf": CPF_VALIDO}
@@ -37,7 +37,7 @@ def test_presencial_deixa_de_estar_na_lista_do_que_nao_marca():
     assert "NÃO é: só perguntar onde fica o escritório" in guia
 
 
-@pytest.mark.parametrize("sinal", ("ligacao_telefonica", "parceria_comercial"))
+@pytest.mark.parametrize("sinal", ("ligacao_telefonica",))
 async def test_sinal_novo_confirmado_pausa_e_avisa(sinal):
     modelo = ModeloFalso({"extrator": extrai(sinais_=[sinal]), "auditor": AUDITOR_OK, "etapa": resposta()})
     saida = await turno.processar(modelo, entrada(["posso ir aí no escritório?"], modelo_auditor="falso",
@@ -330,12 +330,12 @@ def test_marca_do_pipeline_vale_mesmo_sem_as_objecoes_no_turno():
     assert not sinais.tem_audio_de_pedido({"_tem_audio_de_pedido": False, "objecoes": [OBJ_AUDIO]})
 
 
-async def test_manda_audio_porque_nao_sei_ler_avisa_e_a_ia_segue():
-    # Dono, 12/12: não saber ler não tira a IA; ela segue para o fechamento (a equipe é avisada).
+async def test_manda_audio_porque_nao_sei_ler_pausa_sem_mensagem():
+    # Dono, 14/12 (troca a regra de 12/12): quem não sabe ler não lê o que a IA escreve: ela sai sem mandar nada.
     modelo = ModeloFalso({"extrator": extrai(sinais_=["quer_audio"]), "auditor": AUDITOR_OK, "etapa": resposta()})
     dados = entrada(["manda áudio por favor, eu não sei ler direito"], modelo_auditor="falso", historico=list(CONVERSA))
     dados.conhecimento = {**(dados.conhecimento or {}), "objecoes": [OBJ_AUDIO]}
     saida = await turno.processar(modelo, dados)
-    assert saida.estado_lead != "pausado"
+    assert saida.estado_lead == "pausado" and saida.mensagens == []
     assert "nao_sabe_ler" in saida.sinais and "sinal_nao_sabe_ler" in [e["tipo"] for e in saida.eventos]
-    assert "etapa" in [p["papel"] for p in modelo.pedidos]                                 # a IA segue
+    assert "etapa" not in [p["papel"] for p in modelo.pedidos]                             # a IA não escreve

@@ -98,15 +98,6 @@ def test_outro_que_nao_e_caso_nao_avisa(outros):
     assert "mais_de_um_beneficiario" not in saida.sinais
 
 
-def test_outra_crianca_ainda_avisa():
-    entrada = _entrada(["ok"])
-    saida = turno.Saida()
-    saida.fatos_depois.update({"outros_beneficiarios": "irmão de 5 anos, também autista",
-                               "beneficiario_relacao": "filho", "beneficiario_nome": "Pedro"})
-    turno._mais_de_um_beneficiario(entrada, _ProdutoBpc(), saida, "sdr")
-    assert "mais_de_um_beneficiario" in saida.sinais
-
-
 # ------------------------------------------------------------------ nome
 @pytest.mark.parametrize("valor, esperado", [("Oii", None), ("Oiiee", None), ("primo", None), ("Boaaa", None),
                                              ("Vanessa", "Vanessa"), ("Anna Clara", "Anna Clara"),
