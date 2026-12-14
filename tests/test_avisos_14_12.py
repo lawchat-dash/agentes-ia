@@ -123,3 +123,23 @@ def test_pedido_de_audio_so_anota_sem_aviso_nem_card():
                                             situacao="respondido", sinais=["quer_audio", "cliente_antigo"])
     acoes = automacoes.montar_acoes({"funcoes": {"avisos": True}}, {}, gatilhos, id_lead="l", id_turno="t", avisos={"sinal"})
     assert [a["dados"].get("sinais") for a in acoes if a["tipo"] == "preparar_aviso"] == [["cliente_antigo"]]
+
+
+async def test_etiqueta_com_cor_recusada_e_criada_sem_cor():
+    from app.canal.helena_conta import ErroHelenaApi
+    from app.gestao import sincronizar_conta
+
+    class Helena:
+        def __init__(self):
+            self.pedidos = []
+
+        async def _pedir(self, metodo, caminho, json=None):
+            self.pedidos.append(json)
+            if "color" in json:
+                raise ErroHelenaApi("erro", "cor", status=500)
+            return {"id": "t1", "name": json["name"]}
+
+    helena = Helena()
+    feita = await sincronizar_conta.criar_etiqueta(helena, "🙋 Análise Humana", "RED_500")
+    assert feita["id"] == "t1" and not feita.get("ja_existia") and helena.pedidos[-1] == {"name": "🙋 Análise Humana"}
+    assert ("🙋 Análise Humana", "RED_500") in sincronizar_conta.ETIQUETAS_PADRAO

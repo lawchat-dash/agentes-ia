@@ -33,7 +33,7 @@ ETIQUETAS_PADRAO: list[tuple[str, str]] = [
     ("📞 SDR", "BLUE_500"),
     ("❌ Desqualificado", "RED_300"),
     ("🤖 IA Desativada", "GRAY_600"),
-    ("🙋 Análise Humana", "ORANGE_500"),     # a IA saiu da conversa por um aviso (ia_controle.ETIQUETA_ANALISE)
+    ("🙋 Análise Humana", "RED_500"),     # a IA saiu da conversa por um aviso (ia_controle.ETIQUETA_ANALISE)
     ("🔕 Nunca Respondeu", "GRAY_400"),      # lead parado depois dos follow-ups (automacoes.ETIQUETA_NUNCA_RESPONDEU)
 ]
 
@@ -344,12 +344,13 @@ async def criar_etiqueta(helena: HelenaConta, nome: str, cor: str | None) -> dic
     try:
         dados = await helena._pedir("POST", "core/v1/tag", json={"name": nome, **({"color": cor} if cor else {})})
     except ErroHelenaApi as erro:
-        if erro.status in (409, 500):
+        if erro.status == 409 or (erro.status == 500 and not cor):
             # A Helena responde 500 ao criar uma etiqueta que já existe (e às vezes ela não volta na listagem).
             return {"id": None, "nome": nome, "cor": cor, "ja_existia": True}
-        if not cor or erro.status != 400:
+        if not cor or erro.status not in (400, 500):
             raise
-        dados = await helena._pedir("POST", "core/v1/tag", json={"name": nome})
+        # 14/12: cor que a conta não aceita também volta 500 (o "🙋 Análise Humana" não era criado): tenta sem cor.
+        return await criar_etiqueta(helena, nome, None)
     dados = dados if isinstance(dados, dict) else {}
     return {"id": dados.get("id"), "nome": dados.get("name") or nome, "cor": dados.get("color") or cor}
 
