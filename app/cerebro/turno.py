@@ -146,6 +146,7 @@ _ANDAMENTO_DO_CASO = re.compile(
     r"\b(?:como (?:esta|ta|anda|vai|ficou) (?:o )?andamento|andamento (?:do|da|das|dos) (?:meu |minha |meus |minhas )?"
     r"(?:caso|pedido|coisas|beneficio|documentos|acao)"
     r"|(?:alguma|tem|teve) novidade (?:do|da|sobre o|sobre a|no|na) (?:meu |minha )?(?:caso|processo|pedido|beneficio|acao))\b")
+_PEDIDO_FEITO_FORA = re.compile(r"\b(?:inss|meu inss|cras|conta propria|eu mesm\w*|sozinh\w*|em analise|135)\b")
 # A IA ofereceu trocar de advogado ("quer continuar com ele ou prefere seguir com a gente?"): "com vocês" é a escolha,
 # não um caso que já está no escritório (teste do Pedido em Análise, 13/12).
 _PERGUNTA_DE_TROCA_DE_ADVOGADO = re.compile(r"\b(?:continuar com (?:ele|ela)|prefere seguir|seguir com a gente)\b")
@@ -159,7 +160,11 @@ _RESPOSTA_E_DO_ESCRITORIO = re.compile(r"\b(?:com voces|com vcs|com vc|com o esc
 def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
     fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
     achado = _CLIENTE_ANTIGO_PELA_FALA.search(fala)
-    if not achado and _familia(entrada.produto) != "pedido_em_analise":
+    familia = _familia(entrada.produto)
+    if not achado and familia != "pedido_em_analise" and not _e_bpc(familia) and not _PEDIDO_FEITO_FORA.search(fala):
+        # 14/12 (dono): no BPC, "o andamento do meu pedido" é de quem já pediu e quer o escritório (fecha como os
+        # outros); quem é cliente da casa é marcado pelo extrator ou pela pergunta "está com a gente?". Pedido feito no
+        # INSS, pelo CRAS ou por conta própria também não é cliente antigo em nenhum produto.
         achado = _ANDAMENTO_DO_CASO.search(fala)
     if achado:
         return achado.group(0)
@@ -3014,6 +3019,8 @@ def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]
     achadas = [chave for chave, padrao in _SITUACOES if padrao.search(texto)]
     if "golpe_e_dinheiro" in achadas and _so_link_solto(texto):
         achadas.remove("golpe_e_dinheiro")
+    if catalogo.e_bpc(familia) and "pedido_em_andamento" in achadas:
+        achadas[achadas.index("pedido_em_andamento")] = "pedido_em_andamento_bpc"
     if familia == "auxilio_acidente" and "pensao_e_beneficio_da_casa" in achadas:
         # 10/12 (dono): no Auxílio a pensão não muda nada; a situação mandava perguntar o tipo (pergunta do BPC).
         achadas.remove("pensao_e_beneficio_da_casa")

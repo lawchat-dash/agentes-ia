@@ -50,7 +50,7 @@ def _linhas(novas, prod=BPC, **kwargs):
     ("você é a doutora?", "identidade"),
     ("me mandaram esse pix pra liberar o auxílio", "golpe_e_dinheiro"),
     ("paguei a taxa pra outro advogado e ele sumiu", "contratou_outro"),
-    ("já dei entrada no INSS e tá em análise", "pedido_em_andamento"),
+    ("já dei entrada no INSS e tá em análise", "pedido_em_andamento_bpc"),     # 14/12: no BPC (produto padrão daqui) entra a versão própria
     ("vocês são um bando de golpistas", "insulto"),
     ("que voz linda a sua", "elogio"),
     ("vou ver com meu marido e te falo", "recusa_e_adiamento"),

@@ -1204,7 +1204,11 @@ REGRA_BPC = """BPC/LOAS
 - Duas ou mais pessoas que podem receber: "Vamos começar pelo caso de quem?" e siga com uma até o fim; o BPC que um já
   recebe não impede o do outro nem entra na renda.
 - Condição escrita com outra grafia ("altista"): use o nome certo, sem corrigir a lead.
-- Estrangeiro que mora no Brasil pode pedir o BPC."""
+- Estrangeiro que mora no Brasil pode pedir o BPC.
+- BPC já pedido e em análise no INSS, feito pela família, pelo CRAS ou por conta própria (sem advogado): o caso segue
+  o roteiro até o contrato, como os outros. Se falar disso: o escritório assume o pedido e acompanha até a decisão (a
+  equipe vê se segue nele ou entra com um novo). Nunca mande esperar o resultado nem diga que não dá para ajudar
+  enquanto está em análise; nunca informe andamento, prazo ou resultado."""
 # Reativação de BPC cortado/suspenso (produto BPC Suspenso, 01/12/2026).
 REGRA_REATIVACAO_BPC = """Reativação do BPC
 - Quem recebia o BPC e foi cortado é o caso deste produto: "recebia o BPC" nunca é "já recebe benefício" e nunca
@@ -1380,6 +1384,14 @@ REGRAS_DE_SITUACAO = {
                         "já recebeu, pela regra do roteiro; não sabe: Análise da equipe)."),
     "pedido_em_andamento": ("Pedido em andamento sem dizer com quem: pergunte uma vez \"Esse pedido está com a gente ou você "
                             "fez por conta própria?\". Nunca informe andamento, data, valor ou resultado."),
+    # 14/12 (dono): no BPC, quem já pediu e está em análise no INSS também fecha. Esta versão entra no lugar da de cima
+    # nos produtos BPC (a pergunta "está com a gente?" se somava à do roteiro, "quem fez: vocês, o CRAS...").
+    "pedido_em_andamento_bpc": ("BPC já pedido: se o lead ainda não disse quem fez, pergunte uma vez (com a pergunta do "
+                                "roteiro, se houver; senão \"Quem fez esse pedido: vocês, o CRAS ou algum advogado?\"). "
+                                "Família, CRAS ou conta própria, no INSS, em análise ou não: siga o roteiro até o "
+                                "contrato; o escritório assume o pedido e acompanha até a decisão. Advogado cuidando "
+                                "dele: regra do advogado. Nunca informe andamento, data, valor ou resultado, nem mande "
+                                "esperar a resposta do INSS."),
     "insulto": ("Insulto ou acusação: 1 frase calma (\"Entendo a preocupação. Aqui não se paga nada pra começar, só se o "
                 "benefício for aprovado.\") e um convite (\"Se quiser seguir, é só me chamar aqui.\"); se repetir, encerre "
                 "com cordialidade."),
