@@ -299,6 +299,10 @@ _PEDIU_APOSENTADORIA = re.compile(r"\b(?:pediu|pedir|pedido|pediram|deu entrada|
 # 14/12 (lead real, Coelho, 320cd4a0): "Não" e, no mesmo lote, "Foi sim fiquei 3 meses em cima": o "Não" sozinho
 # valia mais que o extrator e a correção do lead se perdia. Mensagem seguinte que desdiz a resposta curta (o sim/não
 # contrário, ou "foi sim", "na verdade") deixa a decisão para o extrator de IA, que lê o lote inteiro.
+# 14/12 (lead real, Fernando, 949b179d, BPC): "Seu marido recebe aposentadoria normalmente todo mês?" + "Sim" virou
+# aposentado = sim da PRÓPRIA lead (e o BPC foi desqualificado). A aposentadoria de um parente não é a de quem fala.
+_APOSENTADORIA_DE_PARENTE = re.compile(r"\b(?:seu|sua|o|a|do|da|teu|tua)\s+(?:marido|esposo|esposa|mulher|companheir\w*|"
+                                       r"pai|mae|filh\w*|irma\w*|irmao|av[oo]\w*|sogr\w*|genro|nora|net[oa]s?)\b")
 _CORRIGE_PARA_SIM = re.compile(r"\b(?:foi|era|tive|recebi|tinha|fiquei|estava|tenho|sou|trabalhava|recebia) sim\b|"
                                r"\b(?:na verdade|pensando bem|me enganei|errei|corrigindo)\b")
 _CORRIGE_PARA_NAO = re.compile(r"\b(?:na verdade|pensando bem|me enganei|errei|corrigindo)\b")
@@ -344,7 +348,8 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
         return []
     if regra.chave in _CHAVES_DE_UMA_PERGUNTA and perguntas_do_bloco(historico) >= 2:
         return []
-    if regra.chave == "aposentado" and _PEDIU_APOSENTADORIA.search(pergunta):
+    if regra.chave == "aposentado" and (_PEDIU_APOSENTADORIA.search(pergunta)
+                                        or _APOSENTADORIA_DE_PARENTE.search(pergunta)):
         return []           # "já pediu aposentadoria por invalidez?" + "Sim": pedir não é receber (fica para o extrator)
     for indice, texto in enumerate(novas):   # a primeira mensagem do lote que é uma resposta curta
         # Emoji sozinho ("👍", "✅") normaliza para vazio e não vira resposta (sim_nao devolve None): emoji nunca grava

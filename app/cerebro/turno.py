@@ -1175,7 +1175,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n(sistema) " + LINHA_INFANCIA_NAO_CONTA.format(
             ano=ano if ano not in (None, "") else "quando trabalhava"))
     elif _familia(produto) == "auxilio_acidente" and (
-            saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) or _acidente_de_crianca(entrada.novas)):
+            saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA) or _acidente_de_crianca(entrada.novas)
+            # 14/12 (Alves 923ba16d): "Sofri um acidente quando tinha 8 anos" gravou a idade, mas a marca não vinha.
+            or (isinstance(idade, int) and idade < 14)):
         if not saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
             _gravar_controle(saida, MARCA_ACIDENTE_CRIANCA, True)
             saida.eventos.append(_evento("acidente_de_crianca", "info", "lead",
@@ -1209,6 +1211,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             and str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "nao":
         # Regra geral do dono (10/12): contrato com outro advogado desqualifica; a IA fica sabendo já no SDR.
         linhas.append("\n(sistema) " + ORIENTACAO_ADVOGADO_COM_CONTRATO)
+    elif entrada.etapa in ("sdr", "closer", "periododegraca", "contratos") and _outro_escritorio_pendente(entrada, saida):
+        linhas.append("\n(sistema) " + LINHA_OUTRO_ESCRITORIO)
+    if _familia(produto) in FAMILIAS_COM_VINCULO and _servidor_sem_regime(saida) \
+            and "servidor_sem_regime" not in motivos_rejeitados:
+        linhas.append("\n(sistema) " + ORIENTACAO_SERVIDOR_SEM_REGIME)
+    if _familia(produto) == "auxilio_acidente" and entrada.etapa in ("sdr", "periododegraca") \
+            and _sem_carteira_antes(entrada, saida):
+        linhas.append("\n(sistema) " + LINHA_SEM_CARTEIRA_ANTES)
+    if entrada.etapa == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt":
+        linhas.append("\n(sistema) " + LINHA_CLT_NO_PERIODO)
     # A busca na base nem sempre acha a objeção ("tá parecendo golpe ganhar quase 7 mil", teste do dono 29/11; 08/12: com
     # 19 objeções elas só chegam pela busca, e a IA inventou o link do áudio de golpe). A objeção que o lead trouxe vai
     # junto, com o áudio de hoje, e o link passa a valer (pedido do dono, 09/12: todos os produtos, todas as objeções).
@@ -1500,6 +1512,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # 10/12 (lead real, lead C): "assinei com o advogado, mas ele sumiu" e a IA foi ao Closer. Regra geral do dono
             # (todos os escritórios e produtos): contrato com outro advogado para este caso desqualifica.
             guardas.append(_Guarda("advogado_com_contrato", ORIENTACAO_ADVOGADO_COM_CONTRATO))
+        if saida.fatos_depois.get(MARCA_OUTRO_ESCRITORIO):
+            # 14/12 (Paloma a3538cb3, 6b9848ab): pedido com outro escritório/advogado ainda sem a confirmação do lead.
+            if destino in ("closer", "contratos"):
+                guardas.append(_Guarda("outro_escritorio_sem_confirmar", LINHA_OUTRO_ESCRITORIO))
+            if any(_NOVA_ENTRADA_POR_CIMA.search(normalizar_texto(t)) for t in textos_ditos):
+                guardas.append(_Guarda("nova_entrada_por_cima", LINHA_OUTRO_ESCRITORIO))     # leve: a frase sai
+        if (destino in ("closer", "contratos") and saida.fatos_depois.get(MARCA_SERVIDOR_SEM_REGIME)
+                and _familia(produto) in FAMILIAS_COM_VINCULO):
+            guardas.append(_Guarda("servidor_sem_regime", ORIENTACAO_SERVIDOR_SEM_REGIME))
+        if (etapa in ("sdr", "periododegraca") and saida.fatos_depois.get(MARCA_SEM_CARTEIRA_ANTES)
+                and _familia(produto) == "auxilio_acidente" and any(
+                    "?" in t and _PERGUNTA_DE_SAIDA_OU_SEGURO.search(normalizar_texto(t)) for t in textos_ditos)):
+            # 14/12 (Coelho 320cd4a0, 30817254): "nunca tive carteira" e a pergunta do seguro-desemprego.
+            guardas.append(_Guarda("seguro_sem_carteira", LINHA_SEM_CARTEIRA_ANTES))     # leve: a pergunta sai
         if etapa == "periododegraca" and destino == "closer" and _saida_depois_do_acidente(saida.fatos_depois):
             # 09/12 (lead real D): acidente em 1996, "última carteira antes do acidente" em 2008 e a IA disse "você
             # estava protegido pelo INSS" e foi ao Closer. Saída depois do acidente não conta para o período de graça.
@@ -1804,6 +1830,32 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("closer_barrado_advogado_com_contrato", "aviso", "lawchat",
                                      "O lead assinou contrato com outro advogado para este caso: a IA não foi ao Closer.",
                                      etapa=etapa))
+    if destino in ("closer", "contratos") and "outro_escritorio_sem_confirmar" in persistentes:
+        # A IA insistiu em seguir sem saber se o outro escritório ainda cuida do pedido: a passagem não sai e vai a
+        # pergunta da confirmação (uma vez; a resposta do lead grava tem_advogado_no_caso e tira a marca).
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = _sem_anuncio_de_passagem(mensagens)
+        if not _resposta_pede_algo(mensagens):
+            mensagens = mensagens + [{"tipo": "texto", "texto": PERGUNTA_OUTRO_ESCRITORIO}]
+        saida.eventos.append(_evento("passagem_barrada_outro_escritorio", "aviso", "lawchat",
+                                     "O lead contou de um pedido com outro escritório ou advogado e ainda não disse se "
+                                     "ele atua: a IA não passou de etapa.", etapa=etapa))
+    if destino in ("closer", "contratos") and "servidor_sem_regime" in persistentes:
+        # Servidor público sem a resposta do contracheque (INSS ou regime próprio): não vai ao Closer. Com a notificação
+        # de análise, a equipe confere; sem ela, fica na etapa com a pergunta.
+        destino = ""
+        resposta = {**resposta, "transferir_para": "",
+                    "notificacao": "analise_humana" if "analise_humana" in notificacoes else resposta.get("notificacao")}
+        mensagens = _sem_anuncio_de_passagem(mensagens)
+        if "analise_humana" in notificacoes:
+            mensagens = _texto_da_analise(entrada, mensagens)
+        elif not _resposta_pede_algo(mensagens):
+            mensagens = mensagens + [{"tipo": "texto", "texto": "No contracheque, o desconto da previdência era do INSS "
+                                                                "ou de um regime próprio (da prefeitura ou do estado)?"}]
+        saida.eventos.append(_evento("passagem_barrada_servidor_sem_regime", "aviso", "lawchat",
+                                     "Servidor público sem saber se contribuía para o INSS ou para regime próprio: a IA "
+                                     "não passou de etapa.", etapa=etapa))
     if destino == "closer" and "saida_depois_do_acidente" in persistentes:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
@@ -2091,6 +2143,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("sem_conteudo_seguidas", "aviso", "lead",
                                      f"O lead mandou {sem_conteudo['desconexas']} mensagens seguidas sem nada do caso; "
                                      "a equipe foi chamada para olhar a conversa.", etapa=etapa))
+    if (destino == "desqualificado" and etapa != "desqualificado" and "desqualificacao_sem_motivo" in persistentes
+            and not _explicou_o_motivo([m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis)
+            and not any(_ANUNCIA_QUE_NAO_SEGUE.search(n) or _NEGATIVA_OU_MOTIVO.search(n) for n in (
+                normalizar_texto(str(m.get("texto") or "")) for m in mensagens if m.get("tipo") == "texto"))):
+        # 14/12 (Fernando 949b179d, BPC): nenhum motivo nos fatos, a trava avisou duas vezes e a IA desqualificou com
+        # "Está tudo certo por enquanto." Sem motivo e sem explicação a passagem não sai: fica na etapa.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        if not _resposta_pede_algo(mensagens) and (
+                reserva := _pergunta_de_reserva(entrada, saida, "zapsign" in acoes, True, produto, etapa)):
+            mensagens = list(mensagens) + [{"tipo": "texto", "texto": reserva}]
+        saida.eventos.append(_evento("desqualificacao_recusada", "aviso", "lawchat",
+                                     "A IA insistiu em desqualificar sem motivo nos fatos e sem dizer ao lead que não segue; o lead "
+                                     "não foi desqualificado.", etapa=etapa, travas=["desqualificacao_sem_motivo"]))
     if destino == "desqualificado" and saida.fatos_depois.get(MARCA_ACIDENTE_CRIANCA):
         # Criança no Auxílio (teste com a IA real, 28/11): a IA explicou e ainda perguntou "Em qual mês?"; a pergunta
         # segurava a passagem. Na resposta que encerra não cabe pergunta: as frases com "?" saem.
@@ -3415,11 +3481,28 @@ def _ano(valor: Any) -> int | None:
     return int(achado.group(0)) if achado else None
 
 
+_ANUNCIO_DE_PASSAGEM = re.compile(r"\b(?:podemos te ajudar|maravilha|vamos seguir|posso te explicar|vamos avancar|"
+                                  r"formalizacao)\b")
+
+
+def _sem_anuncio_de_passagem(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [m for m in mensagens if m.get("tipo") != "texto" or not (
+        _ANUNCIO_DE_PASSAGEM.search(normalizar_texto(str(m.get("texto") or "")))
+        or _ANUNCIA_PROXIMO_PASSO.search(normalizar_texto(str(m.get("texto") or ""))))]
+
+
 def _saida_depois_do_acidente(fatos: dict[str, Any]) -> bool:
+    if str(fatos.get("vinculo_na_data") or "") == "clt":
+        # 14/12 (Alves dac3e249): carteira assinada NA DATA do acidente; a saída de 2024 é desse mesmo emprego. A trava
+        # segurou a passagem ao Closer por 40 minutos (ecos sem pergunta).
+        return False
     saida, acidente = _ano(fatos.get("demissao_ano")), _ano(fatos.get("acidente_ano"))
     return bool(saida and acidente and saida > acidente)
 
 
+LINHA_CLT_NO_PERIODO = ("O lead estava de carteira assinada na data do acidente (já está na ficha): o período de graça "
+                        "acabou. Não pergunte de saída do emprego, seguro-desemprego nem data de novo: com tudo certo, "
+                        "passe para o Closer nesta resposta (transferir_para \"closer\").")
 LINHA_ANTES_DA_PERGUNTA = ("(sistema) A mensagem nova do lead foi enviada ANTES da sua última pergunta (ele ainda não "
                            "tinha lido): ela NÃO responde a essa pergunta. Responda em 1 frase só ao que ele trouxe de "
                            "novo, se trouxe, e espere a resposta da sua última pergunta. NÃO repita essa pergunta nem "
@@ -3896,6 +3979,7 @@ _CRIANCA = re.compile(
     r"\b(?:meu filho|minha filha|meu neto|minha neta|meu sobrinho|minha sobrinha|menino|menina|crianca)\s+de\s+"
     r"(\d{1,2})\s+anos\b|"
     r"\bquando (?:eu |ele |ela )?(?:era|tinha sido) (?:crianca|pequen[oa]|bebe|novinh[oa])\b|"
+    r"\b(?:eu )?era crianca\b.{0,20}\b(?:tinha (\d{1,2}) anos|nao trabalhava)\b|"
     r"\b(?:filho|filha|neto|neta|sobrinho|sobrinha|menino|menina|crianca)\b.{0,60}\bquando tinha (\d{1,2}) anos\b|"
     r"\b(?:com|aos) (\d{1,2}) anos (?:de idade )?(?:ele|ela|meu filho|minha filha) (?:caiu|se machucou|sofreu|quebrou|foi)")
 # AA P15 (conversas reais): "meu filho tinha 10 anos quando comecei a trabalhar" marcava criança e encerrava o caso do
@@ -3969,6 +4053,8 @@ def _crianca_nao_vale(entrada: "Entrada", saida: "Saida") -> bool:
     idade = fatos.get(MARCA_IDADE_NO_ACIDENTE)
     if isinstance(idade, int) and idade < 14:
         antes = entrada.fatos.get("acidente_ano")
+        if _acidente_de_crianca(getattr(entrada, "novas", None) or []):
+            return False        # 923ba16d: "Era criança tinha 7 anos" mudou o ano (1993 -> 1992): é o mesmo acidente
         return antes not in (None, "") and any(
             f.get("chave") == "acidente_ano" and f.get("fonte", "extrator") != "sistema" and str(f.get("valor")) != str(antes)
             for f in saida.fatos_novos)
@@ -10377,7 +10463,8 @@ def _resposta_do_pedido_de_correcao(entrada: Entrada, extracao: Any, pergunta: s
 TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "pergunta_de_dado_informado",
                       "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise",
                       "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado",
-                      "documento_ja_enviado", "prova_rural_sem_rural", "pensao_no_auxilio")
+                      "documento_ja_enviado", "prova_rural_sem_rural", "pensao_no_auxilio",
+                      "nova_entrada_por_cima", "seguro_sem_carteira")
 TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
@@ -10450,6 +10537,10 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
     if "pensao_no_auxilio" in codigos and "?" in frase and _PERGUNTA_DE_PENSAO.search(normalizar_texto(frase)):
         return True
     if "advogado_negado" in codigos and _DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(frase)):
+        return True
+    if "nova_entrada_por_cima" in codigos and _NOVA_ENTRADA_POR_CIMA.search(normalizar_texto(frase)):
+        return True
+    if "seguro_sem_carteira" in codigos and "?" in frase and _PERGUNTA_DE_SAIDA_OU_SEGURO.search(normalizar_texto(frase)):
         return True
     return "promessa_de_analise" in codigos and bool(_PROMETE_ANALISE.search(normalizar_texto(frase)))
 
@@ -11134,6 +11225,125 @@ def _assinou_com_outro_advogado(entrada: Entrada) -> bool:
     return any(_ASSINOU_COM_ADVOGADO.search(n) and not re.search(
         r"\bnao (?:cheguei a )?(?:assinei|assinou|fiz|fechei|tenho|arrumei|contratei|peguei|estou com|to com)\b", n)
                for n in (normalizar_texto(f) for f in falas))
+
+
+# 14/12 (Paloma a3538cb3 e 6b9848ab): "uma escritória de São Paulo que solicitou... até hoje não me deram resposta" e
+# "o pessoal lá dos advogados pediu pra entrar com o pedido"; a IA respondeu "não tem problema a gente fazer uma nova
+# entrada pelo nosso escritório" e o lead foi ao contrato (e assinou). Regra do dono: outro escritório, advogado ou pessoal
+# com um pedido -> confirmar UMA vez se ainda atua; atua -> regra do advogado. A marca fica até o lead responder.
+MARCA_OUTRO_ESCRITORIO = "_outro_escritorio_a_confirmar"
+_OUTRO_ESCRITORIO = re.compile(
+    r"\b(?:outr[oa]s? (?:escritori\w*|advogad\w*|doutor\w*|pessoal)|(?:um|uma|num|numa) escritori\w*|"
+    r"(?:pessoal|gente|equipe) (?:la )?d[oa]s? (?:advogad\w*|escritori\w*)|dois advogad\w*)")
+_PEDIDO_EM_CURSO = re.compile(r"\b(?:pedid\w*|pedi|entrada|process\w*|andamento|solicit\w*|entrou com|entraram com|"
+                              r"cuidando|mexendo|requer\w*)\b")
+_NEGA_OUTRO_ESCRITORIO = re.compile(r"\b(?:nao|nunca) (?:tenho|tem|temos|tive|fiz|procurei|contratei|peguei)\b[^.!?]{0,30}"
+                                    r"\b(?:advogad|escritori)|\bnenhum (?:advogad|escritori)")
+LINHA_OUTRO_ESCRITORIO = (
+    "O lead contou de um pedido com outro escritório, advogado ou pessoal. Antes de seguir, confirme UMA vez, com as "
+    "palavras dele, se esse escritório ou advogado ainda cuida do pedido. Ainda cuida: vale a regra do advogado "
+    "(transferir_para \"desqualificado\"). Não cuida mais (desistiu, encerrou, sumiu sem contrato): siga o roteiro. Não "
+    "ofereça \"nova entrada\" por cima, não diga que não tem problema e não passe para o Closer nem para o contrato "
+    "antes da resposta.")
+PERGUNTA_OUTRO_ESCRITORIO = "Esse escritório ou advogado ainda está cuidando do seu pedido?"
+_NOVA_ENTRADA_POR_CIMA = re.compile(r"\bnova entrada\b|\bentrada (?:nova|de novo)\b|\bnao (?:tem|ha|vai ter) problema\b"
+                                    r".{0,60}\b(?:entrada|pedido|escritorio)\b|\bnao vai atrapalhar\b")
+
+
+def _falou_de_outro_escritorio(textos: list[str]) -> bool:
+    for texto in textos:
+        normal = normalizar_texto(texto)
+        if _NEGA_OUTRO_ESCRITORIO.search(normal):
+            continue
+        for achado in _OUTRO_ESCRITORIO.finditer(normal):
+            if _PEDIDO_EM_CURSO.search(normal[max(0, achado.start() - 120):achado.end() + 160]):
+                return True
+    return False
+
+
+def _outro_escritorio_pendente(entrada: Entrada, saida: Saida) -> bool:
+    """O lead falou de pedido com outro escritório/advogado e ainda não respondeu se ele atua. Grava ou tira a marca."""
+    marcada = bool(saida.fatos_depois.get(MARCA_OUTRO_ESCRITORIO))
+    respondeu = any(f.get("chave") == "tem_advogado_no_caso" and f.get("fonte", "extrator") != "sistema"
+                    for f in saida.fatos_novos)
+    # "Era de antes" ou "é de outro acidente/assunto" (o extrator descarta o "sim"): também é a resposta.
+    descartado = any(r.get("chave") == "tem_advogado_no_caso" and r.get("motivo") in (
+        "advogado_de_antes", "advogado_de_outro_assunto") for r in saida.fatos_rejeitados or [])
+    if marcada and (respondeu or descartado):
+        _gravar_controle(saida, MARCA_OUTRO_ESCRITORIO, False)
+        return False
+    if not marcada and not respondeu and _falou_de_outro_escritorio(list(entrada.novas)):
+        _gravar_controle(saida, MARCA_OUTRO_ESCRITORIO, True)
+        saida.eventos.append(_evento("outro_escritorio_citado", "info", "lead",
+                                     "O lead contou de um pedido com outro escritório ou advogado: a IA confirma se "
+                                     "ainda atua antes de seguir.", trecho=" ".join(entrada.novas)[:200]))
+        return True
+    return marcada
+
+
+# 14/12 (Elson c7d8f895): "funcionária pública, não tem carteira"; a pergunta do contracheque foi feita, o marido não
+# soube ("pergunta pra ela") e a IA passou ao Closer sem saber se era INSS ou regime próprio. A marca fica até o vínculo
+# virar fato (resposta do contracheque) ou o lead dizer que não sabe (aí é análise da equipe).
+MARCA_SERVIDOR_SEM_REGIME = "_servidor_sem_regime"
+ORIENTACAO_SERVIDOR_SEM_REGIME = (
+    "O lead disse que trabalhava no serviço público e ainda não disse se o desconto da previdência era do INSS ou de "
+    "um regime próprio. Não passe para o Closer nem para o contrato: se ele não sabe ou não consegue responder, diga "
+    "que a equipe vai conferir isso com ele e peça a análise da equipe (notificacao \"analise_humana\"); senão, "
+    "pergunte uma vez: \"No contracheque, o desconto da previdência era do INSS ou de um regime próprio (da prefeitura "
+    "ou do estado)?\"")
+
+
+def _servidor_sem_regime(saida: Saida) -> bool:
+    """Grava ou tira a marca do servidor sem regime; True enquanto vale."""
+    motivos = {str(r.get("motivo") or "") for r in saida.fatos_rejeitados or []}
+    marcada = bool(saida.fatos_depois.get(MARCA_SERVIDOR_SEM_REGIME))
+    vinculo = any(f.get("chave") in ("vinculo_na_data", "categoria") and f.get("fonte", "extrator") != "sistema"
+                  for f in saida.fatos_novos)
+    if marcada and (vinculo or "regime_nao_sabe" in motivos):
+        _gravar_controle(saida, MARCA_SERVIDOR_SEM_REGIME, False)
+        return False
+    if not marcada and "servidor_sem_regime" in motivos and not vinculo:
+        _gravar_controle(saida, MARCA_SERVIDOR_SEM_REGIME, True)
+        return True
+    return marcada
+
+
+# 14/12 (Coelho 320cd4a0 e 30817254): "nunca tive carteira assinada" e "quando operei eu não tinha carteira" (à pergunta
+# da última carteira antes do acidente), e a IA perguntou "Depois dessa saída, você recebeu seguro-desemprego?". Sem
+# carteira antes do acidente não há saída de emprego nem seguro: vale a regra do vínculo.
+MARCA_SEM_CARTEIRA_ANTES = "_sem_carteira_antes"
+_NUNCA_CARTEIRA = re.compile(r"\bnunca (?:tive|assinei|assinaram|trabalhei (?:de|com)|tinha|fui|teve)\b.{0,25}"
+                             r"\b(?:carteira|registrad\w*|fichad\w*|clt)\b|\bnunca (?:fui|era) (?:registrad|fichad)\w*")
+_SEM_CARTEIRA_NA_RESPOSTA = re.compile(r"\bnao (?:tinha|tive|tenho|era|estava)\b.{0,15}\b(?:carteira|registrad\w*|fichad\w*)")
+_PERGUNTA_CARTEIRA_ANTES = re.compile(r"\b(?:ultima vez|ultimo emprego|ja (?:teve|trabalhou)|chegou a trabalhar)\b.{0,60}"
+                                      r"\bcarteira\b")
+_PERGUNTA_DE_SAIDA_OU_SEGURO = re.compile(r"\bseguro desemprego\b|\bparcelas do governo\b|\b(?:depois d[ae]ssa|quando)"
+                                          r" (?:saida|saiu)\b|\bsaiu d[oe]ss?e? (?:ultimo )?emprego\b")
+LINHA_SEM_CARTEIRA_ANTES = (
+    "O lead disse que não tinha carteira assinada antes do acidente (nunca teve): não existe saída de emprego para contar "
+    "e a conta do período de graça não vale. Não pergunte de saída do emprego nem de seguro-desemprego. Siga a regra do "
+    "vínculo: trabalhava para patrão ou empresa sem registro, análise da equipe; MEI, autônomo ou sem trabalho, sem "
+    "carteira antes, desqualifica pelo roteiro.")
+
+
+def _sem_carteira_antes(entrada: Entrada, saida: Saida) -> bool:
+    """Grava ou tira a marca de quem nunca teve carteira antes do acidente; True enquanto vale."""
+    fatos = saida.fatos_depois
+    teve = str(fatos.get("ja_foi_clt") or "") == "sim" or str(fatos.get("vinculo_na_data") or "") == "clt"
+    marcada = bool(fatos.get(MARCA_SEM_CARTEIRA_ANTES))
+    if teve:
+        if marcada:
+            _gravar_controle(saida, MARCA_SEM_CARTEIRA_ANTES, False)
+        return False
+    if marcada:
+        return True
+    novas = normalizar_texto(" ".join(entrada.novas))
+    pergunta = normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico)))
+    if (str(fatos.get("ja_foi_clt") or "") == "nao" or _NUNCA_CARTEIRA.search(novas)
+            or (_PERGUNTA_CARTEIRA_ANTES.search(pergunta) and _SEM_CARTEIRA_NA_RESPOSTA.search(novas))):
+        _gravar_controle(saida, MARCA_SEM_CARTEIRA_ANTES, True)
+        return True
+    return False
 
 
 # 10/12 (lead real, lead A): à pergunta do nome, o lead encaminhou de uma vez 8 laudos, o aviso da perícia e o áudio da
