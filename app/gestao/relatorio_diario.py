@@ -326,7 +326,7 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
         linhas += [abre, ""]
         add(True, f"✍️ *{_plural(contratos, 'contrato fechado', 'contratos fechados')}* pela equipe + IA")
         add(n["honorarios"], f"💰 *{dinheiro(n['honorarios'])}* em honorários projetados")
-        add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}*")
+        add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}* pela equipe + IA")
         linhas.extend(_criativo(n))
         add(mes or jogo, "")
         add(mes, mes)
@@ -339,8 +339,8 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
         add(av, f"🚀 *{_plural(av, 'lead avançou', 'leads avançaram')}* para proposta ou contrato")
         add(n["no_contrato"], f"📝 *{_plural(n['no_contrato'], 'chegou', 'chegaram')}* na etapa de contrato")
         add(jogo, jogo)
-        add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}*")
-        add(atendidos, f"💬 *{_plural(atendidos, 'conversa', 'conversas')}* conduzidas pela IA")
+        add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}* pela equipe + IA")
+        add(atendidos, f"💬 *{_plural(atendidos, 'conversa', 'conversas')}* com a IA, e a equipe por perto")
         linhas.extend(_criativo(n))
         add(mes, "")
         add(mes, mes)
@@ -349,8 +349,8 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
     elif tipo == "atendeu":
         abre = _escolha(dia, ["💬 *A IA trabalhou o dia todo!*", "🌱 *Dia de plantar!*", "🤝 *Atendimento em dia!*"])
         linhas += [abre, ""]
-        add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}*")
-        add(atendidos, f"💬 *{_plural(atendidos, 'conversa', 'conversas')}* conduzidas pela IA")
+        add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}* pela equipe + IA")
+        add(atendidos, f"💬 *{_plural(atendidos, 'conversa', 'conversas')}* com a IA, e a equipe por perto")
         if dia.weekday() >= 5:
             add(atendidos, "🌙 Fim de semana, e a IA de plantão o dia todo")
         else:
@@ -362,13 +362,13 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
         add(mes, "")
         add(mes, mes)
         fecho = _escolha(dia, ["Cada conversa de hoje pode ser o contrato de amanhã. 🌱", "Bora transformar essas conversas em contratos! 🚀",
-                               "A IA segue cuidando dos leads enquanto a equipe foca no que importa. 🤝"])
+                               "Equipe + IA, lado a lado: a IA conversa e a equipe fecha. 🤝"])
     else:
         abre = "☕ *Dia mais tranquilo por aqui.*"
         linhas += [abre, ""]
         add(jogo, jogo)
         add(mes, mes)
-        fecho = "A IA segue de plantão para os próximos leads. 🤖"
+        fecho = "Equipe + IA de prontidão para os próximos leads. 🤝"
     linhas = [l for i, l in enumerate(linhas) if not (l == "" and (i == 0 or linhas[i - 1] == ""))]   # sem linha em branco dobrada
     while linhas and linhas[-1] == "":
         linhas.pop()

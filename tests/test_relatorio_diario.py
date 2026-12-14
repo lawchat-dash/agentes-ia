@@ -64,7 +64,7 @@ def test_mensagem_muda_com_o_tipo_do_dia():
     # Só atendimento: leads, conversas, fora do horário e rapidez (resposta lenta não aparece).
     tipo, texto = rd.montar_mensagem(_n(leads=4, atendidos=7, fora_do_horario=2, resposta_s=38, voltaram=1),
                                      escritorio="Coelho", dia=sexta, periodo="ontem")
-    assert tipo == "atendeu" and "*4 leads novos atendidos*" in texto and "*2* atendidos fora do horário" in texto
+    assert tipo == "atendeu" and "*4 leads novos atendidos* pela equipe + IA" in texto and "*2* atendidos fora do horário" in texto
     assert "*38 segundos*" in texto and "*1 lead voltou*" in texto
     assert "segundos" not in rd.montar_mensagem(_n(leads=1, atendidos=1, resposta_s=900), escritorio="X", dia=sexta, periodo="ontem")[1]
     # Fim de semana: a IA de plantão no lugar do "fora do horário".
@@ -133,7 +133,7 @@ async def test_relatorio_diario_conecta_vincula_e_envia_uma_vez(ambiente):
         p = previa.json()
         assert p["periodo"] == "ontem" and p["numeros"]["leads"] == 1 and p["numeros"]["atendidos"] == 1
         assert p["numeros"]["contratos"] == 1, p
-        assert p["tipo"] == "fechou" and "*1 contrato fechado* pela equipe + IA" in p["texto"] and "*1 lead novo atendido*" in p["texto"]
+        assert p["tipo"] == "fechou" and "*1 contrato fechado* pela equipe + IA" in p["texto"] and "*1 lead novo atendido* pela equipe + IA" in p["texto"]
         assert "{" not in p["texto"]
 
         # Teste manual: manda para o grupo vinculado.
