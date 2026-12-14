@@ -102,6 +102,7 @@ GUIA_DA_QUALIFICACAO = {
     "ja_foi_clt": "sim | nao (já trabalhou de carteira assinada alguma vez)",
     "aposentado": aa.GUIA_DO_APOSENTADO,
     "ja_recebe_auxilio_acidente": aa.GUIA_DO_JA_RECEBE,
+    "documento_medico": aa.GUIA_DO_DOCUMENTO_MEDICO,
     # BPC P16: "a advogada já saiu do caso" ou "encerrou" não é advogado de hoje.
     "tem_advogado_no_caso": ("sim | nao (só advogado cuidando DESTE caso; advogado de outro assunto não conta; advogado "
                              "que já saiu ou encerrou = nao)"),
@@ -441,7 +442,7 @@ FATOS_DA_FAMILIA: dict[str, tuple[str, ...]] = {
     # As respostas do roteiro do SDR também (28/11: "Pedreiro clt" sem vinculo_na_data no esquema virou
     # demissao_ha_muitos_anos=nao, a CLT não aparecia em DADOS JÁ INFORMADOS e a IA perguntou de novo duas vezes).
     "auxilio_acidente": ("aposentado", "tem_advogado_no_caso", "vinculo_na_data", "ja_foi_clt", "auxilio_doenca",
-                         "sequela", "ja_recebe_auxilio_acidente", "acidentado_nome"),
+                         "sequela", "ja_recebe_auxilio_acidente", "acidentado_nome", "documento_medico"),
     "bpc_infantil": tuple(FATOS_BPC),
     "bpc_idoso": tuple(FATOS_BPC),
     "bpc_geral": tuple(FATOS_BPC),
@@ -588,7 +589,11 @@ MOTIVOS_DE_DESQUALIFICAR: dict[str, dict[str, tuple[str, ...]]] = {
 }
 # Cópia (não o mesmo objeto): quem já recebe o auxílio-acidente por este acidente (AA P21) só vale no Auxílio-Acidente.
 MOTIVOS_DE_DESQUALIFICAR["auxilio_acidente"] = {**MOTIVOS_DE_DESQUALIFICAR["previdenciario"],
-                                                "ja_recebe_auxilio_acidente": ("sim",)}
+                                                "ja_recebe_auxilio_acidente": ("sim",),
+                                                # Coelho, 14/12 (acidentes de 2002 e de 2006 sem nenhum papel, "nem
+                                                # fui ao médico"): sem documento médico da época não fecha. Só com a
+                                                # opção do agente "desqualifica_sem_documento_medico": true.
+                                                "documento_medico": ("nao",)}
 # BPC/LOAS (assistencial): não há acidente, sequela nem qualidade de segurado. Para o Comercial basta saber que não há
 # advogado no caso; renda, grupo familiar e laudo ficam com a conversa e com a equipe (a IA não desqualifica por renda).
 PORTAO_DE_FATOS["bpc"] = {"closer": ("tem_advogado_no_caso",), "contratos": ("aceite_honorarios=sim",)}
@@ -698,12 +703,24 @@ def faltam_para_entrar(config: dict[str, Any] | None, destino: str, fatos: dict[
     return [grupo[0].partition("=")[0] for grupo in grupos if not any(_vale(fatos, alt) for alt in grupo)]
 
 
+def desqualifica_sem_documento_medico(config: dict[str, Any] | None) -> bool:
+    """Auxílio-Acidente: "não tenho nenhum documento médico da época" desqualifica. Pedido da Coelho (dono, 14/12: já
+    tentaram trabalhar sem documento e não deu certo). Padrão: desligado; a opção do agente
+    "desqualifica_sem_documento_medico": true (no topo da config ou em config.catalogo) liga."""
+    config = config or {}
+    valor = config.get("desqualifica_sem_documento_medico",
+                       (config.get("catalogo") or {}).get("desqualifica_sem_documento_medico"))
+    return valor is True
+
+
 def motivo_vale(config: dict[str, Any] | None, chave: str, valor: Any, fatos: dict[str, Any]) -> bool:
     """O fato (chave = valor) é motivo de desqualificar neste produto, com o que já se sabe do lead? Menor de 16 no
     parto não desqualifica a trabalhadora rural (Salário-Maternidade); BPC com atrasados ou revisão, advogado que o lead
     quer trocar e benefício ainda sem dono certo (MARCA_BENEFICIO_A_CONFIRMAR) não desqualificam no BPC."""
     texto = str(valor or "").strip().lower()
     if texto not in motivos_de_desqualificar(config).get(chave, ()):
+        return False
+    if chave == "documento_medico" and not desqualifica_sem_documento_medico(config):
         return False
     familia = _familia_do_produto(MOTIVOS_DE_DESQUALIFICAR, config)
     if familia == "bpc" and chave == "recebe_beneficio" and (fatos or {}).get(MARCA_BENEFICIO_A_CONFIRMAR):

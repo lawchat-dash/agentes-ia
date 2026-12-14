@@ -39,6 +39,8 @@ FATOS: dict[str, tuple[str, ...] | str | None] = {
     "aposentado": SIM_NAO,
     # AA P21: quem já recebe o auxílio-acidente por este acidente não segue (o Closer confirma antes; quem decide é a IA).
     "ja_recebe_auxilio_acidente": ("sim", "nao", "nao_sabe"),
+    # Dono, 14/12: sem nenhum documento médico da época do acidente o caso não fecha (desqualifica, após confirmar).
+    "documento_medico": ("sim", "nao", "nao_sabe"),
     "tem_advogado_no_caso": SIM_NAO,
     "demissao_mes": "int:1-12",
     "demissao_ano": "int:1950-2100",
@@ -121,6 +123,11 @@ GUIA_DO_JA_RECEBE = (
     "sim | nao | nao_sabe. sim quando recebe HOJE, todo mês, o auxílio-acidente (B36/B94) por ESTE acidente. O lead pode "
     "chamar de pecúlio, auxílio vitalício, meio salário, metade do salário até aposentar ou ajuda que paga junto com o "
     "salário. B31/B91, encostado ou afastado é auxílio-doença, não este fato.")
+GUIA_DO_DOCUMENTO_MEDICO = (
+    "sim | nao | nao_sabe: existe algum documento médico da época do acidente (atestado, receita, exame, raio-x, laudo, "
+    "prontuário, ficha do hospital, posto ou UPA), com o lead ou guardado no hospital. sim: tem, mesmo antigo, guardado "
+    "com outra pessoa ou só no hospital/posto. nao: diz que não tem nenhum, que não foi ao médico nem ao hospital, ou "
+    "\"não\" à pergunta do documento médico. nao_sabe: perdeu e não sabe se o hospital tem, ou vai procurar.")
 GUIA_DOS_DEZ_ANOS = ("sim | nao | nao_sabe (somando tudo, contribuiu ou trabalhou de carteira por 10 anos ou mais; "
                      "\"não sei\" = nao_sabe)")
 

@@ -86,6 +86,7 @@ servidor_estatutario (concursado) | nunca_trabalhou | nao_sabe. {aa.GUIA_DO_VINC
 - auxilio_doenca: {aa.GUIA_DO_AUXILIO_DOENCA}
 - aposentado: {aa.GUIA_DO_APOSENTADO}
 - ja_recebe_auxilio_acidente: {aa.GUIA_DO_JA_RECEBE}
+- documento_medico: {aa.GUIA_DO_DOCUMENTO_MEDICO}
 - dez_anos_contribuicao: {aa.GUIA_DOS_DEZ_ANOS}
 - Mais de um acidente: as datas e o vínculo são do acidente escolhido; trocar de acidente é correção (regra 4).
 - demissao_meses_antes_do_acidente: quando o lead diz há quanto tempo estava sem emprego ao sofrer o \

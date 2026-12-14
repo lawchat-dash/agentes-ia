@@ -1721,6 +1721,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      f"A IA pediu para passar o lead de {etapa} para {pedido}, destino não permitido; "
                                      "a troca não foi feita.", destino=pedido, etapa=etapa))
     destino = _troca_precoce(entrada, saida, destino, papeis, etapa)
+    if etapa == "desqualificado" and destino == "sdr" and not _corrigiu_o_motivo(entrada, produto, saida):
+        # 14/12 (Coelho ebaa7a00): o lead só confirmou os dados e corrigiu o auxílio-doença (que não é requisito); a IA
+        # devolveu ao SDR e o follow-up do SDR voltou a cobrar o lead desqualificado. A volta só vale com um fato do
+        # motivo corrigido neste turno.
+        saida.eventos.append(_evento("volta_ao_sdr_recusada", "info", "lawchat",
+                                     "A IA ia devolver o lead desqualificado ao SDR sem o lead corrigir nada do motivo; "
+                                     "o lead ficou no Desqualificado.", etapa=etapa))
+        destino = ""
     if destino == "desqualificado" and _fechamento_futuro_bpc(produto, saida.fatos_depois):
         # BPC com 63 ou 64 anos nunca é desqualificado (fechamento futuro ou caso de pessoa com deficiência): fica com
         # a equipe. Reteste com leads reais de 26/11: a frase do fechamento futuro saía certa, mas o lead ia para
@@ -7000,6 +7008,26 @@ def _arrobas_sem_destino(saida: Saida, etapa: str, prompt: str) -> None:
     _gravar_marca(saida, MARCA_DESTINOS_IGNORADOS, vistos, [f"{etapa}>{t}" for t in novos])
 
 
+# Fatos que pesam no motivo de desqualificar do Auxílio-Acidente além dos da tabela (os do vínculo e do período de graça).
+_FATOS_DO_MOTIVO = ("vinculo_na_data", "ja_foi_clt", "demissao_ano", "demissao_mes", "demissao_meses_antes_do_acidente",
+                    "demissao_ha_muitos_anos", "seguro_desemprego", "contribuiu_por_conta_propria",
+                    "dez_anos_contribuicao", "beneficiario_idade", "acidente_ano")
+
+
+def _corrigiu_o_motivo(entrada: Entrada, produto: Any, saida: Saida) -> bool:
+    """O lead desqualificado trouxe neste turno um fato do motivo com valor diferente do que estava gravado."""
+    from app.cerebro import catalogo
+
+    chaves = set(catalogo.motivos_de_desqualificar(getattr(produto, "config", {}) or {})) | set(_FATOS_DO_MOTIVO)
+    for f in saida.fatos_novos:
+        chave = str(f.get("chave") or "")
+        if f.get("fonte") == "sistema" or chave not in chaves:
+            continue
+        if str(entrada.fatos.get(chave) or "").strip().lower() != str(f.get("valor") or "").strip().lower():
+            return True
+    return False
+
+
 def _troca_precoce(entrada: Entrada, saida: Saida, destino: str, papeis: dict[str, Any], etapa: str) -> str:
     """Troca de papel na primeira resposta da IA (ou antes do mínimo de mensagens do lead do papel) é recusada: o lead
     que só mandou "oi, vi o anúncio" não pode sair desqualificado nem passado adiante ('tool fantasma'). O papel pode
@@ -9145,7 +9173,8 @@ ROTULO_DO_MOTIVO = {"aposentado": "que já é aposentado(a)", "tem_advogado_no_c
                     "ja_recebeu_por_esse_filho": "que já recebeu o salário-maternidade por este filho",
                     "categoria": "que é concursada/servidora de regime próprio (estatutária)",
                     "rural_tem_documento": "que não tem nenhum documento do trabalho rural, nem de parente",
-                    "menor_16_no_parto": "que tinha menos de 16 anos no parto"}
+                    "menor_16_no_parto": "que tinha menos de 16 anos no parto",
+                    "documento_medico": "que não tem nenhum documento médico da época do acidente"}
 ORIENTACAO_CONFIRMAR_NO_CLOSER = (
     "O lead acabou de dizer {rotulo} (\"{trecho}\"), o que desqualifica o caso pelo roteiro. Nesta etapa, confirme uma "
     "vez, numa pergunta curta e nova (ex.: \"Só pra eu não errar: {pergunta}\"), sem explicar o motivo e sem seguir com "
@@ -9165,10 +9194,14 @@ PERGUNTA_DO_MOTIVO = {"aposentado": "você já é aposentado(a) hoje?",
                       "ja_recebeu_por_esse_filho": "você já recebeu o salário-maternidade por este mesmo filho?",
                       "categoria": "você é concursada, servidora pública de regime próprio?",
                       "rural_tem_documento": "você não tem nenhum documento do trabalho rural, nem em nome de parente?",
-                      "menor_16_no_parto": "você tinha menos de 16 anos quando o bebê nasceu?"}
+                      "menor_16_no_parto": "você tinha menos de 16 anos quando o bebê nasceu?",
+                      "documento_medico": ("você não tem nenhum documento médico da época do acidente, nem atestado, "
+                                           "exame ou registro no hospital ou posto?")}
 
 
-_CONFIRMA_NO_SDR_DO_AA = ("aposentado",)
+# 14/12 (Isabel, Coelho: "eu já recebo um auxílio de acidente" dito 3 vezes no SDR; o contrato saiu) e a regra nova do
+# documento médico (dono): também confirmados e desqualificados ainda no SDR.
+_CONFIRMA_NO_SDR_DO_AA = ("aposentado", "ja_recebe_auxilio_acidente", "documento_medico")
 
 
 def confirmar_desqualificacao_no_closer(config: dict[str, Any] | None) -> bool:
