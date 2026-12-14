@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { CalendarClock, CheckCircle2, History, MessageSquareText, PlugZap, RefreshCw, Send, type LucideIcon } from "lucide-react";
 import { api, enviar } from "../api";
-import { Alerta, Interruptor, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
+import { Alerta, Interruptor, Modal, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
 import "./adminRelatorioDiario.css";
 
 type Grupo = { id: string; nome: string };
@@ -22,10 +22,7 @@ type Previa = { texto: string; tipo: string; tipo_nome: string; dia: string; per
 type Secao = { codigo: string; rotulo: string; resumo: string; icone: LucideIcon };
 
 const SECOES: Secao[] = [
-  { codigo: "relatorio", rotulo: "Relatório diário", resumo: "Grupo, hora e envio do resumo de cada cliente.", icone: CalendarClock },
-  { codigo: "mensagens", rotulo: "Mensagens do relatório", resumo: "O que a mensagem mostra em cada tipo de dia.", icone: MessageSquareText },
-  { codigo: "zapi", rotulo: "Conexão Z-API", resumo: "O WhatsApp que envia os relatórios e os grupos.", icone: PlugZap },
-  { codigo: "historico", rotulo: "Histórico de envios", resumo: "O que foi enviado, quando e para quem.", icone: History },
+  { codigo: "relatorio", rotulo: "Relatório diário", resumo: "Grupo, hora e envio de cada cliente, e as mensagens de cada tipo de dia.", icone: CalendarClock },
 ];
 
 const quando = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -58,9 +55,11 @@ export function TelaAdminConfiguracoes() {
   const envios = useCarregar<Envio[]>("/admin/relatorio-diario/envios");
   const { ocupado, executar } = useAcao();
   const [confirmar, janela] = useConfirmar();
+  const [popup, setPopup] = useState<"modelos" | "conexao" | "historico" | null>(null);
   if (!atual) return <Navigate to="/admin/configuracoes/relatorio" replace />;
 
   const ctx = { dados, setDados, recarregar, envios, ocupado, executar, confirmar };
+  const fechar = () => setPopup(null);
   return (
     <div className="cfg">
       {janela}
@@ -75,12 +74,23 @@ export function TelaAdminConfiguracoes() {
         ))}
       </aside>
       <main className="cfg-corpo">
-        <h1 className="cfg-tit">{atual.rotulo}</h1>
-        {!dados ? <div className="cfg-carregando">{erro ?? "Carregando…"}</div>
-          : atual.codigo === "relatorio" ? <SecaoRelatorio {...ctx} dados={dados} />
-          : atual.codigo === "mensagens" ? <SecaoMensagens {...ctx} dados={dados} />
-          : atual.codigo === "zapi" ? <SecaoZapi {...ctx} dados={dados} />
-          : <SecaoHistorico envios={envios.dados} />}
+        <div className="cfg-cabeca">
+          <h1 className="cfg-tit">{atual.rotulo}</h1>
+          {dados && <div className="cfg-botoes">
+            <button className="btn" onClick={() => setPopup("modelos")}><MessageSquareText size={15} />Modelos de mensagem</button>
+            <button className="btn" onClick={() => setPopup("conexao")}><PlugZap size={15} />Conexão e grupos
+              <span className={`rd-pill ${dados.situacao === "ok" ? "ok" : dados.situacao === "erro" ? "erro" : ""}`}>{dados.situacao === "ok" ? `${dados.grupos.length} grupos` : "desconectada"}</span></button>
+            <button className="btn" onClick={() => setPopup("historico")}><History size={15} />Histórico de envios</button>
+          </div>}
+        </div>
+        {!dados ? <div className="cfg-carregando">{erro ?? "Carregando…"}</div> : <SecaoRelatorio {...ctx} dados={dados} abrirConexao={() => setPopup("conexao")} />}
+        {dados && popup === "modelos" && <Modal titulo="Modelos de mensagem" largura={980} aoFechar={fechar}
+          texto="A mensagem é montada com os números reais do cliente e muda conforme o que aconteceu no dia. A abertura e o fecho mudam de um dia para o outro."
+          rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoMensagens {...ctx} dados={dados} /></Modal>}
+        {dados && popup === "conexao" && <Modal titulo="Conexão e grupos" largura={760} aoFechar={fechar}
+          rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoZapi {...ctx} dados={dados} /></Modal>}
+        {dados && popup === "historico" && <Modal titulo="Histórico de envios" largura={860} aoFechar={fechar}
+          rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoHistorico envios={envios.dados} /></Modal>}
       </main>
     </div>
   );
@@ -92,7 +102,7 @@ type Ctx = {
 };
 
 // --------------------------------------------------------------------------------------------- Relatório diário
-function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirmar }: Ctx) {
+function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirmar, abrirConexao }: Ctx & { abrirConexao: () => void }) {
   const [linhas, setLinhas] = useState<Record<string, Escritorio>>({});
   const [sel, setSel] = useState<string | null>(null);
   const [previa, setPrevia] = useState<Previa | null>(null);
@@ -143,7 +153,7 @@ function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirma
   return (
     <>
       {!conectado && <Alerta tipo="warn" titulo="A Z-API ainda não está conectada">
-        Conecte em <Link to="/admin/configuracoes/zapi" className="underline">Conexão Z-API</Link> e sincronize os grupos para vincular cada cliente.</Alerta>}
+        Abra <button type="button" className="underline" onClick={abrirConexao}>Conexão e grupos</button>, conecte e sincronize os grupos para vincular cada cliente.</Alerta>}
       <Bloco titulo="Clientes" texto={<>Clientes com plano ativo: <b>{ligados} de {dados.escritorios.length}</b> recebendo o relatório. Escolha o grupo
         e a hora, e ligue o envio. Clique num cliente para ver a mensagem de hoje.</>}>
         <div className="cfg-dupla">
@@ -208,29 +218,42 @@ function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirma
 }
 
 // --------------------------------------------------------------------------------------------- Mensagens
+type Modelo = { tipo: string; nome: string; quando: string; mostra: string; variacoes: string[] };
+
 function SecaoMensagens({ dados, setDados, ocupado, executar }: Ctx) {
+  const modelos = useCarregar<Modelo[]>("/admin/relatorio-diario/modelos");
+  const [tipo, setTipo] = useState("fechou");
+  const atual = modelos.dados?.find((m) => m.tipo === tipo) ?? modelos.dados?.[0];
   const mudarPular = async (pular: boolean) => {
     const r = await executar(() => enviar<Tela>("/admin/relatorio-diario/modelo", { pular_sem_movimento: pular }, "PUT"));
     if (r) setDados({ ...dados, ...r });
   };
   return (
-    <>
-      <Bloco titulo="Uma mensagem para cada tipo de dia" texto="A mensagem é montada com os números reais do cliente e muda conforme o que aconteceu. A redação também varia de um dia para o outro, para não ficar repetida.">
-        <div className="rd-tipos">
-          {Object.entries(dados.tipos_de_dia).map(([id, t]) => (
-            <div key={id} className={`rd-tipo t-${id}`}>
-              <span className="rd-tipo-ic">{ICONE_TIPO[id]}</span>
-              <b>{t.nome}</b><small>{t.quando}</small><p>{t.mostra}</p>
-            </div>
-          ))}
-        </div>
-      </Bloco>
-      <Bloco titulo="De onde vêm os números" texto={<>Contratos pela regra do Placar (fechados pela equipe + IA). Honorários projetados = contratos × ticket do produto.
-        Leads contam só os que a IA atendeu. Avanço = lead que passou para proposta ou contrato e conversou no dia. Antes do meio-dia o relatório é de <b>ontem</b>; depois, de <b>hoje</b>.</>}>
+    <div className="cfg-modelos">
+      <div className="cfg-abas" role="tablist">
+        {(modelos.dados ?? []).map((m) => (
+          <button key={m.tipo} type="button" role="tab" aria-selected={m.tipo === atual?.tipo} className={`cfg-aba t-${m.tipo} ${m.tipo === atual?.tipo ? "on" : ""}`}
+            onClick={() => setTipo(m.tipo)}><span>{ICONE_TIPO[m.tipo]}</span><b>{m.nome}</b><small>{m.quando}</small></button>
+        ))}
+      </div>
+      {!atual ? <p className="cfg-bloco-txt">{modelos.erro ?? "Carregando os modelos…"}</p> : (
+        <>
+          <p className="cfg-bloco-txt"><b>Mostra:</b> {atual.mostra}. Números de exemplo; linha com zero não aparece.</p>
+          <div className="cfg-variacoes">
+            {atual.variacoes.map((v, i) => (
+              <div key={i} className="cfg-variacao"><small>Variação {i + 1}</small><div className="cfg-envio-texto"><Balao texto={v} /></div></div>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="cfg-modelos-pe">
+        <p className="cfg-bloco-txt"><b>De onde vêm os números:</b> contratos pela regra do Placar (equipe + IA); honorários = contratos × ticket do produto
+          (Admin › Produtos ou o ajuste do escritório); leads contam só os atendidos; avanço = lead que passou para proposta ou contrato e conversou no dia;
+          criativo = o link do anúncio que mais fechou (ou trouxe lead). Antes do meio-dia o relatório é de <b>ontem</b>; depois, de <b>hoje</b>.</p>
         <label className="cfg-check"><input type="checkbox" checked={dados.pular_sem_movimento} disabled={ocupado} onChange={(e) => void mudarPular(e.target.checked)} />
           <span><b>Não mandar no dia calmo</b><small>Sem nenhum lead nem conversa no dia, o relatório não é enviado.</small></span></label>
-      </Bloco>
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -254,7 +277,7 @@ function SecaoZapi({ dados, setDados, ocupado, executar }: Ctx) {
   };
   return (
     <>
-      <Bloco titulo="Instância" texto="O WhatsApp da LawChat que manda os relatórios nos grupos. O token fica guardado no cofre do servidor e não volta para a tela.">
+      <Bloco titulo="Instância Z-API" texto="O WhatsApp da LawChat que manda os relatórios nos grupos. O token fica guardado no cofre do servidor e não volta para a tela.">
         <div className="cfg-situacao">
           {conectado ? <span className="rd-pill ok"><CheckCircle2 size={12} />Conectada · token final {dados.final_token}</span>
             : <span className={`rd-pill ${dados.situacao === "erro" ? "erro" : ""}`}>{dados.situacao === "erro" ? "Com erro" : "Não conectada"}</span>}

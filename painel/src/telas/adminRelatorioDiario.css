@@ -120,3 +120,20 @@
 .cfg-envio-linha .cfg-bloco-txt { margin: 0; }
 .cfg-envio-erro { font-size: 12.5px; color: #b42318; margin-top: 6px; }
 .cfg-envio-texto { margin-top: 10px; background: #efeae2; border-radius: 10px; padding: 12px; }
+
+/* cabeça com os botões e os popups */
+.cfg-cabeca { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.cfg-cabeca .cfg-tit { margin: 0; }
+.cfg-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.cfg-botoes .btn { display: inline-flex; align-items: center; gap: 6px; background: #fff; }
+.cfg-abas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+@media (max-width: 800px) { .cfg-abas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cfg-aba { text-align: left; border: 1px solid #e4e9ee; border-radius: 12px; padding: 10px 12px; background: #fff; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+.cfg-aba span { font-size: 18px; }
+.cfg-aba b { font-size: 13.5px; color: #101828; }
+.cfg-aba small { font-size: 11.5px; color: #667085; line-height: 1.35; }
+.cfg-aba.on { border-color: #00a32c; box-shadow: 0 0 0 3px rgba(0,163,44,.10); background: #f6fdf8; }
+.cfg-variacoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+.cfg-variacao small { display: block; font-size: 11.5px; font-weight: 600; color: #667085; margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
+.cfg-variacao .rd-balao { max-width: 100%; font-size: 12.5px; }
+.cfg-modelos-pe { margin-top: 16px; padding-top: 14px; border-top: 1px solid #eef1f5; }

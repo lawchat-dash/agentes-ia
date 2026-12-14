@@ -623,6 +623,33 @@ async def enviar_agora(id_escritorio: str, pedido: Request, ctx: Contexto = Depe
     return {"ok": True, "texto": msg["texto"]}
 
 
+_EXEMPLO = {"contratos": 0, "honorarios": 0.0, "contratos_mes": 0, "honorarios_mes": 0.0, "melhor_dia_antes": 0, "leads": 0,
+            "atendidos": 0, "criativo": None, "avancaram": 0, "no_contrato": 0, "em_jogo": 0, "em_jogo_valor": 0.0,
+            "fora_do_horario": 0, "followups": 0, "voltaram": 0, "resposta_s": None}
+_CRIATIVO = {"url": "https://fb.me/exemplo", "titulo": "Sofreu um acidente e ficou com sequelas?", "contratos": 2, "leads": 9}
+_EXEMPLOS = {
+    "fechou": {**_EXEMPLO, "contratos": 4, "honorarios": 80000, "leads": 47, "criativo": _CRIATIVO, "contratos_mes": 11,
+               "honorarios_mes": 220000, "em_jogo": 5, "em_jogo_valor": 100000, "melhor_dia_antes": 2},
+    "avancou": {**_EXEMPLO, "avancaram": 3, "no_contrato": 1, "em_jogo": 4, "em_jogo_valor": 80000, "leads": 12, "atendidos": 19,
+                "criativo": {**_CRIATIVO, "contratos": 0}, "contratos_mes": 6, "honorarios_mes": 120000},
+    "atendeu": {**_EXEMPLO, "leads": 9, "atendidos": 14, "fora_do_horario": 6, "resposta_s": 38, "voltaram": 3,
+                "criativo": {**_CRIATIVO, "contratos": 0, "leads": 5}, "em_jogo": 2, "em_jogo_valor": 40000, "contratos_mes": 3,
+                "honorarios_mes": 60000},
+    "calmo": {**_EXEMPLO, "em_jogo": 2, "em_jogo_valor": 40000, "contratos_mes": 3, "honorarios_mes": 60000},
+}
+
+
+@api.get("/modelos")
+async def modelos(_: Contexto = Depends(ADMIN)) -> list[dict[str, Any]]:
+    """Os modelos de mensagem de cada tipo de dia, com números de exemplo, nas variações que giram de um dia para o outro."""
+    saida = []
+    for tipo, n in _EXEMPLOS.items():
+        dias = (date(2026, 12, 8), date(2026, 12, 9), date(2026, 12, 10)) if tipo != "calmo" else (date(2026, 12, 8),)
+        saida.append({"tipo": tipo, **TIPOS_DE_DIA[tipo],
+                      "variacoes": [montar_mensagem(n, escritorio="Nome do escritório", dia=d, periodo="ontem")[1] for d in dias]})
+    return saida
+
+
 @api.get("/envios")
 async def envios(pedido: Request, limite: int = 50, _: Contexto = Depends(ADMIN)) -> list[dict[str, Any]]:
     pool = _repo(pedido).pool
