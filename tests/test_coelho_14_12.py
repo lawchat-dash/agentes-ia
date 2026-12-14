@@ -30,9 +30,14 @@ def test_sem_documento_medico_so_desqualifica_com_a_opcao():
     assert "documento_medico" in catalogo.FATOS_DA_FAMILIA["auxilio_acidente"]
 
 
-def test_ja_recebe_auxilio_acidente_no_sdr_confirma():
+def test_ja_recebe_auxilio_acidente_desqualifica_direto():
+    """Dono, 14/12 (geral): quem diz que já recebe o auxílio-acidente desqualifica, nem revisão nem recálculo."""
     linha = _sdr("ja_recebe_auxilio_acidente", "sim", "eu já recebo um auxílio de acidente", AA)
-    assert linha and "auxílio-acidente" in linha
+    assert linha and 'transferir_para = "desqualificado"' in linha and "recálculo" in linha
+    # Chamado por outro nome (pecúlio): confirma uma vez antes.
+    linha = _sdr("ja_recebe_auxilio_acidente", "sim", "recebo um pecúlio todo mês", AA)
+    assert linha and "Só pra eu não errar" in linha
+    assert "nem para revisão ou recálculo" in catalogo.REGRA_AUXILIO_ACIDENTE
 
 
 async def test_desqualificado_nao_volta_ao_sdr_sem_corrigir_o_motivo():
@@ -52,3 +57,27 @@ async def test_desqualificado_nao_volta_ao_sdr_sem_corrigir_o_motivo():
                                                   prod=prod, fatos=fatos, historico=historico))
     assert not any(e["tipo"] == "volta_ao_sdr_recusada" for e in saida.eventos)
     assert saida.etapa_depois == "sdr"
+
+
+def test_link_de_avaliacao_do_google_nao_vira_midia_do_roteiro():
+    """330b1434: "Segue o link para avaliação" + g.co/kgs/... virou vídeo do roteiro (midia_quebrada)."""
+    sistema = """## Avaliação
+**Mensagem 1** — enviar exatamente o link, sozinho:
+
+https://g.co/kgs/AbCdEf1
+
+**Mensagem 2** — enviar:
+
+> Gostaria muito de saber a sua opinião sobre a qualidade do atendimento.
+"""
+    saida = turno.Saida()
+    msgs = [{"tipo": "texto", "texto": "Gostaria muito de saber a sua opinião sobre a qualidade do atendimento."}]
+    assert turno._com_midia_do_par(saida, msgs, sistema, set(), "desqualificado") == msgs
+
+
+def test_morte_de_outra_pessoa_no_acidente_nao_encerra():
+    assert "falece" in "ficou no hospital 20 dias até falece" and any(
+        chave == "luto" and padrao.search(turno.normalizar_texto("ficou no hospital 20 dias até falece"))
+        for chave, padrao in turno._SITUACOES)
+    assert "sem encerrar" in catalogo.REGRAS_DE_SITUACAO["luto"]
+    assert "não é pago a ninguém" in catalogo.REGRA_ASSINATURA

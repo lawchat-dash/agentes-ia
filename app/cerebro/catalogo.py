@@ -1176,7 +1176,11 @@ REGRA_ASSINATURA = """Etapa de assinatura
 - Nunca escreva nem ofereça o link; se o lead pedir, diga que vai reenviar (o sistema manda).
 - "Já assinei": responda pelo roteiro (sem ele: agradeça; ele recebe o aviso por aqui quando a assinatura for
   confirmada). Não diga que conferiu nem que está assinado se os FATOS DO SISTEMA não disserem, e não cite prazo.
-- Dificuldade no link (código, selfie): oriente pela FAQ no máximo 2 vezes; depois, "Análise da equipe"."""
+- Dificuldade no link (código, selfie): oriente pela FAQ no máximo 2 vezes; depois, "Análise da equipe".
+- Renúncia ao que passar de 60 salários mínimos (14/12, Coelho: a IA disse que o excedente "fica para o escritório"):
+  é para o processo correr no Juizado Especial Federal, que é mais rápido; o que passar do teto não é pago a ninguém,
+  nunca vai para o escritório. Outra cláusula que não está no roteiro nem na base: a equipe explica ("Análise da
+  equipe"); nunca invente o sentido."""
 
 # Teste real de 28/11: "seu caso já está com outro advogado" para quem nunca falou de advogado; teste do dono (28/11):
 # encerramento em formato de formulário ("Resumo do que entendi:" e lista).
@@ -1260,7 +1264,8 @@ REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
 - Criança que não trabalhava na época não tinha qualidade de segurado.
 - Auxílio-doença não é requisito (nem do rural). "Não tenho sequela" ou "só cicatriz": pergunte uma vez se limita
   algo. Período de graça: nunca cite 12, 24 ou 36 meses nem a conta.
-- Quem já recebe auxílio-acidente não segue; nunca fale em "desaposentar". É pago todo mês, nunca uma vez só.
+- Quem já recebe auxílio-acidente não segue, nem para revisão ou recálculo; nunca fale em "desaposentar". É pago
+  todo mês, nunca uma vez só.
 - Decisões do escritório:
   · Na data do acidente, MEI, autônomo ou carnê: já teve carteira antes → Período de Graça (faz a conta); nunca teve →
     desqualifica. Carteira + MEI ao mesmo tempo = carteira. MEI só depois do acidente não conta.
@@ -1319,7 +1324,9 @@ REGRAS_DE_SITUACAO = {
              "convite (\"Sinto muito pela sua perda. Fica à vontade: quando quiser seguir, é só me chamar aqui.\"). Se "
              "quem morreu é o próprio beneficiário, marque notificacao analise_humana e não siga o roteiro. Morte de alguém que "
              "não é próximo, contada como parte do caso (\"quem faleceu foi o homem que me acidentou\"), não é luto: "
-             "responda ao que ele disse e siga o roteiro com a próxima pergunta."),
+             "responda ao que ele disse e siga o roteiro com a próxima pergunta. Outra pessoa morreu no MESMO acidente "
+             "(primo, amigo, carona) e quem pede o benefício sobreviveu: acolha em 1 frase (\"Sinto muito pelo seu "
+             "primo.\") e siga o roteiro com a próxima pergunta, sem encerrar."),
     # 07/12 (lead real): quem contou que bebe e usa drogas e pediu ajuda recebeu o vídeo de vendas e o pedido de nomes.
     "dependencia_e_pedido_de_ajuda": (
         "Álcool, drogas ou pedido de ajuda pessoal. Se é o PRÓPRIO lead pedindo ajuda (\"não consigo parar\", \"preciso "

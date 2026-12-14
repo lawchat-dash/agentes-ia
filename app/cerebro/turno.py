@@ -2939,7 +2939,8 @@ def _pediu_para_parar_numa_palavra(novas: list[str]) -> bool:
 # violência, risco de terceiro, situação diferente da real, pausa, áudio que não abriu ou não pode ouvir, presencial)
 # continuam pelas linhas delas.
 _SITUACOES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("luto", re.compile(r"\b(?:luto|faleceu|falecid\w*|morreu|morreram|obito|velorio|enterro|"
+    # 14/12 (Coelho 2c303ea4): "ficou no hospital 20 dias até falece" (o acidentado) não era visto como luto.
+    ("luto", re.compile(r"\b(?:luto|falec\w*|morreu|morreram|obito|velorio|enterro|"
                         r"perdi (?:o |a )?(?:meu|minha) (?:pai|mae|marido|esposo|esposa|filh\w*|irm\w*|av[oa]\w*|"
                         r"companheir\w*|net[oa]\w*))\b")),
     # 07/12 (lead real): "bebo há muitos anos, uso drogas, não consigo parar" e "preciso é de ajuda"; a IA mandou o
@@ -8344,6 +8345,12 @@ def _sem_midia_de_outra_situacao(saida: Saida, mensagens: list[dict[str, Any]], 
     return restantes
 
 
+# 14/12 (Coelho 330b1434): o link de avaliação do Google (g.co/kgs/...) no roteiro do Desqualificado virou "mídia do
+# roteiro esquecida" e foi mandado como vídeo (erro midia_quebrada). Link de página nunca é mídia do par.
+_LINK_DE_PAGINA = re.compile(r"(?i)^https?://(?:[\w-]+\.)*(?:g\.co|goo\.gl|google\.[a-z.]+|maps\.app\.goo\.gl|"
+                             r"instagram\.com|facebook\.com|fb\.me|wa\.me|linktr\.ee|bit\.ly)(?:/|$)")
+
+
 def _com_midia_do_par(saida: Saida, mensagens: list[dict[str, Any]], sistema: str, ja_enviadas: set[str],
                       etapa: str) -> list[dict[str, Any]]:
     """A IA mandou a Mensagem 2 do roteiro e esqueceu a mídia que vem antes dela (teste do dono, 29/11: gestante
@@ -8365,7 +8372,7 @@ def _com_midia_do_par(saida: Saida, mensagens: list[dict[str, Any]], sistema: st
         texto = normalizar(str(m.get("texto") or ""))
         for citado, par in pares.items():
             if (citado in texto and catalogo.normalizar_url(par.url) not in ja_enviadas
-                    and (gestante or not par.so_gestante)):
+                    and (gestante or not par.so_gestante) and not _LINK_DE_PAGINA.search(par.url)):
                 saida.eventos.append(_evento("midia_do_roteiro_esquecida", "info", "lawchat",
                                              "A IA mandou o texto do roteiro sem a mídia que vem antes dele; o sistema "
                                              "enviou a mídia.", url=par.url, etapa=etapa))
@@ -9232,6 +9239,10 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
         motivos = {c: v for c, v in motivos.items() if c in _CONFIRMA_NO_SDR_DO_AA}
     novo = next((f for f in saida.fatos_novos if ligado and str(f.get("chave") or "") in motivos
                  and catalogo.motivo_vale(config, str(f.get("chave")), f.get("valor"), saida.fatos_depois)), None)
+    if novo is not None and _ja_recebe_aa_dito_com_clareza(novo):
+        # Dono, 14/12 (geral): quem diz que já recebe o auxílio-acidente desqualifica direto, nem revisão nem recálculo.
+        saida.contexto["desqualificacao_no_closer"] = "confirmou"
+        return ORIENTACAO_JA_RECEBE_AA.format(trecho=str(novo.get("trecho") or "")[:120])
     if novo is not None:
         chave = str(novo["chave"])
         _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, chave)
@@ -9248,6 +9259,21 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
         return None                                      # o lead corrigiu o dado: nada a confirmar
     saida.contexto["desqualificacao_no_closer"] = "confirmou"
     return ORIENTACAO_CONFIRMOU_NO_CLOSER.format(rotulo=ROTULO_DO_MOTIVO.get(pendente, pendente.replace("_", " ")))
+
+
+ORIENTACAO_JA_RECEBE_AA = (
+    "O lead disse que já recebe o auxílio-acidente (\"{trecho}\"): o caso não segue, nem para revisão ou recálculo do "
+    "valor. Marque transferir_para = \"desqualificado\" nesta resposta e siga a regra de desqualificação, sem "
+    "confirmar de novo.")
+_NOME_DO_AUXILIO_ACIDENTE = re.compile(r"\bauxilio[ -]?(?:de |do )?acidente\b|\bb ?36\b|\bb ?94\b")
+
+
+def _ja_recebe_aa_dito_com_clareza(fato: dict[str, Any]) -> bool:
+    """Fato ja_recebe_auxilio_acidente = sim cujo trecho diz o nome do benefício ("recebo o auxílio-acidente", B36):
+    não precisa confirmar. Pecúlio, meio salário ou "ajuda do INSS" ainda são confirmados uma vez."""
+    return (str(fato.get("chave") or "") == "ja_recebe_auxilio_acidente"
+            and str(fato.get("valor") or "").strip().lower() == "sim"
+            and bool(_NOME_DO_AUXILIO_ACIDENTE.search(normalizar_texto(str(fato.get("trecho") or "")))))
 
 
 MARCA_DESQ_DO_SDR_CONFERIDA = "_desq_do_sdr_conferida"   # motivo vindo do SDR que o Closer já conferiu com o lead
