@@ -66,3 +66,26 @@ async def test_audio_segue_o_plano_prata_plus_libera_prata_nao(ambiente):
         assert await cobranca.motivo_bloqueio_produto(pool, esc, None, "texto") is None
     await _plano(pool, esc, "pro")
     assert "Prata Plus" in await cobranca.motivo_bloqueio_produto(pool, esc, None, "audio")
+
+
+async def test_produto_de_audio_so_ativa_com_a_escolha_de_voz_salva(ambiente):
+    """13/12: produto com roteiro de áudio só ativa com a escolha do escritório salva para ele (agentesia_voz_do_produto).
+    A voz em uso em outro produto contava como escolha no painel e nada era salvo: o motor só mandava o já gravado e as
+    partes novas (Pedido em Análise na conta LawChat) saíam sem áudio."""
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    esc, h, zapi, _oficial = await _escritorio(cliente, pool, "Voz salva", "token-bom-" + uuid.uuid4().hex[:8])
+    id_p, agentes = await _produto(cliente, h, "Auxílio")
+    id_catalogo = await pool.fetchval("select id_produto_biblioteca::text from agentesia_produtos_ativados where id = $1::uuid", id_p)
+    await pool.execute("update agentesia_biblioteca_produtos set modo_midia = 'audio' where id = $1::uuid", id_catalogo)
+    await pool.execute("""insert into agentesia_roteiro_partes (id_produto_biblioteca, titulo, texto, tipo, secao, marcador, ordem)
+                          values ($1::uuid, 'Como funciona', 'Texto', 'audio', 'principais', 'Como Funciona', 1)""", id_catalogo)
+
+    r = await cliente.post(f"/api/produtos-ativados/{id_p}/ativar", headers=h, json=_payload(agentes, zapi))
+    assert r.status_code == 409 and "Escolha como o agente manda os áudios" in r.text
+
+    await pool.execute("""insert into agentesia_voz_do_produto (id_escritorio, id_produto_biblioteca, modo)
+                          values ($1::uuid, $2::uuid, 'gravar')""", esc, id_catalogo)   # o que o PUT .../escolha grava
+    r = await cliente.post(f"/api/produtos-ativados/{id_p}/ativar", headers=h, json=_payload(agentes, zapi))
+    assert r.status_code == 200, r.text

@@ -1208,6 +1208,25 @@ def _resultado_ativar(_a: dict[str, Any], r: Any) -> dict[str, Any]:
             if isinstance(r.get("versao"), dict) else r.get("versao")}
 
 
+async def _falta_escolha_de_voz(pedido: Request, ctx: Contexto, id_produto: str) -> bool:
+    """Produto com roteiro de áudio e o escritório sem escolha salva para ele (agentesia_voz_do_produto, migração 021):
+    sem a linha o motor só manda o que já está gravado e as partes novas do produto saem sem áudio (13/12, Pedido em
+    Análise na conta LawChat: a voz em uso em outro produto contou como escolha no painel e nada foi salvo). Plano sem
+    mídia, produto sem roteiro ou banco sem a 021: não barra."""
+    from app.gestao.rotas_roteiro_gravacao import _liberacao     # aqui dentro: aquele módulo importa este
+    liberado, _motivo = await _liberacao(pedido, ctx)
+    if not liberado:
+        return False
+    try:
+        return bool(await _pool(pedido).fetchval(
+            """select exists(select 1 from agentesia_roteiro_partes p where p.id_produto_biblioteca = $2::uuid and p.ativo)
+                  and not exists(select 1 from agentesia_voz_do_produto e
+                                  where e.id_escritorio = $1::uuid and e.id_produto_biblioteca = $2::uuid)""",
+            ctx.escritorio(), id_produto))
+    except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
+        return False
+
+
 @api.post("/produtos-ativados/{id_ativado}/ativar")
 @registrado("produto.ativado", "Produto ativado", referencia=lambda a: a["id_ativado"], payload=_payload_ativar,
             resultado=_resultado_ativar)
@@ -1215,10 +1234,12 @@ async def ativar_produto(id_ativado: str, dados: Ativar, pedido: Request, ctx: C
     # O plano só barra a PRIMEIRA ativação (como no Weaver): agente que já existe continua editável se o plano cair.
     pool = _pool(pedido)
     novo = await pool.fetchrow(
-        """select b.plano_minimo, b.modo_midia from agentesia_produtos_ativados a join agentesia_biblioteca_produtos b on b.id = a.id_produto_biblioteca
+        """select b.id as id_produto, b.plano_minimo, b.modo_midia from agentesia_produtos_ativados a join agentesia_biblioteca_produtos b on b.id = a.id_produto_biblioteca
            where a.id = $1::uuid and a.id_escritorio = $2::uuid and a.id_agente is null""", id_ativado, ctx.escritorio())
     if novo and (motivo := await cobranca.motivo_bloqueio_produto(pool, ctx.escritorio(), novo["plano_minimo"], novo["modo_midia"])):
         raise HTTPException(403, motivo)
+    if novo and novo["modo_midia"] == "audio" and await _falta_escolha_de_voz(pedido, ctx, str(novo["id_produto"])):
+        raise HTTPException(409, "Escolha como o agente manda os áudios (os áudios prontos da IA ou a sua voz) antes de ativar.")
     try:
         return await _montar_agente(pedido, ctx, id_ativado, dados, sincronizar=False)
     except HTTPException as erro:
