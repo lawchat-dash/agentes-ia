@@ -64,3 +64,14 @@ def test_dar_entrada_no_pedido_nao_e_negado():
     assert padrao.search(norm("ja tentei no inss e negaram"))
     assert padrao.search(norm("foi negado pela perícia"))
     assert padrao.search(norm("meu pedido foi indeferido"))
+
+
+def test_reteste_desculpa_e_ajudar_a_procurar():
+    """Reteste (14/12): "desculpa pela informação anterior: não ter os documentos não impede a busca. Depois do contrato,
+    posso ajudar a procurar" escapou das duas travas."""
+    fatos = {"documento_medico": "nao"}
+    frase = ("Entendo, Joao, e desculpa pela informação anterior: não ter os documentos médicos em mãos não impede a "
+             "busca. Depois do contrato, posso ajudar a procurar esses registros no hospital.")
+    e = _entrada("desqualificado", fatos, ["entao nao tem jeito"])
+    assert turno._desfaz_desqualificacao(e, AA_COELHO, _saida(fatos), [frase])
+    assert turno._promete_seguir_sem_documento(AA_COELHO, _saida(fatos), [frase])

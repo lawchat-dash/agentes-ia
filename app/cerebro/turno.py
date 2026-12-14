@@ -1520,7 +1520,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # 10/12 (lead real, lead B): "pensão por morte do meu marido" e a IA perguntou 2 vezes se era do INSS ou
             # alimentícia (pergunta do BPC). No auxílio-acidente a pensão não muda nada (dono, 10/12).
             guardas.append(_Guarda("pensao_no_auxilio", ORIENTACAO_PENSAO_NO_AUXILIO))
-        if (_familia(produto) == "auxilio_acidente" and etapa in ("sdr", "periododegraca", "closer")
+        if (_familia(produto) == "auxilio_acidente" and etapa in ("sdr", "periododegraca", "closer", "desqualificado")
                 and _promete_seguir_sem_documento(produto, saida, textos_ditos)):
             guardas.append(_Guarda("seguir_sem_documento", ORIENTACAO_SEGUIR_SEM_DOCUMENTO))     # leve: a frase sai
         if etapa == "desqualificado" and destino in ("", "desqualificado") \
@@ -10180,7 +10180,8 @@ ORIENTACAO_JA_RECEBE_AA = (
 # IA nunca promete seguir sem documento; no Desqualificado, nunca desfaz a decisão sem o lead corrigir o motivo.
 _SEGUE_SEM_DOCUMENTO = re.compile(
     r"\bda (?:pra|para) seguir\b|\b(?:podemos|conseguimos|vamos) seguir\b|\b(?:a gente|nos|o escritorio|a equipe) (?:te )?"
-    r"ajuda\w* a (?:buscar|conseguir|levantar|providenciar|pedir)\b|\bajudamos a (?:buscar|conseguir|levantar)\b|"
+    r"ajuda\w* a (?:buscar|conseguir|levantar|providenciar|pedir|procurar)\b|\b(?:ajudamos|posso (?:te )?ajudar|vou (?:te )?"
+    r"ajudar) a (?:buscar|conseguir|levantar|procurar)\b|\bnao impede (?:a busca|de seguir|o pedido|o caso)\b|"
     r"\bnao precisa (?:de |ter )?(?:documento|laudo|atestado|ir ao medico)\b")
 ORIENTACAO_SEGUIR_SEM_DOCUMENTO = (
     "O lead disse que não tem documento médico da época do acidente e, neste escritório, isso desqualifica. Não diga que "
@@ -10188,7 +10189,7 @@ ORIENTACAO_SEGUIR_SEM_DOCUMENTO = (
     "pergunta curta: \"Só pra eu não errar: você não tem nenhum documento médico da época do acidente, nem atestado, "
     "exame ou registro no hospital ou posto?\". Se ele já confirmou, marque transferir_para = \"desqualificado\".")
 _DESFAZ_DESQUALIFICACAO = re.compile(
-    r"\bpeco desculpas? (?:pela|por) (?:a )?(?:informacao|resposta|mensagem) anterior\b|\bme enganei\b|"
+    r"\bdesculp\w* (?:pela|por) (?:a )?(?:informacao|resposta|mensagem) anterior\b|\bme enganei\b|"
     r"\b(?:informacao|resposta) anterior (?:estava )?(?:errada|incorreta|equivocada)\b|\bpor si so,? nao e motivo\b|"
     r"\bnao e motivo (?:para|pra) (?:dizer|desqualificar|encerrar|desistir)\b|\balguma (?:dessas|destas) informacoes "
     r"mudou\b|\b(?:ainda )?(?:da|podemos|conseguimos) (?:pra |para )?seguir com (?:o|seu|o seu) (?:pedido|caso)\b")
