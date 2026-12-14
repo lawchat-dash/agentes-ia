@@ -579,14 +579,18 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   // Roteiro de gravação do produto (produtos de mídia): card da lateral e gravações que combinam com os marcadores.
   // Na ativação busca já no passo 1 (a escolha de áudios mostra o que o escritório já gravou); na edição, do passo 3.
   // Busca já no passo 1, na ativação e na edição: a escolha de áudios mostra o que o escritório já gravou.
+  const vozesDoProduto = useRef<string | null>(null);   // produto cujas vozes já foram lidas (a releitura vai por trás)
   const roteiro = useRoteiroDoProduto(template?.id, isAudio, roteiroVersao);
   useEffect(() => {
     if (!isAudio || !template?.id) { setVozesProntas(null); setVozesEstado("ok"); return; }
     let vivo = true;
-    setVozesEstado("carregando");
+    // Releitura depois de uma escolha ou gravação (13/12): por trás, sem voltar a "carregando". Antes o passo 2 trocava
+    // tudo por "Preparando os áudios…" e desmontava o roteiro: quem gravava com a própria voz parava na 1ª parte.
+    const porTras = vozesDoProduto.current === template.id;
+    if (!porTras) setVozesEstado("carregando");
     api<VozesDoProduto>(`/roteiro-gravacao/${template.id}/vozes`)
-      .then((r) => { if (vivo) { setVozesProntas(r); setVozesEstado("ok"); } })
-      .catch(() => { if (vivo) { setVozesProntas(null); setVozesEstado("erro"); } });
+      .then((r) => { if (vivo) { vozesDoProduto.current = template.id; setVozesProntas(r); setVozesEstado("ok"); } })
+      .catch(() => { if (vivo && !porTras) { setVozesProntas(null); setVozesEstado("erro"); } });
     return () => { vivo = false; };
   }, [template?.id, isAudio, roteiroVersao, vozesTentativa]);
   // "Sim, usar em texto" das objeções guardado no navegador também (a edição não tem rascunho no servidor).
@@ -1426,7 +1430,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         before: editData.numeroIa || "—", after: selectedWhatsapp || "—" },
       { key: "modelo", label: "Modelo de IA", changed: selectedModel !== editData.selectedModel,
         before: modelName(editData.selectedModel), after: modelName(selectedModel) },
-      { key: "comportamento", label: "Comportamento", changed: (temperature[0] !== (editData.temperature ?? TEMPERATURA_INDICADA)) || (humanPause !== (editData.humanPause ?? 30)) || (schedule24 !== (editData.schedule24 ?? true)) || (responseDelay !== (editData.responseDelay ?? 50)),
+      { key: "comportamento", label: "Comportamento", changed: (temperature[0] !== (editData.temperature ?? TEMPERATURA_INDICADA)) || (humanPause !== (editData.humanPause ?? 30)) || (schedule24 !== (editData.schedule24 ?? true)) || (responseDelay !== (editData.responseDelay ?? 50)) || (charsMsg !== (editData.charsMsg ?? 0)),
         before: comportamentoStr(editData.temperature ?? TEMPERATURA_INDICADA, editData.responseDelay ?? 50, editData.humanPause ?? 30, editData.schedule24 ?? true),
         after: comportamentoStr(temperature[0], responseDelay, humanPause, schedule24) },
       { key: "faq", label: "FAQ", changed: norm(faqItems) !== norm(editData.faqItems),
@@ -2883,11 +2887,13 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           throw new Error("Há uma @Transferência sem frase cadastrada. Avise o suporte para revisar as frases para transferência.");
         }
         if (guiaIdAgente) {
-          await enviar(`/produtos-ativados/${groupId}/sincronizar`, payload);
+          await enviar(`/produtos-ativados/${groupId}/sincronizar`, { ...payload, usar_contrato: contratoOk });
         } else {
           const resp = await enviar<{ ok: boolean; id_agente?: string; erro?: string; detail?: string }>(
             `/produtos-ativados/${groupId}/ativar`,
-            { ...payload, ativar_imediatamente: true, modo_inicial: "teste", numeros_teste: [] },
+            // usar_contrato: "Seguir sem contrato por enquanto" vale (13/12: o agente nascia com o contrato ligado e mandava o
+            // modelo padrão do escritório, de outro produto).
+            { ...payload, ativar_imediatamente: true, modo_inicial: "teste", numeros_teste: [], usar_contrato: contratoOk },
           );
           if (!resp?.ok) throw new Error(resp?.erro ?? resp?.detail ?? "Não foi possível criar o agente.");
           let id = resp.id_agente ?? null;

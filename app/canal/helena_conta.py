@@ -79,7 +79,11 @@ class HelenaConta:
 
     # ---------------------------------------------------------------- canais
     async def canais(self) -> list[dict[str, Any]]:
-        dados = await self._pedir("GET", "chat/v1/channel", params={"ChannelType": "All"}) or []
+        dados = await self._pedir("GET", "chat/v1/channel", params={"ChannelType": "All"})
+        if not isinstance(dados, list):
+            # 13/12: corpo vazio ou fora do formato virava "0 números", e a sincronização desligava todos os números do
+            # escritório (as mensagens passavam a ser descartadas como canal não cadastrado).
+            raise ErroHelenaApi("resposta_invalida", "a LawChat não devolveu a lista de números; tente de novo", 502)
         return [{
             "id": c.get("id"),
             "ativo": bool(c.get("active", True)),

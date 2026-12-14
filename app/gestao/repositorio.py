@@ -322,9 +322,10 @@ class RepositorioGestao:
                 except asyncpg.UniqueViolationError:
                     continue
             ids = [c["id"] for c in canais]
-            await conexao.execute(
-                """update agentesia_canais set ativo = false
-                   where id_escritorio = $1::uuid and not (id_canal_helena = any($2::text[]))""", id_escritorio, ids)
+            if ids:     # lista vazia não desliga tudo (13/12): mais provável falha da leitura que conta sem nenhum número
+                await conexao.execute(
+                    """update agentesia_canais set ativo = false
+                       where id_escritorio = $1::uuid and not (id_canal_helena = any($2::text[]))""", id_escritorio, ids)
         return await self.canais(id_escritorio)
 
     async def canais(self, id_escritorio: str) -> list[dict[str, Any]]:

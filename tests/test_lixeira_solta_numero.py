@@ -129,6 +129,19 @@ async def test_lixeira_solta_o_numero_e_restaurar_pede_ativacao(ambiente):
     # Um contato que caiu no número mas nunca conversou com a IA (sem resposta nem turno).
     calado = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_a,
                                              telefone="55119" + str(uuid.uuid4().int)[:8], id_sessao="sessao-calado")
+    # Um contato que escreveu com o número SEM agente (o A está na lixeira): a IA não rodou, só ficou o turno em silêncio.
+    # 13/12: esse turno contava como "já conversou" e o lead era arquivado na ativação do produto novo (107 em produção).
+    sem_agente = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=None,
+                                                 telefone="55119" + str(uuid.uuid4().int)[:8], id_sessao="sessao-sem-agente")
+    await pool.execute(
+        """insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, motivo, concluido_em)
+           values ($1::uuid, $2::uuid, 'producao', 'silencio', 'canal_sem_agente', now())""", esc1, sem_agente.id)
+    # Já um turno em que a IA rodou conta como conversa, mesmo sem a mensagem dela gravada.
+    com_turno = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_a,
+                                                telefone="55119" + str(uuid.uuid4().int)[:8], id_sessao="sessao-com-turno")
+    await pool.execute(
+        """insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, concluido_em)
+           values ($1::uuid, $2::uuid, 'producao', 'respondido', now())""", esc1, com_turno.id)
 
     # 2. Outro produto ativa no mesmo número. O lead que conversou com o A fica ARQUIVADO (nada é apagado);
     # o que nunca conversou passa para o B, no começo do funil.
@@ -144,6 +157,14 @@ async def test_lixeira_solta_o_numero_e_restaurar_pede_ativacao(ambiente):
     adotado = await pool.fetchrow(
         "select l.id_agente, l.estado, e.codigo from agentesia_leads l join agentesia_agente_etapas e on e.id = l.id_etapa where l.id = $1::uuid", calado.id)
     assert str(adotado["id_agente"]) == id_agente_b and adotado["estado"] == "ativo" and adotado["codigo"] == "sdr"
+    do_silencio = await pool.fetchrow(
+        "select l.id_agente, l.estado, l.motivo_estado, e.codigo from agentesia_leads l join agentesia_agente_etapas e on e.id = l.id_etapa where l.id = $1::uuid",
+        sem_agente.id)
+    assert str(do_silencio["id_agente"]) == id_agente_b and do_silencio["estado"] == "ativo" and do_silencio["motivo_estado"] is None
+    assert do_silencio["codigo"] == "sdr"
+    assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1::uuid and tipo = 'lead_arquivado'", sem_agente.id) == 0
+    assert await pool.fetchval("select motivo_estado from agentesia_leads where id = $1::uuid", com_turno.id) == "produto_trocado"
+    await pool.execute("delete from agentesia_leads where id = $1::uuid", com_turno.id)   # só servia para a regra acima
 
     # A pessoa volta a escrever: continua no lead arquivado (a IA não responde mais quem começou no produto A).
     agente_b = await banco.agente_do_canal(zapi["id"])

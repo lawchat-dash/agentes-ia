@@ -1599,6 +1599,12 @@ async def salvar_contrato_do_produto(id_ativado: str, dados: ContratoDoProduto, 
 
     antes, integracao = await _mudar_config_zapsign(repo, ctx.escritorio(), mudar, ao_travar=reler_produto)
     modelos = (integracao.get("config") or {}).get("modelos")
+    if produto["id_agente"] and integracao.get("situacao") == "ok":
+        # O contrato DESTE produto foi salvo: a função de contrato do agente liga junto (13/12). O salvar do produto não
+        # religa mais sozinho (produtos.juntar_config), então quem ativou "sem contrato por enquanto" e configura o
+        # contrato depois passa a gerar contrato aqui, já com o modelo próprio.
+        from app.gestao.produtos import contrato_do_agente
+        await contrato_do_agente(repo.pool, produto["id_agente"], True)
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_integracoes",
                                    id_registro=integracao["id"], acao="alterou",
                                    resumo=f"Contrato (ZapSign) do produto {produto['nome']}: modelo {novo['nome']}",

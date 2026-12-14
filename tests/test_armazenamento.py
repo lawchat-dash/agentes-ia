@@ -234,8 +234,16 @@ async def test_biblioteca_no_bucket_envia_apaga_e_protege_a_midia_em_uso(ambient
     assert falso.pedidos == [] and f"agentesia-midia/{midia['caminho_storage']}" in falso.objetos
     assert await pool.fetchval("select count(*) from agentesia_biblioteca_midia where id = $1::uuid", midia["id"]) == 1
 
-    # Storage fora: a linha fica para tentar de novo.
+    # Gravação do roteiro (13/12): pela Biblioteca não sai (o vínculo cairia em cascata e a parte iria em texto).
     await pool.execute("update agentesia_agente_etapas set instrucao = 'Sem áudio.' where id_agente = $1", agente)
+    await pool.execute("insert into agentesia_roteiro_gravacoes (id_escritorio, chave, id_midia) values ($1::uuid, 'geral:boas_vindas', $2::uuid)",
+                       escritorio["id"], midia["id"])
+    gravacao = await cliente.delete(f"/api/midia/{midia['id']}", headers=h)
+    assert gravacao.status_code == 409 and "Áudios do agente" in gravacao.json()["detail"]
+    assert await pool.fetchval("select count(*) from agentesia_roteiro_gravacoes where id_midia = $1::uuid", midia["id"]) == 1
+    await pool.execute("delete from agentesia_roteiro_gravacoes where id_midia = $1::uuid", midia["id"])
+
+    # Storage fora: a linha fica para tentar de novo.
     falso.status_apagar, falso.corpo_apagar = 500, "erro"
     assert (await cliente.delete(f"/api/midia/{midia['id']}", headers=h)).status_code == 502
     assert await pool.fetchval("select count(*) from agentesia_biblioteca_midia where id = $1::uuid", midia["id"]) == 1

@@ -152,14 +152,17 @@ export default function VozesProntasEditor({ idProduto, versaoPartes }: { idProd
     return true;
   };
 
-  /** Quem já usou a voz guarda o link do arquivo: o servidor mantém o arquivo antigo enquanto alguém aponta para ele. */
+  /** O motor manda sempre o áudio ATUAL da voz (app/gestao/midias_do_roteiro.py): trocar ou tirar vale na hora para
+   *  todos os escritórios que usam a voz. 13/12: o aviso dizia que eles continuavam com o áudio antigo. */
   const avisarUso = async (idVoz: string, acao: "trocar" | "tirar", titulo: string) => {
     const usam = usoPorVoz.get(idVoz) ?? 0;
     if (usam === 0) return true;
     return confirmar({
       titulo: acao === "trocar" ? `Trocar o áudio de "${titulo}"?` : `Tirar o áudio de "${titulo}"?`, perigo: true,
       confirmar: acao === "trocar" ? "Trocar" : "Tirar",
-      texto: `${usam === 1 ? "1 escritório já usa" : `${usam} escritórios já usam`} esta voz. Eles continuam com o áudio antigo até usarem a voz de novo.`,
+      texto: `${usam === 1 ? "1 escritório usa" : `${usam} escritórios usam`} esta voz. ${acao === "trocar"
+        ? "O áudio novo vale na hora para os leads de todos eles. Se o texto mudou (ex.: valor dos honorários), confira os prompts desses escritórios."
+        : "Esta parte passa a ir em texto na hora para os leads de todos eles."}`,
     });
   };
 
@@ -190,10 +193,16 @@ export default function VozesProntasEditor({ idProduto, versaoPartes }: { idProd
   };
 
   const alternarAtivo = async (v: Voz) => {
+    const usam = usoPorVoz.get(v.id) ?? 0;
+    if (v.ativo && usam > 0 && !(await confirmar({
+      titulo: `Desativar a voz ${v.nome}?`, perigo: true, confirmar: "Desativar",
+      texto: `${usam === 1 ? "1 escritório usa" : `${usam} escritórios usam`} esta voz. Em até 1 minuto os agentes deles param de mandar estes áudios e passam a responder em texto.`,
+    }))) return;
     try {
       await enviar(`/admin/vozes-prontas/${v.id}`, { ativo: !v.ativo }, "PATCH");
       toast.success(v.ativo ? "Voz desativada." : "Voz ativada.", {
-        description: v.ativo ? "Os escritórios não veem mais esta voz. Quem já usa continua com os áudios." : "Os escritórios já podem escolher esta voz.",
+        description: v.ativo ? (usam > 0 ? "Os agentes que usavam esta voz passam a responder em texto." : "Os escritórios não veem mais esta voz.")
+          : "Os escritórios já podem escolher esta voz.",
       });
       recarregarTudo();
     } catch (e) {
@@ -573,7 +582,7 @@ function EnviarVarios({ arquivos, partes, voz, usam, subir, aoFechar }: {
           <div className="flex items-start gap-2 rounded-lg border border-amber-300/80 bg-amber-50 p-2.5 text-[11.5px] text-amber-900">
             <AlertTriangle className="size-3.5 mt-px shrink-0 text-amber-600" />
             {substitui === 1 ? "1 áudio vai ser trocado" : `${substitui} áudios vão ser trocados`}.{" "}
-            {usam === 1 ? "1 escritório já usa" : `${usam} escritórios já usam`} esta voz: eles continuam com o áudio antigo até usarem a voz de novo.
+            {usam === 1 ? "1 escritório usa" : `${usam} escritórios usam`} esta voz: os áudios novos valem na hora para os leads deles.
           </div>
         )}
         <ul className="max-h-[50vh] overflow-y-auto divide-y divide-[#E2E9E4] rounded-xl border border-[#E2E9E4]">

@@ -688,6 +688,27 @@ async def rascunho(dados: Rascunho, pedido: Request, ctx: Contexto = Depends(GES
     return await _ativado(pool, ctx.escritorio(), str(existente))
 
 
+def _zapsign_do_produto(integracoes: Any) -> dict[str, Any]:
+    """A parte da ZapSign nas integrações da linha do produto (o que a tela de contrato do produto grava)."""
+    if isinstance(integracoes, str):
+        try:
+            integracoes = json.loads(integracoes)
+        except json.JSONDecodeError:
+            integracoes = None
+    zapsign = (integracoes or {}).get("zapsign") if isinstance(integracoes, dict) else None
+    return zapsign if isinstance(zapsign, dict) else {}
+
+
+async def contrato_do_agente(conexao: Any, id_agente: str, ligado: bool) -> None:
+    """Liga ou desliga só a função de contrato do agente (funcoes.contrato_zapsign), sem mexer no resto do config."""
+    await conexao.execute(
+        """update agentesia_agentes
+              set config = jsonb_set(coalesce(config, '{}'::jsonb), '{funcoes}',
+                                     coalesce(config->'funcoes', '{}'::jsonb) || jsonb_build_object('contrato_zapsign', $2::boolean), true),
+                  atualizado_em = now()
+            where id = $1::uuid""", id_agente, ligado)
+
+
 SEM_NUMERO = ("Este produto está sem número de WhatsApp (o número foi liberado quando ele foi para a lixeira). "
               "Abra o produto, escolha o número e ative.")
 
@@ -710,6 +731,12 @@ async def alterar_ativado(id_ativado: str, dados: dict[str, Any], pedido: Reques
         sets = ", ".join(f"{n} = ${i + 3}{_cast(n)}" for i, n in enumerate(nomes))
         await pool.execute(f"update agentesia_produtos_ativados set {sets} where id = $1::uuid and id_escritorio = $2::uuid",
                            id_ativado, ctx.escritorio(), *valores)
+    if "integracoes" in dados and atual.get("id_agente") \
+            and _zapsign_do_produto(atual.get("integracoes")).get("enabled") \
+            and _zapsign_do_produto(dados.get("integracoes")).get("enabled") is False:
+        # "Não usar contrato neste agente" (tela do produto) vale na hora para o agente (13/12). Antes só a linha do
+        # produto mudava, o servidor nunca lia, e o agente seguia gerando contrato com a tela dizendo "Sem ZapSign".
+        await contrato_do_agente(pool, str(atual["id_agente"]), False)
     if "excluido_em" in dados:
         # A data é a do servidor (o painel manda o ISO do navegador, que o asyncpg não aceita como timestamptz).
         if dados["excluido_em"]:
@@ -758,9 +785,13 @@ async def _arquivo_de_leads_pronto(conexao: Any) -> bool:
               and not exists (select 1 from pg_constraint where conname = 'agentesia_leads_id_canal_id_contato_key')"""))
 
 
-# O lead já conversou com um agente (a IA respondeu ou um turno rodou): é dele, e na troca de produto fica arquivado.
+# O lead já conversou com um agente (a IA respondeu ou um turno dela rodou): é dele, e na troca de produto fica arquivado.
+# Turno em SILÊNCIO não conta (13/12): quem escreve com o número sem agente, com o agente pausado ou durante o teste
+# ganha um turno 'silencio' sem a IA ter rodado, e era arquivado como se tivesse conversado. Em produção, 107 dos 108
+# arquivados nunca tinham falado com IA nenhuma (ELSON 60, Coelho 41: escreveram antes de o agente ser ligado no
+# número) e a IA nunca mais respondia esses contatos, nem quando voltavam a escrever.
 _JA_CONVERSOU = """(exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'ia')
-                    or exists (select 1 from agentesia_turnos t where t.id_lead = l.id))"""
+                    or exists (select 1 from agentesia_turnos t where t.id_lead = l.id and t.situacao <> 'silencio'))"""
 
 
 async def _adotar_leads_do_numero(conexao: Any, id_agente: str, id_canal: str) -> int:
@@ -883,6 +914,10 @@ class Ativar(BaseModel):
     honorarios_texto: str | None = None
     variables: dict[str, Any] = Field(default_factory=dict)
     reenviar: bool = False
+    # Contrato pela ZapSign NESTE agente (13/12). None = quem chama não informou: o agente novo segue a ZapSign do
+    # escritório e o que já existe fica como está. False = "Seguir sem contrato por enquanto" na ativação. True = o
+    # contrato deste produto foi salvo na tela (só liga com a ZapSign conectada, ou se o agente já tinha).
+    usar_contrato: bool | None = None
     # Etapa "Follow-up" da ativação. None = o padrão: liga na ativação; na sincronização de um agente que ainda não
     # tem follow-up, copia a cadência desligada (quem liga é o cliente ou o admin, nunca a sincronização sozinha).
     # Agente que já tem config.followup não muda por aqui (é a aba Follow-up que manda).
@@ -951,7 +986,9 @@ def _config_do_agente(dados: Ativar, catalogo: dict[str, Any], produto: dict[str
             "dados_escritorio": dados.dados_escritorio if dados.dados_escritorio is not None else produto.get("dados_escritorio") or "",
             **({"honorarios": honorarios} if (honorarios := _honorarios_texto(dados, catalogo)) else {}),
         },
-        "funcoes": {"contrato_zapsign": tem_zapsign, "buscar_cep": True},
+        # "Seguir sem contrato por enquanto" (usar_contrato False): antes o agente nascia com o contrato ligado só por o
+        # escritório ter a ZapSign conectada, e gerava o contrato com o modelo padrão, que é o de OUTRO produto.
+        "funcoes": {"contrato_zapsign": tem_zapsign and dados.usar_contrato is not False, "buscar_cep": True},
         "variables": dados.variables or {},
     }
 
@@ -973,9 +1010,15 @@ def _honorarios_texto(dados: Ativar, catalogo: dict[str, Any]) -> str:
 def juntar_config(antigo: dict[str, Any], novo: dict[str, Any]) -> dict[str, Any]:
     """Config do agente ao reativar ou sincronizar o produto: a nova por cima da antiga, mas as funções se somam.
     Com o merge raso, crm, avisos e transferir_humano que o escritório ligou voltavam a desligadas a cada
-    sincronização (o CRM parava de mover card e trocar etiqueta sem ninguém saber). contrato_zapsign e buscar_cep
-    continuam vindo da ativação."""
-    funcoes = {**((antigo or {}).get("funcoes") or {}), **(novo.get("funcoes") or {})}
+    sincronização (o CRM parava de mover card e trocar etiqueta sem ninguém saber).
+
+    contrato_zapsign e buscar_cep ficam como o agente já tem (13/12). Antes eram regravados a cada salvar com a
+    situação da ZapSign naquele instante: quem desligou em Agente > Funções via a função religada no próximo salvar, e
+    um "A ZapSign não respondeu" na hora do salvar desligava o contrato sem ninguém saber (consertar o token não
+    religava). A escolha feita na tela do produto chega por usar_contrato (_montar_agente)."""
+    antes = (antigo or {}).get("funcoes") or {}
+    funcoes = {**antes, **(novo.get("funcoes") or {}),
+               **{k: bool(antes[k]) for k in ("contrato_zapsign", "buscar_cep") if k in antes}}
     juntado = {**(antigo or {}), **novo, "funcoes": funcoes}
     # Os limites da busca que a aba Conhecimento grava (o Editar não tem esses campos) continuam.
     busca = {k: v for k, v in ((antigo or {}).get("conhecimento") or {}).items()
@@ -1015,6 +1058,12 @@ async def _mudar_modelos_zapsign(conexao: Any, id_escritorio: str, mudar: Any) -
 async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados: Ativar, sincronizar: bool) -> dict[str, Any]:
     pool = _pool(pedido)
     produto = await _ativado(pool, ctx.escritorio(), id_ativado)
+    if produto.get("excluido_em"):
+        # 13/12: outra aba com o Editar aberto ligava o agente de um produto na lixeira (com número, atendendo, e o
+        # produto fora de Meus produtos).
+        raise HTTPException(409, "Este produto está na lixeira. Restaure antes de salvar ou ativar.")
+    if produto.get("arquivado") and not sincronizar:
+        raise HTTPException(409, ARQUIVADO)
     if dados.reenviar and not dados.agentes:
         salvo = (produto.get("rascunho") or {}).get("payload_ativacao")
         if not salvo:
@@ -1046,6 +1095,9 @@ async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados:
             antigo = await conexao.fetchval("select config from agentesia_agentes where id = $1::uuid", id_agente)
             antigo = json.loads(antigo) if isinstance(antigo, str) else (antigo or {})
             config = juntar_config(antigo, config)
+            if dados.usar_contrato is not None:    # escolha feita agora na tela do produto
+                ja_tinha = bool((antigo.get("funcoes") or {}).get("contrato_zapsign"))
+                config["funcoes"]["contrato_zapsign"] = bool(dados.usar_contrato) and (tem_zapsign or ja_tinha)
             # Sem número escolhido agora, vale o que o agente já tem.
             oficial = canal.get("tipo") == "oficial" if canal else bool(await conexao.fetchval(
                 "select c.tipo = 'oficial' from agentesia_agentes a join agentesia_canais c on c.id = a.id_canal where a.id = $1::uuid", id_agente))
@@ -1102,7 +1154,7 @@ async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados:
                    on conflict (id_agente, id_origem) where id_origem is not null do nothing""",
                 ctx.escritorio(), id_agente, catalogo["id"])
         await _vincular_contrato(conexao, ctx.escritorio(), str(produto["id"]), str(id_agente))
-        rascunho_salvo = {**(produto.get("rascunho") or {}), "payload_ativacao": dados.model_dump(exclude={"resumo_mudancas"})}
+        rascunho_salvo = {**(produto.get("rascunho") or {}), "payload_ativacao": dados.model_dump(exclude={"resumo_mudancas", "usar_contrato"})}
         if reativando:      # volta da lixeira: ativa já (padrão) ou fica pausado; nunca "rascunho" (já tem agente)
             status = "ativo" if dados.ativar_imediatamente else "pausado"
         elif sincronizar and produto["status"] in ("ativo", "pausado"):
@@ -1501,6 +1553,23 @@ async def renomear_midia(id_midia: str, dados: RenomearMidia, pedido: Request, c
 
 
 @api.delete("/midia/{id_midia}")
+async def apagar_da_biblioteca(id_midia: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Apagar pela Biblioteca. A gravação do roteiro (migração 019) não sai por aqui (13/12): o vínculo caía em cascata
+    e a parte passava a ir em texto sem aviso (e, no áudio pós-assinatura, a ZapSign ficava com um link morto). Trocar ou
+    tirar é pela tela de Áudios do agente, que cuida disso. As rotas do roteiro chamam apagar_midia direto."""
+    try:
+        parte = await _pool(pedido).fetchval(
+            """select coalesce(p.titulo, g.chave) from agentesia_roteiro_gravacoes g
+                 left join agentesia_roteiro_partes p on p.id = g.id_parte
+                where g.id_midia = $1::uuid and g.id_escritorio = $2::uuid limit 1""", id_midia, ctx.escritorio())
+    except (asyncpg.UndefinedTableError, asyncpg.DataError):
+        parte = None
+    if parte:
+        raise HTTPException(409, f"Este arquivo é a gravação do roteiro (\"{parte}\"). Para trocar ou tirar, use a tela de "
+                                 "Áudios do agente: apagar aqui deixaria o agente sem esse áudio.")
+    return await apagar_midia(id_midia, pedido, ctx)
+
+
 async def apagar_midia(id_midia: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     pool = _pool(pedido)
     linha = await pool.fetchrow("select url, caminho_storage from agentesia_biblioteca_midia where id = $1::uuid and id_escritorio = $2::uuid",

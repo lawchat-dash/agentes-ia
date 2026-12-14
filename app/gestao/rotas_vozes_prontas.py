@@ -138,8 +138,13 @@ async def listar_vozes(pedido: Request, _: Contexto = Depends(ADMIN)) -> list[di
     linhas = await _q(pedido, "fetch",
                       f"""select {', '.join('v.' + c.strip() for c in _COLUNAS_VOZ.split(','))},
                                  (select count(*)::int from agentesia_voz_pronta_audios a where a.id_voz = v.id) as audios,
-                                 (select count(distinct g.id_escritorio)::int from agentesia_roteiro_gravacoes g
-                                   where g.id_voz = v.id) as escritorios
+                                 -- Quem usa: gravação com a voz OU a escolha salva num produto (13/12: quem escolheu a voz
+                                 -- e tinha gravação própria em tudo ficava fora da conta, e a voz podia ser apagada).
+                                 (select count(distinct u.id_escritorio)::int from (
+                                    select g.id_escritorio from agentesia_roteiro_gravacoes g where g.id_voz = v.id
+                                    union all
+                                    select e.id_escritorio from agentesia_voz_do_produto e
+                                     where e.id_voz = v.id and e.modo = 'pronta') u) as escritorios
                             from agentesia_vozes_prontas v order by v.ordem, v.criado_em""")
     return [_linha(l) for l in linhas]  # type: ignore[misc]
 
@@ -198,6 +203,8 @@ async def apagar_voz(id_voz: str, pedido: Request, _: Contexto = Depends(ADMIN))
     em_uso = await _q(pedido, "fetchval",
                       """select count(distinct id_escritorio)::int from (
                            select g.id_escritorio from agentesia_roteiro_gravacoes g where g.id_voz = $1::uuid
+                           union all
+                           select e.id_escritorio from agentesia_voz_do_produto e where e.id_voz = $1::uuid and e.modo = 'pronta'
                            union all
                            select m.id_escritorio from agentesia_biblioteca_midia m
                              join agentesia_voz_pronta_audios a on a.url = m.url where a.id_voz = $1::uuid) usos""",

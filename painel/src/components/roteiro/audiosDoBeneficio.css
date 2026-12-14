@@ -156,6 +156,7 @@
 .ab-rot-meta span { font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 99px; background: #fff; color: #3D4B43; }
 .ab-op-muda { display: block; margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: #3D4B43; background: #F8FAF9; border-radius: 10px; padding: 8px 10px; }
 .ab-op-muda b { margin-right: 6px; }
+.ab-op-abrir { margin-top: 10px; align-self: flex-start; }
 .ab-op-ir { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; font-weight: 650; color: #00852A; }
 @media (max-width: 760px) { .ab-escolha { grid-template-columns: 1fr; } }
 /* "O que muda" sempre no pé da caixa: as duas ficam da mesma altura e alinhadas. */

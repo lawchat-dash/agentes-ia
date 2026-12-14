@@ -246,7 +246,8 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
             : !roteiro ? <p className="ab-vazio ab-abrindo"><span className="ab-giro" aria-hidden />Abrindo os áudios…</p>
             : embutido && !escolheu ? (
               <EscolhaDosAudios vozes={vozes} partes={partes} marcada={marcadaAgora} temVozes={temVozes}
-                escritorio={nomeEscritorio} aoMarcar={setMarcada} />
+                escritorio={nomeEscritorio} aoMarcar={setMarcada} salva={hoje?.modo ?? null}
+                aoAbrir={(a) => { setMarcada(a); setAba(a); setEscolheu(true); }} />
             )
             : aba === "pronta" ? (
               !temVozes ? <p className="ab-vazio">Este benefício ainda não tem áudios prontos. Grave com a sua voz.</p> : <>
@@ -408,10 +409,16 @@ export function ResumoAudios({ vozes, roteiro, aoAbrir }: {
 
 /** Ativação guiada, passo Áudios: as duas caixas (desenho C-2). Áudios prontos da IA, com a voz de verdade tocando
  *  num balão de WhatsApp, ou gravar com a voz da equipe, com a primeira parte do roteiro. Clicar numa caixa abre a parte dela. */
-function EscolhaDosAudios({ vozes, partes, marcada, temVozes, escritorio, aoMarcar }: {
+function EscolhaDosAudios({ vozes, partes, marcada, temVozes, escritorio, aoMarcar, salva, aoAbrir }: {
   vozes: VozesDoProduto | null; partes: ParteRoteiro[]; marcada: AbaAudios; temVozes: boolean; escritorio: string;
   aoMarcar: (aba: AbaAudios) => void;
+  /** Escolha já salva. A caixa dela ganha o botão de abrir (13/12: voltar ao passo 2 com "gravar" salvo não abria
+   *  mais o roteiro, e quem tinha usado a voz não conseguia trocar de voz nem desmarcar os honorários aqui). */
+  salva?: AbaAudios | null; aoAbrir?: (aba: AbaAudios) => void;
 }) {
+  const abrir = (a: AbaAudios, texto: string) => salva === a && aoAbrir ? (
+    <button type="button" className="rg-btn rg-btn--pri ab-op-abrir" onClick={(e) => { e.stopPropagation(); aoAbrir(a); }}>{texto}</button>
+  ) : null;
   const voz = [...(vozes?.vozes ?? [])].sort((a, b) => b.partes_cobertas - a.partes_cobertas)[0] ?? null;
   const audioDa = (p?: ParteRoteiro) => (p && voz ? voz.audios.find((a) => a.id_parte === p.id) ?? null : null);
   const comAudio = partes.filter((p) => audioDa(p));
@@ -449,6 +456,7 @@ function EscolhaDosAudios({ vozes, partes, marcada, temVozes, escritorio, aoMarc
           </div>
         </>}
         {temVozes && <span className="ab-op-muda"><b>O que muda:</b> nada para gravar. Começa a atender hoje.</span>}
+        {abrir("pronta", "Ouvir e trocar a voz")}
       </div>
 
       <div role="radio" aria-checked={marcada === "gravar"} tabIndex={0} className={`ab-op ${marcada === "gravar" ? "on" : ""}`}
@@ -468,6 +476,7 @@ function EscolhaDosAudios({ vozes, partes, marcada, temVozes, escritorio, aoMarc
           </div>
         )}
         <span className="ab-op-muda"><b>O que muda:</b> o agente ativa hoje. O que você ainda não gravou, ele manda em texto; cada áudio entra assim que você grava.</span>
+        {abrir("gravar", "Abrir o roteiro e continuar gravando")}
       </div>
     </div>
   );
