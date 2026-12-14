@@ -978,6 +978,13 @@ class RepositorioPostgres:
         return [{"id": str(l["id"]), "nome": l["nome"], "produto": l["produto"], "config": _json(l["config"])}
                 for l in linhas]
 
+    async def nomes_da_equipe(self, id_escritorio) -> list[str]:
+        """Nomes dos usuários ativos do escritório (o turno vê se o lead está chamando alguém da equipe pelo nome)."""
+        linhas = await self._pool.fetch(
+            "select nome from agentesia_usuarios where id_escritorio = $1::uuid and ativo and nome is not null",
+            id_escritorio)
+        return [str(l["nome"]) for l in linhas]
+
     async def nunca_respondeu_a_tirar(self, id_lead) -> str | None:
         """Marca (id da ação ou do evento) da última vez que o lead ganhou a etiqueta "Nunca Respondeu" e que ainda não
         foi tirada; None se não tem (pedido do dono, 13/12: lead que volta a responder perde a etiqueta)."""

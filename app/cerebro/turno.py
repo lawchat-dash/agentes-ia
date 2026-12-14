@@ -89,6 +89,9 @@ class Entrada:
     # Anúncios dos outros produtos ativos do escritório, montados pelo pipeline na 1ª resposta:
     # [{"nome": "Auxílio-Acidente", "familia": "auxilio_acidente", "padroes": [regex, ...]}].
     anuncios_de_outros: list[dict[str, Any]] = field(default_factory=list)
+    # Primeiros nomes de quem é da equipe do escritório (usuários ativos), lidos pelo pipeline só quando o lead chama
+    # alguém pelo nome ("oi Manu"): quem fala com a equipe não é lead (_contato_interno).
+    nomes_da_equipe: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -181,6 +184,80 @@ def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
         if nome[:5] in _nomes_do_escritorio(entrada):
             return f"doutor(a) {nome}"
     return ""
+
+
+# 14/12 (Elson e3b829a6, Meire edc353e3): o número interno do escritório mandando tarefas ("FULANO - pedir ao autor /
+# PRAZO FINAL: 11/12/2026", "(Documentos no drive)") e uma pessoa falando com a Manoela da equipe ("oi Manu", "tá joia,
+# Manu!") receberam a apresentação e "em que mês e ano aconteceu o acidente?". Mensagem com cara de tarefa interna, ou
+# que chama alguém da equipe pelo nome, não é de lead: a IA não responde, sai da conversa e a equipe é avisada.
+MARCA_CONTATO_INTERNO = "_contato_interno_avisado"
+_TAREFA_INTERNA = re.compile(r"\bprazo final\b|\bpedir (?:ao|a|para o|para a|pro|pra) (?:autor|autora)\b|\bparte autora\b|"
+                             r"\bdocumentos (?:estao )?no drive\b")
+# "FULANO DE TAL - pedir ao autor", "FULANA - verificar o motivo...": nome em caixa alta, travessão e a tarefa.
+_NOME_E_TAREFA = re.compile(r"(?m)^\s*[A-ZÀ-Ý]{2,}(?: [A-ZÀ-Ý]{2,}){2,}\s+-\s+(?i:pedir|verificar|cobrar|ligar|solicitar|"
+                            r"protocolar|aguardar|juntar|providenciar|conferir)\b")
+_CHAMA_NO_COMECO = re.compile(r"^(?:oi+|ola|opa|e ai|bom dia|boa tarde|boa noite|obrigad[ao]|valeu|ta joia|ta bom|"
+                                 r"tudo bem|beleza|blz)\s+([a-z]{3,12})\b")
+_CHAMA_NO_FIM = re.compile(r",\s*([a-zà-ÿ]{3,12})\s*[!.]*\s*$")
+
+
+def chamados_pelo_nome(textos: list[str]) -> list[str]:
+    """Nomes que o lead usa como vocativo ("oi Manu", "tá joia, Manu!"), normalizados. O pipeline só lê a equipe quando
+    há algum."""
+    nomes = []
+    for texto in textos or []:
+        texto = str(texto or "").strip()
+        if achado := _CHAMA_NO_COMECO.match(normalizar_texto(texto)):
+            nomes.append(achado.group(1))
+        if achado := _CHAMA_NO_FIM.search(texto.lower()):
+            nomes.append(normalizar_texto(achado.group(1)))
+    return [n for n in dict.fromkeys(nomes) if n and n not in _NAO_E_NOME]
+
+
+# O que vem depois do "oi" e não é nome (varredura de 14/12): sem isto o pipeline lia a equipe a cada "oi, quero saber".
+_NAO_E_NOME = frozenset("""quero queria gostaria preciso tenho sou vou estou esta tava bom boa bem sim nao esse essa isso
+    entao combinado desde muito por meu minha seria fiquei doutor doutora dra tudo gente pessoal moca amiga amigo querida
+    querido senhora senhor tarde dia noite obrigado obrigada como sobre quanto qual quem onde aqui voce voces vcs ainda
+    acho pode posso""".split())
+
+
+def _e_da_equipe(chamado: str, nome: str) -> bool:
+    """O nome chamado é o de alguém da equipe ou o apelido dele ("manu" de Manoela)."""
+    return chamado == nome or (4 <= len(chamado) <= 5 and len(nome) > len(chamado) and nome[:3] == chamado[:3])
+
+
+def _contato_interno(entrada: Entrada) -> str:
+    """O que mostra que a mensagem é de dentro do escritório ("" se nada). A conversa antiga só conta enquanto a IA
+    nunca respondeu ao contato e uma vez só (marca): religada pela equipe, a IA segue com as mensagens novas."""
+    novas = [str(t or "") for t in entrada.novas or []]
+    textos = list(novas)
+    if not entrada.fatos.get(MARCA_CONTATO_INTERNO) and not any(
+            m.get("autor") in _FALAS_DA_CASA for m in entrada.historico or []):
+        textos += [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+    for texto in textos:
+        if achado := (_TAREFA_INTERNA.search(normalizar_texto(texto)) or _NOME_E_TAREFA.search(texto)):
+            return texto.strip()[:160] if achado.re is _NOME_E_TAREFA else achado.group(0)
+    da_ia = (normalizar_texto(entrada.agente or "").split() or [""])[0]
+    lead = (normalizar_texto(str(entrada.fatos.get("nome") or "")).split() or [""])[0]
+    equipe = {normalizar_texto(str(x)).split()[0] for x in entrada.nomes_da_equipe or [] if normalizar_texto(str(x))}
+    for chamado in chamados_pelo_nome(novas):
+        if chamado in (da_ia, lead):
+            continue
+        if any(_e_da_equipe(chamado, nome) for nome in equipe if nome != da_ia):
+            return f"chamou {chamado}"
+    return ""
+
+
+def _pausa_de_contato_interno(saida: "Saida", trecho: str) -> "Saida":
+    saida.estado_lead, saida.motivo_estado = "pausado", "analise_manual:contato_interno"
+    saida.motivo = saida.motivo_estado
+    saida.mensagens = []
+    _gravar_controle(saida, MARCA_CONTATO_INTERNO, True)
+    saida.eventos.append(_evento("contato_interno", "aviso", "lead",
+                                 "A mensagem parece de alguém do escritório (tarefa interna ou falando com uma pessoa da "
+                                 "equipe pelo nome), não de um lead: a IA não respondeu e saiu da conversa. Se for um "
+                                 "lead, é só religar a IA.", trecho=trecho[:160]))
+    return saida
 
 
 def _nomes_do_escritorio(entrada: Entrada) -> set[str]:
@@ -566,6 +643,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     entrada, limpeza = _limpar_entrada(entrada, produto, saida)
     if _silencio_por_ruido(entrada, limpeza, saida):
         return saida
+    if interno := _contato_interno(entrada):
+        return _pausa_de_contato_interno(saida, interno)
 
     # 1. Extrator: o que o lead disse de novo. Sem nada do lead depois da limpeza (só o anúncio, um link, a citação), o
     # extrator de IA nem é chamado: não há o que extrair, e o anúncio não vira fato.
@@ -1412,6 +1491,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("pensao_no_auxilio", ORIENTACAO_PENSAO_NO_AUXILIO))
         if _so_eco_do_lead(entrada, textos_ditos):
             guardas.append(_Guarda("eco_sozinho", ORIENTACAO_ECO_SOZINHO))
+        elif textos_ditos and all(_balao_so_eco(entrada, t) for t in textos_ditos):
+            guardas.append(_Guarda("eco_sem_pergunta", ORIENTACAO_ECO_SEM_PERGUNTA))     # leve: refaz uma vez
+        if _so_confirmacao_sem_objeto(textos_ditos):
+            guardas.append(_Guarda("confirmacao_sem_objeto", ORIENTACAO_CONFIRMACAO_SEM_OBJETO))
         if destino == "closer" and _assinou_com_outro_advogado(entrada) \
                 and str(saida.fatos_depois.get("tem_advogado_no_caso") or "") != "nao":
             # 10/12 (lead real, lead C): "assinei com o advogado, mas ele sumiu" e a IA foi ao Closer. Regra geral do dono
@@ -1937,6 +2020,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if not saida.etapa_depois or saida.etapa_depois == etapa:
         mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
+    mensagens = _sem_balao_de_eco(entrada, saida, mensagens)
     mensagens = _sem_frase_repetida(entrada, saida, mensagens)
     mensagens = _sem_nome_da_epoca(saida, mensagens)
     if etapa in ("sdr", "closer") and saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD):
@@ -2250,7 +2334,11 @@ def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, A
                       and texto.count("\n") < 3
                       and not re.search(r"\b(?:me (?:informe|passa|passe|envie|manda|mande|fala|diga|conta)|por favor|"
                                         r"pode me|preciso (?:do|da|de))\b", atual))
-        if not explicacao and any(difflib.SequenceMatcher(None, atual, u).ratio() > 0.9 for u in ultimas):
+        # 14/12 (Coelho 30817254): "Você não tinha carteira assinada antes do acidente em 2007." saiu igual em dois turnos
+        # seguidos. A afirmação sobre o lead ("Você ...") repetida da última resposta é balão repetido; a pergunta, o
+        # pedido, a cortesia e o bloco de vantagens seguem com as travas de laço.
+        retomada = "?" in texto or bool(_PEDIDO_NA_RESPOSTA.search(atual)) or not atual.startswith("voce ")
+        if not explicacao and retomada and any(difflib.SequenceMatcher(None, atual, u).ratio() > 0.9 for u in ultimas):
             # Retomar a pergunta da última resposta: é caso das travas de laço (resposta_repetida). 07/12 (lead real): a
             # explicação do BPC (afirmação) saiu igual às 17:35 e às 17:39, com a pergunta diferente, e nenhuma trava pegou.
             continue
@@ -2757,8 +2845,13 @@ def _sem_eco_de_confirmacao(saida: Saida, mensagens: list[dict[str, Any]], siste
     ecos = [(i, f) for i, f in perguntas if _e_eco(f)
             and not (contrato and re.search(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}", mensagens[i].get("texto") or ""))
             and not _do_roteiro(f, normalizar_texto(sistema or ""))]
-    if not ecos or len(perguntas) - len(ecos) < 1:
-        return mensagens                    # o eco é a única pergunta: fica (é a pergunta do turno)
+    vazias = [(i, f) for i, f in perguntas if _confirmacao_sem_objeto(f)]
+    if not ecos or len(perguntas) - len(ecos) - len(vazias) < 1:
+        # O eco é a única pergunta de verdade: fica (é a pergunta do turno). A confirmação sem objeto que vinha junto
+        # ("Pode me confirmar isso?") sai: o eco já pede a confirmação (14/12, Elson 408ba691).
+        if not ecos or not vazias:
+            return mensagens
+        ecos = vazias
     tirar: dict[int, list[str]] = {}
     for i, frase in ecos:
         tirar.setdefault(i, []).append(frase)
@@ -3146,6 +3239,8 @@ def _so_link_solto(texto: str) -> bool:
     return not dict(_SITUACOES)["golpe_e_dinheiro"].search(sem_link) and not _FALA_DE_GOLPE.search(sem_link)
 
 
+_FALA_DE_ALCOOL_OU_DROGA = re.compile(r"\b(?:bebo|bebendo|beber|bebida\w*|alcool\w*|cachac\w*|pinga|cerveja\w*|droga\w*|"
+                                      r"crack|cocaina|maconha|vici\w*|dependen\w* quimic\w*|caps ad)\b")
 _CRISE_DE_NOVO = re.compile(r"\b(?:nao consigo parar|socorro|recai\w*|tive uma recaida|vou me matar|me ajuda pelo amor)\b")
 
 
@@ -3286,6 +3381,11 @@ def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]
             for m in entrada.historico or [] if m.get("autor") in ("você", "ia")):
         # 11/12 (varredura da noite, lead adcda53e): "drogas" na 2ª mensagem repetiu o acolhimento e a mesma pergunta
         # ("quer continuar agora ou prefere depois?"). O acolhimento com o CAPS AD já foi: segue o roteiro.
+        achadas.remove("dependencia_e_pedido_de_ajuda")
+    if "dependencia_e_pedido_de_ajuda" in achadas and not _FALA_DE_ALCOOL_OU_DROGA.search(
+            texto + " " + normalizar_texto(_do_proprio_lead(anteriores))):
+        # 14/12 (Fernando d5c160cd): "Preciso de ajuda" de quem contou esquizofrenia e HIV, sem falar de álcool nem de
+        # droga, recebeu o CAPS AD ("atende quem quer parar"). A situação de dependência só vale com essa fala.
         achadas.remove("dependencia_e_pedido_de_ajuda")
     if not achadas:
         return []
@@ -6122,11 +6222,12 @@ def normalizar_texto(texto: str) -> str:
     return normalizar(texto)
 
 
-def _liberou_repetir(entrada: Entrada) -> bool:
-    """O lead pediu para explicar ou repetir, ou corrigiu um dado: perguntar de novo é o certo."""
+def _liberou_repetir(entrada: Entrada, reenvio: bool = True) -> bool:
+    """O lead pediu para explicar ou repetir, ou corrigiu um dado: perguntar de novo é o certo. reenvio=False: "não
+    recebi" não libera (14/12, Coelho 62fab915: "eu tive um aborto e não recebi" é do benefício, não de mensagem)."""
     # "Não sei explicar" é o lead que não sabe responder, não o pedido de explicação (piloto real, B2068).
     novas = re.sub(r"\bnao (?:sei|consigo) (?:te |lhe )?explica\w*", " ", normalizar_texto(" ".join(entrada.novas)))
-    return bool(_PEDE_ESCLARECIMENTO.search(novas) or _PEDE_REENVIO.search(novas)
+    return bool(_PEDE_ESCLARECIMENTO.search(novas) or (reenvio and _PEDE_REENVIO.search(novas))
                 or re.search(r"\b(?:errad\w*|corrig\w*|repetid\w*|nao e (?:isso|esse|essa)|troc\w*)\b", novas))
 
 
@@ -6278,11 +6379,11 @@ def _pergunta_pela_terceira_vez(entrada: Entrada, textos: list[str]) -> str | No
     """Pergunta da resposta que a IA já fez 2+ vezes na conversa (semelhança > 0,85 ou o mesmo assunto com outras
     palavras). Lote 1 do teste real (28/11): o mesmo "em qual mês...?", "quem são as pessoas da casa?", "como a
     fibromialgia afeta...?" 4 a 9 vezes; piloto real (29/11): paráfrase. O lead pedindo para repetir ou explicar libera."""
-    if _liberou_repetir(entrada):
+    if _liberou_repetir(entrada, reenvio=False):
         return None                     # pediu para explicar ou corrigiu um dado: perguntar de novo é o certo
     feitas = [normalizar_texto(q) for m in entrada.historico if m.get("autor") in _FALAS_DA_CASA
               for q in _PERGUNTA.findall(str(m.get("texto") or ""))]
-    for texto in textos:
+    for texto in textos if not _liberou_repetir(entrada) else []:
         for q in _PERGUNTA.findall(texto or ""):
             atual = normalizar_texto(q)
             if len(atual) < 15 or _CONFERENCIA_DO_CONTRATO.search(atual):
@@ -6290,7 +6391,15 @@ def _pergunta_pela_terceira_vez(entrada: Entrada, textos: list[str]) -> str | No
             # a conferência do contrato volta a cada correção do lead (trava própria do contrato)
             if sum(1 for f in feitas if _mesmo_assunto_da_pergunta(atual, f)) >= 2:
                 return q.strip()
-    return None
+    if entrada.etapa in ("contratos", "assinatura"):
+        return None                     # a coleta do contrato tem as travas dela (dado inválido se pede de novo)
+    # 14/12 (Alves 3766461c, Coelho 62fab915, Elson f2c713d5): a mesma pergunta com outras palavras e as retomadas do
+    # follow-up no meio ("foi no começo, meio ou fim de 2016?", "Você lembra mais ou menos quando foi?", "Qual é o seu
+    # nome, por favor?"). O assunto conta (nome, para quem é, data de quê), desde a última resposta do lead a ele.
+    from app.cerebro import insistencia
+
+    conversa = [*entrada.historico, *({"autor": "lead", "texto": str(t)} for t in entrada.novas or [])]
+    return insistencia.insistente(textos, conversa)
 
 
 _ALEGACOES_DO_ENCERRAMENTO = (
@@ -6718,6 +6827,72 @@ def _so_eco_do_lead(entrada: Entrada, textos: list[str]) -> bool:
     da_pergunta = {p for p in re.findall(r"[a-z0-9]{3,}", normalizar_texto(perguntas[0])) if p not in _PALAVRAS_VAZIAS}
     return bool(da_fala) and len(da_fala & da_pergunta) >= max(1, round(len(da_fala) * 0.8)) \
         and len(da_pergunta - da_fala) <= 3
+
+
+# 14/12 (Elson e3d0435a, Coelho 30817254): "Por enquanto só isso" (a fala do lead, copiada), "Você mora sozinha." (o
+# lead tinha dito "eu moro só") e "Você não tinha carteira assinada antes do acidente em 2007." saíram em balões
+# sozinhos, sem pergunta: o lead lê a própria fala de volta. Balão sem pergunta que só repete o lead sai (sobrando outro
+# texto); se for a resposta inteira, a IA refaz com a próxima pergunta.
+ORIENTACAO_ECO_SEM_PERGUNTA = ("Sua resposta só repete o que o lead disse, sem pergunta. Não devolva a fala dele: responda "
+                               "ao que ele escreveu agora, se for o caso, e termine com a próxima pergunta do roteiro.")
+_ACOLHE_OU_EXPLICA = re.compile(r"\b(?:sinto muito|imagino|entendo|poxa|que pena|lamento|deve ser|que bom|fico feliz|"
+                                r"escritorio|equipe|inss|beneficio|direito|analise|pode ficar|nao se preocupe)\b")
+_VAZIAS_DO_ECO = frozenset("""voce voces entao isso esse essa esta estava para pra pela pelo como mais muito quando
+    sobre aqui agora ainda tambem nao sim""".split())
+
+
+def _balao_so_eco(entrada: Entrada, texto: str) -> bool:
+    texto = str(texto or "").strip()
+    if not texto or "?" in texto or not texto[:1].isalpha() or re.search(r"https?://|\d{3}\.?\d{3}\.?\d{3}", texto):
+        return False
+    normal = normalizar_texto(texto)
+    if not normal or _ACOLHE_OU_EXPLICA.search(normal) or _PEDIDO_NA_RESPOSTA.search(normal):
+        return False
+    falas = [normalizar_texto(_sem_marca_de_midia(str(m.get("texto") or "")))
+             for m in entrada.historico or [] if m.get("autor") == "lead"][-4:]
+    falas += [normalizar_texto(_sem_marca_de_midia(str(t))) for t in entrada.novas or []]
+    falas = [f for f in falas if f]
+    if len(normal.split()) >= 3 and any(len(f) >= 10 and difflib.SequenceMatcher(None, normal, f).ratio() > 0.85
+                                        for f in falas):
+        return True                          # a fala do lead copiada ("Por enquanto só isso")
+    if len(_FRASE.findall(texto)) != 1 or not re.match(r"(?:entao )?voce ", normal) or len(normal.split()) > 14:
+        return False
+    conteudo = [p for p in normal.split()[1:] if len(p) >= 4 and p not in _VAZIAS_DO_ECO]
+    do_lead = {p[:3] for f in falas for p in f.split() if len(p) >= 2}
+    return bool(conteudo) and sum(p[:3] in do_lead for p in conteudo) * 2 >= len(conteudo)
+
+
+def _sem_balao_de_eco(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ecos = [m for m in mensagens if m.get("tipo") == "texto" and _balao_so_eco(entrada, str(m.get("texto") or ""))]
+    if not ecos:
+        return mensagens
+    ficam = [m for m in mensagens if not any(m is e for e in ecos)]
+    if not any(m.get("tipo") == "texto" for m in ficam):
+        return mensagens                     # a resposta inteira era o eco: quem cuida é a trava eco_sem_pergunta
+    saida.eventos.append(_evento("eco_do_lead_retirado", "info", "lawchat",
+                                 "A IA ia mandar um balão que só repetia o que o lead disse; o balão não foi enviado.",
+                                 trecho=" | ".join(str(e.get("texto") or "")[:120] for e in ecos)))
+    return ficam
+
+
+# 14/12 (Elson 408ba691): a trava do eco tirou "Você já tem um advogado..., certo?" e sobrou "Pode me confirmar isso?",
+# sem dizer o quê. Confirmação sem objeto não é a "outra pergunta" do turno, e sozinha na resposta ela é refeita.
+_CONFIRMA_SEM_OBJETO = re.compile(r"^(?:e |entao |so )?(?:voce )?(?:(?:pode|poderia|consegue|podia) )?(?:me |pra mim )?"
+                                  r"confirm(?:a|ar|e)(?: (?:isso|isso ai|isso pra mim|isso para mim|pra mim|para mim|"
+                                  r"por favor))?$")
+ORIENTACAO_CONFIRMACAO_SEM_OBJETO = ("Você pediu \"confirme isso\" sem dizer o quê. Não peça confirmação sem objeto: faça "
+                                     "a próxima pergunta do roteiro, com o assunto escrito nela.")
+
+
+def _confirmacao_sem_objeto(frase: str) -> bool:
+    return bool(_CONFIRMA_SEM_OBJETO.match(normalizar_texto(frase)))
+
+
+def _so_confirmacao_sem_objeto(textos: list[str]) -> bool:
+    """A resposta começa pela confirmação sem objeto (nada antes dela a que "isso" se refira)."""
+    primeiro = next((str(t).strip() for t in textos if str(t or "").strip()), "")
+    frases = [f.strip() for f in _FRASE.findall(primeiro) if f.strip()]
+    return bool(frases) and _confirmacao_sem_objeto(frases[0].rstrip("?"))
 
 
 # Lead real (09/12, Auxílio): "foi no finalzinho de 2013, de dezembro para janeiro mais ou menos de 2014" virou

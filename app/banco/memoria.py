@@ -71,6 +71,9 @@ class RepositorioMemoria:
         return [{"id": a.id, "nome": a.nome, "produto": a.produto, "config": a.config} for a in self.agentes.values()
                 if a.id_escritorio == id_escritorio and a.situacao == "ativo"]
 
+    async def nomes_da_equipe(self, id_escritorio):
+        return list(self.__dict__.get("equipe", {}).get(str(id_escritorio), []))     # testes: repo.equipe[id] = [nomes]
+
     async def achar_ou_criar_lead(self, *, escritorio, canal, agente, telefone, id_sessao, nome=None,
                                   numero_de_teste: bool = False) -> Lead:
         if nome:

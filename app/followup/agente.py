@@ -350,9 +350,18 @@ def pergunta_pendente(historico: list[dict[str, Any]]) -> str:
 def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str:
     """Linha do sistema com o ponto exato da retomada: a pergunta pendente e, no Closer, se os honorários já foram
     apresentados (antes deles não se pede a ficha)."""
+    from app.cerebro import insistencia
+
     pendente = pergunta_pendente(historico)
     linhas = []
-    if pendente:
+    if esgotada := insistencia.pergunta_esgotada(historico):
+        # 14/12 (Alves 3766461c, Karina c599f789, Elson f2c713d5): o mês do acidente e o nome cobrados pela 3ª, 4ª vez.
+        # A mesma pergunta vai no máximo 2 vezes na conversa: depois, segue o roteiro com o que já tem.
+        linhas.append(f"A pergunta \"{esgotada[0]}\" já foi feita {esgotada[1]} vezes e a pessoa não respondeu: NÃO a "
+                      "faça de novo, nem com outras palavras. Aceite o que já tem (sem o mês, vale só o ano; sem o nome, "
+                      "siga sem ele) e retome pela PRÓXIMA pergunta do roteiro.")
+        pendente = ""
+    elif pendente:
         linhas.append(f"PERGUNTA PENDENTE (a última que você fez e a pessoa não respondeu): \"{pendente}\". Retome "
                       "ESTA pergunta, com outras palavras. Não pule para a próxima pergunta do roteiro e não aja como se "
                       "a pessoa tivesse respondido (nada de \"Tá certo\", \"Perfeito\" ou \"Ótimo\" no começo).")
@@ -424,6 +433,9 @@ def retomada_insegura(textos: list[str], historico: list[dict[str, Any]], sistem
         return "reagiu como se o lead tivesse respondido"
     if etapa == "closer" and _PEDE_A_FICHA.search(_normal(junto)) and not honorarios_apresentados(historico):
         return "pediu a ficha antes dos honorários"
+    from app.cerebro import insistencia
+    if insistencia.insistente(textos, historico):
+        return "a mesma pergunta pela 3ª vez"
     falas = [str(m.get("texto") or "") for m in historico if m.get("autor") == "lead"]
     do_lead = _normal(" ".join(falas))
     for achado in _VOCE_DISSE.finditer(junto):

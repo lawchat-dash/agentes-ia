@@ -2728,7 +2728,20 @@ class Atendimento:
             novas_de_audio=[m.para_a_ia() for m in pendentes if m.tipo == "audio" and m.para_a_ia()],
             novas_antes_da_pergunta=self._novas_antes_da_pergunta(pendentes, historico),
             anuncios_de_outros=await self._anuncios_de_outros(escritorio, agente, historico),
+            nomes_da_equipe=await self._nomes_da_equipe(escritorio, pendentes),
         )
+
+    async def _nomes_da_equipe(self, escritorio: Escritorio, pendentes: list[Any]) -> list[str]:
+        """Nomes dos usuários ativos do escritório, só quando o lead chama alguém pelo nome ("oi Manu", 14/12): quem fala
+        com a equipe não é lead (cerebro._contato_interno). Falha na leitura = lista vazia."""
+        ler = getattr(self.repo, "nomes_da_equipe", None)
+        if ler is None or not cerebro.chamados_pelo_nome([m.para_a_ia() or "" for m in pendentes]):
+            return []
+        try:
+            return list(await ler(escritorio.id) or [])
+        except Exception:
+            log.exception("falha ao ler a equipe do escritório %s", escritorio.id)
+            return []
 
     NOME_DA_FAMILIA = {"auxilio_acidente": "Auxílio-Acidente", "salario_maternidade": "Salário-Maternidade",
                        "bpc_infantil": "BPC/LOAS", "bpc_idoso": "BPC/LOAS", "bpc_geral": "BPC/LOAS",
