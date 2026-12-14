@@ -351,7 +351,9 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
         add(mes or jogo, "")
         add(mes, mes)
         add(jogo, jogo)
-        fecho = conquista(n) or _escolha(dia, ["Parabéns, equipe! 👏", "Que venham os próximos! 💪", "Excelente trabalho! 🙌"])
+        # Segunda: a janela tem 3 dias, então "melhor dia do mês" não vale; a conquista é o fim de semana + segunda.
+        fecho = (f"🔥 {contratos} contratos entre o fim de semana e hoje!" if fim_de_semana and contratos >= 2
+                 else None if fim_de_semana else conquista(n)) or _escolha(dia, ["Parabéns, equipe! 👏", "Que venham os próximos! 💪", "Excelente trabalho! 🙌"])
     elif tipo == "avancou":
         abre = _escolha(dia, ["🚀 *Dia de avanço no funil!*", "📍 *Leads chegando perto do contrato!*", "🔎 *O funil andou!*"])
         linhas += [abre, ""]
