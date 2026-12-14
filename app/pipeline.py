@@ -191,6 +191,9 @@ class Atendimento:
         self._fundo: set[asyncio.Task[None]] = set()       # notas e extras em segundo plano (não atrasam o lead)
         self._reservados: set[str] = set()                 # leads com reserva deste processo (soltas ao desligar)
         self._preparo_do_envio: dict[str, tuple[Any, float | None]] = {}   # por turno: (canal, token), resposta pronta
+        # Por turno: as mensagens do lead já vistas na última conferência (só as que chegarem depois param o envio).
+        # Turno fora da lista (sem descarte possível, laboratório, testes) nunca é parado por mensagem nova.
+        self._vistas_na_conferencia: dict[str, set[Any]] = {}
         self._nota_antes_do_envio: dict[str, tuple[str, str]] = {}          # por turno: (chave, texto) da nota de início
         # Turnos ao mesmo tempo neste processo (AGENTESIA_TURNOS_SIMULTANEOS, padrão 5): cada turno abre várias idas ao
         # banco em paralelo; sem teto, uma rajada de leads esgotava o pool e todo mundo esperava conexão.
@@ -1558,6 +1561,8 @@ class Atendimento:
         if saida.estado_lead == "pausado":
             self._por_ficha(agente, entrada, saida)         # B2: ficha do caso em toda passagem para humano
         saida.contexto["partes_entregues"] = 0
+        if pode_descartar:
+            self._vistas_na_conferencia[id_turno] = {m.id for m in agora_pendentes}
         try:
             return await self._gravar_e_enviar(escritorio, agente, lead, etapa, modo, entrada, saida, id_turno,
                                                pronta_em=pronta_em)
@@ -1565,6 +1570,8 @@ class Atendimento:
             if not saida.contexto.get("partes_entregues") and not saida.contexto.get("envio_feito"):
                 await self._desfazer_turno(escritorio, lead, id_turno, saida)
             raise
+        finally:
+            self._vistas_na_conferencia.pop(id_turno, None)
 
     async def _gravar_e_enviar(self, escritorio: Escritorio, agente: Agente, lead: Lead, etapa: Any, modo: str,
                                entrada: cerebro.Entrada, saida: cerebro.Saida, id_turno: str,
@@ -2775,6 +2782,19 @@ class Atendimento:
                 anuncios.append({"nome": nome, "familia": familia, "padroes": padroes})
         return anuncios
 
+    async def _mensagem_nova_antes_de_enviar(self, lead: Lead, id_turno: str) -> bool:
+        """Mensagem do lead que chegou depois da última conferência do turno (o lote do turno já foi marcado). Cortesia
+        ("ok", "obrigado", 👍) não muda a resposta. Falha na leitura nunca impede o envio."""
+        vistas = self._vistas_na_conferencia.get(id_turno)
+        if vistas is None:
+            return False
+        try:
+            novas = [m for m in await self.repo.mensagens_pendentes(lead.id) if m.id not in vistas]
+        except Exception:
+            log.exception("falha ao conferir mensagem nova antes do envio (lead %s)", lead.id)
+            return False
+        return bool(novas) and not so_cortesia(novas)
+
     async def _enviar(self, escritorio: Escritorio, agente: Agente, lead: Lead, id_turno: str,
                       saida: cerebro.Saida, modo: str, lidos: tuple[Any, str | None] | None = None,
                       pronta_em: float | None = None) -> tuple[bool, int]:
@@ -2854,6 +2874,17 @@ class Atendimento:
                                           "descricao": f"A IA parou de enviar a resposta no meio: o lead saiu da IA "
                                                        f"({motivo}). {len(restantes)} parte(s) não foram enviadas.",
                                           "detalhe": {"motivo": motivo, "partes_nao_enviadas": len(restantes)}})
+                    interrompido = True
+                    break
+                if not enviadas and not entregues and await self._mensagem_nova_antes_de_enviar(lead, id_turno):
+                    # 14/12 (Coelho 3395d54d): "Eu acho que foi 2004" chegou 1,5 s depois da última conferência, durante
+                    # a pausa de digitação, e a IA mandou "Em que mês e ano aconteceu o acidente?". Antes da 1ª parte, a
+                    # resposta que não viu a mensagem nova não sai: o turno da mensagem nova responde com tudo.
+                    saida.contexto["envio_interrompido"] = {"motivo": "chegou_mensagem_nova", "partes_nao_enviadas": len(partes)}
+                    saida.eventos.append({"tipo": "envio_interrompido", "gravidade": "info", "responsavel": "lawchat",
+                                          "descricao": "A IA não enviou a resposta: o lead mandou mensagem nova enquanto "
+                                                       "ela digitava. A próxima resposta já considera a mensagem nova.",
+                                          "detalhe": {"motivo": "chegou_mensagem_nova", "partes_nao_enviadas": len(partes)}})
                     interrompido = True
                     break
             if de_verdade and not token:
