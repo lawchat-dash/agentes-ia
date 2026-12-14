@@ -193,9 +193,13 @@ async def _ciclo(app: FastAPI):
         from app.gestao.sincronizar_conta import SincronizadorDiario
         tarefa_contas = asyncio.create_task(SincronizadorDiario(
             repo._pool, cfg.helena_url, int(os.environ.get("AGENTESIA_SYNC_CONTAS_HORA", "6"))).rodar())
+        # Relatório diário no grupo de WhatsApp do cliente (13/12): confere a cada minuto quem tem resumo para receber.
+        from app.gestao.relatorio_diario import EnvioDiario
+        envio_diario = EnvioDiario(repo._pool, RepositorioGestao(repo._pool))
+        tarefa_relatorio = asyncio.create_task(envio_diario.rodar())
         app.state.tarefas = {"executor": tarefa_executor, "followup": tarefa_followup, "retomar": tarefa_esperas,
                              "central": tarefa_central, "indice": tarefa_indice, "cobranca": tarefa_cobranca,
-                             "crm": tarefa_crm, "contas": tarefa_contas}
+                             "crm": tarefa_crm, "contas": tarefa_contas, "relatorio": tarefa_relatorio}
         log.info("atendimento, painel e executor de ações ligados ao banco")
     else:
         log.info("sem AGENTESIA_BANCO_URL: só o Laboratório está disponível")
@@ -210,8 +214,9 @@ async def _ciclo(app: FastAPI):
         tarefa_contas.cancel()
         cobrador.parar()
         reconciliador.parar()
+        envio_diario.parar()
         await asyncio.gather(tarefa_executor, tarefa_followup, tarefa_esperas, tarefa_central, tarefa_indice, tarefa_cobranca,
-                             tarefa_crm, tarefa_contas, return_exceptions=True)
+                             tarefa_crm, tarefa_contas, tarefa_relatorio, return_exceptions=True)
         # Turnos em andamento terminam (até 30 s) antes de fechar o banco; o que for cortado vira 'turno_interrompido'.
         try:
             await app.state.atendimento.encerrar(teto_s=float(os.environ.get("AGENTESIA_DESLIGAR_TETO_S", "8")))
@@ -275,6 +280,7 @@ from app.gestao.rotas_execucoes import api as api_execucoes; app.include_router(
 from app.gestao.rotas_log_plataforma import api as api_log_plataforma; app.include_router(api_log_plataforma)  # noqa: E402,E702  Superadmin > Logs (log da plataforma)
 from app.gestao.rotas_placar import api as api_placar; app.include_router(api_placar)  # noqa: E402,E702  Superadmin > Placar da IA (qualidade, contratos e custo por semana)
 from app.gestao.rotas_placar_escritorios import api as api_placar_esc; app.include_router(api_placar_esc)  # noqa: E402,E702  Placar da IA > Performance dos escritórios (12/12)
+from app.gestao.relatorio_diario import api as api_relatorio_diario; app.include_router(api_relatorio_diario)  # noqa: E402,E702  Superadmin > Relatório diário (024)
 from app.gestao.rotas_status import api as api_status; app.include_router(api_status)  # noqa: E402,E702  Superadmin > Status da plataforma (13/12)
 from app.gestao.rotas_relatorios import api as api_relatorios; app.include_router(api_relatorios)  # noqa: E402,E702  Relatórios: Dashboard e Rastreamento de campanhas
 from app.gestao.rotas_controle_ia import api as api_controle_ia; app.include_router(api_controle_ia)  # noqa: E402,E702  bolinha da IA na Central

@@ -114,6 +114,8 @@ async def ambiente(monkeypatch):
     app.include_router(api_filtro)
     from app.gestao.rotas_tutoriais import api as api_tutoriais
     app.include_router(api_tutoriais)
+    from app.gestao.relatorio_diario import api as api_relatorio_diario
+    app.include_router(api_relatorio_diario)
     app.state.gestao = RepositorioGestao(banco._pool)
     app.state.assinador = seguranca.Assinador("segredo-de-teste")
     app.state.cfg = cfg
