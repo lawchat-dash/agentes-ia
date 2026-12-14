@@ -150,7 +150,9 @@ async def test_frase_inserida_vai_como_ultimo_balao_depois_do_texto_de_saida():
 async def test_desqualificado_volta_ao_sdr_uma_vez_so():
     roteiro = "Algo mudou → \"Qual informação seria diferente agora?\" → @Agente SDR"
     prod = produto(desqualificado={"destinos": []})
-    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Obrigada por avisar!", transferir="sdr")})
+    # 14/12: a volta só vale com um fato do motivo corrigido (aqui, o vínculo).
+    modelo = ModeloFalso({"extrator": extrai([("vinculo_na_data", "clt", "na verdade eu era registrado")]),
+                          "etapa": resposta("Obrigada por avisar!", transferir="sdr")})
     dados = entrada(["na verdade eu era registrado"], etapa="desqualificado", prod=prod)
     dados.instrucoes = {"desqualificado": roteiro}
     saida = await turno.processar(modelo, dados)
