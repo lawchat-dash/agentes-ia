@@ -15,7 +15,7 @@ import { reais } from "./Carteira";
 interface Progresso { feitos: number; total: number; completo: boolean; faltam: string[] }
 
 /** GET /api/admin/carteiras: uma linha por escritório (resumo da carteira e das recargas). */
-interface ResumoCarteira { id_escritorio: string; id_plano: string | null; saldo_brl?: number; pausado_por_saldo?: boolean; recarregado_brl?: number; recargas?: number; ultima_recarga_em?: string | null;
+interface ResumoCarteira { id_escritorio: string; id_plano: string | null; saldo_brl?: number; disponivel_brl?: number; bonus_brl?: number; pausado_por_saldo?: boolean; recarregado_brl?: number; recargas?: number; ultima_recarga_em?: string | null;
   bonus_total_brl?: number; gasto_total_brl?: number; custo_real_total_brl?: number; markup_efetivo?: number; situacao?: string }
 interface ContaEmpresa { criada_em?: string | null; nome?: string | null; razao_social?: string | null; documento?: string | null; documento_formatado?: string | null;
   tipo_pessoa?: string | null; administrador?: string | null; email_contato?: string | null; telefone?: string | null; ativa?: boolean; foto?: string | null;
@@ -458,7 +458,7 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
         <div className="cd-card">
           <div className="cd-tit">Saldo &amp; recargas</div>
           <div className="cd-kpis">
-            <div><span className="cd-lbl">Saldo atual</span><span className="cd-kpi">{det.dados ? reais(det.dados.saldo_brl) : "…"}</span>
+            <div><span className="cd-lbl">Saldo atual</span><span className="cd-kpi">{det.dados ? reais(det.dados.disponivel_brl ?? det.dados.saldo_brl) : "…"}</span>
               {det.dados?.pausado_por_saldo && <span className="chip bad">IA pausada</span>}</div>
             <div><span className="cd-lbl">Recarregado total</span><span className="cd-kpi">{carteira ? reais(carteira.recarregado_brl) : "—"}</span>
               <span className="cd-sub">{carteira?.recargas ?? 0} {carteira?.recargas === 1 ? "recarga" : "recargas"}{carteira?.ultima_recarga_em ? ` · última ${quandoCurto(carteira.ultima_recarga_em)}` : ""}</span></div>
@@ -510,9 +510,10 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
 /** Saldo da carteira na linha da tabela: vermelho quando negativo; "IA pausada" quando o saldo travou a IA. */
 function SaldoLinha({ carteira }: { carteira?: ResumoCarteira }) {
   if (!carteira) return null;
-  const saldo = carteira.saldo_brl ?? 0;
+  // 14/12: o saldo de verdade (recargas + bônus - consumo pendente), o mesmo que o cliente vê e que pausa a IA.
+  const saldo = carteira.disponivel_brl ?? carteira.saldo_brl ?? 0;
   return (
-    <div className="cd-saldo-linha" title="Saldo da carteira (sem o bônus)">
+    <div className="cd-saldo-linha" title={`Recargas ${reais(carteira.saldo_brl ?? 0)} + bônus ${reais(carteira.bonus_brl ?? 0)}`}>
       <span className="cd-saldo-lbl">Saldo</span>
       <b className={saldo < 0 ? "cd-neg" : ""}>{reais(saldo)}</b>
       {carteira.pausado_por_saldo && <span className="chip bad">IA pausada</span>}

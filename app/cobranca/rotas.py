@@ -891,6 +891,11 @@ async def listar_carteiras(pedido: Request, _: Contexto = Depends(ADMIN)) -> lis
     return _linhas(await pool.fetch(
         f"""select e.id as id_escritorio, e.nome, coalesce(c.modo, 'so_registrar') as modo,
                    coalesce(c.saldo_brl, 0)::float8 as saldo_brl, coalesce(c.bonus_brl, 0)::float8 as bonus_brl,
+                   -- 14/12 (dono: "o saldo está errado"): o saldo de verdade é recargas + bônus - consumo ainda não lançado,
+                   -- o mesmo que o cliente vê em Créditos e que pausa a IA. As telas mostravam só o saldo_brl (sem o bônus).
+                   round((coalesce(c.saldo_brl, 0) + coalesce(c.bonus_brl, 0)
+                          - (select coalesce(sum(ch.custo_brl), 0) from agentesia_chamadas_ia ch
+                              where ch.id_escritorio = e.id and ch.cobranca = 'pendente'))::numeric, 2)::float8 as disponivel_brl,
                    coalesce(c.bonus_do_mes_brl, 0)::float8 as bonus_do_mes_brl, coalesce(c.pausado_por_saldo, false) as pausado_por_saldo,
                    c.pausado_em, c.markup::float8 as markup, c.id_plano, p.nome as plano,
                    (select coalesce(sum(ch.custo_brl), 0)::float8 from agentesia_chamadas_ia ch

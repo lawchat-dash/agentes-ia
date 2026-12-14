@@ -13,7 +13,7 @@ const AdminPlanos = lazy(() => import("@/pages/admin/AdminPlanos"));
  * consumo por escritório com custo real × valor cobrado (margem).
  */
 
-interface LinhaCarteira { id_escritorio: string; nome: string; modo: string; saldo_brl: number; bonus_brl: number; bonus_do_mes_brl: number;
+interface LinhaCarteira { id_escritorio: string; nome: string; modo: string; saldo_brl: number; disponivel_brl: number; bonus_brl: number; bonus_do_mes_brl: number;
   pausado_por_saldo: boolean; pausado_em: string | null; markup: number | null; id_plano: string | null; plano: string | null; pendente_brl: number;
   custo_usd: number; custo_brl_real: number; cobrado_brl: number; recargas_pendentes: number;
   situacao: string; foto: string | null; markup_efetivo: number; recarregado_brl: number; recargas: number; ultima_recarga_em: string | null;
@@ -94,9 +94,9 @@ function Carteiras() {
     const f = (dados ?? []).filter((c) => (!termo || c.nome.toLowerCase().includes(termo))
       && (!plano || (plano === "sem" ? !c.id_plano : c.id_plano === plano))
       && (filtro === "todas" || (filtro === "ativas" ? c.situacao === "ativo" : filtro === "encerradas" ? c.situacao !== "ativo"
-        : filtro === "negativo" ? c.saldo_brl < 0 : filtro === "pausadas" ? c.pausado_por_saldo : filtro === "recarregaram" ? c.recarregado_brl > 0 : true)));
+        : filtro === "negativo" ? c.disponivel_brl < 0 : filtro === "pausadas" ? c.pausado_por_saldo : filtro === "recarregaram" ? c.recarregado_brl > 0 : true)));
     const ord: Record<Ordem, (a: LinhaCarteira, b: LinhaCarteira) => number> = {
-      saldo: (a, b) => b.saldo_brl - a.saldo_brl, recarregado: (a, b) => b.recarregado_brl - a.recarregado_brl,
+      saldo: (a, b) => b.disponivel_brl - a.disponivel_brl, recarregado: (a, b) => b.recarregado_brl - a.recarregado_brl,
       gasto: (a, b) => b.gasto_total_brl - a.gasto_total_brl, lucro: (a, b) => lucro(b) - lucro(a), nome: (a, b) => a.nome.localeCompare(b.nome, "pt-BR") };
     return [...f].sort(ord[ordem]);
   }, [dados, busca, filtro, plano, ordem]);
@@ -108,7 +108,7 @@ function Carteiras() {
   return (
     <>
       <div className="fin-kpis">
-        <Kpi icone={<Wallet size={16} />} cor="#16a34a" rotulo="Saldo na plataforma" valor={reais(soma((c) => c.saldo_brl))} sub={`${ativas.filter((c) => c.saldo_brl > 0).length} contas com saldo`} />
+        <Kpi icone={<Wallet size={16} />} cor="#16a34a" rotulo="Saldo na plataforma" valor={reais(soma((c) => c.disponivel_brl))} sub={`${ativas.filter((c) => c.disponivel_brl > 0).length} contas com saldo`} />
         <Kpi icone={<TrendingUp size={16} />} cor="#0ea5e9" rotulo="Total recarregado" valor={reais(soma((c) => c.recarregado_brl))} sub={`${recargasPagas} ${recargasPagas === 1 ? "recarga paga" : "recargas pagas"}`} />
         <Kpi icone={<Gift size={16} />} cor="#8b5cf6" rotulo="Bônus concedido" valor={reais(soma((c) => c.bonus_total_brl))} sub="não conta como recarga" />
         <Kpi icone={<BadgeDollarSign size={16} />} cor="#16a34a" rotulo="Cobrado (clientes)" valor={reais(soma((c) => c.gasto_total_brl))} sub="consumo de IA cobrado" />
@@ -140,7 +140,7 @@ function Carteiras() {
             <tr key={c.id_escritorio} onClick={() => setAberta(c)} style={{ cursor: "pointer" }}>
               <td><ContaComFoto nome={c.nome} foto={c.foto} />{c.recargas_pendentes > 0 && <span className="chip warn" style={{ marginLeft: 6 }}>{c.recargas_pendentes} pendente(s)</span>}</td>
               <td className="s">{c.plano ?? "—"}</td>
-              <td className={`num fin-forte${c.saldo_brl < 0 ? " fin-neg" : ""}`}>{reais(c.saldo_brl)}</td>
+              <td className={`num fin-forte${c.disponivel_brl < 0 ? " fin-neg" : ""}`} title={`Recargas ${reais(c.saldo_brl)} + bônus ${reais(c.bonus_brl)}`}>{reais(c.disponivel_brl)}</td>
               <td className="num" title={c.ultima_recarga_em ? `Última recarga: ${quando(c.ultima_recarga_em)}` : "Nunca recarregou"}>
                 <span className={c.recarregado_brl > 0 ? "fin-recarga" : "muted"}>{reais(c.recarregado_brl)}</span>
                 {c.recargas > 0 && <span className="fin-sub">{c.recargas}×</span>}</td>
