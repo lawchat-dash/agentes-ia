@@ -41,7 +41,7 @@ _MSG = "\n\n🗨️ *O que o lead disse:*\n{{mensagem_lead}}"
 # aviso (o primeiro é o padrão). "so_se_existir": só aparece se algum agente da conta tiver o gatilho.
 # Dono (14/12): saíram mais de um beneficiário, lead fala por um grupo, violência, áudios não ouvidos, assunto
 # trabalhista, contato comercial, lead quente e lead parado (aviso e função).
-_PAUSA = "A IA sai da conversa e o contato ganha a etiqueta 🤖 IA Desativada"
+_PAUSA = "A IA sai da conversa e o contato ganha a etiqueta 🙋 Análise Humana"
 _SEGUE = "A IA continua a conversa"
 _NOTA = "Nota no atendimento explicando o motivo"
 CATALOGO: list[dict[str, Any]] = [
@@ -89,10 +89,6 @@ CATALOGO: list[dict[str, Any]] = [
      "descricao": "O lead disse que não sabe ler ou lê com dificuldade.", "chaves": ["sinal:nao_sabe_ler"],
      "acoes": ["A IA não manda nada ao lead (ele não leria)", _PAUSA, "Nota \"📵 Lead não sabe ler\": a equipe segue por áudio"],
      "pausa": True, "modelo": _modelo("📵 NÃO SABE LER", extra=_MSG)},
-    {"chave": "quer_audio", "grupo": "atencao", "icone": "mic", "nome": "Quer receber áudio",
-     "descricao": "O lead pediu para conversar por áudio.", "chaves": ["sinal:quer_audio"],
-     "acoes": ["Com o áudio gravado no produto: a IA manda o áudio e segue", "Sem áudio gravado: " + _PAUSA[0].lower() + _PAUSA[1:]],
-     "modelo": _modelo("🎙️ QUER ÁUDIO", extra=_MSG)},
     {"chave": "fora_do_chat", "grupo": "atencao", "icone": "phone-call", "nome": "Quer falar fora do chat",
      "descricao": "O lead pediu ligação, videochamada, reunião ou atendimento no escritório (inclusive para passar o CPF ou "
                   "os documentos pessoalmente).",

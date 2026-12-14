@@ -109,3 +109,17 @@ async def test_cpf_no_escritorio_pausa_na_primeira_vez(texto):
 @pytest.mark.parametrize("texto", ["o contrato fica no escritório?", "meu CPF é esse aqui", "onde fica o escritório?"])
 def test_frase_sem_pedido_presencial_de_dados(texto):
     assert turno._presencial_para_dados([texto]) is None
+
+
+def test_pedido_de_audio_so_anota_sem_aviso_nem_card():
+    assert "quer_audio" not in rotas_avisos.POR_CHAVE
+    gatilhos = automacoes.gatilhos_do_turno(primeira_resposta=False, etapa_antes="sdr", etapa_depois="sdr",
+                                            motivo_estado="sinal:quer_audio", situacao="respondido", sinais=["quer_audio"])
+    acoes = automacoes.montar_acoes({"funcoes": {"avisos": True}}, {}, gatilhos, id_lead="l", id_turno="t",
+                                    avisos={"sinal:quer_audio", "sinal"})
+    assert not [a for a in acoes if a["tipo"] == "preparar_aviso"]
+    # Com outro sinal junto, o genérico cita só o outro.
+    gatilhos = automacoes.gatilhos_do_turno(primeira_resposta=False, etapa_antes="sdr", etapa_depois="sdr", motivo_estado=None,
+                                            situacao="respondido", sinais=["quer_audio", "cliente_antigo"])
+    acoes = automacoes.montar_acoes({"funcoes": {"avisos": True}}, {}, gatilhos, id_lead="l", id_turno="t", avisos={"sinal"})
+    assert [a["dados"].get("sinais") for a in acoes if a["tipo"] == "preparar_aviso"] == [["cliente_antigo"]]

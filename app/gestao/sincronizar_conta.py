@@ -33,6 +33,7 @@ ETIQUETAS_PADRAO: list[tuple[str, str]] = [
     ("📞 SDR", "BLUE_500"),
     ("❌ Desqualificado", "RED_300"),
     ("🤖 IA Desativada", "GRAY_600"),
+    ("🙋 Análise Humana", "ORANGE_500"),     # a IA saiu da conversa por um aviso (ia_controle.ETIQUETA_ANALISE)
     ("🔕 Nunca Respondeu", "GRAY_400"),      # lead parado depois dos follow-ups (automacoes.ETIQUETA_NUNCA_RESPONDEU)
 ]
 

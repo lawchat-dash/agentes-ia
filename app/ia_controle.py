@@ -27,6 +27,10 @@ import asyncpg
 from app.canal.helena import normalizar_telefone
 
 ETIQUETA = "🤖 IA Desativada"
+# Dono (14/12): quando a PRÓPRIA IA sai da conversa por um aviso (sinal, análise, pediu pessoa, travas), o contato ganha
+# esta etiqueta, não a "IA Desativada" (que fica para a equipe). Tirar uma ou outra religa a pausa da LawChat.
+ETIQUETA_ANALISE = "🙋 Análise Humana"
+ETIQUETAS_DE_PAUSA = (ETIQUETA, ETIQUETA_ANALISE)
 MOTIVO = "desativada_pela_equipe"
 MOTIVO_SUSPEITO = "lead_suspeito"    # IA desligada sozinha por comportamento suspeito (app/canal/suspeito.py)
 # Pausas que a própria LawChat faz ao sair da conversa (sinal, análise da equipe, pediu pessoa, travas): também põem a
@@ -49,8 +53,8 @@ def _tem_etiqueta(tags: Any) -> bool:
     nomes = []
     for t in tags or []:
         nomes.append(str(t.get("name") or t.get("nome") or "") if isinstance(t, dict) else str(t))
-    alvo = ETIQUETA.lower().replace("🤖", "").strip()
-    return any(alvo in n.lower().replace("🤖", "").strip() for n in nomes)
+    alvos = [e.lower().replace("🤖", "").replace("🙋", "").strip() for e in ETIQUETAS_DE_PAUSA]
+    return any(alvo in n.lower().replace("🤖", "").replace("🙋", "").strip() for n in nomes for alvo in alvos)
 
 
 def _quando(momento: datetime | None) -> str:
@@ -73,8 +77,8 @@ async def _eco_da_lawchat(conexao: Any, id_contato: Any, desligar: bool) -> bool
         """select true from agentesia_acoes a join agentesia_leads l on l.id = a.id_lead
            where l.id_contato = $1 and a.tipo = 'etiquetar' and a.chave_unica like '%:ia:%'
              and a.atualizado_em > now() - make_interval(mins => $3)
-             and (case when $2 then a.dados->'adicionar' else a.dados->'remover' end) ? $4
-           limit 1""", id_contato, desligar, ECO_MINUTOS, ETIQUETA))
+             and (case when $2 then a.dados->'adicionar' else a.dados->'remover' end) ?| $4::text[]
+           limit 1""", id_contato, desligar, ECO_MINUTOS, list(ETIQUETAS_DE_PAUSA)))
 
 
 async def _responder_o_que_esperava(conexao: Any, id_lead: Any) -> bool:
@@ -178,7 +182,7 @@ async def mudar_ia(pool: asyncpg.Pool, id_escritorio: str, *, ligar: bool, orige
             await _enfileirar(conexao, id_escritorio, lead["id"], "nota", f"{lead['id']}:ia:{codigo}:nota", {"texto": texto})
             if origem != "etiqueta":                    # quem veio pela etiqueta já mexeu nela
                 await _enfileirar(conexao, id_escritorio, lead["id"], "etiquetar", f"{lead['id']}:ia:{codigo}:etiqueta",
-                                  {"adicionar": [] if ligar else [ETIQUETA], "remover": [ETIQUETA] if ligar else []})
+                                  {"adicionar": [] if ligar else [ETIQUETA], "remover": list(ETIQUETAS_DE_PAUSA) if ligar else []})
         if leads and not alterados and origem != "etiqueta":
             # Botão apertado sem efeito: a equipe vê no chat por quê (antes saía 200 com alterados 0, calado).
             # A etiqueta fica de fora: a Helena repete o evento e cada repetição viraria uma nota.
@@ -229,7 +233,7 @@ async def religar_vencidas(pool: asyncpg.Pool, id_lead: str | None = None) -> li
             await _enfileirar(conexao, str(linha["id_escritorio"]), linha["id"], "nota", f"{linha['id']}:ia:{codigo}:nota",
                               {"texto": texto})
             await _enfileirar(conexao, str(linha["id_escritorio"]), linha["id"], "etiquetar",
-                              f"{linha['id']}:ia:{codigo}:etiqueta", {"adicionar": [], "remover": [ETIQUETA]})
+                              f"{linha['id']}:ia:{codigo}:etiqueta", {"adicionar": [], "remover": list(ETIQUETAS_DE_PAUSA)})
             await conexao.execute(
                 """insert into agentesia_alteracoes (id_escritorio, tabela, id_registro, acao, resumo, depois)
                    values ($1, 'agentesia_leads', $2, 'religou_ia', $3, $4::jsonb)""",

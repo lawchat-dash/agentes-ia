@@ -35,7 +35,7 @@ const ETIQUETAS: [string, string, string][] = [
   ["📞 SDR", "#3B82F6", "Primeiras perguntas"], ["🛒 Comercial", "#8B5CF6", "Explicação e honorários"],
   ["📄 Contrato em Elaboração", "#CA8A04", "Dados e documentos"], ["✍️ Etapa de Assinatura", "#EAB308", "Contrato enviado"],
   ["✅ Contrato Assinado", "#16A34A", "Caso fechado"], ["❌ Desqualificado", "#F87171", "Sem direito"],
-  ["🤖 IA Desativada", "#4B5563", "Você assumiu a conversa"],
+  ["🤖 IA Desativada", "#4B5563", "Você assumiu a conversa"], ["🙋 Análise Humana", "#F97316", "A IA passou o caso para a equipe"],
 ];
 /** Exemplo "ao vivo" da etiqueta trocando conforme o lead avança. */
 const EXEMPLO: [string, string, string][] = [
@@ -469,7 +469,7 @@ export default function Guia() {
           sub="Parte 2 de 3 · A IA coloca e troca sozinha uma etiqueta em cada lead. Assim você sabe, de relance, em que etapa ele está e qual agente está atendendo." />
         <SubTrilha parte={2} />
         <section className="g-ia-crm"><div className="g-ic-txt"><span className="g-ic-olho">Como funciona</span><b>A etiqueta mostra onde cada lead está</b>
-          <p>Quando o lead muda de etapa, a IA troca a etiqueta dele na hora. Se você entrar na conversa, ele ganha <b>🤖 IA Desativada</b>. Lead <b>sem essa etiqueta</b> está sendo atendido pela IA.</p></div>
+          <p>Quando o lead muda de etapa, a IA troca a etiqueta dele na hora. Se você entrar na conversa, ele ganha <b>🤖 IA Desativada</b>. Quando a própria IA passa o caso para a equipe (pedido de ligação, quem não sabe ler, dúvida sobre o direito...), ele ganha <b>🙋 Análise Humana</b>. Lead <b>sem essas etiquetas</b> está sendo atendido pela IA.</p></div>
           <div className="g-ex-lead"><small>Exemplo, ao vivo</small>
             <div className="g-ex-linha"><span className="g-ex-av">M</span><div><b>Maria Souza</b><span>Auxílio-Acidente · agora</span></div>
               <span key={exemplo} className="g-etq g-ex-tag" style={{ background: ex[1] }}>{ex[0]}</span></div>

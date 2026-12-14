@@ -1682,7 +1682,7 @@ class Atendimento:
             passos.append(seguro("etiqueta_ia_desativada", enfileirar(
                 id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno,
                 acoes=[{"tipo": "etiquetar", "chave_unica": f"{lead.id}:ia:pausa:{id_turno}:etiqueta",
-                        "dados": {"adicionar": [ia_controle.ETIQUETA], "remover": []}}])))
+                        "dados": {"adicionar": [ia_controle.ETIQUETA_ANALISE], "remover": []}}])))
         notas = []
         provedor_interno = bool(set((saida.motivo or "").split(":")) & self.FALHAS_INTERNAS_DO_PROVEDOR)
         for evento in saida.eventos:
@@ -2299,7 +2299,7 @@ class Atendimento:
                                   "formato_invalido",
                                   "trocas_demais", "fora_do_tema_repetido", "pedido_repetido"})
     # Pedido do dono (09/12): sem "para religar, tire a etiqueta" (por ora não há opção de reativar por ali).
-    RELIGAR_PELA_ETIQUETA = " 🤖 IA desativada nesta conversa (etiqueta \"🤖 IA Desativada\")."
+    RELIGAR_PELA_ETIQUETA = " 🙋 A IA saiu desta conversa (etiqueta \"🙋 Análise Humana\")."
 
     # A IA não atende este lead: (gravidade, responsável, descrição do evento). O motivo vira o tipo do evento.
     SEM_ATENDIMENTO = {

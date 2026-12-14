@@ -79,7 +79,7 @@ AUDITOR_OK = {"valido": True, "motivo": "pediu", "mensagem": "Combinado! A equip
 AUDITOR_NAO = {"valido": False, "motivo": "não pediu", "mensagem": "x"}
 
 
-@pytest.mark.parametrize("sinal", [s for s in auxilio_acidente.SINAIS if s not in SEM_PAUSA and s != "nao_sabe_ler"])
+@pytest.mark.parametrize("sinal", [s for s in auxilio_acidente.SINAIS if s not in SEM_PAUSA and s not in ("nao_sabe_ler", "quer_audio")])
 async def test_auditor_confere_cada_sinal_e_a_chamada_entra_no_custo(sinal):
     from app.cerebro import turno
     from app.modelo import ModeloFalso
@@ -97,7 +97,7 @@ async def test_auditor_confere_cada_sinal_e_a_chamada_entra_no_custo(sinal):
     assert saida.estado_lead is None and saida.sinais == [] and saida.mensagens[0]["texto"] == "Certo, e quando foi?"
 
 
-@pytest.mark.parametrize("sinal", [s for s in auxilio_acidente.SINAIS if s not in SEM_PAUSA and s != "nao_sabe_ler"])
+@pytest.mark.parametrize("sinal", [s for s in auxilio_acidente.SINAIS if s not in SEM_PAUSA and s not in ("nao_sabe_ler", "quer_audio")])
 async def test_sinal_confirmado_no_atendimento_pausa_anota_e_pede_o_aviso(sinal):
     atendimento, repo, helena = montar({"extrator": extrai(sinais=[sinal]), "etapa": fala("Certo!")})
     repo.agentes["canal-1"].config.update({"funcoes": {"avisos": True}})
@@ -255,7 +255,7 @@ async def test_muitas_objecoes_avisa_a_equipe_sem_tirar_a_ia():
 
 
 async def test_nao_sabe_ler_no_atendimento_pausa_sem_mensagem_anota_e_avisa():
-    # Dono, 14/12 (Julio Cesar): nada vai ao lead; nota "Lead não sabe ler", etiqueta IA Desativada e o aviso.
+    # Dono, 14/12 (Julio Cesar): nada vai ao lead; nota "Lead não sabe ler", etiqueta 🙋 Análise Humana e o aviso.
     atendimento, repo, helena = montar({"extrator": extrai(sinais=["nao_sabe_ler"]), "etapa": fala("Certo!")})
     repo.agentes["canal-1"].config.update({"funcoes": {"avisos": True}})
     repo.avisos = {"esc-1": {"sinal:nao_sabe_ler"}}
@@ -266,4 +266,4 @@ async def test_nao_sabe_ler_no_atendimento_pausa_sem_mensagem_anota_e_avisa():
     assert [a["dados"]["evento"] for a in repo.acoes if a["tipo"] == "preparar_aviso"] == ["sinal:nao_sabe_ler"]
     notas = [a["dados"]["texto"] for a in repo.acoes if a["tipo"] == "nota"]
     assert any("Lead não sabe ler" in n and "não enviou" in n for n in notas), notas
-    assert any(a["tipo"] == "etiquetar" and "IA Desativada" in str(a["dados"]) for a in repo.acoes)
+    assert any(a["tipo"] == "etiquetar" and "🙋 Análise Humana" in str(a["dados"]) for a in repo.acoes)

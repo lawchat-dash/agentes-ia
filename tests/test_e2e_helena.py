@@ -793,7 +793,7 @@ async def test_atendente_assume_ia_pausa_e_botao_religa(e2e: Cenario):
     assert religar.status_code == 200 and religar.json()["alterados"] == 1
     await e2e.rodar_fila()
     assert any(n.startswith("🤖 IA religada nesta conversa") for n in e2e.helena.notas())
-    assert ("DeleteIfExists", ("🤖 IA Desativada",)) in e2e.helena.etiquetas()
+    assert ("DeleteIfExists", ("🤖 IA Desativada", "🙋 Análise Humana")) in e2e.helena.etiquetas()
     e2e.ia.etapa = lambda _s, c: responde("Claro, Carla! Me conta como foi o acidente?")
     await e2e.chega(e2e.do_lead("ainda tenho uma dúvida"))
     assert e2e.helena.textos()[-1] == "Claro, Carla! Me conta como foi o acidente?"

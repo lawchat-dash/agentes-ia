@@ -382,10 +382,11 @@ def test_um_fato_nao_manda_dois_avisos():
     so_um = _avisos(gatilhos, {"sinal", "sinal:nao_sabe_ler"})
     assert [a["dados"]["evento"] for a in so_um] == ["sinal:nao_sabe_ler"]
     # Dois sinais e só um com aviso próprio: o genérico vai, citando só o que ficou sem aviso.
-    dois = _avisos(["sinal", "sinal:nao_sabe_ler", "sinal:quer_audio"], {"sinal", "sinal:nao_sabe_ler"})
-    assert [(a["dados"]["evento"], a["dados"].get("sinais")) for a in dois] == [("sinal", ["quer_audio"]),
+    dois = _avisos(["sinal", "sinal:nao_sabe_ler", "sinal:cliente_antigo"], {"sinal", "sinal:nao_sabe_ler"})
+    assert [(a["dados"]["evento"], a["dados"].get("sinais")) for a in dois] == [("sinal", ["cliente_antigo"]),
                                                                               ("sinal:nao_sabe_ler", None)]
-    assert _avisos(["sinal", "sinal:quer_audio"], {"sinal"})[0]["dados"] == {"evento": "sinal", "sinais": ["quer_audio"]}
+    assert _avisos(["sinal", "sinal:quer_audio"], {"sinal"}) == []                    # pedido de áudio só anota (14/12)
+    assert _avisos(["sinal", "sinal:cliente_antigo"], {"sinal"})[0]["dados"] == {"evento": "sinal", "sinais": ["cliente_antigo"]}
     assinado = _avisos(["contrato_assinado", "etapa:contrato_assinado"], {"contrato_assinado", "etapa:contrato_assinado"})
     assert [a["dados"]["evento"] for a in assinado] == ["contrato_assinado"]
     assert [a["dados"]["evento"] for a in _avisos(["contrato_assinado", "etapa:contrato_assinado"],

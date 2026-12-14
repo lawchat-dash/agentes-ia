@@ -42,6 +42,9 @@ GATILHOS_FIXOS: dict[str, str] = {
 }
 # Dono (14/12): ligação, videochamada e atendimento presencial são o mesmo pedido ("falar fora do chat"): um aviso só.
 SINAIS_FORA_DO_CHAT = ("quer_videochamada", "ligacao_telefonica", "atendimento_presencial")
+# Dono (14/12): sinais que só deixam a nota no atendimento, sem aviso por WhatsApp (nem pelo aviso genérico "sinal").
+# Pedido de áudio: com o áudio gravado a IA responde com ele; sem, ela pausa e a nota basta.
+SINAIS_SEM_AVISO = frozenset({"quer_audio"})
 CAMPOS = {"coluna_crm", "adicionar_etiquetas", "remover_etiquetas", "transferir", "id_equipe", "nota"}
 NOMES_SINAIS = {
     "nao_sabe_ler": "diz que não sabe ler", "quer_audio": "quer receber áudio", "quer_videochamada": "pede videochamada",
@@ -141,7 +144,9 @@ def montar_acoes(config_agente: dict[str, Any], config_crm: dict[str, Any] | Non
     automacoes = config_agente.get("automacoes") or {}
     id_painel = (config_crm or {}).get("id_painel")
     acoes: list[dict[str, Any]] = []
-    sinais_sem_aviso = [g.split(":", 1)[1] for g in gatilhos if g.startswith("sinal:") and g not in avisos]
+    avisos = frozenset(a for a in avisos if a.split(":", 1)[-1] not in SINAIS_SEM_AVISO or not a.startswith("sinal:"))
+    sinais_sem_aviso = [g.split(":", 1)[1] for g in gatilhos if g.startswith("sinal:") and g not in avisos
+                        and g.split(":", 1)[1] not in SINAIS_SEM_AVISO]
 
     for gatilho in gatilhos:
         chave = f"{id_lead}:{id_turno}:{gatilho}"
@@ -184,8 +189,9 @@ def aviso_repetido(gatilho: str, gatilhos: list[str], avisos: set[str] | frozens
     'contrato_assinado'."""
     fora = "fora_do_chat" in gatilhos and "fora_do_chat" in avisos
     if gatilho == "sinal":
-        especificos = [g for g in gatilhos if g.startswith("sinal:")]
-        return bool(especificos) and all(g in avisos or (fora and g.split(":", 1)[1] in SINAIS_FORA_DO_CHAT)
+        todos = [g for g in gatilhos if g.startswith("sinal:")]
+        especificos = [g for g in todos if g.split(":", 1)[1] not in SINAIS_SEM_AVISO]
+        return bool(todos) and all(g in avisos or (fora and g.split(":", 1)[1] in SINAIS_FORA_DO_CHAT)
                                          for g in especificos)
     if fora and gatilho.startswith("sinal:") and gatilho.split(":", 1)[1] in SINAIS_FORA_DO_CHAT:
         return True                                    # o aviso único "fora do chat" já vai

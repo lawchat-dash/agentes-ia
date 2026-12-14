@@ -740,19 +740,27 @@ async def _agentes_por_produto(pool: Any, escritorio: str | None) -> list[Any]:
          order by a.nome""".replace("a_p.id = a.id_agente", "a_p.id = a.id"), *args)
 
 
+SEM_PRODUTO = "Sem produto"
+
+
 def _montar_produtos(ag_linhas: list[Any], atual: dict[str, Any], por_prod_conv: dict[str, list[int]],
                      nomes: dict[str, str]) -> list[dict[str, Any]]:
-    """Cartões por produto, cada um com a lista dos escritórios que têm o produto (agentes ligados, leads e contratos)."""
+    """Cartões por produto, cada um com a lista dos escritórios que têm o produto (agentes ligados, leads e contratos).
+    Agente sem produto reconhecido (nome vazio) entra como "Sem produto": o vazio quebrava a ordenação da tela (14/12)."""
+    def _n(nome: Any) -> str:
+        return str(nome) if nome else SEM_PRODUTO
+
+    por_prod_conv = {_n(k): v for k, v in por_prod_conv.items()}
     agentes: dict[str, list[dict[str, Any]]] = {}
     visual: dict[str, Any] = {}
     for r in ag_linhas:
-        agentes.setdefault(r["nome"], []).append(dict(r))
-        if r["visual"] and r["nome"] not in visual:
-            visual[r["nome"]] = _j(r["visual"], None)
-    linhas_prod = {r["nome"]: r for r in atual["por_produto"]}
+        agentes.setdefault(_n(r["nome"]), []).append(dict(r))
+        if r["visual"] and _n(r["nome"]) not in visual:
+            visual[_n(r["nome"])] = _j(r["visual"], None)
+    linhas_prod = {_n(r["nome"]): r for r in atual["por_produto"]}
     esc_prod: dict[str, dict[str, dict[str, int]]] = {}
     for r in atual.get("por_esc_prod", []):
-        esc_prod.setdefault(r["nome"], {})[r["id"]] = r
+        esc_prod.setdefault(_n(r["nome"]), {})[r["id"]] = r
     produtos = []
     for nome_p in set(linhas_prod) | set(por_prod_conv) | set(agentes):
         lp = linhas_prod.get(nome_p) or {}

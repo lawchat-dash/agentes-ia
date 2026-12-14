@@ -63,7 +63,7 @@ async def test_etiqueta_e_botao_desligam_e_religam():
         r = await ia_controle.mudar_ia(pool, str(esc), ligar=False, origem="botao", id_sessao=sessao)
         assert r["alterados"] == 1 and r["codigo"].startswith("DES-")
         etiquetas = [json.loads(r["dados"]) for r in await pool.fetch("select dados from agentesia_acoes where id_lead = $1 and tipo = 'etiquetar'", lead)]
-        assert {"adicionar": [], "remover": ["🤖 IA Desativada"]} in etiquetas          # religar pelo botão tira a etiqueta
+        assert {"adicionar": [], "remover": ["🤖 IA Desativada", "🙋 Análise Humana"]} in etiquetas          # religar pelo botão tira a etiqueta
         assert {"adicionar": ["🤖 IA Desativada"], "remover": []} in etiquetas          # desligar pelo botão põe
         assert await pool.fetchval("select count(*) from agentesia_alteracoes where id_escritorio = $1 and acao = 'desligou_ia'", esc) == 2
 

@@ -114,7 +114,7 @@ async def test_painel_desativa_e_reativa_com_o_mesmo_efeito_da_etiqueta_e_sem_bo
     resposta = await _painel(e2e, "reativar")
     assert resposta.json()["estado"] == "ativo" and resposta.json()["codigo"].startswith("ATV-")
     await e2e.rodar_fila()
-    assert ("DeleteIfExists", (ETIQUETA,)) in e2e.helena.etiquetas()
+    assert ("DeleteIfExists", (ETIQUETA, "🙋 Análise Humana")) in e2e.helena.etiquetas()
     assert any(n.startswith("🤖 IA religada nesta conversa") and resposta.json()["codigo"] in n for n in e2e.helena.notas())
     assert str((await _alteracoes(e2e, "religou_ia"))[-1]["id_usuario"]) == id_atendente
     assert (await e2e.chega(_evento_etiqueta(e2e, False)))["alterados"] == 0   # eco da etiqueta tirada
@@ -197,7 +197,7 @@ async def test_botao_com_prazo_guarda_a_mensagem_e_responde_quando_o_prazo_vence
     assert (lead["estado"], lead["motivo_estado"], lead["pausado_ate"]) == ("ativo", None, None)
     assert e2e.helena.textos(e2e.sessao) == ["Oi!", "Desculpe a demora! Me conta mais?"]
     assert any(n.startswith("🤖 IA religada sozinha") and "ATV-" in n for n in e2e.helena.notas())
-    assert ("DeleteIfExists", (ETIQUETA,)) in e2e.helena.etiquetas()
+    assert ("DeleteIfExists", (ETIQUETA, "🙋 Análise Humana")) in e2e.helena.etiquetas()
     assert (await _alteracoes(e2e, "religou_ia"))[-1]["depois"]
     # O eco da etiqueta tirada não muda nada.
     assert (await e2e.chega(_evento_etiqueta(e2e, False)))["alterados"] == 0
