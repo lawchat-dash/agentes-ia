@@ -91,3 +91,17 @@ def test_nome_na_epoca_do_acidente_vira_a_pergunta_do_nome():
     assert any(e["tipo"] == "nome_da_epoca_corrigido" for e in saida.eventos)
     ok = [{"tipo": "texto", "texto": "E qual era a sua profissão na época do acidente?"}]
     assert turno._sem_nome_da_epoca(turno.Saida(), ok) == ok
+
+
+def test_recorte_que_tira_tudo_sem_reserva_manda_a_resposta_original(monkeypatch):
+    """14/12 (5 leads): o recorte tirou a única pergunta, a reserva já tinha sido usada e a resposta saiu vazia."""
+    original = [{"tipo": "texto", "texto": "Você já tem advogado cuidando desse pedido do BPC?"}]
+    tentativa = turno._Tentativa(resposta={}, mensagens=original, destino="", erros=[],
+                                 guardas=[turno._Guarda("pergunta_de_dado_informado", "x")], contexto={})
+    monkeypatch.setattr(turno, "_recortar", lambda *a, **k: ([], ["Você já tem advogado cuidando desse pedido do BPC?"]))
+    monkeypatch.setattr(turno, "_pergunta_de_reserva", lambda *a, **k: "")
+    e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", novas=["oi"], historico=[], fatos={})
+    saida = turno.Saida()
+    final = turno._sem_o_barrado(e, saida, tentativa, [tentativa], "", False, AA, "sdr")
+    assert final == original
+    assert any(ev.get("origem") == "original" or "original" in str(ev) for ev in saida.eventos)

@@ -10466,11 +10466,19 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
         elif origem == "reserva":
             if reserva := _pergunta_de_reserva(entrada, saida, contrato, bool(mensagens), produto, etapa):
                 mensagens = mensagens + [{"tipo": "texto", "texto": reserva}]
+        if not any(m.get("tipo") == "texto" for m in mensagens) and origem != "sem_enchimento" \
+                and any(m.get("tipo") == "texto" for m in escolhida.mensagens):
+            # 14/12 (Alves dac3e249, Fernando 6d4ce473, Elson 6d433465/e3d0435a): o recorte tirou tudo, a reserva já tinha
+            # sido usada e a resposta saiu vazia; as retomadas repetiam e o lead ficou sem resposta. Sem texto nenhum, vai
+            # a resposta da IA como veio: um defeito leve é melhor do que o lead sem resposta.
+            mensagens, origem = escolhida.mensagens, "original"
     saida.eventos.append(_evento("trava_esgotada_recortada", "info", "lawchat",
                                  "A trava barrou a resposta e a correção não resolveu; a parte barrada não foi enviada"
                                  + {"recorte": ".", "outra_tentativa": " (foi a outra tentativa, sem ela).",
                                     "reserva": " (não sobrou texto: foi o texto de reserva).",
-                                    "sem_enchimento": " (o lead se despediu: sem texto de reserva)."}[origem],
+                                    "sem_enchimento": " (o lead se despediu: sem texto de reserva).",
+                                    "original": " (não sobrou texto e a reserva já tinha sido usada: foi a resposta da "
+                                                "IA como veio, para o lead não ficar sem resposta)."}[origem],
                                  etapa=etapa, travas=sorted(codigos), tiradas=[t[:160] for t in tiradas][:4],
                                  origem=origem))
     return mensagens
