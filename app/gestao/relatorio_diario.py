@@ -3,7 +3,7 @@
 A equipe LawChat liga uma instância da Z-API (o token fica no Vault), sincroniza os grupos, vincula um grupo a cada
 escritório e escolhe a hora. Todo dia, nessa hora (Brasília), o servidor manda o resumo com as pequenas conquistas:
 contratos fechados pela equipe + IA (a mesma regra do Placar e do Início), honorários projetados (contratos x ticket do
-produto), leads novos, conversas atendidas pela IA, o acumulado do mês e a campanha campeã.
+produto), leads novos, conversas atendidas pela IA, o acumulado do mês e o criativo (anúncio) campeão.
 
 Antes do meio-dia o resumo é de ONTEM; do meio-dia em diante, de HOJE. O automático sai uma vez por escritório e dia
 (índice único em agentesia_relatorio_envios); dia sem nenhum movimento não manda nada (pular_sem_movimento).
@@ -49,11 +49,11 @@ TIPOS_DE_DIA = {
     "fechou": {"nome": "Dia de contrato", "quando": "Fechou pelo menos um contrato",
                "mostra": "Contratos, honorários projetados, leads, acumulado do mês e a conquista"},
     "avancou": {"nome": "Dia de avanço", "quando": "Sem contrato, mas leads passaram para proposta ou contrato",
-                "mostra": "Leads que avançaram, o que está em negociação (e quanto vale), leads e conversas"},
+                "mostra": "Leads que avançaram, quem está aguardando assinatura (e quanto vale), leads e conversas"},
     "atendeu": {"nome": "Dia de atendimento", "quando": "Sem avanço, mas a IA atendeu leads",
                 "mostra": "Leads novos, conversas, atendimento fora do horário, rapidez e follow-up"},
     "calmo": {"nome": "Dia calmo", "quando": "Nenhum lead nem conversa no dia",
-              "mostra": "Só o acumulado do mês e o que está em negociação (ou não manda, se a opção estiver marcada)"},
+              "mostra": "Só o acumulado do mês e quem está aguardando assinatura (ou não manda, se a opção estiver marcada)"},
 }
 
 
@@ -162,7 +162,8 @@ def _sql_numeros() -> str:
     from app.gestao.leads_de_teste import leads_de_teste_cte
     from app.gestao.metricas import _em_jogo, _fechados
     from app.gestao.rotas_equipe_ia import FORA_DO_HORARIO_SQL
-    from app.gestao.rotas_relatorios import CAMPANHA_SQL, _fase
+    from app.gestao.rotas_relatorios import _fase
+    _AGUARDANDO = _em_jogo().replace("in ('contratos', 'assinatura')", "= 'assinatura'")
     return ("with " + leads_de_teste_cte("l.id_escritorio = $1::uuid") + ",\nfech as materialized (" + _fechados() + "),\n"
             """ticket as (
                  select distinct on (pa.id_produto_biblioteca) pa.id_produto_biblioteca as id_produto,
@@ -188,11 +189,16 @@ def _sql_numeros() -> str:
                   and l.criado_em >= $2 and l.criado_em < $3)::int as leads,
               (select count(distinct m.id_lead) from agentesia_mensagens m where m.id_escritorio = $1::uuid and m.autor = 'ia'
                   and m.enviada_em >= $2 and m.enviada_em < $3 and m.id_lead not in (select id from fora))::int as atendidos,
-              (select c from (select """ + CAMPANHA_SQL + """ as c, count(*) filter (where l.id in (select id from fech_valor where quando >= $2 and quando < $3)) as k,
-                                     count(*) as n
-                                from agentesia_leads l where l.id_escritorio = $1::uuid and l.id not in (select id from fora)
-                                 and (l.criado_em >= $2 and l.criado_em < $3 or l.id in (select id from fech_valor where quando >= $2 and quando < $3))
-                               group by 1) x where c <> '(sem campanha)' order by k desc, n desc limit 1) as campanha,
+              -- Criativo campeão (dono, 13/12: "mostra o link do criativo que mais trouxe"): o link do anúncio que mais
+              -- fechou contrato no dia; sem contrato, o que mais trouxe lead. Com o título do anúncio, quando houver.
+              (select row_to_json(x) from (
+                 select btrim(l.origem->>'url') as url, max(nullif(btrim(l.origem->>'titulo'), '')) as titulo,
+                        count(*) filter (where l.id in (select id from fech_valor where quando >= $2 and quando < $3))::int as contratos,
+                        count(*) filter (where l.criado_em >= $2 and l.criado_em < $3)::int as leads
+                   from agentesia_leads l where l.id_escritorio = $1::uuid and l.id not in (select id from fora)
+                    and btrim(coalesce(l.origem->>'url', '')) ~ '^https?://'
+                    and (l.criado_em >= $2 and l.criado_em < $3 or l.id in (select id from fech_valor where quando >= $2 and quando < $3))
+                  group by 1 order by 3 desc, 4 desc limit 1) x) as criativo,
               -- Leads que avançaram no dia (passaram para proposta, contrato ou assinatura), um por lead.
               (select count(distinct h.id_lead) from agentesia_lead_etapas h where h.id_escritorio = $1::uuid
                   and h.criado_em >= $2 and h.criado_em < $3 and h.id_lead not in (select id from fora) and """ + _CONVERSOU_NO_DIA + """
@@ -200,11 +206,12 @@ def _sql_numeros() -> str:
               (select count(distinct h.id_lead) from agentesia_lead_etapas h where h.id_escritorio = $1::uuid
                   and h.criado_em >= $2 and h.criado_em < $3 and h.id_lead not in (select id from fora) and """ + _CONVERSOU_NO_DIA + """
                   and """ + _fase("h.etapa_para") + """ in ('contratos', 'assinatura'))::int as no_contrato,
-              -- Em negociação agora: leads em contrato/assinatura que ainda não fecharam (a mesma janela de 90 dias do Início).
-              (select count(*) from (""" + _em_jogo() + """) j)::int as em_jogo,
+              -- Aguardando assinatura agora (dono, 13/12): leads na etapa de assinatura que ainda não assinaram (janela de 90 dias
+              -- do "em jogo" do Início, só a etapa de assinatura).
+              (select count(*) from (""" + _AGUARDANDO + """) j)::int as em_jogo,
               (select coalesce(sum(coalesce((select t.valor from agentesia_produtos_ativados pa join ticket t on t.id_produto = pa.id_produto_biblioteca
                                              where pa.id_agente = j.id_agente and pa.id_escritorio = $1::uuid limit 1), 0)), 0)
-                 from (""" + _em_jogo() + """) j)::float8 as em_jogo_valor,
+                 from (""" + _AGUARDANDO + """) j)::float8 as em_jogo_valor,
               -- Fora do horário comercial (seg-sex 8-18): leads que a IA atendeu com o escritório fechado.
               (select count(distinct m.id_lead) from agentesia_mensagens m where m.id_escritorio = $1::uuid and m.autor = 'ia'
                   and m.enviada_em >= $2 and m.enviada_em < $3 and m.id_lead not in (select id from fora)
@@ -256,6 +263,20 @@ def _tempo(segundos: float | None) -> str:
 DIAS_DA_SEMANA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 
 
+def _criativo(n: dict[str, Any]) -> list[str]:
+    """O anúncio campeão do dia: título (se houver) e o link numa linha só dele (o WhatsApp mostra a prévia do anúncio)."""
+    c = n.get("criativo")
+    if isinstance(c, str):
+        c = json.loads(c)
+    if not c or not c.get("url") or not (c.get("contratos") or c.get("leads")):
+        return []
+    feito = (f"{_plural(c['contratos'], 'contrato', 'contratos')}" if c.get("contratos")
+             else f"{_plural(c['leads'], 'lead', 'leads')}")
+    titulo = " ".join(str(c.get("titulo") or "").split())
+    titulo = (titulo[:60].rstrip() + "…") if len(titulo) > 60 else titulo
+    return ["", f"🎯 *Criativo que mais trouxe resultado* ({feito})" + (f": _{titulo}_" if titulo else ""), c["url"], ""]
+
+
 def tipo_do_dia(n: dict[str, Any]) -> str:
     if n["contratos"]:
         return "fechou"
@@ -296,7 +317,7 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
     contratos, leads, atendidos = n["contratos"], n["leads"], n["atendidos"]
     mes = (f"📈 No mês: *{_plural(n['contratos_mes'], 'contrato', 'contratos')}*"
            + (f" · *{dinheiro(n['honorarios_mes'])}* projetados" if n["honorarios_mes"] else "")) if n["contratos_mes"] else ""
-    jogo = (f"⏳ *{_plural(n['em_jogo'], 'lead', 'leads')} em negociação*"
+    jogo = (f"⏳ *{_plural(n['em_jogo'], 'lead aguardando', 'leads aguardando')} assinatura*"
             + (f" · *{dinheiro(n['em_jogo_valor'])}* em jogo" if n["em_jogo_valor"] else "")) if n["em_jogo"] else ""
     rapida = n.get("resposta_s") is not None and n["resposta_s"] <= 300
 
@@ -306,13 +327,13 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
         add(True, f"✍️ *{_plural(contratos, 'contrato fechado', 'contratos fechados')}* pela equipe + IA")
         add(n["honorarios"], f"💰 *{dinheiro(n['honorarios'])}* em honorários projetados")
         add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}*")
-        add(n.get("campanha"), f"🎯 Campanha que mais trouxe resultado: *{n.get('campanha')}*")
+        linhas.extend(_criativo(n))
         add(mes or jogo, "")
         add(mes, mes)
         add(jogo, jogo)
         fecho = conquista(n) or _escolha(dia, ["Parabéns, equipe! 👏", "Que venham os próximos! 💪", "Excelente trabalho! 🙌"])
     elif tipo == "avancou":
-        abre = _escolha(dia, ["🚀 *Dia de avanço no funil!*", "📍 *Leads chegando perto do contrato!*", "🔎 *O funil andou hoje!*"])
+        abre = _escolha(dia, ["🚀 *Dia de avanço no funil!*", "📍 *Leads chegando perto do contrato!*", "🔎 *O funil andou!*"])
         linhas += [abre, ""]
         av = max(n["avancaram"], n["no_contrato"])
         add(av, f"🚀 *{_plural(av, 'lead avançou', 'leads avançaram')}* para proposta ou contrato")
@@ -320,9 +341,10 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
         add(jogo, jogo)
         add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}*")
         add(atendidos, f"💬 *{_plural(atendidos, 'conversa', 'conversas')}* conduzidas pela IA")
+        linhas.extend(_criativo(n))
         add(mes, "")
         add(mes, mes)
-        fecho = _escolha(dia, ["Os próximos contratos estão a caminho. 💪", "Vale um olhar da equipe em quem está em negociação. 👀",
+        fecho = _escolha(dia, ["Os próximos contratos estão a caminho. 💪", "Vale um olhar da equipe em quem está aguardando assinatura. 👀",
                                "Cada avanço de hoje é contrato de amanhã. 🌱"])
     elif tipo == "atendeu":
         abre = _escolha(dia, ["💬 *A IA trabalhou o dia todo!*", "🌱 *Dia de plantar!*", "🤝 *Atendimento em dia!*"])
@@ -335,10 +357,11 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
             add(n["fora_do_horario"], f"🌙 *{n['fora_do_horario']}* {'atendido' if n['fora_do_horario'] == 1 else 'atendidos'} fora do horário comercial")
         add(rapida, f"⚡ Primeira resposta em *{_tempo(n.get('resposta_s'))}*")
         add(n["voltaram"], f"🔁 *{_plural(n['voltaram'], 'lead voltou', 'leads voltaram')}* a conversar depois do follow-up")
+        linhas.extend(_criativo(n))
         add(jogo, jogo)
         add(mes, "")
         add(mes, mes)
-        fecho = _escolha(dia, ["Cada conversa de hoje pode ser o contrato de amanhã. 🌱", "Ninguém ficou sem resposta. 💪",
+        fecho = _escolha(dia, ["Cada conversa de hoje pode ser o contrato de amanhã. 🌱", "Bora transformar essas conversas em contratos! 🚀",
                                "A IA segue cuidando dos leads enquanto a equipe foca no que importa. 🤝"])
     else:
         abre = "☕ *Dia mais tranquilo por aqui.*"
@@ -346,6 +369,7 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
         add(jogo, jogo)
         add(mes, mes)
         fecho = "A IA segue de plantão para os próximos leads. 🤖"
+    linhas = [l for i, l in enumerate(linhas) if not (l == "" and (i == 0 or linhas[i - 1] == ""))]   # sem linha em branco dobrada
     while linhas and linhas[-1] == "":
         linhas.pop()
     texto = "\n".join(cabeca + linhas + ["", fecho, "", "_Equipe LawChat_"])

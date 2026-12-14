@@ -59,7 +59,7 @@ def test_mensagem_muda_com_o_tipo_do_dia():
     # Sem contrato, com avanço: fala dos leads que avançaram e do que está em negociação, nunca de "0 contratos".
     tipo, texto = rd.montar_mensagem(_n(avancaram=3, no_contrato=1, em_jogo=5, em_jogo_valor=100000, leads=6, atendidos=9),
                                      escritorio="Coelho", dia=sexta, periodo="ontem")
-    assert tipo == "avancou" and "*3 leads avançaram*" in texto and "*5 leads em negociação* · *R$ 100 mil* em jogo" in texto
+    assert tipo == "avancou" and "*3 leads avançaram*" in texto and "⏳ *5 leads aguardando assinatura* · *R$ 100 mil* em jogo" in texto
     assert "contrato fechado" not in texto and "0 " not in texto.replace("100 mil", "")
     # Só atendimento: leads, conversas, fora do horário e rapidez (resposta lenta não aparece).
     tipo, texto = rd.montar_mensagem(_n(leads=4, atendidos=7, fora_do_horario=2, resposta_s=38, voltaram=1),
