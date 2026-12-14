@@ -138,6 +138,12 @@ GUIA_DA_QUALIFICACAO = {
                          "pensao_morte só com \"por morte\", \"faleceu\" ou \"viúva\" ditos ou confirmados; \"pensão "
                          "do pai dele\" sem morte = vazio; pensão alimentícia nunca é pensao_morte"),
     # BPC P04: quem já recebe o BPC e fala de atrasados ou de revisão não é desqualificado (a equipe olha o caso).
+    "pedido_bpc": ("primeiro | negado | cortado | em_analise | na_justica: situação do pedido do BPC de quem vai "
+                   "receber, dita pelo lead. primeiro = nunca pediram; negado = pediram e o INSS negou; cortado = "
+                   "recebia e foi cortado, cessado ou suspenso; em_analise = pediram e esperam resposta, perícia ou "
+                   "avaliação social; na_justica = processo do BPC na Justiça. A frase pronta do anúncio (\"especialista "
+                   "em BPC/LOAS negado\" ou \"em análise\") sozinha não preenche."),
+    "pedido_bpc_quando": "quando foi o pedido, a negativa ou o corte, como o lead disse (\"março\", \"faz 1 ano\")",
     "bpc_ativo_assunto": ("atrasados | revisao_irregularidade | nenhum (só quando quem vai receber já recebe o BPC hoje: "
                           "atrasados = quer valores atrasados ou retroativos do BPC; revisao_irregularidade = o INSS "
                           "chamou para revisão, apontou irregularidade ou cobra devolução; nenhum = não falou disso)"),
@@ -209,6 +215,9 @@ FATOS_BPC: dict[str, tuple[str, ...] | str | None] = {
     "outros_beneficiarios": None,
     "tem_advogado_no_caso": ("sim", "nao"),
     "quer_trocar_advogado": ("sim", "nao"),
+    # 14/12 (Karina, 95 conversas: metade chega dos anúncios "negado"/"em análise", mas o anúncio não diz a situação real).
+    "pedido_bpc": ("primeiro", "negado", "cortado", "em_analise", "na_justica"),
+    "pedido_bpc_quando": None,
 }
 # Glossário do extrator do BPC (P19 e Autismo P40, conversas reais): como o lead escreve condição e benefício. Só
 # entra no guia das famílias bpc_*.
@@ -1243,10 +1252,10 @@ REGRA_BPC = """BPC/LOAS
   recebe não impede o do outro nem entra na renda.
 - Condição escrita com outra grafia ("altista"): use o nome certo, sem corrigir a lead.
 - Estrangeiro que mora no Brasil pode pedir o BPC.
-- BPC já pedido e em análise no INSS, feito pela família, pelo CRAS ou por conta própria (sem advogado): o caso segue
-  o roteiro até o contrato, como os outros. Se falar disso: o escritório assume o pedido e acompanha até a decisão (a
-  equipe vê se segue nele ou entra com um novo). Nunca mande esperar o resultado nem diga que não dá para ajudar
-  enquanto está em análise; nunca informe andamento, prazo ou resultado."""
+- BPC já pedido (negado, cortado ou em análise), feito pela família, pelo CRAS ou por conta própria: nunca
+  desqualifica nem é tratado como primeiro pedido; siga o que o roteiro manda para o caso (sem nada no roteiro, até o
+  contrato). Nunca mande esperar o resultado, nunca diga "em vez de esperar uma negativa" a quem já foi negado e nunca
+  informe andamento, prazo ou resultado."""
 # Reativação de BPC cortado/suspenso (produto BPC Suspenso, 01/12/2026).
 REGRA_REATIVACAO_BPC = """Reativação do BPC
 - Quem recebia o BPC e foi cortado é o caso deste produto: "recebia o BPC" nunca é "já recebe benefício" e nunca
@@ -1429,8 +1438,8 @@ REGRAS_DE_SITUACAO = {
     # nos produtos BPC (a pergunta "está com a gente?" se somava à do roteiro, "quem fez: vocês, o CRAS...").
     "pedido_em_andamento_bpc": ("BPC já pedido: se o lead ainda não disse quem fez, pergunte uma vez (com a pergunta do "
                                 "roteiro, se houver; senão \"Quem fez esse pedido: vocês, o CRAS ou algum advogado?\"). "
-                                "Família, CRAS ou conta própria, no INSS, em análise ou não: siga o roteiro até o "
-                                "contrato; o escritório assume o pedido e acompanha até a decisão. Advogado cuidando "
+                                "Família, CRAS ou conta própria: o pedido já feito nunca desqualifica; siga o que o "
+                                "roteiro manda para esse caso (negado, cortado ou em análise). Advogado cuidando "
                                 "dele: regra do advogado. Nunca informe andamento, data, valor ou resultado, nem mande "
                                 "esperar a resposta do INSS."),
     "insulto": ("Insulto ou acusação: 1 frase calma (\"Entendo a preocupação. Aqui não se paga nada pra começar, só se o "

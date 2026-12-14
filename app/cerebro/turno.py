@@ -1143,6 +1143,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_senha)
     for linha_situacao in _linhas_de_situacao(entrada, produto, etapa):
         linhas.append("\n" + linha_situacao)     # regras de situação rara (catalogo.REGRAS_DE_SITUACAO)
+    if linha_pedido := _linha_do_pedido_bpc(produto, saida, etapa):
+        linhas.append("\n" + linha_pedido)
     if etapa in ("sdr", "periododegraca", "closer") and (linha_combinado := _linha_ok_ao_combinado(entrada)):
         linhas.append("\n" + linha_combinado)
     elif linha_sem_resposta := _linha_sem_resposta(entrada, saida):
@@ -3116,6 +3118,31 @@ def _so_link_solto(texto: str) -> bool:
 
 
 _CRISE_DE_NOVO = re.compile(r"\b(?:nao consigo parar|socorro|recai\w*|tive uma recaida|vou me matar|me ajuda pelo amor)\b")
+
+
+_ROTULO_DO_PEDIDO_BPC = {"primeiro": "primeiro pedido (nunca pediram)", "negado": "pedido negado pelo INSS",
+                         "cortado": "BPC que recebia e foi cortado", "em_analise": "pedido em análise no INSS",
+                         "na_justica": "pedido do BPC na Justiça"}
+
+
+def _linha_do_pedido_bpc(produto: Any, saida: Saida, etapa: str) -> str | None:
+    """14/12 (Karina, 95 conversas reais): a IA ignorava "foi negado", "cortaram", "já dei entrada" e seguia como
+    primeiro pedido ("Maravilha!", "em vez de esperar uma negativa"). Com a situação do pedido nos fatos, a linha vai
+    em todo turno do SDR e do Closer do BPC, para o roteiro seguir o caminho certo."""
+    from app.cerebro import catalogo
+
+    if etapa not in ("sdr", "closer") or not catalogo.e_bpc(_familia(produto)):
+        return None
+    tipo = str(saida.fatos_depois.get("pedido_bpc") or "").strip().lower()
+    if tipo not in _ROTULO_DO_PEDIDO_BPC:
+        return None
+    quando = str(saida.fatos_depois.get("pedido_bpc_quando") or "").strip()
+    texto = f"(sistema) SITUAÇÃO DO PEDIDO NO INSS: {_ROTULO_DO_PEDIDO_BPC[tipo]}"
+    texto += f" (quando: {quando})." if quando else "."
+    if tipo != "primeiro":
+        texto += (" Siga o que o roteiro manda para esse caso; não trate como primeiro pedido nem diga \"em vez de "
+                  "esperar uma negativa\".")
+    return texto
 
 
 def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]:

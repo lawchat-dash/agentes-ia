@@ -41,6 +41,7 @@ ROTULOS_FATO = {
     # BPC e Salário-Maternidade (plano do motor, noite, grupo 3).
     "moradores_fora_do_grupo": "Moram junto, fora do grupo familiar", "renda_a_conferir": "Renda para a equipe conferir",
     "bpc_ativo_assunto": "Já recebe o BPC e fala de", "quer_trocar_advogado": "Quer trocar de advogado",
+    "pedido_bpc": "Situação do pedido no INSS", "pedido_bpc_quando": "Quando foi o pedido/negativa",
     "gastos_condicao_reais": "Gastos com a condição (R$/mês)", "idade_mae_anos": "Idade da mãe",
     "semanas_gestacao": "Semanas de gestação",
     # Ficha legível (teste do dono, 07/12: saía "Beneficiario relacao: outro", "Crianca mora com: quem_fala").

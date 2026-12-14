@@ -15,13 +15,13 @@ def _linhas(novas, prod=BPC):
 
 def test_regra_do_bpc_fecha_pedido_em_analise():
     regras = catalogo.regras_do_motor("sdr", {}, ["closer", "desqualificado"], familia="bpc_infantil")
-    assert "em análise no INSS" in regras and "até o contrato" in regras and "Nunca mande esperar o resultado" in regras
-    assert "em análise no INSS" not in catalogo.regras_do_motor("sdr", {}, ["closer"], familia="auxilio_acidente")
+    assert "BPC já pedido" in regras and "nunca desqualifica" in regras and "Nunca mande esperar o resultado" in regras
+    assert "BPC já pedido" not in catalogo.regras_do_motor("sdr", {}, ["closer"], familia="auxilio_acidente")
 
 
 def test_situacao_do_pedido_no_bpc_nao_pergunta_se_esta_com_a_gente():
     linhas = _linhas(["meu filho é autista, já dei entrada no BPC pelo CRAS e está em análise"])
-    assert "BPC já pedido" in linhas and "siga o roteiro até o contrato" in linhas
+    assert "BPC já pedido" in linhas and "nunca desqualifica" in linhas
     assert "Esse pedido está com a gente" not in linhas
     # Fora do BPC fica a pergunta geral.
     assert "Esse pedido está com a gente" in _linhas(["já dei entrada e está em análise"], prod=AA)
@@ -54,3 +54,14 @@ async def test_midia_de_crianca_para_adulto_refaz_em_texto():
     assert len(etapa) == 2 and "Quem vai receber o benefício é adulto" in etapa[1]
     assert not any(m.get("tipo") == "midia" for m in saida.mensagens)
     assert saida.mensagens and saida.mensagens[-1]["texto"].endswith("Posso seguir com o seu caso?")
+
+
+def test_situacao_do_pedido_vira_linha_no_sdr_e_no_closer():
+    """14/12 (Karina): a situação do pedido (negado, cortado, em análise) vai em todo turno do SDR e do Closer."""
+    s = turno.Saida(fatos_depois={"pedido_bpc": "negado", "pedido_bpc_quando": "faz 1 ano"})
+    linha = turno._linha_do_pedido_bpc(BPC, s, "sdr")
+    assert linha and "pedido negado pelo INSS" in linha and "faz 1 ano" in linha and "primeiro pedido" in linha
+    assert turno._linha_do_pedido_bpc(BPC, s, "contratos") is None
+    assert turno._linha_do_pedido_bpc(AA, s, "sdr") is None
+    assert "pedido_bpc" in catalogo.FATOS_DA_FAMILIA["bpc_infantil"]
+    assert turno._linha_do_pedido_bpc(BPC, turno.Saida(fatos_depois={}), "sdr") is None
