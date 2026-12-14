@@ -270,12 +270,14 @@ def sistema_do_decisor(lead: dict[str, Any], config: regras.Config) -> str:
 def conteudo_do_decisor(historico: list[dict[str, Any]], config: regras.Config, passo: int, total: int,
                         agora_txt: str, etapa: str | None = None) -> str:
     """A conversa (mais antiga primeiro) e, por último, a hora e a tentativa: o que muda entre chamadas fica no fim."""
+    ponto = ponto_da_retomada(historico, etapa)
     return ("Conversa até aqui (mais antiga primeiro):\n" + (conversa_em_texto(historico) or "(vazia)")
-            + f"\n\nAgora: {agora_txt}. {instrucao_do_passo(config, passo, total, etapa)}")
+            + f"\n\nAgora: {agora_txt}. {instrucao_do_passo(config, passo, total, etapa)}"
+            + (f"\n{ponto}" if ponto else ""))
 
 
 def sistema_do_agente_do_lead(lead: dict[str, Any], config: regras.Config, passo: int, total: int,
-                              orientacao: str = "") -> str:
+                              orientacao: str = "", historico: list[dict[str, Any]] | None = None) -> str:
     """O agente da etapa atual escreve a retomada com a voz dele. As regras do follow-up (OAB/Meta) vêm depois."""
     geral, da_etapa = _prompts_do_followup(lead, config)
     voz = voz_da_etapa(lead)
@@ -294,7 +296,75 @@ def sistema_do_agente_do_lead(lead: dict[str, Any], config: regras.Config, passo
         "# NESTA ETAPA\n" + da_etapa if da_etapa else "",
         instrucao_do_passo(config, passo, total, lead.get("etapa")),
         "Orientação para esta retomada: " + orientacao if orientacao else "",
+        ponto_da_retomada(historico or [], lead.get("etapa")),
     ]))
+
+
+# ------------------------------------------------------------------ ponto em que a conversa parou (sem IA)
+# 14/12 (Coelho e Paloma, leads 7ced4519, 8480adbb, 0a50c42b): a IA pediu o nome (ou a data do acidente), o lead não
+# respondeu e a retomada veio "Tá certo. E qual era a sua profissão...?" (a próxima do roteiro, como se o nome tivesse
+# vindo) ou com a pergunta do exemplo do prompt da etapa (a limitação). E no Closer (6e792022, c9e8db83, 03770999,
+# 4aafea34; Fernando e2812fb0) todo toque pedia "Posso começar a sua ficha?" antes de o lead ver as vantagens e os
+# honorários; o "sim" do lead a isso abria o Closer do começo. O motor diz aos dois agentes qual pergunta ficou pendente
+# e se os honorários já foram apresentados; quem escreve continua sendo o agente da etapa.
+_AUTORES_DA_CASA = ("ia", "você", "automacao")
+_MIDIA_DE_HONORARIOS = re.compile(r"\[m[ií]dia enviada:[^\]]*honorari", re.I)
+_FALA_DE_HONORARIOS = re.compile(r"\bhonorari\w*|\bcobra(?:mos|m)?\b|\batrasad\w*|\bparcela\w*|\bescritorio recebe\b")
+_NUMERO_DE_HONORARIOS = re.compile(r"\d|%|\bpor cento\b|\bsalarios?\b")
+
+
+def honorarios_apresentados(historico: list[dict[str, Any]]) -> bool:
+    """O áudio de honorários do roteiro (o nome do arquivo na marca "[mídia enviada: ...]") ou um texto da casa que fala
+    de honorários com número ou percentual já está na conversa. "Só paga se for aprovado" sozinho não conta."""
+    for m in historico:
+        if m.get("autor") not in _AUTORES_DA_CASA:
+            continue
+        texto = str(m.get("texto") or "")
+        if _MIDIA_DE_HONORARIOS.search(texto):
+            return True
+        normal = _normal(texto)
+        if _FALA_DE_HONORARIOS.search(normal) and _NUMERO_DE_HONORARIOS.search(normal):
+            return True
+    return False
+
+
+def _da_casa_depois_do_lead(historico: list[dict[str, Any]]) -> list[str]:
+    depois: list[str] = []
+    for m in reversed(historico):
+        if m.get("autor") == "lead":
+            break
+        if m.get("autor") in _AUTORES_DA_CASA:
+            depois.insert(0, str(m.get("texto") or ""))
+    return depois
+
+
+def pergunta_pendente(historico: list[dict[str, Any]]) -> str:
+    """A última pergunta que a casa (IA ou toque anterior) fez depois da última fala do lead; "" se não há."""
+    for texto in reversed(_da_casa_depois_do_lead(historico)):
+        frases = [f.strip() for f in re.findall(r"[^.!?\n]+\?", texto) if f.strip()]
+        if frases:
+            return frases[-1][:300]
+    return ""
+
+
+def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str:
+    """Linha do sistema com o ponto exato da retomada: a pergunta pendente e, no Closer, se os honorários já foram
+    apresentados (antes deles não se pede a ficha)."""
+    pendente = pergunta_pendente(historico)
+    linhas = []
+    if pendente:
+        linhas.append(f"PERGUNTA PENDENTE (a última que você fez e a pessoa não respondeu): \"{pendente}\". Retome "
+                      "ESTA pergunta, com outras palavras. Não pule para a próxima pergunta do roteiro e não aja como se "
+                      "a pessoa tivesse respondido (nada de \"Tá certo\", \"Perfeito\" ou \"Ótimo\" no começo).")
+    elif _da_casa_depois_do_lead(historico):
+        linhas.append("A pessoa não respondeu nada depois da sua última mensagem: não aja como se ela tivesse respondido "
+                      "(nada de \"Tá certo\", \"Perfeito\" ou \"Ótimo\" no começo).")
+    if etapa == "closer" and not honorarios_apresentados(historico):
+        linhas.append("Os honorários ainda NÃO foram apresentados a esta pessoa: não peça para começar a ficha e não fale "
+                      "de ficha, dados, contrato ou formalização. "
+                      + ("Retome a pergunta pendente." if pendente else
+                         "Retome pelo primeiro passo do seu roteiro: ofereça explicar como o benefício funciona."))
+    return "(sistema) " + " ".join(linhas) if linhas else ""
 
 
 def conversa_em_texto(historico: list[dict[str, Any]]) -> str:
@@ -335,7 +405,13 @@ _PALAVRAS_VAZIAS = {"que", "sobre", "seu", "sua", "seus", "suas", "uma", "para",
                     "tinha", "tem", "voce", "isso", "esse", "essa", "mais", "muito", "quando", "como", "aqui"}
 
 
-def retomada_insegura(textos: list[str], historico: list[dict[str, Any]], sistema: str = "") -> str | None:
+_COMO_SE_RESPONDEU = re.compile(r"^\W*(?:ta certo|perfeito|otimo|entendi|entendido|certo|combinado|beleza|"
+                                r"que bom|maravilha|show|anotado|obrigad[oa]|excelente)\b")
+_PEDE_A_FICHA = re.compile(r"\bficha\b|\bformaliz\w*|\bseus dados\b|\bnome completo\b")
+
+
+def retomada_insegura(textos: list[str], historico: list[dict[str, Any]], sistema: str = "",
+                      etapa: str | None = None) -> str | None:
     """Por que a retomada escrita pela IA não pode sair (None = pode): termo proibido (regras.TERMOS_PROIBIDOS), "você
     comentou" sem fala do lead que corresponda, ou valor/prazo sem fonte (o mesmo guarda de fonte do turno)."""
     from app import conhecimento
@@ -343,6 +419,11 @@ def retomada_insegura(textos: list[str], historico: list[dict[str, Any]], sistem
     junto = "\n".join(textos)
     if termo := regras.termo_proibido(junto):
         return f"termo proibido: {termo}"
+    if textos and _COMO_SE_RESPONDEU.search(_normal(textos[0])):
+        # O toque só sai quando a pessoa não respondeu: "Tá certo." / "Ótimo!" no começo finge uma resposta (14/12).
+        return "reagiu como se o lead tivesse respondido"
+    if etapa == "closer" and _PEDE_A_FICHA.search(_normal(junto)) and not honorarios_apresentados(historico):
+        return "pediu a ficha antes dos honorários"
     falas = [str(m.get("texto") or "") for m in historico if m.get("autor") == "lead"]
     do_lead = _normal(" ".join(falas))
     for achado in _VOCE_DISSE.finditer(junto):

@@ -83,13 +83,16 @@ ANGULO_POR_ETAPA: dict[str, tuple[str, ...]] = {
         "A pergunta mais fácil possível, de sim ou não, ligada ao caso.",
     ),
     "closer": (
-        "Retome o ponto exato em que parou (a explicação, os honorários ou a pergunta pendente) e termine com uma "
-        "pergunta de avanço fechada (\"Posso começar a sua ficha?\"), nunca \"ficou alguma dúvida?\".",
-        "Quebre a dúvida mais comum: só paga se o benefício for aprovado, nada antes; e para começar basta nome, CPF e "
-        "endereço, sem precisar de documentos agora. Termine com a pergunta de avanço.",
-        "Confiança e facilidade: é tudo por aqui, pelo celular, em poucos minutos, com a equipe do escritório cuidando "
-        "do pedido. Termine com a pergunta de avanço.",
-        "Pergunta direta de sim ou não para começar a ficha agora.",
+        # 14/12 (Coelho): "Posso começar a sua ficha?" saía antes das vantagens e dos honorários. A pergunta de avanço
+        # é só depois dos honorários; antes deles, a pergunta pendente do Closer (agente.ponto_da_retomada).
+        "Retome o ponto exato em que parou (a explicação, os honorários ou a pergunta pendente). Se os honorários já "
+        "foram apresentados, termine com uma pergunta de avanço fechada (\"Posso começar a sua ficha?\"); se não, com "
+        "a pergunta pendente do roteiro. Nunca \"ficou alguma dúvida?\".",
+        "Quebre a dúvida mais comum: só paga se o benefício for aprovado, nada antes. Termine com a pergunta pendente "
+        "(depois dos honorários, a de avanço: para começar basta nome, CPF e endereço, sem documentos agora).",
+        "Confiança e facilidade: é tudo por aqui, pelo celular, com a equipe do escritório cuidando do pedido. Termine "
+        "com a pergunta pendente (depois dos honorários, a de avanço).",
+        "Pergunta direta de sim ou não: a pergunta pendente do roteiro (depois dos honorários, começar a ficha agora).",
     ),
     "contratos": (
         "Retome o próximo dado que falta, dizendo que falta pouco para o contrato ficar pronto.",

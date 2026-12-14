@@ -644,7 +644,7 @@ class Disparador:
             return reserva                    # limite de consumo do mês acabou: texto de reserva, sem gastar IA
         historico = historico if historico is not None else await self._historico(f["id_lead"])
         total = total or len(config.passos)
-        sistema = agente_fu.sistema_do_agente_do_lead(lead, config, f["passo"], total, orientacao)
+        sistema = agente_fu.sistema_do_agente_do_lead(lead, config, f["passo"], total, orientacao, historico)
         try:
             resultado = await self._modelo.gerar(papel="followup", sistema=sistema, esquema=ESQUEMA,
                                                  conteudo="Conversa até aqui:\n" + agente_fu.conversa_em_texto(historico),
@@ -654,7 +654,7 @@ class Disparador:
         except ErroModelo as erro:
             await self._gravar_chamadas(lead, getattr(erro, "chamadas", []))     # a tentativa que falhou também foi paga
             textos = []
-        if textos and (motivo := agente_fu.retomada_insegura(textos, historico, sistema)):
+        if textos and (motivo := agente_fu.retomada_insegura(textos, historico, sistema, lead.get("etapa"))):
             # Promessa, valor ou "você comentou" sem a pessoa ter dito (AA P01, Autismo P26): vai o texto de reserva.
             log.info("follow-up do lead %s trocado pelo texto de reserva: %s", f["id_lead"], motivo)
             textos = []

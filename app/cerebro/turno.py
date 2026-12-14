@@ -1089,8 +1089,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_senha)
     for linha_situacao in _linhas_de_situacao(entrada, produto, etapa):
         linhas.append("\n" + linha_situacao)     # regras de situação rara (catalogo.REGRAS_DE_SITUACAO)
-    if linha_sem_resposta := _linha_sem_resposta(entrada, saida):
+    if etapa in ("sdr", "periododegraca", "closer") and (linha_combinado := _linha_ok_ao_combinado(entrada)):
+        linhas.append("\n" + linha_combinado)
+    elif linha_sem_resposta := _linha_sem_resposta(entrada, saida):
         linhas.append("\n" + linha_sem_resposta)
+    if etapa == "closer" and (linha_hon := _linha_honorarios_ja_apresentados(entrada)):
+        linhas.append("\n" + linha_hon)
     if linha_origem := _linha_da_origem(entrada, produto, saida):
         linhas.append("\n" + linha_origem)
     for linha_imagem in _linhas_so_da_imagem(saida):
@@ -1600,6 +1604,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _com_midia_da_1a_tentativa(saida, mensagens, escolhida, tentativas, permitidas, ja_enviadas, etapa)
     if etapa in ("sdr", "periododegraca"):
         mensagens = _sem_preco_sem_pergunta(entrada, saida, mensagens)
+    if etapa == "closer" and _familia(produto) == "auxilio_acidente":
+        mensagens = _sem_retroativo_de_auxilio_doenca(saida, mensagens)
     if etapa == "closer" and not destino and any(
             g.codigo == "midia_do_roteiro_faltando" and g.orientacao.startswith("Na 1ª resposta do Closer")
             for g in escolhida.guardas):
@@ -10222,6 +10228,77 @@ _FRASE_DE_PRECO = re.compile(r"\bso paga\w*\b.*\baprovad|\bte explico os valores
 _LEAD_FALA_DE_DINHEIRO = re.compile(r"\b(?:valor\w*|preco|quanto|custa\w*|cobra\w*|paga\w*|pago|honorari\w*|"
                                     r"porcentagem|por cento|de graca|gratis|gratuito|custo|taxa|dinheiro|condic\w* de pagar)\b"
                                     r"|%")
+
+
+# 14/12 (Coelho, leads c9e8db83 e 1ec93c3a): o bloco de vantagens do Closer do Auxílio-Acidente tem a linha "Pode ter
+# retroativo de até 5 anos se recebeu auxílio-doença" e saía para quem disse que não recebeu (a empresa pagou o
+# afastamento). Com auxilio_doenca = "nao" na ficha, a linha sai do balão (o resto fica).
+_LINHA_RETROATIVO_AUX_DOENCA = re.compile(r"\bretroativ\w*.*\bauxilio[ -]?doenca\b|\bauxilio[ -]?doenca\b.*\bretroativ")
+
+
+def _sem_retroativo_de_auxilio_doenca(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if str(saida.fatos_depois.get("auxilio_doenca") or "") != "nao":
+        return mensagens
+    ficam, tirou = [], False
+    for m in mensagens:
+        if m.get("tipo") != "texto":
+            ficam.append(m)
+            continue
+        linhas = str(m.get("texto") or "").split("\n")
+        boas = [l for l in linhas if not _LINHA_RETROATIVO_AUX_DOENCA.search(normalizar_texto(l))]
+        if len(boas) == len(linhas):
+            ficam.append(m)
+            continue
+        tirou = True
+        texto = re.sub(r"\n{3,}", "\n\n", "\n".join(boas)).strip()
+        if texto:
+            ficam.append({**m, "texto": texto})
+    if not tirou or not any(m.get("tipo") == "texto" for m in ficam):
+        return mensagens
+    saida.eventos.append(_evento("retroativo_sem_auxilio_doenca_tirado", "info", "lawchat",
+                                 "O lead não recebeu auxílio-doença: a vantagem do retroativo por auxílio-doença saiu."))
+    return ficam
+
+
+# 14/12 (Coelho, lead a52ac726): a IA disse "Quando você conseguir esses documentos do hospital, é só me chamar aqui que a
+# gente continua", o lead respondeu "Ok" e a IA leu como aceite ("já que podemos seguir, vou explicar a cobrança") e
+# mandou os honorários de novo. "Ok" ao combinado (resposta da IA sem pergunta, com o convite para chamar) é só ciência.
+_SO_CIENCIA = re.compile(r"^(?:\s|ok|okay|ta|ta bom|ta bem|ta certo|tabom|blz|beleza|certo|combinado|entendi|entendido|"
+                         r"obrigad[oa]|obg|valeu|vlw|joia|show|tudo bem|pode deixar|fechado|beleza entao|sim|amem|"
+                         r"deus abencoe|tmj)+$")
+# Só o combinado de o lead voltar depois ("quando conseguir, é só me chamar"); "se algo estiver errado, é só me avisar"
+# (resumo do contrato) fica de fora: ali o "ok" confirma.
+_VOLTA_QUANDO_PUDER = re.compile(r"\b(?:e so me chamar|me chama(?:r)? aqui|quando (?:voce )?(?:conseguir|puder|tiver|"
+                                 r"estiver|achar|encontrar)\b.{0,80}\b(?:me chama\w*|me avis\w*|me mand\w*|seguimos|"
+                                 r"a gente continua|continuamos))")
+LINHA_OK_AO_COMBINADO = ("(sistema) O lead só confirmou o combinado da sua última mensagem (ele vai te chamar quando "
+                         "puder): não é aceite nem resposta a pergunta. Responda só \"Combinado! Fico no aguardo por "
+                         "aqui 😊\", sem pergunta, sem avançar o roteiro e sem passar de etapa.")
+
+
+def _linha_ok_ao_combinado(entrada: Entrada) -> str | None:
+    ultima = _ultima_resposta_da_ia(entrada.historico or [])
+    novas = [normalizar_texto(str(t)) for t in entrada.novas or [] if str(t).strip()]
+    if not ultima or not novas or any("?" in str(t) for t in ultima):
+        return None
+    if not _VOLTA_QUANDO_PUDER.search(normalizar_texto(" ".join(ultima))):
+        return None
+    return LINHA_OK_AO_COMBINADO if all(n and _SO_CIENCIA.match(n) for n in novas) else None
+
+
+LINHA_HONORARIOS_JA_APRESENTADOS = (
+    "(sistema) Os honorários já foram apresentados nesta conversa (o áudio ou o texto de honorários está acima): não "
+    "apresente de novo nem pergunte se pode explicar a cobrança, a não ser que o lead peça. Se ele já aceitou seguir, "
+    "siga para o próximo passo do roteiro.")
+
+
+def _linha_honorarios_ja_apresentados(entrada: Entrada) -> str | None:
+    """14/12 (a52ac726): o áudio de honorários tinha saído no dia anterior e a IA explicou a cobrança de novo por texto."""
+    if _PEDE_O_PRECO.search(normalizar_texto(" ".join(map(str, entrada.novas or [])))):
+        return None
+    tem_no_roteiro = bool(_urls_do_roteiro(entrada, _todas_as_urls(entrada), re.compile(_NOME_DOS_HONORARIOS))) \
+        or bool(str(entrada.honorarios or "").strip())
+    return LINHA_HONORARIOS_JA_APRESENTADOS if tem_no_roteiro and _honorarios_apresentados(entrada, []) else None
 
 
 def _sem_preco_sem_pergunta(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
