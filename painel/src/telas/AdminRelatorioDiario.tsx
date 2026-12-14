@@ -11,7 +11,7 @@ import "./adminRelatorioDiario.css";
 type Grupo = { id: string; nome: string };
 type Ultimo = { situacao: string; erro: string | null; criado_em: string; dia: string; automatico: boolean } | null;
 type Escritorio = {
-  id: string; nome: string; id_grupo: string | null; nome_grupo: string | null; ativo: boolean; hora: number;
+  id: string; nome: string; plano: string | null; id_grupo: string | null; nome_grupo: string | null; ativo: boolean; hora: number;
   tratamento: string | null; modelo: string | null; ultimo: Ultimo;
 };
 type Tela = {
@@ -164,8 +164,7 @@ export function TelaAdminRelatorioDiario() {
       </div>
 
       <Painel titulo={<span className="rd-tit"><CalendarClock size={16} />Clientes <span className="chip ok">{ligados} ligado{ligados === 1 ? "" : "s"}</span></span>}>
-        <p className="s rd-nota">Antes do meio-dia o resumo é de <b>ontem</b>; do meio-dia em diante, de <b>hoje</b>. Contratos pela mesma regra do Placar (equipe + IA); honorários = contratos × ticket do produto.</p>
-        {dados.escritorios.length === 0 ? <Vazio>Nenhum escritório ativo.</Vazio> : (
+        {dados.escritorios.length === 0 ? <Vazio>Nenhum cliente com plano ativo.</Vazio> : (
           <div className="lst"><table>
             <thead><tr><th>Escritório</th><th>Grupo</th><th>Tratamento</th><th>Hora</th><th>Envio</th><th>Último</th><th /></tr></thead>
             <tbody>{dados.escritorios.map((orig) => {
@@ -173,7 +172,7 @@ export function TelaAdminRelatorioDiario() {
               const mudou = e.id_grupo !== orig.id_grupo || (e.tratamento ?? "") !== (orig.tratamento ?? "") || e.hora !== orig.hora;
               return (
                 <tr key={e.id}>
-                  <td className="t">{e.nome}</td>
+                  <td><div className="t">{e.nome}</div>{e.plano && <div className="s">Plano {e.plano}</div>}</td>
                   <td>
                     <select className="inp rd-grupo" value={e.id_grupo ?? ""} disabled={!dados.grupos.length}
                       onChange={(ev) => { const g = dados.grupos.find((x) => x.id === ev.target.value); mudar(e.id, { id_grupo: g?.id ?? null, nome_grupo: g?.nome ?? null }); }}>

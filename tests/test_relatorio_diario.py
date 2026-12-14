@@ -67,6 +67,12 @@ async def test_relatorio_diario_conecta_vincula_e_envia_uma_vez(ambiente):
     try:
         esc, _h, canal_info, _oficial = await _escritorio(cliente, pool, "Duarte & Prado " + uuid.uuid4().hex[:4], "token-bom-" + uuid.uuid4().hex[:8])
 
+        # Só cliente com plano ativo aparece e recebe (dono, 13/12): sem plano, fora da lista.
+        assert all(e["id"] != esc for e in (await cliente.get("/api/admin/relatorio-diario")).json()["escritorios"])
+        plano = await pool.fetchval("select id from agentesia_planos order by criado_em limit 1")
+        await pool.execute("insert into agentesia_carteiras (id_escritorio, id_plano) values ($1::uuid, $2) "
+                           "on conflict (id_escritorio) do update set id_plano = excluded.id_plano", esc, plano)
+
         # Conectar: o token vai para o cofre e nunca volta na resposta.
         token = "TOKEN-" + uuid.uuid4().hex
         conectado = await cliente.put("/api/admin/relatorio-diario/zapi", json={"id_instancia": "3E82976INSTANCIA", "token": token})
@@ -103,7 +109,7 @@ async def test_relatorio_diario_conecta_vincula_e_envia_uma_vez(ambiente):
         p = previa.json()
         assert p["periodo"] == "ontem" and p["numeros"]["leads"] == 1 and p["numeros"]["atendidos"] == 1
         assert p["numeros"]["contratos"] == 1, p
-        assert "Dr. Rafael" in p["texto"] and "1 contrato fechado pela equipe + IA" in p["texto"] and "1 lead novo" in p["texto"]
+        assert "Dr. Rafael" in p["texto"] and "*1 contrato fechado* pela equipe + IA" in p["texto"] and "*1 lead novo* chegaram" in p["texto"]
         assert "{" not in p["texto"]
 
         # Teste manual: manda para o grupo vinculado.

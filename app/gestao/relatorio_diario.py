@@ -42,16 +42,21 @@ BRASILIA = timezone(timedelta(hours=-3))           # sem horário de verão desd
 ZAPI_URL = "https://api.z-api.io"
 SEM_TABELA = "O relatório diário ainda não está no banco: aplique a migração db/migracoes/024_agentesia_relatorio_diario.sql."
 
-MODELO_PADRAO = """{saudacao_emoji} {saudacao}, {nome}! Resumo de {periodo} ({data}) no {escritorio}:
+MODELO_PADRAO = """{saudacao_emoji} *{saudacao}, {nome}!*
+Olha como foi {periodo} ({data}) no *{escritorio}*:
 
-✍️ {contratos_texto} pela equipe + IA
-💵 {honorarios} em honorários projetados
-👥 {leads_texto}
-💬 {atendidos_texto} pela IA
-🏆 Campanha campeã: {campanha}
+✍️ *{contratos_texto}* pela equipe + IA
+💰 *{honorarios}* em honorários projetados
+🙋 *{leads_texto}* chegaram
+💬 *{atendidos_texto}* pela IA
+🏆 Campanha que mais trouxe resultado: *{campanha}*
 
-📅 No mês: {contratos_mes_texto} · {honorarios_mes} projetados
-{conquista}"""
+📈 No mês já são *{contratos_mes_texto}* · *{honorarios_mes}* projetados
+
+{conquista}
+
+Seguimos juntos! 🚀
+_Equipe LawChat_"""
 
 VARIAVEIS = {
     "saudacao": "Bom dia / Boa tarde / Boa noite", "saudacao_emoji": "☀️ de manhã, 🌤️ à tarde, 🌙 à noite",
@@ -257,12 +262,13 @@ def valores_da_mensagem(n: dict[str, Any], *, escritorio: str, tratamento: str |
         "saudacao": saudacao, "saudacao_emoji": emoji, "nome": (tratamento or "").strip() or "equipe",
         "escritorio": escritorio, "periodo": periodo, "data": dia.strftime("%d/%m"),
         "contratos": str(n["contratos"]),
-        "contratos_texto": _plural(n["contratos"], "contrato fechado", "contratos fechados"),
+        "contratos_texto": _plural(n["contratos"], "contrato fechado", "contratos fechados") if n["contratos"] else "",
         "honorarios": dinheiro(n["honorarios"]) if n["honorarios"] else "",
-        "leads": str(n["leads"]), "leads_texto": _plural(n["leads"], "lead novo", "leads novos"),
+        "leads": str(n["leads"]), "leads_texto": _plural(n["leads"], "lead novo", "leads novos") if n["leads"] else "",
         "atendidos": str(n["atendidos"]),
-        "atendidos_texto": _plural(n["atendidos"], "conversa atendida", "conversas atendidas"),
-        "contratos_mes": str(n["contratos_mes"]), "contratos_mes_texto": _plural(n["contratos_mes"], "contrato", "contratos"),
+        "atendidos_texto": _plural(n["atendidos"], "conversa atendida", "conversas atendidas") if n["atendidos"] else "",
+        "contratos_mes": str(n["contratos_mes"]),
+        "contratos_mes_texto": _plural(n["contratos_mes"], "contrato", "contratos") if n["contratos_mes"] else "",
         "honorarios_mes": dinheiro(n["honorarios_mes"]) if n["honorarios_mes"] else "",
         "campanha": n.get("campanha") or "", "conquista": conquista(n),
     }
@@ -300,6 +306,7 @@ async def enviar_devidos(pool: Any, repo: Any, agora: datetime | None = None, ht
     devidos = await pool.fetch(
         """select g.id_escritorio, g.id_grupo, g.hora from agentesia_relatorio_grupos g
              join agentesia_escritorios e on e.id = g.id_escritorio and e.situacao = 'ativo'
+             join agentesia_carteiras ca on ca.id_escritorio = e.id and ca.id_plano is not null      -- só cliente com plano ativo
             where g.ativo and g.id_grupo is not null and g.hora <= $1""", local.hour)
     enviados = 0
     zapi: ZApi | None = None
@@ -367,11 +374,14 @@ async def ver(pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     pool = _repo(pedido).pool
     config = await _config(pool)
     escritorios = await pool.fetch(
-        """select e.id, e.nome, e.situacao, g.id_grupo, g.nome_grupo, coalesce(g.ativo, false) as ativo, coalesce(g.hora, 8) as hora,
+        """select e.id, e.nome, e.situacao, pl.nome as plano, g.id_grupo, g.nome_grupo, coalesce(g.ativo, false) as ativo, coalesce(g.hora, 8) as hora,
                   g.tratamento, g.modelo,
                   (select row_to_json(x) from (select v.situacao, v.erro, v.criado_em, v.dia, v.automatico from agentesia_relatorio_envios v
                     where v.id_escritorio = e.id order by v.criado_em desc limit 1) x) as ultimo
-             from agentesia_escritorios e left join agentesia_relatorio_grupos g on g.id_escritorio = e.id
+             from agentesia_escritorios e
+             join agentesia_carteiras ca on ca.id_escritorio = e.id and ca.id_plano is not null      -- só cliente com plano ativo (dono, 13/12)
+             join agentesia_planos pl on pl.id = ca.id_plano
+             left join agentesia_relatorio_grupos g on g.id_escritorio = e.id
             where e.situacao = 'ativo' order by coalesce(g.ativo, false) desc, e.nome""")
     return {**_publico(config), "variaveis": VARIAVEIS,
             "escritorios": [{**dict(r), "id": str(r["id"]),
