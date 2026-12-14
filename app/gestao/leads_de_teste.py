@@ -49,7 +49,9 @@ def lead_da_lawchat(l: str = "l") -> str:
 def lead_de_teste(l: str = "l") -> str:
     """Expressão SQL (boolean) verdadeira quando o lead do alias `l` NÃO conta nos números."""
     numeros = ", ".join(f"'{n}'" for n in NUMEROS_LAWCHAT)
-    return f"""(exists (select 1 from agentesia_contatos ct_t where ct_t.id = {l}.id_contato
+    # Dono, 14/12: número sem IA (lead sem agente) nunca aparece no dash, nem os importados de antes.
+    return f"""({l}.id_agente is null
+      or exists (select 1 from agentesia_contatos ct_t where ct_t.id = {l}.id_contato
                   and {_chave('ct_t.telefone_normalizado')} in ({numeros}))
       or exists (select 1 from agentesia_canais ca_t where ca_t.id = {l}.id_canal
                   and {_chave('ca_t.numero_normalizado')} in ({numeros}))

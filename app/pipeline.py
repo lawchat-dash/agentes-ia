@@ -285,6 +285,11 @@ class Atendimento:
             # gastava ~4 idas ao banco por parte enviada).
             return {"feito": "ignorado", "motivo": "eco_da_ia"}
         agente = await self.repo.agente_do_canal(canal.id)
+        if agente is None:
+            # Dono, 14/12: número sem IA é atendimento só da equipe e fica fora de tudo: nada de lead, mensagem, turno,
+            # nota, token nem número no dash. Antes o lead e cada mensagem eram gravados (253 turnos "canal_sem_agente"
+            # num dia, contados no funil).
+            return {"feito": "ignorado", "motivo": "canal_sem_agente"}
         if evento.numero_lead and not filtro.ddi_aceito(evento.numero_lead, escritorio.config,
                                                          agente.config if agente else None):
             evento.numero_lead = None                    # DDI fora da lista do escritório: não vira lead com número estranho

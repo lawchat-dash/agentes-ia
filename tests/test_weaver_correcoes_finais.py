@@ -126,7 +126,8 @@ async def test_canal_sem_agente_e_atendimento_manual_sem_nota_nem_erro():
     await atendimento.aguardar_esperas()
     assert helena.enviadas == [] and _notas(repo) == []
     assert not [e for e in repo.eventos if e["tipo"] == "canal_sem_agente"]
-    assert next(iter(repo.turnos.values()))["motivo"] == "canal_sem_agente"
+    # Dono, 14/12: número sem IA fica fora de tudo: nem lead, nem mensagem, nem turno.
+    assert repo.turnos == {} and not repo.leads and not repo.mensagens
 
 
 async def test_canal_sem_agente_equipe_falando_nao_deixa_nota():
