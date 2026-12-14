@@ -396,8 +396,12 @@ class Atendimento:
                                     self.NOTA_CONTATO_LAWCHAT)
         if not decisao.responder:
             if decisao.pausar_lead and lead.estado == "ativo":
+                volta = agora() + timedelta(hours=1)
                 await self.repo.atualizar_lead(lead.id, estado="pausado", motivo_estado=decisao.motivo,
-                                               pausado_ate=agora() + timedelta(hours=1))
+                                               pausado_ate=volta)
+                # 14/12 (Elson, d198b6c4): a pausa acabava e ninguém respondia o "ninguém me responde" do lead. A
+                # mensagem fica guardada e a resposta, marcada para quando a pausa acabar (retomar_pendentes religa).
+                await self._marcar_resposta(lead.id, volta)
             if decisao.avisar:
                 await self._evento(escritorio.id, lead.id, None, decisao.motivo, "aviso", "lead", decisao.avisar)
             if decisao.motivo in ("mensagem_atrasada", "rajada") and not self._fora_do_teste(escritorio, agente, lead):
@@ -1350,12 +1354,16 @@ class Atendimento:
                                 historico: list[Any] | None, modo: str | None,
                                 pode_descartar: bool) -> tuple[cerebro.Saida | None, bool]:
         id_lead = lead.id
-        if modo != "laboratorio" and lead.estado == "pausado" and lead.motivo_estado == "desativada_pela_equipe" \
+        if modo != "laboratorio" and lead.estado == "pausado" and lead.motivo_estado in ("desativada_pela_equipe",
+                                                                                          "rajada") \
                 and lead.pausado_ate:
             # IA desligada pela equipe até um horário: a mensagem fica guardada e a IA responde quando o prazo acabar
-            # (retomar_pendentes religa e agenda). Responder agora passaria por cima da equipe.
+            # (retomar_pendentes religa e agenda). Responder agora passaria por cima da equipe. Pausa por rajada (1 h):
+            # o mesmo, sem nota (a da rajada já foi); antes, o turno em silêncio "gastava" as mensagens e a última
+            # ficava sem resposta depois da pausa (14/12, Elson).
             await self._marcar_resposta(id_lead, lead.pausado_ate)
-            await self._nota_ia_desativada(escritorio, agente, lead, modo)
+            if lead.motivo_estado == "desativada_pela_equipe":
+                await self._nota_ia_desativada(escritorio, agente, lead, modo)
             return None, False
         etapa = agente.etapa_por_id(lead.id_etapa) if agente else None
         modo = modo or (agente.modo if agente else "teste")
@@ -1509,7 +1517,11 @@ class Atendimento:
         self._formato_invalido(entrada, saida)              # B3: fora do formato vira mensagem fixa + equipe
 
         if lead_agora and lead_agora.estado != "ativo":
-            await self.repo.marcar_no_turno(ids_lote, id_turno)
+            if lead_agora.motivo_estado == "rajada" and lead_agora.pausado_ate:
+                # A rajada chegou no meio do turno: o lote continua esperando e a IA responde quando a pausa acabar.
+                await self._marcar_resposta(id_lead, lead_agora.pausado_ate)
+            else:
+                await self.repo.marcar_no_turno(ids_lote, id_turno)
             await self._fechar(id_turno, saida, "descartado", "estado_mudou:" + (lead_agora.motivo_estado or lead_agora.estado))
             return None, False
         if lead_agora and lead_agora.id_etapa != lead.id_etapa:
@@ -2235,7 +2247,8 @@ class Atendimento:
                              "ficou guardada: ela responde quando voltar.",
         "ia_desativada": "⏸️ O lead escreveu, mas a IA está desativada nesta conversa. Responda manualmente.",
         "rajada": "🚦 A IA saiu desta conversa por 1 hora: chegaram mensagens demais em pouco tempo (parece robô ou "
-                  "spam). Se for um cliente de verdade, responda manualmente.",
+                  "spam). Quando a pausa acabar, ela responde a última mensagem. Se for um cliente de verdade, pode "
+                  "responder manualmente antes.",
         "pediu_para_parar": "🛑 O lead pediu para não receber mais mensagens. A IA encerrou o atendimento desta conversa.",
         "engano": "🤷 O lead disse que foi engano (não procurou o escritório). A IA encerrou o atendimento desta conversa.",
         "contato_sem_numero": "🤖 A IA não iniciou a conversa com este contato: o WhatsApp não informou o número dele "

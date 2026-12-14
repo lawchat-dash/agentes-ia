@@ -90,6 +90,8 @@ def limpar(texto: str) -> str:
     # ("[[LINK_ASSINATURA_CONTRATO]]", "[Enviando áudio de honorários]", "[nome do beneficiário] já recebe...") e a idade
     # errada do BPC idoso ("idoso com 64 anos ou mais": é 65).
     texto = re.sub(r"[ \t]*\[\[[A-Z0-9_]+\]\][ \t]*", " ", texto)
+    # 14/12 (Fernando, 5c93d3af): "[1/2] Você já recebe algum benefício...?" chegou ao lead (numeração de partes).
+    texto = re.sub(r"(?m)^[ \t]*[\[(]\d{1,2}/\d{1,2}[\])][ \t]*", "", texto)
     texto = re.sub(r"[ \t]*\[(?:enviando|envio|mandando|anexo|inserir|insira)\b[^\]\n]*\][ \t]*", " ", texto, flags=re.I)
     texto = re.sub(r"\[nome d[oa] (?:benefici[aá]ri[oa]|crian[cç]a|filh[oa]|idos[oa]|pessoa)\]", "quem vai receber", texto,
                    flags=re.I)
@@ -155,8 +157,27 @@ def _frases_por_linha(paragrafo: str) -> list[str]:
     return grupos
 
 
+# Fim de frase para a quebra de texto longo: ponto, exclamação ou interrogação seguido de espaço, menos depois de
+# abreviação (14/12, Paloma ce8324f9: "📍 Endereço Av." num balão e "Nelson Cardoso, 309..." no outro).
+_ABREVIACOES = ("Av", "av", "R", "Rod", "Al", "Pç", "Pça", "Trav", "Dr", "Dra", "Sr", "Sra", "Srta", "Prof", "Profa",
+                "nº", "Nº", "n", "N", "No", "no", "Ap", "Apto", "apto", "Ed", "Bl", "Cj", "Qd", "Lt", "Km", "km",
+                "Ltda", "Cia", "Est", "Jd", "Jr", "St", "Vl", "Pq", "Res", "Cond", "Sto", "Sta", "Rua", "art", "Art")
+_FIM_PARA_QUEBRAR = re.compile("".join(rf"(?<!\b{re.escape(a)}\.)" for a in _ABREVIACOES) + r"(?<=[.!?])\s+")
+
+
+def _pedacos(paragrafo: str) -> list[tuple[str, str]]:
+    """Pedaços que podem ir para balões diferentes, com o separador que os liga ao anterior: cada linha de um bloco de
+    várias linhas (dado, lista) e, dentro de uma linha, cada frase."""
+    pedacos: list[tuple[str, str]] = []
+    for linha in (l.strip() for l in paragrafo.split("\n") if l.strip()):
+        for n, frase in enumerate(f for f in _FIM_PARA_QUEBRAR.split(linha) if f.strip()):
+            pedacos.append((frase, " " if n else "\n"))
+    return pedacos
+
+
 def dividir(texto: str, limite: int = LIMITE_POR_MENSAGEM) -> list[str]:
-    """Quebra texto longo em mensagens menores: por parágrafo, por linha que é frase completa e depois por frase."""
+    """Quebra texto longo em mensagens menores: por parágrafo, por linha que é frase completa e depois por frase (num
+    bloco de várias linhas, por linha: o endereço não se parte no meio)."""
     partes: list[str] = []
     paragrafos = [f for p in texto.split("\n\n") if p.strip() for f in _frases_por_linha(p.strip())]
     for paragrafo in (p.strip() for p in paragrafos):
@@ -166,12 +187,12 @@ def dividir(texto: str, limite: int = LIMITE_POR_MENSAGEM) -> list[str]:
             partes.append(paragrafo)
             continue
         atual = ""
-        for frase in re.split(r"(?<=[.!?])\s+", paragrafo):
+        for frase, separador in _pedacos(paragrafo):
             if atual and len(atual) + 1 + len(frase) > limite:
                 partes.append(atual)
                 atual = frase
             else:
-                atual = f"{atual} {frase}".strip()
+                atual = f"{atual}{separador}{frase}" if atual else frase
         if atual:
             partes.append(atual)
     return partes

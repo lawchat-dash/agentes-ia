@@ -394,7 +394,10 @@ _RESPOSTA_CURTA = {"sim", "s", "ss", "nao", "n", "nn", "ok", "oi", "ola", "ta", 
                    "solteiro", "solteira", "casado", "casada", "viuvo", "viuva", "separado", "separada", "divorciado",
                    "divorciada", "amasiado", "amasiada", "junto", "juntos", "uniao", "estavel",
                    # Validação de 10/12: "só essa" (a pensão) e "vivo da pesca" viraram "Não entendi bem".
-                   "essa", "esse", "esta", "este", "isto", "mesma", "aquela", "aquele", "vivo", "sempre", "toda", "vida"}
+                   "essa", "esse", "esta", "este", "isto", "mesma", "aquela", "aquele", "vivo", "sempre", "toda", "vida",
+                   # 14/12 (leads reais): "Por favor" a "Posso te enviar os dados?", "Tbom" (tá bom) e "Oque" (o quê?,
+                   # o lead pedindo para explicar) viraram "Não entendi bem".
+                   "por", "favor", "tbom", "tabom", "tbm", "tb", "oque", "oq", "que", "hein", "quais", "vez"}
 # 👍 👌 ✅ 🙏 sozinhos respondem à pergunta (resposta_curta e REGRAS_CONVERSA tratam o "sim" do emoji): não são vazio.
 _EMOJI_DE_RESPOSTA = re.compile("[\U0001F44D\U0001F44C✅\U0001F64F]")
 _VOCABULARIO = re.compile(
@@ -410,6 +413,15 @@ _VOCABULARIO = re.compile(
     r"pensao|morte|faleceu|comissionad\w*|prefeitura)\b")
 
 
+# 14/12 (Coelho, 08f314a0): "2yiodiiitott", "j4ii5dtsl..." e "1111111111" (teclado do celular) contavam como número e
+# a IA mandou a mesma retomada duas vezes seguidas. Número é o que está solto (idade, ano, CPF, "1.500", "15 anos"), não
+# dígito no meio de letras nem o mesmo dígito repetido.
+_NUMERO_DE_VERDADE = re.compile(r"(?<![a-z\d])(?!(\d)\1{4,}(?![\d]))\d+(?:[.,/:-]\d+)*(?:anos?|mes(?:es)?|dias?|hs?|"
+                                r"kg|reais|mil|x)?(?![a-z\d])")
+# Palavra que parece palavra (letras, com vogal, sem sequência de teclado), para lote de 3 ou mais palavras.
+_PALAVRA_DE_VERDADE = re.compile(r"(?=[a-z]*[aeiouy])[a-z]{2,15}")
+
+
 def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
     """"vazio" (até 3 letras úteis, só emoji, figurinha ou sequência de teclado), "desconexo" (texto sem fato, sem
     intenção e sem nenhuma palavra do caso), "conteudo" ou "" (lote que a limpeza esvaziou: anúncio, link, citação)."""
@@ -419,7 +431,7 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
             or saida.sinais):
         return "conteudo"
     texto = _FIGURINHA.sub(" ", " ".join(entrada.novas))
-    if _MARCA_DE_MIDIA.search(texto) or "?" in texto or re.search(r"\d", texto) or MASCARA_SENHA in texto:
+    if _MARCA_DE_MIDIA.search(texto) or "?" in texto or _NUMERO_DE_VERDADE.search(texto.lower()) or MASCARA_SENHA in texto:
         return "conteudo"                   # áudio, imagem ou documento; pergunta; número (idade, data, CPF)
     if _EMOJI_DE_RESPOSTA.search(texto):
         return "conteudo"                   # 👍 / 👌 / ✅ / 🙏: resposta à pergunta, não lote vazio
@@ -442,6 +454,9 @@ def _tipo_de_conteudo(entrada: Entrada, saida: Saida) -> str:
         return "conteudo"
     if _responde_pergunta_aberta(entrada, palavras):
         return "conteudo"
+    reais = [p for p in palavras if _PALAVRA_DE_VERDADE.fullmatch(p) and not _TECLADO.fullmatch(p)]
+    if len(reais) >= 3 and 2 * len(reais) >= len(palavras):
+        return "conteudo"                   # 14/12: "Se assim pudermos conversar melhor", "Uma vez só / Mas pouco dias"
     return "desconexo"
 
 
@@ -513,8 +528,10 @@ def _sem_conteudo(entrada: Entrada, produto: Any, saida: Saida, primeira: bool) 
     letras = re.sub(r"[^A-Za-zÀ-ÿ ]", "", _FIGURINHA.sub(" ", " ".join(entrada.novas))).strip()
     pediu_algo = any("?" in str(m.get("texto") or "") for m in _ultima_resposta_da_ia_brutas(entrada.historico))
     so_risada = all(_TECLADO.fullmatch(p) for p in normalizar_texto(letras).split()) if letras else True
-    if letras and not so_risada and pediu_algo and desconexas < 2:
-        # Letras soltas depois de uma pergunta: não entendeu, pede para explicar (antes do "Quero te ajudar").
+    if tipo == "vazio" and letras and not so_risada and pediu_algo and desconexas < 2:
+        # Letras soltas depois de uma pergunta ("H", "AHV"): não entendeu, pede para explicar (antes do "Quero te
+        # ajudar"). Palavra inteira que o motor não conhece ("Amputação", "Tbom", "Oque", 14/12) não é letra solta: a
+        # IA lê pela conversa (o "Não entendi bem" ia para respostas claras).
         return {"linha": LINHA_NAO_ENTENDI.format(texto=" ".join(entrada.novas).strip()[:40])}
     if seguidas >= 2:
         return {"linha": LINHA_SEM_CONTEUDO.format(pendente=_pergunta_pendente(entrada, produto))}
@@ -680,7 +697,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # BPC P18: "Sair", "Stop", "Descadastrar" sozinhos (o extrator nem sempre marcava).
         extracao.intencoes["pediu_para_parar"] = True
         saida.intencoes = extracao.intencoes
-    if _vai_procurar(entrada.novas) and not extracao.intencoes.get("pausa_temporaria"):
+    if (_vai_procurar(entrada.novas) or _sai_e_volta_depois(entrada.novas)) \
+            and not extracao.intencoes.get("pausa_temporaria"):
         extracao.intencoes["pausa_temporaria"] = True
         saida.intencoes = extracao.intencoes
     if extracao.intencoes.get("pediu_para_parar") and _para_e_pra_quem(entrada.novas):
@@ -1142,7 +1160,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if saida.intencoes.get("pausa_temporaria"):
         # BPC P18 / Autismo P38: pausa com volta. A IA responde uma vez, o lead segue aberto e o follow-up fica
         # PAUSA_TEMPORARIA_HORAS para depois (o pipeline lê saida.contexto["pausa_temporaria"] ao agendar).
-        linhas.append("\n" + LINHA_PAUSA_TEMPORARIA)
+        linhas.append("\n" + (LINHA_PAUSA_VOLTA_DEPOIS if _sai_e_volta_depois(entrada.novas) else LINHA_PAUSA_TEMPORARIA))
         horas = horas_da_pausa(entrada.novas)
         saida.contexto["pausa_temporaria"] = {"horas": horas}
         prazo = f"{horas // 24} dias" if horas >= 48 else f"{horas} horas"
@@ -1553,7 +1571,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 guardas.append(_Guarda("ja_respondida_na_conversa", ORIENTACAO_JA_RESPONDIDA.format(
                     prova=verificacao.prova[:200], pergunta=verificacao.pergunta[:200])))
             elif verificacao is not None:
+                antes = mensagens
                 mensagens = _sem_a_pergunta(mensagens, verificacao.pergunta)
+                # 14/12 (Fernando, 6ef72c88): a repetição só apareceu na 2ª tentativa; a pergunta saiu, sobrou
+                # "Entendi." e a conversa parou (sem a pergunta de reserva, que só ia quando a 1ª tinha sido barrada).
+                repeticao_barrada = repeticao_barrada or mensagens != antes
             if (_tentativa == 1 and repeticao_barrada and not destino and etapa not in ETAPAS_SEM_PERGUNTA_NO_FIM
                     and not _resposta_pede_algo(mensagens)):
                 # A IA tirou a pergunta repetida e não pôs outra: sem pergunta a conversa para. Vai o próximo dado
@@ -2542,7 +2564,9 @@ _CONFIRMACAO_DO_CONTRATO = re.compile(r"\b(?:posso gerar|esta tudo (?:certo|corr
 
 def _frases_de_pergunta(texto: str) -> list[str]:
     """Cada pergunta do texto, sem o "?" do fim."""
-    return [p.strip().rstrip("?").strip() for p in re.findall(r"[^?.!\n]*\?", texto or "") if p.strip(" ?")]
+    # "R$ 1.500, certo?": o ponto entre dígitos não fecha a frase (14/12, Fernando: o eco saiu e ficou "recebe R$ 1.").
+    return [p.strip().rstrip("?").strip() for p in re.findall(r"(?:[^?.!\n]|(?<=\d)\.(?=\d))*\?", texto or "")
+            if p.strip(" ?")]
 
 
 def _do_roteiro(frase: str, sistema_normal: str) -> bool:
@@ -2662,6 +2686,15 @@ def _so_a_tag(frase: str, normal: str) -> bool:
     return not _PERGUNTA_DE_FATO.search(antes)
 
 
+def _sem_espacos_sobrando(texto: str) -> str:
+    """Depois de tirar uma frase do balão: espaços duplos saem, mas a quebra de linha fica (14/12, 330b1434: o resumo do
+    Desqualificado perdeu as quebras e a última linha colou na pergunta seguinte, "...da última empresa Antes de
+    encerrar, pode me avaliar...")."""
+    texto = re.sub(r"[ \t]{2,}", " ", texto)
+    texto = re.sub(r"[ \t]*\n[ \t]*", "\n", texto)
+    return re.sub(r"\n{3,}", "\n\n", texto).strip()
+
+
 def _sem_eco_de_confirmacao(saida: Saida, mensagens: list[dict[str, Any]], sistema: str,
                             contrato: bool) -> list[dict[str, Any]]:
     """Tira a pergunta-eco ("Você recebeu auxílio-doença por 8 meses, certo?") quando o turno já tem outra pergunta.
@@ -2683,8 +2716,12 @@ def _sem_eco_de_confirmacao(saida: Saida, mensagens: list[dict[str, Any]], siste
             continue
         texto = str(m.get("texto") or "")
         for frase in tirar[i]:
-            texto = texto.replace(frase + "?", "", 1).replace(frase.strip() + "?", "", 1)
-        texto = re.sub(r"\s{2,}", " ", texto).strip()
+            linha_inteira = re.compile(r"(?m)^[ \t]*" + re.escape(frase.strip()) + r"\?[ \t]*\n")
+            if linha_inteira.search(texto):
+                texto = linha_inteira.sub("", texto, count=1)      # a pergunta era a linha inteira: a linha sai
+            else:
+                texto = texto.replace(frase + "?", "", 1).replace(frase.strip() + "?", "", 1)
+        texto = _sem_espacos_sobrando(texto)
         if len(re.sub(r"\W", "", texto)) >= 2:
             saida_msgs.append({**m, "texto": texto})
     saida.eventos.append(_evento("eco_de_confirmacao", "info", "lawchat",
@@ -2766,7 +2803,7 @@ def _resumo_de_um_item(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return saida
 
 
-_FRASE = re.compile(r"[^.!?\n]+[.!?]*")
+_FRASE = re.compile(r"(?:[^.!?\n]|(?<=\d)\.(?=\d))+[.!?]*")      # "R$ 1.500" e "12.345" não se partem no ponto
 _SAUDACAO = re.compile(r"^\s*(?:ola|oi|bom dia|boa tarde|boa noite|seja bem vind\w*|me chamo|aqui e)\b")
 _RISCO_A_VIDA = re.compile(
     r"\b(?:me matar|vou me matar|quero morrer|queria morrer|prefiro morrer|vontade de morrer|tirar (?:a )?minha (?:propria )?vida|"
@@ -2898,6 +2935,22 @@ def _vai_procurar(novas: list[str]) -> bool:
     return bool(fala) and len(fala) <= 90 and bool(_VAI_PROCURAR.search(fala))
 
 
+# 14/12 (Coelho, 85a7f4c5): "estou indo trabalhar agora só no horário de almoço falo com vc" e a IA seguiu com a
+# próxima pergunta do roteiro (o extrator não marcou a pausa). Aviso de que sai e volta a falar depois é pausa.
+_QUANDO_VOLTA = (r"(?:depois|mais tarde|(?:no|na) (?:horario|hora) d[oe] almoco|no almoco|a noite|de noite|a tarde|"
+                 r"amanha|quando (?:eu )?(?:sair|chegar|voltar|puder|tiver tempo|largar))")
+_FALO_DEPOIS = re.compile(
+    r"\b(?:falo|converso|respondo|te chamo|te respondo|volto|te retorno)\b(?: com (?:voce|vc|a senhora|o "
+    r"senhor|tigo))?(?: \w+){0,2} " + _QUANDO_VOLTA + r"\b|\b" + _QUANDO_VOLTA
+    + r" (?:eu )?(?:falo|converso|respondo|te chamo|volto|te respondo|te retorno)\b")
+
+
+def _sai_e_volta_depois(novas: list[str]) -> bool:
+    fala = normalizar_texto(" ".join(str(t or "") for t in novas))
+    return bool(fala) and len(fala) <= 160 and "?" not in " ".join(str(t or "") for t in novas) \
+        and bool(_FALO_DEPOIS.search(fala))
+
+
 def _so_texto_de_anuncio(entrada: Entrada) -> bool:
     if not any(m.get("autor") == "você" for m in entrada.historico):
         return False
@@ -2914,6 +2967,8 @@ def horas_da_pausa(novas: list[str]) -> int:
     if _PAUSA_DE_HORAS.search(fala) or _VAI_PROCURAR.search(fala):
         return 4
     return PAUSA_TEMPORARIA_HORAS
+LINHA_PAUSA_VOLTA_DEPOIS = ("(sistema) O lead avisou que vai sair agora e fala depois: responda só \"Combinado, fico no "
+                            "aguardo 💛\" (pode usar o nome dele), sem nenhuma pergunta do roteiro.")
 LINHA_PAUSA_TEMPORARIA = ("(sistema) O lead pediu um tempo: responda só \"Claro, cuide disso com calma. Quando puder, é "
                           "só me chamar aqui que seguimos de onde paramos 💛\".")
 # Uma palavra só, a mensagem inteira: pedido para parar sem depender do extrator. "Pare" e "cancelar" sozinhos ficam com
@@ -4313,7 +4368,8 @@ _VAI_FAZER_DEPOIS = re.compile(
     r"(?:a|na) hora que (?:eu |ela |ele )?(?:chegar|puder)|ja ja|so um (?:instante|minuto|momento)|"
     r"(?:to|tou|estou|ta|esta) (?:no|na|indo pr[oa]) (?:medico|consulta|trabalho|hospital|posto)|"
     r"(?:ela|ele) nao (?:se encontra|esta|ta) (?:em casa|aqui)|"
-    r"(?:segunda|amanha|depois) (?:a gente )?(?:conversa|fala)\w*|conversamos (?:depois|segunda|amanha))\b")
+    r"(?:segunda|amanha|depois) (?:a gente )?(?:conversa|fala)\w*|conversamos (?:depois|segunda|amanha))\b"
+    r"|" + _FALO_DEPOIS.pattern)
 # Despedida na ÚLTIMA mensagem do lote (inteira, normalizada): "fica com Deus", "obrigada, boa noite", "até amanhã".
 # "Boa noite", "boa tarde" e "bom dia" sozinhos costumam ser cumprimento: só valem depois de obrigado, ok, tá ou
 # combinado. As até 3 palavras do fim ("até amanhã, dona Maria") não podem trazer assunto ("..., tenho uma dúvida").
@@ -7310,14 +7366,33 @@ def _sem_a_pergunta(mensagens: list[dict[str, Any]], pergunta: str) -> list[dict
     """2ª tentativa ainda perguntou o que o lead já respondeu: a frase sai (o resto da resposta fica)."""
     alvo = normalizar_texto(pergunta)
     ficam = []
+    anterior_tirada = False
     for m in mensagens:
         if m.get("tipo") != "texto":
             ficam.append(m)
+            anterior_tirada = False
             continue
-        frases = _FRASE.findall(str(m.get("texto") or ""))
-        boas = [f for f in frases if not ("?" in f and (normalizar_texto(f).strip() in alvo or alvo in normalizar_texto(f)
-                                                         or _mesmo_assunto_da_pergunta(f, pergunta)))]
-        texto = " ".join(f.strip() for f in boas if f.strip())
+        original = str(m.get("texto") or "")
+        achadas = list(_FRASE.finditer(original))
+        frases = [a.group(0) for a in achadas]
+        boas = []
+        texto, fim = "", 0                   # o texto sem as frases tiradas, com as quebras de linha do original
+        for achada in achadas:
+            f = achada.group(0)
+            if "?" in f and (normalizar_texto(f).strip() in alvo or alvo in normalizar_texto(f)
+                             or _mesmo_assunto_da_pergunta(f, pergunta)):
+                anterior_tirada = True
+            elif anterior_tirada and f.strip() and _complemento_da_anterior(f, outro_balao=True):
+                anterior_tirada = True       # 14/12 (Alves): "Pode ser aproximado." ficava sozinho sem a pergunta
+            else:
+                boas.append(f)
+                anterior_tirada = anterior_tirada and not f.strip()
+                continue
+            texto += original[fim:achada.start()]
+            fim = achada.end()
+            if original[fim:fim + 1] == "\n" and (achada.start() == 0 or original[achada.start() - 1] == "\n"):
+                fim += 1                     # a frase era a linha inteira: a linha sai junto
+        texto = _sem_espacos_sobrando(texto + original[fim:]) if len(boas) != len(frases) else original.strip()
         if texto:
             ficam.append(m if len(boas) == len(frases) else {**m, "texto": texto})
     return ficam if any(m.get("tipo") == "texto" for m in ficam) else mensagens
@@ -9987,13 +10062,16 @@ ORIENTACAO_PROMESSA_DE_ANALISE = ("Não prometa análise, cálculo nem reavalia�
 # Auditoria de 10/12: a trava tirava a pergunta e o complemento dela ficava sozinho no balão ("Pode ser aproximado.",
 # "Se sim, por quanto tempo?", "Se não lembrar, tudo bem."). O complemento sai junto com a pergunta barrada.
 _COMPLEMENTO = re.compile(r"^(?:e |ou )?(?:se (?:sim|nao|for|lembrar|souber|tiver)|caso (?:sim|nao|tenha|lembre)|"
-                          r"pode ser (?:aproximad\w*|mais ou menos|so o ano)|(?:mesmo )?que seja (?:aproximad\w*|"
-                          r"mais ou menos)|nao precisa ser exat\w*|por quanto tempo|quanto tempo|quando|qual|desde quando)\b")
+                          r"pode ser (?:aproximad\w*|mais ou menos|so o ano|(?:so )?(?:o )?(?:mes|ano)\b)|"
+                          r"(?:mesmo )?que seja (?:aproximad\w*|mais ou menos)|mesmo que aproximad\w*|"
+                          r"nao precisa ser exat\w*|por quanto tempo|quanto tempo|quando|qual|desde quando)\b")
 
 
-def _complemento_da_anterior(frase: str) -> bool:
+def _complemento_da_anterior(frase: str, outro_balao: bool = False) -> bool:
+    """Frase que só completa a pergunta tirada logo antes ("Pode ser aproximado."). No balão seguinte (14/12, Alves:
+    a pergunta saiu e "Pode ser aproximado." foi sozinho), só o complemento de verdade, nunca uma frase curta qualquer."""
     texto = normalizar_texto(frase)
-    return bool(_COMPLEMENTO.search(texto)) or len(texto.split()) <= 3
+    return bool(_COMPLEMENTO.search(texto)) or (not outro_balao and len(texto.split()) <= 3)
 
 
 def _balao_quebrado(texto: str, fatos: dict[str, Any]) -> bool:
@@ -10047,23 +10125,26 @@ def _recortar(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], c
     tiradas: list[str] = []
     ficam: list[dict[str, Any]] = []
     ja_tem_pergunta = False
+    anterior_tirada = False                  # a última frase do balão anterior saiu (o complemento dela sai junto)
     for m in mensagens:
         if m.get("tipo") != "texto":
             ficam.append(m)
+            anterior_tirada = False
             continue
         texto = str(m.get("texto") or "")
         if re.search(r"(?m)^\s*(?:[-•·*]|\d+[.)]|[^\n:?]{1,30}:\s)", texto) and not (
                 codigos & {"recebeu_sem_arquivo", "dado_do_escritorio_de_modelo"}):
             ficam.append(m)                  # lista ou resumo de dados ("Nome: ..."): não se recorta
             ja_tem_pergunta = ja_tem_pergunta or "?" in texto
+            anterior_tirada = False
             continue
         partes = []
         tiradas_aqui = 0
-        anterior_tirada = False
+        outro_balao = anterior_tirada
         # Frase = até o ponto seguido de espaço (o CNPJ "12.345.678/0001-90" e o "R$ 1.750" ficam inteiros).
         for frase in (f + " " for f in re.split(r"(?<=[.!?…])\s+|\n+", texto) if f.strip()):
             if _frase_barrada(entrada, saida, frase, codigos, valores) or (
-                    anterior_tirada and _complemento_da_anterior(frase)):
+                    anterior_tirada and _complemento_da_anterior(frase, outro_balao and not partes and not tiradas_aqui)):
                 tiradas.append(frase.strip())
                 tiradas_aqui += 1
                 anterior_tirada = True

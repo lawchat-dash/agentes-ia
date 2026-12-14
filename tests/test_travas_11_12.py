@@ -76,7 +76,8 @@ def test_resumo_com_pendente():
 def test_frase_tirada_nao_cola_o_texto():
     msgs = [{"tipo": "texto", "texto": "Olá! Sou a Emma, do ESCRITÓRIO\nVou te fazer perguntas. Para quem é o benefício?"}]
     saida = turno._sem_a_pergunta(msgs, "Para quem é o benefício?")
-    assert saida[0]["texto"] == "Olá! Sou a Emma, do ESCRITÓRIO Vou te fazer perguntas."
+    # 14/12: a quebra de linha do original fica (antes virava espaço; o importante é não colar as palavras).
+    assert saida[0]["texto"] == "Olá! Sou a Emma, do ESCRITÓRIO\nVou te fazer perguntas."
 
 
 def test_confirmacao_no_meio_do_balao():

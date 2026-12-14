@@ -100,23 +100,42 @@ def ddi_aceito(numero: str | None, *configs: dict[str, Any] | None) -> bool:
     return any(numero.startswith(d) for d in aceitos)
 
 
+# 14/12 (Elson, lead real do BPC): 20+ mensagens curtas e diferentes pedindo ajuda ("Ver ai pra mim por favor", "Os
+# documentos", "ninguém me responde") chegaram juntas; o filtro achou que era robô e tirou a IA por 1 hora. Robô e spam
+# repetem o mesmo texto; gente escreve frases diferentes. Texto variado só vira rajada acima de MULTIPLO_TEXTO_VARIADO
+# vezes o limite.
+MULTIPLO_TEXTO_VARIADO = 3
+FRACAO_TEXTO_VARIADO = 0.6
+
+
+def _chave_do_texto(texto: str | None) -> str | None:
+    limpo = " ".join(str(texto or "").lower().split())
+    return limpo or None
+
+
 class ControleDeRajada:
     """Conta mensagens recentes por lead, em memória. Serve para frear robô ou spam, não para cobrar."""
 
     def __init__(self) -> None:
-        self._marcas: dict[str, deque[float]] = {}
+        self._marcas: dict[str, deque[tuple[float, str | None]]] = {}
 
-    def registrar(self, chave: str, regras: Regras, agora: float | None = None) -> bool:
-        """Registra uma mensagem; devolve True se passou do limite na janela."""
+    def registrar(self, chave: str, regras: Regras, agora: float | None = None, texto: str | None = None) -> bool:
+        """Registra uma mensagem; devolve True se passou do limite na janela. Com o texto de cada mensagem: lote de
+        textos variados (pessoa escrevendo) só passa do limite com MULTIPLO_TEXTO_VARIADO vezes mais mensagens."""
         instante = time.monotonic() if agora is None else agora
         fila = self._marcas.setdefault(chave, deque())
-        fila.append(instante)
-        while fila and instante - fila[0] > regras.rajada_segundos:
+        fila.append((instante, _chave_do_texto(texto)))
+        while fila and instante - fila[0][0] > regras.rajada_segundos:
             fila.popleft()
         if len(self._marcas) > 50_000:             # não cresce sem limite
-            for velha in [k for k, f in self._marcas.items() if not f or instante - f[-1] > regras.rajada_segundos][:10_000]:
+            for velha in [k for k, f in self._marcas.items()
+                          if not f or instante - f[-1][0] > regras.rajada_segundos][:10_000]:
                 del self._marcas[velha]
-        return len(fila) > regras.rajada_mensagens
+        if len(fila) <= regras.rajada_mensagens:
+            return False
+        textos = [t for _, t in fila if t]
+        variado = len(textos) == len(fila) and len(set(textos)) >= FRACAO_TEXTO_VARIADO * len(fila)
+        return not variado or len(fila) > regras.rajada_mensagens * MULTIPLO_TEXTO_VARIADO
 
 
 @dataclass
@@ -138,8 +157,10 @@ def decidir(evento: Evento, regras: Regras, rajada: ControleDeRajada, agora: dat
         atraso = int((agora - evento.enviada_em).total_seconds() // 60)
         return Decisao(False, "mensagem_atrasada", detalhe=f"{atraso} min",
                        avisar=f"Mensagem chegou {atraso} min depois de enviada; a IA não respondeu para não falar fora de hora.")
-    if rajada.registrar(f"{evento.numero_canal}:{evento.numero_lead}", regras):
+    if rajada.registrar(f"{evento.numero_canal}:{evento.numero_lead}", regras,
+                        texto=evento.texto if evento.tipo == "texto" else None):
         return Decisao(False, "rajada", pausar_lead=True,
                        avisar=f"Mais de {regras.rajada_mensagens} mensagens em {int(regras.rajada_segundos)} s: "
-                              "a IA saiu da conversa por 1 hora (parece robô ou spam).")
+                              "a IA saiu da conversa por 1 hora (parece robô ou spam) e responde a última mensagem "
+                              "quando a pausa acabar.")
     return Decisao(True)
