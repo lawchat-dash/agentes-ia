@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from app import cobranca
 from app.notificacoes import fuso
-from tests.test_pipeline import LEAD, SIMPLES, montar, webhook
+from tests.test_pipeline import CANAL, LEAD, SIMPLES, montar, webhook
 from tests.test_turno import extrai, fala
 
 
@@ -62,32 +62,21 @@ async def test_ia_desligada_no_escritorio_nota_clara():
 
 
 # ----------------------------------------------------------------------------- IA desativada nesta conversa
-async def test_ia_desativada_na_conversa_sem_prazo_nota_uma_vez():
+async def test_ia_desligada_de_vez_nao_recebe_nota_nenhuma():
+    # Dono, 14/12 (Karina): IA desligada de vez pela equipe (sem prazo) = nenhuma nota da IA na conversa, nem quando o
+    # lead escreve, nem quando a equipe fala (antes: "O lead escreveu, mas a IA está desativada" e "IA pausada... volta").
     atendimento, repo, helena = montar(SIMPLES)
     await _manda(atendimento, "oi")
     lead = _lead(repo)
-    lead.estado, lead.motivo_estado = "pausado", "desativada_pela_equipe"
+    lead.estado, lead.motivo_estado, lead.pausado_ate = "pausado", "desativada_pela_equipe", None
+    antes = list(_notas(repo))
     await _manda(atendimento, "tem alguém?", "???")
-    assert len(helena.enviadas) == 1
-    desativada = [n for n in _notas(repo) if n.startswith("⏸️")]
-    assert desativada == [atendimento.NOTAS_DE_PROBLEMA["ia_desativada"]]
-    assert "desativada" in desativada[0] and "Helena" not in desativada[0] and "tire a etiqueta" not in desativada[0]
-
-
-async def test_ia_desativada_ha_pouco_nao_repete_a_nota_da_desativacao():
-    atendimento, repo, _ = montar(SIMPLES)
-    await _manda(atendimento, "oi")
-    lead = _lead(repo)
-    lead.estado, lead.motivo_estado = "pausado", "desativada_pela_equipe"
-    # A nota DES-... que app/ia_controle deixou na hora de desativar.
-    await repo.enfileirar_acoes(id_escritorio="esc-1", id_lead=lead.id, id_turno=None, acoes=[
-        {"tipo": "nota", "chave_unica": f"{lead.id}:ia:DES-ABC123:nota", "dados": {"texto": "🤖 IA desativada"}}])
-    await _manda(atendimento, "oi?")
-    assert not any(n.startswith("⏸️") for n in _notas(repo))
-    # Mais de 6 h depois da desativação: agora a nota sai.
-    repo.acoes[-1]["criada_em"] = datetime.now(timezone.utc) - timedelta(hours=7)
-    await _manda(atendimento, "oi??")
-    assert [n for n in _notas(repo) if n.startswith("⏸️")] == [atendimento.NOTAS_DE_PROBLEMA["ia_desativada"]]
+    equipe = webhook("*Karina:* Bom dia! Karina aqui.", de=CANAL, para=LEAD, direcao="TO_HUB", origem="DEFAULT", evento="MESSAGE_SENT")
+    await atendimento.receber(equipe)
+    await atendimento.aguardar_esperas()
+    await _manda(atendimento, "obrigado")
+    assert len(helena.enviadas) == 1 and _notas(repo) == antes
+    assert lead.estado == "pausado" and lead.motivo_estado == "desativada_pela_equipe" and lead.pausado_ate is None
 
 
 async def test_ia_desativada_com_prazo_diz_ate_quando_e_guarda_a_mensagem():

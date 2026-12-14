@@ -659,6 +659,13 @@ class Atendimento:
             log.exception("falha ao conferir se o lead %s já falou", lead.id)
             return True
 
+    @classmethod
+    def _desligada_de_vez(cls, lead: Lead) -> bool:
+        """A equipe desligou a IA desta conversa sem prazo de volta (etiqueta, botão ou painel). Dono, 14/12 (Karina):
+        conversa com a IA desligada de vez não recebe nota nenhuma da IA ("o lead escreveu, mas a IA está desativada",
+        "IA pausada... volta às", avisos). A única nota é a confirmação de quando a equipe desliga (DES-..., ia_controle)."""
+        return lead.estado == "pausado" and lead.motivo_estado == cls.DESATIVADA_PELA_EQUIPE and lead.pausado_ate is None
+
     @staticmethod
     def _pausa_por_humano(lead: Lead, agente: Agente | None) -> dict[str, Any] | None:
         """Atendente falou: a IA sai da conversa por um tempo. Cada fala reinicia a contagem. None = não mexe."""
@@ -1750,7 +1757,7 @@ class Atendimento:
         IA desta conversa) há menos de 6 h (a nota DES-... está logo acima) e no máximo 1 a cada 6 h (_nota_de_problema).
         Número fora da lista de teste ou IA que não atenderia de qualquer jeito (agente pausado...): sem nota."""
         modo = modo or (agente.modo if agente else "teste")
-        if modo == "laboratorio" or not lead.id_sessao_helena:
+        if modo == "laboratorio" or not lead.id_sessao_helena or self._desligada_de_vez(lead):
             return
         etapa = agente.etapa_por_id(lead.id_etapa) if agente else None
         if self._por_que_nao_atende(escritorio, agente, replace(lead, estado="ativo", motivo_estado=None), etapa, modo):
@@ -1866,6 +1873,8 @@ class Atendimento:
         if not lead.id_sessao_helena:
             return
         if lead.id_canal and await self.repo.agente_do_canal(lead.id_canal) is None:
+            return
+        if self._desligada_de_vez(lead):
             return
         await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=[
             {"tipo": "nota", "chave_unica": chave, "dados": {"texto": texto}}])
@@ -2301,7 +2310,7 @@ class Atendimento:
             tipo, detalhe, inteiro = ("sinal_sem_pausa" if sem_pausa else "sinal",
                                       automacoes.NOMES_SINAIS.get(sinal, sinal.replace("_", " ")), True)
         modelo = self.NOTAS_DE_PROBLEMA.get(tipo)
-        if not modelo or not lead.id_sessao_helena:
+        if not modelo or not lead.id_sessao_helena or self._desligada_de_vez(lead):
             return
         if tipo in self.NOTAS_QUE_PAUSAM:
             modelo += self.RELIGAR_PELA_ETIQUETA
