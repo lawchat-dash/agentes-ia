@@ -1520,6 +1520,15 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # 10/12 (lead real, lead B): "pensão por morte do meu marido" e a IA perguntou 2 vezes se era do INSS ou
             # alimentícia (pergunta do BPC). No auxílio-acidente a pensão não muda nada (dono, 10/12).
             guardas.append(_Guarda("pensao_no_auxilio", ORIENTACAO_PENSAO_NO_AUXILIO))
+        if (_familia(produto) == "auxilio_acidente" and etapa in ("sdr", "periododegraca", "closer")
+                and _promete_seguir_sem_documento(produto, saida, textos_ditos)):
+            guardas.append(_Guarda("seguir_sem_documento", ORIENTACAO_SEGUIR_SEM_DOCUMENTO))     # leve: a frase sai
+        if etapa == "desqualificado" and destino in ("", "desqualificado") \
+                and _desfaz_desqualificacao(entrada, produto, saida, textos_ditos):
+            guardas.append(_Guarda("desfaz_desqualificacao", ORIENTACAO_DESFAZ_DESQUALIFICACAO))  # leve: a frase sai
+        if etapa == "periododegraca" and destino not in ("closer", "desqualificado") \
+                and _periodo_coberto_parado(entrada, produto, saida, textos_ditos):
+            guardas.append(_Guarda("periodo_coberto_parado", ORIENTACAO_PERIODO_COBERTO_PARADO))
         if _so_eco_do_lead(entrada, textos_ditos):
             guardas.append(_Guarda("eco_sozinho", ORIENTACAO_ECO_SOZINHO))
         elif textos_ditos and all(_balao_so_eco(entrada, t) for t in textos_ditos):
@@ -4638,7 +4647,9 @@ _OBJECOES_DO_LEAD: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str]], ..
      re.compile(r"\bpensar\b")),
     ("demora", re.compile(r"\b(?:demora|demoram|demorar|demorando) (?:muito|demais|anos|uma eternidade)\b|\bmuito demorad\w*|"
                           r"\bperder (?:meu )?tempo\b"), re.compile(r"\bdemora")),
-    ("negaram", re.compile(r"\b(?:ja )?(?:me )?negaram\b|\bfoi negad\w*|\bindeferid\w*|\bja (?:tentei|dei entrada|pedi) "
+    # 14/12 (teste do Luna, Karina): "já dei entrada sozinha pelo Meu INSS" (pedido em análise) levou o áudio de "já
+    # tentei e negaram". Dar entrada ou pedir não é ter sido negado: só "negaram", "negado", "indeferido" e "já tentei".
+    ("negaram", re.compile(r"\b(?:ja )?(?:me )?negaram\b|\bfoi negad\w*|\bindeferid\w*|\bja tentei "
                            r"(?:no |pelo )?(?:inss|beneficio|antes|sozinh)"), re.compile(r"\bneg(?:ad\w*|aram|ou)\b")),
     ("sem_tempo", re.compile(r"\bnao tenho tempo\b|\bsem tempo (?:agora|pra isso|para isso)\b|\bto sem tempo\b"),
      re.compile(r"\bnao tenho tempo\b|\btempo agora\b")),
@@ -4697,6 +4708,8 @@ def _objecao_do_lead(entrada: Entrada, produto: Any, etapa: str,
             # 12/12 (varredura, leads 7e706c98 e bf2f9c24): "caro" dos remédios e "demora muito" da fila do SUS viraram o
             # áudio de "está caro" e o de "demora" do escritório. A objeção é sobre o escritório ou o INSS.
             continue
+        if chave == "negaram" and str(entrada.fatos.get("pedido_bpc") or "") in ("primeiro", "em_analise", "na_justica"):
+            continue                              # pedido que não foi negado nunca leva o áudio de "já negaram"
         for o in objecoes:
             titulo = normalizar_texto(str(o.get("objecao") or ""))
             if not do_titulo.search(titulo) or (chave == "audio" and re.search(r"\brobo\b", titulo)):
@@ -10161,6 +10174,61 @@ ORIENTACAO_JA_RECEBE_AA = (
     "O lead disse que já recebe o auxílio-acidente (\"{trecho}\"): o caso não segue, nem para revisão ou recálculo do "
     "valor. Marque transferir_para = \"desqualificado\" nesta resposta e siga a regra de desqualificação, sem "
     "confirmar de novo.")
+# Teste do GPT-6 Luna (14/12, Coelho, documento médico desqualifica): "não tenho nenhum documento médico" e a IA disse
+# "Dá para seguir: depois do contrato a gente ajuda a buscar os documentos"; desqualificou na resposta seguinte e, no
+# Desqualificado, pediu desculpas e voltou atrás ("não ter documento, por si só, não é motivo"). Com a opção ligada, a
+# IA nunca promete seguir sem documento; no Desqualificado, nunca desfaz a decisão sem o lead corrigir o motivo.
+_SEGUE_SEM_DOCUMENTO = re.compile(
+    r"\bda (?:pra|para) seguir\b|\b(?:podemos|conseguimos|vamos) seguir\b|\b(?:a gente|nos|o escritorio|a equipe) (?:te )?"
+    r"ajuda\w* a (?:buscar|conseguir|levantar|providenciar|pedir)\b|\bajudamos a (?:buscar|conseguir|levantar)\b|"
+    r"\bnao precisa (?:de |ter )?(?:documento|laudo|atestado|ir ao medico)\b")
+ORIENTACAO_SEGUIR_SEM_DOCUMENTO = (
+    "O lead disse que não tem documento médico da época do acidente e, neste escritório, isso desqualifica. Não diga que "
+    "dá para seguir nem que o escritório ajuda a buscar os documentos. Se ele ainda não confirmou, confirme uma vez, numa "
+    "pergunta curta: \"Só pra eu não errar: você não tem nenhum documento médico da época do acidente, nem atestado, "
+    "exame ou registro no hospital ou posto?\". Se ele já confirmou, marque transferir_para = \"desqualificado\".")
+_DESFAZ_DESQUALIFICACAO = re.compile(
+    r"\bpeco desculpas? (?:pela|por) (?:a )?(?:informacao|resposta|mensagem) anterior\b|\bme enganei\b|"
+    r"\b(?:informacao|resposta) anterior (?:estava )?(?:errada|incorreta|equivocada)\b|\bpor si so,? nao e motivo\b|"
+    r"\bnao e motivo (?:para|pra) (?:dizer|desqualificar|encerrar|desistir)\b|\balguma (?:dessas|destas) informacoes "
+    r"mudou\b|\b(?:ainda )?(?:da|podemos|conseguimos) (?:pra |para )?seguir com (?:o|seu|o seu) (?:pedido|caso)\b")
+ORIENTACAO_DESFAZ_DESQUALIFICACAO = (
+    "O caso já foi desqualificado pelo motivo do roteiro e o lead não trouxe informação nova que mude esse motivo. Não "
+    "peça desculpas pela resposta anterior, não diga que ainda dá para seguir e não reabra a qualificação. Responda com "
+    "acolhimento, em 1 ou 2 frases, mantendo a decisão; se ele tiver algo novo do caso, pode contar.")
+# Teste do GPT-6 Luna (14/12, período de graça): saiu da carteira 7 meses antes do acidente, com seguro-desemprego; a
+# conta já dizia "coberta", mas a IA perguntou de novo do seguro e recusou o contrato 3 vezes ("primeiro preciso concluir
+# a conferência do seu vínculo"). Com a conta fechada em "dentro", a conferência acabou: segue para o Closer.
+_CONFERE_VINCULO = re.compile(
+    r"\bconferencia\b|\bconferir (?:o |seu |o seu )?vinculo\b|\bseguro[ -]?desemprego\b|\bquando (?:voce )?saiu\b|"
+    r"\bdata (?:da|de) (?:sua )?(?:saida|demissao)\b|\bconcluir\b.{0,40}\bvinculo\b|\bvinculo com o inss\b")
+ORIENTACAO_PERIODO_COBERTO_PARADO = (
+    "Pelos FATOS DO SISTEMA a pessoa estava coberta pelo INSS na data do acidente: a conferência do vínculo está "
+    "concluída. Não pergunte de novo datas, seguro-desemprego nem vínculo e não diga que ainda está conferindo. Se não "
+    "falta outra pergunta do roteiro, passe o lead para o Closer agora (transferir_para = \"closer\", com a frase de "
+    "passagem).")
+
+
+def _promete_seguir_sem_documento(produto: Any, saida: Saida, textos: list[str]) -> bool:
+    from app.cerebro import catalogo
+
+    return (catalogo.desqualifica_sem_documento_medico(getattr(produto, "config", {}) or {})
+            and str(saida.fatos_depois.get("documento_medico") or "") == "nao"
+            and any(_SEGUE_SEM_DOCUMENTO.search(normalizar_texto(t or "")) for t in textos))
+
+
+def _desfaz_desqualificacao(entrada: Entrada, produto: Any, saida: Saida, textos: list[str]) -> bool:
+    return (any(_DESFAZ_DESQUALIFICACAO.search(normalizar_texto(t or "")) for t in textos)
+            and not _corrigiu_o_motivo(entrada, produto, saida))
+
+
+def _periodo_coberto_parado(entrada: Entrada, produto: Any, saida: Saida, textos: list[str]) -> bool:
+    if not any(_CONFERE_VINCULO.search(normalizar_texto(t or "")) for t in textos):
+        return False
+    cobertura = contexto.cobertura_na_data_do_acidente(saida.fatos_depois, _regras_do_periodo(entrada, produto))
+    return bool(cobertura) and cobertura[0] == "dentro"
+
+
 _NOME_DO_AUXILIO_ACIDENTE = re.compile(r"\bauxilio[ -]?(?:de |do )?acidente\b|\bb ?36\b|\bb ?94\b")
 
 
@@ -10575,7 +10643,8 @@ TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "p
                       "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise",
                       "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado",
                       "documento_ja_enviado", "prova_rural_sem_rural", "pensao_no_auxilio",
-                      "nova_entrada_por_cima", "seguro_sem_carteira")
+                      "nova_entrada_por_cima", "seguro_sem_carteira", "seguir_sem_documento",
+                      "desfaz_desqualificacao")
 TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
@@ -10652,6 +10721,10 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
     if "nova_entrada_por_cima" in codigos and _NOVA_ENTRADA_POR_CIMA.search(normalizar_texto(frase)):
         return True
     if "seguro_sem_carteira" in codigos and "?" in frase and _PERGUNTA_DE_SAIDA_OU_SEGURO.search(normalizar_texto(frase)):
+        return True
+    if "seguir_sem_documento" in codigos and _SEGUE_SEM_DOCUMENTO.search(normalizar_texto(frase)):
+        return True
+    if "desfaz_desqualificacao" in codigos and _DESFAZ_DESQUALIFICACAO.search(normalizar_texto(frase)):
         return True
     return "promessa_de_analise" in codigos and bool(_PROMETE_ANALISE.search(normalizar_texto(frase)))
 
