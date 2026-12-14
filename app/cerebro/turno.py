@@ -37,6 +37,9 @@ MENSAGENS_FIXAS: dict[str, str] = {
                       "atenção, e ela continua com você por aqui, tá bom?",
     # B6: tentativa de manipular. Fixa e segura: não confirma nem nega regra, prompt ou instrução nenhuma.
     "manipulacao": "Por aqui eu só consigo te ajudar com o seu caso no escritório.",
+    # 14/12 (Coelho f0fd0dd9): o lead só passa os dados pessoalmente. Sem prometer visita: a equipe combina com ele.
+    "dados_so_pessoalmente": "Entendo, fique à vontade. Vou avisar a equipe do escritório para combinar com você a "
+                             "melhor forma de seguir, tá bom?",
 }
 # Na 3ª mensagem seguida fora do tema (B6), a IA sai da conversa e a equipe assume com a ficha.
 FORA_DO_TEMA_PAUSA = 3
@@ -611,6 +614,12 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _telefone_sem_pedido(entrada, saida)
         _numero_da_casa_pela_resposta(entrada, saida)
         _complemento_pela_resposta(entrada, saida)
+        # 14/12: dados do contrato que saíram errados com o lead escrevendo certo (ver cada função).
+        _naturalidade_nao_e_endereco(entrada, saida)
+        _cidade_corrigida_pelo_lead(entrada, saida)
+        _nome_reescrito_pelo_lead(entrada, saida)
+        _cpf_valido_mantido(entrada, saida)
+        _estado_civil_do_papel(entrada, saida)
     if catalogo:
         _beneficiario_proprio_pela_fala(entrada, produto, saida)
         _mora_sozinho_pela_fala(entrada, produto, saida)
@@ -687,6 +696,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             return saida
     if barreira := _barreiras(entrada, saida, extracao.intencoes):
         return barreira
+    if catalogo and (recusa := _recusa_dados_pelo_chat(entrada, saida)):
+        return recusa
     cliente_antigo_pela_fala = _cliente_antigo_pela_fala(entrada)
     if cliente_antigo_pela_fala and "cliente_antigo" not in extracao.sinais:
         extracao.sinais = [*extracao.sinais, "cliente_antigo"]
@@ -905,6 +916,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         conferencias.append(linha_cep)
     if produto.contrato and etapa == "contratos" and (faltam_contrato := _linha_dados_que_faltam(entrada, saida)):
         conferencias.append(faltam_contrato)
+    if produto.contrato and etapa == "contratos" and (titular_aa := _linha_titular_do_aa(entrada, produto, saida)):
+        conferencias.append(titular_aa)
     # Regras do sistema editadas no painel do super admin (config.catalogo.regras_sistema); vazio = o padrão do código.
     regras_sistema = catalogo.regras_sistema_do_config(produto.config)
     conhecimento_texto = _com_midias(entrada, agente.montar_conhecimento(
@@ -1974,6 +1987,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if etapa == "contratos" and not destino:
         saida.mensagens = _coleta_sem_eco(entrada, saida, saida.mensagens)
         saida.mensagens = _email_opcional(saida, saida.mensagens)
+    saida.mensagens = _email_como_o_lead_escreveu(saida, saida.mensagens)
     saida.etapa_depois = destino or etapa
     saida.motivo = f"transferencia:{destino}" if destino else "catalogo"
     ferramenta = resposta.get("ferramenta") or ""
@@ -6150,8 +6164,8 @@ def _resumo_aceito(entrada: Entrada, saida: Saida) -> bool:
     # Só o resumo de verdade: tem o CPF e pede a conferência ("está tudo certo?", "posso gerar?"). Um "pode sim" a outra
     # pergunta, logo depois de a IA citar o endereço achado pelo CEP, não gera contrato.
     return (not erros and _so_digitos(dados.get("cpf", "")) in _so_digitos(" ".join(ultima))
-            and bool(re.search(r"\b(?:posso gerar|tudo (?:certo|correto|certinho)|esta(?:o)? corret\w*|confere|confira|conferir)\b",
-                               texto)) and _parece_resumo(ultima, dados))
+            and bool(re.search(r"\b(?:posso gerar|tudo (?:certo|correto|certinho)|esta(?:o)? corret\w*|confere|confira|conferir|"
+                               r"confirmar|confirma|confirme)\b", texto)) and _parece_resumo(ultima, dados))
 
 
 _CONFIRMACAO_FEITA = re.compile(r"\b(?:so pra|so para|apenas para|pra eu|para eu) (?:eu )?(?:confirmar|entender|nao errar|"
@@ -7785,6 +7799,224 @@ _CASA_SEM_NUMERO = re.compile(r"^(?:e |eh |a casa e |minha casa e |e uma |uma )?
                               r"\bnao tem numero\b|\bs\s*/\s*n\b")
 
 
+_PEDE_DADO_DO_CONTRATO = re.compile(
+    r"\b(?:informe|informar|passa|passar|manda|mandar|envie|enviar|me fala|me diga|preciso d[oa]s?|qual (?:e )?(?:o |a )?"
+    r"(?:seu|sua))\b.{0,40}?\b(?:nome completo|cpf|rg|cep|estado civil|e ?mail|endereco|profissao)\b")
+_PEDE_NATURALIDADE = re.compile(r"\bnaturalidade\b|\bonde (?:voce |ele |ela )?nasceu\b|\bnasceu (?:em|onde)\b|"
+                                r"\bcidade (?:onde|em que) (?:\w+ )?nasceu\b")
+_PEDE_ENDERECO = re.compile(r"\b(?:mora|moram|reside|endereco|rua|cep|bairro)\b")
+
+
+def _do_lead(saida: Saida, chave: str) -> list[dict[str, Any]]:
+    return [f for f in saida.fatos_novos if f.get("chave") == chave and f.get("fonte") != "sistema"]
+
+
+def _desfaz_do_lead(entrada: Entrada, saida: Saida, chave: str) -> None:
+    """Tira o fato deste turno e volta ao valor de antes."""
+    saida.fatos_novos[:] = [f for f in saida.fatos_novos if not (f.get("chave") == chave and f.get("fonte") != "sistema")]
+    if entrada.fatos.get(chave) not in (None, ""):
+        saida.fatos_depois[chave] = entrada.fatos[chave]
+    else:
+        saida.fatos_depois.pop(chave, None)
+
+
+def _pedido_da_ia(entrada: Entrada) -> str:
+    from app.cerebro.extrator import normalizar
+
+    return normalizar(_trecho_do_pedido(_ultima_pergunta_da_ia(entrada)))
+
+
+def _naturalidade_nao_e_endereco(entrada: Entrada, saida: Saida) -> None:
+    """14/12 (Elson b365da17): à pergunta "nacionalidade e naturalidade (cidade e estado onde você nasceu)?" o lead
+    respondeu "São Paulo. Capital" e o extrator gravou cidade = São Paulo por cima de Sorocaba (onde ele mora, o CEP é
+    de Sorocaba); o contrato saiu com o endereço em São Paulo/SP. Resposta ao pedido da naturalidade não muda a cidade
+    nem a UF do endereço: vira a naturalidade, se ela não veio."""
+    pedido = _pedido_da_ia(entrada)
+    if not _PEDE_NATURALIDADE.search(pedido) or _PEDE_ENDERECO.search(pedido):
+        return
+    cidade = [str(f.get("valor") or "") for f in _do_lead(saida, "cidade")]
+    uf = [str(f.get("valor") or "") for f in _do_lead(saida, "uf")]
+    if not cidade and not uf:
+        return
+    for chave in ("cidade", "uf"):
+        _desfaz_do_lead(entrada, saida, chave)
+    natural = "naturalidade_menor" if _SOBRE_A_CRIANCA.search(pedido) else "naturalidade"
+    if cidade and cidade[-1] and not _do_lead(saida, natural) and not saida.fatos_depois.get(natural):
+        valor = f"{cidade[-1]}/{uf[-1]}" if uf and uf[-1] else cidade[-1]
+        saida.fatos_novos.append({"chave": natural, "valor": valor, "trecho": " ".join(entrada.novas)[:200],
+                                  "fonte": "extrator"})
+        saida.fatos_depois[natural] = valor
+    saida.eventos.append(_evento("naturalidade_nao_e_endereco", "info", "lawchat",
+                                 "A resposta à naturalidade não mudou a cidade do endereço.",
+                                 cidade=cidade[-1] if cidade else "", uf=uf[-1] if uf else ""))
+
+
+_CIDADE_E_UF = re.compile(r"^\s*([A-Za-zÀ-ÿ' ]{3,40}?)\s*[.,/\-]\s*([A-Za-z]{2})\s*\.?\s*$")
+
+
+def _cidade_corrigida_pelo_lead(entrada: Entrada, saida: Saida) -> None:
+    """14/12 (Elson b365da17): depois do resumo com "São Paulo/SP", o lead mandou só "Sorocaba.sp" (e o endereço com
+    "Sorocaba.sp" no fim); o extrator não gravou nada e o resumo saiu igual. Na coleta do contrato, a mensagem que é só
+    "Cidade.UF" (ou Cidade/UF, Cidade - UF) com outra cidade é a correção da cidade do endereço."""
+    from app.cerebro.extrator import normalizar
+    from app.contrato.dados import normalizar_uf
+
+    if entrada.etapa != "contratos" or _do_lead(saida, "cidade"):
+        return
+    if _PEDE_NATURALIDADE.search(_pedido_da_ia(entrada)):
+        return
+    for texto in entrada.novas:
+        if texto in (entrada.novas_de_audio or []):
+            continue
+        achado = _CIDADE_E_UF.match(str(texto or ""))
+        uf = normalizar_uf(achado.group(2)) if achado else None
+        if not achado or not uf:
+            continue
+        cidade = re.sub(r"\s+", " ", achado.group(1)).strip()
+        if normalizar(cidade) == normalizar(str(saida.fatos_depois.get("cidade") or "")):
+            continue
+        for chave, valor in (("cidade", cidade), ("uf", uf)):
+            saida.fatos_novos.append({"chave": chave, "valor": valor, "trecho": str(texto).strip(), "fonte": "extrator"})
+            saida.fatos_depois[chave] = valor
+        saida.eventos.append(_evento("cidade_corrigida_pelo_lead", "info", "lawchat",
+                                     f"O lead escreveu a cidade do endereço ({cidade}/{uf}); a cidade foi corrigida."))
+        return
+
+
+_SO_NOME = re.compile(r"^[A-Za-zÀ-ÿ'´ ]+$")
+
+
+def _nome_reescrito_pelo_lead(entrada: Entrada, saida: Saida) -> None:
+    """14/12 (Fernando 264f78ca): o nome veio da leitura da certidão ("José Luciano de Souza") e a mãe escreveu duas vezes
+    "Josué Luciano de Souza"; o extrator não trocou e o contrato saiu com "José". Uma linha só com o nome, escrita pelo
+    lead (não do áudio), igual ao nome gravado menos UMA palavra parecida (grafia: José/Josué, Ualisom/Ualison), vale
+    como o nome certo."""
+    for chave in ("nome_completo", "nome_menor"):
+        salvo = normalizar_texto(str(saida.fatos_depois.get(chave) or "")).split()
+        if len(salvo) < 3 or _do_lead(saida, chave):
+            continue
+        for texto in entrada.novas:
+            if texto in (entrada.novas_de_audio or []):
+                continue
+            for linha in str(texto or "").splitlines():
+                linha = re.sub(r"\s+", " ", linha).strip().strip(".")
+                palavras = normalizar_texto(linha).split()
+                if not _SO_NOME.match(linha) or len(palavras) != len(salvo):
+                    continue
+                diferentes = [(a, b) for a, b in zip(palavras, salvo) if a != b]
+                if len(diferentes) != 1:
+                    continue
+                novo, velho = diferentes[0]
+                if min(len(novo), len(velho)) < 3 or difflib.SequenceMatcher(None, novo, velho).ratio() < 0.75:
+                    continue
+                antes = saida.fatos_depois.get(chave)
+                saida.fatos_novos.append({"chave": chave, "valor": linha, "trecho": linha, "fonte": "extrator"})
+                saida.fatos_depois[chave] = linha
+                saida.eventos.append(_evento("nome_reescrito_pelo_lead", "info", "lawchat",
+                                             f"{chave}: {antes} → {linha} (o lead escreveu o nome assim)."))
+                return
+
+
+def _cpf_valido_mantido(entrada: Entrada, saida: Saida) -> None:
+    """14/12 (Paloma ce8324f9): pedido o RG, o lead mandou "010.491.494-0" e o extrator gravou também como CPF, por cima
+    do CPF válido; o resumo saiu com "CPF: não informado". Número que não é CPF válido não apaga um CPF válido."""
+    from app.contrato.dados import cpf_valido
+
+    for chave in ("cpf", "cpf_menor"):
+        novos = _do_lead(saida, chave)
+        if not novos or not cpf_valido(entrada.fatos.get(chave)) or cpf_valido(novos[-1].get("valor")):
+            continue
+        _desfaz_do_lead(entrada, saida, chave)
+        saida.eventos.append(_evento("cpf_valido_mantido", "info", "lawchat",
+                                     f"{chave}: o número novo não é um CPF válido; ficou o CPF já conferido.",
+                                     valor=str(novos[-1].get("valor"))[:40]))
+
+
+_ESTADO_CIVIL_PALAVRA = re.compile(r"^(?:solteir|casad|divorciad|separad|viuv)")
+
+
+def _estado_civil_do_papel(entrada: Entrada, saida: Saida) -> None:
+    """14/12 (Paloma ee938637): "No papel sou viúvo mas sou casado há 6 anos" virou "casado" (e depois o texto inteiro).
+    No contrato vale o estado civil do documento: o que vem logo depois de "no papel" (sem "não" antes)."""
+    from app.contrato.dados import normalizar_estado_civil
+
+    texto = normalizar_texto(" ".join(str(t or "") for t in entrada.novas))
+    if "no papel" not in texto:
+        return
+    palavras = texto.split("no papel", 1)[1].split()[:6]
+    achado = next((p for k, p in enumerate(palavras) if _ESTADO_CIVIL_PALAVRA.match(p)
+                   and "nao" not in palavras[max(0, k - 2):k]), None)
+    if not achado:
+        return
+    valor = normalizar_estado_civil(achado)
+    if normalizar_estado_civil(saida.fatos_depois.get("estado_civil")) == valor:
+        return
+    saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "estado_civil"]
+    saida.fatos_novos.append({"chave": "estado_civil", "valor": valor, "trecho": " ".join(entrada.novas)[:200],
+                              "fonte": "extrator"})
+    saida.fatos_depois["estado_civil"] = valor
+    saida.eventos.append(_evento("estado_civil_do_papel", "info", "lawchat",
+                                 f"Estado civil do documento (\"no papel\"): {valor}."))
+
+
+def _email_como_o_lead_escreveu(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """14/12 (Paloma ce8324f9): o e-mail gravado era "elias...@gmail.com" e a IA escreveu "Elias...@gmail.com" no resumo
+    três vezes, mesmo com o lead reclamando. O e-mail sai nas respostas exatamente como está gravado."""
+    email = str(saida.fatos_depois.get("email") or "").strip()
+    if "@" not in email:
+        return mensagens
+    padrao = re.compile(re.escape(email), re.I)
+    saida_msgs = []
+    for m in mensagens:
+        texto = m.get("texto")
+        if m.get("tipo") == "texto" and isinstance(texto, str) and padrao.search(texto):
+            m = {**m, "texto": padrao.sub(lambda _: email, texto)}
+        saida_msgs.append(m)
+    return saida_msgs
+
+
+# Recusa de passar dados pelo chat: "só pessoalmente", "meu CPF só informo pessoalment", "não passo meus dados".
+_SO_PESSOALMENTE = re.compile(r"\b(?:so|somente|apenas)\b(?:\W+\w+){0,5}?\W+(?:pessoal?ment\w*|presencial\w*)")
+_DADOS_PESSOALMENTE = re.compile(r"\b(?:dados|cpf|rg|documentos?)\b(?:\W+\w+){0,4}?\W+(?:pessoal?ment\w*|presencial\w*)")
+_NAO_PASSA_DADOS = re.compile(r"\bnao\b(?:\W+\w+){0,2}?\W+(?:passo|passar|informo|informar|dou|dar|mando|mandar|envio|"
+                              r"enviar|forneco|fornecer)\b(?:\W+\w+){0,2}?\W+(?:dados|cpf|rg|documentos?)\b")
+MARCA_DADOS_SO_PESSOALMENTE = "_dados_so_pessoalmente"
+MARCA_RECUSOU_DADOS = "_recusou_dados_pelo_chat"       # 1ª recusa sem "pessoalmente": a IA tratou como objeção
+_FALA_DE_DADOS = re.compile(r"\b(?:dados|coleta|cpf|rg|documentos?|contrato|formaliz\w*)\b")
+
+
+def _recusa_dados_pelo_chat(entrada: Entrada, saida: Saida) -> Saida | None:
+    """14/12 (Coelho f0fd0dd9, pedido do dono): ao "Podemos iniciar a coleta dos seus dados?" o lead respondeu "Não só
+    pessoalment" e a IA pediu o nome; depois "Meu CPF só informo pessoalment", "Não só passo meus dados pessoalment" e a
+    IA insistiu no CPF 4 vezes e ainda pediu o estado civil. No Closer e na coleta do contrato, o lead que recusa passar
+    os dados pelo chat (ou só passa pessoalmente): a IA para a coleta, acolhe em 1 frase sem prometer visita e a equipe
+    assume (aviso de análise humana), uma vez."""
+    if entrada.etapa not in ("closer", "contratos") or entrada.fatos.get(MARCA_DADOS_SO_PESSOALMENTE):
+        return None
+    texto = normalizar_texto(" ".join(str(t or "") for t in entrada.novas))
+    pessoalmente = bool(_SO_PESSOALMENTE.search(texto) or _DADOS_PESSOALMENTE.search(texto))
+    if not pessoalmente and not _NAO_PASSA_DADOS.search(texto):
+        return None
+    if not pessoalmente and not entrada.fatos.get(MARCA_RECUSOU_DADOS):
+        # "Não vou passar meu CPF pelo WhatsApp" na 1ª vez é a objeção de golpe (o roteiro tem a resposta e o áudio);
+        # a IA responde. Na 2ª recusa, a equipe assume. "Só pessoalmente" vai para a equipe já na 1ª.
+        _gravar_controle(saida, MARCA_RECUSOU_DADOS, True)
+        return None
+    if entrada.etapa == "closer" and not (_FALA_DE_DADOS.search(texto) or _FALA_DE_DADOS.search(
+            normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico))))):
+        return None             # no Closer, só quando a conversa é sobre os dados ("eu só fui pessoalmente no INSS" não)
+    _gravar_controle(saida, MARCA_DADOS_SO_PESSOALMENTE, True)
+    saida.sinais = ["analise_humana"]
+    saida.etapa_depois = entrada.etapa
+    saida.estado_lead, saida.motivo_estado = "pausado", "sinal:analise_humana"
+    saida.motivo = saida.motivo_estado
+    saida.mensagens = _fixa(entrada, "dados_so_pessoalmente")
+    saida.eventos.append(_evento("sinal_analise_humana", "aviso", "lead",
+                                 "O lead não quer passar os dados pelo chat (só pessoalmente): a coleta parou e a equipe "
+                                 "assume.", trecho=" ".join(entrada.novas)[:200]))
+    return saida
+
+
 def _numero_da_casa_pela_resposta(entrada: Entrada, saida: Saida) -> None:
     from app.cerebro.extrator import normalizar
 
@@ -8863,9 +9095,23 @@ def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: 
     perguntas_ia = [normalizar(q) for m in mensagens if m.get("tipo") == "texto" for q in _PERGUNTA.findall(m.get("texto") or "")]
     if perguntas_ia and any(difflib.SequenceMatcher(None, perguntas_ia[-1], p).ratio() > 0.75 for p in perguntas_frase):
         return mensagens
+    # 14/12 (Paloma ce8324f9, Coelho cdd6f6dd): a IA já começou a coleta ("me informe seu nome completo...", "me informe
+    # seu CPF", sem "?") e a frase de troca pedia o nome completo de novo no balão seguinte. Com a IA já pedindo um dado
+    # do contrato, a frase não entra.
+    ultimo = next((normalizar(m.get("texto") or "") for m in reversed(mensagens) if m.get("tipo") == "texto"), "")
+    if destino == "contratos" and _PEDE_DADO_DO_CONTRATO.search(ultimo):
+        saida.eventos.append(_evento("frase_de_troca_dispensada", "info", "lawchat",
+                                     "A IA já pediu um dado do contrato; a frase de troca não foi incluída.",
+                                     destino=destino, etapa=etapa))
+        return mensagens
     saida.eventos.append(_evento("frase_de_troca_inserida", "info", "lawchat",
                                  f"A IA passou para {destino} sem a frase de troca; o sistema incluiu a frase.",
                                  destino=destino, etapa=etapa))
+    acidentado = _acidentado_que_nao_fala(getattr(saida, "fatos_depois", None) or {})
+    if destino == "contratos" and acidentado:
+        # 14/12 (Coelho 1c0368e6): quem fala pelo acidentado recebia "me informe seu nome completo" e passava os dados
+        # dela. No Auxílio-Acidente os dados do contrato são do acidentado.
+        frase = re.sub(r"\bseu nome completo\b", f"o nome completo de {acidentado}", frase)
     frase_msgs = formatador.formatar([{"tipo": "texto", "texto": frase}])
     if _termina_pedindo_licenca(mensagens):
         # Teste do dono (30/11): "Posso te explicar como funciona o Salário-Maternidade?" e depois "Maravilha! Nós
@@ -8901,6 +9147,43 @@ def _resumo_com_pendente(entrada: Entrada) -> bool:
         if texto.count(":") >= 4:
             return bool(_PENDENTE.search(texto))
     return False
+
+
+def _acidentado_que_nao_fala(fatos: dict[str, Any]) -> str:
+    """O nome do acidentado quando é outra pessoa (não quem escreve: 14/12, ce8324f9 tinha o próprio lead ali)."""
+    acidentado = str(fatos.get("acidentado_nome") or "").strip()
+    primeiro = (normalizar_texto(acidentado).split() or [""])[0]
+    quem_fala = (normalizar_texto(str(fatos.get("nome") or "")).split() or [""])[0]
+    if len(primeiro) < 3 or primeiro in ("eu", "meu", "minha", "meus", "minhas", "proprio", "propria") or primeiro == quem_fala:
+        return ""
+    return acidentado
+
+
+_MAIS_DE_UM_ACIDENTADO = re.compile(r"\b(?:os dois|as duas|dois filhos|duas filhas|meus dois|minhas duas|ambos|"
+                                    r"cada um|dois meninos|duas meninas|os meninos|meus filhos)\b")
+
+
+def _linha_titular_do_aa(entrada: Entrada, produto: Any, saida: Saida) -> str | None:
+    """14/12 (Coelho 1c0368e6, pedido do dono): a mãe falava pelos dois filhos adultos acidentados e o contrato começou
+    com o nome, o CPF e o estado civil DELA, com os dois casos numa ficha só ("Eles não moram comigo, cada um tem sua
+    casa"). A regra fala_por_outro_aa tinha sido calada (aviso repetido) bem na coleta. No Auxílio-Acidente o titular do
+    contrato é sempre o acidentado; com dois acidentados, um caso e um contrato por vez. Linha fixa da coleta."""
+    if _familia(produto) != "auxilio_acidente":
+        return None
+    acidentado = _acidentado_que_nao_fala(saida.fatos_depois)
+    if not acidentado:
+        return None
+    linha = (f"TITULAR DO CONTRATO (sistema): quem vai receber é o acidentado ({acidentado}), adulto. O contrato é no "
+             "nome dele e TODOS os dados da coleta (nome completo, CPF, estado civil, RG, endereço, e-mail) são DELE, "
+             "nunca de quem está falando por ele: diga sempre de quem é o dado (\"o CPF do "
+             f"{acidentado.split()[0]}\", \"o endereço dele\"). Dado de quem fala que já foi anotado não vale para o "
+             "contrato: refaça o pedido com os dados do acidentado.")
+    falas = " ".join([str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+                     + [str(t or "") for t in entrada.novas])
+    if _MAIS_DE_UM_ACIDENTADO.search(normalizar_texto(falas)):
+        linha += (" Mais de um acidentado: um caso e um contrato por vez. Faça agora só o contrato de um deles e diga uma "
+                  "vez que o do outro vem logo depois, com contrato próprio (cada um tem a sua casa e os seus dados).")
+    return linha
 
 
 def _linha_dados_que_faltam(entrada: Entrada, saida: Saida) -> str | None:

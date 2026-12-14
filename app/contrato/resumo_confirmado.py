@@ -54,6 +54,22 @@ CORRIGE = {"nome_completo", "nome_menor", "cpf", "cpf_menor", "rg", "estado_civi
            "naturalidade_menor", "filiacao_menor", "cep", "telefone_contrato"}
 
 
+# 14/12 (Elson b365da17): "Nacionalidade e naturalidade: São Paulo, Capital/SP" gravou a nacionalidade "São Paulo" e o
+# contrato saiu assim. Nome de estado, "capital" ou "Cidade/UF" é lugar (naturalidade), nunca nacionalidade.
+_ESTADOS = ("acre", "alagoas", "amapa", "amazonas", "bahia", "ceara", "distrito federal", "espirito santo", "goias",
+            "maranhao", "mato grosso", "mato grosso do sul", "minas gerais", "para", "paraiba", "parana", "pernambuco",
+            "piaui", "rio de janeiro", "rio grande do norte", "rio grande do sul", "rondonia", "roraima",
+            "santa catarina", "sao paulo", "sergipe", "tocantins")
+
+
+def parece_lugar(valor: str) -> bool:
+    """O valor é um lugar (estado, capital, "Cidade/UF"), não uma nacionalidade ("brasileira")."""
+    bruto = str(valor or "")
+    n = _normal(bruto)
+    return bool(n) and (n in _ESTADOS or bool(re.search(r"\bcapital\b", n))
+                        or bool(re.search(r"[/-]\s*[A-Za-z]{2}\s*$", bruto.strip())))
+
+
 def _normal(texto: str) -> str:
     texto = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", " ", texto).strip()
@@ -133,6 +149,10 @@ def dados_do_resumo(texto: str) -> dict[str, str]:
             continue
         alvo = [fato] if fato != "_nac_nat" else ["nacionalidade", "naturalidade"]
         valores = [valor] if fato != "_nac_nat" else [p.strip() for p in valor.split(",", 1)]
+        if fato == "_nac_nat" and parece_lugar(valores[0]):
+            alvo, valores = ["naturalidade"], [valor]        # "São Paulo, Capital/SP": é só a naturalidade
+        if fato == "nacionalidade" and parece_lugar(valor):
+            continue
         if len(valores) != len(alvo):
             continue
         for chave, v in zip(alvo, valores):
@@ -172,6 +192,11 @@ def mudancas(resumo: dict[str, str], fatos: dict[str, Any]) -> dict[str, str]:
             igual = _digitos(fatos.get(chave)) == _digitos(valor) and bool(_digitos(valor))
             if chave == "numero_casa" and not _digitos(valor):
                 igual = _normal(str(fatos.get(chave) or "")) == _normal(valor)
+        elif chave == "estado_civil":
+            # 14/12 (Paloma ee938637): "viúvo no papel, casado na prática há 6 anos" foi gravado como estado civil.
+            # Do resumo vale só um dos estados civis da lista (o mesmo que o contrato usa).
+            valor = cdados.normalizar_estado_civil(valor)
+            igual = cdados.normalizar_estado_civil(fatos.get(chave)) == valor
         else:
             igual = _normal(str(fatos.get(chave) or "")) == _normal(valor)
         if igual:
