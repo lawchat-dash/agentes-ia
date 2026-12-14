@@ -93,3 +93,12 @@ def test_audio_de_honorarios_do_beneficio_certo():
 def test_audio_de_honorarios_errado_nao_volta_no_refazer():
     """Rodada 8 (13/12): a trava pediu o texto, mas o refazer devolveu o áudio da 1ª tentativa e saíram os dois."""
     assert "honorario_de_outro_beneficio" in turno._TRAVAS_DE_MIDIA
+
+
+def test_explicacao_escrita_do_cenario_sai_quando_o_audio_vai_junto():
+    """13/12 (teste real na conta LawChat): o Closer mandou "Funciona assim..." + o áudio do cenário A."""
+    texto = {"tipo": "texto", "texto": "Funciona assim: primeiro a gente cobra o seu pedido por dentro do INSS."}
+    audio = {"tipo": "midia", "url": "https://x/como-trabalhamos.ogg"}
+    pergunta = {"tipo": "texto", "texto": "Essa solução faz sentido pra você?"}
+    assert turno._sem_explicacao_escrita_do_cenario([texto, audio, pergunta]) == [audio, pergunta]
+    assert turno._sem_explicacao_escrita_do_cenario([texto, pergunta]) == [texto, pergunta]   # sem áudio: o texto fica

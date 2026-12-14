@@ -1187,6 +1187,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         resposta = resultado.dados
         textos = [str(m.get("texto") or "").strip() for m in resposta.get("mensagens", []) if str(m.get("texto") or "").strip()]
         mensagens = catalogo.separar_midias(textos)
+        if etapa == "closer" and _familia(produto) == "pedido_em_analise":
+            mensagens = _sem_explicacao_escrita_do_cenario(mensagens)
         saida.contexto["etapa"] = {"sistema": sistema, "conteudo": conteudo, "resposta": resposta}
         destino = resposta.get("transferir_para") or ""
         pela_frase = False
@@ -9795,6 +9797,19 @@ def _linha_da_midia_do_roteiro(entrada: Entrada, produto: Any, etapa: str, permi
 _BENEFICIO_SEM_AUDIO_DE_HONORARIO = re.compile(r"\bmaternidade\b|\breclusao\b|\bauxilio[ -]acidente\b")
 _BENEFICIO_POR_INCAPACIDADE = re.compile(r"\bauxilio[ -]doenca\b|\bincapacidade\b|\binvalidez\b")
 _BENEFICIO_MENSAL = re.compile(r"\bbpc\b|\bloas\b|\bpensao\b|\baposentadoria\b(?! por invalidez)")
+
+
+# Explicação escrita do cenário (Closer do Pedido em Análise, ETAPA 1): só vale quando o escritório não tem o áudio.
+# Com o áudio na mesma resposta, o texto sai (teste real 13/12: a IA mandou "Funciona assim..." + o áudio).
+_EXPLICACAO_DO_CENARIO = ("funciona assim: primeiro a gente cobra", "como o inss ja negou antes, o seu caso",
+                          "muita gente acha que precisa esperar o recurso")
+
+
+def _sem_explicacao_escrita_do_cenario(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not any(m.get("tipo") == "midia" for m in mensagens):
+        return mensagens
+    return [m for m in mensagens if not (m.get("tipo") == "texto" and _sem_acento_minusculo(str(m.get("texto") or ""))
+                                         .lstrip().startswith(_EXPLICACAO_DO_CENARIO))]
 
 
 def _honorario_de_outro_beneficio(entrada: Entrada, na_resposta: set[str], permitidas: set[str]) -> str | None:
