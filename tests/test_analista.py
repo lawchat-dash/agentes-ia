@@ -1,0 +1,249 @@
+"""Analista da conversa (app/analista, app/entrada_analista.py): a equipe pergunta sobre um lead pelo botão do CRM.
+
+Sem banco: montagem da conversa, regras de resposta e o app HTTP com leitor e modelo falsos.
+Com AGENTESIA_TESTE_PG_URL: a leitura de verdade (conta + contato, canal do atendimento, fatos, ficha, custo gravado).
+"""
+
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from app.analista import servico
+from app.analista.servico import Contexto
+from app.entrada_analista import criar_app
+from app.modelo import Chamada, ErroModelo, ModeloFalso
+
+URL = os.environ.get("AGENTESIA_TESTE_PG_URL")
+T0 = datetime(2026, 12, 10, 13, 0, tzinfo=timezone.utc)
+
+
+def _msg(autor, texto, minuto=0, tipo="texto", extraido=None):
+    return {"autor": autor, "tipo": tipo, "texto": texto, "texto_extraido": extraido,
+            "enviada_em": T0 + timedelta(minutes=minuto)}
+
+
+class LeitorFalso:
+    def __init__(self, contexto=None, bloqueado=False):
+        self.contexto, self._bloqueado = contexto, bloqueado
+        self.gravadas: list[tuple[str, str | None, list[Chamada]]] = []
+        self.pedidos: list[dict] = []
+
+    async def ler(self, *, id_conta, id_contato, id_atendimento):
+        self.pedidos.append({"conta": id_conta, "contato": id_contato, "atendimento": id_atendimento})
+        return self.contexto
+
+    async def bloqueado(self, id_escritorio):
+        return self._bloqueado
+
+    async def gravar_chamadas(self, *, id_escritorio, id_lead, chamadas):
+        self.gravadas.append((id_escritorio, id_lead, chamadas))
+
+
+CORPO = {"pergunta": "Qual o nome dele?", "id_da_conta": str(uuid.uuid4()), "id_do_contato": "c1",
+         "id_do_atendimento": "s1"}
+
+
+def _contexto(**extra):
+    base = dict(id_escritorio="esc", id_lead="lead", situacao=[{"agente": "Júlia", "etapa": "closer", "estado": "ativo"}],
+                mensagens=[_msg("lead", "Oi, sou o João", 0), _msg("ia", "Olá João! Como posso ajudar?", 1)])
+    base.update(extra)
+    return Contexto(**base)
+
+
+# ----------------------------------------------------------------------------- texto
+def test_linha_marca_quem_falou_e_limpa():
+    assert servico.linha_da_mensagem(_msg("lead", "oi *tudo bem*? https://x.com/a")) == "[10/12 10:00] LEAD: oi tudo bem? [link]"
+    assert servico.linha_da_mensagem(_msg("ia", "*Carla*:\nvou te ligar")) == "[10/12 10:00] ATENDENTE HUMANO (Carla): vou te ligar"
+    assert servico.linha_da_mensagem(_msg("humano", "pode mandar")) == "[10/12 10:00] ATENDENTE HUMANO: pode mandar"
+    assert servico.linha_da_mensagem(_msg("automacao", "Lembrete")).endswith("AUTOMAÇÃO: Lembrete")
+    assert servico.linha_da_mensagem(_msg("sistema", "nota interna")) is None
+    assert servico.linha_da_mensagem(_msg("lead", "  ")) is None
+
+
+def test_midia_entra_com_o_que_foi_dito_ou_visto():
+    audio = servico.linha_da_mensagem(_msg("lead", "", tipo="audio", extraido="Caí da moto em 2023"))
+    assert audio.endswith("LEAD: [áudio] Caí da moto em 2023")
+    imagem = servico.linha_da_mensagem(_msg("lead", "meu laudo", tipo="imagem", extraido="Laudo médico com CID S82"))
+    assert imagem.endswith("[imagem] meu laudo | Laudo médico com CID S82")
+    assert servico.linha_da_mensagem(_msg("ia", "", tipo="video")).endswith("ATENDENTE: [vídeo]")
+
+
+def test_conversa_longa_fica_com_o_fim(monkeypatch):
+    monkeypatch.setattr(servico, "CORTE_DA_CONVERSA", 200)
+    mensagens = [_msg("lead", f"mensagem número {i}", i) for i in range(30)]
+    texto, cortado = servico.montar_conversa(mensagens)
+    assert cortado and "mensagem número 29" in texto and "mensagem número 0 " not in texto
+    assert len(texto) <= 200
+
+
+def test_pedido_traz_situacao_fatos_ficha_e_pergunta(monkeypatch):
+    monkeypatch.setattr(servico, "CORTE_DA_CONVERSA", 120)
+    contexto = _contexto(resumo="- Quem é: João, 40 anos",
+                         fatos=[{"chave": "data_acidente", "valor": {"valor": "03/2023"}, "trecho": "foi em março de 2023"},
+                                {"chave": "tinha_carteira", "valor": True, "trecho": None}],
+                         mensagens=[_msg("lead", f"fala {i}", i) for i in range(20)])
+    pedido = servico.montar_pedido(contexto, "Quando foi o acidente?")
+    assert "agente: Júlia; etapa: closer; estado: ativo" in pedido
+    assert "FICHA DO COMEÇO DA CONVERSA:\n- Quem é: João, 40 anos" in pedido
+    assert '- data_acidente: 03/2023 (trecho do lead: "foi em março de 2023")' in pedido
+    assert "- tinha_carteira: sim" in pedido
+    assert "conversa longa" in pedido
+    assert pedido.endswith("PERGUNTA:\nQuando foi o acidente?")
+
+
+def test_conversa_curta_nao_leva_a_ficha():
+    pedido = servico.montar_pedido(_contexto(resumo="ficha antiga"), "nome?")
+    assert "FICHA" not in pedido and "LEAD: Oi, sou o João" in pedido
+
+
+# ----------------------------------------------------------------------------- regras
+async def test_responde_e_cobra_do_escritorio():
+    leitor = LeitorFalso(_contexto())
+    modelo = ModeloFalso({servico.PAPEL: {"resposta": 'O lead se chama João ("Oi, sou o João").'}})
+    resposta = await servico.perguntar(leitor, modelo, CORPO)
+    assert resposta.status == 200 and resposta.texto.startswith("O lead se chama João")
+    assert modelo.pedidos[0]["papel"] == "analista_conversa" and modelo.pedidos[0]["max_tokens"] == servico.MAX_TOKENS
+    assert "PERGUNTA:\nQual o nome dele?" in modelo.pedidos[0]["conteudo"]
+    assert leitor.pedidos == [{"conta": CORPO["id_da_conta"], "contato": "c1", "atendimento": "s1"}]
+    (esc, lead, chamadas), = leitor.gravadas
+    assert (esc, lead) == ("esc", "lead") and chamadas[0].papel == "analista_conversa"
+
+
+async def test_modelo_padrao_e_o_luna(monkeypatch):
+    monkeypatch.delenv("AGENTESIA_ANALISTA_MODELO", raising=False)
+    assert servico.modelo_do_analista() == "gpt-6-luna"
+    monkeypatch.setenv("AGENTESIA_ANALISTA_MODELO", "gpt-4.1-mini")
+    assert servico.modelo_do_analista() == "gpt-4.1-mini"
+
+
+@pytest.mark.parametrize("corpo, texto", [
+    ({**CORPO, "pergunta": "  "}, servico.SEM_PERGUNTA),
+    ({**CORPO, "id_da_conta": ""}, servico.SEM_IDS),
+    ({k: v for k, v in CORPO.items() if k != "id_do_contato"}, servico.SEM_IDS),
+])
+async def test_pedido_incompleto_nao_chama_o_modelo(corpo, texto):
+    leitor, modelo = LeitorFalso(_contexto()), ModeloFalso({})
+    resposta = await servico.perguntar(leitor, modelo, corpo)
+    assert resposta.texto == texto and not modelo.pedidos and not leitor.gravadas
+
+
+async def test_contato_de_fora_sem_mensagens_ou_sem_saldo_nao_gasta():
+    modelo = ModeloFalso({})
+    assert (await servico.perguntar(LeitorFalso(None), modelo, CORPO)).texto == servico.NAO_ACHOU
+    assert (await servico.perguntar(LeitorFalso(_contexto(mensagens=[])), modelo, CORPO)).texto == servico.SEM_MENSAGENS
+    sem_saldo = LeitorFalso(_contexto(), bloqueado=True)
+    assert (await servico.perguntar(sem_saldo, modelo, CORPO)).texto == servico.SEM_SALDO
+    assert not modelo.pedidos and not sem_saldo.gravadas
+
+
+async def test_falha_do_modelo_avisa_e_grava_a_tentativa_paga():
+    class Quebrado:
+        async def gerar(self, **_):
+            erro = ErroModelo("provedor_fora_do_ar")
+            erro.chamadas = [Chamada(papel=servico.PAPEL, modelo="gpt-6-luna", tokens_entrada=900, sucesso=False)]
+            raise erro
+
+    leitor = LeitorFalso(_contexto())
+    resposta = await servico.perguntar(leitor, Quebrado(), CORPO)
+    assert resposta.texto == servico.FALHOU and leitor.gravadas[0][2][0].tokens_entrada == 900
+
+
+# ----------------------------------------------------------------------------- HTTP
+def _cliente(app):
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://analista")
+
+
+async def test_http_responde_texto_no_caminho_novo_e_no_do_n8n():
+    leitor = LeitorFalso(_contexto())
+    app = criar_app(leitor, ModeloFalso({servico.PAPEL: lambda _s, _c: {"resposta": "João."}}))
+    async with _cliente(app) as cliente:
+        for caminho in ("/perguntar", "/webhook/sqlchatmemorianovo"):
+            r = await cliente.post(caminho, json=CORPO, headers={"origin": "null"})
+            assert r.status_code == 200 and r.text == "João." and r.headers["x-analista-situacao"] == "200"
+            assert r.headers["access-control-allow-origin"] == "*"
+        r = await cliente.post("/perguntar", json={"body": CORPO})          # corpo copiado do n8n
+        assert r.text == "João."
+        r = await cliente.post("/perguntar", json={**CORPO, "id_do_contato": ""})
+        assert r.status_code == 200 and r.text == servico.SEM_IDS and r.headers["x-analista-situacao"] == "400"
+        assert (await cliente.get("/saude")).json()["app"] == "analista"
+
+
+async def test_http_com_chave(monkeypatch):
+    monkeypatch.setenv("AGENTESIA_ANALISTA_CHAVE", "segredo")
+    app = criar_app(LeitorFalso(_contexto()), ModeloFalso({servico.PAPEL: {"resposta": "ok"}}))
+    async with _cliente(app) as cliente:
+        assert (await cliente.post("/perguntar", json=CORPO)).status_code == 401
+        assert (await cliente.post("/perguntar?chave=errada", json=CORPO)).status_code == 401
+        assert (await cliente.post("/perguntar", json=CORPO, headers={"x-chave": "segredo"})).text == "ok"
+
+
+def test_consumo_mostra_o_analista_separado():
+    from app.cobranca.rotas import NOMES_PAPEL
+    assert NOMES_PAPEL["analista_conversa"] == "Analista da conversa"
+
+
+# ----------------------------------------------------------------------------- Postgres de verdade
+async def _semear(pool):
+    conta = str(uuid.uuid4())
+    esc = str(await pool.fetchval("insert into agentesia_escritorios (nome, id_conta_helena) values ('Esc', $1) returning id", conta))
+    outro = str(await pool.fetchval("insert into agentesia_escritorios (nome, id_conta_helena) values ('Outro', $1) returning id",
+                                    str(uuid.uuid4())))
+    canais = [await pool.fetchval("insert into agentesia_canais (id_escritorio, numero_normalizado) values ($1, $2) returning id",
+                                  esc, "5531" + str(uuid.uuid4().int)[:9]) for _ in range(2)]
+    agente = await pool.fetchval("insert into agentesia_agentes (id_escritorio, id_canal, nome, produto) values ($1, $2, 'Júlia', 'bpc') returning id",
+                                 esc, canais[0])
+    etapa = await pool.fetchval("insert into agentesia_agente_etapas (id_agente, codigo, ordem) values ($1, 'closer', 1) returning id", agente)
+    id_contato_helena = str(uuid.uuid4())
+    contato = await pool.fetchval("insert into agentesia_contatos (id_escritorio, id_contato_helena, nome) values ($1, $2, 'João') returning id",
+                                  esc, id_contato_helena)
+    # o mesmo id de contato da Helena noutro escritório não pode vazar
+    await pool.execute("insert into agentesia_contatos (id_escritorio, id_contato_helena) values ($1, $2)", outro, id_contato_helena)
+    lead = str(await pool.fetchval(
+        """insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_etapa, id_sessao_helena)
+           values ($1, $2, $3, $4, $5, 'sessao-1') returning id""", esc, contato, canais[0], agente, etapa))
+    lead2 = str(await pool.fetchval("insert into agentesia_leads (id_escritorio, id_contato, id_canal) values ($1, $2, $3) returning id",
+                                    esc, contato, canais[1]))
+    linhas = [(esc, lead, "lead", "texto", "Oi, sou o João", None, T0),
+              (esc, lead, "lead", "audio", None, "Caí da escada", T0 + timedelta(minutes=1)),
+              (esc, lead, "sistema", "texto", "nota interna", None, T0 + timedelta(minutes=2)),
+              (esc, lead, "ia", "texto", "Entendi, João.", None, T0 + timedelta(minutes=3)),
+              (esc, lead2, "lead", "texto", "mensagem do outro número", None, T0 + timedelta(minutes=4))]
+    await pool.executemany(
+        """insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, texto_extraido, enviada_em)
+           values ($1, $2, $3, $4, $5, $6, $7)""", linhas)
+    await pool.execute("""insert into agentesia_lead_fatos (id_escritorio, id_lead, chave, valor, trecho, fonte)
+                          values ($1, $2, 'nome', '"João"'::jsonb, 'sou o João', 'extrator')""", esc, lead)
+    return conta, id_contato_helena, esc, lead
+
+
+@pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+async def test_leitura_no_banco_de_verdade():
+    from app.analista.banco import LeitorPostgres, abrir_pool, fechar_pool
+
+    pool = await abrir_pool(URL)
+    try:
+        conta, contato, esc, lead = await _semear(pool)
+        leitor = LeitorPostgres(pool)
+        ctx = await leitor.ler(id_conta=conta, id_contato=contato, id_atendimento="sessao-1")
+        assert ctx.id_escritorio == esc and ctx.id_lead == lead
+        assert [m["autor"] for m in ctx.mensagens] == ["lead", "lead", "ia"]       # sem 'sistema', só o canal do atendimento
+        assert ctx.mensagens[1]["texto_extraido"] == "Caí da escada"
+        assert ctx.situacao == [{"agente": "Júlia", "produto": "bpc", "etapa": "closer", "estado": "ativo", "motivo": None}]
+        assert ctx.fatos[0]["chave"] == "nome" and ctx.fatos[0]["valor"] == "João"
+        # sem atendimento conhecido: junta os dois números do contato
+        todos = await leitor.ler(id_conta=conta, id_contato=contato, id_atendimento="outra")
+        assert len(todos.mensagens) == 4
+        assert await leitor.ler(id_conta=str(uuid.uuid4()), id_contato=contato, id_atendimento=None) is None
+        assert await leitor.ler(id_conta="nao-e-uuid", id_contato=contato, id_atendimento=None) is None
+
+        modelo = ModeloFalso({servico.PAPEL: {"resposta": "João."}})
+        resposta = await servico.perguntar(leitor, modelo, {"pergunta": "nome?", "id_da_conta": conta,
+                                                             "id_do_contato": contato, "id_do_atendimento": "sessao-1"})
+        assert resposta.texto == "João."
+        linha = await pool.fetchrow("select papel, id_lead::text as id_lead from agentesia_chamadas_ia where id_escritorio = $1", esc)
+        assert linha["papel"] == "analista_conversa" and linha["id_lead"] == lead
+    finally:
+        await fechar_pool(pool)

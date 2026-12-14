@@ -1,11 +1,12 @@
-# Deploy no Easypanel: dois apps
+# Deploy no Easypanel: três apps
 
-O sistema sobe em **dois apps** no Easypanel, os dois a partir do **mesmo repositório**:
+O sistema sobe em **três apps** no Easypanel, todos a partir do **mesmo repositório**:
 
 | App | O que faz | Dockerfile | Ponto de entrada | Domínio sugerido |
 |---|---|---|---|---|
 | **ia** | Recebe os webhooks da Helena e da ZapSign, roda o atendimento (pipeline), a fila de ações, os follow-ups, a central de avisos e a indexação da base de conhecimento. | `Dockerfile.ia` | `app.entrada_ia:app` | `ia.seudominio.com.br` |
 | **painel** | Entrega o painel (as telas) e a API de gestão `/api/*`, e o login pela Helena (`/entrar/helena`). **Não** roda nenhuma tarefa de fundo. | `Dockerfile.painel` | `app.entrada_painel:app` | `painel.seudominio.com.br` |
+| **analista** | Responde às perguntas da equipe sobre a conversa de um lead (botão do CRM da Helena), lendo só o banco. Veja a seção 4.1. | `Dockerfile.analista` | `app.entrada_analista:app` | `analista.seudominio.com.br` |
 
 Por que separar: se o painel cair ou for atualizado, o atendimento continua respondendo os clientes, e vice-versa.
 
@@ -93,7 +94,36 @@ O `.env` nunca vai junto (está no `.gitignore` e no `.dockerignore`).
 6. **Domains**: `painel.seudominio.com.br`, HTTPS ligado, **porta 8000**.
 7. **Deploy**.
 
-As duas imagens aceitam a variável `PORT`: se você mudar a porta (por exemplo `PORT=3000`), mude também a porta do
+## 4.1 App "analista" (pergunte sobre a conversa)
+
+A equipe pergunta sobre um lead pelo botão do CRM da Helena e a IA responde só com o que está guardado no banco
+(mensagens com áudio transcrito e imagem lida, ficha do começo da conversa, dados anotados, etapa). Substitui o fluxo
+`sqlchatmemorianovo` do n8n. App próprio: se cair, o atendimento não cai.
+
+1. **+ Service > App**, nome `analista`.
+2. **Source**: o mesmo repositório e branch.
+3. **Build**: **Dockerfile**, caminho `Dockerfile.analista`. Sem mounts.
+4. **Environment**:
+   ```
+   AGENTESIA_BANCO_URL=<a mesma do app ia>
+   OPENAI_API_KEY=<a mesma do app ia>
+   AGENTESIA_ANALISTA_MODELO=gpt-6-luna
+   AGENTESIA_ANALISTA_CONEXOES=2
+   # opcional: exige ?chave=... (ou cabeçalho x-chave) no botão
+   AGENTESIA_ANALISTA_CHAVE=
+   ```
+5. **Domains**: `analista.seudominio.com.br`, HTTPS ligado, **porta 8000**.
+6. **Deploy** e abra `https://analista.seudominio.com.br/saude`.
+7. No botão do CRM da Helena, troque a URL do n8n
+   (`.../webhook/sqlchatmemorianovo`) por `https://analista.seudominio.com.br/perguntar` (o caminho antigo
+   `/webhook/sqlchatmemorianovo` também responde). O corpo continua o mesmo: `pergunta`, `id_da_conta`,
+   `id_do_contato`, `id_do_atendimento`.
+
+Cada pergunta é cobrada do saldo do escritório e aparece no consumo como **"Analista da conversa"**. Sem saldo, o
+analista avisa e não chama a IA. A resposta é sempre texto com status 200 (o painel do CRM mostra o aviso); a situação
+de verdade vai no cabeçalho `x-analista-situacao`.
+
+As três imagens aceitam a variável `PORT`: se você mudar a porta (por exemplo `PORT=3000`), mude também a porta do
 domínio. Sem `PORT`, é 8000.
 
 ## 5. Variáveis de ambiente

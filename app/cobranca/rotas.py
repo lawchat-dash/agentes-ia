@@ -48,7 +48,8 @@ NOMES_PAPEL = {"etapa": "Conversa", "extrator": "Leitura da mensagem", "auditor"
                "conhecimento": "Base de conhecimento", "conhecimento_consulta": "Busca na base",
                "contrato_resumo": "Resumo do contrato", "resumo_conversa": "Memória da conversa",
                "origem_produto": "Origem do anúncio", "followup_decisor": "Decisão do follow-up",
-               "resumo_documento": "Resumo de documento"}
+               "resumo_documento": "Resumo de documento",
+               "analista_conversa": "Analista da conversa"}
 
 
 def _pool(pedido: Request) -> Any:
