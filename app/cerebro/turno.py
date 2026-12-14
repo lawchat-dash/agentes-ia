@@ -1191,6 +1191,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         mensagens = catalogo.separar_midias(textos)
         if etapa == "closer" and _familia(produto) == "pedido_em_analise":
             mensagens = _sem_explicacao_escrita_do_cenario(mensagens)
+            mensagens = _itens_juntos(mensagens)
         saida.contexto["etapa"] = {"sistema": sistema, "conteudo": conteudo, "resposta": resposta}
         destino = resposta.get("transferir_para") or ""
         pela_frase = False
@@ -1506,6 +1507,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                     duvida=verificacao.duvida_ignorada[:200])))
             if verificacao is not None and not verificacao.repete:
                 verificacao = None
+            if verificacao is not None and _resumo_novo(entrada, mensagens):
+                verificacao = None     # o resumo "Deixa eu confirmar... É isso?" é a confirmação do roteiro, não repetição
             motivo_do_lead = (catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois)
                               if verificacao is not None and destino == "desqualificado" else None)
             if motivo_do_lead and _tentativa == 0 and any(
@@ -7193,6 +7196,17 @@ ORIENTACAO_DUVIDA_IGNORADA = ("O lead acabou de escrever: \"{duvida}\". Se for u
                               "vale para valores, prazos e etapas do processo que o roteiro deixa para depois. Se não for "
                               "pergunta (ele está falando com alguém de casa, oferecendo mandar foto ou documento, ou só "
                               "concordando), não comente isso. Depois siga com a próxima pergunta do roteiro.")
+def _resumo_novo(entrada: Entrada, mensagens: list[dict[str, Any]]) -> bool:
+    """A resposta traz o resumo da qualificação ("Deixa eu confirmar, Rayane: ... É isso?") e ele ainda não foi mandado.
+    O verificador de repetição via no "É isso?" uma pergunta já respondida e barrava o resumo; a IA trocava por "tem mais
+    alguma coisa?" e o lead ficava sem o resumo (teste de 13/12, Pedido em Análise, M114631)."""
+    if not any(m.get("tipo") == "texto" and _sem_acento_minusculo(str(m.get("texto") or "")).lstrip()
+               .startswith("deixa eu confirmar") for m in mensagens):
+        return False
+    return not any(m.get("autor") != "lead" and "deixa eu confirmar" in _sem_acento_minusculo(str(m.get("texto") or ""))
+                   for m in entrada.historico)
+
+
 ORIENTACAO_JA_RESPONDIDA = ("O lead JÁ respondeu isto na conversa: \"{prova}\". Não pergunte \"{pergunta}\" de novo nem "
                             "peça para confirmar: use a resposta dele (reconheça em poucas palavras) e termine com a "
                             "PRÓXIMA pergunta do roteiro que ele ainda não respondeu (a conversa não pode parar).")
@@ -9927,6 +9941,23 @@ def _sem_explicacao_escrita_do_cenario(mensagens: list[dict[str, Any]]) -> list[
         return mensagens
     return [m for m in mensagens if not (m.get("tipo") == "texto" and _sem_acento_minusculo(str(m.get("texto") or ""))
                                          .lstrip().startswith(_EXPLICACAO_DO_CENARIO))]
+
+
+def _itens_juntos(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Os itens "✅ ..." do Closer saem numa mensagem só, um por linha (dono, 13/12: a IA mandava 3 balões e depois 2
+    juntos, cada vez de um jeito)."""
+    saida: list[dict[str, Any]] = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "").strip()
+        if m.get("tipo") == "texto" and texto.startswith("✅"):
+            linhas = [linha.strip() for linha in texto.split("\n") if linha.strip()]
+            anterior = saida[-1] if saida else None
+            if anterior is not None and anterior.get("tipo") == "texto" and str(anterior.get("texto") or "").startswith("✅"):
+                saida[-1] = {**anterior, "texto": str(anterior["texto"]) + "\n" + "\n".join(linhas)}
+                continue
+            m = {**m, "texto": "\n".join(linhas)}
+        saida.append(m)
+    return saida
 
 
 def _honorario_de_outro_beneficio(entrada: Entrada, na_resposta: set[str], permitidas: set[str]) -> str | None:

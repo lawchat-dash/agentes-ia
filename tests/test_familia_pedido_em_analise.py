@@ -102,3 +102,23 @@ def test_explicacao_escrita_do_cenario_sai_quando_o_audio_vai_junto():
     pergunta = {"tipo": "texto", "texto": "Essa solução faz sentido pra você?"}
     assert turno._sem_explicacao_escrita_do_cenario([texto, audio, pergunta]) == [audio, pergunta]
     assert turno._sem_explicacao_escrita_do_cenario([texto, pergunta]) == [texto, pergunta]   # sem áudio: o texto fica
+
+
+def test_itens_com_check_saem_numa_mensagem_so():
+    msgs = [{"tipo": "texto", "texto": "Imagino como é difícil."},
+            {"tipo": "texto", "texto": "✅ Um advogado cobrando."},
+            {"tipo": "texto", "texto": "✅ Sem ir ao INSS."},
+            {"tipo": "texto", "texto": "✅ Tudo pelo celular.\n\n✅ Só paga se der certo."},
+            {"tipo": "texto", "texto": "Posso te explicar como funciona o pagamento?"}]
+    assert [m["texto"] for m in turno._itens_juntos(msgs)] == [
+        "Imagino como é difícil.", "✅ Um advogado cobrando.\n✅ Sem ir ao INSS.\n✅ Tudo pelo celular.\n✅ Só paga se der certo.",
+        "Posso te explicar como funciona o pagamento?"]
+
+
+def test_resumo_novo_nao_e_pergunta_repetida():
+    resumo = [{"tipo": "texto", "texto": "Deixa eu confirmar, Rayane: você pediu auxílio-reclusão há um mês. É isso?"}]
+    class E:  # só o histórico importa
+        historico = [{"autor": "lead", "texto": "Não"}]
+    assert turno._resumo_novo(E, resumo)
+    E.historico = [{"autor": "ia", "texto": "Deixa eu confirmar, Rayane: ... É isso?"}]
+    assert not turno._resumo_novo(E, resumo)
