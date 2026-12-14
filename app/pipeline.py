@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from app.banco.tipos import Agente, Canal, Escritorio, Lead, Repositorio
+from app.banco.tipos import MOTIVO_ARQUIVADO, Agente, Canal, Escritorio, Lead, Repositorio
 from app.canal import filtro
 from app.canal.helena import ClienteHelena, ErroHelena, Evento, _encaminhada, ler_webhook, normalizar_telefone
 from app import automacoes
@@ -301,6 +301,15 @@ class Atendimento:
                 escritorio=escritorio, canal=canal, agente=agente,
                 telefone=evento.numero_lead, id_sessao=evento.id_sessao, nome=evento.nome_contato,
             )
+        if lead.motivo_estado == MOTIVO_ARQUIVADO and evento.classe in ("lead", "rastreio") and agente is not None \
+                and normalizar_telefone(lead.telefone or "") in self._numeros_de_teste(escritorio, agente):
+            # 13/12 (o dono ativou a Lorena em teste, mandou "Olá" e ela ficou calada): o número de teste já tinha
+            # conversado com os agentes antigos deste número e estava arquivado na troca de produto (a IA não responde
+            # arquivado). Número de teste não fica preso nisso: recomeça do zero num lead novo, com o agente de agora.
+            # O arquivado continua guardado; cliente de verdade segue arquivado (decisão do dono, 29/11).
+            lead = await self.repo.achar_ou_criar_lead(
+                escritorio=escritorio, canal=canal, agente=agente, telefone=lead.telefone,
+                id_sessao=evento.id_sessao, nome=evento.nome_contato, numero_de_teste=True)
         if evento.origem:
             await self._gravar_origem(escritorio, lead, evento.origem)
         if evento.classe == "rastreio":                # só a origem: quem responde é a mensagem do lead
@@ -1273,6 +1282,10 @@ class Atendimento:
         agente do canal, na etapa principal. Sem isso ficava em 'agente_sem_etapa' para sempre."""
         if agente is None or (lead.id_agente == agente.id and lead.id_etapa is not None):
             return lead                              # etapa de fora da lista (ex.: terminal) não é reparada aqui
+        if lead.motivo_estado == MOTIVO_ARQUIVADO:
+            # 13/12: lead arquivado na troca de produto fica como estava (agente e etapa antigos, para a equipe ver de
+            # onde veio). O reparo passava o arquivado para o agente novo a cada mensagem, e a IA nem responde ele.
+            return lead
         principal = agente.principal()
         if principal is None:
             return lead

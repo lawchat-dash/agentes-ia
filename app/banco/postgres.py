@@ -451,7 +451,10 @@ class RepositorioPostgres:
             achados[0]["id"], nome)
         return achados[0]["id"]
 
-    async def achar_ou_criar_lead(self, *, escritorio, canal, agente, telefone, id_sessao, nome=None) -> Lead:
+    async def achar_ou_criar_lead(self, *, escritorio, canal, agente, telefone, id_sessao, nome=None,
+                                  numero_de_teste: bool = False) -> Lead:
+        """numero_de_teste: o contato é um número de teste do agente. Ele não fica preso no lead arquivado da troca de
+        produto: ganha um lead novo, do zero, com o agente de agora (o arquivado continua guardado)."""
         principal = agente.principal() if agente else None
         async with self._pool.acquire() as conexao, conexao.transaction():
             id_contato = await self._contato_sem_nono_digito(conexao, escritorio.id, telefone, nome)
@@ -466,7 +469,7 @@ class RepositorioPostgres:
             # Contato que já conversou com o produto antigo deste número (lead arquivado na troca de produto) e não tem
             # lead vivo: segue no arquivado, onde a IA não responde (decisão do dono, 29/11: nunca a IA nova falando
             # com quem começou no produto antigo). A mensagem fica gravada nele para a equipe ver.
-            arquivado = await conexao.fetchval(
+            arquivado = None if numero_de_teste else await conexao.fetchval(
                 """select a.id from agentesia_leads a
                     where a.id_canal = $1::uuid and a.id_contato = $2 and a.motivo_estado = 'produto_trocado'
                       and not exists (select 1 from agentesia_leads v where v.id_canal = a.id_canal

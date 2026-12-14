@@ -71,11 +71,12 @@ class RepositorioMemoria:
         return [{"id": a.id, "nome": a.nome, "produto": a.produto, "config": a.config} for a in self.agentes.values()
                 if a.id_escritorio == id_escritorio and a.situacao == "ativo"]
 
-    async def achar_ou_criar_lead(self, *, escritorio, canal, agente, telefone, id_sessao, nome=None) -> Lead:
+    async def achar_ou_criar_lead(self, *, escritorio, canal, agente, telefone, id_sessao, nome=None,
+                                  numero_de_teste: bool = False) -> Lead:
         if nome:
             self.__dict__.setdefault("nomes", {}).setdefault(telefone, nome)     # como no banco: não sobrescreve
         mesmos = [l for l in self.leads.values() if l.id_canal == canal.id and l.telefone == telefone]
-        if mesmos and all(l.motivo_estado == "produto_trocado" for l in mesmos):
+        if mesmos and all(l.motivo_estado == "produto_trocado" for l in mesmos) and not numero_de_teste:
             return replace(mesmos[-1], novo=False)      # arquivado na troca de produto: a IA não responde mais
         for lead in self.leads.values():
             if lead.id_canal == canal.id and lead.telefone == telefone and lead.motivo_estado != "produto_trocado":

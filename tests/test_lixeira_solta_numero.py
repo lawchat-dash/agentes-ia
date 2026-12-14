@@ -153,6 +153,15 @@ async def test_lixeira_solta_o_numero_e_restaurar_pede_ativacao(ambiente):
     assert (await banco.lead_por_sessao(esc1, "sessao-volta")).id == lead.id
     assert await pool.fetchval("select count(*) from agentesia_leads l join agentesia_contatos c on c.id = l.id_contato "
                                "where c.telefone_normalizado = $1", lead.telefone) == 1
+    # Número de teste não fica preso no arquivado (13/12): ganha um lead novo no B, do zero; o arquivado fica guardado.
+    de_teste = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_b,
+                                               telefone=lead.telefone, id_sessao="sessao-volta", numero_de_teste=True)
+    assert de_teste.novo and de_teste.id != lead.id and de_teste.id_agente == id_agente_b and de_teste.estado == "ativo"
+    assert (await banco.lead_por_sessao(esc1, "sessao-volta")).id == de_teste.id     # o vivo passa na frente do arquivado
+    de_novo = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_b,
+                                              telefone=lead.telefone, id_sessao="sessao-volta")
+    assert de_novo.id == de_teste.id and not de_novo.novo                              # com lead vivo, cai nele
+    assert await pool.fetchval("select estado from agentesia_leads where id = $1::uuid", lead.id) == "encerrado"
     # Contato novo no número: entra no B, do zero.
     estreante = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal_zapi, agente=agente_b,
                                                 telefone="55119" + str(uuid.uuid4().int)[:8], id_sessao="sessao-nova")

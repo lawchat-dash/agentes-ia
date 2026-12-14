@@ -102,8 +102,9 @@ async def test_lid_com_lead_ja_ligado_a_sessao_segue_o_fluxo_normal():
 
 async def test_lead_arquivado_na_troca_de_produto_fica_em_silencio():
     """Quem conversou com o produto antigo (lead arquivado) e volta a escrever, com número ou sem (só a sessão): a IA
-    não responde e não nasce lead novo; a mensagem fica gravada no arquivado."""
-    atendimento, repo, helena = montar(SIMPLES)
+    não responde e não nasce lead novo; a mensagem fica gravada no arquivado. Cliente de verdade: o número de teste
+    do agente recomeça num lead novo (13/12, tests/test_numero_de_teste_arquivado.py)."""
+    atendimento, repo, helena = montar(SIMPLES, modo="producao", numeros_teste=())
     await atendimento.receber(webhook("oi"))
     await atendimento.aguardar_esperas()
     velho = next(iter(repo.leads.values()))

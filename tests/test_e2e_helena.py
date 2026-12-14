@@ -607,13 +607,16 @@ async def test_video_do_lead_sem_transcricao_e_transcrito(e2e: Cenario):
 async def test_audio_do_atendente_e_transcrito_para_a_ia_saber_o_que_a_equipe_disse(e2e: Cenario):
     e2e.ia.etapa = lambda _s, _c: responde("Oi!")
     await e2e.chega(e2e.do_lead("oi"))
+    # 13/12: áudio da "equipe" nos 3 primeiros minutos do lead, sem fala escrita dela antes, é o áudio automático do
+    # escritório (fica como automação, não pausa). Aqui a atendente já escreveu: o áudio é dela e pausa a IA.
+    assert (await e2e.chega(e2e.do_atendente("Oi Carla, vou te responder por áudio")))["feito"] == "pausado"
     e2e.visao.transcricao = "Carla, o doutor vai te ligar amanhã de manhã"
     arquivo = e2e.arquivo("audio-equipe.ogg", OGG, "audio/ogg")
     fala = e2e.do_atendente("")
     fala["content"].update(type="AUDIO", text=None)
     fala["content"]["details"]["file"] = arquivo
     assert (await e2e.chega(fala))["feito"] == "pausado"
-    humano = [m for m in await e2e.mensagens() if m["autor"] == "humano"][0]
+    humano = [m for m in await e2e.mensagens() if m["autor"] == "humano" and m["tipo"] == "audio"][0]
     assert humano["texto_extraido"] == "[O atendente enviou um áudio. O que ele disse: Carla, o doutor vai te ligar amanhã de manhã]"
 
 

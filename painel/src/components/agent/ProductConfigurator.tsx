@@ -3169,7 +3169,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           )}
           {editData?.atualizacaoDisponivel && !updateRevisado && (
             <Aviso tipo="info" icone={Sparkles} className="mb-5" titulo={`Atualização do produto disponível${editData?.versaoCatalogo ? ` (v${editData.versaoCatalogo})` : ""}`}
-              acoes={<Button size="sm" onClick={() => setRevisarOpen(true)}>Revisar o que mudou</Button>}>
+              acoes={<button type="button" className="ag-btn verde peq" onClick={() => setRevisarOpen(true)}>Revisar o que mudou</button>}>
               A equipe LawChat atualizou este produto. Revise as mudanças e escolha o que trazer para o seu agente.
             </Aviso>
           )}

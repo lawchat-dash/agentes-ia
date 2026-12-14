@@ -158,6 +158,11 @@ const ProdutoEditor = () => {
       name: st.name ?? p.name,
       version: p.source_template_version ?? st.version,
       category: st.category ?? null,
+      // 13/12: a cor e o ícone próprios do produto. Sem eles, a edição caía na cor da categoria (Pedido em Análise é
+      // azul no cartão e na ativação, e a tela de editar aparecia verde).
+      slug: st.slug ?? null,
+      cover_gradient: st.cover_gradient ?? null,
+      icon: st.icon ?? null,
       recommended_model: selectedModel,
       modo_midia: st.modo_midia ?? "texto",
     };
