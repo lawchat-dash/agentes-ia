@@ -29,6 +29,9 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 /** A escolha que vale hoje: a guardada no servidor; sem ela (servidor antigo), a voz em uso vira "pronta". */
 export function escolhaDeHoje(vozes: VozesDoProduto | null | undefined): EscolhaDoProduto | null {
   if (vozes?.escolhida) return vozes.escolhida;
+  // 13/12: o servidor manda "escolhida" (mesmo null) = vale só a escolha DESTE produto. A voz em uso em outro produto
+  // não conta: senão a caixa dava "escolhido" e o Continuar da ativação pedia a escolha (pedido em análise, LawChat).
+  if (vozes && "escolhida" in vozes) return null;
   const emUso = vozes?.vozes.find((v) => v.em_uso);
   return emUso ? { modo: "pronta", id_voz: emUso.id, partes_em_texto: [] } : null;
 }
