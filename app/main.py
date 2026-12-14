@@ -396,6 +396,7 @@ async def webhook_helena_do_escritorio(id_escritorio: str, pedido: Request) -> d
     etiqueta = (await ia_controle.receber_evento_de_etiqueta(app.state.gestao.pool, id_escritorio, corpo)
                 if app.state.gestao is not None else None)
     if etiqueta is not None:                                    # etiqueta "IA Desativada" no contato
+        await ia_controle.registrar_evento_de_etiqueta(app.state.gestao.pool, id_escritorio, corpo, etiqueta)
         return {"ok": True, **etiqueta}
     from app import troca_etapa
     card = (await troca_etapa.receber_evento_de_card(app.state.gestao.pool, id_escritorio, corpo)

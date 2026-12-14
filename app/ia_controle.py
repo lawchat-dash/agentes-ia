@@ -17,6 +17,7 @@ eco é reconhecido (ação 'etiquetar' recente da LawChat no mesmo contato com o
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 from datetime import datetime
 from typing import Any
@@ -235,6 +236,27 @@ async def religar_vencidas(pool: asyncpg.Pool, id_lead: str | None = None) -> li
                 linha["id_escritorio"], linha["id"], f"IA religada sozinha (acabou o prazo da desativação) — {codigo}",
                 json.dumps({"codigo": codigo, "origem": "prazo", "leads": [str(linha["id"])]}))
     return [str(l["id"]) for l in linhas]
+
+
+async def registrar_evento_de_etiqueta(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str, Any],
+                                      resultado: dict[str, Any]) -> None:
+    """Guarda cada evento de etiqueta e o que foi decidido (desligou, religou, ignorado e por quê). 14/12 (Karina): a
+    equipe punha a etiqueta e a IA não desligava, sem rastro nenhum do motivo. Nunca derruba o webhook."""
+    try:
+        conteudo = corpo.get("content") or {}
+        tags = conteudo.get("tags") if isinstance(conteudo.get("tags"), list) else conteudo.get("tagNames")
+        fone = str(conteudo.get("phonenumber") or conteudo.get("phoneNumber") or "")
+        resumo = {"tipo": corpo.get("eventType"), "tags": tags, "telefone_final": fone[-4:] if fone else None,
+                  "chaves": sorted(conteudo.keys())[:30], "resultado": resultado}
+        mexeu = resultado.get("feito") == "ia" and int(resultado.get("alterados") or 0) > 0
+        await pool.execute(
+            """insert into agentesia_eventos_recebidos (id_escritorio, origem, id_externo, tipo, payload, situacao, motivo, processado_em)
+               values ($1::uuid, 'helena', $2, $3, $4::jsonb, $5, $6, now())""",
+            id_escritorio, "etiqueta:" + secrets.token_hex(8), str(corpo.get("eventType") or "")[:40],
+            json.dumps(resumo, ensure_ascii=False, default=str), "processado" if mexeu else "ignorado",
+            str(resultado.get("motivo") or ("sem_mudanca" if resultado.get("feito") == "ia" else resultado.get("feito") or ""))[:120])
+    except Exception:                                              # noqa: BLE001 — rastro é extra
+        logging.getLogger("agentesia").exception("falha ao registrar o evento de etiqueta")
 
 
 async def receber_evento_de_etiqueta(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str, Any]) -> dict[str, Any] | None:

@@ -302,7 +302,8 @@ def test_reativar_agente_mantem_as_funcoes_ligadas_pelo_escritorio():
               "automacoes": {"lead_novo": {"coluna_crm": "c1"}}, "temperatura": 0.2}
     novo = {"funcoes": {"contrato_zapsign": True, "buscar_cep": True}, "temperatura": 0.7}
     junto = juntar_config(antigo, novo)
-    assert junto["funcoes"] == {"crm": True, "avisos": True, "transferir_humano": True, "contrato_zapsign": True,
+    # 13/12: contrato_zapsign e buscar_cep ficam como o agente já tinha (o salvar do produto não religa nem desliga).
+    assert junto["funcoes"] == {"crm": True, "avisos": True, "transferir_humano": True, "contrato_zapsign": False,
                                 "buscar_cep": True}
     assert junto["automacoes"] == antigo["automacoes"] and junto["temperatura"] == 0.7
     assert juntar_config({}, novo)["funcoes"] == novo["funcoes"]
