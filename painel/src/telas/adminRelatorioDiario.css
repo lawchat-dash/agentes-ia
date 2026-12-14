@@ -137,3 +137,44 @@
 .cfg-variacao small { display: block; font-size: 11.5px; font-weight: 600; color: #667085; margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
 .cfg-variacao .rd-balao { max-width: 100%; font-size: 12.5px; }
 .cfg-modelos-pe { margin-top: 16px; padding-top: 14px; border-top: 1px solid #eef1f5; }
+
+/* seletores de grupo (com busca) e de hora (grade) */
+.cfg-campo { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #344054; min-width: 0; }
+.cfg-campo:first-child { flex: 1; }
+.cfg-hora { width: 130px; }
+.cfg-sel { position: relative; }
+.cfg-gatilho { width: 100%; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; background: #fff;
+  border: 1px solid #d0d5dd; border-radius: 10px; font-size: 13.5px; color: #101828; cursor: pointer; text-align: left;
+  transition: border-color .15s, box-shadow .15s; }
+.cfg-gatilho:hover { border-color: #98a2b3; }
+.cfg-gatilho.aberto { border-color: #00a32c; box-shadow: 0 0 0 3px rgba(0,163,44,.12); }
+.cfg-gatilho.vazio { color: #667085; cursor: default; background: #f9fafb; font-size: 12.5px; }
+.cfg-gatilho-ic { color: #00a32c; flex: none; }
+.cfg-gatilho-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-gatilho-txt.vazio { color: #98a2b3; }
+.cfg-gatilho-seta { color: #98a2b3; flex: none; transition: transform .15s; }
+.cfg-gatilho.aberto .cfg-gatilho-seta { transform: rotate(180deg); }
+.cfg-painel { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; right: 0; min-width: 300px; background: #fff;
+  border: 1px solid #e4e9ee; border-radius: 12px; box-shadow: 0 16px 36px -12px rgba(16,24,40,.28); overflow: hidden; }
+.cfg-busca { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #f2f4f7; color: #98a2b3; }
+.cfg-busca input { flex: 1; border: 0; outline: 0; font-size: 13.5px; color: #101828; background: transparent; }
+.cfg-lista-op { max-height: 300px; overflow-y: auto; padding: 6px; }
+.cfg-op-tit { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #98a2b3; padding: 8px 8px 4px; }
+.cfg-op { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; background: transparent; border-radius: 8px;
+  font-size: 13.5px; color: #101828; cursor: pointer; text-align: left; }
+.cfg-op:hover { background: #f2f4f7; }
+.cfg-op.on { background: #ecfdf3; color: #067a2b; font-weight: 600; }
+.cfg-op-av { width: 26px; height: 26px; border-radius: 50%; background: #e3f7e8; color: #067a2b; display: grid; place-items: center;
+  font-size: 12px; font-weight: 700; flex: none; }
+.cfg-op-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfg-op-ok { color: #00a32c; flex: none; }
+.cfg-op-vazio { padding: 16px 10px; font-size: 13px; color: #667085; text-align: center; }
+.cfg-op-limpar { width: 100%; border: 0; border-top: 1px solid #f2f4f7; background: #fff; padding: 9px; font-size: 12.5px; color: #b42318; cursor: pointer; }
+.cfg-op-limpar:hover { background: #fef3f2; }
+.cfg-painel-hora { left: auto; right: 0; width: 290px; min-width: 0; padding: 10px 12px; }
+.cfg-turno small { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #98a2b3; margin: 6px 0 4px; }
+.cfg-horas { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.cfg-h { height: 32px; border: 1px solid #e4e9ee; background: #fff; border-radius: 8px; font-size: 12.5px; color: #344054; cursor: pointer; }
+.cfg-h:hover { border-color: #00a32c; color: #067a2b; }
+.cfg-h.on { background: #00a32c; border-color: #00a32c; color: #fff; font-weight: 700; }
+.cfg-h-nota { margin: 10px 0 0; font-size: 12px; color: #667085; }

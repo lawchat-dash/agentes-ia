@@ -1,9 +1,9 @@
 // Superadmin > Configurações (dono, 13/12): ajustes da plataforma LawChat, no mesmo desenho das Configurações da conta
 // (menu à esquerda com título e resumo de cada item, a tela escolhida à direita). Primeiro item: o Relatório diário no
 // grupo de WhatsApp de cada cliente com plano ativo (app/gestao/relatorio_diario.py).
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { CalendarClock, CheckCircle2, History, MessageSquareText, PlugZap, RefreshCw, Send, type LucideIcon } from "lucide-react";
+import { CalendarClock, Check, CheckCircle2, ChevronDown, Clock, History, MessageSquareText, PlugZap, RefreshCw, Search, Send, Users, type LucideIcon } from "lucide-react";
 import { api, enviar } from "../api";
 import { Alerta, Interruptor, Modal, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
 import "./adminRelatorioDiario.css";
@@ -45,6 +45,103 @@ function Bloco({ titulo, texto, children }: { titulo: string; texto?: ReactNode;
       {texto && <p className="cfg-bloco-txt">{texto}</p>}
       {children}
     </section>
+  );
+}
+
+// --------------------------------------------------------------------------------------------- seletores (13/12)
+/** Fecha o painel ao clicar fora ou apertar Esc. */
+function useFecharFora(aberto: boolean, fechar: () => void) {
+  const caixa = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!aberto) return;
+    const clique = (ev: MouseEvent) => { if (caixa.current && !caixa.current.contains(ev.target as Node)) fechar(); };
+    const tecla = (ev: KeyboardEvent) => { if (ev.key === "Escape") fechar(); };
+    document.addEventListener("mousedown", clique);
+    document.addEventListener("keydown", tecla);
+    return () => { document.removeEventListener("mousedown", clique); document.removeEventListener("keydown", tecla); };
+  }, [aberto, fechar]);
+  return caixa;
+}
+
+const normal = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const PALAVRAS_FRACAS = new Set(["advocacia", "advogados", "advogado", "associados", "sociedade", "individual", "de", "da", "do", "dos", "das", "e", "lawchat"]);
+
+/** Grupo do WhatsApp com busca pelo nome. Os grupos com o nome do cliente aparecem primeiro, como sugestão. */
+function SeletorGrupo({ grupos, cliente, valor, nome, aoEscolher }: {
+  grupos: Grupo[]; cliente: string; valor: string | null; nome: string | null; aoEscolher: (g: Grupo | null) => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [busca, setBusca] = useState("");
+  const fechar = () => { setAberto(false); setBusca(""); };
+  const caixa = useFecharFora(aberto, fechar);
+  const campo = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (aberto) campo.current?.focus(); }, [aberto]);
+  const palavras = useMemo(() => normal(cliente).split(/[^a-z0-9]+/).filter((p) => p.length > 2 && !PALAVRAS_FRACAS.has(p)), [cliente]);
+  const { sugeridos, outros } = useMemo(() => {
+    const q = normal(busca.trim());
+    const lista = grupos.filter((g) => !q || normal(g.nome).includes(q));
+    const combina = (g: Grupo) => palavras.some((p) => normal(g.nome).includes(p));
+    return { sugeridos: q ? [] : lista.filter(combina), outros: q ? lista : lista.filter((g) => !combina(g)) };
+  }, [grupos, busca, palavras]);
+  const atual = grupos.find((g) => g.id === valor) ?? (valor ? { id: valor, nome: nome ?? valor } : null);
+  const item = (g: Grupo) => (
+    <button key={g.id} type="button" role="option" aria-selected={g.id === valor} className={`cfg-op ${g.id === valor ? "on" : ""}`}
+      onClick={() => { aoEscolher(g); fechar(); }}>
+      <span className="cfg-op-av">{(g.nome.trim()[0] ?? "?").toUpperCase()}</span>
+      <span className="cfg-op-nome">{g.nome}</span>
+      {g.id === valor && <Check size={15} className="cfg-op-ok" />}
+    </button>
+  );
+  if (!grupos.length && !valor) return <div className="cfg-gatilho vazio"><Users size={15} />Sincronize os grupos em "Conexão e grupos"</div>;
+  return (
+    <div className="cfg-sel" ref={caixa}>
+      <button type="button" className={`cfg-gatilho ${aberto ? "aberto" : ""}`} aria-haspopup="listbox" aria-expanded={aberto} onClick={() => setAberto((v) => !v)}>
+        <Users size={15} className="cfg-gatilho-ic" />
+        <span className={atual ? "cfg-gatilho-txt" : "cfg-gatilho-txt vazio"}>{atual ? atual.nome : "Escolha o grupo do cliente"}</span>
+        <ChevronDown size={16} className="cfg-gatilho-seta" />
+      </button>
+      {aberto && (
+        <div className="cfg-painel" role="listbox">
+          <div className="cfg-busca"><Search size={15} />
+            <input ref={campo} value={busca} onChange={(ev) => setBusca(ev.target.value)} placeholder={`Buscar entre ${grupos.length} grupos…`} /></div>
+          <div className="cfg-lista-op">
+            {sugeridos.length > 0 && <><div className="cfg-op-tit">Sugeridos para {cliente}</div>{sugeridos.map(item)}
+              <div className="cfg-op-tit">Todos os grupos</div></>}
+            {outros.map(item)}
+            {!sugeridos.length && !outros.length && <div className="cfg-op-vazio">Nenhum grupo com "{busca}".</div>}
+          </div>
+          {valor && <button type="button" className="cfg-op-limpar" onClick={() => { aoEscolher(null); fechar(); }}>Tirar o grupo</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const TURNOS: [string, number[]][] = [["Madrugada", [0, 1, 2, 3, 4, 5]], ["Manhã", [6, 7, 8, 9, 10, 11]], ["Tarde", [12, 13, 14, 15, 16, 17]], ["Noite", [18, 19, 20, 21, 22, 23]]];
+const hh = (h: number) => `${String(h).padStart(2, "0")}h`;
+
+/** Hora do envio em grade (por turno). Antes do meio-dia o relatório é de ontem; depois, de hoje. */
+function SeletorHora({ valor, aoEscolher }: { valor: number; aoEscolher: (h: number) => void }) {
+  const [aberto, setAberto] = useState(false);
+  const caixa = useFecharFora(aberto, () => setAberto(false));
+  return (
+    <div className="cfg-sel" ref={caixa}>
+      <button type="button" className={`cfg-gatilho ${aberto ? "aberto" : ""}`} aria-haspopup="dialog" aria-expanded={aberto} onClick={() => setAberto((v) => !v)}>
+        <Clock size={15} className="cfg-gatilho-ic" /><span className="cfg-gatilho-txt">{hh(valor)}</span><ChevronDown size={16} className="cfg-gatilho-seta" />
+      </button>
+      {aberto && (
+        <div className="cfg-painel cfg-painel-hora">
+          {TURNOS.map(([turno, horas]) => (
+            <div key={turno} className="cfg-turno"><small>{turno}</small>
+              <div className="cfg-horas">{horas.map((h) => (
+                <button key={h} type="button" className={`cfg-h ${h === valor ? "on" : ""}`} onClick={() => { aoEscolher(h); setAberto(false); }}>{hh(h)}</button>
+              ))}</div>
+            </div>
+          ))}
+          <p className="cfg-h-nota">{valor < 12 ? "Às " + hh(valor) + " vai o relatório de ontem." : "Às " + hh(valor) + " vai o relatório de hoje."}</p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -172,16 +269,11 @@ function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirma
                     </div>
                   </div>
                   <div className="cfg-cliente-campos" onClick={(ev) => ev.stopPropagation()}>
-                    <label><span>Grupo do WhatsApp</span>
-                      <select className="inp" value={e.id_grupo ?? ""} disabled={!dados.grupos.length}
-                        onChange={(ev) => { const g = dados.grupos.find((x) => x.id === ev.target.value); mudar(e.id, { id_grupo: g?.id ?? null, nome_grupo: g?.nome ?? null }); }}>
-                        <option value="">{dados.grupos.length ? "Escolha o grupo…" : "Sincronize os grupos"}</option>
-                        {e.id_grupo && !dados.grupos.some((g) => g.id === e.id_grupo) && <option value={e.id_grupo}>{e.nome_grupo ?? e.id_grupo}</option>}
-                        {dados.grupos.map((g) => <option key={g.id} value={g.id}>{g.nome}</option>)}
-                      </select></label>
-                    <label className="cfg-hora"><span>Hora</span>
-                      <select className="inp" value={e.hora} onChange={(ev) => mudar(e.id, { hora: Number(ev.target.value) })}>
-                        {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, "0")}h</option>)}</select></label>
+                    <div className="cfg-campo"><span>Grupo do WhatsApp</span>
+                      <SeletorGrupo grupos={dados.grupos} cliente={e.nome} valor={e.id_grupo} nome={e.nome_grupo}
+                        aoEscolher={(g) => mudar(e.id, { id_grupo: g?.id ?? null, nome_grupo: g?.nome ?? null })} /></div>
+                    <div className="cfg-campo cfg-hora"><span>Hora do envio</span>
+                      <SeletorHora valor={e.hora} aoEscolher={(h) => mudar(e.id, { hora: h })} /></div>
                     {mudou && <button className="btn sm pri cfg-salvar" disabled={ocupado} onClick={() => void salvar(e)}>Salvar</button>}
                   </div>
                   {orig.ultimo && <div className="cfg-cliente-pe">Último: <span className={`rd-pill ${classeSituacao(orig.ultimo.situacao)}`}
