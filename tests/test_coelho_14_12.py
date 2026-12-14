@@ -81,3 +81,13 @@ def test_morte_de_outra_pessoa_no_acidente_nao_encerra():
         for chave, padrao in turno._SITUACOES)
     assert "sem encerrar" in catalogo.REGRAS_DE_SITUACAO["luto"]
     assert "não é pago a ninguém" in catalogo.REGRA_ASSINATURA
+
+
+def test_nome_na_epoca_do_acidente_vira_a_pergunta_do_nome():
+    """7e3b782e: "E qual era o seu nome na época do acidente?"."""
+    saida = turno.Saida()
+    final = turno._sem_nome_da_epoca(saida, [{"tipo": "texto", "texto": "E qual era o seu nome na época do acidente?"}])
+    assert final[0]["texto"] == "Antes de continuar, me diz seu nome?"
+    assert any(e["tipo"] == "nome_da_epoca_corrigido" for e in saida.eventos)
+    ok = [{"tipo": "texto", "texto": "E qual era a sua profissão na época do acidente?"}]
+    assert turno._sem_nome_da_epoca(turno.Saida(), ok) == ok

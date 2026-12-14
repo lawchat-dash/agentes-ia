@@ -1597,8 +1597,13 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                     prova=verificacao.prova[:200])))
             elif verificacao is not None and _tentativa == 0:
                 repeticao_barrada = True
-                guardas.append(_Guarda("ja_respondida_na_conversa", ORIENTACAO_JA_RESPONDIDA.format(
-                    prova=verificacao.prova[:200], pergunta=verificacao.pergunta[:200])))
+                orientacao = ORIENTACAO_JA_RESPONDIDA.format(prova=verificacao.prova[:200],
+                                                             pergunta=verificacao.pergunta[:200])
+                if proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico):
+                    # 14/12 (Coelho 7e3b782e): sem saber qual era a próxima, a IA juntou "me diz seu nome" com "na época
+                    # do acidente" e perguntou "qual era o seu nome na época do acidente?".
+                    orientacao += f" A próxima pergunta é: \"{proxima}\""
+                guardas.append(_Guarda("ja_respondida_na_conversa", orientacao))
             elif verificacao is not None:
                 antes = mensagens
                 mensagens = _sem_a_pergunta(mensagens, verificacao.pergunta)
@@ -1933,6 +1938,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         mensagens = _sem_anuncio_antes_da_hora(saida, produto, mensagens, etapa, destinos, papeis)
     mensagens = _sem_eco_de_confirmacao(saida, mensagens, sistema, "zapsign" in acoes)
     mensagens = _sem_frase_repetida(entrada, saida, mensagens)
+    mensagens = _sem_nome_da_epoca(saida, mensagens)
     if etapa in ("sdr", "closer") and saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD):
         mensagens = _sem_retroativo(saida, mensagens)
     mensagens = _resumo_de_um_item(mensagens)
@@ -3579,6 +3585,29 @@ def _abertura_ja_dita(linha: str, ja: str) -> bool:
     if len(normal) < 25 or _LINHA_DE_LISTA.search(linha) or "?" in linha or re.search(r"\d|https?://", linha):
         return False
     return normal in ja
+
+
+# 14/12 (Coelho 7e3b782e): "E qual era o seu nome na época do acidente?" (a IA misturou a pergunta do nome com a da
+# profissão na época). Nome não tem "época": vira a pergunta do nome.
+_NOME_DA_EPOCA = re.compile(r"\bnome\b[^?.!]{0,40}\b(?:na|da) epoca\b|\b(?:na|da) epoca\b[^?.!]{0,40}\bnome\b")
+
+
+def _sem_nome_da_epoca(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    novas, trocou = [], False
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") == "texto" and _NOME_DA_EPOCA.search(normalizar_texto(texto)):
+            frases = _FRASE.findall(texto)
+            ficam = [f for f in frases if not _NOME_DA_EPOCA.search(normalizar_texto(f))]
+            novo = ("".join(ficam).strip() + " Antes de continuar, me diz seu nome?").strip()
+            novas.append({**m, "texto": novo})
+            trocou = True
+        else:
+            novas.append(m)
+    if trocou:
+        saida.eventos.append(_evento("nome_da_epoca_corrigido", "info", "lawchat",
+                                     "A IA perguntou o nome \"na época do acidente\"; virou a pergunta do nome."))
+    return novas
 
 
 def _sem_frase_repetida(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
