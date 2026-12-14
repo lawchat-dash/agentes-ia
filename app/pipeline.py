@@ -704,7 +704,7 @@ class Atendimento:
             except Exception:
                 log.exception("falha ao registrar o evento pausa_falhou do lead %s", lead.id)
             return {"feito": "erro", "motivo": "pausa_falhou", "id_lead": lead.id}
-        if pausa and not (lead.estado == "pausado" and lead.motivo_estado == "humano_assumiu") \
+        if pausa and agente is not None and not (lead.estado == "pausado" and lead.motivo_estado == "humano_assumiu") \
                 and not self._fora_do_teste(escritorio, agente, lead) and await self._lead_ja_falou(lead):
             # Primeira fala da equipe que pausa a IA (pausa só renovada não repete): nota interna em segundo plano.
             # Sem nota em conversa que o lead nunca abriu (disparo automático para a equipe, "NOVA DEMANDA"...)
@@ -1860,8 +1860,12 @@ class Atendimento:
 
     async def _nota_interna(self, escritorio: Escritorio, lead: Lead, chave: str, texto: str) -> None:
         """Nota interna no atendimento da Helena, pela fila (mesmo caminho das notas de aviso): não gasta IA e a chave
-        única impede a nota repetida. Sem atendimento aberto na Helena não há onde anotar."""
+        única impede a nota repetida. Sem atendimento aberto na Helena não há onde anotar.
+        Canal sem agente de IA não recebe nota nenhuma (dono, 14/12: é atendimento manual; "IA pausada" no número sem IA
+        da Karina). A fila também barra (acoes._nota), para as notas que entram por outros caminhos."""
         if not lead.id_sessao_helena:
+            return
+        if lead.id_canal and await self.repo.agente_do_canal(lead.id_canal) is None:
             return
         await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=[
             {"tipo": "nota", "chave_unica": chave, "dados": {"texto": texto}}])

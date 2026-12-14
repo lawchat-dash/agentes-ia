@@ -129,6 +129,19 @@ async def test_canal_sem_agente_e_atendimento_manual_sem_nota_nem_erro():
     assert next(iter(repo.turnos.values()))["motivo"] == "canal_sem_agente"
 
 
+async def test_canal_sem_agente_equipe_falando_nao_deixa_nota():
+    # 14/12 (Karina, número 1040 sem IA): a equipe respondeu e saiu "IA pausada: alguém da equipe entrou" no chat.
+    # Canal sem agente não recebe nota nenhuma, em nenhum escritório.
+    atendimento, repo, helena = montar(SIMPLES)
+    repo.agentes.clear()
+    await atendimento.receber(webhook("oi, tudo bem?"))
+    await atendimento.aguardar_esperas()
+    equipe = webhook("*Karina:* Bom dia! Karina aqui.", de=CANAL, para=LEAD, direcao="TO_HUB", origem="DEFAULT", evento="MESSAGE_SENT")
+    await atendimento.receber(equipe)
+    await atendimento.aguardar_esperas()
+    assert helena.enviadas == [] and _notas(repo) == []
+
+
 # ----------------------------------------------------------------------------- 4. contato sem número, por classe
 def _sem_to(corpo):
     corpo["content"]["details"]["to"] = ""
