@@ -696,6 +696,15 @@ _CONDICAO_DE_QUEM_FALA = re.compile(
     r"transtorno\w*|problema\w* (?:de saude|na|no|nas|nos|psiq\w*|mental\w*)|artrose|hernia|lupus|diabetes)\b")
 
 
+MOTIVO_VALOR_ILEGIVEL = "valor_ilegivel"
+_NUMERO_ILEGIVEL = re.compile(r"\d\s*[:;]\s*\d")
+
+
+def _numero_ilegivel(trecho: str, novas: list[str]) -> bool:
+    """O trecho do fato (ou, sem trecho, o lote novo) tem número escrito de um jeito que não é valor ("1:8067")."""
+    return bool(_NUMERO_ILEGIVEL.search(str(trecho or "") or " ".join(str(t or "") for t in novas)))
+
+
 def _conferir_bpc(extracao: Extracao, historico: list[dict[str, str]], novas: list[str], produto: Any,
                   texto_lead: str, fatos_conhecidos: dict[str, Any] | None = None) -> None:
     """Conferências determinísticas dos fatos do BPC (pedido de aposentar, renda de programa social, carnê)."""
@@ -723,6 +732,10 @@ def _conferir_bpc(extracao: Extracao, historico: list[dict[str, str]], novas: li
                 texto_lead + " " + trecho):
             # BPC P21: "recebo pensão do pai dele" (alimentícia) virava pensão por morte, que desqualifica.
             _descartar(extracao, fato, "pensao_sem_morte")
+        elif fato.chave in ("renda_total_reais", "renda_casa") and _numero_ilegivel(fato.trecho, novas):
+            # 14/12 (949b179d): "O salário do meu marido é de 1:8067" virou renda de R$ 18.067. Número com ":" (ou
+            # outro formato que não é valor) não vira renda: a IA pergunta de novo (turno.LINHA_VALOR_ILEGIVEL).
+            _descartar(extracao, fato, MOTIVO_VALOR_ILEGIVEL)
         elif fato.chave == "renda_total_reais" and str(fato.valor) != "0":
             if _PROGRAMA_SOCIAL.search(trecho) or _CONTRIBUICAO_AO_INSS.search(trecho):
                 _descartar(extracao, fato, "renda_de_programa_social")

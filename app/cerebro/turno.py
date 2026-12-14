@@ -791,6 +791,19 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             saida.mensagens = _fixa(entrada, intencao)
             saida.eventos.append(_evento(intencao, "aviso", "lead", f"Lead: {intencao}"))
             return saida
+    if entrada.etapa == "assinatura" and (ofensa := ofensa_na_assinatura(entrada.novas)):
+        # 14/12 (Alves, 4e003cd7): com o contrato para assinar, "A polícia ja te rastreou fdp" recebeu a resposta de
+        # objeção e depois saíram o lembrete da ZapSign e o da IA. Ofensa, ameaça ou acusação de golpe nesta etapa: a
+        # IA não responde, pausa e a equipe é avisada (sinal com a ficha; os lembretes não saem com o lead pausado).
+        saida.estado_lead, saida.motivo_estado = "pausado", "sinal:" + SINAL_OFENSA_NA_ASSINATURA
+        saida.motivo = saida.motivo_estado
+        saida.sinais = [SINAL_OFENSA_NA_ASSINATURA]
+        saida.mensagens = []
+        saida.eventos.append(_evento("sinal_" + SINAL_OFENSA_NA_ASSINATURA, "aviso", "lead",
+                                     "Na assinatura, o lead mandou ofensa, ameaça ou acusação de golpe: a IA não "
+                                     "respondeu, pausou e os lembretes do contrato pararam. A equipe assume.",
+                                     motivo=ofensa, trecho=" ".join(entrada.novas)[:200]))
+        return saida
     if barreira := _barreiras(entrada, saida, extracao.intencoes):
         return barreira
     if catalogo and (recusa := _recusa_dados_pelo_chat(entrada, saida)):
@@ -1113,6 +1126,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_renda)
     elif _e_bpc(_familia(produto)) and saida.fatos_depois.get("renda_casa") not in (None, ""):
         linhas.append("\n" + LINHA_RENDA_SEM_CONTA)
+        if saida.fatos_depois.get("moradores_fora_do_grupo"):
+            linhas.append(LINHA_SO_RENDA_DO_GRUPO)
+    if _e_bpc(_familia(produto)) and any(r.get("motivo") == "valor_ilegivel" for r in saida.fatos_rejeitados or []):
+        linhas.append("\n" + LINHA_VALOR_ILEGIVEL)
     if linha_que_falta := _linha_da_renda_que_falta(produto, saida.fatos_depois):
         linhas.append("\n" + linha_que_falta)
     if _adulto_so_hiv_ou_dependencia(produto, saida.fatos_depois):
@@ -1401,6 +1418,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("renda_de_quem_nao_e_do_grupo", renda_fora))
         if renda_demais := _renda_perguntada_demais(entrada, produto, textos_ditos):
             guardas.append(_Guarda("renda_perguntada_demais", renda_demais))
+        if _valor_sugerido_ao_lead(entrada, produto, textos_ditos, sistema + "\n" + "\n".join(linhas)):
+            guardas.append(_Guarda("valor_sugerido_ao_lead", ORIENTACAO_VALOR_SUGERIDO))
         if not destino and (fora_de_ordem := _grupo_antes_da_hora(entrada, produto, saida.fatos_depois, textos_ditos)):
             guardas.append(_Guarda("grupo_antes_da_hora", fora_de_ordem))
             # Fernando (12/12, lead de 57 anos): a mesma correção mandava pôr o áudio do grupo familiar e tirar a
@@ -3119,9 +3138,10 @@ def _equipe_falou_por_ultimo(entrada: Entrada) -> bool:
 # Conversa real (08/12): "Mais tarde" virou follow-up para daqui a 30 dias e o lead quente esfriou. O prazo segue o
 # que o lead disse: "mais tarde", "daqui a pouco", "à noite" = poucas horas; "amanhã" = no dia seguinte; "semana que vem"
 # = 7 dias; sem prazo dito ("por enquanto não posso", "quando ela melhorar") = os 30 dias de antes.
-_PAUSA_DE_HORAS = re.compile(r"\b(?:mais tarde|daqui a pouco|daqui (?:uma|1|duas|2) horas?|a noite|de noite|hoje a noite|"
-                             r"depois do (?:trabalho|servico|almoco)|quando (?:eu )?(?:chegar|sair)|to trabalhando|"
-                             r"estou trabalhando|agora nao (?:posso|da)|ja (?:ja|volto)|logo mais)\b")
+_PAUSA_DE_HORAS = re.compile(r"\b(?:mais tarde|daqui a pouco|daqui (?:uma|1|duas|2) horas?|a ?noite|de noite|hoje a noite|"
+                             r"a ?tarde|depois do (?:trabalho|servico|almoco)|quando (?:eu )?(?:chegar|sair)|to trabalhando|"
+                             r"estou trabalhando|horario de trabalho|agora nao (?:posso|da)|ja (?:ja|volto)|logo mais|"
+                             r"(?:no|na) (?:horario|hora) d[oe] almoco|no almoco|(?:uma )?folga)\b")
 _PAUSA_DE_UM_DIA = re.compile(r"\b(?:amanha|outro dia|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b")
 _PAUSA_DE_SEMANA = re.compile(r"\b(?:semana que vem|proxima semana|outra semana|fim de semana)\b")
 
@@ -3148,12 +3168,45 @@ def _vai_procurar(novas: list[str]) -> bool:
 
 # 14/12 (Coelho, 85a7f4c5): "estou indo trabalhar agora só no horário de almoço falo com vc" e a IA seguiu com a
 # próxima pergunta do roteiro (o extrator não marcou a pausa). Aviso de que sai e volta a falar depois é pausa.
-_QUANDO_VOLTA = (r"(?:depois|mais tarde|(?:no|na) (?:horario|hora) d[oe] almoco|no almoco|a noite|de noite|a tarde|"
-                 r"amanha|quando (?:eu )?(?:sair|chegar|voltar|puder|tiver tempo|largar))")
+# 14/12 (Alves, assinatura): "Até  atarde te dou uma resposta" e "assim q tiver uma folga vou olhar com calma" não
+# eram pausa e a IA perguntou "Conseguiu acessar o contrato?" 2 min depois.
+_QUANDO_VOLTA = (r"(?:depois|mais tarde|(?:no|na) (?:horario|hora) d[oe] almoco|no almoco|a ?noite|de noite|a ?tarde|"
+                 r"amanha|quando (?:eu )?(?:sair|chegar|voltar|puder|tiver tempo|tiver (?:uma )?folga|largar)|"
+                 r"assim (?:que|q) (?:eu )?(?:puder|der|tiver (?:um |uma )?(?:tempo|tempinho|folga)))")
+_VOLTO_A_FALAR = (r"(?:falo|converso|respondo|te chamo|te respondo|volto|te retorno|te dou (?:uma )?resposta|"
+                  r"dou (?:uma )?resposta|te dou (?:um )?retorno|te aviso|vou olhar|vou ver|olho|vejo|vou abrir|abro|"
+                  r"vou assinar|assino)")
 _FALO_DEPOIS = re.compile(
-    r"\b(?:falo|converso|respondo|te chamo|te respondo|volto|te retorno)\b(?: com (?:voce|vc|a senhora|o "
+    r"\b" + _VOLTO_A_FALAR + r"\b(?: com (?:voce|vc|a senhora|o "
     r"senhor|tigo))?(?: \w+){0,2} " + _QUANDO_VOLTA + r"\b|\b" + _QUANDO_VOLTA
-    + r" (?:eu )?(?:falo|converso|respondo|te chamo|volto|te respondo|te retorno)\b")
+    + r" (?:eu )?" + _VOLTO_A_FALAR + r"\b")
+
+
+SINAL_OFENSA_NA_ASSINATURA = "ofensa_na_assinatura"
+_OFENSA = re.compile(r"\b(?:fdp|filh[oa] da puta|vtnc|vai tomar n\w*|vai se f\w*|vai a merda|arrombad\w*|desgracad\w*|"
+                     r"safad\w*|vagabund\w*|otari\w*|lixo|idiota|ladr[aoõ]\w*|ladrona|vigarist\w*|picaret\w*|"
+                     r"golpista\w*|estelionat\w*|mentiros\w*|enganador\w*|corno)\b")
+_AMEACA = re.compile(r"\b(?:policia|delegacia|delegado|denunci\w*|boletim de ocorrencia|procon|processar|processo contra|"
+                     r"rastre\w*|cadeia|vai ser pres\w*|vou te achar|vou atras)\b")
+_ACUSA_GOLPE = re.compile(r"\b(?:isso|isto|aqui|voces?|vcs?|ce|tu|essa empresa|esse escritorio)\s+(?:e|eh|sao|so pode ser)\s+"
+                          r"(?:um |uma )?(?:golpe|fraude|golpistas?)\b|\be golpe\b|\bquerem me (?:roubar|enganar|aplicar)\b")
+_DUVIDA_DE_GOLPE = re.compile(r"\b(?:medo|sera|nao e|nao seja|nao for|tenho receio|desconfi\w*)\b")
+
+
+def ofensa_na_assinatura(novas: list[str]) -> str | None:
+    """Ofensa, ameaça (polícia, denúncia, processo) ou acusação de golpe AFIRMADA ("isso é golpe", não "será que é
+    golpe?" nem "tenho medo de golpe", que são objeção). Devolve o tipo ou None."""
+    bruto = _do_proprio_lead([str(t or "") for t in novas])
+    fala = normalizar_texto(bruto)
+    if not fala:
+        return None
+    if _OFENSA.search(fala):
+        return "ofensa"
+    if _AMEACA.search(fala):
+        return "ameaca"
+    if _ACUSA_GOLPE.search(fala) and "?" not in bruto and not _DUVIDA_DE_GOLPE.search(fala):
+        return "acusacao_de_golpe"
+    return None
 
 
 def _sai_e_volta_depois(novas: list[str]) -> bool:
@@ -4907,6 +4960,16 @@ MARCA_RENDA_DO_SISTEMA = "_renda_total_do_sistema"
 # Renda dita sem um valor que dê para somar ("eu e meu marido", "1200 e 800" sem a soma do extrator): a IA não faz conta.
 LINHA_RENDA_SEM_CONTA = ("(sistema) A conta da renda é feita pelo sistema e ainda não existe: não faça conta, não fale "
                          "de limite nem de faixa. Se faltar, pergunte quanto cada pessoa que tem renda recebe por mês.")
+# 14/12 (Fernando, 6d4ce473): a IA disse que o filho casado e a família dele "não entram no grupo familiar" e depois
+# perguntou quanto o filho e a nora ganham e passou o caso "com a renda do seu filho e da nora".
+LINHA_SO_RENDA_DO_GRUPO = ("(sistema) Só entra na renda quem é do grupo familiar e mora junto (quem vai receber, cônjuge "
+                           "ou companheiro, pais, madrasta ou padrasto, irmãos, filhos e enteados solteiros, menores "
+                           "tutelados). Quem mora junto mas não é do grupo (moradores_fora_do_grupo nos dados) "
+                           "não tem a renda perguntada nem contada.")
+# 14/12 (949b179d): "1:8067" virou renda de R$ 18.067. Valor ilegível: a IA pergunta de novo, sem sugerir valor.
+LINHA_VALOR_ILEGIVEL = ("(sistema) O valor que o lead escreveu não dá para ler com certeza (número com \":\" ou formato "
+                        "estranho): não use esse número nem faça conta. Pergunte de novo, numa frase curta, quanto é por "
+                        "mês, sem sugerir nenhum valor.")
 # Faixa que qualifica e a IA pergunta gastos (07/12, 2º erro do mesmo lead): a pergunta sai, segue para o advogado.
 _PERGUNTA_DE_GASTOS = re.compile(r"\b(?:gastos?|despesas?|custos?)\b")
 _PERGUNTA_COM_QUEM_MORA = re.compile(r"\bmora(?:m)? com (?:voce|vc)\b.*\b(?:mae|pai|pais)\b|\bcom quem (?:ele|ela|eles|"
@@ -5208,6 +5271,10 @@ def _valor_da_parte(parte: str) -> float | None:
     return None
 
 
+_A_MESMA_PESSOA = re.compile(r"^(?:e |mas |so que |porque |pois )?(?:ele|ela)\b")
+_OUTRA_RENDA_DITA = re.compile(r"\b(?:tambem|mais|alem|outr[oa]s?|fora)\b")
+
+
 def renda_listada(fala: str) -> float | None:
     """Soma de uma fala que lista a renda de duas ou mais pessoas, cada parte com um valor. None se alguma parte que
     fala de renda vier sem valor claro, se houver programa social ou gente de fora do grupo."""
@@ -5220,6 +5287,7 @@ def renda_listada(fala: str) -> float | None:
     partes = [p for p in re.split(r"\n+|[;.](?!\d)|,? e (?=(?:eu|minha|meu|ele|ela|o pai|a mae|o marido|a esposa)\b)",
                                   str(fala or "")) if p.strip()]
     valores: list[float] = []
+    repetida = False
     for parte in partes:
         normal_parte = normalizar_texto(parte)
         tem_valor = bool(valores_em_reais(parte) or _SALARIOS_DITOS.search(normal_parte))
@@ -5230,8 +5298,18 @@ def renda_listada(fala: str) -> float | None:
         valor = _valor_da_parte(parte)
         if valor is None:
             return None
+        if valores and _A_MESMA_PESSOA.match(normal_parte) and not _OUTRA_RENDA_DITA.search(normal_parte):
+            # 14/12 (Fernando, 6ef72c88): "Um salário mínimo do meu esposo / Ele trabalhou por 30 anos para receber um
+            # salário mínimo" virou 3.242 (a mesma renda contada duas vezes). "Ele/ela" com o mesmo valor é a mesma
+            # renda dita de novo; com outro valor, não dá para saber: não soma.
+            if valor != valores[-1]:
+                return None
+            repetida = True
+            continue
         valores.append(valor)
-    return round(sum(valores), 2) if len(valores) >= 2 else None
+    if len(valores) >= 2:
+        return round(sum(valores), 2)
+    return round(valores[0], 2) if repetida and valores else None
 
 
 def _renda_listada_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
@@ -5356,7 +5434,8 @@ _FALA_DE_PARTE = re.compile(r"^(?:a |o )?(?:minha|meu|dela|dele|da minha \w+|do 
                             r"ela (?:ganha|recebe)|ele (?:ganha|recebe))\b")
 _PERGUNTA_DE_VALOR = re.compile(r"\bquanto (?:ela|ele|sua|seu|a sua|o seu|voce|vc|cada um|cada uma)?\s*\w*\s*"
                                 r"(?:recebe|ganha|tira)\b|\bseparad\w*\b|\bde cada um\b")
-_REAIS = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+)(?:(?:,|\s)(\d{2}))?(?![\d])"
+# "1:8067" (949b179d) não é valor: número colado a ":" fica de fora.
+_REAIS = re.compile(r"(?<![\d.,:])(\d{1,3}(?:\.\d{3})+|\d+)(?:(?:,|\s)(\d{2}))?(?![\d:])"
                     r"(?!\s*(?:anos?|pessoas?|meses|mes|filhos?|dias?|horas?)\b)")
 
 
@@ -5557,6 +5636,38 @@ def _renda_de_quem_nao_e_do_grupo(produto: Any, fatos: dict[str, Any], textos: l
 # valor claro, reformule uma vez e siga com a renda "a confirmar". Depois de 3 rodadas respondidas, a 4ª é barrada.
 _PERGUNTA_DE_RENDA_DA_IA = re.compile(r"\b(?:quanto (?:\w+ )?(?:recebe|ganha|tira)\w*|renda|valor exato|separadament\w*|"
                                       r"salario)\b")
+
+
+# 14/12 (e3d0435a): o lead disse "não faço ideia" dos gastos e a IA perguntou "esses gastos dão uns R$ 100 por mês?".
+# Valor de renda ou gasto que a IA põe na pergunta tem de ter vindo do lead ou da conta do sistema; inventado, não.
+_VALOR_NA_PERGUNTA = re.compile(r"(?:r\$\s*|\b(?:uns|umas|uns r|cerca de|em torno de|perto de|tipo)\s+)(\d[\d.]*)")
+_PERGUNTA_DE_VALOR_DA_IA = re.compile(r"\b(?:gast\w*|renda|receb\w*|ganh\w*|salario|por mes|da(?:o)?|fica\w*|seria\w*)\b")
+ORIENTACAO_VALOR_SUGERIDO = ("Não sugira valor ao lead (\"dá uns R$ 100?\"): o valor de renda ou de gasto vem só dele. "
+                             "Pergunte de novo, sem número, ou, se ele já disse que não sabe, aceite e siga o roteiro.")
+
+
+def _numeros_do_texto(texto: str) -> set[str]:
+    """Os números de um texto, com o milhar e os centavos juntados ("1.527,68" e "3 00" viram "1527" e "300")."""
+    junto = re.sub(r"(?<=\d)[ .](?=\d{2,3}\b)", "", str(texto or ""))
+    return {n.lstrip("0") or "0" for n in re.findall(r"\d+", re.sub(r",\d{1,2}\b", "", junto))}
+
+
+def _valor_sugerido_ao_lead(entrada: Entrada, produto: Any, textos: list[str], fontes_do_sistema: str) -> bool:
+    if not _e_bpc(_familia(produto)):
+        return False
+    do_lead = " ".join([str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+                       + [str(t or "") for t in entrada.novas])
+    conhecidos = _numeros_do_texto(do_lead) | _numeros_do_texto(fontes_do_sistema)
+    for t in textos:
+        for q in _PERGUNTA.findall(t or ""):
+            baixo = q.lower()
+            if not _PERGUNTA_DE_VALOR_DA_IA.search(normalizar_texto(q)):
+                continue
+            for achado in _VALOR_NA_PERGUNTA.finditer(baixo):
+                numero = re.sub(r"\D", "", achado.group(1).split(",")[0]).lstrip("0")
+                if len(numero) >= 2 and numero not in conhecidos:
+                    return True
+    return False
 
 
 def _renda_perguntada_demais(entrada: Entrada, produto: Any, textos: list[str]) -> str | None:

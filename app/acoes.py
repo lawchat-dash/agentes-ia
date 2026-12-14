@@ -1762,6 +1762,11 @@ class Executor:
         lead = await self._lead_completo(contexto["lead"]["id"])
         if not contrato or contrato["situacao"] != "gerado" or lead.get("etapa") != "assinatura" or lead.get("estado") != "ativo":
             return {"lembrete": "nao_precisa"}
+        from app.followup import servico as followup
+        if pausa_ate := await followup.pausa_do_lead_ate(self._pool, lead["id"]):
+            # 14/12 (Alves, 4e003cd7): o lead pediu um tempo e o lembrete da ZapSign saiu mesmo assim. A pausa que segura
+            # o follow-up da IA segura este também (os lembretes seguintes, se a pausa acabar, saem normalmente).
+            return {"lembrete": "pausa_do_lead", "pausa_ate": pausa_ate.isoformat()}
         zapsign, config = await self._zapsign(contexto["id_escritorio"])
         if zapsign is None:
             return {"lembrete": "sem_zapsign"}

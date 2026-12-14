@@ -44,6 +44,48 @@ TEXTO_RESERVA = "Oi{virgula}{nome}! Sigo aqui para continuar o seu atendimento. 
 _SO_CORTESIA = re.compile(r"^(?:\W|_|ok|okay|blz|beleza|obrigad[oa]|obg|valeu|vlw|ta|ta bom|certo|combinado|amem|"
                           r"deus abencoe|tmj|show|top|joia|sim|s)*$")
 
+# 14/12 (Elson, b365da17): o lembrete da ZapSign saiu às 12:34 e o follow-up da IA às 13:05, o mesmo recado duas vezes
+# em 30 min. Depois do lembrete da automação de assinatura, o follow-up da IA espera estas horas.
+HORAS_DEPOIS_DO_LEMBRETE_DE_ASSINATURA = 3.0
+
+
+async def pausa_do_lead_ate(conexao: Any, id_lead: Any, agora_: datetime | None = None) -> datetime | None:
+    """Fim da pausa que o lead pediu ("até a tarde te respondo", evento pausa_temporaria do turno) se ela ainda vale:
+    não venceu e, depois dela, o lead só mandou cortesia ("ok", "obrigado"). None = sem pausa valendo. É a mesma pausa
+    que adia o follow-up da IA; aqui ela segura também os lembretes da assinatura (14/12, Alves 4e003cd7)."""
+    linha = await conexao.fetchrow(
+        """select criado_em, detalhe from agentesia_eventos where id_lead = $1::uuid and tipo = 'pausa_temporaria'
+           order by criado_em desc limit 1""", str(id_lead))
+    if not linha:
+        return None
+    detalhe = linha["detalhe"]
+    if isinstance(detalhe, str):
+        try:
+            detalhe = json.loads(detalhe or "{}")
+        except ValueError:
+            detalhe = {}
+    try:
+        horas = float((detalhe or {}).get("horas") or 0)
+    except (TypeError, ValueError):
+        horas = 0.0
+    fim = linha["criado_em"] + timedelta(hours=horas)
+    if horas <= 0 or fim <= (agora_ or agora()):
+        return None
+    depois = await conexao.fetch(
+        """select coalesce(nullif(btrim(texto), ''), texto_extraido) as texto from agentesia_mensagens
+           where id_lead = $1::uuid and autor = 'lead' and enviada_em > $2""", str(id_lead), linha["criado_em"])
+    if any(not _SO_CORTESIA.match(regras._sem_acento(d["texto"] or "").strip()) for d in depois):
+        return None                                   # o lead voltou a conversar: a pausa acabou
+    return fim
+
+
+async def ultimo_lembrete_de_assinatura(conexao: Any, id_lead: Any) -> datetime | None:
+    """Quando a automação de assinatura (lembrete da ZapSign) mandou o último lembrete a este lead."""
+    return await conexao.fetchval(
+        """select max(atualizado_em) from agentesia_acoes where id_lead = $1::uuid and tipo = 'lembrar_assinatura'
+           and situacao = 'feita' and resultado ->> 'lembrete' = 'enviado'""", str(id_lead))
+
+
 ESQUEMA = agente_fu.ESQUEMA_MENSAGENS
 INTERVALO_PADRAO_S = 60.0
 HISTORICO = 40                       # mensagens da conversa que os dois agentes leem
@@ -210,6 +252,10 @@ async def _agendar(pool: asyncpg.Pool, id_lead: str, base: datetime) -> datetime
         maior = max((p.apos_horas for p in config.passos), default=0)
         if pausa_antes and pausa_antes > quando + timedelta(hours=maior) and _SO_CORTESIA.match(regras._sem_acento(ultima or "").strip()):
             quando = pausa_antes            # pausa pedida pelo lead continua: só cortesia depois dela
+        if (fim_da_pausa := await pausa_do_lead_ate(conexao, id_lead)) and fim_da_pausa > quando:
+            # 14/12 (Elson, b365da17): "Vou abrir na hora do almoço" (pausa de 4 h) + "Ok" e o follow-up voltou para 1 h
+            # depois (a regra acima só guarda pausa mais longa que a cadência). Pausa curta também vale até o fim.
+            quando = fim_da_pausa
         await conexao.execute(
             """insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para)
                values ($1, $2, $3, 0, $4, $5)""", lead["id_escritorio"], lead["id"], lead["id_agente"], base, quando)
@@ -360,6 +406,12 @@ class Disparador:
             "select max(enviada_em) from agentesia_mensagens where id_lead = $1 and autor in ('ia', 'automacao', 'humano')", f["id_lead"])
         if ultima_saida and momento - ultima_saida < timedelta(minutes=config.intervalo_minimo_min):
             return await self._reagendar(f, ultima_saida + timedelta(minutes=config.intervalo_minimo_min), "intervalo_minimo")
+        lembrete = await ultimo_lembrete_de_assinatura(self._pool, f["id_lead"])
+        if lembrete and momento - lembrete < timedelta(hours=HORAS_DEPOIS_DO_LEMBRETE_DE_ASSINATURA):
+            # A automação de assinatura acabou de lembrar o lead: a IA não manda o mesmo recado logo em seguida.
+            depois = regras.ajustar_ao_horario(lembrete + timedelta(hours=HORAS_DEPOIS_DO_LEMBRETE_DE_ASSINATURA), config,
+                                               str(f["id_lead"]))
+            return await self._reagendar(f, depois, "lembrete_de_assinatura_recente")
 
         if f["passo"] >= len(config.passos):
             if not config.desistir_ativo:
