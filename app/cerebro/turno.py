@@ -1495,9 +1495,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "Deixe notificacao vazia e siga o roteiro de quem está coberto (passe para o Closer)."))
         if esquecida := _desqualificacao_esquecida(entrada, produto, saida, etapa, destino, destinos):
             guardas.append(_Guarda("desqualificacao_esquecida", esquecida))
-        if destino == "closer" and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
+        vai_ao_closer = destino == "closer" or _anuncia_o_closer([m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis)
+        if vai_ao_closer and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
             guardas.append(_Guarda("bpc_para_equipe", _orientacao_bpc_para_equipe(produto, para_equipe)))
-        elif destino == "closer" and _falta_pedido_bpc(produto, saida.fatos_depois):
+        elif vai_ao_closer and _falta_pedido_bpc(produto, saida.fatos_depois):
             guardas.append(_Guarda("bpc_sem_situacao_do_pedido", ORIENTACAO_FALTA_PEDIDO_BPC))
         if destino == "desqualificado" and _fechamento_futuro_bpc(produto, saida.fatos_depois):
             guardas.append(_Guarda("fechamento_futuro_desqualificado",
@@ -1816,7 +1817,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("gestante_nao_desqualifica", "info", "lawchat",
                                      "Salário-Maternidade: a IA quis desqualificar uma gestante sem motivo da lista "
                                      "(advogado no pedido, estatutária); virou análise da equipe.", etapa=etapa))
-    if destino == "closer" and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
+    vai_ao_closer = destino == "closer" or (etapa == "sdr" and _anuncia_o_closer(
+        [m.get("texto", "") for m in mensagens if m.get("tipo") == "texto"], papeis))
+    if vai_ao_closer and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
         # 14/12 (Karina, teste real): o roteiro manda negado, cortado e renda acima do limite (total até R$ 4 mil) para a
         # equipe, e a IA seguia para o Closer e os honorários. A IA insistiu depois da CORRIJA: vira análise da equipe.
         destino = ""
@@ -1825,7 +1828,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("bpc_para_equipe", "info", "lawchat",
                                      f"BPC ({para_equipe}): pela regra do escritório o caso vai para a equipe, não para o "
                                      "Closer.", motivo=para_equipe, etapa=etapa))
-    elif destino == "closer" and _falta_pedido_bpc(produto, saida.fatos_depois):
+    elif vai_ao_closer and _falta_pedido_bpc(produto, saida.fatos_depois):
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
         mensagens = [{"tipo": "texto", "texto": PERGUNTA_DO_PEDIDO_BPC}]
@@ -3185,6 +3188,16 @@ def _bpc_para_equipe(produto: Any, fatos: dict[str, Any]) -> str | None:
     if (total - gastos) / pessoas > acima and (ate is None or total <= ate):
         return "renda acima do limite"
     return None
+
+
+def _anuncia_o_closer(textos: list[str], papeis: dict[str, Any]) -> bool:
+    """A resposta traz a frase de entrada do Closer ("Maravilha! Nesse caso, conseguimos ajudar sim!") sem passar: no
+    teste real da Elisa (14/12) a IA a escreveu no SDR e passou só no turno seguinte."""
+    from app.cerebro import catalogo
+
+    cfg = papeis.get("closer") if isinstance(papeis.get("closer"), dict) else {}
+    frase = str(cfg.get("mensagem_troca") or "").strip()
+    return bool(frase) and catalogo.tem_frase(textos, frase)
 
 
 def _falta_pedido_bpc(produto: Any, fatos: dict[str, Any]) -> bool:

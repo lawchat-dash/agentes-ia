@@ -101,3 +101,19 @@ async def test_karina_closer_so_depois_da_situacao_do_pedido_e_sem_opcao_nada_mu
     saida = await _passa_para_o_closer({"tem_advogado_no_caso": "nao"}, prod)
     assert saida.etapa_depois != "closer" and saida.mensagens[-1]["texto"] == turno.PERGUNTA_DO_PEDIDO_BPC
     assert (await _passa_para_o_closer({"pedido_bpc": "negado", "tem_advogado_no_caso": "nao"}, BPC)).etapa_depois == "closer"
+
+
+async def test_karina_maravilha_sem_passar_tambem_e_segurado():
+    """Teste real (14/12): a IA escreveu "Maravilha! Nesse caso, conseguimos ajudar sim!" no SDR sem passar."""
+    from app.modelo import ModeloFalso
+    from tests.test_noite_motor_4 import extrai, resposta
+
+    prod = produto(bpc_para_equipe=OPCAO_KARINA)
+    frase = prod.config["catalogo"]["papeis"]["closer"]["mensagem_troca"] or ""
+    assert frase
+    so_fala = resposta(frase)
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": [so_fala, so_fala]})
+    saida = await turno.processar(modelo, entrada(["não temos advogado"], etapa="sdr", prod=prod,
+                                                  fatos={"pedido_bpc": "negado", "tem_advogado_no_caso": "nao"}))
+    assert any(e["tipo"] == "bpc_para_equipe" for e in saida.eventos)
+    assert frase not in " ".join(m.get("texto", "") for m in saida.mensagens)
