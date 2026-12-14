@@ -1495,6 +1495,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "Deixe notificacao vazia e siga o roteiro de quem está coberto (passe para o Closer)."))
         if esquecida := _desqualificacao_esquecida(entrada, produto, saida, etapa, destino, destinos):
             guardas.append(_Guarda("desqualificacao_esquecida", esquecida))
+        if destino == "closer" and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
+            guardas.append(_Guarda("bpc_para_equipe", _orientacao_bpc_para_equipe(produto, para_equipe)))
+        elif destino == "closer" and _falta_pedido_bpc(produto, saida.fatos_depois):
+            guardas.append(_Guarda("bpc_sem_situacao_do_pedido", ORIENTACAO_FALTA_PEDIDO_BPC))
         if destino == "desqualificado" and _fechamento_futuro_bpc(produto, saida.fatos_depois):
             guardas.append(_Guarda("fechamento_futuro_desqualificado",
                                    _orientacao_fechamento_futuro(_meses_para_65(entrada, saida, agora))))
@@ -1812,6 +1816,22 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("gestante_nao_desqualifica", "info", "lawchat",
                                      "Salário-Maternidade: a IA quis desqualificar uma gestante sem motivo da lista "
                                      "(advogado no pedido, estatutária); virou análise da equipe.", etapa=etapa))
+    if destino == "closer" and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
+        # 14/12 (Karina, teste real): o roteiro manda negado, cortado e renda acima do limite (total até R$ 4 mil) para a
+        # equipe, e a IA seguia para o Closer e os honorários. A IA insistiu depois da CORRIJA: vira análise da equipe.
+        destino = ""
+        resposta = {**resposta, "transferir_para": "", "notificacao": "analise_humana"}
+        mensagens = [{"tipo": "texto", "texto": _frase_bpc_para_equipe(produto)}]
+        saida.eventos.append(_evento("bpc_para_equipe", "info", "lawchat",
+                                     f"BPC ({para_equipe}): pela regra do escritório o caso vai para a equipe, não para o "
+                                     "Closer.", motivo=para_equipe, etapa=etapa))
+    elif destino == "closer" and _falta_pedido_bpc(produto, saida.fatos_depois):
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = [{"tipo": "texto", "texto": PERGUNTA_DO_PEDIDO_BPC}]
+        saida.eventos.append(_evento("bpc_sem_situacao_do_pedido", "info", "lawchat",
+                                     "A IA ia passar para o Closer sem saber se o BPC já foi pedido; o sistema perguntou.",
+                                     etapa=etapa))
     pedido_ao_portao = destino
     destino, mensagens = _portao_de_fatos(entrada, produto, saida, destino, mensagens, papeis, etapa, regras,
                                           ferramentas["calculadora"])
@@ -3118,6 +3138,68 @@ def _so_link_solto(texto: str) -> bool:
 
 
 _CRISE_DE_NOVO = re.compile(r"\b(?:nao consigo parar|socorro|recai\w*|tive uma recaida|vou me matar|me ajuda pelo amor)\b")
+
+
+# Opção do agente "bpc_para_equipe" (Karina, 14/12, confirmado pelo dono): {"pedido": ["negado", "cortado"],
+# "renda_por_pessoa_acima": 1000, "renda_total_ate": 4000, "perguntar_pedido": true, "frase": "..."}. Esses casos vão
+# para a equipe em vez do Closer; com perguntar_pedido, o Closer só vem depois de saber a situação do pedido.
+PERGUNTA_DO_PEDIDO_BPC = "E vocês já chegaram a pedir esse BPC no INSS antes, ou seria o primeiro pedido?"
+ORIENTACAO_FALTA_PEDIDO_BPC = ("Antes de passar para o fechamento, falta saber a situação do pedido. Deixe transferir_para "
+                               "vazio e pergunte só: \"" + PERGUNTA_DO_PEDIDO_BPC + "\"")
+FRASE_BPC_PARA_EQUIPE = ("Pelo que você me contou, vale a nossa equipe olhar o caso com atenção para definir o melhor "
+                         "caminho. Vou pedir para falarem com você por aqui, tá bom?")
+
+
+def _opcao_bpc_para_equipe(produto: Any) -> dict[str, Any]:
+    from app.cerebro import catalogo
+
+    config = getattr(produto, "config", {}) or {}
+    if not catalogo.e_bpc(_familia(produto)):
+        return {}
+    opcao = _opcao_do_agente(config, "bpc_para_equipe")
+    return opcao if isinstance(opcao, dict) else {}
+
+
+def _numero(valor: Any) -> float | None:
+    try:
+        return float(str(valor).replace(".", "").replace(",", ".")) if str(valor or "").strip() else None
+    except ValueError:
+        return None
+
+
+def _bpc_para_equipe(produto: Any, fatos: dict[str, Any]) -> str | None:
+    """Motivo pelo qual o lead do BPC vai para a equipe pela regra do escritório, ou None."""
+    opcao = _opcao_bpc_para_equipe(produto)
+    if not opcao:
+        return None
+    pedido = str(fatos.get("pedido_bpc") or "").strip().lower()
+    if pedido and pedido in [str(p).lower() for p in opcao.get("pedido") or []]:
+        return f"pedido {pedido}"
+    if str(fatos.get("recebe_beneficio") or "").strip().lower() == "bolsa_familia":
+        return None                                   # Bolsa Família: a renda está atendida
+    total, pessoas = _numero(fatos.get("renda_total_reais")), _numero(fatos.get("pessoas_na_casa"))
+    acima, ate = _numero(opcao.get("renda_por_pessoa_acima")), _numero(opcao.get("renda_total_ate"))
+    if total is None or not pessoas or acima is None:
+        return None
+    gastos = _numero(fatos.get("gastos_condicao_reais")) or 0.0
+    if (total - gastos) / pessoas > acima and (ate is None or total <= ate):
+        return "renda acima do limite"
+    return None
+
+
+def _falta_pedido_bpc(produto: Any, fatos: dict[str, Any]) -> bool:
+    opcao = _opcao_bpc_para_equipe(produto)
+    return bool(opcao.get("perguntar_pedido")) and not str(fatos.get("pedido_bpc") or "").strip()
+
+
+def _frase_bpc_para_equipe(produto: Any) -> str:
+    return str(_opcao_bpc_para_equipe(produto).get("frase") or FRASE_BPC_PARA_EQUIPE)
+
+
+def _orientacao_bpc_para_equipe(produto: Any, motivo: str) -> str:
+    return (f"Pela regra do escritório este caso ({motivo}) não vai para o fechamento: vai para a equipe. Deixe "
+            "transferir_para vazio, marque notificacao = \"analise_humana\", não fale de honorários nem diga "
+            f"\"Maravilha\", e envie só: \"{_frase_bpc_para_equipe(produto)}\"")
 
 
 _ROTULO_DO_PEDIDO_BPC = {"primeiro": "primeiro pedido (nunca pediram)", "negado": "pedido negado pelo INSS",

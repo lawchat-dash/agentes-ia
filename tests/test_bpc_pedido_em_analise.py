@@ -65,3 +65,39 @@ def test_situacao_do_pedido_vira_linha_no_sdr_e_no_closer():
     assert turno._linha_do_pedido_bpc(AA, s, "sdr") is None
     assert "pedido_bpc" in catalogo.FATOS_DA_FAMILIA["bpc_infantil"]
     assert turno._linha_do_pedido_bpc(BPC, turno.Saida(fatos_depois={}), "sdr") is None
+
+
+OPCAO_KARINA = {"pedido": ["negado", "cortado"], "renda_por_pessoa_acima": 1000, "renda_total_ate": 4000,
+                "perguntar_pedido": True}
+
+
+async def _passa_para_o_closer(fatos, prod):
+    from app.modelo import ModeloFalso
+    from tests.test_noite_motor_4 import extrai, resposta
+
+    pronto = {**resposta("Maravilha! Nesse caso, conseguimos ajudar sim! Posso te explicar rapidinho como funciona o BPC?"),
+              "transferir_para": "closer"}
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": [pronto, pronto]})
+    return await turno.processar(modelo, entrada(["não temos advogado"], etapa="sdr", prod=prod, fatos=fatos))
+
+
+async def test_karina_negado_e_renda_vao_para_a_equipe():
+    """14/12 (teste real da Elisa): o negado e a renda de R$ 1.166 por pessoa (total R$ 3.500) iam para o Closer."""
+    prod = produto(bpc_para_equipe=OPCAO_KARINA)
+    saida = await _passa_para_o_closer({"pedido_bpc": "negado", "tem_advogado_no_caso": "nao"}, prod)
+    assert saida.etapa_depois != "closer" and "Maravilha" not in " ".join(m.get("texto", "") for m in saida.mensagens)
+    assert any(e["tipo"] == "bpc_para_equipe" for e in saida.eventos)
+    renda = {"pedido_bpc": "primeiro", "renda_total_reais": 3500, "pessoas_na_casa": 3, "tem_advogado_no_caso": "nao"}
+    assert any(e["tipo"] == "bpc_para_equipe" for e in (await _passa_para_o_closer(renda, prod)).eventos)
+    # Bolsa Família: renda atendida, segue para o Closer.
+    saida = await _passa_para_o_closer({**renda, "recebe_beneficio": "bolsa_familia"}, prod)
+    assert saida.etapa_depois == "closer"
+    # Em análise segue para o Closer.
+    assert (await _passa_para_o_closer({"pedido_bpc": "em_analise", "tem_advogado_no_caso": "nao"}, prod)).etapa_depois == "closer"
+
+
+async def test_karina_closer_so_depois_da_situacao_do_pedido_e_sem_opcao_nada_muda():
+    prod = produto(bpc_para_equipe=OPCAO_KARINA)
+    saida = await _passa_para_o_closer({"tem_advogado_no_caso": "nao"}, prod)
+    assert saida.etapa_depois != "closer" and saida.mensagens[-1]["texto"] == turno.PERGUNTA_DO_PEDIDO_BPC
+    assert (await _passa_para_o_closer({"pedido_bpc": "negado", "tem_advogado_no_caso": "nao"}, BPC)).etapa_depois == "closer"
