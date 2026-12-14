@@ -146,10 +146,24 @@ async def _cliente_zapi(repo: Any, config: dict[str, Any], http: httpx.AsyncClie
 
 
 # ------------------------------------------------------------------------------------------------ números
-def dia_do_resumo(agora: datetime, hora_envio: int) -> tuple[date, str]:
-    """Antes do meio-dia: o resumo é de ontem. Do meio-dia em diante: de hoje."""
-    hoje = agora.astimezone(BRASILIA).date()
-    return (hoje - timedelta(days=1), "ontem") if hora_envio < 12 else (hoje, "hoje")
+HORA_PADRAO = 19   # dono, 14/12: o relatório sai às 19h
+
+DIAS_DA_SEMANA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+
+
+def janela_do_resumo(agora: datetime, hora_envio: int) -> tuple[datetime, datetime, date, str, bool]:
+    """O relatório cobre do envio anterior até agora (dono, 14/12): de segunda a sexta, desde a hora do envio do dia útil
+    anterior; sábado e domingo não têm relatório, então o de segunda pega de sexta na hora do envio até agora (o fim de
+    semana mais a segunda). Devolve (início, fim, dia do relatório, rótulo do período, é o da segunda)."""
+    local = agora.astimezone(BRASILIA)
+    anterior = local.date() - timedelta(days=1)
+    while anterior.weekday() >= 5:
+        anterior -= timedelta(days=1)
+    inicio = datetime.combine(anterior, dtime(hour=hora_envio), tzinfo=BRASILIA)
+    segunda = local.weekday() == 0
+    rotulo = (f"de sexta às {hora_envio}h até agora, com o fim de semana" if segunda
+              else f"desde {DIAS_DA_SEMANA[anterior.weekday()]} às {hora_envio}h")
+    return inicio, local, local.date(), rotulo, segunda
 
 
 # Avanço de verdade: o lead conversou no dia (13/12: importações e a varredura do CRM mudavam etapa em lote, e um dia
@@ -232,9 +246,13 @@ def _sql_numeros() -> str:
 
 
 async def numeros_do_dia(pool: Any, id_escritorio: str, dia: date) -> dict[str, Any]:
+    """O dia inteiro (00h às 24h). Usado nas simulações; o envio usa numeros_da_janela."""
     inicio = datetime.combine(dia, dtime.min, tzinfo=BRASILIA)
-    fim = inicio + timedelta(days=1)
-    mes = datetime.combine(dia.replace(day=1), dtime.min, tzinfo=BRASILIA)
+    return await numeros_da_janela(pool, id_escritorio, inicio, inicio + timedelta(days=1))
+
+
+async def numeros_da_janela(pool: Any, id_escritorio: str, inicio: datetime, fim: datetime) -> dict[str, Any]:
+    mes = datetime.combine(fim.astimezone(BRASILIA).date().replace(day=1), dtime.min, tzinfo=BRASILIA)
     linha = await pool.fetchrow(_sql_numeros(), id_escritorio, inicio, fim, mes)
     return {k: linha[k] for k in linha.keys()}
 
@@ -260,7 +278,6 @@ def _tempo(segundos: float | None) -> str:
     return f"{s} segundos" if s < 90 else f"{round(s / 60)} minutos"
 
 
-DIAS_DA_SEMANA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
 
 
 def _criativo(n: dict[str, Any]) -> list[str]:
@@ -304,10 +321,13 @@ def _escolha(dia: date, opcoes: list[str]) -> str:
     return opcoes[dia.toordinal() % len(opcoes)]
 
 
-def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: str) -> tuple[str, str]:
-    """(tipo do dia, texto). Linha sem número (zero ou vazio) não entra."""
+def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: str,
+                    fim_de_semana: bool = False) -> tuple[str, str]:
+    """(tipo do dia, texto). Linha sem número (zero ou vazio) não entra. fim_de_semana: o da segunda, que soma sábado e
+    domingo (abre com "Fim de semana + segunda")."""
     tipo = tipo_do_dia(n)
-    cabeca = [f"📊 *Relatório diário · {escritorio}*", f"_{DIAS_DA_SEMANA[dia.weekday()].capitalize()}, {dia:%d/%m} ({periodo})_", ""]
+    cabeca = [f"📊 *Relatório {'do fim de semana + segunda' if fim_de_semana else 'diário'} · {escritorio}*",
+              f"_{DIAS_DA_SEMANA[dia.weekday()].capitalize()}, {dia:%d/%m} · {periodo}_", ""]
     linhas: list[str] = []
 
     def add(cond: Any, texto: str) -> None:
@@ -351,7 +371,9 @@ def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: s
         linhas += [abre, ""]
         add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}* pela equipe + IA")
         add(atendidos, f"💬 *{_plural(atendidos, 'conversa', 'conversas')}* com a IA, e a equipe por perto")
-        if dia.weekday() >= 5:
+        if fim_de_semana:
+            add(n["fora_do_horario"], f"🌙 *{n['fora_do_horario']}* {'atendido' if n['fora_do_horario'] == 1 else 'atendidos'} à noite e no fim de semana, com a IA de plantão")
+        elif dia.weekday() >= 5:
             add(atendidos, "🌙 Fim de semana, e a IA de plantão o dia todo")
         else:
             add(n["fora_do_horario"], f"🌙 *{n['fora_do_horario']}* {'atendido' if n['fora_do_horario'] == 1 else 'atendidos'} fora do horário comercial")
@@ -383,12 +405,12 @@ async def preparar(pool: Any, id_escritorio: str, *, agora: datetime | None = No
     escritorio = await pool.fetchrow("select nome from agentesia_escritorios where id = $1::uuid", id_escritorio)
     if not escritorio:
         raise HTTPException(404, "Escritório não encontrado.")
-    hora = int(vinculo["hora"]) if vinculo else 8
-    dia, periodo = dia_do_resumo(agora, hora)
-    n = await numeros_do_dia(pool, id_escritorio, dia)
-    tipo, texto = montar_mensagem(n, escritorio=escritorio["nome"], dia=dia, periodo=periodo)
+    hora = int(vinculo["hora"]) if vinculo else HORA_PADRAO
+    inicio, fim, dia, periodo, segunda = janela_do_resumo(agora, hora)
+    n = await numeros_da_janela(pool, id_escritorio, inicio, fim)
+    tipo, texto = montar_mensagem(n, escritorio=escritorio["nome"], dia=dia, periodo=periodo, fim_de_semana=segunda)
     return {"texto": texto, "tipo": tipo, "tipo_nome": TIPOS_DE_DIA[tipo]["nome"], "dia": dia.isoformat(), "periodo": periodo,
-            "numeros": n, "sem_movimento": tipo == "calmo"}
+            "numeros": n, "sem_movimento": tipo == "calmo", "fim_de_semana_hoje": dia.weekday() >= 5}
 
 
 # ------------------------------------------------------------------------------------------------ envio diário
@@ -400,7 +422,7 @@ async def enviar_devidos(pool: Any, repo: Any, agora: datetime | None = None, ht
         config = await _config(pool)
     except HTTPException:
         return 0
-    if config.get("situacao") != "ok":
+    if config.get("situacao") != "ok" or local.weekday() >= 5:      # sábado e domingo não têm relatório (dono, 14/12)
         return 0
     devidos = await pool.fetch(
         """select g.id_escritorio, g.id_grupo, g.hora from agentesia_relatorio_grupos g
@@ -411,7 +433,7 @@ async def enviar_devidos(pool: Any, repo: Any, agora: datetime | None = None, ht
     zapi: ZApi | None = None
     for d in devidos:
         id_esc = str(d["id_escritorio"])
-        dia, _ = dia_do_resumo(agora, d["hora"])
+        dia = local.date()
         # Reserva o envio do dia antes de mandar: com dois servidores no ar, só um manda.
         id_envio = await pool.fetchval(
             """insert into agentesia_relatorio_envios (id_escritorio, dia, automatico, id_grupo) values ($1::uuid, $2, true, $3)
@@ -472,7 +494,7 @@ async def ver(pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     pool = _repo(pedido).pool
     config = await _config(pool)
     escritorios = await pool.fetch(
-        """select e.id, e.nome, e.situacao, pl.nome as plano, g.id_grupo, g.nome_grupo, coalesce(g.ativo, false) as ativo, coalesce(g.hora, 8) as hora,
+        """select e.id, e.nome, e.situacao, pl.nome as plano, g.id_grupo, g.nome_grupo, coalesce(g.ativo, false) as ativo, coalesce(g.hora, 19) as hora,
                   (select row_to_json(x) from (select v.situacao, v.erro, v.criado_em, v.dia, v.automatico from agentesia_relatorio_envios v
                     where v.id_escritorio = e.id order by v.criado_em desc limit 1) x) as ultimo
              from agentesia_escritorios e
@@ -563,7 +585,7 @@ class Vinculo(BaseModel):
     id_grupo: str | None = Field(default=None, max_length=120)
     nome_grupo: str | None = Field(default=None, max_length=200)
     ativo: bool = False
-    hora: int = Field(default=8, ge=0, le=23)
+    hora: int = Field(default=HORA_PADRAO, ge=0, le=23)
     tratamento: str | None = Field(default=None, max_length=80)
     modelo: str | None = Field(default=None, max_length=4000)
 
@@ -644,9 +666,15 @@ async def modelos(_: Contexto = Depends(ADMIN)) -> list[dict[str, Any]]:
     """Os modelos de mensagem de cada tipo de dia, com números de exemplo, nas variações que giram de um dia para o outro."""
     saida = []
     for tipo, n in _EXEMPLOS.items():
-        dias = (date(2026, 12, 8), date(2026, 12, 9), date(2026, 12, 10)) if tipo != "calmo" else (date(2026, 12, 8),)
-        saida.append({"tipo": tipo, **TIPOS_DE_DIA[tipo],
-                      "variacoes": [montar_mensagem(n, escritorio="Nome do escritório", dia=d, periodo="ontem")[1] for d in dias]})
+        # A segunda (14/12/2026) soma o fim de semana; terça e quarta, desde o envio do dia anterior às 19h.
+        dias = (date(2026, 12, 14), date(2026, 12, 15), date(2026, 12, 16)) if tipo != "calmo" else (date(2026, 12, 15),)
+        variacoes = []
+        for d in dias:
+            segunda = d.weekday() == 0
+            periodo = (f"de sexta às {HORA_PADRAO}h até agora, com o fim de semana" if segunda
+                       else f"desde {DIAS_DA_SEMANA[d.weekday() - 1]} às {HORA_PADRAO}h")
+            variacoes.append(montar_mensagem(n, escritorio="Nome do escritório", dia=d, periodo=periodo, fim_de_semana=segunda)[1])
+        saida.append({"tipo": tipo, **TIPOS_DE_DIA[tipo], "variacoes": variacoes})
     return saida
 
 

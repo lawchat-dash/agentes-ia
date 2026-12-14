@@ -55,7 +55,7 @@ def test_mensagem_muda_com_o_tipo_do_dia():
     tipo, texto = rd.montar_mensagem(_n(contratos=2, honorarios=40000, leads=8, contratos_mes=5, honorarios_mes=100000,
                                         melhor_dia_antes=1), escritorio="Coelho", dia=sexta, periodo="ontem")
     assert tipo == "fechou" and "*2 contratos fechados* pela equipe + IA" in texto and "*R$ 40 mil* em honorários projetados" in texto
-    assert "Melhor dia do mês" in texto and "Relatório diário · Coelho" in texto and "Sexta, 11/12 (ontem)" in texto
+    assert "Melhor dia do mês" in texto and "Relatório diário · Coelho" in texto and "Sexta, 11/12 · ontem" in texto
     # Sem contrato, com avanço: fala dos leads que avançaram e do que está em negociação, nunca de "0 contratos".
     tipo, texto = rd.montar_mensagem(_n(avancaram=3, no_contrato=1, em_jogo=5, em_jogo_valor=100000, leads=6, atendidos=9),
                                      escritorio="Coelho", dia=sexta, periodo="ontem")
@@ -75,8 +75,14 @@ def test_mensagem_muda_com_o_tipo_do_dia():
     assert len(abre) == 3
     assert rd.dinheiro(18600) == "R$ 18,6 mil" and rd.dinheiro(950) == "R$ 950" and rd.dinheiro(20000) == "R$ 20 mil"
     agora = datetime(2026, 12, 14, 8, 5, tzinfo=BRASILIA)
-    assert rd.dia_do_resumo(agora, 8) == (datetime(2026, 12, 13).date(), "ontem")
-    assert rd.dia_do_resumo(agora.replace(hour=19), 19) == (datetime(2026, 12, 14).date(), "hoje")
+    # Janela (dono, 14/12): do envio anterior até agora; a segunda traz o fim de semana (desde sexta na hora do envio).
+    segunda = datetime(2026, 12, 14, 19, 1, tzinfo=BRASILIA)
+    inicio, fim, dia, rotulo, e_segunda = rd.janela_do_resumo(segunda, 19)
+    assert inicio == datetime(2026, 12, 11, 19, 0, tzinfo=BRASILIA) and fim == segunda and e_segunda and "fim de semana" in rotulo
+    inicio, _, _, rotulo, e_segunda = rd.janela_do_resumo(segunda + timedelta(days=1), 19)
+    assert inicio == datetime(2026, 12, 14, 19, 0, tzinfo=BRASILIA) and not e_segunda and rotulo == "desde segunda às 19h"
+    texto = rd.montar_mensagem(_n(contratos=2, contratos_mes=5), escritorio="X", dia=segunda.date(), periodo=rotulo, fim_de_semana=True)[1]
+    assert "Relatório do fim de semana + segunda · X" in texto
 
 
 async def test_relatorio_diario_conecta_vincula_e_envia_uma_vez(ambiente):
@@ -111,7 +117,7 @@ async def test_relatorio_diario_conecta_vincula_e_envia_uma_vez(ambiente):
         # Ligar sem grupo: não.
         assert (await cliente.put(f"/api/admin/relatorio-diario/escritorios/{esc}", json={"ativo": True})).status_code == 400
         vinculo = await cliente.put(f"/api/admin/relatorio-diario/escritorios/{esc}", json={
-            "id_grupo": grupo["id"], "nome_grupo": grupo["nome"], "ativo": True, "hora": 8})
+            "id_grupo": grupo["id"], "nome_grupo": grupo["nome"], "ativo": True, "hora": 19})
         assert vinculo.status_code == 200, vinculo.text
 
         # Ontem: um lead novo, atendido pela IA, que assinou (card em assinado). Ticket do produto: R$ 3.100.
@@ -119,19 +125,24 @@ async def test_relatorio_diario_conecta_vincula_e_envia_uma_vez(ambiente):
         canal = await banco.canal(canal_info["id"])
         lead = await banco.achar_ou_criar_lead(escritorio=escritorio, canal=canal, agente=None,
                                                telefone="55119" + str(uuid.uuid4().int)[:8], id_sessao="s-rel")
-        ontem = datetime.now(BRASILIA).replace(hour=15, minute=0, second=0, microsecond=0) - timedelta(days=1)
-        await pool.execute("update agentesia_leads set criado_em = $2 where id = $1::uuid", lead.id, ontem)
+        # Lead de número COM agente (número sem IA fica fora dos números, 9f9a177).
+        agente = await pool.fetchval(
+            "insert into agentesia_agentes (id_escritorio, id_canal, nome, situacao, config) values ($1::uuid, $2::uuid, 'Elisa', 'ativo', '{}'::jsonb) returning id",
+            esc, canal_info["id"])
+        await pool.execute("update agentesia_leads set id_agente = $2 where id = $1::uuid", lead.id, agente)
+        momento = datetime.now(BRASILIA) - timedelta(minutes=1)        # dentro da janela de agora e do próximo envio
+        await pool.execute("update agentesia_leads set criado_em = $2 where id = $1::uuid", lead.id, momento)
         await pool.execute("insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, iniciado_em, concluido_em) "
-                           "values ($1::uuid, $2::uuid, 'producao', 'respondido', $3, $3)", esc, lead.id, ontem)   # a IA atendeu: conta
+                           "values ($1::uuid, $2::uuid, 'producao', 'respondido', $3, $3)", esc, lead.id, momento)   # a IA atendeu: conta
         await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) "
-                           "values ($1::uuid, $2::uuid, 'ia', 'texto', 'Oi!', $3)", esc, lead.id, ontem)
+                           "values ($1::uuid, $2::uuid, 'ia', 'texto', 'Oi!', $3)", esc, lead.id, momento)
         await pool.execute("insert into agentesia_lead_etapas (id_escritorio, id_lead, etapa_de, etapa_para, origem, criado_em) "
-                           "values ($1::uuid, $2::uuid, 'assinatura', 'assinado', 'equipe', $3)", esc, lead.id, ontem + timedelta(hours=1))
+                           "values ($1::uuid, $2::uuid, 'assinatura', 'assinado', 'equipe', $3)", esc, lead.id, momento)
 
         previa = await cliente.get(f"/api/admin/relatorio-diario/escritorios/{esc}/previa")
         assert previa.status_code == 200, previa.text
         p = previa.json()
-        assert p["periodo"] == "ontem" and p["numeros"]["leads"] == 1 and p["numeros"]["atendidos"] == 1
+        assert "às 19h" in p["periodo"] and p["numeros"]["leads"] == 1 and p["numeros"]["atendidos"] == 1, p["numeros"]
         assert p["numeros"]["contratos"] == 1, p
         assert p["tipo"] == "fechou" and "*1 contrato fechado* pela equipe + IA" in p["texto"] and "*1 lead novo atendido* pela equipe + IA" in p["texto"]
         assert "{" not in p["texto"]
@@ -139,30 +150,43 @@ async def test_relatorio_diario_conecta_vincula_e_envia_uma_vez(ambiente):
         # Teste manual: manda para o grupo vinculado.
         teste = await cliente.post(f"/api/admin/relatorio-diario/escritorios/{esc}/enviar")
         assert teste.status_code == 200, teste.text
-        assert zapi.enviados[-1]["phone"] == grupo["id"] and "Relatório diário" in zapi.enviados[-1]["message"]
+        assert zapi.enviados[-1]["phone"] == grupo["id"] and "Relatório" in zapi.enviados[-1]["message"]
 
-        # Automático: na hora (8h de hoje) manda uma vez; a próxima rodada não repete.
+        def proximo_util(depois_de: datetime) -> datetime:
+            """O próximo dia útil às 19:01 depois de `depois_de` (o teste não depende do dia em que roda)."""
+            d = depois_de.replace(hour=19, minute=1, second=0, microsecond=0)
+            while d <= depois_de or d.weekday() >= 5:
+                d = (d + timedelta(days=1)).replace(hour=19, minute=1)
+            return d
+
+        # Automático: na hora (19h do dia útil) manda uma vez; a próxima rodada não repete.
         antes = len(zapi.enviados)
-        agora = datetime.now(BRASILIA).replace(hour=8, minute=1)
+        agora = proximo_util(datetime.now(BRASILIA))
         assert await rd.enviar_devidos(pool, banco_gestao(pool), agora=agora) == 1
         assert await rd.enviar_devidos(pool, banco_gestao(pool), agora=agora + timedelta(minutes=1)) == 0
         assert len(zapi.enviados) == antes + 1
-        # Antes da hora nada sai (outro escritório às 9h, ainda 8h).
         historico = (await cliente.get("/api/admin/relatorio-diario/envios")).json()
         meus = [h for h in historico if h["id_escritorio"] == esc]
         assert [h["situacao"] for h in meus][:2] == ["enviado", "enviado"] and {h["automatico"] for h in meus} == {True, False}
 
-        # Dia sem movimento: pulado, nada vai para o grupo.
+        # Sábado e domingo: não sai relatório nenhum.
+        sabado = agora + timedelta(days=(5 - agora.weekday()) % 7 or 7)
+        linhas = await pool.fetchval("select count(*) from agentesia_relatorio_envios where id_escritorio = $1::uuid", esc)
+        assert await rd.enviar_devidos(pool, banco_gestao(pool), agora=sabado) == 0
+        assert await rd.enviar_devidos(pool, banco_gestao(pool), agora=sabado + timedelta(days=1)) == 0
+        assert await pool.fetchval("select count(*) from agentesia_relatorio_envios where id_escritorio = $1::uuid", esc) == linhas
+
+        # Dia útil seguinte sem movimento desde o envio anterior: pulado, nada vai para o grupo.
         depois = len(zapi.enviados)
-        amanha = agora + timedelta(days=1)
-        assert await rd.enviar_devidos(pool, banco_gestao(pool), agora=amanha) == 0
+        seguinte = proximo_util(agora)
+        assert await rd.enviar_devidos(pool, banco_gestao(pool), agora=seguinte) == 0
         assert len(zapi.enviados) == depois
         assert await pool.fetchval("select situacao from agentesia_relatorio_envios where id_escritorio = $1::uuid and automatico "
                                    "order by criado_em desc limit 1", esc) == "pulado"
 
         # Desligado: não manda.
-        await cliente.put(f"/api/admin/relatorio-diario/escritorios/{esc}", json={"id_grupo": grupo["id"], "ativo": False, "hora": 8})
-        assert await rd.enviar_devidos(pool, banco_gestao(pool), agora=agora + timedelta(days=2)) == 0
+        await cliente.put(f"/api/admin/relatorio-diario/escritorios/{esc}", json={"id_grupo": grupo["id"], "ativo": False, "hora": 19})
+        assert await rd.enviar_devidos(pool, banco_gestao(pool), agora=proximo_util(seguinte)) == 0
 
         tela = (await cliente.get("/api/admin/relatorio-diario")).json()
         assert token not in json.dumps(tela) and any(e["id"] == esc for e in tela["escritorios"])

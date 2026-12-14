@@ -18,7 +18,7 @@ type Tela = {
   tipos_de_dia: Record<string, TipoDia>; pular_sem_movimento: boolean; escritorios: Escritorio[];
 };
 type Envio = { id: string; escritorio: string; dia: string; automatico: boolean; situacao: string; erro: string | null; texto: string | null; criado_em: string };
-type Previa = { texto: string; tipo: string; tipo_nome: string; dia: string; periodo: string; sem_movimento: boolean };
+type Previa = { texto: string; tipo: string; tipo_nome: string; dia: string; periodo: string; sem_movimento: boolean; fim_de_semana_hoje?: boolean };
 type Secao = { codigo: string; rotulo: string; resumo: string; icone: LucideIcon };
 
 const SECOES: Secao[] = [
@@ -120,7 +120,7 @@ function SeletorGrupo({ grupos, cliente, valor, nome, aoEscolher }: {
 const TURNOS: [string, number[]][] = [["Madrugada", [0, 1, 2, 3, 4, 5]], ["Manhã", [6, 7, 8, 9, 10, 11]], ["Tarde", [12, 13, 14, 15, 16, 17]], ["Noite", [18, 19, 20, 21, 22, 23]]];
 const hh = (h: number) => `${String(h).padStart(2, "0")}h`;
 
-/** Hora do envio em grade (por turno). Antes do meio-dia o relatório é de ontem; depois, de hoje. */
+/** Hora do envio em grade (por turno). O relatório cobre do envio anterior até a hora escolhida (segunda: o fim de semana). */
 function SeletorHora({ valor, aoEscolher }: { valor: number; aoEscolher: (h: number) => void }) {
   const [aberto, setAberto] = useState(false);
   const caixa = useFecharFora(aberto, () => setAberto(false));
@@ -138,7 +138,7 @@ function SeletorHora({ valor, aoEscolher }: { valor: number; aoEscolher: (h: num
               ))}</div>
             </div>
           ))}
-          <p className="cfg-h-nota">{valor < 12 ? "Às " + hh(valor) + " vai o relatório de ontem." : "Às " + hh(valor) + " vai o relatório de hoje."}</p>
+          <p className="cfg-h-nota">De segunda a sexta às {hh(valor)}, com o que aconteceu desde as {hh(valor)} do dia útil anterior. Sábado e domingo não envia: a segunda traz o fim de semana junto.</p>
         </div>
       )}
     </div>
@@ -295,8 +295,9 @@ function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirma
                       : previa ? <Balao texto={previa.texto} /> : <div className="rd-carregando">Não deu para montar a prévia.</div>}
                   </div>
                 </div>
-                {previa && <p className="cfg-bloco-txt" style={{ marginTop: 10 }}>Relatório de <b>{previa.periodo}</b> ({diaBr(previa.dia)}).
-                  {previa.sem_movimento && dados.pular_sem_movimento && <> Dia calmo: o automático <b>não mandaria</b>.</>}</p>}
+                {previa && <p className="cfg-bloco-txt" style={{ marginTop: 10 }}>Relatório de {diaBr(previa.dia)}: <b>{previa.periodo}</b>.
+                  {previa.fim_de_semana_hoje ? <> Hoje é fim de semana: não sai relatório; o de segunda traz tudo.</>
+                    : previa.sem_movimento && dados.pular_sem_movimento && <> Dia calmo: o automático <b>não mandaria</b>.</>}</p>}
                 <button className="btn pri rd-enviar" disabled={ocupado || !conectado || !atual.id_grupo || !previa}
                   title={!conectado ? "Conecte a Z-API" : !atual.id_grupo ? "Escolha e salve o grupo deste cliente" : undefined}
                   onClick={() => void enviarTeste(atual)}><Send size={14} />Enviar agora para o grupo</button>
@@ -341,7 +342,8 @@ function SecaoMensagens({ dados, setDados, ocupado, executar }: Ctx) {
       <div className="cfg-modelos-pe">
         <p className="cfg-bloco-txt"><b>De onde vêm os números:</b> contratos pela regra do Placar (equipe + IA); honorários = contratos × ticket do produto
           (Admin › Produtos ou o ajuste do escritório); leads contam só os atendidos; avanço = lead que passou para proposta ou contrato e conversou no dia;
-          criativo = o link do anúncio que mais fechou (ou trouxe lead). Antes do meio-dia o relatório é de <b>ontem</b>; depois, de <b>hoje</b>.</p>
+          criativo = o link do anúncio que mais fechou (ou trouxe lead). Sai de <b>segunda a sexta</b>, na hora escolhida, com o que aconteceu desde o
+          envio anterior; sábado e domingo não envia, e o de <b>segunda</b> traz o fim de semana junto (de sexta na hora do envio até segunda).</p>
         <label className="cfg-check"><input type="checkbox" checked={dados.pular_sem_movimento} disabled={ocupado} onChange={(e) => void mudarPular(e.target.checked)} />
           <span><b>Não mandar no dia calmo</b><small>Sem nenhum lead nem conversa no dia, o relatório não é enviado.</small></span></label>
       </div>
