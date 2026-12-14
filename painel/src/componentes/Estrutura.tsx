@@ -7,7 +7,7 @@ import { estiloDaCentral, estiloDoQuadro, estiloDoQuadroConfig } from "../telas/
 import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { MotionConfig, motion } from "framer-motion";
-import { BarChart3, Cpu, Workflow, Activity, Headset, BellRing, Bot, Building2, ChevronDown, ChevronRight, Home, LayoutGrid, Library, LogOut, Target, Menu, MessagesSquare, ShieldCheck, Wrench, PanelLeftClose, PanelLeftOpen, PlugZap, Search, Settings, Users, Wallet, X, Mic, Trophy, Send, MessageCircle } from "lucide-react";
+import { BarChart3, Cpu, Workflow, Activity, Headset, BellRing, Bot, Building2, ChevronDown, ChevronRight, Home, LayoutGrid, Library, LogOut, Target, Menu, MessagesSquare, ShieldCheck, Wrench, PanelLeftClose, PanelLeftOpen, PlugZap, Search, Settings, Users, Wallet, X, Mic, Trophy, Send } from "lucide-react";
 import { NOME_PAPEL, type Agente } from "../api";
 import iconeLawChat from "@/assets/lawchat-icone.svg";
 import escritaLawChat from "@/assets/lawchat-escrita.svg";
@@ -171,14 +171,14 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
     grupos.push({ titulo: "Superadmin", itens: [
       { para: "/admin/escritorios", rotulo: "Contas", icone: <Building2 className="i" /> },
       { para: "/admin/placar", rotulo: "Placar da IA", icone: <Trophy className="i" /> },
-      // 13/12 (dono): o resumo do dia no grupo de WhatsApp de cada cliente (Z-API).
-      { para: "/admin/relatorio-diario", rotulo: "Relatório diário", icone: <MessageCircle className="i" /> },
       // 13/12 (dono): um item por assunto, com abas dentro (Modelos em Produtos; Recargas e Planos no Financeiro;
       // Status, Erros, Execuções e Logs no Monitoramento).
       { para: "/admin/produtos", rotulo: "Produtos", icone: <LayoutGrid className="i" />, tambem: ["/admin/modelos"] },
       { para: "/admin/cobranca", rotulo: "Financeiro", icone: <Wallet className="i" />, tambem: ["/admin/planos"] },
       { para: "/admin/status", rotulo: "Monitoramento", icone: <Activity className="i" />, tambem: ["/admin/erros", "/admin/execucoes", "/admin/logs"] },
       { para: "/admin/equipe", rotulo: "Usuários admin", icone: <Users className="i" /> },
+      // 13/12 (dono): ajustes da plataforma, como as Configurações da conta (primeiro item: o Relatório diário).
+      { para: "/admin/configuracoes/relatorio", rotulo: "Configurações", icone: <Settings className="i" />, tambem: ["/admin/configuracoes", "/admin/relatorio-diario"] },
     ] });
   } else {
     const itens: Item[] = [];

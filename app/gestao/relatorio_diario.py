@@ -13,7 +13,7 @@ Nada sai sem a equipe ligar o envio do escritório; "Enviar teste agora" manda n
   PUT  /api/admin/relatorio-diario/zapi                    instância e token (testa a conexão)
   POST /api/admin/relatorio-diario/zapi/sincronizar        lê os grupos da instância
   PUT  /api/admin/relatorio-diario/modelo                  modelo padrão da mensagem e "pular dia sem movimento"
-  PUT  /api/admin/relatorio-diario/escritorios/{id}        grupo, ligado, hora, tratamento e modelo próprio
+  PUT  /api/admin/relatorio-diario/escritorios/{id}        grupo, ligado e hora
   GET  /api/admin/relatorio-diario/escritorios/{id}/previa a mensagem de hoje (sem mandar)
   POST /api/admin/relatorio-diario/escritorios/{id}/enviar manda agora para o grupo vinculado (teste)
   GET  /api/admin/relatorio-diario/envios                  últimos envios
@@ -42,32 +42,18 @@ BRASILIA = timezone(timedelta(hours=-3))           # sem horário de verão desd
 ZAPI_URL = "https://api.z-api.io"
 SEM_TABELA = "O relatório diário ainda não está no banco: aplique a migração db/migracoes/024_agentesia_relatorio_diario.sql."
 
-MODELO_PADRAO = """{saudacao_emoji} *{saudacao}, {nome}!*
-Olha como foi {periodo} ({data}) no *{escritorio}*:
-
-✍️ *{contratos_texto}* pela equipe + IA
-💰 *{honorarios}* em honorários projetados
-🙋 *{leads_texto}* chegaram
-💬 *{atendidos_texto}* pela IA
-🏆 Campanha que mais trouxe resultado: *{campanha}*
-
-📈 No mês já são *{contratos_mes_texto}* · *{honorarios_mes}* projetados
-
-{conquista}
-
-Seguimos juntos! 🚀
-_Equipe LawChat_"""
-
-VARIAVEIS = {
-    "saudacao": "Bom dia / Boa tarde / Boa noite", "saudacao_emoji": "☀️ de manhã, 🌤️ à tarde, 🌙 à noite",
-    "nome": "Tratamento do grupo (ex.: Dr. Rafael)", "escritorio": "Nome do escritório",
-    "periodo": "ontem ou hoje", "data": "Data do resumo (13/12)",
-    "contratos": "Contratos fechados no dia (número)", "contratos_texto": "6 contratos fechados",
-    "honorarios": "Honorários projetados do dia (R$ 18,6 mil)", "leads": "Leads novos (número)",
-    "leads_texto": "47 leads novos", "atendidos": "Conversas atendidas pela IA (número)",
-    "atendidos_texto": "52 conversas atendidas", "contratos_mes": "Contratos no mês (número)",
-    "contratos_mes_texto": "18 contratos", "honorarios_mes": "Honorários projetados no mês",
-    "campanha": "Campanha que mais fechou (some se não houver)", "conquista": "A pequena conquista do dia (automática)",
+# Tipos de dia (dono, 13/12: "mensagem diferente para cada dia, com dados que realmente temos"). A mensagem é montada
+# pelo que aconteceu: dia com contrato mostra o projetado; sem contrato, os leads que avançaram; sem avanço, o que a IA
+# atendeu. A redação muda de um dia para o outro (variações em rodízio pela data) para não ficar repetida.
+TIPOS_DE_DIA = {
+    "fechou": {"nome": "Dia de contrato", "quando": "Fechou pelo menos um contrato",
+               "mostra": "Contratos, honorários projetados, leads, acumulado do mês e a conquista"},
+    "avancou": {"nome": "Dia de avanço", "quando": "Sem contrato, mas leads passaram para proposta ou contrato",
+                "mostra": "Leads que avançaram, o que está em negociação (e quanto vale), leads e conversas"},
+    "atendeu": {"nome": "Dia de atendimento", "quando": "Sem avanço, mas a IA atendeu leads",
+                "mostra": "Leads novos, conversas, atendimento fora do horário, rapidez e follow-up"},
+    "calmo": {"nome": "Dia calmo", "quando": "Nenhum lead nem conversa no dia",
+              "mostra": "Só o acumulado do mês e o que está em negociação (ou não manda, se a opção estiver marcada)"},
 }
 
 
@@ -166,10 +152,17 @@ def dia_do_resumo(agora: datetime, hora_envio: int) -> tuple[date, str]:
     return (hoje - timedelta(days=1), "ontem") if hora_envio < 12 else (hoje, "hoje")
 
 
+# Avanço de verdade: o lead conversou no dia (13/12: importações e a varredura do CRM mudavam etapa em lote, e um dia
+# aparecia com 648 "avanços" no Gasparotto e 308 no Cláudio).
+_CONVERSOU_NO_DIA = ("exists (select 1 from agentesia_mensagens mc where mc.id_lead = h.id_lead and mc.autor in ('lead', 'ia') "
+                     "and mc.enviada_em >= $2 and mc.enviada_em < $3)")
+
+
 def _sql_numeros() -> str:
     from app.gestao.leads_de_teste import leads_de_teste_cte
-    from app.gestao.metricas import _fechados
-    from app.gestao.rotas_relatorios import CAMPANHA_SQL
+    from app.gestao.metricas import _em_jogo, _fechados
+    from app.gestao.rotas_equipe_ia import FORA_DO_HORARIO_SQL
+    from app.gestao.rotas_relatorios import CAMPANHA_SQL, _fase
     return ("with " + leads_de_teste_cte("l.id_escritorio = $1::uuid") + ",\nfech as materialized (" + _fechados() + "),\n"
             """ticket as (
                  select distinct on (pa.id_produto_biblioteca) pa.id_produto_biblioteca as id_produto,
@@ -199,7 +192,36 @@ def _sql_numeros() -> str:
                                      count(*) as n
                                 from agentesia_leads l where l.id_escritorio = $1::uuid and l.id not in (select id from fora)
                                  and (l.criado_em >= $2 and l.criado_em < $3 or l.id in (select id from fech_valor where quando >= $2 and quando < $3))
-                               group by 1) x where c <> '(sem campanha)' order by k desc, n desc limit 1) as campanha""")
+                               group by 1) x where c <> '(sem campanha)' order by k desc, n desc limit 1) as campanha,
+              -- Leads que avançaram no dia (passaram para proposta, contrato ou assinatura), um por lead.
+              (select count(distinct h.id_lead) from agentesia_lead_etapas h where h.id_escritorio = $1::uuid
+                  and h.criado_em >= $2 and h.criado_em < $3 and h.id_lead not in (select id from fora) and """ + _CONVERSOU_NO_DIA + """
+                  and """ + _fase("h.etapa_para") + """ in ('closer', 'contratos', 'assinatura'))::int as avancaram,
+              (select count(distinct h.id_lead) from agentesia_lead_etapas h where h.id_escritorio = $1::uuid
+                  and h.criado_em >= $2 and h.criado_em < $3 and h.id_lead not in (select id from fora) and """ + _CONVERSOU_NO_DIA + """
+                  and """ + _fase("h.etapa_para") + """ in ('contratos', 'assinatura'))::int as no_contrato,
+              -- Em negociação agora: leads em contrato/assinatura que ainda não fecharam (a mesma janela de 90 dias do Início).
+              (select count(*) from (""" + _em_jogo() + """) j)::int as em_jogo,
+              (select coalesce(sum(coalesce((select t.valor from agentesia_produtos_ativados pa join ticket t on t.id_produto = pa.id_produto_biblioteca
+                                             where pa.id_agente = j.id_agente and pa.id_escritorio = $1::uuid limit 1), 0)), 0)
+                 from (""" + _em_jogo() + """) j)::float8 as em_jogo_valor,
+              -- Fora do horário comercial (seg-sex 8-18): leads que a IA atendeu com o escritório fechado.
+              (select count(distinct m.id_lead) from agentesia_mensagens m where m.id_escritorio = $1::uuid and m.autor = 'ia'
+                  and m.enviada_em >= $2 and m.enviada_em < $3 and m.id_lead not in (select id from fora)
+                  and """ + FORA_DO_HORARIO_SQL.format(c="m.enviada_em") + """)::int as fora_do_horario,
+              (select count(*) from agentesia_followups f where f.id_escritorio = $1::uuid and f.situacao = 'enviado'
+                  and f.enviado_em >= $2 and f.enviado_em < $3 and f.id_lead not in (select id from fora))::int as followups,
+              (select count(*) from agentesia_followups f where f.id_escritorio = $1::uuid and f.situacao = 'enviado'
+                  and f.enviado_em >= $2 and f.enviado_em < $3 and f.id_lead not in (select id from fora)
+                  and exists (select 1 from agentesia_mensagens m where m.id_lead = f.id_lead and m.autor = 'lead'
+                              and m.enviada_em > f.enviado_em and m.enviada_em < $3))::int as voltaram,
+              -- Tempo da 1ª resposta da IA aos leads que chegaram no dia (mediana, em segundos).
+              (select percentile_cont(0.5) within group (order by extract(epoch from (x.ia - x.lead)))
+                 from (select (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'lead') as lead,
+                              (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'ia') as ia
+                         from agentesia_leads l where l.id_escritorio = $1::uuid and l.id not in (select id from fora)
+                          and l.criado_em >= $2 and l.criado_em < $3) x
+                where x.ia >= x.lead)::float8 as resposta_s""")
 
 
 async def numeros_do_dia(pool: Any, id_escritorio: str, dia: date) -> dict[str, Any]:
@@ -224,72 +246,125 @@ def _plural(n: int, um: str, varios: str) -> str:
     return f"{n} {um if n == 1 else varios}"
 
 
+def _tempo(segundos: float | None) -> str:
+    if segundos is None:
+        return ""
+    s = int(round(segundos))
+    return f"{s} segundos" if s < 90 else f"{round(s / 60)} minutos"
+
+
+DIAS_DA_SEMANA = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+
+
+def tipo_do_dia(n: dict[str, Any]) -> str:
+    if n["contratos"]:
+        return "fechou"
+    if n["avancaram"] or n["no_contrato"]:
+        return "avancou"
+    if n["leads"] or n["atendidos"]:
+        return "atendeu"
+    return "calmo"
+
+
 def conquista(n: dict[str, Any]) -> str:
-    """A pequena conquista do dia: a maior que couber."""
-    c, leads, atendidos = n["contratos"], n["leads"], n["atendidos"]
+    """A pequena conquista do dia de contrato: a maior que couber."""
+    c = n["contratos"]
     if c and c > n["melhor_dia_antes"] and n["contratos_mes"] > c:
-        return f"🏆 Melhor dia do mês em contratos! Parabéns para a equipe."
+        return "🏆 Melhor dia do mês em contratos!"
     if c and n["contratos_mes"] == c:
-        return "🎉 Primeiros contratos do mês na conta. Que venham muitos!"
+        return "🎉 Primeiros contratos do mês na conta!"
     if c >= 3:
-        return f"🔥 {c} contratos num dia só. A equipe + IA está voando!"
-    if c:
-        return "🎉 Mais contrato na conta. Bora manter o ritmo!"
-    if atendidos:
-        return f"💪 A IA conversou com {_plural(atendidos, 'pessoa', 'pessoas')} enquanto a equipe cuidava do resto."
-    if leads:
-        return f"🌱 {_plural(leads, 'nova oportunidade chegou', 'novas oportunidades chegaram')}. Hoje é dia de fechar!"
+        return f"🔥 {c} contratos num dia só!"
     return ""
 
 
-def montar_texto(modelo: str, valores: dict[str, str]) -> str:
-    """Troca as {variáveis}. Linha com variável vazia sai inteira (ex.: sem campanha, sem conquista)."""
-    linhas = []
-    for linha in (modelo or MODELO_PADRAO).splitlines():
-        nomes = re.findall(r"\{(\w+)\}", linha)
-        if any(n in valores and not str(valores[n]).strip() for n in nomes):
-            continue
-        linhas.append(re.sub(r"\{(\w+)\}", lambda m: str(valores.get(m.group(1), m.group(0))), linha))
-    texto = "\n".join(linhas)
-    return re.sub(r"\n{3,}", "\n\n", texto).strip()
+def _escolha(dia: date, opcoes: list[str]) -> str:
+    """Rodízio pela data: a mesma redação não sai dois dias seguidos."""
+    return opcoes[dia.toordinal() % len(opcoes)]
 
 
-def valores_da_mensagem(n: dict[str, Any], *, escritorio: str, tratamento: str | None, dia: date, periodo: str,
-                        agora: datetime) -> dict[str, str]:
-    hora = agora.astimezone(BRASILIA).hour
-    saudacao, emoji = ("Bom dia", "☀️") if hora < 12 else ("Boa tarde", "🌤️") if hora < 18 else ("Boa noite", "🌙")
-    return {
-        "saudacao": saudacao, "saudacao_emoji": emoji, "nome": (tratamento or "").strip() or "equipe",
-        "escritorio": escritorio, "periodo": periodo, "data": dia.strftime("%d/%m"),
-        "contratos": str(n["contratos"]),
-        "contratos_texto": _plural(n["contratos"], "contrato fechado", "contratos fechados") if n["contratos"] else "",
-        "honorarios": dinheiro(n["honorarios"]) if n["honorarios"] else "",
-        "leads": str(n["leads"]), "leads_texto": _plural(n["leads"], "lead novo", "leads novos") if n["leads"] else "",
-        "atendidos": str(n["atendidos"]),
-        "atendidos_texto": _plural(n["atendidos"], "conversa atendida", "conversas atendidas") if n["atendidos"] else "",
-        "contratos_mes": str(n["contratos_mes"]),
-        "contratos_mes_texto": _plural(n["contratos_mes"], "contrato", "contratos") if n["contratos_mes"] else "",
-        "honorarios_mes": dinheiro(n["honorarios_mes"]) if n["honorarios_mes"] else "",
-        "campanha": n.get("campanha") or "", "conquista": conquista(n),
-    }
+def montar_mensagem(n: dict[str, Any], *, escritorio: str, dia: date, periodo: str) -> tuple[str, str]:
+    """(tipo do dia, texto). Linha sem número (zero ou vazio) não entra."""
+    tipo = tipo_do_dia(n)
+    cabeca = [f"📊 *Relatório diário · {escritorio}*", f"_{DIAS_DA_SEMANA[dia.weekday()].capitalize()}, {dia:%d/%m} ({periodo})_", ""]
+    linhas: list[str] = []
+
+    def add(cond: Any, texto: str) -> None:
+        if cond:
+            linhas.append(texto)
+
+    contratos, leads, atendidos = n["contratos"], n["leads"], n["atendidos"]
+    mes = (f"📈 No mês: *{_plural(n['contratos_mes'], 'contrato', 'contratos')}*"
+           + (f" · *{dinheiro(n['honorarios_mes'])}* projetados" if n["honorarios_mes"] else "")) if n["contratos_mes"] else ""
+    jogo = (f"⏳ *{_plural(n['em_jogo'], 'lead', 'leads')} em negociação*"
+            + (f" · *{dinheiro(n['em_jogo_valor'])}* em jogo" if n["em_jogo_valor"] else "")) if n["em_jogo"] else ""
+    rapida = n.get("resposta_s") is not None and n["resposta_s"] <= 300
+
+    if tipo == "fechou":
+        abre = _escolha(dia, ["🎉 *Dia de contrato!*", "✍️ *Mais contrato na conta!*", "🚀 *Contrato fechado, bora pro próximo!*"])
+        linhas += [abre, ""]
+        add(True, f"✍️ *{_plural(contratos, 'contrato fechado', 'contratos fechados')}* pela equipe + IA")
+        add(n["honorarios"], f"💰 *{dinheiro(n['honorarios'])}* em honorários projetados")
+        add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}*")
+        add(n.get("campanha"), f"🎯 Campanha que mais trouxe resultado: *{n.get('campanha')}*")
+        add(mes or jogo, "")
+        add(mes, mes)
+        add(jogo, jogo)
+        fecho = conquista(n) or _escolha(dia, ["Parabéns, equipe! 👏", "Que venham os próximos! 💪", "Excelente trabalho! 🙌"])
+    elif tipo == "avancou":
+        abre = _escolha(dia, ["🚀 *Dia de avanço no funil!*", "📍 *Leads chegando perto do contrato!*", "🔎 *O funil andou hoje!*"])
+        linhas += [abre, ""]
+        av = max(n["avancaram"], n["no_contrato"])
+        add(av, f"🚀 *{_plural(av, 'lead avançou', 'leads avançaram')}* para proposta ou contrato")
+        add(n["no_contrato"], f"📝 *{_plural(n['no_contrato'], 'chegou', 'chegaram')}* na etapa de contrato")
+        add(jogo, jogo)
+        add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}*")
+        add(atendidos, f"💬 *{_plural(atendidos, 'conversa', 'conversas')}* conduzidas pela IA")
+        add(mes, "")
+        add(mes, mes)
+        fecho = _escolha(dia, ["Os próximos contratos estão a caminho. 💪", "Vale um olhar da equipe em quem está em negociação. 👀",
+                               "Cada avanço de hoje é contrato de amanhã. 🌱"])
+    elif tipo == "atendeu":
+        abre = _escolha(dia, ["💬 *A IA trabalhou o dia todo!*", "🌱 *Dia de plantar!*", "🤝 *Atendimento em dia!*"])
+        linhas += [abre, ""]
+        add(leads, f"🙋 *{_plural(leads, 'lead novo atendido', 'leads novos atendidos')}*")
+        add(atendidos, f"💬 *{_plural(atendidos, 'conversa', 'conversas')}* conduzidas pela IA")
+        if dia.weekday() >= 5:
+            add(atendidos, "🌙 Fim de semana, e a IA de plantão o dia todo")
+        else:
+            add(n["fora_do_horario"], f"🌙 *{n['fora_do_horario']}* {'atendido' if n['fora_do_horario'] == 1 else 'atendidos'} fora do horário comercial")
+        add(rapida, f"⚡ Primeira resposta em *{_tempo(n.get('resposta_s'))}*")
+        add(n["voltaram"], f"🔁 *{_plural(n['voltaram'], 'lead voltou', 'leads voltaram')}* a conversar depois do follow-up")
+        add(jogo, jogo)
+        add(mes, "")
+        add(mes, mes)
+        fecho = _escolha(dia, ["Cada conversa de hoje pode ser o contrato de amanhã. 🌱", "Ninguém ficou sem resposta. 💪",
+                               "A IA segue cuidando dos leads enquanto a equipe foca no que importa. 🤝"])
+    else:
+        abre = "☕ *Dia mais tranquilo por aqui.*"
+        linhas += [abre, ""]
+        add(jogo, jogo)
+        add(mes, mes)
+        fecho = "A IA segue de plantão para os próximos leads. 🤖"
+    while linhas and linhas[-1] == "":
+        linhas.pop()
+    texto = "\n".join(cabeca + linhas + ["", fecho, "", "_Equipe LawChat_"])
+    return tipo, texto
 
 
-async def preparar(pool: Any, id_escritorio: str, *, agora: datetime | None = None, modelo: str | None = None) -> dict[str, Any]:
-    """Mensagem do escritório para agora (sem mandar): texto, dia, período e os números."""
+async def preparar(pool: Any, id_escritorio: str, *, agora: datetime | None = None) -> dict[str, Any]:
+    """Mensagem do escritório para agora (sem mandar): tipo do dia, texto, dia, período e os números."""
     agora = agora or datetime.now(timezone.utc)
-    config = await _config(pool)
-    vinculo = await pool.fetchrow("select * from agentesia_relatorio_grupos where id_escritorio = $1::uuid", id_escritorio) or {}
+    vinculo = await pool.fetchrow("select hora from agentesia_relatorio_grupos where id_escritorio = $1::uuid", id_escritorio)
     escritorio = await pool.fetchrow("select nome from agentesia_escritorios where id = $1::uuid", id_escritorio)
     if not escritorio:
         raise HTTPException(404, "Escritório não encontrado.")
     hora = int(vinculo["hora"]) if vinculo else 8
     dia, periodo = dia_do_resumo(agora, hora)
     n = await numeros_do_dia(pool, id_escritorio, dia)
-    valores = valores_da_mensagem(n, escritorio=escritorio["nome"], tratamento=vinculo.get("tratamento") if vinculo else None,
-                                  dia=dia, periodo=periodo, agora=agora)
-    texto = montar_texto(modelo or (vinculo.get("modelo") if vinculo else None) or config.get("modelo_padrao") or MODELO_PADRAO, valores)
-    sem_movimento = not (n["contratos"] or n["leads"] or n["atendidos"])
-    return {"texto": texto, "dia": dia.isoformat(), "periodo": periodo, "numeros": n, "sem_movimento": sem_movimento}
+    tipo, texto = montar_mensagem(n, escritorio=escritorio["nome"], dia=dia, periodo=periodo)
+    return {"texto": texto, "tipo": tipo, "tipo_nome": TIPOS_DE_DIA[tipo]["nome"], "dia": dia.isoformat(), "periodo": periodo,
+            "numeros": n, "sem_movimento": tipo == "calmo"}
 
 
 # ------------------------------------------------------------------------------------------------ envio diário
@@ -365,8 +440,7 @@ def _publico(config: dict[str, Any]) -> dict[str, Any]:
             "tem_client_token": bool(config.get("id_segredo_client")), "situacao": config.get("situacao") or "pendente",
             "erro": config.get("erro"), "testado_em": config.get("testado_em"),
             "grupos": config.get("grupos") or [], "grupos_em": config.get("grupos_em"),
-            "modelo_padrao": config.get("modelo_padrao") or MODELO_PADRAO, "modelo_de_fabrica": MODELO_PADRAO,
-            "pular_sem_movimento": config.get("pular_sem_movimento", True)}
+            "tipos_de_dia": TIPOS_DE_DIA, "pular_sem_movimento": config.get("pular_sem_movimento", True)}
 
 
 @api.get("")
@@ -375,7 +449,6 @@ async def ver(pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     config = await _config(pool)
     escritorios = await pool.fetch(
         """select e.id, e.nome, e.situacao, pl.nome as plano, g.id_grupo, g.nome_grupo, coalesce(g.ativo, false) as ativo, coalesce(g.hora, 8) as hora,
-                  g.tratamento, g.modelo,
                   (select row_to_json(x) from (select v.situacao, v.erro, v.criado_em, v.dia, v.automatico from agentesia_relatorio_envios v
                     where v.id_escritorio = e.id order by v.criado_em desc limit 1) x) as ultimo
              from agentesia_escritorios e
@@ -383,7 +456,7 @@ async def ver(pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
              join agentesia_planos pl on pl.id = ca.id_plano
              left join agentesia_relatorio_grupos g on g.id_escritorio = e.id
             where e.situacao = 'ativo' order by coalesce(g.ativo, false) desc, e.nome""")
-    return {**_publico(config), "variaveis": VARIAVEIS,
+    return {**_publico(config),
             "escritorios": [{**dict(r), "id": str(r["id"]),
                              "ultimo": json.loads(r["ultimo"]) if isinstance(r["ultimo"], str) else r["ultimo"]} for r in escritorios]}
 
@@ -497,8 +570,8 @@ async def vincular(id_escritorio: str, dados: Vinculo, pedido: Request, ctx: Con
 
 
 @api.get("/escritorios/{id_escritorio}/previa")
-async def previa(id_escritorio: str, pedido: Request, modelo: str | None = None, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
-    return await preparar(_repo(pedido).pool, id_escritorio, modelo=modelo)
+async def previa(id_escritorio: str, pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    return await preparar(_repo(pedido).pool, id_escritorio)
 
 
 @api.post("/escritorios/{id_escritorio}/enviar")

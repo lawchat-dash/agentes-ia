@@ -42,14 +42,38 @@ class ZapiFalsa:
         return httpx.Response(404, json={"error": "nao achou"})
 
 
-def test_montar_texto_tira_linha_vazia_e_conquista():
-    texto = rd.montar_texto("Oi {nome}\n🏆 Campanha: {campanha}\n{conquista}\nfim", {"nome": "Dr. Rafael", "campanha": "", "conquista": ""})
-    assert texto == "Oi Dr. Rafael\nfim"
+def _n(**k):
+    base = {"contratos": 0, "honorarios": 0.0, "contratos_mes": 0, "honorarios_mes": 0.0, "melhor_dia_antes": 0, "leads": 0,
+            "atendidos": 0, "campanha": None, "avancaram": 0, "no_contrato": 0, "em_jogo": 0, "em_jogo_valor": 0.0,
+            "fora_do_horario": 0, "followups": 0, "voltaram": 0, "resposta_s": None}
+    return {**base, **k}
+
+
+def test_mensagem_muda_com_o_tipo_do_dia():
+    from datetime import date
+    sexta = date(2026, 12, 11)
+    tipo, texto = rd.montar_mensagem(_n(contratos=2, honorarios=40000, leads=8, contratos_mes=5, honorarios_mes=100000,
+                                        melhor_dia_antes=1), escritorio="Coelho", dia=sexta, periodo="ontem")
+    assert tipo == "fechou" and "*2 contratos fechados* pela equipe + IA" in texto and "*R$ 40 mil* em honorários projetados" in texto
+    assert "Melhor dia do mês" in texto and "Relatório diário · Coelho" in texto and "Sexta, 11/12 (ontem)" in texto
+    # Sem contrato, com avanço: fala dos leads que avançaram e do que está em negociação, nunca de "0 contratos".
+    tipo, texto = rd.montar_mensagem(_n(avancaram=3, no_contrato=1, em_jogo=5, em_jogo_valor=100000, leads=6, atendidos=9),
+                                     escritorio="Coelho", dia=sexta, periodo="ontem")
+    assert tipo == "avancou" and "*3 leads avançaram*" in texto and "*5 leads em negociação* · *R$ 100 mil* em jogo" in texto
+    assert "contrato fechado" not in texto and "0 " not in texto.replace("100 mil", "")
+    # Só atendimento: leads, conversas, fora do horário e rapidez (resposta lenta não aparece).
+    tipo, texto = rd.montar_mensagem(_n(leads=4, atendidos=7, fora_do_horario=2, resposta_s=38, voltaram=1),
+                                     escritorio="Coelho", dia=sexta, periodo="ontem")
+    assert tipo == "atendeu" and "*4 leads novos atendidos*" in texto and "*2* atendidos fora do horário" in texto
+    assert "*38 segundos*" in texto and "*1 lead voltou*" in texto
+    assert "segundos" not in rd.montar_mensagem(_n(leads=1, atendidos=1, resposta_s=900), escritorio="X", dia=sexta, periodo="ontem")[1]
+    # Fim de semana: a IA de plantão no lugar do "fora do horário".
+    assert "Fim de semana" in rd.montar_mensagem(_n(leads=2, atendidos=2, fora_do_horario=2), escritorio="X", dia=date(2026, 12, 12), periodo="ontem")[1]
+    assert rd.montar_mensagem(_n(), escritorio="X", dia=sexta, periodo="ontem")[0] == "calmo"
+    # A redação muda de um dia para o outro.
+    abre = {rd.montar_mensagem(_n(contratos=1, contratos_mes=3), escritorio="X", dia=date(2026, 12, d), periodo="ontem")[1].splitlines()[3] for d in (8, 9, 10)}
+    assert len(abre) == 3
     assert rd.dinheiro(18600) == "R$ 18,6 mil" and rd.dinheiro(950) == "R$ 950" and rd.dinheiro(20000) == "R$ 20 mil"
-    base = {"contratos": 0, "leads": 0, "atendidos": 0, "contratos_mes": 0, "melhor_dia_antes": 0}
-    assert rd.conquista(base) == ""
-    assert "Melhor dia do mês" in rd.conquista({**base, "contratos": 3, "contratos_mes": 5, "melhor_dia_antes": 1})
-    assert "Primeiros contratos do mês" in rd.conquista({**base, "contratos": 1, "contratos_mes": 1})
     agora = datetime(2026, 12, 14, 8, 5, tzinfo=BRASILIA)
     assert rd.dia_do_resumo(agora, 8) == (datetime(2026, 12, 13).date(), "ontem")
     assert rd.dia_do_resumo(agora.replace(hour=19), 19) == (datetime(2026, 12, 14).date(), "hoje")
@@ -87,7 +111,7 @@ async def test_relatorio_diario_conecta_vincula_e_envia_uma_vez(ambiente):
         # Ligar sem grupo: não.
         assert (await cliente.put(f"/api/admin/relatorio-diario/escritorios/{esc}", json={"ativo": True})).status_code == 400
         vinculo = await cliente.put(f"/api/admin/relatorio-diario/escritorios/{esc}", json={
-            "id_grupo": grupo["id"], "nome_grupo": grupo["nome"], "ativo": True, "hora": 8, "tratamento": "Dr. Rafael"})
+            "id_grupo": grupo["id"], "nome_grupo": grupo["nome"], "ativo": True, "hora": 8})
         assert vinculo.status_code == 200, vinculo.text
 
         # Ontem: um lead novo, atendido pela IA, que assinou (card em assinado). Ticket do produto: R$ 3.100.
@@ -109,13 +133,13 @@ async def test_relatorio_diario_conecta_vincula_e_envia_uma_vez(ambiente):
         p = previa.json()
         assert p["periodo"] == "ontem" and p["numeros"]["leads"] == 1 and p["numeros"]["atendidos"] == 1
         assert p["numeros"]["contratos"] == 1, p
-        assert "Dr. Rafael" in p["texto"] and "*1 contrato fechado* pela equipe + IA" in p["texto"] and "*1 lead novo* chegaram" in p["texto"]
+        assert p["tipo"] == "fechou" and "*1 contrato fechado* pela equipe + IA" in p["texto"] and "*1 lead novo atendido*" in p["texto"]
         assert "{" not in p["texto"]
 
         # Teste manual: manda para o grupo vinculado.
         teste = await cliente.post(f"/api/admin/relatorio-diario/escritorios/{esc}/enviar")
         assert teste.status_code == 200, teste.text
-        assert zapi.enviados[-1]["phone"] == grupo["id"] and "Dr. Rafael" in zapi.enviados[-1]["message"]
+        assert zapi.enviados[-1]["phone"] == grupo["id"] and "Relatório diário" in zapi.enviados[-1]["message"]
 
         # Automático: na hora (8h de hoje) manda uma vez; a próxima rodada não repete.
         antes = len(zapi.enviados)
