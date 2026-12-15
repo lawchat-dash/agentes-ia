@@ -234,3 +234,19 @@ def test_reserva_do_contrato_nao_oferece_resumo_ja_mostrado():
         # Andre (15/12, 6792fb3c): o resumo saiu nesta mesma resposta.
         nesta = [{"tipo": "texto", "texto": "Vamos confirmar:\nNome completo: Maria Teste\nCPF: 000.000.000-00"}]
         assert turno._pergunta_de_reserva(sem_resumo, turno.Saida(), True, True, atuais=nesta) == ""
+
+
+def test_resumo_ja_mostrado_nao_sai_solto_de_novo():
+    """15/12 (Alves 76fcd673): o bloco de dados saiu sozinho duas vezes depois de o lead confirmar."""
+    from types import SimpleNamespace
+    resumo = "Nome completo: Fulano de Tal\nCPF: 000.000.000-00\nEstado civil: Casado"
+    e = SimpleNamespace(historico=[{"autor": "você", "texto": "Vamos confirmar juntos os seus dados:\n" + resumo}])
+    s = SimpleNamespace(eventos=[])
+    msgs = [{"tipo": "texto", "texto": "O prazo varia conforme a análise do INSS."}, {"tipo": "texto", "texto": resumo}]
+    assert turno._sem_resumo_repetido_solto(e, s, msgs, "contratos") == msgs[:1]
+    assert turno._sem_resumo_repetido_solto(e, s, [{"tipo": "texto", "texto": resumo}], "contratos") == [
+        {"tipo": "texto", "texto": turno.TEXTO_GERAR_COM_OS_DADOS}]
+    com_pergunta = [{"tipo": "texto", "texto": resumo}, {"tipo": "texto", "texto": "Está tudo certo agora?"}]
+    assert turno._sem_resumo_repetido_solto(e, s, com_pergunta, "contratos") == com_pergunta
+    novo = SimpleNamespace(historico=[])
+    assert turno._sem_resumo_repetido_solto(novo, s, msgs, "contratos") == msgs

@@ -2134,6 +2134,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         mensagens = _sem_retroativo(saida, mensagens)
     mensagens = _resumo_de_um_item(mensagens)
     mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
+    mensagens = _sem_resumo_repetido_solto(entrada, saida, mensagens, etapa)
     mensagens = _para_na_pergunta_de_permissao(saida, mensagens, etapa)
     mensagens = _com_audio_da_objecao(saida, mensagens, objecao_confianca, ja_enviadas, etapa, entrada.modo_audio)
     mensagens = _com_a_pergunta_retomada(entrada, saida, mensagens, etapa, saida.etapa_depois if saida.etapa_depois != etapa
@@ -10943,6 +10944,28 @@ def _recortar(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], c
 
 TEXTO_DE_SEGUIR = "Posso seguir com o próximo passo do seu caso?"
 _RESUMO_DO_CONTRATO = re.compile(r"(?is)nome completo\s*:.*\bcpf\s*:")
+TEXTO_GERAR_COM_OS_DADOS = "Posso gerar o seu contrato com esses dados?"
+
+
+def _sem_resumo_repetido_solto(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]],
+                               etapa: str) -> list[dict[str, Any]]:
+    """15/12 (Alves 76fcd673): o lead disse "o contrato aí está tudo certo" e perguntou o prazo; a IA mandou o resumo de
+    novo, o "Vamos confirmar" e o "Está tudo certo?" saíram (já ditos/já respondidos) e o bloco de dados foi sozinho, duas
+    vezes ("Qual o motivo que tá repetindo essa mensagem com meus dados?"). Resumo já mostrado e nenhuma pergunta na
+    resposta: o bloco sai; se não sobrar texto, vai o pedido curto para gerar o contrato."""
+    if not any(m.get("autor") in ("você", "ia") and _RESUMO_DO_CONTRATO.search(str(m.get("texto") or ""))
+               for m in entrada.historico or []):
+        return mensagens
+    textos = [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]
+    if not any(_RESUMO_DO_CONTRATO.search(t) for t in textos) or any("?" in t for t in textos):
+        return mensagens
+    ficam = [m for m in mensagens if not (m.get("tipo") == "texto" and _RESUMO_DO_CONTRATO.search(str(m.get("texto") or "")))]
+    if not any(m.get("tipo") == "texto" for m in ficam):
+        ficam = ficam + [{"tipo": "texto", "texto": TEXTO_GERAR_COM_OS_DADOS}]
+    saida.eventos.append(_evento("resumo_repetido_retirado", "info", "lawchat",
+                                 "A IA ia mandar de novo o resumo dos dados, sem pergunta; o bloco não foi enviado.",
+                                 etapa=etapa))
+    return ficam
 
 
 def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_texto: bool, produto: Any = None,
