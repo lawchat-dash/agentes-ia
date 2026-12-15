@@ -463,6 +463,9 @@ class Disparador:
         # sido cancelado. Confere tudo num comando só, logo antes de enviar.
         if not await self._ainda_vale(f):
             return
+        # 15/12 (dono): a nota "Follow-up N de T" aparece ANTES da mensagem na conversa. Vai direto para o atendimento
+        # agora; se não der, vai pela fila depois do envio (como antes).
+        nota_antes = await self._nota_antes_do_envio(helena, f, lead, total)
         enviadas: list[str] = []
         try:
             if modelo_aprovado:
@@ -495,7 +498,8 @@ class Disparador:
             """update agentesia_followups set situacao = 'enviado', enviado_em = now(), mensagens = $2::jsonb, motivo = null
                where id = $1 and situacao = 'reservado' returning id""", f["id"], json.dumps(enviadas, ensure_ascii=False))
         if atualizado:                                 # cancelado no meio do envio: não agenda o passo seguinte
-            await self._nota_do_envio(f, lead, total)
+            if not nota_antes:
+                await self._nota_do_envio(f, lead, total)
             await self._proximo(f, lead, config, total)
 
     # ---------------------------------------------------------------- número oficial: rodízio das mensagens aprovadas
@@ -579,13 +583,27 @@ class Disparador:
             "select 1 from agentesia_mensagens where id_lead = $1 and autor = 'ia' and enviada_em > $2 limit 1",
             f["id_lead"], f["criado_em"]))
 
+    def _texto_da_nota(self, f: dict[str, Any], lead: dict[str, Any], total: int) -> str:
+        from app.notificacoes import fuso
+        hora = agora().astimezone(fuso((lead.get("config_escritorio") or {}).get("fuso") or "America/Sao_Paulo"))
+        return NOTA_ENVIO.format(n=f["passo"] + 1, total=total, etapa=_nome_da_etapa(lead),
+                                 hora=f"{hora:%H:%M}", agente=lead.get("nome_agente") or "da IA")
+
+    async def _nota_antes_do_envio(self, helena: Any, f: dict[str, Any], lead: dict[str, Any], total: int) -> bool:
+        """Põe a nota direto no atendimento, logo antes de mandar o follow-up. True se foi; nunca impede o envio."""
+        try:
+            if not lead.get("id_sessao_helena"):
+                return False
+            await helena.nota(lead["id_sessao_helena"], self._texto_da_nota(f, lead, total))
+            return True
+        except Exception:                                  # noqa: BLE001 - fica para a fila, depois do envio
+            log.warning("nota do follow-up %s não foi antes do envio; vai pela fila", f["id"])
+            return False
+
     async def _nota_do_envio(self, f: dict[str, Any], lead: dict[str, Any], total: int) -> None:
         """Nota no atendimento para a equipe ver que o follow-up saiu (como o "realizado na cadência" do n8n)."""
         try:
-            from app.notificacoes import fuso
-            hora = agora().astimezone(fuso((lead.get("config_escritorio") or {}).get("fuso") or "America/Sao_Paulo"))
-            texto = NOTA_ENVIO.format(n=f["passo"] + 1, total=total, etapa=_nome_da_etapa(lead),
-                                      hora=f"{hora:%H:%M}", agente=lead.get("nome_agente") or "da IA")
+            texto = self._texto_da_nota(f, lead, total)
             await self._pool.execute(
                 """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
                    values ($1, $2, 'nota', $3, $4::jsonb) on conflict (chave_unica) do nothing""",

@@ -86,9 +86,12 @@ async def base():
     pool = repo._pool
     await pool.execute("update agentesia_followups set situacao = 'cancelado' where situacao in ('pendente', 'reservado')")
     enviadas: list[dict] = []
+    ordem_fu: list[str] = []
 
     def helena(pedido: httpx.Request) -> httpx.Response:
-        enviadas.append({"caminho": pedido.url.path, **json.loads(pedido.content or b"{}")})
+        ordem_fu.append(pedido.url.path)
+        if not pedido.url.path.endswith("/note"):          # a nota do follow-up (antes da mensagem) não conta como envio
+            enviadas.append({"caminho": pedido.url.path, **json.loads(pedido.content or b"{}")})
         return httpx.Response(200, json={"id": f"fu-{uuid.uuid4().hex[:8]}"})
 
     def disparador(modelo):
@@ -154,8 +157,8 @@ async def test_decide_e_o_agente_da_etapa_escreve_com_a_orientacao(base):
     assert "retome pela pergunta da sequela" in escritor["sistema"]
     assert enviadas[-1]["text"] == "Oi, Ana! Conseguiu ver minha pergunta sobre a sequela?"
     assert [(r["passo"], r["situacao"]) for r in await linhas(d)] == [(0, "enviado"), (1, "pendente")]
-    nota = await pool.fetchval("select dados->>'texto' from agentesia_acoes where id_lead = $1 and tipo = 'nota'", d["lead"])
-    assert nota.startswith("🔁 Follow-up 1 de 2 enviado às ") and nota.endswith("(etapa Primeiro atendimento).") and " pelo agente " in nota
+    # 15/12 (dono): a nota vai direto ao atendimento ANTES da mensagem; a fila só é usada se a nota direta falhar.
+    assert await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'nota'", d["lead"]) == 0
     assert await pool.fetchval("select count(*) from agentesia_chamadas_ia where id_lead = $1", d["lead"]) == 2
 
 
@@ -246,3 +249,25 @@ async def test_sem_saldo_nao_chama_ia_nem_o_agente_de_followup(base, monkeypatch
     monkeypatch.setattr(servico.Disparador, "_consumo_estourado", estourado)
     await disparador(modelo).rodar_uma_vez()
     assert modelo.pedidos == [] and enviadas[-1]["text"].startswith("Oi, Ana! Sigo aqui para continuar")
+
+
+async def test_nota_do_followup_vai_antes_da_mensagem():
+    """15/12 (dono): na conversa, a nota "Follow-up N de T" aparece antes da mensagem do follow-up."""
+    from app.followup import servico as srv
+
+    chamadas: list[str] = []
+
+    class Helena:
+        async def nota(self, sessao, texto):
+            chamadas.append("nota:" + texto)
+
+    s = srv.Disparador.__new__(srv.Disparador)
+    lead = {"id_sessao_helena": "s1", "nome_agente": "Júlia", "config_escritorio": {}, "etapa": "sdr"}
+    ok = await s._nota_antes_do_envio(Helena(), {"id": "f1", "passo": 0}, lead, 2)
+    assert ok and chamadas and chamadas[0].startswith("nota:🔁 Follow-up 1 de 2 enviado às ") and "Júlia" in chamadas[0]
+
+    class Quebrada:
+        async def nota(self, sessao, texto):
+            raise RuntimeError("fora do ar")
+
+    assert await s._nota_antes_do_envio(Quebrada(), {"id": "f1", "passo": 0}, lead, 2) is False   # vai pela fila depois

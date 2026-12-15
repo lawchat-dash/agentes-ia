@@ -235,9 +235,12 @@ async def disparo():
     pool = repo._pool
     await pool.execute("update agentesia_followups set situacao = 'cancelado' where situacao in ('pendente', 'reservado')")
     enviadas: list[dict] = []
+    ordem_fu: list[str] = []
 
     def helena(pedido: httpx.Request) -> httpx.Response:
-        enviadas.append({"caminho": pedido.url.path, **json.loads(pedido.content or b"{}")})
+        ordem_fu.append(pedido.url.path)
+        if not pedido.url.path.endswith("/note"):          # a nota do follow-up (antes da mensagem) não conta como envio
+            enviadas.append({"caminho": pedido.url.path, **json.loads(pedido.content or b"{}")})
         return httpx.Response(200, json={"id": f"fu-{uuid.uuid4().hex[:8]}"})
 
     modelo = ModeloFalso({"followup": {"mensagens": ["Oi Maria! Ficou alguma dúvida?"]}})
