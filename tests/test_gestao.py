@@ -873,13 +873,7 @@ async def test_senha_provisoria_da_conta(ambiente):
     id_escritorio = criado["escritorio"]["id"]
     base = f"/api/admin/escritorios/{id_escritorio}/acessos"
 
-    antes = (await cliente.get(base)).json()
-    assert antes["senha_provisoria"] is None
-    paula = next(u for u in antes["usuarios"] if u["email"] == ATENDENTE["email"])
-    assert paula["senha"] == "fora"                      # ainda não veio para o painel
-
-    feito = (await cliente.post(f"{base}/liberar", json={})).json()
-    assert feito["ok"] and feito["aplicados"] >= 1
+    # Abrir a conta já gera a senha e dá a todos (dono, 15/12: "para todo mundo", sem clique).
     depois = (await cliente.get(base)).json()
     senha = depois["senha_provisoria"]
     assert senha and senha.startswith("Law-")

@@ -185,6 +185,13 @@ async def listar_acessos(id_escritorio: str, pedido: Request, ctx: Contexto = De
         if fechar:
             await fechar()
     from app.gestao import acesso_senha
+    # 15/12 (dono: "coloque para todo mundo"): abrir a conta já traz os usuários e dá a senha provisória a quem não
+    # tem. Se der problema, a lista aparece do mesmo jeito.
+    try:
+        await acesso_senha.sincronizar_escritorio(repo, escritorio, pedido.app.state.cfg.helena_url, lista=usuarios)
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger("agentesia.acesso").exception("acesso de %s não sincronizado", escritorio.get("nome"))
     locais = {r["email"]: dict(r) for r in await repo.pool.fetch(
         """select lower(email) as email, ultimo_acesso_em, senha_hash, trocar_senha from agentesia_usuarios
             where id_escritorio = $1::uuid and email is not null""", id_escritorio)}

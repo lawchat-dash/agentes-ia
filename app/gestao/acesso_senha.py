@@ -75,23 +75,27 @@ def situacao_da_senha(local: dict[str, Any] | None) -> str:
     return "provisoria" if local.get("trocar_senha") else "propria"
 
 
-async def sincronizar_escritorio(repo: Any, escritorio: dict[str, Any], url_helena: str) -> dict[str, Any] | None:
-    """Traz os usuários da conta de atendimento para o painel e dá a senha provisória aos novos. None sem token."""
+async def sincronizar_escritorio(repo: Any, escritorio: dict[str, Any], url_helena: str,
+                                 lista: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    """Traz os usuários da conta de atendimento para o painel, garante a senha provisória da conta (dono, 15/12: vale
+    para todo mundo, sem clique) e a dá a quem ainda não tem senha. `lista` (de usuarios_helena.listar) evita ler de
+    novo. None sem token."""
     from app.canal.helena_conta import HelenaConta
     from app.gestao import usuarios_helena
-    integracao = await repo.integracao(escritorio["id"], "helena")
-    token = await repo.ler_segredo((integracao or {}).get("id_segredo_vault"))
-    if not token:
-        return None
-    helena = HelenaConta(token, url_helena)
-    try:
-        lista = await usuarios_helena.listar(helena)
-    finally:
-        fechar = getattr(getattr(helena, "_http", None), "aclose", None)
-        if fechar:
-            await fechar()
+    if lista is None:
+        integracao = await repo.integracao(escritorio["id"], "helena")
+        token = await repo.ler_segredo((integracao or {}).get("id_segredo_vault"))
+        if not token:
+            return None
+        helena = HelenaConta(token, url_helena)
+        try:
+            lista = await usuarios_helena.listar(helena)
+        finally:
+            fechar = getattr(getattr(helena, "_http", None), "aclose", None)
+            if fechar:
+                await fechar()
     feito = await usuarios_helena.sincronizar(repo=repo, id_escritorio=escritorio["id"], lista=lista, escritorio=escritorio)
-    senha = await ler(repo, escritorio)
+    senha = await garantir(repo, escritorio)
     feito["com_senha_provisoria"] = await aplicar(repo.pool, escritorio["id"], senha, refazer_provisorias=False) if senha else 0
     return feito
 
