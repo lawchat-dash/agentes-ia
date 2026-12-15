@@ -210,3 +210,32 @@ async def test_pedido_para_parar_cancela_e_marca(fu):
     assert await servico.agendar(pool, str(d["lead"]), datetime.now(timezone.utc)) is not None
 
 
+
+
+@COM_BANCO
+async def test_nunca_respondeu_ganha_a_etiqueta_uma_vez(fu):
+    """Dono (13/12, reposto em 14/12): 24 h depois do 3º toque sem resposta, só a etiqueta "Nunca Respondeu" (sem nota
+    nem aviso de lead parado); uma vez por ciclo; quem respondeu não ganha."""
+    from app import automacoes
+
+    pool, montar, proximo, linhas, _disparador, servico = fu
+    d = await montar(respondeu=True)
+    for _ in range(3):
+        await proximo(d)
+    assert await servico.marcar_nunca_respondeu(pool) == 0                          # o 3º acabou de sair: espera 24 h
+    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1 and passo = 2", d["lead"])
+    assert await servico.marcar_nunca_respondeu(pool) == 1
+    acoes = await pool.fetch("select tipo, chave_unica, dados from agentesia_acoes where id_lead = $1 and chave_unica like '%nunca_respondeu'", d["lead"])
+    assert len(acoes) == 1 and acoes[0]["tipo"] == "etiquetar"
+    dados = acoes[0]["dados"] if isinstance(acoes[0]["dados"], dict) else json.loads(acoes[0]["dados"])
+    assert dados["adicionar"] == [automacoes.ETIQUETA_NUNCA_RESPONDEU]
+    assert not await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'nota' and chave_unica like '%lead_parado%'", d["lead"])
+    assert await servico.marcar_nunca_respondeu(pool) == 0                          # uma vez por ciclo
+
+    d2 = await montar(respondeu=True)
+    for _ in range(3):
+        await proximo(d2)
+    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1 and passo = 2", d2["lead"])
+    await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, 'lead', 'texto', 'oi', now())",
+                       d2["esc"], d2["lead"])
+    assert await servico.marcar_nunca_respondeu(pool) == 0

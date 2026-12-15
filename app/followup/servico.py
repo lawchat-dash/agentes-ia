@@ -347,6 +347,10 @@ class Disparador:
                 await self.rodar_uma_vez()
             except Exception:
                 log.exception("falha no disparador de follow-up")
+            try:
+                await marcar_nunca_respondeu(self._pool)
+            except Exception:
+                log.exception("falha na etiqueta Nunca Respondeu")
             try:                                       # follow-up ausente e avisos (app/vigia.py), de 10 em 10 min
                 from app import vigia
                 await vigia.rodar_se_for_hora(self._pool)
@@ -817,3 +821,49 @@ class Disparador:
                       reservado_ate = null where id = $1 and situacao = 'reservado'""", f["id"], erro[:200])
 
 
+# ------------------------------------------------------------------ etiqueta "Nunca Respondeu"
+# Dono (13/12, reposto em 14/12): quem passou pelos follow-ups sem responder ganha a etiqueta "🔕 Nunca Respondeu" em
+# todos os escritórios, para filtro e métrica. Só a etiqueta: a nota e o aviso de "lead parado" saíram em 14/12 (e
+# levaram a etiqueta junto, sem querer). Sai sozinha quando o lead volta a responder (pipeline._tirar_nunca_respondeu).
+_NUNCA_RESPONDEU = """
+    select f.id, f.id_escritorio, f.id_lead
+    from agentesia_followups f
+    join agentesia_leads l on l.id = f.id_lead
+    join agentesia_agentes a on a.id = f.id_agente
+    cross join lateral (select coalesce((a.config->'followup'->'limites'->>'lead_parado_apos')::int, $2) as apos) lp
+    left join agentesia_agente_etapas et on et.id = l.id_etapa
+    where f.situacao = 'enviado' and f.enviado_em <= now() - make_interval(hours => $1)
+      and f.enviado_em > now() - interval '30 days'
+      and lp.apos > 0 and f.passo < jsonb_array_length(coalesce(a.config->'followup'->'passos', '[]'::jsonb))
+      -- o 3º toque ou o último que este lead recebeu, se o ciclo acabou antes (quem nunca respondeu recebe só 2)
+      and (f.passo + 1 = lp.apos
+           or (f.passo + 1 < lp.apos and not exists (
+                 select 1 from agentesia_followups g where g.id_lead = f.id_lead and g.base = f.base and g.passo > f.passo
+                   and g.passo < jsonb_array_length(coalesce(a.config->'followup'->'passos', '[]'::jsonb))
+                   and g.situacao in ('pendente', 'reservado', 'enviado'))))
+      and (l.estado = 'ativo' or l.motivo_estado = 'sem_resposta_followup')
+      and coalesce(et.codigo, '') not in ('desqualificado', 'contrato_assinado')
+      and not exists (select 1 from agentesia_mensagens m where m.id_lead = f.id_lead and m.autor in ('lead', 'humano')
+                      and m.enviada_em > f.base)
+      and not exists (select 1 from agentesia_contratos k where k.id_lead = f.id_lead and k.situacao = 'assinado')
+      and not exists (select 1 from agentesia_acoes x
+                      where x.chave_unica = f.id_lead::text || ':lead_parado:' || f.id::text || ':nunca_respondeu')
+    order by f.enviado_em limit $3"""
+
+
+async def marcar_nunca_respondeu(pool: asyncpg.Pool, limite: int = 20) -> int:
+    """24 h depois do 3º toque (ou do último, se o lead recebeu menos) sem resposta do lead nem da equipe, põe na fila
+    a etiqueta "🔕 Nunca Respondeu". Uma vez por ciclo de follow-up (a chave leva o id do toque). Devolve quantos."""
+    from app import automacoes
+
+    linhas = await pool.fetch(_NUNCA_RESPONDEU, regras.LEAD_PARADO_ESPERA_H, regras.LEAD_PARADO_APOS, limite)
+    feitos = 0
+    for r in linhas:
+        feito = await pool.fetchval(
+            """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
+               values ($1, $2, 'etiquetar', $3, $4::jsonb) on conflict (chave_unica) do nothing returning true""",
+            r["id_escritorio"], r["id_lead"], f"{r['id_lead']}:lead_parado:{r['id']}:nunca_respondeu",
+            json.dumps({"adicionar": [automacoes.ETIQUETA_NUNCA_RESPONDEU], "remover": [], "gatilho": "nunca_respondeu"},
+                       ensure_ascii=False))
+        feitos += bool(feito)
+    return feitos
