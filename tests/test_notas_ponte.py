@@ -172,10 +172,11 @@ async def test_rajada_deixa_nota_quando_a_ia_sai_da_conversa():
 
 
 async def test_lead_pediu_para_parar_e_engano_ganham_nota():
-    for intencao, comeco in (("pediu_para_parar", "🛑 O lead pediu para não receber mais mensagens"),
-                             ("engano", "🤷 O lead disse que foi engano")):
+    # Engano só encerra com frase explícita (dono, 15/12): "foi engano", não "não quero mais".
+    for intencao, comeco, texto in (("pediu_para_parar", "🛑 O lead pediu para não receber mais mensagens", "não quero mais"),
+                                    ("engano", "🤷 O lead disse que foi engano", "foi engano, cliquei errado")):
         atendimento, repo, helena = montar({"extrator": extrai(**{intencao: True}), "etapa": fala("Oi!")})
-        await _manda(atendimento, "não quero mais")
+        await _manda(atendimento, texto)
         assert len(helena.enviadas) == 1 and _lead(repo).estado == "encerrado"
         assert any(n.startswith(comeco) for n in _notas(repo)), _notas(repo)
 
