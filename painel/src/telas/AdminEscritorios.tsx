@@ -1,7 +1,7 @@
 import fotoLawChat from "@/assets/lawchat-perfil.jpg";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, Bot, Building2, Check, CheckCircle2, ChevronDown, Clock, ExternalLink, RefreshCw, Search, Send, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, Building2, Check, CheckCircle2, ChevronDown, Clock, Copy, ExternalLink, KeyRound, Mail, RefreshCw, Search, Send, ShieldCheck, XCircle } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { enviar, quando as quandoCurto } from "../api";
 import { Alerta, Carregando, Modal, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
@@ -178,7 +178,7 @@ export function TelaAdminEscritorios() {
   const [filtro, setFiltro] = useState<FiltroAgente>("todos");
   const [habilitar, setHabilitar] = useState<Linha | null>(null);
   const [passos, setPassos] = useState<Linha | null>(null);
-  const [acesso, setAcesso] = useState<Linha | null>(null);
+  const [acesso, setAcesso] = useState<{ linha: Linha; email?: string; nome?: string } | null>(null);
   const [detalhe, setDetalhe] = useState<string | null>(null);
   const linhaDetalhe = detalhe ? linhas.find((x) => x.id === detalhe) ?? null : null;
   const conferir = useAcao();
@@ -330,7 +330,7 @@ export function TelaAdminEscritorios() {
                       title="Sincronizar esta conta com o LawChat" aria-label={`Sincronizar ${l.nome} com o LawChat`}>
                       <RefreshCw className={linhaOcupada === l.id ? "animate-spin" : ""} />
                     </button>
-                    <button className="btn sm ghost" onClick={() => setAcesso(l)} disabled={l.situacao !== "ativo" || !l.id_conta_helena}
+                    <button className="btn sm ghost" onClick={() => setAcesso({ linha: l })} disabled={l.situacao !== "ativo" || !l.id_conta_helena}
                       title="Mandar ao cliente, pelo WhatsApp da LawChat, como entrar no painel" aria-label={`Enviar acesso de ${l.nome}`}>
                       <Send />
                     </button>
@@ -346,13 +346,13 @@ export function TelaAdminEscritorios() {
         aoVerPassos={() => { setPassos(habilitar); setHabilitar(null); }} aoAtivarProduto={() => ativarPrimeiro(habilitar.id)} />}
       {conferencia && <ResultadoConferencia dados={conferencia} aoFechar={() => setConferencia(null)}
         aoEntrar={(id) => { setConferencia(null); entrar(id); }} />}
-      {linhaDetalhe && <ContaDetalhe linha={linhaDetalhe} carteira={carteiras.dados?.find((x) => x.id_escritorio === linhaDetalhe.id) ?? null}
+      {linhaDetalhe && <ContaDetalhe linha={linhaDetalhe} aoEnviarAcesso={(email, nome) => setAcesso({ linha: linhaDetalhe, email, nome })} carteira={carteiras.dados?.find((x) => x.id_escritorio === linhaDetalhe.id) ?? null}
         planos={planos.dados ?? []} planoAtual={planoDe(linhaDetalhe.id)}
         planoDesativado={!carteiras.dados || !planos.dados || linhaOcupada === linhaDetalhe.id}
         aoTrocarPlano={(id) => trocarPlano(linhaDetalhe, id)} aoEntrar={() => entrar(linhaDetalhe.id)}
         aoPassos={() => { setDetalhe(null); setPassos(linhaDetalhe); }} aoHabilitar={() => { setDetalhe(null); setHabilitar(linhaDetalhe); }}
         aoMudar={() => carteiras.recarregar()} aoFechar={() => setDetalhe(null)} />}
-      {acesso && <EnviarAcesso linha={acesso} aoFechar={() => setAcesso(null)} />}
+      {acesso && <EnviarAcesso linha={acesso.linha} emailInicial={acesso.email} nomeInicial={acesso.nome} aoFechar={() => setAcesso(null)} />}
       {passos && <PassosDaConta linha={passos} aoFechar={() => { setPassos(null); recarregar(); }} aoAtivarProduto={() => ativarPrimeiro(passos.id)} />}
     </>
   );
@@ -371,7 +371,8 @@ function CampoDetalhe({ rotulo, valor, mono }: { rotulo: string; valor?: string 
 }
 
 /** Detalhes da conta (clique no nome ou na foto): empresa, plano, função de agente e saldo/recargas com a margem interna. */
-function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado, aoTrocarPlano, aoEntrar, aoPassos, aoHabilitar, aoMudar, aoFechar }: {
+function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado, aoTrocarPlano, aoEntrar, aoPassos, aoHabilitar, aoMudar, aoFechar, aoEnviarAcesso }: {
+  aoEnviarAcesso: (email: string, nome: string) => void;
   linha: Linha; carteira: ResumoCarteira | null; planos: PlanoOpcao[]; planoAtual: string; planoDesativado: boolean;
   aoTrocarPlano: (id: string) => void; aoEntrar: () => void; aoPassos: () => void; aoHabilitar: () => void; aoMudar: () => void; aoFechar: () => void;
 }) {
@@ -456,6 +457,8 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
             )}
           </div>
         </div>
+
+        <AcessoAoPainel idEscritorio={l.id} aoEnviar={aoEnviarAcesso} />
 
         <div className="cd-card">
           <div className="cd-tit">Saldo &amp; recargas</div>
@@ -1057,11 +1060,11 @@ interface ResultadoAcesso { ok: boolean; motivo?: string; detalhe?: string; nome
 
 /** Enviar acesso: confere na conta da plataforma que a pessoa existe com o e-mail e manda, pelo WhatsApp da LawChat,
  *  como entrar (painel + código, sem senha). Primeiro mostra a prévia; só manda no segundo clique. */
-function EnviarAcesso({ linha, aoFechar }: { linha: Linha; aoFechar: () => void }) {
+function EnviarAcesso({ linha, aoFechar, emailInicial, nomeInicial }: { linha: Linha; aoFechar: () => void; emailInicial?: string; nomeInicial?: string }) {
   const { ocupado, executar } = useAcao();
-  const [email, setEmail] = useState(linha.conta_helena?.email_contato ?? "");
+  const [email, setEmail] = useState(emailInicial ?? linha.conta_helena?.email_contato ?? "");
   const [whatsapp, setWhatsapp] = useState(linha.conta_helena?.telefone ?? "");
-  const [nome, setNome] = useState("");
+  const [nome, setNome] = useState(nomeInicial ?? "");
   const [previa, setPrevia] = useState<ResultadoAcesso | null>(null);
   const corpo = (enviarDeVerdade: boolean) => ({ email: email.trim(), whatsapp: whatsapp.trim(), nome: nome.trim() || null, enviar: enviarDeVerdade });
   const conferir = () => executar(async () => {
@@ -1102,5 +1105,61 @@ function EnviarAcesso({ linha, aoFechar }: { linha: Linha; aoFechar: () => void 
         )}
       </div>
     </Modal>
+  );
+}
+
+interface Acesso { nome: string | null; email: string | null; papel: string; situacao: "entrou" | "nunca" | "inativo" | "sem_email"; situacao_texto: string; ultimo_acesso_em: string | null; mensagem: string | null }
+interface Acessos { painel: string; escritorio: string; ativo: boolean; usuarios: Acesso[]; erro: string | null }
+
+/** Acesso ao painel (dono, 15/12): quem da conta pode entrar e como. Não há senha: e-mail + código de 6 dígitos. */
+export function AcessoAoPainel({ idEscritorio, aoEnviar }: { idEscritorio: string; aoEnviar: (email: string, nome: string) => void }) {
+  const { dados, erro, recarregar } = useCarregar<Acessos>(`/admin/escritorios/${idEscritorio}/acessos`);
+  const [copiado, setCopiado] = useState<string | null>(null);
+  const copiar = (chave: string, texto: string) => { void navigator.clipboard?.writeText(texto); setCopiado(chave); setTimeout(() => setCopiado(null), 1600); };
+  const usuarios = dados?.usuarios ?? [];
+  const entraram = usuarios.filter((u) => u.situacao === "entrou").length;
+  const podem = usuarios.filter((u) => u.situacao === "entrou" || u.situacao === "nunca").length;
+  return (
+    <div className="cd-card ac">
+      <div className="ac-cab">
+        <div className="cd-tit"><KeyRound size={15} aria-hidden /> Acesso ao painel</div>
+        {dados && !dados.erro && <span className="ac-resumo">{podem} {podem === 1 ? "pessoa pode" : "pessoas podem"} entrar · {entraram} já {entraram === 1 ? "entrou" : "entraram"}</span>}
+        <button className="btn sm ghost" onClick={recarregar} aria-label="Atualizar a lista"><RefreshCw size={14} /></button>
+      </div>
+      <div className="ac-como">
+        <div><b>1</b><span>Abre <button type="button" className="ac-link" onClick={() => copiar("painel", dados?.painel ?? "https://painel.lawchat.com.br")}>
+          {(dados?.painel ?? "https://painel.lawchat.com.br").replace("https://", "")}{copiado === "painel" ? " ✓" : ""}</button></span></div>
+        <div><b>2</b><span>Digita o <b>e-mail</b> dele, o mesmo do cadastro na conta</span></div>
+        <div><b>3</b><span>Recebe um <b>código de 6 dígitos</b> no e-mail e digita. <b>Não tem senha</b>.</span></div>
+      </div>
+      {erro && <Alerta tipo="bad">{erro}</Alerta>}
+      {!dados && !erro && <div className="ac-carregando">Lendo os usuários da conta…</div>}
+      {dados?.erro && <Alerta tipo="warn">{dados.erro}</Alerta>}
+      {dados && !dados.erro && usuarios.length === 0 && <Alerta tipo="warn">A conta não tem nenhum usuário além da equipe LawChat. Cadastre a pessoa na conta (Ajustes › Usuários) e atualize.</Alerta>}
+      {usuarios.length > 0 && (
+        <div className="ac-lista">
+          {usuarios.map((u, i) => {
+            const pode = u.situacao === "entrou" || u.situacao === "nunca";
+            return (
+              <div key={(u.email ?? "") + i} className={`ac-pessoa ${u.situacao}`}>
+                <span className="ac-ini" aria-hidden>{(u.nome ?? "?").trim().slice(0, 1).toUpperCase()}</span>
+                <div className="ac-txt">
+                  <span className="ac-nome">{u.nome ?? "Sem nome"}<span className={`ac-papel ${u.papel}`}>{u.papel === "gestor" ? "gestor" : "atendente"}</span></span>
+                  {u.email ? <button type="button" className="ac-email" title="Copiar o e-mail" onClick={() => copiar(`e${i}`, u.email!)}>
+                    <Mail size={12} aria-hidden />{u.email}{copiado === `e${i}` ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden className="ac-copiar" />}</button>
+                    : <span className="ac-email sem">sem e-mail</span>}
+                </div>
+                <span className={`ac-sit ${u.situacao}`}>{u.situacao === "entrou" && u.ultimo_acesso_em ? `Entrou ${quandoCurto(u.ultimo_acesso_em)}` : u.situacao_texto}</span>
+                <div className="ac-acoes">
+                  {pode && u.mensagem && <button className="btn sm" onClick={() => copiar(`m${i}`, u.mensagem!)}>{copiado === `m${i}` ? <><Check size={14} />Copiada</> : <><Copy size={14} />Copiar mensagem</>}</button>}
+                  {pode && u.email && dados?.ativo && <button className="btn sm pri" onClick={() => aoEnviar(u.email!, u.nome ?? "")}><Send size={14} />Enviar</button>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="ac-nota">Para dar acesso a alguém novo, cadastre a pessoa na conta de atendimento do escritório (Ajustes › Usuários), com o e-mail dela. "Enviar" manda as instruções pelo WhatsApp da LawChat; "Copiar mensagem" é para você mandar por onde quiser.</p>
+    </div>
   );
 }

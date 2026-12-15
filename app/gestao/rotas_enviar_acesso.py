@@ -115,3 +115,63 @@ async def enviar_acesso(id_escritorio: str, dados: EnviarAcesso, pedido: Request
                                    resumo=f"Acesso enviado para {nome} ({papel})")
     resposta["enviado"] = True
     return resposta
+
+
+SUPORTE_LAWCHAT = os.environ.get("AGENTESIA_HELENA_EMAIL_SUPORTE", "admin@lawchat.com.br").strip().lower()
+
+
+def situacao_de_acesso(u: dict[str, Any], ultimo: Any) -> tuple[str, str]:
+    """(código, texto) de quem pode entrar no painel: o login é e-mail + código, sem senha."""
+    email = (u.get("email") or "").strip().lower()
+    if not email or email.endswith(".helena.local"):
+        return "sem_email", "Sem e-mail no cadastro: não consegue entrar"
+    if not u.get("ativo"):
+        return "inativo", "Desativado na conta: não consegue entrar"
+    if ultimo:
+        return "entrou", "Já entrou no painel"
+    return "nunca", "Pode entrar, ainda não entrou"
+
+
+@api.get("/admin/escritorios/{id_escritorio}/acessos")
+async def listar_acessos(id_escritorio: str, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Quem pode entrar no painel deste escritório (dono, 15/12): os usuários da conta de atendimento, com e-mail, papel
+    e se já entrou. Não existe senha: a pessoa digita o e-mail e recebe um código de 6 dígitos."""
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", id_escritorio):
+        raise HTTPException(404, "Escritório não encontrado.")
+    repo = _repo(pedido)
+    escritorio = await repo.escritorio(id_escritorio)
+    if not escritorio:
+        raise HTTPException(404, "Escritório não encontrado.")
+    base = {"painel": endereco_do_painel(), "escritorio": escritorio["nome"], "ativo": escritorio.get("situacao") == "ativo"}
+    if not escritorio.get("id_conta_helena"):
+        return {**base, "usuarios": [], "erro": "A conta ainda não está ligada à plataforma de atendimento."}
+    try:
+        helena = await _helena_do_escritorio(pedido, repo, id_escritorio)
+    except HTTPException as erro:
+        return {**base, "usuarios": [], "erro": str(erro.detail)}
+    try:
+        usuarios = await usuarios_helena.listar(helena)
+    except ErroHelenaApi as erro:
+        return {**base, "usuarios": [], "erro": f"Não consegui ler os usuários da conta ({erro.motivo})."}
+    finally:
+        fechar = getattr(getattr(helena, "_http", None), "aclose", None)
+        if fechar:
+            await fechar()
+    acessos = {r["email"]: r["ultimo_acesso_em"] for r in await repo.pool.fetch(
+        """select lower(email) as email, max(ultimo_acesso_em) as ultimo_acesso_em from agentesia_usuarios
+            where id_escritorio = $1::uuid and email is not null group by 1""", id_escritorio)}
+    saida = []
+    for u in usuarios:
+        email = (u.get("email") or "").strip().lower()
+        if email == SUPORTE_LAWCHAT:
+            continue                                   # o usuário da equipe LawChat existe em toda conta
+        ultimo = acessos.get(email)
+        codigo, texto = situacao_de_acesso(u, ultimo)
+        saida.append({"nome": u.get("nome"), "email": email or None, "papel": u.get("papel") or "atendente",
+                      "situacao": codigo, "situacao_texto": texto,
+                      "ultimo_acesso_em": ultimo.isoformat() if ultimo else None,
+                      "mensagem": mensagem_de_acesso(nome=u.get("nome") or "", escritorio=escritorio["nome"], email=email)
+                      if codigo in ("entrou", "nunca") else None})
+    ordem = {"entrou": 1, "nunca": 0, "inativo": 2, "sem_email": 3}
+    saida.sort(key=lambda x: (ordem[x["situacao"]], x["papel"] != "gestor", (x["nome"] or "").lower()))
+    return {**base, "usuarios": saida, "erro": None}
