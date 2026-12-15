@@ -18,7 +18,7 @@ import googleCalendarLogo from "@/assets/google-calendar.png";
 import asaasLogo from "@/assets/asaas.png";
 import customToolLogo from "@/assets/custom-tool-logo.svg";
 import { ZapsignDialog } from "@/components/integrations/ZapsignDialog";
-import { llmModels, providerColors, resolveModelId } from "@/data/llmModels";
+import { llmModels, MODELO_PADRAO, providerColors, resolveModelId } from "@/data/llmModels";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -569,7 +569,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       initializedTemplateId.current = template.id;
       document.title = isEdit ? `Editar ${template.name} — LawChat IA` : `Ativar ${template.name} — LawChat IA`;
       // No modo edição o modelo vem do editData; não sobrescrever com o padrão do template.
-      if (!isEdit) setSelectedModel(resolveModelId(template.recommended_model));
+      if (!isEdit) setSelectedModel(MODELO_PADRAO);   // 15/12 (dono): agente novo sempre começa no Luna
     }
   }, [template, isEdit]);
 

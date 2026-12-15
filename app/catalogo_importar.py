@@ -335,7 +335,7 @@ def normalizar_produto(p: dict[str, Any]) -> dict[str, Any]:
     saida["oferece_periodo_graca"] = _verdadeiro(p.get("oferece_periodo_graca"))
     saida["descricao_curta"] = saida.get("descricao_curta") or ""
     saida["categoria"] = saida.get("categoria") or "Previdenciário"
-    saida["modelo_recomendado"] = saida.get("modelo_recomendado") or "gpt-4.1-mini"
+    saida["modelo_recomendado"] = saida.get("modelo_recomendado") or "gpt-6-luna"
     saida["versao"] = saida.get("versao") or "1.0.0"
     if not saida.get("idioma"):
         saida.pop("idioma", None)
@@ -363,7 +363,7 @@ def normalizar_agente(a: dict[str, Any]) -> dict[str, Any]:
     saida["config_modelo"] = config
     saida["nome_exibicao"] = _txt(a.get("nome_exibicao")) or _txt(a.get("papel"))
     saida["ordem"] = _int(a.get("ordem"))
-    saida["modelo_recomendado"] = saida.get("modelo_recomendado") or "gpt-4.1-mini"
+    saida["modelo_recomendado"] = saida.get("modelo_recomendado") or "gpt-6-luna"
     return saida
 
 

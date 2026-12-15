@@ -41,9 +41,11 @@ from app.gestao.repositorio import RepositorioGestao, _linhas
 
 COOKIE = "agentesia_sessao"
 # Modelos oferecidos na escolha do agente (fase de testes: só estes dois).
+# 15/12 (dono): o GPT-6 Luna é o padrão de todo agente novo (os ativos passaram para ele em 14/12).
+MODELO_PADRAO = "gpt-6-luna"
 MODELOS = [
-    {"id": "gpt-4.1-mini", "nome": "GPT-4.1 mini", "provedor": "openai", "padrao": True},
-    {"id": "gpt-6-luna", "nome": "GPT-6 Luna", "provedor": "openai"},
+    {"id": "gpt-6-luna", "nome": "GPT-6 Luna", "provedor": "openai", "padrao": True},
+    {"id": "gpt-4.1-mini", "nome": "GPT-4.1 mini", "provedor": "openai"},
 ]
 # Aceitos ao salvar: os oferecidos e os que agentes antigos ainda usam (não quebra quem já está em outro modelo).
 IDS_MODELOS = {m["id"] for m in MODELOS} | {"gpt-4.1", "claude-opus-5-5", "claude-sonnet-5-5"}
@@ -1617,7 +1619,7 @@ class NovoAgente(BaseModel):
     nome: str = Field(min_length=2, max_length=60)
     id_canal: str
     produto: str = "auxilio_acidente"
-    modelo: str = "gpt-4.1-mini"
+    modelo: str = MODELO_PADRAO
     definicao: dict[str, Any] | None = None   # só no agente próprio
     id_modelo: str | None = None               # modelo da biblioteca escolhido no assistente
     espera_s: int | None = Field(default=None, ge=0, le=120)          # tempo antes de responder
@@ -1792,7 +1794,7 @@ async def criar_agente(dados: NovoAgente, pedido: Request, ctx: Contexto = Depen
         dados.produto = modelo_biblioteca["produto"]
         base = modelo_biblioteca.get("config") or {}
         dados.definicao = base.get("definicao") if dados.produto == "proprio" else None
-        if base.get("modelo_ia") in IDS_MODELOS and dados.modelo == "gpt-4.1-mini":
+        if base.get("modelo_ia") in IDS_MODELOS and base.get("modelo_ia") != "gpt-4.1-mini" and dados.modelo == MODELO_PADRAO:
             dados.modelo = base["modelo_ia"]
     if dados.modelo not in IDS_MODELOS:
         raise HTTPException(400, "Modelo de IA desconhecido.")
@@ -2446,7 +2448,7 @@ class ModeloAgente(BaseModel):
     funcoes: dict[str, bool] = {}
     automacoes: dict[str, dict[str, Any]] = {}
     honorarios: str | None = None
-    modelo_ia: str = "gpt-4.1-mini"
+    modelo_ia: str = MODELO_PADRAO
 
 
 def _modelo_para_tela(modelo: dict[str, Any]) -> dict[str, Any]:

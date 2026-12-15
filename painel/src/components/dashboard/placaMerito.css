@@ -163,8 +163,16 @@
 .lc-tk-item { display: grid; grid-template-columns: 1fr 170px; gap: 4px 12px; align-items: center; border: 1px solid #eef1ef; border-radius: 14px; padding: 12px 14px; }
 .lc-tk-nome b { display: block; font-size: 14px; color: #101828; }
 .lc-tk-nome small { font-size: 12px; color: #667085; }
-.lc-tk-campo { display: flex; align-items: center; gap: 6px; border: 1.5px solid #d0d5dd; border-radius: 11px; padding: 6px 10px; }
+/* 15/12 (dono): campo do ticket com uma borda só (o foco global dos inputs desenhava uma segunda caixa dentro). */
+.lc-tk-campo { display: flex; align-items: center; height: 44px; border: 1.5px solid #d0d5dd; border-radius: 12px; background: #fff;
+  overflow: hidden; transition: border-color .15s, box-shadow .15s; cursor: text; }
+.lc-tk-campo:hover { border-color: #98a2b3; }
 .lc-tk-campo:focus-within { border-color: #00bc33; box-shadow: 0 0 0 4px rgb(0 188 51 / .12); }
-.lc-tk-campo span { font-weight: 700; color: #667085; font-size: 13px; }
-.lc-tk-campo input { border: 0; outline: 0; width: 100%; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; background: transparent; }
+.lc-tk-campo span { align-self: stretch; display: flex; align-items: center; padding: 0 11px; background: #f2f4f7; border-right: 1.5px solid #e4e7ec;
+  font-weight: 700; color: #475467; font-size: 13px; transition: background .15s, color .15s; }
+.lc-tk-campo:focus-within span { background: #ecfdf1; color: #0a8f35; border-right-color: #c6f0d3; }
+.lc-tk-campo input, .lc-tk-campo input:focus, .lc-tk-campo input:focus-visible { border: 0 !important; outline: 0 !important; box-shadow: none !important;
+  border-radius: 0; width: 100%; min-width: 0; height: 100%; padding: 0 12px; text-align: right; font-size: 16px; font-weight: 700;
+  color: #101828; font-variant-numeric: tabular-nums; background: transparent; }
+.lc-tk-campo input::placeholder { color: #98a2b3; font-weight: 600; }
 .lc-tk-voltar { grid-column: 2; justify-self: end; border: 0; background: none; color: #0a8f35; font-size: 12px; font-weight: 600; cursor: pointer; padding: 0; }

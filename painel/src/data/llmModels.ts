@@ -11,7 +11,6 @@ export const llmModels: LLMModel[] = [
     speed: "fast",
     strengths: ["Rápido", "Econômico", "Equilibrado"],
     contextWindow: "128k",
-    recommended: true,
   },
   {
     id: "gpt-6-luna",
@@ -23,17 +22,21 @@ export const llmModels: LLMModel[] = [
     speed: "fast",
     strengths: ["Nova geração", "Raciocínio", "Mais barato"],
     contextWindow: "—",
+    recommended: true,
   },
 ];
 
 /**
  * Normaliza QUALQUER valor de modelo para um ID válido da plataforma (ex.: "GPT-4.1 Mini" →
  * "gpt-4.1-mini", "openai/gpt-4.1-mini" → "gpt-4.1-mini"). Só os modelos de `llmModels` são
- * aceitos: vazio ou qualquer modelo fora da lista vira o padrão (GPT-4.1 Mini). É a forma
+ * aceitos: vazio ou qualquer modelo fora da lista vira o padrão (GPT-6 Luna, desde 15/12). É a forma
  * CERTA que vai para o bot — ele espera o id, não o nome de exibição.
  */
+/** Padrão de todo agente novo (dono, 15/12). */
+export const MODELO_PADRAO = "gpt-6-luna";
+
 export const resolveModelId = (value?: string | null): string => {
-  const DEFAULT = "gpt-4.1-mini";
+  const DEFAULT = MODELO_PADRAO;
   const raw = (value ?? "").trim();
   if (!raw) return DEFAULT;
   const low = raw.replace(/^[\w.-]+\//, "").toLowerCase(); // tira o prefixo "openai/" etc.

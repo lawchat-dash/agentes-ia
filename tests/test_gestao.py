@@ -199,7 +199,7 @@ async def test_jornada_completa_do_admin_e_do_cliente(ambiente):
     # 4. Cria o agente no número livre; o mesmo número não aceita outro agente.
     canal = integracoes["canais"][0]
     agente = (await cliente.post("/api/agentes", json={"nome": "Júlia", "id_canal": canal["id"]})).json()
-    assert agente["situacao"] == "pausado" and agente["modo"] == "teste" and agente["modelo"] == "gpt-4.1-mini"
+    assert agente["situacao"] == "pausado" and agente["modo"] == "teste" and agente["modelo"] == "gpt-6-luna"   # padrão desde 15/12
     assert [e["codigo"] for e in agente["etapas"]][:3] == ["sdr", "periodo_graca", "closer"]
     assert (await cliente.post("/api/agentes", json={"nome": "Outra", "id_canal": canal["id"]})).status_code == 409
 

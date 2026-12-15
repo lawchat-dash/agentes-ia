@@ -262,6 +262,15 @@ async def regras_do_sistema(ctx: Contexto = Depends(ADMIN)) -> list[dict[str, An
     return catalogo_motor.blocos_do_sistema()
 
 
+
+# 14/12 (dono): com o Luna, a etapa do Período de Graça roda no GPT-6.2 Sol (o cálculo de prazo errava no Luna).
+MODELO_PERIODO_GRACA = "gpt-6.2-sol"
+
+
+def modelo_da_etapa(codigo: str, modelo: str) -> str:
+    """Modelo gravado na etapa ao salvar o agente: o do agente, menos o Período de Graça quando o agente está no Luna."""
+    return MODELO_PERIODO_GRACA if codigo == "periododegraca" and modelo == "gpt-6-luna" else modelo
+
 class PreviaSistema(BaseModel):
     papel: str = "sdr"
     # As regras da aba como estão na tela (ainda sem salvar). None = as salvas no produto.
@@ -632,7 +641,7 @@ async def ver_ativado(id_ativado: str, pedido: Request, ctx: Contexto = Depends(
                           where id_agente = $1::uuid and tipo = 'conversa' order by ordem""", produto["id_agente"]))
         config = json.loads(agente["config"]) if agente and isinstance(agente["config"], str) else (agente["config"] if agente else {}) or {}
         if agente:
-            comportamento = {"id": produto["id_agente"], "modelo": (config.get("modelos") or {}).get("etapa") or "gpt-4.1-mini",
+            comportamento = {"id": produto["id_agente"], "modelo": (config.get("modelos") or {}).get("etapa") or "gpt-6-luna",
                              "temperatura": config.get("temperatura", 0.5), "delay_s": config.get("espera_s", 50),
                              "caracteres_msg": int(config.get("caracteres_por_mensagem") or 0),
                              "pausa_min": -1 if config.get("pausa_sem_volta") else agente["minutos_pausa_humano"],
@@ -902,7 +911,7 @@ class Ativar(BaseModel):
     # Tamanho das mensagens da IA (caracteres por balão): 0 = padrão (~320); 160 curtas, 600 longas, 2000 uma só.
     caracteres_msg: int = 0
     temperatura: float = 0.5  # indicada (padrão)
-    modelo: str = "gpt-4.1-mini"
+    modelo: str = "gpt-6-luna"           # 15/12 (dono): Luna é o padrão de todo agente novo
     ativar_imediatamente: bool = True
     periodo_graca_ativo: bool = False
     agentes: list[AgenteDoFunil] = Field(default_factory=list)
@@ -1140,7 +1149,7 @@ async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados:
                    values ($1::uuid, $2, $3, $4, $5, $6, $7, $8)
                    on conflict (id_agente, codigo) do update set ordem = excluded.ordem, tipo = excluded.tipo, principal = excluded.principal,
                      instrucao = excluded.instrucao, modelo = excluded.modelo, temperatura = excluded.temperatura""",
-                id_agente, codigo, ordem, tipo, ordem == 1, prompts.get(codigo), dados.modelo, temperatura)
+                id_agente, codigo, ordem, tipo, ordem == 1, prompts.get(codigo), modelo_da_etapa(codigo, dados.modelo), temperatura)
         if canal:
             await _adotar_leads_do_numero(conexao, str(id_agente), str(canal["id"]))
         # Documentos padrão do produto: copiados travados, uma vez só (id_origem).

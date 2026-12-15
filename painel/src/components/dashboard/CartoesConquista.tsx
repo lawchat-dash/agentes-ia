@@ -128,9 +128,9 @@ function EditarTicket({ produtos, funil: funilInicial, aoSalvar, aoFechar }: { p
             <div key={p.id_produto} className="lc-tk-item">
               <div className="lc-tk-nome"><b>{p.nome.replace(/\s*·\s*v\d.*$/i, "").replace(/\s*\(novo\)\s*$/i, "")}</b>
                 <small>{p.ticket_padrao ? `Média LawChat: R$ ${fmt(Math.round(p.ticket_padrao))}` : "Sem valor da LawChat ainda"} · {fmt(p.contratos)} {p.contratos === 1 ? "contrato" : "contratos"}</small></div>
-              <div className="lc-tk-campo"><span>R$</span>
+              <label className="lc-tk-campo"><span>R$</span>
                 <input inputMode="numeric" value={v ? Number(v).toLocaleString("pt-BR") : ""} placeholder={p.ticket_padrao ? fmt(Math.round(p.ticket_padrao)) : "0"}
-                  onChange={(e) => setValores({ ...valores, [p.id_produto]: e.target.value.replace(/\D/g, "").slice(0, 9) })} aria-label={`Ticket médio de ${p.nome}`} /></div>
+                  onChange={(e) => setValores({ ...valores, [p.id_produto]: e.target.value.replace(/\D/g, "").slice(0, 9) })} aria-label={`Ticket médio de ${p.nome}`} /></label>
               {p.ticket_padrao && Number(v) !== Math.round(p.ticket_padrao) && (
                 <button type="button" className="lc-tk-voltar" onClick={() => setValores({ ...valores, [p.id_produto]: String(Math.round(p.ticket_padrao!)) })}>usar o da LawChat</button>
               )}
