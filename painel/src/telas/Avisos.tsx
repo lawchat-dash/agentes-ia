@@ -18,8 +18,8 @@ import "../estilo-automacao.css";
 // --------------------------------------------------------------------------- tipos
 interface Canal { id: string; numero: string; nome: string | null; tipo: string | null; tipo_helena: string | null; ativo: boolean; agente: string | null; oficial: boolean; pode_enviar: boolean }
 interface Pessoa { rotulo: string; numero: string }
-interface Item { chave: string; nome: string; descricao: string; icone: string; acoes: string[]; pausa: boolean; etapas: string; ligado: boolean; configurado: boolean; nome_interno: string; modelo: string; modelo_padrao: string }
-interface Grupo { chave: string; titulo: string; itens: Item[] }
+interface Item { chave: string; nome: string; descricao: string; icone: string; acoes: string[]; pausa: boolean; etapas: string; emoji: string; ligado: boolean; configurado: boolean; nome_interno: string; modelo: string; modelo_padrao: string }
+interface Grupo { chave: string; titulo: string; emoji: string; sobre: string; itens: Item[] }
 interface Dados {
   numero_envio: Canal | null; numero_escolhido: boolean; canais: Canal[]; destinatarios: Pessoa[]; grupos: Grupo[];
   antigos: { tipo_evento: string; nome: string; habilitada: boolean }[];
@@ -34,7 +34,8 @@ const ICONES: Record<string, typeof Bell> = {
   "bot-off": BotOff, hand: Hand, "file-search": FileSearch, "phone-call": PhoneCall, building: Building2,
   "message-warning": MessageSquareWarning, "ear-off": EarOff, "pen-off": PenOff, "file-x": FileX, "shield-alert": ShieldAlert,
 };
-const COR_GRUPO: Record<string, string> = { funil: "#00A32C", atencao: "#2563EB", problema: "#DC2626" };
+// Uma cor por origem do aviso: funil (verde), o lead (azul), contrato (âmbar) e sistema/IA (vermelho).
+const COR_GRUPO: Record<string, string> = { funil: "#00A32C", lead: "#2563EB", contrato: "#D97706", sistema: "#DC2626" };
 const corDo = (grupo: string, _item: Item) => COR_GRUPO[grupo] ?? "#00A32C";
 const iniciais = (nome: string) => nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
 const pessoas = (n: number) => `${n} ${n === 1 ? "pessoa" : "pessoas"}`;
@@ -170,8 +171,13 @@ export function TelaAvisos() {
         <button type="button" className="au-link" onClick={() => setJanela("gerenciar")}>Gerenciar</button>
       </div>
       {dados.grupos.map((g) => g.itens.length > 0 && (
-        <section key={g.chave} aria-label={g.titulo}>
-          <div className="au-titulo-grupo"><h3 style={{ fontSize: 11 }}>{g.titulo}</h3><span>{g.itens.filter((i) => i.ligado).length} de {g.itens.length}</span></div>
+        <section key={g.chave} aria-label={g.titulo} className="av-grupo" style={{ "--au-cor": COR_GRUPO[g.chave] ?? "#00A32C" } as CSSProperties}>
+          <div className="av-grupo-cab">
+            <span className="av-grupo-emoji" aria-hidden>{g.emoji}</span>
+            <div><b>{g.titulo}</b><small>{g.sobre}</small></div>
+            <span className="sp" />
+            <span className="chip">{g.itens.filter((i) => i.ligado).length} de {g.itens.length} ligados</span>
+          </div>
           <div className="au-grade tres">
             {g.itens.map((item) => {
               const Icone = ICONES[item.icone] ?? Bell;
@@ -179,7 +185,7 @@ export function TelaAvisos() {
                 <div key={item.chave} className={`au-cartao av-cartao ${item.ligado ? "" : "desligado"}`} style={{ "--au-cor": corDo(g.chave, item) } as CSSProperties}>
                   <div className="au-cartao-corpo">
                     <div className="au-cartao-cab">
-                      <span className="au-icone"><Icone /></span>
+                      <span className="au-icone av-emoji" aria-hidden>{item.emoji || <Icone />}</span>
                       <div><b title={item.nome}>{item.nome}</b></div>
                       {/* Sino que liga/desliga o aviso (BellToggle do React Bits): verde e tocando quando ligado. */}
                       <BellToggle size="sm" pressed={item.ligado} disabled={ocupado} onChange={(v) => alternar(item, v)}
@@ -371,7 +377,7 @@ function JanelaGerenciar({ dados, itens, aoFechar, aoSalvar }: { dados: Dados; i
             return (
               <label key={i.chave} className="av-opcao">
                 <input type="checkbox" checked={marcados.has(i.chave)} onChange={() => marcar(i.chave)} />
-                <span className="au-icone" style={{ "--au-cor": corDo(i.grupo, i) } as CSSProperties}><Icone /></span>
+                <span className="au-icone av-emoji" style={{ "--au-cor": corDo(i.grupo, i) } as CSSProperties}>{i.emoji || <Icone />}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>{i.nome} <small>• {i.pausa ? "IA pausa" : "IA segue"}</small></span>
               </label>
             );

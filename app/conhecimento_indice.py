@@ -303,14 +303,26 @@ async def indexar_pendentes(pool: Any, vetorizador: vetores.Vetorizador, limite:
     """Documentos em 'processando' viram trechos com vetor. Vetor de hash já conhecido no agente é reaproveitado."""
     modelo = getattr(vetorizador, "modelo", vetores.MODELO)
     dimensoes = getattr(vetorizador, "dimensoes", vetores.DIMENSOES)
+    # Escritório sem saldo: o documento espera em 'processando' e não ocupa vaga. Antes, os primeiros 20 pendentes
+    # (todos de escritórios sem saldo) seguravam a fila e os documentos dos outros nunca eram indexados (14/12).
+    from app import cobranca
+    bloqueados: dict[str, bool] = {}
+    escolhidos: list[Any] = []
+    for linha in await pool.fetch(
+            """select id, id_escritorio from agentesia_documentos
+               where situacao = 'processando' and ativo and id_agente is not null order by criado_em"""):
+        esc = str(linha["id_escritorio"])
+        if esc not in bloqueados:
+            bloqueados[esc] = await cobranca.bloqueado(pool, esc)
+        if not bloqueados[esc]:
+            escolhidos.append(linha["id"])
+            if len(escolhidos) >= limite:
+                break
     documentos = await pool.fetch(
         """select id, id_escritorio, id_agente, tipo, nome, texto, papeis from agentesia_documentos
-           where situacao = 'processando' and ativo and id_agente is not null order by criado_em limit $1""", limite)
+           where id = any($1::uuid[]) order by criado_em""", escolhidos) if escolhidos else []
     feitos = 0
-    from app import cobranca
     for doc in documentos:
-        if await cobranca.bloqueado(pool, str(doc["id_escritorio"])):
-            continue                                   # saldo da IA acabou: o documento espera em 'processando'
         try:
             trechos = await _trechos_do_documento(pool, doc)
             if not trechos and doc["tipo"] not in FONTE_DO_TIPO:

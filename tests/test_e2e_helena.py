@@ -1020,7 +1020,10 @@ async def test_servidor_sobe_com_o_banco_recebe_webhook_e_a_fila_roda_sozinha(ba
     for chave, valor in {"AGENTESIA_BANCO_URL": banco_local, "AGENTESIA_HELENA_URL": URL_HELENA, "AGENTESIA_MODELO_FALSO": "1",
                          "AGENTESIA_BANCO_CONEXOES": "1", "AGENTESIA_ESPERA_MINIMA": "0", "AGENTESIA_ESPERA_MAXIMA": "0",
                          "AGENTESIA_ESPERA_PADRAO": "0", "AGENTESIA_WEBHOOK_SEGREDO": "segredo-mestre-do-teste-e2e",
-                         "AGENTESIA_DESLIGAR_TETO_S": "5"}.items():
+                         "AGENTESIA_DESLIGAR_TETO_S": "5",
+                         # O PGlite atende uma conexão por vez (por isso o pool de 1); na bateria inteira, com a máquina
+                         # carregada, as tarefas de fundo do servidor seguram a conexão mais de 5 s na subida (14/12).
+                         "AGENTESIA_BANCO_ESPERA_S": "30"}.items():
         monkeypatch.setenv(chave, valor)
     for nome in ("atendimento", "gestao", "lab", "repo_lab", "assinador", "laboratorios", "tarefas", "visao", "cfg",
                  "indexar_agora"):

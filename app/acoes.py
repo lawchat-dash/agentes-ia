@@ -106,7 +106,9 @@ class Executor:
                  select id from agentesia_acoes
                  where (situacao = 'pendente' and proxima_em <= now())
                     or (situacao = 'executando' and travada_ate < now())
-                 order by criado_em limit $1 for update skip locked)
+                 -- Mesmo instante (card e etiqueta do lead novo entram juntos): o card antes da etiqueta, que depende
+                 -- dele para saber se o card nasceu agora (14/12: a ordem era sorteio e a etiqueta SDR às vezes caía).
+                 order by criado_em, (tipo = 'etiquetar') limit $1 for update skip locked)
                returning a.*""", limite)
         for acao in reservadas:
             await self._executar(dict(acao))

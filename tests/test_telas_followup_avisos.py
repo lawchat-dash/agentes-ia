@@ -167,7 +167,7 @@ async def test_avisos_conta_catalogo_e_formato_guardado(ambiente):  # noqa: F811
     assert {c["id"]: c["oficial"] for c in tela["canais"]} == {comum["id"]: False, oficial["id"]: True}
     assert [a["tipo_evento"] for a in tela["antigos"]] == ["sinal"]
     assert tela["destinatarios"] == [{"rotulo": "Ana", "numero": "5511977776666"}]      # veio do aviso antigo
-    assert [g["titulo"] for g in tela["grupos"]] == ["Etapas do funil", "Pedidos de atenção", "Problemas"]
+    assert [g["titulo"] for g in tela["grupos"]] == ["Funil do lead", "Pedidos do lead", "Contrato e assinatura", "Sistema e IA"]
     assert not any(i["ligado"] for g in tela["grupos"] for i in g["itens"])
 
     # Número oficial não pode enviar; o próprio número de envio não pode receber; número sem DDD é recusado.

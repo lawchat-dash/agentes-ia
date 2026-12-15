@@ -236,3 +236,11 @@ async def test_pediu_pessoa_pela_segunda_vez_pausa_e_avisa_em_toda_etapa(etapa):
     saida = await turno.processar(modelo, entrada(["quero falar com uma pessoa"], etapa=etapa,
                                                   fatos={turno.MARCA_PEDIU_PESSOA: True}))
     assert (saida.estado_lead, saida.motivo_estado) == ("pausado", "pediu_humano")
+
+
+def test_cada_aviso_tem_emoji_proprio_e_grupo_por_origem():
+    emojis = [i["emoji"] for i in rotas_avisos.CATALOGO]
+    assert all(emojis) and len(emojis) == len(set(emojis))
+    assert [g for g, _ in rotas_avisos.GRUPOS] == ["funil", "lead", "contrato", "sistema"]
+    assert {i["grupo"] for i in rotas_avisos.CATALOGO} == {"funil", "lead", "contrato", "sistema"}
+    assert set(rotas_avisos.SOBRE_OS_GRUPOS) == {"funil", "lead", "contrato", "sistema"}

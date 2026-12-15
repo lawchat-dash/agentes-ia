@@ -89,6 +89,16 @@
 .av-cartao.desligado:hover { opacity: .9; }
 .av-cartao .au-cartao-corpo { gap: 8px; }
 .av-cartao .au-cartao-cab { align-items: center; }
+/* Avisos: grupos por origem (funil, lead, contrato, sistema), cada um com emoji e cor própria. */
+.av-grupo { margin-top: 18px; padding: 14px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--au-cor) 22%, var(--line));
+  background: color-mix(in srgb, var(--au-cor) 4%, var(--surface, #fff)); }
+.av-grupo-cab { display: flex; align-items: center; gap: 12px; margin: 0 2px 12px; }
+.av-grupo-cab b { display: block; font-size: 15px; }
+.av-grupo-cab small { display: block; color: var(--muted, #64748b); font-size: 12.5px; }
+.av-grupo-cab .sp { flex: 1; }
+.av-grupo-emoji { width: 40px; height: 40px; display: grid; place-items: center; font-size: 22px; border-radius: 12px;
+  background: color-mix(in srgb, var(--au-cor) 14%, transparent); }
+.au-icone.av-emoji { font-size: 20px; line-height: 1; }
 .av-acoes { margin-top: 2px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
 .av-acoes-tit { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted, #64748b); }
 .av-acoes-etapas { display: block; margin-top: 3px; font-size: 11.5px; color: var(--muted, #64748b); }

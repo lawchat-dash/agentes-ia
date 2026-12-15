@@ -44,7 +44,11 @@ async def test_indexa_virtuais_reaproveita_hash_e_registra_lacuna():
                               values ($1, $2, 'texto', 'Contrato', 'texto', 10, $3, 10, '{contratos}')""",
                            id_escritorio, id_agente, "# Cláusulas\n\n" + "Honorários de 30%. " * 80)
         vet = VetorizadorAssuntos()
-        assert await indice.indexar_pendentes(pool, vet) >= 3          # o banco de teste pode ter outros pendentes
+        for _ in range(10):                                            # o banco de teste pode ter outros pendentes na frente
+            await indice.indexar_pendentes(pool, vet)
+            if not await pool.fetchval("select exists(select 1 from agentesia_documentos where id_agente = $1::uuid "
+                                       "and situacao = 'processando')", id_agente):
+                break
         vet.textos.clear()
         primeira = 0
         trechos = await indice.trechos_do_agente(pool, id_agente)
@@ -138,3 +142,58 @@ async def test_rotas_do_painel_papeis_faq_e_perguntas_sem_resposta(ambiente):
     assert (await cliente.get(f"{base_url}/lacunas", headers=h)).json() == []
     assert len((await cliente.get(f"{base_url}/lacunas?situacao=respondida", headers=h)).json()) == 1
     assert (await cliente.post(f"{base_url}/lacunas/{abertas[1]['id']}/ignorar", headers=h)).status_code == 404
+
+
+async def test_documentos_de_escritorio_sem_saldo_nao_seguram_a_fila(monkeypatch):
+    """14/12: os 20 primeiros pendentes eram de escritórios sem saldo (pulados) e os dos outros nunca indexavam."""
+    from app import cobranca
+
+    repo = await RepositorioPostgres.conectar(URL, max_conexoes=1)
+    pool = repo._pool
+    try:
+        sem_saldo, agente_sem = await _agente(pool, {"faq": []})
+        id_escritorio, id_agente = await _agente(pool, {"faq": []})
+        for i in range(25):
+            await pool.execute("""insert into agentesia_documentos (id_escritorio, id_agente, tipo, nome, formato, tamanho_bytes,
+                                                                     texto, caracteres)
+                                  values ($1, $2, 'texto', $3, 'texto', 10, 'Texto qualquer.', 15)""",
+                               sem_saldo, agente_sem, f"Bloqueado {i}")
+        await pool.execute("""insert into agentesia_documentos (id_escritorio, id_agente, tipo, nome, formato, tamanho_bytes,
+                                                                 texto, caracteres)
+                              values ($1, $2, 'texto', 'Liberado', 'texto', 10, 'Honorários de 30%.', 18)""",
+                           id_escritorio, id_agente)
+        original = cobranca.bloqueado
+
+        async def bloqueado(conexao, esc):
+            return True if str(esc) == sem_saldo else await original(conexao, esc)
+
+        monkeypatch.setattr(cobranca, "bloqueado", bloqueado)
+        for _ in range(5):                                  # o banco de teste pode ter outros pendentes na frente
+            await indice.indexar_pendentes(pool, VetorizadorAssuntos(), limite=20)
+            if await pool.fetchval("select situacao from agentesia_documentos where id_agente = $1::uuid", id_agente) != "processando":
+                break
+        assert await pool.fetchval("select situacao from agentesia_documentos where id_agente = $1::uuid", id_agente) == "pronto"
+        assert await pool.fetchval("select count(*) from agentesia_documentos where id_agente = $1::uuid and situacao = 'processando'",
+                                   agente_sem) == 25
+    finally:
+        # Não deixa os 25 pendentes no banco compartilhado (sem o bloqueio falso, eles ocupariam a fila dos outros testes).
+        await pool.execute("delete from agentesia_documentos where id_agente = $1::uuid", agente_sem)
+        await repo.fechar()
+
+
+async def test_vigia_com_pool_de_uma_conexao_nao_espera_por_si_mesmo(monkeypatch):
+    """14/12: com pool de 1, a trava do vigia segurava a única conexão e cada varredura esperava outra até o prazo
+    (o servidor de teste nem conseguia cadastrar). Agora varre sem a trava e termina rápido."""
+    import time
+
+    from app import vigia
+
+    monkeypatch.setenv("AGENTESIA_VIGIA_WEBHOOK", "0")
+    repo = await RepositorioPostgres.conectar(URL, max_conexoes=1)
+    try:
+        repo._pool.prazo_s = 3.0
+        inicio = time.monotonic()
+        feito = await vigia.rodar(repo._pool)
+        assert feito is not None and time.monotonic() - inicio < 20
+    finally:
+        await repo.fechar()

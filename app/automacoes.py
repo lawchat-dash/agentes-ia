@@ -164,10 +164,13 @@ def montar_acoes(config_agente: dict[str, Any], config_crm: dict[str, Any] | Non
             acoes.append({"tipo": "mover_card", "chave_unica": f"{chave_crm}:card",
                           "dados": {"id_painel": id_painel, "id_etapa_helena": regra["coluna_crm"], "gatilho": gatilho}})
         if funcoes.get("crm") and (regra.get("adicionar_etiquetas") or regra.get("remover_etiquetas")):
-            acoes.append({"tipo": "etiquetar", "chave_unica": f"{chave_crm}:etiquetas",
-                          "dados": {"adicionar": regra.get("adicionar_etiquetas", []),
-                                    "remover": regra.get("remover_etiquetas", []),
-                                    "gatilho": gatilho}})          # o executor ignora se a etapa já mudou
+            dados_etiqueta = {"adicionar": regra.get("adicionar_etiquetas", []), "remover": regra.get("remover_etiquetas", []),
+                              "gatilho": gatilho}                  # o executor ignora se a etapa já mudou
+            if gatilho == "lead_novo":
+                # Como em acoes_do_lead_novo: a etiqueta SDR sabe qual é o card irmão (o desta mesma chave). Sem isso,
+                # o card criado agora fazia a etiqueta achar que o lead "já tinha card" e ela não era posta (14/12).
+                dados_etiqueta.update(id_painel=id_painel, chave_card=f"{chave_crm}:card")
+            acoes.append({"tipo": "etiquetar", "chave_unica": f"{chave_crm}:etiquetas", "dados": dados_etiqueta})
         if (funcoes.get("avisos") or regra.get("nota_sempre")) and regra.get("nota"):
             texto = regra["nota"] + (f"\n{contexto}" if contexto else "")
             acoes.append({"tipo": "nota", "chave_unica": f"{chave}:nota", "dados": {"texto": texto}})

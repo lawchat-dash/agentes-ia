@@ -63,20 +63,30 @@ async def rodar_se_for_hora(pool: Any) -> dict[str, int] | None:
 async def rodar(pool: Any) -> dict[str, int] | None:
     feito = {"followups_recuperados": 0, "avisos_followup_desligado": 0, "avisos_sem_webhook": 0, "webhooks_conferidos": 0,
              "leads_retomados": 0, "avisos_ia_em_falha": 0, "avisos_followup_atrasado": 0}
+    tamanho = getattr(pool, "get_max_size", None)
+    if callable(tamanho) and tamanho() < 2:
+        # Pool de 1 conexão (teste, servidor local): a trava ocuparia a única conexão e cada varredura esperaria por
+        # outra até o prazo (7 x 5 s com a conexão presa; o servidor nem conseguia cadastrar nada, 14/12). Um servidor
+        # só, sem disputa: varre sem a trava.
+        return await _varrer(pool, feito)
     async with pool.acquire() as trava, trava.transaction():
         if not await trava.fetchval("select pg_try_advisory_xact_lock(hashtext('agentesia_vigia'))"):
             return None
-        for nome, varrer in (("followups_recuperados", followup_ausente),
-                             ("avisos_followup_desligado", followup_desligado),
-                             ("avisos_sem_webhook", escritorio_sem_webhook),
-                             ("webhooks_conferidos", webhooks_ligados),
-                             ("leads_retomados", lead_sem_resposta),
-                             ("avisos_ia_em_falha", ia_falhando),
-                             ("avisos_followup_atrasado", followup_atrasado)):
-            try:
-                feito[nome] = await varrer(pool)
-            except Exception:                            # uma varredura nunca derruba as outras nem o follow-up
-                log.exception("falha na varredura %s", nome)
+        return await _varrer(pool, feito)
+
+
+async def _varrer(pool: Any, feito: dict[str, int]) -> dict[str, int]:
+    for nome, varrer in (("followups_recuperados", followup_ausente),
+                         ("avisos_followup_desligado", followup_desligado),
+                         ("avisos_sem_webhook", escritorio_sem_webhook),
+                         ("webhooks_conferidos", webhooks_ligados),
+                         ("leads_retomados", lead_sem_resposta),
+                         ("avisos_ia_em_falha", ia_falhando),
+                         ("avisos_followup_atrasado", followup_atrasado)):
+        try:
+            feito[nome] = await varrer(pool)
+        except Exception:                            # uma varredura nunca derruba as outras nem o follow-up
+            log.exception("falha na varredura %s", nome)
     return feito
 
 
