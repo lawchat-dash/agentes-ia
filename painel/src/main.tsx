@@ -171,23 +171,40 @@ function Titulo() {
   return <b>{titulo}</b>;
 }
 
+/** Senha provisória (dono, 15/12): quem entrou com a senha provisória da conta cria a própria antes de usar o painel.
+ *  É obrigatório (sem "Depois"); a sessão já prova a provisória, então não pede para digitá-la de novo. */
 function TrocarSenha() {
   const { eu, recarregar } = useSessao();
   const { ocupado, executar } = useAcao();
-  const [atual, setAtual] = useState("");
   const [nova, setNova] = useState("");
-  // "Depois" vale até fechar o navegador (antes voltava a cada recarga de página).
-  const [fechado, setFechadoEstado] = useState(() => { try { return sessionStorage.getItem("agentesia_senha_depois") === "1"; } catch { return false; } });
-  const setFechado = (v: boolean) => { try { sessionStorage.setItem("agentesia_senha_depois", v ? "1" : ""); } catch { /* sem armazenamento */ } setFechadoEstado(v); };
-  if (!eu?.trocar_senha || fechado || eu.email.endsWith(".helena.local")) return null;
+  const [confirma, setConfirma] = useState("");
+  const [ver, setVer] = useState(false);
+  if (!eu?.trocar_senha || eu.email.endsWith(".helena.local")) return null;
+  const regras: [boolean, string][] = [
+    [nova.length >= 8, "Pelo menos 8 caracteres"],
+    [/[A-Za-z]/.test(nova) && /\d/.test(nova), "Letras e números"],
+    [nova.length > 0 && nova === confirma, "As duas senhas iguais"],
+  ];
+  const pronta = regras.every(([ok]) => ok);
+  const salvar = () => executar(async () => { await enviar("/senha", { nova }); await recarregar(); }, "Pronto! Sua senha foi criada.");
   return (
-    <Modal titulo="Crie sua senha" texto="Você entrou com uma senha provisória. Troque por uma sua." aoFechar={() => setFechado(true)}
-      rodape={<><span className="sp" /><button className="btn" onClick={() => setFechado(true)}>Depois</button>
-        <button className="btn pri" disabled={ocupado || nova.length < 8} onClick={() => executar(async () => { await enviar("/senha", { atual, nova }); await recarregar(); setFechado(true); }, "Senha trocada.")}>Salvar</button></>}>
-      <div className="form">
-        <label className="field"><span className="lbl">Senha provisória</span><input type="password" value={atual} onChange={(e) => setAtual(e.target.value)} /></label>
-        <label className="field"><span className="lbl">Nova senha (mínimo 8 caracteres)</span><input type="password" value={nova} onChange={(e) => setNova(e.target.value)} /></label>
-      </div>
+    <Modal titulo="Crie a sua senha" aoFechar={() => { /* obrigatório: só fecha salvando */ }}
+      texto={<>Você entrou com a <b>senha provisória</b> da sua conta. Agora crie uma senha só sua: é com ela que você vai entrar daqui para frente.</>}
+      rodape={<><span className="sp" /><button className="btn pri" disabled={ocupado || !pronta} onClick={() => void salvar()}>{ocupado ? "Salvando…" : "Criar minha senha"}</button></>}>
+      <form className="form trocar-senha" onSubmit={(e) => { e.preventDefault(); if (pronta && !ocupado) void salvar(); }}>
+        <div className="field"><span className="lbl">E-mail</span><div className="trocar-senha-email">{eu.email}</div></div>
+        <label className="field"><span className="lbl">Nova senha</span>
+          <div className="trocar-senha-campo">
+            <input type={ver ? "text" : "password"} autoComplete="new-password" autoFocus value={nova} onChange={(e) => setNova(e.target.value)} />
+            <button type="button" className="trocar-senha-ver" onClick={() => setVer(!ver)}>{ver ? "Ocultar" : "Mostrar"}</button>
+          </div></label>
+        <label className="field"><span className="lbl">Repita a nova senha</span>
+          <input type={ver ? "text" : "password"} autoComplete="new-password" value={confirma} onChange={(e) => setConfirma(e.target.value)} /></label>
+        <ul className="trocar-senha-regras">
+          {regras.map(([ok, texto]) => <li key={texto} className={ok ? "ok" : ""}>{ok ? "✓" : "○"} {texto}</li>)}
+        </ul>
+        <button type="submit" hidden aria-hidden />
+      </form>
     </Modal>
   );
 }

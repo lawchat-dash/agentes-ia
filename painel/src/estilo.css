@@ -694,3 +694,12 @@ label.btn.disabled { opacity: .55; pointer-events: none; }
   .func-linha-regra, .func-linha-nota { grid-template-columns: 1fr; }
   .func-linha-regra .lbl.so-celular { display: block; }
 }
+
+/* Crie a sua senha (main.tsx TrocarSenha, 15/12) */
+.trocar-senha-email { padding: 9px 12px; border-radius: 10px; background: var(--bg-2, #f4f6f8); font-size: 14px; color: var(--ink-2); }
+.trocar-senha-campo { position: relative; }
+.trocar-senha-campo input { width: 100%; padding-right: 76px; }
+.trocar-senha-ver { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: none; padding: 4px 8px; font: inherit;
+  font-size: 12.5px; font-weight: 600; color: #0a7a2f; cursor: pointer; }
+.trocar-senha-regras { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-3); }
+.trocar-senha-regras li.ok { color: #0a8f35; font-weight: 600; }

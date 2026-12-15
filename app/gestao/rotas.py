@@ -282,8 +282,8 @@ def _anotar_falha_login(chaves: list[str]) -> None:
 
 
 class TrocarSenha(BaseModel):
-    atual: str
-    nova: str = Field(min_length=8)
+    atual: str = ""                       # 15/12: com senha provisória (trocar_senha), não precisa repetir a atual
+    nova: str = Field(min_length=8, max_length=200)
 
 
 @api.post("/entrar")
@@ -482,7 +482,10 @@ async def eu(pedido: Request, ctx: Contexto = Depends(contexto)) -> dict[str, An
 async def trocar_senha(dados: TrocarSenha, pedido: Request, ctx: Contexto = Depends(contexto)) -> dict[str, Any]:
     repo = _repo(pedido)
     completo = await repo.usuario_por_email(ctx.usuario["email"])
-    if not completo or not seguranca.conferir_senha(dados.atual, completo["senha_hash"]):
+    if not completo:
+        raise HTTPException(400, "Senha atual incorreta.")
+    # Quem está com a senha provisória acabou de entrar com ela (a sessão prova): cria a própria sem digitar a provisória.
+    if not completo.get("trocar_senha") and not seguranca.conferir_senha(dados.atual, completo["senha_hash"]):
         raise HTTPException(400, "Senha atual incorreta.")
     await repo.trocar_senha(ctx.id_usuario, seguranca.gerar_hash(dados.nova))
     return {"ok": True}

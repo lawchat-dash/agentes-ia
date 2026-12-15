@@ -1108,30 +1108,70 @@ function EnviarAcesso({ linha, aoFechar, emailInicial, nomeInicial }: { linha: L
   );
 }
 
-interface Acesso { nome: string | null; email: string | null; papel: string; situacao: "entrou" | "nunca" | "inativo" | "sem_email"; situacao_texto: string; ultimo_acesso_em: string | null; mensagem: string | null }
-interface Acessos { painel: string; escritorio: string; ativo: boolean; usuarios: Acesso[]; erro: string | null }
+interface Acesso { nome: string | null; email: string | null; papel: string; situacao: "entrou" | "nunca" | "inativo" | "sem_email"; situacao_texto: string;
+  senha: "propria" | "provisoria" | "so_codigo" | "fora"; ultimo_acesso_em: string | null; mensagem: string | null }
+interface Acessos { painel: string; escritorio: string; ativo: boolean; usuarios: Acesso[]; erro: string | null; senha_provisoria: string | null }
 
-/** Acesso ao painel (dono, 15/12): quem da conta pode entrar e como. Não há senha: e-mail + código de 6 dígitos. */
+const SENHA_TEXTO: Record<Acesso["senha"], [string, string]> = {
+  propria: ["ok", "Senha própria"], provisoria: ["prov", "Senha provisória"], so_codigo: ["cod", "Ainda sem senha"], fora: ["cod", "Ainda sem senha"],
+};
+
+/** Acesso ao painel (dono, 15/12): uma senha provisória por conta; cada usuário entra com o próprio e-mail e ela, e no
+ *  primeiro acesso cria a senha dele. O código de 6 dígitos no e-mail continua valendo. */
 export function AcessoAoPainel({ idEscritorio, aoEnviar }: { idEscritorio: string; aoEnviar: (email: string, nome: string) => void }) {
   const { dados, erro, recarregar } = useCarregar<Acessos>(`/admin/escritorios/${idEscritorio}/acessos`);
+  const { ocupado, executar } = useAcao();
   const [copiado, setCopiado] = useState<string | null>(null);
+  const [ver, setVer] = useState(false);
+  const [confirmarNova, setConfirmarNova] = useState(false);
   const copiar = (chave: string, texto: string) => { void navigator.clipboard?.writeText(texto); setCopiado(chave); setTimeout(() => setCopiado(null), 1600); };
   const usuarios = dados?.usuarios ?? [];
+  const painel = (dados?.painel ?? "https://painel.lawchat.com.br").replace("https://", "");
+  const senha = dados?.senha_provisoria ?? null;
   const entraram = usuarios.filter((u) => u.situacao === "entrou").length;
-  const podem = usuarios.filter((u) => u.situacao === "entrou" || u.situacao === "nunca").length;
+  const podem = usuarios.filter((u) => u.situacao === "entrou" || u.situacao === "nunca");
+  const semSenha = podem.filter((u) => u.senha === "so_codigo" || u.senha === "fora").length;
+  const liberar = (nova: boolean) => executar(async () => {
+    const r = await enviar<{ aplicados: number }>(`/admin/escritorios/${idEscritorio}/acessos/liberar`, { nova });
+    setConfirmarNova(false); setVer(true); recarregar();
+    return r;
+  }, nova ? "Senha nova gerada e aplicada." : "Acesso liberado para todos.");
+  const textoAcesso = (u: Acesso) => `Painel: ${painel}\nE-mail: ${u.email}\nSenha provisória: ${senha}\n(no primeiro acesso você cria a sua própria senha)`;
   return (
     <div className="cd-card ac">
       <div className="ac-cab">
         <div className="cd-tit"><KeyRound size={15} aria-hidden /> Acesso ao painel</div>
-        {dados && !dados.erro && <span className="ac-resumo">{podem} {podem === 1 ? "pessoa pode" : "pessoas podem"} entrar · {entraram} já {entraram === 1 ? "entrou" : "entraram"}</span>}
+        {dados && !dados.erro && <span className="ac-resumo">{podem.length} {podem.length === 1 ? "pessoa pode" : "pessoas podem"} entrar · {entraram} já {entraram === 1 ? "entrou" : "entraram"}</span>}
         <button className="btn sm ghost" onClick={recarregar} aria-label="Atualizar a lista"><RefreshCw size={14} /></button>
       </div>
-      <div className="ac-como">
-        <div><b>1</b><span>Abre <button type="button" className="ac-link" onClick={() => copiar("painel", dados?.painel ?? "https://painel.lawchat.com.br")}>
-          {(dados?.painel ?? "https://painel.lawchat.com.br").replace("https://", "")}{copiado === "painel" ? " ✓" : ""}</button></span></div>
-        <div><b>2</b><span>Digita o <b>e-mail</b> dele, o mesmo do cadastro na conta</span></div>
-        <div><b>3</b><span>Recebe um <b>código de 6 dígitos</b> no e-mail e digita. <b>Não tem senha</b>.</span></div>
+
+      <div className="ac-regra">
+        <b>Como funciona:</b> todos os usuários desta conta entram com o <b>próprio e-mail</b> e a <b>mesma senha provisória</b> da conta.
+        No primeiro acesso, o painel pede para cada um criar a <b>sua própria senha</b>, e daí em diante a provisória não vale mais para ele.
+        Quem a equipe cadastrar depois na conta recebe esta mesma senha provisória (os usuários são conferidos a cada 6 horas).
+        O código de 6 dígitos no e-mail continua funcionando para quem preferir.
       </div>
+
+      <div className={`ac-senha${senha ? "" : " vazia"}`}>
+        <div className="ac-senha-txt">
+          <span className="cd-lbl">Senha provisória da conta</span>
+          {senha ? <span className="ac-senha-val">{ver ? senha : "•".repeat(senha.length)}</span>
+            : <span className="ac-senha-vazia">Ainda não gerada. Libere o acesso para criar.</span>}
+        </div>
+        {senha && <>
+          <button className="btn sm ghost" onClick={() => setVer(!ver)}>{ver ? "Ocultar" : "Mostrar"}</button>
+          <button className="btn sm" onClick={() => copiar("senha", senha)}>{copiado === "senha" ? <><Check size={14} />Copiada</> : <><Copy size={14} />Copiar senha</>}</button>
+        </>}
+        {!senha || semSenha > 0
+          ? <button className="btn sm pri" disabled={ocupado || !dados || !!dados.erro} onClick={() => void liberar(false)}><KeyRound size={14} />{ocupado ? "Liberando…" : "Liberar acesso para todos"}</button>
+          : confirmarNova
+            ? <span className="ac-confirma">Quem ainda não trocou passa a usar a nova.
+                <button className="btn sm pri" disabled={ocupado} onClick={() => void liberar(true)}>Gerar nova</button>
+                <button className="btn sm ghost" onClick={() => setConfirmarNova(false)}>Cancelar</button></span>
+            : <button className="btn sm ghost" onClick={() => setConfirmarNova(true)}><RefreshCw size={14} />Gerar nova</button>}
+      </div>
+      {senha && semSenha > 0 && <div className="ac-aviso">{semSenha} {semSenha === 1 ? "pessoa ainda não tem" : "pessoas ainda não têm"} a senha provisória. Clique em <b>Liberar acesso para todos</b>.</div>}
+
       {erro && <Alerta tipo="bad">{erro}</Alerta>}
       {!dados && !erro && <div className="ac-carregando">Lendo os usuários da conta…</div>}
       {dados?.erro && <Alerta tipo="warn">{dados.erro}</Alerta>}
@@ -1140,18 +1180,24 @@ export function AcessoAoPainel({ idEscritorio, aoEnviar }: { idEscritorio: strin
         <div className="ac-lista">
           {usuarios.map((u, i) => {
             const pode = u.situacao === "entrou" || u.situacao === "nunca";
+            const [classeSenha, textoSenha] = SENHA_TEXTO[u.senha];
             return (
               <div key={(u.email ?? "") + i} className={`ac-pessoa ${u.situacao}`}>
                 <span className="ac-ini" aria-hidden>{(u.nome ?? "?").trim().slice(0, 1).toUpperCase()}</span>
                 <div className="ac-txt">
-                  <span className="ac-nome">{u.nome ?? "Sem nome"}<span className={`ac-papel ${u.papel}`}>{u.papel === "gestor" ? "gestor" : "atendente"}</span></span>
-                  {u.email ? <button type="button" className="ac-email" title="Copiar o e-mail" onClick={() => copiar(`e${i}`, u.email!)}>
-                    <Mail size={12} aria-hidden />{u.email}{copiado === `e${i}` ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden className="ac-copiar" />}</button>
+                  <span className="ac-nome"><span className="ac-nome-txt">{u.nome ?? "Sem nome"}</span><span className={`ac-papel ${u.papel}`}>{u.papel === "gestor" ? "gestor" : "atendente"}</span></span>
+                  {u.email ? <button type="button" className="ac-email" title={`Copiar ${u.email}`} onClick={() => copiar(`e${i}`, u.email!)}>
+                    <Mail size={12} aria-hidden /><span>{u.email}</span>{copiado === `e${i}` ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden className="ac-copiar" />}</button>
                     : <span className="ac-email sem">sem e-mail</span>}
+                  <span className="ac-chips">
+                    <span className={`ac-sit ${u.situacao}`}>{u.situacao === "entrou" && u.ultimo_acesso_em ? `Entrou ${quandoCurto(u.ultimo_acesso_em)}` : u.situacao_texto}</span>
+                    {pode && <span className={`ac-sit senha-${classeSenha}`}>{textoSenha}</span>}
+                  </span>
                 </div>
-                <span className={`ac-sit ${u.situacao}`}>{u.situacao === "entrou" && u.ultimo_acesso_em ? `Entrou ${quandoCurto(u.ultimo_acesso_em)}` : u.situacao_texto}</span>
                 <div className="ac-acoes">
-                  {pode && u.mensagem && <button className="btn sm" onClick={() => copiar(`m${i}`, u.mensagem!)}>{copiado === `m${i}` ? <><Check size={14} />Copiada</> : <><Copy size={14} />Copiar mensagem</>}</button>}
+                  {pode && u.email && senha && u.senha === "provisoria" &&
+                    <button className="btn sm" onClick={() => copiar(`a${i}`, textoAcesso(u))}>{copiado === `a${i}` ? <><Check size={14} />Copiado</> : <><Copy size={14} />Copiar e-mail e senha</>}</button>}
+                  {pode && u.mensagem && <button className="btn sm ghost" title="Copiar a mensagem pronta para mandar por onde quiser" onClick={() => copiar(`m${i}`, u.mensagem!)}>{copiado === `m${i}` ? <><Check size={14} />Copiada</> : <><Copy size={14} />Mensagem</>}</button>}
                   {pode && u.email && dados?.ativo && <button className="btn sm pri" onClick={() => aoEnviar(u.email!, u.nome ?? "")}><Send size={14} />Enviar</button>}
                 </div>
               </div>
@@ -1159,7 +1205,7 @@ export function AcessoAoPainel({ idEscritorio, aoEnviar }: { idEscritorio: strin
           })}
         </div>
       )}
-      <p className="ac-nota">Para dar acesso a alguém novo, cadastre a pessoa na conta de atendimento do escritório (Ajustes › Usuários), com o e-mail dela. "Enviar" manda as instruções pelo WhatsApp da LawChat; "Copiar mensagem" é para você mandar por onde quiser.</p>
+      <p className="ac-nota">Para dar acesso a alguém novo, cadastre a pessoa na conta de atendimento do escritório (Ajustes › Usuários), com o e-mail dela, e clique em atualizar. <b>Enviar</b> manda a mensagem com o e-mail e a senha provisória pelo WhatsApp da LawChat.</p>
     </div>
   );
 }

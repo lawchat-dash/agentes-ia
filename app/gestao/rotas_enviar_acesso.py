@@ -37,9 +37,22 @@ def endereco_do_painel() -> str:
     return (os.environ.get("AGENTESIA_URL_PAINEL") or "https://painel.lawchat.com.br").rstrip("/")
 
 
-def mensagem_de_acesso(*, nome: str, escritorio: str, email: str) -> str:
+def mensagem_de_acesso(*, nome: str, escritorio: str, email: str, senha: str | None = None) -> str:
+    """Com `senha` (a provisória da conta, dono 15/12): entra com e-mail + senha e troca no primeiro acesso.
+    Sem ela: entra com o código que chega no e-mail."""
     painel = endereco_do_painel()
     primeiro = (nome or "").strip().split(" ")[0] or "tudo bem"
+    if senha:
+        return (f"Olá, {primeiro}! 👋 Seu acesso à LawChat ({escritorio}) está liberado.\n\n"
+                "*Como entrar:*\n"
+                f"1. Abra {painel.replace('https://', '')}\n"
+                "2. Toque em *Entrar com senha*\n"
+                f"3. E-mail: {email}\n"
+                f"4. Senha provisória: *{senha}*\n\n"
+                "No primeiro acesso, o painel pede para você criar a sua própria senha. "
+                "Se preferir, também dá para entrar com um código de 6 dígitos que chega no seu e-mail.\n\n"
+                "Lá dentro, a lista *Primeiros passos* mostra o que fazer, na ordem.\n"
+                f"Dúvidas: {painel.replace('https://', '')}/ajuda")
     return (f"Olá, {primeiro}! 👋 Seu acesso à LawChat ({escritorio}) está liberado.\n\n"
             "*Como entrar:*\n"
             f"1. Abra {painel.replace('https://', '')}\n"
@@ -93,7 +106,21 @@ async def enviar_acesso(id_escritorio: str, dados: EnviarAcesso, pedido: Request
                 "detalhe": f"{usuario['nome']} existe na conta do WTS Chat, mas está desativado lá. Ative antes."}
 
     nome = (dados.nome or "").strip() or usuario["nome"]
-    texto = mensagem_de_acesso(nome=nome, escritorio=escritorio["nome"], email=email)
+    # 15/12 (dono): a mensagem leva a senha provisória da conta (gerada na hora, se ainda não houver). Antes, traz a
+    # pessoa para o painel (sincroniza os usuários) para a senha já valer; quem tem senha própria recebe o código.
+    from app.gestao import acesso_senha
+    senha: str | None = None
+    try:
+        senha = await acesso_senha.garantir(repo, escritorio)
+        await acesso_senha.sincronizar_escritorio(repo, escritorio, pedido.app.state.cfg.helena_url)
+        local = await repo.pool.fetchrow(
+            "select senha_hash, trocar_senha from agentesia_usuarios where email = $1 and id_escritorio = $2::uuid",
+            email, id_escritorio)
+        if acesso_senha.situacao_da_senha(dict(local) if local else None) != "provisoria":
+            senha = None                     # já tem senha própria (ou ficou fora): vai com o código, que sempre funciona
+    except Exception:  # noqa: BLE001 - sem a senha, a mensagem explica o código
+        senha = None
+    texto = mensagem_de_acesso(nome=nome, escritorio=escritorio["nome"], email=email, senha=senha)
     papel = usuario.get("papel") or "atendente"
     resposta = {"ok": True, "nome": nome, "papel": papel, "whatsapp": formatar_telefone(numero), "mensagem": texto,
                 "enviado": False}
@@ -157,21 +184,55 @@ async def listar_acessos(id_escritorio: str, pedido: Request, ctx: Contexto = De
         fechar = getattr(getattr(helena, "_http", None), "aclose", None)
         if fechar:
             await fechar()
-    acessos = {r["email"]: r["ultimo_acesso_em"] for r in await repo.pool.fetch(
-        """select lower(email) as email, max(ultimo_acesso_em) as ultimo_acesso_em from agentesia_usuarios
-            where id_escritorio = $1::uuid and email is not null group by 1""", id_escritorio)}
+    from app.gestao import acesso_senha
+    locais = {r["email"]: dict(r) for r in await repo.pool.fetch(
+        """select lower(email) as email, ultimo_acesso_em, senha_hash, trocar_senha from agentesia_usuarios
+            where id_escritorio = $1::uuid and email is not null""", id_escritorio)}
+    senha = await acesso_senha.ler(repo, escritorio)
     saida = []
     for u in usuarios:
         email = (u.get("email") or "").strip().lower()
         if email == SUPORTE_LAWCHAT:
             continue                                   # o usuário da equipe LawChat existe em toda conta
-        ultimo = acessos.get(email)
+        local = locais.get(email)
+        ultimo = (local or {}).get("ultimo_acesso_em")
         codigo, texto = situacao_de_acesso(u, ultimo)
+        senha_dele = acesso_senha.situacao_da_senha(local)
         saida.append({"nome": u.get("nome"), "email": email or None, "papel": u.get("papel") or "atendente",
-                      "situacao": codigo, "situacao_texto": texto,
+                      "situacao": codigo, "situacao_texto": texto, "senha": senha_dele,
                       "ultimo_acesso_em": ultimo.isoformat() if ultimo else None,
-                      "mensagem": mensagem_de_acesso(nome=u.get("nome") or "", escritorio=escritorio["nome"], email=email)
+                      "mensagem": mensagem_de_acesso(nome=u.get("nome") or "", escritorio=escritorio["nome"], email=email,
+                                                     senha=senha if senha_dele == "provisoria" else None)
                       if codigo in ("entrou", "nunca") else None})
     ordem = {"entrou": 1, "nunca": 0, "inativo": 2, "sem_email": 3}
     saida.sort(key=lambda x: (ordem[x["situacao"]], x["papel"] != "gestor", (x["nome"] or "").lower()))
-    return {**base, "usuarios": saida, "erro": None}
+    return {**base, "usuarios": saida, "erro": None, "senha_provisoria": senha}
+
+
+class Liberar(BaseModel):
+    nova: bool = False
+
+
+@api.post("/admin/escritorios/{id_escritorio}/acessos/liberar")
+async def liberar_acessos(id_escritorio: str, dados: Liberar, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Liberar acesso para todos (dono, 15/12): gera a senha provisória da conta (ou uma nova), traz os usuários da conta
+    para o painel e dá a senha a todos que ainda não criaram a própria. No primeiro acesso, cada um cria a sua."""
+    from app.gestao import acesso_senha
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", id_escritorio):
+        raise HTTPException(404, "Escritório não encontrado.")
+    repo = _repo(pedido)
+    escritorio = await repo.escritorio(id_escritorio)
+    if not escritorio:
+        raise HTTPException(404, "Escritório não encontrado.")
+    senha = await acesso_senha.garantir(repo, escritorio, nova=dados.nova)
+    try:
+        feito = await acesso_senha.sincronizar_escritorio(repo, escritorio, pedido.app.state.cfg.helena_url)
+    except ErroHelenaApi as erro:
+        raise HTTPException(502, f"Não consegui ler os usuários da conta ({erro.motivo}).") from erro
+    if feito is None:
+        raise HTTPException(409, "A conta não tem o token da plataforma de atendimento: cadastre em Integrações.")
+    aplicados = await acesso_senha.aplicar(repo.pool, id_escritorio, senha, refazer_provisorias=True)
+    await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=id_escritorio, tabela="agentesia_usuarios",
+                                   id_registro=id_escritorio, acao="liberou_acesso",
+                                   resumo=f"Senha provisória {'nova ' if dados.nova else ''}da conta para {aplicados} usuário(s)")
+    return {"ok": True, "aplicados": aplicados, "criados": feito.get("criados", 0)}

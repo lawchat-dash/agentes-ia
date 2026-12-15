@@ -116,6 +116,8 @@ async def ambiente(monkeypatch):
     app.include_router(api_tutoriais)
     from app.gestao.relatorio_diario import api as api_relatorio_diario
     app.include_router(api_relatorio_diario)
+    from app.gestao.rotas_enviar_acesso import api as api_acesso
+    app.include_router(api_acesso)
     app.state.gestao = RepositorioGestao(banco._pool)
     app.state.assinador = seguranca.Assinador("segredo-de-teste")
     app.state.cfg = cfg
@@ -857,3 +859,55 @@ async def test_video_dos_primeiros_passos_so_a_equipe_lawchat_cola_e_todos_veem(
     await _entrar(cliente, email_admin, "senha-admin-123")
     assert (await cliente.delete("/api/admin/tutoriais-video/whatsapp")).status_code == 200
     assert "whatsapp" not in (await cliente.get("/api/inicio/tutoriais-video")).json()["videos"]
+
+
+async def test_senha_provisoria_da_conta(ambiente):
+    """15/12 (dono): uma senha provisória por conta; todo usuário entra com o próprio e-mail e ela e cria a sua."""
+    cliente, simulada, email_admin, banco = ambiente
+    ATENDENTE["email"] = f"paula-{uuid.uuid4().hex[:6]}@escritorio.com"   # e-mail só deste teste (outros já usaram)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    email_gestor = f"gestor-{uuid.uuid4().hex[:6]}@escritorio.com"
+    criado = (await cliente.post("/api/admin/escritorios", json={
+        "nome": "Conta da Senha", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:6] + "3456",
+        "email_gestor": email_gestor, "nome_gestor": "Dra. Gestora"})).json()
+    id_escritorio = criado["escritorio"]["id"]
+    base = f"/api/admin/escritorios/{id_escritorio}/acessos"
+
+    antes = (await cliente.get(base)).json()
+    assert antes["senha_provisoria"] is None
+    paula = next(u for u in antes["usuarios"] if u["email"] == ATENDENTE["email"])
+    assert paula["senha"] == "fora"                      # ainda não veio para o painel
+
+    feito = (await cliente.post(f"{base}/liberar", json={})).json()
+    assert feito["ok"] and feito["aplicados"] >= 1
+    depois = (await cliente.get(base)).json()
+    senha = depois["senha_provisoria"]
+    assert senha and senha.startswith("Law-")
+    paula = next(u for u in depois["usuarios"] if u["email"] == ATENDENTE["email"])
+    assert paula["senha"] == "provisoria" and senha in paula["mensagem"]
+    # A senha não fica em tabela nossa: só no cofre.
+    assert await banco._pool.fetchval("select count(*) from agentesia_escritorios where config::text like $1", f"%{senha}%") == 0
+
+    # Liberar de novo (sem "nova") mantém a mesma senha.
+    await cliente.post(f"{base}/liberar", json={})
+    assert (await cliente.get(base)).json()["senha_provisoria"] == senha
+
+    # A pessoa entra com o e-mail dela e a senha da conta, e cria a própria sem repetir a provisória.
+    await cliente.post("/api/sair")
+    entrada = await _entrar(cliente, ATENDENTE["email"], senha)
+    assert entrada["trocar_senha"] is True
+    assert (await cliente.post("/api/senha", json={"nova": "minha-senha-123"})).status_code == 200
+    await cliente.post("/api/sair")
+    assert (await cliente.post("/api/entrar", json={"email": ATENDENTE["email"], "senha": senha})).status_code == 401
+    assert (await _entrar(cliente, ATENDENTE["email"], "minha-senha-123"))["trocar_senha"] is False
+
+    # Quem já tem senha própria não é afetado por uma senha nova da conta.
+    await cliente.post("/api/sair")
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    await cliente.post(f"{base}/liberar", json={"nova": True})
+    nova = (await cliente.get(base)).json()["senha_provisoria"]
+    assert nova != senha
+    paula = next(u for u in (await cliente.get(base)).json()["usuarios"] if u["email"] == ATENDENTE["email"])
+    assert paula["senha"] == "propria"
+    await cliente.post("/api/sair")
+    assert (await _entrar(cliente, ATENDENTE["email"], "minha-senha-123"))["trocar_senha"] is False

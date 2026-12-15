@@ -197,9 +197,15 @@ async def _ciclo(app: FastAPI):
         from app.gestao.relatorio_diario import EnvioDiario
         envio_diario = EnvioDiario(repo._pool, RepositorioGestao(repo._pool))
         tarefa_relatorio = asyncio.create_task(envio_diario.rodar())
+        # Usuários do painel (15/12): a cada AGENTESIA_SYNC_USUARIOS_H horas traz os usuários novos de cada conta e dá a
+        # eles a senha provisória da conta (Superadmin › Contas › Acesso ao painel).
+        from app.gestao.acesso_senha import SincronizadorUsuarios
+        tarefa_usuarios = asyncio.create_task(SincronizadorUsuarios(
+            repo._pool, cfg.helena_url, float(os.environ.get("AGENTESIA_SYNC_USUARIOS_H", "6"))).rodar())
         app.state.tarefas = {"executor": tarefa_executor, "followup": tarefa_followup, "retomar": tarefa_esperas,
                              "central": tarefa_central, "indice": tarefa_indice, "cobranca": tarefa_cobranca,
-                             "crm": tarefa_crm, "contas": tarefa_contas, "relatorio": tarefa_relatorio}
+                             "crm": tarefa_crm, "contas": tarefa_contas, "relatorio": tarefa_relatorio,
+                             "usuarios": tarefa_usuarios}
         log.info("atendimento, painel e executor de ações ligados ao banco")
     else:
         log.info("sem AGENTESIA_BANCO_URL: só o Laboratório está disponível")
@@ -212,6 +218,7 @@ async def _ciclo(app: FastAPI):
         tarefa_central.cancel()
         tarefa_indice.cancel()
         tarefa_contas.cancel()
+        tarefa_usuarios.cancel()
         cobrador.parar()
         reconciliador.parar()
         envio_diario.parar()
