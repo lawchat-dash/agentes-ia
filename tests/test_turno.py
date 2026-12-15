@@ -202,3 +202,32 @@ async def test_fui_enganado_nao_encerra_por_engano():
         assert any(e["tipo"] == "engano_recusado" for e in saida.eventos)
     assert turno.engano_explicito(["número errado"]) and turno.engano_explicito(["mandei sem querer"])
     assert not turno.engano_explicito(["eles me enganaram no INSS"]) and not turno.engano_explicito(["me enganei na data"])
+
+
+def test_pedido_de_ir_ao_escritorio_vira_presencial():
+    """Paloma (15/12): "Marcar para ir no seu escritório" e "tenho que ir no seu escritório" não viravam pedido presencial."""
+    assert turno._quer_ir_ao_escritorio(["Marcar para ir no seu escritório e você me mostrar uns processos"])
+    assert turno._quer_ir_ao_escritorio(["Olha não faço nada assim tenho que ir no seu escritório pra vermos isso pode ser?"])
+    assert turno._quer_ir_ao_escritorio(["Prefiro ir aí pessoalmente"])
+    for frase in ("Onde fica o escritório de vcs", "não preciso ir no escritório né?", "vou ir no médico amanhã",
+                  "ele vai ir lá na perícia", "moro perto de vargem grande"):
+        assert not turno._quer_ir_ao_escritorio([frase]), frase
+
+
+async def test_ir_ao_escritorio_marca_o_sinal_sem_o_extrator():
+    modelo = ModeloFalso({"extrator": extrai(), "auditor": {"validos": []}, "agente": fala("Entendo! Por aqui é mais rápido. Qual é o seu nome completo?")})
+    saida = await turno.processar(modelo, entrada(["tenho que ir no seu escritório pra vermos isso"], etapa="contratos"))
+    assert "atendimento_presencial" in (saida.sinais or [])
+
+
+def test_reserva_do_contrato_nao_oferece_resumo_ja_mostrado():
+    """Meire (15/12): resumo mostrado e confirmado, "Estamos gerando o seu contrato." e a reserva oferecia o resumo de novo."""
+    from unittest import mock
+    from app.contrato import dados as cdados
+    with mock.patch.object(cdados, "validar_dados", return_value=({}, [])):
+        sem_resumo = turno.Entrada(escritorio="E", agente="J", etapa="contratos", novas=["Sim"], historico=[])
+        assert turno._pergunta_de_reserva(sem_resumo, turno.Saida(), True, True) == \
+            "Posso te mostrar o resumo dos dados para você conferir?"
+        com_resumo = turno.Entrada(escritorio="E", agente="J", etapa="contratos", novas=["Sim"], historico=[
+            {"autor": "você", "texto": "Nome completo: Maria Teste\nCPF: 000.000.000-00\nEstado civil: solteira"}])
+        assert turno._pergunta_de_reserva(com_resumo, turno.Saida(), True, True) == ""

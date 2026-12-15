@@ -836,6 +836,12 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     presencial_para_dados = _presencial_para_dados(entrada.novas)
     if presencial_para_dados and "atendimento_presencial" not in extracao.sinais:
         extracao.sinais = [*extracao.sinais, "atendimento_presencial"]
+    # Paloma (15/12, 2d07e787): "Marcar para ir no seu escritório" e "tenho que ir no seu escritório" não viraram pedido
+    # presencial e a IA seguiu pedindo o nome para o contrato. Pedido explícito de ir ao escritório vale sem o extrator
+    # (na 1ª vez a IA quebra a objeção; na 2ª, a equipe assume, como os outros pedidos presenciais).
+    quer_ir_ao_escritorio = _quer_ir_ao_escritorio(entrada.novas)
+    if quer_ir_ao_escritorio and "atendimento_presencial" not in extracao.sinais:
+        extracao.sinais = [*extracao.sinais, "atendimento_presencial"]
     # Dono (14/12, Julio Cesar da Laura): "manda em áudio porque eu não sei ler" e a IA seguiu escrevendo. Dito com
     # todas as letras, vale sem depender do extrator nem do auditor.
     nao_le_pela_fala = _nao_sabe_ler_pela_fala(entrada)
@@ -862,7 +868,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # "Quero ir pessoalmente": na 1ª vez a IA quebra a objeção (por aqui é mais rápido); se insistir, a equipe assume.
         sem_pausa = tuple(s for s in SEM_PAUSA if not (s == "atendimento_presencial" and (
             entrada.fatos.get(MARCA_PRESENCIAL) or presencial_para_dados)))
-        if presencial_para_dados and "atendimento_presencial" not in validos:
+        if (presencial_para_dados or quer_ir_ao_escritorio) and "atendimento_presencial" not in validos:
             validos = [*validos, "atendimento_presencial"]
             saida.sinais = validos
         # "Manda um áudio": com o áudio gravado da objeção no produto, a IA responde com ele em vez de pausar.
@@ -8207,6 +8213,23 @@ _ENTREGAR = re.compile(r"\b(?:passar|passo|entregar|entrego|levar|levo|mostrar|m
                        r"fazer|faco|prefiro|quero|gostaria)\b")
 
 
+_IR_AO_ESCRITORIO = re.compile(
+    r"\b(?:ir|passar|comparecer|levar)\s+(?:(?:ate\s+)?(?:ai|la)\b|(?:no|ao|ate o|la no|ai no)\s+"
+    r"(?:seu |teu |vosso |de voces |da doutora |do doutor |da senhora |do senhor )?escritorio)")
+_INTENCAO_DE_IR = re.compile(r"\b(?:quero|queria|gostaria|prefiro|preferia|tenho que|tenho de|preciso|posso|pode ser|"
+                             r"da (?:pra|para)|marcar|agendar|vou|iria|so faco|so assino)\b")
+_NAO_QUER_IR = re.compile(r"\bnao (?:preciso|precisa|vou|quero|tenho que|da (?:pra|para)|posso)\b")
+
+
+def _quer_ir_ao_escritorio(novas: list[str]) -> str | None:
+    """Frase em que o lead pede para ir ao escritório ("marcar para ir no seu escritório", "tenho que ir aí") ou None.
+    Pergunta de endereço ("onde fica?") e "não preciso ir no escritório" não contam."""
+    for frase in re.split(r"[.!?\n]+", normalizar_texto(_do_proprio_lead(novas))):
+        if _IR_AO_ESCRITORIO.search(frase) and _INTENCAO_DE_IR.search(frase) and not _NAO_QUER_IR.search(frase):
+            return frase.strip()[:200]
+    return None
+
+
 def _presencial_para_dados(novas: list[str]) -> str | None:
     """Frase em que o lead diz que prefere passar o CPF, os documentos ou assinar pessoalmente (ou None)."""
     for frase in re.split(r"[.!?\n]+", normalizar_texto(_do_proprio_lead(novas))):
@@ -10884,6 +10907,7 @@ def _recortar(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], c
 
 
 TEXTO_DE_SEGUIR = "Posso seguir com o próximo passo do seu caso?"
+_RESUMO_DO_CONTRATO = re.compile(r"(?is)nome completo\s*:.*\bcpf\s*:")
 
 
 def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_texto: bool, produto: Any = None,
@@ -10900,6 +10924,11 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
         pedidos = [e.pedir for e in erros if e.campo != "telefone"]
         if pedidos:
             return f"Agora me passa {pedidos[0]}, por favor?"
+        # Meire (15/12, ef937bd4): o resumo já tinha sido mostrado e confirmado; saiu "Estamos gerando o seu contrato." e
+        # a reserva ofereceu o resumo de novo. Resumo já mostrado: o próximo passo é o contrato, sem pergunta.
+        if any(m.get("autor") in ("você", "ia") and _RESUMO_DO_CONTRATO.search(str(m.get("texto") or ""))
+               for m in entrada.historico or []):
+            return ""
         return "Posso te mostrar o resumo dos dados para você conferir?"
     if proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico):
         return proxima

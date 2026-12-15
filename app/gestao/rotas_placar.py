@@ -93,8 +93,21 @@ def _pergunta(texto: str) -> str | None:
     return p if len(p) >= 18 else None
 
 
+# 15/12 (Elson 7e706c98): "Agora me passa o seu nome completo (de quem vai assinar...)?" e "... o seu CPF (de quem vai
+# assinar...)?" são parecidas no molde, mas pedem dados diferentes: não é a mesma pergunta.
+_DADOS = ("nome", "cpf", "rg", "idade", "anos", "endereco", "cep", "numero", "complemento", "bairro", "cidade", "email",
+          "estado civil", "profissao", "telefone", "nascimento", "renda", "laudo", "advogado")
+
+
+def _dados_pedidos(p: str) -> set[str]:
+    return {d for d in _DADOS if re.search(rf"\b{d}\b", p)}
+
+
 def _mesma_pergunta(a: str, b: str) -> bool:
     """Mesma pergunta com outras palavras em volta ("Me conta: você trabalha...?" contra "Você trabalha...?")."""
+    da, db = _dados_pedidos(a), _dados_pedidos(b)
+    if da and db and not (da & db):
+        return False
     curta, longa = sorted((a, b), key=len)
     if curta in longa:
         return True

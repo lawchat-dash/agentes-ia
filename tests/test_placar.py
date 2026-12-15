@@ -300,3 +300,13 @@ async def test_contrato_conta_no_dia_da_assinatura(ambiente):  # noqa: F811
     # Nos 30 dias o lead entra (pela entrada) e o contrato também (pela assinatura): conta uma vez só.
     trinta = await pl.calcular_placar(pool, "30d", a["escritorio"])
     assert trinta["kpis"]["leads"] == 1 and trinta["kpis"]["assinados"] == 1
+
+
+def test_pergunta_repetida_nao_confunde_dados_diferentes():
+    """15/12 (Elson): pedir o nome e depois o CPF no mesmo molde de frase não é pergunta repetida."""
+    from app.gestao.rotas_placar import _mesma_pergunta, _pergunta
+    nome = _pergunta("Agora me passa o seu nome completo (de quem vai assinar como responsável), por favor?")
+    cpf = _pergunta("Agora me passa o seu CPF (de quem vai assinar como responsável), por favor?")
+    assert not _mesma_pergunta(nome, cpf)
+    assert _mesma_pergunta(_pergunta("Em que mês e ano aconteceu o acidente?"),
+                           _pergunta("Me conta: em que mês e ano aconteceu o acidente?"))
