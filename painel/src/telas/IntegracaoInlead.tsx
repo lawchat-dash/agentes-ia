@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, Copy, Plus, Power, Save, Trash2, Webhook } from "lucide-react";
-import BotaoBrilho from "@/components/reactbits/BotaoBrilho";
 import { api, enviar, formatarTelefone, quando } from "../api";
 import { Alerta, Carregando, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import logoInlead from "../assets/inlead-logo.svg";
@@ -63,7 +62,7 @@ export function IntegracaoInlead({ aoMudar }: { aoMudar?: () => void }) {
           <Webhook size={28} />
           <b>Nenhum link ainda</b>
           <span>Clique em Ativar para gerar o link (webhook) que você vai colar na Inlead.</span>
-          <BotaoBrilho size="md" radius={10} disabled={ocupado} onClick={gerar}><Power />Ativar e gerar o link</BotaoBrilho>
+          <button type="button" className="btn pri inl-ativar" disabled={ocupado} onClick={gerar}><Power />Ativar e gerar o link</button>
         </div>
       ) : (
         <>
@@ -171,10 +170,10 @@ function CartaoLink({ link, agentes, aoMudar }: { link: LinkInlead; agentes: Age
               placeholder={"afastamento_inss = Ficou afastado pelo INSS?\ntempo_alta = Há quanto tempo teve alta?"} />
             <span className="ajuda">Um por linha: nome do campo na Inlead = a pergunta. Sem isso, a IA lê o próprio nome do campo (ex.: “Afastamento inss? Sim”).</span>
           </label>
-          <BotaoBrilho size="md" radius={10} style={{ alignSelf: "flex-start" }} disabled={ocupado}
+          <button type="button" className="btn pri" style={{ alignSelf: "flex-start" }} disabled={ocupado}
             onClick={() => mudar({ campo_final: campoFinal, perguntas: Object.fromEntries(perguntas.split("\n").map((l) => l.split("="))
               .filter((p) => p.length >= 2 && p[0].trim() && p.slice(1).join("=").trim()).map((p) => [p[0].trim(), p.slice(1).join("=").trim()])) },
-              "Ajustes do quiz salvos.")}><Save />Salvar ajustes</BotaoBrilho>
+              "Ajustes do quiz salvos.")}><Save />Salvar ajustes</button>
         </div>
       )}
     </div>

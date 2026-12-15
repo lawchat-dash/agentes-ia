@@ -5,7 +5,8 @@
 .inl-topo b { font-size: 15px; color: var(--ink); }
 .inl-topo p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .inl-vazio { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 28px 16px; border: 1.5px dashed #cdd8d1; border-radius: 16px; color: var(--ink-2); }
-.inl-vazio svg { color: #0f766e; }
+.inl-vazio > svg { color: #0f766e; }
+.inl-ativar { padding: 10px 18px; font-size: 14px; font-weight: 700; }
 .inl-vazio span { font-size: 13px; color: var(--ink-3); margin-bottom: 6px; }
 .inl-cab { display: flex; align-items: center; justify-content: space-between; }
 .inl-link { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
