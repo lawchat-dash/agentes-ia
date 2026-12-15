@@ -93,6 +93,23 @@ def test_sessao_mais_nova_do_canal():
                        {"id": "nova", "channelId": "c1", "status": "PENDING", "createdAt": "2026-12-14"}]}
     assert _sessao_mais_nova(lista, "c1") == "nova"
     assert _sessao_mais_nova({"items": []}, "c1") is None
+    # Só o antigo, concluído por inatividade: nenhum (Gasparotto 15/12: a nota e 2 partes foram para o antigo).
+    assert _sessao_mais_nova({"items": [{"id": "velha", "channelId": "c1", "status": "COMPLETED"}]}, "c1") is None
+
+
+@pytest.mark.asyncio
+async def test_abrir_atendimento_usa_o_atendimento_da_propria_mensagem():
+    def responder(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/chat/v1/message/send":
+            return httpx.Response(200, json={"id": "msg1"})
+        if req.url.path == "/chat/v1/message/msg1":
+            return httpx.Response(200, json={"id": "msg1", "sessionId": "nova"})
+        if req.url.path == "/chat/v1/session":                  # a lista traria o antigo: não deve nem ser lida
+            raise AssertionError("não devia listar os atendimentos")
+        return httpx.Response(404)
+
+    cliente = ClienteHelena("https://api.helena.run", http=httpx.AsyncClient(transport=httpx.MockTransport(responder)))
+    assert await cliente.abrir_atendimento(token="t", de="5511999990000", para="5583996515643", texto="Oi") == ("msg1", "nova")
 
 
 @pytest.mark.asyncio

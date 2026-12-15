@@ -427,16 +427,30 @@ def _autorizacao(token: str) -> str:
     return token if token.lower().startswith("bearer ") else f"Bearer {token}"
 
 
+_ENCERRADO = ("COMPLETED", "CLOSED", "FINISHED", "CANCELED", "CANCELLED")
+
+
 def _sessao_mais_nova(dados: Any, id_canal: str | None) -> str | None:
-    """Da lista de atendimentos do contato (GET chat/v1/session), o mais novo não encerrado do canal."""
+    """Da lista de atendimentos do contato (GET chat/v1/session), o mais novo ABERTO do canal. Encerrado nunca vale:
+    no 1º lead da Inlead do Gasparotto (15/12) o contato tinha um atendimento antigo, concluído por 60 dias sem
+    conversa; ele foi o escolhido e a nota e duas partes da resposta foram para lá (chegaram ao WhatsApp, mas não
+    apareciam no atendimento novo)."""
     itens = dados.get("items") if isinstance(dados, dict) else dados
     itens = [s for s in itens or [] if isinstance(s, dict) and s.get("id")]
     if id_canal:
-        do_canal = [s for s in itens if str(s.get("channelId") or "") in ("", str(id_canal))]
-        itens = do_canal or itens
-    abertos = [s for s in itens if str(s.get("status") or "").upper() not in ("COMPLETED", "CLOSED")] or itens
+        itens = [s for s in itens if str(s.get("channelId") or "") in ("", str(id_canal))]
+    abertos = [s for s in itens if str(s.get("status") or "").upper() not in _ENCERRADO]
     abertos.sort(key=lambda s: str(s.get("createdAt") or s.get("startAt") or ""), reverse=True)
     return str(abertos[0]["id"]) if abertos else None
+
+
+def _sessao_da_mensagem(dados: Any) -> str | None:
+    """O atendimento de uma mensagem (GET chat/v1/message/{id}): o jeito certo de saber onde o envio caiu."""
+    if not isinstance(dados, dict):
+        return None
+    sessao = dados.get("session") if isinstance(dados.get("session"), dict) else {}
+    valor = dados.get("sessionId") or sessao.get("id")
+    return str(valor) if valor else None
 
 
 class ClienteHelena:
@@ -516,6 +530,11 @@ class ClienteHelena:
             if tentativa:
                 await (self._pausa or asyncio.sleep)(pausa_sessao_s)
             try:
+                if id_mensagem:                      # 1º: o atendimento da própria mensagem enviada
+                    r = await self._http.get(f"{self._url}/chat/v1/message/{id_mensagem}", headers=cab)
+                    id_sessao = _sessao_da_mensagem(r.json()) if r.status_code < 300 else None
+                    if id_sessao:
+                        break
                 if not id_contato:
                     r = await self._http.get(f"{self._url}/core/v1/contact/phonenumber/{para}", headers=cab)
                     id_contato = (r.json() or {}).get("id") if r.status_code < 300 else None
