@@ -43,7 +43,8 @@ _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 MARCA_FORMULARIO = ("[Formulário do quiz preenchido pelo lead (Inlead). Ele ainda NÃO escreveu no WhatsApp: é você quem "
                     "começa a conversa agora. Faça a abertura normal do roteiro (apresentação e, se o roteiro tiver, o "
                     "vídeo inicial), diga em poucas palavras que recebeu as respostas do formulário e siga com a próxima "
-                    "pergunta que falta. Não pergunte de novo o que já está respondido abaixo; o que estiver vago, "
+                    "pergunta que falta. As respostas abaixo são do próprio lead, marcadas por ele no quiz: valem como "
+                    "já respondidas. Não pergunte de novo o que já está respondido abaixo; o que estiver vago, "
                     "confirme numa pergunta curta.]")
 
 # Campos que nunca viram pergunta (comparação por PARTE da chave: "ip" não barra "tipo_acidente").
@@ -128,9 +129,40 @@ def _sem_sufixo(campo: str) -> str:
     return campo
 
 
+# O nome do campo vem sem acento ("ficou_com_limitacao"): as palavras comuns do quiz voltam com acento, para a IA e a
+# nota lerem português de verdade. Só palavra inteira; o resto fica como veio.
+_ACENTOS = {"nao": "não", "ja": "já", "voce": "você", "auxilio": "auxílio", "beneficio": "benefício", "inss": "INSS",
+            "clt": "CLT", "previdencia": "previdência", "salario": "salário", "ultimo": "último", "ultima": "última",
+            "ha": "há", "mes": "mês", "medico": "médico", "pericia": "perícia", "acidentario": "acidentário",
+            "doenca": "doença", "sequelas": "sequelas", "carteira": "carteira", "orgao": "órgão", "familia": "família",
+            "crianca": "criança", "idoso": "idoso", "deficiencia": "deficiência", "renda": "renda", "periodo": "período"}
+_GENERICOS = {"opcoes", "opcao", "texto", "campo", "input", "botao", "pergunta", "resposta", "escolha", "selecao"}
+
+
+def _com_acento(texto: str) -> str:
+    def trocar(m: re.Match[str]) -> str:
+        p = m.group(0)
+        b = p.lower()
+        novo = _ACENTOS.get(b)
+        if novo is None and len(b) > 4:
+            for fim, troca in (("coes", "ções"), ("cao", "ção"), ("soes", "sões"), ("sao", "são")):
+                if b.endswith(fim):
+                    novo = b[: -len(fim)] + troca
+                    break
+        if novo is None:
+            return p
+        return novo if not p[:1].isupper() or novo.isupper() else novo[:1].upper() + novo[1:]
+    return re.sub(r"[A-Za-z]+", trocar, texto)
+
+
+def _generico(campo: str) -> bool:
+    """Nome padrão que a Inlead dá ao componente ("opcoes_e85T0g"): não diz qual foi a pergunta."""
+    return _sem_sufixo(campo).lower() in _GENERICOS and _sem_sufixo(campo) != campo
+
+
 def _rotulo(campo: str) -> str:
     texto = _sem_sufixo(campo).replace("_", " ").replace("-", " ").replace("?", "").strip()
-    texto = re.sub(r"\s+", " ", texto)
+    texto = _com_acento(re.sub(r"\s+", " ", texto))
     return (texto[:1].upper() + texto[1:] + "?") if texto else "Resposta?"
 
 
@@ -146,7 +178,7 @@ def _valor(v: Any) -> str:
         return "Não"
     # "menos_6m", "acima_7000", "acidente_esportivo": código da opção -> texto legível
     if re.fullmatch(r"[a-z0-9_]+", s) and "_" in s:
-        s = s.replace("_", " ")
+        s = _com_acento(s.replace("_", " "))
     return s
 
 
@@ -201,7 +233,15 @@ def ler_formulario(corpo: dict[str, Any], perguntas: dict[str, str] | None = Non
         if campo in vistos:
             continue
         vistos.add(campo)
-        f.respostas.append({"campo": campo, "pergunta": texto_configurado or _rotulo(campo), "resposta": _valor(valor)[:500]})
+        f.respostas.append({"campo": campo, "pergunta": texto_configurado or _rotulo(campo), "resposta": _valor(valor)[:500],
+                            **({"generico": True} if not texto_configurado and _generico(campo) else {})})
+    # Campo com o nome padrão da Inlead ("Opcoes? Sim") só confunde quando o quiz tem perguntas com nome: sai. Num quiz
+    # sem nome em nada ele fica, dizendo que a pergunta não tem nome.
+    if any(not r.get("generico") for r in f.respostas):
+        f.respostas = [r for r in f.respostas if not r.get("generico")]
+    for r in f.respostas:
+        if r.pop("generico", None):
+            r["pergunta"] = "Resposta numa pergunta sem nome no quiz:"
     return f
 
 

@@ -25,7 +25,22 @@ def test_le_contato_e_tira_o_que_nao_e_resposta():
     assert (f.code, f.nome, f.telefone, f.localizacao) == ("a1Fjn7", "JEFFERSON", "5583996515643", "João Pessoa / PB")
     assert f.primeiro_nome == "Jefferson"
     # Só a resposta de verdade: ids de componente com "clicked"/"loaded", score.*, responses.*, tracking.* saem.
-    assert f.respostas == [{"campo": "opcoes_e85T0g", "pergunta": "Opcoes?", "resposta": "Sim"}]
+    # Quiz sem nenhuma pergunta com nome: o campo padrão da Inlead fica, dito como pergunta sem nome.
+    assert f.respostas == [{"campo": "opcoes_e85T0g", "pergunta": "Resposta numa pergunta sem nome no quiz:", "resposta": "Sim"}]
+
+
+def test_quiz_com_perguntas_nomeadas_acentos_e_sem_o_campo_padrao():
+    """Formato do quiz do Gasparotto (15/12): cada pergunta com nome; o "opcoes_e85T0g" padrão sai."""
+    f = inlead.ler_formulario({"opcoes_e85T0g": "yes", "responses": "yes|Sim|Sim|Sim|Não", "Sofreu_algum_acidente": "Sim",
+                               "score.Sofreu_algum_acidente": 1, "ficou_com_limitacao": "Sim", "trabalhava_registrado": "Sim",
+                               "aposentado": "Não", "name": "Costa (teste)", "celular": "+55 (83) 99651-5643",
+                               "lead_completo": "clicked", "code": "ntVBF6"})
+    assert [(r["pergunta"], r["resposta"]) for r in f.respostas] == [
+        ("Sofreu algum acidente?", "Sim"), ("Ficou com limitação?", "Sim"), ("Trabalhava registrado?", "Sim"),
+        ("Aposentado?", "Não")]
+    assert "valem como já respondidas" in inlead.texto_para_ia(f)
+    g = inlead.ler_formulario({"sequela": "lesao_coluna", "pensao": "nao", "celular": "83996515643"})
+    assert [(r["pergunta"], r["resposta"]) for r in g.respostas] == [("Sequela?", "lesão coluna"), ("Pensão?", "Não")]
 
 
 def test_texto_configurado_da_pergunta_e_opcoes_legiveis():
@@ -33,7 +48,7 @@ def test_texto_configurado_da_pergunta_e_opcoes_legiveis():
     assert f.respostas[0]["pergunta"] == "Sofreu algum acidente?"
     g = inlead.ler_formulario(FREDERICO)
     pares = {r["campo"]: (r["pergunta"], r["resposta"]) for r in g.respostas}
-    assert pares["afastamento_inss"] == ("Afastamento inss?", "Sim")
+    assert pares["afastamento_inss"] == ("Afastamento INSS?", "Sim")
     assert pares["causa_acidente"][1] == "acidente esportivo"
     assert pares["tempo_alta"][1] == "menos 6m"
     assert pares["syJFtY"] == ("Resposta escrita pelo lead?", "é rio de janeiro")     # texto livre fica
@@ -45,7 +60,7 @@ def test_texto_para_ia_diz_que_a_ia_comeca_e_nota_lista_respostas():
     f = inlead.ler_formulario(FREDERICO)
     texto = inlead.texto_para_ia(f)
     assert texto.startswith("[Formulário do quiz") and "é você quem começa" in texto
-    assert "- Afastamento inss? Sim" in texto and "Nome informado: Rogerio Dias" in texto
+    assert "- Afastamento INSS? Sim" in texto and "Nome informado: Rogerio Dias" in texto
     nota = inlead.nota_para_equipe(f, "Quiz auxílio")
     assert "Quiz auxílio" in nota and "ref. Inlead: UlnfKw" in nota and "Pontuação no quiz: 4006" in nota
 

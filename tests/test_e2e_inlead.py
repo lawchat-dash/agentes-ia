@@ -80,7 +80,8 @@ async def test_quiz_completo_a_ia_comeca_a_conversa(e2e: Cenario, helena_abre_se
     mensagens = await e2e.mensagens()
     assert mensagens[0]["autor"] == "lead" and mensagens[0]["texto"].startswith("[Formulário do quiz")
     assert {m["situacao_envio"] for m in mensagens[1:]} == {"enviada"} and len(mensagens) == 2 + len(seguintes)
-    assert "Afastamento inss? Sim" in e2e.pedidos("etapa")[0]["conteudo"]
+    assert "Afastamento INSS? Sim" in e2e.pedidos("etapa")[0]["conteudo"]
+    assert "Afastamento INSS? Sim" in e2e.pedidos("extrator")[0]["conteudo"]          # vira fato pelo extrator
     notas = [n for n in e2e.helena.notas() if n.startswith("📝 Lead do formulário Inlead")]
     assert len(notas) == 1 and "Quiz auxílio" in notas[0] and "Tempo alta? menos 6m" in notas[0]
     recebido = await e2e.pool.fetchrow("select * from agentesia_inlead_recebidos where code = 'Ab3Cd9'")
