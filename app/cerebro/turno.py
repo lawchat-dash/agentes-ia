@@ -790,6 +790,13 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.intencoes = extracao.intencoes
         saida.eventos.append(_evento("parar_recusado", "info", "lawchat", "'Para' seguido de quem é ('para o meu "
                                      "genro') não é pedido para parar.", texto=" ".join(entrada.novas)[:200]))
+    if extracao.intencoes.get("engano") and not engano_explicito(entrada.novas):
+        # Dono (15/12, todos os clientes): "fui enganado" foi lido como "foi engano" e o lead foi encerrado. Só encerra
+        # por engano com frase explícita do lead ("foi engano", "cliquei errado", "número errado"...).
+        extracao.intencoes["engano"] = False
+        saida.intencoes = extracao.intencoes
+        saida.eventos.append(_evento("engano_recusado", "info", "lawchat", "O extrator marcou engano sem frase explícita "
+                                     "de engano do lead: a conversa segue.", texto=" ".join(entrada.novas)[:200]))
     for intencao, estado in (("pediu_para_parar", "encerrado"), ("engano", "encerrado"), ("pediu_humano", "pausado")):
         if extracao.intencoes.get(intencao):
             saida.estado_lead, saida.motivo_estado, saida.motivo = estado, intencao, intencao
@@ -4539,6 +4546,26 @@ def _sem_objecao_de_golpe(busca: Any, entrada: Entrada, saida: Saida) -> None:
     saida.eventos.append(_evento("objecao_de_golpe_fora", "info", "lawchat",
                                  "A busca trouxe a objeção de golpe sem o lead desconfiar; o trecho não foi usado.",
                                  tirados=len(trechos) - len(ficam)))
+
+
+# Frase explícita de engano (o lead não queria falar com o escritório). "Fui enganado", "se não me engano", "me enganei"
+# (na data) e "não foi engano" NÃO são engano.
+_ENGANO_EXPLICITO = re.compile(
+    r"\b(?:foi|e|era|isso e|so)\s+(?:um\s+)?engano\b|\bpor engano\b|^\s*engano\s*$|\bengano meu\b|"
+    r"\b(?:numero|contato|pessoa|conversa|mensagem|lugar)\s+errad[oa]\b|"
+    r"\b(?:cliquei|apertei|mandei|enviei|liguei|digitei|toquei)\s+(?:no\s+|na\s+|o\s+|a\s+)?(?:\w+\s+)?errad[oa]\b|"
+    r"\b(?:cliquei|apertei|mandei|enviei|liguei|toquei)\b.{0,25}\bsem querer\b|\bsem querer\b.{0,25}\b(?:cliquei|apertei|mandei|enviei)\b|"
+    r"\bnao (?:procurei|chamei|pedi nada|solicitei|entrei em contato|mandei mensagem)\b")
+_ENGANO_NEGADO = re.compile(r"\bnao (?:foi|e|era)\s+(?:um\s+)?(?:por\s+)?engano\b")
+
+
+def engano_explicito(novas: list[str]) -> bool:
+    """O lead disse com todas as letras que foi engano (texto do próprio lead, sem acento e em minúsculas)."""
+    for fala in novas or []:
+        texto = normalizar_texto(_do_proprio_lead([fala]))
+        if texto and _ENGANO_EXPLICITO.search(texto) and not _ENGANO_NEGADO.search(texto):
+            return True
+    return False
 
 
 def _lead_desconfia(novas: list[str]) -> bool:

@@ -185,3 +185,20 @@ async def test_auditor_confirma_recusa_ou_falha():
     saida = await turno.processar(modelo, entrada(["dá pra fazer chamada de vídeo?"], modelo_auditor="gpt-6-luna"))
     assert saida.estado_lead == "pausado" and saida.mensagens[0]["texto"] == turno.MENSAGENS_FIXAS["sinal"]
     assert any(e["tipo"] == "auditor_falhou" for e in saida.eventos)
+
+
+async def test_engano_explicito_encerra():
+    modelo = ModeloFalso({"extrator": extrai(engano=True)})
+    saida = await turno.processar(modelo, entrada(["Boa tarde, eu cliquei errado, foi engano. Desculpa"]))
+    assert saida.estado_lead == "encerrado" and saida.motivo_estado == "engano"
+
+
+async def test_fui_enganado_nao_encerra_por_engano():
+    """Dono (15/12, todos os clientes): "fui enganado" foi lido como "foi engano" e o lead foi encerrado."""
+    for fala_do_lead in ("Fui enganado pelo outro advogado", "Se não me engano foi em 2018", "não foi engano não"):
+        modelo = ModeloFalso({"extrator": extrai(engano=True), "agente": fala("Entendo. Me conta o que aconteceu?")})
+        saida = await turno.processar(modelo, entrada([fala_do_lead]))
+        assert saida.estado_lead != "encerrado", fala_do_lead
+        assert any(e["tipo"] == "engano_recusado" for e in saida.eventos)
+    assert turno.engano_explicito(["número errado"]) and turno.engano_explicito(["mandei sem querer"])
+    assert not turno.engano_explicito(["eles me enganaram no INSS"]) and not turno.engano_explicito(["me enganei na data"])
