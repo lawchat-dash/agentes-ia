@@ -181,6 +181,26 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/04%20-%20Andre%20Duarte/",
         "partes_em_texto": [],
     },
+    68: {
+        # 15/12: primeiro cliente do FLUXO GERAL do n8n (tabelas compartilhadas; API oficial da Meta). Plano Diamante.
+        "nome": "Fabrício Oliveira Advogado & Associados",
+        "company_id": "7bab235d-b3f6-4ad9-ade2-91a61873e4c7",
+        "id_uuid_n8n": "3c57c5eb-963c-4dff-8a52-db1613c672d2",
+        "tabela_memoria": "fabricioalvesdeoliveira0051",
+        "numero_ia": "5567992030051",
+        "painel_crm": "06b7a97c-5869-4424-a40b-51f5d9854da6",
+        "agente_nome": "Maria",
+        "midias": [
+            ("video_inicialPTV.mp4", "Video Inicial"),
+            ("como_funciona_auxilio_acidente.ogg", "Como Funciona o Auxílio-Acidente"),
+            ("honorarios.ogg", "Honorários"),
+            ("como_funciona_assinatura.ogg", "Assinatura do Contrato"),
+            ("video_assinatura.mp4", "Vídeo Como Fazer a Assinatura"),      # 16,9 MB: comprimir antes de subir
+            ("contrato_assinado.ogg", "geral:contrato_assinado"),
+        ],
+        "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/Fabricio/",
+        "partes_em_texto": [],
+    },
 }
 PRODUTO_AUXILIO_V2 = "125c949d-c803-42b9-bec9-c604bf9ff147"
 
@@ -434,11 +454,25 @@ class LeadAntigo:
 
 
 async def ler_origem(cfg: dict[str, Any], origem: Banco, memoria: Banco) -> list[LeadAntigo]:
-    dash = await origem.ler(f"select * from {_ident(cfg['tabela_dashboard'])}")
-    follow = {r["user_number"]: r for r in await origem.ler(f"select * from {_ident(cfg['tabela_followup'])}")}
-    historico = await origem.ler(
-        "select numero_lead, message_text_lead, created_at from historico_mensagens where client_id = $1",
-        cfg["id_uuid_n8n"])
+    if cfg.get("company_id"):
+        # 15/12 (Fabrício): cliente do FLUXO GERAL. Tabelas compartilhadas, separadas pela conta da Helena (company_id)
+        # e pelo canal (8 últimos dígitos do origin_number), o mesmo filtro do GET_ALL / A0 do n8n geral.
+        canal8 = cfg["numero_ia"][-8:]
+        dash = await origem.ler(
+            "select * from leads_dashboard where company_id = $1::uuid "
+            "and right(regexp_replace(coalesce(origin_number, ''), '\\D', '', 'g'), 8) = $2", cfg["company_id"], canal8)
+        ids = {d["id"] for d in dash}
+        follow = {}
+        for r in await origem.ler("select * from followups where company_id = $1::uuid", cfg["company_id"]):
+            if r.get("lead_id") in ids:
+                follow[next(d["user_number"] for d in dash if d["id"] == r["lead_id"])] = r
+        historico = []                     # o fluxo geral não grava historico_mensagens para essa conta
+    else:
+        dash = await origem.ler(f"select * from {_ident(cfg['tabela_dashboard'])}")
+        follow = {r["user_number"]: r for r in await origem.ler(f"select * from {_ident(cfg['tabela_followup'])}")}
+        historico = await origem.ler(
+            "select numero_lead, message_text_lead, created_at from historico_mensagens where client_id = $1",
+            cfg["id_uuid_n8n"])
     ancoras: dict[str, list[tuple[str, datetime]]] = defaultdict(list)
     for h in historico:
         tel = normalizar_telefone(h["numero_lead"])
