@@ -18,7 +18,7 @@ import "../estilo-automacao.css";
 // --------------------------------------------------------------------------- tipos
 interface Canal { id: string; numero: string; nome: string | null; tipo: string | null; tipo_helena: string | null; ativo: boolean; agente: string | null; oficial: boolean; pode_enviar: boolean }
 interface Pessoa { rotulo: string; numero: string }
-interface Item { chave: string; nome: string; descricao: string; icone: string; acoes: string[]; pausa: boolean; ligado: boolean; configurado: boolean; nome_interno: string; modelo: string; modelo_padrao: string }
+interface Item { chave: string; nome: string; descricao: string; icone: string; acoes: string[]; pausa: boolean; etapas: string; ligado: boolean; configurado: boolean; nome_interno: string; modelo: string; modelo_padrao: string }
 interface Grupo { chave: string; titulo: string; itens: Item[] }
 interface Dados {
   numero_envio: Canal | null; numero_escolhido: boolean; canais: Canal[]; destinatarios: Pessoa[]; grupos: Grupo[];
@@ -191,6 +191,7 @@ export function TelaAvisos() {
                     {item.acoes.length > 0 && (
                       <div className="av-acoes">
                         <span className="av-acoes-tit">O que acontece{item.pausa && <span className="chip warn">IA pausa</span>}</span>
+                        {item.etapas && <span className="av-acoes-etapas">Onde: {item.etapas}</span>}
                         <ul>{item.acoes.map((a) => <li key={a}>{a}</li>)}</ul>
                       </div>
                     )}

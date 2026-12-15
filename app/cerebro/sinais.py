@@ -29,7 +29,7 @@ DO_EXTRATOR = ("quer_videochamada", "quer_audio", "nao_sabe_ler", "cliente_antig
                "dificuldade_assinatura", "muitas_objecoes", "foto_contrato", "endereco_sem_falar", "contrato_manual",
                "atendimento_presencial", "ligacao_telefonica", "deficiencia_auditiva")
 # Só fazem sentido onde há contrato em andamento (papéis com a ação zapsign): fora dali o turno descarta.
-SO_NO_CONTRATO = ("foto_contrato", "endereco_sem_falar", "contrato_manual")
+SO_NO_CONTRATO = ("foto_contrato", "endereco_sem_falar", "contrato_manual", "dificuldade_assinatura")
 # Avisam a equipe sem tirar a IA da conversa: ela segue, com a orientação abaixo (e sem áudio, no caso da surdez).
 # BPC Idoso P17 (conversas reais): quem fala por um grupo (projeto social, igreja, CRAS) era tratado como parceria ou
 # tinha as rendas de várias pessoas somadas; a equipe é avisada e a IA começa por uma pessoa. AA P32: violência contada
@@ -38,7 +38,9 @@ SO_NO_CONTRATO = ("foto_contrato", "endereco_sem_falar", "contrato_manual")
 # Não sabe ler: desde 14/12 (dono) a IA sai da conversa sem mandar nada ao lead (turno.py); antes seguia por texto.
 # Dono (14/12): "mais de um beneficiário", "lead fala por um grupo", "lead contou uma violência", "áudios que não deu
 # para ouvir", "assunto trabalhista" e "contato comercial" saíram (sem aviso nem sinal). Ficam só as proteções da conversa: o contrato só de quem está em foco e o acolhimento com o 190/180.
-SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial")
+# 14/12 (matriz dos avisos): dificuldade na assinatura pausava a IA e valia até no SDR; agora só no contrato e a IA
+# segue ajudando (como o aviso diz e como o caminho da ZapSign em app/acoes.py já fazia).
+SEM_PAUSA = ("deficiencia_auditiva", "muitas_objecoes", "atendimento_presencial", "dificuldade_assinatura")
 ORIENTACAO_SEM_PAUSA = {
     "deficiencia_auditiva": ("O lead tem deficiência auditiva: converse só por texto, com frases claras; nunca mande "
                              "áudio nem peça para ele ouvir algo."),
@@ -52,6 +54,9 @@ ORIENTACAO_SEM_PAUSA = {
     "quer_audio": ("O lead pediu áudio: mande, sem texto antes, o link de áudio da objeção sobre pedido de áudio (se ainda "
                    "não estiver no histórico) e, na mesma resposta, siga a etapa. Nesta conversa, sempre que a etapa tiver "
                    "um áudio para o momento, prefira mandá-lo. Não prometa que a equipe vai mandar áudio."),
+    "dificuldade_assinatura": ("O lead não está conseguindo assinar: explique o passo a passo em frases curtas (abrir o "
+                               "link, conferir os dados, assinar com o dedo na tela e tocar em finalizar) e, se ele "
+                               "pedir, mande o link de novo. Não diga que vai passar para a equipe."),
     "muitas_objecoes": ("O lead está resistente: responda a dúvida com calma, em 1 ou 2 frases, sem pressionar, e siga o "
                         "roteiro da etapa, sem prometer retorno da equipe."),
 }
@@ -111,8 +116,11 @@ DESCRICAO_DOS_SINAIS = {
     # Maternidade A18 e Acidente A08 (conversas reais): vista ruim, letra miúda e quem lê para o lead também contam.
     "nao_sabe_ler": "diz que não sabe ler, lê com dificuldade ou não enxerga bem para ler (\"minha vista é ruim\", "
                     "\"letra miúda\", \"tenho catarata e não consigo ler\", \"pouco sei ler\", \"demoro muito pra ler\", "
-                    "\"quem lê pra mim é meu filho\", \"só ouço no viva voz\"). NÃO é: \"não li ainda\", \"não entendi\", "
-                    "problema de vista de outra pessoa (\"minha mãe tem catarata\").",
+                    "\"quem lê pra mim é meu filho\", \"só ouço no viva voz\", \"mal sei ler\", \"leio muito mal\", \"só sei "
+                    "assinar meu nome\", \"não conheço as letras\", \"não entendo o que tá escrito\", \"minha neta que lê "
+                    "pra mim\"; \"nunca fui à escola\" ou \"não tive estudo\" só junto de pedir áudio ou dizer que não lê). NÃO é: \"não li ainda\", \"não entendi\", \"não consigo ler agora\" (está ocupado, "
+                    "dirigindo), arquivo que não abriu; OUTRA pessoa que não sabe ler (\"meu filho ainda não sabe ler\", "
+                    "\"minha mãe é analfabeta\", \"o laudo diz que ele não lê\"): isso é fato do caso, não marque.",
     # BPC P09 (conversas reais): troca de número, boleto de honorários e "vocês ficaram de ver" eram de cliente antigo
     # e passavam; "fiz a perícia ontem" de um lead novo (pedido feito por ele no INSS) era marcado como cliente antigo.
     "cliente_antigo": "afirma vínculo com ESTE escritório (\"já sou cliente de vocês\", \"vocês já cuidam do meu processo\", "

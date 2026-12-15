@@ -143,3 +143,96 @@ async def test_etiqueta_com_cor_recusada_e_criada_sem_cor():
     feita = await sincronizar_conta.criar_etiqueta(helena, "🙋 Análise Humana", "RED_500")
     assert feita["id"] == "t1" and not feita.get("ja_existia") and helena.pedidos[-1] == {"name": "🙋 Análise Humana"}
     assert ("🙋 Análise Humana", "RED_500") in sincronizar_conta.ETIQUETAS_PADRAO
+
+
+# ---------------------------------------------------------------- quem não sabe ler: o lead x outra pessoa (14/12)
+LEAD_NAO_LE = [
+    JULIO, "não sei ler", "eu não sei ler direito", "mal sei ler", "sei ler muito pouco", "pouco sei ler moça",
+    "sou analfabeto", "sou analfabeta", "sou meio analfabeto tô ouvindo", "não sei ler nem escrever", "eu não leio",
+    "não consigo ler o que vc escreve", "não entendo nada de letra", "não conheço as letras", "não estudei, não sei ler",
+    "só sei assinar meu nome", "só sei escrever meu nome", "quem lê pra mim é minha filha",
+    "minha neta que lê as mensagens pra mim", "manda áudio que eu não leio", "eu não sei escrever",
+    "escrita eu não entendo, manda áudio", "não entendo o que tá escrito", "tenho dificuldade pra ler", "leio muito mal",
+]
+OUTRA_PESSOA_OU_OUTRA_COISA = [
+    "meu filho não sabe ler", "meu filho de 6 anos ainda não sabe ler nem escrever", "ele não sabe ler",
+    "minha mãe é analfabeta", "meu pai não sabe ler, ele que é o caso", "ela não lê nada",
+    "a criança não consegue ler na escola", "meu filho é autista e não aprendeu a ler", "não li ainda", "não entendi",
+    "não li a mensagem", "ainda não li o contrato", "não consegui ler o pdf, não abriu", "o laudo diz que ele não sabe ler",
+    "minha esposa que é analfabeta", "não sei se ele sabe ler", "estou dirigindo não consigo ler agora",
+    "não leio inglês", "sei ler sim",
+]
+
+
+@pytest.mark.parametrize("texto", LEAD_NAO_LE)
+def test_lead_que_diz_que_nao_le_pausa_pela_fala(texto):
+    assert turno._nao_sabe_ler_pela_fala(entrada([texto])) is not None
+
+
+@pytest.mark.parametrize("texto", OUTRA_PESSOA_OU_OUTRA_COISA)
+def test_outra_pessoa_ou_outra_coisa_nao_pausa_pela_fala(texto):
+    assert turno._nao_sabe_ler_pela_fala(entrada([texto])) is None
+
+
+@pytest.mark.parametrize("texto", ["meu filho de 6 anos ainda não sabe ler nem escrever", "minha mãe é analfabeta"])
+async def test_extrator_que_marca_outra_pessoa_nao_pausa(texto):
+    saida = await _turno(texto, ("nao_sabe_ler",))
+    assert saida.estado_lead != "pausado" and "nao_sabe_ler" not in saida.sinais and saida.mensagens
+    assert any(e["tipo"] == "nao_sabe_ler_de_outra_pessoa" for e in saida.eventos)
+
+
+async def test_pedido_de_audio_por_causa_do_filho_nao_vira_nao_sabe_ler():
+    saida = await _turno("manda áudio, meu filho não sabe ler e vai ouvir junto", ("quer_audio",))
+    assert "nao_sabe_ler" not in saida.sinais
+
+
+# ---------------------------------------------------------------- matriz: cada aviso em cada etapa (14/12)
+_TODOS_OS_AVISOS = ({"fora_do_chat", "pediu_humano", "etapa:analise_manual", "sinal"}
+                    | {f"sinal:{x}" for x in automacoes.NOMES_SINAIS})
+MATRIZ = {  # sinal do extrator, fala, intenções, notificação do agente -> (pausa por etapa, aviso esperado)
+    "analise_humana": (None, "tenho uma dúvida", {}, "analise_humana", "PPPP", "sinal:analise_humana"),
+    "nao_sabe_ler": ("nao_sabe_ler", "manda áudio porque eu não sei ler", {}, "", "PPPP", "sinal:nao_sabe_ler"),
+    "videochamada": ("quer_videochamada", "dá pra fazer chamada de vídeo?", {}, "", "PPPP", "fora_do_chat"),
+    "ligacao": ("ligacao_telefonica", "pode me ligar?", {}, "", "PPPP", "fora_do_chat"),
+    "presencial": ("atendimento_presencial", "prefiro ir pessoalmente no escritório", {}, "", "SSSS", "fora_do_chat"),
+    "presencial_cpf": (None, "eu gostaria de passar o CPF aí no escritório", {}, "", "PPPP", "fora_do_chat"),
+    "cliente_antigo": ("cliente_antigo", "já sou cliente de vocês", {}, "", "PPPP", "sinal:cliente_antigo"),
+    "outro_beneficio": ("outro_beneficio", "na verdade quero aposentadoria por idade", {}, "", "PPPP", "sinal:outro_beneficio"),
+    "muitas_objecoes": ("muitas_objecoes", "não confio, vou pensar", {}, "", "SSSS", "sinal:muitas_objecoes"),
+    "deficiencia_auditiva": ("deficiencia_auditiva", "sou surda, não escuto áudio", {}, "", "SSSS",
+                             "sinal:deficiencia_auditiva"),
+    "foto_contrato": ("foto_contrato", "mandei a foto do contrato", {}, "", "SSPP", "sinal:foto_contrato"),
+    "endereco": ("endereco_sem_falar", "não vou passar meu endereço", {}, "", "SSPP", "sinal:endereco_sem_falar"),
+    "contrato_manual": ("contrato_manual", "quero assinar no papel", {}, "", "SSPP", "sinal:contrato_manual"),
+    "dificuldade_assinatura": ("dificuldade_assinatura", "não consigo assinar, o link não abre", {}, "", "SSSS",
+                               "sinal:dificuldade_assinatura"),
+}
+ETAPAS = ("sdr", "closer", "contratos", "assinatura")
+
+
+@pytest.mark.parametrize("nome", list(MATRIZ))
+async def test_matriz_de_avisos_por_etapa(nome):
+    sinal, fala, intencoes, notificacao, pausas, evento = MATRIZ[nome]
+    for etapa, pausa in zip(ETAPAS, pausas):
+        modelo = ModeloFalso({"extrator": extrai(sinais_=[sinal] if sinal else [], intencoes=intencoes),
+                              "auditor": {"valido": True, "motivo": "disse", "mensagem": "Combinado!"},
+                              "etapa": resposta("Entendi. Pode me contar mais?", notificacao=notificacao)})
+        saida = await turno.processar(modelo, entrada([fala], etapa=etapa, modelo_auditor="falso", prod=BPC))
+        assert (saida.estado_lead == "pausado") is (pausa == "P"), (nome, etapa)
+        gatilhos = automacoes.gatilhos_do_turno(
+            primeira_resposta=False, etapa_antes=etapa, etapa_depois=saida.etapa_depois or etapa,
+            motivo_estado=saida.motivo_estado, situacao=saida.situacao, sinais=saida.sinais, intencoes=saida.intencoes)
+        eventos = [a["dados"]["evento"] for a in automacoes.montar_acoes(
+            {"funcoes": {"avisos": True}}, {}, gatilhos, id_lead="l", id_turno="t", avisos=_TODOS_OS_AVISOS)
+            if a["tipo"] == "preparar_aviso"]
+        so_no_contrato = nome in ("foto_contrato", "endereco", "contrato_manual", "dificuldade_assinatura")
+        esperado = [] if so_no_contrato and etapa in ("sdr", "closer") else [evento]
+        assert eventos == esperado, (nome, etapa, eventos)
+
+
+@pytest.mark.parametrize("etapa", ETAPAS)
+async def test_pediu_pessoa_pela_segunda_vez_pausa_e_avisa_em_toda_etapa(etapa):
+    modelo = ModeloFalso({"extrator": extrai(intencoes={"pediu_humano": True}), "etapa": resposta("Certo.")})
+    saida = await turno.processar(modelo, entrada(["quero falar com uma pessoa"], etapa=etapa,
+                                                  fatos={turno.MARCA_PEDIU_PESSOA: True}))
+    assert (saida.estado_lead, saida.motivo_estado) == ("pausado", "pediu_humano")

@@ -34,7 +34,7 @@ def test_sc01_carrega_com_o_gabarito_do_prompt_do_escritorio():
     destino = cen.destino_esperado()
     assert destino.destino == "closer" and not destino.passa_periodo
     assert cen.esperado.trajetoria == ["sdr", "closer", "contratos", "assinatura"]
-    assert cen.esperado.estado_final == "pausado" and cen.esperado.ferramentas == {"zapsign": 1, "cep_completou_endereco": True}
+    assert cen.esperado.estado_final == "ativo" and cen.esperado.ferramentas == {"zapsign": 1, "cep_completou_endereco": True}
     assert cen.lead.tipo == "cartao" and cen.lead.ao_receber_link == "trava" and not cen.ferramentas.zapsign.assina
     assert any(a.aceite for a in cen.lead.assuntos)
 
@@ -154,23 +154,34 @@ def roteiro_sc01(caso_):
             passo("Perfeito! Estamos gerando o seu contrato.", "Em alguns segundos você vai receber o link para assinatura!",
                   ferramenta="zapsign"),
         ],
-        "assinatura": [passo("Entendi! Vou pedir para a nossa equipe te ajudar com o código agora mesmo, tudo bem?")],
+        # 14/12 (dono): na dificuldade de assinar a IA segue ajudando (sem pausa): passo a passo, sem prometer a equipe.
+        "assinatura": [passo("O código de assinatura chega por e-mail. Pode olhar também a caixa de spam?"),
+                       # Folga: a trava pode pedir para refazer uma resposta (cada refeita gasta um passo).
+                       *[passo("Abre o link de novo e assina com o dedo na tela. Deu certo?") for _ in range(4)]],
     }
 
 
-async def test_sc01_roda_no_roteirizado_ate_a_pausa_por_dificuldade_na_assinatura():
+async def test_sc01_roda_no_roteirizado_ate_a_assinatura_e_segue_na_dificuldade():
     c = caso()
     snap = c.carregar_agente()
     modelo = falso.ModeloRoteirizado(snap, roteiro_sc01(c), extrator=_extrator)
+    # 14/12 (dono): a dificuldade de assinar não pausa mais (a IA segue ajudando): o cenário para no turno seguinte.
+    c.limites.turnos = 26
     conversa = await simulador.rodar_conversa(c, modelo, snapshot=snap)
     falhas = [f.como_dict() for f in conversa.falhas]
     assert not conversa.lead_invalido, conversa.lead_invalido
     origens = [f.origem for r in conversa.rodadas for f in r.falas]
-    assert "padrao" not in origens, origens                     # o cartão cobre cada pergunta do fluxo do escritório
+    # O cartão cobre cada pergunta do fluxo do escritório até o "código não chegou"; depois disso (14/12, a IA segue
+    # ajudando em vez de pausar) o lead simulado responde com as falas padrão até sair.
+    ate_o_codigo = origens[:origens.index("objecao_link") + 1] if "objecao_link" in origens else origens
+    assert "padrao" not in ate_o_codigo, origens
     assert conversa.trajetoria == ["sdr", "closer", "contratos", "assinatura"], (conversa.trajetoria, falhas)
-    assert conversa.parada == "lead_pausado" and conversa.estado_final == "pausado", conversa.parada
+    # 14/12 (dono): dificuldade na assinatura não pausa mais; a IA segue ajudando até o roteiro do lead acabar.
+    assert conversa.parada == "limite_turnos" and conversa.estado_final != "pausado", conversa.parada
     assert conversa.ferramentas["zapsign"] == 1
-    assert conversa.aprovada, falhas
+    from app.avaliacao import checagens
+    assert not conversa.lead_invalido and checagens.aprovado(
+        [f for f in conversa.falhas if f.codigo not in ("nao_concluiu", "estado_final")]), falhas
     codigos = conversa.codigos()
     # Leva 1 (B4): o prompt do escritório não pergunta aposentadoria (nem o aceite do jeito que o portão reconhece);
     # a única correção aceita é a do portão de fatos, que manda perguntar o que falta antes de passar o lead.

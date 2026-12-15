@@ -51,8 +51,8 @@ def test_sinais_do_contrato_so_nos_papeis_do_contrato():
     sdr = sinais.do_papel(sinais.SINAIS, {"notificacao": True, "acoes": []})
     contratos = sinais.do_papel(sinais.SINAIS, {"notificacao": True, "acoes": ["zapsign", "buscar_cep"]})
     assert "foto_contrato" not in sdr and "contrato_manual" not in sdr and "endereco_sem_falar" not in sdr
-    assert "nao_sabe_ler" in sdr and "dificuldade_assinatura" in sdr
-    assert {"foto_contrato", "contrato_manual", "endereco_sem_falar"} <= set(contratos)
+    assert "nao_sabe_ler" in sdr and "dificuldade_assinatura" not in sdr          # 14/12: só no contrato
+    assert {"foto_contrato", "contrato_manual", "endereco_sem_falar", "dificuldade_assinatura"} <= set(contratos)
     assert sinais.do_papel(sinais.SINAIS, {"notificacao": False, "acoes": ["zapsign"]}) == ()
 
 

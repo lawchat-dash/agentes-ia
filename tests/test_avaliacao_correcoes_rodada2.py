@@ -85,7 +85,8 @@ def test_cortada_por_laco_vira_uma_so_nao_avaliado():
                                   "faltou_obrigatorio"}, [f.como_dict() for f in falhas]
     nao = [f for f in falhas if f.codigo == "nao_avaliado"]
     assert len(nao) == 1 and nao[0].gravidade == MEDIA
-    for item in ("contrato gerado", "zapsign", "CEP", "estado final", "fato email", "obrigatório da etapa contratos"):
+    # 14/12: o sc01 termina ativo (sem pausa), então o estado final confere e não entra na lista.
+    for item in ("contrato gerado", "zapsign", "CEP", "fato email", "obrigatório da etapa contratos"):
         assert item in nao[0].evidencia, nao[0].evidencia
 
 

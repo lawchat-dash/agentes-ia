@@ -693,6 +693,11 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.eventos.append(_evento("sinal_recusado", "info", "lawchat",
                                      "Sinal deficiencia_auditiva não confirmado: quem não ouve é o beneficiário, não o "
                                      "lead.", sinal="deficiencia_auditiva"))
+    if "nao_sabe_ler" in extracao.sinais and _so_outra_pessoa_nao_le(entrada):
+        # 14/12: "meu filho ainda não sabe ler" é fato do caso (BPC), não um lead que não lê: a IA segue.
+        extracao.sinais = [s for s in extracao.sinais if s != "nao_sabe_ler"]
+        saida.eventos.append(_evento("nao_sabe_ler_de_outra_pessoa", "info", "lawchat", "Quem não sabe ler é outra "
+                                     "pessoa, não o lead: a IA segue.", texto=" ".join(entrada.novas)[:200]))
     if catalogo:
         _nome_de_quem_recebe(entrada, produto, extracao, saida)
         _dados_da_crianca_pela_pergunta(entrada, produto, extracao, saida)
@@ -858,7 +863,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # Mas "manda áudio porque não sei ler" é outro caso: a equipe assume (notificação de não sabe ler, IA pausada).
         audio_de_novo = False
         if "quer_audio" in validos and "nao_sabe_ler" not in validos and _NAO_SABE_LER.search(
-                normalizar_texto(" ".join(entrada.novas))):
+                normalizar_texto(" ".join(entrada.novas))) and not _so_outra_pessoa_nao_le(entrada):
             validos = ["nao_sabe_ler"] + validos
             saida.sinais = validos
             saida.eventos.append(_evento("nao_sabe_ler_pelo_texto", "info", "lawchat", "O lead pediu áudio dizendo que não "
@@ -4310,16 +4315,46 @@ def _audios_nao_ouvidos_seguidos(entrada: Entrada, saida: Saida, etapa: str) -> 
 
 
 # Só a frase inequívoca (sem "minha vista", "não enxergo": no Auxílio-Acidente isso costuma ser a sequela).
-_NAO_SABE_LER_INEQUIVOCO = re.compile(
-    r"\bnao (?:sei|consigo|sabe|aprendi a) (?:ler|le)\b|\bnao leio\b|analfabet|\bpouco sei ler\b|\bsei ler pouco\b|"
-    r"\bnao entendo (?:nada )?(?:de )?letras?\b|\bquem le (?:pra|para) mim\b|\bnao sei (?:ler nem )?escrever\b")
+# 14/12 (dono): frases de quem diz que ELE MESMO não sabe ler. Valem sem o extrator; nunca as de outra pessoa ("meu
+# filho não sabe ler" é fato do caso no BPC). As de "pra mim" já são da primeira pessoa (sem a trava do sujeito).
+_NAO_LE_PRA_MIM = re.compile(r"\bquem le (?:as mensagens |isso |tudo )?(?:pra|para) mim\b|"
+                             r"\b(?:que|e quem) le (?:as mensagens |isso |tudo )?(?:pra|para) mim\b")
+_NAO_LE_EU = re.compile(
+    r"\bnao (?:sei|consigo|aprendi a) ler\b(?! (?:agora|ainda|isso|esse|essa|ingles|pdf|arquivo|(?:o|a|os|as) "
+    r"(?:pdf|arquivo|contrato|laudo|documento|mensage|foto|link|print)))|"
+    r"\bnao leio\b(?! (?:ingles|agora|ainda|o |a ))|\banalfabet\w*|\bmal sei ler\b|\bsei ler (?:muito )?pouco\b|"
+    r"\bpouco sei ler\b|\bleio (?:muito )?mal\b|\b(?:tenho |com )?dificuldade (?:pra|para|de) ler\b|"
+    r"\bnao (?:conheco|entendo|sei) (?:nada de |nada das |as )?letras?\b|\bescrita eu nao entendo\b|"
+    r"\bnao entendo (?:o que (?:ta|esta|vc escreve|voce escreve)|o que esta escrito|o que ta escrito|escrita)\b|"
+    r"\bso sei (?:assinar|escrever) (?:o |meu )?nome\b|\bnao sei (?:ler nem |ler e nem )?escrever\b")
+# Sujeito que é outra pessoa, logo antes da frase ("meu filho ... não sabe ler", "ela é analfabeta").
+_OUTRA_PESSOA = re.compile(
+    r"\b(?:meu|minha|meus|minhas|o|a|seu|sua|nosso|nossa) (?:filh|mae|pai|esposa|esposo|marido|net|crianc|menin|irm|av|"
+    r"sogr|tia|tio|sobrinh|cunhad|genro|nora|enteado|enteada|companheir|bebe)\w*|\b(?:ele|ela|eles|elas|laudo)\b")
+
+
+def _nao_le_de_quem_fala(texto: str) -> str | None:
+    """Trecho (texto já normalizado) em que quem escreve diz que ele mesmo não sabe ler; ignora outra pessoa."""
+    if achado := _NAO_LE_PRA_MIM.search(texto):
+        return texto[max(0, achado.start() - 40):achado.end() + 40]
+    for achado in _NAO_LE_EU.finditer(texto):
+        antes = re.split(r"[.!?,;\n]| mas | porem ", texto[max(0, achado.start() - 45):achado.start()])[-1]
+        if _OUTRA_PESSOA.search(antes) and not re.search(r"\beu\b", antes):
+            continue                                       # "meu filho não sabe ler": fato do caso, não do lead
+        return texto[max(0, achado.start() - 40):achado.end() + 40]
+    return None
 
 
 def _nao_sabe_ler_pela_fala(entrada: Entrada) -> str | None:
     """Trecho em que o lead, nas mensagens novas, diz com todas as letras que não sabe ler (ou None)."""
+    return _nao_le_de_quem_fala(normalizar_texto(_do_proprio_lead(entrada.novas)))
+
+
+def _so_outra_pessoa_nao_le(entrada: Entrada) -> bool:
+    """O lote fala de leitura só de outra pessoa ("meu filho não sabe ler"), sem o lead dizer que ele não lê."""
     texto = normalizar_texto(_do_proprio_lead(entrada.novas))
-    achado = _NAO_SABE_LER_INEQUIVOCO.search(texto)
-    return texto[max(0, achado.start() - 40):achado.end() + 40] if achado else None
+    return bool(re.search(r"\b(?:sabe|sabem|consegue|conseguem|aprendeu) ler\b|analfabet|\ble\b", texto)
+                and _OUTRA_PESSOA.search(texto)) and not _nao_le_de_quem_fala(texto)
 
 
 def _nao_sabe_ler(entrada: Entrada, saida: Saida) -> bool:
