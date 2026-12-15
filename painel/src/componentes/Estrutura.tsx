@@ -17,6 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { secoesDo } from "../telas/agenteSecoes";
 import { useSessao } from "../sessao";
 import { Modal, useCarregar } from "./ui";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AvisoSaldo } from "./AvisoSaldo";
 import { SaldoTopo } from "./SaldoTopo";
 import { CentralNotificacoes } from "./CentralNotificacoes";
@@ -218,7 +219,29 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
           {lawchat && !impersonando && !modoAdmin && (
             <Link to="/admin/escritorios" className="lc-btn-admin" title="Entrar no modo superadmin"><ShieldCheck />Admin</Link>
           )}
-          {eu && <span className="lc-topo-av" title={`${eu.nome} · ${NOME_PAPEL[eu.papel]}`}>{lawchat ? <img src={fotoLawChat} alt="" className="lc-av-foto" /> : iniciaisDe(eu.nome)}</span>}
+          {eu && (
+            // 15/12 (dono): a foto do topo abre o menu da conta, com "Sair da conta" (no menu do topo não há a barra
+            // lateral, onde o Sair ficava).
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" className="lc-topo-av lc-topo-av-btn" title={`${eu.nome} · ${NOME_PAPEL[eu.papel]}`} aria-label="Menu da conta">
+                  {lawchat ? <img src={fotoLawChat} alt="" className="lc-av-foto" /> : iniciaisDe(eu.nome)}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={8} className="lc-menu-conta">
+                <DropdownMenuLabel className="lc-menu-conta-quem">
+                  <b>{eu.nome}</b>
+                  <span>{NOME_PAPEL[eu.papel]}{subtitulo ? ` · ${subtitulo}` : ""}</span>
+                  {!eu.email.endsWith(".helena.local") && <small>{eu.email}</small>}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {podeGerir && escritorio && (
+                  <DropdownMenuItem onSelect={() => navegarConta("/configuracoes")}><Settings size={15} />Configurações</DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={() => void sair()} className="lc-menu-conta-sair"><LogOut size={15} />Sair da conta</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
     </>
   );
