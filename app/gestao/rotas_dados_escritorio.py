@@ -99,10 +99,38 @@ def _obj(valor: Any) -> dict[str, Any]:
     return valor if isinstance(valor, dict) else {}
 
 
-async def ler_dados(pool: Any, id_escritorio: str) -> dict[str, str]:
+async def ler_dados(pool: Any, id_escritorio: str, *, com_agentes: bool = True) -> dict[str, str]:
     config = await pool.fetchval("select config from agentesia_escritorios where id = $1::uuid", id_escritorio)
     dados = _obj(_obj(config).get("dados_escritorio"))
-    return {k: str(v) for k, v in dados.items() if k in CHAVES and isinstance(v, (str, int, float)) and str(v).strip()}
+    valores = {k: str(v) for k, v in dados.items() if k in CHAVES and isinstance(v, (str, int, float)) and str(v).strip()}
+    # 15/12 (Renata): conta ativada antes desta tela tem os dados só nas variáveis do agente (NOME ESCRITORIO, CNPJ,
+    # Endereço...). O que falta aqui vem de lá, para o cliente não ver tudo vazio nem ter de digitar de novo.
+    if not com_agentes:
+        return valores
+    return {**await dados_dos_agentes(pool, id_escritorio, _obj(config)), **valores}
+
+
+async def dados_dos_agentes(pool: Any, id_escritorio: str, config_escritorio: dict[str, Any] | None = None) -> dict[str, str]:
+    """Os campos desta tela lidos das variáveis dos agentes do escritório (o mais novo primeiro). "Não tenho" não volta."""
+    from app.cerebro import catalogo
+    nao_tem = set((config_escritorio or {}).get("dados_escritorio_nao_tem") or [])
+    linhas = await pool.fetch(
+        """select config from agentesia_agentes where id_escritorio = $1::uuid and situacao <> 'arquivado'
+            order by criado_em desc""", id_escritorio)
+    achados: dict[str, str] = {}
+    for linha in linhas:
+        variaveis = _obj(_obj(linha["config"]).get("variables"))
+        por_chave = {catalogo.chave_da_variavel(str(k)): str(v).strip() for k, v in variaveis.items()
+                     if isinstance(v, (str, int, float)) and str(v).strip()}
+        for campo in CAMPOS:
+            if campo["chave"] in achados or campo["chave"] in nao_tem:
+                continue
+            for nome in campo["preenche"]:
+                valor = por_chave.get(catalogo.chave_da_variavel(nome))
+                if valor and not valor.startswith("{{"):
+                    achados[campo["chave"]] = valor[:MAX_CAMPO]
+                    break
+    return achados
 
 
 async def ler_nao_tem(pool: Any, id_escritorio: str) -> list[str]:
@@ -210,7 +238,7 @@ async def salvar_dados(dados: DadosEscritorio, pedido: Request, ctx: Contexto = 
     if not limpos.get("nome"):
         raise HTTPException(400, "Preencha pelo menos o nome do escritório.")
     repo = _repo(pedido)
-    antes = await ler_dados(repo.pool, ctx.escritorio())
+    antes = await ler_dados(repo.pool, ctx.escritorio(), com_agentes=False)   # só o que a tela gravou
     await repo.pool.execute(
         """update agentesia_escritorios
               set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('dados_escritorio', $2::jsonb,

@@ -62,6 +62,9 @@ async def _situacao(pool: Any, id_escritorio: str) -> dict[str, Any]:
     agentes_total = await pool.fetchval(
         "select count(*) from agentesia_agentes where id_escritorio = $1::uuid and situacao <> 'arquivado'", id_escritorio) or 0
     dados = config.get("dados_escritorio") or {}
+    if not dados.get("nome"):       # 15/12: conta antiga com os dados só nas variáveis do agente
+        from app.gestao.rotas_dados_escritorio import dados_dos_agentes
+        dados = await dados_dos_agentes(pool, id_escritorio, config)
     return {
         "canais": int(canais),
         "crm": bool(crm.get("id_painel") and etapas.get("SDR")),
@@ -77,8 +80,10 @@ async def ler_guia(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str
     situacao = await _situacao(_repo(pedido).pool, ctx.escritorio())
     guia = situacao.pop("guia")
     concluido = bool(guia.get("concluido_em"))
-    # Trava o painel até o guia terminar, em toda conta (com ou sem agente no ar).
-    obrigatorio = not concluido
+    # Trava o painel até o guia terminar. 15/12 (dono, Renata): conta que já está no ar (número, CRM e agente ativo)
+    # não precisa do guia e não é mais forçada para ele.
+    pronta = situacao["canais"] > 0 and situacao["crm"] and situacao["agentes_ativos"] > 0
+    obrigatorio = not concluido and not pronta
     return {"obrigatorio": obrigatorio,"etapas": ETAPAS, "etapa": guia.get("etapa") or 1, "parte": guia.get("parte") or 1,
             "concluido": bool(guia.get("concluido_em")), "concluido_em": guia.get("concluido_em"),
             "atualizado_em": guia.get("atualizado_em"), "situacao": situacao}
