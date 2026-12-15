@@ -41,6 +41,15 @@ class LeitorFalso:
     async def gravar_chamadas(self, *, id_escritorio, id_lead, chamadas):
         self.gravadas.append((id_escritorio, id_lead, chamadas))
 
+    perguntas: list = []
+
+    async def gravar_pergunta(self, *, contexto, id_atendimento, pergunta, resposta, chamadas):
+        self.perguntas = [*self.perguntas, {"pergunta": pergunta, "resposta": resposta, "atendimento": id_atendimento,
+                                            "criado_em": T0, "duracao_ms": 1200}]
+
+    async def historico(self, *, id_conta, id_contato, limite):
+        return self.perguntas[-limite:] if self.contexto else None
+
 
 CORPO = {"pergunta": "Qual o nome dele?", "id_da_conta": str(uuid.uuid4()), "id_do_contato": "c1",
          "id_do_atendimento": "s1"}
@@ -151,6 +160,41 @@ async def test_falha_do_modelo_avisa_e_grava_a_tentativa_paga():
     assert resposta.texto == servico.FALHOU and leitor.gravadas[0][2][0].tokens_entrada == 900
 
 
+async def test_continuidade_leva_as_perguntas_anteriores_e_guarda_a_nova():
+    leitor = LeitorFalso(_contexto())
+    modelo = ModeloFalso({servico.PAPEL: {"resposta": "Em março de 2023."}})
+    anteriores = [{"pergunta": f"p{i}", "resposta": f"r{i}"} for i in range(9)] + [{"pergunta": "sem resposta"}, "lixo"]
+    resposta = await servico.perguntar(leitor, modelo, {**CORPO, "pergunta": "E quando foi?", "historico": anteriores})
+    conteudo = modelo.pedidos[0]["conteudo"]
+    assert "CONSULTA ATÉ AQUI:" in conteudo and "Pergunta: p8\nSua resposta: r8" in conteudo
+    assert "p2" not in conteudo and "sem resposta" not in conteudo                     # só as 6 últimas, só pares
+    assert conteudo.index("CONSULTA ATÉ AQUI") < conteudo.index("PERGUNTA:\nE quando foi?")
+    assert "continuação" in modelo.pedidos[0]["sistema"]
+    assert resposta.texto == "Em março de 2023."
+    assert leitor.perguntas[-1] == {"pergunta": "E quando foi?", "resposta": "Em março de 2023.", "atendimento": "s1",
+                                    "criado_em": T0, "duracao_ms": 1200}
+    assert await servico.historico(leitor, CORPO) == [{"pergunta": "E quando foi?", "resposta": "Em março de 2023.",
+                                                       "em": T0.isoformat(), "segundos": 1.2}]
+
+
+async def test_aviso_nao_entra_no_historico_e_erro_ao_guardar_nao_tira_a_resposta():
+    sem_saldo = LeitorFalso(_contexto(), bloqueado=True)
+    await servico.perguntar(sem_saldo, ModeloFalso({}), CORPO)
+    assert sem_saldo.perguntas == []
+
+    class Quebra(LeitorFalso):
+        async def gravar_pergunta(self, **_):
+            raise RuntimeError("sem a tabela")
+
+        async def historico(self, **_):
+            raise RuntimeError("sem a tabela")
+
+    leitor = Quebra(_contexto())
+    resposta = await servico.perguntar(leitor, ModeloFalso({servico.PAPEL: {"resposta": "ok"}}), CORPO)
+    assert resposta.texto == "ok" and await servico.historico(leitor, CORPO) == []
+    assert await servico.historico(leitor, {"id_da_conta": "x"}) == []
+
+
 # ----------------------------------------------------------------------------- HTTP
 def _cliente(app):
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://analista")
@@ -171,6 +215,19 @@ async def test_http_responde_texto_no_caminho_novo_e_no_do_n8n():
         assert (await cliente.get("/saude")).json()["app"] == "analista"
 
 
+async def test_http_historico_da_tela():
+    leitor = LeitorFalso(_contexto())
+    app = criar_app(leitor, ModeloFalso({servico.PAPEL: {"resposta": "João."}}))
+    async with _cliente(app) as cliente:
+        assert (await cliente.get("/historico", params=CORPO)).json() == {"itens": []}
+        await cliente.post("/perguntar", json=CORPO)
+        itens = (await cliente.get("/historico", params=CORPO)).json()["itens"]
+        assert [(i["pergunta"], i["resposta"]) for i in itens] == [("Qual o nome dele?", "João.")]
+    fora = criar_app(LeitorFalso(None), ModeloFalso({}))
+    async with _cliente(fora) as cliente:
+        assert (await cliente.get("/historico", params=CORPO)).json() == {"itens": []}
+
+
 async def test_http_com_chave(monkeypatch):
     monkeypatch.setenv("AGENTESIA_ANALISTA_CHAVE", "segredo")
     app = criar_app(LeitorFalso(_contexto()), ModeloFalso({servico.PAPEL: {"resposta": "ok"}}))
@@ -178,6 +235,8 @@ async def test_http_com_chave(monkeypatch):
         assert (await cliente.post("/perguntar", json=CORPO)).status_code == 401
         assert (await cliente.post("/perguntar?chave=errada", json=CORPO)).status_code == 401
         assert (await cliente.post("/perguntar", json=CORPO, headers={"x-chave": "segredo"})).text == "ok"
+        assert (await cliente.get("/historico", params=CORPO)).status_code == 401
+        assert (await cliente.get("/historico", params={**CORPO, "chave": "segredo"})).status_code == 200
 
 
 def test_consumo_mostra_o_analista_separado():
@@ -239,12 +298,27 @@ async def test_leitura_no_banco_de_verdade():
         assert await leitor.ler(id_conta=str(uuid.uuid4()), id_contato=contato, id_atendimento=None) is None
         assert await leitor.ler(id_conta="nao-e-uuid", id_contato=contato, id_atendimento=None) is None
 
-        modelo = ModeloFalso({servico.PAPEL: {"resposta": "João."}})
+        class ComCusto:                        # chamada com preço (custo zero o banco marca como isenta)
+            async def gerar(self, **_):
+                from app.modelo import Resultado
+                return Resultado({"resposta": "João."}, [Chamada(papel=servico.PAPEL, modelo="gpt-6-luna", tokens_entrada=9000,
+                                                                tokens_saida=200, custo_usd=0.0010, duracao_ms=900)])
+
+        modelo = ComCusto()
         resposta = await servico.perguntar(leitor, modelo, {"pergunta": "nome?", "id_da_conta": conta,
                                                              "id_do_contato": contato, "id_do_atendimento": "sessao-1"})
         assert resposta.texto == "João."
-        linha = await pool.fetchrow("select papel, id_lead::text as id_lead from agentesia_chamadas_ia where id_escritorio = $1", esc)
-        assert linha["papel"] == "analista_conversa" and linha["id_lead"] == lead
+        linha = await pool.fetchrow("""select papel, id_lead::text as id_lead, id_agente::text as id_agente, cobranca,
+                                              custo_brl::float8 as custo_brl from agentesia_chamadas_ia where id_escritorio = $1""", esc)
+        # entra no consumo e no saldo do escritório (pendente = vai ser debitada), no agente do lead
+        assert linha["papel"] == "analista_conversa" and linha["id_lead"] == lead and linha["cobranca"] == "pendente"
+        assert linha["custo_brl"] > 0 and linha["id_agente"] is not None
+        # histórico (025): guardado por contato, lido de volta só pela mesma conta
+        itens = await leitor.historico(id_conta=conta, id_contato=contato, limite=50)
+        assert [(i["pergunta"], i["resposta"]) for i in itens] == [("nome?", "João.")]
+        assert await leitor.historico(id_conta=str(uuid.uuid4()), id_contato=contato, limite=50) is None
+        guardada = await pool.fetchrow("select id_lead::text as id_lead, id_atendimento, tokens from agentesia_analista_perguntas where id_escritorio = $1", esc)
+        assert guardada["id_lead"] == lead and guardada["id_atendimento"] == "sessao-1" and guardada["tokens"] > 0
     finally:
         await fechar_pool(pool)
 
@@ -255,7 +329,8 @@ async def test_tela_do_chat_no_endereco_novo_e_no_do_painel_antigo():
         for caminho in ("/", "/resumos-panel?id_da_conta=x&id_do_contato=y"):
             r = await cliente.get(caminho)
             assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
-            assert "O que você quer saber" in r.text and "'perguntar'" in r.text
+            assert "O que você quer saber" in r.text and "'perguntar'" in r.text and "'historico'" in r.text
+            assert "Law IA" in r.text and "radial-gradient" not in r.text                 # nome novo, sem o brilho verde
             assert "#F3F6F4" in r.text and "Instrument Serif" in r.text          # fundo claro e fontes do painel
             assert "webhook.lawchats" not in r.text                             # não chama mais o n8n
 

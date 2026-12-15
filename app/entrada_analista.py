@@ -3,6 +3,7 @@
 Rodar:  uvicorn app.entrada_analista:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*
 
 GET / (ou /resumos-panel): a tela de chat, com os ids no endereço.
+GET /historico?id_da_conta=...&id_do_contato=...: as perguntas já feitas sobre o contato (migração 025).
 POST /perguntar (e o caminho antigo do n8n, /webhook/sqlchatmemorianovo) com o mesmo corpo que o botão já manda:
   {"pergunta": "...", "id_da_conta": "<companyId>", "id_do_contato": "<contactId>", "id_do_atendimento": "<sessionId>"}
 Responde em texto puro (igual ao n8n), sempre com 200; a situação vai no
@@ -75,12 +76,25 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
     app.add_api_route("/", tela, methods=["GET"])
     app.add_api_route("/resumos-panel", tela, methods=["GET"])
 
-    async def responder(pedido: Request) -> PlainTextResponse:
+    def chave_ok(pedido: Request) -> bool:
         chave = os.environ.get("AGENTESIA_ANALISTA_CHAVE", "").strip()
-        if chave:
-            dada = pedido.headers.get("x-chave") or pedido.query_params.get("chave") or ""
-            if not hmac.compare_digest(dada.encode(), chave.encode()):
-                return PlainTextResponse("Chave inválida.", status_code=401)
+        if not chave:
+            return True
+        dada = pedido.headers.get("x-chave") or pedido.query_params.get("chave") or ""
+        return hmac.compare_digest(dada.encode(), chave.encode())
+
+    async def historico(pedido: Request) -> JSONResponse:
+        """Perguntas já feitas sobre este contato (a tela mostra ao abrir). Mesmos ids do endereço da tela."""
+        if not chave_ok(pedido):
+            return JSONResponse({"itens": [], "erro": "Chave inválida."}, status_code=401)
+        itens = await servico.historico(app.state.leitor, dict(pedido.query_params))
+        return JSONResponse({"itens": itens}, headers={"cache-control": "no-store"})
+
+    app.add_api_route("/historico", historico, methods=["GET"])
+
+    async def responder(pedido: Request) -> PlainTextResponse:
+        if not chave_ok(pedido):
+            return PlainTextResponse("Chave inválida.", status_code=401)
         try:
             corpo = await pedido.json()
         except ValueError:

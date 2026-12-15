@@ -21,8 +21,11 @@ _MENSAGENS = [("lead", "Boa tarde, vi o anúncio do auxílio-acidente"), ("ia", 
 
 
 class _LeitorDemo:
+    def __init__(self) -> None:
+        self.perguntas: list[dict] = []          # histórico em memória (some ao reiniciar)
+
     async def ler(self, **_):
-        return Contexto(id_escritorio="demo", id_lead="demo",
+        return Contexto(id_escritorio="demo", id_lead="demo", id_contato="demo",
                         situacao=[{"agente": "Júlia", "produto": "auxilio_acidente", "etapa": "closer", "estado": "ativo"}],
                         mensagens=[{"autor": a, "tipo": "texto", "texto": t, "texto_extraido": None,
                                     "enviada_em": _T0 + timedelta(minutes=i)} for i, (a, t) in enumerate(_MENSAGENS)])
@@ -32,6 +35,13 @@ class _LeitorDemo:
 
     async def gravar_chamadas(self, **_):
         return None
+
+    async def gravar_pergunta(self, *, pergunta, resposta, chamadas, **_):
+        self.perguntas.append({"pergunta": pergunta, "resposta": resposta, "criado_em": datetime.now(timezone.utc),
+                               "duracao_ms": sum(c.duracao_ms or 0 for c in chamadas) or 800})
+
+    async def historico(self, *, limite, **_):
+        return self.perguntas[-limite:]
 
 
 async def _responder(_sistema: str, conteudo: str) -> dict:

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
+import time
 import uuid
 from typing import Any
 
@@ -20,6 +22,7 @@ from app.analista.servico import Contexto
 from app.banco.postgres import _reset_do_pool
 from app.modelo import Chamada
 
+log = logging.getLogger("agentesia.analista")
 LIMITE_DE_MENSAGENS = 3000      # as mais recentes; acima disso o texto já seria cortado pelo tamanho
 
 
@@ -48,6 +51,8 @@ async def fechar_pool(pool: Any) -> None:
 class LeitorPostgres:
     def __init__(self, pool: Any) -> None:
         self.pool = pool
+        self._historico: bool | None = None          # a tabela da 025 existe?
+        self._historico_ate = 0.0
 
     async def ler(self, *, id_conta: str, id_contato: str, id_atendimento: str | None) -> Contexto | None:
         id_conta = _uuid(id_conta)
@@ -57,14 +62,19 @@ class LeitorPostgres:
             async with conexao.transaction(readonly=True):
                 return await self._ler(conexao, id_conta, str(id_contato), id_atendimento)
 
-    async def _ler(self, conexao: Any, id_conta: str, id_contato_helena: str,
-                   id_atendimento: str | None) -> Contexto | None:
-        dono = await conexao.fetchrow(
+    @staticmethod
+    async def _dono(conexao: Any, id_conta: str, id_contato_helena: str) -> Any:
+        """O contato da Helena dentro do escritório desta conta (nunca o de outro escritório)."""
+        return await conexao.fetchrow(
             """select e.id::text as id_escritorio, c.id::text as id_contato
                from agentesia_escritorios e
                join agentesia_contatos c on c.id_escritorio = e.id
                where e.id_conta_helena = $1::uuid and c.id_contato_helena = $2
                limit 1""", id_conta, id_contato_helena)
+
+    async def _ler(self, conexao: Any, id_conta: str, id_contato_helena: str,
+                   id_atendimento: str | None) -> Contexto | None:
+        dono = await self._dono(conexao, id_conta, id_contato_helena)
         if dono is None:
             return None
         leads = [dict(l) for l in await conexao.fetch(
@@ -105,7 +115,8 @@ class LeitorPostgres:
                 except ValueError:
                     pass
         situacao = [{k: l.get(k) for k in ("agente", "produto", "etapa", "estado", "motivo")} for l in leads]
-        return Contexto(id_escritorio=dono["id_escritorio"], id_lead=principal["id"], situacao=situacao,
+        return Contexto(id_escritorio=dono["id_escritorio"], id_lead=principal["id"], id_contato=dono["id_contato"],
+                        situacao=situacao,
                         resumo=resumo, fatos=fatos, mensagens=mensagens)
 
     async def bloqueado(self, id_escritorio: str) -> bool:
@@ -113,3 +124,46 @@ class LeitorPostgres:
 
     async def gravar_chamadas(self, *, id_escritorio: str, id_lead: str | None, chamadas: list[Chamada]) -> None:
         await cobranca.gravar_chamadas(self.pool, id_escritorio=id_escritorio, chamadas=chamadas, id_lead=id_lead)
+
+    async def gravar_pergunta(self, *, contexto: Contexto, id_atendimento: str | None, pergunta: str, resposta: str,
+                              chamadas: list[Chamada]) -> None:
+        """Guarda a pergunta e a resposta (migração 025). Sem a tabela, avisa uma vez no log e segue."""
+        if not contexto.id_contato or not await self._tem_historico():
+            return
+        await self.pool.execute(
+            """insert into agentesia_analista_perguntas (id_escritorio, id_contato, id_lead, id_atendimento, pergunta,
+                                                          resposta, modelo, tokens, custo_usd, duracao_ms)
+               values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10)""",
+            contexto.id_escritorio, contexto.id_contato, contexto.id_lead, id_atendimento, pergunta, resposta,
+            next((c.modelo for c in chamadas if c.sucesso), chamadas[0].modelo if chamadas else None),
+            sum((c.tokens_entrada or 0) + (c.tokens_saida or 0) + (c.tokens_cache or 0) for c in chamadas),
+            sum(c.custo_usd or 0 for c in chamadas), sum(c.duracao_ms or 0 for c in chamadas) or None)
+
+    async def historico(self, *, id_conta: str, id_contato: str, limite: int) -> list[dict[str, Any]] | None:
+        id_conta = _uuid(id_conta)
+        if not id_conta or not await self._tem_historico():
+            return None
+        async with self.pool.acquire() as conexao:
+            async with conexao.transaction(readonly=True):
+                dono = await self._dono(conexao, id_conta, str(id_contato))
+                if dono is None:
+                    return None
+                linhas = await conexao.fetch(
+                    """select * from (
+                         select pergunta, resposta, criado_em, duracao_ms from agentesia_analista_perguntas
+                         where id_contato = $1::uuid and id_escritorio = $2::uuid
+                         order by criado_em desc limit $3) recentes
+                       order by criado_em""", dono["id_contato"], dono["id_escritorio"], int(limite))
+        return [dict(l) for l in linhas]
+
+    async def _tem_historico(self) -> bool:
+        """A tabela da 025 existe? Guardado depois da 1ª resposta positiva; sem ela, confere de novo a cada 5 min."""
+        agora = time.monotonic()
+        if self._historico is True or (self._historico is False and agora < self._historico_ate):
+            return bool(self._historico)
+        tem = bool(await self.pool.fetchval("select to_regclass('public.agentesia_analista_perguntas') is not null"))
+        if not tem:
+            log.warning("analista: sem a migração 025 (agentesia_analista_perguntas): histórico desligado")
+            self._historico_ate = agora + 300
+        self._historico = tem
+        return tem

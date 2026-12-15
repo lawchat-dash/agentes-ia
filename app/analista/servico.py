@@ -23,6 +23,8 @@ MAX_TOKENS = 1500
 CORTE_POR_MENSAGEM = 2000        # caracteres de cada mensagem
 CORTE_DA_CONVERSA = 120_000      # ~30 mil tokens; passou disso fica o FIM da conversa (a ficha cobre o começo)
 CORTE_DA_PERGUNTA = 1000
+HISTORICO_MAXIMO = 6            # perguntas anteriores da consulta que voltam ao modelo (as mais recentes)
+CORTE_DO_HISTORICO = 1500       # caracteres de cada pergunta ou resposta anterior
 FUSO = fuso("America/Sao_Paulo")
 
 MIDIA = {"audio": "áudio", "video": "vídeo", "imagem": "imagem", "documento": "documento", "figurinha": "figurinha",
@@ -42,6 +44,7 @@ Você recebe:
   - AUTOMAÇÃO: mensagem automática (follow-up, aviso).
   "[áudio]" já vem com o que foi falado; "[imagem]" já vem com a descrição; "[link]" é um link enviado.
 A PERGUNTA no final vem de alguém da equipe do escritório, não do lead.
+CONSULTA ATÉ AQUI (quando houver): perguntas que a mesma pessoa já fez nesta consulta e o que você respondeu. Use para entender perguntas de continuação ("e quando foi?", "e ele aceitou?", "resume isso"), sem repetir o que já foi dito; os fatos continuam vindo só da CONVERSA.
 
 ## Sua tarefa
 Responder à pergunta usando SOMENTE o que está no material recebido.
@@ -83,6 +86,7 @@ FALHOU = "Não consegui analisar a conversa agora. Tente de novo em instantes."
 class Contexto:
     id_escritorio: str
     id_lead: str | None                                   # lead cobrado (o do atendimento aberto, ou o mais recente)
+    id_contato: str | None = None                         # contato no LawChat (o histórico do analista é por contato)
     situacao: list[dict[str, Any]] = field(default_factory=list)   # agente, produto, etapa, estado de cada lead
     resumo: str | None = None
     fatos: list[dict[str, Any]] = field(default_factory=list)
@@ -93,6 +97,9 @@ class Leitor(Protocol):
     async def ler(self, *, id_conta: str, id_contato: str, id_atendimento: str | None) -> Contexto | None: ...
     async def bloqueado(self, id_escritorio: str) -> bool: ...
     async def gravar_chamadas(self, *, id_escritorio: str, id_lead: str | None, chamadas: list[Chamada]) -> None: ...
+    async def gravar_pergunta(self, *, contexto: Contexto, id_atendimento: str | None, pergunta: str, resposta: str,
+                              chamadas: list[Chamada]) -> None: ...
+    async def historico(self, *, id_conta: str, id_contato: str, limite: int) -> list[dict[str, Any]] | None: ...
 
 
 @dataclass
@@ -177,7 +184,21 @@ def _valor(valor: Any) -> str:
     return limpar(valor)[:300]
 
 
-def montar_pedido(contexto: Contexto, pergunta: str) -> str:
+def historico_valido(bruto: Any) -> list[dict[str, str]]:
+    """Perguntas e respostas anteriores mandadas pela tela: só pares com texto, as mais recentes, cortadas."""
+    if not isinstance(bruto, list):
+        return []
+    pares = []
+    for item in bruto:
+        if not isinstance(item, dict):
+            continue
+        p, r = _texto(item.get("pergunta"))[:CORTE_DO_HISTORICO], _texto(item.get("resposta"))[:CORTE_DO_HISTORICO]
+        if p and r:
+            pares.append({"pergunta": p, "resposta": r})
+    return pares[-HISTORICO_MAXIMO:]
+
+
+def montar_pedido(contexto: Contexto, pergunta: str, historico: list[dict[str, str]] | None = None) -> str:
     partes: list[str] = []
     if contexto.situacao:
         linhas = []
@@ -198,6 +219,9 @@ def montar_pedido(contexto: Contexto, pergunta: str) -> str:
         partes.append("DADOS ANOTADOS PELO SISTEMA (confira na conversa):\n" + "\n".join(linhas))
     aviso = "(conversa longa: aparecem só as mensagens mais recentes; o começo está na ficha)\n" if cortado else ""
     partes.append("CONVERSA:\n" + aviso + conversa)
+    if historico:
+        partes.append("CONSULTA ATÉ AQUI:\n" + "\n\n".join(
+            f"Pergunta: {h['pergunta']}\nSua resposta: {h['resposta']}" for h in historico))
     partes.append("PERGUNTA:\n" + pergunta)
     return "\n\n".join(partes)
 
@@ -207,7 +231,8 @@ def _texto(valor: Any) -> str:
 
 
 async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_modelo: str | None = None) -> Resposta:
-    """O corpo é o mesmo que o botão do CRM mandava ao n8n: pergunta, id_da_conta, id_do_contato, id_do_atendimento."""
+    """O corpo é o mesmo que o botão do CRM mandava ao n8n: pergunta, id_da_conta, id_do_contato, id_do_atendimento;
+    a tela manda também `historico` (perguntas e respostas anteriores da consulta) para a pergunta de continuação."""
     pergunta = _texto(corpo.get("pergunta"))[:CORTE_DA_PERGUNTA]
     if not pergunta:
         return Resposta(SEM_PERGUNTA, 400)
@@ -224,7 +249,8 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
         return Resposta(SEM_SALDO, 402)
     nome = nome_modelo or modelo_do_analista()
     try:
-        resultado = await modelo.gerar(papel=PAPEL, sistema=SISTEMA, conteudo=montar_pedido(contexto, pergunta),
+        conteudo = montar_pedido(contexto, pergunta, historico_valido(corpo.get("historico")))
+        resultado = await modelo.gerar(papel=PAPEL, sistema=SISTEMA, conteudo=conteudo,
                                        esquema=ESQUEMA, modelo=nome, esforco="low", max_tokens=MAX_TOKENS)
     except ErroModelo as erro:
         log.warning("analista: modelo falhou (%s)", erro.motivo)
@@ -233,7 +259,31 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
         return Resposta(FALHOU, 502)
     await _gravar(leitor, contexto, resultado.chamadas)
     texto = _texto((resultado.dados or {}).get("resposta")) or "Não informado na conversa."
+    try:      # histórico (migração 025): sem a tabela, ou com erro, a resposta sai do mesmo jeito
+        await leitor.gravar_pergunta(contexto=contexto, id_atendimento=_texto(corpo.get("id_do_atendimento")) or None,
+                                     pergunta=pergunta, resposta=texto, chamadas=resultado.chamadas)
+    except Exception:  # noqa: BLE001
+        log.exception("analista: não guardou a pergunta no histórico")
     return Resposta(texto, 200, resultado.chamadas)
+
+
+HISTORICO_NA_TELA = 50           # perguntas guardadas que a tela mostra ao abrir (as mais recentes)
+
+
+async def historico(leitor: Leitor, corpo: dict[str, Any]) -> list[dict[str, Any]]:
+    """Perguntas já feitas sobre este contato, da mais antiga para a mais nova. Contato de fora ou sem a 025: vazio."""
+    id_conta, id_contato = _texto(corpo.get("id_da_conta")), _texto(corpo.get("id_do_contato"))
+    if not id_conta or not id_contato:
+        return []
+    try:
+        itens = await leitor.historico(id_conta=id_conta, id_contato=id_contato, limite=HISTORICO_NA_TELA)
+    except Exception:  # noqa: BLE001
+        log.exception("analista: não leu o histórico")
+        return []
+    return [{"pergunta": i["pergunta"], "resposta": i["resposta"],
+             "em": i["criado_em"].isoformat() if isinstance(i.get("criado_em"), datetime) else i.get("criado_em"),
+             "segundos": round((i.get("duracao_ms") or 0) / 1000, 1) or None}
+            for i in (itens or [])]
 
 
 async def _gravar(leitor: Leitor, contexto: Contexto, chamadas: list[Chamada]) -> None:

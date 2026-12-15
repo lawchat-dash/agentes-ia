@@ -119,6 +119,11 @@ A equipe pergunta sobre um lead pelo botão do CRM da Helena e a IA responde só
    `/webhook/sqlchatmemorianovo` também responde). O corpo continua o mesmo: `pergunta`, `id_da_conta`,
    `id_do_contato`, `id_do_atendimento`.
 
+Histórico: rode `db/migracoes/025_agentesia_analista_perguntas.sql` no SQL Editor do Supabase (só acrescenta a
+tabela `agentesia_analista_perguntas`). Com ela, cada pergunta respondida fica guardada por lead e a tela mostra o que já
+foi perguntado quando o chat é aberto de novo, em qualquer computador; a Law IA também lê as últimas perguntas para
+entender a pergunta de continuação ("e quando foi?"). Sem a 025 o analista responde do mesmo jeito, só sem histórico.
+
 Cada pergunta é cobrada do saldo do escritório e aparece no consumo como **"Analista da conversa"**. Sem saldo, o
 analista avisa e não chama a IA. A resposta é sempre texto com status 200 (o painel do CRM mostra o aviso); a situação
 de verdade vai no cabeçalho `x-analista-situacao`.
