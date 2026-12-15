@@ -159,6 +159,28 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/03%20%20-%20Meire%20Castro/",
         "partes_em_texto": [],
     },
+    4: {
+        "nome": "Andre (Viana Advogados Associados)",
+        "id_uuid_n8n": "97ea9251-b0cd-482f-abac-66cc9976c979",
+        "tabela_dashboard": "04 - André Duarte Dashboard",
+        "tabela_followup": "04 - André Duarte Followup",
+        "tabela_memoria": "andreduarte",
+        "numero_ia": "5551996083755",
+        "painel_crm": "92737546-6cd0-4c63-9c1e-8a7f611529a3",       # "CRM Comercial IA - Auxílio Acidente"
+        "agente_nome": "Michelle",
+        # 14/12: só o Auxílio (dono). A Aposentadoria (tabelas "... Aposentadoria", memória andreduarteaposentadoria)
+        # fica no n8n. Honorários = honorariosandreduarte.ogg (o que o Closer manda hoje), não o honorarios.ogg antigo.
+        "midias": [
+            ("videoinicialPTV.mp4", "Video Inicial"),
+            ("comofuncionaoauxilio.ogg", "Como Funciona o Auxílio-Acidente"),
+            ("honorariosandreduarte.ogg", "Honorários"),
+            ("assinaturadocontrato.ogg", "Assinatura do Contrato"),
+            ("comoassinarocontratoandre.mp4", "Vídeo Como Fazer a Assinatura"),
+            ("contratoassinado.ogg", "geral:contrato_assinado"),
+        ],
+        "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/04%20-%20Andre%20Duarte/",
+        "partes_em_texto": [],
+    },
 }
 PRODUTO_AUXILIO_V2 = "125c949d-c803-42b9-bec9-c604bf9ff147"
 

@@ -22,7 +22,9 @@ import urllib.request
 LOTE = 100
 PROJETO = "berkrzciqjrrlhdvtyin"
 SAUDE = "https://agentesia.lawchat.com.br/saude"
-LIMITE_CONEXOES = 0.5   # para se o banco passar de 50% das conexões em uso
+LIMITE_CONEXOES = 0.75  # para se o banco passar de 75% das conexões abertas (paradas no pool contam aqui)
+LIMITE_ATIVAS = 0.2     # ou de 20% trabalhando de verdade (14/12, André: 55/90 abertas, só 2 ativas: o pool
+                        # do PostgREST segura conexões paradas e a regra antiga de 50% travava a carga à toa)
 LIMITE_ESPERANDO = 3    # ou se houver consultas presas esperando trava
 
 
@@ -200,11 +202,13 @@ async def banco_folgado(ex: "Executor") -> tuple[bool, str]:
         return True, "local"
     r = (await ex.rodar(
         "select (select count(*) from pg_stat_activity)::int as usadas, "
+        "(select count(*) from pg_stat_activity where state is not null and state <> 'idle')::int as ativas, "
         "current_setting('max_connections')::int as maximo, "
         "(select count(*) from pg_stat_activity where wait_event_type = 'Lock')::int as esperando"))[0]
     fatia = r["usadas"] / r["maximo"]
-    texto = f"{r['usadas']}/{r['maximo']} conexões, {r['esperando']} esperando trava"
-    return fatia <= LIMITE_CONEXOES and r["esperando"] <= LIMITE_ESPERANDO, texto
+    texto = f"{r['usadas']}/{r['maximo']} conexões ({r['ativas']} ativas), {r['esperando']} esperando trava"
+    return (fatia <= LIMITE_CONEXOES and r["ativas"] / r["maximo"] <= LIMITE_ATIVAS
+            and r["esperando"] <= LIMITE_ESPERANDO), texto
 
 
 async def vigia(ex: "Executor", antes_de: str) -> str:
