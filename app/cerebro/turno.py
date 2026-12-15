@@ -1488,7 +1488,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("gastos_com_renda_que_qualifica",
                                    "Pela conta do sistema, a renda já está na faixa que qualifica: não pergunte gastos. "
                                    "Tire essa pergunta e siga para o próximo passo do roteiro (o advogado)."))
-        if destino == "closer" and (faltam := _falta_antes_do_closer_bpc(produto, saida.fatos_depois)):
+        if destino == "closer" and (faltam := _falta_antes_do_closer_bpc(produto, saida.fatos_depois, entrada)):
             # 08/12 (lead real, Wesley): o caso foi para o Closer sem a renda nem o benefício do INSS perguntados.
             guardas.append(_Guarda("falta_antes_do_closer_bpc",
                                    "Ainda falta perguntar antes de passar para o Closer: " + " e ".join(faltam) + ". "
@@ -2875,7 +2875,7 @@ def _fatos_pelos_descartados(entrada: Entrada, produto: Any, rejeitados: list[di
                 fatos["beneficiario_idade"] = idade
 
 
-def _falta_antes_do_closer_bpc(produto: Any, fatos: dict[str, Any]) -> list[str]:
+def _falta_antes_do_closer_bpc(produto: Any, fatos: dict[str, Any], entrada: Entrada | None = None) -> list[str]:
     """No BPC (Geral, Idoso, Autismo), o que precisa estar respondido antes do Closer: se quem vai receber já recebe
     benefício do INSS (desqualifica) e a renda da casa (a conta do sistema). Renda dita sem valor ("não sei", "a
     confirmar") conta como respondida: o roteiro deixa seguir com a renda a confirmar."""
@@ -2890,9 +2890,31 @@ def _falta_antes_do_closer_bpc(produto: Any, fatos: dict[str, Any]) -> list[str]
         faltam.append("quem trabalha ou recebe algum dinheiro na casa e mais ou menos quanto")
     # Conversa real (08/12): "Sim tenho" (era do laudo) foi descartado como advogado, com razão, e a IA passou para o
     # Closer sem nunca perguntar do advogado. O roteiro dos 3 BPC pergunta antes da passagem.
-    if fatos.get("tem_advogado_no_caso") in (None, ""):
+    # Regina (Elson, 14/12): o "Não" ao advogado não foi anotado; a trava pedia a pergunta, o verificador barrava a
+    # pergunta repetida e a resposta saía sem passo ("Certo, Regina."). Pergunta feita e respondida na conversa vale.
+    if fatos.get("tem_advogado_no_caso") in (None, "") and not (
+            entrada is not None and _advogado_respondido_na_conversa(entrada)):
         faltam.append("se já tem advogado cuidando deste caso")
     return faltam
+
+
+_PERGUNTA_DO_ADVOGADO = re.compile(r"\badvogad\w*\b.{0,60}\b(?:cuidando|atuando|acompanhando|pedido|caso|processo)\b"
+                                   r"|\b(?:tem|tinha|contratou|ja tem)\b.{0,30}\badvogad\w*")
+
+
+def _advogado_respondido_na_conversa(entrada: Entrada) -> bool:
+    """A IA já perguntou se tem advogado cuidando do caso e o lead respondeu depois (qualquer resposta)."""
+    historico = list(entrada.historico or [])
+    for i, mensagem in enumerate(historico):
+        if mensagem.get("autor") != "você":
+            continue
+        texto = normalizar_texto(str(mensagem.get("texto") or ""))
+        if "?" not in str(mensagem.get("texto") or "") or not _PERGUNTA_DO_ADVOGADO.search(texto):
+            continue
+        if any(m.get("autor") == "lead" and str(m.get("texto") or "").strip() for m in historico[i + 1:]) \
+                or any(str(n or "").strip() for n in entrada.novas):
+            return True
+    return False
 
 
 _PEDIDO_EMENDADO = re.compile(r"(?:^|,|:|\be\b)\s*(?:qual|quais|quantos|quantas|quanto|quem|como|onde|quando|"
