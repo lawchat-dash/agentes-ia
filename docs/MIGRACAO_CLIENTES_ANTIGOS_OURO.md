@@ -86,6 +86,13 @@ PARTE W de [MIGRACAO_WEAVER_KARINA.md](MIGRACAO_WEAVER_KARINA.md) (testada na Ka
 | 19 | Contrato fechado pela equipe fora da ZapSign (papel) | card em "Contrato Assinado" conta (7 na Karina). Alinhar o lead (etapa `contrato_assinado`, encerrado, histórico `equipe_crm` com a data do card) senão a IA requalifica um cliente |
 | 20 | Follow-ups cancelados com motivo `modo_teste` | ligar o filtro de número (modo teste) cancela os follow-ups pendentes. Na ativação de migração, nunca passar por modo teste depois de agendar follow-up |
 | 21 | Tela da ZapSign marcava "fora do padrão" e o Concluir tirava variáveis | a regra de reconhecer a variável mora no servidor (`campo_da_variavel`); o painel usa a resposta (`sugestoes`) |
+| 22 | André (14/12): carga parada 40 min com 55/90 conexões, mas só 2 ativas | a vigia conta conexões ativas (até 20%) e abertas até 75%: o pool do PostgREST segura conexões paradas |
+| 23 | Follow-up de quem estava na cadência: 13 de 37 cancelados como `toque_atrasado_demais` | agendar no passo da cadência que ainda não venceu (base = última fala da IA; o 1º passo de 1 h não serve para quem a IA falou há dias) |
+| 24 | O guia criou o agente no gpt-4.1-mini (14/12 todos foram para o GPT-6 Luna) | conferir `config.modelos.etapa` e `agente_etapas.modelo` depois do guia: Luna em todas, 6.2 Sol no Período de Graça |
+| 25 | 15 leads tinham recebido o link do contrato no n8n e estavam em SDR/Contratos | quem tem "PRONTA PARA ASSINATURA" na conversa vai para Assinatura, com o documento pendente da ZapSign ligado |
+| 26 | Painel contava 158 contratos e o CRM 151 | assinou na ZapSign e a equipe moveu o card para Desqualificado (5 no André): o Placar conta a assinatura; decidir com o dono |
+| 27 | Lead com contrato assinado no n8n entrou sem conversa | é a regra (10/12): `SEM_CONVERSA = contratoassinado` traz só o cadastro; não confundir com memória faltando |
+| 28 | "Tenho medo de golpe, já fui enganado" na 1ª mensagem encerrava o lead como engano | só encerra por engano com frase explícita do lead (`engano_explicito`, 15/12; vale para todos) |
 
 ## A5. Checklist do próximo cliente
 
