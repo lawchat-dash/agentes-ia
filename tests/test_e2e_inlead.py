@@ -87,7 +87,10 @@ async def test_quiz_completo_a_ia_comeca_a_conversa(e2e: Cenario, helena_abre_se
     recebido = await e2e.pool.fetchrow("select * from agentesia_inlead_recebidos where code = 'Ab3Cd9'")
     assert recebido["situacao"] == "iniciado" and recebido["nota_enviada_em"] is not None
     # Card na coluna SDR (fluxo normal do lead novo) e o contato com a etiqueta do formulário.
-    assert ("novo", "col-sdr") in e2e.helena.movimentos_de_card()
+    criados = [c for c in e2e.helena.chamadas if c["metodo"] == "POST" and c["caminho"] == "/crm/v2/panel/card"]
+    assert len(criados) == 1 and criados[0]["corpo"]["stepId"] == "col-sdr" and criados[0]["corpo"]["sessionId"] == SESSAO
+    assert ("InsertIfNotExists", ("📞 SDR",)) in e2e.helena.etiquetas()
+    assert not [e for e in await e2e.eventos() if e["tipo"] in ("acao_falhou_etiquetar", "card_nao_criado")]   # Gasparotto 15/12
     contato = [c for c in e2e.helena.chamadas if c["caminho"] == "/core/v1/contact"]
     assert contato and contato[0]["corpo"]["options"]["tagNames"] == ["📝Formulário"]
 

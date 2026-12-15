@@ -395,7 +395,10 @@ class Atendimento:
                                    escritorio, lead, None)
         # Card e etiqueta SDR na PRIMEIRA mensagem do lead, não só na criação da linha: o lead aberto pela atendente
         # ou por API (campanha) já existe quando o contato responde. A fila é idempotente (chave {id_lead}:lead_novo).
-        if agente and primeiro and self._vira_card(escritorio, agente, evento, decisao.motivo):
+        if agente and primeiro and self._vira_card(escritorio, agente, evento, decisao.motivo) \
+                and not str(evento.id_externo or "").startswith("inlead:"):
+            # Lead da Inlead (app/inlead.py) ainda não tem atendimento na Central: card e etiqueta saem quando a IA o
+            # abrir (_abrir_atendimento). Aqui eles falhavam com "lead sem atendimento da Helena" (Gasparotto, 15/12).
             await self._lead_novo(escritorio, agente, lead)       # card e etiqueta na chegada, sem esperar a IA
         if e_numero_da_lawchat(evento.numero_lead):
             # 12/12 (dono): teste da LawChat no número do cliente. A equipe do escritório vê no chat que é teste e não
@@ -2898,7 +2901,7 @@ class Atendimento:
                             raise ErroHelena("lead sem atendimento aberto")
                         if self.digitar and not ja_esperou:
                             await pausar(parte)
-                        id_externo = await self._abrir_atendimento(escritorio, lead, canal, token, texto, url)
+                        id_externo = await self._abrir_atendimento(escritorio, agente, lead, canal, token, texto, url)
                     else:
                         if self.digitar and not ja_esperou:
                             await pausar(parte)
@@ -2983,7 +2986,7 @@ class Atendimento:
             log.exception("falha ao conferir se o lead %s veio da Inlead", lead.id)
             return False
 
-    async def _abrir_atendimento(self, escritorio: Escritorio, lead: Lead, canal: Any, token: str,
+    async def _abrir_atendimento(self, escritorio: Escritorio, agente: Agente, lead: Lead, canal: Any, token: str,
                                  texto: str | None, url: str | None) -> str | None:
         """Envia a parte abrindo o atendimento; guarda o atendimento no lead e põe a nota com as respostas do
         formulário. Sem o id do atendimento a parte foi enviada do mesmo jeito: a próxima parte tenta de novo."""
@@ -2993,6 +2996,8 @@ class Atendimento:
         if id_sessao:
             lead.id_sessao_helena = id_sessao
             await self.repo.atualizar_lead(lead.id, id_sessao_helena=id_sessao)
+            # Card na coluna SDR e etiqueta SDR agora que o atendimento existe (a recepção da Inlead os deixou para cá).
+            await self._lead_novo(escritorio, agente, lead)
             from app import inlead
             pool = getattr(self.repo, "_pool", None)
             try:
