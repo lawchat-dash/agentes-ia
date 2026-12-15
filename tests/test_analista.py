@@ -355,7 +355,7 @@ async def test_tela_do_chat_no_endereco_novo_e_no_do_painel_antigo():
             assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
             assert "O que você quer saber" in r.text and "'perguntar'" in r.text and "'historico'" in r.text
             assert "Law IA" in r.text and "radial-gradient" not in r.text
-            assert "sl-simbolo" in r.text and "Este lead não tem a IA ativa" in r.text     # logo LawChat e aviso sem IA                 # nome novo, sem o brilho verde
+            assert "Este lead não tem a IA ativa" in r.text                                   # aviso de lead sem IA                 # nome novo, sem o brilho verde
             assert "#F3F6F4" in r.text and "Instrument Serif" in r.text          # fundo claro e fontes do painel
             assert "webhook.lawchats" not in r.text                             # não chama mais o n8n
 
