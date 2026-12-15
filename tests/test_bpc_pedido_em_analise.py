@@ -177,3 +177,12 @@ async def test_closer_de_adulto_nao_cobra_o_audio_de_explicacao_de_crianca():
                                             fatos={"beneficiario_idade": 6})
     assert not turno._midia_do_roteiro_faltando(e, BPC, [], permitidas, set(), False, False, etapa="closer",
                                                 fatos={"beneficiario_idade": 45})
+
+
+def test_beneficios_que_ficam_com_voces_nao_e_cliente_antigo():
+    """15/12 (Elson e7618d0f): "os quatro primeiros benefícios fica com vocês" (honorários) pausou o lead como cliente
+    antigo. Dinheiro logo antes de "fica com vocês" não é processo com o escritório."""
+    assert turno._cliente_antigo_pela_fala(entrada(["Sim", "Mas aí, os quatro primeiros benefícios fica com vocês."], prod=BPC)) == ""
+    assert turno._cliente_antigo_pela_fala(entrada(["então 30% fica com vcs?"], prod=AA)) == ""
+    assert turno._cliente_antigo_pela_fala(entrada(["meu processo ficou com vocês ano passado"], prod=AA))
+    assert turno._cliente_antigo_pela_fala(entrada(["Acredito que esteja com vcs"], prod=AA))

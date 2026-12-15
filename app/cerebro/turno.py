@@ -163,6 +163,9 @@ _RESPOSTA_E_DO_ESCRITORIO = re.compile(r"\b(?:com voces|com vcs|com vc|com o esc
                                        r"acredito que (?:esteja|esta)|acho que (?:esta|esteja))\b")
 
 
+_FALA_DE_DINHEIRO_ANTES = re.compile(r"\b(?:beneficio\w*|parcela\w*|salario\w*|valor\w*|dinheiro|por ?cento|honorari\w*|mes\w*|atrasad\w*|retroativ\w*|reais|pagamento\w*)\b|%|\d")
+
+
 def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
     fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
     achado = _CLIENTE_ANTIGO_PELA_FALA.search(fala)
@@ -172,6 +175,9 @@ def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
         # outros); quem é cliente da casa é marcado pelo extrator ou pela pergunta "está com a gente?". Pedido feito no
         # INSS, pelo CRAS ou por conta própria também não é cliente antigo em nenhum produto.
         achado = _ANDAMENTO_DO_CASO.search(fala)
+    if achado and re.match(r"fic", achado.group(0)) and _FALA_DE_DINHEIRO_ANTES.search(fala[max(0, achado.start() - 60):achado.start()]):
+        # 15/12 (Elson e7618d0f): "os quatro primeiros benefícios fica com vocês" é sobre os honorários, não processo.
+        achado = None
     if achado:
         return achado.group(0)
     pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
