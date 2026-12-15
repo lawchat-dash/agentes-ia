@@ -11215,8 +11215,15 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
     na_resposta = {catalogo.normalizar_url(str(m.get("url") or "")) for m in mensagens if m.get("tipo") == "midia"}
     textos = normalizar_texto(" ".join(str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"))
 
+    adulto = _beneficiario_adulto_no_bpc_infantil(produto, fatos or {})
+
     def falta(nome: str) -> list[str]:
         urls = _urls_do_roteiro(entrada, permitidas, re.compile(nome))
+        if adulto:
+            # 15/12 (Elson, BPC de adulto, 4 leads): o áudio da explicação do roteiro é o "para a criança"; a trava
+            # cobrava, o motor punha, o filtro de criança tirava, e todo turno do Closer voltava a explicar o BPC até a
+            # resposta sair vazia e o lead ficar sem resposta. Para adulto, mídia de criança nunca é cobrada.
+            urls = [u for u in urls if not _e_midia_de_crianca({"tipo": "midia", "url": u})]
         return [] if not urls or set(urls) & (ja_enviadas | na_resposta) else urls
 
     if primeira and not catalogo.e_bpc(familia) and falta(r"\bvideo inicial\b"):

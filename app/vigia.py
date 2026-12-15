@@ -320,12 +320,14 @@ async def lead_sem_resposta(pool: Any, *, minutos: float | None = None, limite: 
            from agentesia_leads l
            join agentesia_agentes a on a.id = l.id_agente
            join agentesia_escritorios e on e.id = l.id_escritorio
-           join lateral (select m.id, m.autor, coalesce(m.enviada_em, m.registrada_em) as quando
+           join lateral (select m.id, m.autor, m.id_turno, coalesce(m.enviada_em, m.registrada_em) as quando
                          from agentesia_mensagens m where m.id_lead = l.id
                          order by coalesce(m.enviada_em, m.registrada_em) desc limit 1) ult on true
            where l.estado = 'ativo' and a.situacao = 'ativo' and a.modo = 'producao'
              and not e.ia_desligada and e.situacao = 'ativo'
              and ult.autor = 'lead'
+             -- 15/12 (Andre 2f6f464a): a IA ficou calada de propósito (equipe atendendo); não é "sem resposta".
+             and not exists (select 1 from agentesia_turnos t where t.id = ult.id_turno and t.situacao = 'silencio')
              and ult.quando < now() - make_interval(secs => $1) and ult.quando > now() - interval '24 hours'
              and l.responder_apos is null and (l.processando_ate is null or l.processando_ate < now())
            order by ult.quando limit $2""", minutos * 60, limite)

@@ -239,3 +239,27 @@ async def test_nunca_respondeu_ganha_a_etiqueta_uma_vez(fu):
     await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, 'lead', 'texto', 'oi', now())",
                        d2["esc"], d2["lead"])
     assert await servico.marcar_nunca_respondeu(pool) == 0
+
+
+@COM_BANCO
+async def test_vigia_nao_retoma_mensagem_que_a_ia_calou_de_proposito(fu):
+    """15/12 (Andre 2f6f464a): a equipe estava atendendo, o turno ficou em silêncio de propósito e a varredura pediu a
+    resposta 3 vezes e avisou "lead sem resposta" à central. Silêncio do turno não é falta de resposta."""
+    from app import vigia
+
+    pool, montar, _proximo, _linhas, _disparador, _servico = fu
+    d = await montar(respondeu=True)
+    await pool.execute("update agentesia_agentes set situacao = 'ativo', modo = 'producao' where id = $1", d["agente"])
+    await pool.execute("update agentesia_escritorios set situacao = 'ativo', ia_desligada = false where id = $1", d["esc"])
+    await pool.execute("update agentesia_leads set estado = 'ativo', responder_apos = null, processando_ate = null where id = $1",
+                       d["lead"])
+    calado = await pool.fetchval("""insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, motivo)
+                                    values ($1, $2, 'producao', 'silencio', 'equipe_atendendo') returning id""",
+                                 d["esc"], d["lead"])
+    await pool.execute("""insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em, id_turno)
+                          values ($1, $2, 'lead', 'texto', 'e aí, doutor?', now() - interval '10 minutes', $3)""",
+                       d["esc"], d["lead"], calado)
+    assert await vigia.lead_sem_resposta(pool) == 0
+    # Sem turno (servidor caiu, crédito acabou): continua retomando.
+    await pool.execute("update agentesia_mensagens set id_turno = null where id_turno = $1", calado)
+    assert await vigia.lead_sem_resposta(pool) == 1

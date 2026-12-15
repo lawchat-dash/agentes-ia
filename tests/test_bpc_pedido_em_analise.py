@@ -149,3 +149,31 @@ def test_conjuge_nunca_fica_fora_do_grupo():
     assert not padrao.search(extrator.normalizar("minha mãe e um tio"))
     assert "nunca vão aqui" in catalogo.GUIA_DA_QUALIFICACAO["moradores_fora_do_grupo"]
     assert "NÃO é na_justica" in catalogo.GUIA_DA_QUALIFICACAO["pedido_bpc"]
+
+
+async def test_closer_de_adulto_nao_cobra_o_audio_de_explicacao_de_crianca():
+    """15/12 (Elson, 4 leads de BPC de adulto): o único áudio de explicação do roteiro era o "para a criança". A trava
+    cobrava o áudio, o motor punha, o filtro de criança tirava: todo turno do Closer voltava a explicar o BPC, até a
+    resposta sair vazia e o lead ficar sem resposta. Para adulto a mídia de criança não é cobrada nem posta pelo motor."""
+    from app.modelo import ModeloFalso
+    from tests.test_noite_motor_4 import extrai, resposta
+
+    url = "https://midia.exemplo/audios/03-como-funciona-o-bpc-para-a-crianca.ogg"
+    modelo = ModeloFalso({"extrator": extrai(),
+                          "etapa": [resposta("Nós preparamos você para a perícia. Faz sentido pra você?")]})
+    saida = await turno.processar(modelo, entrada(["Sim"], etapa="closer", fatos={"beneficiario_idade": 45},
+                                                  instrucao=f"Explique com o áudio {url}",
+                                                  midias_roteiro={"03 - como funciona o BPC (explicando o "
+                                                                  "benefício) para a criança": url}))
+    assert len([p for p in modelo.pedidos if p["papel"] == "etapa"]) == 1
+    assert not any(m.get("tipo") == "midia" for m in saida.mensagens)
+    assert not any(e["tipo"] in ("audio_da_explicacao_pelo_motor", "trava_midia_do_roteiro_faltando")
+                   for e in saida.eventos)
+    # Direto na trava: criança segue cobrando o áudio do roteiro; adulto, não.
+    midias = {"03 - como funciona o BPC para a criança": url}
+    e = entrada(["Sim"], etapa="closer", midias_roteiro=midias)
+    permitidas = {catalogo.normalizar_url(url)}
+    assert turno._midia_do_roteiro_faltando(e, BPC, [], permitidas, set(), False, False, etapa="closer",
+                                            fatos={"beneficiario_idade": 6})
+    assert not turno._midia_do_roteiro_faltando(e, BPC, [], permitidas, set(), False, False, etapa="closer",
+                                                fatos={"beneficiario_idade": 45})
