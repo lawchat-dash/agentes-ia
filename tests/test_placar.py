@@ -275,3 +275,28 @@ def test_foto_do_escritorio_vem_do_whatsapp_do_numero_com_agente():
     assert _foto_do_canal([], set()) is None
     # a LawChat manda uma imagem padrão quando o número não tem foto: conta como sem foto (a tela mostra as iniciais)
     assert _foto_do_canal([{"id": "a", "ativo": True, "foto": "https://cdn.flw.chat/static/whatsapp-mini.png"}], {"a"}) is None
+
+
+@pg
+async def test_contrato_conta_no_dia_da_assinatura(ambiente):  # noqa: F811
+    """14/12 (dono): "o contrato assinado no dia conta no dia". Lead que entrou há 10 dias e assinou hoje conta em
+    "hoje" (cartão e lista); não conta nos 10 dias atrás, quando só entrou."""
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await _semear(cliente, pool, "Placar Assinatura", f"Joana Assina {uuid.uuid4().hex[:6]}", "5531977770031")
+    await pool.execute("update agentesia_agentes set modo = 'producao' where id = $1::uuid", a["agente"])
+    antes = datetime.now(timezone.utc) - timedelta(days=10)
+    await pool.execute("update agentesia_leads set criado_em = $2 where id = $1::uuid", a["lead"], antes)
+    await pool.execute("update agentesia_turnos set iniciado_em = $2 where id_lead = $1::uuid", a["lead"], antes)
+    await pool.execute(
+        """insert into agentesia_contratos (id_escritorio, id_lead, versao, dados, dados_hash, situacao, assinado_em)
+           values ($1::uuid, $2::uuid, 1, '{}'::jsonb, 'h', 'assinado', now())""", a["escritorio"], a["lead"])
+    hoje = await pl.calcular_placar(pool, "hoje", a["escritorio"])
+    assert hoje["kpis"]["leads"] == 0 and hoje["kpis"]["assinados"] == 1
+    assert next(e for e in hoje["escritorios"] if e["id"] == a["escritorio"])["assinados"] == 1
+    lista = await pl.listar_contratos(pool, "hoje", a["escritorio"], pl._filtro_produto(None))
+    assert [c["id"] for c in lista] == [a["lead"]]
+    # Nos 30 dias o lead entra (pela entrada) e o contrato também (pela assinatura): conta uma vez só.
+    trinta = await pl.calcular_placar(pool, "30d", a["escritorio"])
+    assert trinta["kpis"]["leads"] == 1 and trinta["kpis"]["assinados"] == 1

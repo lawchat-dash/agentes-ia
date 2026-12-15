@@ -358,11 +358,11 @@ async def listar_contratos(pool: Any, periodo: str, escritorio: str | None, fp: 
     from app.gestao.rotas_relatorios import _fase
     inicio, fim = _limites(periodo, agora or datetime.now(_BRASILIA))
     args: list[Any] = [inicio, fim]
-    onde = "l.criado_em >= $1 and l.criado_em < $2"
+    # 14/12 (dono): o contrato conta no dia da assinatura, de qualquer lead (o mesmo do cartão: _pela_assinatura).
+    onde = "l.criado_em < $2"
     if escritorio:
         args.append(escritorio)
         onde += " and l.id_escritorio = $3::uuid"
-    onde += fp("l")
     extra = (f", l.id_escritorio as esc, {produto_sql('l')} as produto, "
              "(select ct2.nome from agentesia_contatos ct2 where ct2.id = l.id_contato) as nome, "
              "(select e2.nome from agentesia_escritorios e2 where e2.id = l.id_escritorio) as escritorio_nome, "
@@ -377,7 +377,8 @@ async def listar_contratos(pool: Any, periodo: str, escritorio: str | None, fp: 
                              then coalesce({_fase("n.origem->'importacao'->>'etapa_equipe'")}, 'sdr') end as fase_entrada,
            (n.k_assinado is not null) as pelo_contrato, coalesce(n.conferido, false) as pelo_conferido,
            (n.h_equipe_contrato is not null) as pelo_card_equipe, (n.conversa_assinou is not null) as pela_conversa
-      from n where n.assinado order by n.assinado_em desc nulls last limit 500"""
+      from n where n.assinado and n.assinado_em >= $1 and n.assinado_em < $2""" + fp("n") + """
+     order by n.assinado_em desc nulls last limit 500"""
     linhas = await pool.fetch(sql, *args)
     saida = []
     for r in linhas:
@@ -496,11 +497,20 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
             _lista("""select esc::text as id, produto as nome, count(*)::int as leads,
                              count(*) filter (where assinado)::int as assinados from n group by 1, 2""") + " as por_esc_prod",
         ])
-        linha = dict(await pool.fetchrow(sql, *args))
+        # 14/12 (dono): "o contrato assinado no dia conta no dia", pelo dia da assinatura, não pelo dia em que o lead
+        # entrou. Os leads continuam pela entrada; os assinados vêm de qualquer lead que assinou no período (mesma
+        # regra _lead_sql). O filtro (produto, origem, sistema, atendimento) vai por fora, sobre n (ver _semanas_dados).
+        f_esc = " and l.id_escritorio = $3::uuid" if escritorio else ""
+        sql_assin = _lead_sql("l.criado_em < $2" + f_esc, f", l.id_escritorio as esc, {produto_sql('l')} as produto") + \
+            """ select esc::text as id, produto as nome, count(*)::int as n from n
+                 where assinado and assinado_em >= $1 and assinado_em < $2""" + fp("n") + " group by 1, 2"
+        linha, assin = await asyncio.gather(pool.fetchrow(sql, *args), pool.fetch(sql_assin, *args))
+        linha = dict(linha)
         t = _j(linha["totais"], {})
-        return {"t": t, "por_esc": _j(linha["por_esc"], []), "por_produto": _j(linha["por_produto"], []),
-                "por_esc_prod": _j(linha["por_esc_prod"], []),
-                "gerados": (_j(linha["gerados"], [{}]) or [{}])[0].get("gerados", 0)}
+        return _pela_assinatura({"t": t, "por_esc": _j(linha["por_esc"], []), "por_produto": _j(linha["por_produto"], []),
+                                 "por_esc_prod": _j(linha["por_esc_prod"], []),
+                                 "gerados": (_j(linha["gerados"], [{}]) or [{}])[0].get("gerados", 0)},
+                                [dict(r) for r in assin])
 
 
     # ---- custo da IA
@@ -695,7 +705,7 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         "periodo": {"codigo": periodo, "rotulo": PERIODOS[periodo], "de": inicio.isoformat(), "ate": fim.isoformat()},
         "cotacao": cotacao,
         "kpis": k_atual, "anterior": k_antes, "variacoes": variacoes,
-        "funil": _funil(atual["t"], int(atual["t"].get("leads") or 0)),
+        "funil": _funil(atual["t_funil"], int(atual["t"].get("leads") or 0)),
         "defeitos": defeitos, "travas": travas_lista, "travas_total": sum(contagem.values()),
         "semanas": semanas, "escritorios": escritorios, "antes_depois": antes_depois,
         "vitorias": vitorias(k_atual, k_antes, semanas, defeitos),
@@ -783,6 +793,40 @@ def _montar_produtos(ag_linhas: list[Any], atual: dict[str, Any], por_prod_conv:
                          "desqualificados": int(lp.get("desq") or 0), "conversao": _pct(assin_p, leads_p),
                          "conversas": conv, "sem_defeito_pct": _pct(conv - comdef, conv) if conv else None})
     return produtos
+
+
+def _pela_assinatura(tot: dict[str, Any], assin: list[dict[str, Any]]) -> dict[str, Any]:
+    """Troca os assinados da safra (leads que entraram no período e já assinaram) pelos assinados no período (dia da
+    assinatura, qualquer lead): total, por escritório, por produto e por escritório + produto. O funil segue a safra
+    (t_funil: onde os leads do período chegaram)."""
+    por_esc: dict[str, int] = {}
+    por_prod: dict[str, int] = {}
+    por_ep: dict[tuple[str, str], int] = {}
+    for r in assin:
+        por_esc[r["id"]] = por_esc.get(r["id"], 0) + r["n"]
+        por_prod[r["nome"]] = por_prod.get(r["nome"], 0) + r["n"]
+        por_ep[(r["id"], r["nome"])] = por_ep.get((r["id"], r["nome"]), 0) + r["n"]
+    t = dict(tot["t"])
+    t_funil = dict(t)
+    t["assinados_safra"] = int(t.get("assinados") or 0)
+    t["assinados"] = sum(por_esc.values())
+
+    def trocar(linhas: list[dict[str, Any]], valores: dict[Any, int], chave: Any, novo: Any) -> list[dict[str, Any]]:
+        saida, vistos = [], set()
+        for r in linhas:
+            k = chave(r)
+            vistos.add(k)
+            saida.append({**r, "assinados": valores.get(k, 0)})
+        saida += [novo(k, v) for k, v in valores.items() if k not in vistos]
+        return saida
+
+    return {**tot, "t": t, "t_funil": t_funil,
+            "por_esc": trocar(tot["por_esc"], por_esc, lambda r: r["id"],
+                              lambda k, v: {"id": k, "leads": 0, "assinados": v, "desq": 0}),
+            "por_produto": trocar(tot["por_produto"], por_prod, lambda r: r["nome"],
+                                  lambda k, v: {"nome": k, "leads": 0, "assinados": v, "desq": 0, "escritorios": 0}),
+            "por_esc_prod": trocar(tot["por_esc_prod"], por_ep, lambda r: (r["id"], r["nome"]),
+                                   lambda k, v: {"id": k[0], "nome": k[1], "leads": 0, "assinados": v})}
 
 
 async def _semanas_dados(pool: Any, escritorio: str | None, sem_inicio: datetime, fp=lambda _a: "") -> tuple[Any, Any, Any]:
