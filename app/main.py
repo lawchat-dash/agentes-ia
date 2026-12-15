@@ -487,6 +487,7 @@ async def webhook_inlead(id_link: str, pedido: Request) -> dict[str, Any]:
     esperado = inlead.segredo_do_link(id_link)
     recebido = pedido.query_params.get("segredo") or pedido.headers.get("x-agentesia-segredo", "")
     if not esperado or not hmac.compare_digest(esperado.encode(), recebido.encode()):
+        await _log_inlead(id_link, None, {"feito": "recusado", "motivo": "segredo_errado"}, "erro")
         raise HTTPException(status_code=401, detail="segredo do webhook ausente ou errado")
     if app.state.atendimento is None or app.state.gestao is None:
         raise HTTPException(status_code=503, detail="banco não configurado")
@@ -501,7 +502,34 @@ async def webhook_inlead(id_link: str, pedido: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="corpo inválido")
     if isinstance(corpo.get("body"), dict) and "code" not in corpo:    # reenvio no formato do n8n ({body: {...}})
         corpo = corpo["body"]
-    return {"ok": True, **await inlead.receber(app.state.atendimento, app.state.gestao.pool, id_link, corpo)}
+    try:
+        resposta = await inlead.receber(app.state.atendimento, app.state.gestao.pool, id_link, corpo)
+    except Exception as falha:
+        await _log_inlead(id_link, corpo, {"feito": "erro", "motivo": type(falha).__name__}, "erro", falha)
+        raise
+    await _log_inlead(id_link, corpo, resposta)
+    return {"ok": True, **resposta}
+
+
+async def _log_inlead(id_link: str, corpo: Any, resposta: dict[str, Any], status: str = "ok",
+                      erro: Any = None) -> None:
+    """Todo aviso da Inlead fica no log da plataforma, inclusive os ignorados (etapa do meio, link desligado,
+    repetido, segredo errado): sem isso não dá para saber se a Inlead mandou ou não (dono, 15/12)."""
+    gestao = getattr(app.state, "gestao", None)
+    if gestao is None:
+        return
+    from app import inlead
+    from app.gestao import log_plataforma
+    id_escritorio = None
+    try:
+        ln = await inlead.link(gestao.pool, id_link)
+        id_escritorio = ln and ln.get("id_escritorio")
+    except Exception:                                    # noqa: BLE001  id inválido ou banco fora: loga sem escritório
+        pass
+    motivo = resposta.get("motivo") or resposta.get("feito") or "?"
+    await log_plataforma.registrar(gestao.pool, funcao="inlead.webhook", rotulo=f"Inlead: {motivo}",
+                                   id_escritorio=id_escritorio, referencia=id_link, payload=corpo,
+                                   resultado=resposta, status=status, erro=erro)
 
 
 # ----------------------------------------------------------------------------- laboratório

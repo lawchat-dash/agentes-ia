@@ -146,3 +146,42 @@ async def test_webhook_sem_segredo_e_recusado(monkeypatch):
     async with httpx.AsyncClient(transport=transporte, base_url="http://t") as c:
         r = await c.post("/webhook/inlead/11111111-1111-4111-8111-111111111111?segredo=errado", json=ANDRE)
     assert r.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_webhook_guarda_no_log_ate_o_aviso_ignorado(monkeypatch):
+    """Todo aviso da Inlead vai para o log da plataforma, inclusive etapa do meio e segredo errado (15/12)."""
+    monkeypatch.setenv("AGENTESIA_WEBHOOK_SEGREDO", "mestre")
+    from app import inlead
+    from app.gestao import log_plataforma
+    from app.main import app
+    id_link = "11111111-1111-4111-8111-111111111111"
+    gravados: list[dict] = []
+
+    async def registrar(origem, **kw):
+        gravados.append(kw)
+        return True
+
+    async def receber(atendimento, pool, link_id, corpo):
+        return {"feito": "ignorado", "motivo": "etapa_intermediaria"}
+
+    async def link(pool, link_id):
+        return {"id_escritorio": "22222222-2222-4222-8222-222222222222"}
+
+    class Gestao:
+        pool = object()
+
+    monkeypatch.setattr(log_plataforma, "registrar", registrar)
+    monkeypatch.setattr(inlead, "receber", receber)
+    monkeypatch.setattr(inlead, "link", link)
+    monkeypatch.setattr(app.state, "gestao", Gestao(), raising=False)
+    monkeypatch.setattr(app.state, "atendimento", object(), raising=False)
+    transporte = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transporte, base_url="http://t") as c:
+        ok = await c.post(f"/webhook/inlead/{id_link}?segredo={inlead.segredo_do_link(id_link)}", json=ANDRE)
+        ruim = await c.post(f"/webhook/inlead/{id_link}?segredo=errado", json=ANDRE)
+    assert ok.status_code == 200 and ruim.status_code == 401
+    assert [g["rotulo"] for g in gravados] == ["Inlead: etapa_intermediaria", "Inlead: segredo_errado"]
+    assert gravados[0]["payload"] == ANDRE and gravados[0]["referencia"] == id_link
+    assert gravados[0]["id_escritorio"] == "22222222-2222-4222-8222-222222222222"
+    assert gravados[1]["status"] == "erro" and gravados[1]["payload"] is None
