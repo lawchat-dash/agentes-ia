@@ -40,6 +40,9 @@ class _LeitorDemo:
         self.perguntas.append({"pergunta": pergunta, "resposta": resposta, "criado_em": datetime.now(timezone.utc),
                                "duracao_ms": sum(c.duracao_ms or 0 for c in chamadas) or 800})
 
+    async def tem_ia(self, *, id_contato, **_):
+        return id_contato != "sem-ia"            # abra com id_do_contato=sem-ia para ver o aviso
+
     async def historico(self, *, limite, **_):
         return self.perguntas[-limite:]
 

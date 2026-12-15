@@ -86,8 +86,8 @@ class LeitorPostgres:
                where l.id_contato = $1::uuid and l.id_escritorio = $2::uuid
                order by coalesce(l.ultima_mensagem_lead_em, l.criado_em) desc""",
             dono["id_contato"], dono["id_escritorio"])]
-        if not leads:
-            return None
+        if not leads:       # contato do escritório que nunca passou pela IA: a resposta é "lead sem IA"
+            return Contexto(id_escritorio=dono["id_escritorio"], id_lead=None, id_contato=dono["id_contato"])
         # O atendimento aberto diz o canal (como o n8n, que só juntava sessões do mesmo canal); sem ele, todos.
         aberto = next((l for l in leads if id_atendimento and l.get("id_sessao_helena") == id_atendimento), None)
         if aberto is not None:
@@ -155,6 +155,21 @@ class LeitorPostgres:
                          order by criado_em desc limit $3) recentes
                        order by criado_em""", dono["id_contato"], dono["id_escritorio"], int(limite))
         return [dict(l) for l in linhas]
+
+    async def tem_ia(self, *, id_conta: str, id_contato: str) -> bool | None:
+        """O contato tem algum lead com agente de IA? None: contato que não está no LawChat (nunca passou pela IA)."""
+        id_conta = _uuid(id_conta)
+        if not id_conta:
+            return None
+        async with self.pool.acquire() as conexao:
+            async with conexao.transaction(readonly=True):
+                dono = await self._dono(conexao, id_conta, str(id_contato))
+                if dono is None:
+                    return None
+                return bool(await conexao.fetchval(
+                    """select exists(select 1 from agentesia_leads
+                                     where id_contato = $1::uuid and id_escritorio = $2::uuid and id_agente is not null)""",
+                    dono["id_contato"], dono["id_escritorio"]))
 
     async def _tem_historico(self) -> bool:
         """A tabela da 025 existe? Guardado depois da 1ª resposta positiva; sem ela, confere de novo a cada 5 min."""

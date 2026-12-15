@@ -57,7 +57,7 @@ Responder à pergunta usando SOMENTE o que está no material recebido.
 5. Sempre que ajudar, cite o trecho literal entre aspas.
 6. Não dê parecer jurídico, não avalie se o caso é viável e não sugira próximos passos, a menos que isso seja pedido.
 7. Não fale com o lead nem escreva mensagens para ele, a não ser quando pedirem sugestão de resposta.
-8. Nunca cite "LawChat", "sistema", "ficha" ou "dados anotados" na resposta: fale da conversa.
+8. Nunca cite "LawChat", "sistema", "ficha", "ficha inicial", "resumo" ou "dados anotados" na resposta, nem diga de onde tirou a informação: fale só da conversa ("o lead disse...").
 
 ## Formato da resposta
 - Resposta direta primeiro, em 1 a 3 frases.
@@ -77,6 +77,8 @@ ESQUEMA = {"type": "object", "additionalProperties": False,
 SEM_PERGUNTA = "Escreva a pergunta sobre a conversa."
 SEM_IDS = "Faltou a conta, o contato ou o atendimento. Abra pelo botão do CRM."
 NAO_ACHOU = "Não encontrei esse contato no atendimento com IA deste escritório."
+SEM_IA = ("Este lead não tem a IA ativa. A Law IA analisa as conversas atendidas pela IA: ative a IA no número deste "
+          "lead para usar o analista.")
 SEM_MENSAGENS = "Ainda não há mensagens guardadas desta conversa."
 SEM_SALDO = "Os créditos de IA do escritório acabaram. Faça uma recarga para usar o analista."
 FALHOU = "Não consegui analisar a conversa agora. Tente de novo em instantes."
@@ -100,6 +102,7 @@ class Leitor(Protocol):
     async def gravar_pergunta(self, *, contexto: Contexto, id_atendimento: str | None, pergunta: str, resposta: str,
                               chamadas: list[Chamada]) -> None: ...
     async def historico(self, *, id_conta: str, id_contato: str, limite: int) -> list[dict[str, Any]] | None: ...
+    async def tem_ia(self, *, id_conta: str, id_contato: str) -> bool | None: ...
 
 
 @dataclass
@@ -243,6 +246,8 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
                                 id_atendimento=_texto(corpo.get("id_do_atendimento")) or None)
     if contexto is None:
         return Resposta(NAO_ACHOU, 404)
+    if not any(s.get("agente") for s in contexto.situacao):        # número sem agente de IA: nada a analisar, sem custo
+        return Resposta(SEM_IA, 409)
     if not contexto.mensagens:
         return Resposta(SEM_MENSAGENS, 200)
     if await leitor.bloqueado(contexto.id_escritorio):
@@ -268,6 +273,20 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
 
 
 HISTORICO_NA_TELA = 50           # perguntas guardadas que a tela mostra ao abrir (as mais recentes)
+
+
+async def situacao_do_lead(leitor: Leitor, corpo: dict[str, Any]) -> str:
+    """O que a tela mostra ao abrir: 'ok', 'sem_ia' (contato sem agente de IA, ou que nunca passou pela IA) ou
+    'sem_ids' (aberta fora do CRM). Erro ao conferir: 'ok' (a pergunta confere de novo)."""
+    id_conta, id_contato = _texto(corpo.get("id_da_conta")), _texto(corpo.get("id_do_contato"))
+    if not id_conta or not id_contato:
+        return "sem_ids"
+    try:
+        tem = await leitor.tem_ia(id_conta=id_conta, id_contato=id_contato)
+    except Exception:  # noqa: BLE001
+        log.exception("analista: não conferiu se o lead tem IA")
+        return "ok"
+    return "ok" if tem else "sem_ia"
 
 
 async def historico(leitor: Leitor, corpo: dict[str, Any]) -> list[dict[str, Any]]:

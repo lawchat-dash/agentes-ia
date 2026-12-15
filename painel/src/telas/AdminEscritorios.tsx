@@ -360,8 +360,10 @@ export function TelaAdminEscritorios() {
 
 const NOME_MOVIMENTO: Record<string, string> = { recarga: "Recarga", bonus_plano: "Bônus do plano", bonus_manual: "Bônus LawChat", ajuste: "Ajuste" };
 interface MovimentoCarteira { id: string; tipo: string; valor_brl: number; criado_em: string; motivo?: string | null }
+/** Law IA · Analista de conversa: o que a conta gastou com as perguntas da equipe (separado do atendimento). */
+interface GastoAnalista { mes_brl: number; total_brl: number; custo_real_total_brl: number; perguntas_mes: number; perguntas: number; tokens: number; ultima_em: string | null }
 interface DetalheCarteira { saldo_brl?: number; bonus_brl?: number; disponivel_brl?: number; modo?: string; pausado_por_saldo?: boolean; markup?: number | null;
-  extrato?: MovimentoCarteira[] }
+  extrato?: MovimentoCarteira[]; analista?: GastoAnalista }
 
 /** Linha "rótulo / valor" dos cartões do detalhe da conta. */
 function CampoDetalhe({ rotulo, valor, mono }: { rotulo: string; valor?: string | null; mono?: boolean }) {
@@ -464,6 +466,16 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
               <span className="cd-sub">{carteira?.recargas ?? 0} {carteira?.recargas === 1 ? "recarga" : "recargas"}{carteira?.ultima_recarga_em ? ` · última ${quandoCurto(carteira.ultima_recarga_em)}` : ""}</span></div>
             <div><span className="cd-lbl">Gasto total</span><span className="cd-kpi">{carteira ? reais(gasto) : "—"}</span></div>
           </div>
+          {det.dados?.analista && (
+            <div className="cd-analista" title="Perguntas da equipe pelo botão do CRM (modelo GPT-6 Luna), cobradas do saldo como as do atendimento">
+              <span className="cd-lbl">Law IA · Analista de conversa</span>
+              <span className="cd-analista-val"><b>{reais(det.dados.analista.total_brl)}</b> gastos em tokens
+                · {reais(det.dados.analista.mes_brl)} este mês</span>
+              <span className="cd-sub">{det.dados.analista.perguntas} {det.dados.analista.perguntas === 1 ? "pergunta" : "perguntas"}
+                · {det.dados.analista.tokens.toLocaleString("pt-BR")} tokens
+                {det.dados.analista.ultima_em ? ` · última ${quandoCurto(det.dados.analista.ultima_em)}` : ""}</span>
+            </div>
+          )}
           <div className="cd-interno">
             <div className="cd-interno-tit">Interno · controle de margem (o cliente não vê)</div>
             <div className="cd-interno-grid">

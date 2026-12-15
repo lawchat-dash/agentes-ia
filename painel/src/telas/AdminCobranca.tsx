@@ -26,7 +26,8 @@ interface RecargaAdmin { id: string; id_escritorio: string; escritorio: string; 
   criado_em: string; paga_em: string | null; observacao: string | null; pedido_por: string | null; confirmada_por: string | null }
 interface Soma { chamadas: number; tokens: number; custo_usd: number; custo_brl_real: number; cobrado_brl: number; margem_brl: number }
 interface ConsumoAdmin { dias: number; total: { custo_usd: number; custo_brl_real: number; cobrado_brl: number; margem_brl: number };
-  por_escritorio: (Soma & { id_escritorio: string; nome: string })[]; por_modelo: (Soma & { modelo: string; sem_preco: number })[]; chamadas_sem_preco: number }
+  por_escritorio: (Soma & { id_escritorio: string; nome: string })[]; por_modelo: (Soma & { modelo: string; sem_preco: number })[];
+  por_funcao?: (Soma & { papel: string; nome: string })[]; chamadas_sem_preco: number }
 
 type Aba = "carteiras" | "recargas" | "faturamento" | "planos" | "cotacao" | "consumo";
 const ABAS: [Aba, string][] = [["carteiras", "Visão geral"], ["recargas", "Recargas"], ["faturamento", "Faturamento"], ["planos", "Planos"],
@@ -526,6 +527,8 @@ function ConsumoMargem() {
           <p>Custo real {usd(dados.total.custo_usd)} = {reais(dados.total.custo_brl_real)} · cobrado {reais(dados.total.cobrado_brl)} · margem <b>{reais(dados.total.margem_brl)}</b></p>
         </Painel>
         <Painel titulo="Por escritório"><TabelaSoma linhas={dados.por_escritorio.map((l) => ({ ...l, rotulo: l.nome }))} /></Painel>
+        {dados.por_funcao && <Painel titulo="Por função (atendimento, follow-up, Law IA · Analista de conversa…)">
+          <TabelaSoma linhas={dados.por_funcao.map((l) => ({ ...l, rotulo: l.nome }))} /></Painel>}
         <Painel titulo="Por modelo"><TabelaSoma linhas={dados.por_modelo.map((l) => ({ ...l, rotulo: l.modelo + (l.sem_preco ? ` (${l.sem_preco} sem preço)` : "") }))} /></Painel>
       </>}
     </div>

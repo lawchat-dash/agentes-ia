@@ -49,7 +49,7 @@ NOMES_PAPEL = {"etapa": "Conversa", "extrator": "Leitura da mensagem", "auditor"
                "contrato_resumo": "Resumo do contrato", "resumo_conversa": "Memória da conversa",
                "origem_produto": "Origem do anúncio", "followup_decisor": "Decisão do follow-up",
                "resumo_documento": "Resumo de documento",
-               "analista_conversa": "Analista da conversa"}
+               "analista_conversa": "Law IA · Analista de conversa"}
 
 
 def _pool(pedido: Request) -> Any:
@@ -907,7 +907,10 @@ async def listar_carteiras(pedido: Request, _: Contexto = Depends(ADMIN)) -> lis
                                                      order by vigente_desde desc, criado_em desc limit 1), 1)::float8 as markup_efetivo,
                    t.recarregado_brl, t.recargas, t.ultima_recarga_em, t.bonus_total_brl, t.gasto_total_brl,
                    (select coalesce(sum(ch.custo_brl_real), 0)::float8 from agentesia_chamadas_ia ch
-                     where ch.id_escritorio = e.id and ch.cobranca <> 'isenta') as custo_real_total_brl
+                     where ch.id_escritorio = e.id and ch.cobranca <> 'isenta') as custo_real_total_brl,
+                   -- 15/12: Law IA · Analista de conversa (perguntas da equipe), separado do atendimento
+                   (select coalesce(sum(ch.custo_brl), 0)::float8 from agentesia_chamadas_ia ch
+                     where ch.id_escritorio = e.id and ch.papel = 'analista_conversa' and ch.cobranca <> 'isenta') as analista_total_brl
             from agentesia_escritorios e
             left join agentesia_carteiras c on c.id_escritorio = e.id
             left join agentesia_planos p on p.id = c.id_plano
@@ -945,7 +948,28 @@ async def ver_carteira_admin(id_escritorio: str, pedido: Request, _: Contexto = 
     conferencia = _linha(await pool.fetchrow(
         """select diferenca::float8 as diferenca, movimentos::int as movimentos from agentesia_v_carteira_conferencia
            where id_escritorio = $1::uuid""", id_escritorio)) or {"diferenca": 0.0, "movimentos": 0}
-    return {**carteira, "conferencia": conferencia, "extrato": await _extrato(pool, id_escritorio, 200, admin=True)}
+    return {**carteira, "conferencia": conferencia, "extrato": await _extrato(pool, id_escritorio, 200, admin=True),
+            "analista": await gasto_do_analista(pool, id_escritorio)}
+
+
+PAPEL_ANALISTA = "analista_conversa"
+
+
+async def gasto_do_analista(pool: Any, id_escritorio: str) -> dict[str, Any]:
+    """Law IA · Analista de conversa (dono, 15/12): o que a conta gastou com as perguntas da equipe, no mês e no total
+    (cobrado e custo real), com perguntas e tokens. Só chamadas cobradas (a isenta, de número da LawChat, fica de fora)."""
+    linha = _linha(await pool.fetchrow(
+        f"""select coalesce(sum(c.custo_brl) filter (where c.criado_em >= {_inicio_mes_sql()}), 0)::float8 as mes_brl,
+                   coalesce(sum(c.custo_brl), 0)::float8 as total_brl,
+                   coalesce(sum(c.custo_brl_real), 0)::float8 as custo_real_total_brl,
+                   count(*) filter (where c.sucesso and c.criado_em >= {_inicio_mes_sql()})::int as perguntas_mes,
+                   count(*) filter (where c.sucesso)::int as perguntas,
+                   coalesce(sum(c.tokens_entrada + c.tokens_saida), 0)::bigint as tokens,
+                   max(c.criado_em) as ultima_em
+            from agentesia_chamadas_ia c
+            where c.id_escritorio = $1::uuid and c.papel = $2 and c.cobranca <> 'isenta'""", id_escritorio, PAPEL_ANALISTA))
+    return linha or {"mes_brl": 0.0, "total_brl": 0.0, "custo_real_total_brl": 0.0, "perguntas_mes": 0, "perguntas": 0,
+                     "tokens": 0, "ultima_em": None}
 
 
 @api.patch("/admin/carteiras/{id_escritorio}")
@@ -1169,12 +1193,17 @@ async def consumo_admin(pedido: Request, dias: int = 30, id_escritorio: str | No
     por_modelo = _linhas(await pool.fetch(
         f"""select c.modelo, {soma}, count(*) filter (where c.sem_preco)::int as sem_preco
             from agentesia_chamadas_ia c where {filtro} group by 1 order by cobrado_brl desc nulls last""", dias, id_escritorio))
+    por_funcao = _linhas(await pool.fetch(
+        f"""select c.papel, {soma} from agentesia_chamadas_ia c where {filtro}
+            group by 1 order by cobrado_brl desc nulls last""", dias, id_escritorio))
+    for linha in por_funcao:
+        linha["nome"] = NOMES_PAPEL.get(linha["papel"], linha["papel"])
     sem_preco = await pool.fetchval(
         f"select count(*)::int from agentesia_chamadas_ia c where c.sem_preco and c.criado_em >= now() - make_interval(days => $1) "
         "and ($2::uuid is null or c.id_escritorio = $2::uuid)", dias, id_escritorio)
     total = {k: round(sum((l.get(k) or 0) for l in por_escritorio), 6)
              for k in ("custo_usd", "custo_brl_real", "cobrado_brl", "margem_brl")}
-    return {"dias": dias, "total": total, "por_escritorio": por_escritorio, "por_modelo": por_modelo,
+    return {"dias": dias, "total": total, "por_escritorio": por_escritorio, "por_modelo": por_modelo, "por_funcao": por_funcao,
             "chamadas_sem_preco": sem_preco or 0}
 
 

@@ -50,6 +50,9 @@ class LeitorFalso:
     async def historico(self, *, id_conta, id_contato, limite):
         return self.perguntas[-limite:] if self.contexto else None
 
+    async def tem_ia(self, *, id_conta, id_contato):
+        return None if self.contexto is None else any(s.get("agente") for s in self.contexto.situacao)
+
 
 CORPO = {"pergunta": "Qual o nome dele?", "id_da_conta": str(uuid.uuid4()), "id_do_contato": "c1",
          "id_do_atendimento": "s1"}
@@ -219,13 +222,27 @@ async def test_http_historico_da_tela():
     leitor = LeitorFalso(_contexto())
     app = criar_app(leitor, ModeloFalso({servico.PAPEL: {"resposta": "João."}}))
     async with _cliente(app) as cliente:
-        assert (await cliente.get("/historico", params=CORPO)).json() == {"itens": []}
+        assert (await cliente.get("/historico", params=CORPO)).json() == {"itens": [], "situacao": "ok"}
         await cliente.post("/perguntar", json=CORPO)
         itens = (await cliente.get("/historico", params=CORPO)).json()["itens"]
         assert [(i["pergunta"], i["resposta"]) for i in itens] == [("Qual o nome dele?", "João.")]
     fora = criar_app(LeitorFalso(None), ModeloFalso({}))
     async with _cliente(fora) as cliente:
-        assert (await cliente.get("/historico", params=CORPO)).json() == {"itens": []}
+        assert (await cliente.get("/historico", params=CORPO)).json() == {"itens": [], "situacao": "sem_ia"}
+        assert (await cliente.get("/historico")).json() == {"itens": [], "situacao": "sem_ids"}
+
+
+async def test_lead_sem_ia_avisa_e_nao_gasta():
+    leitor = LeitorFalso(_contexto(situacao=[{"agente": None, "estado": "ativo"}]))
+    modelo = ModeloFalso({})
+    resposta = await servico.perguntar(leitor, modelo, CORPO)
+    assert resposta.texto == servico.SEM_IA and resposta.status == 409
+    assert not modelo.pedidos and not leitor.gravadas and leitor.perguntas == []
+    assert await servico.situacao_do_lead(leitor, CORPO) == "sem_ia"
+    app = criar_app(leitor, modelo)
+    async with _cliente(app) as cliente:
+        r = await cliente.post("/perguntar", json=CORPO)
+        assert r.text == servico.SEM_IA and r.headers["x-analista-situacao"] == "409"
 
 
 async def test_http_com_chave(monkeypatch):
@@ -241,7 +258,7 @@ async def test_http_com_chave(monkeypatch):
 
 def test_consumo_mostra_o_analista_separado():
     from app.cobranca.rotas import NOMES_PAPEL
-    assert NOMES_PAPEL["analista_conversa"] == "Analista da conversa"
+    assert NOMES_PAPEL["analista_conversa"] == "Law IA · Analista de conversa"
 
 
 # ----------------------------------------------------------------------------- Postgres de verdade
@@ -297,6 +314,8 @@ async def test_leitura_no_banco_de_verdade():
         assert len(todos.mensagens) == 4
         assert await leitor.ler(id_conta=str(uuid.uuid4()), id_contato=contato, id_atendimento=None) is None
         assert await leitor.ler(id_conta="nao-e-uuid", id_contato=contato, id_atendimento=None) is None
+        assert await leitor.tem_ia(id_conta=conta, id_contato=contato) is True              # um dos leads tem agente
+        assert await leitor.tem_ia(id_conta=str(uuid.uuid4()), id_contato=contato) is None
 
         class ComCusto:                        # chamada com preço (custo zero o banco marca como isenta)
             async def gerar(self, **_):
@@ -313,6 +332,11 @@ async def test_leitura_no_banco_de_verdade():
         # entra no consumo e no saldo do escritório (pendente = vai ser debitada), no agente do lead
         assert linha["papel"] == "analista_conversa" and linha["id_lead"] == lead and linha["cobranca"] == "pendente"
         assert linha["custo_brl"] > 0 and linha["id_agente"] is not None
+        # e aparece na conta do cliente (superadmin) como "Law IA · Analista de conversa"
+        from app.cobranca.rotas import NOMES_PAPEL, gasto_do_analista
+        gasto = await gasto_do_analista(pool, esc)
+        assert gasto["perguntas"] == 1 and gasto["total_brl"] == pytest.approx(linha["custo_brl"]) and gasto["tokens"] == 9200
+        assert NOMES_PAPEL["analista_conversa"] == "Law IA · Analista de conversa"
         # histórico (025): guardado por contato, lido de volta só pela mesma conta
         itens = await leitor.historico(id_conta=conta, id_contato=contato, limite=50)
         assert [(i["pergunta"], i["resposta"]) for i in itens] == [("nome?", "João.")]
@@ -330,7 +354,8 @@ async def test_tela_do_chat_no_endereco_novo_e_no_do_painel_antigo():
             r = await cliente.get(caminho)
             assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
             assert "O que você quer saber" in r.text and "'perguntar'" in r.text and "'historico'" in r.text
-            assert "Law IA" in r.text and "radial-gradient" not in r.text                 # nome novo, sem o brilho verde
+            assert "Law IA" in r.text and "radial-gradient" not in r.text
+            assert "sl-simbolo" in r.text and "Este lead não tem a IA ativa" in r.text     # logo LawChat e aviso sem IA                 # nome novo, sem o brilho verde
             assert "#F3F6F4" in r.text and "Instrument Serif" in r.text          # fundo claro e fontes do painel
             assert "webhook.lawchats" not in r.text                             # não chama mais o n8n
 

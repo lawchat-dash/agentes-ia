@@ -86,9 +86,11 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
     async def historico(pedido: Request) -> JSONResponse:
         """Perguntas já feitas sobre este contato (a tela mostra ao abrir). Mesmos ids do endereço da tela."""
         if not chave_ok(pedido):
-            return JSONResponse({"itens": [], "erro": "Chave inválida."}, status_code=401)
-        itens = await servico.historico(app.state.leitor, dict(pedido.query_params))
-        return JSONResponse({"itens": itens}, headers={"cache-control": "no-store"})
+            return JSONResponse({"itens": [], "situacao": "chave", "erro": "Chave inválida."}, status_code=401)
+        corpo = dict(pedido.query_params)
+        situacao = await servico.situacao_do_lead(app.state.leitor, corpo)
+        itens = await servico.historico(app.state.leitor, corpo) if situacao == "ok" else []
+        return JSONResponse({"itens": itens, "situacao": situacao}, headers={"cache-control": "no-store"})
 
     app.add_api_route("/historico", historico, methods=["GET"])
 
