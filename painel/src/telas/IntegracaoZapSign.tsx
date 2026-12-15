@@ -1,21 +1,36 @@
 import { useEffect, useState } from "react";
-import { Clapperboard, Copy, FileSignature, KeyRound, Library, RefreshCw, Save } from "lucide-react";
+import { Bot, Bell, Check, CheckCircle2, ChevronDown, Clapperboard, Copy, FileSignature, KeyRound, Library, Minus, Plus, RefreshCw, Save, Webhook, X } from "lucide-react";
 import { MediaLibrary } from "@/components/agent/MediaLibrary";
 import { api, enviar } from "../api";
 import { Alerta, MolduraOpcional, Situacao, useAcao } from "../componentes/ui";
+import "./zapsign.css";
 
 interface Ligacao { variavel: string; campo: string; valor?: string }
 interface ModeloContrato { id_modelo: string; nome: string; padrao: boolean; mapeamento: Ligacao[]; obrigatorios?: string[]; id_agente?: string | null; id_ativado?: string | null }
 interface Integracao { situacao: string; final_segredo: string | null; config: Record<string, any>; erro: string | null }
+interface AgenteTela { id: string; nome: string; situacao: string; numero_canal?: string | null; funcoes?: Record<string, boolean> }
 interface Leitura { modelos: { id: string; nome: string }[]; variaveis?: string[]; campos: Record<string, string>; mapeamento_padrao: Ligacao[] }
 
-const MENSAGENS: [string, string][] = [
-  ["link", "Mensagem com o link do contrato (escreva {link} onde o link deve aparecer)"], ["nova_versao", "Contrato atualizado (escreva {link} onde o link deve aparecer)"],
-  ["pos_assinatura", "Depois que o lead assina"], ["lembrete", "Lembrete de assinatura (escreva {link} onde o link deve aparecer)"],
-  ["equipe_envia", "Quando a ZapSign recusa (a equipe envia)"],
+const MENSAGENS: { chave: string; titulo: string; dica: string; link: boolean }[] = [
+  { chave: "link", titulo: "Envio do link do contrato", dica: "Quando o contrato fica pronto e vai para o lead.", link: true },
+  { chave: "nova_versao", titulo: "Contrato atualizado", dica: "Quando o lead corrige um dado e sai uma nova versão.", link: true },
+  { chave: "lembrete", titulo: "Lembrete de assinatura", dica: "Nos horários dos lembretes, para quem ainda não assinou.", link: true },
+  { chave: "pos_assinatura", titulo: "Depois que o lead assina", dica: "A confirmação logo depois da assinatura.", link: false },
+  { chave: "equipe_envia", titulo: "Quando a ZapSign recusa", dica: "O contrato não saiu e a equipe vai enviar.", link: false },
 ];
+const HORAS_SUGERIDAS = [1, 2, 6, 12, 24, 48, 72];
 
-/** Contrato na ZapSign: token no cofre, modelo, ligação das variáveis com os dados do lead e o que acontece depois. */
+function horasDe(texto: string): number[] {
+  return [...new Set(texto.split(/[,; ]+/).map(Number).filter((n) => n > 0 && n <= 720))].sort((a, b) => a - b);
+}
+function formatarNumero(n: string): string {
+  const d = n.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+  return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : n;
+}
+const rotuloHora = (h: number) => (h % 24 === 0 && h >= 24 ? `${h / 24} ${h === 24 ? "dia" : "dias"}` : `${h} h`);
+
+/** Contrato na ZapSign: token no cofre, modelo, ligação das variáveis com os dados do lead e o que acontece depois.
+ *  15/12 (dono): tela refeita em blocos numerados (conexão, modelo, assinatura e lembretes, depois da assinatura). */
 export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura }: { integracao?: Integracao; urlWebhook: string | null; aoMudar: () => void; semMoldura?: boolean }) {
   const { ocupado, executar } = useAcao();
   const config = integracao?.config ?? {};
@@ -25,21 +40,38 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
   // Esta tela cuida do modelo GERAL (padrão do escritório). Os modelos de cada produto são salvos na
   // tela do produto e o servidor os mantém quando esta tela salva (PUT /integracoes/zapsign/config).
   const doProduto = (m: ModeloContrato) => !!(m.id_ativado || m.id_agente);
-  const gerais: ModeloContrato[] = (config.modelos ?? []).filter((m: ModeloContrato) => !doProduto(m));
-  const deProdutos = (config.modelos ?? []).length - gerais.length;
+  const todos: ModeloContrato[] = config.modelos ?? [];
+  const gerais = todos.filter((m) => !doProduto(m));
+  const deProdutos = todos.filter(doProduto);
   const atual: ModeloContrato | undefined = gerais.find((m) => m.padrao) ?? gerais[0];
   // Sem modelo geral, o padrão que vale (para o agente sem modelo próprio) é o de um produto.
-  const padraoDeProduto: ModeloContrato | undefined = gerais.length ? undefined : (config.modelos ?? []).find((m: ModeloContrato) => m.padrao && doProduto(m));
+  const padraoDeProduto: ModeloContrato | undefined = gerais.length ? undefined : deProdutos.find((m) => m.padrao);
   const [modelo, setModelo] = useState<ModeloContrato | null>(atual ?? null);
   const [limite, setLimite] = useState<number>(config.limite_versoes ?? 3);
-  const [lembretes, setLembretes] = useState<string>(((config.lembretes?.horas ?? [2, 24, 72]) as number[]).join(", "));
+  const [horas, setHoras] = useState<number[]>(horasDe(((config.lembretes?.horas ?? [2, 24, 72]) as number[]).join(",")));
+  const [novaHora, setNovaHora] = useState("");
   const [lembretesAtivos, setLembretesAtivos] = useState<boolean>(config.lembretes?.ativo ?? true);
   const [video, setVideo] = useState<string>(config.midia_pos_assinatura?.url ?? "");
   const [mensagens, setMensagens] = useState<Record<string, string>>(config.mensagens ?? {});
+  const [abertas, setAbertas] = useState(false);
+  const [copiado, setCopiado] = useState(false);
   const conectada = integracao?.situacao === "ok";
+  const situacao = integracao?.situacao ?? "pendente";
   // Mídia depois da assinatura: escolher da Biblioteca ou usar a gravação "Contrato assinado" do roteiro de gravação.
   const [escolhendo, setEscolhendo] = useState(false);
   const [doRoteiro, setDoRoteiro] = useState<{ url: string; nome: string } | null>(null);
+  // 15/12 (dono): cada agente ativo com o contrato que ele usa (o escritório pode ter vários agentes e produtos).
+  const [agentes, setAgentes] = useState<AgenteTela[] | null>(null);
+  useEffect(() => {
+    api<AgenteTela[]>("/agentes").then((r) => setAgentes((r ?? []).filter((a) => a.situacao !== "arquivado"))).catch(() => setAgentes([]));
+  }, []);
+  const geral = modelo ?? atual ?? padraoDeProduto ?? null;
+  const contratoDo = (a: AgenteTela): { m: ModeloContrato | null; origem: "proprio" | "geral" | "desligado" } => {
+    if (a.funcoes && a.funcoes.contrato_zapsign === false) return { m: null, origem: "desligado" };
+    const proprio = todos.find((m) => m.id_agente === a.id);
+    return proprio ? { m: proprio, origem: "proprio" } : { m: geral, origem: "geral" };
+  };
+  const comContrato = (agentes ?? []).filter((a) => contratoDo(a).m).length;
   useEffect(() => {
     api<{ gravacao: { url: string; nome: string } | null }>("/roteiro-gravacao/geral/contrato_assinado")
       .then((r) => setDoRoteiro(r.gravacao)).catch(() => setDoRoteiro(null));
@@ -59,119 +91,232 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
   const mudarLigacao = (i: number, p: Partial<Ligacao>) => modelo && setModelo({ ...modelo, mapeamento: modelo.mapeamento.map((l, j) => (j === i ? { ...l, ...p } : l)) });
   const semLigacao = (modelo?.mapeamento ?? []).filter((l) => !l.campo).length;
   const campos = leitura?.campos ?? {};
+  const personalizadas = MENSAGENS.filter((m) => (mensagens[m.chave] ?? "").trim()).length;
+  const addHora = (h: number) => h > 0 && h <= 720 && setHoras(horasDe([...horas, h].join(",")));
+
+  const salvarToken = () => executar(async () => {
+    await enviar("/integracoes/zapsign", { token: token.trim(), ambiente }, "PUT"); setToken(""); aoMudar();
+  }, "Token salvo e testado.");
+  const salvar = () => executar(async () => {
+    await enviar("/integracoes/zapsign/config", {
+      // O modelo desta tela é o padrão do escritório; sem modelo geral, os modelos dos produtos ficam como estão.
+      modelos: modelo ? [{ ...modelo, padrao: true }] : [], limite_versoes: limite, mensagens,
+      lembretes: { ativo: lembretesAtivos, horas },
+      midia_pos_assinatura: { url: video.trim() || null },
+    }, "PUT");
+    aoMudar();
+  }, "Configuração do contrato salva.");
 
   return (
-    <MolduraOpcional semMoldura={semMoldura} titulo={<h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><FileSignature className="i" />ZapSign (contrato) <Situacao valor={integracao?.situacao ?? "pendente"} /></h3>}>
-      <div className="form">
-        <div className="grid2">
-          <div className="field">
-            <label htmlFor="token-zapsign">Chave de acesso da ZapSign</label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input id="token-zapsign" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)}
-                placeholder={integracao?.final_segredo ? `Salvo, termina em ${integracao.final_segredo}` : "Cole o token"} />
-              <select className="inp" aria-label="Ambiente da ZapSign" value={ambiente} onChange={(e) => setAmbiente(e.target.value)} style={{ maxWidth: 130 }}>
-                <option value="producao">Conta real</option><option value="sandbox">Conta de teste</option>
-              </select>
-              <button className="btn pri" disabled={ocupado || token.trim().length < 8}
-                onClick={() => executar(async () => { await enviar("/integracoes/zapsign", { token: token.trim(), ambiente }, "PUT"); setToken(""); aoMudar(); }, "Token salvo e testado.")}><KeyRound />Salvar</button>
-            </div>
-            <span className="ajuda">Na ZapSign: Configurações › Integrações › API. Copie o token e cole aqui. Fica guardado com segurança; aqui só aparece o final.</span>
-            {integracao?.erro && <Alerta tipo="bad">{integracao.erro}</Alerta>}
+    <MolduraOpcional semMoldura={semMoldura} titulo={<h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><FileSignature className="i" />ZapSign (contrato) <Situacao valor={situacao} /></h3>}>
+      <div className="zs">
+        {/* Situação em uma linha */}
+        <div className={`zs-status ${conectada ? "ok" : situacao === "erro" ? "erro" : "pendente"}`}>
+          <span className="zs-status-ico">{conectada ? <CheckCircle2 /> : <KeyRound />}</span>
+          <div className="zs-status-txt">
+            <b>{conectada ? "Conectada à ZapSign" : situacao === "erro" ? "A ZapSign recusou a chave" : "Falta conectar a ZapSign"}</b>
+            <small>{conectada
+              ? `${config.ambiente === "sandbox" ? "Conta de teste" : "Conta real"}${integracao?.final_segredo ? ` · chave terminada em ${integracao.final_segredo}` : ""}`
+              : "Cole a chave de acesso da sua conta ZapSign no passo 1."}</small>
           </div>
-          <div className="field">
-            <span className="lbl">Aviso de contrato assinado</span>
-            {urlWebhook ? <div style={{ display: "flex", gap: 8 }}>
-              <input className="inp mono" readOnly value={urlWebhook} aria-label="Endereço do webhook da ZapSign" style={{ fontSize: 11.5 }} />
-              <button className="btn" onClick={() => { navigator.clipboard?.writeText(urlWebhook); }} aria-label="Copiar endereço"><Copy /></button>
-            </div> : <Alerta tipo="warn">O servidor ainda não tem endereço público.</Alerta>}
-            <span className="ajuda">Normalmente é criado sozinho quando você conclui a ZapSign na ativação do agente. Se precisar fazer à mão: cole na ZapSign em Configurações › Webhooks, evento "documento assinado". Mesmo sem ele, o sistema confere quando o lead diz que assinou e nos lembretes.</span>
-          </div>
+          {conectada && <div className="zs-status-chips">
+            {agentes && agentes.length > 0
+              ? <span className={comContrato === agentes.length ? "ok" : "aviso"}><FileSignature />{comContrato} de {agentes.length} {agentes.length === 1 ? "agente" : "agentes"} com contrato</span>
+              : <span className={geral ? "ok" : "aviso"}><FileSignature />{geral?.nome ?? "Sem modelo"}</span>}
+            <span className={lembretesAtivos && horas.length ? "ok" : ""}><Bell />{lembretesAtivos && horas.length ? `${horas.length} lembrete${horas.length > 1 ? "s" : ""}` : "Sem lembretes"}</span>
+          </div>}
         </div>
 
-        {conectada && <>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <span className="lbl">Modelo de contrato:</span>
-            {leitura ? (
-              <select className="inp" aria-label="Modelo de contrato" style={{ maxWidth: 320 }} value={modelo?.id_modelo ?? ""} onChange={(e) => e.target.value && ler(e.target.value)}>
-                <option value="">Escolher…</option>
-                {leitura.modelos.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
-              </select>
-            ) : <b>{modelo?.nome ?? "nenhum"}</b>}
-            <button className="btn sm" disabled={ocupado} onClick={() => ler(modelo?.id_modelo)}><RefreshCw />Ler modelos da ZapSign</button>
-          </div>
-          <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
-            Este é o modelo padrão do escritório: vale para o agente que não tem modelo próprio.
-            {deProdutos > 0 && ` ${deProdutos} produto(s) têm modelo próprio, escolhido na tela do produto; salvar aqui não muda esses.`}
-            {padraoDeProduto && ` Ainda não há modelo geral: hoje o padrão é "${padraoDeProduto.nome}", escolhido na tela de um produto. Salvar um modelo aqui o substitui como padrão.`}
-          </p>
-
-          {modelo && (
-            <div>
-              <span className="lbl">Campos do contrato e de onde vem cada dado</span>
-              {!leitura && <p className="muted" style={{ fontSize: 12.5 }}>Use "Ler modelos da ZapSign" para editar.</p>}
-              <div className="lst" style={{ marginTop: 6 }}><table>
-                <thead><tr><th>Campo no contrato</th><th>Preencher com</th></tr></thead>
-                <tbody>{modelo.mapeamento.map((l, i) => (
-                  <tr key={l.variavel + i}>
-                    <td className="mono">{l.variavel}</td>
-                    <td>{leitura ? <div style={{ display: "flex", gap: 6 }}>
-                      <select className="inp" aria-label={`Campo para ${l.variavel}`} value={l.campo} onChange={(e) => mudarLigacao(i, { campo: e.target.value })}>
-                        <option value="">(em branco)</option>
-                        {Object.entries(campos).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                      </select>
-                      {l.campo === "@fixo" && <input className="inp" aria-label="Texto fixo" value={l.valor ?? ""} onChange={(e) => mudarLigacao(i, { valor: e.target.value })} />}
-                    </div> : (campos[l.campo] ?? l.campo ?? "(em branco)")}</td>
-                  </tr>
-                ))}</tbody>
-              </table></div>
-              {semLigacao > 0 && <Alerta tipo="warn">{semLigacao} variável(is) sem ligação vão em branco no contrato.</Alerta>}
+        {/* 1. Conexão */}
+        <section className="zs-bloco">
+          <header><span className="zs-num">1</span><div><h4>Conexão</h4><p>Na ZapSign: Configurações › Integrações › API. Copie o token e cole aqui. Fica guardado com segurança; aqui só aparece o final.</p></div></header>
+          <div className="zs-token">
+            <label className="zs-entrada">
+              <KeyRound />
+              <input id="token-zapsign" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && token.trim().length >= 8) void salvarToken(); }}
+                placeholder={integracao?.final_segredo ? `Chave salva (termina em ${integracao.final_segredo}). Cole outra para trocar` : "Cole a chave de acesso (token)"}
+                aria-label="Chave de acesso da ZapSign" />
+            </label>
+            <div className="zs-segmento" role="radiogroup" aria-label="Ambiente da ZapSign">
+              {([["producao", "Conta real"], ["sandbox", "Conta de teste"]] as const).map(([v, r]) => (
+                <button key={v} type="button" role="radio" aria-checked={ambiente === v} className={ambiente === v ? "on" : ""} onClick={() => setAmbiente(v)}>{r}</button>
+              ))}
             </div>
-          )}
-
-          <div className="form cols">
-            <label className="field"><span className="lbl">Máximo de versões por lead</span>
-              <input type="number" min={1} max={10} value={limite} onChange={(e) => setLimite(Number(e.target.value))} />
-              <span className="ajuda">Depois disso, alteração no contrato fica com a equipe.</span></label>
-            <label className="field"><span className="lbl">Lembretes de assinatura (horas depois do envio)</span>
-              <input value={lembretes} onChange={(e) => setLembretes(e.target.value)} placeholder="2, 24, 72" disabled={!lembretesAtivos} />
-              <span className="ajuda"><label className="check"><input type="checkbox" checked={lembretesAtivos} onChange={(e) => setLembretesAtivos(e.target.checked)} />Lembrar quem não assinou</label></span></label>
+            <button className="btn pri" disabled={ocupado || token.trim().length < 8} onClick={() => void salvarToken()}><KeyRound />Salvar chave</button>
           </div>
-          <label className="field"><span className="lbl">Áudio ou vídeo depois da assinatura (opcional)</span>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <input style={{ flex: "1 1 320px" }} value={video} onChange={(e) => setVideo(e.target.value)} placeholder="https://…/boas-vindas.mp4" />
+          {integracao?.erro && <Alerta tipo="bad">{integracao.erro}</Alerta>}
+
+          <div className="zs-webhook">
+            <div className="zs-webhook-cab"><Webhook /><b>Aviso de contrato assinado</b>
+              <span className="zs-etq">automático</span></div>
+            {urlWebhook ? (
+              <div className="zs-webhook-url">
+                <code title={urlWebhook}>{urlWebhook}</code>
+                <button type="button" className={`btn sm${copiado ? " ok" : ""}`} aria-label="Copiar endereço"
+                  onClick={() => { void navigator.clipboard?.writeText(urlWebhook); setCopiado(true); setTimeout(() => setCopiado(false), 1600); }}>
+                  {copiado ? <><Check />Copiado</> : <><Copy />Copiar</>}</button>
+              </div>
+            ) : <Alerta tipo="warn">O servidor ainda não tem endereço público.</Alerta>}
+            <p>É criado sozinho quando você conclui a ZapSign na ativação do agente. Se precisar fazer à mão, cole na ZapSign em
+              Configurações › Webhooks, evento "documento assinado". Mesmo sem ele, o sistema confere quando o lead diz que assinou e nos lembretes.</p>
+          </div>
+        </section>
+
+        {conectada && <>
+          {/* 2. Modelo */}
+          <section className="zs-bloco">
+            <header><span className="zs-num">2</span><div><h4>Contrato de cada agente</h4><p>Qual contrato cada agente manda para os leads dele. O modelo do produto é escolhido na tela do produto; quem não tem usa o padrão do escritório, logo abaixo.</p></div></header>
+            {agentes && agentes.length > 0 && (
+              <div className="zs-agentes">
+                {agentes.map((a) => {
+                  const { m, origem } = contratoDo(a);
+                  return (
+                    <div key={a.id} className={`zs-agente${m ? "" : " falta"}`}>
+                      <span className="zs-agente-ico"><Bot /></span>
+                      <div className="zs-agente-txt"><b>{a.nome}</b>
+                        <small>{a.numero_canal ? formatarNumero(a.numero_canal) : "Sem número"}{a.situacao !== "ativo" ? ` · ${a.situacao}` : ""}</small></div>
+                      <span className="zs-seta">→</span>
+                      <div className="zs-agente-contrato">
+                        {m ? <><b title={m.nome}>{m.nome}</b><span className={`zs-etq${origem === "proprio" ? " ok" : ""}`}>{origem === "proprio" ? "do produto" : "padrão do escritório"}</span></>
+                          : origem === "desligado" ? <><b className="cinza">Contrato desligado</b><span className="zs-etq">a equipe envia</span></>
+                          : <><b className="cinza">Nenhum modelo</b><span className="zs-etq aviso">escolha abaixo</span></>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="zs-sub">Modelo padrão do escritório</div>
+            <div className="zs-modelo">
+              <span className="zs-modelo-ico"><FileSignature /></span>
+              <div className="zs-modelo-txt">
+                {leitura ? (
+                  <select className="inp" aria-label="Modelo de contrato" value={modelo?.id_modelo ?? ""} onChange={(e) => e.target.value && ler(e.target.value)}>
+                    <option value="">Escolha o modelo…</option>
+                    {leitura.modelos.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                  </select>
+                ) : <b>{modelo?.nome ?? (padraoDeProduto ? padraoDeProduto.nome : "Nenhum modelo escolhido")}</b>}
+                <small>{modelo ? `${modelo.mapeamento.length} campos ligados aos dados do lead`
+                  : padraoDeProduto ? "Escolhido na tela de um produto e usado hoje como padrão" : "Leia os modelos da sua conta e escolha um"}</small>
+              </div>
+              <button className="btn" disabled={ocupado} onClick={() => ler(modelo?.id_modelo)}><RefreshCw />{leitura ? "Ler de novo" : "Ler modelos da ZapSign"}</button>
+            </div>
+            {deProdutos.length > 0 && !agentes?.length && (
+              <div className="zs-nota">
+                <b>{deProdutos.length === 1 ? "1 produto tem modelo próprio" : `${deProdutos.length} produtos têm modelo próprio`}</b>, escolhido na tela do produto: salvar aqui não muda {deProdutos.length === 1 ? "esse" : "esses"}.
+                {padraoDeProduto && <> Ainda não há modelo geral; escolher um aqui o torna o padrão do escritório.</>}
+              </div>
+            )}
+
+            {modelo && (
+              <div className="zs-campos">
+                <div className="zs-campos-cab"><b>De onde vem cada dado</b>
+                  {semLigacao > 0 ? <span className="zs-etq aviso">{semLigacao} em branco</span> : <span className="zs-etq ok">todos ligados</span>}
+                  {!leitura && <small>Para editar, use "Ler modelos da ZapSign".</small>}</div>
+                <div className="zs-campos-lista">
+                  {modelo.mapeamento.map((l, i) => (
+                    <div key={l.variavel + i} className={`zs-campo${l.campo ? "" : " sem"}`}>
+                      <code>{l.variavel}</code>
+                      <span className="zs-seta">→</span>
+                      {leitura ? <div className="zs-campo-valor">
+                        <select className="inp" aria-label={`Campo para ${l.variavel}`} value={l.campo} onChange={(e) => mudarLigacao(i, { campo: e.target.value })}>
+                          <option value="">(em branco)</option>
+                          {Object.entries(campos).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                        </select>
+                        {l.campo === "@fixo" && <input className="inp" aria-label="Texto fixo" placeholder="Texto fixo" value={l.valor ?? ""} onChange={(e) => mudarLigacao(i, { valor: e.target.value })} />}
+                      </div> : <span className="zs-campo-txt">{l.campo === "@fixo" ? `"${l.valor ?? ""}"` : (campos[l.campo] ?? (l.campo || "(em branco)"))}</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* 3. Assinatura e lembretes */}
+          <section className="zs-bloco">
+            <header><span className="zs-num">3</span><div><h4>Assinatura e lembretes</h4><p>Quantas vezes o contrato pode ser refeito e quando lembrar quem ainda não assinou.</p></div></header>
+            <div className="zs-duas">
+              <div className="zs-cartao">
+                <b>Versões por lead</b>
+                <div className="zs-passo" role="group" aria-label="Máximo de versões por lead">
+                  <button type="button" aria-label="Menos" disabled={limite <= 1} onClick={() => setLimite(Math.max(1, limite - 1))}><Minus /></button>
+                  <span>{limite}</span>
+                  <button type="button" aria-label="Mais" disabled={limite >= 10} onClick={() => setLimite(Math.min(10, limite + 1))}><Plus /></button>
+                </div>
+                <small>Depois disso, qualquer alteração no contrato fica com a equipe.</small>
+              </div>
+              <div className={`zs-cartao${lembretesAtivos ? "" : " off"}`}>
+                <div className="zs-cartao-cab"><b>Lembretes de assinatura</b>
+                  <button type="button" role="switch" aria-checked={lembretesAtivos} aria-label="Lembrar quem não assinou"
+                    className={`zs-chave${lembretesAtivos ? " on" : ""}`} onClick={() => setLembretesAtivos(!lembretesAtivos)}><span /></button></div>
+                <div className="zs-horas">
+                  {horas.map((h) => (
+                    <span key={h} className="zs-hora">{rotuloHora(h)}
+                      <button type="button" aria-label={`Tirar ${rotuloHora(h)}`} disabled={!lembretesAtivos} onClick={() => setHoras(horas.filter((x) => x !== h))}><X /></button></span>
+                  ))}
+                  {lembretesAtivos && <span className="zs-hora-nova">
+                    <input inputMode="numeric" aria-label="Novo lembrete em horas" placeholder="+ horas" value={novaHora}
+                      onChange={(e) => setNovaHora(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                      onKeyDown={(e) => { if (e.key === "Enter") { addHora(Number(novaHora)); setNovaHora(""); } }}
+                      onBlur={() => { if (novaHora) { addHora(Number(novaHora)); setNovaHora(""); } }} />
+                  </span>}
+                </div>
+                {lembretesAtivos && <div className="zs-sugestoes">
+                  {HORAS_SUGERIDAS.filter((h) => !horas.includes(h)).map((h) => (
+                    <button key={h} type="button" onClick={() => addHora(h)}>+ {rotuloHora(h)}</button>
+                  ))}
+                </div>}
+                <small>{lembretesAtivos ? "Contadas a partir do envio do link." : "Desligado: ninguém recebe lembrete."}</small>
+              </div>
+            </div>
+          </section>
+
+          {/* 4. Depois que assina */}
+          <section className="zs-bloco">
+            <header><span className="zs-num">4</span><div><h4>Depois que o lead assina</h4><p>Áudio ou vídeo que vai logo após a assinatura, antes da mensagem de confirmação (opcional).</p></div></header>
+            <div className="zs-midia">
+              <label className="zs-entrada"><Clapperboard />
+                <input value={video} onChange={(e) => setVideo(e.target.value)} placeholder="Link do áudio ou vídeo (https://…)" aria-label="Áudio ou vídeo depois da assinatura" />
+                {video && <button type="button" className="zs-limpar" aria-label="Limpar" onClick={() => setVideo("")}><X /></button>}
+              </label>
               <button type="button" className="btn" onClick={() => setEscolhendo(true)}><Library />Escolher da Biblioteca</button>
             </div>
             {doRoteiro && video.trim() !== doRoteiro.url && (
-              <button type="button" className="btn sm ghost" style={{ alignSelf: "flex-start", marginTop: 6 }} onClick={() => setVideo(doRoteiro.url)}>
-                <Clapperboard />Usar a gravação do roteiro: {doRoteiro.nome}</button>
+              <button type="button" className="zs-sugestao-midia" onClick={() => setVideo(doRoteiro.url)}>
+                <Clapperboard /><span>Usar a gravação do roteiro <b>{doRoteiro.nome}</b></span></button>
             )}
-            <span className="ajuda">Vai para o lead logo que ele assina, antes da mensagem de confirmação. A gravação "Contrato assinado" do
-              roteiro de gravação entra aqui sozinha quando este campo está vazio.</span></label>
-          <MediaLibrary open={escolhendo} onOpenChange={setEscolhendo} onInsert={(token) => {
-            const url = token.match(/\]\(([^)]+)\)/)?.[1] ?? (/^https?:\/\//.test(token.trim()) ? token.trim() : "");
-            if (url) setVideo(url);
-            setEscolhendo(false);
-          }} />
-          <details>
-            <summary className="lbl" style={{ cursor: "pointer" }}>Mensagens ao lead (vazio = texto padrão)</summary>
-            <div className="form" style={{ marginTop: 8 }}>
-              {MENSAGENS.map(([chave, rotulo]) => (
-                <label key={chave} className="field"><span className="lbl">{rotulo}</span>
-                  <textarea rows={chave === "pos_assinatura" ? 4 : 2} value={mensagens[chave] ?? ""} onChange={(e) => setMensagens({ ...mensagens, [chave]: e.target.value })} /></label>
+            <small className="zs-ajuda">Com o campo vazio, a gravação "Contrato assinado" do roteiro de gravação entra sozinha.</small>
+            <MediaLibrary open={escolhendo} onOpenChange={setEscolhendo} onInsert={(tk) => {
+              const url = tk.match(/\]\(([^)]+)\)/)?.[1] ?? (/^https?:\/\//.test(tk.trim()) ? tk.trim() : "");
+              if (url) setVideo(url);
+              setEscolhendo(false);
+            }} />
+          </section>
+
+          {/* 5. Mensagens */}
+          <section className={`zs-bloco zs-dobra${abertas ? " aberta" : ""}`}>
+            <button type="button" className="zs-dobra-cab" aria-expanded={abertas} onClick={() => setAbertas(!abertas)}>
+              <span className="zs-num">5</span>
+              <div><h4>Mensagens ao lead</h4><p>{personalizadas ? `${personalizadas} de ${MENSAGENS.length} personalizadas; as outras usam o texto padrão.` : "Todas usam o texto padrão. Abra para personalizar."}</p></div>
+              <ChevronDown className="zs-dobra-seta" />
+            </button>
+            {abertas && <div className="zs-mensagens">
+              {MENSAGENS.map((m) => (
+                <label key={m.chave} className="zs-msg">
+                  <span className="zs-msg-cab"><b>{m.titulo}</b>{(mensagens[m.chave] ?? "").trim() ? <span className="zs-etq ok">personalizada</span> : <span className="zs-etq">padrão</span>}</span>
+                  <small>{m.dica}{m.link && <> Escreva <code>{"{link}"}</code> onde o link deve aparecer.</>}</small>
+                  <textarea rows={m.chave === "pos_assinatura" ? 4 : 3} value={mensagens[m.chave] ?? ""} placeholder="Vazio = texto padrão da LawChat"
+                    onChange={(e) => setMensagens({ ...mensagens, [m.chave]: e.target.value })} />
+                </label>
               ))}
-            </div>
-          </details>
-          <button className="btn pri" style={{ alignSelf: "flex-start" }} disabled={ocupado || !modelo}
-            onClick={() => executar(async () => {
-              await enviar("/integracoes/zapsign/config", {
-                // O modelo desta tela é o padrão do escritório.
-                modelos: modelo ? [{ ...modelo, padrao: true }] : [], limite_versoes: limite, mensagens,
-                lembretes: { ativo: lembretesAtivos, horas: lembretes.split(/[,; ]+/).map(Number).filter((n) => n > 0) },
-                midia_pos_assinatura: { url: video.trim() || null },
-              }, "PUT");
-              aoMudar();
-            }, "Configuração do contrato salva.")}><Save />Salvar configuração do contrato</button>
-          <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Depois, abra o agente (Apps › Agentes Inteligentes › Editar), vá ao passo 4 Integrações e clique em Conectar na ZapSign. A IA pede os dados, confirma com o lead e o sistema gera, manda o link, lembra e confere a assinatura.</p>
+            </div>}
+          </section>
+
+          <div className="zs-salvar">
+            <p>Depois, abra o agente (Apps › Agentes Inteligentes › Editar), passo 4 Integrações, e clique em Conectar na ZapSign. A IA pede os dados, confirma com o lead, e o sistema gera, manda o link, lembra e confere a assinatura.</p>
+            <button className="btn pri" disabled={ocupado} onClick={() => void salvar()}><Save />Salvar configuração</button>
+          </div>
         </>}
       </div>
     </MolduraOpcional>
