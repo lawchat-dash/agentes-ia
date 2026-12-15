@@ -162,3 +162,26 @@
   .zs-segmento { flex: 1; }
   .zs-segmento button { flex: 1; }
 }
+
+/* 4. Mídia depois da assinatura (15/12): cartão do arquivo, sem link à mostra */
+.zs-vazio-midia { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.zs-opcao { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 14px; border-radius: 12px; border: 1.5px dashed #c6d0cb;
+  background: #fcfdfc; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.zs-opcao:hover { border-color: #00bc33; border-style: solid; background: #f3fbf6; transform: translateY(-1px); }
+.zs-opcao svg { width: 20px; height: 20px; color: #0a8f35; margin-bottom: 4px; }
+.zs-opcao b { font-size: 13.5px; color: var(--ink, #101828); }
+.zs-opcao small { font-size: 12px; color: var(--ink-3, #667085); }
+.zs-arquivo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid #c6f0d3; background: #f6fdf8; }
+.zs-arquivo-ico { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: #e8f8ee; color: #0a8f35; }
+.zs-arquivo-ico svg { width: 20px; height: 20px; }
+.zs-arquivo-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.zs-arquivo-txt b { font-size: 13.5px; color: var(--ink, #101828); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zs-arquivo-audio { width: 100%; max-width: 420px; height: 34px; margin-top: 4px; }
+.zs-arquivo-video { width: 100%; max-width: 320px; max-height: 180px; border-radius: 10px; margin-top: 4px; background: #000; }
+.zs-arquivo-acoes { display: flex; flex-direction: column; gap: 6px; align-self: flex-start; }
+@media (max-width: 720px) {
+  .zs-vazio-midia { grid-template-columns: 1fr; }
+  .zs-arquivo { grid-template-columns: auto 1fr; }
+  .zs-arquivo-acoes { grid-column: 1 / -1; flex-direction: row; }
+}

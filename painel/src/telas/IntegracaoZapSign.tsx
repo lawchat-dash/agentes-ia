@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bot, Bell, Check, CheckCircle2, ChevronDown, Clapperboard, Copy, FileSignature, KeyRound, Library, Minus, Plus, RefreshCw, Save, Webhook, X } from "lucide-react";
+import { Bot, Bell, Check, Music, Upload, CheckCircle2, ChevronDown, Clapperboard, Copy, FileSignature, KeyRound, Library, Minus, Plus, RefreshCw, Save, Webhook, X } from "lucide-react";
 import { MediaLibrary } from "@/components/agent/MediaLibrary";
 import { api, enviar } from "../api";
 import { Alerta, MolduraOpcional, Situacao, useAcao } from "../componentes/ui";
@@ -27,6 +27,13 @@ function formatarNumero(n: string): string {
   const d = n.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
   return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : n;
 }
+const ehVideo = (url: string) => /\.(mp4|mov|webm)(\?|$)/i.test(url);
+/** Nome amigável: o da Biblioteca, senão o fim do link sem o código na frente (ex.: "af04…-boas-vindas.mp3" → "boas-vindas.mp3"). */
+function nomeDaMidia(url: string, nome?: string): string {
+  if (nome?.trim()) return nome.trim();
+  const fim = decodeURIComponent(url.split("?")[0].split("/").pop() || "arquivo");
+  return fim.replace(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}[-_]?/i, "").replace(/^\d{10,}[-_]/, "") || fim;
+}
 const rotuloHora = (h: number) => (h % 24 === 0 && h >= 24 ? `${h / 24} ${h === 24 ? "dia" : "dias"}` : `${h} h`);
 
 /** Contrato na ZapSign: token no cofre, modelo, ligação das variáveis com os dados do lead e o que acontece depois.
@@ -52,13 +59,14 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
   const [novaHora, setNovaHora] = useState("");
   const [lembretesAtivos, setLembretesAtivos] = useState<boolean>(config.lembretes?.ativo ?? true);
   const [video, setVideo] = useState<string>(config.midia_pos_assinatura?.url ?? "");
+  const [nomeMidia, setNomeMidia] = useState<string>(config.midia_pos_assinatura?.nome ?? "");
   const [mensagens, setMensagens] = useState<Record<string, string>>(config.mensagens ?? {});
   const [abertas, setAbertas] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const conectada = integracao?.situacao === "ok";
   const situacao = integracao?.situacao ?? "pendente";
   // Mídia depois da assinatura: escolher da Biblioteca ou usar a gravação "Contrato assinado" do roteiro de gravação.
-  const [escolhendo, setEscolhendo] = useState(false);
+  const [escolhendo, setEscolhendo] = useState<false | "todos" | "audio" | "video">(false);
   const [doRoteiro, setDoRoteiro] = useState<{ url: string; nome: string } | null>(null);
   // 15/12 (dono): cada agente ativo com o contrato que ele usa (o escritório pode ter vários agentes e produtos).
   const [agentes, setAgentes] = useState<AgenteTela[] | null>(null);
@@ -102,7 +110,7 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
       // O modelo desta tela é o padrão do escritório; sem modelo geral, os modelos dos produtos ficam como estão.
       modelos: modelo ? [{ ...modelo, padrao: true }] : [], limite_versoes: limite, mensagens,
       lembretes: { ativo: lembretesAtivos, horas },
-      midia_pos_assinatura: { url: video.trim() || null },
+      midia_pos_assinatura: { url: video.trim() || null, nome: video.trim() ? (nomeMidia || null) : null },
     }, "PUT");
     aoMudar();
   }, "Configuração do contrato salva.");
@@ -275,21 +283,39 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
           {/* 4. Depois que assina */}
           <section className="zs-bloco">
             <header><span className="zs-num">4</span><div><h4>Depois que o lead assina</h4><p>Áudio ou vídeo que vai logo após a assinatura, antes da mensagem de confirmação (opcional).</p></div></header>
-            <div className="zs-midia">
-              <label className="zs-entrada"><Clapperboard />
-                <input value={video} onChange={(e) => setVideo(e.target.value)} placeholder="Link do áudio ou vídeo (https://…)" aria-label="Áudio ou vídeo depois da assinatura" />
-                {video && <button type="button" className="zs-limpar" aria-label="Limpar" onClick={() => setVideo("")}><X /></button>}
-              </label>
-              <button type="button" className="btn" onClick={() => setEscolhendo(true)}><Library />Escolher da Biblioteca</button>
-            </div>
+            {/* 15/12 (dono): escolher ou enviar o arquivo, sem mostrar o link; com o arquivo escolhido, ouve/vê aqui. */}
+            {video.trim() ? (
+              <div className="zs-arquivo">
+                <span className="zs-arquivo-ico">{ehVideo(video) ? <Clapperboard /> : <Music />}</span>
+                <div className="zs-arquivo-txt">
+                  <b title={nomeDaMidia(video, nomeMidia)}>{nomeDaMidia(video, nomeMidia)}</b>
+                  <small>{ehVideo(video) ? "Vídeo" : "Áudio"}{doRoteiro && video.trim() === doRoteiro.url ? " · gravação do roteiro" : ""}</small>
+                  {ehVideo(video)
+                    ? <video src={video} controls preload="metadata" className="zs-arquivo-video" />
+                    : <audio src={video} controls preload="none" className="zs-arquivo-audio" />}
+                </div>
+                <div className="zs-arquivo-acoes">
+                  <button type="button" className="btn sm" onClick={() => setEscolhendo("todos")}><RefreshCw />Trocar</button>
+                  <button type="button" className="btn sm ghost" onClick={() => { setVideo(""); setNomeMidia(""); }}><X />Tirar</button>
+                </div>
+              </div>
+            ) : (
+              <div className="zs-vazio-midia">
+                <button type="button" className="zs-opcao" onClick={() => setEscolhendo("todos")}><Library /><b>Escolher da Biblioteca</b><small>Áudios e vídeos que você já subiu</small></button>
+                <button type="button" className="zs-opcao" onClick={() => setEscolhendo("audio")}><Upload /><b>Enviar áudio</b><small>MP3, OGG ou M4A do seu computador</small></button>
+                <button type="button" className="zs-opcao" onClick={() => setEscolhendo("video")}><Upload /><b>Enviar vídeo</b><small>MP4 do seu computador</small></button>
+              </div>
+            )}
             {doRoteiro && video.trim() !== doRoteiro.url && (
-              <button type="button" className="zs-sugestao-midia" onClick={() => setVideo(doRoteiro.url)}>
+              <button type="button" className="zs-sugestao-midia" onClick={() => { setVideo(doRoteiro.url); setNomeMidia(doRoteiro.nome); }}>
                 <Clapperboard /><span>Usar a gravação do roteiro <b>{doRoteiro.nome}</b></span></button>
             )}
-            <small className="zs-ajuda">Com o campo vazio, a gravação "Contrato assinado" do roteiro de gravação entra sozinha.</small>
-            <MediaLibrary open={escolhendo} onOpenChange={setEscolhendo} onInsert={(tk) => {
+            <small className="zs-ajuda">Sem arquivo escolhido, a gravação "Contrato assinado" do roteiro de gravação entra sozinha. Lembre de salvar no fim da tela.</small>
+            <MediaLibrary open={!!escolhendo} uploadOnly={escolhendo === "audio" || escolhendo === "video" ? escolhendo : undefined}
+              onOpenChange={(v) => { if (!v) setEscolhendo(false); }} onInsert={(tk) => {
               const url = tk.match(/\]\(([^)]+)\)/)?.[1] ?? (/^https?:\/\//.test(tk.trim()) ? tk.trim() : "");
-              if (url) setVideo(url);
+              const nome = tk.match(/\[(?:[a-z]+:)?([^\]]+)\]/)?.[1] ?? "";
+              if (url) { setVideo(url); setNomeMidia(nome); }
               setEscolhendo(false);
             }} />
           </section>
