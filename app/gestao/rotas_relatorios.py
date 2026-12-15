@@ -448,8 +448,15 @@ def mexeu_desde(ini: str, alias: str = "l") -> str:
     contrato, card, conferência ou troca de etapa desde ini. Sem ele, contar a assinatura de qualquer lead lia os 17 mil
     leads e o Placar dava 500 (14/12)."""
     a = alias
-    return f"""({a}.criado_em >= {ini} or {a}.atualizado_em >= {ini}
-       or exists (select 1 from agentesia_lead_etapas hx where hx.id_lead = {a}.id and hx.criado_em >= {ini})
+    # 14/12 (noite): a importação de 11-12/12 mexeu no atualizado_em e gravou etapas de 'entrada' em quase todos os
+    # leads, e o pré-filtro deixava passar 17.130 de 17.315 no Placar de 7 dias (consulta de 19 s, acima do prazo de
+    # 15 s do banco: erro 500). Só conta o que _lead_sql usa como movimento: atualização de lead que está em
+    # 'assinado' (assinado_em pela fase atual) e etapa que não é a de entrada.
+    return f"""({a}.criado_em >= {ini}
+       or ({a}.atualizado_em >= {ini} and exists (select 1 from agentesia_agente_etapas ey where ey.id = {a}.id_etapa
+                                                  and {_fase('ey.codigo')} = 'assinado'))
+       or exists (select 1 from agentesia_lead_etapas hx where hx.id_lead = {a}.id and hx.criado_em >= {ini}
+                  and coalesce(hx.origem, '') <> 'entrada')
        or exists (select 1 from agentesia_contratos kx where kx.id_lead = {a}.id
                    and greatest(kx.assinado_em, kx.gerado_em, kx.atualizado_em) >= {ini})
        or exists (select 1 from agentesia_crm_espelho xx where xx.id_lead = {a}.id and xx.atualizado_em_helena >= {ini})
