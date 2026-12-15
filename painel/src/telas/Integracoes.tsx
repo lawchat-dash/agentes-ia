@@ -6,6 +6,8 @@ import { api, enviar, formatarTelefone, quando, type Canal } from "../api";
 import { Alerta, Cabecalho, Carregando, Modal, MolduraOpcional, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
 import { IntegracaoZapSign } from "./IntegracaoZapSign";
+import { IntegracaoInlead, type DadosInlead } from "./IntegracaoInlead";
+import logoInlead from "../assets/inlead-logo.svg";
 import { SeloSaude, TestarConexao, TipoNumero, useSaudeNumeros, type SaudeCanal } from "../componentes/SaudeNumero";
 import logoLawChat from "../assets/lawchat-icone.svg";
 import fotoLawChat from "../assets/lawchat-perfil.jpg";
@@ -19,7 +21,7 @@ interface Empresa { nome?: string | null; razao_social?: string | null; document
 interface Dados { integracoes: Record<string, Integracao>; canais: Canal[]; url_webhook_configurada: boolean; url_webhook_zapsign: string | null; url_botao_ia: string | null;
   segredo_controle_ia?: string | null; conta_lawchat?: boolean; empresa?: Empresa }
 interface PainelCrm { id: string; titulo: string; tipo: string; etapas: { id: string; titulo: string }[] }
-type Aberto = "lawchat" | "crm" | "zapsign" | null;
+type Aberto = "lawchat" | "crm" | "zapsign" | "inlead" | null;
 type Estado = "ok" | "atencao" | "erro" | "pendente" | "bloqueado";
 const ROTULO_ESTADO: Record<Estado, string> = { ok: "Conectada", atencao: "Atenção", erro: "Com erro", pendente: "Não configurada", bloqueado: "Depois da LawChat" };
 
@@ -37,6 +39,7 @@ export function TelaIntegracoes() {
   const { dados, erro, recarregar } = useCarregar<Dados>("/integracoes", [escritorio]);
   const saude = useSaudeNumeros(escritorio);
   const [aberto, setAberto] = useState<Aberto>(null);
+  const inlead = useCarregar<DadosInlead>("/integracoes/inlead", [escritorio]);
   if (!dados) return <Carregando erro={erro} />;
   const helena = dados.integracoes.helena;
   const crm = dados.integracoes.crm;
@@ -53,6 +56,9 @@ export function TelaIntegracoes() {
   const modelos = (zc.modelos ?? []) as { nome: string; padrao: boolean; id_ativado?: string | null; id_agente?: string | null }[];
   const modeloPadrao = modelos.find((m) => m.padrao && !m.id_ativado && !m.id_agente) ?? modelos.find((m) => m.padrao);
   const deProdutos = modelos.filter((m) => m.id_ativado || m.id_agente).length;
+  const inl = inlead.dados;
+  const linksLigados = (inl?.links ?? []).filter((l) => l.ativo && l.id_agente);
+  const estInlead: Estado = !lawchatOk ? "bloqueado" : !inl?.links.length ? "pendente" : linksLigados.length ? "ok" : "atencao";
   const estZap: Estado = estadoDe(zap) === "ok" && !modelos.length ? "atencao" : estadoDe(zap);
 
   return (
@@ -76,6 +82,12 @@ export function TelaIntegracoes() {
             [zc.lembretes?.ativo === false ? "Lembretes de assinatura desligados" : "Lembretes de assinatura ligados", zc.lembretes?.ativo !== false],
             [zc.mensagens?.pos_assinatura ? "Mensagem depois da assinatura: personalizada" : "Mensagem depois da assinatura: padrão", true],
           ]} aoAbrir={() => setAberto("zapsign")} />
+        <Caixa logo={logoInlead} nome="Inlead" desc="Leads dos quizzes da Inlead entram na memória da IA e ela começa a conversa no WhatsApp." estado={estInlead}
+          linhas={estInlead === "bloqueado" ? [["Conecte a LawChat primeiro", false]] : [
+            [inl?.links.length ? `${linksLigados.length} de ${inl.links.length} ${inl.links.length === 1 ? "link ligado" : "links ligados"} a agente` : "Nenhum link gerado", linksLigados.length > 0],
+            [linksLigados.length ? `Agente: ${[...new Set(linksLigados.map((l) => l.nome_agente))].join(", ")}` : "", true],
+            [inl?.recebidos.length ? `Último lead: ${quando(inl.recebidos[0].recebido_em)}` : "", true],
+          ]} aoAbrir={estInlead === "bloqueado" ? undefined : () => setAberto("inlead")} />
         <Caixa logo={logoAsaas} nome="Créditos da IA" desc="O consumo da IA sai do saldo do escritório. Recarga por Pix, cartão ou automática." estado="ok" rotuloEstado="Pelo Asaas"
           linhas={[["Ver saldo, consumo e recarregar", true]]} para="/consumo" />
       </div>
@@ -88,6 +100,11 @@ export function TelaIntegracoes() {
       {aberto === "crm" && (
         <Popup titulo="CRM da LawChat" logo={logoLawChat} aoFechar={() => setAberto(null)}>
           <IntegracaoCrm semMoldura integracao={crm} aoMudar={recarregar} />
+        </Popup>
+      )}
+      {aberto === "inlead" && (
+        <Popup titulo="Inlead" logo={logoInlead} largura={1000} sub="Cada mudança salva na hora." aoFechar={() => { setAberto(null); inlead.recarregar(); }}>
+          <IntegracaoInlead aoMudar={inlead.recarregar} />
         </Popup>
       )}
       {aberto === "zapsign" && (
@@ -149,10 +166,10 @@ function Caixa({ logo, marca, nome, desc, estado, rotuloEstado, linhas, aoAbrir,
   return <button type="button" className={`ig-caixa${aoAbrir ? "" : " travada"}`} onClick={aoAbrir} disabled={!aoAbrir}>{conteudo}</button>;
 }
 
-function Popup({ titulo, logo, largura = 900, aoFechar, children }: { titulo: string; logo: string; largura?: number; aoFechar: () => void; children: ReactNode }) {
+function Popup({ titulo, logo, largura = 900, sub = "As mudanças salvam em cada botão Salvar.", aoFechar, children }: { titulo: string; logo: string; largura?: number; sub?: string; aoFechar: () => void; children: ReactNode }) {
   return (
     <Modal titulo={titulo} largura={largura} aoFechar={aoFechar}
-      texto={<span className="ig-popup-sub"><img src={logo} alt="" />As mudanças salvam em cada botão Salvar.</span>}
+      texto={<span className="ig-popup-sub"><img src={logo} alt="" />{sub}</span>}
       rodape={<button className="btn" onClick={aoFechar}>Fechar</button>}>
       <div className="ig-popup">{children}</div>
     </Modal>

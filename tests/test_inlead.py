@@ -1,0 +1,116 @@
+"""Integração Inlead (15/12): leitura do POST do quiz, etapa final, segredo do link e o atendimento aberto pela IA."""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from app import inlead
+from app.canal.helena import ClienteHelena, _sessao_mais_nova
+
+# Payloads reais (n8n do André e do Frederico, 15/12), sem nada pessoal além do que o próprio teste inventa.
+ANDRE = {"tracking.screen": "1536x864", "tracking.platform": "Win32", "score": 1, "responses": "yes",
+         "opcoes_e85T0g": "yes", "score.opcoes_e85T0g": 1, "responses.opcoes_e85T0g": "yes|*", "4l5CJz": "clicked",
+         "TKyEXY": "clicked", "LS8dpA": "clicked", "3Bk7au": "clicked", "PnUB8s": "loaded", "name": "JEFFERSON",
+         "cidade": "João Pessoa", "estado": "PB", "celular": "+55 (83) 99651-5643", "lead_completo": "clicked", "code": "a1Fjn7"}
+FREDERICO = {"tracking.screen": "1920x1080", "score": 4006, "responses": "sim|clt", "nome": "Rogerio Dias",
+             "celular": "+55 (31) 99449-8635", "clique_calculo": "clicked", "afastamento_inss": "sim",
+             "score.afastamento_inss": 1, "responses.afastamento_inss": "sim|*", "vinculo_trabalho": "clt",
+             "causa_acidente": "acidente_esportivo", "tempo_alta": "menos_6m", "syJFtY": "é rio de janeiro",
+             "lead_completo": "clicked", "code": "UlnfKw"}
+
+
+def test_le_contato_e_tira_o_que_nao_e_resposta():
+    f = inlead.ler_formulario(ANDRE)
+    assert (f.code, f.nome, f.telefone, f.localizacao) == ("a1Fjn7", "JEFFERSON", "5583996515643", "João Pessoa / PB")
+    assert f.primeiro_nome == "Jefferson"
+    # Só a resposta de verdade: ids de componente com "clicked"/"loaded", score.*, responses.*, tracking.* saem.
+    assert f.respostas == [{"campo": "opcoes_e85T0g", "pergunta": "Opcoes?", "resposta": "Sim"}]
+
+
+def test_texto_configurado_da_pergunta_e_opcoes_legiveis():
+    f = inlead.ler_formulario(ANDRE, {"opcoes_e85T0g": "Sofreu algum acidente?"})
+    assert f.respostas[0]["pergunta"] == "Sofreu algum acidente?"
+    g = inlead.ler_formulario(FREDERICO)
+    pares = {r["campo"]: (r["pergunta"], r["resposta"]) for r in g.respostas}
+    assert pares["afastamento_inss"] == ("Afastamento inss?", "Sim")
+    assert pares["causa_acidente"][1] == "acidente esportivo"
+    assert pares["tempo_alta"][1] == "menos 6m"
+    assert pares["syJFtY"] == ("Resposta escrita pelo lead?", "é rio de janeiro")     # texto livre fica
+    assert "clique_calculo" not in pares                                               # botão não é resposta
+    assert g.telefone == "5531994498635"
+
+
+def test_texto_para_ia_diz_que_a_ia_comeca_e_nota_lista_respostas():
+    f = inlead.ler_formulario(FREDERICO)
+    texto = inlead.texto_para_ia(f)
+    assert texto.startswith("[Formulário do quiz") and "é você quem começa" in texto
+    assert "- Afastamento inss? Sim" in texto and "Nome informado: Rogerio Dias" in texto
+    nota = inlead.nota_para_equipe(f, "Quiz auxílio")
+    assert "Quiz auxílio" in nota and "ref. Inlead: UlnfKw" in nota and "Pontuação no quiz: 4006" in nota
+
+
+def test_etapa_final():
+    assert inlead.etapa_final(ANDRE, None)
+    assert not inlead.etapa_final({"name": "x", "celular": "1"}, "lead_completo")
+    assert inlead.etapa_final({"name": "x"}, "")                     # vazio: todo POST vale
+    assert inlead.etapa_final({"fim": "clicked"}, "fim")
+
+
+def test_chave_sem_code_usa_telefone_do_dia():
+    f = inlead.ler_formulario({"celular": "11987654321"})
+    assert f.code is None and inlead.chave_do_lead(f).startswith("sem-code:")
+    assert inlead.chave_do_lead(f) == inlead.chave_do_lead(inlead.ler_formulario({"celular": "11987654321"}))
+
+
+def test_segredo_e_url_por_link(monkeypatch):
+    monkeypatch.setenv("AGENTESIA_WEBHOOK_SEGREDO", "mestre")
+    monkeypatch.setenv("AGENTESIA_URL_PUBLICA", "https://ia.exemplo.com/")
+    a, b = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+    assert inlead.segredo_do_link(a) and inlead.segredo_do_link(a) != inlead.segredo_do_link(b)
+    assert inlead.url_do_link(a) == f"https://ia.exemplo.com/webhook/inlead/{a}?segredo={inlead.segredo_do_link(a)}"
+    assert inlead.segredo_do_link("nao-e-uuid") is None
+
+
+def test_sessao_mais_nova_do_canal():
+    lista = {"items": [{"id": "velha", "channelId": "c1", "status": "COMPLETED", "createdAt": "2026-12-01"},
+                       {"id": "outra", "channelId": "c2", "status": "IN_PROGRESS", "createdAt": "2026-12-15"},
+                       {"id": "nova", "channelId": "c1", "status": "PENDING", "createdAt": "2026-12-14"}]}
+    assert _sessao_mais_nova(lista, "c1") == "nova"
+    assert _sessao_mais_nova({"items": []}, "c1") is None
+
+
+@pytest.mark.asyncio
+async def test_abrir_atendimento_procura_a_sessao_quando_o_envio_nao_traz():
+    pedidos: list[tuple[str, str]] = []
+
+    def responder(req: httpx.Request) -> httpx.Response:
+        pedidos.append((req.method, req.url.path))
+        if req.url.path == "/chat/v1/message/send":
+            return httpx.Response(200, json={"id": "msg1"})
+        if req.url.path.startswith("/core/v1/contact/phonenumber/"):
+            return httpx.Response(200, json={"id": "ct1"})
+        if req.url.path == "/chat/v1/session":
+            assert req.url.params["ContactId"] == "ct1"
+            return httpx.Response(200, json={"items": [{"id": "s9", "channelId": "can", "status": "IN_PROGRESS"}]})
+        return httpx.Response(404)
+
+    cliente = ClienteHelena("https://api.helena.run", http=httpx.AsyncClient(transport=httpx.MockTransport(responder)))
+
+    async def sem_pausa(_s):
+        return None
+    cliente._pausa = sem_pausa
+    id_msg, id_sessao = await cliente.abrir_atendimento(token="t", de="5511999990000", para="5583996515643",
+                                                        id_canal="can", texto="Olá! LawChat aqui")
+    assert (id_msg, id_sessao) == ("msg1", "s9")
+    assert pedidos[0] == ("POST", "/chat/v1/message/send")
+
+
+@pytest.mark.asyncio
+async def test_webhook_sem_segredo_e_recusado(monkeypatch):
+    monkeypatch.setenv("AGENTESIA_WEBHOOK_SEGREDO", "mestre")
+    from app.main import app
+    transporte = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transporte, base_url="http://t") as c:
+        r = await c.post("/webhook/inlead/11111111-1111-4111-8111-111111111111?segredo=errado", json=ANDRE)
+    assert r.status_code == 401

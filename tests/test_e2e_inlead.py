@@ -1,0 +1,117 @@
+"""Ponta a ponta da Inlead (15/12): POST do quiz -> lead na memória da IA -> a IA começa a conversa (1ª parte abre o
+atendimento na Helena, as outras vão no atendimento) -> nota com as respostas. Mesmo banco local e Helena falsa da
+bateria tests/test_e2e_helena.py (pulada sem node)."""
+
+from __future__ import annotations
+
+import uuid
+
+import httpx
+import pytest
+
+from tests.test_e2e_helena import Cenario, HelenaFalsa, banco_local, e2e, responde  # noqa: F401  (fixtures)
+
+SESSAO = "sessao-inlead-" + uuid.uuid4().hex[:8]
+
+
+@pytest.fixture
+def helena_abre_sessao(monkeypatch):
+    """A Helena falsa devolve o atendimento novo no envio para um telefone (forceStartSession)."""
+    original = HelenaFalsa.__call__
+
+    def chamar(self, pedido: httpx.Request) -> httpx.Response:
+        if pedido.method == "POST" and pedido.url.path == "/chat/v1/message/send":
+            resposta = original(self, pedido)
+            return httpx.Response(200, json={**resposta.json(), "sessionId": SESSAO})
+        if pedido.method == "POST" and pedido.url.path == "/core/v1/contact":
+            self.chamadas.append({"metodo": "POST", "caminho": "/core/v1/contact", "corpo": httpx.Response(200, content=pedido.content).json()})
+            return httpx.Response(200, json={"id": self.id_contato})
+        return original(self, pedido)
+
+    monkeypatch.setattr(HelenaFalsa, "__call__", chamar)
+
+
+async def _link(e2e: Cenario, **campos) -> str:
+    return await e2e.pool.fetchval(
+        "insert into agentesia_inlead_links (id_escritorio, id_agente, nome, campo_final) values ($1::uuid, $2::uuid, $3, $4) returning id::text",
+        e2e.ids["escritorio"], campos.get("id_agente", e2e.ids["agente"]), "Quiz auxílio", campos.get("campo_final", "lead_completo"))
+
+
+def _quiz(e2e: Cenario, code: str, **extra) -> dict:
+    d = e2e.telefone[2:]
+    return {"tracking.screen": "1536x864", "score": 3, "name": "Carla Mendes", "celular": f"+55 ({d[:2]}) {d[2:7]}-{d[7:]}",
+            "afastamento_inss": "sim", "tempo_alta": "menos_6m", "4l5CJz": "clicked", "cidade": "Belo Horizonte",
+            "estado": "MG", "lead_completo": "clicked", "code": code, **extra}
+
+
+async def _postar(e2e: Cenario, id_link: str, corpo: dict) -> dict:
+    from app import inlead
+    r = await e2e.http.post(f"/webhook/inlead/{id_link}?segredo={inlead.segredo_do_link(id_link)}", json=corpo)
+    assert r.status_code == 200, r.text
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    return r.json()
+
+
+async def test_quiz_completo_a_ia_comeca_a_conversa(e2e: Cenario, helena_abre_sessao):
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Aqui é a Ana, do Sousa e Costa. Recebi suas respostas do formulário.",
+                                           "Em que mês e ano aconteceu o acidente?")
+    id_link = await _link(e2e)
+
+    # Etapa do meio do quiz: nada acontece.
+    meio = await _postar(e2e, id_link, {"name": "Carla", "celular": "31 977770000", "code": "MEIO01"})
+    assert meio["motivo"] == "etapa_intermediaria"
+
+    feito = await _postar(e2e, id_link, _quiz(e2e, "Ab3Cd9"))
+    assert feito["feito"] == "iniciado" and feito["id_lead"]
+
+    # 1ª parte abre o atendimento pelo número do agente; a 2ª vai no atendimento aberto.
+    abertura = [c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]
+    assert len(abertura) == 1
+    corpo = abertura[0]["corpo"]
+    assert (corpo["from"], corpo["to"]) == (e2e.ids["numero_canal"], e2e.telefone)
+    assert corpo["body"]["text"].startswith("Oi, Carla!") and corpo["options"]["forceStartSession"] is True
+    seguintes = e2e.helena.textos(SESSAO)                 # o formatador pode quebrar a 1ª fala em balões
+    assert seguintes and seguintes[-1] == "Em que mês e ano aconteceu o acidente?"
+
+    # Lead: atendimento guardado, 1ª "fala" é o formulário (a IA viu as respostas), nota com as respostas.
+    lead = await e2e.lead()
+    assert lead["id_sessao_helena"] == SESSAO and lead["etapa"] == "sdr" and "\"fonte\": \"inlead\"" in str(lead["origem"]).replace("'", "\"")
+    mensagens = await e2e.mensagens()
+    assert mensagens[0]["autor"] == "lead" and mensagens[0]["texto"].startswith("[Formulário do quiz")
+    assert {m["situacao_envio"] for m in mensagens[1:]} == {"enviada"} and len(mensagens) == 2 + len(seguintes)
+    assert "Afastamento inss? Sim" in e2e.pedidos("etapa")[0]["conteudo"]
+    notas = [n for n in e2e.helena.notas() if n.startswith("📝 Lead do formulário Inlead")]
+    assert len(notas) == 1 and "Quiz auxílio" in notas[0] and "Tempo alta? menos 6m" in notas[0]
+    recebido = await e2e.pool.fetchrow("select * from agentesia_inlead_recebidos where code = 'Ab3Cd9'")
+    assert recebido["situacao"] == "iniciado" and recebido["nota_enviada_em"] is not None
+    # Card na coluna SDR (fluxo normal do lead novo) e o contato com a etiqueta do formulário.
+    assert ("novo", "col-sdr") in e2e.helena.movimentos_de_card()
+    contato = [c for c in e2e.helena.chamadas if c["caminho"] == "/core/v1/contact"]
+    assert contato and contato[0]["corpo"]["options"]["tagNames"] == ["📝Formulário"]
+
+    # O mesmo lead de novo (a Inlead reenviou): nada novo.
+    assert (await _postar(e2e, id_link, _quiz(e2e, "Ab3Cd9")))["motivo"] == "repetido"
+    # Outro quiz do mesmo número já em conversa: não abre outra, só registra.
+    outro = await _postar(e2e, id_link, _quiz(e2e, "Zz9Yy8"))
+    assert outro["feito"] == "ja_era_lead"
+    assert len([c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]) == 1
+
+
+async def test_link_desligado_ou_sem_agente_nao_inicia(e2e: Cenario, helena_abre_sessao):
+    id_link = await _link(e2e, id_agente=None)
+    r = await _postar(e2e, id_link, _quiz(e2e, "Sem001"))
+    assert r["motivo"] == "sem_agente"
+    await e2e.pool.execute("update agentesia_inlead_links set ativo = false where id = $1::uuid", id_link)
+    assert (await _postar(e2e, id_link, _quiz(e2e, "Sem002")))["motivo"] == "link_desligado"
+    assert not [c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]
+
+
+async def test_agente_pausado_ou_em_teste_nao_comeca(e2e: Cenario, helena_abre_sessao):
+    id_link = await _link(e2e)
+    await e2e.pool.execute("update agentesia_agentes set situacao = 'pausado' where id = $1::uuid", e2e.ids["agente"])
+    assert (await _postar(e2e, id_link, _quiz(e2e, "Pau001")))["motivo"] == "agente_pausado"
+    await e2e.pool.execute("update agentesia_agentes set situacao = 'ativo', modo = 'teste' where id = $1::uuid", e2e.ids["agente"])
+    assert (await _postar(e2e, id_link, _quiz(e2e, "Tes001")))["motivo"] == "fora_do_teste"
+    assert await e2e.lead() is None                                  # nenhum lead criado (a IA ficaria desligada nele)
+    assert not [c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]

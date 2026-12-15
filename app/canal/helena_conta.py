@@ -359,6 +359,16 @@ class HelenaConta:
             "options": {"enableBot": False, "hiddenSession": True, "forceStartSession": True}}) or {}
         return dados.get("id") if isinstance(dados, dict) else None
 
+    async def contato_com_etiqueta(self, *, telefone: str, nome: str | None, etiquetas: list[str]) -> str | None:
+        """Cria ou atualiza o contato pelo telefone (upsert, como o CRIA O CONTATO do n8n da Inlead) e põe as etiquetas
+        sem tirar as que ele já tem. Devolve o id do contato."""
+        corpo: dict[str, Any] = {"phoneNumber": telefone, "options": {
+            "upsert": True, "upsertTagOperation": "INSERTIFNOTEXISTS", "tagNames": etiquetas}}
+        if nome:
+            corpo["name"] = nome
+        dados = await self._pedir("POST", "core/v1/contact", json=corpo) or {}
+        return dados.get("id") if isinstance(dados, dict) else None
+
     async def login_integrado(self, *, email: str, id_conta: str, destino: str | None = None) -> dict[str, Any]:
         """POST auth/v1/login/authenticate (Login integrado): devolve o link de uso único que abre a Helena já
         logada na conta id_conta (tenantId) como o usuário do e-mail. Só no servidor: o token não vai ao navegador.

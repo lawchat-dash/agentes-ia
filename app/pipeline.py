@@ -2892,15 +2892,22 @@ class Atendimento:
             elif de_verdade:
                 try:
                     if not lead.id_sessao_helena:
-                        raise ErroHelena("lead sem atendimento aberto")
-                    if self.digitar and not ja_esperou:
-                        await pausar(parte)
-                    if id_turno in self._nota_antes_do_envio:
-                        await self._nota_antes_da_primeira_parte(escritorio, lead, id_turno, token)
-                    id_externo = await self.helena.enviar(           # type: ignore[union-attr]
-                        token=token, id_sessao=lead.id_sessao_helena,
-                        id_canal=canal.id_canal_helena if canal else None, texto=texto, url_arquivo=url,
-                    )
+                        # Lead da Inlead (app/inlead.py): ninguém escreveu ainda, é a IA quem começa. A parte abre o
+                        # atendimento na Central; qualquer outro lead sem atendimento continua sendo falha.
+                        if not (canal and lead.telefone and await self._abre_atendimento(lead)):
+                            raise ErroHelena("lead sem atendimento aberto")
+                        if self.digitar and not ja_esperou:
+                            await pausar(parte)
+                        id_externo = await self._abrir_atendimento(escritorio, lead, canal, token, texto, url)
+                    else:
+                        if self.digitar and not ja_esperou:
+                            await pausar(parte)
+                        if id_turno in self._nota_antes_do_envio:
+                            await self._nota_antes_da_primeira_parte(escritorio, lead, id_turno, token)
+                        id_externo = await self.helena.enviar(           # type: ignore[union-attr]
+                            token=token, id_sessao=lead.id_sessao_helena,
+                            id_canal=canal.id_canal_helena if canal else None, texto=texto, url_arquivo=url,
+                        )
                     tempos.marcar("primeira_parte_enviada")
                 except asyncio.CancelledError:
                     raise
@@ -2963,6 +2970,40 @@ class Atendimento:
             except Exception:                                # conferir é um extra: nunca derruba o turno
                 log.exception("falha ao agendar a conferência de entrega do turno %s", id_turno)
         return not interrompido, entregues
+
+    async def _abre_atendimento(self, lead: Lead) -> bool:
+        """O lead veio de um formulário da Inlead e espera a IA começar (pode abrir o atendimento)."""
+        pool = getattr(self.repo, "_pool", None)
+        if pool is None or not hasattr(self.helena, "abrir_atendimento"):
+            return False
+        from app import inlead
+        try:
+            return await inlead.abre_atendimento(pool, lead.id)
+        except Exception:
+            log.exception("falha ao conferir se o lead %s veio da Inlead", lead.id)
+            return False
+
+    async def _abrir_atendimento(self, escritorio: Escritorio, lead: Lead, canal: Any, token: str,
+                                 texto: str | None, url: str | None) -> str | None:
+        """Envia a parte abrindo o atendimento; guarda o atendimento no lead e põe a nota com as respostas do
+        formulário. Sem o id do atendimento a parte foi enviada do mesmo jeito: a próxima parte tenta de novo."""
+        id_externo, id_sessao = await self.helena.abrir_atendimento(       # type: ignore[union-attr]
+            token=token, de=canal.numero_normalizado, para=lead.telefone or "",
+            id_canal=canal.id_canal_helena, texto=texto, url_arquivo=url)
+        if id_sessao:
+            lead.id_sessao_helena = id_sessao
+            await self.repo.atualizar_lead(lead.id, id_sessao_helena=id_sessao)
+            from app import inlead
+            pool = getattr(self.repo, "_pool", None)
+            try:
+                if pool is not None and (pendente := await inlead.nota_pendente(pool, lead.id)):
+                    await self.helena.nota(token=token, id_sessao=id_sessao, texto=pendente[1])  # type: ignore[union-attr]
+                    await inlead.nota_enviada(pool, pendente[0])
+            except Exception:                                # a nota é um extra: nunca derruba o envio
+                log.exception("falha ao pôr a nota do formulário no lead %s", lead.id)
+        else:
+            log.warning("atendimento aberto para o lead %s, mas a Helena não devolveu o id", lead.id)
+        return id_externo
 
     VARIAVEL_LINK_AVALIACAO = "LINK AVALIACAO GOOGLE"
 

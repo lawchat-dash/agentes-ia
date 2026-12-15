@@ -285,6 +285,7 @@ from app.gestao.rotas_status import api as api_status; app.include_router(api_st
 from app.gestao.rotas_relatorios import api as api_relatorios; app.include_router(api_relatorios)  # noqa: E402,E702  Relatórios: Dashboard e Rastreamento de campanhas
 from app.gestao.rotas_controle_ia import api as api_controle_ia; app.include_router(api_controle_ia)  # noqa: E402,E702  bolinha da IA na Central
 from app.gestao.rotas_avisos import api as api_avisos; app.include_router(api_avisos)  # noqa: E402,E702  Avisos no WhatsApp (conta e catálogo)
+from app.gestao.rotas_inlead import api as api_inlead; app.include_router(api_inlead)  # noqa: E402,E702  Integrações › Inlead (026)
 from app.gestao.rotas_dados_escritorio import api as api_dados_escritorio; app.include_router(api_dados_escritorio)  # noqa: E402,E702  Dados do escritório e etapas do CRM (Primeiros passos)
 from app.gestao.rotas_resumo_contrato import api as api_resumo_contrato; app.include_router(api_resumo_contrato)  # noqa: E402,E702  Ferramentas > Resumo de contrato
 from app.gestao.rotas_reprocessar import api as api_reprocessar; app.include_router(api_reprocessar)  # noqa: E402,E702  Conversas > Responder agora
@@ -470,6 +471,30 @@ async def webhook_zapsign(id_escritorio: str, pedido: Request) -> dict[str, Any]
     if not isinstance(corpo, dict):
         raise HTTPException(status_code=400, detail="corpo inválido")
     return {"ok": True, "feito": await receber_webhook(app.state.gestao.pool, id_escritorio, corpo)}
+
+
+@app.post("/webhook/inlead/{id_link}")
+async def webhook_inlead(id_link: str, pedido: Request) -> dict[str, Any]:
+    """Lead que terminou um quiz da Inlead (app/inlead.py). Cada link tem o próprio segredo; responde rápido."""
+    from app import inlead
+    esperado = inlead.segredo_do_link(id_link)
+    recebido = pedido.query_params.get("segredo") or pedido.headers.get("x-agentesia-segredo", "")
+    if not esperado or not hmac.compare_digest(esperado.encode(), recebido.encode()):
+        raise HTTPException(status_code=401, detail="segredo do webhook ausente ou errado")
+    if app.state.atendimento is None or app.state.gestao is None:
+        raise HTTPException(status_code=503, detail="banco não configurado")
+    try:
+        corpo = await pedido.json()
+    except ValueError:                                   # a Inlead manda JSON; formulário vira dict pelo form
+        try:
+            corpo = dict(await pedido.form())
+        except Exception:
+            raise HTTPException(status_code=400, detail="corpo inválido") from None
+    if not isinstance(corpo, dict):
+        raise HTTPException(status_code=400, detail="corpo inválido")
+    if isinstance(corpo.get("body"), dict) and "code" not in corpo:    # reenvio no formato do n8n ({body: {...}})
+        corpo = corpo["body"]
+    return {"ok": True, **await inlead.receber(app.state.atendimento, app.state.gestao.pool, id_link, corpo)}
 
 
 # ----------------------------------------------------------------------------- laboratório

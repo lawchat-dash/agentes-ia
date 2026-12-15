@@ -427,6 +427,18 @@ def _autorizacao(token: str) -> str:
     return token if token.lower().startswith("bearer ") else f"Bearer {token}"
 
 
+def _sessao_mais_nova(dados: Any, id_canal: str | None) -> str | None:
+    """Da lista de atendimentos do contato (GET chat/v1/session), o mais novo não encerrado do canal."""
+    itens = dados.get("items") if isinstance(dados, dict) else dados
+    itens = [s for s in itens or [] if isinstance(s, dict) and s.get("id")]
+    if id_canal:
+        do_canal = [s for s in itens if str(s.get("channelId") or "") in ("", str(id_canal))]
+        itens = do_canal or itens
+    abertos = [s for s in itens if str(s.get("status") or "").upper() not in ("COMPLETED", "CLOSED")] or itens
+    abertos.sort(key=lambda s: str(s.get("createdAt") or s.get("startAt") or ""), reverse=True)
+    return str(abertos[0]["id"]) if abertos else None
+
+
 class ClienteHelena:
     """Envio de mensagens pela Helena, com até três tentativas por mensagem.
 
@@ -464,6 +476,56 @@ class ClienteHelena:
             headers={"Authorization": _autorizacao(token), "Accept": "application/json"})
         if resposta.status_code >= 300:
             raise ErroHelena(f"HTTP {resposta.status_code}")
+
+    async def abrir_atendimento(
+        self, *, token: str, de: str, para: str, id_canal: str | None = None,
+        texto: str | None = None, url_arquivo: str | None = None, tentativas_sessao: int = 6,
+        pausa_sessao_s: float = 1.5,
+    ) -> tuple[str | None, str | None]:
+        """1ª mensagem para quem ainda não tem atendimento (lead da Inlead): envia pelo número `de` para `para` abrindo
+        o atendimento (forceStartSession, visível, sem robô) e devolve (id da mensagem, id do atendimento).
+
+        A resposta do envio nem sempre traz o atendimento: aí ele é procurado pelo contato (como o BUSCA SESSION ID do
+        n8n), algumas vezes, porque a Helena cria o atendimento logo depois de aceitar o envio. Uma tentativa de envio
+        só (repetir mandaria a mesma frase duas vezes)."""
+        from app.canal.sem_marca import sem_lawchat
+
+        cab = {"Authorization": _autorizacao(token), "Accept": "application/json"}
+        corpo_msg: dict[str, Any] = {"text": sem_lawchat(texto)} if texto is not None else {"fileUrl": url_arquivo}
+        try:
+            resposta = await self._http.post(f"{self._url}/chat/v1/message/send", headers=cab, json={
+                "from": de, "to": para, "body": corpo_msg,
+                "options": {"forceStartSession": True, "hiddenSession": False, "enableBot": False}})
+        except httpx.HTTPError as erro:
+            raise ErroHelena(f"sem_confirmacao ({type(erro).__name__})") from erro
+        if resposta.status_code >= 300:
+            raise ErroHelena(f"HTTP {resposta.status_code}")
+        try:
+            dados = resposta.json()
+        except ValueError:
+            dados = {}
+        dados = dados if isinstance(dados, dict) else {}
+        id_mensagem = dados.get("id") or dados.get("messageId")
+        sessao = dados.get("session") if isinstance(dados.get("session"), dict) else {}
+        contato = dados.get("contact") if isinstance(dados.get("contact"), dict) else {}
+        id_sessao = dados.get("sessionId") or sessao.get("id")
+        id_contato = dados.get("contactId") or contato.get("id")
+        for tentativa in range(tentativas_sessao):
+            if id_sessao:
+                break
+            if tentativa:
+                await (self._pausa or asyncio.sleep)(pausa_sessao_s)
+            try:
+                if not id_contato:
+                    r = await self._http.get(f"{self._url}/core/v1/contact/phonenumber/{para}", headers=cab)
+                    id_contato = (r.json() or {}).get("id") if r.status_code < 300 else None
+                if id_contato:
+                    r = await self._http.get(f"{self._url}/chat/v1/session", headers=cab, params={
+                        "ContactId": id_contato, "PageSize": 20})
+                    id_sessao = _sessao_mais_nova(r.json() if r.status_code < 300 else {}, id_canal)
+            except (httpx.HTTPError, ValueError, AttributeError):
+                continue
+        return (str(id_mensagem) if id_mensagem else None), (str(id_sessao) if id_sessao else None)
 
     async def enviar(
         self, *, token: str, id_sessao: str, id_canal: str | None,
