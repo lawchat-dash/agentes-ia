@@ -1633,7 +1633,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if esquecida := _desqualificacao_esquecida(entrada, produto, saida, etapa, destino, destinos):
             guardas.append(_Guarda("desqualificacao_esquecida", esquecida))
         vai_ao_closer = destino == "closer" or _anuncia_o_closer([m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis)
-        if vai_ao_closer and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
+        _lembrar_pedido_negado(entrada, saida)
+        if (vai_ao_closer or _fim_do_sdr_bpc(etapa, destino, saida.fatos_depois)) \
+                and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
             guardas.append(_Guarda("bpc_para_equipe", _orientacao_bpc_para_equipe(produto, para_equipe)))
         elif vai_ao_closer and _falta_pedido_bpc(produto, saida.fatos_depois):
             guardas.append(_Guarda("bpc_sem_situacao_do_pedido", ORIENTACAO_FALTA_PEDIDO_BPC))
@@ -1987,7 +1989,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "(advogado no pedido, estatutária); virou análise da equipe.", etapa=etapa))
     vai_ao_closer = destino == "closer" or (etapa == "sdr" and _anuncia_o_closer(
         [m.get("texto", "") for m in mensagens if m.get("tipo") == "texto"], papeis))
-    if vai_ao_closer and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
+    if (vai_ao_closer or _fim_do_sdr_bpc(etapa, destino, saida.fatos_depois)) \
+            and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
         # 14/12 (Karina, teste real): o roteiro manda negado, cortado e renda acima do limite (total até R$ 4 mil) para a
         # equipe, e a IA seguia para o Closer e os honorários. A IA insistiu depois da CORRIJA: vira análise da equipe.
         destino = ""
@@ -3399,12 +3402,31 @@ def _numero(valor: Any) -> float | None:
         return None
 
 
+MARCA_PEDIDO_NEGADO_OU_CORTADO = "_pedido_bpc_negado_ou_cortado"
+
+
+def _lembrar_pedido_negado(entrada: Entrada, saida: Saida) -> None:
+    valor = str(saida.fatos_depois.get("pedido_bpc") or "").strip().lower()
+    if valor in ("negado", "cortado") and entrada.fatos.get(MARCA_PEDIDO_NEGADO_OU_CORTADO) != valor:
+        _gravar_controle(saida, MARCA_PEDIDO_NEGADO_OU_CORTADO, valor)
+
+
+def _fim_do_sdr_bpc(etapa: str, destino: str, fatos: dict[str, Any]) -> bool:
+    """O SDR do BPC já perguntou a última coisa (advogado: não) e a IA não passou: a regra da equipe vale aqui também.
+    14/12 (Karina a5101c07): BPC cortado, advogado "não" e a IA ficou no SDR com "Tem mais alguma coisa...?"."""
+    return etapa == "sdr" and destino in ("", "sdr") and str(fatos.get("tem_advogado_no_caso") or "") == "nao"
+
+
 def _bpc_para_equipe(produto: Any, fatos: dict[str, Any]) -> str | None:
     """Motivo pelo qual o lead do BPC vai para a equipe pela regra do escritório, ou None."""
     opcao = _opcao_bpc_para_equipe(produto)
     if not opcao:
         return None
     pedido = str(fatos.get("pedido_bpc") or "").strip().lower()
+    if pedido in ("na_justica", "em_analise") and fatos.get(MARCA_PEDIDO_NEGADO_OU_CORTADO):
+        # 14/12 (Karina a5101c07): "recebi 13 anos, cortou na perícia" e depois o recurso virou "na_justica" por cima: o
+        # caso é de BPC cortado (o recurso é a continuação dele) e vai para a equipe pela regra do escritório.
+        pedido = str(fatos.get(MARCA_PEDIDO_NEGADO_OU_CORTADO)).strip().lower()
     if pedido and pedido in [str(p).lower() for p in opcao.get("pedido") or []]:
         return f"pedido {pedido}"
     if str(fatos.get("recebe_beneficio") or "").strip().lower() == "bolsa_familia":

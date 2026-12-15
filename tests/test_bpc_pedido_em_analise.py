@@ -117,3 +117,35 @@ async def test_karina_maravilha_sem_passar_tambem_e_segurado():
                                                   fatos={"pedido_bpc": "negado", "tem_advogado_no_caso": "nao"}))
     assert any(e["tipo"] == "bpc_para_equipe" for e in saida.eventos)
     assert frase not in " ".join(m.get("texto", "") for m in saida.mensagens)
+
+
+async def test_karina_cortado_com_recurso_vai_para_a_equipe_no_fim_do_sdr():
+    """14/12 (Karina a5101c07): "recebi 13 anos, cortou na perícia", o recurso virou pedido "na_justica" por cima, a
+    IA ficou no SDR ("Tem mais alguma coisa...?") e não passou para a equipe."""
+    from app.modelo import ModeloFalso
+    from tests.test_noite_motor_4 import extrai, resposta
+
+    prod = produto(bpc_para_equipe=OPCAO_KARINA)
+    fatos = {"pedido_bpc": "na_justica", turno.MARCA_PEDIDO_NEGADO_OU_CORTADO: "cortado", "tem_advogado_no_caso": "nao"}
+    parado = resposta("Tem mais alguma coisa sobre o seu caso que você queira me contar?")
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": [parado, parado]})
+    saida = await turno.processar(modelo, entrada(["Não processo, eu não coloquei advogado ainda"], etapa="sdr",
+                                                  prod=prod, fatos=fatos))
+    assert any(e["tipo"] == "bpc_para_equipe" for e in saida.eventos)
+    assert "Tem mais alguma coisa" not in " ".join(m.get("texto", "") for m in saida.mensagens)
+    # O corte dito antes fica lembrado quando o pedido muda depois.
+    e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", novas=["x"], historico=[], fatos={})
+    s = turno.Saida(fatos_depois={"pedido_bpc": "cortado"}, fatos_novos=[])
+    turno._lembrar_pedido_negado(e, s)
+    assert s.fatos_depois[turno.MARCA_PEDIDO_NEGADO_OU_CORTADO] == "cortado"
+    # Sem advogado respondido ainda, o SDR segue (a regra vale no fim do SDR ou na passagem ao Closer).
+    assert not turno._fim_do_sdr_bpc("sdr", "", {"pedido_bpc": "cortado"})
+
+
+def test_conjuge_nunca_fica_fora_do_grupo():
+    from app.cerebro import extrator
+    padrao = extrator._CONJUGE
+    assert padrao.search(extrator.normalizar("Meu esposo"))
+    assert not padrao.search(extrator.normalizar("minha mãe e um tio"))
+    assert "nunca vão aqui" in catalogo.GUIA_DA_QUALIFICACAO["moradores_fora_do_grupo"]
+    assert "NÃO é na_justica" in catalogo.GUIA_DA_QUALIFICACAO["pedido_bpc"]

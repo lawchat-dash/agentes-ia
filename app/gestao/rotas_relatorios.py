@@ -191,7 +191,13 @@ def _lead_sql(onde: str, extra: str = "") -> str:
          {passou_assinado} as h_assinado, cd.fase as fase_card, cd.atualizado_em_helena as card_em,
          (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and h.origem = 'equipe_crm'
            and {_fase('h.etapa_para')} in ('contratos', 'assinatura', 'assinado')) as h_equipe_contrato,
-         cf.assinou as conferido, cf.criado_em as conferido_em, {conversa_assinou_sql('l.id')} as conversa_assinou{extra}
+         cf.assinou as conferido, cf.criado_em as conferido_em, {conversa_assinou_sql('l.id')} as conversa_assinou,
+         (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_nivel(_fase('h.etapa_para'))} >= 2) as h_n2,
+         (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_nivel(_fase('h.etapa_para'))} >= 3) as h_n3,
+         (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_nivel(_fase('h.etapa_para'))} >= 4) as h_n4,
+         (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_fase('h.etapa_para')} = 'desqualificado') as h_desq,
+         (select min(coalesce(k.gerado_em, k.criado_em)) from agentesia_contratos k where k.id_lead = l.id
+           and k.situacao in ('gerado', 'assinado', 'substituido')) as k_gerado_em{extra}
     from agentesia_leads l
     join agentesia_contatos ct on ct.id = l.id_contato
     left join agentesia_agente_etapas e on e.id = l.id_etapa
@@ -219,6 +225,22 @@ def _lead_sql(onde: str, extra: str = "") -> str:
                                         case when b.fase_card = 'assinado' then coalesce(b.card_em, b.atualizado_em) end,
                                         b.h_equipe_contrato, b.conversa_assinou,
                                         case when b.conferido then b.conferido_em end) end as assinado_em) a
+), mv as (
+  -- 14/12 (dono): cada número conta no dia em que o movimento aconteceu (operação real do dia), não no dia em que o lead
+  -- entrou. Dia em que chegou ao Closer (n2), à coleta do contrato (n3), ao link de assinatura (n4) e em que foi
+  -- desqualificado. O registro de 'entrada' (etapa inicial gravada na criação ou na importação de 11-12/12) não é
+  -- movimento. Sem histórico: o card, quando é ele que está na etapa; senão o dia em que o lead entrou (a última
+  -- atualização do lead não serve: follow-up e pausa mexem nela e 1.730 desqualificados antigos caíam nos 7 dias).
+  select n.*,
+         case when n.nivel >= 2 or n.analise then coalesce(least(n.h_n2, n.k_gerado_em, n.assinado_em),
+              case when {_nivel('n.fase_card')} >= 2 then n.card_em end, n.criado_em) end as em_n2,
+         case when n.nivel >= 3 then coalesce(least(n.h_n3, n.k_gerado_em, n.assinado_em),
+              case when {_nivel('n.fase_card')} >= 3 then n.card_em end, n.criado_em) end as em_n3,
+         case when n.nivel >= 4 then coalesce(least(n.h_n4, n.k_gerado_em, n.assinado_em),
+              case when {_nivel('n.fase_card')} >= 4 then n.card_em end, n.criado_em) end as em_n4,
+         case when n.desq then coalesce(n.h_desq, case when n.fase_card = 'desqualificado' then n.card_em end,
+              n.criado_em) end as desq_em
+    from n
 )"""
 
 
@@ -338,6 +360,14 @@ class Filtros:
             partes.append("l.origem <> '{}'::jsonb")
         return " and ".join(partes + self.condicoes_lead(args))
 
+    def onde_mov(self, args: list[Any], inicio: datetime, fim: datetime) -> tuple[str, str, str]:
+        """where dos leads para contar os movimentos do período (dono, 14/12): todos os leads até o fim (um lead antigo
+        pode assinar hoje); a janela vai nas contagens (totais_mov). Devolve (where, $ini, $fim)."""
+        args += [inicio, fim]
+        ini, fim_ = f"${len(args) - 1}", f"${len(args)}"
+        partes = ["l.id_escritorio = $1::uuid", f"l.criado_em < {fim_}", mexeu_desde(ini)]
+        return " and ".join(partes + self.condicoes_lead(args)), ini, fim_
+
     def condicoes_lead(self, args: list[Any]) -> list[str]:
         """Filtros de agente, campanha e plataforma sobre o lead (alias l)."""
         def arg(valor: Any) -> str:
@@ -409,12 +439,87 @@ _TOTAIS = f"""select count(*)::int as leads, count(*) filter (where assinado)::i
        {_AGREGADOS_FUNIL}
   from n"""
 
+def _no(coluna: str, ini: str, fim: str) -> str:
+    return f"({coluna} >= {ini} and {coluna} < {fim})"
+
+
+def mexeu_desde(ini: str, alias: str = "l") -> str:
+    """Pré-filtro dos leads candidatos a um movimento no período: entrou, foi atualizado (etapa, estado, mensagem), teve
+    contrato, card, conferência ou troca de etapa desde ini. Sem ele, contar a assinatura de qualquer lead lia os 17 mil
+    leads e o Placar dava 500 (14/12)."""
+    a = alias
+    return f"""({a}.criado_em >= {ini} or {a}.atualizado_em >= {ini}
+       or exists (select 1 from agentesia_lead_etapas hx where hx.id_lead = {a}.id and hx.criado_em >= {ini})
+       or exists (select 1 from agentesia_contratos kx where kx.id_lead = {a}.id
+                   and greatest(kx.assinado_em, kx.gerado_em, kx.atualizado_em) >= {ini})
+       or exists (select 1 from agentesia_crm_espelho xx where xx.id_lead = {a}.id and xx.atualizado_em_helena >= {ini})
+       or exists (select 1 from agentesia_eventos ex where ex.id_lead = {a}.id and ex.tipo = 'contrato_conferido'
+                   and ex.criado_em >= {ini})
+       or exists (select 1 from agentesia_mensagens mx where mx.id_lead = {a}.id and mx.autor in ('lead', 'humano')
+                   and mx.enviada_em >= {ini}))"""
+
+
+def movimento_no_periodo(ini: str, fim: str) -> str:
+    """Lead com algum movimento no período (entrou, chegou a uma etapa, assinou ou foi desqualificado)."""
+    return " or ".join(_no(c, ini, fim) for c in ("criado_em", "em_n2", "em_n3", "em_n4", "assinado_em", "desq_em"))
+
+
+def totais_mov(ini: str, fim: str, filtro: str = "") -> str:
+    """_TOTAIS pelos movimentos do período (ini/fim: parâmetros SQL). Leads e o retrato do estado: quem ENTROU no
+    período; qualificados, contratos, assinados e desqualificados: quem chegou lá no período (dono, 14/12)."""
+    e, a = _no("criado_em", ini, fim), _no("assinado_em", ini, fim)
+    q = _no("em_n2", ini, fim)
+    funil = [f"count(*) filter (where {e})::int as n1", f"count(*) filter (where {q})::int as n2",
+             f"count(*) filter (where {_no('em_n3', ini, fim)})::int as n3",
+             f"count(*) filter (where {_no('em_n4', ini, fim)})::int as n4", f"count(*) filter (where {a})::int as n5"]
+    agora = [f"count(*) filter (where {e} and fase_atual = '{f}' and not desq)::int as a_{f}" for f, _ in FUNIL[:-1]]
+    return f"""select count(*) filter (where {e})::int as leads, count(*) filter (where {a})::int as assinados,
+       count(*) filter (where {_no('desq_em', ini, fim)})::int as desqualificados,
+       count(*) filter (where {q} and not desq)::int as qualificados,
+       count(*) filter (where {_no('em_n4', ini, fim)})::int as confeccionados,
+       count(*) filter (where {e} and nivel <= 1 and not desq and not assinado)::int as ainda_sdr,
+       count(*) filter (where {e} and analise)::int as analise,
+       count(*) filter (where {e} and estado = 'ativo')::int as ativos,
+       count(*) filter (where {e} and estado = 'pausado')::int as pausados,
+       count(*) filter (where {e} and estado = 'encerrado')::int as encerrados,
+       count(*) filter (where {e} and plataforma <> 'direto')::int as com_origem,
+       avg(horas_ate_assinar) filter (where {a} and horas_ate_assinar >= 0)::float8 as horas_media,
+       percentile_cont(0.5) within group (order by horas_ate_assinar) filter (where {a} and horas_ate_assinar >= 0)::float8 as horas_mediana,
+       count(*) filter (where {a} and horas_ate_assinar <= 24)::int as t_24h,
+       count(*) filter (where {a} and horas_ate_assinar > 24 and horas_ate_assinar <= 48)::int as t_2d,
+       count(*) filter (where {a} and horas_ate_assinar > 48 and horas_ate_assinar <= 120)::int as t_5d,
+       count(*) filter (where {a} and horas_ate_assinar > 120 and horas_ate_assinar <= 240)::int as t_10d,
+       count(*) filter (where {a} and horas_ate_assinar > 240)::int as t_mais,
+       {", ".join(funil + agora)}, count(*) filter (where {a})::int as a_assinado
+  from mv where ({movimento_no_periodo(ini, fim)}){filtro}"""
+
+
+def contagens_mov(ini: str, fim: str) -> str:
+    """Colunas de leads (entraram), assinados e desqualificados no período, para os agrupamentos (por escritório,
+    produto, agente, origem...)."""
+    return (f"count(*) filter (where {_no('criado_em', ini, fim)})::int as leads, "
+            f"count(*) filter (where {_no('assinado_em', ini, fim)})::int as assinados, "
+            f"count(*) filter (where {_no('desq_em', ini, fim)})::int as desq, "
+            f"count(*) filter (where {_no('em_n2', ini, fim)} and not desq)::int as qualificados, "
+            f"count(*) filter (where {_no('em_n3', ini, fim)})::int as contratos")
+
+
 _HEATMAP = f"""select extract(isodow from criado_em at time zone '{FUSO}')::int as dia,
        extract(hour from criado_em at time zone '{FUSO}')::int as hora, count(*)::int as leads,
        0 as assinados from n group by 1, 2
  union all
 select extract(isodow from assinado_em at time zone '{FUSO}')::int, extract(hour from assinado_em at time zone '{FUSO}')::int,
        0, count(*)::int from n where assinado group by 1, 2"""
+
+
+def _heatmap_mov(ini: str, fim: str) -> str:
+    """Mapa de calor pelos movimentos: leads na hora em que entraram, assinados na hora em que assinaram (no período)."""
+    return f"""select extract(isodow from criado_em at time zone '{FUSO}')::int as dia,
+       extract(hour from criado_em at time zone '{FUSO}')::int as hora, count(*)::int as leads,
+       0 as assinados from mv where {_no('criado_em', ini, fim)} group by 1, 2
+ union all
+select extract(isodow from assinado_em at time zone '{FUSO}')::int, extract(hour from assinado_em at time zone '{FUSO}')::int,
+       0, count(*)::int from mv where {_no('assinado_em', ini, fim)} group by 1, 2"""
 
 
 def _tempo(t: dict[str, Any]) -> dict[str, Any]:
@@ -470,30 +575,29 @@ async def dashboard(pedido: Request, f: Filtros = Depends(_filtros), ctx: Contex
 async def _calcular_dashboard(pool: Any, id_escritorio: str, f: Filtros) -> dict[str, Any]:
     inicio, fim = f.limites()
     args: list[Any] = [id_escritorio]
-    onde = f.onde(args, inicio, fim)
+    onde, p0, p1 = f.onde_mov(args, inicio, fim)
+    entrou, assinou = _no("criado_em", p0, p1), _no("assinado_em", p0, p1)
+    mov = f"from mv where ({movimento_no_periodo(p0, p1)})"
     extra = """,
          (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'lead') as prim_lead,
          (select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'ia') as prim_ia"""
     sql = _lead_sql(onde, extra) + " select " + ",\n".join([
-        _um(_TOTAIS) + " as totais",
+        _um(totais_mov(p0, p1)) + " as totais",
         _lista(f"""select to_char(criado_em at time zone '{FUSO}', 'YYYY-MM-DD') as dia, count(*)::int as leads,
-                          count(*) filter (where assinado)::int as assinados_safra from n group by 1""") + " as leads_dia",
+                          count(*) filter (where assinado)::int as assinados_safra from mv where {entrou} group by 1""") + " as leads_dia",
         _lista(f"""select to_char(assinado_em at time zone '{FUSO}', 'YYYY-MM-DD') as dia, count(*)::int as assinados
-                     from n where assinado group by 1""") + " as assinados_dia",
-        _lista("""select id_agente::text as id_agente, count(*)::int as leads,
-                         count(*) filter (where (nivel >= 2 or analise) and not desq)::int as qualificados,
-                         count(*) filter (where nivel >= 3)::int as contratos, count(*) filter (where assinado)::int as assinados,
-                         count(*) filter (where desq)::int as desqualificados
-                    from n group by 1 order by 5 desc, 2 desc""") + " as por_agente",
-        _lista("""select id_agente::text as id_agente, etapa, coalesce(fase_atual, case when etapa is null then 'sem_etapa' else 'outra' end) as fase,
-                         count(*)::int as leads from n group by 1, 2, 3 order by 4 desc""") + " as por_etapa",
-        _lista("select plataforma, count(*)::int as leads, count(*) filter (where assinado)::int as assinados from n group by 1 order by 2 desc") + " as plataformas",
-        _lista("select tel, count(*)::int as leads, count(*) filter (where assinado)::int as assinados from n where tel is not null group by 1") + " as por_tel",
-        _lista(_HEATMAP) + " as heatmap",
-        _um("""select avg(extract(epoch from (prim_ia - prim_lead)))::float8 as media_s,
+                     from mv where {assinou} group by 1""") + " as assinados_dia",
+        _lista(f"""select id_agente::text as id_agente, {contagens_mov(p0, p1).replace(' as desq,', ' as desqualificados,')}
+                    {mov} group by 1 order by assinados desc, leads desc""") + " as por_agente",
+        _lista(f"""select id_agente::text as id_agente, etapa, coalesce(fase_atual, case when etapa is null then 'sem_etapa' else 'outra' end) as fase,
+                         count(*)::int as leads from mv where {entrou} group by 1, 2, 3 order by 4 desc""") + " as por_etapa",
+        _lista(f"select plataforma, count(*) filter (where {entrou})::int as leads, count(*) filter (where {assinou})::int as assinados {mov} group by 1 order by 2 desc") + " as plataformas",
+        _lista(f"select tel, count(*) filter (where {entrou})::int as leads, count(*) filter (where {assinou})::int as assinados {mov} and tel is not null group by 1") + " as por_tel",
+        _lista(_heatmap_mov(p0, p1)) + " as heatmap",
+        _um(f"""select avg(extract(epoch from (prim_ia - prim_lead)))::float8 as media_s,
                       percentile_cont(0.5) within group (order by extract(epoch from (prim_ia - prim_lead)))::float8 as mediana_s,
                       count(*)::int as leads_respondidos
-                 from n where prim_lead is not null and prim_ia is not null and prim_ia >= prim_lead""") + " as primeira_resposta",
+                 from mv where {entrou} and prim_lead is not null and prim_ia is not null and prim_ia >= prim_lead""") + " as primeira_resposta",
     ])
     linha = await pool.fetchrow(sql, *args)
 
@@ -535,10 +639,10 @@ async def _calcular_dashboard(pool: Any, id_escritorio: str, f: Filtros) -> dict
     # Período anterior (mesmo tamanho), só os totais para a variação.
     a0, a1 = f.anteriores()
     args_ant: list[Any] = [id_escritorio]
-    onde_ant = f.onde(args_ant, a0, a1)
+    onde_ant, q0, q1 = f.onde_mov(args_ant, a0, a1)
     ant = _json(await pool.fetchval(
-        _lead_sql(onde_ant) + " select " + _um("""select count(*)::int as leads, count(*) filter (where assinado)::int as assinados,
-                                                     count(*) filter (where (nivel >= 2 or analise) and not desq)::int as qualificados from n"""),
+        _lead_sql(onde_ant) + " select " + _um(f"""select {contagens_mov(q0, q1)} from mv
+                                                       where ({movimento_no_periodo(q0, q1)})"""),
         *args_ant), {}) or {}
     args_custo: list[Any] = [id_escritorio, a0, a1]
     onde_custo = f" and not {lead_de_teste('l')}" + ((" and " + " and ".join(f.condicoes_lead(args_custo))) if f.filtra_lead() else "")

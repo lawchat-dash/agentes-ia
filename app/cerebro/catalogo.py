@@ -141,7 +141,9 @@ GUIA_DA_QUALIFICACAO = {
     "pedido_bpc": ("primeiro | negado | cortado | em_analise | na_justica: situação do pedido do BPC de quem vai "
                    "receber, dita pelo lead. primeiro = nunca pediram; negado = pediram e o INSS negou; cortado = "
                    "recebia e foi cortado, cessado ou suspenso; em_analise = pediram e esperam resposta, perícia ou "
-                   "avaliação social; na_justica = processo do BPC na Justiça. A frase pronta do anúncio (\"especialista "
+                   "avaliação social; na_justica = processo do BPC na Justiça (juiz, ação, advogado ou "
+                   "Defensoria no processo). Recurso no próprio INSS (recurso, Junta, CRPS, acórdão do Conselho) depois "
+                   "de negado ou cortado NÃO é na_justica: continua negado ou cortado. A frase pronta do anúncio (\"especialista "
                    "em BPC/LOAS negado\" ou \"em análise\") sozinha não preenche."),
     "pedido_bpc_quando": "quando foi o pedido, a negativa ou o corte, como o lead disse (\"março\", \"faz 1 ano\")",
     "bpc_ativo_assunto": ("atrasados | revisao_irregularidade | nenhum (só quando quem vai receber já recebe o BPC hoje: "
@@ -163,8 +165,11 @@ GUIA_DA_QUALIFICACAO = {
                          "NÃO é a mãe nem o pai: com quem a criança mora. \"Com a mãe\", \"com o pai\", \"com os pais\" = "
                          "mae_pai; \"comigo\", \"aqui em casa\", \"com a gente\" = quem_fala; com avó, tio ou outra "
                          "pessoa = outro)"),
+    # 14/12 (Karina a5101c07): "Uns 300" + "Meu esposo" virou moradores_fora_do_grupo = "Meu esposo" e renda R$ 0.
     "moradores_fora_do_grupo": ("quem mora na casa mas NÃO entra no grupo familiar (avó, tio, sobrinho, cunhado, "
-                                "cuidador...), em poucas palavras do lead (\"avó materna e um tio\"); só o que foi dito"),
+                                "cuidador...), em poucas palavras do lead (\"avó materna e um tio\"); só o que foi dito. "
+                                "Marido, esposa, companheiro(a), pai, mãe e filhos solteiros que moram junto ENTRAM no "
+                                "grupo: nunca vão aqui"),
     "renda_casa": "renda da casa como o lead disse (\"um salário mínimo\", \"uns 1.500\"), sem fazer conta; junte tudo o "
                   "que ele contou, inclusive a resposta curta com o valor (\"280\" depois de \"quanto ganha com os "
                   "temperos?\" = \"bolsa família + 280 dos temperos\"), e reenvie o fato quando chegar um valor novo",

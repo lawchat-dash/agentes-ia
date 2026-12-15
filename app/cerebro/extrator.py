@@ -476,6 +476,25 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
             extracao.fatos.remove(fato)
             extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho,
                                         "motivo": "e_auxilio_doenca"})
+    # 14/12 (Karina a5101c07): "Uns 300" + "Meu esposo" virou moradores_fora_do_grupo = "Meu esposo" e a renda da casa
+    # saiu R$ 0 (o salário do marido ficou de fora). Cônjuge (ou o pai/padrasto, quando é para o filho) que mora junto entra no grupo: o
+    # fato sai, e a renda somada sem eles no mesmo turno também (a IA segue com a renda dita e a conta é refeita).
+    # Só quando o benefício é para quem fala ou para o filho dela: aí o "meu marido" é cônjuge ou pai/padrasto (entra);
+    # para a mãe idosa de quem fala, "meu marido" é genro (fica fora mesmo).
+    relacao = str(next((f.valor for f in extracao.fatos if f.chave == "beneficiario_relacao"),
+                       fatos_conhecidos.get("beneficiario_relacao")) or "")
+    conjuge_fora = [f for f in extracao.fatos if f.chave == "moradores_fora_do_grupo"
+                    and relacao in ("proprio", "filho", "filha")
+                    and _CONJUGE.search(normalizar(str(f.valor or "")))]
+    for fato in conjuge_fora:
+        extracao.fatos.remove(fato)
+        extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho,
+                                    "motivo": "conjuge_entra_no_grupo"})
+    if conjuge_fora:
+        for fato in [f for f in extracao.fatos if f.chave == "renda_total_reais"]:
+            extracao.fatos.remove(fato)
+            extracao.rejeitados.append({"chave": fato.chave, "valor": fato.valor, "trecho": fato.trecho,
+                                        "motivo": "renda_sem_o_conjuge"})
     # Sequela contada na história ("até hoje com muita dificuldade de andar"): anota sim, para a IA não perguntar de novo
     # (teste do dono, 28/11). Só "sim": sequela não desqualifica ninguém.
     if ("sequela" in aceitas and fatos_conhecidos.get("sequela") in (None, "", "nao_sabe")
@@ -848,6 +867,9 @@ _ASSUNTOS_DO_ADVOGADO = {
 _OUTROS_ASSUNTOS = (r"bpc|loas|aposentadoria|aposentar|pensao|trabalhist\w*|rescis\w*|divorcio|guarda|inventario|"
                     r"consignado|emprestimo|revisao|auxilio ?doenca|salario ?maternidade|maternidade|auxilio ?acidente|"
                     r"criminal|familia|outro (?:processo|caso|assunto|beneficio)|outra (?:causa|coisa|acao)")
+
+
+_CONJUGE = re.compile(r"\b(?:marido|esposo|esposa|mulher|companheir[oa]|conjuge)\b")
 
 
 def _advogado_de_outro_assunto(texto: str, produto: Any) -> bool:
