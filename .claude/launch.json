@@ -171,6 +171,18 @@
         "AGENTESIA_HELENA_CONTA_LAWCHAT": "11111111-0000-4000-8000-000000000002",
         "AGENTESIA_PASTA_MIDIA": "C:/Users/joaov/AppData/Local/Temp/claude/3daca395681118a1/69bdeb7f-38d5-4825-bf45-d9f2e26388d2/scratchpad/midia_servidor"
       }
+    },
+    {
+      "name": "analista-demo",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.analista.demo:app",
+        "--port",
+        "8031"
+      ],
+      "port": 8031
     }
   ]
 }

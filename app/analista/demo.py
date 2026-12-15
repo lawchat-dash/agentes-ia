@@ -1,0 +1,49 @@
+"""Analista de demonstração: a tela com um lead inventado e um modelo de mentira (sem banco, sem custo).
+
+Rodar:  .venv/Scripts/python -m uvicorn app.analista.demo:app --port 8031
+Abrir:  http://localhost:8031/?id_da_conta=00000000-0000-0000-0000-000000000001&id_do_contato=demo&id_do_atendimento=demo
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+from app.analista.servico import PAPEL, Contexto
+from app.entrada_analista import criar_app
+from app.modelo import ModeloFalso
+
+_T0 = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+_MENSAGENS = [("lead", "Boa tarde, vi o anúncio do auxílio-acidente"), ("ia", "Olá! Pode me contar o que aconteceu?"),
+              ("lead", "Caí da moto indo pro trabalho em março de 2023, quebrei o tornozelo"),
+              ("ia", "Sinto muito. Na época você trabalhava de carteira assinada?"), ("lead", "Sim, de motoboy"),
+              ("ia", "Os honorários são 30% dos atrasados, só se ganhar."), ("lead", "Achei caro, vou pensar")]
+
+
+class _LeitorDemo:
+    async def ler(self, **_):
+        return Contexto(id_escritorio="demo", id_lead="demo",
+                        situacao=[{"agente": "Júlia", "produto": "auxilio_acidente", "etapa": "closer", "estado": "ativo"}],
+                        mensagens=[{"autor": a, "tipo": "texto", "texto": t, "texto_extraido": None,
+                                    "enviada_em": _T0 + timedelta(minutes=i)} for i, (a, t) in enumerate(_MENSAGENS)])
+
+    async def bloqueado(self, _id):
+        return False
+
+    async def gravar_chamadas(self, **_):
+        return None
+
+
+async def _responder(_sistema: str, conteudo: str) -> dict:
+    await asyncio.sleep(0.8)
+    pergunta = conteudo.rsplit("PERGUNTA:\n", 1)[-1].lower()
+    if "objeç" in pergunta or "contornar" in pergunta:
+        return {"resposta": 'A objeção principal é o valor dos honorários: "Achei caro, vou pensar".\n\n'
+                            "Sugestões de resposta:\n- Entendo! Só cobramos se o benefício sair, então você não paga "
+                            "nada agora.\n- Quer que eu te mostre quanto fica no seu caso, para decidir com calma?"}
+    return {"resposta": "O lead caiu da moto indo para o trabalho em março de 2023 e quebrou o tornozelo.\n\n"
+                        '- Trabalho: motoboy, de carteira assinada ("Sim, de motoboy").\n'
+                        '- Parou no Closer, depois dos honorários: "Achei caro, vou pensar".'}
+
+
+app = criar_app(_LeitorDemo(), ModeloFalso({PAPEL: _responder}))

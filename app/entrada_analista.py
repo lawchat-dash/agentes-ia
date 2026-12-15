@@ -2,6 +2,7 @@
 
 Rodar:  uvicorn app.entrada_analista:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*
 
+GET / (ou /resumos-panel): a tela de chat, com os ids no endereço.
 POST /perguntar (e o caminho antigo do n8n, /webhook/sqlchatmemorianovo) com o mesmo corpo que o botão já manda:
   {"pergunta": "...", "id_da_conta": "<companyId>", "id_do_contato": "<contactId>", "id_do_atendimento": "<sessionId>"}
 Responde em texto puro (igual ao n8n), sempre com 200; a situação vai no
@@ -17,15 +18,17 @@ import hmac
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from app.analista import servico
 
 log = logging.getLogger("agentesia.analista")
+TELA = Path(__file__).parent / "analista" / "tela.html"   # o chat que o botão do CRM abre
 
 
 def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
@@ -58,11 +61,19 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
     # O painel do CRM da Helena chama de um iframe (origin "null"): CORS aberto. Quem protege é a conta + o contato
     # (e a chave, se configurada); a resposta nunca sai para um contato de outro escritório.
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "OPTIONS"],
-                       allow_headers=["*"])
+                       allow_headers=["*"], expose_headers=["x-analista-situacao"])
 
     @app.get("/saude")
     async def saude() -> JSONResponse:
         return JSONResponse({"ok": True, "app": "analista", "modelo": servico.modelo_do_analista()})
+
+    async def tela() -> HTMLResponse:
+        return HTMLResponse(TELA.read_text(encoding="utf-8"), headers={"cache-control": "no-cache"})
+
+    # A tela: o botão do CRM abre /?id_da_conta=...&id_do_atendimento=...&id_do_contato=... (/resumos-panel é o
+    # caminho do painel antigo do n8n).
+    app.add_api_route("/", tela, methods=["GET"])
+    app.add_api_route("/resumos-panel", tela, methods=["GET"])
 
     async def responder(pedido: Request) -> PlainTextResponse:
         chave = os.environ.get("AGENTESIA_ANALISTA_CHAVE", "").strip()

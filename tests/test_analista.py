@@ -247,3 +247,21 @@ async def test_leitura_no_banco_de_verdade():
         assert linha["papel"] == "analista_conversa" and linha["id_lead"] == lead
     finally:
         await fechar_pool(pool)
+
+
+async def test_tela_do_chat_no_endereco_novo_e_no_do_painel_antigo():
+    app = criar_app(LeitorFalso(_contexto()), ModeloFalso({}))
+    async with _cliente(app) as cliente:
+        for caminho in ("/", "/resumos-panel?id_da_conta=x&id_do_contato=y"):
+            r = await cliente.get(caminho)
+            assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+            assert "O que você quer saber" in r.text and "'perguntar'" in r.text
+            assert "#F3F6F4" in r.text and "Instrument Serif" in r.text          # fundo claro e fontes do painel
+            assert "webhook.lawchats" not in r.text                             # não chama mais o n8n
+
+
+async def test_demo_responde_sem_banco():
+    from app.analista.demo import app as demo
+    async with _cliente(demo) as cliente:
+        r = await cliente.post("/perguntar", json={**CORPO, "pergunta": "Quais objeções?"})
+        assert "Achei caro" in r.text
