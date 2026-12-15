@@ -231,3 +231,6 @@ def test_reserva_do_contrato_nao_oferece_resumo_ja_mostrado():
         com_resumo = turno.Entrada(escritorio="E", agente="J", etapa="contratos", novas=["Sim"], historico=[
             {"autor": "você", "texto": "Nome completo: Maria Teste\nCPF: 000.000.000-00\nEstado civil: solteira"}])
         assert turno._pergunta_de_reserva(com_resumo, turno.Saida(), True, True) == ""
+        # Andre (15/12, 6792fb3c): o resumo saiu nesta mesma resposta.
+        nesta = [{"tipo": "texto", "texto": "Vamos confirmar:\nNome completo: Maria Teste\nCPF: 000.000.000-00"}]
+        assert turno._pergunta_de_reserva(sem_resumo, turno.Saida(), True, True, atuais=nesta) == ""

@@ -1777,7 +1777,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                     and not _resposta_pede_algo(mensagens)):
                 # A IA tirou a pergunta repetida e não pôs outra: sem pergunta a conversa para. Vai o próximo dado
                 # do contrato, a próxima pergunta do roteiro que a IA ainda não fez ou a de reserva.
-                if reserva := _pergunta_de_reserva(entrada, saida, "zapsign" in acoes, True, produto, etapa):
+                if reserva := _pergunta_de_reserva(entrada, saida, "zapsign" in acoes, True, produto, etapa, mensagens):
                     mensagens = mensagens + [{"tipo": "texto", "texto": reserva}]
         novas_marcas += [g.marca for g in guardas if g.marca and g.marca not in novas_marcas]
         saida.reprovacoes.append([{"codigo": "catalogo", "orientacao": e} for e in erros]
@@ -2207,7 +2207,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
         if not _resposta_pede_algo(mensagens) and (
-                reserva := _pergunta_de_reserva(entrada, saida, "zapsign" in acoes, True, produto, etapa)):
+                reserva := _pergunta_de_reserva(entrada, saida, "zapsign" in acoes, True, produto, etapa, mensagens)):
             mensagens = list(mensagens) + [{"tipo": "texto", "texto": reserva}]
         saida.eventos.append(_evento("desqualificacao_recusada", "aviso", "lawchat",
                                      "A IA insistiu em desqualificar sem motivo nos fatos e sem dizer ao lead que não segue; o lead "
@@ -2349,8 +2349,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("sinal_" + notificacao, "aviso", "lead", f"Agente pediu: {notificacao}"))
         # A IA para aqui e a equipe assume: uma pergunta no mesmo turno ficaria sem resposta (revisão de 28/11, BPC:
         # pausou e pediu a data de nascimento).
-        sem_pergunta = [m for m in saida.mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
-        if len(sem_pergunta) != len(saida.mensagens):
+        sem_pergunta = _sem_perguntas_mantendo_cvv(saida.mensagens)
+        if len(sem_pergunta) != len(saida.mensagens) or sem_pergunta != saida.mensagens:
             saida.mensagens = sem_pergunta if any(m.get("tipo") == "texto" for m in sem_pergunta) \
                 else _fixa(entrada, "sinal")
     # Pedido do dono (07/12): o aviso "o lead quer outro benefício" sempre tira a IA da conversa, com a etiqueta "🤖 IA
@@ -2369,8 +2369,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      f"Lead sinalizou: outro_beneficio (a 1ª mensagem é o anúncio de {nome})." if nome
                                      else "Lead sinalizou: outro_beneficio (pedido na conversa): a IA saiu.",
                                      produto=nome or None))
-        sem_pergunta = [m for m in saida.mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
-        if len(sem_pergunta) != len(saida.mensagens):
+        sem_pergunta = _sem_perguntas_mantendo_cvv(saida.mensagens)
+        if len(sem_pergunta) != len(saida.mensagens) or sem_pergunta != saida.mensagens:
             saida.mensagens = sem_pergunta if any(m.get("tipo") == "texto" for m in sem_pergunta) \
                 else _fixa(entrada, "sinal")
     if saida.etapa_depois == "desqualificado" and etapa != "desqualificado" and not saida.estado_lead \
@@ -3121,6 +3121,30 @@ TEXTO_CVV = ("Sinto muito que você esteja passando por isso, e você não preci
              "fale agora com o CVV: "
              "é de graça, 24 horas, pelo telefone 188 ou pelo site cvv.org.br. Vou pedir para alguém da nossa equipe "
              "falar com você também.")
+
+
+_FALA_DE_CRISE = re.compile(r"\bse mat(?:e|ar|ou|a)\b|\bsuicid\w*|\btirar a (?:propria |minha |sua )?vida\b|"
+                            r"\bse machuc\w*|\bse cort(?:a|ar|ou|e)\b")
+
+
+def _fala_de_crise(novas: list[str]) -> bool:
+    return _risco_a_vida(novas) or bool(_FALA_DE_CRISE.search(normalizar_texto(" ".join(map(str, novas or [])))))
+
+
+def _sem_perguntas_mantendo_cvv(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A IA sai da conversa: balões com pergunta saem. 15/12 (Elson 0bae750c, "tenho medo que ele se mate"): o balão
+    com o CVV 188 também tinha uma pergunta e saiu inteiro; o lead recebeu só "Vou passar para a equipe". O balão do CVV
+    fica, sem as frases de pergunta."""
+    ficam = []
+    for m in mensagens:
+        texto = str(m.get("texto") or "")
+        if m.get("tipo") != "texto" or "?" not in texto:
+            ficam.append(m)
+        elif _RESPOSTA_COM_CVV.search(normalizar_texto(texto)):
+            resto = " ".join(f.strip() for f in re.split(r"(?<=[.!?])\s+", texto) if f.strip() and not f.strip().endswith("?"))
+            if resto:
+                ficam.append({**m, "texto": resto})
+    return ficam
 
 
 def _risco_a_vida(novas: list[str]) -> bool:
@@ -5222,7 +5246,7 @@ def _sem_anuncio_orfao(entrada: Entrada, saida: "Saida", original: list[dict[str
         return mensagens
     if not mensagens and (destino or etapa in ETAPAS_SEM_PERGUNTA_NO_FIM or ferramenta == "zapsign"):
         return mensagens
-    pergunta = _pergunta_de_reserva(entrada, saida, contrato, bool(mensagens), produto, etapa)
+    pergunta = _pergunta_de_reserva(entrada, saida, contrato, bool(mensagens), produto, etapa, mensagens)
     if not pergunta:
         return mensagens
     saida.eventos.append(_evento("pergunta_depois_do_recorte", "info", "lawchat",
@@ -10922,7 +10946,7 @@ _RESUMO_DO_CONTRATO = re.compile(r"(?is)nome completo\s*:.*\bcpf\s*:")
 
 
 def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_texto: bool, produto: Any = None,
-                         etapa: str = "") -> str:
+                         etapa: str = "", atuais: list[dict[str, Any]] | None = None) -> str:
     """O que retoma a conversa quando o recorte tirou a pergunta: no contrato, o próximo dado que falta (B0607 r25: o
     "Tem mais alguma coisa sobre o seu caso?" saiu no meio da coleta); fora dele, a pergunta de reserva (sem o
     "Entendi!" quando sobrou o texto da IA)."""
@@ -10937,8 +10961,10 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
             return f"Agora me passa {pedidos[0]}, por favor?"
         # Meire (15/12, ef937bd4): o resumo já tinha sido mostrado e confirmado; saiu "Estamos gerando o seu contrato." e
         # a reserva ofereceu o resumo de novo. Resumo já mostrado: o próximo passo é o contrato, sem pergunta.
+        # 15/12 (Andre 6792fb3c): o resumo saiu nesta mesma resposta e a reserva perguntou "Posso te mostrar o resumo?".
         if any(m.get("autor") in ("você", "ia") and _RESUMO_DO_CONTRATO.search(str(m.get("texto") or ""))
-               for m in entrada.historico or []):
+               for m in entrada.historico or []) or any(
+                m.get("tipo") == "texto" and _RESUMO_DO_CONTRATO.search(str(m.get("texto") or "")) for m in atuais or []):
             return ""
         return "Posso te mostrar o resumo dos dados para você conferir?"
     if proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico):
@@ -11061,7 +11087,7 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
             # o seu caso...?". Com despedida, o enchimento não sai (sem texto nenhum, o turno fica em silêncio).
             origem = "sem_enchimento"
         elif origem == "reserva":
-            if reserva := _pergunta_de_reserva(entrada, saida, contrato, bool(mensagens), produto, etapa):
+            if reserva := _pergunta_de_reserva(entrada, saida, contrato, bool(mensagens), produto, etapa, mensagens):
                 mensagens = mensagens + [{"tipo": "texto", "texto": reserva}]
         if not any(m.get("tipo") == "texto" for m in mensagens) and origem != "sem_enchimento" \
                 and any(m.get("tipo") == "texto" for m in escolhida.mensagens):
@@ -11215,8 +11241,8 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
     Turno de outro benefício (anúncio de outro produto, sinal outro_beneficio): nada é cobrado (B0384 R1)."""
     from app.cerebro import catalogo
 
-    if outro_produto:
-        return None
+    if outro_produto or _fala_de_crise(entrada.novas):
+        return None     # 15/12 (Elson 0bae750c): "tenho medo que ele se mate" e a trava cobrando o áudio do laudo
     familia = _familia(produto)
     na_resposta = {catalogo.normalizar_url(str(m.get("url") or "")) for m in mensagens if m.get("tipo") == "midia"}
     textos = normalizar_texto(" ".join(str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"))

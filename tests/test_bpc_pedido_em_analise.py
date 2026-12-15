@@ -186,3 +186,22 @@ def test_beneficios_que_ficam_com_voces_nao_e_cliente_antigo():
     assert turno._cliente_antigo_pela_fala(entrada(["então 30% fica com vcs?"], prod=AA)) == ""
     assert turno._cliente_antigo_pela_fala(entrada(["meu processo ficou com vocês ano passado"], prod=AA))
     assert turno._cliente_antigo_pela_fala(entrada(["Acredito que esteja com vcs"], prod=AA))
+
+
+def test_saida_para_a_equipe_mantem_o_cvv_sem_a_pergunta():
+    """15/12 (Elson 0bae750c): "tenho medo que ele se mate"; o balão com o CVV tinha pergunta e saiu inteiro na passagem
+    para a equipe: o lead recebeu só "Vou passar para a equipe". O CVV fica, sem a pergunta."""
+    msgs = [{"tipo": "texto", "texto": "Alessandra, imagino o quanto esse medo te angustia; se houver risco, ligue 188, "
+                                       "do CVV, gratuito e 24 horas. Ele está em segurança neste momento?"},
+            {"tipo": "texto", "texto": "Vocês já têm laudo?"}]
+    ficam = turno._sem_perguntas_mantendo_cvv(msgs)
+    assert len(ficam) == 1 and "188" in ficam[0]["texto"] and "?" not in ficam[0]["texto"]
+    assert turno._sem_perguntas_mantendo_cvv([{"tipo": "texto", "texto": "Tem laudo?"}]) == []
+
+
+def test_crise_nao_cobra_audio_do_roteiro():
+    url = "https://midia.exemplo/audios/07-laudo-ainda-nao-tem.ogg"
+    e = entrada(["Não levei ele ainda", "Eu tenho medo que ele se mate"], midias_roteiro={"07 - laudo ainda não tem": url})
+    assert turno._fala_de_crise(e.novas)
+    assert turno._midia_do_roteiro_faltando(e, BPC, [], {catalogo.normalizar_url(url)}, set(), False, False) is None
+    assert not turno._fala_de_crise(["ele se isola e não fala com ninguém", "mata aula às vezes"])
