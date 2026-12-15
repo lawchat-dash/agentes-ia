@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Check, CheckCircle2, Copy, CreditCard, ExternalLink, FileText, Loader2, Lock, QrCode, RefreshCw, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { api, enviar } from "../../api";
 import { useAcao, useCarregar } from "../../componentes/ui";
@@ -73,7 +74,15 @@ function Campo({ rotulo, children, largo }: { rotulo: string; children: ReactNod
   return <label className={`ro-campo${largo ? " is-largo" : ""}`}><span>{rotulo}</span>{children}</label>;
 }
 
-export function RecargaOnline({ valorInicial = 150, aoFechar, aoPagar }: { valorInicial?: number; aoFechar: () => void; aoPagar: () => void }) {
+type PropsRecarga = { valorInicial?: number; aoFechar: () => void; aoPagar: () => void };
+
+/** A janela vai direto no <body> (15/12, bug do Elson): dentro da tela, um bloco com transform/animação prendia o
+ *  position:fixed nele, e a caixa ficava centralizada lá embaixo, fora da vista; só o fundo escuro aparecia. */
+export function RecargaOnline(props: PropsRecarga) {
+  return createPortal(<JanelaRecarga {...props} />, document.body);
+}
+
+function JanelaRecarga({ valorInicial = 150, aoFechar, aoPagar }: PropsRecarga) {
   const info = useCarregar<InfoPagamento>("/carteira/pagamento", []);
   const { ocupado, executar } = useAcao();
   const [valor, setValor] = useState(String(valorInicial));
