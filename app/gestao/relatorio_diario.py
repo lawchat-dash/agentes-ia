@@ -24,6 +24,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import random
 import re
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Any
@@ -118,7 +120,9 @@ class ZApi:
         return sorted(({"id": k, "nome": v} for k, v in achados.items()), key=lambda g: g["nome"].lower())
 
     async def enviar_texto(self, destino: str, texto: str) -> dict[str, Any]:
-        dados = await self._pedir("POST", "send-text", json={"phone": destino, "message": texto})
+        # "digitando…" por alguns segundos antes de sair, como uma pessoa (cadência anti-banimento, dono 15/12)
+        dados = await self._pedir("POST", "send-text", json={"phone": destino, "message": texto,
+                                                              "delayTyping": random.randint(4, 9)})
         if not isinstance(dados, dict) or not (dados.get("zaapId") or dados.get("messageId") or dados.get("id")):
             raise ErroZapi(f"a Z-API não confirmou o envio ({str(dados)[:150]})")
         return dados
@@ -416,8 +420,21 @@ async def preparar(pool: Any, id_escritorio: str, *, agora: datetime | None = No
 
 
 # ------------------------------------------------------------------------------------------------ envio diário
-async def enviar_devidos(pool: Any, repo: Any, agora: datetime | None = None, http: httpx.AsyncClient | None = None) -> int:
-    """Manda o resumo de cada escritório ligado cuja hora chegou e que ainda não recebeu o deste dia. Devolve quantos."""
+def _espaco_entre_envios() -> float:
+    """Pausa sorteada entre um grupo e o próximo (dono, 15/12: disparar tudo de uma vez arrisca banir o número).
+    AGENTESIA_RELATORIO_ESPACO_S="min-max" em segundos; padrão 60-150."""
+    try:
+        mn, mx = (float(x) for x in os.environ.get("AGENTESIA_RELATORIO_ESPACO_S", "60-150").split("-", 1))
+    except ValueError:
+        mn, mx = 60.0, 150.0
+    return random.uniform(min(mn, mx), max(mn, mx))
+
+
+async def enviar_devidos(pool: Any, repo: Any, agora: datetime | None = None, http: httpx.AsyncClient | None = None,
+                         limite: int | None = 1) -> int:
+    """Manda o resumo de cada escritório ligado cuja hora chegou e que ainda não recebeu o deste dia. Devolve quantos.
+    Cadência anti-banimento (dono, 15/12): por padrão manda UM grupo por rodada; quem chama espera uma pausa sorteada
+    antes da próxima rodada, e a ordem dos grupos é sorteada a cada dia."""
     agora = agora or datetime.now(timezone.utc)
     local = agora.astimezone(BRASILIA)
     try:
@@ -430,7 +447,10 @@ async def enviar_devidos(pool: Any, repo: Any, agora: datetime | None = None, ht
         """select g.id_escritorio, g.id_grupo, g.hora from agentesia_relatorio_grupos g
              join agentesia_escritorios e on e.id = g.id_escritorio and e.situacao = 'ativo'
              join agentesia_carteiras ca on ca.id_escritorio = e.id and ca.id_plano is not null      -- só cliente com plano ativo
-            where g.ativo and g.id_grupo is not null and g.hora <= $1""", local.hour)
+            where g.ativo and g.id_grupo is not null and g.hora <= $1
+              and not exists (select 1 from agentesia_relatorio_envios v
+                               where v.id_escritorio = g.id_escritorio and v.dia = $2 and v.automatico)
+            order by random()""", local.hour, local.date())
     enviados = 0
     zapi: ZApi | None = None
     for d in devidos:
@@ -453,6 +473,8 @@ async def enviar_devidos(pool: Any, repo: Any, agora: datetime | None = None, ht
             await pool.execute("update agentesia_relatorio_envios set situacao = 'enviado', texto = $2, numeros = $3::jsonb where id = $1",
                                id_envio, msg["texto"], json.dumps(msg["numeros"], default=str))
             enviados += 1
+            if limite and enviados >= limite:
+                break
         except Exception as erro:                    # noqa: BLE001 — um escritório não trava os outros
             log.warning("relatório diário do escritório %s falhou: %s", id_esc, erro)
             await pool.execute("update agentesia_relatorio_envios set situacao = 'erro', erro = $2 where id = $1",
@@ -472,12 +494,14 @@ class EnvioDiario:
 
     async def rodar(self) -> None:
         while not self._parar.is_set():
+            espera = self.intervalo_s
             try:
-                await enviar_devidos(self.pool, self.repo)
+                if await enviar_devidos(self.pool, self.repo):
+                    espera = _espaco_entre_envios()      # mandou um grupo: pausa sorteada antes do próximo
             except Exception:                        # noqa: BLE001 — tenta no próximo minuto
                 log.exception("relatório diário: a rodada falhou")
             try:
-                await asyncio.wait_for(self._parar.wait(), timeout=self.intervalo_s)
+                await asyncio.wait_for(self._parar.wait(), timeout=espera)
             except asyncio.TimeoutError:
                 pass
 
