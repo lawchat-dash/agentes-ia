@@ -228,7 +228,7 @@ async def test_login_integrado_desligado_na_conta(ambiente, monkeypatch):
         "nome": "Sem login", "id_conta_helena": str(uuid.uuid4()), "token_helena": "token-bom-" + uuid.uuid4().hex[:8]})).json()["escritorio"]
     r = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={})
     assert r.status_code == 409 and "não liberou o login integrado" in r.json()["detail"] and len(chamadas) == 1
-    assert "janela separada" in r.json()["detail"]          # avisa que a janela separada também não abre
+    assert "Entrar na Central de Atendimento" in r.json()["detail"]   # 15/12: o botão abre o login da Central
     # 12/12 (943 erros em 2 dias): as outras telas pedidas logo depois respondem na hora, sem chamar a plataforma
     # nem gravar outro erro no log
     from app.gestao import rotas as rotas_gestao

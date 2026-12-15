@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { entrarNaCentral, semLoginIntegrado } from "@/lib/central";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ExternalLink, Headset, RefreshCw } from "lucide-react";
 import { enviar } from "../api";
@@ -91,7 +92,9 @@ export function TelaAtendimento({ acoes }: { acoes?: ReactNode }) {
             <Alerta tipo="bad" titulo="Não deu para abrir o atendimento">{erro}</Alerta>
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
               <button type="button" className="btn" onClick={() => void carregar()}><RefreshCw size={15} /> Tentar de novo</button>
-              <button type="button" className="btn pri" onClick={abrirFora}><ExternalLink size={15} /> Abrir em janela separada</button>
+              {semLoginIntegrado(erro)
+                ? <button type="button" className="btn pri" onClick={entrarNaCentral}><ExternalLink size={15} /> Entrar na Central de Atendimento</button>
+                : <button type="button" className="btn pri" onClick={abrirFora}><ExternalLink size={15} /> Abrir em janela separada</button>}
             </div>
           </div>
         </div>

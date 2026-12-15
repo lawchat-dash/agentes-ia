@@ -3016,9 +3016,9 @@ def _link_da_helena_e_seguro(url: str, url_api_helena: str = "") -> bool:
 # por escritório e responde na hora, sem chamar a plataforma nem gravar outro erro no log.
 _SEM_LOGIN_INTEGRADO: dict[str, float] = {}
 SEM_LOGIN_INTEGRADO_S = 600.0
-MSG_SEM_LOGIN_INTEGRADO = ("A plataforma ainda não liberou o login integrado nesta conta, então as telas da LawChat não abrem "
-                           "por aqui (nem em janela separada). Peça ao suporte da plataforma para ligar o login integrado "
-                           "na conta deste escritório; até lá, entre direto na LawChat com o usuário da conta.")
+MSG_SEM_LOGIN_INTEGRADO = ("A plataforma ainda não liberou o login integrado nesta conta, então a Central não abre aqui dentro "
+                           "do painel. Clique em \"Entrar na Central de Atendimento\" e entre com o seu usuário e senha da "
+                           "plataforma.")
 
 
 def _sem_login_integrado(id_escritorio: str | None) -> bool:

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
+import { entrarNaCentral, semLoginIntegrado as erroSemLoginIntegrado } from "@/lib/central";
 import { useLocation, useNavigate } from "react-router-dom";
 import { RefreshCw, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
@@ -249,7 +250,9 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
                   <Alerta tipo="bad" titulo={`Não deu para abrir ${q.titulo}`}>{q.erro}</Alerta>
                   <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
                     <button type="button" className="btn" onClick={() => abrir(q.codigo, q.titulo, q.estilo)}><RefreshCw size={15} /> Tentar de novo</button>
-                    <button type="button" className="btn pri" onClick={() => void abrirEmJanela(q.codigo)}><ExternalLink size={15} /> Abrir em janela separada</button>
+                    {erroSemLoginIntegrado(q.erro)
+                      ? <button type="button" className="btn pri" onClick={entrarNaCentral}><ExternalLink size={15} /> Entrar na Central de Atendimento</button>
+                      : <button type="button" className="btn pri" onClick={() => void abrirEmJanela(q.codigo)}><ExternalLink size={15} /> Abrir em janela separada</button>}
                   </div>
                 </div>
               </div>
