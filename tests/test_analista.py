@@ -340,3 +340,17 @@ async def test_demo_responde_sem_banco():
     async with _cliente(demo) as cliente:
         r = await cliente.post("/perguntar", json={**CORPO, "pergunta": "Quais objeções?"})
         assert "Achei caro" in r.text
+
+
+def test_memoria_do_analista_nunca_entra_no_agente():
+    """Dono, 14/12: o histórico do analista fica separado do agente e nunca junta. Só app/analista lê ou grava a tabela,
+    e o analista nunca grava mensagem, fato ou ficha do lead (o que o agente lê)."""
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parent.parent / "app"
+    usam = sorted(str(p.relative_to(raiz)).replace("\\", "/") for p in raiz.rglob("*.py")
+                  if "agentesia_analista_perguntas" in p.read_text(encoding="utf-8"))
+    assert usam == ["analista/banco.py"]
+    for arquivo in (raiz / "analista").glob("*.py"):
+        texto = arquivo.read_text(encoding="utf-8").lower()
+        for tabela in ("agentesia_mensagens", "agentesia_lead_fatos", "agentesia_lead_resumo", "agentesia_leads"):
+            assert f"insert into {tabela}" not in texto and f"update {tabela}" not in texto, (arquivo.name, tabela)
