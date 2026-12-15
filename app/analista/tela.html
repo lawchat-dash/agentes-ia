@@ -70,12 +70,17 @@
   .lead i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); flex: none; }
   .lead.sem i { background: var(--warn); }
   .dica { color: var(--ink-4); font-size: 12px; margin-left: auto; }
+  .dica + .enviar { margin-left: 0; }
   .dica kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 4px; background: var(--surface-2); }
-  .enviar { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  .enviar { flex: none; margin-left: auto; width: 36px; height: 36px; border-radius: 50%; border: 0; display: grid; place-items: center;
             background: var(--ink); color: #fff; transition: background .15s, transform .15s; }
   .enviar:hover { background: #1F2D25; }
   .enviar:active { transform: scale(.92); }
   .enviar:disabled { background: var(--surface-3); color: var(--ink-4); cursor: default; }
+  .enviar.carrega { background: var(--ink); color: #fff; }
+  .enviar.carrega svg { display: none; }
+  .enviar.carrega::after { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3);
+                           border-top-color: #fff; animation: gira .7s linear infinite; }
   .enviar svg { width: 17px; height: 17px; }
 
   /* seleção de atalhos */
@@ -91,11 +96,13 @@
   .lista { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
   .lista[hidden] { display: none; }
   .atalho { display: flex; align-items: center; gap: 10px; text-align: left; font-size: 13.5px; color: var(--ink-2); background: var(--surface);
-            border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; transition: border-color .15s, background .15s, color .15s;
+            border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; transition: border-color .15s, background .15s, color .15s, transform .15s, box-shadow .15s;
             animation: sobe .35s cubic-bezier(.2,.8,.2,1) both; }
   .atalho::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); transition: background .15s; }
   .atalho::after { content: "→"; margin-left: auto; color: var(--ink-4); opacity: 0; transform: translateX(-4px); transition: opacity .15s, transform .15s; }
-  .atalho:hover { border-color: var(--line-2); color: var(--ink); background: var(--surface); }
+  .atalho:hover { border-color: var(--line-2); color: var(--ink); background: var(--surface); transform: translateY(-1px);
+                  box-shadow: 0 6px 16px -10px rgba(12,24,17,.25); }
+  .atalho:active { transform: translateY(0) scale(.99); }
   .atalho:hover::before { background: var(--brand); }
   .atalho:hover::after { opacity: 1; transform: none; }
   .lista .atalho:nth-child(2) { animation-delay: .03s } .lista .atalho:nth-child(3) { animation-delay: .06s }
@@ -127,17 +134,28 @@
   .ia .txt q { quotes: "“" "”"; color: var(--ink-2); font-style: italic; }
   .ia .txt.erro { font-size: 14px; color: var(--bad); background: var(--bad-soft); padding: 10px 14px; border-radius: 12px; }
   .ia .txt.aviso-ia { font-size: 14px; color: var(--warn); background: var(--warn-soft); padding: 10px 14px; border-radius: 12px; }
-  .ia .ferr { display: flex; align-items: center; gap: 2px; margin-top: 8px; color: var(--ink-4); font-size: 12px; }
+  .ia .ferr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 8px; color: var(--ink-4); font-size: 12px; }
   .ia .ferr button { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3); background: transparent; border: 0; padding: 4px 8px; border-radius: 7px; }
   .ia .ferr button svg { width: 13px; height: 13px; }
+  .ia .ferr button { transition: background .15s, color .15s; white-space: nowrap; }
   .ia .ferr button:hover { background: var(--surface-3); color: var(--ink); }
   .ia .ferr .tempo { font-family: var(--mono); font-size: 11px; margin-left: 6px; }
   .seguir { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
   .seguir button { font-size: 12.5px; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; }
-  .seguir button:hover { border-color: var(--line-2); color: var(--ink); }
-  .pensando { display: inline-flex; align-items: center; gap: 8px; padding: 4px 0; color: var(--ink-3); font-size: 13.5px; }
-  .pensando i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); animation: pulsa 1.2s infinite; }
-  .pensando i:nth-child(2) { animation-delay: .2s } .pensando i:nth-child(3) { animation-delay: .4s }
+  .seguir button { transition: border-color .15s, color .15s, background .15s; }
+  .seguir button:hover { border-color: var(--line-2); color: var(--ink); background: var(--surface-2); }
+  .pensando { display: inline-flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 14px; min-height: 28px; }
+  .pensando span { background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 35%, var(--ink) 50%, var(--ink-3) 65%, var(--ink-3) 100%);
+                   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+                   animation: brilho 1.8s linear infinite; transition: opacity .2s; }
+  .pensando span.troca { opacity: 0; }
+  .ia.pensa .av { animation: respira 1.6s ease-in-out infinite; }
+  /* resposta entra em cascata, bloco a bloco */
+  .txt.revela > *, .txt.revela li { animation: revela .45s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 70ms); }
+  .ferr.revela, .seguir.revela { animation: sobe .35s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0ms); }
+  .seguir.revela button { animation: entra .3s cubic-bezier(.2,.8,.2,1) both; }
+  .seguir.revela button:nth-child(2) { animation-delay: 50ms } .seguir.revela button:nth-child(3) { animation-delay: 100ms }
+  .some { animation: some .22s ease-in both; }
 
   .doca { display: none; padding: 6px 0 16px; background: linear-gradient(to top, var(--bg) 75%, rgba(243,246,244,0)); }
   body.conversando .doca { display: block; }
@@ -145,14 +163,18 @@
 
   @keyframes sobe { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   @keyframes entra { from { opacity: 0; transform: scale(.96) translateY(4px); } to { opacity: 1; transform: none; } }
-  @keyframes pulsa { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+  @keyframes brilho { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+  @keyframes respira { 0%, 100% { box-shadow: 0 0 0 0 rgba(0,188,51,0); } 50% { box-shadow: 0 0 0 4px rgba(0,188,51,.14); } }
+  @keyframes revela { from { opacity: 0; transform: translateY(6px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+  @keyframes some { to { opacity: 0; transform: translateY(-6px); } }
+  @keyframes gira { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
   /* lateral estreita do CRM */
   @media (max-width: 520px) {
     .top { padding: 10px 12px; } .nome span { display: none; } .btn .rot { display: none; }
     .hero { padding-bottom: 4vh; } .hero h1 { font-size: 25px; } .hero p.sub { margin-bottom: 18px; font-size: 13px; }
-    .caixa { padding: 12px 12px 10px 16px; border-radius: 18px; } .caixa textarea { font-size: 15px; } .dica { display: none; }
+    .caixa { padding: 12px 12px 10px 16px; border-radius: 18px; } .caixa textarea { font-size: 15px; } .dica { display: none; } .dica + .enviar { margin-left: auto; }
     .lead { max-width: 75%; }
     .lista { grid-template-columns: 1fr; } .aba { padding: 6px 10px; } .aba svg { display: none; }
     .ia { gap: 10px; } .ia .txt { font-size: 14.5px; } .eu div { max-width: 92%; }
@@ -265,12 +287,24 @@ if (chave) HISTORICO.searchParams.set('chave', chave);
 let consulta = [];
 
 let ocupado = false;
+const MOVE = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 $('lugarHero').appendChild(form);
 
-function modoConversa() {
+// A caixa de pergunta "voa" do centro para o rodapé (e volta): mede antes e depois e anima a diferença (FLIP).
+function mover(fn) {
+  const antes = form.getBoundingClientRect();
+  fn();
+  if (!MOVE || !form.animate) return;
+  const depois = form.getBoundingClientRect();
+  const dx = antes.left - depois.left, dy = antes.top - depois.top, sx = antes.width / (depois.width || 1);
+  if (Math.abs(dx) + Math.abs(dy) < 2) return;
+  form.animate([{ transform: `translate(${dx}px, ${dy}px) scaleX(${sx})` }, { transform: 'none' }],
+               { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)' });
+}
+function modoConversa(animar = true) {
   if (document.body.classList.contains('conversando')) return;
-  document.body.classList.add('conversando');
-  $('lugarDoca').appendChild(form);
+  const troca = () => { document.body.classList.add('conversando'); $('lugarDoca').appendChild(form); };
+  animar ? mover(troca) : troca();
 }
 function altura() {
   pergunta.style.height = '26px';
@@ -306,12 +340,17 @@ document.fonts && document.fonts.ready.then(moverIndicador);
 moverIndicador();
 
 $('novo').onclick = () => {
-  consulta = [];
-  fio.innerHTML = '';
-  document.body.classList.remove('conversando');
-  $('lugarHero').appendChild(form);
-  pergunta.value = ''; altura(); pergunta.focus();
-  requestAnimationFrame(moverIndicador);
+  if (ocupado) return;
+  const volta = () => {
+    consulta = [];
+    fio.innerHTML = '';
+    mover(() => { document.body.classList.remove('conversando'); $('lugarHero').appendChild(form); });
+    pergunta.value = ''; altura(); pergunta.focus();
+    requestAnimationFrame(moverIndicador);
+  };
+  if (!MOVE || !fio.children.length) return volta();
+  [...fio.children].forEach(n => n.classList.add('some'));
+  setTimeout(volta, 220);
 };
 
 function perguntarTexto(texto) { pergunta.value = texto; form.requestSubmit(); }
@@ -324,7 +363,7 @@ form.addEventListener('submit', async e => {
   limparSeguir();
   addEu(texto);
   const ia = addIa();
-  pergunta.value = ''; ocupado = true; altura();
+  pergunta.value = ''; ocupado = true; altura(); enviar.classList.add('carrega');
   try {
     const cab = { 'Content-Type': 'application/json' };
     if (chave) cab['x-chave'] = chave;
@@ -339,7 +378,7 @@ form.addEventListener('submit', async e => {
   } catch (err) {
     preencher(ia, 'Não consegui falar com a Law IA agora. ' + (err.message || ''), 'erro', texto);
   } finally {
-    ocupado = false; altura(); pergunta.focus(); rolar();
+    ocupado = false; enviar.classList.remove('carrega'); altura(); pergunta.focus(); rolar();
   }
 });
 
@@ -350,11 +389,20 @@ function addEu(texto) {
   el.firstChild.textContent = texto;
   fio.appendChild(el); rolar();
 }
+// Enquanto a resposta não chega, o texto muda conforme a espera (a leitura de uma conversa longa leva alguns segundos).
+const ETAPAS = ['Lendo a conversa', 'Procurando os trechos', 'Conferindo o que o lead disse', 'Escrevendo a resposta'];
 function addIa() {
   const el = document.createElement('div');
-  el.className = 'ia';
-  el.innerHTML = `<div class="av">${AV}</div><div class="corpo"><div class="pensando"><i></i><i></i><i></i><span>Lendo a conversa</span></div></div>`;
+  el.className = 'ia pensa';
+  el.innerHTML = `<div class="av">${AV}</div><div class="corpo"><div class="pensando"><span>${ETAPAS[0]}</span></div></div>`;
   el.dataset.t0 = performance.now();
+  let n = 0;
+  el._etapas = setInterval(() => {
+    const span = el.querySelector('.pensando span');
+    if (!span || n >= ETAPAS.length - 1) return clearInterval(el._etapas);
+    span.classList.add('troca');
+    setTimeout(() => { span.textContent = ETAPAS[++n]; span.classList.remove('troca'); }, 200);
+  }, 1800);
   fio.appendChild(el); rolar();
   return el;
 }
@@ -375,11 +423,17 @@ function formatar(texto) {
 function preencher(el, texto, tipo, perguntaFeita, segundos) {
   const s = segundos || ((performance.now() - el.dataset.t0) / 1000).toFixed(1);
   el.dataset.s = s;
+  clearInterval(el._etapas); el.classList.remove('pensa');
+  const anima = MOVE && !segundos;                     // resposta nova anima; a do histórico aparece pronta
   const corpo = el.querySelector('.corpo');
   const classe = tipo === 'erro' ? ' erro' : tipo === 'aviso' ? ' aviso-ia' : '';
-  corpo.innerHTML = `<div class="txt${classe}">${tipo ? enfeite(texto) : formatar(texto)}</div>`;
+  corpo.innerHTML = `<div class="txt${classe}${anima ? ' revela' : ''}">${tipo ? enfeite(texto) : formatar(texto)}</div>`;
+  let i = 0;
+  if (anima) corpo.querySelectorAll('.txt > p, .txt li').forEach(n => n.style.setProperty('--i', i++));
+  const atraso = `${Math.min(i, 12) * 70 + 120}ms`;
   const ferr = document.createElement('div');
-  ferr.className = 'ferr';
+  ferr.className = 'ferr' + (anima ? ' revela' : '');
+  ferr.style.setProperty('--d', atraso);
   if (!tipo) ferr.innerHTML = `<button type="button" data-a="copiar">${ICONE_COPIAR}Copiar</button>`;
   ferr.innerHTML += `<button type="button" data-a="refazer">${ICONE_REFAZER}Perguntar de novo</button>`;
   if (!tipo) ferr.innerHTML += `<span class="tempo">${s}s</span>`;
@@ -393,7 +447,8 @@ function preencher(el, texto, tipo, perguntaFeita, segundos) {
   corpo.appendChild(ferr);
   if (!tipo) {
     const seguir = document.createElement('div');
-    seguir.className = 'seguir';
+    seguir.className = 'seguir' + (anima ? ' revela' : '');
+    seguir.style.setProperty('--d', atraso);
     SEGUIR.forEach(t => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.onclick = () => !ocupado && perguntarTexto(t); seguir.appendChild(b); });
     corpo.appendChild(seguir);
   }
@@ -412,7 +467,8 @@ async function abrirHistorico() {
   } catch {}
   if (!itens.length || fio.children.length) return;        // já começou a perguntar enquanto carregava
   consulta = itens.map(({ pergunta, resposta }) => ({ pergunta, resposta }));
-  modoConversa();
+  form.style.animation = 'none';             // ao abrir com histórico a caixa já nasce no rodapé
+  modoConversa(false);
   const marca = document.createElement('div');
   marca.className = 'retomada';
   marca.textContent = `Já perguntado sobre este lead · desde ${dataCurta(itens[0].em)}`;
@@ -427,7 +483,7 @@ async function abrirHistorico() {
   });
   fio.querySelectorAll('.eu div, .ia').forEach(n => n.style.animation = 'none');
   limparSeguir();
-  main.scrollTop = main.scrollHeight;
+  requestAnimationFrame(() => { main.scrollTop = main.scrollHeight; });
 }
 abrirHistorico();
 
