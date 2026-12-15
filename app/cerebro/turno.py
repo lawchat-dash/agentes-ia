@@ -3340,8 +3340,13 @@ _SITUACOES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"\b(?:bebo|bebendo|bebida|alcool\w*|cachaca|droga\w*|crack|cocaina|maconha|vici\w*|dependen\w* quimic\w*|"
         r"nao consigo parar|recaida|caps ad|preciso (?:e )?de ajuda(?! (?:com|pra|para|no|na) (?:o |a )?"
         r"(?:beneficio|bpc|loas|pedido|inss|processo|contrato)))\b")),
-    ("crise_de_saude", re.compile(r"\b(?:hospital|internad\w*|uti|pronto socorro|upa|em crise|passando mal|"
-                                  r"(?:to|estou) no medico|cirurgia (?:hoje|agora|amanha)|posto de saude)\b")),
+    # 15/12 (Fabrício, lead real): "até para o hospital eu vou de ambulância", dito ao reclamar que está sem renda, casou
+    # com "hospital" solto e a IA respondeu "Cuida de você primeiro" no meio dos honorários. Crise é estar lá AGORA.
+    ("crise_de_saude", re.compile(r"\b(?:(?:to|estou|ta|esta|tamo|estamos|ele ta|ela ta|ele esta|ela esta) (?:aqui )?"
+                                  r"(?:no|na|internad\w* (?:no|na)) (?:hospital|uti|pronto socorro|upa)|"
+                                  r"(?:to|estou|ta|esta|ele ta|ela ta|ele esta|ela esta) internad\w*|"
+                                  r"em crise|passando mal|(?:to|estou) no medico|cirurgia (?:hoje|agora|amanha)|"
+                                  r"posto de saude)\b")),
     ("outro_assunto", re.compile(r"\b(?:emprestim\w*|consignad\w*|cartao de credito|credito|dpvat|seguro de vida|"
                                  r"indenizac\w*|fgts|danos morais|trabalhist\w*|rescisao|divorcio|guarda d\w+|"
                                  r"pensao alimenticia|inventario|usucapiao|auxilio aluguel|cesta basica|ciptea|prefeitura|"

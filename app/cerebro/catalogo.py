@@ -1373,7 +1373,10 @@ REGRAS_DE_SITUACAO = {
                        "primeiro; quando estiver melhor, é só me chamar aqui que seguimos.\", sem perguntas nem preço. "
                        "Hospital, UTI, coma ou cirurgia contados na HISTÓRIA do acidente (\"fiquei internado\", \"fiquei "
                        "em coma\", \"fiz cirurgia\" no passado) não são crise: acolha em 1 frase (\"Poxa, imagino como "
-                       "foi difícil\") e siga o roteiro com a próxima pergunta, sem pausar nem passar para a equipe. Pedido "
+                       "foi difícil\") e siga o roteiro com a próxima pergunta, sem pausar nem passar para a equipe. Rotina de "
+                       "tratamento (\"vou ao hospital de ambulância\", consulta, fisioterapia) e falta de dinheiro ou de "
+                       "renda também não são crise: responda ao que ele disse (sem renda: não paga nada agora, só se o "
+                       "benefício for aprovado) e siga o roteiro. Pedido "
                        "de serviço de saúde: \"O posto de saúde ou o CRAS mais perto de você orienta\", sem endereço nem "
                        "telefone."),
     "outro_assunto": ("Outro benefício ou assunto jurídico: quando é o ÚNICO motivo do contato, o sistema avisa a equipe "

@@ -246,3 +246,18 @@ def test_email_e_site_com_ponto_com_nao_perdem_o_com():
     assert formatador.tirar_chips(texto) == texto
     assert formatador.limpar(texto) == texto
     assert formatador.tirar_chips("Enviei para o @Transferência para o .") == "Enviei para o @Transferência."
+
+
+def test_crise_de_saude_so_casa_com_crise_de_agora():
+    # 15/12 (Fabrício, lead real): "até para o hospital eu vou de ambulância", contado ao dizer que está sem renda,
+    # virou "Cuida de você primeiro" no meio dos honorários. Hospital solto, história e rotina não acionam a crise.
+    from app.cerebro import turno
+    padrao = dict(turno._SITUACOES)["crise_de_saude"]
+    casa = ["tô no hospital agora com ele", "estou internado", "ele tá na UTI", "to passando mal",
+            "estou aqui no pronto socorro", "cirurgia amanhã"]
+    nao_casa = ["Até para mim, para o hospital, eu vou de ambulância", "fiquei internado 20 dias",
+                "fui pro hospital na época", "to no trabalho", "Eu não tenho nenhuma renda mensal não"]
+    assert all(padrao.search(turno.normalizar_texto(t)) for t in casa)
+    assert not any(padrao.search(turno.normalizar_texto(t)) for t in nao_casa)
+    from app.cerebro import catalogo
+    assert "falta de dinheiro ou de renda também não são crise" in catalogo.REGRAS_DE_SITUACAO["crise_de_saude"]
