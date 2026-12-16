@@ -590,6 +590,8 @@ def test_variaveis_do_template_por_contato():
     assert a["parametros"] == {"nome": "Maria", "protocolo": "123"} and a["texto"] == "Oi Maria, protocolo 123"
     assert regras.preencher_modelo(passo, "João")["parametros"]["nome"] == "João"          # cada contato o seu
     assert regras.preencher_modelo({**passo, "parametros": {"nome": ""}}, None)["parametros"]["nome"] == "cliente"
+    assert regras.preencher_modelo(passo, "N° ☝🏼")["parametros"]["nome"] == "cliente"      # nome do WhatsApp só com símbolo
+    assert regras.primeiro_nome("☝🏼 5511999") == "" and regras.primeiro_nome("joão silva") == "João"
     with pytest.raises(regras.ErroAgenda, match="protocolo"):
         regras.preencher_modelo({**passo, "parametros": {"protocolo": ""}}, "Ana")
 

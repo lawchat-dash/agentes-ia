@@ -148,8 +148,11 @@ MARCADORES_NOME = ("{nome}", "{primeiro_nome}")
 
 
 def primeiro_nome(nome: str | None) -> str:
-    partes = str(nome or "").strip().split()
-    return partes[0].capitalize() if partes and not partes[0].replace("+", "").isdigit() else ""
+    """Primeiro nome para o template. Nome do WhatsApp "sujo" ("N° ☝🏼", só emoji ou número) não vale: sem letras de
+    verdade (2 ou mais), devolve vazio e o template usa "cliente"."""
+    limpo = re.sub(r"[^\w\s'-]|[\d_]", " ", str(nome or ""))
+    partes = [p for p in limpo.split() if sum(c.isalpha() for c in p) >= 2]
+    return partes[0].capitalize() if partes else ""
 
 
 def preencher_modelo(conteudo: dict[str, Any], nome_contato: str | None) -> dict[str, Any]:

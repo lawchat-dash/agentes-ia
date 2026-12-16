@@ -24,6 +24,9 @@ _ARQUIVOS: dict[str, tuple[bytes, str]] = {}
 
 class _HelenaDemo:
     async def sessao_completa(self, id_sessao):
+        if id_sessao == "nome-sujo":                  # nome do WhatsApp só com símbolo e emoji
+            return {"id": id_sessao, "janela": "ACTIVE", "id_contato": "contato-sujo", "id_canal": "canal-comum",
+                    "telefone": "+55 62 98101-3748", "nome_contato": "N° ☝🏼"}
         if id_sessao not in ("demo", "oficial", "oficial-aberta"):
             raise ErroHelenaApi("nao_encontrado", id_sessao, 404)
         oficial = id_sessao.startswith("oficial")

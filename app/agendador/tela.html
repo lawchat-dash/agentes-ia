@@ -703,6 +703,18 @@
   .exec .barra i { display: block; height: 100%; background: var(--cor); border-radius: inherit; }
   @media (max-width: 560px) { .item { grid-template-columns: 52px minmax(0, 1fr); } .item .acoes { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; } }
 
+  /* cartão do contato no topo: iniciais num círculo, nome limpo (ou o telefone) e o tipo de número */
+  .contato-topo { gap: 11px; padding: 6px 8px 6px 6px; border-radius: 14px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+  .contato-topo .av { width: 34px; height: 34px; border-radius: 50%; font-size: 13px; letter-spacing: .02em;
+                      background: linear-gradient(135deg, #E8EEFC, #D6E0FA); color: #2F4FB3; }
+  .contato-topo .av.sem { background: var(--surface-2); color: var(--ink-3); }
+  .contato-topo .av svg { width: 17px; height: 17px; }
+  .contato-topo .txt b { font-size: 13.5px; max-width: 220px; }
+  .contato-topo .txt small { font-family: var(--mono); font-size: 11px; }
+  .contato-topo .canal { font-family: var(--mono); font-size: 10px; letter-spacing: .05em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px;
+                         background: var(--surface-2); color: var(--ink-3); white-space: nowrap; }
+  .contato-topo .canal.of { background: var(--info-soft); color: var(--info); }
+  @media (max-width: 640px) { .contato-topo .canal { display: none; } }
   /* Igual ao Resumo de conversas (dono, 16/12): fundo branco sem brilho verde, topo liso até 1080 px, conteúdo até
      1080 px no centro vertical do pop-up, cartões, ícones e letras do mesmo tamanho. */
   /* fundo num cinza claro neutro (sem verde) para os cartões brancos se destacarem (dono, 16/12) */
@@ -773,6 +785,7 @@
     clipe: svg('<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>'),
     seta: svg('<path d="m9 18 6-6-6-6"/>'),
     enviar: svg('<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>'),
+    contato: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
     etiqueta: svg('<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>'),
     // categoria do template (Meta): um ícone para cada (dono, 16/12)
     utilidade: svg('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
@@ -828,7 +841,10 @@
   const falta = (d) => { const m = Math.round((d - new Date()) / 60000); if (m < 2) return "agora"; if (m < 60) return `em ${m} min`;
     const h = Math.round(m / 60); if (h < 24) return `em ${h} h`; const dd = Math.round(h / 24); return `em ${dd} dia${dd > 1 ? "s" : ""}`; };
   const paraInput = (d) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  const primeiro = (n) => String(n || "contato").trim().split(/\s+/)[0];
+  // Nome do WhatsApp pode vir "sujo" ("N° ☝🏼", só emoji): tira emoji e símbolo e só vale com letras de verdade.
+  const nomeLimpo = (n) => { const t = String(n || "").replace(/[^\p{L}\s'-]/gu, " ").replace(/\s+/g, " ").trim();
+    return (t.match(/\p{L}/gu) || []).length >= 2 ? t : ""; };
+  const primeiro = (n) => { const t = nomeLimpo(n).split(" ")[0]; return t ? t.charAt(0).toUpperCase() + t.slice(1) : "o contato"; };
   const fmtWpp = (t) => esc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/_([^_\n]+)_/g, "<i>$1</i>").replace(/~([^~\n]+)~/g, "<s>$1</s>");
 
   // ---------------------------------------------------------------------------------------------- carregar
@@ -840,8 +856,11 @@
     const c = document.getElementById("contato");
     c.hidden = false;
     if (d.tipo_canal === "oficial" && String(d.janela || "").toUpperCase() !== "ACTIVE") aba = "templates";
-    c.innerHTML = `<span class="av">${esc(primeiro(d.nome_contato).slice(0, 1).toUpperCase())}</span>
-      <span class="txt"><b>${esc(d.nome_contato || "Contato")}</b><small>${esc(fmtTel(d.telefone))}</small></span>`;
+    const nome = nomeLimpo(d.nome_contato);
+    const iniciais = nome ? nome.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("") : "";
+    c.innerHTML = `<span class="av${nome ? "" : " sem"}">${iniciais ? esc(iniciais) : I.contato}</span>
+      <span class="txt"><b>${esc(nome || fmtTel(d.telefone))}</b><small>${nome ? esc(fmtTel(d.telefone)) : "contato sem nome no WhatsApp"}</small></span>
+      <span class="canal ${d.tipo_canal === "oficial" ? "of" : ""}" title="Número que vai enviar">${d.tipo_canal === "oficial" ? "API oficial" : "Número comum"}</span>`;
     desenhar();
   }
   async function recarregar() { try { ctx = await chamar("api/contexto"); desenhar(); } catch (e) { aviso(e.message, true); } }
