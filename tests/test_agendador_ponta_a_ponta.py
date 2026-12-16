@@ -1,0 +1,244 @@
+"""Mensagem Agendada de ponta a ponta (dono, 16/12): o app de verdade (rotas da tela do botão e webhook), o banco de
+verdade (migração 029, cofre do token), o motor de verdade e o cliente da Helena de verdade (URLs e corpos), com a Helena
+simulada por httpx.MockTransport que grava cada pedido. Só roda com AGENTESIA_TESTE_PG_URL.
+
+Cenários: avulsa no número comum sai; sequência começa (etiqueta, nota, webhook assinado), o 1º passo sai e o lead
+responde pelo webhook (corta o resto, tira a etiqueta, anota); corte sem webhook (o motor confere a conversa); número
+oficial com janela fechada (só template, sequência de templates com o nome de cada contato); janela aberta (mensagem
+comum só até ela fechar); follow-up da IA não entra com mensagem agendada.
+"""
+
+import json
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+URL = os.environ.get("AGENTESIA_TESTE_PG_URL")
+pytestmark = pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+
+AGORA = lambda: datetime.now(timezone.utc)  # noqa: E731
+
+
+class HelenaSimulada:
+    """Responde como a Helena nas rotas que o agendador usa e grava o que recebeu."""
+
+    def __init__(self) -> None:
+        self.pedidos: list[tuple[str, str, dict]] = []
+        self.sessoes = {
+            "s-comum": {"canal": "canal-comum", "janela": "ACTIVE", "contato": "c-maria", "fone": "+55 11 98888-7777", "nome": "Maria Souza"},
+            "s-of": {"canal": "canal-of", "janela": "EXPIRED", "contato": "c-joao", "fone": "+55 11 97777-6666", "nome": "João Lima"},
+            "s-of-aberta": {"canal": "canal-of", "janela": "ACTIVE", "contato": "c-rosa", "fone": "+55 21 96666-5555", "nome": "Rosa"},
+        }
+        self.ultima_do_contato: dict[str, datetime] = {"s-of-aberta": AGORA() - timedelta(hours=20)}
+        self.n = 0
+
+    def __call__(self, pedido: httpx.Request) -> httpx.Response:
+        caminho, metodo = pedido.url.path, pedido.method
+        corpo = json.loads(pedido.content or b"{}") if pedido.content else {}
+        self.pedidos.append((metodo, caminho, corpo))
+        assert pedido.headers["authorization"] == "Bearer token-do-cofre"            # o token veio do cofre do escritório
+        partes = caminho.strip("/").split("/")
+        if caminho.startswith("/chat/v2/session/"):
+            s = self.sessoes.get(partes[3])
+            if not s:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"id": partes[3], "status": "IN_PROGRESS", "windowStatus": s["janela"],
+                                             "contactId": s["contato"], "channelId": s["canal"],
+                                             "contactDetails": {"name": s["nome"], "phonenumber": s["fone"]},
+                                             "channelDetails": {"humanId": "5511900000000"}})
+        if metodo == "GET" and caminho.endswith("/message") and caminho.startswith("/chat/v1/session/"):
+            quando = self.ultima_do_contato.get(partes[3])
+            itens = [{"id": "m0", "direction": "TO_HUB", "createdAt": AGORA().isoformat()}]
+            if quando:
+                itens.append({"id": "m1", "direction": "FROM_HUB", "createdAt": quando.isoformat()})
+            return httpx.Response(200, json={"items": itens})
+        if metodo == "POST" and caminho.endswith("/message"):
+            self.n += 1
+            return httpx.Response(200, json={"id": f"msg-{self.n}", "status": "QUEUED"})
+        if caminho.endswith("/note") or "/tags" in caminho:
+            return httpx.Response(200, json={})
+        if caminho == "/core/v1/tag":
+            return httpx.Response(200, json=[])
+        if caminho == "/chat/v1/template":
+            return httpx.Response(200, json={"items": [
+                {"id": "t-ret", "name": "retomada", "text": "Oi {{nome}}, podemos continuar?", "status": "APPROVED",
+                 "category": "UTILITY", "channelId": "canal-of", "params": [{"name": "nome"}]},
+                {"id": "t-novo", "name": "promo", "text": "Novidade!", "status": "PENDING", "category": "MARKETING", "channelId": "canal-of"}]})
+        if caminho.startswith("/core/v1/agent/"):
+            return httpx.Response(200, json={"id": partes[3], "name": "Ana Atendente"})
+        if caminho == "/core/v1/webhook/subscription":
+            return httpx.Response(200, json=[] if metodo == "GET" else {"id": "wh-1"})
+        if "/chat/v1/message/" in caminho and caminho.endswith("/status"):
+            return httpx.Response(200, json={"status": "READ"})
+        return httpx.Response(404, json={"caminho": caminho})
+
+    def enviados(self) -> list[dict]:
+        return [c for m, p, c in self.pedidos if m == "POST" and p.endswith("/message")]
+
+    def notas(self) -> list[str]:
+        return [c.get("text", "") for m, p, c in self.pedidos if p.endswith("/note")]
+
+    def etiquetas(self) -> list[tuple[str, dict]]:
+        return [(p, c) for m, p, c in self.pedidos if "/tags" in p]
+
+
+@pytest.fixture
+async def mundo(monkeypatch):
+    from app.agendador.banco import RepoAgendador, abrir_pool, fechar_pool
+    from app.agendador.servico import Agendador
+    from app.canal.helena_conta import HelenaConta
+    from app.entrada_agendador import criar_app
+
+    monkeypatch.setenv("AGENTESIA_WEBHOOK_SEGREDO", "segredo-de-teste")
+    monkeypatch.setenv("AGENTESIA_AGENDADOR_URL_PUBLICA", "https://agendador.teste")
+    pool = await abrir_pool(URL)
+    repo = RepoAgendador(pool)
+    if not await repo.liberado():
+        from pathlib import Path
+        await pool.execute((Path(__file__).parents[1] / "db" / "migracoes" / "029_agentesia_agendador.sql").read_text(encoding="utf-8"))
+        repo = RepoAgendador(pool)
+    conta = str(uuid.uuid4())
+    segredo = await pool.fetchval("select vault.create_secret('token-do-cofre', 'teste agendador')")
+    esc = await pool.fetchval("""insert into agentesia_escritorios (nome, id_conta_helena, id_segredo_helena)
+                                 values ('Ponta a ponta agendador', $1::uuid, $2::uuid) returning id::text""", conta, segredo)
+    await pool.execute("""insert into agentesia_canais (id_escritorio, id_canal_helena, numero_normalizado, tipo) values
+                          ($1::uuid, 'canal-comum', '5511900000000', 'nao_oficial'), ($1::uuid, 'canal-of', '5511911112222', 'oficial')""", esc)
+    helena = HelenaSimulada()
+    http = httpx.AsyncClient(transport=httpx.MockTransport(helena))
+    ag = Agendador(repo, helena_url="https://helena.teste", helena_por_token=lambda t, u: HelenaConta(t, u, http=http))
+    app = criar_app(agendador=ag, motor=False)
+    cliente = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://agendador")
+    try:
+        yield {"pool": pool, "repo": repo, "ag": ag, "helena": helena, "cliente": cliente, "esc": esc, "conta": conta}
+    finally:
+        await cliente.aclose()
+        await http.aclose()
+        await pool.execute("delete from agentesia_escritorios where id = $1::uuid", esc)
+        await fechar_pool(pool)
+
+
+async def _vencer(pool, esc):
+    """Põe na hora tudo que está na fila (simula o tempo passando)."""
+    await pool.execute("""update agentesia_agendador_itens set agendada_para = now() - interval '1 minute'
+                          where id_escritorio = $1::uuid and situacao = 'pendente'""", esc)
+
+
+async def _situacoes(pool, esc, telefone):
+    return [r["situacao"] for r in await pool.fetch(
+        """select situacao from agentesia_agendador_itens where id_escritorio = $1::uuid and telefone = $2
+           order by criado_em, passo nulls first""", esc, telefone)]
+
+
+async def test_numero_comum_avulsa_e_sequencia_cortada_pela_resposta(mundo):
+    from app.agendador.envio import Motor
+    from app.canal.webhook import segredo_do_escritorio
+    from app.followup.servico import tem_mensagem_agendada
+
+    c, h, pool, esc, ids = mundo["cliente"], mundo["helena"], mundo["pool"], mundo["esc"], {"id_da_conta": mundo["conta"], "id_da_sessao": "s-comum", "id_do_usuario": "u1"}
+    ctx = (await c.get("/api/contexto", params=ids)).json()
+    assert ctx["ok"] and ctx["destino"]["tipo_canal"] == "nao_oficial" and ctx["usuario"] == "Ana Atendente"
+    # avulsa
+    r = await c.post("/api/agendar", json={**ids, "quando": (AGORA() + timedelta(minutes=30)).isoformat(),
+                                           "conteudo": {"tipo": "texto", "texto": "Oi Maria, lembrete da perícia"}})
+    assert r.status_code == 200 and r.json()["nota"]
+    assert await tem_mensagem_agendada(pool, esc, "5511988887777")                        # follow-up da IA não entra
+    await _vencer(pool, esc)
+    motor = Motor(mundo["ag"], intervalo_s=1)
+    assert (await motor.rodada())["enviadas"] == 1
+    assert h.enviados()[-1] == {"text": "Oi Maria, lembrete da perícia", "channelId": "canal-comum"}
+    # sequência montada no botão e já começada
+    r = await c.post("/api/sequencias", json={**ids, "nome": "Follow documentos", "etiqueta": "📅 Teste", "parar_ao_responder": True,
+                                              "iniciar": True, "passos": [
+                                                  {"qtd": 0, "unidade": "hora", "tipo": "texto", "texto": "Passo 1"},
+                                                  {"qtd": 1, "unidade": "dia", "tipo": "texto", "texto": "Passo 2"},
+                                                  {"qtd": 3, "unidade": "dia", "tipo": "texto", "texto": "Passo 3"}]})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["itens"]) == 3 and r.json()["etiqueta"] is True
+    assert any("SEQUÊNCIA AGENDADA" in n for n in h.notas())
+    assert any(p.endswith("/c-maria/tags") and c_.get("operation") == "InsertIfNotExists" for p, c_ in h.etiquetas())
+    assert any(m == "POST" and p == "/core/v1/webhook/subscription" for m, p, _ in h.pedidos)   # parar ao responder ligado
+    # só o 1º passo vence
+    await pool.execute("""update agentesia_agendador_itens set agendada_para = now() - interval '1 minute'
+                          where id_escritorio = $1::uuid and passo = 1""", esc)
+    assert (await motor.rodada())["enviadas"] == 1 and h.enviados()[-1]["text"] == "Passo 1"
+    # o lead responde: webhook da Helena
+    webhook = {"eventType": "MESSAGE_RECEIVED", "content": {"id": "in-1", "companyId": mundo["conta"], "sessionId": "s-comum",
+               "direction": "FROM_HUB", "type": "TEXT", "text": "Oi! Já separei os documentos", "timestamp": AGORA().isoformat(),
+               "details": {"from": "5511988887777", "to": "5511900000000"}}}
+    r = await c.post(f"/webhook/{esc}", params={"segredo": segredo_do_escritorio(esc, "agendador")}, json=webhook)
+    assert r.json()["feito"] == "resposta" and r.json()["paradas"] == 1
+    assert await _situacoes(pool, esc, "5511988887777") == ["enviada", "enviada", "cancelada", "cancelada"]
+    assert await pool.fetchval("select situacao from agentesia_agendador_execucoes where id_escritorio = $1::uuid", esc) == "respondeu"
+    assert any(c_.get("operation") == "DeleteIfExists" for _, c_ in h.etiquetas())       # etiqueta saiu
+    assert "SEQUÊNCIA PARADA" in h.notas()[-1]
+    assert not await tem_mensagem_agendada(pool, esc, "5511988887777")                    # nada mais na fila: IA volta
+    # webhook com segredo errado não entra
+    assert (await c.post(f"/webhook/{esc}", params={"segredo": "x"}, json=webhook)).status_code == 403
+
+
+async def test_corte_pelo_motor_quando_o_webhook_se_perde(mundo):
+    from app.agendador.envio import Motor
+
+    c, h, pool, esc = mundo["cliente"], mundo["helena"], mundo["pool"], mundo["esc"]
+    ids = {"id_da_conta": mundo["conta"], "id_da_sessao": "s-comum"}
+    r = await c.post("/api/sequencias", json={**ids, "nome": "Sem webhook", "parar_ao_responder": True, "iniciar": True, "passos": [
+        {"qtd": 1, "unidade": "dia", "tipo": "texto", "texto": "A"}, {"qtd": 2, "unidade": "dia", "tipo": "texto", "texto": "B"}]})
+    assert r.status_code == 200, r.text
+    h.ultima_do_contato["s-comum"] = AGORA() + timedelta(seconds=5)          # respondeu depois que a sequência começou
+    await _vencer(pool, esc)
+    enviados_antes = len(h.enviados())
+    resultado = await Motor(mundo["ag"], intervalo_s=1).rodada()
+    assert resultado["paradas"] == 1 and len(h.enviados()) == enviados_antes  # nada saiu
+    assert set(await _situacoes(pool, esc, "5511988887777")) == {"cancelada"}
+
+
+async def test_numero_oficial_janela_fechada_so_template_com_nome_de_cada_contato(mundo):
+    from app.agendador.envio import Motor
+
+    c, h, pool, esc = mundo["cliente"], mundo["helena"], mundo["pool"], mundo["esc"]
+    ids = {"id_da_conta": mundo["conta"], "id_da_sessao": "s-of"}
+    ctx = (await c.get("/api/contexto", params=ids)).json()
+    assert ctx["destino"]["tipo_canal"] == "oficial" and ctx["destino"]["janela"] == "EXPIRED"
+    assert [m["situacao"] for m in ctx["modelos_oficiais"]] == ["aprovado", "em_analise"]
+    # mensagem comum com a janela fechada: recusada
+    r = await c.post("/api/agendar", json={**ids, "quando": (AGORA() + timedelta(hours=1)).isoformat(), "conteudo": {"tipo": "texto", "texto": "oi"}})
+    assert r.status_code == 400 and "fechada" in r.json()["erro"]
+    # sequência de templates com {nome}, presa ao número oficial
+    passo = {"tipo": "modelo_oficial", "id_modelo_oficial": "t-ret", "nome_modelo_oficial": "retomada",
+             "parametros": {"nome": "{nome}"}, "texto": "Oi {{nome}}, podemos continuar?"}
+    r = await c.post("/api/sequencias", json={**ids, "nome": "Retomada oficial", "iniciar": True,
+                                              "passos": [{"qtd": 0, "unidade": "hora", **passo}, {"qtd": 2, "unidade": "dia", **passo}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["itens"][0]["texto"] == "Oi João, podemos continuar?"
+    canal = await pool.fetchval("select id_canal_helena from agentesia_agendador_sequencias where id = $1::uuid", r.json()["id"])
+    assert canal == "canal-of"
+    # texto livre numa sequência do oficial: recusado
+    r2 = await c.post("/api/sequencias", json={**ids, "nome": "x", "passos": [{"qtd": 0, "unidade": "hora", "tipo": "texto", "texto": "oi"}]})
+    assert r2.status_code == 400
+    await _vencer(pool, esc)
+    assert (await Motor(mundo["ag"], intervalo_s=1).rodada())["enviadas"] == 2
+    assert h.enviados()[-2:] == [{"templateId": "t-ret", "parameters": {"nome": "João"}}] * 2
+    # a sequência do número oficial não aparece num número comum
+    ctx_comum = (await c.get("/api/contexto", params={**ids, "id_da_sessao": "s-comum"})).json()
+    assert "Retomada oficial" not in [s["nome"] for s in ctx_comum["sequencias"]]
+
+
+async def test_numero_oficial_janela_aberta_mensagem_comum_so_ate_fechar(mundo):
+    c = mundo["cliente"]
+    ids = {"id_da_conta": mundo["conta"], "id_da_sessao": "s-of-aberta"}
+    ctx = (await c.get("/api/contexto", params=ids)).json()
+    fecha = datetime.fromisoformat(ctx["destino"]["janela_ate"])
+    assert timedelta(hours=3, minutes=50) < fecha - AGORA() < timedelta(hours=4, minutes=10)   # última do contato há 20 h
+    ok = await c.post("/api/agendar", json={**ids, "quando": (AGORA() + timedelta(hours=1)).isoformat(),
+                                            "conteudo": {"tipo": "texto", "texto": "Às 13h te mando o resumo"}})
+    assert ok.status_code == 200, ok.text
+    tarde = await c.post("/api/agendar", json={**ids, "quando": (AGORA() + timedelta(hours=6)).isoformat(),
+                                               "conteudo": {"tipo": "texto", "texto": "tarde demais"}})
+    assert tarde.status_code == 400 and "fecha" in tarde.json()["erro"]
+    modelo = await c.post("/api/agendar", json={**ids, "quando": (AGORA() + timedelta(days=2)).isoformat(),
+                                                "conteudo": {"tipo": "modelo_oficial", "id_modelo_oficial": "t-ret",
+                                                             "parametros": {"nome": "{nome}"}}})
+    assert modelo.status_code == 200 and modelo.json()["item"]["parametros"] == {"nome": "Rosa"}

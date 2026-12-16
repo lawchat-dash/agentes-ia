@@ -121,8 +121,9 @@ class Motor:
                     ultima = None                       # não deu para conferir: segue (o webhook continua valendo)
                 if ultima and ultima > item["execucao_iniciada_em"]:
                     await self.repo.cancelar_reservado(id_item, "o contato respondeu")
-                    await self.ag.parar_por_resposta(item["id_escritorio"], item["id_execucao"])
-                    return "paradas"
+                    # dois passos da mesma sequência na mesma rodada: só o primeiro fecha (e conta) a sequência
+                    parou = await self.ag.parar_por_resposta(item["id_escritorio"], item["id_execucao"])
+                    return "paradas" if parou else "cortadas"
         # janela de 24 h do número oficial: texto/mídia só com a janela aberta (antes da marca: nada sai)
         if item["tipo_canal"] == "oficial" and item["tipo"] != "modelo_oficial":
             if not item.get("id_sessao_helena"):
