@@ -251,3 +251,15 @@ def test_gasto_dito_em_reais_segue():
     fatos, _ = _extrair(BPC, historico, [trecho],
                         [{"chave": "gastos_condicao_reais", "valor": "300", "trecho": trecho}])
     assert fatos["gastos_condicao_reais"] == 300
+
+
+def test_isso_a_estava_sem_carteira_nao_vira_clt():
+    """16/12 (Alves 76fcd673): "Na época do acidente, você estava sem carteira assinada e sem pagar o INSS?" + "Isso"
+    gravou vinculo_na_data = clt; o lead informal foi qualificado e fechou contrato."""
+    aceitas = extrator._chaves_do_produto(_aa())
+    historico = [_ia("Na época do acidente, você estava sem carteira assinada e sem pagar o INSS?")]
+    assert rc.resolver(historico, ["Isso"], aceitas, extrator.normalizar) == []
+    com_carteira = [_ia("Na época do acidente, você estava com carteira assinada?")]
+    assert [(r.chave, r.valor) for r in rc.resolver(com_carteira, ["Isso"], aceitas, extrator.normalizar)] == [
+        ("vinculo_na_data", "clt")]
+    assert not rc.pergunta_negativa(extrator.normalizar("Sem problema! Você já tem advogado no caso?"))

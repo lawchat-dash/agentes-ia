@@ -285,7 +285,10 @@ _INSS_NAO_PAGOU = re.compile(r"\b(?:negad\w*|indeferid\w*|dpvat|seguro (?:de vid
                              r"outro motivo)\b")
 
 
-_NEGACAO_NA_PERGUNTA = re.compile(r"\b(?:nunca|nao|nem|jamais|nenhum\w*)\b")
+# 16/12 (Alves 76fcd673): "você estava SEM carteira assinada e sem pagar o INSS?" + "Isso" virou vinculo_na_data = clt
+# e o lead informal, fora do período de graça, foi qualificado e fechou contrato. "Sem" nega como o "não".
+_NEGACAO_NA_PERGUNTA = re.compile(r"\b(?:nunca|nao|nem|jamais|nenhum\w*)\b|"
+                                  r"\bsem (?!problema|pressa|compromisso|custo|pagar nada|cobranca)")
 # Opção negativa no fim ("recebe algum benefício ou não?") não faz a pergunta negativa.
 _OPCAO_NEGATIVA = re.compile(r"\bou (?:nao|nenhum\w*)\b|\bnao sei\b|"
                              # "Só pra eu não errar: você já é aposentado?" não é pergunta negativa
