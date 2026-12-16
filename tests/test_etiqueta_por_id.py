@@ -36,3 +36,20 @@ async def test_etiqueta_que_a_conta_nao_tem_e_criada_pelo_nome():
     pedidos: list = []
     await _helena(pedidos).etiquetar("c1", ["🔥 Quente"])
     assert pedidos == [{"tagNames": ["🔥 Quente"], "operation": "InsertIfNotExists"}]
+
+
+async def test_com_duas_de_mesmo_nome_poe_a_de_nome_exato():
+    """16/12 (Gasparotto): "Desqualificado" (do n8n) e "❌ Desqualificado" (a nossa) têm a mesma chave; a última da
+    lista era a antiga e o lead ganhava a etiqueta errada. Pôr prefere o nome exato; remover tira as duas."""
+    global DA_CONTA
+    antes = DA_CONTA
+    DA_CONTA = [{"id": "id-nossa", "name": "❌ Desqualificado"}, {"id": "id-antiga", "name": "Desqualificado"}]
+    try:
+        pedidos: list = []
+        await _helena(pedidos).etiquetar("c1", ["❌ Desqualificado"])
+        assert pedidos == [{"tagIds": ["id-nossa"], "operation": "InsertIfNotExists"}]
+        pedidos = []
+        await _helena(pedidos).etiquetar("c1", ["❌ Desqualificado"], remover=True)
+        assert pedidos == [{"tagIds": ["id-nossa", "id-antiga"], "operation": "DeleteIfExists"}]
+    finally:
+        DA_CONTA = antes

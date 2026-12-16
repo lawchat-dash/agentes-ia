@@ -319,24 +319,32 @@ class HelenaConta:
         emoji diferente do da conta criava uma etiqueta repetida (26/11: "Contrato em Elaboração" duas vezes).
 
         A conta pode ter várias etiquetas com o mesmo nome (28/11: oito "🛒 Comercial" na conta da LawChat, criadas
-        repetidas antes). Pôr usa sempre a mesma (a última da lista, como antes e como sincronizar_conta.ids_das_etiquetas_padrao); `todas=True` (remover) devolve todas as cópias:
+        repetidas antes). Pôr usa a de nome exato e, sem ela, sempre a mesma (a última da lista, como antes e como sincronizar_conta.ids_das_etiquetas_padrao); `todas=True` (remover) devolve todas as cópias:
         remover só uma deixava no lead a "Comercial" de outra cópia depois de ele passar para Contratos."""
         if not hasattr(self, "_etiquetas_da_conta"):
             mapa: dict[str, list[str]] = {}
+            exatos: dict[str, str] = {}
             try:
                 for t in await self.etiquetas():
                     if t.get("id") and t.get("nome"):
                         mapa.setdefault(self.chave_da_etiqueta(t["nome"]), []).append(t["id"])
+                        exatos[str(t["nome"]).strip()] = t["id"]
             except ErroHelenaApi:
-                mapa = {}
+                mapa, exatos = {}, {}
             self._etiquetas_da_conta = mapa
+            self._etiquetas_exatas = exatos
         ids, faltam = [], []
         for nome in nomes:
             achados = self._etiquetas_da_conta.get(self.chave_da_etiqueta(nome)) or []
+            # 16/12 (Gasparotto): a conta tinha "Desqualificado" (do n8n) e "❌ Desqualificado" (a nossa), mesma chave;
+            # a última da lista era a antiga e o lead ganhava a etiqueta errada. Pôr prefere o nome exato.
+            exato = getattr(self, "_etiquetas_exatas", {}).get(str(nome).strip())
             if not achados:
                 faltam.append(nome)
+            elif todas:
+                ids += achados
             else:
-                ids += achados if todas else achados[-1:]
+                ids.append(exato if exato in achados else achados[-1])
         return list(dict.fromkeys(ids)), faltam
 
     async def etiquetar(self, id_contato: str, nomes: list[str], *, remover: bool = False) -> None:
