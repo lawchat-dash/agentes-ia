@@ -703,30 +703,12 @@
   .exec .barra i { display: block; height: 100%; background: var(--cor); border-radius: inherit; }
   @media (max-width: 560px) { .item { grid-template-columns: 52px minmax(0, 1fr); } .item .acoes { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; } }
 
-  /* Dentro da plataforma (dono, 16/12): cor nativa, sem o brilho verde, e mais perto (o pop-up da Helena é pequeno:
-     o conteúdo começa no topo, mais largo e com letra maior). Fica no fim para valer sobre o visual herdado. */
-  body { background: #fff; font-size: 15px; }
+  /* Dentro da plataforma (dono, 16/12): o mesmo design, só sem o brilho verde (manchas do fundo e reflexo verde na
+     borda do topo). O conteúdo continua no centro da tela. */
+  body { background: #fff; }
   body::before { display: none; }
-  .top { position: sticky; top: 0; width: 100%; max-width: none; margin: 0; border-radius: 0; padding: 12px 20px;
-         background: #fff; border: 0; border-bottom: 1px solid var(--line); box-shadow: none;
-         -webkit-backdrop-filter: none; backdrop-filter: none; animation: none; }
+  .top { background: rgb(255 255 255 / .92); border: 1px solid var(--line); }
   .top::after { display: none; }
-  .contato-topo { background: var(--surface-2); }
-  .page { max-width: 920px; margin: 0 auto; padding: 22px 24px 40px; }
-  .cab { gap: 12px; margin-bottom: 22px; }
-  .cab .hero-ic { width: 48px; height: 48px; margin-bottom: 10px; box-shadow: none; }
-  .cab h1 { font-size: 28px; }
-  .cab p { font-size: 15px; max-width: 560px; }
-  .seg { background: var(--surface-2); border: 1px solid var(--line); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .seg button { font-size: 14px; padding: 7px 16px; }
-  .grade { gap: 14px; }
-  .opcao { padding: 18px 20px; gap: 15px; }
-  .opcao .ic { width: 46px; height: 46px; border-radius: 13px; }
-  .opcao .ic svg { width: 21px; height: 21px; }
-  .opcao b { font-size: 16px; }
-  .opcao .tx .ds { font-size: 13.5px; white-space: normal; }
-  .janela-card { background: var(--surface); }
-  .modal { width: min(680px, 100%); }
 </style>
 </head>
 <body>
