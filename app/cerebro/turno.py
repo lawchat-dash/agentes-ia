@@ -1588,10 +1588,18 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # 10/12 (dono): pescador artesanal é segurado especial, igual ao rural. Auditoria do dia: um pescador foi
             # desqualificado "por não ter carteira" e um rural e uma pescadora foram para o período de graça.
             guardas.append(_Guarda("segurado_especial", ORIENTACAO_SEGURADO_ESPECIAL))
-        if destino == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt":
+        if destino == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt" \
+                and not _lead_disse_sem_registro(entrada):
             # 09/12 (lead real, Auxílio): carteira assinada na data do acidente já confirmada e a IA foi ao período de
             # graça (umas seis perguntas a mais: saída do emprego, seguro-desemprego, data de novo).
             guardas.append(_Guarda("periodo_de_graca_com_clt", ORIENTACAO_PERIODO_COM_CLT))
+        if (destino == "closer" and etapa == "sdr" and "periododegraca" in destinos
+                and _familia(produto) == "auxilio_acidente" and not _segurado_especial(entrada, saida)
+                and _sem_vinculo_na_data_pelo_lead(entrada, saida)):
+            # 16/12 (Gasparotto 94349c47): "tinha um mês que eu tinha saído da empresa" e o lead foi ao Closer sem o
+            # Período de Graça (a trava da 3ª pergunta mandou seguir). Alves 76fcd673: "não era registrado" e fechou
+            # contrato. Sem registro ou desempregado na data do acidente: antes do Closer, o Período de Graça.
+            guardas.append(_Guarda("closer_sem_periodo_de_graca", ORIENTACAO_CLOSER_SEM_PERIODO))
         if _advogado_negado(saida, destino, etapa, textos_ditos, entrada):
             guardas.append(_Guarda("advogado_negado", ORIENTACAO_ADVOGADO_NEGADO))
         if destino and destino != "desqualificado" and _nao_entendeu(entrada):
@@ -1929,6 +1937,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("periodo_de_graca_evitado", "info", "lawchat",
                                      "O lead estava de carteira assinada na data do acidente: a IA não foi ao período de "
                                      "graça.", etapa=etapa))
+    if destino == "closer" and "closer_sem_periodo_de_graca" in persistentes:
+        # Sem registro ou desempregado na data do acidente e a IA insistiu no Closer: a passagem não sai (o Período de
+        # Graça vem antes).
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        saida.eventos.append(_evento("closer_sem_periodo_de_graca_evitado", "aviso", "lawchat",
+                                     "O lead não estava registrado na data do acidente e a IA ia ao Closer sem o Período "
+                                     "de Graça: a passagem não saiu.", etapa=etapa))
     if destino and destino != "desqualificado" and "nao_entendeu" in persistentes:
         # 09/12 (lead real): "Ficou claro como funciona a nossa cobrança?" -> "Não" e a IA seguiu para o contrato. Insistiu
         # mesmo assim: a passagem não sai e a frase que anuncia o próximo passo também não.
@@ -2140,6 +2156,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _com_a_pergunta_retomada(entrada, saida, mensagens, etapa, saida.etapa_depois if saida.etapa_depois != etapa
                                          else "", acoes)
     mensagens = _sem_apresentacao_depois_da_equipe(entrada, mensagens)
+    mensagens = _apresentacao_primeiro(entrada, mensagens)
     mensagens = _apresentacao_separada(mensagens)
     if risco_de_terceiro and (TEXTOS_DE_CRISE_APROVADOS or not _risco_a_vida(entrada.novas)):
         # BPC Autismo P30: alguém da família (o filho) fala em se machucar. Mesmo aviso à equipe do risco à vida; o texto
@@ -3238,7 +3255,11 @@ _VAI_PROCURAR = re.compile(r"\b(?:vou|vo|deixa eu|deixe eu|preciso|tenho que) (?
 # "Olá! Gostaria de mais informações sobre o auxílio acidente." e a IA pulou para o Closer sem a data que faltava).
 _TEXTO_DE_ANUNCIO = re.compile(r"^\W*(?:ola|oi|bom dia|boa tarde|boa noite)?\W*(?:gostaria de (?:mais|saber mais|receber mais) "
                                r"informac\w*|quero (?:mais informac\w*|saber mais|falar com (?:um|uma) especialista)|"
-                               r"quais sao os requisitos para (?:solicitar|pedir)|tenho interesse e queria mais informac\w*)")
+                               r"quais sao os requisitos para (?:solicitar|pedir)|tenho interesse e queria mais informac\w*|"
+                               # 16/12 (Gasparotto, Inlead): o texto pronto do WhatsApp chegou 20 s depois da abertura
+                               # e a IA respondeu "Pra te responder com segurança..." depois da pergunta da data.
+                               r"(?:quero|gostaria de|queria) saber se (?:eu )?tenho direito (?:ao|a|o) (?:auxilio|bpc|loas|beneficio|"
+                               r"aposentadoria|salario)\w*)")
 LINHA_ANUNCIO_DE_NOVO = ("(sistema) A mensagem nova do lead é o texto pronto do botão do anúncio, mandado de novo: não é "
                          "resposta nem pedido novo. Não recomece a conversa, não se apresente de novo e não mude de etapa: "
                          "retome com naturalidade a última pergunta que ficou sem resposta.")
@@ -3888,6 +3909,27 @@ def _sem_apresentacao_depois_da_equipe(entrada: Entrada, mensagens: list[dict[st
                 m = {**m, "texto": texto[:1].upper() + texto[1:]}
         saida.append(m)
     return saida if any(m.get("tipo") == "texto" for m in saida) else mensagens
+
+
+def _apresentacao_primeiro(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """16/12 (Elson ff2dd857): "Quem decide é o INSS..." saiu antes de "Olá! Sou a Emma...". Na 1ª resposta, o balão
+    da saudação com a apresentação vai antes dos outros textos (a mídia de abertura fica onde está)."""
+    if any(m.get("autor") == "você" for m in entrada.historico or []):
+        return mensagens
+    textos = [n for n, m in enumerate(mensagens) if m.get("tipo") == "texto" and str(m.get("texto") or "").strip()]
+    if len(textos) < 2:
+        return mensagens
+    def apresenta(n: int) -> bool:
+        t = normalizar_texto(str(mensagens[n].get("texto") or ""))
+        return bool(_SAUDACAO.match(t) and _SE_APRESENTA.search(t[:120]))
+    if apresenta(textos[0]):
+        return mensagens
+    alvo = next((n for n in textos[1:] if apresenta(n)), None)
+    if alvo is None:
+        return mensagens
+    nova = [m for n, m in enumerate(mensagens) if n != alvo]
+    nova.insert(textos[0], mensagens[alvo])
+    return nova
 
 
 def _apresentacao_separada(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -7296,6 +7338,21 @@ def _vinculo_sem_confirmacao(entrada: Entrada, saida: Saida) -> None:
                                  "gravado como CLT."))
 
 
+ORIENTACAO_CLOSER_SEM_PERIODO = ("O lead contou que, na data do acidente, não estava registrado ou já tinha saído do "
+                                 "emprego: o Período de Graça ainda não foi feito. Não passe para o Closer: acione a "
+                                 "tool `periododegraca` agora (transferir_para periododegraca), sem prometer nada.")
+
+
+def _sem_vinculo_na_data_pelo_lead(entrada: Entrada, saida: Saida) -> bool:
+    fatos = saida.fatos_depois
+    vinculo = str(fatos.get("vinculo_na_data") or "")
+    if vinculo in ("desempregado", "mei_autonomo_ci", "empregado_sem_registro"):
+        return True
+    if vinculo == "rural":
+        return False
+    return fatos.get("demissao_meses_antes_do_acidente") not in (None, "") or _lead_disse_sem_registro(entrada)
+
+
 ORIENTACAO_PERIODO_COM_CLT = ("O lead estava de carteira assinada na data do acidente (já está na ficha): o período de "
                               "graça não é preciso. Não passe para ele: siga as perguntas que faltam do roteiro "
                               "(aposentado, advogado) e, com tudo certo, a passagem para o Closer. Deixe transferir_para "
@@ -10498,6 +10555,19 @@ def _confirma_o_resumo(normal: str) -> bool:
     return False
 
 
+def _confirma_no_lote(novas: list[str]) -> bool:
+    """16/12 (Elson 43f4a13c): "Certo" + "Qual procedimento depois do contrato?" em duas mensagens não valia como sim
+    (o "depois" da pergunta era lido como ressalva) e o resumo saiu de novo. O sim sozinho na 1ª mensagem vale, se as
+    outras não pedem correção."""
+    from app.cerebro.extrator import normalizar
+
+    textos = [str(t or "") for t in novas or [] if str(t or "").strip()]
+    if _confirma_o_resumo(normalizar(" ".join(textos))):
+        return True
+    return len(textos) > 1 and _confirma_o_resumo(normalizar(textos[0])) and not any(
+        _NAO_CONFIRMA.search(normalizar(t)) for t in textos[1:])
+
+
 def _dados_validos(entrada: Entrada, saida: Saida) -> dict[str, str]:
     from app.contrato import dados as cdados
 
@@ -10530,11 +10600,10 @@ def _lead_confirmou_dados(entrada: Entrada, saida: Saida) -> bool:
     from app.contrato import dados as cdados
     from app.contrato import resumo_confirmado
 
-    resposta = normalizar(" ".join(entrada.novas))
     # O resumo que a IA mostrou e o lead confirmou vale (pedido do dono, 07/12): preenche e corrige os dados do contrato
     # antes da conferência, em qualquer produto. Ver app/contrato/resumo_confirmado.py.
     bloco = "\n".join(_ultima_resposta_da_ia(entrada.historico))
-    confirmou_o_resumo = _confirma_o_resumo(resposta) and resumo_confirmado.parece_resumo(bloco)
+    confirmou_o_resumo = _confirma_no_lote(entrada.novas) and resumo_confirmado.parece_resumo(bloco)
     if confirmou_o_resumo:
         _aplicar_resumo_confirmado(saida, _resumo_no_modelo(resumo_confirmado.dados_do_resumo(bloco),
                                                             entrada.obrigatorios_contrato))
@@ -10546,7 +10615,7 @@ def _lead_confirmou_dados(entrada: Entrada, saida: Saida) -> bool:
         or saida.intencoes.get("confirmou_dados")
         or entrada.fatos.get(MARCA_DADOS_CONFIRMADOS) == assinatura
         or any(pedido_de_correcao in normalizar(m.get("texto") or "") for m in entrada.historico if m.get("autor") != "lead")
-        or (_confirma_o_resumo(resposta) and _parece_resumo(_ultima_resposta_da_ia(entrada.historico), dados)))
+        or (_confirma_no_lote(entrada.novas) and _parece_resumo(_ultima_resposta_da_ia(entrada.historico), dados)))
     if confirmou and dados and entrada.fatos.get(MARCA_DADOS_CONFIRMADOS) != assinatura:
         _gravar_controle(saida, MARCA_DADOS_CONFIRMADOS, assinatura)
     return confirmou
@@ -10945,6 +11014,20 @@ def _recortar(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], c
 TEXTO_DE_SEGUIR = "Posso seguir com o próximo passo do seu caso?"
 _RESUMO_DO_CONTRATO = re.compile(r"(?is)nome completo\s*:.*\bcpf\s*:")
 TEXTO_GERAR_COM_OS_DADOS = "Posso gerar o seu contrato com esses dados?"
+
+
+# 16/12 (Alves 76fcd673): o lead escreveu "não era registrado", um "Isso" mal lido gravou CLT e esta trava barrou o
+# Período de Graça que a IA pediu (o lead informal fechou contrato). O que o próprio lead escreveu vence o CLT gravado:
+# a trava não barra o Período de Graça e quem decide é a conta das datas.
+_SEM_REGISTRO_PELO_LEAD = re.compile(
+    r"\b(?:nao (?:era|estava|estou|fui|sou|tinha|tava) (?:registrad\w*|fichad\w*|de carteira)|sem (?:registro|carteira|"
+    r"ser registrad\w*)|nao tinha carteira|informal|bico|desempregad\w*|tinha saido da empresa|tinha sido demitid\w*|"
+    r"acabado de ser demitid\w*)\b")
+
+
+def _lead_disse_sem_registro(entrada: Entrada) -> bool:
+    textos = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+    return any(_SEM_REGISTRO_PELO_LEAD.search(normalizar_texto(t)) for t in [*textos, *map(str, entrada.novas or [])])
 
 
 def _sem_resumo_repetido_solto(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]],

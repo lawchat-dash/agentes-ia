@@ -146,7 +146,9 @@ def normalizar(texto: str) -> str:
     """Minúsculas, sem acento e sem pontuação: para comparar trechos com justiça. O NFKC antes do NFD desfaz as letras e
     números estilizados do WhatsApp ("𝐌𝐞𝐮 𝟓" vira "meu 5"; conversas reais de BPC, 01/2026: nada casava nos regex)."""
     sem_acento = unicodedata.normalize("NFD", unicodedata.normalize("NFKC", texto))
-    sem_acento = "".join(c for c in sem_acento if unicodedata.category(c) != "Mn")
+    # 16/12 (Gasparotto, Inlead): o texto pronto veio com caracteres invisíveis de rastreio no meio ("O\u200c\u200blá")
+    # e nada casava. Caractere de formatação (Cf: \u200b, \u200c, \u200d, \ufeff) sai sem virar espaço.
+    sem_acento = "".join(c for c in sem_acento if unicodedata.category(c) not in ("Mn", "Cf"))
     return re.sub(r"[^a-z0-9]+", " ", sem_acento.lower()).strip()
 
 

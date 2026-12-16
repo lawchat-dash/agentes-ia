@@ -250,3 +250,57 @@ def test_resumo_ja_mostrado_nao_sai_solto_de_novo():
     assert turno._sem_resumo_repetido_solto(e, s, com_pergunta, "contratos") == com_pergunta
     novo = SimpleNamespace(historico=[])
     assert turno._sem_resumo_repetido_solto(novo, s, msgs, "contratos") == msgs
+
+
+def test_lead_que_escreveu_sem_registro_nao_tem_o_periodo_de_graca_barrado():
+    """16/12 (Alves 76fcd673): "Mas não era registrado" e um "Isso" mal lido gravou CLT; a trava barrou o Período de
+    Graça pedido pela IA e o lead informal fechou contrato."""
+    from types import SimpleNamespace
+    sem = SimpleNamespace(historico=[{"autor": "lead", "texto": "Trabalhava de servente \nMas não era registrado"}],
+                          novas=["Não tenho advogado"])
+    assert turno._lead_disse_sem_registro(sem)
+    assert turno._lead_disse_sem_registro(SimpleNamespace(historico=[], novas=["Tinha um mês q eu tinha saído da empresa"]))
+    com = SimpleNamespace(historico=[{"autor": "lead", "texto": "Sim, era registrado de carteira"}], novas=["Não"])
+    assert not turno._lead_disse_sem_registro(com)
+
+
+def test_desempregado_na_data_do_acidente_pede_o_periodo_de_graca_antes_do_closer():
+    """16/12 (Gasparotto 94349c47): saiu da empresa 1 mês antes do acidente e foi ao Closer sem o Período de Graça."""
+    from types import SimpleNamespace
+    e = SimpleNamespace(historico=[], novas=["Garçom"])
+    assert turno._sem_vinculo_na_data_pelo_lead(e, SimpleNamespace(fatos_depois={"demissao_meses_antes_do_acidente": 1}))
+    assert turno._sem_vinculo_na_data_pelo_lead(e, SimpleNamespace(fatos_depois={"vinculo_na_data": "desempregado"}))
+    assert not turno._sem_vinculo_na_data_pelo_lead(e, SimpleNamespace(fatos_depois={"vinculo_na_data": "clt"}))
+    assert not turno._sem_vinculo_na_data_pelo_lead(e, SimpleNamespace(fatos_depois={"vinculo_na_data": "rural"}))
+
+
+def test_apresentacao_vai_antes_da_resposta_na_primeira_mensagem():
+    """16/12 (Elson ff2dd857): "Quem decide é o INSS..." saiu antes de "Olá! Sou a Emma"."""
+    from types import SimpleNamespace
+    msgs = [{"tipo": "texto", "texto": "Quem decide é o INSS, considerando a condição de saúde e a renda."},
+            {"tipo": "texto", "texto": "Olá! Sou a Emma, do escritório X 😊 O benefício seria para você?"}]
+    novo = turno._apresentacao_primeiro(SimpleNamespace(historico=[]), msgs)
+    assert [m["texto"][:4] for m in novo] == ["Olá!", "Quem"]
+    assert turno._apresentacao_primeiro(SimpleNamespace(historico=[{"autor": "você", "texto": "Oi"}]), msgs) == msgs
+
+
+def test_texto_pronto_com_caracteres_invisiveis_e_texto_de_anuncio():
+    """16/12 (Gasparotto, Inlead): "O\u200c\u200blá! Quero saber se tenho direito ao auxílio-acidente." depois da abertura."""
+    from types import SimpleNamespace
+    e = SimpleNamespace(historico=[{"autor": "você", "texto": "Em que mês e ano aconteceu o acidente?"}],
+                        novas=["O\u200c\u200b\u200clá! Quero\u200b saber se tenho direito ao auxílio-acidente."])
+    assert turno._so_texto_de_anuncio(e)
+
+
+def test_sim_ao_resumo_seguido_de_outra_pergunta_vale_como_confirmacao():
+    """16/12 (Elson 43f4a13c): "Certo" + "Qual procedimento depois do contrato.?" e o resumo saiu de novo."""
+    assert turno._confirma_no_lote(["Certo", "Qual procedimento depois do contrato.?"])
+    assert not turno._confirma_no_lote(["Certo", "Mas o CPF está errado"])
+    assert turno._confirma_no_lote(["Sim, está tudo certo"])
+
+
+def test_quero_saber_se_tenho_direito_sem_o_beneficio_nao_e_texto_de_anuncio():
+    from types import SimpleNamespace
+    e = SimpleNamespace(historico=[{"autor": "você", "texto": "Me conta o que aconteceu?"}],
+                        novas=["quero saber se tenho direito"])
+    assert not turno._so_texto_de_anuncio(e)
