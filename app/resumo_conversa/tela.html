@@ -86,7 +86,8 @@
   @media (max-width: 420px) { .marca small { display: none; } }
 
   /* a tela fica no centro da janela (dono, 16/12); quando passa da altura, rola normalmente */
-  .page { width: 100%; max-width: 1080px; margin: 0 auto; padding: 18px 8px 24px; animation: subir .32s var(--ease-out) both; }
+  /* margin: auto = no centro vertical do pop-up, como o Mensagem Agendada (dono, 16/12) */
+  .page { width: 100%; max-width: 1080px; margin: auto; padding: 18px 8px 24px; animation: subir .32s var(--ease-out) both; }
   .cab { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; margin-bottom: 18px; }
   .cab h1 { font-size: 27px; }
   .cab p { margin: 6px auto 0; color: var(--ink-2); font-size: 15px; max-width: 560px; }
