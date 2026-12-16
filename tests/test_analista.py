@@ -55,6 +55,9 @@ class LeitorFalso:
     async def plano_liberado(self, *, id_escritorio=None, id_conta=None):
         return self.plano_ok
 
+    async def planos(self, *, id_conta):
+        return {"atual": {"nome": "Prata", "selo": "🥈"}, "liberam": [{"nome": "Ouro", "selo": "🥇"}, {"nome": "Diamante", "selo": "💎"}]}
+
     async def tem_ia(self, *, id_conta, id_contato):
         return None if self.contexto is None else any(s.get("agente") for s in self.contexto.situacao)
 
@@ -278,8 +281,18 @@ async def test_plano_abaixo_do_ouro_nao_usa_o_analista():
     assert await servico.situacao_do_lead(leitor, CORPO) == "sem_plano"
     app = criar_app(leitor, modelo)
     async with _cliente(app) as cliente:
-        assert (await cliente.get("/historico", params=CORPO)).json() == {"itens": [], "situacao": "sem_plano"}
+        d = (await cliente.get("/historico", params=CORPO)).json()
+        assert d["situacao"] == "sem_plano" and d["itens"] == []
+        assert d["planos"]["atual"] == {"nome": "Prata", "selo": "🥈"}
+        assert [p["nome"] for p in d["planos"]["liberam"]] == ["Ouro", "Diamante"]
         assert "plano Ouro" in (await cliente.get("/", params=CORPO)).text
+
+
+async def test_cartao_do_plano_tem_padrao_se_o_catalogo_falhar():
+    class Quebra(LeitorFalso):
+        async def planos(self, **_):
+            raise RuntimeError("banco fora")
+    assert await servico.planos_do_cartao(Quebra(_contexto()), CORPO) == servico.PLANOS_PADRAO
 
 
 async def test_erro_ao_conferir_plano_nao_corta_quem_paga():
@@ -382,6 +395,8 @@ async def test_leitura_no_banco_de_verdade():
                                   on conflict (id_escritorio) do update set id_plano = excluded.id_plano""", esc, codigo)
             assert await leitor.plano_liberado(id_conta=conta) is liberado, codigo
             assert await leitor.plano_liberado(id_escritorio=esc) is liberado, codigo
+        planos = await leitor.planos(id_conta=conta)
+        assert planos["atual"]["nome"] == "Diamante" and [p["nome"] for p in planos["liberam"]] == ["Ouro", "Diamante"]
         assert await leitor.tem_ia(id_conta=str(uuid.uuid4()), id_contato=contato) is None
 
         class ComCusto:                        # chamada com preço (custo zero o banco marca como isenta)

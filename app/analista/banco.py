@@ -207,6 +207,22 @@ class LeitorPostgres:
                        where ($1::uuid is not null and e.id = $1::uuid) or ($2::uuid is not null and e.id_conta_helena = $2::uuid)
                        limit 1""", id_escritorio, id_conta, PLANO_MINIMO))
 
+    async def planos(self, *, id_conta: str) -> dict[str, Any]:
+        """Para o cartão do plano: o plano atual da conta e os que liberam o analista (nome e selo/emoji do catálogo)."""
+        from app.analista.servico import PLANO_MINIMO
+        id_conta = _uuid(id_conta)
+        async with self.pool.acquire() as conexao:
+            async with conexao.transaction(readonly=True):
+                atual = await conexao.fetchrow(
+                    """select p.nome, p.selo from agentesia_escritorios e
+                       join agentesia_carteiras c on c.id_escritorio = e.id join agentesia_planos p on p.id = c.id_plano
+                       where e.id_conta_helena = $1::uuid limit 1""", id_conta) if id_conta else None
+                liberam = await conexao.fetch(
+                    """select nome, selo from agentesia_planos
+                       where ativo and ordem >= (select ordem from agentesia_planos where codigo = $1) order by ordem""",
+                    PLANO_MINIMO)
+        return {"atual": dict(atual) if atual else None, "liberam": [dict(p) for p in liberam]}
+
     async def tem_ia(self, *, id_conta: str, id_contato: str) -> bool | None:
         """O contato tem algum lead com agente de IA? None: contato que não está no LawChat (nunca passou pela IA)."""
         id_conta = _uuid(id_conta)

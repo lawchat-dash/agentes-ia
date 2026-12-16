@@ -52,6 +52,10 @@ class _LeitorDemo:
     async def plano_liberado(self, *, id_conta=None, **_):
         return id_conta != "00000000-0000-0000-0000-000000000002"     # essa conta finge ser Prata (tela "sem plano")
 
+    async def planos(self, **_):
+        return {"atual": {"nome": "Prata Plus", "selo": "🥈"},
+                "liberam": [{"nome": "Ouro", "selo": "🥇"}, {"nome": "Diamante", "selo": "💎"}]}
+
     async def tem_ia(self, *, id_contato, **_):
         return id_contato != "sem-ia"            # abra com id_do_contato=sem-ia para ver o aviso
 

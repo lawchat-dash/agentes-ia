@@ -90,7 +90,10 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
         corpo = dict(pedido.query_params)
         situacao = await servico.situacao_do_lead(app.state.leitor, corpo)
         itens = await servico.historico(app.state.leitor, corpo) if situacao == "ok" else []
-        return JSONResponse({"itens": itens, "situacao": situacao}, headers={"cache-control": "no-store"})
+        resposta: dict[str, Any] = {"itens": itens, "situacao": situacao}
+        if situacao == "sem_plano":
+            resposta["planos"] = await servico.planos_do_cartao(app.state.leitor, corpo)
+        return JSONResponse(resposta, headers={"cache-control": "no-store"})
 
     app.add_api_route("/historico", historico, methods=["GET"])
 

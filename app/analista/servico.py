@@ -119,6 +119,7 @@ class Leitor(Protocol):
     async def avaliar(self, *, id_conta: str, id_contato: str, id_pergunta: str, nota: int | None) -> bool: ...
     async def tem_ia(self, *, id_conta: str, id_contato: str) -> bool | None: ...
     async def plano_liberado(self, *, id_escritorio: str | None = None, id_conta: str | None = None) -> bool: ...
+    async def planos(self, *, id_conta: str) -> dict[str, Any]: ...
 
 
 @dataclass
@@ -321,6 +322,19 @@ async def _plano_ok(leitor: Leitor, **chave: Any) -> bool:
     except Exception:  # noqa: BLE001
         log.exception("analista: não conferiu o plano")
         return True
+
+
+PLANOS_PADRAO = {"atual": None, "liberam": [{"nome": "Ouro", "selo": "🥇"}, {"nome": "Diamante", "selo": "💎"}]}
+
+
+async def planos_do_cartao(leitor: Leitor, corpo: dict[str, Any]) -> dict[str, Any]:
+    """Plano atual da conta e os que liberam o analista, para o cartão do plano. Erro: o padrão (Ouro e Diamante)."""
+    try:
+        dados = await leitor.planos(id_conta=_texto(corpo.get("id_da_conta")))
+        return dados if dados.get("liberam") else {**dados, "liberam": PLANOS_PADRAO["liberam"]}
+    except Exception:  # noqa: BLE001
+        log.exception("analista: não leu os planos")
+        return PLANOS_PADRAO
 
 
 async def situacao_do_lead(leitor: Leitor, corpo: dict[str, Any]) -> str:

@@ -62,7 +62,7 @@
   .hero h1 { margin: 0 0 8px; font-size: clamp(25px, 3.6vw, 32px); font-weight: 700; letter-spacing: -.035em; line-height: 1.12;
              animation: sobe .5s .05s var(--ease) both; }
   .hero h1 em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -.01em; color: var(--brand-700); font-size: 1.1em; }
-  .hero p.sub { margin: 0 0 22px; max-width: 440px; color: var(--ink-3); font-size: 13.5px; animation: sobe .5s .1s var(--ease) both; }
+  .hero p.sub { margin: 10px 0 26px; max-width: 500px; color: var(--ink-3); font-size: 15px; line-height: 1.55; animation: sobe .5s .1s var(--ease) both; }
   body.conversando .hero { display: none; }
 
   /* sugestões (pílulas empilhadas) */
@@ -181,6 +181,9 @@
   .plano { position: relative; overflow: hidden; border: 1px solid #EBD9B4; border-radius: 22px; padding: 22px 22px 20px;
            background: linear-gradient(160deg, #FFFBF2 0%, #FFFFFF 55%); box-shadow: 0 18px 44px -26px rgba(120,80,10,.35);
            animation: sobe .45s var(--ease) both; }
+  .planos-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .seta-planos { color: var(--ink-4); font-size: 13px; }
+  .plano .selo.atual { color: var(--ink-2); background: var(--surface-3); }
   .plano .selo { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #8A5A0B;
                  background: #FBEFD5; border-radius: 999px; padding: 4px 10px; }
   .plano h3 { margin: 14px 0 6px; font-size: 20px; letter-spacing: -.025em; line-height: 1.2; }
@@ -238,7 +241,7 @@
     .app { width: 100%; height: 100vh; margin: 0; border: 0; border-radius: 0; box-shadow: none; }
     .top { padding: 10px 12px; } .nome span { display: none; } .btn .rot { display: none; }
     .col { padding: 0 14px; } .rodape-caixa { padding: 6px 10px 10px; }
-    .hero h1 { font-size: 24px; } .hero p.sub { font-size: 13px; margin-bottom: 18px; }
+    .hero h1 { font-size: 24px; } .hero p.sub { font-size: 14px; margin: 8px 0 20px; }
     .caixa { border-radius: 18px; padding: 10px 10px 8px 14px; } .caixa textarea { font-size: 15px; }
     .lead { display: none; } .eu div { max-width: 92%; } .ia { gap: 10px; } .ia .txt { font-size: 14.5px; }
     .menu { width: min(280px, calc(100vw - 40px)); }
@@ -355,7 +358,7 @@ if (chave) HISTORICO.searchParams.set('chave', chave);
 const cabecalhos = extra => Object.assign(chave ? { 'x-chave': chave } : {}, extra || {});
 if (!temContexto) { $('aviso').hidden = false; $('lead').classList.add('sem'); $('leadTxt').textContent = 'Sem lead aberto'; }
 
-let consulta = [], ocupado = false, planoInferior = false;
+let consulta = [], ocupado = false, planoInferior = false, planos = null;
 let modo = (() => { try { return localStorage.getItem('lawia_modo') || 'rapido'; } catch { return 'rapido'; } })();
 if (!MODOS.some(m => m.id === modo)) modo = 'rapido';
 
@@ -564,15 +567,30 @@ async function avaliar(acoes, b, id, nota) {
                            body: JSON.stringify({ id_pergunta: id, nota: novo, ...ctx }) });
   } catch {}
 }
-// Cartão grande do plano Ouro, no lugar da resposta (nada é enviado à IA, sem custo).
+// Planos do catálogo (nome e emoji): o atual da conta e os que liberam o analista.
+const liberam = () => (planos && planos.liberam && planos.liberam.length) ? planos.liberam
+                     : [{ nome: 'Ouro', selo: '🥇' }, { nome: 'Diamante', selo: '💎' }];
+const nomePlano = p => `${p.selo ? p.selo + ' ' : ''}${p.nome}`;
+function nomesLiberam() {
+  const n = liberam().map(p => p.nome);
+  return n.length > 1 ? 'planos ' + n.slice(0, -1).join(', ') + ' e ' + n[n.length - 1] : 'plano ' + n[0];
+}
+function linhaPlanos() {
+  const atual = planos && planos.atual;
+  return `<div class="planos-linha">
+      ${atual ? `<span class="selo atual">Seu plano: ${esc(nomePlano(atual))}</span><span class="seta-planos" aria-hidden="true">→</span>` : ''}
+      ${liberam().map(p => `<span class="selo">${esc(nomePlano(p))}</span>`).join('')}
+    </div>`;
+}
+// Cartão grande do plano, no lugar da resposta (nada é enviado à IA, sem custo).
 function cartaoPlano() {
   const el = document.createElement('div');
   el.className = 'ia';
   const ok = svg('<path d="M20 6 9 17l-5-5"/>');
   el.innerHTML = `<div class="av">${AV}</div><div class="corpo"><div class="plano" role="status">
-      <span class="selo">🥇 Plano Ouro</span>
-      <h3>O analista de conversa faz parte do <em>plano Ouro</em></h3>
-      <p>O seu plano atual não inclui o Law IA · Analista de conversa. Com o Ouro (ou o Diamante), a equipe pergunta
+      ${linhaPlanos()}
+      <h3>O analista de conversa faz parte ${liberam().length > 1 ? 'dos' : 'do'} <em>${nomesLiberam()}</em></h3>
+      <p>O seu plano atual não inclui o Law IA · Analista de conversa. Com ${esc(liberam().map(p => p.nome).join(' ou '))}, a equipe pergunta
          sobre qualquer lead atendido pela IA e recebe a resposta na hora.</p>
       <ul>
         <li>${ok}<span>Resumo, objeções e onde o lead parou, citando o que ele disse</span></li>
@@ -605,7 +623,7 @@ async function abrir() {
     if (r.ok) {
       const d = await r.json();
       if (d.situacao === 'sem_ia') return bloquear();
-      if (d.situacao === 'sem_plano') { planoInferior = true; return; }   // a tela abre normal; o aviso vem na resposta
+      if (d.situacao === 'sem_plano') { planoInferior = true; planos = d.planos || null; return; }   // a tela abre normal; o aviso vem na resposta
       itens = d.itens || [];
     }
   } catch {}
