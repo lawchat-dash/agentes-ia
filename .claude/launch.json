@@ -183,6 +183,18 @@
         "8031"
       ],
       "port": 8031
+    },
+    {
+      "name": "resumo-demo",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "app.resumo_conversa.demo:app",
+        "--port",
+        "8032"
+      ],
+      "port": 8032
     }
   ]
 }

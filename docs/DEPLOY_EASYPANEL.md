@@ -1,12 +1,13 @@
-# Deploy no Easypanel: três apps
+# Deploy no Easypanel: quatro apps
 
-O sistema sobe em **três apps** no Easypanel, todos a partir do **mesmo repositório**:
+O sistema sobe em **quatro apps** no Easypanel, todos a partir do **mesmo repositório**:
 
 | App | O que faz | Dockerfile | Ponto de entrada | Domínio sugerido |
 |---|---|---|---|---|
 | **ia** | Recebe os webhooks da Helena e da ZapSign, roda o atendimento (pipeline), a fila de ações, os follow-ups, a central de avisos e a indexação da base de conhecimento. | `Dockerfile.ia` | `app.entrada_ia:app` | `ia.seudominio.com.br` |
 | **painel** | Entrega o painel (as telas) e a API de gestão `/api/*`, e o login pela Helena (`/entrar/helena`). **Não** roda nenhuma tarefa de fundo. | `Dockerfile.painel` | `app.entrada_painel:app` | `painel.seudominio.com.br` |
 | **analista** | Responde às perguntas da equipe sobre a conversa de um lead (botão do CRM da Helena), lendo só o banco. Veja a seção 4.1. | `Dockerfile.analista` | `app.entrada_analista:app` | `analista.seudominio.com.br` |
+| **resumo** | O pop-up de resumo de conversas e anotações (botão do CRM da Helena): o resumo entra como nota no atendimento. Veja a seção 4.2. | `Dockerfile.resumo` | `app.entrada_resumo:app` | `resumo.seudominio.com.br` |
 
 Por que separar: se o painel cair ou for atualizado, o atendimento continua respondendo os clientes, e vice-versa.
 
@@ -133,6 +134,44 @@ de verdade vai no cabeçalho `x-analista-situacao`.
 
 As três imagens aceitam a variável `PORT`: se você mudar a porta (por exemplo `PORT=3000`), mude também a porta do
 domínio. Sem `PORT`, é 8000.
+
+## 4.2 App "resumo" (resumo de conversas e anotações)
+
+O pop-up que a equipe abre pelo botão do CRM da Helena dentro do atendimento: resumo da última 1 hora, 24 horas, 7
+dias ou do período total, três modelos prontos (Ficha cadastral, Documentos, Pontos em aberto), pedido próprio (com
+pedidos salvos por escritório) e anotação livre. O resumo e a anotação entram como **nota no atendimento** e ficam no
+histórico do lead. Substitui o app antigo `resumo-conversa` (Vite + Supabase + webhook n8n `historicomensagemlawchat`).
+App próprio: se cair, o atendimento e o analista não caem.
+
+Recurso nativo do **plano Ouro em diante** (mesma régua do analista): não tem painel de administração, chave OpenAI do
+cliente, teste nem crédito diário. Só funciona em lead atendido pela IA. Cada resumo é cobrado do saldo do escritório
+e aparece no consumo como **"Resumo de conversas"**; sem saldo, avisa e não chama a IA. A anotação não usa IA e não custa.
+
+1. **+ Service > App**, nome `resumo`.
+2. **Source**: o mesmo repositório e branch.
+3. **Build**: **Dockerfile**, caminho `Dockerfile.resumo`. Sem mounts.
+4. **Environment**:
+   ```
+   AGENTESIA_BANCO_URL=<a mesma do app ia>
+   OPENAI_API_KEY=<a mesma do app ia>
+   AGENTESIA_HELENA_URL=https://api.helena.run
+   AGENTESIA_RESUMO_MODELO=gpt-6-luna
+   AGENTESIA_RESUMO_CONEXOES=2
+   # opcional: exige ?chave=... (ou cabeçalho x-chave) no botão
+   AGENTESIA_RESUMO_CHAVE=
+   ```
+5. **Domains**: `resumo.seudominio.com.br`, HTTPS ligado, **porta 8000**.
+6. **Deploy** e abra `https://resumo.seudominio.com.br/saude`.
+7. No botão do CRM da Helena (o antigo "Resumos"), troque a URL do app antigo por
+   `https://resumo.seudominio.com.br/?id_da_conta={companyId}&id_do_contato={contactId}&id_do_atendimento={sessionId}&nome_usuario={nome do atendente}`.
+   Os caminhos antigos `/resumos-panel` e `/anotacao-panel` abrem a mesma tela. Sem `id_do_atendimento` o resumo
+   aparece na tela, mas não entra como nota; sem `nome_usuario` a nota sai sem assinatura.
+
+Banco: rode `db/migracoes/028_agentesia_resumos.sql` no SQL Editor (só acrescenta `agentesia_resumos` e
+`agentesia_resumo_prompts`). Sem ela o resumo funciona do mesmo jeito, só sem histórico e sem pedidos salvos.
+O token da Helena para a nota é o da integração do escritório (o mesmo que o app ia usa).
+
+Demonstração local, sem banco e sem custo: `.venv/Scripts/python -m uvicorn app.resumo_conversa.demo:app --port 8032`.
 
 ## 5. Variáveis de ambiente
 
