@@ -721,9 +721,11 @@ async def test_falha_do_provedor_na_correcao_de_trava_leve_entrega_a_primeira_re
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [passa]})            # a 2ª chamada falha (acabaram as respostas)
     saida = await turno.processar(modelo, entrada(["era registrado sim"], prod=prod))
     assert _codigos(saida) == [["frase_de_troca"]]
-    # A 1ª resposta sai, com a frase de troca inserida pelo motor como último balão.
-    assert saida.situacao == "respondido" and [m["texto"] for m in saida.mensagens][-2:] == [
-        "Certo! Vou te passar para a especialista.", "Maravilha! Nós podemos te ajudar no seu caso."]
+    # A 1ª resposta sai, com a frase de troca inserida pelo motor e, fechando, a pergunta de licença (16/12: passagem ao
+    # Closer sem pergunta deixava o lead sem o que responder).
+    assert saida.situacao == "respondido" and [m["texto"] for m in saida.mensagens][-3:] == [
+        "Certo! Vou te passar para a especialista.", "Maravilha! Nós podemos te ajudar no seu caso.",
+        "Posso te explicar como funciona o benefício?"]
     assert {"segunda_tentativa_falhou", "trava_frase_de_troca"} <= set(_tipos(saida))
     assert "ia_nao_respondeu" not in _tipos(saida)
 
@@ -764,8 +766,9 @@ async def test_passagem_sem_frase_recebe_a_frase_exata_no_ultimo_balao():
     modelo = ModeloFalso({"extrator": extrai(), "etapa": passa})
     saida = await turno.processar(modelo, entrada(["sou registrado desde 2021"]))
     frase = "Maravilha! Nós podemos te ajudar no seu caso."
-    # Último balão: depois do texto de saída, a mensagem de entrada do destino fecha a resposta (regra do motor).
-    assert saida.etapa_depois == "closer" and saida.mensagens[-1]["texto"] == frase
+    # Depois do texto de saída vem a mensagem de entrada do destino; a pergunta de licença fecha a resposta (16/12).
+    assert saida.etapa_depois == "closer" and [m["texto"] for m in saida.mensagens][-2:] == [
+        frase, "Posso te explicar como funciona o benefício?"]
     assert "frase_de_troca_inserida" in _tipos(saida)
 
 

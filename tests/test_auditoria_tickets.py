@@ -40,7 +40,8 @@ def test_presencial_deixa_de_estar_na_lista_do_que_nao_marca():
 @pytest.mark.parametrize("sinal", ("ligacao_telefonica",))
 async def test_sinal_novo_confirmado_pausa_e_avisa(sinal):
     modelo = ModeloFalso({"extrator": extrai(sinais_=[sinal]), "auditor": AUDITOR_OK, "etapa": resposta()})
-    saida = await turno.processar(modelo, entrada(["posso ir aí no escritório?"], modelo_auditor="falso",
+    # Pedido de ligação de verdade: "posso ir aí no escritório?" já vira atendimento presencial pelo texto (15/12).
+    saida = await turno.processar(modelo, entrada(["vocês podem me ligar?"], modelo_auditor="falso",
                                                   historico=list(CONVERSA)))
     assert (saida.estado_lead, saida.motivo_estado) == ("pausado", f"sinal:{sinal}")
     assert saida.sinais == [sinal] and f"sinal_{sinal}" in [e["tipo"] for e in saida.eventos]

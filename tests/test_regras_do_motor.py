@@ -142,8 +142,9 @@ async def test_frase_inserida_vai_como_ultimo_balao_depois_do_texto_de_saida():
     saida_pg = "Pelas datas que você me passou, quando o acidente aconteceu você ainda estava protegido pelo INSS."
     modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta(saida_pg, transferir="closer")})
     saida = await turno.processar(modelo, entrada(["recebi seguro sim"], etapa="periododegraca"))
-    assert [m["texto"] for m in saida.mensagens] == [saida_pg.rstrip("."), TROCAS["closer"]] or \
-        [m["texto"] for m in saida.mensagens][-1] == TROCAS["closer"]
+    # A frase de troca vem depois do texto de saída; a pergunta de licença fecha a resposta (16/12).
+    assert [m["texto"] for m in saida.mensagens][-2:] == [TROCAS["closer"], "Posso te explicar como funciona o benefício?"]
+    assert [m["texto"] for m in saida.mensagens][0] == saida_pg
     assert saida.etapa_depois == "closer"
 
 

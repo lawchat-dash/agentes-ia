@@ -10001,6 +10001,10 @@ def _passagem_com_pergunta(saida: Saida, mensagens: list[dict[str, Any]], produt
     textos = [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]
     if not textos or any("?" in t for t in textos):
         return mensagens
+    if any(m.get("tipo") == "midia" for m in mensagens):
+        # Passagem com áudio/vídeo (o "explicando" do roteiro): a mídia já é o que o lead tem para ouvir e responder;
+        # "Posso te explicar como funciona...?" depois do áudio que explica soaria repetido.
+        return mensagens
     beneficio = _NOME_DO_BENEFICIO.get(_familia(produto), "o benefício")
     saida.eventos.append(_evento("passagem_sem_pergunta", "info", "lawchat",
                                  "A passagem para o Closer terminava sem pergunta: o sistema incluiu a licença do roteiro.",

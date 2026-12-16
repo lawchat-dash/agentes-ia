@@ -212,7 +212,9 @@ async def test_passagem_sem_frase_o_motor_inclui_a_frase():
                                                                              transferir="closer")))
     assert "transferencia_sem_frase" not in conversa.codigos(), [f.como_dict() for f in conversa.falhas]
     passou = next(t for t in conversa.rodadas if any(e.get("tipo") == "frase_de_troca_inserida" for e in t.eventos))
-    assert passou.turnos[-1].mensagens[-1].rstrip('.') == PARA_CLOSER.rstrip('.')  # o formatador tira o ponto final
+    # A frase vem antes da pergunta de licença, que fecha a resposta (16/12: passagem ao Closer sempre com pergunta).
+    assert passou.turnos[-1].mensagens[-2].rstrip('.') == PARA_CLOSER.rstrip('.')  # o formatador tira o ponto final
+    assert passou.turnos[-1].mensagens[-1] == "Posso te explicar como funciona o Auxílio-Acidente?"
 
 
 async def test_sem_insercao_a_checagem_continua_pegando_a_passagem_sem_frase(monkeypatch):
