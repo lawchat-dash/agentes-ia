@@ -671,6 +671,9 @@
   .ax-ondas { flex: 1; display: flex; align-items: center; gap: 3px; height: 34px; }
   .ax-ondas i { flex: 1; height: 100%; border-radius: 3px; background: linear-gradient(180deg, #F87171, #E5484D); transform: scaleY(.15); transition: transform .08s linear; }
   #ax-tempo { font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums; color: #B42318; min-width: 42px; }
+  /* cartão sozinho na última linha da grade: no centro, com a mesma largura dos outros (dono, 16/12) */
+  .grade > .opcao:last-child:nth-child(odd) { grid-column: 1 / -1; justify-self: center; width: calc(50% - 6px); }
+  @media (max-width: 560px) { .grade > .opcao:last-child:nth-child(odd) { width: 100%; } }
   /* agendados */
   .item { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px; align-items: start; background: var(--surface); border: 1px solid var(--line);
           border-radius: var(--r-lg); padding: 12px 14px; animation: subir .3s var(--ease-out) both; transition: box-shadow .2s ease; }
