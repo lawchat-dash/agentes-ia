@@ -1654,6 +1654,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if (etapa == "closer" and _e_bpc(_familia(produto))
                 and _segue_vendendo_bpc(entrada, textos_da_resposta, str(resposta.get("notificacao") or ""))):
             guardas.append(_Guarda("segue_vendendo_bpc", ORIENTACAO_NAO_QUER_BPC))          # leve: refaz uma vez
+        textos_ia = [m["texto"] for m in mensagens if m["tipo"] == "texto"]
+        if _e_bpc(_familia(produto)) and etapa == "sdr" and _supoe_negado(entrada, saida, textos_ia):
+            guardas.append(_Guarda("supos_pedido_negado", ORIENTACAO_SUPOS_NEGADO))
+        if etapa == "desqualificado" and _VOLTA_ATRAS.search(normalizar_texto(" ".join(textos_ia))):
+            guardas.append(_Guarda("desqualificado_volta_atras", ORIENTACAO_NAO_VOLTA_ATRAS))
         if etapa == "desqualificado" and (inventado := _motivo_inventado(
                 [m["texto"] for m in mensagens if m["tipo"] == "texto"], saida.fatos_depois,
                 [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas),
@@ -1687,7 +1692,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if (vai_ao_closer or _fim_do_sdr_bpc(etapa, destino, saida.fatos_depois)) \
                 and (para_equipe := _bpc_para_equipe(produto, saida.fatos_depois)):
             guardas.append(_Guarda("bpc_para_equipe", _orientacao_bpc_para_equipe(produto, para_equipe)))
-        elif vai_ao_closer and _falta_pedido_bpc(produto, saida.fatos_depois):
+        elif vai_ao_closer and _falta_pedido_bpc(produto, saida.fatos_depois, entrada):
             guardas.append(_Guarda("bpc_sem_situacao_do_pedido", ORIENTACAO_FALTA_PEDIDO_BPC))
         if destino == "desqualificado" and _fechamento_futuro_bpc(produto, saida.fatos_depois):
             guardas.append(_Guarda("fechamento_futuro_desqualificado",
@@ -2057,7 +2062,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("bpc_para_equipe", "info", "lawchat",
                                      f"BPC ({para_equipe}): pela regra do escritório o caso vai para a equipe, não para o "
                                      "Closer.", motivo=para_equipe, etapa=etapa))
-    elif vai_ao_closer and _falta_pedido_bpc(produto, saida.fatos_depois):
+    elif vai_ao_closer and _falta_pedido_bpc(produto, saida.fatos_depois, entrada):
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
         mensagens = [{"tipo": "texto", "texto": PERGUNTA_DO_PEDIDO_BPC}]
@@ -3502,6 +3507,35 @@ FRASE_BPC_PARA_EQUIPE = ("Pelo que você me contou, vale a nossa equipe olhar o 
                          "caminho. Vou pedir para falarem com você por aqui, tá bom?")
 
 
+# Simulação Karina (16/12): o anúncio é "BPC/LOAS negado" e a IA abria com "Sinto muito... quando o BPC do Enzo foi
+# negado?" para quem nunca tinha pedido. O texto do anúncio não é a história do lead.
+_FALA_DE_NEGADO = re.compile(r"\b(?:negad[oa]s?|negaram|negativa|indeferid\w*|cortad[oa]|cortaram|o nao voces ja tem)\b")
+_LEAD_FALOU_DE_NEGADO = re.compile(r"\b(?:negad\w*|negaram|negou|negativa|indefer\w*|recusad\w*|cortad\w*|cortaram|"
+                                   r"cortou|suspens\w*)\b")
+ORIENTACAO_SUPOS_NEGADO = ("O lead ainda não disse que teve pedido negado ou cortado: o texto do anúncio não é a história "
+                           "dele. Não fale em negativa nem pergunte quando foi negado; se a situação do pedido ainda "
+                           "não foi respondida, pergunte só: \"" + PERGUNTA_DO_PEDIDO_BPC + "\"; senão, siga o roteiro.")
+
+
+def _supoe_negado(entrada: Entrada, saida: Saida, textos_ia: list[str]) -> bool:
+    if not _FALA_DE_NEGADO.search(normalizar_texto(" ".join(textos_ia))):
+        return False
+    if str(saida.fatos_depois.get("pedido_bpc") or "").lower() in ("negado", "cortado"):
+        return False
+    falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas)
+    sem_anuncio = re.sub(r"especialista em [^.!?]{0,30}\b(?:negad|cortad)\w*", " ", normalizar_texto(" ".join(falas)))
+    return not _LEAD_FALOU_DE_NEGADO.search(sem_anuncio)
+
+
+# Simulação Karina (16/12): depois de desqualificar pela pensão por morte da criança (regra do escritório), o
+# Desqualificado disse "fui definitiva demais ao dizer que a pensão impede o pedido".
+_VOLTA_ATRAS = re.compile(r"\b(?:fui (?:muito |um pouco )?definitiv\w*|preciso (?:te )?corrigir|corrigir o que (?:te )?"
+                          r"(?:falei|disse)|me enganei|falei errado|retifico)\b")
+ORIENTACAO_NAO_VOLTA_ATRAS = ("A desqualificação já foi decidida pela regra do escritório: não volte atrás, não diga que "
+                              "errou nem reabra a análise. Responda a dúvida do lead em 1 ou 2 frases gentis, sem "
+                              "perguntar dados do caso, e siga o encerramento.")
+
+
 def _opcao_bpc_para_equipe(produto: Any) -> dict[str, Any]:
     from app.cerebro import catalogo
 
@@ -3568,9 +3602,23 @@ def _anuncia_o_closer(textos: list[str], papeis: dict[str, Any]) -> bool:
     return bool(frase) and catalogo.tem_frase(textos, frase)
 
 
-def _falta_pedido_bpc(produto: Any, fatos: dict[str, Any]) -> bool:
+_PERGUNTOU_DO_PEDIDO = re.compile(r"primeiro pedido|chegaram a (?:pedir|fazer)|ja (?:pediram|fizeram) (?:o |esse |algum )?"
+                                  r"(?:pedido|bpc)")
+
+
+def _falta_pedido_bpc(produto: Any, fatos: dict[str, Any], entrada: Entrada | None = None) -> bool:
     opcao = _opcao_bpc_para_equipe(produto)
-    return bool(opcao.get("perguntar_pedido")) and not str(fatos.get("pedido_bpc") or "").strip()
+    if not opcao.get("perguntar_pedido") or str(fatos.get("pedido_bpc") or "").strip():
+        return False
+    if entrada is not None:
+        # Simulação Karina (16/12): "A gente ainda não fez o pedido não" não virou fato e o sistema perguntou de novo
+        # "já pediram antes ou é o primeiro pedido?". Pergunta feita e respondida pelo lead depois: não falta mais.
+        conversa = list(entrada.historico) + [{"autor": "lead", "texto": t} for t in entrada.novas]
+        perguntou = next((i for i, m in enumerate(conversa) if m.get("autor") in _FALAS_DA_CASA
+                          and _PERGUNTOU_DO_PEDIDO.search(normalizar_texto(str(m.get("texto") or "")))), None)
+        if perguntou is not None and any(m.get("autor") == "lead" for m in conversa[perguntou + 1:]):
+            return False
+    return True
 
 
 def _frase_bpc_para_equipe(produto: Any) -> str:
@@ -9817,19 +9865,30 @@ _NEUTRO_F = ((r"\bfilho\(a\)", "filha"), (r"\bseu\(sua\)", "sua"), (r"\bdele\(a\
 def _sem_genero_neutro(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """"Me passa o nome completo do(a) seu(sua) filho(a)" depois de o lead dizer "meu filho" (teste do dono, 12/12):
     com o lead falando só de filho (ou só de filha), as formas "(a)" do roteiro viram a do filho certo."""
-    if not any("(" in str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"):
+    if not any("(" in str(m.get("texto") or "") or _PEDE_NOME_DO_FILHO.search(str(m.get("texto") or ""))
+               for m in mensagens if m.get("tipo") == "texto"):
         return mensagens
     if str(saida.fatos_depois.get("beneficiario_relacao") or "") not in ("filho", ""):
         return mensagens
     falas = normalizar_texto(" ".join([str(h.get("texto") or "") for h in entrada.historico if h.get("autor") == "lead"]
                                       + list(entrada.novas)))
-    m, f = bool(_FILHO_M.search(falas)), bool(_FILHO_F.search(falas))
-    if m == f:
+    m, f = _FILHO_M.search(falas), _FILHO_F.search(falas)
+    if not m and not f:
         return mensagens
+    if m and f:
+        # Simulação Karina (16/12): "é para o meu filho Miguel" e depois "minha filha de 12 anos" mora junto; o contrato
+        # pediu "o nome completo da sua filha". A primeira menção é a resposta a "para quem é o benefício".
+        f = None if m.start() < f.start() else f
+        m = m if f is None else None
     trocas = _NEUTRO_M if m else _NEUTRO_F
+    errado = re.compile(r"\bda sua filha\b" if m else r"\bdo seu filho\b", re.I)
+    certo = "do seu filho" if m else "da sua filha"
     saida_msgs = []
     for msg in mensagens:
         texto = str(msg.get("texto") or "")
+        if msg.get("tipo") == "texto" and _PEDE_NOME_DO_FILHO.search(texto) and errado.search(texto):
+            msg = {**msg, "texto": errado.sub(certo, texto)}
+            texto = msg["texto"]
         if msg.get("tipo") == "texto" and "(" in texto:
             for padrao, troca in trocas:
                 texto = re.sub(padrao, lambda a, t=troca: (a.expand(t)[:1].upper() + a.expand(t)[1:])
@@ -10001,10 +10060,6 @@ def _passagem_com_pergunta(saida: Saida, mensagens: list[dict[str, Any]], produt
     textos = [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]
     if not textos or any("?" in t for t in textos):
         return mensagens
-    if any(m.get("tipo") == "midia" for m in mensagens):
-        # Passagem com áudio/vídeo (o "explicando" do roteiro): a mídia já é o que o lead tem para ouvir e responder;
-        # "Posso te explicar como funciona...?" depois do áudio que explica soaria repetido.
-        return mensagens
     beneficio = _NOME_DO_BENEFICIO.get(_familia(produto), "o benefício")
     saida.eventos.append(_evento("passagem_sem_pergunta", "info", "lawchat",
                                  "A passagem para o Closer terminava sem pergunta: o sistema incluiu a licença do roteiro.",
@@ -10085,24 +10140,11 @@ def _linha_dados_que_faltam(entrada: Entrada, saida: Saida) -> str | None:
 
     _, erros = cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), entrada.fatos_sistema.get("telefone"),
                                     entrada.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO, fatos=saida.fatos_depois)
-    profissao = _linha_da_profissao(saida.fatos_depois, erros)
     if not erros:
         return ("DADOS DO CONTRATO QUE FALTAM (sistema): nenhum obrigatório; siga o roteiro (os opcionais que faltarem e "
-                "o resumo final)." + profissao)
+                "o resumo final).")
     return ("DADOS DO CONTRATO QUE FALTAM (sistema): "
-            + ", ".join(dict.fromkeys(ROTULO_DO_CAMPO.get(e.campo, e.campo) for e in erros)) + "." + profissao)
-
-
-def _linha_da_profissao(fatos: dict[str, Any], erros: list[Any]) -> str:
-    """A profissão vai no contrato (variável Profissão do modelo padrão), mas o roteiro do Contratos não a pedia: sem ela,
-    o contrato saía com "Não informado" (16/12: 126 de 145 contratos em 14 dias). Já dita (no SDR ou aqui), entra no
-    resumo; faltando, a IA pede antes do resumo, sem travar ("do lar" e "faço bico" valem como desempregado)."""
-    if any(getattr(e, "campo", None) == "profissao" for e in erros):
-        return ""                                   # o modelo exige: já está na lista acima
-    if str(fatos.get("profissao") or "").strip():
-        return f" Profissão já informada ({fatos['profissao']}): não pergunte de novo e ponha no resumo."
-    return (" Profissão ainda não informada: pergunte a profissão (o que trabalha hoje) antes do resumo; se não "
-            "trabalha, \"desempregado\" ou \"do lar\" valem. Ponha a profissão no resumo.")
+            + ", ".join(dict.fromkeys(ROTULO_DO_CAMPO.get(e.campo, e.campo) for e in erros)) + ".")
 
 
 def _variaveis_sem_valor(entrada: Entrada, saida: Saida, etapa: str, faltam: list[str], sem_uso: Any = None) -> None:

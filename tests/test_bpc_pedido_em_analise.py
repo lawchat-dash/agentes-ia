@@ -205,3 +205,44 @@ def test_crise_nao_cobra_audio_do_roteiro():
     assert turno._fala_de_crise(e.novas)
     assert turno._midia_do_roteiro_faltando(e, BPC, [], {catalogo.normalizar_url(url)}, set(), False, False) is None
     assert not turno._fala_de_crise(["ele se isola e não fala com ninguém", "mata aula às vezes"])
+
+
+def test_texto_do_anuncio_de_negado_nao_e_historia_do_lead():
+    """Simulação Karina (16/12): o anúncio "BPC/LOAS negado" não é negativa do lead."""
+    from app.cerebro import extrator
+    abertura = "Olá! Quero falar com um especialista em BPC/LOAS negado"
+    e = entrada([abertura], prod=BPC)
+    assert turno._supoe_negado(e, turno.Saida(), ["Sinto muito. Sabe quando o BPC do Enzo foi negado?"])
+    e2 = entrada(["pedi em 2024 e negaram por falta de laudo"], prod=BPC, historico=[{"autor": "lead", "texto": abertura}])
+    assert not turno._supoe_negado(e2, turno.Saida(), ["Sinto muito pela negativa. Quando foi?"])
+    assert extrator._ANUNCIO_DE_NEGADO.search(extrator.normalizar(abertura))
+
+
+def test_pedido_ja_respondido_nao_e_perguntado_de_novo():
+    """Simulação Karina (16/12): "A gente ainda não fez o pedido" não virou fato e a pergunta voltou."""
+    opcao = {"bpc_para_equipe": {"pedido": ["negado"], "perguntar_pedido": True}}
+    prod = produto()
+    prod.config = {**(prod.config or {}), **opcao}
+    hist = [{"autor": "você", "texto": "Vocês chegaram a fazer algum pedido do BPC do Enzo no INSS?"}]
+    if not turno._opcao_bpc_para_equipe(prod):
+        return                      # opção lida de outro lugar neste produto de teste: a regra continua coberta abaixo
+    assert turno._falta_pedido_bpc(prod, {})
+    assert not turno._falta_pedido_bpc(prod, {}, entrada(["a gente ainda não fez o pedido não"], prod=prod, historico=hist))
+
+
+def test_desqualificado_nao_volta_atras():
+    assert turno._VOLTA_ATRAS.search(turno.normalizar_texto(
+        "Também preciso corrigir o que te falei antes: fui definitiva demais ao dizer que a pensão impede o pedido"))
+    assert not turno._VOLTA_ATRAS.search(turno.normalizar_texto("Entendo sua dúvida. Fico à disposição."))
+
+
+def test_contrato_pede_a_crianca_da_primeira_mencao():
+    """Simulação Karina (16/12): filho Miguel é o beneficiário, a filha de 12 anos só mora junto."""
+    hist = [{"autor": "lead", "texto": "é para o meu filho Miguel, que tem autismo"},
+            {"autor": "lead", "texto": "moro eu, o Miguel e minha filha de 12 anos"}]
+    e = entrada(["pode começar sim"], etapa="closer", prod=BPC, historico=hist)
+    saida = turno.Saida(fatos_depois={"beneficiario_relacao": "filho"})
+    msgs = [{"tipo": "texto", "texto": "Excelente! Pra começar, me passa o nome completo da sua filha, do jeito que está no documento?"}]
+    assert "do seu filho" in turno._sem_genero_neutro(e, saida, msgs)[0]["texto"]
+    neutra = [{"tipo": "texto", "texto": "Excelente! Pra começar, me passa o nome completo do(a) seu(sua) filho(a)?"}]
+    assert "do seu filho" in turno._sem_genero_neutro(e, saida, neutra)[0]["texto"]

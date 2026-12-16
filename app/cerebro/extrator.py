@@ -292,6 +292,11 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
             extracao.rejeitados.append({**item, "motivo": "data_sem_prova"})
         elif chave in _CHAVES_DE_NOME and _nome_tirado_de_frase(str(valor), trecho_normalizado):
             extracao.rejeitados.append({**item, "motivo": "nome_em_frase"})
+        elif chave == "pedido_bpc" and str(valor).lower() in ("negado", "cortado") \
+                and _ANUNCIO_DE_NEGADO.search(trecho_normalizado):
+            # Simulação Karina (16/12): o texto pronto do anúncio ("Quero falar com um especialista em BPC/LOAS negado")
+            # virava pedido_bpc = negado e o lead que nunca pediu ia para a equipe como "pedido negado".
+            extracao.rejeitados.append({**item, "motivo": "texto_de_anuncio"})
         elif chave == "email" and "@" not in str(valor):
             # "não tenho", "não uso": gravado em email, o contrato pedia a correção ao lead sem fim.
             extracao.rejeitados.append({**item, "motivo": "email_sem_arroba"})
@@ -305,6 +310,7 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
     return extracao
 
 
+_ANUNCIO_DE_NEGADO = re.compile(r"especialista em [^.!?]{0,30}\b(?:negad|cortad)\w*")
 _CHAVES_DE_NOME = ("nome", "nome_completo", "acidentado_nome", "beneficiario_nome", "nome_menor")
 # 16/12 (lead real, Alves 423254b1): "Realmatismo glonico me trapalha muito trabalhar" (a doença, escrita errada) virou o
 # nome; a IA chamou o lead de "Realmatismo". Nome tirado de um trecho que conta dor, doença ou o que atrapalha não é nome.
