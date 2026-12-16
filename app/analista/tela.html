@@ -52,10 +52,10 @@
   body.conversando .btn { display: inline-flex; }
 
   main { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
-  .col { max-width: 680px; margin: 0 auto; padding: 0 22px; }
+  .col { max-width: 680px; margin: 0 auto; padding: 0 22px; min-height: 100%; display: flex; flex-direction: column; }
 
   /* começo */
-  .hero { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px 0 32px; }
+  .hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px 0 32px; }
   .hero .logo { width: 48px; height: 48px; border-radius: 14px; font-size: 21px; margin-bottom: 18px;
                 box-shadow: 0 10px 24px -12px rgba(12,24,17,.5); animation: entra .6s var(--ease) both; }
   .hero h1 { margin: 0 0 8px; font-size: clamp(25px, 3.6vw, 32px); font-weight: 700; letter-spacing: -.035em; line-height: 1.12;
@@ -65,13 +65,30 @@
   body.conversando .hero { display: none; }
 
   /* sugestões (pílulas empilhadas) */
-  .sugestoes { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .sugestoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 560px; }
+  .card-sug { display: flex; align-items: center; gap: 12px; text-align: left; background: var(--surface); border: 1px solid var(--line);
+              border-radius: 16px; padding: 12px 14px; transition: border-color .15s, box-shadow .2s, transform .2s;
+              animation: sobe .4s var(--ease) both; }
+  .card-sug:hover { border-color: var(--line-2); transform: translateY(-2px); box-shadow: 0 12px 26px -16px rgba(12,24,17,.3); }
+  .card-sug:active { transform: translateY(0) scale(.99); }
+  .card-sug .ic { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; transition: transform .2s; }
+  .card-sug:hover .ic { transform: scale(1.06); }
+  .card-sug .ic svg { width: 17px; height: 17px; }
+  .card-sug .tx { min-width: 0; }
+  .card-sug b { display: block; font-size: 13.5px; font-weight: 600; color: var(--ink); letter-spacing: -.01em; }
+  .card-sug small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.35; margin-top: 1px; }
+  .card-sug.verde .ic { background: var(--mint); color: var(--brand-800); }
+  .card-sug.ambar .ic { background: #FBF1E3; color: #A85B06; }
+  .card-sug.azul .ic { background: #EAF0FB; color: #2457C5; }
+  .card-sug.roxo .ic { background: #F1ECFB; color: #6B46C1; }
+  .sugestoes .card-sug:nth-child(1) { animation-delay: .16s } .sugestoes .card-sug:nth-child(2) { animation-delay: .2s }
+  .sugestoes .card-sug:nth-child(3) { animation-delay: .24s } .sugestoes .card-sug:nth-child(4) { animation-delay: .28s }
   .sug { font-size: 13.5px; color: var(--ink-2); background: var(--surface-2); border: 1px solid transparent; border-radius: 999px; padding: 7px 16px;
          transition: background .15s, border-color .15s, color .15s, transform .15s; animation: sobe .4s var(--ease) both; }
   .sug:hover { background: var(--surface); border-color: var(--line-2); color: var(--ink); transform: translateY(-1px); }
   .sugestoes .sug:nth-child(1) { animation-delay: .16s } .sugestoes .sug:nth-child(2) { animation-delay: .2s }
   .sugestoes .sug:nth-child(3) { animation-delay: .24s } .sugestoes .sug:nth-child(4) { animation-delay: .28s }
-  .mais { margin-top: 4px; font-size: 12.5px; color: var(--ink-3); background: none; border: 0; padding: 4px 8px; border-radius: 8px;
+  .mais { margin-top: 12px; font-size: 12.5px; color: var(--ink-3); background: none; border: 0; padding: 4px 8px; border-radius: 8px;
           display: inline-flex; align-items: center; gap: 4px; animation: sobe .4s .32s var(--ease) both; }
   .mais:hover { color: var(--ink); background: var(--surface-2); }
   .mais svg { width: 13px; height: 13px; transition: transform .2s; }
@@ -82,13 +99,16 @@
 
   .aviso { margin: 0 0 16px; max-width: 460px; font-size: 13px; color: var(--warn); background: var(--warn-soft); border-radius: 12px; padding: 9px 14px; }
   .aviso[hidden] { display: none; }
-  .bloqueio { display: flex; gap: 14px; align-items: flex-start; max-width: 480px; text-align: left; background: var(--surface-2);
-              border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; animation: sobe .45s var(--ease) both; }
+  /* aviso (lead sem IA): solto no centro, sem caixa */
+  .bloqueio { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 420px; text-align: center;
+              margin-top: 6px; animation: sobe .45s var(--ease) both; }
   .bloqueio[hidden] { display: none; }
-  .bloqueio strong { display: block; font-size: 14.5px; letter-spacing: -.01em; }
-  .bloqueio p { margin: 4px 0 0; color: var(--ink-3); font-size: 13.5px; }
-  .bloqueio .ic { flex: none; width: 32px; height: 32px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); display: grid; place-items: center; }
-  .bloqueio .ic svg { width: 17px; height: 17px; }
+  .bloqueio strong { display: block; font-size: 16px; letter-spacing: -.015em; }
+  .bloqueio p { margin: 4px 0 0; color: var(--ink-3); font-size: 14px; }
+  .bloqueio .ic { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--warn-soft); color: var(--warn); display: grid; place-items: center; }
+  .bloqueio .ic svg { width: 20px; height: 20px; }
+  /* bloqueado: some o texto de apresentação e fica só logo, título e o aviso, no meio */
+  body.bloqueado .hero p.sub { display: none; }
   body.bloqueado .sugestoes, body.bloqueado .mais, body.bloqueado .extras, body.bloqueado .rodape-caixa { display: none !important; }
 
   /* caixa de pergunta (sempre no rodapé do cartão) */
@@ -221,6 +241,7 @@
     .caixa { border-radius: 18px; padding: 10px 10px 8px 14px; } .caixa textarea { font-size: 15px; }
     .lead { display: none; } .eu div { max-width: 92%; } .ia { gap: 10px; } .ia .txt { font-size: 14.5px; }
     .menu { width: min(280px, calc(100vw - 40px)); }
+    .sugestoes { grid-template-columns: 1fr; } .card-sug { padding: 10px 12px; }
   }
 </style>
 </head>
@@ -250,10 +271,10 @@
             <p id="bloqueioTxt">A Law IA analisa as conversas atendidas pela IA. Ative a IA no número deste lead para usar o analista de conversa.</p></div>
         </div>
         <div class="sugestoes" id="sugestoes">
-          <button type="button" class="sug">Resume a conversa</button>
-          <button type="button" class="sug">Quais objeções o lead levantou?</button>
-          <button type="button" class="sug">Em que ponto o lead parou de responder?</button>
-          <button type="button" class="sug">Como responder o lead agora?</button>
+          <button type="button" class="card-sug verde" data-q="Resume a conversa"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span><span class="tx"><b>Resumo</b><small>Resume a conversa</small></span></button>
+          <button type="button" class="card-sug ambar" data-q="Quais objeções o lead levantou?"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></span><span class="tx"><b>Objeções</b><small>Quais objeções o lead levantou?</small></span></button>
+          <button type="button" class="card-sug azul" data-q="Em que ponto o lead parou de responder?"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></svg></span><span class="tx"><b>Onde parou</b><small>Em que ponto o lead parou de responder?</small></span></button>
+          <button type="button" class="card-sug roxo" data-q="Como responder o lead agora?"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg></span><span class="tx"><b>Próxima mensagem</b><small>Como responder o lead agora?</small></span></button>
         </div>
         <button type="button" class="mais" id="mais" aria-expanded="false" aria-controls="extras">Mais sugestões
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -368,8 +389,8 @@ function perguntarTexto(texto) { pergunta.value = texto; form.requestSubmit(); }
 
 // ---------- sugestões
 document.querySelector('.hero').addEventListener('click', e => {
-  const s = e.target.closest('.sug');
-  if (s && temContexto) perguntarTexto(s.textContent.trim());
+  const s = e.target.closest('.card-sug, .sug');
+  if (s && temContexto) perguntarTexto(s.dataset.q || s.textContent.trim());
 });
 $('mais').onclick = () => {
   const abre = $('extras').hidden;

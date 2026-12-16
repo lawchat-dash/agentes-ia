@@ -22,6 +22,14 @@ MODELO_PADRAO = "gpt-6-luna"
 MAX_TOKENS = 1500
 # Modo escolhido na tela: quanto o modelo pensa antes de responder (mesmo modelo; o profundo gasta mais saída).
 MODOS = {"rapido": ("low", MAX_TOKENS), "equilibrado": ("medium", 3000), "profundo": ("high", 6000)}
+# E o jeito da resposta em cada modo (a equipe precisa ver a diferença, não só o modelo pensando mais).
+JEITO_DO_MODO = {
+    "rapido": "MODO RÁPIDO: responda curto e direto, no máximo 3 frases ou 3 tópicos. Só o essencial, com 1 trecho literal se ajudar.",
+    "equilibrado": "MODO EQUILIBRADO: responda completo, mas sem sobrar: resposta direta e depois os pontos que importam, com os trechos.",
+    "profundo": ("MODO PROFUNDO: faça uma análise completa. Percorra a conversa inteira, do começo ao fim; traga todos os trechos "
+                 "relevantes com data e hora; aponte versões diferentes ou contradições do lead, o que ainda não foi informado e "
+                 "os riscos para fechar. Organize em tópicos com títulos curtos em negrito (**Título**)."),
+}
 CORTE_POR_MENSAGEM = 2000        # caracteres de cada mensagem
 CORTE_DA_CONVERSA = 120_000      # ~30 mil tokens; passou disso fica o FIM da conversa (a ficha cobre o começo)
 CORTE_DA_PERGUNTA = 1000
@@ -210,7 +218,8 @@ def historico_valido(bruto: Any) -> list[dict[str, str]]:
     return pares[-HISTORICO_MAXIMO:]
 
 
-def montar_pedido(contexto: Contexto, pergunta: str, historico: list[dict[str, str]] | None = None) -> str:
+def montar_pedido(contexto: Contexto, pergunta: str, historico: list[dict[str, str]] | None = None,
+                  modo: str = "rapido") -> str:
     partes: list[str] = []
     if contexto.situacao:
         linhas = []
@@ -234,6 +243,7 @@ def montar_pedido(contexto: Contexto, pergunta: str, historico: list[dict[str, s
     if historico:
         partes.append("CONSULTA ATÉ AQUI:\n" + "\n\n".join(
             f"Pergunta: {h['pergunta']}\nSua resposta: {h['resposta']}" for h in historico))
+    partes.append(JEITO_DO_MODO.get(modo, JEITO_DO_MODO["rapido"]))
     partes.append("PERGUNTA:\n" + pergunta)
     return "\n\n".join(partes)
 
@@ -265,8 +275,10 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
         return Resposta(SEM_SALDO, 402)
     nome = nome_modelo or modelo_do_analista()
     try:
-        conteudo = montar_pedido(contexto, pergunta, historico_valido(corpo.get("historico")))
-        esforco, teto = MODOS.get(_texto(corpo.get("modo")), MODOS["rapido"])
+        modo = _texto(corpo.get("modo"))
+        modo = modo if modo in MODOS else "rapido"
+        conteudo = montar_pedido(contexto, pergunta, historico_valido(corpo.get("historico")), modo)
+        esforco, teto = MODOS[modo]
         resultado = await modelo.gerar(papel=PAPEL, sistema=SISTEMA, conteudo=conteudo,
                                        esquema=ESQUEMA, modelo=nome, esforco=esforco, max_tokens=teto)
     except ErroModelo as erro:

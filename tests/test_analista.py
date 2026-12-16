@@ -139,6 +139,8 @@ async def test_modo_muda_o_quanto_o_luna_pensa():
         modelo = Espia()
         await servico.perguntar(LeitorFalso(_contexto()), modelo, {**CORPO, "modo": modo})
         assert modelo.kw["esforco"] == esforco and modelo.kw["modelo"] == servico.modelo_do_analista()
+        jeito = {"low": "MODO RÁPIDO", "medium": "MODO EQUILIBRADO", "high": "MODO PROFUNDO"}[esforco]
+        assert jeito in modelo.kw["conteudo"] and modelo.kw["conteudo"].index(jeito) < modelo.kw["conteudo"].index("PERGUNTA:")
 
 
 async def test_nota_da_equipe_so_na_pergunta_da_conta():
