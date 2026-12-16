@@ -2,7 +2,8 @@
 
 Pool pequeno e próprio (AGENTESIA_ANALISTA_CONEXOES, padrão 2): uma carga de perguntas nunca toma as conexões do
 atendimento. Toda leitura vai numa transação READ ONLY (nada de SET de sessão no pooler, que já deixou o app em só
-leitura por 20 min em 09/12). A única escrita é o custo da pergunta (app.cobranca.gravar_chamadas).
+leitura por 20 min em 09/12). Escritas: o custo da pergunta (app.cobranca.gravar_chamadas) e o id da Helena no contato
+que ainda não tinha (_vincular, a mesma regra de app.acoes).
 """
 
 from __future__ import annotations
@@ -19,11 +20,27 @@ import asyncpg
 
 from app import cobranca
 from app.analista.servico import Contexto
-from app.banco.postgres import _reset_do_pool
+from app.banco.postgres import _reset_do_pool, chave_telefone, token_helena
 from app.modelo import Chamada
 
 log = logging.getLogger("agentesia.analista")
 LIMITE_DE_MENSAGENS = 3000      # as mais recentes; acima disso o texto já seria cortado pelo tamanho
+
+
+async def _telefone_na_helena(token: str, id_contato: str) -> str | None:
+    """Telefone do contato no cadastro da Helena (core/v1/contact/{id}), já normalizado como o banco grava."""
+    import httpx
+    from app.canal.helena import normalizar_telefone
+    base = os.environ.get("AGENTESIA_HELENA_URL", "https://api.helena.run").rstrip("/")
+    async with httpx.AsyncClient(timeout=8) as cliente:
+        r = await cliente.get(f"{base}/core/v1/contact/{id_contato}", headers={"Authorization": f"Bearer {token}"})
+    if r.status_code != 200:
+        return None
+    dados = r.json() or {}
+    for campo in ("phonenumber", "phoneNumber", "phone"):
+        if numero := normalizar_telefone(dados.get(campo)):
+            return numero
+    return None
 
 
 def _uuid(valor: str | None) -> str | None:
@@ -55,11 +72,54 @@ class LeitorPostgres:
         self._historico_ate = 0.0
         self._avaliacao: bool | None = None          # a coluna da 027 existe?
         self._avaliacao_ate = 0.0
+        self._vinculados: set[tuple[str, str]] = set()      # (conta, contato da Helena) já achados no banco
+        self._sem_vinculo: dict[tuple[str, str], float] = {}  # não achados: não pergunta à Helena de novo por 5 min
+
+    async def _vincular(self, id_conta: str | None, id_contato_helena: str) -> None:
+        """Contato sem o id da Helena gravado (os migrados do n8n e os criados pelo telefone: 25 mil de 27 mil leads com
+        IA em 16/12) não era achado e o lead com IA aparecia como "sem IA ativa". Pergunta à Helena o telefone desse
+        contato, acha o contato do escritório pelo número (exato ou sem o nono dígito) e grava o id nele."""
+        chave = (str(id_conta), str(id_contato_helena))
+        if not id_conta or not id_contato_helena or chave in self._vinculados \
+                or self._sem_vinculo.get(chave, 0) > time.monotonic():
+            return
+        try:
+            async with self.pool.acquire() as conexao:
+                async with conexao.transaction(readonly=True):
+                    if await self._dono(conexao, id_conta, str(id_contato_helena)) is not None:
+                        self._vinculados.add(chave)
+                        return
+                    escritorios = [l["id"] for l in await conexao.fetch(
+                        "select id::text as id from agentesia_escritorios where id_conta_helena = $1::uuid", id_conta)]
+            for id_escritorio in escritorios:
+                token = await token_helena(self.pool, id_escritorio)
+                telefone = await _telefone_na_helena(token, str(id_contato_helena)) if token else None
+                if not telefone:
+                    continue
+                gravado = await self.pool.fetchval(
+                    """update agentesia_contatos set id_contato_helena = $3, atualizado_em = now()
+                       where id = (select c.id from agentesia_contatos c
+                                   where c.id_escritorio = $1::uuid and c.id_contato_helena is null
+                                     and (c.telefone_normalizado = $2 or ($4::text is not null and c.telefone_chave = $4))
+                                   order by (c.telefone_normalizado = $2) desc,
+                                            exists(select 1 from agentesia_leads l where l.id_contato = c.id) desc
+                                   limit 1)
+                         and not exists (select 1 from agentesia_contatos x
+                                         where x.id_escritorio = $1::uuid and x.id_contato_helena = $3)
+                       returning id""", id_escritorio, telefone, str(id_contato_helena), chave_telefone(telefone))
+                if gravado:
+                    log.info("contato %s ligado ao id da Helena pelo telefone", gravado)
+                    self._vinculados.add(chave)
+                    return
+        except Exception:  # noqa: BLE001 - sem o vínculo, segue como antes (contato não achado)
+            log.exception("não ligou o contato da Helena ao do banco")
+        self._sem_vinculo[chave] = time.monotonic() + 300
 
     async def ler(self, *, id_conta: str, id_contato: str, id_atendimento: str | None) -> Contexto | None:
         id_conta = _uuid(id_conta)
         if not id_conta:
             return None
+        await self._vincular(id_conta, str(id_contato))
         async with self.pool.acquire() as conexao:
             async with conexao.transaction(readonly=True):
                 return await self._ler(conexao, id_conta, str(id_contato), id_atendimento)
@@ -148,6 +208,7 @@ class LeitorPostgres:
         id_conta, id_pergunta = _uuid(id_conta), _uuid(id_pergunta)
         if not id_conta or not id_pergunta or not await self._tem_avaliacao():
             return False
+        await self._vincular(id_conta, str(id_contato))
         async with self.pool.acquire() as conexao:
             dono = await self._dono(conexao, id_conta, str(id_contato))
             if dono is None:
@@ -178,6 +239,7 @@ class LeitorPostgres:
             return None
         # antes de pegar a conexão: conferir a coluna usa outra conexão do pool (com 1 só, travava)
         nota = "avaliacao" if await self._tem_avaliacao() else "null::smallint as avaliacao"
+        await self._vincular(id_conta, str(id_contato))
         async with self.pool.acquire() as conexao:
             async with conexao.transaction(readonly=True):
                 dono = await self._dono(conexao, id_conta, str(id_contato))
@@ -231,6 +293,7 @@ class LeitorPostgres:
         id_conta = _uuid(id_conta)
         if not id_conta:
             return None
+        await self._vincular(id_conta, str(id_contato))
         async with self.pool.acquire() as conexao:
             async with conexao.transaction(readonly=True):
                 dono = await self._dono(conexao, id_conta, str(id_contato))

@@ -414,6 +414,44 @@ async def _semear(pool):
 
 
 @pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+async def test_contato_migrado_sem_id_da_helena_e_achado_pelo_telefone(monkeypatch):
+    """16/12: lead com IA (migrado do n8n) aparecia "sem IA ativa" no Resumo: o contato não tinha o id da Helena."""
+    import app.analista.banco as banco
+    from app.analista.banco import LeitorPostgres, abrir_pool, fechar_pool
+
+    perguntas = []
+
+    async def telefone(token, id_contato):
+        perguntas.append(id_contato)
+        return "5562994575934" if id_contato == "helena-migrado" else None
+
+    async def token(_pool, _id):
+        return "token-teste"
+
+    monkeypatch.setattr(banco, "_telefone_na_helena", telefone)
+    monkeypatch.setattr(banco, "token_helena", token)
+    pool = await abrir_pool(URL)
+    try:
+        conta, _contato, esc, lead = await _semear(pool)
+        migrado = await pool.fetchval("insert into agentesia_contatos (id_escritorio, telefone_normalizado) values ($1, '556294575934') returning id",
+                                      esc)                                     # gravado sem o nono dígito
+        await pool.execute("""insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_etapa)
+                              select id_escritorio, $2, id_canal, id_agente, id_etapa from agentesia_leads where id = $1::uuid""",
+                           lead, migrado)
+        leitor = LeitorPostgres(pool)
+        assert await leitor.tem_ia(id_conta=conta, id_contato="helena-migrado") is True
+        assert await pool.fetchval("select id_contato_helena from agentesia_contatos where id = $1", migrado) == "helena-migrado"
+        assert await leitor.tem_ia(id_conta=conta, id_contato="helena-migrado") is True
+        assert perguntas == ["helena-migrado"]                                 # depois de ligado, não pergunta de novo
+        # contato que a Helena não conhece: segue sem achar e não pergunta de novo por 5 min
+        assert await leitor.tem_ia(id_conta=conta, id_contato="helena-desconhecido") is None
+        assert await leitor.tem_ia(id_conta=conta, id_contato="helena-desconhecido") is None
+        assert perguntas == ["helena-migrado", "helena-desconhecido"]
+    finally:
+        await fechar_pool(pool)
+
+
+@pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
 async def test_leitura_no_banco_de_verdade():
     from app.analista.banco import LeitorPostgres, abrir_pool, fechar_pool
 

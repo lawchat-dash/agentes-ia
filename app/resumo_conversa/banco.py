@@ -53,6 +53,7 @@ class LeitorResumo(LeitorPostgres):
         id_conta = _uuid(id_conta)
         if not id_conta:
             return None
+        await self._vincular(id_conta, str(id_contato))
         async with self.pool.acquire() as conexao:
             async with conexao.transaction(readonly=True):
                 dono = await self._dono(conexao, id_conta, str(id_contato))
@@ -133,6 +134,7 @@ class LeitorResumo(LeitorPostgres):
         id_conta = _uuid(id_conta)
         if not id_conta or not await self._tem_tabelas():
             return None
+        await self._vincular(id_conta, str(id_contato))
         async with self.pool.acquire() as conexao:
             async with conexao.transaction(readonly=True):
                 dono = await self._dono(conexao, id_conta, str(id_contato))
