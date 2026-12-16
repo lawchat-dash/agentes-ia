@@ -4040,8 +4040,11 @@ def _sem_frase_repetida(entrada: Entrada, saida: Saida, mensagens: list[dict[str
                 ficam.append(frase)
                 continue
             tiradas.append(frase.strip())
-            if corte:                       # fica a abertura ("Entendo.")
-                abertura = " ".join(frase.strip().split()[:corte]).rstrip(",;: ")
+            inicio = frase.strip().split()[:corte]
+            # Fica a abertura só quando ela é uma fala solta ("Entendo, ..."); "Sobre o débito automático, vou
+            # confirmar..." cortado deixava "Sobre o." no balão (Paloma ffe1e44f, 16/12).
+            if corte and re.search(r"[,;:!.]$", inicio[-1]):
+                abertura = " ".join(inicio).rstrip(",;: ")
                 ficam.append(" " + abertura + ".")
         resto = "".join(ficam).strip()
         if resto and len(tiradas) > antes and _sobra_quebrada(resto, saida.fatos_depois):

@@ -311,6 +311,16 @@ def test_recorte_de_frase_repetida_nao_deixa_balao_quebrado():
     ficam = turno._sem_frase_repetida(e, saida, msgs)
     assert [m["texto"] for m in ficam] == ["Alguma dessas informações mudou?"]
 
+def test_recorte_de_frase_repetida_nao_deixa_pedaco_de_frase():
+    # Paloma ffe1e44f (16/12): "Combinado, Phelipp. Sobre o. Em que dia você consegue continuar por aqui?"
+    hist = [{"autor": "você", "texto": "Sobre débito automático, vou confirmar essa possibilidade. Posso começar sua ficha?"}]
+    e = entrada(["amanhã continuo"], historico=hist)
+    saida = turno.Saida(etapa_antes="closer", etapa_depois="closer")
+    msgs = [{"tipo": "texto", "texto": "Combinado, Phelipp. Sobre o débito automático, vou confirmar essa possibilidade. "
+                                       "Em que dia você consegue continuar por aqui?"}]
+    ficam = turno._sem_frase_repetida(e, saida, msgs)
+    assert [m["texto"] for m in ficam] == ["Combinado, Phelipp. Em que dia você consegue continuar por aqui?"]
+
 
 @pytest.mark.parametrize("primeiro, corta", [
     ("Vamos confirmar juntos todos os dados para garantir que está tudo certinho, tudo bem?", False),
