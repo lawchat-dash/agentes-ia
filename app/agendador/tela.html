@@ -533,11 +533,12 @@
   .bib-item:hover .bib-usar { opacity: 1; }
   .bib-vazio { font-size: 12.5px; color: var(--ink-3); padding: 8px 4px; }
   .janela-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px 16px; margin-bottom: 14px;
-                 border-radius: 18px; border: 1px solid color-mix(in srgb, var(--brand) 28%, transparent); --jc: var(--brand); --jc-escuro: var(--brand-700); --jc-suave: var(--mint);
+                 border-radius: 18px; border: 1px solid color-mix(in srgb, #F97316 32%, transparent); --jc: #F97316; --jc-escuro: #C2410C; --jc-suave: #FFF1E6;
                  background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--jc) 12%, #fff), var(--surface) 60%);
                  box-shadow: 0 1px 2px rgba(30,41,59,.04), 0 14px 30px -20px color-mix(in srgb, var(--jc) 60%, transparent);
                  animation: saltar .4s var(--ease-out) both; }
-  .janela-card.urgente { --jc: #D97706; --jc-escuro: var(--warn); --jc-suave: var(--warn-soft); border-color: color-mix(in srgb, #D97706 35%, transparent); }
+  /* laranja (dono, 16/12); com menos de 1 h, puxa para o vermelho */
+  .janela-card.urgente { --jc: #E5484D; --jc-escuro: #B42318; --jc-suave: #FEECEC; border-color: color-mix(in srgb, #E5484D 35%, transparent); }
   .jc-anel { position: relative; width: 56px; height: 56px; }
   .jc-anel svg { width: 56px; height: 56px; transform: rotate(-90deg); }
   .jc-anel circle { fill: none; stroke-width: 5; stroke-linecap: round; }
