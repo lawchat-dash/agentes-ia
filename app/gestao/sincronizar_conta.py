@@ -290,9 +290,42 @@ async def sincronizar_contas(pool: Any, empresas: list[dict[str, Any]], *, conta
                 await marcar_erro_sync(pool, str(empresa.get("id") or ""), str(erro))
             except Exception:                       # noqa: BLE001
                 pass
+    sumidas = await _contas_que_sairam(pool, empresas, conta_lawchat)
+    encerradas += sumidas["encerradas"]
     return {"total": len(empresas), "criadas": criadas, "atualizadas": atualizadas, "com_erro": len(erros),
             "erros": erros[:20], "canceladas_puladas": puladas, "encerradas": encerradas,
-            "canceladas": canceladas + len(encerradas)}
+            "canceladas": canceladas + len(encerradas), "fora_da_lawchat_com_ia": sumidas["com_ia"]}
+
+
+async def _contas_que_sairam(pool: Any, empresas: list[dict[str, Any]], conta_lawchat: str | None) -> dict[str, list[str]]:
+    """16/12 (dono, Cibelle): conta cancelada/inativa na LawChat some da lista do parceiro e ficava 'ativo' aqui para
+    sempre. Conta ativa daqui que não veio na lista: sem plano e sem agente ativo, é encerrada como cancelada; com IA
+    rodando, não mexe (a lista pode ter vindo incompleta) e só volta no resultado para a equipe olhar.
+    Lista curta demais (menos de 5 contas) não encerra nada."""
+    ids = {str(e.get("id")).lower() for e in empresas if e.get("id")}
+    saida: dict[str, list[str]] = {"encerradas": [], "com_ia": []}
+    if len(ids) < 5:
+        return saida
+    linhas = await pool.fetch(
+        """select e.id, e.nome, e.id_conta_helena::text as conta,
+                  exists (select 1 from agentesia_agentes a where a.id_escritorio = e.id and a.situacao = 'ativo') as com_agente,
+                  exists (select 1 from agentesia_carteiras ca where ca.id_escritorio = e.id and ca.id_plano is not null) as com_plano
+             from agentesia_escritorios e
+            where e.situacao = 'ativo' and e.id_conta_helena is not null
+              and not coalesce((e.dados_helena->>'conta_lawchat')::boolean, false)""")
+    for l in linhas:
+        if l["conta"].lower() in ids or (conta_lawchat and l["conta"].lower() == str(conta_lawchat).strip().lower()):
+            continue
+        if l["com_agente"] or l["com_plano"]:
+            saida["com_ia"].append(l["nome"])
+            continue
+        await pool.execute(
+            """update agentesia_escritorios set dados_helena = jsonb_set(coalesce(dados_helena, '{}'::jsonb), '{conta}',
+                      coalesce(dados_helena->'conta', '{}'::jsonb) || '{"cancelada": true, "fora_da_lawchat": true}'::jsonb)
+                where id = $1""", l["id"])
+        if await encerrar_conta_cancelada(pool, str(l["id"])):
+            saida["encerradas"].append(l["nome"])
+    return saida
 
 
 async def salvar_dados_helena(pool: Any, id_escritorio: str, *, conta: dict[str, Any] | None = None,
