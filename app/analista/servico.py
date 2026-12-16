@@ -77,6 +77,10 @@ ESQUEMA = {"type": "object", "additionalProperties": False,
 SEM_PERGUNTA = "Escreva a pergunta sobre a conversa."
 SEM_IDS = "Faltou a conta, o contato ou o atendimento. Abra pelo botão do CRM."
 NAO_ACHOU = "Não encontrei esse contato no atendimento com IA deste escritório."
+# Dono, 16/12: o analista é do plano Ouro em diante (Ouro, Diamante). Bronze, Prata e Prata Plus não têm.
+PLANO_MINIMO = "master"          # código do Ouro em agentesia_planos; vale ele e os de ordem maior
+SEM_PLANO = ("O Law IA · Analista de conversa está disponível a partir do plano Ouro. Fale com a equipe LawChat para "
+             "mudar de plano.")
 SEM_IA = ("Este lead não tem a IA ativa. A Law IA analisa as conversas atendidas pela IA: ative a IA no número deste "
           "lead para usar o analista.")
 SEM_MENSAGENS = "Ainda não há mensagens guardadas desta conversa."
@@ -103,6 +107,7 @@ class Leitor(Protocol):
                               chamadas: list[Chamada]) -> None: ...
     async def historico(self, *, id_conta: str, id_contato: str, limite: int) -> list[dict[str, Any]] | None: ...
     async def tem_ia(self, *, id_conta: str, id_contato: str) -> bool | None: ...
+    async def plano_liberado(self, *, id_escritorio: str | None = None, id_conta: str | None = None) -> bool: ...
 
 
 @dataclass
@@ -246,6 +251,8 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
                                 id_atendimento=_texto(corpo.get("id_do_atendimento")) or None)
     if contexto is None:
         return Resposta(NAO_ACHOU, 404)
+    if not await _plano_ok(leitor, id_escritorio=contexto.id_escritorio):   # antes de tudo: sem plano, sem custo
+        return Resposta(SEM_PLANO, 403)
     if not any(s.get("agente") for s in contexto.situacao):        # número sem agente de IA: nada a analisar, sem custo
         return Resposta(SEM_IA, 409)
     if not contexto.mensagens:
@@ -275,12 +282,23 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
 HISTORICO_NA_TELA = 50           # perguntas guardadas que a tela mostra ao abrir (as mais recentes)
 
 
+async def _plano_ok(leitor: Leitor, **chave: Any) -> bool:
+    """O plano do escritório libera o analista? Erro ao conferir não corta quem paga (fica no log)."""
+    try:
+        return bool(await leitor.plano_liberado(**chave))
+    except Exception:  # noqa: BLE001
+        log.exception("analista: não conferiu o plano")
+        return True
+
+
 async def situacao_do_lead(leitor: Leitor, corpo: dict[str, Any]) -> str:
-    """O que a tela mostra ao abrir: 'ok', 'sem_ia' (contato sem agente de IA, ou que nunca passou pela IA) ou
-    'sem_ids' (aberta fora do CRM). Erro ao conferir: 'ok' (a pergunta confere de novo)."""
+    """O que a tela mostra ao abrir: 'ok', 'sem_plano' (plano abaixo do Ouro), 'sem_ia' (contato sem agente de IA, ou
+    que nunca passou pela IA) ou 'sem_ids' (aberta fora do CRM). Erro ao conferir: 'ok' (a pergunta confere de novo)."""
     id_conta, id_contato = _texto(corpo.get("id_da_conta")), _texto(corpo.get("id_do_contato"))
     if not id_conta or not id_contato:
         return "sem_ids"
+    if not await _plano_ok(leitor, id_conta=id_conta):
+        return "sem_plano"
     try:
         tem = await leitor.tem_ia(id_conta=id_conta, id_contato=id_contato)
     except Exception:  # noqa: BLE001

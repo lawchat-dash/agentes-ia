@@ -213,8 +213,8 @@
         <div class="sem-ia-card" id="semIa" hidden role="status">
           <div class="sem-ia-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4"/></svg></div>
           <div>
-            <strong>Este lead não tem a IA ativa</strong>
-            <p>A Law IA analisa as conversas atendidas pela IA. Ative a IA no número deste lead para usar o analista de conversa.</p>
+            <strong id="semIaTit">Este lead não tem a IA ativa</strong>
+            <p id="semIaTxt">A Law IA analisa as conversas atendidas pela IA. Ative a IA no número deste lead para usar o analista de conversa.</p>
           </div>
         </div>
         <div class="aviso" id="aviso" hidden>Abra esta tela pelo botão do CRM, dentro do atendimento do lead.</div>
@@ -483,6 +483,9 @@ async function abrirHistorico() {
     if (r.ok) {
       const d = await r.json();
       if (d.situacao === 'sem_ia') return semIa();
+      if (d.situacao === 'sem_plano') return semIa('Disponível a partir do plano Ouro',
+        'O Law IA · Analista de conversa faz parte dos planos Ouro e Diamante. Fale com a equipe LawChat para mudar de plano.',
+        'Plano sem acesso');
       itens = d.itens || [];
     }
   } catch {}
@@ -509,12 +512,13 @@ async function abrirHistorico() {
 abrirHistorico();
 
 // Lead sem agente de IA: não há conversa da IA para analisar. Mostra o aviso no lugar da caixa e dos atalhos.
-function semIa() {
+function semIa(titulo, texto, rotulo) {
   document.body.classList.add('sem-ia');
   $('aviso').hidden = true;
+  if (titulo) { $('semIaTit').textContent = titulo; $('semIaTxt').textContent = texto; }
   $('semIa').hidden = false;
   pergunta.disabled = true;
-  $('lead').classList.add('sem'); $('leadTxt').textContent = 'Lead sem IA';
+  $('lead').classList.add('sem'); $('leadTxt').textContent = rotulo || 'Lead sem IA';
   altura();
 }
 

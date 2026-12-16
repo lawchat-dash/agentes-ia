@@ -50,6 +50,11 @@ class LeitorFalso:
     async def historico(self, *, id_conta, id_contato, limite):
         return self.perguntas[-limite:] if self.contexto else None
 
+    plano_ok = True
+
+    async def plano_liberado(self, *, id_escritorio=None, id_conta=None):
+        return self.plano_ok
+
     async def tem_ia(self, *, id_conta, id_contato):
         return None if self.contexto is None else any(s.get("agente") for s in self.contexto.situacao)
 
@@ -232,6 +237,30 @@ async def test_http_historico_da_tela():
         assert (await cliente.get("/historico")).json() == {"itens": [], "situacao": "sem_ids"}
 
 
+async def test_plano_abaixo_do_ouro_nao_usa_o_analista():
+    """Dono, 16/12: só Ouro em diante. Prata (e Bronze, Prata Plus, sem plano) recebe o aviso, sem chamar a IA."""
+    leitor = LeitorFalso(_contexto())
+    leitor.plano_ok = False
+    modelo = ModeloFalso({})
+    resposta = await servico.perguntar(leitor, modelo, CORPO)
+    assert resposta.texto == servico.SEM_PLANO and resposta.status == 403 and "Ouro" in resposta.texto
+    assert not modelo.pedidos and not leitor.gravadas and leitor.perguntas == []
+    assert await servico.situacao_do_lead(leitor, CORPO) == "sem_plano"
+    app = criar_app(leitor, modelo)
+    async with _cliente(app) as cliente:
+        assert (await cliente.get("/historico", params=CORPO)).json() == {"itens": [], "situacao": "sem_plano"}
+        assert "plano Ouro" in (await cliente.get("/", params=CORPO)).text
+
+
+async def test_erro_ao_conferir_plano_nao_corta_quem_paga():
+    class Quebra(LeitorFalso):
+        async def plano_liberado(self, **_):
+            raise RuntimeError("banco fora")
+
+    leitor = Quebra(_contexto())
+    assert (await servico.perguntar(leitor, ModeloFalso({servico.PAPEL: {"resposta": "ok"}}), CORPO)).texto == "ok"
+
+
 async def test_lead_sem_ia_avisa_e_nao_gasta():
     leitor = LeitorFalso(_contexto(situacao=[{"agente": None, "estado": "ativo"}]))
     modelo = ModeloFalso({})
@@ -315,6 +344,14 @@ async def test_leitura_no_banco_de_verdade():
         assert await leitor.ler(id_conta=str(uuid.uuid4()), id_contato=contato, id_atendimento=None) is None
         assert await leitor.ler(id_conta="nao-e-uuid", id_contato=contato, id_atendimento=None) is None
         assert await leitor.tem_ia(id_conta=conta, id_contato=contato) is True              # um dos leads tem agente
+        # plano: sem plano não libera; Prata não; Ouro e Diamante sim
+        assert await leitor.plano_liberado(id_conta=conta) is False
+        for codigo, liberado in (("pro", False), ("pro_plus", False), ("master", True), ("enterprise", True)):
+            await pool.execute("""insert into agentesia_carteiras (id_escritorio, id_plano)
+                                  values ($1::uuid, (select id from agentesia_planos where codigo = $2))
+                                  on conflict (id_escritorio) do update set id_plano = excluded.id_plano""", esc, codigo)
+            assert await leitor.plano_liberado(id_conta=conta) is liberado, codigo
+            assert await leitor.plano_liberado(id_escritorio=esc) is liberado, codigo
         assert await leitor.tem_ia(id_conta=str(uuid.uuid4()), id_contato=contato) is None
 
         class ComCusto:                        # chamada com preço (custo zero o banco marca como isenta)

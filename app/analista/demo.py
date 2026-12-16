@@ -40,6 +40,9 @@ class _LeitorDemo:
         self.perguntas.append({"pergunta": pergunta, "resposta": resposta, "criado_em": datetime.now(timezone.utc),
                                "duracao_ms": sum(c.duracao_ms or 0 for c in chamadas) or 800})
 
+    async def plano_liberado(self, *, id_conta=None, **_):
+        return id_conta != "00000000-0000-0000-0000-000000000002"     # essa conta finge ser Prata (tela "sem plano")
+
     async def tem_ia(self, *, id_contato, **_):
         return id_contato != "sem-ia"            # abra com id_do_contato=sem-ia para ver o aviso
 

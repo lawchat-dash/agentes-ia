@@ -156,6 +156,22 @@ class LeitorPostgres:
                        order by criado_em""", dono["id_contato"], dono["id_escritorio"], int(limite))
         return [dict(l) for l in linhas]
 
+    async def plano_liberado(self, *, id_escritorio: str | None = None, id_conta: str | None = None) -> bool:
+        """O plano da carteira é o Ouro ou um de ordem maior (Diamante)? Sem plano ou conta desconhecida: não."""
+        from app.analista.servico import PLANO_MINIMO
+        id_conta = _uuid(id_conta) if id_conta else None
+        if not id_escritorio and not id_conta:
+            return False
+        async with self.pool.acquire() as conexao:
+            async with conexao.transaction(readonly=True):
+                return bool(await conexao.fetchval(
+                    """select coalesce(p.ordem >= (select m.ordem from agentesia_planos m where m.codigo = $3), false)
+                       from agentesia_escritorios e
+                       join agentesia_carteiras c on c.id_escritorio = e.id
+                       join agentesia_planos p on p.id = c.id_plano
+                       where ($1::uuid is not null and e.id = $1::uuid) or ($2::uuid is not null and e.id_conta_helena = $2::uuid)
+                       limit 1""", id_escritorio, id_conta, PLANO_MINIMO))
+
     async def tem_ia(self, *, id_conta: str, id_contato: str) -> bool | None:
         """O contato tem algum lead com agente de IA? None: contato que não está no LawChat (nunca passou pela IA)."""
         id_conta = _uuid(id_conta)
