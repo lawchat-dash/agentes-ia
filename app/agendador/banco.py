@@ -72,12 +72,12 @@ class RepoAgendador:
     # ------------------------------------------------------------------------------------------ geral
     async def liberado(self) -> bool:
         """A migração 029 foi aplicada? Guardado depois do sim; sem ela, confere de novo a cada 5 min."""
-        agora = time.monotonic()
-        if self._tem is True or (self._tem is False and agora < self._tem_ate):
-            return bool(self._tem)
-        self._tem = bool(await self.pool.fetchval("select to_regclass('public.agentesia_agendador_itens') is not null"))
-        self._tem_ate = agora + 300
-        return self._tem
+        # Só o "sim" fica guardado: o "não" é conferido de novo a cada vez (consulta barata), para a tela liberar assim
+        # que a migração é aplicada, sem esperar 5 min nem reiniciar o app (dono, 16/12).
+        if self._tem is True:
+            return True
+        self._tem = bool(await self.pool.fetchval("select to_regclass('public.agentesia_agendador_itens') is not null")) or None
+        return bool(self._tem)
 
     async def escritorio_por_conta(self, id_conta: str) -> dict[str, Any] | None:
         try:
