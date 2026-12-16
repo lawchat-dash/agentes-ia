@@ -112,7 +112,8 @@ DESCRICAO_DOS_SINAIS = {
                          "da equipe por interesse pessoal (elogio, cantada).",
     "quer_audio": "pede áudio ou voz (\"manda um áudio\", \"prefiro voz\", \"explica em áudio\"). NÃO é: \"ouvi falar\", "
                   "\"quero ouvir como funciona\", só ter mandado áudios, \"posso mandar áudio?\", \"pode ser por áudio?\" (é ELE "
-                  "querendo falar por áudio: responda que pode mandar, sem mandar áudio).",
+                  "querendo falar por áudio: responda que pode mandar, sem mandar áudio); recado para outra pessoa ou áudio mandado "
+                  "por engano (\"fala pra ela mandar um áudio pra mim\", \"desculpa, mandei errado\").",
     # Maternidade A18 e Acidente A08 (conversas reais): vista ruim, letra miúda e quem lê para o lead também contam.
     "nao_sabe_ler": "diz que não sabe ler, lê com dificuldade ou não enxerga bem para ler (\"minha vista é ruim\", "
                     "\"letra miúda\", \"tenho catarata e não consigo ler\", \"pouco sei ler\", \"demoro muito pra ler\", "

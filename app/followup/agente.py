@@ -76,6 +76,9 @@ A pessoa parou de responder. Você vai mandar uma mensagem curta para retomar a 
   sistema. Você lembra mais ou menos quando foi?" ou "Oi! Estava revisando o seu caso por aqui e só ficou faltando
   confirmar o mês e o ano aproximados da cirurgia. Você se lembra mais ou menos da data?".
 - Nunca ofereça parar de mandar mensagens ("se preferir que eu não mande mais...").
+- Não explique por texto como o benefício funciona (quem explica é o áudio do roteiro, na próxima resposta): se a
+  explicação ainda não foi feita, retome perguntando se pode explicar ("Posso te explicar rapidinho como funciona o
+  Auxílio-Acidente?"). (Viana 97ead8fd, 16/12)
 - Não avance de etapa, não transfira, não peça documento, não mande link, áudio ou vídeo. Não prometa resultado,
   prazo ou valor. Não diga que é mensagem automática nem que vai chamar de novo depois.
 - Devolva 1 ou 2 mensagens curtas em "mensagens" (texto puro de WhatsApp); de preferência 1."""
@@ -139,6 +142,30 @@ def luto_na_fala(texto: str | None) -> bool:
     """Morte de alguém próximo na fala do lead. A pergunta sobre pensão por morte não conta (é assunto do pedido)."""
     t = _normal(texto)
     return bool(_LUTO.search(t)) and not _PENSAO_POR_MORTE.search(t)
+
+
+# Conferência de 16/12: o decisor mandou retomada 1 h depois de "amanhã de manhã eu continuo" (Paloma ffe1e44f), de
+# "vou analisar e te chamo qualquer coisa" (Paloma 4e6bbf18) e de "deixa, moça, não tenta mais" (DR PREV 4ded8165). Na
+# última fala do lead, recusa e pedido de espera claros decidem sem perguntar ao agente de follow-up.
+_RECUSA = re.compile(
+    r"\bnao (?:tenta|tente|insiste|insista|precisa (?:mais )?(?:insistir|tentar|mandar))\b"
+    r"|\bnao adianta (?:ficar )?insist|\bdeixa quieto\b|\bpode parar\b|\bnao quero mais\b"
+    r"|\bnao tenho (?:mais )?interesse\b|\bencerr(?:amos|a) por aqui\b"
+    r"|\bvou (?:analisar|pensar|ver)\b[^.!?]{0,40}\b(?:te|lhe) (?:chamo|falo|aviso|procuro)\b"
+    r"|\bqualquer coisa (?:eu )?(?:te|lhe) (?:chamo|falo|aviso|procuro)\b")
+# Só "amanhã" decide sem o agente (o caso que escapou); "no trabalho", "mais tarde" seguem com o agente, que já adia.
+_ESPERA = ((re.compile(r"\bamanha\b"), 24.0),)
+
+
+def recusa_na_fala(texto: str | None) -> bool:
+    """O lead disse que não quer seguir ou que ele mesmo chama depois: retomada não sai (a cadência volta se ele falar)."""
+    return bool(_RECUSA.search(_normal(texto)))
+
+
+def espera_na_fala(texto: str | None) -> float | None:
+    """Horas para esperar quando o lead disse que continua amanhã (o horário dito, se houver, vale mais)."""
+    t = _normal(texto)
+    return next((horas for padrao, horas in _ESPERA if padrao.search(t)), None)
 
 
 def horas_do_luto(lead: dict[str, Any]) -> float:

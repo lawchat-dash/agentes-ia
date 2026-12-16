@@ -462,6 +462,13 @@ class Disparador:
             # {{DIAS PAUSA LUTO}} dias para depois (padrão 7); se o lead escrever antes, a conversa segue normal.
             return await self._adiar(f, config, agente_fu.Decisao("adiar_followup", agente_fu.horas_do_luto(lead),
                                                                   agente_fu.MOTIVO_LUTO, decidiu=True), ultima_fala)
+        if agente_fu.recusa_na_fala(ultima_fala):
+            return await self._fechar(f, "cancelado", "lead_recusou_seguir", evento=(
+                "lead", "Retomada não enviada: na última mensagem o lead disse que não quer seguir ou que ele mesmo "
+                        "chama depois. A cadência volta na próxima resposta da IA."), gravidade="info")
+        if (horas := agente_fu.espera_na_fala(ultima_fala)) and not await self._ja_adiou(f):
+            return await self._adiar(f, config, agente_fu.Decisao("adiar_followup", horas, "lead pediu para esperar",
+                                                                  decidiu=True), ultima_fala)
         decisao = agente_fu.Decisao() if sem_ia or not config.decidir else await self._decidir(f, lead, config, total, historico)
         if decisao.funcao == "adiar_followup" and not await self._ja_adiou(f):
             return await self._adiar(f, config, decisao, ultima_fala)

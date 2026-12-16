@@ -271,3 +271,14 @@ async def test_nota_do_followup_vai_antes_da_mensagem():
             raise RuntimeError("fora do ar")
 
     assert await s._nota_antes_do_envio(Quebrada(), {"id": "f1", "passo": 0}, lead, 2) is False   # vai pela fila depois
+
+
+def test_recusa_e_espera_na_ultima_fala_decidem_sem_o_agente():
+    # Conferência de 16/12 (Paloma ffe1e44f e 4e6bbf18, DR PREV 4ded8165)
+    assert agente.recusa_na_fala("Mas deixa, moça, não tenta mais")
+    assert agente.recusa_na_fala("Vou analisar e te chamo qualquer coisa")
+    assert not agente.recusa_na_fala("não quero perder o prazo")
+    assert not agente.recusa_na_fala("sim, pode seguir")
+    assert agente.espera_na_fala("Amanhã eu vou, de manhã eu vou continuar") == 24.0
+    assert agente.espera_na_fala("estou no trabalho, falo depois") is None
+    assert agente.espera_na_fala("ok") is None

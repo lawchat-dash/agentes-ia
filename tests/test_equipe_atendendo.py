@@ -27,6 +27,15 @@ def test_equipe_que_falou_ha_muito_tempo_nao_segura():
     assert not Pipeline._equipe_atendendo([_m("lead", "oi", 600), _m("humano", "Me manda o laudo?", 4 * 60)])
 
 
+def test_equipe_que_reativa_lead_parado_depois_da_ia_nao_segura():
+    # Viana CCIA-3010 (16/12): retomada da IA ontem, a equipe puxou o lead hoje e ele respondeu
+    hist = [_m("lead", "Jean", 1400), _m("ia", "Qual era a sua profissão na época do acidente?", 1340),
+            _m("humano", "Bom dia, vamos conversar sobre seu auxílio acidente?", 50), _m("lead", "Já consegui dar entrada", 3)]
+    assert not Pipeline._equipe_atendendo(hist)
+    # a equipe respondendo à última mensagem do lead continua segurando
+    assert Pipeline._equipe_atendendo(hist + [_m("humano", "Que ótimo! Me conta como foi?", 2)])
+
+
 def _entrada(novas, historico=(), midias=None):
     return turno.Entrada(escritorio="Coelho Advogados", agente="Laura", etapa="sdr", novas=list(novas),
                          historico=list(historico), midias_roteiro=midias or {})
@@ -56,7 +65,7 @@ def test_cliente_antigo_pela_fala():
         assert not turno._cliente_antigo_pela_fala(_entrada([fala])), fala
 
 
-async def test_lead_responde_a_equipe_e_a_ia_fica_calada_mesmo_com_a_pausa_vencida():
+async def test_pausa_vencida_sem_resposta_da_equipe_a_ia_responde():
     from datetime import datetime, timezone
     from tests.test_pipeline import CANAL, LEAD, SIMPLES, montar, webhook
 
@@ -71,9 +80,30 @@ async def test_lead_responde_a_equipe_e_a_ia_fica_calada_mesmo_com_a_pausa_venci
     lead.pausado_ate = datetime.now(timezone.utc) - timedelta(seconds=1)      # os 15 min venceram
     await atendimento.receber(webhook("é hérnia de disco"))
     await atendimento.aguardar_esperas()
-    assert len(helena.enviadas) == enviadas                                  # a equipe segue: a IA não fala por cima
-    turno_final = [t for t in repo.turnos.values()][-1]
-    assert turno_final["situacao"] == "silencio" and turno_final["motivo"] == "equipe_atendendo"
+    # Dono (16/12): a pausa venceu e a equipe não respondeu a última mensagem do lead: a IA volta e responde.
+    assert len(helena.enviadas) > enviadas
+
+
+async def test_mensagem_durante_a_pausa_e_respondida_quando_a_pausa_vence():
+    """Dono (16/12, Viana CCIA-2973): o lead escreveu na pausa da equipe e ninguém respondeu: vencida a pausa, a IA
+    responde a mensagem que ficou pendente (sem o lead precisar escrever de novo)."""
+    from datetime import datetime, timezone
+    from tests.test_pipeline import CANAL, LEAD, SIMPLES, montar, webhook
+
+    atendimento, repo, helena = montar(SIMPLES)
+    await atendimento.receber(webhook("oi"))
+    await atendimento.aguardar_esperas()
+    await atendimento.receber(webhook("Vamos seguir com seu auxílio?", de=CANAL, para=LEAD, direcao="TO_HUB",
+                                      origem="DEFAULT", evento="MESSAGE_SENT"))
+    enviadas = len(helena.enviadas)
+    await atendimento.receber(webhook("Sim, pode ser"))
+    await atendimento.aguardar_esperas()
+    lead = next(iter(repo.leads.values()))
+    assert len(helena.enviadas) == enviadas                       # na pausa: calada
+    assert await repo.responder_apos(lead.id) is not None         # e marcada para quando a pausa vence
+    lead.pausado_ate = datetime.now(timezone.utc) - timedelta(seconds=1)
+    await atendimento.processar(lead.id)
+    assert len(helena.enviadas) > enviadas                        # pausa vencida, sem resposta da equipe: a IA responde
 
 
 async def test_banco_so_leitura_nao_deixa_o_lead_sem_resposta():

@@ -190,3 +190,9 @@ async def test_sai_e_volta_depois_vira_pausa_com_resposta_curta():
     conteudo = [p["conteudo"] for p in modelo.pedidos if p["papel"] == "etapa"][0]
     assert turno.LINHA_PAUSA_VOLTA_DEPOIS in conteudo
     assert [m["texto"] for m in saida.mensagens] == ["Combinado, fico no aguardo 💛"]
+
+
+def test_marca_de_citacao_sai_da_fala():
+    from app.cerebro import formatador
+    assert formatador.limpar("o que conta é como você trabalhava na época. [1]") == "o que conta é como você trabalhava na época."
+    assert "[1/3]" not in formatador.limpar("[1/3] Oi")

@@ -158,3 +158,34 @@ def test_contato_interno_pausa_sem_resposta_e_avisa_a_equipe():
     religada = entrada(["opa, tudo certo?"], prod=AA, fatos={turno.MARCA_CONTATO_INTERNO: True},
                        historico=tarefa.historico)
     assert not turno._contato_interno(religada)
+
+
+def test_lead_chamando_o_dono_do_escritorio_nao_e_contato_interno():
+    e = entrada(["Oi Elson, o escritório de vocês é de BH?"], prod=AA, nomes_da_equipe=["Elson A."])
+    e.escritorio = "ELSON ALMEIDA"
+    assert not turno._contato_interno(e)
+
+
+def test_auxilio_doenca_no_passado_nao_vira_ainda_recebe():
+    e = entrada(["depois eu entrei no INSS e acabei recebendo por um bom tempo auxílio de doença"], prod=AA)
+    assert not turno._ainda_recebe_auxilio_doenca(e, AA, turno.Saida())
+    e = entrada(["ainda estou recebendo o auxílio-doença"], prod=AA)
+    assert turno._ainda_recebe_auxilio_doenca(e, AA, turno.Saida())
+
+
+def test_bom_dia_nao_vira_pausa_temporaria():
+    # Viana CCIA-2965 (16/12): "Bom dia!!!" depois de "tá corrido, assim que acalmar chamo" (14/12)
+    assert not turno._PEDIDO_DE_TEMPO.search(turno.normalizar_texto("Bom dia!!!"))
+    assert turno._PEDIDO_DE_TEMPO.search(turno.normalizar_texto("tá corrido, assim que acalmar eu chamo"))
+    assert turno._PEDIDO_DE_TEMPO.search(turno.normalizar_texto("não me mande mensagem por agora"))
+
+
+def test_passagem_para_o_closer_sem_pergunta_ganha_a_licenca():
+    # Viana 97ead8fd (16/12): "Sou a Michelle..." + "Maravilha! Nós podemos te ajudar no seu caso." e a conversa parou
+    saida = turno.Saida()
+    msgs = [{"tipo": "texto", "texto": "Sou a Michelle, do Viana Advogados."},
+            {"tipo": "texto", "texto": "Maravilha! Nós podemos te ajudar no seu caso.", "fixa": True}]
+    novas = turno._passagem_com_pergunta(saida, msgs, AA, "sdr")
+    assert novas[-1]["texto"] == "Posso te explicar como funciona o Auxílio-Acidente?"
+    com_pergunta = msgs[:1] + [{"tipo": "texto", "texto": "Posso te explicar como funciona o Auxílio-Acidente?"}]
+    assert turno._passagem_com_pergunta(saida, com_pergunta, AA, "sdr") == com_pergunta

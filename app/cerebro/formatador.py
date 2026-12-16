@@ -92,6 +92,8 @@ def limpar(texto: str) -> str:
     texto = re.sub(r"[ \t]*\[\[[A-Z0-9_]+\]\][ \t]*", " ", texto)
     # 14/12 (Fernando, 5c93d3af): "[1/2] Você já recebe algum benefício...?" chegou ao lead (numeração de partes).
     texto = re.sub(r"(?m)^[ \t]*[\[(]\d{1,2}/\d{1,2}[\])][ \t]*", "", texto)
+    # Marca de citação da base de conhecimento ("...na época. [1]", Coelho 722e4974, 16/12) não vai ao lead.
+    texto = re.sub(r"[ \t]*\[\d{1,2}\](?!\()", "", texto)
     texto = re.sub(r"[ \t]*\[(?:enviando|envio|mandando|anexo|inserir|insira)\b[^\]\n]*\][ \t]*", " ", texto, flags=re.I)
     texto = re.sub(r"\[nome d[oa] (?:benefici[aá]ri[oa]|crian[cç]a|filh[oa]|idos[oa]|pessoa)\]", "quem vai receber", texto,
                    flags=re.I)

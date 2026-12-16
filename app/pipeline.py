@@ -1355,7 +1355,10 @@ class Atendimento:
 
             pausa_antes = lead.motivo_estado if lead.estado == "pausado" else None
             lead = await self._religar_se_venceu(lead)
-        if pausa_antes == "humano_assumiu" and lead.estado == "ativo":
+        if pausa_antes == "humano_assumiu" and lead.estado == "ativo" and not (
+                modo != "laboratorio" and self._equipe_atendendo(
+                    sorted([*(historico or []), *pendentes], key=lambda m: m.enviada_em or agora()),
+                    self._horas_equipe_atendendo(agente), await self._religada_em(lead.id))):
             # A pausa do atendente acabou e a IA volta sozinha: nota interna (segundo plano, não atrasa a resposta).
             self._em_segundo_plano("nota_ia_voltou", self._nota_interna(
                 escritorio, lead, f"{lead.id}:nota:ia_voltou:{self._carimbo()}", self.NOTA_IA_VOLTOU), escritorio, lead, None)
@@ -1400,7 +1403,9 @@ class Atendimento:
                 and await self._equipe_falou_por_ultimo(id_lead, pendentes, historico):
             fora_do_horario = "equipe_respondeu"     # guardadas na desativação e já respondidas pela equipe: silêncio
         if modo != "laboratorio" and lead.estado == "ativo" and not fora_do_horario \
-                and self._equipe_atendendo(historico, self._horas_equipe_atendendo(agente), await self._religada_em(lead.id)):
+                and self._equipe_atendendo(sorted([*(historico or []), *pendentes],
+                                                  key=lambda m: m.enviada_em or agora()),
+                                           self._horas_equipe_atendendo(agente), await self._religada_em(lead.id)):
             fora_do_horario = "equipe_atendendo"     # a equipe está conduzindo a conversa: a IA não fala por cima
         abrir =self.repo.abrir_turno(lead=lead, modo=modo, etapa_antes=etapa.codigo if etapa else None)
         preparo: dict[str, Any] | None = None
@@ -1470,7 +1475,15 @@ class Atendimento:
         if not motivo:                               # vale também no modo teste: teste também gasta
             motivo = self._valor(preparo["consumo"]) if preparo else await self._conferir_consumo(escritorio)
         if motivo:
-            await self.repo.marcar_no_turno(ids_lote, id_turno)
+            volta = lead.pausado_ate if (motivo == "lead_pausado" and lead.motivo_estado == "humano_assumiu"
+                                         and modo != "laboratorio") else None
+            if volta:
+                # Dono (16/12, Viana CCIA-2973): o lead escreveu durante a pausa da equipe. A mensagem fica pendente e,
+                # quando a pausa vence, a IA responde (se a equipe responder antes, o turno fica em "equipe_respondeu").
+                # A varredura de cada minuto (retomar_pendentes) pega o prazo gravado no banco: nada fica em memória.
+                await self._marcar_resposta(id_lead, max(volta, agora()) + timedelta(seconds=30))
+            else:
+                await self.repo.marcar_no_turno(ids_lote, id_turno)
             await self.repo.fechar_turno(id_turno, situacao="silencio", motivo=motivo,
                                          etapa_depois=etapa.codigo if etapa else None, contexto=None, resposta=None)
             self._descartes.pop(id_lead, None)
@@ -1721,6 +1734,11 @@ class Atendimento:
             passos.append(seguro("nota_atendimento_iniciado", self._nota_interna(
                 escritorio, lead, f"{lead.id}:nota:atendimento_iniciado",
                 self._texto_atendimento_iniciado(escritorio, agente, entrada, saida))))
+        if modo != "laboratorio" and saida.contexto.get("partes_entregues") \
+                and sum(m.get("autor") == "você" for m in entrada.historico) < 8:
+            # 16/12 (Viana "jose carlos"): a 1ª resposta foi cortada por um deploy, as partes saíram pela retomada e a
+            # etiqueta do agente nunca entrou. Nas primeiras respostas ela é conferida de novo (a chave única da ação
+            # impede repetir).
             passos.append(seguro("etiqueta_do_agente", self._etiqueta_do_agente(escritorio, agente, lead)))
         if modo != "laboratorio" and lead.id_sessao_helena:
             passos.append(seguro("nota_dados_contrato", self._nota_dados_contrato(escritorio, agente, lead, saida)))
@@ -2488,15 +2506,20 @@ class Atendimento:
             # A equipe religou a IA (botão ou painel): o que ela falou antes disso não segura mais a IA (teste e2e, 10/12:
             # religada pelo botão, a IA ficou calada por "equipe_atendendo").
             limite = desde
+        # Dono (16/12, Viana): passou a pausa e a equipe não respondeu a última mensagem do lead, a IA volta e responde.
+        # Só segura a IA a fala da equipe que veio DEPOIS da última mensagem do lead (a equipe respondeu e segue).
         lead_ja_falou = False
         primeira_do_lead = None
+        equipe_depois_do_lead = False
         for m in (historico or [])[-40:]:
-            if getattr(m, "autor", None) == "lead":
+            autor = getattr(m, "autor", None)
+            if autor == "lead":
                 lead_ja_falou = True
                 primeira_do_lead = primeira_do_lead or m.enviada_em
+                equipe_depois_do_lead = False
             elif lead_ja_falou and cls._fala_real_da_equipe(m, primeira_do_lead) and m.enviada_em and m.enviada_em >= limite:
-                return True
-        return False
+                equipe_depois_do_lead = True
+        return equipe_depois_do_lead
 
     async def _religada_em(self, id_lead: str) -> Any:
         ler = getattr(self.repo, "religada_em", None)

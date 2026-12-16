@@ -196,6 +196,12 @@ def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
 # PRAZO FINAL: 11/12/2026", "(Documentos no drive)") e uma pessoa falando com a Manoela da equipe ("oi Manu", "tá joia,
 # Manu!") receberam a apresentação e "em que mês e ano aconteceu o acidente?". Mensagem com cara de tarefa interna, ou
 # que chama alguém da equipe pelo nome, não é de lead: a IA não responde, sai da conversa e a equipe é avisada.
+# Pedido de tempo na mensagem NOVA do lead (a pausa temporária do extrator só vale com ele).
+_PEDIDO_DE_TEMPO = re.compile(r"\b(?:depois|mais tarde|amanha|agora nao|agora n|por enquanto|corrid\w*|ocupad\w*|"
+                              r"trabalh\w*|volto|retomo|chamo|aviso|te falo|tempo|calma|aguard\w*|esper\w*|semana|"
+                              r"mes que vem|nao (?:me )?mand\w*|para(?:r)? de mandar|viaj\w*|hospital|medico|internad\w*|"
+                              r"dirigindo|nao posso|nao da|nao consigo|outra hora|outro dia|quando (?:eu )?puder|"
+                              r"melhorar|resolver|acalmar)\b")
 MARCA_CONTATO_INTERNO = "_contato_interno_avisado"
 _TAREFA_INTERNA = re.compile(r"\bprazo final\b|\bpedir (?:ao|a|para o|para a|pro|pra) (?:autor|autora)\b|\bparte autora\b|"
                              r"\bdocumentos (?:estao )?no drive\b")
@@ -246,8 +252,11 @@ def _contato_interno(entrada: Entrada) -> str:
     da_ia = (normalizar_texto(entrada.agente or "").split() or [""])[0]
     lead = (normalizar_texto(str(entrada.fatos.get("nome") or "")).split() or [""])[0]
     equipe = {normalizar_texto(str(x)).split()[0] for x in entrada.nomes_da_equipe or [] if normalizar_texto(str(x))}
+    # "Oi Elson" num escritório "ELSON ALMEIDA" é o lead chamando o advogado dono, não alguém de dentro (Elson 9d24156c,
+    # 16/12: a lead perguntou se o escritório era de BH e a IA saiu da conversa).
+    do_escritorio = set(normalizar_texto(entrada.escritorio or "").split())
     for chamado in chamados_pelo_nome(novas):
-        if chamado in (da_ia, lead):
+        if chamado in (da_ia, lead) or chamado in do_escritorio:
             continue
         if any(_e_da_equipe(chamado, nome) for nome in equipe if nome != da_ia):
             return f"chamou {chamado}"
@@ -787,6 +796,15 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # BPC P18: "Sair", "Stop", "Descadastrar" sozinhos (o extrator nem sempre marcava).
         extracao.intencoes["pediu_para_parar"] = True
         saida.intencoes = extracao.intencoes
+    if extracao.intencoes.get("pausa_temporaria") and not _PEDIDO_DE_TEMPO.search(
+            normalizar_texto(" ".join(str(t or "") for t in entrada.novas))):
+        # 16/12 (Viana CCIA-2965): o lead voltou com "Bom dia!!!" e o extrator leu o "tá corrido, assim que acalmar chamo"
+        # de dois dias antes: a IA respondeu "cuide disso com calma" e jogou a retomada 30 dias para frente.
+        extracao.intencoes["pausa_temporaria"] = False
+        saida.intencoes = extracao.intencoes
+        saida.eventos.append(_evento("pausa_temporaria_recusada", "info", "lawchat",
+                                     "Pausa temporária sem pedido de tempo na mensagem nova do lead: a conversa segue.",
+                                     texto=" ".join(entrada.novas)[:200]))
     if (_vai_procurar(entrada.novas) or _sai_e_volta_depois(entrada.novas)) \
             and not extracao.intencoes.get("pausa_temporaria"):
         extracao.intencoes["pausa_temporaria"] = True
@@ -2280,6 +2298,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         destino = ""
     if destino:
         saida.mensagens = _com_frase_de_troca(saida, saida.mensagens, destino, papeis, etapa)
+    if destino == "closer":
+        saida.mensagens = _passagem_com_pergunta(saida, saida.mensagens, produto, etapa)
     saida.mensagens = _pedido_do_proprio(saida, saida.mensagens)
     saida.mensagens = _sem_genero_neutro(entrada, saida, saida.mensagens)
     if etapa == "contratos" and not destino:
@@ -7124,6 +7144,10 @@ _AINDA_RECEBE_AD = re.compile(
     r"\b(?:por incapacidade|incapacidade temporaria|doenca|b31|b91)\b"
     r"|\b(?:recebo|recebendo)\b[^.!?\n]{0,15}\b(?:b31|b91)\b"
     r"|\b(?:estou|to|tou|sigo|continuo|ainda)\b[^.!?\n]{0,10}\bencostad\w*")
+# "acabei recebendo por um bom tempo auxílio de doença" é passado (Coelho eaa3a075, 16/12: virou "ainda recebe" e a IA
+# disse "o auxílio-acidente começa quando o auxílio-doença acabar. Assinando agora...").
+_JA_RECEBEU = re.compile(r"\b(?:acabei|fiquei|cheguei|recebi|recebia|na epoca|naquela epoca|por um (?:bom )?tempo|"
+                         r"por (?:uns|alguns) (?:meses|anos)|durante \w+)\b")
 _NAO_RECEBE_MAIS = re.compile(r"\b(?:nao|nunca|parou|parei|cortaram|cortou|cessou|cessaram|acabou|terminou|mais)\b")
 ORIENTACAO_AINDA_RECEBE_AUXILIO_DOENCA = (
     "O lead disse que AINDA recebe o auxílio-doença (auxílio por incapacidade). Regra do escritório: o caso segue agora "
@@ -7145,7 +7169,8 @@ def _ainda_recebe_auxilio_doenca(entrada: Entrada, produto: Any, saida: Saida) -
         for achado in _AINDA_RECEBE_AD.finditer(normal):
             volta = normal[max(0, achado.start() - 15):achado.end()]
             depois = normal[achado.end():achado.end() + 20]
-            if _NAO_RECEBE_MAIS.search(volta) or re.search(r"\bacidente\b", achado.group(0) + " " + depois):
+            if (_NAO_RECEBE_MAIS.search(volta) or _JA_RECEBEU.search(volta + " " + depois)
+                    or re.search(r"\bacidente\b", achado.group(0) + " " + depois)):
                 continue
             _gravar_controle(saida, MARCA_AINDA_RECEBE_AD, "sim")
             return True
@@ -9963,6 +9988,24 @@ def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: 
         # podemos ajudar no seu caso.". A entrada vem antes da pergunta de licença, que fecha a resposta.
         return list(mensagens[:-1]) + frase_msgs + [mensagens[-1]]
     return list(mensagens) + frase_msgs
+
+
+_NOME_DO_BENEFICIO = {"auxilio_acidente": "o Auxílio-Acidente", "salario_maternidade": "o Salário-Maternidade",
+                      "bpc_infantil": "o BPC", "bpc_idoso": "o BPC", "bpc_geral": "o BPC"}
+
+
+def _passagem_com_pergunta(saida: Saida, mensagens: list[dict[str, Any]], produto: Any, etapa: str) -> list[dict[str, Any]]:
+    """Passagem para o Closer que termina sem pergunta ("Sou a Michelle..." + "Maravilha! Nós podemos te ajudar no seu
+    caso."): o lead não tinha o que responder e a conversa parou (Viana 97ead8fd e Gasparotto 94349c47, 16/12). O motor
+    fecha com a licença do roteiro, como nas passagens que deram certo."""
+    textos = [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]
+    if not textos or any("?" in t for t in textos):
+        return mensagens
+    beneficio = _NOME_DO_BENEFICIO.get(_familia(produto), "o benefício")
+    saida.eventos.append(_evento("passagem_sem_pergunta", "info", "lawchat",
+                                 "A passagem para o Closer terminava sem pergunta: o sistema incluiu a licença do roteiro.",
+                                 etapa=etapa))
+    return list(mensagens) + [{"tipo": "texto", "texto": f"Posso te explicar como funciona {beneficio}?"}]
 
 
 def _termina_pedindo_licenca(mensagens: list[dict[str, Any]]) -> bool:
