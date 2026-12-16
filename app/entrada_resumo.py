@@ -117,7 +117,7 @@ def criar_app(leitor: Any = None, modelo: Any = None, helena: Any = None) -> Fas
     async def estado(pedido: Request) -> JSONResponse:
         if not chave_ok(pedido):
             return _resposta(sem_chave, 401)
-        return _resposta(await servico.estado(app.state.leitor, dict(pedido.query_params)))
+        return _resposta(await servico.estado(app.state.leitor, dict(pedido.query_params), app.state.helena))
 
     @app.post("/gerar")
     async def gerar(pedido: Request) -> JSONResponse:

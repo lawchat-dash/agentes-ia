@@ -483,6 +483,31 @@ class ClienteHelena:
         # Nunca menos que a pausa padrão do 429 (a Helena conta 200 chamadas a cada 5 s), nunca mais que o teto.
         return max(0.0, min(max(pedida, self._pausa_429_s), self._pausa_maxima_s))
 
+    async def _ler(self, token: str, caminho: str, params: dict[str, Any]) -> dict[str, Any]:
+        resposta = await self._http.get(f"{self._url}/{caminho}", params=params,
+                                        headers={"Authorization": _autorizacao(token), "Accept": "application/json"})
+        if resposta.status_code >= 300:
+            raise ErroHelena(f"HTTP {resposta.status_code}")
+        dados = resposta.json()
+        return dados if isinstance(dados, dict) else {}
+
+    async def sessoes_do_contato(self, *, token: str, id_contato: str, maximo: int = 50) -> list[dict[str, Any]]:
+        """Atendimentos do contato (id, channelId, datas). Só leitura: o resumo usa para o lead antigo, sem conversa no
+        banco (migrado do n8n)."""
+        dados = await self._ler(token, "chat/v1/session", {"ContactId": id_contato, "PageSize": maximo})
+        return [s for s in dados.get("items") or [] if isinstance(s, dict) and s.get("id")]
+
+    async def mensagens_da_sessao(self, *, token: str, id_sessao: str, maximo_paginas: int = 20) -> list[dict[str, Any]]:
+        """Mensagens do atendimento, página por página (100 por página, até `maximo_paginas`). Só leitura."""
+        itens: list[dict[str, Any]] = []
+        for pagina in range(1, maximo_paginas + 1):
+            dados = await self._ler(token, f"chat/v1/session/{id_sessao}/message", {"PageSize": 100, "PageNumber": pagina})
+            novos = [m for m in dados.get("items") or [] if isinstance(m, dict)]
+            itens += novos
+            if not novos or not dados.get("hasMorePages"):
+                break
+        return itens
+
     async def nota(self, *, token: str, id_sessao: str, texto: str) -> None:
         """Nota interna no atendimento (só a equipe vê). Uma tentativa: quem chama decide o que fazer se falhar."""
         resposta = await self._http.post(

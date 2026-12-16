@@ -494,3 +494,59 @@ async def test_ponta_a_ponta_nota_na_helena_e_cobranca_no_saldo():
         await helena.fechar()
         await pool.execute("delete from agentesia_escritorios where nome = 'Escritório Ouro'")
         await fechar_pool(pool)
+
+
+# ----------------------------------------------------------------------------- lead antigo: conversa da Helena (16/12)
+class HelenaComHistorico(HelenaFalsa):
+    """Helena que também devolve os atendimentos do contato e as mensagens de cada um (formato da API)."""
+
+    def __init__(self, sessoes, mensagens, falha_leitura=False):
+        super().__init__()
+        self.sessoes, self.mensagens, self.falha_leitura, self.leituras = sessoes, mensagens, falha_leitura, 0
+
+    async def sessoes_do_contato(self, *, token, id_contato):
+        self.leituras += 1
+        if self.falha_leitura:
+            raise RuntimeError("HTTP 500")
+        return self.sessoes
+
+    async def mensagens_da_sessao(self, *, token, id_sessao):
+        return self.mensagens.get(id_sessao, [])
+
+
+def _item(id_, direcao, texto, horas_atras, origem="API"):
+    return {"id": id_, "type": "TEXT", "direction": direcao, "origin": origem, "text": texto,
+            "createdAt": (AGORA - timedelta(hours=horas_atras)).isoformat().replace("+00:00", "Z")}
+
+
+async def test_lead_antigo_sem_mensagem_no_banco_le_a_conversa_da_helena():
+    servico._LIDAS_DA_HELENA.clear()
+    helena = HelenaComHistorico(
+        sessoes=[{"id": "s1", "channelId": "c1", "createdAt": "2026-12-15T10:00:00Z"},
+                 {"id": "s0", "channelId": "c1", "createdAt": "2026-11-01T10:00:00Z"},
+                 {"id": "outro", "channelId": "c2", "createdAt": "2026-12-16T10:00:00Z"}],
+        mensagens={"s0": [_item("a", "FROM_HUB", "Oi, quero o BPC do meu filho", 400)],
+                   "s1": [_item("b", "TO_HUB", "Qual a renda da família?", 20),
+                          _item("c", "FROM_HUB", "Mandei o laudo", 0.5),
+                          _item("d", "TO_HUB", "*Carla*:\nRecebi!", 0.4, origem="DEFAULT")],
+                   "outro": [_item("x", "FROM_HUB", "conversa de outro número", 1)]})
+    leitor, modelo = LeitorFalso(_contexto(mensagens=[])), _modelo()
+    r = await servico.gerar(leitor, modelo, helena, {**IDS, "tipo": "total"}, agora=AGORA)
+    assert r.status == 200 and r.nota_enviada
+    conteudo = modelo.pedidos[0]["conteudo"]
+    assert "LEAD: Oi, quero o BPC" in conteudo and "ATENDENTE: Qual a renda" in conteudo and "Mandei o laudo" in conteudo
+    assert "outro número" not in conteudo                                          # só o canal do atendimento aberto
+    assert conteudo.index("Oi, quero o BPC") < conteudo.index("Mandei o laudo")      # em ordem
+    e = await servico.estado(leitor, IDS, helena)
+    assert e["estimativas"]["total"]["mensagens"] == 4                            # (a tela usa a hora real)
+    assert helena.leituras == 1                                                    # a leitura serve à tela e ao gerar
+
+
+async def test_com_mensagem_no_banco_nao_le_a_helena_e_falha_da_helena_nao_derruba():
+    servico._LIDAS_DA_HELENA.clear()
+    helena = HelenaComHistorico([], {})
+    await servico.gerar(LeitorFalso(_contexto()), _modelo(), helena, {**IDS, "tipo": "total"}, agora=AGORA)
+    assert helena.leituras == 0
+    quebrada = HelenaComHistorico([], {}, falha_leitura=True)
+    r = await servico.gerar(LeitorFalso(_contexto(mensagens=[])), _modelo(), quebrada, {**IDS, "tipo": "total"}, agora=AGORA)
+    assert (r.status, r.texto) == (200, servico.SEM_MENSAGENS)

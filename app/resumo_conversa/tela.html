@@ -565,7 +565,7 @@
   function caixaEstimativa(codigo) {
     const e = est(codigo);
     if (!e) return `<div class="alerta" style="margin:0;background:var(--surface-2);color:var(--ink-2)">${I.alerta}<div>Usa os créditos de IA do escritório.</div></div>`;
-    if (!e.mensagens) return `<div class="alerta" style="margin:0">${I.alerta}<div>Não há mensagens neste período. Nada será cobrado.</div></div>`;
+    if (!e.mensagens) return `<div class="alerta" style="margin:0">${I.alerta}<div>Não há mensagens deste lead neste período. Escolha um período maior.</div></div>`;
     const temSaldo = typeof estado.saldo_brl === "number";
     const valor = reais(e.brl).replace("R$", "").trim();
     const fatia = temSaldo && estado.saldo_brl > 0 ? Math.min(100, (e.brl / estado.saldo_brl) * 100) : 0;
@@ -590,6 +590,8 @@
       corpo: caixaEstimativa(codigo),
       pe: `<span class="sp"></span><button class="btn ghost" id="m-nao">Cancelar</button><button class="btn pri" id="m-sim">${I.pers} Gerar resumo</button>` });
     $("m-nao").onclick = fechar;
+    const vazio = est(codigo);
+    if (vazio && !vazio.mensagens) { $("m-sim").disabled = true; $("m-sim").title = "Não há mensagens neste período"; return; }
     $("m-sim").onclick = () => gerar(nome, ic, pedido);
   }
 
