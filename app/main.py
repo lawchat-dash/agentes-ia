@@ -293,6 +293,7 @@ from app.gestao.rotas_relatorios import api as api_relatorios; app.include_route
 from app.gestao.rotas_controle_ia import api as api_controle_ia; app.include_router(api_controle_ia)  # noqa: E402,E702  bolinha da IA na Central
 from app.gestao.rotas_avisos import api as api_avisos; app.include_router(api_avisos)  # noqa: E402,E702  Avisos no WhatsApp (conta e catálogo)
 from app.gestao.rotas_inlead import api as api_inlead; app.include_router(api_inlead)  # noqa: E402,E702  Integrações › Inlead (026)
+from app.gestao.rotas_agendador import api as api_agendador; app.include_router(api_agendador)  # noqa: E402,E702  Mensagens agendadas (029)
 from app.gestao.rotas_dados_escritorio import api as api_dados_escritorio; app.include_router(api_dados_escritorio)  # noqa: E402,E702  Dados do escritório e etapas do CRM (Primeiros passos)
 from app.gestao.rotas_resumo_contrato import api as api_resumo_contrato; app.include_router(api_resumo_contrato)  # noqa: E402,E702  Ferramentas > Resumo de contrato
 from app.gestao.rotas_reprocessar import api as api_reprocessar; app.include_router(api_reprocessar)  # noqa: E402,E702  Conversas > Responder agora

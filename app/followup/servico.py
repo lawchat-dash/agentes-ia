@@ -92,6 +92,21 @@ HISTORICO = 40                       # mensagens da conversa que os dois agentes
 NOTA_ENVIO = "🔁 Follow-up {n} de {total} enviado às {hora} pelo agente {agente} (etapa {etapa})."
 
 
+async def tem_mensagem_agendada(conexao: Any, id_escritorio: Any, telefone: str | None) -> bool:
+    """O contato tem mensagem na fila do Mensagem Agendada (ainda por sair) ou está numa sequência rodando? Sem a
+    migração 029 (tabelas do agendador), responde não."""
+    if not telefone:
+        return False
+    try:
+        return bool(await conexao.fetchval(
+            """select exists(select 1 from agentesia_agendador_itens where id_escritorio = $1::uuid and telefone = $2
+                             and situacao in ('pendente', 'aguardando', 'enviando'))
+                   or exists(select 1 from agentesia_agendador_execucoes where id_escritorio = $1::uuid and telefone = $2
+                             and situacao = 'ativa')""", str(id_escritorio), telefone))
+    except asyncpg.UndefinedTableError:
+        return False
+
+
 def _fuso() -> Any:
     from app.notificacoes import fuso
     return fuso()
@@ -678,6 +693,10 @@ class Disparador:
             "order by registrada_em desc limit 3", f["id_lead"])
         if envios and all(e["situacao_envio"] == "falhou" for e in envios):
             return "whatsapp_nao_entrega"
+        if await tem_mensagem_agendada(self._pool, lead["id_escritorio"], lead["telefone_normalizado"]):
+            # Dono, 16/12: a equipe programou mensagens (Mensagem Agendada) para este contato. O follow-up da IA não
+            # entra no meio: cancela o toque (a cadência recomeça na próxima resposta da IA, como em equipe_falou).
+            return "mensagem_agendada"
         from app import cobranca
         if await cobranca.bloqueado(self._pool, lead["id_escritorio"]):
             # Saldo da IA acabou: cancela (não adia). Quando o crédito voltar não sai uma rajada de follow-ups

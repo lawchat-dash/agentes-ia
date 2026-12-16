@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, BellRing, Library, Lock } from "lucide-react";
+import { ArrowRight, BellRing, CalendarClock, Library, Lock } from "lucide-react";
 import { Cabecalho } from "../componentes/ui";
 import SpotlightCard from "@/components/reactbits/SpotlightCard";
 import "../estilo-ferramentas.css";
@@ -11,13 +11,16 @@ export function TelaFerramentas() {
   return (
     <>
       <Cabecalho eyebrow="Recursos extras" titulo="Ferramentas"
-        texto="Recursos extras para potencializar seus agentes: avisos e mídias num só lugar." />
+        texto="Recursos extras para potencializar seus agentes: avisos, mídias e mensagens agendadas num só lugar." />
       <div className="fer-grade">
         {/* Central de notificações e Avisos no WhatsApp num cartão só (dono, 11/12): os avisos ficam dentro da central. */}
         <Cartao icone={<BellRing />} cor="#00A32C" titulo="Central de notificações" novo onClick={() => navegar("/ferramentas/notificacoes")}
           texto="Acompanhe ao vivo o que acontece com os leads (qualificados, contratos, quem precisa da equipe) e escolha o que avisar no WhatsApp." />
         <Cartao icone={<Library />} cor="#7C3AED" titulo="Biblioteca de Mídia" onClick={() => navegar("/ferramentas/midia")}
           texto="Áudios, vídeos e imagens num só lugar, prontos para inserir nos prompts dos agentes." />
+        {/* Mensagem Agendada (dono, 16/12): toda a configuração fica aqui; em Relatórios só o acompanhamento. */}
+        <Cartao icone={<CalendarClock />} cor="#2563EB" titulo="Mensagens agendadas" novo onClick={() => navegar("/ferramentas/mensagens-agendadas")}
+          texto="Sequências que saem sozinhas, com etiqueta e parada quando o contato responde. Agende texto, áudio, imagem, documento ou modelo aprovado, com ou sem IA." />
         {/* "Roteiros de gravação" saiu (pedido do dono, 08/12): o roteiro fica só dentro do produto, na ativação
             (passo Áudios) e no editor do agente. */}
         {/* Resumo de contrato foi para dentro do produto (edição › Contrato), ligado por padrão (dono, 11/12). */}

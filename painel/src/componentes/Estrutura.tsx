@@ -7,7 +7,7 @@ import { estiloDaCentral, estiloDoQuadro, estiloDoQuadroConfig } from "../telas/
 import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { MotionConfig, motion } from "framer-motion";
-import { BarChart3, Cpu, Workflow, Activity, Headset, BellRing, Bot, Building2, ChevronDown, ChevronRight, Home, LayoutGrid, Library, LogOut, Target, Menu, MessagesSquare, ShieldCheck, Wrench, PanelLeftClose, PanelLeftOpen, PlugZap, Search, Settings, Users, Wallet, X, Mic, Trophy, Send } from "lucide-react";
+import { BarChart3, Cpu, Workflow, Activity, Headset, BellRing, Bot, Building2, ChevronDown, ChevronRight, Home, LayoutGrid, Library, LogOut, Target, Menu, MessagesSquare, ShieldCheck, Wrench, PanelLeftClose, PanelLeftOpen, PlugZap, Search, Settings, Users, Wallet, X, Mic, Trophy, Send, CalendarClock } from "lucide-react";
 import { NOME_PAPEL, type Agente } from "../api";
 import iconeLawChat from "@/assets/lawchat-icone.svg";
 import escritaLawChat from "@/assets/lawchat-escrita.svg";
@@ -483,6 +483,7 @@ const GRUPOS_DO_MENU: Record<string, GrupoDoMenu> = {
     filhos: [
       { para: "/relatorios/dashboard", rotulo: "Dashboard", icone: <BarChart3 size={15} /> },
       { para: "/relatorios/followup", rotulo: "Follow-up", icone: <Send size={15} /> },
+      { para: "/relatorios/mensagens-agendadas", rotulo: "Mensagens agendadas", icone: <CalendarClock size={15} /> },
       { para: "/relatorios/campanhas", rotulo: "UTM Campanhas", icone: <Target size={15} /> },
     ],
   },

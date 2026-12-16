@@ -1,0 +1,496 @@
+"""Mensagem Agendada (app/agendador): regras de horário, conteúdo, notas, motor de envio (nunca duplicar), parar
+quando o lead responde, a tela do botão e, com AGENTESIA_TESTE_PG_URL, o banco de verdade (migração 029)."""
+
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from app.agendador import regras
+from app.agendador.envio import Motor
+from app.agendador.servico import Agendador, ErroAcesso
+from app.canal.helena_conta import ErroHelenaApi
+
+URL = os.environ.get("AGENTESIA_TESTE_PG_URL")
+SP = regras.fuso()
+
+
+def local(*a) -> datetime:
+    return datetime(*a, tzinfo=SP)
+
+
+# ================================================================================================ regras
+def test_janela_empurra_para_o_proximo_horario_util():
+    janela = {"dias": [0, 1, 2, 3, 4], "inicio": "08:00", "fim": "20:00"}
+    # dentro: fica
+    assert regras.ajustar_a_janela(local(2026, 12, 16, 10, 0), janela) == local(2026, 12, 16, 10, 0).astimezone(timezone.utc)
+    # madrugada: mesmo dia às 8
+    assert regras.ajustar_a_janela(local(2026, 12, 16, 3, 0), janela).astimezone(SP) == local(2026, 12, 16, 8, 0)
+    # depois do fim (quarta 21h): quinta às 8
+    assert regras.ajustar_a_janela(local(2026, 12, 16, 21, 0), janela).astimezone(SP) == local(2026, 12, 17, 8, 0)
+    # sexta 20h em ponto (fim exclusivo): segunda às 8
+    assert regras.ajustar_a_janela(local(2026, 12, 18, 20, 0), janela).astimezone(SP) == local(2026, 12, 21, 8, 0)
+    # sábado: segunda às 8
+    assert regras.ajustar_a_janela(local(2026, 12, 19, 11, 0), janela).astimezone(SP) == local(2026, 12, 21, 8, 0)
+    # sem janela: não mexe
+    assert regras.ajustar_a_janela(local(2026, 12, 19, 3, 0), {}).astimezone(SP) == local(2026, 12, 19, 3, 0)
+
+
+@pytest.mark.parametrize("janela,trecho", [
+    ({"dias": [1], "inicio": "20:00", "fim": "08:00"}, "começar antes"),
+    ({"dias": [1], "inicio": "8h", "fim": "18:00"}, "inicial inválido"),
+    ({"dias": [9], "inicio": "08:00", "fim": "18:00"}, "Dia da semana"),
+])
+def test_janela_impossivel_e_recusada_na_entrada(janela, trecho):
+    with pytest.raises(regras.ErroAgenda, match=trecho):
+        regras.janela_limpa(janela)
+
+
+def test_mes_e_de_calendario_e_passos_contam_do_gatilho():
+    assert regras.somar(local(2026, 1, 31, 9, 0), 1, "mes") == local(2026, 2, 28, 9, 0)
+    assert regras.somar(local(2026, 11, 30, 9, 0), 3, "mes") == local(2027, 2, 28, 9, 0)
+    base = local(2026, 12, 16, 14, 0)        # quarta 14h
+    janela = {"dias": [0, 1, 2, 3, 4], "inicio": "08:00", "fim": "18:00"}
+    passos = [{"qtd": 0, "unidade": "hora"}, {"qtd": 2, "unidade": "dia"}, {"qtd": 5, "unidade": "hora"}]
+    horas = [regras.horario_do_passo(base, p, janela).astimezone(SP) for p in passos]
+    assert horas[0] == local(2026, 12, 16, 14, 0)
+    assert horas[1] == local(2026, 12, 18, 14, 0)          # 2 dias depois do GATILHO (não do passo anterior)
+    assert horas[2] == local(2026, 12, 17, 8, 0)           # 19h cai fora da janela: dia seguinte às 8
+
+
+def test_conteudo_por_tipo_de_canal():
+    assert regras.conteudo_limpo({"tipo": "texto", "texto": " oi "}, "nao_oficial")["texto"] == "oi"
+    with pytest.raises(regras.ErroAgenda, match="Escreva"):
+        regras.conteudo_limpo({"tipo": "texto", "texto": "  "}, "nao_oficial")
+    with pytest.raises(regras.ErroAgenda, match="só existe em número oficial"):
+        regras.conteudo_limpo({"tipo": "modelo_oficial", "id_modelo_oficial": "m1"}, "nao_oficial")
+    with pytest.raises(regras.ErroAgenda, match="Anexe"):
+        regras.conteudo_limpo({"tipo": "imagem", "midia_url": ""}, "nao_oficial")
+    audio = regras.conteudo_limpo({"tipo": "audio", "midia_url": "https://x/a.ogg", "texto": "não vai"}, "nao_oficial")
+    assert audio["texto"] is None                         # áudio sai sem texto
+    modelo = regras.conteudo_limpo({"tipo": "modelo_oficial", "id_modelo_oficial": "m1", "parametros": {"nome": "Ana"}}, "oficial")
+    assert modelo["parametros"] == {"nome": "Ana"}
+    with pytest.raises(regras.ErroAgenda, match="Mensagem 2"):
+        regras.passos_limpos([{"qtd": 1, "unidade": "dia", "tipo": "texto", "texto": "a"}, {"qtd": 1, "unidade": "ano"}], "nao_oficial")
+
+
+def test_notas_e_motivos():
+    agora = local(2026, 12, 16, 10, 0).astimezone(timezone.utc)
+    item = {"tipo": "audio", "midia_nome": "oi.ogg", "agendada_para": agora + timedelta(days=2)}
+    nota = regras.nota_avulsa(item, agora)
+    assert nota.startswith("🎙️ ÁUDIO AGENDADO") and "um áudio (oi.ogg)" in nota and "em 2 dias" in nota
+    assert "sexta-feira" in nota
+    cancel = regras.nota_cancelamento({"tipo": "texto", "texto": "Oi", "agendada_para": agora}, quem="Ana")
+    assert "NÃO será enviada" in cancel and "por Ana" in cancel
+    incerto = regras.nota_cancelamento({"tipo": "modelo_oficial", "agendada_para": agora}, incerto=True)
+    assert "NÃO será" not in incerto and "confira a conversa" in incerto
+    assert "respondeu" in regras.nota_fim_da_sequencia("Follow", "respondeu", canceladas=2)
+    assert "janela de 24 h" in regras.motivo_legivel({"situacao": "falhou", "motivo": "janela de 24 h fechada"})
+    assert "Talvez" in regras.motivo_legivel({"situacao": "conferir", "motivo": "x"})
+
+
+# ================================================================================================ falsos
+class HelenaFalsa:
+    def __init__(self, erro_envio=None, janela="ACTIVE", sessao_id="s1"):
+        self.enviados, self.notas, self.etiquetas, self.erro_envio, self.janela = [], [], [], erro_envio, janela
+        self.sessao_id = sessao_id
+
+    async def enviar_no_atendimento(self, id_sessao, *, texto=None, url_arquivo=None, id_canal=None):
+        if self.erro_envio and (url_arquivo is None or self.erro_envio.motivo != "so_texto"):
+            erro, self.erro_envio = self.erro_envio, (self.erro_envio if self.erro_envio.motivo == "sempre" else None)
+            raise erro
+        self.enviados.append(("sessao", id_sessao, texto, url_arquivo))
+        return f"msg{len(self.enviados)}"
+
+    async def enviar_modelo_no_atendimento(self, id_sessao, id_modelo, parametros=None):
+        self.enviados.append(("modelo", id_sessao, id_modelo, parametros))
+        return "msg-modelo"
+
+    async def enviar_por_numero(self, **k):
+        self.enviados.append(("numero", k))
+        return "msg-numero"
+
+    async def sessao_completa(self, id_sessao):
+        if id_sessao != self.sessao_id:
+            raise ErroHelenaApi("nao_encontrado", id_sessao, 404)
+        return {"id": id_sessao, "janela": self.janela, "id_contato": "c1", "id_canal": "canal1", "telefone": "+55 11 98888-7777",
+                "nome_contato": "Maria"}
+
+    async def nota(self, id_sessao, texto):
+        self.notas.append((id_sessao, texto))
+
+    async def etiquetar(self, id_contato, nomes, remover=False):
+        self.etiquetas.append((id_contato, tuple(nomes), remover))
+
+    async def contato_com_etiqueta(self, **k):
+        self.etiquetas.append(("novo", tuple(k["etiquetas"]), False))
+        return "c-novo"
+
+    async def status_da_mensagem(self, id_mensagem):
+        return {"status": "READ"}
+
+    async def atendente(self, id_usuario):
+        return {"nome": "Ana Atendente"}
+
+    async def garantir_assinatura(self, url, **k):
+        return {"acao": "criada"}
+
+
+class RepoFalso:
+    """Só o que o motor e o servico usam, com a mesma semântica de estado do banco."""
+
+    def __init__(self):
+        self.fila, self.execs, self.seqs = {}, {}, {}
+        self.falhar_marca = False
+        self.respondeu = []
+
+    async def liberado(self):
+        return True
+
+    async def token(self, _):
+        return "tok"
+
+    async def escritorio(self, id_escritorio):
+        return {"id": id_escritorio, "nome": "Escritório", "fuso": "America/Sao_Paulo", "situacao": "ativo", "id_conta_helena": "conta1"}
+
+    async def escritorio_por_conta(self, conta):
+        return await self.escritorio("esc1") if conta == "conta1" else None
+
+    async def canais(self, _):
+        return [{"id": "canal1", "numero": "5511900000000", "tipo": "nao_oficial", "ativo": True, "nome": "Comercial"}]
+
+    async def canal(self, e, c):
+        return next((x for x in await self.canais(e) if x["id"] == c), None)
+
+    async def sequencia(self, _, id_seq):
+        return self.seqs.get(id_seq)
+
+    async def gravar(self, itens, execucao=None):
+        id_exec = None
+        if execucao:
+            id_exec = f"e{len(self.execs) + 1}"
+            self.execs[id_exec] = {**execucao, "id": id_exec, "situacao": "ativa", "etiqueta_posta": False,
+                                       "iniciada_em": regras.agora_utc() - timedelta(seconds=1)}
+        ids = []
+        for item in itens:
+            i = f"i{len(self.fila) + 1}"
+            self.fila[i] = {**item, "id": i, "id_execucao": id_exec, "situacao": "pendente", "tentativas": 0, "envio_iniciado_em": None}
+            ids.append(i)
+        return {"id_execucao": id_exec, "ids": ids}
+
+    async def marcar_etiqueta_posta(self, id_exec, posta=True, id_contato=None):
+        self.execs[id_exec]["etiqueta_posta"] = posta
+        self.execs[id_exec]["id_contato_helena"] = self.execs[id_exec].get("id_contato_helena") or id_contato
+
+    async def execucoes_ativas_do_contato(self, _, telefone, id_contato):
+        return [e for e in self.execs.values() if e["situacao"] == "ativa"
+                and (e["telefone"] == telefone or (id_contato and e.get("id_contato_helena") == id_contato))]
+
+    async def encerrar_execucao(self, _, id_exec, situacao, motivo=None, quem=None):
+        e = self.execs.get(id_exec)
+        if not e or e["situacao"] != "ativa":
+            return None, 0
+        e["situacao"] = situacao
+        n = 0
+        for i in self.fila.values():
+            if i["id_execucao"] == id_exec and i["situacao"] in ("pendente", "aguardando"):
+                i["situacao"], n = "cancelada", n + 1
+        return dict(e), n
+
+    async def etiqueta_em_uso(self, *a):
+        return False
+
+    async def marcar_respondeu(self, _, telefone, quando):
+        self.respondeu.append(telefone)
+
+    async def execucoes_que_terminaram(self):
+        saida = []
+        for e in self.execs.values():
+            meus = [i for i in self.fila.values() if i["id_execucao"] == e["id"]]
+            if e["situacao"] == "ativa" and meus and all(i["situacao"] not in ("pendente", "aguardando", "enviando") for i in meus):
+                saida.append({"id": e["id"], "id_escritorio": "esc1", "nome_sequencia": e["nome_sequencia"],
+                              "com_falha": any(i["situacao"] in ("falhou", "conferir") for i in meus)})
+        return saida
+
+    async def recuperar_presos(self):
+        return {}
+
+    async def reservar(self, limite, lock):
+        agora = regras.agora_utc()
+        lote = [i for i in self.fila.values() if i["situacao"] in ("pendente", "aguardando") and i["agendada_para"] <= agora][:limite]
+        for i in lote:
+            i["situacao"], i["tentativas"], i["envio_iniciado_em"] = "enviando", i["tentativas"] + 1, None
+        return [dict(i, id_escritorio="esc1") for i in lote]
+
+    async def marcar_iniciado(self, id_item):
+        if self.falhar_marca:
+            raise RuntimeError("banco fora")
+        self.fila[id_item]["envio_iniciado_em"] = regras.agora_utc()
+        return True
+
+    async def devolver(self, id_item):
+        self.fila[id_item]["situacao"] = "pendente"
+
+    async def marcar_enviado(self, id_item, id_msg):
+        self.fila[id_item].update(situacao="enviada", id_mensagem_helena=id_msg)
+
+    async def marcar_conferir(self, id_item, motivo, id_msg=None):
+        self.fila[id_item].update(situacao="conferir", motivo=motivo)
+
+    async def marcar_falha(self, id_item, motivo):
+        self.fila[id_item].update(situacao="falhou", motivo=motivo)
+
+    async def adiar(self, id_item, motivo, espera):
+        self.fila[id_item].update(situacao="aguardando", motivo=motivo, agendada_para=regras.agora_utc() + timedelta(seconds=espera))
+
+    async def itens(self, _, telefone=None, limite=100, **k):
+        return [dict(i) for i in self.fila.values() if not telefone or i["telefone"] == telefone], len(self.fila)
+
+    async def execucoes(self, *a, **k):
+        return []
+
+    async def sequencias(self, *a, **k):
+        return list(self.seqs.values())
+
+    async def modelos(self, _):
+        return []
+
+    async def sem_confirmacao(self):
+        return []
+
+    async def escritorios_com_sequencia_ativa(self):
+        return []
+
+    async def atualizar_entrega(self, *a):
+        return 1
+
+
+def montar(helena=None, repo=None):
+    repo = repo or RepoFalso()
+    helena = helena or HelenaFalsa()
+    ag = Agendador(repo, helena_por_token=lambda t, u: helena)
+    return ag, repo, helena
+
+
+ESCRITORIO = {"id": "esc1", "nome": "Escritório", "fuso": "America/Sao_Paulo", "situacao": "ativo"}
+DESTINO = {"id_canal_helena": "canal1", "tipo_canal": "nao_oficial", "numero_canal": "5511900000000", "id_sessao_helena": "s1",
+           "id_contato_helena": "c1", "telefone": "5511988887777", "nome_contato": "Maria"}
+
+
+def _vencer(repo):
+    for i in repo.fila.values():
+        i["agendada_para"] = regras.agora_utc() - timedelta(minutes=1)
+
+
+# ================================================================================================ serviço
+async def test_agendar_avulsa_grava_e_anota():
+    ag, repo, helena = montar()
+    r = await ag.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "Oi, Maria"}, regras.agora_utc() + timedelta(hours=2), quem="Ana")
+    assert r["ok"] and r["nota"] and len(repo.fila) == 1
+    assert helena.notas[0][0] == "s1" and "📅 MENSAGEM AGENDADA" in helena.notas[0][1]
+    with pytest.raises(regras.ErroAgenda, match="futuro"):
+        await ag.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "x"}, regras.agora_utc() - timedelta(hours=1), quem="Ana")
+
+
+async def test_oficial_sem_atendimento_so_com_modelo():
+    ag, _, _ = montar()
+    destino = {**DESTINO, "tipo_canal": "oficial", "id_sessao_helena": None}
+    with pytest.raises(regras.ErroAgenda, match="modelo aprovado"):
+        await ag.agendar(ESCRITORIO, destino, {"tipo": "texto", "texto": "oi"}, regras.agora_utc() + timedelta(hours=1), quem=None)
+
+
+async def test_sequencia_poe_etiqueta_e_para_quando_o_lead_responde():
+    ag, repo, helena = montar()
+    repo.seqs["sq"] = {"id": "sq", "nome": "Follow", "tipo_canal": "nao_oficial", "ativa": True, "etiqueta": "📅 Follow ativo",
+                             "parar_ao_responder": True, "janela": {}, "passos": [
+                                 {"qtd": 1, "unidade": "dia", "tipo": "texto", "texto": "1"},
+                                 {"qtd": 3, "unidade": "dia", "tipo": "texto", "texto": "2"}]}
+    r = await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", quem="Ana")
+    assert len(r["itens"]) == 2 and r["etiqueta"] is True
+    assert helena.etiquetas == [("c1", ("📅 Follow ativo",), False)]
+    assert "SEQUÊNCIA AGENDADA" in helena.notas[-1][1]
+    with pytest.raises(regras.ErroAgenda, match="já está na sequência"):
+        await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", quem="Ana")
+    # o lead responde: o resto é cancelado, a etiqueta sai e fica a nota
+    corpo = {"eventType": "MESSAGE_RECEIVED", "content": {"id": "m9", "companyId": "conta1", "sessionId": "s1", "direction": "FROM_HUB",
+             "type": "TEXT", "text": "Oi, recebi", "details": {"from": "5511988887777", "to": "5511900000000"}}}
+    feito = await ag.receber_webhook("esc1", corpo)
+    assert feito == {"feito": "resposta", "paradas": 1}
+    assert {i["situacao"] for i in repo.fila.values()} == {"cancelada"}
+    assert helena.etiquetas[-1] == ("c1", ("📅 Follow ativo",), True)
+    assert "SEQUÊNCIA PARADA" in helena.notas[-1][1] and repo.respondeu == ["5511988887777"]
+
+
+async def test_mensagem_da_equipe_ou_resposta_automatica_nao_para_a_sequencia():
+    ag, repo, _ = montar()
+    repo.seqs["sq"] = {"id": "sq", "nome": "F", "tipo_canal": "nao_oficial", "ativa": True, "etiqueta": None,
+                             "parar_ao_responder": True, "janela": {}, "passos": [{"qtd": 1, "unidade": "dia", "tipo": "texto", "texto": "1"}]}
+    await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", quem=None)
+    da_equipe = {"eventType": "MESSAGE_SENT", "content": {"id": "m1", "direction": "TO_HUB", "origin": "DEFAULT", "type": "TEXT", "text": "oi",
+                 "details": {"from": "5511900000000", "to": "5511988887777"}}}
+    assert (await ag.receber_webhook("esc1", da_equipe))["feito"] == "ignorado"
+    outra_conta = {"eventType": "MESSAGE_RECEIVED", "content": {"id": "m2", "companyId": "outra", "direction": "FROM_HUB", "type": "TEXT",
+                   "text": "oi", "details": {"from": "5511988887777", "to": "5511900000000"}}}
+    assert (await ag.receber_webhook("esc1", outra_conta))["motivo"] == "outra_conta"
+    assert all(i["situacao"] == "pendente" for i in repo.fila.values())
+
+
+# ================================================================================================ motor
+async def test_motor_envia_e_fecha_a_sequencia_concluida():
+    ag, repo, helena = montar()
+    repo.seqs["sq"] = {"id": "sq", "nome": "F", "tipo_canal": "nao_oficial", "ativa": True, "etiqueta": "x",
+                             "parar_ao_responder": False, "janela": {}, "passos": [
+                                 {"qtd": 0, "unidade": "hora", "tipo": "imagem", "midia_url": "https://a/b.jpg", "texto": "legenda"}]}
+    await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", quem=None)
+    _vencer(repo)
+    r = await Motor(ag, intervalo_s=1).rodada()
+    assert r["enviadas"] == 1 and r["fechadas"] == 1
+    assert [e[3] for e in helena.enviados] == ["https://a/b.jpg", None]          # arquivo e depois a legenda
+    assert next(iter(repo.execs.values()))["situacao"] == "concluida"
+    assert "SEQUÊNCIA CONCLUÍDA" in helena.notas[-1][1]
+
+
+async def test_timeout_no_envio_vai_para_conferir_e_nunca_reenvia():
+    ag, repo, helena = montar(HelenaFalsa(erro_envio=ErroHelenaApi("talvez_enviado", "ReadTimeout")))
+    await ag.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "oi"}, regras.agora_utc() + timedelta(minutes=5), quem=None)
+    _vencer(repo)
+    motor = Motor(ag, intervalo_s=1)
+    assert (await motor.rodada())["conferir"] == 1
+    assert (await motor.rodada()).get("enviadas", 0) == 0 and helena.enviados == []
+
+
+async def test_instabilidade_adia_e_4xx_falha():
+    ag, repo, helena = montar(HelenaFalsa(erro_envio=ErroHelenaApi("limite_de_uso", "429", 429)))
+    await ag.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "oi"}, regras.agora_utc() + timedelta(minutes=5), quem=None)
+    _vencer(repo)
+    assert (await Motor(ag, intervalo_s=1).rodada())["adiadas"] == 1
+    assert next(iter(repo.fila.values()))["situacao"] == "aguardando"
+    ag2, repo2, _ = montar(HelenaFalsa(erro_envio=ErroHelenaApi("erro_helena", "HTTP 400: número inválido", 400)))
+    await ag2.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "oi"}, regras.agora_utc() + timedelta(minutes=5), quem=None)
+    _vencer(repo2)
+    await Motor(ag2, intervalo_s=1).rodada()
+    item = next(iter(repo2.fila.values()))
+    assert item["situacao"] == "falhou" and "400" in item["motivo"]
+
+
+async def test_sem_gravar_a_intencao_nada_sai():
+    ag, repo, helena = montar()
+    repo.falhar_marca = True
+    await ag.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "oi"}, regras.agora_utc() + timedelta(minutes=5), quem=None)
+    _vencer(repo)
+    await Motor(ag, intervalo_s=1).rodada()
+    assert helena.enviados == [] and next(iter(repo.fila.values()))["situacao"] == "pendente"
+
+
+async def test_atrasada_demais_e_janela_fechada_do_oficial_nao_saem():
+    ag, repo, helena = montar(HelenaFalsa(janela="EXPIRED"))
+    await ag.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "velha"}, regras.agora_utc() + timedelta(minutes=5), quem=None)
+    await ag.agendar(ESCRITORIO, {**DESTINO, "tipo_canal": "oficial"}, {"tipo": "texto", "texto": "livre"},
+                     regras.agora_utc() + timedelta(minutes=5), quem=None)
+    _vencer(repo)
+    repo.fila["i1"]["agendada_para"] = regras.agora_utc() - timedelta(hours=30)
+    await Motor(ag, intervalo_s=1).rodada()
+    assert "atrasou" in repo.fila["i1"]["motivo"] and "janela de 24 h fechada" in repo.fila["i2"]["motivo"]
+    assert helena.enviados == []
+
+
+# ================================================================================================ tela do botão
+async def test_tela_valida_conta_e_atendimento():
+    from app.entrada_agendador import criar_app
+    ag, repo, helena = montar()
+    app = criar_app(agendador=ag, motor=False)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        assert (await c.get("/")).status_code == 200
+        r = await c.get("/api/contexto", params={"id_da_conta": "conta1", "id_da_sessao": "s1", "id_do_usuario": "u1"})
+        assert r.status_code == 200, r.text
+        dados = r.json()
+        assert dados["destino"]["telefone"] == "5511988887777" and dados["usuario"] == "Ana Atendente"
+        assert (await c.get("/api/contexto", params={"id_da_conta": "outra", "id_da_sessao": "s1"})).status_code == 403
+        assert (await c.get("/api/contexto", params={"id_da_conta": "conta1", "id_da_sessao": "de-outra-conta"})).status_code == 404
+        quando = (regras.agora_utc() + timedelta(hours=1)).isoformat()
+        r = await c.post("/api/agendar", json={"id_da_conta": "conta1", "id_da_sessao": "s1", "quando": quando,
+                                               "conteudo": {"tipo": "texto", "texto": "Oi"}})
+        assert r.status_code == 200 and r.json()["ok"]
+        r = await c.post("/api/agendar", json={"id_da_conta": "conta1", "id_da_sessao": "s1", "quando": quando, "conteudo": {"tipo": "texto"}})
+        assert r.status_code == 400 and "Escreva" in r.json()["erro"]
+        # webhook sem o segredo certo é recusado
+        assert (await c.post("/webhook/" + str(uuid.uuid4()), params={"segredo": "x"}, json={})).status_code == 403
+
+
+# ================================================================================================ banco de verdade
+@pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+async def test_fila_no_banco_de_verdade():
+    from app.agendador.banco import RepoAgendador, abrir_pool, fechar_pool
+
+    pool = await abrir_pool(URL)
+    try:
+        conta = str(uuid.uuid4())
+        esc = await pool.fetchval("insert into agentesia_escritorios (nome, id_conta_helena) values ('Teste agendador', $1::uuid) returning id::text", conta)
+        repo = RepoAgendador(pool)
+        if not await repo.liberado():               # banco de teste sem a 029: aplica (só acrescenta)
+            from pathlib import Path
+            await pool.execute((Path(__file__).parents[1] / "db" / "migracoes" / "029_agentesia_agendador.sql").read_text(encoding="utf-8"))
+            repo = RepoAgendador(pool)
+        assert await repo.liberado()
+        assert (await repo.escritorio_por_conta(conta))["id"] == esc
+        agora = regras.agora_utc()
+        base = {"id_escritorio": esc, "id_canal_helena": "c1", "tipo_canal": "nao_oficial", "numero_canal": "5511900000000",
+                "id_sessao_helena": "s1", "telefone": "5511988887777", "tipo": "texto", "texto": "oi"}
+        g = await repo.gravar([{**base, "agendada_para": agora - timedelta(minutes=1), "passo": 1, "total_passos": 2},
+                               {**base, "agendada_para": agora + timedelta(days=1), "passo": 2, "total_passos": 2}],
+                              {"id_escritorio": esc, "nome_sequencia": "F", "id_canal_helena": "c1", "telefone": "5511988887777",
+                               "etiqueta": "x", "parar_ao_responder": True})
+        i1, i2 = g["ids"]
+        # reserva atômica: só o vencido, e uma vez só
+        lote = await repo.reservar(10, 15)
+        assert [x["id"] for x in lote] == [i1] and await repo.reservar(10, 15) == []
+        # cancelar o que está saindo não vale; o pendente vale
+        assert await repo.cancelar_item(esc, i1, "Ana") is None
+        assert (await repo.cancelar_item(esc, i2, "Ana"))["id"] == i2
+        # processo caiu depois da marca: conferir (nunca volta para a fila)
+        assert await repo.marcar_iniciado(i1)
+        await pool.execute("update agentesia_agendador_itens set reservado_ate = now() - interval '1 minute' where id = $1::uuid", i1)
+        assert (await repo.recuperar_presos())["conferir"] == 1
+        assert await repo.resolver_conferir(esc, i1, True, "Ana")
+        assert await repo.atualizar_entrega(esc, "nada", "READ") == 0
+        # execução: nada aberto → termina; ao responder depois, conta na métrica
+        assert [e["id"] for e in await repo.execucoes_que_terminaram()] == [g["id_execucao"]]
+        execucao, canceladas = await repo.encerrar_execucao(esc, g["id_execucao"], "concluida")
+        assert execucao and canceladas == 0
+        assert await repo.marcar_respondeu(esc, "5511988887777", regras.agora_utc() + timedelta(seconds=1)) == 1
+        itens, total = await repo.itens(esc, busca="oi")
+        assert total == 2 and itens[0]["nome_sequencia"] == "F"
+        m = await repo.metricas(esc, agora - timedelta(days=1))
+        assert m["mensagens"]["enviadas"] == 1 and m["mensagens"]["responderam"] == 1 and m["mensagens"]["canceladas"] == 1
+        # sequência e modelo
+        id_seq = await repo.salvar_sequencia(esc, {"nome": "S", "tipo_canal": "nao_oficial", "passos": [{"qtd": 1}], "janela": {}})
+        assert (await repo.sequencias(esc))[0]["id"] == id_seq
+        id_mod = await repo.salvar_modelo(esc, {"nome": "M", "texto": "oi"})
+        assert (await repo.modelos(esc))[0]["id"] == id_mod
+    finally:
+        await pool.execute("delete from agentesia_escritorios where nome = 'Teste agendador'")
+        await fechar_pool(pool)
+
+
+# ================================================================================================ follow-up da IA
+async def test_followup_da_ia_nao_entra_quando_ha_mensagem_agendada():
+    import asyncpg
+    from app.followup.servico import tem_mensagem_agendada
+
+    class Conexao:
+        def __init__(self, resposta=None, erro=None):
+            self.resposta, self.erro, self.args = resposta, erro, None
+
+        async def fetchval(self, sql, *args):
+            self.args = args
+            if self.erro:
+                raise self.erro
+            return self.resposta
+
+    c = Conexao(True)
+    assert await tem_mensagem_agendada(c, "esc1", "5511988887777") is True and c.args == ("esc1", "5511988887777")
+    assert await tem_mensagem_agendada(Conexao(False), "esc1", "5511988887777") is False
+    assert await tem_mensagem_agendada(Conexao(True), "esc1", None) is False           # sem telefone, nem consulta
+    assert await tem_mensagem_agendada(Conexao(erro=asyncpg.UndefinedTableError("x")), "esc1", "55") is False   # sem a 029

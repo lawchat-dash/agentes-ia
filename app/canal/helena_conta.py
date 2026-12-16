@@ -121,25 +121,28 @@ class HelenaConta:
                           "ativa": bool(item.get("enabled")), "eventos": eventos})
         return saida
 
-    async def garantir_assinatura(self, url: str, id_existente: str | None = None) -> dict[str, Any]:
-        """Cria ou corrige a assinatura de webhook que traz as mensagens para o nosso servidor."""
+    async def garantir_assinatura(self, url: str, id_existente: str | None = None, *, nome: str = NOME_DA_ASSINATURA,
+                                  eventos: list[str] | None = None) -> dict[str, Any]:
+        """Cria ou corrige a assinatura de webhook que traz as mensagens para o nosso servidor. nome/eventos: outra
+        assinatura da mesma conta (o Mensagem Agendada tem a dele, independente da IA)."""
+        eventos = list(eventos or EVENTOS_DO_ATENDIMENTO)
         atuais = await self.assinaturas()
         nossa = next((a for a in atuais if a["id"] == id_existente), None) or \
-            next((a for a in atuais if a["nome"] == NOME_DA_ASSINATURA), None)
+            next((a for a in atuais if a["nome"] == nome), None)
         if nossa:
-            certa = nossa["url"] == url and nossa["ativa"] and set(EVENTOS_DO_ATENDIMENTO) <= set(nossa["eventos"])
+            certa = nossa["url"] == url and nossa["ativa"] and set(eventos) <= set(nossa["eventos"])
             if certa:
                 return {**nossa, "acao": "ja_estava_certa"}
             await self._pedir("PUT", f"core/v1/webhook/subscription/{nossa['id']}", json={
                 "fields": ["Url", "Events", "Enabled"], "url": url,
-                "events": EVENTOS_DO_ATENDIMENTO, "enabled": True,
+                "events": eventos, "enabled": True,
             })
-            return {**nossa, "url": url, "ativa": True, "eventos": EVENTOS_DO_ATENDIMENTO, "acao": "corrigida"}
+            return {**nossa, "url": url, "ativa": True, "eventos": eventos, "acao": "corrigida"}
         criada = await self._pedir("POST", "core/v1/webhook/subscription", json={
-            "name": NOME_DA_ASSINATURA, "url": url, "events": EVENTOS_DO_ATENDIMENTO, "enabled": True,
+            "name": nome, "url": url, "events": eventos, "enabled": True,
         }) or {}
-        return {"id": criada.get("id"), "nome": NOME_DA_ASSINATURA, "url": url, "ativa": True,
-                "eventos": EVENTOS_DO_ATENDIMENTO, "acao": "criada"}
+        return {"id": criada.get("id"), "nome": nome, "url": url, "ativa": True,
+                "eventos": eventos, "acao": "criada"}
 
     async def remover_assinatura(self, id_assinatura: str) -> None:
         await self._pedir("DELETE", f"core/v1/webhook/subscription/{id_assinatura}")
@@ -197,6 +200,43 @@ class HelenaConta:
         dados = await self._pedir("GET", f"chat/v2/session/{id_sessao}") or {}
         utm = dados.get("utm")
         return utm if isinstance(utm, dict) and utm else None
+
+    async def sessao_completa(self, id_sessao: str) -> dict[str, Any]:
+        """O atendimento com contato e canal (Mensagem Agendada): quem é, por qual número, e se a janela de 24 h do
+        número oficial está aberta (windowStatus ACTIVE/EXPIRED)."""
+        dados = await self._pedir("GET", f"chat/v2/session/{id_sessao}",
+                                  params=[("includeDetails", "ContactDetails"), ("includeDetails", "ChannelDetails")]) or {}
+        if not isinstance(dados, dict) or not dados.get("id"):
+            raise ErroHelenaApi("nao_encontrado", f"atendimento {id_sessao}", 404)
+        contato = dados.get("contactDetails") or {}
+        canal = dados.get("channelDetails") or {}
+        return {
+            "id": str(dados["id"]), "status": dados.get("status"), "janela": dados.get("windowStatus"),
+            "id_contato": dados.get("contactId") or contato.get("id"), "id_canal": dados.get("channelId") or canal.get("id"),
+            "id_equipe": dados.get("departmentId"), "id_usuario": dados.get("userId"),
+            "nome_contato": contato.get("name") or contato.get("nameWhatsapp") or None,
+            "telefone": contato.get("phonenumber") or contato.get("phoneNumber") or None,
+            "numero_canal": canal.get("humanId") or canal.get("number") or None,
+            "tipo_canal_helena": canal.get("type") or None, "provedor": canal.get("provider") or None,
+        }
+
+    async def enviar_por_numero(self, *, de: str, para: str, texto: str | None = None, url_arquivo: str | None = None,
+                                id_modelo: str | None = None, parametros: dict[str, str] | None = None) -> str | None:
+        """Mensagem para um telefone sem atendimento aberto (Mensagem Agendada pelo painel): abre o atendimento.
+        No número oficial a conversa nova só começa com modelo aprovado."""
+        from app.canal.sem_marca import sem_lawchat
+
+        corpo: dict[str, Any]
+        if id_modelo:
+            corpo = {"templateId": id_modelo, **({"parameters": {k: sem_lawchat(v) for k, v in parametros.items()}}
+                                                 if parametros else {})}
+        elif url_arquivo:
+            corpo = {"fileUrl": url_arquivo}
+        else:
+            corpo = {"text": sem_lawchat(texto)}
+        dados = await self._pedir("POST", "chat/v1/message/send", json={
+            "from": de, "to": para, "body": corpo, "options": {"forceStartSession": True}}) or {}
+        return dados.get("id") if isinstance(dados, dict) else None
 
     async def contato_da_sessao(self, id_sessao: str) -> str | None:
         dados = await self._pedir("GET", f"chat/v2/session/{id_sessao}") or {}

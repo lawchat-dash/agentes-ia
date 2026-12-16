@@ -83,6 +83,7 @@ const TelaRoteirosGravacao = lazy(() => import("./telas/RoteiroGravacaoTela").th
 const TelaRoteiroGravacao = lazy(() => import("./telas/RoteiroGravacaoTela").then((m) => ({ default: m.TelaRoteiroGravacao })));
 const TelaVozesProntas = lazy(() => import("./telas/RoteiroGravacaoTela").then((m) => ({ default: m.TelaVozesAntiga })));
 const TelaFollowup = lazy(() => import("./telas/Followup").then((m) => ({ default: m.TelaFollowup })));
+const TelaMensagensAgendadas = lazy(() => import("./telas/MensagensAgendadas").then((m) => ({ default: m.TelaMensagensAgendadas })));
 const TelaBibliotecaMidia = lazy(() => import("./telas/BibliotecaMidia").then((m) => ({ default: m.TelaBibliotecaMidia })));
 const TelaMinhaConta = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaMinhaConta })));
 const TelaCrm = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaCrm })));
@@ -250,6 +251,10 @@ function ComEstrutura() {
         <Route path="/conversas/:id?" element={<ConversaAntiga />} />
         <Route path="/atendimento" element={precisaEscritorio(<TelaCentral />)} />
         <Route path="/chatbots" element={precisaEscritorio(<TelaChatbots />)} />
+        {/* Mensagem Agendada (16/12): dentro de Relatórios (dono); com ou sem IA, qualquer plano. */}
+        <Route path="/relatorios/mensagens-agendadas" element={precisaEscritorio(<TelaMensagensAgendadas modo="relatorio" />)} />
+        <Route path="/ferramentas/mensagens-agendadas" element={precisaEscritorio(<TelaMensagensAgendadas modo="ferramenta" />)} />
+        <Route path="/mensagens-agendadas" element={<Navigate to="/relatorios/mensagens-agendadas" replace />} />
         {podeGerir && <>
           <Route path="/agentes" element={<Navigate to="/meus-produtos" replace />} />
           {/* ↑ "Meus agentes" é a lista única (Meus Produtos + Agentes): o /agentes antigo leva para lá. */}
