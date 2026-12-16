@@ -563,3 +563,38 @@ def test_memoria_do_analista_nunca_entra_no_agente():
         texto = arquivo.read_text(encoding="utf-8").lower()
         for tabela in ("agentesia_mensagens", "agentesia_lead_fatos", "agentesia_lead_resumo", "agentesia_leads"):
             assert f"insert into {tabela}" not in texto and f"update {tabela}" not in texto, (arquivo.name, tabela)
+
+
+# ----------------------------------------------------------------------------- lead antigo: conversa da Helena (16/12)
+async def test_lead_antigo_sem_mensagem_no_banco_le_a_conversa_da_helena():
+    from app import conversa_helena
+
+    class LeitorComToken(LeitorFalso):
+        async def token_helena(self, id_escritorio):
+            return "tk"
+
+    class HelenaComHistorico:
+        def __init__(self):
+            self.leituras = 0
+
+        async def sessoes_do_contato(self, *, token, id_contato):
+            self.leituras += 1
+            return [{"id": "s1", "channelId": "c1", "createdAt": "2026-12-10T10:00:00Z"}]
+
+        async def mensagens_da_sessao(self, *, token, id_sessao):
+            return [{"id": "a", "type": "TEXT", "direction": "FROM_HUB", "origin": "DEFAULT", "text": "Caí da escada em 2023",
+                     "createdAt": "2026-12-10T13:00:00Z"},
+                    {"id": "b", "type": "TEXT", "direction": "TO_HUB", "origin": "API", "text": "Sinto muito! Tinha carteira?",
+                     "createdAt": "2026-12-10T13:01:00Z"}]
+
+    conversa_helena._LIDAS.clear()
+    leitor, helena = LeitorComToken(_contexto(mensagens=[])), HelenaComHistorico()
+    modelo = ModeloFalso({servico.PAPEL: lambda _s, _c: {"resposta": "Caiu da escada em 2023."}})
+    r = await servico.perguntar(leitor, modelo, CORPO, helena=helena)
+    assert (r.status, r.texto) == (200, "Caiu da escada em 2023.")
+    assert "LEAD: Caí da escada em 2023" in modelo.pedidos[0]["conteudo"] and "ATENDENTE: Sinto muito" in modelo.pedidos[0]["conteudo"]
+    # sem Helena (ou com mensagens no banco) segue como antes
+    conversa_helena._LIDAS.clear()
+    assert (await servico.perguntar(LeitorComToken(_contexto(mensagens=[])), modelo, CORPO)).texto == servico.SEM_MENSAGENS
+    await servico.perguntar(LeitorComToken(_contexto()), modelo, CORPO, helena=helena)
+    assert helena.leituras == 1

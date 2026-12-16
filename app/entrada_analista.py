@@ -35,33 +35,41 @@ log = logging.getLogger("agentesia.analista")
 TELA = Path(__file__).parent / "analista" / "tela.html"   # o chat que o botão do CRM abre
 
 
-def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
+def criar_app(leitor: Any = None, modelo: Any = None, helena: Any = None) -> FastAPI:
     """leitor/modelo prontos: testes. Sem eles, abre o pool do banco e usa o modelo real na subida."""
 
     @asynccontextmanager
     async def ciclo(app: FastAPI):
         pool = None
+        cliente = None
         if app.state.leitor is None:
             from app import config
             from app.analista.banco import LeitorPostgres, abrir_pool, fechar_pool
 
-            url = config.carregar().banco_url
+            cfg = config.carregar()
+            url = cfg.banco_url
             if not url:
                 raise RuntimeError("AGENTESIA_BANCO_URL não configurada")
             pool = await abrir_pool(url)
             app.state.leitor = LeitorPostgres(pool)
+            if app.state.helena is None:          # lead antigo, sem conversa no banco: a conversa vem da Helena
+                from app.canal.helena import ClienteHelena
+                cliente = app.state.helena = ClienteHelena(cfg.helena_url)
         if app.state.modelo is None:
             from app.modelo import ModeloPorNome
             app.state.modelo = ModeloPorNome()
         try:
             yield
         finally:
+            if cliente is not None:
+                await cliente.fechar()
             if pool is not None:
                 await fechar_pool(pool)
 
     app = FastAPI(title="LawChat analista da conversa", lifespan=ciclo, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.leitor = leitor
     app.state.modelo = modelo
+    app.state.helena = helena
     # O painel do CRM da Helena chama de um iframe (origin "null"): CORS aberto. Quem protege é a conta + o contato
     # (e a chave, se configurada); a resposta nunca sai para um contato de outro escritório.
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "OPTIONS"],
@@ -139,7 +147,7 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
         if not dentro_do_limite(str(corpo.get("id_da_conta") or "")):
             return PlainTextResponse(servico.MUITAS_PERGUNTAS, headers={"x-analista-situacao": "429"})
         try:
-            resposta = await servico.perguntar(app.state.leitor, app.state.modelo, corpo)
+            resposta = await servico.perguntar(app.state.leitor, app.state.modelo, corpo, helena=app.state.helena)
         except Exception:  # noqa: BLE001
             log.exception("analista: falhou ao responder")
             return PlainTextResponse(servico.FALHOU)

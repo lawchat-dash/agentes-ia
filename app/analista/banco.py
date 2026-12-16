@@ -181,6 +181,12 @@ class LeitorPostgres:
                         situacao=situacao,
                         resumo=resumo, fatos=fatos, mensagens=mensagens)
 
+    async def token_helena(self, id_escritorio: str) -> str | None:
+        """Token da Helena do escritório (só para ler a conversa do lead antigo, sem mensagem no banco)."""
+        from app.banco.postgres import token_helena
+        async with self.pool.acquire() as conexao:
+            return await token_helena(conexao, id_escritorio)
+
     async def bloqueado(self, id_escritorio: str) -> bool:
         return await cobranca.bloqueado(self.pool, id_escritorio)
 

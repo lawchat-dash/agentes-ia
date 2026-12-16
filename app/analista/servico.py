@@ -255,7 +255,8 @@ def _texto(valor: Any) -> str:
     return str(valor or "").strip()
 
 
-async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_modelo: str | None = None) -> Resposta:
+async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_modelo: str | None = None,
+                    helena: Any = None) -> Resposta:
     """O corpo é o mesmo que o botão do CRM mandava ao n8n: pergunta, id_da_conta, id_do_contato, id_do_atendimento;
     a tela manda também `historico` (perguntas e respostas anteriores da consulta) para a pergunta de continuação."""
     pergunta = _texto(corpo.get("pergunta"))[:CORTE_DA_PERGUNTA]
@@ -273,6 +274,10 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
         return Resposta(NAO_ACHOU, 404)
     if not any(s.get("agente") for s in contexto.situacao):        # número sem agente de IA: nada a analisar, sem custo
         return Resposta(SEM_IA, 409)
+    # Lead antigo (migrado do n8n) sem conversa no banco: lê a conversa da Helena (dono, 16/12).
+    from app import conversa_helena
+    await conversa_helena.completar(leitor, helena, contexto, id_contato=id_contato,
+                                    id_atendimento=_texto(corpo.get("id_do_atendimento")) or None)
     if not contexto.mensagens:
         return Resposta(SEM_MENSAGENS, 200)
     if await leitor.bloqueado(contexto.id_escritorio):

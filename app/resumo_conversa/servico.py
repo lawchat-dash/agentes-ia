@@ -8,13 +8,12 @@ from __future__ import annotations
 
 import logging
 import os
-import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
 from app.analista.servico import Contexto, _valor, limpar, montar_conversa
-from app.canal.helena import ler_webhook
+from app import conversa_helena
 from app.modelo import Chamada, ErroModelo, calcular_custo
 
 log = logging.getLogger("agentesia.resumo")
@@ -473,70 +472,11 @@ async def _guardar(leitor: Leitor, *, contexto: Contexto, chamadas: list[Chamada
         return None
 
 
-# ------------------------------------------------------------------ lead antigo: a conversa vem da Helena
-# Dono, 16/12: o lead migrado do n8n não tem a conversa no nosso banco (milhares: no Cleyton, 2.613 dos 4.139 leads da
-# IA), e o resumo saía "sem mensagens". Sem nada guardado, a conversa é lida da Helena (os atendimentos do contato no
-# mesmo número do atendimento aberto). Só leitura: nada é gravado em agentesia_mensagens.
-AUTOR_DA_HELENA = {"lead": "lead", "humano": "humano", "api": "ia"}
-SESSOES_DA_HELENA = 6                 # os atendimentos mais recentes do contato
-GUARDA_DA_HELENA_S = 180              # a tela abre (estado) e logo gera: uma leitura serve às duas
-_LIDAS_DA_HELENA: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
-
-
-def mensagem_da_helena(item: dict[str, Any], id_sessao: str) -> dict[str, Any] | None:
-    """Um item de chat/v1/session/{id}/message no formato de agentesia_mensagens (autor, tipo, texto...)."""
-    evento = ler_webhook({"eventType": "MESSAGE_RECEIVED" if item.get("direction") == "FROM_HUB" else "MESSAGE_SENT",
-                          "content": {**item, "sessionId": id_sessao}})
-    autor = AUTOR_DA_HELENA.get(evento.classe)
-    if not autor or not (evento.texto or evento.texto_extraido):
-        return None
-    return {"autor": autor, "tipo": evento.tipo, "texto": evento.texto, "texto_extraido": evento.texto_extraido,
-            "enviada_em": evento.enviada_em, "id": item.get("id")}
-
-
-async def conversa_da_helena(helena: Any, token: str, *, id_contato: str, id_atendimento: str | None) -> list[dict[str, Any]]:
-    """As mensagens do contato na Helena, em ordem: os atendimentos no mesmo canal do aberto (sem atendimento: todos)."""
-    sessoes = await helena.sessoes_do_contato(token=token, id_contato=id_contato)
-    canal = next((s.get("channelId") for s in sessoes if s.get("id") == id_atendimento), None)
-    escolhidas = [s for s in sessoes if not canal or s.get("channelId") == canal]
-    escolhidas.sort(key=lambda s: str(s.get("createdAt") or s.get("startedAt") or ""), reverse=True)
-    ids = [s["id"] for s in escolhidas[:SESSOES_DA_HELENA]]
-    if id_atendimento and id_atendimento not in ids:
-        ids.insert(0, id_atendimento)
-    vistas: set[str] = set()
-    mensagens: list[dict[str, Any]] = []
-    for id_sessao in ids:
-        for item in await helena.mensagens_da_sessao(token=token, id_sessao=id_sessao):
-            if item.get("id") in vistas:
-                continue
-            vistas.add(item.get("id"))
-            m = mensagem_da_helena(item, id_sessao)
-            if m:
-                mensagens.append(m)
-    minimo = datetime.min.replace(tzinfo=timezone.utc)
-    mensagens.sort(key=lambda m: m["enviada_em"] or minimo)
-    return mensagens
-
-
 async def completar_pela_helena(leitor: Leitor, helena: Any, contexto: Contexto, corpo: dict[str, Any]) -> None:
-    """Sem mensagem guardada no banco, põe no contexto a conversa lida da Helena. Erro: fica como estava (sem mensagens)."""
-    if contexto.mensagens or helena is None or not hasattr(helena, "sessoes_do_contato"):
-        return
-    id_contato, id_atendimento = _texto(corpo.get("id_do_contato")), _texto(corpo.get("id_do_atendimento")) or None
-    chave = (id_contato, id_atendimento or "")
-    guardada = _LIDAS_DA_HELENA.get(chave)
-    if guardada and guardada[0] > time.monotonic():
-        contexto.mensagens = list(guardada[1])
-        return
-    try:
-        token = await leitor.token_helena(contexto.id_escritorio)
-        if not token:
-            return
-        mensagens = await conversa_da_helena(helena, token, id_contato=id_contato, id_atendimento=id_atendimento)
-    except Exception:  # noqa: BLE001
-        log.exception("resumo: não leu a conversa da Helena (contato %s)", id_contato)
-        return
-    if len(_LIDAS_DA_HELENA) > 500:
-        _LIDAS_DA_HELENA.clear()
-    _LIDAS_DA_HELENA[chave] = (time.monotonic() + GUARDA_DA_HELENA_S, mensagens)
-    contexto.mensagens = list(mensagens)
+    """Lead antigo sem conversa no banco: a conversa vem da Helena (app/conversa_helena.py)."""
+    await conversa_helena.completar(leitor, helena, contexto, id_contato=_texto(corpo.get("id_do_contato")),
+                                    id_atendimento=_texto(corpo.get("id_do_atendimento")) or None)
+
+
+_LIDAS_DA_HELENA = conversa_helena._LIDAS        # os testes limpam a guarda por aqui
+conversa_da_helena = conversa_helena.conversa_da_helena
