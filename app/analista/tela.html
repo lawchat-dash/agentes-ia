@@ -32,8 +32,9 @@
   :focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; }
 
   /* o cartão */
-  .app { width: min(780px, calc(100% - 32px)); height: calc(100vh - 32px); height: calc(100dvh - 32px); margin: 16px auto; background: var(--surface);
-         border: 1px solid var(--line); border-radius: 28px; box-shadow: var(--sombra-cartao);
+  /* 16/12 (dono): a tela ocupa a página inteira, sem o cartão flutuante (margem, borda, cantos e sombra); o conteúdo
+     fica centralizado pelas colunas de 680px. */
+  .app { width: 100%; height: 100vh; height: 100dvh; margin: 0; background: var(--surface);
          display: flex; flex-direction: column; overflow: hidden; animation: sobe .5s var(--ease) both; }
 
   /* topo do cartão */
