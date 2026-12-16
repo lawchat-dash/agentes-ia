@@ -703,12 +703,26 @@
   .exec .barra i { display: block; height: 100%; background: var(--cor); border-radius: inherit; }
   @media (max-width: 560px) { .item { grid-template-columns: 52px minmax(0, 1fr); } .item .acoes { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; } }
 
-  /* Dentro da plataforma (dono, 16/12): o mesmo design, só sem o brilho verde (manchas do fundo e reflexo verde na
-     borda do topo). O conteúdo continua no centro da tela. */
-  body { background: #fff; }
+  /* Igual ao Resumo de conversas (dono, 16/12): fundo branco sem brilho verde, topo liso até 1080 px, conteúdo até
+     1080 px no centro vertical do pop-up, cartões, ícones e letras do mesmo tamanho. */
+  body { background: #fff; font-size: 15px; }
   body::before { display: none; }
-  .top { background: rgb(255 255 255 / .92); border: 1px solid var(--line); }
-  .top::after { display: none; }
+  .top { position: sticky; top: 0; z-index: 5; width: min(1080px, calc(100% - 16px)); margin: 8px auto 0; padding: 10px 14px;
+         border-radius: 14px; background: rgb(255 255 255 / .94); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+         border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(30,41,59,.04); animation: subir .3s var(--ease-out) both; }
+  .top::after { content: none; display: none; }
+  .page { width: 100%; max-width: 1080px; margin: auto; padding: 18px 8px 24px; }
+  .cab { gap: 12px; margin-bottom: 18px; }
+  .cab h1 { font-size: 27px; }
+  .cab p { font-size: 15px; max-width: 560px; }
+  .cab .hero-ic { width: 42px; height: 42px; border-radius: 13px; margin: 0 auto 10px; box-shadow: none; }
+  .seg button { padding: 8px 16px; font-size: 14px; }
+  .grade { gap: 14px; }
+  .opcao { padding: 18px 20px; gap: 15px; }
+  .opcao .ic { width: 48px; height: 48px; border-radius: 13px; }
+  .opcao b { font-size: 16px; }
+  .opcao .tx .ds { font-size: 13.5px; }
+  .grade > .opcao:last-child:nth-child(odd) { width: calc(50% - 7px); }
 </style>
 </head>
 <body>
