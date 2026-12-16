@@ -263,3 +263,14 @@ def test_isso_a_estava_sem_carteira_nao_vira_clt():
     assert [(r.chave, r.valor) for r in rc.resolver(com_carteira, ["Isso"], aceitas, extrator.normalizar)] == [
         ("vinculo_na_data", "clt")]
     assert not rc.pergunta_negativa(extrator.normalizar("Sem problema! Você já tem advogado no caso?"))
+
+
+def test_doenca_escrita_errada_nao_vira_nome():
+    """16/12 (Alves 423254b1): "Realmatismo glonico me trapalha muito trabalhar" virou o nome ("Tudo bem, Realmatismo")."""
+    ext = extrator.conferir({"fatos": [{"chave": "nome", "valor": "Realmatismo glonico",
+                                        "trecho": "Realmatismo glonico me trapalha muito trabalhar"}]},
+                            ["Realmatismo glonico me trapalha muito trabalhar"], {}, _aa())
+    assert not ext.fatos and ext.rejeitados[0]["motivo"] == "nome_em_frase"
+    ok = extrator.conferir({"fatos": [{"chave": "nome", "valor": "Lucas", "trecho": "meu nome é Lucas"}]},
+                           ["meu nome é Lucas"], {}, _aa())
+    assert [(f.chave, f.valor) for f in ok.fatos] == [("nome", "Lucas")]

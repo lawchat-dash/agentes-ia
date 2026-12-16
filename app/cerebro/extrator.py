@@ -288,6 +288,8 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
             extracao.rejeitados.append({**item, "motivo": "mes_sem_prova"})
         elif _data_sem_prova(chave, trecho_normalizado):
             extracao.rejeitados.append({**item, "motivo": "data_sem_prova"})
+        elif chave in _CHAVES_DE_NOME and _nome_tirado_de_frase(str(valor), trecho_normalizado):
+            extracao.rejeitados.append({**item, "motivo": "nome_em_frase"})
         elif chave == "email" and "@" not in str(valor):
             # "não tenho", "não uso": gravado em email, o contrato pedia a correção ao lead sem fim.
             extracao.rejeitados.append({**item, "motivo": "email_sem_arroba"})
@@ -299,6 +301,18 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
     intencoes = dados.get("intencoes", {}) or {}
     extracao.intencoes = {nome: bool(intencoes.get(nome)) for nome in produto.intencoes}
     return extracao
+
+
+_CHAVES_DE_NOME = ("nome", "nome_completo", "acidentado_nome", "beneficiario_nome", "nome_menor")
+# 16/12 (lead real, Alves 423254b1): "Realmatismo glonico me trapalha muito trabalhar" (a doença, escrita errada) virou o
+# nome; a IA chamou o lead de "Realmatismo". Nome tirado de um trecho que conta dor, doença ou o que atrapalha não é nome.
+_FRASE_NAO_DE_NOME = frozenset("""trapalha atrapalha atrapalham atrapalhando trabalhar doi doem dor dores sinto sentindo
+problema problemas doenca doencas muito bati cai sofri quebrei fiquei machuquei aconteceu trabalhando procurei""".split())
+
+
+def _nome_tirado_de_frase(valor: str, trecho_normalizado: str) -> bool:
+    do_nome = set(normalizar(valor).split())
+    return bool((set(trecho_normalizado.split()) - do_nome) & _FRASE_NAO_DE_NOME)
 
 
 # Teto de tokens de saída do extrator. A saída é curta (alguns fatos com o trecho); numa rodada real o modelo entrou em
