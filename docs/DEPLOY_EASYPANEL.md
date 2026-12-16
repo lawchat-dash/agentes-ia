@@ -124,6 +124,9 @@ tabela `agentesia_analista_perguntas`). Com ela, cada pergunta respondida fica g
 foi perguntado quando o chat é aberto de novo, em qualquer computador; a Law IA também lê as últimas perguntas para
 entender a pergunta de continuação ("e quando foi?"). Sem a 025 o analista responde do mesmo jeito, só sem histórico.
 
+Nota 👍/👎 das respostas: rode também `db/migracoes/027_agentesia_analista_avaliacao.sql` (acrescenta a nota à
+tabela da 025). Sem ela os botões aparecem só depois da 027; o resto funciona igual.
+
 Cada pergunta é cobrada do saldo do escritório e aparece no consumo como **"Analista da conversa"**. Sem saldo, o
 analista avisa e não chama a IA. A resposta é sempre texto com status 200 (o painel do CRM mostra o aviso); a situação
 de verdade vai no cabeçalho `x-analista-situacao`.

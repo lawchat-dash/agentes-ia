@@ -129,6 +129,33 @@ async def test_responde_e_cobra_do_escritorio():
     assert (esc, lead) == ("esc", "lead") and chamadas[0].papel == "analista_conversa"
 
 
+async def test_modo_muda_o_quanto_o_luna_pensa():
+    for modo, esforco in (("rapido", "low"), ("equilibrado", "medium"), ("profundo", "high"), ("outro", "low"), (None, "low")):
+        class Espia:
+            async def gerar(self, **kw):
+                from app.modelo import Resultado
+                self.kw = kw
+                return Resultado({"resposta": "ok"}, [])
+        modelo = Espia()
+        await servico.perguntar(LeitorFalso(_contexto()), modelo, {**CORPO, "modo": modo})
+        assert modelo.kw["esforco"] == esforco and modelo.kw["modelo"] == servico.modelo_do_analista()
+
+
+async def test_nota_da_equipe_so_na_pergunta_da_conta():
+    leitor = LeitorFalso(_contexto())
+    notas = []
+
+    async def avaliar(**kw):
+        notas.append(kw)
+        return True
+    leitor.avaliar = avaliar
+    assert await servico.avaliar(leitor, {**CORPO, "id_pergunta": "p1", "nota": 1}) is True
+    assert await servico.avaliar(leitor, {**CORPO, "id_pergunta": "p1", "nota": -1}) is True
+    assert await servico.avaliar(leitor, {**CORPO, "id_pergunta": "p1", "nota": 0}) is True
+    assert [n["nota"] for n in notas] == [1, -1, None]
+    assert await servico.avaliar(leitor, {"id_pergunta": "p1", "nota": 1}) is False      # sem conta/contato
+
+
 async def test_modelo_padrao_e_o_luna(monkeypatch):
     monkeypatch.delenv("AGENTESIA_ANALISTA_MODELO", raising=False)
     assert servico.modelo_do_analista() == "gpt-6-luna"
@@ -181,7 +208,7 @@ async def test_continuidade_leva_as_perguntas_anteriores_e_guarda_a_nova():
     assert resposta.texto == "Em março de 2023."
     assert leitor.perguntas[-1] == {"pergunta": "E quando foi?", "resposta": "Em março de 2023.", "atendimento": "s1",
                                     "criado_em": T0, "duracao_ms": 1200}
-    assert await servico.historico(leitor, CORPO) == [{"pergunta": "E quando foi?", "resposta": "Em março de 2023.",
+    assert await servico.historico(leitor, CORPO) == [{"id": None, "avaliacao": None, "pergunta": "E quando foi?", "resposta": "Em março de 2023.",
                                                        "em": T0.isoformat(), "segundos": 1.2}]
 
 
@@ -228,7 +255,8 @@ async def test_http_historico_da_tela():
     app = criar_app(leitor, ModeloFalso({servico.PAPEL: {"resposta": "João."}}))
     async with _cliente(app) as cliente:
         assert (await cliente.get("/historico", params=CORPO)).json() == {"itens": [], "situacao": "ok"}
-        await cliente.post("/perguntar", json=CORPO)
+        r = await cliente.post("/perguntar", json=CORPO)
+        assert r.headers.get("x-analista-id") is None            # o leitor falso não devolve id
         itens = (await cliente.get("/historico", params=CORPO)).json()["itens"]
         assert [(i["pergunta"], i["resposta"]) for i in itens] == [("Qual o nome dele?", "João.")]
     fora = criar_app(LeitorFalso(None), ModeloFalso({}))
@@ -378,6 +406,11 @@ async def test_leitura_no_banco_de_verdade():
         itens = await leitor.historico(id_conta=conta, id_contato=contato, limite=50)
         assert [(i["pergunta"], i["resposta"]) for i in itens] == [("nome?", "João.")]
         assert await leitor.historico(id_conta=str(uuid.uuid4()), id_contato=contato, limite=50) is None
+        id_p = itens[0]["id"]
+        assert await leitor.avaliar(id_conta=conta, id_contato=contato, id_pergunta=id_p, nota=1) is True
+        assert (await leitor.historico(id_conta=conta, id_contato=contato, limite=5))[0]["avaliacao"] == 1
+        assert await leitor.avaliar(id_conta=str(uuid.uuid4()), id_contato=contato, id_pergunta=id_p, nota=-1) is False
+        assert await leitor.avaliar(id_conta=conta, id_contato=contato, id_pergunta=id_p, nota=None) is True
         guardada = await pool.fetchrow("select id_lead::text as id_lead, id_atendimento, tokens from agentesia_analista_perguntas where id_escritorio = $1", esc)
         assert guardada["id_lead"] == lead and guardada["id_atendimento"] == "sessao-1" and guardada["tokens"] > 0
     finally:
@@ -392,8 +425,9 @@ async def test_tela_do_chat_no_endereco_novo_e_no_do_painel_antigo():
             assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
             assert "O que você quer saber" in r.text and "'perguntar'" in r.text and "'historico'" in r.text
             assert "Law IA" in r.text and "radial-gradient" not in r.text
+            assert "'avaliar'" in r.text and "Rápido" in r.text and 'type="file"' not in r.text   # nota, modo e sem anexo
             assert "Este lead não tem a IA ativa" in r.text                                   # aviso de lead sem IA                 # nome novo, sem o brilho verde
-            assert "#F3F6F4" in r.text and "Instrument Serif" in r.text          # fundo claro e fontes do painel
+            assert "#F1F3F2" in r.text and "Instrument Serif" in r.text          # fundo claro e fontes do painel
             assert "webhook.lawchats" not in r.text                             # não chama mais o n8n
 
 

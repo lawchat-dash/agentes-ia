@@ -62,7 +62,7 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
     # O painel do CRM da Helena chama de um iframe (origin "null"): CORS aberto. Quem protege é a conta + o contato
     # (e a chave, se configurada); a resposta nunca sai para um contato de outro escritório.
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "OPTIONS"],
-                       allow_headers=["*"], expose_headers=["x-analista-situacao"])
+                       allow_headers=["*"], expose_headers=["x-analista-situacao", "x-analista-id"])
 
     @app.get("/saude")
     async def saude() -> JSONResponse:
@@ -113,7 +113,22 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
         if resposta.status != 200:
             log.info("analista: resposta %s (%s)", resposta.status, resposta.texto)
         # Sempre 200: o painel do CRM mostra o texto da resposta, e um aviso ("sem saldo", "não achei") precisa aparecer.
-        return PlainTextResponse(resposta.texto, headers={"x-analista-situacao": str(resposta.status)})
+        cabecalhos = {"x-analista-situacao": str(resposta.status)}
+        if resposta.id_pergunta:
+            cabecalhos["x-analista-id"] = resposta.id_pergunta
+        return PlainTextResponse(resposta.texto, headers=cabecalhos)
+
+    async def avaliar(pedido: Request) -> JSONResponse:
+        """A nota da equipe numa resposta: {id_pergunta, nota: 1 | -1 | 0, id_da_conta, id_do_contato}."""
+        if not chave_ok(pedido):
+            return JSONResponse({"ok": False, "erro": "Chave inválida."}, status_code=401)
+        try:
+            corpo = await pedido.json()
+        except ValueError:
+            corpo = {}
+        return JSONResponse({"ok": await servico.avaliar(app.state.leitor, corpo if isinstance(corpo, dict) else {})})
+
+    app.add_api_route("/avaliar", avaliar, methods=["POST"])
 
     app.add_api_route("/perguntar", responder, methods=["POST"])
     app.add_api_route("/webhook/sqlchatmemorianovo", responder, methods=["POST"])

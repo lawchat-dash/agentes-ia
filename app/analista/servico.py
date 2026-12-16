@@ -20,6 +20,8 @@ log = logging.getLogger("agentesia.analista")
 PAPEL = "analista_conversa"
 MODELO_PADRAO = "gpt-6-luna"
 MAX_TOKENS = 1500
+# Modo escolhido na tela: quanto o modelo pensa antes de responder (mesmo modelo; o profundo gasta mais saída).
+MODOS = {"rapido": ("low", MAX_TOKENS), "equilibrado": ("medium", 3000), "profundo": ("high", 6000)}
 CORTE_POR_MENSAGEM = 2000        # caracteres de cada mensagem
 CORTE_DA_CONVERSA = 120_000      # ~30 mil tokens; passou disso fica o FIM da conversa (a ficha cobre o começo)
 CORTE_DA_PERGUNTA = 1000
@@ -106,6 +108,7 @@ class Leitor(Protocol):
     async def gravar_pergunta(self, *, contexto: Contexto, id_atendimento: str | None, pergunta: str, resposta: str,
                               chamadas: list[Chamada]) -> None: ...
     async def historico(self, *, id_conta: str, id_contato: str, limite: int) -> list[dict[str, Any]] | None: ...
+    async def avaliar(self, *, id_conta: str, id_contato: str, id_pergunta: str, nota: int | None) -> bool: ...
     async def tem_ia(self, *, id_conta: str, id_contato: str) -> bool | None: ...
     async def plano_liberado(self, *, id_escritorio: str | None = None, id_conta: str | None = None) -> bool: ...
 
@@ -115,6 +118,7 @@ class Resposta:
     texto: str
     status: int = 200
     chamadas: list[Chamada] = field(default_factory=list)
+    id_pergunta: str | None = None                 # a pergunta guardada (para a nota 👍/👎)
 
 
 def modelo_do_analista() -> str:
@@ -262,8 +266,9 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
     nome = nome_modelo or modelo_do_analista()
     try:
         conteudo = montar_pedido(contexto, pergunta, historico_valido(corpo.get("historico")))
+        esforco, teto = MODOS.get(_texto(corpo.get("modo")), MODOS["rapido"])
         resultado = await modelo.gerar(papel=PAPEL, sistema=SISTEMA, conteudo=conteudo,
-                                       esquema=ESQUEMA, modelo=nome, esforco="low", max_tokens=MAX_TOKENS)
+                                       esquema=ESQUEMA, modelo=nome, esforco=esforco, max_tokens=teto)
     except ErroModelo as erro:
         log.warning("analista: modelo falhou (%s)", erro.motivo)
         chamadas = getattr(erro, "chamadas", None) or [Chamada(papel=PAPEL, modelo=nome, sucesso=False, erro=erro.motivo)]
@@ -271,12 +276,27 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
         return Resposta(FALHOU, 502)
     await _gravar(leitor, contexto, resultado.chamadas)
     texto = _texto((resultado.dados or {}).get("resposta")) or "Não informado na conversa."
+    id_pergunta = None
     try:      # histórico (migração 025): sem a tabela, ou com erro, a resposta sai do mesmo jeito
-        await leitor.gravar_pergunta(contexto=contexto, id_atendimento=_texto(corpo.get("id_do_atendimento")) or None,
+        id_pergunta = await leitor.gravar_pergunta(contexto=contexto, id_atendimento=_texto(corpo.get("id_do_atendimento")) or None,
                                      pergunta=pergunta, resposta=texto, chamadas=resultado.chamadas)
     except Exception:  # noqa: BLE001
         log.exception("analista: não guardou a pergunta no histórico")
-    return Resposta(texto, 200, resultado.chamadas)
+    return Resposta(texto, 200, resultado.chamadas, id_pergunta=id_pergunta)
+
+
+async def avaliar(leitor: Leitor, corpo: dict[str, Any]) -> bool:
+    """👍 (1), 👎 (-1) ou tirar a nota (0/vazio) de uma resposta. Só a pergunta deste contato desta conta."""
+    nota = corpo.get("nota")
+    nota = 1 if nota in (1, "1", "util") else -1 if nota in (-1, "-1", "nao_util") else None
+    id_conta, id_contato, id_pergunta = (_texto(corpo.get(k)) for k in ("id_da_conta", "id_do_contato", "id_pergunta"))
+    if not id_conta or not id_contato or not id_pergunta:
+        return False
+    try:
+        return bool(await leitor.avaliar(id_conta=id_conta, id_contato=id_contato, id_pergunta=id_pergunta, nota=nota))
+    except Exception:  # noqa: BLE001
+        log.exception("analista: não guardou a nota")
+        return False
 
 
 HISTORICO_NA_TELA = 50           # perguntas guardadas que a tela mostra ao abrir (as mais recentes)
@@ -317,7 +337,7 @@ async def historico(leitor: Leitor, corpo: dict[str, Any]) -> list[dict[str, Any
     except Exception:  # noqa: BLE001
         log.exception("analista: não leu o histórico")
         return []
-    return [{"pergunta": i["pergunta"], "resposta": i["resposta"],
+    return [{"id": i.get("id"), "avaliacao": i.get("avaliacao"), "pergunta": i["pergunta"], "resposta": i["resposta"],
              "em": i["criado_em"].isoformat() if isinstance(i.get("criado_em"), datetime) else i.get("criado_em"),
              "segundos": round((i.get("duracao_ms") or 0) / 1000, 1) or None}
             for i in (itens or [])]

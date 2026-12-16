@@ -37,8 +37,17 @@ class _LeitorDemo:
         return None
 
     async def gravar_pergunta(self, *, pergunta, resposta, chamadas, **_):
-        self.perguntas.append({"pergunta": pergunta, "resposta": resposta, "criado_em": datetime.now(timezone.utc),
+        self.perguntas.append({"id": f"p{len(self.perguntas) + 1}", "avaliacao": None, "pergunta": pergunta,
+                               "resposta": resposta, "criado_em": datetime.now(timezone.utc),
                                "duracao_ms": sum(c.duracao_ms or 0 for c in chamadas) or 800})
+        return self.perguntas[-1]["id"]
+
+    async def avaliar(self, *, id_pergunta, nota, **_):
+        for p in self.perguntas:
+            if p["id"] == id_pergunta:
+                p["avaliacao"] = nota
+                return True
+        return False
 
     async def plano_liberado(self, *, id_conta=None, **_):
         return id_conta != "00000000-0000-0000-0000-000000000002"     # essa conta finge ser Prata (tela "sem plano")

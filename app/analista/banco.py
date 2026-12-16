@@ -53,6 +53,8 @@ class LeitorPostgres:
         self.pool = pool
         self._historico: bool | None = None          # a tabela da 025 existe?
         self._historico_ate = 0.0
+        self._avaliacao: bool | None = None          # a coluna da 027 existe?
+        self._avaliacao_ate = 0.0
 
     async def ler(self, *, id_conta: str, id_contato: str, id_atendimento: str | None) -> Contexto | None:
         id_conta = _uuid(id_conta)
@@ -126,31 +128,64 @@ class LeitorPostgres:
         await cobranca.gravar_chamadas(self.pool, id_escritorio=id_escritorio, chamadas=chamadas, id_lead=id_lead)
 
     async def gravar_pergunta(self, *, contexto: Contexto, id_atendimento: str | None, pergunta: str, resposta: str,
-                              chamadas: list[Chamada]) -> None:
-        """Guarda a pergunta e a resposta (migração 025). Sem a tabela, avisa uma vez no log e segue."""
+                              chamadas: list[Chamada]) -> str | None:
+        """Guarda a pergunta e a resposta (migração 025) e devolve o id (a tela usa para a nota 👍/👎). Sem a tabela,
+        avisa uma vez no log e segue."""
         if not contexto.id_contato or not await self._tem_historico():
-            return
-        await self.pool.execute(
+            return None
+        id_pergunta = await self.pool.fetchval(
             """insert into agentesia_analista_perguntas (id_escritorio, id_contato, id_lead, id_atendimento, pergunta,
                                                           resposta, modelo, tokens, custo_usd, duracao_ms)
-               values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10)""",
+               values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10) returning id::text""",
             contexto.id_escritorio, contexto.id_contato, contexto.id_lead, id_atendimento, pergunta, resposta,
             next((c.modelo for c in chamadas if c.sucesso), chamadas[0].modelo if chamadas else None),
             sum((c.tokens_entrada or 0) + (c.tokens_saida or 0) + (c.tokens_cache or 0) for c in chamadas),
             sum(c.custo_usd or 0 for c in chamadas), sum(c.duracao_ms or 0 for c in chamadas) or None)
+        return id_pergunta
+
+    async def avaliar(self, *, id_conta: str, id_contato: str, id_pergunta: str, nota: int | None) -> bool:
+        """Nota da equipe (1 útil, -1 não útil, None tira) na pergunta, só se ela é deste contato desta conta (027)."""
+        id_conta, id_pergunta = _uuid(id_conta), _uuid(id_pergunta)
+        if not id_conta or not id_pergunta or not await self._tem_avaliacao():
+            return False
+        async with self.pool.acquire() as conexao:
+            dono = await self._dono(conexao, id_conta, str(id_contato))
+            if dono is None:
+                return False
+            feito = await conexao.execute(
+                """update agentesia_analista_perguntas set avaliacao = $1::smallint, avaliado_em = case when $1::smallint is null then null else now() end
+                   where id = $2::uuid and id_contato = $3::uuid and id_escritorio = $4::uuid""",
+                nota, id_pergunta, dono["id_contato"], dono["id_escritorio"])
+        return feito.endswith(" 1")
+
+    async def _tem_avaliacao(self) -> bool:
+        """A coluna da 027 existe? Guardado depois da 1ª resposta positiva; sem ela, confere de novo a cada 5 min."""
+        agora = time.monotonic()
+        if self._avaliacao is True or (self._avaliacao is False and agora < self._avaliacao_ate):
+            return bool(self._avaliacao)
+        tem = bool(await self.pool.fetchval(
+            """select exists(select 1 from information_schema.columns where table_schema = 'public'
+                             and table_name = 'agentesia_analista_perguntas' and column_name = 'avaliacao')"""))
+        if not tem:
+            log.warning("analista: sem a migração 027 (avaliacao): nota 👍/👎 desligada")
+            self._avaliacao_ate = agora + 300
+        self._avaliacao = tem
+        return tem
 
     async def historico(self, *, id_conta: str, id_contato: str, limite: int) -> list[dict[str, Any]] | None:
         id_conta = _uuid(id_conta)
         if not id_conta or not await self._tem_historico():
             return None
+        # antes de pegar a conexão: conferir a coluna usa outra conexão do pool (com 1 só, travava)
+        nota = "avaliacao" if await self._tem_avaliacao() else "null::smallint as avaliacao"
         async with self.pool.acquire() as conexao:
             async with conexao.transaction(readonly=True):
                 dono = await self._dono(conexao, id_conta, str(id_contato))
                 if dono is None:
                     return None
                 linhas = await conexao.fetch(
-                    """select * from (
-                         select pergunta, resposta, criado_em, duracao_ms from agentesia_analista_perguntas
+                    f"""select * from (
+                         select id::text as id, pergunta, resposta, criado_em, duracao_ms, {nota} from agentesia_analista_perguntas
                          where id_contato = $1::uuid and id_escritorio = $2::uuid
                          order by criado_em desc limit $3) recentes
                        order by criado_em""", dono["id_contato"], dono["id_escritorio"], int(limite))

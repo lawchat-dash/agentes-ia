@@ -7,137 +7,147 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@1&display=swap">
 <style>
-  /* Tema do painel LawChat (painel/src/estilo.css): fundo claro e liso, verde só em função, Inter + Instrument Serif. */
+  /* Tema do painel LawChat (painel/src/estilo.css): fundo claro, verde só em função, Inter + Instrument Serif.
+     Layout de assistente: um cartão branco com o começo (logo, pergunta, sugestões) e a caixa de pergunta embaixo.
+     Sem anexos: o analista só lê a conversa do lead. */
   :root {
     --brand: #00BC33; --brand-700: #00852A; --brand-800: #0B5E27; --mint: #E6F5EB;
-    --bg: #F3F6F4; --surface: #FFFFFF; --surface-2: #F8FAF9; --surface-3: #ECF1EE;
-    --line: #E2E9E4; --line-2: #CBD8CF;
+    --bg: #F1F3F2; --surface: #FFFFFF; --surface-2: #F6F8F7; --surface-3: #ECEFED;
+    --line: #E4E9E6; --line-2: #CFD9D3;
     --ink: #0C1811; --ink-2: #3D4B43; --ink-3: #69786F; --ink-4: #9AA7A0;
     --bad: #BF3520; --bad-soft: #FBEAE6; --warn: #A85B06; --warn-soft: #FBF1E3;
-    --sombra: 0 1px 2px rgba(12,24,17,.04), 0 10px 32px -14px rgba(12,24,17,.16);
+    --sombra-cartao: 0 1px 2px rgba(12,24,17,.04), 0 24px 60px -28px rgba(12,24,17,.22);
+    --sombra-caixa: 0 1px 2px rgba(12,24,17,.05), 0 8px 24px -14px rgba(12,24,17,.18);
     --body: "Inter", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
     --serif: "Instrument Serif", Georgia, serif;
     --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+    --ease: cubic-bezier(.2,.8,.2,1);
     color-scheme: light;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; color: var(--ink); background: var(--bg); font: 15px/1.6 var(--body); -webkit-font-smoothing: antialiased;
-         display: flex; flex-direction: column; }
+  body { margin: 0; overflow: hidden; color: var(--ink); background: var(--bg); font: 15px/1.6 var(--body); -webkit-font-smoothing: antialiased; }
   button, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; }
 
-  /* topo */
-  .top { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-bottom: 1px solid transparent; transition: border-color .2s, background .2s; }
-  body.conversando .top { border-bottom-color: var(--line); background: var(--bg); }
+  /* o cartão */
+  .app { width: min(780px, calc(100% - 32px)); height: calc(100vh - 32px); height: calc(100dvh - 32px); margin: 16px auto; background: var(--surface);
+         border: 1px solid var(--line); border-radius: 28px; box-shadow: var(--sombra-cartao);
+         display: flex; flex-direction: column; overflow: hidden; animation: sobe .5s var(--ease) both; }
+
+  /* topo do cartão */
+  .top { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid transparent; transition: border-color .2s; }
+  body.conversando .top { border-bottom-color: var(--line); }
   .marca { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .logo { flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--ink); color: #fff; display: flex; align-items: center; justify-content: center;
-          font-weight: 700; font-size: 13px; letter-spacing: -.02em; line-height: 1; }
+  .logo { flex: none; width: 26px; height: 26px; border-radius: 8px; background: var(--ink); color: #fff; display: flex; align-items: center;
+          justify-content: center; font-weight: 700; font-size: 12px; letter-spacing: -.02em; line-height: 1; }
   .logo b { color: var(--brand); }
   .nome { font-weight: 600; font-size: 14px; letter-spacing: -.01em; white-space: nowrap; }
   .nome span { color: var(--ink-3); font-weight: 500; }
-  .acoes { margin-left: auto; display: flex; gap: 6px; }
-  .btn { font-size: 13px; font-weight: 500; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line);
-         border-radius: 10px; padding: 6px 12px; display: none; align-items: center; gap: 6px; }
-  .btn:hover { border-color: var(--line-2); color: var(--ink); }
+  .btn { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line);
+         border-radius: 999px; padding: 5px 12px; display: none; align-items: center; gap: 6px; transition: background .15s, color .15s; }
+  .btn:hover { background: var(--surface-3); color: var(--ink); }
   .btn svg { width: 14px; height: 14px; }
   body.conversando .btn { display: inline-flex; }
 
-  main { flex: 1; overflow-y: auto; }
-  .col { max-width: 740px; margin: 0 auto; padding: 0 18px; }
+  main { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
+  .col { max-width: 680px; margin: 0 auto; padding: 0 22px; }
 
   /* começo */
-  .hero { min-height: calc(100vh - 60px); display: flex; flex-direction: column; justify-content: center; padding-bottom: 9vh; }
-  .hero h1 { margin: 0 0 8px; text-align: center; font-size: clamp(27px, 4vw, 38px); font-weight: 700; letter-spacing: -.035em; line-height: 1.1;
-             animation: sobe .5s cubic-bezier(.2,.8,.2,1) both; }
+  .hero { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px 0 32px; }
+  .hero .logo { width: 48px; height: 48px; border-radius: 14px; font-size: 21px; margin-bottom: 18px;
+                box-shadow: 0 10px 24px -12px rgba(12,24,17,.5); animation: entra .6s var(--ease) both; }
+  .hero h1 { margin: 0 0 8px; font-size: clamp(25px, 3.6vw, 32px); font-weight: 700; letter-spacing: -.035em; line-height: 1.12;
+             animation: sobe .5s .05s var(--ease) both; }
   .hero h1 em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -.01em; color: var(--brand-700); font-size: 1.1em; }
-  .hero p.sub { margin: 0 auto 26px; max-width: 520px; text-align: center; color: var(--ink-3); font-size: 14px;
-                animation: sobe .5s .06s cubic-bezier(.2,.8,.2,1) both; }
+  .hero p.sub { margin: 0 0 22px; max-width: 440px; color: var(--ink-3); font-size: 13.5px; animation: sobe .5s .1s var(--ease) both; }
   body.conversando .hero { display: none; }
 
-  /* caixa de pergunta */
-  .caixa { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--sombra);
-           padding: 16px 16px 12px 20px; transition: border-color .15s, box-shadow .15s; animation: sobe .5s .1s cubic-bezier(.2,.8,.2,1) both; }
-  .caixa:focus-within { border-color: var(--line-2); box-shadow: 0 1px 2px rgba(12,24,17,.05), 0 14px 36px -14px rgba(12,24,17,.22); }
-  .caixa textarea { display: block; width: 100%; border: 0; outline: none; resize: none; background: transparent; font-size: 16px; line-height: 1.55;
-                    height: 26px; min-height: 26px; max-height: 200px; padding: 0; overflow-y: hidden; scrollbar-width: thin; }
+  /* sugestões (pílulas empilhadas) */
+  .sugestoes { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .sug { font-size: 13.5px; color: var(--ink-2); background: var(--surface-2); border: 1px solid transparent; border-radius: 999px; padding: 7px 16px;
+         transition: background .15s, border-color .15s, color .15s, transform .15s; animation: sobe .4s var(--ease) both; }
+  .sug:hover { background: var(--surface); border-color: var(--line-2); color: var(--ink); transform: translateY(-1px); }
+  .sugestoes .sug:nth-child(1) { animation-delay: .16s } .sugestoes .sug:nth-child(2) { animation-delay: .2s }
+  .sugestoes .sug:nth-child(3) { animation-delay: .24s } .sugestoes .sug:nth-child(4) { animation-delay: .28s }
+  .mais { margin-top: 4px; font-size: 12.5px; color: var(--ink-3); background: none; border: 0; padding: 4px 8px; border-radius: 8px;
+          display: inline-flex; align-items: center; gap: 4px; animation: sobe .4s .32s var(--ease) both; }
+  .mais:hover { color: var(--ink); background: var(--surface-2); }
+  .mais svg { width: 13px; height: 13px; transition: transform .2s; }
+  .mais[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .extras { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 560px; margin-top: 6px; }
+  .extras[hidden] { display: none; }
+  .extras .sug { font-size: 12.5px; padding: 5px 12px; animation-delay: 0s; }
+
+  .aviso { margin: 0 0 16px; max-width: 460px; font-size: 13px; color: var(--warn); background: var(--warn-soft); border-radius: 12px; padding: 9px 14px; }
+  .aviso[hidden] { display: none; }
+  .bloqueio { display: flex; gap: 14px; align-items: flex-start; max-width: 480px; text-align: left; background: var(--surface-2);
+              border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; animation: sobe .45s var(--ease) both; }
+  .bloqueio[hidden] { display: none; }
+  .bloqueio strong { display: block; font-size: 14.5px; letter-spacing: -.01em; }
+  .bloqueio p { margin: 4px 0 0; color: var(--ink-3); font-size: 13.5px; }
+  .bloqueio .ic { flex: none; width: 32px; height: 32px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); display: grid; place-items: center; }
+  .bloqueio .ic svg { width: 17px; height: 17px; }
+  body.bloqueado .sugestoes, body.bloqueado .mais, body.bloqueado .extras, body.bloqueado .rodape-caixa { display: none !important; }
+
+  /* caixa de pergunta (sempre no rodapé do cartão) */
+  .rodape-caixa { padding: 8px 18px 16px; }
+  .caixa { max-width: 680px; margin: 0 auto; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--sombra-caixa);
+           padding: 12px 12px 10px 16px; transition: border-color .15s, box-shadow .15s; }
+  .caixa:focus-within { border-color: var(--line-2); box-shadow: 0 1px 2px rgba(12,24,17,.05), 0 12px 30px -14px rgba(12,24,17,.24); }
+  .caixa textarea { display: block; width: 100%; border: 0; outline: none; resize: none; background: transparent; font-size: 15.5px; line-height: 1.55;
+                    height: 26px; min-height: 26px; max-height: 180px; padding: 2px 2px 0; overflow-y: hidden; }
   .caixa textarea.rola { overflow-y: auto; }
   .caixa textarea::placeholder { color: var(--ink-4); }
-  .barra { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
-  .lead { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); background: var(--surface-2);
-          border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px 3px 8px; max-width: 60%; overflow: hidden; white-space: nowrap; }
+  .barra { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); background: var(--surface-2);
+          border: 1px solid transparent; border-radius: 999px; padding: 5px 11px; white-space: nowrap; }
+  button.chip:hover { background: var(--surface-3); color: var(--ink); }
+  .chip svg { width: 14px; height: 14px; }
+  .chip .seta { width: 12px; height: 12px; color: var(--ink-4); transition: transform .2s; }
+  .chip[aria-expanded="true"] .seta { transform: rotate(180deg); }
   .lead i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); flex: none; }
   .lead.sem i { background: var(--warn); }
-  .dica { color: var(--ink-4); font-size: 12px; margin-left: auto; }
-  .dica + .enviar { margin-left: 0; }
-  .dica kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 4px; background: var(--surface-2); }
-  .enviar { flex: none; margin-left: auto; width: 36px; height: 36px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  .lead { color: var(--ink-3); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+  .enviar { flex: none; margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center;
             background: var(--ink); color: #fff; transition: background .15s, transform .15s; }
   .enviar:hover { background: #1F2D25; }
   .enviar:active { transform: scale(.92); }
   .enviar:disabled { background: var(--surface-3); color: var(--ink-4); cursor: default; }
+  .enviar svg { width: 16px; height: 16px; }
   .enviar.carrega { background: var(--ink); color: #fff; }
   .enviar.carrega svg { display: none; }
-  .enviar.carrega::after { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3);
-                           border-top-color: #fff; animation: gira .7s linear infinite; }
-  .enviar svg { width: 17px; height: 17px; }
+  .enviar.carrega::after { content: ""; width: 13px; height: 13px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); border-top-color: #fff; animation: gira .7s linear infinite; }
+  .rodape { text-align: center; color: var(--ink-4); font-size: 11.5px; margin-top: 8px; }
 
-  /* seleção de atalhos */
-  .selecao { margin-top: 26px; animation: sobe .5s .16s cubic-bezier(.2,.8,.2,1) both; }
-  .abas { position: relative; display: flex; width: max-content; margin: 0 auto; padding: 3px; gap: 2px; background: var(--surface-3); border-radius: 12px; }
-  .abas .indicador { position: absolute; top: 3px; bottom: 3px; left: 0; border-radius: 9px; background: var(--surface);
-                     box-shadow: 0 1px 2px rgba(12,24,17,.08), 0 1px 1px rgba(12,24,17,.04); transition: transform .25s cubic-bezier(.2,.8,.2,1), width .25s cubic-bezier(.2,.8,.2,1); }
-  .aba { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--ink-3);
-         background: transparent; border: 0; border-radius: 9px; padding: 6px 14px; transition: color .2s; }
-  .aba svg { width: 14px; height: 14px; }
-  .aba:hover { color: var(--ink); }
-  .aba[aria-selected="true"] { color: var(--ink); }
-  .lista { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
-  .lista[hidden] { display: none; }
-  .atalho { display: flex; align-items: center; gap: 10px; text-align: left; font-size: 13.5px; color: var(--ink-2); background: var(--surface);
-            border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; transition: border-color .15s, background .15s, color .15s, transform .15s, box-shadow .15s;
-            animation: sobe .35s cubic-bezier(.2,.8,.2,1) both; }
-  .atalho::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); transition: background .15s; }
-  .atalho::after { content: "→"; margin-left: auto; color: var(--ink-4); opacity: 0; transform: translateX(-4px); transition: opacity .15s, transform .15s; }
-  .atalho:hover { border-color: var(--line-2); color: var(--ink); background: var(--surface); transform: translateY(-1px);
-                  box-shadow: 0 6px 16px -10px rgba(12,24,17,.25); }
-  .atalho:active { transform: translateY(0) scale(.99); }
-  .atalho:hover::before { background: var(--brand); }
-  .atalho:hover::after { opacity: 1; transform: none; }
-  .lista .atalho:nth-child(2) { animation-delay: .03s } .lista .atalho:nth-child(3) { animation-delay: .06s }
-  .lista .atalho:nth-child(4) { animation-delay: .09s } .lista .atalho:nth-child(5) { animation-delay: .12s }
-  .lista .atalho:nth-child(6) { animation-delay: .15s }
-
-  .aviso { margin: 0 auto 18px; max-width: 520px; text-align: center; font-size: 13.5px; color: var(--warn); background: var(--warn-soft);
-           border-radius: 12px; padding: 10px 14px; }
-  .aviso[hidden] { display: none; }
-  .sem-ia-card { display: flex; gap: 14px; align-items: flex-start; max-width: 560px; margin: 0 auto 18px; text-align: left;
-                 background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 14px;
-                 padding: 14px 16px; box-shadow: var(--sombra); animation: sobe .45s cubic-bezier(.2,.8,.2,1) both; }
-  .sem-ia-card[hidden] { display: none; }
-  .sem-ia-card strong { display: block; font-size: 14.5px; letter-spacing: -.01em; }
-  .sem-ia-card p { margin: 4px 0 0; color: var(--ink-3); font-size: 13.5px; }
-  .sem-ia-icone { flex: none; width: 32px; height: 32px; border-radius: 10px; background: var(--warn-soft); color: var(--warn);
-                  display: grid; place-items: center; }
-  .sem-ia-icone svg { width: 17px; height: 17px; }
-  body.sem-ia .caixa, body.sem-ia .selecao { display: none; }   /* nada a perguntar: fica só o aviso */
+  /* seletor de modo */
+  .modo-wrap { position: relative; }
+  .menu { position: absolute; left: 0; bottom: calc(100% + 8px); width: 300px; background: var(--surface); border: 1px solid var(--line);
+          border-radius: 16px; box-shadow: 0 18px 40px -16px rgba(12,24,17,.3); padding: 6px; z-index: 5;
+          transform-origin: 20% 100%; animation: abre .18s var(--ease) both; }
+  .menu[hidden] { display: none; }
+  .opcao { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 11px; padding: 8px 10px; }
+  .opcao:hover, .opcao[aria-checked="true"] { background: var(--surface-2); }
+  .opcao .ic { flex: none; width: 30px; height: 30px; border-radius: 9px; background: var(--surface-3); display: grid; place-items: center; color: var(--ink-2); }
+  .opcao .ic svg { width: 15px; height: 15px; }
+  .opcao b { display: block; font-size: 13.5px; font-weight: 600; }
+  .opcao small { display: block; font-size: 12px; color: var(--ink-3); }
+  .opcao .ok { margin-left: auto; width: 16px; height: 16px; color: var(--brand-700); opacity: 0; }
+  .opcao[aria-checked="true"] .ok { opacity: 1; }
 
   /* conversa */
-  #fio { display: none; padding: 22px 0 28px; }
+  #fio { display: none; padding: 20px 0 12px; }
   body.conversando #fio { display: block; }
-  .retomada { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; color: var(--ink-4); font-size: 12px; }
+  .retomada { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; color: var(--ink-4); font-size: 12px; }
   .retomada::before, .retomada::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-  .eu { display: flex; justify-content: flex-end; margin: 24px 0 14px; }
-  .eu div { background: var(--surface); border: 1px solid var(--line); color: var(--ink); padding: 10px 16px; border-radius: 18px 18px 6px 18px;
-            max-width: 85%; white-space: pre-wrap; overflow-wrap: anywhere; animation: entra .3s cubic-bezier(.2,.8,.2,1) both; transform-origin: 100% 100%; }
-  .ia { display: flex; gap: 14px; animation: sobe .3s cubic-bezier(.2,.8,.2,1) both; }
-  .ia .av { flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--ink); color: #fff; display: flex; align-items: center; justify-content: center;
-            font-weight: 700; font-size: 12px; line-height: 1; margin-top: 1px; }
-  .ia .av b { color: var(--brand); }
-  .ia.pensa .av { animation: respira 1.6s ease-in-out infinite; }
+  .eu { display: flex; justify-content: flex-end; margin: 22px 0 14px; }
+  .eu div { background: var(--surface-2); color: var(--ink); padding: 9px 16px; border-radius: 20px; max-width: 82%;
+            white-space: pre-wrap; overflow-wrap: anywhere; animation: entra .3s var(--ease) both; transform-origin: 100% 100%; }
+  .ia { display: flex; gap: 12px; animation: sobe .3s var(--ease) both; }
+  .ia .av { flex: none; margin-top: 2px; }
   .ia .corpo { flex: 1; min-width: 0; }
-  .ia .txt { font-size: 15.5px; line-height: 1.7; color: var(--ink); overflow-wrap: anywhere; }
+  .ia .txt { font-size: 15px; line-height: 1.7; color: var(--ink); overflow-wrap: anywhere; }
   .ia .txt p { margin: 0 0 10px; } .ia .txt p:last-child { margin-bottom: 0; }
   .ia .txt ul { margin: 0 0 10px; padding-left: 20px; } .ia .txt li { margin: 3px 0; }
   .ia .txt li::marker { color: var(--brand-700); }
@@ -145,141 +155,152 @@
   .ia .txt q { quotes: "“" "”"; color: var(--ink-2); font-style: italic; }
   .ia .txt.erro { font-size: 14px; color: var(--bad); background: var(--bad-soft); padding: 10px 14px; border-radius: 12px; }
   .ia .txt.aviso-ia { font-size: 14px; color: var(--warn); background: var(--warn-soft); padding: 10px 14px; border-radius: 12px; }
-  .ia .ferr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 8px; color: var(--ink-4); font-size: 12px; }
-  .ia .ferr button { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3); background: transparent; border: 0; padding: 4px 8px; border-radius: 7px; }
-  .ia .ferr button svg { width: 13px; height: 13px; }
-  .ia .ferr button { transition: background .15s, color .15s; white-space: nowrap; }
-  .ia .ferr button:hover { background: var(--surface-3); color: var(--ink); }
-  .ia .ferr .tempo { font-family: var(--mono); font-size: 11px; margin-left: 6px; }
-  .seguir { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-  .seguir button { font-size: 12.5px; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; }
-  .seguir button { transition: border-color .15s, color .15s, background .15s; }
-  .seguir button:hover { border-color: var(--line-2); color: var(--ink); background: var(--surface-2); }
-  .pensando { display: inline-flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 14px; min-height: 28px; }
-  .pensando span { background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 35%, var(--ink) 50%, var(--ink-3) 65%, var(--ink-3) 100%);
-                   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
-                   animation: brilho 1.8s linear infinite; transition: opacity .2s; }
-  .pensando span.troca { opacity: 0; }
-  /* resposta entra em cascata, bloco a bloco */
-  .txt.revela > *, .txt.revela li { animation: revela .45s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 70ms); }
-  .ferr.revela, .seguir.revela { animation: sobe .35s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0ms); }
-  .seguir.revela button { animation: entra .3s cubic-bezier(.2,.8,.2,1) both; }
-  .seguir.revela button:nth-child(2) { animation-delay: 50ms } .seguir.revela button:nth-child(3) { animation-delay: 100ms }
+
+  /* barra de ações da resposta (ícones com dica) */
+  .acoes { display: flex; align-items: center; gap: 2px; margin-top: 8px; margin-left: -6px; }
+  .acao { position: relative; width: 30px; height: 30px; display: grid; place-items: center; background: transparent; border: 0; border-radius: 8px;
+          color: var(--ink-3); transition: background .15s, color .15s, transform .15s; }
+  .acao svg { width: 15px; height: 15px; }
+  .acao:hover { background: var(--surface-2); color: var(--ink); }
+  .acao:active { transform: scale(.9); }
+  .acao.on { color: var(--brand-700); }
+  .acao.on.nao { color: var(--bad); }
+  .acao.on svg { fill: currentColor; fill-opacity: .15; }
+  .acao[data-dica]::after { content: attr(data-dica); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translate(-50%, 4px);
+          background: var(--ink); color: #fff; font-size: 11.5px; white-space: nowrap; padding: 4px 8px; border-radius: 7px;
+          opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; }
+  .acao[data-dica]:hover::after, .acao[data-dica]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); }
+  .acoes .tempo { font-family: var(--mono); font-size: 11px; color: var(--ink-4); margin-left: 6px; }
+  .seguir { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .seguir button { font-size: 12.5px; color: var(--ink-2); background: var(--surface-2); border: 1px solid transparent; border-radius: 999px; padding: 5px 12px;
+                   transition: background .15s, border-color .15s, color .15s; }
+  .seguir button:hover { background: var(--surface); border-color: var(--line-2); color: var(--ink); }
+
+  /* pensando: cartão de pontos (matriz) com uma onda que pulsa do centro */
+  .gerando { display: inline-flex; flex-direction: column; gap: 10px; }
+  .matriz { position: relative; width: 148px; height: 148px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; }
+  .matriz canvas { display: block; width: 100%; height: 100%; }
+  .matriz .tag { position: absolute; top: 8px; right: 8px; font-family: var(--mono); font-size: 10px; color: var(--ink-3);
+                 background: rgba(255,255,255,.85); border-radius: 6px; padding: 1px 6px; }
+  .gerando .rot { font-size: 13.5px; font-weight: 500; color: var(--ink); transition: opacity .2s; }
+  .gerando .rot.troca { opacity: 0; }
+  .gerando .q { font-size: 12.5px; color: var(--ink-3); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* entradas */
+  .txt.revela > *, .txt.revela li { animation: revela .45s var(--ease) both; animation-delay: calc(var(--i, 0) * 70ms); }
+  .acoes.revela, .seguir.revela { animation: sobe .35s var(--ease) both; animation-delay: var(--d, 0ms); }
   .some { animation: some .22s ease-in both; }
-
-  .doca { display: none; padding: 6px 0 16px; background: linear-gradient(to top, var(--bg) 75%, rgba(243,246,244,0)); }
-  body.conversando .doca { display: block; }
-  .doca .rodape { text-align: center; color: var(--ink-4); font-size: 11.5px; margin-top: 8px; }
-
   @keyframes sobe { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  @keyframes entra { from { opacity: 0; transform: scale(.96) translateY(4px); } to { opacity: 1; transform: none; } }
-  @keyframes brilho { from { background-position: 125% 0; } to { background-position: -125% 0; } }
-  @keyframes respira { 0%, 100% { box-shadow: 0 0 0 0 rgba(0,188,51,0); } 50% { box-shadow: 0 0 0 4px rgba(0,188,51,.14); } }
+  @keyframes entra { from { opacity: 0; transform: scale(.94) translateY(4px); } to { opacity: 1; transform: none; } }
+  @keyframes abre { from { opacity: 0; transform: scale(.96) translateY(4px); } to { opacity: 1; transform: none; } }
   @keyframes revela { from { opacity: 0; transform: translateY(6px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
   @keyframes some { to { opacity: 0; transform: translateY(-6px); } }
   @keyframes gira { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-  /* lateral estreita do CRM */
-  @media (max-width: 520px) {
+  /* lateral estreita do CRM: o cartão ocupa a tela */
+  @media (max-width: 560px) {
+    .app { width: 100%; height: 100vh; margin: 0; border: 0; border-radius: 0; box-shadow: none; }
     .top { padding: 10px 12px; } .nome span { display: none; } .btn .rot { display: none; }
-    .hero { padding-bottom: 4vh; } .hero h1 { font-size: 25px; } .hero p.sub { margin-bottom: 18px; font-size: 13px; }
-    .caixa { padding: 12px 12px 10px 16px; border-radius: 18px; } .caixa textarea { font-size: 15px; } .dica { display: none; } .dica + .enviar { margin-left: auto; }
-    .lead { max-width: 75%; }
-    .lista { grid-template-columns: 1fr; } .aba { padding: 6px 10px; } .aba svg { display: none; }
-    .ia { gap: 10px; } .ia .txt { font-size: 14.5px; } .eu div { max-width: 92%; }
+    .col { padding: 0 14px; } .rodape-caixa { padding: 6px 10px 10px; }
+    .hero h1 { font-size: 24px; } .hero p.sub { font-size: 13px; margin-bottom: 18px; }
+    .caixa { border-radius: 18px; padding: 10px 10px 8px 14px; } .caixa textarea { font-size: 15px; }
+    .lead { display: none; } .eu div { max-width: 92%; } .ia { gap: 10px; } .ia .txt { font-size: 14.5px; }
+    .menu { width: min(280px, calc(100vw - 40px)); }
   }
 </style>
 </head>
 <body>
+<div class="app">
   <div class="top">
     <div class="marca">
       <span class="logo" aria-hidden="true">L<b>.</b></span>
       <span class="nome">Law IA <span>· Analista de conversa</span></span>
     </div>
-    <div class="acoes">
-      <button class="btn" id="novo" type="button" title="Começa uma consulta nova deste lead">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-        <span class="rot">Nova consulta</span>
-      </button>
-    </div>
+    <button class="btn" id="novo" type="button" title="Começa uma consulta nova deste lead">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      <span class="rot">Nova consulta</span>
+    </button>
   </div>
 
   <main id="main">
     <div class="col">
       <section class="hero">
+        <span class="logo" aria-hidden="true">L<b>.</b></span>
         <h1>O que você quer saber<br><em>da conversa?</em></h1>
         <p class="sub">A Law IA lê o atendimento inteiro deste lead, com áudios e imagens, e responde citando o que foi dito.</p>
-        <div class="sem-ia-card" id="semIa" hidden role="status">
-          <div class="sem-ia-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4"/></svg></div>
-          <div>
-            <strong id="semIaTit">Este lead não tem a IA ativa</strong>
-            <p id="semIaTxt">A Law IA analisa as conversas atendidas pela IA. Ative a IA no número deste lead para usar o analista de conversa.</p>
-          </div>
-        </div>
         <div class="aviso" id="aviso" hidden>Abra esta tela pelo botão do CRM, dentro do atendimento do lead.</div>
-        <div id="lugarHero"></div>
-        <div class="selecao" id="selecao">
-          <div class="abas" role="tablist" aria-label="Atalhos">
-            <span class="indicador" aria-hidden="true"></span>
-            <button type="button" class="aba" role="tab" aria-selected="true" data-g="caso">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>Caso</button>
-            <button type="button" class="aba" role="tab" aria-selected="false" data-g="obj">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>Objeções</button>
-            <button type="button" class="aba" role="tab" aria-selected="false" data-g="prox">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Andamento</button>
-          </div>
-          <div class="lista" data-g="caso">
-            <button type="button" class="atalho">Resume a conversa</button>
-            <button type="button" class="atalho">Qual o caso do lead?</button>
-            <button type="button" class="atalho">Que documentos ele já mandou?</button>
-            <button type="button" class="atalho">Já recebe ou recebeu algum benefício?</button>
-            <button type="button" class="atalho">Quais dados pessoais ele já informou?</button>
-            <button type="button" class="atalho">O que ainda falta perguntar?</button>
-          </div>
-          <div class="lista" data-g="obj" hidden>
-            <button type="button" class="atalho">Quais objeções o lead levantou?</button>
-            <button type="button" class="atalho">Tem receio com honorários ou custos?</button>
-            <button type="button" class="atalho">Desconfiou de golpe?</button>
-            <button type="button" class="atalho">Como contornar a objeção do lead?</button>
-          </div>
-          <div class="lista" data-g="prox" hidden>
-            <button type="button" class="atalho">Em que ponto o lead parou de responder?</button>
-            <button type="button" class="atalho">Qual o nível de interesse do lead?</button>
-            <button type="button" class="atalho">O que ficou combinado?</button>
-            <button type="button" class="atalho">Alguém da equipe já falou com ele?</button>
-          </div>
+        <div class="bloqueio" id="bloqueio" hidden role="status">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg></div>
+          <div><strong id="bloqueioTit">Este lead não tem a IA ativa</strong>
+            <p id="bloqueioTxt">A Law IA analisa as conversas atendidas pela IA. Ative a IA no número deste lead para usar o analista de conversa.</p></div>
+        </div>
+        <div class="sugestoes" id="sugestoes">
+          <button type="button" class="sug">Resume a conversa</button>
+          <button type="button" class="sug">Quais objeções o lead levantou?</button>
+          <button type="button" class="sug">Em que ponto o lead parou de responder?</button>
+          <button type="button" class="sug">Como responder o lead agora?</button>
+        </div>
+        <button type="button" class="mais" id="mais" aria-expanded="false" aria-controls="extras">Mais sugestões
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div class="extras" id="extras" hidden>
+          <button type="button" class="sug">Qual o caso do lead?</button>
+          <button type="button" class="sug">Que documentos ele já mandou?</button>
+          <button type="button" class="sug">Já recebe ou recebeu algum benefício?</button>
+          <button type="button" class="sug">Quais dados pessoais ele já informou?</button>
+          <button type="button" class="sug">O que ainda falta perguntar?</button>
+          <button type="button" class="sug">Tem receio com honorários ou custos?</button>
+          <button type="button" class="sug">Desconfiou de golpe?</button>
+          <button type="button" class="sug">Qual o nível de interesse do lead?</button>
+          <button type="button" class="sug">O que ficou combinado?</button>
+          <button type="button" class="sug">Alguém da equipe já falou com ele?</button>
         </div>
       </section>
       <section id="fio" aria-live="polite"></section>
     </div>
   </main>
 
-  <div class="doca">
-    <div class="col">
-      <div id="lugarDoca"></div>
-      <div class="rodape">A Law IA responde só com o que foi dito na conversa. Confira os trechos citados.</div>
-    </div>
+  <div class="rodape-caixa">
+    <form class="caixa" id="form">
+      <textarea id="pergunta" rows="1" placeholder="Pergunte sobre a conversa do lead..." aria-label="Pergunta"></textarea>
+      <div class="barra">
+        <div class="modo-wrap">
+          <button type="button" class="chip" id="modoBtn" aria-haspopup="menu" aria-expanded="false">
+            <span id="modoIc"></span><span id="modoTxt">Rápido</span>
+            <svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>
+          </button>
+          <div class="menu" id="menu" role="menu" hidden></div>
+        </div>
+        <span class="chip lead" id="lead"><i></i><span id="leadTxt">Conversa deste lead</span></span>
+        <button class="enviar" id="enviar" type="submit" disabled aria-label="Enviar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </div>
+    </form>
+    <div class="rodape">A Law IA responde só com o que foi dito na conversa. Confira os trechos citados.</div>
   </div>
-
-  <form class="caixa" id="form">
-    <textarea id="pergunta" rows="1" placeholder="Pergunte sobre a conversa do lead..." aria-label="Pergunta"></textarea>
-    <div class="barra">
-      <span class="lead" id="lead"><i></i><span id="leadTxt">Conversa deste lead</span></span>
-      <span class="dica"><kbd>Enter</kbd> envia · <kbd>Shift</kbd>+<kbd>Enter</kbd> quebra linha</span>
-      <button class="enviar" id="enviar" type="submit" disabled aria-label="Enviar">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-      </button>
-    </div>
-  </form>
+</div>
 
 <script>
 const $ = id => document.getElementById(id);
 const form = $('form'), pergunta = $('pergunta'), enviar = $('enviar'), fio = $('fio'), main = $('main');
-const AV = 'L<b>.</b>';
-const ICONE_COPIAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
-const ICONE_REFAZER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
-// Perguntas de continuação oferecidas depois de cada resposta.
+const MOVE = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const AV = '<span class="logo">L<b>.</b></span>';
+const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const IC = {
+  copiar: svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
+  refazer: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
+  util: svg('<path d="M7 10v11"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 7a2 2 0 0 1-2 1.7H7V10l4.5-7.5a2 2 0 0 1 3.5 1.4z"/>'),
+  naoUtil: svg('<path d="M17 14V3"/><path d="M9 18.1 10 14H4.2a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 5.6 3H17v11l-4.5 7.5a2 2 0 0 1-3.5-1.4z"/>'),
+  compartilhar: svg('<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>'),
+  ok: svg('<path d="M20 6 9 17l-5-5"/>'),
+};
+// Modo de resposta: quanto o GPT-6 Luna pensa antes de responder (o modelo é o mesmo; o profundo leva mais tempo).
+const MODOS = [
+  { id: 'rapido', nome: 'Rápido', desc: 'Respostas diretas para o dia a dia', ic: svg('<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>') },
+  { id: 'equilibrado', nome: 'Equilibrado', desc: 'Lê com mais cuidado, ainda rápido', ic: svg('<circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18" fill="currentColor"/>') },
+  { id: 'profundo', nome: 'Profundo', desc: 'Pensa mais nos casos difíceis', ic: svg('<path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24A2.5 2.5 0 0 0 14.5 2Z"/>') },
+];
 const SEGUIR = ['Mostra os trechos exatos', 'Resume em uma frase', 'Como responder o lead agora?'];
 
 // O CRM abre esta tela com ?id_da_conta=...&id_do_atendimento=...&id_do_contato=... (e ?chave=, se configurada).
@@ -290,107 +311,84 @@ const ctx = {};
 ['id_da_conta', 'id_do_atendimento', 'id_do_contato'].forEach(k => { const v = limpo(q.get(k)); if (v) ctx[k] = v; });
 const chave = limpo(q.get('chave'));
 const temContexto = !!(ctx.id_da_conta && ctx.id_do_contato);
-const ENDERECO = new URL('perguntar', location.href.replace(/[^/]*$/, '')).toString();
-if (!temContexto) {
-  $('aviso').hidden = false;
-  $('lead').classList.add('sem'); $('leadTxt').textContent = 'Sem lead aberto';
-}
-
-// Continuidade: toda pergunta respondida fica guardada no banco (por lead) e volta quando o chat é aberto de novo,
-// em qualquer computador. A Law IA recebe as últimas perguntas e respostas para entender a pergunta de continuação.
-const HISTORICO = new URL('historico', location.href.replace(/[^/]*$/, ''));
+const base = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+const ENDERECO = new URL('perguntar', base).toString(), AVALIAR = new URL('avaliar', base).toString();
+const HISTORICO = new URL('historico', base);
 Object.entries(ctx).forEach(([k, v]) => HISTORICO.searchParams.set(k, v));
 if (chave) HISTORICO.searchParams.set('chave', chave);
-let consulta = [];
+const cabecalhos = extra => Object.assign(chave ? { 'x-chave': chave } : {}, extra || {});
+if (!temContexto) { $('aviso').hidden = false; $('lead').classList.add('sem'); $('leadTxt').textContent = 'Sem lead aberto'; }
 
-let ocupado = false;
-const MOVE = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-$('lugarHero').appendChild(form);
+let consulta = [], ocupado = false;
+let modo = (() => { try { return localStorage.getItem('lawia_modo') || 'rapido'; } catch { return 'rapido'; } })();
+if (!MODOS.some(m => m.id === modo)) modo = 'rapido';
 
-// A caixa de pergunta "voa" do centro para o rodapé (e volta): mede antes e depois e anima a diferença (FLIP).
-function mover(fn) {
-  const antes = form.getBoundingClientRect();
-  fn();
-  if (!MOVE || !form.animate) return;
-  const depois = form.getBoundingClientRect();
-  const dx = antes.left - depois.left, dy = antes.top - depois.top, sx = antes.width / (depois.width || 1);
-  if (Math.abs(dx) + Math.abs(dy) < 2) return;
-  form.animate([{ transform: `translate(${dx}px, ${dy}px) scaleX(${sx})` }, { transform: 'none' }],
-               { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)' });
+// ---------- seletor de modo
+function pintarModo() {
+  const m = MODOS.find(x => x.id === modo);
+  $('modoIc').innerHTML = m.ic; $('modoTxt').textContent = m.nome;
+  $('menu').innerHTML = MODOS.map(x => `<button type="button" class="opcao" role="menuitemradio" aria-checked="${x.id === modo}" data-m="${x.id}">
+    <span class="ic">${x.ic}</span><span><b>${x.nome}</b><small>${x.desc}</small></span><span class="ok">${IC.ok}</span></button>`).join('');
 }
-function modoConversa(animar = true) {
-  if (document.body.classList.contains('conversando')) return;
-  const troca = () => { document.body.classList.add('conversando'); $('lugarDoca').appendChild(form); };
-  animar ? mover(troca) : troca();
-}
+function menu(abrir) { $('menu').hidden = !abrir; $('modoBtn').setAttribute('aria-expanded', String(abrir)); }
+$('modoBtn').onclick = e => { e.stopPropagation(); menu($('menu').hidden); };
+$('menu').onclick = e => {
+  const o = e.target.closest('.opcao'); if (!o) return;
+  modo = o.dataset.m; try { localStorage.setItem('lawia_modo', modo); } catch {}
+  pintarModo(); menu(false); pergunta.focus();
+};
+document.addEventListener('click', e => { if (!e.target.closest('.modo-wrap')) menu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') menu(false); });
+pintarModo();
+
+// ---------- caixa de pergunta
 function altura() {
   pergunta.style.height = '26px';
-  const h = Math.min(pergunta.scrollHeight, 200);
-  pergunta.style.height = h + 'px';
-  pergunta.classList.toggle('rola', pergunta.scrollHeight > 200);
+  pergunta.style.height = Math.min(pergunta.scrollHeight, 180) + 'px';
+  pergunta.classList.toggle('rola', pergunta.scrollHeight > 180);
   enviar.disabled = ocupado || !pergunta.value.trim() || !temContexto;
 }
 pergunta.addEventListener('input', altura);
 pergunta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+function perguntarTexto(texto) { pergunta.value = texto; form.requestSubmit(); }
 
-// Seleção: indicador desliza até a aba escolhida.
-const abas = [...document.querySelectorAll('.aba')], indicador = document.querySelector('.indicador');
-function moverIndicador() {
-  const on = abas.find(a => a.getAttribute('aria-selected') === 'true');
-  if (!on) return;
-  indicador.style.width = on.offsetWidth + 'px';
-  indicador.style.transform = `translateX(${on.offsetLeft}px)`;
-}
-$('selecao').addEventListener('click', e => {
-  const aba = e.target.closest('.aba');
-  if (aba) {
-    abas.forEach(a => a.setAttribute('aria-selected', String(a === aba)));
-    document.querySelectorAll('.lista').forEach(g => { g.hidden = g.dataset.g !== aba.dataset.g; });
-    moverIndicador();
-    return;
-  }
-  const atalho = e.target.closest('.atalho');
-  if (atalho && temContexto) perguntarTexto(atalho.textContent.trim());
+// ---------- sugestões
+document.querySelector('.hero').addEventListener('click', e => {
+  const s = e.target.closest('.sug');
+  if (s && temContexto) perguntarTexto(s.textContent.trim());
 });
-addEventListener('resize', moverIndicador);
-document.fonts && document.fonts.ready.then(moverIndicador);
-moverIndicador();
+$('mais').onclick = () => {
+  const abre = $('extras').hidden;
+  $('extras').hidden = !abre; $('mais').setAttribute('aria-expanded', String(abre));
+  $('mais').firstChild.textContent = abre ? 'Menos sugestões ' : 'Mais sugestões ';
+};
 
+function modoConversa() { document.body.classList.add('conversando'); }
 $('novo').onclick = () => {
   if (ocupado) return;
-  const volta = () => {
-    consulta = [];
-    fio.innerHTML = '';
-    mover(() => { document.body.classList.remove('conversando'); $('lugarHero').appendChild(form); });
-    pergunta.value = ''; altura(); pergunta.focus();
-    requestAnimationFrame(moverIndicador);
-  };
+  const volta = () => { consulta = []; fio.innerHTML = ''; document.body.classList.remove('conversando'); pergunta.value = ''; altura(); pergunta.focus(); };
   if (!MOVE || !fio.children.length) return volta();
   [...fio.children].forEach(n => n.classList.add('some'));
   setTimeout(volta, 220);
 };
 
-function perguntarTexto(texto) { pergunta.value = texto; form.requestSubmit(); }
-
 form.addEventListener('submit', async e => {
   e.preventDefault();
   const texto = pergunta.value.trim();
-  if (!texto || ocupado || !temContexto || document.body.classList.contains('sem-ia')) return;
-  modoConversa();
-  limparSeguir();
+  if (!texto || ocupado || !temContexto || document.body.classList.contains('bloqueado')) return;
+  menu(false); modoConversa(); limparSeguir();
   addEu(texto);
-  const ia = addIa();
+  const ia = addIa(texto);
   pergunta.value = ''; ocupado = true; altura(); enviar.classList.add('carrega');
   try {
-    const cab = { 'Content-Type': 'application/json' };
-    if (chave) cab['x-chave'] = chave;
     const historico = consulta.slice(-6).map(({ pergunta, resposta }) => ({ pergunta, resposta }));
-    const r = await fetch(ENDERECO, { method: 'POST', headers: cab, body: JSON.stringify({ pergunta: texto, historico, ...ctx }) });
+    const r = await fetch(ENDERECO, { method: 'POST', headers: cabecalhos({ 'Content-Type': 'application/json' }),
+                                      body: JSON.stringify({ pergunta: texto, historico, modo, ...ctx }) });
     const txt = (await r.text()).trim();
     if (!r.ok) throw new Error(txt || `Erro ${r.status}`);
     const situacao = r.headers.get('x-analista-situacao');
     const aviso = !!situacao && situacao !== '200';
-    preencher(ia, txt || 'Resposta vazia.', aviso ? 'aviso' : null, texto);
+    preencher(ia, txt || 'Resposta vazia.', aviso ? 'aviso' : null, texto, null, { id: r.headers.get('x-analista-id') });
     if (!aviso) consulta.push({ pergunta: texto, resposta: txt });
   } catch (err) {
     preencher(ia, 'Não consegui falar com a Law IA agora. ' + (err.message || ''), 'erro', texto);
@@ -401,32 +399,58 @@ form.addEventListener('submit', async e => {
 
 function addEu(texto) {
   const el = document.createElement('div');
-  el.className = 'eu';
-  el.innerHTML = '<div></div>';
-  el.firstChild.textContent = texto;
+  el.className = 'eu'; el.innerHTML = '<div></div>'; el.firstChild.textContent = texto;
   fio.appendChild(el); rolar();
 }
-// Enquanto a resposta não chega, o texto muda conforme a espera (a leitura de uma conversa longa leva alguns segundos).
+
+// ---------- pensando: matriz de pontos com uma onda pulsando do centro
 const ETAPAS = ['Lendo a conversa', 'Procurando os trechos', 'Conferindo o que o lead disse', 'Escrevendo a resposta'];
-function addIa() {
+function matriz(canvas) {
+  const dpr = Math.min(devicePixelRatio || 1, 2), lado = 148, n = 15, passo = lado / n;
+  canvas.width = canvas.height = lado * dpr;
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr);
+  let vivo = true, t0 = performance.now();
+  const quadro = agora => {
+    if (!vivo) return;
+    const t = (agora - t0) / 1000;
+    g.clearRect(0, 0, lado, lado);
+    const cx = 7 + Math.sin(t * .7) * 1.2, cy = 7 + Math.cos(t * .55) * 1.2;   // o centro passeia devagar
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const d = Math.hypot(i - cx, j - cy);
+      const onda = Math.max(0, Math.cos(d * .9 - t * 3.2)) * Math.max(0, 1 - d / 5.5);
+      const a = .1 + onda * .75;
+      g.fillStyle = `rgba(12,24,17,${a.toFixed(3)})`;
+      g.beginPath(); g.arc(passo * (i + .5), passo * (j + .5), 1.3 + onda * 1.3, 0, Math.PI * 2); g.fill();
+    }
+    requestAnimationFrame(quadro);
+  };
+  if (MOVE) requestAnimationFrame(quadro); else quadro(performance.now());
+  return () => { vivo = false; };
+}
+function addIa(perguntaFeita) {
   const el = document.createElement('div');
-  el.className = 'ia pensa';
-  el.innerHTML = `<div class="av">${AV}</div><div class="corpo"><div class="pensando"><span>${ETAPAS[0]}</span></div></div>`;
+  el.className = 'ia';
+  const nomeModo = MODOS.find(x => x.id === modo).nome.toLowerCase();
+  el.innerHTML = `<div class="av">${AV}</div><div class="corpo"><div class="gerando">
+      <div class="matriz"><canvas aria-hidden="true"></canvas><span class="tag">Luna · ${nomeModo}</span></div>
+      <div><div class="rot">${ETAPAS[0]}</div><div class="q"></div></div></div></div>`;
+  el.querySelector('.q').textContent = `“${perguntaFeita}”`;
+  el._parar = matriz(el.querySelector('canvas'));
   el.dataset.t0 = performance.now();
-  let n = 0;
+  let k = 0;
   el._etapas = setInterval(() => {
-    const span = el.querySelector('.pensando span');
-    if (!span || n >= ETAPAS.length - 1) return clearInterval(el._etapas);
-    span.classList.add('troca');
-    setTimeout(() => { span.textContent = ETAPAS[++n]; span.classList.remove('troca'); }, 200);
+    const rot = el.querySelector('.gerando .rot');
+    if (!rot || k >= ETAPAS.length - 1) return clearInterval(el._etapas);
+    rot.classList.add('troca');
+    setTimeout(() => { rot.textContent = ETAPAS[++k]; rot.classList.remove('troca'); }, 200);
   }, 1800);
   fio.appendChild(el); rolar();
   return el;
 }
 
+// ---------- resposta
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const enfeite = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/"([^"\n]{2,})"/g, '<q>$1</q>');
-// Texto simples da IA -> parágrafos e listas ("- ", "• " ou "1. ").
 function formatar(texto) {
   const out = []; let lista = null;
   for (const linha of texto.split('\n')) {
@@ -437,31 +461,40 @@ function formatar(texto) {
   }
   return out.map(b => Array.isArray(b) ? `<ul>${b.map(i => `<li>${enfeite(i)}</li>`).join('')}</ul>` : `<p>${enfeite(b)}</p>`).join('');
 }
-function preencher(el, texto, tipo, perguntaFeita, segundos) {
+function preencher(el, texto, tipo, perguntaFeita, segundos, extra = {}) {
   const s = segundos || ((performance.now() - el.dataset.t0) / 1000).toFixed(1);
-  el.dataset.s = s;
-  clearInterval(el._etapas); el.classList.remove('pensa');
-  const anima = MOVE && !segundos;                     // resposta nova anima; a do histórico aparece pronta
+  clearInterval(el._etapas); el._parar && el._parar();
+  const anima = MOVE && !segundos;                      // resposta nova anima; a do histórico aparece pronta
   const corpo = el.querySelector('.corpo');
   const classe = tipo === 'erro' ? ' erro' : tipo === 'aviso' ? ' aviso-ia' : '';
   corpo.innerHTML = `<div class="txt${classe}${anima ? ' revela' : ''}">${tipo ? enfeite(texto) : formatar(texto)}</div>`;
   let i = 0;
   if (anima) corpo.querySelectorAll('.txt > p, .txt li').forEach(n => n.style.setProperty('--i', i++));
   const atraso = `${Math.min(i, 12) * 70 + 120}ms`;
-  const ferr = document.createElement('div');
-  ferr.className = 'ferr' + (anima ? ' revela' : '');
-  ferr.style.setProperty('--d', atraso);
-  if (!tipo) ferr.innerHTML = `<button type="button" data-a="copiar">${ICONE_COPIAR}Copiar</button>`;
-  ferr.innerHTML += `<button type="button" data-a="refazer">${ICONE_REFAZER}Perguntar de novo</button>`;
-  if (!tipo) ferr.innerHTML += `<span class="tempo">${s}s</span>`;
-  ferr.addEventListener('click', ev => {
-    const b = ev.target.closest('button');
-    if (!b || ocupado) return;
-    if (b.dataset.a === 'copiar') {
-      navigator.clipboard.writeText(texto).then(() => { b.lastChild.textContent = 'Copiado'; setTimeout(() => b.lastChild.textContent = 'Copiar', 1500); });
-    } else perguntarTexto(perguntaFeita);
+  const acoes = document.createElement('div');
+  acoes.className = 'acoes' + (anima ? ' revela' : '');
+  acoes.style.setProperty('--d', atraso);
+  const botao = (a, dica, ic, cls = '') => `<button type="button" class="acao ${cls}" data-a="${a}" data-dica="${dica}" aria-label="${dica}">${ic}</button>`;
+  let html = '';
+  if (!tipo) html += botao('copiar', 'Copiar', IC.copiar);
+  html += botao('refazer', 'Perguntar de novo', IC.refazer);
+  if (!tipo && extra.id) {
+    html += botao('util', 'Resposta útil', IC.util, extra.avaliacao === 1 ? 'on' : '');
+    html += botao('nao', 'Não foi útil', IC.naoUtil, extra.avaliacao === -1 ? 'on nao' : 'nao');
+  }
+  if (!tipo) html += botao('compartilhar', 'Compartilhar', IC.compartilhar);
+  if (!tipo) html += `<span class="tempo">${s}s${extra.quando ? ' · ' + extra.quando : ''}</span>`;
+  acoes.innerHTML = html;
+  acoes.addEventListener('click', ev => {
+    const b = ev.target.closest('.acao');
+    if (!b) return;
+    const a = b.dataset.a;
+    if (a === 'copiar') return copiar(b, texto, 'Copiado');
+    if (a === 'compartilhar') return compartilhar(b, perguntaFeita, texto);
+    if (a === 'refazer') return !ocupado && perguntarTexto(perguntaFeita);
+    if (a === 'util' || a === 'nao') return avaliar(acoes, b, extra.id, a === 'util' ? 1 : -1);
   });
-  corpo.appendChild(ferr);
+  corpo.appendChild(acoes);
   if (!tipo) {
     const seguir = document.createElement('div');
     seguir.className = 'seguir' + (anima ? ' revela' : '');
@@ -470,58 +503,73 @@ function preencher(el, texto, tipo, perguntaFeita, segundos) {
     corpo.appendChild(seguir);
   }
 }
+function dica(b, texto) {
+  const antes = b.dataset.dica; b.dataset.dica = texto;
+  setTimeout(() => { b.dataset.dica = antes; }, 1500);
+}
+function copiar(b, texto, aviso) {
+  navigator.clipboard.writeText(texto).then(() => dica(b, aviso), () => dica(b, 'Não deu para copiar'));
+}
+function compartilhar(b, perguntaFeita, texto) {
+  const corpo = `Pergunta: ${perguntaFeita}\n\nLaw IA: ${texto}`;
+  if (navigator.share) return navigator.share({ title: 'Law IA · Analista de conversa', text: corpo }).catch(() => {});
+  copiar(b, corpo, 'Pergunta e resposta copiadas');
+}
+async function avaliar(acoes, b, id, nota) {
+  const ja = b.classList.contains('on');
+  const novo = ja ? 0 : nota;
+  acoes.querySelectorAll('[data-a="util"],[data-a="nao"]').forEach(x => x.classList.remove('on'));
+  if (!ja) b.classList.add('on');
+  dica(b, ja ? 'Nota tirada' : 'Obrigado!');
+  try {
+    await fetch(AVALIAR, { method: 'POST', headers: cabecalhos({ 'Content-Type': 'application/json' }),
+                           body: JSON.stringify({ id_pergunta: id, nota: novo, ...ctx }) });
+  } catch {}
+}
 function limparSeguir() { fio.querySelectorAll('.seguir').forEach(s => s.remove()); }
-function rolar() { main.scrollTo({ top: main.scrollHeight, behavior: 'smooth' }); }
+function rolar() { main.scrollTo({ top: main.scrollHeight, behavior: MOVE ? 'smooth' : 'auto' }); }
 
-// Abre o histórico deste lead (sem animação de entrada).
+// ---------- abrir: plano, IA do lead e o histórico guardado
 const dataCurta = iso => { try { return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ''); } catch { return ''; } };
-async function abrirHistorico() {
+function bloquear(titulo, texto, rotulo) {
+  document.body.classList.add('bloqueado');
+  $('aviso').hidden = true;
+  if (titulo) { $('bloqueioTit').textContent = titulo; $('bloqueioTxt').textContent = texto; }
+  $('bloqueio').hidden = false;
+  pergunta.disabled = true;
+  $('lead').classList.add('sem'); $('leadTxt').textContent = rotulo || 'Lead sem IA';
+  altura();
+}
+async function abrir() {
   if (!temContexto) return;
   let itens = [];
   try {
-    const r = await fetch(HISTORICO, { headers: chave ? { 'x-chave': chave } : {} });
+    const r = await fetch(HISTORICO, { headers: cabecalhos() });
     if (r.ok) {
       const d = await r.json();
-      if (d.situacao === 'sem_ia') return semIa();
-      if (d.situacao === 'sem_plano') return semIa('Disponível a partir do plano Ouro',
-        'O Law IA · Analista de conversa faz parte dos planos Ouro e Diamante. Fale com a equipe LawChat para mudar de plano.',
-        'Plano sem acesso');
+      if (d.situacao === 'sem_ia') return bloquear();
+      if (d.situacao === 'sem_plano') return bloquear('Disponível a partir do plano Ouro',
+        'O Law IA · Analista de conversa faz parte dos planos Ouro e Diamante. Fale com a equipe LawChat para mudar de plano.', 'Plano sem acesso');
       itens = d.itens || [];
     }
   } catch {}
-  if (!itens.length || fio.children.length) return;        // já começou a perguntar enquanto carregava
+  if (!itens.length || fio.children.length) return;          // já começou a perguntar enquanto carregava
   consulta = itens.map(({ pergunta, resposta }) => ({ pergunta, resposta }));
-  form.style.animation = 'none';             // ao abrir com histórico a caixa já nasce no rodapé
-  modoConversa(false);
+  modoConversa();
   const marca = document.createElement('div');
   marca.className = 'retomada';
   marca.textContent = `Já perguntado sobre este lead · desde ${dataCurta(itens[0].em)}`;
   fio.appendChild(marca);
   itens.forEach(item => {
     addEu(item.pergunta);
-    const ia = addIa();
-    preencher(ia, item.resposta, null, item.pergunta, item.segundos || '–');
-    const quando = document.createElement('span');
-    quando.className = 'tempo'; quando.textContent = dataCurta(item.em);
-    ia.querySelector('.ferr').appendChild(quando);
+    const ia = addIa(item.pergunta);
+    preencher(ia, item.resposta, null, item.pergunta, item.segundos || '–', { id: item.id, avaliacao: item.avaliacao, quando: dataCurta(item.em) });
   });
   fio.querySelectorAll('.eu div, .ia').forEach(n => n.style.animation = 'none');
   limparSeguir();
-  requestAnimationFrame(() => { main.scrollTop = main.scrollHeight; });
+  requestAnimationFrame(() => { main.style.scrollBehavior = 'auto'; main.scrollTop = main.scrollHeight; main.style.scrollBehavior = ''; });
 }
-abrirHistorico();
-
-// Lead sem agente de IA: não há conversa da IA para analisar. Mostra o aviso no lugar da caixa e dos atalhos.
-function semIa(titulo, texto, rotulo) {
-  document.body.classList.add('sem-ia');
-  $('aviso').hidden = true;
-  if (titulo) { $('semIaTit').textContent = titulo; $('semIaTxt').textContent = texto; }
-  $('semIa').hidden = false;
-  pergunta.disabled = true;
-  $('lead').classList.add('sem'); $('leadTxt').textContent = rotulo || 'Lead sem IA';
-  altura();
-}
-
+abrir();
 altura();
 pergunta.focus();
 </script>
