@@ -578,7 +578,7 @@ function nomesLiberam() {
 function linhaPlanos() {
   const atual = planos && planos.atual;
   return `<div class="planos-linha">
-      ${atual ? `<span class="selo atual">Seu plano: ${esc(nomePlano(atual))}</span><span class="seta-planos" aria-hidden="true">→</span>` : ''}
+      ${atual ? `<span class="selo atual">${esc(nomePlano(atual))} não tem acesso</span><span class="seta-planos" aria-hidden="true">→</span>` : ''}
       ${liberam().map(p => `<span class="selo">${esc(nomePlano(p))}</span>`).join('')}
     </div>`;
 }
