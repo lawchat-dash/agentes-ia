@@ -570,6 +570,14 @@
   .janela-fechada .ic svg { width: 22px; height: 22px; }
   .janela-fechada h2 { font-size: 18px; margin-bottom: 6px; }
   .janela-fechada p { color: var(--ink-2); font-size: 13.5px; max-width: 440px; margin: 0 auto 16px; }
+  /* categoria do template: utilidade (sino, azul), marketing (megafone, rosa), autenticação (cadeado, roxo) */
+  .ofi-modelo.cat-utilidade .ic, .cat-ic.cat-utilidade { background: var(--info-soft); color: var(--info); }
+  .ofi-modelo.cat-marketing .ic, .cat-ic.cat-marketing { background: #FCE8EF; color: #C42A6B; }
+  .ofi-modelo.cat-autenticacao .ic, .cat-ic.cat-autenticacao { background: #EEE8FD; color: #6D3FD6; }
+  .ofi-modelo.indisponivel .ic { background: var(--surface-2) !important; color: var(--ink-3) !important; }
+  .opcao[data-cat="utilidade"]:hover .ic svg { animation: ic-folha .55s var(--ease-out); }
+  .opcao[data-cat="marketing"]:hover .ic svg { animation: ic-pulo .6s var(--ease-out); }
+  .opcao[data-cat="autenticacao"]:hover .ic svg { animation: ic-grade .55s var(--ease-spring); }
   /* agendados */
   .item { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px; align-items: start; background: var(--surface); border: 1px solid var(--line);
           border-radius: var(--r-lg); padding: 12px 14px; animation: subir .3s var(--ease-out) both; transition: box-shadow .2s ease; }
@@ -643,6 +651,10 @@
     clipe: svg('<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>'),
     seta: svg('<path d="m9 18 6-6-6-6"/>'),
     enviar: svg('<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>'),
+    // categoria do template (Meta): um ícone para cada (dono, 16/12)
+    utilidade: svg('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
+    marketing: svg('<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>'),
+    autenticacao: svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
   };
   const NOME = { texto: "Texto", audio: "Áudio", imagem: "Imagem", video: "Vídeo", documento: "Documento", modelo_oficial: "Modelo aprovado" };
   const COR_TIPO = { texto: "azul", audio: "roxo", imagem: "verde", video: "rosa", documento: "ambar", modelo_oficial: "verde", modelo: "tinta" };
@@ -766,6 +778,7 @@
   const SIT_MODELO = { aprovado: ["Aprovado", "ok"], em_analise: ["Em análise", "warn"], pausado: ["Pausado", "warn"],
     rejeitado: ["Rejeitado", "bad"], desativado: ["Desativado", ""], desconhecido: ["Sem situação", ""] };
   const CAT_MODELO = { utilidade: "Utilidade", marketing: "Marketing", autenticacao: "Autenticação" };
+  const icCategoria = (c) => I[c] || I.modelo_oficial;
   const textoComVars = (t) => esc(t || "").replace(/\{\{\s*(\w+)\s*\}\}/g, '<span class="var">{{$1}}</span>');
   function abaAgendarOficial(corpo) {
     const n = (ctx.modelos_oficiais || []).filter((m) => m.situacao === "aprovado").length;
@@ -805,8 +818,8 @@
         : `<div class="lista">${lista.map((m) => {
             const [rot, cor] = SIT_MODELO[m.situacao] || SIT_MODELO.desconhecido;
             const ok = m.situacao === "aprovado";
-            return `<button class="opcao ofi-modelo${ok ? "" : " indisponivel"}" data-modelo="${esc(m.id)}" ${ok ? "" : "disabled"}>
-              <span class="ic">${I.modelo_oficial}</span>
+            return `<button class="opcao ofi-modelo cat-${esc(m.categoria || "outro")}${ok ? "" : " indisponivel"}" data-modelo="${esc(m.id)}" data-cat="${esc(m.categoria || "")}" ${ok ? "" : "disabled"}>
+              <span class="ic">${icCategoria(m.categoria)}</span>
               <span class="tx"><span class="linha"><b>${esc(m.nome)}</b><span class="chip ${cor}">${rot}</span>${m.categoria ? `<span class="chip">${CAT_MODELO[m.categoria] || esc(m.categoria)}</span>` : ""}</span>
                 <span class="ofi-texto">${textoComVars(m.texto)}</span>
                 ${ok ? "" : `<span class="ofi-nota">${m.situacao === "rejeitado" ? "Rejeitado pela Meta: corrija na LawChat para usar." : "Só dá para agendar depois que a Meta aprovar."}</span>`}</span>
@@ -1000,7 +1013,7 @@
     const RAP = [["1h", "Em 1 hora"], ["3h", "Em 3 horas"], ["amanha", "Amanhã 9h"], ["2d", "Em 2 dias"], ["seg", "Segunda 9h"], ["7d", "Em 7 dias"]];
     const oficialAberta = d.tipo_canal === "oficial" && t !== "modelo_oficial";
     m.innerHTML = `
-      <div class="modal-h"><div class="ic">${I[t]}</div><div><h2>${NOME[t]} para ${esc(primeiro(d.nome_contato))}</h2>
+      <div class="modal-h"><div class="ic${t === "modelo_oficial" && e.modelo ? ` cat-ic cat-${esc(e.modelo.categoria || "outro")}` : ""}">${t === "modelo_oficial" && e.modelo ? icCategoria(e.modelo.categoria) : I[t]}</div><div><h2>${NOME[t]} para ${esc(primeiro(d.nome_contato))}</h2>
         <p>${DESC[t]}</p></div></div>
       <div class="modal-b">
         ${campo}
