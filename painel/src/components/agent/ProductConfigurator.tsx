@@ -461,6 +461,9 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const [guiaObservados, setGuiaObservados] = useState<boolean[]>([false, false, false, false, false]);
   const [guiaLigando, setGuiaLigando] = useState(false);
   const [guiaLigado, setGuiaLigado] = useState(false);
+  // Número do agente já criado (16/12, Hugo): a lista de números livres não tem mais o dele e o pré-selecionado virava
+  // o outro número da conta (a comemoração dizia "(62) 99456-1151" com a Iza no 99457-5934).
+  const [guiaNumeroAgente, setGuiaNumeroAgente] = useState("");
   const [guiaPendencias, setGuiaPendencias] = useState<string[] | null>(null);
   // Passo 4 do guia: a tela é a de Integrações real; o passo a passo da ZapSign (3 partes) abre num popup.
   const [guiaZapAberto, setGuiaZapAberto] = useState(false);
@@ -1149,7 +1152,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const abrirAgenteDoGuia = async (p: any, ag: any, jaLigado: boolean) => {
     setName(String(p.nome || ag.nome || "").trim());
     const numero = p.numero_ia || ag.numero_canal || "";
-    if (numero) setSelectedWhatsapp(String(numero));
+    if (numero) { setSelectedWhatsapp(String(numero)); setGuiaNumeroAgente(String(numero)); }
     if (p.integracoes && typeof p.integracoes === "object") setIntegrations(p.integracoes);
     // Comportamento do agente (para o resumo do passo 6).
     try {
@@ -2922,6 +2925,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       try {
         await enviar(`/agentes/${guiaIdAgente}/ativacao`, { situacao: "ativo", modo: "producao" });
         queryClient.invalidateQueries({ queryKey: ["my-products"] });
+        setGuiaNumeroAgente((n) => n || selectedWhatsapp);
         setGuiaLigado(true);
       } catch (e: any) {
         if (e?.status === 409) {
@@ -3116,7 +3120,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             </div>
           )}
           {step === 6 && guiaLigado && (
-            <GuiaComemoracao nomeAgente={nomeAg} produto={nomeProdutoGuia} escritorio={workspace?.name ?? ""} numero={selectedWhatsapp}
+            <GuiaComemoracao nomeAgente={nomeAg} produto={nomeProdutoGuia} escritorio={workspace?.name ?? ""} numero={guiaNumeroAgente || selectedWhatsapp}
               aoInicio={() => navigate("/")} aoConversas={() => navigate("/atendimento")} aoAbrir={(rota) => navigate(rota)}
               rotaFollowup={(guiaAgenteRetomado ?? groupId) ? `/meus-produtos/${guiaAgenteRetomado ?? groupId}?passo=5` : "/meus-produtos"} />
           )}
