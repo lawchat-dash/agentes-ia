@@ -46,6 +46,8 @@ SEM_INTENCAO = {"pediu_humano": False, "pediu_para_parar": False, "engano": Fals
 AUDIO_ROTEIRO = "https://mqkgzkzlysvwjjuwvxul.supabase.co/storage/v1/object/public/midia/Como%20Funciona%20o%20Auxilio%20Acidente.ogg"
 VIDEO_ROTEIRO = "https://mqkgzkzlysvwjjuwvxul.supabase.co/storage/v1/object/public/midia/video-honorarios-5salarios.mp4"
 FRASE_CLOSER = "Maravilha! Nós podemos te ajudar no seu caso."
+# 16/12: a passagem para o Closer sem pergunta ganha a licença (turno._passagem_com_pergunta)
+LICENCA_AA = "Posso te explicar como funciona o Auxílio-Acidente?"
 CPF_FICTICIO = "529.982.247-25"                    # CPF de exemplo (dígitos válidos), não é de ninguém do projeto
 # Bytes mínimos com a assinatura de cada formato (o código detecta o formato pelos bytes).
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -667,7 +669,7 @@ async def test_sdr_qualifica_e_passa_para_o_closer(e2e: Cenario):
 
     lead = await e2e.lead()
     assert lead["etapa"] == "closer" and lead["estado"] == "ativo"
-    assert e2e.helena.textos()[-2:] == ["Pelo que você contou, seu caso tem chance.", FRASE_CLOSER]
+    assert e2e.helena.textos()[-3:] == ["Pelo que você contou, seu caso tem chance.", FRASE_CLOSER, LICENCA_AA]
     turnos = await e2e.turnos()
     assert [(t["etapa_antes"], t["etapa_depois"]) for t in turnos if t["situacao"] == "respondido"] == [("sdr", "sdr"), ("sdr", "closer")]
     troca = (await e2e.eventos("etapa_trocada"))[-1]
@@ -715,7 +717,7 @@ async def test_troca_pelo_arroba_agente_do_prompt(e2e: Cenario):
     assert (await e2e.lead())["etapa"] == "sdr" and await e2e.eventos("destino_recusado")
     await e2e.chega(e2e.do_lead("fiquei com sequela na mão"))
     assert (await e2e.lead())["etapa"] == "closer"
-    assert e2e.helena.textos()[-1] == FRASE_CLOSER
+    assert e2e.helena.textos()[-2:] == [FRASE_CLOSER, LICENCA_AA]
     assert "@Agente" not in " ".join(e2e.helena.textos())               # o chip nunca vaza para o lead
 
 

@@ -2511,15 +2511,38 @@ class Atendimento:
         lead_ja_falou = False
         primeira_do_lead = None
         equipe_depois_do_lead = False
+        equipe_recente = False
+        so_confirmou = True             # o que o lead mandou depois da última fala da equipe é só "ok", "tá bom"...
         for m in (historico or [])[-40:]:
             autor = getattr(m, "autor", None)
             if autor == "lead":
                 lead_ja_falou = True
                 primeira_do_lead = primeira_do_lead or m.enviada_em
                 equipe_depois_do_lead = False
+                so_confirmou = so_confirmou and cls._so_confirmacao(m)
             elif lead_ja_falou and cls._fala_real_da_equipe(m, primeira_do_lead) and m.enviada_em and m.enviada_em >= limite:
                 equipe_depois_do_lead = True
-        return equipe_depois_do_lead
+                equipe_recente = True
+                so_confirmou = True
+        # 16/12 (noite, Coelho f17a196b e 72557780): a equipe encerrou ("não conseguimos lhe auxiliar", "vou te mandar
+        # as redes sociais"), o lead respondeu "Tá bom" / "Sim entendi" e, vencida a pausa, a IA voltou a perguntar o
+        # caso. Confirmação curta à fala da equipe não é pergunta pendente: a conversa segue com a equipe.
+        return equipe_depois_do_lead or (equipe_recente and so_confirmou)
+
+    _CONFIRMACAO = re.compile(
+        r"^(?:(?:ok|okay|okey|blz|beleza|ta|ta bom|ta certo|tudo bem|tudo certo|certo|combinado|entendi|entendido|"
+        r"sim|sim entendi|ah ta|ata|show|perfeito|otimo|obrigad[oa]|muito obrigad[oa]|obg|brigad[oa]|valeu|vlw|"
+        r"amem|gratidao|de nada|ok obrigad[oa]|deus abencoe|fico no aguardo|aguardo|bom dia|boa tarde|boa noite)"
+        r"[\s,.!]*)+$")
+
+    @classmethod
+    def _so_confirmacao(cls, m: Any) -> bool:
+        if getattr(m, "tipo", "texto") not in (None, "texto"):
+            return False                     # áudio, imagem, documento: pode ser pedido, não é "ok"
+        texto = unicodedata.normalize("NFKD", str(getattr(m, "texto", "") or "").lower())
+        texto = "".join(c for c in texto if not unicodedata.combining(c))
+        texto = re.sub(r"[^\w\s,.!]", " ", texto).strip()     # emojis viram espaço
+        return not texto or bool(cls._CONFIRMACAO.match(texto))
 
     async def _religada_em(self, id_lead: str) -> Any:
         ler = getattr(self.repo, "religada_em", None)

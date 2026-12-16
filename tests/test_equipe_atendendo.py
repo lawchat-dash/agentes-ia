@@ -84,6 +84,25 @@ async def test_pausa_vencida_sem_resposta_da_equipe_a_ia_responde():
     assert len(helena.enviadas) > enviadas
 
 
+async def test_tá_bom_para_a_equipe_que_encerrou_nao_reativa_a_ia():
+    """16/12 (noite, Coelho f17a196b): a equipe encerrou, o lead disse "Tá bom" e, vencida a pausa, a IA voltou a
+    perguntar o caso. Confirmação curta à fala da equipe não é mensagem pendente."""
+    from datetime import datetime, timezone
+    from tests.test_pipeline import CANAL, LEAD, SIMPLES, montar, webhook
+
+    atendimento, repo, helena = montar(SIMPLES)
+    await atendimento.receber(webhook("oi"))
+    await atendimento.aguardar_esperas()
+    await atendimento.receber(webhook("Como você já tem advogado, não conseguimos lhe auxiliar.", de=CANAL, para=LEAD,
+                                      direcao="TO_HUB", origem="DEFAULT", evento="MESSAGE_SENT"))
+    enviadas = len(helena.enviadas)
+    lead = next(iter(repo.leads.values()))
+    lead.pausado_ate = datetime.now(timezone.utc) - timedelta(seconds=1)
+    await atendimento.receber(webhook("Tá bom 👍"))
+    await atendimento.aguardar_esperas()
+    assert len(helena.enviadas) == enviadas
+
+
 async def test_mensagem_durante_a_pausa_e_respondida_quando_a_pausa_vence():
     """Dono (16/12, Viana CCIA-2973): o lead escreveu na pausa da equipe e ninguém respondeu: vencida a pausa, a IA
     responde a mensagem que ficou pendente (sem o lead precisar escrever de novo)."""
