@@ -884,8 +884,18 @@ class ProdutoCatalogo:
 
     @property
     def _campos_do_contrato(self) -> list[str]:
-        """Fatos do contrato que o extrator deste turno procura: todos no papel que coleta o contrato, nenhum fora dele."""
-        return list(cdados.CAMPOS.values()) if self.coleta_contrato else []
+        """Fatos do contrato que o extrator deste turno procura: todos no papel que coleta o contrato; fora dele, só a
+        profissão do Auxílio-Acidente (_profissao_no_roteiro)."""
+        if self.coleta_contrato:
+            return list(cdados.CAMPOS.values())
+        return ["profissao"] if self._profissao_no_roteiro else []
+
+    @property
+    def _profissao_no_roteiro(self) -> bool:
+        """O SDR do Auxílio-Acidente pergunta a profissão na época do acidente. Sem gravar essa resposta, o Contratos
+        (que não pergunta) mandava "Não informado" (16/12, migração do Hugo: 126 de 145 contratos em 14 dias sem
+        profissão). Só no Auxílio: no BPC, "70 anos" e a doença iam para a profissão."""
+        return self.familia == "auxilio_acidente" and not self.coleta_contrato
 
     def esquema_extrator(self) -> dict[str, Any]:
         chaves = sorted(set(self._campos_do_contrato) | {"nome"} | set(self.fatos_do_periodo)
@@ -900,6 +910,10 @@ class ProdutoCatalogo:
                        for campo, fato in cdados.CAMPOS.items()]
             if assinante := GUIA_DO_ASSINANTE.get(self.familia):
                 linhas.append(assinante)
+        elif self._profissao_no_roteiro:
+            linhas.append("- profissao: o trabalho do lead, só quando ele responde o que faz ou fazia (\"ajudante de "
+                          "pedreiro\", \"motorista\", \"do lar\", \"desempregado\"), com as palavras dele. Carteira "
+                          "assinada, MEI, idade, doença, sequela, benefício ou o nome do lead não são profissão")
         linhas.append("- nome: como a pessoa que ESCREVE quer ser chamada (nome é sempre de quem escreve, nunca o de "
                       "quem ela representa). Dois nomes numa resposta só (\"Heitor e Aquiles\"): só preencha se der para "
                       "saber qual é o de quem escreve; senão não inclua o fato. O nome com que o lead cumprimenta a atendente "
@@ -963,6 +977,10 @@ class ProdutoCatalogo:
         if chave in self.fatos_do_periodo or chave in self.fatos_de_qualificacao:
             return aa.validar_valor(chave, valor)            # números e sim/nao conferidos como no Auxílio-Acidente
         texto = re.sub(r"\s+", " ", str(valor or "")).strip()
+        if chave == "profissao" and self._profissao_no_roteiro and (
+                len(texto) > 60 or re.search(r"\d", texto)
+                or re.search(r"\b(?:anos?|carteira|clt|mei|aposentad[oa]|inss|aux[ií]lio|benef[ií]cio)\b", texto.lower())):
+            return None      # fora do Contratos, só o trabalho dito pelo lead ("70 anos" ou "carteira assinada" não)
         if chave == "cep":
             # Só com 8 dígitos: "pode ser esse do zap" ou um telefone não viram CEP.
             digitos = re.sub(r"\D", "", texto)

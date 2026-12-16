@@ -10085,11 +10085,24 @@ def _linha_dados_que_faltam(entrada: Entrada, saida: Saida) -> str | None:
 
     _, erros = cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), entrada.fatos_sistema.get("telefone"),
                                     entrada.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO, fatos=saida.fatos_depois)
+    profissao = _linha_da_profissao(saida.fatos_depois, erros)
     if not erros:
         return ("DADOS DO CONTRATO QUE FALTAM (sistema): nenhum obrigatório; siga o roteiro (os opcionais que faltarem e "
-                "o resumo final).")
+                "o resumo final)." + profissao)
     return ("DADOS DO CONTRATO QUE FALTAM (sistema): "
-            + ", ".join(dict.fromkeys(ROTULO_DO_CAMPO.get(e.campo, e.campo) for e in erros)) + ".")
+            + ", ".join(dict.fromkeys(ROTULO_DO_CAMPO.get(e.campo, e.campo) for e in erros)) + "." + profissao)
+
+
+def _linha_da_profissao(fatos: dict[str, Any], erros: list[Any]) -> str:
+    """A profissão vai no contrato (variável Profissão do modelo padrão), mas o roteiro do Contratos não a pedia: sem ela,
+    o contrato saía com "Não informado" (16/12: 126 de 145 contratos em 14 dias). Já dita (no SDR ou aqui), entra no
+    resumo; faltando, a IA pede antes do resumo, sem travar ("do lar" e "faço bico" valem como desempregado)."""
+    if any(getattr(e, "campo", None) == "profissao" for e in erros):
+        return ""                                   # o modelo exige: já está na lista acima
+    if str(fatos.get("profissao") or "").strip():
+        return f" Profissão já informada ({fatos['profissao']}): não pergunte de novo e ponha no resumo."
+    return (" Profissão ainda não informada: pergunte a profissão (o que trabalha hoje) antes do resumo; se não "
+            "trabalha, \"desempregado\" ou \"do lar\" valem. Ponha a profissão no resumo.")
 
 
 def _variaveis_sem_valor(entrada: Entrada, saida: Saida, etapa: str, faltam: list[str], sem_uso: Any = None) -> None:

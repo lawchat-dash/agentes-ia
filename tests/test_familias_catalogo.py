@@ -73,7 +73,8 @@ def test_familia_pelo_comeco_do_slug(slug, familia):
 def test_portao_desligado_aa_continua_com_aposentado_e_advogado_e_sem_contrato_no_closer():
     closer = produto().para_o_papel("closer")
     assert {"aposentado", "tem_advogado_no_caso"} <= enum(closer)
-    assert not CONTRATO & enum(closer) and "nome" in enum(closer)
+    # 16/12: a profissão que o lead conta no SDR fica (vai para o contrato); o resto do contrato, não.
+    assert CONTRATO & enum(closer) == {"profissao"} and "nome" in enum(closer)
     assert catalogo.faltam_para_entrar(closer.config, "closer", {}) == []          # o portão continua desligado
     guia = closer.guia_do_extrator()
     assert "explicitamente, com as próprias palavras" in guia and "ÚLTIMA pergunta" in guia
