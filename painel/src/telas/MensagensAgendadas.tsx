@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarClock, Check, Clock, FileText, Image as ImageIcon, ListOrdered, Mic, Paperclip, Plus, RefreshCw,
+import { AlertTriangle, CalendarClock, Check, ChevronLeft, ChevronRight, Clock, FileText, Image as ImageIcon, Library, ListOrdered, Mic, Paperclip, Plus, RefreshCw,
   Search, Send, ShieldCheck, Trash2, Type, Video, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, enviar, escritorioEscolhido, formatarTelefone } from "../api";
@@ -27,6 +27,7 @@ interface Passo { qtd: number; unidade: string; tipo: Tipo; texto?: string | nul
 interface Sequencia {
   id: string; nome: string; descricao: string | null; tipo_canal: "oficial" | "nao_oficial"; passos: Passo[]; janela: Janela;
   etiqueta: string | null; parar_ao_responder: boolean; ativa: boolean; ativas: number; concluidas: number; responderam: number; total: number;
+  id_canal_helena: string | null;
 }
 interface Execucao { id: string; nome_sequencia: string; telefone: string; nome_contato: string | null; situacao: string; total: number;
   enviadas: number; proxima: string | null; iniciada_em: string; criado_por: string | null; motivo: string | null }
@@ -222,7 +223,9 @@ function EditorConteudo({ valor, aoMudar, tipoCanal, modelosOficiais, modelosPro
 }) {
   const [subindo, setSubindo] = useState(false);
   const { executar } = useAcao();
-  const tipos: Tipo[] = tipoCanal === "oficial" ? ["modelo_oficial", "texto", "audio", "imagem", "video", "documento"] : ["texto", "audio", "imagem", "video", "documento"];
+  // No painel não há atendimento aberto (nem janela de 24 h): no número oficial só modelo aprovado (dono, 16/12).
+  const tipos: Tipo[] = tipoCanal === "oficial" ? ["modelo_oficial"] : ["texto", "audio", "imagem", "video", "documento"];
+  const [biblioteca, setBiblioteca] = useState(false);
   const subir = (f: File) => executar(async () => {
     setSubindo(true);
     try {
@@ -257,7 +260,8 @@ function EditorConteudo({ valor, aoMudar, tipoCanal, modelosOficiais, modelosPro
           {valor.tipo !== "texto" && (
             <div className={`mag-anexo${valor.midia_url ? " cheio" : ""}`}>
               {subindo ? <><RefreshCw className="gira" />Enviando o arquivo…</> : valor.midia_url ? <><Paperclip />{valor.midia_nome}</> : <><Paperclip />Escolha o arquivo (até 16 MB)</>}
-              <label className="btn sm" style={{ marginLeft: "auto" }}>{valor.midia_url ? "Trocar" : "Escolher"}
+              <button type="button" className="btn sm" style={{ marginLeft: "auto" }} onClick={() => setBiblioteca(true)}><Library />Biblioteca</button>
+              <label className="btn sm">{valor.midia_url ? "Trocar" : "Enviar novo"}
                 <input type="file" hidden accept={valor.tipo === "audio" ? "audio/*" : valor.tipo === "imagem" ? "image/*" : valor.tipo === "video" ? "video/*" : undefined}
                   onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
               </label>
@@ -278,7 +282,8 @@ function EditorConteudo({ valor, aoMudar, tipoCanal, modelosOficiais, modelosPro
               {modelosProprios.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
             </select>
           )}
-          {tipoCanal === "oficial" && <Alerta tipo="warn">No número oficial, texto e mídia só saem com a janela de 24 h aberta (o contato falou nas últimas 24 h). Fora dela, use modelo aprovado.</Alerta>}
+          {biblioteca && <EscolherDaBiblioteca tipo={valor.tipo} aoFechar={() => setBiblioteca(false)}
+            aoEscolher={(m) => { aoMudar({ ...valor, midia_url: m.url, midia_nome: m.nome }); setBiblioteca(false); }} />}
         </>
       )}
     </div>
@@ -301,11 +306,12 @@ function ModalAgendar({ canais, aoFechar, aoAgendar, sequenciaInicial }: { canai
   const [modo, setModo] = useState<"mensagem" | "sequencia">(sequenciaInicial ? "sequencia" : "mensagem");
   const [conteudo, setConteudo] = useState<Passo>({ qtd: 0, unidade: "dia", tipo: canal?.tipo === "oficial" ? "modelo_oficial" : "texto", texto: "" });
   const amanha9 = useMemo(() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; }, []);
-  const [quando, setQuando] = useState(new Date(amanha9.getTime() - amanha9.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  const [quando, setQuando] = useState<Date>(amanha9);
   const [idSeq, setIdSeq] = useState(sequenciaInicial ?? "");
   const { proprios, oficiais } = useModelos(idCanal, canal?.tipo);
   const { dados: seqs } = useCarregar<{ sequencias: Sequencia[] }>("/agendador/sequencias", []);
-  const seqsDoCanal = (seqs?.sequencias ?? []).filter((s) => s.ativa && s.tipo_canal === canal?.tipo);
+  const seqsDoCanal = (seqs?.sequencias ?? []).filter((s) => s.ativa && s.tipo_canal === canal?.tipo
+    && (!s.id_canal_helena || s.id_canal_helena === idCanal));
   const { ocupado, executar } = useAcao();
   useEffect(() => { setConteudo((c) => ({ ...c, tipo: canal?.tipo === "oficial" ? "modelo_oficial" : "texto", id_modelo_oficial: null })); }, [canal?.tipo]);
   useEffect(() => {
@@ -315,7 +321,7 @@ function ModalAgendar({ canais, aoFechar, aoAgendar, sequenciaInicial }: { canai
   const agendar = () => executar(async () => {
     const corpo: Record<string, unknown> = { id_canal: idCanal, telefone, nome: nome || null };
     if (modo === "sequencia") corpo.id_sequencia = idSeq;
-    else { corpo.quando = new Date(quando).toISOString(); corpo.conteudo = conteudo; }
+    else { corpo.quando = quando.toISOString(); corpo.conteudo = conteudo; }
     await enviar("/agendador/agendar", corpo);
     aoAgendar();
   }, modo === "sequencia" ? "Sequência iniciada." : "Mensagem agendada.");
@@ -337,9 +343,9 @@ function ModalAgendar({ canais, aoFechar, aoAgendar, sequenciaInicial }: { canai
           <div className="seg"><button className={modo === "mensagem" ? "on" : ""} onClick={() => setModo("mensagem")}>Uma mensagem</button>
             <button className={modo === "sequencia" ? "on" : ""} onClick={() => setModo("sequencia")}>Sequência</button></div>
           {modo === "mensagem" ? (<>
-            {canal?.tipo === "oficial" && <Alerta tipo="info">Sem atendimento aberto, o número oficial só começa conversa com modelo aprovado.</Alerta>}
+            {canal?.tipo === "oficial" && <Alerta tipo="info">Pelo painel não há atendimento aberto: no número oficial só sai modelo aprovado. Mensagem comum dentro da janela de 24 h se agenda pelo botão da conversa.</Alerta>}
             <EditorConteudo valor={conteudo} aoMudar={setConteudo} tipoCanal={canal?.tipo ?? "nao_oficial"} modelosOficiais={oficiais} modelosProprios={proprios} />
-            <div className="field"><label>Quando</label><input type="datetime-local" value={quando} onChange={(e) => setQuando(e.target.value)} /></div>
+            <div className="field"><label>Quando</label><SeletorDataHora valor={quando} aoMudar={setQuando} /></div>
           </>) : (
             <div className="field"><label>Sequência</label>
               <select value={idSeq} onChange={(e) => setIdSeq(e.target.value)}>
@@ -376,6 +382,7 @@ function AbaSequencias({ canais, janelaPadrao, aoMudar }: { canais: CanalAg[]; j
   const arquivadas = dados.sequencias.filter((s) => !s.ativa);
   const aberta = dados.sequencias.find((s) => s.id === idAberta) ?? ativas[0] ?? dados.sequencias[0] ?? null;
   const mudou = () => { recarregar(); aoMudar(); };
+  const numeroDe = (id: string) => { const c = canais.find((x) => x.id === id); return c ? formatarTelefone(c.numero).slice(-10) : "número removido"; };
   return (
     <>
       {!dados.sequencias.length ? (
@@ -394,10 +401,10 @@ function AbaSequencias({ canais, janelaPadrao, aoMudar }: { canais: CanalAg[]; j
               <b>{ativas.length} sequência{ativas.length === 1 ? "" : "s"}</b>
               <button className="btn sm pri" onClick={() => setEditando("nova")}><Plus />Nova</button>
             </div>
-            {ativas.map((s) => <ItemSequencia key={s.id} s={s} ativa={aberta?.id === s.id} aoAbrir={() => setIdAberta(s.id)} />)}
+            {ativas.map((s) => <ItemSequencia key={s.id} s={s} ativa={aberta?.id === s.id} aoAbrir={() => setIdAberta(s.id)} numeroDe={numeroDe} />)}
             {arquivadas.length > 0 && <>
               <button className="mag-md-arq" onClick={() => setVerArquivadas(!verArquivadas)}>{verArquivadas ? "Esconder" : "Ver"} arquivadas ({arquivadas.length})</button>
-              {verArquivadas && arquivadas.map((s) => <ItemSequencia key={s.id} s={s} ativa={aberta?.id === s.id} aoAbrir={() => setIdAberta(s.id)} />)}
+              {verArquivadas && arquivadas.map((s) => <ItemSequencia key={s.id} s={s} ativa={aberta?.id === s.id} aoAbrir={() => setIdAberta(s.id)} numeroDe={numeroDe} />)}
             </>}
             <button className="btn sm ghost mag-md-sinc" disabled={ocupado} onClick={sincronizar}><RefreshCw />Sincronizar números da LawChat</button>
           </aside>
@@ -410,7 +417,7 @@ function AbaSequencias({ canais, janelaPadrao, aoMudar }: { canais: CanalAg[]; j
   );
 }
 
-function ItemSequencia({ s, ativa, aoAbrir }: { s: Sequencia; ativa: boolean; aoAbrir: () => void }) {
+function ItemSequencia({ s, ativa, aoAbrir, numeroDe }: { s: Sequencia; ativa: boolean; aoAbrir: () => void; numeroDe?: (id: string) => string }) {
   const terminadas = s.total - s.ativas;
   return (
     <button type="button" className={`mag-md-item${ativa ? " on" : ""}${s.ativa ? "" : " arquivada"}`} onClick={aoAbrir}
@@ -418,7 +425,8 @@ function ItemSequencia({ s, ativa, aoAbrir }: { s: Sequencia; ativa: boolean; ao
       <span className="mag-md-cor" />
       <span className="mag-md-txt">
         <b>{s.nome}</b>
-        <small>{s.passos.length} mensage{s.passos.length === 1 ? "m" : "ns"} · {s.tipo_canal === "oficial" ? "API oficial" : "número comum"}</small>
+        <small>{s.passos.length} mensage{s.passos.length === 1 ? "m" : "ns"} · {s.tipo_canal === "oficial" ? "API oficial" : "número comum"}
+          {numeroDe && s.id_canal_helena ? ` · ${numeroDe(s.id_canal_helena)}` : ""}</small>
       </span>
       <span className="mag-md-num">
         <b>{s.ativas}</b><small>rodando</small>
@@ -452,7 +460,8 @@ function DetalheSequencia({ s, canais, aoEditar, aoMudar }: { s: Sequencia; cana
             <h2>{s.nome}{!s.ativa && <span className="chip">Arquivada</span>}</h2>
             {s.descricao && <p>{s.descricao}</p>}
             <div className="mag-chips">
-              <span className={`chip ${s.tipo_canal === "oficial" ? "info" : ""}`}>{s.tipo_canal === "oficial" ? "API oficial" : "Número comum"}</span>
+              <span className={`chip ${s.tipo_canal === "oficial" ? "info" : ""}`}>{s.tipo_canal === "oficial" ? "API oficial" : "Número comum"}
+                {" · "}{s.id_canal_helena ? formatarTelefone(canais.find((c) => c.id === s.id_canal_helena)?.numero) || "número removido" : "qualquer número comum"}</span>
               <span className="chip"><Clock size={11} />{janelaLegivel(s.janela)}</span>
               {s.etiqueta && <span className="chip ok">🏷️ {s.etiqueta}</span>}
               <span className={`chip ${s.parar_ao_responder ? "info" : "warn"}`}>{s.parar_ao_responder ? "para se o contato responder" : "continua mesmo se responder"}</span>
@@ -558,13 +567,15 @@ function EditorSequencia({ sequencia, canais, janelaPadrao, aoFechar, aoSalvar }
   const [comJanela, setComJanela] = useState(sequencia ? !!sequencia.janela?.dias?.length : true);
   const [janela, setJanela] = useState<Janela>(sequencia?.janela?.dias?.length ? sequencia.janela : janelaPadrao);
   const [passos, setPassos] = useState<Passo[]>(sequencia?.passos ?? [{ qtd: 0, unidade: "hora", tipo: tipoCanal === "oficial" ? "modelo_oficial" : "texto", texto: "" }]);
-  const canalOficial = canais.find((c) => c.tipo === "oficial" && c.ativo);
-  const { proprios, oficiais } = useModelos(tipoCanal === "oficial" ? canalOficial?.id ?? null : null, tipoCanal);
+  // A sequência fica presa ao número: os modelos aprovados são de cada número oficial (dono, 16/12).
+  const doTipo = (t: string) => canais.filter((c) => c.ativo && c.tipo === t);
+  const [idCanal, setIdCanal] = useState<string>(sequencia?.id_canal_helena ?? (tipoCanal === "oficial" ? doTipo("oficial")[0]?.id ?? "" : ""));
+  const { proprios, oficiais } = useModelos(tipoCanal === "oficial" ? idCanal || null : null, tipoCanal);
   const { ocupado, executar } = useAcao();
   const mudarPasso = (i: number, p: Passo) => setPassos(passos.map((x, j) => (j === i ? p : x)));
   const mover = (i: number, d: number) => { const n = [...passos]; const [x] = n.splice(i, 1); n.splice(i + d, 0, x); setPassos(n); };
   const salvar = () => executar(async () => {
-    const corpo = { nome, descricao: descricao || null, tipo_canal: tipoCanal, passos, janela: comJanela ? janela : {}, etiqueta: etiqueta || null,
+    const corpo = { nome, descricao: descricao || null, tipo_canal: tipoCanal, id_canal_helena: idCanal || null, passos, janela: comJanela ? janela : {}, etiqueta: etiqueta || null,
       parar_ao_responder: parar, ativa: sequencia?.ativa ?? true };
     if (sequencia) await enviar(`/agendador/sequencias/${sequencia.id}`, corpo, "PATCH");
     else await enviar("/agendador/sequencias", corpo);
@@ -580,12 +591,23 @@ function EditorSequencia({ sequencia, canais, janelaPadrao, aoFechar, aoSalvar }
           <div className="field"><label>Nome</label><input value={nome} maxLength={80} placeholder="Ex.: Follow-up de documentos" onChange={(e) => setNome(e.target.value)} /></div>
           <div className="field"><label>Tipo de número</label>
             <select value={tipoCanal} disabled={!!sequencia} onChange={(e) => { const t = e.target.value as "oficial" | "nao_oficial"; setTipoCanal(t);
+              setIdCanal(t === "oficial" ? doTipo("oficial")[0]?.id ?? "" : "");
               setPassos(passos.map((p) => ({ ...p, tipo: t === "oficial" ? "modelo_oficial" : p.tipo === "modelo_oficial" ? "texto" : p.tipo }))); }}>
               <option value="nao_oficial">Número comum (texto, áudio, imagem, documento)</option>
-              <option value="oficial">API oficial (modelos aprovados)</option>
+              <option value="oficial">API oficial (só modelos aprovados)</option>
             </select></div>
         </div>
-        <div className="field"><label>Descrição (opcional)</label><input value={descricao} maxLength={300} onChange={(e) => setDescricao(e.target.value)} /></div>
+        <div className="grid2">
+          <div className="field"><label>Número</label>
+            <select value={idCanal} onChange={(e) => { setIdCanal(e.target.value);
+              if (tipoCanal === "oficial") setPassos(passos.map((p) => ({ ...p, id_modelo_oficial: null, nome_modelo_oficial: null, texto: null, parametros: {} }))); }}>
+              {tipoCanal === "nao_oficial" && <option value="">Qualquer número comum do escritório</option>}
+              {tipoCanal === "oficial" && !doTipo("oficial").length && <option value="">Nenhum número oficial ativo</option>}
+              {doTipo(tipoCanal).map((c) => <option key={c.id} value={c.id}>{formatarTelefone(c.numero)}{c.nome ? ` · ${c.nome}` : ""}</option>)}
+            </select>
+            <span className="ajuda">{tipoCanal === "oficial" ? "Os modelos aprovados são deste número: a sequência só roda nele." : "Prenda a um número ou deixe para qualquer número comum."}</span></div>
+          <div className="field"><label>Descrição (opcional)</label><input value={descricao} maxLength={300} onChange={(e) => setDescricao(e.target.value)} /></div>
+        </div>
         <div className="grid2">
           <div className="field"><label>Etiqueta enquanto roda</label><input value={etiqueta} maxLength={60} onChange={(e) => setEtiqueta(e.target.value)} />
             <span className="ajuda">Posta no contato ao começar; sai quando a sequência termina, é cancelada ou o contato responde.</span></div>
@@ -729,5 +751,119 @@ function AbaResultados({ metricas }: { metricas: Metricas }) {
           }))}
       </div></section>
     </div>
+  );
+}
+
+// ================================================================================================ calendário próprio
+/** Substitui o <input type="datetime-local"> (o calendário cinza do sistema): abre suave, desliza ao trocar de mês,
+ *  o dia escolhido "pula", e a hora vai por botões (horários comuns) + ajuste fino de hora e de 5 em 5 minutos. */
+const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const HORAS_RAPIDAS = [8, 9, 10, 11, 14, 15, 16, 18];
+const mesmoDia = (a: Date | null, b: Date | null) => !!a && !!b && a.toDateString() === b.toDateString();
+function quandoLegivel(d: Date) {
+  const hoje = new Date(), amanha = new Date(); amanha.setDate(hoje.getDate() + 1);
+  const dia = mesmoDia(d, hoje) ? "hoje" : mesmoDia(d, amanha) ? "amanhã"
+    : d.toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" }).replace(".", "");
+  return `${dia} às ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+}
+function faltaLegivel(d: Date) {
+  const m = Math.round((d.getTime() - Date.now()) / 60000);
+  if (m < 2) return "agora"; if (m < 60) return `em ${m} min`;
+  const h = Math.round(m / 60); if (h < 24) return `em ${h} h`;
+  const dd = Math.round(h / 24); return `em ${dd} dia${dd > 1 ? "s" : ""}`;
+}
+
+export function SeletorDataHora({ valor, aoMudar }: { valor: Date; aoMudar: (d: Date) => void }) {
+  const [aberto, setAberto] = useState(false);
+  const [mes, setMes] = useState(() => new Date(valor.getFullYear(), valor.getMonth(), 1));
+  const [anim, setAnim] = useState<"prox" | "ant" | "">("");
+  const [pulo, setPulo] = useState(0);
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const ini = new Date(mes.getFullYear(), mes.getMonth(), 1 - mes.getDay());
+  const dias = Array.from({ length: 42 }, (_, i) => new Date(ini.getFullYear(), ini.getMonth(), ini.getDate() + i));
+  const mudar = (d: Date) => {
+    d.setSeconds(0, 0);
+    if (d.getTime() < Date.now() - 60000) return;
+    aoMudar(d);
+  };
+  const trocarMes = (passo: number) => { setAnim(passo > 0 ? "prox" : "ant"); setMes(new Date(mes.getFullYear(), mes.getMonth() + passo, 1)); };
+  const voltaBloq = mes.getFullYear() === hoje.getFullYear() && mes.getMonth() <= hoje.getMonth();
+  const ajustar = (u: "h" | "m", n: number) => {
+    const d = new Date(valor);
+    if (u === "h") d.setHours(d.getHours() + n); else d.setMinutes(Math.round((d.getMinutes() + n) / 5) * 5);
+    mudar(d);
+  };
+  return (
+    <div className="mag-cal">
+      <button type="button" className={`mag-cal-campo${aberto ? " aberto" : ""}`} onClick={() => setAberto(!aberto)}>
+        <span className="mag-cal-ic"><CalendarClock /></span>
+        <span className="mag-cal-tx"><b key={valor.getTime()}>{quandoLegivel(valor)}</b><small>{faltaLegivel(valor)}</small></span>
+        <ChevronRight className="mag-cal-seta" />
+      </button>
+      <div className={`mag-cal-pop${aberto ? " aberto" : ""}`}><div><div className="mag-cal-corpo">
+        <div>
+          <div className="mag-cal-cab">
+            <button type="button" className="mag-cal-nav" disabled={voltaBloq} onClick={() => trocarMes(-1)} aria-label="Mês anterior"><ChevronLeft /></button>
+            <b key={`${mes.getTime()}t`} className={anim ? `mag-cal-${anim}` : ""}>{MESES_LONGOS[mes.getMonth()]} <span>{mes.getFullYear()}</span></b>
+            <button type="button" className="mag-cal-nav" onClick={() => trocarMes(1)} aria-label="Próximo mês"><ChevronRight /></button>
+          </div>
+          <div className="mag-cal-sem">{["D", "S", "T", "Q", "Q", "S", "S"].map((d, i) => <span key={i}>{d}</span>)}</div>
+          <div key={mes.getTime()} className={`mag-cal-grade${anim ? ` mag-cal-${anim}` : ""}`}>
+            {dias.map((d, i) => {
+              const sel = mesmoDia(d, valor);
+              return (
+                <button type="button" key={i} disabled={d < hoje} style={{ ["--i" as any]: i }}
+                  className={`mag-cal-dia${d.getMonth() !== mes.getMonth() ? " fora" : ""}${mesmoDia(d, new Date()) ? " hoje" : ""}${sel ? " sel" : ""}${sel && pulo ? " pulo" : ""}`}
+                  onClick={() => { const n = new Date(valor); n.setFullYear(d.getFullYear(), d.getMonth(), d.getDate());
+                    if (n.getTime() < Date.now()) n.setHours(new Date().getHours() + 1, 0, 0, 0);
+                    setPulo((p) => p + 1); mudar(n); }}>
+                  <span key={sel ? pulo : 0}>{d.getDate()}</span>
+                </button>);
+            })}
+          </div>
+        </div>
+        <div className="mag-cal-hora">
+          <small>Horário</small>
+          <div className="mag-cal-hs">{HORAS_RAPIDAS.map((h) => {
+            const x = new Date(valor); x.setHours(h, 0, 0, 0);
+            return <button type="button" key={h} disabled={x.getTime() < Date.now()}
+              className={`mag-cal-h${valor.getHours() === h && valor.getMinutes() === 0 ? " on" : ""}`} onClick={() => mudar(x)}>{String(h).padStart(2, "0")}:00</button>;
+          })}</div>
+          <div className="mag-cal-fino">
+            <div><button type="button" onClick={() => ajustar("h", -1)} aria-label="Menos uma hora">−</button>
+              <b key={`h${valor.getHours()}`}>{String(valor.getHours()).padStart(2, "0")}</b>
+              <button type="button" onClick={() => ajustar("h", 1)} aria-label="Mais uma hora">+</button></div>
+            <span>:</span>
+            <div><button type="button" onClick={() => ajustar("m", -5)} aria-label="Menos 5 minutos">−</button>
+              <b key={`m${valor.getMinutes()}`}>{String(valor.getMinutes()).padStart(2, "0")}</b>
+              <button type="button" onClick={() => ajustar("m", 5)} aria-label="Mais 5 minutos">+</button></div>
+          </div>
+          <button type="button" className="btn sm" onClick={() => setAberto(false)}><Check />Pronto</button>
+        </div>
+      </div></div></div>
+    </div>
+  );
+}
+
+// ================================================================================================ biblioteca de mídia
+interface MidiaBib { id: string; nome: string; tipo: string; url: string; tamanho_bytes: number | null; pasta: string | null; criado_em: string }
+/** O que o escritório já subiu (Ferramentas › Biblioteca de Mídia) para usar de novo numa mensagem, modelo ou sequência. */
+function EscolherDaBiblioteca({ tipo, aoFechar, aoEscolher }: { tipo: Tipo; aoFechar: () => void; aoEscolher: (m: MidiaBib) => void }) {
+  const { dados, erro } = useCarregar<{ itens: MidiaBib[]; usado_bytes: number; limite_bytes: number }>(`/agendador/midias?tipo=${tipo}`, [tipo]);
+  const mb = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+  return (
+    <Modal titulo={`Biblioteca de Mídia · ${NOME_TIPO[tipo].toLowerCase()}s`} largura={560} aoFechar={aoFechar}
+      texto={dados ? `${mb(dados.usado_bytes)} de ${mb(dados.limite_bytes)} usados. O que você envia pelas Mensagens agendadas também fica aqui.` : undefined}
+      rodape={<><span className="sp" /><button className="btn ghost" onClick={aoFechar}>Fechar</button></>}>
+      {!dados ? <Carregando erro={erro} /> : !dados.itens.length ? <Vazio icone={<Library />}>Nenhum {NOME_TIPO[tipo].toLowerCase()} na biblioteca ainda.</Vazio> : (
+        <div className="mag-bib">{dados.itens.map((m, i) => (
+          <button type="button" key={m.id} className="mag-bib-item" style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }} onClick={() => aoEscolher(m)}>
+            {m.tipo === "imagem" ? <img src={m.url} alt="" loading="lazy" /> : <span className="mag-bib-ic">{ICONE_TIPO[m.tipo as Tipo] ?? <FileText />}</span>}
+            <span className="mag-bib-tx"><b>{m.nome}</b><small>{mb(m.tamanho_bytes ?? 0)}{m.pasta ? ` · ${m.pasta}` : ""} · {new Date(m.criado_em).toLocaleDateString("pt-BR")}</small></span>
+            <span className="mag-bib-usar">Usar</span>
+          </button>))}
+        </div>
+      )}
+    </Modal>
   );
 }

@@ -4,7 +4,7 @@
 // topo, com navegação (trilha) ao entrar; arquivos sem pasta ficam na raiz como antes.
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ChevronRight, Copy, Folder, FolderOpen, Image as ImageIcon, Mic, Music, Pencil, Search, Trash2, UploadCloud, Video } from "lucide-react";
+import { ArrowLeft, ChevronRight, Copy, FileText, Folder, FolderOpen, Image as ImageIcon, Mic, Music, Pencil, Search, Trash2, UploadCloud, Video } from "lucide-react";
 import { api, enviar } from "../api";
 import { Cabecalho, Carregando, Modal, Vazio, useAcao, useAvisar, useCarregar, useConfirmar } from "../componentes/ui";
 import { useSessao } from "../sessao";
@@ -14,14 +14,16 @@ import "../estilo-automacao.css";
 
 interface ItemBruto { id: string; nome: string; tipo: string; url: string; mime_type: string | null; tamanho_bytes: number | null; created_at: string; pasta?: string | null }
 interface Lista { itens: ItemBruto[]; usado_bytes: number; limite_bytes: number }
-type Tipo = "audio" | "video" | "imagem";
+type Tipo = "audio" | "video" | "imagem" | "documento";
 
 const TIPO: Record<Tipo, { rotulo: string; cor: string; Icone: typeof Music; token: string }> = {
   audio: { rotulo: "Áudio", cor: "#7C3AED", Icone: Music, token: "audio" },
   video: { rotulo: "Vídeo", cor: "#2563EB", Icone: Video, token: "video" },
   imagem: { rotulo: "Imagem", cor: "#0E9F6E", Icone: ImageIcon, token: "image" },
+  // Documento (PDF, Word...) entra pelas Mensagens agendadas (16/12): fica na biblioteca e conta no espaço do escritório.
+  documento: { rotulo: "Documento", cor: "#B45309", Icone: FileText, token: "file" },
 };
-const tipoDo = (t: string): Tipo => (t === "audio" || t === "video" ? t : "imagem");
+const tipoDo = (t: string): Tipo => (t === "audio" || t === "video" || t === "documento" ? t : "imagem");
 const tamanho = (b: number) => (!b ? "0 KB" : b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const ACEITA = ".ogg,.oga,.opus,.mp3,.m4a,.mp4,.jpg,.jpeg,.png";
 
@@ -153,7 +155,7 @@ export function TelaBibliotecaMidia() {
       <div className="au-barra">
         <label className="au-busca"><Search /><input className="inp" placeholder="Buscar pelo nome" aria-label="Buscar mídia" value={texto} onChange={(e) => setTexto(e.target.value)} /></label>
         <div className="seg" role="radiogroup" aria-label="Tipo">
-          {([["todos", "Todos"], ["audio", "Áudios"], ["video", "Vídeos"], ["imagem", "Imagens"]] as const).map(([chave, rotulo]) => (
+          {([["todos", "Todos"], ["audio", "Áudios"], ["video", "Vídeos"], ["imagem", "Imagens"], ["documento", "Documentos"]] as const).map(([chave, rotulo]) => (
             <button key={chave} type="button" role="radio" aria-checked={filtro === chave} className={filtro === chave ? "on" : ""} onClick={() => setFiltro(chave)}>
               {rotulo} <span className="muted">{dados ? contagem(chave) : ""}</span>
             </button>
@@ -203,6 +205,7 @@ export function TelaBibliotecaMidia() {
               <div key={i.id} className="au-cartao" style={{ "--au-cor": t.cor } as CSSProperties}>
                 {tipoDo(i.tipo) === "imagem" ? <a className="mid-previa" href={i.url} target="_blank" rel="noreferrer"><img src={i.url} alt={i.nome} loading="lazy" /></a>
                   : tipoDo(i.tipo) === "video" ? <div className="mid-previa"><video src={i.url} controls preload="metadata" /></div>
+                  : tipoDo(i.tipo) === "documento" ? <a className="mid-previa audio" href={i.url} target="_blank" rel="noreferrer" style={{ display: "grid", placeItems: "center", color: t.cor }}><FileText size={34} /></a>
                   : <div className="mid-previa audio"><audio src={i.url} controls preload="none" /></div>}
                 <div className="au-cartao-corpo">
                   <div className="au-cartao-cab">

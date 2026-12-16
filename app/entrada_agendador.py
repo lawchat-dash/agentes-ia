@@ -183,19 +183,21 @@ def criar_app(repo: RepoAgendador | None = None, agendador: Agendador | None = N
             repo = ag().repo
             itens, _ = await repo.itens(escritorio["id"], telefone=destino["telefone"], limite=60)
             execucoes = await repo.execucoes(escritorio["id"], situacao="ativa", telefone=destino["telefone"])
+            # Só as sequências deste tipo de número e, se presas a um número, deste número (modelos são de cada número).
             sequencias = [s for s in await repo.sequencias(escritorio["id"], so_ativas=True)
-                          if s["tipo_canal"] == destino["tipo_canal"]]
+                          if s["tipo_canal"] == destino["tipo_canal"]
+                          and (not s.get("id_canal_helena") or s["id_canal_helena"] == destino["id_canal_helena"])]
             modelos = await repo.modelos(escritorio["id"]) if destino["tipo_canal"] == "nao_oficial" else []
             oficiais: list[dict[str, Any]] = []
             if destino["tipo_canal"] == "oficial":
                 try:
-                    oficiais = await ag().modelos_oficiais(escritorio["id"], destino["id_canal_helena"])
+                    oficiais = await ag().modelos_oficiais(escritorio["id"], destino["id_canal_helena"], so_aprovados=False)
                 except Exception as e:  # noqa: BLE001
                     log.warning("agendador: modelos oficiais de %s: %s", escritorio["id"], e)
             return JSONResponse({
                 "ok": True, "escritorio": {"nome": escritorio["nome"], "fuso": escritorio.get("fuso")},
-                "usuario": quem, "destino": {k: destino.get(k) for k in (
-                    "telefone", "nome_contato", "tipo_canal", "numero_canal", "nome_canal", "janela")},
+                "usuario": quem, "destino": _json({k: destino.get(k) for k in (
+                    "telefone", "nome_contato", "tipo_canal", "numero_canal", "nome_canal", "janela", "janela_ate")}),
                 "itens": [publico(i) for i in itens], "execucoes": [_json(e) for e in execucoes],
                 "sequencias": [_json(s) for s in sequencias], "modelos": [_json(m) for m in modelos],
                 "modelos_oficiais": oficiais, "janela_padrao": regras.JANELA_PADRAO,
@@ -221,6 +223,28 @@ def criar_app(repo: RepoAgendador | None = None, agendador: Agendador | None = N
             inicio = _quando(corpo["inicio"]) if corpo.get("inicio") else None
             return JSONResponse(await ag().agendar_sequencia(escritorio, destino, str(corpo.get("id_sequencia") or ""),
                                                              inicio=inicio, quem=quem, origem="conversa"))
+        except Exception as e:  # noqa: BLE001
+            return erro(e)
+
+    @app.post("/api/sequencias")
+    async def api_criar_sequencia(pedido: Request) -> JSONResponse:
+        """Monta uma sequência pela tela do botão (no oficial, só com modelos aprovados), salva para o escritório e, com
+        iniciar=true, já começa neste contato. Horário: o padrão (seg a sex, 8h–20h)."""
+        corpo = await corpo_json(pedido)
+        try:
+            escritorio, destino, quem = await contexto(pedido, corpo)
+            nome = str(corpo.get("nome") or "").strip()[:80]
+            if not nome:
+                raise regras.ErroAgenda("Dê um nome para a sequência.")
+            dados = {"nome": nome, "tipo_canal": destino["tipo_canal"], "id_canal_helena": destino["id_canal_helena"],
+                     "passos": regras.passos_limpos(corpo.get("passos"), destino["tipo_canal"]),
+                     "janela": regras.JANELA_PADRAO, "etiqueta": str(corpo.get("etiqueta") or "").strip()[:60] or None,
+                     "parar_ao_responder": bool(corpo.get("parar_ao_responder", True)), "ativa": True}
+            id_sequencia = await ag().repo.salvar_sequencia(escritorio["id"], dados, quem=quem)
+            if not corpo.get("iniciar"):
+                return JSONResponse({"ok": True, "id": id_sequencia, "itens": []})
+            return JSONResponse({**await ag().agendar_sequencia(escritorio, destino, id_sequencia, quem=quem, origem="conversa"),
+                                 "id": id_sequencia})
         except Exception as e:  # noqa: BLE001
             return erro(e)
 
@@ -261,6 +285,19 @@ def criar_app(repo: RepoAgendador | None = None, agendador: Agendador | None = N
         except Exception as e:  # noqa: BLE001
             return erro(e)
 
+    @app.get("/api/midias")
+    async def api_midias(pedido: Request) -> JSONResponse:
+        """A Biblioteca de Mídia do escritório: o que já subiu (por aqui ou pelo painel) para reaproveitar."""
+        try:
+            escritorio, _, _ = await contexto(pedido)
+            tipo = pedido.query_params.get("tipo") or None
+            if tipo and tipo not in regras.TIPOS_MIDIA:
+                raise regras.ErroAgenda("Tipo inválido.")
+            return JSONResponse({"ok": True, **_json(await ag().repo.midias(escritorio["id"], tipo))},
+                                headers={"cache-control": "no-store"})
+        except Exception as e:  # noqa: BLE001
+            return erro(e)
+
     @app.post("/api/arquivo")
     async def api_arquivo(pedido: Request) -> JSONResponse:
         try:
@@ -293,8 +330,12 @@ def criar_app(repo: RepoAgendador | None = None, agendador: Agendador | None = N
     return app
 
 
-def _json(linha: dict[str, Any]) -> dict[str, Any]:
-    return {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in linha.items()}
+def _json(linha: Any) -> Any:
+    if isinstance(linha, list):
+        return [_json(x) for x in linha]
+    if isinstance(linha, dict):
+        return {k: _json(v) for k, v in linha.items()}
+    return linha.isoformat() if isinstance(linha, datetime) else linha
 
 
 app = criar_app()

@@ -299,6 +299,12 @@ async def test_oficial_sem_atendimento_so_com_modelo():
     destino = {**DESTINO, "tipo_canal": "oficial", "id_sessao_helena": None}
     with pytest.raises(regras.ErroAgenda, match="modelo aprovado"):
         await ag.agendar(ESCRITORIO, destino, {"tipo": "texto", "texto": "oi"}, regras.agora_utc() + timedelta(hours=1), quem=None)
+    # e mesmo com atendimento aberto, no oficial só modelo aprovado (avulso ou sequência)
+    with pytest.raises(regras.ErroAgenda, match="só dá para agendar modelo"):
+        await ag.agendar(ESCRITORIO, {**DESTINO, "tipo_canal": "oficial"}, {"tipo": "texto", "texto": "oi"},
+                         regras.agora_utc() + timedelta(hours=1), quem=None)
+    with pytest.raises(regras.ErroAgenda, match="Mensagem 1"):
+        regras.passos_limpos([{"qtd": 0, "unidade": "hora", "tipo": "texto", "texto": "oi"}], "oficial")
 
 
 async def test_sequencia_poe_etiqueta_e_para_quando_o_lead_responde():
@@ -387,8 +393,8 @@ async def test_sem_gravar_a_intencao_nada_sai():
 async def test_atrasada_demais_e_janela_fechada_do_oficial_nao_saem():
     ag, repo, helena = montar(HelenaFalsa(janela="EXPIRED"))
     await ag.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "velha"}, regras.agora_utc() + timedelta(minutes=5), quem=None)
-    await ag.agendar(ESCRITORIO, {**DESTINO, "tipo_canal": "oficial"}, {"tipo": "texto", "texto": "livre"},
-                     regras.agora_utc() + timedelta(minutes=5), quem=None)
+    await ag.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "livre"}, regras.agora_utc() + timedelta(minutes=5), quem=None)
+    repo.fila["i2"]["tipo_canal"] = "oficial"           # linha antiga (de antes da regra de só modelo no oficial)
     _vencer(repo)
     repo.fila["i1"]["agendada_para"] = regras.agora_utc() - timedelta(hours=30)
     await Motor(ag, intervalo_s=1).rodada()
@@ -465,8 +471,16 @@ async def test_fila_no_banco_de_verdade():
         m = await repo.metricas(esc, agora - timedelta(days=1))
         assert m["mensagens"]["enviadas"] == 1 and m["mensagens"]["responderam"] == 1 and m["mensagens"]["canceladas"] == 1
         # sequência e modelo
-        id_seq = await repo.salvar_sequencia(esc, {"nome": "S", "tipo_canal": "nao_oficial", "passos": [{"qtd": 1}], "janela": {}})
-        assert (await repo.sequencias(esc))[0]["id"] == id_seq
+        id_seq = await repo.salvar_sequencia(esc, {"nome": "S", "tipo_canal": "oficial", "id_canal_helena": "canal-of",
+                                                    "passos": [{"qtd": 1, "midia_url": "https://x/a.ogg"}], "janela": {}})
+        assert (await repo.sequencias(esc))[0]["id_canal_helena"] == "canal-of"
+        # biblioteca: o que sobe pelo agendador entra na Biblioteca de Mídia e conta no espaço
+        id_midia = await repo.guardar_na_biblioteca(esc, nome="lembrete", tipo="audio", url="https://x/a.ogg", caminho="e/audio/a.ogg",
+                                                    mime="audio/ogg", tamanho=1234, pasta="Mensagens agendadas")
+        bib = await repo.midias(esc, "audio")
+        assert bib["itens"][0]["id"] == id_midia and bib["usado_bytes"] == 1234
+        assert "sequência" in (await repo.quem_usa_a_url(esc, "https://x/a.ogg") or "")
+        assert await repo.quem_usa_a_url(esc, "https://x/nada.ogg") is None
         id_mod = await repo.salvar_modelo(esc, {"nome": "M", "texto": "oi"})
         assert (await repo.modelos(esc))[0]["id"] == id_mod
     finally:
@@ -494,3 +508,28 @@ async def test_followup_da_ia_nao_entra_quando_ha_mensagem_agendada():
     assert await tem_mensagem_agendada(Conexao(False), "esc1", "5511988887777") is False
     assert await tem_mensagem_agendada(Conexao(True), "esc1", None) is False           # sem telefone, nem consulta
     assert await tem_mensagem_agendada(Conexao(erro=asyncpg.UndefinedTableError("x")), "esc1", "55") is False   # sem a 029
+
+
+async def test_oficial_dentro_da_janela_aceita_mensagem_comum_ate_ela_fechar():
+    ag, repo, helena = montar()
+    agora = regras.agora_utc()
+    destino = {**DESTINO, "tipo_canal": "oficial", "janela": "ACTIVE", "janela_ate": agora + timedelta(hours=2)}
+    r = await ag.agendar(ESCRITORIO, destino, {"tipo": "texto", "texto": "Às 13h"}, agora + timedelta(hours=1), quem=None)
+    assert r["ok"]
+    with pytest.raises(regras.ErroAgenda, match="janela de 24 h fecha"):
+        await ag.agendar(ESCRITORIO, destino, {"tipo": "texto", "texto": "tarde demais"}, agora + timedelta(hours=3), quem=None)
+    with pytest.raises(regras.ErroAgenda, match="fechada"):
+        await ag.agendar(ESCRITORIO, {**destino, "janela": "EXPIRED"}, {"tipo": "imagem", "midia_url": "https://a/b.jpg"},
+                         agora + timedelta(minutes=30), quem=None)
+    modelo = await ag.agendar(ESCRITORIO, {**destino, "janela": "EXPIRED"}, {"tipo": "modelo_oficial", "id_modelo_oficial": "m1"},
+                              agora + timedelta(days=3), quem=None)
+    assert modelo["ok"]                                          # modelo aprovado sai a qualquer hora
+
+
+async def test_sequencia_presa_ao_numero():
+    ag, repo, _ = montar()
+    repo.seqs["sq"] = {"id": "sq", "nome": "Oficial", "tipo_canal": "oficial", "id_canal_helena": "outro-numero", "ativa": True,
+                       "etiqueta": None, "parar_ao_responder": True, "janela": {},
+                       "passos": [{"qtd": 0, "unidade": "hora", "tipo": "modelo_oficial", "id_modelo_oficial": "m1"}]}
+    with pytest.raises(regras.ErroAgenda, match="outro número"):
+        await ag.agendar_sequencia(ESCRITORIO, {**DESTINO, "tipo_canal": "oficial"}, "sq", quem=None)

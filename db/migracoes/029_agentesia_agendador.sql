@@ -51,6 +51,9 @@ create table if not exists public.agentesia_agendador_sequencias (
   criado_em           timestamptz not null default now(),
   atualizado_em       timestamptz not null default now()
 );
+-- O número (canal) da sequência: os modelos aprovados são de cada número oficial, então a sequência fica presa a ele.
+-- null = qualquer número comum do escritório (sequências antigas ou de texto).
+alter table public.agentesia_agendador_sequencias add column if not exists id_canal_helena text;
 create index if not exists agentesia_agendador_sequencias_escritorio on public.agentesia_agendador_sequencias (id_escritorio, ativa);
 alter table public.agentesia_agendador_sequencias enable row level security;
 

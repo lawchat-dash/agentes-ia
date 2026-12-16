@@ -162,6 +162,9 @@ def passos_limpos(passos: Any, tipo_canal: str) -> list[dict[str, Any]]:
             raise ErroAgenda(f"Mensagem {i}: quantidade de tempo inválida.") from erro
         if qtd < 0 or qtd > 1000:
             raise ErroAgenda(f"Mensagem {i}: quantidade de tempo fora do limite.")
+        if tipo_canal == "oficial" and p.get("tipo") != "modelo_oficial":
+            # Dono, 16/12: sequência do número oficial passa das 24 h da janela, então só modelo aprovado.
+            raise ErroAgenda(f"Mensagem {i}: no número oficial a sequência só usa modelo aprovado.")
         try:
             conteudo = conteudo_limpo(p, tipo_canal)
         except ErroAgenda as erro:

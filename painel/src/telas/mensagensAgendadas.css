@@ -188,3 +188,82 @@
 }
 .mag-kpi-botao { text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .mag-kpi-botao:hover { border-color: var(--line-2); }
+
+/* ---- calendário próprio (SeletorDataHora) ---- */
+@keyframes magc-prox { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
+@keyframes magc-ant { from { opacity: 0; transform: translateX(-22px); } to { opacity: 1; transform: none; } }
+@keyframes magc-pulo { 0% { transform: scale(.55); } 55% { transform: scale(1.2); } 100% { transform: scale(1); } }
+@keyframes magc-onda { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--acento) 45%, transparent); } to { box-shadow: 0 0 0 10px transparent; } }
+@keyframes magc-entra { from { opacity: 0; transform: translateY(4px) scale(.92); } to { opacity: 1; transform: none; } }
+@keyframes magc-troca { from { opacity: .3; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.mag-cal-campo { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface); transition: border-color .18s, box-shadow .2s, background .2s; }
+.mag-cal-campo:hover { border-color: var(--line-2); }
+.mag-cal-campo.aberto { border-color: var(--acento); box-shadow: 0 0 0 3px var(--acento-suave); }
+.mag-cal-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--acento-suave); color: var(--acento);
+  transition: transform .3s cubic-bezier(.34, 1.56, .64, 1); }
+.mag-cal-ic svg { width: 17px; height: 17px; }
+.mag-cal-campo:hover .mag-cal-ic { transform: rotate(-6deg) scale(1.06); }
+.mag-cal-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.mag-cal-tx b { font-size: 14px; animation: magc-troca .3s ease-out; } .mag-cal-tx small { font-size: 12px; color: var(--ink-3); }
+.mag-cal-seta { width: 16px; height: 16px; color: var(--ink-3); transform: rotate(90deg); transition: transform .3s cubic-bezier(.34, 1.56, .64, 1); }
+.mag-cal-campo.aberto .mag-cal-seta { transform: rotate(-90deg); color: var(--acento); }
+.mag-cal-pop { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .38s cubic-bezier(.22, 1, .36, 1); }
+.mag-cal-pop.aberto { grid-template-rows: 1fr; }
+.mag-cal-pop > div { overflow: hidden; }
+.mag-cal-corpo { display: grid; grid-template-columns: minmax(0, 1fr) 168px; gap: 14px; margin-top: 8px; padding: 14px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--surface); opacity: 0; transform: translateY(-6px) scale(.985); transition: opacity .25s, transform .35s cubic-bezier(.22, 1, .36, 1); }
+.mag-cal-pop.aberto .mag-cal-corpo { opacity: 1; transform: none; transition-delay: .06s; }
+.mag-cal-cab { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.mag-cal-cab b { font-size: 14px; text-transform: capitalize; } .mag-cal-cab b span { color: var(--ink-3); font-weight: 500; }
+.mag-cal-nav { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; color: var(--ink-2);
+  transition: background .15s, color .15s, transform .2s cubic-bezier(.34, 1.56, .64, 1); }
+.mag-cal-nav svg { width: 15px; height: 15px; }
+.mag-cal-nav:hover:not(:disabled) { background: var(--acento-suave); color: var(--acento); transform: scale(1.06); }
+.mag-cal-nav:disabled { opacity: .3; cursor: default; }
+.mag-cal-sem, .mag-cal-grade { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.mag-cal-sem span { text-align: center; font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); padding: 2px 0 4px; }
+.mag-cal-dia { aspect-ratio: 1; border: 0; border-radius: 10px; background: transparent; font-size: 13px; font-weight: 500; color: var(--ink); position: relative;
+  font-variant-numeric: tabular-nums; transition: background .15s, color .15s, transform .2s cubic-bezier(.34, 1.56, .64, 1); }
+.mag-cal-pop.aberto .mag-cal-dia { animation: magc-entra .3s ease-out both; animation-delay: calc(var(--i) * 6ms + 60ms); }
+.mag-cal-grade.mag-cal-prox .mag-cal-dia, .mag-cal-grade.mag-cal-ant .mag-cal-dia { animation: none; }
+.mag-cal-dia:hover:not(:disabled):not(.sel) { background: var(--acento-suave); color: var(--acento); transform: scale(1.08); }
+.mag-cal-dia.fora { color: #A3B0A8; }
+.mag-cal-dia:disabled { color: #C9D2CC; cursor: not-allowed; text-decoration: line-through; }
+.mag-cal-dia.hoje::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--acento); transform: translateX(-50%); }
+.mag-cal-dia.sel { background: var(--acento); color: var(--acento-tinta, #fff); font-weight: 700; box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--acento) 70%, transparent); }
+.mag-cal-dia.sel::after { background: #fff; }
+.mag-cal-dia.sel.pulo { animation: magc-pulo .42s cubic-bezier(.34, 1.56, .64, 1) both, magc-onda .7s ease-out .1s; }
+.mag-cal-prox { animation: magc-prox .32s cubic-bezier(.22, 1, .36, 1) both; } .mag-cal-ant { animation: magc-ant .32s cubic-bezier(.22, 1, .36, 1) both; }
+.mag-cal-hora { display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--line); padding-left: 14px; }
+.mag-cal-hora > small { font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.mag-cal-hs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.mag-cal-h { border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 6px 0; font-family: var(--mono); font-size: 12.5px; color: var(--ink-2);
+  transition: all .15s; }
+.mag-cal-h:hover:not(:disabled):not(.on) { border-color: var(--acento); color: var(--acento); transform: translateY(-1px); }
+.mag-cal-h.on { background: var(--acento-suave); border-color: var(--acento); color: var(--acento); font-weight: 600; animation: magc-pulo .35s cubic-bezier(.34, 1.56, .64, 1); }
+.mag-cal-h:disabled { opacity: .35; cursor: default; }
+.mag-cal-fino { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 6px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.mag-cal-fino > span { font-weight: 700; color: var(--ink-3); }
+.mag-cal-fino > div { display: flex; flex-direction: column; align-items: center; }
+.mag-cal-fino b { font-family: var(--mono); font-size: 20px; font-weight: 500; line-height: 1.1; animation: magc-troca .2s ease-out; }
+.mag-cal-fino button { border: 0; background: transparent; width: 30px; height: 20px; border-radius: 7px; color: var(--ink-3); font-size: 15px; line-height: 1;
+  transition: background .15s, color .15s, transform .15s; }
+.mag-cal-fino button:hover { background: var(--acento-suave); color: var(--acento); }
+.mag-cal-fino button:active { transform: scale(.85); }
+.mag-cal-hora > .btn { justify-content: center; margin-top: auto; }
+@media (max-width: 640px) { .mag-cal-corpo { grid-template-columns: 1fr; } .mag-cal-hora { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+  .mag-cal-hs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* ---- Biblioteca de Mídia (EscolherDaBiblioteca) ---- */
+.mag-bib { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; }
+.mag-bib-item { display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 8px 10px;
+  animation: magc-entra .28s ease-out both; transition: border-color .15s, transform .2s, box-shadow .2s; }
+.mag-bib-item:hover { border-color: var(--acento); transform: translateX(2px); }
+.mag-bib-item img { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; flex: none; }
+.mag-bib-ic { width: 42px; height: 42px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); }
+.mag-bib-ic svg { width: 18px; height: 18px; }
+.mag-bib-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mag-bib-tx b { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mag-bib-tx small { font-size: 12px; color: var(--ink-3); }
+.mag-bib-usar { font-size: 12.5px; font-weight: 600; color: var(--acento); opacity: 0; transition: opacity .15s; }
+.mag-bib-item:hover .mag-bib-usar { opacity: 1; }

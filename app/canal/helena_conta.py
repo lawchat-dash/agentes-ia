@@ -220,6 +220,26 @@ class HelenaConta:
             "tipo_canal_helena": canal.get("type") or None, "provedor": canal.get("provider") or None,
         }
 
+    async def ultima_do_contato(self, id_sessao: str) -> Any:
+        """Hora da última mensagem que o CONTATO mandou neste atendimento (direção FROM_HUB), ou None. Mensagem Agendada:
+        no número oficial a janela de 24 h fecha 24 h depois dela."""
+        from datetime import datetime
+        dados = await self._pedir("GET", f"chat/v1/session/{id_sessao}/message",
+                                  params={"PageNumber": 1, "PageSize": 50, "OrderDirection": "DESCENDING"}) or {}
+        itens = dados.get("items", []) if isinstance(dados, dict) else dados if isinstance(dados, list) else []
+        mais_nova = None
+        for item in itens:
+            if not isinstance(item, dict) or str(item.get("direction") or "").upper() != "FROM_HUB":
+                continue
+            bruto = item.get("timestamp") or item.get("createdAt") or item.get("date")
+            try:
+                quando = datetime.fromisoformat(str(bruto).replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                continue
+            if quando.tzinfo and (mais_nova is None or quando > mais_nova):
+                mais_nova = quando
+        return mais_nova
+
     async def enviar_por_numero(self, *, de: str, para: str, texto: str | None = None, url_arquivo: str | None = None,
                                 id_modelo: str | None = None, parametros: dict[str, str] | None = None) -> str | None:
         """Mensagem para um telefone sem atendimento aberto (Mensagem Agendada pelo painel): abre o atendimento.

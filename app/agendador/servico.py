@@ -32,6 +32,8 @@ WEBHOOK_CONFERIDO_S = 6 * 3600.0
 LIMITE_ARQUIVO = 16 * 1024 * 1024          # o WhatsApp não entrega mais que isso
 LIMITE_ENTRADA = 60 * 1024 * 1024          # bruto antes de converter (vídeo do celular)
 RUIDO_QUE_NAO_E_RESPOSTA = ("nao_chegou", "resposta_automatica")
+COTA_BIBLIOTECA = 200 * 1024 * 1024      # o mesmo espaço da Biblioteca de Mídia (app/gestao/produtos.COTA_MIDIA)
+PASTA_DA_BIBLIOTECA = "Mensagens agendadas"
 
 
 class ErroAcesso(Exception):
@@ -113,9 +115,13 @@ class Agendador:
             raise ErroAcesso("Este número de WhatsApp não está na conta. Sincronize os números e tente de novo.", 404)
         return canal
 
-    async def modelos_oficiais(self, id_escritorio: str, id_canal_helena: str) -> list[dict[str, Any]]:
+    async def modelos_oficiais(self, id_escritorio: str, id_canal_helena: str, *, so_aprovados: bool = True) -> list[dict[str, Any]]:
+        """Modelos (templates da Meta) do número. so_aprovados=False traz todos, com a situação, para a tela mostrar a
+        lista inteira (aprovado, em análise, rejeitado) como na Helena; só o aprovado pode ser agendado."""
         modelos = await (await self.helena(id_escritorio)).modelos_do_canal(id_canal_helena)
-        return [m for m in modelos if m.get("situacao") == "aprovado"]
+        ordem = {"aprovado": 0, "em_analise": 1, "pausado": 2, "rejeitado": 3, "desativado": 4}
+        modelos.sort(key=lambda m: (ordem.get(m.get("situacao"), 5), str(m.get("nome") or "").lower()))
+        return modelos if not so_aprovados else [m for m in modelos if m.get("situacao") == "aprovado"]
 
     # ---------------------------------------------------------------------------------------- a conversa
     async def destino_da_conversa(self, id_conta: str, id_sessao: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -137,12 +143,21 @@ class Agendador:
             raise ErroAcesso("A LawChat não respondeu agora. Tente de novo em instantes.", 502) from erro
         canal = await self.canal(escritorio["id"], str(sessao.get("id_canal") or ""))
         telefone = normalizar_telefone(sessao.get("telefone"))
+        janela_ate = None
+        if canal["tipo"] == "oficial" and str(sessao.get("janela") or "").upper() == "ACTIVE":
+            # A janela de 24 h fecha 24 h depois da última mensagem do contato: até lá dá para agendar mensagem comum.
+            try:
+                ultima = await helena.ultima_do_contato(sessao["id"])
+                janela_ate = ultima + timedelta(hours=24) if ultima else None
+            except ErroHelenaApi as erro:
+                log.warning("agendador: não li a última mensagem do contato (%s): %s", sessao["id"], erro)
         if not telefone:
             raise ErroAcesso("O contato deste atendimento não tem telefone.", 400)
         return escritorio, {
             "id_canal_helena": canal["id"], "tipo_canal": canal["tipo"], "numero_canal": canal["numero"],
             "nome_canal": canal.get("nome"), "id_sessao_helena": sessao["id"], "id_contato_helena": sessao.get("id_contato"),
             "telefone": telefone, "nome_contato": sessao.get("nome_contato"), "janela": sessao.get("janela"),
+            "janela_ate": janela_ate,
         }
 
     async def destino_por_telefone(self, id_escritorio: str, id_canal_helena: str, telefone: str,
@@ -160,12 +175,16 @@ class Agendador:
 
     # ---------------------------------------------------------------------------------------- agendar
     @staticmethod
-    def _conferir_oficial(destino: dict[str, Any], conteudos: list[dict[str, Any]]) -> None:
-        if destino["tipo_canal"] != "oficial":
+    def _conferir_oficial(destino: dict[str, Any], conteudos: list[dict[str, Any]], quando: datetime | None = None) -> None:
+        """Número oficial: mensagem comum só dentro da janela de 24 h (até ela fechar); fora dela, só modelo aprovado."""
+        if destino["tipo_canal"] != "oficial" or all(c["tipo"] == "modelo_oficial" for c in conteudos):
             return
-        if not destino.get("id_sessao_helena") and any(c["tipo"] != "modelo_oficial" for c in conteudos):
-            raise regras.ErroAgenda("No número oficial, mensagem para quem não tem atendimento aberto só sai com "
-                                    "modelo aprovado.")
+        if not destino.get("id_sessao_helena") or str(destino.get("janela") or "").upper() != "ACTIVE":
+            raise regras.ErroAgenda("A janela de 24 h deste número oficial está fechada: só dá para agendar modelo aprovado.")
+        fecha = destino.get("janela_ate")
+        if fecha and quando and quando > fecha:
+            raise regras.ErroAgenda(f"A janela de 24 h fecha {regras.data_legivel(fecha)}: depois disso só sai modelo "
+                                    "aprovado. Escolha um horário antes ou use um modelo.")
 
     def _item(self, id_escritorio: str, destino: dict[str, Any], conteudo: dict[str, Any], quando: datetime,
               quem: str | None, origem: str, **extra: Any) -> dict[str, Any]:
@@ -181,7 +200,7 @@ class Agendador:
         if quando > agora + timedelta(days=400):
             raise regras.ErroAgenda("No máximo um ano à frente.")
         conteudo = regras.conteudo_limpo(bruto, destino["tipo_canal"])
-        self._conferir_oficial(destino, [conteudo])
+        self._conferir_oficial(destino, [conteudo], max(quando, agora))
         item = self._item(escritorio["id"], destino, conteudo, max(quando, agora), quem, origem)
         gravado = await self.repo.gravar([item])
         item["id"] = gravado["ids"][0]
@@ -194,6 +213,9 @@ class Agendador:
         sequencia = await self.repo.sequencia(escritorio["id"], id_sequencia)
         if not sequencia or not sequencia.get("ativa"):
             raise regras.ErroAgenda("Sequência não encontrada (ou arquivada).")
+        if sequencia.get("id_canal_helena") and sequencia["id_canal_helena"] != destino["id_canal_helena"]:
+            raise regras.ErroAgenda("Esta sequência é de outro número (os modelos aprovados são de cada número). "
+                                    "Use uma sequência deste número.")
         if sequencia["tipo_canal"] != destino["tipo_canal"]:
             raise regras.ErroAgenda("Esta sequência é para número " + ("oficial" if sequencia["tipo_canal"] == "oficial"
                                     else "comum (não oficial)") + "; o contato está em outro tipo de número.")
@@ -338,8 +360,8 @@ class Agendador:
 
     # ---------------------------------------------------------------------------------------- arquivo
     async def guardar_arquivo(self, id_escritorio: str, nome: str, mime: str, bruto: bytes) -> dict[str, Any]:
-        """Sobe o anexo para o storage e devolve {midia_url, midia_nome, tipo}. Áudio vira Ogg/Opus (chega como
-        mensagem de voz); vídeo fora de MP4 vira MP4."""
+        """Sobe o anexo e o guarda na Biblioteca de Mídia do escritório (pasta "Mensagens agendadas", conta no espaço
+        dele). Áudio vira Ogg/Opus (chega como mensagem de voz); vídeo fora de MP4 vira MP4."""
         from app import armazenamento
         if not bruto:
             raise regras.ErroAgenda("Arquivo vazio.")
@@ -358,14 +380,28 @@ class Agendador:
             raise regras.ErroAgenda(f"Não consegui converter o arquivo: {erro}") from erro
         if len(bruto) > LIMITE_ARQUIVO:
             raise regras.ErroAgenda("Arquivo grande demais (máximo 16 MB).")
+        if await self.repo.uso_da_biblioteca(id_escritorio) + len(bruto) > COTA_BIBLIOTECA:
+            raise regras.ErroAgenda("O espaço da Biblioteca de Mídia (200 MB) acabou. Apague arquivos antigos em "
+                                    "Ferramentas › Biblioteca de Mídia, ou escolha um arquivo que já está lá.")
         base = os.path.splitext(nome)[0][:80] or "arquivo"
-        caminho = f"agendador/{id_escritorio}/{uuid.uuid4().hex[:12]}-{_seguro(base)}.{extensao or 'bin'}"
+        caminho = f"{id_escritorio}/{tipo}/{uuid.uuid4().hex}-{_seguro(base)}.{extensao or 'bin'}"
         try:
-            url = await armazenamento.do_ambiente().enviar(caminho, bruto, mime or "application/octet-stream")
+            destino = armazenamento.do_ambiente()
+            url = await destino.enviar(caminho, bruto, mime or "application/octet-stream")
         except armazenamento.ErroArmazenamento as erro:
             raise regras.ErroAgenda(str(erro)) from erro
+        try:
+            id_midia = await self.repo.guardar_na_biblioteca(
+                id_escritorio, nome=base, tipo=tipo, url=url, caminho=caminho, mime=mime or "application/octet-stream",
+                tamanho=len(bruto), pasta=PASTA_DA_BIBLIOTECA)
+        except Exception:
+            try:                                         # sem a linha, o arquivo ficaria órfão no bucket
+                await destino.apagar(caminho)
+            except armazenamento.ErroArmazenamento:
+                pass
+            raise
         return {"midia_url": url, "midia_nome": f"{base}.{extensao}" if extensao else base, "tipo": tipo,
-                "tamanho": len(bruto)}
+                "tamanho": len(bruto), "id_midia": id_midia}
 
     # ---------------------------------------------------------------------------------------- auxiliares
     async def _anotar(self, id_escritorio: str, id_sessao: str | None, texto: str) -> bool:

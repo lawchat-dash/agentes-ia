@@ -84,6 +84,21 @@ Vale para **todo escritório, com ou sem IA, em qualquer plano** (não gasta tok
   nada (o toque é cancelado com o motivo `mensagem_agendada`). Se o lead responder, a IA responde normalmente e a
   sequência com "parar ao responder" para.
 
+## Número oficial, sequência por número e Biblioteca (16/12, à tarde)
+
+- **Janela de 24 h**: no número oficial, com a janela aberta, dá para agendar mensagem comum (texto, áudio, imagem, vídeo,
+  documento) até a hora em que ela fecha (última mensagem do contato + 24 h, lida na Helena). Fora dela, só modelo
+  aprovado. A tela do botão mostra os modelos do número (situação e categoria) e bloqueia no calendário o que passa do
+  fechamento; o servidor confere de novo (`Agendador._conferir_oficial`) e o motor confere na hora do envio.
+- **Sequência do número oficial**: só modelos aprovados (`regras.passos_limpos`). Pode ser montada direto no botão
+  ("Montar sequência") e já começar no contato.
+- **Sequência presa ao número** (`agentesia_agendador_sequencias.id_canal_helena`): os modelos são de cada número
+  oficial; a sequência só aparece e só roda no número dela. No comum, pode ficar livre (qualquer número comum).
+- **Biblioteca de Mídia**: todo arquivo enviado pelo agendador entra na Biblioteca do escritório (pasta "Mensagens
+  agendadas", conta nos 200 MB) e pode ser escolhido de novo (botão "Biblioteca"). A Biblioteca não deixa apagar
+  arquivo usado em sequência, modelo ou mensagem na fila.
+- **Calendário próprio** no botão e no painel, no lugar do seletor de data do sistema.
+
 ## Pendente
 
 - **Copiar do sistema antigo**: fila pendente (`mensagemagendada_message_queue` + `_midia` base64 → storage),

@@ -1586,6 +1586,15 @@ async def apagar_midia(id_midia: str, pedido: Request, ctx: Contexto = Depends(G
     if linha and (quem := await _quem_usa_a_midia(pool, ctx.escritorio(), linha["caminho_storage"] or linha["url"])):
         # Apagar o arquivo que o roteiro ainda cita deixaria um link morto que a IA continua mandando.
         raise HTTPException(409, f"Este arquivo ainda é usado no roteiro de {quem}. Tire o link do roteiro antes de apagar.")
+    if linha:
+        # Mensagem Agendada (16/12): sequência, modelo ou mensagem na fila que ainda manda este arquivo.
+        from app.agendador.banco import RepoAgendador
+        try:
+            onde = await RepoAgendador(pool).quem_usa_a_url(ctx.escritorio(), linha["url"])
+        except asyncpg.UndefinedTableError:
+            onde = None
+        if onde:
+            raise HTTPException(409, f"Este arquivo ainda é usado em {onde} (Mensagens agendadas). Troque o arquivo lá antes de apagar.")
     if linha and linha["caminho_storage"]:
         # Onde o arquivo está vem da URL gravada: bucket (mídia nova) ou disco local (mídia antiga, /midia/...).
         # Apaga o arquivo antes da linha: se o Storage falhar, a linha fica e dá para tentar de novo.

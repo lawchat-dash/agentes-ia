@@ -2,7 +2,8 @@
 
 Rodar:  .venv/Scripts/python -m uvicorn app.agendador.demo:app --port 8033
 Abrir:  http://localhost:8033/?id_da_conta=demo&id_da_sessao=demo&id_do_usuario=demo
-        (id_da_sessao=oficial: número da API oficial com a janela de 24 h fechada)
+        id_da_sessao=oficial: número oficial com a janela de 24 h FECHADA (só modelo)
+        id_da_sessao=oficial-aberta: número oficial com a janela ABERTA (mensagem comum até fechar + modelo)
 """
 
 from __future__ import annotations
@@ -23,11 +24,14 @@ _ARQUIVOS: dict[str, tuple[bytes, str]] = {}
 
 class _HelenaDemo:
     async def sessao_completa(self, id_sessao):
-        if id_sessao not in ("demo", "oficial"):
+        if id_sessao not in ("demo", "oficial", "oficial-aberta"):
             raise ErroHelenaApi("nao_encontrado", id_sessao, 404)
-        oficial = id_sessao == "oficial"
-        return {"id": id_sessao, "janela": "EXPIRED" if oficial else "ACTIVE", "id_contato": "contato-demo",
+        oficial = id_sessao.startswith("oficial")
+        return {"id": id_sessao, "janela": "EXPIRED" if id_sessao == "oficial" else "ACTIVE", "id_contato": "contato-demo",
                 "id_canal": "canal-oficial" if oficial else "canal-comum", "telefone": "+55 47 99290-5629", "nome_contato": "Maria Aparecida"}
+
+    async def ultima_do_contato(self, _):
+        return regras.agora_utc() - timedelta(hours=19, minutes=30)      # a janela fecha em 4 h 30 min
 
     async def nota(self, *_):
         return None
@@ -43,9 +47,13 @@ class _HelenaDemo:
 
     async def modelos_do_canal(self, _):
         return [{"id": "m1", "nome": "retomada_atendimento", "texto": "Olá {{nome}}, tudo bem? Podemos continuar a sua análise?",
-                 "situacao": "aprovado", "parametros": ["nome"]},
+                 "situacao": "aprovado", "categoria": "utilidade", "parametros": ["nome"]},
                 {"id": "m2", "nome": "lembrete_documentos", "texto": "Oi {{nome}}! Ainda faltam os documentos do seu pedido.",
-                 "situacao": "aprovado", "parametros": ["nome"]}]
+                 "situacao": "aprovado", "categoria": "utilidade", "parametros": ["nome"]},
+                {"id": "m3", "nome": "oferta_revisao_beneficio", "texto": "{{nome}}, temos uma novidade sobre a revisão do seu benefício. Quer saber?",
+                 "situacao": "em_analise", "categoria": "marketing", "parametros": ["nome"]},
+                {"id": "m4", "nome": "cobranca_documentos_v1", "texto": "Faltam documentos. Envie hoje.",
+                 "situacao": "rejeitado", "categoria": "marketing", "parametros": []}]
 
     async def garantir_assinatura(self, *_, **__):
         return {"acao": "ja_estava_certa"}
@@ -54,6 +62,13 @@ class _HelenaDemo:
 class _RepoDemo:
     def __init__(self) -> None:
         self.fila: dict[str, dict[str, Any]] = {}
+        self.biblioteca: list[dict[str, Any]] = [
+            {"id": "b1", "nome": "lembrete-documentos", "tipo": "audio", "url": "https://exemplo/lembrete.ogg", "tamanho_bytes": 182_000,
+             "pasta": "Mensagens agendadas", "criado_em": regras.agora_utc() - timedelta(days=3)},
+            {"id": "b2", "nome": "passo-a-passo-meu-inss", "tipo": "documento", "url": "https://exemplo/passo-a-passo.pdf",
+             "tamanho_bytes": 640_000, "pasta": "Mensagens agendadas", "criado_em": regras.agora_utc() - timedelta(days=1)},
+            {"id": "b3", "nome": "video-boas-vindas", "tipo": "video", "url": "https://exemplo/boas-vindas.mp4", "tamanho_bytes": 4_200_000,
+             "pasta": None, "criado_em": regras.agora_utc() - timedelta(days=9)}]
         self.execs: dict[str, dict[str, Any]] = {}
         agora = regras.agora_utc()
         self.seqs = {
@@ -62,7 +77,8 @@ class _RepoDemo:
                    "passos": [{"qtd": 1, "unidade": "dia", "tipo": "texto", "texto": "Oi, Maria! Conseguiu separar os documentos?"},
                               {"qtd": 3, "unidade": "dia", "tipo": "audio", "midia_url": "https://exemplo/audio.ogg", "midia_nome": "lembrete.ogg"},
                               {"qtd": 7, "unidade": "dia", "tipo": "texto", "texto": "Última mensagem por aqui: quer continuar?"}]},
-            "s2": {"id": "s2", "nome": "Reativação oficial", "descricao": None, "tipo_canal": "oficial", "ativa": True, "etiqueta": None,
+            "s2": {"id": "s2", "nome": "Reativação oficial", "descricao": None, "tipo_canal": "oficial", "id_canal_helena": "canal-oficial",
+                   "ativa": True, "etiqueta": None,
                    "parar_ao_responder": True, "janela": {},
                    "passos": [{"qtd": 0, "unidade": "hora", "tipo": "modelo_oficial", "id_modelo_oficial": "m1", "nome_modelo_oficial": "retomada_atendimento"}]},
         }
@@ -104,6 +120,18 @@ class _RepoDemo:
 
     async def sequencias(self, _, so_ativas=False):
         return list(self.seqs.values())
+
+    async def salvar_sequencia(self, _, dados, id_sequencia=None, quem=None):
+        i = id_sequencia or uuid.uuid4().hex[:8]
+        self.seqs[i] = {**dados, "id": i}
+        return i
+
+    async def uso_da_biblioteca(self, _):
+        return sum(len(b) for b, _m in _ARQUIVOS.values())
+
+    async def midias(self, _, tipo=None):
+        itens = [m for m in self.biblioteca if not tipo or m["tipo"] == tipo]
+        return {"itens": itens, "usado_bytes": sum(m["tamanho_bytes"] for m in self.biblioteca)}
 
     async def modelos(self, _):
         return [{"id": "p1", "nome": "Boas-vindas", "texto": "Olá! Seja bem-vindo(a) ao escritório.", "midia_tipo": None, "midia_url": None, "midia_nome": None},
@@ -186,7 +214,11 @@ class _AgendadorDemo(Agendador):
         chave = uuid.uuid4().hex[:10]
         _ARQUIVOS[chave] = (bruto, mime or "application/octet-stream")
         from app.agendador.servico import tipo_do_arquivo
-        return {"midia_url": f"http://localhost:8033/demo-arquivo/{chave}", "midia_nome": nome, "tipo": tipo_do_arquivo(mime, nome), "tamanho": len(bruto)}
+        tipo = tipo_do_arquivo(mime, nome)
+        url = f"http://localhost:8033/demo-arquivo/{chave}"
+        self.repo.biblioteca.insert(0, {"id": chave, "nome": nome.rsplit(".", 1)[0], "tipo": tipo, "url": url, "tamanho_bytes": len(bruto),
+                                        "pasta": "Mensagens agendadas", "criado_em": regras.agora_utc()})
+        return {"midia_url": url, "midia_nome": nome, "tipo": tipo, "tamanho": len(bruto), "id_midia": chave}
 
 
 _helena = _HelenaDemo()

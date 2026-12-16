@@ -198,6 +198,7 @@ async def agendar(dados: AgendarPainel, pedido: Request, ctx: Contexto = Depends
 # ---------------------------------------------------------------------------------------------- sequências
 class Sequencia(BaseModel):
     nome: str = Field(min_length=1, max_length=80)
+    id_canal_helena: str | None = None
     descricao: str | None = Field(default=None, max_length=300)
     tipo_canal: str = "nao_oficial"
     passos: list[dict[str, Any]]
@@ -210,7 +211,10 @@ class Sequencia(BaseModel):
 def _sequencia_limpa(dados: Sequencia) -> dict[str, Any]:
     if dados.tipo_canal not in ("oficial", "nao_oficial"):
         raise regras.ErroAgenda("Tipo de número inválido.")
+    if dados.tipo_canal == "oficial" and not dados.id_canal_helena:
+        raise regras.ErroAgenda("Escolha o número oficial da sequência (os modelos aprovados são de cada número).")
     return {"nome": dados.nome.strip(), "descricao": (dados.descricao or "").strip() or None, "tipo_canal": dados.tipo_canal,
+            "id_canal_helena": dados.id_canal_helena or None,
             "passos": regras.passos_limpos(dados.passos, dados.tipo_canal), "janela": regras.janela_limpa(dados.janela),
             "etiqueta": (dados.etiqueta or "").strip() or None, "parar_ao_responder": dados.parar_ao_responder,
             "ativa": dados.ativa}
@@ -339,6 +343,16 @@ async def modelos_oficiais(id_canal: str, pedido: Request, ctx: Contexto = Depen
         return {"modelos": await ag.modelos_oficiais(ctx.escritorio(), id_canal)}
     except Exception as e:  # noqa: BLE001
         raise _erro(e) from e
+
+
+@api.get("/agendador/midias")
+async def midias(pedido: Request, tipo: str | None = None, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    """A Biblioteca de Mídia do escritório, para escolher um arquivo que já subiu (sequência, modelo ou mensagem)."""
+    ag = await _liberado(pedido)
+    if tipo and tipo not in regras.TIPOS_MIDIA:
+        raise HTTPException(400, "Tipo inválido.")
+    from app.agendador.servico import COTA_BIBLIOTECA
+    return {**_json(await ag.repo.midias(ctx.escritorio(), tipo)), "limite_bytes": COTA_BIBLIOTECA}
 
 
 @api.post("/agendador/arquivo")

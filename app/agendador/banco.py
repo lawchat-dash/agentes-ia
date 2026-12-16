@@ -137,10 +137,46 @@ class RepoAgendador:
             "delete from agentesia_agendador_modelos where id = $1::uuid and id_escritorio = $2::uuid", id_modelo, id_escritorio)
         return feito.endswith(" 1")
 
+    # ------------------------------------------------------------------------------------------ biblioteca de mídia
+    # Dono, 16/12: o que sobe pelo agendador fica na Biblioteca de Mídia do escritório (pasta "Mensagens agendadas"),
+    # conta no espaço dele e pode ser reaproveitado em outra mensagem ou sequência.
+    async def uso_da_biblioteca(self, id_escritorio: str) -> int:
+        return int(await self.pool.fetchval(
+            """select coalesce(sum(tamanho_bytes), 0) from agentesia_biblioteca_midia where id_escritorio = $1::uuid
+                  and not (coalesce(tags, '[]'::jsonb) ? 'voz_pronta')""", id_escritorio) or 0)
+
+    async def guardar_na_biblioteca(self, id_escritorio: str, *, nome: str, tipo: str, url: str, caminho: str, mime: str,
+                                    tamanho: int, pasta: str) -> str:
+        return await self.pool.fetchval(
+            """insert into agentesia_biblioteca_midia (id_escritorio, nome, tipo, url, caminho_storage, mime_type, tamanho_bytes,
+                                                       tags, pasta)
+               values ($1::uuid, $2, $3, $4, $5, $6, $7, '["mensagem_agendada"]'::jsonb, $8) returning id::text""",
+            id_escritorio, nome[:200], tipo, url, caminho, mime, tamanho, pasta)
+
+    async def midias(self, id_escritorio: str, tipo: str | None = None) -> dict[str, Any]:
+        itens = _lista(await self.pool.fetch(
+            """select id::text, nome, tipo, url, mime_type, tamanho_bytes, pasta, criado_em
+                 from agentesia_biblioteca_midia
+                where id_escritorio = $1::uuid and not (coalesce(tags, '[]'::jsonb) ? 'voz_pronta')
+                  and ($2::text is null or tipo = $2)
+                order by criado_em desc limit 300""", id_escritorio, tipo))
+        return {"itens": itens, "usado_bytes": await self.uso_da_biblioteca(id_escritorio)}
+
+    async def quem_usa_a_url(self, id_escritorio: str, url: str) -> str | None:
+        """Sequência ou mensagem na fila que ainda manda este arquivo (para a Biblioteca não apagar link vivo)."""
+        return await self.pool.fetchval(
+            """select coalesce(
+                 (select 'a sequência “' || nome || '”' from agentesia_agendador_sequencias
+                   where id_escritorio = $1::uuid and strpos(passos::text, $2) > 0 limit 1),
+                 (select 'uma mensagem agendada para ' || coalesce(nome_contato, telefone) from agentesia_agendador_itens
+                   where id_escritorio = $1::uuid and midia_url = $2 and situacao in ('pendente', 'aguardando', 'enviando') limit 1),
+                 (select 'o modelo “' || nome || '”' from agentesia_agendador_modelos
+                   where id_escritorio = $1::uuid and midia_url = $2 limit 1))""", id_escritorio, url)
+
     # ------------------------------------------------------------------------------------------ sequências
     async def sequencias(self, id_escritorio: str, *, so_ativas: bool = False) -> list[dict[str, Any]]:
         return _lista(await self.pool.fetch(
-            """select s.id::text, s.nome, s.descricao, s.tipo_canal, s.passos, s.janela, s.etiqueta,
+            """select s.id::text, s.nome, s.descricao, s.tipo_canal, s.id_canal_helena, s.passos, s.janela, s.etiqueta,
                       s.parar_ao_responder, s.ativa, s.criado_por, s.atualizado_em,
                       (select count(*) from agentesia_agendador_execucoes e where e.id_sequencia = s.id and e.situacao = 'ativa') as ativas,
                       (select count(*) from agentesia_agendador_execucoes e where e.id_sequencia = s.id and e.situacao = 'concluida') as concluidas,
@@ -153,7 +189,7 @@ class RepoAgendador:
     async def sequencia(self, id_escritorio: str, id_sequencia: str) -> dict[str, Any] | None:
         try:
             return _dict(await self.pool.fetchrow(
-                """select id::text, nome, descricao, tipo_canal, passos, janela, etiqueta, parar_ao_responder, ativa
+                """select id::text, nome, descricao, tipo_canal, id_canal_helena, passos, janela, etiqueta, parar_ao_responder, ativa
                      from agentesia_agendador_sequencias where id = $1::uuid and id_escritorio = $2::uuid""",
                 id_sequencia, id_escritorio))
         except (asyncpg.DataError, ValueError):
@@ -163,19 +199,20 @@ class RepoAgendador:
                                quem: str | None = None) -> str:
         args = (dados["nome"], dados.get("descricao"), dados["tipo_canal"], json.dumps(dados["passos"], ensure_ascii=False),
                 json.dumps(dados.get("janela") or {}), dados.get("etiqueta"), bool(dados.get("parar_ao_responder", True)),
-                bool(dados.get("ativa", True)))
+                bool(dados.get("ativa", True)), dados.get("id_canal_helena") or None)
         if id_sequencia:
             feito = await self.pool.fetchval(
                 """update agentesia_agendador_sequencias set nome = $3, descricao = $4, tipo_canal = $5, passos = $6::jsonb,
-                          janela = $7::jsonb, etiqueta = $8, parar_ao_responder = $9, ativa = $10, atualizado_em = now()
+                          janela = $7::jsonb, etiqueta = $8, parar_ao_responder = $9, ativa = $10, id_canal_helena = $11,
+                          atualizado_em = now()
                     where id = $1::uuid and id_escritorio = $2::uuid returning id::text""", id_sequencia, id_escritorio, *args)
             if not feito:
                 raise regras.ErroAgenda("Sequência não encontrada.")
             return feito
         return await self.pool.fetchval(
             """insert into agentesia_agendador_sequencias (id_escritorio, nome, descricao, tipo_canal, passos, janela,
-                                                         etiqueta, parar_ao_responder, ativa, criado_por)
-               values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, $10) returning id::text""",
+                                                         etiqueta, parar_ao_responder, ativa, id_canal_helena, criado_por)
+               values ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, $10, $11) returning id::text""",
             id_escritorio, *args, quem)
 
     async def apagar_sequencia(self, id_escritorio: str, id_sequencia: str) -> bool:

@@ -415,6 +415,122 @@
   .trilha .cx b { font-size: 12.5px; } .trilha .cx b span { color: var(--ink-3); font-weight: 500; }
   .trilha .cx p { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
+
+  /* calendário próprio (substitui o datetime-local do sistema) */
+  @keyframes cal-prox { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
+  @keyframes cal-ant { from { opacity: 0; transform: translateX(-22px); } to { opacity: 1; transform: none; } }
+  @keyframes cal-pulo { 0% { transform: scale(.6); } 55% { transform: scale(1.18); } 100% { transform: scale(1); } }
+  @keyframes cal-onda { from { box-shadow: 0 0 0 0 rgb(0 188 51 / .45); } to { box-shadow: 0 0 0 10px rgb(0 188 51 / 0); } }
+  @keyframes cal-dia-entra { from { opacity: 0; transform: translateY(4px) scale(.92); } to { opacity: 1; transform: none; } }
+  @keyframes cal-troca { from { opacity: .3; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .cal { margin-top: 8px; }
+  .cal-campo { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 10px 12px; border-radius: var(--r-lg);
+               border: 1.5px solid var(--line); background: var(--surface); transition: border-color .18s ease, box-shadow .2s ease, background .2s ease; }
+  .cal-campo:hover { border-color: var(--line-2); box-shadow: var(--sombra); }
+  .cal-campo.aberto { border-color: color-mix(in srgb, var(--brand) 45%, transparent); background: linear-gradient(160deg, var(--mint), var(--surface) 70%);
+                      box-shadow: 0 0 0 3px rgb(0 188 51 / .12); }
+  .cal-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--mint); color: var(--brand-700);
+            transition: transform .3s var(--ease-spring); }
+  .cal-campo:hover .cal-ic { transform: rotate(-6deg) scale(1.06); }
+  .cal-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+  .cal-tx b { font-size: 14px; letter-spacing: -.01em; } .cal-tx small { font-size: 12px; color: var(--ink-3); }
+  .cal-seta { color: var(--ink-3); transform: rotate(90deg); transition: transform .3s var(--ease-spring); display: inline-flex; }
+  .cal-campo.aberto .cal-seta { transform: rotate(-90deg); color: var(--brand-700); }
+  .cal-pop { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .38s var(--ease-out); }
+  .cal-pop.aberto { grid-template-rows: 1fr; }
+  .cal-pop > div { overflow: hidden; }
+  .cal-corpo { display: grid; grid-template-columns: minmax(0, 1fr) 168px; gap: 14px; margin-top: 8px; padding: 14px; border-radius: var(--r-lg);
+               border: 1px solid var(--line); background: var(--surface); box-shadow: var(--sombra);
+               opacity: 0; transform: translateY(-6px) scale(.985); transition: opacity .25s ease, transform .35s var(--ease-out); }
+  .cal-pop.aberto .cal-corpo { opacity: 1; transform: none; transition-delay: .06s; }
+  .cal-cab { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .cal-cab b { font-size: 14px; text-transform: capitalize; letter-spacing: -.01em; } .cal-cab b span { color: var(--ink-3); font-weight: 500; }
+  .cal-nav { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center;
+             color: var(--ink-2); transform: rotate(180deg); transition: background .15s ease, transform .2s var(--ease-spring), color .15s; }
+  .cal-nav.prox { transform: none; }
+  .cal-nav:hover:not(:disabled) { background: var(--mint); color: var(--brand-700); transform: rotate(180deg) translateX(2px); }
+  .cal-nav.prox:hover:not(:disabled) { transform: translateX(2px); }
+  .cal-nav:disabled { opacity: .3; cursor: default; }
+  .cal-nav svg { width: 15px; height: 15px; }
+  .cal-sem, .cal-grade { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+  .cal-sem span { text-align: center; font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); padding: 2px 0 4px; }
+  .cal-dia { aspect-ratio: 1; border: 0; border-radius: 10px; background: transparent; font-size: 13px; font-weight: 500; color: var(--ink);
+             font-variant-numeric: tabular-nums; position: relative;
+             transition: background .15s ease, color .15s ease, transform .2s var(--ease-spring), box-shadow .2s ease; }
+  .cal-pop.aberto .cal-dia { animation: cal-dia-entra .3s var(--ease-out) both; animation-delay: calc(var(--i) * 6ms + 60ms); }
+  .cal-dia:hover:not(:disabled):not(.sel) { background: var(--mint); color: var(--brand-800); transform: scale(1.08); }
+  .cal-dia.fora { color: #A3B0A8; }
+  .cal-dia:disabled { color: #C9D2CC; cursor: not-allowed; text-decoration: line-through; text-decoration-color: #DCE3DE; }
+  .cal-dia:disabled::after { display: none; }
+  .cal-dia.hoje::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--brand); transform: translateX(-50%); }
+  .cal-dia.sel { background: var(--brand); color: #fff; font-weight: 700; box-shadow: 0 6px 14px -6px rgb(0 150 42 / .7); }
+  .cal-dia.sel::after { background: #fff; }
+  .cal-dia.sel.pulo { animation: cal-pulo .42s var(--ease-spring) both, cal-onda .7s ease-out .1s; }
+  .cal-anim-prox { animation: cal-prox .32s var(--ease-out) both; } .cal-anim-ant { animation: cal-ant .32s var(--ease-out) both; }
+  .cal-pop.aberto .cal-grade.cal-anim-prox .cal-dia, .cal-pop.aberto .cal-grade.cal-anim-ant .cal-dia { animation: none; }
+  .cal-hora { display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--line); padding-left: 14px; }
+  .cal-hora > small { font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+  .cal-hs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .cal-h { border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 6px 0; font-family: var(--mono); font-size: 12.5px;
+           color: var(--ink-2); transition: all .15s ease; }
+  .cal-h:hover:not(:disabled):not(.on) { border-color: color-mix(in srgb, var(--brand) 35%, transparent); color: var(--brand-800); transform: translateY(-1px); }
+  .cal-h.on { background: var(--mint); border-color: color-mix(in srgb, var(--brand) 40%, transparent); color: var(--brand-800); font-weight: 600; animation: cal-pulo .35s var(--ease-spring); }
+  .cal-h:disabled { opacity: .35; cursor: default; }
+  .cal-fino { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 6px; border-radius: 12px; background: var(--surface-2);
+              box-shadow: inset 0 0 0 1px var(--line); }
+  .cal-fino > span { font-weight: 700; color: var(--ink-3); }
+  .cal-num { display: flex; flex-direction: column; align-items: center; }
+  .cal-num b { font-family: var(--mono); font-size: 20px; font-weight: 500; letter-spacing: -.02em; line-height: 1.1; animation: cal-troca .2s var(--ease-out); }
+  .cal-num button { border: 0; background: transparent; width: 30px; height: 20px; border-radius: 7px; color: var(--ink-3); font-size: 15px; line-height: 1;
+                    transition: background .15s, color .15s, transform .15s var(--ease-spring); }
+  .cal-num button:hover { background: var(--mint); color: var(--brand-700); }
+  .cal-num button:active { transform: scale(.85); }
+  .cal-ok { justify-content: center; margin-top: auto; }
+  #c-q-txt.troca { animation: cal-troca .3s var(--ease-out); }
+  @media (max-width: 560px) { .cal-corpo { grid-template-columns: 1fr; } .cal-hora { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+                              .cal-hs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+  /* modelos da API oficial e montar sequência */
+  .ofi-barra { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+  .ofi-busca { flex: 1; position: relative; }
+  .ofi-busca svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--ink-3); }
+  .ofi-busca .inp { padding-left: 33px; }
+  .ofi-modelo { align-items: flex-start; }
+  .ofi-modelo .ic { background: var(--mint); color: var(--brand-700); }
+  .ofi-modelo.bloq { opacity: .62; } .ofi-modelo.bloq .ic { background: var(--surface-2); color: var(--ink-3); }
+  .ofi-modelo .linha { flex-wrap: wrap; }
+  .ofi-texto { display: block; margin-top: 4px; font-size: 13px; color: var(--ink-2); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3;
+               -webkit-box-orient: vertical; overflow: hidden; }
+  .var { font-family: var(--mono); font-size: 11.5px; padding: 0 4px; border-radius: 4px; background: var(--info-soft); color: var(--info); }
+  .trilha.montar .cx { display: flex; flex-direction: column; gap: 8px; }
+  .q-linha { display: flex; align-items: center; gap: 6px; }
+  .q-qtd { width: 70px; } .q-uni { width: 110px; } .q-dep { font-size: 12px; color: var(--ink-3); flex: 1; }
+  .q-tirar { border: 0; background: transparent; width: 28px; height: 28px; border-radius: 8px; color: var(--ink-3); display: grid; place-items: center; }
+  .q-tirar:hover:not(:disabled) { background: var(--bad-soft); color: var(--bad); } .q-tirar:disabled { opacity: .3; }
+  .q-tirar svg { width: 14px; height: 14px; }
+  .janela-aviso { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; margin-bottom: 12px; border-radius: var(--r-lg);
+                  background: linear-gradient(160deg, var(--mint), var(--surface) 80%); border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent);
+                  animation: subir .3s var(--ease-out) both; }
+  .janela-aviso svg { width: 18px; height: 18px; color: var(--brand-700); flex: none; margin-top: 2px; animation: ic-respira 2.4s ease-in-out infinite; }
+  .janela-aviso b { display: block; font-size: 13.5px; } .janela-aviso span { font-size: 12.5px; color: var(--ink-2); }
+  .grade.comuns .opcao { padding: 11px 14px; }
+  .limite-janela { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--warn); }
+  .limite-janela svg { width: 13px; height: 13px; }
+  .rapido:disabled { opacity: .4; cursor: not-allowed; text-decoration: line-through; }
+  .bib { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-2); padding: 10px; animation: saltar .28s var(--ease-out) both; }
+  .bib-cab { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 4px 8px; }
+  .bib-cab b { font-size: 13px; } .bib-cab small { font-size: 11.5px; color: var(--ink-3); font-family: var(--mono); }
+  .bib-lista { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+  .bib-item { display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 12px;
+              padding: 7px 10px; animation: subir .28s var(--ease-out) both; transition: border-color .15s, transform .2s var(--ease-out), box-shadow .2s; }
+  .bib-item:hover { border-color: color-mix(in srgb, var(--brand) 40%, transparent); transform: translateX(2px); box-shadow: var(--sombra); }
+  .bib-item img { width: 38px; height: 38px; object-fit: cover; border-radius: 8px; flex: none; }
+  .bib-ic { width: 38px; height: 38px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--surface-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
+  .bib-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .bib-tx b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bib-tx small { font-size: 11.5px; color: var(--ink-3); }
+  .bib-usar { font-size: 12px; font-weight: 600; color: var(--brand-700); opacity: 0; transition: opacity .15s; }
+  .bib-item:hover .bib-usar { opacity: 1; }
+  .bib-vazio { font-size: 12.5px; color: var(--ink-3); padding: 8px 4px; }
   /* agendados */
   .item { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px; align-items: start; background: var(--surface); border: 1px solid var(--line);
           border-radius: var(--r-lg); padding: 12px 14px; animation: subir .3s var(--ease-out) both; transition: box-shadow .2s ease; }
@@ -504,6 +620,10 @@
   const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
   let ctx = null, aba = "agendar";
+  // Número oficial com a janela de 24 h aberta: até quando dá para mandar mensagem comum (null = fechada ou sem hora).
+  const janelaAberta = () => ctx && ctx.destino.tipo_canal === "oficial" && String(ctx.destino.janela || "").toUpperCase() === "ACTIVE";
+  const janelaAte = () => (janelaAberta() && ctx.destino.janela_ate ? new Date(ctx.destino.janela_ate) : null);
+  const limiteDe = (tipo) => (ctx && ctx.destino.tipo_canal === "oficial" && tipo !== "modelo_oficial" ? janelaAte() : null);
 
   async function chamar(caminho, corpo, opcoes = {}) {
     const url = new URL(caminho, location.origin + "/");
@@ -565,8 +685,9 @@
       sequencia: ["Colocar numa sequência", "Uma série de mensagens que sai sozinha. Enquanto roda, o contato fica com a etiqueta e, se responder, o resto para."],
       agendados: ["O que está agendado", "Tudo que a equipe programou para este contato, de qualquer pessoa."],
     }[aba];
-    const janela = oficial ? (d.janela === "ACTIVE" ? '<span class="chip ok"><span class="d"></span>janela de 24 h aberta</span>'
-      : '<span class="chip warn"><span class="d"></span>janela de 24 h fechada</span>') : "";
+    const ate = janelaAte();
+    const janela = oficial ? (janelaAberta() ? `<span class="chip ok"><span class="d"></span>janela de 24 h aberta${ate ? " até " + esc(quandoTxt(ate)) : ""}</span>`
+      : '<span class="chip warn"><span class="d"></span>janela de 24 h fechada · só modelo</span>') : "";
     raiz.innerHTML = `
       <div class="cab">
         <div><div class="hero-ic">${{ agendar: I.agenda, sequencia: I.seq, agendados: I.lista }[aba]}</div>
@@ -585,18 +706,133 @@
 
   // ---------------------------------------------------------------------------------------------- aba agendar
   function abaAgendar(corpo) {
-    const d = ctx.destino, oficial = d.tipo_canal === "oficial", fechada = oficial && d.janela !== "ACTIVE";
-    const tipos = oficial ? ["modelo_oficial", "texto", "audio", "imagem", "video", "documento"] : ["texto", "audio", "imagem", "video", "documento"];
-    const cartao = (t, extra = "") => `<button class="opcao ${COR_TIPO[t]}${t === "modelo_oficial" ? " destaque" : ""}" data-tipo="${t}">
+    const d = ctx.destino;
+    if (d.tipo_canal === "oficial") return abaModelosOficiais(corpo);
+    const tipos = ["texto", "audio", "imagem", "video", "documento"];
+    const cartao = (t, extra = "") => `<button class="opcao ${COR_TIPO[t]}" data-tipo="${t}">
       <span class="ic">${I[t]}</span><span class="tx"><span class="linha"><b>${t === "modelo" ? "Usar um modelo pronto" : NOME[t]}</b>${extra}</span>
       <span class="ds">${DESC[t]}</span></span><span class="seta">${I.seta}</span></button>`;
-    corpo.innerHTML = `
-      ${fechada ? `<div class="alerta">${I.alerta}<div>A janela de 24 h deste número oficial está fechada: só <b>modelo aprovado</b> sai com certeza. Texto e mídia só saem se o contato falar até a hora do envio.</div></div>` : ""}
-      <div class="grade">
-        ${tipos.map((t) => cartao(t, t === "modelo_oficial" ? `<span class="custo">${(ctx.modelos_oficiais || []).length} aprovados</span>` : "")).join("")}
-        ${!oficial && (ctx.modelos || []).length ? cartao("modelo", `<span class="custo">${ctx.modelos.length}</span>`) : ""}
+    corpo.innerHTML = `<div class="grade">
+        ${tipos.map((t) => cartao(t)).join("")}
+        ${(ctx.modelos || []).length ? cartao("modelo", `<span class="custo">${ctx.modelos.length}</span>`) : ""}
       </div>`;
     corpo.querySelectorAll("[data-tipo]").forEach((b) => b.onclick = () => b.dataset.tipo === "modelo" ? escolherModelo() : compor({ tipo: b.dataset.tipo }));
+  }
+
+  // Número oficial (dono, 16/12): sem mensagem livre. A pessoa vê os modelos (templates) do número, como na LawChat,
+  // agenda um deles ou monta uma sequência só com eles.
+  const SIT_MODELO = { aprovado: ["Aprovado", "ok"], em_analise: ["Em análise", "warn"], pausado: ["Pausado", "warn"],
+    rejeitado: ["Rejeitado", "bad"], desativado: ["Desativado", ""], desconhecido: ["Sem situação", ""] };
+  const CAT_MODELO = { utilidade: "Utilidade", marketing: "Marketing", autenticacao: "Autenticação" };
+  const textoComVars = (t) => esc(t || "").replace(/\{\{\s*(\w+)\s*\}\}/g, '<span class="var">{{$1}}</span>');
+  function abaModelosOficiais(corpo, busca = "") {
+    const todos = ctx.modelos_oficiais || [];
+    const aprovados = todos.filter((m) => m.situacao === "aprovado");
+    const termo = busca.trim().toLowerCase();
+    const lista = todos.filter((m) => !termo || `${m.nome} ${m.texto}`.toLowerCase().includes(termo));
+    const ate = janelaAte();
+    const comuns = janelaAberta() ? `
+      <div class="janela-aviso">${I.relogio}<div><b>Janela de 24 h aberta${ate ? ` até ${esc(quandoTxt(ate))}` : ""}</b>
+        <span>Até lá dá para agendar mensagem comum (texto, áudio, imagem, vídeo, documento). Depois, só modelo aprovado.</span></div></div>
+      <div class="grade comuns">${["texto", "audio", "imagem", "video", "documento"].map((t) => `<button class="opcao ${COR_TIPO[t]}" data-tipo="${t}">
+        <span class="ic">${I[t]}</span><span class="tx"><b>${NOME[t]}</b><span class="ds">${DESC[t]}</span></span><span class="seta">${I.seta}</span></button>`).join("")}</div>
+      <div class="rotulo" style="margin-top:22px">Ou um modelo aprovado (sai a qualquer hora)</div>` : "";
+    corpo.innerHTML = `${comuns}
+      <div class="ofi-barra">
+        <label class="ofi-busca">${I.lista}<input class="inp" id="ofi-busca" placeholder="Buscar modelo pelo nome ou texto" value="${esc(busca)}"></label>
+        <button class="btn" id="ofi-seq" ${aprovados.length ? "" : "disabled"}>${I.seq}Montar sequência</button>
+      </div>
+      <div class="rotulo">Modelos deste número · ${aprovados.length} aprovado${aprovados.length === 1 ? "" : "s"} de ${todos.length}</div>
+      ${!todos.length ? `<div class="vazio">${I.modelo_oficial}<div><b>Nenhum modelo neste número</b></div>Crie e aprove um modelo (template) na LawChat para agendar pela API oficial.</div>`
+        : !lista.length ? `<div class="vazio">Nada encontrado para “${esc(busca)}”.</div>`
+        : `<div class="lista">${lista.map((m) => {
+            const [rot, cor] = SIT_MODELO[m.situacao] || SIT_MODELO.desconhecido;
+            const ok = m.situacao === "aprovado";
+            return `<button class="opcao ofi-modelo${ok ? "" : " bloq"}" data-modelo="${esc(m.id)}" ${ok ? "" : "disabled"}>
+              <span class="ic">${I.modelo_oficial}</span>
+              <span class="tx"><span class="linha"><b>${esc(m.nome)}</b><span class="chip ${cor}">${rot}</span>${m.categoria ? `<span class="chip">${CAT_MODELO[m.categoria] || esc(m.categoria)}</span>` : ""}</span>
+                <span class="ofi-texto">${textoComVars(m.texto)}</span></span>
+              ${ok ? `<span class="seta">${I.seta}</span>` : ""}</button>`; }).join("")}</div>`}`;
+    const campo = corpo.querySelector("#ofi-busca");
+    campo.oninput = () => { const pos = campo.selectionStart; abaModelosOficiais(corpo, campo.value); const n = corpo.querySelector("#ofi-busca"); n.focus(); n.setSelectionRange(pos, pos); };
+    corpo.querySelector("#ofi-seq").onclick = () => montarSequencia();
+    corpo.querySelectorAll("[data-tipo]").forEach((b) => b.onclick = () => compor({ tipo: b.dataset.tipo }));
+    corpo.querySelectorAll("[data-modelo]").forEach((b) => b.onclick = () =>
+      compor({ tipo: "modelo_oficial", modelo: todos.find((m) => m.id === b.dataset.modelo) }));
+  }
+
+  // Montar uma sequência na hora (no oficial, só com os modelos aprovados; no comum, com texto) e já começar neste contato.
+  function montarSequencia() {
+    const oficial = ctx.destino.tipo_canal === "oficial";
+    const aprovados = (ctx.modelos_oficiais || []).filter((m) => m.situacao === "aprovado");
+    const novoPasso = (i) => ({ qtd: i === 0 ? 0 : i === 1 ? 1 : i * 2, unidade: i === 0 ? "hora" : "dia",
+      id_modelo: oficial ? (aprovados[Math.min(i, aprovados.length - 1)] || {}).id || "" : "", texto: "", params: {} });
+    const st = { nome: "", passos: [novoPasso(0), novoPasso(1)], etiqueta: "📅 Sequência ativa", parar: true, salvando: false };
+    const UNI = [["hora", "horas"], ["dia", "dias"], ["semana", "semanas"]];
+    const desenhar_ = () => {
+      modal.innerHTML = `
+        <div class="modal-h"><div class="ic">${I.seq}</div><div><h2>Montar sequência</h2>
+          <p>${oficial ? "Só com os seus modelos aprovados: cada um sai sozinho no tempo marcado, contando de agora." : "Mensagens que saem sozinhas no tempo marcado, contando de agora."}</p></div></div>
+        <div class="modal-b">
+          <div class="field"><label>Nome da sequência</label><input class="inp" id="q-nome" maxlength="80" placeholder="Ex.: Retomada pela API oficial" value="${esc(st.nome)}">
+            <small>Fica salva em Ferramentas › Mensagens agendadas para usar em outros contatos.</small></div>
+          <ol class="trilha montar" style="--cor:var(--brand)">${st.passos.map((p, i) => {
+            const m = aprovados.find((x) => x.id === p.id_modelo);
+            return `<li><span class="pt">${i + 1}</span><div class="cx">
+              <div class="q-linha"><input class="inp q-qtd" type="number" min="0" max="365" value="${p.qtd}" data-q="qtd" data-i="${i}">
+                <select class="inp q-uni" data-q="unidade" data-i="${i}">${UNI.map(([v, r]) => `<option value="${v}" ${p.unidade === v ? "selected" : ""}>${r}</option>`).join("")}</select>
+                <span class="q-dep">depois de começar</span>
+                <button class="q-tirar" data-tirar="${i}" ${st.passos.length === 1 ? "disabled" : ""} aria-label="Tirar">${I.x}</button></div>
+              ${oficial ? `<select class="inp" data-q="id_modelo" data-i="${i}"><option value="">Escolha o modelo…</option>
+                  ${aprovados.map((x) => `<option value="${esc(x.id)}" ${p.id_modelo === x.id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select>
+                  ${m ? `<p class="ofi-texto">${textoComVars(m.texto)}</p>${(m.parametros || []).map((v) => `<input class="inp q-var" placeholder="{{${esc(v)}}}" data-var="${esc(v)}" data-i="${i}" value="${esc(p.params[v] ?? (/nome/i.test(v) ? primeiro(ctx.destino.nome_contato) : ""))}">`).join("")}` : ""}`
+                : `<textarea class="inp" data-q="texto" data-i="${i}" style="min-height:64px" placeholder="Mensagem ${i + 1}">${esc(p.texto)}</textarea>`}
+            </div></li>`; }).join("")}</ol>
+          <button class="btn sm" id="q-mais" style="align-self:flex-start">+ Mais uma mensagem</button>
+          <div class="grade">
+            <div class="field"><label>Etiqueta enquanto roda</label><input class="inp" id="q-etiqueta" maxlength="60" value="${esc(st.etiqueta)}"></div>
+            <div class="salvar ${st.parar ? "on" : ""}" id="q-parar"><button type="button" class="salvar-l"><span class="ic">${I.ok}</span>
+              <span class="tx"><b>Parar se responder</b><small>o resto não sai</small></span><span class="sw-t"></span></button></div>
+          </div>
+        </div>
+        <div class="modal-f"><button class="btn ghost" data-fechar>Cancelar</button><span class="sp"></span>
+          <button class="btn" id="q-salvar" ${st.salvando ? "disabled" : ""}>Só salvar</button>
+          <button class="btn pri" id="q-iniciar" ${st.salvando ? "disabled" : ""}>${I.seq}Salvar e começar para ${esc(primeiro(ctx.destino.nome_contato))}</button></div>`;
+      modal.querySelector("[data-fechar]").onclick = fechar;
+      modal.querySelector("#q-nome").oninput = (e) => { st.nome = e.target.value; };
+      modal.querySelector("#q-etiqueta").oninput = (e) => { st.etiqueta = e.target.value; };
+      modal.querySelector("#q-parar").onclick = () => { st.parar = !st.parar; desenhar_(); };
+      modal.querySelectorAll("[data-q]").forEach((el) => {
+        const ev = el.tagName === "SELECT" ? "onchange" : "oninput";
+        el[ev] = () => { const p = st.passos[Number(el.dataset.i)]; const k = el.dataset.q;
+          p[k] = k === "qtd" ? Number(el.value) : el.value; if (k === "id_modelo") { p.params = {}; desenhar_(); } };
+      });
+      modal.querySelectorAll("[data-var]").forEach((el) => {
+        const p = st.passos[Number(el.dataset.i)]; p.params[el.dataset.var] = el.value;
+        el.oninput = () => { p.params[el.dataset.var] = el.value; };
+      });
+      modal.querySelectorAll("[data-tirar]").forEach((b) => b.onclick = () => { st.passos.splice(Number(b.dataset.tirar), 1); desenhar_(); });
+      modal.querySelector("#q-mais").onclick = () => { st.passos.push(novoPasso(st.passos.length)); desenhar_(); };
+      const salvar = async (iniciar) => {
+        if (!st.nome.trim()) return aviso("Dê um nome para a sequência.", true);
+        const passos = st.passos.map((p) => {
+          const m = aprovados.find((x) => x.id === p.id_modelo);
+          return oficial ? { qtd: p.qtd, unidade: p.unidade, tipo: "modelo_oficial", id_modelo_oficial: p.id_modelo, nome_modelo_oficial: m ? m.nome : null,
+            parametros: p.params, texto: m ? String(m.texto || "").replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => p.params[k] || `{{${k}}}`) : null }
+            : { qtd: p.qtd, unidade: p.unidade, tipo: "texto", texto: p.texto };
+        });
+        st.salvando = true; desenhar_();
+        try {
+          const r = await chamar("api/sequencias", { nome: st.nome, passos, etiqueta: st.etiqueta, parar_ao_responder: st.parar, iniciar });
+          fechar();
+          aviso(iniciar ? `Sequência criada e começou: ${r.itens.length} mensage${r.itens.length === 1 ? "m" : "ns"}` : "Sequência salva");
+          aba = "sequencia"; await recarregar();
+        } catch (err) { st.salvando = false; desenhar_(); aviso(err.message, true); }
+      };
+      modal.querySelector("#q-salvar").onclick = () => salvar(false);
+      modal.querySelector("#q-iniciar").onclick = () => salvar(true);
+    };
+    ov.hidden = false; desenhar_();
   }
 
   function escolherModelo() {
@@ -615,8 +851,10 @@
   // o compositor: um modal por mensagem
   function compor(inicial) {
     const d = ctx.destino;
-    const e = { tipo: inicial.tipo, texto: inicial.texto || "", midia: inicial.midia ?? null, modelo: null, params: {}, quando: null, rapido: "1h", enviando: false };
+    const e = { tipo: inicial.tipo, texto: inicial.texto || "", midia: inicial.midia ?? null, modelo: inicial.modelo || null, params: {}, quando: null, rapido: "1h", enviando: false };
+    e.limite = limiteDe(e.tipo);
     escolherRapido(e, "1h");
+    if (e.limite && e.quando > e.limite) { e.quando = new Date(e.limite.getTime() - 10 * 60000); e.quando.setSeconds(0, 0); e.rapido = null; }
     abrir("", (m) => desenharCompor(m, e));
   }
   function escolherRapido(e, k) {
@@ -636,7 +874,7 @@
     const aceita = { audio: "audio/*", imagem: "image/*", video: "video/*", documento: ".pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,application/*" }[t];
     let campo = "";
     if (t === "modelo_oficial") {
-      const lista = ctx.modelos_oficiais || [];
+      const lista = (ctx.modelos_oficiais || []).filter((x) => x.situacao === "aprovado");
       campo = lista.length ? `<div class="field"><label>Modelo aprovado</label><select class="inp" id="c-modelo"><option value="">Escolha…</option>
           ${lista.map((x) => `<option value="${esc(x.id)}" ${e.modelo && e.modelo.id === x.id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></div>
         ${e.modelo ? `<div class="params">${(e.modelo.parametros || []).map((p) => `<div class="field"><label>Variável {{${esc(p)}}}</label>
@@ -653,9 +891,11 @@
             : md ? `<b>${esc(md.midia_nome)}</b><small>${md.tamanho ? (md.tamanho / 1048576).toFixed(1) + " MB · " : ""}pronto</small>`
             : `<b>${t === "audio" ? "Grave ou escolha um áudio" : "Escolha o arquivo"}</b><small>até 16 MB</small>`}</span>
           <span class="acoes">${t === "audio" && !md ? `<button class="btn sm" id="c-gravar">${I.audio}Gravar</button>` : ""}
-            <label class="btn sm">${md ? "Trocar" : "Escolher"}<input type="file" id="c-arquivo" accept="${aceita}" hidden></label>
+            <button class="btn sm" id="c-biblioteca" title="Arquivos que o escritório já subiu">${I.modelo}Biblioteca</button>
+            <label class="btn sm">${md ? "Trocar" : "Enviar novo"}<input type="file" id="c-arquivo" accept="${aceita}" hidden></label>
             ${md && md !== "subindo" ? `<button class="btn sm ghost" id="c-tirar" aria-label="Tirar">${I.x}</button>` : ""}</span>
         </div>
+        ${e.biblioteca ? bibliotecaHTML(e) : ""}
         ${md && md !== "subindo" && t === "audio" ? `<audio controls src="${esc(md.midia_url)}"></audio>` : ""}
         ${t !== "audio" ? `<div class="field"><label>Legenda (opcional)</label><textarea class="inp" id="c-texto" style="min-height:70px" placeholder="Vai logo depois do arquivo">${esc(e.texto)}</textarea></div>` : ""}`;
     }
@@ -667,12 +907,14 @@
       <div class="modal-b">
         ${campo}
         <div class="field"><label>Quando enviar</label>
-          <div class="rapidos">${RAP.map(([k, r]) => `<button class="rapido ${e.rapido === k ? "on" : ""}" data-rap="${k}">${r}</button>`).join("")}</div>
-          <input class="inp" type="datetime-local" id="c-quando" value="${e.quando ? paraInput(e.quando) : ""}" min="${paraInput(new Date())}"></div>
+          <div class="rapidos" id="c-rapidos">${RAP.map(([k, r]) => { const x = {}; escolherRapido(x, k); const passa = e.limite && x.quando > e.limite;
+            return `<button class="rapido ${e.rapido === k ? "on" : ""}" data-rap="${k}" ${passa ? "disabled title=\"Depois que a janela de 24 h fecha\"" : ""}>${r}</button>`; }).join("")}</div>
+          ${e.limite ? `<small class="limite-janela">${I.relogio}A janela de 24 h fecha ${esc(quandoTxt(e.limite))}: a mensagem comum precisa sair antes.</small>` : ""}
+          <div class="cal" id="c-cal">${calHTML(e)}</div></div>
         <div class="previa" id="c-previa"></div>
         <div class="estimativa resumo-envio">
           <div class="est-topo"><span class="moeda">${I.relogio}</span><span class="tx"><small>Sai sozinha</small>
-            <strong>${e.quando ? esc(quandoTxt(e.quando)) : "—"}</strong></span><span class="selo">${e.quando ? esc(falta(e.quando)) : ""}</span></div>
+            <strong id="c-q-txt">${e.quando ? esc(quandoTxt(e.quando)) : "—"}</strong></span><span class="selo" id="c-q-falta">${e.quando ? esc(falta(e.quando)) : ""}</span></div>
           <div class="est-nums"><div><small>Para</small><b>${esc(primeiro(d.nome_contato))}</b></div>
             <div><small>Pelo número</small><b>${esc(fmtTel(d.numero_canal).slice(-9))}</b></div>
             <div><small>Agendado por</small><b>${esc(ctx.usuario || "Equipe")}</b></div></div>
@@ -685,16 +927,142 @@
     m.querySelector("[data-fechar]").onclick = fechar;
     const re = () => desenharCompor(m, e);
     const tx = m.querySelector("#c-texto"); if (tx) tx.oninput = () => { e.texto = tx.value; previa(m, e); botao(m, e); };
-    m.querySelectorAll("[data-rap]").forEach((b) => b.onclick = () => { escolherRapido(e, b.dataset.rap); re(); });
-    m.querySelector("#c-quando").onchange = (ev) => { e.quando = ev.target.value ? new Date(ev.target.value) : null; e.rapido = null; re(); };
+    m.querySelectorAll("[data-rap]").forEach((b) => b.onclick = () => { if (b.disabled) return; escolherRapido(e, b.dataset.rap); e.calMes = null; atualizarQuando(m, e, "pulo"); });
+    ligarCal(m, e);
     const sel = m.querySelector("#c-modelo");
     if (sel) sel.onchange = () => { e.modelo = (ctx.modelos_oficiais || []).find((x) => x.id === sel.value) || null; e.params = {}; re(); };
     m.querySelectorAll("[data-param]").forEach((i) => { e.params[i.dataset.param] = i.value; i.oninput = () => { e.params[i.dataset.param] = i.value; previa(m, e); }; });
     const arq = m.querySelector("#c-arquivo"); if (arq) arq.onchange = (ev) => ev.target.files[0] && subir(m, e, ev.target.files[0]);
     const tirar = m.querySelector("#c-tirar"); if (tirar) tirar.onclick = () => { e.midia = null; re(); };
+    const bib = m.querySelector("#c-biblioteca");
+    if (bib) bib.onclick = async () => {
+      if (e.biblioteca) { e.biblioteca = null; return re(); }
+      e.biblioteca = "carregando"; re();
+      try { const r = await chamar(`api/midias?tipo=${e.tipo}`); e.biblioteca = r.itens || []; e.usoBib = r.usado_bytes || 0; }
+      catch (err) { e.biblioteca = null; aviso(err.message, true); }
+      re();
+    };
+    m.querySelectorAll("[data-bib]").forEach((b) => b.onclick = () => {
+      const x = (e.biblioteca || []).find((y) => y.id === b.dataset.bib);
+      if (!x) return;
+      e.midia = { midia_url: x.url, midia_nome: x.nome, tamanho: x.tamanho_bytes || 0 }; e.biblioteca = null; re();
+    });
     const grav = m.querySelector("#c-gravar"); if (grav) grav.onclick = () => gravar(m, e, grav);
     m.querySelector("#c-agendar").onclick = () => agendar(m, e);
     previa(m, e);
+  }
+
+  // ---------------------------------------------------------------------------------------------- calendário próprio
+  // O seletor nativo (datetime-local) abre o calendário cinza do sistema. Este abre e fecha suave, desliza ao trocar
+  // de mês, o dia escolhido "pula", e a hora vai por botões (horários comuns) + ajuste fino de hora e minuto.
+  const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const HORAS_RAPIDAS = [8, 9, 10, 11, 14, 15, 16, 18];
+  const mesmoDia = (a, b) => a && b && a.toDateString() === b.toDateString();
+  function calHTML(e, anim = "") {
+    const q = e.quando || new Date();
+    const mes = e.calMes || new Date(q.getFullYear(), q.getMonth(), 1);
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const ini = new Date(mes.getFullYear(), mes.getMonth(), 1 - mes.getDay());
+    const dias = [];
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(ini.getFullYear(), ini.getMonth(), ini.getDate() + i);
+      const fora = d.getMonth() !== mes.getMonth();
+      const passado = d < hoje || (e.limite && d > new Date(e.limite.getFullYear(), e.limite.getMonth(), e.limite.getDate()));
+      dias.push(`<button type="button" class="cal-dia${fora ? " fora" : ""}${mesmoDia(d, hoje) ? " hoje" : ""}${mesmoDia(d, e.quando) ? " sel" : ""}"
+        data-dia="${d.getFullYear()}-${d.getMonth()}-${d.getDate()}" ${passado ? "disabled" : ""} style="--i:${i}">${d.getDate()}</button>`);
+    }
+    const voltaBloq = mes.getFullYear() === hoje.getFullYear() && mes.getMonth() <= hoje.getMonth();
+    const agora = new Date();
+    const horas = HORAS_RAPIDAS.map((h) => {
+      const x = new Date(q); x.setHours(h, 0, 0, 0);
+      return `<button type="button" class="cal-h${e.quando && q.getHours() === h && q.getMinutes() === 0 ? " on" : ""}" data-hora="${h}" ${x < agora || (e.limite && x > e.limite) ? "disabled" : ""}>${String(h).padStart(2, "0")}:00</button>`;
+    }).join("");
+    return `
+      <button type="button" class="cal-campo${e.calAberto ? " aberto" : ""}" data-cal-abrir>
+        <span class="cal-ic">${I.agenda}</span>
+        <span class="cal-tx"><b>${e.quando ? esc(quandoTxt(e.quando)) : "Escolha o dia e a hora"}</b><small>${e.quando ? esc(falta(e.quando)) : "toque para abrir o calendário"}</small></span>
+        <span class="cal-seta">${I.seta}</span>
+      </button>
+      <div class="cal-pop${e.calAberto ? " aberto" : ""}"><div><div class="cal-corpo">
+        <div class="cal-lado">
+          <div class="cal-cab">
+            <button type="button" class="cal-nav" data-mes="-1" ${voltaBloq ? "disabled" : ""} aria-label="Mês anterior">${I.seta}</button>
+            <b class="${anim ? "cal-anim-" + anim : ""}">${MESES_LONGOS[mes.getMonth()]} <span>${mes.getFullYear()}</span></b>
+            <button type="button" class="cal-nav prox" data-mes="1" aria-label="Próximo mês" ${e.limite && (mes.getFullYear() * 12 + mes.getMonth()) >= (e.limite.getFullYear() * 12 + e.limite.getMonth()) ? "disabled" : ""}>${I.seta}</button>
+          </div>
+          <div class="cal-sem"><span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span></div>
+          <div class="cal-grade ${anim ? "cal-anim-" + anim : ""}">${dias.join("")}</div>
+        </div>
+        <div class="cal-hora">
+          <small>Horário</small>
+          <div class="cal-hs">${horas}</div>
+          <div class="cal-fino">
+            <div class="cal-num"><button type="button" data-ajuste="h:-1" aria-label="Menos uma hora">−</button><b>${String(q.getHours()).padStart(2, "0")}</b><button type="button" data-ajuste="h:1" aria-label="Mais uma hora">+</button></div>
+            <span>:</span>
+            <div class="cal-num"><button type="button" data-ajuste="m:-5" aria-label="Menos 5 minutos">−</button><b>${String(q.getMinutes()).padStart(2, "0")}</b><button type="button" data-ajuste="m:5" aria-label="Mais 5 minutos">+</button></div>
+          </div>
+          <button type="button" class="btn sm cal-ok" data-cal-fechar>${I.ok}Pronto</button>
+        </div>
+      </div></div></div>`;
+  }
+  function ligarCal(m, e) {
+    const cal = m.querySelector("#c-cal");
+    if (!cal) return;
+    cal.onclick = (ev) => {
+      const alvo = ev.target.closest("button");
+      if (!alvo || alvo.disabled) return;
+      if (alvo.hasAttribute("data-cal-abrir")) { e.calAberto = !e.calAberto; return atualizarQuando(m, e); }
+      if (alvo.hasAttribute("data-cal-fechar")) { e.calAberto = false; return atualizarQuando(m, e); }
+      const base = e.quando ? new Date(e.quando) : (() => { const x = new Date(); x.setHours(x.getHours() + 1, 0, 0, 0); return x; })();
+      if (alvo.dataset.mes) {
+        const q = e.quando || new Date();
+        const atual = e.calMes || new Date(q.getFullYear(), q.getMonth(), 1);
+        const passo = Number(alvo.dataset.mes);
+        e.calMes = new Date(atual.getFullYear(), atual.getMonth() + passo, 1);
+        return atualizarQuando(m, e, passo > 0 ? "prox" : "ant");
+      }
+      if (alvo.dataset.dia) {
+        const [a, mm, d] = alvo.dataset.dia.split("-").map(Number);
+        base.setFullYear(a, mm, d);
+        if (base < new Date()) { const x = new Date(); base.setHours(x.getHours() + 1, 0, 0, 0); }
+      } else if (alvo.dataset.hora) {
+        base.setHours(Number(alvo.dataset.hora), 0, 0, 0);
+      } else if (alvo.dataset.ajuste) {
+        const [u, n] = alvo.dataset.ajuste.split(":");
+        if (u === "h") base.setHours(base.getHours() + Number(n));
+        else base.setMinutes(Math.round((base.getMinutes() + Number(n)) / 5) * 5);
+      } else return;
+      base.setSeconds(0, 0);
+      if (base < new Date(Date.now() - 60000)) return aviso("Esse horário já passou.", true);
+      if (e.limite && base > e.limite) return aviso(`A janela de 24 h fecha ${quandoTxt(e.limite)}: escolha antes, ou use um modelo aprovado.`, true);
+      e.quando = base; e.rapido = null;
+      if (alvo.dataset.dia) e.calMes = null;
+      atualizarQuando(m, e, alvo.dataset.dia ? "pulo" : "");
+    };
+  }
+  function atualizarQuando(m, e, anim = "") {
+    const cal = m.querySelector("#c-cal");
+    if (cal) cal.innerHTML = calHTML(e, anim === "pulo" ? "" : anim);
+    if (anim === "pulo") { const s = cal && cal.querySelector(".cal-dia.sel"); if (s) s.classList.add("pulo"); }
+    m.querySelectorAll("[data-rap]").forEach((b) => b.classList.toggle("on", b.dataset.rap === e.rapido));
+    const t = m.querySelector("#c-q-txt"), f = m.querySelector("#c-q-falta");
+    if (t) { t.textContent = e.quando ? quandoTxt(e.quando) : "—"; t.classList.remove("troca"); void t.offsetWidth; t.classList.add("troca"); }
+    if (f) f.textContent = e.quando ? falta(e.quando) : "";
+    previa(m, e); botao(m, e);
+  }
+  // Biblioteca de Mídia do escritório (dono, 16/12): o que já subiu (por aqui ou pelo painel) para usar de novo.
+  function bibliotecaHTML(e) {
+    if (e.biblioteca === "carregando") return `<div class="bib"><div class="gerando" style="padding:14px 0"><div class="giro"></div><span>Abrindo a biblioteca…</span></div></div>`;
+    const itens = e.biblioteca || [];
+    const mb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
+    return `<div class="bib">
+      <div class="bib-cab"><b>Biblioteca de Mídia · ${NOME[e.tipo].toLowerCase()}s</b><small>${mb(e.usoBib || 0)} de 200 MB usados</small></div>
+      ${!itens.length ? `<div class="bib-vazio">Nenhum ${NOME[e.tipo].toLowerCase()} na biblioteca ainda. O que você enviar aqui fica guardado lá.</div>`
+        : `<div class="bib-lista">${itens.map((x, i) => `<button class="bib-item" data-bib="${esc(x.id)}" style="animation-delay:${Math.min(i, 8) * 30}ms">
+            ${x.tipo === "imagem" ? `<img src="${esc(x.url)}" alt="" loading="lazy">` : `<span class="bib-ic">${I[x.tipo] || I.documento}</span>`}
+            <span class="bib-tx"><b>${esc(x.nome)}</b><small>${mb(x.tamanho_bytes || 0)}${x.pasta ? " · " + esc(x.pasta) : ""}</small></span>
+            <span class="bib-usar">Usar</span></button>`).join("")}</div>`}
+    </div>`;
   }
   function botao(m, e) { const b = m.querySelector("#c-agendar"); if (b) b.disabled = !pronto(e) || !e.quando || e.enviando; }
   function previa(m, e) {
@@ -761,6 +1129,9 @@
             <div class="barra"><i style="width:${x.total ? Math.round(x.enviadas / x.total * 100) : 0}%"></i></div></div>
           <button class="btn sm bad-t" data-cancelar-exec="${esc(x.id)}">Tirar</button></div>`).join("")}` : ""}
       <div class="rotulo">${ativas.length ? "Começar outra" : "Escolha a sequência"}</div>
+      <button class="opcao destaque" id="seq-montar" style="margin-bottom:10px"><span class="ic" style="background:var(--mint);color:var(--brand-700)">${I.seq}</span>
+        <span class="tx"><b>Montar uma sequência nova</b><span class="ds">${ctx.destino.tipo_canal === "oficial" ? "Com os seus modelos aprovados, na ordem e no tempo que quiser" : "Com as suas mensagens, na ordem e no tempo que quiser"}</span></span>
+        <span class="seta">${I.seta}</span></button>
       ${seqs.length ? `<div class="lista">${seqs.map((s) => `
         <button class="opcao" data-seq="${esc(s.id)}" style="--cor:${corDe(s.id)}"><span class="cor"></span><span class="ic">${I.seq}</span>
           <span class="tx"><span class="linha"><b>${esc(s.nome)}</b><span class="custo">${s.passos.length} msg · ${esc(duracao(s))}</span></span>
@@ -769,6 +1140,7 @@
         : `<div class="vazio">${I.seq}<div><b>Nenhuma sequência para ${ctx.destino.tipo_canal === "oficial" ? "número oficial" : "número comum"}</b></div>
             Crie no painel da LawChat: Ferramentas › Mensagens agendadas.</div>`}`;
     corpo.querySelectorAll("[data-seq]").forEach((b) => b.onclick = () => verSequencia(seqs.find((s) => s.id === b.dataset.seq)));
+    corpo.querySelector("#seq-montar").onclick = () => montarSequencia();
     corpo.querySelectorAll("[data-cancelar-exec]").forEach((b) => b.onclick = () => confirmar("Tirar o contato da sequência?",
       "O que ainda não saiu é cancelado e a etiqueta sai do contato.", "Tirar da sequência", async () => {
         const r = await chamar("api/cancelar-sequencia", { id_execucao: b.dataset.cancelarExec });
