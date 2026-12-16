@@ -55,6 +55,7 @@ PASSOS: list[tuple[str, str]] = [
     ("canais", "Números de WhatsApp"),
     ("sincronizacao", "Dados da empresa e cópia da conta"),
     ("usuarios", "Usuários da conta (entram pelo login da LawChat)"),
+    ("login_integrado", "Central de Atendimento dentro do painel (login integrado)"),
     ("zapsign", "Contrato na ZapSign (opcional)"),
     ("produto", "Primeiro produto"),
 ]
@@ -93,6 +94,35 @@ def etapas_do_painel_padrao(painel: dict[str, Any]) -> dict[str, str] | None:
 
 
 NOME_DO_TOKEN = "IA LawChat"
+
+
+IP_DO_SERVIDOR_PADRAO = "177.7.60.91"
+
+
+async def conferir_login_integrado(helena: HelenaConta, id_conta: str) -> tuple[str, str]:
+    """(situação, detalhe) do login integrado da conta. Pede um link de entrada com o usuário da LawChat e descarta
+    (o link é de uso único e nunca vai para log nem para a tela). Recusa por e-mail que não é usuário da conta também
+    prova que o login integrado está liberado."""
+    import os
+    import re
+    ip = os.environ.get("AGENTESIA_IP_SERVIDOR", IP_DO_SERVIDOR_PADRAO).strip() or IP_DO_SERVIDOR_PADRAO
+    email = os.environ.get("AGENTESIA_HELENA_EMAIL_SUPORTE", "admin@lawchat.com.br").strip().lower() or "admin@lawchat.com.br"
+    try:
+        resposta = await helena.login_integrado(email=email, id_conta=id_conta, destino="/chat2/sessions")
+        del resposta
+        return "ok", "liberado: a Central abre dentro do painel"
+    except ErroHelenaApi as erro:
+        detalhe = str(erro.detalhe or "")
+        if "EXTERNAL_LOGIN_SETUP" in detalhe:
+            return "aviso", (f"falta liberar: na conta, em Ajustes › Integrações › Integração via API, abra a chave "
+                             f"\"{NOME_DO_TOKEN}\" e cadastre o IP {ip}; depois peça à WTS para liberar o login integrado "
+                             "nesta conta. Até lá a Central abre só pelo login da plataforma.")
+        chave = re.search(r'"key"\s*:\s*"([A-Z_]+)"', detalhe)
+        if chave and chave.group(1) == "OTP_USER_NOT_FOUND":
+            return "ok", "liberado: a Central abre dentro do painel"
+        return "aviso", f"não deu para conferir agora ({erro.motivo}); confira de novo depois"
+    except Exception as erro:  # noqa: BLE001 — opcional: vira texto e segue
+        return "aviso", f"não deu para conferir agora ({type(erro).__name__}); confira de novo depois"
 
 
 def _erro_helena(erro: ErroHelenaApi) -> str:
@@ -523,6 +553,18 @@ async def conferir(
                 p_usuarios("feito" if mudou else "ok", feito["texto"] if mudou else f"{feito['total']} usuário(s), tudo igual")
         except Exception as erro:                   # noqa: BLE001 — opcional: vira texto e segue
             p_usuarios("aviso", "não deu para ler os usuários: " + usuarios_helena.erro_legivel(erro))
+
+    # 6d. Login integrado (dono, 16/12, Gasparotto): a Central só abre dentro do painel quando o IP do servidor está
+    # cadastrado na chave da conta e a plataforma liberou o login integrado. A API não cadastra IP (só a tela da conta),
+    # então aqui a conta é conferida e o passo diz o que falta. Opcional: nunca trava a ativação.
+    p_login = passo("login_integrado")
+    if helena is None or not id_conta:
+        p_login("pulado", "depende do token")
+    else:
+        p_login(*await conferir_login_integrado(helena, str(id_conta)))
+        if p_login.situacao == "ok":
+            from app.gestao import rotas                  # liberou: a Central abre já, sem esperar os 10 min
+            rotas._SEM_LOGIN_INTEGRADO.pop(str(id_escritorio), None)
 
     # ids do escritório: uma escrita só, e só do que mudou.
     mudaram = {k: v for k, v in ids_novos.items() if ids_antes.get(k) != v}

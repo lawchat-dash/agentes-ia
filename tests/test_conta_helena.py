@@ -315,17 +315,18 @@ async def test_onboarding_em_passos(ambiente):
     guardado = (await cliente.get(base)).json()
     assert [p["codigo"] for p in guardado["passos"]] == [
         "token", "webhook", "equipe", "etiquetas", "painel", "painel_padrao", "canais", "sincronizacao",
-        "usuarios", "zapsign", "produto"]
+        "usuarios", "login_integrado", "zapsign", "produto"]
     assert all(p["situacao"] == "pendente" for p in guardado["passos"])
 
     # Conferir não muda nada na Helena.
-    antes = len([p for p in falsa.pedidos if p[0] != "GET"])
+    antes = len([p for p in falsa.pedidos if p[0] != "GET" and p[1] != "/auth/v1/login/authenticate"])
     conferido = (await cliente.post(f"{base}/conferir")).json()
-    assert len([p for p in falsa.pedidos if p[0] != "GET"]) == antes
+    assert len([p for p in falsa.pedidos if p[0] != "GET" and p[1] != "/auth/v1/login/authenticate"]) == antes
     situacao = {p["codigo"]: p["situacao"] for p in conferido["passos"]}
     assert situacao == {"token": "ok", "webhook": "pendente", "canais": "ok", "etiquetas": "pendente", "equipe": "pendente",
                         "painel": "pendente", "painel_padrao": "pulado", "zapsign": "pulado", "produto": "pendente",
-                        "sincronizacao": "pendente", "usuarios": "pendente"}
+                        "sincronizacao": "pendente", "usuarios": "pendente", "login_integrado": situacao["login_integrado"]}
+    assert situacao["login_integrado"] in ("ok", "aviso")              # opcional: nunca trava a ativação
     assert conferido["completo"] is False and len(conferido["paineis"]) == 3
 
     # Avançar: cria o webhook e as etiquetas, escolhe o painel pedido, sincroniza. A equipe só porque foi marcada.
@@ -334,7 +335,7 @@ async def test_onboarding_em_passos(ambiente):
     situacao = {p["codigo"]: p["situacao"] for p in avancado["passos"]}
     assert situacao == {"token": "ok", "webhook": "feito", "canais": "feito", "etiquetas": "feito", "equipe": "feito",
                         "painel": "feito", "painel_padrao": "pulado", "zapsign": "pulado", "produto": "pendente",
-                        "sincronizacao": "feito", "usuarios": "feito"}
+                        "sincronizacao": "feito", "usuarios": "feito", "login_integrado": situacao["login_integrado"]}
     assert avancado["usuarios"]["criados"] == 1 and "1 criados" in next(
         p["detalhe"] for p in avancado["passos"] if p["codigo"] == "usuarios")
     # Ids do que foi criado ou escolhido ficam no escritório (dados_helena), com as etapas ligadas aos 6 tipos.

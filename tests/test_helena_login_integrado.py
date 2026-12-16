@@ -242,6 +242,20 @@ async def test_login_integrado_desligado_na_conta(ambiente, monkeypatch):
     depois = await pool.fetchval("select count(*) from agentesia_log_plataforma where funcao = 'acesso.atendimento_cliente' "
                                  "and id_escritorio = $1::uuid", esc["id"])
     assert depois == antes
+    # 16/12 (Gasparotto): o dono liberou o IP. "Tentar de novo" (de_novo) pergunta à plataforma mesmo com a recusa
+    # guardada; deu certo, a recusa sai e as outras telas abrem também.
+
+    async def login_liberado(self, *, email, id_conta, destino=None):
+        chamadas.append(email)
+        return {"urlRedirect": "https://advmidia.wts.chat/auth/external-login?code=x"}
+
+    monkeypatch.setattr(helena_conta.HelenaConta, "login_integrado", login_liberado)
+    r3 = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={})
+    assert r3.status_code == 409 # sem de_novo: ainda a recusa guardada
+    r4 = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={"de_novo": True})
+    assert r4.status_code == 200 and r4.json()["url"]
+    r5 = await cliente.post("/api/atendimento/entrar", headers={"x-escritorio": esc["id"]}, json={"pagina": "modelos"})
+    assert r5.status_code == 200
     rotas_gestao._SEM_LOGIN_INTEGRADO.clear()
 
 

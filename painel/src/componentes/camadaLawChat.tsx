@@ -152,7 +152,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
   // Trocou de escritório: começa do zero (as telas eram da outra conta).
   useEffect(() => { setQuadros({}); preabrir = []; origemLawChat = null; loginPronto = false; semLoginIntegrado = false; }, [escritorio]);
 
-  const abrir = (codigo: string, titulo: string, estilo: CSSProperties, comLogin = false) => {
+  const abrir = (codigo: string, titulo: string, estilo: CSSProperties, comLogin = false, deNovo = false) => {
     setQuadros((q) => ({ ...q, [codigo]: { codigo, titulo, estilo, url: null, erro: null, pronto: false, vez: (q[codigo]?.vez ?? 0) + 1 } }));
     if (!comLogin && loginPronto && origemLawChat && CAMINHOS[codigo]) {
       const url = origemLawChat + CAMINHOS[codigo];
@@ -163,7 +163,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     const pedirLink = async (): Promise<string> => {
       for (let tentativa = 0; ; tentativa++) {
         try {
-          return await linkDaHelena(undefined, codigo === "atendimento" ? undefined : codigo);
+          return await linkDaHelena(undefined, codigo === "atendimento" ? undefined : codigo, deNovo);
         } catch (e) {
           if (tentativa >= 2 || !/\b5\d\d\b/.test((e as Error).message || "")) throw e;
           await new Promise((r) => window.setTimeout(r, 2000 * (tentativa + 1)));
@@ -171,7 +171,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
       }
     };
     pedirLink()
-      .then((url) => { try { origemLawChat = new URL(url).origin; } catch { /* fica sem */ } return url; })
+      .then((url) => { semLoginIntegrado = false; try { origemLawChat = new URL(url).origin; } catch { /* fica sem */ } return url; })
       .then((url) => setQuadros((q) => (q[codigo] ? { ...q, [codigo]: { ...q[codigo], url } } : q)))
       .catch((e) => {
         // 12/12: conta sem login integrado na plataforma: não adianta abrir as outras telas por trás (cada uma virava erro)
@@ -249,7 +249,7 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
                 <div style={{ maxWidth: 520 }}>
                   <Alerta tipo="bad" titulo={`Não deu para abrir ${q.titulo}`}>{q.erro}</Alerta>
                   <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-                    <button type="button" className="btn" onClick={() => abrir(q.codigo, q.titulo, q.estilo)}><RefreshCw size={15} /> Tentar de novo</button>
+                    <button type="button" className="btn" onClick={() => abrir(q.codigo, q.titulo, q.estilo, false, true)}><RefreshCw size={15} /> Tentar de novo</button>
                     {erroSemLoginIntegrado(q.erro)
                       ? <button type="button" className="btn pri" onClick={entrarNaCentral}><ExternalLink size={15} /> Entrar na Central de Atendimento</button>
                       : <button type="button" className="btn pri" onClick={() => void abrirEmJanela(q.codigo)}><ExternalLink size={15} /> Abrir em janela separada</button>}

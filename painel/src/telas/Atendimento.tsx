@@ -9,8 +9,9 @@ import iconeLawChat from "../assets/lawchat-icone.svg";
 import { NomeDoEscritorio, telaDoPainel } from "../componentes/nomeEscritorio";
 
 /** Pede ao servidor o link de uso único do Login integrado da LawChat (o token da conta nunca vem ao navegador). */
-export async function linkDaHelena(idLead?: string, pagina?: string): Promise<string> {
-  const r = await enviar<{ url: string }>("/atendimento/entrar", { ...(idLead ? { id_lead: idLead } : {}), ...(pagina ? { pagina } : {}) });
+export async function linkDaHelena(idLead?: string, pagina?: string, deNovo = false): Promise<string> {
+  // deNovo: clique em "Tentar de novo" (o servidor pergunta à plataforma mesmo com uma recusa guardada).
+  const r = await enviar<{ url: string }>("/atendimento/entrar", { ...(idLead ? { id_lead: idLead } : {}), ...(pagina ? { pagina } : {}), ...(deNovo ? { de_novo: true } : {}) });
   return r.url;
 }
 
@@ -47,9 +48,9 @@ export function TelaAtendimento({ acoes }: { acoes?: ReactNode }) {
   // A tela da LawChat ainda está entrando (login + primeira carga): mostra a tela de carregamento por cima.
   const [entrando, setEntrando] = useState(true);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (deNovo = false) => {
     setCarregando(true); setEntrando(true); setErro(null); setUrl(null);
-    try { setUrl(await linkDaHelena()); } catch (e) { setErro((e as Error).message); } finally { setCarregando(false); }
+    try { setUrl(await linkDaHelena(undefined, undefined, deNovo)); } catch (e) { setErro((e as Error).message); } finally { setCarregando(false); }
   }, []);
 
   useEffect(() => { void carregar(); }, [carregar, escritorio]);
@@ -91,7 +92,7 @@ export function TelaAtendimento({ acoes }: { acoes?: ReactNode }) {
           <div style={{ maxWidth: 520 }}>
             <Alerta tipo="bad" titulo="Não deu para abrir o atendimento">{erro}</Alerta>
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button type="button" className="btn" onClick={() => void carregar()}><RefreshCw size={15} /> Tentar de novo</button>
+              <button type="button" className="btn" onClick={() => void carregar(true)}><RefreshCw size={15} /> Tentar de novo</button>
               {semLoginIntegrado(erro)
                 ? <button type="button" className="btn pri" onClick={entrarNaCentral}><ExternalLink size={15} /> Entrar na Central de Atendimento</button>
                 : <button type="button" className="btn pri" onClick={abrirFora}><ExternalLink size={15} /> Abrir em janela separada</button>}

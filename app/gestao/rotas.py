@@ -2980,6 +2980,9 @@ class EntrarNaHelena(BaseModel):
     id_lead: str | None = None
     # Tela de ajustes da conta aberta dentro do painel (Minha Conta). Só as da lista abaixo.
     pagina: str | None = None
+    # Clique em "Tentar de novo": pergunta à plataforma mesmo com a recusa guardada (dono, 16/12, Gasparotto: liberou o
+    # IP e a Central abria às vezes sim, às vezes não, conforme a recusa antiga ainda estava guardada).
+    de_novo: bool = False
 
 
 # Minha Conta › telas de ajustes da conta na LawChat (abertas já logadas dentro do painel). Lista fechada: o painel
@@ -3050,7 +3053,7 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
     (só ela, sem o menu da Helena). O token da conta nunca sai do servidor e o link não vai para log."""
     repo = _repo(pedido)
     id_escritorio = ctx.escritorio()
-    if _sem_login_integrado(id_escritorio):
+    if _sem_login_integrado(id_escritorio) and not dados.de_novo:
         raise HTTPException(409, MSG_SEM_LOGIN_INTEGRADO)
     escritorio = await repo.escritorio(id_escritorio) or {}
     id_conta = escritorio.get("id_conta_helena")
@@ -3158,6 +3161,7 @@ async def entrar_na_helena(dados: EntrarNaHelena, pedido: Request, ctx: Contexto
             # Só a equipe LawChat chega aqui: a resposta da plataforma ajuda a achar a causa (não tem token nem link).
             raise HTTPException(409, "Nenhum usuário desta conta conseguiu entrar pelo atendimento. Resposta da "
                                      f"plataforma para cada um: {'; '.join(recusas)}") from erro
+    _SEM_LOGIN_INTEGRADO.pop(str(id_escritorio), None)       # entrou: a recusa antiga (se havia) não vale mais
     url = str(resposta.get("urlRedirect") or "")
     if not _link_da_helena_e_seguro(url, pedido.app.state.cfg.helena_url):
         raise HTTPException(502, "A LawChat não devolveu um link de entrada válido.")

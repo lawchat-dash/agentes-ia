@@ -237,7 +237,7 @@ async def test_avancar_nao_refaz_os_passos_que_ja_estao_ok(ambiente, monkeypatch
     assert (await cliente.post(f"{base}/onboarding/conferir")).status_code == 200
 
     # De novo, sem forcar: nenhuma escrita na LawChat, a cópia e os números não são regravados, poucas idas ao banco.
-    escritas = len([p for p in falsa.pedidos if p[0] != "GET"])
+    escritas = len([p for p in falsa.pedidos if p[0] != "GET" and p[1] != "/auth/v1/login/authenticate"])
     contador = _contar_idas_ao_banco(monkeypatch)
     de_novo = (await cliente.post(f"{base}/onboarding/avancar", json={"id_painel": conta["paineis"][0]["id"]})).json()
     passos = _situacao(de_novo)
@@ -245,7 +245,7 @@ async def test_avancar_nao_refaz_os_passos_que_ja_estao_ok(ambiente, monkeypatch
     codigos = ("token", "webhook", "etiquetas", "painel", "canais", "sincronizacao", "usuarios")
     assert {c: passos[c]["situacao"] for c in codigos} == {c: "ok" for c in codigos}
     assert "já estava escolhido" in passos["painel"]["detalhe"] and de_novo["completo"] is True
-    assert len([p for p in falsa.pedidos if p[0] != "GET"]) == escritas
+    assert len([p for p in falsa.pedidos if p[0] != "GET" and p[1] != "/auth/v1/login/authenticate"]) == escritas
     assert await banco._pool.fetchval(copia, id_escritorio) == visto
     assert await banco._pool.fetchval(numeros, id_escritorio) == canais
     assert contador["idas"] <= 12, contador                       # antes: dezenas (uma por item copiado)
@@ -277,7 +277,7 @@ async def test_escolher_o_painel_aplica_so_o_passo_painel(ambiente):
     cliente, falsa, banco = ambiente
     conta, id_escritorio, base = await _conta(cliente, falsa)
     assert (await cliente.post(f"{base}/onboarding/conferir")).status_code == 200
-    escritas = len([p for p in falsa.pedidos if p[0] != "GET"])
+    escritas = len([p for p in falsa.pedidos if p[0] != "GET" and p[1] != "/auth/v1/login/authenticate"])
     juridico = conta["paineis"][2]
     escolhido = (await cliente.post(f"{base}/onboarding/avancar", json={
         "passos": ["painel"], "id_painel": juridico["id"]})).json()
@@ -288,7 +288,7 @@ async def test_escolher_o_painel_aplica_so_o_passo_painel(ambiente):
         "select config->>'id_painel' from agentesia_integracoes where id_escritorio = $1::uuid and tipo = 'crm'", id_escritorio)
     assert crm == juridico["id"]
     # Nada além do painel: nenhuma escrita na LawChat (webhook, etiquetas), sem cópia, sem logins, webhook só conferido.
-    assert len([p for p in falsa.pedidos if p[0] != "GET"]) == escritas
+    assert len([p for p in falsa.pedidos if p[0] != "GET" and p[1] != "/auth/v1/login/authenticate"]) == escritas
     assert await banco._pool.fetchval(
         "select count(*) from agentesia_helena_recursos where id_escritorio = $1::uuid", id_escritorio) == 0
     assert await banco._pool.fetchval(
