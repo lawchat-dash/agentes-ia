@@ -252,8 +252,10 @@ function EditorConteudo({ valor, aoMudar, tipoCanal, modelosOficiais, modelosPro
           {modelo && <div className="mag-modelo-texto">{modelo.texto}</div>}
           {modelo?.parametros.map((p) => (
             <label key={p} className="mag-param">Variável <code>{`{{${p}}}`}</code>
-              <input className="inp" value={valor.parametros?.[p] ?? ""} onChange={(e) => aoMudar({ ...valor, parametros: { ...(valor.parametros || {}), [p]: e.target.value } })} />
+              <input className="inp" placeholder={/nome/i.test(p) ? "{nome}" : ""} value={valor.parametros?.[p] ?? (/nome/i.test(p) ? "{nome}" : "")}
+                onChange={(e) => aoMudar({ ...valor, parametros: { ...(valor.parametros || {}), [p]: e.target.value } })} />
             </label>))}
+          {!!modelo?.parametros.length && <span className="ajuda">Use <code>{"{nome}"}</code> para o primeiro nome de cada contato: a sequência serve para todos.</span>}
         </div>
       ) : (
         <>

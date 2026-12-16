@@ -144,6 +144,40 @@ def conteudo_limpo(bruto: dict[str, Any], tipo_canal: str) -> dict[str, Any]:
     return saida
 
 
+MARCADORES_NOME = ("{nome}", "{primeiro_nome}")
+
+
+def primeiro_nome(nome: str | None) -> str:
+    partes = str(nome or "").strip().split()
+    return partes[0].capitalize() if partes and not partes[0].replace("+", "").isdigit() else ""
+
+
+def preencher_modelo(conteudo: dict[str, Any], nome_contato: str | None) -> dict[str, Any]:
+    """Variáveis do template para ESTE contato (dono, 16/12): a sequência guarda "{nome}" e cada contato recebe o próprio
+    primeiro nome. Variável de nome sem nome conhecido vira "cliente" (a Meta recusa variável vazia); outra variável vazia
+    é recusada aqui, com o nome dela, em vez de falhar no envio."""
+    if conteudo.get("tipo") != "modelo_oficial":
+        return conteudo
+    nome = primeiro_nome(nome_contato)
+    valores: dict[str, str] = {}
+    for chave, valor in (conteudo.get("parametros") or {}).items():
+        texto = str(valor or "")
+        for marca in MARCADORES_NOME:
+            texto = texto.replace(marca, nome)
+        texto = texto.strip()
+        if not texto and "nome" in str(chave).lower():
+            texto = nome or "cliente"
+        if not texto:
+            raise ErroAgenda(f"O template “{conteudo.get('nome_modelo_oficial') or ''}” pede a variável {{{{{chave}}}}}: preencha.")
+        valores[str(chave)] = texto
+    previa = conteudo.get("texto")
+    if previa:
+        previa = re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: valores.get(m.group(1), m.group(0)), str(previa))
+        for marca in MARCADORES_NOME:
+            previa = previa.replace(marca, nome or "cliente")
+    return {**conteudo, "parametros": valores, "texto": previa}
+
+
 def passos_limpos(passos: Any, tipo_canal: str) -> list[dict[str, Any]]:
     if not isinstance(passos, list) or not passos:
         raise ErroAgenda("A sequência precisa de pelo menos uma mensagem.")

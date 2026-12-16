@@ -578,6 +578,99 @@
   .opcao[data-cat="utilidade"]:hover .ic svg { animation: ic-folha .55s var(--ease-out); }
   .opcao[data-cat="marketing"]:hover .ic svg { animation: ic-pulo .6s var(--ease-out); }
   .opcao[data-cat="autenticacao"]:hover .ic svg { animation: ic-grade .55s var(--ease-spring); }
+  /* sequências cadastradas */
+  .seq-topo { display: flex; align-items: center; gap: 10px; margin: 18px 2px 10px; }
+  .seq-topo .rotulo { flex: 1; margin: 0; }
+  .seq-busca { display: block; margin-bottom: 10px; }
+  .seq-lista { display: flex; flex-direction: column; gap: 10px; }
+  .seq-card { position: relative; width: 100%; text-align: left; background: var(--surface); border: 1.5px solid var(--line); border-radius: var(--r-lg);
+              padding: 14px 16px 12px 18px; overflow: hidden; animation: subir .36s var(--ease-out) both;
+              transition: border-color .18s, box-shadow .2s, transform .2s var(--ease-out); }
+  .seq-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--cor); }
+  .seq-card:hover { border-color: color-mix(in srgb, var(--cor) 45%, var(--line)); box-shadow: 0 14px 30px -20px color-mix(in srgb, var(--cor) 70%, transparent);
+                    transform: translateY(-2px); }
+  .seq-cab { display: flex; align-items: flex-start; gap: 10px; }
+  .seq-ponto { width: 10px; height: 10px; border-radius: 50%; background: var(--cor); margin-top: 6px; flex: none;
+               box-shadow: 0 0 0 4px color-mix(in srgb, var(--cor) 16%, transparent); }
+  .seq-nome { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .seq-nome b { font-size: 15px; letter-spacing: -.01em; } .seq-nome small { font-size: 12.5px; color: var(--ink-3); }
+  .seq-uso { display: flex; gap: 6px; flex: none; }
+  .seq-uso span { font-size: 11.5px; color: var(--ink-3); background: var(--surface-2); border-radius: 8px; padding: 3px 8px; box-shadow: inset 0 0 0 1px var(--line); }
+  .seq-uso b { font-family: var(--mono); font-weight: 600; color: var(--ink); }
+  .seq-uso .ok { background: var(--mint); box-shadow: none; } .seq-uso .ok b { color: var(--brand-700); }
+  .seq-trilha { display: flex; align-items: center; gap: 0; margin: 12px 0 10px; overflow-x: auto; padding-bottom: 2px; }
+  .seq-passo { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: none; }
+  .seq-pic { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--cor) 12%, #fff);
+             color: var(--cor); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--cor) 35%, transparent); transition: transform .25s var(--ease-spring); }
+  .seq-pic svg { width: 15px; height: 15px; position: static; transform: none; margin: 0; }
+  .seq-pic { line-height: 0; overflow: hidden; }
+  .q-dica { font-size: 11.5px; color: var(--ink-3); } .q-dica b { font-family: var(--mono); color: var(--info); }
+  .seq-passo small { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); white-space: nowrap; }
+  .seq-liga { flex: 1; min-width: 18px; max-width: 56px; height: 2px; margin: 0 4px 18px; border-radius: 2px;
+              background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--cor) 45%, transparent) 0 6px, transparent 6px 10px); }
+  .seq-card:hover .seq-pic { transform: translateY(-2px); }
+  .seq-card:hover .seq-passo:nth-child(odd) .seq-pic { transition-delay: .04s; }
+  .seq-pe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .seq-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 4px 10px 4px 8px; border-radius: 999px;
+             background: var(--t-suave); color: var(--t); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t) 22%, transparent); white-space: nowrap;
+             transition: transform .2s var(--ease-spring); }
+  .seq-tag svg { width: 13px; height: 13px; flex: none; }
+  .seq-card:hover .seq-tag { transform: translateY(-1px); }
+  .seq-tag.msgs { --t: var(--cor); --t-suave: color-mix(in srgb, var(--cor) 11%, #fff); }
+  .seq-tag.etiqueta { --t: var(--brand-700); --t-suave: var(--mint); }
+  .seq-tag.para { --t: var(--info); --t-suave: var(--info-soft); }
+  .seq-tag.nao-para { --t: var(--bad); --t-suave: var(--bad-soft); }
+  .seq-tag.horario { --t: #B45309; --t-suave: #FEF3E2; }
+  .seq-ir { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--cor);
+            opacity: 0; transform: translateX(-4px); transition: opacity .18s, transform .2s var(--ease-out); }
+  .seq-ir svg { width: 14px; height: 14px; }
+  .seq-card:hover .seq-ir, .seq-card[data-ja] .seq-ir { opacity: 1; transform: none; }
+  .seq-card[data-ja] .seq-ir { color: var(--ink-3); }
+  .seq-vazio .btn { margin-top: 12px; }
+  /* anexo: blocos grandes, cartão com prévia, gravação ao vivo */
+  .ax-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ax-grade.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 560px) { .ax-grade, .ax-grade.tres { grid-template-columns: 1fr; } }
+  .ax-bloco { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 18px 12px 14px;
+              border-radius: 16px; border: 1.5px solid var(--line); background: var(--surface); cursor: pointer; overflow: hidden;
+              transition: border-color .18s, transform .2s var(--ease-out), box-shadow .2s, background .2s; animation: subir .32s var(--ease-out) both; }
+  .ax-bloco:nth-child(2) { animation-delay: .05s; } .ax-bloco:nth-child(3) { animation-delay: .1s; }
+  .ax-bloco:hover { transform: translateY(-3px); border-color: var(--ax); box-shadow: 0 14px 28px -18px var(--ax); }
+  .ax-bloco b { font-size: 13.5px; } .ax-bloco small { font-size: 11.5px; color: var(--ink-3); line-height: 1.35; }
+  .ax-ic { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 6px; background: var(--ax-suave); color: var(--ax);
+           transition: transform .3s var(--ease-spring); }
+  .ax-ic svg { width: 20px; height: 20px; }
+  .ax-bloco:hover .ax-ic { transform: scale(1.1) rotate(-6deg); }
+  .ax-bloco.gravar { --ax: #E5484D; --ax-suave: #FEECEC; }
+  .ax-bloco.gravar .ax-ic { animation: ax-pulso 2.2s ease-in-out infinite; }
+  @keyframes ax-pulso { 0%, 100% { box-shadow: 0 0 0 0 rgb(229 72 77 / .35); } 50% { box-shadow: 0 0 0 8px rgb(229 72 77 / 0); } }
+  .ax-bloco.bib { --ax: #6D3FD6; --ax-suave: #EEE8FD; }
+  .ax-bloco.bib.on { border-color: var(--ax); background: linear-gradient(160deg, #F6F2FE, var(--surface) 75%); }
+  .ax-bloco.envio { --ax: var(--brand-700); --ax-suave: var(--mint); border-style: dashed; border-color: var(--line-2); background: var(--surface-2); }
+  .ax-bloco.envio.arrastando { border-color: var(--brand); border-style: solid; background: var(--mint); transform: scale(1.02); }
+  .ax-bloco.envio.arrastando .ax-ic { transform: translateY(-4px) scale(1.12); }
+  .ax-cartao { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px; border-radius: 16px;
+               border: 1.5px solid color-mix(in srgb, var(--brand) 40%, transparent); background: linear-gradient(160deg, var(--mint), var(--surface) 75%);
+               animation: saltar .3s var(--ease-out) both; position: relative; overflow: hidden; }
+  .ax-prev { width: 52px; height: 52px; border-radius: 12px; display: grid; place-items: center; background: var(--surface); color: var(--brand-700);
+             box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+  .ax-prev img { width: 100%; height: 100%; object-fit: cover; } .ax-prev svg { width: 22px; height: 22px; }
+  .ax-prev .giro { width: 22px; height: 22px; border-width: 3px; }
+  .ax-tx { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ax-tx b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; } .ax-tx small { font-size: 12px; color: var(--ink-3); }
+  .ax-tx audio { margin-top: 6px; height: 34px; } .ax-tx video { margin-top: 6px; max-height: 140px; border-radius: 8px; max-width: 100%; }
+  .ax-acoes { display: flex; gap: 4px; align-self: start; }
+  .ax-cartao.subindo { border-style: dashed; }
+  .ax-barra { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--surface-3); overflow: hidden; }
+  .ax-barra i { position: absolute; inset: 0; width: 40%; background: var(--brand); border-radius: 3px; animation: ax-corre 1.1s ease-in-out infinite; }
+  @keyframes ax-corre { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+  .ax-gravando { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 16px; border: 1.5px solid #F5B5B7;
+                 background: linear-gradient(160deg, #FEF2F2, var(--surface) 80%); animation: saltar .25s var(--ease-out) both; }
+  .ax-rec { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #FEECEC; flex: none; }
+  .ax-rec i { width: 12px; height: 12px; border-radius: 50%; background: #E5484D; animation: ax-pulso 1.2s ease-in-out infinite; }
+  .ax-ondas { flex: 1; display: flex; align-items: center; gap: 3px; height: 34px; }
+  .ax-ondas i { flex: 1; height: 100%; border-radius: 3px; background: linear-gradient(180deg, #F87171, #E5484D); transform: scaleY(.15); transition: transform .08s linear; }
+  #ax-tempo { font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums; color: #B42318; min-width: 42px; }
   /* agendados */
   .item { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px; align-items: start; background: var(--surface); border: 1px solid var(--line);
           border-radius: var(--r-lg); padding: 12px 14px; animation: subir .3s var(--ease-out) both; transition: box-shadow .2s ease; }
@@ -651,6 +744,7 @@
     clipe: svg('<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>'),
     seta: svg('<path d="m9 18 6-6-6-6"/>'),
     enviar: svg('<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>'),
+    etiqueta: svg('<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>'),
     // categoria do template (Meta): um ícone para cada (dono, 16/12)
     utilidade: svg('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
     marketing: svg('<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>'),
@@ -896,7 +990,8 @@
                 <button class="q-tirar" data-tirar="${i}" ${st.passos.length === 1 ? "disabled" : ""} aria-label="Tirar">${I.x}</button></div>
               ${oficial ? `<select class="inp" data-q="id_modelo" data-i="${i}"><option value="">Escolha o modelo…</option>
                   ${aprovados.map((x) => `<option value="${esc(x.id)}" ${p.id_modelo === x.id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select>
-                  ${m ? `<p class="ofi-texto">${textoComVars(m.texto)}</p>${(m.parametros || []).map((v) => `<input class="inp q-var" placeholder="{{${esc(v)}}}" data-var="${esc(v)}" data-i="${i}" value="${esc(p.params[v] ?? (/nome/i.test(v) ? primeiro(ctx.destino.nome_contato) : ""))}">`).join("")}` : ""}`
+                  ${m ? `<p class="ofi-texto">${textoComVars(m.texto)}</p>${(m.parametros || []).map((v) => `<input class="inp q-var" placeholder="{{${esc(v)}}}" data-var="${esc(v)}" data-i="${i}" value="${esc(p.params[v] ?? (/nome/i.test(v) ? "{nome}" : ""))}">`).join("")}
+                  ${(m.parametros || []).length ? `<small class="q-dica">Use <b>{nome}</b> para o primeiro nome de cada contato (a sequência serve para todos).</small>` : ""}` : ""}`
                 : `<textarea class="inp" data-q="texto" data-i="${i}" style="min-height:64px" placeholder="Mensagem ${i + 1}">${esc(p.texto)}</textarea>`}
             </div></li>`; }).join("")}</ol>
           <button class="btn sm" id="q-mais" style="align-self:flex-start">+ Mais uma mensagem</button>
@@ -996,18 +1091,8 @@
         <small>*negrito*, _itálico_ e emojis funcionam como no WhatsApp.</small></div>`;
     } else {
       const md = e.midia;
-      campo = `<div class="anexo ${md && md !== "subindo" ? "cheio" : ""}">
-          <span class="ic">${md === "subindo" ? '<span class="giro" style="width:18px;height:18px;border-width:2px"></span>' : I[t]}</span>
-          <span class="tx">${md === "subindo" ? "<b>Enviando o arquivo…</b><small>convertendo para o WhatsApp</small>"
-            : md ? `<b>${esc(md.midia_nome)}</b><small>${md.tamanho ? (md.tamanho / 1048576).toFixed(1) + " MB · " : ""}pronto</small>`
-            : `<b>${t === "audio" ? "Grave ou escolha um áudio" : "Escolha o arquivo"}</b><small>até 16 MB</small>`}</span>
-          <span class="acoes">${t === "audio" && !md ? `<button class="btn sm" id="c-gravar">${I.audio}Gravar</button>` : ""}
-            <button class="btn sm" id="c-biblioteca" title="Arquivos que o escritório já subiu">${I.modelo}Biblioteca</button>
-            <label class="btn sm">${md ? "Trocar" : "Enviar novo"}<input type="file" id="c-arquivo" accept="${aceita}" hidden></label>
-            ${md && md !== "subindo" ? `<button class="btn sm ghost" id="c-tirar" aria-label="Tirar">${I.x}</button>` : ""}</span>
-        </div>
+      campo = `<div id="c-anexo">${anexoHTML(e, aceita)}</div>
         ${e.biblioteca ? bibliotecaHTML(e) : ""}
-        ${md && md !== "subindo" && t === "audio" ? `<audio controls src="${esc(md.midia_url)}"></audio>` : ""}
         ${t !== "audio" ? `<div class="field"><label>Legenda (opcional)</label><textarea class="inp" id="c-texto" style="min-height:70px" placeholder="Vai logo depois do arquivo">${esc(e.texto)}</textarea></div>` : ""}`;
     }
     const RAP = [["1h", "Em 1 hora"], ["3h", "Em 3 horas"], ["amanha", "Amanhã 9h"], ["2d", "Em 2 dias"], ["seg", "Segunda 9h"], ["7d", "Em 7 dias"]];
@@ -1058,7 +1143,13 @@
       if (!x) return;
       e.midia = { midia_url: x.url, midia_nome: x.nome, tamanho: x.tamanho_bytes || 0 }; e.biblioteca = null; re();
     });
-    const grav = m.querySelector("#c-gravar"); if (grav) grav.onclick = () => gravar(m, e, grav);
+    const grav = m.querySelector("#c-gravar"); if (grav) grav.onclick = () => gravar(m, e);
+    const zona = m.querySelector("#c-zona");
+    if (zona) {
+      ["dragenter", "dragover"].forEach((ev) => zona.addEventListener(ev, (x) => { x.preventDefault(); zona.classList.add("arrastando"); }));
+      ["dragleave", "drop"].forEach((ev) => zona.addEventListener(ev, (x) => { x.preventDefault(); zona.classList.remove("arrastando"); }));
+      zona.addEventListener("drop", (x) => { const f = x.dataTransfer.files[0]; if (f) subir(m, e, f); });
+    }
     m.querySelector("#c-agendar").onclick = () => agendar(m, e);
     previa(m, e);
   }
@@ -1197,19 +1288,68 @@
     } catch (err) { e.midia = null; aviso(err.message, true); }
     desenharCompor(m, e);
   }
+  // O anexo (dono, 16/12): três blocos grandes (gravar, biblioteca, computador com arrastar e soltar) ou, escolhido,
+  // um cartão com a prévia. Gravando: ondas ao vivo, tempo correndo e botão de parar.
+  function anexoHTML(e, aceita) {
+    const t = e.tipo, md = e.midia, mb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
+    if (md === "subindo") return `<div class="ax-cartao subindo"><span class="ax-prev"><span class="giro"></span></span>
+      <span class="ax-tx"><b>Enviando o arquivo…</b><small>convertendo para o WhatsApp e guardando na Biblioteca</small></span>
+      <span class="ax-barra"><i></i></span></div>`;
+    if (md) return `<div class="ax-cartao">
+        <span class="ax-prev ${t}">${t === "imagem" ? `<img src="${esc(md.midia_url)}" alt="">` : I[t]}</span>
+        <span class="ax-tx"><b>${esc(md.midia_nome)}</b><small>${md.tamanho ? mb(md.tamanho) + " · " : ""}pronto para agendar</small>
+          ${t === "audio" ? `<audio controls src="${esc(md.midia_url)}"></audio>` : t === "video" ? `<video src="${esc(md.midia_url)}" controls preload="metadata"></video>` : ""}</span>
+        <span class="ax-acoes"><label class="btn sm">Trocar<input type="file" id="c-arquivo" accept="${aceita}" hidden></label>
+          <button class="btn sm ghost" id="c-tirar" aria-label="Tirar">${I.x}</button></span>
+      </div>`;
+    const nome = { audio: "o áudio", imagem: "a imagem", video: "o vídeo", documento: "o documento" }[t];
+    return `<div class="ax-grade${t === "audio" ? " tres" : ""}">
+      ${t === "audio" ? `<button type="button" class="ax-bloco gravar" id="c-gravar"><span class="ax-ic">${I.audio}</span><b>Gravar agora</b><small>pelo microfone, chega como voz</small></button>` : ""}
+      <button type="button" class="ax-bloco bib ${e.biblioteca ? "on" : ""}" id="c-biblioteca"><span class="ax-ic">${I.modelo}</span><b>Da biblioteca</b><small>o que o escritório já subiu</small></button>
+      <label class="ax-bloco envio" id="c-zona"><span class="ax-ic">${I.clipe}</span><b>Do computador</b><small>clique ou arraste ${nome} aqui · até 16 MB</small>
+        <input type="file" id="c-arquivo" accept="${aceita}" hidden></label>
+    </div>`;
+  }
+
   let gravador = null;
-  async function gravar(m, e, btn) {
+  async function gravar(m, e) {
     if (gravador) { gravador.stop(); return; }
     if (!navigator.mediaDevices?.getUserMedia) return aviso("Este navegador não grava áudio.", true);
     let fluxo; try { fluxo = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return aviso("Sem permissão para o microfone.", true); }
     const pedacos = [], inicio = Date.now();
     gravador = new MediaRecorder(fluxo);
     gravador.ondataavailable = (ev) => ev.data.size && pedacos.push(ev.data);
-    gravador.onstop = () => { fluxo.getTracks().forEach((x) => x.stop()); clearInterval(rel); const tipo = gravador.mimeType || "audio/webm"; gravador = null;
-      subir(m, e, new Blob(pedacos, { type: tipo }), `audio-gravado.${tipo.includes("mp4") ? "m4a" : tipo.includes("ogg") ? "ogg" : "webm"}`); };
+    const caixa = m.querySelector("#c-anexo");
+    caixa.innerHTML = `<div class="ax-gravando"><span class="ax-rec"><i></i></span>
+      <div class="ax-ondas" id="ax-ondas">${Array.from({ length: 28 }, () => "<i></i>").join("")}</div>
+      <b id="ax-tempo">0:00</b>
+      <button type="button" class="btn sm" id="ax-parar">${I.ok}Parar e usar</button>
+      <button type="button" class="btn sm ghost" id="ax-descartar" aria-label="Descartar">${I.x}</button></div>`;
+    let descartar = false;
+    // ondas: o volume do microfone ao vivo (sem o AudioContext, ondas de mentira, para ainda mostrar que está gravando)
+    let analisador = null, dados = null, contexto = null;
+    try { contexto = new (window.AudioContext || window.webkitAudioContext)(); analisador = contexto.createAnalyser(); analisador.fftSize = 64;
+      contexto.createMediaStreamSource(fluxo).connect(analisador); dados = new Uint8Array(analisador.frequencyBinCount); } catch { analisador = null; }
+    const barras = [...caixa.querySelectorAll("#ax-ondas i")];
+    let quadro;
+    const animar = () => {
+      if (analisador) analisador.getByteFrequencyData(dados);
+      barras.forEach((b, i) => { const v = analisador ? dados[i % dados.length] / 255 : 0.25 + Math.abs(Math.sin(Date.now() / 220 + i)) * 0.5;
+        b.style.transform = `scaleY(${Math.max(0.12, v).toFixed(2)})`; });
+      const sg = Math.round((Date.now() - inicio) / 1000), t = caixa.querySelector("#ax-tempo");
+      if (t) t.textContent = `${Math.floor(sg / 60)}:${String(sg % 60).padStart(2, "0")}`;
+      quadro = requestAnimationFrame(animar);
+    };
+    animar();
+    gravador.onstop = () => {
+      cancelAnimationFrame(quadro); fluxo.getTracks().forEach((x) => x.stop()); if (contexto) contexto.close();
+      const tipo = gravador.mimeType || "audio/webm"; gravador = null;
+      if (descartar) return desenharCompor(m, e);
+      subir(m, e, new Blob(pedacos, { type: tipo }), `audio-gravado.${tipo.includes("mp4") ? "m4a" : tipo.includes("ogg") ? "ogg" : "webm"}`);
+    };
+    caixa.querySelector("#ax-parar").onclick = () => gravador && gravador.stop();
+    caixa.querySelector("#ax-descartar").onclick = () => { descartar = true; gravador && gravador.stop(); };
     gravador.start();
-    const rel = setInterval(() => { const s = Math.round((Date.now() - inicio) / 1000);
-      btn.innerHTML = `<span class="grav"><span class="ponto"></span>${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} · Parar</span>`; }, 250);
   }
   async function agendar(m, e) {
     if (e.quando < new Date(Date.now() - 60000)) return aviso("Escolha um horário no futuro.", true);
@@ -1231,27 +1371,64 @@
     semana: ["semana", "semanas"], mes: ["mês", "meses"] }[p.unidade] || ["", ""]; return `${p.qtd} ${p.qtd === 1 ? n[0] : n[1]} depois`; };
   const janelaTxt = (j) => j && j.dias && j.dias.length ? `${j.dias.map((x) => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][x]).join(", ")} · ${j.inicio}–${j.fim}` : "qualquer horário";
   const duracao = (s) => { const u = s.passos[s.passos.length - 1]; return u ? tempo(u).replace(" depois", "") : ""; };
-  function abaSequencia(corpo) {
-    const seqs = ctx.sequencias || [], ativas = ctx.execucoes || [];
+  // Sequências já cadastradas (dono, 16/12): cada uma num cartão com a trilha das mensagens (tipo + quando sai), os
+  // números de uso e as regras; "Montar sequência" fica ao lado do título; busca quando passa de 4.
+  const quandoCurto = (p) => {
+    if (!p.qtd) return "agora";
+    const u = { minuto: ["min", "min"], hora: ["h", "h"], dia: ["dia", "dias"], semana: ["sem", "sem"], mes: ["mês", "meses"] }[p.unidade] || ["", ""];
+    return `+${p.qtd} ${p.qtd === 1 ? u[0] : u[1]}`;
+  };
+  function icPasso(p) {
+    if (p.tipo !== "modelo_oficial") return I[p.tipo] || I.texto;
+    const m = (ctx.modelos_oficiais || []).find((x) => x.id === p.id_modelo_oficial);
+    return m && I[m.categoria] ? I[m.categoria] : I.modelo_oficial;
+  }
+  function abaSequencia(corpo, busca = "") {
+    const todas = ctx.sequencias || [], ativas = ctx.execucoes || [];
+    const termo = busca.trim().toLowerCase();
+    const seqs = todas.filter((s) => !termo || `${s.nome} ${s.descricao || ""}`.toLowerCase().includes(termo));
+    const oficial = ctx.destino.tipo_canal === "oficial";
     corpo.innerHTML = `
       ${ativas.length ? `<div class="rotulo">Rodando neste contato</div>${ativas.map((x) => `
         <div class="exec" style="--cor:${corDe(x.id_sequencia)}"><span class="ic">${I.seq}</span>
           <div class="tx"><b>${esc(x.nome_sequencia)}</b>${x.enviadas}/${x.total} enviadas${x.proxima ? ` · próxima ${esc(quandoTxt(new Date(x.proxima)))}` : ""}${x.parar_ao_responder ? " · para se responder" : ""}
             <div class="barra"><i style="width:${x.total ? Math.round(x.enviadas / x.total * 100) : 0}%"></i></div></div>
           <button class="btn sm bad-t" data-cancelar-exec="${esc(x.id)}">Tirar</button></div>`).join("")}` : ""}
-      <div class="rotulo">${ativas.length ? "Começar outra" : "Escolha a sequência"}</div>
-      <button class="opcao destaque" id="seq-montar" style="margin-bottom:10px"><span class="ic" style="background:var(--mint);color:var(--brand-700)">${I.seq}</span>
-        <span class="tx"><b>Montar uma sequência nova</b><span class="ds">${ctx.destino.tipo_canal === "oficial" ? "Com os seus modelos aprovados, na ordem e no tempo que quiser" : "Com as suas mensagens, na ordem e no tempo que quiser"}</span></span>
-        <span class="seta">${I.seta}</span></button>
-      ${seqs.length ? `<div class="lista">${seqs.map((s) => `
-        <button class="opcao" data-seq="${esc(s.id)}" style="--cor:${corDe(s.id)}"><span class="cor"></span><span class="ic">${I.seq}</span>
-          <span class="tx"><span class="linha"><b>${esc(s.nome)}</b><span class="custo">${s.passos.length} msg · ${esc(duracao(s))}</span></span>
-          <span class="ds">${s.descricao ? esc(s.descricao) + " · " : ""}${s.etiqueta ? "🏷️ " + esc(s.etiqueta) + " · " : ""}${s.parar_ao_responder ? "para se responder" : "não para se responder"}</span></span>
-          <span class="seta">${I.seta}</span></button>`).join("")}</div>`
-        : `<div class="vazio">${I.seq}<div><b>Nenhuma sequência para ${ctx.destino.tipo_canal === "oficial" ? "número oficial" : "número comum"}</b></div>
-            Crie no painel da LawChat: Ferramentas › Mensagens agendadas.</div>`}`;
-    corpo.querySelectorAll("[data-seq]").forEach((b) => b.onclick = () => verSequencia(seqs.find((s) => s.id === b.dataset.seq)));
-    corpo.querySelector("#seq-montar").onclick = () => montarSequencia();
+      <div class="seq-topo">
+        <div class="rotulo">${ativas.length ? "Começar outra" : "Sequências deste número"} · ${todas.length}</div>
+        <button class="btn sm" id="seq-montar">${I.seq}Montar sequência</button>
+      </div>
+      ${todas.length > 4 ? `<label class="ofi-busca seq-busca">${I.lista}<input class="inp" id="seq-busca" placeholder="Buscar sequência" value="${esc(busca)}"></label>` : ""}
+      ${!todas.length ? `<div class="vazio seq-vazio">${I.seq}<div><b>Nenhuma sequência ${oficial ? "deste número oficial" : "para número comum"}</b></div>
+            Monte a primeira agora${oficial ? " com os seus templates aprovados" : ""}, ou no painel: Ferramentas › Mensagens agendadas.
+            <div><button class="btn pri" id="seq-montar-2">${I.seq}Montar sequência</button></div></div>`
+        : !seqs.length ? `<div class="vazio">Nada encontrado para “${esc(busca)}”.</div>`
+        : `<div class="seq-lista">${seqs.map((s, n) => {
+            const terminadas = (s.total || 0) - (s.ativas || 0);
+            const taxa = terminadas > 0 ? Math.round(((s.responderam || 0) / terminadas) * 100) : null;
+            const ja = ativas.some((x) => x.id_sequencia === s.id);
+            return `<button class="seq-card" data-seq="${esc(s.id)}" style="--cor:${corDe(s.id)};animation-delay:${Math.min(n, 6) * 40}ms" ${ja ? 'data-ja="1"' : ""}>
+              <div class="seq-cab">
+                <span class="seq-ponto"></span>
+                <span class="seq-nome"><b>${esc(s.nome)}</b>${s.descricao ? `<small>${esc(s.descricao)}</small>` : ""}</span>
+                <span class="seq-uso">${(s.ativas || 0) ? `<span><b>${s.ativas}</b> rodando</span>` : ""}${taxa != null ? `<span class="ok"><b>${taxa}%</b> responderam</span>` : (s.total ? "" : "<span>nova</span>")}</span>
+              </div>
+              <div class="seq-trilha">${s.passos.map((p, i) => `
+                ${i ? '<span class="seq-liga"></span>' : ""}<span class="seq-passo" title="${esc(NOME[p.tipo] || "")}${p.texto ? ": " + esc(String(p.texto).slice(0, 80)) : ""}">
+                  <span class="seq-pic">${icPasso(p)}</span><small>${esc(quandoCurto(p))}</small></span>`).join("")}
+              </div>
+              <div class="seq-pe">
+                <span class="seq-tag msgs">${I.seq}${s.passos.length} mensage${s.passos.length === 1 ? "m" : "ns"} · ${esc(duracao(s))}</span>
+                ${s.etiqueta ? `<span class="seq-tag etiqueta">${I.etiqueta}${esc(s.etiqueta.replace(/^\p{Extended_Pictographic}\s*/u, ""))}</span>` : ""}
+                <span class="seq-tag ${s.parar_ao_responder ? "para" : "nao-para"}">${s.parar_ao_responder ? I.ok : I.alerta}${s.parar_ao_responder ? "para se responder" : "não para se responder"}</span>
+                <span class="seq-tag horario">${I.relogio}${esc(janelaTxt(s.janela))}</span>
+                <span class="seq-ir">${ja ? "já rodando neste contato" : "Ver e começar"}${I.seta}</span>
+              </div>
+            </button>`; }).join("")}</div>`}`;
+    corpo.querySelectorAll("[data-seq]").forEach((b) => b.onclick = () => verSequencia(todas.find((s) => s.id === b.dataset.seq)));
+    corpo.querySelectorAll("#seq-montar, #seq-montar-2").forEach((b) => b.onclick = () => montarSequencia());
+    const campo = corpo.querySelector("#seq-busca");
+    if (campo) campo.oninput = () => { const pos = campo.selectionStart; abaSequencia(corpo, campo.value); const n = corpo.querySelector("#seq-busca"); n.focus(); n.setSelectionRange(pos, pos); };
     corpo.querySelectorAll("[data-cancelar-exec]").forEach((b) => b.onclick = () => confirmar("Tirar o contato da sequência?",
       "O que ainda não saiu é cancelado e a etiqueta sai do contato.", "Tirar da sequência", async () => {
         const r = await chamar("api/cancelar-sequencia", { id_execucao: b.dataset.cancelarExec });

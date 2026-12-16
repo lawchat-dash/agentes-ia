@@ -447,8 +447,18 @@ class RepoAgendador:
                        reservado_ate = now() + make_interval(mins => $2), envio_iniciado_em = null, atualizado_em = now()
                   from alvo where i.id = alvo.id
                 returning {_COLUNAS_ITEM},
-                          (select fuso from agentesia_escritorios where id = i.id_escritorio) as fuso""",
+                          (select fuso from agentesia_escritorios where id = i.id_escritorio) as fuso,
+                          (select e.parar_ao_responder from agentesia_agendador_execucoes e where e.id = i.id_execucao) as parar_ao_responder,
+                          (select e.iniciada_em from agentesia_agendador_execucoes e where e.id = i.id_execucao) as execucao_iniciada_em,
+                          (select e.situacao from agentesia_agendador_execucoes e where e.id = i.id_execucao) as situacao_execucao""",
             int(limite), int(lock_minutos)))
+
+    async def cancelar_reservado(self, id_item: str, motivo: str) -> None:
+        """O motor desistiu do item antes de chamar a Helena (o contato respondeu): nada saiu."""
+        await self.pool.execute(
+            """update agentesia_agendador_itens set situacao = 'cancelada', motivo = $2, cancelada_em = now(), reservado_ate = null,
+                      atualizado_em = now()
+                where id = $1::uuid and situacao = 'enviando' and envio_iniciado_em is null""", id_item, motivo[:500])
 
     async def marcar_iniciado(self, id_item: str) -> bool:
         """A intenção de enviar, gravada ANTES da Helena. Não gravou = não envia."""

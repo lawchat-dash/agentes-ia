@@ -199,7 +199,7 @@ class Agendador:
             raise regras.ErroAgenda("Escolha um horário no futuro.")
         if quando > agora + timedelta(days=400):
             raise regras.ErroAgenda("No máximo um ano à frente.")
-        conteudo = regras.conteudo_limpo(bruto, destino["tipo_canal"])
+        conteudo = regras.preencher_modelo(regras.conteudo_limpo(bruto, destino["tipo_canal"]), destino.get("nome_contato"))
         self._conferir_oficial(destino, [conteudo], max(quando, agora))
         item = self._item(escritorio["id"], destino, conteudo, max(quando, agora), quem, origem)
         gravado = await self.repo.gravar([item])
@@ -229,7 +229,8 @@ class Agendador:
         janela, nome_fuso = sequencia.get("janela") or {}, escritorio.get("fuso")
         itens = []
         for i, passo in enumerate(passos, start=1):
-            conteudo = {k: v for k, v in passo.items() if k not in ("qtd", "unidade")}
+            conteudo = regras.preencher_modelo({k: v for k, v in passo.items() if k not in ("qtd", "unidade")},
+                                               destino.get("nome_contato"))
             quando = regras.horario_do_passo(base, passo, janela, nome_fuso)
             itens.append(self._item(escritorio["id"], destino, conteudo, quando, quem, origem, passo=i, total_passos=len(passos)))
         etiqueta = (sequencia.get("etiqueta") or "").strip() or None
@@ -329,15 +330,19 @@ class Agendador:
         for execucao in await self.repo.execucoes_ativas_do_contato(id_escritorio, telefone, id_contato):
             if not execucao["parar_ao_responder"] or quando <= execucao["iniciada_em"]:
                 continue
-            fechada, canceladas = await self.repo.encerrar_execucao(id_escritorio, execucao["id"], "respondeu",
-                                                                    "o contato respondeu")
-            if fechada is None:
-                continue
-            paradas += 1
-            if not fechada.get("id_sessao_helena") and evento.id_sessao:
-                fechada["id_sessao_helena"] = evento.id_sessao
-            await self._depois_de_encerrar(fechada, "respondeu", canceladas)
+            if await self.parar_por_resposta(id_escritorio, execucao["id"], evento.id_sessao):
+                paradas += 1
         return {"feito": "resposta", "paradas": paradas}
+
+    async def parar_por_resposta(self, id_escritorio: str, id_execucao: str, id_sessao: str | None = None) -> bool:
+        """O contato respondeu: cancela o que falta, fecha a execução como 'respondeu', tira a etiqueta e anota."""
+        fechada, canceladas = await self.repo.encerrar_execucao(id_escritorio, id_execucao, "respondeu", "o contato respondeu")
+        if fechada is None:
+            return False
+        if not fechada.get("id_sessao_helena") and id_sessao:
+            fechada["id_sessao_helena"] = id_sessao
+        await self._depois_de_encerrar(fechada, "respondeu", canceladas)
+        return True
 
     async def garantir_webhook(self, id_escritorio: str, *, forcar: bool = False) -> dict[str, Any] | None:
         """A assinatura do agendador na conta (MESSAGE_RECEIVED + MESSAGE_UPDATED). Conferida no máximo a cada 6 h."""

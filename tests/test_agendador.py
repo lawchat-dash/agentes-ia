@@ -128,6 +128,11 @@ class HelenaFalsa:
         self.etiquetas.append(("novo", tuple(k["etiquetas"]), False))
         return "c-novo"
 
+    ultima_resposta = None
+
+    async def ultima_do_contato(self, id_sessao):
+        return self.ultima_resposta
+
     async def status_da_mensagem(self, id_mensagem):
         return {"status": "READ"}
 
@@ -222,13 +227,21 @@ class RepoFalso:
         lote = [i for i in self.fila.values() if i["situacao"] in ("pendente", "aguardando") and i["agendada_para"] <= agora][:limite]
         for i in lote:
             i["situacao"], i["tentativas"], i["envio_iniciado_em"] = "enviando", i["tentativas"] + 1, None
-        return [dict(i, id_escritorio="esc1") for i in lote]
+        saida = []
+        for i in lote:
+            e = self.execs.get(i["id_execucao"]) if i.get("id_execucao") else None
+            saida.append(dict(i, id_escritorio="esc1", parar_ao_responder=e and e["parar_ao_responder"],
+                              execucao_iniciada_em=e and e["iniciada_em"], situacao_execucao=e and e["situacao"]))
+        return saida
 
     async def marcar_iniciado(self, id_item):
         if self.falhar_marca:
             raise RuntimeError("banco fora")
         self.fila[id_item]["envio_iniciado_em"] = regras.agora_utc()
         return True
+
+    async def cancelar_reservado(self, id_item, motivo):
+        self.fila[id_item].update(situacao="cancelada", motivo=motivo)
 
     async def devolver(self, id_item):
         self.fila[id_item]["situacao"] = "pendente"
@@ -533,3 +546,68 @@ async def test_sequencia_presa_ao_numero():
                        "passos": [{"qtd": 0, "unidade": "hora", "tipo": "modelo_oficial", "id_modelo_oficial": "m1"}]}
     with pytest.raises(regras.ErroAgenda, match="outro número"):
         await ag.agendar_sequencia(ESCRITORIO, {**DESTINO, "tipo_canal": "oficial"}, "sq", quem=None)
+
+
+async def test_cadencia_completa_e_corte_quando_o_lead_responde_mesmo_sem_webhook():
+    """Sequência de 3 passos: o 1º sai; o contato responde e o webhook se perde; no 2º passo o motor confere a conversa,
+    não envia, corta o 3º, tira a etiqueta e anota."""
+    ag, repo, helena = montar()
+    repo.seqs["sq"] = {"id": "sq", "nome": "Follow", "tipo_canal": "nao_oficial", "ativa": True, "etiqueta": "📅 Follow",
+                       "parar_ao_responder": True, "janela": {}, "passos": [
+                           {"qtd": 0, "unidade": "hora", "tipo": "texto", "texto": "1"},
+                           {"qtd": 1, "unidade": "dia", "tipo": "texto", "texto": "2"},
+                           {"qtd": 3, "unidade": "dia", "tipo": "texto", "texto": "3"}]}
+    r = await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", quem="Ana")
+    horas = [datetime.fromisoformat(i["agendada_para"]) for i in r["itens"]]
+    assert horas[1] - horas[0] == timedelta(days=1) and horas[2] - horas[0] == timedelta(days=3)   # contam do início
+    motor = Motor(ag, intervalo_s=1)
+    repo.fila["i1"]["agendada_para"] = regras.agora_utc() - timedelta(minutes=1)
+    assert (await motor.rodada())["enviadas"] == 1
+    helena.ultima_resposta = regras.agora_utc()                  # respondeu; o webhook não chegou
+    repo.fila["i2"]["agendada_para"] = regras.agora_utc() - timedelta(minutes=1)
+    resultado = await motor.rodada()
+    assert resultado["paradas"] == 1 and len(helena.enviados) == 1
+    assert [repo.fila[i]["situacao"] for i in ("i1", "i2", "i3")] == ["enviada", "cancelada", "cancelada"]
+    assert next(iter(repo.execs.values()))["situacao"] == "respondeu"
+    assert helena.etiquetas[-1] == ("c1", ("📅 Follow",), True) and "SEQUÊNCIA PARADA" in helena.notas[-1][1]
+
+
+async def test_sem_parar_ao_responder_a_cadencia_segue():
+    ag, repo, helena = montar()
+    repo.seqs["sq"] = {"id": "sq", "nome": "Avisos", "tipo_canal": "nao_oficial", "ativa": True, "etiqueta": None,
+                       "parar_ao_responder": False, "janela": {}, "passos": [
+                           {"qtd": 0, "unidade": "hora", "tipo": "texto", "texto": "1"}]}
+    await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", quem=None)
+    helena.ultima_resposta = regras.agora_utc()
+    _vencer(repo)
+    assert (await Motor(ag, intervalo_s=1).rodada())["enviadas"] == 1
+
+
+def test_variaveis_do_template_por_contato():
+    passo = {"tipo": "modelo_oficial", "id_modelo_oficial": "m1", "nome_modelo_oficial": "retomada",
+             "parametros": {"nome": "{nome}", "protocolo": "123"}, "texto": "Oi {{nome}}, protocolo {{protocolo}}"}
+    a = regras.preencher_modelo(passo, "maria aparecida")
+    assert a["parametros"] == {"nome": "Maria", "protocolo": "123"} and a["texto"] == "Oi Maria, protocolo 123"
+    assert regras.preencher_modelo(passo, "João")["parametros"]["nome"] == "João"          # cada contato o seu
+    assert regras.preencher_modelo({**passo, "parametros": {"nome": ""}}, None)["parametros"]["nome"] == "cliente"
+    with pytest.raises(regras.ErroAgenda, match="protocolo"):
+        regras.preencher_modelo({**passo, "parametros": {"protocolo": ""}}, "Ana")
+
+
+async def test_sequencia_oficial_de_follow_up_ponta_a_ponta():
+    """Sequência só de templates no número oficial: cada passo sai como template no atendimento, com o nome do contato."""
+    ag, repo, helena = montar()
+    repo.seqs["sq"] = {"id": "sq", "nome": "Follow oficial", "tipo_canal": "oficial", "id_canal_helena": "canal1", "ativa": True,
+                       "etiqueta": None, "parar_ao_responder": True, "janela": {}, "passos": [
+                           {"qtd": 0, "unidade": "hora", "tipo": "modelo_oficial", "id_modelo_oficial": "m1", "nome_modelo_oficial": "retomada",
+                            "parametros": {"nome": "{nome}"}, "texto": "Oi {{nome}}!"},
+                           {"qtd": 2, "unidade": "dia", "tipo": "modelo_oficial", "id_modelo_oficial": "m2", "nome_modelo_oficial": "lembrete",
+                            "parametros": {"nome": "{nome}"}}]}
+    destino = {**DESTINO, "tipo_canal": "oficial", "janela": "EXPIRED"}
+    r = await ag.agendar_sequencia(ESCRITORIO, destino, "sq", quem="Ana")
+    assert r["itens"][0]["texto"] == "Oi Maria!"
+    _vencer(repo)
+    assert (await Motor(ag, intervalo_s=1).rodada())["enviadas"] == 2
+    assert [e[:4] for e in helena.enviados] == [("modelo", "s1", "m1", {"nome": "Maria"}), ("modelo", "s1", "m2", {"nome": "Maria"})]
+    with pytest.raises(regras.ErroAgenda, match="Mensagem 1"):          # no oficial, sequência só com template
+        regras.passos_limpos([{"qtd": 0, "unidade": "hora", "tipo": "texto", "texto": "oi"}], "oficial")

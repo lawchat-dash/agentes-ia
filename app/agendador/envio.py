@@ -74,7 +74,7 @@ class Motor:
     async def rodada(self) -> dict[str, Any]:
         inicio = time.monotonic()
         prazo = self.lock_minutos * 60 * 0.6               # nunca passa do lock: o que sobrar fica para a próxima
-        resultado = {"enviadas": 0, "falharam": 0, "conferir": 0, "adiadas": 0, "presos": {}, "fechadas": 0}
+        resultado = {"enviadas": 0, "falharam": 0, "conferir": 0, "adiadas": 0, "paradas": 0, "presos": {}, "fechadas": 0}
         await self._fechar_sem_registro()
         resultado["presos"] = await self.repo.recuperar_presos()
         total = 0
@@ -108,6 +108,21 @@ class Motor:
         except ErroAcesso as erro:
             await self.repo.marcar_falha(id_item, f"token: {erro}")
             return "falharam"
+        # Segunda trava do "parar ao responder" (dono, 16/12): antes de cada passo de sequência, confere na própria
+        # conversa se o contato falou depois que a sequência começou. Pega o caso em que o webhook da Helena se perdeu.
+        if item.get("id_execucao"):
+            if item.get("situacao_execucao") not in (None, "ativa"):
+                await self.repo.cancelar_reservado(id_item, "a sequência já tinha terminado")
+                return "adiadas"
+            if item.get("parar_ao_responder") and item.get("id_sessao_helena") and item.get("execucao_iniciada_em"):
+                try:
+                    ultima = await helena.ultima_do_contato(item["id_sessao_helena"])
+                except ErroHelenaApi:
+                    ultima = None                       # não deu para conferir: segue (o webhook continua valendo)
+                if ultima and ultima > item["execucao_iniciada_em"]:
+                    await self.repo.cancelar_reservado(id_item, "o contato respondeu")
+                    await self.ag.parar_por_resposta(item["id_escritorio"], item["id_execucao"])
+                    return "paradas"
         # janela de 24 h do número oficial: texto/mídia só com a janela aberta (antes da marca: nada sai)
         if item["tipo_canal"] == "oficial" and item["tipo"] != "modelo_oficial":
             if not item.get("id_sessao_helena"):
