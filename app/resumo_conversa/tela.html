@@ -57,25 +57,42 @@
          border: 1px solid rgb(255 255 255 / .75);
          box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), 0 1px 2px rgba(30,41,59,.05), 0 12px 32px -14px rgba(30,41,59,.22);
          animation: saltar .4s var(--ease-out) both; }
-  .marca b { display: block; font-weight: 700; font-size: 14px; letter-spacing: -.02em; line-height: 1.2; }
-  .marca small { display: block; color: var(--ink-3); font-size: 12px; }
-  .saldo { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; font-weight: 500;
-           letter-spacing: .04em; text-transform: uppercase; padding: 5px 10px; border-radius: 999px; color: var(--brand-700);
-           background: rgb(230 245 235 / .8); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 22%, transparent); }
-  .saldo .d { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulso-saldo 2.4s ease-in-out infinite; }
-  @keyframes pulso-saldo { 0%, 100% { box-shadow: 0 0 0 0 rgb(0 188 51 / .45); } 50% { box-shadow: 0 0 0 4px rgb(0 188 51 / 0); } }
-  .saldo.baixo { background: rgb(251 241 227 / .85); color: var(--warn); box-shadow: inset 0 0 0 1px rgb(168 91 6 / .2); }
+  .top > * { position: relative; }
+  .top::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px;
+                background: linear-gradient(120deg, rgb(255 255 255 / .9), rgb(0 188 51 / .18) 45%, rgb(255 255 255 / .6));
+                -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
 
-  /* o logo de antes (quadrado escuro com o L. verde), o mesmo do analista */
-  .brand-mark { width: 30px; height: 30px; border-radius: 9px; background: var(--ink); color: #fff; display: grid; place-items: center;
-                font-weight: 700; font-size: 13px; letter-spacing: -.02em; flex: none; }
-  .brand-mark b { color: var(--brand); }
-  .marca b { display: block; font-weight: 700; font-size: 14px; letter-spacing: -.02em; line-height: 1.2; }
-  .marca small { display: block; color: var(--ink-3); font-size: 12px; }
-  .saldo { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; font-weight: 500;
-           letter-spacing: .04em; text-transform: uppercase; padding: 4px 9px; border-radius: 6px; background: var(--mint); color: var(--brand-700); }
-  .saldo .d { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-  .saldo.baixo { background: var(--warn-soft); color: var(--warn); }
+  /* marca: o logo de antes (quadrado escuro com o "L." verde, o mesmo do analista), sempre numa linha só */
+  .brand-mark { width: 36px; height: 36px; border-radius: 11px; background: radial-gradient(120% 120% at 20% 0%, #1E2B24, var(--ink) 60%);
+                color: #fff; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; flex: none;
+                font-weight: 700; font-size: 15px; letter-spacing: -.04em; line-height: 1;
+                box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 6px 14px -8px rgb(12 24 17 / .55);
+                transition: transform .25s var(--ease-spring); }
+  .brand-mark b { color: var(--brand); text-shadow: 0 0 8px rgb(0 188 51 / .55); }
+  .top:hover .brand-mark { transform: rotate(-4deg) scale(1.04); }
+  .marca { display: flex; flex-direction: column; min-width: 0; }
+  .marca b { font-weight: 700; font-size: 14.5px; letter-spacing: -.02em; line-height: 1.2; display: flex; align-items: center; gap: 7px; }
+  .marca b .tag { font-family: var(--mono); font-size: 9.5px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px;
+                  border-radius: 5px; background: var(--mint); color: var(--brand-700); }
+  .marca small { color: var(--ink-3); font-size: 12px; margin-top: 1px; }
+
+  /* saldo: cartão com ícone de carteira, rótulo e valor */
+  .saldo { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; padding: 5px 12px 5px 6px; border-radius: 14px;
+           background: rgb(255 255 255 / .7); box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgba(30,41,59,.04);
+           transition: box-shadow .2s ease, transform .2s var(--ease-out); animation: subir .4s var(--ease-out) both .1s; }
+  .saldo:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent), 0 8px 20px -12px rgb(0 150 42 / .45); }
+  .saldo .bolso { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--mint); color: var(--brand-700); position: relative; }
+  .saldo .bolso svg { width: 16px; height: 16px; }
+  .saldo .bolso::after { content: ""; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand);
+                         border: 2px solid #fff; animation: pulso-saldo 2.4s ease-in-out infinite; }
+  @keyframes pulso-saldo { 0%, 100% { box-shadow: 0 0 0 0 rgb(0 188 51 / .45); } 50% { box-shadow: 0 0 0 4px rgb(0 188 51 / 0); } }
+  .saldo .txt { display: flex; flex-direction: column; line-height: 1.15; }
+  .saldo .txt small { font-size: 10.5px; color: var(--ink-3); font-weight: 500; }
+  .saldo .txt b { font-size: 14px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .saldo.baixo .bolso { background: var(--warn-soft); color: var(--warn); }
+  .saldo.baixo .bolso::after { background: var(--warn); animation: none; }
+  .saldo.baixo .txt b { color: var(--warn); }
+  @media (max-width: 420px) { .marca small { display: none; } }
 
   /* a tela fica no centro da janela (dono, 16/12); quando passa da altura, rola normalmente */
   .page { width: 100%; max-width: 760px; margin: auto; padding: 24px 20px 36px; animation: subir .32s var(--ease-out) both; }
@@ -204,8 +221,30 @@
          transition: border-color .15s ease, box-shadow .2s ease; }
   textarea.inp { min-height: 120px; line-height: 1.55; }
   .inp:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgb(0 188 51 / .15); }
-  .marcar { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; user-select: none; }
-  .marcar input { width: 16px; height: 16px; accent-color: var(--brand); }
+  /* "salvar como modelo": cartão com interruptor (o .sw-t do painel); ligado, abre o nome dentro do cartão */
+  .salvar { border: 1.5px solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden;
+            transition: border-color .2s ease, background .25s ease, box-shadow .2s ease; }
+  .salvar:hover { border-color: var(--line-2); }
+  .salvar.on { border-color: color-mix(in srgb, var(--brand) 45%, transparent); background: linear-gradient(160deg, var(--mint), var(--surface) 75%);
+               box-shadow: 0 8px 20px -14px rgb(0 150 42 / .5); }
+  .salvar-l { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: transparent; text-align: left; }
+  .salvar-l .ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--surface-2); color: var(--ink-2);
+                  box-shadow: inset 0 0 0 1px var(--line); transition: background .2s ease, color .2s ease, transform .3s var(--ease-spring); }
+  .salvar-l .ic svg { width: 16px; height: 16px; }
+  .salvar.on .salvar-l .ic { background: var(--brand); color: #fff; box-shadow: none; transform: rotate(-6deg) scale(1.05); }
+  .salvar-l .tx { flex: 1; min-width: 0; }
+  .salvar-l b { display: block; font-size: 13.5px; }
+  .salvar-l small { display: block; font-size: 12px; color: var(--ink-3); }
+  .sw-t { width: 38px; height: 22px; border-radius: 99px; background: var(--surface-3); position: relative; flex: none; transition: background-color .2s ease; }
+  .sw-t::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+                 box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .25s var(--ease-spring); }
+  .salvar.on .sw-t { background: var(--brand); }
+  .salvar.on .sw-t::after { transform: translateX(16px); }
+  .salvar-nome { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s var(--ease-out); }
+  .salvar.on .salvar-nome { grid-template-rows: 1fr; }
+  .salvar-nome > div { overflow: hidden; }
+  .salvar-nome .field { padding: 0 14px 14px 60px; opacity: 0; transform: translateY(-4px); transition: opacity .2s ease, transform .3s var(--ease-out); }
+  .salvar.on .salvar-nome .field { opacity: 1; transform: none; transition-delay: .08s; }
 
   /* histórico */
   .hist { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; animation: subir .3s var(--ease-out) both;
@@ -267,11 +306,32 @@
                 border: 1px solid var(--line); font-size: 13px; color: var(--ink-2); animation: subir .3s var(--ease-out) both .08s; }
   .custo-real b { font-family: var(--mono); color: var(--ink); font-weight: 500; }
   .custo-real .sp { flex: 1; }
-  .estimativa { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; padding: 12px 14px; border-radius: var(--r); background: var(--surface-2);
-                border: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
-  .estimativa b { font-family: var(--mono); color: var(--ink); font-weight: 500; text-align: right; }
-  .estimativa .grande { font-size: 15px; color: var(--brand-700); }
-  .estimativa small { grid-column: 1 / -1; color: var(--ink-3); font-size: 12px; margin-top: 4px; }
+  /* caixa de custo (dono, 16/12): o valor em destaque, três números e quanto do saldo o resumo usa */
+  .estimativa { border: 1px solid var(--line); border-radius: var(--r-lg); background: linear-gradient(160deg, var(--surface-2), var(--surface) 80%);
+                overflow: hidden; animation: subir .3s var(--ease-out) both .05s; }
+  .est-topo { display: flex; align-items: center; gap: 12px; padding: 14px 16px 12px; }
+  .est-topo .moeda { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--mint); color: var(--brand-700);
+                     box-shadow: 0 0 0 5px color-mix(in srgb, var(--brand) 7%, transparent); animation: marcar .5s var(--ease-spring) both .12s; }
+  .est-topo .moeda svg { width: 19px; height: 19px; }
+  .est-topo .tx { flex: 1; min-width: 0; }
+  .est-topo small { display: block; font-size: 12px; color: var(--ink-3); font-weight: 500; }
+  .est-topo strong { display: block; font-size: 22px; letter-spacing: -.03em; line-height: 1.15; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .est-topo strong span { font-size: 13px; color: var(--ink-3); font-weight: 500; margin-right: 2px; }
+  .est-topo .selo { font-family: var(--mono); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px;
+                    background: var(--mint); color: var(--brand-700); }
+  .est-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 16px 12px; }
+  .est-nums div { padding: 9px 10px; border-radius: 11px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+  .est-nums small { display: block; font-size: 11px; color: var(--ink-3); }
+  .est-nums b { display: block; font-size: 14px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; color: var(--ink); margin-top: 1px; }
+  .est-barra { padding: 0 16px 12px; }
+  .est-barra .trilho { height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+  .est-barra .uso { height: 100%; min-width: 6px; border-radius: inherit; background: linear-gradient(90deg, var(--brand), var(--brand-700));
+                    transform-origin: left; animation: encher .7s var(--ease-out) both .2s; }
+  @keyframes encher { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  .est-barra small { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); margin-top: 5px; }
+  .est-nota { display: flex; gap: 8px; align-items: flex-start; padding: 10px 16px; border-top: 1px solid var(--line); background: rgb(248 250 249 / .8);
+              font-size: 12px; color: var(--ink-3); }
+  .est-nota svg { width: 14px; height: 14px; margin-top: 1px; color: var(--ink-3); }
   .feito { display: flex; align-items: center; gap: 8px; color: var(--brand-700); font-weight: 600; font-size: 13px; }
   .feito i { width: 22px; height: 22px; border-radius: 50%; background: var(--mint); display: grid; place-items: center; animation: marcar .45s var(--ease-spring) both; }
   .feito i svg { width: 13px; height: 13px; }
@@ -295,7 +355,7 @@
 <body>
 <header class="top">
   <span class="brand-mark" aria-hidden="true">L<b>.</b></span>
-  <span class="marca"><b>Law IA</b><small>Resumo de conversas</small></span>
+  <span class="marca"><b>Resumo de conversas</b><small>Law IA · lê a conversa e anota no atendimento</small></span>
   <span class="saldo" id="saldo" hidden></span>
 </header>
 <main class="page" id="raiz"><div class="gerando"><div class="giro"></div><span>Carregando…</span></div></main>
@@ -394,7 +454,9 @@
     const s = estado.situacao;
     const saldo = document.getElementById("saldo");
     if (typeof estado.saldo_brl === "number") {
-      saldo.hidden = false; saldo.innerHTML = `<span class="d"></span>Saldo ${brl(estado.saldo_brl)}`;
+      saldo.hidden = false;
+      saldo.title = "Saldo de IA do escritório: cada resumo sai daqui";
+      saldo.innerHTML = `<span class="bolso">${svg('<path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-3"/><path d="M21 12h-4a2 2 0 0 0 0 4h4z"/>')}</span><span class="txt"><small>${estado.saldo_brl <= 5 ? "Saldo baixo" : "Saldo de IA"}</small><b>${brl(estado.saldo_brl)}</b></span>`;
       saldo.classList.toggle("baixo", estado.saldo_brl <= 5);
     }
     if (s === "sem_ids") return bloqueio(I.alerta, "Abra pelo atendimento", "Use o botão do CRM dentro da conversa do lead para gerar resumos.");
@@ -511,10 +573,22 @@
     const e = est(codigo);
     if (!e) return `<div class="alerta" style="margin:0;background:var(--surface-2);color:var(--ink-2)">${I.alerta}<div>Usa os créditos de IA do escritório.</div></div>`;
     if (!e.mensagens) return `<div class="alerta" style="margin:0">${I.alerta}<div>Não há mensagens neste período. Nada será cobrado.</div></div>`;
-    const saldo = typeof estado.saldo_brl === "number" ? `<span>Saldo depois</span><b>≈ ${brl(estado.saldo_brl - e.brl)}</b>` : "";
-    return `<div class="estimativa"><span>Custo estimado</span><b class="grande">≈ ${reais(e.brl)}</b>
-      <span>Tamanho da leitura</span><b>${milhar(e.mensagens)} mensagens · ≈ ${milhar(e.tokens)} tokens</b>${saldo}
-      <small>Sai do saldo de IA do escritório${ids.id_do_atendimento ? " e o resumo entra como nota no atendimento" : ""}. O valor exato aparece quando o resumo ficar pronto.</small></div>`;
+    const temSaldo = typeof estado.saldo_brl === "number";
+    const valor = reais(e.brl).replace("R$", "").trim();
+    const fatia = temSaldo && estado.saldo_brl > 0 ? Math.min(100, (e.brl / estado.saldo_brl) * 100) : 0;
+    const pct = fatia < 0.1 ? "menos de 0,1%" : fatia.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
+    return `<div class="estimativa">
+      <div class="est-topo"><span class="moeda">${svg('<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.4-.9-1.4-1.5-2.5-1.5-1.5 0-2.5.8-2.5 2s1 1.7 2.5 2 2.5.8 2.5 2-1 2-2.5 2c-1.1 0-2.1-.6-2.5-1.5M12 6.5v1.5M12 16v1.5"/>')}</span>
+        <span class="tx"><small>Custo estimado deste resumo</small><strong><span>≈ R$</span>${valor}</strong></span><span class="selo">Estimativa</span></div>
+      <div class="est-nums">
+        <div><small>Mensagens lidas</small><b>${milhar(e.mensagens)}</b></div>
+        <div><small>Tokens</small><b>≈ ${milhar(e.tokens)}</b></div>
+        <div><small>Saldo depois</small><b>${temSaldo ? "≈ " + brl(estado.saldo_brl - e.brl) : "—"}</b></div>
+      </div>
+      ${temSaldo ? `<div class="est-barra"><div class="trilho"><div class="uso" style="width:${Math.max(fatia, 1.5)}%"></div></div>
+        <small><span>Usa ${pct} do saldo</span><span>Saldo ${brl(estado.saldo_brl)}</span></small></div>` : ""}
+      <div class="est-nota">${I.alerta}<span>Sai do saldo de IA do escritório${ids.id_do_atendimento ? " e o resumo entra como nota no atendimento" : ""}. O valor exato aparece quando o resumo ficar pronto.</span></div>
+    </div>`;
   }
 
   function confirmar(nome, ic, pedido) {
@@ -530,18 +604,31 @@
     modal({ titulo: "Resumo personalizado", sub: "Escreva com suas palavras o que a IA deve extrair ou como quer o resumo.",
       corpo: `<div class="field"><label for="m-pedido">O que você quer saber</label>
           <textarea class="inp" id="m-pedido" maxlength="2000" placeholder="Ex.: Pegue todos os dados passados pelo lead."></textarea></div>
-        <label class="marcar"><input type="checkbox" id="m-salvar"> Salvar como modelo do escritório</label>
-        ${caixaEstimativa("modelo")}
-        <div class="field" id="m-nome-campo" hidden><label for="m-nome">Nome do modelo</label>
-          <input class="inp" type="text" id="m-nome" maxlength="60" placeholder="Ex.: Dados do lead"></div>`,
+        <div class="salvar" id="m-salvar-c">
+          <button type="button" class="salvar-l" id="m-salvar" role="switch" aria-checked="false">
+            <span class="ic">${I.proprio}</span>
+            <span class="tx"><b>Salvar como modelo do escritório</b><small>Fica na aba Modelos para toda a equipe usar em outros leads</small></span>
+            <span class="sw-t" aria-hidden="true"></span>
+          </button>
+          <div class="salvar-nome"><div><div class="field"><label for="m-nome">Nome do modelo</label>
+            <input class="inp" type="text" id="m-nome" maxlength="60" placeholder="Ex.: Dados do lead" tabindex="-1"></div></div></div>
+        </div>
+        ${caixaEstimativa("modelo")}`,
       pe: `<span class="sp"></span><button class="btn ghost" id="m-nao">Cancelar</button><button class="btn pri" id="m-sim">${I.pers} Gerar resumo</button>` });
     $("m-pedido").focus();
-    $("m-salvar").onchange = (e) => { $("m-nome-campo").hidden = !e.target.checked; if (e.target.checked) $("m-nome").focus(); };
+    let salvar = false;
+    $("m-salvar").onclick = () => {
+      salvar = !salvar;
+      $("m-salvar-c").classList.toggle("on", salvar);
+      $("m-salvar").setAttribute("aria-checked", String(salvar));
+      $("m-nome").tabIndex = salvar ? 0 : -1;
+      if (salvar) setTimeout(() => $("m-nome").focus(), 180);
+    };
     $("m-nao").onclick = fechar;
     $("m-sim").onclick = async () => {
       const ped = $("m-pedido").value.trim(), nome = $("m-nome").value.trim();
       if (!ped) return aviso("Escreva o que você quer no resumo.", true);
-      if ($("m-salvar").checked) {
+      if (salvar) {
         if (!nome) return aviso("Dê um nome ao modelo.", true);
         const r = await chamar("pedidos", { titulo: nome, pedido: ped });
         if (!r.ok) return aviso(r.erro || "Não consegui salvar o modelo.", true);
