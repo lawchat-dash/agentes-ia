@@ -98,6 +98,8 @@ function haQuanto(iso?: string | null): string {
 const SITUACAO_CONTA: Record<string, [string, string]> = { ativo: ["ok", "ativo"], suspenso: ["warn", "suspenso"], encerrado: ["", "cancelada"] };   // 12/12: encerrada = cancelada na LawChat (sincronização)
 const WEBHOOK: Record<string, [string, string]> = { synced: ["ok", "synced"], pending: ["warn", "pending"], error: ["bad", "error"] };
 type FiltroAgente = "todos" | "habilitado" | "desativado";
+/** 16/12 (dono): a lista abre só com as contas ativas; "desativadas" = suspensas e canceladas. */
+type FiltroSituacao = "ativas" | "desativadas" | "todas";
 
 // --------------------------------------------------------------------------- conferência ao vivo das contas
 interface ItemConferencia { codigo: string; nome: string; situacao: "ok" | "aviso" | "erro"; detalhe: string }
@@ -176,6 +178,7 @@ export function TelaAdminEscritorios() {
   const [sync, setSync] = useState<ResultadoSync | null>(null);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<FiltroAgente>("todos");
+  const [situacao, setSituacao] = useState<FiltroSituacao>("ativas");
   const [habilitar, setHabilitar] = useState<Linha | null>(null);
   const [passos, setPassos] = useState<Linha | null>(null);
   const [acesso, setAcesso] = useState<{ linha: Linha; email?: string; nome?: string } | null>(null);
@@ -194,6 +197,8 @@ export function TelaAdminEscritorios() {
   const filtradas = useMemo(() => {
     const b = busca.trim().toLowerCase();
     return linhas.filter((l) => {
+      if (situacao === "ativas" && l.situacao !== "ativo") return false;
+      if (situacao === "desativadas" && l.situacao === "ativo") return false;
       if (filtro === "habilitado" && !l.agente_habilitado) return false;
       if (filtro === "desativado" && l.agente_habilitado) return false;
       if (!b) return true;
@@ -201,7 +206,7 @@ export function TelaAdminEscritorios() {
       return [l.nome, c.razao_social, c.documento, c.documento_formatado, c.email_contato]
         .some((v) => v && String(v).toLowerCase().includes(b));
     });
-  }, [linhas, busca, filtro]);
+  }, [linhas, busca, filtro, situacao]);
 
   const status = useMemo(() => {
     const erros = linhas.filter((l) => l.webhook === "error").length;
@@ -261,6 +266,11 @@ export function TelaAdminEscritorios() {
           <p>{filtradas.length === total ? `${total} ${total === 1 ? "conta" : "contas"} no total` : `${filtradas.length} de ${total} contas`}</p>
         </div>
         <div className="act" style={{ alignItems: "center" }}>
+          <select className="inp" style={{ width: "auto" }} value={situacao} onChange={(e) => setSituacao(e.target.value as FiltroSituacao)} aria-label="Filtrar por situação da conta">
+            <option value="ativas">Contas: ativas ({linhas.filter((l) => l.situacao === "ativo").length})</option>
+            <option value="desativadas">Contas: desativadas ({linhas.filter((l) => l.situacao !== "ativo").length})</option>
+            <option value="todas">Contas: todas ({linhas.length})</option>
+          </select>
           <select className="inp" style={{ width: "auto" }} value={filtro} onChange={(e) => setFiltro(e.target.value as FiltroAgente)} aria-label="Filtrar por Função de agente">
             <option value="todos">Função de agente: todos</option>
             <option value="habilitado">Função de agente: habilitado</option>
