@@ -156,6 +156,20 @@
   .ia .txt.erro { font-size: 14px; color: var(--bad); background: var(--bad-soft); padding: 10px 14px; border-radius: 12px; }
   .ia .txt.aviso-ia { font-size: 14px; color: var(--warn); background: var(--warn-soft); padding: 10px 14px; border-radius: 12px; }
 
+  /* plano abaixo do Ouro: no lugar da resposta, um cartão grande do plano Ouro */
+  .plano { position: relative; overflow: hidden; border: 1px solid #EBD9B4; border-radius: 22px; padding: 22px 22px 20px;
+           background: linear-gradient(160deg, #FFFBF2 0%, #FFFFFF 55%); box-shadow: 0 18px 44px -26px rgba(120,80,10,.35);
+           animation: sobe .45s var(--ease) both; }
+  .plano .selo { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #8A5A0B;
+                 background: #FBEFD5; border-radius: 999px; padding: 4px 10px; }
+  .plano h3 { margin: 14px 0 6px; font-size: 20px; letter-spacing: -.025em; line-height: 1.2; }
+  .plano h3 em { font-family: var(--serif); font-style: italic; font-weight: 400; color: #A8700F; font-size: 1.1em; }
+  .plano p { margin: 0 0 14px; color: var(--ink-2); font-size: 14px; }
+  .plano ul { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+  .plano li { display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; color: var(--ink-2); }
+  .plano li svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: #A8700F; }
+  .plano .nota { font-size: 12.5px; color: var(--ink-3); border-top: 1px solid #F0E6D2; padding-top: 12px; margin: 0; }
+
   /* barra de ações da resposta (ícones com dica) */
   .acoes { display: flex; align-items: center; gap: 2px; margin-top: 8px; margin-left: -6px; }
   .acao { position: relative; width: 30px; height: 30px; display: grid; place-items: center; background: transparent; border: 0; border-radius: 8px;
@@ -319,7 +333,7 @@ if (chave) HISTORICO.searchParams.set('chave', chave);
 const cabecalhos = extra => Object.assign(chave ? { 'x-chave': chave } : {}, extra || {});
 if (!temContexto) { $('aviso').hidden = false; $('lead').classList.add('sem'); $('leadTxt').textContent = 'Sem lead aberto'; }
 
-let consulta = [], ocupado = false;
+let consulta = [], ocupado = false, planoInferior = false;
 let modo = (() => { try { return localStorage.getItem('lawia_modo') || 'rapido'; } catch { return 'rapido'; } })();
 if (!MODOS.some(m => m.id === modo)) modo = 'rapido';
 
@@ -378,6 +392,7 @@ form.addEventListener('submit', async e => {
   if (!texto || ocupado || !temContexto || document.body.classList.contains('bloqueado')) return;
   menu(false); modoConversa(); limparSeguir();
   addEu(texto);
+  if (planoInferior) { pergunta.value = ''; altura(); return cartaoPlano(); }
   const ia = addIa(texto);
   pergunta.value = ''; ocupado = true; altura(); enviar.classList.add('carrega');
   try {
@@ -387,6 +402,7 @@ form.addEventListener('submit', async e => {
     const txt = (await r.text()).trim();
     if (!r.ok) throw new Error(txt || `Erro ${r.status}`);
     const situacao = r.headers.get('x-analista-situacao');
+    if (situacao === '403') { planoInferior = true; ia.remove(); return cartaoPlano(); }
     const aviso = !!situacao && situacao !== '200';
     preencher(ia, txt || 'Resposta vazia.', aviso ? 'aviso' : null, texto, null, { id: r.headers.get('x-analista-id') });
     if (!aviso) consulta.push({ pergunta: texto, resposta: txt });
@@ -526,6 +542,25 @@ async function avaliar(acoes, b, id, nota) {
                            body: JSON.stringify({ id_pergunta: id, nota: novo, ...ctx }) });
   } catch {}
 }
+// Cartão grande do plano Ouro, no lugar da resposta (nada é enviado à IA, sem custo).
+function cartaoPlano() {
+  const el = document.createElement('div');
+  el.className = 'ia';
+  const ok = svg('<path d="M20 6 9 17l-5-5"/>');
+  el.innerHTML = `<div class="av">${AV}</div><div class="corpo"><div class="plano" role="status">
+      <span class="selo">🥇 Plano Ouro</span>
+      <h3>O analista de conversa faz parte do <em>plano Ouro</em></h3>
+      <p>O seu plano atual não inclui o Law IA · Analista de conversa. Com o Ouro (ou o Diamante), a equipe pergunta
+         sobre qualquer lead atendido pela IA e recebe a resposta na hora.</p>
+      <ul>
+        <li>${ok}<span>Resumo, objeções e onde o lead parou, citando o que ele disse</span></li>
+        <li>${ok}<span>Sugestão de como responder o lead para fechar o contrato</span></li>
+        <li>${ok}<span>Histórico das perguntas de cada lead, para toda a equipe</span></li>
+      </ul>
+      <p class="nota">Fale com a equipe LawChat para mudar de plano.</p>
+    </div></div>`;
+  fio.appendChild(el); rolar();
+}
 function limparSeguir() { fio.querySelectorAll('.seguir').forEach(s => s.remove()); }
 function rolar() { main.scrollTo({ top: main.scrollHeight, behavior: MOVE ? 'smooth' : 'auto' }); }
 
@@ -548,8 +583,7 @@ async function abrir() {
     if (r.ok) {
       const d = await r.json();
       if (d.situacao === 'sem_ia') return bloquear();
-      if (d.situacao === 'sem_plano') return bloquear('Disponível a partir do plano Ouro',
-        'O Law IA · Analista de conversa faz parte dos planos Ouro e Diamante. Fale com a equipe LawChat para mudar de plano.', 'Plano sem acesso');
+      if (d.situacao === 'sem_plano') { planoInferior = true; return; }   // a tela abre normal; o aviso vem na resposta
       itens = d.itens || [];
     }
   } catch {}
