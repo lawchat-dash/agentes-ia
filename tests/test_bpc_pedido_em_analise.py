@@ -216,6 +216,11 @@ def test_texto_do_anuncio_de_negado_nao_e_historia_do_lead():
     e2 = entrada(["pedi em 2024 e negaram por falta de laudo"], prod=BPC, historico=[{"autor": "lead", "texto": abertura}])
     assert not turno._supoe_negado(e2, turno.Saida(), ["Sinto muito pela negativa. Quando foi?"])
     assert extrator._ANUNCIO_DE_NEGADO.search(extrator.normalizar(abertura))
+    # 2ª rodada: o verificador de repetição não pode usar o anúncio como resposta à pergunta do pedido
+    pergunta = "E vocês já chegaram a pedir esse BPC no INSS antes, ou seria o primeiro pedido?"
+    assert turno._prova_e_o_anuncio(e, pergunta, "BPC/LOAS negado")
+    assert not turno._prova_e_o_anuncio(e2, pergunta, "negaram por falta de laudo")
+    assert not turno._prova_e_o_anuncio(e, "Qual é o nome do seu filho?", "BPC/LOAS negado")
 
 
 def test_pedido_ja_respondido_nao_e_perguntado_de_novo():

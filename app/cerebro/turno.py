@@ -1778,6 +1778,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 verificacao = None
             if verificacao is not None and _resumo_novo(entrada, mensagens):
                 verificacao = None     # o resumo "Deixa eu confirmar... É isso?" é a confirmação do roteiro, não repetição
+            if verificacao is not None and _prova_e_o_anuncio(entrada, verificacao.pergunta, verificacao.prova):
+                verificacao = None     # o anúncio "BPC/LOAS negado" não responde se já pediram (Karina, 16/12)
             motivo_do_lead = (catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois)
                               if verificacao is not None and destino == "desqualificado" else None)
             if motivo_do_lead and _tentativa == 0 and any(
@@ -3517,14 +3519,28 @@ ORIENTACAO_SUPOS_NEGADO = ("O lead ainda não disse que teve pedido negado ou co
                            "não foi respondida, pergunte só: \"" + PERGUNTA_DO_PEDIDO_BPC + "\"; senão, siga o roteiro.")
 
 
+def _lead_falou_de_negado(entrada: Entrada) -> bool:
+    """O lead contou negativa ou corte com as próprias palavras (o texto pronto do anúncio não conta)."""
+    falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas)
+    sem_anuncio = re.sub(r"especialista em [^.!?]{0,30}\b(?:negad|cortad)\w*", " ", normalizar_texto(" ".join(falas)))
+    return bool(_LEAD_FALOU_DE_NEGADO.search(sem_anuncio))
+
+
 def _supoe_negado(entrada: Entrada, saida: Saida, textos_ia: list[str]) -> bool:
     if not _FALA_DE_NEGADO.search(normalizar_texto(" ".join(textos_ia))):
         return False
     if str(saida.fatos_depois.get("pedido_bpc") or "").lower() in ("negado", "cortado"):
         return False
-    falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas)
-    sem_anuncio = re.sub(r"especialista em [^.!?]{0,30}\b(?:negad|cortad)\w*", " ", normalizar_texto(" ".join(falas)))
-    return not _LEAD_FALOU_DE_NEGADO.search(sem_anuncio)
+    return not _lead_falou_de_negado(entrada)
+
+
+def _prova_e_o_anuncio(entrada: Entrada, pergunta: str, prova: str) -> bool:
+    """Simulação Karina (16/12, 2ª rodada): o verificador de repetição tomava o texto do anúncio ("BPC/LOAS negado")
+    como resposta a "já pediram antes ou é o primeiro pedido?" e barrava a pergunta que a trava do anúncio manda
+    fazer; as duas travas brigavam e a resposta era refeita duas vezes."""
+    return (bool(_PERGUNTOU_DO_PEDIDO.search(normalizar_texto(pergunta or "")))
+            and bool(_LEAD_FALOU_DE_NEGADO.search(normalizar_texto(prova or "")))
+            and not _lead_falou_de_negado(entrada))
 
 
 # Simulação Karina (16/12): depois de desqualificar pela pensão por morte da criança (regra do escritório), o
