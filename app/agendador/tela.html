@@ -705,8 +705,13 @@
 
   /* Igual ao Resumo de conversas (dono, 16/12): fundo branco sem brilho verde, topo liso até 1080 px, conteúdo até
      1080 px no centro vertical do pop-up, cartões, ícones e letras do mesmo tamanho. */
-  body { background: #fff; font-size: 15px; }
+  /* fundo num cinza claro neutro (sem verde) para os cartões brancos se destacarem (dono, 16/12) */
+  body { background: #F5F6F8; font-size: 15px; }
   body::before { display: none; }
+  /* janela aberta: escurece de leve com desfoque, e a janela branca flutua por cima */
+  .ov { background: rgb(15 23 42 / .16); -webkit-backdrop-filter: blur(5px) saturate(1.1); backdrop-filter: blur(5px) saturate(1.1); }
+  .modal { border: 1px solid rgb(15 23 42 / .06); box-shadow: 0 2px 6px rgb(15 23 42 / .06), 0 30px 70px -24px rgb(15 23 42 / .35); }
+  .modal-f { background: #F8F9FB; }
   .top { position: sticky; top: 0; z-index: 5; width: min(1080px, calc(100% - 16px)); margin: 8px auto 0; padding: 10px 14px;
          border-radius: 14px; background: rgb(255 255 255 / .94); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
          border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(30,41,59,.04); animation: subir .3s var(--ease-out) both; }
