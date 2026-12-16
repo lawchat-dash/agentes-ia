@@ -5,6 +5,7 @@ real, modelos do escritório e o app HTTP com leitor, modelo e Helena falsos.
 Com AGENTESIA_TESTE_PG_URL: o histórico por atendimento, os modelos de verdade (028), o preço e a régua do plano.
 """
 
+import json
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -382,4 +383,114 @@ async def test_banco_historico_pedidos_e_plano():
         finally:
             await pool.execute("delete from agentesia_escritorios where id = $1::uuid", id_esc)
     finally:
+        await fechar_pool(pool)
+
+
+# ----------------------------------------------------------------------------- ponta a ponta (dono, 16/12)
+@pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+async def test_ponta_a_ponta_nota_na_helena_e_cobranca_no_saldo():
+    """O caminho inteiro com o banco de verdade e o cliente real da Helena (só a rede é falsa): conta Ouro com saldo,
+    lead da IA com conversa. Gera pela API → a nota sai para /chat/v1/session/{atendimento}/note com o token do cofre e
+    o custo na assinatura → a chamada entra no consumo como 'resumo_atendimento' (R$ pelo gatilho) → o débito em lote
+    tira do saldo → o histórico do atendimento mostra o resumo com o custo. Prata e lead sem IA: nada sai, nada cobra."""
+    import asyncpg
+    from pathlib import Path
+
+    from app.canal.helena import ClienteHelena
+    from app.resumo_conversa.banco import LeitorResumo, fechar_pool
+
+    pool = await asyncpg.create_pool(URL, min_size=1, max_size=3, statement_cache_size=0)
+    pedidos_helena: list[httpx.Request] = []
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        pedidos_helena.append(pedido)
+        return httpx.Response(200, json={"id": "nota-1"})
+
+    helena = ClienteHelena("https://api.helena.teste", http=httpx.AsyncClient(transport=httpx.MockTransport(responder)))
+    try:
+        await pool.execute((Path(__file__).parents[1] / "db" / "migracoes" / "028_agentesia_resumos.sql").read_text(encoding="utf-8"))
+        conta, contato_helena = str(uuid.uuid4()), str(uuid.uuid4())
+        segredo = await pool.fetchval("select vault.create_secret('token-do-escritorio', 'helena')")
+        esc = str(await pool.fetchval(
+            """insert into agentesia_escritorios (nome, id_conta_helena, id_segredo_helena)
+               values ('Escritório Ouro', $1::uuid, $2) returning id""", conta, segredo))
+        ouro = await pool.fetchval("select id from agentesia_planos where codigo = 'master'")
+        prata = await pool.fetchval("select id from agentesia_planos where codigo = 'pro'")
+        await pool.execute(
+            """insert into agentesia_carteiras (id_escritorio, id_plano, modo, saldo_brl) values ($1::uuid, $2, 'pre_pago', 50)
+               on conflict (id_escritorio) do update set id_plano = excluded.id_plano, modo = 'pre_pago', saldo_brl = 50""", esc, ouro)
+        canal = await pool.fetchval("insert into agentesia_canais (id_escritorio, numero_normalizado) values ($1, $2) returning id",
+                                    esc, "5531" + str(uuid.uuid4().int)[:9])
+        agente = await pool.fetchval("insert into agentesia_agentes (id_escritorio, id_canal, nome, produto) values ($1, $2, 'Júlia', 'bpc') returning id",
+                                     esc, canal)
+        contato = await pool.fetchval("insert into agentesia_contatos (id_escritorio, id_contato_helena, nome) values ($1, $2, 'João') returning id",
+                                      esc, contato_helena)
+        lead = await pool.fetchval(
+            """insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_sessao_helena)
+               values ($1, $2, $3, $4, 'sessao-aberta') returning id""", esc, contato, canal, agente)
+        agora = datetime.now(timezone.utc)
+        await pool.executemany(
+            "insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, $3, 'texto', $4, $5)",
+            [(esc, lead, "lead", "Oi, meu filho tem autismo e quero o BPC", agora - timedelta(hours=30)),
+             (esc, lead, "ia", "Entendi! Qual a renda da família?", agora - timedelta(hours=29)),
+             (esc, lead, "lead", "Mandei o laudo agora", agora - timedelta(minutes=20))])
+        ids = {"id_da_conta": conta, "id_do_contato": contato_helena, "id_do_atendimento": "sessao-aberta", "nome_usuario": "Carla"}
+        leitor = LeitorResumo(pool)
+        app = criar_app(leitor, _modelo("Situação: BPC; laudo enviado.", custo_usd=0.004), helena)
+
+        async with _cliente(app) as c:
+            estado = (await c.get("/estado", params=ids)).json()
+            assert estado["situacao"] == "ok" and estado["saldo_brl"] == 50
+            assert estado["estimativas"]["1h"]["mensagens"] == 1 and estado["estimativas"]["total"]["mensagens"] == 3
+            assert 0 < estado["estimativas"]["total"]["brl"] < 1
+
+            r = (await c.post("/gerar", json={**ids, "tipo": "24h"})).json()
+            assert r["ok"] and r["nota_enviada"] and r["custo_brl"] > 0, r
+
+        # a nota foi para a Helena certa, com o token do escritório e o custo na assinatura
+        assert len(pedidos_helena) == 1
+        nota = pedidos_helena[0]
+        assert nota.method == "POST" and nota.url.path == "/chat/v1/session/sessao-aberta/note"
+        assert nota.headers["authorization"] == "Bearer token-do-escritorio"
+        texto = json.loads(nota.content)["text"]
+        assert texto.startswith("📝 Resumo da conversa · Últimas 24 horas\n\nSituação: BPC; laudo enviado.")
+        assert "— Pedido por: Carla · Custo: R$ " in texto
+
+        # o gasto entrou no consumo do escritório com o papel do resumo, em R$ pelo gatilho
+        chamada = await pool.fetchrow(
+            "select papel, cobranca, custo_brl::float8 as brl, id_lead::text as lead from agentesia_chamadas_ia where id_escritorio = $1::uuid", esc)
+        assert chamada["papel"] == "resumo_atendimento" and chamada["cobranca"] == "pendente"
+        assert chamada["brl"] > 0 and chamada["lead"] == str(lead)
+        assert abs(chamada["brl"] - r["custo_brl"]) < 0.0001                     # a tela mostra o que vai sair do saldo
+
+        # o débito em lote tira do saldo
+        await pool.fetch("select * from agentesia_debitar_consumo($1::uuid)", esc)
+        saldo = await pool.fetchval("select saldo_brl::float8 from agentesia_carteiras where id_escritorio = $1::uuid", esc)
+        assert abs(saldo - (50 - chamada["brl"])) < 0.0001
+
+        # o histórico do atendimento mostra o resumo e o custo
+        async with _cliente(app) as c:
+            hist = (await c.get("/estado", params=ids)).json()["historico"]
+        assert [h["titulo"] for h in hist] == ["Últimas 24 horas"] and hist[0]["nota_enviada"]
+        assert abs(hist[0]["custo_brl"] - r["custo_brl"]) < 0.0001
+
+        # Prata: bloqueado antes de tudo, sem nota e sem custo
+        await pool.execute("update agentesia_carteiras set id_plano = $2 where id_escritorio = $1::uuid", esc, prata)
+        async with _cliente(app) as c:
+            assert (await c.get("/estado", params=ids)).json()["situacao"] == "sem_plano"
+            r = (await c.post("/gerar", json={**ids, "tipo": "total"})).json()
+        assert not r["ok"] and r["situacao"] == 403
+        assert len(pedidos_helena) == 1
+        assert await pool.fetchval("select count(*) from agentesia_chamadas_ia where id_escritorio = $1::uuid", esc) == 1
+
+        # Lead sem IA (agente tirado): bloqueado, sem nota e sem custo
+        await pool.execute("update agentesia_carteiras set id_plano = $2 where id_escritorio = $1::uuid", esc, ouro)
+        await pool.execute("update agentesia_leads set id_agente = null where id = $1", lead)
+        async with _cliente(app) as c:
+            assert (await c.get("/estado", params=ids)).json()["situacao"] == "sem_ia"
+            r = (await c.post("/gerar", json={**ids, "tipo": "total"})).json()
+        assert not r["ok"] and r["situacao"] == 409 and len(pedidos_helena) == 1
+    finally:
+        await helena.fechar()
+        await pool.execute("delete from agentesia_escritorios where nome = 'Escritório Ouro'")
         await fechar_pool(pool)
