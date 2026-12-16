@@ -533,12 +533,15 @@
   .bib-item:hover .bib-usar { opacity: 1; }
   .bib-vazio { font-size: 12.5px; color: var(--ink-3); padding: 8px 4px; }
   .janela-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px 16px; margin-bottom: 14px;
-                 border-radius: 18px; border: 1px solid color-mix(in srgb, #F97316 32%, transparent); --jc: #F97316; --jc-escuro: #C2410C; --jc-suave: #FFF1E6;
+                 border-radius: 18px; border: 1px solid color-mix(in srgb, var(--jc) 30%, transparent); --jc: var(--brand); --jc-escuro: var(--brand-700); --jc-suave: var(--mint);
+                 transition: border-color .6s ease, background .6s ease, box-shadow .6s ease;
                  background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--jc) 12%, #fff), var(--surface) 60%);
                  box-shadow: 0 1px 2px rgba(30,41,59,.04), 0 14px 30px -20px color-mix(in srgb, var(--jc) 60%, transparent);
                  animation: saltar .4s var(--ease-out) both; }
-  /* laranja (dono, 16/12); com menos de 1 h, puxa para o vermelho */
-  .janela-card.urgente { --jc: #E5484D; --jc-escuro: #B42318; --jc-suave: #FEECEC; border-color: color-mix(in srgb, #E5484D 35%, transparent); }
+  /* verde com folga (8 h ou mais), laranja ficando pouco (2 a 8 h), vermelho acabando (menos de 2 h) */
+  .janela-card.atencao { --jc: #F97316; --jc-escuro: #C2410C; --jc-suave: #FFF1E6; }
+  .janela-card.urgente { --jc: #E5484D; --jc-escuro: #B42318; --jc-suave: #FEECEC; }
+  .janela-card.urgente .jc-anel > span svg { animation: ic-respira 1.1s ease-in-out infinite; }
   .jc-anel { position: relative; width: 56px; height: 56px; }
   .jc-anel svg { width: 56px; height: 56px; transform: rotate(-90deg); }
   .jc-anel circle { fill: none; stroke-width: 5; stroke-linecap: round; }
@@ -819,12 +822,13 @@
   let relogioJanela = null;
   const restanteTxt = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60);
     return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; };
+  // Cor pelo tempo que falta (dono, 16/12): bastante = verde, ficando pouco = laranja, acabando = vermelho.
+  const corDaJanela = (resta) => (resta == null || resta >= 8 * 3600000 ? "folga" : resta >= 2 * 3600000 ? "atencao" : "urgente");
   function janelaCardHTML(ate) {
     const total = 24 * 3600000, resta = ate ? ate - new Date() : null;
     const fracao = resta == null ? 1 : Math.max(0, Math.min(1, resta / total));
     const C = 2 * Math.PI * 22;
-    const urgente = resta != null && resta < 3600000;
-    return `<div class="janela-card${urgente ? " urgente" : ""}" id="janela-card">
+    return `<div class="janela-card ${corDaJanela(resta)}" id="janela-card">
       <div class="jc-anel"><svg viewBox="0 0 52 52"><circle class="trilho" cx="26" cy="26" r="22"/>
         <circle class="valor" id="jc-valor" cx="26" cy="26" r="22" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - fracao)).toFixed(1)}"/></svg>
         <span>${I.relogio}</span></div>
@@ -851,7 +855,7 @@
       b.textContent = `fecha em ${restanteTxt(resta)}`;
       const C = 2 * Math.PI * 22;
       v.setAttribute("stroke-dashoffset", (C * (1 - Math.min(1, resta / 86400000))).toFixed(1));
-      card.classList.toggle("urgente", resta < 3600000);
+      card.classList.remove("folga", "atencao", "urgente"); card.classList.add(corDaJanela(resta));
     }, 30000);
   }
 
