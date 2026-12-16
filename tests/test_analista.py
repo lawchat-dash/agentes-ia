@@ -58,7 +58,7 @@ class LeitorFalso:
     async def planos(self, *, id_conta):
         return {"atual": {"nome": "Prata", "selo": "🥈"}, "liberam": [{"nome": "Ouro", "selo": "🥇"}, {"nome": "Diamante", "selo": "💎"}]}
 
-    async def tem_ia(self, *, id_conta, id_contato):
+    async def tem_ia(self, *, id_conta, id_contato, id_atendimento=None):
         return None if self.contexto is None else any(s.get("agente") for s in self.contexto.situacao)
 
 
@@ -270,6 +270,52 @@ async def test_http_historico_da_tela():
         assert (await cliente.get("/historico")).json() == {"itens": [], "situacao": "sem_ids"}
 
 
+async def test_plano_e_conferido_antes_de_ler_a_conversa():
+    """Revisão de 16/12: para plano abaixo do Ouro, nem lê a conversa (a leitura é a consulta mais pesada)."""
+    leitor = LeitorFalso(_contexto())
+    leitor.plano_ok = False
+    resposta = await servico.perguntar(leitor, ModeloFalso({}), CORPO)
+    assert resposta.status == 403 and leitor.pedidos == []
+
+
+async def test_profundo_tem_teto_proprio():
+    assert servico.MODOS["profundo"] == ("high", 16000) and servico.MODOS["equilibrado"][1] >= 6000
+
+
+async def test_link_assinado_por_conta(monkeypatch):
+    from app.analista import assinatura
+    monkeypatch.setenv("AGENTESIA_ANALISTA_SEGREDO", "s3gredo")
+    conta = CORPO["id_da_conta"]
+    certa = assinatura.assinar(conta)
+    assert assinatura.confere(conta, certa) and assinatura.confere(conta.upper(), certa)
+    assert not assinatura.confere(conta, assinatura.assinar(str(uuid.uuid4())))      # link de outra conta
+    assert not assinatura.confere(conta, "") and not assinatura.confere("", certa)
+    app = criar_app(LeitorFalso(_contexto()), ModeloFalso({servico.PAPEL: {"resposta": "ok"}}))
+    async with _cliente(app) as cliente:
+        assert (await cliente.post("/perguntar", json=CORPO)).status_code == 401
+        assert (await cliente.post("/perguntar", json={**CORPO, "assinatura": assinatura.assinar(str(uuid.uuid4()))})).status_code == 401
+        assert (await cliente.post("/perguntar", json=CORPO, headers={"x-assinatura": certa})).text == "ok"
+        assert (await cliente.get("/historico", params=CORPO)).status_code == 401
+        assert (await cliente.get("/historico", params={**CORPO, "assinatura": certa})).json()["situacao"] == "ok"
+        assert (await cliente.post("/avaliar", json={**CORPO, "id_pergunta": "x", "nota": 1})).status_code == 401
+    monkeypatch.delenv("AGENTESIA_ANALISTA_SEGREDO")
+    assert assinatura.confere(conta, None)                                           # sem segredo: como antes
+
+
+async def test_limite_de_perguntas_por_conta(monkeypatch):
+    monkeypatch.setenv("AGENTESIA_ANALISTA_POR_MINUTO", "2")
+    modelo = ModeloFalso({servico.PAPEL: lambda _s, _c: {"resposta": "ok"}})
+    app = criar_app(LeitorFalso(_contexto()), modelo)
+    async with _cliente(app) as cliente:
+        assert (await cliente.post("/perguntar", json=CORPO)).text == "ok"
+        assert (await cliente.post("/perguntar", json=CORPO)).text == "ok"
+        r = await cliente.post("/perguntar", json=CORPO)
+        assert r.text == servico.MUITAS_PERGUNTAS and r.headers["x-analista-situacao"] == "429"
+        outra = await cliente.post("/perguntar", json={**CORPO, "id_da_conta": str(uuid.uuid4())})
+        assert outra.text == "ok"                                                    # o limite é por conta
+    assert len(modelo.pedidos) == 3
+
+
 async def test_plano_abaixo_do_ouro_nao_usa_o_analista():
     """Dono, 16/12: só Ouro em diante. Prata (e Bronze, Prata Plus, sem plano) recebe o aviso, sem chamar a IA."""
     leitor = LeitorFalso(_contexto())
@@ -387,6 +433,12 @@ async def test_leitura_no_banco_de_verdade():
         assert await leitor.ler(id_conta=str(uuid.uuid4()), id_contato=contato, id_atendimento=None) is None
         assert await leitor.ler(id_conta="nao-e-uuid", id_contato=contato, id_atendimento=None) is None
         assert await leitor.tem_ia(id_conta=conta, id_contato=contato) is True              # um dos leads tem agente
+        # com o atendimento aberto achado, só o canal dele conta (mesma regra de ler): o lead2 (canal 2) não tem agente
+        await pool.execute("""update agentesia_leads set id_sessao_helena = 'sessao-2'
+                              where id_contato = (select id_contato from agentesia_leads where id = $1::uuid) and id <> $1::uuid""", lead)
+        assert await leitor.tem_ia(id_conta=conta, id_contato=contato, id_atendimento="sessao-2") is False
+        assert await leitor.tem_ia(id_conta=conta, id_contato=contato, id_atendimento="sessao-1") is True
+        assert await leitor.tem_ia(id_conta=conta, id_contato=contato, id_atendimento="nao-existe") is True
         # plano: sem plano não libera; Prata não; Ouro e Diamante sim
         assert await leitor.plano_liberado(id_conta=conta) is False
         for codigo, liberado in (("pro", False), ("pro_plus", False), ("master", True), ("enterprise", True)):
@@ -395,6 +447,12 @@ async def test_leitura_no_banco_de_verdade():
                                   on conflict (id_escritorio) do update set id_plano = excluded.id_plano""", esc, codigo)
             assert await leitor.plano_liberado(id_conta=conta) is liberado, codigo
             assert await leitor.plano_liberado(id_escritorio=esc) is liberado, codigo
+        # Ouro renomeado no catálogo: a régua cai na ordem padrão (40) e o Diamante continua liberado
+        await pool.execute("update agentesia_planos set codigo = 'ouro_novo' where codigo = 'master'")
+        try:
+            assert await leitor.plano_liberado(id_conta=conta) is True
+        finally:
+            await pool.execute("update agentesia_planos set codigo = 'master' where codigo = 'ouro_novo'")
         planos = await leitor.planos(id_conta=conta)
         assert planos["atual"]["nome"] == "Diamante" and [p["nome"] for p in planos["liberam"]] == ["Ouro", "Diamante"]
         assert await leitor.tem_ia(id_conta=str(uuid.uuid4()), id_contato=contato) is None

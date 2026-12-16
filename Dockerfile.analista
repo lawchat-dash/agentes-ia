@@ -7,8 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONIOENCODING=utf-8 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PORT=8000
+    PORT=8000 \
+    AGENTESIA_IA_TIMEOUT_S=150
 
+# 150 s por chamada (o padrão do motor é 60): o modo Profundo, com raciocínio alto numa conversa longa, passa de 60 s.
 WORKDIR /srv
 
 # Dependências de produção (pytest fica de fora da imagem).

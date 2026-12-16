@@ -200,7 +200,9 @@ class LeitorPostgres:
         async with self.pool.acquire() as conexao:
             async with conexao.transaction(readonly=True):
                 return bool(await conexao.fetchval(
-                    """select coalesce(p.ordem >= (select m.ordem from agentesia_planos m where m.codigo = $3), false)
+                    # Sem o plano de código PLANO_MINIMO no catálogo (renomeado ou apagado), a régua é a ordem padrão do
+                    # Ouro (40), para o Diamante não perder o acesso calado (revisão de 16/12).
+                    """select coalesce(p.ordem >= coalesce((select m.ordem from agentesia_planos m where m.codigo = $3), 40), false)
                        from agentesia_escritorios e
                        join agentesia_carteiras c on c.id_escritorio = e.id
                        join agentesia_planos p on p.id = c.id_plano
@@ -219,12 +221,13 @@ class LeitorPostgres:
                        where e.id_conta_helena = $1::uuid limit 1""", id_conta) if id_conta else None
                 liberam = await conexao.fetch(
                     """select nome, selo from agentesia_planos
-                       where ativo and ordem >= (select ordem from agentesia_planos where codigo = $1) order by ordem""",
+                       where ativo and ordem >= coalesce((select ordem from agentesia_planos where codigo = $1), 40) order by ordem""",
                     PLANO_MINIMO)
         return {"atual": dict(atual) if atual else None, "liberam": [dict(p) for p in liberam]}
 
-    async def tem_ia(self, *, id_conta: str, id_contato: str) -> bool | None:
-        """O contato tem algum lead com agente de IA? None: contato que não está no LawChat (nunca passou pela IA)."""
+    async def tem_ia(self, *, id_conta: str, id_contato: str, id_atendimento: str | None = None) -> bool | None:
+        """O contato tem lead com agente de IA? None: contato que não está no LawChat (nunca passou pela IA). Mesma regra
+        de `ler` (revisão de 16/12): com o atendimento aberto achado, só o canal dele conta."""
         id_conta = _uuid(id_conta)
         if not id_conta:
             return None
@@ -234,9 +237,13 @@ class LeitorPostgres:
                 if dono is None:
                     return None
                 return bool(await conexao.fetchval(
-                    """select exists(select 1 from agentesia_leads
-                                     where id_contato = $1::uuid and id_escritorio = $2::uuid and id_agente is not null)""",
-                    dono["id_contato"], dono["id_escritorio"]))
+                    """with aberto as (select id_canal from agentesia_leads
+                                       where id_contato = $1::uuid and id_escritorio = $2::uuid
+                                         and $3::text is not null and id_sessao_helena = $3 limit 1)
+                       select exists(select 1 from agentesia_leads l
+                                     where l.id_contato = $1::uuid and l.id_escritorio = $2::uuid and l.id_agente is not null
+                                       and (not exists (select 1 from aberto) or l.id_canal = (select id_canal from aberto)))""",
+                    dono["id_contato"], dono["id_escritorio"], id_atendimento))
 
     async def _tem_historico(self) -> bool:
         """A tabela da 025 existe? Guardado depois da 1ª resposta positiva; sem ela, confere de novo a cada 5 min."""

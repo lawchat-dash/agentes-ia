@@ -10,7 +10,8 @@ Responde em texto puro (igual ao n8n), sempre com 200; a situação vai no
 cabeçalho x-analista-situacao. Só responde se a conta for de um escritório nosso e o contato for desse escritório. Com AGENTESIA_ANALISTA_CHAVE, exige também a chave (cabeçalho x-chave ou ?chave=).
 
 Ambiente: AGENTESIA_BANCO_URL, OPENAI_API_KEY, AGENTESIA_ANALISTA_MODELO (padrão gpt-6-luna),
-AGENTESIA_ANALISTA_CONEXOES (padrão 2), AGENTESIA_ANALISTA_CHAVE (opcional).
+AGENTESIA_ANALISTA_CONEXOES (padrão 2), AGENTESIA_ANALISTA_CHAVE (opcional), AGENTESIA_ANALISTA_SEGREDO (link assinado
+por conta: app/analista/assinatura.py), AGENTESIA_ANALISTA_POR_MINUTO (padrão 20 perguntas por conta por minuto).
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from __future__ import annotations
 import hmac
 import logging
 import os
+import time
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -26,7 +29,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
-from app.analista import servico
+from app.analista import assinatura, servico
 
 log = logging.getLogger("agentesia.analista")
 TELA = Path(__file__).parent / "analista" / "tela.html"   # o chat que o botão do CRM abre
@@ -76,18 +79,43 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
     app.add_api_route("/", tela, methods=["GET"])
     app.add_api_route("/resumos-panel", tela, methods=["GET"])
 
-    def chave_ok(pedido: Request) -> bool:
+    def chave_ok(pedido: Request, corpo: dict[str, Any] | None = None) -> bool:
+        """A chave geral (se houver) e a assinatura da conta (se houver segredo): o link de um escritório não serve para
+        a conversa de outro, e sem o segredo ninguém monta um link válido."""
+        corpo = corpo or {}
         chave = os.environ.get("AGENTESIA_ANALISTA_CHAVE", "").strip()
-        if not chave:
-            return True
-        dada = pedido.headers.get("x-chave") or pedido.query_params.get("chave") or ""
-        return hmac.compare_digest(dada.encode(), chave.encode())
+        if chave:
+            dada = pedido.headers.get("x-chave") or pedido.query_params.get("chave") or ""
+            if not hmac.compare_digest(dada.encode(), chave.encode()):
+                return False
+        conta = str(corpo.get("id_da_conta") or pedido.query_params.get("id_da_conta") or "")
+        dada = (pedido.headers.get("x-assinatura") or pedido.query_params.get("assinatura")
+                or str(corpo.get("assinatura") or ""))
+        return assinatura.confere(conta, dada)
+
+    # Limite de perguntas por conta (revisão de 16/12): um link vazado ou um botão preso não esvazia o saldo.
+    janelas: dict[str, deque[float]] = {}
+
+    def dentro_do_limite(id_conta: str) -> bool:
+        try:
+            limite = max(1, int(os.environ.get("AGENTESIA_ANALISTA_POR_MINUTO", "20")))
+        except ValueError:
+            limite = 20
+        agora = time.monotonic()
+        fila = janelas.setdefault(id_conta or "-", deque())
+        while fila and agora - fila[0] > 60:
+            fila.popleft()
+        if len(fila) >= limite:
+            return False
+        fila.append(agora)
+        return True
 
     async def historico(pedido: Request) -> JSONResponse:
         """Perguntas já feitas sobre este contato (a tela mostra ao abrir). Mesmos ids do endereço da tela."""
-        if not chave_ok(pedido):
-            return JSONResponse({"itens": [], "situacao": "chave", "erro": "Chave inválida."}, status_code=401)
         corpo = dict(pedido.query_params)
+        if not chave_ok(pedido, corpo):
+            return JSONResponse({"itens": [], "situacao": "chave", "erro": "Link sem permissão para esta conta."},
+                                status_code=401)
         situacao = await servico.situacao_do_lead(app.state.leitor, corpo)
         itens = await servico.historico(app.state.leitor, corpo) if situacao == "ok" else []
         resposta: dict[str, Any] = {"itens": itens, "situacao": situacao}
@@ -98,8 +126,6 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
     app.add_api_route("/historico", historico, methods=["GET"])
 
     async def responder(pedido: Request) -> PlainTextResponse:
-        if not chave_ok(pedido):
-            return PlainTextResponse("Chave inválida.", status_code=401)
         try:
             corpo = await pedido.json()
         except ValueError:
@@ -108,6 +134,10 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
             corpo = {}
         if isinstance(corpo.get("body"), dict):        # chamada copiada do n8n com o corpo dentro de "body"
             corpo = corpo["body"]
+        if not chave_ok(pedido, corpo):
+            return PlainTextResponse("Link sem permissão para esta conta.", status_code=401)
+        if not dentro_do_limite(str(corpo.get("id_da_conta") or "")):
+            return PlainTextResponse(servico.MUITAS_PERGUNTAS, headers={"x-analista-situacao": "429"})
         try:
             resposta = await servico.perguntar(app.state.leitor, app.state.modelo, corpo)
         except Exception:  # noqa: BLE001
@@ -123,13 +153,14 @@ def criar_app(leitor: Any = None, modelo: Any = None) -> FastAPI:
 
     async def avaliar(pedido: Request) -> JSONResponse:
         """A nota da equipe numa resposta: {id_pergunta, nota: 1 | -1 | 0, id_da_conta, id_do_contato}."""
-        if not chave_ok(pedido):
-            return JSONResponse({"ok": False, "erro": "Chave inválida."}, status_code=401)
         try:
             corpo = await pedido.json()
         except ValueError:
             corpo = {}
-        return JSONResponse({"ok": await servico.avaliar(app.state.leitor, corpo if isinstance(corpo, dict) else {})})
+        corpo = corpo if isinstance(corpo, dict) else {}
+        if not chave_ok(pedido, corpo):
+            return JSONResponse({"ok": False, "erro": "Link sem permissão para esta conta."}, status_code=401)
+        return JSONResponse({"ok": await servico.avaliar(app.state.leitor, corpo)})
 
     app.add_api_route("/avaliar", avaliar, methods=["POST"])
 

@@ -354,8 +354,12 @@ const base = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
 const ENDERECO = new URL('perguntar', base).toString(), AVALIAR = new URL('avaliar', base).toString();
 const HISTORICO = new URL('historico', base);
 Object.entries(ctx).forEach(([k, v]) => HISTORICO.searchParams.set(k, v));
+// Link assinado da conta (?assinatura=..., gerado por app/analista/assinatura.py): vai em toda chamada.
+const assinaturaLink = limpo(q.get('assinatura'));
 if (chave) HISTORICO.searchParams.set('chave', chave);
-const cabecalhos = extra => Object.assign(chave ? { 'x-chave': chave } : {}, extra || {});
+if (assinaturaLink) HISTORICO.searchParams.set('assinatura', assinaturaLink);
+const cabecalhos = extra => Object.assign(chave ? { 'x-chave': chave } : {},
+                                          assinaturaLink ? { 'x-assinatura': assinaturaLink } : {}, extra || {});
 if (!temContexto) { $('aviso').hidden = false; $('lead').classList.add('sem'); $('leadTxt').textContent = 'Sem lead aberto'; }
 
 let consulta = [], ocupado = false, planoInferior = false, planos = null;
@@ -425,6 +429,7 @@ form.addEventListener('submit', async e => {
     const r = await fetch(ENDERECO, { method: 'POST', headers: cabecalhos({ 'Content-Type': 'application/json' }),
                                       body: JSON.stringify({ pergunta: texto, historico, modo, ...ctx }) });
     const txt = (await r.text()).trim();
+    if (r.status === 401) { preencher(ia, txt || 'Link sem permissão para esta conta.', 'aviso', texto); return; }
     if (!r.ok) throw new Error(txt || `Erro ${r.status}`);
     const situacao = r.headers.get('x-analista-situacao');
     if (situacao === '403') { planoInferior = true; ia.remove(); return cartaoPlano(); }
@@ -544,9 +549,13 @@ function preencher(el, texto, tipo, perguntaFeita, segundos, extra = {}) {
     corpo.appendChild(seguir);
   }
 }
+// Dica temporária ("Copiado", "Obrigado!"): o rótulo original fica guardado uma vez só, então cliques seguidos não
+// deixam a dica presa no texto errado (revisão de 16/12).
 function dica(b, texto) {
-  const antes = b.dataset.dica; b.dataset.dica = texto;
-  setTimeout(() => { b.dataset.dica = antes; }, 1500);
+  if (!b.dataset.rotulo) b.dataset.rotulo = b.dataset.dica;
+  b.dataset.dica = texto;
+  clearTimeout(b._dica);
+  b._dica = setTimeout(() => { b.dataset.dica = b.dataset.rotulo; }, 1500);
 }
 function copiar(b, texto, aviso) {
   navigator.clipboard.writeText(texto).then(() => dica(b, aviso), () => dica(b, 'Não deu para copiar'));
@@ -557,15 +566,21 @@ function compartilhar(b, perguntaFeita, texto) {
   copiar(b, corpo, 'Pergunta e resposta copiadas');
 }
 async function avaliar(acoes, b, id, nota) {
+  const botoes = [...acoes.querySelectorAll('[data-a="util"],[data-a="nao"]')];
+  const antes = botoes.map(x => x.classList.contains('on'));        // a marcação de antes, para voltar se não salvar
   const ja = b.classList.contains('on');
   const novo = ja ? 0 : nota;
-  acoes.querySelectorAll('[data-a="util"],[data-a="nao"]').forEach(x => x.classList.remove('on'));
-  if (!ja) b.classList.add('on');
-  dica(b, ja ? 'Nota tirada' : 'Obrigado!');
+  botoes.forEach(x => x.classList.toggle('on', !ja && x === b));
+  let salvou = false;
   try {
-    await fetch(AVALIAR, { method: 'POST', headers: cabecalhos({ 'Content-Type': 'application/json' }),
-                           body: JSON.stringify({ id_pergunta: id, nota: novo, ...ctx }) });
+    const r = await fetch(AVALIAR, { method: 'POST', headers: cabecalhos({ 'Content-Type': 'application/json' }),
+                                     body: JSON.stringify({ id_pergunta: id, nota: novo, ...ctx }) });
+    salvou = r.ok && (await r.json()).ok === true;
   } catch {}
+  if (salvou) return dica(b, ja ? 'Nota tirada' : 'Obrigado!');
+  // não salvou (ex.: sem a migração 027): volta como estava e avisa, em vez de agradecer à toa (revisão de 16/12)
+  botoes.forEach((x, k) => x.classList.toggle('on', antes[k]));
+  dica(b, 'Não deu para salvar a nota');
 }
 // Planos do catálogo (nome e emoji): o atual da conta e os que liberam o analista.
 const liberam = () => (planos && planos.liberam && planos.liberam.length) ? planos.liberam
@@ -620,6 +635,8 @@ async function abrir() {
   let itens = [];
   try {
     const r = await fetch(HISTORICO, { headers: cabecalhos() });
+    if (r.status === 401) return bloquear('Link sem permissão para esta conta',
+      'Este link do painel não é o desta conta. Peça à equipe LawChat o link do analista do seu escritório.', 'Link inválido');
     if (r.ok) {
       const d = await r.json();
       if (d.situacao === 'sem_ia') return bloquear();

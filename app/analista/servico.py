@@ -21,7 +21,8 @@ PAPEL = "analista_conversa"
 MODELO_PADRAO = "gpt-6-luna"
 MAX_TOKENS = 1500
 # Modo escolhido na tela: quanto o modelo pensa antes de responder (mesmo modelo; o profundo gasta mais saída).
-MODOS = {"rapido": ("low", MAX_TOKENS), "equilibrado": ("medium", 3000), "profundo": ("high", 6000)}
+# Revisão de 16/12: o raciocínio conta dentro do teto; no profundo, conversa longa passava de 6 mil e cortava.
+MODOS = {"rapido": ("low", MAX_TOKENS), "equilibrado": ("medium", 6000), "profundo": ("high", 16000)}
 # E o jeito da resposta em cada modo (a equipe precisa ver a diferença, não só o modelo pensando mais).
 JEITO_DO_MODO = {
     "rapido": "MODO RÁPIDO: responda curto e direto, no máximo 3 frases ou 3 tópicos. Só o essencial, com 1 trecho literal se ajudar.",
@@ -95,6 +96,7 @@ SEM_IA = ("Este lead não tem a IA ativa. A Law IA analisa as conversas atendida
           "lead para usar o analista.")
 SEM_MENSAGENS = "Ainda não há mensagens guardadas desta conversa."
 SEM_SALDO = "Os créditos de IA do escritório acabaram. Faça uma recarga para usar o analista."
+MUITAS_PERGUNTAS = "Muitas perguntas seguidas desta conta. Espere um minuto e tente de novo."
 FALHOU = "Não consegui analisar a conversa agora. Tente de novo em instantes."
 
 
@@ -117,7 +119,7 @@ class Leitor(Protocol):
                               chamadas: list[Chamada]) -> None: ...
     async def historico(self, *, id_conta: str, id_contato: str, limite: int) -> list[dict[str, Any]] | None: ...
     async def avaliar(self, *, id_conta: str, id_contato: str, id_pergunta: str, nota: int | None) -> bool: ...
-    async def tem_ia(self, *, id_conta: str, id_contato: str) -> bool | None: ...
+    async def tem_ia(self, *, id_conta: str, id_contato: str, id_atendimento: str | None = None) -> bool | None: ...
     async def plano_liberado(self, *, id_escritorio: str | None = None, id_conta: str | None = None) -> bool: ...
     async def planos(self, *, id_conta: str) -> dict[str, Any]: ...
 
@@ -262,12 +264,13 @@ async def perguntar(leitor: Leitor, modelo: Any, corpo: dict[str, Any], *, nome_
     id_conta, id_contato = _texto(corpo.get("id_da_conta")), _texto(corpo.get("id_do_contato"))
     if not id_conta or not id_contato:
         return Resposta(SEM_IDS, 400)
+    # Plano antes de ler a conversa (revisão de 16/12): a leitura é a consulta mais pesada e o pool é de 2 conexões.
+    if not await _plano_ok(leitor, id_conta=id_conta):
+        return Resposta(SEM_PLANO, 403)
     contexto = await leitor.ler(id_conta=id_conta, id_contato=id_contato,
                                 id_atendimento=_texto(corpo.get("id_do_atendimento")) or None)
     if contexto is None:
         return Resposta(NAO_ACHOU, 404)
-    if not await _plano_ok(leitor, id_escritorio=contexto.id_escritorio):   # antes de tudo: sem plano, sem custo
-        return Resposta(SEM_PLANO, 403)
     if not any(s.get("agente") for s in contexto.situacao):        # número sem agente de IA: nada a analisar, sem custo
         return Resposta(SEM_IA, 409)
     if not contexto.mensagens:
@@ -346,7 +349,8 @@ async def situacao_do_lead(leitor: Leitor, corpo: dict[str, Any]) -> str:
     if not await _plano_ok(leitor, id_conta=id_conta):
         return "sem_plano"
     try:
-        tem = await leitor.tem_ia(id_conta=id_conta, id_contato=id_contato)
+        tem = await leitor.tem_ia(id_conta=id_conta, id_contato=id_contato,
+                                  id_atendimento=_texto(corpo.get("id_do_atendimento")) or None)
     except Exception:  # noqa: BLE001
         log.exception("analista: não conferiu se o lead tem IA")
         return "ok"

@@ -128,6 +128,13 @@ entender a pergunta de continuação ("e quando foi?"). Sem a 025 o analista res
 Nota 👍/👎 das respostas: rode também `db/migracoes/027_agentesia_analista_avaliacao.sql` (acrescenta a nota à
 tabela da 025). Sem ela os botões aparecem só depois da 027; o resto funciona igual.
 
+**Link assinado por conta (recomendado).** Sem ele, quem tiver o id da conta e o de um contato consegue usar o
+analista. Defina `AGENTESIA_ANALISTA_SEGREDO` (um texto longo e aleatório) no Ambiente do app `analista` e gere o
+pedaço do link de cada escritório com `python -m app.analista.assinatura <id_da_conta>` (com o mesmo segredo no
+ambiente). Acrescente o `&assinatura=...` que sair ao link do painel **daquela conta** na Helena. Com o segredo
+ligado, link sem assinatura ou de outra conta recebe "Link sem permissão para esta conta". Há também um limite de
+perguntas por conta (`AGENTESIA_ANALISTA_POR_MINUTO`, padrão 20 por minuto).
+
 Cada pergunta é cobrada do saldo do escritório e aparece no consumo como **"Analista da conversa"**. Sem saldo, o
 analista avisa e não chama a IA. A resposta é sempre texto com status 200 (o painel do CRM mostra o aviso); a situação
 de verdade vai no cabeçalho `x-analista-situacao`.
