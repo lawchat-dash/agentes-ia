@@ -302,6 +302,37 @@ async def test_contrato_conta_no_dia_da_assinatura(ambiente):  # noqa: F811
     assert trinta["kpis"]["leads"] == 1 and trinta["kpis"]["assinados"] == 1
 
 
+@pg
+async def test_card_de_lead_migrado_parado_nao_conta_no_dia_da_migracao(ambiente):  # noqa: F811
+    """16/12 (dono: Hugo com 5 contratos "hoje" que eram de março a junho): a leitura dos cards logo após a migração
+    gravou "contrato assinado" em leads que não conversam há meses. Sem conversa depois da importação, o movimento
+    conta na data da última mensagem; com conversa nova depois dela, conta no dia em que aconteceu."""
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await _semear(cliente, pool, "Placar Migrado", f"Lia Migrada {uuid.uuid4().hex[:6]}", "5531977770032")
+    await pool.execute("update agentesia_agentes set modo = 'producao' where id = $1::uuid", a["agente"])
+    meses = datetime.now(timezone.utc) - timedelta(days=120)
+    importado = datetime.now(timezone.utc) - timedelta(hours=1)
+    await pool.execute("update agentesia_leads set criado_em = $2, origem = coalesce(origem, '{}'::jsonb) || "
+                       "jsonb_build_object('importacao', jsonb_build_object('em', $3::text)) where id = $1::uuid",
+                       a["lead"], meses, importado.isoformat())
+    await pool.execute("update agentesia_turnos set iniciado_em = $2 where id_lead = $1::uuid", a["lead"], meses)
+    await pool.execute("update agentesia_mensagens set enviada_em = $2, registrada_em = $2 where id_lead = $1::uuid",
+                       a["lead"], meses)
+    await pool.execute("""insert into agentesia_lead_etapas (id_escritorio, id_lead, etapa_para, origem, criado_em)
+                          values ($1::uuid, $2::uuid, 'contrato_assinado', 'equipe_crm', now())""",
+                       a["escritorio"], a["lead"])
+    hoje = await pl.calcular_placar(pool, "hoje", a["escritorio"])
+    assert hoje["kpis"]["assinados"] == 0
+    assert await pl.listar_contratos(pool, "hoje", a["escritorio"], pl._filtro_produto(None)) == []
+    # o lead voltou a conversar depois da migração: o movimento do card é de hoje
+    await pool.execute("update agentesia_mensagens set enviada_em = now() where id = (select id from "
+                       "agentesia_mensagens where id_lead = $1::uuid order by registrada_em desc limit 1)", a["lead"])
+    lista = await pl.listar_contratos(pool, "hoje", a["escritorio"], pl._filtro_produto(None))
+    assert [c["id"] for c in lista] == [a["lead"]]
+
+
 def test_pergunta_repetida_nao_confunde_dados_diferentes():
     """15/12 (Elson): pedir o nome e depois o CPF no mesmo molde de frase não é pergunta repetida."""
     from app.gestao.rotas_placar import _mesma_pergunta, _pergunta

@@ -174,10 +174,23 @@ def conversa_assinou_sql(lead: str) -> str:
             f"or (m.autor = 'humano' and m.texto ~* '{ASSINOU_EQUIPE}')))")
 
 
+def _na_data_real(x: str, t: str) -> str:
+    """16/12 (dono: Hugo com 5 contratos "hoje" que eram de março a junho): lead trazido de fluxo antigo que não
+    conversou de novo depois da importação não teve movimento real depois dela. O que o histórico ou o card registram
+    depois (a leitura dos cards da Helena logo após a migração grava a etapa em que o card JÁ estava) conta na data da
+    última mensagem da conversa importada, não no dia da migração."""
+    return (f"(case when {t}.imp_em is not null and {x} >= {t}.imp_em "
+            f"and coalesce({t}.ult_msg, {t}.criado_em) < {t}.imp_em then coalesce({t}.ult_msg, {t}.criado_em) else {x} end)")
+
+
 def _lead_sql(onde: str, extra: str = "") -> str:
     """CTEs ld (lead do período + filtros), b (histórico e contrato) e n (fase, nível alcançado, assinatura)."""
     passou_assinado = (f"(select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id "
                        f"and {_fase('h.etapa_para')} = 'assinado')")
+    em_n2 = _na_data_real(f"case when n.nivel >= 2 or n.analise then coalesce(least(n.h_n2, n.k_gerado_em, n.assinado_em), case when {_nivel('n.fase_card')} >= 2 then n.card_em end, n.criado_em) end", "n")
+    em_n3 = _na_data_real(f"case when n.nivel >= 3 then coalesce(least(n.h_n3, n.k_gerado_em, n.assinado_em), case when {_nivel('n.fase_card')} >= 3 then n.card_em end, n.criado_em) end", "n")
+    em_n4 = _na_data_real(f"case when n.nivel >= 4 then coalesce(least(n.h_n4, n.k_gerado_em, n.assinado_em), case when {_nivel('n.fase_card')} >= 4 then n.card_em end, n.criado_em) end", "n")
+    desq_em = _na_data_real(f"case when n.desq then coalesce(n.h_desq, case when n.fase_card = 'desqualificado' then n.card_em end, n.criado_em) end", "n")
     return f"""with b as materialized (
   select l.id, l.criado_em, l.atualizado_em, l.estado, l.motivo_estado, l.id_agente, l.origem,
          ct.telefone_normalizado as tel, e.codigo as etapa, {_fase('e.codigo')} as fase_atual,
@@ -197,7 +210,10 @@ def _lead_sql(onde: str, extra: str = "") -> str:
          (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_nivel(_fase('h.etapa_para'))} >= 4) as h_n4,
          (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_fase('h.etapa_para')} = 'desqualificado') as h_desq,
          (select min(coalesce(k.gerado_em, k.criado_em)) from agentesia_contratos k where k.id_lead = l.id
-           and k.situacao in ('gerado', 'assinado', 'substituido')) as k_gerado_em{extra}
+           and k.situacao in ('gerado', 'assinado', 'substituido')) as k_gerado_em,
+         case when l.origem->'importacao'->>'em' ~ '^[0-9]{{4}}-' then (l.origem->'importacao'->>'em')::timestamptz end as imp_em,
+         case when l.origem ? 'importacao' then (select max(mu.enviada_em) from agentesia_mensagens mu
+           where mu.id_lead = l.id and mu.autor in ('lead', 'humano', 'ia')) end as ult_msg{extra}
     from agentesia_leads l
     join agentesia_contatos ct on ct.id = l.id_contato
     left join agentesia_agente_etapas e on e.id = l.id_etapa
@@ -224,7 +240,8 @@ def _lead_sql(onde: str, extra: str = "") -> str:
                                         case when b.fase_atual = 'assinado' then b.atualizado_em end,
                                         case when b.fase_card = 'assinado' then coalesce(b.card_em, b.atualizado_em) end,
                                         b.h_equipe_contrato, b.conversa_assinou,
-                                        case when b.conferido then b.conferido_em end) end as assinado_em) a
+                                        case when b.conferido then b.conferido_em end) end as assinado_bruto) a0
+    cross join lateral (select {_na_data_real('a0.assinado_bruto', 'b')} as assinado_em) a
 ), mv as (
   -- 14/12 (dono): cada número conta no dia em que o movimento aconteceu (operação real do dia), não no dia em que o lead
   -- entrou. Dia em que chegou ao Closer (n2), à coleta do contrato (n3), ao link de assinatura (n4) e em que foi
@@ -232,14 +249,10 @@ def _lead_sql(onde: str, extra: str = "") -> str:
   -- movimento. Sem histórico: o card, quando é ele que está na etapa; senão o dia em que o lead entrou (a última
   -- atualização do lead não serve: follow-up e pausa mexem nela e 1.730 desqualificados antigos caíam nos 7 dias).
   select n.*,
-         case when n.nivel >= 2 or n.analise then coalesce(least(n.h_n2, n.k_gerado_em, n.assinado_em),
-              case when {_nivel('n.fase_card')} >= 2 then n.card_em end, n.criado_em) end as em_n2,
-         case when n.nivel >= 3 then coalesce(least(n.h_n3, n.k_gerado_em, n.assinado_em),
-              case when {_nivel('n.fase_card')} >= 3 then n.card_em end, n.criado_em) end as em_n3,
-         case when n.nivel >= 4 then coalesce(least(n.h_n4, n.k_gerado_em, n.assinado_em),
-              case when {_nivel('n.fase_card')} >= 4 then n.card_em end, n.criado_em) end as em_n4,
-         case when n.desq then coalesce(n.h_desq, case when n.fase_card = 'desqualificado' then n.card_em end,
-              n.criado_em) end as desq_em
+         {em_n2} as em_n2,
+         {em_n3} as em_n3,
+         {em_n4} as em_n4,
+         {desq_em} as desq_em
     from n
 )"""
 
