@@ -39,6 +39,9 @@ class _LeitorDemo:
     async def saldo(self, _id):
         return 87.4
 
+    async def preco(self, _id):
+        return 5.5, 2.0
+
     async def gravar_chamadas(self, **_):
         return None
 
@@ -63,8 +66,8 @@ class _LeitorDemo:
         self.resumos.insert(0, {**dados, "id": str(len(self.resumos) + 1), "criado_em": datetime.now(timezone.utc)})
         return self.resumos[0]["id"]
 
-    async def historico(self, *, limite, **_):
-        return self.resumos[:limite]
+    async def historico(self, *, limite, id_atendimento=None, **_):
+        return [r for r in self.resumos if id_atendimento is None or r.get("id_atendimento") == id_atendimento][:limite]
 
     async def pedidos(self, **_):
         return list(self.lista)
@@ -96,7 +99,17 @@ async def _responder(_sistema: str, conteudo: str) -> dict:
 
 
 leitor = _LeitorDemo()
-app = criar_app(leitor, ModeloFalso({PAPEL: _responder}), _HelenaDemo())
+class _ModeloDemo(ModeloFalso):
+    """Como o real: devolve o gasto da chamada (9 mil tokens de entrada, 600 de saída no preço do gpt-6-luna)."""
+
+    async def gerar(self, **pedido):
+        from app.modelo import Chamada, Resultado, calcular_custo
+        r = await super().gerar(**pedido)
+        return Resultado(r.dados, [Chamada(papel=PAPEL, modelo="gpt-6-luna", tokens_entrada=9000, tokens_saida=600,
+                                           custo_usd=calcular_custo("gpt-6-luna", 9000, 600, 0), duracao_ms=1200)])
+
+
+app = criar_app(leitor, _ModeloDemo({PAPEL: _responder}), _HelenaDemo())
 
 
 @app.middleware("http")

@@ -58,6 +58,14 @@ class LeitorResumo(LeitorPostgres):
                 dono = await self._dono(conexao, id_conta, str(id_contato))
         return dono["id_escritorio"] if dono else None
 
+    async def preco(self, id_escritorio: str) -> tuple[float, float]:
+        """Cotação do dólar e markup que o gatilho agentesia_precificar_chamada vai usar nesta conta."""
+        linha = await self.pool.fetchrow(
+            """select v.cotacao_usd_brl::float8 as cotacao, coalesce(c.markup, v.markup)::float8 as markup
+               from agentesia_cobranca_vigente() v
+               left join agentesia_carteiras c on c.id_escritorio = $1::uuid""", id_escritorio)
+        return (linha["cotacao"], linha["markup"]) if linha else (None, None)
+
     async def token_helena(self, id_escritorio: str) -> str | None:
         async with self.pool.acquire() as conexao:
             return await token_helena(conexao, id_escritorio)
@@ -108,17 +116,20 @@ class LeitorResumo(LeitorPostgres):
     async def gravar_resumo(self, *, id_escritorio: str, id_contato: str | None, id_lead: str | None,
                             id_atendimento: str | None, tipo: str, titulo: str, pedido: str | None, texto: str,
                             autor: str | None, nota_enviada: bool, modelo: str | None, tokens: int, custo_usd: float,
-                            duracao_ms: int | None) -> str | None:
+                            duracao_ms: int | None, custo_brl: float | None = None) -> str | None:
         if not id_contato or not await self._tem_tabelas():
             return None
         return await self.pool.fetchval(
             """insert into agentesia_resumos (id_escritorio, id_contato, id_lead, id_atendimento, tipo, titulo, pedido,
-                                               texto, autor, nota_enviada, modelo, tokens, custo_usd, duracao_ms)
-               values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id::text""",
+                                               texto, autor, nota_enviada, modelo, tokens, custo_usd, duracao_ms, custo_brl)
+               values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+               returning id::text""",
             id_escritorio, id_contato, id_lead, id_atendimento, tipo, titulo, pedido, texto, autor, nota_enviada,
-            modelo, int(tokens or 0), float(custo_usd or 0), duracao_ms)
+            modelo, int(tokens or 0), float(custo_usd or 0), duracao_ms, custo_brl)
 
-    async def historico(self, *, id_conta: str, id_contato: str, limite: int) -> list[dict[str, Any]] | None:
+    async def historico(self, *, id_conta: str, id_contato: str, limite: int,
+                        id_atendimento: str | None = None) -> list[dict[str, Any]] | None:
+        """Resumos do contato; com o atendimento, só os pedidos nele (o chat aberto)."""
         id_conta = _uuid(id_conta)
         if not id_conta or not await self._tem_tabelas():
             return None
@@ -128,9 +139,11 @@ class LeitorResumo(LeitorPostgres):
                 if dono is None:
                     return None
                 linhas = await conexao.fetch(
-                    """select id::text as id, tipo, titulo, texto, autor, nota_enviada, criado_em
+                    """select id::text as id, tipo, titulo, texto, autor, nota_enviada, custo_brl::float8 as custo_brl, criado_em
                        from agentesia_resumos where id_contato = $1::uuid and id_escritorio = $2::uuid
-                       order by criado_em desc limit $3""", dono["id_contato"], dono["id_escritorio"], int(limite))
+                         and ($4::text is null or id_atendimento = $4)
+                       order by criado_em desc limit $3""", dono["id_contato"], dono["id_escritorio"], int(limite),
+                    id_atendimento)
         return [dict(l) for l in linhas]
 
     async def pedidos(self, *, id_escritorio: str) -> list[dict[str, Any]]:

@@ -1,13 +1,12 @@
-"""App "resumo" do Easypanel: o pop-up de resumo de conversas e anotações que o botão do CRM da Helena abre.
+"""App "resumo" do Easypanel: o pop-up de resumo de conversas que o botão do CRM da Helena abre.
 
 Rodar:  uvicorn app.entrada_resumo:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*
 
-GET / (ou /resumos-panel, /anotacao-panel): a tela, com os ids no endereço
+GET / (ou /resumos-panel): a tela, com os ids no endereço
   ?id_da_conta=<companyId>&id_do_contato=<contactId>&id_do_atendimento=<sessionId>&nome_usuario=<atendente>
 GET  /estado     situação (plano, lead com IA), modelos prontos, pedidos salvos, histórico e saldo
-POST /gerar      {tipo: 1h|24h|7d|total|modelo|personalizado, modelo?, pedido?, titulo?, + os ids}
-POST /anotar     {texto, + os ids}: nota no atendimento, sem IA e sem custo
-POST /pedidos    salva um pedido próprio {titulo, pedido, id?}; POST /pedidos/apagar {id}
+POST /gerar      {tipo: 1h|24h|7d|total|modelo|meu_modelo|personalizado, modelo?, pedido?, titulo?, + os ids}
+POST /pedidos    cria ou edita um modelo do escritório {titulo, pedido, id?}; POST /pedidos/apagar {id}
 Só atende conta de um escritório nosso com o contato desse escritório, no plano Ouro em diante. Com
 AGENTESIA_RESUMO_CHAVE, exige também a chave (cabeçalho x-chave ou ?chave=).
 
@@ -95,7 +94,7 @@ def criar_app(leitor: Any = None, modelo: Any = None, helena: Any = None) -> Fas
     async def tela() -> HTMLResponse:
         return HTMLResponse(TELA.read_text(encoding="utf-8"), headers={"cache-control": "no-cache"})
 
-    for caminho in ("/", "/resumos-panel", "/anotacao-panel"):
+    for caminho in ("/", "/resumos-panel"):
         app.add_api_route(caminho, tela, methods=["GET"])
 
     def chave_ok(pedido: Request) -> bool:
@@ -132,17 +131,6 @@ def criar_app(leitor: Any = None, modelo: Any = None, helena: Any = None) -> Fas
         if resposta.status != 200:
             log.info("resumo: resposta %s (%s)", resposta.status, resposta.texto)
         return _resposta(resposta.json())          # sempre 200: a tela mostra o aviso; a situação vai no corpo
-
-    @app.post("/anotar")
-    async def anotar(pedido: Request) -> JSONResponse:
-        if not chave_ok(pedido):
-            return _resposta(sem_chave, 401)
-        try:
-            resposta = await servico.anotar(app.state.leitor, app.state.helena, await corpo_de(pedido))
-        except Exception:  # noqa: BLE001
-            log.exception("resumo: falhou ao anotar")
-            resposta = servico.Resposta(servico.ANOTACAO_FALHOU, 500)
-        return _resposta(resposta.json())
 
     @app.post("/pedidos")
     async def salvar_pedido(pedido: Request) -> JSONResponse:

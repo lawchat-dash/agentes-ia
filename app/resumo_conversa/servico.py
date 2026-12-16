@@ -1,7 +1,7 @@
 """Regras do resumo de conversas: o pedido ao modelo, a nota no atendimento e o que a tela mostra.
 
 Recurso nativo do plano Ouro em diante (mesma régua do analista): não tem painel de administração. As funções de texto
-são puras; `gerar` e `anotar` recebem o leitor (banco ou falso), o modelo (real ou ModeloFalso) e o cliente da Helena.
+são puras; `gerar` recebe o leitor (banco ou falso), o modelo (real ou ModeloFalso) e o cliente da Helena.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
 from app.analista.servico import Contexto, _valor, limpar, montar_conversa
-from app.modelo import Chamada, ErroModelo
+from app.modelo import Chamada, ErroModelo, calcular_custo
 
 log = logging.getLogger("agentesia.resumo")
 
@@ -23,10 +23,12 @@ MODELO_PADRAO = "gpt-6-luna"
 MAX_TOKENS = 2500
 PLANO_MINIMO = "master"               # Ouro; vale ele e os de ordem maior (Diamante)
 CORTE_DO_PEDIDO = 2000                # pedido próprio da equipe
-CORTE_DA_ANOTACAO = 3500              # a nota da Helena aceita 4000 com o título e a assinatura
 CORTE_DO_TITULO = 60
-PEDIDOS_SALVOS_MAXIMO = 30
+PEDIDOS_SALVOS_MAXIMO = 30            # modelos criados pela equipe, por escritório
 HISTORICO_NA_TELA = 30
+CARACTERES_POR_TOKEN = 3.6            # português: média que bate com a contagem da OpenAI nos resumos
+SAIDA_ESTIMADA = 700                  # tokens de um resumo típico (a nota tem 1.500 a 3.000 caracteres)
+COTACAO_PADRAO, MARKUP_PADRAO = 5.50, 1.00      # os mesmos de agentesia_precificar_chamada, se a leitura falhar
 
 PERIODOS: dict[str, tuple[str, timedelta | None]] = {
     "1h": ("Última 1 hora", timedelta(hours=1)),
@@ -99,7 +101,7 @@ SEM_IDS = "Faltou a conta ou o contato. Abra pelo botão do CRM."
 SEM_ATENDIMENTO = "Abra pelo atendimento do lead para a nota entrar na conversa."
 TIPO_INVALIDO = "Escolha o período, um modelo ou escreva o pedido."
 SEM_PEDIDO = "Escreva o que você quer no resumo."
-SEM_ANOTACAO = "Escreva a anotação."
+MODELO_SUMIU = "Este modelo foi apagado. Abra a aba Modelos de novo."
 NAO_ACHOU = "Não encontrei esse contato no atendimento com IA deste escritório."
 SEM_PLANO = ("O Resumo de conversas está disponível a partir do plano Ouro. Fale com a equipe LawChat para mudar de "
              "plano.")
@@ -109,7 +111,6 @@ SEM_MENSAGENS = "Não há mensagens deste lead no período escolhido."
 SEM_SALDO = "Os créditos de IA do escritório acabaram. Faça uma recarga para gerar resumos."
 FALHOU = "Não consegui gerar o resumo agora. Tente de novo em instantes."
 NOTA_FALHOU = "O resumo ficou pronto, mas não entrou como nota no atendimento. Copie e cole, se precisar."
-ANOTACAO_FALHOU = "Não consegui colocar a anotação no atendimento. Tente de novo em instantes."
 
 
 class Leitor(Protocol):
@@ -123,7 +124,9 @@ class Leitor(Protocol):
     async def escritorio(self, *, id_conta: str, id_contato: str) -> str | None: ...
     async def token_helena(self, id_escritorio: str) -> str | None: ...
     async def gravar_resumo(self, **dados: Any) -> str | None: ...
-    async def historico(self, *, id_conta: str, id_contato: str, limite: int) -> list[dict[str, Any]] | None: ...
+    async def historico(self, *, id_conta: str, id_contato: str, limite: int,
+                        id_atendimento: str | None = None) -> list[dict[str, Any]] | None: ...
+    async def preco(self, id_escritorio: str) -> tuple[float, float]: ...
     async def pedidos(self, *, id_escritorio: str) -> list[dict[str, Any]]: ...
     async def salvar_pedido(self, *, id_escritorio: str, id_pedido: str | None, titulo: str, texto: str,
                             autor: str | None) -> str | None: ...
@@ -138,11 +141,14 @@ class Resposta:
     nota_enviada: bool = False
     aviso: str | None = None
     id_resumo: str | None = None
+    custo_brl: float | None = None
+    tokens: int | None = None
     chamadas: list[Chamada] = field(default_factory=list)
 
     def json(self) -> dict[str, Any]:
         return {"ok": self.status == 200, "situacao": self.status, "texto": self.texto, "titulo": self.titulo,
-                "nota_enviada": self.nota_enviada, "aviso": self.aviso, "id": self.id_resumo}
+                "nota_enviada": self.nota_enviada, "aviso": self.aviso, "id": self.id_resumo,
+                "custo_brl": self.custo_brl, "tokens": self.tokens}
 
 
 def modelo_do_resumo() -> str:
@@ -190,9 +196,18 @@ def montar_pedido(contexto: Contexto, mensagens: list[dict[str, Any]], pedido: s
     return "\n\n".join(partes)
 
 
-def texto_da_nota(titulo: str, texto: str, autor: str | None, *, anotacao: bool = False) -> str:
-    cabeca = "📌 Anotação" if anotacao else f"📝 Resumo da conversa · {titulo}"
-    assinatura = f"\n\n— {'Anotação feita' if anotacao else 'Pedido'} por: {autor}" if autor else ""
+def reais(valor: float) -> str:
+    """R$ 0,03 (abaixo de 1 centavo: R$ 0,01, para nunca aparecer de graça)."""
+    valor = max(float(valor or 0), 0.01)
+    return "R$ " + f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def texto_da_nota(titulo: str, texto: str, autor: str | None, custo_brl: float | None = None) -> str:
+    cabeca = f"📝 Resumo da conversa · {titulo}"
+    partes = [f"Pedido por: {autor}"] if autor else []
+    if custo_brl is not None:
+        partes.append(f"Custo: {reais(custo_brl)}")
+    assinatura = "\n\n— " + " · ".join(partes) if partes else ""
     corpo = texto[: 4000 - len(cabeca) - len(assinatura) - 4]
     return f"{cabeca}\n\n{corpo}{assinatura}"
 
@@ -208,6 +223,9 @@ def _escolha(corpo: dict[str, Any]) -> tuple[str, str, str, str, timedelta | Non
         if codigo not in MODELOS:
             return TIPO_INVALIDO
         return tipo, MODELOS[codigo]["nome"], MODELOS[codigo]["pedido"], codigo, None
+    if tipo == "meu_modelo":                 # modelo criado pela equipe: o texto vem do banco, depois do contexto
+        codigo = _texto(corpo.get("modelo"))
+        return (tipo, "", "", codigo, None) if codigo else TIPO_INVALIDO
     if tipo == "personalizado":
         pedido = _texto(corpo.get("pedido"))[:CORTE_DO_PEDIDO]
         if not pedido:
@@ -251,7 +269,8 @@ async def _nota(leitor: Leitor, helena: Any, contexto: Contexto, id_atendimento:
 async def gerar(leitor: Leitor, modelo: Any, helena: Any, corpo: dict[str, Any], *,
                 nome_modelo: str | None = None, agora: datetime | None = None) -> Resposta:
     """Corpo: id_da_conta, id_do_contato, id_do_atendimento, nome_usuario e tipo (1h | 24h | 7d | total | modelo |
-    personalizado) com `modelo` (código do modelo pronto) ou `pedido` (+ `titulo`)."""
+    meu_modelo | personalizado) com `modelo` (código do modelo pronto ou id do modelo do escritório) ou `pedido`
+    (+ `titulo`)."""
     escolha = _escolha(corpo)
     if isinstance(escolha, str):
         return Resposta(escolha, 400)
@@ -260,6 +279,11 @@ async def gerar(leitor: Leitor, modelo: Any, helena: Any, corpo: dict[str, Any],
     if erro:
         return erro
     assert contexto is not None
+    if tipo == "meu_modelo":
+        proprio = next((p for p in await leitor.pedidos(id_escritorio=contexto.id_escritorio) if p["id"] == guardado), None)
+        if proprio is None:
+            return Resposta(MODELO_SUMIU, 404)
+        titulo, pedido = proprio["titulo"], proprio["texto"]
     mensagens = mensagens_do_periodo(contexto.mensagens, periodo, agora)
     if not mensagens:
         return Resposta(SEM_MENSAGENS, 200, titulo=titulo)
@@ -279,33 +303,46 @@ async def gerar(leitor: Leitor, modelo: Any, helena: Any, corpo: dict[str, Any],
     texto = _texto((resultado.dados or {}).get("resumo")) or "Não informado na conversa."
     autor = _texto(corpo.get("nome_usuario"))[:80] or None
     id_atendimento = _texto(corpo.get("id_do_atendimento"))
-    enviada = await _nota(leitor, helena, contexto, id_atendimento, texto_da_nota(titulo, texto, autor))
+    cotacao, markup = await _preco(leitor, contexto.id_escritorio)
+    custo_brl = round(sum(c.custo_usd or 0 for c in resultado.chamadas) * cotacao * markup, 4)
+    tokens = sum((c.tokens_entrada or 0) + (c.tokens_saida or 0) + (c.tokens_cache or 0) for c in resultado.chamadas)
+    enviada = await _nota(leitor, helena, contexto, id_atendimento, texto_da_nota(titulo, texto, autor, custo_brl))
     id_resumo = await _guardar(leitor, contexto=contexto, id_atendimento=id_atendimento or None, tipo=tipo,
                                titulo=titulo, pedido=guardado, texto=texto, autor=autor, nota_enviada=enviada,
-                               chamadas=resultado.chamadas)
+                               custo_brl=custo_brl, chamadas=resultado.chamadas)
     aviso = None if enviada else (NOTA_FALHOU if id_atendimento else SEM_ATENDIMENTO)
     return Resposta(texto, 200, titulo=titulo, nota_enviada=enviada, aviso=aviso, id_resumo=id_resumo,
-                    chamadas=resultado.chamadas)
+                    custo_brl=custo_brl, tokens=tokens, chamadas=resultado.chamadas)
 
 
-async def anotar(leitor: Leitor, helena: Any, corpo: dict[str, Any]) -> Resposta:
-    """Anotação livre da equipe: vira nota no atendimento, sem IA e sem custo."""
-    texto = _texto(corpo.get("texto"))[:CORTE_DA_ANOTACAO]
-    if not texto:
-        return Resposta(SEM_ANOTACAO, 400)
-    id_atendimento = _texto(corpo.get("id_do_atendimento"))
-    if not id_atendimento:
-        return Resposta(SEM_ATENDIMENTO, 400)
-    contexto, erro = await _ids_e_contexto(leitor, corpo)
-    if erro:
-        return erro
-    assert contexto is not None
-    autor = _texto(corpo.get("nome_usuario"))[:80] or None
-    if not await _nota(leitor, helena, contexto, id_atendimento, texto_da_nota("Anotação", texto, autor, anotacao=True)):
-        return Resposta(ANOTACAO_FALHOU, 502, titulo="Anotação")
-    id_resumo = await _guardar(leitor, contexto=contexto, id_atendimento=id_atendimento, tipo="anotacao",
-                               titulo="Anotação", pedido=None, texto=texto, autor=autor, nota_enviada=True, chamadas=[])
-    return Resposta(texto, 200, titulo="Anotação", nota_enviada=True, id_resumo=id_resumo)
+async def _preco(leitor: Leitor, id_escritorio: str) -> tuple[float, float]:
+    """Cotação do dólar e markup do escritório (os mesmos do gatilho que cobra). Erro: os padrões do gatilho."""
+    try:
+        cotacao, markup = await leitor.preco(id_escritorio)
+        return float(cotacao or COTACAO_PADRAO), float(markup or MARKUP_PADRAO)
+    except Exception:  # noqa: BLE001
+        log.exception("resumo: não leu a cotação e o markup")
+        return COTACAO_PADRAO, MARKUP_PADRAO
+
+
+def estimar(contexto: Contexto, *, cotacao: float, markup: float, agora: datetime | None = None,
+            nome_modelo: str | None = None) -> dict[str, dict[str, Any]]:
+    """Quanto cada opção deve custar neste lead, sem chamar a IA: o tamanho do pedido montado (sistema + conversa do
+    período) em tokens e um resumo típico de saída, no preço do modelo, com a cotação e o markup do escritório.
+    'modelo' vale para os modelos prontos, os do escritório e o personalizado (todos leem a conversa inteira)."""
+    nome = nome_modelo or modelo_do_resumo()
+    estimativas: dict[str, dict[str, Any]] = {}
+    for codigo, (titulo, periodo) in {**PERIODOS, "modelo": ("Período total", None)}.items():
+        mensagens = mensagens_do_periodo(contexto.mensagens, periodo, agora)
+        if not mensagens:
+            estimativas[codigo] = {"mensagens": 0, "tokens": 0, "brl": 0.0}
+            continue
+        pedido = PEDIDO_DO_PERIODO if codigo in PERIODOS else MODELOS["ficha_cadastral"]["pedido"]
+        entrada = int((len(SISTEMA) + len(montar_pedido(contexto, mensagens, pedido, periodo=titulo))) / CARACTERES_POR_TOKEN)
+        usd = calcular_custo(nome, entrada, SAIDA_ESTIMADA, 0)
+        estimativas[codigo] = {"mensagens": len(mensagens), "tokens": entrada + SAIDA_ESTIMADA,
+                               "brl": round(usd * cotacao * markup, 4)}
+    return estimativas
 
 
 async def _plano_ok(leitor: Leitor, **chave: Any) -> bool:
@@ -321,8 +358,8 @@ PLANOS_PADRAO = {"atual": None, "liberam": [{"nome": "Ouro", "selo": "🥇"}, {"
 
 
 async def estado(leitor: Leitor, corpo: dict[str, Any]) -> dict[str, Any]:
-    """O que a tela mostra ao abrir: situação ('ok', 'sem_plano', 'sem_ia', 'sem_ids'), modelos, pedidos salvos,
-    histórico do contato e o saldo disponível. Erro ao conferir: 'ok' (o gerar confere de novo)."""
+    """O que a tela mostra ao abrir: situação ('ok', 'sem_plano', 'sem_ia', 'sem_ids'), modelos prontos e os do
+    escritório, histórico do atendimento, saldo disponível e a estimativa de custo de cada opção. Erro ao conferir: 'ok' (o gerar confere de novo)."""
     id_conta, id_contato = _texto(corpo.get("id_da_conta")), _texto(corpo.get("id_do_contato"))
     resposta: dict[str, Any] = {"situacao": "ok", "modelos": [{"codigo": c, **{k: m[k] for k in ("nome", "icone", "descricao")}}
                                                              for c, m in MODELOS.items()],
@@ -349,6 +386,11 @@ async def estado(leitor: Leitor, corpo: dict[str, Any]) -> dict[str, Any]:
         if id_escritorio:
             resposta["pedidos"] = await leitor.pedidos(id_escritorio=id_escritorio)
             resposta["saldo_brl"] = await leitor.saldo(id_escritorio)
+            contexto = await leitor.ler(id_conta=id_conta, id_contato=id_contato,
+                                        id_atendimento=_texto(corpo.get("id_do_atendimento")) or None)
+            if contexto is not None:
+                cotacao, markup = await _preco(leitor, id_escritorio)
+                resposta["estimativas"] = estimar(contexto, cotacao=cotacao, markup=markup)
         resposta["historico"] = await historico(leitor, corpo)
     except Exception:  # noqa: BLE001
         log.exception("resumo: não leu os dados da tela")
@@ -359,9 +401,12 @@ async def historico(leitor: Leitor, corpo: dict[str, Any]) -> list[dict[str, Any
     id_conta, id_contato = _texto(corpo.get("id_da_conta")), _texto(corpo.get("id_do_contato"))
     if not id_conta or not id_contato:
         return []
-    itens = await leitor.historico(id_conta=id_conta, id_contato=id_contato, limite=HISTORICO_NA_TELA) or []
+    # Só o atendimento aberto (dono, 16/12); aberto fora de um atendimento: todos os do contato.
+    itens = await leitor.historico(id_conta=id_conta, id_contato=id_contato, limite=HISTORICO_NA_TELA,
+                                   id_atendimento=_texto(corpo.get("id_do_atendimento")) or None) or []
     return [{"id": i.get("id"), "tipo": i.get("tipo"), "titulo": i.get("titulo"), "texto": i.get("texto"),
              "autor": i.get("autor"), "nota_enviada": i.get("nota_enviada"),
+             "custo_brl": float(i["custo_brl"]) if i.get("custo_brl") is not None else None,
              "em": i["criado_em"].isoformat() if isinstance(i.get("criado_em"), datetime) else i.get("criado_em")}
             for i in itens]
 
@@ -370,14 +415,14 @@ async def salvar_pedido(leitor: Leitor, corpo: dict[str, Any]) -> dict[str, Any]
     """Salva (ou atualiza, com `id`) um pedido próprio da equipe. Só para conta liberada no plano."""
     titulo, texto = _texto(corpo.get("titulo"))[:CORTE_DO_TITULO], _texto(corpo.get("pedido"))[:CORTE_DO_PEDIDO]
     if not titulo or not texto:
-        return {"ok": False, "erro": "Dê um nome e escreva o pedido."}
+        return {"ok": False, "erro": "Dê um nome e escreva a instrução do modelo."}
     id_escritorio = await _escritorio_liberado(leitor, corpo)
     if not id_escritorio:
         return {"ok": False, "erro": SEM_PLANO}
     existentes = await leitor.pedidos(id_escritorio=id_escritorio)
     id_pedido = _texto(corpo.get("id")) or None
     if not id_pedido and len(existentes) >= PEDIDOS_SALVOS_MAXIMO:
-        return {"ok": False, "erro": f"Limite de {PEDIDOS_SALVOS_MAXIMO} pedidos salvos. Apague um para salvar outro."}
+        return {"ok": False, "erro": f"Limite de {PEDIDOS_SALVOS_MAXIMO} modelos criados. Apague um para criar outro."}
     novo = await leitor.salvar_pedido(id_escritorio=id_escritorio, id_pedido=id_pedido, titulo=titulo, texto=texto,
                                       autor=_texto(corpo.get("nome_usuario"))[:80] or None)
     return {"ok": bool(novo), "id": novo, "pedidos": await leitor.pedidos(id_escritorio=id_escritorio)}

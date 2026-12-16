@@ -1,8 +1,8 @@
 """Resumo de conversas (app/resumo_conversa, app/entrada_resumo.py): o pop-up do botão do CRM da Helena.
 
-Sem banco: períodos, pedido ao modelo, bloqueios (plano, lead sem IA, saldo), nota no atendimento, anotação, pedidos
-salvos e o app HTTP com leitor, modelo e Helena falsos.
-Com AGENTESIA_TESTE_PG_URL: o histórico e os pedidos de verdade (028) e a régua do plano.
+Sem banco: períodos, pedido ao modelo, bloqueios (plano, lead sem IA, saldo), nota no atendimento, custo estimado e
+real, modelos do escritório e o app HTTP com leitor, modelo e Helena falsos.
+Com AGENTESIA_TESTE_PG_URL: o histórico por atendimento, os modelos de verdade (028), o preço e a régua do plano.
 """
 
 import os
@@ -71,8 +71,14 @@ class LeitorFalso:
         self.resumos.append({**dados, "id": f"r{len(self.resumos) + 1}", "criado_em": AGORA})
         return self.resumos[-1]["id"]
 
-    async def historico(self, *, id_conta, id_contato, limite):
-        return list(reversed(self.resumos))[:limite] if self.contexto else None
+    async def historico(self, *, id_conta, id_contato, limite, id_atendimento=None):
+        if not self.contexto:
+            return None
+        itens = [r for r in reversed(self.resumos) if id_atendimento is None or r.get("id_atendimento") == id_atendimento]
+        return itens[:limite]
+
+    async def preco(self, id_escritorio):
+        return 5.0, 2.0
 
     async def pedidos(self, *, id_escritorio):
         return list(self.lista_pedidos)
@@ -106,8 +112,15 @@ class HelenaFalsa:
 IDS = {"id_da_conta": str(uuid.uuid4()), "id_do_contato": "c1", "id_do_atendimento": "s1", "nome_usuario": "Carla"}
 
 
-def _modelo(texto="Situação: BPC, segue respondendo."):
-    return ModeloFalso({servico.PAPEL: lambda _s, _c: {"resumo": texto}})
+def _modelo(texto="Situação: BPC, segue respondendo.", custo_usd=0.002):
+    from app.modelo import Resultado
+
+    class _Modelo(ModeloFalso):
+        async def gerar(self, **pedido):
+            r = await super().gerar(**pedido)
+            return Resultado(r.dados, [Chamada(papel=servico.PAPEL, modelo="gpt-6-luna", tokens_entrada=9000, tokens_saida=600,
+                                               custo_usd=custo_usd, duracao_ms=900)])
+    return _Modelo({servico.PAPEL: lambda _s, _c: {"resumo": texto}})
 
 
 # ----------------------------------------------------------------------------- texto
@@ -129,9 +142,10 @@ def test_pedido_leva_situacao_conversa_e_o_pedido():
 
 
 def test_nota_tem_titulo_e_assinatura_e_cabe_na_helena():
-    assert servico.texto_da_nota("Últimas 24 horas", "Resumo", "Carla") == \
-        "📝 Resumo da conversa · Últimas 24 horas\n\nResumo\n\n— Pedido por: Carla"
-    assert servico.texto_da_nota("Anotação", "Ligar amanhã", None, anotacao=True) == "📌 Anotação\n\nLigar amanhã"
+    assert servico.texto_da_nota("Últimas 24 horas", "Resumo", "Carla", 0.0234) == \
+        "📝 Resumo da conversa · Últimas 24 horas\n\nResumo\n\n— Pedido por: Carla · Custo: R$ 0,02"
+    assert servico.texto_da_nota("Período total", "Resumo", None) == "📝 Resumo da conversa · Período total\n\nResumo"
+    assert servico.reais(0.0004) == "R$ 0,01" and servico.reais(1234.5) == "R$ 1.234,50"
     assert len(servico.texto_da_nota("Período total", "x" * 9000, "Carla")) <= 4000
 
 
@@ -147,8 +161,10 @@ async def test_gera_cobra_poe_nota_e_guarda():
     r = await servico.gerar(leitor, modelo, helena, {**IDS, "tipo": "24h"}, agora=AGORA)
     assert r.status == 200 and r.nota_enviada and r.aviso is None
     assert r.texto == "Situação: BPC, segue respondendo." and r.titulo == "Últimas 24 horas"
+    assert r.custo_brl == 0.02 and r.tokens == 9600          # 0,002 US$ × cotação 5 × markup 2
     assert helena.notas == [{"token": "tk", "sessao": "s1",
-                             "texto": "📝 Resumo da conversa · Últimas 24 horas\n\nSituação: BPC, segue respondendo.\n\n— Pedido por: Carla"}]
+                             "texto": "📝 Resumo da conversa · Últimas 24 horas\n\nSituação: BPC, segue respondendo.\n\n— Pedido por: Carla · Custo: R$ 0,02"}]
+    assert leitor.resumos[0]["custo_brl"] == 0.02
     assert leitor.custos[0][:2] == ("esc", "lead")
     assert leitor.resumos[0]["tipo"] == "24h" and leitor.resumos[0]["autor"] == "Carla" and leitor.resumos[0]["nota_enviada"]
     pedido = modelo.pedidos[0]
@@ -220,32 +236,7 @@ async def test_sem_atendimento_ou_sem_token_fica_so_na_tela():
     assert r.status == 200 and not r.nota_enviada and not helena.notas
 
 
-# ----------------------------------------------------------------------------- anotação e pedidos
-async def test_anotacao_vira_nota_sem_ia_e_sem_custo():
-    leitor, helena = LeitorFalso(_contexto()), HelenaFalsa()
-    r = await servico.anotar(leitor, helena, {**IDS, "texto": "Ligar amanhã às 10h"})
-    assert r.status == 200 and r.nota_enviada
-    assert helena.notas[0]["texto"] == "📌 Anotação\n\nLigar amanhã às 10h\n\n— Anotação feita por: Carla"
-    assert leitor.resumos[0]["tipo"] == "anotacao" and leitor.resumos[0]["tokens"] == 0 and not leitor.custos
-
-
-@pytest.mark.parametrize("leitor, corpo, status", [
-    (LeitorFalso(_contexto()), {**IDS, "texto": ""}, 400),
-    (LeitorFalso(_contexto()), {**IDS, "id_do_atendimento": "", "texto": "x"}, 400),
-    (LeitorFalso(_contexto(), plano=False), {**IDS, "texto": "x"}, 403),
-])
-async def test_anotacao_bloqueada(leitor, corpo, status):
-    helena = HelenaFalsa()
-    r = await servico.anotar(leitor, helena, corpo)
-    assert r.status == status and not helena.notas and not leitor.resumos
-
-
-async def test_anotacao_que_nao_entra_na_helena_avisa_e_nao_guarda():
-    leitor = LeitorFalso(_contexto())
-    r = await servico.anotar(leitor, HelenaFalsa(falha=True), {**IDS, "texto": "x"})
-    assert (r.status, r.texto) == (502, servico.ANOTACAO_FALHOU) and not leitor.resumos
-
-
+# ----------------------------------------------------------------------------- modelos do escritório
 async def test_pedidos_salvos_por_escritorio_com_limite():
     leitor = LeitorFalso(_contexto())
     r = await servico.salvar_pedido(leitor, {**IDS, "titulo": "Cidade", "pedido": "Qual a cidade?"})
@@ -258,11 +249,40 @@ async def test_pedidos_salvos_por_escritorio_com_limite():
     assert not (await servico.salvar_pedido(LeitorFalso(_contexto(), plano=False), {**IDS, "titulo": "a", "pedido": "b"}))["ok"]
 
 
+async def test_modelo_do_escritorio_usa_o_texto_do_banco():
+    leitor, modelo = LeitorFalso(_contexto()), _modelo()
+    leitor.lista_pedidos = [{"id": "p1", "titulo": "Dados da petição", "texto": "Liste CPF e endereço", "autor": None}]
+    r = await servico.gerar(leitor, modelo, HelenaFalsa(), {**IDS, "tipo": "meu_modelo", "modelo": "p1"}, agora=AGORA)
+    assert r.status == 200 and r.titulo == "Dados da petição"
+    assert modelo.pedidos[0]["conteudo"].endswith("PEDIDO:\nListe CPF e endereço")
+    assert leitor.resumos[0]["tipo"] == "meu_modelo" and leitor.resumos[0]["pedido"] == "p1"
+    r = await servico.gerar(leitor, _modelo(), HelenaFalsa(), {**IDS, "tipo": "meu_modelo", "modelo": "apagado"}, agora=AGORA)
+    assert (r.status, r.texto) == (404, servico.MODELO_SUMIU)
+
+
+def test_estimativa_por_periodo_sem_chamar_a_ia():
+    e = servico.estimar(_contexto(), cotacao=5.0, markup=2.0, agora=AGORA)
+    assert e["1h"]["mensagens"] == 2 and e["total"]["mensagens"] == 4 and e["modelo"]["mensagens"] == 4
+    assert 0 < e["1h"]["brl"] <= e["total"]["brl"] < 0.05 and e["1h"]["tokens"] > servico.SAIDA_ESTIMADA
+    vazio = servico.estimar(_contexto(mensagens=[_msg("lead", "oi", 30)]), cotacao=5.0, markup=2.0, agora=AGORA)
+    assert vazio["1h"] == {"mensagens": 0, "tokens": 0, "brl": 0.0}
+
+
+async def test_historico_e_do_atendimento_aberto():
+    leitor = LeitorFalso(_contexto())
+    await servico.gerar(leitor, _modelo(), HelenaFalsa(), {**IDS, "tipo": "total"}, agora=AGORA)
+    await servico.gerar(leitor, _modelo(), HelenaFalsa(), {**IDS, "id_do_atendimento": "s2", "tipo": "total"}, agora=AGORA)
+    assert len(await servico.historico(leitor, IDS)) == 1
+    assert len(await servico.historico(leitor, {**IDS, "id_do_atendimento": ""})) == 2
+    assert (await servico.historico(leitor, IDS))[0]["custo_brl"] == 0.02
+
+
 async def test_estado_da_tela():
     leitor = LeitorFalso(_contexto())
-    await servico.anotar(leitor, HelenaFalsa(), {**IDS, "texto": "x"})
+    await servico.gerar(leitor, _modelo(), HelenaFalsa(), {**IDS, "tipo": "total"})
     e = await servico.estado(leitor, IDS)
     assert e["situacao"] == "ok" and e["saldo_brl"] == 42.5 and len(e["historico"]) == 1
+    assert set(e["estimativas"]) == {"1h", "24h", "7d", "total", "modelo"}
     assert {m["codigo"] for m in e["modelos"]} == set(servico.MODELOS) and "pedido" not in e["modelos"][0]
     assert (await servico.estado(LeitorFalso(_contexto(), plano=False), IDS))["situacao"] == "sem_plano"
     assert (await servico.estado(LeitorFalso(_contexto(situacao=[{}])), IDS))["situacao"] == "sem_ia"
@@ -275,19 +295,19 @@ def _cliente(app):
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://resumo")
 
 
-async def test_app_tela_estado_gerar_e_anotar():
+async def test_app_tela_estado_e_gerar():
     leitor, helena = LeitorFalso(_contexto()), HelenaFalsa()
     app = criar_app(leitor, _modelo(), helena)
     async with _cliente(app) as c:
-        for caminho in ("/", "/resumos-panel", "/anotacao-panel"):
+        for caminho in ("/", "/resumos-panel"):
             tela = await c.get(caminho)
             assert tela.status_code == 200 and "Resumo de conversas" in tela.text
         assert (await c.get("/saude")).json()["app"] == "resumo"
         assert (await c.get("/estado", params=IDS)).json()["situacao"] == "ok"
         r = (await c.post("/gerar", json={**IDS, "tipo": "total"})).json()
-        assert r["ok"] and r["nota_enviada"] and r["id"] == "r1"
-        r = (await c.post("/anotar", json={**IDS, "texto": "ok"})).json()
-        assert r["ok"] and len(helena.notas) == 2
+        assert r["ok"] and r["nota_enviada"] and r["id"] == "r1" and r["custo_brl"] == 0.02 and r["tokens"] == 9600
+        assert (await c.post("/anotar", json={**IDS, "texto": "ok"})).status_code in (404, 405)   # a anotação saiu (16/12)
+        assert (await c.get("/anotacao-panel")).status_code == 404
         r = (await c.post("/gerar", json={**IDS, "tipo": "nada"})).json()
         assert not r["ok"] and r["situacao"] == 400
 
@@ -311,8 +331,8 @@ async def test_banco_historico_pedidos_e_plano():
 
     pool = await asyncpg.create_pool(URL, min_size=1, max_size=2, statement_cache_size=0)
     try:
-        if not await pool.fetchval("select to_regclass('public.agentesia_resumos') is not null"):
-            from pathlib import Path        # o servidor de teste ainda não roda a 028: ela só acrescenta, aplica aqui
+        if True:                            # o servidor de teste ainda não roda a 028: ela só acrescenta, aplica aqui
+            from pathlib import Path
             await pool.execute((Path(__file__).parents[1] / "db" / "migracoes" / "028_agentesia_resumos.sql")
                                .read_text(encoding="utf-8"))
         conta, contato = str(uuid.uuid4()), f"ctt-{uuid.uuid4().hex[:8]}"
@@ -337,10 +357,17 @@ async def test_banco_historico_pedidos_e_plano():
             id_r = await leitor.gravar_resumo(id_escritorio=id_esc, id_contato=id_ctt, id_lead=None, id_atendimento="s1",
                                               tipo="24h", titulo="Últimas 24 horas", pedido="24h", texto="Resumo",
                                               autor="Carla", nota_enviada=True, modelo="gpt-6-luna", tokens=900,
-                                              custo_usd=0.001, duracao_ms=1500)
+                                              custo_usd=0.001, duracao_ms=1500, custo_brl=0.011)
             assert id_r
-            hist = await leitor.historico(id_conta=conta, id_contato=contato, limite=10)
+            await leitor.gravar_resumo(id_escritorio=id_esc, id_contato=id_ctt, id_lead=None, id_atendimento="s2",
+                                       tipo="total", titulo="Período total", pedido="total", texto="Outro", autor=None,
+                                       nota_enviada=False, modelo="gpt-6-luna", tokens=1, custo_usd=0, duracao_ms=None)
+            hist = await leitor.historico(id_conta=conta, id_contato=contato, limite=10, id_atendimento="s1")
             assert [h["titulo"] for h in hist] == ["Últimas 24 horas"] and hist[0]["nota_enviada"]
+            assert abs(hist[0]["custo_brl"] - 0.011) < 1e-9
+            assert len(await leitor.historico(id_conta=conta, id_contato=contato, limite=10)) == 2
+            cotacao, markup = await leitor.preco(id_esc)
+            assert cotacao > 0 and markup > 0
             assert await leitor.historico(id_conta=str(uuid.uuid4()), id_contato=contato, limite=10) is None
             id_p = await leitor.salvar_pedido(id_escritorio=id_esc, id_pedido=None, titulo="Cidade", texto="Qual a cidade?", autor="Carla")
             assert [p["titulo"] for p in await leitor.pedidos(id_escritorio=id_esc)] == ["Cidade"]

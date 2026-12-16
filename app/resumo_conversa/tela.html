@@ -5,151 +5,303 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Law IA · Resumo de conversas</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
 <style>
-  /* Pop-up do botão do CRM da Helena. Tema do painel LawChat (o mesmo do analista); os cartões coloridos de período, o
-     pedido personalizado, os modelos e a anotação vêm do antigo resumo-conversa. */
+  /* Pop-up do botão do CRM da Helena com a mesma linguagem do painel LawChat (painel/src/estilo.css, estilo-brilho.css):
+     tokens, .btn/.btn.pri com brilho que segue o cursor, seletor segmentado, cartões .opcao, modal com rodapé cinza,
+     aviso (toast) com realce lateral e as animações subir/surgir/saltar/marcar. */
   :root {
     --brand: #00BC33; --brand-700: #00852A; --brand-800: #0B5E27; --mint: #E6F5EB;
-    --bg: #F1F3F2; --surface: #FFFFFF; --surface-2: #F6F8F7; --surface-3: #ECEFED;
-    --line: #E4E9E6; --line-2: #CFD9D3;
-    --ink: #0C1811; --ink-2: #3D4B43; --ink-3: #69786F; --ink-4: #9AA7A0;
-    --bad: #BF3520; --bad-soft: #FBEAE6; --warn: #A85B06; --warn-soft: #FBF1E3;
+    --bg: #F3F6F4; --surface: #FFFFFF; --surface-2: #F8FAF9; --surface-3: #E2E9E4;
+    --line: #E2E9E4; --line-2: #CBD8CF;
+    --ink: #0C1811; --ink-2: #3D4B43; --ink-3: #69786F;
+    --warn: #A85B06; --warn-soft: #FBF1E3; --bad: #BF3520; --bad-soft: #FBEAE6; --info: #2457C5; --info-soft: #EAF0FB;
+    --sombra: 0 1px 3px 0 rgba(30,41,59,.05), 0 8px 24px -12px rgba(30,41,59,.10);
+    --sombra-lg: 0 24px 60px -24px rgba(30,41,59,.28);
     --body: "Inter", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-    --ease: cubic-bezier(.2,.8,.2,1);
+    --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+    --r: 12px; --r-lg: 16px;
+    --ease-out: cubic-bezier(.22, 1, .36, 1); --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
     color-scheme: light;
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; }
-  body { margin: 0; color: var(--ink); background: var(--surface); font: 14px/1.55 var(--body); -webkit-font-smoothing: antialiased; }
-  button, textarea, input { font: inherit; color: inherit; }
+  html, body { min-height: 100%; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink);
+         font: 14px/1.5 var(--body); -webkit-font-smoothing: antialiased; }
+  button, input, textarea { font: inherit; color: inherit; }
   button { cursor: pointer; }
-  button:disabled { cursor: not-allowed; }
-  :focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; }
-  svg { width: 18px; height: 18px; flex: none; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  h1, h2, h3 { margin: 0; letter-spacing: -.03em; text-wrap: balance; }
+  svg.i { width: 18px; height: 18px; flex: none; }
+  [hidden] { display: none !important; }
 
-  .app { min-height: 100vh; display: flex; flex-direction: column; }
-  .top { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
-  .logo { flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--ink); color: #fff; display: flex; align-items: center;
-          justify-content: center; font-weight: 700; font-size: 13px; letter-spacing: -.02em; }
-  .logo b { color: var(--brand); }
-  .nome { font-weight: 600; font-size: 14px; white-space: nowrap; }
-  .nome span { color: var(--ink-3); font-weight: 500; }
-  .saldo { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line);
-           border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
-  .saldo.baixo { color: var(--warn); background: var(--warn-soft); border-color: #F0DDBF; }
+  @keyframes subir { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes surgir { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes saltar { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+  @keyframes marcar { from { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } to { transform: scale(1); } }
+  @keyframes pulso { 0%, 100% { box-shadow: 0 0 0 0 var(--mint); } 50% { box-shadow: 0 0 0 6px var(--mint); } }
+  @keyframes girar { to { transform: rotate(360deg); } }
+  @keyframes brilho { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes aviso-entra { from { opacity: 0; transform: translate(-50%, 16px) scale(.96); } to { opacity: 1; transform: translate(-50%, 0); } }
 
-  main { flex: 1; }
-  .col { max-width: 720px; margin: 0 auto; padding: 18px 20px 28px; }
-  .intro h1 { margin: 0 0 4px; font-size: 18px; letter-spacing: -.01em; }
-  .intro p { margin: 0 0 16px; color: var(--ink-3); }
+  /* topo */
+  /* topo flutuante de vidro (dono, 16/12): translúcido, desfoque e brilho na borda; o fundo tem manchas suaves para o vidro aparecer */
+  body::before { content: ""; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
+                 background: radial-gradient(38% 32% at 18% 12%, rgb(0 188 51 / .10), transparent 70%),
+                             radial-gradient(30% 28% at 88% 8%, rgb(36 87 197 / .07), transparent 70%),
+                             radial-gradient(40% 36% at 70% 92%, rgb(0 133 42 / .07), transparent 70%); }
+  .top { position: sticky; top: 12px; z-index: 5; display: flex; align-items: center; gap: 10px;
+         width: min(760px, calc(100% - 24px)); margin: 12px auto 0; padding: 10px 12px 10px 12px; border-radius: 18px;
+         background: linear-gradient(180deg, rgb(255 255 255 / .72), rgb(255 255 255 / .52));
+         -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7);
+         border: 1px solid rgb(255 255 255 / .75);
+         box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), 0 1px 2px rgba(30,41,59,.05), 0 12px 32px -14px rgba(30,41,59,.22);
+         animation: saltar .4s var(--ease-out) both; }
+  .marca b { display: block; font-weight: 700; font-size: 14px; letter-spacing: -.02em; line-height: 1.2; }
+  .marca small { display: block; color: var(--ink-3); font-size: 12px; }
+  .saldo { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; font-weight: 500;
+           letter-spacing: .04em; text-transform: uppercase; padding: 5px 10px; border-radius: 999px; color: var(--brand-700);
+           background: rgb(230 245 235 / .8); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 22%, transparent); }
+  .saldo .d { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulso-saldo 2.4s ease-in-out infinite; }
+  @keyframes pulso-saldo { 0%, 100% { box-shadow: 0 0 0 0 rgb(0 188 51 / .45); } 50% { box-shadow: 0 0 0 4px rgb(0 188 51 / 0); } }
+  .saldo.baixo { background: rgb(251 241 227 / .85); color: var(--warn); box-shadow: inset 0 0 0 1px rgb(168 91 6 / .2); }
 
-  .abas { display: flex; gap: 4px; padding: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 16px; }
-  .aba { flex: 1; border: 0; background: transparent; border-radius: 9px; padding: 8px 10px; font-weight: 600; font-size: 13px; color: var(--ink-3);
-         display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background .15s, color .15s; }
-  .aba:hover { color: var(--ink); }
-  .aba[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(12,24,17,.08); }
-  .aba .n { font-size: 11px; color: var(--ink-4); font-weight: 500; }
-  .painel[hidden] { display: none; }
+  /* o logo de antes (quadrado escuro com o L. verde), o mesmo do analista */
+  .brand-mark { width: 30px; height: 30px; border-radius: 9px; background: var(--ink); color: #fff; display: grid; place-items: center;
+                font-weight: 700; font-size: 13px; letter-spacing: -.02em; flex: none; }
+  .brand-mark b { color: var(--brand); }
+  .marca b { display: block; font-weight: 700; font-size: 14px; letter-spacing: -.02em; line-height: 1.2; }
+  .marca small { display: block; color: var(--ink-3); font-size: 12px; }
+  .saldo { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; font-weight: 500;
+           letter-spacing: .04em; text-transform: uppercase; padding: 4px 9px; border-radius: 6px; background: var(--mint); color: var(--brand-700); }
+  .saldo .d { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .saldo.baixo { background: var(--warn-soft); color: var(--warn); }
 
-  .grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  @media (max-width: 520px) { .grade { grid-template-columns: 1fr; } .aba .rot { display: none; } }
-  .cartao { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; padding: 14px 16px; background: var(--surface);
-            border: 1px solid var(--line); border-radius: 12px; transition: border-color .15s, box-shadow .15s, transform .15s var(--ease); }
-  .cartao:hover:not(:disabled) { border-color: var(--line-2); box-shadow: 0 8px 20px -14px rgba(12,24,17,.35); transform: translateY(-1px); }
-  .cartao:disabled { opacity: .5; }
-  .cartao .ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex: none; }
-  .cartao b { display: block; font-weight: 600; }
-  .cartao small { display: block; color: var(--ink-3); font-size: 12px; margin-top: 1px; }
-  .azul .ic { background: #E3EEFD; color: #2563EB; } .roxo .ic { background: #EEE8FD; color: #7C3AED; }
-  .verde .ic { background: var(--mint); color: var(--brand-700); } .ambar .ic { background: #FDF1DC; color: #B45309; }
-  .rosa .ic { background: #FCE7EE; color: #DB2777; } .indigo .ic { background: #E7E9FD; color: #4F46E5; }
-  .pers { margin-top: 10px; }
+  /* a tela fica no centro da janela (dono, 16/12); quando passa da altura, rola normalmente */
+  .page { width: 100%; max-width: 760px; margin: auto; padding: 24px 20px 36px; animation: subir .32s var(--ease-out) both; }
+  .cab { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; margin-bottom: 20px; }
+  .cab h1 { font-size: 24px; }
+  .cab p { margin: 6px auto 0; color: var(--ink-2); font-size: 13.5px; max-width: 480px; }
+  .cab .hero-ic { width: 46px; height: 46px; border-radius: 14px; margin: 0 auto 12px; display: grid; place-items: center; background: var(--mint);
+                  color: var(--brand-700); box-shadow: 0 0 0 6px color-mix(in srgb, var(--brand) 7%, transparent); animation: marcar .5s var(--ease-spring) both .05s; }
+  .cab .hero-ic svg { width: 22px; height: 22px; }
+
+  /* seletor segmentado (o mesmo .seg do painel) */
+  .seg { display: inline-flex; align-items: center; border-radius: 18px; padding: 4px; gap: 2px;
+         background: rgb(255 255 255 / .62); -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6);
+         border: 1px solid rgb(255 255 255 / .8); box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), 0 8px 24px -14px rgba(30,41,59,.22); }
+  .seg button { border: 0; background: transparent; border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 500; color: var(--ink-2);
+                display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+                transition: background-color .15s ease, color .15s ease, box-shadow .2s ease; }
+  .seg button svg { width: 15px; height: 15px; }
+  .seg button:hover:not(.on) { background: var(--surface-2); color: var(--ink); }
+  .seg button.on { background: var(--mint); color: var(--brand-800); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 28%, transparent); }
+  .seg .n { font-family: var(--mono); font-size: 10.5px; padding: 0 5px; border-radius: 5px; background: var(--surface-2); color: var(--ink-3); }
+  .seg button.on .n { background: rgb(255 255 255 / .7); color: var(--brand-700); }
+
+  /* cartões de opção (.opcao do painel) */
+  .grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .lista { display: flex; flex-direction: column; gap: 10px; }
+  @media (max-width: 560px) { .grade { grid-template-columns: 1fr; } .seg .rot { display: none; } }
+  .opcao { position: relative; width: 100%; text-align: left; background: var(--surface); border: 1.5px solid var(--line); border-radius: var(--r-lg);
+           padding: 14px 16px; display: flex; align-items: center; gap: 13px;
+           transition: border-color .18s ease, box-shadow .2s ease, transform .2s var(--ease-out), background .2s ease;
+           animation: subir .36s var(--ease-out) both; }
+  .opcao:nth-child(2) { animation-delay: .04s; } .opcao:nth-child(3) { animation-delay: .08s; }
+  .opcao:nth-child(4) { animation-delay: .12s; } .opcao:nth-child(n+5) { animation-delay: .16s; }
+  .opcao:hover:not(:disabled) { border-color: var(--line-2); box-shadow: var(--sombra); transform: translateY(-2px); }
+  .opcao:active:not(:disabled) { transform: scale(.985); }
+  .opcao:disabled { opacity: .55; cursor: not-allowed; }
+  .opcao .ic { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; flex: none;
+               transition: transform .25s var(--ease-spring); }
+  .opcao:hover:not(:disabled) .ic { transform: scale(1.08) rotate(-3deg); }
+  .opcao .tx { flex: 1; min-width: 0; }
+  .opcao b { display: block; font-size: 14.5px; letter-spacing: -.01em; }
+  .opcao .tx .ds { display: block; font-size: 12.5px; color: var(--ink-2); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opcao .tx .linha { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .opcao .tx .linha b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .opcao .seta { color: var(--ink-3); opacity: 0; transform: translateX(-4px); transition: opacity .18s ease, transform .2s var(--ease-out); }
+  .opcao:hover .seta { opacity: 1; transform: none; }
+  .azul .ic { background: var(--info-soft); color: var(--info); } .roxo .ic { background: #EEE8FD; color: #6D3FD6; }
+  .verde .ic { background: var(--mint); color: var(--brand-700); } .ambar .ic { background: var(--warn-soft); color: var(--warn); }
+  .rosa .ic { background: #FCE8EF; color: #C42A6B; } .tinta .ic { background: var(--surface-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
+  .opcao.destaque { grid-column: 1 / -1; border-style: dashed; background: linear-gradient(160deg, var(--surface-2), var(--surface) 70%); }
+  .opcao.destaque:hover { border-color: var(--brand); border-style: solid; }
+  .mini { display: flex; gap: 2px; }
+  .mini button { border: 0; background: transparent; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--ink-3);
+                 transition: background-color .15s ease, color .15s ease; }
+  .mini button:hover { background: var(--surface-2); color: var(--ink); }
+  .mini button.apagar:hover { background: var(--bad-soft); color: var(--bad); }
+  .mini svg { width: 15px; height: 15px; }
+  .rotulo { font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3);
+            margin: 18px 2px 8px; display: flex; align-items: center; gap: 8px; }
+  .rotulo:first-child { margin-top: 2px; }
+  .rotulo::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
-  .bloco { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--surface); }
-  .bloco + .bloco { margin-top: 10px; }
-  .rot-campo { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
-  textarea, input[type=text] { width: 100%; border: 1px solid var(--line-2); border-radius: 10px; padding: 10px 12px; background: var(--surface); resize: vertical; }
-  textarea { min-height: 110px; }
-  textarea:focus, input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0,188,51,.15); }
-  .acoes { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 10px; flex-wrap: wrap; }
-  .acoes .dica { margin-right: auto; font-size: 12px; color: var(--ink-3); }
-  .b { border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 8px 14px; font-weight: 600; font-size: 13px;
-       display: inline-flex; align-items: center; gap: 6px; }
-  .b:hover:not(:disabled) { background: var(--surface-2); }
-  .b.prim { background: var(--brand); border-color: var(--brand); color: #fff; }
-  .b.prim:hover:not(:disabled) { background: var(--brand-700); }
-  .b:disabled { opacity: .55; }
-  .b svg { width: 15px; height: 15px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-  .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface-2); border-radius: 999px;
-          padding: 3px 4px 3px 10px; font-size: 12px; font-weight: 500; }
-  .chip button { border: 0; background: transparent; padding: 2px 4px; color: var(--ink-4); border-radius: 999px; line-height: 1; }
-  .chip button:hover { color: var(--bad); }
-  .chip .usar { color: var(--ink); padding: 0; font-weight: 500; }
-  .chip .usar:hover { color: var(--brand-700); }
+  /* custo estimado no cartão */
+  .custo { flex: none; font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .03em; padding: 2px 7px; border-radius: 5px;
+           background: var(--surface-2); color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap;
+           transition: background-color .2s ease, color .2s ease, box-shadow .2s ease; }
+  .opcao:hover .custo { background: var(--mint); color: var(--brand-700); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 25%, transparent); }
+  .custo.vazio-c { background: transparent; box-shadow: none; }
 
-  .hist { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  /* animação de cada ícone (dono, 16/12): todos entram com mola em cascata; ao passar o mouse, cada um tem a sua */
+  .opcao .ic svg { animation: marcar .5s var(--ease-spring) both; animation-delay: inherit; }
+  @keyframes ic-relogio { to { transform: rotate(360deg); } }
+  @keyframes ic-pulo { 0%, 100% { transform: translateY(0); } 35% { transform: translateY(-4px) scale(1.06); } 60% { transform: translateY(1px); } }
+  @keyframes ic-grade { 0%, 100% { transform: scale(1); } 30% { transform: scale(.86); } 60% { transform: scale(1.12); } }
+  @keyframes ic-volta { from { transform: rotate(0); } to { transform: rotate(-360deg); } }
+  @keyframes ic-faisca { 0%, 100% { transform: scale(1) rotate(0); filter: none; } 40% { transform: scale(1.22) rotate(14deg); filter: drop-shadow(0 0 4px currentColor); } 70% { transform: scale(.94) rotate(-6deg); } }
+  @keyframes ic-folha { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-8deg); } 75% { transform: rotate(6deg); } }
+  @keyframes ic-mais { to { transform: rotate(90deg) scale(1.1); } }
+  @keyframes ic-respira { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.12); opacity: .8; } }
+  .opcao[data-tipo="1h"]:hover .ic svg { animation: ic-relogio .9s var(--ease-out); }
+  .opcao[data-tipo="24h"]:hover .ic svg { animation: ic-pulo .6s var(--ease-out); }
+  .opcao[data-tipo="7d"]:hover .ic svg { animation: ic-grade .55s var(--ease-spring); }
+  .opcao[data-tipo="total"]:hover .ic svg { animation: ic-volta .9s var(--ease-out); }
+  .opcao[data-acao="pers"] .ic svg { animation: marcar .5s var(--ease-spring) both, ic-respira 2.6s ease-in-out 1s infinite; }
+  .opcao[data-acao="pers"]:hover .ic svg { animation: ic-faisca .7s var(--ease-out); }
+  .opcao[data-modelo]:hover .ic svg, .opcao[data-proprio]:hover .ic svg { animation: ic-folha .55s var(--ease-out); }
+  .opcao[data-acao="criar"]:hover .ic svg { animation: ic-mais .35s var(--ease-spring) forwards; }
+  .opcao .ic { position: relative; overflow: hidden; }
+  .opcao .ic::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgb(255 255 255 / .75) 50%, transparent 70%);
+                      transform: translateX(-120%); transition: none; }
+  .opcao:hover .ic::after { transform: translateX(120%); transition: transform .6s var(--ease-out); }
+
+  /* botões (.btn do painel + brilho) */
+  .btn { --bx: 30%; --by: -60%; --bp: 0; --brilho-cor: 0 168 46; --brilho-forca: 1; --brilho-repouso: .38; --brilho-dentro: .08;
+         --brilho-borda: 1.5px; --brilho-raio: 72px;
+         position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line);
+         background: var(--surface); border-radius: 10px; padding: 8px 13px; font-weight: 600; font-size: 13px; color: var(--ink); white-space: nowrap;
+         transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .25s ease, background-color .15s ease, border-color .15s ease, color .15s ease, opacity .15s; }
+  .btn svg { width: 15px; height: 15px; transition: transform .2s var(--ease-out); }
+  .btn:not(:disabled):hover { border-color: var(--line-2); background: var(--surface-2); box-shadow: 0 1px 2px rgb(16 24 40 / .06), 0 4px 12px -6px rgb(var(--brilho-cor) / .28); }
+  .btn:not(:disabled):hover svg { transform: scale(1.08); }
+  .btn:not(:disabled):active { transform: scale(.965); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn.pri { --brilho-cor: 255 255 255; --brilho-repouso: .75; --brilho-dentro: .24; --brilho-borda: 2px; --brilho-raio: 84px;
+             background-color: var(--brand); border-color: var(--brand); color: #fff;
+             background-image: linear-gradient(180deg, rgb(255 255 255 / .14) 0%, rgb(255 255 255 / 0) 52%, rgb(0 0 0 / .06) 100%);
+             box-shadow: inset 0 1px 0 rgb(255 255 255 / .24), 0 1px 2px rgb(16 24 40 / .08),
+                         0 8px 18px -10px rgb(0 150 42 / calc(.5 + var(--bp) * .4)), 0 0 calc(2px + var(--bp) * 18px) rgb(0 150 42 / calc(var(--bp) * .28)); }
+  .btn.pri:not(:disabled):hover { background-color: var(--brand-700); border-color: var(--brand-700); transform: translateY(-1px); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--ink-2); }
+  .btn.ghost:not(:disabled):hover { background: var(--surface-2); box-shadow: none; }
+  .btn:not(.ghost)::after { content: ""; position: absolute; inset: -1px; z-index: 1; border-radius: inherit; padding: var(--brilho-borda); pointer-events: none;
+    background: radial-gradient(circle calc(var(--brilho-raio) * .4) at var(--bx) var(--by), rgb(var(--brilho-cor) / calc(var(--bp) * var(--brilho-forca))) 0%, rgb(var(--brilho-cor) / 0) 100%),
+                radial-gradient(circle var(--brilho-raio) at var(--bx) var(--by), rgb(var(--brilho-cor) / calc(var(--bp) * .7)) 0%, rgb(var(--brilho-cor) / calc(var(--bp) * .25)) 50%, rgb(var(--brilho-cor) / 0) 100%),
+                radial-gradient(90% 160% at 8% 0%, rgb(var(--brilho-cor) / calc((1 - var(--bp)) * var(--brilho-repouso))) 0%, rgb(var(--brilho-cor) / 0) 42%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+  .btn:not(.ghost)::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+    background: radial-gradient(circle calc(var(--brilho-raio) * 1.6) at var(--bx) var(--by), rgb(var(--brilho-cor) / calc(var(--bp) * var(--brilho-dentro))) 0%, rgb(var(--brilho-cor) / 0) 70%); }
+  .btn:disabled::after, .btn:disabled::before { display: none; }
+
+  /* campos */
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+  .field small { color: var(--ink-3); font-size: 12px; }
+  .inp { width: 100%; border: 1px solid var(--line-2); border-radius: 10px; padding: 9px 12px; background: var(--surface); resize: vertical;
+         transition: border-color .15s ease, box-shadow .2s ease; }
+  textarea.inp { min-height: 120px; line-height: 1.55; }
+  .inp:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgb(0 188 51 / .15); }
+  .marcar { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; user-select: none; }
+  .marcar input { width: 16px; height: 16px; accent-color: var(--brand); }
+
+  /* histórico */
+  .hist { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; animation: subir .3s var(--ease-out) both;
+          transition: box-shadow .2s ease, border-color .2s ease; }
+  .hist:hover { box-shadow: var(--sombra); }
+  .hist:nth-child(2) { animation-delay: .03s; } .hist:nth-child(3) { animation-delay: .06s; } .hist:nth-child(n+4) { animation-delay: .09s; }
   .hist header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .hist header b { font-weight: 600; }
+  .hist header b { font-size: 14px; letter-spacing: -.01em; }
   .hist .meta { color: var(--ink-3); font-size: 12px; }
-  .hist .sel { margin-left: auto; font-size: 11px; border-radius: 999px; padding: 2px 8px; background: var(--mint); color: var(--brand-800); }
-  .hist .sel.nao { background: var(--surface-3); color: var(--ink-3); }
-  .hist .txt { margin-top: 8px; white-space: pre-wrap; color: var(--ink-2); max-height: 4.8em; overflow: hidden; position: relative; }
-  .hist.aberto .txt { max-height: none; }
-  .hist footer { display: flex; gap: 8px; margin-top: 8px; }
-  .link { border: 0; background: transparent; padding: 0; color: var(--brand-700); font-weight: 600; font-size: 12px; }
-  .vazio { text-align: center; color: var(--ink-3); padding: 28px 12px; border: 1px dashed var(--line-2); border-radius: 12px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .04em;
+          text-transform: uppercase; padding: 2px 7px; border-radius: 5px; white-space: nowrap; line-height: 1.6; background: var(--surface-2); color: var(--ink-2); }
+  .chip .d { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .chip.ok { background: var(--mint); color: var(--brand-700); }
+  .hist .chip { margin-left: auto; }
+  .hist .txt { margin-top: 8px; white-space: pre-wrap; color: var(--ink-2); font-size: 13.5px; max-height: 4.65em; overflow: hidden;
+               -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+  .hist.aberto .txt { max-height: none; -webkit-mask-image: none; mask-image: none; }
+  .hist footer { display: flex; gap: 4px; margin-top: 8px; margin-left: -8px; }
+  .vazio { text-align: center; color: var(--ink-3); padding: 34px 16px; border: 1.5px dashed var(--line-2); border-radius: var(--r-lg); background: var(--surface);
+           animation: subir .3s var(--ease-out) both; }
+  .vazio svg { width: 28px; height: 28px; color: var(--line-2); margin-bottom: 6px; }
 
-  .aviso { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--warn-soft); color: #6E3C05; margin-bottom: 14px; }
-  .aviso.ruim { background: var(--bad-soft); color: #7A1F10; }
-  .aviso.bom { background: var(--mint); color: var(--brand-800); }
+  .alerta { display: flex; gap: 10px; align-items: flex-start; padding: 11px 14px; border-radius: var(--r); background: var(--warn-soft); color: #6E3C05;
+            font-size: 13px; margin-bottom: 14px; animation: subir .28s var(--ease-out) both; }
+  .alerta.bad { background: var(--bad-soft); color: #7A1F10; }
+  .alerta svg { width: 16px; height: 16px; margin-top: 2px; }
 
   /* bloqueado: plano, lead sem IA, aberto fora do CRM */
-  .bloq { max-width: 460px; margin: 48px auto; text-align: center; padding: 0 20px; }
-  .bloq .logo { width: 48px; height: 48px; border-radius: 14px; font-size: 21px; margin: 0 auto 16px; }
-  .bloq h2 { margin: 0 0 6px; font-size: 18px; }
-  .bloq p { color: var(--ink-3); margin: 0 0 16px; }
+  .bloq { max-width: 440px; margin: 56px auto; text-align: center; padding: 28px 24px; background: var(--surface); border: 1px solid var(--line);
+          border-radius: 20px; box-shadow: var(--sombra); animation: saltar .3s var(--ease-out) both; }
+  .bloq .ic { width: 52px; height: 52px; border-radius: 16px; margin: 0 auto 14px; display: grid; place-items: center; background: var(--warn-soft); color: var(--warn);
+              animation: marcar .45s var(--ease-spring) both .08s; }
+  .bloq .ic svg { width: 24px; height: 24px; }
+  .bloq h2 { font-size: 19px; margin-bottom: 6px; }
+  .bloq p { color: var(--ink-2); margin: 0 0 16px; font-size: 13.5px; }
   .planos { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-  .planos span { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-weight: 600; background: var(--surface-2); }
+  .planos span { border: 1.5px solid var(--line); border-radius: 999px; padding: 5px 14px; font-weight: 600; background: var(--surface-2); }
 
-  /* modal */
-  .fundo { position: fixed; inset: 0; background: rgba(12,24,17,.42); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
-  .fundo[hidden] { display: none; }
-  .modal { width: 100%; max-width: 560px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: var(--surface);
-           border-radius: 16px; box-shadow: 0 24px 60px -20px rgba(12,24,17,.45); animation: sobe .25s var(--ease) both; }
-  .modal header { padding: 16px 18px 8px; }
-  .modal h3 { margin: 0; font-size: 16px; }
-  .modal .sub { color: var(--ink-3); font-size: 13px; margin-top: 2px; }
-  .modal .corpo { padding: 8px 18px; overflow-y: auto; }
-  .modal .corpo .txt { white-space: pre-wrap; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
-  .modal footer { padding: 12px 18px 16px; display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-  .gerando { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 26px 0; color: var(--ink-3); }
-  .giro { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--mint); border-top-color: var(--brand); animation: gira .8s linear infinite; }
-  @keyframes gira { to { transform: rotate(360deg); } }
-  @keyframes sobe { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 10px; padding: 8px 14px;
-           font-size: 13px; z-index: 20; animation: sobe .2s var(--ease) both; }
-  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  /* modal (.ov/.modal do painel) */
+  .ov { position: fixed; inset: 0; z-index: 10; display: flex; padding: 16px; background: rgb(12 24 17 / .38); backdrop-filter: blur(2px); animation: surgir .18s ease both; }
+  .ov[hidden] { display: none; }
+  .modal { margin: auto; width: min(600px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--sombra-lg);
+           overflow: hidden; max-height: 88vh; display: flex; flex-direction: column; animation: saltar .26s var(--ease-out) both; }
+  .modal-h { padding: 18px 20px 0; display: flex; gap: 12px; align-items: flex-start; }
+  .modal-h .ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; flex: none; background: var(--mint); color: var(--brand-700); }
+  .modal-h h2 { font-size: 19px; }
+  .modal-h p { margin: 3px 0 0; color: var(--ink-2); font-size: 13px; }
+  .modal-b { padding: 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  .modal-f { padding: 12px 20px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; background: var(--surface-2); flex-wrap: wrap; }
+  .modal-f .sp { flex: 1; }
+  .modal-f .dica { font-size: 12px; color: var(--ink-3); }
+  .resultado { white-space: pre-wrap; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; font-size: 13.5px; }
+  .resultado > * { animation: subir .3s var(--ease-out) both; }
+  .gerando { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 30px 0 22px; }
+  .giro { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--mint); border-top-color: var(--brand); animation: girar .8s linear infinite; }
+  .gerando span { font-weight: 500; background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 35%, var(--brand-700) 50%, var(--ink-3) 65%, var(--ink-3) 100%);
+                  background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: brilho 2.2s linear infinite; }
+  .custo-real { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r); background: var(--surface-2);
+                border: 1px solid var(--line); font-size: 13px; color: var(--ink-2); animation: subir .3s var(--ease-out) both .08s; }
+  .custo-real b { font-family: var(--mono); color: var(--ink); font-weight: 500; }
+  .custo-real .sp { flex: 1; }
+  .estimativa { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; padding: 12px 14px; border-radius: var(--r); background: var(--surface-2);
+                border: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+  .estimativa b { font-family: var(--mono); color: var(--ink); font-weight: 500; text-align: right; }
+  .estimativa .grande { font-size: 15px; color: var(--brand-700); }
+  .estimativa small { grid-column: 1 / -1; color: var(--ink-3); font-size: 12px; margin-top: 4px; }
+  .feito { display: flex; align-items: center; gap: 8px; color: var(--brand-700); font-weight: 600; font-size: 13px; }
+  .feito i { width: 22px; height: 22px; border-radius: 50%; background: var(--mint); display: grid; place-items: center; animation: marcar .45s var(--ease-spring) both; }
+  .feito i svg { width: 13px; height: 13px; }
+
+  /* aviso rápido (.lc-toast do painel) */
+  .toast { position: fixed; left: 50%; bottom: 20px; z-index: 20; display: flex; align-items: center; gap: 12px; min-width: 260px; max-width: calc(100% - 32px);
+           padding: 12px 18px 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; font-size: 13.5px;
+           --cor: var(--brand); --suave: var(--mint);
+           box-shadow: inset 4px 0 0 var(--cor), 0 1px 2px rgba(30,41,59,.06), 0 14px 34px -14px rgba(30,41,59,.28);
+           animation: aviso-entra .3s var(--ease-out) both; transform: translateX(-50%); }
+  .toast.bad { --cor: var(--bad); --suave: var(--bad-soft); }
+  .toast .bolha { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--suave); color: var(--cor);
+                  box-shadow: 0 0 0 4px color-mix(in srgb, var(--cor) 7%, transparent); animation: marcar .45s var(--ease-spring) backwards .08s; }
+  .toast .bolha svg { width: 15px; height: 15px; }
+  .toast b { font-weight: 600; }
+  .toast.sai { transition: opacity .2s ease, transform .2s ease; opacity: 0; transform: translate(-50%, 8px); }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<div class="app">
-  <div class="top">
-    <span class="logo" aria-hidden="true">L<b>.</b></span>
-    <span class="nome">Law IA <span>· Resumo de conversas</span></span>
-    <span class="saldo" id="saldo" hidden></span>
-  </div>
-  <main><div class="col" id="raiz"><div class="gerando"><div class="giro"></div>Carregando…</div></div></main>
-</div>
+<header class="top">
+  <span class="brand-mark" aria-hidden="true">L<b>.</b></span>
+  <span class="marca"><b>Law IA</b><small>Resumo de conversas</small></span>
+  <span class="saldo" id="saldo" hidden></span>
+</header>
+<main class="page" id="raiz"><div class="gerando"><div class="giro"></div><span>Carregando…</span></div></main>
 
-<div class="fundo" id="fundo" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-titulo">
-    <header><h3 id="m-titulo"></h3><div class="sub" id="m-sub"></div></header>
-    <div class="corpo" id="m-corpo"></div>
-    <footer id="m-pe"></footer>
-  </div>
+<div class="ov" id="ov" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-titulo" id="modal"></div>
 </div>
 
 <script>
@@ -163,27 +315,37 @@
   const cab = { "Content-Type": "application/json", ...(chave ? { "x-chave": chave } : {}) };
   const rota = (c) => new URL(c, location.origin + "/").toString();
 
-  const ICONE = {
-    "1h": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-    "24h": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
-    "7d": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg>',
-    "total": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></svg>',
-    "pers": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/><path d="M19 17v4M17 19h4"/></svg>',
-    "ficha": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14 10h4M14 14h4"/></svg>',
-    "documentos": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
-    "alerta": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>',
-    "nota": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
-    "copiar": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>',
+  const svg = (d) => `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const I = {
+    "1h": svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+    "24h": svg('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'),
+    "7d": svg('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>'),
+    "total": svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>'),
+    "pers": svg('<path d="m12 3 1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/><path d="M19 17v4M17 19h4"/>'),
+    "ficha": svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14 10h4M14 14h4"/>'),
+    "documentos": svg('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>'),
+    "alerta": svg('<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>'),
+    "proprio": svg('<path d="M4 19.5V5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-1.5z"/><path d="M8 7h6M8 11h4"/>'),
+    "mais": svg('<path d="M12 5v14M5 12h14"/>'),
+    "editar": svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
+    "lixo": svg('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>'),
+    "copiar": svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>'),
+    "seta": svg('<path d="m9 18 6-6-6-6"/>'),
+    "ok": svg('<path d="M20 6 9 17l-5-5"/>'),
+    "x": svg('<path d="M18 6 6 18M6 6l12 12"/>'),
+    "cadeado": svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+    "robo": svg('<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14h.01M15 14h.01"/>'),
   };
   const PERIODOS = [
-    { tipo: "1h", nome: "Última 1 hora", desc: "Resumo da conversa da última hora", cor: "azul" },
-    { tipo: "24h", nome: "Últimas 24 horas", desc: "Resumo das últimas 24 horas", cor: "roxo" },
-    { tipo: "7d", nome: "Últimos 7 dias", desc: "Resumo da última semana", cor: "verde" },
-    { tipo: "total", nome: "Período total", desc: "Resumo completo da conversa", cor: "ambar" },
+    { tipo: "1h", nome: "Última 1 hora", desc: "O que aconteceu na última hora", cor: "azul" },
+    { tipo: "24h", nome: "Últimas 24 horas", desc: "O dia de conversa com o lead", cor: "roxo" },
+    { tipo: "7d", nome: "Últimos 7 dias", desc: "A semana de atendimento", cor: "verde" },
+    { tipo: "total", nome: "Período total", desc: "A conversa inteira, do começo", cor: "ambar" },
   ];
 
   const raiz = document.getElementById("raiz");
-  const fundo = document.getElementById("fundo");
+  const ov = document.getElementById("ov");
+  const caixa = document.getElementById("modal");
   let estado = { modelos: [], pedidos: [], historico: [] };
   let aba = "resumo";
   let ocupado = false;
@@ -191,11 +353,24 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const quando = (iso) => { try { return new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
   const brl = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  // Custo pequeno: centavos com 2 casas, nunca "R$ 0,00" (o mínimo mostrado é R$ 0,01).
+  const reais = (v) => brl(Math.max(Number(v) || 0, 0.01));
+  const milhar = (n) => (Number(n) || 0).toLocaleString("pt-BR");
+  const est = (codigo) => (estado.estimativas || {})[codigo] || null;
+  const chipCusto = (codigo) => {
+    const e = est(codigo);
+    if (!e) return "";
+    if (!e.mensagens) return `<span class="custo vazio-c">sem mensagens</span>`;
+    return `<span class="custo" title="Estimativa para este lead">≈ ${reais(e.brl)}</span>`;
+  };
 
-  function aviso(texto, tipo = "") {
+  function aviso(texto, ruim = false) {
+    document.querySelectorAll(".toast").forEach((t) => t.remove());
     const t = document.createElement("div");
-    t.className = "toast"; t.textContent = texto; document.body.appendChild(t);
-    setTimeout(() => t.remove(), tipo === "longo" ? 4500 : 2600);
+    t.className = "toast" + (ruim ? " bad" : "");
+    t.innerHTML = `<span class="bolha">${ruim ? I.alerta : I.ok}</span><b>${esc(texto)}</b>`;
+    document.body.appendChild(t);
+    setTimeout(() => { t.classList.add("sai"); setTimeout(() => t.remove(), 220); }, ruim ? 4200 : 2400);
   }
 
   async function chamar(caminho, corpo) {
@@ -205,199 +380,273 @@
 
   async function carregar() {
     try {
-      const qs = new URLSearchParams(ids);
-      const r = await fetch(rota("estado") + "?" + qs.toString(), { headers: chave ? { "x-chave": chave } : {} });
+      const r = await fetch(rota("estado") + "?" + new URLSearchParams(ids).toString(), { headers: chave ? { "x-chave": chave } : {} });
       estado = await r.json();
-    } catch {
-      estado = { situacao: "erro" };
-    }
+    } catch { estado = { situacao: "erro" }; }
     desenhar();
   }
 
-  function bloqueio(titulo, texto, extra = "") {
-    raiz.innerHTML = `<div class="bloq"><span class="logo" aria-hidden="true">L<b>.</b></span><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>${extra}</div>`;
+  function bloqueio(ic, titulo, texto, extra = "") {
+    raiz.innerHTML = `<div class="bloq"><div class="ic">${ic}</div><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>${extra}</div>`;
   }
 
   function desenhar() {
     const s = estado.situacao;
     const saldo = document.getElementById("saldo");
     if (typeof estado.saldo_brl === "number") {
-      saldo.hidden = false; saldo.textContent = "Saldo " + brl(estado.saldo_brl);
+      saldo.hidden = false; saldo.innerHTML = `<span class="d"></span>Saldo ${brl(estado.saldo_brl)}`;
       saldo.classList.toggle("baixo", estado.saldo_brl <= 5);
     }
-    if (s === "sem_ids") return bloqueio("Abra pelo atendimento", "Use o botão do CRM dentro da conversa do lead para gerar resumos e anotações.");
+    if (s === "sem_ids") return bloqueio(I.alerta, "Abra pelo atendimento", "Use o botão do CRM dentro da conversa do lead para gerar resumos.");
     if (s === "sem_plano") {
       const pl = (estado.planos && estado.planos.liberam) || [];
-      const atual = estado.planos && estado.planos.atual ? `Seu plano hoje: ${estado.planos.atual.selo || ""} ${estado.planos.atual.nome}. ` : "";
-      return bloqueio("Disponível a partir do plano Ouro",
+      const atual = estado.planos && estado.planos.atual ? `Seu plano hoje é o ${estado.planos.atual.nome}. ` : "";
+      return bloqueio(I.cadeado, "Disponível a partir do plano Ouro",
         atual + "O Resumo de conversas faz parte dos planos abaixo. Fale com a equipe LawChat para mudar de plano.",
         `<div class="planos">${pl.map((x) => `<span>${esc(x.selo || "")} ${esc(x.nome)}</span>`).join("")}</div>`);
     }
-    if (s === "sem_ia") return bloqueio("Este lead não tem a IA ativa", "O Resumo de conversas funciona nas conversas atendidas pela IA. Ative a IA no número deste lead para usar.");
-    if (s === "erro") return bloqueio("Não consegui abrir agora", "Tente de novo em instantes.");
+    if (s === "sem_ia") return bloqueio(I.robo, "Este lead não tem a IA ativa", "O Resumo de conversas funciona nas conversas atendidas pela IA. Ative a IA no número deste lead para usar.");
+    if (s === "erro") return bloqueio(I.alerta, "Não consegui abrir agora", "Tente de novo em instantes.");
 
     const n = (estado.historico || []).length;
+    const proprios = estado.pedidos || [];
     raiz.innerHTML = `
-      <div class="intro"><h1>Resumo inteligente do atendimento</h1>
-        <p>Gere o resumo do lead a partir do histórico da conversa. Ele entra como nota no atendimento e fica guardado aqui.</p></div>
-      ${ids.id_do_atendimento ? "" : `<div class="aviso">${ICONE.alerta}<div>Aberto fora de um atendimento: o resumo aparece aqui, mas não entra como nota.</div></div>`}
-      <div class="abas" role="tablist">
-        ${aba_("resumo", ICONE["24h"], "Resumo")}${aba_("modelos", ICONE.ficha, "Modelos")}${aba_("anotacao", ICONE.nota, "Anotação")}
-        ${aba_("historico", ICONE.total, "Histórico", n)}
+      <div class="cab">
+        <div><div class="hero-ic">${I.pers}</div><h1>Resumo do atendimento</h1><p>A IA lê a conversa do lead e monta o resumo. Ele entra como nota no atendimento e fica guardado no histórico.</p></div>
+        <div class="seg" role="tablist">
+          ${botaoAba("resumo", I["24h"], "Resumo")}${botaoAba("modelos", I.ficha, "Modelos", (estado.modelos || []).length + proprios.length)}${botaoAba("historico", I.total, "Histórico", n)}
+        </div>
       </div>
-      <section class="painel" data-p="resumo" ${aba === "resumo" ? "" : "hidden"}>
-        <div class="grade">${PERIODOS.map((x) => cartao(x.cor, ICONE[x.tipo], x.nome, x.desc, `data-tipo="${x.tipo}"`)).join("")}</div>
-        <div class="pers">${cartao("rosa", ICONE.pers, "Personalizado", "Escreva o que você quer saber ou extrair da conversa", 'data-acao="pers"')}</div>
-      </section>
-      <section class="painel lista" data-p="modelos" ${aba === "modelos" ? "" : "hidden"}>
-        ${(estado.modelos || []).map((m) => cartao("indigo", ICONE[m.icone] || ICONE.documentos, m.nome, m.descricao, `data-modelo="${esc(m.codigo)}"`)).join("")
-          || '<div class="vazio">Nenhum modelo disponível no momento.</div>'}
-      </section>
-      <section class="painel" data-p="anotacao" ${aba === "anotacao" ? "" : "hidden"}>
-        <div class="bloco">
-          <label class="rot-campo" for="anot">Anotação</label>
-          <textarea id="anot" maxlength="3500" placeholder="Escreva a anotação sobre este atendimento…"></textarea>
-          <div class="acoes"><span class="dica">Entra como nota no atendimento${ids.nome_usuario ? ", assinada por " + esc(ids.nome_usuario) : ""}. Não usa créditos de IA.</span>
-            <button class="b prim" id="enviar-anot" ${ids.id_do_atendimento ? "" : "disabled"}>${ICONE.nota} Enviar anotação</button></div>
+      ${ids.id_do_atendimento ? "" : `<div class="alerta">${I.alerta}<div>Aberto fora de um atendimento: o resumo aparece aqui, mas não entra como nota.</div></div>`}
+      <section ${aba === "resumo" ? "" : "hidden"}>
+        <div class="grade">
+          ${PERIODOS.map((x) => opcao(x.cor, I[x.tipo], x.nome, x.desc, `data-tipo="${x.tipo}"`, true, chipCusto(x.tipo))).join("")}
+          ${opcao("rosa destaque", I.pers, "Personalizado", "Escreva com suas palavras o que a IA deve extrair da conversa", 'data-acao="pers"', true, chipCusto("modelo"))}
         </div>
       </section>
-      <section class="painel lista" data-p="historico" ${aba === "historico" ? "" : "hidden"}>
-        ${n ? estado.historico.map(hist).join("") : '<div class="vazio">Nenhum resumo ou anotação deste lead ainda.</div>'}
+      <section ${aba === "modelos" ? "" : "hidden"}>
+        <div class="rotulo">Modelos LawChat</div>
+        <div class="lista">${(estado.modelos || []).map((m) => opcao("verde", I[m.icone] || I.documentos, m.nome, m.descricao, `data-modelo="${esc(m.codigo)}"`, true, chipCusto("modelo"))).join("")}</div>
+        <div class="rotulo">Modelos do escritório</div>
+        <div class="lista">
+          ${proprios.map((m) => opcaoPropria(m)).join("")}
+          ${opcao("tinta destaque", I.mais, "Criar modelo", "Escreva uma vez e use em qualquer lead do escritório", 'data-acao="criar"', false)}
+        </div>
+      </section>
+      <section ${aba === "historico" ? "" : "hidden"}>
+        <div class="rotulo">${ids.id_do_atendimento ? "Resumos deste atendimento" : "Resumos deste lead"}</div>
+        <div class="lista">${n ? estado.historico.map(hist).join("") : `<div class="vazio">${I.total}<div>Nenhum resumo ${ids.id_do_atendimento ? "neste atendimento" : "deste lead"} ainda.</div></div>`}</div>
       </section>`;
     ligar();
   }
 
-  function aba_(id, ic, rot, n) {
-    return `<button class="aba" role="tab" data-aba="${id}" aria-selected="${aba === id}">${ic}<span class="rot">${rot}</span>${n ? `<span class="n">${n}</span>` : ""}</button>`;
+  function botaoAba(id, ic, rot, n) {
+    return `<button role="tab" data-aba="${id}" class="${aba === id ? "on" : ""}" aria-selected="${aba === id}">${ic}<span class="rot">${rot}</span>${n ? `<span class="n">${n}</span>` : ""}</button>`;
   }
-  function cartao(cor, ic, nome, desc, attr) {
-    return `<button class="cartao ${cor}" ${attr}><span class="ic">${ic}</span><span><b>${esc(nome)}</b><small>${esc(desc || "")}</small></span></button>`;
+  function opcao(cor, ic, nome, desc, attr, seta = true, custo = "") {
+    return `<button class="opcao ${cor}" ${attr}><span class="ic">${ic}</span><span class="tx"><span class="linha"><b>${esc(nome)}</b>${custo}</span><span class="ds">${esc(desc || "")}</span></span>${seta ? `<span class="seta">${I.seta}</span>` : ""}</button>`;
+  }
+  function opcaoPropria(m) {
+    const resumo = (m.texto || "").replace(/\s+/g, " ").slice(0, 90);
+    return `<div class="opcao roxo" data-proprio="${esc(m.id)}" role="button" tabindex="0">
+      <span class="ic">${I.proprio}</span><span class="tx"><span class="linha"><b>${esc(m.titulo)}</b>${chipCusto("modelo")}</span><span class="ds">${esc(resumo)}</span></span>
+      <span class="mini"><button data-editar="${esc(m.id)}" title="Editar" aria-label="Editar ${esc(m.titulo)}">${I.editar}</button>
+      <button class="apagar" data-apagar="${esc(m.id)}" title="Apagar" aria-label="Apagar ${esc(m.titulo)}">${I.lixo}</button></span></div>`;
   }
   function hist(h) {
     const quem = h.autor ? ` · ${esc(h.autor)}` : "";
     return `<article class="hist" data-id="${esc(h.id)}"><header><b>${esc(h.titulo)}</b><span class="meta">${quando(h.em)}${quem}</span>
-      <span class="sel ${h.nota_enviada ? "" : "nao"}">${h.nota_enviada ? "Nota no atendimento" : "Só aqui"}</span></header>
+      <span class="chip ${h.nota_enviada ? "ok" : ""}"><span class="d"></span>${h.nota_enviada ? "Nota no atendimento" : "Só aqui"}</span>
+      ${h.custo_brl != null ? `<span class="custo" title="O que saiu do saldo">${reais(h.custo_brl)}</span>` : ""}</header>
       <div class="txt">${esc(h.texto)}</div>
-      <footer><button class="link" data-abrir>Ver tudo</button><button class="link" data-copiar>Copiar</button></footer></article>`;
+      <footer><button class="btn ghost" data-abrir>Ver tudo</button><button class="btn ghost" data-copiar>${I.copiar} Copiar</button></footer></article>`;
   }
 
   function ligar() {
     raiz.querySelectorAll("[data-aba]").forEach((b) => b.onclick = () => { aba = b.dataset.aba; desenhar(); });
     raiz.querySelectorAll("[data-tipo]").forEach((b) => b.onclick = () => {
       const x = PERIODOS.find((y) => y.tipo === b.dataset.tipo);
-      confirmar(x.nome, { tipo: x.tipo });
+      confirmar(x.nome, I[x.tipo], { tipo: x.tipo });
     });
     raiz.querySelectorAll("[data-modelo]").forEach((b) => b.onclick = () => {
       const m = estado.modelos.find((y) => y.codigo === b.dataset.modelo);
-      confirmar(m.nome, { tipo: "modelo", modelo: m.codigo });
+      confirmar(m.nome, I[m.icone] || I.documentos, { tipo: "modelo", modelo: m.codigo });
+    });
+    raiz.querySelectorAll("[data-proprio]").forEach((el) => {
+      const m = estado.pedidos.find((y) => y.id === el.dataset.proprio);
+      const usar = () => confirmar(m.titulo, I.proprio, { tipo: "meu_modelo", modelo: m.id });
+      el.onclick = usar;
+      el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); usar(); } };
+    });
+    raiz.querySelectorAll("[data-editar]").forEach((b) => b.onclick = (e) => {
+      e.stopPropagation(); editarModelo(estado.pedidos.find((y) => y.id === b.dataset.editar));
+    });
+    raiz.querySelectorAll("[data-apagar]").forEach((b) => b.onclick = (e) => {
+      e.stopPropagation(); apagarModelo(estado.pedidos.find((y) => y.id === b.dataset.apagar));
     });
     const pers = raiz.querySelector('[data-acao="pers"]');
-    if (pers) pers.onclick = () => personalizado();
-    const env = raiz.querySelector("#enviar-anot");
-    if (env) env.onclick = anotar;
+    if (pers) pers.onclick = personalizado;
+    const criar = raiz.querySelector('[data-acao="criar"]');
+    if (criar) criar.onclick = () => editarModelo(null);
     raiz.querySelectorAll(".hist").forEach((el) => {
       const h = estado.historico.find((y) => String(y.id) === el.dataset.id);
-      el.querySelector("[data-abrir]").onclick = (e) => { el.classList.toggle("aberto"); e.target.textContent = el.classList.contains("aberto") ? "Ver menos" : "Ver tudo"; };
+      el.querySelector("[data-abrir]").onclick = (e) => { el.classList.toggle("aberto"); e.currentTarget.textContent = el.classList.contains("aberto") ? "Ver menos" : "Ver tudo"; };
       el.querySelector("[data-copiar]").onclick = () => copiar(h ? h.texto : "");
     });
   }
 
-  function modal(titulo, sub, corpo, pe) {
-    document.getElementById("m-titulo").textContent = titulo;
-    document.getElementById("m-sub").textContent = sub || "";
-    document.getElementById("m-corpo").innerHTML = corpo;
-    document.getElementById("m-pe").innerHTML = pe;
-    fundo.hidden = false;
+  // ------------------------------------------------------------------ modal
+  function modal({ ic = I.pers, titulo, sub = "", corpo = "", pe = "" }) {
+    caixa.innerHTML = `<div class="modal-h"><span class="ic">${ic}</span><div><h2 id="m-titulo">${esc(titulo)}</h2>${sub ? `<p>${esc(sub)}</p>` : ""}</div></div>
+      <div class="modal-b">${corpo}</div>${pe ? `<div class="modal-f">${pe}</div>` : ""}`;
+    ov.hidden = false;
+    caixa.style.animation = "none"; void caixa.offsetWidth; caixa.style.animation = "";
   }
-  function fechar() { if (!ocupado) fundo.hidden = true; }
-  fundo.addEventListener("click", (e) => { if (e.target === fundo) fechar(); });
+  const $ = (id) => document.getElementById(id);
+  function fechar() { if (!ocupado) ov.hidden = true; }
+  ov.addEventListener("click", (e) => { if (e.target === ov) fechar(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") fechar(); });
 
-  function confirmar(nome, pedido) {
-    modal(`Gerar resumo · ${nome}?`, "",
-      `<p style="margin:0 0 6px">A IA lê a conversa deste lead e monta o resumo.</p>
-       <p style="margin:0;color:var(--ink-3)">Usa os créditos de IA do escritório${ids.id_do_atendimento ? " e entra como nota no atendimento" : ""}.</p>`,
-      `<button class="b" id="m-nao">Cancelar</button><button class="b prim" id="m-sim">Gerar resumo</button>`);
-    document.getElementById("m-nao").onclick = fechar;
-    document.getElementById("m-sim").onclick = () => gerar(nome, pedido);
+  function caixaEstimativa(codigo) {
+    const e = est(codigo);
+    if (!e) return `<div class="alerta" style="margin:0;background:var(--surface-2);color:var(--ink-2)">${I.alerta}<div>Usa os créditos de IA do escritório.</div></div>`;
+    if (!e.mensagens) return `<div class="alerta" style="margin:0">${I.alerta}<div>Não há mensagens neste período. Nada será cobrado.</div></div>`;
+    const saldo = typeof estado.saldo_brl === "number" ? `<span>Saldo depois</span><b>≈ ${brl(estado.saldo_brl - e.brl)}</b>` : "";
+    return `<div class="estimativa"><span>Custo estimado</span><b class="grande">≈ ${reais(e.brl)}</b>
+      <span>Tamanho da leitura</span><b>${milhar(e.mensagens)} mensagens · ≈ ${milhar(e.tokens)} tokens</b>${saldo}
+      <small>Sai do saldo de IA do escritório${ids.id_do_atendimento ? " e o resumo entra como nota no atendimento" : ""}. O valor exato aparece quando o resumo ficar pronto.</small></div>`;
   }
 
-  function personalizado(texto = "", titulo = "", idPedido = null) {
-    const salvos = estado.pedidos || [];
-    modal("Resumo personalizado", "Escreva com suas palavras o que a IA deve extrair ou como quer o resumo.",
-      `${salvos.length ? `<span class="rot-campo">Pedidos salvos</span><div class="chips">${salvos.map((x) =>
-          `<span class="chip"><button class="usar" data-usar="${esc(x.id)}">${esc(x.titulo)}</button><button title="Apagar" aria-label="Apagar ${esc(x.titulo)}" data-apagar="${esc(x.id)}">×</button></span>`).join("")}</div>` : ""}
-       <label class="rot-campo" for="m-pedido">Pedido</label>
-       <textarea id="m-pedido" maxlength="2000" placeholder="Ex.: Pegue todos os dados passados pelo lead.">${esc(texto)}</textarea>
-       <label class="rot-campo" for="m-nome" style="margin-top:10px">Nome (para salvar e reusar)</label>
-       <input type="text" id="m-nome" maxlength="60" placeholder="Ex.: Dados do lead" value="${esc(titulo)}">`,
-      `<button class="b" id="m-nao">Cancelar</button><button class="b" id="m-salvar">Salvar pedido</button><button class="b prim" id="m-sim">Gerar resumo</button>`);
-    const corpo = document.getElementById("m-corpo");
-    let id = idPedido;
-    corpo.querySelectorAll("[data-usar]").forEach((b) => b.onclick = () => {
-      const x = salvos.find((y) => y.id === b.dataset.usar);
-      id = x.id; document.getElementById("m-pedido").value = x.texto; document.getElementById("m-nome").value = x.titulo;
-    });
-    corpo.querySelectorAll("[data-apagar]").forEach((b) => b.onclick = async () => {
-      const r = await chamar("pedidos/apagar", { id: b.dataset.apagar });
-      if (r.ok) { estado.pedidos = r.pedidos || []; aviso("Pedido apagado"); personalizado(document.getElementById("m-pedido").value, document.getElementById("m-nome").value); }
-    });
-    document.getElementById("m-nao").onclick = fechar;
-    document.getElementById("m-salvar").onclick = async () => {
-      const ped = document.getElementById("m-pedido").value.trim(), nome = document.getElementById("m-nome").value.trim();
-      if (!ped || !nome) return aviso("Dê um nome e escreva o pedido.");
-      const r = await chamar("pedidos", { id, titulo: nome, pedido: ped });
-      if (!r.ok) return aviso(r.erro || "Não consegui salvar.", "longo");
-      estado.pedidos = r.pedidos || []; aviso("Pedido salvo"); personalizado(ped, nome, r.id);
-    };
-    document.getElementById("m-sim").onclick = () => {
-      const ped = document.getElementById("m-pedido").value.trim();
-      if (!ped) return aviso("Escreva o que você quer no resumo.");
-      const nome = document.getElementById("m-nome").value.trim();
-      gerar(nome || "Personalizado", { tipo: "personalizado", pedido: ped, titulo: nome });
+  function confirmar(nome, ic, pedido) {
+    const codigo = PERIODOS.some((x) => x.tipo === pedido.tipo) ? pedido.tipo : "modelo";
+    modal({ ic, titulo: nome, sub: "A IA lê a conversa deste lead e monta o resumo.",
+      corpo: caixaEstimativa(codigo),
+      pe: `<span class="sp"></span><button class="btn ghost" id="m-nao">Cancelar</button><button class="btn pri" id="m-sim">${I.pers} Gerar resumo</button>` });
+    $("m-nao").onclick = fechar;
+    $("m-sim").onclick = () => gerar(nome, ic, pedido);
+  }
+
+  function personalizado() {
+    modal({ titulo: "Resumo personalizado", sub: "Escreva com suas palavras o que a IA deve extrair ou como quer o resumo.",
+      corpo: `<div class="field"><label for="m-pedido">O que você quer saber</label>
+          <textarea class="inp" id="m-pedido" maxlength="2000" placeholder="Ex.: Pegue todos os dados passados pelo lead."></textarea></div>
+        <label class="marcar"><input type="checkbox" id="m-salvar"> Salvar como modelo do escritório</label>
+        ${caixaEstimativa("modelo")}
+        <div class="field" id="m-nome-campo" hidden><label for="m-nome">Nome do modelo</label>
+          <input class="inp" type="text" id="m-nome" maxlength="60" placeholder="Ex.: Dados do lead"></div>`,
+      pe: `<span class="sp"></span><button class="btn ghost" id="m-nao">Cancelar</button><button class="btn pri" id="m-sim">${I.pers} Gerar resumo</button>` });
+    $("m-pedido").focus();
+    $("m-salvar").onchange = (e) => { $("m-nome-campo").hidden = !e.target.checked; if (e.target.checked) $("m-nome").focus(); };
+    $("m-nao").onclick = fechar;
+    $("m-sim").onclick = async () => {
+      const ped = $("m-pedido").value.trim(), nome = $("m-nome").value.trim();
+      if (!ped) return aviso("Escreva o que você quer no resumo.", true);
+      if ($("m-salvar").checked) {
+        if (!nome) return aviso("Dê um nome ao modelo.", true);
+        const r = await chamar("pedidos", { titulo: nome, pedido: ped });
+        if (!r.ok) return aviso(r.erro || "Não consegui salvar o modelo.", true);
+        estado.pedidos = r.pedidos || [];
+      }
+      gerar(nome || "Personalizado", I.pers, { tipo: "personalizado", pedido: ped, titulo: nome });
     };
   }
 
-  async function gerar(nome, pedido) {
+  function editarModelo(m) {
+    modal({ ic: m ? I.editar : I.mais, titulo: m ? "Editar modelo" : "Criar modelo",
+      sub: "O modelo fica na aba Modelos para toda a equipe do escritório usar em qualquer lead.",
+      corpo: `<div class="field"><label for="m-nome">Nome</label>
+          <input class="inp" type="text" id="m-nome" maxlength="60" placeholder="Ex.: Dados para a petição" value="${esc(m ? m.titulo : "")}"></div>
+        <div class="field"><label for="m-pedido">Instrução para a IA</label>
+          <textarea class="inp" id="m-pedido" maxlength="2000" placeholder="Ex.: Liste nome completo, CPF, data de nascimento, endereço e a doença relatada. O que não foi dito: 'Não informado'.">${esc(m ? m.texto : "")}</textarea>
+          <small>Escreva como se pedisse a alguém da equipe. A IA usa só o que está na conversa.</small></div>`,
+      pe: `<span class="sp"></span><button class="btn ghost" id="m-nao">Cancelar</button><button class="btn pri" id="m-sim">${I.ok} ${m ? "Salvar" : "Criar modelo"}</button>` });
+    $("m-nome").focus();
+    $("m-nao").onclick = fechar;
+    $("m-sim").onclick = async () => {
+      const nome = $("m-nome").value.trim(), ped = $("m-pedido").value.trim();
+      if (!nome || !ped) return aviso("Dê um nome e escreva a instrução.", true);
+      const b = $("m-sim"); b.disabled = true;
+      try {
+        const r = await chamar("pedidos", { id: m ? m.id : null, titulo: nome, pedido: ped });
+        if (!r.ok) return aviso(r.erro || "Não consegui salvar.", true);
+        estado.pedidos = r.pedidos || []; fechar(); aba = "modelos"; desenhar();
+        aviso(m ? "Modelo salvo" : "Modelo criado");
+      } finally { b.disabled = false; }
+    };
+  }
+
+  function apagarModelo(m) {
+    modal({ ic: I.lixo, titulo: "Apagar modelo?", sub: `"${m.titulo}" sai da aba Modelos para toda a equipe.`,
+      pe: `<span class="sp"></span><button class="btn ghost" id="m-nao">Cancelar</button><button class="btn" id="m-sim" style="color:var(--bad)">${I.lixo} Apagar</button>` });
+    $("m-nao").onclick = fechar;
+    $("m-sim").onclick = async () => {
+      const r = await chamar("pedidos/apagar", { id: m.id });
+      if (!r.ok) return aviso("Não consegui apagar.", true);
+      estado.pedidos = r.pedidos || []; fechar(); desenhar(); aviso("Modelo apagado");
+    };
+  }
+
+  async function gerar(nome, ic, pedido) {
     ocupado = true;
-    modal(nome, "", `<div class="gerando"><div class="giro"></div>Lendo a conversa e montando o resumo…</div>`, "");
+    modal({ ic, titulo: nome, corpo: `<div class="gerando"><div class="giro"></div><span id="m-fase">Lendo a conversa…</span></div>` });
+    const fases = ["Lendo a conversa…", "Separando o que o lead contou…", "Conferindo datas e documentos…", "Escrevendo o resumo…"];
+    let f = 0;
+    const troca = setInterval(() => { const el = $("m-fase"); if (el) el.textContent = fases[++f % fases.length]; }, 1800);
     let r;
     try { r = await chamar("gerar", pedido); } catch { r = { ok: false, texto: "Não consegui gerar o resumo agora. Tente de novo em instantes." }; }
+    clearInterval(troca);
     ocupado = false;
     if (!r.ok) {
-      modal(nome, "", `<div class="aviso ruim">${ICONE.alerta}<div>${esc(r.texto)}</div></div>`, `<button class="b" id="m-nao">Fechar</button>`);
-      document.getElementById("m-nao").onclick = fechar;
+      modal({ ic: I.alerta, titulo: nome, corpo: `<div class="alerta bad" style="margin:0">${I.alerta}<div>${esc(r.texto)}</div></div>`,
+        pe: `<span class="sp"></span><button class="btn" id="m-nao">Fechar</button>` });
+      $("m-nao").onclick = fechar;
       return;
     }
-    const sub = r.nota_enviada ? "Entrou como nota no atendimento." : "";
-    const av = r.aviso ? `<div class="aviso">${ICONE.alerta}<div>${esc(r.aviso)}</div></div>` : "";
-    modal(r.titulo || nome, sub, `${av}<div class="txt">${esc(r.texto)}</div>`,
-      `<button class="b" id="m-copiar">${ICONE.copiar} Copiar</button><button class="b prim" id="m-nao">Concluir</button>`);
-    document.getElementById("m-copiar").onclick = () => copiar(r.texto);
-    document.getElementById("m-nao").onclick = () => { fechar(); carregar(); };
-  }
-
-  async function anotar() {
-    const campo = document.getElementById("anot");
-    const texto = campo.value.trim();
-    if (!texto) return aviso("Escreva a anotação.");
-    const b = document.getElementById("enviar-anot");
-    b.disabled = true;
-    try {
-      const r = await chamar("anotar", { texto });
-      if (!r.ok) { aviso(r.texto || "Não consegui enviar.", "longo"); return; }
-      campo.value = ""; aviso("Anotação enviada para o atendimento"); aba = "historico"; await carregar();
-    } catch { aviso("Não consegui enviar. Tente de novo.", "longo"); }
-    finally { b.disabled = false; }
+    const topo = r.nota_enviada ? `<div class="feito"><i>${I.ok}</i>Entrou como nota no atendimento</div>`
+      : (r.aviso ? `<div class="alerta" style="margin:0">${I.alerta}<div>${esc(r.aviso)}</div></div>` : "");
+    const custo = r.custo_brl != null ? `<div class="custo-real">${I.ok}<span>Este resumo custou <b>${reais(r.custo_brl)}</b></span><span class="sp"></span>${r.tokens ? `<span>${milhar(r.tokens)} tokens</span>` : ""}</div>` : "";
+    modal({ ic, titulo: r.titulo || nome, corpo: `${topo}<div class="resultado"><div>${esc(r.texto)}</div></div>${custo}`,
+      pe: `<button class="btn" id="m-copiar">${I.copiar} Copiar</button><span class="sp"></span><button class="btn pri" id="m-nao">${I.ok} Concluir</button>` });
+    $("m-copiar").onclick = () => copiar(r.texto);
+    $("m-nao").onclick = () => { fechar(); carregar(); };
   }
 
   async function copiar(texto) {
     try { await navigator.clipboard.writeText(texto); aviso("Copiado"); }
     catch {
       const t = document.createElement("textarea"); t.value = texto; document.body.appendChild(t); t.select();
-      try { document.execCommand("copy"); aviso("Copiado"); } catch { aviso("Não consegui copiar"); } t.remove();
+      try { document.execCommand("copy"); aviso("Copiado"); } catch { aviso("Não consegui copiar", true); } t.remove();
     }
   }
+
+  // Brilho dos botões que segue o cursor (a versão leve de painel/src/lib/brilhoBotoes.ts).
+  const ALCANCE = 115;
+  let acesos = new Set(), px = -1e5, py = -1e5, agendado = false;
+  const menos = matchMedia("(prefers-reduced-motion: reduce)");
+  function quadro() {
+    agendado = false;
+    if (menos.matches) return;
+    const novos = new Set();
+    document.querySelectorAll(".btn:not(.ghost):not(:disabled)").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (!r.width) return;
+      const d = Math.hypot(Math.max(r.left - px, 0, px - r.right), Math.max(r.top - py, 0, py - r.bottom));
+      if (d > ALCANCE) return;
+      const q = 1 - d / ALCANCE;
+      el.style.setProperty("--bx", `${(px - r.left).toFixed(1)}px`);
+      el.style.setProperty("--by", `${(py - r.top).toFixed(1)}px`);
+      el.style.setProperty("--bp", (q * q * (3 - 2 * q)).toFixed(3));
+      novos.add(el);
+    });
+    acesos.forEach((el) => { if (!novos.has(el)) el.style.removeProperty("--bp"); });
+    acesos = novos;
+  }
+  addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
+    px = e.clientX; py = e.clientY;
+    if (!agendado) { agendado = true; requestAnimationFrame(quadro); }
+  }, { passive: true });
+  document.addEventListener("pointerleave", () => { px = py = -1e5; acesos.forEach((el) => el.style.removeProperty("--bp")); acesos = new Set(); });
 
   carregar();
 })();

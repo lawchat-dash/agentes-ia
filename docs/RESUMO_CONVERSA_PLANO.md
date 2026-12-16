@@ -6,11 +6,17 @@ no nosso código, do mesmo jeito que o Law IA · Analista. Deploy: `docs/DEPLOY_
 
 ## O que faz
 - **Resumo por período**: última 1 hora, últimas 24 horas, últimos 7 dias, período total.
-- **Modelos prontos** (fixos no código, iguais para todas as contas): Ficha cadastral, Documentos, Pontos em aberto.
-- **Personalizado**: a equipe escreve o pedido. Pode salvar e reusar (até 30 pedidos por escritório).
-- **Anotação**: texto livre, assinado por quem escreveu. Não usa IA e não custa.
+- **Modelos LawChat** (fixos no código, iguais para todas as contas): Ficha cadastral, Documentos, Pontos em aberto.
+- **Modelos do escritório**: a equipe cria, edita e apaga os seus na aba Modelos (até 30 por escritório). O texto do
+  modelo fica no banco; a tela manda só o id.
+- **Personalizado**: a equipe escreve o pedido na hora e pode salvar como modelo do escritório.
+- **Custo**: cada cartão mostra a estimativa para aquele lead (tamanho da conversa em tokens, preço do modelo, cotação e
+  markup da conta). A confirmação mostra a estimativa, a leitura e o saldo depois; o resultado mostra o custo real, que
+  também vai na assinatura da nota ("— Pedido por: Carla · Custo: R$ 0,02") e no histórico.
 - **Saída**: o resumo aparece no pop-up e entra como **nota no atendimento**, com título e assinatura. Fica guardado
-  no **histórico** do lead, que o pop-up mostra.
+  no **histórico daquele atendimento** (sem atendimento aberto, mostra todos do lead).
+- **Visual**: a linguagem do painel (botões com brilho, seletor segmentado, cartões, modal, avisos), topo de vidro
+  flutuante, tela centralizada e uma animação própria por cartão. A anotação livre saiu (dono, 16/12).
 
 ## Decisões do dono (16/12)
 - Recurso **nativo da conta**, liberado a partir do plano **Ouro** (Ouro e Diamante), com a mesma régua do analista
@@ -24,12 +30,13 @@ Chave OpenAI por conta, teste de 7 dias, opt-in "IA LawChat", créditos diários
 anônimo do Supabase, login próprio, `sistemaia_contas`, sincronização de notas de outro Postgres e o painel de admin.
 
 ## Onde está
-- `app/resumo_conversa/servico.py`: as regras (períodos, modelos, bloqueios, nota, anotação, pedidos salvos).
+- `app/resumo_conversa/servico.py`: as regras (períodos, modelos, bloqueios, nota, custo estimado e real).
 - `app/resumo_conversa/banco.py`: `LeitorResumo`, que herda a leitura do analista (conta + contato do mesmo escritório,
   canal do atendimento, mensagens com áudio e imagem, ficha e fatos), com pool próprio de 2 conexões.
 - `app/resumo_conversa/tela.html`: o pop-up. `app/resumo_conversa/demo.py`: a demonstração sem banco (porta 8032).
 - `app/entrada_resumo.py` + `Dockerfile.resumo`: o app "resumo" do EasyPanel.
-- `db/migracoes/028_agentesia_resumos.sql`: `agentesia_resumos` (histórico) e `agentesia_resumo_prompts`.
+- `db/migracoes/028_agentesia_resumos.sql`: `agentesia_resumos` (histórico, com custo) e `agentesia_resumo_prompts`
+  (modelos do escritório).
 - `tests/test_resumo_conversa.py`.
 
 ## Pendente
