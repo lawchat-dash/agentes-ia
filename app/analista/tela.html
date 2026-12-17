@@ -344,7 +344,8 @@ const SEGUIR = ['Mostra os trechos exatos', 'Resume em uma frase', 'Como respond
 
 // O CRM abre esta tela com ?id_da_conta=...&id_do_atendimento=...&id_do_contato=... (e ?chave=, se configurada).
 // Variável que o CRM não substituiu ({{...}}) conta como vazia.
-const q = new URLSearchParams(location.search);
+// Tolerante a "?assinatura=X?id_da_conta=..." (CRM que junta os dados com um segundo "?").
+const q = new URLSearchParams(location.search.replace(/^\?/, '').replace(/\?/g, '&'));
 const limpo = v => (v || '').trim().replace(/^\{\{.*\}\}$/, '');
 const ctx = {};
 ['id_da_conta', 'id_do_atendimento', 'id_do_contato'].forEach(k => { const v = limpo(q.get(k)); if (v) ctx[k] = v; });
