@@ -288,6 +288,13 @@ ATENDIMENTOS = {"ia_equipe": f"({_EQUIPE_ENTROU} and not {_CONTRATO_DA_IA})",
                 "so_ia": f"(not {_EQUIPE_ENTROU} or {_CONTRATO_DA_IA})"}
 
 
+def produtos_dos_agentes() -> str:
+    """CTE pa (id_agente, nome): o produto de cada agente, calculado uma vez por agente. 17/12 (dono: Placar de 30 dias
+    com erro 500): produto_sql por lead custava 1,4 ms x 11 mil leads do período anterior (16 s dos 19 s da consulta)."""
+    return (f"pa as materialized (select ag.id_agente, {produto_sql('ag')} as nome "
+            f"from (select a_q.id as id_agente from agentesia_agentes a_q) ag)")
+
+
 def _filtro_produto(produto: str | None, origem: str | None = None, sistema: str | None = None,
                     atendimento: str | None = None):
     """Devolve fp(alias) -> condição SQL extra (" and ...") que prende ao produto, à origem (anúncio), ao sistema e a
@@ -297,7 +304,9 @@ def _filtro_produto(produto: str | None, origem: str | None = None, sistema: str
     literal = "'" + (produto or "").replace("'", "''") + "'"
 
     def fp(alias: str) -> str:
-        sql = f" and {produto_sql(alias)} = {literal}" if produto else ""
+        # 17/12: o produto pelo agente (poucos), não lead a lead (ver produtos_dos_agentes).
+        sql = (f" and {alias}.id_agente in (select ag.id_agente from (select a_q.id as id_agente from agentesia_agentes a_q) ag "
+               f"where {produto_sql('ag')} = {literal})" if produto else "")
         if origem in ORIGENS:
             sql += " and " + ORIGENS[origem].format(a=alias)
         if atendimento in ATENDIMENTOS:
@@ -377,7 +386,7 @@ async def listar_contratos(pool: Any, periodo: str, escritorio: str | None, fp: 
     if escritorio:
         args.append(escritorio)
         onde += " and l.id_escritorio = $3::uuid"
-    extra = (f", l.id_escritorio as esc, {produto_sql('l')} as produto, "
+    extra = (", l.id_escritorio as esc, "
              "(select ct2.nome from agentesia_contatos ct2 where ct2.id = l.id_contato) as nome, "
              "(select e2.nome from agentesia_escritorios e2 where e2.id = l.id_escritorio) as escritorio_nome, "
              "(select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'humano' "
@@ -385,7 +394,7 @@ async def listar_contratos(pool: Any, periodo: str, escritorio: str | None, fp: 
              "from agentesia_mensagens mi where mi.id_lead = l.id and mi.autor = 'ia')) as equipe_em")
     fase_entrada = _fase("(select h.etapa_para from agentesia_lead_etapas h where h.id_lead = n.id "
                          "and h.criado_em <= n.equipe_em order by h.criado_em desc limit 1)")
-    sql = _lead_sql(onde, extra) + f""" select n.id::text as id, n.nome, n.escritorio_nome, n.produto, n.assinado_em,
+    sql = _lead_sql(onde, extra) + f""" select n.id::text as id, n.nome, n.escritorio_nome, {produto_sql('n')} as produto, n.assinado_em,
            n.equipe_em, case when n.equipe_em is not null then coalesce({fase_entrada}, 'sdr')
                              when coalesce((n.origem->'importacao'->>'ia_mais_humano')::boolean, false)
                              then coalesce({_fase("n.origem->'importacao'->>'etapa_equipe'")}, 'sdr') end as fase_entrada,
@@ -420,8 +429,9 @@ async def _analise_defeitos(pool: Any, fresco: bool = False) -> dict[str, dict[s
 async def analisar_defeitos(pool: Any, desde: datetime) -> dict[str, dict[str, Any]]:
     """lead -> {esc, produto, ia_em (horários das mensagens da IA), ocorrencias [(codigo, em, trecho)], erros [em]}."""
     msgs, erros = await asyncio.gather(
-        pool.fetch(f"""with ld as materialized (
-                          select l.id, {produto_sql('l')} as produto from agentesia_leads l
+        pool.fetch(f"""with {produtos_dos_agentes()}, ld as materialized (
+                          select l.id, pa.nome as produto from agentesia_leads l
+                            left join pa on pa.id_agente = l.id_agente
                            where l.id in (select distinct m0.id_lead from agentesia_mensagens m0 where m0.enviada_em >= $1)
                              and not {lead_de_teste('l')})
                         select m.id_lead::text as lead, m.id_escritorio::text as esc, m.autor, ld.produto,
@@ -504,13 +514,14 @@ async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
         # banco errava o plano).
         f_mv = fp("mv")
         mov = f"where ({movimento_no_periodo('$1', '$2')}){f_mv}"
-        sql = _lead_sql(onde, f", l.id_escritorio as esc, {produto_sql('l')} as produto") + " select " + ",\n".join([
+        sql = _lead_sql(onde, ", l.id_escritorio as esc") + f""", {produtos_dos_agentes()},
+    mvp as (select mv.*, pa.nome as produto from mv left join pa on pa.id_agente = mv.id_agente)""" + " select " + ",\n".join([
             _um(totais_mov("$1", "$2", f_mv)) + " as totais",
             _lista(f"""select esc::text as id, {contagens_mov('$1', '$2')} from mv {mov} group by 1""") + " as por_esc",
             _lista(f"""select count(*) filter (where {_no('em_n4', '$1', '$2')})::int as gerados from mv {mov}""") + " as gerados",
             _lista(f"""select produto as nome, {contagens_mov('$1', '$2')}, count(distinct esc)::int as escritorios
-                        from mv {mov} group by 1""") + " as por_produto",
-            _lista(f"""select esc::text as id, produto as nome, {contagens_mov('$1', '$2')} from mv {mov} group by 1, 2""")
+                        from mvp mv {mov} group by 1""") + " as por_produto",
+            _lista(f"""select esc::text as id, produto as nome, {contagens_mov('$1', '$2')} from mvp mv {mov} group by 1, 2""")
             + " as por_esc_prod",
         ])
         linha = dict(await pool.fetchrow(sql, *args))

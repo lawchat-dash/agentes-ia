@@ -753,6 +753,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             _limitacao_pela_resposta(entrada, saida)
         if _familia(produto) == "auxilio_acidente":
             _documento_medico_pela_resposta(entrada, saida)
+            _aposentadoria_pedida_pela_fala(entrada, saida)
         _nome_completo_pelo_nome(saida)
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
@@ -893,8 +894,12 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.sinais = validos
         from app.cerebro.sinais import SEM_PAUSA
         # "Quero ir pessoalmente": na 1ª vez a IA quebra a objeção (por aqui é mais rápido); se insistir, a equipe assume.
+        # 17/12 (dono, Sousa & Costa 2f4801c8): já tinha pedido para falar com alguém ("onde fica o escritório?
+        # queria conversar com vocês") e depois "posso ir segunda feira no escritório": a equipe assume (Análise Humana).
+        visita_marcada = bool(quer_ir_ao_escritorio and _DIA_DA_VISITA.search(quer_ir_ao_escritorio))
         sem_pausa = tuple(s for s in SEM_PAUSA if not (s == "atendimento_presencial" and (
-            entrada.fatos.get(MARCA_PRESENCIAL) or presencial_para_dados)))
+            entrada.fatos.get(MARCA_PRESENCIAL) or presencial_para_dados or visita_marcada
+            or (quer_ir_ao_escritorio and entrada.fatos.get(MARCA_PEDIU_PESSOA)))))
         if (presencial_para_dados or quer_ir_ao_escritorio) and "atendimento_presencial" not in validos:
             validos = [*validos, "atendimento_presencial"]
             saida.sinais = validos
@@ -1287,6 +1292,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # 19 objeções elas só chegam pela busca, e a IA inventou o link do áudio de golpe). A objeção que o lead trouxe vai
     # junto, com o áudio de hoje, e o link passa a valer (pedido do dono, 09/12: todos os produtos, todas as objeções).
     objecao_confianca = _objecao_do_lead(entrada, produto, etapa, desconfia)
+    if _PERGUNTA_DE_LUGAR.search(normalizar_texto(_do_proprio_lead(entrada.novas))):
+        linhas.append("\n(sistema) " + ORIENTACAO_ENDERECO)
     if objecao_confianca:
         linhas.append(f"(sistema) O lead trouxe a objeção \"{objecao_confianca[2]}\". Resposta do escritório (o áudio "
                       "primeiro, sozinho no balão; depois o texto, com suas palavras): " + objecao_confianca[1])
@@ -4963,7 +4970,11 @@ _OBJECOES_DO_LEAD: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str]], ..
                            r"(?:no |pelo )?(?:inss|beneficio|antes|sozinh)"), re.compile(r"\bneg(?:ad\w*|aram|ou)\b")),
     ("sem_tempo", re.compile(r"\bnao tenho tempo\b|\bsem tempo (?:agora|pra isso|para isso)\b|\bto sem tempo\b"),
      re.compile(r"\bnao tenho tempo\b|\btempo agora\b")),
+    # 17/12 (dono, Sousa & Costa 2f4801c8): "onde fica o escritório?" levou o texto da base (CNPJ, OAB, site) e não o
+    # áudio da distância/localização.
     ("distancia", re.compile(r"\bpresencial\w*\b|\bpessoalmente\b|\bir (?:ai|ate ai|no escritorio|ao escritorio)\b|"
+                             r"\bonde fica\w*\b|\bonde (?:e|sao) (?:o escritorio|voces)\b|\bendereco do escritorio\b|"
+                             r"\bqual (?:e )?o endereco\b|\bonde voces (?:ficam|atendem)\b|"
                              r"\b(?:muito|fica|e muito) longe\b|\bsao de onde\b|\bnao (?:e|sao) da minha cidade\b"),
      re.compile(r"\bdistancia\b|\bpresencial\b|\bonline\b")),
     ("inseguro", re.compile(r"\binsegur[oa]\b|\b(?:to|estou|fico) com (?:um pouco de )?medo\b"), re.compile(r"\binsegur")),
@@ -4980,6 +4991,12 @@ _PERGUNTA_DE_LUGAR = re.compile(
     r"onde fica\w*|onde (?:e|sao) (?:o escritorio|voces)|endereco(?: do escritorio| de voces)?|qual (?:e )?o endereco|"
     r"de onde (?:e|sao) voces|(?:voces|vcs|vc|voce)\s+(?:sao|e|eh)\s+d[ae]\s*h?onde|d[ae]\s*h?onde\s+(?:voce|vc|vcs|voces)\s+"
     r"(?:e|eh|sao)|qual (?:o )?seu endereco|voces sao de longe|sao daqui|(?:da|de) (?:qual )?cidade")
+
+
+ORIENTACAO_ENDERECO = (
+    "O lead perguntou onde fica o escritório. Responda numa frase curta só com o endereço (rua, número, bairro e cidade) "
+    "e, se houver, como é o atendimento (online ou presencial). Nunca cole CNPJ, OAB, nomes dos sócios, site ou "
+    "Instagram, e não repita nesta resposta os honorários ou o que já foi explicado.")
 
 
 def _so_pergunta_de_lugar(fala: str) -> bool:
@@ -5561,6 +5578,33 @@ def _nome_completo_pelo_nome(saida: Saida) -> None:
         return
     saida.fatos_novos.append({"chave": "nome_completo", "valor": nome, "trecho": nome, "fonte": "extrator"})
     saida.fatos_depois["nome_completo"] = nome
+
+
+# Dono, 17/12 (Sousa & Costa, Fernando 681e4c0d): "já dei entrada na aposentadoria, fiz uma perícia, estou só esperando
+# sair" e "cancelaram o meu benefício para passar para a aposentadoria" não gravavam nada e a IA seguiu o Auxílio-Acidente.
+_APOSENTADORIA_PEDIDA = re.compile(
+    r"\b(?:dei|demos|deu|dou) entrada (?:\w+ ){0,3}aposentadoria\b|\b(?:ja )?pedi (?:a |minha )?aposentadoria\b|"
+    r"\besperando (?:sair|liberar|sai|a resposta|o resultado)\b.{0,25}\baposentadoria\b|"
+    r"\baposentadoria\b.{0,15}\b(?:em analise|em andamento|pra sair|para sair|vai sair|saindo)\b|"
+    r"\b(?:passar|converter|transformar|virar)\w* (?:\w+ ){0,2}(?:pra|para|em) (?:a |minha )?aposentadoria\b|"
+    r"\bpericia d[ao] (?:minha )?aposentadoria\b")
+_APOSENTADORIA_NAO_PEDIDA = re.compile(r"\b(?:negad\w*|indeferid\w*|nunca|ainda nao|nao (?:dei|pedi|fiz))\b|"
+                                       r"aposentadoria d[ao] (?:minha |meu )?(?:mae|pai|esposa|esposo|marido|mulher|"
+                                       r"filh\w*|sogr\w*|av[oó]\w*)\b")
+
+
+def _aposentadoria_pedida_pela_fala(entrada: Entrada, saida: Saida) -> None:
+    """Auxílio-Acidente: o lead diz que já deu entrada na própria aposentadoria e espera sair: aposentadoria_pedida = sim
+    (desqualifica depois de confirmar, como "aposentado")."""
+    if saida.fatos_depois.get("aposentadoria_pedida") not in (None, ""):
+        return
+    for texto in entrada.novas or []:
+        fala = normalizar_texto(texto or "")
+        if _APOSENTADORIA_PEDIDA.search(fala) and not _APOSENTADORIA_NAO_PEDIDA.search(fala):
+            saida.fatos_novos.append({"chave": "aposentadoria_pedida", "valor": "sim",
+                                      "trecho": str(texto).strip()[:200], "fonte": "extrator"})
+            saida.fatos_depois["aposentadoria_pedida"] = "sim"
+            return
 
 
 def _documento_medico_pela_resposta(entrada: Entrada, saida: Saida) -> None:
@@ -8505,9 +8549,13 @@ _ENTREGAR = re.compile(r"\b(?:passar|passo|entregar|entrego|levar|levo|mostrar|m
                        r"fazer|faco|prefiro|quero|gostaria)\b")
 
 
+# 17/12 (Sousa & Costa 2f4801c8): "posso ir segunda feira no escritório" (o dia no meio) não contava.
 _IR_AO_ESCRITORIO = re.compile(
-    r"\b(?:ir|passar|comparecer|levar)\s+(?:(?:ate\s+)?(?:ai|la)\b|(?:no|ao|ate o|la no|ai no)\s+"
+    r"\b(?:ir|passar|comparecer|levar)\s+(?:(?:ate\s+)?(?:ai|la)\b|(?:\w+\s+){0,3}?(?:no|ao|ate o|la no|ai no)\s+"
     r"(?:seu |teu |vosso |de voces |da doutora |do doutor |da senhora |do senhor )?escritorio)")
+# Dia ou hora proposto para ir: é visita a marcar, a equipe assume já (17/12, dono).
+_DIA_DA_VISITA = re.compile(r"\b(?:segunda|terca|quarta|quinta|sexta|sabado|domingo|amanha|depois de amanha|hoje a tarde|"
+                            r"semana que vem|proxima semana|dia \d{1,2}|\d{1,2} ?h(?:oras|rs)?\b|as \d{1,2})")
 _INTENCAO_DE_IR = re.compile(r"\b(?:quero|queria|gostaria|prefiro|preferia|tenho que|tenho de|preciso|posso|pode ser|"
                              r"da (?:pra|para)|marcar|agendar|vou|iria|so faco|so assino)\b")
 _NAO_QUER_IR = re.compile(r"\bnao (?:preciso|precisa|vou|quero|tenho que|da (?:pra|para)|posso)\b")
@@ -10530,7 +10578,8 @@ def _gestante_sem_motivo(produto: Any, fatos: dict[str, Any]) -> bool:
 
 
 MARCA_DESQ_A_CONFIRMAR = "_desqualificacao_a_confirmar"   # fato que desqualifica dito no Closer, à espera da confirmação
-ROTULO_DO_MOTIVO = {"aposentado": "que já é aposentado(a)", "tem_advogado_no_caso": "que já tem advogado cuidando deste caso",
+ROTULO_DO_MOTIVO = {"aposentado": "que já é aposentado(a)",
+                    "aposentadoria_pedida": "que já deu entrada na aposentadoria e está esperando sair", "tem_advogado_no_caso": "que já tem advogado cuidando deste caso",
                     "sequela": "que não ficou com sequela", "vinculo_na_data": "a situação de trabalho na data do acidente",
                     "documentos_rurais": "que não tem documento do trabalho rural",
                     "ja_recebe_auxilio_acidente": "que já recebe o auxílio-acidente por este acidente",
@@ -10551,6 +10600,7 @@ ORIENTACAO_CONFIRMOU_NO_CLOSER = (
     "resposta e siga a regra de desqualificação. Se ele corrigiu (ou é advogado de antes ou de outro caso), siga o "
     "roteiro normalmente.")
 PERGUNTA_DO_MOTIVO = {"aposentado": "você já é aposentado(a) hoje?",
+                      "aposentadoria_pedida": "você já deu entrada na sua aposentadoria e está esperando sair?",
                       "tem_advogado_no_caso": "você já tem um advogado cuidando deste mesmo caso?",
                       "sequela": "você não ficou com nenhuma sequela ou limitação depois do acidente?",
                       # AA P21: o lead chama de pecúlio, meio salário...; o nome certo está na carta ou no Meu INSS.
@@ -10567,7 +10617,9 @@ PERGUNTA_DO_MOTIVO = {"aposentado": "você já é aposentado(a) hoje?",
 
 # 14/12 (Isabel, Coelho: "eu já recebo um auxílio de acidente" dito 3 vezes no SDR; o contrato saiu) e a regra nova do
 # documento médico (dono): também confirmados e desqualificados ainda no SDR.
-_CONFIRMA_NO_SDR_DO_AA = ("aposentado", "ja_recebe_auxilio_acidente", "documento_medico")
+# 17/12 (dono, Fernando 681e4c0d: "fui com um advogado, do sindicato" gravou tem_advogado_no_caso e a IA seguiu no SDR).
+_CONFIRMA_NO_SDR_DO_AA = ("aposentado", "aposentadoria_pedida", "ja_recebe_auxilio_acidente", "documento_medico",
+                          "tem_advogado_no_caso")
 
 
 def confirmar_desqualificacao_no_closer(config: dict[str, Any] | None) -> bool:
@@ -10602,6 +10654,11 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
         # Dono, 14/12 (geral): quem diz que já recebe o auxílio-acidente desqualifica direto, nem revisão nem recálculo.
         saida.contexto["desqualificacao_no_closer"] = "confirmou"
         return ORIENTACAO_JA_RECEBE_AA.format(trecho=str(novo.get("trecho") or "")[:120])
+    if novo is not None and str(novo.get("chave")) == "aposentadoria_pedida":
+        # Dono, 17/12: "já dei entrada na aposentadoria" desqualifica direto. A pergunta de confirmação era barrada
+        # pelo verificador como já respondida e a IA seguia o caso (Fernando 681e4c0d).
+        saida.contexto["desqualificacao_no_closer"] = "confirmou"
+        return ORIENTACAO_APOSENTADORIA_PEDIDA.format(trecho=str(novo.get("trecho") or "")[:120])
     if novo is not None:
         chave = str(novo["chave"])
         _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, chave)
@@ -10620,6 +10677,10 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
     return ORIENTACAO_CONFIRMOU_NO_CLOSER.format(rotulo=ROTULO_DO_MOTIVO.get(pendente, pendente.replace("_", " ")))
 
 
+ORIENTACAO_APOSENTADORIA_PEDIDA = (
+    "O lead disse que já deu entrada na própria aposentadoria e espera sair (\"{trecho}\"): o auxílio-acidente não "
+    "acumula com a aposentadoria e o caso não segue. Marque transferir_para = \"desqualificado\" nesta resposta e siga "
+    "a regra de desqualificação, sem confirmar de novo.")
 ORIENTACAO_JA_RECEBE_AA = (
     "O lead disse que já recebe o auxílio-acidente (\"{trecho}\"): o caso não segue, nem para revisão ou recálculo do "
     "valor. Marque transferir_para = \"desqualificado\" nesta resposta e siga a regra de desqualificação, sem "

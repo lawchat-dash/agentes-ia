@@ -481,7 +481,12 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str
         # A mesma pergunta vai no máximo 2 vezes na conversa: depois, segue o roteiro com o que já tem.
         linhas.append(f"A pergunta \"{esgotada[0]}\" já foi feita {esgotada[1]} vezes e a pessoa não respondeu: NÃO a "
                       "faça de novo, nem com outras palavras. Aceite o que já tem (sem o mês, vale só o ano; sem o nome, "
-                      "siga sem ele) e retome pela PRÓXIMA pergunta do roteiro.")
+                      "siga sem ele) e retome pela PRÓXIMA pergunta do roteiro. "
+                      # 17/12 (dono, Sousa & Costa): "Tudo bem, já anotei que foi em 2025. Me confirma rapidinho..."
+                      # depois do silêncio soou sem contexto, como se o lead tivesse acabado de responder.
+                      "A pessoa está calada: comece com uma retomada leve ligada ao que ELA contou por último (ex.: "
+                      "\"Oi! Sobre a lesão no joelho que você comentou...\"), sem dizer que anotou ou registrou nada e "
+                      "sem \"Tudo bem\", \"Sem problema\", \"Tá certo\" ou \"Me confirma rapidinho\".")
         pendente = ""
     elif pendente:
         linhas.append(f"PERGUNTA PENDENTE (a última que você fez e a pessoa não respondeu): \"{pendente}\". Retome "

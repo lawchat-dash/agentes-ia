@@ -109,3 +109,60 @@ def test_acidente_antigo_pergunta_documento_antes_do_closer():
     assert turno.catalogo_sem_documento_desqualifica(AA, s)
     s = turno.Saida(fatos_depois={"acidente_ano": 2020}, fatos_novos=[])
     assert not turno.catalogo_sem_documento_desqualifica(AA, s)
+
+
+def _apos(*falas, fatos=None):
+    e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", fatos={}, historico=[], novas=list(falas))
+    s = turno.Saida(fatos_depois=dict(fatos or {}), fatos_novos=[])
+    turno._aposentadoria_pedida_pela_fala(e, s)
+    return s.fatos_depois.get("aposentadoria_pedida")
+
+
+def test_deu_entrada_na_aposentadoria_desqualifica_o_auxilio_acidente():
+    """Dono, 17/12 (Sousa & Costa, Fernando 681e4c0d): "já dei entrada na aposentadoria, fiz uma perícia, estou só
+    esperando sair" e a IA seguiu o Auxílio-Acidente; depois "fui com um advogado do sindicato" e seguiu de novo."""
+    from app.cerebro import catalogo
+    assert _apos("Eu já dei entrada na aposentadoria, fiz uma perícia, estou só esperando sair da minha aposentadoria.") == "sim"
+    assert _apos("Cancelaram o meu benefício para passar para a aposentadoria") == "sim"
+    assert _apos("minha aposentadoria está em análise") == "sim"
+    assert _apos("quero me aposentar um dia") is None
+    assert _apos("a aposentadoria foi negada, dei entrada e negaram") is None
+    assert _apos("dei entrada na aposentadoria da minha mãe") is None
+    assert _apos("dei entrada na aposentadoria", fatos={"aposentadoria_pedida": "nao"}) == "nao"
+    assert catalogo.motivo_vale(AA.config, "aposentadoria_pedida", "sim", {})
+    destinos = ["sdr", "closer", "desqualificado"]
+    e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", fatos={}, historico=[], novas=["dei entrada na aposentadoria"])
+    s = turno.Saida(fatos_depois={"aposentadoria_pedida": "sim"},
+                    fatos_novos=[{"chave": "aposentadoria_pedida", "valor": "sim", "trecho": "dei entrada na aposentadoria"}])
+    orientacao = turno._desqualificacao_no_closer(e, AA, s, "sdr", destinos)
+    assert orientacao and "desqualificado" in orientacao and "sem confirmar" in orientacao
+    # Advogado dito no SDR do Auxílio-Acidente: confirma uma vez e desqualifica.
+    s = turno.Saida(fatos_depois={"tem_advogado_no_caso": "sim"},
+                    fatos_novos=[{"chave": "tem_advogado_no_caso", "valor": "sim",
+                                  "trecho": "Eu fui com um advogado, advogado do sindicato"}])
+    orientacao = turno._desqualificacao_no_closer(e, AA, s, "sdr", destinos)
+    assert orientacao and "advogado" in orientacao
+
+
+def test_ir_ao_escritorio_com_dia_e_onde_fica_leva_o_audio_da_distancia():
+    """Dono, 17/12 (Sousa & Costa 2f4801c8): "onde fica o escritório?" levou CNPJ, OAB e site colados, sem o áudio da
+    distância; "Ok posso ir segunda feira no escritório" não virou pedido presencial nem alerta para a equipe."""
+    frase = turno._quer_ir_ao_escritorio(["Ok posso ir segunda feira no escritório"])
+    assert frase and turno._DIA_DA_VISITA.search(frase)
+    assert turno._quer_ir_ao_escritorio(["posso ir no escritório"])
+    assert not turno._quer_ir_ao_escritorio(["não preciso ir no escritório"])
+    assert not turno._quer_ir_ao_escritorio(["onde fica o escritório?"])
+    distancia = next(r for c, r, _t in turno._OBJECOES_DO_LEAD if c == "distancia")
+    assert distancia.search("aqui deixa eu falar eu queria saber onde fica o escritorio seu ai")
+    assert turno._PERGUNTA_DE_LUGAR.search("queria saber onde fica o escritorio")
+    assert "CNPJ" in turno.ORIENTACAO_ENDERECO
+
+
+def test_follow_up_que_pula_a_pergunta_nao_diz_que_anotou():
+    historico = [{"autor": "ia", "texto": "Em que mês e ano aconteceu o acidente?"},
+                 {"autor": "lead", "texto": "2025"},
+                 {"autor": "ia", "texto": "Você lembra mais ou menos em que mês de 2025 aconteceu?"},
+                 {"autor": "lead", "texto": "Jogando bola rompi o lca"},
+                 {"autor": "ia", "texto": "Poxa, sinto muito pela lesão no joelho. Em que mês de 2025 aconteceu?"}]
+    linha = agente.ponto_da_retomada(historico, "sdr")
+    assert "PRÓXIMA pergunta" in linha and "anotou" in linha and "Me confirma rapidinho" in linha

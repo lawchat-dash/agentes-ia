@@ -31,7 +31,8 @@ def test_aposentado_dito_no_sdr_do_aa_confirma_e_depois_desqualifica():
 def test_no_sdr_so_a_aposentadoria_e_so_no_aa():
     advogado = turno.Saida(fatos_depois={"tem_advogado_no_caso": "sim"},
                            fatos_novos=[{"chave": "tem_advogado_no_caso", "valor": "sim", "trecho": "tenho"}])
-    assert turno._desqualificacao_no_closer(_entrada(), AA, advogado, "sdr", DESTINOS) is None
+    # 17/12 (dono): o advogado no caso também é confirmado no SDR do Auxílio-Acidente.
+    assert turno._desqualificacao_no_closer(_entrada(), AA, advogado, "sdr", DESTINOS) is not None
     # Motivo antigo nos fatos (sem fato novo): no SDR não há a conferência do "motivo que veio do SDR".
     assert turno._desqualificacao_no_closer(_entrada(), AA, turno.Saida(fatos_depois={"aposentado": "sim"}),
                                             "sdr", DESTINOS) is None

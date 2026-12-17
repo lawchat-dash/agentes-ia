@@ -85,6 +85,7 @@ servidor_estatutario (concursado) | nunca_trabalhou | nao_sabe. {aa.GUIA_DO_VINC
 - tem_advogado_no_caso é só advogado cuidando DESTE caso. Advogado para outro assunto não conta.
 - auxilio_doenca: {aa.GUIA_DO_AUXILIO_DOENCA}
 - aposentado: {aa.GUIA_DO_APOSENTADO}
+- aposentadoria_pedida: {aa.GUIA_DA_APOSENTADORIA_PEDIDA}
 - ja_recebe_auxilio_acidente: {aa.GUIA_DO_JA_RECEBE}
 - documento_medico: {aa.GUIA_DO_DOCUMENTO_MEDICO}
 - dez_anos_contribuicao: {aa.GUIA_DOS_DEZ_ANOS}
@@ -685,7 +686,7 @@ def _numero_solto(trecho_normal: str) -> bool:
 # invalidez", "data de saída 07/2020") viravam fato que desqualifica sem o lead ter dito nada. O que está só dentro do
 # marcador de imagem ou de documento lido não grava fato de trava: vai para os rejeitados ("so_da_imagem") e o turno pede
 # a confirmação ao lead.
-FATOS_DE_TRAVA = frozenset({"aposentado", "tem_advogado_no_caso", "demissao_mes", "demissao_ano",
+FATOS_DE_TRAVA = frozenset({"aposentado", "aposentadoria_pedida", "tem_advogado_no_caso", "demissao_mes", "demissao_ano",
                             "demissao_meses_antes_do_acidente", "vinculo_na_data", "recebe_beneficio"})
 _CONTEUDO_DE_MIDIA = re.compile(r"\[O lead enviou (?:uma imagem|o documento|um documento)[^\]]*\][^\n]*\n?(.*?)"
                                 r"(?=\nLegenda(?: d[oa] \w+)?:|\Z)", re.S)

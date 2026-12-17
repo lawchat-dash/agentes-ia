@@ -37,6 +37,10 @@ FATOS: dict[str, tuple[str, ...] | str | None] = {
     ),
     "ja_foi_clt": SIM_NAO,
     "aposentado": SIM_NAO,
+    # Dono, 17/12 (Sousa & Costa, Fernando 681e4c0d: "já dei entrada na aposentadoria, fiz a perícia, estou só
+    # esperando sair"): a aposentadoria já pedida e esperando a resposta também desqualifica (não acumula com o
+    # auxílio-acidente). "aposentado" continua só para quem já recebe.
+    "aposentadoria_pedida": SIM_NAO,
     # AA P21: quem já recebe o auxílio-acidente por este acidente não segue (o Closer confirma antes; quem decide é a IA).
     "ja_recebe_auxilio_acidente": ("sim", "nao", "nao_sabe"),
     # Dono, 14/12: sem nenhum documento médico da época do acidente o caso não fecha (desqualifica, após confirmar).
@@ -126,7 +130,12 @@ GUIA_DO_APOSENTADO = (
     "sim | nao: recebe aposentadoria HOJE, do próprio lead. Aposentadoria cortada, cessada, suspensa ou perdida = nao. "
     "Dei entrada, estou encaminhando, vou me aposentar, esperando aposentar ou está na justiça = nao. Encostado, afastado "
     "ou auxílio-doença = nao. Aposentadoria de outra pessoa da casa: não preencha. \"Sim\" a \"já pediu aposentadoria?\" "
-    "diz que PEDIU, não que recebe: não preencha sim.")
+    "diz que PEDIU, não que recebe: não preencha sim. O pedido de aposentadoria vai em aposentadoria_pedida.")
+GUIA_DA_APOSENTADORIA_PEDIDA = (
+    "sim | nao: o PRÓPRIO lead já deu entrada na aposentadoria e espera a resposta do INSS (dei entrada, já pedi, está "
+    "em análise, fiz a perícia da aposentadoria, estou esperando sair, o benefício foi cancelado para passar para a "
+    "aposentadoria). Só pensa em se aposentar, vai pedir um dia, pedido negado ou indeferido, ou aposentadoria de outra "
+    "pessoa: não preencha sim.")
 GUIA_DO_JA_RECEBE = (
     "sim | nao | nao_sabe. sim quando recebe HOJE, todo mês, o auxílio-acidente (B36/B94) por ESTE acidente. O lead pode "
     "chamar de pecúlio, auxílio vitalício, meio salário, metade do salário até aposentar ou ajuda que paga junto com o "

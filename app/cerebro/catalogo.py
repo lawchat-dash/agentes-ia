@@ -101,6 +101,7 @@ GUIA_DA_QUALIFICACAO = {
                         "nunca_trabalhou | nao_sabe (situação de trabalho NA DATA DO ACIDENTE). " + aa.GUIA_DO_VINCULO),
     "ja_foi_clt": "sim | nao (já trabalhou de carteira assinada alguma vez)",
     "aposentado": aa.GUIA_DO_APOSENTADO,
+    "aposentadoria_pedida": aa.GUIA_DA_APOSENTADORIA_PEDIDA,
     "ja_recebe_auxilio_acidente": aa.GUIA_DO_JA_RECEBE,
     "documento_medico": aa.GUIA_DO_DOCUMENTO_MEDICO,
     # BPC P16: "a advogada já saiu do caso" ou "encerrou" não é advogado de hoje.
@@ -469,7 +470,8 @@ FATOS_DA_FAMILIA: dict[str, tuple[str, ...]] = {
     # As respostas do roteiro do SDR também (28/11: "Pedreiro clt" sem vinculo_na_data no esquema virou
     # demissao_ha_muitos_anos=nao, a CLT não aparecia em DADOS JÁ INFORMADOS e a IA perguntou de novo duas vezes).
     "auxilio_acidente": ("aposentado", "tem_advogado_no_caso", "vinculo_na_data", "ja_foi_clt", "auxilio_doenca",
-                         "sequela", "ja_recebe_auxilio_acidente", "acidentado_nome", "documento_medico"),
+                         "sequela", "ja_recebe_auxilio_acidente", "acidentado_nome", "documento_medico",
+                         "aposentadoria_pedida"),
     "bpc_infantil": tuple(FATOS_BPC),
     "bpc_idoso": tuple(FATOS_BPC),
     "bpc_geral": tuple(FATOS_BPC),
@@ -617,6 +619,8 @@ MOTIVOS_DE_DESQUALIFICAR: dict[str, dict[str, tuple[str, ...]]] = {
 # Cópia (não o mesmo objeto): quem já recebe o auxílio-acidente por este acidente (AA P21) só vale no Auxílio-Acidente.
 MOTIVOS_DE_DESQUALIFICAR["auxilio_acidente"] = {**MOTIVOS_DE_DESQUALIFICAR["previdenciario"],
                                                 "ja_recebe_auxilio_acidente": ("sim",),
+                                                # Dono, 17/12: deu entrada na aposentadoria e espera sair.
+                                                "aposentadoria_pedida": ("sim",),
                                                 # Coelho, 14/12 (acidentes de 2002 e de 2006 sem nenhum papel, "nem
                                                 # fui ao médico"): sem documento médico da época não fecha. Só com a
                                                 # opção do agente "desqualifica_sem_documento_medico": true.
@@ -1344,7 +1348,7 @@ REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
     têm algum documento do trabalho rural ou da pesca e siga.
   · Emprego cujo período cobre a data do acidente: pergunte se era de carteira assinada antes de qualquer conta.
   · Pensão (por morte de outra pessoa ou alimentícia) não muda nada: não pergunte o tipo. Só a aposentadoria da
-    própria pessoa impede.
+    própria pessoa impede, recebida ou já pedida ("dei entrada", "fiz a perícia", "esperando sair"): desqualifica.
   · Ainda recebe auxílio-doença (encostado), ou pergunta se deve esperar ele acabar: qualifica e segue agora; diga
     "O auxílio-acidente começa quando o auxílio-doença acabar. Assinando agora, a equipe deixa tudo pronto e dá entrada
     na hora certa, sem você perder nenhum mês." Nunca "só depois que acabar"; sem "retroativo de 5 anos" nesse caso.
