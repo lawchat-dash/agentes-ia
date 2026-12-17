@@ -199,6 +199,7 @@ function CartaoLink({ link, agentes, aoMudar }: { link: LinkInlead; agentes: Age
       {oficial && link.id_agente && link.id_canal &&
         <SeletorModelo link={link} ocupado={ocupado} aoEscolher={(m) => mudar({ modelo: m }, m ? "Mensagem aprovada salva." : "Mensagem tirada.")} />}
       {link.id_agente && link.id_canal && <ComoFunciona oficial={oficial} />}
+      {link.id_agente && <span className="ajuda inl-etiqueta">Todo lead deste link ganha a etiqueta <b>📝Formulário</b> na Central e card no CRM (coluna SDR): filtre pela etiqueta para ver só os leads do quiz.</span>}
 
       <div className="inl-numeros">
         <span><b>{link.recebidos}</b> leads recebidos</span>

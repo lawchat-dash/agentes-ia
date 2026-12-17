@@ -471,6 +471,9 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
                                           "escolha a mensagem no link (Integrações › Inlead).")
     if f.telefone == canal.numero_normalizado:
         return await falhou("ignorado", "O telefone do formulário é o próprio número do escritório.")
+    # Dono, 17/12: todo lead do formulário ganha a etiqueta 📝Formulário (para filtrar), aconteça o que acontecer depois
+    # (agente pausado, modo teste, já era lead, número oficial).
+    asyncio.ensure_future(_etiquetar(atendimento, escritorio, f, helena_por_token))
     agente = await repo.agente_do_canal(canal.id)
     if agente is None or str(agente.id) != str(ln["id_agente"]) or agente.situacao != "ativo" \
             or escritorio.ia_desligada or escritorio.situacao != "ativo":
@@ -498,6 +501,7 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
                       id_lead=existente["id"], nota=nota.replace("A IA começou a conversa.", "O lead já conversava com o escritório."))
         if existente["id_sessao_helena"]:
             asyncio.ensure_future(_nota_agora(atendimento, escritorio, existente["id"], existente["id_sessao_helena"]))
+        await _card_se_faltar(atendimento, pool, escritorio, agente, existente["id"])
         return {"feito": "ja_era_lead", "id_recebido": id_recebido, "id_lead": existente["id"]}
 
     if canal.tipo == "oficial":
@@ -520,7 +524,6 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
     if id_lead:
         await _marcar(pool, id_recebido, "iniciado", _detalhe_do_resultado(resultado), id_lead=id_lead)
     # Contato na Central com o nome do formulário e a etiqueta 📝Formulário (extra: nunca derruba a recepção).
-    asyncio.ensure_future(_etiquetar(atendimento, escritorio, f, helena_por_token))
     return {"feito": "iniciado", "id_recebido": id_recebido, "id_lead": id_lead, "pipeline": resultado.get("feito")}
 
 
@@ -598,7 +601,6 @@ async def _comecar_pelo_modelo(atendimento: Any, pool: Any, ln: dict[str, Any], 
         await repo.agendar_followup(lead.id, agora)
     except Exception:                                # noqa: BLE001
         log.warning("não agendou o follow-up do lead da Inlead %s", lead.id, exc_info=True)
-    asyncio.ensure_future(_etiquetar(atendimento, escritorio, f, helena_por_token))
     return {"feito": "modelo_enviado", "id_recebido": id_recebido, "id_lead": lead.id}
 
 
@@ -622,6 +624,26 @@ def _detalhe_do_resultado(resultado: dict[str, Any]) -> str | None:
     return f"A IA não respondeu na hora ({motivo})." if motivo else None
 
 
+async def _card_se_faltar(atendimento: Any, pool: Any, escritorio: Any, agente: Any, id_lead: str) -> None:
+    """Dono, 17/12: lead do formulário sempre tem card. Quem já era lead e ficou sem card (ex.: chegou antes do CRM ligado)
+    ganha o card na coluna SDR e a etiqueta SDR, pela fila (que não repete). Nunca derruba a recepção."""
+    try:
+        if await pool.fetchval("select exists (select 1 from agentesia_crm_cards where id_lead = $1::uuid)", id_lead):
+            return
+        from app import automacoes
+        acoes, problema = automacoes.acoes_do_lead_novo(agente.config, await atendimento.repo.config_crm(escritorio.id),
+                                                        id_lead=id_lead)
+        if acoes:
+            # Chave própria: as do lead novo (":lead_novo:card") podem já ter rodado sem deixar card.
+            acoes = [{**a, "chave_unica": f"{a['chave_unica']}:inlead"} for a in acoes]
+            await atendimento.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=id_lead, id_turno=None, acoes=acoes)
+        elif problema:
+            await atendimento._evento(escritorio.id, id_lead, None, "card_nao_criado", "aviso", "cadastro",
+                                      "Card do lead do formulário (Inlead) não foi criado no CRM: " + problema)
+    except Exception:
+        log.warning("não deu para conferir o card do lead da Inlead %s", id_lead, exc_info=True)
+
+
 async def _etiquetar(atendimento: Any, escritorio: Any, f: Formulario, helena_por_token: Any) -> None:
     try:
         from app.canal.helena_conta import HelenaConta
@@ -636,8 +658,14 @@ async def _etiquetar(atendimento: Any, escritorio: Any, f: Formulario, helena_po
         else:
             return
         await conta.contato_com_etiqueta(telefone=f.telefone, nome=f.nome, etiquetas=[ETIQUETA_FORMULARIO])
-    except Exception:
+    except Exception as falha:
         log.warning("não deu para etiquetar o contato da Inlead %s", f.code, exc_info=True)
+        try:
+            await atendimento._evento(escritorio.id, None, None, "acao_falhou_etiquetar", "aviso", "cadastro",
+                                      f"Etiqueta {ETIQUETA_FORMULARIO} não entrou no contato do formulário "
+                                      f"({f.nome or f.telefone}): {str(falha)[:200]}")
+        except Exception:
+            pass
 
 
 async def _nota_agora(atendimento: Any, escritorio: Any, id_lead: str, id_sessao: str) -> None:

@@ -110,3 +110,5 @@
 .inl-lista { max-height: 56vh; }
 .inl-radio { border-radius: 50%; }
 .inl-op-nome { font-size: 12px; font-weight: 600; color: var(--ink-2, #334155); }
+
+.inl-etiqueta { display: block; margin-top: 10px; }

@@ -99,6 +99,7 @@ async def test_quiz_completo_a_ia_comeca_a_conversa(e2e: Cenario, helena_abre_se
     # Outro quiz do mesmo número já em conversa: não abre outra, só registra.
     outro = await _postar(e2e, id_link, _quiz(e2e, "Zz9Yy8"))
     assert outro["feito"] == "ja_era_lead"
+    assert len([c for c in e2e.helena.chamadas if c["metodo"] == "POST" and c["caminho"] == "/crm/v2/panel/card"]) == 1   # já tinha card
     assert len([c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]) == 1
 
 
@@ -118,6 +119,10 @@ async def test_agente_pausado_ou_em_teste_nao_comeca(e2e: Cenario, helena_abre_s
     await e2e.pool.execute("update agentesia_agentes set situacao = 'ativo', modo = 'teste' where id = $1::uuid", e2e.ids["agente"])
     assert (await _postar(e2e, id_link, _quiz(e2e, "Tes001")))["motivo"] == "fora_do_teste"
     assert await e2e.lead() is None                                  # nenhum lead criado (a IA ficaria desligada nele)
+    # Mesmo sem a IA começar, o contato ganha a etiqueta do formulário (dono, 17/12: sempre filtrar).
+    await e2e.esperar()
+    contatos = [c for c in e2e.helena.chamadas if c["caminho"] == "/core/v1/contact"]
+    assert len(contatos) == 2 and all(c["corpo"]["options"]["tagNames"] == ["📝Formulário"] for c in contatos)
     assert not [c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]
 
 
@@ -215,3 +220,16 @@ async def test_lead_escreve_antes_da_ia_ganha_nota_e_card(e2e: Cenario, helena_a
     # A nota não se repete nas próximas mensagens.
     await e2e.chega(e2e.do_lead("Foi em 2021"))
     assert len([n for n in e2e.helena.notas() if n.startswith("📝 Lead do formulário Inlead")]) == 1
+
+
+async def test_ja_era_lead_sem_card_ganha_card_e_etiqueta(e2e: Cenario, helena_abre_sessao):
+    """Dono, 17/12: lead do formulário sempre tem card e etiqueta, mesmo quem já conversava (sem card ainda)."""
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!", "Em que mês e ano aconteceu o acidente?")
+    await e2e.chega(e2e.do_lead("Oi, vi o anúncio"))                # já conversa com a IA
+    await e2e.pool.execute("delete from agentesia_crm_cards")       # ficou sem card (ex.: CRM ligado depois)
+    antes = len([c for c in e2e.helena.chamadas if c["metodo"] == "POST" and c["caminho"] == "/crm/v2/panel/card"])
+    id_link = await _link(e2e)
+    assert (await _postar(e2e, id_link, _quiz(e2e, "Jah001")))["feito"] == "ja_era_lead"
+    depois = [c for c in e2e.helena.chamadas if c["metodo"] == "POST" and c["caminho"] == "/crm/v2/panel/card"]
+    assert len(depois) == antes + 1 and depois[-1]["corpo"]["stepId"] == "col-sdr"
+    assert [c for c in e2e.helena.chamadas if c["caminho"] == "/core/v1/contact"]
