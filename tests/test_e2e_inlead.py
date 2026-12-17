@@ -191,3 +191,27 @@ async def test_agente_com_varios_numeros_usa_o_numero_do_link(e2e: Cenario, hele
     lead_canal = await e2e.pool.fetchval(
         "select l.id_canal::text from agentesia_leads l join agentesia_inlead_recebidos r on r.id_lead = l.id where r.code = 'Var001'")
     assert lead_canal == extra
+
+
+async def test_lead_escreve_antes_da_ia_ganha_nota_e_card(e2e: Cenario, helena_abre_sessao):
+    """17/12 (Gasparotto, Richard e Natália): o "Olá!" do quiz chegou antes da 1ª parte da IA; o atendimento veio da
+    mensagem do lead e a nota com as respostas e o card não saíam."""
+    from app import inlead
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Recebi suas respostas.", "Em que mês e ano aconteceu o acidente?")
+    id_link = await _link(e2e)
+    r = await e2e.http.post(f"/webhook/inlead/{id_link}?segredo={inlead.segredo_do_link(id_link)}", json=_quiz(e2e, "Ant001"))
+    assert r.status_code == 200 and r.json()["feito"] == "iniciado"
+    # O lead manda o texto pronto do quiz antes de a IA falar: a Helena já traz o atendimento dele.
+    await e2e.chega(e2e.do_lead("Olá! Quero saber se tenho direito ao auxílio-acidente."), fila=False)
+    lead = await e2e.lead()
+    assert lead["id_sessao_helena"] == e2e.sessao
+    notas = [n for n in e2e.helena.notas() if n.startswith("📝 Lead do formulário Inlead")]
+    assert len(notas) == 1
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    criados = [c for c in e2e.helena.chamadas if c["metodo"] == "POST" and c["caminho"] == "/crm/v2/panel/card"]
+    assert len(criados) == 1 and criados[0]["corpo"]["stepId"] == "col-sdr"
+    assert ("InsertIfNotExists", ("📞 SDR",)) in e2e.helena.etiquetas()
+    # A nota não se repete nas próximas mensagens.
+    await e2e.chega(e2e.do_lead("Foi em 2021"))
+    assert len([n for n in e2e.helena.notas() if n.startswith("📝 Lead do formulário Inlead")]) == 1

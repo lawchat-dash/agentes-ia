@@ -358,6 +358,10 @@ class Atendimento:
         # memória agora, logo antes desta mensagem, e o turno lê as duas.
         await self._formulario_do_modelo(lead)
         id_mensagem = await self._gravar(lead, evento, "lead")
+        if lead.id_sessao_helena:
+            # Inlead (17/12, Gasparotto: Richard e Natália): o "Olá!" do quiz chegou antes da 1ª parte da IA e o
+            # atendimento veio da mensagem do lead; a nota com as respostas (e o card) ficavam para trás.
+            await self._completar_inlead(escritorio, agente, lead)
         if id_mensagem is None:
             # Reenvio da Helena depois de uma falha no meio da recepção: a mensagem já está gravada. Se ela ainda não
             # entrou num turno, a recepção segue (agenda a resposta); senão é repetido de verdade.
@@ -3110,19 +3114,31 @@ class Atendimento:
         if id_sessao:
             lead.id_sessao_helena = id_sessao
             await self.repo.atualizar_lead(lead.id, id_sessao_helena=id_sessao)
-            # Card na coluna SDR e etiqueta SDR agora que o atendimento existe (a recepção da Inlead os deixou para cá).
-            await self._lead_novo(escritorio, agente, lead)
-            from app import inlead
-            pool = getattr(self.repo, "_pool", None)
-            try:
-                if pool is not None and (pendente := await inlead.nota_pendente(pool, lead.id)):
-                    await self.helena.nota(token=token, id_sessao=id_sessao, texto=pendente[1])  # type: ignore[union-attr]
-                    await inlead.nota_enviada(pool, pendente[0])
-            except Exception:                                # a nota é um extra: nunca derruba o envio
-                log.exception("falha ao pôr a nota do formulário no lead %s", lead.id)
+            await self._completar_inlead(escritorio, agente, lead, token)
         else:
             log.warning("atendimento aberto para o lead %s, mas a Helena não devolveu o id", lead.id)
         return id_externo
+
+    async def _completar_inlead(self, escritorio: Escritorio, agente: Agente, lead: Lead, token: str | None = None) -> None:
+        """Lead da Inlead que acabou de ganhar atendimento (pela 1ª parte da IA, pela mensagem aprovada ou pela mensagem
+        do próprio lead): card na coluna SDR e etiqueta SDR (a recepção da Inlead os deixou para cá; a fila não repete)
+        e a nota com as respostas do quiz. Uma vez só: depois da nota, nada a fazer. Nunca derruba a recepção."""
+        pool = getattr(self.repo, "_pool", None)
+        if pool is None or not lead.id_sessao_helena or self.helena is None:
+            return
+        from app import inlead
+        try:
+            pendente = await inlead.nota_pendente(pool, lead.id)
+            if not pendente:
+                return
+            if await inlead.lead_novo_da_inlead(pool, pendente[0]):
+                await self._lead_novo(escritorio, agente, lead)
+            token = token or await self._token_helena(escritorio)
+            if token:
+                await self.helena.nota(token=token, id_sessao=lead.id_sessao_helena, texto=pendente[1])
+                await inlead.nota_enviada(pool, pendente[0])
+        except Exception:                                    # a nota é um extra: nunca derruba
+            log.exception("falha ao completar o lead da Inlead %s (nota e card)", lead.id)
 
     VARIAVEL_LINK_AVALIACAO = "LINK AVALIACAO GOOGLE"
 

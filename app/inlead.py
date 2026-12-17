@@ -407,6 +407,12 @@ async def nota_pendente(pool: Any, id_lead: str) -> tuple[str, str] | None:
     return (linha["id"], linha["nota"]) if linha else None
 
 
+async def lead_novo_da_inlead(pool: Any, id_recebido: str) -> bool:
+    """O recebido abriu um lead novo (card e etiqueta SDR saem com o atendimento). 'Já era lead' só ganha a nota."""
+    return (await pool.fetchval("select situacao from agentesia_inlead_recebidos where id = $1::uuid", id_recebido)) \
+        in ("iniciado", "modelo_enviado")
+
+
 async def nota_enviada(pool: Any, id_recebido: str) -> None:
     await pool.execute("update agentesia_inlead_recebidos set nota_enviada_em = now() where id = $1::uuid", id_recebido)
 
