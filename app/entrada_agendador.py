@@ -182,7 +182,9 @@ def criar_app(repo: RepoAgendador | None = None, agendador: Agendador | None = N
             escritorio, destino, quem = await contexto(pedido, novo=True)
             repo = ag().repo
             itens, _ = await repo.itens(escritorio["id"], telefone=destino["telefone"], limite=60)
-            execucoes = await repo.execucoes(escritorio["id"], situacao="ativa", telefone=destino["telefone"])
+            # rodando e pausadas (dono, 17/12: a pausada mostra "Continuar" de onde parou)
+            execucoes = (await repo.execucoes(escritorio["id"], situacao="ativa", telefone=destino["telefone"])
+                         + await repo.execucoes(escritorio["id"], situacao="pausada", telefone=destino["telefone"]))
             # Só as sequências deste tipo de número e, se presas a um número, deste número (modelos são de cada número).
             sequencias = [s for s in await repo.sequencias(escritorio["id"], so_ativas=True)
                           if s["tipo_canal"] == destino["tipo_canal"]
@@ -271,6 +273,26 @@ def criar_app(repo: RepoAgendador | None = None, agendador: Agendador | None = N
             return JSONResponse(await ag().cancelar_execucao(escritorio["id"], execucao["id"], quem=quem))
         except Exception as e:  # noqa: BLE001
             return erro(e)
+
+    async def _sobre_execucao(pedido: Request, acao: str) -> JSONResponse:
+        corpo = await corpo_json(pedido)
+        try:
+            escritorio, destino, quem = await contexto(pedido, corpo)
+            execucao = await ag().repo.execucao(escritorio["id"], str(corpo.get("id_execucao") or ""))
+            if not execucao or execucao["telefone"] != destino["telefone"]:
+                raise regras.ErroAgenda("Sequência não encontrada neste contato.")
+            feito = getattr(ag(), acao)
+            return JSONResponse(_json(await feito(escritorio["id"], execucao["id"], quem=quem)))
+        except Exception as e:  # noqa: BLE001
+            return erro(e)
+
+    @app.post("/api/pausar-sequencia")
+    async def api_pausar_sequencia(pedido: Request) -> JSONResponse:
+        return await _sobre_execucao(pedido, "pausar_execucao")
+
+    @app.post("/api/continuar-sequencia")
+    async def api_continuar_sequencia(pedido: Request) -> JSONResponse:
+        return await _sobre_execucao(pedido, "continuar_execucao")
 
     @app.post("/api/conferido")
     async def api_conferido(pedido: Request) -> JSONResponse:

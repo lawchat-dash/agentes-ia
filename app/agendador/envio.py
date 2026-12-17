@@ -111,6 +111,9 @@ class Motor:
         # Segunda trava do "parar ao responder" (dono, 16/12): antes de cada passo de sequência, confere na própria
         # conversa se o contato falou depois que a sequência começou. Pega o caso em que o webhook da Helena se perdeu.
         if item.get("id_execucao"):
+            if item.get("situacao_execucao") == "pausada":           # pausou com ele já reservado: fica guardado
+                await self.repo.guardar_reservado(id_item, "a sequência foi pausada")
+                return "adiadas"
             if item.get("situacao_execucao") not in (None, "ativa"):
                 await self.repo.cancelar_reservado(id_item, "a sequência já tinha terminado")
                 return "adiadas"
@@ -120,8 +123,8 @@ class Motor:
                 except ErroHelenaApi:
                     ultima = None                       # não deu para conferir: segue (o webhook continua valendo)
                 if ultima and ultima > item["execucao_iniciada_em"]:
-                    await self.repo.cancelar_reservado(id_item, "o contato respondeu")
-                    # dois passos da mesma sequência na mesma rodada: só o primeiro fecha (e conta) a sequência
+                    await self.repo.guardar_reservado(id_item, "o contato respondeu")   # pausa: ele fica para continuar
+                    # dois passos da mesma sequência na mesma rodada: só o primeiro pausa (e conta) a sequência
                     parou = await self.ag.parar_por_resposta(item["id_escritorio"], item["id_execucao"])
                     return "paradas" if parou else "cortadas"
         # janela de 24 h do número oficial: texto/mídia só com a janela aberta (antes da marca: nada sai)

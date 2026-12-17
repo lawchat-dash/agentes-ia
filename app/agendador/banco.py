@@ -216,7 +216,9 @@ class RepoAgendador:
                       s.parar_ao_responder, s.ativa, s.criado_por, s.atualizado_em,
                       (select count(*) from agentesia_agendador_execucoes e where e.id_sequencia = s.id and e.situacao = 'ativa') as ativas,
                       (select count(*) from agentesia_agendador_execucoes e where e.id_sequencia = s.id and e.situacao = 'concluida') as concluidas,
-                      (select count(*) from agentesia_agendador_execucoes e where e.id_sequencia = s.id and e.situacao = 'respondeu') as responderam,
+                      (select count(*) from agentesia_agendador_execucoes e where e.id_sequencia = s.id and e.situacao = 'pausada') as pausadas,
+                      (select count(*) from agentesia_agendador_execucoes e where e.id_sequencia = s.id
+                          and (e.situacao = 'respondeu' or e.respondeu_em is not null)) as responderam,
                       (select count(*) from agentesia_agendador_execucoes e where e.id_sequencia = s.id) as total
                  from agentesia_agendador_sequencias s
                 where s.id_escritorio = $1::uuid and ($2::boolean is false or s.ativa)
@@ -355,8 +357,9 @@ class RepoAgendador:
         return _lista(await self.pool.fetch(
             """select e.id::text, e.id_sequencia::text, e.nome_sequencia, e.id_canal_helena, e.id_sessao_helena,
                       e.id_contato_helena, e.telefone, e.nome_contato, e.etiqueta, e.etiqueta_posta, e.parar_ao_responder,
-                      e.situacao, e.motivo, e.criado_por, e.iniciada_em, e.terminada_em,
+                      e.situacao, e.motivo, e.criado_por, e.iniciada_em, e.terminada_em, e.pausada_em,
                       count(i.id) as total,
+                      count(i.id) filter (where i.situacao = 'pausado') as faltam,
                       count(i.id) filter (where i.situacao in ('enviada', 'entregue', 'lida')) as enviadas,
                       min(i.agendada_para) filter (where i.situacao in ('pendente', 'aguardando')) as proxima
                  from agentesia_agendador_execucoes e left join agentesia_agendador_itens i on i.id_execucao = e.id
@@ -370,7 +373,7 @@ class RepoAgendador:
             return _dict(await self.pool.fetchrow(
                 """select id::text, id_escritorio::text, id_sequencia::text, nome_sequencia, id_canal_helena,
                           id_sessao_helena, id_contato_helena, telefone, nome_contato, etiqueta, etiqueta_posta,
-                          parar_ao_responder, situacao, iniciada_em
+                          parar_ao_responder, situacao, iniciada_em, pausada_em
                      from agentesia_agendador_execucoes where id = $1::uuid and id_escritorio = $2::uuid""",
                 id_execucao, id_escritorio))
         except (asyncpg.DataError, ValueError):
@@ -405,7 +408,7 @@ class RepoAgendador:
         async with self.pool.acquire() as conexao, conexao.transaction():
             execucao = _dict(await conexao.fetchrow(
                 """update agentesia_agendador_execucoes set situacao = $3, motivo = $4, terminada_em = now()
-                    where id = $1::uuid and id_escritorio = $2::uuid and situacao = 'ativa'
+                    where id = $1::uuid and id_escritorio = $2::uuid and situacao in ('ativa', 'pausada')
                     returning id::text, id_escritorio::text, nome_sequencia, id_canal_helena, id_sessao_helena,
                               id_contato_helena, telefone, etiqueta, etiqueta_posta""",
                 id_execucao, id_escritorio, situacao, motivo))
@@ -414,9 +417,68 @@ class RepoAgendador:
             feito = await conexao.execute(
                 """update agentesia_agendador_itens set situacao = 'cancelada', cancelada_em = now(), cancelada_por = $2,
                           motivo = $3, atualizado_em = now()
-                    where id_execucao = $1::uuid and situacao in ('pendente', 'aguardando')""",
+                    where id_execucao = $1::uuid and situacao in ('pendente', 'aguardando', 'pausado')""",
                 id_execucao, quem, motivo)
         return execucao, int(feito.split()[-1])
+
+    async def pausar_execucao(self, id_escritorio: str, id_execucao: str, motivo: str, quem: str | None = None,
+                              respondeu_em: datetime | None = None) -> tuple[dict[str, Any] | None, int]:
+        """Pausa (dono, 17/12): o que ainda não saiu fica 'pausado', guardado para continuar. (execução, quantas
+        guardadas); None = não estava ativa. respondeu_em = o contato respondeu (conta na métrica de resposta)."""
+        async with self.pool.acquire() as conexao, conexao.transaction():
+            execucao = _dict(await conexao.fetchrow(
+                """update agentesia_agendador_execucoes set situacao = 'pausada', pausada_em = now(), motivo = $3,
+                          respondeu_em = coalesce($4, respondeu_em)
+                    where id = $1::uuid and id_escritorio = $2::uuid and situacao = 'ativa'
+                    returning id::text, id_escritorio::text, nome_sequencia, id_canal_helena, id_sessao_helena,
+                              id_contato_helena, telefone, etiqueta, etiqueta_posta""",
+                id_execucao, id_escritorio, motivo, respondeu_em))
+            if execucao is None:
+                return None, 0
+            feito = await conexao.execute(
+                """update agentesia_agendador_itens set situacao = 'pausado', motivo = $2, cancelada_por = $3,
+                          proxima_tentativa_em = null, atualizado_em = now()
+                    where id_execucao = $1::uuid and situacao in ('pendente', 'aguardando')""",
+                id_execucao, motivo, quem)
+        return execucao, int(feito.split()[-1])
+
+    async def continuar_execucao(self, id_escritorio: str, id_execucao: str, agora: datetime,
+                                 reagendar: Any) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        """Continua de onde parou: os passos guardados voltam à fila com os MESMOS intervalos, contados a partir de
+        agora (o próximo sai no intervalo que tinha do último que saiu). `reagendar(horario, janela, fuso)` encaixa
+        cada um na janela da sequência. (execução, itens com o novo horário); None = não estava pausada."""
+        async with self.pool.acquire() as conexao, conexao.transaction():
+            execucao = _dict(await conexao.fetchrow(
+                """select e.id::text, e.id_escritorio::text, e.nome_sequencia, e.id_sessao_helena, e.id_contato_helena,
+                          e.telefone, e.etiqueta, e.etiqueta_posta, e.iniciada_em, s.janela, x.fuso
+                     from agentesia_agendador_execucoes e
+                     join agentesia_escritorios x on x.id = e.id_escritorio
+                     left join agentesia_agendador_sequencias s on s.id = e.id_sequencia
+                    where e.id = $1::uuid and e.id_escritorio = $2::uuid and e.situacao = 'pausada' for update of e""",
+                id_execucao, id_escritorio))
+            if execucao is None:
+                return None, []
+            guardados = _lista(await conexao.fetch(
+                """select id::text, passo, agendada_para from agentesia_agendador_itens
+                    where id_execucao = $1::uuid and situacao = 'pausado' order by passo, agendada_para""", id_execucao))
+            ultimo = await conexao.fetchval(
+                """select max(agendada_para) from agentesia_agendador_itens
+                    where id_execucao = $1::uuid and situacao not in ('pausado', 'cancelada')""", id_execucao)
+            janela = execucao.get("janela")
+            janela = json.loads(janela) if isinstance(janela, str) else (janela or {})
+            base = ultimo or execucao["iniciada_em"]
+            novos = []
+            for g in guardados:
+                quando = reagendar(agora + (g["agendada_para"] - base), janela, execucao.get("fuso"))
+                novos.append({**g, "agendada_para": quando})
+                await conexao.execute(
+                    """update agentesia_agendador_itens set situacao = 'pendente', agendada_para = $2, motivo = null,
+                              cancelada_por = null, tentativas = 0, atualizado_em = now() where id = $1::uuid""",
+                    g["id"], quando)
+            await conexao.execute(
+                """update agentesia_agendador_execucoes set situacao = 'ativa', pausada_em = null, motivo = null,
+                          terminada_em = null, retomada_em = $2 where id = $1::uuid""", id_execucao, agora)
+        return execucao, novos
 
     async def execucoes_que_terminaram(self, limite: int = 50) -> list[dict[str, Any]]:
         """Execuções ativas sem nada por enviar: o motor fecha (concluída ou com falha), tira a etiqueta e anota."""
@@ -435,7 +497,7 @@ class RepoAgendador:
             return []
         return _lista(await self.pool.fetch(
             """select id::text, nome_sequencia, id_sessao_helena, id_contato_helena, telefone, etiqueta, etiqueta_posta,
-                      parar_ao_responder, iniciada_em
+                      parar_ao_responder, greatest(iniciada_em, retomada_em) as iniciada_em
                  from agentesia_agendador_execucoes
                 where id_escritorio = $1::uuid and situacao = 'ativa'
                   and (($2::text is not null and telefone = $2) or ($3::text is not null and id_contato_helena = $3))""",
@@ -485,7 +547,7 @@ class RepoAgendador:
                 returning {_COLUNAS_ITEM},
                           (select fuso from agentesia_escritorios where id = i.id_escritorio) as fuso,
                           (select e.parar_ao_responder from agentesia_agendador_execucoes e where e.id = i.id_execucao) as parar_ao_responder,
-                          (select e.iniciada_em from agentesia_agendador_execucoes e where e.id = i.id_execucao) as execucao_iniciada_em,
+                          (select greatest(e.iniciada_em, e.retomada_em) from agentesia_agendador_execucoes e where e.id = i.id_execucao) as execucao_iniciada_em,
                           (select e.situacao from agentesia_agendador_execucoes e where e.id = i.id_execucao) as situacao_execucao""",
             int(limite), int(lock_minutos)))
 
@@ -494,6 +556,13 @@ class RepoAgendador:
         await self.pool.execute(
             """update agentesia_agendador_itens set situacao = 'cancelada', motivo = $2, cancelada_em = now(), reservado_ate = null,
                       atualizado_em = now()
+                where id = $1::uuid and situacao = 'enviando' and envio_iniciado_em is null""", id_item, motivo[:500])
+
+    async def guardar_reservado(self, id_item: str, motivo: str) -> None:
+        """O motor desistiu do item antes de chamar a Helena porque a sequência pausou: ele fica guardado ('pausado')
+        e volta quando a equipe continuar. Nada saiu."""
+        await self.pool.execute(
+            """update agentesia_agendador_itens set situacao = 'pausado', motivo = $2, reservado_ate = null, atualizado_em = now()
                 where id = $1::uuid and situacao = 'enviando' and envio_iniciado_em is null""", id_item, motivo[:500])
 
     async def marcar_iniciado(self, id_item: str) -> bool:
@@ -606,7 +675,8 @@ class RepoAgendador:
         seq = _dict(await self.pool.fetchrow(
             """select count(*) filter (where situacao = 'ativa') as ativas,
                       count(*) filter (where situacao = 'concluida' and terminada_em >= $2) as concluidas,
-                      count(*) filter (where situacao = 'respondeu' and terminada_em >= $2) as responderam,
+                      count(*) filter (where situacao = 'pausada') as pausadas,
+                      count(*) filter (where (situacao = 'respondeu' and terminada_em >= $2) or respondeu_em >= $2) as responderam,
                       count(*) filter (where situacao = 'cancelada' and terminada_em >= $2) as canceladas,
                       count(*) filter (where iniciada_em >= $2) as iniciadas
                  from agentesia_agendador_execucoes where id_escritorio = $1::uuid""", id_escritorio, desde)) or {}

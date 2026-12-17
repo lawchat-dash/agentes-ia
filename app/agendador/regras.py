@@ -313,6 +313,25 @@ def nota_fim_da_sequencia(nome: str, situacao: str, *, canceladas: int = 0, quem
     return f"{cab}\n\n{RODAPE}"
 
 
+def nota_pausa(nome: str, guardadas: int, *, respondeu: bool, quem: str | None = None) -> str:
+    """Pausada (dono, 17/12): nada se perde; a equipe continua de onde parou."""
+    cab = f"⏸️ SEQUÊNCIA PAUSADA — “{nome}”\n" + ("O contato respondeu." if respondeu else f"👤 por {quem}" if quem else "Pausada pela equipe.")
+    if guardadas:
+        cab += (f"\n{guardadas} mensage{'m' if guardadas == 1 else 'ns'} guardada{'s' if guardadas != 1 else ''}. Para continuar de onde "
+                f"parou: Mensagens agendadas › Reativar sequência “{nome}”.")
+    return f"{cab}\n\n{RODAPE}"
+
+
+def nota_continuacao(nome: str, itens: list[dict[str, Any]], agora: datetime, *, quem: str | None = None,
+                     nome_fuso: str | None = None) -> str:
+    linhas = [f"▶️ SEQUÊNCIA REATIVADA — “{nome}”" + (f"\n👤 por {quem}" if quem else ""),
+              f"Continua de onde parou: {len(itens)} mensage{'m' if len(itens) == 1 else 'ns'}, com os mesmos intervalos."]
+    if itens:
+        primeiro = itens[0]["agendada_para"]
+        linhas.append(f"Próxima: {data_legivel(primeiro, nome_fuso)} — {falta_legivel(primeiro, agora)}")
+    return "\n".join(linhas + ["", RODAPE])
+
+
 # ------------------------------------------------------------------------------------------------ motivos
 def motivo_legivel(item: dict[str, Any]) -> str | None:
     """O motivo técnico traduzido numa frase que diz o que fazer (a tela mostra o técnico em 'detalhe')."""

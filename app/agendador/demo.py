@@ -169,7 +169,7 @@ class _RepoDemo:
             meus = [i for i in self.fila.values() if i["id_execucao"] == e["id"]]
             abertos = sorted(i["agendada_para"] for i in meus if i["situacao"] in ("pendente", "aguardando"))
             saida.append({**e, "total": len(meus), "enviadas": sum(i["situacao"] in regras.SAIRAM for i in meus),
-                          "proxima": abertos[0] if abertos else None})
+                          "faltam": sum(i["situacao"] == "pausado" for i in meus), "proxima": abertos[0] if abertos else None})
         return saida
 
     async def execucao(self, _, id_exec):
@@ -177,14 +177,38 @@ class _RepoDemo:
 
     async def encerrar_execucao(self, _, id_exec, situacao, motivo=None, quem=None):
         e = self.execs.get(id_exec)
-        if not e or e["situacao"] != "ativa":
+        if not e or e["situacao"] not in ("ativa", "pausada"):
             return None, 0
         e["situacao"] = situacao
         n = 0
         for i in self.fila.values():
-            if i["id_execucao"] == id_exec and i["situacao"] in regras.ABERTAS:
+            if i["id_execucao"] == id_exec and (i["situacao"] in regras.ABERTAS or i["situacao"] == "pausado"):
                 i["situacao"], n = "cancelada", n + 1
         return dict(e), n
+
+    async def pausar_execucao(self, _, id_exec, motivo, quem=None, respondeu_em=None):
+        e = self.execs.get(id_exec)
+        if not e or e["situacao"] != "ativa":
+            return None, 0
+        e.update(situacao="pausada", motivo=motivo)
+        n = 0
+        for i in self.fila.values():
+            if i["id_execucao"] == id_exec and i["situacao"] in regras.ABERTAS:
+                i["situacao"], n = "pausado", n + 1
+        return dict(e), n
+
+    async def continuar_execucao(self, _, id_exec, agora, reagendar):
+        e = self.execs.get(id_exec)
+        if not e or e["situacao"] != "pausada":
+            return None, []
+        guardados = sorted((i for i in self.fila.values() if i["id_execucao"] == id_exec and i["situacao"] == "pausado"),
+                           key=lambda i: i["agendada_para"])
+        sairam = [i["agendada_para"] for i in self.fila.values() if i["id_execucao"] == id_exec and i["situacao"] in regras.SAIRAM]
+        base = max(sairam) if sairam else e["iniciada_em"]
+        for i in guardados:
+            i.update(situacao="pendente", agendada_para=reagendar(agora + (i["agendada_para"] - base), {}, None))
+        e.update(situacao="ativa", motivo=None)
+        return dict(e), guardados
 
     async def etiqueta_em_uso(self, *_):
         return False

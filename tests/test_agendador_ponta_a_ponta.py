@@ -170,11 +170,35 @@ async def test_numero_comum_avulsa_e_sequencia_cortada_pela_resposta(mundo):
                "details": {"from": "5511988887777", "to": "5511900000000"}}}
     r = await c.post(f"/webhook/{esc}", params={"segredo": segredo_do_escritorio(esc, "agendador")}, json=webhook)
     assert r.json()["feito"] == "resposta" and r.json()["paradas"] == 1
-    assert await _situacoes(pool, esc, "5511988887777") == ["enviada", "enviada", "cancelada", "cancelada"]
-    assert await pool.fetchval("select situacao from agentesia_agendador_execucoes where id_escritorio = $1::uuid", esc) == "respondeu"
-    assert any(c_.get("operation") == "DeleteIfExists" for _, c_ in h.etiquetas())       # etiqueta saiu
-    assert "SEQUÊNCIA PARADA" in h.notas()[-1]
-    assert not await tem_mensagem_agendada(pool, esc, "5511988887777")                    # nada mais na fila: IA volta
+    # 17/12 (dono): PAUSA, não cancela; o resto fica guardado e a etiqueta fica
+    assert await _situacoes(pool, esc, "5511988887777") == ["enviada", "enviada", "pausado", "pausado"]
+    assert await pool.fetchval("select situacao from agentesia_agendador_execucoes where id_escritorio = $1::uuid", esc) == "pausada"
+    assert not any(c_.get("operation") == "DeleteIfExists" for _, c_ in h.etiquetas())   # etiqueta fica
+    assert "SEQUÊNCIA PAUSADA" in h.notas()[-1]
+    assert not await tem_mensagem_agendada(pool, esc, "5511988887777")                    # nada na fila: IA volta
+    ctx = (await c.get("/api/contexto", params=ids)).json()
+    pausada = next(x for x in ctx["execucoes"] if x["situacao"] == "pausada")
+    assert pausada["faltam"] == 2
+    # Continuar: retoma de onde parou, com os mesmos intervalos contados de agora
+    antes = {r["passo"]: r["agendada_para"] for r in await pool.fetch(
+        "select passo, agendada_para from agentesia_agendador_itens where id_execucao = $1::uuid", pausada["id"])}
+    r = await c.post("/api/continuar-sequencia", json={**ids, "id_execucao": pausada["id"]})
+    assert r.status_code == 200 and r.json()["ok"] and r.json()["itens"] == 2, r.text
+    depois = {r_["passo"]: (r_["agendada_para"], r_["situacao"]) for r_ in await pool.fetch(
+        "select passo, agendada_para, situacao from agentesia_agendador_itens where id_execucao = $1::uuid", pausada["id"])}
+    assert depois[2][1] == depois[3][1] == "pendente"
+    assert abs((depois[3][0] - depois[2][0]) - (antes[3] - antes[2])) < timedelta(seconds=2)   # mesmo intervalo
+    assert depois[2][0] > AGORA() and "SEQUÊNCIA REATIVADA" in h.notas()[-1]
+    assert await pool.fetchval("select situacao from agentesia_agendador_execucoes where id = $1::uuid", pausada["id"]) == "ativa"
+    # a resposta antiga (antes de retomar) não pausa de novo; uma nova, sim
+    h.ultima_do_contato["s-comum"] = AGORA() - timedelta(minutes=1)
+    await pool.execute("""update agentesia_agendador_itens set agendada_para = now() - interval '1 minute'
+                          where id_execucao = $1::uuid and passo = 2""", pausada["id"])
+    assert (await motor.rodada())["enviadas"] == 1                                         # o passo 2 saiu
+    r = await c.post("/api/pausar-sequencia", json={**ids, "id_execucao": pausada["id"]})
+    assert r.json() == {"ok": True, "guardadas": 1}
+    assert (await c.post("/api/continuar-sequencia", json={**ids, "id_execucao": pausada["id"]})).json()["ok"]
+    assert (await c.post("/api/cancelar-sequencia", json={**ids, "id_execucao": pausada["id"]})).json()["ok"]
     # webhook com segredo errado não entra
     assert (await c.post(f"/webhook/{esc}", params={"segredo": "x"}, json=webhook)).status_code == 403
 
@@ -192,7 +216,7 @@ async def test_corte_pelo_motor_quando_o_webhook_se_perde(mundo):
     enviados_antes = len(h.enviados())
     resultado = await Motor(mundo["ag"], intervalo_s=1).rodada()
     assert resultado["paradas"] == 1 and len(h.enviados()) == enviados_antes  # nada saiu
-    assert set(await _situacoes(pool, esc, "5511988887777")) == {"cancelada"}
+    assert set(await _situacoes(pool, esc, "5511988887777")) == {"pausado"}            # pausou: nada se perde
 
 
 async def test_numero_oficial_janela_fechada_so_template_com_nome_de_cada_contato(mundo):

@@ -38,6 +38,9 @@ await db.exec(fs.readFileSync(path.join(aqui, '../migracoes/024_agentesia_relato
 await db.exec(fs.readFileSync(path.join(aqui, '../migracoes/025_agentesia_analista_perguntas.sql'), 'utf8'));
 await db.exec(fs.readFileSync(path.join(aqui, '../migracoes/026_agentesia_inlead.sql'), 'utf8'));
 await db.exec(fs.readFileSync(path.join(aqui, '../migracoes/027_agentesia_analista_avaliacao.sql'), 'utf8'));
+await db.exec(fs.readFileSync(path.join(aqui, '../migracoes/028_agentesia_resumos.sql'), 'utf8'));
+await db.exec(fs.readFileSync(path.join(aqui, '../migracoes/029_agentesia_agendador.sql'), 'utf8'));
+await db.exec(fs.readFileSync(path.join(aqui, '../migracoes/030_agentesia_agendador_pausa.sql'), 'utf8'));
 // Imitação mínima do Supabase Vault, só para o teste (no Supabase o valor fica cifrado).
 await db.exec(`
   create schema if not exists vault;

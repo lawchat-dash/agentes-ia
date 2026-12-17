@@ -204,6 +204,20 @@ class RepoFalso:
                 i["situacao"], n = "cancelada", n + 1
         return dict(e), n
 
+    async def pausar_execucao(self, _, id_exec, motivo, quem=None, respondeu_em=None):
+        e = self.execs.get(id_exec)
+        if not e or e["situacao"] != "ativa":
+            return None, 0
+        e.update(situacao="pausada", motivo=motivo, respondeu_em=respondeu_em)
+        n = 0
+        for i in self.fila.values():
+            if i["id_execucao"] == id_exec and i["situacao"] in ("pendente", "aguardando"):
+                i["situacao"], n = "pausado", n + 1
+        return dict(e), n
+
+    async def guardar_reservado(self, id_item, motivo):
+        self.fila[id_item].update(situacao="pausado", motivo=motivo)
+
     async def etiqueta_em_uso(self, *a):
         return False
 
@@ -332,14 +346,15 @@ async def test_sequencia_poe_etiqueta_e_para_quando_o_lead_responde():
     assert "SEQUÊNCIA AGENDADA" in helena.notas[-1][1]
     with pytest.raises(regras.ErroAgenda, match="já está na sequência"):
         await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", quem="Ana")
-    # o lead responde: o resto é cancelado, a etiqueta sai e fica a nota
+    # o lead responde: a sequência PAUSA (17/12): o resto fica guardado, a etiqueta fica e a nota diz como continuar
     corpo = {"eventType": "MESSAGE_RECEIVED", "content": {"id": "m9", "companyId": "conta1", "sessionId": "s1", "direction": "FROM_HUB",
              "type": "TEXT", "text": "Oi, recebi", "details": {"from": "5511988887777", "to": "5511900000000"}}}
     feito = await ag.receber_webhook("esc1", corpo)
     assert feito == {"feito": "resposta", "paradas": 1}
-    assert {i["situacao"] for i in repo.fila.values()} == {"cancelada"}
-    assert helena.etiquetas[-1] == ("c1", ("📅 Follow ativo",), True)
-    assert "SEQUÊNCIA PARADA" in helena.notas[-1][1] and repo.respondeu == ["5511988887777"]
+    assert {i["situacao"] for i in repo.fila.values()} == {"pausado"}
+    assert helena.etiquetas[-1] == ("c1", ("📅 Follow ativo",), False)                 # a etiqueta não saiu
+    assert "SEQUÊNCIA PAUSADA" in helena.notas[-1][1] and "Reativar sequência “Follow”" in helena.notas[-1][1]
+    assert repo.respondeu == ["5511988887777"] and next(iter(repo.execs.values()))["respondeu_em"]
 
 
 async def test_mensagem_da_equipe_ou_resposta_automatica_nao_para_a_sequencia():
@@ -567,9 +582,9 @@ async def test_cadencia_completa_e_corte_quando_o_lead_responde_mesmo_sem_webhoo
     repo.fila["i2"]["agendada_para"] = regras.agora_utc() - timedelta(minutes=1)
     resultado = await motor.rodada()
     assert resultado["paradas"] == 1 and len(helena.enviados) == 1
-    assert [repo.fila[i]["situacao"] for i in ("i1", "i2", "i3")] == ["enviada", "cancelada", "cancelada"]
-    assert next(iter(repo.execs.values()))["situacao"] == "respondeu"
-    assert helena.etiquetas[-1] == ("c1", ("📅 Follow",), True) and "SEQUÊNCIA PARADA" in helena.notas[-1][1]
+    assert [repo.fila[i]["situacao"] for i in ("i1", "i2", "i3")] == ["enviada", "pausado", "pausado"]   # nada se perde
+    assert next(iter(repo.execs.values()))["situacao"] == "pausada"
+    assert helena.etiquetas[-1] == ("c1", ("📅 Follow",), False) and "SEQUÊNCIA PAUSADA" in helena.notas[-1][1]
 
 
 async def test_sem_parar_ao_responder_a_cadencia_segue():

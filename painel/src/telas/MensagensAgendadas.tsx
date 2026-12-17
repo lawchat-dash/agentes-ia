@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarClock, Check, ChevronLeft, ChevronRight, Clock, FileText, Image as ImageIcon, Library, ListOrdered, Mic, Paperclip, Plus, RefreshCw,
-  Search, Send, ShieldCheck, Trash2, Type, Video, X } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, ChevronLeft, ChevronRight, Clock, FileText, Image as ImageIcon, Library, ListOrdered, Mic, Paperclip, Pause, Play, Plus, RefreshCw, Search, Send, ShieldCheck, Trash2, Type, Video, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, enviar, escritorioEscolhido, formatarTelefone } from "../api";
 import { Alerta, Cabecalho, Carregando, Interruptor, Modal, Vazio, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
@@ -30,7 +29,8 @@ interface Sequencia {
   id_canal_helena: string | null;
 }
 interface Execucao { id: string; nome_sequencia: string; telefone: string; nome_contato: string | null; situacao: string; total: number;
-  enviadas: number; proxima: string | null; iniciada_em: string; criado_por: string | null; motivo: string | null }
+  enviadas: number; proxima: string | null; iniciada_em: string; criado_por: string | null; motivo: string | null;
+  faltam?: number; pausada_em?: string | null }
 interface ModeloProprio { id: string; nome: string; texto: string | null; midia_tipo: Tipo | null; midia_url: string | null; midia_nome: string | null }
 interface ModeloOficial { id: string; nome: string; texto: string; parametros: string[] }
 
@@ -41,7 +41,7 @@ const SITUACAO: Record<string, [string, string]> = {
   enviada: ["Enviada", "ok"], entregue: ["Entregue", "ok"], lida: ["Lida", "ok"], falhou: ["Não saiu", "bad"], cancelada: ["Cancelada", ""],
 };
 const SITUACAO_EXEC: Record<string, [string, string]> = {
-  ativa: ["Em andamento", "info"], concluida: ["Concluída", "ok"], respondeu: ["Respondeu", "ok"], cancelada: ["Cancelada", ""], com_falha: ["Com falha", "bad"],
+  ativa: ["Em andamento", "info"], pausada: ["Pausada", "warn"], concluida: ["Concluída", "ok"], respondeu: ["Respondeu", "ok"], cancelada: ["Cancelada", ""], com_falha: ["Com falha", "bad"],
 };
 const UNIDADES: [string, string, string][] = [["minuto", "minuto", "minutos"], ["hora", "hora", "horas"], ["dia", "dia", "dias"], ["semana", "semana", "semanas"], ["mes", "mês", "meses"]];
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -402,7 +402,7 @@ function AbaSequencias({ canais, janelaPadrao, aoMudar }: { canais: CanalAg[]; j
           <ListOrdered />
           <b>Crie a primeira sequência</b>
           <p>Uma sequência é uma série de mensagens que sai sozinha depois que você coloca o contato nela: por exemplo, 3 lembretes
-            de documentos em 7 dias. Enquanto roda, o contato fica com uma etiqueta e, se responder, o resto para.</p>
+            de documentos em 7 dias. Enquanto roda, o contato fica com uma etiqueta e, se responder, ela pausa e você continua de onde parou.</p>
           <div className="mag-vazio-acoes"><button className="btn pri" onClick={() => setEditando("nova")}><Plus />Nova sequência</button>
             <button className="btn" disabled={ocupado} onClick={sincronizar}><RefreshCw />Sincronizar números</button></div>
         </div></section>
@@ -551,9 +551,14 @@ function ContatosDaSequencia({ sequencia, aoMudar }: { sequencia: Sequencia; aoM
     if (!await confirmar({ titulo: "Tirar o contato da sequência?", texto: "O que ainda não saiu é cancelado e a etiqueta sai do contato.", confirmar: "Tirar da sequência", perigo: true })) return;
     await executar(async () => { await enviar(`/agendador/execucoes/${e.id}/cancelar`, {}); recarregar(); aoMudar(); }, "Contato tirado da sequência.");
   };
+  // dono, 17/12: pausar guarda o que falta; continuar retoma de onde parou, com os mesmos intervalos
+  const pausar = (e: Execucao) => executar(async () => { await enviar(`/agendador/execucoes/${e.id}/pausar`, {}); recarregar(); aoMudar(); },
+    "Sequência pausada: o que falta ficou guardado.");
+  const continuar = (e: Execucao) => executar(async () => { await enviar(`/agendador/execucoes/${e.id}/continuar`, {}); recarregar(); aoMudar(); },
+    "Sequência reativada de onde parou.");
   return (
     <div className="mag-det-contatos">
-      <div className="seg">{[["ativa", "Rodando"], ["respondeu", "Responderam"], ["concluida", "Terminaram"], ["cancelada", "Canceladas"], ["", "Todos"]].map(([k, r]) => (
+      <div className="seg">{[["ativa", "Rodando"], ["pausada", "Pausadas"], ["respondeu", "Responderam"], ["concluida", "Terminaram"], ["cancelada", "Canceladas"], ["", "Todos"]].map(([k, r]) => (
         <button key={k} className={filtro === k ? "on" : ""} onClick={() => setFiltro(k)}>{r}</button>))}</div>
       {!dados ? <Carregando erro={erro} /> : !dados.execucoes.length ? <Vazio>Ninguém aqui.</Vazio> : (
         <div className="mag-execs">{dados.execucoes.map((e) => {
@@ -564,9 +569,13 @@ function ContatosDaSequencia({ sequencia, aoMudar }: { sequencia: Sequencia; aoM
                 <small>{formatarTelefone(e.telefone)} · entrou {dataHora(e.iniciada_em)}{e.criado_por ? ` por ${e.criado_por}` : ""}</small></div>
               <div className="mag-exec-prog" title={`${e.enviadas} de ${e.total} enviadas`}>
                 <i style={{ width: `${pct(e.enviadas, e.total)}%` }} /></div>
-              <span className="mag-prog">{e.enviadas}/{e.total}{e.proxima ? ` · próxima ${dataHora(e.proxima)}` : ""}</span>
+              <span className="mag-prog">{e.enviadas}/{e.total}{e.situacao === "pausada"
+                ? ` · ${e.faltam ?? 0} guardada${e.faltam === 1 ? "" : "s"}${e.motivo === "o contato respondeu" ? " · respondeu" : ""}`
+                : e.proxima ? ` · próxima ${dataHora(e.proxima)}` : ""}</span>
               <span className={`chip ${cor}`}>{rot}</span>
-              {e.situacao === "ativa" && <button className="btn sm bad" disabled={ocupado} onClick={() => cancelar(e)}>Tirar</button>}
+              {e.situacao === "ativa" && <button className="btn sm" disabled={ocupado} onClick={() => pausar(e)}><Pause />Pausar</button>}
+              {e.situacao === "pausada" && <button className="btn sm pri" disabled={ocupado} onClick={() => continuar(e)}><Play />Reativar sequência</button>}
+              {(e.situacao === "ativa" || e.situacao === "pausada") && <button className="btn sm bad" disabled={ocupado} onClick={() => cancelar(e)}>Tirar</button>}
             </div>);
         })}</div>
       )}
@@ -629,10 +638,10 @@ function EditorSequencia({ sequencia, canais, janelaPadrao, aoFechar, aoSalvar }
         </div>
         <div className="grid2">
           <div className="field"><label>Etiqueta enquanto roda</label><input value={etiqueta} maxLength={60} onChange={(e) => setEtiqueta(e.target.value)} />
-            <span className="ajuda">Posta no contato ao começar; sai quando a sequência termina, é cancelada ou o contato responde.</span></div>
+            <span className="ajuda">Posta no contato ao começar; sai quando a sequência termina ou é cancelada (pausada, fica).</span></div>
           <div className="field"><label>Se o contato responder</label>
-            <div className="mag-interruptor"><Interruptor ligado={parar} aoMudar={setParar} rotulo="Parar ao responder" />
-              <span>{parar ? "Para a sequência (o resto não sai)" : "Continua mandando"}</span></div></div>
+            <div className="mag-interruptor"><Interruptor ligado={parar} aoMudar={setParar} rotulo="Pausar ao responder" />
+              <span>{parar ? "Pausa a sequência (o resto fica guardado para continuar)" : "Continua mandando"}</span></div></div>
         </div>
         <div className="field"><label>Horário de envio</label>
           <div className="mag-interruptor"><Interruptor ligado={comJanela} aoMudar={setComJanela} rotulo="Só no horário" />

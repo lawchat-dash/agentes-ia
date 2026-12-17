@@ -707,6 +707,14 @@
   .exec .tx b { display: block; font-size: 14px; color: var(--ink); }
   .exec .barra { height: 5px; border-radius: 99px; background: var(--surface-3); margin-top: 6px; overflow: hidden; }
   .exec .barra i { display: block; height: 100%; background: var(--cor); border-radius: inherit; }
+  /* pausada (dono, 17/12): o contato respondeu ou a equipe pausou; Continuar retoma de onde parou */
+  .exec.pausada { border-style: dashed; background: color-mix(in srgb, var(--aviso, #E8833A) 5%, var(--surface)); }
+  .exec.pausada .ic { background: color-mix(in srgb, var(--cor) 16%, #fff); color: var(--cor); }
+  .exec .pausa-selo { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 7px; border-radius: 99px; font-size: 10.5px;
+                      font-weight: 700; letter-spacing: .02em; text-transform: uppercase; vertical-align: 2px;
+                      color: #B45309; background: #FEF3C7; }
+  .exec .acoes { display: flex; gap: 6px; flex: none; }
+  .exec .btn.sm svg { width: 13px; height: 13px; }
   @media (max-width: 560px) { .item { grid-template-columns: 52px minmax(0, 1fr); } .item .acoes { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; } }
 
   /* cartão do contato no topo: iniciais num círculo, nome limpo (ou o telefone) e o tipo de número */
@@ -783,6 +791,8 @@
     modelo: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
     agenda: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><circle cx="16" cy="16" r="3"/><path d="M16 15v1.2l.8.6"/>'),
     seq: svg('<path d="M3 6h4M3 12h8M3 18h12"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/>'),
+    pausa: svg('<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>'),
+    continuar: svg('<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/>'),
     lista: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
     relogio: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
     ok: svg('<path d="M20 6 9 17l-5-5"/>'), x: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
@@ -882,7 +892,7 @@
     const problemas = ctx.itens.filter((i) => ["conferir", "falhou"].includes(i.situacao)).length;
     const titulos = {
       agendar: [`Agendar para <em>${esc(primeiro(d.nome_contato))}</em>`, "Escolha o tipo de mensagem. Ela sai sozinha na hora marcada e fica uma nota no atendimento."],
-      sequencia: ["Colocar numa sequência", "Uma série de mensagens que sai sozinha. Enquanto roda, o contato fica com a etiqueta e, se responder, o resto para."],
+      sequencia: ["Colocar numa sequência", "Uma série de mensagens que sai sozinha. Enquanto roda, o contato fica com a etiqueta e, se responder, ela pausa (e você continua de onde parou)."],
       agendados: ["O que está agendado", "Tudo que a equipe programou para este contato, de qualquer pessoa."],
       templates: ["Templates do número", "Os modelos aprovados pela Meta para este número. Saem a qualquer hora, mesmo com a janela de 24 h fechada."],
     }[aba];
@@ -1467,11 +1477,16 @@
     const seqs = todas.filter((s) => !termo || `${s.nome} ${s.descricao || ""}`.toLowerCase().includes(termo));
     const oficial = ctx.destino.tipo_canal === "oficial";
     corpo.innerHTML = `
-      ${ativas.length ? `<div class="rotulo">Rodando neste contato</div>${ativas.map((x) => `
-        <div class="exec" style="--cor:${corDe(x.id_sequencia)}"><span class="ic">${I.seq}</span>
-          <div class="tx"><b>${esc(x.nome_sequencia)}</b>${x.enviadas}/${x.total} enviadas${x.proxima ? ` · próxima ${esc(quandoTxt(new Date(x.proxima)))}` : ""}${x.parar_ao_responder ? " · para se responder" : ""}
+      ${ativas.length ? `<div class="rotulo">Neste contato</div>${ativas.map((x) => { const pausada = x.situacao === "pausada"; return `
+        <div class="exec${pausada ? " pausada" : ""}" style="--cor:${corDe(x.id_sequencia)}"><span class="ic">${pausada ? I.pausa : I.seq}</span>
+          <div class="tx"><b>${esc(x.nome_sequencia)}${pausada ? `<span class="pausa-selo">pausada</span>` : ""}</b>${x.enviadas}/${x.total} enviadas${pausada
+            ? ` · ${x.faltam} guardada${x.faltam === 1 ? "" : "s"}${x.motivo === "o contato respondeu" ? " · o contato respondeu" : ""}`
+            : `${x.proxima ? ` · próxima ${esc(quandoTxt(new Date(x.proxima)))}` : ""}${x.parar_ao_responder ? " · pausa se responder" : ""}`}
             <div class="barra"><i style="width:${x.total ? Math.round(x.enviadas / x.total * 100) : 0}%"></i></div></div>
-          <button class="btn sm bad-t" data-cancelar-exec="${esc(x.id)}">Tirar</button></div>`).join("")}` : ""}
+          <div class="acoes">${pausada
+            ? `<button class="btn sm pri" data-continuar-exec="${esc(x.id)}">${I.continuar}Reativar sequência</button>`
+            : `<button class="btn sm" data-pausar-exec="${esc(x.id)}">${I.pausa}Pausar</button>`}
+          <button class="btn sm bad-t" data-cancelar-exec="${esc(x.id)}">Tirar</button></div></div>`; }).join("")}` : ""}
       <div class="seq-topo">
         <div class="rotulo">${ativas.length ? "Começar outra" : "Sequências deste número"} · ${todas.length}</div>
         <button class="btn sm" id="seq-montar">${I.seq}Montar sequência</button>
@@ -1498,7 +1513,7 @@
               <div class="seq-pe">
                 <span class="seq-tag msgs">${I.seq}${s.passos.length} mensage${s.passos.length === 1 ? "m" : "ns"} · ${esc(duracao(s))}</span>
                 ${s.etiqueta ? `<span class="seq-tag etiqueta">${I.etiqueta}${esc(s.etiqueta.replace(/^\p{Extended_Pictographic}\s*/u, ""))}</span>` : ""}
-                <span class="seq-tag ${s.parar_ao_responder ? "para" : "nao-para"}">${s.parar_ao_responder ? I.ok : I.alerta}${s.parar_ao_responder ? "para se responder" : "não para se responder"}</span>
+                <span class="seq-tag ${s.parar_ao_responder ? "para" : "nao-para"}">${s.parar_ao_responder ? I.ok : I.alerta}${s.parar_ao_responder ? "pausa se responder" : "não pausa se responder"}</span>
                 <span class="seq-tag horario">${I.relogio}${esc(janelaTxt(s.janela))}</span>
                 <span class="seq-ir">${ja ? "já rodando neste contato" : "Ver e começar"}${I.seta}</span>
               </div>
@@ -1507,6 +1522,21 @@
     corpo.querySelectorAll("#seq-montar, #seq-montar-2").forEach((b) => b.onclick = () => montarSequencia());
     const campo = corpo.querySelector("#seq-busca");
     if (campo) campo.oninput = () => { const pos = campo.selectionStart; abaSequencia(corpo, campo.value); const n = corpo.querySelector("#seq-busca"); n.focus(); n.setSelectionRange(pos, pos); };
+    corpo.querySelectorAll("[data-pausar-exec]").forEach((b) => b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await chamar("api/pausar-sequencia", { id_execucao: b.dataset.pausarExec });
+        aviso(r.ok ? `Pausada: ${r.guardadas} mensage${r.guardadas === 1 ? "m guardada" : "ns guardadas"} para continuar depois` : r.erro, !r.ok);
+      } catch (err) { aviso(err.message, true); } finally { await recarregar(); }
+    });
+    // Continuar: retoma de onde parou; a próxima sai no intervalo que teria depois da última enviada, contado de agora
+    corpo.querySelectorAll("[data-continuar-exec]").forEach((b) => b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await chamar("api/continuar-sequencia", { id_execucao: b.dataset.continuarExec });
+        aviso(r.ok ? (r.proxima ? `Sequência reativada de onde parou · próxima ${quandoTxt(new Date(r.proxima))}` : "Sequência reativada") : r.erro, !r.ok);
+      } catch (err) { aviso(err.message, true); } finally { await recarregar(); }
+    });
     corpo.querySelectorAll("[data-cancelar-exec]").forEach((b) => b.onclick = () => confirmar("Tirar o contato da sequência?",
       "O que ainda não saiu é cancelado e a etiqueta sai do contato.", "Tirar da sequência", async () => {
         const r = await chamar("api/cancelar-sequencia", { id_execucao: b.dataset.cancelarExec });

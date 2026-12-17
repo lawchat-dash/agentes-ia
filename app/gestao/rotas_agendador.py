@@ -6,6 +6,8 @@ sem IA, em qualquer plano (não gasta token).
   POST   /api/agendador/itens/{id}/cancelar    POST /api/agendador/itens/{id}/conferido {saiu}
   GET    /api/agendador/execucoes              quem está em qual sequência
   POST   /api/agendador/execucoes/{id}/cancelar
+  POST   /api/agendador/execucoes/{id}/pausar      guarda o que falta (dono, 17/12)
+  POST   /api/agendador/execucoes/{id}/continuar   retoma de onde parou, com os mesmos intervalos
   POST   /api/agendador/agendar                pelo painel: número + telefone + (conteúdo e quando | sequência)
   GET/POST/PATCH/DELETE /api/agendador/sequencias[/{id}]
   GET/POST/PATCH/DELETE /api/agendador/modelos[/{id}]
@@ -157,6 +159,24 @@ async def cancelar_execucao(id_execucao: str, pedido: Request, ctx: Contexto = D
     ag = await _liberado(pedido)
     try:
         return await ag.cancelar_execucao(ctx.escritorio(), id_execucao, quem=_quem(ctx))
+    except Exception as e:  # noqa: BLE001
+        raise _erro(e) from e
+
+
+@api.post("/agendador/execucoes/{id_execucao}/pausar")
+async def pausar_execucao(id_execucao: str, pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    ag = await _liberado(pedido)
+    try:
+        return await ag.pausar_execucao(ctx.escritorio(), id_execucao, quem=_quem(ctx))
+    except Exception as e:  # noqa: BLE001
+        raise _erro(e) from e
+
+
+@api.post("/agendador/execucoes/{id_execucao}/continuar")
+async def continuar_execucao(id_execucao: str, pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    ag = await _liberado(pedido)
+    try:
+        return await ag.continuar_execucao(ctx.escritorio(), id_execucao, quem=_quem(ctx))
     except Exception as e:  # noqa: BLE001
         raise _erro(e) from e
 

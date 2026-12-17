@@ -349,19 +349,44 @@ class Agendador:
         for execucao in await self.repo.execucoes_ativas_do_contato(id_escritorio, telefone, id_contato):
             if not execucao["parar_ao_responder"] or quando <= execucao["iniciada_em"]:
                 continue
-            if await self.parar_por_resposta(id_escritorio, execucao["id"], evento.id_sessao):
+            if await self.parar_por_resposta(id_escritorio, execucao["id"], evento.id_sessao, quando=quando):
                 paradas += 1
         return {"feito": "resposta", "paradas": paradas}
 
-    async def parar_por_resposta(self, id_escritorio: str, id_execucao: str, id_sessao: str | None = None) -> bool:
-        """O contato respondeu: cancela o que falta, fecha a execução como 'respondeu', tira a etiqueta e anota."""
-        fechada, canceladas = await self.repo.encerrar_execucao(id_escritorio, id_execucao, "respondeu", "o contato respondeu")
-        if fechada is None:
+    async def parar_por_resposta(self, id_escritorio: str, id_execucao: str, id_sessao: str | None = None, *,
+                                 quando: datetime | None = None) -> bool:
+        """O contato respondeu: a sequência PAUSA (dono, 17/12), não cancela. O que falta fica guardado e a equipe
+        continua de onde parou. A etiqueta fica (o contato segue na sequência) e a nota avisa como retomar."""
+        pausada, guardadas = await self.repo.pausar_execucao(id_escritorio, id_execucao, "o contato respondeu",
+                                                             respondeu_em=quando or regras.agora_utc())
+        if pausada is None:
             return False
-        if not fechada.get("id_sessao_helena") and id_sessao:
-            fechada["id_sessao_helena"] = id_sessao
-        await self._depois_de_encerrar(fechada, "respondeu", canceladas)
+        await self._anotar(id_escritorio, pausada.get("id_sessao_helena") or id_sessao,
+                           regras.nota_pausa(pausada["nome_sequencia"], guardadas, respondeu=True))
         return True
+
+    async def pausar_execucao(self, id_escritorio: str, id_execucao: str, *, quem: str | None) -> dict[str, Any]:
+        pausada, guardadas = await self.repo.pausar_execucao(id_escritorio, id_execucao,
+                                                             f"pausada por {quem}" if quem else "pausada", quem)
+        if pausada is None:
+            return {"ok": False, "erro": "Esta sequência não está rodando."}
+        await self._anotar(id_escritorio, pausada.get("id_sessao_helena"),
+                           regras.nota_pausa(pausada["nome_sequencia"], guardadas, respondeu=False, quem=quem))
+        return {"ok": True, "guardadas": guardadas}
+
+    async def continuar_execucao(self, id_escritorio: str, id_execucao: str, *, quem: str | None) -> dict[str, Any]:
+        """Retoma a pausada de onde parou: a próxima mensagem sai no mesmo intervalo que teria depois da última que
+        saiu, contado de agora, e as seguintes mantêm os intervalos (sempre dentro da janela da sequência)."""
+        agora = regras.agora_utc()
+        execucao, itens = await self.repo.continuar_execucao(id_escritorio, id_execucao, agora, regras.ajustar_a_janela)
+        if execucao is None:
+            return {"ok": False, "erro": "Esta sequência não está pausada."}
+        if not itens:      # nada guardado: o motor fecha como concluída na próxima rodada
+            return {"ok": True, "itens": 0, "proxima": None}
+        await self._anotar(id_escritorio, execucao.get("id_sessao_helena"),
+                           regras.nota_continuacao(execucao["nome_sequencia"], itens, agora, quem=quem,
+                                                   nome_fuso=execucao.get("fuso")))
+        return {"ok": True, "itens": len(itens), "proxima": itens[0]["agendada_para"].isoformat()}
 
     async def garantir_webhook(self, id_escritorio: str, *, forcar: bool = False) -> dict[str, Any] | None:
         """A assinatura do agendador na conta (MESSAGE_RECEIVED + MESSAGE_UPDATED). Conferida no máximo a cada 6 h."""
