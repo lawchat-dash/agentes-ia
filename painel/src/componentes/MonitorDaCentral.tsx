@@ -167,6 +167,19 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
       .sort((a, b) => (ORDEM[b.fase] - ORDEM[a.fase]) || ((b.pct ?? 0) - (a.pct ?? 0)));
   }, [todos, filtro, fase, busca]);
   const conta = (f: (l: Lead) => boolean) => todos.filter(f).length;
+  // Score ao vivo (dono, 17/12): a média do % da etapa dos leads da aba; atualiza sozinho a cada busca.
+  const score = leads.length ? Math.round(leads.reduce((t, l) => t + (l.pct ?? 0), 0) / leads.length) : 0;
+  const perto = leads.filter((l) => !l.faltam.length || l.faltam.length === 1).length;
+  // Troca de aba ou de etapa: um carregamento curto (esqueleto) antes da lista entrar em cascata.
+  const [trocando, setTrocando] = useState(false);
+  const primeira = useRef(true);
+  useEffect(() => {
+    if (primeira.current) { primeira.current = false; return; }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    setTrocando(true);
+    const t = window.setTimeout(() => setTrocando(false), 320);
+    return () => window.clearTimeout(t);
+  }, [filtro, fase]);
   const avisos = useAvisos();
   // Notificações recolhidas por padrão (dono, 17/12): só a faixa com o total e a última; o clique abre a lista.
   const [avisosAbertos, setAvisosAbertos] = useState(() => localStorage.getItem(CHAVE_AVISOS) === "1");
@@ -211,6 +224,14 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
               );
             })}
           </div>
+          <div className="aov-score" title="Média do % da etapa dos leads desta aba. Atualiza sozinho.">
+            <span className="aov-score-anel" style={{ ["--p" as string]: `${score}%` } as CSSProperties}><b className="num"><Numero valor={score} /></b></span>
+            <span className="aov-score-txt">
+              <b>Score ao vivo</b>
+              <small>média da etapa · {perto} {perto === 1 ? "lead perto" : "leads perto"} de avançar</small>
+            </span>
+            <span className="aov-score-barra"><motion.i animate={{ width: `${score}%` }} transition={{ duration: .8, ease: [.22, 1, .36, 1] }} /></span>
+          </div>
           <div className="aov-mon-funil">
             {FASES.map((f) => {
               const n = conta((l) => l.fase === f);
@@ -219,7 +240,7 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
                   className={`e-${f} ${fase === f ? "on" : ""} ${fase !== "todas" && fase !== f ? "apagado" : ""} ${n ? "" : "zero"}`}
                   style={{ flexGrow: Math.max(n, 0.35) }} onClick={() => setFase(fase === f ? "todas" : f)} title={`${ETAPAS[f].nome}: ${n}`}>
                   <i><motion.em initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: .7, ease: [.22, 1, .36, 1] }} /></i>
-                  <b><Numero valor={n} /></b>
+                  <b><Numero valor={n} />{n > 0 && <span className="aov-funil-pct"><Numero valor={todos.length ? Math.round((100 * n) / todos.length) : 0} />%</span>}</b>
                 </motion.button>
               );
             })}
@@ -234,9 +255,9 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
 
           <div className="aov-mon-lista">
             {erro && <div className="aov-erro">{erro}</div>}
-            {!dados && !erro && [0, 1, 2, 3].map((i) => <div key={i} className="aov-mon-esqueleto" style={{ animationDelay: `${i * .12}s` }}><i /><i /><i /></div>)}
-            {dados && !leads.length && <div className="aov-vazio">Nenhum lead aqui agora.</div>}
-            {leads.map((l, i) => (
+            {((!dados && !erro) || trocando) && [0, 1, 2, 3].map((i) => <div key={i} className="aov-mon-esqueleto" style={{ animationDelay: `${i * .12}s` }}><i /><i /><i /></div>)}
+            {dados && !trocando && !leads.length && <div className="aov-vazio">Nenhum lead aqui agora.</div>}
+            {!trocando && leads.map((l, i) => (
               <motion.div key={`${filtro}-${fase}-${l.id}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: .28, delay: Math.min(i, 10) * .04, ease: [.22, 1, .36, 1] }}
                 className={`aov-mon-lead e-${l.fase} ${leadAberto === l.id ? "on" : ""} ${novos.has(l.id) ? "aov-novo" : ""}`}>

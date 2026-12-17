@@ -378,3 +378,20 @@
 .aov-pop-lado-abas small { display: inline-block; min-width: 18px; text-align: center; padding: 0 5px; border-radius: 99px; background: rgb(12 24 17 / .06); font-weight: 700; }
 .aov-pop-lado-abas button.on small { background: rgb(255 255 255 / .2); }
 @media (prefers-reduced-motion: reduce) { .aov-vivo-forte i { animation: none !important; } }
+/* score ao vivo e % por etapa (dono, 17/12) */
+.aov-score { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; margin: 0 12px 10px; padding: 10px 12px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--line); }
+.aov-score-anel { grid-row: span 2; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(var(--brand) var(--p), var(--surface-3) 0); transition: background .6s; position: relative; }
+.aov-score-anel::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--surface); }
+.aov-score-anel b { position: relative; font-size: 14px; font-weight: 600; }
+.aov-score-txt { display: flex; flex-direction: column; min-width: 0; }
+.aov-score-txt b { font-size: 13px; }
+.aov-score-txt small { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aov-score-barra { display: block; height: 5px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+.aov-score-barra i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--brand), var(--brand-700)); box-shadow: 0 0 8px rgb(0 188 51 / .5); }
+.aov-funil-pct { margin-left: 4px; font-weight: 500; color: var(--ink-3); font-size: 10.5px; }
+.aov-funil-pct span { font-size: inherit; }
+@property --p { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+.aov-score-anel { transition: --p .8s cubic-bezier(.22, 1, .36, 1); }
+@media (prefers-reduced-motion: reduce) { .aov-score-anel { transition: none; } }
