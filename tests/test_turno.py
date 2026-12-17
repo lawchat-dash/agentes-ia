@@ -274,6 +274,16 @@ def test_desempregado_na_data_do_acidente_pede_o_periodo_de_graca_antes_do_close
     assert not turno._sem_vinculo_na_data_pelo_lead(e, SimpleNamespace(fatos_depois={"vinculo_na_data": "rural"}))
 
 
+def test_zero_meses_antes_do_acidente_e_ainda_empregado():
+    """17/12 (Cleyton ad78a00e): "abandonei o emprego depois" gravou 0 meses antes do acidente, com CLT na data."""
+    from types import SimpleNamespace
+    e = SimpleNamespace(historico=[], novas=["Sim"])
+    clt_zero = {"vinculo_na_data": "clt", "demissao_meses_antes_do_acidente": 0}
+    assert not turno._sem_vinculo_na_data_pelo_lead(e, SimpleNamespace(fatos_depois=clt_zero))
+    assert turno._sem_vinculo_na_data_pelo_lead(
+        e, SimpleNamespace(fatos_depois={"vinculo_na_data": "clt", "demissao_meses_antes_do_acidente": 2}))
+
+
 def test_saiu_da_empresa_antes_do_acidente_nao_e_clt_na_data():
     """Juiz 08-16/12 (Meire 74c0a0e5): saiu em 2020, por conta própria, acidente em 2023; o "clt" era o emprego antigo."""
     from types import SimpleNamespace

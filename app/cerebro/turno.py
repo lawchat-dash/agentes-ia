@@ -7468,7 +7468,19 @@ def _sem_vinculo_na_data_pelo_lead(entrada: Entrada, saida: Saida) -> bool:
         return False
     if _saiu_antes_do_acidente(fatos):
         return True
-    return fatos.get("demissao_meses_antes_do_acidente") not in (None, "") or _lead_disse_sem_registro(entrada)
+    return _saiu_meses_antes(fatos.get("demissao_meses_antes_do_acidente")) or _lead_disse_sem_registro(entrada)
+
+
+def _saiu_meses_antes(meses: Any) -> bool:
+    """17/12 (Cleyton ad78a00e): "abandonei o emprego depois" virou demissao_meses_antes_do_acidente=0 com CLT na data;
+    o 0 contava como "saiu antes" e a lead de carteira assinada ia ao Período de Graça (antes da f365f50, era o laço
+    "vínculo com o INSS, tudo bem?"). Zero meses = ainda estava no emprego no acidente: não conta."""
+    if meses in (None, ""):
+        return False
+    try:
+        return float(meses) > 0
+    except (TypeError, ValueError):
+        return True
 
 
 ORIENTACAO_PERIODO_COM_CLT = ("O lead estava de carteira assinada na data do acidente (já está na ficha): o período de "
