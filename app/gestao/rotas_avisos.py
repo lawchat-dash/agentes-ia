@@ -235,7 +235,13 @@ async def ver_avisos(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[s
         grupos.append({"chave": codigo, "titulo": titulo, "emoji": emoji, "sobre": sobre, "itens": itens})
     funcao = [a for a in agentes if ((a.get("config") if isinstance(a.get("config"), dict) else json.loads(a.get("config") or "{}"))
                                      .get("funcoes") or {}).get("avisos")]
+    from app import grupo_alerta
+    from app.gestao import sincronizar_conta
+    conta = (await sincronizar_conta.ler_dados_helena(repo.pool, esc)).get("conta") or {}
     return {
+        "grupo": grupo_alerta.para_tela(await grupo_alerta.do_escritorio(repo.pool, esc)),
+        "grupo_nome_sugerido": grupo_alerta.nome_do_grupo(conta.get("nome") or (escritorio or {}).get("nome")),
+        "titular_sugerido": notificacoes.formatar_telefone(conta.get("telefone")) if grupo_alerta.numero_valido(conta.get("telefone")) else None,
         "numero_envio": envio, "numero_escolhido": escolhido, "canais": canais,
         "destinatarios": _destinatarios(config, avisos), "grupos": grupos,
         "antigos": [{"tipo_evento": a["tipo_evento"], "nome": a["nome"], "habilitada": a["habilitada"]}
@@ -380,6 +386,15 @@ async def testar_item(chave: str, pedido: Request, ctx: Contexto = Depends(GESTA
     repo = _repo(pedido)
     esc = ctx.escritorio()
     escritorio, canais_brutos, avisos = await repo.escritorio(esc), await repo.canais(esc), await repo.notificacoes(esc)
+    from app import grupo_alerta
+    id_grupo = await grupo_alerta.grupo_ativo(repo.pool, esc)
+    if id_grupo:                                   # grupo de alerta: o teste vai no grupo, pelo número da LawChat
+        salvo = next((a for a in avisos if a["tipo_evento"] in item["chaves"]), None)
+        texto = "🧪 *TESTE*\n" + notificacoes.renderizar_modelo((salvo or {}).get("modelo_mensagem") or item["modelo"], EXEMPLO)
+        await repo.enfileirar_acao(id_escritorio=esc, tipo="notificar", chave_unica=f"teste-aviso:{chave}:grupo:{int(time.time())}",
+                                   dados={"via": "grupo", "grupo": id_grupo, "para": id_grupo, "rotulo": "Grupo de alerta",
+                                          "texto": texto, "evento": item["chaves"][0]})
+        return {"texto": texto, "enfileirados": 1, "grupo": True}
     config = _config(escritorio)
     canais = [_canal_para_tela(c) for c in canais_brutos if c.get("numero_normalizado")]
     envio, _ = _numero_de_envio(canais, config)
@@ -396,3 +411,97 @@ async def testar_item(chave: str, pedido: Request, ctx: Contexto = Depends(GESTA
                                    dados={"de": envio["numero"], "para": d.numero, "rotulo": d.rotulo, "texto": texto,
                                           "tipo_canal": envio["tipo"], "evento": item["chaves"][0]})
     return {"texto": texto, "enfileirados": len(destinatarios)}
+
+
+# ------------------------------------------------------------------ grupo de alerta (033, dono 17/12)
+class NovoGrupo(BaseModel):
+    titular: str = Field(max_length=40)
+    extras: list[str] = Field(default_factory=list, max_length=20)
+
+
+async def _nome_escritorio(repo: Any, esc: str) -> str | None:
+    from app.gestao import sincronizar_conta
+    conta = (await sincronizar_conta.ler_dados_helena(repo.pool, esc)).get("conta") or {}
+    return conta.get("nome") or ((await repo.escritorio(esc)) or {}).get("nome")
+
+
+def _numeros(lista: list[str]) -> list[str]:
+    from app import grupo_alerta
+    saida = []
+    for bruto in lista:
+        if not str(bruto or "").strip():
+            continue
+        numero = grupo_alerta.numero_valido(bruto)
+        if not numero:
+            raise HTTPException(400, f"Número inválido: {bruto}. Use DDD (e DDI, se não for do Brasil).")
+        saida.append(numero)
+    return list(dict.fromkeys(saida))
+
+
+@api.post("/avisos/grupo")
+async def criar_grupo(dados: NovoGrupo, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Cria o grupo de alerta da conta pelo número da LawChat (um por conta), com o titular e quem mais for dito."""
+    from app import grupo_alerta
+    from app.gestao.relatorio_diario import ErroZapi
+    repo = _repo(pedido)
+    esc = ctx.escritorio()
+    if await grupo_alerta.do_escritorio(repo.pool, esc):
+        raise HTTPException(409, "Esta conta já tem o grupo de alerta. Use o link de convite para chamar mais gente.")
+    titular = _numeros([dados.titular])
+    if not titular:
+        raise HTTPException(400, "Informe o WhatsApp do titular.")
+    extras = [n for n in _numeros(dados.extras) if n != titular[0]]
+    nome = await _nome_escritorio(repo, esc)
+    try:
+        criado = await grupo_alerta.criar(repo.pool, esc, nome_escritorio=nome, titular=titular[0], extras=extras,
+                                          id_usuario=ctx.id_usuario)
+    except grupo_alerta.SemZapi as erro:
+        raise HTTPException(503, f"O número da LawChat não está conectado ({erro}). Fale com o suporte.") from erro
+    except ErroZapi as erro:
+        raise HTTPException(502, f"O WhatsApp não criou o grupo: {erro}") from erro
+    await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=esc, tabela="agentesia_grupo_alerta", id_registro=esc,
+                                   acao="criou", resumo=f"Grupo de alerta criado ({grupo_alerta.nome_do_grupo(nome)})",
+                                   antes=None, depois={"id_grupo": criado["id_grupo"], "participantes": 1 + len(extras)})
+    return {"ok": True, **criado, "grupo": grupo_alerta.para_tela(await grupo_alerta.do_escritorio(repo.pool, esc))}
+
+
+class Membros(BaseModel):
+    numeros: list[str] = Field(min_length=1, max_length=20)
+
+
+@api.post("/avisos/grupo/membros")
+async def adicionar_membros(dados: Membros, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Adiciona pessoas ao grupo; quem não puder ser adicionado direto recebe o convite no privado."""
+    from app import grupo_alerta
+    from app.gestao.relatorio_diario import ErroZapi
+    repo = _repo(pedido)
+    numeros = _numeros(dados.numeros)
+    if not numeros:
+        raise HTTPException(400, "Informe ao menos um número.")
+    try:
+        ok = await grupo_alerta.adicionar(repo.pool, ctx.escritorio(), numeros)
+    except LookupError as erro:
+        raise HTTPException(404, "Crie o grupo de alerta primeiro.") from erro
+    except grupo_alerta.SemZapi as erro:
+        raise HTTPException(503, f"O número da LawChat não está conectado ({erro}).") from erro
+    except ErroZapi as erro:
+        raise HTTPException(502, f"O WhatsApp não adicionou: {erro}") from erro
+    return {"ok": ok, "adicionados": len(numeros)}
+
+
+@api.post("/avisos/grupo/novo-link")
+async def gerar_novo_link(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Gera outro link de convite (o anterior para de funcionar) e atualiza a descrição do grupo."""
+    from app import grupo_alerta
+    from app.gestao.relatorio_diario import ErroZapi
+    repo = _repo(pedido)
+    esc = ctx.escritorio()
+    try:
+        link = await grupo_alerta.novo_link(repo.pool, esc, await _nome_escritorio(repo, esc))
+    except LookupError as erro:
+        raise HTTPException(404, "Crie o grupo de alerta primeiro.") from erro
+    except grupo_alerta.SemZapi as erro:
+        raise HTTPException(503, f"O número da LawChat não está conectado ({erro}).") from erro
+    except ErroZapi as erro:
+        raise HTTPException(502, f"O WhatsApp não gerou o link: {erro}") from erro
+    return {"link": link}

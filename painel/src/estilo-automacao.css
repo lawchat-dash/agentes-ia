@@ -875,3 +875,12 @@ button.fu2-of-criar { cursor: pointer; color: var(--ink-2, #3B4A42); }
 .fu2-of-faixa button { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px 0 12px; border-radius: 8px;
   border: 1px solid #EBC883; background: #fff; color: #5E3904; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .fu2-of-faixa button:hover { background: #FFF3D6; }
+
+/* Grupo de alerta (dono, 17/12) */
+.av-grupo-alerta { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.av-grupo-alerta img { border-radius: 12px; flex: none; object-fit: cover; }
+.av-grupo-alerta b { display: block; font-size: 14px; }
+.av-grupo-alerta small { display: block; font-size: 12px; }
+.av-link { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.av-link svg { flex: none; }
+@media (max-width: 1000px) { .av-passos > .av-passo { grid-column: auto !important; } }

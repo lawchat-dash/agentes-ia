@@ -590,10 +590,15 @@ class Executor:
                where l.id = $1::uuid""", (contexto.get("lead") or {}).get("id"), dados.get("_id_acao"))
         if not info:
             raise ErroDeCadastro("lead do aviso não encontrado")
+        from app import grupo_alerta
+
+        # Grupo de alerta da conta (033, dono 17/12): o aviso vai UMA vez no grupo, pelo número da LawChat (Z-API),
+        # com canal oficial ou não. Sem grupo, segue a lista antiga de números (ninguém usa; fica de reserva).
+        id_grupo = await grupo_alerta.grupo_ativo(self._pool, contexto["id_escritorio"])
         destinatarios = notificacoes.filtrar_destinatarios(
             aviso["destinatarios"] if isinstance(aviso["destinatarios"], list) else json.loads(aviso["destinatarios"] or "[]"),
             info["numero_canal"])
-        if not destinatarios:
+        if not destinatarios and not id_grupo:
             await self._registrar_evento(contexto, "aviso_sem_destinatario", "aviso", "cadastro",
                                          f"O aviso \"{aviso['nome']}\" não tem número para receber.")
             return {"enviados": 0, "motivo": "sem_destinatarios"}
@@ -639,6 +644,9 @@ class Executor:
         texto = notificacoes.renderizar_modelo(modelo_aviso, valores)
         if resumo_no_aviso:
             texto = cresumo.com_resumo_no_aviso(texto, resumo_no_aviso)
+        if id_grupo:
+            await self._enfileirar_no_grupo(dados["_id_acao"], id_grupo, texto, dados["evento"])
+            return {"enviados": 1, "aviso": aviso["nome"], "grupo": True}
         envio = await self._numero_de_envio(contexto["id_escritorio"], info["numero_canal"], config_escritorio)
         if not envio:
             await self._sem_numero_de_envio(contexto)
@@ -668,6 +676,17 @@ class Executor:
             contexto["id_escritorio"])
         if not aviso:
             return {"enviados": 0, "motivo": "sem_aviso_configurado"}
+        from app import grupo_alerta
+
+        id_grupo = await grupo_alerta.grupo_ativo(self._pool, contexto["id_escritorio"])
+        if id_grupo:
+            await self._pool.execute(
+                """insert into agentesia_acoes (id_escritorio, tipo, chave_unica, dados)
+                   values ($1::uuid, 'notificar', $2, $3::jsonb) on conflict (chave_unica) do nothing""",
+                contexto["id_escritorio"], f"{dados['_id_acao']}:grupo",
+                json.dumps({"via": "grupo", "grupo": id_grupo, "para": id_grupo, "rotulo": "Grupo de alerta",
+                            "texto": dados["texto"], "evento": "consumo_limite"}, ensure_ascii=False))
+            return {"enviados": 1, "grupo": True}
         envio = await self._numero_de_envio(contexto["id_escritorio"], None)
         if not envio:
             await self._sem_numero_de_envio(contexto)
@@ -708,10 +727,29 @@ class Executor:
                        where id = $1""", dados["_id_acao"], json.dumps(sorted(ja)))
         return {"enviados": enviados}
 
+    async def _enfileirar_no_grupo(self, id_acao: Any, id_grupo: str, texto: str, evento: str) -> None:
+        await self._pool.execute(
+            """insert into agentesia_acoes (id_escritorio, id_lead, id_turno, tipo, chave_unica, dados)
+               select id_escritorio, id_lead, id_turno, 'notificar', $2, $3::jsonb from agentesia_acoes where id = $1
+               on conflict (chave_unica) do nothing""",
+            id_acao, f"{id_acao}:grupo",
+            json.dumps({"via": "grupo", "grupo": id_grupo, "para": id_grupo, "rotulo": "Grupo de alerta", "texto": texto,
+                        "evento": evento}, ensure_ascii=False))
+
     async def _notificar(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         """Envia um aviso a um número da equipe. Na API oficial, conversa nova com número da equipe só abre com modelo
         aprovado pela Meta: o aviso nunca sai por número oficial. Se o 'de' gravado é oficial (aviso enfileirado antes,
-        ou por outro caminho, como o lead quente), troca por um não oficial da conta; sem nenhum, registra e não envia."""
+        ou por outro caminho, como o lead quente), troca por um não oficial da conta; sem nenhum, registra e não envia.
+
+        Aviso do grupo de alerta (via = 'grupo'): sai no grupo da conta pelo número da LawChat (Z-API)."""
+        if dados.get("via") == "grupo":
+            from app import grupo_alerta
+
+            try:
+                enviado = await grupo_alerta.enviar(self._pool, dados["grupo"], dados["texto"])
+            except grupo_alerta.SemZapi as erro:
+                raise ErroDeCadastro(f"grupo de alerta: {erro}") from erro
+            return {"id_mensagem": enviado.get("messageId") or enviado.get("zaapId"), "para": "Grupo de alerta", "via": "zapi"}
         de = dados["de"]
         if not await self._numero_envia_aviso(contexto["id_escritorio"], de, dados.get("tipo_canal")):
             envio = await self._numero_de_envio(contexto["id_escritorio"], None)

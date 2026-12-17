@@ -116,6 +116,8 @@ async def ambiente(monkeypatch):
     app.include_router(api_tutoriais)
     from app.gestao.relatorio_diario import api as api_relatorio_diario
     app.include_router(api_relatorio_diario)
+    from app.gestao.rotas_avisos import api as api_avisos          # Avisos no WhatsApp e grupo de alerta (033)
+    app.include_router(api_avisos)
     from app.gestao.rotas_enviar_acesso import api as api_acesso
     app.include_router(api_acesso)
     app.state.gestao = RepositorioGestao(banco._pool)

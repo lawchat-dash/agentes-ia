@@ -1,17 +1,18 @@
-// Ferramentas › Avisos no WhatsApp. A conta escolhe o número que envia e quem recebe (valem para todos os avisos) e liga
-// os avisos que quer, cada um com o texto da mensagem. Só aparecem os avisos que o sistema dispara de verdade.
-// Backend: app/gestao/rotas_avisos.py (/avisos, /avisos/conta, /avisos/ligados, /avisos/item/:chave).
+// Ferramentas › Avisos no WhatsApp. A conta cria o GRUPO DE ALERTA (dono, 17/12: o número da LawChat cria um grupo por
+// conta, com o titular dentro e o link de convite para a equipe; todos os avisos saem nele pela LawChat, com canal oficial
+// ou não) e liga os avisos que quer, cada um com o texto da mensagem. Só aparecem os avisos que o sistema dispara de verdade.
+// Backend: app/gestao/rotas_avisos.py (/avisos, /avisos/grupo, /avisos/ligados, /avisos/item/:chave) e app/grupo_alerta.py.
 import BotaoBrilho from "@/components/reactbits/BotaoBrilho";
 import BellToggle from "@/components/reactbits/BellToggle";
 import { Fragment, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
-  AlertTriangle, ArrowLeft, BadgeCheck, Bell, BookX, BotOff, Building2, Check, ClipboardList, Contact, EarOff, FileCheck,
-  FileSearch, FileSignature, FileX, Hand, Handshake, Image, MapPinOff, MessageSquareWarning, Mic, PenOff, Pencil, Phone,
-  PhoneCall, Plus, Printer, RotateCcw, Scale, Search, Send, ShieldAlert, Shuffle, Trash2, UserPlus, UserRound, UserX, Video, X,
+  AlertTriangle, ArrowLeft, BadgeCheck, Bell, BookX, BotOff, Building2, Check, ClipboardList, Contact, Copy, EarOff, FileCheck,
+  FileSearch, FileSignature, FileX, Hand, Handshake, Image, Link2, MapPinOff, MessageSquareWarning, Mic, PenOff, Pencil,
+  PhoneCall, Plus, Printer, RefreshCw, RotateCcw, Scale, Search, Send, ShieldAlert, Shuffle, Trash2, UserPlus, UserRound, UserX, Users, Video, X,
 } from "lucide-react";
-import { api, enviar, formatarTelefone } from "../api";
-import { Alerta, Carregando, Modal, Vazio, useAcao, useAvisar, useCarregar, useConfirmar } from "../componentes/ui";
+import { api, enviar } from "../api";
+import { Alerta, Carregando, Modal, useAcao, useAvisar, useCarregar, useConfirmar } from "../componentes/ui";
 import { useSessao } from "../sessao";
 import "../estilo-automacao.css";
 
@@ -20,7 +21,9 @@ interface Canal { id: string; numero: string; nome: string | null; tipo: string 
 interface Pessoa { rotulo: string; numero: string }
 interface Item { chave: string; nome: string; descricao: string; icone: string; acoes: string[]; pausa: boolean; etapas: string; emoji: string; ligado: boolean; configurado: boolean; nome_interno: string; modelo: string; modelo_padrao: string }
 interface Grupo { chave: string; titulo: string; emoji: string; sobre: string; itens: Item[] }
+interface GrupoAlerta { nome: string; link: string | null; ativo: boolean; titular: string | null; foto_ok: boolean; descricao_ok: boolean; criado_em: string | null }
 interface Dados {
+  grupo: GrupoAlerta | null; grupo_nome_sugerido: string; titular_sugerido: string | null;
   numero_envio: Canal | null; numero_escolhido: boolean; canais: Canal[]; destinatarios: Pessoa[]; grupos: Grupo[];
   antigos: { tipo_evento: string; nome: string; habilitada: boolean }[];
   marcadores: { chave: string; rotulo: string }[]; exemplo: Record<string, string>;
@@ -37,8 +40,6 @@ const ICONES: Record<string, typeof Bell> = {
 // Uma cor por origem do aviso: funil (verde), o lead (azul), contrato (âmbar) e sistema/IA (vermelho).
 const COR_GRUPO: Record<string, string> = { funil: "#00A32C", lead: "#2563EB", contrato: "#D97706", sistema: "#DC2626" };
 const corDo = (grupo: string, _item: Item) => COR_GRUPO[grupo] ?? "#00A32C";
-const iniciais = (nome: string) => nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
-const pessoas = (n: number) => `${n} ${n === 1 ? "pessoa" : "pessoas"}`;
 
 // --------------------------------------------------------------------------- prévia do WhatsApp
 const MARCADOR = /\{\{\s*([a-z_]+)\s*\}\}/g;
@@ -79,7 +80,8 @@ export function TelaAvisos() {
   const { dados, erro, recarregar } = useCarregar<Dados>("/avisos", [escritorio]);
   const { ocupado, executar } = useAcao();
   const [confirmar, janelaConfirmar] = useConfirmar();
-  const [janela, setJanela] = useState<null | "numero" | "pessoas" | "gerenciar">(null);
+  const [janela, setJanela] = useState<null | "grupo" | "membros" | "gerenciar">(null);
+  const avisar = useAvisar();
   const [editando, setEditando] = useState<{ item: Item; grupo: string } | null>(null);
   const [ajustar, setAjustar] = useState<boolean | null>(null);
 
@@ -87,10 +89,19 @@ export function TelaAvisos() {
   if (!dados) return <><Topo /><Carregando erro={erro} /></>;
 
   const ligados = itens.filter((i) => i.ligado).length;
-  const numeroOk = Boolean(dados.numero_envio?.pode_enviar);
-  const passos = [numeroOk, dados.destinatarios.length > 0, ligados > 0];
+  const passos = [Boolean(dados.grupo), ligados > 0];
   const feitos = passos.filter(Boolean).length;
-  const aberta = ajustar ?? feitos < 3;
+  const aberta = ajustar ?? feitos < 2;
+  const copiarLink = async () => {
+    if (!dados.grupo?.link) return;
+    try { await navigator.clipboard.writeText(dados.grupo.link); avisar("Link de convite copiado."); }
+    catch { avisar(dados.grupo.link); }
+  };
+  const novoLink = async () => {
+    if (!(await confirmar({ titulo: "Gerar novo link?", confirmar: "Gerar novo link",
+      texto: "O link atual para de funcionar. Quem já está no grupo continua; a descrição do grupo passa a mostrar o link novo." }))) return;
+    executar(async () => { await api("/avisos/grupo/novo-link", { metodo: "POST" }); await recarregar(); }, "Novo link gerado.");
+  };
   const alternar = (item: Item, v: boolean) => executar(async () => {
     await enviar(`/avisos/item/${item.chave}`, { ligado: v }, "PUT");
     await recarregar();
@@ -106,11 +117,6 @@ export function TelaAvisos() {
       {janelaConfirmar}
       <Topo />
 
-      {dados.numero_envio?.oficial && (
-        <div style={{ marginBottom: 14 }}><Alerta tipo="bad" titulo="O número de envio é oficial">
-          Número oficial (API oficial do WhatsApp) só manda mensagens aprovadas pela Meta: os avisos não saem. Troque por um número não oficial.
-        </Alerta></div>
-      )}
       {dados.agentes.total > 0 && dados.agentes.com_avisos.length === 0 && ligados > 0 && (
         <div style={{ marginBottom: 14 }}><Alerta tipo="warn" titulo="Nenhum agente está avisando a equipe">
           Os avisos saem dos agentes com a função "Avisar a equipe" ligada. Ligue em <Link to="/meus-produtos">Meus agentes</Link> › Funções e automações.
@@ -120,8 +126,8 @@ export function TelaAvisos() {
       {!aberta ? (
         <div className="av-faixa">
           <span className="ok"><Check />Configuração concluída</span>
-          <span className="pt">·</span><span className="mono">{formatarTelefone(dados.numero_envio?.numero)}</span>
-          <span className="pt">·</span><span>{pessoas(dados.destinatarios.length)}</span>
+          <span className="pt">·</span><span><Users size={14} style={{ verticalAlign: -2 }} /> {dados.grupo?.nome}</span>
+          {dados.grupo?.link && <button type="button" className="au-link" onClick={copiarLink}><Copy />Copiar convite</button>}
           <span className="pt">·</span><span>{ligados} {ligados === 1 ? "aviso ativo" : "avisos ativos"}</span>
           <span className="sp" />
           <button type="button" className="btn sm" onClick={() => setAjustar(true)}>Ajustar</button>
@@ -129,35 +135,35 @@ export function TelaAvisos() {
       ) : (
         <section className="av-config" aria-label="Configuração da conta">
           <div className="av-config-cab">
-            <div><b>Configuração da conta</b><small>Em 3 passos: defina o número que envia, quem recebe e ligue os avisos.</small></div>
+            <div><b>Configuração da conta</b><small>Em 2 passos: crie o grupo de alerta e ligue os avisos.</small></div>
             <span className="sp" />
-            <span className={`chip ${feitos === 3 ? "ok" : ""}`}>{feitos} de 3</span>
-            {feitos === 3 && <button type="button" className="btn ghost sm" onClick={() => setAjustar(false)}>Recolher</button>}
+            <span className={`chip ${feitos === 2 ? "ok" : ""}`}>{feitos} de 2</span>
+            {feitos === 2 && <button type="button" className="btn ghost sm" onClick={() => setAjustar(false)}>Recolher</button>}
           </div>
           <div className="av-passos">
-            <div className="av-passo">
+            <div className="av-passo" style={{ gridColumn: "span 2" }}>
               <div className="av-passo-cab"><span className={`av-num ${passos[0] ? "feito" : ""}`}>{passos[0] ? <Check /> : 1}</span>
-                <div><b>Número de envio</b><small>De qual WhatsApp os avisos saem.</small></div></div>
-              {dados.numero_envio ? (
-                <div><span className="av-numero">{formatarTelefone(dados.numero_envio.numero)}</span>{" "}
-                  <span className={`chip ${dados.numero_envio.oficial ? "bad" : "ok"}`}>{dados.numero_envio.oficial ? "Oficial" : "Não oficial"}</span>
-                  {!dados.numero_escolhido && <div className="muted" style={{ fontSize: 12 }}>Escolhido automaticamente (o primeiro número não oficial).</div>}
+                <div><b>Grupo de alerta</b><small>Um grupo no WhatsApp onde chegam todos os avisos. A LawChat cria e manda; você chama a equipe pelo link.</small></div></div>
+              {dados.grupo ? (
+                <div className="av-grupo-alerta">
+                  <img src="/grupo-alerta.jpg" alt="" width={44} height={44} />
+                  <div style={{ minWidth: 0 }}>
+                    <b>{dados.grupo.nome}</b>
+                    <small className="muted">{dados.grupo.titular ? <>Titular: <span className="mono">{dados.grupo.titular}</span> · </> : null}enviado pelo número da LawChat</small>
+                    {dados.grupo.link && <div className="av-link mono" title={dados.grupo.link}><Link2 size={13} />{dados.grupo.link}</div>}
+                  </div>
                 </div>
-              ) : <span className="sec" style={{ fontSize: 13 }}>Nenhum número da conta pode enviar avisos.</span>}
-              <button type="button" className="btn sm" style={{ alignSelf: "flex-start" }} onClick={() => setJanela("numero")}><Phone />Trocar número</button>
+              ) : <span className="sec" style={{ fontSize: 13 }}>Nenhum grupo ainda. Crie e todos os avisos passam a chegar nele, para quem você colocar.</span>}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {dados.grupo ? <>
+                  <button type="button" className="btn sm" disabled={!dados.grupo.link} onClick={copiarLink}><Copy />Copiar link de convite</button>
+                  <button type="button" className="btn sm" onClick={() => setJanela("membros")}><UserPlus />Adicionar membro</button>
+                  <button type="button" className="btn ghost sm" disabled={ocupado} onClick={novoLink}><RefreshCw />Gerar novo link</button>
+                </> : <BotaoBrilho suave size="sm" radius={10} onClick={() => setJanela("grupo")}><Users />Criar grupo de alerta</BotaoBrilho>}
+              </div>
             </div>
             <div className="av-passo">
               <div className="av-passo-cab"><span className={`av-num ${passos[1] ? "feito" : ""}`}>{passos[1] ? <Check /> : 2}</span>
-                <div><b>Quem recebe</b><small>As pessoas que recebem os avisos.</small></div></div>
-              {dados.destinatarios.length ? (
-                <div className="av-pessoas">{dados.destinatarios.slice(0, 6).map((p) => (
-                  <span key={p.numero} className="av-pessoa" title={formatarTelefone(p.numero)}><span className="av">{iniciais(p.rotulo)}</span>{p.rotulo}</span>
-                ))}{dados.destinatarios.length > 6 && <span className="av-pessoa">+{dados.destinatarios.length - 6}</span>}</div>
-              ) : <span className="sec" style={{ fontSize: 13 }}>Ninguém ainda.</span>}
-              <button type="button" className="btn sm" style={{ alignSelf: "flex-start" }} onClick={() => setJanela("pessoas")}><Pencil />Editar</button>
-            </div>
-            <div className="av-passo">
-              <div className="av-passo-cab"><span className={`av-num ${passos[2] ? "feito" : ""}`}>{passos[2] ? <Check /> : 3}</span>
                 <div><b>Ligar os avisos</b><small>Quais acontecimentos te avisam.</small></div></div>
               <span className="sec" style={{ fontSize: 13 }}><b className="num">{ligados}</b> {ligados === 1 ? "aviso ativo" : "avisos ativos"}</span>
               <BotaoBrilho suave size="sm" radius={10} style={{ alignSelf: "flex-start" }} onClick={() => setJanela("gerenciar")}><Bell />Gerenciar avisos</BotaoBrilho>
@@ -222,8 +228,8 @@ export function TelaAvisos() {
         </section>
       )}
 
-      {janela === "numero" && <JanelaNumero dados={dados} aoFechar={() => setJanela(null)} aoSalvar={recarregar} />}
-      {janela === "pessoas" && <JanelaPessoas dados={dados} aoFechar={() => setJanela(null)} aoSalvar={recarregar} />}
+      {janela === "grupo" && <JanelaGrupo dados={dados} aoFechar={() => setJanela(null)} aoSalvar={recarregar} />}
+      {janela === "membros" && <JanelaMembros aoFechar={() => setJanela(null)} />}
       {janela === "gerenciar" && <JanelaGerenciar dados={dados} itens={itens} aoFechar={() => setJanela(null)} aoSalvar={recarregar} />}
       {editando && <JanelaMensagem dados={dados} item={editando.item} aoFechar={() => setEditando(null)} aoSalvar={recarregar} />}
     </>
@@ -236,107 +242,86 @@ function Topo() {
       <Link className="btn ghost sm" to="/ferramentas" style={{ marginBottom: 10 }}><ArrowLeft />Ferramentas</Link>
       <div className="av-cab">
         <span className="au-icone" style={{ "--au-cor": "#2563EB" } as CSSProperties}><Bell /></span>
-        <div><h1>Avisos no WhatsApp</h1><p>Receba um aviso no seu WhatsApp quando algo importante acontecer com um cliente.</p></div>
+        <div><h1>Avisos no WhatsApp</h1><p>Receba no grupo de alerta do escritório um aviso quando algo importante acontecer com um cliente.</p></div>
       </div>
     </>
   );
 }
 
-// --------------------------------------------------------------------------- 1. número de envio
-function JanelaNumero({ dados, aoFechar, aoSalvar }: { dados: Dados; aoFechar: () => void; aoSalvar: () => Promise<void> | void }) {
+// --------------------------------------------------------------------------- 1. grupo de alerta
+const soDigitos = (v: string) => v.replace(/\D/g, "");
+const numeroOk = (v: string) => { const d = soDigitos(v); return d.length >= 10 && d.length <= 15; };
+
+function CampoNumeros({ lista, setLista, rotulo }: { lista: string[]; setLista: (l: string[]) => void; rotulo: ReactNode }) {
+  return (
+    <div className="field"><span className="lbl">{rotulo}</span>
+      {lista.map((n, i) => (
+        <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6 }}>
+          <input inputMode="tel" placeholder="(31) 99999-0000" value={n} onChange={(e) => setLista(lista.map((x, k) => (k === i ? e.target.value : x)))} />
+          {lista.length > 1
+            ? <button type="button" className="btn ghost sm" aria-label="Tirar número" onClick={() => setLista(lista.filter((_, k) => k !== i))}><X /></button>
+            : null}
+        </div>
+      ))}
+      <button type="button" className="btn ghost sm" style={{ alignSelf: "flex-start" }} disabled={lista.length >= 20} onClick={() => setLista([...lista, ""])}><Plus />Mais um número</button>
+    </div>
+  );
+}
+
+function JanelaGrupo({ dados, aoFechar, aoSalvar }: { dados: Dados; aoFechar: () => void; aoSalvar: () => Promise<void> | void }) {
   const { ocupado, executar } = useAcao();
-  const escolher = (id: string) => executar(async () => {
-    await enviar("/avisos/conta", { numero_envio: id }, "PUT");
+  const [titular, setTitular] = useState(dados.titular_sugerido ?? "");
+  const [extras, setExtras] = useState<string[]>([""]);
+  const extrasValidos = extras.filter((n) => n.trim());
+  const pode = numeroOk(titular) && extrasValidos.every(numeroOk);
+  const criar = () => executar(async () => {
+    await enviar("/avisos/grupo", { titular, extras: extrasValidos }, "POST");
     await aoSalvar();
     aoFechar();
-  }, "Número de envio salvo.");
+  }, "Grupo de alerta criado. Os avisos passam a chegar nele.");
   return (
-    <Modal titulo="Número de envio" texto="Os avisos saem deste WhatsApp da sua conta. Número oficial não serve: o WhatsApp só permite mensagens aprovadas."
-      aoFechar={aoFechar} rodape={<><span className="sp" /><button className="btn" onClick={aoFechar}>Fechar</button></>}>
-      {dados.canais.length === 0 ? <Vazio icone={<Phone />}>Nenhum número na conta. Conecte um WhatsApp em <Link to="/integracoes">Integrações</Link>.</Vazio> : (
-        <div className="av-canais">
-          {dados.canais.map((c) => {
-            const atual = dados.numero_envio?.id === c.id;
-            return (
-              <button key={c.id} type="button" className={`av-canal ${atual ? "on" : ""}`} disabled={!c.pode_enviar || ocupado} onClick={() => !atual && escolher(c.id)}
-                title={c.oficial ? "Número oficial: o WhatsApp só permite mensagens aprovadas; escolha um número não oficial." : undefined}>
-                <span className="au-icone" style={{ width: 32, height: 32, "--au-cor": c.oficial ? "#94A3B8" : "#00A32C" } as CSSProperties}><Phone size={15} /></span>
-                <span><b className="mono">{formatarTelefone(c.numero)}</b>
-                  <small>{c.oficial ? "Número oficial: o WhatsApp só permite mensagens aprovadas; escolha um número não oficial."
-                    : [c.nome, c.agente ? `agente ${c.agente}` : null, c.ativo ? null : "desconectado"].filter(Boolean).join(" · ") || "WhatsApp"}</small></span>
-                <span className={`chip ${c.oficial ? "" : "ok"}`}>{c.oficial ? "Oficial" : "Não oficial"}</span>
-                {atual && <Check size={16} style={{ color: "var(--acento)" }} />}
-              </button>
-            );
-          })}
+    <Modal titulo="Criar grupo de alerta" largura={620}
+      texto="O número da LawChat cria o grupo, coloca você dentro e manda todos os avisos nele. Depois é só chamar a equipe pelo link de convite."
+      aoFechar={aoFechar} rodape={<>
+        <span className="sp" />
+        <button className="btn" onClick={aoFechar}>Cancelar</button>
+        <BotaoBrilho size="md" radius={10} disabled={ocupado || !pode} onClick={criar}><Users />Criar grupo</BotaoBrilho>
+      </>}>
+      <div className="form">
+        <div className="av-grupo-alerta" style={{ background: "var(--surface-2)", padding: 12, borderRadius: 12 }}>
+          <img src="/grupo-alerta.jpg" alt="" width={52} height={52} />
+          <div style={{ minWidth: 0 }}>
+            <b>{dados.grupo_nome_sugerido}</b>
+            <small className="muted">Criado pelo número da LawChat, que é quem manda os avisos (com o seu número oficial ou não). A descrição do grupo explica para que ele serve e traz o link de convite.</small>
+          </div>
         </div>
-      )}
+        <label className="field"><span className="lbl">WhatsApp do titular <span className="muted">(entra no grupo)</span></span>
+          <input inputMode="tel" placeholder="(31) 99999-0000" value={titular} onChange={(e) => setTitular(e.target.value)} />
+          {!dados.titular_sugerido && <span className="ajuda">Não achamos o número no cadastro: digite o WhatsApp do titular.</span>}</label>
+        <CampoNumeros lista={extras} setLista={setExtras} rotulo={<>Quem mais entra agora <span className="muted">(opcional: o sócio, a secretária; dá para chamar depois pelo link)</span></>} />
+      </div>
     </Modal>
   );
 }
 
-// --------------------------------------------------------------------------- 2. quem recebe
-function JanelaPessoas({ dados, aoFechar, aoSalvar }: { dados: Dados; aoFechar: () => void; aoSalvar: () => Promise<void> | void }) {
+function JanelaMembros({ aoFechar }: { aoFechar: () => void }) {
   const { ocupado, executar } = useAcao();
-  const [lista, setLista] = useState<Pessoa[]>(dados.destinatarios);
-  const [nome, setNome] = useState("");
-  const [numero, setNumero] = useState("");
-  const [editandoNumero, setEditandoNumero] = useState<string | null>(null);
-  const [busca, setBusca] = useState("");
-  const campoNome = useRef<HTMLInputElement>(null);
-  const gravar = (nova: Pessoa[], aviso: string) => executar(async () => {
-    await enviar("/avisos/conta", { destinatarios: nova }, "PUT");
-    setLista(nova);
-    await aoSalvar();
-    return true;
-  }, aviso);
-  const adicionar = async () => {
-    const digitos = numero.replace(/\D/g, "");
-    if (digitos.length < 10) return;
-    const limpo = digitos.length <= 11 ? `55${digitos}` : digitos;      // mesma regra do servidor (DDI 55 quando falta)
-    const pessoa = { rotulo: nome.trim() || formatarTelefone(limpo), numero: limpo };
-    const nova = editandoNumero ? lista.map((p) => (p.numero === editandoNumero ? pessoa : p)) : [...lista, pessoa];
-    const ok = await gravar(nova, editandoNumero ? "Pessoa atualizada." : "Pessoa adicionada.");
-    if (ok !== undefined) { setNome(""); setNumero(""); setEditandoNumero(null); campoNome.current?.focus(); }
-  };
-  const termo = busca.trim().toLowerCase();
-  const visiveis = lista.filter((p) => !termo || p.rotulo.toLowerCase().includes(termo) || p.numero.includes(termo.replace(/\D/g, "") || "§"));
+  const [lista, setLista] = useState<string[]>([""]);
+  const validos = lista.filter((n) => n.trim());
+  const pode = validos.length > 0 && validos.every(numeroOk);
+  const adicionar = () => executar(async () => {
+    await enviar("/avisos/grupo/membros", { numeros: validos }, "POST");
+    aoFechar();
+  }, "Pedido enviado. Quem não puder ser adicionado direto recebe o convite no privado.");
   return (
-    <Modal titulo="Quem recebe os avisos" texto="As pessoas aqui recebem os avisos no WhatsApp. Vale para todos os avisos da conta." largura={620}
-      aoFechar={aoFechar} rodape={<><span className="sp" /><button className="btn" onClick={aoFechar}>Fechar</button></>}>
-      <div className="form">
-        <div className="av-passo" style={{ background: "var(--surface-2)" }}>
-          <b style={{ fontSize: 13.5 }}>{editandoNumero ? "Editar pessoa" : "Adicionar pessoa"}</b>
-          <div className="form cols">
-            <label className="field"><span className="lbl">Tipo</span><select disabled value="phone"><option value="phone">Um número de WhatsApp</option></select></label>
-            <label className="field"><span className="lbl">Nome</span><input ref={campoNome} placeholder="Ex: João — Comercial" value={nome} onChange={(e) => setNome(e.target.value)} /></label>
-          </div>
-          <label className="field"><span className="lbl">WhatsApp com DDD (e DDI, se não for do Brasil)</span>
-            <input inputMode="tel" placeholder="+55 11 99999-9999" value={numero} onChange={(e) => setNumero(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") adicionar(); }} /></label>
-          {dados.numero_envio && <span className="ajuda">O número que envia ({formatarTelefone(dados.numero_envio.numero)}) não pode receber.</span>}
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" className="btn pri sm" disabled={ocupado || numero.replace(/\D/g, "").length < 10} onClick={adicionar}>{editandoNumero ? <><Check />Salvar</> : <><Plus />Adicionar</>}</button>
-            {editandoNumero && <button type="button" className="btn sm" onClick={() => { setEditandoNumero(null); setNome(""); setNumero(""); }}>Cancelar</button>}
-          </div>
-        </div>
-        <div className="au-barra" style={{ margin: 0 }}>
-          <b style={{ fontSize: 13.5 }}>Recebem os avisos ({lista.length})</b><span className="sp" />
-          {lista.length > 4 && <label className="au-busca" style={{ maxWidth: 220 }}><Search /><input className="inp" placeholder="Buscar" aria-label="Buscar pessoa" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>}
-        </div>
-        {lista.length === 0 ? <Vazio icone={<UserRound />}>Ninguém ainda. Adicione a primeira pessoa acima.</Vazio> : (
-          <div className="av-lista-pessoas">
-            {visiveis.map((p) => (
-              <div key={p.numero}>
-                <span className="au-icone" style={{ width: 30, height: 30, "--au-cor": "#00A32C" } as CSSProperties}><Phone size={14} /></span>
-                <span className="av-quem"><b>{p.rotulo}</b><small>WhatsApp · <span className="mono">{formatarTelefone(p.numero)}</span></small></span>
-                <button type="button" className="btn ghost sm" aria-label={`Editar ${p.rotulo}`} onClick={() => { setEditandoNumero(p.numero); setNome(p.rotulo); setNumero(p.numero); campoNome.current?.focus(); }}><Pencil /></button>
-                <button type="button" className="btn ghost sm" aria-label={`Tirar ${p.rotulo}`} disabled={ocupado} onClick={() => gravar(lista.filter((x) => x.numero !== p.numero), "Pessoa removida.")}><X /></button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+    <Modal titulo="Adicionar ao grupo de alerta" largura={520}
+      texto="A pessoa entra no grupo e passa a receber os avisos. Se o WhatsApp dela não deixar ser adicionada direto, ela recebe o convite no privado."
+      aoFechar={aoFechar} rodape={<>
+        <span className="sp" />
+        <button className="btn" onClick={aoFechar}>Cancelar</button>
+        <button className="btn pri" disabled={ocupado || !pode} onClick={adicionar}><UserPlus />Adicionar</button>
+      </>}>
+      <div className="form"><CampoNumeros lista={lista} setLista={setLista} rotulo="WhatsApp com DDD" /></div>
     </Modal>
   );
 }
@@ -357,9 +342,9 @@ function JanelaGerenciar({ dados, itens, aoFechar, aoSalvar }: { dados: Dados; i
   }, "Avisos salvos.");
   return (
     <Modal titulo="Gerenciar avisos" largura={640}
-      texto="Marque pra ligar, desmarque pra desligar. Reflete o que está ativo no painel e usa quem recebe + o número da conta."
+      texto="Marque pra ligar, desmarque pra desligar. Os avisos ligados chegam no grupo de alerta."
       aoFechar={aoFechar} rodape={<>
-        <span className="muted" style={{ fontSize: 12.5 }}>{marcados.size} ligado(s) · {dados.destinatarios.length} destinatário{dados.destinatarios.length === 1 ? "" : "s"}</span>
+        <span className="muted" style={{ fontSize: 12.5 }}>{marcados.size} ligado(s){dados.grupo ? "" : " · crie o grupo de alerta para receber"}</span>
         <span className="sp" />
         <button className="btn" onClick={aoFechar}>Cancelar</button>
         <BotaoBrilho size="md" radius={10} disabled={ocupado} onClick={salvar}>Salvar</BotaoBrilho>
@@ -411,15 +396,15 @@ function JanelaMensagem({ dados, item, aoFechar, aoSalvar }: { dados: Dados; ite
     aoFechar();
   }, "Mensagem salva.");
   const testar = () => executar(async () => {
-    const r = await api<{ enfileirados: number }>(`/avisos/item/${item.chave}/teste`, { metodo: "POST" });
-    avisar(`Teste na fila para ${r.enfileirados} ${r.enfileirados === 1 ? "pessoa" : "pessoas"}.`);
+    const r = await api<{ enfileirados: number; grupo?: boolean }>(`/avisos/item/${item.chave}/teste`, { metodo: "POST" });
+    avisar(r.grupo ? "Teste na fila: chega no grupo de alerta em instantes." : `Teste na fila para ${r.enfileirados} ${r.enfileirados === 1 ? "pessoa" : "pessoas"}.`);
   });
   const alterado = texto !== item.modelo || nome !== item.nome_interno;
   return (
     <Modal titulo={`Editar mensagem — ${item.nome}`} largura={920} aoFechar={aoFechar} rodape={<>
       <button className="btn ghost sm" type="button" onClick={() => setTexto(item.modelo_padrao)} disabled={texto === item.modelo_padrao}><RotateCcw />Texto padrão</button>
-      <button className="btn ghost sm" type="button" onClick={testar} disabled={ocupado || alterado || !item.configurado || dados.destinatarios.length === 0}
-        title={alterado ? "Salve antes de testar" : !item.configurado ? "Salve ou ligue o aviso antes de testar" : "Manda com dados de exemplo para quem recebe"}><Send />Enviar teste</button>
+      <button className="btn ghost sm" type="button" onClick={testar} disabled={ocupado || alterado || !item.configurado || (!dados.grupo && dados.destinatarios.length === 0)}
+        title={alterado ? "Salve antes de testar" : !item.configurado ? "Salve ou ligue o aviso antes de testar" : "Manda com dados de exemplo no grupo de alerta"}><Send />Enviar teste</button>
       <span className="sp" />
       <button className="btn" onClick={aoFechar}>Cancelar</button>
       <button className="btn pri" disabled={ocupado || texto.trim().length < 3} onClick={salvar}>Salvar mensagem</button>

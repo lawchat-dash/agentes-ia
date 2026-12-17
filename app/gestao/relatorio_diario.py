@@ -119,6 +119,39 @@ class ZApi:
                 break
         return sorted(({"id": k, "nome": v} for k, v in achados.items()), key=lambda g: g["nome"].lower())
 
+    # ---------------------------------------------------------------- grupo de alerta (033, dono 17/12)
+    async def criar_grupo(self, nome: str, telefones: list[str]) -> dict[str, Any]:
+        """Cria o grupo (a Z-API exige ao menos um participante; quem não puder ser adicionado recebe convite no
+        privado e volta em phonesNotAdded). Devolve phone (id do grupo), invitationLink e phonesNotAdded."""
+        dados = await self._pedir("POST", "create-group", json={"autoInvite": True, "groupName": nome, "phones": telefones})
+        if not isinstance(dados, dict) or not dados.get("phone"):
+            raise ErroZapi(f"a Z-API não criou o grupo ({str(dados)[:150]})")
+        return dados
+
+    async def foto_do_grupo(self, id_grupo: str, imagem: str) -> bool:
+        dados = await self._pedir("POST", "update-group-photo", json={"groupId": id_grupo, "groupPhoto": imagem})
+        return bool((dados or {}).get("value")) if isinstance(dados, dict) else False
+
+    async def descricao_do_grupo(self, id_grupo: str, texto: str) -> bool:
+        dados = await self._pedir("POST", "update-group-description", json={"groupId": id_grupo, "groupDescription": texto})
+        return bool((dados or {}).get("value")) if isinstance(dados, dict) else False
+
+    async def adicionar_ao_grupo(self, id_grupo: str, telefones: list[str]) -> bool:
+        dados = await self._pedir("POST", "add-participant", json={"autoInvite": True, "groupId": id_grupo, "phones": telefones})
+        return bool((dados or {}).get("value")) if isinstance(dados, dict) else False
+
+    async def promover_admin(self, id_grupo: str, telefones: list[str]) -> bool:
+        dados = await self._pedir("POST", "add-admin", json={"groupId": id_grupo, "phones": telefones})
+        return bool((dados or {}).get("value")) if isinstance(dados, dict) else False
+
+    async def link_do_grupo(self, id_grupo: str) -> str | None:
+        dados = await self._pedir("GET", f"group-invitation-link/{id_grupo}")
+        return (dados or {}).get("invitationLink") if isinstance(dados, dict) else None
+
+    async def novo_link_do_grupo(self, id_grupo: str) -> str | None:
+        dados = await self._pedir("POST", f"redefine-invitation-link/{id_grupo}")
+        return (dados or {}).get("invitationLink") if isinstance(dados, dict) else None
+
     async def enviar_texto(self, destino: str, texto: str) -> dict[str, Any]:
         # "digitando…" por alguns segundos antes de sair, como uma pessoa (cadência anti-banimento, dono 15/12)
         dados = await self._pedir("POST", "send-text", json={"phone": destino, "message": texto,
