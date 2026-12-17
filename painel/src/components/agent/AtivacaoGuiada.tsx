@@ -14,7 +14,7 @@ import { parseGradient, getCategoryGradient } from "@/data/categories";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import zapsignLogo from "@/assets/zapsign-logo.png";
 import "./ativacaoGuiada.css";
-import { NumerosExtras } from "./NumerosExtrasAgente";
+import { useNumerosExtras } from "./NumerosExtrasAgente";
 
 // "Testar" saiu da barra (pedido do dono, 09/12): o teste pelo celular virou opcional, aberto pela tela de Ligar
 // (passo interno 5). Internamente os passos seguem 1 a 4, 5 (teste) e 6 (Follow-up e Ligar); a barra mostra 6 passos (Follow-up = 5, 10/12).
@@ -144,7 +144,13 @@ export function GuiaIdentidade({ nome, aoNome, numeros, numero, aoNumero, buscan
   buscando: boolean; aoBuscar: () => void; erro: { title: string; detail?: string } | null;
 }) {
   const escolhido = numeros.find((n) => n.id === numero) ?? null;
-  const livres = numeros.filter((n) => n.status === "ativo");
+  // Agente já criado com número principal: os cartões viram escolha de VÁRIOS números (031). O principal fica fixo e
+  // cada clique noutro cartão liga/desliga aquele número como extra (salva na hora).
+  const multi = Boolean(idAgente && numero);
+  const extrasAg = useNumerosExtras(multi ? idAgente : null);
+  const ehExtra = (n: NumeroWa) => Boolean(n.canalId && extrasAg.extras.has(String(n.canalId)));
+  const qtdEscolhidos = escolhido ? 1 + numeros.filter((n) => n.id !== numero && ehExtra(n)).length : 0;
+  const livres = numeros.filter((n) => n.status === "ativo" || ehExtra(n));
   return (
     <div className="id6 ag-cena">
       <section className="ag-cartao"><div className="ag-corpo">
@@ -158,11 +164,13 @@ export function GuiaIdentidade({ nome, aoNome, numeros, numero, aoNumero, buscan
 
       <section className="ag-cartao"><div className="ag-corpo">
         <div className="id6-l"><span className="ag-n">2</span><b>Número onde a IA vai atender</b>
-          {escolhido ? <span className="id6-tag ok"><Check size={12} />{numeros.length > 1 ? "Escolhido" : "Conectado"}</span>
+          {escolhido ? <span className="id6-tag ok"><Check size={12} />{qtdEscolhidos > 1 ? `${qtdEscolhidos} números escolhidos` : numeros.length > 1 ? "Escolhido" : "Conectado"}</span>
             : buscando && numeros.length === 0 ? <span className="id6-tag"><Loader2 size={12} className="animate-spin" />Buscando</span>
             : livres.length > 1 ? <span className="id6-tag aviso">Escolha um</span> : <span className="id6-tag aviso">Pode ser depois</span>}
         </div>
-        <p className="id6-ajuda" style={{ marginTop: 6 }}>A IA passa a <b>responder sozinha</b> as mensagens que chegarem neste número. Prefira um número novo ou só para a IA.</p>
+        <p className="id6-ajuda" style={{ marginTop: 6 }}>{multi && numeros.length > 1
+          ? <>Marque <b>todos os números</b> em que esta IA vai atender. Cada lead continua no número em que escreveu (a resposta e o follow-up saem por ele).</>
+          : <>A IA passa a <b>responder sozinha</b> as mensagens que chegarem neste número. Prefira um número novo ou só para a IA.</>}</p>
         {escolhido && numeros.length <= 1 ? (
           <div className="num6">
             <span className="num6-ic"><LogoWhatsApp size={22} /></span>
@@ -182,21 +190,29 @@ export function GuiaIdentidade({ nome, aoNome, numeros, numero, aoNumero, buscan
           </div>
         )}
         {numeros.length > 1 && (
-          <div className="num6-cards" role="radiogroup" aria-label="Escolha o número">
+          <div className="num6-cards" role={multi ? "group" : "radiogroup"} aria-label={multi ? "Números onde a IA atende" : "Escolha o número"}>
             {numeros.map((n) => {
-              const emUso = n.status === "inativo", on = n.id === numero;
+              const principal = n.id === numero, extra = !principal && ehExtra(n), on = principal || extra;
+              const emUso = n.status === "inativo" && !extra;
+              const clicar = () => {
+                if (!multi) return aoNumero(n.id);
+                if (principal || !n.canalId) return;
+                void extrasAg.alternar(String(n.canalId));
+              };
+              const rotulo = emUso ? "Em uso por outro agente" : principal ? (multi ? "A IA vai atender aqui · número principal" : "A IA vai atender aqui")
+                : extra ? "A IA também atende aqui" : "Disponível";
               return (
-                <button key={n.id} type="button" role="radio" aria-checked={on} className={`num6-card ${on ? "on" : ""}`} disabled={emUso}
-                  onClick={() => aoNumero(n.id)} title={emUso ? "Este número já está com outro agente" : undefined}>
+                <button key={n.id} type="button" role={multi ? "checkbox" : "radio"} aria-checked={on} className={`num6-card ${on ? "on" : ""}`}
+                  disabled={emUso || (multi && !principal && extrasAg.ocupado)} onClick={clicar}
+                  title={emUso ? "Este número já está com outro agente" : multi && extra ? "Clique para a IA parar de atender neste número" : undefined}>
                   <span className="num6-ic"><LogoWhatsApp size={20} /></span>
-                  <span className="num6-t"><small>{emUso ? "Em uso por outro agente" : on ? "A IA vai atender aqui" : "Disponível"}</small><b>{numeroBonito(n.label || n.id)}</b></span>
-                  {on ? <span className="num6-ok"><Check size={13} />Escolhido</span> : !emUso && <span className="num6-esc">Escolher</span>}
+                  <span className="num6-t"><small>{rotulo}</small><b>{numeroBonito(n.label || n.id)}</b></span>
+                  {on ? <span className="num6-ok"><Check size={13} />Escolhido</span> : !emUso && <span className="num6-esc">{multi ? "Adicionar" : "Escolher"}</span>}
                 </button>
               );
             })}
           </div>
         )}
-        {idAgente && numero && <div style={{ marginTop: 12 }}><NumerosExtras idAgente={idAgente} /></div>}
         {numeros.length > 0 && (
           <p className="id6-outro">Quer usar outro número? <button type="button" onClick={() => window.open("/minha-conta/canais", "_blank", "noopener")}>Conecte em Canais</button> e depois{" "}
             <button type="button" onClick={aoBuscar}>{buscando ? "buscando…" : "busque de novo"}</button>.{livres.length === 0 ? " Todos os números já estão com outro agente." : ""}</p>
