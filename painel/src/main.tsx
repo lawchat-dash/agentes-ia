@@ -67,6 +67,7 @@ import { CarregandoEntrada, Entrar } from "./telas/Entrar";
 const TelaAdminEscritorios = lazy(() => import("./telas/AdminEscritorios").then((m) => ({ default: m.TelaAdminEscritorios })));
 const TelaAdminLogs = lazy(() => import("./telas/AdminLogs").then((m) => ({ default: m.TelaAdminLogs })));
 const TelaAdminPlacar = lazy(() => import("./telas/AdminPlacar").then((m) => ({ default: m.TelaAdminPlacar })));
+const TelaAoVivo = lazy(() => import("./telas/AoVivo").then((m) => ({ default: m.TelaAoVivo })));
 const TelaAdminPlacarEscritorios = lazy(() => import("./telas/AdminPlacarEscritorios").then((m) => ({ default: m.TelaAdminPlacarEscritorios })));
 import { ABAS_MONITORAMENTO, ABAS_PRODUTOS, ComAbas } from "./componentes/AbasGrupo";
 const TelaAdminStatus = lazy(() => import("./telas/AdminStatus").then((m) => ({ default: m.TelaAdminStatus })));
@@ -277,6 +278,8 @@ function ComEstrutura() {
           <Route path="/ferramentas/followup" element={<Navigate to="/relatorios/followup" replace />} />
           <Route path="/ferramentas/midia" element={precisaEscritorio(<TelaBibliotecaMidia />)} />
           <Route path="/ferramentas/notificacoes" element={precisaEscritorio(<TelaCentralAoVivo />)} />
+          <Route path="/atendimento/visao-geral" element={precisaEscritorio(<TelaAoVivo />)} />
+          <Route path="/ao-vivo" element={<Navigate to="/atendimento/visao-geral" replace />} />
           <Route path="/notificacoes" element={<Navigate to="/ferramentas/notificacoes" replace />} />
           <Route path="/followup" element={<Navigate to="/relatorios/followup" replace />} />
           <Route path="/follow-up" element={<Navigate to="/relatorios/followup" replace />} />
