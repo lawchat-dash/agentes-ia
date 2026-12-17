@@ -740,6 +740,27 @@ def desqualifica_sem_documento_medico(config: dict[str, Any] | None) -> bool:
     return valor is True
 
 
+# Dono, 17/12 (Coelho, lead real: acidente "há quase 30 anos", "não tenho mais" documento, fechou contrato e a equipe
+# desfez): acidente antigo SEM documento médico desqualifica em TODO Auxílio-Acidente, com ou sem a opção do agente.
+# 20 anos: depois disso o hospital já não é obrigado a guardar o prontuário (CFM), não há como provar a lesão.
+ANOS_DE_ACIDENTE_ANTIGO = 20
+
+
+def acidente_antigo(fatos: dict[str, Any] | None) -> bool:
+    try:
+        ano = int(str((fatos or {}).get("acidente_ano") or "").strip())
+    except ValueError:
+        return False
+    from datetime import date
+
+    return 1900 < ano <= date.today().year - ANOS_DE_ACIDENTE_ANTIGO
+
+
+def sem_documento_desqualifica(config: dict[str, Any] | None, fatos: dict[str, Any] | None) -> bool:
+    """Sem documento médico desqualifica: opção do agente ligada ou acidente antigo (todo Auxílio-Acidente)."""
+    return desqualifica_sem_documento_medico(config) or acidente_antigo(fatos)
+
+
 def motivo_vale(config: dict[str, Any] | None, chave: str, valor: Any, fatos: dict[str, Any]) -> bool:
     """O fato (chave = valor) é motivo de desqualificar neste produto, com o que já se sabe do lead? Menor de 16 no
     parto não desqualifica a trabalhadora rural (Salário-Maternidade); BPC com atrasados ou revisão, advogado que o lead
@@ -747,7 +768,7 @@ def motivo_vale(config: dict[str, Any] | None, chave: str, valor: Any, fatos: di
     texto = str(valor or "").strip().lower()
     if texto not in motivos_de_desqualificar(config).get(chave, ()):
         return False
-    if chave == "documento_medico" and not desqualifica_sem_documento_medico(config):
+    if chave == "documento_medico" and not sem_documento_desqualifica(config, fatos):
         return False
     familia = _familia_do_produto(MOTIVOS_DE_DESQUALIFICAR, config)
     if familia == "bpc" and chave == "recebe_beneficio" and (fatos or {}).get(MARCA_BENEFICIO_A_CONFIRMAR):

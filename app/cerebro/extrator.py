@@ -255,6 +255,10 @@ _TEM_DATA = re.compile(
     r"|\b\d{1,2}\s+\d{1,2}\s+\d{2,4}\b|\b\d{1,2}\s+\d{4}\b|\b\d{1,2}\s+\d{2}\b")   # "10 03 2024", "03 2024", "3 24"
 
 
+_FALA_DO_AUXILIO_RECEBIDO = re.compile(r"\b(?:auxilio|acidente|peculio|beneficio|meio salario|metade do salario|b ?36|"
+                                       r"b ?94|vitalicio|todo mes|mensal\w*|aposent\w*)\b")
+
+
 def _data_sem_prova(chave: str, trecho_normalizado: str) -> bool:
     # Só um número ("11", "2019") é resposta curta à pergunta da data (regra 3 do extrator): vale.
     return (chave in CAMPOS_DE_DATA and not re.fullmatch(r"\d{1,4}", trecho_normalizado)
@@ -286,6 +290,12 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
             continue
         elif not trecho_normalizado or trecho_normalizado not in base:
             extracao.rejeitados.append({**item, "motivo": "trecho_nao_encontrado"})
+        elif chave == "ja_recebe_auxilio_acidente" and str(valor) == "sim" \
+                and not _FALA_DO_AUXILIO_RECEBIDO.search(trecho_normalizado):
+            # 17/12 (Claudio 18c77ff0): "Mas já recebi" respondia ao seguro-desemprego e virou "já recebe o
+            # auxílio-acidente"; a IA desqualificou com motivo inventado. Sem falar do benefício no trecho, não vale
+            # (o "sim" curto à pergunta do auxílio-acidente é ligado pelo código, não por aqui).
+            extracao.rejeitados.append({**item, "motivo": "beneficio_nao_citado"})
         elif _mes_sem_prova(chave, trecho_normalizado):
             extracao.rejeitados.append({**item, "motivo": "mes_sem_prova"})
         elif _data_sem_prova(chave, trecho_normalizado):
@@ -297,6 +307,9 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
             # Simulação Karina (16/12): o texto pronto do anúncio ("Quero falar com um especialista em BPC/LOAS negado")
             # virava pedido_bpc = negado e o lead que nunca pediu ia para a equipe como "pedido negado".
             extracao.rejeitados.append({**item, "motivo": "texto_de_anuncio"})
+        elif chave == "email" and "@" not in str(valor) and (consertado := _email_sem_arroba_consertado(valor)):
+            if fatos_conhecidos.get(chave) != consertado:
+                extracao.fatos.append(FatoExtraido(chave, consertado, trecho))
         elif chave == "email" and "@" not in str(valor):
             # "não tenho", "não uso": gravado em email, o contrato pedia a correção ao lead sem fim.
             extracao.rejeitados.append({**item, "motivo": "email_sem_arroba"})
@@ -315,12 +328,27 @@ _CHAVES_DE_NOME = ("nome", "nome_completo", "acidentado_nome", "beneficiario_nom
 # 16/12 (lead real, Alves 423254b1): "Realmatismo glonico me trapalha muito trabalhar" (a doença, escrita errada) virou o
 # nome; a IA chamou o lead de "Realmatismo". Nome tirado de um trecho que conta dor, doença ou o que atrapalha não é nome.
 _FRASE_NAO_DE_NOME = frozenset("""trapalha atrapalha atrapalham atrapalhando trabalhar doi doem dor dores sinto sentindo
-problema problemas doenca doencas muito bati cai sofri quebrei fiquei machuquei aconteceu trabalhando procurei""".split())
+problema problemas doenca doencas muito bati cai sofri quebrei fiquei machuquei aconteceu trabalhando procurei
+cep rua avenida bairro endereco lembro""".split())
+# 17/12: "Sou morador de PORTO NACIONAL" virou o nome ("Bom dia, Morador!"); "Joel souza dos reis o cep não lembro"
+# (a rua, pedida no endereço) trocou o nome da lead. Palavra que não é de nome no próprio valor também recusa.
+_VALOR_NAO_E_NOME = frozenset("""morador moradora moro resido residente sou rua avenida travessa cep bairro""".split())
 
 
 def _nome_tirado_de_frase(valor: str, trecho_normalizado: str) -> bool:
     do_nome = set(normalizar(valor).split())
-    return bool((set(trecho_normalizado.split()) - do_nome) & _FRASE_NAO_DE_NOME)
+    return bool(do_nome & _VALOR_NAO_E_NOME) or bool((set(trecho_normalizado.split()) - do_nome) & _FRASE_NAO_DE_NOME)
+
+
+# 17/12 (Elson 61a8ba67): "fulanodetal2016gmail.com" foi ao resumo do contrato sem o @. Provedor conhecido no
+# fim: o @ volta antes dele (o lead confere no resumo).
+_PROVEDOR_SEM_ARROBA = re.compile(r"^([a-z0-9._%+-]+?)((?:gmail|hotmail|outlook|yahoo|icloud|live|bol|uol|terra)\."
+                                  r"com(?:\.br)?)$", re.I)
+
+
+def _email_sem_arroba_consertado(valor: str) -> str | None:
+    achado = _PROVEDOR_SEM_ARROBA.match(str(valor or "").strip().replace(" ", ""))
+    return f"{achado.group(1)}@{achado.group(2)}" if achado and achado.group(1) else None
 
 
 # Teto de tokens de saída do extrator. A saída é curta (alguns fatos com o trecho); numa rodada real o modelo entrou em

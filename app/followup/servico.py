@@ -217,6 +217,11 @@ def _etapas_de_conversa(lead: dict[str, Any]) -> set[str]:
     return {e.codigo for e in produto.etapas if e.tipo == "conversa" and e.codigo != "desqualificado"}
 
 
+def _e_auxilio_acidente(lead: dict[str, Any]) -> bool:
+    texto = (str(lead.get("produto") or "") + str((lead.get("config_agente") or {}).get("catalogo") or "")).lower()
+    return "acidente" in texto
+
+
 def _nome_da_etapa(lead: dict[str, Any]) -> str:
     from app.cerebro import produto as produtos
     codigo = lead.get("etapa") or ""
@@ -462,6 +467,25 @@ class Disparador:
             # {{DIAS PAUSA LUTO}} dias para depois (padrão 7); se o lead escrever antes, a conversa segue normal.
             return await self._adiar(f, config, agente_fu.Decisao("adiar_followup", agente_fu.horas_do_luto(lead),
                                                                   agente_fu.MOTIVO_LUTO, decidiu=True), ultima_fala)
+        if agente_fu.nao_quer_contato(historico):
+            return await self._fechar(f, "cancelado", "lead_pediu_para_parar", evento=(
+                "lead", "Retomada não enviada: o lead pediu para parar/bloquear ou disse que escreveu sem querer."),
+                gravidade="info")
+        if agente_fu.disse_que_nao_teve_acidente(historico) and _e_auxilio_acidente(lead):
+            return await self._fechar(f, "cancelado", "lead_sem_acidente", evento=(
+                "lead", "Retomada não enviada: o lead disse que não teve acidente (o Auxílio-Acidente não cabe)."),
+                gravidade="info")
+        falas_finais = agente_fu.falas_finais_do_lead(historico)
+        if agente_fu.presencial_ou_desistiu(falas_finais):
+            return await self._fechar(f, "cancelado", "lead_quer_presencial", evento=(
+                "lead", "Retomada não enviada: o lead disse que quer atendimento presencial ou que não segue pelo "
+                        "online. A equipe decide se chama; a cadência volta na próxima resposta da IA."), gravidade="info")
+        if (ate := agente_fu.espera_com_data(falas_finais, agora().astimezone(_fuso()))) is not None:
+            horas = (ate - agora().astimezone(_fuso())).total_seconds() / 3600
+            if horas >= agente_fu.ADIAR_MIN_H:
+                return await self._adiar(f, config, agente_fu.Decisao("adiar_followup", horas,
+                                                                      "lead pediu para esperar até uma data",
+                                                                      decidiu=True), ultima_fala)
         if agente_fu.recusa_na_fala(ultima_fala):
             return await self._fechar(f, "cancelado", "lead_recusou_seguir", evento=(
                 "lead", "Retomada não enviada: na última mensagem o lead disse que não quer seguir ou que ele mesmo "

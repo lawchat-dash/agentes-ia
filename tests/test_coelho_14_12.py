@@ -105,3 +105,34 @@ def test_recorte_que_tira_tudo_sem_reserva_manda_a_resposta_original(monkeypatch
     final = turno._sem_o_barrado(e, saida, tentativa, [tentativa], "", False, AA, "sdr")
     assert final == original
     assert any(ev.get("origem") == "original" or "original" in str(ev) for ev in saida.eventos)
+
+
+def _doc(novas, pergunta="Você tem algum documento médico desse acidente, como exame, laudo ou prontuário?", fatos=None):
+    e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", novas=novas, fatos={},
+                      historico=[{"autor": "lead", "texto": "Rompi ligamento"}, {"autor": "você", "texto": pergunta}])
+    s = turno.Saida(fatos_depois=dict(fatos or {}), fatos_novos=[])
+    turno._documento_medico_pela_resposta(e, s)
+    return s.fatos_depois.get("documento_medico")
+
+
+def test_acidente_antigo_sem_documento_desqualifica_em_todo_auxilio():
+    """Dono, 17/12 (Coelho, lead real): acidente de quase 30 anos, "Não tenho mais" o documento, e o contrato saiu."""
+    assert _doc(["Foi há quase 30 anos", "Não tenho mais N"]) == "nao"
+    assert _doc(["Não"]) == "nao"
+    assert _doc(["não tenho o laudo"]) == "nao"
+    assert _doc(["Não sei, vou procurar"]) is None
+    assert _doc(["Tenho sim, o raio-x"]) is None
+    assert _doc(["Não"], pergunta="Você estava de carteira assinada?") is None
+    assert _doc(["Não"], fatos={"documento_medico": "sim"}) == "sim"
+    # Sem a opção do agente: só o acidente antigo (20 anos ou mais) desqualifica.
+    assert catalogo.motivo_vale(AA.config, "documento_medico", "nao", {"acidente_ano": 1996})
+    assert not catalogo.motivo_vale(AA.config, "documento_medico", "nao", {"acidente_ano": 2020})
+    assert not catalogo.motivo_vale(AA.config, "documento_medico", "nao_sabe", {"acidente_ano": 1996})
+    assert _sdr_antigo() is not None
+
+
+def _sdr_antigo():
+    e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", novas=["Não tenho mais"], historico=[], fatos={})
+    s = turno.Saida(fatos_depois={"documento_medico": "nao", "acidente_ano": 1996},
+                    fatos_novos=[{"chave": "documento_medico", "valor": "nao", "trecho": "Não tenho mais"}])
+    return turno._desqualificacao_no_closer(e, AA, s, "sdr", DESTINOS)

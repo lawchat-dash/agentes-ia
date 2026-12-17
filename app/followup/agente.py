@@ -168,6 +168,86 @@ def espera_na_fala(texto: str | None) -> float | None:
     return next((horas for padrao, horas in _ESPERA if padrao.search(t)), None)
 
 
+# 17/12 (juiz da manhã): retomadas diárias para quem já tinha dito quando volta ou que não segue online. DR PREV
+# eeb57b90: "cirurgia marcada pra dia 21 de dezembro... deixa eu me recuperar"; Meire 79d35c1a: "a licença termina dia
+# 19 de janeiro, quero começar no final da licença"; DR PREV e277bc0a: "não vou mais ficar com vc porque é online, eu
+# gosto pessoalmente"; Paloma 6e958e08: "Eu quero falar pessoalmente / sem ver vocês sem condição". A fala ficava 2 ou 3
+# toques para trás e só a última fala era lida. Agora as 2 últimas falas do lead decidem, em qualquer toque.
+_MESES = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio": 5, "junho": 6, "julho": 7, "agosto": 8,
+          "setembro": 9, "outubro": 10, "novembro": 11, "dezembro": 12}
+_DATA_DITA = re.compile(r"\b(?:dia )?(\d{1,2})(?:\s*(?:de\s+)?(" + "|".join(_MESES) + r")\b|/(\d{1,2})\b)")
+_CONTEXTO_DE_ESPERA = re.compile(r"\b(?:licenca|cirurgia|operac\w*|operar|recuper\w*|termin\w*|acab\w*|depois|quando|"
+                                 r"so (?:em|no|na|a partir)|a partir|voltar|retorn\w*)\b")
+_FIM_DO_ANO = re.compile(r"\b(?:fim|final) do ano\b|\bano que vem\b|\bdepois das festas\b|\bem janeiro\b")
+_SEM_DATA_30_DIAS = re.compile(r"\b(?:fim|final|termin\w*|acab\w*) (?:da|a|minha) licenca\b|\bdepois da (?:cirurgia|operacao)\b|"
+                               r"\bquando (?:eu )?(?:me )?recuper\w*\b|\bdeixa eu (?:me )?recuperar\b")
+_PRESENCIAL_OU_DESISTIU = re.compile(
+    r"\b(?:quero|prefiro|gostaria|gosto)\b[^.!?]{0,25}\bpessoalmente\b|\bso (?:presencial|pessoalmente)\b|"
+    r"\bnao (?:gosto|quero)\b[^.!?]{0,20}\bonline\b|\bporque e online\b|\bsem ver voces\b|"
+    r"\bnao vou mais (?:ficar|continuar|seguir)\b")
+
+
+# 17/12 (tarde): Fabrício b3b7b568 ("Me bloqueia, eu não quero nada") e b7c1f62e (pediu para bloquear) receberam
+# retomada; 90fa3c83 ("mandei mensagem sem querer") ouviu "trato seu caso como prioridade"; Elson c7d8f895 (câncer, "não
+# foi acidente") e Fabrício 4d6454e3 ("não sofri acidente") seguiram recebendo a venda do Auxílio-Acidente. Valem em
+# qualquer fala do lead, não só na última.
+_NAO_QUER_CONTATO = re.compile(
+    r"\bme bloque\w*|\bbloque(?:ar|ia|ie|iem|a) (?:esse|este|o|meu)? ?(?:numero|contato)\b|\bnao quero nada\b|"
+    r"\bpar[ae]m? de (?:me )?(?:mandar|enviar|chamar)\b|\bnao (?:me )?(?:mand|envi)(?:a|e|em) mais\b|"
+    r"\b(?:mandei|enviei|foi) (?:a |uma |essa )?(?:mensagem )?sem querer\b|\bnumero errado\b|\bfoi engano\b|"
+    r"\bmandei por engano\b")
+_SEM_ACIDENTE = re.compile(r"\bnao (?:tive|sofri|teve|foi|houve|aconteceu|sofreu) (?:nenhum |um |de )?acidente\b|"
+                           r"\bnunca (?:tive|sofri) (?:nenhum )?acidente\b|\bnao e (?:caso de |de )?acidente\b")
+
+
+def nao_quer_contato(historico: list[dict[str, Any]]) -> bool:
+    """O lead pediu para bloquear/parar de mandar ou disse que escreveu sem querer, em qualquer fala."""
+    return any(_NAO_QUER_CONTATO.search(_normal(m.get("texto"))) for m in historico or [] if m.get("autor") == "lead")
+
+
+def disse_que_nao_teve_acidente(historico: list[dict[str, Any]]) -> bool:
+    return any(_SEM_ACIDENTE.search(_normal(m.get("texto"))) for m in historico or [] if m.get("autor") == "lead")
+
+
+def falas_finais_do_lead(historico: list[dict[str, Any]]) -> str:
+    """As 2 últimas falas do lead, juntas (o pedido de espera costuma vir em duas mensagens seguidas)."""
+    falas = [str(m.get("texto") or "") for m in historico or [] if m.get("autor") == "lead"]
+    return " ".join(falas[-2:])
+
+
+def presencial_ou_desistiu(texto: str | None) -> bool:
+    """O lead disse que só quer atendimento presencial ou que não vai mais seguir pelo online."""
+    return bool(_PRESENCIAL_OU_DESISTIU.search(_normal(texto)))
+
+
+def espera_com_data(texto: str | None, agora: Any) -> Any | None:
+    """Até quando o lead pediu para esperar: a data dita com contexto de espera (licença, cirurgia, "depois do dia"),
+    mais 14 dias se falou em se recuperar; "fim do ano"/"ano que vem" = 5 de janeiro; licença ou cirurgia sem data =
+    30 dias. None se não pediu ou se a data já passou."""
+    from datetime import timedelta
+
+    t = _normal(texto)
+    alvo = None
+    if _CONTEXTO_DE_ESPERA.search(t) and (achado := _DATA_DITA.search(t)):
+        dia = int(achado.group(1))
+        mes = _MESES.get(achado.group(2) or "") or int(achado.group(3) or 0)
+        if 1 <= dia <= 31 and 1 <= mes <= 12:
+            try:
+                alvo = agora.replace(month=mes, day=dia, hour=9, minute=0, second=0, microsecond=0)
+            except ValueError:
+                alvo = None
+            if alvo is not None and alvo < agora - timedelta(days=60):
+                alvo = alvo.replace(year=alvo.year + 1)
+            if alvo is not None and re.search(r"\brecuper", t):
+                alvo += timedelta(days=14)
+    if alvo is None and _FIM_DO_ANO.search(t):
+        alvo = agora.replace(year=agora.year + (1 if agora.month >= 2 else 0), month=1, day=5, hour=9, minute=0,
+                             second=0, microsecond=0)
+    if alvo is None and _SEM_DATA_30_DIAS.search(t):
+        alvo = agora + timedelta(days=30)
+    return alvo if alvo is not None and alvo > agora else None
+
+
 def horas_do_luto(lead: dict[str, Any]) -> float:
     """{{DIAS PAUSA LUTO}} dos Dados do escritório × 24 h (padrão 7 dias = 168 h), dentro de ADIAR_MAX_H."""
     try:
@@ -374,6 +454,11 @@ def pergunta_pendente(historico: list[dict[str, Any]]) -> str:
     return ""
 
 
+def _calado_desde_as_perguntas(historico: list[dict[str, Any]]) -> bool:
+    """O lead não disse nada depois de pelo menos 2 perguntas da casa (todas depois da última fala dele)."""
+    return sum(1 for t in _da_casa_depois_do_lead(historico) if "?" in t) >= 2
+
+
 def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str:
     """Linha do sistema com o ponto exato da retomada: a pergunta pendente e, no Closer, se os honorários já foram
     apresentados (antes deles não se pede a ficha)."""
@@ -381,7 +466,17 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str
 
     pendente = pergunta_pendente(historico)
     linhas = []
-    if esgotada := insistencia.pergunta_esgotada(historico):
+    esgotada = insistencia.pergunta_esgotada(historico)
+    if esgotada and _calado_desde_as_perguntas(historico):
+        # 17/12 (manhã, ~10 leads: Elson a3c163c0, Paloma 2cb1b62b, Viana 00d89078...): o lead nunca respondeu a data do
+        # acidente e o toque veio "Tudo bem, sem problema se não lembrar a data... estava de carteira assinada?" ou "Só
+        # falta você me contar a limitação", como se o resto tivesse sido respondido. Calado não é "não lembro".
+        linhas.append("A pessoa não respondeu NADA às suas últimas perguntas. Não repita a pergunta e NÃO passe para a "
+                      "próxima do roteiro; não aja como se ela tivesse respondido ou dito que não lembra (nada de "
+                      "\"Tudo bem\", \"Sem problema\", \"Tá certo\", \"Só falta\"). Mande uma retomada curta e leve, "
+                      "sem pergunta do roteiro: pergunte se ela ainda quer ajuda com o caso.")
+        pendente = ""
+    elif esgotada:
         # 14/12 (Alves 3766461c, Karina c599f789, Elson f2c713d5): o mês do acidente e o nome cobrados pela 3ª, 4ª vez.
         # A mesma pergunta vai no máximo 2 vezes na conversa: depois, segue o roteiro com o que já tem.
         linhas.append(f"A pergunta \"{esgotada[0]}\" já foi feita {esgotada[1]} vezes e a pessoa não respondeu: NÃO a "
@@ -391,7 +486,7 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str
     elif pendente:
         linhas.append(f"PERGUNTA PENDENTE (a última que você fez e a pessoa não respondeu): \"{pendente}\". Retome "
                       "ESTA pergunta, com outras palavras. Não pule para a próxima pergunta do roteiro e não aja como se "
-                      "a pessoa tivesse respondido (nada de \"Tá certo\", \"Perfeito\" ou \"Ótimo\" no começo).")
+                      "a pessoa tivesse respondido (nada de \"Tá certo\", \"Tudo bem\", \"Perfeito\" ou \"Ótimo\" no começo).")
     elif _da_casa_depois_do_lead(historico):
         linhas.append("A pessoa não respondeu nada depois da sua última mensagem: não aja como se ela tivesse respondido "
                       "(nada de \"Tá certo\", \"Perfeito\" ou \"Ótimo\" no começo).")

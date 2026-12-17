@@ -751,6 +751,9 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             _crianca_mora_com_pela_resposta(entrada, saida)
             _guarda_pela_resposta(entrada, saida)
             _limitacao_pela_resposta(entrada, saida)
+        if _familia(produto) == "auxilio_acidente":
+            _documento_medico_pela_resposta(entrada, saida)
+        _nome_completo_pelo_nome(saida)
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
     _nome_so_do_audio(entrada, saida)
@@ -1633,6 +1636,19 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 fala=veredito[:160])))
         if destino == "closer" and _familia(produto) == "auxilio_acidente" and _doenca_sem_acidente(entrada):
             guardas.append(_Guarda("doenca_sem_acidente", ORIENTACAO_DOENCA_SEM_ACIDENTE))
+        elif (etapa == "sdr" and destino in (None, "", "sdr") and _familia(produto) == "auxilio_acidente"
+              and _doenca_sem_acidente(entrada) and _segue_triagem_do_acidente(textos_ditos)):
+            # 17/12 (Elson 435c1409): "hipertensão e problema cardíaco, pode ser que me possa aposentar" e a IA seguiu
+            # cobrando a data do acidente e a carteira na época do acidente, 4 dias seguidos.
+            guardas.append(_Guarda("doenca_sem_acidente_no_sdr", ORIENTACAO_DOENCA_SEM_ACIDENTE_NO_SDR))
+        if (destino == "closer" and etapa in ("sdr", "periododegraca") and _familia(produto) == "auxilio_acidente"
+                and saida.fatos_depois.get("documento_medico") in (None, "")
+                and catalogo_sem_documento_desqualifica(produto, saida)):
+            # 17/12 (Meire a210a1bb, acidente de 2003): foi até a formalização sem a pergunta do documento médico, que
+            # decide o caso antigo (e todo caso do Coelho, f8184664).
+            guardas.append(_Guarda("closer_sem_perguntar_documento", ORIENTACAO_PERGUNTE_DOCUMENTO))
+        if falta := _diz_que_ja_tem_dado(saida, textos_ditos):
+            guardas.append(_Guarda("diz_que_ja_tem_dado", ORIENTACAO_DIZ_QUE_JA_TEM.format(dado=falta)))
         if presumido := _presume_o_que_o_lead_nao_disse(entrada, textos_ditos):
             guardas.append(_Guarda("presumiu_o_que_o_lead_nao_disse", ORIENTACAO_PRESUMIU.format(frase=presumido[:160])))
         if _advogado_negado(saida, destino, etapa, textos_ditos, entrada):
@@ -5508,6 +5524,59 @@ def _limitacao_pela_resposta(entrada: Entrada, saida: Saida) -> None:
     saida.fatos_novos.append({"chave": "sequela", "valor": "sim", "trecho": " ".join(entrada.novas).strip()[:200],
                               "fonte": "extrator"})
     saida.fatos_depois["sequela"] = "sim"
+
+
+# Lead real (Coelho, 16/12): "Você tem algum documento médico desse acidente?" -> "Foi há quase 30 anos / Não tenho
+# mais" e o extrator não gravou documento_medico; a trava de desqualificar não viu o "não" e o contrato saiu.
+_PERGUNTOU_DOCUMENTO_MEDICO = re.compile(r"\b(?:documento|laudo|atestado|exame|prontuario|relatorio)s?\b.{0,40}"
+                                         r"\b(?:medic|acidente|epoca|hospital)|\bdocumento medico\b")
+_NAO_TEM_DOCUMENTO = re.compile(r"^(?:nao|n|nada|nenhum\w*)\b|\bnao (?:tenho|tem|possuo|guardei|ficou)\b|\bperdi\b|"
+                                r"\bjoguei fora\b|\bnenhum (?:documento|papel|laudo)\b|\bnao fui (?:ao|no|a) "
+                                r"(?:medico|hospital|posto)\b")
+_TALVEZ_TENHA_DOCUMENTO = re.compile(r"\bnao sei\b|\bvou (?:procurar|ver|olhar|atras)\b|\bhospital (?:tem|deve)\b|"
+                                     r"\bacho que (?:tenho|tem)\b|\bpreciso (?:ver|procurar)\b|\btalvez\b|\bsim\b|"
+                                     r"(?<!nao )\btenho (?:sim|o|a|um|uma|os|as)\b")
+
+
+ORIENTACAO_PERGUNTE_DOCUMENTO = (
+    "Antes de passar para o Closer, falta saber se existe algum documento médico da época do acidente (atestado, "
+    "exame, raio-x, laudo, ficha do hospital ou posto), que decide este caso. Não passe agora e não diga que pode "
+    "ajudar: deixe transferir_para vazio e pergunte só isso, curto.")
+
+
+def catalogo_sem_documento_desqualifica(produto: Any, saida: Saida) -> bool:
+    from app.cerebro import catalogo
+
+    return catalogo.sem_documento_desqualifica(getattr(produto, "config", {}) or {}, saida.fatos_depois)
+
+
+def _nome_completo_pelo_nome(saida: Saida) -> None:
+    """17/12 (Fabrício 50134432): "meu nome completo é Marcelo Antunes Ribeiro" ficou só em nome e o contrato pediu o
+    nome completo de novo. Nome com 3 palavras ou mais vale como nome completo quando este ainda não existe."""
+    if saida.fatos_depois.get("nome_completo") not in (None, ""):
+        return
+    nome = str(saida.fatos_depois.get("nome") or "").strip()
+    palavras = [p for p in nome.split() if re.fullmatch(r"[^\W\d_]+", p)]
+    if len(palavras) < 3 or len(palavras) != len(nome.split()):
+        return
+    saida.fatos_novos.append({"chave": "nome_completo", "valor": nome, "trecho": nome, "fonte": "extrator"})
+    saida.fatos_depois["nome_completo"] = nome
+
+
+def _documento_medico_pela_resposta(entrada: Entrada, saida: Saida) -> None:
+    """Auxílio-Acidente: "não"/"não tenho mais" logo depois da pergunta do documento médico grava documento_medico = nao."""
+    if saida.fatos_depois.get("documento_medico") not in (None, ""):
+        return
+    if not _PERGUNTOU_DOCUMENTO_MEDICO.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+        return
+    falas = [normalizar_texto(t or "").strip() for t in entrada.novas or []]
+    resposta = " ".join(falas)
+    if not resposta or _TALVEZ_TENHA_DOCUMENTO.search(resposta) \
+            or not any(_NAO_TEM_DOCUMENTO.search(f) for f in falas):
+        return
+    saida.fatos_novos.append({"chave": "documento_medico", "valor": "nao",
+                              "trecho": " ".join(entrada.novas).strip()[:200], "fonte": "extrator"})
+    saida.fatos_depois["documento_medico"] = "nao"
 
 
 _FRASE_PROIBIDA_BPC = re.compile(r"\bnao garante\w*\b|\bsozinh[oa]s? nao\b|\bpor si sos?\b|\bnao (?:e|seria|conta como) "
@@ -10594,7 +10663,7 @@ ORIENTACAO_PERIODO_COBERTO_PARADO = (
 def _promete_seguir_sem_documento(produto: Any, saida: Saida, textos: list[str]) -> bool:
     from app.cerebro import catalogo
 
-    return (catalogo.desqualifica_sem_documento_medico(getattr(produto, "config", {}) or {})
+    return (catalogo.sem_documento_desqualifica(getattr(produto, "config", {}) or {}, saida.fatos_depois)
             and str(saida.fatos_depois.get("documento_medico") or "") == "nao"
             and any(_SEGUE_SEM_DOCUMENTO.search(normalizar_texto(t or "")) for t in textos))
 
@@ -10738,7 +10807,9 @@ def _equipe_disse_que_nao_segue(entrada: Entrada) -> str | None:
     return None
 
 
-_PRESUNCAO = re.compile(r"\bvou (?:considerar|entender|assumir) que\b")
+# 17/12 (Gasparotto 96287c78): "Vou considerar o número que você já informou" sem número nenhum na conversa.
+_PRESUNCAO = re.compile(r"\bvou (?:considerar|assumir) (?:que|o|a|os|as|esse|essa|esses|essas|seu|sua|seus|suas)\b|"
+                        r"\bvou entender que\b")
 _JA_PEDIU_NA_FALA = re.compile(r"\bcomo (?:voce|vc) ja (?:pediu|deu entrada|fez o pedido|entrou com o pedido)\b")
 _LEAD_FALOU_DE_PEDIDO = re.compile(r"\b(?:pedi|pedimos|dei entrada|demos entrada|entrei com|entramos com|fiz o pedido|"
                                    r"fizemos o pedido|ja pedi|negad\w*|indeferid\w*|em analise)\b")
@@ -10775,6 +10846,48 @@ ORIENTACAO_DOENCA_SEM_ACIDENTE = (
     "um acidente: pelo roteiro isso não é Auxílio-Acidente. Não passe para o Closer nem diga que pode ajudar neste "
     "benefício. Se ele quer tratar desse problema de saúde (auxílio-doença, aposentadoria por incapacidade), siga "
     "ASSUNTOS FORA DO AUXÍLIO-ACIDENTE (outrobeneficio); se não, marque transferir_para = \"desqualificado\".")
+
+
+ORIENTACAO_DOENCA_SEM_ACIDENTE_NO_SDR = (
+    "Pelo que o lead contou até aqui, é um problema de saúde (coração, AVC, câncer ou doença sem ligação com o trabalho) "
+    "e ele não falou de nenhum acidente. Não pergunte data, carteira nem profissão \"na época do acidente\" como se "
+    "houvesse um. Se você ainda não perguntou, pergunte uma vez, curto, se aconteceu algum acidente (queda, batida, "
+    "acidente no trabalho ou de trânsito) ou se o problema veio do trabalho. Se ele já disse que não, siga ASSUNTOS FORA "
+    "DO AUXÍLIO-ACIDENTE (outrobeneficio) se ele quer tratar desse problema de saúde; se não, transferir_para = "
+    "\"desqualificado\".")
+_TRIAGEM_DO_ACIDENTE = re.compile(r"\b(?:epoca do acidente|data do acidente|quando (?:foi|aconteceu) o acidente|"
+                                  r"(?:mes|ano) (?:e (?:o )?ano )?(?:que )?aconteceu o acidente|o acidente deixou)\b")
+_PERGUNTA_SE_HOUVE_ACIDENTE = re.compile(r"\b(?:teve|houve|aconteceu|sofreu) (?:algum|um) acidente\b")
+
+
+def _segue_triagem_do_acidente(textos: list[str]) -> bool:
+    texto = normalizar_texto(" ".join(t or "" for t in textos))
+    return bool(_TRIAGEM_DO_ACIDENTE.search(texto)) and not _PERGUNTA_SE_HOUVE_ACIDENTE.search(texto)
+
+
+# 17/12 (Fabrício 50134432): "seu nome, CPF e endereço já estão aqui" sem o CPF anotado; minutos depois a IA pediu o
+# nome completo e o CPF, e o lead já reclamava de repetir os dados.
+_DIZ_QUE_JA_TEM = re.compile(r"\b(?:nome|cpf|endereco|dados)\b[^.?!]{0,60}\bja (?:estao|esta|tenho|temos|foram|foi|"
+                             r"recebi|anotei|registrei)\b(?! (?:faltando|pendente))")
+_DADO_E_FATO = (("nome", ("nome_completo", "nome")), ("cpf", ("cpf",)), ("endereco", ("endereco", "cep")))
+ORIENTACAO_DIZ_QUE_JA_TEM = (
+    "Você disse ao lead que já tem {dado}, mas isso NÃO está anotado nos fatos. Não diga que já tem; se precisar desse "
+    "dado, peça uma vez, de forma simples (\"Pra eu não errar no contrato, me confirma {dado}?\").")
+
+
+def _diz_que_ja_tem_dado(saida: Saida, textos: list[str]) -> str | None:
+    fatos = saida.fatos_depois
+    for t in textos:
+        n = normalizar_texto(t or "")
+        if not _DIZ_QUE_JA_TEM.search(n):
+            continue
+        falta = [rotulo for rotulo, chaves in _DADO_E_FATO
+                 if re.search(rf"\b{rotulo}\b", n) and not any(fatos.get(c) not in (None, "") for c in chaves)]
+        if re.search(r"\bdados\b", n) and not any(re.search(rf"\b{r}\b", n) for r, _ in _DADO_E_FATO):
+            falta = [r for r, chaves in _DADO_E_FATO if not any(fatos.get(c) not in (None, "") for c in chaves)]
+        if falta:
+            return ", ".join("o CPF" if f == "cpf" else f"o {f}" for f in falta)
+    return None
 
 
 def _doenca_sem_acidente(entrada: Entrada) -> bool:
