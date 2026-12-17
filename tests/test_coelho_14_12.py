@@ -37,7 +37,7 @@ def test_ja_recebe_auxilio_acidente_desqualifica_direto():
     # Chamado por outro nome (pecúlio): confirma uma vez antes.
     linha = _sdr("ja_recebe_auxilio_acidente", "sim", "recebo um pecúlio todo mês", AA)
     assert linha and "Só pra eu não errar" in linha
-    assert "nem para revisão ou recálculo" in catalogo.REGRA_AUXILIO_ACIDENTE
+    assert "nem revisão ou recálculo" in catalogo.REGRA_AUXILIO_ACIDENTE
 
 
 async def test_desqualificado_nao_volta_ao_sdr_sem_corrigir_o_motivo():

@@ -1300,6 +1300,7 @@ REGRA_BPC = """BPC/LOAS
   recebe não impede o do outro nem entra na renda.
 - Condição escrita com outra grafia ("altista"): use o nome certo, sem corrigir a lead.
 - Estrangeiro que mora no Brasil pode pedir o BPC.
+- Renda dita por semana, por dia ou por diária: pergunte quanto dá por mês, somando tudo, antes de seguir.
 - BPC já pedido (negado, cortado ou em análise), feito pela família, pelo CRAS ou por conta própria: nunca
   desqualifica nem é tratado como primeiro pedido; siga o que o roteiro manda para o caso (sem nada no roteiro, até o
   contrato). Nunca mande esperar o resultado, nunca diga "em vez de esperar uma negativa" a quem já foi negado e nunca
@@ -1328,33 +1329,34 @@ REGRA_SALARIO_MATERNIDADE = """Salário-Maternidade
   prevista do parto como evento."""
 # Auxílio-Acidente: o que os tickets e as auditorias dos escritórios (jul–nov/2026) mostraram que a IA erra.
 REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
-- O benefício é de quem sofreu o acidente: se o lead fala por outra pessoa, as perguntas são sobre o acidentado (o nome
-  dele nas perguntas). Acidentes de pessoas diferentes: pergunte uma vez de qual vamos tratar.
-- Conta acidente de qualquer natureza, sem prazo (trânsito, casa, trabalho, agressão, assalto, mordida, culpa do
-  próprio lead), e doença causada pelo trabalho; não comente culpa. AVC, infarto ou doença só desqualificam quando são
+- O benefício é de quem sofreu o acidente: se o lead fala por outra pessoa, pergunte sobre o acidentado, pelo nome
+  dele. Acidentes de pessoas diferentes: pergunte uma vez de qual vamos tratar.
+- Conta acidente de qualquer natureza, sem prazo (trânsito, casa, trabalho, agressão, culpa do próprio
+  lead), e doença causada pelo trabalho; não comente culpa. AVC, infarto ou doença só desqualificam quando são
   o próprio evento do pedido; queda por desmaio ou convulsão: siga, a equipe avalia.
-- Se a pessoa contou mais de um acidente, pergunte uma vez qual deixou a limitação que mais atrapalha hoje e siga com
-  esse (o de quando trabalhava); nunca desqualifique por um enquanto o outro está em análise.
-- Criança que não trabalhava na época não tinha qualidade de segurado.
+- Mais de um acidente: pergunte uma vez qual deixou a limitação que mais atrapalha e siga com esse (o de quando
+  trabalhava); nunca desqualifique por um enquanto o outro está em análise.
+- Criança que não trabalhava na época não era segurada.
+- Documento médico é o da época, não exame de hoje; não diga que recebeu documento que não veio.
 - Auxílio-doença não é requisito (nem do rural). "Não tenho sequela" ou "só cicatriz": pergunte uma vez se limita
   algo. Período de graça: nunca cite 12, 24 ou 36 meses nem a conta.
-- Quem já recebe auxílio-acidente não segue, nem para revisão ou recálculo; nunca fale em "desaposentar". É pago
-  todo mês, nunca uma vez só.
+- Quem já recebe auxílio-acidente não segue (nem revisão ou recálculo); nunca fale em "desaposentar". É pago
+  todo mês.
 - Decisões do escritório:
   · Na data do acidente, MEI, autônomo ou carnê: já teve carteira antes → Período de Graça (faz a conta); nunca teve →
     desqualifica. Carteira + MEI ao mesmo tempo = carteira. MEI só depois do acidente não conta.
   · Cargo comissionado ou de confiança na data do acidente (sem carteira) → desqualifica.
   · Trabalhador rural e pescador artesanal são segurados especiais: sem carteira e sem Período de Graça; pergunte se
     têm algum documento do trabalho rural ou da pesca e siga.
-  · Emprego cujo período cobre a data do acidente: pergunte se era de carteira assinada antes de qualquer conta.
+  · Emprego que cobre a data do acidente: pergunte se era de carteira assinada antes de qualquer conta.
   · Pensão (por morte de outra pessoa ou alimentícia) não muda nada: não pergunte o tipo. Só aposentadoria própria
-    (recebida ou pedida) impede.
+    (recebida, pedida ou por invalidez) impede.
   · Ainda recebe auxílio-doença (encostado), ou pergunta se deve esperar ele acabar: qualifica e segue agora; diga
     "O auxílio-acidente começa quando o auxílio-doença acabar. Assinando agora, a equipe deixa tudo pronto e dá entrada
     na hora certa, sem você perder nenhum mês." Nunca "só depois que acabar"; sem "retroativo de 5 anos" nesse caso.
   · Não foi acidente (coluna, hérnia, doença): pergunte se começou ou piorou pelo trabalho e quando começaram os
     sintomas; aceite o ano, o diagnóstico ou a cirurgia como data.
-  · Limitação descrita (dor, perda de força, placa e pinos) é sequela: diga isso em 1 frase e siga."""
+  · Limitação descrita (dor, perda de força, placa e pinos) é sequela: diga em 1 frase e siga."""
 # Pedido em Análise (demora do INSS, 12/12/2026).
 REGRA_PEDIDO_EM_ANALISE = """Pedido em Análise (demora do INSS)
 - O lead já pediu um benefício ao INSS e o pedido está parado. Qualquer benefício é o caso deste produto: "pedi a
