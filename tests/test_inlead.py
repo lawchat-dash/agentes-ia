@@ -185,3 +185,18 @@ async def test_webhook_guarda_no_log_ate_o_aviso_ignorado(monkeypatch):
     assert gravados[0]["payload"] == ANDRE and gravados[0]["referencia"] == id_link
     assert gravados[0]["id_escritorio"] == "22222222-2222-4222-8222-222222222222"
     assert gravados[1]["status"] == "erro" and gravados[1]["payload"] is None
+
+
+def test_nome_da_mensagem_aprovada_sai_mesmo_sem_a_lista_de_parametros():
+    """17/12, Sousa & Costa: 'Olá, *[NOME]* tudo bem?...' pode vir da Helena sem params; o n8n mandava {NOME: nome}."""
+    from app import inlead
+    from app.followup import regras
+    modelo = {"id": "85747ca9", "texto": "Olá, *[NOME]* tudo bem? Recebemos seu formulário preenchido, vamos dar continuidade?",
+              "parametros": []}
+    assert inlead.parametros_declarados(modelo) == ["NOME"]
+    parametros = regras.parametros_do_modelo(inlead.parametros_declarados(modelo), "Divino")
+    assert parametros == {"NOME": "Divino"}
+    assert inlead.texto_do_modelo(modelo, parametros).startswith("Olá, *Divino* tudo bem?")
+    # Com a lista da Helena e {{1}} no texto: não repete o parâmetro.
+    assert inlead.parametros_declarados({"texto": "Oi {{1}}", "parametros": ["1"]}) == ["1"]
+    assert inlead.parametros_declarados({"texto": "Sem variável", "parametros": []}) == []

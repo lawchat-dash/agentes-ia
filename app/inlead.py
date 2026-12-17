@@ -527,6 +527,22 @@ async def _numero_do_link(pool: Any, ln: dict[str, Any], principal: Any) -> str 
     return str(principal) if principal else None
 
 
+_VARIAVEL_NO_TEXTO = re.compile(r"\[\s*([A-Za-zÀ-ÿ0-9_ ]{1,30}?)\s*\]|\{\{\s*([^{}]{1,30}?)\s*\}\}")
+
+
+def parametros_declarados(modelo: dict[str, Any]) -> list[str]:
+    """Os parâmetros que a Helena informou e, além deles, as variáveis escritas no texto (*[NOME]*, {{1}}): 17/12, a
+    mensagem do Sousa & Costa ("Olá, *[NOME]* tudo bem?...") pode vir sem a lista de parâmetros, e o n8n sempre mandava
+    parameters {NOME: nome}. Sem isso o lead receberia o "[NOME]" cru."""
+    nomes: list[str] = []
+    for nome in [*(modelo.get("parametros") or []),
+                 *(a or b for a, b in _VARIAVEL_NO_TEXTO.findall(str(modelo.get("texto") or "")))]:
+        nome = str(nome).strip()
+        if nome and nome.lower() not in {n.lower() for n in nomes}:
+            nomes.append(nome)
+    return nomes
+
+
 def texto_do_modelo(modelo: dict[str, Any], parametros: dict[str, str]) -> str:
     """O texto da mensagem aprovada como o lead recebeu ({{NOME}}, [NOME] e {{1}} trocados pelo valor enviado)."""
     texto = str(modelo.get("texto") or modelo.get("nome") or "")
@@ -561,7 +577,7 @@ async def _comecar_pelo_modelo(atendimento: Any, pool: Any, ln: dict[str, Any], 
         await _marcar(pool, id_recebido, "erro", "Sem acesso à Central (token da Helena) para mandar a mensagem aprovada.")
         return {"feito": "ignorado", "motivo": "sem_token", "id_recebido": id_recebido, "id_lead": lead.id}
     primeiro_nome = (f.nome or "").split()[0].title() if (f.nome or "").split() else ""
-    parametros = regras.parametros_do_modelo(modelo.get("parametros") or [], primeiro_nome)
+    parametros = regras.parametros_do_modelo(parametros_declarados(modelo), primeiro_nome)
     try:
         id_msg = await atendimento._abrir_atendimento(escritorio, agente, lead, canal, token, None, None,
                                                       id_modelo=str(modelo["id"]), parametros=parametros)

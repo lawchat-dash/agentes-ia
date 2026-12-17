@@ -131,7 +131,7 @@ async def test_numero_oficial_comeca_pela_mensagem_aprovada_e_a_ia_segue_na_resp
     assert (await _postar(e2e, id_link, _quiz(e2e, "Ofi000")))["motivo"] == "sem_modelo"     # sem mensagem escolhida
     await e2e.pool.execute(
         """update agentesia_inlead_links set modelo = $2::jsonb where id = $1::uuid""", id_link,
-        '{"id": "tpl-1", "nome": "inicio_formulario", "texto": "Olá, {{NOME}} tudo bem? Recebemos seu formulário preenchido, vamos dar continuidade?", "parametros": ["NOME"]}')
+        '{"id": "tpl-1", "nome": "inicio_formulario", "texto": "Olá, *[NOME]* tudo bem? Recebemos seu formulário preenchido, vamos dar continuidade?", "parametros": []}')
 
     feito = await _postar(e2e, id_link, _quiz(e2e, "Ofi001"))
     assert feito["feito"] == "modelo_enviado" and feito["id_lead"]
@@ -144,7 +144,7 @@ async def test_numero_oficial_comeca_pela_mensagem_aprovada_e_a_ia_segue_na_resp
     assert lead["id_sessao_helena"] == SESSAO
     mensagens = await e2e.mensagens()
     assert [m["autor"] for m in mensagens] == ["ia"]
-    assert mensagens[0]["texto"] == "[mensagem aprovada] Olá, Carla tudo bem? Recebemos seu formulário preenchido, vamos dar continuidade?"
+    assert mensagens[0]["texto"] == "[mensagem aprovada] Olá, *Carla* tudo bem? Recebemos seu formulário preenchido, vamos dar continuidade?"
     notas = [n for n in e2e.helena.notas() if n.startswith("📝 Lead do formulário Inlead")]
     assert len(notas) == 1 and "mensagem aprovada" in notas[0]
     criados = [c for c in e2e.helena.chamadas if c["metodo"] == "POST" and c["caminho"] == "/crm/v2/panel/card"]

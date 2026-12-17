@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, Copy, Plus, Power, Save, Trash2, Webhook } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, MessageSquareText, Phone, Plus, Power, RefreshCw, Save, Search, Trash2, Webhook } from "lucide-react";
 import { api, enviar, formatarTelefone, quando } from "../api";
 import { Alerta, Carregando, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import logoInlead from "../assets/inlead-logo.svg";
+import { exemplo as exemploFollowup, URL_CRIAR_MENSAGEM } from "../components/followup/MensagensOficiais";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import "../estilo-automacao.css";
 import "./inlead.css";
 
 export interface LinkInlead {
@@ -160,7 +163,7 @@ function CartaoLink({ link, agentes, aoMudar }: { link: LinkInlead; agentes: Age
           </div>
           <span className="ajuda">Link exclusivo deste escritório, com chave própria. Não compartilhe fora da Inlead.</span>
         </div>
-        <label className="field">
+        <div className="field">
           <span className="lbl">Agente que atende os leads deste link</span>
           <select value={link.id_agente ?? ""} disabled={ocupado}
             onChange={(e) => mudar({ id_agente: e.target.value || null, ...(e.target.value ? { ativo: true } : {}) }, "Agente ligado ao link.")}>
@@ -170,18 +173,27 @@ function CartaoLink({ link, agentes, aoMudar }: { link: LinkInlead; agentes: Age
               {a.tipo_canal === "oficial" ? " · oficial" : ""}{a.situacao !== "ativo" ? " (pausado)" : a.modo === "teste" ? " (em teste)" : ""}</option>)}
           </select>
           {numeros.length > 1 && <>
-            <span className="lbl" style={{ marginTop: 10 }}>Número que atende os leads deste link</span>
-            <select value={link.id_canal_link ?? ""} disabled={ocupado}
-              onChange={(e) => mudar({ id_canal: e.target.value || null, modelo: null }, "Número do link salvo.")}>
-              {numeros.map((n) => <option key={n.id_canal} value={n.principal ? "" : n.id_canal}>
-                {formatarTelefone(n.numero)}{n.nome ? ` · ${n.nome}` : ""}{n.tipo === "oficial" ? " · oficial" : ""}
-                {n.principal ? " (principal)" : ""}{!n.ativo ? " (desconectado)" : ""}</option>)}
-            </select>
-            <span className="ajuda">O agente atende vários números: o lead do quiz recebe a 1ª mensagem por este.</span>
+            <span className="lbl" style={{ marginTop: 12 }}>Número que atende os leads deste link</span>
+            <div className="inl-nums" role="radiogroup" aria-label="Número que atende os leads deste link">
+              {numeros.map((n) => {
+                const on = n.id_canal === link.id_canal;
+                return (
+                  <button key={n.id_canal} type="button" role="radio" aria-checked={on} disabled={ocupado || on}
+                    className={`inl-num${on ? " on" : ""}${n.ativo ? "" : " off"}`}
+                    onClick={() => mudar({ id_canal: n.principal ? null : n.id_canal, modelo: null }, "Número do link salvo. Escolha a mensagem aprovada dele.")}>
+                    <Phone size={14} />
+                    <span><b>{formatarTelefone(n.numero)}</b>
+                      <small>{[n.principal && "Principal", n.tipo === "oficial" ? "Oficial" : "Comum", !n.ativo && "Desconectado"].filter(Boolean).join(" · ")}</small></span>
+                    {on && <Check size={14} className="inl-num-ok" />}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="ajuda">O agente atende {numeros.length} números: o lead do quiz recebe a 1ª mensagem pelo número marcado.</span>
           </>}
           {agentePausado && <span className="ajuda aviso">O agente está pausado: os leads chegam, mas a IA só responde quando ele for religado.</span>}
           {link.modo_agente === "teste" && <span className="ajuda aviso">Agente em modo teste: a IA só fala com os números de teste dele.</span>}
-        </label>
+        </div>
       </div>
 
       {oficial && link.id_agente && link.id_canal &&
@@ -221,29 +233,102 @@ function CartaoLink({ link, agentes, aoMudar }: { link: LinkInlead; agentes: Age
 }
 
 /** Número oficial (API da Meta): a conversa nova só começa com mensagem aprovada. O escritório escolhe uma das
- * aprovadas do número; o parâmetro de nome ({{NOME}}, {{1}}) recebe o primeiro nome do lead. A IA segue quando o lead
- * responder, já com as respostas do quiz na memória. */
+ * aprovadas do número num popup com busca e prévia em balão (mesmo visual do Follow-up); o parâmetro de nome
+ * ({{NOME}}, {{1}}) recebe o primeiro nome do lead. A IA segue quando o lead responder. */
 function SeletorModelo({ link, ocupado, aoEscolher }: { link: LinkInlead; ocupado: boolean; aoEscolher: (m: ModeloOficial | null) => void }) {
   const url = `/integracoes/inlead/modelos?id_agente=${link.id_agente}&id_canal=${link.id_canal}`;
-  const { dados, erro } = useCarregar<{ oficial: boolean; modelos: ModeloOficial[] }>(url, [url]);
-  const lista = dados?.modelos ?? [];
-  const atual = link.modelo?.id ? lista.find((m) => m.id === link.modelo?.id) ?? link.modelo : null;
+  const lista = useCarregar<{ oficial: boolean; modelos: ModeloOficial[] }>(url, [url], { guardar: false });
+  const [aberto, setAberto] = useState(false);
+  const modelos = lista.dados?.modelos ?? [];
+  const atual = link.modelo?.id ? modelos.find((m) => m.id === link.modelo?.id) ?? link.modelo : null;
+  const sumiu = Boolean(link.modelo?.id && lista.dados && !modelos.some((m) => m.id === link.modelo?.id));
   return (
     <div className="field inl-modelo">
-      <span className="lbl">Mensagem aprovada que começa a conversa (número oficial)</span>
-      {!dados ? <Carregando erro={erro} /> : <>
-        <select value={link.modelo?.id ?? ""} disabled={ocupado}
-          onChange={(e) => aoEscolher(lista.find((m) => m.id === e.target.value) ?? null)}>
-          <option value="">Escolher mensagem aprovada…</option>
-          {link.modelo?.id && !lista.some((m) => m.id === link.modelo?.id) &&
-            <option value={link.modelo.id}>{link.modelo.nome || "Mensagem escolhida"} (não aparece mais como aprovada)</option>}
-          {lista.map((m) => <option key={m.id} value={m.id}>{m.nome || m.texto.slice(0, 60)}</option>)}
-        </select>
-        {atual?.texto && <blockquote className="inl-modelo-texto">{atual.texto}</blockquote>}
-        {!lista.length && <span className="ajuda aviso">Este número não tem mensagem aprovada. Crie uma na Central (Modelos) e espere a aprovação da Meta.</span>}
-        <span className="ajuda">No número oficial o WhatsApp só deixa começar a conversa com mensagem aprovada. Ela sai com o primeiro nome do lead; quando ele responder, a IA segue com as respostas do quiz na memória.</span>
-      </>}
+      <span className="lbl">Mensagem aprovada que começa a conversa</span>
+      {atual ? (
+        <div className={`inl-modelo-atual${sumiu ? " ruim" : ""}`}>
+          <div className="inl-modelo-cab">
+            <MessageSquareText size={15} />
+            <b title={atual.nome}>{atual.nome || "Mensagem escolhida"}</b>
+            {sumiu && <span className="chip bad">não está mais aprovada</span>}
+            <button type="button" className="btn sm" disabled={ocupado} onClick={() => setAberto(true)}>Trocar</button>
+          </div>
+          <div className="fu2-of-balao">{exemplo(atual.texto) || "(mensagem sem texto)"}</div>
+          <span className="ajuda">Prévia com um nome de exemplo: o lead recebe com o primeiro nome dele.</span>
+        </div>
+      ) : (
+        <button type="button" className="inl-modelo-vazio" disabled={ocupado} onClick={() => setAberto(true)}>
+          <MessageSquareText size={20} />
+          <span><b>Escolher a mensagem aprovada</b>
+            <small>Obrigatório no número oficial: sem ela, nenhum lead do quiz recebe mensagem.</small></span>
+        </button>
+      )}
+      {lista.erro && <span className="ajuda aviso">Não deu para buscar as mensagens do número: {lista.erro}</span>}
+      <EscolherModelo aberto={aberto} modelos={lista.dados ? modelos : null} carregando={lista.carregando} atual={link.modelo?.id ?? null}
+        aoAtualizar={() => lista.recarregar()} aoFechar={() => setAberto(false)}
+        aoEscolher={(m) => { aoEscolher(m); setAberto(false); }} />
     </div>
+  );
+}
+
+/** Prévia como o lead vê: [NOME] e {{NOME}}/{{1}} viram um primeiro nome de exemplo. */
+const exemplo = (texto: string) => exemploFollowup(texto.replace(/\[\s*(nome|name|primeiro_nome|cliente|lead)\s*\]/gi, "Maria"));
+const temNome = (m: ModeloOficial) => (m.parametros?.length ?? 0) > 0 || /\[\s*(nome|name|primeiro_nome)\s*\]|\{\{\s*(1|nome|name)\s*\}\}/i.test(m.texto);
+
+const ordemNatural = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+function EscolherModelo({ aberto, modelos, carregando, atual, aoAtualizar, aoFechar, aoEscolher }: {
+  aberto: boolean; modelos: ModeloOficial[] | null; carregando: boolean; atual: string | null;
+  aoAtualizar: () => void; aoFechar: () => void; aoEscolher: (m: ModeloOficial) => void;
+}) {
+  const [busca, setBusca] = useState("");
+  const [marcada, setMarcada] = useState<string | null>(atual);
+  useEffect(() => { if (aberto) { setMarcada(atual); setBusca(""); } }, [aberto, atual]);
+  const ordenadas = [...(modelos ?? [])].sort((a, b) => ordemNatural.compare(a.nome || a.texto, b.nome || b.texto));
+  const termos = semAcento(busca).split(/\s+/).filter(Boolean);
+  const visiveis = termos.length ? ordenadas.filter((m) => termos.every((t) => semAcento(`${m.nome} ${m.texto}`).includes(t))) : ordenadas;
+  const escolhida = ordenadas.find((m) => m.id === marcada) ?? null;
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => { if (!v) aoFechar(); }}>
+      <DialogContent className="sm:max-w-2xl fu2-of-dialogo">
+        <DialogHeader>
+          <DialogTitle>Mensagem que começa a conversa</DialogTitle>
+          <DialogDescription>Escolha a mensagem aprovada que o lead recebe ao terminar o quiz. Quando ele responder, a IA segue o atendimento normal com as respostas do quiz na memória.</DialogDescription>
+        </DialogHeader>
+        <label className="inl-busca">
+          <Search size={15} />
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pelo nome ou pelo texto (ex.: formulário, auxílio)" autoFocus />
+          {modelos && <small>{visiveis.length} de {modelos.length}</small>}
+        </label>
+        <div className="fu2-of-lista inl-lista" role="radiogroup" aria-label="Mensagens aprovadas">
+          {carregando && !modelos ? <p className="fu2-of-vazio">Buscando as mensagens aprovadas do número…</p>
+            : !modelos?.length ? <p className="fu2-of-vazio">Este número ainda não tem mensagem aprovada pela Meta. Crie a mensagem, espere a aprovação e clique em <b>Atualizar lista</b>.</p>
+            : !visiveis.length ? <p className="fu2-of-vazio">Nenhuma mensagem com “{busca}”.</p>
+            : visiveis.map((m) => {
+                const on = m.id === marcada;
+                return (
+                  <button key={m.id} type="button" role="radio" aria-checked={on} className={`fu2-of-opcao${on ? " on" : ""}`}
+                    onClick={() => setMarcada(m.id)} onDoubleClick={() => aoEscolher(m)}>
+                    <span className="fu2-of-marca inl-radio" aria-hidden>{on && <Check size={13} strokeWidth={3} />}</span>
+                    <span className="fu2-of-corpo">
+                      <span className="inl-op-nome">{m.nome || "Sem nome"}</span>
+                      <span className="fu2-of-balao">{exemplo(m.texto) || "(mensagem sem texto)"}</span>
+                      {temNome(m) && <span className="fu2-of-info"><span className="fu2-of-tipo">Com o nome do lead</span></span>}
+                    </span>
+                  </button>
+                );
+              })}
+        </div>
+        <div className="fu2-of-rodape">
+          <button type="button" className="fu2-of-atualizar" onClick={aoAtualizar} disabled={carregando}>
+            <RefreshCw size={14} className={carregando ? "gira" : ""} />Atualizar lista</button>
+          <a className="fu2-of-atualizar" href={URL_CRIAR_MENSAGEM} target="_blank" rel="noopener noreferrer"><Plus size={14} />Criar mensagem<ExternalLink size={12} /></a>
+          <span className="fu2-of-conta">{escolhida ? "1 escolhida" : "Nenhuma escolhida"}</span>
+          <button type="button" className="fu2-of-salvar" disabled={!escolhida} onClick={() => escolhida && aoEscolher(escolhida)}>Usar esta mensagem</button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
