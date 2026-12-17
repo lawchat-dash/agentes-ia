@@ -377,12 +377,22 @@ function AbaSequencias({ canais, janelaPadrao, aoMudar }: { canais: CanalAg[]; j
   const [editando, setEditando] = useState<Sequencia | "nova" | null>(null);
   const [idAberta, setIdAberta] = useState<string | null>(null);
   const [verArquivadas, setVerArquivadas] = useState(false);
+  const [filtroNumero, setFiltroNumero] = useState("");          // dono, 17/12: ver as sequências de cada número
   const { ocupado, executar } = useAcao();
   const sincronizar = () => executar(async () => { await api("/agendador/canais?sincronizar=1"); aoMudar(); }, "Números sincronizados com a LawChat.");
   if (!dados) return <Carregando erro={erro} />;
-  const ativas = dados.sequencias.filter((s) => s.ativa);
-  const arquivadas = dados.sequencias.filter((s) => !s.ativa);
-  const aberta = dados.sequencias.find((s) => s.id === idAberta) ?? ativas[0] ?? dados.sequencias[0] ?? null;
+  const doNumero = (s: Sequencia) => !filtroNumero || (filtroNumero === "sem" ? !s.id_canal_helena : s.id_canal_helena === filtroNumero);
+  const ativas = dados.sequencias.filter((s) => s.ativa && doNumero(s));
+  const arquivadas = dados.sequencias.filter((s) => !s.ativa && doNumero(s));
+  const aberta = [...ativas, ...arquivadas].find((s) => s.id === idAberta) ?? ativas[0] ?? arquivadas[0] ?? null;
+  // só os números que têm sequência, com quantas
+  const porNumero = new Map<string, number>();
+  dados.sequencias.forEach((s) => porNumero.set(s.id_canal_helena || "sem", (porNumero.get(s.id_canal_helena || "sem") ?? 0) + 1));
+  const opcoesNumero = [...porNumero.entries()].map(([id, n]) => {
+    const c = canais.find((x) => x.id === id);
+    const rot = id === "sem" ? "Qualquer número" : c ? `${formatarTelefone(c.numero)}${c.nome ? ` · ${c.nome}` : ""}${c.tipo === "oficial" ? " · API oficial" : ""}` : "Número removido";
+    return { id, rot, n };
+  }).sort((a, b) => a.rot.localeCompare(b.rot));
   const mudou = () => { recarregar(); aoMudar(); };
   const numeroDe = (id: string) => { const c = canais.find((x) => x.id === id); return c ? formatarTelefone(c.numero).slice(-10) : "número removido"; };
   return (
@@ -403,6 +413,13 @@ function AbaSequencias({ canais, janelaPadrao, aoMudar }: { canais: CanalAg[]; j
               <b>{ativas.length} sequência{ativas.length === 1 ? "" : "s"}</b>
               <button className="btn sm pri" onClick={() => setEditando("nova")}><Plus />Nova</button>
             </div>
+            {opcoesNumero.length > 1 && (
+              <select className="mag-md-filtro" value={filtroNumero} aria-label="Filtrar por número"
+                onChange={(e) => { setFiltroNumero(e.target.value); setIdAberta(null); }}>
+                <option value="">Todos os números ({dados.sequencias.length})</option>
+                {opcoesNumero.map((o) => <option key={o.id} value={o.id}>{o.rot} ({o.n})</option>)}
+              </select>)}
+            {!ativas.length && !arquivadas.length && <small className="mag-md-nada">Nenhuma sequência neste número.</small>}
             {ativas.map((s) => <ItemSequencia key={s.id} s={s} ativa={aberta?.id === s.id} aoAbrir={() => setIdAberta(s.id)} numeroDe={numeroDe} />)}
             {arquivadas.length > 0 && <>
               <button className="mag-md-arq" onClick={() => setVerArquivadas(!verArquivadas)}>{verArquivadas ? "Esconder" : "Ver"} arquivadas ({arquivadas.length})</button>
@@ -833,11 +850,11 @@ export function SeletorDataHora({ valor, aoMudar }: { valor: Date; aoMudar: (d: 
           })}</div>
           <div className="mag-cal-fino">
             <div><button type="button" onClick={() => ajustar("h", -1)} aria-label="Menos uma hora">−</button>
-              <b key={`h${valor.getHours()}`}>{String(valor.getHours()).padStart(2, "0")}</b>
+              <CampoHora valor={valor.getHours()} maximo={23} rotulo="Hora" aoMudar={(n) => { const d = new Date(valor); d.setHours(n); mudar(d); }} />
               <button type="button" onClick={() => ajustar("h", 1)} aria-label="Mais uma hora">+</button></div>
             <span>:</span>
             <div><button type="button" onClick={() => ajustar("m", -5)} aria-label="Menos 5 minutos">−</button>
-              <b key={`m${valor.getMinutes()}`}>{String(valor.getMinutes()).padStart(2, "0")}</b>
+              <CampoHora valor={valor.getMinutes()} maximo={59} rotulo="Minutos" aoMudar={(n) => { const d = new Date(valor); d.setMinutes(n); mudar(d); }} />
               <button type="button" onClick={() => ajustar("m", 5)} aria-label="Mais 5 minutos">+</button></div>
           </div>
           <button type="button" className="btn sm" onClick={() => setAberto(false)}><Check />Pronto</button>
@@ -867,5 +884,25 @@ function EscolherDaBiblioteca({ tipo, aoFechar, aoEscolher }: { tipo: Tipo; aoFe
         </div>
       )}
     </Modal>
+  );
+}
+
+/** Hora ou minutos digitados (dono, 17/12), além do − e +: só números; vale ao sair do campo ou no Enter (Esc desfaz). */
+function CampoHora({ valor, maximo, rotulo, aoMudar }: { valor: number; maximo: number; rotulo: string; aoMudar: (n: number) => void }) {
+  const [texto, setTexto] = useState(String(valor).padStart(2, "0"));
+  useEffect(() => setTexto(String(valor).padStart(2, "0")), [valor]);
+  const confirmar = () => {
+    const n = Number(texto);
+    if (texto === "" || !Number.isInteger(n) || n > maximo) { setTexto(String(valor).padStart(2, "0")); return; }
+    if (n !== valor) aoMudar(n); else setTexto(String(valor).padStart(2, "0"));
+  };
+  return (
+    <input className="mag-cal-dig" inputMode="numeric" maxLength={2} aria-label={rotulo} value={texto}
+      onFocus={(e) => e.currentTarget.select()} onChange={(e) => setTexto(e.target.value.replace(/\D/g, "").slice(0, 2))}
+      onBlur={confirmar}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+        if (e.key === "Escape") { e.stopPropagation(); setTexto(String(valor).padStart(2, "0")); }
+      }} />
   );
 }

@@ -485,6 +485,12 @@
                     transition: background .15s, color .15s, transform .15s var(--ease-spring); }
   .cal-num button:hover { background: var(--mint); color: var(--brand-700); }
   .cal-num button:active { transform: scale(.85); }
+  /* digitar a hora e os minutos (dono, 17/12): além do − e + */
+  .cal-dig { width: 2.4ch; border: 0; background: transparent; text-align: center; padding: 1px 0; border-radius: 7px; color: var(--ink);
+             font-family: var(--mono); font-size: 20px; font-weight: 500; letter-spacing: -.02em; line-height: 1.1; outline: none;
+             transition: background .15s, box-shadow .15s; }
+  .cal-dig:hover { background: var(--surface); }
+  .cal-dig:focus { background: var(--surface); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 45%, transparent); }
   .cal-ok { justify-content: center; margin-top: auto; }
   #c-q-txt.troca { animation: cal-troca .3s var(--ease-out); }
   @media (max-width: 560px) { .cal-corpo { grid-template-columns: 1fr; } .cal-hora { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
@@ -598,7 +604,7 @@
   .seq-uso span { font-size: 11.5px; color: var(--ink-3); background: var(--surface-2); border-radius: 8px; padding: 3px 8px; box-shadow: inset 0 0 0 1px var(--line); }
   .seq-uso b { font-family: var(--mono); font-weight: 600; color: var(--ink); }
   .seq-uso .ok { background: var(--mint); box-shadow: none; } .seq-uso .ok b { color: var(--brand-700); }
-  .seq-trilha { display: flex; align-items: center; gap: 0; margin: 12px 0 10px; overflow-x: auto; padding-bottom: 2px; }
+  .seq-trilha { display: flex; align-items: center; gap: 0; margin: 8px 0 6px; overflow-x: auto; padding: 4px 2px 6px; }   /* folga: o círculo sobe 2px no hover e era cortado (17/12) */
   .seq-passo { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: none; }
   .seq-pic { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--cor) 12%, #fff);
              color: var(--cor); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--cor) 35%, transparent); transition: transform .25s var(--ease-spring); }
@@ -1247,9 +1253,9 @@
           <small>Horário</small>
           <div class="cal-hs">${horas}</div>
           <div class="cal-fino">
-            <div class="cal-num"><button type="button" data-ajuste="h:-1" aria-label="Menos uma hora">−</button><b>${String(q.getHours()).padStart(2, "0")}</b><button type="button" data-ajuste="h:1" aria-label="Mais uma hora">+</button></div>
+            <div class="cal-num"><button type="button" data-ajuste="h:-1" aria-label="Menos uma hora">−</button><input class="cal-dig" data-digitar="h" inputmode="numeric" maxlength="2" aria-label="Hora" value="${String(q.getHours()).padStart(2, "0")}"><button type="button" data-ajuste="h:1" aria-label="Mais uma hora">+</button></div>
             <span>:</span>
-            <div class="cal-num"><button type="button" data-ajuste="m:-5" aria-label="Menos 5 minutos">−</button><b>${String(q.getMinutes()).padStart(2, "0")}</b><button type="button" data-ajuste="m:5" aria-label="Mais 5 minutos">+</button></div>
+            <div class="cal-num"><button type="button" data-ajuste="m:-5" aria-label="Menos 5 minutos">−</button><input class="cal-dig" data-digitar="m" inputmode="numeric" maxlength="2" aria-label="Minutos" value="${String(q.getMinutes()).padStart(2, "0")}"><button type="button" data-ajuste="m:5" aria-label="Mais 5 minutos">+</button></div>
           </div>
           <button type="button" class="btn sm cal-ok" data-cal-fechar>${I.ok}Pronto</button>
         </div>
@@ -1258,6 +1264,30 @@
   function ligarCal(m, e) {
     const cal = m.querySelector("#c-cal");
     if (!cal) return;
+    // hora e minutos digitados (dono, 17/12): só números; vale ao sair do campo ou no Enter (Esc desfaz).
+    // Delegado no #c-cal: o calendário é redesenhado a cada mudança e os campos são novos.
+    const doCampo = (ev) => ev.target.closest && ev.target.closest("[data-digitar]");
+    cal.addEventListener("focusin", (ev) => { const c = doCampo(ev); if (c) { c.dataset.antes = c.value; c.select(); } });
+    cal.addEventListener("input", (ev) => { const c = doCampo(ev); if (c) c.value = c.value.replace(/\D/g, "").slice(0, 2); });
+    cal.addEventListener("keydown", (ev) => {
+      const c = doCampo(ev); if (!c) return;
+      if (ev.key === "Enter") { ev.preventDefault(); c.blur(); }
+      if (ev.key === "Escape") { ev.stopPropagation(); c.value = c.dataset.antes || c.value; c.blur(); }
+    });
+    cal.addEventListener("change", (ev) => {
+      const campo = doCampo(ev); if (!campo) return;
+      const antes = campo.dataset.antes || campo.defaultValue;
+      const n = Number(campo.value);
+      const maximo = campo.dataset.digitar === "h" ? 23 : 59;
+      if (campo.value === "" || !Number.isInteger(n) || n > maximo) { campo.value = antes; return aviso(campo.dataset.digitar === "h" ? "Hora de 00 a 23." : "Minutos de 00 a 59.", true); }
+      const base = e.quando ? new Date(e.quando) : (() => { const x = new Date(); x.setHours(x.getHours() + 1, 0, 0, 0); return x; })();
+      if (campo.dataset.digitar === "h") base.setHours(n); else base.setMinutes(n);
+      base.setSeconds(0, 0);
+      if (base < new Date(Date.now() - 60000)) { campo.value = antes; return aviso("Esse horário já passou.", true); }
+      if (e.limite && base > e.limite) { campo.value = antes; return aviso(`A janela de 24 h fecha ${quandoTxt(e.limite)}: escolha antes, ou use um modelo aprovado.`, true); }
+      e.quando = base; e.rapido = null;
+      atualizarQuando(m, e);
+    });
     cal.onclick = (ev) => {
       const alvo = ev.target.closest("button");
       if (!alvo || alvo.disabled) return;
