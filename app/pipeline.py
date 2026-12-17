@@ -346,6 +346,9 @@ class Atendimento:
             return await self._zerar_teste(escritorio, agente, lead)
 
         # Mensagem do lead: grava sempre; o filtro decide se a IA responde.
+        # Inlead no número oficial (17/12): o lead respondeu à mensagem aprovada; as respostas do quiz entram na
+        # memória agora, logo antes desta mensagem, e o turno lê as duas.
+        await self._formulario_do_modelo(lead)
         id_mensagem = await self._gravar(lead, evento, "lead")
         if id_mensagem is None:
             # Reenvio da Helena depois de uma falha no meio da recepção: a mensagem já está gravada. Se ela ainda não
@@ -655,6 +658,25 @@ class Atendimento:
             texto_extraido=evento.texto_extraido, url_midia=evento.url_midia,
             enviada_em=evento.enviada_em or agora(), id_externo=evento.id_externo,
         )
+
+    async def _formulario_do_modelo(self, lead: Lead) -> None:
+        """Número oficial + Inlead: o formulário guardado (situação modelo_enviado) vira a 1ª fala do lead, com a hora
+        da chegada do quiz (antes da mensagem aprovada no histórico). Nunca derruba a recepção."""
+        pool = getattr(self.repo, "_pool", None)
+        if pool is None:
+            return
+        from app import inlead
+        try:
+            pendente = await inlead.formulario_aguardando(pool, lead.id)
+            if not pendente:
+                return
+            await self.repo.gravar_mensagem(
+                lead=lead, autor="lead", tipo="texto", texto=pendente["texto_ia"], texto_extraido=None, url_midia=None,
+                enviada_em=pendente["recebido_em"], id_externo=f"inlead:{pendente['id']}")
+            await pool.execute("update agentesia_inlead_recebidos set situacao = 'iniciado' where id = $1::uuid",
+                               pendente["id"])
+        except Exception:
+            log.exception("falha ao pôr o formulário da Inlead na memória do lead %s", lead.id)
 
     async def _tirar_nunca_respondeu(self, escritorio: Escritorio, lead: Lead) -> None:
         """O lead voltou a responder: sai a etiqueta "Nunca Respondeu" que ele tinha ganhado (pedido do dono, 13/12)."""
@@ -3033,12 +3055,14 @@ class Atendimento:
             return False
 
     async def _abrir_atendimento(self, escritorio: Escritorio, agente: Agente, lead: Lead, canal: Any, token: str,
-                                 texto: str | None, url: str | None) -> str | None:
+                                 texto: str | None, url: str | None, id_modelo: str | None = None,
+                                 parametros: dict[str, str] | None = None) -> str | None:
         """Envia a parte abrindo o atendimento; guarda o atendimento no lead e põe a nota com as respostas do
-        formulário. Sem o id do atendimento a parte foi enviada do mesmo jeito: a próxima parte tenta de novo."""
+        formulário. Sem o id do atendimento a parte foi enviada do mesmo jeito: a próxima parte tenta de novo.
+        No número oficial a parte é a mensagem aprovada (id_modelo) escolhida no link da Inlead."""
         id_externo, id_sessao = await self.helena.abrir_atendimento(       # type: ignore[union-attr]
             token=token, de=canal.numero_normalizado, para=lead.telefone or "",
-            id_canal=canal.id_canal_helena, texto=texto, url_arquivo=url)
+            id_canal=canal.id_canal_helena, texto=texto, url_arquivo=url, id_modelo=id_modelo, parametros=parametros)
         if id_sessao:
             lead.id_sessao_helena = id_sessao
             await self.repo.atualizar_lead(lead.id, id_sessao_helena=id_sessao)

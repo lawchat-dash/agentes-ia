@@ -519,7 +519,7 @@ class ClienteHelena:
     async def abrir_atendimento(
         self, *, token: str, de: str, para: str, id_canal: str | None = None,
         texto: str | None = None, url_arquivo: str | None = None, tentativas_sessao: int = 6,
-        pausa_sessao_s: float = 1.5,
+        pausa_sessao_s: float = 1.5, id_modelo: str | None = None, parametros: dict[str, str] | None = None,
     ) -> tuple[str | None, str | None]:
         """1ª mensagem para quem ainda não tem atendimento (lead da Inlead): envia pelo número `de` para `para` abrindo
         o atendimento (forceStartSession, visível, sem robô) e devolve (id da mensagem, id do atendimento).
@@ -530,7 +530,12 @@ class ClienteHelena:
         from app.canal.sem_marca import sem_lawchat
 
         cab = {"Authorization": _autorizacao(token), "Accept": "application/json"}
-        corpo_msg: dict[str, Any] = {"text": sem_lawchat(texto)} if texto is not None else {"fileUrl": url_arquivo}
+        corpo_msg: dict[str, Any]
+        if id_modelo:                    # número oficial: a conversa nova só começa com mensagem aprovada (17/12)
+            corpo_msg = {"templateId": id_modelo,
+                         **({"parameters": {k: sem_lawchat(v) for k, v in parametros.items()}} if parametros else {})}
+        else:
+            corpo_msg = {"text": sem_lawchat(texto)} if texto is not None else {"fileUrl": url_arquivo}
         try:
             resposta = await self._http.post(f"{self._url}/chat/v1/message/send", headers=cab, json={
                 "from": de, "to": para, "body": corpo_msg,

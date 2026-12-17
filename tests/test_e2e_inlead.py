@@ -119,3 +119,68 @@ async def test_agente_pausado_ou_em_teste_nao_comeca(e2e: Cenario, helena_abre_s
     assert (await _postar(e2e, id_link, _quiz(e2e, "Tes001")))["motivo"] == "fora_do_teste"
     assert await e2e.lead() is None                                  # nenhum lead criado (a IA ficaria desligada nele)
     assert not [c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]
+
+
+async def test_numero_oficial_comeca_pela_mensagem_aprovada_e_a_ia_segue_na_resposta(e2e: Cenario, helena_abre_sessao):
+    """Número oficial (17/12, Sousa & Costa): sai a mensagem aprovada com o nome do lead (a IA não fala antes); o
+    formulário entra na memória quando o lead responde, antes da resposta dele, e aí a IA faz a abertura normal."""
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Aqui é a Ana. Recebi suas respostas do formulário.",
+                                           "Em que mês e ano aconteceu o acidente?")
+    await e2e.pool.execute("update agentesia_canais set tipo = 'oficial' where numero_normalizado = $1", e2e.ids["numero_canal"])
+    id_link = await _link(e2e)
+    assert (await _postar(e2e, id_link, _quiz(e2e, "Ofi000")))["motivo"] == "sem_modelo"     # sem mensagem escolhida
+    await e2e.pool.execute(
+        """update agentesia_inlead_links set modelo = $2::jsonb where id = $1::uuid""", id_link,
+        '{"id": "tpl-1", "nome": "inicio_formulario", "texto": "Olá, {{NOME}} tudo bem? Recebemos seu formulário preenchido, vamos dar continuidade?", "parametros": ["NOME"]}')
+
+    feito = await _postar(e2e, id_link, _quiz(e2e, "Ofi001"))
+    assert feito["feito"] == "modelo_enviado" and feito["id_lead"]
+    envios = [c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]
+    assert len(envios) == 1
+    corpo = envios[0]["corpo"]
+    assert corpo["body"] == {"templateId": "tpl-1", "parameters": {"NOME": "Carla"}} and corpo["options"]["forceStartSession"]
+    assert not e2e.pedidos("etapa")                                   # a IA não falou: o lead ainda não respondeu
+    lead = await e2e.lead()
+    assert lead["id_sessao_helena"] == SESSAO
+    mensagens = await e2e.mensagens()
+    assert [m["autor"] for m in mensagens] == ["ia"]
+    assert mensagens[0]["texto"] == "[mensagem aprovada] Olá, Carla tudo bem? Recebemos seu formulário preenchido, vamos dar continuidade?"
+    notas = [n for n in e2e.helena.notas() if n.startswith("📝 Lead do formulário Inlead")]
+    assert len(notas) == 1 and "mensagem aprovada" in notas[0]
+    criados = [c for c in e2e.helena.chamadas if c["metodo"] == "POST" and c["caminho"] == "/crm/v2/panel/card"]
+    assert len(criados) == 1 and criados[0]["corpo"]["sessionId"] == SESSAO
+    recebido = await e2e.pool.fetchrow("select * from agentesia_inlead_recebidos where code = 'Ofi001'")
+    assert recebido["situacao"] == "modelo_enviado" and recebido["texto_ia"].startswith("[Formulário do quiz")
+
+    # O lead responde: o formulário entra antes da resposta e a IA segue.
+    e2e.sessao = SESSAO
+    await e2e.chega(e2e.do_lead("Sim, podemos"))
+    mensagens = await e2e.mensagens()
+    assert [m["autor"] for m in mensagens[:3]] == ["lead", "ia", "lead"]
+    assert mensagens[0]["texto"].startswith("[Formulário do quiz preenchido pelo lead (Inlead). A conversa começou pela mensagem aprovada")
+    assert mensagens[2]["texto"] == "Sim, podemos"
+    conteudo = e2e.pedidos("etapa")[0]["conteudo"]
+    assert "Afastamento INSS? Sim" in conteudo and "Sim, podemos" in conteudo
+    assert e2e.helena.textos(SESSAO)[-1] == "Em que mês e ano aconteceu o acidente?"
+    assert (await e2e.pool.fetchval("select situacao from agentesia_inlead_recebidos where code = 'Ofi001'")) == "iniciado"
+    # Outra mensagem do lead: o formulário não entra de novo.
+    await e2e.chega(e2e.do_lead("Foi em 2021"))
+    assert len([m for m in await e2e.mensagens() if (m["texto"] or "").startswith("[Formulário")]) == 1
+
+
+async def test_agente_com_varios_numeros_usa_o_numero_do_link(e2e: Cenario, helena_abre_sessao):
+    """Agente com vários números (031): o link escolhe o número; a 1ª mensagem sai por ele."""
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla!", "Em que mês e ano aconteceu o acidente?")
+    extra = await e2e.pool.fetchval(
+        """insert into agentesia_canais (id_escritorio, id_canal_helena, numero_normalizado) values ($1::uuid, $2, $3)
+           returning id::text""", e2e.ids["escritorio"], "canal-extra-" + uuid.uuid4().hex[:6], "5531955550000")
+    await e2e.pool.execute("insert into agentesia_agente_canais (id_canal, id_agente, id_escritorio) values ($1::uuid, $2::uuid, $3::uuid)",
+                           extra, e2e.ids["agente"], e2e.ids["escritorio"])
+    id_link = await _link(e2e)
+    await e2e.pool.execute("update agentesia_inlead_links set id_canal = $2::uuid where id = $1::uuid", id_link, extra)
+    assert (await _postar(e2e, id_link, _quiz(e2e, "Var001")))["feito"] == "iniciado"
+    envio = [c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"][0]["corpo"]
+    assert envio["from"] == "5531955550000"
+    lead_canal = await e2e.pool.fetchval(
+        "select l.id_canal::text from agentesia_leads l join agentesia_inlead_recebidos r on r.id_lead = l.id where r.code = 'Var001'")
+    assert lead_canal == extra

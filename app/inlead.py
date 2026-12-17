@@ -47,6 +47,16 @@ MARCA_FORMULARIO = ("[Formulário do quiz preenchido pelo lead (Inlead). Ele ain
                     "já respondidas. Não pergunte de novo o que já está respondido abaixo; o que estiver vago, "
                     "confirme numa pergunta curta.]")
 
+# Número oficial (API da Meta, 17/12): a conversa começou pela mensagem aprovada e o formulário só entra na memória
+# quando o lead responde (logo antes da resposta dele). Aí é a vez da IA, com a resposta do lead na mão.
+MARCA_FORMULARIO_MODELO = ("[Formulário do quiz preenchido pelo lead (Inlead). A conversa começou pela mensagem aprovada que "
+                           "o escritório mandou (logo abaixo) e o lead acabou de responder. Faça a abertura normal do "
+                           "roteiro (apresentação e, se o roteiro tiver, o vídeo inicial), responda ao que o lead disse, "
+                           "diga em poucas palavras que recebeu as respostas do formulário e siga com a próxima pergunta "
+                           "que falta. As respostas abaixo são do próprio lead, marcadas por ele no quiz: valem como já "
+                           "respondidas. Não pergunte de novo o que já está respondido abaixo; o que estiver vago, "
+                           "confirme numa pergunta curta.]")
+
 # Campos que nunca viram pergunta (comparação por PARTE da chave: "ip" não barra "tipo_acidente").
 _IGNORAR = {
     "code", "nome", "name", "nome_completo", "telefone", "phone", "whatsapp", "celular", "tel", "email", "e-mail",
@@ -260,9 +270,9 @@ def linhas_das_respostas(f: Formulario) -> list[str]:
     return linhas
 
 
-def texto_para_ia(f: Formulario) -> str:
+def texto_para_ia(f: Formulario, marca: str = MARCA_FORMULARIO) -> str:
     """A 1ª "fala" do lead que a IA lê: a marca + nome + respostas."""
-    linhas = [MARCA_FORMULARIO]
+    linhas = [marca]
     if f.nome:
         linhas.append(f"Nome informado: {f.nome}")
     linhas += linhas_das_respostas(f) or ["(o formulário não trouxe respostas além do contato)"]
@@ -300,6 +310,7 @@ def etapa_final(corpo: dict[str, Any], campo_final: str | None) -> bool:
 
 # ----------------------------------------------------------------------------- banco
 _COLUNAS_LINK = """l.id, l.id_escritorio, l.id_agente, l.nome, l.ativo, l.campo_final, l.perguntas, l.criado_em,
+                   l.id_canal as id_canal_link, l.modelo, c.id as id_canal,
                    l.atualizado_em, a.nome as nome_agente, a.situacao as situacao_agente, a.modo as modo_agente,
                    c.numero_normalizado as numero_canal, c.tipo as tipo_canal,
                    (select count(*)::int from agentesia_inlead_recebidos r where r.id_link = l.id) as recebidos,
@@ -307,7 +318,7 @@ _COLUNAS_LINK = """l.id, l.id_escritorio, l.id_agente, l.nome, l.ativo, l.campo_
                       and r.situacao = 'iniciado') as iniciados,
                    (select max(r.recebido_em) from agentesia_inlead_recebidos r where r.id_link = l.id) as ultimo_em"""
 _DE_LINK = """ from agentesia_inlead_links l left join agentesia_agentes a on a.id = l.id_agente
-               left join agentesia_canais c on c.id = a.id_canal"""
+               left join agentesia_canais c on c.id = coalesce(l.id_canal, a.id_canal)"""
 
 
 def _dict(linha: Any) -> dict[str, Any]:
@@ -317,7 +328,7 @@ def _dict(linha: Any) -> dict[str, Any]:
             d[k] = str(v)
         elif isinstance(v, datetime):
             d[k] = v.isoformat()
-        elif k in ("perguntas", "respostas") and isinstance(v, str):
+        elif k in ("perguntas", "respostas", "modelo") and isinstance(v, str):
             try:
                 d[k] = json.loads(v)
             except ValueError:
@@ -361,11 +372,22 @@ async def _registrar(pool: Any, ln: dict[str, Any], f: Formulario, corpo: dict[s
 
 
 async def _marcar(pool: Any, id_recebido: str, situacao: str, detalhe: str | None = None,
-                  id_lead: str | None = None, nota: str | None = None) -> None:
+                  id_lead: str | None = None, nota: str | None = None, texto_ia: str | None = None) -> None:
     await pool.execute(
         """update agentesia_inlead_recebidos set situacao = $2, detalhe = $3, id_lead = coalesce($4::uuid, id_lead),
-                  nota = coalesce($5, nota)
-            where id = $1::uuid""", id_recebido, situacao, detalhe, id_lead, nota)
+                  nota = coalesce($5, nota), texto_ia = coalesce($6, texto_ia)
+            where id = $1::uuid""", id_recebido, situacao, detalhe, id_lead, nota, texto_ia)
+
+
+async def formulario_aguardando(pool: Any, id_lead: str) -> dict[str, Any] | None:
+    """Número oficial: o formulário do lead que recebeu a mensagem aprovada e ainda não respondeu (o lead respondeu
+    agora: as respostas entram na memória antes da resposta dele)."""
+    linha = await pool.fetchrow(
+        """select id::text, texto_ia, recebido_em from agentesia_inlead_recebidos
+            where id_lead = $1::uuid and situacao = 'modelo_enviado' and texto_ia is not null
+              and recebido_em > now() - interval '30 days'
+            order by recebido_em desc limit 1""", id_lead)
+    return dict(linha) if linha else None
 
 
 async def nota_pendente(pool: Any, id_lead: str) -> tuple[str, str] | None:
@@ -419,14 +441,20 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
         return await falhou("sem_agente", "O link não está ligado a um agente.")
     escritorio = await repo.escritorio(ln["id_escritorio"])
     agente_linha = await pool.fetchrow("select id_canal, situacao from agentesia_agentes where id = $1::uuid", ln["id_agente"])
-    if not escritorio or not agente_linha or not agente_linha["id_canal"]:
-        return await falhou("sem_agente", "O agente do link não existe mais ou está sem número.")
-    canal = await repo.canal(str(agente_linha["id_canal"]))
+    if not escritorio or not agente_linha:
+        return await falhou("sem_agente", "O agente do link não existe mais.")
+    # Agente com vários números (031): o link diz por qual número o lead é atendido; sem escolha (ou se o número saiu
+    # do agente), o principal.
+    id_canal = await _numero_do_link(pool, ln, agente_linha["id_canal"])
+    if not id_canal:
+        return await falhou("sem_agente", "O agente do link está sem número.")
+    canal = await repo.canal(str(id_canal))
     if not canal or not canal.ativo:
         return await falhou("sem_numero", "O número do agente está desconectado.")
-    if canal.tipo == "oficial":
-        return await falhou("numero_oficial", "Número oficial (API da Meta) só começa conversa com modelo aprovado: "
-                                              "a IA não pode mandar a 1ª mensagem por ele.")
+    modelo = ln.get("modelo") if isinstance(ln.get("modelo"), dict) else None
+    if canal.tipo == "oficial" and not (modelo and modelo.get("id")):
+        return await falhou("sem_modelo", "Número oficial (API da Meta) só começa conversa com mensagem aprovada: "
+                                          "escolha a mensagem no link (Integrações › Inlead).")
     if f.telefone == canal.numero_normalizado:
         return await falhou("ignorado", "O telefone do formulário é o próprio número do escritório.")
     agente = await repo.agente_do_canal(canal.id)
@@ -458,6 +486,10 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
             asyncio.ensure_future(_nota_agora(atendimento, escritorio, existente["id"], existente["id_sessao_helena"]))
         return {"feito": "ja_era_lead", "id_recebido": id_recebido, "id_lead": existente["id"]}
 
+    if canal.tipo == "oficial":
+        return await _comecar_pelo_modelo(atendimento, pool, ln, escritorio, agente, canal, f, id_recebido, nota,
+                                          modelo, helena_por_token)
+
     await _marcar(pool, id_recebido, "iniciado", None, nota=nota)
     agora = datetime.now(timezone.utc)
     evento = Evento(classe="lead", id_externo=f"inlead:{id_recebido}", numero_canal=canal.numero_normalizado,
@@ -476,6 +508,68 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
     # Contato na Central com o nome do formulário e a etiqueta 📝Formulário (extra: nunca derruba a recepção).
     asyncio.ensure_future(_etiquetar(atendimento, escritorio, f, helena_por_token))
     return {"feito": "iniciado", "id_recebido": id_recebido, "id_lead": id_lead, "pipeline": resultado.get("feito")}
+
+
+async def _numero_do_link(pool: Any, ln: dict[str, Any], principal: Any) -> str | None:
+    escolhido = ln.get("id_canal_link")
+    if escolhido and await pool.fetchval(
+            """select exists (select 1 from agentesia_v_agente_canais
+                               where id_agente = $1::uuid and id_canal = $2::uuid)""", ln["id_agente"], escolhido):
+        return str(escolhido)
+    return str(principal) if principal else None
+
+
+def texto_do_modelo(modelo: dict[str, Any], parametros: dict[str, str]) -> str:
+    """O texto da mensagem aprovada como o lead recebeu ({{NOME}}, [NOME] e {{1}} trocados pelo valor enviado)."""
+    texto = str(modelo.get("texto") or modelo.get("nome") or "")
+    for nome, valor in parametros.items():
+        texto = re.sub(r"\{\{\s*" + re.escape(nome) + r"\s*\}\}|\[" + re.escape(nome) + r"\]", valor, texto,
+                       flags=re.IGNORECASE)
+    return texto
+
+
+async def _comecar_pelo_modelo(atendimento: Any, pool: Any, ln: dict[str, Any], escritorio: Any, agente: Any,
+                               canal: Any, f: Formulario, id_recebido: str, nota: str, modelo: dict[str, Any],
+                               helena_por_token: Any) -> dict[str, Any]:
+    """Número oficial (17/12, Sousa & Costa, como o fluxo do n8n): a conversa começa pela mensagem aprovada escolhida
+    no link, com o nome do lead. O lead, o card, a etiqueta, a nota e o follow-up saem agora; as respostas do quiz
+    ficam guardadas e entram na memória quando o lead responder (pipeline: _formulario_do_modelo). A IA não fala antes
+    disso: no oficial ela só pode escrever dentro das 24 h abertas pela resposta do lead."""
+    from app.followup import regras
+
+    repo = atendimento.repo
+    agora = datetime.now(timezone.utc)
+    lead = await repo.achar_ou_criar_lead(escritorio=escritorio, canal=canal, agente=agente, telefone=f.telefone,
+                                          id_sessao=None, nome=f.nome)
+    await atendimento._gravar_origem(escritorio, lead, {"fonte": "inlead", "meio": "formulario",
+                                                         "formulario": ln.get("nome") or "Inlead",
+                                                         "primeiro_em": agora.isoformat()})
+    nota_modelo = nota.replace("A IA começou a conversa.",
+                               "A conversa começou pela mensagem aprovada; a IA segue quando o lead responder.")
+    await _marcar(pool, id_recebido, "modelo_enviado", None, id_lead=lead.id, nota=nota_modelo,
+                  texto_ia=texto_para_ia(f, MARCA_FORMULARIO_MODELO))
+    token = await atendimento._token_helena(escritorio)
+    if not token or atendimento.helena is None:
+        await _marcar(pool, id_recebido, "erro", "Sem acesso à Central (token da Helena) para mandar a mensagem aprovada.")
+        return {"feito": "ignorado", "motivo": "sem_token", "id_recebido": id_recebido, "id_lead": lead.id}
+    primeiro_nome = (f.nome or "").split()[0].title() if (f.nome or "").split() else ""
+    parametros = regras.parametros_do_modelo(modelo.get("parametros") or [], primeiro_nome)
+    try:
+        id_msg = await atendimento._abrir_atendimento(escritorio, agente, lead, canal, token, None, None,
+                                                      id_modelo=str(modelo["id"]), parametros=parametros)
+    except Exception as falha:                       # noqa: BLE001  modelo pausado, número fora do ar etc.
+        log.warning("a mensagem aprovada da Inlead não saiu (%s): %s", id_recebido, falha)
+        await _marcar(pool, id_recebido, "erro", f"A mensagem aprovada não saiu: {str(falha)[:200]}")
+        return {"feito": "ignorado", "motivo": "modelo_falhou", "id_recebido": id_recebido, "id_lead": lead.id}
+    await repo.gravar_mensagem(lead=lead, autor="ia", tipo="texto",
+                               texto=f"[mensagem aprovada] {texto_do_modelo(modelo, parametros)}", texto_extraido=None,
+                               url_midia=None, enviada_em=agora, id_externo=id_msg, situacao_envio="enviada")
+    try:                                             # sem resposta, o follow-up do número oficial segue a cadência
+        await repo.agendar_followup(lead.id, agora)
+    except Exception:                                # noqa: BLE001
+        log.warning("não agendou o follow-up do lead da Inlead %s", lead.id, exc_info=True)
+    asyncio.ensure_future(_etiquetar(atendimento, escritorio, f, helena_por_token))
+    return {"feito": "modelo_enviado", "id_recebido": id_recebido, "id_lead": lead.id}
 
 
 @dataclass

@@ -66,3 +66,6 @@
 @keyframes tf-aperta { 0%, 100% { transform: scale(1); box-shadow: none; } 50% { transform: scale(1.06); box-shadow: 0 0 0 4px rgba(15, 118, 110, .18); } }
 @keyframes tf-digita { from { max-width: 12%; } to { max-width: 100%; } }
 @keyframes tf-bolha { from { transform: translateY(8px) scale(.96); } to { transform: none; } }
+
+.inl-modelo { margin-top: 12px; }
+.inl-modelo-texto { margin: 6px 0 0; padding: 8px 12px; border-left: 3px solid var(--verde, #16a34a); background: var(--fundo-2, #f6f7f9); border-radius: 6px; white-space: pre-wrap; font-size: 13px; }

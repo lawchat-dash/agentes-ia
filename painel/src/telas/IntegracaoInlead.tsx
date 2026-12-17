@@ -9,8 +9,11 @@ export interface LinkInlead {
   id: string; nome: string; ativo: boolean; id_agente: string | null; nome_agente: string | null; situacao_agente: string | null;
   modo_agente: string | null; numero_canal: string | null; campo_final: string; perguntas: Record<string, string>;
   recebidos: number; iniciados: number; ultimo_em: string | null; url: string | null;
+  id_canal: string | null; id_canal_link: string | null; tipo_canal: string | null; modelo: ModeloOficial | null;
 }
-interface AgenteOp { id: string; nome: string; situacao: string; modo: string; numero: string | null; tipo_canal: string | null }
+interface ModeloOficial { id: string; nome: string; texto: string; parametros: string[] }
+interface NumeroOp { id_canal: string; numero: string; tipo: string; nome: string | null; principal: boolean; ativo: boolean }
+interface AgenteOp { id: string; nome: string; situacao: string; modo: string; numero: string | null; tipo_canal: string | null; numeros: NumeroOp[] }
 interface Recebido { id: string; nome: string | null; telefone: string | null; situacao: string; detalhe: string | null; recebido_em: string; nome_link: string;
   respostas: { pergunta: string; resposta: string }[] }
 export interface DadosInlead { liberada: boolean; links: LinkInlead[]; recebidos: Recebido[]; agentes: AgenteOp[] }
@@ -18,7 +21,7 @@ export interface DadosInlead { liberada: boolean; links: LinkInlead[]; recebidos
 const SITUACAO: Record<string, [string, string]> = {
   iniciado: ["IA iniciou a conversa", "ok"], ja_era_lead: ["Já era lead", "warn"], recebido: ["Recebido", "info"],
   sem_telefone: ["Sem WhatsApp válido", "bad"], sem_agente: ["Link sem agente", "bad"], sem_numero: ["Número desconectado", "bad"],
-  numero_oficial: ["Número oficial", "bad"], agente_pausado: ["Agente pausado", "warn"], fora_do_teste: ["Fora da lista de teste", "warn"], ignorado: ["Ignorado", "warn"], erro: ["Erro", "bad"],
+  numero_oficial: ["Número oficial", "bad"], modelo_enviado: ["Mensagem aprovada enviada", "ok"], sem_modelo: ["Falta a mensagem aprovada", "bad"], agente_pausado: ["Agente pausado", "warn"], fora_do_teste: ["Fora da lista de teste", "warn"], ignorado: ["Ignorado", "warn"], erro: ["Erro", "bad"],
 };
 
 const PASSOS: { titulo: string; texto: string; tela: string }[] = [
@@ -38,8 +41,8 @@ export function IntegracaoInlead({ aoMudar }: { aoMudar?: () => void }) {
   if (!dados) return <Carregando erro={erro} />;
   const mudou = () => { recarregar(); aoMudar?.(); };
   if (!dados.liberada) return <Alerta tipo="warn">A integração com a Inlead ainda não foi liberada nesta conta. Fale com a equipe LawChat.</Alerta>;
-  const ativos = dados.agentes.filter((a) => a.situacao === "ativo" && a.tipo_canal !== "oficial");
-  const comuns = dados.agentes.filter((a) => a.tipo_canal !== "oficial");
+  const ativos = dados.agentes.filter((a) => a.situacao === "ativo");
+  const comuns = dados.agentes;
   const gerar = () => executar(async () => {
     await enviar("/integracoes/inlead/links", { nome: dados.links.length ? `Quiz Inlead ${dados.links.length + 1}` : "Quiz Inlead",
       id_agente: ativos.length === 1 ? ativos[0].id : comuns.length === 1 ? comuns[0].id : null });
@@ -69,7 +72,7 @@ export function IntegracaoInlead({ aoMudar }: { aoMudar?: () => void }) {
           <div className="inl-cab"><span className="lbl">Links (um por quiz ou por agente)</span>
             <button className="btn sm" disabled={ocupado} onClick={gerar}><Plus />Gerar outro link</button></div>
           {dados.links.map((l) => <CartaoLink key={l.id} link={l} agentes={dados.agentes} aoMudar={mudou} />)}
-          {!ativos.length && <Alerta tipo="warn">Nenhum agente ativo em número comum. Os leads chegam e ficam guardados, mas a IA só começa a conversa quando o agente do link estiver ativo.</Alerta>}
+          {!ativos.length && <Alerta tipo="warn">Nenhum agente ativo. Os leads chegam e ficam guardados, mas a IA só começa a conversa quando o agente do link estiver ativo.</Alerta>}
         </>
       )}
 
@@ -108,7 +111,11 @@ function CartaoLink({ link, agentes, aoMudar }: { link: LinkInlead; agentes: Age
   useEffect(() => { setNome(link.nome); }, [link.nome]);
   const mudar = (corpo: Record<string, unknown>, ok: string) =>
     executar(async () => { await enviar(`/integracoes/inlead/links/${link.id}`, corpo, "PATCH"); aoMudar(); }, ok);
-  const opcoes = agentes.filter((a) => a.tipo_canal !== "oficial");
+  const opcoes = agentes;
+  const agente = agentes.find((a) => a.id === link.id_agente);
+  const numeros = agente?.numeros ?? [];
+  const oficial = link.tipo_canal === "oficial";
+  const semModelo = oficial && !link.modelo?.id;
   const semAgente = !link.id_agente;
   const agentePausado = link.id_agente && link.situacao_agente !== "ativo";
 
@@ -117,7 +124,8 @@ function CartaoLink({ link, agentes, aoMudar }: { link: LinkInlead; agentes: Age
       <div className="inl-link-topo">
         <input className="inl-nome" value={nome} maxLength={80} onChange={(e) => setNome(e.target.value)}
           onBlur={() => nome.trim() && nome !== link.nome && mudar({ nome }, "Nome salvo.")} aria-label="Nome do link" />
-        <span className={`chip ${link.ativo && !semAgente ? "ok" : "warn"}`}>{semAgente ? "escolha o agente" : link.ativo ? "ligado" : "desligado"}</span>
+        <span className={`chip ${link.ativo && !semAgente && !semModelo ? "ok" : "warn"}`}>
+          {semAgente ? "escolha o agente" : semModelo ? "escolha a mensagem aprovada" : link.ativo ? "ligado" : "desligado"}</span>
         <button className="btn sm" style={{ marginLeft: "auto" }} disabled={ocupado || semAgente}
           onClick={() => mudar({ ativo: !link.ativo }, link.ativo ? "Link desligado: a IA para de iniciar conversas por ele." : "Link ligado.")}>
           <Power />{link.ativo && !semAgente ? "Desligar" : "Ligar"}</button>
@@ -143,12 +151,26 @@ function CartaoLink({ link, agentes, aoMudar }: { link: LinkInlead; agentes: Age
             onChange={(e) => mudar({ id_agente: e.target.value || null, ...(e.target.value ? { ativo: true } : {}) }, "Agente ligado ao link.")}>
             <option value="">Escolher agente…</option>
             {opcoes.map((a) => <option key={a.id} value={a.id}>
-              {a.nome}{a.numero ? ` · ${formatarTelefone(a.numero)}` : ""}{a.situacao !== "ativo" ? " (pausado)" : a.modo === "teste" ? " (em teste)" : ""}</option>)}
+              {a.nome}{a.numeros?.length > 1 ? ` · ${a.numeros.length} números` : a.numero ? ` · ${formatarTelefone(a.numero)}` : ""}
+              {a.tipo_canal === "oficial" ? " · oficial" : ""}{a.situacao !== "ativo" ? " (pausado)" : a.modo === "teste" ? " (em teste)" : ""}</option>)}
           </select>
+          {numeros.length > 1 && <>
+            <span className="lbl" style={{ marginTop: 10 }}>Número que atende os leads deste link</span>
+            <select value={link.id_canal_link ?? ""} disabled={ocupado}
+              onChange={(e) => mudar({ id_canal: e.target.value || null, modelo: null }, "Número do link salvo.")}>
+              {numeros.map((n) => <option key={n.id_canal} value={n.principal ? "" : n.id_canal}>
+                {formatarTelefone(n.numero)}{n.nome ? ` · ${n.nome}` : ""}{n.tipo === "oficial" ? " · oficial" : ""}
+                {n.principal ? " (principal)" : ""}{!n.ativo ? " (desconectado)" : ""}</option>)}
+            </select>
+            <span className="ajuda">O agente atende vários números: o lead do quiz recebe a 1ª mensagem por este.</span>
+          </>}
           {agentePausado && <span className="ajuda aviso">O agente está pausado: os leads chegam, mas a IA só responde quando ele for religado.</span>}
           {link.modo_agente === "teste" && <span className="ajuda aviso">Agente em modo teste: a IA só fala com os números de teste dele.</span>}
         </label>
       </div>
+
+      {oficial && link.id_agente && link.id_canal &&
+        <SeletorModelo link={link} ocupado={ocupado} aoEscolher={(m) => mudar({ modelo: m }, m ? "Mensagem aprovada salva." : "Mensagem tirada.")} />}
 
       <div className="inl-numeros">
         <span><b>{link.recebidos}</b> leads recebidos</span>
@@ -176,6 +198,33 @@ function CartaoLink({ link, agentes, aoMudar }: { link: LinkInlead; agentes: Age
               "Ajustes do quiz salvos.")}><Save />Salvar ajustes</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Número oficial (API da Meta): a conversa nova só começa com mensagem aprovada. O escritório escolhe uma das
+ * aprovadas do número; o parâmetro de nome ({{NOME}}, {{1}}) recebe o primeiro nome do lead. A IA segue quando o lead
+ * responder, já com as respostas do quiz na memória. */
+function SeletorModelo({ link, ocupado, aoEscolher }: { link: LinkInlead; ocupado: boolean; aoEscolher: (m: ModeloOficial | null) => void }) {
+  const url = `/integracoes/inlead/modelos?id_agente=${link.id_agente}&id_canal=${link.id_canal}`;
+  const { dados, erro } = useCarregar<{ oficial: boolean; modelos: ModeloOficial[] }>(url, [url]);
+  const lista = dados?.modelos ?? [];
+  const atual = link.modelo?.id ? lista.find((m) => m.id === link.modelo?.id) ?? link.modelo : null;
+  return (
+    <div className="field inl-modelo">
+      <span className="lbl">Mensagem aprovada que começa a conversa (número oficial)</span>
+      {!dados ? <Carregando erro={erro} /> : <>
+        <select value={link.modelo?.id ?? ""} disabled={ocupado}
+          onChange={(e) => aoEscolher(lista.find((m) => m.id === e.target.value) ?? null)}>
+          <option value="">Escolher mensagem aprovada…</option>
+          {link.modelo?.id && !lista.some((m) => m.id === link.modelo?.id) &&
+            <option value={link.modelo.id}>{link.modelo.nome || "Mensagem escolhida"} (não aparece mais como aprovada)</option>}
+          {lista.map((m) => <option key={m.id} value={m.id}>{m.nome || m.texto.slice(0, 60)}</option>)}
+        </select>
+        {atual?.texto && <blockquote className="inl-modelo-texto">{atual.texto}</blockquote>}
+        {!lista.length && <span className="ajuda aviso">Este número não tem mensagem aprovada. Crie uma na Central (Modelos) e espere a aprovação da Meta.</span>}
+        <span className="ajuda">No número oficial o WhatsApp só deixa começar a conversa com mensagem aprovada. Ela sai com o primeiro nome do lead; quando ele responder, a IA segue com as respostas do quiz na memória.</span>
+      </>}
     </div>
   );
 }
