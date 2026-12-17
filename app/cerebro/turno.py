@@ -1607,7 +1607,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # desqualificado "por não ter carteira" e um rural e uma pescadora foram para o período de graça.
             guardas.append(_Guarda("segurado_especial", ORIENTACAO_SEGURADO_ESPECIAL))
         if destino == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt" \
-                and not _lead_disse_sem_registro(entrada):
+                and not _lead_disse_sem_registro(entrada) and not _saiu_antes_do_acidente(saida.fatos_depois):
             # 09/12 (lead real, Auxílio): carteira assinada na data do acidente já confirmada e a IA foi ao período de
             # graça (umas seis perguntas a mais: saída do emprego, seguro-desemprego, data de novo).
             guardas.append(_Guarda("periodo_de_graca_com_clt", ORIENTACAO_PERIODO_COM_CLT))
@@ -1618,6 +1618,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # Período de Graça (a trava da 3ª pergunta mandou seguir). Alves 76fcd673: "não era registrado" e fechou
             # contrato. Sem registro ou desempregado na data do acidente: antes do Closer, o Período de Graça.
             guardas.append(_Guarda("closer_sem_periodo_de_graca", ORIENTACAO_CLOSER_SEM_PERIODO))
+        if destino == "closer" and etapa in ("sdr", "periododegraca") \
+                and (motivo := _motivo_na_passagem(entrada, produto, saida)):
+            guardas.append(_Guarda("closer_com_motivo_de_desqualificar", motivo))
         if _advogado_negado(saida, destino, etapa, textos_ditos, entrada):
             guardas.append(_Guarda("advogado_negado", ORIENTACAO_ADVOGADO_NEGADO))
         if destino and destino != "desqualificado" and _nao_entendeu(entrada):
@@ -7435,6 +7438,13 @@ ORIENTACAO_CLOSER_SEM_PERIODO = ("O lead contou que, na data do acidente, não e
                                  "tool `periododegraca` agora (transferir_para periododegraca), sem prometer nada.")
 
 
+def _saiu_antes_do_acidente(fatos: dict[str, Any]) -> bool:
+    """Juiz de 08-16/12 (Meire 74c0a0e5): saiu da empresa em 2020, trabalhava por conta própria e o acidente foi em
+    2023; o "clt" da ficha era o emprego antigo e o lead foi ao Closer sem o Período de Graça."""
+    saida_ano, acidente = _ano(fatos.get("demissao_ano")), _ano(fatos.get("acidente_ano"))
+    return bool(saida_ano and acidente and saida_ano < acidente)
+
+
 def _sem_vinculo_na_data_pelo_lead(entrada: Entrada, saida: Saida) -> bool:
     fatos = saida.fatos_depois
     vinculo = str(fatos.get("vinculo_na_data") or "")
@@ -7442,6 +7452,8 @@ def _sem_vinculo_na_data_pelo_lead(entrada: Entrada, saida: Saida) -> bool:
         return True
     if vinculo == "rural":
         return False
+    if _saiu_antes_do_acidente(fatos):
+        return True
     return fatos.get("demissao_meses_antes_do_acidente") not in (None, "") or _lead_disse_sem_registro(entrada)
 
 
@@ -10603,6 +10615,28 @@ def _motivo_que_veio_do_sdr(entrada: Entrada, config: dict[str, Any], saida: Sai
     return ORIENTACAO_CONFIRMAR_DO_SDR.format(
         rotulo=ROTULO_DO_MOTIVO.get(chave, chave.replace("_", " ")),
         pergunta=PERGUNTA_DO_MOTIVO.get(chave, "é isso mesmo?"))
+
+
+ORIENTACAO_MOTIVO_NA_PASSAGEM = (
+    "Ficou anotado que o lead disse {rotulo}, o que desqualifica o caso pelo roteiro. Não passe para o Closer e não "
+    "diga que o escritório pode ajudar (nada de \"Maravilha\", \"podemos te ajudar\" ou \"boas chances\"). Deixe "
+    "transferir_para vazio e confirme uma vez, numa pergunta curta: \"Só pra eu não errar: {pergunta}\". Se ele já "
+    "confirmou isso com clareza antes, marque transferir_para = \"desqualificado\" e siga a regra de desqualificação.")
+
+
+def _motivo_na_passagem(entrada: Entrada, produto: Any, saida: Saida) -> str | None:
+    """Juiz de 08-16/12 (Claude, 350 conversas): a qualificação errada mais comum é a passagem para o Closer ("Maravilha!
+    Nós podemos te ajudar") com um motivo de desqualificar já anotado (Coelho 2afa02ff: aposentado). O Closer conferia
+    depois, mas o lead já tinha ouvido que o caso é bom. O motivo é conferido antes da passagem."""
+    from app.cerebro import catalogo
+
+    config = getattr(produto, "config", {}) or {}
+    motivo = catalogo.motivo_de_desqualificar(config, saida.fatos_depois)
+    if not motivo:
+        return None
+    chave = motivo[0]
+    return ORIENTACAO_MOTIVO_NA_PASSAGEM.format(rotulo=ROTULO_DO_MOTIVO.get(chave, chave.replace("_", " ")),
+                                                pergunta=PERGUNTA_DO_MOTIVO.get(chave, "é isso mesmo?"))
 
 
 ORIENTACAO_CONFIRMAR_DO_SDR = (

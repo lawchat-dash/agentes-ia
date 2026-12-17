@@ -274,6 +274,29 @@ def test_desempregado_na_data_do_acidente_pede_o_periodo_de_graca_antes_do_close
     assert not turno._sem_vinculo_na_data_pelo_lead(e, SimpleNamespace(fatos_depois={"vinculo_na_data": "rural"}))
 
 
+def test_saiu_da_empresa_antes_do_acidente_nao_e_clt_na_data():
+    """Juiz 08-16/12 (Meire 74c0a0e5): saiu em 2020, por conta própria, acidente em 2023; o "clt" era o emprego antigo."""
+    from types import SimpleNamespace
+    e = SimpleNamespace(historico=[], novas=["Sim"])
+    antes = {"vinculo_na_data": "clt", "demissao_ano": 2020, "acidente_ano": 2023}
+    assert turno._sem_vinculo_na_data_pelo_lead(e, SimpleNamespace(fatos_depois=antes))
+    depois = {"vinculo_na_data": "clt", "demissao_ano": 2008, "acidente_ano": 2006}
+    assert not turno._sem_vinculo_na_data_pelo_lead(e, SimpleNamespace(fatos_depois=depois))
+
+
+def test_motivo_de_desqualificar_anotado_segura_a_passagem_para_o_closer():
+    """Juiz 08-16/12 (Coelho 2afa02ff): aposentado já anotado e a IA disse "Maravilha! Nós podemos te ajudar"."""
+    from types import SimpleNamespace
+    from tests.test_noite_motor_4 import produto
+    aa = produto("auxilio-acidente-v2")
+    e = SimpleNamespace(historico=[], novas=["Mas ele não aposentou por invalidez"], fatos={})
+    com = turno.Saida(fatos_depois={"aposentado": "sim", "vinculo_na_data": "clt", "sequela": "sim"})
+    orientacao = turno._motivo_na_passagem(e, aa, com)
+    assert orientacao and "aposentado" in orientacao and "Não passe para o Closer" in orientacao
+    sem = turno.Saida(fatos_depois={"aposentado": "nao", "vinculo_na_data": "clt", "sequela": "sim"})
+    assert turno._motivo_na_passagem(e, aa, sem) is None
+
+
 def test_apresentacao_vai_antes_da_resposta_na_primeira_mensagem():
     """16/12 (Elson ff2dd857): "Quem decide é o INSS..." saiu antes de "Olá! Sou a Emma"."""
     from types import SimpleNamespace
