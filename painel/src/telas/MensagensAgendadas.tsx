@@ -483,7 +483,7 @@ function DetalheSequencia({ s, canais, aoEditar, aoMudar }: { s: Sequencia; cana
                 {" · "}{s.id_canal_helena ? formatarTelefone(canais.find((c) => c.id === s.id_canal_helena)?.numero) || "número removido" : "qualquer número comum"}</span>
               <span className="chip"><Clock size={11} />{janelaLegivel(s.janela)}</span>
               {s.etiqueta && <span className="chip ok">🏷️ {s.etiqueta}</span>}
-              <span className={`chip ${s.parar_ao_responder ? "info" : "warn"}`}>{s.parar_ao_responder ? "para se o contato responder" : "continua mesmo se responder"}</span>
+              <span className={`chip ${s.parar_ao_responder ? "info" : "warn"}`}>{s.parar_ao_responder ? "pausa se o contato responder" : "continua mesmo se responder"}</span>
             </div>
           </div>
         </div>

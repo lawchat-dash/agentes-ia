@@ -1339,6 +1339,7 @@
     if (t) { t.textContent = e.quando ? quandoTxt(e.quando) : "—"; t.classList.remove("troca"); void t.offsetWidth; t.classList.add("troca"); }
     if (f) f.textContent = e.quando ? falta(e.quando) : "";
     previa(m, e); botao(m, e);
+    if (e.aoMudar) e.aoMudar();
   }
   // Biblioteca de Mídia do escritório (dono, 16/12): o que já subiu (por aqui ou pelo painel) para usar de novo.
   function bibliotecaHTML(e) {
@@ -1544,35 +1545,79 @@
         await recarregar();
       }));
   }
+  // Data da 1ª mensagem (dono, 17/12): "volta a falar comigo dia 20 de janeiro". A 1ª sai na data e hora escolhidas e as
+  // outras mantêm os intervalos da sequência contados a partir dela (o servidor ainda encaixa na janela de horário).
+  const somarData = (d, q, u) => { const x = new Date(d);
+    if (u === "mes") { const dia = x.getDate(); x.setDate(1); x.setMonth(x.getMonth() + q); x.setDate(Math.min(dia, new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate())); }
+    else x.setTime(x.getTime() + q * ({ minuto: 60000, hora: 3600000, dia: 86400000, semana: 604800000 }[u] || 86400000));
+    return x; };
+  const dataCurta = (d) => `${DIAS[d.getDay()]}, ${d.getDate()} ${MESES[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? " " + d.getFullYear() : ""}`;
   function verSequencia(s) {
     const cor = corDe(s.id);
     let enviando = false;
+    const e = { modo: "agora", quando: null, calAberto: false, calMes: null };
+    const p1 = s.passos[0] || { qtd: 0, unidade: "dia" };
+    // as datas previstas: começo "de mentira" = 1ª − intervalo da 1ª; cada passo = começo + o seu intervalo
+    const previstas = () => {
+      if (e.modo !== "data" || !e.quando) return null;
+      const comeco = somarData(e.quando, -(p1.qtd || 0), p1.unidade || "dia");
+      return s.passos.map((p, i) => i === 0 ? new Date(e.quando) : somarData(comeco, p.qtd || 0, p.unidade || "dia"));
+    };
+    const trilhaHTML = () => { const datas = previstas(); return s.passos.map((p, i) => `<li style="animation-delay:${i * 0.04}s"><span class="pt">${i + 1}</span><div class="cx">
+            <b>${datas ? (i === 0 ? `${esc(dataCurta(datas[0]))}, ${esc(hora(datas[0]))}` : `${esc(dataCurta(datas[i]))} <span>· ${esc(tempo({ ...p, qtd: Math.max(0, Math.round((datas[i] - datas[0]) / 86400000)), unidade: "dia" }).replace(" depois", ""))} depois da 1ª</span>`)
+              : esc(tempo(p))} <span>· ${NOME[p.tipo]}</span></b>
+            <p>${p.tipo === "texto" ? esc(p.texto) : p.tipo === "modelo_oficial" ? "Modelo “" + esc(p.nome_modelo_oficial) + "”" : esc(p.midia_nome || NOME[p.tipo]) + (p.texto ? " — " + esc(p.texto) : "")}</p></div></li>`).join(""); };
+    const resumoHTML = () => { const datas = previstas();
+      return datas ? `<small>1ª mensagem ${esc(quandoTxt(datas[0]))}, até</small><strong>${esc(dataCurta(datas[datas.length - 1]))}</strong>`
+        : e.modo === "data" ? `<small>Escolha a data da 1ª mensagem</small><strong>—</strong>`
+        : `<small>Começa agora e vai até</small><strong>${esc(duracao(s))} depois</strong>`; };
+    const pronto_ = () => !enviando && (e.modo === "agora" || !!e.quando);
+    e.aoMudar = () => {
+      const tr = modal.querySelector("#s-trilha"); if (tr) tr.innerHTML = trilhaHTML();
+      const rs = modal.querySelector("#s-resumo"); if (rs) rs.innerHTML = resumoHTML();
+      const b = modal.querySelector("#s-iniciar"); if (b) b.disabled = !pronto_();
+    };
     const desenhar_ = () => {
       modal.innerHTML = `
         <div class="modal-h"><div class="ic" style="background:color-mix(in srgb, ${cor} 12%, #fff);color:${cor}">${I.seq}</div>
           <div><h2>${esc(s.nome)}</h2><p>${s.passos.length} mensage${s.passos.length === 1 ? "m" : "ns"} · ${esc(janelaTxt(s.janela))}</p></div></div>
         <div class="modal-b" style="--cor:${cor}">
-          <ol class="trilha">${s.passos.map((p, i) => `<li style="animation-delay:${i * 0.04}s"><span class="pt">${i + 1}</span><div class="cx">
-            <b>${esc(tempo(p))} <span>· ${NOME[p.tipo]}</span></b>
-            <p>${p.tipo === "texto" ? esc(p.texto) : p.tipo === "modelo_oficial" ? "Modelo “" + esc(p.nome_modelo_oficial) + "”" : esc(p.midia_nome || NOME[p.tipo]) + (p.texto ? " — " + esc(p.texto) : "")}</p></div></li>`).join("")}</ol>
+          <div class="field"><label>Quando começar</label>
+            <div class="rapidos">
+              <button type="button" class="rapido ${e.modo === "agora" ? "on" : ""}" data-modo="agora">Agora · 1ª ${esc(tempo(p1).toLowerCase())}</button>
+              <button type="button" class="rapido ${e.modo === "data" ? "on" : ""}" data-modo="data">${I.agenda}Escolher a data da 1ª mensagem</button>
+            </div>
+            ${e.modo === "data" ? `<div class="cal" id="c-cal">${calHTML(e)}</div>
+              <small>As outras mensagens mantêm os mesmos intervalos, contados a partir da 1ª.</small>` : ""}
+          </div>
+          <ol class="trilha" id="s-trilha">${trilhaHTML()}</ol>
           <div class="estimativa resumo-envio">
-            <div class="est-topo"><span class="moeda">${I.relogio}</span><span class="tx"><small>Começa agora e vai até</small><strong>${esc(duracao(s))} depois</strong></span>
+            <div class="est-topo"><span class="moeda">${I.relogio}</span><span class="tx" id="s-resumo">${resumoHTML()}</span>
               <span class="selo">${s.passos.length} mensagens</span></div>
             <div class="est-nums"><div><small>Etiqueta</small><b>${esc(s.etiqueta || "sem etiqueta")}</b></div>
-              <div><small>Se responder</small><b>${s.parar_ao_responder ? "para" : "continua"}</b></div>
+              <div><small>Se responder</small><b>${s.parar_ao_responder ? "pausa" : "continua"}</b></div>
               <div><small>Horário</small><b>${esc(s.janela && s.janela.dias && s.janela.dias.length ? s.janela.inicio + "–" + s.janela.fim : "livre")}</b></div></div>
             <div class="est-nota">${I.info}<span>Os horários exatos de cada mensagem entram como nota no atendimento. Dá para tirar o contato da sequência a qualquer momento.</span></div>
           </div>
         </div>
         <div class="modal-f"><button class="btn ghost" data-fechar>Cancelar</button><span class="sp"></span>
-          <button class="btn pri" id="s-iniciar" ${enviando ? "disabled" : ""}>${enviando ? '<span class="giro" style="width:14px;height:14px;border-width:2px"></span>Iniciando…' : `${I.seq}Iniciar sequência`}</button></div>`;
+          <button class="btn pri" id="s-iniciar" ${pronto_() ? "" : "disabled"}>${enviando ? '<span class="giro" style="width:14px;height:14px;border-width:2px"></span>Iniciando…' : `${I.seq}Iniciar sequência`}</button></div>`;
       modal.querySelector("[data-fechar]").onclick = fechar;
+      modal.querySelectorAll("[data-modo]").forEach((b) => b.onclick = () => {
+        e.modo = b.dataset.modo;
+        if (e.modo === "data" && !e.quando) e.calAberto = true;
+        desenhar_();
+      });
+      if (e.modo === "data") ligarCal(modal, e);
       modal.querySelector("#s-iniciar").onclick = async () => {
+        if (!pronto_()) return;
         enviando = true; desenhar_();
         try {
-          const r = await chamar("api/agendar-sequencia", { id_sequencia: s.id });
+          const corpo = { id_sequencia: s.id };
+          if (e.modo === "data" && e.quando) corpo.primeira = e.quando.toISOString();
+          const r = await chamar("api/agendar-sequencia", corpo);
           fechar();
-          aviso(`Sequência iniciada: ${r.itens.length} mensage${r.itens.length === 1 ? "m" : "ns"}${s.etiqueta ? (r.etiqueta ? " · etiqueta posta" : " · a etiqueta não entrou") : ""}`);
+          aviso(`Sequência iniciada: ${r.itens.length} mensage${r.itens.length === 1 ? "m" : "ns"}${corpo.primeira ? ` · 1ª ${quandoTxt(new Date(r.itens[0].agendada_para))}` : ""}${s.etiqueta ? (r.etiqueta ? " · etiqueta posta" : " · a etiqueta não entrou") : ""}`);
           await recarregar();
         } catch (err) { enviando = false; desenhar_(); aviso(err.message, true); }
       };

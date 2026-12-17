@@ -13,7 +13,7 @@ import mimetypes
 import os
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -228,7 +228,10 @@ class Agendador:
         return {"ok": True, "item": _publico(item), "nota": nota}
 
     async def agendar_sequencia(self, escritorio: dict[str, Any], destino: dict[str, Any], id_sequencia: str, *,
-                                inicio: datetime | None = None, quem: str | None, origem: str = "painel") -> dict[str, Any]:
+                                inicio: datetime | None = None, primeira: datetime | None = None,
+                                quem: str | None, origem: str = "painel") -> dict[str, Any]:
+        """primeira (dono, 17/12): a 1ª mensagem sai nessa data e hora ("volta a falar comigo dia 20 de janeiro") e as
+        outras seguem os mesmos intervalos da sequência contados a partir dela, dentro da janela."""
         sequencia = await self.repo.sequencia(escritorio["id"], id_sequencia)
         if not sequencia or not sequencia.get("ativa"):
             raise regras.ErroAgenda("Sequência não encontrada (ou arquivada).")
@@ -246,11 +249,24 @@ class Agendador:
         agora = regras.agora_utc()
         base = max(inicio or agora, agora)
         janela, nome_fuso = sequencia.get("janela") or {}, escritorio.get("fuso")
-        itens = []
+        if primeira is not None:
+            primeira = primeira.astimezone(timezone.utc).replace(second=0, microsecond=0)
+            if primeira < agora - timedelta(minutes=1):
+                raise regras.ErroAgenda("A data da 1ª mensagem já passou. Escolha uma data futura.")
+            # o começo "de mentira": a 1ª cai exatamente na data escolhida e o resto mantém os intervalos
+            base = regras.somar(primeira.astimezone(regras.fuso(nome_fuso)), -int(passos[0].get("qtd") or 0),
+                                str(passos[0].get("unidade") or "dia"))
+        itens, anterior = [], None
         for i, passo in enumerate(passos, start=1):
             conteudo = regras.preencher_modelo({k: v for k, v in passo.items() if k not in ("qtd", "unidade")},
                                                destino.get("nome_contato"))
-            quando = regras.horario_do_passo(base, passo, janela, nome_fuso)
+            if primeira is not None and i == 1:
+                quando = primeira  # escolhida pela equipe: sai na hora marcada
+            else:
+                quando = regras.horario_do_passo(base, passo, janela, nome_fuso)
+                if anterior is not None and quando <= anterior:
+                    quando = regras.ajustar_a_janela(anterior + timedelta(minutes=1), janela, nome_fuso)
+            anterior = quando
             itens.append(self._item(escritorio["id"], destino, conteudo, quando, quem, origem, passo=i, total_passos=len(passos)))
         etiqueta = (sequencia.get("etiqueta") or "").strip() or None
         gravado = await self.repo.gravar(itens, {

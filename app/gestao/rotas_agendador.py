@@ -190,6 +190,7 @@ class AgendarPainel(BaseModel):
     conteudo: dict[str, Any] | None = None
     id_sequencia: str | None = None
     inicio: str | None = None
+    primeira: str | None = None
 
 
 @api.post("/agendador/agendar")
@@ -202,7 +203,7 @@ async def agendar(dados: AgendarPainel, pedido: Request, ctx: Contexto = Depends
         destino = await ag.destino_por_telefone(escritorio["id"], dados.id_canal, dados.telefone, dados.nome)
         if dados.id_sequencia:
             resposta = await ag.agendar_sequencia(escritorio, destino, dados.id_sequencia, inicio=_data(dados.inicio),
-                                                  quem=_quem(ctx))
+                                                  primeira=_data(dados.primeira), quem=_quem(ctx))
         else:
             quando = _data(dados.quando)
             if not quando:

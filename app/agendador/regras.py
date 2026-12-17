@@ -269,7 +269,7 @@ NUMEROS = ("1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7�
 def nota_sequencia(nome: str, itens: list[dict[str, Any]], agora: datetime, *, etiqueta: str | None,
                    parar_ao_responder: bool, nome_fuso: str | None = None) -> str:
     linhas = [f"📅 SEQUÊNCIA AGENDADA — “{nome}”", f"{len(itens)} mensage{'m' if len(itens) == 1 else 'ns'}"
-              + (" · para se o contato responder" if parar_ao_responder else "")]
+              + (" · pausa se o contato responder" if parar_ao_responder else "")]
     if etiqueta:
         linhas.append(f"🏷️ etiqueta: {etiqueta}")
     for i, item in enumerate(itens):

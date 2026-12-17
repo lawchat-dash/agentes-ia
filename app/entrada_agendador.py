@@ -7,7 +7,7 @@ GET  /                        a tela que o botão da conversa na Helena abre:
                               (aceita também id_da_sessão / id_do_atendimento, como o link antigo)
 GET  /api/contexto            contato, número, janela de 24 h, o que já está agendado, sequências e modelos
 POST /api/agendar             {quando, conteudo}               mensagem avulsa
-POST /api/agendar-sequencia   {id_sequencia, inicio?}          sequência (etiqueta + nota + parar ao responder)
+POST /api/agendar-sequencia   {id_sequencia, primeira?}        sequência (etiqueta + nota + parar ao responder)
 POST /api/cancelar            {id_item}       POST /api/cancelar-sequencia {id_execucao}
 POST /api/conferido           {id_item, saiu}                   item em "conferir": a equipe olhou a conversa
 POST /api/arquivo             corpo = o arquivo; cabeçalhos content-type e x-nome
@@ -223,8 +223,10 @@ def criar_app(repo: RepoAgendador | None = None, agendador: Agendador | None = N
         try:
             escritorio, destino, quem = await contexto(pedido, corpo)
             inicio = _quando(corpo["inicio"]) if corpo.get("inicio") else None
+            primeira = _quando(corpo["primeira"]) if corpo.get("primeira") else None
             return JSONResponse(await ag().agendar_sequencia(escritorio, destino, str(corpo.get("id_sequencia") or ""),
-                                                             inicio=inicio, quem=quem, origem="conversa"))
+                                                             inicio=inicio, primeira=primeira, quem=quem,
+                                                             origem="conversa"))
         except Exception as e:  # noqa: BLE001
             return erro(e)
 

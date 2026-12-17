@@ -628,3 +628,30 @@ async def test_sequencia_oficial_de_follow_up_ponta_a_ponta():
     assert [e[:4] for e in helena.enviados] == [("modelo", "s1", "m1", {"nome": "Maria"}), ("modelo", "s1", "m2", {"nome": "Maria"})]
     with pytest.raises(regras.ErroAgenda, match="Mensagem 1"):          # no oficial, sequência só com template
         regras.passos_limpos([{"qtd": 0, "unidade": "hora", "tipo": "texto", "texto": "oi"}], "oficial")
+
+
+async def test_sequencia_com_data_da_primeira_mensagem():
+    """Dono, 17/12: "volta o contato comigo no dia 20 de janeiro": a 1ª sai na data e hora escolhidas e as outras
+    mantêm os mesmos intervalos da sequência, contados a partir dela (2, 7, 15 dias → 1ª, +5, +13)."""
+
+    ag, repo, helena = montar()
+    repo.seqs["sq"] = {"id": "sq", "nome": "Cadência", "tipo_canal": "nao_oficial", "ativa": True, "etiqueta": None,
+                       "parar_ao_responder": True, "janela": {"dias": [0, 1, 2, 3, 4], "inicio": "08:00", "fim": "16:00"},
+                       "passos": [{"qtd": 2, "unidade": "dia", "tipo": "texto", "texto": "1"},
+                                  {"qtd": 7, "unidade": "dia", "tipo": "texto", "texto": "2"},
+                                  {"qtd": 15, "unidade": "dia", "tipo": "texto", "texto": "3"},
+                                  {"qtd": 6, "unidade": "mes", "tipo": "texto", "texto": "4"}]}
+    sp = regras.fuso("America/Sao_Paulo")
+    ano = regras.agora_utc().year + 1
+    primeira = datetime(ano, 1, 20, 9, 30, tzinfo=sp)              # o dia que o lead pediu
+    r = await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", primeira=primeira, quem="Ana")
+    datas = [datetime.fromisoformat(str(i["agendada_para"])).astimezone(sp) for i in r["itens"]]
+    assert datas[0] == primeira
+    assert all(d.weekday() < 5 and 8 <= d.hour < 16 for d in datas[1:])
+    d2, d3 = ((d.date() - primeira.date()).days for d in datas[1:3])
+    assert 5 <= d2 <= 7 and 13 <= d3 <= 15                              # +5 e +13 (fim de semana empurra)
+    assert datas == sorted(datas) and datas[3].month == 7               # 6 meses depois do começo (18/01 → 18/07)
+    assert "pausa se o contato responder" in helena.notas[-1][1]
+    with pytest.raises(regras.ErroAgenda, match="já passou"):
+        repo.execs.clear()
+        await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", primeira=regras.agora_utc() - timedelta(days=1), quem="Ana")
