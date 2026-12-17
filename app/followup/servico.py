@@ -557,6 +557,9 @@ class Disparador:
         # Agente com vários números: só as mensagens do número em que o lead está (as de outro número a Meta recusa).
         candidatos = [c for c in config.oficial_por_etapa.get(lead.get("etapa") or "", [])
                       if not c.get("canal") or not canal or c["canal"] == canal]
+        passo = f.get("passo")
+        horas = config.passos[passo].apos_horas if isinstance(passo, int) and 0 <= passo < len(config.passos) else None
+        candidatos = regras.do_toque(candidatos, horas)
         reserva = config.modelo_oficial.get("id_modelo")
         if not candidatos and not reserva:
             return None

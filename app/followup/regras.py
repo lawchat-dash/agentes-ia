@@ -219,6 +219,12 @@ def _por_etapa_oficial(bruto: Any) -> dict[str, list[dict[str, str]]]:
             for campo in ("canal", "numero"):
                 if str(item.get(campo) or "").strip():
                     saida[campo] = str(item[campo]).strip()[:64]
+            # 17/12 (dono, Sousa & Costa): para qual toque a mensagem foi escrita ("[SDR]_..._3dias" só no toque de 3 dias).
+            try:
+                if item.get("horas") not in (None, ""):
+                    saida["horas"] = max(0.0, min(2000.0, float(item["horas"])))
+            except (TypeError, ValueError):
+                pass
             lista.append(saida)
         if lista:
             limpo[str(etapa)] = lista[:MAX_MENSAGENS_POR_ETAPA]
@@ -236,6 +242,29 @@ def parametros_do_modelo(declarados: list[str] | None, primeiro_nome: str) -> di
         if str(nome).strip().lower() in NOMES_DO_PARAMETRO_NOME and primeiro_nome:
             saida[str(nome)] = primeiro_nome
     return saida
+
+
+_TEMPO_NO_NOME = re.compile(r"_(\d+)\s*(horas?|dias?)(?:_|$)", re.IGNORECASE)
+
+
+def horas_do_nome(nome: str | None) -> float | None:
+    """Tempo do toque escrito no nome do modelo da Meta ("[SDR]_Mensagem01_3dias_Lawchat" = 72 h). None sem tempo."""
+    achado = _TEMPO_NO_NOME.search(str(nome or ""))
+    if not achado:
+        return None
+    n = float(achado.group(1))
+    return n * 24 if achado.group(2).lower().startswith("dia") else n
+
+
+def do_toque(candidatos: list[dict[str, Any]], horas: float | None) -> list[dict[str, Any]]:
+    """Mensagens escritas para o tempo deste toque (17/12, Sousa & Costa: "Já passou um mês..." não pode sair no toque
+    de 3 dias). Fica o grupo de "horas" mais perto das horas do toque; as sem "horas" servem para qualquer toque e só
+    entram quando nenhuma tem tempo marcado. Sem horas do toque: todas."""
+    com_tempo = [c for c in candidatos if c.get("horas") is not None]
+    if horas is None or not com_tempo:
+        return candidatos
+    alvo = min({float(c["horas"]) for c in com_tempo}, key=lambda h: (abs(h - horas), h))
+    return [c for c in com_tempo if float(c["horas"]) == alvo]
 
 
 def escolher_modelo(candidatos: list[dict[str, str]], ja_recebidos: set[str], aprovados: set[str] | None,

@@ -210,3 +210,25 @@ async def test_modelos_do_canal_le_todas_as_paginas():
 def test_modelo_em_revisao_na_helena_e_em_analise():
     """17/12 (Sousa & Costa): o modelo recém-enviado volta da Helena como INREVISION; não é "desconhecido"."""
     assert situacao_do_modelo("INREVISION") == situacao_do_modelo("IN_REVIEW") == "em_analise"
+
+
+def test_mensagem_do_tempo_do_toque():
+    """17/12 (Sousa & Costa): "[SDR]_..._3dias" só no toque de 3 dias; "..._30dias" só no de 30."""
+    tres = {"id": "a3", "texto": "3 dias", "horas": 72}
+    sete = {"id": "a7", "texto": "7 dias", "horas": 168}
+    trinta = {"id": "a30", "texto": "1 mês", "horas": 720}
+    livre = {"id": "l", "texto": "qualquer"}
+    assert regras.do_toque([tres, sete, trinta, livre], 72) == [tres]
+    assert regras.do_toque([tres, sete, trinta], 160) == [sete]
+    assert regras.do_toque([tres, trinta], 20) == [tres]           # sem um de 20 h: o mais perto
+    assert regras.do_toque([livre], 72) == [livre]                  # nenhuma com tempo: todas valem
+    assert regras.do_toque([tres, livre], None) == [tres, livre]
+    limpo = regras.validar({"oficial": {"por_etapa": {"sdr": [{**M1, "horas": "72"}, {**M2, "horas": "x"}]}}})
+    assert limpo["oficial"]["por_etapa"]["sdr"] == [{**M1, "horas": 72.0}, M2]
+
+
+def test_tempo_no_nome_do_modelo():
+    assert regras.horas_do_nome("[SDR]_Mensagem01_3dias_Lawchat") == 72
+    assert regras.horas_do_nome("[CLOSER]_Mensagem02_24horas_Lawchat") == 24
+    assert regras.horas_do_nome("[CONTRATO]_Mensagem01_15Dias_Lawchat") == 360
+    assert regras.horas_do_nome("164 Podemos retomar a nossa conversa hoje") is None

@@ -2357,8 +2357,9 @@ async def mensagens_oficiais(id_agente: str, pedido: Request, ctx: Contexto = De
     mensagens = sorted(({**m, "numero": numero if varios else None, "canal": id_helena if varios else None}
                         for (id_helena, numero), modelos in zip(numeros, listas) for m in modelos if m["situacao"] in ordem),
                        key=lambda m: (ordem[m["situacao"]], m["numero"] or "", m["texto"]))
-    return {"oficial": True, "mensagens": [{k: m[k] for k in ("id", "texto", "situacao", "categoria", "parametros", "numero", "canal")}
-                                           for m in mensagens],
+    from app.followup.regras import horas_do_nome
+    return {"oficial": True, "mensagens": [{**{k: m[k] for k in ("id", "texto", "situacao", "categoria", "parametros", "numero", "canal")},
+                                            "horas": horas_do_nome(m.get("nome"))} for m in mensagens],
             "lido_em": datetime.now(timezone.utc).isoformat()}
 
 

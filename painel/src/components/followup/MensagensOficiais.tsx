@@ -9,9 +9,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 // Meta que podem sair quando a janela de 24 h fecha. O motor reveza entre elas e nunca repete a mesma para o mesmo lead.
 // Backend: GET /agentes/:id/followup/mensagens-oficiais (as de cada número do agente, com o número quando há mais de um) e config.followup.oficial.
 
-export interface MensagemEscolhida { id: string; texto: string; canal?: string | null; numero?: string | null }
+export interface MensagemEscolhida { id: string; texto: string; canal?: string | null; numero?: string | null; horas?: number | null }
 export type PorEtapa = Record<string, MensagemEscolhida[]>;
-interface Mensagem { id: string; texto: string; situacao: "aprovado" | "em_analise" | "pausado" | "desconhecido"; categoria: string | null; numero?: string | null; canal?: string | null }
+interface Mensagem { id: string; texto: string; situacao: "aprovado" | "em_analise" | "pausado" | "desconhecido"; categoria: string | null; numero?: string | null; canal?: string | null; horas?: number | null }
 interface Resposta { oficial: boolean; mensagens: Mensagem[]; lido_em?: string }
 
 const JANELA_H = 24;
@@ -139,7 +139,8 @@ export function MensagensOficiais({ idAgente, etapas, passos, valor, aoMudar }: 
           const porIdAgora = new Map((lista.dados?.mensagens ?? []).map((m) => [m.id, m]));
           aoMudar({ ...valor, [codigo]: ids.map((id) => {
             const m = porIdAgora.get(id);
-            return { id, texto: m?.texto ?? "", ...(m?.canal ? { canal: m.canal, numero: m.numero ?? null } : {}) };
+            return { id, texto: m?.texto ?? "", ...(m?.canal ? { canal: m.canal, numero: m.numero ?? null } : {}),
+                     ...(m?.horas != null ? { horas: m.horas } : {}) };
           }) });
           setAberta(null);
         }} />
