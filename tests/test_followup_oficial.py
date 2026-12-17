@@ -167,3 +167,29 @@ def test_toque_do_oficial_nao_passa_de_24h_por_causa_do_horario():
     # Sexta 23 h: sábado e domingo sem expediente -> não há horário dentro da janela, fica como estava.
     sexta = datetime(2026, 12, 18, 23, 0, tzinfo=fuso)
     assert regras.horario_do_passo(sexta, 1, cfg, "x", oficial=True) == regras.horario_do_passo(sexta, 1, cfg, "x")
+
+
+async def test_modelos_do_canal_le_todas_as_paginas():
+    """17/12 (Sousa & Costa): número com mais de 100 modelos; a cadência estava na 2ª página e sumia da tela."""
+    paginas = []
+
+    def resposta(pedido: httpx.Request) -> httpx.Response:
+        n = int(pedido.url.params["PageNumber"])
+        paginas.append(n)
+        if n == 1:
+            return httpx.Response(200, json={"items": [{"id": f"m{i}", "name": f"modelo {i}", "status": "APPROVED",
+                                                         "channelId": "ch-1"} for i in range(100)]})
+        if n == 2:
+            return httpx.Response(200, json={"items": [{"id": "cad01", "name": "01 GENÉRICO - CADÊNCIA", "status": "APPROVED",
+                                                         "channelId": "ch-1"}]})
+        return httpx.Response(200, json={"items": []})
+
+    helena = HelenaConta("token", "https://api.helena.run", httpx.AsyncClient(transport=httpx.MockTransport(resposta)))
+    modelos = await helena.modelos_do_canal("ch-1")
+    assert paginas == [1, 2] and len(modelos) == 101 and modelos[-1]["id"] == "cad01"
+
+    # a Helena que ignora a paginação (devolve sempre a mesma página cheia) não vira laço infinito
+    paginas.clear()
+    repete = lambda p: (paginas.append(1), httpx.Response(200, json={"items": [{"id": f"m{i}", "status": "APPROVED"} for i in range(100)]}))[1]  # noqa: E731
+    helena = HelenaConta("token", "https://api.helena.run", httpx.AsyncClient(transport=httpx.MockTransport(repete)))
+    assert len(await helena.modelos_do_canal("ch-1")) == 100 and len(paginas) == 2

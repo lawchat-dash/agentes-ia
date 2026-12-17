@@ -43,6 +43,9 @@ def categoria_do_modelo(categoria: Any) -> str | None:
     return {"marketing": "marketing", "utility": "utilidade", "authentication": "autenticacao"}.get(c)
 
 
+PAGINAS_DE_MODELOS = 20                  # até 2.000 modelos por número
+
+
 class HelenaConta:
     def __init__(self, token: str, url_base: str = "https://api.helena.run",
                  http: httpx.AsyncClient | None = None) -> None:
@@ -406,10 +409,21 @@ class HelenaConta:
         params: dict[str, Any] = {"PageSize": 100, "IncludeDetails": "All"}
         if id_canal_helena:
             params["ChannelId"] = id_canal_helena
-        dados = await self._pedir("GET", "chat/v1/template", params=params) or {}
-        itens = dados.get("items") if isinstance(dados, dict) else dados
+        # Página a página (17/12: o Sousa & Costa tem de 107 a 502 modelos por número; só a 1ª página escondia a
+        # cadência de follow-up). Para na página incompleta ou quando a Helena repete a mesma página.
+        itens: list[Any] = []
+        vistos: set[str] = set()
+        for pagina in range(1, PAGINAS_DE_MODELOS + 1):
+            dados = await self._pedir("GET", "chat/v1/template", params={**params, "PageNumber": pagina}) or {}
+            lote = dados.get("items") if isinstance(dados, dict) else dados
+            lote = lote if isinstance(lote, list) else []
+            novos = [t for t in lote if isinstance(t, dict) and t.get("id") and str(t["id"]) not in vistos]
+            vistos.update(str(t["id"]) for t in novos)
+            itens += novos
+            if len(lote) < 100 or not novos:
+                break
         saida = []
-        for t in itens if isinstance(itens, list) else []:
+        for t in itens:
             if not isinstance(t, dict) or not t.get("id"):
                 continue
             canal = t.get("channelId")
