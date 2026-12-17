@@ -5,16 +5,15 @@
 // Visual com as peças do painel (Cabecalho, .kpi, .lst, .chip, .panel). Duas formas de ver: Lista e Chat.
 // Backend: GET /api/ao-vivo e /api/ao-vivo/{id_lead} (app/gestao/rotas_ao_vivo.py; cálculo em app/gestao/progresso_ia.py).
 // A lista busca de novo a cada 15 s e a conversa aberta a cada 8 s, com a aba visível.
-// Efeitos (dono, 17/12: "mais visual"): os do próprio painel. Números contando (CountUp), o gráfico "Funil agora",
+// Efeitos (dono, 17/12: "mais visual"): os do próprio painel. Números contando (Numero), o gráfico "Funil agora",
 // linhas que entram e trocam de lugar com animação (framer-motion), destaque rápido na linha que recebeu mensagem
 // nova, ponto pulsando em quem espera resposta, barras que enchem ao abrir e fundos que deslizam nas opções.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, animate, motion, useReducedMotion } from "framer-motion";
 import { Check, ExternalLink, List, Lock, MessagesSquare, RefreshCw, Search, X } from "lucide-react";
 import { api, formatarTelefone } from "../api";
 import { Cabecalho } from "../componentes/ui";
-import CountUp from "@/components/ui/count-up";
 import { abrirHelenaEmJanela, CORTE_DIREITA, linkDaHelena, TelaEntrando } from "./Atendimento";
 import { TrilhoDaIA } from "../componentes/MonitorDaCentral";
 import "./aoVivo.css";
@@ -34,12 +33,13 @@ interface Detalhe extends Omit<Lead, "ultimo_autor" | "ultima_em" | "ultimo_text
 }
 
 // Cada etapa tem a sua cor (só no ponto e na barra) e o que acontece nela.
-export const ETAPAS: Record<Fase, { nome: string; texto: string }> = {
-  sdr: { nome: "Qualificação", texto: "A IA faz as perguntas para saber se o lead tem direito." },
-  closer: { nome: "Proposta", texto: "A IA apresenta a proposta e os honorários e busca o aceite." },
-  contratos: { nome: "Dados do contrato", texto: "A IA coleta os dados para montar o contrato." },
-  assinatura: { nome: "Assinatura", texto: "Contrato enviado: falta o lead assinar." },
-  analise: { nome: "Análise da equipe", texto: "O caso precisa da equipe antes de seguir." },
+// Emoji de cada etapa: os mesmos das etiquetas e colunas do CRM da plataforma (dono, 17/12).
+export const ETAPAS: Record<Fase, { nome: string; texto: string; emoji: string }> = {
+  sdr: { emoji: "📞", nome: "Qualificação", texto: "A IA faz as perguntas para saber se o lead tem direito." },
+  closer: { emoji: "🛒", nome: "Proposta", texto: "A IA apresenta a proposta e os honorários e busca o aceite." },
+  contratos: { emoji: "📄", nome: "Dados do contrato", texto: "A IA coleta os dados para montar o contrato." },
+  assinatura: { emoji: "✍️", nome: "Assinatura", texto: "Contrato enviado: falta o lead assinar." },
+  analise: { emoji: "🙋", nome: "Análise da equipe", texto: "O caso precisa da equipe antes de seguir." },
 };
 export const FASES: Fase[] = ["sdr", "closer", "contratos", "assinatura", "analise"];
 const SITUACOES: { id: SituacaoIA | "todas"; rotulo: string }[] = [
@@ -128,7 +128,7 @@ function FunilAgora({ leads, fase, escolher }: { leads: Lead[]; fase: Fase | "to
           const n = leads.filter((l) => l.fase === f).length;
           return (
             <button key={f} className={`aov-funil-item ${fase === f ? "on" : ""}`} onClick={() => escolher(fase === f ? "todas" : f)} disabled={!n}>
-              <span className={`aov-ponto e-${f}`} /><span>{ETAPAS[f].nome}</span>
+              <span className="aov-etapa-emoji" aria-hidden>{ETAPAS[f].emoji}</span><span>{ETAPAS[f].nome}</span>
               <b className="num">{n}</b><small>{Math.round((100 * n) / total)}%</small>
             </button>
           );
@@ -136,6 +136,22 @@ function FunilAgora({ leads, fase, escolher }: { leads: Lead[]; fase: Fase | "to
       </div>
     </div>
   );
+}
+
+/** Número que conta do valor anterior até o novo (e sempre termina no valor certo, mesmo se a animação parar). */
+export function Numero({ valor }: { valor: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const anterior = useRef(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const de = anterior.current;
+    anterior.current = valor;
+    if (de === valor || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { el.textContent = String(valor); return; }
+    const c = animate(de, valor, { duration: .7, ease: [.22, 1, .36, 1], onUpdate: (v) => { el.textContent = String(Math.round(v)); } });
+    return () => { c.stop(); el.textContent = String(valor); };
+  }, [valor]);
+  return <span ref={ref}>{valor}</span>;
 }
 
 export function Barra({ fase, pct }: { fase: Fase; pct: number | null }) {
@@ -147,7 +163,7 @@ export function Barra({ fase, pct }: { fase: Fase; pct: number | null }) {
 }
 
 export function Etapa({ fase }: { fase: Fase }) {
-  return <span className={`aov-etapa e-${fase}`}><i />{ETAPAS[fase].nome}</span>;
+  return <span className={`aov-etapa e-${fase}`}><span className="aov-etapa-emoji" aria-hidden>{ETAPAS[fase].emoji}</span>{ETAPAS[fase].nome}</span>;
 }
 
 function SituacaoChip({ l }: { l: Pick<Lead, "situacao_ia" | "motivo_pausa"> }) {
@@ -245,10 +261,10 @@ export function TelaAoVivo() {
       {cabecalho}
 
       <div className="kpis">
-        <div className="kpi"><span>Em atendimento</span><b><CountUp to={todos.length} duration={1} /></b><small>conversas no período</small></div>
-        <div className="kpi ok"><span>Perto de fechar</span><b><CountUp to={conta((l) => ORDEM[l.fase] >= 2 || (l.pct ?? 0) >= 60)} duration={1} /></b><small>da proposta em diante, ou 60%+</small></div>
-        <div className="kpi warn"><span>Esperando resposta</span><b><CountUp to={conta((l) => l.ultimo_autor === "lead")} duration={1} /></b><small>o lead falou por último</small></div>
-        <div className="kpi bad"><span>IA desativada</span><b><CountUp to={conta((l) => l.situacao_ia === "desativada")} duration={1} /></b>
+        <div className="kpi"><span>Em atendimento</span><b><Numero valor={todos.length} /></b><small>conversas no período</small></div>
+        <div className="kpi ok"><span>Perto de fechar</span><b><Numero valor={conta((l) => ORDEM[l.fase] >= 2 || (l.pct ?? 0) >= 60)} /></b><small>da proposta em diante, ou 60%+</small></div>
+        <div className="kpi warn"><span>Esperando resposta</span><b><Numero valor={conta((l) => l.ultimo_autor === "lead")} /></b><small>o lead falou por último</small></div>
+        <div className="kpi bad"><span>IA desativada</span><b><Numero valor={conta((l) => l.situacao_ia === "desativada")} /></b>
           <small>{conta((l) => l.situacao_ia === "com_a_equipe")} passados para a equipe</small></div>
       </div>
 
@@ -264,7 +280,7 @@ export function TelaAoVivo() {
           {(["todas", ...FASES] as (Fase | "todas")[]).map((f) => (
             <button key={f} className={`aov-lado-i ${fase === f ? "on" : ""}`} onClick={() => setFase(f)}>
               {fase === f && <motion.span layoutId="aov-lado-fase" className="aov-lado-fundo" transition={{ type: "spring", stiffness: 480, damping: 40 }} />}
-              <span className={`aov-ponto ${f === "todas" ? "todas" : `e-${f}`}`} />
+              {f === "todas" ? <span className="aov-ponto todas" /> : <span className="aov-etapa-emoji" aria-hidden>{ETAPAS[f].emoji}</span>}
               <span className="aov-lado-r">{f === "todas" ? "Todas as etapas" : ETAPAS[f].nome}</span>
               <span className="aov-lado-n">{f === "todas" ? todos.length : conta((l) => l.fase === f)}</span>
             </button>
@@ -311,7 +327,7 @@ export function TelaAoVivo() {
                       transition={{ duration: .28, delay: Math.min(i, 12) * .025 }}>
                       <td>
                         <div className="aov-quem">
-                          <span className="aov-av">{iniciais(l.nome)}</span>
+                          <span className={`aov-av aov-av-etapa e-${l.fase}`} title={ETAPAS[l.fase].nome}>{ETAPAS[l.fase].emoji}</span>
                           <div><div className="t">{l.nome}</div><div className="s">{l.produto ?? "Sem produto"}</div></div>
                         </div>
                       </td>
@@ -340,7 +356,7 @@ export function TelaAoVivo() {
                 {leads.map((l) => (
                   <motion.button key={l.id} layout={calmo ? false : "position"} transition={{ duration: .28 }}
                     className={`aov-linha ${abertoNoChat === l.id ? "on" : ""} ${novos.has(l.id) ? "aov-novo" : ""}`} onClick={() => setAberto(l.id)}>
-                    <span className="aov-av">{iniciais(l.nome)}</span>
+                    <span className={`aov-av aov-av-etapa e-${l.fase}`} title={ETAPAS[l.fase].nome}>{ETAPAS[l.fase].emoji}</span>
                     <span className="aov-linha-m">
                       <span className="aov-linha-1"><b>{l.nome}</b><small>{l.ultimo_autor === "lead" && <span className="aov-espera" />}{haQuanto(l.ultima_em, agora)}</small></span>
                       <span className={`aov-linha-2 ${l.ultimo_autor === "lead" ? "lead" : ""}`}>{quemFalou(l.ultimo_autor)}{l.ultimo_texto ?? ""}</span>

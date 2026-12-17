@@ -4,19 +4,35 @@
 // com os leads (etapa, termômetro e o que falta); "Ver chat" abre a conversa do lead na própria Central (o mesmo
 // caminho do "Assumir conversa" do sino: /atendimento?lead=<id>) e fecha o pop-up.
 // Do plano Ouro para cima (a rota /api/ao-vivo diz "liberado"); abaixo, o pop-up mostra o aviso do plano.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BotOff, Clock3, Headset, LayoutGrid, Lock, MessageCircle, Radio, Search, X } from "lucide-react";
+import { Bell, BotOff, ChevronDown, Clock3, Headset, LayoutGrid, Lock, MessageCircle, Radio, Search, X } from "lucide-react";
 import { api } from "../api";
 import { pedirConversaNaCentral } from "./camadaLawChat";
 import {
-  Barra, ETAPAS, Etapa, FASES, haQuanto, iniciais, listaFaltam, useNovidades, useVisivel,
+  Barra, ETAPAS, Etapa, FASES, Numero, haQuanto, listaFaltam, useNovidades, useVisivel,
   type Fase, type Lead, type Resposta,
 } from "../telas/AoVivo";
 import "../telas/aoVivo.css";
 
 const ORDEM: Record<Fase, number> = { sdr: 1, closer: 2, analise: 2, contratos: 3, assinatura: 4 };
+// Etiqueta de cada etapa, como as da plataforma (dono, 17/12: "o estilo das tags que criamos").
+const ETIQUETA: Record<Fase, string> = {
+  sdr: "📞 SDR", closer: "🛒 COMERCIAL", contratos: "📄 CONTRATO", assinatura: "✍️ ASSINATURA", analise: "🙋 ANÁLISE HUMANA",
+};
+const PROXIMA: Record<Fase, string> = { sdr: "a Proposta", closer: "o Contrato", contratos: "a Assinatura", assinatura: "o contrato assinado", analise: "a próxima etapa" };
+
+/** Mensagem do momento do lead, embaixo da barra (dono, 17/12: "mensagem interativa ali na porcentagem"). */
+function dicaDoLead(l: Lead): { texto: string; tom: string } {
+  if (l.situacao_ia === "desativada") return { texto: "🤖 IA desativada: a equipe precisa assumir", tom: "alerta" };
+  if (!l.faltam.length) return { texto: `✨ Etapa completa: pronto para ${PROXIMA[l.fase]}`, tom: "pronto" };
+  if (l.faltam.length === 1) return { texto: `🎯 Falta só ${l.faltam[0]} para ${PROXIMA[l.fase]}`, tom: "quase" };
+  if ((l.pct ?? 0) >= 60) return { texto: `🔥 Quase lá: faltam ${l.faltam.length} itens`, tom: "quase" };
+  if (l.ultimo_autor === "lead") return { texto: "💬 O lead respondeu: a IA está na vez", tom: "neutro" };
+  return { texto: `🧭 A IA está coletando: ${listaFaltam(l.faltam)}`, tom: "neutro" };
+}
 type Filtro = "todos" | "esperando" | "desativada";
 const TITULO: Record<Filtro, string> = { todos: "Ao vivo com a IA", esperando: "Esperando resposta", desativada: "IA desativada" };
 
@@ -47,6 +63,21 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "visao" }) {
   const desativada = leads.filter((l) => l.situacao_ia === "desativada").length;
   const bloqueado = dados?.liberado === false;
   const fechar = useCallback(() => setAberto(null), []);
+  // 17/12 (dono): o pop-up flutua por cima (portal no body, position fixed ao lado do trilho). Dentro da tela ele
+  // empurrava e espremia a Central. A posição segue o trilho quando a janela muda de tamanho.
+  const trilho = useRef<HTMLElement>(null);
+  const [lugar, setLugar] = useState<CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    if (!aberto) return;
+    const medir = () => {
+      const r = trilho.current?.getBoundingClientRect();
+      if (r) setLugar({ left: r.right + 10, top: r.top, height: r.height });
+    };
+    medir();
+    window.addEventListener("resize", medir);
+    window.addEventListener("scroll", medir, true);
+    return () => { window.removeEventListener("resize", medir); window.removeEventListener("scroll", medir, true); };
+  }, [aberto]);
 
   const item = (chave: string, rotulo: string, Icone: typeof Radio, ativo: boolean, clique: () => void, n?: number, tom = "") => (
     <button key={chave} className={`aov-trilho-i ${ativo ? "on" : ""}`} onClick={clique} aria-label={rotulo} data-dica={rotulo}>
@@ -58,7 +89,7 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "visao" }) {
 
   return (
     <>
-      <nav className="aov-trilho" aria-label="IA ao vivo">
+      <nav ref={trilho} className="aov-trilho" aria-label="IA ao vivo">
         {item("central", "Atendimento", Headset, atual === "central" && !aberto, () => { setAberto(null); navegar("/atendimento"); })}
         <span className="aov-trilho-sep" />
         {item("vivo", "Ao vivo com a IA", Radio, aberto === "todos", () => alternar("todos"), leads.length, "verde")}
@@ -68,9 +99,12 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "visao" }) {
         {item("visao", "Visão geral", LayoutGrid, atual === "visao" && !aberto, () => { setAberto(null); navegar("/atendimento/visao-geral"); })}
         {bloqueado && <span className="aov-trilho-cadeado" title={dados?.aviso}><Lock size={13} /></span>}
       </nav>
-      <AnimatePresence>
-        {aberto && <PopupAoVivo key="pop" filtroInicial={aberto} dados={dados} erro={erro} fechar={fechar} />}
-      </AnimatePresence>
+      {createPortal(
+        <AnimatePresence>
+          {aberto && lugar && <PopupAoVivo key="pop" filtroInicial={aberto} dados={dados} erro={erro} fechar={fechar} lugar={lugar} />}
+        </AnimatePresence>,
+        document.body,
+      )}
     </>
   );
 }
@@ -79,10 +113,10 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "visao" }) {
 // Central de notificações (GET /api/central-notificacoes/feed), as mais novas primeiro.
 type Grupo = "novo" | "qualificado" | "elaboracao" | "assinatura" | "assinado" | "desqualificado" | "intervencao";
 interface Aviso { id: string; grupo: Grupo; nome: string; acao: string; momento: string; id_lead: string; precisa: boolean }
-const COR_GRUPO: Record<Grupo, string> = {
-  intervencao: "var(--bad)", qualificado: "#00852A", elaboracao: "#6D4FC2", assinatura: "#A85B06", assinado: "#0F8A5F",
-  desqualificado: "#69786F", novo: "#3E63B8",
+const EMOJI_GRUPO: Record<Grupo, string> = {
+  intervencao: "🙋", qualificado: "✅", elaboracao: "📄", assinatura: "✍️", assinado: "🎉", desqualificado: "❌", novo: "👋",
 };
+const CHAVE_AVISOS = "lc-ao-vivo:avisos-abertos";
 
 function useAvisos() {
   const visivel = useVisivel();
@@ -100,8 +134,8 @@ function useAvisos() {
 }
 
 /** Pop-up dos leads ao vivo, ao lado do trilho. "Ver chat" abre a conversa na Central e fecha o pop-up. */
-function PopupAoVivo({ filtroInicial, dados, erro, fechar }: {
-  filtroInicial: Filtro; dados: Resposta | null; erro: string | null; fechar: () => void;
+function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
+  filtroInicial: Filtro; dados: Resposta | null; erro: string | null; fechar: () => void; lugar: CSSProperties;
 }) {
   const navegar = useNavigate();
   const local = useLocation();
@@ -134,6 +168,9 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar }: {
   }, [todos, filtro, fase, busca]);
   const conta = (f: (l: Lead) => boolean) => todos.filter(f).length;
   const avisos = useAvisos();
+  // Notificações recolhidas por padrão (dono, 17/12): só a faixa com o total e a última; o clique abre a lista.
+  const [avisosAbertos, setAvisosAbertos] = useState(() => localStorage.getItem(CHAVE_AVISOS) === "1");
+  const alternarAvisos = () => setAvisosAbertos((v) => { localStorage.setItem(CHAVE_AVISOS, v ? "0" : "1"); return !v; });
 
   const abrirChat = (id: string, nome: string) => {
     pedirConversaNaCentral(id, nome);
@@ -143,11 +180,15 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar }: {
   const verChat = (l: Lead) => abrirChat(l.id, l.nome);
 
   return (
-    <motion.div ref={caixa} className="aov-pop-lado" role="dialog" aria-label={TITULO[filtro]}
+    <motion.div ref={caixa} className="aov-pop-lado" role="dialog" aria-label={TITULO[filtro]} style={lugar}
       initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: .2, ease: [.22, 1, .36, 1] }}>
       <header className="aov-pop-lado-topo">
-        <span className="aov-vivo"><span className="aov-vivo-ponto" /></span>
-        <b>{TITULO[filtro]}</b>
+        <span className="aov-vivo-forte" aria-hidden><i /><i /><i /></span>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.b key={filtro} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: .18 }}>
+            {TITULO[filtro]}
+          </motion.b>
+        </AnimatePresence>
         <button className="btn ghost sm" onClick={fechar} aria-label="Fechar"><X size={15} /></button>
       </header>
 
@@ -155,22 +196,31 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar }: {
         <div className="aov-mon-bloqueio"><Lock size={18} /><b>Disponível a partir do plano Ouro</b><p className="sec">{dados.aviso}</p></div>
       ) : (
         <>
+          {/* abas com fundo que desliza e números que contam (dono, 17/12: "mais animado") */}
           <div className="aov-pop-lado-abas">
-            {(["todos", "esperando", "desativada"] as Filtro[]).map((f) => (
-              <button key={f} className={filtro === f ? "on" : ""} onClick={() => setFiltro(f)}>
-                {f === "todos" ? "Todos" : f === "esperando" ? "Esperando" : "IA desativada"}
-                <small>{f === "todos" ? todos.length : f === "esperando" ? conta((l) => l.ultimo_autor === "lead") : conta((l) => l.situacao_ia === "desativada")}</small>
-              </button>
-            ))}
+            {(["todos", "esperando", "desativada"] as Filtro[]).map((f) => {
+              const n = f === "todos" ? todos.length : f === "esperando" ? conta((l) => l.ultimo_autor === "lead") : conta((l) => l.situacao_ia === "desativada");
+              return (
+                <button key={f} className={`${filtro === f ? "on" : ""} t-${f}`} onClick={() => setFiltro(f)}>
+                  {filtro === f && <motion.span layoutId="aov-pop-aba" className="aov-pop-aba-fundo" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
+                  <span className="aov-pop-aba-txt">{f === "todos" ? "Todos" : f === "esperando" ? "Esperando" : "IA desativada"}</span>
+                  <motion.small key={n} initial={{ scale: 1.35 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 14 }}>
+                    <Numero valor={n} />
+                  </motion.small>
+                </button>
+              );
+            })}
           </div>
           <div className="aov-mon-funil">
             {FASES.map((f) => {
               const n = conta((l) => l.fase === f);
               return (
-                <button key={f} className={`e-${f} ${fase === f ? "on" : ""} ${fase !== "todas" && fase !== f ? "apagado" : ""}`}
+                <motion.button key={f} layout transition={{ type: "spring", stiffness: 300, damping: 32 }}
+                  className={`e-${f} ${fase === f ? "on" : ""} ${fase !== "todas" && fase !== f ? "apagado" : ""} ${n ? "" : "zero"}`}
                   style={{ flexGrow: Math.max(n, 0.35) }} onClick={() => setFase(fase === f ? "todas" : f)} title={`${ETAPAS[f].nome}: ${n}`}>
-                  <i /><b>{n}</b>
-                </button>
+                  <i><motion.em initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: .7, ease: [.22, 1, .36, 1] }} /></i>
+                  <b><Numero valor={n} /></b>
+                </motion.button>
               );
             })}
           </div>
@@ -184,46 +234,78 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar }: {
 
           <div className="aov-mon-lista">
             {erro && <div className="aov-erro">{erro}</div>}
-            {!dados && !erro && <div className="aov-vazio">Carregando…</div>}
+            {!dados && !erro && [0, 1, 2, 3].map((i) => <div key={i} className="aov-mon-esqueleto" style={{ animationDelay: `${i * .12}s` }}><i /><i /><i /></div>)}
             {dados && !leads.length && <div className="aov-vazio">Nenhum lead aqui agora.</div>}
-            {leads.map((l) => (
-              <div key={l.id} className={`aov-mon-lead e-${l.fase} ${leadAberto === l.id ? "on" : ""} ${novos.has(l.id) ? "aov-novo" : ""}`}>
+            {leads.map((l, i) => (
+              <motion.div key={`${filtro}-${fase}-${l.id}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: .28, delay: Math.min(i, 10) * .04, ease: [.22, 1, .36, 1] }}
+                className={`aov-mon-lead e-${l.fase} ${leadAberto === l.id ? "on" : ""} ${novos.has(l.id) ? "aov-novo" : ""}`}>
                 <span className="aov-mon-l1">
-                  <span className="aov-av">{iniciais(l.nome)}{l.situacao_ia === "desativada" && <i className="aov-av-off" title="IA desativada" />}</span>
-                  <span className="aov-mon-nome"><b>{l.nome}</b><Etapa fase={l.fase} /></span>
-                  <span className="aov-mon-pct num">{l.pct ?? 0}%</span>
+                  <span className={`aov-av aov-av-etapa e-${l.fase}`} title={ETAPAS[l.fase].nome}>{ETAPAS[l.fase].emoji}{l.situacao_ia === "desativada" && <i className="aov-av-off" title="IA desativada" />}</span>
+                  <span className="aov-mon-nome">
+                    <b>{l.nome}</b>
+                    {/* etiquetas no estilo das da plataforma (as do CRM): a etapa e, se for o caso, a IA */}
+                    <span className="aov-tags">
+                      <span className={`aov-tag e-${l.fase}`}>{ETIQUETA[l.fase]}</span>
+                      {l.situacao_ia === "desativada" && <span className="aov-tag t-off">🤖 IA DESATIVADA</span>}
+                      {l.situacao_ia === "com_a_equipe" && <span className="aov-tag t-equipe">🙋 COM A EQUIPE</span>}
+                    </span>
+                  </span>
+                  <span className="aov-mon-pct"><b className="num"><Numero valor={l.pct ?? 0} />%</b><small>da etapa</small></span>
                 </span>
-                <Barra fase={l.fase} pct={l.pct} />
-                <span className="aov-mon-l3">
-                  {l.faltam.length ? <span className="aov-mon-falta">Falta {listaFaltam(l.faltam)}</span> : <span className="aov-ok">Etapa completa</span>}
-                  <small>{l.ultimo_autor === "lead" && <span className="aov-espera" />}{haQuanto(l.ultima_em, agora)}</small>
-                </span>
+                <span className="aov-barra-viva"><Barra fase={l.fase} pct={l.pct} /></span>
+                {l.faltam.length > 0 && (
+                  <span className="aov-faltam">
+                    <small>Falta</small>
+                    {l.faltam.slice(0, 3).map((f) => <span key={f} className="aov-falta-tag">{f}</span>)}
+                    {l.faltam.length > 3 && <span className="aov-falta-tag mais">+{l.faltam.length - 3}</span>}
+                  </span>
+                )}
+                {(() => { const d = dicaDoLead(l); return (
+                  <motion.button className={`aov-dica ${d.tom}`} onClick={() => verChat(l)} title="Ver o chat deste lead"
+                    initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .25 + Math.min(i, 10) * .04 }}>
+                    {d.texto}
+                  </motion.button>
+                ); })()}
                 <span className="aov-mon-l4">
-                  {l.situacao_ia === "com_a_equipe" && <span className="aov-mon-equipe">Com a equipe</span>}
-                  {l.situacao_ia === "desativada" && <span className="aov-mon-off-selo">IA desativada</span>}
+                  <small>{l.ultimo_autor === "lead" && <span className="aov-espera" />}{l.ultimo_autor === "lead" ? "Lead respondeu " : "Última mensagem "}{haQuanto(l.ultima_em, agora)}</small>
                   <button className="btn sm" onClick={() => verChat(l)}><MessageCircle size={14} /> Ver chat</button>
                 </span>
-              </div>
+              </motion.div>
             ))}
           </div>
 
-          <div className="aov-avisos">
-            <div className="aov-avisos-topo"><Bell size={14} /><b>O que a IA está fazendo</b><small>hoje</small></div>
-            <div className="aov-avisos-lista">
-              {avisos === null && <div className="aov-vazio">Carregando…</div>}
-              {avisos?.length === 0 && <div className="aov-vazio">Nenhuma notificação hoje.</div>}
-              <AnimatePresence initial={false}>
-                {avisos?.map((a) => (
-                  <motion.button key={a.id} className={`aov-aviso-i ${a.precisa ? "pede" : ""}`} onClick={() => abrirChat(a.id_lead, a.nome)}
-                    initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .2 }}
-                    title="Ver o chat deste lead">
-                    <i style={{ background: COR_GRUPO[a.grupo] }} />
-                    <span><b>{a.nome}</b> {a.acao}</span>
-                    <small>{haQuanto(a.momento, agora)}</small>
-                  </motion.button>
-                ))}
-              </AnimatePresence>
-            </div>
+          <div className={`aov-avisos ${avisosAbertos ? "aberto" : ""}`}>
+            <button className="aov-avisos-topo" onClick={alternarAvisos} aria-expanded={avisosAbertos}>
+              <Bell size={14} />
+              <b>O que a IA está fazendo</b>
+              {!!avisos?.length && <span className="aov-avisos-n">{avisos.length} hoje</span>}
+              <ChevronDown size={15} className="aov-avisos-seta" />
+            </button>
+            {!avisosAbertos && avisos?.[0] && (
+              <button className="aov-avisos-ultima" onClick={alternarAvisos}>
+                <span aria-hidden>{EMOJI_GRUPO[avisos[0].grupo]}</span>
+                <span className="aov-avisos-ultima-t"><b>{avisos[0].nome}</b> {avisos[0].acao}</span>
+                <small>{haQuanto(avisos[0].momento, agora)}</small>
+              </button>
+            )}
+            <AnimatePresence initial={false}>
+              {avisosAbertos && (
+                <motion.div className="aov-avisos-lista" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }} transition={{ duration: .25, ease: [.22, 1, .36, 1] }}>
+                  {avisos === null && <div className="aov-vazio">Carregando…</div>}
+                  {avisos?.length === 0 && <div className="aov-vazio">Nenhuma notificação hoje.</div>}
+                  {avisos?.map((a) => (
+                    <button key={a.id} className={`aov-aviso-i ${a.precisa ? "pede" : ""}`} onClick={() => abrirChat(a.id_lead, a.nome)}
+                      title={`${a.nome} ${a.acao}`}>
+                      <span className="aov-aviso-emoji" aria-hidden>{EMOJI_GRUPO[a.grupo]}</span>
+                      <span className="aov-aviso-t"><b>{a.nome}</b> <em>{a.acao}</em></span>
+                      <small>{haQuanto(a.momento, agora)}</small>
+                    </button>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </>
       )}

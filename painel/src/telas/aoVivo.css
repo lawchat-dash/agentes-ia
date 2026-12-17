@@ -220,7 +220,8 @@
 .aov-trilho-cadeado { margin-top: auto; color: #9fb2a6; }
 
 /* pop-up dos leads, ao lado do trilho */
-.aov-pop-lado { position: absolute; left: 76px; top: 8px; bottom: 8px; width: 360px; z-index: 40; background: var(--surface); border: 1px solid var(--line);
+/* fixo e fora da página (portal no body): flutua por cima da Central sem mudar a largura dela */
+.aov-pop-lado { position: fixed; width: min(380px, calc(100vw - 100px)); max-height: calc(100dvh - 16px); z-index: 1000; background: var(--surface); border: 1px solid var(--line);
   border-radius: 16px; box-shadow: var(--sombra-lg); display: flex; flex-direction: column; overflow: hidden; }
 .aov-pop-lado-topo { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 14px; }
 .aov-pop-lado-topo b { flex: 1; font-size: 15px; }
@@ -273,18 +274,107 @@
 .aov-visao-rolagem .aov { max-width: 1480px; margin: 0 auto; }
 .aov-visao-rolagem .aov-lado { top: 0; }
 .aov-visao-rolagem .aov-chat { height: calc(100dvh - 320px); }
-/* notificações que a IA está gerando, embaixo do pop-up */
-.aov-avisos { flex: none; height: 36%; min-height: 150px; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--surface-2); }
-.aov-avisos-topo { display: flex; align-items: center; gap: 7px; padding: 10px 14px 6px; color: var(--ink-2); }
+/* notificações que a IA está gerando, embaixo do pop-up: recolhidas por padrão (dono, 17/12) */
+.aov-avisos { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--surface-2); }
+.aov-avisos-topo { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 14px; border: 0; background: transparent; color: var(--ink-2); text-align: left; }
+.aov-avisos-topo:hover { background: var(--surface-3); }
 .aov-avisos-topo b { font-size: 13px; color: var(--ink); }
-.aov-avisos-topo small { margin-left: auto; color: var(--ink-3); font-size: 11.5px; }
-.aov-avisos-lista { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 8px; }
-.aov-aviso-i { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent;
-  text-align: left; font-size: 12.5px; color: var(--ink-2); }
-.aov-aviso-i:hover { background: var(--surface); }
-.aov-aviso-i i { flex: none; width: 7px; height: 7px; border-radius: 50%; transform: translateY(-1px); }
-.aov-aviso-i span { flex: 1; min-width: 0; line-height: 1.35; }
-.aov-aviso-i span b { color: var(--ink); font-weight: 600; }
+.aov-avisos-n { margin-left: auto; font-size: 11.5px; font-weight: 600; color: var(--acento-texto); background: var(--acento-suave); padding: 1px 8px; border-radius: 99px; }
+.aov-avisos-seta { flex: none; color: var(--ink-3); transition: transform .2s; }
+.aov-avisos.aberto .aov-avisos-seta { transform: rotate(180deg); }
+.aov-avisos-ultima { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 14px 10px; border: 0; background: transparent; text-align: left; font-size: 12.5px; color: var(--ink-3); }
+.aov-avisos-ultima-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aov-avisos-ultima-t b { color: var(--ink-2); font-weight: 600; }
+.aov-avisos-ultima small { flex: none; font-size: 11px; }
+.aov-avisos-lista { max-height: 240px; overflow-y: auto; padding: 0 6px 8px; }
+.aov-aviso-i { width: 100%; display: flex; align-items: center; gap: 9px; padding: 7px 8px; border: 0; border-radius: 9px; background: transparent; text-align: left; }
+.aov-aviso-i:hover { background: var(--surface); box-shadow: 0 1px 3px rgba(16, 24, 40, .06); }
+.aov-aviso-emoji { flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-size: 13px; background: var(--surface); border: 1px solid var(--line); }
+.aov-aviso-t { flex: 1; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); }
+.aov-aviso-t b { color: var(--ink); font-weight: 600; }
+.aov-aviso-t em { font-style: normal; }
 .aov-aviso-i small { flex: none; color: var(--ink-3); font-size: 11px; }
-.aov-aviso-i.pede span { color: var(--bad); }
+.aov-aviso-i.pede .aov-aviso-t em { color: var(--bad); font-weight: 500; }
 .aov-avisos .aov-vazio { padding: 14px; font-size: 12.5px; }
+/* pop-up mais vivo (dono, 17/12): abas com fundo que desliza, funil que cresce, esqueleto ao carregar */
+.aov-pop-lado-abas { isolation: isolate; }
+.aov-pop-lado-abas button { position: relative; border-color: transparent; background: var(--surface-2); transition: color .2s; }
+.aov-pop-lado-abas button.on { background: transparent; border-color: transparent; color: #fff; }
+.aov-pop-aba-fundo { position: absolute; inset: 0; border-radius: 99px; background: var(--ink); z-index: -1; box-shadow: 0 4px 12px rgba(12, 24, 17, .2); }
+.aov-pop-lado-abas button.on.t-esperando .aov-pop-aba-fundo, .aov-pop-lado-abas button.t-esperando.on ~ * { }
+.aov-pop-lado-abas button.t-esperando.on > .aov-pop-aba-fundo { background: #a85b06; }
+.aov-pop-lado-abas button.t-desativada.on > .aov-pop-aba-fundo { background: var(--bad); }
+.aov-pop-lado-abas small span { font-size: inherit; color: inherit; }
+.aov-mon-funil button i { position: relative; overflow: hidden; background: color-mix(in srgb, var(--e) 18%, var(--surface-3)); }
+.aov-mon-funil button i em { position: absolute; inset: 0; border-radius: 99px; background: var(--e); transform-origin: left; }
+.aov-mon-funil button.zero i em { opacity: .25; }
+.aov-mon-funil button b span { font-size: inherit; }
+.aov-mon-esqueleto { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-bottom: 1px solid var(--line); animation: aov-brilho 1.4s ease-in-out infinite; }
+.aov-mon-esqueleto i { display: block; height: 10px; border-radius: 6px; background: var(--surface-3); }
+.aov-mon-esqueleto i:nth-child(1) { width: 55%; height: 12px; }
+.aov-mon-esqueleto i:nth-child(2) { width: 100%; height: 6px; }
+.aov-mon-esqueleto i:nth-child(3) { width: 70%; }
+@keyframes aov-brilho { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .aov-mon-esqueleto { animation: none; } }
+/* emoji da etapa (o mesmo da etiqueta do CRM) no lugar do ponto */
+.aov-etapa-emoji { font-size: 13px; line-height: 1; }
+.aov-mon-nome .aov-etapa-emoji { font-size: 12px; }
+/* círculo do lead com o emoji da etapa, num fundo leve da cor dela */
+.aov-av-etapa { font-size: 16px; background: color-mix(in srgb, var(--e) 13%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--e) 25%, transparent); }
+.aov-mon-funil button b { display: inline-flex; gap: 3px; }
+/* barra com brilho mais forte: luz na cor da etapa e um reflexo que passa (dono, 17/12) */
+.aov-barra-viva { display: block; position: relative; }
+.aov-barra-viva .aov-barra { height: 7px; overflow: hidden; }
+.aov-barra-viva .aov-barra i { position: relative; box-shadow: 0 0 10px color-mix(in srgb, var(--e) 70%, transparent), 0 0 3px var(--e);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--e) 75%, #fff), var(--e)); }
+.aov-barra-viva .aov-barra i::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: linear-gradient(100deg, transparent 0%, rgb(255 255 255 / .75) 50%, transparent 100%); background-size: 40% 100%;
+  background-repeat: no-repeat; animation: aov-reflexo 2.4s ease-in-out infinite; }
+@keyframes aov-reflexo { 0% { background-position: -60% 0; } 60%, 100% { background-position: 160% 0; } }
+.aov-mon-pct { text-shadow: 0 0 12px color-mix(in srgb, var(--e) 35%, transparent); }
+
+/* mensagem do momento do lead */
+.aov-dica { align-self: stretch; text-align: left; border: 1px solid transparent; border-radius: 9px; padding: 6px 9px; font-size: 12.5px; font-weight: 500;
+  line-height: 1.35; cursor: pointer; transition: transform .15s, box-shadow .15s; background: var(--surface-2); color: var(--ink-2); }
+.aov-dica:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(16, 24, 40, .08); }
+.aov-dica.quase { background: color-mix(in srgb, var(--e) 10%, var(--surface)); border-color: color-mix(in srgb, var(--e) 28%, transparent); color: var(--ink);
+  animation: aov-chama 2.2s ease-in-out infinite; }
+.aov-dica.pronto { background: var(--acento-suave); border-color: color-mix(in srgb, var(--acento) 30%, transparent); color: var(--acento-texto); }
+.aov-dica.alerta { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 30%, transparent); color: var(--bad); }
+@keyframes aov-chama { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--e) 0%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--e) 14%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .aov-barra-viva .aov-barra i::after, .aov-dica.quase { animation: none; } }
+/* cartão do lead com as etiquetas da plataforma (dono, 17/12) */
+.aov-mon-lead { gap: 8px; }
+.aov-mon-l1 { align-items: flex-start; }
+.aov-mon-nome { gap: 4px; }
+.aov-mon-nome > b { font-size: 14.5px; }
+.aov-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.aov-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font-size: 10px; font-weight: 800; letter-spacing: .02em;
+  color: #fff; background: var(--e); white-space: nowrap; box-shadow: 0 1px 2px rgba(16, 24, 40, .15); }
+.aov-tag.e-sdr { background: #2f6fd0; } .aov-tag.e-closer { background: #8e44ad; } .aov-tag.e-contratos { background: #e67e22; }
+.aov-tag.e-assinatura { background: #d4a017; } .aov-tag.e-analise { background: #0e7c86; }
+.aov-tag.t-off { background: #d92d20; } .aov-tag.t-equipe { background: #2457c5; }
+.aov-mon-pct { display: flex; flex-direction: column; align-items: flex-end; line-height: 1; }
+.aov-mon-pct b { font-size: 22px; font-weight: 600; letter-spacing: -.03em; color: var(--ink); }
+.aov-mon-pct b span { font-size: inherit; }
+.aov-mon-pct small { font-size: 10.5px; color: var(--ink-3); margin-top: 3px; }
+.aov-faltam { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.aov-faltam > small { font-size: 11px; font-weight: 600; color: var(--ink-3); margin-right: 2px; }
+.aov-falta-tag { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 99px; color: #9a3412; background: #fff3e6; border: 1px dashed #f5b97a; }
+.aov-falta-tag.mais { color: var(--ink-2); background: var(--surface-2); border-style: solid; border-color: var(--line); }
+.aov-mon-l4 { display: flex; align-items: center; gap: 8px; }
+.aov-mon-l4 small { flex: 1; min-width: 0; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aov-mon-lead .aov-av-etapa { width: 36px; height: 36px; border-radius: 11px; font-size: 18px; }
+/* topo do pop-up mais vivo (dono, 17/12): ponto ao vivo com duas ondas, abas que sobem e número que pula */
+.aov-vivo-forte { position: relative; width: 12px; height: 12px; flex: none; }
+.aov-vivo-forte i { position: absolute; inset: 0; border-radius: 50%; background: var(--brand); }
+.aov-vivo-forte i:nth-child(1) { box-shadow: 0 0 8px rgb(0 188 51 / .7); }
+.aov-vivo-forte i:nth-child(2), .aov-vivo-forte i:nth-child(3) { background: transparent; border: 2px solid var(--brand); animation: aov-onda 2.2s cubic-bezier(.22, 1, .36, 1) infinite; }
+.aov-vivo-forte i:nth-child(3) { animation-delay: 1.1s; }
+@keyframes aov-onda { 0% { transform: scale(.8); opacity: .9; } 100% { transform: scale(2.6); opacity: 0; } }
+.aov-pop-lado-topo b { display: block; }
+.aov-pop-lado-abas button { transition: color .2s, transform .15s, box-shadow .15s; }
+.aov-pop-lado-abas button:not(.on):hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(16, 24, 40, .08); background: var(--surface); }
+.aov-pop-lado-abas small { display: inline-block; min-width: 18px; text-align: center; padding: 0 5px; border-radius: 99px; background: rgb(12 24 17 / .06); font-weight: 700; }
+.aov-pop-lado-abas button.on small { background: rgb(255 255 255 / .2); }
+@media (prefers-reduced-motion: reduce) { .aov-vivo-forte i { animation: none !important; } }
