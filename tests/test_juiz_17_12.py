@@ -199,3 +199,52 @@ def test_noite_17_12_documento_atual_e_closer_sem_documento():
     historico = [{"autor": "ia", "texto": "Em que mês e ano aconteceu o acidente?"},
                  {"autor": "lead", "texto": "Kk"}]
     assert "Só falta" in agente.ponto_da_retomada(historico, "sdr")
+
+
+def _deriva(funcao, falas, historico=None, fatos=None):
+    e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", fatos={}, historico=historico or [], novas=list(falas))
+    s = turno.Saida(fatos_depois=dict(fatos or {}), fatos_novos=[])
+    funcao(e, s)
+    return s.fatos_depois
+
+
+def test_seis_graves_da_noite_17_12():
+    """Coelho 09205053 (advogado na Justiça), Coelho 883d2e0d (invalidez feita pelo advogado), Meire 1ae8603d (advogada
+    sumiu), Coelho e63db815 (foto do corte como documento), Cleyton 38364377 (CLT com "Sim pela empresa")."""
+    from app.cerebro import extrator, resposta_curta
+    f = _deriva(turno._advogado_pela_fala, ["Porque eu tive um acidente em 2022 e botei com o devogado já faz quase "
+                                            "dois anos. E nada de sair esse recurso."])
+    assert f.get("tem_advogado_no_caso") == "sim"
+    assert _deriva(turno._advogado_pela_fala, ["Advogada sumiu"]).get("tem_advogado_no_caso") == "sim"
+    assert _deriva(turno._advogado_pela_fala, ["Acidente foi feito invalidez ele advgdo fez"]).get(
+        "tem_advogado_no_caso") == "sim"
+    assert _deriva(turno._advogado_pela_fala, ["Não tenho advogado"]).get("tem_advogado_no_caso") is None
+    assert _deriva(turno._invalidez_pela_fala, ["2002 acidente 2007 invalidez"]).get("aposentado") == "sim"
+    assert _deriva(turno._invalidez_pela_fala, ["Acidente foi feito invalidez ele advgdo fez"]).get("aposentado") == "sim"
+    assert _deriva(turno._invalidez_pela_fala, ["estou batalhando pra receber o aux acidente e também me aposentar por "
+                                                "invalidez"]).get("aposentado") is None
+    hist = [{"autor": "você", "texto": "Na época do acidente, você trabalhava de carteira assinada?"}]
+    assert _deriva(turno._clt_pelo_sim, ["Sim pela empresa f t segurança mais eu trabalhava na parte da sede"],
+                   historico=hist).get("vinculo_na_data") == "clt"
+    assert _deriva(turno._clt_pelo_sim, ["Sim, mas não era registrado"], historico=hist).get("vinculo_na_data") is None
+    foto = ("[O lead enviou uma imagem. O que dá para ver:] A imagem é uma foto de lesão na pele, mostrando um corte. "
+            "Não é um documento, laudo ou qualquer material escrito.")
+    e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", fatos={}, historico=[{"autor": "lead", "texto": foto}],
+                      novas=["Não"])
+    assert turno._diz_que_recebeu_documento(e, ["A perda de força na mão é uma limitação. Recebi aqui os documentos médicos."])
+    laudo = turno.Entrada(escritorio={}, agente={}, etapa="sdr", fatos={}, historico=[],
+                          novas=["[O lead enviou o documento laudo.pdf] Laudo médico de 2023"])
+    assert not turno._diz_que_recebeu_documento(laudo, ["Recebi aqui os documentos médicos."])
+    # Assunto: "Comecei 05.06.80" à pergunta dos 10 anos não é a demissão; "Sim" à carteira não é o documento.
+    hist2 = [{"autor": "você", "texto": "Somando todos os empregos, você trabalhou de carteira assinada por mais de 10 anos?"}]
+    assert resposta_curta.fora_do_assunto("demissao_ano", "Comecei 05.06.80 na consul", hist2,
+                                          ["Comecei 05.06.80 na consul"], extrator.normalizar)
+    hist3 = [{"autor": "você", "texto": "Você estava registrada com carteira assinada quando aconteceu o acidente?"}]
+    assert resposta_curta.fora_do_assunto("documento_medico", "Sim", hist3, ["Sim"], extrator.normalizar)
+    assert extrator._SERVIDOR_CONCURSADO.search("eu sou funcionario da prefeitura, concursado, certo")
+
+
+def test_renda_por_semana_segura_o_closer_do_bpc():
+    assert turno._RENDA_SEM_MES.search("seiscentos e cinquenta por semana + bolsa familia 690 por mes")
+    assert not turno._RENDA_SEM_MES.search("1200 por mes")
+    assert "por mês" in turno.PERGUNTA_RENDA_DO_MES

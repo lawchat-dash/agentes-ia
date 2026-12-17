@@ -754,6 +754,9 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         if _familia(produto) == "auxilio_acidente":
             _documento_medico_pela_resposta(entrada, saida)
             _aposentadoria_pedida_pela_fala(entrada, saida)
+            _advogado_pela_fala(entrada, saida)
+            _invalidez_pela_fala(entrada, saida)
+            _clt_pelo_sim(entrada, saida)
         _nome_completo_pelo_nome(saida)
     if entrada.enriquecer is not None:
         await _enriquecer(entrada, saida)
@@ -1654,6 +1657,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # 17/12 (Meire a210a1bb, acidente de 2003): foi até a formalização sem a pergunta do documento médico, que
             # decide o caso antigo (e todo caso do Coelho, f8184664).
             guardas.append(_Guarda("closer_sem_perguntar_documento", ORIENTACAO_PERGUNTE_DOCUMENTO))
+        if (destino == "closer" and _e_bpc(_familia(produto)) and saida.fatos_depois.get("renda_total_reais") in (None, "")
+                and _RENDA_SEM_MES.search(normalizar_texto(str(saida.fatos_depois.get("renda_casa") or "")))):
+            guardas.append(_Guarda("renda_sem_valor_do_mes", ORIENTACAO_RENDA_DO_MES))
+        if _diz_que_recebeu_documento(entrada, textos_ditos):
+            guardas.append(_Guarda("disse_que_recebeu_documento", ORIENTACAO_NAO_RECEBEU_DOCUMENTO))
         if falta := _diz_que_ja_tem_dado(saida, textos_ditos):
             guardas.append(_Guarda("diz_que_ja_tem_dado", ORIENTACAO_DIZ_QUE_JA_TEM.format(dado=falta)))
         if presumido := _presume_o_que_o_lead_nao_disse(entrada, textos_ditos):
@@ -1680,7 +1688,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 "Não pergunte de novo: aceite o que ele já disse (\"não sei\" também vale), responda ao "
                 "que ele escreveu agora e siga para o próximo passo do roteiro.")))
         elif ((seguida := _pergunta_igual_seguida(entrada, textos_da_resposta))
-                and not _fatos_respondem(entrada, saida.fatos_novos, seguida)):
+                and not _fatos_respondem(entrada, saida.fatos_novos, seguida)
+                # 17/12 (Meire 1ae8603d): "Advogada sumiu" e a IA perguntou "assinou contrato ou procuração com essa
+                # advogada?"; a trava tirou a pergunta (parecida com a do advogado) e saiu "Tem mais alguma coisa?".
+                and saida.contexto.get("desqualificacao_no_closer") != "confirmar"
+                and not re.search(r"\b(?:contrato|procuracao)\b", normalizar_texto(seguida))):
             fala_sim = _reconheceu_entendimento(entrada)
             guardas.append(_Guarda("pergunta_igual_seguida", ORIENTACAO_LEAD_NAO_SABE if _lead_nao_sabe(entrada)
                                    else ORIENTACAO_JA_RESPONDEU.format(fala=fala_sim) if fala_sim
@@ -1983,6 +1995,31 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("passagem_barrada_servidor_sem_regime", "aviso", "lawchat",
                                      "Servidor público sem saber se contribuía para o INSS ou para regime próprio: a IA "
                                      "não passou de etapa.", etapa=etapa))
+    if destino == "closer" and "closer_com_motivo_de_desqualificar" in persistentes \
+            and (motivo_na_passagem := catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {},
+                                                                       saida.fatos_depois)):
+        # 17/12 (Meire 0ccf6ead): com "já recebe o auxílio-acidente" anotado, a trava pediu a confirmação, a IA insistiu
+        # e o lead foi ao Closer ("Maravilha! Nós podemos te ajudar"). A passagem não sai: vai a confirmação do motivo.
+        chave_motivo = motivo_na_passagem[0]
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = _sem_anuncio_de_passagem(mensagens)
+        mensagens = [m for m in mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
+        pergunta_motivo = PERGUNTA_DO_MOTIVO.get(chave_motivo, "é isso mesmo?")
+        mensagens = mensagens + [{"tipo": "texto", "texto": "Só pra eu não errar: " + pergunta_motivo}]
+        _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, chave_motivo)
+        saida.eventos.append(_evento("closer_barrado_motivo_de_desqualificar", "aviso", "lawchat",
+                                     "Havia um motivo de desqualificar anotado: a IA não foi ao Closer e confirmou o "
+                                     "motivo com o lead.", etapa=etapa, motivo=chave_motivo))
+    if destino == "closer" and "renda_sem_valor_do_mes" in persistentes:
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = _sem_anuncio_de_passagem(mensagens)
+        mensagens = [m for m in mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
+        mensagens = mensagens + [{"tipo": "texto", "texto": PERGUNTA_RENDA_DO_MES}]
+        saida.eventos.append(_evento("closer_barrado_renda_sem_mes", "aviso", "lawchat",
+                                     "Renda dita por semana ou por dia, sem o valor do mês: a IA não foi ao Closer e "
+                                     "perguntou a renda do mês.", etapa=etapa))
     if destino == "closer" and "closer_sem_perguntar_documento" in persistentes:
         # 17/12 (juiz da noite, Viana 5d2a145e: acidente de 2006 e a IA foi ao Closer mesmo com a CORRIJA): caso antigo
         # (ou escritório que exige documento) sem a resposta do documento médico não passa; vai a pergunta dele.
@@ -5566,6 +5603,40 @@ _TALVEZ_TENHA_DOCUMENTO = re.compile(r"\bnao sei\b|\bvou (?:procurar|ver|olhar|a
                                      r"(?<!nao )\btenho (?:sim|o|a|um|uma|os|as)\b")
 
 
+# 17/12 (Elson 4d5e789b, BPC): "seiscentos e cinquenta por semana" (uns R$ 2.800 por mês para 2 pessoas), a IA perguntou
+# quantas diárias, o lead disse "Sim" e o caso foi ao Closer e à ficha sem a renda do mês.
+_RENDA_SEM_MES = re.compile(r"\b(?:semana\w*|semanal|diaria\w*|por dia|diario|quinzena\w*|quinzenal|por hora)\b")
+PERGUNTA_RENDA_DO_MES = "Somando tudo, quanto entra de renda na casa por mês, mais ou menos?"
+ORIENTACAO_RENDA_DO_MES = (
+    "A renda da casa foi dita por semana, por dia ou por diária e ainda não há o valor do mês. Não passe para o Closer: "
+    "pergunte, curto, quanto entra por mês somando tudo (pode ser aproximado).")
+# 17/12 (Coelho e63db815): o lead mandou só a foto do corte ("Não é um documento, laudo...") e a IA disse "Recebi aqui
+# os documentos médicos" (no Coelho, sem documento o caso não segue).
+_DIZ_RECEBEU_DOCUMENTO = re.compile(r"\brecebi (?:aqui )?(?:os |o |seus |seu |sua |suas |a |as )?(?:documento\w*|laudo\w*|"
+                                    r"atestado\w*|exame\w*|relatorio\w*|receita\w*|prontuario\w*)")
+_E_DOCUMENTO = re.compile(r"\blead enviou (?:o|um) documento|\b(?:laudo|atestado|receita|relatorio|exame|prontuario|"
+                          r"raio|ressonancia|tomografia|cat)\b")
+ORIENTACAO_NAO_RECEBEU_DOCUMENTO = (
+    "Você disse que recebeu documentos médicos, mas o lead não mandou nenhum documento (uma foto de ferimento ou de "
+    "lugar não é documento). Não diga que recebeu documento; se o roteiro pede, pergunte se ele tem algum documento "
+    "médico da época do acidente.")
+
+
+def _diz_que_recebeu_documento(entrada: Entrada, textos: list[str]) -> bool:
+    if not any(_DIZ_RECEBEU_DOCUMENTO.search(normalizar_texto(t)) for t in textos):
+        return False
+    mandados = [normalizar_texto(str(m.get("texto") or "")) for m in entrada.historico or [] if m.get("autor") == "lead"]
+    mandados += [normalizar_texto(str(t or "")) for t in entrada.novas or []]
+    for fala in mandados:
+        if "lead enviou" not in fala:
+            continue
+        if "nao e um documento" in fala or "nao e documento" in fala:
+            continue
+        if _E_DOCUMENTO.search(fala):
+            return False
+    return True
+
+
 PERGUNTA_DOCUMENTO_MEDICO = ("Você tem algum documento médico da época do acidente, como atestado, exame, raio-x ou "
                              "ficha do hospital ou posto?")
 ORIENTACAO_PERGUNTE_DOCUMENTO = (
@@ -5604,6 +5675,65 @@ _APOSENTADORIA_PEDIDA = re.compile(
 _APOSENTADORIA_NAO_PEDIDA = re.compile(r"\b(?:negad\w*|indeferid\w*|nunca|ainda nao|nao (?:dei|pedi|fiz))\b|"
                                        r"aposentadoria d[ao] (?:minha |meu )?(?:mae|pai|esposa|esposo|marido|mulher|"
                                        r"filh\w*|sogr\w*|av[oó]\w*)\b")
+
+
+# 17/12 (noite, juiz): "botei com o devogado já faz quase dois anos" (Coelho 09205053), "Acidente foi feito invalidez
+# ele advgdo fez" (Coelho 883d2e0d) e "Advogada sumiu" (Meire 1ae8603d) não gravavam advogado nem aposentadoria e a IA
+# seguiu a triagem (e os follow-ups) por dias. O motor grava o fato; o SDR confirma uma vez e desqualifica.
+_ADVOGADO_NA_FALA = re.compile(
+    r"\b(?:botei|coloquei|entrei|dei entrada|to|estou|ja estou|tenho|contratei|peguei|procurei|passei)\b.{0,20}"
+    r"\b(?:com |pro |para o |pra |pelo |pela )?(?:um |uma |o |a |meu |minha )?(?:a[dv]?[ei]?vogad|devogad)\w*|"
+    r"\b(?:meu|minha|o|a) (?:a[dv]?[ei]?vogad|devogad)\w* (?:falou|disse|fez|ta|esta|entrou|sumiu|desapareceu|"
+    r"nao responde|cuida|pegou|botou|colocou)\b|\b(?:a[dv]?[ei]?vogad|devogad|advgd)\w* (?:fez|faz|que fez)\b|"
+    r"\bele (?:a[dv]?[ei]?vogad|advgd)\w* fez\b|\b(?:a[dv]?[ei]?vogad|advgd|devogad)\w* sumiu\b")
+_SEM_ADVOGADO = re.compile(r"\b(?:nao|nunca|sem)\b.{0,12}\b(?:tenho|tive|tem|peguei|contratei)?\s*(?:um |uma |o |a )?"
+                           r"(?:a[dv]?[ei]?vogad|devogad)\w*")
+_INVALIDEZ_NA_FALA = re.compile(r"\b(?:aposentad\w*|aposentei|aposentadoria|aposento|encostad\w*|sai|saiu|fez|feito|"
+                                r"recebo|ganhei|consegui|\d{4})\b.{0,25}\binvalidez\b|\binvalidez\b.{0,25}\b(?:fez|feito|"
+                                r"saiu|recebo|desde|ganhei|consegui|aposent\w*)\b")
+_INVALIDEZ_FUTURA = re.compile(r"\b(?:quero|queria|vou|vai|pedir|pedindo|batalhando|tentando|lutando|entrar|dar entrada|"
+                               r"pretendo|gostaria|me aposentar|aposentar por)\b.{0,25}\binvalidez\b")
+_PERGUNTOU_CARTEIRA = re.compile(r"\b(?:carteira assinada|registrad[oa]|clt|fichad[oa])\b")
+_SIM_COM_EMPRESA = re.compile(r"^sim\b.{0,60}\b(?:empresa|firma|registrad\w*|carteira|fichad\w*|clt|pela|na)\b")
+_SIM_MAS_SEM_REGISTRO = re.compile(r"\b(?:nao|sem registro|sem carteira|mei|autonom\w*|bico|informal|por conta)\b")
+
+
+def _advogado_pela_fala(entrada: Entrada, saida: Saida) -> None:
+    if saida.fatos_depois.get("tem_advogado_no_caso") not in (None, ""):
+        return
+    for texto in entrada.novas or []:
+        fala = normalizar_texto(texto or "")
+        if _ADVOGADO_NA_FALA.search(fala) and not _SEM_ADVOGADO.search(fala):
+            saida.fatos_novos.append({"chave": "tem_advogado_no_caso", "valor": "sim",
+                                      "trecho": str(texto).strip()[:200], "fonte": "extrator"})
+            saida.fatos_depois["tem_advogado_no_caso"] = "sim"
+            return
+
+
+def _invalidez_pela_fala(entrada: Entrada, saida: Saida) -> None:
+    if saida.fatos_depois.get("aposentado") not in (None, ""):
+        return
+    for texto in entrada.novas or []:
+        fala = normalizar_texto(texto or "")
+        if _INVALIDEZ_NA_FALA.search(fala) and not _INVALIDEZ_FUTURA.search(fala):
+            saida.fatos_novos.append({"chave": "aposentado", "valor": "sim",
+                                      "trecho": str(texto).strip()[:200], "fonte": "extrator"})
+            saida.fatos_depois["aposentado"] = "sim"
+            return
+
+
+def _clt_pelo_sim(entrada: Entrada, saida: Saida) -> None:
+    """ "Sim pela empresa f t segurança" à pergunta da carteira assinada não gravava o vínculo (Cleyton 38364377): o lead
+    foi ao Período de Graça e desqualificado com CLT na data do acidente."""
+    if saida.fatos_depois.get("vinculo_na_data") not in (None, ""):
+        return
+    if not _PERGUNTOU_CARTEIRA.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+        return
+    primeira = normalizar_texto(next((t for t in entrada.novas or [] if str(t).strip()), "") or "")
+    if _SIM_COM_EMPRESA.search(primeira) and not _SIM_MAS_SEM_REGISTRO.search(primeira):
+        saida.fatos_novos.append({"chave": "vinculo_na_data", "valor": "clt", "trecho": primeira[:200],
+                                  "fonte": "extrator"})
+        saida.fatos_depois["vinculo_na_data"] = "clt"
 
 
 def _aposentadoria_pedida_pela_fala(entrada: Entrada, saida: Saida) -> None:

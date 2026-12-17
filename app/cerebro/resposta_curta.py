@@ -424,6 +424,19 @@ ASSUNTO: dict[str, re.Pattern[str]] = {
                                             r"mandad\w*|embora|desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|"
                                             r"parei|parou|ultimo emprego|emprego)\b"),
     "seguro_desemprego": _re(r"\b(?:seguro\w*|desemprego)\b"),
+    # 17/12 (noite): documento médico e a saída do emprego só valem com o assunto na fala ou na pergunta antes dela.
+    "documento_medico": _re(r"\b(?:document\w*|laudo\w*|atestad\w*|exame\w*|raio\w*|ressonanc\w*|tomograf\w*|"
+                            r"ultrass\w*|receita\w*|prontuario\w*|relatorio\w*|ficha\w*|hospital\w*|posto|upa|medic\w*|"
+                            r"papel|papeis|cat|registro\w*|comprovante\w*)\b"),
+    "demissao_ano": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|mandad\w*|embora|"
+                        r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|"
+                        r"pedi (?:as )?contas?|pedi demissao)\b"),
+    "demissao_mes": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|mandad\w*|embora|"
+                        r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|"
+                        r"pedi (?:as )?contas?|pedi demissao)\b"),
+    "demissao_ha_muitos_anos": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|embora|"
+                                   r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|"
+                                   r"ultimo emprego|pedi (?:as )?contas?)\b"),
     # 14/12 (leads reais, Coelho e Alves): "hoje estou sem trabalhar pq não aguento de dor" (resposta à data) e "tenho
     # sim" (resposta ao documento médico) viraram auxilio_doenca = sim e a IA disse "Vi que você recebeu auxílio-doença".
     "auxilio_doenca": _re(r"\b(?:auxilio\w*|beneficio\w*|inss|inps|b31|b91|encost\w*|afastad\w*|afastament\w*|"

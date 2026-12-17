@@ -457,7 +457,11 @@ _NAO_QUE_NAO_DESQUALIFICA = frozenset({"tem_advogado_no_caso", "aposentado"})
 # Fatos que, mesmo sem desqualificar, só valem com o assunto na fala do lead ou na pergunta antes dela (14/12, leads
 # reais: auxilio_doenca = sim saiu de "hoje estou sem trabalhar pq não aguento de dor" e de "tenho sim", resposta ao
 # documento médico; a IA afirmou "Vi que você recebeu auxílio-doença").
-_SEMPRE_NO_ASSUNTO = frozenset({"auxilio_doenca"})
+# 17/12 (noite): "Sim" à pergunta da carteira virou documento_medico = sim (Meire 1ae8603d); "Comecei 05.06.80" e
+# "Tem 13 anos que estou procurando meus direitos" viraram a demissão de 1980 e o lead com CLT foi desqualificado
+# (Cleyton 38364377).
+_SEMPRE_NO_ASSUNTO = frozenset({"auxilio_doenca", "documento_medico", "demissao_ano", "demissao_mes",
+                                "demissao_ha_muitos_anos"})
 
 
 def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: list[str],
@@ -609,6 +613,10 @@ _NAO_TRABALHO_COMO_MEI = re.compile(r"^n[aã]o\s+(?:eu\s+)?(?:trabalho|sou|traba
                                     r"(?:mei|autonom\w*|microempreendedor\w*)\b")
 
 
+_SERVIDOR_CONCURSADO = re.compile(r"\b(?:concursad\w*|estatutari\w*|servidor\w* public\w*|cargo efetivo|efetivad\w* "
+                                  r"(?:na|da) prefeitura)\b")
+
+
 def _conferir_vinculo(extracao: Extracao) -> None:
     for fato in list(extracao.fatos):
         trecho = normalizar(fato.trecho)
@@ -616,6 +624,10 @@ def _conferir_vinculo(extracao: Extracao) -> None:
             if fato.valor == "clt" and _CARTEIRA_DEPOIS_DO_ACIDENTE.search(trecho):
                 _descartar(extracao, fato, "carteira_depois_do_acidente")
                 extracao.fatos.append(FatoExtraido("vinculo_na_data", "empregado_sem_registro", fato.trecho))
+            elif fato.valor == "clt" and _SERVIDOR_CONCURSADO.search(trecho):
+                # 17/12 (Meire 0ccf6ead): "funcionário da prefeitura, concursado" virou clt e o caso foi ao Closer sem
+                # saber se a previdência era o INSS ou regime próprio. Concursado não é carteira assinada.
+                _descartar(extracao, fato, "servidor_nao_e_clt")
             elif _SITUACAO_DE_HOJE.search(trecho) and not _FALA_DA_EPOCA.search(trecho):
                 _descartar(extracao, fato, "vinculo_de_hoje")
             elif fato.valor == "nao_sabe" and _FALA_DA_DATA.search(trecho) and not _FALA_DO_VINCULO.search(trecho):
