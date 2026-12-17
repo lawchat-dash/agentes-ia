@@ -395,3 +395,27 @@
 @property --p { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
 .aov-score-anel { transition: --p .8s cubic-bezier(.22, 1, .36, 1); }
 @media (prefers-reduced-motion: reduce) { .aov-score-anel { transition: none; } }
+/* cartão do lead mais contido (dono, 17/12: "texto muito grande", "cara de IA"): mesmo estilo, menor e mais leve */
+.aov-mon-lead { gap: 5px; padding: 10px 12px; }
+.aov-mon-l1 { gap: 8px; align-items: center; }
+.aov-mon-lead .aov-av-etapa { width: 28px; height: 28px; border-radius: 8px; font-size: 14px; }
+.aov-mon-nome { gap: 2px; }
+.aov-mon-nome > b { font-size: 13px; font-weight: 600; }
+.aov-tag { height: 15px; padding: 0 5px; font-size: 9px; font-weight: 700; letter-spacing: 0; border-radius: 3px; box-shadow: none; }
+.aov-mon-pct b { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+.aov-mon-pct small { display: none; }
+.aov-barra-viva .aov-barra { height: 4px; }
+.aov-faltam { gap: 3px; }
+.aov-faltam > small { font-size: 10.5px; font-weight: 500; }
+.aov-falta-tag { font-size: 10.5px; font-weight: 500; padding: 0 6px; line-height: 17px; border: 1px solid #fadbbd; background: #fff8f1; color: #9a4a12; }
+.aov-falta-tag.mais { border-color: var(--line); }
+.aov-dica { display: block; padding: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; animation: none !important;
+  font-size: 11.5px; font-weight: 400; color: var(--ink-3); cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aov-dica:hover { transform: none; }
+.aov-dica.quase { color: var(--ink-2); }
+.aov-dica.pronto { color: var(--acento-texto); }
+.aov-dica.alerta { color: var(--bad); }
+.aov-mon-l4 { margin-top: 1px; }
+.aov-mon-l4 small { font-size: 11px; }
+.aov-mon-l4 .btn { padding: 3px 8px; font-size: 11.5px; }
+.aov-mon-l4 .btn svg { width: 13px; height: 13px; }

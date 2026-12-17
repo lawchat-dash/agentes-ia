@@ -272,7 +272,7 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
                       {l.situacao_ia === "com_a_equipe" && <span className="aov-tag t-equipe">🙋 COM A EQUIPE</span>}
                     </span>
                   </span>
-                  <span className="aov-mon-pct"><b className="num"><Numero valor={l.pct ?? 0} />%</b><small>da etapa</small></span>
+                  <span className="aov-mon-pct" title="% da etapa"><b className="num"><Numero valor={l.pct ?? 0} />%</b></span>
                 </span>
                 <span className="aov-barra-viva"><Barra fase={l.fase} pct={l.pct} /></span>
                 {l.faltam.length > 0 && (
@@ -283,13 +283,13 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
                   </span>
                 )}
                 {(() => { const d = dicaDoLead(l); return (
-                  <motion.button className={`aov-dica ${d.tom}`} onClick={() => verChat(l)} title="Ver o chat deste lead"
-                    initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .25 + Math.min(i, 10) * .04 }}>
+                  <motion.span className={`aov-dica ${d.tom}`}
+                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: .25 + Math.min(i, 10) * .04 }}>
                     {d.texto}
-                  </motion.button>
+                  </motion.span>
                 ); })()}
                 <span className="aov-mon-l4">
-                  <small>{l.ultimo_autor === "lead" && <span className="aov-espera" />}{l.ultimo_autor === "lead" ? "Lead respondeu " : "Última mensagem "}{haQuanto(l.ultima_em, agora)}</small>
+                  <small>{l.ultimo_autor === "lead" && <span className="aov-espera" />}{l.ultimo_autor === "lead" ? "Lead respondeu " : ""}{haQuanto(l.ultima_em, agora)}</small>
                   <button className="btn sm" onClick={() => verChat(l)}><MessageCircle size={14} /> Ver chat</button>
                 </span>
               </motion.div>
