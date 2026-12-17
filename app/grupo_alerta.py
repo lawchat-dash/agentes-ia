@@ -155,6 +155,59 @@ async def criar(pool: Any, id_escritorio: str, *, nome_escritorio: str | None, t
             "foto_ok": foto_ok, "descricao_ok": descricao_ok}
 
 
+async def vincular(pool: Any, id_escritorio: str, id_grupo: str, *, nome_escritorio: str | None, titular: str | None,
+                   id_usuario: str | None, http: httpx.AsyncClient | None = None) -> dict[str, Any]:
+    """Usa um grupo que o número da LawChat JÁ tem (equipe LawChat, dono 17/12: muitos escritórios já têm o grupo de
+    alerta do n8n). Troca nome, foto e descrição para o padrão, garante a equipe LawChat como admin (e o titular, se
+    informado) e grava o vínculo. Cada passo que falhar só fica marcado; o vínculo vale mesmo assim."""
+    from app.gestao.relatorio_diario import ErroZapi
+
+    zapi = await cliente(pool, http)
+    nome = nome_do_grupo(nome_escritorio)
+    feito: dict[str, bool] = {}
+
+    async def passo(chave: str, chamada: Any) -> Any:
+        try:
+            resultado = await chamada
+            feito[chave] = bool(resultado)
+            return resultado
+        except ErroZapi as erro:
+            log.warning("grupo de alerta %s: %s falhou (%s)", id_escritorio, chave, erro)
+            feito[chave] = False
+            return None
+
+    await passo("nome", zapi.renomear_grupo(id_grupo, nome))
+    admins = admins_lawchat()
+    novos = list(dict.fromkeys([*( [titular] if titular else []), *admins]))
+    if novos:
+        await passo("membros", zapi.adicionar_ao_grupo(id_grupo, novos))
+    if admins:
+        await passo("admin", zapi.promover_admin(id_grupo, admins))
+    link = await passo("link", zapi.link_do_grupo(id_grupo))
+    imagem = foto_base64()
+    foto_ok = bool(imagem) and bool(await passo("foto", zapi.foto_do_grupo(id_grupo, imagem)))
+    descricao_ok = bool(await passo("descricao", zapi.descricao_do_grupo(id_grupo, descricao(nome_escritorio, link))))
+    await pool.execute(
+        """insert into agentesia_grupo_alerta (id_escritorio, id_grupo, nome, link_convite, titular, foto_ok, descricao_ok,
+                                                ativo, id_usuario)
+           values ($1::uuid, $2, $3, $4, $5, $6, $7, true, $8::uuid)
+           on conflict (id_escritorio) do update set id_grupo = excluded.id_grupo, nome = excluded.nome,
+             link_convite = excluded.link_convite, titular = coalesce(excluded.titular, agentesia_grupo_alerta.titular),
+             foto_ok = excluded.foto_ok, descricao_ok = excluded.descricao_ok, ativo = true, id_usuario = excluded.id_usuario,
+             atualizado_em = now()""",
+        id_escritorio, id_grupo, nome, link, titular, foto_ok, descricao_ok, id_usuario)
+    return {"id_grupo": id_grupo, "nome": nome, "link": link, "passos": feito}
+
+
+async def grupos_da_lawchat(pool: Any, http: httpx.AsyncClient | None = None) -> list[dict[str, str]]:
+    """Os grupos em que o número da LawChat está (lidos na hora da Z-API), com o escritório que já usa cada um."""
+    zapi = await cliente(pool, http)
+    grupos = await zapi.grupos()
+    usados = {r["id_grupo"]: r["nome"] for r in await pool.fetch(
+        """select g.id_grupo, e.nome from agentesia_grupo_alerta g join agentesia_escritorios e on e.id = g.id_escritorio""")}
+    return [{**g, "usado_por": usados.get(g["id"])} for g in grupos]
+
+
 async def adicionar(pool: Any, id_escritorio: str, numeros: list[str], http: httpx.AsyncClient | None = None) -> bool:
     g = await do_escritorio(pool, id_escritorio)
     if not g:

@@ -31,7 +31,11 @@ class ZapiFalsa:
             return httpx.Response(200, json={"connected": True})
         if caminho == "create-group":
             return httpx.Response(200, json={"phone": GRUPO, "invitationLink": "https://chat.whatsapp.com/LINK1", "phonesNotAdded": []})
-        if caminho in ("update-group-photo", "update-group-description", "add-participant", "add-admin"):
+        if caminho == "groups":
+            return httpx.Response(200, json=[{"phone": "120363888000000002-group", "name": "IA - AVISO DE CONTRATO", "isGroup": True}])
+        if caminho.startswith("group-invitation-link/"):
+            return httpx.Response(200, json={"invitationLink": "https://chat.whatsapp.com/VELHO"})
+        if caminho in ("update-group-photo", "update-group-description", "add-participant", "add-admin", "update-group-name"):
             return httpx.Response(200, json={"value": True})
         if caminho.startswith("redefine-invitation-link/"):
             return httpx.Response(200, json={"invitationLink": "https://chat.whatsapp.com/LINK2"})
@@ -105,6 +109,20 @@ async def test_painel_cria_grupo_adiciona_e_troca_link(ambiente):
         assert "LINK2" in zapi.de("update-group-description")[-1]["groupDescription"]
         assert (await cliente.get("/api/avisos", headers=h)).json()["grupo"]["link"] == "https://chat.whatsapp.com/LINK2"
         assert esc
+
+        # Equipe LawChat: usar um grupo que já existe numa OUTRA conta (troca nome, foto, descrição; LawChat admin).
+        esc2, h2, _c2, _o2 = await _escritorio(cliente, pool, "Costa " + uuid.uuid4().hex[:4], "token-" + uuid.uuid4().hex[:8])
+        grupos = (await cliente.get("/api/admin/grupo-alerta/grupos")).json()
+        existente = next(g for g in grupos if g["id"] == "120363888000000002-group")
+        assert existente["usado_por"] is None
+        assert (await cliente.post(f"/api/admin/grupo-alerta/{esc2}/vincular", json={"id_grupo": GRUPO})).status_code == 409   # de outra conta
+        vinculo = await cliente.post(f"/api/admin/grupo-alerta/{esc2}/vincular", json={"id_grupo": existente["id"], "titular": "(31) 99449-1260"})
+        assert vinculo.status_code == 200, vinculo.text
+        assert all(vinculo.json()["passos"].values()), vinculo.json()
+        assert zapi.de("update-group-name")[-1]["groupId"] == existente["id"]
+        assert zapi.de("add-participant")[-1]["phones"] == ["5531994491260", "553140035627"]
+        assert "VELHO" in zapi.de("update-group-description")[-1]["groupDescription"]
+        assert (await cliente.get("/api/avisos", headers=h2)).json()["grupo"]["link"] == "https://chat.whatsapp.com/VELHO"
     finally:
         await rd.HTTP_DE_TESTE.aclose()
         rd.HTTP_DE_TESTE = None

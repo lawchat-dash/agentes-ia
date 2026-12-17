@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app import notificacoes
-from app.gestao.rotas import GESTAO, Contexto, _repo
+from app.gestao.rotas import ADMIN, GESTAO, Contexto, _repo
 
 api = APIRouter(prefix="/api")
 
@@ -505,3 +505,53 @@ async def gerar_novo_link(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> d
     except ErroZapi as erro:
         raise HTTPException(502, f"O WhatsApp não gerou o link: {erro}") from erro
     return {"link": link}
+
+
+# ------------------------------------------------------------------ grupo que já existe (só equipe LawChat, dono 17/12)
+@api.get("/admin/grupo-alerta/grupos")
+async def grupos_existentes(pedido: Request, ctx: Contexto = Depends(ADMIN)) -> list[dict[str, Any]]:
+    """Grupos em que o número da LawChat já está (para vincular um a uma conta). Só a equipe LawChat vê: a lista
+    tem os grupos de todos os escritórios."""
+    from app import grupo_alerta
+    from app.gestao.relatorio_diario import ErroZapi
+    try:
+        return await grupo_alerta.grupos_da_lawchat(_repo(pedido).pool)
+    except grupo_alerta.SemZapi as erro:
+        raise HTTPException(503, f"O número da LawChat não está conectado ({erro}).") from erro
+    except ErroZapi as erro:
+        raise HTTPException(502, f"A Z-API não listou os grupos: {erro}") from erro
+
+
+class Vinculo(BaseModel):
+    id_grupo: str = Field(min_length=5, max_length=60)
+    titular: str | None = Field(default=None, max_length=40)
+
+
+@api.post("/admin/grupo-alerta/{id_escritorio}/vincular")
+async def vincular_grupo(id_escritorio: str, dados: Vinculo, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Usa um grupo existente como o grupo de alerta da conta: troca nome, foto e descrição e põe a LawChat como admin."""
+    from app import grupo_alerta
+    from app.gestao.relatorio_diario import ErroZapi
+    repo = _repo(pedido)
+    if not await repo.escritorio(id_escritorio):
+        raise HTTPException(404, "Escritório não encontrado.")
+    if not dados.id_grupo.endswith("-group"):
+        raise HTTPException(400, "Isso não é um grupo do WhatsApp.")
+    outro = await repo.pool.fetchval("select id_escritorio::text from agentesia_grupo_alerta where id_grupo = $1 and id_escritorio <> $2::uuid",
+                                     dados.id_grupo, id_escritorio)
+    if outro:
+        raise HTTPException(409, "Esse grupo já é o grupo de alerta de outra conta.")
+    titular = _numeros([dados.titular])[0] if dados.titular and dados.titular.strip() else None
+    antes = await grupo_alerta.do_escritorio(repo.pool, id_escritorio)
+    try:
+        feito = await grupo_alerta.vincular(repo.pool, id_escritorio, dados.id_grupo, nome_escritorio=await _nome_escritorio(repo, id_escritorio),
+                                            titular=titular, id_usuario=ctx.id_usuario)
+    except grupo_alerta.SemZapi as erro:
+        raise HTTPException(503, f"O número da LawChat não está conectado ({erro}).") from erro
+    except ErroZapi as erro:
+        raise HTTPException(502, f"A Z-API recusou: {erro}") from erro
+    await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=id_escritorio, tabela="agentesia_grupo_alerta",
+                                   id_registro=id_escritorio, acao="alterou" if antes else "criou",
+                                   resumo=f"Grupo de alerta vinculado a um grupo existente ({feito['nome']})",
+                                   antes={"id_grupo": (antes or {}).get("id_grupo")}, depois={"id_grupo": dados.id_grupo, **feito["passos"]})
+    return {"ok": True, **feito, "grupo": grupo_alerta.para_tela(await grupo_alerta.do_escritorio(repo.pool, id_escritorio))}

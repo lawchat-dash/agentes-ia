@@ -140,6 +140,10 @@ class ZApi:
         dados = await self._pedir("POST", "add-participant", json={"autoInvite": True, "groupId": id_grupo, "phones": telefones})
         return bool((dados or {}).get("value")) if isinstance(dados, dict) else False
 
+    async def renomear_grupo(self, id_grupo: str, nome: str) -> bool:
+        dados = await self._pedir("POST", "update-group-name", json={"groupId": id_grupo, "groupName": nome})
+        return bool((dados or {}).get("value")) if isinstance(dados, dict) else False
+
     async def promover_admin(self, id_grupo: str, telefones: list[str]) -> bool:
         dados = await self._pedir("POST", "add-admin", json={"groupId": id_grupo, "phones": telefones})
         return bool((dados or {}).get("value")) if isinstance(dados, dict) else False

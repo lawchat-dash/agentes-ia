@@ -151,8 +151,9 @@ def montar_acoes(config_agente: dict[str, Any], config_crm: dict[str, Any] | Non
     for gatilho in gatilhos:
         chave = f"{id_lead}:{id_turno}:{gatilho}"
         chave_crm = _chave_crm(id_lead, id_turno, gatilho)
-        if funcoes.get("avisos") and gatilho in avisos and not aviso_repetido(gatilho, gatilhos, avisos):
-            # Aviso por WhatsApp à equipe, configurado pelo escritório em "Avisos à equipe".
+        if gatilho in avisos and not aviso_repetido(gatilho, gatilhos, avisos):
+            # Aviso por WhatsApp à equipe, configurado pelo escritório em "Avisos no WhatsApp". Vale em TODOS os agentes
+            # (dono, 17/12): quem liga e desliga é a tela de avisos, não a função "Avisar a equipe" do agente.
             dados: dict[str, Any] = {"evento": gatilho}
             if gatilho == "sinal":
                 dados["sinais"] = sinais_sem_aviso                # quais sinais foram (cita no cabeçalho)

@@ -87,8 +87,12 @@ async def test_aviso_do_sinal_nao_duplica_com_automacoes():
     assert [a["tipo"] for a in repo.acoes if a["tipo"] == "nota" and not a["chave_unica"].endswith(":nota:atendimento_iniciado")] == ["nota"]
 
 
-async def test_sem_funcao_de_avisos_nao_avisa():
+async def test_aviso_sai_mesmo_sem_a_funcao_no_agente():
+    # Dono, 17/12: o aviso vale em todos os agentes; quem liga e desliga é a tela Avisos no WhatsApp.
     repo = await _turno_com_sinal({"funcoes": {}}, {"sinal:nao_sabe_ler"})
+    assert [a["dados"]["evento"] for a in repo.acoes if a["tipo"] == "preparar_aviso"] == ["sinal:nao_sabe_ler"]
+    # aviso desligado na tela: não sai
+    repo = await _turno_com_sinal({"funcoes": {}}, set())
     assert not [a for a in repo.acoes if a["tipo"] == "preparar_aviso"]
 
 

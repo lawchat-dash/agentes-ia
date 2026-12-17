@@ -12,7 +12,7 @@ import {
   PhoneCall, Plus, Printer, RefreshCw, RotateCcw, Scale, Search, Send, ShieldAlert, Shuffle, Trash2, UserPlus, UserRound, UserX, Users, Video, X,
 } from "lucide-react";
 import { api, enviar } from "../api";
-import { Alerta, Carregando, Modal, useAcao, useAvisar, useCarregar, useConfirmar } from "../componentes/ui";
+import { Carregando, Modal, useAcao, useAvisar, useCarregar, useConfirmar } from "../componentes/ui";
 import { useSessao } from "../sessao";
 import "../estilo-automacao.css";
 
@@ -84,8 +84,11 @@ export function TelaAvisos() {
   const avisar = useAvisar();
   const [editando, setEditando] = useState<{ item: Item; grupo: string } | null>(null);
   const [ajustar, setAjustar] = useState<boolean | null>(null);
+  // Liga/desliga muda na hora na tela (dono, 17/12: "aperto e fica carregando"); o servidor confirma por trás.
+  const [marcadoNaTela, setMarcadoNaTela] = useState<Record<string, boolean>>({});
 
-  const itens = useMemo(() => (dados?.grupos ?? []).flatMap((g) => g.itens.map((i) => ({ ...i, grupo: g.chave }))), [dados]);
+  const itens = useMemo(() => (dados?.grupos ?? []).flatMap((g) => g.itens.map((i) => ({
+    ...i, ligado: marcadoNaTela[i.chave] ?? i.ligado, grupo: g.chave }))), [dados, marcadoNaTela]);
   if (!dados) return <><Topo /><Carregando erro={erro} /></>;
 
   const ligados = itens.filter((i) => i.ligado).length;
@@ -102,10 +105,22 @@ export function TelaAvisos() {
       texto: "O link atual para de funcionar. Quem já está no grupo continua; a descrição do grupo passa a mostrar o link novo." }))) return;
     executar(async () => { await api("/avisos/grupo/novo-link", { metodo: "POST" }); await recarregar(); }, "Novo link gerado.");
   };
-  const alternar = (item: Item, v: boolean) => executar(async () => {
-    await enviar(`/avisos/item/${item.chave}`, { ligado: v }, "PUT");
-    await recarregar();
-  }, v ? `"${item.nome}" ligado.` : `"${item.nome}" desligado.`);
+  const alternar = async (item: Item, v: boolean) => {
+    setMarcadoNaTela((m) => ({ ...m, [item.chave]: v }));
+    try {
+      await enviar(`/avisos/item/${item.chave}`, { ligado: v }, "PUT");
+      avisar(v ? `"${item.nome}" ligado.` : `"${item.nome}" desligado.`);
+    } catch (e) {
+      setMarcadoNaTela((m) => ({ ...m, [item.chave]: !v }));
+      avisar(`Não deu para ${v ? "ligar" : "desligar"} "${item.nome}": ${(e as Error).message}`);
+    }
+  };
+  const ligarVarios = (chaves: string[], rotulo: string) => {
+    const ligadosAgora = itens.filter((i) => i.ligado).map((i) => i.chave);
+    const todos = [...new Set([...ligadosAgora, ...chaves])];
+    setMarcadoNaTela((m) => ({ ...m, ...Object.fromEntries(chaves.map((c) => [c, true])) }));
+    executar(async () => { await enviar("/avisos/ligados", { ligados: todos }, "PUT"); await recarregar(); setMarcadoNaTela({}); }, rotulo);
+  };
   const apagarAntigo = async (a: Dados["antigos"][number]) => {
     if (!(await confirmar({ titulo: "Apagar aviso antigo?", perigo: true, confirmar: "Apagar",
       texto: <><b>{a.nome}</b> está fora da lista de avisos ({a.tipo_evento}). Os avisos da lista já cobrem esse acontecimento.</> }))) return;
@@ -117,11 +132,6 @@ export function TelaAvisos() {
       {janelaConfirmar}
       <Topo />
 
-      {dados.agentes.total > 0 && dados.agentes.com_avisos.length === 0 && ligados > 0 && (
-        <div style={{ marginBottom: 14 }}><Alerta tipo="warn" titulo="Nenhum agente está avisando a equipe">
-          Os avisos saem dos agentes com a função "Avisar a equipe" ligada. Ligue em <Link to="/meus-produtos">Meus agentes</Link> › Funções e automações.
-        </Alerta></div>
-      )}
 
       {!aberta ? (
         <div className="av-faixa">
@@ -174,6 +184,8 @@ export function TelaAvisos() {
 
       <div className="au-titulo-grupo" style={{ marginTop: 6 }}>
         <h3>Seus avisos</h3><span>{ligados} de {itens.length} ligados</span><span className="sp" style={{ flex: 1 }} />
+        {ligados < itens.length && <button type="button" className="btn sm" disabled={ocupado}
+          onClick={() => ligarVarios(itens.map((i) => i.chave), "Todos os avisos ligados.")}><Bell />Ligar todos</button>}
         <button type="button" className="au-link" onClick={() => setJanela("gerenciar")}>Gerenciar</button>
       </div>
       {dados.grupos.map((g) => g.itens.length > 0 && (
@@ -182,10 +194,18 @@ export function TelaAvisos() {
             <span className="av-grupo-emoji" aria-hidden>{g.emoji}</span>
             <div><b>{g.titulo}</b><small>{g.sobre}</small></div>
             <span className="sp" />
-            <span className="chip">{g.itens.filter((i) => i.ligado).length} de {g.itens.length} ligados</span>
+            {(() => {
+              const doGrupo = itens.filter((i) => i.grupo === g.chave);
+              const n = doGrupo.filter((i) => i.ligado).length;
+              return <>
+                {n < doGrupo.length && <button type="button" className="btn ghost sm" disabled={ocupado}
+                  onClick={() => ligarVarios(doGrupo.map((i) => i.chave), `Avisos de "${g.titulo}" ligados.`)}>Ligar todos</button>}
+                <span className="chip">{n} de {doGrupo.length} ligados</span>
+              </>;
+            })()}
           </div>
           <div className="au-grade tres">
-            {g.itens.map((item) => {
+            {itens.filter((i) => i.grupo === g.chave).map((item) => {
               const Icone = ICONES[item.icone] ?? Bell;
               return (
                 <div key={item.chave} className={`au-cartao av-cartao ${item.ligado ? "" : "desligado"}`} style={{ "--au-cor": corDo(g.chave, item) } as CSSProperties}>
@@ -194,7 +214,7 @@ export function TelaAvisos() {
                       <span className="au-icone av-emoji" aria-hidden>{item.emoji || <Icone />}</span>
                       <div><b title={item.nome}>{item.nome}</b></div>
                       {/* Sino que liga/desliga o aviso (BellToggle do React Bits): verde e tocando quando ligado. */}
-                      <BellToggle size="sm" pressed={item.ligado} disabled={ocupado} onChange={(v) => alternar(item, v)}
+                      <BellToggle size="sm" pressed={item.ligado} onChange={(v) => alternar(item, v)}
                         offLabel="Desligado" onLabel="Ligado" label={`${item.nome}: ${item.ligado ? "ligado" : "desligado"}`}
                         badge={false} clapper waves className="av-sino" />
                     </div>
@@ -268,26 +288,66 @@ function CampoNumeros({ lista, setLista, rotulo }: { lista: string[]; setLista: 
   );
 }
 
+interface GrupoExistente { id: string; nome: string; usado_por: string | null }
+
 function JanelaGrupo({ dados, aoFechar, aoSalvar }: { dados: Dados; aoFechar: () => void; aoSalvar: () => Promise<void> | void }) {
   const { ocupado, executar } = useAcao();
+  const { lawchat, escritorio } = useSessao();
   const [titular, setTitular] = useState(dados.titular_sugerido ?? "");
   const [extras, setExtras] = useState<string[]>([""]);
+  // Equipe LawChat (dono, 17/12): usar um grupo que o número da LawChat já tem (os grupos de alerta do n8n).
+  const [modo, setModo] = useState<"novo" | "existente">("novo");
+  const [existentes, setExistentes] = useState<GrupoExistente[] | null>(null);
+  const [escolhido, setEscolhido] = useState("");
+  const [busca, setBusca] = useState("");
   const extrasValidos = extras.filter((n) => n.trim());
-  const pode = numeroOk(titular) && extrasValidos.every(numeroOk);
-  const criar = () => executar(async () => {
+  const pode = modo === "novo" ? numeroOk(titular) && extrasValidos.every(numeroOk) : Boolean(escolhido) && (!titular.trim() || numeroOk(titular));
+  const abrirExistentes = () => {
+    setModo("existente");
+    if (!existentes) executar(async () => setExistentes(await api<GrupoExistente[]>("/admin/grupo-alerta/grupos")));
+  };
+  const criar = () => modo === "novo" ? executar(async () => {
     await enviar("/avisos/grupo", { titular, extras: extrasValidos }, "POST");
     await aoSalvar();
     aoFechar();
-  }, "Grupo de alerta criado. Os avisos passam a chegar nele.");
+  }, "Grupo de alerta criado. Os avisos passam a chegar nele.") : executar(async () => {
+    await enviar(`/admin/grupo-alerta/${escritorio}/vincular`, { id_grupo: escolhido, titular: titular.trim() || null }, "POST");
+    await aoSalvar();
+    aoFechar();
+  }, "Grupo vinculado: nome, foto e descrição trocados. Os avisos passam a chegar nele.");
+  const termo = busca.trim().toLowerCase();
+  const lista = (existentes ?? []).filter((g) => !termo || g.nome.toLowerCase().includes(termo));
   return (
     <Modal titulo="Criar grupo de alerta" largura={620}
       texto="O número da LawChat cria o grupo, coloca você dentro e manda todos os avisos nele. Depois é só chamar a equipe pelo link de convite."
       aoFechar={aoFechar} rodape={<>
         <span className="sp" />
         <button className="btn" onClick={aoFechar}>Cancelar</button>
-        <BotaoBrilho size="md" radius={10} disabled={ocupado || !pode} onClick={criar}><Users />Criar grupo</BotaoBrilho>
+        <BotaoBrilho size="md" radius={10} disabled={ocupado || !pode} onClick={criar}><Users />{modo === "novo" ? "Criar grupo" : "Usar este grupo"}</BotaoBrilho>
       </>}>
       <div className="form">
+        {lawchat && (
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className={`btn sm ${modo === "novo" ? "pri" : ""}`} onClick={() => setModo("novo")}>Criar grupo novo</button>
+            <button type="button" className={`btn sm ${modo === "existente" ? "pri" : ""}`} onClick={abrirExistentes}><Link2 />Usar grupo que já existe</button>
+            <span className="chip" style={{ alignSelf: "center" }}>só equipe LawChat</span>
+          </div>
+        )}
+        {modo === "existente" && (
+          <div className="field"><span className="lbl">Grupo em que o número da LawChat já está <span className="muted">(o nome, a foto e a descrição serão trocados pelo padrão)</span></span>
+            <input placeholder="Buscar grupo…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            <div className="av-opcoes" style={{ maxHeight: 240, overflow: "auto" }}>
+              {existentes === null ? <div className="av-opcao muted">Carregando os grupos…</div>
+                : lista.map((g) => (
+                  <label key={g.id} className="av-opcao" style={g.usado_por ? { opacity: .5 } : undefined}>
+                    <input type="radio" name="grupo-existente" disabled={Boolean(g.usado_por)} checked={escolhido === g.id} onChange={() => setEscolhido(g.id)} />
+                    <span style={{ flex: 1, minWidth: 0 }}>{g.nome}{g.usado_por && <small> • já é de {g.usado_por}</small>}</span>
+                  </label>
+                ))}
+              {existentes !== null && lista.length === 0 && <div className="av-opcao muted">Nenhum grupo com esse nome.</div>}
+            </div>
+          </div>
+        )}
         <div className="av-grupo-alerta" style={{ background: "var(--surface-2)", padding: 12, borderRadius: 12 }}>
           <img src="/grupo-alerta.jpg" alt="" width={52} height={52} />
           <div style={{ minWidth: 0 }}>
@@ -295,10 +355,10 @@ function JanelaGrupo({ dados, aoFechar, aoSalvar }: { dados: Dados; aoFechar: ()
             <small className="muted">Criado pelo número da LawChat, que é quem manda os avisos (com o seu número oficial ou não). A descrição do grupo explica para que ele serve e traz o link de convite.</small>
           </div>
         </div>
-        <label className="field"><span className="lbl">WhatsApp do titular <span className="muted">(entra no grupo)</span></span>
+        <label className="field"><span className="lbl">WhatsApp do titular <span className="muted">({modo === "novo" ? "entra no grupo" : "opcional: entra no grupo se ainda não estiver"})</span></span>
           <input inputMode="tel" placeholder="(31) 99999-0000" value={titular} onChange={(e) => setTitular(e.target.value)} />
           {!dados.titular_sugerido && <span className="ajuda">Não achamos o número no cadastro: digite o WhatsApp do titular.</span>}</label>
-        <CampoNumeros lista={extras} setLista={setExtras} rotulo={<>Quem mais entra agora <span className="muted">(opcional: o sócio, a secretária; dá para chamar depois pelo link)</span></>} />
+        {modo === "novo" && <CampoNumeros lista={extras} setLista={setExtras} rotulo={<>Quem mais entra agora <span className="muted">(opcional: o sócio, a secretária; dá para chamar depois pelo link)</span></>} />}
       </div>
     </Modal>
   );
