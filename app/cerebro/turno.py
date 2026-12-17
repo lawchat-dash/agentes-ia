@@ -1607,7 +1607,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # desqualificado "por não ter carteira" e um rural e uma pescadora foram para o período de graça.
             guardas.append(_Guarda("segurado_especial", ORIENTACAO_SEGURADO_ESPECIAL))
         if destino == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt" \
-                and not _lead_disse_sem_registro(entrada) and not _saiu_antes_do_acidente(saida.fatos_depois):
+                and not _sem_vinculo_na_data_pelo_lead(entrada, saida):
             # 09/12 (lead real, Auxílio): carteira assinada na data do acidente já confirmada e a IA foi ao período de
             # graça (umas seis perguntas a mais: saída do emprego, seguro-desemprego, data de novo).
             guardas.append(_Guarda("periodo_de_graca_com_clt", ORIENTACAO_PERIODO_COM_CLT))
@@ -1621,6 +1621,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if destino == "closer" and etapa in ("sdr", "periododegraca") \
                 and (motivo := _motivo_na_passagem(entrada, produto, saida)):
             guardas.append(_Guarda("closer_com_motivo_de_desqualificar", motivo))
+        if igual := _ja_mandou_igual(entrada, textos_ditos):
+            guardas.append(_Guarda("ja_mandou_igual", ORIENTACAO_JA_MANDOU_IGUAL.format(
+                pergunta=igual[0][:160], resposta=igual[1][:120])))
+        if destino not in ("desqualificado",) and (sem_aceite := _formaliza_sem_aceite(entrada, etapa, textos_ditos)):
+            guardas.append(_Guarda("formalizacao_sem_aceite", ORIENTACAO_FORMALIZA_SEM_ACEITE.format(fala=sem_aceite[:160])))
+        if destino != "desqualificado" and (veredito := _equipe_disse_que_nao_segue(entrada)) \
+                and (destino in ("closer", "contratos") or etapa in ("closer", "contratos")
+                     or any(_PEDE_DADO_DO_CONTRATO.search(normalizar_texto(t)) for t in textos_ditos)):
+            guardas.append(_Guarda("equipe_disse_que_nao_segue", ORIENTACAO_EQUIPE_DISSE_QUE_NAO_SEGUE.format(
+                fala=veredito[:160])))
+        if destino == "closer" and _familia(produto) == "auxilio_acidente" and _doenca_sem_acidente(entrada):
+            guardas.append(_Guarda("doenca_sem_acidente", ORIENTACAO_DOENCA_SEM_ACIDENTE))
+        if presumido := _presume_o_que_o_lead_nao_disse(entrada, textos_ditos):
+            guardas.append(_Guarda("presumiu_o_que_o_lead_nao_disse", ORIENTACAO_PRESUMIU.format(frase=presumido[:160])))
         if _advogado_negado(saida, destino, etapa, textos_ditos, entrada):
             guardas.append(_Guarda("advogado_negado", ORIENTACAO_ADVOGADO_NEGADO))
         if destino and destino != "desqualificado" and _nao_entendeu(entrada):
@@ -10615,6 +10629,146 @@ def _motivo_que_veio_do_sdr(entrada: Entrada, config: dict[str, Any], saida: Sai
     return ORIENTACAO_CONFIRMAR_DO_SDR.format(
         rotulo=ROTULO_DO_MOTIVO.get(chave, chave.replace("_", " ")),
         pergunta=PERGUNTA_DO_MOTIVO.get(chave, "é isso mesmo?"))
+
+
+# 16/12 (noite, dono: "resolva"): travas do juiz Claude de 08-16/12 (350 conversas) e da leitura da noite.
+ORIENTACAO_JA_MANDOU_IGUAL = (
+    "Você já mandou esta mesma mensagem antes (\"{pergunta}\") e o lead respondeu (\"{resposta}\"). Não mande de novo: "
+    "use a resposta dele e siga para o próximo passo do roteiro. Se a sua mensagem anunciava uma passagem, faça a "
+    "passagem agora (transferir_para); se a resposta dele não respondeu, pergunte com outras palavras, uma vez.")
+
+
+def _ja_mandou_igual(entrada: Entrada, textos: list[str]) -> tuple[str, str] | None:
+    """Elson 61a8ba67 (16/12): "Agora vou confirmar algumas informações importantes sobre seu vínculo com o INSS, tudo
+    bem?" 6 vezes, o lead dizendo "Sim" a cada uma; Alves/Gasparotto: "Essas vantagens fariam diferença no seu dia a
+    dia?" de novo depois de respondida. Pergunta igual (> 0,9) a uma já mandada e respondida pelo lead. Listas e resumos
+    de dados ficam de fora (o resumo corrigido é reenviado de propósito)."""
+    hist = entrada.historico or []
+    for t in textos:
+        if "?" not in (t or "") or _LINHA_DE_LISTA.search(t or ""):
+            continue
+        atual = normalizar_texto(t)
+        if len(atual) < 25:
+            continue
+        for i in range(len(hist) - 1, -1, -1):
+            m = hist[i]
+            if m.get("autor") != "você":
+                continue
+            antes = normalizar_texto(str(m.get("texto") or ""))
+            if not antes or (atual not in antes and difflib.SequenceMatcher(None, atual, antes).ratio() <= 0.9):
+                continue
+            respostas = [str(x.get("texto") or "") for x in hist[i + 1:] if x.get("autor") == "lead"]
+            resposta = next((r for r in respostas if _responde_de_verdade(r)), "")
+            novas = [str(n or "") for n in entrada.novas or [] if str(n or "").strip()]
+            if resposta and all(_responde_de_verdade(n) for n in novas):
+                return t, resposta
+            break
+    return None
+
+
+# Não é resposta à pergunta (a IA pode e deve repetir): cumprimento, pedido de reenvio, "não entendi", figurinha ou mídia
+# sem conteúdo, pergunta do lead.
+_NAO_E_RESPOSTA = re.compile(r"\b(?:bom dia|boa tarde|boa noite|oi|ola|opa|nao entendi|como assim|de novo|novamente|"
+                             r"reenvi\w*|outra vez|nao chegou|nao apareceu|manda (?:de novo|outra)|o lead enviou|figurinha|"
+                             r"nao consegui (?:ver|ouvir|abrir))\b")
+
+
+def _responde_de_verdade(fala: str) -> bool:
+    n = normalizar_texto(fala or "")
+    return bool(n) and "?" not in (fala or "") and not _NAO_E_RESPOSTA.search(n) and not (fala or "").lstrip().startswith("[")
+
+
+_ACEITE = re.compile(r"\b(?:sim|s|pode|vamos|vamo|bora|quero|ok|okay|certo|claro|com certeza|ta bom|beleza|blz|fechado|"
+                     r"aceito|isso|perfeito|show|otimo|entendi|intendi|entendido|compreendi|faz sentido|tudo certo|"
+                     r"concordo|combinado|top|manda|segue|gostei)\b")
+# Hesitação explícita (sc cenário 01: "não sei te dizer" responde a outra pergunta e não é recusa).
+_NEGA_ACEITE = re.compile(r"\b(?:vou pensar|preciso pensar|deixa eu (?:ver|pensar)|vou ver|depois (?:eu )?(?:vejo|falo|"
+                          r"respondo)|nao quero|nao tenho interesse|ainda nao|agora nao|nao posso)\b")
+# Só a afirmação "Vamos avançar para a formalização": "Posso começar sua ficha?" já pede licença ao lead (sc01, 16/12).
+_FALA_DE_FORMALIZAR = re.compile(r"\bvamos avancar para a formalizacao\b")
+ORIENTACAO_FORMALIZA_SEM_ACEITE = (
+    "O lead ainda não aceitou seguir (a última fala dele foi: \"{fala}\"). Não vá para a formalização nem peça dados "
+    "agora: responda ao que ele disse em 1 ou 2 frases e termine perguntando se pode seguir. Só depois do sim dele "
+    "comece a coleta.")
+
+
+def _formaliza_sem_aceite(entrada: Entrada, etapa: str, textos: list[str]) -> str | None:
+    """Juiz 08-16/12: "Vamos avançar para a formalização... Podemos iniciar a coleta dos dados?" quando o lead só
+    perguntou "demora?" ou mandou um áudio ininteligível (Meire 63a9d6c1, 50134432, 264f78ca)."""
+    if etapa != "closer" or not any(_FALA_DE_FORMALIZAR.search(normalizar_texto(t)) for t in textos):
+        return None
+    falas = [str(f or "").strip() for f in (entrada.novas or []) if str(f or "").strip()]
+    if not falas:
+        return None
+    ultima = falas[-1]
+    if "?" in ultima or _NEGA_ACEITE.search(normalizar_texto(ultima)):
+        return ultima
+    return None
+
+
+_VEREDITO_DA_EQUIPE = re.compile(r"\b(?:nao tem (?:o )?direito|nao (?:conseguimos|consigo|vamos conseguir|podemos) "
+                                 r"(?:te |lhe |le )?(?:ajudar|auxiliar|seguir|atender)|nao (?:da|vai dar) (?:pra|para) "
+                                 r"(?:seguir|entrar)|caso nao (?:se )?enquadra|nao se enquadra|nao tem como (?:entrar|"
+                                 r"seguir|fazer))\b")
+_PEDE_DADO_DO_CONTRATO = re.compile(r"\b(?:cpf|nome completo|estado civil|endereco|cep|rg)\b")
+ORIENTACAO_EQUIPE_DISSE_QUE_NAO_SEGUE = (
+    "A equipe do escritório já disse ao lead que o caso não segue (\"{fala}\"). Não contradiga a equipe: não diga que "
+    "pode ajudar, não peça dados nem fale de contrato. Responda com gentileza, em 1 ou 2 frases, que a equipe já "
+    "orientou sobre o caso, e marque notificacao = \"analise_humana\".")
+
+
+def _equipe_disse_que_nao_segue(entrada: Entrada) -> str | None:
+    """Coelho cc992b08 (16/12): a equipe disse duas vezes "não tem direito" (sem carteira na data do acidente) e a IA
+    seguiu pedindo nome e CPF para o contrato."""
+    for m in reversed(entrada.historico or []):
+        if m.get("autor") == "atendente" and _VEREDITO_DA_EQUIPE.search(normalizar_texto(str(m.get("texto") or ""))):
+            return str(m.get("texto") or "")
+    return None
+
+
+_PRESUNCAO = re.compile(r"\bvou (?:considerar|entender|assumir) que\b")
+_JA_PEDIU_NA_FALA = re.compile(r"\bcomo (?:voce|vc) ja (?:pediu|deu entrada|fez o pedido|entrou com o pedido)\b")
+_LEAD_FALOU_DE_PEDIDO = re.compile(r"\b(?:pedi|pedimos|dei entrada|demos entrada|entrei com|entramos com|fiz o pedido|"
+                                   r"fizemos o pedido|ja pedi|negad\w*|indeferid\w*|em analise)\b")
+_NEGOU_PEDIDO = re.compile(r"\b(?:nunca|nao|ainda nao)\s+(?:\w+\s+)?(?:pedi\w*|dei entrada|entrei com|fiz o pedido)\b")
+ORIENTACAO_PRESUMIU = (
+    "Você afirmou algo que o lead não disse (\"{frase}\"). Não presuma nem atribua a ele o que não está na conversa: "
+    "se a informação é necessária e não ficou clara, pergunte de forma simples; se ele disse com clareza, use sem "
+    "\"vou considerar\".")
+
+
+def _presume_o_que_o_lead_nao_disse(entrada: Entrada, textos: list[str]) -> str | None:
+    """Juiz 08-16/12: "Vou considerar que você recebeu auxílio-doença até 2018" (Elson 02a480b3) e "Como você já
+    pediu, vou te explicar" para quem disse que não pediu (Elson 3683ae25)."""
+    falas = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico or []
+                                       if m.get("autor") == "lead"] + list(entrada.novas or [])))
+    for t in textos:
+        n = normalizar_texto(t or "")
+        if _PRESUNCAO.search(n):
+            return t
+        if _JA_PEDIU_NA_FALA.search(n) and not _LEAD_FALOU_DE_PEDIDO.search(_NEGOU_PEDIDO.sub(" ", falas)):
+            return t
+    return None
+
+
+# Dono, 16/12 (noite): doença sem acidente desqualifica no Auxílio-Acidente. O roteiro do catálogo já separa: doença
+# causada ou piorada pelo trabalho (hérnia por peso, LER/DORT) segue; coração, AVC, câncer e doença sem ligação com o
+# trabalho não. Juiz 08-16/12 (Coelho cf9b9ec8): problema na válvula do coração tratado como acidente.
+_DOENCA_SEM_LIGACAO = re.compile(r"\b(?:infart\w*|avc|derrame|coracao|cardiac\w*|valvula|marca ?passo|cancer|tumor\w*|"
+                                 r"leucemia|cisto\w*|rim|rins|renal|hemodialise|dialise)\b")
+_HOUVE_ACIDENTE = re.compile(r"\b(?:cai|caiu|queda|bati|bateu|batida|acident\w*|atropel\w*|cortei|corte|fratur\w*|quebr\w*|"
+                             r"torci|torceu|machuquei|esmag\w*|moto|carro|bicicleta|agress\w*|estalo|levantando peso)\b")
+ORIENTACAO_DOENCA_SEM_ACIDENTE = (
+    "Pelo que o lead contou, é um problema de saúde (coração, AVC, câncer ou doença sem ligação com o trabalho) e não "
+    "um acidente: pelo roteiro isso não é Auxílio-Acidente. Não passe para o Closer nem diga que pode ajudar neste "
+    "benefício. Se ele quer tratar desse problema de saúde (auxílio-doença, aposentadoria por incapacidade), siga "
+    "ASSUNTOS FORA DO AUXÍLIO-ACIDENTE (outrobeneficio); se não, marque transferir_para = \"desqualificado\".")
+
+
+def _doenca_sem_acidente(entrada: Entrada) -> bool:
+    falas = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico or []
+                                       if m.get("autor") == "lead"] + list(entrada.novas or [])))
+    return bool(_DOENCA_SEM_LIGACAO.search(falas)) and not _HOUVE_ACIDENTE.search(falas)
 
 
 ORIENTACAO_MOTIVO_NA_PASSAGEM = (

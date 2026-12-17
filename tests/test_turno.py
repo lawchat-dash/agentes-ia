@@ -327,3 +327,41 @@ def test_quero_saber_se_tenho_direito_sem_o_beneficio_nao_e_texto_de_anuncio():
     e = SimpleNamespace(historico=[{"autor": "você", "texto": "Me conta o que aconteceu?"}],
                         novas=["quero saber se tenho direito"])
     assert not turno._so_texto_de_anuncio(e)
+
+
+def test_travas_da_noite_16_12():
+    """Juiz Claude 08-16/12 e leitura da noite: frase igual já respondida, formalização sem aceite, veredito da equipe e
+    presunção do que o lead não disse."""
+    from types import SimpleNamespace
+    vinculo = "Agora vou confirmar algumas informações importantes sobre seu vínculo com o INSS, tudo bem?"
+    e = SimpleNamespace(historico=[{"autor": "você", "texto": vinculo}, {"autor": "lead", "texto": "Sim"}], novas=["Ok"])
+    assert turno._ja_mandou_igual(e, [vinculo]) == (vinculo, "Sim")
+    assert turno._ja_mandou_igual(e, ["Em que mês e ano aconteceu o acidente?"]) is None
+    resumo = "Nome: Ana\nCPF: 123\nEstá tudo certo?"
+    e2 = SimpleNamespace(historico=[{"autor": "você", "texto": resumo}, {"autor": "lead", "texto": "o CPF tá errado"}], novas=[])
+    assert turno._ja_mandou_igual(e2, [resumo]) is None                 # resumo corrigido sai de novo
+    formalizar = "Perfeito! Vamos avançar para a formalização. Podemos iniciar a coleta dos seus dados?"
+    assert turno._formaliza_sem_aceite(SimpleNamespace(novas=["E demora muito?"]), "closer", [formalizar])
+    assert turno._formaliza_sem_aceite(SimpleNamespace(novas=["Pode sim"]), "closer", [formalizar]) is None
+    assert turno._formaliza_sem_aceite(SimpleNamespace(novas=["vou pensar"]), "closer", [formalizar])
+    assert turno._formaliza_sem_aceite(SimpleNamespace(novas=["não sei te dizer"]), "closer", [formalizar]) is None
+    assert turno._formaliza_sem_aceite(SimpleNamespace(novas=["E demora?"]), "sdr", [formalizar]) is None
+    eq = SimpleNamespace(historico=[{"autor": "atendente", "texto": "Infelizmente o senhor não tem direito, pois não tinha carteira."}])
+    assert turno._equipe_disse_que_nao_segue(eq)
+    assert turno._equipe_disse_que_nao_segue(SimpleNamespace(historico=[{"autor": "atendente", "texto": "Bom dia!"}])) is None
+    p = SimpleNamespace(historico=[{"autor": "lead", "texto": "nunca pedi nada"}], novas=["ok"])
+    assert turno._presume_o_que_o_lead_nao_disse(p, ["Como você já pediu, vou te explicar."])
+    assert turno._presume_o_que_o_lead_nao_disse(p, ["Vou considerar que você recebeu auxílio-doença até 2018."])
+    p2 = SimpleNamespace(historico=[{"autor": "lead", "texto": "dei entrada em março"}], novas=["sim"])
+    assert turno._presume_o_que_o_lead_nao_disse(p2, ["Como você já pediu, vou te explicar."]) is None
+
+
+def test_doenca_sem_acidente_nao_vai_ao_closer_do_auxilio():
+    """Dono 16/12: doença sem acidente desqualifica (Coelho cf9b9ec8: válvula do coração); doença do trabalho segue."""
+    from types import SimpleNamespace
+    coracao = SimpleNamespace(historico=[{"autor": "lead", "texto": "tenho problema na válvula do coração"}], novas=["sim"])
+    assert turno._doenca_sem_acidente(coracao)
+    queda = SimpleNamespace(historico=[{"autor": "lead", "texto": "caí da escada e depois tive um infarto"}], novas=[])
+    assert not turno._doenca_sem_acidente(queda)
+    hernia = SimpleNamespace(historico=[{"autor": "lead", "texto": "hérnia de disco por carregar peso no serviço"}], novas=[])
+    assert not turno._doenca_sem_acidente(hernia)
