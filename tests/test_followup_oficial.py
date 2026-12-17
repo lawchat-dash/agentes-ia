@@ -39,7 +39,7 @@ def test_config_guarda_por_etapa_e_salvar_sem_o_bloco_nao_apaga():
     assert regras.Config.de(limpo).oficial_por_etapa["sdr"][0] == M1
     # Tela que não manda "oficial" (outra aba salvando): guarda a escolha anterior.
     assert regras.validar({"passos": [{"apos_horas": 1}]}, anterior=limpo)["oficial"] == limpo["oficial"]
-    many = {"oficial": {"por_etapa": {"sdr": [{"id": f"x{i}"} for i in range(30)]}}}
+    many = {"oficial": {"por_etapa": {"sdr": [{"id": f"x{i}"} for i in range(45)]}}}
     assert len(regras.validar(many)["oficial"]["por_etapa"]["sdr"]) == regras.MAX_MENSAGENS_POR_ETAPA
     assert padrao.tem_mensagem_oficial(limpo) and not padrao.tem_mensagem_oficial({})
     assert padrao.tem_mensagem_oficial({"modelo_oficial": {"id_modelo": "r1"}})
@@ -116,6 +116,18 @@ async def test_disparador_reveza_mensagens_da_etapa(disparo):  # noqa: F811
     d = await oficial_com({"closer": [M1]})
     assert await rodar(d) == ({"situacao": "falhou", "motivo": "janela_fechada_sem_modelo"}, [])
     assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'followup_janela_fechada_sem_modelo'", d["lead"]) == 1
+
+    # 17/12 (agente com vários números): só a mensagem do número em que o lead está; a de outro número fica de fora.
+    d = await oficial_com({"sdr": [M1, M2]})
+    canal = await pool.fetchval("select ca.id_canal_helena from agentesia_leads l join agentesia_canais ca on ca.id = l.id_canal where l.id = $1", d["lead"])
+    await pool.execute("update agentesia_agentes set config = jsonb_set(config, '{followup,oficial,por_etapa,sdr}', $2::jsonb) where id = $1",
+                       d["agente"], json.dumps([{**M1, "canal": "canal-de-outro-numero"}, {**M2, "canal": canal}]))
+    _linha, saidas = await rodar(d)
+    assert saidas[0]["templateId"] == "m2"
+    d = await oficial_com({"sdr": [{**M1, "canal": "canal-de-outro-numero", "numero": "5531900000000"}]})
+    assert await rodar(d) == ({"situacao": "falhou", "motivo": "janela_fechada_sem_modelo"}, [])
+    assert regras.validar({"oficial": {"por_etapa": {"sdr": [{**M1, "canal": "c1", "numero": "553199"}]}}})["oficial"]["por_etapa"]["sdr"] == \
+        [{**M1, "canal": "c1", "numero": "553199"}]
 
     # Dentro da janela de 24 h, a IA escreve (não usa mensagem aprovada).
     d = await oficial_com({"sdr": [M1]})

@@ -9,9 +9,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 // Meta que podem sair quando a janela de 24 h fecha. O motor reveza entre elas e nunca repete a mesma para o mesmo lead.
 // Backend: GET /agentes/:id/followup/mensagens-oficiais (as de cada número do agente, com o número quando há mais de um) e config.followup.oficial.
 
-export interface MensagemEscolhida { id: string; texto: string }
+export interface MensagemEscolhida { id: string; texto: string; canal?: string | null; numero?: string | null }
 export type PorEtapa = Record<string, MensagemEscolhida[]>;
-interface Mensagem { id: string; texto: string; situacao: "aprovado" | "em_analise" | "pausado" | "desconhecido"; categoria: string | null; numero?: string | null }
+interface Mensagem { id: string; texto: string; situacao: "aprovado" | "em_analise" | "pausado" | "desconhecido"; categoria: string | null; numero?: string | null; canal?: string | null }
 interface Resposta { oficial: boolean; mensagens: Mensagem[]; lido_em?: string }
 
 const JANELA_H = 24;
@@ -58,6 +58,9 @@ export function MensagensOficiais({ idAgente, etapas, passos, valor, aoMudar }: 
   const [guia, setGuia] = useState(false);
   const porId = useMemo(() => new Map((lista.dados?.mensagens ?? []).map((m) => [m.id, m])), [lista.dados]);
   const semMensagem = etapas.filter((e) => !(valor[e.codigo] ?? []).length);
+  // Agente com vários números: cada número oficial tem as suas mensagens; a etapa precisa de uma em cada número.
+  const numeros = useMemo(() => [...new Set((lista.dados?.mensagens ?? []).map((m) => m.numero).filter((n): n is string => Boolean(n)))].sort(), [lista.dados]);
+  const faltaEm = (escolhidas: MensagemEscolhida[]) => numeros.filter((n) => !escolhidas.some((m) => (m.numero ?? porId.get(m.id)?.numero) === n));
 
   const ordenados = [...passos].sort((a, b) => a - b);
   const rotulo = (h: number) => h < 1 ? `${Math.round(h * 60)} min` : h >= 24 && h % 24 === 0 ? `${h / 24} ${h === 24 ? "dia" : "dias"}` : `${Math.round(h)} h`;
@@ -115,8 +118,14 @@ export function MensagensOficiais({ idAgente, etapas, passos, valor, aoMudar }: 
                     );
                   })}
               </div>
-              <span role="cell" className={`fu2-of-sit ${n === 0 ? "ruim" : n === 1 ? "aviso" : "ok"}`}>
-                <i />{n === 0 ? "Não sai depois de 24 h" : n === 1 ? "Só 1: sem revezar" : `Revezando ${n}`}</span>
+              {(() => {
+                const falta = n ? faltaEm(escolhidas) : [];
+                return falta.length
+                  ? <span role="cell" className="fu2-of-sit aviso" title={`Sem mensagem em: ${falta.map(formatarTelefone).join(", ")}`}>
+                      <i />{`Falta em ${falta.length === 1 ? formatarTelefone(falta[0]) : `${falta.length} números`}`}</span>
+                  : <span role="cell" className={`fu2-of-sit ${n === 0 ? "ruim" : n === 1 ? "aviso" : "ok"}`}>
+                      <i />{n === 0 ? "Não sai depois de 24 h" : n === 1 ? "Só 1: sem revezar" : `Revezando ${n}`}</span>;
+              })()}
               <span role="cell"><button type="button" className="fu2-of-escolher" onClick={() => setAberta(e.codigo)}>{n ? "Alterar" : "Escolher"}</button></span>
             </div>
           );
@@ -127,8 +136,11 @@ export function MensagensOficiais({ idAgente, etapas, passos, valor, aoMudar }: 
       <Escolha aberta={aberta} etapas={etapas} valor={valor} lista={lista.dados?.mensagens ?? null} carregando={lista.carregando}
         aoAtualizar={() => lista.recarregar()} aoFechar={() => setAberta(null)}
         aoSalvar={(codigo, ids) => {
-          const textos = new Map((lista.dados?.mensagens ?? []).map((m) => [m.id, m.texto]));
-          aoMudar({ ...valor, [codigo]: ids.map((id) => ({ id, texto: textos.get(id) ?? "" })) });
+          const porIdAgora = new Map((lista.dados?.mensagens ?? []).map((m) => [m.id, m]));
+          aoMudar({ ...valor, [codigo]: ids.map((id) => {
+            const m = porIdAgora.get(id);
+            return { id, texto: m?.texto ?? "", ...(m?.canal ? { canal: m.canal, numero: m.numero ?? null } : {}) };
+          }) });
           setAberta(null);
         }} />
     </div>

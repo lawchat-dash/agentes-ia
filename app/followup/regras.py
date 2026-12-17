@@ -193,7 +193,7 @@ class Config:
         return etapa in self.etapas if self.etapas else etapa in etapas_de_conversa
 
 
-MAX_MENSAGENS_POR_ETAPA = 10
+MAX_MENSAGENS_POR_ETAPA = 30      # 17/12: agente com vários números (até ~6 por número)
 JANELA_OFICIAL_H = 24                # depois disso, sem o lead escrever, o número oficial só aceita mensagem aprovada
 
 
@@ -213,7 +213,13 @@ def _por_etapa_oficial(bruto: Any) -> dict[str, list[dict[str, str]]]:
             if ident in vistos:
                 continue
             vistos.add(ident)
-            lista.append({"id": ident, "texto": str(item.get("texto") or "").strip()[:1024]})
+            saida = {"id": ident, "texto": str(item.get("texto") or "").strip()[:1024]}
+            # 17/12 (agente com vários números): de qual número é a mensagem. Cada número oficial tem as suas; o envio só
+            # usa as do número do lead. Sem canal (agente de um número só, config antiga): vale para o número do agente.
+            for campo in ("canal", "numero"):
+                if str(item.get(campo) or "").strip():
+                    saida[campo] = str(item[campo]).strip()[:64]
+            lista.append(saida)
         if lista:
             limpo[str(etapa)] = lista[:MAX_MENSAGENS_POR_ETAPA]
     return limpo

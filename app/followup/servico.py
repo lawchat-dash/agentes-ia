@@ -553,7 +553,10 @@ class Disparador:
                                helena: Any) -> dict[str, str] | None:
         """Mensagem aprovada para este toque: as escolhidas para a etapa do lead (sem as que ele já recebeu e sem as que
         deixaram de estar aprovadas); sem nenhuma, a reserva geral (modelo_oficial). Ver regras.escolher_modelo."""
-        candidatos = list(config.oficial_por_etapa.get(lead.get("etapa") or "", []))
+        canal = str(lead.get("id_canal_helena") or "")
+        # Agente com vários números: só as mensagens do número em que o lead está (as de outro número a Meta recusa).
+        candidatos = [c for c in config.oficial_por_etapa.get(lead.get("etapa") or "", [])
+                      if not c.get("canal") or not canal or c["canal"] == canal]
         reserva = config.modelo_oficial.get("id_modelo")
         if not candidatos and not reserva:
             return None

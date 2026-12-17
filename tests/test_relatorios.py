@@ -361,6 +361,10 @@ def test_filtros_dos_cards_validam():
         rel.Filtros(None, None, None, None, None, etapa=["inventada"])
     f = rel.Filtros(None, None, None, None, None, tudo=True, numero=["(31) 95347-1309", "5531953471309"], tag=["VIP", "VIP"])
     assert f.numero == ["31953471309", "5531953471309"] and f.tag == ["VIP"] and f.dias == rel.MAX_DIAS
+    # 17/12 (agente com vários números): o número também filtra os leads (o total sem filtro é o do agente inteiro).
+    args: list = ["esc"]
+    assert any("agentesia_canais kn" in c for c in f.condicoes_lead(args)) and f.filtra_lead()
+    assert not rel.Filtros(None, None, None, None, None).filtra_lead()
 
 
 async def _card(pool, id_esc, id_card, fase, *, painel="p1", titulo_painel="Painel 1", criado=None, atualizado=None,

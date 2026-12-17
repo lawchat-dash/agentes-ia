@@ -394,10 +394,14 @@ class Filtros:
             partes.append(f"{CAMPANHA_SQL} = {arg(self.campanha)}")
         if self.fonte:
             partes.append(f"{PLATAFORMA_SQL} = {arg(self.fonte)}")
+        if self.numero:
+            # 17/12 (agente com vários números): o total é do agente inteiro; o filtro de número mostra um por vez.
+            partes.append(f"exists (select 1 from agentesia_canais kn where kn.id = l.id_canal and right(kn.numero_normalizado, 11) "
+                          f"= any(array(select right(x, 11) from unnest({arg(self.numero)}::text[]) x)))")
         return partes
 
     def filtra_lead(self) -> bool:
-        return bool(self.agente or self.campanha or self.fonte)
+        return bool(self.agente or self.campanha or self.fonte or self.numero)
 
 
 def _filtros(de: str | None = None, ate: str | None = None, agente: str | None = None, campanha: str | None = None,
