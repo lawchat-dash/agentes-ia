@@ -200,3 +200,5 @@ def test_nome_da_mensagem_aprovada_sai_mesmo_sem_a_lista_de_parametros():
     # Com a lista da Helena e {{1}} no texto: não repete o parâmetro.
     assert inlead.parametros_declarados({"texto": "Oi {{1}}", "parametros": ["1"]}) == ["1"]
     assert inlead.parametros_declarados({"texto": "Sem variável", "parametros": []}) == []
+    # Como a Helena devolve a mensagem do Sousa & Costa (17/12): parâmetro "[NOME]" com colchetes.
+    assert inlead.parametros_declarados({"texto": "Olá, *[NOME]* tudo bem?", "parametros": ["[NOME]"]}) == ["NOME"]

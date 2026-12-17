@@ -537,7 +537,7 @@ def parametros_declarados(modelo: dict[str, Any]) -> list[str]:
     nomes: list[str] = []
     for nome in [*(modelo.get("parametros") or []),
                  *(a or b for a, b in _VARIAVEL_NO_TEXTO.findall(str(modelo.get("texto") or "")))]:
-        nome = str(nome).strip()
+        nome = str(nome).strip().strip("[]{}").strip()      # a Helena devolve "[NOME]"; o envio usa NOME (como o n8n)
         if nome and nome.lower() not in {n.lower() for n in nomes}:
             nomes.append(nome)
     return nomes
