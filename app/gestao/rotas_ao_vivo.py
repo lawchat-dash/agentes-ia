@@ -5,7 +5,10 @@ situação da IA (atendendo, passou para a equipe, desativada) e a conversa para
 Só leitura (select simples no pool; nada de SET de sessão).
 
 GET /api/ao-vivo?horas=24      leads do escritório da sessão com conversa nas últimas `horas`, com o progresso
+GET /api/ao-vivo/followup      leads concluídos ou com follow-up na fila: etapa, toque da cadência e o que falta
 GET /api/ao-vivo/{id_lead}     conversa recente + checklist da etapa (a tela repete a cada 8 s)
+
+17/12 (dono): lead concluído por falta de interação (app/conclusao.py) sai do Ao vivo e aparece na aba Follow-up.
 """
 
 from __future__ import annotations
@@ -17,6 +20,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app import conclusao
+from app.followup import regras as regras_fu
 from app.gestao import progresso_ia
 from app.gestao.cache_curto import CacheCurto
 from app.gestao.leads_de_teste import lead_de_teste
@@ -116,7 +121,8 @@ async def _listar(pool: Any, horas: int, escritorio: str | None) -> dict[str, An
     horas = min(max(horas, 1), 24 * 7)
     linhas = await pool.fetch(_sql_leads(
         "l.estado in ('ativo', 'pausado') and greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em) >= $1 "
-        f"and ($2::uuid is null or l.id_escritorio = $2::uuid) and not {lead_de_teste('l')}", LIMITE),
+        f"and ($2::uuid is null or l.id_escritorio = $2::uuid) and not {lead_de_teste('l')} "
+        f"and not {conclusao.concluido_sql('l')}", LIMITE),
         agora() - timedelta(hours=horas), escritorio)
     fatos, agentes, zapsign = await _contexto_dos_leads(pool, linhas) if linhas else ({}, {}, {})
     leads = []
@@ -139,6 +145,65 @@ async def _listar(pool: Any, horas: int, escritorio: str | None) -> dict[str, An
     contagem |= {s: sum(1 for x in leads if x["situacao_ia"] == s) for s in ("ativa", "desativada", "com_a_equipe")}
     return {"liberado": True, "leads": leads, "contagem": contagem, "horas": horas, "limite": LIMITE,
             "agora": agora().isoformat()}
+
+
+_SQL_FOLLOWUP = f"""
+select l.id, {conclusao.concluido_em_sql('l')} as concluido_em,
+       (select e.detalhe->>'motivo' from agentesia_eventos e where e.id_lead = l.id and e.tipo = '{conclusao.EVENTO}'
+         order by e.criado_em desc limit 1) as motivo_conclusao,
+       prox.passo as proximo_passo, prox.agendado_para as proximo_em,
+       (select count(*) from agentesia_followups g where g.id_lead = l.id and g.situacao = 'enviado'
+         and g.enviado_em > coalesce(l.ultima_mensagem_lead_em, '-infinity'::timestamptz)) as enviados,
+       (select max(g.enviado_em) from agentesia_followups g where g.id_lead = l.id and g.situacao = 'enviado') as ultimo_toque_em
+  from agentesia_leads l
+  left join lateral (select f.passo, f.agendado_para from agentesia_followups f
+                      where f.id_lead = l.id and f.situacao in ('pendente', 'reservado')
+                      order by f.agendado_para limit 1) prox on true
+ where (l.estado = 'ativo' or l.motivo_estado = 'sem_resposta_followup')
+   and ($1::uuid is null or l.id_escritorio = $1::uuid)
+   and greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em) >= now() - interval '45 days'
+   and (prox.passo is not null or {conclusao.concluido_sql('l')})
+ order by coalesce(prox.agendado_para, 'infinity'::timestamptz)
+ limit {LIMITE}"""
+
+
+async def _followup(pool: Any, escritorio: str | None) -> dict[str, Any]:
+    """Leads concluídos (sem falar há 24 h) ou com follow-up na fila: etapa, toque da cadência, próximo envio e o que
+    falta. Os concluídos não aparecem no Ao vivo."""
+    linhas_fu = await pool.fetch(_SQL_FOLLOWUP, escritorio)
+    info = {str(r["id"]): r for r in linhas_fu}
+    if not info:
+        return {"liberado": True, "leads": [], "contagem": {}, "limite": LIMITE, "agora": agora().isoformat()}
+    linhas = await pool.fetch(_sql_leads(f"l.id = any($1::uuid[]) and not {lead_de_teste('l')}", LIMITE), list(info))
+    fatos, agentes, zapsign = await _contexto_dos_leads(pool, linhas) if linhas else ({}, {}, {})
+    leads = []
+    for r in linhas:
+        prog = _progresso(r, fatos, agentes, zapsign)
+        if prog["fase"] in _FORA_DA_TELA:          # desqualificado e assinado: concluídos, mas sem cadência para mostrar
+            continue
+        fu = info[str(r["id"])]
+        config = regras_fu.Config.de((agentes.get(str(r["id_agente"]), {}).get("config") or {}).get("followup"))
+        total = len(config.passos)
+        proximo = fu["proximo_passo"]
+        leads.append({
+            "id": str(r["id"]), "nome": r["nome"] or "Sem nome", "telefone": r["telefone"], "escritorio": r["escritorio"],
+            "id_escritorio": str(r["id_escritorio"]), "agente": r["agente"], "produto": r["produto"], "etapa": r["etapa"],
+            **{k: prog[k] for k in ("fase", "nome_fase", "pct", "feitos", "total", "faltam")},
+            **dict(zip(("situacao_ia", "motivo_pausa"), situacao_ia(r["estado"], r["motivo_estado"]))),
+            "com_a_equipe": r["estado"] == "pausado", "tem_atendimento": bool(r["id_sessao_helena"]),
+            "pausado_ate": _iso(r["pausado_ate"]),
+            "ultimo_autor": r["ultimo_autor"], "ultima_em": _iso(r["ultima_em"]),
+            "ultimo_texto": (r["ultimo_texto"] or ("[" + (r["ultimo_tipo"] or "mídia") + "]"))[:160] if r["ultimo_autor"] else None,
+            "concluido": bool(fu["concluido_em"]), "concluido_em": _iso(fu["concluido_em"]),
+            "motivo_conclusao": fu["motivo_conclusao"] if fu["concluido_em"] else None,
+            "toque": (proximo + 1) if proximo is not None and proximo < total else None, "toques": total,
+            "enviados": int(fu["enviados"] or 0), "proximo_em": _iso(fu["proximo_em"]) if proximo is not None and proximo < total else None,
+            "ultimo_toque_em": _iso(fu["ultimo_toque_em"]),
+        })
+    leads.sort(key=lambda x: (x["proximo_em"] or "9999"))
+    contagem = {f: sum(1 for x in leads if x["fase"] == f) for f in ("sdr", "closer", "analise", "contratos", "assinatura")}
+    contagem["concluidos"] = sum(1 for x in leads if x["concluido"])
+    return {"liberado": True, "leads": leads, "contagem": contagem, "limite": LIMITE, "agora": agora().isoformat()}
 
 
 async def _detalhe(pool: Any, id_lead: str, escritorio: str | None) -> dict[str, Any]:
@@ -189,6 +254,14 @@ async def ao_vivo_escritorio(pedido: Request, horas: int = 24, ctx: Contexto = D
                 "agora": agora().isoformat()}
     esc = ctx.escritorio()
     return await _CACHE_LISTA.obter((esc, min(max(horas, 1), 24 * 7)), lambda: _listar(pool, horas, esc))
+
+
+@api.get("/followup")
+async def followup_escritorio(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    pool = _repo(pedido).pool
+    if not await _liberado(pool, ctx.escritorio()):
+        return {"liberado": False, "aviso": SEM_PLANO, "leads": [], "contagem": {}, "limite": LIMITE, "agora": agora().isoformat()}
+    return await _followup(pool, ctx.escritorio())
 
 
 @api.get("/{id_lead}")

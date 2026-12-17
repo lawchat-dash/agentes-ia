@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BotOff, ChevronDown, Headset, LayoutGrid, Lock, MessageCircle, Radio, Search, TrendingUp, X } from "lucide-react";
+import { Bell, BotOff, ChevronDown, Headset, LayoutGrid, Lock, MessageCircle, Radio, Repeat, Search, TrendingUp, X } from "lucide-react";
 import { api } from "../api";
 import { pedirConversaNaCentral } from "./camadaLawChat";
 import {
@@ -57,11 +57,51 @@ function useLeadsAoVivo() {
   return { dados, erro };
 }
 
+// Aba Follow-up (dono, 17/12): o lead que ficou 24 h sem responder é concluído na plataforma (sai da fila da equipe e
+// do Ao vivo) e o follow-up segue com ele concluído. Aqui aparece cada um com a etapa, o toque da cadência e o que falta.
+interface LeadFollowup extends Lead {
+  concluido: boolean; concluido_em: string | null; motivo_conclusao: string | null;
+  toque: number | null; toques: number; enviados: number; proximo_em: string | null; ultimo_toque_em: string | null;
+}
+interface RespostaFollowup { liberado: boolean; aviso?: string; leads: LeadFollowup[] }
+
+function useLeadsFollowup() {
+  const visivel = useVisivel();
+  const [dados, setDados] = useState<RespostaFollowup | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const buscar = useCallback(async () => {
+    try { setDados(await api<RespostaFollowup>("/ao-vivo/followup")); setErro(null); } catch (e) { setErro((e as Error).message); }
+  }, []);
+  useEffect(() => { buscar(); }, [buscar]);
+  useEffect(() => {
+    if (!visivel || dados?.liberado === false) return;
+    const t = window.setInterval(buscar, 60_000);
+    return () => window.clearInterval(t);
+  }, [visivel, buscar, dados?.liberado]);
+  return { dados, erro };
+}
+
+/** "em 2 h", "amanhã às 09:00", "em 3 dias" (o próximo toque). */
+function quandoVem(iso: string | null, agora: number): string {
+  if (!iso) return "";
+  const alvo = new Date(iso);
+  const min = Math.round((alvo.getTime() - agora) / 60000);
+  if (min <= 1) return "agora";
+  if (min < 60) return `em ${min} min`;
+  const hora = alvo.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const hoje = new Date(agora);
+  const dias = Math.round((new Date(alvo.toDateString()).getTime() - new Date(hoje.toDateString()).getTime()) / 86_400_000);
+  if (dias === 0) return `hoje às ${hora}`;
+  if (dias === 1) return `amanhã às ${hora}`;
+  return `em ${dias} dias`;
+}
+
 /** Trilho escuro na lateral do Atendimento. `atual`: em que tela está (Central ou Visão geral). */
 export function TrilhoDaIA({ atual }: { atual: "central" | "visao" }) {
   const navegar = useNavigate();
   const { dados, erro } = useLeadsAoVivo();
-  const [aberto, setAberto] = useState<Filtro | null>(null);
+  const followup = useLeadsFollowup();
+  const [aberto, setAberto] = useState<Filtro | "followup" | null>(null);
   const leads = dados?.liberado ? dados.leads : [];
   const potencial = leads.filter(ePotencial).length;
   const desativada = leads.filter((l) => l.situacao_ia === "desativada").length;
@@ -89,7 +129,8 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "visao" }) {
       {!!n && <b className={tom}>{n > 99 ? "99+" : n}</b>}
     </button>
   );
-  const alternar = (f: Filtro) => setAberto(aberto === f ? null : f);
+  const alternar = (f: Filtro | "followup") => setAberto(aberto === f ? null : f);
+  const emFollowup = followup.dados?.liberado ? followup.dados.leads.length : 0;
 
   return (
     <>
@@ -99,13 +140,15 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "visao" }) {
         {item("vivo", "Ao vivo com a IA", Radio, aberto === "todos", () => alternar("todos"), leads.length, "verde")}
         {item("potencial", "Leads com potencial (Proposta em diante)", TrendingUp, aberto === "potencial", () => alternar("potencial"), potencial, "verde")}
         {item("off", "IA desativada", BotOff, aberto === "desativada", () => alternar("desativada"), desativada, "vermelho")}
+        {item("followup", "Follow-up", Repeat, aberto === "followup", () => alternar("followup"), emFollowup, "azul")}
         <span className="aov-trilho-sep" />
         {item("visao", "Visão geral", LayoutGrid, atual === "visao" && !aberto, () => { setAberto(null); navegar("/atendimento/visao-geral"); })}
         {bloqueado && <span className="aov-trilho-cadeado" title={dados?.aviso}><Lock size={13} /></span>}
       </nav>
       {createPortal(
         <AnimatePresence>
-          {aberto && lugar && <PopupAoVivo key="pop" filtroInicial={aberto} dados={dados} erro={erro} fechar={fechar} lugar={lugar} />}
+          {aberto && aberto !== "followup" && lugar && <PopupAoVivo key="pop" filtroInicial={aberto} dados={dados} erro={erro} fechar={fechar} lugar={lugar} />}
+          {aberto === "followup" && lugar && <PopupFollowup key="fu" dados={followup.dados} erro={followup.erro} fechar={fechar} lugar={lugar} />}
         </AnimatePresence>,
         document.body,
       )}
@@ -350,6 +393,119 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
                 </motion.div>
               )}
             </AnimatePresence>
+          </div>
+        </>
+      )}
+    </motion.div>
+  );
+}
+
+type FiltroFu = "todos" | "concluidos" | "na_fila";
+
+/** Pop-up da aba Follow-up: os leads concluídos e os que têm toque na fila, com a etapa, o toque e o que falta. */
+function PopupFollowup({ dados, erro, fechar, lugar }: {
+  dados: RespostaFollowup | null; erro: string | null; fechar: () => void; lugar: CSSProperties;
+}) {
+  const navegar = useNavigate();
+  const [filtro, setFiltro] = useState<FiltroFu>("todos");
+  const [busca, setBusca] = useState("");
+  const caixa = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") fechar(); };
+    const fora = (e: MouseEvent) => {
+      const alvo = e.target as HTMLElement;
+      if (caixa.current && !caixa.current.contains(alvo) && !alvo.closest(".aov-trilho")) fechar();
+    };
+    document.addEventListener("keydown", tecla);
+    document.addEventListener("mousedown", fora);
+    return () => { document.removeEventListener("keydown", tecla); document.removeEventListener("mousedown", fora); };
+  }, [fechar]);
+  const todos = dados?.leads ?? [];
+  const agora = Date.now();
+  const leads = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return todos.filter((l) => (filtro === "todos" || (filtro === "concluidos" ? l.concluido : !l.concluido))
+      && (!termo || `${l.nome} ${l.telefone ?? ""}`.toLowerCase().includes(termo)));
+  }, [todos, filtro, busca]);
+  const verChat = (l: LeadFollowup) => {
+    pedirConversaNaCentral(l.id, l.nome);
+    navegar(`/atendimento?lead=${encodeURIComponent(l.id)}`);
+    fechar();
+  };
+  const ABAS: { id: FiltroFu; rotulo: string; n: number }[] = [
+    { id: "todos", rotulo: "Todos", n: todos.length },
+    { id: "concluidos", rotulo: "Concluídos", n: todos.filter((l) => l.concluido).length },
+    { id: "na_fila", rotulo: "Abertos", n: todos.filter((l) => !l.concluido).length },
+  ];
+  return (
+    <motion.div ref={caixa} className="aov-pop-lado" role="dialog" aria-label="Follow-up" style={lugar}
+      initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: .2, ease: [.22, 1, .36, 1] }}>
+      <header className="aov-pop-lado-topo">
+        <Repeat size={16} className="aov-fu-ic" />
+        <b>Follow-up</b>
+        <button className="btn ghost sm" onClick={fechar} aria-label="Fechar"><X size={15} /></button>
+      </header>
+      {dados && !dados.liberado ? (
+        <div className="aov-mon-bloqueio"><Lock size={18} /><b>Disponível a partir do plano Ouro</b><p className="sec">{dados.aviso}</p></div>
+      ) : (
+        <>
+          <p className="aov-fu-ajuda">Lead 24 h sem responder é concluído e sai da fila; o follow-up continua. Quando ele responde, o atendimento reabre e volta para o Ao vivo.</p>
+          <div className="aov-pop-lado-abas">
+            {ABAS.map((a) => (
+              <button key={a.id} className={filtro === a.id ? "on" : ""} onClick={() => setFiltro(a.id)}>
+                {filtro === a.id && <motion.span layoutId="aov-fu-aba" className="aov-pop-aba-fundo" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
+                <span className="aov-pop-aba-txt">{a.rotulo}</span>
+                <small><Numero valor={a.n} /></small>
+              </button>
+            ))}
+          </div>
+          <label className="aov-busca aov-mon-busca"><Search size={14} />
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar lead" />
+            {busca && <button onClick={() => setBusca("")} aria-label="Limpar busca"><X size={13} /></button>}
+          </label>
+          <div className="aov-mon-lista">
+            {erro && <div className="aov-erro">{erro}</div>}
+            {!dados && !erro && [0, 1, 2].map((i) => <div key={i} className="aov-mon-esqueleto" style={{ animationDelay: `${i * .12}s` }}><i /><i /><i /></div>)}
+            {dados && !leads.length && <div className="aov-vazio">Nenhum lead em follow-up agora.</div>}
+            {leads.map((l, i) => (
+              <motion.div key={`${filtro}-${l.id}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: .28, delay: Math.min(i, 10) * .04, ease: [.22, 1, .36, 1] }}
+                className={`aov-mon-lead e-${l.fase}`}>
+                <span className="aov-mon-l1">
+                  <span className={`aov-av aov-av-etapa e-${l.fase}`} title={ETAPAS[l.fase].nome}>{ETAPAS[l.fase].emoji}</span>
+                  <span className="aov-mon-nome">
+                    <b>{l.nome}</b>
+                    <span className="aov-tags">
+                      <span className={`aov-tag e-${l.fase}`}>{ETIQUETA[l.fase]}</span>
+                      {l.concluido ? <span className="aov-tag t-concluido">🔒 CONCLUÍDO</span> : <span className="aov-tag t-aberto">💬 ABERTO</span>}
+                    </span>
+                  </span>
+                  <span className="aov-mon-pct"><b className="num"><Numero valor={l.pct ?? 0} />%</b><small>da etapa</small></span>
+                </span>
+                <span className="aov-fu-ciclo">
+                  <span className="aov-fu-pontos" aria-hidden>
+                    {Array.from({ length: Math.max(l.toques, 1) }, (_, k) => (
+                      <i key={k} className={k < l.enviados ? "feito" : l.toque === k + 1 ? "proximo" : ""} />
+                    ))}
+                  </span>
+                  <small>
+                    {l.toque ? <>Follow-up <b>{l.toque} de {l.toques}</b> · {quandoVem(l.proximo_em, agora)}</>
+                      : l.enviados ? <>Cadência encerrada · {l.enviados} {l.enviados === 1 ? "toque" : "toques"} enviados</> : <>Sem toque na fila</>}
+                  </small>
+                </span>
+                {l.faltam.length > 0 && (
+                  <span className="aov-faltam">
+                    <small>Falta</small>
+                    {l.faltam.slice(0, 3).map((f) => <span key={f} className="aov-falta-tag">{f}</span>)}
+                    {l.faltam.length > 3 && <span className="aov-falta-tag mais">+{l.faltam.length - 3}</span>}
+                  </span>
+                )}
+                <span className="aov-mon-l4">
+                  <small>{l.concluido ? `Concluído ${haQuanto(l.concluido_em, agora)}` : `Última mensagem ${haQuanto(l.ultima_em, agora)}`}</small>
+                  <button className="btn sm" onClick={() => verChat(l)}><MessageCircle size={14} /> Ver chat</button>
+                </span>
+              </motion.div>
+            ))}
           </div>
         </>
       )}

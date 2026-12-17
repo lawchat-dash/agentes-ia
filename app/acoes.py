@@ -546,6 +546,58 @@ class Executor:
         await contexto["helena"].transferir(sessao, equipe)
         return {"equipe": equipe}
 
+    async def _concluir_atendimento(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """Conclui o atendimento do lead parado (app/conclusao.py). Confere de novo na hora: se o lead ou a equipe falou
+        depois da mensagem que valeu para concluir, ou a IA foi pausada, não conclui."""
+        from datetime import datetime
+
+        from app import conclusao
+        lead = contexto.get("lead") or {}
+        desde = datetime.fromisoformat(dados["desde"])
+        estado = await self._pool.fetchrow(
+            """select l.estado, l.motivo_estado, l.id_sessao_helena,
+                      exists(select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor in ('lead', 'humano')
+                             and m.enviada_em > $2) as falaram,
+                      (select m.id_externo from agentesia_mensagens m where m.id_lead = l.id and m.autor in ('ia', 'automacao')
+                        and m.id_externo is not null order by m.enviada_em desc limit 1) as ultima_saida_externa
+                 from agentesia_leads l where l.id = $1::uuid""", lead["id"], desde)
+        if not estado or estado["falaram"]:
+            return {"pulado": "o lead ou a equipe falou depois"}
+        if estado["estado"] != "ativo" and estado["motivo_estado"] != "sem_resposta_followup":
+            return {"pulado": "lead com a equipe"}
+        helena = contexto["helena"]
+        sessao = estado["id_sessao_helena"]
+        if estado["ultima_saida_externa"]:
+            # O follow-up pode ter aberto um atendimento novo: conclui o atendimento em que a última mensagem caiu.
+            try:
+                nova = await helena.sessao_da_mensagem(str(estado["ultima_saida_externa"]))
+            except ErroHelenaApi:
+                nova = None
+            if nova and nova != sessao:
+                await self._pool.execute("update agentesia_leads set id_sessao_helena = $2 where id = $1::uuid", lead["id"], nova)
+                sessao = nova
+        if not sessao:
+            raise ErroDeCadastro("lead sem atendimento da Helena")
+        if dados.get("nota"):
+            await helena.nota(sessao, dados["nota"])
+        try:
+            await helena.concluir(sessao)
+        except ErroHelenaApi as erro:
+            # Já estava concluído (a equipe concluiu, ou a Helena encerrou): conta como feito.
+            try:
+                status = str((await helena.sessao_completa(sessao)).get("status") or "").upper()
+            except ErroHelenaApi:
+                raise erro from None
+            if status not in ("COMPLETED", "CLOSED", "FINISHED"):
+                raise
+        motivo = dados.get("motivo") or "sem_interacao"
+        await self._pool.execute(
+            """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+               values ($1::uuid, $2::uuid, $3, 'info', 'lawchat', $4, $5::jsonb)""",
+            contexto["id_escritorio"], lead["id"], conclusao.EVENTO, conclusao.MOTIVOS.get(motivo, motivo),
+            json.dumps({"motivo": motivo, "id_sessao": sessao, "desde": dados["desde"]}, ensure_ascii=False))
+        return {"concluido": sessao, "motivo": motivo}
+
 
     # ------------------------------------------------------------------ avisos à equipe
     async def _preparar_aviso(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
@@ -1849,6 +1901,7 @@ class ErroDeCadastro(Exception):
 
 DESCRICOES = {"mover_card": "mover o card do CRM", "etiquetar": "trocar as etiquetas",
               "nota": "escrever a nota no atendimento", "transferir": "transferir o atendimento",
+              "concluir_atendimento": "concluir o atendimento do lead parado",
               "preparar_aviso": "preparar o aviso à equipe", "notificar": "enviar o aviso à equipe",
               "enviar_mensagem": "enviar a mensagem ao lead", "gerar_contrato": "gerar o contrato na ZapSign",
               "verificar_assinatura": "conferir a assinatura na ZapSign", "lembrar_assinatura": "lembrar o lead de assinar",

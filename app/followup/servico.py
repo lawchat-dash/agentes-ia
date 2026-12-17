@@ -175,7 +175,7 @@ async def respondeu_a_ia(conexao: Any, id_lead: Any) -> bool:
 async def _contexto_do_lead(conexao: Any, id_lead: str) -> dict[str, Any] | None:
     linha = await conexao.fetchrow(
         """select l.id, l.id_escritorio, l.id_agente, l.estado, l.ultima_mensagem_lead_em, l.id_sessao_helena,
-                  ct.nome, ct.telefone_normalizado, ca.tipo as tipo_canal, ca.id_canal_helena,
+                  ct.nome, ct.telefone_normalizado, ca.tipo as tipo_canal, ca.id_canal_helena, ca.numero_normalizado as numero_canal,
                   ag.config as config_agente, ag.situacao as situacao_agente, ag.modo, ag.numeros_teste, ag.nome as nome_agente,
                   ag.produto, et.codigo as etapa, et.tipo as tipo_etapa, et.instrucao as instrucao_etapa,
                   es.nome as escritorio, es.ia_desligada, es.situacao as situacao_escritorio, es.config as config_escritorio
@@ -371,6 +371,11 @@ class Disparador:
                 await marcar_nunca_respondeu(self._pool)
             except Exception:
                 log.exception("falha na etiqueta Nunca Respondeu")
+            try:                                       # concluir o lead parado (app/conclusao.py, dono 17/12)
+                from app import conclusao
+                await conclusao.enfileirar(self._pool, sempre=False)
+            except Exception:
+                log.exception("falha ao concluir os leads parados")
             try:                                       # follow-up ausente e avisos (app/vigia.py), de 10 em 10 min
                 from app import vigia
                 await vigia.rodar_se_for_hora(self._pool)
@@ -515,13 +520,19 @@ class Disparador:
         enviadas: list[str] = []
         try:
             if modelo_aprovado:
-                id_msg = await helena.enviar_modelo_no_atendimento(lead["id_sessao_helena"], id_modelo, regras.parametros_do_modelo(
-                    self._parametros_modelos.get(str(id_modelo)), (lead["nome"] or lead.get("nome_contato") or "").split(" ")[0]))
+                parametros = regras.parametros_do_modelo(
+                    self._parametros_modelos.get(str(id_modelo)), (lead["nome"] or lead.get("nome_contato") or "").split(" ")[0])
+                id_msg = await self._enviar_ao_lead(
+                    helena, lead, lambda: helena.enviar_modelo_no_atendimento(lead["id_sessao_helena"], id_modelo, parametros),
+                    id_modelo=id_modelo, parametros=parametros)
                 await self._gravar_mensagem(lead, f"[mensagem aprovada] {(escolhido or {}).get('texto') or (escolhido or {}).get('nome') or id_modelo}", id_msg)
                 enviadas.append(f"modelo:{id_modelo}")
             else:
                 for texto in textos:
-                    id_msg = await helena.enviar_no_atendimento(lead["id_sessao_helena"], texto=texto, id_canal=lead["id_canal_helena"])
+                    id_msg = await self._enviar_ao_lead(
+                        helena, lead, lambda t=texto: helena.enviar_no_atendimento(lead["id_sessao_helena"], texto=t,
+                                                                                   id_canal=lead["id_canal_helena"]),
+                        texto=texto)
                     await self._gravar_mensagem(lead, texto, id_msg)
                     enviadas.append(texto)
         except ErroHelenaApi as erro:
@@ -547,6 +558,24 @@ class Disparador:
             if not nota_antes:
                 await self._nota_do_envio(f, lead, total)
             await self._proximo(f, lead, config, total)
+
+    async def _enviar_ao_lead(self, helena: Any, lead: dict[str, Any], no_atendimento: Any, *, texto: str | None = None,
+                              id_modelo: str | None = None, parametros: dict[str, str] | None = None) -> str | None:
+        """Envia no atendimento do lead. Lead concluído (app/conclusao.py) cujo atendimento a Helena não aceita mais:
+        manda pelo número (abre um atendimento novo, que a conclusão fecha de novo 10 min depois)."""
+        try:
+            return await no_atendimento()
+        except ErroHelenaApi as erro:
+            if erro.motivo == "talvez_enviado" or not (erro.status and 400 <= erro.status < 500) \
+                    or not lead.get("numero_canal") or not lead.get("telefone_normalizado"):
+                raise
+            from app import conclusao
+            if not await self._pool.fetchval(f"select {conclusao.concluido_sql('l')} from agentesia_leads l where l.id = $1",
+                                             lead["id"]):
+                raise
+            log.info("follow-up do lead %s: atendimento concluído não aceitou o envio; vai pelo número", lead["id"])
+            return await helena.enviar_por_numero(de=lead["numero_canal"], para=lead["telefone_normalizado"], texto=texto,
+                                                  id_modelo=id_modelo, parametros=parametros)
 
     # ---------------------------------------------------------------- número oficial: rodízio das mensagens aprovadas
     async def _escolher_modelo(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config,

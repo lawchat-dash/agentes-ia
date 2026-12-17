@@ -368,6 +368,20 @@ class HelenaConta:
         await self._pedir("PUT", f"chat/v1/session/{id_sessao}/transfer", json={
             "type": "DEPARTMENT", "newDepartmentId": id_equipe, "options": {"stopBotInExecution": True}})
 
+    async def concluir(self, id_sessao: str) -> None:
+        """Conclui o atendimento; reabre sozinho se o lead voltar a falar (app/conclusao.py)."""
+        await self._pedir("PUT", f"chat/v1/session/{id_sessao}/complete",
+                          json={"reactivateOnNewMessage": True, "stopBotInExecution": False})
+
+    async def sessao_da_mensagem(self, id_mensagem: str) -> str | None:
+        """O atendimento em que uma mensagem enviada caiu (o envio pode ter aberto um atendimento novo)."""
+        dados = await self._pedir("GET", f"chat/v1/message/{id_mensagem}") or {}
+        if not isinstance(dados, dict):
+            return None
+        sessao = dados.get("session") if isinstance(dados.get("session"), dict) else {}
+        valor = dados.get("sessionId") or sessao.get("id")
+        return str(valor) if valor else None
+
     async def enviar_no_atendimento(self, id_sessao: str, *, texto: str | None = None, url_arquivo: str | None = None,
                                     id_canal: str | None = None) -> str | None:
         """Mensagem no atendimento do lead (link do contrato, confirmação de assinatura, lembrete)."""
