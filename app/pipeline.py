@@ -673,8 +673,10 @@ class Atendimento:
             await self.repo.gravar_mensagem(
                 lead=lead, autor="lead", tipo="texto", texto=pendente["texto_ia"], texto_extraido=None, url_midia=None,
                 enviada_em=pendente["recebido_em"], id_externo=f"inlead:{pendente['id']}")
-            await pool.execute("update agentesia_inlead_recebidos set situacao = 'iniciado' where id = $1::uuid",
-                               pendente["id"])
+            await pool.execute(
+                """update agentesia_inlead_recebidos set situacao = 'iniciado',
+                          detalhe = 'Respondeu à mensagem aprovada: a IA seguiu o atendimento normal.'
+                    where id = $1::uuid""", pendente["id"])
         except Exception:
             log.exception("falha ao pôr o formulário da Inlead na memória do lead %s", lead.id)
 

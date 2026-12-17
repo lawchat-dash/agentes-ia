@@ -10,12 +10,26 @@ export interface LinkInlead {
   modo_agente: string | null; numero_canal: string | null; campo_final: string; perguntas: Record<string, string>;
   recebidos: number; iniciados: number; ultimo_em: string | null; url: string | null;
   id_canal: string | null; id_canal_link: string | null; tipo_canal: string | null; modelo: ModeloOficial | null;
+  modelos_enviados: number; responderam_modelo: number;
 }
 interface ModeloOficial { id: string; nome: string; texto: string; parametros: string[] }
 interface NumeroOp { id_canal: string; numero: string; tipo: string; nome: string | null; principal: boolean; ativo: boolean }
 interface AgenteOp { id: string; nome: string; situacao: string; modo: string; numero: string | null; tipo_canal: string | null; numeros: NumeroOp[] }
 interface Recebido { id: string; nome: string | null; telefone: string | null; situacao: string; detalhe: string | null; recebido_em: string; nome_link: string;
-  respostas: { pergunta: string; resposta: string }[] }
+  respostas: { pergunta: string; resposta: string }[]; pela_mensagem_aprovada: boolean; etapa: string | null;
+  estado_lead: string | null; motivo_estado: string | null; ultima_mensagem_lead_em: string | null; ultima_resposta_ia_em: string | null }
+
+const ETAPA: Record<string, string> = { sdr: "SDR (qualificação)", closer: "Closer (proposta)", contratos: "Contrato", desqualificado: "Desqualificado" };
+
+/** Em que passo o lead está agora (dono, 17/12: "ir sabendo sempre o que está acontecendo com a IA"). */
+function passoDoLead(r: Recebido): string | null {
+  if (r.situacao === "modelo_enviado") return "Esperando o lead responder à mensagem aprovada. A IA entra assim que ele responder.";
+  if (r.situacao !== "iniciado") return null;
+  const etapa = r.etapa ? ETAPA[r.etapa] ?? r.etapa : null;
+  if (r.estado_lead === "pausado") return `IA pausada${r.motivo_estado === "desativada_pela_equipe" ? " pela equipe" : ""}${etapa ? ` · ${etapa}` : ""}.`;
+  const comeco = r.pela_mensagem_aprovada ? "Respondeu à mensagem aprovada; a IA seguiu o atendimento normal" : "A IA abriu a conversa";
+  return `${comeco}${etapa ? ` · agora em ${etapa}` : ""}${r.ultima_resposta_ia_em ? ` · última resposta da IA ${quando(r.ultima_resposta_ia_em)}` : ""}.`;
+}
 export interface DadosInlead { liberada: boolean; links: LinkInlead[]; recebidos: Recebido[]; agentes: AgenteOp[] }
 
 const SITUACAO: Record<string, [string, string]> = {
@@ -90,7 +104,8 @@ export function IntegracaoInlead({ aoMudar }: { aoMudar?: () => void }) {
                   <td className="muted">{quando(r.recebido_em)}</td>
                   <td><b>{r.nome ?? "Sem nome"}</b><br /><span className="mono muted">{r.telefone ? formatarTelefone(r.telefone) : "—"}</span></td>
                   <td>{r.nome_link}</td>
-                  <td><span className={`chip ${tom}`}>{rotulo}</span>{r.detalhe && <div className="muted inl-detalhe">{r.detalhe}</div>}</td>
+                  <td><span className={`chip ${tom}`}>{rotulo}</span>
+                    {(passoDoLead(r) ?? r.detalhe) && <div className="muted inl-detalhe">{passoDoLead(r) ?? r.detalhe}</div>}</td>
                 </tr>
               );
             })}</tbody>
@@ -171,10 +186,13 @@ function CartaoLink({ link, agentes, aoMudar }: { link: LinkInlead; agentes: Age
 
       {oficial && link.id_agente && link.id_canal &&
         <SeletorModelo link={link} ocupado={ocupado} aoEscolher={(m) => mudar({ modelo: m }, m ? "Mensagem aprovada salva." : "Mensagem tirada.")} />}
+      {link.id_agente && link.id_canal && <ComoFunciona oficial={oficial} />}
 
       <div className="inl-numeros">
         <span><b>{link.recebidos}</b> leads recebidos</span>
-        <span><b>{link.iniciados}</b> conversas iniciadas pela IA</span>
+        {oficial
+          ? <><span><b>{link.modelos_enviados}</b> mensagens aprovadas enviadas</span><span><b>{link.responderam_modelo}</b> responderam e a IA seguiu</span></>
+          : <span><b>{link.iniciados}</b> conversas iniciadas pela IA</span>}
         <span>Último: {link.ultimo_em ? quando(link.ultimo_em) : "nenhum ainda"}</span>
         <button type="button" className="inl-mais" onClick={() => setAvancado((v) => !v)}>Ajustes do quiz <ChevronDown size={14} className={avancado ? "girado" : ""} /></button>
       </div>
@@ -225,6 +243,26 @@ function SeletorModelo({ link, ocupado, aoEscolher }: { link: LinkInlead; ocupad
         {!lista.length && <span className="ajuda aviso">Este número não tem mensagem aprovada. Crie uma na Central (Modelos) e espere a aprovação da Meta.</span>}
         <span className="ajuda">No número oficial o WhatsApp só deixa começar a conversa com mensagem aprovada. Ela sai com o primeiro nome do lead; quando ele responder, a IA segue com as respostas do quiz na memória.</span>
       </>}
+    </div>
+  );
+}
+
+/** O caminho do lead neste link, em 3 passos: no oficial a conversa começa pela mensagem aprovada e a IA entra na
+ * resposta do lead; no número comum a IA começa sozinha. */
+function ComoFunciona({ oficial }: { oficial: boolean }) {
+  const passos = oficial ? [
+    ["Lead termina o quiz", "Sai a mensagem aprovada escolhida acima, com o primeiro nome dele. O card no CRM, a etiqueta 📝Formulário e a nota com as respostas já entram."],
+    ["A IA espera a resposta", "No número oficial a IA só pode escrever depois que o lead responde. Se ele não responder, o follow-up do número oficial segue a cadência."],
+    ["Lead respondeu: atendimento normal", "A IA faz a abertura do agente (apresentação e vídeo), já com as respostas do quiz na memória, e segue o roteiro até o contrato."],
+  ] : [
+    ["Lead termina o quiz", "As respostas entram na memória da IA. O card no CRM, a etiqueta 📝Formulário e a nota com as respostas entram junto."],
+    ["A IA começa a conversa", "Abertura normal do agente (apresentação e vídeo), sem perguntar de novo o que o lead já marcou no quiz."],
+    ["Atendimento normal", "Daí em diante é o roteiro do agente, com follow-up, troca de etapa e contrato."],
+  ];
+  return (
+    <div className="inl-como">
+      <span className="lbl">Como vai funcionar {oficial ? "(número oficial: começa pela mensagem aprovada)" : "(número comum: a IA começa sozinha)"}</span>
+      <ol>{passos.map(([t, x], i) => <li key={t}><i>{i + 1}</i><div><b>{t}</b><span>{x}</span></div></li>)}</ol>
     </div>
   );
 }

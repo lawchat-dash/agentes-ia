@@ -163,6 +163,13 @@ async def test_numero_oficial_comeca_pela_mensagem_aprovada_e_a_ia_segue_na_resp
     assert "Afastamento INSS? Sim" in conteudo and "Sim, podemos" in conteudo
     assert e2e.helena.textos(SESSAO)[-1] == "Em que mês e ano aconteceu o acidente?"
     assert (await e2e.pool.fetchval("select situacao from agentesia_inlead_recebidos where code = 'Ofi001'")) == "iniciado"
+    # O painel mostra em que passo o lead está e os contadores do link oficial.
+    from app import inlead
+    linha = [r for r in await inlead.recebidos(e2e.pool, e2e.ids["escritorio"]) if r["code"] == "Ofi001"][0]
+    assert linha["pela_mensagem_aprovada"] and linha["etapa"] == "sdr" and linha["ultima_resposta_ia_em"]
+    assert "a IA seguiu" in linha["detalhe"]
+    ln = await inlead.link(e2e.pool, id_link)
+    assert (ln["modelos_enviados"], ln["responderam_modelo"]) == (1, 1)
     # Outra mensagem do lead: o formulário não entra de novo.
     await e2e.chega(e2e.do_lead("Foi em 2021"))
     assert len([m for m in await e2e.mensagens() if (m["texto"] or "").startswith("[Formulário")]) == 1

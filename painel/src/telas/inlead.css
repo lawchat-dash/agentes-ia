@@ -69,3 +69,11 @@
 
 .inl-modelo { margin-top: 12px; }
 .inl-modelo-texto { margin: 6px 0 0; padding: 8px 12px; border-left: 3px solid var(--verde, #16a34a); background: var(--fundo-2, #f6f7f9); border-radius: 6px; white-space: pre-wrap; font-size: 13px; }
+
+.inl-como { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--borda, #e5e7eb); border-radius: 10px; background: var(--fundo-2, #f8fafc); }
+.inl-como ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.inl-como li { display: flex; gap: 8px; align-items: flex-start; }
+.inl-como li i { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--verde, #16a34a); color: #fff; font-style: normal; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.inl-como li b { display: block; font-size: 13px; }
+.inl-como li span { display: block; font-size: 12px; color: var(--texto-2, #64748b); margin-top: 2px; }
+@media (max-width: 900px) { .inl-como ol { grid-template-columns: 1fr; } }

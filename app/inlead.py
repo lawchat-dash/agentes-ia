@@ -316,6 +316,10 @@ _COLUNAS_LINK = """l.id, l.id_escritorio, l.id_agente, l.nome, l.ativo, l.campo_
                    (select count(*)::int from agentesia_inlead_recebidos r where r.id_link = l.id) as recebidos,
                    (select count(*)::int from agentesia_inlead_recebidos r where r.id_link = l.id
                       and r.situacao = 'iniciado') as iniciados,
+                   (select count(*)::int from agentesia_inlead_recebidos r where r.id_link = l.id
+                      and r.texto_ia is not null and r.situacao in ('modelo_enviado', 'iniciado')) as modelos_enviados,
+                   (select count(*)::int from agentesia_inlead_recebidos r where r.id_link = l.id
+                      and r.texto_ia is not null and r.situacao = 'iniciado') as responderam_modelo,
                    (select max(r.recebido_em) from agentesia_inlead_recebidos r where r.id_link = l.id) as ultimo_em"""
 _DE_LINK = """ from agentesia_inlead_links l left join agentesia_agentes a on a.id = l.id_agente
                left join agentesia_canais c on c.id = coalesce(l.id_canal, a.id_canal)"""
@@ -352,8 +356,12 @@ async def link(pool: Any, id_link: str) -> dict[str, Any] | None:
 async def recebidos(pool: Any, id_escritorio: str, limite: int = 30) -> list[dict[str, Any]]:
     linhas = await pool.fetch(
         """select r.id, r.id_link, r.code, r.nome, r.telefone, r.situacao, r.detalhe, r.id_lead, r.recebido_em,
-                  r.respostas, l.nome as nome_link
+                  r.respostas, l.nome as nome_link, (r.texto_ia is not null) as pela_mensagem_aprovada,
+                  e.codigo as etapa, ld.estado as estado_lead, ld.motivo_estado,
+                  ld.ultima_mensagem_lead_em, ld.ultima_resposta_ia_em
              from agentesia_inlead_recebidos r join agentesia_inlead_links l on l.id = r.id_link
+             left join agentesia_leads ld on ld.id = r.id_lead
+             left join agentesia_agente_etapas e on e.id = ld.id_etapa
             where r.id_escritorio = $1::uuid order by r.recebido_em desc limit $2""", id_escritorio, limite)
     return [_dict(l) for l in linhas]
 
