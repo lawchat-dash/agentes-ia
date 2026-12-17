@@ -63,6 +63,14 @@ _CORTESIA = re.compile(
 _SEPARADOR = re.compile(r"[\s,.!?;:\-–—~*_()]+")
 
 
+# Contato salvo pela equipe como cliente ("cliente HERNANI ... - AUXILIO ACIDENTE", "Cliente - Maria", "CLIENTE: João").
+_NOME_DE_CLIENTE = re.compile(r"^\W*clientes?\b", re.I)
+
+
+def contato_salvo_como_cliente(nome: str | None) -> bool:
+    return bool(nome and _NOME_DE_CLIENTE.search(nome.strip()))
+
+
 def so_cortesia(mensagens: list[Any]) -> bool:
     """Todas as mensagens são texto de cortesia ("ok", "obrigado", "👍", "Deus abençoe", "??")?"""
     if not mensagens:
@@ -363,6 +371,8 @@ class Atendimento:
             # desativada e continua assim depois que o filtro é desligado. Antes, a IA começava a responder esse contato
             # na primeira mensagem depois do teste. A equipe religa pela etiqueta, pelo botão ou pelo painel.
             await self._desligar_quem_chegou_no_teste(escritorio, lead)
+        if agente and lead.estado == "ativo" and contato_salvo_como_cliente(evento.nome_contato):
+            return await self._ja_e_cliente(escritorio, agente, lead, evento)
         decisao = filtro.decidir(evento, filtro.Regras.de(escritorio.config, agente.config if agente else None),
                                  self._rajada, agora())
         if decisao.responder and (resultado := await self._barrar_lead_suspeito(escritorio, agente, lead, evento)):
@@ -504,6 +514,38 @@ class Atendimento:
         """Lead fora da etapa inicial (já qualificado, com dados): só repetição literal clara desliga a IA."""
         principal = agente.principal()
         return bool(lead.id_etapa and principal and lead.id_etapa != principal.id)
+
+    async def _ja_e_cliente(self, escritorio: Escritorio, agente: Agente, lead: Lead, evento: Evento) -> dict[str, Any]:
+        """Dono, 17/12 (Sousa & Costa, "cliente HERNANI ... - AUXILIO ACIDENTE"): contato que a equipe salvou na
+        plataforma com o nome "cliente ..." já fechou com o escritório. A IA não atende: desliga sem mandar nada ao lead
+        (etiqueta e nota, como o desligar da equipe) e o aviso de "Cliente antigo" vai para a equipe (ele pode estar
+        chamando por outro número ou num atendimento novo). Vale para todos os escritórios."""
+        from app import ia_controle
+
+        nome = str(evento.nome_contato or "").strip()[:120]
+        pool = getattr(self.repo, "_pool", None) or getattr(self.repo, "pool", None)
+        try:
+            if pool is not None:
+                await ia_controle.mudar_ia(pool, escritorio.id, ligar=False, origem="cliente_pelo_nome", id_lead=lead.id,
+                                           de_quem=f"automaticamente: o contato está salvo como cliente (\"{nome}\")")
+            else:                                         # repositório em memória (testes)
+                await self.repo.atualizar_lead(lead.id, estado="pausado", motivo_estado=ia_controle.MOTIVO,
+                                               pausado_ate=None)
+            lead.estado, lead.motivo_estado = "pausado", ia_controle.MOTIVO
+            await self._marcar_resposta(lead.id, None)
+            await self.repo.cancelar_followups(lead.id, "ja_e_cliente")
+            await self.repo.gravar_eventos(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, eventos=[{
+                "tipo": "cliente_pelo_nome", "gravidade": "aviso", "responsavel": "cliente",
+                "descricao": "Contato salvo como cliente na plataforma: a IA foi desligada e a equipe avisada.",
+                "detalhe": {"nome": nome}}])
+            config_crm, avisos = await self._juntos(self.repo.config_crm(escritorio.id),
+                                                    self.repo.eventos_com_aviso(escritorio.id))
+            acoes = automacoes.montar_acoes(agente.config, config_crm, ["sinal:cliente_antigo"], id_lead=lead.id,
+                                            id_turno=f"cliente_pelo_nome-{self._carimbo()}", avisos=avisos)
+            await self.repo.enfileirar_acoes(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=acoes)
+        except Exception:
+            log.exception("não deu para desligar a IA do contato salvo como cliente %s", lead.id)
+        return {"feito": "gravado", "motivo": "ja_e_cliente", "id_lead": lead.id}
 
     async def _desligar_por_suspeita(self, escritorio: Escritorio, lead: Lead, evento: Evento, veredito: Any) -> None:
         """Mesmo efeito do desligar da equipe (app/ia_controle.py), sem prazo: só a equipe religa. Nada vai ao lead."""
