@@ -1983,6 +1983,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("passagem_barrada_servidor_sem_regime", "aviso", "lawchat",
                                      "Servidor público sem saber se contribuía para o INSS ou para regime próprio: a IA "
                                      "não passou de etapa.", etapa=etapa))
+    if destino == "closer" and "closer_sem_perguntar_documento" in persistentes:
+        # 17/12 (juiz da noite, Viana 5d2a145e: acidente de 2006 e a IA foi ao Closer mesmo com a CORRIJA): caso antigo
+        # (ou escritório que exige documento) sem a resposta do documento médico não passa; vai a pergunta dele.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = _sem_anuncio_de_passagem(mensagens)
+        mensagens = [m for m in mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
+        mensagens = mensagens + [{"tipo": "texto", "texto": PERGUNTA_DOCUMENTO_MEDICO}]
+        saida.eventos.append(_evento("closer_barrado_sem_documento", "aviso", "lawchat",
+                                     "Acidente antigo sem a resposta do documento médico: a IA não foi ao Closer e "
+                                     "perguntou o documento.", etapa=etapa))
     if destino == "closer" and "saida_depois_do_acidente" in persistentes:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
@@ -5555,6 +5566,8 @@ _TALVEZ_TENHA_DOCUMENTO = re.compile(r"\bnao sei\b|\bvou (?:procurar|ver|olhar|a
                                      r"(?<!nao )\btenho (?:sim|o|a|um|uma|os|as)\b")
 
 
+PERGUNTA_DOCUMENTO_MEDICO = ("Você tem algum documento médico da época do acidente, como atestado, exame, raio-x ou "
+                             "ficha do hospital ou posto?")
 ORIENTACAO_PERGUNTE_DOCUMENTO = (
     "Antes de passar para o Closer, falta saber se existe algum documento médico da época do acidente (atestado, "
     "exame, raio-x, laudo, ficha do hospital ou posto), que decide este caso. Não passe agora e não diga que pode "
@@ -5607,13 +5620,26 @@ def _aposentadoria_pedida_pela_fala(entrada: Entrada, saida: Saida) -> None:
             return
 
 
+# 17/12 (noite, Viana 9523c02f, acidente de 2004): "Poxa, da época não. / Tenho atual / Uma ressonância" virou
+# documento_medico = sim (o exame de hoje) e a IA disse "mesmo sem documento da época, dá para seguir".
+_DA_EPOCA_NAO = re.compile(r"\b(?:da|daquela|na) epoca\b.{0,15}\bnao\b|\bnao\b.{0,25}\b(?:da|daquela) epoca\b|"
+                           r"\bso (?:tenho )?(?:os? |as? |um |uma )?(?:atua\w*|recente\w*|de agora|de hoje)\b")
+
+
 def _documento_medico_pela_resposta(entrada: Entrada, saida: Saida) -> None:
-    """Auxílio-Acidente: "não"/"não tenho mais" logo depois da pergunta do documento médico grava documento_medico = nao."""
-    if saida.fatos_depois.get("documento_medico") not in (None, ""):
-        return
+    """Auxílio-Acidente: "não"/"não tenho mais" logo depois da pergunta do documento médico grava documento_medico = nao.
+    "Da época não, tenho atual" também é nao (o documento que conta é o da época), mesmo com o sim do extrator."""
     if not _PERGUNTOU_DOCUMENTO_MEDICO.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
         return
     falas = [normalizar_texto(t or "").strip() for t in entrada.novas or []]
+    if any(_DA_EPOCA_NAO.search(f) for f in falas) and saida.fatos_depois.get("documento_medico") != "nao":
+        saida.fatos_novos = [f for f in saida.fatos_novos if str(f.get("chave") or "") != "documento_medico"]
+        saida.fatos_novos.append({"chave": "documento_medico", "valor": "nao",
+                                  "trecho": " ".join(entrada.novas).strip()[:200], "fonte": "extrator"})
+        saida.fatos_depois["documento_medico"] = "nao"
+        return
+    if saida.fatos_depois.get("documento_medico") not in (None, ""):
+        return
     resposta = " ".join(falas)
     if not resposta or _TALVEZ_TENHA_DOCUMENTO.search(resposta) \
             or not any(_NAO_TEM_DOCUMENTO.search(f) for f in falas):

@@ -165,7 +165,7 @@ def test_follow_up_que_pula_a_pergunta_nao_diz_que_anotou():
                  {"autor": "lead", "texto": "Jogando bola rompi o lca"},
                  {"autor": "ia", "texto": "Poxa, sinto muito pela lesão no joelho. Em que mês de 2025 aconteceu?"}]
     linha = agente.ponto_da_retomada(historico, "sdr")
-    assert "PRÓXIMA pergunta" in linha and "anotou" in linha and "Me confirma rapidinho" in linha
+    assert "PRÓXIMA pergunta" in linha and "anotou" in linha and "que você comentou" not in linha
 
 
 def test_link_com_espaco_volta_inteiro_e_mensagem_com_link_nao_se_parte():
@@ -177,3 +177,25 @@ def test_link_com_espaco_volta_inteiro_e_mensagem_com_link_nao_se_parte():
     assert formatador.link_sem_espacos("Fiz isso. com calma.") == "Fiz isso. com calma."
     longo = ("Frase comprida sobre o escritório e o atendimento. " * 12) + "Instagram: https://www.instagram.com/x"
     assert len(formatador.dividir(longo)) == 1
+
+
+def test_noite_17_12_documento_atual_e_closer_sem_documento():
+    """Juiz da noite (17/12): "da época não, tenho atual" virou documento = sim (Viana 9523c02f, acidente de 2004);
+    a IA foi ao Closer com a CORRIJA do documento (Viana 5d2a145e, 2006); o follow-up copiou o exemplo "lesão".
+    """
+    historico = [{"autor": "você", "texto": "Você possui algum documento médico da época do acidente?"}]
+    e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", fatos={}, historico=historico,
+                      novas=["Poxa , da época não.", "Tenho atual", "Uma ressonância"])
+    s = turno.Saida(fatos_depois={"documento_medico": "sim", "acidente_ano": 2004},
+                    fatos_novos=[{"chave": "documento_medico", "valor": "sim", "trecho": "Tenho atual"}])
+    turno._documento_medico_pela_resposta(e, s)
+    assert s.fatos_depois["documento_medico"] == "nao"
+    assert [f["valor"] for f in s.fatos_novos if f["chave"] == "documento_medico"] == ["nao"]
+    s2 = turno.Saida(fatos_depois={}, fatos_novos=[])
+    turno._documento_medico_pela_resposta(turno.Entrada(escritorio={}, agente={}, etapa="sdr", fatos={},
+                                                        historico=historico, novas=["Tenho sim, o raio-x"]), s2)
+    assert "documento_medico" not in s2.fatos_depois
+    assert "?" in turno.PERGUNTA_DOCUMENTO_MEDICO
+    historico = [{"autor": "ia", "texto": "Em que mês e ano aconteceu o acidente?"},
+                 {"autor": "lead", "texto": "Kk"}]
+    assert "Só falta" in agente.ponto_da_retomada(historico, "sdr")

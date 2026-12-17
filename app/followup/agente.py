@@ -435,9 +435,24 @@ def honorarios_apresentados(historico: list[dict[str, Any]]) -> bool:
     return False
 
 
+# 17/12 (noite, Renata c8e9d28b): "Bom dia", "Blz" e "Kk" depois da pergunta da data não a respondem; o toque tratou
+# como respondida e veio "Só falta você me contar se o acidente deixou alguma limitação".
+_FALA_SEM_RESPOSTA = re.compile(r"^(?:k{2,}|(?:ha|he|rs)+|blz|beleza|ok|okay|oi+|ola|e ai|bom dia|boa tarde|boa noite|"
+                                r"tudo bem|td bem|obrigad[oa]|obg|valeu|vlw|amem|\W*)$")
+
+
+def _fala_sem_resposta(texto: str) -> bool:
+    from app.cerebro.turno import normalizar_texto
+    limpo = re.sub(r"[^\w ]+", " ", normalizar_texto(texto or "")).strip()
+    limpo = re.sub(r"\s+", " ", limpo)
+    return not limpo or bool(_FALA_SEM_RESPOSTA.match(limpo))
+
+
 def _da_casa_depois_do_lead(historico: list[dict[str, Any]]) -> list[str]:
     depois: list[str] = []
     for m in reversed(historico):
+        if m.get("autor") == "lead" and _fala_sem_resposta(str(m.get("texto") or "")):
+            continue                              # "Kk", "Blz", "Bom dia": não responde a pergunta pendente
         if m.get("autor") == "lead":
             break
         if m.get("autor") in _AUTORES_DA_CASA:
@@ -484,17 +499,21 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str
                       "siga sem ele) e retome pela PRÓXIMA pergunta do roteiro. "
                       # 17/12 (dono, Sousa & Costa): "Tudo bem, já anotei que foi em 2025. Me confirma rapidinho..."
                       # depois do silêncio soou sem contexto, como se o lead tivesse acabado de responder.
-                      "A pessoa está calada: comece com uma retomada leve ligada ao que ELA contou por último (ex.: "
-                      "\"Oi! Sobre a lesão no joelho que você comentou...\"), sem dizer que anotou ou registrou nada e "
-                      "sem \"Tudo bem\", \"Sem problema\", \"Tá certo\" ou \"Me confirma rapidinho\".")
+                      # 17/12 (noite, Renata c8e9d28b): o exemplo concreto daqui ("a lesão no joelho que você
+                      # comentou") foi copiado para quem só disse "Bom dia" e "Kk". Sem exemplo: só cita o que o lead
+                      # disse de verdade.
+                      "A pessoa está calada: comece com uma retomada leve (um \"Oi!\") e, só se ELA contou algo do "
+                      "caso, cite isso com as palavras dela; nunca cite lesão, acidente ou fato que ela não disse. Não "
+                      "diga que anotou ou registrou nada e não use \"Tudo bem\", \"Sem problema\", \"Tá certo\", "
+                      "\"Só falta\" ou \"Me confirma rapidinho\".")
         pendente = ""
     elif pendente:
         linhas.append(f"PERGUNTA PENDENTE (a última que você fez e a pessoa não respondeu): \"{pendente}\". Retome "
                       "ESTA pergunta, com outras palavras. Não pule para a próxima pergunta do roteiro e não aja como se "
-                      "a pessoa tivesse respondido (nada de \"Tá certo\", \"Tudo bem\", \"Perfeito\" ou \"Ótimo\" no começo).")
+                      "a pessoa tivesse respondido (nada de \"Tá certo\", \"Tudo bem\", \"Perfeito\", \"Ótimo\", \"Agora\" ou \"Só falta\" no começo).")
     elif _da_casa_depois_do_lead(historico):
         linhas.append("A pessoa não respondeu nada depois da sua última mensagem: não aja como se ela tivesse respondido "
-                      "(nada de \"Tá certo\", \"Perfeito\" ou \"Ótimo\" no começo).")
+                      "(nada de \"Tá certo\", \"Perfeito\", \"Ótimo\", \"Agora\" ou \"Só falta\" no começo).")
     if etapa == "closer" and not honorarios_apresentados(historico):
         linhas.append("Os honorários ainda NÃO foram apresentados a esta pessoa: não peça para começar a ficha e não fale "
                       "de ficha, dados, contrato ou formalização. "
