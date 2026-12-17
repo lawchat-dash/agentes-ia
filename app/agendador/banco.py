@@ -137,7 +137,7 @@ class RepoAgendador:
         return _lista(await self.pool.fetch(
             """select c.id_canal_helena as id, c.numero_normalizado as numero, c.tipo, c.ativo,
                       to_jsonb(c) ->> 'nome_exibicao' as nome, to_jsonb(c) ->> 'tipo_helena' as tipo_helena,
-                      exists(select 1 from agentesia_agentes a where a.id_canal = c.id) as tem_ia
+                      exists(select 1 from agentesia_v_agente_canais v where v.id_canal = c.id) as tem_ia
                  from agentesia_canais c where c.id_escritorio = $1::uuid and c.id_canal_helena is not null
                 order by c.ativo desc, c.criado_em""", id_escritorio))
 

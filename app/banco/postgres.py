@@ -401,7 +401,9 @@ class RepositorioPostgres:
                          'id', e.id, 'codigo', e.codigo, 'principal', e.principal, 'instrucao', e.instrucao,
                          'modelo', e.modelo) order by e.ordem)
                        from agentesia_agente_etapas e where e.id_agente = a.id), '[]'::json) as _etapas
-               from agentesia_agentes a where a.id_canal = $1::uuid""", id_canal)
+               from agentesia_agentes a
+              where a.id = (select v.id_agente from agentesia_v_agente_canais v where v.id_canal = $1::uuid
+                            order by v.principal desc limit 1)""", id_canal)
         if not linha:
             return None
         etapas = linha["_etapas"]
@@ -505,7 +507,8 @@ class RepositorioPostgres:
             """select l.estado, l.motivo_estado, e.ia_desligada, e.situacao as situacao_escritorio,
                       a.situacao as situacao_agente
                from agentesia_leads l join agentesia_escritorios e on e.id = l.id_escritorio
-               left join agentesia_agentes a on a.id_canal = l.id_canal
+               left join agentesia_v_agente_canais v on v.id_canal = l.id_canal
+               left join agentesia_agentes a on a.id = v.id_agente
                where l.id = $1::uuid""", id_lead)
         return dict(linha) if linha else None
 

@@ -29,11 +29,12 @@ def iso(d): return d.isoformat() if d else None
 
 async def principal():
     cfg = m.CLIENTES[CLIENTE]
-    origem = await m.Banco(None, "qgkllziifgiydrcpdgyl").abrir(); memoria = await m.Banco(None, "bwiyxxysirnsqvubnklv").abrir()
+    origem = await m.Banco(None, cfg.get("projeto_origem") or "qgkllziifgiydrcpdgyl").abrir(); memoria = await m.Banco(None, "bwiyxxysirnsqvubnklv").abrir()
     destino = m.Banco(None, "berkrzciqjrrlhdvtyin")
     ja = {r["t"] for r in await destino.ler(
         "select c.telefone_normalizado t from agentesia_leads l join agentesia_contatos c on c.id=l.id_contato "
-        "where l.id_escritorio=$1::uuid and l.origem->>'importado_de'='n8n'", E)}
+        "join agentesia_canais k on k.id=l.id_canal "     # 17/12: por número (um agente com vários números, Sousa & Costa)
+        "where l.id_escritorio=$1::uuid and l.origem->>'importado_de'='n8n' and k.numero_normalizado=$2", E, cfg["numero_ia"])}
     leads = await m.ler_origem(cfg, origem, memoria)
     agora = datetime.now(timezone.utc); n = 0; msgs = 0
     with open(f"{S}/carga_{SUF}.jsonl", "w", encoding="utf-8") as f:

@@ -201,6 +201,66 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "midias_base_url": "https://qgkllziifgiydrcpdgyl.supabase.co/storage/v1/object/public/Fabricio/",
         "partes_em_texto": [],
     },
+    9001: {
+        # 17/12: Sousa & Costa (Supabase próprio, um Dashboard para todos os números; separa pelo final do origin_number).
+        # Um agente só para os 5 números (031). Conversa só dos leads ativos com movimento nos últimos 90 dias.
+        "nome": "Sousa & Costa 1309",
+        "projeto_origem": "mqkgzkzlysvwjjuwvxul",
+        "final_numero": "1309",
+        "conversa_dias": 90,
+        "tabela_memoria": "sousaecosta1309",
+        "numero_ia": "5531953471309",
+        "midias": [],
+        "partes_em_texto": [],
+    },
+    9002: {
+        # 17/12: Sousa & Costa (Supabase próprio, um Dashboard para todos os números; separa pelo final do origin_number).
+        # Um agente só para os 5 números (031). Conversa só dos leads ativos com movimento nos últimos 90 dias.
+        "nome": "Sousa & Costa 0506",
+        "projeto_origem": "mqkgzkzlysvwjjuwvxul",
+        "final_numero": "0506",
+        "conversa_dias": 90,
+        "tabela_memoria": "sousaecosta0506",
+        "numero_ia": "5531981110506",
+        "midias": [],
+        "partes_em_texto": [],
+    },
+    9003: {
+        # 17/12: Sousa & Costa (Supabase próprio, um Dashboard para todos os números; separa pelo final do origin_number).
+        # Um agente só para os 5 números (031). Conversa só dos leads ativos com movimento nos últimos 90 dias.
+        "nome": "Sousa & Costa 2025",
+        "projeto_origem": "mqkgzkzlysvwjjuwvxul",
+        "final_numero": "2025",
+        "conversa_dias": 90,
+        "tabela_memoria": "sousaecosta2025",
+        "numero_ia": "5531982332025",
+        "midias": [],
+        "partes_em_texto": [],
+    },
+    9004: {
+        # 17/12: Sousa & Costa (Supabase próprio, um Dashboard para todos os números; separa pelo final do origin_number).
+        # Um agente só para os 5 números (031). Conversa só dos leads ativos com movimento nos últimos 90 dias.
+        "nome": "Sousa & Costa 6225",
+        "projeto_origem": "mqkgzkzlysvwjjuwvxul",
+        "final_numero": "6225",
+        "conversa_dias": 90,
+        "tabela_memoria": "sousaecosta6225",
+        "numero_ia": "5531982756225",
+        "midias": [],
+        "partes_em_texto": [],
+    },
+    9005: {
+        # 17/12: Sousa & Costa (Supabase próprio, um Dashboard para todos os números; separa pelo final do origin_number).
+        # Um agente só para os 5 números (031). Conversa só dos leads ativos com movimento nos últimos 90 dias.
+        "nome": "Sousa & Costa 8892",
+        "projeto_origem": "mqkgzkzlysvwjjuwvxul",
+        "final_numero": "8892",
+        "conversa_dias": 90,
+        "tabela_memoria": "sousaecosta8892",
+        "numero_ia": "5531983588892",
+        "midias": [],
+        "partes_em_texto": [],
+    },
 }
 PRODUTO_AUXILIO_V2 = "125c949d-c803-42b9-bec9-c604bf9ff147"
 
@@ -208,10 +268,12 @@ PRODUTO_AUXILIO_V2 = "125c949d-c803-42b9-bec9-c604bf9ff147"
 ETAPA_NOVA = {
     "sdr": "sdr", "periododegraca": "periododegraca", "closer": "closer", "contrato": "contratos",
     "etapadeassinatura": "assinatura", "contratoassinado": "contrato_assinado", "desqualificado": "desqualificado",
+    "encerramento": "desqualificado",            # 17/12 (Sousa & Costa): a mensagem final depois do desqualificado
 }
 ESTADO = {
     "contratoassinado": ("encerrado", "contrato_assinado"),
     "desqualificado": ("encerrado", "desqualificado:fim"),        # decisão do dono (10/12): fica calado
+    "encerramento": ("encerrado", "desqualificado:fim"),
     "bloquearmensagem": ("encerrado", "pediu_para_parar"),       # mandou "SAIR" / "Não tenho interesse" no n8n
     "iadesativada": ("pausado", "desativada_pela_equipe"),
 }
@@ -454,7 +516,18 @@ class LeadAntigo:
 
 
 async def ler_origem(cfg: dict[str, Any], origem: Banco, memoria: Banco) -> list[LeadAntigo]:
-    if cfg.get("company_id"):
+    if cfg.get("final_numero"):
+        # 17/12 (Sousa & Costa): Supabase do próprio cliente, um leads_dashboard para todos os números.
+        dash = await origem.ler(
+            "select * from leads_dashboard where right(regexp_replace(coalesce(origin_number, ''), '\\D', '', 'g'), 4) = $1",
+            cfg["final_numero"])
+        por_id = {d["id"]: d["user_number"] for d in dash}
+        follow = {por_id[r["lead_id"]]: r for r in await origem.ler(
+            "select f.* from followups f join leads_dashboard d on d.id = f.lead_id "
+            "where right(regexp_replace(coalesce(d.origin_number, ''), '\\D', '', 'g'), 4) = $1 order by f.id", cfg["final_numero"])
+            if r.get("lead_id") in por_id}
+        historico = []
+    elif cfg.get("company_id"):
         # 15/12 (Fabrício): cliente do FLUXO GERAL. Tabelas compartilhadas, separadas pela conta da Helena (company_id)
         # e pelo canal (8 últimos dígitos do origin_number), o mesmo filtro do GET_ALL / A0 do n8n geral.
         canal8 = cfg["numero_ia"][-8:]
@@ -491,6 +564,15 @@ async def ler_origem(cfg: dict[str, Any], origem: Banco, memoria: Banco) -> list
             leads[tel] = LeadAntigo(dict(d), tel)
 
     com_conversa = {t for t, l in leads.items() if (l.linha.get("agente") or "") not in SEM_CONVERSA}
+    if dias := cfg.get("conversa_dias"):
+        # Plano do Sousa & Costa (15/12): memória só de quem está ativo e mexeu nos últimos `dias`; o resto entra só
+        # como registro (etapa, estado e datas), sem conversa.
+        corte = datetime.now(timezone.utc) - timedelta(days=dias)
+        com_conversa = {t for t in com_conversa if (leads[t].linha.get("agente") or "") not in
+                        ("iadesativada", "desqualificado", "encerramento", "bloquearmensagem")
+                        and max([x for x in (_em_brasilia(leads[t].linha.get("created_at")),
+                                             _em_brasilia((leads[t].followup or {}).get("last_message"))) if x],
+                                default=corte) > corte}
     tabela = cfg["tabela_memoria"]
     linhas = await memoria.ler(f"select id, session_id::text as session_id, message from {_ident(tabela)} order by id")
     por_sessao: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -527,8 +609,9 @@ async def contexto_destino(destino: Banco, id_escritorio: str, numero_ia: str) -
                               id_escritorio, numero_ia)
     if not canal:
         raise SystemExit(f"O escritório ainda não tem o número {numero_ia} (rode o passo 'canais' do onboarding).")
-    agente = await destino.ler("select id from agentesia_agentes where id_canal = $1::uuid and situacao <> 'arquivado'",
-                               str(canal[0]["id"]))
+    agente = await destino.ler(    # 031: o número pode ser extra de um agente de vários números
+        "select a.id from agentesia_v_agente_canais v join agentesia_agentes a on a.id = v.id_agente "
+        "where v.id_canal = $1::uuid and a.situacao <> 'arquivado'", str(canal[0]["id"]))
     if not agente:
         raise SystemExit("O número ainda não tem agente (ative o Auxílio-Acidente v2 com o nome Nayara, desligado).")
     etapas = await destino.ler("select id, codigo from agentesia_agente_etapas where id_agente = $1::uuid",

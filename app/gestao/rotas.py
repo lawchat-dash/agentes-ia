@@ -2267,6 +2267,71 @@ async def salvar_followup(id_agente: str, dados: dict[str, Any], pedido: Request
     return {**_followup_para_tela(novo), "reprogramacao": reprogramacao}
 
 
+class NumerosExtras(BaseModel):
+    ids: list[str] = Field(default_factory=list, max_length=30)
+
+
+@api.get("/agentes/{id_agente}/numeros")
+async def numeros_do_agente(id_agente: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Números que o agente atende: o principal e os extras (031), e os números do escritório que ainda estão livres."""
+    from app.notificacoes import formatar_telefone
+    repo = _repo(pedido)
+    agente = await repo.agente(ctx.escritorio(), id_agente)
+    if not agente:
+        raise HTTPException(404, "Agente não encontrado.")
+    canais = await repo.canais(ctx.escritorio())
+    def _numero(c: dict[str, Any]) -> dict[str, Any]:
+        return {"id": str(c["id"]), "numero": c["numero_normalizado"], "numero_formatado": formatar_telefone(c["numero_normalizado"]),
+                "tipo": c["tipo"], "ativo": c["ativo"], "nome": c.get("nome_exibicao"),
+                "id_agente": str(c["id_agente"]) if c.get("id_agente") else None, "nome_agente": c.get("nome_agente")}
+    extras = {str(x["id"]) for x in agente.get("numeros_extras") or []}
+    principal = str(agente["id_canal"]) if agente.get("id_canal") else None
+    return {"principal": next((_numero(c) for c in canais if str(c["id"]) == principal), None),
+            "extras": [_numero(c) for c in canais if str(c["id"]) in extras],
+            "livres": [_numero(c) for c in canais if c["ativo"] and not c.get("id_agente")]}
+
+
+@api.put("/agentes/{id_agente}/numeros")
+async def salvar_numeros_do_agente(id_agente: str, dados: NumerosExtras, pedido: Request,
+                                   ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+    """Troca os números EXTRAS do agente (o principal não muda aqui). Número de outro agente: 409. Os leads continuam
+    no número em que escreveram; tirar um número extra faz a IA parar de responder nele."""
+    repo = _repo(pedido)
+    agente = await repo.agente(ctx.escritorio(), id_agente)
+    if not agente:
+        raise HTTPException(404, "Agente não encontrado.")
+    if not agente.get("id_canal"):
+        raise HTTPException(400, "Escolha primeiro o número principal do agente.")
+    ids = list(dict.fromkeys(i for i in dados.ids if i and i != str(agente["id_canal"])))
+    if ids:
+        validos = {str(r["id"]) for r in await repo.pool.fetch(
+            "select id from agentesia_canais where id_escritorio = $1::uuid and id = any($2::uuid[])", ctx.escritorio(), ids)}
+        if fora := [i for i in ids if i not in validos]:
+            raise HTTPException(400, f"Número que não é deste escritório: {fora[0]}")
+    import asyncpg
+    antes = [str(x["id"]) for x in agente.get("numeros_extras") or []]
+    try:
+        async with repo.pool.acquire() as conexao, conexao.transaction():
+            await conexao.execute(
+                "delete from agentesia_agente_canais where id_agente = $1::uuid and not (id_canal = any($2::uuid[]))", id_agente, ids)
+            for id_canal in ids:
+                ocupante = await conexao.fetchrow(
+                    """select a.id, a.nome from agentesia_v_agente_canais v join agentesia_agentes a on a.id = v.id_agente
+                       where v.id_canal = $1::uuid and v.id_agente <> $2::uuid limit 1""", id_canal, id_agente)
+                if ocupante:
+                    raise HTTPException(409, f"Este número já está em uso pelo agente {ocupante['nome']}.")
+                await conexao.execute(
+                    """insert into agentesia_agente_canais (id_canal, id_agente, id_escritorio) values ($1::uuid, $2::uuid, $3::uuid)
+                       on conflict (id_canal) do nothing""", id_canal, id_agente, ctx.escritorio())
+    except asyncpg.PostgresError as erro:               # gatilho da 031 (número de outro agente) ou corrida
+        raise HTTPException(409, "Este número já está em uso por outro agente.") from erro
+    await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_agentes",
+                                   id_registro=id_agente, acao="alterou",
+                                   resumo=f"Números extras de {agente['nome']}: {len(ids)}", antes={"extras": antes},
+                                   depois={"extras": ids})
+    return await numeros_do_agente(id_agente, pedido, ctx)
+
+
 @api.get("/agentes/{id_agente}/followup/mensagens-oficiais")
 async def mensagens_oficiais(id_agente: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     """Mensagens aprovadas pela Meta (modelos da Helena) do NÚMERO deste agente, para escolher por etapa na aba
@@ -2278,13 +2343,22 @@ async def mensagens_oficiais(id_agente: str, pedido: Request, ctx: Contexto = De
     if agente.get("tipo_canal") != "oficial":
         return {"oficial": False, "mensagens": []}
     helena = await _helena_do_escritorio(pedido, repo, ctx.escritorio())
+    # Agente com vários números (031): as mensagens de cada número oficial dele, com o número junto. No envio, o
+    # follow-up só usa as aprovadas no número do lead (as dos outros números ficam de fora sozinhas).
+    numeros = [(agente.get("id_canal_helena"), agente.get("numero_canal"))] + [
+        (x.get("id_canal_helena"), x.get("numero")) for x in agente.get("numeros_extras") or []
+        if x.get("tipo") == "oficial" and x.get("id_canal_helena")]
     try:
-        modelos = await helena.modelos_do_canal(agente.get("id_canal_helena"))
+        listas = await asyncio.gather(*(helena.modelos_do_canal(id_helena) for id_helena, _ in numeros))
     except ErroHelenaApi as erro:
         raise _erro_helena(erro) from erro
+    varios = len(numeros) > 1
     ordem = {"aprovado": 0, "em_analise": 1, "pausado": 2, "desconhecido": 3}
-    mensagens = sorted((m for m in modelos if m["situacao"] in ordem), key=lambda m: (ordem[m["situacao"]], m["texto"]))
-    return {"oficial": True, "mensagens": [{k: m[k] for k in ("id", "texto", "situacao", "categoria", "parametros")} for m in mensagens],
+    mensagens = sorted(({**m, "numero": numero if varios else None} for (_, numero), modelos in zip(numeros, listas)
+                        for m in modelos if m["situacao"] in ordem),
+                       key=lambda m: (ordem[m["situacao"]], m["numero"] or "", m["texto"]))
+    return {"oficial": True, "mensagens": [{k: m[k] for k in ("id", "texto", "situacao", "categoria", "parametros", "numero")}
+                                           for m in mensagens],
             "lido_em": datetime.now(timezone.utc).isoformat()}
 
 

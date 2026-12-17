@@ -2,15 +2,16 @@ import { useMemo, useState } from "react";
 import { Check, CircleAlert, Clock, ExternalLink, Info, PlayCircle, Plus, RefreshCw, X } from "lucide-react";
 import { GuiaCriarMensagem } from "./GuiaCriarMensagem";
 import { useCarregar } from "../../componentes/ui";
+import { formatarTelefone } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 // Follow-up no número oficial (docs/API_OFICIAL.md, 5.2): o escritório escolhe, por etapa, as mensagens aprovadas pela
 // Meta que podem sair quando a janela de 24 h fecha. O motor reveza entre elas e nunca repete a mesma para o mesmo lead.
-// Backend: GET /agentes/:id/followup/mensagens-oficiais (só as do número deste agente) e config.followup.oficial.
+// Backend: GET /agentes/:id/followup/mensagens-oficiais (as de cada número do agente, com o número quando há mais de um) e config.followup.oficial.
 
 export interface MensagemEscolhida { id: string; texto: string }
 export type PorEtapa = Record<string, MensagemEscolhida[]>;
-interface Mensagem { id: string; texto: string; situacao: "aprovado" | "em_analise" | "pausado" | "desconhecido"; categoria: string | null }
+interface Mensagem { id: string; texto: string; situacao: "aprovado" | "em_analise" | "pausado" | "desconhecido"; categoria: string | null; numero?: string | null }
 interface Resposta { oficial: boolean; mensagens: Mensagem[]; lido_em?: string }
 
 const JANELA_H = 24;
@@ -107,7 +108,7 @@ export function MensagensOficiais({ idAgente, etapas, passos, valor, aoMudar }: 
                     return (
                       <div key={m.id} className="fu2-of-item">
                         <Saude situacao={lista.dados ? atual?.situacao : "aprovado"} />
-                        <span className="fu2-of-txt" title={exemplo(atual?.texto ?? m.texto)}>{exemplo(atual?.texto ?? m.texto)}</span>
+                        <span className="fu2-of-txt" title={exemplo(atual?.texto ?? m.texto)}>{atual?.numero ? `${formatarTelefone(atual.numero)} · ` : ""}{exemplo(atual?.texto ?? m.texto)}</span>
                         <button type="button" className="fu2-of-tirar" aria-label="Tirar esta mensagem da etapa"
                           onClick={() => aoMudar({ ...valor, [e.codigo]: escolhidas.filter((x) => x.id !== m.id) })}><X size={13} /></button>
                       </div>
@@ -162,7 +163,8 @@ function Escolha({ aberta, etapas, valor, lista, carregando, aoAtualizar, aoFech
           <Balao texto={m.texto} apagado={!pode} />
           <span className="fu2-of-info">
             {pode
-              ? <>{m.categoria && <span className="fu2-of-tipo">{CATEGORIA[m.categoria] ?? m.categoria}</span>}
+              ? <>{m.numero && <span className="fu2-of-tipo">{formatarTelefone(m.numero)}</span>}
+                  {m.categoria && <span className="fu2-of-tipo">{CATEGORIA[m.categoria] ?? m.categoria}</span>}
                   {outras.length > 0 && <span className="fu2-of-tambem">Também em {outras.join(", ")}</span>}</>
               : <span className="fu2-of-tipo espera"><Clock size={11} />{m.situacao === "em_analise" ? "Aguardando aprovação da Meta" : "Pausada pela Meta"}</span>}
           </span>

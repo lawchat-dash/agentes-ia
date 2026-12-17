@@ -181,8 +181,8 @@ async def contexto(ex: Executor, e: str, numero: str) -> tuple[str, str, dict[st
                            f"and numero_normalizado = '{numero}'")
     if not canal:
         raise SystemExit("Canal da IA não encontrado.")
-    ag = await ex.rodar(f"select id::text as id from agentesia_agentes where id_canal = '{canal[0]['id']}'::uuid "
-                        "and situacao <> 'arquivado'")
+    ag = await ex.rodar("select a.id::text as id from agentesia_v_agente_canais v join agentesia_agentes a on a.id = v.id_agente "
+                        f"where v.id_canal = '{canal[0]['id']}'::uuid and a.situacao <> 'arquivado'")   # 031: número extra
     if not ag:
         raise SystemExit("Agente não encontrado.")
     et = await ex.rodar(f"select codigo, id::text as id from agentesia_agente_etapas where id_agente = '{ag[0]['id']}'::uuid")

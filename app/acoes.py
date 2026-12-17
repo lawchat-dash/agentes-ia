@@ -522,7 +522,7 @@ class Executor:
         # nenhuma da IA. Vale para toda nota da fila, venha de onde vier.
         lead = contexto.get("lead") or {}
         if lead.get("id_canal") and not await self._pool.fetchval(
-                "select exists(select 1 from agentesia_agentes where id_canal = $1::uuid)", str(lead["id_canal"])):
+                "select exists(select 1 from agentesia_v_agente_canais where id_canal = $1::uuid)", str(lead["id_canal"])):
             return {"pulado": "canal sem agente de IA"}
         # Sem lead (contato sem número), a nota vai pela sessão que veio no webhook.
         sessao = (contexto.get("lead") or {}).get("id_sessao_helena") or dados.get("id_sessao")

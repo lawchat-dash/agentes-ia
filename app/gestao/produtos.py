@@ -959,7 +959,9 @@ async def _canal(pool: asyncpg.Pool, id_escritorio: str, dados: Ativar, id_agent
             id_escritorio, normalizar_telefone(digitos) or digitos)
     if not canal:
         raise HTTPException(400, "Escolha o número de WhatsApp (use Sincronizar para buscar na LawChat).")
-    ocupante = await pool.fetchrow("select id, nome from agentesia_agentes where id_canal = $1::uuid", canal["id"])
+    ocupante = await pool.fetchrow(
+        """select a.id, a.nome from agentesia_v_agente_canais v join agentesia_agentes a on a.id = v.id_agente
+           where v.id_canal = $1::uuid limit 1""", canal["id"])
     if ocupante and str(ocupante["id"]) != (id_agente_atual or ""):
         raise HTTPException(409, f"Este número já está em uso pelo agente {ocupante['nome']}.")
     return dict(canal)
@@ -1419,7 +1421,8 @@ async def canais_disponiveis(pedido: Request, ctx: Contexto = Depends(GESTAO)) -
 
     linhas = await _pool(pedido).fetch(
         """select c.id, c.numero_normalizado, c.id_canal_helena, c.tipo, c.ativo, c.atualizado_em, a.id as id_agente, a.nome as agente
-           from agentesia_canais c left join agentesia_agentes a on a.id_canal = c.id
+           from agentesia_canais c left join agentesia_v_agente_canais v on v.id_canal = c.id
+           left join agentesia_agentes a on a.id = v.id_agente
            where c.id_escritorio = $1::uuid and c.ativo order by (a.id is null) desc, c.numero_normalizado""", ctx.escritorio())
     return [{"id": str(l["id"]), "numero": l["numero_normalizado"], "numero_formatado": formatar_telefone(l["numero_normalizado"]),
              "nome": None, "tipo": l["tipo"], "id_canal_helena": l["id_canal_helena"], "disponivel": l["id_agente"] is None,

@@ -504,7 +504,8 @@ async def _pode_guardar(pool: Any, id_escritorio: str, telefone: str) -> bool:
     if not _telefone_valido(telefone):
         return False
     return bool(await pool.fetchval(
-        """select 1 from agentesia_canais c join agentesia_agentes a on a.id_canal = c.id
+        """select 1 from agentesia_canais c join agentesia_v_agente_canais v on v.id_canal = c.id
+           join agentesia_agentes a on a.id = v.id_agente
            where c.id_escritorio = $1::uuid and c.ativo and a.situacao <> 'arquivado' limit 1""", id_escritorio))
 
 
@@ -520,7 +521,8 @@ async def _guardar_contato(pool: Any, id_escritorio: str, sessao: str, contato: 
         canais = await conexao.fetch(
             """select distinct on (c.id) c.id as id_canal, a.id as id_agente,
                       (select e.id from agentesia_agente_etapas e where e.id_agente = a.id and e.principal limit 1) as id_etapa
-               from agentesia_canais c join agentesia_agentes a on a.id_canal = c.id
+               from agentesia_canais c join agentesia_v_agente_canais v on v.id_canal = c.id
+               join agentesia_agentes a on a.id = v.id_agente
                where c.id_escritorio = $1::uuid and c.ativo and a.situacao <> 'arquivado'
                order by c.id, (a.situacao = 'ativo') desc, a.criado_em desc""", id_escritorio)
         if not canais:

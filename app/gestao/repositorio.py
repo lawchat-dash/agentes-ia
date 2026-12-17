@@ -17,7 +17,7 @@ def _linha(registro: asyncpg.Record | None) -> dict[str, Any] | None:
     for chave, valor in dict(registro).items():
         if isinstance(valor, str) and chave in ("config", "detalhe", "antes", "depois", "valor", "contexto",
                                                 "resposta", "origem", "payload", "limite_consumo", "onboarding",
-                                                "conta_helena", "sync_helena", "criar_agente"):
+                                                "conta_helena", "sync_helena", "criar_agente", "numeros_extras"):
             try:
                 valor = json.loads(valor)
             except json.JSONDecodeError:
@@ -333,13 +333,20 @@ class RepositorioGestao:
             """select c.id, c.id_canal_helena, c.numero_normalizado, c.tipo, c.ativo,
                       to_jsonb(c) ->> 'nome_exibicao' as nome_exibicao, to_jsonb(c) ->> 'tipo_helena' as tipo_helena,
                       a.id as id_agente, a.nome as nome_agente
-               from agentesia_canais c left join agentesia_agentes a on a.id_canal = c.id
+               from agentesia_canais c left join agentesia_v_agente_canais v on v.id_canal = c.id
+               left join agentesia_agentes a on a.id = v.id_agente
                where c.id_escritorio = $1::uuid order by c.ativo desc, c.numero_normalizado""", id_escritorio))
 
     # ------------------------------------------------------------------ agentes
     _AGENTE = """select a.*, c.numero_normalizado as numero_canal, c.id_canal_helena, c.tipo as tipo_canal,
-                        (select count(*)::int from agentesia_documentos d where d.id_agente = a.id and d.ativo) as documentos
+                        (select count(*)::int from agentesia_documentos d where d.id_agente = a.id and d.ativo) as documentos,
+                        (select coalesce(json_agg(json_build_object('id', x.id_canal, 'numero', k.numero_normalizado,
+                                  'id_canal_helena', k.id_canal_helena, 'tipo', k.tipo, 'ativo', k.ativo)
+                                  order by k.numero_normalizado), '[]'::json)
+                           from agentesia_agente_canais x join agentesia_canais k on k.id = x.id_canal
+                          where x.id_agente = a.id) as numeros_extras
                  from agentesia_agentes a left join agentesia_canais c on c.id = a.id_canal"""
+    # numeros_extras (031): os outros números que este agente atende além do principal (id_canal).
     # left join: agente ativado SEM número ("pode ser depois") ou que soltou o número na lixeira continua aparecendo
     # (antes sumia da página do agente, do Follow-up, das Funções e do filtro de números: 404 "Agente não encontrado").
 

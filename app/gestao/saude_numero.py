@@ -50,7 +50,8 @@ async def numeros(pool: Any, id_escritorio: str) -> dict[str, Any]:
            where m.id_escritorio = $1::uuid and m.autor = 'lead' group by l.id_canal""", id_escritorio), pool.fetch(
         """select c.id::text as id, c.id_canal_helena, c.numero_normalizado, c.tipo, c.ativo,
                   a.id::text as id_agente, a.nome as nome_agente
-           from agentesia_canais c left join agentesia_agentes a on a.id_canal = c.id
+           from agentesia_canais c left join agentesia_v_agente_canais v on v.id_canal = c.id
+           left join agentesia_agentes a on a.id = v.id_agente
            where c.id_escritorio = $1::uuid order by c.ativo desc, c.numero_normalizado""", id_escritorio), pool.fetch(
         """select a.id::text as id, a.nome, a.situacao, a.id_canal::text as id_canal, c.numero_normalizado, c.tipo
            from agentesia_agentes a left join agentesia_canais c on c.id = a.id_canal
@@ -76,7 +77,8 @@ async def testar(*, repo: Any, id_escritorio: str, id_canal: str, helena_de: Cal
     """Confere a conexão de um número, passo a passo, sem mudar nada. None: o número não é deste escritório."""
     canal = await repo.pool.fetchrow(
         """select c.id::text as id, c.id_canal_helena, c.numero_normalizado, c.tipo, a.id::text as id_agente
-           from agentesia_canais c left join agentesia_agentes a on a.id_canal = c.id
+           from agentesia_canais c left join agentesia_v_agente_canais v on v.id_canal = c.id
+           left join agentesia_agentes a on a.id = v.id_agente
            where c.id = $1::uuid and c.id_escritorio = $2::uuid""", id_canal, id_escritorio)
     if not canal:
         return None

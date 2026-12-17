@@ -301,6 +301,7 @@ function AbaGeral({ agente, aoSalvar }: { agente: Agente; aoSalvar: (a: Agente) 
                     <option key={c.id} value={c.id}>{formatarTelefone(c.numero_normalizado)}</option>)}
                 </select>
                 <span className="ajuda">O número precisa estar conectado na LawChat. Não achou? Veja em <Link to="/integracoes">Integrações</Link>.</span></label>
+              {agente.id_canal && <NumerosExtras idAgente={agente.id} />}
               {itens(pNumero)}
               <span className="muted" style={{ fontSize: 12.5 }}>O recebimento das mensagens (webhook) o sistema cria ou corrige sozinho ao ativar.</span>
             </div>
@@ -680,4 +681,45 @@ function DetalheTurno({ turno }: { turno: Turno }) {
 // =========================================================================== histórico
 function AbaHistorico({ agente }: { agente: Agente }) {
   return <HistoricoDoAgente agente={agente} />;
+}
+
+type NumeroDoAgente = { id: string; numero: string; numero_formatado: string; tipo: string; ativo: boolean; nome: string | null };
+type NumerosResposta = { principal: NumeroDoAgente | null; extras: NumeroDoAgente[]; livres: NumeroDoAgente[] };
+
+/** Outros números que o mesmo agente atende (031). Cada lead segue no número em que escreveu: a resposta e o follow-up
+ *  saem por ele. Tirar um número daqui faz a IA parar de responder nele. */
+function NumerosExtras({ idAgente }: { idAgente: string }) {
+  const { dados, setDados } = useCarregar<NumerosResposta>(`/agentes/${idAgente}/numeros`, [idAgente], { guardar: false });
+  const { ocupado, executar } = useAcao();
+  const [marcados, setMarcados] = useState<Set<string> | null>(null);
+  if (!dados) return null;
+  const atuais = new Set(dados.extras.map((n) => n.id));
+  const escolha = marcados ?? atuais;
+  const opcoes = [...dados.extras, ...dados.livres];
+  const mudou = escolha.size !== atuais.size || [...escolha].some((i) => !atuais.has(i));
+  if (opcoes.length === 0) return null;
+  const alternar = (id: string) => {
+    const novo = new Set(escolha);
+    if (novo.has(id)) novo.delete(id); else novo.add(id);
+    setMarcados(novo);
+  };
+  const salvar = () => executar(async () => {
+    const salvo = await enviar<NumerosResposta>(`/agentes/${idAgente}/numeros`, { ids: [...escolha] }, "PUT");
+    setDados(salvo); setMarcados(null);
+  }, "Números do agente salvos.");
+  return (
+    <div className="field">
+      <span className="lbl">Outros números deste agente</span>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {opcoes.map((n) => (
+          <label key={n.id} className="check">
+            <input type="checkbox" checked={escolha.has(n.id)} disabled={ocupado} onChange={() => alternar(n.id)} />
+            {n.numero_formatado}{n.tipo === "oficial" ? " · oficial" : ""}{n.nome ? ` · ${n.nome}` : ""}
+          </label>
+        ))}
+      </div>
+      <span className="ajuda">O mesmo agente responde também nesses números. Cada lead continua no número em que escreveu.</span>
+      {mudou && <div><button className="btn sm" disabled={ocupado} onClick={salvar}><Save />Salvar números</button></div>}
+    </div>
+  );
 }
