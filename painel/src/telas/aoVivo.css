@@ -433,3 +433,10 @@
 .aov-pilula-etapa small { font-size: 11px; color: var(--ink-3); }
 .aov-pilula-etapa.on { border-color: var(--e); background: color-mix(in srgb, var(--e) 14%, var(--surface)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--e) 18%, transparent); }
 .aov-pilula-x { color: var(--ink-3); }
+/* desempenho (dono, 17/12: "a aba está lenta"): o reflexo da barra só corre no cartão sob o mouse, e o navegador
+   pula o desenho dos cartões fora da tela */
+.aov-barra-viva .aov-barra i::after { animation: none; }
+.aov-mon-lead:hover .aov-barra-viva .aov-barra i::after { animation: aov-reflexo 2.4s ease-in-out infinite; }
+.aov-barra-viva .aov-barra i { box-shadow: 0 0 6px color-mix(in srgb, var(--e) 45%, transparent); }
+.aov-mon-lead { content-visibility: auto; contain-intrinsic-size: auto 132px; }
+.aov-tabela tbody tr { content-visibility: auto; contain-intrinsic-size: auto 52px; }

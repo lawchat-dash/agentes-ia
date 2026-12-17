@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.gestao import progresso_ia
+from app.gestao.cache_curto import CacheCurto
 from app.gestao.leads_de_teste import lead_de_teste
 from app.gestao.rotas import TODOS, Contexto, _repo
 from app.gestao.rotas_placar import produto_sql
@@ -66,6 +67,7 @@ async def _contexto_dos_leads(pool: Any, linhas: list[Any]) -> tuple[dict[str, d
     ids_lead = [r["id"] for r in linhas]
     ids_agente = list({r["id_agente"] for r in linhas if r["id_agente"]})
     ids_esc = list({r["id_escritorio"] for r in linhas})
+    # Em sequência de propósito: o pool do banco é pequeno (no máximo 2 conexões por carga, ver o vigia de saúde).
     fatos_linhas = await pool.fetch(
         """select id_lead, chave, valor from agentesia_lead_fatos
             where id_lead = any($1::uuid[]) and substituido_em is null order by criado_em""", ids_lead)
@@ -168,6 +170,9 @@ async def _detalhe(pool: Any, id_lead: str, escritorio: str | None) -> dict[str,
 # 17/12 (dono): o cliente vê a tela do plano Ouro para cima (Ouro, Diamante). Abaixo, a tela mostra o aviso do plano.
 # Mesma régua do Resumo do contrato (cobranca.libera_no_plano: conta sem plano gravado, legado, fica liberada).
 api = APIRouter(prefix="/api/ao-vivo")
+# O trilho, o pop-up e a Visão geral (e cada atendente com a tela aberta) pedem a mesma lista a cada poucos segundos:
+# ela fica 10 s em memória por escritório e período. Qualquer escrita no painel limpa (cache_curto.LimparAoEscrever).
+_CACHE_LISTA = CacheCurto(10)
 SEM_PLANO = "Ao vivo com a IA está disponível a partir do plano Ouro. Fale com a equipe LawChat para mudar de plano."
 
 
@@ -182,7 +187,8 @@ async def ao_vivo_escritorio(pedido: Request, horas: int = 24, ctx: Contexto = D
     if not await _liberado(pool, ctx.escritorio()):
         return {"liberado": False, "aviso": SEM_PLANO, "leads": [], "contagem": {}, "horas": horas, "limite": LIMITE,
                 "agora": agora().isoformat()}
-    return await _listar(pool, horas, ctx.escritorio())
+    esc = ctx.escritorio()
+    return await _CACHE_LISTA.obter((esc, min(max(horas, 1), 24 * 7)), lambda: _listar(pool, horas, esc))
 
 
 @api.get("/{id_lead}")
