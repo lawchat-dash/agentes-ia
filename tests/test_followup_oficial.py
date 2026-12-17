@@ -193,3 +193,8 @@ async def test_modelos_do_canal_le_todas_as_paginas():
     repete = lambda p: (paginas.append(1), httpx.Response(200, json={"items": [{"id": f"m{i}", "status": "APPROVED"} for i in range(100)]}))[1]  # noqa: E731
     helena = HelenaConta("token", "https://api.helena.run", httpx.AsyncClient(transport=httpx.MockTransport(repete)))
     assert len(await helena.modelos_do_canal("ch-1")) == 100 and len(paginas) == 2
+
+
+def test_modelo_em_revisao_na_helena_e_em_analise():
+    """17/12 (Sousa & Costa): o modelo recém-enviado volta da Helena como INREVISION; não é "desconhecido"."""
+    assert situacao_do_modelo("INREVISION") == situacao_do_modelo("IN_REVIEW") == "em_analise"

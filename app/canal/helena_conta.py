@@ -27,7 +27,7 @@ def situacao_do_modelo(status: Any) -> str:
     s = str(status or "").strip().lower()
     if s in ("approved", "aprovado", "active", "ativo"):
         return "aprovado"
-    if s in ("pending", "in_appeal", "pendente", "em_analise", "submitted"):
+    if s in ("pending", "in_appeal", "pendente", "em_analise", "submitted", "inrevision", "in_revision", "in_review", "inreview"):   # 17/12: a Helena manda INREVISION
         return "em_analise"
     if s in ("paused", "pausado"):
         return "pausado"
