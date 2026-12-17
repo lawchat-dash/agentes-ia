@@ -557,9 +557,6 @@ class Disparador:
         # Agente com vários números: só as mensagens do número em que o lead está (as de outro número a Meta recusa).
         candidatos = [c for c in config.oficial_por_etapa.get(lead.get("etapa") or "", [])
                       if not c.get("canal") or not canal or c["canal"] == canal]
-        passo = f.get("passo")
-        horas = config.passos[passo].apos_horas if isinstance(passo, int) and 0 <= passo < len(config.passos) else None
-        candidatos = regras.do_toque(candidatos, horas)
         reserva = config.modelo_oficial.get("id_modelo")
         if not candidatos and not reserva:
             return None
@@ -568,6 +565,13 @@ class Disparador:
             f["id_lead"])
         recebidos = {str(m)[len("modelo:"):] for linha in ja for m in _lista(linha["mensagens"]) if str(m).startswith("modelo:")}
         aprovados = await self._aprovados_do_canal(lead, helena)
+        # O tempo do toque escolhe só entre as já aprovadas (17/12: o escritório liga as mensagens ainda em análise na
+        # Meta; enquanto não aprovam, o toque usa a aprovada de tempo mais perto em vez de ficar sem nenhuma).
+        if aprovados is not None:
+            candidatos = [c for c in candidatos if str(c.get("id")) in aprovados]
+        passo = f.get("passo")
+        horas = config.passos[passo].apos_horas if isinstance(passo, int) and 0 <= passo < len(config.passos) else None
+        candidatos = regras.do_toque(candidatos, horas)
         escolhido = regras.escolher_modelo(candidatos, recebidos, aprovados, f"{f['id_lead']}:{f['passo']}")
         if escolhido is None and reserva:
             # Reserva geral (o modelo único de antes): pode repetir para o mesmo lead, como sempre fez.
