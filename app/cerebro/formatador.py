@@ -70,6 +70,23 @@ def tem_conteudo(texto: str) -> bool:
     return any(c.isalnum() or unicodedata.category(c) == "So" for c in texto or "")
 
 
+# 17/12 (dono, Sousa & Costa 2f4801c8): o link saiu "https://www. sousaecostaadvogados. com/" e o ". " partiu o balão
+# no meio dele. Espaço depois do ponto dentro de um link (www., domínio, .com/.br) volta a ser link inteiro.
+_LINK_COM_ESPACO = re.compile(r"((?:https?://|\bwww\.)[^\s]*?)\.\s+(?=(?:www|com|br|org|net|adv|gov|io|me|app|link|"
+                              r"[a-z0-9-]+\.(?:com|br|org|net)|[a-z0-9-]+/)\b)", re.I)
+_WWW_COM_ESPACO = re.compile(r"(https?://)?\bwww\.\s+(?=[a-z0-9])", re.I)
+
+
+def link_sem_espacos(texto: str) -> str:
+    texto = _WWW_COM_ESPACO.sub(lambda m: (m.group(1) or "") + "www.", texto)
+    for _ in range(6):
+        novo = _LINK_COM_ESPACO.sub(r"\1.", texto)
+        if novo == texto:
+            break
+        texto = novo
+    return texto
+
+
 def limpar(texto: str) -> str:
     # Quebra de linha escrita como texto ("\n", "\\n") que veio copiada do prompt (Desqualificado do Salário-Maternidade
     # v2, 28/11) vira quebra de verdade; barra solta no fim da linha some. O lead nunca recebe "\n".
@@ -104,6 +121,7 @@ def limpar(texto: str) -> str:
     texto = re.sub(r"\b((?:alcan[çc]\w*|complet\w*|atingi\w*|cheg\w* a(?:os)?)\s+(?:os\s+)?)64 anos\b", r"\g<1>65 anos",
                    texto, flags=re.I)
     texto = re.sub(r"\b(a partir d[eo]s? |idade m[ií]nima (?:é |de |e )?(?:de )?)64 anos\b", r"\g<1>65 anos", texto, flags=re.I)
+    texto = link_sem_espacos(texto)
     texto = re.sub(r"\*\*(.+?)\*\*", r"\1", texto)            # negrito de Markdown
     texto = re.sub(r"^#{1,6}\s*", "", texto, flags=re.MULTILINE)  # títulos
     texto = re.sub(r"^\s*[-•]\s+", "", texto, flags=re.MULTILINE)  # marcadores de lista
@@ -185,7 +203,8 @@ def dividir(texto: str, limite: int = LIMITE_POR_MENSAGEM) -> list[str]:
     for paragrafo in (p.strip() for p in paragrafos):
         if not paragrafo:
             continue
-        if len(paragrafo) <= limite:
+        if len(paragrafo) <= limite or _LINK.search(paragrafo):
+            # Com link (site, Instagram, mídia): vai inteiro num balão só, nunca partido (17/12, dono).
             partes.append(paragrafo)
             continue
         atual = ""

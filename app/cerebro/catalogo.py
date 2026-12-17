@@ -1347,8 +1347,8 @@ REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
   · Trabalhador rural e pescador artesanal são segurados especiais: sem carteira e sem Período de Graça; pergunte se
     têm algum documento do trabalho rural ou da pesca e siga.
   · Emprego cujo período cobre a data do acidente: pergunte se era de carteira assinada antes de qualquer conta.
-  · Pensão (por morte de outra pessoa ou alimentícia) não muda nada: não pergunte o tipo. Só a aposentadoria da
-    própria pessoa impede, recebida ou já pedida ("dei entrada", "fiz a perícia", "esperando sair"): desqualifica.
+  · Pensão (por morte de outra pessoa ou alimentícia) não muda nada: não pergunte o tipo. Só aposentadoria própria
+    (recebida ou pedida) impede.
   · Ainda recebe auxílio-doença (encostado), ou pergunta se deve esperar ele acabar: qualifica e segue agora; diga
     "O auxílio-acidente começa quando o auxílio-doença acabar. Assinando agora, a equipe deixa tudo pronto e dá entrada
     na hora certa, sem você perder nenhum mês." Nunca "só depois que acabar"; sem "retroativo de 5 anos" nesse caso.

@@ -166,3 +166,14 @@ def test_follow_up_que_pula_a_pergunta_nao_diz_que_anotou():
                  {"autor": "ia", "texto": "Poxa, sinto muito pela lesão no joelho. Em que mês de 2025 aconteceu?"}]
     linha = agente.ponto_da_retomada(historico, "sdr")
     assert "PRÓXIMA pergunta" in linha and "anotou" in linha and "Me confirma rapidinho" in linha
+
+
+def test_link_com_espaco_volta_inteiro_e_mensagem_com_link_nao_se_parte():
+    """Dono, 17/12 (Sousa & Costa 2f4801c8): "https://www. sousaecostaadvogados." num balão e "com/ Instagram..." no outro."""
+    from app.cerebro import formatador
+    t = formatador.limpar("Site: https://www. sousaecostaadvogados. com/ Instagram: https://www. instagram. "
+                          "com/sousaecostaadvogados O atendimento é pelo WhatsApp.")
+    assert "https://www.sousaecostaadvogados.com/" in t and "https://www.instagram.com/sousaecostaadvogados" in t
+    assert formatador.link_sem_espacos("Fiz isso. com calma.") == "Fiz isso. com calma."
+    longo = ("Frase comprida sobre o escritório e o atendimento. " * 12) + "Instagram: https://www.instagram.com/x"
+    assert len(formatador.dividir(longo)) == 1
