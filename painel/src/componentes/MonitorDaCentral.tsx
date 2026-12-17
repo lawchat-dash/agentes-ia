@@ -1,6 +1,6 @@
 // Monitor da IA dentro do Atendimento (dono, 17/12): a aba Atendimento continua a mesma e ganha, na lateral, um trilho
 // escuro e fino (no estilo do menu lateral da referência do dono) com os atalhos da IA ao vivo: Atendimento, Ao vivo
-// (com o total), Esperando resposta, IA desativada e Visão geral. Ao vivo / Esperando / IA desativada abrem um pop-up
+// (com o total), Potencial, IA desativada e Visão geral. Ao vivo / Potencial / IA desativada abrem um pop-up
 // com os leads (etapa, termômetro e o que falta); "Ver chat" abre a conversa do lead na própria Central (o mesmo
 // caminho do "Assumir conversa" do sino: /atendimento?lead=<id>) e fecha o pop-up.
 // Do plano Ouro para cima (a rota /api/ao-vivo diz "liberado"); abaixo, o pop-up mostra o aviso do plano.
@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BotOff, ChevronDown, Clock3, Headset, LayoutGrid, Lock, MessageCircle, Radio, Search, X } from "lucide-react";
+import { Bell, BotOff, ChevronDown, Headset, LayoutGrid, Lock, MessageCircle, Radio, Search, TrendingUp, X } from "lucide-react";
 import { api } from "../api";
 import { pedirConversaNaCentral } from "./camadaLawChat";
 import {
@@ -33,8 +33,12 @@ function dicaDoLead(l: Lead): { texto: string; tom: string } {
   if (l.ultimo_autor === "lead") return { texto: "💬 O lead respondeu: a IA está na vez", tom: "neutro" };
   return { texto: `🧭 A IA está coletando: ${listaFaltam(l.faltam)}`, tom: "neutro" };
 }
-type Filtro = "todos" | "esperando" | "desativada";
-const TITULO: Record<Filtro, string> = { todos: "Ao vivo com a IA", esperando: "Esperando resposta", desativada: "IA desativada" };
+type Filtro = "todos" | "potencial" | "desativada";
+const TITULO: Record<Filtro, string> = { todos: "Ao vivo com a IA", potencial: "Leads com potencial", desativada: "IA desativada" };
+// Potencial (dono, 17/12): quem está do Closer para frente (Proposta, Dados do contrato e Assinatura), para a equipe
+// ir acompanhando os leads mais perto de fechar.
+const POTENCIAL: Fase[] = ["closer", "contratos", "assinatura"];
+const ePotencial = (l: Lead) => POTENCIAL.includes(l.fase);
 
 /** Os leads ao vivo (o trilho e o pop-up usam a mesma busca): de novo a cada 20 s com a aba visível. */
 function useLeadsAoVivo() {
@@ -59,7 +63,7 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "visao" }) {
   const { dados, erro } = useLeadsAoVivo();
   const [aberto, setAberto] = useState<Filtro | null>(null);
   const leads = dados?.liberado ? dados.leads : [];
-  const esperando = leads.filter((l) => l.ultimo_autor === "lead").length;
+  const potencial = leads.filter(ePotencial).length;
   const desativada = leads.filter((l) => l.situacao_ia === "desativada").length;
   const bloqueado = dados?.liberado === false;
   const fechar = useCallback(() => setAberto(null), []);
@@ -93,7 +97,7 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "visao" }) {
         {item("central", "Atendimento", Headset, atual === "central" && !aberto, () => { setAberto(null); navegar("/atendimento"); })}
         <span className="aov-trilho-sep" />
         {item("vivo", "Ao vivo com a IA", Radio, aberto === "todos", () => alternar("todos"), leads.length, "verde")}
-        {item("espera", "Esperando resposta", Clock3, aberto === "esperando", () => alternar("esperando"), esperando, "ambar")}
+        {item("potencial", "Leads com potencial (Proposta em diante)", TrendingUp, aberto === "potencial", () => alternar("potencial"), potencial, "verde")}
         {item("off", "IA desativada", BotOff, aberto === "desativada", () => alternar("desativada"), desativada, "vermelho")}
         <span className="aov-trilho-sep" />
         {item("visao", "Visão geral", LayoutGrid, atual === "visao" && !aberto, () => { setAberto(null); navegar("/atendimento/visao-geral"); })}
@@ -162,7 +166,7 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
   const leads = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return todos
-      .filter((l) => (filtro === "todos" || (filtro === "esperando" ? l.ultimo_autor === "lead" : l.situacao_ia === "desativada"))
+      .filter((l) => (filtro === "todos" || (filtro === "potencial" ? ePotencial(l) : l.situacao_ia === "desativada"))
         && (fase === "todas" || l.fase === fase) && (!termo || `${l.nome} ${l.telefone ?? ""}`.toLowerCase().includes(termo)))
       .sort((a, b) => (ORDEM[b.fase] - ORDEM[a.fase]) || ((b.pct ?? 0) - (a.pct ?? 0)));
   }, [todos, filtro, fase, busca]);
@@ -211,12 +215,12 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
         <>
           {/* abas com fundo que desliza e números que contam (dono, 17/12: "mais animado") */}
           <div className="aov-pop-lado-abas">
-            {(["todos", "esperando", "desativada"] as Filtro[]).map((f) => {
-              const n = f === "todos" ? todos.length : f === "esperando" ? conta((l) => l.ultimo_autor === "lead") : conta((l) => l.situacao_ia === "desativada");
+            {(["todos", "potencial", "desativada"] as Filtro[]).map((f) => {
+              const n = f === "todos" ? todos.length : f === "potencial" ? conta(ePotencial) : conta((l) => l.situacao_ia === "desativada");
               return (
                 <button key={f} className={`${filtro === f ? "on" : ""} t-${f}`} onClick={() => setFiltro(f)}>
                   {filtro === f && <motion.span layoutId="aov-pop-aba" className="aov-pop-aba-fundo" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
-                  <span className="aov-pop-aba-txt">{f === "todos" ? "Todos" : f === "esperando" ? "Esperando" : "IA desativada"}</span>
+                  <span className="aov-pop-aba-txt">{f === "todos" ? "Todos" : f === "potencial" ? "🔥 Potencial" : "IA desativada"}</span>
                   <motion.small key={n} initial={{ scale: 1.35 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 14 }}>
                     <Numero valor={n} />
                   </motion.small>
@@ -232,22 +236,33 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
             </span>
             <span className="aov-score-barra"><motion.i animate={{ width: `${score}%` }} transition={{ duration: .8, ease: [.22, 1, .36, 1] }} /></span>
           </div>
-          <div className="aov-mon-funil">
-            {FASES.map((f) => {
-              const n = conta((l) => l.fase === f);
-              return (
-                <motion.button key={f} layout transition={{ type: "spring", stiffness: 300, damping: 32 }}
-                  className={`e-${f} ${fase === f ? "on" : ""} ${fase !== "todas" && fase !== f ? "apagado" : ""} ${n ? "" : "zero"}`}
-                  style={{ flexGrow: Math.max(n, 0.35) }} onClick={() => setFase(fase === f ? "todas" : f)} title={`${ETAPAS[f].nome}: ${n}`}>
-                  <i><motion.em initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: .7, ease: [.22, 1, .36, 1] }} /></i>
-                  <b><Numero valor={n} />{n > 0 && <span className="aov-funil-pct"><Numero valor={todos.length ? Math.round((100 * n) / todos.length) : 0} />%</span>}</b>
-                </motion.button>
-              );
-            })}
+          {/* funil: a barra é o resumo; as pílulas embaixo são os filtros (dono, 17/12: "não dá para entender que é clicável") */}
+          <div className="aov-funil2">
+            <div className="aov-funil2-barra" aria-hidden>
+              {FASES.map((f) => {
+                const n = conta((l) => l.fase === f);
+                return n ? (
+                  <motion.span key={f} layout className={`e-${f} ${fase !== "todas" && fase !== f ? "apagado" : ""}`} style={{ flexGrow: n }}
+                    initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: .6, ease: [.22, 1, .36, 1] }} />
+                ) : null;
+              })}
+            </div>
+            <div className="aov-funil2-pilulas" role="group" aria-label="Filtrar por etapa">
+              {FASES.map((f) => {
+                const n = conta((l) => l.fase === f);
+                if (!n) return null;
+                return (
+                  <button key={f} className={`aov-pilula-etapa e-${f} ${fase === f ? "on" : ""}`} onClick={() => setFase(fase === f ? "todas" : f)}
+                    aria-pressed={fase === f} title={`Mostrar só ${ETAPAS[f].nome}`}>
+                    <span aria-hidden>{ETAPAS[f].emoji}</span>
+                    <b><Numero valor={n} /></b>
+                    <small><Numero valor={todos.length ? Math.round((100 * n) / todos.length) : 0} />%</small>
+                    {fase === f && <X size={11} className="aov-pilula-x" />}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          {fase !== "todas" && (
-            <div className="aov-mon-filtro"><span>{ETAPAS[fase].nome}</span><button onClick={() => setFase("todas")}>Limpar</button></div>
-          )}
           <label className="aov-busca aov-mon-busca"><Search size={14} />
             <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar lead" />
             {busca && <button onClick={() => setBusca("")} aria-label="Limpar busca"><X size={13} /></button>}
