@@ -17,6 +17,7 @@ from app.gestao.leads_de_teste import NUMEROS_LAWCHAT
 _ap = argparse.ArgumentParser()
 _ap.add_argument("pasta"); _ap.add_argument("--cliente", type=int, default=17)
 _ap.add_argument("--escritorio", default="af041f5c-ea00-48a5-9bf4-048217d35da5"); _ap.add_argument("--sufixo", default="gasp")
+_ap.add_argument("--completar", action="store_true", help="inclui quem já foi importado (para completar a conversa)")
 _args = _ap.parse_args()
 S, E, CLIENTE, SUF = _args.pasta, _args.escritorio, _args.cliente, _args.sufixo
 for _nome, _destino in (("decisoes", m.DECISOES), ("extras", m.EXTRAS)):
@@ -35,6 +36,8 @@ async def principal():
         "select c.telefone_normalizado t from agentesia_leads l join agentesia_contatos c on c.id=l.id_contato "
         "join agentesia_canais k on k.id=l.id_canal "     # 17/12: por número (um agente com vários números, Sousa & Costa)
         "where l.id_escritorio=$1::uuid and l.origem->>'importado_de'='n8n' and k.numero_normalizado=$2", E, cfg["numero_ia"])}
+    if _args.completar:
+        ja = set()
     leads = await m.ler_origem(cfg, origem, memoria)
     agora = datetime.now(timezone.utc); n = 0; msgs = 0
     with open(f"{S}/carga_{SUF}.jsonl", "w", encoding="utf-8") as f:

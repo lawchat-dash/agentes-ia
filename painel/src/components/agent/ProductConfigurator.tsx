@@ -3079,7 +3079,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           {cab}
           {step === 1 && guiaIdParte === 1 && (
             <GuiaIdentidade nome={name} aoNome={setName} numeros={waNumbers} numero={selectedWhatsapp} aoNumero={setSelectedWhatsapp}
-              buscando={syncingWa} aoBuscar={() => void syncWhatsapp()} erro={waSyncError} />
+              buscando={syncingWa} aoBuscar={() => void syncWhatsapp()} erro={waSyncError}
+                idAgente={editData?.weaverAgentId ? String(editData.weaverAgentId) : guiaIdAgente} />
           )}
           {step === 1 && guiaIdParte === 2 && (
             <GuiaComportamento espera={responseDelay} aoEspera={setResponseDelay} tamanho={charsMsg} aoTamanho={setCharsMsg}
@@ -3200,7 +3201,8 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             {cabEd}
             {step === 1 && (
               <GuiaIdentidade nome={name} aoNome={setName} numeros={waNumbers} numero={selectedWhatsapp} aoNumero={setSelectedWhatsapp}
-                buscando={syncingWa} aoBuscar={() => void syncWhatsapp()} erro={waSyncError} />
+                buscando={syncingWa} aoBuscar={() => void syncWhatsapp()} erro={waSyncError}
+                idAgente={editData?.weaverAgentId ? String(editData.weaverAgentId) : guiaIdAgente} />
             )}
             {step === 2 && (
               <GuiaComportamento espera={responseDelay} aoEspera={setResponseDelay} tamanho={charsMsg} aoTamanho={setCharsMsg}

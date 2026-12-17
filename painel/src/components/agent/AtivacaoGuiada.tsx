@@ -14,6 +14,7 @@ import { parseGradient, getCategoryGradient } from "@/data/categories";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import zapsignLogo from "@/assets/zapsign-logo.png";
 import "./ativacaoGuiada.css";
+import { NumerosExtras } from "./NumerosExtrasAgente";
 
 // "Testar" saiu da barra (pedido do dono, 09/12): o teste pelo celular virou opcional, aberto pela tela de Ligar
 // (passo interno 5). Internamente os passos seguem 1 a 4, 5 (teste) e 6 (Follow-up e Ligar); a barra mostra 6 passos (Follow-up = 5, 10/12).
@@ -136,7 +137,8 @@ export const BotaoSeguir = ({ texto = "Continuar", aoClicar, desligado, ocupado 
 const SUGESTOES = ["Sofia", "Laura", "Alice", "Beatriz", "Valentina", "Lorena", "Júlia", "Marina", "Clara"];
 export interface NumeroWa { id: string; label: string; tag: string; status: "ativo" | "inativo"; canalId?: string }
 
-export function GuiaIdentidade({ nome, aoNome, numeros, numero, aoNumero, buscando, aoBuscar, erro }: {
+export function GuiaIdentidade({ nome, aoNome, numeros, numero, aoNumero, buscando, aoBuscar, erro, idAgente }: {
+  idAgente?: string | null;   // agente já criado: dá para ligar outros números nele (um agente, vários números)
   nome: string; aoNome: (v: string) => void;
   numeros: NumeroWa[]; numero: string; aoNumero: (id: string) => void;
   buscando: boolean; aoBuscar: () => void; erro: { title: string; detail?: string } | null;
@@ -194,6 +196,7 @@ export function GuiaIdentidade({ nome, aoNome, numeros, numero, aoNumero, buscan
             })}
           </div>
         )}
+        {idAgente && numero && <div style={{ marginTop: 12 }}><NumerosExtras idAgente={idAgente} /></div>}
         {numeros.length > 0 && (
           <p className="id6-outro">Quer usar outro número? <button type="button" onClick={() => window.open("/minha-conta/canais", "_blank", "noopener")}>Conecte em Canais</button> e depois{" "}
             <button type="button" onClick={aoBuscar}>{buscando ? "buscando…" : "busque de novo"}</button>.{livres.length === 0 ? " Todos os números já estão com outro agente." : ""}</p>

@@ -87,7 +87,8 @@ TABELA = """create table if not exists agentesia_mig_carga (
   primary key (lote, tel))"""
 
 
-def sql_do_lote(lote: int, e: str, canal: str, agente: str, etapas: dict[str, str], painel: str | None = None) -> str:
+def sql_do_lote(lote: int, e: str, canal: str, agente: str, etapas: dict[str, str], painel: str | None = None,
+                completar: bool = False) -> str:
     """Um script, uma transação. As tabelas temporárias somem no commit."""
     mapa = lit(json.dumps(etapas))
     E = f"'{e}'::uuid"
@@ -110,14 +111,15 @@ update mig m set pular = true where m.ctid not in (select min(ctid) from mig gro
 
 -- 2. lead que já existe no número da IA: já importado -> pula; a IA nova já falou -> pula; senão adota
 update mig m set id_lead = l.id,
-       pular = m.pular or coalesce(l.origem->>'importado_de', '') <> ''
-                or exists (select 1 from agentesia_mensagens x where x.id_lead = l.id and x.autor = 'ia')
+       pular = m.pular or ({'false' if completar else 'true'} and (coalesce(l.origem->>'importado_de', '') <> ''
+                or exists (select 1 from agentesia_mensagens x where x.id_lead = l.id and x.autor = 'ia')))
   from agentesia_leads l
  where l.id_canal = '{canal}'::uuid and l.id_contato = m.id_contato and l.motivo_estado is distinct from 'produto_trocado';
 update agentesia_leads l set origem = coalesce(l.origem, '{{}}'::jsonb) || (m.dados->'origem'),
        id_etapa = coalesce(({mapa}::jsonb ->> (m.dados->>'codigo'))::uuid, l.id_etapa),
        estado = m.dados->>'estado', motivo_estado = m.dados->>'motivo'
-  from mig m where m.id_lead = l.id and not m.pular;
+  from mig m where m.id_lead = l.id and not m.pular and {'false' if completar else 'true'};
+-- (completar, 17/12: o lead que já está no banco só ganha as mensagens que faltam; etapa e estado ficam como estão)
 
 -- 3. lead novo
 with novos as (
@@ -176,13 +178,17 @@ commit;
 """
 
 
-async def contexto(ex: Executor, e: str, numero: str) -> tuple[str, str, dict[str, str]]:
+async def contexto(ex: Executor, e: str, numero: str, id_agente: str | None = None) -> tuple[str, str, dict[str, str]]:
     canal = await ex.rodar(f"select id::text as id from agentesia_canais where id_escritorio = '{e}'::uuid "
                            f"and numero_normalizado = '{numero}'")
     if not canal:
         raise SystemExit("Canal da IA não encontrado.")
-    ag = await ex.rodar("select a.id::text as id from agentesia_v_agente_canais v join agentesia_agentes a on a.id = v.id_agente "
-                        f"where v.id_canal = '{canal[0]['id']}'::uuid and a.situacao <> 'arquivado'")   # 031: número extra
+    if id_agente:   # 17/12: agente de vários números com este número ainda fora dele (o n8n segue atendendo o número)
+        ag = await ex.rodar(f"select id::text as id from agentesia_agentes where id = '{id_agente}'::uuid "
+                            f"and id_escritorio = '{e}'::uuid")
+    else:
+        ag = await ex.rodar("select a.id::text as id from agentesia_v_agente_canais v join agentesia_agentes a on a.id = v.id_agente "
+                            f"where v.id_canal = '{canal[0]['id']}'::uuid and a.situacao <> 'arquivado'")   # 031: número extra
     if not ag:
         raise SystemExit("Agente não encontrado.")
     et = await ex.rodar(f"select codigo, id::text as id from agentesia_agente_etapas where id_agente = '{ag[0]['id']}'::uuid")
@@ -224,6 +230,10 @@ async def vigia(ex: "Executor", antes_de: str) -> str:
 async def principal() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("acao", choices=["subir", "aplicar", "contar", "limpar"])
+    ap.add_argument("--completar", action="store_true",
+                    help="aplicar: lead já no banco ganha só as mensagens que faltam (etapa e estado ficam)")
+    ap.add_argument("--pausa", type=float, default=2.0, help="segundos entre um lote e outro")
+    ap.add_argument("--agente", default=None, help="id do agente (número ainda fora do agente de vários números)")
     ap.add_argument("--arquivo")
     ap.add_argument("--escritorio", default="af041f5c-ea00-48a5-9bf4-048217d35da5")
     ap.add_argument("--numero", default="5518991687227")
@@ -244,7 +254,7 @@ async def principal() -> None:
                            f"on conflict (lote, tel) do nothing")
             print(f"  subiu lote {lote} ({min(i + LOTE, len(linhas))}/{len(linhas)})", flush=True)
     elif a.acao == "aplicar":
-        canal, agente, etapas = await contexto(ex, a.escritorio, a.numero)
+        canal, agente, etapas = await contexto(ex, a.escritorio, a.numero, a.agente)
         painel = await painel_do_crm(ex, a.escritorio)
         lotes = [r["lote"] for r in await ex.rodar(
             "select distinct lote from agentesia_mig_carga where aplicado_em is null order by lote")]
@@ -253,9 +263,9 @@ async def principal() -> None:
                 break
             como = await vigia(ex, f"o lote {lote}")
             inicio = time.monotonic()
-            await ex.rodar(sql_do_lote(lote, a.escritorio, canal, agente, etapas, painel))
+            await ex.rodar(sql_do_lote(lote, a.escritorio, canal, agente, etapas, painel, completar=a.completar))
             print(f"  lote {lote} aplicado em {time.monotonic() - inicio:.1f} s ({como})", flush=True)
-            time.sleep(2)
+            time.sleep(a.pausa)
     elif a.acao == "contar":
         print(await ex.rodar("select count(*) as linhas, count(aplicado_em) as aplicadas from agentesia_mig_carga"))
     elif a.acao == "limpar":

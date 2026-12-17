@@ -207,7 +207,9 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "nome": "Sousa & Costa 1309",
         "projeto_origem": "mqkgzkzlysvwjjuwvxul",
         "final_numero": "1309",
-        "conversa_dias": 90,
+        "conversa_dias": 0,
+        # 17/12 (dono): conversa de todo mundo, menos IA desativada e contrato assinado (esses só etapa e histórico).
+        "conversa_sem": ["iadesativada", "contratoassinado", "bloquearmensagem"],
         "tabela_memoria": "sousaecosta1309",
         "numero_ia": "5531953471309",
         "midias": [],
@@ -219,7 +221,9 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "nome": "Sousa & Costa 0506",
         "projeto_origem": "mqkgzkzlysvwjjuwvxul",
         "final_numero": "0506",
-        "conversa_dias": 90,
+        "conversa_dias": 0,
+        # 17/12 (dono): conversa de todo mundo, menos IA desativada e contrato assinado (esses só etapa e histórico).
+        "conversa_sem": ["iadesativada", "contratoassinado", "bloquearmensagem"],
         "tabela_memoria": "sousaecosta0506",
         "numero_ia": "5531981110506",
         "midias": [],
@@ -231,7 +235,9 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "nome": "Sousa & Costa 2025",
         "projeto_origem": "mqkgzkzlysvwjjuwvxul",
         "final_numero": "2025",
-        "conversa_dias": 90,
+        "conversa_dias": 0,
+        # 17/12 (dono): conversa de todo mundo, menos IA desativada e contrato assinado (esses só etapa e histórico).
+        "conversa_sem": ["iadesativada", "contratoassinado", "bloquearmensagem"],
         "tabela_memoria": "sousaecosta2025",
         "numero_ia": "5531982332025",
         "midias": [],
@@ -243,7 +249,9 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "nome": "Sousa & Costa 6225",
         "projeto_origem": "mqkgzkzlysvwjjuwvxul",
         "final_numero": "6225",
-        "conversa_dias": 90,
+        "conversa_dias": 0,
+        # 17/12 (dono): conversa de todo mundo, menos IA desativada e contrato assinado (esses só etapa e histórico).
+        "conversa_sem": ["iadesativada", "contratoassinado", "bloquearmensagem"],
         "tabela_memoria": "sousaecosta6225",
         "numero_ia": "5531982756225",
         "midias": [],
@@ -255,7 +263,9 @@ CLIENTES: dict[int, dict[str, Any]] = {
         "nome": "Sousa & Costa 8892",
         "projeto_origem": "mqkgzkzlysvwjjuwvxul",
         "final_numero": "8892",
-        "conversa_dias": 90,
+        "conversa_dias": 0,
+        # 17/12 (dono): conversa de todo mundo, menos IA desativada e contrato assinado (esses só etapa e histórico).
+        "conversa_sem": ["iadesativada", "contratoassinado", "bloquearmensagem"],
         "tabela_memoria": "sousaecosta8892",
         "numero_ia": "5531983588892",
         "midias": [],
@@ -564,6 +574,8 @@ async def ler_origem(cfg: dict[str, Any], origem: Banco, memoria: Banco) -> list
             leads[tel] = LeadAntigo(dict(d), tel)
 
     com_conversa = {t for t, l in leads.items() if (l.linha.get("agente") or "") not in SEM_CONVERSA}
+    if cfg.get("conversa_sem") is not None:
+        com_conversa = {t for t, l in leads.items() if (l.linha.get("agente") or "") not in cfg["conversa_sem"]}
     if dias := cfg.get("conversa_dias"):
         # Plano do Sousa & Costa (15/12): memória só de quem está ativo e mexeu nos últimos `dias`; o resto entra só
         # como registro (etapa, estado e datas), sem conversa.
