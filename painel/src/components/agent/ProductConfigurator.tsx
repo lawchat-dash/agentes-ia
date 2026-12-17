@@ -1,3 +1,4 @@
+import { useProdutoContrato } from "@/hooks/useZapsign";
 import { useState, useEffect, useRef } from "react";
 import { lerDadosDoEscritorio } from "@/components/dashboard/DadosEscritorio";
 import iconeLawChat from "@/assets/lawchat-icone.svg";
@@ -1364,8 +1365,12 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
 
   // Checklist da REVISÃO (passo 6): valida cada etapa. obrig=true bloqueia ativar.
   const zapCfg: any = (integrations as any)?.zapsign;
-  const zapStatus: "ok" | "pending" | "none" = zapCfg?.enabled ? (zapCfg.template_id ? "ok" : "pending") : "none";
-  const zapModelo = (zapCfg?.templates ?? []).find((m: any) => m.id === zapCfg?.template_id)?.name;
+  // 17/12 (dono, Sousa & Costa): o contrato configurado em Integrações › ZapSign (modelo do produto ou o padrão do
+  // escritório) vale aqui também; antes a tela só olhava o que ficou salvo no produto e mostrava "Não conectado".
+  const contratoServidor = useProdutoContrato(groupId ?? undefined);
+  const modeloServidor = contratoServidor.row ?? contratoServidor.padrao;
+  const zapStatus: "ok" | "pending" | "none" = zapCfg?.enabled ? (zapCfg.template_id ? "ok" : "pending") : modeloServidor ? "ok" : "none";
+  const zapModelo = (zapCfg?.templates ?? []).find((m: any) => m.id === zapCfg?.template_id)?.name ?? modeloServidor?.modelo_nome;
   // Áudio de objeção sem gravação: o motor tira o marcador vazio e o agente responde a objeção com o texto curto que já
   // vem logo abaixo dele no roteiro. Marcadores do resto do prompt são os materiais obrigatórios do roteiro.
   const marcadoresDeObjecao = new Set<string>();
