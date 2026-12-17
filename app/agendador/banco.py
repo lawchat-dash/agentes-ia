@@ -97,6 +97,42 @@ class RepoAgendador:
         async with self.pool.acquire() as conexao:
             return await token_helena(conexao, id_escritorio)
 
+    async def token_gerado_pela_conta(self, id_escritorio: str, gerar: Any) -> str | None:
+        """Escritório sem token: a conta é identificada pelo company id (id_conta_helena) e o token é gerado pelo
+        parceiro (`gerar(id_conta)`), guardado no cofre e em Integrações como no cadastro do escritório (dono, 17/12).
+        Trava por escritório na transação: dois servidores nunca geram dois tokens; quem chega depois lê o guardado."""
+        from app.banco.postgres import token_helena
+        async with self.pool.acquire() as conexao:
+            async with conexao.transaction():
+                await conexao.execute("select pg_advisory_xact_lock(hashtext('agentesia_token_helena:' || $1))",
+                                      str(id_escritorio))
+                ja = await token_helena(conexao, id_escritorio)
+                if ja:
+                    return ja
+                conta = await conexao.fetchval(
+                    "select id_conta_helena::text from agentesia_escritorios where id = $1::uuid", id_escritorio)
+                if not conta:
+                    return None
+                token = (await gerar(conta) or "").strip()
+                if not token:
+                    return None
+                nome = f"agentesia_helena_{id_escritorio}"
+                id_segredo = await conexao.fetchval(
+                    """select coalesce(
+                         (select id_segredo_vault from agentesia_integracoes where id_escritorio = $1::uuid and tipo = 'helena'),
+                         (select id from vault.decrypted_secrets where name = $2 limit 1))""", id_escritorio, nome)
+                if id_segredo:
+                    await conexao.execute("select vault.update_secret($1::uuid, $2)", id_segredo, token)
+                else:
+                    id_segredo = await conexao.fetchval("select vault.create_secret($1, $2)", token, nome)
+                await conexao.execute(
+                    """insert into agentesia_integracoes (id_escritorio, tipo, id_segredo_vault, final_segredo, config, situacao, testado_em)
+                       values ($1::uuid, 'helena', $2::uuid, $3, '{}'::jsonb, 'ok', now())
+                       on conflict (id_escritorio, tipo) do update set id_segredo_vault = excluded.id_segredo_vault,
+                         final_segredo = excluded.final_segredo, situacao = 'ok', erro = null, testado_em = now()""",
+                    id_escritorio, str(id_segredo), token[-4:])
+                return token
+
     async def canais(self, id_escritorio: str) -> list[dict[str, Any]]:
         return _lista(await self.pool.fetch(
             """select c.id_canal_helena as id, c.numero_normalizado as numero, c.tipo, c.ativo,

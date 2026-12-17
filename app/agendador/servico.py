@@ -28,6 +28,7 @@ log = logging.getLogger("agentesia.agendador")
 NOME_DO_WEBHOOK = "LawChat Mensagem Agendada"
 EVENTOS_DO_WEBHOOK = ["MESSAGE_RECEIVED", "MESSAGE_UPDATED"]
 TOKEN_CACHE_S = 300.0
+NOME_DO_TOKEN = "IA LawChat"          # mesmo nome do token gerado no cadastro do escritório (app/gestao/rotas.py)
 WEBHOOK_CONFERIDO_S = 6 * 3600.0
 LIMITE_ARQUIVO = 16 * 1024 * 1024          # o WhatsApp não entrega mais que isso
 LIMITE_ENTRADA = 60 * 1024 * 1024          # bruto antes de converter (vídeo do celular)
@@ -84,11 +85,29 @@ class Agendador:
         if guardado and agora - guardado[0] < TOKEN_CACHE_S:
             token = guardado[1]
         else:
-            token = await self.repo.token(id_escritorio)
+            token = await self.repo.token(id_escritorio) or await self._token_pelo_parceiro(id_escritorio)
             self._tokens[id_escritorio] = (agora, token)
         if not token:
             raise ErroAcesso("O escritório ainda não tem o token da LawChat cadastrado (Integrações).", 409)
         return self._helena_por_token(token, self.helena_url)
+
+    async def _token_pelo_parceiro(self, id_escritorio: str) -> str | None:
+        """Sem token cadastrado: gera pelo company id da conta com o token de parceiro (AGENTESIA_HELENA_TOKEN_PARCEIRO)."""
+        parceiro = (os.environ.get("AGENTESIA_HELENA_TOKEN_PARCEIRO") or "").strip()
+        if not parceiro or not hasattr(self.repo, "token_gerado_pela_conta"):
+            return None
+        from app.canal.helena_conta import HelenaParceiro
+
+        async def gerar(id_conta: str) -> str:
+            return await HelenaParceiro(parceiro, self.helena_url, http=self.http).criar_token(id_conta, NOME_DO_TOKEN)
+        try:
+            token = await self.repo.token_gerado_pela_conta(id_escritorio, gerar)
+        except ErroHelenaApi as erro:
+            log.warning("token da conta não gerado pelo parceiro (escritório %s): %s", id_escritorio, erro.motivo)
+            return None
+        if token:
+            log.info("token da LawChat gerado pelo company id da conta (escritório %s)", id_escritorio)
+        return token
 
     def esquecer_token(self, id_escritorio: str) -> None:
         self._tokens.pop(id_escritorio, None)
