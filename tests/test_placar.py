@@ -458,3 +458,35 @@ async def test_performance_dos_escritorios_pela_base_bate_com_a_consulta(ambient
     b = next(x for x in pela_base["escritorios"] if x["id"] == a["escritorio"])
     assert c["periodos"] == b["periodos"] and b["periodos"]["7d"]["assinados"] == 1
     assert [x["id"] for x in pela_consulta["escritorios"]] == [x["id"] for x in pela_base["escritorios"]]
+
+
+@pg
+async def test_contrato_pelo_card_que_foi_para_desqualificado_deixa_de_contar(ambiente):  # noqa: F811
+    """18/12 (dono: "Deixa de contar"): card assinado que depois foi para Desqualificado sai da conta; conferido
+    "assinou" ou contrato assinado na ZapSign pelo sistema continuam contando."""
+    from tests.test_relatorios import _card
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await _semear(cliente, pool, "Placar Desqualificou", f"Edu Desq {uuid.uuid4().hex[:6]}", "5531977770044")
+    await pool.execute("update agentesia_agentes set modo = 'producao' where id = $1::uuid", a["agente"])
+    await pool.execute("""insert into agentesia_lead_etapas (id_escritorio, id_lead, etapa_para, origem, criado_em)
+                          values ($1::uuid, $2::uuid, 'contrato_assinado', 'equipe_crm', now() - interval '3 hours')""",
+                       a["escritorio"], a["lead"])
+    card = f"c-{uuid.uuid4().hex[:8]}"
+    await _card(pool, a["escritorio"], card, "assinado", id_lead=a["lead"])
+
+    async def assinados():
+        return (await pl.calcular_placar(pool, "7d", a["escritorio"]))["kpis"]["assinados"]
+    assert await assinados() == 1
+    await pool.execute("update agentesia_crm_espelho set fase = 'desqualificado' where id_card_helena = $1", card)
+    assert await assinados() == 0
+    await pool.execute("""insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+                          values ($1::uuid, $2::uuid, 'contrato_conferido', 'info', 'lawchat', 'x', '{"assinou": true}'::jsonb)""",
+                       a["escritorio"], a["lead"])
+    assert await assinados() == 1
+    await pool.execute("delete from agentesia_eventos where id_lead = $1::uuid and tipo = 'contrato_conferido'", a["lead"])
+    await pool.execute(
+        """insert into agentesia_contratos (id_escritorio, id_lead, versao, dados, dados_hash, situacao, assinado_em)
+           values ($1::uuid, $2::uuid, 1, '{}'::jsonb, 'h', 'assinado', now())""", a["escritorio"], a["lead"])
+    assert await assinados() == 1

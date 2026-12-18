@@ -159,14 +159,20 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
         return (r.get("fase_card") == "contratos" and not r.get("link_zapsign") and not r["assinado"]
                 and not r.get("conversa_assinou") and r.get("conferido") is None)
 
+    def saiu_do_contrato(r: dict[str, Any]) -> bool:
+        # 18/12 (dono): o card foi para Desqualificado (ou Não assinou) sem contrato assinado no sistema nem conferido:
+        # deixa de contar (a mesma regra de _lead_sql) e não volta para a lista de conferir.
+        return (r.get("fase_card") in ("desqualificado", "nao_assinou") and not r["assinado"]
+                and r.get("conferido") is None)
+
     def no_contrato(r: dict[str, Any]) -> bool:
-        if so_card_em_contrato(r):
+        if so_card_em_contrato(r) or saiu_do_contrato(r):
             return False
         return bool(r.get("card_equipe_contrato")) or bool(r.get("conversa_assinou")) or r["assinado"]
 
     # 11/12 (dono): contrato gerado pela IA e assinado é da IA ("só IA"); aqui ficam só os fechados pela equipe (card na
     # etapa de contrato ou conferido "assinou") sem contrato da IA, para o mesmo lead não contar nos dois.
-    ajuda = [r for r in ajuda if not so_card_em_contrato(r)]
+    ajuda = [r for r in ajuda if not so_card_em_contrato(r) and not saiu_do_contrato(r)]
     fechou = [r for r in equipe if not r["assinado"] and (r.get("conferido") is True
               or (r.get("conferido") is None and r["fase_na_entrada"] != "assinado" and no_contrato(r)))]
     conversao: dict[str, list[int]] = {}

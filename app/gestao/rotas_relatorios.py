@@ -239,7 +239,12 @@ def _lead_sql(onde: str, extra: str = "") -> str:
     -- em "assinado" (histórico, etapa do lead ou card da Helena) vale na data MAIS ANTIGA em que apareceu assinado (o
     -- card do Gasparotto assinado em março contava no dia da migração); "já assinei" na conversa só vale com o card já
     -- em Assinatura ou Assinado (link mandado); sem isso fica para a equipe conferir.
+    -- 18/12 (dono): contrato contado pelo card e cujo card foi DEPOIS para Desqualificado (ou Não assinou) deixa de
+    -- contar. O assinado na ZapSign pelo sistema e o conferido "assinou" continuam valendo.
     cross join lateral (select case when b.conferido is false and b.k_assinado is null then null
+                                    when b.k_assinado is null and b.conferido is not true
+                                         and b.fase_card in ('desqualificado', 'nao_assinou')
+                                         and coalesce(b.h_assinado <= b.card_em, true) then null
                                     else coalesce(b.k_assinado,
                                         least(b.h_assinado,
                                               case when b.fase_atual = 'assinado' then b.atualizado_em end,
