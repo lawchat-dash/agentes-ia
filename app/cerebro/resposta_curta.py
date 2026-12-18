@@ -402,6 +402,7 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
 # é só para não aceitar um fato que caiu do céu.
 ASSUNTO: dict[str, re.Pattern[str]] = {
     "aposentado": _re(r"\baposent\w*"),
+    "aposentadoria_pedida": _re(r"\baposent\w*"),
     # Só "advogado" e afins: "Seu escritório é...?" na fala do lead gravava advogado=sim (lote 2 do teste real, 28/11).
     "tem_advogado_no_caso": _re(rf"\b(?:{ADVOGADO}|adv|doutor\w*|dra|defensoria)\b"),
     # AA P21: o lead chama o auxílio-acidente de pecúlio, auxílio vitalício, meio salário, metade do salário até aposentar.

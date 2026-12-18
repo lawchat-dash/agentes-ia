@@ -2031,6 +2031,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("closer_barrado_sem_documento", "aviso", "lawchat",
                                      "Acidente antigo sem a resposta do documento médico: a IA não foi ao Closer e "
                                      "perguntou o documento.", etapa=etapa))
+    if not destino and saida.contexto.get("desqualificacao_no_closer") == "confirmar" \
+            and (chave_conf := str(saida.contexto.get("desqualificacao_a_confirmar") or "")) \
+            and _pergunta_ignora_a_confirmacao(mensagens, chave_conf):
+        # 18/12 (Coelho 045c91de): "Tenho não" ao documento médico (no Coelho desqualifica) e a IA, orientada a confirmar,
+        # perguntou da carteira. A pergunta da resposta troca pela confirmação do motivo.
+        mensagens = [m for m in mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
+        mensagens = mensagens + [{"tipo": "texto", "texto": "Só pra eu não errar: "
+                                  + PERGUNTA_DO_MOTIVO.get(chave_conf, "é isso mesmo?")}]
+        saida.eventos.append(_evento("confirmacao_de_desqualificar_imposta", "aviso", "lawchat",
+                                     "O lead disse algo que desqualifica e a IA perguntou outra coisa: a pergunta virou a "
+                                     "confirmação do motivo.", etapa=etapa, motivo=chave_conf))
     if destino == "closer" and "saida_depois_do_acidente" in persistentes:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
@@ -9512,6 +9523,16 @@ _PEDE_ESCLARECIMENTO = re.compile(r"\b(?:nao entendi|nao entendo|nao compreendi|
                                   r"explica\w*|o que (?:e|significa|quer dizer))\b")
 # A resposta pede alguma coisa (pergunta ou pedido no imperativo). Sem pedido (fecho do desqualificado, "por nada!"),
 # repetir não é o laço de pedir de novo um dado já respondido.
+def _pergunta_ignora_a_confirmacao(mensagens: list[dict[str, Any]], chave: str) -> bool:
+    """A resposta tem pergunta e nenhuma delas toca no assunto do motivo a confirmar (ex.: carteira em vez do documento)."""
+    from app.cerebro import resposta_curta
+
+    padrao = resposta_curta.ASSUNTO.get(chave)
+    perguntas = [normalizar_texto(str(m.get("texto") or "")) for m in mensagens
+                 if m.get("tipo") == "texto" and "?" in str(m.get("texto") or "")]
+    return bool(padrao is not None and perguntas and not any(padrao.search(p) for p in perguntas))
+
+
 def _resposta_pede_algo(mensagens: list[dict[str, Any]]) -> bool:
     """A resposta ainda espera o lead: tem pergunta ou pedido (envie, me diga, confirme...)."""
     textos = [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]
@@ -10819,6 +10840,7 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
         chave = str(novo["chave"])
         _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, chave)
         saida.contexto["desqualificacao_no_closer"] = "confirmar"
+        saida.contexto["desqualificacao_a_confirmar"] = chave
         return ORIENTACAO_CONFIRMAR_NO_CLOSER.format(
             rotulo=ROTULO_DO_MOTIVO.get(chave, chave.replace("_", " ")), trecho=str(novo.get("trecho") or "")[:120],
             pergunta=PERGUNTA_DO_MOTIVO.get(chave, "é isso mesmo?"))
@@ -10924,6 +10946,7 @@ def _motivo_que_veio_do_sdr(entrada: Entrada, config: dict[str, Any], saida: Sai
     _gravar_controle(saida, MARCA_DESQ_DO_SDR_CONFERIDA, chave)
     _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, chave)
     saida.contexto["desqualificacao_no_closer"] = "confirmar"
+    saida.contexto["desqualificacao_a_confirmar"] = chave
     return ORIENTACAO_CONFIRMAR_DO_SDR.format(
         rotulo=ROTULO_DO_MOTIVO.get(chave, chave.replace("_", " ")),
         pergunta=PERGUNTA_DO_MOTIVO.get(chave, "é isso mesmo?"))

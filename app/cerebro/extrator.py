@@ -460,8 +460,10 @@ _NAO_QUE_NAO_DESQUALIFICA = frozenset({"tem_advogado_no_caso", "aposentado"})
 # 17/12 (noite): "Sim" à pergunta da carteira virou documento_medico = sim (Meire 1ae8603d); "Comecei 05.06.80" e
 # "Tem 13 anos que estou procurando meus direitos" viraram a demissão de 1980 e o lead com CLT foi desqualificado
 # (Cleyton 38364377).
+# 18/12 (Sousa & Costa d8bc1afb): "dei entrada" respondendo ao auxílio-doença gravou aposentadoria_pedida=sim e o lead
+# foi desqualificado. A aposentadoria pedida só vale com "aposent..." na fala ou na pergunta antes dela.
 _SEMPRE_NO_ASSUNTO = frozenset({"auxilio_doenca", "documento_medico", "demissao_ano", "demissao_mes",
-                                "demissao_ha_muitos_anos"})
+                                "demissao_ha_muitos_anos", "aposentadoria_pedida"})
 
 
 def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: list[str],
