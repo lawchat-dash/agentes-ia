@@ -233,3 +233,20 @@ async def test_ja_era_lead_sem_card_ganha_card_e_etiqueta(e2e: Cenario, helena_a
     depois = [c for c in e2e.helena.chamadas if c["metodo"] == "POST" and c["caminho"] == "/crm/v2/panel/card"]
     assert len(depois) == antes + 1 and depois[-1]["corpo"]["stepId"] == "col-sdr"
     assert [c for c in e2e.helena.chamadas if c["caminho"] == "/core/v1/contact"]
+
+
+async def test_lead_importado_do_n8n_sem_mensagem_e_ja_era_lead(e2e: Cenario, helena_abre_sessao):
+    """18/12 (Sousa & Costa, Givanilde): lead trazido do n8n, sem mensagem no nosso banco e com a IA desligada pela
+    equipe, não recebe a 1ª mensagem como se fosse novo: só a nota, a etiqueta e o card (se faltar)."""
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!", "Em que mês e ano aconteceu o acidente?")
+    lead = await e2e.repo.achar_ou_criar_lead(
+        escritorio=await e2e.repo.escritorio(e2e.ids["escritorio"]), canal=await e2e.repo.canal_por_numero(e2e.ids["escritorio"], e2e.ids["numero_canal"]),
+        agente=await e2e.repo.agente_do_canal((await e2e.repo.canal_por_numero(e2e.ids["escritorio"], e2e.ids["numero_canal"])).id),
+        telefone=e2e.telefone, id_sessao=None, nome="Carla")
+    await e2e.pool.execute("""update agentesia_leads set origem = '{"importado_de": "n8n"}'::jsonb, estado = 'pausado',
+                              motivo_estado = 'desativada_pela_equipe' where id = $1::uuid""", lead.id)
+    id_link = await _link(e2e)
+    r = await _postar(e2e, id_link, _quiz(e2e, "Imp001"))
+    assert r["feito"] == "ja_era_lead" and r["id_lead"] == lead.id
+    assert not [c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]
+    assert not e2e.pedidos("etapa")

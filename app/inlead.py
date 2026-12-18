@@ -487,14 +487,22 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
 
     # Já é lead neste número (já conversou): não começa conversa nova; nota com as respostas, se houver atendimento.
     existente = await pool.fetchrow(
+        # 18/12 (Sousa & Costa, Givanilde): lead importado do n8n (sem mensagens no nosso banco), em Closer e com a IA
+        # desligada pela equipe recebeu a mensagem aprovada como se fosse novo. Já era lead também quem veio do n8n,
+        # quem está pausado/arquivado ou fora da 1ª etapa, e o lead em outro número do mesmo agente (031).
         """select l.id::text as id, l.id_sessao_helena,
                   exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor in ('lead', 'ia', 'humano'))
+                  or coalesce(l.origem->>'importado_de', '') <> ''
+                  or l.estado <> 'ativo'
+                  or coalesce((select not e.principal from agentesia_agente_etapas e where e.id = l.id_etapa), false)
                     as conversou
              from agentesia_leads l join agentesia_contatos ct on ct.id = l.id_contato
-            where l.id_canal = $1::uuid and ct.id_escritorio = $2::uuid
+            where (l.id_canal = $1::uuid
+                   or l.id_canal in (select v.id_canal from agentesia_v_agente_canais v where v.id_agente = $4::uuid))
+              and ct.id_escritorio = $2::uuid
               and ct.telefone_normalizado = any($3::text[])
-            order by l.criado_em desc limit 1""",
-        canal.id, escritorio.id, _com_e_sem_nono(f.telefone))
+            order by (l.id_canal = $1::uuid) desc, l.criado_em desc limit 1""",
+        canal.id, escritorio.id, _com_e_sem_nono(f.telefone), str(agente.id))
     nota = nota_para_equipe(f, ln.get("nome"))
     if existente and existente["conversou"]:
         await _marcar(pool, id_recebido, "ja_era_lead", "Já conversava com o escritório: a IA não abriu conversa nova.",
