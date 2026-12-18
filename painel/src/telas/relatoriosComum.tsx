@@ -1422,7 +1422,7 @@ export function FunilCompacto({ etapas }: { etapas: EtapaFunil[] }) {
     <section className={cn(CARTAO_LIMPO, "h-full")} aria-label="Funil de vendas">
       <header className="mb-4 flex items-baseline justify-between gap-2">
         <h3 className="text-[15px] font-semibold text-slate-900">Funil de Vendas</h3>
-        <span className="text-[11px] text-slate-400">conversão entre etapas</span>
+        <span className="text-[11px] text-slate-400">quem entrou no período · conversão entre etapas</span>
       </header>
       {etapas.length === 0 || etapas.every((e) => !e.chegaram) ? <p className="py-6 text-center text-sm text-slate-400">Nenhum lead entrou no período escolhido.</p> : (
         <div className="space-y-3">

@@ -477,7 +477,8 @@ export function TelaAdminPlacar() {
               dica="Leads desqualificados no período (dia em que a IA ou a equipe tirou do perfil)." />
             <Kpi rotulo="Taxa de conversão" valor={pct(dados.kpis.conversao)} sub="assinados / leads" icone={TrendingUp} cor="#8b5cf6" variacao={dados.variacoes.conversao}
               dica="Contratos assinados no período ÷ leads que entraram no período." />
-            <Kpi rotulo="Eficiência" valor={pct(dados.kpis.eficiencia)} sub={`${pct(dados.kpis.qualificado_pct)} qualificados`} icone={Gauge} cor="#0f766e" />
+            <Kpi rotulo="Eficiência" valor={pct(dados.kpis.eficiencia)} sub={`${pct(dados.kpis.qualificado_pct)} qualificados`} icone={Gauge} cor="#0f766e"
+              dica="Dos leads que entraram no período e passaram do SDR (sem os desqualificados), quantos assinaram." />
             <Kpi rotulo="Conversas sem erro da IA" valor={pct(dados.kpis.sem_defeito_pct, 0)} sub={`${num(dados.kpis.conversas - dados.kpis.com_defeito)} de ${num(dados.kpis.conversas)} conversas limpas`} icone={ShieldCheck} cor="#16a34a" variacao={dados.variacoes.sem_defeito_pct} />
             <Kpi rotulo="Custo por lead" valor={reais(dados.kpis.custo_por_lead_brl)} sub={`${reais(dados.kpis.custo_brl)} no período`} icone={CircleDollarSign} cor="#d97706" variacao={dados.variacoes.custo_por_lead_brl} menorMelhor />
           </div>

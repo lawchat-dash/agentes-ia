@@ -492,3 +492,24 @@ async def test_varredura_le_todos_os_paineis_responsavel_e_etiquetas(ambiente): 
     assert linhas[f"b-{m}"]["fase"] == "desqualificado" and linhas[f"b-{m}"]["titulo_painel"] == "Pós-venda"
     # de novo, igual: nada muda
     assert (await rc.varrer_escritorio(pool, id_esc, falsa))["mudados"] == 0
+
+
+@pg
+async def test_dashboard_do_cliente_com_contrato_de_lead_que_entrou_antes(ambiente):  # noqa: F811
+    """18/12 (Hugo): 2 leads novos que passaram do SDR e 3 contratos no período davam eficiência e funil de 150%. O
+    contrato do lead antigo conta no total e aparece como "de antes"; funil e eficiência só olham quem entrou."""
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(rel.api)
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    s = await _semear(cliente, pool, f"Antes {uuid.uuid4().hex[:5]}")
+    velho = datetime.now(timezone.utc) - timedelta(days=90)
+    await pool.execute("update agentesia_leads set criado_em = $2 where id = $1::uuid", s["d"], velho)
+    await pool.execute(
+        """insert into agentesia_contratos (id_escritorio, id_lead, versao, dados, dados_hash, situacao, assinado_em)
+           values ($1::uuid, $2::uuid, 9, '{}'::jsonb, 'h9', 'assinado', now())""", s["escritorio"], s["d"])
+    k = (await cliente.get("/api/relatorios/dashboard", headers=s["h"])).json()
+    assert (k["kpis"]["leads"], k["kpis"]["assinados"], k["kpis"]["assinados_antes"]) == (3, 2, 1)
+    assert k["kpis"]["eficiencia"] <= 100
+    n = [e["chegaram"] for e in k["funil"]]
+    assert n == sorted(n, reverse=True) and n[0] == 3 and n[-1] == 1

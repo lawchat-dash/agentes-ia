@@ -500,11 +500,15 @@ def totais_mov(ini: str, fim: str, filtro: str = "") -> str:
     período; qualificados, contratos, assinados e desqualificados: quem chegou lá no período (dono, 14/12)."""
     e, a = _no("criado_em", ini, fim), _no("assinado_em", ini, fim)
     q = _no("em_n2", ini, fim)
-    funil = [f"count(*) filter (where {e})::int as n1", f"count(*) filter (where {q})::int as n2",
-             f"count(*) filter (where {_no('em_n3', ini, fim)})::int as n3",
-             f"count(*) filter (where {_no('em_n4', ini, fim)})::int as n4", f"count(*) filter (where {a})::int as n5"]
+    # 18/12 (dono; Hugo com 150% de Contratos para Assinatura): o funil segue os leads que ENTRARAM no período até onde
+    # cada um chegou (como no Placar). Cada etapa contém a seguinte: nunca passa de 100%.
+    funil = [f"count(*) filter (where {e})::int as n1", f"count(*) filter (where {e} and (nivel >= 2 or analise))::int as n2",
+             *[f"count(*) filter (where {e} and nivel >= {i})::int as n{i}" for i in (3, 4)],
+             f"count(*) filter (where {e} and assinado)::int as n5"]
     agora = [f"count(*) filter (where {e} and fase_atual = '{f}' and not desq)::int as a_{f}" for f, _ in FUNIL[:-1]]
     return f"""select count(*) filter (where {e})::int as leads, count(*) filter (where {a})::int as assinados,
+       count(*) filter (where {a} and not {e})::int as assinados_antes,
+       count(*) filter (where {e} and (nivel >= 2 or analise) and not desq)::int as avancaram,
        count(*) filter (where {_no('desq_em', ini, fim)})::int as desqualificados,
        count(*) filter (where {q} and not desq)::int as qualificados,
        count(*) filter (where {_no('em_n4', ini, fim)})::int as confeccionados,
@@ -685,7 +689,10 @@ async def _calcular_dashboard(pool: Any, id_escritorio: str, f: Filtros) -> dict
     totais = _json(linha["totais"], {}) or {}
     leads = int(totais.get("leads") or 0)
     assinados = int(totais.get("assinados") or 0)
-    base_eficiencia = leads - int(totais.get("ainda_sdr") or 0) - int(totais.get("desqualificados") or 0)
+    # 18/12: eficiência = dos leads que entraram no período e passaram do SDR, quantos assinaram (mesmos leads em cima e
+    # embaixo; antes misturava contrato de lead antigo com lead novo e dava 150% no Hugo).
+    avancaram = int(totais.get("avancaram") or 0)
+    assinaram_da_safra = int(totais.get("n5") or 0)
 
     # Série por dia (dias sem nada aparecem com zero).
     por_dia: dict[str, dict[str, Any]] = {d: {"dia": d, "leads": 0, "assinados": 0, "respostas_ia": 0, "mensagens_lead": 0,
@@ -763,7 +770,10 @@ async def _calcular_dashboard(pool: Any, id_escritorio: str, f: Filtros) -> dict
             cards["assinados"] = assinados
             cards["assinados_variacao"] = variacao(assinados, ant.get("assinados", 0))
             cards["conversao"] = _pct(assinados, cards["total"])
-            cards["eficiencia"] = _pct(assinados, cards.get("avancaram") or 0)
+            cards["assinados_antes"] = int(totais.get("assinados_antes") or 0)
+            # o "antes" pela mesma conta do atual (a eficiência fica a dos cards: assinados ÷ passaram do SDR)
+            if cards["conversao_anterior"] is not None:
+                cards["conversao_anterior"] = _pct(ant.get("assinados", 0), cards["total_anterior"])
     for x in por_dia.values():
         x.setdefault("cards", 0)
     return {
@@ -775,7 +785,8 @@ async def _calcular_dashboard(pool: Any, id_escritorio: str, f: Filtros) -> dict
             "assinados": assinados, "assinados_variacao": variacao(assinados, ant.get("assinados", 0)),
             "conversao": _pct(assinados, leads),
             "conversao_anterior": _pct(ant.get("assinados", 0), ant.get("leads", 0)),
-            "eficiencia": _pct(assinados, base_eficiencia),
+            "assinados_antes": int(totais.get("assinados_antes") or 0),
+            "eficiencia": _pct(assinaram_da_safra, avancaram),
             "qualificados": int(totais.get("qualificados") or 0),
             "qualificados_pct": _pct(int(totais.get("qualificados") or 0), leads),
             "desqualificados": int(totais.get("desqualificados") or 0),
@@ -878,7 +889,7 @@ select {_um(totais_sql)} as totais,
     qualificados, avancaram = int(t.get("qualificados") or 0), int(t.get("avancaram") or 0)
     funil = _funil({**t, **{f"a_{fase}": por_fase.get(fase, 0) for fase, _ in FUNIL}}, total)
     return {
-        "total": total, "total_variacao": variacao(total, ant.get("total", 0)),
+        "total": total, "total_anterior": int(ant.get("total") or 0), "total_variacao": variacao(total, ant.get("total", 0)),
         "assinados": assinados, "assinados_variacao": variacao(assinados, ant.get("assinados", 0)),
         "conversao": _pct(assinados, total), "conversao_anterior": _pct(ant.get("assinados", 0), ant.get("total", 0)),
         "eficiencia": _pct(assinados, avancaram), "avancaram": avancaram,

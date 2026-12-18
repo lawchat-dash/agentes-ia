@@ -472,13 +472,15 @@ def _contagens(linhas: list[dict[str, Any]], de: datetime, ate: datetime) -> dic
     desqualificados = o que ACONTECEU no período, de qualquer lead (dono, 14/12). assinados_antes = assinados no período
     por lead que entrou antes dele (por isso um escritório pode ter contrato sem lead novo)."""
     c = {"leads": 0, "assinados": 0, "assinados_antes": 0, "desq": 0, "qualificados": 0, "confeccionados": 0,
-         "ainda_sdr": 0, "em_movimento": 0}
+         "ainda_sdr": 0, "em_movimento": 0, "avancaram": 0, "assinados_safra": 0}
     for r in linhas:
         novo = _em(r["criado_em"], de, ate)
         assinou = _em(r["assinado_em"], de, ate)
         c["leads"] += novo
         c["assinados"] += assinou
         c["assinados_antes"] += assinou and not novo
+        c["avancaram"] += novo and (r["nivel"] >= 2 or r["analise"]) and not r["desq"]
+        c["assinados_safra"] += novo and r["assinado_em"] is not None
         c["desq"] += _em(r["desq_em"], de, ate)
         c["qualificados"] += _em(r["em_n2"], de, ate) and not r["desq"]
         c["confeccionados"] += _em(r["em_n4"], de, ate)
@@ -615,12 +617,13 @@ def calcular_da_base(base: Any, periodo: str, escritorio: str | None, agora: dat
         cus, tokens = _custo_por(base, de, ate, leads_ok)
         usd = round(sum(cus.values()), 4)
         leads, assinados, desq = t["leads"], t["assinados"], t["desq"]
-        base_ef = leads - t["ainda_sdr"] - desq
+        # eficiência: dos leads que entraram e passaram do SDR, quantos assinaram (mesmos leads, nunca passa de 100%)
+        avancaram, da_safra = t["avancaram"], t["assinados_safra"]
         r = resumo.get(janela) or {}
         return {
             "leads": leads, "assinados": assinados, "assinados_antes": t["assinados_antes"],
             "em_movimento": t["em_movimento"], "confeccionados": t["confeccionados"], "desqualificados": desq,
-            "conversao": _pct(assinados, leads), "eficiencia": _pct(assinados, base_ef) if base_ef > 0 else None,
+            "conversao": _pct(assinados, leads), "eficiencia": _pct(da_safra, avancaram),
             "qualificados": t["qualificados"], "qualificado_pct": _pct(t["qualificados"], leads),
             "conversas": int(r.get("conversas") or 0), "com_defeito": int(r.get("com_defeito") or 0),
             "com_defeito_aberto": int(r.get("com_defeito_aberto") or 0),

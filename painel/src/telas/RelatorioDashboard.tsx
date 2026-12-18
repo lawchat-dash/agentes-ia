@@ -36,6 +36,8 @@ import {
 
 interface CardsCrm {
   total: number; total_variacao: number | null; assinados: number; assinados_variacao: number | null;
+  /** assinados no período por lead que entrou antes dele (18/12) */
+  assinados_antes?: number;
   conversao: number | null; conversao_anterior: number | null; eficiencia: number | null; avancaram: number;
   qualificados: number; qualificados_pct: number | null; desqualificados: number; desqualificados_pct: number | null;
   por_fase: { fase: string; nome: string; total: number; pct: number | null }[];
@@ -47,7 +49,7 @@ interface Dashboard {
   cards: CardsCrm | null;
   periodo: { de: string; ate: string; dias: number };
   kpis: {
-    leads: number; leads_variacao: number | null; assinados: number; assinados_variacao: number | null;
+    leads: number; leads_variacao: number | null; assinados: number; assinados_variacao: number | null; assinados_antes?: number;
     conversao: number | null; conversao_anterior: number | null; eficiencia: number | null;
     qualificados: number; qualificados_pct: number | null; desqualificados: number; desqualificados_pct: number | null;
     ativos: number; pausados: number; encerrados: number; com_origem: number;
@@ -1169,7 +1171,7 @@ function FaixaIA({ d }: { d: Dashboard }) {
       { rotulo: "Custo por Lead", valor: k.custo_por_lead, formatar: fmtBRL, icone: Gauge, sub: "custo da IA ÷ leads", prefixoDia: "até",
         dica: <Dica texto="Custo da IA ÷ leads que entraram no período. Na curva: o valor acumulado até cada dia." />, serie: porLead },
       { rotulo: "Custo por Contrato", valor: k.custo_por_contrato, formatar: fmtBRL, icone: FileSignature, sub: `${fmtNum(k.assinados)} contratos (equipe + IA)`, prefixoDia: "até",
-        dica: <Dica texto="Custo da IA ÷ contratos assinados pelos leads do período. Na curva: o valor acumulado até cada dia." />, serie: porContrato },
+        dica: <Dica texto="Custo da IA ÷ contratos assinados no período. Na curva: o valor acumulado até cada dia." />, serie: porContrato },
     ];
   }, [d.serie, k]);
   return <FaixaMetricas metricas={metricas} />;
@@ -1180,7 +1182,7 @@ function TaxasDoPeriodo({ d }: { d: Dashboard }) {
   const k = d.kpis, c = d.cards, ia = d.ia;
   const taxas = [
     { rotulo: "Lead qualificado", valor: c ? c.qualificados_pct : k.qualificados_pct, sub: `${fmtNum(c ? c.qualificados : k.qualificados)} qualificados` },
-    { rotulo: "Conversão", valor: c ? c.conversao : k.conversao, sub: c ? "cards → assinado" : "leads → assinado",
+    { rotulo: "Conversão", valor: c ? c.conversao : k.conversao, sub: c ? "contratos ÷ cards do período" : "contratos ÷ leads do período",
       referencia: (c ? c.conversao_anterior : k.conversao_anterior) != null ? { valor: (c ? c.conversao_anterior : k.conversao_anterior)!, rotulo: "antes" } : null },
     { rotulo: "Eficiência", valor: c ? c.eficiencia : k.eficiencia, sub: "assinados ÷ passaram do SDR" },
     { rotulo: "Respondidos pela IA", valor: ia.turnos ? (ia.respondidos / ia.turnos) * 100 : null, sub: `${fmtNum(ia.respondidos)} de ${fmtNum(ia.turnos)} atendimentos` },
@@ -1245,17 +1247,20 @@ function Conteudo({ d, anuncios, abrirAnuncio, pedirImportacao, pedindo, filtran
 }) {
   const k = d.kpis, c = d.cards;
   const modo = c?.modo === "atualizacao" ? "atualizados" : "criados";
+  const antes = (c ? c.assinados_antes : k.assinados_antes) ?? 0;
+  const subContratos = antes ? `${fmtNum(antes)} de ${antes === 1 ? "lead que entrou" : "leads que entraram"} antes` : "assinados no período";
+  const dicaContratos = "Contratos assinados dentro do período, no dia da assinatura, mesmo que o lead tenha entrado antes: assinado na ZapSign, card em contrato assinado, card movido para contrato pela equipe, ou conferido.";
   // Linha 1: pelos cards do CRM (como o original); conta sem cards espelhados: pelos leads da IA.
   const linha1: Indicador[] = c ? [
     { rotulo: "Cards Totais (no painel)", valor: c.total, sub: c.todo_periodo ? "todo o período" : `${modo} no período`,
       dica: "Cards do painel do CRM (todos os painéis da conta, sem os arquivados), pela data escolhida em Modo.", icone: Layers,
       cor: ["#60a5fa", "#2563eb"], curva: CURVAS.sobe, variacao: c.total_variacao },
-    { rotulo: "Contratos Assinados", valor: c.assinados, sub: "cards em contrato assinado", dica: "Cards que estão numa coluna de contrato assinado.", icone: Trophy,
+    { rotulo: "Contratos Assinados", valor: c.assinados, sub: subContratos, dica: dicaContratos, icone: Trophy,
       cor: ["#4ade80", "#16a34a"], curva: CURVAS.arco, corValor: true, variacao: c.assinados_variacao, destaque: true },
-    { rotulo: "Taxa de Conversão", valor: c.conversao ?? 0, tipo: "pct", sub: c.conversao_anterior != null ? `Total → Fechado (antes ${fmtPct(c.conversao_anterior)})` : "Total → Fechado",
-      dica: "Cards em contrato assinado ÷ cards totais.", icone: TrendingUp, cor: ["#a78bfa", "#7c3aed"], curva: CURVAS.onda },
-    { rotulo: "Taxa de Eficiência", valor: c.eficiencia ?? 0, tipo: "pct", sub: "Assinados / Avançaram do SDR",
-      dica: `Cards assinados ÷ cards que passaram do SDR (${fmtNum(c.avancaram)}: todas as etapas menos SDR, Desqualificado e colunas fora do funil).`,
+    { rotulo: "Taxa de Conversão", valor: c.conversao, tipo: "pct", sub: c.conversao == null ? "sem card novo no período" : c.conversao_anterior != null ? `Total → Fechado (antes ${fmtPct(c.conversao_anterior)})` : "Total → Fechado",
+      dica: "Contratos assinados no período ÷ cards totais do período.", icone: TrendingUp, cor: ["#a78bfa", "#7c3aed"], curva: CURVAS.onda },
+    { rotulo: "Taxa de Eficiência", valor: c.eficiencia, tipo: "pct", sub: "Assinados / Avançaram do SDR",
+      dica: `Dos cards do período que passaram do SDR, quantos estão em contrato assinado (passaram: ${fmtNum(c.avancaram)}: todas as etapas menos SDR, Desqualificado e colunas fora do funil).`,
       icone: Target, cor: ["#22d3ee", "#0891b2"], curva: CURVAS.suave },
     { rotulo: "% Lead Qualificado", valor: c.qualificados_pct ?? 0, tipo: "pct", sub: `${fmtNum(c.qualificados)} qualificados`,
       dica: "Cards em Closer, Análise Manual, Confecção de Contrato, Aguardando Assinatura ou Contrato Assinado ÷ cards totais.",
@@ -1263,11 +1268,11 @@ function Conteudo({ d, anuncios, abrirAnuncio, pedirImportacao, pedindo, filtran
   ] : [
     { rotulo: "Leads no período", valor: k.leads, sub: `${fmtNum(k.com_origem)} de anúncio ou UTM`, dica: "Leads que entraram no período (primeiro contato). Esta conta ainda não tem cards do CRM conferidos.", icone: Users,
       cor: ["#60a5fa", "#2563eb"], curva: CURVAS.sobe, variacao: k.leads_variacao },
-    { rotulo: "Contratos Assinados", valor: k.assinados, sub: "contratos assinados", dica: "Leads do período que já assinaram o contrato.", icone: Trophy,
+    { rotulo: "Contratos Assinados", valor: k.assinados, sub: subContratos, dica: dicaContratos, icone: Trophy,
       cor: ["#4ade80", "#16a34a"], curva: CURVAS.arco, corValor: true, variacao: k.assinados_variacao, destaque: true },
-    { rotulo: "Taxa de Conversão", valor: k.conversao ?? 0, tipo: "pct", sub: k.conversao_anterior != null ? `Total → Assinado (antes ${fmtPct(k.conversao_anterior)})` : "Total → Assinado",
-      dica: "Contratos assinados ÷ leads do período.", icone: TrendingUp, cor: ["#a78bfa", "#7c3aed"], curva: CURVAS.onda },
-    { rotulo: "Taxa de Eficiência", valor: k.eficiencia ?? 0, tipo: "pct", sub: "Assinados / Avançaram do SDR", dica: "Contratos assinados ÷ leads que passaram do SDR (sem os desqualificados).", icone: Target,
+    { rotulo: "Taxa de Conversão", valor: k.conversao, tipo: "pct", sub: k.conversao == null ? "sem lead novo no período" : k.conversao_anterior != null ? `Total → Assinado (antes ${fmtPct(k.conversao_anterior)})` : "Total → Assinado",
+      dica: "Contratos assinados no período ÷ leads que entraram no período.", icone: TrendingUp, cor: ["#a78bfa", "#7c3aed"], curva: CURVAS.onda },
+    { rotulo: "Taxa de Eficiência", valor: k.eficiencia, tipo: "pct", sub: "Assinados / Avançaram do SDR", dica: "Dos leads que entraram no período e passaram do SDR (sem os desqualificados), quantos assinaram.", icone: Target,
       cor: ["#22d3ee", "#0891b2"], curva: CURVAS.suave },
     { rotulo: "% Lead Qualificado", valor: k.qualificados_pct ?? 0, tipo: "pct", sub: `${fmtNum(k.qualificados)} qualificados`, dica: "Leads que chegaram ao Closer ou além ÷ leads do período.", icone: UserCheck,
       cor: ["#fbbf24", "#d97706"], curva: CURVAS.firme },
