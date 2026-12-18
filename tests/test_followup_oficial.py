@@ -247,3 +247,15 @@ def test_tempo_no_nome_do_modelo():
     assert regras.horas_do_nome("[CLOSER]_Mensagem02_24horas_Lawchat") == 24
     assert regras.horas_do_nome("[CONTRATO]_Mensagem01_15Dias_Lawchat") == 360
     assert regras.horas_do_nome("164 Podemos retomar a nossa conversa hoje") is None
+
+
+def test_limite_de_mensagens_e_por_numero():
+    """18/12 (Sousa & Costa): 5 números com 16 mensagens no SDR. O limite na soma deixava o 2025, o 6225 e o 8892 sem
+    nenhuma, e o follow-up deles falhava como "sem mensagem aprovada"."""
+    lista = [{"id": f"{n}-{i}", "texto": "oi", "canal": f"c{n}"} for n in range(5) for i in range(16)]
+    config = {"oficial": {"por_etapa": {"sdr": lista}}}
+    lidas = regras.Config.de(config).oficial_por_etapa["sdr"]
+    assert [sum(1 for m in lidas if m["canal"] == f"c{n}") for n in range(5)] == [16] * 5
+    assert len(regras.validar(config)["oficial"]["por_etapa"]["sdr"]) == 80
+    muitas = [{"id": f"x{i}", "texto": "oi", "canal": "c1"} for i in range(40)]
+    assert len(regras.validar({"oficial": {"por_etapa": {"sdr": muitas}}})["oficial"]["por_etapa"]["sdr"]) == 30

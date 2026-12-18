@@ -193,17 +193,19 @@ class Config:
         return etapa in self.etapas if self.etapas else etapa in etapas_de_conversa
 
 
-MAX_MENSAGENS_POR_ETAPA = 30      # 17/12: agente com vários números (até ~6 por número)
+MAX_MENSAGENS_POR_ETAPA = 30      # por número: 18/12, 5 números com 16 cada no SDR; o limite na soma apagava os últimos
 JANELA_OFICIAL_H = 24                # depois disso, sem o lead escrever, o número oficial só aceita mensagem aprovada
 
 
 def _por_etapa_oficial(bruto: Any) -> dict[str, list[dict[str, str]]]:
-    """{"sdr": [{"id": "...", "texto": "..."}]} limpo: ids únicos, no máximo MAX_MENSAGENS_POR_ETAPA por etapa."""
+    """{"sdr": [{"id": "...", "texto": "..."}]} limpo: ids únicos, no máximo MAX_MENSAGENS_POR_ETAPA por
+    etapa em cada número (as sem número contam juntas)."""
     if not isinstance(bruto, dict):
         return {}
     limpo: dict[str, list[dict[str, str]]] = {}
     for etapa, itens in bruto.items():
         vistos: set[str] = set()
+        por_canal: dict[str, int] = {}
         lista = []
         for item in itens if isinstance(itens, list) else []:
             item = {"id": item} if isinstance(item, str) else item
@@ -225,9 +227,12 @@ def _por_etapa_oficial(bruto: Any) -> dict[str, list[dict[str, str]]]:
                     saida["horas"] = max(0.0, min(2000.0, float(item["horas"])))
             except (TypeError, ValueError):
                 pass
-            lista.append(saida)
+            canal = saida.get("canal", "")
+            por_canal[canal] = por_canal.get(canal, 0) + 1
+            if por_canal[canal] <= MAX_MENSAGENS_POR_ETAPA:
+                lista.append(saida)
         if lista:
-            limpo[str(etapa)] = lista[:MAX_MENSAGENS_POR_ETAPA]
+            limpo[str(etapa)] = lista
     return limpo
 
 
