@@ -1239,6 +1239,9 @@ class Atendimento:
                     await self._marcar_resposta(id_lead, None)
         return saida
 
+    CONCILIAR_ETIQUETA_S = 300
+    _etiqueta_conciliada_em = float("-inf")
+
     async def retomar_pendentes(self) -> int:
         """Depois de um reinício (e a cada minuto): agenda de novo as respostas que ficaram esperando no banco e fecha os
         turnos que ficaram 'processando' (processo caiu no meio do envio), com evento e nota para a equipe."""
@@ -1253,6 +1256,13 @@ class Atendimento:
                 await religar_humanas()
             except Exception:
                 log.exception("falha ao religar as pausas da equipe vencidas")
+        conciliar = getattr(self.repo, "conciliar_etiqueta_pausada", None)
+        if conciliar and time.monotonic() - self._etiqueta_conciliada_em >= self.CONCILIAR_ETIQUETA_S:
+            self._etiqueta_conciliada_em = time.monotonic()
+            try:                                         # "🟠 IA Pausada" presa (contrato assinado, encerrado na pausa)
+                await conciliar()
+            except Exception:
+                log.exception("falha ao conciliar a etiqueta de IA pausada")
         retomados = 0
         for id_lead, quando in await self.repo.leads_aguardando():
             tarefa = self._esperas.get(id_lead)

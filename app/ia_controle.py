@@ -242,6 +242,27 @@ async def religar_pausas_humanas(pool: asyncpg.Pool, id_lead: str | None = None)
     return [str(l["id"]) for l in linhas]
 
 
+async def conciliar_etiqueta_pausada(pool: asyncpg.Pool) -> int:
+    """Etiqueta "🟠 IA Pausada" que ficou presa: a última ação do lead foi de pôr, mas ele já não está na pausa da equipe
+    (contrato assinado, encerrado...) ou a pausa venceu há mais de HORAS_VOLTA_SOZINHA (servidor parado). Tira.
+    A chave vem da ação de pôr: dois servidores juntos não repetem. Devolve quantas mandou tirar."""
+    linhas = await pool.fetch(
+        """with ultima as (
+             select distinct on (id_lead) id_lead, id_escritorio, chave_unica from agentesia_acoes
+              where tipo = 'etiquetar' and chave_unica like '%:ia\\_pausada:%' and criado_em > now() - interval '60 days'
+              order by id_lead, criado_em desc)
+           insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
+           select u.id_escritorio, u.id_lead, 'etiquetar', replace(u.chave_unica, ':ia_pausada:poe:', ':ia_pausada:tira:'),
+                  $2::jsonb
+             from ultima u join agentesia_leads l on l.id = u.id_lead
+            where u.chave_unica like '%:ia\\_pausada:poe:%'
+              and not (l.estado = 'pausado' and l.motivo_estado is not distinct from $1
+                       and (l.pausado_ate is null or l.pausado_ate > now() - make_interval(hours => $3)))
+           on conflict (chave_unica) do nothing returning id""",
+        MOTIVO_HUMANO, json.dumps({"remover": [ETIQUETA_PAUSADA]}, ensure_ascii=False), HORAS_VOLTA_SOZINHA)
+    return len(linhas)
+
+
 async def registrar_evento_de_etiqueta(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str, Any],
                                       resultado: dict[str, Any]) -> None:
     """Guarda cada evento de etiqueta e o que foi decidido (desligou, religou, ignorado e por quê). 14/12 (Karina): a

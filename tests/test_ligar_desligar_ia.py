@@ -408,3 +408,23 @@ async def test_pausa_vencida_ha_dias_nao_volta_pela_varredura(e2e: Cenario):
     await e2e.esperar()
     assert (await e2e.lead())["estado"] == "pausado"
     assert e2e.helena.textos(e2e.sessao).count("Oi!") == 1
+
+
+async def test_etiqueta_presa_sai_quando_o_lead_deixa_a_pausa_por_outro_caminho(e2e: Cenario):
+    """Encerrado durante a pausa (sem passar pelo religar): a conferência de 5 min tira a etiqueta, uma vez só."""
+    from app import ia_controle
+
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    await e2e.chega(e2e.do_lead("oi"))
+    await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    await ia_controle.conciliar_etiqueta_pausada(e2e.pool)
+    await e2e.rodar_fila()
+    assert [x[0] for x in _etiqueta_pausada(e2e)] == ["InsertIfNotExists"]      # ainda pausado: fica
+    await e2e.pool.execute("update agentesia_leads set estado = 'encerrado', motivo_estado = null, pausado_ate = null "
+                           "where id = $1", (await e2e.lead())["id"])
+    await ia_controle.conciliar_etiqueta_pausada(e2e.pool)
+    await ia_controle.conciliar_etiqueta_pausada(e2e.pool)
+    await e2e.rodar_fila()
+    assert [x[0] for x in _etiqueta_pausada(e2e)] == ["InsertIfNotExists", "DeleteIfExists"]

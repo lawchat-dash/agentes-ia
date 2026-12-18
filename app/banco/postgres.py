@@ -970,6 +970,10 @@ class RepositorioPostgres:
         from app import ia_controle
         return await ia_controle.religar_pausas_humanas(self._pool, id_lead)
 
+    async def conciliar_etiqueta_pausada(self) -> int:
+        from app import ia_controle
+        return await ia_controle.conciliar_etiqueta_pausada(self._pool)
+
     async def agendar_followup(self, id_lead, base) -> None:
         from app.followup import servico
         await servico.agendar(self._pool, id_lead, base)
