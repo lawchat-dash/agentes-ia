@@ -497,8 +497,10 @@ class RepoAgendador:
             return []
         return _lista(await self.pool.fetch(
             """select id::text, nome_sequencia, id_sessao_helena, id_contato_helena, telefone, etiqueta, etiqueta_posta,
-                      parar_ao_responder, greatest(iniciada_em, retomada_em) as iniciada_em
-                 from agentesia_agendador_execucoes
+                      parar_ao_responder, greatest(iniciada_em, retomada_em) as iniciada_em,
+                      (select min(x.enviada_em) from agentesia_agendador_itens x where x.id_execucao = e.id
+                          and x.enviada_em >= greatest(e.iniciada_em, e.retomada_em)) as marco_resposta
+                 from agentesia_agendador_execucoes e
                 where id_escritorio = $1::uuid and situacao = 'ativa'
                   and (($2::text is not null and telefone = $2) or ($3::text is not null and id_contato_helena = $3))""",
             id_escritorio, telefone, id_contato))
@@ -547,7 +549,8 @@ class RepoAgendador:
                 returning {_COLUNAS_ITEM},
                           (select fuso from agentesia_escritorios where id = i.id_escritorio) as fuso,
                           (select e.parar_ao_responder from agentesia_agendador_execucoes e where e.id = i.id_execucao) as parar_ao_responder,
-                          (select greatest(e.iniciada_em, e.retomada_em) from agentesia_agendador_execucoes e where e.id = i.id_execucao) as execucao_iniciada_em,
+                          (select (select min(x.enviada_em) from agentesia_agendador_itens x where x.id_execucao = e.id
+                          and x.enviada_em >= greatest(e.iniciada_em, e.retomada_em)) from agentesia_agendador_execucoes e where e.id = i.id_execucao) as marco_resposta,
                           (select e.situacao from agentesia_agendador_execucoes e where e.id = i.id_execucao) as situacao_execucao""",
             int(limite), int(lock_minutos)))
 

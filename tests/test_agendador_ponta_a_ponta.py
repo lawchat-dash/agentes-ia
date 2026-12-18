@@ -211,12 +211,19 @@ async def test_corte_pelo_motor_quando_o_webhook_se_perde(mundo):
     r = await c.post("/api/sequencias", json={**ids, "nome": "Sem webhook", "parar_ao_responder": True, "iniciar": True, "passos": [
         {"qtd": 1, "unidade": "dia", "tipo": "texto", "texto": "A"}, {"qtd": 2, "unidade": "dia", "tipo": "texto", "texto": "B"}]})
     assert r.status_code == 200, r.text
-    h.ultima_do_contato["s-comum"] = AGORA() + timedelta(seconds=5)          # respondeu depois que a sequência começou
+    motor = Motor(mundo["ag"], intervalo_s=1)
+    # 18/12 (dono): respondeu depois de agendar, mas antes de sair a 1ª mensagem: não pausa, a 1ª sai
+    h.ultima_do_contato["s-comum"] = AGORA() + timedelta(seconds=5)
+    await pool.execute("""update agentesia_agendador_itens set agendada_para = now() - interval '1 minute'
+                          where id_escritorio = $1::uuid and passo = 1""", esc)
+    assert (await motor.rodada())["enviadas"] == 1
+    # respondeu depois da 1ª (o webhook se perdeu): o motor confere a conversa e pausa antes da 2ª
+    h.ultima_do_contato["s-comum"] = AGORA() + timedelta(minutes=1)
     await _vencer(pool, esc)
     enviados_antes = len(h.enviados())
-    resultado = await Motor(mundo["ag"], intervalo_s=1).rodada()
+    resultado = await motor.rodada()
     assert resultado["paradas"] == 1 and len(h.enviados()) == enviados_antes  # nada saiu
-    assert set(await _situacoes(pool, esc, "5511988887777")) == {"pausado"}            # pausou: nada se perde
+    assert await _situacoes(pool, esc, "5511988887777") == ["enviada", "pausado"]       # pausou: nada se perde
 
 
 async def test_numero_oficial_janela_fechada_so_template_com_nome_de_cada_contato(mundo):

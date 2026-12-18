@@ -117,12 +117,13 @@ class Motor:
             if item.get("situacao_execucao") not in (None, "ativa"):
                 await self.repo.cancelar_reservado(id_item, "a sequência já tinha terminado")
                 return "adiadas"
-            if item.get("parar_ao_responder") and item.get("id_sessao_helena") and item.get("execucao_iniciada_em"):
+            # o marco é a 1ª mensagem da sequência que saiu (desde o começo ou a retomada): antes dela, resposta não pausa
+            if item.get("parar_ao_responder") and item.get("id_sessao_helena") and item.get("marco_resposta"):
                 try:
                     ultima = await helena.ultima_do_contato(item["id_sessao_helena"])
                 except ErroHelenaApi:
                     ultima = None                       # não deu para conferir: segue (o webhook continua valendo)
-                if ultima and ultima > item["execucao_iniciada_em"]:
+                if ultima and ultima > item["marco_resposta"]:
                     await self.repo.guardar_reservado(id_item, "o contato respondeu")   # pausa: ele fica para continuar
                     # dois passos da mesma sequência na mesma rodada: só o primeiro pausa (e conta) a sequência
                     parou = await self.ag.parar_por_resposta(item["id_escritorio"], item["id_execucao"])

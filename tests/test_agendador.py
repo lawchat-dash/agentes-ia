@@ -189,8 +189,13 @@ class RepoFalso:
         self.execs[id_exec]["etiqueta_posta"] = posta
         self.execs[id_exec]["id_contato_helena"] = self.execs[id_exec].get("id_contato_helena") or id_contato
 
+    def _marco(self, e):
+        sairam = [i["enviada_em"] for i in self.fila.values() if i.get("id_execucao") == e["id"] and i.get("enviada_em")
+                  and i["enviada_em"] >= max(x for x in (e["iniciada_em"], e.get("retomada_em")) if x)]
+        return min(sairam) if sairam else None
+
     async def execucoes_ativas_do_contato(self, _, telefone, id_contato):
-        return [e for e in self.execs.values() if e["situacao"] == "ativa"
+        return [{**e, "marco_resposta": self._marco(e)} for e in self.execs.values() if e["situacao"] == "ativa"
                 and (e["telefone"] == telefone or (id_contato and e.get("id_contato_helena") == id_contato))]
 
     async def encerrar_execucao(self, _, id_exec, situacao, motivo=None, quem=None):
@@ -245,7 +250,7 @@ class RepoFalso:
         for i in lote:
             e = self.execs.get(i["id_execucao"]) if i.get("id_execucao") else None
             saida.append(dict(i, id_escritorio="esc1", parar_ao_responder=e and e["parar_ao_responder"],
-                              execucao_iniciada_em=e and e["iniciada_em"], situacao_execucao=e and e["situacao"]))
+                              marco_resposta=e and self._marco(e), situacao_execucao=e and e["situacao"]))
         return saida
 
     async def marcar_iniciado(self, id_item):
@@ -261,7 +266,7 @@ class RepoFalso:
         self.fila[id_item]["situacao"] = "pendente"
 
     async def marcar_enviado(self, id_item, id_msg):
-        self.fila[id_item].update(situacao="enviada", id_mensagem_helena=id_msg)
+        self.fila[id_item].update(situacao="enviada", id_mensagem_helena=id_msg, enviada_em=regras.agora_utc())
 
     async def marcar_conferir(self, id_item, motivo, id_msg=None):
         self.fila[id_item].update(situacao="conferir", motivo=motivo)
@@ -349,12 +354,19 @@ async def test_sequencia_poe_etiqueta_e_para_quando_o_lead_responde():
     # o lead responde: a sequência PAUSA (17/12): o resto fica guardado, a etiqueta fica e a nota diz como continuar
     corpo = {"eventType": "MESSAGE_RECEIVED", "content": {"id": "m9", "companyId": "conta1", "sessionId": "s1", "direction": "FROM_HUB",
              "type": "TEXT", "text": "Oi, recebi", "details": {"from": "5511988887777", "to": "5511900000000"}}}
+    # 18/12 (dono): antes de sair a 1ª mensagem, a resposta não pausa ("ok, obrigado" logo depois de agendar)
+    assert await ag.receber_webhook("esc1", corpo) == {"feito": "resposta", "paradas": 0}
+    assert {i["situacao"] for i in repo.fila.values()} == {"pendente"}
+    _vencer(repo)
+    repo.fila["i2"]["agendada_para"] = regras.agora_utc() + timedelta(days=3)
+    assert (await Motor(ag, intervalo_s=1).rodada())["enviadas"] == 1           # a 1ª saiu
+    corpo["content"].update(id="m10", timestamp=(regras.agora_utc() + timedelta(minutes=5)).isoformat())
     feito = await ag.receber_webhook("esc1", corpo)
     assert feito == {"feito": "resposta", "paradas": 1}
-    assert {i["situacao"] for i in repo.fila.values()} == {"pausado"}
+    assert [i["situacao"] for i in repo.fila.values()] == ["enviada", "pausado"]
     assert helena.etiquetas[-1] == ("c1", ("📅 Follow ativo",), False)                 # a etiqueta não saiu
     assert "SEQUÊNCIA PAUSADA" in helena.notas[-1][1] and "Reativar sequência “Follow”" in helena.notas[-1][1]
-    assert repo.respondeu == ["5511988887777"] and next(iter(repo.execs.values()))["respondeu_em"]
+    assert repo.respondeu[-1] == "5511988887777" and next(iter(repo.execs.values()))["respondeu_em"]
 
 
 async def test_mensagem_da_equipe_ou_resposta_automatica_nao_para_a_sequencia():
@@ -578,7 +590,7 @@ async def test_cadencia_completa_e_corte_quando_o_lead_responde_mesmo_sem_webhoo
     motor = Motor(ag, intervalo_s=1)
     repo.fila["i1"]["agendada_para"] = regras.agora_utc() - timedelta(minutes=1)
     assert (await motor.rodada())["enviadas"] == 1
-    helena.ultima_resposta = regras.agora_utc()                  # respondeu; o webhook não chegou
+    helena.ultima_resposta = regras.agora_utc() + timedelta(minutes=1)   # respondeu depois da 1ª; o webhook não chegou
     repo.fila["i2"]["agendada_para"] = regras.agora_utc() - timedelta(minutes=1)
     resultado = await motor.rodada()
     assert resultado["paradas"] == 1 and len(helena.enviados) == 1

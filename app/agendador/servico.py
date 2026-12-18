@@ -363,7 +363,10 @@ class Agendador:
             await self.repo.marcar_respondeu(id_escritorio, telefone, quando)
         paradas = 0
         for execucao in await self.repo.execucoes_ativas_do_contato(id_escritorio, telefone, id_contato):
-            if not execucao["parar_ao_responder"] or quando <= execucao["iniciada_em"]:
+            # dono, 18/12: só conta resposta depois que uma mensagem da sequência saiu. O "ok, obrigado" logo depois de
+            # agendar ("fala comigo dia 4") não pausa: a sequência ainda nem começou a falar.
+            marco = execucao.get("marco_resposta")
+            if not execucao["parar_ao_responder"] or marco is None or quando <= marco:
                 continue
             if await self.parar_por_resposta(id_escritorio, execucao["id"], evento.id_sessao, quando=quando):
                 paradas += 1
