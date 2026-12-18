@@ -28,8 +28,11 @@ ETIQUETA_ANALISE = "🙋 Análise Humana"
 ETIQUETAS_DE_PAUSA = (ETIQUETA, ETIQUETA_ANALISE)
 # Dono, 18/12: alguém da equipe falou na conversa e a IA pausou (motivo humano_assumiu). Enquanto ela está parada o
 # contato fica com esta etiqueta laranja; quando a IA volta (prazo vencido, religada no site), a etiqueta sai. Só mostra
-# o estado: não liga nem desliga nada. Substitui as notas "IA pausada... volta às" e "IA voltou" (eram ruído).
+# o estado: não liga nem desliga nada. Substitui a nota "IA pausada... volta às" (era ruído).
 ETIQUETA_PAUSADA = "🟠 IA Pausada"
+# Dono, 18/12 (noite, Cláudia): na volta, além de tirar a etiqueta, a nota: a equipe precisa ter certeza de que a IA
+# foi reativada. O follow-up cancelado pela fala da equipe volta pela vigia (followup_depois_da_equipe).
+NOTA_VOLTOU = "🤖 IA voltou a atender: a pausa da equipe acabou. Quando o lead escrever, ela responde."
 MOTIVO_HUMANO = "humano_assumiu"
 MOTIVO = "desativada_pela_equipe"
 MOTIVO_SUSPEITO = "lead_suspeito"    # IA desligada sozinha por comportamento suspeito (app/canal/suspeito.py)
@@ -226,7 +229,7 @@ HORAS_VOLTA_SOZINHA = 6
 
 async def religar_pausas_humanas(pool: asyncpg.Pool, id_lead: str | None = None) -> list[str]:
     """A pausa por fala da equipe (humano_assumiu) venceu: a IA volta na hora, sem esperar o lead escrever de novo.
-    Tira a "🟠 IA Pausada" e, se o lead mandou mensagem que ainda não entrou num turno, marca a resposta para já: o turno
+    Tira a "🟠 IA Pausada", deixa a nota NOTA_VOLTOU e, se o lead mandou mensagem que ainda não entrou num turno, marca a resposta para já: o turno
     confere se a equipe respondeu depois dele (aí fica calada, "vida que segue") ou responde a pendente.
     Dono, 18/12: antes a volta só acontecia quando o lead escrevia, e o estado ficava "pausado" com o prazo vencido."""
     async with pool.acquire() as conexao, conexao.transaction():
@@ -235,10 +238,13 @@ async def religar_pausas_humanas(pool: asyncpg.Pool, id_lead: str | None = None)
                where estado = 'pausado' and motivo_estado = $1 and pausado_ate is not null and pausado_ate <= now()
                  and (($2::uuid is null and pausado_ate > now() - make_interval(hours => $3))
                       or id = $2::uuid)
-               returning id, id_escritorio""", MOTIVO_HUMANO, id_lead, HORAS_VOLTA_SOZINHA)
+               returning id, id_escritorio, id_sessao_helena""", MOTIVO_HUMANO, id_lead, HORAS_VOLTA_SOZINHA)
         for linha in linhas:
             await _responder_o_que_esperava(conexao, linha["id"])
             await tirar_etiqueta_pausada(conexao, linha["id_escritorio"], linha["id"])
+            if linha["id_sessao_helena"]:
+                await _enfileirar(conexao, str(linha["id_escritorio"]), linha["id"], "nota",
+                                  f"{linha['id']}:ia_voltou:{secrets.token_hex(4)}", {"texto": NOTA_VOLTOU})
     return [str(l["id"]) for l in linhas]
 
 

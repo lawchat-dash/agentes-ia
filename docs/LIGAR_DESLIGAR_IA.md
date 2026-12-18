@@ -96,8 +96,9 @@ Na lista e na conversa aberta, cada conversa mostra o estado da IA:
   ajustável no agente). Cada nova fala do atendente recomeça a contagem.
 - Os follow-ups do lead são cancelados.
 - O painel mostra "Pausada porque o atendente assumiu (volta 14:45)".
-- Na Helena, o contato ganha a etiqueta laranja **🟠 IA Pausada** (desde 18/12, no lugar das notas "IA pausada... volta
-  às" e "IA voltou"). Ela só mostra o estado: não liga nem desliga nada. Sai quando a IA volta.
+- Na Helena, o contato ganha a etiqueta laranja **🟠 IA Pausada** (desde 18/12, no lugar da nota "IA pausada... volta
+  às"). Ela só mostra o estado: não liga nem desliga nada. Sai quando a IA volta, e aí entra a nota "🤖 IA voltou a
+  atender". Se o lead seguir calado, o follow-up continua de onde parou, 24 h depois da última fala da equipe.
 - Quando o tempo acaba, a IA volta sozinha em até 1 minuto (varredura de `retomar_pendentes`), sem o lead precisar
   escrever: se a última mensagem foi do lead e a equipe não respondeu, a IA responde; se a última foi da equipe (ou o
   lead só confirmou, "ok"), ela só volta e fica calada até a próxima mensagem do lead.

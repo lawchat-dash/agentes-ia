@@ -346,6 +346,58 @@ async def reprogramar_do_agente(pool: asyncpg.Pool, id_agente: str, antes: dict[
 
 
 # ------------------------------------------------------------------ disparador
+async def motivo_para_nao_mandar(pool: Any, f: dict[str, Any], lead: dict[str, Any], config: regras.Config) -> str | None:
+    """Por que o toque `f` não pode sair agora (None = pode). Usado pelo disparador e pela vigia (volta depois da equipe)."""
+    if not config.ativo:
+        return "followup_desligado"
+    if lead["estado"] != "ativo":
+        return f"lead_{lead['estado']}"
+    if lead["ia_desligada"] or lead["situacao_escritorio"] != "ativo":
+        return "ia_desligada_no_escritorio"
+    if lead["situacao_agente"] != "ativo":
+        return "agente_pausado"
+    if lead["modo"] == "teste":
+        teste = {normalizar_telefone(n) for n in list(lead["numeros_teste"] or []) + list(lead["config_escritorio"].get("numeros_teste") or [])}
+        if lead["telefone_normalizado"] not in teste:
+            return "modo_teste"
+    if lead["etapa"] == "desqualificado":
+        return "lead_desqualificado"
+    if regras.pediu_para_parar(await ultima_do_lead(pool, f["id_lead"])):
+        return "lead_pediu_para_parar"
+    if lead["etapa"] == "contrato_assinado" or await pool.fetchval(
+            "select 1 from agentesia_contratos where id_lead = $1 and situacao = 'assinado' limit 1", f["id_lead"]):
+        return "contrato_assinado"
+    if not config.vale_para(lead["etapa"], _etapas_de_conversa(lead)):
+        return "etapa_sem_followup"
+    if lead["ultima_mensagem_lead_em"] and lead["ultima_mensagem_lead_em"] > f["base"]:
+        return "lead_respondeu"
+    equipe = await pool.fetchval(
+        "select 1 from agentesia_mensagens where id_lead = $1 and autor = 'humano' and enviada_em > $2 limit 1", f["id_lead"], f["base"])
+    if equipe:
+        return "equipe_falou"
+    if toque_velho_do_sdr(f, lead["etapa"], config):
+        return "toque_atrasado_demais"
+    if not lead["id_sessao_helena"]:
+        return "lead_sem_atendimento"
+    # Conversa real (09/12): as 5 mensagens da IA falharam na entrega (número que não recebe) e o follow-up saiu
+    # mesmo assim. Se as últimas mensagens nossas não chegaram, o follow-up também não chegaria.
+    envios = await pool.fetch(
+        "select situacao_envio from agentesia_mensagens where id_lead = $1 and autor in ('ia', 'automacao') "
+        "order by registrada_em desc limit 3", f["id_lead"])
+    if envios and all(e["situacao_envio"] == "falhou" for e in envios):
+        return "whatsapp_nao_entrega"
+    if await tem_mensagem_agendada(pool, lead["id_escritorio"], lead["telefone_normalizado"]):
+        # Dono, 16/12: a equipe programou mensagens (Mensagem Agendada) para este contato. O follow-up da IA não
+        # entra no meio: cancela o toque (a cadência recomeça na próxima resposta da IA, como em equipe_falou).
+        return "mensagem_agendada"
+    from app import cobranca
+    if await cobranca.bloqueado(pool, lead["id_escritorio"]):
+        # Saldo da IA acabou: cancela (não adia). Quando o crédito voltar não sai uma rajada de follow-ups
+        # atrasados; a cadência recomeça na próxima resposta da IA.
+        return cobranca.MOTIVO
+    return None
+
+
 class Disparador:
     def __init__(self, pool: asyncpg.Pool, modelo: Modelo, url_helena: str, helena_por_token=HelenaConta,
                  modelo_padrao: str = "gpt-4.1-mini", http: Any = None) -> None:
@@ -751,54 +803,7 @@ class Disparador:
         return False
 
     async def _por_que_nao(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config) -> str | None:
-        if not config.ativo:
-            return "followup_desligado"
-        if lead["estado"] != "ativo":
-            return f"lead_{lead['estado']}"
-        if lead["ia_desligada"] or lead["situacao_escritorio"] != "ativo":
-            return "ia_desligada_no_escritorio"
-        if lead["situacao_agente"] != "ativo":
-            return "agente_pausado"
-        if lead["modo"] == "teste":
-            teste = {normalizar_telefone(n) for n in list(lead["numeros_teste"] or []) + list(lead["config_escritorio"].get("numeros_teste") or [])}
-            if lead["telefone_normalizado"] not in teste:
-                return "modo_teste"
-        if lead["etapa"] == "desqualificado":
-            return "lead_desqualificado"
-        if regras.pediu_para_parar(await ultima_do_lead(self._pool, f["id_lead"])):
-            return "lead_pediu_para_parar"
-        if lead["etapa"] == "contrato_assinado" or await self._pool.fetchval(
-                "select 1 from agentesia_contratos where id_lead = $1 and situacao = 'assinado' limit 1", f["id_lead"]):
-            return "contrato_assinado"
-        if not config.vale_para(lead["etapa"], _etapas_de_conversa(lead)):
-            return "etapa_sem_followup"
-        if lead["ultima_mensagem_lead_em"] and lead["ultima_mensagem_lead_em"] > f["base"]:
-            return "lead_respondeu"
-        equipe = await self._pool.fetchval(
-            "select 1 from agentesia_mensagens where id_lead = $1 and autor = 'humano' and enviada_em > $2 limit 1", f["id_lead"], f["base"])
-        if equipe:
-            return "equipe_falou"
-        if toque_velho_do_sdr(f, lead["etapa"], config):
-            return "toque_atrasado_demais"
-        if not lead["id_sessao_helena"]:
-            return "lead_sem_atendimento"
-        # Conversa real (09/12): as 5 mensagens da IA falharam na entrega (número que não recebe) e o follow-up saiu
-        # mesmo assim. Se as últimas mensagens nossas não chegaram, o follow-up também não chegaria.
-        envios = await self._pool.fetch(
-            "select situacao_envio from agentesia_mensagens where id_lead = $1 and autor in ('ia', 'automacao') "
-            "order by registrada_em desc limit 3", f["id_lead"])
-        if envios and all(e["situacao_envio"] == "falhou" for e in envios):
-            return "whatsapp_nao_entrega"
-        if await tem_mensagem_agendada(self._pool, lead["id_escritorio"], lead["telefone_normalizado"]):
-            # Dono, 16/12: a equipe programou mensagens (Mensagem Agendada) para este contato. O follow-up da IA não
-            # entra no meio: cancela o toque (a cadência recomeça na próxima resposta da IA, como em equipe_falou).
-            return "mensagem_agendada"
-        from app import cobranca
-        if await cobranca.bloqueado(self._pool, lead["id_escritorio"]):
-            # Saldo da IA acabou: cancela (não adia). Quando o crédito voltar não sai uma rajada de follow-ups
-            # atrasados; a cadência recomeça na próxima resposta da IA.
-            return cobranca.MOTIVO
-        return None
+        return await motivo_para_nao_mandar(self._pool, f, lead, config)
 
     async def _historico(self, id_lead: Any) -> list[dict[str, Any]]:
         linhas = await self._pool.fetch(

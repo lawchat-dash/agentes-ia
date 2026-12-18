@@ -400,6 +400,10 @@ class RepositorioMemoria:
                 await self.enfileirar_acoes(id_escritorio=lead.id_escritorio, id_lead=lead.id, id_turno=None, acoes=[
                     {"tipo": "etiquetar", "chave_unica": f"{lead.id}:ia_pausada:tira:{len(self.acoes)}",
                      "dados": {"remover": [ia_controle.ETIQUETA_PAUSADA]}}])
+            if lead.id_sessao_helena:
+                await self.enfileirar_acoes(id_escritorio=lead.id_escritorio, id_lead=lead.id, id_turno=None, acoes=[
+                    {"tipo": "nota", "chave_unica": f"{lead.id}:ia_voltou:{len(self.acoes)}",
+                     "dados": {"texto": ia_controle.NOTA_VOLTOU}}])
         return religados
 
     async def responder_apos(self, id_lead):

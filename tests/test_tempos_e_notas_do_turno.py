@@ -165,7 +165,7 @@ async def test_nota_que_falha_nao_derruba_o_turno():
 
 
 # ------------------------------------------------------------------ etiqueta "🟠 IA Pausada" (dono, 18/12)
-# A fala da equipe que pausa a IA põe a etiqueta laranja; a volta da IA tira. Sem as notas "IA pausada"/"IA voltou".
+# A fala da equipe que pausa a IA põe a etiqueta laranja; a volta da IA tira. Sem a nota "IA pausada"; na volta, "IA voltou".
 
 def _etiquetas_pausada(repo):
     """[('poe'|'tira'), ...] na ordem da fila."""
@@ -192,7 +192,7 @@ async def test_etiqueta_ia_pausada_na_primeira_fala_e_sai_na_volta(monkeypatch):
     await atendimento.aguardar_esperas()
     assert _etiquetas_pausada(repo) == ["poe"]
 
-    # A pausa vence, o lead escreve: a IA volta, responde e a etiqueta sai. Sem nota "IA voltou".
+    # A pausa vence, o lead escreve: a IA volta, responde, a etiqueta sai e entra a nota "IA voltou".
     quando = datetime.now(timezone.utc) + timedelta(minutes=31)
     monkeypatch.setattr(modulo_pipeline, "agora", lambda: quando)
     lead.pausado_ate = datetime.now(timezone.utc) - timedelta(seconds=1)     # o repo em memória usa o relógio real
@@ -200,7 +200,7 @@ async def test_etiqueta_ia_pausada_na_primeira_fala_e_sai_na_volta(monkeypatch):
     await atendimento.aguardar_esperas()
     assert lead.estado == "ativo" and len(helena.enviadas) == 2
     assert _etiquetas_pausada(repo) == ["poe", "tira"]
-    assert _notas(repo, "IA voltou") == []
+    assert len(_notas(repo, "IA voltou")) == 1
 
 
 async def test_pausa_vencida_volta_sozinha_e_responde_o_que_o_lead_mandou_na_pausa():

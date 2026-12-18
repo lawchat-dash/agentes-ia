@@ -364,7 +364,7 @@ async def test_fala_da_equipe_poe_ia_pausada_e_a_volta_sozinha_tira_e_responde_a
     assert (lead["estado"], lead["motivo_estado"], lead["pausado_ate"]) == ("ativo", None, None)
     assert e2e.helena.textos(e2e.sessao)[-1] == "Desculpe a demora! Me conta mais?"
     assert len(_etiqueta_pausada(e2e)) == 2                         # pôs e tirou
-    assert not any("IA voltou" in n for n in e2e.helena.notas())
+    assert sum("IA voltou a atender" in n for n in e2e.helena.notas()) == 1     # a equipe sabe que ela foi reativada
 
 
 async def test_pausa_vence_com_a_equipe_por_ultimo_so_volta_e_tira_a_etiqueta(e2e: Cenario):
