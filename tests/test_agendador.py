@@ -194,8 +194,9 @@ class RepoFalso:
                   and i["enviada_em"] >= max(x for x in (e["iniciada_em"], e.get("retomada_em")) if x)]
         return min(sairam) if sairam else None
 
-    async def execucoes_ativas_do_contato(self, _, telefone, id_contato):
-        return [{**e, "marco_resposta": self._marco(e)} for e in self.execs.values() if e["situacao"] == "ativa"
+    async def execucoes_ativas_do_contato(self, _, telefone, id_contato, com_pausadas=False):
+        aceitas = ("ativa", "pausada") if com_pausadas else ("ativa",)
+        return [{**e, "marco_resposta": self._marco(e)} for e in self.execs.values() if e["situacao"] in aceitas
                 and (e["telefone"] == telefone or (id_contato and e.get("id_contato_helena") == id_contato))]
 
     async def encerrar_execucao(self, _, id_exec, situacao, motivo=None, quem=None):
@@ -233,10 +234,19 @@ class RepoFalso:
         saida = []
         for e in self.execs.values():
             meus = [i for i in self.fila.values() if i["id_execucao"] == e["id"]]
-            if e["situacao"] == "ativa" and meus and all(i["situacao"] not in ("pendente", "aguardando", "enviando") for i in meus):
+            if e["situacao"] == "ativa" and meus and all(i["situacao"] not in ("pendente", "aguardando", "enviando", "pausado") for i in meus):
                 saida.append({"id": e["id"], "id_escritorio": "esc1", "nome_sequencia": e["nome_sequencia"],
-                              "com_falha": any(i["situacao"] in ("falhou", "conferir") for i in meus)})
+                              "com_falha": any(i["situacao"] in ("falhou", "conferir") for i in meus),
+                              "alguma_saiu": any(i["situacao"] in ("enviada", "entregue", "lida", "conferir", "falhou") for i in meus)})
         return saida
+
+    async def pausar_orfas(self):
+        n = 0
+        for e in self.execs.values():
+            meus = [i["situacao"] for i in self.fila.values() if i["id_execucao"] == e["id"]]
+            if e["situacao"] == "ativa" and "pausado" in meus and not {"pendente", "aguardando", "enviando"} & set(meus):
+                e["situacao"], n = "pausada", n + 1
+        return n
 
     async def recuperar_presos(self):
         return {}
@@ -667,3 +677,27 @@ async def test_sequencia_com_data_da_primeira_mensagem():
     with pytest.raises(regras.ErroAgenda, match="já passou"):
         repo.execs.clear()
         await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", primeira=regras.agora_utc() - timedelta(days=1), quem="Ana")
+
+
+async def test_primeira_em_31_com_passos_em_meses_nao_escorrega():
+    """Revisão 18/12: 1ª em 31/03 com passos de 1 e 2 meses: a 2ª cai em 30/04 (não em 28/04)."""
+    ag, repo, helena = montar()
+    repo.seqs["sq"] = {"id": "sq", "nome": "Meses", "tipo_canal": "nao_oficial", "ativa": True, "etiqueta": None,
+                       "parar_ao_responder": True, "janela": {},
+                       "passos": [{"qtd": 1, "unidade": "mes", "tipo": "texto", "texto": "1"},
+                                  {"qtd": 2, "unidade": "mes", "tipo": "texto", "texto": "2"}]}
+    sp = regras.fuso("America/Sao_Paulo")
+    primeira = datetime(regras.agora_utc().year + 1, 3, 31, 10, 0, tzinfo=sp)
+    r = await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", primeira=primeira, quem="Ana")
+    segunda = datetime.fromisoformat(str(r["itens"][1]["agendada_para"])).astimezone(sp)
+    assert (segunda.month, segunda.day) == (4, 30)
+
+
+async def test_pausada_nao_deixa_por_de_novo_na_mesma_sequencia():
+    ag, repo, helena = montar()
+    repo.seqs["sq"] = {"id": "sq", "nome": "Follow", "tipo_canal": "nao_oficial", "ativa": True, "etiqueta": None,
+                       "parar_ao_responder": True, "janela": {}, "passos": [{"qtd": 1, "unidade": "dia", "tipo": "texto", "texto": "1"}]}
+    r = await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", quem="Ana")
+    await ag.pausar_execucao("esc1", r["id_execucao"], quem="Ana")
+    with pytest.raises(regras.ErroAgenda, match="pausada"):
+        await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", quem="Ana")

@@ -273,3 +273,59 @@ async def test_numero_oficial_janela_aberta_mensagem_comum_so_ate_fechar(mundo):
                                                 "conteudo": {"tipo": "modelo_oficial", "id_modelo_oficial": "t-ret",
                                                              "parametros": {"nome": "{nome}"}}})
     assert modelo.status_code == 200 and modelo.json()["item"]["parametros"] == {"nome": "Rosa"}
+
+
+async def test_revisao_18_12_pausa_retomada_e_apagar(mundo):
+    """Revisão de 18/12: (1) pausada não deixa pôr o contato de novo na mesma sequência; (2) retomar nunca põe dois
+    passos no mesmo minuto nem no passado; (3) sequência com contato pausado não é apagada; (5) pausou enquanto o motor
+    reservava: a intenção não é gravada e o passo fica guardado; (6) passo guardado em execução ativa: vira pausada."""
+    c, pool, esc, repo = mundo["cliente"], mundo["pool"], mundo["esc"], mundo["repo"]
+    ids = {"id_da_conta": mundo["conta"], "id_da_sessao": "s-comum"}
+    r = await c.post("/api/sequencias", json={**ids, "nome": "Revisão", "parar_ao_responder": True, "iniciar": True, "passos": [
+        {"qtd": 1, "unidade": "hora", "tipo": "texto", "texto": "A"}, {"qtd": 2, "unidade": "hora", "tipo": "texto", "texto": "B"},
+        {"qtd": 3, "unidade": "hora", "tipo": "texto", "texto": "C"}]})
+    assert r.status_code == 200, r.text
+    id_exec, id_seq = r.json()["id_execucao"], await pool.fetchval(
+        "select id_sequencia::text from agentesia_agendador_execucoes where id_escritorio = $1::uuid", esc)
+    assert (await c.post("/api/pausar-sequencia", json={**ids, "id_execucao": id_exec})).json()["ok"]
+    # (1) de novo na mesma sequência, pausada: recusa
+    r = await c.post("/api/agendar-sequencia", json={**ids, "id_sequencia": id_seq})
+    assert r.status_code >= 400 and "pausada" in r.text
+    # (3) não apaga
+    with pytest.raises(Exception, match="pausados"):
+        await repo.apagar_sequencia(esc, id_seq)
+    # (2) passos guardados em horários que a janela junta (sem janela aqui: forço dois iguais e um no passado)
+    await pool.execute("""update agentesia_agendador_itens set agendada_para = now() - interval '2 days'
+                          where id_execucao = $1::uuid and passo = 1""", id_exec)
+    await pool.execute("""update agentesia_agendador_itens set agendada_para = now() + interval '5 hours'
+                          where id_execucao = $1::uuid and passo in (2, 3)""", id_exec)
+    assert (await c.post("/api/continuar-sequencia", json={**ids, "id_execucao": id_exec})).json()["ok"]
+    horas = [r_["agendada_para"] for r_ in await pool.fetch(
+        "select agendada_para from agentesia_agendador_itens where id_execucao = $1::uuid order by passo", id_exec)]
+    agora = await pool.fetchval("select now()")
+    assert all(h >= agora - timedelta(seconds=5) for h in horas) and horas == sorted(horas) and len(set(horas)) == 3
+    # (5) o motor reservou o passo 1, a sequência pausou antes de gravar a intenção: não envia, fica guardado
+    await pool.execute("""update agentesia_agendador_itens set situacao = 'enviando', envio_iniciado_em = null
+                          where id_execucao = $1::uuid and passo = 1""", id_exec)
+    await pool.execute("update agentesia_agendador_execucoes set situacao = 'pausada' where id = $1::uuid", id_exec)
+    id_1 = await pool.fetchval("select id::text from agentesia_agendador_itens where id_execucao = $1::uuid and passo = 1", id_exec)
+    assert await repo.marcar_iniciado(id_1) is False
+    assert await pool.fetchval("select situacao from agentesia_agendador_itens where id = $1::uuid", id_1) == "pausado"
+    # (6) execução ativa só com passos guardados (retomada no meio): vira pausada, não conclui nem cancela
+    await pool.execute("update agentesia_agendador_execucoes set situacao = 'ativa' where id = $1::uuid", id_exec)
+    await pool.execute("update agentesia_agendador_itens set situacao = 'pausado' where id_execucao = $1::uuid", id_exec)
+    await mundo["ag"].fechar_execucoes_terminadas()
+    assert await pool.fetchval("select situacao from agentesia_agendador_execucoes where id = $1::uuid", id_exec) == "pausada"
+    assert set(await _situacoes(pool, esc, "5511988887777")) == {"pausado"}
+
+
+async def test_revisao_18_12_cancelada_a_mao_nao_diz_concluida(mundo):
+    c, pool, esc, h = mundo["cliente"], mundo["pool"], mundo["esc"], mundo["helena"]
+    ids = {"id_da_conta": mundo["conta"], "id_da_sessao": "s-comum"}
+    r = await c.post("/api/sequencias", json={**ids, "nome": "Só cancelar", "parar_ao_responder": True, "iniciar": True, "passos": [
+        {"qtd": 1, "unidade": "dia", "tipo": "texto", "texto": "A"}]})
+    id_item = r.json()["itens"][0]["id"]
+    assert (await c.post("/api/cancelar", json={**ids, "id_item": id_item})).json()["ok"]
+    await mundo["ag"].fechar_execucoes_terminadas()
+    assert await pool.fetchval("select situacao from agentesia_agendador_execucoes where id_escritorio = $1::uuid", esc) == "cancelada"
+    assert "CONCLUÍDA" not in h.notas()[-1]

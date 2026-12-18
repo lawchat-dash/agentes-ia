@@ -241,9 +241,12 @@ class Agendador:
         if sequencia["tipo_canal"] != destino["tipo_canal"]:
             raise regras.ErroAgenda("Esta sequência é para número " + ("oficial" if sequencia["tipo_canal"] == "oficial"
                                     else "comum (não oficial)") + "; o contato está em outro tipo de número.")
-        ativas = await self.repo.execucoes_ativas_do_contato(escritorio["id"], destino["telefone"], None)
-        if any(e for e in ativas if e["nome_sequencia"] == sequencia["nome"]):
-            raise regras.ErroAgenda(f"Este contato já está na sequência “{sequencia['nome']}”. Cancele a atual antes.")
+        ativas = await self.repo.execucoes_ativas_do_contato(escritorio["id"], destino["telefone"], None, com_pausadas=True)
+        mesma = next((e for e in ativas if e["nome_sequencia"] == sequencia["nome"]), None)
+        if mesma:
+            raise regras.ErroAgenda(f"Este contato já está na sequência “{sequencia['nome']}”"
+                                    + (" (pausada). Use Reativar sequência, ou tire o contato antes."
+                                       if mesma.get("situacao") == "pausada" else ". Tire o contato dela antes."))
         passos = regras.passos_limpos(sequencia["passos"], sequencia["tipo_canal"])
         self._conferir_oficial(destino, passos)
         agora = regras.agora_utc()
@@ -262,6 +265,12 @@ class Agendador:
                                                destino.get("nome_contato"))
             if primeira is not None and i == 1:
                 quando = primeira  # escolhida pela equipe: sai na hora marcada
+            elif primeira is not None and str(passo.get("unidade") or "dia") == str(passos[0].get("unidade") or "dia"):
+                quando = regras.ajustar_a_janela(regras.somar(
+                    primeira.astimezone(regras.fuso(nome_fuso)), int(passo.get("qtd") or 0) - int(passos[0].get("qtd") or 0),
+                    str(passo.get("unidade") or "dia")), janela, nome_fuso)
+                if anterior is not None and quando <= anterior:
+                    quando = regras.ajustar_a_janela(anterior + timedelta(minutes=1), janela, nome_fuso)
             else:
                 quando = regras.horario_do_passo(base, passo, janela, nome_fuso)
                 if anterior is not None and quando <= anterior:
@@ -330,8 +339,12 @@ class Agendador:
 
     async def fechar_execucoes_terminadas(self) -> int:
         fechadas = 0
+        try:
+            await self.repo.pausar_orfas()
+        except Exception:  # noqa: BLE001
+            log.exception("agendador: não conferiu execuções com passo guardado")
         for linha in await self.repo.execucoes_que_terminaram():
-            situacao = "com_falha" if linha.get("com_falha") else "concluida"
+            situacao = ("com_falha" if linha.get("com_falha") else "concluida") if linha.get("alguma_saiu", True) else "cancelada"
             execucao, _ = await self.repo.encerrar_execucao(linha["id_escritorio"], linha["id"], situacao)
             if execucao is not None:
                 fechadas += 1

@@ -816,7 +816,7 @@
     modelo_oficial: "Mensagem aprovada pela Meta: sai mesmo com a janela fechada", modelo: "Uma mensagem pronta do escritório",
   };
   const SIT = { pendente: ["Agendada", "info"], aguardando: ["Tentando de novo", "warn"], enviando: ["Enviando", "info"],
-    conferir: ["Conferir", "bad"], enviada: ["Enviada", "ok"], entregue: ["Entregue", "ok"], lida: ["Lida", "ok"], falhou: ["Não saiu", "bad"], cancelada: ["Cancelada", ""] };
+    conferir: ["Conferir", "bad"], enviada: ["Enviada", "ok"], entregue: ["Entregue", "ok"], lida: ["Lida", "ok"], falhou: ["Não saiu", "bad"], cancelada: ["Cancelada", ""], pausado: ["Guardada (pausa)", "warn"] };
   const CORES = ["#16A34A", "#2563EB", "#9333EA", "#EA580C", "#0891B2", "#DB2777", "#CA8A04", "#4F46E5"];
   const corDe = (k) => { let h = 0; for (const c of String(k || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return CORES[h % CORES.length]; };
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];

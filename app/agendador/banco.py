@@ -16,7 +16,7 @@ import asyncio
 import json
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import asyncpg
@@ -256,9 +256,9 @@ class RepoAgendador:
     async def apagar_sequencia(self, id_escritorio: str, id_sequencia: str) -> bool:
         """Sequência com execução ativa não é apagada (arquive): as mensagens já agendadas continuam de qualquer jeito."""
         if await self.pool.fetchval(
-                "select exists(select 1 from agentesia_agendador_execucoes where id_sequencia = $1::uuid and situacao = 'ativa')",
+                "select exists(select 1 from agentesia_agendador_execucoes where id_sequencia = $1::uuid and situacao in ('ativa', 'pausada'))",
                 id_sequencia):
-            raise regras.ErroAgenda("Há contatos nesta sequência agora. Arquive em vez de apagar, ou cancele as execuções.")
+            raise regras.ErroAgenda("Há contatos nesta sequência agora (rodando ou pausados). Arquive em vez de apagar, ou tire os contatos.")
         feito = await self.pool.execute(
             "delete from agentesia_agendador_sequencias where id = $1::uuid and id_escritorio = $2::uuid", id_sequencia, id_escritorio)
         return feito.endswith(" 1")
@@ -450,7 +450,7 @@ class RepoAgendador:
         async with self.pool.acquire() as conexao, conexao.transaction():
             execucao = _dict(await conexao.fetchrow(
                 """select e.id::text, e.id_escritorio::text, e.nome_sequencia, e.id_sessao_helena, e.id_contato_helena,
-                          e.telefone, e.etiqueta, e.etiqueta_posta, e.iniciada_em, s.janela, x.fuso
+                          e.telefone, e.etiqueta, e.etiqueta_posta, e.iniciada_em, s.janela, s.id is not null as tem_sequencia, x.fuso
                      from agentesia_agendador_execucoes e
                      join agentesia_escritorios x on x.id = e.id_escritorio
                      left join agentesia_agendador_sequencias s on s.id = e.id_sequencia
@@ -466,10 +466,17 @@ class RepoAgendador:
                     where id_execucao = $1::uuid and situacao not in ('pausado', 'cancelada')""", id_execucao)
             janela = execucao.get("janela")
             janela = json.loads(janela) if isinstance(janela, str) else (janela or {})
+            if not execucao.get("tem_sequencia"):
+                janela = regras.JANELA_PADRAO          # a sequência foi apagada: nunca de madrugada nem no domingo
             base = ultimo or execucao["iniciada_em"]
-            novos = []
+            novos, anterior = [], None
             for g in guardados:
-                quando = reagendar(agora + (g["agendada_para"] - base), janela, execucao.get("fuso"))
+                # nunca no passado (um passo 'aguardando' pode ser anterior ao último que saiu) e sempre depois do
+                # anterior: a janela não junta dois passos no mesmo minuto
+                quando = reagendar(max(agora + (g["agendada_para"] - base), agora), janela, execucao.get("fuso"))
+                if anterior is not None and quando <= anterior:
+                    quando = reagendar(anterior + timedelta(minutes=1), janela, execucao.get("fuso"))
+                anterior = quando
                 novos.append({**g, "agendada_para": quando})
                 await conexao.execute(
                     """update agentesia_agendador_itens set situacao = 'pendente', agendada_para = $2, motivo = null,
@@ -484,26 +491,40 @@ class RepoAgendador:
         """Execuções ativas sem nada por enviar: o motor fecha (concluída ou com falha), tira a etiqueta e anota."""
         return _lista(await self.pool.fetch(
             """select e.id::text, e.id_escritorio::text, e.nome_sequencia,
-                      bool_or(i.situacao in ('falhou', 'conferir')) as com_falha
+                      bool_or(i.situacao in ('falhou', 'conferir')) as com_falha,
+                      bool_or(i.situacao in ('enviada', 'entregue', 'lida', 'conferir', 'falhou')) as alguma_saiu
                  from agentesia_agendador_execucoes e join agentesia_agendador_itens i on i.id_execucao = e.id
                 where e.situacao = 'ativa'
                 group by e.id
-               having bool_and(i.situacao not in ('pendente', 'aguardando', 'enviando'))
+               having bool_and(i.situacao not in ('pendente', 'aguardando', 'enviando', 'pausado'))
                 limit $1""", int(limite)))
 
+    async def pausar_orfas(self) -> int:
+        """Execução ativa com passo guardado ('pausado') e nada mais por sair: o motor desistiu de um passo porque
+        a sequência pausou e ela foi retomada no meio (ou a pausa caiu no meio). Vira pausada, para a equipe reativar,
+        em vez de fechar como concluída e cancelar o passo guardado."""
+        feito = await self.pool.execute(
+            """update agentesia_agendador_execucoes e set situacao = 'pausada', pausada_em = now(),
+                      motivo = coalesce(e.motivo, 'pausada no meio do envio')
+                where e.situacao = 'ativa'
+                  and exists (select 1 from agentesia_agendador_itens i where i.id_execucao = e.id and i.situacao = 'pausado')
+                  and not exists (select 1 from agentesia_agendador_itens i where i.id_execucao = e.id
+                                   and i.situacao in ('pendente', 'aguardando', 'enviando'))""")
+        return int(feito.split()[-1])
+
     async def execucoes_ativas_do_contato(self, id_escritorio: str, telefone: str | None,
-                                          id_contato: str | None) -> list[dict[str, Any]]:
+                                          id_contato: str | None, *, com_pausadas: bool = False) -> list[dict[str, Any]]:
         if not telefone and not id_contato:
             return []
         return _lista(await self.pool.fetch(
             """select id::text, nome_sequencia, id_sessao_helena, id_contato_helena, telefone, etiqueta, etiqueta_posta,
-                      parar_ao_responder, greatest(iniciada_em, retomada_em) as iniciada_em,
+                      parar_ao_responder, situacao, greatest(iniciada_em, retomada_em) as iniciada_em,
                       (select min(x.enviada_em) from agentesia_agendador_itens x where x.id_execucao = e.id
                           and x.enviada_em >= greatest(e.iniciada_em, e.retomada_em)) as marco_resposta
                  from agentesia_agendador_execucoes e
-                where id_escritorio = $1::uuid and situacao = 'ativa'
+                where id_escritorio = $1::uuid and (situacao = 'ativa' or ($4 and situacao = 'pausada'))
                   and (($2::text is not null and telefone = $2) or ($3::text is not null and id_contato_helena = $3))""",
-            id_escritorio, telefone, id_contato))
+            id_escritorio, telefone, id_contato, com_pausadas))
 
     async def etiqueta_em_uso(self, id_escritorio: str, telefone: str, etiqueta: str) -> bool:
         """Outra execução ativa do mesmo contato usa a mesma etiqueta? Então ela fica."""
@@ -570,9 +591,20 @@ class RepoAgendador:
 
     async def marcar_iniciado(self, id_item: str) -> bool:
         """A intenção de enviar, gravada ANTES da Helena. Não gravou = não envia."""
-        feito = await self.pool.execute(
-            """update agentesia_agendador_itens set envio_iniciado_em = now(), atualizado_em = now()
-                where id = $1::uuid and situacao = 'enviando'""", id_item)
+        async with self.pool.acquire() as conexao, conexao.transaction():
+            pausada = await conexao.fetchval(
+                """select e.situacao = 'pausada' from agentesia_agendador_itens i
+                     join agentesia_agendador_execucoes e on e.id = i.id_execucao
+                    where i.id = $1::uuid for share of e""", id_item)
+            if pausada:                         # o contato respondeu agora há pouco: guarda, não envia
+                await conexao.execute(
+                    """update agentesia_agendador_itens set situacao = 'pausado', motivo = 'a sequência foi pausada',
+                              reservado_ate = null, atualizado_em = now()
+                        where id = $1::uuid and situacao = 'enviando' and envio_iniciado_em is null""", id_item)
+                return False
+            feito = await conexao.execute(
+                """update agentesia_agendador_itens set envio_iniciado_em = now(), atualizado_em = now()
+                    where id = $1::uuid and situacao = 'enviando'""", id_item)
         return feito.endswith(" 1")
 
     async def marcar_enviado(self, id_item: str, id_mensagem: str | None) -> None:

@@ -158,10 +158,10 @@ class _RepoDemo:
     async def marcar_etiqueta_posta(self, id_exec, posta=True, id_contato=None):
         self.execs[id_exec]["etiqueta_posta"] = posta
 
-    async def execucoes_ativas_do_contato(self, _, telefone, id_contato):
+    async def execucoes_ativas_do_contato(self, _, telefone, id_contato, com_pausadas=False):
         saida = []
         for e in self.execs.values():
-            if e["situacao"] == "ativa" and e["telefone"] == telefone:
+            if (e["situacao"] == "ativa" or (com_pausadas and e["situacao"] == "pausada")) and e["telefone"] == telefone:
                 base = max(x for x in (e["iniciada_em"], e.get("retomada_em")) if x)
                 sairam = [i["enviada_em"] for i in self.fila.values() if i.get("id_execucao") == e["id"] and i.get("enviada_em") and i["enviada_em"] >= base]
                 saida.append({**e, "marco_resposta": min(sairam) if sairam else None})
