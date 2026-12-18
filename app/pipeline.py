@@ -771,6 +771,10 @@ class Atendimento:
         """Grava a fala, cancela o follow-up e pausa a IA de uma vez. Se falhar, nada fica pela metade:
         evento crítico 'pausa_falhou' (vai para a central da LawChat) e o reenvio do webhook volta a valer."""
         pausa = self._pausa_por_humano(lead, agente)
+        if pausa and evento.enviada_em and (religada := await self._religada_em(lead.id)) and evento.enviada_em < religada:
+            # 18/12 (Karina 303f84a2): a equipe falou, religou a IA pelo link e o aviso da fala chegou 17 s atrasado,
+            # depois de religar: a IA voltava a pausar sozinha. Fala de antes do religar é gravada e não pausa.
+            pausa = None
         texto_ascii = unicodedata.normalize("NFKD", str(evento.texto or "")).encode("ascii", "ignore").decode()
         if self._BOAS_VINDAS_AUTOMATICA.search(texto_ascii) or filtro.AGUARDANDO.search(evento.texto or "") or (
                 evento.tipo in ("audio", "video") and await self._midia_automatica(lead)) or (
@@ -796,13 +800,15 @@ class Atendimento:
             except Exception:
                 log.exception("falha ao registrar o evento pausa_falhou do lead %s", lead.id)
             return {"feito": "erro", "motivo": "pausa_falhou", "id_lead": lead.id}
-        if pausa and agente is not None and not (lead.estado == "pausado" and lead.motivo_estado == "humano_assumiu") \
-                and lead.id_sessao_helena and not self._fora_do_teste(escritorio, agente, lead) \
+        ja_na_pausa = lead.estado == "pausado" and lead.motivo_estado == "humano_assumiu" and (
+            lead.pausado_ate is None or lead.pausado_ate > agora())       # vencida há dias e nunca desfeita: pausa nova
+        if pausa and not ja_na_pausa and lead.id_sessao_helena and not self._ia_nao_atende(escritorio, agente, lead) \
                 and await self._lead_ja_falou(lead):
             # Dono, 18/12: a fala da equipe que pausa a IA põe a etiqueta laranja "🟠 IA Pausada" no contato (sai quando
             # a IA volta: ia_controle.religar_pausas_humanas). Substitui as notas "IA pausada... volta às" / "IA voltou",
             # que a cada fala da equipe viravam um vai-e-volta no chat. Pausa só renovada não repete. Sem etiqueta em
-            # conversa que o lead nunca abriu (disparo da equipe) nem em número fora da lista de teste.
+            # conversa que o lead nunca abriu (disparo da equipe), em número fora da lista de teste nem com o agente ou
+            # o escritório desligado (Coelho, 18/12: agente pausado e o contato ganhava "IA Pausada").
             self._em_segundo_plano("etiqueta_ia_pausada", self.repo.enfileirar_acoes(
                 id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=[
                     {"tipo": "etiquetar", "chave_unica": f"{lead.id}:ia_pausada:poe:{id_mensagem or self._carimbo()}",

@@ -428,3 +428,67 @@ async def test_etiqueta_presa_sai_quando_o_lead_deixa_a_pausa_por_outro_caminho(
     await ia_controle.conciliar_etiqueta_pausada(e2e.pool)
     await e2e.rodar_fila()
     assert [x[0] for x in _etiqueta_pausada(e2e)] == ["InsertIfNotExists", "DeleteIfExists"]
+
+
+async def test_agente_pausado_nao_ganha_etiqueta_nem_nota_de_volta(e2e: Cenario):
+    """18/12 (Coelho): com o agente pausado no painel a IA não atende; "IA Pausada" e "IA voltou a atender" mentiam."""
+    from app.banco import postgres
+
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    await e2e.chega(e2e.do_lead("oi"))
+    id_lead = (await e2e.lead())["id"]
+    await e2e.pool.execute("update agentesia_agentes set situacao = 'pausado' where id_escritorio = $1::uuid",
+                           e2e.ids["escritorio"])
+    postgres.limpar_cache_da_config()
+    await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    assert _etiqueta_pausada(e2e) == []
+    await e2e.pool.execute("update agentesia_leads set pausado_ate = now() - interval '1 second' where id = $1", id_lead)
+    await e2e.atendimento.retomar_pendentes()
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    assert not any("IA voltou" in n for n in e2e.helena.notas())
+
+
+async def test_quem_ja_estava_pausado_ganha_a_etiqueta_na_conferencia(e2e: Cenario):
+    """18/12 (Karina): pausados pela equipe antes de a etiqueta existir ficavam sem ela."""
+    from app import ia_controle
+
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    await e2e.chega(e2e.do_lead("oi"))
+    await e2e.pool.execute("update agentesia_agentes set modo = 'producao' where id_escritorio = $1::uuid",
+                           e2e.ids["escritorio"])
+    await e2e.pool.execute("update agentesia_leads set estado = 'pausado', motivo_estado = 'humano_assumiu', "
+                           "pausado_ate = null where id = $1", (await e2e.lead())["id"])
+    await ia_controle.conciliar_etiqueta_pausada(e2e.pool)
+    await ia_controle.conciliar_etiqueta_pausada(e2e.pool)
+    await e2e.rodar_fila()
+    assert [x[0] for x in _etiqueta_pausada(e2e)] == ["InsertIfNotExists"]
+
+
+async def test_fala_atrasada_de_antes_de_religar_nao_pausa_de_novo(e2e: Cenario):
+    """18/12 (Karina 303f84a2): a equipe falou, religou pelo link e o aviso da fala chegou depois."""
+    from datetime import timedelta
+
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    await e2e.chega(e2e.do_lead("oi"))
+    await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
+    await _entrar(e2e, "atendente")
+    assert (await _painel(e2e, "reativar")).json()["estado"] == "ativo"
+    atrasada = e2e.do_atendente("Pode falar com a assistente.")
+    antes = (datetime.now(timezone.utc) - timedelta(seconds=17)).isoformat()
+    atrasada["content"].update(timestamp=antes, createdAt=antes)
+    await e2e.chega(atrasada)
+    assert (await e2e.lead())["estado"] == "ativo"
+
+
+async def test_pausa_velha_vencida_com_fala_nova_ganha_a_etiqueta(e2e: Cenario):
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    await e2e.chega(e2e.do_lead("oi"))
+    await e2e.pool.execute("update agentesia_leads set estado = 'pausado', motivo_estado = 'humano_assumiu', "
+                           "pausado_ate = now() - interval '3 days' where id = $1", (await e2e.lead())["id"])
+    await e2e.chega(e2e.do_atendente("Oi, voltei."))
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    assert [x[0] for x in _etiqueta_pausada(e2e)] == ["InsertIfNotExists"]

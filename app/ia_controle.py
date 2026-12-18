@@ -227,6 +227,13 @@ async def religar_vencidas(pool: asyncpg.Pool, id_lead: str | None = None) -> li
 HORAS_VOLTA_SOZINHA = 6
 
 
+# A IA atende neste número: agente do canal ativo e escritório ligado (l = agentesia_leads).
+_IA_LIGADA_NO_CANAL = """(exists (select 1 from agentesia_v_agente_canais v join agentesia_agentes ag on ag.id = v.id_agente
+                                    where v.id_canal = l.id_canal and ag.situacao = 'ativo')
+                          and exists (select 1 from agentesia_escritorios e where e.id = l.id_escritorio
+                                      and e.situacao = 'ativo' and not e.ia_desligada))"""
+
+
 async def religar_pausas_humanas(pool: asyncpg.Pool, id_lead: str | None = None) -> list[str]:
     """A pausa por fala da equipe (humano_assumiu) venceu: a IA volta na hora, sem esperar o lead escrever de novo.
     Tira a "🟠 IA Pausada", deixa a nota NOTA_VOLTOU e, se o lead mandou mensagem que ainda não entrou num turno, marca a resposta para já: o turno
@@ -234,39 +241,60 @@ async def religar_pausas_humanas(pool: asyncpg.Pool, id_lead: str | None = None)
     Dono, 18/12: antes a volta só acontecia quando o lead escrevia, e o estado ficava "pausado" com o prazo vencido."""
     async with pool.acquire() as conexao, conexao.transaction():
         linhas = await conexao.fetch(
-            """update agentesia_leads set estado = 'ativo', motivo_estado = null, pausado_ate = null
+            f"""update agentesia_leads l set estado = 'ativo', motivo_estado = null, pausado_ate = null
                where estado = 'pausado' and motivo_estado = $1 and pausado_ate is not null and pausado_ate <= now()
                  and (($2::uuid is null and pausado_ate > now() - make_interval(hours => $3))
                       or id = $2::uuid)
-               returning id, id_escritorio, id_sessao_helena""", MOTIVO_HUMANO, id_lead, HORAS_VOLTA_SOZINHA)
+               returning id, id_escritorio, id_sessao_helena, {_IA_LIGADA_NO_CANAL} as ia_ligada""", MOTIVO_HUMANO, id_lead, HORAS_VOLTA_SOZINHA)
         for linha in linhas:
             await _responder_o_que_esperava(conexao, linha["id"])
             await tirar_etiqueta_pausada(conexao, linha["id_escritorio"], linha["id"])
-            if linha["id_sessao_helena"]:
+            if linha["id_sessao_helena"] and linha["ia_ligada"]:     # agente pausado: ela não voltou a atender
                 await _enfileirar(conexao, str(linha["id_escritorio"]), linha["id"], "nota",
                                   f"{linha['id']}:ia_voltou:{secrets.token_hex(4)}", {"texto": NOTA_VOLTOU})
     return [str(l["id"]) for l in linhas]
 
 
 async def conciliar_etiqueta_pausada(pool: asyncpg.Pool) -> int:
-    """Etiqueta "🟠 IA Pausada" que ficou presa: a última ação do lead foi de pôr, mas ele já não está na pausa da equipe
-    (contrato assinado, encerrado...) ou a pausa venceu há mais de HORAS_VOLTA_SOZINHA (servidor parado). Tira.
-    A chave vem da ação de pôr: dois servidores juntos não repetem. Devolve quantas mandou tirar."""
-    linhas = await pool.fetch(
-        """with ultima as (
-             select distinct on (id_lead) id_lead, id_escritorio, chave_unica from agentesia_acoes
-              where tipo = 'etiquetar' and chave_unica like '%:ia\\_pausada:%' and criado_em > now() - interval '60 days'
-              order by id_lead, criado_em desc)
-           insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
-           select u.id_escritorio, u.id_lead, 'etiquetar', replace(u.chave_unica, ':ia_pausada:poe:', ':ia_pausada:tira:'),
-                  $2::jsonb
-             from ultima u join agentesia_leads l on l.id = u.id_lead
-            where u.chave_unica like '%:ia\\_pausada:poe:%'
-              and not (l.estado = 'pausado' and l.motivo_estado is not distinct from $1
-                       and (l.pausado_ate is null or l.pausado_ate > now() - make_interval(hours => $3)))
-           on conflict (chave_unica) do nothing returning id""",
-        MOTIVO_HUMANO, json.dumps({"remover": [ETIQUETA_PAUSADA]}, ensure_ascii=False), HORAS_VOLTA_SOZINHA)
-    return len(linhas)
+    """A cada 5 min a "🟠 IA Pausada" é acertada com o estado do lead. Devolve quantas mandou pôr ou tirar.
+
+    Tira: a última ação foi de pôr, mas o lead já não está na pausa da equipe (contrato assinado, encerrado...), a pausa
+    venceu há mais de HORAS_VOLTA_SOZINHA (servidor parado) ou o agente/escritório está desligado.
+    Põe: lead na pausa da equipe, com a IA ligada no número, sem a etiqueta (pausado antes de 18/12; Karina, em que só
+    a equipe religa). Mesmas condições da fala da equipe: o lead já escreveu e há atendimento na Helena.
+    As chaves vêm da última ação do lead: dois servidores juntos não repetem."""
+    async with pool.acquire() as conexao, conexao.transaction():
+        ultima = """with ultima as (
+             select distinct on (id_lead) id_lead, chave_unica, id from agentesia_acoes
+              where tipo = 'etiquetar' and chave_unica like '%:ia\\_pausada:%' order by id_lead, criado_em desc)"""
+        tiradas = await conexao.fetch(
+            f"""{ultima}
+               insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
+               select l.id_escritorio, l.id, 'etiquetar', replace(u.chave_unica, ':ia_pausada:poe:', ':ia_pausada:tira:'),
+                      $2::jsonb
+                 from ultima u join agentesia_leads l on l.id = u.id_lead
+                where u.chave_unica like '%:ia\\_pausada:poe:%'
+                  and not (l.estado = 'pausado' and l.motivo_estado is not distinct from $1
+                           and (l.pausado_ate is null or l.pausado_ate > now() - make_interval(hours => $3))
+                           and {_IA_LIGADA_NO_CANAL})
+               on conflict (chave_unica) do nothing returning id""",
+            MOTIVO_HUMANO, json.dumps({"remover": [ETIQUETA_PAUSADA]}, ensure_ascii=False), HORAS_VOLTA_SOZINHA)
+        postas = await conexao.fetch(
+            f"""{ultima}
+               insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
+               select l.id_escritorio, l.id, 'etiquetar',
+                      l.id::text || ':ia_pausada:poe:conferencia-' || coalesce(u.id::text, 'primeira'), $2::jsonb
+                 from agentesia_leads l left join ultima u on u.id_lead = l.id
+                where l.estado = 'pausado' and l.motivo_estado = $1 and l.id_sessao_helena is not null
+                  and (l.pausado_ate is null or l.pausado_ate > now())
+                  and coalesce(u.chave_unica, '') not like '%:ia\\_pausada:poe:%'
+                  and {_IA_LIGADA_NO_CANAL}
+                  and exists (select 1 from agentesia_v_agente_canais v join agentesia_agentes ag on ag.id = v.id_agente
+                               where v.id_canal = l.id_canal and ag.modo = 'producao')
+                  and exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor = 'lead')
+               on conflict (chave_unica) do nothing returning id""",
+            MOTIVO_HUMANO, json.dumps({"adicionar": [ETIQUETA_PAUSADA]}, ensure_ascii=False))
+    return len(tiradas) + len(postas)
 
 
 async def registrar_evento_de_etiqueta(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str, Any],
