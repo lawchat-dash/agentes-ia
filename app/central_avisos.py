@@ -77,9 +77,9 @@ async def varrer(pool: asyncpg.Pool, desde: datetime) -> tuple[int, datetime]:
                   or v.tipo = any($2::text[]))
            order by v.criado_em limit 500""", desde, list(TIPOS_COMERCIAIS))
     ate = max([e["criado_em"] for e in eventos], default=desde)
+    novos = await avisar_dono(pool, eventos) if eventos else 0      # Z-API: vale mesmo sem a central da Helena
     if not cfg or not eventos:
-        return 0, ate
-    novos = 0
+        return novos, ate
     for evento in eventos:
         janela = int(evento["criado_em"].timestamp() // JANELA_S)
         lead = "-" if evento["responsavel"] == "cadastro" else (evento["id_lead"] or "-")    # cadastro: 1 por escritório
@@ -91,6 +91,50 @@ async def varrer(pool: asyncpg.Pool, desde: datetime) -> tuple[int, datetime]:
             json.dumps({"texto": texto_do_aviso(dict(evento)), "id_evento": str(evento["id"])}, ensure_ascii=False))
         novos += bool(feito)
     return novos, ate
+
+
+# Dono (18/12): a OpenAI ficou sem crédito das 08:16 às 12:01 e ninguém soube (a central pela Helena não está
+# configurada no servidor). Falha da conta da LawChat no provedor (crédito, limite, chave) avisa o dono pela Z-API da
+# LawChat (a mesma do relatório diário e dos grupos de alerta): 1 aviso a cada 30 min, para todas as contas juntas.
+DONO_PADRAO = "5531986936492"
+FALHAS_DO_PROVEDOR = ("sem_credito", "sem crédito", "insufficient_quota", "limite_de_uso", "chave_recusada", "credit")
+
+
+def numeros_do_dono() -> list[str]:
+    bruto = os.environ.get("AGENTESIA_ALERTA_DONO", DONO_PADRAO)
+    return [n for n in (normalizar_numero(x) for x in bruto.split(",")) if n]
+
+
+def falha_do_provedor(evento: dict[str, Any]) -> bool:
+    if evento["tipo"] not in ("ia_sem_credito", "ia_falhando", "ia_nao_respondeu"):
+        return False
+    texto = f"{evento['tipo']} {evento.get('descricao') or ''}".lower()
+    return any(m in texto for m in FALHAS_DO_PROVEDOR)
+
+
+async def avisar_dono(pool: asyncpg.Pool, eventos: list[Any]) -> int:
+    """Enfileira 'alertar_dono' (Z-API) para falha do provedor: 1 por tipo a cada 30 min, todas as contas juntas."""
+    novos = 0
+    for evento in eventos:
+        if not falha_do_provedor(dict(evento)):
+            continue
+        janela = int(evento["criado_em"].timestamp() // JANELA_S)
+        contas = await pool.fetchval(
+            """select count(distinct id_escritorio) from agentesia_eventos where tipo = $1 and criado_em > now() - interval '30 minutes'""",
+            evento["tipo"])
+        descricao = str(evento.get("descricao") or "")
+        quando = evento["criado_em"].astimezone(fuso()).strftime("%d/%m %H:%M")
+        credito = evento["tipo"] == "ia_sem_credito" or any(m in descricao.lower() for m in ("credit", "crédito", "quota"))
+        texto = TEXTO_SEM_CREDITO.format(detalhe=descricao[:300], quando=quando) if credito else texto_do_aviso(dict(evento))
+        texto += f"\nContas afetadas na última meia hora: {contas or 1}"
+        for numero in numeros_do_dono():
+            feito = await pool.fetchval(
+                """insert into agentesia_acoes (id_escritorio, tipo, chave_unica, dados)
+                   values ($1, 'alertar_dono', $2, $3::jsonb) on conflict (chave_unica) do nothing returning true""",
+                evento["id_escritorio"], f"dono:{evento['tipo']}:{numero}:{janela}",
+                json.dumps({"para": numero, "texto": texto, "id_evento": str(evento["id"])}, ensure_ascii=False))
+            novos += bool(feito)
+    return novos
 
 
 def inicio_padrao() -> datetime:

@@ -779,6 +779,16 @@ class Executor:
                        where id = $1""", dados["_id_acao"], json.dumps(sorted(ja)))
         return {"enviados": enviados}
 
+    async def _alertar_dono(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """Falha da conta da LawChat no provedor de IA (crédito, limite, chave): WhatsApp para o dono pela Z-API da LawChat."""
+        from app import grupo_alerta
+
+        try:
+            enviado = await grupo_alerta.enviar(self._pool, dados["para"], dados["texto"])
+        except grupo_alerta.SemZapi as erro:
+            raise ErroDeCadastro(f"alerta do dono: {erro}") from erro
+        return {"id_mensagem": enviado.get("messageId") or enviado.get("zaapId"), "para": dados["para"][-4:], "via": "zapi"}
+
     async def _enfileirar_no_grupo(self, id_acao: Any, id_grupo: str, texto: str, evento: str) -> None:
         await self._pool.execute(
             """insert into agentesia_acoes (id_escritorio, id_lead, id_turno, tipo, chave_unica, dados)
@@ -1883,7 +1893,7 @@ class Executor:
 
 
 GASTAM_IA_SEM_ESPERA = {"resumir_conversa", "classificar_origem"}    # sem saldo: pula (feita, motivo sem_saldo)
-SEM_HELENA = {"resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado"}      # ações que não falam com a Helena
+SEM_HELENA = {"alertar_dono", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado"}      # ações que não falam com a Helena
 CONSULTA_ZAPSIGN_S = 300               # de quanto em quanto tempo o executor agenda a consulta periódica da ZapSign
 _PLANOS_OK: dict[str, float] = {}      # conta ZapSign (resumo do token) -> quando o plano foi visto ok (cache de 5 min)
 
@@ -1892,7 +1902,7 @@ def _pdf_guardado(url: str | None) -> bool:
     """O arquivo_assinado já é o nosso (bucket ou /midia), não o link de 60 min da ZapSign."""
     return bool(url) and "/contratos/" in str(url) and "zapsign" not in str(url).lower()
 # Ações que mandam mensagem a alguém: envio sem confirmação (timeout de leitura) não é repetido.
-ENVIAM_MENSAGEM = {"enviar_mensagem", "reenviar_link", "lembrar_assinatura", "notificar", "alertar_lawchat"}
+ENVIAM_MENSAGEM = {"enviar_mensagem", "reenviar_link", "lembrar_assinatura", "notificar", "alertar_lawchat", "alertar_dono"}
 
 
 class ErroDeCadastro(Exception):
@@ -1907,7 +1917,7 @@ DESCRICOES = {"mover_card": "mover o card do CRM", "etiquetar": "trocar as etiqu
               "verificar_assinatura": "conferir a assinatura na ZapSign", "lembrar_assinatura": "lembrar o lead de assinar",
               "reenviar_link": "reenviar o link do contrato", "resumir_contrato": "fazer o resumo do contrato assinado",
               "resumir_qualificacao": "fazer o resumo da conversa para o Closer",
-              "aviso_consumo": "avisar do consumo da IA", "alertar_lawchat": "avisar a equipe LawChat", "classificar_origem": "descobrir o benefício do anúncio", "buscar_origem": "ler o anúncio de origem do lead",
+              "aviso_consumo": "avisar do consumo da IA", "alertar_lawchat": "avisar a equipe LawChat", "alertar_dono": "avisar o dono (IA parada)", "classificar_origem": "descobrir o benefício do anúncio", "buscar_origem": "ler o anúncio de origem do lead",
               "resumir_conversa": "refazer a ficha de memória da conversa",
               "conferir_entrega": "conferir a entrega das mensagens da IA",
               "cancelar_contrato": "cancelar a versão antiga do contrato na ZapSign",
