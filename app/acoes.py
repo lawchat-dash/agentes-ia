@@ -1622,6 +1622,31 @@ class Executor:
             await self._enfileirar(contexto, "descrever_card", f"{contrato['id']}:resumo:card", {"resumo": resumo})
         return {"resumo": "feito", "caracteres": len(resumo), "prompt": feito["prompt"], "modelo": feito["modelo"], **tokens}
 
+    async def _conversa_da_helena(self, contexto: dict[str, Any], lead: dict[str, Any]) -> list[dict[str, Any]]:
+        """A conversa do lead lida da Helena (só leitura), para o resumo do lead migrado. Falha: lista vazia."""
+        from app import conversa_helena
+        from app.banco.postgres import token_helena
+        from app.canal.helena import ClienteHelena
+
+        id_contato = lead.get("id_contato_helena") or await self._pool.fetchval(
+            "select id_contato_helena from agentesia_contatos where id = $1::uuid", lead.get("id_contato"))
+        if not id_contato:
+            return []
+        leitor = getattr(self, "_leitor_helena", None)            # os testes põem um falso
+        cliente = leitor or ClienteHelena(self._url)
+        try:
+            token = await token_helena(self._pool, contexto["id_escritorio"])
+            if not token:
+                return []
+            return await conversa_helena.conversa_da_helena(cliente, token, id_contato=str(id_contato),
+                                                            id_atendimento=lead.get("id_sessao_helena"))
+        except Exception:  # noqa: BLE001
+            log.exception("resumo: não leu a conversa da Helena (lead %s)", lead.get("id"))
+            return []
+        finally:
+            if leitor is None:
+                await cliente.fechar()
+
     async def _gerar_resumo(self, contexto: dict[str, Any], lead: dict[str, Any], caso: str | None,
                             id_acao: Any) -> dict[str, Any]:
         """O resumo do caso pela IA, com o prompt do produto (ou o do agente/escritório): {texto, tokens, prompt, modelo}
@@ -1642,7 +1667,11 @@ class Executor:
         mensagens = await self._pool.fetch(
             """select autor, coalesce(texto_extraido, texto) as texto from agentesia_mensagens
                where id_lead = $1 and coalesce(texto_extraido, texto) is not null order by enviada_em desc limit 300""", lead["id"])
-        conversa = cresumo.conversa_para_resumo([dict(m) for m in reversed(mensagens)])
+        lista = [dict(m) for m in reversed(mensagens)]
+        if not any(m["autor"] == "ia" for m in lista):
+            # Lead migrado do n8n (dono, 18/12): a conversa com a IA ficou na Helena, aqui só a equipe e o lead.
+            lista = await self._conversa_da_helena(contexto, lead) or lista
+        conversa = cresumo.conversa_para_resumo(lista)
         if not conversa:
             return {"resumo": "sem_conversa"}
 
@@ -1653,7 +1682,7 @@ class Executor:
         try:
             resultado = await self._modelo.gerar(
                 papel=cresumo.PAPEL_IA, sistema=ajustes["prompt"], conteudo="Conversa:\n\n" + conversa,
-                esquema={"type": "object", "additionalProperties": False, "properties": {"resumo": {"type": "string"}}, "required": ["resumo"]},
+                esquema=cresumo.ESQUEMA_RESUMO,
                 modelo=ajustes["modelo"], esforco="low")
         except ErroModelo as erro:
             await gravar(getattr(erro, "chamadas", []) or [])
@@ -1666,7 +1695,7 @@ class Executor:
         await gravar(resultado.chamadas)
         tokens = {"tokens_entrada": sum(int(getattr(c, "tokens_entrada", 0) or 0) for c in resultado.chamadas),
                   "tokens_saida": sum(int(getattr(c, "tokens_saida", 0) or 0) for c in resultado.chamadas)}
-        resumo = cresumo.limpar_resumo(resultado.dados.get("resumo"))
+        resumo = cresumo.montar_resumo(resultado.dados)
         if not resumo:
             return {"resumo": "vazio", **tokens}
         return {"texto": resumo, "tokens": tokens, "prompt": ajustes["origem"], "modelo": ajustes["modelo"]}

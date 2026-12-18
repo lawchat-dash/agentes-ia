@@ -61,6 +61,32 @@ def test_tres_modelos_no_formato_do_n8n():
             assert item["modelo"] == ra.MODELO_ASSINATURA
 
 
+def test_resumo_sempre_nas_tres_partes():
+    from app.contrato import resumo as cresumo
+    texto = cresumo.montar_resumo({"resumo_caso": "Acidente: Moto | Ano: 2017", "qualidade": "📊 Qualidade do contrato: Alta — ok",
+                                   "potencial": "Alto potencial"})
+    assert texto == ("📄 Resumo do caso:\nAcidente: Moto | Ano: 2017\n\n📊 Qualidade do contrato:\nAlta — ok\n\n"
+                     "💰 Potencial retorno:\nAlto potencial")
+    assert cresumo.montar_resumo({"resumo": "texto livre"}) == "texto livre"          # roteiro próprio antigo
+
+
+class HelenaLeitura:
+    """Leitura da conversa na Helena (lead migrado do n8n: a conversa com a IA não está no banco)."""
+
+    def __init__(self):
+        self.leituras = 0
+
+    async def sessoes_do_contato(self, *, token, id_contato):
+        return [{"id": "e8d8eff1-82af-4305-a439-660982f762cc", "channelId": "c1", "createdAt": "2026-12-17T10:00:00Z"}]
+
+    async def mensagens_da_sessao(self, *, token, id_sessao):
+        self.leituras += 1
+        return [{"id": "m1", "direction": "FROM_HUB", "text": "Caí de moto em 2017, fiquei 5 meses no auxílio-doença",
+                 "createdAt": "2026-12-17T10:01:00Z", "type": "TEXT"},
+                {"id": "m2", "direction": "TO_HUB", "origin": "API", "text": "Entendi! E ficou com alguma limitação?",
+                 "createdAt": "2026-12-17T10:02:00Z", "type": "TEXT"}]
+
+
 @pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
 async def test_contrato_fechado_fora_do_sistema_avisa_no_grupo():
     from app.acoes import Executor
@@ -82,8 +108,8 @@ async def test_contrato_fechado_fora_do_sistema_avisa_no_grupo():
                            esc, segredo)
         canal = await pool.fetchval("insert into agentesia_canais (id_escritorio, numero_normalizado) values ($1, $2) returning id",
                                     esc, "5511" + str(uuid.uuid4().int)[:9])
-        contato = await pool.fetchval("insert into agentesia_contatos (id_escritorio, nome, telefone_normalizado) "
-                                      "values ($1, 'Carlos', '5531966665555') returning id", esc)
+        contato = await pool.fetchval("insert into agentesia_contatos (id_escritorio, nome, telefone_normalizado, id_contato_helena) "
+                                      "values ($1, 'Carlos', '5531966665555', 'contato-h1') returning id", esc)
         lead = await pool.fetchval("""insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_sessao_helena, origem)
                                       values ($1, $2, $3, 'e8d8eff1-82af-4305-a439-660982f762cc', $4::jsonb) returning id""",
                                    esc, contato, canal, json.dumps({"fonte": "INSTAGRAM", "origem": "anuncio"}))
@@ -103,13 +129,21 @@ async def test_contrato_fechado_fora_do_sistema_avisa_no_grupo():
         assert await aviso_contrato_fechado.varrer(pool) == 1
         assert await aviso_contrato_fechado.varrer(pool) == 0                    # um por lead
 
-        executor = Executor(pool, "https://api.helena.run", helena_por_token=lambda token, url: HelenaConta(
+        from app.modelo import ModeloFalso
+        modelo = ModeloFalso({"contrato_resumo": {"resumo_caso": "Acidente: Moto, queda | Ano: 2017 | Auxílio-doença: Sim, 5 meses",
+                                                  "qualidade": "Alta — auxílio-doença comprovado", "potencial": "Elevado potencial de êxito"}})
+        executor = Executor(pool, "https://api.helena.run", modelo=modelo, helena_por_token=lambda token, url: HelenaConta(
             token, url, httpx.AsyncClient(transport=httpx.MockTransport(lambda p: httpx.Response(200, json={})))))
+        executor._leitor_helena = leitura = HelenaLeitura()
         for _ in range(3):
             await executor.rodar_uma_vez()
         [envio] = zapi.de("send-text")
         assert envio["phone"] == GRUPO and envio["message"].startswith("📄 *Contrato Assinado!*") and "Carlos" in envio["message"]
         assert "https://advmidia.wts.chat/redirect?type=SESSION&id=e8d8eff1-82af-4305-a439-660982f762cc" in envio["message"]
+        assert leitura.leituras >= 1                                              # sem conversa da IA no banco: leu a Helena
+        assert "Caí de moto em 2017" in modelo.pedidos[0]["conteudo"]
+        assert "📄 Resumo do caso:\nAcidente: Moto, queda" in envio["message"]
+        assert "📊 Qualidade do contrato:\nAlta" in envio["message"] and "💰 Potencial retorno:\nElevado" in envio["message"]
         assert await aviso_contrato_fechado.varrer(pool) == 0                    # já avisado: não repete
     finally:
         await rd.HTTP_DE_TESTE.aclose()

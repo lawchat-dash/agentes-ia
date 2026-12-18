@@ -119,6 +119,35 @@ def configuracao(config_agente: dict[str, Any] | None, config_zapsign: dict[str,
             "no_aviso": bool(no_aviso), "origem": origem}
 
 
+ESQUEMA_RESUMO = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "resumo_caso": {"type": "string", "description": "A linha (ou linhas) do 'Resumo do caso', no formato do roteiro, sem o título."},
+        "qualidade": {"type": "string", "description": "'Alta', 'Média' ou 'Baixa' — breve justificativa (sem o título)."},
+        "potencial": {"type": "string", "description": "O potencial retorno, em uma ou duas frases (sem o título)."},
+    },
+    "required": ["resumo_caso", "qualidade", "potencial"],
+}
+_TITULOS = ("📄 Resumo do caso:", "📊 Qualidade do contrato:", "💰 Potencial retorno:")
+
+
+def montar_resumo(dados: dict[str, Any] | None) -> str:
+    """O resumo SEMPRE no formato do roteiro (dono, 18/12: "o resumo do contrato na notificação vem dessa forma"):
+    📄 Resumo do caso / 📊 Qualidade do contrato / 💰 Potencial retorno. Antes a IA devolvia um texto livre e às vezes
+    só a primeira linha. Aceita o formato antigo ({resumo}) para não quebrar roteiro próprio."""
+    dados = dados or {}
+    if not any(str(dados.get(k) or "").strip() for k in ("resumo_caso", "qualidade", "potencial")):
+        return limpar_resumo(dados.get("resumo"))
+    partes = []
+    for titulo, chave in zip(_TITULOS, ("resumo_caso", "qualidade", "potencial")):
+        valor = limpar_resumo(dados.get(chave))
+        for t in _TITULOS:                                   # a IA às vezes repete o título dentro do campo
+            valor = valor.replace(t, "").replace(t.split(" ", 1)[1], "").strip()
+        if valor:
+            partes.append(f"{titulo}\n{valor}")
+    return "\n\n".join(partes)[:LIMITE_CARACTERES]
+
+
 def limpar_resumo(texto: Any) -> str:
     """O resumo como vai para a nota, o card e o aviso: sem as cercas ``` que os roteiros usam para mostrar o formato."""
     linhas = [l for l in str(texto or "").splitlines() if not l.strip().startswith("```")]
