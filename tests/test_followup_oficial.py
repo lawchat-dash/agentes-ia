@@ -117,6 +117,21 @@ async def test_disparador_reveza_mensagens_da_etapa(disparo):  # noqa: F811
     assert await rodar(d) == ({"situacao": "falhou", "motivo": "janela_fechada_sem_modelo"}, [])
     assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'followup_janela_fechada_sem_modelo'", d["lead"]) == 1
 
+    # 18/12 (Sousa & Costa): a mensagem escolhida para a etapa não veio como aprovada na leitura da Helena: o toque tenta
+    # de novo em 1 h em vez de encerrar (a leitura de 270+ modelos às vezes falha).
+    d = await oficial_com({"sdr": [M1]})
+    original = _servico.Disparador._aprovados_do_canal
+
+    async def sem_a_escolhida(self, lead, helena):
+        return {"outra"}
+    _servico.Disparador._aprovados_do_canal = sem_a_escolhida
+    try:
+        linha, saidas = await rodar(d)
+    finally:
+        _servico.Disparador._aprovados_do_canal = original
+    assert linha["situacao"] == "pendente" and saidas == []
+    assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'followup_janela_fechada_sem_modelo'", d["lead"]) == 0
+
     # 17/12 (agente com vários números): só a mensagem do número em que o lead está; a de outro número fica de fora.
     d = await oficial_com({"sdr": [M1, M2]})
     canal = await pool.fetchval("select ca.id_canal_helena from agentesia_leads l join agentesia_canais ca on ca.id = l.id_canal where l.id = $1", d["lead"])

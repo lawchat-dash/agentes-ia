@@ -459,6 +459,12 @@ class Disparador:
         escolhido: dict[str, str] | None = None
         if modelo_aprovado:
             escolhido = await self._escolher_modelo(f, lead, config, helena)
+            if not escolhido and self._tem_escolhidas(lead, config):
+                # 18/12 (Sousa & Costa, 2025 e 8892): havia mensagem aprovada escolhida para a etapa, mas a leitura da
+                # Helena não a trouxe (lista de 270+ modelos em 3 páginas). Lê de novo daqui a 1 h em vez de encerrar o
+                # toque; na 3ª tentativa desiste deste passo e segue a cadência.
+                self._cache_modelos.pop(str(lead.get("id_canal_helena") or ""), None)
+                return await self._adiar_ou_falhar(f, "mensagem aprovada não encontrada na Helena")
             if not escolhido:
                 return await self._fechar(f, "falhou", "janela_fechada_sem_modelo", evento=(
                     "cadastro", f"Follow-up no número oficial depois de 24 h sem mensagem aprovada para a etapa "
@@ -607,6 +613,14 @@ class Disparador:
             escolhido = regras.escolher_modelo([{"id": str(reserva), "texto": "", "nome": str(config.modelo_oficial.get("nome") or "")}],
                                                set(), aprovados)
         return escolhido
+
+    @staticmethod
+    def _tem_escolhidas(lead: dict[str, Any], config: regras.Config) -> bool:
+        """Há mensagem aprovada escolhida para a etapa do lead neste número (ou a reserva geral)."""
+        canal = str(lead.get("id_canal_helena") or "")
+        return bool(config.modelo_oficial.get("id_modelo")) or any(
+            not c.get("canal") or not canal or c["canal"] == canal
+            for c in config.oficial_por_etapa.get(lead.get("etapa") or "", []))
 
     async def _aprovados_do_canal(self, lead: dict[str, Any], helena: Any) -> set[str] | None:
         """Ids aprovados do número (cache de 10 min). None = não deu para saber (segue sem filtrar; a Helena recusa)."""
