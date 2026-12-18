@@ -1354,6 +1354,12 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("pausa_temporaria", "info", "lead",
                                      f"O lead pediu um tempo: o follow-up fica {prazo} para depois e a conversa segue "
                                      "aberta.", horas=horas))
+    if etapa in ("sdr", "closer", "periododegraca") and _so_agradeceu_a_espera(entrada):
+        linhas.append("\n" + LINHA_DESPEDIDA_DA_ESPERA)
+        saida.contexto["so_despedida"] = True
+        saida.contexto.setdefault("pausa_temporaria", {"horas": 20})
+    if etapa == "closer" and _JA_SABE_COMO_FUNCIONA.search(normalizar_texto(" ".join(str(t or "") for t in entrada.novas))):
+        linhas.append("\n" + LINHA_JA_SABE_COMO_FUNCIONA)
     so_texto = bool(saida.fatos_depois.get(MARCA_SO_TEXTO))
     if so_texto:
         linhas.append("\n(sistema) " + sinais_catalogo.ORIENTACAO_SEM_PAUSA["deficiencia_auditiva"])
@@ -1644,6 +1650,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                      or any(_PEDE_DADO_DO_CONTRATO.search(normalizar_texto(t)) for t in textos_ditos)):
             guardas.append(_Guarda("equipe_disse_que_nao_segue", ORIENTACAO_EQUIPE_DISSE_QUE_NAO_SEGUE.format(
                 fala=veredito[:160])))
+        if destino == "closer" and _familia(produto) == "auxilio_acidente" and _causa_nao_confirmada(entrada):
+            guardas.append(_Guarda("causa_nao_confirmada", ORIENTACAO_CAUSA_PERGUNTADA if _ja_perguntou_a_causa(entrada)
+                                   else ORIENTACAO_CAUSA_NAO_CONFIRMADA))
+        if _familia(produto) == "auxilio_acidente" and _servidor_e_pergunta_carteira(entrada, textos_ditos):
+            guardas.append(_Guarda("carteira_do_servidor", ORIENTACAO_CARTEIRA_DO_SERVIDOR))
         if destino == "closer" and _familia(produto) == "auxilio_acidente" and _doenca_sem_acidente(entrada):
             guardas.append(_Guarda("doenca_sem_acidente", ORIENTACAO_DOENCA_SEM_ACIDENTE))
         elif (etapa == "sdr" and destino in (None, "", "sdr") and _familia(produto) == "auxilio_acidente"
@@ -2042,6 +2053,40 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("confirmacao_de_desqualificar_imposta", "aviso", "lawchat",
                                      "O lead disse algo que desqualifica e a IA perguntou outra coisa: a pergunta virou a "
                                      "confirmação do motivo.", etapa=etapa, motivo=chave_conf))
+    if destino == "closer" and "causa_nao_confirmada" in persistentes:
+        destino = ""
+        mensagens = _sem_anuncio_de_passagem(mensagens)
+        mensagens = [m for m in mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
+        if not _ja_perguntou_a_causa(entrada):
+            resposta = {**resposta, "transferir_para": ""}
+            mensagens = mensagens + [{"tipo": "texto", "texto": PERGUNTA_DA_CAUSA}]
+        elif "analise_humana" in notificacoes:
+            resposta = {**resposta, "transferir_para": "", "notificacao": "analise_humana"}
+            mensagens = _texto_da_analise(entrada, mensagens)
+        else:
+            resposta = {**resposta, "transferir_para": ""}
+            mensagens = mensagens + [{"tipo": "texto", "texto": "Tem mais alguma coisa sobre como esse problema começou que "
+                                                                "você queira me contar?"}]
+        saida.eventos.append(_evento("closer_barrado_causa_nao_confirmada", "aviso", "lawchat",
+                                     "O lead não confirmou acidente nem ligação com o trabalho: a IA não foi ao Closer.",
+                                     etapa=etapa))
+    if etapa in ("sdr", "closer", "periododegraca") and destino != "desqualificado" \
+            and (pergunta_audio := _pendente_do_audio_nao_ouvido(entrada)) \
+            and (destino or _pula_a_pendente(mensagens, pergunta_audio)):
+        # 18/12 (Fernando 194ba0f9, Meire 5f788b76): o áudio não abriu e a IA foi para a pergunta seguinte (ou mandou os
+        # honorários) como se a pendente estivesse respondida.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        aviso = "" if _inteiro(entrada.fatos.get(MARCA_AUDIO_NAO_OUVIDO)) else "Não consegui entender o seu áudio. "
+        mensagens = [{"tipo": "texto", "texto": aviso + pergunta_audio}]
+        saida.eventos.append(_evento("pergunta_pendente_do_audio", "info", "lawchat",
+                                     "O áudio do lead não abriu e a IA ia pular a pergunta pendente; ela foi refeita.",
+                                     etapa=etapa))
+    if saida.contexto.get("so_despedida") and destino != "desqualificado":
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = [m for m in mensagens if m.get("tipo") == "texto" and "?" not in str(m.get("texto") or "")][:1] \
+            or [{"tipo": "texto", "texto": DESPEDIDA_DA_ESPERA}]
     if destino == "closer" and "saida_depois_do_acidente" in persistentes:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
@@ -3365,7 +3410,7 @@ def _equipe_falou_por_ultimo(entrada: Entrada) -> bool:
 # que o lead disse: "mais tarde", "daqui a pouco", "à noite" = poucas horas; "amanhã" = no dia seguinte; "semana que vem"
 # = 7 dias; sem prazo dito ("por enquanto não posso", "quando ela melhorar") = os 30 dias de antes.
 _PAUSA_DE_HORAS = re.compile(r"\b(?:mais tarde|daqui a pouco|daqui (?:uma|1|duas|2) horas?|a ?noite|de noite|hoje a noite|"
-                             r"a ?tarde|depois do (?:trabalho|servico|almoco)|quando (?:eu )?(?:chegar|sair)|to trabalhando|"
+                             r"a ?tarde|ocupad\w*|vou demorar|depois do (?:trabalho|servico|almoco)|quando (?:eu )?(?:chegar|sair)|to trabalhando|"
                              r"estou trabalhando|horario de trabalho|agora nao (?:posso|da)|ja (?:ja|volto)|logo mais|"
                              r"(?:no|na) (?:horario|hora) d[oe] almoco|no almoco|(?:uma )?folga)\b")
 _PAUSA_DE_UM_DIA = re.compile(r"\b(?:amanha|outro dia|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b")
@@ -3442,7 +3487,32 @@ def ofensa_na_assinatura(novas: list[str]) -> str | None:
 def _sai_e_volta_depois(novas: list[str]) -> bool:
     fala = normalizar_texto(" ".join(str(t or "") for t in novas))
     return bool(fala) and len(fala) <= 160 and "?" not in " ".join(str(t or "") for t in novas) \
-        and bool(_FALO_DEPOIS.search(fala))
+        and bool(_FALO_DEPOIS.search(fala) or _OCUPADO_AGORA.search(fala))
+
+
+# 18/12 (Viana 5d2a145e, Elson ed9bfeee): "Estou ocupado agora" e "vou demorar a responder" também são pedido de espera.
+_OCUPADO_AGORA = re.compile(r"\b(?:estou|to|tou) (?:muito |bem |meio )?ocupad\w*|\bvou demorar\b")
+_SO_AGRADECE = re.compile(r"^(?:ok|okay|ta|ta bom|ta certo|certo|beleza|blz|combinado|obrigad[oa]|obg|valeu|vlw|joia|"
+                          r"de nada|ate (?:logo|mais|amanha)|boa (?:tarde|noite)|bom dia|\s)+$")
+_CASA_AGUARDA = re.compile(r"\b(?:fico no aguardo|me chama|me chamar|me avis\w+|quando (?:puder|chegar|estiver)|seguimos de "
+                           r"onde paramos|cuide disso)\b")
+DESPEDIDA_DA_ESPERA = "Combinado, fico no aguardo 💛"
+LINHA_DESPEDIDA_DA_ESPERA = (f"(sistema) O lead já disse que fala depois e agora só agradeceu: responda só "
+                             f"\"{DESPEDIDA_DA_ESPERA}\", sem pergunta e sem próximo passo.")
+
+
+def _so_agradeceu_a_espera(entrada: Entrada) -> bool:
+    """Sousa & Costa 5e327a78: "Ou amanhã eu entro em contato" / "Pode me chamar amanhã" / "Ok obrigado" e a IA voltou a
+    perguntar "Faz sentido seguirmos com a sua ficha?"."""
+    novas = [re.sub(r"[^\w ]+", " ", normalizar_texto(str(t or ""))).strip() for t in entrada.novas if str(t or "").strip()]
+    if not novas or not all(n and _SO_AGRADECE.match(n) for n in novas):
+        return False
+    pediu = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"][-3:]
+    if not any(_sai_e_volta_depois([p]) or (len(p) <= 160 and (_PAUSA_DE_UM_DIA.search(normalizar_texto(p))
+                                                              or _PAUSA_DE_HORAS.search(normalizar_texto(p)))) for p in pediu):
+        return False                     # "Ok" a "quando puder, me mande o RG" não é despedida
+    bloco = " ".join(_ultimo_bloco_sem_o_lead(entrada.historico))
+    return "?" not in bloco and bool(_CASA_AGUARDA.search(normalizar_texto(bloco)))
 
 
 def _so_texto_de_anuncio(entrada: Entrada) -> bool:
@@ -5705,6 +5775,7 @@ _INVALIDEZ_NA_FALA = re.compile(r"\b(?:aposentad\w*|aposentei|aposentadoria|apos
 _INVALIDEZ_FUTURA = re.compile(r"\b(?:quero|queria|vou|vai|pedir|pedindo|batalhando|tentando|lutando|entrar|dar entrada|"
                                r"pretendo|gostaria|me aposentar|aposentar por)\b.{0,25}\binvalidez\b")
 _PERGUNTOU_CARTEIRA = re.compile(r"\b(?:carteira assinada|registrad[oa]|clt|fichad[oa])\b")
+_TAVA_REGISTRADO = re.compile(r"\b(?:es)?tav[ao] (?:\w+ )?(?:registrad[oa]|fichad[oa]|de carteira assinada)\b")
 _SIM_COM_EMPRESA = re.compile(r"^sim\b.{0,60}\b(?:empresa|firma|registrad\w*|carteira|fichad\w*|clt|pela|na)\b")
 _SIM_MAS_SEM_REGISTRO = re.compile(r"\b(?:nao|sem registro|sem carteira|mei|autonom\w*|bico|informal|por conta)\b")
 
@@ -5738,6 +5809,15 @@ def _clt_pelo_sim(entrada: Entrada, saida: Saida) -> None:
     foi ao Período de Graça e desqualificado com CLT na data do acidente."""
     if saida.fatos_depois.get("vinculo_na_data") not in (None, ""):
         return
+    for texto in entrada.novas or []:
+        # 18/12 (Renata dc56b891): "Tavo registrado na carteira", dito duas vezes, e a IA perguntou da carteira.
+        # Só a frase curta: num relato longo ("em 2021 não estava registrado, no outro tava") quem lê é o extrator.
+        if _TAVA_REGISTRADO.search(fala := normalizar_texto(texto or "")) and len(fala) <= 60 and not _SIM_MAS_SEM_REGISTRO.search(fala) \
+                and not (re.search(r"\b(?:antes|depois|tinha saido)\b", fala) or "?" in str(texto)):
+            saida.fatos_novos.append({"chave": "vinculo_na_data", "valor": "clt", "trecho": str(texto).strip()[:200],
+                                      "fonte": "extrator"})
+            saida.fatos_depois["vinculo_na_data"] = "clt"
+            return
     if not _PERGUNTOU_CARTEIRA.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
         return
     primeira = normalizar_texto(next((t for t in entrada.novas or [] if str(t).strip()), "") or "")
@@ -9523,6 +9603,96 @@ _PEDE_ESCLARECIMENTO = re.compile(r"\b(?:nao entendi|nao entendo|nao compreendi|
                                   r"explica\w*|o que (?:e|significa|quer dizer))\b")
 # A resposta pede alguma coisa (pergunta ou pedido no imperativo). Sem pedido (fecho do desqualificado, "por nada!"),
 # repetir não é o laço de pedir de novo um dado já respondido.
+_JA_SABE_COMO_FUNCIONA = re.compile(r"\bja (?:sei|conheco|entendi|sabia|me explicaram)\b.{0,25}\b(?:funciona\w*|beneficio|bpc|"
+                                    r"loas|auxilio)\b|^\W*ja sei\W*$")
+LINHA_JA_SABE_COMO_FUNCIONA = ("(sistema) O lead disse que já sabe como funciona: não explique o benefício (nem em áudio) e "
+                               "não pergunte se entendeu. Siga direto para o próximo passo do roteiro depois da explicação.")
+
+# 18/12 (Cleyton 76ce1585): "não foi acidente, foi problema na coluna", "não sei" se veio do trabalho, e a IA foi até a
+# coleta do contrato. Doença do trabalho segue; sem acidente e sem ligação com o trabalho, desqualifica (regra do dono).
+_PERGUNTOU_A_CAUSA = re.compile(r"\b(?:por causa|por conta|causad\w*|veio|ligad\w*|relacao)\b.{0,30}\btrabalho\b")
+_NEGA_ACIDENTE = re.compile(r"\bnao (?:foi|teve|tive|houve|sofri|e|era) (?:\w+ ){0,2}?acidente(?: de trabalho)?")
+_ACIDENTE_CONCRETO = re.compile(r"\b(?:cai|caiu|queda|bati|bateu|batida|atropel\w*|cortei|fratur\w*|quebr\w*|torci|torceu|"
+                                r"machuquei|esmag\w*|agress\w*|estalo|peso|esforco|de moto|de carro|acidente de (?:transito|"
+                                r"trabalho|bicicleta|percurso|trajeto))\b")
+_NAO_CONFIRMA_A_CAUSA = re.compile(r"^\W*(?:(?:eu )?nao|n|acho que nao|sei la|talvez)\b")
+PERGUNTA_DA_CAUSA = ("Só pra eu entender certinho: teve algum acidente ou queda, ou algum médico disse que esse problema "
+                     "veio do seu trabalho?")
+ORIENTACAO_CAUSA_NAO_CONFIRMADA = (
+    "O lead não confirmou que houve acidente nem que o problema veio do trabalho. Não passe para o Closer e não diga que "
+    f"pode ajudar. Deixe transferir_para vazio e pergunte uma vez: \"{PERGUNTA_DA_CAUSA}\"")
+ORIENTACAO_CAUSA_PERGUNTADA = (
+    "O lead já foi perguntado duas vezes e não confirmou acidente nem ligação do problema com o trabalho: é doença sem "
+    "acidente. Não passe para o Closer; marque transferir_para = \"desqualificado\" e siga a regra de desqualificação.")
+
+
+def _causa_nao_confirmada(entrada: Entrada) -> bool:
+    """A IA perguntou se o problema veio do trabalho, o lead não confirmou e nenhum acidente concreto foi contado."""
+    conversa = [(m.get("autor"), normalizar_texto(str(m.get("texto") or ""))) for m in entrada.historico or []]
+    conversa += [("lead", normalizar_texto(str(t or ""))) for t in entrada.novas or []]
+    ultima = max((i for i, m in enumerate(entrada.historico or []) if m.get("autor") != "lead" and any(
+        _PERGUNTOU_A_CAUSA.search(normalizar_texto(q)) for q in _PERGUNTA.findall(str(m.get("texto") or "")))), default=-1)
+    if ultima < 0:
+        return False
+    resposta = ""
+    for autor, t in conversa[ultima + 1:]:
+        if autor == "lead":
+            resposta += " " + t
+        elif resposta:
+            break
+    if not _NAO_CONFIRMA_A_CAUSA.search(resposta.strip()):
+        return False
+    falas = " ".join(t for autor, t in conversa if autor == "lead")
+    nega = bool(_NEGA_ACIDENTE.search(falas))
+    falas = _NEGA_ACIDENTE.sub(" ", falas)
+    return not _ACIDENTE_CONCRETO.search(falas) and (nega or not re.search(r"\bacident\w*", falas))
+
+
+def _ja_perguntou_a_causa(entrada: Entrada) -> bool:
+    alvo = normalizar_texto(PERGUNTA_DA_CAUSA)[-45:]
+    return any(alvo in normalizar_texto(str(m.get("texto") or "")) for m in entrada.historico or [] if m.get("autor") != "lead")
+
+
+# 18/12 (Sousa & Costa 5846e8f4): "não trabalho com carteira assinada, sou funcionária pública" e 5 min depois "você
+# trabalhava de carteira assinada?".
+_E_SERVIDOR = re.compile(r"\b(?:funcionari[oa]|servidor[a]?) public[oa]\b")
+ORIENTACAO_CARTEIRA_DO_SERVIDOR = (
+    "O lead já disse que é funcionário público: não pergunte da carteira assinada. Se ainda falta saber, pergunte se o "
+    "desconto da previdência era do INSS ou de regime próprio; se ele já respondeu isso, siga a regra do servidor.")
+
+
+def _servidor_e_pergunta_carteira(entrada: Entrada, textos: list[str]) -> bool:
+    falas = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico or []
+                                       if m.get("autor") == "lead"] + list(entrada.novas or [])))
+    return bool(_E_SERVIDOR.search(falas)) and any(
+        "carteira assinada" in normalizar_texto(q) for t in textos for q in _PERGUNTA.findall(t or ""))
+
+
+def _pendente_do_audio_nao_ouvido(entrada: Entrada) -> str:
+    """A pergunta sem resposta, quando as mensagens novas são só áudio que não abriu; senão ""."""
+    novas = [normalizar_texto(str(t or "")) for t in entrada.novas if str(t or "").strip()]
+    if not novas or not all("audio" in t and _SEM_LEITURA.search(t) for t in novas):
+        return ""
+    perguntas = [q.strip() for t in _ultimo_bloco_sem_o_lead(entrada.historico) for q in _PERGUNTA.findall(t)]
+    return next((q for q in reversed(perguntas) if len(q) >= 12), "")
+
+
+def _pula_a_pendente(mensagens: list[dict[str, Any]], pendente: str) -> bool:
+    """A resposta manda mídia ou pergunta outra coisa em vez da pendente."""
+    if any(m.get("tipo") == "midia" for m in mensagens):
+        return True
+
+    def palavras(texto: str) -> set[str]:
+        return {p[:5] for p in re.findall(r"[a-z]{4,}", normalizar_texto(texto)) if p not in _VAZIAS_DA_PERGUNTA}
+    alvo = palavras(pendente)
+    perguntas = [q for m in mensagens if m.get("tipo") == "texto" for q in _PERGUNTA.findall(str(m.get("texto") or ""))]
+    return bool(alvo and perguntas) and not any(len(alvo & palavras(q)) >= max(1, len(alvo) / 3) for q in perguntas)
+
+
+_VAZIAS_DA_PERGUNTA = frozenset({"voce", "para", "esse", "essa", "desse", "dessa", "este", "esta", "pode", "como", "qual",
+                                 "mais", "quando", "pedido", "caso", "aqui", "sobre", "ainda"})
+
+
 def _pergunta_ignora_a_confirmacao(mensagens: list[dict[str, Any]], chave: str) -> bool:
     """A resposta tem pergunta e nenhuma delas toca no assunto do motivo a confirmar (ex.: carteira em vez do documento)."""
     from app.cerebro import resposta_curta
@@ -10806,6 +10976,9 @@ def confirmar_desqualificacao_no_closer(config: dict[str, Any] | None) -> bool:
     return _opcao_do_agente(config, "confirmar_desqualificacao_no_closer") is not False
 
 
+_PERGUNTOU_DESSE_ADVOGADO = re.compile(r"\b(?:esse|este|com o|desse) advogad[oa]\b")
+
+
 def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, etapa: str,
                                destinos: list[str]) -> str | None:
     """Orientação (linha "(sistema)" do conteúdo) do Closer para um motivo de desqualificação novo. Ver acima."""
@@ -10836,6 +11009,12 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
         # pelo verificador como já respondida e a IA seguia o caso (Fernando 681e4c0d).
         saida.contexto["desqualificacao_no_closer"] = "confirmou"
         return ORIENTACAO_APOSENTADORIA_PEDIDA.format(trecho=str(novo.get("trecho") or "")[:120])
+    if novo is not None and str(novo.get("chave")) == "tem_advogado_no_caso" and _PERGUNTOU_DESSE_ADVOGADO.search(
+            normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+        # 18/12 (Gasparotto dee8c40d): "Já arrumei um" / "Assinou contrato com esse advogado?" / "Já arrumei advogado" e a
+        # IA perguntou mais duas vezes. A pergunta anterior já era a confirmação.
+        saida.contexto["desqualificacao_no_closer"] = "confirmou"
+        return ORIENTACAO_CONFIRMOU_NO_CLOSER.format(rotulo=ROTULO_DO_MOTIVO.get("tem_advogado_no_caso", "o advogado"))
     if novo is not None:
         chave = str(novo["chave"])
         _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, chave)

@@ -83,7 +83,7 @@ def test_fotos_de_documento_que_a_ia_pediu_nao_disparam():
 def test_nunca_nas_primeiras_mensagens():
     assert avaliar(do_lead(CLARO)) is None
     assert avaliar(do_lead(CLARO, CLARO)) is None
-    assert avaliar(do_lead(*[CLARO] * 4)) is None
+    assert avaliar(do_lead(*[CLARO] * 3)).motivo == "repetidas"     # dono, 18/12: 3 iguais desligam
     assert avaliar(do_lead(*[CLARO] * 5)).motivo == "repetidas"
     assert avaliar(do_lead(*[CLARO] * 6), Regras(minimo=1, repetidas=1)) is None or \
         avaliar(do_lead(*[CLARO] * 2), Regras(minimo=1, repetidas=1)) is None   # limites mínimos sãos
@@ -104,7 +104,7 @@ def test_robo_rapido_que_a_ia_nao_tira_do_lugar():
     for i in range(6):
         itens += [("lead", "texto", eco if i != 2 else "alô? tem alguém aí?"), ("ia", "texto", "Me conta o que aconteceu?")]
     mensagens = conversa(*itens, passo_s=1)
-    veredito = avaliar(mensagens, Regras(repetidas=6))
+    veredito = avaliar(mensagens, Regras(repetidas=6, iguais=9))
     assert veredito and veredito.motivo == "robo" and veredito.contagens["respostas_da_ia"] >= 3
 
 
@@ -144,12 +144,11 @@ async def test_pipeline_robo_repetindo_desliga_a_ia_antes_de_gastar():
     # Plano do motor (noite, grupo 1): mensagem com cara de robô (suspeito.parece_robo) depois da 1ª é resposta
     # automática e já não agenda turno; a 1ª segue o fluxo normal (boas-vindas). O detector de suspeito segue igual.
     assert (await atendimento.receber(webhook(CLARO)))["feito"] == "agendado"
-    for _ in range(3):
-        assert (await atendimento.receber(webhook(CLARO)))["motivo"] == "resposta_automatica"
+    assert (await atendimento.receber(webhook(CLARO)))["motivo"] == "resposta_automatica"
     lead = next(iter(repo.leads.values()))
     lead.id_sessao_helena = "sessao-1"
     pedidos_antes = len(atendimento.modelo.pedidos)
-    resultado = await atendimento.receber(webhook(CLARO))           # 5ª igual: dispara
+    resultado = await atendimento.receber(webhook(CLARO))           # 3ª igual: dispara (dono, 18/12)
     assert resultado["motivo"] == "lead_suspeito" and resultado["suspeita"] == "repetidas"
     await atendimento.aguardar_esperas()
 
@@ -160,7 +159,7 @@ async def test_pipeline_robo_repetindo_desliga_a_ia_antes_de_gastar():
     assert ("cancelar", lead.id, "lead_suspeito") in repo.followups
     evento = next(e for e in repo.eventos if e["tipo"] == "lead_suspeito")
     assert evento["gravidade"] == "aviso" and evento["responsavel"] == "cliente"
-    assert evento["detalhe"]["motivo"] == "repetidas" and evento["detalhe"]["iguais"] == 5
+    assert evento["detalhe"]["motivo"] == "repetidas" and evento["detalhe"]["iguais"] == 3
     notas = [a for a in repo.acoes if a["tipo"] == "nota" and "lead_suspeito" in a["chave_unica"]]
     assert len(notas) == 1 and notas[0]["dados"]["texto"].startswith("🚫 IA desativada automaticamente")
     assert "Helena" not in notas[0]["dados"]["texto"]
@@ -259,9 +258,9 @@ async def test_postgres_dispara_eco_da_etiqueta_ignorado_e_religar_pela_etiqueta
             corpo["content"]["companyId"] = conta
             return corpo
 
-        for _ in range(4):
+        for _ in range(2):
             # Da 2ª em diante a mensagem de robô também é reconhecida como resposta automática (só grava, a IA não
-            # responde); a contagem de iguais segue e a 5ª dispara a suspeita.
+            # responde); a contagem de iguais segue e a 3ª dispara a suspeita.
             r_ = await atendimento.receber(chega(CLARO))
             assert r_["feito"] == "agendado" or r_.get("motivo") == "resposta_automatica"
         resultado = await atendimento.receber(chega(CLARO))
@@ -276,7 +275,7 @@ async def test_postgres_dispara_eco_da_etiqueta_ignorado_e_religar_pela_etiqueta
         evento = await pool.fetchrow("select gravidade, responsavel, detalhe from agentesia_eventos "
                                      "where id_lead = $1::uuid and tipo = 'lead_suspeito'", id_lead)
         assert (evento["gravidade"], evento["responsavel"]) == ("aviso", "cliente")
-        assert json.loads(evento["detalhe"])["iguais"] == 5
+        assert json.loads(evento["detalhe"])["iguais"] == 3
         tipos = {r["tipo"] for r in await pool.fetch("select tipo from agentesia_acoes where id_lead = $1::uuid", id_lead)}
         assert "etiquetar" not in tipos                                 # 18/12: sem etiqueta
 

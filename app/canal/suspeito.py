@@ -10,6 +10,9 @@ Só dispara com evidência forte nas últimas `janela` mensagens do lead (padrã
     "mensagem automática", "não entendi sua opção", assistente virtual...).
   - robo (rápido): >= `repetidas - 1` quase iguais + >= 3 respostas instantâneas (<= `instantaneas_s`) + a IA respondeu
     >= 3 vezes na janela sem sair disso.
+  - iguais:    >= `iguais` (3) mensagens idênticas e longas (>= `letras_iguais`, 25 letras) em toda a conversa lida (dono,
+    18/12: o robô do Nubank mandou 4 vezes o mesmo texto e a IA seguiu perguntando). Não conta nome, e-mail, texto pronto
+    do anúncio, aviso do WhatsApp nem cópia do que a IA escreveu.
   - so_midia:  >= `midia` (5) figurinhas / imagens / vídeos sem legenda (ou só com "bom dia"), sem a IA ter pedido
     foto ou documento. Áudio e documento nunca contam (lead de verdade manda vários).
 Lead em etapa avançada (fora da etapa inicial) só dispara com repetição LITERAL clara (o mesmo texto >= `repetidas`).
@@ -57,6 +60,11 @@ PADROES_DE_ROBO = re.compile("|".join([
     r"\bem\s+breve\s+(?:um\s+de\s+nossos\s+)?(?:atendentes?|consultores?)\s+(?:ir[aá]|v[aã]o|entrar[aá])",
     r"\bagradecemos\s+(?:o\s+seu|o|seu)\s+contato\b",
     r"\bobrigad[oa]\s+por\s+entrar\s+em\s+contato\s+com\s+a\b",
+    # 18/12: robôs do Nubank, da Vivo e de promoções.
+    r"\bn[aã]o\s+[eé]\s+poss[ií]vel\s+realizar\s+seu\s+atendimento\s+por\s+este\s+canal\b",
+    r"\bmensagem\s+enviada\s+pela\s+intelig[eê]ncia\s+artificial\b",
+    r"\blimite\s+de\s+tentativas\s+excedido\b",
+    r"\b(?:este|esse)\s+canal\s+[eé]\s+exclusivo\s+para\b",
 ]), re.IGNORECASE)
 
 # Legenda que não é contexto: "bom dia", corrente, bênção.
@@ -73,6 +81,13 @@ PEDIU_ARQUIVO = re.compile(r"\b(?:foto|fotos|imagem|imagens|print|documento|docu
 NAO_SEI = re.compile(r"\b(?:nao sei|sei la|nao lembro|nao me lembro|nao faco ideia|nao consigo (?:explicar|dizer|responder))\b")
 
 
+# Não é repetição de robô: aviso do próprio WhatsApp/Helena e o texto pronto do botão do anúncio (clicado de novo).
+NAO_E_REPETICAO = re.compile(
+    r"^\W*atencao\W|tipo da mensagem enviada|visualizacao unica|nao foi possivel transcrever|^\[|"
+    r"\b(?:quero|queria|gostaria)\b.{0,40}\b(?:informac\w*|saber|especialista|advogad\w*)\b|\btenho (?:interesse|direito)\b|\brequisitos para\b|"
+    r"^\W*(?:ola|oi)?\W*sofri um acidente\b")
+
+
 @dataclass(frozen=True)
 class Regras:
     ligado: bool = True
@@ -81,6 +96,8 @@ class Regras:
     repetidas: int = 5               # iguais ou quase iguais na janela
     semelhanca: float = 0.88         # ratio do difflib para "quase igual"
     min_letras: int = 12             # textos mais curtos ("ok", "sim") não contam como repetição
+    iguais: int = 3                  # idênticas e longas em toda a conversa lida (não espera o mínimo)
+    letras_iguais: int = 25          # menos que isto é nome, e-mail, "vou ver aqui"
     robo: int = 3                    # mensagens com cara de chatbot/URA
     midia: int = 5                   # figurinhas/imagens sem contexto
     instantaneas_s: float = 3.0      # intervalo que conta como resposta instantânea
@@ -123,6 +140,7 @@ class Regras:
         minimo = max(3, min(int(self.minimo), janela))
         teto = lambda v: max(3, min(int(v), janela))   # noqa: E731
         return replace(self, janela=janela, minimo=minimo, repetidas=teto(self.repetidas), robo=teto(self.robo),
+                       iguais=max(3, int(self.iguais)), letras_iguais=max(12, int(self.letras_iguais)),
                        midia=teto(self.midia), semelhanca=max(0.7, min(float(self.semelhanca), 1.0)),
                        min_letras=max(6, int(self.min_letras)), instantaneas_s=max(0.0, float(self.instantaneas_s)))
 
@@ -221,6 +239,22 @@ def _campo(mensagem: Any, nome: str) -> Any:
 FATOS_DE_LEAD_REAL = ("condicao_saude", "beneficiario_idade", "pessoas_na_casa")
 
 
+def _identicas_longas(conversa: list[Any], regras: Regras) -> int:
+    """Quantas vezes o lead mandou o mesmo texto longo, quando chega a `iguais`; senão 0."""
+    da_ia = [literal(_campo(m, "texto")) for m in conversa if _campo(m, "autor") == "ia"]
+    vistos: dict[str, int] = {}
+    for m in conversa:
+        if _campo(m, "autor") != "lead" or str(_campo(m, "tipo") or "texto").lower() != "texto":
+            continue
+        texto = literal(_campo(m, "texto"))
+        if _letras(texto) < regras.letras_iguais or NAO_SEI.search(texto) or NAO_E_REPETICAO.search(texto) \
+                or any(texto in t or (len(t) >= regras.letras_iguais and t in texto) for t in da_ia):
+            continue
+        vistos[texto] = vistos.get(texto, 0) + 1
+    maior = max(vistos.values(), default=0)
+    return maior if maior >= regras.iguais else 0
+
+
 def avaliar(mensagens: Iterable[Any], regras: Regras | None = None, *, avancado: bool = False,
             fatos: Mapping[str, Any] | None = None) -> Veredito | None:
     """Função pura. `mensagens`: a conversa recente em ordem (objetos ou dicts com autor, tipo, texto, enviada_em),
@@ -230,6 +264,9 @@ def avaliar(mensagens: Iterable[Any], regras: Regras | None = None, *, avancado:
     if not regras.ligado:
         return None
     conversa = [m for m in mensagens if _campo(m, "autor") in ("lead", "ia")]
+    if copias := _identicas_longas(conversa, regras):
+        return Veredito(motivo="repetidas", janela=sum(1 for m in conversa if _campo(m, "autor") == "lead"),
+                        contagens={"iguais": copias, "etapa_avancada": avancado})
     do_lead = [m for m in conversa if _campo(m, "autor") == "lead"][-regras.janela:]
     if len(do_lead) < regras.minimo:
         return None

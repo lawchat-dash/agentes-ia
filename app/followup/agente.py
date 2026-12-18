@@ -150,11 +150,14 @@ def luto_na_fala(texto: str | None) -> bool:
 _RECUSA = re.compile(
     r"\bnao (?:tenta|tente|insiste|insista|precisa (?:mais )?(?:insistir|tentar|mandar))\b"
     r"|\bnao adianta (?:ficar )?insist|\bdeixa quieto\b|\bpode parar\b|\bnao quero mais\b"
+    r"|\bnao vou (?:mais )?querer\b"          # 18/12 (Sousa & Costa da2ca07a)
     r"|\bnao tenho (?:mais )?interesse\b|\bencerr(?:amos|a) por aqui\b"
     r"|\bvou (?:analisar|pensar|ver)\b[^.!?]{0,40}\b(?:te|lhe) (?:chamo|falo|aviso|procuro)\b"
     r"|\bqualquer coisa (?:eu )?(?:te|lhe) (?:chamo|falo|aviso|procuro)\b")
 # Só "amanhã" decide sem o agente (o caso que escapou); "no trabalho", "mais tarde" seguem com o agente, que já adia.
-_ESPERA = ((re.compile(r"\bamanha\b"), 24.0),)
+# 18/12 (Viana 5d2a145e, Elson ed9bfeee): "Estou ocupado" e "vou demorar" recebiam a cobrança 1 h depois.
+_ESPERA = ((re.compile(r"\bamanha\b"), 24.0),
+           (re.compile(r"\b(?:estou|to|tou|ando) (?:muito |bem |meio )?ocupad\w*|\bvou demorar\b"), 4.0))
 
 
 def recusa_na_fala(texto: str | None) -> bool:
@@ -563,6 +566,33 @@ _PALAVRAS_VAZIAS = {"que", "sobre", "seu", "sua", "seus", "suas", "uma", "para",
 _COMO_SE_RESPONDEU = re.compile(r"^\W*(?:ta certo|perfeito|otimo|entendi|entendido|certo|combinado|beleza|"
                                 r"que bom|maravilha|show|anotado|obrigad[oa]|excelente)\b")
 _PEDE_A_FICHA = re.compile(r"\bficha\b|\bformaliz\w*|\bseus dados\b|\bnome completo\b")
+
+
+# 18/12 (Elson 6fad33c5): "Ainda não" ao advogado em 14/12 e o follow-up perguntou do advogado em 4 dias seguidos. O que
+# já está anotado não volta no toque. Advogado "sim" fica de fora (a confirmação ainda pode estar pendente).
+_ASSUNTO_DO_FATO = (
+    ("tem_advogado_no_caso", re.compile(r"\badvogad\w*"), "se já tem advogado no caso", ("nao",)),
+    ("vinculo_na_data", re.compile(r"\bcarteira assinada\b|\bregistrad[oa]\b"), "o vínculo na data do acidente", None),
+    ("auxilio_doenca", re.compile(r"\b(?:recebeu|teve|ficou) (?:\w+ ){0,2}auxilio[ -]doenca\b"), "se recebeu auxílio-doença",
+     ("sim", "nao")))
+
+
+def fatos_ja_ditos(fatos: dict[str, Any] | None) -> list[tuple[Any, str]]:
+    return [(padrao, rotulo) for chave, padrao, rotulo, valores in _ASSUNTO_DO_FATO
+            if (valor := (fatos or {}).get(chave)) not in (None, "") and (valores is None or str(valor) in valores)]
+
+
+def pergunta_o_que_ja_sabe(textos: list[str], fatos: dict[str, Any] | None) -> str | None:
+    """A retomada pergunta um dado que o lead já deu (e está anotado). Devolve qual."""
+    perguntas = [_normal(q) for t in textos for q in re.findall(r"[^.!?\n]+\?", t or "")]
+    return next((rotulo for padrao, rotulo in fatos_ja_ditos(fatos) if any(padrao.search(q) for q in perguntas)), None)
+
+
+_FALA_DE_CONTRATO = re.compile(r"\bcontrato\b|\bsua vaga\b|\bassinatura\b")
+
+
+def modelo_fala_de_contrato(modelo: dict[str, Any]) -> bool:
+    return bool(_FALA_DE_CONTRATO.search(_normal(modelo.get("texto"))))
 
 
 def retomada_insegura(textos: list[str], historico: list[dict[str, Any]], sistema: str = "",

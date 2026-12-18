@@ -202,6 +202,11 @@ async def _contexto_do_lead(conexao: Any, id_lead: str) -> dict[str, Any] | None
     dito = next((v for v in (nome_valido(d["valor"]) for d in ditos) if v), None)
     if dito:
         lead["nome"] = dito
+    anotados = await conexao.fetch(
+        """select chave, valor #>> '{}' as valor from agentesia_lead_fatos
+           where id_lead = $1::uuid and chave in ('tem_advogado_no_caso', 'vinculo_na_data', 'auxilio_doenca')
+             and substituido_em is null order by criado_em""", id_lead) or []
+    lead["fatos_ditos"] = {a["chave"]: a["valor"] for a in anotados if "chave" in a.keys()}
     for chave in ("config_agente", "config_escritorio"):
         if isinstance(lead.get(chave), str):
             lead[chave] = json.loads(lead[chave] or "{}")
@@ -593,6 +598,13 @@ class Disparador:
         candidatos = [c for c in config.oficial_por_etapa.get(lead.get("etapa") or "", [])
                       if not c.get("canal") or not canal or c["canal"] == canal]
         reserva = config.modelo_oficial.get("id_modelo")
+        if lead.get("etapa") == "closer" and any(agente_fu.modelo_fala_de_contrato(c) for c in candidatos) \
+                and not agente_fu.honorarios_apresentados(await self._historico(f["id_lead"])):
+            # 18/12 (Cleyton f18f4202): migrado já em Closer, ainda na pergunta do ano do acidente, recebeu "não tivemos
+            # retorno sobre o contrato, vou liberar a sua vaga". Sem os honorários na conversa, não se fala de contrato.
+            candidatos = [c for c in candidatos if not agente_fu.modelo_fala_de_contrato(c)] or [
+                c for c in config.oficial_por_etapa.get("sdr", [])
+                if (not c.get("canal") or not canal or c["canal"] == canal) and not agente_fu.modelo_fala_de_contrato(c)]
         if not candidatos and not reserva:
             return None
         ja = await self._pool.fetch(
@@ -814,6 +826,8 @@ class Disparador:
         historico = historico if historico is not None else await self._historico(f["id_lead"])
         total = total or len(config.passos)
         sistema = agente_fu.sistema_do_agente_do_lead(lead, config, f["passo"], total, orientacao, historico)
+        if sabidos := [rotulo for _, rotulo in agente_fu.fatos_ja_ditos(lead.get("fatos_ditos"))]:
+            sistema += "\n\n(sistema) A pessoa JÁ informou: " + "; ".join(sabidos) + ". Não pergunte isso de novo."
         try:
             resultado = await self._modelo.gerar(papel="followup", sistema=sistema, esquema=ESQUEMA,
                                                  conteudo="Conversa até aqui:\n" + agente_fu.conversa_em_texto(historico),
@@ -826,6 +840,9 @@ class Disparador:
         if textos and (motivo := agente_fu.retomada_insegura(textos, historico, sistema, lead.get("etapa"))):
             # Promessa, valor ou "você comentou" sem a pessoa ter dito (AA P01, Autismo P26): vai o texto de reserva.
             log.info("follow-up do lead %s trocado pelo texto de reserva: %s", f["id_lead"], motivo)
+            textos = []
+        if textos and (sabido := agente_fu.pergunta_o_que_ja_sabe(textos, lead.get("fatos_ditos"))):
+            log.info("follow-up do lead %s trocado pelo texto de reserva: perguntava %s, já informado", f["id_lead"], sabido)
             textos = []
         return textos or reserva
 
