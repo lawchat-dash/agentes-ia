@@ -76,6 +76,8 @@ async def test_painel_cria_grupo_adiciona_e_troca_link(ambiente):
     rd.HTTP_DE_TESTE = httpx.AsyncClient(transport=httpx.MockTransport(zapi))
     try:
         await pool.execute("delete from agentesia_zapi")
+        # Os ids de grupo são fixos: sem limpar, a 2ª rodada no mesmo banco acha o vínculo da 1ª.
+        await pool.execute("delete from agentesia_grupo_alerta where id_grupo = any($1::text[])", [GRUPO, "120363888000000002-group"])
         esc, h, _canal, _oficial = await _escritorio(cliente, pool, "Prado " + uuid.uuid4().hex[:4], "token-" + uuid.uuid4().hex[:8])
 
         # Sem Z-API conectada: avisa, não cria nada.
