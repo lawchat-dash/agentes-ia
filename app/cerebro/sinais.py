@@ -225,7 +225,10 @@ _SESSAO = re.compile(r"^[A-Za-z0-9-]{1,80}$")
 
 def dominio_do_escritorio(config_escritorio: dict[str, Any] | None) -> str | None:
     """Endereço da Helena do escritório (config 'dominio_helena'): 'advmidia', 'advmidia.wts.chat' ou a URL inteira."""
-    bruto = str((config_escritorio or {}).get("dominio_helena") or "").strip().lower()
+    # Sem domínio cadastrado: o da LawChat (dono, 18/12: "coloque o link original, advmidia"; no n8n era fixo).
+    import os
+    bruto = str((config_escritorio or {}).get("dominio_helena")
+                or os.environ.get("AGENTESIA_HELENA_DOMINIO_PADRAO", "advmidia")).strip().lower()
     bruto = re.sub(r"^https?://", "", bruto).split("/", 1)[0].strip(".")
     if not bruto:
         return None

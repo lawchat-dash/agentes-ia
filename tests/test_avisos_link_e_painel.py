@@ -196,13 +196,13 @@ async def test_aviso_monta_link_e_mensagens_do_turno():
         sem_turno = next(t for t in enviados if t is not do_turno)
         assert "Mensagem do lead: dá pra ser por chamada de vídeo?" in sem_turno
 
-        # Sem domínio cadastrado, a linha do link some.
+        # Sem domínio cadastrado: o link da LawChat (advmidia, como no n8n; dono 18/12).
         await pool.execute("update agentesia_escritorios set config = '{\"avisos_janela_h\": 0}'::jsonb where id = $1", esc)
         await repo.enfileirar_acoes(id_escritorio=str(esc), id_lead=str(lead), id_turno=None, acoes=[
             {"tipo": "preparar_aviso", "chave_unica": f"{lead}:sem-dominio:aviso", "dados": {"evento": "sinal:quer_videochamada"}}])
         await executor.rodar_uma_vez()
         await executor.rodar_uma_vez()
-        assert len(enviados) == 3 and "Conversa:" not in enviados[-1]
+        assert len(enviados) == 3 and "Conversa: https://advmidia.wts.chat/redirect?type=SESSION&id=sessao-abc-1" in enviados[-1]
     finally:
         await repo.fechar()
 

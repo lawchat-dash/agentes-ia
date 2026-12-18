@@ -667,7 +667,8 @@ class Executor:
             produto="" if nome_produto == "não informado" else nome_produto,
             etapa=notificacoes.NOMES_DE_EVENTO.get(f"etapa:{info['etapa']}") or _nome_da_etapa(info["produto"], info["config_agente"], info["etapa"]),
             valor=info["valor"], link_assinatura=info["link_assinatura"],
-            origem=(origem or {}).get("origem") if isinstance(origem, dict) else None,
+            origem=notificacoes.origem_do_lead(origem)[0], anuncio=notificacoes.origem_do_lead(origem)[1],
+            caso="" if nome_produto == "não informado" else nome_produto,
             link_conversa=sinais.link_da_conversa(config_escritorio, info["id_sessao_helena"]),
             mensagem_lead=info["mensagem_lead"], gatilhos=_gatilhos_do_agente(info["produto"], info["config_agente"]),
             sinais=dados.get("sinais"))
@@ -680,7 +681,8 @@ class Executor:
 
             resumo_no_aviso = await self._pool.fetchval(
                 """select resumo from agentesia_contratos where id_lead = $1::uuid and situacao = 'assinado'
-                   order by versao desc limit 1""", (contexto.get("lead") or {}).get("id"))
+                   order by versao desc limit 1""", (contexto.get("lead") or {}).get("id")) or dados.get("resumo")
+            # dados["resumo"]: contrato fechado fora da ZapSign do sistema (card, equipe, conversa): o resumo veio pronto.
             config_agente = info["config_agente"] if isinstance(info["config_agente"], dict) else json.loads(info["config_agente"] or "{}")
             caso = await self._nome_do_caso(info["produto"], config_agente)
             valores["resumo"] = resumo_no_aviso or ""
@@ -1604,8 +1606,34 @@ class Executor:
         if await cobranca.bloqueado(self._pool, contexto["id_escritorio"]):
             return {"resumo": cobranca.MOTIVO}             # sem saldo: segue sem resumo (a nota e o aviso saem)
         lead = await self._lead_completo(str(contrato["id_lead"]), contexto["id_escritorio"])
-        _, config = await self._zapsign(contexto["id_escritorio"])
         caso = dados.get("caso") or await self._nome_do_caso(lead.get("produto"), lead.get("config_agente"))
+        feito = await self._gerar_resumo(contexto, lead, caso, dados.get("_id_acao"))
+        if "texto" not in feito:
+            return feito
+        resumo, tokens = feito["texto"], feito["tokens"]
+        gravou = await self._pool.fetchval(
+            "update agentesia_contratos set resumo = $2 where id = $1 and resumo is null returning id", contrato["id"], resumo)
+        if not gravou:
+            return {"resumo": "ja_existe"}
+        if not dados.get("chave_nota") and lead.get("id_sessao_helena"):
+            # Ação enfileirada antes desta versão (sem a nota única do assinado): a nota do resumo sozinha.
+            await self._enfileirar(contexto, "nota", f"{contrato['id']}:resumo:nota", {"texto": cresumo.nota(resumo, caso)})
+        if await self._pool.fetchval("select exists(select 1 from agentesia_crm_cards where id_lead = $1)", lead["id"]):
+            await self._enfileirar(contexto, "descrever_card", f"{contrato['id']}:resumo:card", {"resumo": resumo})
+        return {"resumo": "feito", "caracteres": len(resumo), "prompt": feito["prompt"], "modelo": feito["modelo"], **tokens}
+
+    async def _gerar_resumo(self, contexto: dict[str, Any], lead: dict[str, Any], caso: str | None,
+                            id_acao: Any) -> dict[str, Any]:
+        """O resumo do caso pela IA, com o prompt do produto (ou o do agente/escritório): {texto, tokens, prompt, modelo}
+        ou {resumo: motivo} quando não fez. O custo vai para o consumo da PRÓPRIA conta (agentesia_chamadas_ia)."""
+        from app.contrato import resumo as cresumo
+        from app.modelo import ErroModelo
+
+        if self._modelo is None:
+            return {"resumo": "sem_modelo_configurado"}
+        if await cobranca.bloqueado(self._pool, contexto["id_escritorio"]):
+            return {"resumo": cobranca.MOTIVO}
+        _, config = await self._zapsign(contexto["id_escritorio"])
         ajustes = cresumo.configuracao(lead.get("config_agente"), config, caso)
         if not ajustes["ativo"]:
             return {"resumo": "desligado"}
@@ -1629,7 +1657,7 @@ class Executor:
                 modelo=ajustes["modelo"], esforco="low")
         except ErroModelo as erro:
             await gravar(getattr(erro, "chamadas", []) or [])
-            tentativas = await self._pool.fetchval("select tentativas from agentesia_acoes where id = $1", dados.get("_id_acao")) or 99
+            tentativas = await self._pool.fetchval("select tentativas from agentesia_acoes where id = $1", id_acao) or 99
             if tentativas < 2:
                 raise ErroHelenaApi("indisponivel", f"IA do resumo: {erro.motivo}") from erro
             await self._registrar_evento(contexto, "resumo_contrato_falhou", "aviso", "provedor",
@@ -1641,16 +1669,24 @@ class Executor:
         resumo = cresumo.limpar_resumo(resultado.dados.get("resumo"))
         if not resumo:
             return {"resumo": "vazio", **tokens}
-        gravou = await self._pool.fetchval(
-            "update agentesia_contratos set resumo = $2 where id = $1 and resumo is null returning id", contrato["id"], resumo)
-        if not gravou:
-            return {"resumo": "ja_existe"}
-        if not dados.get("chave_nota") and lead.get("id_sessao_helena"):
-            # Ação enfileirada antes desta versão (sem a nota única do assinado): a nota do resumo sozinha.
-            await self._enfileirar(contexto, "nota", f"{contrato['id']}:resumo:nota", {"texto": cresumo.nota(resumo, caso)})
-        if await self._pool.fetchval("select exists(select 1 from agentesia_crm_cards where id_lead = $1)", lead["id"]):
-            await self._enfileirar(contexto, "descrever_card", f"{contrato['id']}:resumo:card", {"resumo": resumo})
-        return {"resumo": "feito", "caracteres": len(resumo), "prompt": ajustes["origem"], "modelo": ajustes["modelo"], **tokens}
+        return {"texto": resumo, "tokens": tokens, "prompt": ajustes["origem"], "modelo": ajustes["modelo"]}
+
+    async def _aviso_contrato_fechado(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """Contrato que conta no Placar mas não passou pela ZapSign do sistema (card em assinado, equipe moveu o card,
+        assinatura vista na conversa, conferido "assinou"): faz o resumo do caso pela IA (custo na conta) e põe o aviso
+        "contrato assinado" na fila com ele. Sem resumo (sem saldo, plano, IA fora), o aviso sai sem o resumo."""
+        lead = await self._lead_completo(contexto["lead"]["id"], contexto["id_escritorio"])
+        caso = await self._nome_do_caso(lead.get("produto"), lead.get("config_agente"))
+        try:
+            feito = await self._gerar_resumo(contexto, lead, caso, dados.get("_id_acao"))
+        except ErroHelenaApi:
+            raise                                          # IA fora: nova tentativa (o aviso espera)
+        except Exception:
+            log.exception("falha no resumo do contrato fechado")
+            feito = {"resumo": "erro"}
+        await self._enfileirar(contexto, "preparar_aviso", f"{lead['id']}:fechado:aviso",
+                               {"evento": "contrato_assinado", **({"resumo": feito["texto"]} if feito.get("texto") else {})})
+        return {"resumo": "feito" if feito.get("texto") else feito.get("resumo"), "aviso": "na_fila"}
 
     async def _resumir_qualificacao(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         """11/12 (dono): o lead qualificado entrou no Closer. A IA resume a conversa até ali, focada na qualificação, para
@@ -1893,7 +1929,7 @@ class Executor:
 
 
 GASTAM_IA_SEM_ESPERA = {"resumir_conversa", "classificar_origem"}    # sem saldo: pula (feita, motivo sem_saldo)
-SEM_HELENA = {"alertar_dono", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado"}      # ações que não falam com a Helena
+SEM_HELENA = {"alertar_dono", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado"}      # ações que não falam com a Helena
 CONSULTA_ZAPSIGN_S = 300               # de quanto em quanto tempo o executor agenda a consulta periódica da ZapSign
 _PLANOS_OK: dict[str, float] = {}      # conta ZapSign (resumo do token) -> quando o plano foi visto ok (cache de 5 min)
 

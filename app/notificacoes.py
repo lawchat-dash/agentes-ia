@@ -215,6 +215,7 @@ def nome_do_evento(evento: str, gatilhos: Mapping[str, str] | None = None, sinai
 def valores_do_aviso(*, evento: str, nome: str | None, telefone: str | None, produto: str | None,
                      etapa: str | None, valor: str | None = None, link_assinatura: str | None = None,
                      origem: str | None = None, link_conversa: str | None = None, mensagem_lead: str | None = None,
+                     anuncio: str | None = None, caso: str | None = None,
                      agora: datetime | None = None, nome_fuso: str = "America/Sao_Paulo",
                      gatilhos: Mapping[str, str] | None = None, sinais: list[str] | None = None) -> dict[str, str]:
     local = fuso(nome_fuso)
@@ -234,5 +235,25 @@ def valores_do_aviso(*, evento: str, nome: str | None, telefone: str | None, pro
         "origem": origem or "",
         "link_conversa": link_conversa or "",
         "mensagem_lead": mensagem,
+        "anuncio": anuncio or "",
+        "caso": caso or produto or "",
     }
+
+
+def origem_do_lead(origem: Any) -> tuple[str | None, str | None]:
+    """(de onde veio, link do anúncio) para o aviso (dono, 18/12: "🔗 Origem: INSTAGRAM / 🔗 Anúncio: link").
+    origem = agentesia_leads.origem (fonte INSTAGRAM/FACEBOOK..., url do anúncio quando veio de anúncio)."""
+    if isinstance(origem, str):
+        try:
+            import json as _json
+            origem = _json.loads(origem)
+        except ValueError:
+            return (origem.strip().upper() or None), None
+    if not isinstance(origem, dict):
+        return None, None
+    fonte = str(origem.get("fonte") or "").strip()
+    rotulo = fonte.upper() if fonte else {"anuncio": "ANÚNCIO", "organico": "ORGÂNICO", "indicacao": "INDICAÇÃO"}.get(
+        str(origem.get("origem") or "").strip().lower(), str(origem.get("origem") or "").strip().upper())
+    url = str(origem.get("url") or "").strip()
+    return (rotulo or None), (url if url.startswith("http") else None)
 

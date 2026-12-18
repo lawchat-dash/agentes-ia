@@ -405,7 +405,7 @@ async def test_teste_do_aviso_mostra_link_da_conversa_e_mensagem_do_lead(ambient
 
     sem_dominio = (await cliente.post("/api/notificacoes/sinal/teste", headers=h)).json()["texto"]
     assert "Mensagem do lead: Dá para ser por videochamada?" in sem_dominio
-    assert "Conversa:" not in sem_dominio                                    # sem domínio a linha some, como no real
+    assert "Conversa: https://advmidia.wts.chat/redirect?type=SESSION&id=exemplo" in sem_dominio   # sem domínio: advmidia (18/12)
     assert sem_dominio.startswith("[TESTE] 🔔 *Sinal confirmado: lead pede videochamada*")
 
     await cliente.patch("/api/escritorio", headers=h, json={"dominio_helena": "advmidia.wts.chat"})

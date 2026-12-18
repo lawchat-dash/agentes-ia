@@ -27,6 +27,10 @@ CONFIG_DESTINATARIOS = "avisos_destinatarios"
 MAX_DESTINATARIOS = 30
 
 _CAB = "👤 *Cliente:* {{nome}}\n📞 *WhatsApp:* {{telefone}}\n🛒 *Produto:* {{produto}}"
+# Os três avisos do contrato no formato do n8n (dono, 18/12: "tem que vir nesse formato").
+MODELO_COLETA = "👍🏽 *PROPOSTA ACEITA - INÍCIO COLETA DE DADOS*\n\nO cliente *{{nome}}* está na fase de desenvolver o contrato.\n\nFique atento(a)! Essa é a última etapa antes da formalização oficial.\n\n📄 *Status:* Coleta de Dados\n📞 *Contato:* {{telefone}}\n🔗 *Link do Chat:* {{link_conversa}}\n🕒 Acompanhamento necessário nas próximas horas"
+MODELO_ASSINATURA = "🚨 *ALERTA DE CONTRATO* 🚨\n\nO contrato com o cliente *{{nome}}* está em fase de assinatura.\n\nFique atento(a)! Essa é a última etapa antes da formalização oficial.\n\n🔗 *Origem:* {{origem}}\n🔗 *Anúncio:* {{anuncio}}\n\n📄 *Status:* Aguardando assinatura\n📞 *Contato:* {{telefone}}\n🔗 *Link do Chat:* {{link_conversa}}\n🕒 Acompanhamento necessário nas próximas horas"
+MODELO_ASSINADO = "📄 *Contrato Assinado!*\n\n👤 *Cliente:* {{nome}}\n📞 *Telefone de contato:* {{telefone}}\n🔗 *Link do Chat:* {{link_conversa}}\n\n📂 *Caso:* {{caso}}\n\n{{resumo}}\n\n🚀 *Vamos pra cima!* 💙"
 _RODAPE = "\n💬 *Conversa:* {{link_conversa}}\n🕒 {{data_hora}}"
 
 
@@ -61,15 +65,15 @@ CATALOGO: list[dict[str, Any]] = [
     {"chave": "coleta_dados", "emoji": "📝", "etapas": "Closer → Contratos", "grupo": "funil", "icone": "clipboard-list", "nome": "Lead iniciou a coleta de dados",
      "descricao": "O lead começou a passar os dados do contrato.", "chaves": ["etapa:contratos", "etapa:coleta_dados"],
      "acoes": ["Troca para o agente de Contratos", "Card na coluna Contrato e etiqueta 📄 Contrato em Elaboração"],
-     "modelo": _modelo("📝 INICIOU A COLETA DE DADOS")},
+     "modelo": MODELO_COLETA},
     {"chave": "aguardando_assinatura", "emoji": "✍️", "etapas": "Contratos → Assinatura", "grupo": "funil", "icone": "file-signature", "nome": "Aguardando assinatura",
      "descricao": "O contrato foi gerado e o link de assinatura foi enviado ao lead.", "chaves": ["etapa:assinatura"],
      "acoes": ["Contrato gerado na ZapSign e link enviado ao lead", "Card em Aguardando Assinatura e etiqueta ✍️ Etapa de Assinatura"],
-     "modelo": _modelo("🟡 AGUARDANDO ASSINATURA", "✍️ *Link de assinatura:* {{link_assinatura}}", "\n💰 *Honorários:* {{valor}}")},
+     "modelo": MODELO_ASSINATURA},
     {"chave": "contrato_assinado", "emoji": "🎉", "etapas": "Assinatura", "grupo": "funil", "icone": "file-check", "nome": "Contrato assinado",
      "descricao": "O lead assinou o contrato. Leva o resumo do caso.", "chaves": ["contrato_assinado"],
      "acoes": ["Card em Contrato Assinado e etiqueta ✅ Contrato Assinado", "Nota com o resumo do caso no atendimento"],
-     "modelo": "> `✅ CONTRATO ASSINADO`\n\n" + _CAB + "\n💬 *Conversa:* {{link_conversa}}\n\n📋 *Resumo:*\n{{resumo}}\n\n*🚀 Vamos pra cima!*"},
+     "modelo": MODELO_ASSINADO},
     {"chave": "desqualificado", "emoji": "🚫", "etapas": "Qualquer etapa → Desqualificado", "grupo": "funil", "icone": "user-x", "nome": "Lead desqualificado",
      "descricao": "A IA concluiu que o lead não tem o perfil do benefício.", "chaves": ["etapa:desqualificado"],
      "acoes": ["A IA explica ao lead e encerra", "Card em Desqualificado e etiqueta ❌ Desqualificado", "Nota com o motivo"],
@@ -155,12 +159,14 @@ TODAS_AS_CHAVES = {c for item in CATALOGO for c in item["chaves"]}
 MARCADORES = [
     ("nome", "Nome do cliente"), ("telefone", "WhatsApp do cliente"), ("produto", "Produto"), ("etapa", "Etapa do funil"),
     ("data_hora", "Data e hora"), ("valor", "Honorários"), ("link_assinatura", "Link de assinatura"), ("resumo", "Resumo"),
-    ("origem", "Origem"), ("link_conversa", "Link da conversa"), ("mensagem_lead", "O que o lead disse"),
+    ("origem", "Origem"), ("anuncio", "Link do anúncio"), ("caso", "Caso (benefício)"), ("link_conversa", "Link da conversa"),
+    ("mensagem_lead", "O que o lead disse"),
 ]
 EXEMPLO = {"nome": "Maria Souza", "telefone": "(11) 98888-7777", "produto": "Auxílio-Acidente", "etapa": "Closer",
            "data_hora": "26/11/2026, 14:32", "valor": "30% no final", "link_assinatura": "https://app.zapsign.com.br/verificar/exemplo",
-           "resumo": "Acidente de moto em 2023, sequela no joelho, carteira assinada na época.", "origem": "Anúncio no Instagram",
-           "link_conversa": "https://app.lawchat.com.br/chat/exemplo", "mensagem_lead": "Dá para ser por videochamada?"}
+           "resumo": "📄 Resumo do caso:\nAcidente: Moto, queda no trabalho | Ano: 2023 | Auxílio-doença: Sim, 3 meses | Limitação: joelho\n\n📊 Qualidade do contrato:\nAlta — sequela e auxílio-doença comprovado.\n\n💰 Potencial retorno:\nElevado potencial de êxito, com renda mensal até a aposentadoria.", "origem": "INSTAGRAM",
+           "link_conversa": "https://advmidia.wts.chat/redirect?type=SESSION&id=exemplo", "mensagem_lead": "Dá para ser por videochamada?",
+           "anuncio": "https://www.instagram.com/p/exemplo/", "caso": "Auxílio-Acidente"}
 
 
 def _config(escritorio: dict[str, Any] | None) -> dict[str, Any]:

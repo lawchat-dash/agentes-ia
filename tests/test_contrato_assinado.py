@@ -43,7 +43,7 @@ def test_nota_caso_e_aviso_do_assinado():
     assert cresumo.nota(None, "Auxílio-Acidente") == "📄 Contrato Assinado!\n\n📂 Caso: Auxílio-Acidente\n\nAcompanhar lead pois gerou contrato!!"
     for marcador in ("{{nome}}", "{{telefone}}", "{{link_conversa}}", "{{caso}}", "{{resumo}}"):
         assert marcador in cresumo.MODELO_AVISO_ASSINADO
-    assert cresumo.MODELO_AVISO_ASSINADO.endswith("*🚀 Vamos pra cima! 💙*")
+    assert cresumo.MODELO_AVISO_ASSINADO.endswith("🚀 *Vamos pra cima!* 💙")          # formato do n8n (dono, 18/12)
 
 
 def test_assinatura_do_escritorio_e_ignorada():
@@ -96,8 +96,8 @@ async def _efeitos_do_assinado(pool, lead, notas, mensagens, *, com_resumo: bool
     assert await pool.fetchval(
         "select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'mover_card' and dados->>'id_etapa_helena' = 'col-assinado'", lead) == 1
     aviso = await pool.fetchval("select dados->>'texto' from agentesia_acoes where id_lead = $1 and tipo = 'notificar'", lead)
-    assert aviso.startswith("*📄 Contrato Assinado!*") and "👤 Cliente: Maria" in aviso and "📂 Caso: Auxílio-Acidente" in aviso
-    assert aviso.endswith("*🚀 Vamos pra cima! 💙*") and ("Qualidade do contrato" in aviso) == com_resumo
+    assert aviso.startswith("📄 *Contrato Assinado!*") and "👤 *Cliente:* Maria" in aviso and "📂 *Caso:* Auxílio-Acidente" in aviso
+    assert aviso.endswith("🚀 *Vamos pra cima!* 💙") and ("Qualidade do contrato" in aviso) == com_resumo
     assert await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'contrato_assinado'", lead) == 1
     return contrato
 

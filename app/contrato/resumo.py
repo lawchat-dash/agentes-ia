@@ -27,16 +27,17 @@ from app.contrato.resumo_modelos import PROMPT_AUXILIO_ACIDENTE, PROMPT_GERAL, t
 PROMPT_PADRAO = PROMPT_AUXILIO_ACIDENTE
 
 # Aviso "contrato assinado" à equipe quando o escritório não escreveu um modelo próprio (o alerta do n8n).
-MODELO_AVISO_ASSINADO = """*📄 Contrato Assinado!*
+MODELO_AVISO_ASSINADO = """📄 *Contrato Assinado!*
 
-👤 Cliente: {{nome}}
-📞 Telefone de contato: {{telefone}}
-🔗 Link do Chat: {{link_conversa}}
-📂 Caso: {{caso}}
+👤 *Cliente:* {{nome}}
+📞 *Telefone de contato:* {{telefone}}
+🔗 *Link do Chat:* {{link_conversa}}
+
+📂 *Caso:* {{caso}}
 
 {{resumo}}
 
-*🚀 Vamos pra cima! 💙*"""
+🚀 *Vamos pra cima!* 💙"""
 
 
 def _bloco(config: Any) -> dict[str, Any]:

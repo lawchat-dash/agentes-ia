@@ -197,6 +197,9 @@ async def _ciclo(app: FastAPI):
         from app.gestao.relatorio_diario import EnvioDiario
         envio_diario = EnvioDiario(repo._pool, RepositorioGestao(repo._pool))
         tarefa_relatorio = asyncio.create_task(envio_diario.rodar())
+        # Contrato fechado fora da ZapSign do sistema (card, equipe, conversa): aviso no grupo de alerta (dono, 18/12).
+        from app import aviso_contrato_fechado
+        tarefa_fechados = asyncio.create_task(aviso_contrato_fechado.rodar(repo._pool))
         # Usuários do painel (15/12): a cada AGENTESIA_SYNC_USUARIOS_H horas traz os usuários novos de cada conta e dá a
         # eles a senha provisória da conta (Superadmin › Contas › Acesso ao painel).
         from app.gestao.acesso_senha import SincronizadorUsuarios
@@ -216,6 +219,7 @@ async def _ciclo(app: FastAPI):
         disparador.parar()
         tarefa_esperas.cancel()
         tarefa_central.cancel()
+        tarefa_fechados.cancel()
         tarefa_indice.cancel()
         tarefa_contas.cancel()
         tarefa_usuarios.cancel()

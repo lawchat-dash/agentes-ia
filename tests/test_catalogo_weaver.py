@@ -143,7 +143,7 @@ def test_link_da_conversa_usa_o_dominio_do_escritorio():
     esperado = f"https://meuescritorio.wts.chat/redirect?type=SESSION&id={sessao}"
     assert sinais.link_da_conversa({"dominio_helena": "meuescritorio"}, sessao) == esperado
     assert sinais.link_da_conversa({"dominio_helena": "https://MeuEscritorio.wts.chat/chat2"}, sessao) == esperado
-    assert sinais.link_da_conversa({}, sessao) is None                                  # sem domínio, o marcador some
+    assert sinais.link_da_conversa({}, sessao) == f"https://advmidia.wts.chat/redirect?type=SESSION&id={sessao}"   # sem domínio: o da LawChat
     assert sinais.link_da_conversa({"dominio_helena": "meuescritorio"}, None) is None
     assert sinais.link_da_conversa({"dominio_helena": "<script>.wts.chat"}, sessao) is None             # domínio inválido
     assert sinais.link_da_conversa({"dominio_helena": "meuescritorio"}, "abc&x=<1>") is None            # sessão inválida
