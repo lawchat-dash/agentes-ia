@@ -1,17 +1,12 @@
-"""Desligar e religar a IA de uma conversa (antigo fluxo "IA - Desativar (unificado)"). Ver docs/LIGAR_DESLIGAR_IA.md.
+"""Desligar e religar a IA de uma conversa. Ver docs/LIGAR_DESLIGAR_IA.md.
 
-Três jeitos, todos com o MESMO efeito (mudar_ia):
-  1. Etiqueta: pôr "🤖 IA Desativada" no contato desliga; tirar religa (evento CONTACT_TAG_UPDATE do webhook).
-  2. Botão/automação: POST /webhook/helena/{escritorio}/ia com {acao: desligar|ligar, sessionId?, phone?, minutes?}
-     ou o corpo do botão da Helena (como no n8n): {utm: {id_do_atendimento, telefone_do_contato, ...}, minutes?}.
-  3. Painel (tela Conversas): POST /api/conversas/{id_lead}/ia com {acao: desativar|reativar, minutos?}.
+Dono, 18/12: a ÚNICA forma de ligar e desligar a IA é a tela do site (app "Controle da IA" / link da conversa e o
+painel). A etiqueta "🤖 IA Desativada" não liga nem desliga mais nada (o evento de etiqueta é ignorado) e o
+desligar/religar não põe etiqueta nem deixa nota no atendimento. Fica só o registro em agentesia_alteracoes.
 
-Desligar grava o estado e o "até quando", cancela os follow-ups pendentes, põe a etiqueta na Helena (pela fila), deixa
-nota com código DES-... e registra em agentesia_alteracoes quem fez. Religar faz o inverso (nota ATV-..., tira a
-etiqueta). A desativação com prazo volta sozinha (religar_vencidas, a cada minuto), sem mandar mensagem ao lead.
-
-Sem laço etiqueta <-> evento: a etiqueta que a própria LawChat pôs ou tirou volta como evento CONTACT_TAG_UPDATE; esse
-eco é reconhecido (ação 'etiquetar' recente da LawChat no mesmo contato com o mesmo resultado) e ignorado.
+Caminhos que chegam aqui (mudar_ia): o site/link (rotas_controle_ia), o painel (POST /api/conversas/{id}/ia), o
+endpoint de automação POST /webhook/helena/{escritorio}/ia e os desligamentos automáticos do motor (contato salvo como
+cliente, filtro de teste). A desativação com prazo volta sozinha (religar_vencidas, a cada minuto), sem mandar nada.
 """
 
 from __future__ import annotations
@@ -162,41 +157,6 @@ async def mudar_ia(pool: asyncpg.Pool, id_escritorio: str, *, ligar: bool, orige
                     """update agentesia_followups set situacao = 'cancelado', motivo = 'ia_desativada'
                        where id_lead = $1 and situacao in ('pendente', 'reservado')""", lead["id"])
                 alterados.append({**dict(lead), "ate": ate})
-        for lead in alterados:
-            if ligar:
-                texto = (f"🤖 IA religada nesta conversa ({codigo}), {de_quem}. Ela segue da etapa em que o lead estava, "
-                         "sem repetir as boas-vindas, e volta a responder na próxima mensagem do lead.")
-                if lead["esperando"]:
-                    texto += " O lead escreveu enquanto ela estava desligada: ela responde agora."
-                if lead.get("descartadas"):
-                    texto += (f" As {lead['descartadas']} mensagem(ns) da suspeita (robô/figurinhas) foram descartadas: "
-                              "ela não responde a elas.")
-            elif minutos:
-                texto = (f"🤖 IA desativada nesta conversa até {_quando(lead['ate'])} ({minutos} min, {codigo}), {de_quem}. "
-                         "Depois disso ela volta sozinha, sem mandar mensagem; se o lead escrever no meio tempo, "
-                         "ela responde quando voltar.")
-            else:
-                # Pedido do dono (09/12): as notas não ensinam mais a religar tirando a etiqueta (por ora não há opção de
-                # reativar por ali); os leads antigos ficam como estão.
-                texto = f"🤖 IA desativada nesta conversa ({codigo}), {de_quem}."
-            await _enfileirar(conexao, id_escritorio, lead["id"], "nota", f"{lead['id']}:ia:{codigo}:nota", {"texto": texto})
-            if origem != "etiqueta":                    # quem veio pela etiqueta já mexeu nela
-                await _enfileirar(conexao, id_escritorio, lead["id"], "etiquetar", f"{lead['id']}:ia:{codigo}:etiqueta",
-                                  {"adicionar": [] if ligar else [ETIQUETA], "remover": list(ETIQUETAS_DE_PAUSA) if ligar else []})
-        if leads and not alterados and origem != "etiqueta":
-            # Botão apertado sem efeito: a equipe vê no chat por quê (antes saía 200 com alterados 0, calado).
-            # A etiqueta fica de fora: a Helena repete o evento e cada repetição viraria uma nota.
-            for lead in leads:
-                if lead["id_sessao_helena"]:
-                    await _enfileirar(conexao, id_escritorio, lead["id"], "nota", f"{lead['id']}:ia:{codigo}:nota",
-                                      {"texto": f"🤖 IA já estava {'ligada' if ligar else 'desligada'} nesta conversa "
-                                                f"({codigo})."})
-        if not leads and origem != "etiqueta" and id_sessao:
-            # Botão numa conversa que a LawChat não conhece (lead de outro número, encerrado, apagado): a equipe vê no chat.
-            await _enfileirar(conexao, id_escritorio, None, "nota", f"sessao:{id_sessao}:ia:{codigo}:nota",
-                              {"texto": f"🤖 Conversa não encontrada na LawChat IA ({codigo}): nada foi "
-                                        f"{'ligado' if ligar else 'desligado'}. Se o lead já foi encerrado, a IA não atende "
-                                        "mais esta conversa.", "id_sessao": id_sessao})
         if alterados:                         # a Helena repete eventos: só registra o que mudou de fato
             await conexao.execute(
                 """insert into agentesia_alteracoes (id_escritorio, id_usuario, tabela, id_registro, acao, resumo, depois)
@@ -214,8 +174,7 @@ async def mudar_ia(pool: asyncpg.Pool, id_escritorio: str, *, ligar: bool, orige
 
 
 async def religar_vencidas(pool: asyncpg.Pool, id_lead: str | None = None) -> list[str]:
-    """A desativação com prazo acabou: a IA volta sozinha, sem mandar nada ao lead. Tira a etiqueta, deixa nota ATV-...
-    e registra; se o lead escreveu durante a pausa, a resposta fica marcada para já. Devolve os leads religados.
+    """A desativação com prazo acabou: a IA volta sozinha, sem mandar nada ao lead (sem nota nem etiqueta). Registra; se o lead escreveu durante a pausa, a resposta fica marcada para já. Devolve os leads religados.
     O update com returning garante que só um servidor (ou só o turno que chegou na hora) faz isso."""
     async with pool.acquire() as conexao, conexao.transaction():
         linhas = await conexao.fetch(
@@ -225,15 +184,7 @@ async def religar_vencidas(pool: asyncpg.Pool, id_lead: str | None = None) -> li
                returning id, id_escritorio""", MOTIVO, id_lead)
         for linha in linhas:
             codigo = "ATV-" + secrets.token_hex(3).upper()
-            esperando = await _responder_o_que_esperava(conexao, linha["id"])
-            texto = (f"🤖 IA religada sozinha nesta conversa ({codigo}): acabou o prazo da desativação. Ela não mandou "
-                     "mensagem ao lead e segue da etapa em que ele estava.")
-            texto += " O lead escreveu durante a pausa: ela responde agora." if esperando else \
-                " Volta a responder na próxima mensagem do lead."
-            await _enfileirar(conexao, str(linha["id_escritorio"]), linha["id"], "nota", f"{linha['id']}:ia:{codigo}:nota",
-                              {"texto": texto})
-            await _enfileirar(conexao, str(linha["id_escritorio"]), linha["id"], "etiquetar",
-                              f"{linha['id']}:ia:{codigo}:etiqueta", {"adicionar": [], "remover": list(ETIQUETAS_DE_PAUSA)})
+            await _responder_o_que_esperava(conexao, linha["id"])
             await conexao.execute(
                 """insert into agentesia_alteracoes (id_escritorio, tabela, id_registro, acao, resumo, depois)
                    values ($1, 'agentesia_leads', $2, 'religou_ia', $3, $4::jsonb)""",
@@ -264,10 +215,12 @@ async def registrar_evento_de_etiqueta(pool: asyncpg.Pool, id_escritorio: str, c
 
 
 async def receber_evento_de_etiqueta(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str, Any]) -> dict[str, Any] | None:
-    """CONTACT_TAG_UPDATE / CONTACT_UPDATE: a etiqueta "IA Desativada" liga ou desliga a IA daquele contato."""
+    """CONTACT_TAG_UPDATE / CONTACT_UPDATE: ignorado desde 18/12 (a etiqueta não controla a IA)."""
     tipo = str(corpo.get("eventType") or "").upper()
     if tipo not in ("CONTACT_TAG_UPDATE", "CONTACT_UPDATE"):
         return None
+    # Dono, 18/12: etiqueta não liga nem desliga a IA; só a tela do site. O evento fica registrado como ignorado.
+    return {"feito": "ignorado", "motivo": "etiqueta_nao_controla_ia"}
     conteudo = corpo.get("content") or {}
     # Isolamento: veio a conta (companyId) no evento, tem de ser a do escritório desta URL; senão não mexe em nada.
     conta_evento = str(conteudo.get("companyId") or corpo.get("companyId") or "").strip().lower()

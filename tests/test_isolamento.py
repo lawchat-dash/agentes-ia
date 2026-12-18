@@ -196,11 +196,11 @@ async def test_eventos_com_conta_de_outro_escritorio_sao_ignorados():
         etiqueta = {"eventType": "CONTACT_TAG_UPDATE",
                     "content": {"companyId": str(uuid.uuid4()), "phonenumber": telefone, "tags": [ia_controle.ETIQUETA]}}
         r = await ia_controle.receber_evento_de_etiqueta(pool, esc, etiqueta)
-        assert r == {"feito": "ignorado", "motivo": "conta_de_outro_escritorio"}
+        assert r["feito"] == "ignorado"                     # 18/12: etiqueta não controla mais a IA (nem da conta certa)
         assert await pool.fetchval("select estado from agentesia_leads where id = $1::uuid", lead) == "ativo"
-        # A conta certa (em maiúsculas, tanto faz) passa para a decisão de sempre.
         etiqueta["content"]["companyId"] = conta.upper()
-        assert (await ia_controle.receber_evento_de_etiqueta(pool, esc, etiqueta))["feito"] == "ia"
+        assert (await ia_controle.receber_evento_de_etiqueta(pool, esc, etiqueta))["feito"] == "ignorado"
+        assert await pool.fetchval("select estado from agentesia_leads where id = $1::uuid", lead) == "ativo"
 
         # Card: escritório SEM conta cadastrada e evento com companyId -> ignorado (antes passava).
         sem_conta, _, _, _ = await _escritorio(pool, "Iso Card")

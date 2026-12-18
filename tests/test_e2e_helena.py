@@ -790,12 +790,12 @@ async def test_atendente_assume_ia_pausa_e_botao_religa(e2e: Cenario):
     assert e2e.helena.textos() == ["Oi! Como posso ajudar?"]           # a IA ficou calada
     assert (await e2e.turnos())[-1]["situacao"] == "silencio"
 
-    # Botão "IA" da Helena: religa; nota no chat e etiqueta tirada.
+    # Botão "IA" (o site): religa sem nota e sem etiqueta (18/12).
     religar = await e2e.botao_ia("ligar")
     assert religar.status_code == 200 and religar.json()["alterados"] == 1
     await e2e.rodar_fila()
-    assert any(n.startswith("🤖 IA religada nesta conversa") for n in e2e.helena.notas())
-    assert ("DeleteIfExists", ("🤖 IA Desativada", "🙋 Análise Humana")) in e2e.helena.etiquetas()
+    assert not any("IA religada" in n for n in e2e.helena.notas())
+    assert not any("🤖 IA Desativada" in str(e) for e in e2e.helena.etiquetas())
     e2e.ia.etapa = lambda _s, c: responde("Claro, Carla! Me conta como foi o acidente?")
     await e2e.chega(e2e.do_lead("ainda tenho uma dúvida"))
     assert e2e.helena.textos()[-1] == "Claro, Carla! Me conta como foi o acidente?"
@@ -803,17 +803,13 @@ async def test_atendente_assume_ia_pausa_e_botao_religa(e2e: Cenario):
     assert "atendente: Oi Carla, aqui é a Paula" in e2e.pedidos("etapa")[-1]["conteudo"]
 
 
-async def test_etiqueta_ia_desativada_desliga_e_tirar_religa(e2e: Cenario):
+async def test_etiqueta_ia_desativada_nao_desliga_mais(e2e: Cenario):
+    """18/12 (dono): só o site liga e desliga a IA; a etiqueta "IA Desativada" na Helena não faz nada."""
     e2e.ia.etapa = lambda _s, _c: responde("Oi!")
     await e2e.chega(e2e.do_lead("oi"))
     etiqueta = {"eventType": "CONTACT_TAG_UPDATE", "date": datetime.now(timezone.utc).isoformat(),
                 "content": {"id": e2e.helena.id_contato, "phonenumber": "+" + e2e.telefone,
                             "tags": [{"name": "📞 SDR"}, {"name": "🤖 IA Desativada"}]}}
-    assert (await e2e.chega(etiqueta))["feito"] == "ia"
-    assert (await e2e.lead())["motivo_estado"] == "desativada_pela_equipe"
-    await e2e.chega(e2e.do_lead("alô?"))
-    assert e2e.helena.textos() == ["Oi!"]
-    etiqueta["content"]["tags"] = [{"name": "📞 SDR"}]
     await e2e.chega(etiqueta)
     assert (await e2e.lead())["estado"] == "ativo"
 

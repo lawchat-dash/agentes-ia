@@ -1,4 +1,4 @@
-"""Desligar e religar a IA pela Helena: etiqueta "IA Desativada" e botão (antigo fluxo "IA - Desativar")."""
+"""Desligar e religar a IA: só pela tela do site (18/12); a etiqueta "IA Desativada" não controla mais nada."""
 
 import json
 import os
@@ -19,7 +19,8 @@ def test_reconhece_a_etiqueta_com_ou_sem_emoji():
 
 
 @pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
-async def test_etiqueta_e_botao_desligam_e_religam():
+async def test_etiqueta_nao_controla_e_o_botao_liga_e_desliga_sem_nota_nem_etiqueta():
+    """Dono, 18/12: só a tela do site liga e desliga; etiqueta ignorada; sem nota nem etiqueta no atendimento."""
     from app.banco.postgres import RepositorioPostgres
 
     repo = await RepositorioPostgres.conectar(URL, max_conexoes=1)
@@ -36,36 +37,32 @@ async def test_etiqueta_e_botao_desligam_e_religam():
                                    esc, contato, canal, sessao)
         await pool.execute("insert into agentesia_followups (id_escritorio, id_lead, passo, base, agendado_para) values ($1, $2, 0, now(), now())", esc, lead)
 
-        # 1. Equipe põe a etiqueta na Helena: desliga, cancela o follow-up, deixa nota (sem mexer na etiqueta de novo).
+        # 1. Equipe põe ou tira a etiqueta na Helena: nada muda.
         evento = {"eventType": "CONTACT_TAG_UPDATE", "content": {"phonenumber": "+" + telefone, "tags": [{"name": "🤖 IA Desativada"}]}}
-        r = await ia_controle.receber_evento_de_etiqueta(pool, str(esc), evento)
+        assert (await ia_controle.receber_evento_de_etiqueta(pool, str(esc), evento)) == {
+            "feito": "ignorado", "motivo": "etiqueta_nao_controla_ia"}
+        assert await pool.fetchval("select estado from agentesia_leads where id = $1", lead) == "ativo"
+        assert await pool.fetchval("select situacao from agentesia_followups where id_lead = $1", lead) == "pendente"
+
+        # 2. Botão desligar: desliga, cancela o follow-up, registra; sem nota e sem etiqueta.
+        r = await ia_controle.mudar_ia(pool, str(esc), ligar=False, origem="painel", id_lead=str(lead))
         assert r["alterados"] == 1
         linha = await pool.fetchrow("select estado, motivo_estado, pausado_ate from agentesia_leads where id = $1", lead)
         assert (linha["estado"], linha["motivo_estado"], linha["pausado_ate"]) == ("pausado", "desativada_pela_equipe", None)
         assert await pool.fetchval("select situacao from agentesia_followups where id_lead = $1", lead) == "cancelado"
-        tipos = [x["tipo"] for x in await pool.fetch("select tipo from agentesia_acoes where id_lead = $1", lead)]
-        assert tipos == ["nota"]
-        # Repetir o evento não faz nada (Helena manda o mesmo evento mais de uma vez).
-        assert (await ia_controle.receber_evento_de_etiqueta(pool, str(esc), evento))["alterados"] == 0
+        # Tirar a etiqueta não religa.
+        evento["content"]["tags"] = []
+        await ia_controle.receber_evento_de_etiqueta(pool, str(esc), evento)
+        assert await pool.fetchval("select estado from agentesia_leads where id = $1", lead) == "pausado"
 
-        # 2. Tirar a etiqueta religa.
-        evento["content"]["tags"] = [{"name": "Lead quente"}]
-        assert (await ia_controle.receber_evento_de_etiqueta(pool, str(esc), evento))["alterados"] == 1
-        assert await pool.fetchval("select estado from agentesia_leads where id = $1", lead) == "ativo"
-
-        # 3. Pausa do atendente: mexer em outra etiqueta NÃO religa; o botão religa.
-        await pool.execute("update agentesia_leads set estado = 'pausado', motivo_estado = 'humano_assumiu', pausado_ate = now() + interval '15 minutes' where id = $1", lead)
-        assert (await ia_controle.receber_evento_de_etiqueta(pool, str(esc), evento))["alterados"] == 0
+        # 3. Botão religa (qualquer pausa).
         r = await ia_controle.mudar_ia(pool, str(esc), ligar=True, origem="botao", id_sessao=sessao)
         assert r["alterados"] == 1 and await pool.fetchval("select estado from agentesia_leads where id = $1", lead) == "ativo"
-
-        # 4. Botão desligar põe a etiqueta (pela fila) e deixa nota.
-        r = await ia_controle.mudar_ia(pool, str(esc), ligar=False, origem="botao", id_sessao=sessao)
-        assert r["alterados"] == 1 and r["codigo"].startswith("DES-")
-        etiquetas = [json.loads(r["dados"]) for r in await pool.fetch("select dados from agentesia_acoes where id_lead = $1 and tipo = 'etiquetar'", lead)]
-        assert {"adicionar": [], "remover": ["🤖 IA Desativada", "🙋 Análise Humana"]} in etiquetas          # religar pelo botão tira a etiqueta
-        assert {"adicionar": ["🤖 IA Desativada"], "remover": []} in etiquetas          # desligar pelo botão põe
-        assert await pool.fetchval("select count(*) from agentesia_alteracoes where id_escritorio = $1 and acao = 'desligou_ia'", esc) == 2
+        # Botão sem efeito: sem nota.
+        r = await ia_controle.mudar_ia(pool, str(esc), ligar=True, origem="botao", id_sessao=sessao)
+        assert (r["encontrados"], r["alterados"]) == (1, 0)
+        assert not await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo in ('nota', 'etiquetar')", lead)
+        assert await pool.fetchval("select count(*) from agentesia_alteracoes where id_escritorio = $1 and acao in ('desligou_ia', 'religou_ia')", esc) == 2
 
         # Sem sessão e sem telefone: nada a fazer; outro evento qualquer: não é com a gente.
         assert (await ia_controle.mudar_ia(pool, str(esc), ligar=False, origem="botao"))["motivo"] == "sem_sessao_nem_telefone"

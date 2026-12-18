@@ -1523,7 +1523,7 @@ class Executor:
 
     async def _ja_assinei_sem_documento(self, contexto: dict[str, Any]) -> dict[str, Any]:
         """"Já assinei" sem documento nosso para conferir (contrato feito fora da IA): como o n8n, desliga a IA do lead
-        (etiqueta "🤖 IA Desativada" e nota DES pelo controle da IA) e pede para a equipe conferir na ZapSign."""
+        (pelo controle da IA, sem etiqueta nem nota desde 18/12) e pede para a equipe conferir na ZapSign."""
         from app import ia_controle
         from app.contrato import dados as cdados
 

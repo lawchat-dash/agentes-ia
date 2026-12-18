@@ -19,7 +19,8 @@ vindo do navegador. Nota e histórico dizem "pelo link da conversa" (+ o nome do
 plataforma for de um usuário do painel; o id vai no histórico). Limite em memória: 30 pedidos/min por conta e 60 por IP.
 
 Desativar e reativar passam pelo MESMO serviço da tela Conversas (app/ia_controle.mudar_ia, origem 'painel'): estado
-e prazo, follow-ups cancelados, etiqueta "🤖 IA Desativada", nota DES/ATV no atendimento e histórico.
+e prazo, follow-ups cancelados e histórico. Dono, 18/12: esta tela é a ÚNICA forma de ligar/desligar a IA; sem etiqueta
+e sem nota no atendimento.
 Clique repetido não duplica nota: o mudar_ia, numa conversa que já está no estado pedido, deixaria uma nota
 "IA já estava ...". Aqui isso é conferido antes (e o mesmo prazo pedido de novo em segundos vale como repetição).
 Telefone sempre mascarado na resposta.

@@ -267,7 +267,7 @@ async def test_pediu_humano_desqualificado_pausa_e_religa(e2e: Cenario, slug: st
     # Religada pelo botão da Helena: nota e a IA volta.
     assert (await e2e.botao_ia("ligar")).status_code == 200
     await e2e.rodar_fila()
-    assert any(n.startswith("🤖 IA religada nesta conversa") for n in e2e.helena.notas())
+    assert not any("IA religada" in n for n in e2e.helena.notas())          # 18/12: sem nota ao religar
 
     # Outro lead, desqualificado: nota com o motivo e aviso "Lead desqualificado".
     _novo_lead(e2e)

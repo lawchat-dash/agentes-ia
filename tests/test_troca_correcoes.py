@@ -99,7 +99,7 @@ async def test_evento_de_etiqueta_sem_lista_de_tags_e_ignorado():
                      {"phonenumber": "+5511988887777", "tag": {"name": "📞 SDR"}}):
         for tipo in ("CONTACT_TAG_UPDATE", "CONTACT_UPDATE"):
             r = await ia_controle.receber_evento_de_etiqueta(None, str(uuid.uuid4()), {"eventType": tipo, "content": conteudo})
-            assert r == {"feito": "ignorado", "motivo": "evento_sem_lista_de_tags"}
+            assert r["feito"] == "ignorado"                       # 18/12: todo evento de etiqueta é ignorado
 
 
 # ============================================================================ [3] corpo do botão da Helena
@@ -152,43 +152,36 @@ async def test_etiqueta_sem_lista_nao_religa_e_botao_desliga_por_minutos_e_relig
         async def estado():
             return tuple(await pool.fetchrow("select estado, motivo_estado, pausado_ate is not null as prazo from agentesia_leads where id = $1", lead))
 
-        # [1] A equipe desligou pela etiqueta; um evento sem a lista de tags NÃO religa; com lista vazia religa.
+        # [1] 18/12: etiqueta não controla a IA (com ou sem lista de tags).
         com_tag = {"eventType": "CONTACT_TAG_UPDATE", "content": {"phonenumber": "+" + telefone, "tags": [{"name": "🤖 IA Desativada"}]}}
-        assert (await ia_controle.receber_evento_de_etiqueta(pool, esc, com_tag))["alterados"] == 1
-        sem_lista = {"eventType": "CONTACT_UPDATE", "content": {"phonenumber": "+" + telefone, "name": "Ana Maria"}}
-        assert (await ia_controle.receber_evento_de_etiqueta(pool, esc, sem_lista))["motivo"] == "evento_sem_lista_de_tags"
-        assert await estado() == ("pausado", "desativada_pela_equipe", False)
-        vazia = {"eventType": "CONTACT_TAG_UPDATE", "content": {"phonenumber": "+" + telefone, "tags": []}}
-        assert (await ia_controle.receber_evento_de_etiqueta(pool, esc, vazia))["alterados"] == 1
+        assert (await ia_controle.receber_evento_de_etiqueta(pool, esc, com_tag))["feito"] == "ignorado"
         assert (await estado())[0] == "ativo"
+        vazia = {"eventType": "CONTACT_TAG_UPDATE", "content": {"phonenumber": "+" + telefone, "tags": []}}
 
-        # [3] Corpo do botão (utm, minutes=5): desliga com prazo e também põe a etiqueta (docs/LIGAR_DESLIGAR_IA.md:
-        # a etiqueta acompanha o estado; sai sozinha quando o prazo acaba).
+        # [3] Corpo do botão (utm, minutes=5): desliga com prazo, sem etiqueta nem nota.
         dados = ler_acao_ia({"utm": {"id_do_atendimento": sessao, "telefone_do_contato": "+" + telefone}, "minutes": 5})
         r = await ia_controle.mudar_ia(pool, esc, ligar=False, origem="botao", id_sessao=dados["id_sessao"],
                                        telefone=dados["telefone"], minutos=dados["minutos"])
         assert r["alterados"] == 1 and await estado() == ("pausado", "desativada_pela_equipe", True)
         prazo = await pool.fetchval("select pausado_ate - now() from agentesia_leads where id = $1", lead)
         assert timedelta(minutes=4) < prazo <= timedelta(minutes=5)
-        acoes = await pool.fetch("select tipo, dados from agentesia_acoes where id_lead = $1 and chave_unica like $2",
-                                 lead, f"%{r['codigo']}%")
-        assert sorted(a["tipo"] for a in acoes) == ["etiquetar", "nota"]
-        assert "5 min" in json.loads(next(a for a in acoes if a["tipo"] == "nota")["dados"])["texto"]
+        assert not await pool.fetch("select 1 from agentesia_acoes where id_lead = $1 and chave_unica like $2",
+                                    lead, f"%{r['codigo']}%")
 
         # [3] Lead que pediu humano: o botão "ligar" religa (antes: alterados 0, calado).
         await pool.execute("update agentesia_leads set estado = 'pausado', motivo_estado = 'pediu_humano', pausado_ate = null where id = $1", lead)
         r = await ia_controle.mudar_ia(pool, esc, ligar=True, origem="botao", id_sessao=sessao)
         assert r["alterados"] == 1 and (await estado())[0] == "ativo"
-        # A etiqueta continua só desfazendo o que a etiqueta fez.
+        # Etiqueta tirada não religa pausa nenhuma.
         await pool.execute("update agentesia_leads set estado = 'pausado', motivo_estado = 'sinal:quer_videochamada' where id = $1", lead)
-        assert (await ia_controle.receber_evento_de_etiqueta(pool, esc, vazia))["alterados"] == 0
+        assert (await ia_controle.receber_evento_de_etiqueta(pool, esc, vazia))["feito"] == "ignorado"
+        assert (await estado())[0] == "pausado"
 
-        # [3] Botão sem efeito deixa nota explicando ("já estava ligada").
+        # [3] Botão sem efeito: nada acontece (sem nota desde 18/12).
         await pool.execute("update agentesia_leads set estado = 'ativo', motivo_estado = null where id = $1", lead)
         r = await ia_controle.mudar_ia(pool, esc, ligar=True, origem="botao", id_sessao=sessao)
         assert (r["encontrados"], r["alterados"]) == (1, 0)
-        nota = await pool.fetchval("select dados from agentesia_acoes where id_lead = $1 and chave_unica like $2", lead, f"%{r['codigo']}%")
-        assert "já estava ligada" in json.loads(nota)["texto"]
+        assert not await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and chave_unica like $2", lead, f"%{r['codigo']}%")
     finally:
         await repo.fechar()
 

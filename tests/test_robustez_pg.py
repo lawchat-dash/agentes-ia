@@ -119,7 +119,7 @@ async def test_conferencia_do_esquema_falha_rapido(monkeypatch):
         await repo.fechar()
 
 
-async def test_botao_sem_conversa_deixa_nota_pela_sessao():
+async def test_botao_sem_conversa_nao_deixa_nota():
     from app import ia_controle
 
     repo = await RepositorioPostgres.conectar(URL, max_conexoes=1)
@@ -128,13 +128,8 @@ async def test_botao_sem_conversa_deixa_nota_pela_sessao():
         b = await _base(pool)
         r = await ia_controle.mudar_ia(pool, str(b["esc"]), ligar=True, origem="botao", id_sessao="sessao-desconhecida")
         assert r["encontrados"] == 0
-        nota = await pool.fetchrow("select id_lead, dados from agentesia_acoes where id_escritorio = $1 and tipo = 'nota'", b["esc"])
-        dados = nota["dados"] if isinstance(nota["dados"], dict) else json.loads(nota["dados"])
-        assert nota["id_lead"] is None and dados["id_sessao"] == "sessao-desconhecida"
-        assert "Conversa não encontrada" in dados["texto"]
-        # Pela etiqueta, nada (a Helena repete eventos).
-        await ia_controle.mudar_ia(pool, str(b["esc"]), ligar=True, origem="etiqueta", telefone="5599999999999")
-        assert await pool.fetchval("select count(*) from agentesia_acoes where id_escritorio = $1", b["esc"]) == 1
+        # 18/12: ligar/desligar não deixa nota nem etiqueta na Helena.
+        assert await pool.fetchval("select count(*) from agentesia_acoes where id_escritorio = $1", b["esc"]) == 0
     finally:
         await repo.fechar()
 

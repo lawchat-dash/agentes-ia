@@ -164,8 +164,7 @@ async def test_pipeline_robo_repetindo_desliga_a_ia_antes_de_gastar():
     notas = [a for a in repo.acoes if a["tipo"] == "nota" and "lead_suspeito" in a["chave_unica"]]
     assert len(notas) == 1 and notas[0]["dados"]["texto"].startswith("🚫 IA desativada automaticamente")
     assert "Helena" not in notas[0]["dados"]["texto"]
-    etiqueta = next(a for a in repo.acoes if a["tipo"] == "etiquetar")
-    assert etiqueta["dados"]["adicionar"] == ["🤖 IA Desativada"] and ":ia:" in etiqueta["chave_unica"]
+    assert not [a for a in repo.acoes if a["tipo"] == "etiquetar"]     # 18/12: sem a etiqueta "IA Desativada"
 
     # Já marcado: imagem nova só é gravada (nada de visão, nada de turno, nada de nota nova).
     resultado = await atendimento.receber(_imagem())
@@ -279,28 +278,23 @@ async def test_postgres_dispara_eco_da_etiqueta_ignorado_e_religar_pela_etiqueta
         assert (evento["gravidade"], evento["responsavel"]) == ("aviso", "cliente")
         assert json.loads(evento["detalhe"])["iguais"] == 5
         tipos = {r["tipo"] for r in await pool.fetch("select tipo from agentesia_acoes where id_lead = $1::uuid", id_lead)}
-        assert "etiquetar" in tipos
+        assert "etiquetar" not in tipos                                 # 18/12: sem etiqueta
 
         telefone = await pool.fetchval("""select c.telefone_normalizado from agentesia_leads l
                                           join agentesia_contatos c on c.id = l.id_contato where l.id = $1::uuid""", id_lead)
-        # O CONTACT_TAG_UPDATE da etiqueta que a própria LawChat pôs é eco: não vira 'desativada_pela_equipe'.
-        tag = {"eventType": "CONTACT_TAG_UPDATE", "content": {"phonenumber": "+" + telefone,
-                                                              "tags": [{"name": ia_controle.ETIQUETA}]}}
-        assert (await ia_controle.receber_evento_de_etiqueta(pool, id_escritorio, tag))["alterados"] == 0
+        # 18/12: a etiqueta não liga nem desliga mais (evento ignorado). Só a tela do site religa.
+        tag = {"eventType": "CONTACT_TAG_UPDATE", "content": {"phonenumber": "+" + telefone, "tags": []}}
+        assert (await ia_controle.receber_evento_de_etiqueta(pool, id_escritorio, tag))["feito"] == "ignorado"
         assert await pool.fetchval("select motivo_estado from agentesia_leads where id = $1::uuid", id_lead) == "lead_suspeito"
-        # A equipe tira a etiqueta: religa.
-        tag["content"]["tags"] = []
-        assert (await ia_controle.receber_evento_de_etiqueta(pool, id_escritorio, tag))["alterados"] == 1
+        assert (await ia_controle.mudar_ia(pool, id_escritorio, ligar=True, origem="painel", id_lead=id_lead))["alterados"] == 1
         assert await pool.fetchval("select estado from agentesia_leads where id = $1::uuid", id_lead) == "ativo"
+        assert telefone
         # Religado depois da suspeita: o que ficou guardado é descartado (não vira resposta na hora).
         assert await pool.fetchval("""select count(*) from agentesia_mensagens where id_lead = $1::uuid
                                       and autor = 'lead' and id_turno is null""", id_lead) == 0
         assert await pool.fetchval("select responder_apos from agentesia_leads where id = $1::uuid", id_lead) is None
         assert await pool.fetchval("""select count(*) from agentesia_turnos where id_lead = $1::uuid
                                       and situacao = 'descartado' and motivo = 'lead_suspeito'""", id_lead) == 1
-        nota = await pool.fetchval("""select dados::text from agentesia_acoes where id_lead = $1::uuid and tipo = 'nota'
-                                      order by criado_em desc limit 1""", id_lead)
-        assert "descartadas" in nota
         # Só o que veio depois do disparo conta: as 5 antigas não disparam de novo.
         assert await repo.mensagens_para_suspeita(id_lead, 18) == []
         r_ = await atendimento.receber(chega(CLARO))             # robô repetido: agenda ou só grava (resposta automática)

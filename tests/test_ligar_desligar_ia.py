@@ -62,6 +62,11 @@ async def _followup_pendente(e2e: Cenario, id_lead, daqui_min: int = 60) -> None
            values ($1::uuid, $2, 0, now() - interval '2 hours', now() + make_interval(mins => $3))""", e2e.ids["escritorio"], id_lead, daqui_min)
 
 
+def _etiqueta_da_ia(e2e: Cenario) -> list:
+    """Pedidos à Helena que põem ou tiram "🤖 IA Desativada" (desde 18/12 não pode haver nenhum)."""
+    return [x for x in e2e.helena.etiquetas() if ETIQUETA in x[1]]
+
+
 async def _alteracoes(e2e: Cenario, acao: str) -> list[dict]:
     return [dict(x) for x in await e2e.pool.fetch(
         "select * from agentesia_alteracoes where id_escritorio = $1::uuid and acao = $2 order by criado_em",
@@ -93,8 +98,8 @@ async def test_painel_desativa_e_reativa_com_o_mesmo_efeito_da_etiqueta_e_sem_bo
     assert corpo["codigo"].startswith("DES-")
     assert await e2e.pool.fetchval("select situacao from agentesia_followups where id_lead = $1", lead["id"]) == "cancelado"
     await e2e.rodar_fila()
-    assert ("InsertIfNotExists", (ETIQUETA,)) in e2e.helena.etiquetas()
-    assert any(n.startswith("🤖 IA desativada nesta conversa") and corpo["codigo"] in n for n in e2e.helena.notas())
+    # 18/12 (dono): desligar pelo site não põe etiqueta nem nota no atendimento; fica só o histórico.
+    assert not _etiqueta_da_ia(e2e) and not any("IA desativada" in n for n in e2e.helena.notas())
     desligou = (await _alteracoes(e2e, "desligou_ia"))[-1]
     assert str(desligou["id_usuario"]) == id_atendente and str(desligou["id_registro"]) == str(lead["id"])
     # O painel mostra o estado (a tela traduz: "IA desligada pela equipe").
@@ -102,9 +107,10 @@ async def test_painel_desativa_e_reativa_com_o_mesmo_efeito_da_etiqueta_e_sem_bo
     item = next(c for c in lista if c["id"] == str(lead["id"]))
     assert (item["estado"], item["motivo_estado"], item["pausado_ate"]) == ("pausado", "desativada_pela_equipe", None)
 
-    # Eco da etiqueta que a própria LawChat pôs: não mexe em nada nem deixa nota nova.
+    # Evento de etiqueta: ignorado (etiqueta não controla a IA).
     notas_antes = len(e2e.helena.notas())
-    assert (await e2e.chega(_evento_etiqueta(e2e, True)))["alterados"] == 0
+    assert (await e2e.chega(_evento_etiqueta(e2e, False))).get("alterados", 0) == 0
+    assert (await e2e.lead())["estado"] == "pausado"
     textos = e2e.helena.textos()
     await e2e.chega(e2e.do_lead("alô?"))
     assert e2e.helena.textos() == textos                                     # IA calada
@@ -114,10 +120,10 @@ async def test_painel_desativa_e_reativa_com_o_mesmo_efeito_da_etiqueta_e_sem_bo
     resposta = await _painel(e2e, "reativar")
     assert resposta.json()["estado"] == "ativo" and resposta.json()["codigo"].startswith("ATV-")
     await e2e.rodar_fila()
-    assert ("DeleteIfExists", (ETIQUETA, "🙋 Análise Humana")) in e2e.helena.etiquetas()
-    assert any(n.startswith("🤖 IA religada nesta conversa") and resposta.json()["codigo"] in n for n in e2e.helena.notas())
+    assert not _etiqueta_da_ia(e2e) and not any("IA religada" in n for n in e2e.helena.notas())
     assert str((await _alteracoes(e2e, "religou_ia"))[-1]["id_usuario"]) == id_atendente
-    assert (await e2e.chega(_evento_etiqueta(e2e, False)))["alterados"] == 0   # eco da etiqueta tirada
+    assert (await e2e.chega(_evento_etiqueta(e2e, True))).get("alterados", 0) == 0   # etiqueta não desliga
+    assert (await e2e.lead())["estado"] == "ativo"
 
     # Retoma da etapa em que estava (closer), sem repetir as boas-vindas.
     await e2e.chega(e2e.do_lead("voltei, e agora?"))
@@ -137,30 +143,27 @@ async def test_desativar_e_reativar_rapido_nao_entra_em_laco_com_os_ecos_da_etiq
     notas = len(e2e.helena.notas())
     # A Helena devolve os dois eventos (pôs e tirou), um depois do outro, até repetidos: nada muda.
     for com in (True, False, True, False):
-        assert (await e2e.chega(_evento_etiqueta(e2e, com)))["alterados"] == 0
+        assert (await e2e.chega(_evento_etiqueta(e2e, com))).get("alterados", 0) == 0
     lead = await e2e.lead()
     assert (lead["estado"], lead["motivo_estado"]) == ("ativo", None)
     assert len(e2e.helena.notas()) == notas
     assert len(await _alteracoes(e2e, "desligou_ia")) == 1 and len(await _alteracoes(e2e, "religou_ia")) == 1
 
 
-async def test_etiqueta_posta_pela_equipe_na_helena_desliga_e_tirada_religa(e2e: Cenario):
+async def test_etiqueta_posta_pela_equipe_na_helena_nao_liga_nem_desliga(e2e: Cenario):
+    """Dono, 18/12: a etiqueta "🤖 IA Desativada" não controla mais a IA; só a tela do site."""
     e2e.ia.etapa = lambda _s, _c: responde("Oi!")
     await e2e.chega(e2e.do_lead("oi"))
     lead = await e2e.lead()
     await _followup_pendente(e2e, lead["id"])
 
-    assert (await e2e.chega(_evento_etiqueta(e2e, True)))["alterados"] == 1
-    assert (await e2e.lead())["motivo_estado"] == "desativada_pela_equipe"
-    assert await e2e.pool.fetchval("select situacao from agentesia_followups where id_lead = $1", lead["id"]) == "cancelado"
-    assert any(n.startswith("🤖 IA desativada nesta conversa") and "DES-" in n for n in e2e.helena.notas())
-    # Quem veio pela etiqueta já mexeu nela: a LawChat não põe de novo (senão viraria laço).
-    assert not await e2e.pool.fetchval(
-        "select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'etiquetar' and chave_unica like '%:ia:%'", lead["id"])
-    assert (await e2e.chega(_evento_etiqueta(e2e, False)))["alterados"] == 1
+    assert (await e2e.chega(_evento_etiqueta(e2e, True))).get("alterados", 0) == 0
     assert (await e2e.lead())["estado"] == "ativo"
-    assert any(n.startswith("🤖 IA religada nesta conversa") and "ATV-" in n for n in e2e.helena.notas())
-    assert [a["depois"] for a in await _alteracoes(e2e, "religou_ia")]
+    assert await e2e.pool.fetchval("select situacao from agentesia_followups where id_lead = $1", lead["id"]) == "pendente"
+    assert (await e2e.chega(_evento_etiqueta(e2e, False))).get("alterados", 0) == 0
+    assert (await e2e.lead())["estado"] == "ativo"
+    assert not any("IA desativada" in n or "IA religada" in n for n in e2e.helena.notas())
+    assert not await _alteracoes(e2e, "desligou_ia")
 
 
 # ============================================================================ botão da Helena (webhook) e prazo
@@ -174,8 +177,7 @@ async def test_botao_com_prazo_guarda_a_mensagem_e_responde_quando_o_prazo_vence
                                    json={"acao": "desligar", "sessionId": e2e.sessao, "minutes": 30})
     assert resposta.status_code == 200 and resposta.json()["alterados"] == 1 and resposta.json()["pausado_ate"]
     await e2e.rodar_fila()
-    assert ("InsertIfNotExists", (ETIQUETA,)) in e2e.helena.etiquetas()          # prazo também põe a etiqueta
-    assert any("IA desativada nesta conversa até" in n for n in e2e.helena.notas())
+    assert not _etiqueta_da_ia(e2e) and not any("IA desativada" in n for n in e2e.helena.notas())   # 18/12
     lead = await e2e.lead()
     assert lead["motivo_estado"] == "desativada_pela_equipe" and lead["pausado_ate"]
 
@@ -196,11 +198,8 @@ async def test_botao_com_prazo_guarda_a_mensagem_e_responde_quando_o_prazo_vence
     lead = await e2e.lead()
     assert (lead["estado"], lead["motivo_estado"], lead["pausado_ate"]) == ("ativo", None, None)
     assert e2e.helena.textos(e2e.sessao) == ["Oi!", "Desculpe a demora! Me conta mais?"]
-    assert any(n.startswith("🤖 IA religada sozinha") and "ATV-" in n for n in e2e.helena.notas())
-    assert ("DeleteIfExists", (ETIQUETA, "🙋 Análise Humana")) in e2e.helena.etiquetas()
+    assert not any("IA religada" in n for n in e2e.helena.notas()) and not _etiqueta_da_ia(e2e)
     assert (await _alteracoes(e2e, "religou_ia"))[-1]["depois"]
-    # O eco da etiqueta tirada não muda nada.
-    assert (await e2e.chega(_evento_etiqueta(e2e, False)))["alterados"] == 0
 
 
 async def test_prazo_vence_sem_mensagem_esperando_e_a_ia_nao_manda_nada(e2e: Cenario):
@@ -218,7 +217,7 @@ async def test_prazo_vence_sem_mensagem_esperando_e_a_ia_nao_manda_nada(e2e: Cen
     await e2e.rodar_fila()
     assert (await e2e.lead())["estado"] == "ativo"
     assert e2e.helena.textos(e2e.sessao) == ["Oi!"]                            # volta calada
-    assert any(n.startswith("🤖 IA religada sozinha") for n in e2e.helena.notas())
+    assert not any("IA religada" in n for n in e2e.helena.notas())             # 18/12: sem nota
 
 
 async def test_prazo_vence_mas_a_equipe_ja_respondeu_e_a_ia_fica_calada(e2e: Cenario):

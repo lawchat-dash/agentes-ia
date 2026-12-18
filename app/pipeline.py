@@ -522,7 +522,7 @@ class Atendimento:
     async def _ja_e_cliente(self, escritorio: Escritorio, agente: Agente, lead: Lead, evento: Evento) -> dict[str, Any]:
         """Dono, 17/12 (Sousa & Costa, "cliente HERNANI ... - AUXILIO ACIDENTE"): contato que a equipe salvou na
         plataforma com o nome "cliente ..." já fechou com o escritório. A IA não atende: desliga sem mandar nada ao lead
-        (etiqueta e nota, como o desligar da equipe) e o aviso de "Cliente antigo" vai para a equipe (ele pode estar
+        (sem etiqueta nem nota desde 18/12, como o desligar da equipe) e o aviso de "Cliente antigo" vai para a equipe (ele pode estar
         chamando por outro número ou num atendimento novo). Vale para todos os escritórios."""
         from app import ia_controle
 
@@ -572,9 +572,8 @@ class Atendimento:
             "tipo": suspeito.MOTIVO, "gravidade": "aviso", "responsavel": "cliente", "descricao": veredito.descricao(),
             "detalhe": {"motivo": veredito.motivo, "razao": veredito.razao, **veredito.contagens}}])
         carimbo = self._carimbo()
-        # Chave com ':ia:' como no ia_controle: o CONTACT_TAG_UPDATE que a etiqueta gera é reconhecido como eco.
-        acoes = [{"tipo": "etiquetar", "chave_unica": f"{lead.id}:ia:suspeito-{carimbo}:etiqueta",
-                  "dados": {"adicionar": [ia_controle.ETIQUETA], "remover": []}}]
+        # Dono, 18/12: sem a etiqueta "IA Desativada" (etiqueta não controla mais a IA). Fica só a nota do motivo.
+        acoes = []
         if lead.id_sessao_helena:
             acoes.append({"tipo": "nota", "chave_unica": f"{lead.id}:nota:lead_suspeito:{carimbo}",
                           "dados": {"texto": veredito.nota()}})

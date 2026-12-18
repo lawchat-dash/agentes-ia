@@ -70,7 +70,12 @@ async def _lead(pool, id_escritorio, id_canal, id_agente, nome, telefone, sessao
 
 
 async def _notas(pool, id_lead):
-    return await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1::uuid and tipo = 'nota'", id_lead)
+    """Mudanças de verdade registradas (desde 18/12 o liga/desliga não deixa nota nem etiqueta: só o histórico)."""
+    assert not await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1::uuid and tipo in ('nota', 'etiquetar')",
+                                   id_lead), "liga/desliga não põe nota nem etiqueta (dono, 18/12)"
+    return await pool.fetchval(
+        """select count(*) from agentesia_alteracoes where acao in ('desligou_ia', 'religou_ia')
+           and depois->'leads' ? $1""", str(id_lead))
 
 
 @pg
@@ -115,7 +120,7 @@ async def test_achar_desativar_reativar_e_buscar(ambiente):  # noqa: F811
     assert r.json()["mudou"] is True and r.json()["lead"]["ia_ligada"] is False and "desativada" in r.json()["mensagem"]
     assert await _notas(pool, id_lead) == 1
     assert await pool.fetchval(
-        "select count(*) from agentesia_acoes where id_lead = $1::uuid and tipo = 'etiquetar'", id_lead) == 1
+        "select count(*) from agentesia_acoes where id_lead = $1::uuid and tipo = 'etiquetar'", id_lead) == 0
     assert (await achar(sessao=sessao)).json()["ia_ligada"] is False
 
     # Clique repetido: não muda nada e não deixa outra nota.
@@ -258,7 +263,7 @@ async def test_link_da_conversa_sem_login(ambiente, monkeypatch):  # noqa: F811
     assert r.status_code == 200, r.text
     assert r.json()["mudou"] is True and r.json()["lead"]["ia_ligada"] is False and "id_lead" not in r.json()["lead"]
     nota = await pool.fetchval(
-        "select dados->>'texto' from agentesia_acoes where id_lead = $1::uuid and tipo = 'nota'", id_lead)
+        "select resumo from agentesia_alteracoes where id_registro = $1::uuid and acao = 'desligou_ia'", id_lead)
     assert "pelo link da conversa (Bruna Atendente)" in nota and "120 min" in nota
     alteracao = await pool.fetchrow(
         """select id_usuario, resumo, depois from agentesia_alteracoes
@@ -276,9 +281,9 @@ async def test_link_da_conversa_sem_login(ambiente, monkeypatch):  # noqa: F811
     r = await cliente.post("/api/controle-ia/publico/reativar", json={**corpo, "id_do_usuario": "{{id_do_usuario}}"})
     assert r.status_code == 200 and r.json()["mudou"] is True and r.json()["lead"]["ia_ligada"] is True
     notas = [x["t"] for x in await pool.fetch(
-        "select dados->>'texto' as t from agentesia_acoes where id_lead = $1::uuid and tipo = 'nota' order by criado_em",
+        "select resumo as t from agentesia_alteracoes where id_registro = $1::uuid and acao in ('desligou_ia', 'religou_ia') order by criado_em",
         id_lead)]
-    assert len(notas) == 2 and "religada" in notas[1] and "pelo link da conversa." in notas[1]
+    assert len(notas) == 2 and "religada" in notas[1] and "pelo link da conversa " in notas[1] and "(" not in notas[1].split(" em ")[0]
 
     # Conversa encerrada: mensagem clara.
     fone2 = "55439" + str(uuid.uuid4().int)[:8]

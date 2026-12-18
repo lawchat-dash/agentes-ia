@@ -245,14 +245,14 @@ async def test_ja_assinei_conforme_o_status_real():
         assert await pool.fetchval("select situacao from agentesia_contratos where id_lead = $1", lead) == "assinado"
         assert any(n.startswith("📄 Contrato Assinado!") and "confirmada pela verificação" in n for n in notas)
 
-        # Sem contrato nosso para conferir: desliga a IA, nota para a equipe e etiqueta "🤖 IA Desativada".
+        # Sem contrato nosso para conferir: desliga a IA e nota para a equipe; sem etiqueta (18/12).
         esc2, lead2, _ = await _preparar(pool, aviso=False)
         await _ja_assinei(repo, esc2, lead2)
         await _drenar(executor, 20)
         assert (await pool.fetchrow("select estado from agentesia_leads where id = $1", lead2))["estado"] == "pausado"
         assert any(n == "Lead disse que assinou o contrato, por favor verifique dentro do ZapSign se o contrato dele está assinado" for n in notas)
         assert await pool.fetchval(
-            "select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'etiquetar' and dados->'adicionar' ? '🤖 IA Desativada'", lead2) == 1
+            "select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'etiquetar' and dados->'adicionar' ? '🤖 IA Desativada'", lead2) == 0
     finally:
         await _limpar(pool, repo)
 
