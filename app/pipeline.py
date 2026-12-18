@@ -24,6 +24,7 @@ from app.banco.tipos import MOTIVO_ARQUIVADO, Agente, Canal, Escritorio, Lead, R
 from app.canal import filtro
 from app.canal.helena import ClienteHelena, ErroHelena, Evento, _encaminhada, ler_webhook, normalizar_telefone
 from app import automacoes
+from app import ia_controle
 from app import tempos
 from app import consumo
 from app import memoria
@@ -796,16 +797,16 @@ class Atendimento:
                 log.exception("falha ao registrar o evento pausa_falhou do lead %s", lead.id)
             return {"feito": "erro", "motivo": "pausa_falhou", "id_lead": lead.id}
         if pausa and agente is not None and not (lead.estado == "pausado" and lead.motivo_estado == "humano_assumiu") \
-                and not self._fora_do_teste(escritorio, agente, lead) and await self._lead_ja_falou(lead):
-            # Primeira fala da equipe que pausa a IA (pausa só renovada não repete): nota interna em segundo plano.
-            # Sem nota em conversa que o lead nunca abriu (disparo automático para a equipe, "NOVA DEMANDA"...)
-            # nem em número fora da lista de teste (26/11: notas "IA pausada" nos chats da própria equipe).
-            volta = pausa.get("pausado_ate")
-            texto = (self.NOTA_PAUSA_HUMANO.format(hora=self._hora(escritorio, volta)) if volta
-                     else self.NOTA_PAUSA_HUMANO_SEM_VOLTA)
-            self._em_segundo_plano("nota_pausa_humano", self._nota_interna(
-                escritorio, lead, f"{lead.id}:nota:pausa_humano:{id_mensagem or self._carimbo()}", texto),
-                escritorio, lead, None)
+                and lead.id_sessao_helena and not self._fora_do_teste(escritorio, agente, lead) \
+                and await self._lead_ja_falou(lead):
+            # Dono, 18/12: a fala da equipe que pausa a IA põe a etiqueta laranja "🟠 IA Pausada" no contato (sai quando
+            # a IA volta: ia_controle.religar_pausas_humanas). Substitui as notas "IA pausada... volta às" / "IA voltou",
+            # que a cada fala da equipe viravam um vai-e-volta no chat. Pausa só renovada não repete. Sem etiqueta em
+            # conversa que o lead nunca abriu (disparo da equipe) nem em número fora da lista de teste.
+            self._em_segundo_plano("etiqueta_ia_pausada", self.repo.enfileirar_acoes(
+                id_escritorio=escritorio.id, id_lead=lead.id, id_turno=None, acoes=[
+                    {"tipo": "etiquetar", "chave_unica": f"{lead.id}:ia_pausada:poe:{id_mensagem or self._carimbo()}",
+                     "dados": {"adicionar": [ia_controle.ETIQUETA_PAUSADA]}}]), escritorio, lead, None)
         if id_mensagem and agente and self._LINK_DE_CONTRATO.search(evento.texto or ""):
             self._em_segundo_plano("card_aguardando_assinatura",
                                    self._card_aguardando_assinatura(escritorio, agente, lead), escritorio, lead, None)
@@ -1247,6 +1248,11 @@ class Atendimento:
                 await religar()
             except Exception:
                 log.exception("falha ao religar as desativações vencidas")
+        if religar_humanas := getattr(self.repo, "religar_pausas_humanas", None):
+            try:                                         # pausa da equipe que venceu: a IA volta já (dono, 18/12)
+                await religar_humanas()
+            except Exception:
+                log.exception("falha ao religar as pausas da equipe vencidas")
         retomados = 0
         for id_lead, quando in await self.repo.leads_aguardando():
             tarefa = self._esperas.get(id_lead)
@@ -1422,15 +1428,8 @@ class Atendimento:
                     self.repo.mensagens_pendentes(id_lead), self._reparar_etapa(lead, agente), self.repo.historico(id_lead))
                 pendentes = relidas or pendentes
 
-            pausa_antes = lead.motivo_estado if lead.estado == "pausado" else None
+            # A pausa venceu: a IA volta (sem nota; a etiqueta "🟠 IA Pausada" sai, dono 18/12).
             lead = await self._religar_se_venceu(lead)
-        if pausa_antes == "humano_assumiu" and lead.estado == "ativo" and not (
-                modo != "laboratorio" and self._equipe_atendendo(
-                    sorted([*(historico or []), *pendentes], key=lambda m: m.enviada_em or agora()),
-                    self._horas_equipe_atendendo(agente), await self._religada_em(lead.id))):
-            # A pausa do atendente acabou e a IA volta sozinha: nota interna (segundo plano, não atrasa a resposta).
-            self._em_segundo_plano("nota_ia_voltou", self._nota_interna(
-                escritorio, lead, f"{lead.id}:nota:ia_voltou:{self._carimbo()}", self.NOTA_IA_VOLTOU), escritorio, lead, None)
         return await self._um_turno_decidir(escritorio, agente, lead, pendentes, historico, modo, pode_descartar)
 
     async def _um_turno_decidir(self, escritorio: Escritorio, agente: Agente | None, lead: Lead, pendentes: list[Any],
@@ -1824,9 +1823,6 @@ class Atendimento:
 
     # ------------------------------------------------------------------ notas internas do atendimento
     NOTA_ATENDIMENTO_INICIADO = "🤖 Atendimento iniciado pelo agente {agente} às {hora}"
-    NOTA_PAUSA_HUMANO = "🙋 IA pausada: alguém da equipe entrou no atendimento. Ela volta a responder às {hora}"
-    NOTA_PAUSA_HUMANO_SEM_VOLTA = "🙋 IA pausada: alguém da equipe entrou no atendimento. Ela só volta quando a equipe religar"
-    NOTA_IA_VOLTOU = "🤖 IA voltou a atender"
     # Ponte para a equipe quando a IA recebeu a mensagem e não respondeu (ou algo relevante aconteceu sem nota).
     NOTA_FORA_DO_HORARIO = ("🌙 O lead escreveu fora do horário de atendimento da IA. A mensagem ficou guardada e ela "
                             "responde quando o escritório abrir, {quando}.")
@@ -2506,8 +2502,10 @@ class Atendimento:
         """A pausa por atendente (ou a desativação com prazo) acabou: a IA volta, sem mandar nada sozinha."""
         if lead.estado == "pausado" and lead.pausado_ate and lead.pausado_ate <= agora():
             religar = getattr(self.repo, "religar_pausas_vencidas", None)
-            # Desativação com prazo: mesmo caminho da volta a cada minuto (tira a etiqueta e deixa nota).
-            if not (lead.motivo_estado == "desativada_pela_equipe" and religar and await religar(lead.id)):
+            religar_humana = getattr(self.repo, "religar_pausas_humanas", None)
+            # Mesmo caminho da volta a cada minuto: desativação com prazo e pausa da equipe (esta tira a "🟠 IA Pausada").
+            if not ((lead.motivo_estado == "desativada_pela_equipe" and religar and await religar(lead.id)) or (
+                    lead.motivo_estado == ia_controle.MOTIVO_HUMANO and religar_humana and await religar_humana(lead.id))):
                 await self.repo.atualizar_lead(lead.id, estado="ativo", motivo_estado=None, pausado_ate=None)
             lead.estado, lead.motivo_estado, lead.pausado_ate = "ativo", None, None
         return lead

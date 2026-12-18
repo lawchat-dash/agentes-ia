@@ -965,6 +965,11 @@ class RepositorioPostgres:
         from app import ia_controle
         return await ia_controle.religar_vencidas(self._pool, id_lead)
 
+    async def religar_pausas_humanas(self, id_lead=None) -> list[str]:
+        """Pausa por fala da equipe que venceu: a IA volta já, tira a "🟠 IA Pausada" e marca a pendente do lead."""
+        from app import ia_controle
+        return await ia_controle.religar_pausas_humanas(self._pool, id_lead)
+
     async def agendar_followup(self, id_lead, base) -> None:
         from app.followup import servico
         await servico.agendar(self._pool, id_lead, base)

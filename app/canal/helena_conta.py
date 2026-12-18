@@ -356,10 +356,34 @@ class HelenaConta:
             return
         operacao = "DeleteIfExists" if remover else "InsertIfNotExists"
         ids, faltam = await self.ids_das_etiquetas(nomes, todas=remover)
+        if faltam and not remover:
+            ids, faltam = await self._criar_padrao_com_cor(ids, faltam)
         if ids:
             await self._pedir("POST", f"core/v1/contact/{id_contato}/tags", json={"tagIds": ids, "operation": operacao})
         if faltam:                                   # remover pelo nome nunca cria; pôr pelo nome só a que a conta não tem
             await self._pedir("POST", f"core/v1/contact/{id_contato}/tags", json={"tagNames": faltam, "operation": operacao})
+
+    async def _criar_padrao_com_cor(self, ids: list[str], faltam: list[str]) -> tuple[list[str], list[str]]:
+        """Etiqueta padrão da LawChat que a conta ainda não tem (ex.: "🟠 IA Pausada" na 1ª pausa): cria com a cor dela
+        antes de pôr (pelo nome, a Helena criaria sem cor). Falhou: segue pelo nome, como antes."""
+        from app.gestao.sincronizar_conta import ETIQUETAS_PADRAO, criar_etiqueta
+        cores = {self.chave_da_etiqueta(n): c for n, c in ETIQUETAS_PADRAO}
+        restam: list[str] = []
+        for nome in faltam:
+            cor = cores.get(self.chave_da_etiqueta(nome))
+            feita: dict[str, Any] = {}
+            if cor:
+                try:
+                    feita = await criar_etiqueta(self, nome, cor)
+                except ErroHelenaApi:
+                    feita = {}
+            if feita.get("id"):
+                ids.append(feita["id"])
+                getattr(self, "_etiquetas_da_conta", {}).setdefault(self.chave_da_etiqueta(nome), []).append(feita["id"])
+                getattr(self, "_etiquetas_exatas", {})[str(nome).strip()] = feita["id"]
+            else:
+                restam.append(nome)
+        return ids, restam
 
     async def nota(self, id_sessao: str, texto: str) -> None:
         await self._pedir("POST", f"chat/v1/session/{id_sessao}/note", json={"text": texto[:4000]})

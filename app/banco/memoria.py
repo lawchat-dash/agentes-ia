@@ -380,6 +380,28 @@ class RepositorioMemoria:
         from datetime import timedelta
         self.__dict__.setdefault("reservas", {})[id_lead] = datetime.now(timezone.utc) + timedelta(seconds=segundos)
 
+    async def religar_pausas_humanas(self, id_lead=None) -> list[str]:
+        """Como ia_controle.religar_pausas_humanas: a pausa da equipe venceu, a IA volta e a "🟠 IA Pausada" sai."""
+        from datetime import datetime, timedelta, timezone
+        from app import ia_controle
+        agora = datetime.now(timezone.utc)
+        religados = []
+        for lead in list(self.leads.values()):
+            if (lead.estado != "pausado" or lead.motivo_estado != ia_controle.MOTIVO_HUMANO or not lead.pausado_ate
+                    or lead.pausado_ate > agora or (id_lead is not None and lead.id != id_lead)
+                    or (id_lead is None and lead.pausado_ate <= agora - timedelta(hours=ia_controle.HORAS_VOLTA_SOZINHA))):
+                continue
+            lead.estado, lead.motivo_estado, lead.pausado_ate = "ativo", None, None
+            religados.append(lead.id)
+            if await self.mensagens_pendentes(lead.id):
+                await self.marcar_resposta(lead.id, min(self.__dict__.get("esperas", {}).get(lead.id) or agora, agora))
+            chaves = [a["chave_unica"] for a in self.acoes if a.get("id_lead") == lead.id and ":ia_pausada:" in a["chave_unica"]]
+            if chaves and ":ia_pausada:poe:" in chaves[-1]:
+                await self.enfileirar_acoes(id_escritorio=lead.id_escritorio, id_lead=lead.id, id_turno=None, acoes=[
+                    {"tipo": "etiquetar", "chave_unica": f"{lead.id}:ia_pausada:tira:{len(self.acoes)}",
+                     "dados": {"remover": [ia_controle.ETIQUETA_PAUSADA]}}])
+        return religados
+
     async def responder_apos(self, id_lead):
         return self.__dict__.get("esperas", {}).get(id_lead)
 

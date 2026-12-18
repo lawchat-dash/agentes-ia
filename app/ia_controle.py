@@ -26,6 +26,11 @@ ETIQUETA = "🤖 IA Desativada"
 # esta etiqueta, não a "IA Desativada" (que fica para a equipe). Tirar uma ou outra religa a pausa da LawChat.
 ETIQUETA_ANALISE = "🙋 Análise Humana"
 ETIQUETAS_DE_PAUSA = (ETIQUETA, ETIQUETA_ANALISE)
+# Dono, 18/12: alguém da equipe falou na conversa e a IA pausou (motivo humano_assumiu). Enquanto ela está parada o
+# contato fica com esta etiqueta laranja; quando a IA volta (prazo vencido, religada no site), a etiqueta sai. Só mostra
+# o estado: não liga nem desliga nada. Substitui as notas "IA pausada... volta às" e "IA voltou" (eram ruído).
+ETIQUETA_PAUSADA = "🟠 IA Pausada"
+MOTIVO_HUMANO = "humano_assumiu"
 MOTIVO = "desativada_pela_equipe"
 MOTIVO_SUSPEITO = "lead_suspeito"    # IA desligada sozinha por comportamento suspeito (app/canal/suspeito.py)
 # Pausas que a própria LawChat faz ao sair da conversa (sinal, análise da equipe, pediu pessoa, travas): também põem a
@@ -85,6 +90,23 @@ async def _responder_o_que_esperava(conexao: Any, id_lead: Any) -> bool:
            returning true""", id_lead))
 
 
+async def _tem_etiqueta_pausada(conexao: Any, id_lead: Any) -> bool:
+    """A LawChat pôs a "🟠 IA Pausada" neste lead e ainda não tirou (a última ação de pôr é mais nova que a de tirar)."""
+    return bool(await conexao.fetchval(
+        """select coalesce(max(criado_em) filter (where chave_unica like $2 || ':ia_pausada:poe:%'), '-infinity')
+                > coalesce(max(criado_em) filter (where chave_unica like $2 || ':ia_pausada:tira:%'), '-infinity')
+           from agentesia_acoes where id_lead = $1::uuid and tipo = 'etiquetar'""", str(id_lead), str(id_lead)))
+
+
+async def tirar_etiqueta_pausada(conexao: Any, id_escritorio: Any, id_lead: Any) -> bool:
+    """A IA saiu da pausa da equipe: tira a "🟠 IA Pausada" (só se a LawChat pôs). Pela fila de ações."""
+    if not await _tem_etiqueta_pausada(conexao, id_lead):
+        return False
+    await _enfileirar(conexao, str(id_escritorio), id_lead, "etiquetar",
+                      f"{id_lead}:ia_pausada:tira:{secrets.token_hex(4)}", {"remover": [ETIQUETA_PAUSADA]})
+    return True
+
+
 async def _descartar_guardadas(conexao: Any, id_lead: Any, id_escritorio: Any) -> int:
     """Religar depois do detector de lead suspeito: o que o lead mandou durante a suspeita (robô, figurinhas) não é
     respondido. As mensagens ficam num turno 'descartado' (saem da fila e as mídias não são lidas); a IA volta a
@@ -130,6 +152,9 @@ async def mudar_ia(pool: asyncpg.Pool, id_escritorio: str, *, ligar: bool, orige
         for lead in leads:
             if origem == "etiqueta" and await _eco_da_lawchat(conexao, lead["id_contato"], not ligar):
                 continue
+            if lead["estado"] == "pausado" and lead["motivo_estado"] == MOTIVO_HUMANO:
+                # Religada ou desligada de vez pelo site: deixa de ser a pausa da equipe (a desativação não tem etiqueta).
+                await tirar_etiqueta_pausada(conexao, id_escritorio, lead["id"])
             # Pela etiqueta só desfaz o que a equipe fez (mexer em outra etiqueta não encerra a pausa do atendente).
             # Pelo botão e pelo painel é a equipe decidindo: religa qualquer pausa (pediu humano, sinal, trava, rajada...).
             # O desligamento automático por lead suspeito (app/canal/suspeito.py) também põe a etiqueta: tirar religa.
@@ -190,6 +215,30 @@ async def religar_vencidas(pool: asyncpg.Pool, id_lead: str | None = None) -> li
                    values ($1, 'agentesia_leads', $2, 'religou_ia', $3, $4::jsonb)""",
                 linha["id_escritorio"], linha["id"], f"IA religada sozinha (acabou o prazo da desativação) — {codigo}",
                 json.dumps({"codigo": codigo, "origem": "prazo", "leads": [str(linha["id"])]}))
+    return [str(l["id"]) for l in linhas]
+
+
+# A varredura só religa a pausa que venceu há pouco (o normal é ~1 min). Pausa vencida há mais tempo (de antes de
+# 18/12, quando a volta só acontecia com o lead escrevendo) fica para a próxima mensagem do lead: religar todas de uma
+# vez faria a IA responder mensagens de dias atrás (Coelho, 31 leads com pendente de 15-16/12).
+HORAS_VOLTA_SOZINHA = 6
+
+
+async def religar_pausas_humanas(pool: asyncpg.Pool, id_lead: str | None = None) -> list[str]:
+    """A pausa por fala da equipe (humano_assumiu) venceu: a IA volta na hora, sem esperar o lead escrever de novo.
+    Tira a "🟠 IA Pausada" e, se o lead mandou mensagem que ainda não entrou num turno, marca a resposta para já: o turno
+    confere se a equipe respondeu depois dele (aí fica calada, "vida que segue") ou responde a pendente.
+    Dono, 18/12: antes a volta só acontecia quando o lead escrevia, e o estado ficava "pausado" com o prazo vencido."""
+    async with pool.acquire() as conexao, conexao.transaction():
+        linhas = await conexao.fetch(
+            """update agentesia_leads set estado = 'ativo', motivo_estado = null, pausado_ate = null
+               where estado = 'pausado' and motivo_estado = $1 and pausado_ate is not null and pausado_ate <= now()
+                 and (($2::uuid is null and pausado_ate > now() - make_interval(hours => $3))
+                      or id = $2::uuid)
+               returning id, id_escritorio""", MOTIVO_HUMANO, id_lead, HORAS_VOLTA_SOZINHA)
+        for linha in linhas:
+            await _responder_o_que_esperava(conexao, linha["id"])
+            await tirar_etiqueta_pausada(conexao, linha["id_escritorio"], linha["id"])
     return [str(l["id"]) for l in linhas]
 
 

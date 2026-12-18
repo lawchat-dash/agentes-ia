@@ -164,63 +164,114 @@ async def test_nota_que_falha_nao_derruba_o_turno():
     assert "pos_envio_falhou:nota_atendimento_iniciado" in [e["tipo"] for e in repo.eventos]
 
 
-# ------------------------------------------------------------------ nota: IA pausada pela equipe / IA voltou
+# ------------------------------------------------------------------ etiqueta "🟠 IA Pausada" (dono, 18/12)
+# A fala da equipe que pausa a IA põe a etiqueta laranja; a volta da IA tira. Sem as notas "IA pausada"/"IA voltou".
 
-async def test_nota_de_pausa_pela_equipe_so_na_primeira_fala(monkeypatch):
+def _etiquetas_pausada(repo):
+    """[('poe'|'tira'), ...] na ordem da fila."""
+    return [a["chave_unica"].split(":ia_pausada:")[1].split(":")[0] for a in repo.acoes
+            if a["tipo"] == "etiquetar" and ":ia_pausada:" in a["chave_unica"]]
+
+
+async def test_etiqueta_ia_pausada_na_primeira_fala_e_sai_na_volta(monkeypatch):
     atendimento, repo, helena = montar(SIMPLES)
     repo.agentes["canal-1"].minutos_pausa_humano = 30
-    # 09/12: aqui se testa só o fim da pausa; a janela "equipe atendendo" (3 h) fica desligada.
     repo.agentes["canal-1"].config["horas_equipe_atendendo"] = 0
     await atendimento.receber(webhook("oi"))
     await atendimento.aguardar_esperas()
     assert (await atendimento.receber(_humano()))["feito"] == "pausado"
     await atendimento.aguardar_esperas()
     lead = next(iter(repo.leads.values()))
-    assert _notas(repo, "IA pausada") == [
-        "🙋 IA pausada: alguém da equipe entrou no atendimento. Ela volta a responder às " + _hora(lead.pausado_ate)]
+    assert _etiquetas_pausada(repo) == ["poe"]
+    poe = next(a for a in repo.acoes if ":ia_pausada:poe:" in a["chave_unica"])
+    assert poe["dados"] == {"adicionar": ["🟠 IA Pausada"]}
+    assert _notas(repo, "IA pausada") == [] and _notas(repo, "IA voltou") == []
 
-    # A atendente fala de novo (a pausa é renovada): não repete a nota.
+    # A atendente fala de novo (a pausa é renovada): não repete a etiqueta.
     await atendimento.receber(_humano("Pode me mandar o laudo?"))
     await atendimento.aguardar_esperas()
-    assert len(_notas(repo, "IA pausada")) == 1
+    assert _etiquetas_pausada(repo) == ["poe"]
 
-    # A pausa vence, o lead escreve: a IA volta sozinha e deixa a nota.
+    # A pausa vence, o lead escreve: a IA volta, responde e a etiqueta sai. Sem nota "IA voltou".
     quando = datetime.now(timezone.utc) + timedelta(minutes=31)
     monkeypatch.setattr(modulo_pipeline, "agora", lambda: quando)
+    lead.pausado_ate = datetime.now(timezone.utc) - timedelta(seconds=1)     # o repo em memória usa o relógio real
     await atendimento.receber(webhook("ainda estão aí?", quando=quando))
     await atendimento.aguardar_esperas()
     assert lead.estado == "ativo" and len(helena.enviadas) == 2
-    assert _notas(repo, "IA voltou") == ["🤖 IA voltou a atender"]
+    assert _etiquetas_pausada(repo) == ["poe", "tira"]
+    assert _notas(repo, "IA voltou") == []
 
 
-async def test_sem_nota_de_pausa_em_conversa_que_o_lead_nunca_abriu():
+async def test_pausa_vencida_volta_sozinha_e_responde_o_que_o_lead_mandou_na_pausa():
+    """Dono, 18/12: a pausa da equipe venceu e a equipe não respondeu a última mensagem do lead: a IA volta sozinha
+    (varredura de cada minuto, sem o lead escrever de novo), tira a etiqueta e responde a pendente."""
+    atendimento, repo, helena = montar(SIMPLES)
+    repo.agentes["canal-1"].config["horas_equipe_atendendo"] = 0
+    await atendimento.receber(webhook("oi"))
+    await atendimento.aguardar_esperas()
+    await atendimento.receber(_humano())
+    await atendimento.aguardar_esperas()
+    await atendimento.receber(webhook("e aí, como fica meu caso?"))
+    await atendimento.aguardar_esperas()
+    lead = next(iter(repo.leads.values()))
+    assert lead.estado == "pausado" and len(helena.enviadas) == 1        # durante a pausa: calada
+    lead.pausado_ate = datetime.now(timezone.utc) - timedelta(seconds=1)  # a pausa venceu
+    await atendimento.retomar_pendentes()
+    await atendimento.aguardar_esperas()
+    assert lead.estado == "ativo"
+    assert _etiquetas_pausada(repo) == ["poe", "tira"]
+    assert len(helena.enviadas) == 2                                      # respondeu a pendente
+
+
+async def test_pausa_vencida_com_a_equipe_falando_por_ultimo_so_volta():
+    """A última mensagem foi da equipe: a IA só volta (etiqueta sai) e não manda nada."""
+    atendimento, repo, helena = montar(SIMPLES)
+    repo.agentes["canal-1"].config["horas_equipe_atendendo"] = 0
+    await atendimento.receber(webhook("oi"))
+    await atendimento.aguardar_esperas()
+    await atendimento.receber(webhook("quanto custa?"))
+    await atendimento.aguardar_esperas()
+    enviadas = len(helena.enviadas)
+    await atendimento.receber(_humano("Oi, aqui é a Paula, já te explico os valores"))
+    await atendimento.aguardar_esperas()
+    lead = next(iter(repo.leads.values()))
+    lead.pausado_ate = datetime.now(timezone.utc) - timedelta(seconds=1)
+    await atendimento.retomar_pendentes()
+    await atendimento.aguardar_esperas()
+    assert lead.estado == "ativo" and _etiquetas_pausada(repo) == ["poe", "tira"]
+    assert len(helena.enviadas) == enviadas
+
+
+async def test_sem_etiqueta_em_conversa_que_o_lead_nunca_abriu():
     """26/11: a conta dispara avisos automáticos para números da equipe ("NOVA DEMANDA…"). Esses chats não são de lead:
-    nada de nota "IA pausada" neles. Nem em número fora da lista de teste com o agente em teste."""
+    sem etiqueta neles. Nem em número fora da lista de teste com o agente em teste."""
     atendimento, repo, _helena = montar(SIMPLES)
     await atendimento.receber(_humano("🆕 NOVA DEMANDA JUDICIAL DISPONÍVEL"))
     await atendimento.aguardar_esperas()
-    assert _notas(repo, "IA pausada") == []
+    assert _etiquetas_pausada(repo) == []
 
     atendimento, repo, _helena = montar(SIMPLES, numeros_teste=())      # modo teste, lista vazia
     await atendimento.receber(webhook("oi"))
     await atendimento.aguardar_esperas()
     await atendimento.receber(_humano())
     await atendimento.aguardar_esperas()
-    assert _notas(repo, "IA pausada") == []
+    assert _etiquetas_pausada(repo) == []
 
 
-async def test_nota_de_pausa_sem_volta():
+async def test_etiqueta_na_pausa_sem_volta():
     atendimento, repo, _helena = montar(SIMPLES)
     repo.agentes["canal-1"].config["pausa_sem_volta"] = True
     await atendimento.receber(webhook("oi"))
     await atendimento.aguardar_esperas()
     await atendimento.receber(_humano())
     await atendimento.aguardar_esperas()
-    assert _notas(repo, "IA pausada") == [
-        "🙋 IA pausada: alguém da equipe entrou no atendimento. Ela só volta quando a equipe religar"]
+    assert _etiquetas_pausada(repo) == ["poe"] and _notas(repo, "IA pausada") == []
+    await atendimento.retomar_pendentes()                                # sem prazo: não volta sozinha
+    assert _etiquetas_pausada(repo) == ["poe"]
 
 
-async def test_nota_de_pausa_que_falha_nao_desfaz_a_pausa():
+async def test_etiqueta_que_falha_nao_desfaz_a_pausa():
     atendimento, repo, _helena = montar(SIMPLES)
     await atendimento.receber(webhook("oi"))
     await atendimento.aguardar_esperas()
@@ -232,7 +283,7 @@ async def test_nota_de_pausa_que_falha_nao_desfaz_a_pausa():
     await atendimento.aguardar_esperas()
     lead = next(iter(repo.leads.values()))
     assert (lead.estado, lead.motivo_estado) == ("pausado", "humano_assumiu")
-    assert "pos_envio_falhou:nota_pausa_humano" in [e["tipo"] for e in repo.eventos]
+    assert "pos_envio_falhou:etiqueta_ia_pausada" in [e["tipo"] for e in repo.eventos]
 
 
 # ------------------------------------------------------------------ Postgres: fatos em lote e tempos com idas ao banco

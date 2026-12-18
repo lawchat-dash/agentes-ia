@@ -334,3 +334,77 @@ async def test_quem_pode_desligar_e_religar(e2e: Cenario):
     await _entrar(e2e, "gestor")
     assert (await e2e.http.post(f"/api/conversas/{uuid.uuid4()}/ia", json={"acao": "desativar"})).status_code == 404
 
+
+
+# ============================================================================ etiqueta "🟠 IA Pausada" (dono, 18/12)
+PAUSADA = "🟠 IA Pausada"
+
+
+def _etiqueta_pausada(e2e: Cenario) -> list:
+    return [x for x in e2e.helena.etiquetas() if PAUSADA in x[1]]
+
+
+async def test_fala_da_equipe_poe_ia_pausada_e_a_volta_sozinha_tira_e_responde_a_pendente(e2e: Cenario):
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    await e2e.chega(e2e.do_lead("oi"))
+    assert (await e2e.chega(e2e.do_atendente("Oi, sou a Paula, já te ajudo.")))["feito"] == "pausado"
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    assert len(_etiqueta_pausada(e2e)) == 1 and not any("IA pausada" in n for n in e2e.helena.notas())
+    # O lead escreve durante a pausa e a equipe não responde.
+    e2e.ia.etapa = lambda _s, _c: responde("Desculpe a demora! Me conta mais?")
+    await e2e.chega(e2e.do_lead("e aí, como fica?"))
+    assert "Desculpe a demora! Me conta mais?" not in e2e.helena.textos(e2e.sessao)     # durante a pausa: calada
+    # A pausa vence: a varredura de cada minuto religa sem o lead escrever de novo, tira a etiqueta e responde.
+    await _vencer_prazo(e2e)
+    await e2e.atendimento.retomar_pendentes()
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    lead = await e2e.lead()
+    assert (lead["estado"], lead["motivo_estado"], lead["pausado_ate"]) == ("ativo", None, None)
+    assert e2e.helena.textos(e2e.sessao)[-1] == "Desculpe a demora! Me conta mais?"
+    assert len(_etiqueta_pausada(e2e)) == 2                         # pôs e tirou
+    assert not any("IA voltou" in n for n in e2e.helena.notas())
+
+
+async def test_pausa_vence_com_a_equipe_por_ultimo_so_volta_e_tira_a_etiqueta(e2e: Cenario):
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    await e2e.chega(e2e.do_lead("oi"))
+    await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
+    await e2e.chega(e2e.do_lead("qual o valor?"))
+    await e2e.chega(e2e.do_atendente("O valor é combinado na consulta, já te mando."))
+    await _vencer_prazo(e2e)
+    await e2e.atendimento.retomar_pendentes()
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    assert (await e2e.lead())["estado"] == "ativo"
+    assert "Oi!" == e2e.helena.textos(e2e.sessao)[0] and e2e.helena.textos(e2e.sessao).count("Oi!") == 1
+    assert len(_etiqueta_pausada(e2e)) == 2
+
+
+async def test_religar_pelo_painel_tira_a_ia_pausada(e2e: Cenario):
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    await e2e.chega(e2e.do_lead("oi"))
+    await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    await _entrar(e2e, "atendente")
+    assert (await _painel(e2e, "reativar")).json()["estado"] == "ativo"
+    await e2e.rodar_fila()
+    assert len(_etiqueta_pausada(e2e)) == 2
+
+
+async def test_pausa_vencida_ha_dias_nao_volta_pela_varredura(e2e: Cenario):
+    """Pausa da equipe vencida há mais de 6 h (de antes de 18/12): a varredura não religa nem responde a pendente velha;
+    ela volta quando o lead escrever de novo."""
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    await e2e.chega(e2e.do_lead("oi"))
+    await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
+    await e2e.chega(e2e.do_lead("e aí?"))
+    lead = await e2e.lead()
+    await e2e.pool.execute("update agentesia_leads set pausado_ate = now() - interval '2 days', responder_apos = null "
+                           "where id = $1", lead["id"])
+    await e2e.atendimento.retomar_pendentes()
+    await e2e.esperar()
+    assert (await e2e.lead())["estado"] == "pausado"
+    assert e2e.helena.textos(e2e.sessao).count("Oi!") == 1
