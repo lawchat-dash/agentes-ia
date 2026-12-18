@@ -341,3 +341,120 @@ def test_pergunta_repetida_nao_confunde_dados_diferentes():
     assert not _mesma_pergunta(nome, cpf)
     assert _mesma_pergunta(_pergunta("Em que mês e ano aconteceu o acidente?"),
                            _pergunta("Me conta: em que mês e ano aconteceu o acidente?"))
+
+
+# ------------------------------------------------------------------ 18/12 (dono: Placar carregando sem fim, contratos e funil)
+def _linha(criado, *, nivel=1, assinado=None, desq=False, fase="sdr", analise=False, n2=None, n3=None, n4=None):
+    return {"id": uuid.uuid4().hex, "esc": "e", "produto": "P", "anuncio": False, "sistema_de": "", "equipe_entrou": False,
+            "contrato_ia": False, "criado_em": criado, "nivel": nivel, "assinado_em": assinado, "desq": desq,
+            "desq_em": criado if desq else None, "fase_atual": fase, "analise": analise, "em_n2": n2, "em_n3": n3, "em_n4": n4}
+
+
+def test_funil_segue_os_leads_que_entraram_e_nunca_passa_de_100():
+    """O print do dono: Contratos 10 → Assinatura 13 (130%). O funil agora acompanha os leads que entraram no período até
+    onde cada um chegou; lead antigo que gerou contrato no período não entra no funil (entra no cartão de contratos)."""
+    agora = datetime.now(timezone.utc)
+    ini, fim = agora - timedelta(days=7), agora + timedelta(hours=1)
+    velho = agora - timedelta(days=30)
+    linhas = [_linha(agora - timedelta(days=1), nivel=5, assinado=agora, fase="assinado", n2=agora, n3=agora, n4=agora),
+              _linha(agora - timedelta(days=2), nivel=4, fase="assinatura", n2=agora, n3=agora, n4=agora),
+              _linha(agora - timedelta(days=2), nivel=2, fase="closer", n2=agora),
+              _linha(agora - timedelta(days=3), nivel=1, desq=True),
+              *[_linha(velho, nivel=4, fase="assinatura", n4=agora) for _ in range(5)]]   # antigos: link mandado agora
+    funil, desq = pl._funil_da_safra(linhas, ini, fim)
+    n = [e["chegaram"] for e in funil]
+    assert n == [4, 3, 2, 2, 1] and desq == 1
+    assert all(e["conversao"] is None or e["conversao"] <= 100 for e in funil)
+    t = pl._contagens(linhas, ini, fim)
+    assert t["leads"] == 4 and t["assinados"] == 1 and t["assinados_antes"] == 0 and t["confeccionados"] == 7
+    # contrato de lead que entrou antes do período: conta no cartão e aparece como "de antes"
+    linhas.append(_linha(velho, nivel=5, assinado=agora, fase="assinado"))
+    t = pl._contagens(linhas, ini, fim)
+    assert t["assinados"] == 2 and t["assinados_antes"] == 1 and t["leads"] == 4
+
+
+@pg
+async def test_ja_assinei_so_conta_com_o_card_em_assinatura(ambiente):  # noqa: F811
+    """18/12 (dono: "dados reais de fato"): o lead dizer "já assinei" com o card ainda no Closer não é contrato; com o
+    card em Assinatura (link mandado) conta. E o card que já estava assinado antes da migração conta na data dele."""
+    from tests.test_relatorios import _card
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await _semear(cliente, pool, "Placar Já Assinei", f"Rui Assina {uuid.uuid4().hex[:6]}", "5531977770041")
+    await pool.execute("update agentesia_agentes set modo = 'producao' where id = $1::uuid", a["agente"])
+    await pool.execute("""insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em, situacao_envio)
+                          values ($1::uuid, $2::uuid, 'lead', 'texto', 'Já assinei', now() - interval '5 minutes', 'enviada')""",
+                       a["escritorio"], a["lead"])
+    card = f"c-{uuid.uuid4().hex[:8]}"
+    await _card(pool, a["escritorio"], card, "closer", id_lead=a["lead"])
+    assert (await pl.calcular_placar(pool, "hoje", a["escritorio"]))["kpis"]["assinados"] == 0
+    await pool.execute("update agentesia_crm_espelho set fase = 'assinatura', etapa_titulo = 'assinatura' "
+                       "where id_card_helena = $1", card)
+    r = await pl.calcular_placar(pool, "hoje", a["escritorio"])
+    assert r["kpis"]["assinados"] == 1
+    # card que já estava em "assinado" desde março: a leitura da migração grava o histórico hoje, mas conta em março
+    await pool.execute("update agentesia_crm_espelho set fase = 'assinado', etapa_titulo = 'assinado', "
+                       "atualizado_em_helena = now() - interval '270 days' where id_card_helena = $1", card)
+    await pool.execute("delete from agentesia_mensagens where id_lead = $1::uuid and texto = 'Já assinei'", a["lead"])
+    await pool.execute("""insert into agentesia_lead_etapas (id_escritorio, id_lead, etapa_para, origem, criado_em)
+                          values ($1::uuid, $2::uuid, 'contrato_assinado', 'importacao_n8n', now())""",
+                       a["escritorio"], a["lead"])
+    assert (await pl.calcular_placar(pool, "hoje", a["escritorio"]))["kpis"]["assinados"] == 0
+    assert (await pl.calcular_placar(pool, "total", a["escritorio"]))["kpis"]["assinados"] == 1
+
+
+@pg
+async def test_base_em_memoria_atualiza_so_o_que_mexeu_e_rota_espera_a_1a_leitura(ambiente, monkeypatch):  # noqa: F811
+    """18/12: o Placar sai de uma base em memória lida em lotes; a cada ciclo só os leads que mexeram são relidos."""
+    from app.gestao import placar_base as pb
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(pl.api)
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await _semear(cliente, pool, "Placar Base", f"Ana Base {uuid.uuid4().hex[:6]}", "5531977770042")
+    await pool.execute("update agentesia_agentes set modo = 'producao' where id = $1::uuid", a["agente"])
+    b = await pb.BasePlacar().carregar(pool)
+    assert a["lead"] in b.leads and b.pronto
+    assert pl.calcular_da_base(b, "hoje", a["escritorio"])["kpis"]["assinados"] == 0
+    await pool.execute(
+        """insert into agentesia_contratos (id_escritorio, id_lead, versao, dados, dados_hash, situacao, assinado_em)
+           values ($1::uuid, $2::uuid, 1, '{}'::jsonb, 'h', 'assinado', now())""", a["escritorio"], a["lead"])
+    assert await b.atualizar(pool) >= 1
+    r = pl.calcular_da_base(b, "hoje", a["escritorio"])
+    assert r["kpis"]["assinados"] == 1
+    [c] = pl.contratos_da_base(b, "hoje", a["escritorio"], None, None, "todos", None)
+    assert c["id"] == a["lead"] and c["motivo"] == "contrato_ia"
+    # lead que vira de teste (número da LawChat) sai da base na próxima leitura
+    await pool.execute("update agentesia_contatos set telefone_normalizado = '553140035627' "
+                       "where id = (select id_contato from agentesia_leads where id = $1::uuid)", a["lead"])
+    await pool.execute("update agentesia_leads set atualizado_em = now() where id = $1::uuid", a["lead"])
+    await b.atualizar(pool)
+    assert a["lead"] not in b.leads
+    # a rota responde "preparando" enquanto a base do processo não terminou a 1ª leitura
+    monkeypatch.setattr(pb, "_BASE", pb.BasePlacar())
+    monkeypatch.setattr(pb, "iniciar", lambda _pool: None)       # sem o laço de fundo no teste
+    resp = (await cliente.get("/api/admin/placar?periodo=7d")).json()
+    assert resp == {"preparando": True, "progresso": "começando"}
+
+
+@pg
+async def test_performance_dos_escritorios_pela_base_bate_com_a_consulta(ambiente):  # noqa: F811
+    """18/12: com a base do Placar pronta, a Performance dos escritórios sai dela (sem rodar a regra nos 45 mil leads)
+    e dá os mesmos números da consulta."""
+    from app.gestao import placar_base as pb
+    from app.gestao import rotas_placar_escritorios as pe
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await _semear(cliente, pool, "Escritório Base", f"Lia Base {uuid.uuid4().hex[:6]}", "5531977770043")
+    await pool.execute("update agentesia_agentes set modo = 'producao', situacao = 'ativo' where id = $1::uuid", a["agente"])
+    await pool.execute(
+        """insert into agentesia_contratos (id_escritorio, id_lead, versao, dados, dados_hash, situacao, assinado_em)
+           values ($1::uuid, $2::uuid, 1, '{}'::jsonb, 'h', 'assinado', now())""", a["escritorio"], a["lead"])
+    pela_consulta = await pe.calcular(pool)
+    pela_base = await pe.calcular(pool, base=await pb.BasePlacar().carregar(pool))
+    c = next(x for x in pela_consulta["escritorios"] if x["id"] == a["escritorio"])
+    b = next(x for x in pela_base["escritorios"] if x["id"] == a["escritorio"])
+    assert c["periodos"] == b["periodos"] and b["periodos"]["7d"]["assinados"] == 1
+    assert [x["id"] for x in pela_consulta["escritorios"]] == [x["id"] for x in pela_base["escritorios"]]

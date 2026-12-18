@@ -397,3 +397,8 @@
 .pe-tabela-det td, .pe-tabela-det th { padding: 7px 10px; }
 .pe-tabela-det th:nth-child(-n+3), .pe-tabela-det td:nth-child(-n+3) { text-align: right; }
 .pe-tabela-det th:first-child, .pe-tabela-det td:first-child { text-align: left; }
+
+/* 18/12: de onde vem cada número (ao passar o mouse), contrato de lead que entrou antes e a 1ª leitura da base */
+.pl-kpi-dica { margin-left: 4px; vertical-align: -1px; opacity: .55; cursor: help; }
+.pl-prod-antes { font-size: 10.5px; color: var(--ink-3); }
+.pl-preparando { display: flex; align-items: center; gap: 10px; padding: 22px; font-size: 14px; color: var(--ink-2); }

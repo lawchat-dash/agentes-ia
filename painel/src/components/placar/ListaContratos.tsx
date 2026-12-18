@@ -14,14 +14,16 @@ interface Contrato {
   id: string; nome: string | null; escritorio: string | null; produto: string | null; assinado_em: string | null;
   motivo: "contrato_ia" | "conferido" | "card_equipe" | "conversa" | "card"; equipe_em: string | null;
   etapa_na_entrada: string | null;
+  /** 18/12: o lead entrou no período (false = lead de antes que assinou agora) */
+  novo_no_periodo?: boolean;
 }
 
 const MOTIVOS: Record<Contrato["motivo"], [string, LeadConferir["contou_por"]]> = {
-  contrato_ia: ["Contrato da IA assinado", "sistema"],
+  contrato_ia: ["Assinado na ZapSign", "sistema"],
   conferido: ["Conferido: assinou", null],
   card_equipe: ["Card movido pela equipe", "card"],
-  conversa: ["Visto na conversa", "conversa"],
-  card: ["Card em assinado", "card"],
+  conversa: ["\"Já assinei\" com o card em Assinatura", "conversa"],
+  card: ["Card em Contrato assinado", "card"],
 };
 const quando = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
 
@@ -76,6 +78,7 @@ export function ListaContratos({ filtros, total, aoFechar, aoMudar }: {
                     <div className="lc-conf-linha2">
                       {(c.escritorio || c.produto) && <span className="lc-conf-onde">{[c.escritorio, c.produto].filter(Boolean).join(" · ")}</span>}
                       <span>Assinou em <b>{quando(c.assinado_em)}</b></span>
+                      {c.novo_no_periodo === false && <span title="O lead entrou antes do período e assinou dentro dele">lead de antes</span>}
                     </div>
                     <div className="lc-conf-sinais">
                       <span>{c.etapa_na_entrada ? `Equipe assumiu na etapa ${c.etapa_na_entrada}` : "Só a IA conduziu"}</span>

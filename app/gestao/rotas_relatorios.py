@@ -235,11 +235,18 @@ def _lead_sql(onde: str, extra: str = "") -> str:
     from b
     -- Conta o contrato da IA, o card em assinado, o card que a EQUIPE moveu para a etapa de contrato e o que foi
     -- conferido como "assinou" no Placar; o conferido "não assinou" tira (a não ser que haja contrato assinado no sistema).
+    -- 18/12 (dono: "dados reais de fato"): sinais firmes. O contrato assinado na ZapSign vale com a data dele; o card
+    -- em "assinado" (histórico, etapa do lead ou card da Helena) vale na data MAIS ANTIGA em que apareceu assinado (o
+    -- card do Gasparotto assinado em março contava no dia da migração); "já assinei" na conversa só vale com o card já
+    -- em Assinatura ou Assinado (link mandado); sem isso fica para a equipe conferir.
     cross join lateral (select case when b.conferido is false and b.k_assinado is null then null
-                                    else coalesce(b.k_assinado, b.h_assinado,
-                                        case when b.fase_atual = 'assinado' then b.atualizado_em end,
-                                        case when b.fase_card = 'assinado' then coalesce(b.card_em, b.atualizado_em) end,
-                                        b.h_equipe_contrato, b.conversa_assinou,
+                                    else coalesce(b.k_assinado,
+                                        least(b.h_assinado,
+                                              case when b.fase_atual = 'assinado' then b.atualizado_em end,
+                                              case when b.fase_card = 'assinado' then coalesce(b.card_em, b.atualizado_em) end),
+                                        b.h_equipe_contrato,
+                                        case when b.fase_card in ('assinatura', 'assinado')
+                                               or b.fase_atual in ('assinatura', 'assinado') then b.conversa_assinou end,
                                         case when b.conferido then b.conferido_em end) end as assinado_bruto) a0
     cross join lateral (select {_na_data_real('a0.assinado_bruto', 'b')} as assinado_em) a
 ), mv as (

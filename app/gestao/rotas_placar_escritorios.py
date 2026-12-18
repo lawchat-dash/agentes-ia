@@ -79,7 +79,31 @@ def _nivel(periodos: dict[str, dict[str, Any]], tem_agente_no_ar: bool) -> tuple
     return 2, "Fecha pouco"
 
 
-async def calcular(pool: Any, agora: datetime | None = None) -> dict[str, Any]:
+def _etapa_agora(r: dict[str, Any]) -> str:
+    """O mesmo de _ETAPA_SQL, sobre a linha do lead da base do Placar."""
+    if r["assinado_em"] is not None:
+        return "assinado"
+    if r["desq"]:
+        return "desq"
+    n = r["nivel"]
+    return "assinatura" if n >= 4 else "confeccao" if n == 3 else "closer" if n == 2 else "sdr"
+
+
+def _contagens_da_base(base: Any, limites: dict[str, tuple[datetime, datetime]]) -> dict[str, dict[str, int]]:
+    por_esc: dict[str, dict[str, int]] = {}
+    for r in base.leads.values():
+        d = por_esc.setdefault(r["esc"], {"id": r["esc"]})
+        etapa = _etapa_agora(r)
+        for p, (de, ate) in limites.items():
+            if de <= r["criado_em"] < ate:
+                d[f"{p}_leads"] = d.get(f"{p}_leads", 0) + 1
+                if r["assinado_em"] is not None:
+                    d[f"{p}_assinados"] = d.get(f"{p}_assinados", 0) + 1
+                d[f"{p}_{etapa}"] = d.get(f"{p}_{etapa}", 0) + 1
+    return por_esc
+
+
+async def calcular(pool: Any, agora: datetime | None = None, base: Any = None) -> dict[str, Any]:
     agora = agora or datetime.now(_BRASILIA)
     limites = {p: _limites(p, agora) for p in PERIODOS}
     args: list[Any] = []
@@ -94,8 +118,13 @@ async def calcular(pool: Any, agora: datetime | None = None) -> dict[str, Any]:
             colunas.append(f"count(*) filter (where {dentro} and etapa_agora = '{e}')::int as \"{p}_{e}\"")
     sql = _lead_sql("true", ", l.id_escritorio as esc") + f""", m as (select n.*, {_ETAPA_SQL} as etapa_agora from n)
         select esc::text as id, {", ".join(colunas)} from m group by 1"""
-    linhas, escritorios = await _ler(pool, sql, args)
-    por_esc = {r["id"]: dict(r) for r in linhas}
+    # 18/12: com a base do Placar em memória pronta (placar_base), não roda a regra sobre os 45 mil leads de novo.
+    if base is not None and base.pronto:
+        escritorios = await _ler_escritorios(pool)
+        por_esc = _contagens_da_base(base, limites)
+    else:
+        linhas, escritorios = await _ler(pool, sql, args)
+        por_esc = {r["id"]: dict(r) for r in linhas}
 
     resultado = []
     for e in escritorios:
@@ -127,7 +156,11 @@ async def calcular(pool: Any, agora: datetime | None = None) -> dict[str, Any]:
 
 async def _ler(pool: Any, sql: str, args: list[Any]) -> tuple[list[Any], list[dict[str, Any]]]:
     import asyncio
-    linhas, escs = await asyncio.gather(pool.fetch(sql, *args), pool.fetch(f"""
+    return tuple(await asyncio.gather(pool.fetch(sql, *args), _ler_escritorios(pool)))  # type: ignore[return-value]
+
+
+async def _ler_escritorios(pool: Any) -> list[dict[str, Any]]:
+    escs = await pool.fetch(f"""
         select e.id::text as id, e.nome,
                coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.config->'dados_escritorio'->>'logo', ''),
                         nullif(e.dados_helena->'foto_canal'->>'url', '')) as foto,
@@ -138,13 +171,13 @@ async def _ler(pool: Any, sql: str, args: list[Any]) -> tuple[list[Any], list[di
                   as ultimo_lead_em
           from agentesia_escritorios e
          where e.situacao = 'ativo'
-         order by lower(e.nome)"""))
+         order by lower(e.nome)""")
     escritorios = []
     for r in escs:
         d = dict(r)
         d["foto"] = _foto_real(d.get("foto"))
         escritorios.append(d)
-    return linhas, escritorios
+    return escritorios
 
 
 @api.get("")
@@ -152,7 +185,8 @@ async def desempenho_escritorios(pedido: Request, fresco: bool = False, ctx: Con
     pool = _repo(pedido).pool
 
     async def calc() -> dict[str, Any]:
-        return await calcular(pool)
+        from app.gestao import placar_base
+        return await calcular(pool, base=placar_base.base())
     return await _CACHE.obter(id(pool), calc, fresco=fresco)
 
 
@@ -225,5 +259,6 @@ async def atualizar_fotos(repo: Any, helena_url: str, *, todas: bool = False) ->
 
 async def aquecer(pool: Any, fresco: bool = False) -> None:
     async def calc() -> dict[str, Any]:
-        return await calcular(pool)
+        from app.gestao import placar_base
+        return await calcular(pool, base=placar_base.base())
     await _CACHE.obter(id(pool), calc, fresco=fresco)

@@ -23,6 +23,8 @@ interface Kpis {
   eficiencia: number | null; qualificados: number; qualificado_pct: number | null; conversas: number; com_defeito: number; com_defeito_aberto: number;
   sem_defeito_pct: number | null; custo_usd: number; custo_brl: number; tokens: number;
   custo_por_lead_brl: number | null; custo_por_contrato_brl: number | null;
+  /** assinados no período por lead que entrou ANTES dele (18/12) */
+  assinados_antes?: number; em_movimento?: number;
 }
 interface Etapa { fase: string; nome: string; chegaram: number; pct_total: number | null }
 interface Defeito {
@@ -56,7 +58,9 @@ interface AntesDepois {
 interface Placar {
   periodo: { codigo: string; rotulo: string }; kpis: Kpis; anterior: Kpis | null; variacoes: Record<string, number | null>;
   calculado_em?: string;
-  funil: Etapa[]; defeitos: Defeito[]; travas: { tipo: string; nome: string; vezes: number }[]; travas_total: number;
+  /** 18/12: a base do Placar ainda está na 1ª leitura (logo depois de subir uma versão) */
+  preparando?: boolean; progresso?: string;
+  funil: Etapa[]; funil_desq?: number; defeitos: Defeito[]; travas: { tipo: string; nome: string; vezes: number }[]; travas_total: number;
   semanas: Semana[]; escritorios: Escritorio[]; antes_depois: AntesDepois[]; vitorias: { tipo: string; texto: string }[];
   aviso_defeitos: string | null; opcoes_escritorios?: OpcaoEscritorio[];
   produtos?: ProdutoLinha[]; opcoes_produtos?: string[]; produto?: string | null;
@@ -68,7 +72,7 @@ interface ProdutoLinha {
   desqualificados: number; conversao: number | null; conversas: number; sem_defeito_pct: number | null;
   visual?: ProdutoVisual | null; lista_escritorios?: EscritorioDoProduto[];
 }
-interface EscritorioDoProduto { id: string; nome: string; agentes: { nome: string; no_ar: boolean }[]; leads: number; assinados: number }
+interface EscritorioDoProduto { id: string; nome: string; agentes: { nome: string; no_ar: boolean }[]; leads: number; assinados: number; assinados_antes?: number }
 
 /** Lista que abre dentro do cartão: cada escritório com o produto, os agentes ligados (no ar ou em teste), leads e contratos. */
 function EscritoriosDoProduto({ lista }: { lista: EscritorioDoProduto[] }) {
@@ -79,7 +83,8 @@ function EscritoriosDoProduto({ lista }: { lista: EscritorioDoProduto[] }) {
         <li key={e.id}>
           <div className="pl-prod-esc">
             <b title={e.nome}>{e.nome}</b>
-            <span>{num(e.leads)} {e.leads === 1 ? "lead" : "leads"} · <em className={e.assinados ? "verde" : ""}>{num(e.assinados)} {e.assinados === 1 ? "contrato" : "contratos"}</em></span>
+            <span>{num(e.leads)} {e.leads === 1 ? "lead novo" : "leads novos"} · <em className={e.assinados ? "verde" : ""}>{num(e.assinados)} {e.assinados === 1 ? "contrato" : "contratos"}</em>
+              {e.assinados_antes ? <small className="pl-prod-antes" title="Contrato assinado no período por lead que entrou antes dele"> ({e.assinados_antes === e.assinados ? "lead de antes" : `${e.assinados_antes} de leads de antes`})</small> : null}</span>
           </div>
           {e.agentes.length ? (
             <div className="pl-prod-ags">
@@ -195,9 +200,11 @@ function Variacao({ valor, menorMelhor = false }: { valor: number | null | undef
   return <span className={`pl-var ${bom ? "bom" : "ruim"}`}><Icone size={12} />{Math.abs(valor)}%</span>;
 }
 
-function Kpi({ rotulo, valor, sub, icone: Icone, cor, variacao, menorMelhor, aoClicar }: {
+function Kpi({ rotulo, valor, sub, icone: Icone, cor, variacao, menorMelhor, aoClicar, dica }: {
   rotulo: string; valor: string; sub?: string; icone: typeof Trophy; cor: string; variacao?: number | null; menorMelhor?: boolean;
   aoClicar?: () => void;
+  /** 18/12 (dono): de onde vem o número, ao passar o mouse */
+  dica?: string;
 }) {
   // aoClicar (11/12): o cartão abre a lista por trás do número (Contratos assinados)
   const clicavel = aoClicar ? { role: "button", tabIndex: 0, onClick: aoClicar, title: "Ver a lista",
@@ -205,7 +212,7 @@ function Kpi({ rotulo, valor, sub, icone: Icone, cor, variacao, menorMelhor, aoC
     style: { cursor: "pointer" } } : {};
   return (
     <div className={`pl-kpi${aoClicar ? " pl-kpi-clicavel" : ""}`} {...clicavel}>
-      <div className="pl-kpi-topo"><span>{rotulo}</span><Icone size={18} style={{ color: cor }} /></div>
+      <div className="pl-kpi-topo"><span title={dica}>{rotulo}{dica ? <Info size={12} className="pl-kpi-dica" aria-label={dica} /> : null}</span><Icone size={18} style={{ color: cor }} /></div>
       <div className="pl-kpi-valor" style={{ color: rotulo === "Desqualificados" ? "#c0392b" : undefined }}>{valor}</div>
       <div className="pl-kpi-sub">{sub}<Variacao valor={variacao} menorMelhor={menorMelhor} /></div>
     </div>
@@ -384,7 +391,14 @@ export function TelaAdminPlacar() {
   const [verTodos, setVerTodos] = useState(false);
   const [abaDir, setAbaDir] = useState<"defeitos" | "antes">("defeitos");
   const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}${origem ? `&origem=${origem}` : ""}${sistema !== "todos" ? `&sistema=${sistema}` : ""}${atendimento ? `&atendimento=${atendimento}` : ""}`;
-  const { dados, erro, carregando, recarregar, setDados } = useCarregar<Placar>(caminho, [], { guardar: true });
+  const { dados: resposta, erro, carregando, recarregar, setDados } = useCarregar<Placar>(caminho, [], { guardar: true });
+  // 18/12: logo depois de subir uma versão o servidor ainda lê a base (1 a 2 min): mostra o andamento e pergunta de novo.
+  const dados = resposta && !resposta.preparando ? resposta : null;
+  useEffect(() => {
+    if (!resposta?.preparando) return;
+    const t = window.setTimeout(() => void recarregar(), 4000);
+    return () => window.clearTimeout(t);
+  }, [resposta, recarregar]);
   // Atualizar (11/12): o servidor guarda o Placar e renova a cada 10 min; o botão pede o cálculo na hora.
   const [atualizando, setAtualizando] = useState(false);
   const [verContratos, setVerContratos] = useState(false);
@@ -449,14 +463,20 @@ export function TelaAdminPlacar() {
         </div>
       </div>
 
-      {!dados ? <Carregando erro={erro} /> : (
+      {!dados ? (resposta?.preparando
+        ? <div className="pl-card pl-preparando"><RefreshCw size={16} className="gira" /> Preparando o Placar ({resposta.progresso})… abre sozinho em instantes.</div>
+        : <Carregando erro={erro} />) : (
         <>
           <div className="pl-kpis">
-            <Kpi rotulo="Total de leads" valor={num(dados.kpis.leads)} sub="entraram no período" icone={BarChart3} cor="#3b82f6" variacao={dados.variacoes.leads} />
-            <Kpi rotulo="Contratos assinados" valor={num(dados.kpis.assinados)} sub={`${num(dados.kpis.confeccionados)} confeccionados · ver lista`} icone={FileCheck2} cor="#16a34a" variacao={dados.variacoes.assinados}
+            <Kpi rotulo="Total de leads" valor={num(dados.kpis.leads)} sub="entraram no período" icone={BarChart3} cor="#3b82f6" variacao={dados.variacoes.leads}
+              dica="Leads que chegaram no período (data de entrada). Não conta teste, número da LawChat nem lead sem IA." />
+            <Kpi rotulo="Contratos assinados" valor={num(dados.kpis.assinados)} sub={`${num(dados.kpis.confeccionados)} confeccionados${dados.kpis.assinados_antes ? ` · ${num(dados.kpis.assinados_antes)} de leads de antes` : ""} · ver lista`} icone={FileCheck2} cor="#16a34a" variacao={dados.variacoes.assinados}
+              dica="Assinados no período, no dia da assinatura, de qualquer lead: contrato assinado na ZapSign, card em Contrato assinado no CRM, card que a equipe moveu para contrato, ou conferido. 'Já assinei' na conversa só conta com o card em Assinatura." 
               aoClicar={() => setVerContratos(true)} />
-            <Kpi rotulo="Desqualificados" valor={num(dados.kpis.desqualificados)} sub="fora do perfil" icone={AlertTriangle} cor="#e5484d" />
-            <Kpi rotulo="Taxa de conversão" valor={pct(dados.kpis.conversao)} sub="assinados / leads" icone={TrendingUp} cor="#8b5cf6" variacao={dados.variacoes.conversao} />
+            <Kpi rotulo="Desqualificados" valor={num(dados.kpis.desqualificados)} sub="fora do perfil" icone={AlertTriangle} cor="#e5484d"
+              dica="Leads desqualificados no período (dia em que a IA ou a equipe tirou do perfil)." />
+            <Kpi rotulo="Taxa de conversão" valor={pct(dados.kpis.conversao)} sub="assinados / leads" icone={TrendingUp} cor="#8b5cf6" variacao={dados.variacoes.conversao}
+              dica="Contratos assinados no período ÷ leads que entraram no período." />
             <Kpi rotulo="Eficiência" valor={pct(dados.kpis.eficiencia)} sub={`${pct(dados.kpis.qualificado_pct)} qualificados`} icone={Gauge} cor="#0f766e" />
             <Kpi rotulo="Conversas sem erro da IA" valor={pct(dados.kpis.sem_defeito_pct, 0)} sub={`${num(dados.kpis.conversas - dados.kpis.com_defeito)} de ${num(dados.kpis.conversas)} conversas limpas`} icone={ShieldCheck} cor="#16a34a" variacao={dados.variacoes.sem_defeito_pct} />
             <Kpi rotulo="Custo por lead" valor={reais(dados.kpis.custo_por_lead_brl)} sub={`${reais(dados.kpis.custo_brl)} no período`} icone={CircleDollarSign} cor="#d97706" variacao={dados.variacoes.custo_por_lead_brl} menorMelhor />
@@ -465,7 +485,8 @@ export function TelaAdminPlacar() {
           <div className="pl-linha2">
             <section className="pl-card">
               <h3><Zap size={17} style={{ color: "#f26b1d" }} /> Funil — {dados.periodo.rotulo}</h3>
-              <Funil etapas={dados.funil} desq={dados.kpis.desqualificados} />
+              <p className="pl-sub" style={{ marginTop: -4 }}>Dos {num(dados.funil[0]?.chegaram ?? 0)} leads que entraram no período, até onde cada um chegou.</p>
+              <Funil etapas={dados.funil} desq={dados.funil_desq ?? dados.kpis.desqualificados} />
             </section>
             <div className="pl-coluna">
               <section className="pl-card">
