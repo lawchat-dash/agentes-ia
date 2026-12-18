@@ -2087,6 +2087,22 @@ class Atendimento:
                                            f"{saida.etapa_antes} → {destino} foi segurada e a conversa foi para a equipe.",
                               "detalhe": {"de": saida.etapa_antes, "para": destino, "trocas_24h": feitas}})
 
+    # Passagens em que a lista da etapa não serve: já é cliente, é contato interno ou o caso é de outro benefício.
+    _SEM_FALTA_NA_FICHA = ("cliente_antigo", "contato_interno", "outro_beneficio")
+
+    @classmethod
+    def _falta_na_etapa(cls, agente: Agente, entrada: cerebro.Entrada, saida: cerebro.Saida, etapa: str) -> list[str]:
+        """O "Falta descobrir" da ficha com o portão de fatos desligado (18/12: 0 de 25 fichas tinham o bloco): a mesma
+        lista do "Falta" do Ao vivo (progresso_ia). Só rótulos, nunca o dado do lead; não muda nada na conversa."""
+        from app.gestao import progresso_ia
+
+        if any(m in (saida.motivo_estado or "") for m in cls._SEM_FALTA_NA_FICHA):
+            return []
+        return progresso_ia.progresso(
+            codigo_etapa=etapa, produto=agente.produto, config_agente=getattr(entrada.produto, "config", None) or {},
+            fatos=saida.fatos_depois or {}, telefone=(entrada.fatos_sistema or {}).get("telefone"),
+            obrigatorios_contrato=entrada.obrigatorios_contrato)["faltam"]
+
     def _por_ficha(self, agente: Agente, entrada: cerebro.Entrada, saida: cerebro.Saida) -> None:
         """B2. Ficha do caso na passagem para humano: vai em saida.ficha, no detalhe dos eventos de passagem ("ficha",
         para os avisos à equipe) e na nota da Helena."""
@@ -2099,6 +2115,8 @@ class Atendimento:
             faltando = list(saida.faltam)
             if agente.produto == "catalogo" and not faltando:
                 faltando = catalogo.faltam_para_seguir(getattr(produto, "config", {}), etapa, saida.fatos_depois)
+            if not faltando:
+                faltando = self._falta_na_etapa(agente, entrada, saida, etapa)
             nome_etapa = catalogo.NOMES.get(etapa, etapa) if agente.produto == "catalogo" else \
                 next((e.nome for e in getattr(produto, "etapas", []) if e.codigo == etapa), etapa)
             # O nome do contato vem em fatos_do_sistema como "nome no WhatsApp" (não "nome"): sem isto a ficha dizia

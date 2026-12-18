@@ -261,7 +261,8 @@ async def followup_escritorio(pedido: Request, ctx: Contexto = Depends(TODOS)) -
     pool = _repo(pedido).pool
     if not await _liberado(pool, ctx.escritorio()):
         return {"liberado": False, "aviso": SEM_PLANO, "leads": [], "contagem": {}, "limite": LIMITE, "agora": agora().isoformat()}
-    return await _followup(pool, ctx.escritorio())
+    esc = ctx.escritorio()
+    return await _CACHE_LISTA.obter((esc, "followup"), lambda: _followup(pool, esc))
 
 
 @api.get("/{id_lead}")

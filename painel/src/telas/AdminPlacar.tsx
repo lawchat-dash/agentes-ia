@@ -4,6 +4,7 @@
 import { FiltroPilula } from "@/components/placar/FiltroPilula";
 import { CartaoEquipeIA } from "@/components/dashboard/CartaoEquipeIA";
 import { CasosEstudo } from "@/components/placar/CasosEstudo";
+import { NaoResponderam } from "@/components/placar/NaoResponderam";
 import { ListaContratos } from "@/components/placar/ListaContratos";
 import { ConversaDoDefeito, type ExemploDefeito } from "@/components/placar/ConversaDoDefeito";
 import { useEffect, useState } from "react";
@@ -506,6 +507,8 @@ export function TelaAdminPlacar() {
           </div>
 
           <Produtos produtos={produto ? (dados.produtos ?? []) : produtosTodos} ativo={produto} aoEscolher={setProduto} />
+          {/* 18/12: % de leads que não responderam (nunca responderam ou pararam), onde pararam e por escritório */}
+          <NaoResponderam filtros={caminho.split("?")[1] ?? ""} aoEscolher={escritorio ? undefined : setEscritorio} />
           {/* 10/12: equipe × IA (onde a equipe entra, contratos da equipe com ajuda da IA, cards movidos) */}
           <CartaoEquipeIA admin escritorio={escritorio || null} produtos={produtosTodos} />
           {/* 12/12: leads "Não tem direito" da conferência, para estudar e melhorar a IA */}
