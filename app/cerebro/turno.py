@@ -5780,11 +5780,19 @@ _SIM_COM_EMPRESA = re.compile(r"^sim\b.{0,60}\b(?:empresa|firma|registrad\w*|car
 _SIM_MAS_SEM_REGISTRO = re.compile(r"\b(?:nao|sem registro|sem carteira|mei|autonom\w*|bico|informal|por conta)\b")
 
 
+def _so_a_fala_do_lead(texto: Any) -> str:
+    """O que o lead disse mesmo, sem a descrição da foto, o documento lido nem a fala encaminhada de outra pessoa
+    (18/12: a carta "aposentadoria por invalidez" numa foto gravava aposentado = sim pela fala)."""
+    from app.cerebro.extrator import sem_conteudo_de_midia, sem_fala_encaminhada
+
+    return normalizar_texto(sem_fala_encaminhada(sem_conteudo_de_midia(str(texto or ""))))
+
+
 def _advogado_pela_fala(entrada: Entrada, saida: Saida) -> None:
     if saida.fatos_depois.get("tem_advogado_no_caso") not in (None, ""):
         return
     for texto in entrada.novas or []:
-        fala = normalizar_texto(texto or "")
+        fala = _so_a_fala_do_lead(texto)
         if _ADVOGADO_NA_FALA.search(fala) and not _SEM_ADVOGADO.search(fala):
             saida.fatos_novos.append({"chave": "tem_advogado_no_caso", "valor": "sim",
                                       "trecho": str(texto).strip()[:200], "fonte": "extrator"})
@@ -5796,7 +5804,7 @@ def _invalidez_pela_fala(entrada: Entrada, saida: Saida) -> None:
     if saida.fatos_depois.get("aposentado") not in (None, ""):
         return
     for texto in entrada.novas or []:
-        fala = normalizar_texto(texto or "")
+        fala = _so_a_fala_do_lead(texto)
         if _INVALIDEZ_NA_FALA.search(fala) and not _INVALIDEZ_FUTURA.search(fala):
             saida.fatos_novos.append({"chave": "aposentado", "valor": "sim",
                                       "trecho": str(texto).strip()[:200], "fonte": "extrator"})
@@ -5833,7 +5841,7 @@ def _aposentadoria_pedida_pela_fala(entrada: Entrada, saida: Saida) -> None:
     if saida.fatos_depois.get("aposentadoria_pedida") not in (None, ""):
         return
     for texto in entrada.novas or []:
-        fala = normalizar_texto(texto or "")
+        fala = _so_a_fala_do_lead(texto)
         if _APOSENTADORIA_PEDIDA.search(fala) and not _APOSENTADORIA_NAO_PEDIDA.search(fala):
             saida.fatos_novos.append({"chave": "aposentadoria_pedida", "valor": "sim",
                                       "trecho": str(texto).strip()[:200], "fonte": "extrator"})
@@ -10578,6 +10586,11 @@ def _passagem_com_pergunta(saida: Saida, mensagens: list[dict[str, Any]], produt
     textos = [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]
     if not textos or any("?" in t for t in textos):
         return mensagens
+    if any(m.get("tipo") == "midia" for m in mensagens):
+        # Passagem com áudio/vídeo (o "explicando" do roteiro): a mídia já é o que o lead tem para ouvir e responder;
+        # "Posso te explicar como funciona...?" depois do áudio que explica soaria repetido. (Regra de 16/12 apagada
+        # sem querer no 5457672; voltou em 18/12, depois de 24 leads receberem a pergunta junto do áudio.)
+        return mensagens
     beneficio = _NOME_DO_BENEFICIO.get(_familia(produto), "o benefício")
     saida.eventos.append(_evento("passagem_sem_pergunta", "info", "lawchat",
                                  "A passagem para o Closer terminava sem pergunta: o sistema incluiu a licença do roteiro.",
@@ -10658,11 +10671,25 @@ def _linha_dados_que_faltam(entrada: Entrada, saida: Saida) -> str | None:
 
     _, erros = cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), entrada.fatos_sistema.get("telefone"),
                                     entrada.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO, fatos=saida.fatos_depois)
+    profissao = _linha_da_profissao(saida.fatos_depois, erros)
     if not erros:
         return ("DADOS DO CONTRATO QUE FALTAM (sistema): nenhum obrigatório; siga o roteiro (os opcionais que faltarem e "
-                "o resumo final).")
+                "o resumo final)." + profissao)
     return ("DADOS DO CONTRATO QUE FALTAM (sistema): "
-            + ", ".join(dict.fromkeys(ROTULO_DO_CAMPO.get(e.campo, e.campo) for e in erros)) + ".")
+            + ", ".join(dict.fromkeys(ROTULO_DO_CAMPO.get(e.campo, e.campo) for e in erros)) + "." + profissao)
+
+
+def _linha_da_profissao(fatos: dict[str, Any], erros: list[Any]) -> str:
+    """A profissão vai no contrato (variável Profissão do modelo padrão), mas o roteiro do Contratos não a pedia: sem ela,
+    o contrato saía com "Não informado" (16/12: 126 de 145 contratos em 14 dias). Já dita (no SDR ou aqui), entra no
+    resumo; faltando, a IA pede antes do resumo, sem travar ("do lar" e "faço bico" valem como desempregado).
+    Apagada sem querer no 5457672 (25 min depois de entrar); voltou em 18/12."""
+    if any(getattr(e, "campo", None) == "profissao" for e in erros):
+        return ""                                   # o modelo exige: já está na lista acima
+    if str(fatos.get("profissao") or "").strip():
+        return f" Profissão já informada ({fatos['profissao']}): não pergunte de novo e ponha no resumo."
+    return (" Profissão ainda não informada: pergunte a profissão (o que trabalha hoje) antes do resumo; se não "
+            "trabalha, \"desempregado\" ou \"do lar\" valem. Ponha a profissão no resumo.")
 
 
 def _variaveis_sem_valor(entrada: Entrada, saida: Saida, etapa: str, faltam: list[str], sem_uso: Any = None) -> None:

@@ -400,6 +400,10 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
 # ---------------------------------------------------------------------------- B. trava do assunto
 # Palavras que mostram que a pergunta (ou a mensagem do lead) é daquele assunto. Mais largas que as do resolvedor: aqui
 # é só para não aceitar um fato que caiu do céu.
+# 18/12: quem trabalhava por conta responde a "última vez que você pagou o INSS", não a uma demissão; a data dele era
+# descartada e a conta do período de graça não fechava (cenário 02 da bateria).
+_ULTIMO_PAGAMENTO = (r"ultima contribuicao|(?:pag(?:uei|ou|ava|ar)|parei de pagar|recolh\w*) (?:o |a |ao |pelo )?"
+                     r"(?:meu |minha )?(?:inss|carne|guia|gps|mei)|contribui(?:|a|u|ram)")
 ASSUNTO: dict[str, re.Pattern[str]] = {
     "aposentado": _re(r"\baposent\w*"),
     "aposentadoria_pedida": _re(r"\baposent\w*"),
@@ -431,13 +435,13 @@ ASSUNTO: dict[str, re.Pattern[str]] = {
                             r"papel|papeis|cat|registro\w*|comprovante\w*)\b"),
     "demissao_ano": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|mandad\w*|embora|"
                         r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|"
-                        r"pedi (?:as )?contas?|pedi demissao)\b"),
+                        r"pedi (?:as )?contas?|pedi demissao|" + _ULTIMO_PAGAMENTO + r")\b"),
     "demissao_mes": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|mandad\w*|embora|"
                         r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|ultimo emprego|"
-                        r"pedi (?:as )?contas?|pedi demissao)\b"),
+                        r"pedi (?:as )?contas?|pedi demissao|" + _ULTIMO_PAGAMENTO + r")\b"),
     "demissao_ha_muitos_anos": _re(r"\b(?:demit\w*|demiss\w*|sai|saiu|sair|saido|desligad\w*|dispensad\w*|embora|"
                                    r"desempreg\w*|sem (?:emprego|trabalho|carteira|servico)|parei|parou|"
-                                   r"ultimo emprego|pedi (?:as )?contas?)\b"),
+                                   r"ultimo emprego|pedi (?:as )?contas?|" + _ULTIMO_PAGAMENTO + r")\b"),
     # 14/12 (leads reais, Coelho e Alves): "hoje estou sem trabalhar pq não aguento de dor" (resposta à data) e "tenho
     # sim" (resposta ao documento médico) viraram auxilio_doenca = sim e a IA disse "Vi que você recebeu auxílio-doença".
     "auxilio_doenca": _re(r"\b(?:auxilio\w*|beneficio\w*|inss|inps|b31|b91|encost\w*|afastad\w*|afastament\w*|"

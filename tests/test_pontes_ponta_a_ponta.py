@@ -189,7 +189,7 @@ async def test_funil_inteiro_notas_avisos_e_sino_por_produto(e2e: Cenario, slug:
     await e2e.chega(e2e.do_lead("aceito os honorários"))
     assert (await e2e.lead())["etapa"] == "contratos"
     assert "🔄 Lead passou para o agente Contratos." in e2e.helena.notas()
-    _sem_dado_cru(_aviso_com(e2e, "INICIOU A COLETA DE DADOS"))
+    _sem_dado_cru(_aviso_com(e2e, "PROPOSTA ACEITA - INÍCIO COLETA DE DADOS"))
 
     # --- contrato gerado (ZapSign falsa): link ao lead, nota de acompanhamento e aviso "Aguardando assinatura"
     fatos = [("nome_completo", "Carla Mendes Ribeiro", "Carla Mendes Ribeiro"), ("cpf", CPF_FICTICIO, CPF_FICTICIO),
@@ -206,8 +206,9 @@ async def test_funil_inteiro_notas_avisos_e_sino_por_produto(e2e: Cenario, slug:
     assert contrato and contrato["situacao"] == "gerado", [n for n in e2e.helena.notas() if "contrato" in n.lower()]
     assert lead["etapa"] == "assinatura"
     assert any(n.startswith("Acompanhar lead pois acabou de gerar um contrato.") for n in e2e.helena.notas())
-    assinatura = _aviso_com(e2e, "AGUARDANDO ASSINATURA")
-    assert f"✍️ *Link de assinatura:* https://app.zapsign.com.br/verificar/{e2e.helena.prefixo}-1" in assinatura
+    assinatura = _aviso_com(e2e, "ALERTA DE CONTRATO")
+    # 18/12 (dono): formato do n8n, com status, origem e link do chat (sem o link da ZapSign).
+    assert "📄 *Status:* Aguardando assinatura" in assinatura and "🔗 *Link do Chat:* http" in assinatura
     _sem_dado_cru(assinatura)
 
     # --- contrato assinado: nota com o caso certo e aviso "Contrato assinado" com o resumo
@@ -218,8 +219,8 @@ async def test_funil_inteiro_notas_avisos_e_sino_por_produto(e2e: Cenario, slug:
     nota_assinado = next(n for n in e2e.helena.notas() if n.startswith("📄 Contrato Assinado!"))
     assert f"📂 Caso: {nome}" in nota_assinado
     _sem_dado_cru(nota_assinado)
-    assinado = _aviso_com(e2e, "CONTRATO ASSINADO")
-    assert f"🛒 *Produto:* {nome}" in assinado and "Resumo: acidente de trabalho" in assinado and link in assinado
+    assinado = _aviso_com(e2e, "*Contrato Assinado!*")
+    assert f"📂 *Caso:* {nome}" in assinado and "Resumo: acidente de trabalho" in assinado and link in assinado
     _sem_dado_cru(assinado)
 
     # Nada saiu duas vezes: um aviso por evento (dedup da fila e da janela).
@@ -448,6 +449,6 @@ async def test_cadencia_mudada_pelo_painel_reprograma_os_agendados_e_vale_para_o
     proximo = await pool.fetchrow("select * from agentesia_followups where id_lead = $1 and situacao = 'pendente'", lead_a)
     assert proximo["passo"] == 1
     assert abs((proximo["agendado_para"] - (proximo["base"] + timedelta(hours=3))).total_seconds()) < 120
-    nota = await pool.fetchval("select dados->>'texto' from agentesia_acoes where id_lead = $1 and tipo = 'nota' "
-                               "and dados->>'texto' like '🔁%' order by criado_em desc limit 1", lead_a)
+    # 15/12 (dono): a nota vai direto ao atendimento, antes da mensagem (não passa mais pela fila de ações).
+    nota = next((e["text"] for e in enviadas if str(e.get("text") or "").startswith("🔁")), None)
     assert nota and nota.startswith("🔁 Follow-up 1 de 2 enviado às ") and "Helena" not in nota

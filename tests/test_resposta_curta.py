@@ -198,8 +198,8 @@ async def test_conversa_do_bug_passa_para_o_closer_sem_ir_para_a_equipe(e2e: Cen
     turnos = await e2e.turnos()
     assert (turnos[-1]["etapa_antes"], turnos[-1]["etapa_depois"]) == ("sdr", "closer")
     assert not await e2e.eventos("troca_barrada_faltam_fatos") and not await e2e.eventos("analise_manual")
-    # (2) o lead recebe a frase de entrada do Closer (cadastrada no papel) como último balão.
-    assert e2e.helena.textos()[-1] == FRASE_CLOSER
+    # (2) o lead recebe a frase de entrada do Closer (cadastrada no papel) e a licença do roteiro.
+    assert e2e.helena.textos()[-2:] == [FRASE_CLOSER, "Posso te explicar como funciona o Auxílio-Acidente?"]
     assert catalogo.PERGUNTA_DO_PORTAO["aposentado"] not in e2e.helena.textos()       # não perguntou de novo
     # (3) a troca na LawChat: card para a coluna do Comercial, etiqueta e departamento do Comercial.
     assert e2e.helena.movimentos_de_card()[-1][1] == COLUNAS["closer"]
@@ -311,7 +311,7 @@ async def test_portao_desligado_a_passagem_marcada_pela_ia_acontece_direto(e2e: 
     assert (lead["etapa"], lead["estado"]) == ("closer", "ativo")
     turnos = await e2e.turnos()
     assert (turnos[-1]["etapa_antes"], turnos[-1]["etapa_depois"]) == ("sdr", "closer")
-    assert e2e.helena.textos()[-1] == FRASE_CLOSER
+    assert e2e.helena.textos()[-2:] == [FRASE_CLOSER, "Posso te explicar como funciona o Auxílio-Acidente?"]
     assert e2e.helena.movimentos_de_card()[-1][1] == COLUNAS["closer"]
     assert ("InsertIfNotExists", (ETIQUETAS["closer"],)) in e2e.helena.etiquetas()
     assert e2e.helena.transferencias()[-1] == (e2e.sessao, "equipe-comercial")

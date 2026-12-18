@@ -128,7 +128,7 @@ async def test_a_ia_leva_o_lead_do_sdr_ao_contrato_assinado(e2e: Cenario):
     # SDR -> Closer
     await e2e.chega(e2e.do_lead("caí da escada no trabalho e fiquei com sequela no tornozelo"))
     assert (await e2e.lead())["etapa"] == "closer"
-    assert e2e.helena.textos()[-1] == FRASE_CLOSER                          # a frase de entrada do Closer
+    assert e2e.helena.textos()[-2:] == [FRASE_CLOSER, "Posso te explicar como funciona o Auxílio-Acidente?"]   # entrada do Closer + licença
     card = next(iter(e2e.helena.cards))
     assert e2e.helena.cards[card] == COLUNAS["closer"]
     assert _tem(e2e, "InsertIfNotExists", ETIQUETAS["closer"]) and _tem(e2e, "DeleteIfExists", ETIQUETAS["sdr"])

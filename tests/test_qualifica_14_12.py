@@ -211,7 +211,8 @@ async def test_clt_na_data_sai_do_periodo_de_graca():
     """dac3e249: CLT na data do acidente (2000) e saída do mesmo emprego em 2024; a trava da saída depois do acidente
     segurou a passagem ao Closer por 40 minutos."""
     fatos = {"sequela": "sim", "tem_advogado_no_caso": "nao", "vinculo_na_data": "clt", "acidente_ano": 2000,
-             "demissao_ano": 2024, "demissao_mes": 1, "seguro_desemprego": "sim"}
+             "demissao_ano": 2024, "demissao_mes": 1, "seguro_desemprego": "sim",
+             "documento_medico": "sim"}        # 17/12: acidente antigo só passa com a resposta do documento
     assert not turno._saida_depois_do_acidente(fatos)
     assert turno._saida_depois_do_acidente({**fatos, "vinculo_na_data": "desempregado"})
     modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta(TROCAS["closer"], "Posso te explicar como funciona?",

@@ -340,7 +340,7 @@ def test_motivo_inventado(texto, lead, familia, barra):
 def test_regra_da_familia_do_auxilio():
     sdr = catalogo.regras_do_motor("sdr", {"calculadora": False}, ["closer", "desqualificado"],
                                    familia="auxilio_acidente")
-    for trecho in ("próprio evento do pedido", "mais de um acidente", "acidente de qualquer natureza"):
+    for trecho in ("próprio evento do pedido", "Mais de um acidente", "acidente de qualquer natureza"):
         assert trecho in sdr
         for outra in ("bpc_idoso", "salario_maternidade"):
             assert trecho not in catalogo.regras_do_motor("sdr", {}, ["closer", "desqualificado"], familia=outra)

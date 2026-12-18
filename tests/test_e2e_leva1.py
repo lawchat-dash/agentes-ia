@@ -71,7 +71,9 @@ async def test_closer_pelo_prompt_com_o_portao_desligado(e2e: Cenario):
     await e2e.chega(e2e.do_lead("caí da escada no trabalho e fiquei com sequela no tornozelo"))
     lead = await e2e.lead()
     assert lead["etapa"] == "closer" and lead["estado"] == "ativo"
-    assert e2e.helena.textos()[-1] == FRASE_CLOSER and PERGUNTA_APOSENTADO not in e2e.helena.textos()
+    # 16/12 (25c78c8): a passagem sem pergunta fecha com a licença do roteiro.
+    assert e2e.helena.textos()[-2:] == [FRASE_CLOSER, "Posso te explicar como funciona o Auxílio-Acidente?"]
+    assert PERGUNTA_APOSENTADO not in e2e.helena.textos()
     assert not await e2e.eventos("troca_barrada_faltam_fatos")
     assert "Ainda falta perguntar antes de passar o lead" not in e2e.pedidos("etapa")[-1]["conteudo"]
     assert not (await _vigentes(e2e)).get(turno.MARCA_PORTAO)
