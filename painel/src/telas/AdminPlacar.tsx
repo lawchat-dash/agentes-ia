@@ -201,8 +201,15 @@ function Variacao({ valor, menorMelhor = false }: { valor: number | null | undef
   return <span className={`pl-var ${bom ? "bom" : "ruim"}`}><Icone size={12} />{Math.abs(valor)}%</span>;
 }
 
-function Kpi({ rotulo, valor, sub, icone: Icone, cor, variacao, menorMelhor, aoClicar, dica }: {
-  rotulo: string; valor: string; sub?: string; icone: typeof Trophy; cor: string; variacao?: number | null; menorMelhor?: boolean;
+/** 19/12 (dono): de quem são os contratos do período. Lead novo = entrou no período; anterior = entrou antes e assinou agora. */
+function origemDosContratos(total: number, antes: number): string[] | undefined {
+  const novos = total - antes;
+  if (!total) return undefined;
+  return [`${num(novos)} de ${novos === 1 ? "lead novo" : "leads novos"}`, `${num(antes)} de ${antes === 1 ? "lead anterior" : "leads anteriores"}`];
+}
+
+function Kpi({ rotulo, valor, detalhe, sub, icone: Icone, cor, variacao, menorMelhor, aoClicar, dica }: {
+  rotulo: string; valor: string; detalhe?: string[]; sub?: string; icone: typeof Trophy; cor: string; variacao?: number | null; menorMelhor?: boolean;
   aoClicar?: () => void;
   /** 18/12 (dono): de onde vem o número, ao passar o mouse */
   dica?: string;
@@ -215,6 +222,7 @@ function Kpi({ rotulo, valor, sub, icone: Icone, cor, variacao, menorMelhor, aoC
     <div className={`pl-kpi${aoClicar ? " pl-kpi-clicavel" : ""}`} {...clicavel}>
       <div className="pl-kpi-topo"><span title={dica}>{rotulo}{dica ? <Info size={12} className="pl-kpi-dica" aria-label={dica} /> : null}</span><Icone size={18} style={{ color: cor }} /></div>
       <div className="pl-kpi-valor" style={{ color: rotulo === "Desqualificados" ? "#c0392b" : undefined }}>{valor}</div>
+      {detalhe ? <div className="pl-kpi-detalhe">{detalhe.map((d) => <span key={d}>{d}</span>)}</div> : null}
       <div className="pl-kpi-sub">{sub}<Variacao valor={variacao} menorMelhor={menorMelhor} /></div>
     </div>
   );
@@ -471,8 +479,8 @@ export function TelaAdminPlacar() {
           <div className="pl-kpis">
             <Kpi rotulo="Total de leads" valor={num(dados.kpis.leads)} sub="entraram no período" icone={BarChart3} cor="#3b82f6" variacao={dados.variacoes.leads}
               dica="Leads que chegaram no período (data de entrada). Não conta teste, número da LawChat nem lead sem IA." />
-            <Kpi rotulo="Contratos assinados" valor={num(dados.kpis.assinados)} sub={`${num(dados.kpis.confeccionados)} confeccionados${dados.kpis.assinados_antes ? ` · ${num(dados.kpis.assinados_antes)} de leads de antes` : ""} · ver lista`} icone={FileCheck2} cor="#16a34a" variacao={dados.variacoes.assinados}
-              dica="Assinados no período, no dia da assinatura, de qualquer lead: contrato assinado na ZapSign, card em Contrato assinado no CRM, card que a equipe moveu para contrato, ou conferido. 'Já assinei' na conversa só conta com o card em Assinatura." 
+            <Kpi rotulo="Contratos assinados" valor={num(dados.kpis.assinados)} detalhe={origemDosContratos(dados.kpis.assinados, dados.kpis.assinados_antes ?? 0)} sub={`${num(dados.kpis.confeccionados)} confeccionados · ver lista`} icone={FileCheck2} cor="#16a34a" variacao={dados.variacoes.assinados}
+              dica="Assinados no período, no dia da assinatura. Lead novo entrou no período; lead anterior entrou antes e assinou agora. Conta: contrato assinado na ZapSign, card em Contrato assinado no CRM, card que a equipe moveu para contrato, ou conferido. 'Já assinei' na conversa só conta com o card em Assinatura." 
               aoClicar={() => setVerContratos(true)} />
             <Kpi rotulo="Desqualificados" valor={num(dados.kpis.desqualificados)} sub="fora do perfil" icone={AlertTriangle} cor="#e5484d"
               dica="Leads desqualificados no período (dia em que a IA ou a equipe tirou do perfil)." />
