@@ -79,7 +79,7 @@ select l.id, l.id_escritorio, l.id_agente, l.estado, es.nome as escritorio, ag.n
  limit {LIMITE}"""
 
 _SQL_AGENTES = """
-select a.id, a.nome, a.id_escritorio, es.nome as escritorio
+select a.id, a.nome, a.id_escritorio, a.produto, a.config, es.nome as escritorio
   from agentesia_agentes a join agentesia_escritorios es on es.id = a.id_escritorio
  where a.situacao = 'ativo' and es.situacao = 'ativo' and a.id_canal is not null
  order by es.nome, a.nome"""
@@ -121,8 +121,11 @@ async def _agora(pool: Any) -> dict[str, Any]:
 
 
 async def _agentes(pool: Any) -> list[dict[str, Any]]:
-    return [{"id": str(a["id"]), "nome": a["nome"], "id_escritorio": str(a["id_escritorio"]), "escritorio": a["escritorio"]}
-            for a in await pool.fetch(_SQL_AGENTES)]
+    from app.gestao import visual_produto
+    linhas = [dict(a) for a in await pool.fetch(_SQL_AGENTES)]
+    visual = await visual_produto.dos_agentes(pool, linhas)          # logo e cor do produto de cada agente
+    return [{"id": str(a["id"]), "nome": a["nome"], "id_escritorio": str(a["id_escritorio"]), "escritorio": a["escritorio"],
+             "produto_visual": visual.get(str(a["id"]))} for a in linhas]
 
 
 @api.get("")

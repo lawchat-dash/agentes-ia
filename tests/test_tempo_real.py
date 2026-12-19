@@ -75,7 +75,7 @@ async def test_mapa_mostra_so_quem_a_ia_atende_agora(ambiente):  # noqa: F811
     d = (await cliente.get("/api/admin/tempo-real")).json()
     meus = {x["id"]: x["fase"] for x in d["leads"] if x["id_escritorio"] == str(esc)}
     assert meus == {esperando: "esperando", pensando: "pensando", enviando: "enviando", respondeu: "respondeu"}
-    assert str(agente) in {a["id"] for a in d["agentes"]}
+    assert "produto_visual" in next(a for a in d["agentes"] if a["id"] == str(agente))
 
     c = (await cliente.get(f"/api/admin/tempo-real/{enviando}")).json()
     assert (c["vivo"]["partes"], c["vivo"]["total_partes"]) == (1, 3)

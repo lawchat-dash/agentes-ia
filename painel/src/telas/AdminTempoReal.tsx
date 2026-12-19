@@ -6,15 +6,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { createPortal } from "react-dom";
 import { AlertTriangle, Bot, Check, Clock3, Maximize, Minus, Plus, Send, Users, X } from "lucide-react";
 import { api } from "../api";
-import { Cabecalho, Carregando } from "../componentes/ui";
-import { FiltroPilula } from "@/components/placar/FiltroPilula";
-import "./placar.css";
+import { Carregando } from "../componentes/ui";
+import { IconeProduto, type ProdutoVisual } from "../componentes/IconeProduto";
 import "./tempoReal.css";
 
 type Fase = "esperando" | "pensando" | "enviando" | "respondeu" | "equipe" | "erro";
 type Lead = { id: string; id_agente: string; id_escritorio: string; agente: string; escritorio: string; nome: string; etapa: string | null;
   fase: Fase; segundos: number; partes: number; total_partes: number | null; ultimo_autor: string | null; ultimo_texto: string | null; teste: boolean };
-type Agente = { id: string; nome: string; id_escritorio: string; escritorio: string };
+type Agente = { id: string; nome: string; id_escritorio: string; escritorio: string; produto_visual?: ProdutoVisual | null };
 type Resposta = { leads: Lead[]; agentes: Agente[]; fica_s: number };
 type Conversa = { id: string; nome: string; escritorio: string; agente: string | null; vivo: Lead | null; a_enviar: string[];
   mensagens: { id: string; autor: "lead" | "ia" | "humano"; tipo: string; texto: string | null; em: string }[] };
@@ -25,8 +24,11 @@ const CADA_MS = 2000;
 const SAIDA_MS = 450;
 const FASES: { v: Fase; rotulo: string }[] = [{ v: "esperando", rotulo: "Esperando o delay" }, { v: "pensando", rotulo: "Pensando" },
   { v: "enviando", rotulo: "Enviando" }, { v: "respondeu", rotulo: "Respondeu" }, { v: "equipe", rotulo: "Passou para a equipe" }, { v: "erro", rotulo: "Erro" }];
-const ETAPAS: Record<string, string> = { sdr: "Qualificação", periododegraca: "Período de Graça", closer: "Proposta", contratos: "Contrato",
-  assinatura: "Assinatura", desqualificado: "Desqualificado", contrato_assinado: "Assinado" };
+// Os mesmos emojis do Ao vivo e das etiquetas do CRM.
+const ETAPAS: Record<string, { emoji: string; nome: string }> = { sdr: { emoji: "📞", nome: "Qualificação" }, periododegraca: { emoji: "⏳", nome: "Período de Graça" },
+  closer: { emoji: "🛒", nome: "Proposta" }, contratos: { emoji: "📄", nome: "Contrato" }, assinatura: { emoji: "✍️", nome: "Assinatura" },
+  desqualificado: { emoji: "❌", nome: "Desqualificado" }, contrato_assinado: { emoji: "🎉", nome: "Assinado" } };
+const NA_LEGENDA = ["sdr", "periododegraca", "closer", "contratos", "assinatura"];
 const CONTA_PARA_TRAS: Fase[] = ["esperando", "respondeu", "equipe", "erro"];
 
 function iniciais(nome: string): string {
@@ -80,7 +82,7 @@ function encaixar(antes: Map<string, Vaga>, agentes: { id: string; anel: number 
   return postos;
 }
 type Camera = { x: number; y: number; z: number };
-type Grupo = { id: string; nome: string; escritorio: string; pontos: Ponto[]; anel: number; x: number; y: number };
+type Grupo = { visual?: ProdutoVisual | null; id: string; nome: string; escritorio: string; pontos: Ponto[]; anel: number; x: number; y: number };
 const ZOOM_MIN = 0.3, ZOOM_MAX = 2;
 const limitar = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 
@@ -93,7 +95,7 @@ function Icone({ fase }: { fase: Fase }) {
   return <span className="tr-pontos"><i /><i /><i /></span>;
 }
 
-function Constelacao({ g, agora, fica, filtro, aoAbrir }: { g: Grupo; agora: number; fica: number; filtro: Fase | null; aoAbrir: (id: string) => void }) {
+function Constelacao({ g, agora, fica, aoAbrir }: { g: Grupo; agora: number; fica: number; aoAbrir: (id: string) => void }) {
   const { w, h } = CAIXAS[g.anel];
   const trabalhando = g.pontos.some((p) => !p.saindo && (p.fase === "pensando" || p.fase === "enviando"));
   return (
@@ -101,13 +103,13 @@ function Constelacao({ g, agora, fica, filtro, aoAbrir }: { g: Grupo; agora: num
       <svg viewBox={`${-w / 2} ${SOBE - h / 2} ${w} ${h}`} aria-hidden="true">
         {g.pontos.map((p) => {
           const { x, y } = LUGARES[p.lugar];
-          return <g key={p.id} className={`tr-linha f-${p.fase}${p.saindo ? " saindo" : ""}${filtro && filtro !== p.fase ? " apagado" : ""}`}>
+          return <g key={p.id} className={`tr-linha f-${p.fase}${p.saindo ? " saindo" : ""}`}>
             <line className="tr-fio" x1={0} y1={0} x2={x} y2={y} pathLength={100} />
             <line className="tr-fluxo" x1={0} y1={0} x2={x} y2={y} />
           </g>;
         })}
       </svg>
-      <div className={`tr-centro${trabalhando ? " ativo" : ""}`} style={{ top: h / 2 - SOBE }}><span><Bot /></span><b>{g.escritorio}</b><small>{g.nome}</small></div>
+      <div className={`tr-centro${trabalhando ? " ativo" : ""}`} style={{ top: h / 2 - SOBE }}><div className="tr-logo"><IconeProduto visual={g.visual} tamanho={60} /></div><b>{g.escritorio}</b><small>{g.nome}</small></div>
       {g.pontos.map((p) => {
         const { x, y } = LUGARES[p.lugar];
         const s = segundosAgora(p, agora);
@@ -115,12 +117,13 @@ function Constelacao({ g, agora, fica, filtro, aoAbrir }: { g: Grupo; agora: num
         const fracao = CONTA_PARA_TRAS.includes(p.fase) && total > 0 ? Math.min(1, s / total) : 1;
         return (
           <button key={p.id} type="button" onClick={() => aoAbrir(p.id)} title={p.ultimo_texto ?? undefined}
-            className={`tr-lead f-${p.fase}${p.saindo ? " saindo" : ""}${filtro && filtro !== p.fase ? " apagado" : ""}`}
+            className={`tr-lead f-${p.fase}${p.saindo ? " saindo" : ""}`}
             style={{ left: w / 2 + x, top: h / 2 - SOBE + y, "--dx": `${-x}px`, "--dy": `${-y}px` } as CSSProperties}>
             <span className="tr-bola">
               <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" className="tr-trilho" />
                 <circle cx="26" cy="26" r="24" className="tr-anel" pathLength={100} strokeDasharray={`${fracao * 100} 100`} /></svg>
               <em>{iniciais(p.nome)}</em>
+              {p.etapa && ETAPAS[p.etapa] && <span className="tr-etapa" role="img" aria-label={`Etapa: ${ETAPAS[p.etapa].nome}`} title={ETAPAS[p.etapa].nome}>{ETAPAS[p.etapa].emoji}</span>}
               <span className="tr-selo"><Icone fase={p.fase} /></span>
             </span>
             <span className="tr-nome">{p.nome}{p.teste && <i>teste</i>}</span>
@@ -133,8 +136,8 @@ function Constelacao({ g, agora, fica, filtro, aoAbrir }: { g: Grupo; agora: num
 }
 
 /** O campo: todos os agentes num espaço só. Enquanto ninguém mexe, a câmera enquadra todos sozinha. */
-function Campo({ grupos, agora, fica, filtro, pausado, aoAbrir }: { grupos: Grupo[]; agora: number; fica: number; filtro: Fase | null;
-  pausado: boolean; aoAbrir: (id: string) => void }) {
+function Campo({ grupos, agora, fica, caiu, pausado, aoAbrir }: { grupos: Grupo[]; agora: number; fica: number; caiu: boolean; pausado: boolean;
+  aoAbrir: (id: string) => void }) {
   const caixa = useRef<HTMLDivElement>(null);
   const [tam, setTam] = useState({ w: 1000, h: 560 });
   const [cam, setCam] = useState<Camera>({ x: 0, y: 0, z: 1 });
@@ -238,21 +241,28 @@ function Campo({ grupos, agora, fica, filtro, pausado, aoAbrir }: { grupos: Grup
     arrasto.current = null;
     setModo(espaco.current ? "espaco" : "parado");
   };
+  const vivos = grupos.flatMap((g) => g.pontos.filter((p) => !p.saindo));
   const ox = tam.w / 2 - cam.x * cam.z, oy = tam.h / 2 - cam.y * cam.z;
   return (
     <div ref={caixa} className={`panel tr-campo ${modo}`} onPointerDown={comecar} onPointerMove={mover} onPointerUp={terminar} onPointerCancel={terminar}
       style={{ backgroundPosition: `${ox}px ${oy}px`, backgroundSize: `${22 * cam.z}px ${22 * cam.z}px` }}>
       <div className="tr-mundo" style={{ transform: `translate(${ox}px, ${oy}px) scale(${cam.z})` }}>
-        {grupos.map((g) => <Constelacao key={g.id} g={g} agora={agora} fica={fica} filtro={filtro} aoAbrir={aoAbrir} />)}
+        {grupos.map((g) => <Constelacao key={g.id} g={g} agora={agora} fica={fica} aoAbrir={aoAbrir} />)}
       </div>
       {!grupos.length && <div className="tr-vazio"><span><Bot /></span><b>Nenhuma conversa neste momento</b>
         <p>Assim que um lead escrever, ele aparece aqui ligado ao agente.</p></div>}
-      <p className="tr-dica"><kbd>Espaço</kbd> + arrastar move · um toque no <kbd>Espaço</kbd> vai ao próximo · roda do mouse dá zoom</p>
+      <div className={`tr-vivo${caiu ? " caiu" : ""}`}><i />{caiu ? "Sem conexão, tentando de novo" : <><b>{vivos.length}</b> {vivos.length === 1 ? "conversa agora" : "conversas agora"}</>}</div>
+      <div className="tr-legenda">
+        <p>{FASES.map((f) => { const n = vivos.filter((p) => p.fase === f.v).length;
+          return !n && (f.v === "equipe" || f.v === "erro") ? null : <span key={f.v} className={`f-${f.v}`}><i />{f.rotulo} <b>{n}</b></span>; })}</p>
+        <p>{NA_LEGENDA.map((e) => <span key={e}>{ETAPAS[e].emoji} {ETAPAS[e].nome}</span>)}</p>
+      </div>
       <div className="tr-controles">
-        <button type="button" onClick={() => zoom(1 / 1.25)} aria-label="Afastar"><Minus size={16} /></button>
+        <button type="button" onClick={() => zoom(1.25)} aria-label="Aproximar" title="Aproximar"><Plus size={20} /></button>
         <span>{Math.round(cam.z * 100)}%</span>
-        <button type="button" onClick={() => zoom(1.25)} aria-label="Aproximar"><Plus size={16} /></button>
-        <button type="button" className={seguir ? "on" : ""} onClick={() => { vez.current = -1; setSeguir(true); }}><Maximize size={14} /> Ver todos</button>
+        <button type="button" onClick={() => zoom(1 / 1.25)} aria-label="Afastar" title="Afastar"><Minus size={20} /></button>
+        <button type="button" className={seguir ? "on" : ""} onClick={() => { vez.current = -1; setSeguir(true); }} aria-label="Ver todos"
+          title="Ver todos. Espaço: próximo escritório. Espaço + arrastar: mover"><Maximize size={18} /></button>
       </div>
     </div>
   );
@@ -288,7 +298,7 @@ function PainelConversa({ id, aoFechar }: { id: string; aoFechar: () => void }) 
         <button type="button" className="tr-fechar" onClick={aoFechar} aria-label="Fechar conversa"><X size={17} /></button>
       </header>
       {c && <div className={`tr-faixa ${v ? `f-${v.fase}` : "fora"}`}>
-        <i />{v ? textoDaFase(v, v.segundos) : "Parado há mais de 1 minuto"}{v?.etapa && <span>{ETAPAS[v.etapa] ?? v.etapa}</span>}</div>}
+        <i />{v ? textoDaFase(v, v.segundos) : "Parado há mais de 1 minuto"}{v?.etapa && <span>{ETAPAS[v.etapa] ? `${ETAPAS[v.etapa].emoji} ${ETAPAS[v.etapa].nome}` : v.etapa}</span>}</div>}
       <div className="tr-msgs" ref={caixa} onScroll={(e) => { const d = e.currentTarget; noFim.current = d.scrollHeight - d.scrollTop - d.clientHeight < 60; }}>
         {erro && !c && <p className="tr-vazio-msg">{erro}</p>}
         {c?.mensagens.map((m) => (
@@ -350,8 +360,6 @@ export function TelaAdminTempoReal() {
   const [pontos, setPontos] = useState<Ponto[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [agora, setAgora] = useState(() => Date.now());
-  const [escritorio, setEscritorio] = useState("");
-  const [filtro, setFiltro] = useState<Fase | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
   const fechar = useCallback(() => setAberto(null), []);
 
@@ -370,43 +378,22 @@ export function TelaAdminTempoReal() {
     return () => window.clearTimeout(t);
   }, [temSaindo]);
 
-  const visiveis = useMemo(() => pontos.filter((p) => !escritorio || p.id_escritorio === escritorio), [pontos, escritorio]);
-  const leads = (dados?.leads ?? []).filter((l) => !escritorio || l.id_escritorio === escritorio);
   const postos = useRef(new Map<string, Vaga>());
   const grupos = useMemo<Grupo[]>(() => {
     const m = new Map<string, Ponto[]>();
-    for (const p of visiveis) m.set(p.id_agente, [...(m.get(p.id_agente) ?? []), p]);
+    for (const p of pontos) m.set(p.id_agente, [...(m.get(p.id_agente) ?? []), p]);
     postos.current = encaixar(postos.current, [...m].map(([id, ps]) => ({ id, anel: Math.max(0, ...ps.map((p) => LUGARES[p.lugar].anel)) })));
-    return [...m].map(([id, ps]) => ({ id, pontos: ps, nome: ps[0].agente, escritorio: ps[0].escritorio, ...postos.current.get(id)! }))
+    const visual = new Map(dados?.agentes.map((a) => [a.id, a.produto_visual]));
+    return [...m].map(([id, ps]) => ({ id, pontos: ps, visual: visual.get(id), nome: ps[0].agente, escritorio: ps[0].escritorio, ...postos.current.get(id)! }))
       .sort((a, b) => a.y - b.y || a.x - b.x);
-  }, [visiveis]);
-  const agentes = (dados?.agentes ?? []).filter((a) => !escritorio || a.id_escritorio === escritorio);
-  const parados = agentes.filter((a) => !visiveis.some((p) => p.id_agente === a.id));
-  const escritorios = [...new Map((dados?.agentes ?? []).map((a) => [a.id_escritorio, a.escritorio])).entries()];
+  }, [pontos, dados?.agentes]);
 
   return (
-    <div className="page tr">
-      <Cabecalho eyebrow="Superadmin · Tempo real" titulo="Tempo real." texto="Com quem a IA está falando agora e o que ela está fazendo."
-        acoes={<div className="tr-acoes">
-          <span className={`tr-vivo${erro ? " caiu" : ""}`}><i />{erro ? "Sem conexão, tentando de novo" : "Ao vivo"}</span>
-          <FiltroPilula rotulo="Escritório" valor={escritorio} aoMudar={setEscritorio}
-            todos="Todos os escritórios" opcoes={escritorios} />
-        </div>} />
-      {!dados ? <Carregando erro={erro} /> : <>
-        <div className="tr-fases" role="group" aria-label="Destacar fase">
-          <span className="tr-total"><b>{leads.length}</b> {leads.length === 1 ? "conversa agora" : "conversas agora"}</span>
-          {FASES.map((f) => {
-            const n = leads.filter((l) => l.fase === f.v).length;
-            if (!n && (f.v === "equipe" || f.v === "erro") && filtro !== f.v) return null;
-            return <button key={f.v} type="button" className={`f-${f.v}${filtro === f.v ? " on" : ""}`} aria-pressed={filtro === f.v}
-              onClick={() => setFiltro(filtro === f.v ? null : f.v)}><i />{f.rotulo}<b>{n}</b></button>;
-          })}
-        </div>
-        <Campo grupos={grupos} agora={agora} fica={dados.fica_s} filtro={filtro} pausado={Boolean(aberto)} aoAbrir={setAberto} />
-        {aberto && <PainelConversa id={aberto} aoFechar={fechar} />}
-        {parados.length > 0 && <div className="tr-parados"><span>Ligados, sem conversa agora</span>
-          {parados.map((a) => <em key={a.id}><i />{a.escritorio}<small>{a.nome}</small></em>)}</div>}
-      </>}
+    <div className="tr tr-tela">
+      <h1 className="tr-so-leitor">Tempo real</h1>
+      {!dados ? <Carregando erro={erro} />
+        : <Campo grupos={grupos} agora={agora} fica={dados.fica_s} caiu={Boolean(erro)} pausado={Boolean(aberto)} aoAbrir={setAberto} />}
+      {aberto && <PainelConversa id={aberto} aoFechar={fechar} />}
     </div>
   );
 }
