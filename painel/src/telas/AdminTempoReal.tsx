@@ -1,8 +1,10 @@
-// Superadmin > Tempo real (dono, 19/12): cada agente no centro, ligado aos leads com quem a IA fala AGORA. A linha e a
+// Superadmin > Tempo real (dono, 19/12): um campo só com todos os escritórios; cada agente ligado aos leads com quem a
+// IA fala AGORA. Espaço + arrastar (ou só arrastar) navega, um toque no espaço vai ao próximo agente, a roda dá zoom. A linha e a
 // bolinha mostram a fase (esperando, pensando, enviando, respondeu); 1 minuto parado e a bolinha some. O clique abre a
-// conversa ao vivo ao lado. Dados: GET /api/admin/tempo-real a cada 2 s (app/gestao/rotas_tempo_real.py).
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { AlertTriangle, Bot, Check, Clock3, Send, Users, X } from "lucide-react";
+// conversa ao vivo num pop-up. Dados: GET /api/admin/tempo-real a cada 2 s (app/gestao/rotas_tempo_real.py).
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
+import { AlertTriangle, Bot, Check, Clock3, Maximize, Minus, Plus, Send, Users, X } from "lucide-react";
 import { api } from "../api";
 import { Cabecalho, Carregando } from "../componentes/ui";
 import { FiltroPilula } from "@/components/placar/FiltroPilula";
@@ -57,6 +59,31 @@ const LUGARES = ANEIS.flatMap((a, anel) => a.ordem.map((o) => {
   return { x: Math.cos(ang) * a.rx, y: Math.sin(ang) * a.ry, anel };
 }));
 
+// Lugares possíveis dos agentes no campo, do centro para fora (o campo é mais largo que alto).
+const PASSO = 35;
+const VAGAS = Array.from({ length: 121 * 81 }, (_, n) => ({ x: ((n % 121) - 60) * PASSO, y: (Math.floor(n / 121) - 40) * PASSO }))
+  .sort((a, b) => Math.hypot(a.x, a.y * 1.9) - Math.hypot(b.x, b.y * 1.9));
+type Vaga = { x: number; y: number; anel: number };
+const encosta = (a: Vaga, b: Vaga) => Math.abs(a.x - b.x) < (CAIXAS[a.anel].w + CAIXAS[b.anel].w) / 2 && Math.abs(a.y - b.y) < (CAIXAS[a.anel].h + CAIXAS[b.anel].h) / 2;
+
+/** Encaixa os agentes sem encostar. Quem já está no campo fica onde está; só muda quem for empurrado por um que cresceu. */
+function encaixar(antes: Map<string, Vaga>, agentes: { id: string; anel: number }[]): Map<string, Vaga> {
+  const postos = new Map<string, Vaga>();
+  const livre = (v: Vaga) => ![...postos.values()].some((o) => encosta(v, o));
+  const ordem = [...agentes].sort((a, b) => Number(antes.has(b.id)) - Number(antes.has(a.id)) || b.anel - a.anel);
+  for (const { id, anel } of ordem) {
+    const velha = antes.get(id);
+    const fica = velha && livre({ ...velha, anel });
+    const vaga = fica ? velha : VAGAS.find((v) => livre({ ...v, anel })) ?? { x: 0, y: 0 };
+    postos.set(id, { x: vaga.x, y: vaga.y, anel });
+  }
+  return postos;
+}
+type Camera = { x: number; y: number; z: number };
+type Grupo = { id: string; nome: string; escritorio: string; pontos: Ponto[]; anel: number; x: number; y: number };
+const ZOOM_MIN = 0.3, ZOOM_MAX = 2;
+const limitar = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
+
 function Icone({ fase }: { fase: Fase }) {
   if (fase === "esperando") return <Clock3 />;
   if (fase === "enviando") return <Send />;
@@ -66,48 +93,168 @@ function Icone({ fase }: { fase: Fase }) {
   return <span className="tr-pontos"><i /><i /><i /></span>;
 }
 
-function Constelacao({ agente, pontos, agora, fica, filtro, aberto, aoAbrir }: { agente: { nome: string; escritorio: string }; pontos: Ponto[];
-  agora: number; fica: number; filtro: Fase | null; aberto: string | null; aoAbrir: (id: string) => void }) {
-  const anel = Math.max(0, ...pontos.map((p) => LUGARES[p.lugar].anel));
-  const { w, h } = CAIXAS[anel];
-  const vivos = pontos.filter((p) => !p.saindo);
-  const trabalhando = vivos.some((p) => p.fase === "pensando" || p.fase === "enviando");
+function Constelacao({ g, agora, fica, filtro, aoAbrir }: { g: Grupo; agora: number; fica: number; filtro: Fase | null; aoAbrir: (id: string) => void }) {
+  const { w, h } = CAIXAS[g.anel];
+  const trabalhando = g.pontos.some((p) => !p.saindo && (p.fase === "pensando" || p.fase === "enviando"));
   return (
-    <section className={`panel tr-agente anel-${anel}`} aria-label={`${agente.nome}, ${agente.escritorio}`}>
-      <header><b>{agente.escritorio}</b><span>{vivos.length} {vivos.length === 1 ? "conversa" : "conversas"}</span></header>
-      <div className="tr-palco"><div className="tr-mapa" style={{ width: w, height: h }}>
-        <svg viewBox={`${-w / 2} ${SOBE - h / 2} ${w} ${h}`} aria-hidden="true">
-          {pontos.map((p) => {
-            const { x, y } = LUGARES[p.lugar];
-            return <g key={p.id} className={`tr-linha f-${p.fase}${p.saindo ? " saindo" : ""}${filtro && filtro !== p.fase ? " apagado" : ""}`}>
-              <line className="tr-fio" x1={0} y1={0} x2={x} y2={y} pathLength={100} />
-              <line className="tr-fluxo" x1={0} y1={0} x2={x} y2={y} />
-            </g>;
-          })}
-        </svg>
-        <div className={`tr-centro${trabalhando ? " ativo" : ""}`} style={{ top: h / 2 - SOBE }}><span><Bot /></span><b>{agente.nome}</b></div>
-        {pontos.map((p) => {
+    <section className="tr-agente" aria-label={`${g.nome}, ${g.escritorio}`} style={{ width: w, height: h, transform: `translate(${g.x - w / 2}px, ${g.y - h / 2 + SOBE}px)` }}>
+      <svg viewBox={`${-w / 2} ${SOBE - h / 2} ${w} ${h}`} aria-hidden="true">
+        {g.pontos.map((p) => {
           const { x, y } = LUGARES[p.lugar];
-          const s = segundosAgora(p, agora);
-          const total = p.fase === "esperando" ? p.maximo : fica;
-          const fracao = CONTA_PARA_TRAS.includes(p.fase) && total > 0 ? Math.min(1, s / total) : 1;
-          return (
-            <button key={p.id} type="button" onClick={() => aoAbrir(p.id)} title={p.ultimo_texto ?? undefined}
-              className={`tr-lead f-${p.fase}${p.saindo ? " saindo" : ""}${aberto === p.id ? " on" : ""}${filtro && filtro !== p.fase ? " apagado" : ""}`}
-              style={{ left: w / 2 + x, top: h / 2 - SOBE + y, "--dx": `${-x}px`, "--dy": `${-y}px` } as CSSProperties}>
-              <span className="tr-bola">
-                <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" className="tr-trilho" />
-                  <circle cx="26" cy="26" r="24" className="tr-anel" pathLength={100} strokeDasharray={`${fracao * 100} 100`} /></svg>
-                <em>{iniciais(p.nome)}</em>
-                <span className="tr-selo"><Icone fase={p.fase} /></span>
-              </span>
-              <span className="tr-nome">{p.nome}{p.teste && <i>teste</i>}</span>
-              <span className="tr-estado">{textoDaFase(p, s)}</span>
-            </button>
-          );
+          return <g key={p.id} className={`tr-linha f-${p.fase}${p.saindo ? " saindo" : ""}${filtro && filtro !== p.fase ? " apagado" : ""}`}>
+            <line className="tr-fio" x1={0} y1={0} x2={x} y2={y} pathLength={100} />
+            <line className="tr-fluxo" x1={0} y1={0} x2={x} y2={y} />
+          </g>;
         })}
-      </div></div>
+      </svg>
+      <div className={`tr-centro${trabalhando ? " ativo" : ""}`} style={{ top: h / 2 - SOBE }}><span><Bot /></span><b>{g.escritorio}</b><small>{g.nome}</small></div>
+      {g.pontos.map((p) => {
+        const { x, y } = LUGARES[p.lugar];
+        const s = segundosAgora(p, agora);
+        const total = p.fase === "esperando" ? p.maximo : fica;
+        const fracao = CONTA_PARA_TRAS.includes(p.fase) && total > 0 ? Math.min(1, s / total) : 1;
+        return (
+          <button key={p.id} type="button" onClick={() => aoAbrir(p.id)} title={p.ultimo_texto ?? undefined}
+            className={`tr-lead f-${p.fase}${p.saindo ? " saindo" : ""}${filtro && filtro !== p.fase ? " apagado" : ""}`}
+            style={{ left: w / 2 + x, top: h / 2 - SOBE + y, "--dx": `${-x}px`, "--dy": `${-y}px` } as CSSProperties}>
+            <span className="tr-bola">
+              <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" className="tr-trilho" />
+                <circle cx="26" cy="26" r="24" className="tr-anel" pathLength={100} strokeDasharray={`${fracao * 100} 100`} /></svg>
+              <em>{iniciais(p.nome)}</em>
+              <span className="tr-selo"><Icone fase={p.fase} /></span>
+            </span>
+            <span className="tr-nome">{p.nome}{p.teste && <i>teste</i>}</span>
+            <span className="tr-estado">{textoDaFase(p, s)}</span>
+          </button>
+        );
+      })}
     </section>
+  );
+}
+
+/** O campo: todos os agentes num espaço só. Enquanto ninguém mexe, a câmera enquadra todos sozinha. */
+function Campo({ grupos, agora, fica, filtro, pausado, aoAbrir }: { grupos: Grupo[]; agora: number; fica: number; filtro: Fase | null;
+  pausado: boolean; aoAbrir: (id: string) => void }) {
+  const caixa = useRef<HTMLDivElement>(null);
+  const [tam, setTam] = useState({ w: 1000, h: 560 });
+  const [cam, setCam] = useState<Camera>({ x: 0, y: 0, z: 1 });
+  const [seguir, setSeguir] = useState(true);
+  const [modo, setModo] = useState<"parado" | "espaco" | "arrastando">("parado");
+  const espaco = useRef(false);
+  const moveu = useRef(false);
+  const arrasto = useRef<{ id: number; x: number; y: number } | null>(null);
+  const vez = useRef(-1);
+  const atual = useRef({ grupos, tam, cam });
+  atual.current = { grupos, tam, cam };
+
+  useEffect(() => {
+    const ver = new ResizeObserver(([e]) => setTam({ w: e.contentRect.width, h: e.contentRect.height }));
+    if (caixa.current) ver.observe(caixa.current);
+    return () => ver.disconnect();
+  }, []);
+
+  // Enquadrar todos: refaz quando um agente entra ou sai do campo, ou a janela muda de tamanho.
+  const arranjo = grupos.map((g) => `${g.id}:${g.x}:${g.y}:${g.anel}`).join("|");
+  useEffect(() => {
+    const gs = atual.current.grupos;
+    if (!seguir || !gs.length) return;
+    const x0 = Math.min(...gs.map((g) => g.x - CAIXAS[g.anel].w / 2)), x1 = Math.max(...gs.map((g) => g.x + CAIXAS[g.anel].w / 2));
+    const y0 = Math.min(...gs.map((g) => g.y - CAIXAS[g.anel].h / 2)), y1 = Math.max(...gs.map((g) => g.y + CAIXAS[g.anel].h / 2));
+    setCam({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 + SOBE, z: limitar(Math.min(tam.w / (x1 - x0), tam.h / (y1 - y0)), ZOOM_MIN, 1.15) });
+  }, [arranjo, seguir, tam]);
+
+  const zoom = useCallback((fator: number, px?: number, py?: number) => {
+    setSeguir(false);
+    setCam((c) => {
+      const { tam: t } = atual.current;
+      const z = limitar(c.z * fator, ZOOM_MIN, ZOOM_MAX);
+      const dx = (px ?? t.w / 2) - t.w / 2, dy = (py ?? t.h / 2) - t.h / 2;
+      return { x: c.x + dx / c.z - dx / z, y: c.y + dy / c.z - dy / z, z };
+    });
+  }, []);
+
+  // A roda precisa de ouvinte não passivo para não rolar a página junto.
+  useEffect(() => {
+    const no = caixa.current;
+    if (!no) return;
+    const rodar = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = no.getBoundingClientRect();
+      zoom(Math.exp(-limitar(e.deltaY, -120, 120) * 0.0016), e.clientX - r.left, e.clientY - r.top);
+    };
+    no.addEventListener("wheel", rodar, { passive: false });
+    return () => no.removeEventListener("wheel", rodar);
+  }, [zoom]);
+
+  // Espaço: segurar e arrastar move o campo; um toque vai ao próximo agente com conversa.
+  useEffect(() => {
+    if (pausado) return;
+    const digitando = (e: KeyboardEvent) => e.target instanceof HTMLElement && Boolean(e.target.closest("input, textarea, select, [role=combobox], [role=listbox], [contenteditable=true]"));
+    const desce = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || digitando(e)) return;
+      e.preventDefault();
+      if (espaco.current) return;
+      espaco.current = true; moveu.current = false;
+      setModo((m) => (m === "arrastando" ? m : "espaco"));
+    };
+    const sobe = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || !espaco.current) return;
+      e.preventDefault();
+      espaco.current = false;
+      setModo((m) => (m === "arrastando" ? m : "parado"));
+      const { grupos: gs, cam: c } = atual.current;
+      if (moveu.current || !gs.length) return;
+      vez.current = (vez.current + 1) % gs.length;
+      const g = gs[vez.current];
+      setSeguir(false);
+      setCam({ x: g.x, y: g.y + SOBE, z: Math.max(c.z, 1) });
+    };
+    const solta = () => { espaco.current = false; arrasto.current = null; setModo("parado"); };
+    window.addEventListener("keydown", desce);
+    window.addEventListener("keyup", sobe);
+    window.addEventListener("blur", solta);
+    return () => { solta(); window.removeEventListener("keydown", desce); window.removeEventListener("keyup", sobe); window.removeEventListener("blur", solta); };
+  }, [pausado]);
+
+  const comecar = (e: PointerEvent<HTMLDivElement>) => {
+    const alvo = e.target as HTMLElement;
+    if (e.button === 2 || alvo.closest(".tr-controles") || (!espaco.current && e.button === 0 && alvo.closest("button"))) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    arrasto.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    setModo("arrastando");
+  };
+  const mover = (e: PointerEvent<HTMLDivElement>) => {
+    const a = arrasto.current;
+    if (!a || a.id !== e.pointerId) return;
+    const dx = e.clientX - a.x, dy = e.clientY - a.y;
+    if (!dx && !dy) return;
+    a.x = e.clientX; a.y = e.clientY; moveu.current = true;
+    setSeguir(false);
+    setCam((c) => ({ ...c, x: c.x - dx / c.z, y: c.y - dy / c.z }));
+  };
+  const terminar = (e: PointerEvent<HTMLDivElement>) => {
+    if (arrasto.current?.id !== e.pointerId) return;
+    arrasto.current = null;
+    setModo(espaco.current ? "espaco" : "parado");
+  };
+  const ox = tam.w / 2 - cam.x * cam.z, oy = tam.h / 2 - cam.y * cam.z;
+  return (
+    <div ref={caixa} className={`panel tr-campo ${modo}`} onPointerDown={comecar} onPointerMove={mover} onPointerUp={terminar} onPointerCancel={terminar}
+      style={{ backgroundPosition: `${ox}px ${oy}px`, backgroundSize: `${22 * cam.z}px ${22 * cam.z}px` }}>
+      <div className="tr-mundo" style={{ transform: `translate(${ox}px, ${oy}px) scale(${cam.z})` }}>
+        {grupos.map((g) => <Constelacao key={g.id} g={g} agora={agora} fica={fica} filtro={filtro} aoAbrir={aoAbrir} />)}
+      </div>
+      {!grupos.length && <div className="tr-vazio"><span><Bot /></span><b>Nenhuma conversa neste momento</b>
+        <p>Assim que um lead escrever, ele aparece aqui ligado ao agente.</p></div>}
+      <p className="tr-dica"><kbd>Espaço</kbd> + arrastar move · um toque no <kbd>Espaço</kbd> vai ao próximo · roda do mouse dá zoom</p>
+      <div className="tr-controles">
+        <button type="button" onClick={() => zoom(1 / 1.25)} aria-label="Afastar"><Minus size={16} /></button>
+        <span>{Math.round(cam.z * 100)}%</span>
+        <button type="button" onClick={() => zoom(1.25)} aria-label="Aproximar"><Plus size={16} /></button>
+        <button type="button" className={seguir ? "on" : ""} onClick={() => { vez.current = -1; setSeguir(true); }}><Maximize size={14} /> Ver todos</button>
+      </div>
+    </div>
   );
 }
 
@@ -125,9 +272,17 @@ function PainelConversa({ id, aoFechar }: { id: string; aoFechar: () => void }) 
     return () => window.removeEventListener("keydown", fechar);
   }, [aoFechar]);
   useEffect(() => { if (noFim.current && caixa.current) caixa.current.scrollTop = caixa.current.scrollHeight; }, [c]);
+  const janela = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const antes = document.activeElement as HTMLElement | null;
+    janela.current?.focus();
+    return () => antes?.focus?.({ preventScroll: true });
+  }, []);
   const v = c?.vivo;
-  return (
-    <aside className="panel tr-conversa" aria-label="Conversa ao vivo">
+  // Fora da página (portal): o mapa atrás não muda de tamanho. A classe "tr" leva as cores das fases.
+  return createPortal(
+    <div className="tr tr-fundo" onMouseDown={(e) => { if (e.target === e.currentTarget) aoFechar(); }}>
+    <div className="tr-conversa" role="dialog" aria-modal="true" aria-label="Conversa ao vivo" tabIndex={-1} ref={janela}>
       <header>
         <div><b>{c?.nome ?? "Abrindo…"}</b><span>{c ? [c.agente, c.escritorio].filter(Boolean).join(" · ") : ""}</span></div>
         <button type="button" className="tr-fechar" onClick={aoFechar} aria-label="Fechar conversa"><X size={17} /></button>
@@ -144,8 +299,8 @@ function PainelConversa({ id, aoFechar }: { id: string; aoFechar: () => void }) 
         {c?.a_enviar.map((t, i) => <div key={`f${i}`} className="tr-msg ia fila"><p>{t}</p><time>{i === 0 ? "enviando agora" : "na sequência"}</time></div>)}
         {v?.fase === "pensando" && <div className="tr-msg ia pensando"><span className="tr-pontos"><i /><i /><i /></span></div>}
       </div>
-    </aside>
-  );
+    </div>
+    </div>, document.body);
 }
 
 /** Chama `ler` agora e a cada 2 s, uma por vez; com a aba do navegador escondida, para (e volta ao mostrar). */
@@ -217,10 +372,13 @@ export function TelaAdminTempoReal() {
 
   const visiveis = useMemo(() => pontos.filter((p) => !escritorio || p.id_escritorio === escritorio), [pontos, escritorio]);
   const leads = (dados?.leads ?? []).filter((l) => !escritorio || l.id_escritorio === escritorio);
-  const grupos = useMemo(() => {
+  const postos = useRef(new Map<string, Vaga>());
+  const grupos = useMemo<Grupo[]>(() => {
     const m = new Map<string, Ponto[]>();
     for (const p of visiveis) m.set(p.id_agente, [...(m.get(p.id_agente) ?? []), p]);
-    return [...m.values()].sort((a, b) => a[0].escritorio.localeCompare(b[0].escritorio, "pt-BR") || a[0].agente.localeCompare(b[0].agente, "pt-BR"));
+    postos.current = encaixar(postos.current, [...m].map(([id, ps]) => ({ id, anel: Math.max(0, ...ps.map((p) => LUGARES[p.lugar].anel)) })));
+    return [...m].map(([id, ps]) => ({ id, pontos: ps, nome: ps[0].agente, escritorio: ps[0].escritorio, ...postos.current.get(id)! }))
+      .sort((a, b) => a.y - b.y || a.x - b.x);
   }, [visiveis]);
   const agentes = (dados?.agentes ?? []).filter((a) => !escritorio || a.id_escritorio === escritorio);
   const parados = agentes.filter((a) => !visiveis.some((p) => p.id_agente === a.id));
@@ -244,15 +402,8 @@ export function TelaAdminTempoReal() {
               onClick={() => setFiltro(filtro === f.v ? null : f.v)}><i />{f.rotulo}<b>{n}</b></button>;
           })}
         </div>
-        <div className={`tr-corpo${aberto ? " com-conversa" : ""}`}>
-          <div className="tr-agentes">
-            {grupos.map((g) => <Constelacao key={g[0].id_agente} agente={{ nome: g[0].agente, escritorio: g[0].escritorio }} pontos={g} agora={agora}
-              fica={dados.fica_s} filtro={filtro} aberto={aberto} aoAbrir={setAberto} />)}
-            {!grupos.length && <div className="panel tr-vazio"><span><Bot /></span><b>Nenhuma conversa neste momento</b>
-              <p>Assim que um lead escrever, ele aparece aqui ligado ao agente.</p></div>}
-          </div>
-          {aberto && <PainelConversa id={aberto} aoFechar={fechar} />}
-        </div>
+        <Campo grupos={grupos} agora={agora} fica={dados.fica_s} filtro={filtro} pausado={Boolean(aberto)} aoAbrir={setAberto} />
+        {aberto && <PainelConversa id={aberto} aoFechar={fechar} />}
         {parados.length > 0 && <div className="tr-parados"><span>Ligados, sem conversa agora</span>
           {parados.map((a) => <em key={a.id}><i />{a.escritorio}<small>{a.nome}</small></em>)}</div>}
       </>}
