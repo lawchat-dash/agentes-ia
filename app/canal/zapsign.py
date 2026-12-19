@@ -21,7 +21,7 @@ LIMITE_PDF = 10 * 1024 * 1024            # a ZapSign limita os arquivos a 10 MB
 
 
 class ErroZapSign(Exception):
-    """motivo: chave | pagamento | limite | modelo | nao_encontrado | fora_do_ar"""
+    """motivo: chave | pagamento | limite | modelo | modelo_excluido | nao_encontrado | fora_do_ar"""
 
     def __init__(self, motivo: str, detalhe: str = "", status: int | None = None) -> None:
         super().__init__(f"{motivo}: {detalhe}" if detalhe else motivo)
@@ -30,7 +30,7 @@ class ErroZapSign(Exception):
     @property
     def do_escritorio(self) -> bool:
         """Problema que só o escritório resolve (conta, plano, chave, modelo): repetir não adianta."""
-        return self.motivo in ("chave", "pagamento", "limite", "modelo")
+        return self.motivo in ("chave", "pagamento", "limite", "modelo", "modelo_excluido")
 
 
 @dataclass(frozen=True)
@@ -100,6 +100,10 @@ def _documento(dados: dict[str, Any]) -> DocumentoZapSign:
 
 def _motivo(status: int, texto: str) -> str:
     texto = texto.lower()
+    if "template" in texto and any(p in texto for p in ("exclu", "deleted")):
+        # 19/12 (Sousa & Costa, 4 leads): a ZapSign responde 403 "Não é possível criar documentos a partir de templates
+        # excluídos" e o sistema culpava a chave de acesso.
+        return "modelo_excluido"
     if status == 402 or "payment required" in texto:
         return "pagamento"
     if status == 429 or any(p in texto for p in ("limit", "quota", "too many")):

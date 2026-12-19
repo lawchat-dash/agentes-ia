@@ -13,6 +13,7 @@ A cada AGENTESIA_VIGIA_INTERVALO_MIN (padrão 10) minutos, com uma trava no banc
    pausa a IA. Quando a pausa acaba e o lead segue calado, followup_depois_da_equipe remarca o MESMO toque para
    AGENTESIA_FOLLOWUP_EQUIPE_H horas (padrão 24; 0 desliga) depois da última fala da equipe. Falou de novo: conta de novo.
    Lead que respondeu depois da IA não entra (a conversa está com a equipe). Só falas a partir de EQUIPE_DESDE.
+   Modelo de contrato excluído na ZapSign: ver modelos_de_contrato (no fim do arquivo).
 2. Follow-up desligado em produção: agente ativo em produção com o follow-up desligado vira evento de cadastro
    (vai para a central de avisos da equipe LawChat), no máximo 1 por agente a cada AGENTESIA_AVISO_FOLLOWUP_DESLIGADO_DIAS
    (padrão 7; 0 desliga).
@@ -69,7 +70,7 @@ async def rodar_se_for_hora(pool: Any) -> dict[str, int] | None:
 
 
 async def rodar(pool: Any) -> dict[str, int] | None:
-    feito = {"followups_recuperados": 0, "followups_depois_da_equipe": 0, "avisos_followup_desligado": 0, "avisos_sem_webhook": 0, "webhooks_conferidos": 0,
+    feito = {"modelos_de_contrato_excluidos": 0, "followups_recuperados": 0, "followups_depois_da_equipe": 0, "avisos_followup_desligado": 0, "avisos_sem_webhook": 0, "webhooks_conferidos": 0,
              "leads_retomados": 0, "avisos_ia_em_falha": 0, "avisos_followup_atrasado": 0}
     tamanho = getattr(pool, "get_max_size", None)
     if callable(tamanho) and tamanho() < 2:
@@ -89,6 +90,7 @@ async def _varrer(pool: Any, feito: dict[str, int]) -> dict[str, int]:
                          ("avisos_followup_desligado", followup_desligado),
                          ("avisos_sem_webhook", escritorio_sem_webhook),
                          ("webhooks_conferidos", webhooks_ligados),
+                         ("modelos_de_contrato_excluidos", modelos_de_contrato),
                          ("leads_retomados", lead_sem_resposta),
                          ("avisos_ia_em_falha", ia_falhando),
                          ("avisos_followup_atrasado", followup_atrasado)):
@@ -496,3 +498,51 @@ async def followup_atrasado(pool: Any, *, minutos: float | None = None) -> int:
         "Confira se o disparador está rodando (GET /saude: tarefas) e o horário de envio do agente.",
         json.dumps({"atrasados": linha["atrasados"], "mais_antigo": linha["mais_antigo"].isoformat()}))
     return 1
+
+
+# ---------------------------------------------------------------------------- modelo de contrato excluído na ZapSign
+_modelos_conferidos_em = [float("-inf")]
+
+
+async def modelos_de_contrato(pool: Any, *, horas: float | None = None, zapsign_por_token: Any = None) -> int:
+    """O modelo de contrato que o agente usa ainda existe na ZapSign do escritório? 19/12 (Sousa & Costa): o escritório
+    refez os modelos, excluiu o antigo e 4 leads chegaram ao contrato sem ele sair. Confere de AGENTESIA_MODELO_CONTRATO_H
+    em AGENTESIA_MODELO_CONTRATO_H horas (padrão 3; 0 desliga) e avisa a equipe LawChat (evento de cadastro vai para a
+    central), no máximo 1 por modelo a cada 24 h. Só o 404 da ZapSign conta: fora do ar ou chave recusada não é modelo."""
+    horas = _numero("AGENTESIA_MODELO_CONTRATO_H", 3) if horas is None else horas
+    if horas <= 0 or time.monotonic() - _modelos_conferidos_em[0] < horas * 3600:
+        return 0
+    _modelos_conferidos_em[0] = time.monotonic()
+    from app.canal.zapsign import URL_PRODUCAO, URL_SANDBOX, ErroZapSign, ZapSign
+    linhas = await pool.fetch(
+        """select i.id_escritorio, i.config, s.decrypted_secret as token
+           from agentesia_integracoes i join agentesia_escritorios e on e.id = i.id_escritorio
+           join vault.decrypted_secrets s on s.id = i.id_segredo_vault
+           where i.tipo = 'zapsign' and e.situacao = 'ativo' and not e.ia_desligada
+             and exists (select 1 from agentesia_agentes a where a.id_escritorio = e.id and a.situacao = 'ativo'
+                         and a.modo = 'producao')""")
+    excluidos = 0
+    for linha in linhas:
+        config = linha["config"]
+        config = json.loads(config) if isinstance(config, str) else dict(config or {})
+        zapsign = (zapsign_por_token or ZapSign)(linha["token"], URL_SANDBOX if config.get("ambiente") == "sandbox" else URL_PRODUCAO)
+        for modelo in config.get("modelos") or []:
+            if not modelo.get("id_modelo"):
+                continue
+            try:
+                await zapsign.variaveis_do_modelo(modelo["id_modelo"])
+                continue
+            except ErroZapSign as erro:
+                if erro.status != 404 and erro.motivo != "modelo_excluido":
+                    continue
+            excluidos += 1
+            await pool.execute(
+                """insert into agentesia_eventos (id_escritorio, tipo, gravidade, responsavel, descricao, detalhe)
+                   select $1, 'modelo_de_contrato_excluido', 'erro', 'cadastro', $2, $3::jsonb
+                   where not exists (select 1 from agentesia_eventos where id_escritorio = $1 and tipo = 'modelo_de_contrato_excluido'
+                                     and detalhe->>'id_modelo' = $4 and criado_em > now() - interval '24 hours')""",
+                linha["id_escritorio"],
+                f"O modelo de contrato \"{modelo.get('nome') or modelo['id_modelo']}\" foi excluído na ZapSign: a IA não consegue gerar "
+                "contratos. Escolha o modelo novo em Integrações › ZapSign.",
+                json.dumps({"id_modelo": modelo["id_modelo"]}), modelo["id_modelo"])
+    return excluidos

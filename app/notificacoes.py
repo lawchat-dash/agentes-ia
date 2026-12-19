@@ -215,7 +215,7 @@ def nome_do_evento(evento: str, gatilhos: Mapping[str, str] | None = None, sinai
 def valores_do_aviso(*, evento: str, nome: str | None, telefone: str | None, produto: str | None,
                      etapa: str | None, valor: str | None = None, link_assinatura: str | None = None,
                      origem: str | None = None, link_conversa: str | None = None, mensagem_lead: str | None = None,
-                     anuncio: str | None = None, caso: str | None = None,
+                     anuncio: str | None = None, caso: str | None = None, motivo: str | None = None,
                      agora: datetime | None = None, nome_fuso: str = "America/Sao_Paulo",
                      gatilhos: Mapping[str, str] | None = None, sinais: list[str] | None = None) -> dict[str, str]:
     local = fuso(nome_fuso)
@@ -237,6 +237,7 @@ def valores_do_aviso(*, evento: str, nome: str | None, telefone: str | None, pro
         "mensagem_lead": mensagem,
         "anuncio": anuncio or "",
         "caso": caso or produto or "",
+        "motivo": motivo or "",
     }
 
 

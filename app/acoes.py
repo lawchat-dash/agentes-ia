@@ -296,7 +296,7 @@ class Executor:
             json.dumps(dados, ensure_ascii=False), float(minutos * 60))
 
     async def _disparar(self, contexto: dict[str, Any], lead: dict[str, Any], gatilhos: list[str], origem: str,
-                        so_avisos: bool | None = None) -> None:
+                        so_avisos: bool | None = None, no_aviso: dict[str, Any] | None = None) -> None:
         """Gatilhos que nascem fora do turno (contrato gerado/assinado): mesmas automações do agente.
         so_avisos: None = tudo; False = tudo menos o aviso à equipe; True = só o aviso (o do contrato assinado espera o
         resumo, o card e as etiquetas não)."""
@@ -312,7 +312,8 @@ class Executor:
         for a in acoes:
             if so_avisos is not None and (a["tipo"] == "preparar_aviso") != so_avisos:
                 continue
-            await self._enfileirar(contexto, a["tipo"], a["chave_unica"], a["dados"])
+            extra = (no_aviso or {}) if a["tipo"] == "preparar_aviso" else {}     # ex.: por que o contrato não saiu
+            await self._enfileirar(contexto, a["tipo"], a["chave_unica"], {**a["dados"], **extra})
 
     async def _midias_do_link(self, lead: dict[str, Any]) -> list[str]:
         """Áudio e vídeo de como assinar: os links da seção de mídias de assinatura do roteiro da etapa Assinatura do
@@ -671,7 +672,7 @@ class Executor:
             caso="" if nome_produto == "não informado" else nome_produto,
             link_conversa=sinais.link_da_conversa(config_escritorio, info["id_sessao_helena"]),
             mensagem_lead=info["mensagem_lead"], gatilhos=_gatilhos_do_agente(info["produto"], info["config_agente"]),
-            sinais=dados.get("sinais"))
+            sinais=dados.get("sinais"), motivo=dados.get("motivo"))
         resumo_no_aviso = None
         modelo_aviso = aviso["modelo_mensagem"]
         if dados["evento"] in ("contrato_assinado", "etapa:contrato_assinado"):
@@ -1246,7 +1247,9 @@ class Executor:
                                "Enquanto isso, o contrato deste lead precisa ser gerado manualmente.")
         await self._registrar_evento(contexto, f"contrato_{causa}", "erro", "cadastro" if causa == "sem_integracao" else "cliente",
                                      f"Contrato não gerado: {cdados.NOTAS_CAUSA.get(causa, causa)}")
-        await self._disparar(contexto, lead, ["contrato_falhou"], f"contrato-falhou-{chave[-16:]}")
+        motivo = cdados.NOTAS_CAUSA.get(causa, causa)
+        await self._disparar(contexto, lead, ["contrato_falhou"], f"contrato-falhou-{chave[-16:]}",
+                             no_aviso={"motivo": motivo[:1].upper() + motivo[1:]})
 
     async def _ler_documento(self, zapsign: ZapSign, contrato: dict[str, Any], lead: dict[str, Any]):
         """Relê o documento e acha o lead entre os assinantes (token guardado, telefone, external_id, nome)."""

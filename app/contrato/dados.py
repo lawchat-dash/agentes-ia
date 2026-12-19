@@ -201,6 +201,7 @@ NOTAS_CAUSA = {
     "limite": "a conta da ZapSign atingiu o limite de documentos. Aumente o limite ou o plano da ZapSign.",
     "chave": "a ZapSign recusou a chave de acesso cadastrada (inválida, vencida ou sem permissão). Confira a chave em Integrações.",
     "modelo": "a ZapSign não aceitou o pedido (modelo de contrato não encontrado ou alterado). Confira o modelo em Integrações.",
+    "modelo_excluido": "o modelo de contrato que a IA usa foi excluído na ZapSign. Escolha o modelo novo em Integrações › ZapSign para a IA voltar a gerar contratos.",
     "sem_integracao": "não há chave da ZapSign ou modelo de contrato cadastrado para este escritório.",
     "fora_do_ar": "a ZapSign não respondeu. O sistema vai tentar de novo sozinho.",
 }

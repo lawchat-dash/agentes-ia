@@ -31,6 +31,11 @@ _CAB = "👤 *Cliente:* {{nome}}\n📞 *WhatsApp:* {{telefone}}\n🛒 *Produto:*
 MODELO_COLETA = "👍🏽 *PROPOSTA ACEITA - INÍCIO COLETA DE DADOS*\n\nO cliente *{{nome}}* está na fase de desenvolver o contrato.\n\nFique atento(a)! Essa é a última etapa antes da formalização oficial.\n\n📄 *Status:* Coleta de Dados\n📞 *Contato:* {{telefone}}\n🔗 *Link do Chat:* {{link_conversa}}\n🕒 Acompanhamento necessário nas próximas horas"
 MODELO_ASSINATURA = "🚨 *ALERTA DE CONTRATO* 🚨\n\nO contrato com o cliente *{{nome}}* está em fase de assinatura.\n\nFique atento(a)! Essa é a última etapa antes da formalização oficial.\n\n🔗 *Origem:* {{origem}}\n🔗 *Anúncio:* {{anuncio}}\n\n📄 *Status:* Aguardando assinatura\n📞 *Contato:* {{telefone}}\n🔗 *Link do Chat:* {{link_conversa}}\n🕒 Acompanhamento necessário nas próximas horas"
 MODELO_ASSINADO = "📄 *Contrato Assinado!*\n\n👤 *Cliente:* {{nome}}\n📞 *Telefone de contato:* {{telefone}}\n🔗 *Link do Chat:* {{link_conversa}}\n\n📂 *Caso:* {{caso}}\n\n{{resumo}}\n\n🚀 *Vamos pra cima!* 💙"
+# 19/12 (dono): "não tô entendendo que notificação é essa". O aviso diz o que houve, por quê e o que fazer.
+MODELO_FALHOU = ("⚠️ *ERRO NA ZAPSIGN: CONTRATO NÃO GERADO* ⚠️\n\nA IA já coletou os dados de *{{nome}}*, mas a ZapSign não gerou o contrato.\n\n"
+                 "❗ *Motivo:* {{motivo}}\n✅ *O que fazer:* gerar o contrato à mão e enviar o link ao cliente. "
+                 "Ele já foi avisado de que a equipe vai mandar.\n\n📂 *Caso:* {{caso}}\n📞 *Contato:* {{telefone}}\n"
+                 "🔗 *Link do Chat:* {{link_conversa}}")
 _RODAPE = "\n💬 *Conversa:* {{link_conversa}}\n🕒 {{data_hora}}"
 
 
@@ -133,10 +138,10 @@ CATALOGO: list[dict[str, Any]] = [
      "descricao": "Na fase do contrato, o lead não consegue assinar ou abriu o link e não concluiu.", "chaves": ["sinal:dificuldade_assinatura"],
      "acoes": ["A IA manda o link de novo e segue ajudando", "Nota no atendimento"],
      "modelo": _modelo("⚠️ DIFICULDADE NA ASSINATURA", "✍️ *Link de assinatura:* {{link_assinatura}}", _MSG)},
-    {"chave": "contrato_falhou", "emoji": "⚠️", "etapas": "Contratos e Assinatura", "grupo": "contrato", "icone": "file-x", "nome": "Contrato não foi gerado",
-     "descricao": "A ZapSign recusou o contrato (modelo, plano ou dado faltando): gere à mão.", "chaves": ["contrato_falhou"],
+    {"chave": "contrato_falhou", "emoji": "⚠️", "etapas": "Contratos e Assinatura", "grupo": "contrato", "icone": "file-x", "nome": "Erro na ZapSign: contrato não gerado",
+     "descricao": "A ZapSign não gerou o contrato (modelo excluído, plano ou chave). O aviso diz o motivo: gere à mão.", "chaves": ["contrato_falhou"],
      "acoes": ["A IA avisa o lead que a equipe envia o contrato", "Nota com a causa no atendimento"],
-     "modelo": _modelo("⚠️ CONTRATO NÃO GERADO")},
+     "modelo": MODELO_FALHOU},
     {"chave": "trava", "emoji": "🛑", "etapas": "Todas as etapas da IA (SDR, Período de Graça, Closer, Contratos, Assinatura)", "grupo": "sistema", "icone": "shield-alert", "nome": "A IA saiu da conversa pelas travas",
      "descricao": "A IA foi barrada pelas travas de segurança (ou repetiria um pedido).", "chaves": ["trava"],
      "acoes": [_PAUSA, _NOTA], "pausa": True, "modelo": _modelo("🛑 IA SAIU DA CONVERSA", extra=_MSG)},
@@ -160,13 +165,14 @@ MARCADORES = [
     ("nome", "Nome do cliente"), ("telefone", "WhatsApp do cliente"), ("produto", "Produto"), ("etapa", "Etapa do funil"),
     ("data_hora", "Data e hora"), ("valor", "Honorários"), ("link_assinatura", "Link de assinatura"), ("resumo", "Resumo"),
     ("origem", "Origem"), ("anuncio", "Link do anúncio"), ("caso", "Caso (benefício)"), ("link_conversa", "Link da conversa"),
-    ("mensagem_lead", "O que o lead disse"),
+    ("mensagem_lead", "O que o lead disse"), ("motivo", "Motivo (contrato não gerado)"),
 ]
 EXEMPLO = {"nome": "Maria Souza", "telefone": "(11) 98888-7777", "produto": "Auxílio-Acidente", "etapa": "Closer",
            "data_hora": "26/11/2026, 14:32", "valor": "30% no final", "link_assinatura": "https://app.zapsign.com.br/verificar/exemplo",
            "resumo": "📄 Resumo do caso:\nAcidente: Moto, queda no trabalho | Ano: 2023 | Auxílio-doença: Sim, 3 meses | Limitação: joelho\n\n📊 Qualidade do contrato:\nAlta — sequela e auxílio-doença comprovado.\n\n💰 Potencial retorno:\nElevado potencial de êxito, com renda mensal até a aposentadoria.", "origem": "INSTAGRAM",
            "link_conversa": "https://advmidia.wts.chat/redirect?type=SESSION&id=exemplo", "mensagem_lead": "Dá para ser por videochamada?",
-           "anuncio": "https://www.instagram.com/p/exemplo/", "caso": "Auxílio-Acidente"}
+           "anuncio": "https://www.instagram.com/p/exemplo/", "caso": "Auxílio-Acidente",
+           "motivo": "O modelo de contrato que a IA usa foi excluído na ZapSign. Escolha o modelo novo em Integrações › ZapSign."}
 
 
 def _config(escritorio: dict[str, Any] | None) -> dict[str, Any]:
