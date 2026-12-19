@@ -1,0 +1,84 @@
+"""Superadmin › Tempo real (dono, 19/12): quem a IA atende agora, a fase de cada um e a saída depois de 1 minuto."""
+
+import json
+import os
+import uuid
+
+import pytest
+
+from app.gestao import rotas_tempo_real as tr
+from tests.test_gestao import _entrar, ambiente  # noqa: F401  (fixture)
+
+pg = pytest.mark.skipif(not os.environ.get("AGENTESIA_TESTE_PG_URL"), reason="sem AGENTESIA_TESTE_PG_URL")
+
+
+def _linha(**k):
+    return {"situacao": None, "turno_ha_s": None, "fim_ha_s": None, "partes": 0, "total_partes": None, "em_espera": False,
+            "falta_s": None, "estado": "ativo", **k}
+
+
+@pytest.mark.parametrize("linha,esperado", [
+    (_linha(em_espera=True, falta_s=12.6), ("esperando", 12)),
+    (_linha(em_espera=True, falta_s=-4), ("esperando", 0)),                                       # prazo venceu: na fila
+    (_linha(situacao="processando", turno_ha_s=7.2, em_espera=True, falta_s=3), ("pensando", 7)),  # o turno manda
+    (_linha(situacao="processando", turno_ha_s=9, total_partes=3), ("enviando", 9)),               # pronta, digitando a 1ª
+    (_linha(situacao="processando", turno_ha_s=9, partes=1), ("enviando", 9)),
+    (_linha(situacao="respondido", fim_ha_s=20), ("respondeu", 40)),
+    (_linha(situacao="respondido", fim_ha_s=20, em_espera=True, falta_s=5), ("esperando", 5)),     # o lead voltou a falar
+    (_linha(situacao="respondido", fim_ha_s=20, estado="pausado"), ("equipe", 40)),
+    (_linha(situacao="erro", fim_ha_s=50), ("erro", 10)),
+])
+def test_fase(linha, esperado):
+    assert tr.fase(linha) == esperado
+
+
+@pg
+async def test_mapa_mostra_so_quem_a_ia_atende_agora(ambiente):  # noqa: F811
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(tr.api)
+    pool = banco._pool
+    esc = await pool.fetchval("insert into agentesia_escritorios (nome) values ('Tempo Real') returning id")
+    canal = await pool.fetchval("insert into agentesia_canais (id_escritorio, numero_normalizado) values ($1, $2) returning id",
+                                esc, "5531" + str(uuid.uuid4().int)[:9])
+    agente = await pool.fetchval("insert into agentesia_agentes (id_escritorio, id_canal, nome, produto, situacao) "
+                                 "values ($1, $2, 'Júlia', 'catalogo', 'ativo') returning id", esc, canal)
+
+    async def lead(nome, *, turno=None, inicio=0, fim=None, espera=None, modo="producao"):
+        ct = await pool.fetchval("insert into agentesia_contatos (id_escritorio, nome, telefone_normalizado) values ($1, $2, $3) returning id",
+                                 esc, nome, "5531" + str(uuid.uuid4().int)[:9])
+        l = await pool.fetchval("insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, responder_apos) "
+                                "values ($1, $2, $3, $4, now() + make_interval(secs => $5)) returning id", esc, ct, canal, agente, espera)
+        t = None
+        if turno:
+            t = await pool.fetchval("insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, iniciado_em, concluido_em) values "
+                                    "($1, $2, $3, $4, now() - make_interval(secs => $5), now() - make_interval(secs => $6)) returning id",
+                                    esc, l, modo, turno, inicio, fim)
+        return str(l), t
+
+    esperando, _ = await lead("Esperando", espera=20)
+    pensando, _ = await lead("Pensando", turno="processando", inicio=5)
+    enviando, t = await lead("Enviando", turno="processando", inicio=15)
+    respondeu, _ = await lead("Respondeu", turno="respondido", inicio=40, fim=10)
+    await lead("Saiu", turno="respondido", inicio=120, fim=61)
+    await lead("Silêncio", turno="silencio", inicio=8, fim=5)
+    await lead("Laboratório", turno="processando", inicio=5, modo="laboratorio")
+    await lead("Turno preso", turno="processando", inicio=9 * 60)
+    await lead("Espera longa", espera=3600)
+    await pool.execute("insert into agentesia_acoes (id_escritorio, id_lead, id_turno, tipo, chave_unica, dados, proxima_em) "
+                       "values ($1, $2, $3, 'nota', $4, $5::jsonb, now() + interval '1 day')", esc, uuid.UUID(enviando), t,
+                       f"{t}:retomar", json.dumps({"partes": [{"texto": "Oi!"}, {"texto": "Como foi o acidente?"}, {"url": "https://x/a.ogg"}]}))
+    await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, id_turno, autor, tipo, texto, enviada_em) "
+                       "values ($1, $2, $3, 'ia', 'texto', 'Oi!', now())", esc, uuid.UUID(enviando), t)
+
+    assert (await cliente.get("/api/admin/tempo-real")).status_code == 401
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    d = (await cliente.get("/api/admin/tempo-real")).json()
+    meus = {x["id"]: x["fase"] for x in d["leads"] if x["id_escritorio"] == str(esc)}
+    assert meus == {esperando: "esperando", pensando: "pensando", enviando: "enviando", respondeu: "respondeu"}
+    assert str(agente) in {a["id"] for a in d["agentes"]}
+
+    c = (await cliente.get(f"/api/admin/tempo-real/{enviando}")).json()
+    assert (c["vivo"]["partes"], c["vivo"]["total_partes"]) == (1, 3)
+    assert c["a_enviar"] == ["Como foi o acidente?", "[áudio ou arquivo]"]
+    assert [m["texto"] for m in c["mensagens"]] == ["Oi!"]
+    assert (await cliente.get("/api/admin/tempo-real/nao-e-id")).status_code == 404
