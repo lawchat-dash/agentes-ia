@@ -68,7 +68,7 @@ export function TelaCreditos() {
   const caras = useCarregar<Conversas>(`/carteira/conversas?dias=${dias}&ordem=custo&limite=10`, [escritorio, dias]);
   const recargas = useCarregar<Recarga[]>("/carteira/recargas", [escritorio]);
   const [pedir, setPedir] = useState<number | null>(null);
-  const aposPedir = () => { base30.recarregar(); if (dias !== 30) doPeriodo.recarregar(); recargas.recarregar(); };
+  const aposPedir = () => { base30.recarregar(); if (dias !== 30) doPeriodo.recarregar(); recargas.recarregar(); window.dispatchEvent(new Event("agentesia:saldo")); };
   const verRecargas = () => { irPara("recargas"); document.getElementById("cr-detalhes")?.scrollIntoView({ behavior: "smooth", block: "start" }); };
 
   const p = painel.dados;
