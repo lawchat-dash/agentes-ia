@@ -114,7 +114,8 @@ _DURACAO = _re(r"\b(?:quanto tempo|quantos meses|quantos anos|por quanto|ate qua
 # Reteste real (B2184 r29): "você recebe R$ 1.810 por mês no seu trabalho registrado, certo?" + "Sim" virava
 # vinculo_na_data = clt. Pergunta de valor ou de renda não é a pergunta do vínculo.
 _SOBRE_VALOR = _re(r"\b(?:reais|quanto|renda|por mes|valor|salario)\b|\br \d")
-_NAO_E_DO_VINCULO = _re(_DURACAO.pattern + "|" + _SOBRE_VALOR.pattern)
+# 20/12: "sua última carteira assinada antes do acidente terminou em março de 2012, é isso?" + "Sim" também não é.
+_NAO_E_DO_VINCULO = _re(_DURACAO.pattern + "|" + _SOBRE_VALOR.pattern + r"|\bultima (?:vez|carteira)\b")
 # Ordem importa: a primeira regra que casa com a pergunta decide (as mais específicas primeiro).
 REGRAS: tuple[_Regra, ...] = (
     # Salário-Maternidade (só valem onde estes fatos estão no esquema). "Já recebeu o salário-maternidade por este
@@ -145,8 +146,11 @@ REGRAS: tuple[_Regra, ...] = (
     # Só vale onde recebe_beneficio está no esquema (famílias BPC); no Auxílio-Acidente cai na regra seguinte.
     # "Você já tem advogado cuidando desse pedido do BPC?" cita o BPC mas é a pergunta do advogado (28/11: o "não" virava
     # recebe_beneficio=nenhum e o advogado nunca era gravado).
+    # 20/12 (Frederico b25aa6e2): "chegou a ser pago e depois parou, ou o pedido ainda está aguardando?" + "não" não diz
+    # qual das duas situações: gravava "não recebe nada" de quem teve o BPC travado.
     _Regra("recebe_beneficio", _re(r"\b(?:beneficio\w*|bpc|loas|pensao|bolsa familia)\b"), valores={"nao": "nenhum"},
-           nao_se=_re(rf"\b{ADVOGADO}")),
+           nao_se=_re(rf"\b{ADVOGADO}|\b(?:pag[oa]|receb\w+)\b.*\b(?:parou|cortad\w*|cessad\w*|suspens\w*|bloquead\w*|"
+                      r"travou)\b.*\bou (?:\w+ ){0,3}(?:ainda|aguard\w*|esper\w*|analise|nunca)\b")),
     _Regra("aposentado", _re(r"\baposentad\w*|\baposentadoria\w*")),
     _Regra("tem_advogado_no_caso", _re(rf"\b{ADVOGADO}|\bescritorio\w* (?:cuidando|olhando)|\bprocesso\b.*\bcaso\b")),
     _Regra("seguro_desemprego", _re(r"\bseguro desemprego\b")),

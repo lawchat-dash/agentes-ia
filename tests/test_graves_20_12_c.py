@@ -1,0 +1,361 @@
+"""Erros graves da auditoria de 20/12, frente do vínculo e do período de graça (falas reais, anonimizadas):
+- conta fechada em "não coberta": a IA não pergunta mais datas e o lead não ouve "Vamos lá." (da2ca07a, a1506d21);
+- nunca teve carteira, ou saiu anos antes do acidente: não vai ao Closer (2dead6cb, 45f5c908);
+- BPC que era pago e travou não é pedido novo (b25aa6e2);
+- acidente antigo sem documento não encerra com outro acidente recente em aberto (d07c05fe);
+- carteira assinada na data não é "não coberta", e quem corrige isso volta à qualificação (38364377);
+- ida ao Período de Graça cancelada não deixa o anúncio dela na resposta (ad78a00e)."""
+from __future__ import annotations
+
+import pytest
+
+from app.cerebro import catalogo, resposta_curta, turno
+from app.cerebro.extrator import normalizar
+from app.modelo import ModeloFalso
+from tests.test_qualifica_14_12 import TROCAS, conteudos, entrada, extrai, produto, resposta, textos, tipos
+
+PASSA = resposta(TROCAS["closer"], "Posso te explicar como funciona o Auxílio-Acidente?", transferir="closer")
+BASE = {"sequela": "sim", "documento_medico": "sim", "tem_advogado_no_caso": "nao"}
+FORA = {**BASE, "vinculo_na_data": "mei_autonomo_ci", "demissao_ano": 2021, "demissao_mes": 5, "acidente_ano": 2025,
+        "acidente_mes": 11}
+
+
+@pytest.fixture(autouse=True)
+def calculadora(monkeypatch):
+    original = catalogo.ProdutoCatalogo.ferramentas_do_papel
+    monkeypatch.setattr(catalogo.ProdutoCatalogo, "ferramentas_do_papel", lambda self, papel: {
+        **original(self, papel), "calculadora": papel in ("sdr", "periododegraca")})
+
+
+def ia(t):
+    return {"autor": "você", "texto": t}
+
+
+def lead(t):
+    return {"autor": "lead", "texto": t}
+
+
+async def roda(novas, *respostas, etapa="periododegraca", fatos=None, historico=None, extraidos=(), prod=None):
+    respostas = respostas if len(respostas) > 1 else respostas * 2
+    modelo = ModeloFalso({"extrator": extrai(*extraidos), "etapa": list(respostas)})
+    saida = await turno.processar(modelo, entrada(novas, etapa=etapa, fatos=fatos, historico=historico, prod=prod))
+    return saida, modelo
+
+
+def travas(saida):
+    return {g["codigo"] for r in saida.reprovacoes for g in r}
+
+
+# ------------------------------------------------------------------ da2ca07a: conta fechada, sem mais datas
+@pytest.mark.parametrize("pergunta", [
+    "Entendi. Para conferir o período entre seu último emprego e o acidente, em que mês e ano você começou a pagar o MEI?",
+    "Certo. Em que dia e mês de 2025 aconteceu o acidente?",
+    "Qual foi o dia de novembro de 2025 em que aconteceu o acidente?",
+    "Depois desse emprego, você recebeu seguro-desemprego?"])
+async def test_conta_fechada_nao_pergunta_mais_datas(pergunta):
+    nega = resposta("Pelas datas, você não estava coberto pelo INSS quando o acidente aconteceu.", transferir="desqualificado")
+    saida, modelo = await roda(["tava em dia"], resposta(pergunta), nega, fatos=FORA)
+    assert "periodo_fora_sem_desqualificar" in travas(saida)
+    assert "não coberta pelas datas" in conteudos(modelo)[1] and saida.etapa_depois == "desqualificado"
+
+
+@pytest.mark.parametrize("texto,fatos", [
+    ("O Auxílio-Acidente é um valor pago todo mês a quem ficou com sequela. Ficou claro?", {}),
+    ("Claro, fico no aguardo.", {}),
+    ("Além do emprego, você contribuiu para o INSS por conta própria nessa época?", {}),
+    ("Na época, você estava trabalhando quando o acidente aconteceu?", {}),
+    # A conta não fechou, ou outra coisa cobre o lead: a pergunta de data é legítima.
+    ("Em que mês de 2025 aconteceu o acidente?", {"demissao_ano": 2024, "acidente_mes": None}),
+    ("Em que mês e ano você saiu desse emprego?", {"demissao_ano": None, "demissao_mes": None, "demissao_ha_muitos_anos": "sim"}),
+    ("Em que mês e ano você saiu desse emprego?", {"vinculo_na_data": "clt"}),
+    ("Em que mês e ano você saiu desse emprego?", {"vinculo_na_data": "desempregado", "auxilio_doenca": "sim"}),
+    ("Em que mês e ano você saiu desse emprego?", {"demissao_meses_antes_do_acidente": 5})])
+async def test_resposta_boa_no_periodo_de_graca_nao_e_barrada(texto, fatos):
+    fatos = {k: v for k, v in {**FORA, **fatos}.items() if v is not None}
+    saida, _ = await roda(["o que é auxílio-acidente?"], resposta(texto), fatos=fatos)
+    assert "periodo_fora_sem_desqualificar" not in travas(saida)
+
+
+# ------------------------------------------------------------------ a1506d21: "Vamos lá." sem pergunta
+DISSE_2018 = {**BASE, "vinculo_na_data": "mei_autonomo_ci", "demissao_ano": 2018, "acidente_ano": 2022, "acidente_mes": 4}
+CONFERE_2018 = "Só pra eu não errar: sua última carteira assinada antes do acidente terminou em 2018, é isso?"
+
+
+async def test_conta_fechada_sem_pergunta_confere_a_data_e_encerra():
+    saida, _ = await roda(["Sim"], resposta("Vamos seguir, Sergio."), fatos=DISSE_2018, historico=[
+        ia(turno.TEXTO_SEM_O_BARRADO), lead("Nao"), ia("Posso seguir com o próximo passo do seu caso?")])
+    assert textos(saida)[-1] == CONFERE_2018 and saida.etapa_depois == "periododegraca"
+    depois, _ = await roda(["Sim"], resposta("Vamos lá."), fatos=DISSE_2018, historico=[ia(CONFERE_2018)])
+    assert depois.etapa_depois == "desqualificado" and turno.EXPLICACAO_NAO_COBERTO in " ".join(textos(depois))
+
+
+async def test_confirmacao_nao_passa_por_cima_da_decisao_da_ia_nem_da_duvida():
+    for novas, resp in ((["Não, foi em 2021 que saí"], "Vamos lá."), (["Sim, mas pago o INSS?"], "Vamos lá."),
+                        (["Sim"], "E você pagou o carnê nessa época?")):
+        saida, _ = await roda(novas, resposta(resp), fatos=DISSE_2018, historico=[ia(CONFERE_2018)])
+        assert saida.etapa_depois != "desqualificado", novas
+
+
+async def test_sem_saber_da_contribuicao_nao_confere_nem_encerra():
+    fatos = {**DISSE_2018, "vinculo_na_data": "desempregado"}
+    saida, _ = await roda(["Sim"], resposta("Vamos seguir."), fatos=fatos)
+    assert "periodo_fora_sem_desqualificar" not in travas(saida) and CONFERE_2018 not in textos(saida)
+
+
+def test_mes_do_registro_nao_e_o_mes_do_acidente():
+    fatos = {"acidente_mes": 4, "acidente_ano": 2022}
+    for pergunta in ("Em que mês foi o seu último registro em carteira?", "Em que mês de 2018 terminou o registro?"):
+        assert not turno._pergunta_de_dado_informado([pergunta], fatos, ["Ok"])
+    assert turno._pergunta_de_dado_informado(["Em que mês aconteceu o acidente?"], fatos, ["Ok"])
+
+
+# ------------------------------------------------------------------ 2dead6cb: nunca teve carteira
+SEM_CARTEIRA = {**BASE, "vinculo_na_data": "mei_autonomo_ci", "acidente_ano": 2025, "acidente_mes": 4, "auxilio_doenca": "nao"}
+
+
+def marca(novas, pergunta, fatos=None):
+    e = entrada(novas, etapa="periododegraca", historico=[ia(pergunta)])
+    return turno._sem_carteira_antes(e, turno.Saida(fatos_depois=dict(fatos or {})))
+
+
+@pytest.mark.parametrize("fala,pergunta", [
+    ("Nunca trabalhou de carteira assinada", turno.PERGUNTA_SAIDA_DO_PERIODO),
+    ("ele nunca foi registrado", "Me conta como era o trabalho dele"),
+    ("Não", "E antes do acidente, ele já trabalhou de carteira assinada?"),
+    ("nunca", turno.PERGUNTA_SAIDA_DO_PERIODO)])
+def test_nunca_teve_carteira_dito_por_outra_pessoa(fala, pergunta):
+    assert marca([fala], pergunta)
+
+
+@pytest.mark.parametrize("fala,pergunta", [
+    ("Não", "Somando todos os empregos, você já trabalhou de carteira assinada por mais de 10 anos?"),
+    ("Não", "Você já trabalhou de carteira assinada e recebeu seguro-desemprego?"),
+    ("Não", turno.PERGUNTA_SAIDA_DO_PERIODO), ("Não tenho certeza", "Você já trabalhou de carteira assinada?"),
+    ("Não, foi em 2010", "Você já trabalhou de carteira assinada?"), ("Nao faço ideia", "Você já trabalhou de carteira assinada?"),
+    ("Não", "Você já tem advogado cuidando desse pedido?"), ("nunca recebi nada do INSS", "Você recebeu auxílio-doença?")])
+def test_outro_nao_nao_vira_nunca_teve_carteira(fala, pergunta):
+    assert not marca([fala], pergunta)
+
+
+async def test_nunca_teve_carteira_nao_vai_ao_closer():
+    historico = [ia(turno.PERGUNTA_SAIDA_DO_PERIODO)]
+    saida, _ = await roda(["Nunca trabalhou de carteira assinada"], PASSA, fatos=SEM_CARTEIRA, historico=historico)
+    assert saida.etapa_depois == "desqualificado" and "Maravilha" not in " ".join(textos(saida))
+    assert "periodo_nao_cobre" in travas(saida) and "cobertura do INSS" in " ".join(textos(saida))
+
+
+async def test_sem_registro_com_patrao_vai_para_a_equipe_e_nao_para_o_desqualificado():
+    fatos = {**SEM_CARTEIRA, "vinculo_na_data": "empregado_sem_registro"}
+    saida, _ = await roda(["Nunca trabalhei de carteira assinada"], PASSA, fatos=fatos)
+    assert saida.etapa_depois == "periododegraca" and saida.motivo_estado == "sinal:analise_humana"
+    assert "Maravilha" not in " ".join(textos(saida))
+
+
+@pytest.mark.parametrize("extra", [{"vinculo_na_data": "rural", "documentos_rurais": "sim"},
+                                   {"vinculo_na_data": "desempregado", "auxilio_doenca": "sim"},
+                                   {"vinculo_na_data": "desempregado", "demissao_meses_antes_do_acidente": 5}])
+async def test_quem_esta_coberto_continua_indo_ao_closer(extra):
+    saida, _ = await roda(["Sim"], PASSA, fatos={**SEM_CARTEIRA, **extra})
+    assert saida.etapa_depois == "closer"
+
+
+# ------------------------------------------------------------------ 45f5c908: a data da saída veio na foto da carteira
+FOTO = ("[O lead enviou uma imagem. O que dá para ver:]\nContrato de trabalho na carteira. Data de admissão: 24 de setembro de "
+        "2011. Data de saída: 27 de março de 2012.")
+MEI_2026 = {**BASE, "vinculo_na_data": "mei_autonomo_ci", "ja_foi_clt": "sim", "acidente_ano": 2026, "acidente_mes": 8,
+            "seguro_desemprego": "nao_sabe"}
+CONFERE_2012 = "Só pra eu não errar: sua última carteira assinada antes do acidente terminou em março de 2012, é isso?"
+
+
+async def test_saida_lida_na_foto_e_confirmada_e_so_entao_encerra():
+    perguntou = [ia("Quando foi a última vez que você trabalhou de carteira assinada antes do acidente?")]
+    saida, _ = await roda([FOTO], PASSA, fatos=MEI_2026, historico=perguntou, extraidos=[
+        ("demissao_ano", 2012, "27 de março de 2012"), ("demissao_mes", 3, "27 de março de 2012")])
+    assert saida.etapa_depois == "periododegraca" and textos(saida)[-1] == CONFERE_2012
+    assert saida.fatos_depois.get("demissao_ano") in (None, "")                 # a foto sozinha não vira fato
+    fatos = {**MEI_2026, turno.MARCA_SAIDA_DA_IMAGEM: saida.fatos_depois[turno.MARCA_SAIDA_DA_IMAGEM]}
+    depois, _ = await roda(["Sim"], PASSA, fatos=fatos, historico=[ia(CONFERE_2012)])
+    assert depois.fatos_depois["demissao_ano"] == 2012 and depois.etapa_depois == "desqualificado"
+
+
+async def test_lead_corrige_a_data_da_foto_e_segue():
+    fatos = {**MEI_2026, turno.MARCA_SAIDA_DA_IMAGEM: {"demissao_ano": 2012, "demissao_mes": 3}}
+    saida, _ = await roda(["Não, saí do último em abril de 2026"], PASSA, fatos=fatos, historico=[ia(CONFERE_2012)], extraidos=[
+        ("demissao_ano", 2026, "abril de 2026"), ("demissao_mes", 4, "abril de 2026")])
+    assert saida.etapa_depois == "closer"
+
+
+async def test_data_dita_pelo_lead_tambem_e_conferida_uma_vez():
+    saida, _ = await roda(["Pode"], PASSA, fatos=FORA)
+    assert saida.etapa_depois == "periododegraca" and "terminou em maio de 2021, é isso?" in textos(saida)[-1]
+    fatos = {**FORA, turno.MARCA_SAIDA_CONFERIDA: True}
+    duvida, _ = await roda(["não lembro direito"], PASSA, fatos=fatos, historico=[ia(textos(saida)[-1])])
+    assert duvida.etapa_depois == "periododegraca" and duvida.motivo_estado == "sinal:analise_humana"   # sem certeza: equipe
+
+
+def test_pergunta_do_seguro_nao_e_a_pergunta_da_data():
+    def falta(pergunta):
+        e = entrada(["Nem me lembro"], etapa="periododegraca", historico=[ia(pergunta)])
+        return turno._falta_no_periodo_de_graca(e, turno.Saida(fatos_depois=dict(MEI_2026)))
+
+    assert falta("Depois que você saiu do último emprego de carteira assinada, recebeu seguro-desemprego?") \
+        == turno.PERGUNTA_SAIDA_DO_PERIODO
+    assert falta("Quando foi a última vez que você trabalhou de carteira assinada antes do acidente?") is None
+
+
+# ------------------------------------------------------------------ b25aa6e2: o BPC era pago e travou
+def _nao(pergunta):
+    lidos = resposta_curta.resolver([ia(pergunta)], ["ainda", "não"], {"recebe_beneficio"}, normalizar)
+    return [(f.chave, f.valor) for f in lidos]
+
+
+def test_nao_a_duas_situacoes_do_bpc_nao_grava_nenhum():
+    assert not _nao("O BPC do Gustavo chegou a ser pago e depois parou, ou o pedido ainda está aguardando?")
+    assert not _nao("O Gustavo já recebia o BPC e parou de receber, ou o pedido ainda está aguardando?")
+    for boa in ("Hoje ele recebe algum benefício, como aposentadoria ou pensão?", "O Gustavo já chegou a receber o BPC alguma vez?",
+                "Ele já recebeu algum benefício que foi cortado ou suspenso?"):
+        assert _nao(boa) == [("recebe_beneficio", "nenhum")], boa
+
+
+@pytest.mark.parametrize("fatos,vale", [({"pedido_bpc": "cortado"}, True), ({"recebe_beneficio": "beneficio_parado"}, True),
+                                        ({"pedido_bpc": "negado"}, False),
+                                        ({"pedido_bpc": "em_analise", "recebe_beneficio": "beneficio_parado"}, False)])
+def test_bpc_parado_fala_em_voltar_a_receber(fatos, vale):
+    linha = turno._linha_do_pedido_bpc(produto("bpc-loas"), turno.Saida(fatos_depois=fatos), "sdr")
+    assert linha and ("voltar a receber" in linha) is vale
+    assert turno._linha_do_pedido_bpc(produto("bpc-loas"), turno.Saida(fatos_depois={"recebe_beneficio": "nenhum"}), "sdr") is None
+
+
+def test_guias_do_extrator_citam_o_beneficio_travado():
+    for chave in ("recebe_beneficio", "pedido_bpc"):
+        assert "travou" in catalogo.GUIA_DA_QUALIFICACAO[chave] and "já recebia = vazio" in catalogo.GUIA_DA_QUALIFICACAO[chave]
+
+
+# ------------------------------------------------------------------ d07c05fe: dois acidentes, um antigo e um recente
+ANTIGO = {"acidente_ano": 1998, "sequela": "sim", "documento_medico": "nao", "vinculo_na_data": "clt", "tem_advogado_no_caso": "nao"}
+DEDO = "E outra coisa, o ano passado eu quebrei o dedo do pé."
+NEGA_DOC = resposta("Sem documento médico daquela época, não vamos conseguir seguir com esse pedido.", transferir="desqualificado")
+
+
+async def test_acidente_recente_em_aberto_segura_a_desqualificacao_uma_vez():
+    saida, modelo = await roda([DEDO], NEGA_DOC, etapa="closer", fatos=ANTIGO)
+    assert saida.etapa_depois == "closer" and textos(saida) == [turno.PERGUNTA_OUTRO_ACIDENTE]
+    assert "outro acidente, mais recente" in conteudos(modelo)[0]
+    fatos = {**ANTIGO, catalogo.MARCA_OUTRO_ACIDENTE: "perguntado"}
+    historico = [lead(DEDO), ia(turno.PERGUNTA_OUTRO_ACIDENTE)]
+    nao, _ = await roda(["Não"], NEGA_DOC, etapa="closer", fatos=fatos, historico=historico)
+    assert nao.fatos_depois[catalogo.MARCA_OUTRO_ACIDENTE] == "fechado"
+    assert catalogo.motivo_de_desqualificar(produto().config, nao.fatos_depois)[0] == "documento_medico"
+    sim, _ = await roda(["Sim, registrado, e ainda dói"], resposta("Entendi. Em que mês foi?"), etapa="closer", fatos=fatos,
+                        historico=historico)
+    assert sim.fatos_depois[catalogo.MARCA_OUTRO_ACIDENTE] == "segue" and sim.etapa_depois == "closer"
+    assert catalogo.motivo_de_desqualificar(produto().config, sim.fatos_depois) is None
+
+
+@pytest.mark.parametrize("fala,vale", [
+    (DEDO, True), ("Esse ano eu caí da escada no serviço", True), ("Faz uns 3 meses que sofri outro acidente", True),
+    ("Caí em 1998 e ano passado piorou", False), ("Em 1998 eu caí. O ano passado fiz exame", False),
+    ("Meu filho quebrou o braço o ano passado", False), ("ano passado eu quase caí", False),
+    ("me machuquei faz 28 anos e esse ano piorou", False), ("o ano passado meu advogado sumiu", False)])
+def test_o_que_conta_como_outro_acidente(fala, vale):
+    assert bool(turno._conta_outro_acidente([fala], 2006)) is vale
+
+
+def test_acidente_antigo_sem_documento_continua_desqualificando():
+    assert catalogo.sem_documento_desqualifica({}, ANTIGO)
+    assert catalogo.sem_documento_desqualifica({}, {**ANTIGO, catalogo.MARCA_OUTRO_ACIDENTE: "fechado"})
+    assert not catalogo.sem_documento_desqualifica({}, {**ANTIGO, catalogo.MARCA_OUTRO_ACIDENTE: "aberto"})
+    # Opção do escritório (Coelho): vale mesmo com o outro acidente.
+    assert catalogo.sem_documento_desqualifica({"desqualifica_sem_documento_medico": True},
+                                               {**ANTIGO, catalogo.MARCA_OUTRO_ACIDENTE: "aberto"})
+
+
+# ------------------------------------------------------------------ 38364377: carteira assinada na data
+NEGA = resposta("Pelas datas, você não estava coberta pelo INSS quando o acidente aconteceu.", transferir="desqualificado")
+
+
+@pytest.mark.parametrize("extra", [{"vinculo_na_data": "clt", "demissao_ano": 1980},
+                                   {"auxilio_doenca": "sim", "demissao_ano": 1980}])
+async def test_data_velha_nao_vence_a_carteira_nem_o_auxilio_doenca(extra):
+    fatos = {**BASE, "acidente_ano": 2013, "acidente_mes": 3, **extra}
+    saida, _ = await roda(["Sim"], NEGA, fatos=fatos)
+    assert saida.etapa_depois == "periododegraca" and textos(saida) == [turno.PERGUNTA_REGISTRO_NO_DIA]
+
+
+async def test_registro_confirmado_e_a_ia_insiste_vai_para_a_equipe():
+    fatos = {**BASE, "acidente_ano": 2013, "vinculo_na_data": "clt"}
+    saida, _ = await roda(["Sim"], NEGA, fatos=fatos, historico=[ia(turno.PERGUNTA_REGISTRO_NO_DIA)])
+    assert saida.motivo_estado == "sinal:analise_humana" and "coberta" not in " ".join(textos(saida))
+
+
+def test_mei_com_auxilio_doenca_continua_na_conta_das_datas():
+    e = entrada(["Sim"], etapa="periododegraca")
+    assert turno._periodo_sem_conta(e, produto(), turno.Saida(fatos_depois={**FORA, "auxilio_doenca": "sim"}), None) is None
+
+
+COMO_NAO = "Como não? Eu estava trabalhando de carteira assinada"
+CLT_NOVO = [("vinculo_na_data", "clt", "Eu estava trabalhando de carteira assinada")]
+DESCULPA = resposta("Entendo. Desculpe pela confusão: pelo que você contou, estava trabalhando de carteira assinada.")
+
+
+async def test_desqualificado_que_corrige_o_vinculo_volta_com_o_proximo_passo():
+    fatos = {**BASE, "acidente_ano": 2013, "acidente_mes": 3, "auxilio_doenca": "sim"}
+    historico = [ia("Posso te explicar como funciona o Auxílio-Acidente?"), lead("Sim"), ia(TROCAS["desqualificado"])]
+    saida, _ = await roda([COMO_NAO], DESCULPA, etapa="desqualificado", fatos=fatos, historico=historico, extraidos=CLT_NOVO)
+    assert saida.etapa_depois == "sdr" and "volta_ao_sdr_pelo_vinculo" in tipos(saida)
+    assert textos(saida)[-1].endswith("Posso te explicar como funciona o Auxílio-Acidente?")
+    sem_advogado = {k: v for k, v in fatos.items() if k != "tem_advogado_no_caso"}
+    saida, _ = await roda([COMO_NAO], DESCULPA, etapa="desqualificado", fatos=sem_advogado, historico=historico, extraidos=CLT_NOVO)
+    assert saida.etapa_depois == "sdr" and "advogado" in textos(saida)[-1]
+
+
+async def test_desqualificado_com_outro_motivo_na_ficha_nao_volta():
+    for motivo in ({"aposentado": "sim"}, {"ja_foi_clt": "nao"}, {turno.MARCA_VOLTOU_AO_SDR: True}):
+        fatos = {**BASE, "acidente_ano": 2013, **motivo}
+        saida, _ = await roda([COMO_NAO], DESCULPA, etapa="desqualificado", fatos=fatos,
+                              historico=[ia(TROCAS["desqualificado"])], extraidos=CLT_NOVO)
+        assert saida.etapa_depois == "desqualificado" and "volta_ao_sdr_pelo_vinculo" not in tipos(saida), motivo
+
+
+async def test_volta_recusada_sem_motivo_na_ficha_vai_para_a_equipe():
+    volta = resposta("Entendi. Vamos seguir com a sua qualificação.", transferir="sdr")
+    fatos = {**BASE, "acidente_ano": 2013, "vinculo_na_data": "clt"}
+    historico = [ia(TROCAS["desqualificado"])]
+    saida, _ = await roda(["Deixa pra lá obrigada"], volta, etapa="desqualificado", fatos=fatos, historico=historico)
+    assert saida.motivo_estado == "sinal:analise_humana"
+    com_motivo, _ = await roda(["ok"], volta, etapa="desqualificado", fatos={**fatos, "aposentado": "sim"}, historico=historico)
+    assert com_motivo.motivo_estado != "sinal:analise_humana"
+
+
+# ------------------------------------------------------------------ ad78a00e: anúncio do período de graça que não existe
+ANUNCIA = resposta(TROCAS["periododegraca"], transferir="periododegraca")
+CLT = {**BASE, "vinculo_na_data": "clt", "acidente_ano": 2025, "acidente_mes": 4, "auxilio_doenca": "nao", "nome": "Ester"}
+CONVITE = [ia(TROCAS["closer"]), ia("Posso te explicar como funciona o Auxílio Acidente?"), lead("Pode sim"),
+           ia(TROCAS["periododegraca"])]
+
+
+async def test_anuncio_do_periodo_cancelado_sai_e_o_aceite_leva_ao_closer():
+    saida, _ = await roda(["Sim, tudo bem"], ANUNCIA, etapa="sdr", fatos=CLT, historico=CONVITE)
+    assert TROCAS["periododegraca"] not in " ".join(textos(saida)) and saida.etapa_depois == "closer"
+    assert any("valor pago todo mês" in t for t in textos(saida)) and textos(saida)[-1].endswith("?")
+
+
+async def test_anuncio_cancelado_com_pergunta_faltando_pergunta():
+    fatos = {k: v for k, v in CLT.items() if k != "tem_advogado_no_caso"}
+    saida, _ = await roda(["Sim, tudo bem"], resposta("Sinto muito pelas dores. " + TROCAS["periododegraca"],
+                                                      transferir="periododegraca"), etapa="sdr", fatos=fatos, historico=CONVITE)
+    assert saida.etapa_depois == "sdr" and TROCAS["periododegraca"] not in " ".join(textos(saida))
+    assert "Sinto muito pelas dores." in " ".join(textos(saida)) and "advogado" in textos(saida)[-1]
+
+
+async def test_sem_aceite_do_convite_nao_vai_ao_closer():
+    saida, _ = await roda(["ainda dói muito"], ANUNCIA, etapa="sdr", fatos=CLT, historico=[ia("Ficou com alguma limitação?")])
+    assert textos(saida)[-1] == "Posso te explicar como funciona o Auxílio-Acidente?"
+    recusou, _ = await roda(["não quero mais, vou pensar"], ANUNCIA, etapa="sdr", fatos=CLT, historico=CONVITE)
+    assert recusou.etapa_depois != "closer" and recusou.mensagens
+
+
+async def test_ida_ao_periodo_de_graca_de_quem_precisa_continua_com_a_frase():
+    fatos = {**CLT, "vinculo_na_data": "desempregado"}
+    saida, _ = await roda(["Não"], ANUNCIA, etapa="sdr", fatos=fatos, historico=[ia("Estava de carteira assinada na época?")])
+    assert saida.etapa_depois == "periododegraca" and TROCAS["periododegraca"] in " ".join(textos(saida))

@@ -134,14 +134,16 @@ GUIA_DA_QUALIFICACAO = {
                          "\"no meu nome\" = bpc da criança, a confirmar. Criança ou PcD \"aposentado(a)\" = bpc. \"Quero "
                          "me aposentar\", \"aposentar pelo LOAS\", \"vai me aposentar?\" e \"quero aposentar meu filho\" "
                          "são pedido do BPC, não benefício recebido. bpc ou aposentadoria SÓ se está sendo pago hoje. "
-                         "Cortado, cessado, suspenso, bloqueado ou parou de cair = beneficio_parado. \"Aposentadoria de "
+                         "Cortado, cessado, suspenso, bloqueado, parou de cair, ou já era pago e travou ou está há meses "
+                         "sem vir = beneficio_parado (\"travado\" sem dizer que já recebia = vazio). \"Aposentadoria de "
                          "deficiente\", \"do LOAS\" ou \"auxílio do deficiente\" = bpc (ou beneficio_parado, se parou). "
                          "pensao_morte só com \"por morte\", \"faleceu\" ou \"viúva\" ditos ou confirmados; \"pensão "
                          "do pai dele\" sem morte = vazio; pensão alimentícia nunca é pensao_morte"),
     # BPC P04: quem já recebe o BPC e fala de atrasados ou de revisão não é desqualificado (a equipe olha o caso).
     "pedido_bpc": ("primeiro | negado | cortado | em_analise | na_justica: situação do pedido do BPC de quem vai "
                    "receber, dita pelo lead. primeiro = nunca pediram; negado = pediram e o INSS negou; cortado = "
-                   "recebia e foi cortado, cessado ou suspenso; em_analise = pediram e esperam resposta, perícia ou "
+                   "recebia e foi cortado, cessado ou suspenso, ou travou e está há meses sem vir (\"travado\" sem "
+                   "dizer que já recebia = vazio); em_analise = pediram e esperam resposta, perícia ou "
                    "avaliação social; na_justica = processo do BPC na Justiça (juiz, ação, advogado ou "
                    "Defensoria no processo). Recurso no próprio INSS (recurso, Junta, CRPS, acórdão do Conselho) depois "
                    "de negado ou cortado NÃO é na_justica: continua negado ou cortado. A frase pronta do anúncio (\"especialista "
@@ -760,9 +762,15 @@ def acidente_antigo(fatos: dict[str, Any] | None) -> bool:
     return 1900 < ano <= date.today().year - ANOS_DE_ACIDENTE_ANTIGO
 
 
+# 20/12 (Viana d07c05fe): a ficha guarda um acidente só. O de 1998, sem documento, encerrou o caso de quem também contou
+# "o ano passado eu quebrei o dedo". Com o outro acidente em aberto (turno._outro_acidente), a regra do antigo espera.
+MARCA_OUTRO_ACIDENTE = "_outro_acidente"           # aberto | perguntado | segue | fechado
+
+
 def sem_documento_desqualifica(config: dict[str, Any] | None, fatos: dict[str, Any] | None) -> bool:
     """Sem documento médico desqualifica: opção do agente ligada ou acidente antigo (todo Auxílio-Acidente)."""
-    return desqualifica_sem_documento_medico(config) or acidente_antigo(fatos)
+    return desqualifica_sem_documento_medico(config) or (
+        acidente_antigo(fatos) and (fatos or {}).get(MARCA_OUTRO_ACIDENTE) in (None, "", "fechado"))
 
 
 def motivo_vale(config: dict[str, Any] | None, chave: str, valor: Any, fatos: dict[str, Any]) -> bool:
@@ -1341,7 +1349,7 @@ REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
 - Criança que não trabalhava na época não era segurada.
 - Documento médico é o da época, não exame de hoje; não diga que recebeu documento que não veio.
 - Auxílio-doença não é requisito (nem do rural). "Não tenho sequela" ou "só cicatriz": pergunte uma vez se limita
-  algo. Período de graça: nunca cite 12, 24 ou 36 meses nem a conta.
+  algo. Período de graça: nunca cite 12, 24 ou 36 meses nem a conta; basta mês e ano, nunca o dia.
 - Quem já recebe auxílio-acidente não segue (nem revisão ou recálculo); nunca fale em "desaposentar". É pago
   todo mês.
 - Decisões do escritório:
