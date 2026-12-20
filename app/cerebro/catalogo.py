@@ -1354,8 +1354,8 @@ REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
 - O benefício é de quem sofreu o acidente: se o lead fala por outro, pergunte sobre o acidentado, pelo nome.
   O lead se feriu: o caso é dele, mesmo com parente dirigindo. Dois acidentados: pergunte uma vez de qual tratar.
 - Conta acidente de qualquer natureza, sem prazo (trânsito, casa, trabalho, agressão, culpa dele), e doença
-  causada pelo trabalho; não comente culpa. AVC, infarto ou doença só desqualificam se forem o
-  próprio evento; queda por desmaio ou convulsão: siga, a equipe avalia.
+  do trabalho; não comente culpa. AVC, infarto ou doença só desqualificam se forem o
+  próprio evento do pedido; queda por desmaio ou convulsão: siga, a equipe avalia.
 - Mais de um acidente: pergunte uma vez qual deixou a pior limitação e siga com ele (o de quando trabalhava); nunca
   desqualifique por um com o outro em aberto.
 - Criança que não trabalhava na época não era segurada.

@@ -2377,7 +2377,7 @@ class Atendimento:
                     acoes.append({"tipo": "nota", "chave_unica": f"{lead.id}:contrato:nota_corrigir",
                                   "dados": {"texto": "A IA não gerou o contrato porque dados não conferem ("
                                                      + ", ".join(e.campo for e in erros) + "). Ela pediu a correção ao lead."}})
-        if saida.intencoes.get("pediu_link") and saida.etapa_depois == "assinatura":
+        if saida.intencoes.get("pediu_link") and saida.etapa_depois == "assinatura" and saida.estado_lead != "encerrado":
             acoes.append({"tipo": "reenviar_link", "chave_unica": f"{lead.id}:{id_turno}:link", "dados": {}})
         if saida.motivo == "diz_que_assinou":
             acoes.append({"tipo": "verificar_assinatura", "chave_unica": f"{lead.id}:{id_turno}:verificar",

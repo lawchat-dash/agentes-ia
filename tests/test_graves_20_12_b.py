@@ -127,9 +127,10 @@ async def test_doenca_sem_acidente_pergunta_a_causa_uma_vez_e_nao_vai_ao_closer(
                  ia("Você já tem advogado cuidando desse pedido?")]
     fatos = {"acidente_ano": 2018, "vinculo_na_data": "clt", "sequela": "sim", "documento_medico": "sim"}
     sim = passa("Maravilha! Nós podemos te ajudar no seu caso.", "closer")
-    _, saida = await turno_com(["nao"], sim, prod=AA, historico=historico, fatos=fatos)
-    assert saida.etapa_depois == "sdr" and turno.PERGUNTA_DA_CAUSA in textos(saida)
-    assert "Maravilha" not in " ".join(textos(saida))
+    modelo, saida = await turno_com(["nao"], sim, prod=AA, historico=historico, fatos=fatos)
+    # Dono, 20/12: conselho. A IA é orientada uma vez; a passagem seguinte é decisão dela.
+    assert {g["codigo"]: g["orientacao"] for g in saida.reprovacoes[0]}["doenca_sem_acidente"] == turno.ORIENTACAO_DOENCA_SEM_ACIDENTE
+    assert len(saida.reprovacoes) == 2 and saida.etapa_depois == "closer"
     # Respondeu que veio do trabalho ou de uma queda: não prende.
     depois = [*historico, lead("nao"), ia(turno.PERGUNTA_DA_CAUSA)]
     assert not turno._doenca_sem_acidente(ent(["Sim, veio do trabalho"], depois))

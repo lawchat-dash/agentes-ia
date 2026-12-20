@@ -127,7 +127,7 @@ _CARTEIRA_ANTES = _re(rf"\b(?:(?:tinha|havia) trabalhado|chegou a (?:trabalhar|t
                       rf"\bantes d(?:o|esse|este) acidente\b.{{0,40}}\b(?:trabalhou|teve)\b.*{_CARTEIRA}|"
                       rf"\b(?:trabalhou|teve)\b.*{_CARTEIRA}.*\bantes d(?:o|esse|este) acidente\b")
 # "Na época OU antes?", "quando foi a última vez?": o sim ou o não a estas não diz nem uma coisa nem outra.
-_CARTEIRA_SEM_RESPOSTA_CURTA = _re(r"\bultim(?:a vez|o emprego)\b|\bou\b.{0,60}\bantes\b")
+_CARTEIRA_SEM_RESPOSTA_CURTA = _re(r"\bultim(?:a (?:vez|carteira)|o emprego)\b|\bou\b.{0,60}\bantes\b")
 # "Um pouco antes do acidente", "nos 12 meses antes": o "não" é só desse período, não é "nunca teve carteira".
 _CARTEIRA_PERTO = _re(r"\b(?:pouco|logo) antes\b|\b(?:\d+|doze) meses\b|\bultim[oa]s\b")
 _CARTEIRA_NA_DATA = _re(r"\b(?:na|naquela) (?:epoca|data)\b|\bno (?:dia|momento)\b|\bquando\b|\bou\b|\bmeses anteriores\b")

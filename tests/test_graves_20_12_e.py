@@ -179,7 +179,7 @@ async def test_leigo_que_aceita_segue_para_o_contrato(fala):
 async def test_quem_nao_entendeu_de_verdade_continua_segurado():
     _, saida = await turno_com(["Não entendi"], SEGUE,
                                etapa="closer", historico=h(COLETA))
-    assert "trava_nao_entendeu" in tipos(saida) and saida.etapa_depois == "closer"
+    assert "trava_contrato_sem_entender" in tipos(saida) and saida.etapa_depois == "closer"     # para o contrato é falta de aceite
 
 
 @pytest.mark.parametrize("fala", [
