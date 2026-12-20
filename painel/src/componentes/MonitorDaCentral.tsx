@@ -4,15 +4,15 @@
 // com os leads (etapa, termômetro e o que falta); "Ver chat" abre a conversa do lead na própria Central (o mesmo
 // caminho do "Assumir conversa" do sino: /atendimento?lead=<id>) e fecha o pop-up.
 // Do plano Ouro para cima (a rota /api/ao-vivo diz "liberado"); abaixo, o pop-up mostra o aviso do plano.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BotOff, ChevronDown, Headset, LayoutGrid, Lock, MessageCircle, Radio, Repeat, Search, TrendingUp, X } from "lucide-react";
+import { Bell, BotOff, Check, ChevronDown, Clock3, Headset, LayoutGrid, Lock, MessageCircle, Radio, Repeat, Search, TrendingUp, X } from "lucide-react";
 import { api } from "../api";
 import { pedirConversaNaCentral } from "./camadaLawChat";
 import {
-  Barra, ETAPAS, Etapa, FASES, Numero, haQuanto, listaFaltam, useNovidades, useVisivel,
+  ETAPAS, FASES, Numero, haQuanto, useNovidades, useVisivel,
   type Fase, type Lead, type Resposta,
 } from "../telas/AoVivo";
 import "../telas/aoVivo.css";
@@ -20,19 +20,69 @@ import "../telas/aoVivo.css";
 const ORDEM: Record<Fase, number> = { sdr: 1, closer: 2, analise: 2, contratos: 3, assinatura: 4 };
 // Etiqueta de cada etapa, como as da plataforma (dono, 17/12: "o estilo das tags que criamos").
 const ETIQUETA: Record<Fase, string> = {
-  sdr: "📞 SDR", closer: "🛒 COMERCIAL", contratos: "📄 CONTRATO", assinatura: "✍️ ASSINATURA", analise: "🙋 ANÁLISE HUMANA",
+  sdr: "SDR", closer: "Comercial", contratos: "Contrato", assinatura: "Assinatura", analise: "Análise humana",
 };
 const PROXIMA: Record<Fase, string> = { sdr: "a Proposta", closer: "o Contrato", contratos: "a Assinatura", assinatura: "o contrato assinado", analise: "a próxima etapa" };
 
-/** Mensagem do momento do lead, embaixo da barra (dono, 17/12: "mensagem interativa ali na porcentagem"). */
-function dicaDoLead(l: Lead): { texto: string; tom: string } {
-  if (l.situacao_ia === "desativada") return { texto: "🤖 IA desativada: a equipe precisa assumir", tom: "alerta" };
-  if (!l.faltam.length) return { texto: `✨ Etapa completa: pronto para ${PROXIMA[l.fase]}`, tom: "pronto" };
-  if (l.faltam.length === 1) return { texto: `🎯 Falta só ${l.faltam[0]} para ${PROXIMA[l.fase]}`, tom: "quase" };
-  if ((l.pct ?? 0) >= 60) return { texto: `🔥 Quase lá: faltam ${l.faltam.length} itens`, tom: "quase" };
-  if (l.ultimo_autor === "lead") return { texto: "💬 O lead respondeu: a IA está na vez", tom: "neutro" };
-  return { texto: `🧭 A IA está coletando: ${listaFaltam(l.faltam)}`, tom: "neutro" };
+const ESPERA_DA_IA_MIN = 15;      // com a IA ligada, até aqui é o tempo normal de ela responder
+const minutosDesde = (iso: string | null, agora: number) => (iso ? (agora - new Date(iso).getTime()) / 60000 : 0);
+
+/** O lead falou por último e ninguém respondeu (19/12, dono): na hora, se a IA não está com ele; senão depois de 15 min. */
+function semResposta(l: Lead, agora: number): boolean {
+  return l.ultimo_autor === "lead" && (l.situacao_ia !== "ativa" || minutosDesde(l.ultima_em, agora) >= ESPERA_DA_IA_MIN);
 }
+
+/** Recado do lead, só quando há algo a dizer; o que falta já aparece nas etiquetas. */
+function recadoDoLead(l: Lead, agora: number): { texto: string; tom: "pronto" | "alerta" | "neutro" } | null {
+  if (semResposta(l, agora)) {
+    const quem = l.situacao_ia === "desativada" ? "IA desativada: lead" : l.situacao_ia === "com_a_equipe" ? "Com a equipe: lead" : "Lead";
+    return { texto: `${quem} sem resposta ${haQuanto(l.ultima_em, agora)}`, tom: "alerta" };
+  }
+  if (l.situacao_ia === "desativada") return { texto: l.ultimo_autor === "humano" ? "IA desativada: a equipe está atendendo" : "IA desativada: a equipe precisa assumir", tom: "neutro" };
+  if (l.pct !== null && !l.faltam.length) return { texto: `Pronto para ${PROXIMA[l.fase]}`, tom: "pronto" };
+  return null;
+}
+
+/** Cartão do lead (Ao vivo e Follow-up). O anel em volta do emoji é o % da etapa, na cor da etiqueta dela.
+ * 19/12 (dono): cartões arredondados no lugar da lista corrida. */
+function CartaoLead({ l, ordem, aberto = false, novo = false, alerta = false, etiquetas, children, rodape, aoAbrir }: {
+  l: Lead; ordem: number; aberto?: boolean; novo?: boolean; alerta?: boolean; etiquetas?: ReactNode; children?: ReactNode; rodape: ReactNode; aoAbrir: () => void;
+}) {
+  const pct = l.pct ?? 0;
+  return (
+    <motion.article initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: .24, delay: Math.min(ordem, 10) * .03, ease: [.22, 1, .36, 1] }}
+      className={`aov-cartao e-${l.fase}${aberto ? " on" : ""}${novo ? " novo" : ""}${alerta ? " sem-resposta" : ""}`}>
+      <div className="aov-cartao-topo">
+        <span className="aov-cartao-anel" title={`${ETAPAS[l.fase].nome}: ${pct}% da etapa`}>
+          <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" />
+            <motion.circle cx="22" cy="22" r="20" className="cheio" pathLength={100} initial={{ strokeDasharray: "0 100" }}
+              animate={{ strokeDasharray: `${pct} 100` }} transition={{ duration: .7, ease: [.22, 1, .36, 1] }} /></svg>
+          <span aria-hidden="true">{ETAPAS[l.fase].emoji}</span>
+        </span>
+        <div className="aov-cartao-quem">
+          <b title={l.nome}>{l.nome}</b>
+          <span className="aov-tags"><span className={`aov-tag e-${l.fase}`}>{ETIQUETA[l.fase]}</span>{etiquetas}</span>
+        </div>
+        {l.pct !== null && <strong className={pct >= 100 ? "completo" : ""}><Numero valor={pct} />%</strong>}
+      </div>
+      {children}
+      {l.faltam.length > 0 && (
+        <div className="aov-cartao-falta"><small>Falta</small>
+          {l.faltam.slice(0, 3).map((f) => <span key={f}>{f}</span>)}
+          {l.faltam.length > 3 && <span title={l.faltam.slice(3).join(", ")}>+{l.faltam.length - 3}</span>}
+        </div>
+      )}
+      <footer><small>{rodape}</small><button type="button" onClick={aoAbrir}><MessageCircle size={14} /> Ver chat</button></footer>
+    </motion.article>
+  );
+}
+
+function Recado({ l, agora }: { l: Lead; agora: number }) {
+  const r = recadoDoLead(l, agora);
+  return r && <p className={`aov-cartao-recado tom-${r.tom}`}>{r.tom === "pronto" ? <Check size={14} /> : r.tom === "alerta" ? <Clock3 size={14} /> : <BotOff size={14} />}{r.texto}</p>;
+}
+
 type Filtro = "todos" | "potencial" | "desativada";
 const TITULO: Record<Filtro, string> = { todos: "Ao vivo com a IA", potencial: "Leads com potencial", desativada: "IA desativada" };
 // Potencial (dono, 17/12): quem está do Closer para frente (Proposta, Dados do contrato e Assinatura), para a equipe
@@ -211,7 +261,15 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
     return todos
       .filter((l) => (filtro === "todos" || (filtro === "potencial" ? ePotencial(l) : l.situacao_ia === "desativada"))
         && (fase === "todas" || l.fase === fase) && (!termo || `${l.nome} ${l.telefone ?? ""}`.toLowerCase().includes(termo)))
-      .sort((a, b) => (ORDEM[b.fase] - ORDEM[a.fase]) || ((b.pct ?? 0) - (a.pct ?? 0)));
+      .sort((a, b) => {
+        // Na aba IA desativada, quem está sem resposta vem primeiro, do que espera há mais tempo para o mais novo.
+        if (filtro === "desativada") {
+          const ea = a.ultimo_autor === "lead", eb = b.ultimo_autor === "lead";
+          if (ea !== eb) return ea ? -1 : 1;
+          if (ea) return (a.ultima_em ?? "").localeCompare(b.ultima_em ?? "");
+        }
+        return (ORDEM[b.fase] - ORDEM[a.fase]) || ((b.pct ?? 0) - (a.pct ?? 0));
+      });
   }, [todos, filtro, fase, busca]);
   const conta = (f: (l: Lead) => boolean) => todos.filter(f).length;
   // A lista desenha 15 cartões por vez e carrega mais ao rolar (dono, 17/12: "a aba está lenta").
@@ -324,41 +382,14 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar }: {
             {((!dados && !erro) || trocando) && [0, 1, 2, 3].map((i) => <div key={i} className="aov-mon-esqueleto" style={{ animationDelay: `${i * .12}s` }}><i /><i /><i /></div>)}
             {dados && !trocando && !leads.length && <div className="aov-vazio">Nenhum lead aqui agora.</div>}
             {!trocando && leads.slice(0, mostrar).map((l, i) => (
-              <motion.div key={`${filtro}-${fase}-${l.id}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: .28, delay: Math.min(i, 10) * .04, ease: [.22, 1, .36, 1] }}
-                className={`aov-mon-lead e-${l.fase} ${leadAberto === l.id ? "on" : ""} ${novos.has(l.id) ? "aov-novo" : ""}`}>
-                <span className="aov-mon-l1">
-                  <span className={`aov-av aov-av-etapa e-${l.fase}`} title={ETAPAS[l.fase].nome}>{ETAPAS[l.fase].emoji}{l.situacao_ia === "desativada" && <i className="aov-av-off" title="IA desativada" />}</span>
-                  <span className="aov-mon-nome">
-                    <b>{l.nome}</b>
-                    {/* etiquetas no estilo das da plataforma (as do CRM): a etapa e, se for o caso, a IA */}
-                    <span className="aov-tags">
-                      <span className={`aov-tag e-${l.fase}`}>{ETIQUETA[l.fase]}</span>
-                      {l.situacao_ia === "desativada" && <span className="aov-tag t-off">🤖 IA DESATIVADA</span>}
-                      {l.situacao_ia === "com_a_equipe" && <span className="aov-tag t-equipe">🙋 COM A EQUIPE</span>}
-                    </span>
-                  </span>
-                  <span className="aov-mon-pct" title="% da etapa"><b className="num"><Numero valor={l.pct ?? 0} />%</b></span>
-                </span>
-                <span className="aov-barra-viva"><Barra fase={l.fase} pct={l.pct} /></span>
-                {l.faltam.length > 0 && (
-                  <span className="aov-faltam">
-                    <small>Falta</small>
-                    {l.faltam.slice(0, 3).map((f) => <span key={f} className="aov-falta-tag">{f}</span>)}
-                    {l.faltam.length > 3 && <span className="aov-falta-tag mais">+{l.faltam.length - 3}</span>}
-                  </span>
-                )}
-                {(() => { const d = dicaDoLead(l); return (
-                  <motion.span className={`aov-dica ${d.tom}`}
-                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: .25 + Math.min(i, 10) * .04 }}>
-                    {d.texto}
-                  </motion.span>
-                ); })()}
-                <span className="aov-mon-l4">
-                  <small>{l.ultimo_autor === "lead" && <span className="aov-espera" />}{l.ultimo_autor === "lead" ? "Lead respondeu " : ""}{haQuanto(l.ultima_em, agora)}</small>
-                  <button className="btn sm" onClick={() => verChat(l)}><MessageCircle size={14} /> Ver chat</button>
-                </span>
-              </motion.div>
+              <CartaoLead key={`${filtro}-${fase}-${l.id}`} l={l} ordem={i} aberto={leadAberto === l.id} novo={novos.has(l.id)} alerta={semResposta(l, agora)} aoAbrir={() => verChat(l)}
+                etiquetas={<>
+                  {l.situacao_ia === "desativada" && <span className="aov-tag t-off">IA desativada</span>}
+                  {l.situacao_ia === "com_a_equipe" && <span className="aov-tag t-equipe">Com a equipe</span>}
+                </>}
+                rodape={semResposta(l, agora) ? "Último a falar: o lead" : `${l.ultimo_autor === "lead" ? "Lead respondeu" : l.ultimo_autor === "humano" ? "Equipe respondeu" : "IA respondeu"} ${haQuanto(l.ultima_em, agora)}`}>
+                <Recado l={l} agora={agora} />
+              </CartaoLead>
             ))}
           </div>
 
@@ -468,20 +499,9 @@ function PopupFollowup({ dados, erro, fechar, lugar }: {
             {!dados && !erro && [0, 1, 2].map((i) => <div key={i} className="aov-mon-esqueleto" style={{ animationDelay: `${i * .12}s` }}><i /><i /><i /></div>)}
             {dados && !leads.length && <div className="aov-vazio">Nenhum lead em follow-up agora.</div>}
             {leads.map((l, i) => (
-              <motion.div key={`${filtro}-${l.id}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: .28, delay: Math.min(i, 10) * .04, ease: [.22, 1, .36, 1] }}
-                className={`aov-mon-lead e-${l.fase}`}>
-                <span className="aov-mon-l1">
-                  <span className={`aov-av aov-av-etapa e-${l.fase}`} title={ETAPAS[l.fase].nome}>{ETAPAS[l.fase].emoji}</span>
-                  <span className="aov-mon-nome">
-                    <b>{l.nome}</b>
-                    <span className="aov-tags">
-                      <span className={`aov-tag e-${l.fase}`}>{ETIQUETA[l.fase]}</span>
-                      {l.concluido ? <span className="aov-tag t-concluido">🔒 CONCLUÍDO</span> : <span className="aov-tag t-aberto">💬 ABERTO</span>}
-                    </span>
-                  </span>
-                  <span className="aov-mon-pct"><b className="num"><Numero valor={l.pct ?? 0} />%</b><small>da etapa</small></span>
-                </span>
+              <CartaoLead key={`${filtro}-${l.id}`} l={l} ordem={i} aoAbrir={() => verChat(l)}
+                etiquetas={l.concluido ? <span className="aov-tag t-concluido">Concluído</span> : <span className="aov-tag t-aberto">Aberto</span>}
+                rodape={l.concluido ? `Concluído ${haQuanto(l.concluido_em, agora)}` : `Última mensagem ${haQuanto(l.ultima_em, agora)}`}>
                 <span className="aov-fu-ciclo">
                   <span className="aov-fu-pontos" aria-hidden>
                     {Array.from({ length: Math.max(l.toques, 1) }, (_, k) => (
@@ -493,18 +513,7 @@ function PopupFollowup({ dados, erro, fechar, lugar }: {
                       : l.enviados ? <>Cadência encerrada · {l.enviados} {l.enviados === 1 ? "toque" : "toques"} enviados</> : <>Sem toque na fila</>}
                   </small>
                 </span>
-                {l.faltam.length > 0 && (
-                  <span className="aov-faltam">
-                    <small>Falta</small>
-                    {l.faltam.slice(0, 3).map((f) => <span key={f} className="aov-falta-tag">{f}</span>)}
-                    {l.faltam.length > 3 && <span className="aov-falta-tag mais">+{l.faltam.length - 3}</span>}
-                  </span>
-                )}
-                <span className="aov-mon-l4">
-                  <small>{l.concluido ? `Concluído ${haQuanto(l.concluido_em, agora)}` : `Última mensagem ${haQuanto(l.ultima_em, agora)}`}</small>
-                  <button className="btn sm" onClick={() => verChat(l)}><MessageCircle size={14} /> Ver chat</button>
-                </span>
-              </motion.div>
+              </CartaoLead>
             ))}
           </div>
         </>
