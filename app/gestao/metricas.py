@@ -364,6 +364,8 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
 
     inicio, anterior = meia_noite(hoje - timedelta(days=dias - 1)), meia_noite(hoje - timedelta(days=2 * dias - 1))
     ve_consumo = ctx.papel in PAPEIS_QUE_VEEM_CONSUMO
+    # O custo real em US$ é só da equipe LawChat (docs/COBRANCA_TOKENS.md: o cliente nunca vê US$, cotação nem markup).
+    ve_custo = ctx.admin
     inicio_mes = consumo.inicio_do_mes()
 
     async def sem_consumo() -> None:
@@ -407,7 +409,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         dia = (hoje - timedelta(days=dias - 1 - i)).isoformat()
         tokens, custo = ia_dia.get(dia, (0, 0.0))
         serie.append({"date": dia, "conv": int(leads_dia.get(dia, 0)), "msgs": int(msgs_dia.get(dia, 0)),
-                      "tokens": int(tokens or 0), "custo_usd": round(float(custo or 0), 4)})
+                      "tokens": int(tokens or 0), "custo_usd": round(float(custo or 0), 4) if ve_custo else None})
     totais = _json(linha["totais"], {}) or {}
     agentes = _json(linha["agentes"], [])
     estados = _json(linha["estados"], [])
@@ -472,7 +474,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         "mensagens_variacao": variacao(totais.get("msgs", 0), totais.get("msgs_antes", 0)),
         "tokens": int(totais.get("tokens") or 0),
         "tokens_variacao": variacao(int(totais.get("tokens") or 0), int(totais.get("tokens_antes") or 0)),
-        "custo_periodo_usd": round(float(totais.get("custo_usd") or 0), 4),
+        "custo_periodo_usd": round(float(totais.get("custo_usd") or 0), 4) if ve_custo else None,
         "agentes_ativos": len(ativos),
         # Ligados de verdade (fora do modo teste): o Painel inicial só sai da tela "Ative o seu primeiro agente" com um.
         "agentes_no_ar": len([a for a in ativos if (a.get("modo") or "producao") != "teste"]),
