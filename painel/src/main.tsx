@@ -1,5 +1,5 @@
-import { Component, StrictMode, Suspense, lazy as lazyReact, useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
+// O painel (com login): todas as rotas e telas. Quem abre é src/entrada.tsx, que o baixa à parte das páginas avulsas.
+import { Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import "./index.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -8,54 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import "./estilo.css";
 import "./estilo-navegacao.css";
 
-// Depois de um deploy, uma aba aberta antes ainda pede os arquivos da versão antiga (que não existem mais) ao abrir
-// uma tela: a página ficava em branco. Quando isso acontece, recarrega uma vez para pegar a versão nova.
-function recarregarParaVersaoNova() {
-  try {
-    const ultima = Number(sessionStorage.getItem("agentesia_recarga_versao") || 0);
-    if (Date.now() - ultima < 30_000) return false;
-    sessionStorage.setItem("agentesia_recarga_versao", String(Date.now()));
-  } catch { /* sem sessionStorage: recarrega mesmo assim */ }
-  window.location.reload();
-  return true;
-}
-window.addEventListener("vite:preloadError", (e) => { if (recarregarParaVersaoNova()) e.preventDefault(); });
-
-// Baixar o arquivo de uma tela pode falhar por um instante (deploy trocando a versão, rede piscando): tenta de novo
-// antes de desistir. Se continuar falhando, a CaixaDeErroDaTela mostra um aviso com "Recarregar" em vez de deixar a
-// tela presa no carregamento.
-function lazy<T extends ComponentType<any>>(importar: () => Promise<{ default: T }>) {
-  return lazyReact(async () => {
-    let ultimoErro: unknown;
-    for (const espera of [0, 1000, 3000]) {
-      if (espera) await new Promise((ok) => window.setTimeout(ok, espera));
-      try {
-        const m = await importar();
-        if (m && m.default) return m;
-      } catch (erro) { ultimoErro = erro; }
-    }
-    throw ultimoErro ?? new Error("Não deu para abrir esta tela.");
-  });
-}
-
-class CaixaDeErroDaTela extends Component<{ chave: string; children: ReactNode }, { erro: boolean; chave: string }> {
-  state = { erro: false, chave: this.props.chave };
-  static getDerivedStateFromError() { return { erro: true }; }
-  static getDerivedStateFromProps(p: { chave: string }, s: { erro: boolean; chave: string }) {
-    return p.chave !== s.chave ? { erro: false, chave: p.chave } : null;   // mudou de tela: tenta de novo
-  }
-  componentDidCatch(erro: unknown) { console.error("tela falhou ao abrir", erro); }
-  render() {
-    if (!this.state.erro) return this.props.children;
-    return (
-      <div className="card" style={{ padding: 24, maxWidth: 520, margin: "40px auto", textAlign: "center" }}>
-        <h3 style={{ margin: "0 0 6px" }}>Não deu para abrir esta tela</h3>
-        <p className="muted" style={{ margin: "0 0 16px" }}>Pode ser uma atualização do painel ou a internet oscilando. Recarregue para tentar de novo.</p>
-        <button className="btn primary" onClick={() => window.location.reload()}>Recarregar</button>
-      </div>
-    );
-  }
-}
+import { CaixaDeErroDaTela, lazy } from "./componentes/telaSobDemanda";
 import { enviar } from "./api";
 import { Estrutura } from "./componentes/Estrutura";
 import { Alerta, Carregando, Modal, ProvedorAvisos, useAcao } from "./componentes/ui";
@@ -95,9 +48,6 @@ const TelaMensagensAgendadas = lazy(() => import("./telas/MensagensAgendadas").t
 const TelaBibliotecaMidia = lazy(() => import("./telas/BibliotecaMidia").then((m) => ({ default: m.TelaBibliotecaMidia })));
 const TelaMinhaConta = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaMinhaConta })));
 const TelaCrm = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaCrm })));
-// Página-ponte do app "Controle da IA" na plataforma de atendimento: pública (usa o login do painel, se houver), sem menu.
-const PonteControleIA = lazy(() => import("./componentes/PonteControleIA"));
-const CentralAjuda = lazy(() => import("./ajuda/CentralAjuda"));
 const TelaCentral = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaCentral })));
 const TelaChatbots = lazy(() => import("./telas/MinhaConta").then((m) => ({ default: m.TelaChatbots })));
 const TelaErros = lazy(() => import("./telas/Erros").then((m) => ({ default: m.TelaErros })));
@@ -138,17 +88,21 @@ const ProdutoEditor = lazy(() => import("@/pages/ProdutoEditor"));
 /**
  * Depois que o painel abre, baixa em horário ocioso os arquivos das telas do menu (um por vez): a primeira ida a cada
  * tela deixa de esperar o JS dela. Só as telas que o papel enxerga; falha de rede aqui é ignorada (a tela baixa de novo
- * quando for aberta).
+ * quando for aberta). Com economia de dados ou rede lenta não baixa nada antes da hora; no celular, só os dois editores
+ * pesados ficam de fora.
  */
 function usePreCarregarTelas(ligado: boolean, podeGerir: boolean, admin: boolean) {
   useEffect(() => {
-    if (!ligado) return;
+    const rede = (navigator as any).connection;
+    if (!ligado || rede?.saveData || /2g|3g/.test(rede?.effectiveType ?? "")) return;
+    const celular = window.matchMedia("(max-width: 820px)").matches;
     const telas: (() => Promise<unknown>)[] = [
       () => import("./telas/Inicio"), () => import("./telas/MinhaConta"),
       ...(podeGerir ? [
-        () => import("@/pages/MeusProdutos"), () => import("./telas/Agente"), () => import("@/pages/Biblioteca"),
+        () => import("@/pages/MeusProdutos"), () => import("@/pages/Biblioteca"),
         () => import("@/pages/BibliotecaDetalhes"), () => import("./telas/Ferramentas"), () => import("./telas/Creditos"),
-        () => import("@/pages/ProdutoEditor"), () => import("./telas/Integracoes"), () => import("./telas/Configuracoes"),
+        ...(celular ? [] : [() => import("@/pages/ProdutoEditor"), () => import("./telas/Agente")]),
+        () => import("./telas/Integracoes"), () => import("./telas/Configuracoes"),
         () => import("./telas/Roteiros"), () => import("./telas/Historico"), () => import("./telas/Followup"), () => import("./telas/Avisos"), () => import("./telas/Erros"),
       ] : []),
       ...(admin ? [() => import("./telas/AdminEscritorios"), () => import("@/pages/admin/AdminProdutos")] : []),
@@ -354,20 +308,8 @@ window.addEventListener("agentesia:alterou", () => { consultas.invalidateQueries
 // Saiu da conta: nada do usuário anterior fica guardado.
 window.addEventListener("agentesia:sair", () => { consultas.clear(); });
 
-const naPonte = window.location.pathname.replace(/\/+$/, "") === "/controle-ia/ponte";
-// Central de ajuda pública (sem login), em /ajuda: tela própria, carregada à parte.
-const naAjuda = /^\/ajuda(\/|$)/.test(window.location.pathname);
-// Gravar o roteiro pelo celular (link do QR code), sem login: tela própria, sem o menu do painel.
-const naGravacao = /^\/g\/[^/]+/.test(window.location.pathname);
-const GravarCelular = lazy(() => import("./pages/GravarCelular"));
-createRoot(document.getElementById("raiz")!).render(naGravacao ? (
-  <StrictMode><Suspense fallback={null}><GravarCelular /><Toaster position="top-center" closeButton /></Suspense></StrictMode>
-) : naPonte ? (
-  <StrictMode><Suspense fallback={null}><PonteControleIA /></Suspense></StrictMode>
-) : naAjuda ? (
-  <StrictMode><Suspense fallback={null}><CentralAjuda /></Suspense></StrictMode>
-) : (
-  <StrictMode>
+export default function Painel() {
+  return (
     <QueryClientProvider client={consultas}>
       <TooltipProvider delayDuration={200}>
         <BrowserRouter>
@@ -383,5 +325,5 @@ createRoot(document.getElementById("raiz")!).render(naGravacao ? (
         <Toaster position="top-right" closeButton />
       </TooltipProvider>
     </QueryClientProvider>
-  </StrictMode>
-));
+  );
+}

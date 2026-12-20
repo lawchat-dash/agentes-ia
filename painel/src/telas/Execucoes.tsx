@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Activity, ChevronDown, ChevronLeft, ChevronRight, Copy, ExternalLink, RefreshCw, Search, X } from "lucide-react";
 import { quando } from "../api";
-import { Cabecalho, Carregando, Interruptor, Vazio, linhaClicavel, useCarregar } from "../componentes/ui";
+import { Alerta, Cabecalho, Carregando, Interruptor, Vazio, linhaClicavel, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
 
 // --------------------------------------------------------------------------- tipos
@@ -73,6 +73,8 @@ const PERIODOS: { valor: string; rotulo: string; horas: number }[] = [
   { valor: "1h", rotulo: "Última hora", horas: 1 }, { valor: "24h", rotulo: "Últimas 24 h", horas: 24 },
   { valor: "7d", rotulo: "Últimos 7 dias", horas: 24 * 7 }, { valor: "30d", rotulo: "Últimos 30 dias", horas: 24 * 30 },
 ];
+/** Hoje no formato do campo de data (aaaa-mm-dd), no fuso de quem olha. */
+const diaDeHoje = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
 const pct = (v: number) => (v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
 
 function ChipResultado({ r, completo }: { r: Resultado; completo?: boolean }) {
@@ -165,7 +167,8 @@ export function TelaExecucoes() {
     const relativo = PERIODOS.find((x) => x.valor === periodo);
     if (relativo) p.set("de", new Date(minuto * 60_000 - relativo.horas * 3_600_000).toISOString());
     else {
-      if (de) p.set("de", new Date(`${de}T00:00:00`).toISOString());
+      // Sem "De", vale o dia do "Até" (ou hoje): a lista trazia o histórico todo e os contadores, só 24 h.
+      p.set("de", new Date(`${de || ate || diaDeHoje()}T00:00:00`).toISOString());
       if (ate) { const fim = new Date(`${ate}T00:00:00`); fim.setDate(fim.getDate() + 1); p.set("ate", fim.toISOString()); }
     }
     return p.toString();
@@ -174,8 +177,10 @@ export function TelaExecucoes() {
 
   // Sem cópia guardada: o endereço muda a cada minuto, a cópia nunca servia e, com a tela aberta, as 150 vagas enchiam dela
   // e tiravam as das outras telas (que voltavam a abrir no esqueleto).
-  const { dados, erro, carregando, recarregar } = useCarregar<Lista>(caminho, [], { guardar: false });
-  const { dados: resumo, recarregar: recarregarResumo } = useCarregar<Resumo>(`/admin/execucoes/resumo?${filtrosApi}`, [], { guardar: false });
+  // Os filtros sem o minuto: uma falha passageira na virada do minuto não apaga a lista nem os contadores.
+  const filtro = [conta, agente, busca, status, troca, periodo, de, ate].join("|");
+  const { dados, erro, carregando, recarregar } = useCarregar<Lista>(caminho, [], { guardar: false, filtro: `${filtro}|${pagina}` });
+  const { dados: resumo, erro: erroResumo, recarregar: recarregarResumo } = useCarregar<Resumo>(`/admin/execucoes/resumo?${filtrosApi}`, [], { guardar: false, filtro });
   const { dados: filtros } = useCarregar<Filtros>("/admin/execucoes/filtros");
   const agentes = (filtros?.agentes ?? []).filter((a) => !conta || a.id_escritorio === conta);
 
@@ -245,7 +250,8 @@ export function TelaExecucoes() {
         </div>
       </div>
 
-      {resumo && <PainelResumo r={resumo} status={status} aoFiltrar={setStatus} />}
+      {resumo ? <PainelResumo r={resumo} status={status} aoFiltrar={setStatus} />
+        : erroResumo && <div style={{ marginBottom: 14 }}><Alerta tipo="bad" titulo="Contadores">{erroResumo}</Alerta></div>}
 
       {!dados ? <Carregando erro={erro} /> : dados.itens.length === 0 ? (
         <div className="panel"><Vazio icone={<Activity />}>{temFiltro ? "Nenhuma execução com esses filtros." : "Nenhuma execução ainda."}</Vazio></div>
