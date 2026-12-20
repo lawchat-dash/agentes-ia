@@ -244,7 +244,9 @@ function EditorConteudo({ valor, aoMudar, tipoCanal, modelosOficiais, modelosPro
         <div className="field">
           <select value={valor.id_modelo_oficial ?? ""} onChange={(e) => {
             const m = modelosOficiais.find((x) => x.id === e.target.value);
-            aoMudar({ ...valor, id_modelo_oficial: m?.id ?? null, nome_modelo_oficial: m?.nome ?? null, texto: m?.texto ?? null, parametros: {} });
+            aoMudar({ ...valor, id_modelo_oficial: m?.id ?? null, nome_modelo_oficial: m?.nome ?? null, texto: m?.texto ?? null,
+              // O "{nome}" que aparece no campo vai junto: só mostrado, a mensagem saía sem a variável e a Meta recusava.
+              parametros: Object.fromEntries((m?.parametros ?? []).map((p) => [p, /nome/i.test(p) ? "{nome}" : ""])) });
           }}>
             <option value="">{modelosOficiais.length ? "Escolha o modelo aprovado…" : "Nenhum modelo aprovado neste número"}</option>
             {modelosOficiais.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}

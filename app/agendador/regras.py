@@ -163,7 +163,12 @@ def preencher_modelo(conteudo: dict[str, Any], nome_contato: str | None) -> dict
         return conteudo
     nome = primeiro_nome(nome_contato)
     valores: dict[str, str] = {}
-    for chave, valor in (conteudo.get("parametros") or {}).items():
+    parametros = dict(conteudo.get("parametros") or {})
+    for chave in re.findall(r"\{\{\s*(\w+)\s*\}\}", str(conteudo.get("texto") or "")):
+        # Sequência salva sem a variável do nome (a tela mostrava "{nome}", mas não mandava): vale o nome do contato.
+        if "nome" in chave.lower():
+            parametros.setdefault(chave, "{nome}")
+    for chave, valor in parametros.items():
         texto = str(valor or "")
         for marca in MARCADORES_NOME:
             texto = texto.replace(marca, nome)

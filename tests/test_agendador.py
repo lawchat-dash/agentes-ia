@@ -620,6 +620,14 @@ async def test_sem_parar_ao_responder_a_cadencia_segue():
     assert (await Motor(ag, intervalo_s=1).rodada())["enviadas"] == 1
 
 
+def test_modelo_salvo_sem_a_variavel_do_nome_vai_com_o_nome_do_contato():
+    """20/12: a tela mostrava "{nome}" no campo e mandava as variáveis vazias: a Meta recusava a mensagem."""
+    passo = {"tipo": "modelo_oficial", "id_modelo_oficial": "m1", "nome_modelo_oficial": "lembrete",
+             "texto": "Oi {{nome}}, tudo bem?", "parametros": {}}
+    pronto = regras.preencher_modelo(passo, "maria aparecida")
+    assert pronto["parametros"] == {"nome": "Maria"} and pronto["texto"] == "Oi Maria, tudo bem?"
+
+
 def test_variaveis_do_template_por_contato():
     passo = {"tipo": "modelo_oficial", "id_modelo_oficial": "m1", "nome_modelo_oficial": "retomada",
              "parametros": {"nome": "{nome}", "protocolo": "123"}, "texto": "Oi {{nome}}, protocolo {{protocolo}}"}
