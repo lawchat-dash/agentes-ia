@@ -92,8 +92,10 @@ async def tem_cobranca(conexao: Any) -> bool:
             """select exists(select 1 from information_schema.columns where table_schema = 'public'
                              and table_name = 'agentesia_chamadas_ia' and column_name = 'cobranca')"""))
     except Exception:
+        # Não guarda: um aperto do banco deixava todas as contas 5 min sem bloqueio por saldo e com as chamadas gravadas
+        # sem lead nem agente. Vale o que já se sabia.
         log.exception("falha ao conferir a migração 007")
-        tem = False
+        return bool(item and item[1])
     _TEM_007["v"] = (time.monotonic() + 300, tem)
     return tem
 
