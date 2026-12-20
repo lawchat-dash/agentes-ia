@@ -140,7 +140,7 @@ export function TelaRelatorioDashboard() {
             ) : (
               <motion.div key={chaveDados} initial={{ opacity: 0.6 }} animate={{ opacity: 1 }} exit={{ opacity: 0.6 }} transition={{ duration: 0.25 }}
                 className={cn("transition-opacity", dados.carregando && "opacity-80")}>
-                <Conteudo d={d} anuncios={camp.dados?.anuncios ?? null} abrirAnuncio={setAnuncioAberto} pedirImportacao={pedirImportacao}
+                <Conteudo d={d} anuncios={camp.dados?.anuncios ?? null} erroAnuncios={camp.erro} abrirAnuncio={setAnuncioAberto} pedirImportacao={pedirImportacao}
                   pedindo={pedindo} filtrando={Boolean(filtros.agente || filtros.campanha || filtros.fonte)} exportar={exportar} />
               </motion.div>
             )}
@@ -223,7 +223,11 @@ function EvolucaoDoDashboard({ d }: { d: Dashboard }) {
     rotuloLeads={pelosCards ? "Novos cards" : "Novos leads"} />;
 }
 
-function AnunciosTop({ anuncios, abrir }: { anuncios: Anuncio[] | null; abrir: (c: string) => void }) {
+/** Lista ainda não chegou (ou a busca falhou): não é o mesmo que "nenhum anúncio". */
+const semAnuncios = (anuncios: Anuncio[] | null, erro: string | null, vazio: string) =>
+  anuncios ? vazio : erro ? `Não deu para carregar os anúncios. ${erro}` : "Carregando os anúncios…";
+
+function AnunciosTop({ anuncios, erro, abrir }: { anuncios: Anuncio[] | null; erro: string | null; abrir: (c: string) => void }) {
   const top = [...(anuncios ?? [])].sort((a, b) => b.leads - a.leads).slice(0, 4);
   return (
     <section className={cn(CARTAO_LIMPO, "h-full")} aria-label="Melhores anúncios">
@@ -232,7 +236,7 @@ function AnunciosTop({ anuncios, abrir }: { anuncios: Anuncio[] | null; abrir: (
         {top.length > 0 && <button type="button" className="text-[11px] font-semibold text-emerald-700 hover:underline"
           onClick={() => document.getElementById("rl-anuncios")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Ver todos</button>}
       </header>
-      {top.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Nenhum anúncio com lead no período.</p> : (
+      {top.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">{semAnuncios(anuncios, erro, "Nenhum anúncio com lead no período.")}</p> : (
         <ul className="divide-y divide-slate-100">
           {top.map((a) => (
             <li key={a.chave}>
@@ -354,7 +358,7 @@ function Etapas({ d }: { d: Dashboard }) {
 }
 
 // --------------------------------------------------------------------------- melhores anúncios
-function MelhoresAnuncios({ anuncios, abrir, de, ate, gerado }: { anuncios: Anuncio[] | null; abrir: (c: string) => void; de: string; ate: string; gerado: string }) {
+function MelhoresAnuncios({ anuncios, erro, abrir, de, ate, gerado }: { anuncios: Anuncio[] | null; erro: string | null; abrir: (c: string) => void; de: string; ate: string; gerado: string }) {
   const [modo, setModo] = useState<"leads" | "assinados">("leads");
   const [ordem, setOrdem] = useState<"valor" | "conversao">("valor");
   const [todos, setTodos] = useState(false);
@@ -467,8 +471,8 @@ function MelhoresAnuncios({ anuncios, abrir, de, ate, gerado }: { anuncios: Anun
             );
           })}
           {!ordenados.length && (
-            <Vazio icone={<Megaphone className="h-7 w-7" />}>{anuncios == null ? "Carregando os anúncios…"
-              : modo === "assinados" ? "Nenhum anúncio trouxe contrato assinado no período" : "Nenhum anúncio encontrado"}</Vazio>
+            <Vazio icone={<Megaphone className="h-7 w-7" />}>{semAnuncios(anuncios, erro,
+              modo === "assinados" ? "Nenhum anúncio trouxe contrato assinado no período" : "Nenhum anúncio encontrado")}</Vazio>
           )}
         </div>
       </div>
@@ -1241,8 +1245,8 @@ function CartaoMapaCalor({ d }: { d: Dashboard }) {
 }
 
 // --------------------------------------------------------------------------- página
-function Conteudo({ d, anuncios, abrirAnuncio, pedirImportacao, pedindo, filtrando, exportar }: {
-  d: Dashboard; anuncios: Anuncio[] | null; abrirAnuncio: (c: string) => void; pedirImportacao: () => void; pedindo: boolean;
+function Conteudo({ d, anuncios, erroAnuncios, abrirAnuncio, pedirImportacao, pedindo, filtrando, exportar }: {
+  d: Dashboard; anuncios: Anuncio[] | null; erroAnuncios: string | null; abrirAnuncio: (c: string) => void; pedirImportacao: () => void; pedindo: boolean;
   filtrando: boolean; exportar: () => void;
 }) {
   const k = d.kpis, c = d.cards;
@@ -1287,13 +1291,13 @@ function Conteudo({ d, anuncios, abrirAnuncio, pedirImportacao, pedindo, filtran
         <div className="lg:col-span-3"><EvolucaoDoDashboard d={d} /></div>
       </Surge>
       <Surge atraso={0.08} className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
-        <AnunciosTop anuncios={anuncios} abrir={abrirAnuncio} />
+        <AnunciosTop anuncios={anuncios} erro={erroAnuncios} abrir={abrirAnuncio} />
         <AtendimentoIACompacto d={d} />
         <TempoFechamento d={d} />
       </Surge>
       <h2 className="flex items-center gap-2 pt-3 text-sm font-bold uppercase tracking-[0.08em] text-slate-500"><Layers className="h-4 w-4 text-emerald-600" />Mais detalhes</h2>
       <Surge><Etapas d={d} /></Surge>
-      <div id="rl-anuncios" className="scroll-mt-20"><MelhoresAnuncios anuncios={anuncios} abrir={abrirAnuncio} de={d.periodo.de} ate={d.periodo.ate} gerado={d.gerado_em} /></div>
+      <div id="rl-anuncios" className="scroll-mt-20"><MelhoresAnuncios anuncios={anuncios} erro={erroAnuncios} abrir={abrirAnuncio} de={d.periodo.de} ate={d.periodo.ate} gerado={d.gerado_em} /></div>
       <div>
         <h2 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-[0.08em] text-slate-500"><Bot className="h-4 w-4 text-emerald-600" />Atendimento da IA</h2>
         <AoAparecer altura={180}><FaixaIA d={d} /></AoAparecer>
