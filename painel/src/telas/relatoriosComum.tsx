@@ -161,11 +161,14 @@ export function useFiltros() {
     const lista = (k: string) => (params.get(k) || "").split(",").map((x) => x.trim()).filter(Boolean);
     return { periodo, ...intervalo, agente: params.get("agente") || "", campanha: params.get("campanha") || "",
              fonte: params.get("fonte") || "", modo: params.get("modo") === "atualizacao" ? "atualizacao" : "criacao",
-             painel: lista("painel"), etapa: lista("etapa"), responsavel: lista("responsavel"), numero: lista("numero"), tag: lista("tag") };
+             painel: lista("painel"), etapa: lista("etapa"), responsavel: lista("responsavel"), numero: lista("numero"),
+             // etiqueta tem nome livre (pode ter vírgula): vai repetida na URL, não junta por vírgula
+             tag: params.getAll("tag").map((x) => x.trim()).filter(Boolean) };
   }, [params]);
   const mudar = (novo: Mudanca) => {
     const proximo = new URLSearchParams(params);
     for (const [chave, valor] of Object.entries(novo)) {
+      if (chave === "tag" && Array.isArray(valor)) { proximo.delete(chave); valor.forEach((v) => proximo.append(chave, v)); continue; }
       const texto = Array.isArray(valor) ? valor.join(",") : valor;
       if (texto && !(chave === "modo" && texto === "criacao")) proximo.set(chave, texto); else proximo.delete(chave);
     }
