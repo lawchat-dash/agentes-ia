@@ -36,6 +36,11 @@ MODELO_FALHOU = ("⚠️ *ERRO NA ZAPSIGN: CONTRATO NÃO GERADO* ⚠️\n\nA IA 
                  "❗ *Motivo:* {{motivo}}\n✅ *O que fazer:* gerar o contrato à mão e enviar o link ao cliente. "
                  "Ele já foi avisado de que a equipe vai mandar.\n\n📂 *Caso:* {{caso}}\n📞 *Contato:* {{telefone}}\n"
                  "🔗 *Link do Chat:* {{link_conversa}}")
+# 19/12 (dono): "melhore o texto, tá feio". Mesmo estilo dos avisos de contrato.
+MODELO_QUALIFICADO = ("🟢 *LEAD QUALIFICADO* 🟢\n\n*{{nome}}* passou na triagem da IA e está recebendo a proposta agora.\n\n"
+                      "Vale acompanhar de perto: é nesta etapa que o cliente decide fechar.\n\n"
+                      "📂 *Caso:* {{caso}}\n🔗 *Origem:* {{origem}}\n🔗 *Anúncio:* {{anuncio}}\n\n"
+                      "📄 *Status:* Proposta em andamento\n📞 *Contato:* {{telefone}}\n🔗 *Link do Chat:* {{link_conversa}}")
 _RODAPE = "\n💬 *Conversa:* {{link_conversa}}\n🕒 {{data_hora}}"
 
 
@@ -63,7 +68,7 @@ CATALOGO: list[dict[str, Any]] = [
      "descricao": "O lead passou na qualificação e foi para o Closer (proposta e honorários).", "chaves": ["etapa:closer"],
      "acoes": ["Troca do agente SDR para o Closer", "Card na coluna Comercial e etiqueta 🛒 Comercial",
                "Resumo da conversa no atendimento"],
-     "modelo": _modelo("🟢 LEAD QUALIFICADO", "🎯 *Etapa CRM:* {{etapa}}")},
+     "modelo": MODELO_QUALIFICADO},
     {"chave": "aceitou_honorarios", "emoji": "🤝", "etapas": "Closer", "grupo": "funil", "icone": "handshake", "nome": "Lead aceitou os honorários",
      "descricao": "O lead disse que aceita os honorários.", "chaves": ["intencao:aceitou_honorarios"], "so_se_existir": True,
      "acoes": [_SEGUE + " para a coleta de dados"], "modelo": _modelo("🤝 ACEITOU OS HONORÁRIOS")},

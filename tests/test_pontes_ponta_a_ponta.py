@@ -181,7 +181,7 @@ async def test_funil_inteiro_notas_avisos_e_sino_por_produto(e2e: Cenario, slug:
     assert (await e2e.lead())["etapa"] == "closer"
     assert "🔄 Lead passou para o agente Closer." in e2e.helena.notas()
     qualificado = _aviso_com(e2e, "LEAD QUALIFICADO")
-    assert f"🛒 *Produto:* {nome}" in qualificado and "Lead qualificado (proposta)" in qualificado
+    assert f"📂 *Caso:* {nome}" in qualificado and "Proposta em andamento" in qualificado
     _sem_dado_cru(qualificado)
 
     # --- Closer -> Contratos: aviso "Iniciou a coleta de dados"

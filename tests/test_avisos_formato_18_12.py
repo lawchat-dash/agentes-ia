@@ -149,3 +149,11 @@ async def test_contrato_fechado_fora_do_sistema_avisa_no_grupo():
         await rd.HTTP_DE_TESTE.aclose()
         rd.HTTP_DE_TESTE = None
         await repo.fechar()
+
+
+def test_lead_qualificado_no_mesmo_estilo():
+    item = ra.POR_CHAVE["lead_qualificado"]
+    texto = _render(item["modelo"])
+    assert texto.startswith("🟢 *LEAD QUALIFICADO* 🟢\n\n*Eder Romney Gomes Alvim* passou na triagem da IA")
+    assert "📂 *Caso:* Auxílio-Acidente" in texto and "🔗 *Origem:* INSTAGRAM" in texto and "(31) 98767-6879" in texto
+    assert "Anúncio:" not in _render(item["modelo"], anuncio=None)
