@@ -1,6 +1,6 @@
 // Superadmin > Tempo real (dono, 19/12): um campo só com todos os escritórios; cada agente ligado aos leads com quem a
 // IA fala AGORA. Espaço + arrastar (ou só arrastar) navega, um toque no espaço vai ao próximo agente, a roda dá zoom. A linha e a
-// bolinha mostram a fase (esperando, pensando, enviando, respondeu); 1 minuto parado e a bolinha some. O clique abre a
+// bolinha mostram a fase (esperando, pensando, enviando, respondeu); 3 minutos parado e a bolinha some. O clique abre a
 // conversa ao vivo num pop-up. Dados: GET /api/admin/tempo-real a cada 2 s (app/gestao/rotas_tempo_real.py).
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -50,7 +50,7 @@ function textoDaFase(l: Lead, s: number): string {
   if (l.fase === "enviando") return l.total_partes ? `enviando ${Math.min(l.partes + 1, l.total_partes)} de ${l.total_partes}` : "enviando";
   if (l.fase === "equipe") return "foi para a equipe";
   if (l.fase === "erro") return "erro na resposta";
-  return `respondeu · sai em ${s} s`;
+  return `respondeu · sai em ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 // Lugares em volta do agente: o 1º anel (8) e os de fora, na ordem que espalha melhor.
@@ -354,7 +354,7 @@ function PainelConversa({ id, aoFechar }: { id: string; aoFechar: () => void }) 
         <button type="button" className="tr-fechar" onClick={aoFechar} aria-label="Fechar conversa"><X size={17} /></button>
       </header>
       {c && <div className={`tr-faixa ${v ? `f-${v.fase}` : "fora"}`}>
-        <i />{v ? textoDaFase(v, v.segundos) : "Parado há mais de 1 minuto"}{v?.etapa && <span>{ETAPAS[v.etapa] ? `${ETAPAS[v.etapa].emoji} ${ETAPAS[v.etapa].nome}` : v.etapa}</span>}</div>}
+        <i />{v ? textoDaFase(v, v.segundos) : "Fora do mapa: parado há alguns minutos"}{v?.etapa && <span>{ETAPAS[v.etapa] ? `${ETAPAS[v.etapa].emoji} ${ETAPAS[v.etapa].nome}` : v.etapa}</span>}</div>}
       <div className="tr-msgs" ref={caixa} onLoadCapture={descer} onLoadedMetadataCapture={descer} onScroll={(e) => { const d = e.currentTarget; noFim.current = d.scrollHeight - d.scrollTop - d.clientHeight < 60; }}>
         {erro && !c && <p className="tr-vazio-msg">{erro}</p>}
         {c?.mensagens.map((m) => <Balao key={m.id} m={m} rodape={hora(m.em)} classe={m.autor} />)}
@@ -380,6 +380,26 @@ function useRepetir(ler: () => Promise<void>, aoErro: (e: string | null) => void
     void passo();
     return () => { vivo = false; window.clearTimeout(relogio); };
   }, [ler, aoErro]);
+}
+
+const ARQUIVO_DO_PAINEL = /\/assets\/index-[\w-]+\.js/;
+
+/** Esta tela fica aberta o dia todo: quando sai uma versão nova do painel, recarrega sozinha (nunca com a conversa
+ * aberta, para não cortar um áudio). Confere a cada minuto qual é o arquivo principal do index.html. */
+function useVersaoNova(ocupado: boolean) {
+  const [nova, setNova] = useState(false);
+  useEffect(() => {
+    const atual = [...document.scripts].map((x) => x.src.match(ARQUIVO_DO_PAINEL)?.[0]).find(Boolean);
+    if (!atual) return;                                      // desenvolvimento: não há arquivo com versão no nome
+    const t = window.setInterval(async () => {
+      try {
+        const publicada = (await (await fetch("/", { cache: "no-store" })).text()).match(ARQUIVO_DO_PAINEL)?.[0];
+        if (publicada && publicada !== atual) setNova(true);
+      } catch { /* sem conexão ou servidor reiniciando: tenta no próximo minuto */ }
+    }, 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  useEffect(() => { if (nova && !ocupado) window.location.reload(); }, [nova, ocupado]);
 }
 
 /** Junta a leitura nova aos pontos da tela: quem continua mantém o lugar, quem chega pega o 1º vago do agente, quem saiu
@@ -422,6 +442,7 @@ export function TelaAdminTempoReal() {
     setPontos((antes) => juntar(antes, r.leads, t));
   }, []);
   useRepetir(ler, setErro);
+  useVersaoNova(Boolean(aberto));
   useEffect(() => { const t = window.setInterval(() => setAgora(Date.now()), 1000); return () => window.clearInterval(t); }, []);
   const temSaindo = pontos.some((p) => p.saindo);
   useEffect(() => {

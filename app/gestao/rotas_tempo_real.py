@@ -6,8 +6,8 @@ Fases (a primeira que valer):
   enviando    turno aberto com a resposta pronta saindo em partes (a pausa de quem digita está aqui)
   esperando   o lead escreveu e a IA aguarda o prazo que junta as mensagens (responder_apos)
   equipe      a IA acabou de passar o lead para a equipe
-  respondeu   resposta entregue; o lead fica na tela por 1 minuto e some se não escrever
-  erro        o último turno falhou (também some em 1 minuto)
+  respondeu   resposta entregue; o lead fica na tela por 3 minutos (FICA_S) e some se não escrever
+  erro        o último turno falhou (também some em 3 minutos)
 
 GET /api/admin/tempo-real             leads ao vivo + agentes ligados (a tela repete a cada 2 s)
 GET /api/admin/tempo-real/{id_lead}   conversa do lead e as partes que ainda vão sair
@@ -27,7 +27,7 @@ from app.gestao.leads_de_teste import NUMEROS_LAWCHAT
 from app.gestao.rotas import ADMIN, Contexto, _repo
 
 api = APIRouter(prefix="/api/admin/tempo-real")
-FICA_S = 60                 # segundos na tela depois da última ação
+FICA_S = 180                # segundos na tela depois da última ação (dono, 19/12: era 1 minuto, 3 deixa o painel mais cheio)
 LIMITE = 300
 # O turno dura até 3 min de IA mais o envio em partes; aberto há mais que isto, o processo caiu (o motor fecha depois).
 TURNO_VIVO_MIN = 8

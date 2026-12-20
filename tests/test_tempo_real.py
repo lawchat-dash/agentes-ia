@@ -1,4 +1,4 @@
-"""Superadmin › Tempo real (dono, 19/12): quem a IA atende agora, a fase de cada um e a saída depois de 1 minuto."""
+"""Superadmin › Tempo real (dono, 19/12): quem a IA atende agora, a fase de cada um e a saída depois de 3 minutos."""
 
 import json
 import os
@@ -23,10 +23,10 @@ def _linha(**k):
     (_linha(situacao="processando", turno_ha_s=7.2, em_espera=True, falta_s=3), ("pensando", 7)),  # o turno manda
     (_linha(situacao="processando", turno_ha_s=9, total_partes=3), ("enviando", 9)),               # pronta, digitando a 1ª
     (_linha(situacao="processando", turno_ha_s=9, partes=1), ("enviando", 9)),
-    (_linha(situacao="respondido", fim_ha_s=20), ("respondeu", 40)),
+    (_linha(situacao="respondido", fim_ha_s=20), ("respondeu", 160)),
     (_linha(situacao="respondido", fim_ha_s=20, em_espera=True, falta_s=5), ("esperando", 5)),     # o lead voltou a falar
-    (_linha(situacao="respondido", fim_ha_s=20, estado="pausado"), ("equipe", 40)),
-    (_linha(situacao="erro", fim_ha_s=50), ("erro", 10)),
+    (_linha(situacao="respondido", fim_ha_s=20, estado="pausado"), ("equipe", 160)),
+    (_linha(situacao="erro", fim_ha_s=50), ("erro", 130)),
 ])
 def test_fase(linha, esperado):
     assert tr.fase(linha) == esperado
@@ -79,8 +79,8 @@ async def test_mapa_mostra_so_quem_a_ia_atende_agora(ambiente):  # noqa: F811
     esperando, _ = await lead("Esperando", espera=20)
     pensando, _ = await lead("Pensando", turno="processando", inicio=5)
     enviando, t = await lead("Enviando", turno="processando", inicio=15)
-    respondeu, _ = await lead("Respondeu", turno="respondido", inicio=40, fim=10)
-    await lead("Saiu", turno="respondido", inicio=120, fim=61)
+    respondeu, _ = await lead("Respondeu", turno="respondido", inicio=190, fim=150)
+    await lead("Saiu", turno="respondido", inicio=230, fim=181)
     await lead("Silêncio", turno="silencio", inicio=8, fim=5)
     await lead("Laboratório", turno="processando", inicio=5, modo="laboratorio")
     await lead("Turno preso", turno="processando", inicio=9 * 60)
