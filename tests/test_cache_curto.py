@@ -104,3 +104,50 @@ def test_app_do_painel_tem_gzip_e_index_sem_cache():
         for metodo in (c.get, c.head):                       # curl -I (HEAD) recebia 405 sem Cache-Control
             r = metodo("/admin/escritorios")
             assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+
+
+def test_pedidos_juntos_fazem_uma_leitura_so(ligado):
+    """20/12: duas abas pedindo o mesmo ao mesmo tempo = uma consulta; quem desiste não derruba a dos outros; a escrita
+    no meio faz o próximo pedido ler de novo."""
+    cache = cache_curto.CacheCurto(10)
+    chamadas = []
+
+    async def rodar():
+        solta = asyncio.Event()
+
+        async def calcular():
+            chamadas.append(1)
+            n = len(chamadas)
+            await solta.wait()
+            return n
+        a = asyncio.create_task(cache.obter("x", calcular))
+        b = asyncio.create_task(cache.obter("x", calcular))
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert len(chamadas) == 1
+        a.cancel()                                             # fechou a tela
+        cache_curto.limpar_todos()                             # escrita no meio
+        c = asyncio.create_task(cache.obter("x", calcular))
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert len(chamadas) == 2
+        solta.set()
+        assert await b == 1 and await c == 2
+        assert await cache.obter("x", calcular) == 2           # ficou guardado o novo
+    asyncio.run(rodar())
+
+
+def test_erro_nao_fica_guardado(ligado):
+    cache = cache_curto.CacheCurto(10)
+
+    async def falha():
+        raise ValueError("banco")
+
+    async def certo():
+        return 7
+
+    async def rodar():
+        with pytest.raises(ValueError):
+            await cache.obter("x", falha)
+        assert await cache.obter("x", certo) == 7
+    asyncio.run(rodar())

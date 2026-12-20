@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app import pipeline as pipeline_mod
 from app.banco.memoria import RepositorioMemoria
 from app.banco.tipos import Agente, Canal, Escritorio, Etapa
 from app.canal.helena import ErroHelena, ler_webhook, normalizar_telefone
@@ -243,6 +244,7 @@ async def test_fatos_e_etapa_ficam_gravados():
 
 
 async def test_conta_ou_canal_desconhecido():
+    pipeline_mod._NUMERO_DESCONHECIDO.clear()
     atendimento, repo, _ = montar(SIMPLES)
     assert (await atendimento.receber(webhook("oi", para="5511000000000")))["motivo"] == "canal_nao_cadastrado"
     assert repo.eventos[0]["tipo"] == "canal_nao_cadastrado"

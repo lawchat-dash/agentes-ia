@@ -57,6 +57,9 @@ def detalhe_do_erro(erro: BaseException) -> dict[str, Any]:
 
 # Só cortesia, sem nada do caso: não muda a resposta que a IA já escreveu. "Sim", "não", número, pergunta com palavras e
 # mídia ficam de fora (podem responder o que a IA perguntou ou trazer fato novo).
+# (escritório, número) -> quando o "número que não está na conta" foi registrado pela última vez
+_NUMERO_DESCONHECIDO: dict[tuple[str, str], float] = {}
+
 _CORTESIA = re.compile(
     r"(?:ok+|okay|blz|beleza|ta|ta bom|ta certo|certo|entendi|entendido|combinado|show|perfeito|otimo|"
     r"obrigad[oa]s?|obg|brigad[oa]|muito obrigad[oa]|valeu|vlw|grat[oa]|gratidao|amem|deus abencoe|"
@@ -289,8 +292,16 @@ class Atendimento:
                                      chegada: tuple[float, datetime] | None = None) -> dict[str, Any]:
         canal = await self.repo.canal_por_numero(escritorio.id, evento.numero_canal or "")
         if not canal:
-            await self._evento(escritorio.id, None, None, "canal_nao_cadastrado", "aviso", "cadastro",
-                               "Mensagem em número que não é canal cadastrado.")
+            # 20/12: um registro por número por dia, com o número (antes era um por mensagem: 660 em 4 dias num escritório
+            # só, sem dizer qual número).
+            chave = (str(escritorio.id), evento.numero_canal or "")
+            relogio = time.monotonic()
+            if relogio - _NUMERO_DESCONHECIDO.get(chave, -86400.0) >= 86400.0:
+                if len(_NUMERO_DESCONHECIDO) >= 500:
+                    _NUMERO_DESCONHECIDO.clear()
+                _NUMERO_DESCONHECIDO[chave] = relogio
+                await self._evento(escritorio.id, None, None, "canal_nao_cadastrado", "aviso", "cadastro",
+                                   f"Mensagem no número {evento.numero_canal or 'sem identificação'}, que não está nos números da conta.")
             return {"feito": "ignorado", "motivo": "canal_nao_cadastrado"}
         if evento.classe == "api" and evento.id_externo and not evento.origem \
                 and await self.repo.mensagem_e_da_ia(escritorio.id, evento.id_externo):

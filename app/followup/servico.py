@@ -1006,20 +1006,25 @@ class Disparador:
 # todos os escritórios, para filtro e métrica. Só a etiqueta: a nota e o aviso de "lead parado" saíram em 14/12 (e
 # levaram a etiqueta junto, sem querer). Sai sozinha quando o lead volta a responder (pipeline._tirar_nunca_respondeu).
 _NUNCA_RESPONDEU = """
+    -- 20/12: os dois números do agente saem uma vez por agente. Antes a configuração inteira (grande) era lida de novo a
+    -- cada follow-up enviado: era a consulta mais pesada do banco.
+    with a as materialized (
+      select id, coalesce((config->'followup'->'limites'->>'lead_parado_apos')::int, $2) as apos,
+             jsonb_array_length(coalesce(config->'followup'->'passos', '[]'::jsonb)) as passos
+      from agentesia_agentes)
     select f.id, f.id_escritorio, f.id_lead
     from agentesia_followups f
     join agentesia_leads l on l.id = f.id_lead
-    join agentesia_agentes a on a.id = f.id_agente
-    cross join lateral (select coalesce((a.config->'followup'->'limites'->>'lead_parado_apos')::int, $2) as apos) lp
+    join a on a.id = f.id_agente
     left join agentesia_agente_etapas et on et.id = l.id_etapa
     where f.situacao = 'enviado' and f.enviado_em <= now() - make_interval(hours => $1)
       and f.enviado_em > now() - interval '30 days'
-      and lp.apos > 0 and f.passo < jsonb_array_length(coalesce(a.config->'followup'->'passos', '[]'::jsonb))
+      and a.apos > 0 and f.passo < a.passos
       -- o 3º toque ou o último que este lead recebeu, se o ciclo acabou antes (quem nunca respondeu recebe só 2)
-      and (f.passo + 1 = lp.apos
-           or (f.passo + 1 < lp.apos and not exists (
+      and (f.passo + 1 = a.apos
+           or (f.passo + 1 < a.apos and not exists (
                  select 1 from agentesia_followups g where g.id_lead = f.id_lead and g.base = f.base and g.passo > f.passo
-                   and g.passo < jsonb_array_length(coalesce(a.config->'followup'->'passos', '[]'::jsonb))
+                   and g.passo < a.passos
                    and g.situacao in ('pendente', 'reservado', 'enviado'))))
       and (l.estado = 'ativo' or l.motivo_estado = 'sem_resposta_followup')
       and coalesce(et.codigo, '') not in ('desqualificado', 'contrato_assinado')

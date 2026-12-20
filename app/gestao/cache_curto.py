@@ -11,7 +11,9 @@ Cada processo tem os seus (o painel e a IA são processos separados).
 
 from __future__ import annotations
 
+import asyncio
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 # Os testes desligam (tests/conftest.py): os apps de teste não passam pelo middleware que limpa ao escrever.
@@ -28,6 +30,7 @@ class CacheCurto:
         self.segundos = segundos
         self.maximo = maximo
         self._itens: dict[Any, tuple[float, int, Any]] = {}
+        self._calculando: dict[Any, asyncio.Future[Any]] = {}
         _TODOS.append(self)
 
     async def obter(self, chave: Any, calcular: Callable[[], Awaitable[Any]]) -> Any:
@@ -37,7 +40,16 @@ class CacheCurto:
         if guardado and time.monotonic() - guardado[0] < self.segundos and guardado[1] == _geracao[0]:
             return guardado[2]
         geracao = _geracao[0]
-        valor = await calcular()
+        # 20/12: a mesma leitura pedida junto (duas abas, dois blocos da tela) espera a que já está rodando em vez de
+        # repetir a consulta no banco. Depois de uma escrita a geração muda e ninguém espera por leitura antiga.
+        em_curso = (chave, geracao)
+        tarefa = self._calculando.get(em_curso)
+        if tarefa is None:
+            tarefa = asyncio.ensure_future(calcular())
+            self._calculando[em_curso] = tarefa
+            tarefa.add_done_callback(lambda _t: self._calculando.pop(em_curso, None))
+        # shield: quem fecha a tela no meio não cancela a leitura de quem continua esperando.
+        valor = await asyncio.shield(tarefa)
         # Uma escrita durante o cálculo pode ter deixado o valor velho: só guarda se nada foi escrito no meio.
         if geracao == _geracao[0]:
             if len(self._itens) >= self.maximo:
@@ -47,6 +59,7 @@ class CacheCurto:
 
     def limpar(self) -> None:
         self._itens.clear()
+        self._calculando.clear()          # quem pedir agora lê de novo; a leitura em curso só serve a quem já a esperava
 
 
 _geracao = [0]
@@ -76,6 +89,17 @@ class LimparAoEscrever:
         finally:
             limpar_todos()
 
+
+
+# 20/12: os painéis do superadmin recalculavam a noite inteira, de 10 em 10 minutos, sem ninguém com a tela aberta
+# (metade do trabalho do banco na madrugada). Às 6h voltam a ser renovados e, ao abrir de manhã, já estão prontos.
+MADRUGADA = (23, 6)                     # horário de Brasília
+MADRUGADA_OLHANDO_S = 1800.0
+
+
+def _madrugada(agora: datetime | None = None) -> bool:
+    hora = (agora or datetime.now(timezone.utc)).astimezone(timezone(timedelta(hours=-3))).hour
+    return hora >= MADRUGADA[0] or hora < MADRUGADA[1]
 
 
 class CacheQuente:
@@ -153,6 +177,9 @@ class CacheQuente:
                     if quando < limite:
                         self._usados.pop(chave, None)
                 recentes = sorted(self._usados.items(), key=lambda kv: -kv[1][0])[: self.laco_max]
+                if _madrugada():             # 20/12: das 23h às 6h só renova o que alguém está olhando agora
+                    agora = time.monotonic()
+                    recentes = [x for x in recentes if agora - x[1][0] < MADRUGADA_OLHANDO_S]
                 for chave, (_quando, calcular) in recentes:
                     try:
                         await self._calcular(chave, calcular)

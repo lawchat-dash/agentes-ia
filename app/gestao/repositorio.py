@@ -288,7 +288,9 @@ class RepositorioGestao:
             dados["situacao"], dados["erro"], _j(mudou)))  # type: ignore[return-value]
 
     # ------------------------------------------------------------------ canais
-    async def sincronizar_canais(self, id_escritorio: str, canais: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    async def sincronizar_canais(self, id_escritorio: str, canais: list[dict[str, Any]], *,
+                                 desligar: bool = True) -> list[dict[str, Any]]:
+        # desligar=False (rotina diária, 20/12): só acrescenta número novo e atualiza; nunca desliga número que atende.
         # Um registro por número (unique id_escritorio + numero_normalizado). A Helena lista também canais sem número
         # (Instagram, Messenger...) e o mesmo número duas vezes (reconectado): sem este filtro o insert estourava
         # UniqueViolation e o "Avançar"/"Sincronizar conta" virava erro 500.
@@ -316,13 +318,14 @@ class RepositorioGestao:
                             """insert into agentesia_canais (id_escritorio, id_canal_helena, numero_normalizado, tipo, ativo)
                                values ($1::uuid, $2, $3, $4, $5)
                                on conflict (id_canal_helena) do update set
-                                 numero_normalizado = excluded.numero_normalizado, tipo = excluded.tipo, ativo = excluded.ativo
+                                 numero_normalizado = excluded.numero_normalizado, tipo = excluded.tipo,
+                                 ativo = excluded.ativo or (not $6 and agentesia_canais.ativo)
                                where agentesia_canais.id_escritorio = excluded.id_escritorio""",
-                            id_escritorio, canal["id"], canal["numero_normalizado"], canal["tipo"], canal["ativo"])
+                            id_escritorio, canal["id"], canal["numero_normalizado"], canal["tipo"], canal["ativo"], desligar)
                 except asyncpg.UniqueViolationError:
                     continue
             ids = [c["id"] for c in canais]
-            if ids:     # lista vazia não desliga tudo (13/12): mais provável falha da leitura que conta sem nenhum número
+            if ids and desligar:     # lista vazia não desliga tudo (13/12): mais provável falha da leitura que conta sem nenhum número
                 await conexao.execute(
                     """update agentesia_canais set ativo = false
                        where id_escritorio = $1::uuid and not (id_canal_helena = any($2::text[]))""", id_escritorio, ids)
