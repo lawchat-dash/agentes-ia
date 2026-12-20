@@ -8,7 +8,7 @@ import { NOME_TIPO, ResumoErros } from "./ErrosResumo";
 import "./erros.css";
 
 interface Evento {
-  id: string; escritorio: string | null; id_lead: string | null; tipo: string; gravidade: string;
+  id: string; id_escritorio?: string | null; escritorio: string | null; id_lead: string | null; tipo: string; gravidade: string;
   responsavel: string | null; descricao: string; criado_em: string; resolvido_em: string | null; repeticoes?: number;
   detalhe?: Record<string, unknown> | null;
   lead_nome?: string | null; ultima_fala_autor?: string | null; ultima_fala_em?: string | null;
@@ -104,7 +104,10 @@ function haQuanto(iso?: string | null): string {
 }
 
 function ListaDeErros({ todos }: { todos: boolean }) {
-  const { escritorio } = useSessao();
+  const { escritorio, trocarEscritorio } = useSessao();
+  // A lista mostra erros de todas as contas: a conversa abre na Central da conta DO LEAD (na conta aberta antes, a Central
+  // não achava o lead e ficava na lista).
+  const irParaConta = (e: Pick<Evento, "id_escritorio">) => { if (e.id_escritorio && e.id_escritorio !== escritorio) trocarEscritorio(e.id_escritorio); };
   const [abertos, setAbertos] = useState(true);
   const { dados, erro, recarregar } = useCarregar<Evento[]>(`/eventos?abertos=${abertos}&todos_escritorios=${todos}`, [escritorio, abertos, todos]);
   const { ocupado, executar } = useAcao();
@@ -193,7 +196,7 @@ function ListaDeErros({ todos }: { todos: boolean }) {
                         <ul>{evs.map((x) => <li key={x.id}>{NOME_TIPO[x.tipo] ?? x.descricao} <span className="s">· {quando(x.criado_em)}</span></li>)}</ul>
                         <p className="er-lead-explica">{EXPLICA[risco ? "risco_a_vida" : e.tipo] ?? "Veja a conversa e responda o lead, se precisar."}</p>
                         <div className="er-lead-acoes">
-                          {e.id_lead && <Link className="btn sm pri" to={`/conversas/${e.id_lead}`}>Abrir a conversa</Link>}
+                          {e.id_lead && <Link className="btn sm pri" to={`/conversas/${e.id_lead}`} onClick={() => irParaConta(e)}>Abrir a conversa</Link>}
                           <button className="btn sm" onClick={() => setAberto(e.id)}>Ver o que aconteceu</button>
                           {abertos && <button className="btn sm ghost" disabled={ocupado} onClick={() => resolverVarios(evs.map((x) => x.id))}>Já resolvi</button>}
                         </div>
@@ -253,7 +256,7 @@ function ListaDeErros({ todos }: { todos: boolean }) {
           </section>
         </>
       )}
-      {aberto && <DetalheDoErro id={aberto} ocupado={ocupado} aoResolver={resolver} aoFechar={() => setAberto(null)} />}
+      {aberto && <DetalheDoErro id={aberto} ocupado={ocupado} aoResolver={resolver} aoFechar={() => setAberto(null)} aoAbrirConversa={irParaConta} />}
     </>
   );
 }
@@ -277,14 +280,14 @@ function Campos({ dados }: { dados: Record<string, unknown> | null | undefined }
   );
 }
 
-function DetalheDoErro({ id, ocupado, aoResolver, aoFechar }: { id: string; ocupado: boolean; aoResolver: (id: string) => void; aoFechar: () => void }) {
+function DetalheDoErro({ id, ocupado, aoResolver, aoFechar, aoAbrirConversa }: { id: string; ocupado: boolean; aoResolver: (id: string) => void; aoFechar: () => void; aoAbrirConversa: (e: Evento) => void }) {
   const { dados, erro } = useCarregar<Detalhe>(`/eventos/${id}`, [id]);
   const imp = dados ? IMPACTOS[impacto(dados)] : null;
   const momento = dados ? new Date(dados.criado_em).getTime() : 0;
   return (
     <Modal titulo="Detalhe do erro" largura={760} aoFechar={aoFechar}
       rodape={<>
-        {dados?.id_lead && <Link className="btn" to={`/conversas/${dados.id_lead}`}>Abrir a conversa</Link>}
+        {dados?.id_lead && <Link className="btn" to={`/conversas/${dados.id_lead}`} onClick={() => aoAbrirConversa(dados)}>Abrir a conversa</Link>}
         {dados && !dados.resolvido_em && <button className="btn pri" disabled={ocupado} onClick={() => aoResolver(dados.id)}>Marcar como resolvido</button>}
         <button className="btn" onClick={aoFechar}>Fechar</button>
       </>}>
