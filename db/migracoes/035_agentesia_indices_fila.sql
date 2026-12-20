@@ -28,3 +28,8 @@ create index if not exists agentesia_eventos_data
 
 -- 5. Tabela de passagem das cargas de migração (criada à mão, vazia): ficou sem RLS, aberta para a chave pública.
 alter table if exists public.agentesia_mig_carga enable row level security;
+
+-- 6. Mensagens de um turno (retomada do turno cortado por deploy e devolução da mensagem à fila): lia as 600 mil mensagens.
+--    Em produção foi criado com "concurrently", para não travar a gravação das conversas.
+create index if not exists agentesia_mensagens_turno
+  on public.agentesia_mensagens (id_turno) where id_turno is not null;
