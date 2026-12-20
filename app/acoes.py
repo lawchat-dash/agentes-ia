@@ -1462,7 +1462,10 @@ class Executor:
                     """update agentesia_acoes set dados = dados || jsonb_build_object('assinando', true, 'situacao_antes', $2::text)
                        where id = $1""", dados["_id_acao"], contrato["situacao"])
             # Na retomada o contrato já está 'assinado': o alerta de versão substituída ou cancelada vem do que era antes.
-            situacao_antes = dados.get("situacao_antes") or contrato["situacao"]
+            # Ainda não assinado (a queda foi antes de marcar): vale a de agora, que pode ter mudado nesse meio tempo.
+            situacao_antes = contrato["situacao"]
+            if situacao_antes == "assinado":
+                situacao_antes = dados.get("situacao_antes") or "assinado"
             primeira = await servico.marcar_assinado(
                 self._pool, id_contrato=str(contrato["id"]), lead_assinou_em=quem.assinou_em if quem else None,
                 concluido=documento.status == "signed", arquivo=documento.arquivo_assinado,
