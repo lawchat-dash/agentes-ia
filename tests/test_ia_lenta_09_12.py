@@ -38,7 +38,7 @@ def test_reserva_e_a_proxima_pergunta_que_falta():
     saida = turno.Saida()
     saida.fatos_depois.update(completo)
     assert turno._pergunta_de_reserva(_entrada(["x"], []), saida, False, False, _Auxilio(), "sdr") == \
-        turno.TEXTO_SEM_O_BARRADO
+        "Posso te explicar como funciona o Auxílio-Acidente?"   # 20/12: tudo respondido = convite
 
 
 def test_recebi_o_audio_e_documento_de_antes_nao_sao_barrados():
