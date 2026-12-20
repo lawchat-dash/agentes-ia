@@ -313,8 +313,12 @@ async def entrar(dados: Entrar, pedido: Request, resposta: Response) -> dict[str
     return {"ok": True, "trocar_senha": usuario["trocar_senha"]}
 
 
+def _em_https(pedido: Request) -> bool:
+    return pedido.url.scheme == "https" or pedido.headers.get("x-forwarded-proto") == "https"
+
+
 def _gravar_sessao(pedido: Request, resposta: Response, id_usuario: str) -> None:
-    https = pedido.url.scheme == "https" or pedido.headers.get("x-forwarded-proto") == "https"
+    https = _em_https(pedido)
     resposta.set_cookie(
         COOKIE, pedido.app.state.assinador.criar(id_usuario), httponly=True, max_age=seguranca.DURACAO_SESSAO_S,
         # Dentro da Helena o painel abre num iframe: o cookie precisa de SameSite=None (só vale em https).
@@ -457,8 +461,11 @@ async def _entrar_como_lawchat(pedido: Request, repo: RepositorioGestao, id_usua
 
 
 @api.post("/sair")
-async def sair(resposta: Response) -> dict[str, Any]:
-    resposta.delete_cookie(COOKIE)
+async def sair(pedido: Request, resposta: Response) -> dict[str, Any]:
+    # Com os mesmos atributos de quando foi gravado: dentro da LawChat (iframe) o navegador ignora o apagar de um cookie
+    # SameSite=Lax, e a pessoa saía e continuava dentro.
+    https = _em_https(pedido)
+    resposta.delete_cookie(COOKIE, httponly=True, samesite="none" if https else "lax", secure=https)
     return {"ok": True}
 
 
