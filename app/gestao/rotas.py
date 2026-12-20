@@ -1515,7 +1515,8 @@ async def configurar_zapsign(dados: ConfigZapSign, pedido: Request, ctx: Context
         url = str(dados.midia_pos_assinatura.get("url") or "").strip()
         if url and not url.startswith("https://"):
             raise HTTPException(400, "O vídeo pós-assinatura precisa ser um link https.")
-        config["midia_pos_assinatura"] = {"url": url or None}
+        nome = str(dados.midia_pos_assinatura.get("nome") or "").strip()[:200]      # o nome que a tela mostra do arquivo
+        config["midia_pos_assinatura"] = {"url": url or None, **({"nome": nome} if url and nome else {})}
 
     def mudar(atual: dict[str, Any]) -> dict[str, Any]:
         novo = {**atual, **config}
