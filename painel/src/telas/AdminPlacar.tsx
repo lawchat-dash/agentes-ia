@@ -213,14 +213,15 @@ function Kpi({ rotulo, valor, sub, icone: Icone, cor, variacao, menorMelhor, aoC
 }) {
   const miolo = (
     <>
-      <span className="pl-c-nome"><i style={{ color: cor }}><Icone size={forte ? 18 : 16} /></i>{rotulo}{dica ? <Info size={13} className="pl-kpi-dica" aria-hidden /> : null}</span>
+      <span className="pl-c-nome"><i><Icone size={forte ? 18 : 16} /></i>{rotulo}{dica ? <Info size={13} className="pl-kpi-dica" aria-hidden /> : null}</span>
       <span className="pl-c-num"><b>{valor}</b><Variacao valor={variacao} menorMelhor={menorMelhor} contra={contra} /></span>
       {sub && <span className="pl-c-sub">{sub}</span>}
       {aoClicar && <span className="pl-c-abrir">{abrir} <ChevronRight size={14} /></span>}
     </>
   );
   const classe = `pl-c${forte ? " forte" : ""}${destaque ? " destaque" : ""}`;
-  return aoClicar ? <button type="button" className={classe} onClick={aoClicar} title={dica}>{miolo}</button> : <div className={classe} title={dica}>{miolo}</div>;
+  const tom = { "--t": cor } as React.CSSProperties;
+  return aoClicar ? <button type="button" className={classe} style={tom} onClick={aoClicar} title={dica}>{miolo}</button> : <div className={classe} style={tom} title={dica}>{miolo}</div>;
 }
 
 const ABAS_TOP = [
@@ -413,7 +414,7 @@ export function TelaAdminPlacar() {
   return (
     <div className="page pl" ref={topo}>
       <Cabecalho eyebrow="Resultados · Placar da IA" titulo="Placar da IA."
-        texto="O que aconteceu na operação: quem chegou, quem avançou, quem assinou, onde a IA errou e com quem falar." acoes={acoes} />
+        acoes={acoes} />
 
       <div className="pl-filtros">
         <SeletorEscritorio opcoes={opcoes} valor={escritorio} aoMudar={setEscritorio} numeros={dados?.escritorios ?? []} />
@@ -457,10 +458,10 @@ export function TelaAdminPlacar() {
           <div className="pl-c-linha">
             <Kpi rotulo="Taxa de conversão" valor={pct(k.conversao)} sub={`${num(k.assinados)} contratos em ${num(k.leads)} leads`} icone={TrendingUp} cor="#8b5cf6" variacao={dados.variacoes.conversao} contra={contra}
               dica="Contratos assinados divididos pelos leads desta visão." />
-            <Kpi rotulo="Mandaram só a 1ª mensagem" valor={pct(k.so_primeira_pct, 0)} sub={`${num(k.so_primeira)} de ${num(k.atendidos)} que a IA atendeu`} icone={MessageCircleOff} cor="#c0392b"
+            <Kpi rotulo="Mandaram só a 1ª mensagem" valor={pct(k.so_primeira_pct, 0)} sub={`${num(k.so_primeira)} de ${num(k.atendidos)} que a IA atendeu`} icone={MessageCircleOff} cor="#d97706"
               variacao={dados.variacoes.so_primeira_pct} menorMelhor contra={contra} aoClicar={() => setJanela({ qual: "primeira-mensagem" })}
               dica="Leads novos que a IA respondeu e que não escreveram mais nada depois disso." />
-            <Kpi rotulo="Desqualificados" valor={num(k.desqualificados)} sub="saíram do perfil no período" icone={AlertTriangle} cor="#c0392b" variacao={dados.variacoes.desqualificados} menorMelhor contra={contra}
+            <Kpi destaque rotulo="Desqualificados" valor={num(k.desqualificados)} sub="saíram do perfil no período" icone={AlertTriangle} cor="#d92d20" variacao={dados.variacoes.desqualificados} menorMelhor contra={contra}
               dica="Leads tirados do perfil no período, pela IA ou pela equipe." />
             <Kpi rotulo="Conversas sem erro da IA" valor={k.lidas ? pct(k.sem_erro_pct, 0) : "–"} sub={k.lidas ? `${num(k.lidas)} conversas lidas` : "sem auditoria neste período"} icone={ShieldCheck} cor="#12803f"
               variacao={dados.variacoes.sem_erro_pct} contra={contra} aoClicar={k.lidas ? () => setJanela({ qual: "erros" }) : undefined} abrir="Ver os erros"
@@ -470,8 +471,8 @@ export function TelaAdminPlacar() {
 
           <div className={`pl-linha2${escritorio ? " pl-linha-uma" : ""}`}>
             <div className="pl-coluna">
-              <section className="pl-card pl-funil">
-              <h3><Zap size={17} style={{ color: "#2fe07b" }} /> Funil: onde os leads estão agora</h3>
+              <section className="pl-card">
+              <h3><Zap size={17} style={{ color: "#f26b1d" }} /> Funil: onde os leads estão agora</h3>
               <FunilDeEtapas etapas={dados.funil} total={k.leads} movimento={dados.movimento} quando={dados.visao === "criados" ? "Até agora" : "No período"} frase={FRASE_FUNIL[dados.visao]?.(num(k.leads)) ?? ""} />
             </section>
               <section className="pl-card">

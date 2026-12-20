@@ -48,14 +48,17 @@ function Moldura<T extends ComPreparo>({ qual, titulo, filtros, aoFechar, nomeEs
   }, [dados, recarregar]);
   return (
     <Dialog open onOpenChange={(a) => { if (!a) aoFechar(); }}>
-      <DialogContent className="pl-jan max-w-4xl w-[calc(100vw-24px)] max-h-[88vh] overflow-y-auto">
-        <DialogTitle>{titulo}</DialogTitle>
+      <DialogContent className="pl-jan max-w-5xl w-[calc(100vw-24px)] p-0 gap-0">
+        <header className="pl-jan-topo">
+        <DialogTitle className="pl-jan-titulo">{titulo}</DialogTitle>
         <div className="pl-jan-filtros">
           <FiltroPeriodo valor={f.periodo} aoMudar={(periodo) => setF({ ...f, periodo })} />
           {f.escritorio && (
             <button type="button" className="btn sm" onClick={() => setF({ ...f, escritorio: "" })}><ArrowLeft size={14} /> {nomeEscritorio(f.escritorio)}: ver todos</button>
           )}
         </div>
+        </header>
+        <div className="pl-jan-miolo">
         {erro && !buscando ? <p className="pl-jan-erro">Não deu para buscar: {erro} <button type="button" className="btn sm" onClick={() => void recarregar()}>Tentar de novo</button></p> : null}
         {!dados || dados.preparando ? (!erro && <Buscando texto={dados?.preparando ? "O servidor acabou de subir e está lendo a base. Abre sozinho em instantes…" : "Buscando os dados…"} />) : (
           <div className={buscando || erro ? "pl-velho" : ""} aria-busy={buscando}>
@@ -63,20 +66,32 @@ function Moldura<T extends ComPreparo>({ qual, titulo, filtros, aoFechar, nomeEs
             {children(dados, (id) => setF({ ...f, escritorio: id }), f.escritorio, recarregar)}
           </div>
         )}
+        </div>
       </DialogContent>
     </Dialog>
   );
 }
 
-function Faixa({ itens }: { itens: { rotulo: string; n: number; pct?: number | null; cor: string; dica?: string }[] }) {
+interface Parte { rotulo: string; n: number; cor: string; dica?: string }
+/** O total dividido em partes: uma barra e a legenda com número e %. */
+function Divisao({ total, partes }: { total: number; partes: Parte[] }) {
   return (
-    <div className="pl-jan-nums">
-      {itens.map((i) => (
-        <div key={i.rotulo} title={i.dica}><span><i style={{ background: i.cor }} />{i.rotulo}</span><b>{num(i.n)}</b><small>{i.pct === undefined ? "" : pct(i.pct)}</small></div>
-      ))}
+    <div className="pl-div">
+      <div className="pl-div-barra" aria-hidden>{partes.filter((p) => p.n > 0).map((p) => <i key={p.rotulo} style={{ flex: p.n, background: p.cor }} />)}</div>
+      <ul>{partes.map((p) => <li key={p.rotulo} title={p.dica}><span><i style={{ background: p.cor }} />{p.rotulo}</span><b>{num(p.n)}</b><small>{pct(total ? (100 * p.n) / total : null)}</small></li>)}</ul>
     </div>
   );
 }
+
+function Abas<T extends string>({ abas, aba, aoMudar }: { abas: [T, string, number?][]; aba: T; aoMudar: (a: T) => void }) {
+  return (
+    <div className="pl-jan-abas" role="tablist">{abas.map(([v, r, n]) => (
+      <button key={v} type="button" role="tab" aria-selected={aba === v} className={aba === v ? "on" : ""} onClick={() => aoMudar(v)}>{r}{n != null && <span>{num(n)}</span>}</button>))}</div>
+  );
+}
+
+const ha = (dias: number) => (dias ? `há ${dias} ${dias === 1 ? "dia" : "dias"}` : "hoje");
+const inicial = (nome: string | null) => (nome || "?").replace(/[^\p{L}\p{N}]/gu, "").charAt(0).toUpperCase() || "?";
 
 const VER = 12;
 function useVerMais<T>(lista: T[]): [T[], ReactNode] {
@@ -97,6 +112,7 @@ const recado = (e: EscPrimeira, periodo: string) =>
   `${e.nome} (${periodo}): chegaram ${num(e.leads)} leads. ${num(e.so_primeira)} (${pct(e.so_primeira_pct)}) mandaram só a primeira mensagem e não responderam mais. ${num(e.ate_tres)} pararam em até 3 mensagens e ${num(e.seguiram)} seguiram a conversa. ${num(e.sdr)} (${pct(e.sdr_pct)}) ainda estão na etapa inicial.`;
 
 function CorpoPrimeira({ d, escolher, escritorio, abrir }: { d: DadosPrimeira; escolher: (id: string) => void; escritorio: string; abrir: (x: ExemploDefeito) => void }) {
+  const [aba, setAba] = useState<"escritorios" | "leads" | "chegadas">(escritorio ? "leads" : "escritorios");
   const [faixa, setFaixa] = useState<"so_primeira" | "ate_tres">("so_primeira");
   const [leads, mais] = useVerMais(useMemo(() => d.lista.filter((l) => l.faixa === faixa), [d.lista, faixa]));
   const [escs, maisEscs] = useVerMais(d.escritorios);
@@ -105,55 +121,47 @@ function CorpoPrimeira({ d, escolher, escritorio, abrir }: { d: DadosPrimeira; e
     catch { toast.error("O navegador não deixou copiar."); }
   };
   if (!d.leads) return <p className="pl-vazio">Nenhum lead novo atendido pela IA neste filtro.</p>;
+  const atual = escritorio && aba === "escritorios" ? "leads" : aba;
   return (
     <>
-      <p className="pl-jan-frase">De <b>{num(d.leads)}</b> leads novos que a IA atendeu, <b className="ruim">{num(d.so_primeira)} ({pct(d.so_primeira_pct)})</b> mandaram
-        só a primeira mensagem e não escreveram mais nada.{d.no_prazo > 0 && ` ${num(d.no_prazo)} deles chegaram há menos de 24 h e ainda podem responder.`}</p>
-      <Faixa itens={[
-        { rotulo: "Só a 1ª mensagem", n: d.so_primeira, pct: d.so_primeira_pct, cor: "#e5484d", dica: "Nada depois da primeira resposta da IA" },
-        { rotulo: "Pararam em até 3", n: d.ate_tres, pct: d.ate_tres_pct, cor: "#f59e0b", dica: "Responderam a IA uma ou duas vezes e pararam" },
-        { rotulo: "Seguiram conversando", n: d.seguiram, pct: (100 * d.seguiram) / d.leads, cor: "#16a34a", dica: "Responderam a IA três vezes ou mais" },
-        { rotulo: "Ainda no SDR", n: d.sdr, pct: d.sdr_pct, cor: "#3b82f6", dica: "Estão na etapa inicial agora" }]} />
-      {!escritorio && (
-        <section><h4>Em qual escritório</h4>
-          <div className="pl-tabela-wrap"><table className="pl-tabela">
-            <thead><tr><th>Escritório</th><th>Leads</th><th>Só a 1ª mensagem</th><th>Até 3</th><th>Seguiram</th><th>Ainda no SDR</th><th aria-label="Copiar" /></tr></thead>
-            <tbody>{escs.map((e) => (
-              <tr key={e.id}>
-                <td><button type="button" className="pl-link" onClick={() => escolher(e.id)}>{e.nome}</button></td><td>{num(e.leads)}</td>
-                <td><span className={`pl-nota ${(e.so_primeira_pct ?? 0) >= 50 ? "ruim" : (e.so_primeira_pct ?? 0) >= 35 ? "medio" : "bom"}`}>{num(e.so_primeira)} · {pct(e.so_primeira_pct)}</span></td>
-                <td>{num(e.ate_tres)}</td><td>{num(e.seguiram)}</td><td>{num(e.sdr)} · {pct(e.sdr_pct)}</td>
-                <td><button type="button" className="btn sm ghost" onClick={() => void copiar(e)} title="Copiar o resumo para mandar ao escritório" aria-label={`Copiar o resumo de ${e.nome}`}><Copy size={14} /></button></td>
-              </tr>))}</tbody>
-          </table></div>{maisEscs}
-        </section>
-      )}
-      {escritorio && d.escritorios[0] && <button type="button" className="btn sm" onClick={() => void copiar(d.escritorios[0])}><Copy size={14} /> Copiar resumo para o escritório</button>}
-      <div className="pl-jan-duas">
-        {d.chegadas.length > 0 && (
-          <section><h4>Com que mensagem eles chegam</h4>
-            <ul className="pl-jan-lista">{d.chegadas.map((c) => <li key={c.texto}><span title={c.texto}>“{c.texto}”</span><b>{num(c.leads)}</b><small>{pct(c.pct)} não respondeu</small></li>)}</ul>
-          </section>)}
-        {d.por_origem.length > 0 && (
-          <section><h4>De onde vieram</h4>
-            <ul className="pl-jan-lista">{d.por_origem.map((o) => <li key={o.nome}><span>{o.nome}</span><b>{num(o.leads)}</b><small>{pct(o.pct)} não respondeu</small></li>)}</ul>
-          </section>)}
-      </div>
-      <section>
-        <div className="pl-jan-cab"><h4>Os leads</h4>
-          <div className="pl-seg pl-seg-p" role="tablist">
-            {([["so_primeira", "Só a 1ª mensagem"], ["ate_tres", "Até 3"]] as const).map(([v, r]) => (
-              <button key={v} role="tab" aria-selected={faixa === v} className={faixa === v ? "on" : ""} onClick={() => setFaixa(v)}>{r}</button>))}
-          </div></div>
-        <ul className="pl-jan-leads">{leads.map((l) => (
-          <li key={l.id}>
-            <div><b>{l.nome || "Lead sem nome"}</b><small>{l.escritorio} · chegou {quando(l.chegou_em)} · {l.etapa}{l.no_prazo ? " · ainda no prazo" : ""}</small>
-              {l.abertura && <q>{l.abertura}</q>}</div>
-            <button type="button" className="lc-conf-abrir" onClick={() => abrir({ id_lead: l.id, escritorio: l.escritorio, trecho: "" })}><MessagesSquare size={14} />Ver conversa</button>
-          </li>))}</ul>
-        {!leads.length && <p className="pl-vazio">Nenhum lead aqui.</p>}{mais}
-        {d.lista_total > d.lista.length && <p className="pl-sub">A lista mostra os {num(d.lista.length)} mais recentes. Escolha um escritório para ver o resto.</p>}
-      </section>
+      <p className="pl-jan-lead"><b>{num(d.leads)}</b> leads novos atendidos pela IA{d.no_prazo > 0 && <>. {num(d.no_prazo)} chegaram há menos de 24 h e ainda podem responder</>}.
+        {escritorio && d.escritorios[0] && <button type="button" className="btn sm" onClick={() => void copiar(d.escritorios[0])}><Copy size={14} /> Copiar resumo para o escritório</button>}</p>
+      <Divisao total={d.leads} partes={[
+        { rotulo: "Só a 1ª mensagem", n: d.so_primeira, cor: "#e5484d", dica: "Nada depois da primeira resposta da IA" },
+        { rotulo: "Pararam em até 3", n: d.ate_tres, cor: "#f0a23a", dica: "Responderam a IA uma ou duas vezes e pararam" },
+        { rotulo: "Seguiram conversando", n: d.seguiram, cor: "#34b36b", dica: "Responderam a IA três vezes ou mais" }]} />
+      <Abas<"escritorios" | "leads" | "chegadas"> aba={atual} aoMudar={setAba} abas={[...(escritorio ? [] : [["escritorios", "Por escritório", d.escritorios.length] as ["escritorios", string, number]]),
+        ["leads", "Os leads"], ["chegadas", "Com que mensagem chegam"]]} />
+      {atual === "escritorios" && (
+        <>
+          <ul className="pl-jan-escs">{escs.map((e) => (
+            <li key={e.id}>
+              <button type="button" className="pl-jan-esc" onClick={() => escolher(e.id)} title={`Ver os leads de ${e.nome}`}>
+                <span className="pl-jan-nome">{e.nome}<small>{num(e.leads)} {e.leads === 1 ? "lead" : "leads"} · {pct(e.sdr_pct)} ainda no SDR</small></span>
+                <span className="pl-div-barra" aria-hidden>{[[e.so_primeira, "#e5484d"], [e.ate_tres, "#f0a23a"], [e.seguiram, "#34b36b"]].map(([n, c]) => Number(n) > 0 && <i key={c} style={{ flex: Number(n), background: String(c) }} />)}</span>
+                <span className="pl-jan-valor"><b className={(e.so_primeira_pct ?? 0) >= 50 ? "ruim" : ""}>{pct(e.so_primeira_pct)}</b><small>{num(e.so_primeira)} só a 1ª</small></span>
+              </button>
+              <button type="button" className="btn sm ghost" onClick={() => void copiar(e)} title="Copiar o resumo para mandar ao escritório" aria-label={`Copiar o resumo de ${e.nome}`}><Copy size={15} /></button>
+            </li>))}</ul>{maisEscs}
+        </>)}
+      {atual === "leads" && (
+        <>
+          <div className="pl-seg pl-seg-p" role="group" aria-label="Quais leads">
+            {([["so_primeira", "Só a 1ª mensagem"], ["ate_tres", "Pararam em até 3"]] as const).map(([v, r]) => <button key={v} type="button" aria-pressed={faixa === v} className={faixa === v ? "on" : ""} onClick={() => setFaixa(v)}>{r}</button>)}
+          </div>
+          <ul className="pl-jan-leads">{leads.map((l) => (
+            <li key={l.id}><span className="pl-jan-av" aria-hidden>{inicial(l.nome)}</span>
+              <div><b>{l.nome || "Lead sem nome"}</b><small>{l.escritorio} · chegou {quando(l.chegou_em)} · {l.etapa}{l.no_prazo ? " · ainda no prazo" : ""}</small>{l.abertura && <q>{l.abertura}</q>}</div>
+              <button type="button" className="lc-conf-abrir" onClick={() => abrir({ id_lead: l.id, escritorio: l.escritorio, trecho: "" })}><MessagesSquare size={14} />Ver conversa</button></li>))}</ul>
+          {!leads.length && <p className="pl-vazio">Nenhum lead aqui.</p>}{mais}
+          {d.lista_total > d.lista.length && <p className="pl-sub">A lista mostra os {num(d.lista.length)} mais recentes. Escolha um escritório para ver o resto.</p>}
+        </>)}
+      {atual === "chegadas" && (
+        <ul className="pl-jan-escs">{d.chegadas.map((c) => (
+          <li key={c.texto}><div className="pl-jan-esc"><span className="pl-jan-nome">“{c.texto}”<small>{num(c.leads)} leads chegaram com esta mensagem</small></span>
+            <span className="pl-div-barra" aria-hidden><i style={{ flex: c.so_primeira, background: "#e5484d" }} /><i style={{ flex: c.leads - c.so_primeira, background: "#d5dfd9" }} /></span>
+            <span className="pl-jan-valor"><b className={(c.pct ?? 0) >= 50 ? "ruim" : ""}>{pct(c.pct)}</b><small>não responderam</small></span></div></li>))}
+          {!d.chegadas.length && <p className="pl-vazio">Nenhuma mensagem se repetiu neste filtro.</p>}</ul>)}
     </>
   );
 }
@@ -166,31 +174,34 @@ interface DadosAssina extends ComPreparo {
 }
 
 function CorpoAssinaturas({ d, escolher, escritorio, abrir }: { d: DadosAssina; escolher: (id: string) => void; escritorio: string; abrir: (x: ExemploDefeito) => void }) {
+  const [aba, setAba] = useState<"escritorios" | "leads">("escritorios");
   const [leads, mais] = useVerMais(d.lista);
   const [escs, maisEscs] = useVerMais(d.escritorios);
   if (!d.gerados) return <p className="pl-vazio">Nenhum contrato gerado neste filtro.</p>;
+  const atual = escritorio ? "leads" : aba;
   return (
     <>
-      <p className="pl-jan-frase">Dos <b>{num(d.gerados)}</b> contratos gerados no período, <b>{num(d.assinados)} ({pct(d.taxa)})</b> já foram assinados e <b className="ruim">{num(d.esperando)}</b> esperam a assinatura.</p>
-      <Faixa itens={[{ rotulo: "Gerados", n: d.gerados, cor: "#8b5cf6" }, { rotulo: "Assinados", n: d.assinados, pct: d.taxa, cor: "#16a34a" },
-        { rotulo: "Esperando", n: d.esperando, pct: (100 * d.esperando) / d.gerados, cor: "#f59e0b" }, { rotulo: "Saíram depois", n: d.desistiram, pct: (100 * d.desistiram) / d.gerados, cor: "#e5484d" }]} />
-      {!escritorio && (
-        <section><h4>Por escritório</h4>
-          <div className="pl-tabela-wrap"><table className="pl-tabela">
-            <thead><tr><th>Escritório</th><th>Gerados</th><th>Assinados</th><th>Assinatura</th><th>Esperando</th><th>Mais antigo</th></tr></thead>
-            <tbody>{escs.map((e) => (
-              <tr key={e.id}><td><button type="button" className="pl-link" onClick={() => escolher(e.id)}>{e.nome}</button></td><td>{num(e.gerados)}</td><td className="verde">{num(e.assinados)}</td>
-                <td><span className={`pl-nota ${(e.taxa ?? 0) >= 60 ? "bom" : (e.taxa ?? 0) >= 35 ? "medio" : "ruim"}`}>{pct(e.taxa)}</span></td><td>{num(e.esperando)}</td>
-                <td>{e.esperando ? (e.mais_antigo ? `há ${e.mais_antigo} ${e.mais_antigo === 1 ? "dia" : "dias"}` : "hoje") : "–"}</td></tr>))}</tbody>
-          </table></div>{maisEscs}
-        </section>)}
-      <section><h4>Quem falta assinar</h4>
-        <ul className="pl-jan-leads">{leads.map((l) => (
-          <li key={l.id}><div><b>{l.nome || "Lead sem nome"}</b><small>{l.escritorio} · {l.produto} · contrato de {quando(l.gerado_em)}{l.dias ? ` (há ${l.dias} ${l.dias === 1 ? "dia" : "dias"})` : ""}</small></div>
-            <button type="button" className="lc-conf-abrir" onClick={() => abrir({ id_lead: l.id, escritorio: l.escritorio, trecho: "" })}><MessagesSquare size={14} />Ver conversa</button></li>))}</ul>
-        {!leads.length && <p className="pl-vazio">Ninguém esperando. Todos assinaram ou saíram.</p>}{mais}
-        {d.lista_total > d.lista.length && <p className="pl-sub">A lista mostra os {num(d.lista.length)} mais recentes de {num(d.lista_total)}. Escolha um escritório para ver os mais antigos.</p>}
-      </section>
+      <p className="pl-jan-lead"><b>{num(d.gerados)}</b> contratos gerados no período.</p>
+      <Divisao total={d.gerados} partes={[{ rotulo: "Assinados", n: d.assinados, cor: "#34b36b" }, { rotulo: "Esperando assinatura", n: d.esperando, cor: "#f0a23a" },
+        { rotulo: "Saíram sem assinar", n: d.desistiram, cor: "#e5484d" }]} />
+      <Abas<"escritorios" | "leads"> aba={atual} aoMudar={setAba} abas={[...(escritorio ? [] : [["escritorios", "Por escritório", d.escritorios.length] as ["escritorios", string, number]]), ["leads", "Quem falta assinar", d.esperando]]} />
+      {atual === "escritorios" && (
+        <><ul className="pl-jan-escs">{escs.map((e) => (
+          <li key={e.id}><button type="button" className="pl-jan-esc" onClick={() => escolher(e.id)} title={`Ver quem falta assinar em ${e.nome}`}>
+            <span className="pl-jan-nome">{e.nome}<small>{e.esperando ? `${num(e.esperando)} esperando, o mais antigo ${e.mais_antigo ? ha(e.mais_antigo) : "é de hoje"}` : "ninguém esperando"}</small></span>
+            <span className="pl-div-barra" aria-hidden>{[[e.assinados, "#34b36b"], [e.esperando, "#f0a23a"], [e.desistiram, "#e5484d"]].map(([n, c]) => Number(n) > 0 && <i key={c} style={{ flex: Number(n), background: String(c) }} />)}</span>
+            <span className="pl-jan-valor"><b className={(e.taxa ?? 0) < 35 ? "ruim" : ""}>{pct(e.taxa)}</b><small>{num(e.assinados)} de {num(e.gerados)} assinados</small></span>
+          </button></li>))}</ul>{maisEscs}</>)}
+      {atual === "leads" && (
+        <>
+          <ul className="pl-jan-leads">{leads.map((l) => (
+            <li key={l.id}><span className="pl-jan-av" aria-hidden>{inicial(l.nome)}</span>
+              <div><b>{l.nome || "Lead sem nome"}</b><small>{l.escritorio} · {l.produto} · contrato de {quando(l.gerado_em)}</small></div>
+              <span className={`pl-nota ${l.dias >= 3 ? "ruim" : l.dias ? "medio" : ""}`}>esperando {l.dias ? ha(l.dias) : "desde hoje"}</span>
+              <button type="button" className="lc-conf-abrir" onClick={() => abrir({ id_lead: l.id, escritorio: l.escritorio, trecho: "" })}><MessagesSquare size={14} />Ver conversa</button></li>))}</ul>
+          {!leads.length && <p className="pl-vazio">Ninguém esperando. Todos assinaram ou saíram.</p>}{mais}
+          {d.lista_total > d.lista.length && <p className="pl-sub">A lista mostra os {num(d.lista.length)} mais recentes de {num(d.lista_total)}. Escolha um escritório para ver os mais antigos.</p>}
+        </>)}
     </>
   );
 }

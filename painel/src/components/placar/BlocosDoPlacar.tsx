@@ -8,7 +8,7 @@ const pct = (v: number | null | undefined, casas = 0) => (v == null ? "–" : `$
 
 export interface EtapaAgora { fase: string; nome: string; agora: number; pct_total: number | null }
 export interface Movimento { closer: number; contratos: number; gerados: number; assinados: number; desqualificados: number }
-const LUZ: Record<string, string> = { sdr: "#4d9bff", closer: "#ff8a3d", analise: "#9fb0c3", contratos: "#ffc53d", assinatura: "#a885ff", assinado: "#2fe07b", nao_assinou: "#d8a24a", desqualificado: "#ff6369" };
+const LUZ: Record<string, string> = { sdr: "#3b82f6", closer: "#f9761f", analise: "#64748b", contratos: "#f5a70a", assinatura: "#8b5cf6", assinado: "#16a34a", nao_assinou: "#b7791f", desqualificado: "#e5484d" };
 
 /** Número que sobe até o valor (meio segundo). Quem pediu menos movimento no aparelho vê o valor direto. */
 function Contando({ valor }: { valor: number }) {
