@@ -87,6 +87,8 @@ export function TelaRelatorioDashboard() {
   const [pedindo, setPedindo] = useState(false);
   useFundoRelatorios();
   const d = dados.dados;
+  // Filtros que só recortam os cards do CRM (o servidor não aplica nos leads): a tela avisa quando algum está ligado.
+  const filtrandoCards = Boolean(filtros.painel.length || filtros.etapa.length || filtros.responsavel.length || filtros.tag.length || filtros.modo === "atualizacao");
   // Cada resposta nova (outro filtro) remonta o conteúdo: os cartões entram de novo e os números contam do zero.
   const chaveDados = useMemo(() => `${consulta}|${d?.gerado_em ?? ""}`, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   const atualizar = () => { dados.recarregar(); camp.recarregar(); };
@@ -140,6 +142,12 @@ export function TelaRelatorioDashboard() {
             ) : (
               <motion.div key={chaveDados} initial={{ opacity: 0.6 }} animate={{ opacity: 1 }} exit={{ opacity: 0.6 }} transition={{ duration: 0.25 }}
                 className={cn("transition-opacity", dados.carregando && "opacity-80")}>
+                {filtrandoCards && (
+                  <p className="mb-5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <Filter className="h-3 w-3 shrink-0" />
+                    Painel, Etapa, Responsável, Tags e Modo valem só para os números dos cards do CRM (cartões, funil, etapas, taxas e novos cards). Os outros quadros não usam esses filtros.
+                  </p>
+                )}
                 <Conteudo d={d} anuncios={camp.dados?.anuncios ?? null} erroAnuncios={camp.erro} abrirAnuncio={setAnuncioAberto} pedirImportacao={pedirImportacao}
                   pedindo={pedindo} filtrando={Boolean(filtros.agente || filtros.campanha || filtros.fonte)} exportar={exportar} />
               </motion.div>
