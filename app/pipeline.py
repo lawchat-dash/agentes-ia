@@ -1689,7 +1689,6 @@ class Atendimento:
         # Grava o que o turno decidiu e envia.
         self._descartes.pop(id_lead, None)
         self._falhas_ia.pop(id_lead, None)
-        self._passageiros.pop(id_lead, None)               # só erros seguidos contam para o limite
         with tempos.passo("gravacoes"):
             await self._juntos(self.repo.marcar_no_turno(ids_lote, id_turno),
                                self._limitar_trocas(entrada, lead, saida))   # B7: no máximo 4 trocas da IA por lead em 24 h
@@ -1699,8 +1698,12 @@ class Atendimento:
         if pode_descartar:
             self._vistas_na_conferencia[id_turno] = {m.id for m in agora_pendentes}
         try:
-            return await self._gravar_e_enviar(escritorio, agente, lead, etapa, modo, entrada, saida, id_turno,
-                                               pronta_em=pronta_em)
+            feito = await self._gravar_e_enviar(escritorio, agente, lead, etapa, modo, entrada, saida, id_turno,
+                                                pronta_em=pronta_em)
+            # Só o turno que chegou ao fim zera a conta: zerando antes de gravar (onde o banco costuma falhar), o limite
+            # nunca chegava e o lead gerava um turno pago por minuto, sem fim e sem aviso.
+            self._passageiros.pop(id_lead, None)
+            return feito
         except Exception as erro:
             if not saida.contexto.get("partes_entregues") and not saida.contexto.get("envio_feito"):
                 await self._desfazer_turno(escritorio, lead, id_turno, saida)
