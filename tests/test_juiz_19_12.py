@@ -54,10 +54,18 @@ def test_outros_prazos_e_visita_ao_escritorio():
 
 @pytest.mark.parametrize("fala", [
     "Nao e mais preciso", "Não obrigado", "Vou procurar um advogado aqui na minha cidade", "Vou deixar no momento",
-    "E eu não vou te dar meus dados", "Ele não quer,está desconfiado", "Vou pensar melhor sobre o assunto e retorno o contato",
-    "eu vou ver direitinho depois aí eu procuro o senhor aí tranquilo", "Ja arrumei advogado."])
+    "E eu não vou te dar meus dados", "Ele não quer,está desconfiado", "Ja arrumei advogado."])
 def test_recusas_de_19_12(fala):
     assert agente.recusa_na_fala(fala), fala
+
+
+@pytest.mark.parametrize("fala", [
+    "Vou pensar melhor sobre o assunto e retorno o contato", "Vou pensar e retorno", "Vou analisar e te chamo qualquer coisa",
+    "eu vou ver direitinho depois aí eu procuro o senhor aí tranquilo", "Vou conversar com meu marido e te falo",
+    "Assim que eu conseguir os documentos te mando"])
+def test_quem_vai_pensar_volta_em_2_dias(fala):
+    """Dono, 20/12: adiar não é recusar. A retomada espera 48 h e volta com outro ângulo (antes parava para sempre)."""
+    assert not agente.recusa_na_fala(fala) and agente.espera_na_fala(fala) == 48.0, fala
 
 
 def test_relato_longo_e_data_do_acidente_nao_sao_pedido_nem_recusa():
@@ -232,15 +240,14 @@ def test_lembrete_nao_pula_a_data_do_acidente(fala):
     assert agente.alvo_da_retomada(h) == ("leve", "")
     assert "NÃO passe para a próxima" in agente.ponto_da_retomada(h, "sdr")
     assert agente.desvio_da_retomada([PROFISSAO], h) == "pulou a pergunta que ficou sem resposta"
-    assert agente.reserva_da_retomada(h, "Ana") == "Oi, Ana! Você ainda quer ajuda com o seu caso?"
-    assert agente.reserva_da_retomada(h + [_casa("Oi! Você ainda quer ajuda com o seu caso?")], "") is None
+    # 20/12: "Você ainda quer ajuda com o seu caso?" trazia 8% de resposta; agora sai a mensagem pronta da abordagem.
+    assert agente.reserva_da_retomada(h, "Ana") is None
 
 
 def test_lembrete_refaz_a_pergunta_parada():
     h = [_lead(ANUNCIO), _casa(DATA)]
     assert agente.desvio_da_retomada([PROFISSAO], h)
-    assert agente.reserva_da_retomada(h, "") == ("Oi! Para eu seguir com o seu caso, só preciso desta resposta: em que mês e ano "
-                                                 "aconteceu o acidente?")
+    assert "*Em que mês e ano aconteceu o acidente?*" in agente.reserva_da_retomada(h, "")
     for bom in ("Oi! Preciso saber em que mês e ano foi o acidente. Você lembra dessa data?", "Oi! Você ainda quer ajuda?"):
         assert agente.desvio_da_retomada([bom], h) is None, bom
     # O lead respondeu a data: o lembrete fala da pergunta seguinte.

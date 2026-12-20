@@ -125,9 +125,9 @@ async def _ciclo(app: FastAPI):
 
         executor = Executor(repo._pool, cfg.helena_url, modelo=modelo, http=http)
         tarefa_executor = asyncio.create_task(executor.rodar())
-        from app.followup.servico import Disparador
+        from app.followup.servico import MODELO_PADRAO as MODELO_DO_FOLLOWUP, Disparador
         disparador = Disparador(repo._pool, modelo, cfg.helena_url,
-                                modelo_padrao=os.environ.get("AGENTESIA_MODELO_FOLLOWUP", "gpt-4.1-mini"), http=http)
+                                modelo_padrao=os.environ.get("AGENTESIA_MODELO_FOLLOWUP") or MODELO_DO_FOLLOWUP, http=http)
         tarefa_followup = asyncio.create_task(disparador.rodar())
 
         async def retomar_esperas() -> None:

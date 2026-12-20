@@ -1,51 +1,75 @@
-"""Os dois agentes do follow-up (sem banco): quem DECIDE e quem ESCREVE.
+"""Os dois agentes do follow-up (sem banco): quem DECIDE a estratégia e quem ESCREVE.
 
 1. Agente de follow-up (papel "followup_decisor"): lê a conversa com o prompt de follow-up do agente (config.prompt) e o
-   da etapa (config.por_etapa, vindo do produto da biblioteca) e escolhe UMA das funções de follow-up:
-     enviar_followup   retomar agora; diz em "orientacao" por onde retomar (o ponto em que a conversa parou);
+   da etapa (config.por_etapa, vindo do produto da biblioteca), diz por que a pessoa parou e escolhe UMA das funções:
+     enviar_followup   retomar agora, com UMA abordagem do menu do toque (estrategia.menu: cada ponto de contato tem as
+                       suas, e a que o lead já recebeu não volta) e, em "orientacao", o que citar da conversa;
      adiar_followup    o lead pediu para ser chamado depois ("to no trabalho", "amanhã", "semana que vem"): em "horas";
      nao_enviar        não faz sentido cobrar resposta agora (a pessoa disse que vai mandar algo, a conversa já foi
                        encerrada, ela está esperando a equipe). O ciclo para; volta na próxima resposta da IA.
    É o antigo "Lead pediu para esperar?" do GERAL - Follow Up Unificado, agora junto da decisão de enviar.
 2. Agente do lead (papel "followup"): o agente da etapa atual, com a voz dele (o roteiro da etapa, as regras do
-   escritório), escreve a mensagem seguindo a orientação e as regras da retomada. Quem manda é ele.
+   escritório), escreve a mensagem na abordagem escolhida, em duas versões. problema_da_mensagem confere cada uma (repetida,
+   genérica, promessa, fato inventado, pergunta pulada); se nenhuma passa, ele reescreve uma vez com o motivo.
 
-Sem IA (saldo/limite estourado) nenhum dos dois roda: sai o texto de reserva (servico.TEXTO_RESERVA).
+Sem IA (saldo/limite estourado) nenhum dos dois roda: sai a mensagem pronta da abordagem (estrategia.reserva).
 """
 
 from __future__ import annotations
 
+import difflib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
-from app.followup import regras
+from app.followup import estrategia, regras
 
 ADIAR_MIN_H = 1
 ADIAR_MAX_H = 720                     # 30 dias, como no n8n
 MAX_MENSAGENS = 2      # 09/12 (Placar do BPC): 3 balões por retomada somavam 6+ seguidos sem o lead responder
 VOZ_MAX = 9000                        # caracteres do roteiro da etapa que entram no sistema do agente do lead
+MAX_PALAVRAS = 75                     # acima disso o WhatsApp corta com "ler mais" e ninguém lê
 
 FUNCOES = ("enviar_followup", "adiar_followup", "nao_enviar")
 
 ESQUEMA_DECISAO = {
     "type": "object", "additionalProperties": False,
+    # A evidência vem antes da decisão: o modelo lê a fala do lead, dá o motivo e só então escolhe.
     "properties": {
+        "citacao": {"type": "string"},
+        "silencio": {"type": "string", "enum": list(estrategia.SILENCIOS)},
         "funcao": {"type": "string", "enum": list(FUNCOES)},
         "horas": {"type": ["number", "null"]},
         "motivo": {"type": "string"},
+        "abordagem": {"type": "string", "enum": list(estrategia.ABORDAGENS)},
         "orientacao": {"type": "string"},
     },
-    "required": ["funcao", "horas", "motivo", "orientacao"],
+    "required": ["citacao", "silencio", "funcao", "horas", "motivo", "abordagem", "orientacao"],
 }
 
 ESQUEMA_MENSAGENS = {"type": "object", "additionalProperties": False,
-                     "properties": {"mensagens": {"type": "array", "items": {"type": "string"}}}, "required": ["mensagens"]}
+                     "properties": {"mensagem": {"type": "string"}, "outra_versao": {"type": "string"}},
+                     "required": ["mensagem", "outra_versao"]}
+
+
+def versoes(dados: Any) -> list[list[str]]:
+    """As versões que o agente do lead escreveu, na ordem, cada uma como lista de balões ("mensagens" é o formato antigo)."""
+    saida = []
+    for chave in ("mensagem", "mensagens", "outra_versao"):
+        valor = dados.get(chave) if isinstance(dados, dict) else None
+        lista = [valor] if isinstance(valor, str) else valor if isinstance(valor, list) else []
+        if lista:
+            saida.append([str(v) for v in lista])
+    return saida
 
 GUIA_DAS_FUNCOES = """# FUNÇÕES DE FOLLOW-UP (escolha uma em "funcao")
-- enviar_followup: a pessoa parou de responder e vale retomar agora. Em "orientacao", diga em 1 a 3 frases por onde
-  retomar: o ponto exato em que a conversa parou, o que já foi respondido (não repetir) e o tom desta tentativa. Não
-  escreva a mensagem: quem escreve é o agente da conversa.
+- enviar_followup: a pessoa parou de responder e vale retomar agora. Preencha nesta ordem:
+  "citacao": a fala da PESSOA (copiada, curta) que mais ajuda a trazê-la de volta: a dor, a dúvida, o trabalho, a família.
+  Se ela só mandou a mensagem do anúncio ou só cumprimentou, deixe vazio. Nunca invente nem resuma.
+  "silencio": por que ela parou, pela lista MOTIVOS DO SILÊNCIO. Sem sinal na conversa, "sem_sinal" ou "so_clicou".
+  "abordagem": UMA do MENU DO TOQUE, que vem no fim. A 1ª é a recomendada; troque só se o motivo do silêncio pedir outra.
+  "orientacao": em 1 a 3 frases, o que a mensagem deve dizer para ESTA pessoa: o ponto em que parou, o que citar, o que
+  ela já respondeu (não repetir). Não escreva a mensagem: quem escreve é o agente da conversa.
 - adiar_followup: na ÚLTIMA fala da pessoa ela pediu para ser chamada depois ou disse que não pode agora ("estou no
   trabalho", "dirigindo", "amanhã", "semana que vem", "estou viajando", "mais tarde"). Em "horas", quanto esperar
   (número inteiro, de 1 a 720). Referências: "peraí"/"dirigindo" 1; "ocupado"/"no médico" 2; "mais tarde"/"depois" 3;
@@ -53,35 +77,55 @@ GUIA_DAS_FUNCOES = """# FUNÇÕES DE FOLLOW-UP (escolha uma em "funcao")
   semana: os dias até lá × 24; "viajando" 72; "semana que vem" 168; "de férias" 168; "mês que vem" 720.
   Horário dito ("às 13", "depois das 18", "segunda de manhã"): o sistema agenda esse horário, dentro do horário do
   escritório; em "horas", o tempo até lá.
-- nao_enviar: cobrar resposta agora seria inconveniente ou não faz sentido: a pessoa disse que vai mandar algo ou
-  procurar o escritório quando puder, a conversa já foi encerrada com despedida, ela está esperando um retorno da
-  equipe (a conversa mostra o aviso de outro benefício ou de análise da equipe), ou recusou seguir ("deixa quieto",
-  "não, obrigado", "não quero mais"). Diga o porquê em "motivo".
+- nao_enviar: só quando insistir queimaria a pessoa ou não faz sentido: ela pediu para parar ou recusou ("deixa quieto",
+  "não, obrigado", "não quero mais"; "não" ou "tem não" depois de "ficou clara?" ou "tem dúvida?" NÃO é recusa), já resolveu de outro jeito, está esperando um retorno da equipe (a conversa mostra
+  o aviso de outro benefício ou de análise da equipe), ou a conversa foi encerrada porque o caso não cabe. Diga o porquê
+  em "motivo". Um bom vendedor não desiste: "vou pensar", "vou ver com a família", "te chamo depois", "vou procurar o
+  documento" e conversa que acabou em "ok, boa noite" NÃO são nao_enviar. São adiar_followup se ela acabou de falar, ou
+  enviar_followup com outro ângulo se o tempo que ela pediu já passou (veja há quanto tempo ela está calada).
 Lead que nunca respondeu não é desqualificado: no "motivo", "inativo", nunca "desqualificado".
 Na dúvida entre enviar e não enviar, envie. "ok", "sim", "não" soltos não são pedido para esperar.
-"motivo": uma frase curta para a equipe (sem dados pessoais). "horas": só no adiar_followup; nas outras, null."""
+"motivo": uma frase curta para a equipe (sem dados pessoais). "horas": só no adiar_followup; nas outras, null.
+
+# MOTIVOS DO SILÊNCIO (para "silencio")
+""" + estrategia.guia_dos_silencios()
 
 REGRAS_DA_MENSAGEM = """# ESTA MENSAGEM É UMA RETOMADA (follow-up)
-A pessoa parou de responder. Você vai mandar uma mensagem curta para retomar a conversa, com a sua voz de sempre.
-- Retome pelo ponto em que a conversa parou (veja a orientação abaixo). Não repita a sua última mensagem nem pergunta
-  já respondida.
-- Só cite o que a pessoa escreveu de fato na CONVERSA ATÉ AQUI; nunca "você comentou" sobre algo que ela não disse.
-  Se ela só mandou a mensagem do anúncio, retome pela primeira pergunta do roteiro. Retome a ÚLTIMA pergunta que ficou
-  sem resposta, com o nome do beneficiário se souber.
-- Não use valor do benefício, retroativo, quantia de outro cliente, "agenda cheia", "garantir", "vitalício" nem prazo.
-  Não repita o gancho de uma retomada anterior; nunca mande "??" ou "." sozinhos.
-- Uma pergunta simples no fim, fácil de responder. Nada de culpa ou cobrança ("você sumiu").
-- Dê um motivo concreto e gentil para responder agora, ligado ao caso (pedido do dono, 10/12). Ex.: "Oi! Preciso só
-  confirmar em que mês e ano aproximados foi a cirurgia do seu afastamento para eu não deixar sua análise parar aqui no
-  sistema. Você lembra mais ou menos quando foi?" ou "Oi! Estava revisando o seu caso por aqui e só ficou faltando
-  confirmar o mês e o ano aproximados da cirurgia. Você se lembra mais ou menos da data?".
-- Nunca ofereça parar de mandar mensagens ("se preferir que eu não mande mais...").
-- Não explique por texto como o benefício funciona (quem explica é o áudio do roteiro, na próxima resposta): se a
-  explicação ainda não foi feita, retome perguntando se pode explicar ("Posso te explicar rapidinho como funciona o
-  Auxílio-Acidente?"). (Viana 97ead8fd, 16/12)
-- Não avance de etapa, não transfira, não peça documento, não mande link, áudio ou vídeo. Não prometa resultado,
-  prazo ou valor. Não diga que é mensagem automática nem que vai chamar de novo depois.
-- Devolva 1 ou 2 mensagens curtas em "mensagens" (texto puro de WhatsApp); de preferência 1."""
+A pessoa parou de responder. Escreva UMA mensagem de WhatsApp que faça ELA querer responder agora, com a sua voz de
+sempre. Você é uma boa vendedora: entende a pessoa, mostra o que está em jogo para ela e facilita o próximo passo.
+COMO ESCREVER
+1. Uma ideia só: a da ABORDAGEM DESTE TOQUE. A mensagem inteira serve a ela.
+2. Comece pelo assunto da pessoa. As primeiras palavras aparecem na tela do celular e decidem se ela abre.
+3. Se ela contou algo do caso, use UMA coisa que ela contou, com as palavras dela e no mesmo sentido em que ela disse. Só
+   cite o que a pessoa escreveu de fato na CONVERSA ATÉ AQUI; nunca "você comentou" sobre algo que ela não disse. Se ela
+   só mandou a mensagem do anúncio, fale do assunto do anúncio.
+4. Explique em vez de oferecer explicação: diga a coisa em uma frase simples, aqui mesmo.
+5. Mensagem bonita: 2 a 4 blocos de uma ou duas frases curtas, com uma linha em branco entre eles; de 20 a 50 palavras no
+   total. O ganho ou o passo fácil em *negrito*. Um emoji simples (🙂 ✅ 📌 ⏳ 📲) na maioria das mensagens; nenhum quando o
+   assunto é dor, doença, deficiência ou perda.
+6. Palavras de todo dia, como quem fala com um vizinho: "contrato" e não "formalização" ou "representação"; "entrar com o
+   pedido" e não "dar andamento"; "ver o seu caso" e não "análise". Fale pelo lado positivo.
+   Frase falada, do jeito que sai da boca: "Dá pra pedir mesmo trabalhando", e não "a situação pode ser avaliada".
+7. A última linha é UMA pergunta curta e sozinha, e a conversa termina nela (sem "responda sim ou não" depois). A resposta
+   tem de servir: ou traz um dado do caso, ou é o sim para uma coisa que vocês fazem em seguida.
+LIMITES
+- Afirme sobre o benefício só o que está em FATOS PERMITIDOS. A única ressalva é "se for aprovado", uma vez. Não diga que
+  ela tem direito, não dê valor em reais, porcentagem nem prazo fora deles.
+- Não diga o que ela sente nem por que parou. Nada de "entendo que", "sei que", "imagino", "é natural ter receio", se ela
+  não disse isso. Não use fome, luto, incêndio, internação, crise nem remédio para falar de dinheiro. Cite a dificuldade,
+  nunca o nome da doença, e nunca na primeira frase.
+- Não aja como se ela tivesse respondido, não pule para outra pergunta do roteiro e não repita uma mensagem já enviada,
+  nem a abertura nem a pergunta dela.
+- Nada de culpa, cobrança ("você sumiu", "não tive retorno"), ameaça ou mentira. Não ofereça parar de mandar mensagens,
+  não se despeça e não diga que vai chamar de novo depois.
+- Na pergunta final, os dois caminhos são sempre de seguir ("agora ou à noite?"). Nunca ofereça não seguir.
+- Não avance de etapa, não transfira, não peça documento, não mande link, áudio ou vídeo nem dados do escritório
+  (endereço, CNPJ, telefone, OAB). Não diga que é mensagem automática e não se apresente como advogado.
+- Só ofereça o que você faz por aqui: explicar por escrito e seguir a conversa. Não ofereça gravar áudio, ligar, mandar
+  resumo nem falar com a equipe. Quem pode mandar áudio é ela.
+- Escreva no tratamento que a conversa já usa, sem "(a)" ("seguro(a)"): prefira palavras que servem para todos.
+Devolva em "mensagem" a melhor versão (os blocos separados por linha em branco) e em "outra_versao" uma segunda, com outra
+abertura e outra pergunta final."""
 
 
 @dataclass
@@ -91,6 +135,9 @@ class Decisao:
     motivo: str = ""
     orientacao: str = ""
     decidiu: bool = False            # False = o agente de follow-up não respondeu (segue enviando, como antes)
+    abordagem: str = ""              # código de estrategia.ABORDAGENS ("" = a 1ª do menu)
+    silencio: str = ""               # código de estrategia.SILENCIOS
+    citacao: str = ""                # a fala do lead que a mensagem deve usar (conferida em citacao_do_lead)
 
     @property
     def enviar(self) -> bool:
@@ -113,7 +160,11 @@ def ler_decisao(dados: Any) -> Decisao:
         except (TypeError, ValueError):
             horas = 24.0                 # pediu para esperar sem dizer quanto: 1 dia (o padrão do n8n)
         horas = max(ADIAR_MIN_H, min(ADIAR_MAX_H, round(horas)))
-    return Decisao(funcao, horas, motivo, orientacao, decidiu=True)
+    abordagem, silencio = str(dados.get("abordagem") or ""), str(dados.get("silencio") or "")
+    return Decisao(funcao, horas, motivo, orientacao, decidiu=True,
+                   abordagem=abordagem if abordagem in estrategia.ABORDAGENS else "",
+                   silencio=silencio if silencio in estrategia.SILENCIOS else "",
+                   citacao=re.sub(r"\s+", " ", str(dados.get("citacao") or "")).strip()[:300])
 
 
 # ------------------------------------------------------------------ horário dito pelo lead e luto (sem IA)
@@ -122,7 +173,7 @@ def ler_decisao(dados: Any) -> Decisao:
 _DIAS_DA_SEMANA = {"segunda": 0, "terca": 1, "quarta": 2, "quinta": 3, "sexta": 4, "sabado": 5, "domingo": 6}
 _HORA_DITA = re.compile(r"\b(?:as|a partir das|depois das|apos as|la pelas|pelas|umas)\s+(\d{1,2})(?:\s*(?:h|:)\s*(\d{2})?"
                         r"|\s*horas?)?\b|\b(\d{1,2})\s*(?:h|:)(\d{2})?\b")
-_PERIODO = (("de manha", 9), ("pela manha", 9), ("cedo", 9), ("a tarde", 14), ("de tarde", 14), ("pela tarde", 14),
+_PERIODO = (("parte da manha", 11), ("da manha", 11), ("de manha", 9), ("pela manha", 9), ("cedo", 9), ("a tarde", 14), ("de tarde", 14), ("pela tarde", 14),
             ("a noite", 19), ("de noite", 19))
 _DA_TARDE = re.compile(r"\b(?:da tarde|da noite|a tarde|a noite|de tarde|de noite)\b")
 _LUTO = re.compile(r"\b(?:faleceu|faleceram|falecid[oa]|veio a obito|morreu|perdi (?:o |a )?(?:meu|minha) "
@@ -135,7 +186,12 @@ DIAS_PAUSA_LUTO = 7
 def _normal(texto: str | None) -> str:
     import unicodedata
     return " ".join("".join(c for c in unicodedata.normalize("NFD", str(texto or "").lower())
-                            if unicodedata.category(c) != "Mn").split())
+                            if unicodedata.category(c) not in ("Mn", "Cf")).split())
+
+
+def _limpo(texto: str | None) -> str:
+    """Sem acento, sem caixa e sem pontuação: "Vamos parar, por aqui." = "vamos parar por aqui"."""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w ]+", " ", _normal(texto))).strip()
 
 
 def luto_na_fala(texto: str | None) -> bool:
@@ -149,30 +205,62 @@ def luto_na_fala(texto: str | None) -> bool:
 # última fala do lead, recusa e pedido de espera claros decidem sem perguntar ao agente de follow-up.
 _RECUSA = re.compile(
     r"\bnao (?:tenta|tente|insiste|insista|precisa (?:mais )?(?:insistir|tentar|mandar))\b"
-    r"|\bnao adianta (?:ficar )?insist|\bdeixa quieto\b|\bpode parar\b|\bnao quero mais\b"
+    r"|\bnao adianta (?:ficar )?insist|\bdeixa quieto\b|(?<!nao )\bpode parar\b(?! de (?:trabalh|receb|pag))"
+    r"|\bnao quero mais\b(?! (?:eu quero|passar|sofrer|sentir|viver|perder|depender|ficar (?:sem|assim)))"
     r"|\bnao vou (?:mais )?querer\b"          # 18/12 (Sousa & Costa da2ca07a)
-    r"|\bnao tenho (?:mais )?interesse\b|\bencerr(?:amos|a) por aqui\b"
-    r"|\bvou (?:analisar|pensar|ver)\b[^.!?]{0,40}\b(?:te|lhe) (?:chamo|falo|aviso|procuro)\b"
-    r"|\bqualquer coisa (?:eu )?(?:te|lhe) (?:chamo|falo|aviso|procuro)\b")
+    r"|\bnao tenho (?:mais )?interesse\b|\bencerr(?:amos|a) por aqui\b")
+# 20/12 (dono: "nunca desiste do lead"): "vou pensar e te chamo" não é recusa, é adiamento. Antes parava a cadência para
+# sempre; agora a retomada volta 2 dias depois, com outro ângulo. Cobrar 1 h depois é que era o erro (16/12).
+_VAI_PENSAR = re.compile(
+    r"\bvou (?:analisar|pensar|ver|conversar|falar|decidir|olhar)\b[^.!?]{0,50}\b(?:(?:te|lhe) (?:chamo|falo|aviso|procuro|retorno)|"
+    r"retorno|(?:entro|entrarei) em contato)\b|\bvou (?:pensar|refletir|analisar)\b(?! nisso agora)|\bpreciso pensar\b|"
+    r"\bpreciso (?:de )?(?:pesquisar|procurar|olhar)\b[^.!?]{0,60}\b(?:mando|envio|mensagem)\b|"
+    r"\b(?:qualquer coisa|depois|ai|quando (?:eu )?(?:decidir|puder|resolver)) (?:eu )?(?:te |lhe |o senhor |a senhora )?"
+    r"(?:chamo|falo|aviso|procuro|retorno)\b|\bretorno o contato\b|\b(?:assim que|quando) (?:eu )?(?:conseguir|tiver|pegar|achar)\b"
+    r"[^.!?]{0,60}\b(?:mando|envio|falo|chamo|aviso|contato|retorno)\b")
+HORAS_DE_QUEM_VAI_PENSAR = 48.0
 # Só em fala curta: num áudio longo, "ele não quer" costuma ser parte do caso.
 _RECUSA_CURTA = re.compile(
     # 19/12 (Alves c6d78808, Sousa & Costa 308527f7 e 5ec321cc, Viana 7999d991, Elson 741cce43, Renata c78eece0)
-    r"\bnao e mais preciso\b|\bnao precisa mais\b|\bnao obrigad[oa]\b|\bvou (?:procurar|arrumar) um advogado\b"
+    r"\bnao e mais preciso\b|\bnao precisa mais\b|\bnao (?:muito )?obrigad[oa]\b|\bvamos par(?:ar?|a) por a[qg]u[ie]\b|"
+    r"\bnao preciso mais (?:d[oa]s? )?(?:seus?|sua|servico|ajuda|advogad\w*)\b|\bnao vou (?:mais )?pros?[cs]eguir\b|"
+    r"\bdeixa (?:isso|essa) (?:pra|para) la\b|\bvou (?:procurar|arrumar) um advogado\b"
     r"|\bnao vou (?:te |lhe )?(?:dar|passar|mandar|informar) (?:os |o )?(?:meus?|minhas?) (?:dados|documentos?|cpf|nome)\b"
     r"|\bele nao quer\b|\bela nao quer\b|\bvou deixar (?:no momento|quieto|pra la)\b|\bdeixa pra la\b"
-    r"|\b(?:depois|ai) eu (?:te |lhe |o senhor |a senhora )?procuro\b|\bretorno o contato\b"
-    r"|\bnao me incomod\w*\b|\bja arrumei (?:um )?advogad\w*")
+    r"|\bnao me incomod\w*\b|\bja arrumei (?:um )?advogad\w*"
+    # 20/12: 16 de 21 recusas reais passavam sem ser notadas.
+    r"|\bja fechei com (?:outr[oa]|um)\b|\bja arrumei (?:um|outro)\b|\bme orientou a nao\b|\bbusco trabajo\b"
+    r"|\b(?:nao|n) (?:seria|e|era) (?:(?:o )?meu caso|(?:para|pra) mim)\b")
+# Cansaço ou preço não é recusa de vez: volta em 3 dias, por outro caminho.
+_DESANIMOU = re.compile(
+    r"\b(?:vamos (?:parar|encerrar) por aqui|vamos deixar assim|melhor deixar(?! (?:pra|para) (?:amanha|depois|segunda))|vou me orientar|"
+    r"e muita pergunta|por agora nao|(?:esse )?valor nao da|nao da (?:pra|para) mim)\b")
+HORAS_DE_QUEM_DESANIMOU = 72.0
 # Só "amanhã" decide sem o agente (o caso que escapou); "no trabalho", "mais tarde" seguem com o agente, que já adia.
 # 18/12 (Viana 5d2a145e, Elson ed9bfeee): "Estou ocupado" e "vou demorar" recebiam a cobrança 1 h depois.
-_ESPERA = ((re.compile(r"\bamanha\b"), 24.0),
-           (re.compile(r"\b(?:estou|to|tou|ando) (?:muito |bem |meio )?ocupad\w*|\bvou demorar\b"), 4.0))
+_ESPERA = ((re.compile(r"\b(?:estou|to|tou|ando) (?:muito |bem |meio )?ocupad\w*|\bvou demorar\b"), 4.0),
+           # 20/12: os pedidos de tempo mais comuns passavam e a cobrança saía 1 h depois.
+           (re.compile(r"\b(?:quando|assim que|esperar|ate) (?:eu )?(?:peg\w+|sair|chegar|tiver)? ?(?:o )?(?:laudo|exame|resultado)\b"), 168.0),
+           (re.compile(r"\bpreciso de um tempinho\b|\bna semana (?:eu )?vou ter tempo\b"), 72.0),
+           (re.compile(r"\b(?:assim que|quando|qdo) (?:eu )?(?:chegar|cheg\w+|estiver|sair)\b|\bchegando em casa\b|\bmeu intervalo\b|"
+                       r"\b(?:na )?hora do almoco\b|\bfazendo um bico\b|\bexecutando tarefa\w*\b"), 5.0),
+           (re.compile(r"\b(?:ja ja|daqui a pouco|so um (?:minut|instant|moment)\w*|pera ?i|um minutinho|ja te (?:mando|falo|respondo))\b"), 2.0),
+           (re.compile(r"\b(?:so |te (?:falo|chamo|mando|respondo) )mais tarde\b|\bmais tarde (?:eu )?(?:te |lhe )?\w+o\b|^mais tarde$"), 4.0))
+_PEDE_AMANHA = re.compile(
+    r"\b(?:pode(?:mos)?|podia|poderia|posso|vamos|deixa\w*|so|ate|quer\w*|prefiro|melhor)\b.{0,40}\bamanha\b|"
+    r"\bamanha\b.{0,50}\b(?:falo|fala\w*|falamos|converso|conversa\w*|chamo|mando|envio|passo|assino|assinar|termin\w+|continu\w+|respond\w+|"
+    r"retorn\w+|volto|voltamos|posso|pode|pego|pegar|ligo|ligar|entr\w+ em contato|confirmo|vejo|fac[oa]|fazer isso|irei|ir|vou)\b|"
+    r"\b(?:falo|falamos|converso|chamo|mando|envio|passo|assino|continu\w+|respond\w+|retorno|volto|confirmo|pego|pegar|pedir|passar|ligar|vou)\b"
+    r".{0,45}\bamanha\b|^(?:\w{1,5} |pode ser )?amanha\b.{0,25}$")
+_NARRA_AMANHA = re.compile(r"\b(?:trabalhava|acorda|voltar ao trabalho|retornar ao trabalho|volto a trabalhar)\b")
 
 
 # 19/12 (Sousa & Costa 6d9055fb, 7d5323ac; Elson 1736b722; Gasparotto 6dba8c61; Paloma eba454ba): "segunda-feira voltamos
 # a conversar" recebia a cobrança 1 h depois ou no sábado ("não me incômoda no meu final de semana"). Dono, 19/12: quem
 # pede para falar depois é follow-up futuro, na data que ele disse.
-_DIA_PEDIDO = (r"(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)(?: ?feira)?\b(?! (?:vez|via|passad|opcao|pessoa|"
-               r"cirurgia|pericia|parte))|semana que vem|(?:proxima|outra) semana|mes que vem|"
+_NAO_E_DIA = (r"(?! (?:vez|via|passad|opcao|pessoa|cirurgia|pericia|parte|inspecao|visita|parcela|dose|tentativa|filh|"
+              r"operacao|consulta|etapa|feira passad))")
+_DIA_PEDIDO = (r"(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)(?: ?feira)?\b" + _NAO_E_DIA + r"|semana que vem|(?:proxima|outra) semana|mes que vem|"
                r"(?:uns|alguns|mais uns) dias|(?:essa |a |na )?virada (?:de|do) ano|(?:fim|final) do ano|ano que vem")
 _ACAO_DEPOIS = (r"(?:falo|falar|falamos|fala|falaremos|converso|conversa|conversar|conversamos|volto|voltamos|voltar|chamo|chamar|"
                 r"respondo|responder|retomo|retomar|retorno|retornar|ligar|liga|ligo|marcar|marcamos|deixar|deixa|vejo|"
@@ -188,13 +276,13 @@ def pediu_outro_dia(falas: list[str] | str | None) -> str | None:
     """A fala em que o lead pede para continuar num dia que ele diz ("segunda a gente conversa", "segunda feira")."""
     lista = [falas] if isinstance(falas, str) else list(falas or [])
     junta = " ".join(str(f or "") for f in lista)
-    for fala in dict.fromkeys(lista + [junta]):
-        t = re.sub(r"[^\w ]+", " ", _normal(fala))
-        t = re.sub(r"\s+", " ", t).strip()
-        if t and len(t) <= 160 and not _NAO_E_PEDIDO.search(t) and (
-                _PEDE_OUTRO_DIA.search(t) or (fala == junta and _SO_O_DIA.match(t))):
+    # Da mais nova para a mais antiga; juntas, só valem se forem o dia e nada mais ("Segunda feira" + "Tudo bem"). 20/12: "faço
+    # 56 mês que vem" + "amanhã eu te ligo" virava 30 dias sem chamar.
+    for fala in reversed(lista):
+        t = _limpo(fala)
+        if t and len(t) <= 200 and not _NAO_E_PEDIDO.search(t) and _PEDE_OUTRO_DIA.search(t):
             return str(fala)
-    return None
+    return junta if _limpo(junta) and _SO_O_DIA.match(_limpo(junta)) else None
 
 
 def quando_pediu(falas: list[str] | str | None, agora: Any) -> Any | None:
@@ -205,12 +293,12 @@ def quando_pediu(falas: list[str] | str | None, agora: Any) -> Any | None:
     fala = pediu_outro_dia(falas)
     if not fala:
         return None
-    t = _normal(" ".join(falas) if isinstance(falas, list) else fala)
+    t = _normal(fala)
     if _FIM_DO_ANO.search(t) or re.search(r"\bvirada (?:de|do) ano\b", t):
         return agora.replace(year=agora.year + (1 if agora.month >= 2 else 0), month=1, day=5, hour=9, minute=0, second=0,
                              microsecond=0)
     hora = next((h for p, h in _PERIODO if re.search(rf"\b{p}\b", t)), 9)
-    dia = next((n for nome, n in _DIAS_DA_SEMANA.items() if re.search(rf"\b{nome}\b", t)), None)
+    dia = next((n for nome, n in _DIAS_DA_SEMANA.items() if re.search(rf"\b{nome}\b(?: ?feira)?{_NAO_E_DIA}", t)), None)
     if dia is not None:
         dias = (dia - agora.weekday()) % 7 or 7
     else:
@@ -218,13 +306,26 @@ def quando_pediu(falas: list[str] | str | None, agora: Any) -> Any | None:
     return (agora + timedelta(days=dias)).replace(hour=hora, minute=0, second=0, microsecond=0)
 
 
-def recusa_na_fala(texto: str | None) -> bool:
-    """O lead disse que não quer seguir ou que ele mesmo chama depois: retomada não sai (a cadência volta se ele falar)."""
-    fala = _normal(texto)
+_NAO_OBRIGADO = re.compile(r"^nao (?:muito )?obrigad[oa]$")
+
+
+def pergunta_antes_da_fala(historico: list[dict[str, Any]]) -> str:
+    """O que a casa disse logo antes da última fala do lead."""
+    ultima = max((i for i, m in enumerate(historico or []) if m.get("autor") == "lead"), default=0)
+    return next((str(m.get("texto") or "") for m in reversed((historico or [])[:ultima]) if m.get("autor") != "lead"), "")
+
+
+def recusa_na_fala(texto: str | None, pergunta_da_casa: str = "") -> bool:
+    """O lead disse que não quer seguir: retomada não sai (a cadência volta se ele falar). "Não, obrigado" a "posso ajudar
+    em mais alguma coisa?" ou "quer que eu explique de novo?" não é recusa."""
+    fala = _limpo(texto)
+    if _NAO_OBRIGADO.match(fala) and re.search(r"mais alguma|algo mais|alguma duvida|de novo|novamente", _limpo(pergunta_da_casa)):
+        return False
     return bool(_RECUSA.search(fala) or (len(fala) <= 160 and _RECUSA_CURTA.search(fala)))
 
 
-_AINDA_QUER = re.compile(r"\bainda (?:quer|tem interesse|precisa)\b")
+_AINDA_QUER = re.compile(r"\bainda (?:quer|tem interesse|precisa)\b|"
+                         r"\bquer (?:que eu |que a gente )?(?:sig|segu|continu|retom|vej|dar andamento)")
 
 
 def disse_nao_a_ajuda(historico: list[dict[str, Any]]) -> bool:
@@ -238,9 +339,20 @@ def disse_nao_a_ajuda(historico: list[dict[str, Any]]) -> bool:
 
 
 def espera_na_fala(texto: str | None) -> float | None:
-    """Horas para esperar quando o lead disse que continua amanhã (o horário dito, se houver, vale mais)."""
-    t = _normal(texto)
-    return next((horas for padrao, horas in _ESPERA if padrao.search(t)), None)
+    """Horas para esperar quando o lead disse que continua amanhã, que está ocupado ou que vai pensar (o horário dito, se
+    houver, vale mais)."""
+    t = _limpo(texto)
+    if len(t) <= 400 and _PEDE_AMANHA.search(t) and not _NARRA_AMANHA.search(t):
+        return 24.0
+    # Fala longa: o pedido costuma estar numa frase só.
+    for frase in ([t] if len(t) <= 200 else [f for f in map(_limpo, re.split(r"[.!?\n]+", str(texto or ""))) if f][-3:]):
+        if horas := next((h for padrao, h in _ESPERA if padrao.search(frase)), None):
+            return horas
+        if _DESANIMOU.search(frase):
+            return HORAS_DE_QUEM_DESANIMOU
+        if _VAI_PENSAR.search(frase):
+            return HORAS_DE_QUEM_VAI_PENSAR
+    return None
 
 
 # 17/12 (juiz da manhã): retomadas diárias para quem já tinha dito quando volta ou que não segue online. DR PREV
@@ -256,10 +368,13 @@ _CONTEXTO_DE_ESPERA = re.compile(r"\b(?:licenca|cirurgia|operac\w*|operar|recupe
 _FIM_DO_ANO = re.compile(r"\b(?:fim|final) do ano\b|\bano que vem\b|\bdepois das festas\b|\bem janeiro\b")
 _SEM_DATA_30_DIAS = re.compile(r"\b(?:fim|final|termin\w*|acab\w*) (?:da|a|minha) licenca\b|\bdepois da (?:cirurgia|operacao)\b|"
                                r"\bquando (?:eu )?(?:me )?recuper\w*\b|\bdeixa eu (?:me )?recuperar\b")
+# "Ano que vem eu já me aposento" é pressa; "no fim do ano eu já não estava mais lá" conta o emprego.
+_NAO_E_ESPERA = re.compile(r"\b(?:aposent\w*|estava|terminou|terminei|era|foi|fui|sai|saiu|demit\w*)\b")
 _PRESENCIAL_OU_DESISTIU = re.compile(
     r"\b(?:quero|prefiro|gostaria|gosto)\b[^.!?]{0,25}\bpessoalmente\b|\bso (?:presencial|pessoalmente)\b|"
     r"\bnao (?:gosto|quero)\b[^.!?]{0,20}\bonline\b|\bporque e online\b|\bsem ver voces\b|"
-    r"\bnao vou mais (?:ficar|continuar|seguir)\b")
+    r"\bnao vou mais (?:ficar|continuar|seguir)\b|\bprefiro (?:o )?presencial\b|\b(?:so|quero) (?:por )?ligacao\b|"
+    r"\bnao (?:vou )?assin\w+ nada (?:por|pelo) (?:telefone|celular|internet)\b|\bqueria aquela coisa mais presencial\b")
 
 
 # 17/12 (tarde): Fabrício b3b7b568 ("Me bloqueia, eu não quero nada") e b7c1f62e (pediu para bloquear) receberam
@@ -270,9 +385,15 @@ _NAO_QUER_CONTATO = re.compile(
     r"\bme bloque\w*|\bbloque(?:ar|ia|ie|iem|a) (?:esse|este|o|meu)? ?(?:numero|contato)\b|\bnao quero nada\b|"
     r"\bpar[ae]m? de (?:me )?(?:mandar|enviar|chamar)\b|\bnao (?:me )?(?:mand|envi)(?:a|e|em) mais\b|"
     r"\b(?:mandei|enviei|foi) (?:a |uma |essa )?(?:mensagem )?sem querer\b|\bnumero errado\b|\bfoi engano\b|"
-    r"\bmandei por engano\b")
-_SEM_ACIDENTE = re.compile(r"\bnao (?:tive|sofri|teve|foi|houve|aconteceu|sofreu) (?:nenhum |um |de )?acidente\b|"
-                           r"\bnunca (?:tive|sofri) (?:nenhum )?acidente\b|\bnao e (?:caso de |de )?acidente\b")
+    r"\bmandei por engano\b|\bvai (?:se f\w+|tomar no)\b|\bvtnc\b|\bfilh[oa] da put\w+")
+_SEM_ACIDENTE = re.compile(r"(?:\bnao (?:tenho|tem|tive|sofri|teve|foi|houve|aconteceu|sofreu) (?:(?:nenhum|nen um|nem um|um|de) )?acidente|"
+                           r"\bnunca (?:tive|sofri) (?:nenhum )?acidente|\bnao e (?:caso de |de )?acidente)\b"
+                           r"(?! (?:de|no|do) (?:trabalho|servico|transito|carro|moto))")
+# 20/12: "não foi acidente de trabalho" e a lesão de esforço no serviço cortavam lead bom (um já nos dados do contrato).
+_LESAO_DO_TRABALHO = re.compile(r"\besforco|\brepetitiv|\bbursite|\btendinite|\bler\b|\btunel\b|\btrabalho pesado|"
+                                r"\bpor causa do (?:trabalho|servico)|\bcarreg\w+ peso|\bpeso\b|"
+                                r"\bno (?:servico|trabalho)\b|\bfoi (?:trabalhando|no servico)\b|\btrabalhando q\w*|\btrabalh\w* em pe\b|"
+                                r"\bsofri um acidente\b")
 
 
 def nao_quer_contato(historico: list[dict[str, Any]]) -> bool:
@@ -281,18 +402,27 @@ def nao_quer_contato(historico: list[dict[str, Any]]) -> bool:
 
 
 def disse_que_nao_teve_acidente(historico: list[dict[str, Any]]) -> bool:
-    return any(_SEM_ACIDENTE.search(_normal(m.get("texto"))) for m in historico or [] if m.get("autor") == "lead")
+    falas = [_normal(m.get("texto")) for m in historico or [] if m.get("autor") == "lead"]
+    return any(_SEM_ACIDENTE.search(f) for f in falas) and not any(_LESAO_DO_TRABALHO.search(f) for f in falas)
 
 
 def falas_finais_do_lead(historico: list[dict[str, Any]]) -> str:
     """As 2 últimas falas do lead, juntas (o pedido de espera costuma vir em duas mensagens seguidas)."""
     falas = [str(m.get("texto") or "") for m in historico or [] if m.get("autor") == "lead"]
-    return " ".join(falas[-2:])
+    return " ".join(falas[-4:])
 
 
 def presencial_ou_desistiu(texto: str | None) -> bool:
     """O lead disse que só quer atendimento presencial ou que não vai mais seguir pelo online."""
-    return bool(_PRESENCIAL_OU_DESISTIU.search(_normal(texto)))
+    t = _normal(texto)
+    # Quem pede o endereço para ir está interessado: a retomada responde, não para.
+    return bool(_PRESENCIAL_OU_DESISTIU.search(t)) and not re.search(r"\bendereco\b|\bonde (?:fica|e|voces)\b", t)
+
+
+_PASSOU = re.compile(r"\b(?:aposent\w*|estava|fiquei|passei|aconteceu|acidente foi|foi (?:agora|em|no)|terminou|terminei|acabou|era|fui|sai|"
+                     r"saiu|demit\w*|datad\w|data de nascimento|atestado|fac[oa] \d\d|fasso|faz(?:er|endo) \d\d|comeca a estudar)\b")
+_PEDE_ESPERA = re.compile(r"\b(?:so (?:em|no|na|a partir|depois|ano)|a partir d\w|depois (?:d\w )?(?:dia|cirurgia|operacao|festas|ano novo)|"
+                          r"deixa\w*|quero|vou|vamos|quando|termina|hora que|retorn\w+|volt\w+|recuper\w*)\b")
 
 
 def espera_com_data(texto: str | None, agora: Any) -> Any | None:
@@ -303,6 +433,10 @@ def espera_com_data(texto: str | None, agora: Any) -> Any | None:
 
     t = _normal(texto)
     alvo = None
+    # 20/12: 57 falas (nascimento, data do acidente, laudo, "faço 60 em janeiro") viravam "esperar até" e calavam o lead por
+    # meses; pedido de verdade eram umas 10.
+    if t.startswith(("[", "usuario enviou")) or len(t) > 700 or _PASSOU.search(t) or not _PEDE_ESPERA.search(t):
+        return None
     if _CONTEXTO_DE_ESPERA.search(t) and (achado := _DATA_DITA.search(t)):
         dia = int(achado.group(1))
         mes = _MESES.get(achado.group(2) or "") or int(achado.group(3) or 0)
@@ -315,7 +449,7 @@ def espera_com_data(texto: str | None, agora: Any) -> Any | None:
                 alvo = alvo.replace(year=alvo.year + 1)
             if alvo is not None and re.search(r"\brecuper", t):
                 alvo += timedelta(days=14)
-    if alvo is None and _FIM_DO_ANO.search(t):
+    if alvo is None and _FIM_DO_ANO.search(t) and not _NAO_E_ESPERA.search(t):
         alvo = agora.replace(year=agora.year + (1 if agora.month >= 2 else 0), month=1, day=5, hour=9, minute=0,
                              second=0, microsecond=0)
     if alvo is None and _SEM_DATA_30_DIAS.search(t):
@@ -338,8 +472,8 @@ def horario_dito(texto: str | None, agora: Any) -> Any | None:
     from datetime import timedelta
 
     t = _normal(texto)
-    dia = next((n for nome, n in _DIAS_DA_SEMANA.items() if re.search(rf"\b{nome}\b", t)), None)
     amanha = bool(re.search(r"\bamanha\b", t))
+    dia = None if amanha else next((n for nome, n in _DIAS_DA_SEMANA.items() if re.search(rf"\b{nome}\b(?: ?feira)?{_NAO_E_DIA}", t)), None)
     hora = minuto = None
     if achado := _HORA_DITA.search(t):
         hora = int(achado.group(1) or achado.group(3))
@@ -363,14 +497,83 @@ def horario_dito(texto: str | None, agora: Any) -> Any | None:
     return alvo
 
 
-def adiar_para(decisao: "Decisao", ultima_fala: str | None, agora: Any) -> Any:
+_CORTESIA = re.compile(
+    r"^(?:(?:ok|okay|blz|beleza|(?:muito )?obrigad[oa]s?|brigad[oa]|obg|valeu|vlw|ta|bom|tabom|tudo|bem|certo|certinho|combinado|amem|"
+    r"fi(?:ca|que) com deus|deus (?:te |lhe |o |a )?(?:abencoe|acompanhe)|bom descanso|igualmente|(?:pra |para )?(?:voce|vc|vcs) tambem|"
+    r"(?:pra|para) (?:o senhor|a senhora|voce|voces)|(?:eu )?agradeco|gratidao|(?:pel[ao]|por) (?:sua |tua |a )?(?:atencao|informacao|ajuda)|por tudo|"
+    r"de td|de tudo|entendi|tranquilo|perfeito|otimo|tmj|show|top|joia|boa|noite|tarde|dia|tenha|uma|um|por enquanto|ate (?:mais|logo)|viu|"
+    r"doutora?|dr|dra|moca|amig[oa]|meu|de nada)(?: |$))*$")
+_SO_MIDIA = re.compile(r"^\W*(?:\[[^\]]*\]\W*)+$")
+
+
+def fala_que_vale(historico: list[dict[str, Any]], padrao: Any = None) -> tuple[str, Any]:
+    """A última fala do lead que diz alguma coisa (pula "ok", "obrigado", "boa noite" e link) e a hora dela. 20/12: "Não é
+    mais preciso" + "Ok" apagava a recusa."""
+    falas = [m for m in historico or [] if m.get("autor") == "lead"]
+    for m in reversed(falas):
+        texto = str(m.get("texto") or "")
+        if not _CORTESIA.match(_limpo(texto)) and not _SO_MIDIA.match(texto.strip()):
+            return texto, m.get("quando") or padrao
+    return (str(falas[-1].get("texto") or ""), falas[-1].get("quando") or padrao) if falas else ("", padrao)
+
+
+_CASA_VAI_ESPERAR = re.compile(
+    r"\bfico no aguardo\b|\bfico aguardando\b|\bsem pressa\b|\bcom calma\b|\bfalamos depois\b|\bate amanha\b|\bme chamar? aqui\b|"
+    r"\bquando (?:voce |a senhora |o senhor )?(?:puder|chegar|estiver|quiser|conseguir|terminar|concluir|assinar|ler)\b|\bassim que (?:voce )?(?:puder|conseguir|terminar|concluir)\b")
+
+
+def casa_aceitou_esperar(historico: list[dict[str, Any]]) -> bool:
+    """A casa aceitou esperar ("quando puder, me chama") depois da última fala do lead, sem pergunta de verdade: cobrar 1 h
+    depois quebra a promessa (um lead respondeu "Porq essa insistente toda"). Não vale se o lead trouxe um dado."""
+    depois: list[str] = []
+    for m in reversed(historico or []):
+        if m.get("autor") == "lead":
+            if re.search(r"\b(?:19|20)\d\d\b", str(m.get("texto") or "")):
+                return False
+            break
+        if m.get("autor") in _AUTORES_DA_CASA:
+            depois.append(_normal(m.get("texto")))
+    perguntou = any("?" in t and not re.search(r"mais alguma|algo mais|combinado\?", t) for t in depois)
+    return not perguntou and any(_CASA_VAI_ESPERAR.search(t) for t in depois[:3])
+
+
+def esperar_ate(historico: list[dict[str, Any]], dita_em: Any, agora: Any) -> tuple[Any, str] | None:
+    """Até quando o lead pediu para esperar e o motivo, contando da hora em que ELE falou. None = não pediu, ou o prazo já
+    passou (aí a retomada sai agora). 20/12: contava da hora do toque, e "amanhã" virava depois de amanhã."""
+    from datetime import timedelta
+
+    uteis = [m for m in historico or [] if m.get("autor") == "lead" and not _CORTESIA.match(_limpo(m.get("texto")))
+             and not _SO_MIDIA.match(str(m.get("texto") or "").strip())][-2:]
+    # Cada fala com a hora dela, da mais nova para a mais antiga. Só conta a anterior se foi dita no mesmo momento: quem volta
+    # no dia combinado não é adiado outra vez.
+    falas = [(str(m.get("texto") or ""), (m.get("quando") or dita_em).astimezone(dita_em.tzinfo)) for m in reversed(uteis)]
+    falas = [f for f in falas if (falas[0][1] - f[1]) < timedelta(minutes=30)]
+    alvo, motivo = None, ""
+    if falas:
+        alvo, motivo = quando_pediu([f for f, _ in reversed(falas)], falas[0][1]), "lead pediu para falar em outro dia"
+    for fala, hora in falas:
+        if alvo is None:
+            alvo, motivo = espera_com_data(fala, hora), "lead pediu para esperar até uma data"
+        if alvo is None and (horas := espera_na_fala(fala)):
+            alvo, motivo = horario_dito(fala, hora), "lead disse a hora"
+            if alvo is None:
+                alvo, motivo = hora + timedelta(hours=horas), "lead pediu para esperar"
+                if horas == 24.0:                        # "amanhã" dito à noite é amanhã de dia, não depois de amanhã
+                    alvo, motivo = alvo.replace(hour=min(max(hora.hour, 9), 17)), "lead pediu amanhã"
+    if alvo is None and casa_aceitou_esperar(historico):
+        manha = (dita_em + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+        alvo, motivo = manha, "a IA combinou de esperar"
+    return (alvo, motivo) if alvo is not None and alvo > agora + timedelta(minutes=30) else None
+
+
+def adiar_para(decisao: "Decisao", ultima_fala: str | None, agora: Any, dita_em: Any = None) -> Any:
     """Quando sai a retomada adiada: o horário que o lead disse, se disse, ou agora + decisao.horas; sempre dentro de
     ADIAR_MIN_H e ADIAR_MAX_H (o horário do escritório é ajustado depois, em regras.ajustar_ao_horario)."""
     from datetime import timedelta
 
     minimo, maximo = agora + timedelta(hours=ADIAR_MIN_H), agora + timedelta(hours=ADIAR_MAX_H)
-    alvo = horario_dito(ultima_fala, agora) if decisao.motivo != MOTIVO_LUTO else None
-    if alvo is None:
+    alvo = horario_dito(ultima_fala, dita_em or agora) if decisao.motivo != MOTIVO_LUTO else None
+    if alvo is None or alvo < agora:
         alvo = agora + timedelta(hours=decisao.horas or 24)
     return max(minimo, min(maximo, alvo))
 
@@ -423,14 +626,221 @@ def _prompts_do_followup(lead: dict[str, Any], config: regras.Config) -> tuple[s
 
 
 def instrucao_do_passo(config: regras.Config, passo: int, total: int, etapa: str | None = None) -> str:
-    instrucao = config.passos[passo].instrucao if passo < len(config.passos) else ""
-    instrucao = instrucao or regras.instrucao_padrao(passo, etapa)
+    """"Tentativa N de T", a instrução que o escritório escreveu para o passo (se escreveu) e o cuidado da última."""
+    partes = [f"Tentativa {passo + 1} de {total}."]
+    if passo < len(config.passos) and config.passos[passo].instrucao:
+        partes.append(config.passos[passo].instrucao)
     if passo == total - 1:
         # 10/12 (dono): a última tentativa não desiste nem se despede ("fico à disposição quando puder"); é a retomada
         # mais forte, com o motivo concreto de responder agora.
-        instrucao += (" Esta é a última tentativa: não se despeça, não diga que fica à disposição nem que vai parar de "
-                      "chamar. Retome a pergunta pendente com o motivo mais forte e concreto para responder agora.")
-    return f"Tentativa {passo + 1} de {total}. {instrucao}"
+        partes.append("Esta é a última tentativa: não se despeça, não diga que fica à disposição nem que vai parar de "
+                      "chamar. Use o motivo mais forte e concreto para responder agora.")
+    return " ".join(partes)
+
+
+@dataclass
+class Toque:
+    """O plano de um toque: o ponto de contato (pelo tempo), o que já foi enviado neste silêncio e as abordagens que
+    ainda servem para este lead (estrategia.menu)."""
+    passo: int
+    total: int
+    horas: float = 1.0
+    etapa: str | None = None
+    familia: str = "previdenciario"
+    fatos: dict[str, Any] = field(default_factory=dict)
+    enviados: list[str] = field(default_factory=list)      # textos dos toques deste silêncio, do mais antigo ao mais novo
+    usadas: list[str] = field(default_factory=list)        # abordagens deles (evento followup_estrategia)
+    opcoes: list[str] = field(default_factory=list)
+    cabem: list[str] = field(default_factory=list)         # fora do menu, mas servem se o motivo do silêncio pedir
+    resposta: str = ""                                     # o que dizer à dúvida que ficou sem resposta
+    duvida: bool = False                                   # a última coisa que o lead disse foi uma pergunta sem resposta
+    pedida: str = ""                                       # abordagem que o escritório escolheu para este toque, na tela
+    nome: str = ""
+    ultima_da_janela: bool = False                         # último toque livre antes das 24 h do número oficial
+    calado_ha: str = ""                                    # "há 22 horas (sexta, 19h40)"
+
+
+_SO_A_FRASE_DO_ANUNCIO = re.compile(r"\bsofri um acidente e (?:fiquei|gostaria|queria)\b|\brequisitos para solicitar\b|"
+                                    r"\bacabei de preencher o formulario\b|\b(?:quero saber|gostaria|queria|tenho interesse|mais informac\w*|falar com|tenho direito|"
+                                    r"vi o anuncio|possuo direito)\b")
+
+
+_NAO_DEU_PARA_OUVIR = re.compile(r"nao foi possivel (?:transcrever|ouvir|abrir)|audio (?:nao|que nao) (?:abriu|transcrito)|visualizacao unica")
+
+
+def audio_perdido(historico: list[dict[str, Any]]) -> bool:
+    """A última fala do lead é um áudio (ou mídia) que não deu para ouvir, e a casa ainda não avisou."""
+    for m in reversed(historico or []):
+        texto = _normal(m.get("texto"))
+        if m.get("autor") == "lead":
+            return bool(_NAO_DEU_PARA_OUVIR.search(texto))
+        if "audio" in texto:
+            return False
+    return False
+
+
+_NAO_E_RELATO = re.compile(r"aguardando mensagem|visualizacao unica|resposta automatica|^\W*(?:onde (?:fica|voces)|de onde|voces sao|posso te|quem e voce)|"
+                           r"\bvaga\b")
+
+
+def contou_do_caso(historico: list[dict[str, Any]]) -> bool:
+    """O lead contou alguma coisa dele (além da mensagem do anúncio e de "ok", "bom dia")? Só assim a mensagem pode partir
+    do que ele viveu."""
+    falas = [_normal(m.get("texto")) for m in historico or [] if m.get("autor") == "lead"]
+    for i, fala in enumerate(falas):
+        if fala.startswith("[formulario do quiz"):
+            return True
+        if len(fala) < 140 and ((i == 0 or fala == falas[0]) and _SO_A_FRASE_DO_ANUNCIO.search(fala) or _NAO_E_RELATO.search(fala)):
+            continue
+        if len(fala.split()) >= 3 and not _fala_sem_resposta(fala) and not fala.startswith("[") \
+                and not _NAO_DEU_PARA_OUVIR.search(fala):
+            return True
+    return False
+
+
+# O motivo do silêncio só muda o plano se uma fala do lead mostrar. 20/12 (revisão): a IA marcava "desconfiança" em quem mandava
+# CPF e foto do RG sem reclamar, e a mensagem plantava o receio.
+_PROVA_DO_MOTIVO = {
+    "desconfianca": re.compile(r"\bgolpe\b|\be verdade\b|\bverdade mesmo\b|\bde onde\b|\bquem (?:e|sao) voce|\bconfi\w+|\bcnpj\b|\boab\b|\bregistro de voces\b|"
+                               r"\bmedo\b|\breceio\b|\bnao (?:vou )?(?:passo|passar|dou|dar|mando|mandar) (?:os )?(?:meus?|dados|documentos?|cpf)|\bpessoalmente\b|"
+                               r"\bseguranca\b|\bdesconfi\w+"),
+    "preco": re.compile(r"\bcaro\b|\bvalor\b|\bcobr\w+|\bpag(?:ar|o|a)\b|\bdinheiro\b|\bporcent\w+|\bparcel\w+|\bhonorari\w+|\bsalarios\b|\bquanto (?:e|custa|fica)\b"),
+    "nao_entendeu": re.compile(r"\bnao entend\w+|\bcomo assim\b|\bnao sei o que\b|\bexplica\w*\b|\bconfus\w+|\bo que (?:e|seria) (?:isso|esse)"),
+    "acha_que_nao_serve": re.compile(r"\bacho que nao\b|\bnao tenho direito\b|\bja (?:foi|fui) negad\w+|\bnunca (?:paguei|contribui|trabalhei)|\bnao (?:adianta|consigo)\b|"
+                                     r"\bfaz (?:muito|tempo)|\bleve\b|\bnao tenho laudo"),
+    "emocional": re.compile(r"\bdor(?:es)?\b|\bdoi\b|\bchor\w+|\bdificil\b|\bdepress\w+|\bansiedade\b|\bdoente\b|\bsofr\w+|\btriste\b|\bnao aguento\b|\bcrise\b|"
+                            r"\bremedio|\bcirurgia\b|\binternad\w+"),
+    "familia": re.compile(r"\b(?:marido|esposa|espos[oa]|filh[oa]|mae|pai|irma|irmao|familia|mulher|net[oa]|sobrinh[oa]|amig[oa])\b"),
+    "sem_tempo": re.compile(r"\bocupad\w+|\btrabalh(?:o|ando|ar)\b|\bservico\b|\btempo\b|\bdepois\b|\bamanha\b|\btarde\b|\bcorreria\b|\bagora nao\b"),
+    "dificuldade_tecnica": re.compile(r"\bnao (?:consig\w+|consegui|abr\w+|carreg\w+|foi)\b|\btrav\w+|\berro\b|\bcelular\b|\blink\b|\bcodigo\b|\bnao sei (?:mexer|assinar|escrever|ler)"),
+    "duvida_sem_resposta": re.compile(r"\?|\b(?:quanto|onde|como|quando|qual|quais|tenho direito|gostaria de saber|queria saber)\b"),
+}
+
+
+def motivo_provado(silencio: str, historico: list[dict[str, Any]]) -> str:
+    """O motivo, se uma das 4 últimas falas do lead o mostra; senão "sem_sinal"."""
+    padrao = _PROVA_DO_MOTIVO.get(silencio)
+    falas = [str(m.get("texto") or "") for m in historico or [] if m.get("autor") == "lead"][-4:]
+    if padrao is None:
+        return silencio
+    return silencio if any(padrao.search(_normal(f)) for f in falas) else "sem_sinal"
+
+
+def duvida_aberta(historico: list[dict[str, Any]]) -> bool:
+    """A última fala que vale do lead é uma pergunta, e a casa não respondeu nada além de outra pergunta."""
+    fala, _ = fala_que_vale(historico)
+    if "?" not in fala and not re.search(r"\b(?:tenho direito|gostaria de saber|queria saber|quanto (?:custa|cobra|fica)|onde fica)\b", _normal(fala)):
+        return False
+    if sum(m.get("autor") == "lead" for m in historico or []) < 2:
+        return False                                      # a mensagem do anúncio também pergunta
+    depois = _da_casa_depois_do_lead(historico)
+    return bool(depois) and all("?" in t or len(t) < 60 for t in depois)
+
+
+def citacao_do_lead(citacao: str, historico: list[dict[str, Any]], enviados: list[str] | None = None) -> str:
+    """A fala que o agente de follow-up disse ser do lead, se é mesmo dele (metade das palavras está numa fala dele) e se
+    nenhuma retomada deste silêncio já a usou (citar o mesmo "bico" em 4 toques seguidos soa a robô)."""
+    palavras = [p for p in re.findall(r"\w+", _normal(citacao)) if len(p) >= 4]
+    if not palavras:
+        return ""
+    ja_usadas = _normal(" ".join(enviados or []))
+    if sum(p in ja_usadas for p in palavras) * 2 >= len(palavras):
+        return ""
+    for m in historico or []:
+        if m.get("autor") == "lead" and sum(p in _normal(m.get("texto")) for p in palavras) * 2 >= len(palavras):
+            return citacao
+    return ""
+
+
+def tempo_calado(ultima_fala: Any, agora: Any) -> str:
+    """"há 22 horas (sexta, 19h40)": sem isso a IA não sabe que o "amanhã" do lead já passou. `agora` no fuso do escritório."""
+    if ultima_fala is None or agora is None:
+        return ""
+    horas = max(0, round((agora - ultima_fala).total_seconds() / 3600))
+    local = ultima_fala.astimezone(agora.tzinfo)
+    dia = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")[local.weekday()]
+    quanto = f"{horas} hora{'s' if horas != 1 else ''}" if horas < 48 else f"{round(horas / 24)} dias"
+    return f"há {quanto} ({dia}, {local:%d/%m às %Hh%M})"
+
+
+def planejar(lead: dict[str, Any], config: regras.Config, passo: int, total: int, historico: list[dict[str, Any]], *,
+             enviados: list[str] | None = None, usadas: list[str] | None = None, recentes: list[str] | None = None,
+             agora: Any = None) -> Toque:
+    """O plano do toque para este lead (sem IA)."""
+    from app.cerebro import catalogo
+
+    horas = config.passos[passo].apos_horas if passo < len(config.passos) else 1.0
+    depois = config.passos[passo + 1].apos_horas if passo + 1 < len(config.passos) else None
+    familia = catalogo.familia_do_produto(lead.get("config_agente") or {})
+    if familia == "previdenciario" and "acidente" in str(lead.get("produto") or "").lower():
+        familia = "auxilio_acidente"                  # produto próprio, sem slug do catálogo
+    if _fala_de_outro_beneficio(familia, historico):
+        familia = "previdenciario"                    # sem fato pronto: não vende o BPC a quem perguntou do auxílio-acidente
+    fatos = dict(lead.get("fatos_ditos") or {})
+    falas = [str(m.get("texto") or "") for m in historico or [] if m.get("autor") == "lead"]
+    junto = _normal(" ".join(falas))
+    if _SEM_TRABALHAR.search(junto):
+        fatos[estrategia.SEM_TRABALHAR] = "sim"
+    if not fatos.get("beneficiario_idade") and (idade := re.search(r"\b(?:tenho|tem|estou com|fiz) (\d\d)(?: anos)?\b", junto)):
+        fatos["beneficiario_idade"] = idade.group(1)
+    etapa, contou = lead.get("etapa"), contou_do_caso(historico)
+    toque = Toque(passo=passo, total=total, horas=horas, etapa=lead.get("etapa"), familia=familia, fatos=fatos,
+                  enviados=list(enviados or []), usadas=list(usadas or []),
+                  ultima_da_janela=lead.get("tipo_canal") == "oficial" and 12 < horas < regras.JANELA_OFICIAL_H
+                  and (depois is None or depois >= regras.JANELA_OFICIAL_H),
+                  calado_ha=tempo_calado(lead.get("ultima_mensagem_lead_em"), agora),
+                  resposta=estrategia.resposta_da_duvida(_normal(" ".join(falas[-3:])), etapa, familia),
+                  duvida=duvida_aberta(historico),
+                  nome=str(lead.get("nome") or "").split(" ")[0])
+    toque.opcoes = estrategia.menu(etapa, horas, familia, fatos, toque.usadas, contou_do_caso=contou)
+    if recentes:                                          # de outro silêncio, nos últimos 7 dias: vai para o fim da fila
+        toque.opcoes.sort(key=lambda a: a in recentes)
+    toque.pedida = config.passos[passo].abordagem if passo < len(config.passos) else ""
+    if toque.pedida and toque.pedida not in toque.usadas and estrategia.serve(toque.pedida, etapa, familia, fatos, contou_do_caso=contou):
+        toque.opcoes = [toque.pedida, *[a for a in toque.opcoes if a != toque.pedida]][:4]
+    elif toque.duvida and "responder_duvida" not in toque.usadas:
+        toque.opcoes = ["responder_duvida", *[a for a in toque.opcoes if a != "responder_duvida"]][:4]
+    if not (toque.duvida or toque.resposta):              # sem dúvida de verdade, "vi que ficou uma pergunta sua" é invenção
+        toque.opcoes = [a for a in toque.opcoes if a != "responder_duvida"] or toque.opcoes
+    toque.cabem = [a for a in estrategia.ABORDAGENS if a not in toque.usadas and a not in toque.opcoes
+                   and estrategia.serve(a, etapa, familia, fatos, contou_do_caso=contou)
+                   and (a != "responder_duvida" or toque.duvida or toque.resposta)]
+    return toque
+
+
+_SEM_TRABALHAR = re.compile(r"\bnao (?:estou|to|tou|consigo|posso|aguento) (?:mais )?(?:trabalh\w*)\b|\bdesempregad\w*\b|"
+                            r"\bsem trabalhar\b|\bparei de trabalhar\b|\bafastad[oa] (?:do|pelo)\b")
+_BENEFICIO_CITADO = {"auxilio_acidente": re.compile(r"\bauxilio[ -]?acidente\b"),
+                     "bpc": re.compile(r"\b(?:bpc|bbc|loas)\b"),
+                     "salario_maternidade": re.compile(r"\b(?:salario|auxilio|licenca)[ -]?maternidade\b")}
+
+
+def _fala_de_outro_beneficio(familia: str, historico: list[dict[str, Any]]) -> bool:
+    """O lead só citou um benefício que não é o deste produto."""
+    falas = " ".join(_normal(m.get("texto")) for m in historico or [] if m.get("autor") == "lead")
+    citados = {nome for nome, padrao in _BENEFICIO_CITADO.items() if padrao.search(falas)}
+    do_produto = "bpc" if "bpc" in familia else familia
+    return bool(citados) and do_produto in _BENEFICIO_CITADO and do_produto not in citados
+
+
+def abordagem_do_toque(decisao: Decisao, toque: Toque, historico: list[dict[str, Any]]) -> str:
+    """A abordagem final: dúvida aberta e escolha do escritório primeiro; depois o plano do ponto de contato, que só cede ao
+    motivo que uma fala do lead prova."""
+    decisao.silencio = motivo_provado(decisao.silencio, historico)
+    if toque.opcoes and toque.opcoes[0] in (toque.pedida, "responder_duvida"):
+        return toque.opcoes[0]
+    return estrategia.escolher(decisao.abordagem, decisao.silencio, toque.opcoes, toque.cabem, momento_do_toque=estrategia.momento(toque.horas))
+
+
+def _ja_enviados(toque: Toque | None) -> str:
+    if not toque or not toque.enviados:
+        return ""
+    nomes = [estrategia.ABORDAGENS[a].nome for a in toque.usadas if a in estrategia.ABORDAGENS]
+    return ("# RETOMADAS JÁ ENVIADAS NESTE SILÊNCIO (sem resposta)\n"
+            + "\n".join(f"{i}. {re.sub(r'\s+', ' ', t).strip()}" for i, t in enumerate(toque.enviados, 1))
+            + (f"\nAbordagens já usadas: {', '.join(nomes)}." if nomes else "")
+            + "\nA de agora tem de ser diferente: outra ideia, outra abertura e outro jeito de perguntar no fim. Não cite de "
+              "novo a fala dela que essas já citaram.")
 
 
 # ------------------------------------------------------------------ sistemas
@@ -441,7 +851,8 @@ def sistema_do_decisor(lead: dict[str, Any], config: regras.Config) -> str:
     etapa = lead.get("etapa") or "conversa"
     return "\n\n".join(filter(None, [
         f"Você é o agente de follow-up do escritório {lead.get('escritorio') or ''}. A pessoa parou de responder na etapa "
-        f"\"{etapa}\". Você decide o que fazer agora; quem escreve a mensagem é o agente da conversa "
+        f"\"{etapa}\". Você pensa como um vendedor consultivo experiente: entende por que ESTA pessoa parou e escolhe o "
+        f"ângulo que a traz de volta, diferente dos que ela já recebeu. Quem escreve a mensagem é o agente da conversa "
         f"({lead.get('nome_agente') or 'a atendente'}).",
         "# PROMPT DE FOLLOW-UP\n" + geral if geral else "",
         "# FOLLOW-UP DESTA ETAPA\n" + da_etapa if da_etapa else "",
@@ -450,35 +861,56 @@ def sistema_do_decisor(lead: dict[str, Any], config: regras.Config) -> str:
 
 
 def conteudo_do_decisor(historico: list[dict[str, Any]], config: regras.Config, passo: int, total: int,
-                        agora_txt: str, etapa: str | None = None) -> str:
-    """A conversa (mais antiga primeiro) e, por último, a hora e a tentativa: o que muda entre chamadas fica no fim."""
-    ponto = ponto_da_retomada(historico, etapa)
-    return ("Conversa até aqui (mais antiga primeiro):\n" + (conversa_em_texto(historico) or "(vazia)")
-            + f"\n\nAgora: {agora_txt}. {instrucao_do_passo(config, passo, total, etapa)}"
-            + (f"\n{ponto}" if ponto else ""))
+                        agora_txt: str, etapa: str | None = None, toque: Toque | None = None) -> str:
+    """A conversa (mais antiga primeiro) e, por último, a hora, a tentativa e o menu do toque: o que muda entre chamadas
+    fica no fim."""
+    ponto = ponto_da_retomada(historico, etapa, toque)
+    plano = ""
+    if toque and toque.opcoes:
+        plano = (f"# MENU DO TOQUE ({estrategia.OBJETIVO_DO_MOMENTO[estrategia.momento(toque.horas)]})\n"
+                 + estrategia.guia_do_menu(toque.opcoes))
+        if fora := [a for a in toque.cabem if a in estrategia.RESOLVEM_MOTIVO]:
+            plano += "\nTambém pode, só se uma fala dela mostrar que é este o motivo:\n" + estrategia.guia_do_menu(fora)
+    return "\n\n".join(filter(None, [
+        "Conversa até aqui (mais antiga primeiro):\n" + (conversa_em_texto(historico) or "(vazia)"),
+        _ja_enviados(toque), plano,
+        f"Agora: {agora_txt}. {instrucao_do_passo(config, passo, total, etapa)}"
+        + (f"\nA última fala dela foi {toque.calado_ha}." if toque and toque.calado_ha else "") + (f"\n{ponto}" if ponto else "")]))
 
 
 def sistema_do_agente_do_lead(lead: dict[str, Any], config: regras.Config, passo: int, total: int,
-                              orientacao: str = "", historico: list[dict[str, Any]] | None = None) -> str:
-    """O agente da etapa atual escreve a retomada com a voz dele. As regras do follow-up (OAB/Meta) vêm depois."""
+                              orientacao: str = "", historico: list[dict[str, Any]] | None = None,
+                              toque: Toque | None = None, decisao: Decisao | None = None) -> str:
+    """O agente da etapa atual escreve a retomada com a voz dele. Primeiro o que é fixo por agente e etapa (cache do
+    provedor); no fim, o que é deste lead e deste toque: a abordagem, os fatos permitidos e o que já foi enviado."""
     geral, da_etapa = _prompts_do_followup(lead, config)
     voz = voz_da_etapa(lead)
     regras_esc = _regras_do_escritorio(lead)
+    toque = toque or planejar(lead, config, passo, total, historico or [])
+    abordagem = (decisao.abordagem if decisao else "") or (toque.opcoes[0] if toque.opcoes else "pergunta_com_motivo")
+    citacao = citacao_do_lead(decisao.citacao, historico or [], toque.enviados) if decisao else ""
     return "\n\n".join(filter(None, [
         f"Você é {lead.get('nome_agente') or 'a atendente'}, do escritório {lead.get('escritorio') or ''}, a mesma "
         f"pessoa que está conduzindo esta conversa pelo WhatsApp.",
+        "# SEU ROTEIRO NESTA ETAPA (é assim que você conversa; agora você só vai retomar)\n" + voz if voz else "",
+        "# REGRAS GERAIS DO ESCRITÓRIO\n" + regras_esc if regras_esc else "",
+        REGRAS_DA_MENSAGEM,
+        "# COMO RETOMAR\n" + geral if geral else "",
+        "# NESTA ETAPA\n" + da_etapa if da_etapa else "",
         # 07/12: "Oi, Lawchat!" (o nome do contato no WhatsApp). Só o nome que a pessoa disse na conversa.
         (f"Chame a pessoa só pelo primeiro nome: {str(lead.get('nome')).split()[0]}."
          if str(lead.get("nome") or "").split() else
          "Você não sabe o nome da pessoa: não use nome nenhum (nunca o nome do contato no WhatsApp)."),
-        "# SEU ROTEIRO NESTA ETAPA (é assim que você conversa; agora você só vai retomar)\n" + voz if voz else "",
-        "# REGRAS GERAIS DO ESCRITÓRIO\n" + regras_esc if regras_esc else "",
-        REGRAS_DA_MENSAGEM,
-        "# COMO RETOMAR (do agente de follow-up)\n" + geral if geral else "",
-        "# NESTA ETAPA\n" + da_etapa if da_etapa else "",
+        _ja_enviados(toque),
         instrucao_do_passo(config, passo, total, lead.get("etapa")),
+        estrategia.bloco_da_abordagem(abordagem, familia=toque.familia, fatos=toque.fatos, etapa=toque.etapa,
+                                      apos_horas=toque.horas, ultima_da_janela=toque.ultima_da_janela),
+        f"RESPOSTA QUE VOCÊ PODE DAR À DÚVIDA DELA (com as suas palavras): {toque.resposta}."
+        if toque.resposta and abordagem == "responder_duvida" else "",
+        f"A última fala dela foi {toque.calado_ha}." if toque.calado_ha else "",
+        f"O que ELA disse e vale usar: \"{citacao}\"" if citacao else "",
         "Orientação para esta retomada: " + orientacao if orientacao else "",
-        ponto_da_retomada(historico or [], lead.get("etapa")),
+        ponto_da_retomada(historico or [], lead.get("etapa"), toque),
     ]))
 
 
@@ -545,7 +977,31 @@ def pergunta_pendente(historico: list[dict[str, Any]]) -> str:
         frases = [f.strip() for f in re.findall(r"[^.!?\n]+\?", texto) if f.strip()]
         if frases:
             return frases[-1][:300]
+        if pedidos := [f.strip() for f in re.split(r"(?<=[.!])\s+|\n+", texto) if _PEDE_UM_DADO.search(_normal(f))]:
+            return pedidos[-1][:300]                       # "Me informe seu nome completo.": pedido sem "?"
     return ""
+
+
+_PEDE_UM_DADO = re.compile(r"\b(?:informe|informa|envie|envia|mande|manda|passe|passa|digite|diga|conte|confirme)\b[^.]{0,60}\b(?:nome|cpf|"
+                           r"rg|cnh|cep|endereco|numero|cidade|e ?mail|estado civil|profissao|data|mes|ano)\b")
+_DISSE_SIM = re.compile(r"^\W*(?:sim|pode|claro|quero|vamos|bora|com certeza|isso|s)\b")
+
+
+def convite_ja_aceito(historico: list[dict[str, Any]]) -> bool:
+    """O lead já disse sim ao convite ("posso começar?") e a casa perguntou a mesma coisa de novo em vez de seguir."""
+    from app.cerebro import turno
+
+    for i in range(len(historico or []) - 1, 0, -1):
+        if historico[i].get("autor") != "lead":
+            continue
+        antes = next((str(m.get("texto") or "") for m in reversed(historico[:i]) if m.get("autor") in _AUTORES_DA_CASA), "")
+        perguntas = re.findall(r"[^.!?\n]+\?", antes)
+        if not perguntas or not _CONVITE.search(_normal(perguntas[-1])) or not _DISSE_SIM.match(_normal(historico[i].get("texto"))):
+            return False
+        depois = [q for m in historico[i + 1:] if m.get("autor") in _AUTORES_DA_CASA
+                  for q in re.findall(r"[^.!?\n]+\?", str(m.get("texto") or ""))]
+        return any(turno._mesmo_assunto_da_pergunta(q, perguntas[-1]) for q in depois)
+    return False
 
 
 def _calado_desde_as_perguntas(historico: list[dict[str, Any]]) -> bool:
@@ -629,8 +1085,13 @@ def _dados_pedidos(pergunta: str) -> set[str]:
     return dados | ({"profissao"} if _PERGUNTA_DE_PROFISSAO.search(normal) else set())
 
 
-_CONVITE = re.compile(r"\b(?:posso|podemos|vamos|quer que|conseguiu (?:entender|ouvir|ver|assinar|pensar)|entendeu|ficou (?:claro|alguma|com)|"
+_CONVITE = re.compile(r"\b(?:posso|podemos|vamos|quer(?:ia)? que|quer (?:seguir|continuar|ver|saber)|topa|prefere|bora|"
+                      r"conseguiu (?:entender|ouvir|ver|assinar|pensar)|entendeu|ficou (?:claro|alguma|com)|"
                       r"tem (?:mais )?alguma (?:duvida|coisa))\b")
+# Pergunta aberta para o lead contar do jeito dele: o roteiro do SDR manda trocar a da data por ela quando a data fica sem
+# resposta. Não é pular para outro dado.
+_CONTE_DO_SEU_JEITO = re.compile(r"\b(?:o que|como) (?:foi que )?(?:aconteceu|foi)\b|\bo que (?:ficou|mudou|te atrapalha|mais)\b|"
+                                 r"\bcomo (?:esta|tem sido|ficou|e) (?:o|a|seu|sua|no) (?:dia|rotina|trabalho)\b")
 
 
 def desvio_da_retomada(textos: list[str], historico: list[dict[str, Any]]) -> str | None:
@@ -653,6 +1114,8 @@ def desvio_da_retomada(textos: list[str], historico: list[dict[str, Any]]) -> st
     if modo == "pendente" and not do_alvo:
         return None
     for q in perguntas:
+        if _CONTE_DO_SEU_JEITO.search(_normal(q)):
+            continue
         novos = _dados_pedidos(q)
         if novos and not novos & do_alvo and not (alvo and turno._mesmo_assunto_da_pergunta(q, alvo)):
             return "pulou a pergunta que ficou sem resposta"
@@ -660,25 +1123,30 @@ def desvio_da_retomada(textos: list[str], historico: list[dict[str, Any]]) -> st
 
 
 _SE_APRESENTOU = re.compile(r"\b(?:sou (?:a|o)|me chamo)\b")
-AINDA_QUER_AJUDA = "Você ainda quer ajuda com o seu caso?"
 
 
 def reserva_da_retomada(historico: list[dict[str, Any]], primeiro: str, fatos: dict[str, Any] | None = None) -> str | None:
-    """Texto do sistema quando a retomada da IA pulou ou repetiu pergunta: a pergunta parada, com as palavras de antes, ou
-    "ainda quer ajuda?" (uma vez). None: vai a reserva comum."""
+    """Mensagem do sistema para o 1º toque quando a da IA não serviu: a pergunta parada, com as palavras de antes. None:
+    vai a mensagem pronta da abordagem (estrategia.reserva)."""
     ola = f"Oi, {primeiro}!" if primeiro else "Oi!"
     modo, alvo = alvo_da_retomada(historico)
-    if modo == "pendente" and _dados_pedidos(alvo) and len(alvo) <= 160 and not _SE_APRESENTOU.search(_normal(alvo)) and not pergunta_o_que_ja_sabe([alvo], fatos) \
-            and not desvio_da_retomada([alvo], historico):
-        return f"{ola} Para eu seguir com o seu caso, só preciso desta resposta: {alvo[:1].lower()}{alvo[1:]}"
-    if any(_normal("ainda quer ajuda") in _normal(m.get("texto")) for m in historico or [] if m.get("autor") != "lead"):
-        return None
-    return f"{ola} {AINDA_QUER_AJUDA}"
+    if modo == "pendente" and _dados_pedidos(alvo) and len(alvo) <= 160 and not _SE_APRESENTOU.search(_normal(alvo)) \
+            and not pergunta_o_que_ja_sabe([alvo], fatos) and not desvio_da_retomada([alvo], historico):
+        return (f"{ola} Só faltou uma coisinha para eu olhar o seu caso 🙂\n\n*{alvo[:1].upper()}{alvo[1:]}*\n\n"
+                "Pode ser aproximado, e se preferir manda um áudio.")
+    return None
 
 
-def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str:
+# Dono, 20/12: "não adianta ficar pedindo qual mês aconteceu o acidente: ela já não respondeu a primeira interação, então
+# tenho que mudar a abordagem". Do 2º toque em diante a pergunta parada deixa de ser o assunto da mensagem.
+_CONVITE_LIVRE = ("No fim, convide com uma pergunta leve que se responde com sim: seguir agora, explicar como funciona ou "
+                  "ver o caso dela. Também vale pedir para ela contar, do jeito dela e até por áudio, o que aconteceu.")
+
+
+def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None, toque: Toque | None = None) -> str:
     """Linha do sistema com o ponto exato da retomada: a pergunta pendente e, no Closer, se os honorários já foram
-    apresentados (antes deles não se pede a ficha)."""
+    apresentados (antes deles não se pede a ficha). No 1º toque a mensagem retoma a pergunta; nos seguintes ela é só o
+    contexto, e quem manda é a abordagem."""
     from app.cerebro import insistencia
 
     combinado = _combinado_de_voltar(historico)
@@ -693,15 +1161,28 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str
     modo, pendente = alvo_da_retomada(historico)
     linhas = []
     esgotada = insistencia.pergunta_esgotada(historico) if modo == "proxima" else None
-    if modo == "leve":
+    ja_retomou = bool(toque and (toque.enviados or toque.passo > 0))
+    if audio_perdido(historico):
+        linhas.append("A última mensagem dela foi um áudio que não deu para ouvir: diga isso primeiro, em uma frase, e peça de "
+                      "novo ou uma palavra só.")
+    if convite_ja_aceito(historico):
+        linhas.append("A pessoa JÁ DISSE SIM a este convite: não peça o sim de novo. Siga direto para a primeira coisa do "
+                      "próximo passo.")
+        modo = pendente = ""
+    if modo == "pendente" and ja_retomou:
+        linhas.append(f"PERGUNTA PARADA: \"{pendente}\". Ela já foi feita e a pessoa não respondeu: o assunto desta mensagem é a "
+                      "ABORDAGEM, não ela. No fim, ou convide a seguir com uma pergunta que se responde com sim, ou peça "
+                      "essa mesma informação de um jeito bem mais fácil (sim ou não, ou duas opções). Não pule para "
+                      "outra pergunta do roteiro e não aja como se a pessoa tivesse respondido (nada de \"Tá certo\", "
+                      "\"Perfeito\", \"Agora\" ou \"Só falta\" no começo).")
+    elif modo == "leve":
         # 17/12 (manhã, ~10 leads: Elson a3c163c0, Paloma 2cb1b62b, Viana 00d89078...): o lead nunca respondeu a data do
         # acidente e o toque veio "Tudo bem, sem problema se não lembrar a data... estava de carteira assinada?" ou "Só
         # falta você me contar a limitação", como se o resto tivesse sido respondido. Calado não é "não lembro".
         linhas.append("A pessoa não respondeu NADA às suas últimas perguntas. Não repita a pergunta e NÃO passe para a "
                       "próxima do roteiro; não aja como se ela tivesse respondido ou dito que não lembra (nada de "
-                      "\"Tudo bem\", \"Sem problema\", \"Tá certo\", \"Só falta\"). Mande uma retomada curta e leve, "
-                      "sem pergunta do roteiro: pergunte se ela ainda quer ajuda com o caso. Se você já perguntou isso "
-                      "antes, não repita: dê um motivo concreto para ela responder.")
+                      "\"Tudo bem\", \"Sem problema\", \"Tá certo\", \"Só falta\"). O assunto da mensagem é a ABORDAGEM "
+                      "deste toque. " + _CONVITE_LIVRE)
         pendente = ""
     elif esgotada:
         # 14/12 (Alves 3766461c, Karina c599f789, Elson f2c713d5): o mês do acidente e o nome cobrados pela 3ª, 4ª vez.
@@ -763,12 +1244,15 @@ def _equipe_ja_propos(historico: list[dict[str, Any]]) -> bool:
 def conversa_em_texto(historico: list[dict[str, Any]]) -> str:
     """Mais antiga primeiro. 'você' é a IA; 'equipe' é alguém do escritório (nome entre asteriscos é da equipe)."""
     rotulo = {"lead": "lead", "ia": "você"}
-    return "\n".join(f"{rotulo.get(m['autor'], 'equipe')}: {re.sub(r'\s*\n\s*', ' ', str(m['texto']).strip())}"
+
+    def hora(m: dict[str, Any]) -> str:
+        return f"[{m['quando'].astimezone(regras.fuso()):%d/%m %Hh%M}] " if m.get("quando") else ""
+    return "\n".join(f"{hora(m)}{rotulo.get(m['autor'], 'equipe')}: {re.sub(r'\s*\n\s*', ' ', str(m['texto']).strip())}"
                      for m in historico if str(m.get("texto") or "").strip())
 
 
 # ------------------------------------------------------------------ saída do agente do lead
-_PROIBIDO = re.compile(r"https?://|www\.|R\$\s*\d|\{\{|\[\[", re.I)
+_PROIBIDO = re.compile(r"https?://|www\.|R\$\s*\d|\{\{|\[[^\]]{0,40}\]", re.I)      # "[nome]" também é marcador solto
 
 
 def limpar_mensagens(brutas: Any) -> list[str]:
@@ -788,6 +1272,270 @@ def limpar_mensagens(brutas: Any) -> list[str]:
     return limpar_lista(textos)                       # 09/12: sem "Só pra confirmar" nem "Posso ajudar em algo mais?"
 
 
+# ------------------------------------------------------------------ a cara da mensagem (dono, 20/12)
+_FRASE_INTEIRA = re.compile(r"[^.!?…\n]+[.!?…]*[\"”)*]*(?:\s*[\U0001F300-\U0001FAFF\u2600-\u27BF\u23E9-\u23FA\uFE0F]+)*")
+_EMOJI = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u23E9-\u23FA]")
+
+
+def arrumar(textos: list[str]) -> list[str]:
+    """Uma mensagem só, com os blocos separados por linha em branco e a pergunta final sozinha no último."""
+    junto = "\n\n".join(t.strip() for t in textos if t and t.strip())
+    if not junto:
+        return []
+    junto = re.sub(r"[ \t]*\n[ \t]*", "\n", junto)
+    if "\n\n" not in junto and "\n" in junto:
+        junto = junto if re.search(r"\n[✅•\-–0-9]", junto) else junto.replace("\n", "\n\n")
+    blocos: list[str] = []
+    for bloco in re.split(r"\n{2,}", junto):
+        if "\n" in bloco:                                # lista com ✅: fica junta
+            blocos.append(bloco.strip())
+            continue
+        frases: list[str] = []
+        for f in (f.strip() for f in _FRASE_INTEIRA.findall(bloco) if f.strip()):
+            if frases and re.search(r"\b(?:Dr|Dra|Sr|Sra|Srta|art|n|av|etc)\.$", frases[-1], re.I):
+                frases[-1] += " " + f                      # "Dr. Fernando" é uma frase só
+            else:
+                frases.append(f)
+        if "".join(frases).replace(" ", "") != bloco.replace(" ", ""):
+            blocos.append(bloco.strip())                   # separou errado (abreviação, número): não mexe
+            continue
+        atual = ""
+        for f in frases:
+            # "Oi, Ana!" fica com a frase seguinte; duas frases curtas cabem no mesmo bloco; a pergunta vai sozinha.
+            if atual and (f.endswith("?") and len(atual.split()) > 4 or len((atual + " " + f).split()) > 26):
+                blocos.append(atual)
+                atual = f
+            else:
+                atual = f"{atual} {f}".strip()
+        if atual:
+            blocos.append(atual)
+    # "Posso seguir? Pode responder só sim ou não." termina na pergunta.
+    if len(blocos) > 1 and "?" not in blocos[-1] and "?" in blocos[-2] and _PEDE_RESPOSTA.match(_limpo(blocos[-1])):
+        blocos.pop()
+    elif (corte := blocos[-1].rfind("?")) >= 0 and _PEDE_RESPOSTA.match(_limpo(blocos[-1][corte + 1:]) or "-"):
+        blocos[-1] = blocos[-1][:corte + 1]
+    return ["\n\n".join(blocos)]
+
+
+_PEDE_RESPOSTA = re.compile(r"^(?:e so |pode |basta |me )?(?:respond\w+|diz\w*|dizer|fal\w+|escrev\w+|mand\w+)\b.{0,60}$|^(?:sim ou nao|so sim|sim nao)$")
+_EMOJI_DA_ABORDAGEM = {"pergunta_com_motivo": "🙂", "facilitar": "🙂", "urgencia": "⏳", "ganho": "✅", "falta_pouco": "✅", "ajuda_tecnica": "📲",
+                       "passo_a_passo": "📲", "decisao": "🙂", "mito": "📌"}
+_ASSUNTO_SERIO = re.compile(r"\b(?:dor|doi|doenca|doente|morreu|faleceu|perda|perdeu|sofr\w+|cirurgia|hospital|medo|deficien\w+|crise|remedio\w*|sequela)\b")
+
+
+def com_emoji(textos: list[str], abordagem: str, enviados: list[str]) -> list[str]:
+    """Dono, 20/12: "bonitas, às vezes com alguns emojis". Um emoji no fim do 1º bloco quando a IA não pôs nenhum, o assunto
+    não é de dor e o toque anterior saiu sem."""
+    emoji = _EMOJI_DA_ABORDAGEM.get(abordagem)
+    if not emoji or not textos or _EMOJI.search(textos[0]) or _ASSUNTO_SERIO.search(_normal(textos[0])) or _DOENCA.search(_normal(textos[0])) \
+            or (enviados and _EMOJI.search(enviados[-1])):
+        return textos
+    blocos = textos[0].split("\n\n")
+    if len(blocos) < 2 or "?" in blocos[0]:
+        return textos
+    blocos[-2] = f"{blocos[-2]} {emoji}"
+    return ["\n\n".join(blocos), *textos[1:]]
+
+
+# Aberturas e frases que a auditoria de 20/12 achou em quase todo toque ("Para eu continuar a análise do seu caso" = 2% a 17%
+# de resposta; "Sigo aqui para continuar o seu atendimento" = 12%; "Você ainda quer ajuda com o seu caso?" = 7,6%).
+_GENERICA = re.compile(
+    r"\b(?:continuar|seguir|prosseguir|dar continuidade|conseguir) (?:com |n?a |o |em )*(?:sua |nossa )?(?:analis\w*|analisar)\b|"
+    r"\bsigo aqui\b|\b(?:so )?passando (?:aqui |so )?(?:para|pra)\b|\bainda (?:quer|deseja) (?:ajuda|seguir|continuar|prosseguir)\b|\bainda tem interesse\b|"
+    r"\b(?:deixar|fique|ficar) (?:a )?(?:sua |seu )?(?:analise|atendimento|caso) (?:parad[oa]|parar)\b|"
+    r"\bnao (?:tive|recebi|tivemos) (?:o )?(?:seu )?retorno\b|\bvoce (?:sumiu|nao respondeu|nao me respondeu)\b|"
+    r"\bso preciso (?:saber|que voce|confirmar|desta|dessa)\b|\bconseguiu ver (?:a )?minha (?:ultima )?mensagem\b")
+# "ver se você tem direito" pode; "você tem direito", não.
+_PROMESSA = re.compile(r"(?<!se )(?<!se a )\bvoce (?:ja )?tem (?:sim )?(?:o )?direito\b(?!\s*(?:a (?:saber|perguntar)|\?))|"
+                       r"\bvoce vai (?:receber|ganhar|conseguir)\b|\b(?:ultima|unica) chance\b|\bso (?:ate )?hoje\b|"
+                       r"\bcausa ganha\b|\bcom certeza (?:voce|tem|vai)\b|\bvai ser aprovad\w*\b|\bperdendo dinheiro\b|"
+                       r"\bvai perder\b|\bvagas?\b")
+_JUNTO_COM_O_SALARIO = re.compile(r"\bjunto com (?:o |seu |o seu )?salario\b|\bsem parar de trabalhar\b|\bcontinuar trabalhando\b")
+_OFERECE_O_QUE_NAO_FAZ = re.compile(
+    r"\b(?:posso|vou|consigo|quer que eu|prefere que eu) (?:te |lhe )?(?:gravar?|grave|mandar?|mande|enviar?|envie|reenviar?|preparar?|prepare|"
+    r"deixar|ligar|ligue|explicar?|explique)\b(?:(?! me mandar)[^.?!]){0,60}\b(?:audio|video|resumo|ligacao|arquivo|pdf|telefone)\b|"
+    r"\b(?:posso|quer que eu) (?:te )?lig(?:ar|ue)\b|\b(?:preparo|gravo|mando|envio|explico) (?:um |uma |o |por |em )?(?:audio|video|resumo)\b|"
+    r"\b(?:por|numa|uma) (?:ligacao|telefone)\b|\b(?:chamada de video|videochamada)\b|"
+    r"\b(?:ajuda|explicacao|receber|seguir)\b[^.?!]{0,30}\b(?:por|texto ou) audio\b|\b(?:texto|escrito|mensagem) ou (?:por )?audio\b|"
+    r"\baudio ou (?:por )?(?:texto|escrito)\b|\b(?:alguem d|falar com |conversar (?:\w+ )?com )a equipe\b|\bque (?:alguem|a equipe) (?:te |lhe )?"
+    r"(?:ligue|chame|explique|converse|fale)\b|\bque falem com voce\b|"
+    r"\b(?:com|em|um|esse|este) audio (?:curt\w+|rapid\w+|explic\w+)|\breceber (?:esse|este|um|o) audio\b|\bpor audio\?|\bficha por audio\b|"
+    r"\b(?:por|conversa por|em) video\b|\b(?:conversar?|conversa|falar|atend\w+) (?:\w+ ){0,3}(?:pessoalmente|presencial\w*)\b|\balguem do escritorio\b|"
+    r"\b(?:pessoa da|alguem da|a) equipe (?:pode|vai) (?:te |lhe )?(?:ligar|chamar|explicar)\b|\breceber (?:essa|uma|a) ligacao\b|\breceber o pdf\b|"
+    r"\b(?:vou|posso) (?:preparar|gerar) o (?:seu )?contrato\b|\bo audio (?:\w+ ){0,4}fica aqui\b|\bja (?:te )?enviei o audio\b|\bprioriz\w+")
+_DADOS_DO_ESCRITORIO = re.compile(r"\bcnpj\b|\boab\b|\bendereco do escritorio\b|\b(?:nosso|o) escritorio fica\b|\btelefone do escritorio\b|"
+                                  r"\bregistro (?:profissional|d[oa] (?:dr|advogad))|\binformacoes (?:oficiais )?do escritorio\b")
+_DOENCA_SIGILOSA = re.compile(r"\b(?:hiv|aids|soropositiv\w+|cancer|dependencia quimica|esquizofrenia)\b")
+_DURANTE_A_RECUPERACAO = re.compile(r"\benquanto (?:voce |ele |ela )?(?:se )?(?:\w+ ){0,3}recuper\w+|\bdurante (?:o tratamento|a recuperacao)\b")
+_SE_DIZ_ADVOGADO = re.compile(r"\b(?:aqui e|sou|eu,?) (?:o |a )?(?:dr|dra|doutora?|advogad[oa])\b")
+_BPC_COM_TRABALHO = re.compile(r"\b(?:complement\w+|soma\w*|alem d\w) (?:a |o |do |com )*(?:sua renda|seu salario|que voce (?:ja )?ganha|diarias?|bicos?)\b|"
+                               r"\brenda (?:mensal )?(?:a mais|extra)\b|\brotina de trabalho\b")
+# Coisas leves: pedem reescrita, mas não derrubam a mensagem na 2ª tentativa (melhor que a pronta).
+_DE_CARTORIO = re.compile(r"\bformaliza\w*|\brepresentacao\b|\bindeferi\w+|\bpor si so\b|\bdar (?:andamento|continuidade|sequencia)\b|\bpossibilidade de\b|"
+                          r"\bsem prome\w+|\bnao garante\b|\bsem compromisso\b|\bdespesas do dia a dia\b|\bpode fazer (?:a )?diferenca\b|"
+                          r"\b(?:ajudar )?n[ao]s? (?:contas|despesas) d[ae] casa\b|\bconta de luz\b|\bajuda a (?:entender|contextualizar)\b|\bse aplicar ao seu caso\b")
+_PRESUME = re.compile(r"^(?:oi |ola )?(?:\w+ )?(?:entendo|sei que|imagino|e (?:natural|normal|certo)|compreendo)\b|\bsua preocupacao e\b|"
+                      r"\be compreensivel\b|\bantes de se sentir segur\w+|\bessa preocupacao com\b|\bo que (?:mais )?pesa mais\b")
+_DOENCA = re.compile(r"\b(?:autis\w+|tdah|tag|tod|depress\w+|ansiedade|bipolar\w*|esquizo\w+|hiv|cancer|avc|prostata|caps|panico|epileps\w+|diabet\w+)\b")
+_DESPEDIDA = re.compile(
+    r"\b(?:ultima mensagem|nao vou (?:mais )?(?:te )?(?:mandar|chamar|incomodar)|vou parar de|encerrar (?:o )?seu|te chamo (?:amanha|depois|mais tarde)|"
+    r"volto a te chamar|(?:(?:ou|prefere) )?nao (?:quer )?(?:seguir|continuar)|mudou de ideia|pode responder nao|"
+    r"(?:ou|prefere|quer|podemos|vou|vamos|melhor) (?:parar|desistir|encerrar)\b(?! de (?:trabalh|receb|sentir))|(?:parar|encerrar) por aqui|"
+    r"ou (?:deixar|deixamos|deixo|esperar|retomar)\b.{0,25}\b(?:depois|outro momento|mais tarde|de lado))\b")
+_PROGRESSO_FALSO = re.compile(r"\b(?:so|apenas) falta\b|\bfaltou so\b|\bestou (?:revisando|analisando)\b|\bja tenho (?:seu|o seu)\b")
+_HONORARIO_ERRADO = re.compile(r"\bhonorari\w*\b.{0,40}\b(?:mensa\w+|por mes|todo mes|porcentagem|cabe\w* no (?:seu )?bolso)\b")
+_DE_GRACA = re.compile(r"\bgratis\b|\bgratuit\w+\b|\bnao custa nada\b|\bsem custo\b")
+_CHAMOU_PELO_NOME = re.compile(r"^\s*(?:Oi|Olá),?\s+([A-ZÀ-Ý][a-zà-ÿ]+)\s*[!,.]")
+
+
+def _outro_nome(texto: str, nome: str, fatos: dict[str, Any] | None = None) -> str | None:
+    """O nome com que a mensagem chama a pessoa, se não é o do lead (a esposa chamada pelo nome do marido acidentado)."""
+    achado = _CHAMOU_PELO_NOME.match(texto)
+    dito = achado.group(1) if achado else ""
+    if not dito and (inicio := re.match(r"^\s*([A-ZÀ-Ý][a-zà-ÿ]+),", texto)):
+        # "Gislaine, ..." no começo: só vale conferir se é um nome anotado na conversa (não "Hoje," nem "Enquanto,").
+        nomes = {_normal(v).split(" ")[0] for c, v in (fatos or {}).items() if v and ("nome" in c or "filiacao" in c)}
+        dito = inicio.group(1) if _normal(inicio.group(1)) in nomes else ""
+    return dito if dito and _normal(dito) != _normal(nome) and dito not in ("Dona", "Seu", "Tudo") else None
+
+
+def _palavras_sem_abertura(texto: str) -> list[str]:
+    normal = re.sub(r"[^\w ]+", " ", _normal(texto))
+    return re.sub(r"^\s*(?:oi|ola|bom dia|boa tarde|boa noite)\b(?: \w+)?", "", normal).split()
+
+
+def parecida_com(texto: str, enviados: list[str]) -> bool:
+    """A mensagem repete um toque anterior: 8 palavras seguidas iguais, a mesma abertura (5 palavras) ou o texto quase
+    igual."""
+    nova = _palavras_sem_abertura(texto)
+    for antigo in enviados:
+        velha = _palavras_sem_abertura(antigo)
+        if not nova or not velha:
+            continue
+        trechos = {tuple(velha[i:i + 8]) for i in range(len(velha) - 7)}
+        if any(tuple(nova[i:i + 8]) in trechos for i in range(len(nova) - 7)) or (len(velha) >= 5 and nova[:5] == velha[:5]):
+            return True
+        if difflib.SequenceMatcher(None, " ".join(nova), " ".join(velha)).ratio() > 0.62:
+            return True
+    return False
+
+
+def _copiou_o_exemplo(texto: str) -> bool:
+    """Abertura ou texto de um exemplo de tom (a frase do fato pode coincidir: ela vem da mesma lei)."""
+    nova = _palavras_sem_abertura(texto)
+    for par in estrategia.EXEMPLOS.values():
+        for exemplo in par.values():
+            velha = _palavras_sem_abertura(exemplo)
+            if nova[:5] == velha[:5] or difflib.SequenceMatcher(None, " ".join(nova), " ".join(velha)).ratio() > 0.75:
+                return True
+    return False
+
+
+def forma_errada(texto: str) -> str | None:
+    """O que está errado na cara da mensagem (None = nada). A pergunta única no fim é o que faz a pessoa responder."""
+    palavras = len(re.findall(r"\w+", texto))
+    if palavras > MAX_PALAVRAS:
+        return f"está longa demais ({palavras} palavras): no máximo 55"
+    if texto.count("?") > 1:
+        return "tem mais de uma pergunta: deixe só uma, no fim"
+    if "?" not in texto:
+        return "não termina com uma pergunta"
+    if len(_EMOJI.findall(texto)) > 4:
+        return "tem emoji demais: no máximo dois"
+    if re.search(r"(?<!filh)[oae]\((?:a|as|o)\)", texto, re.I):
+        return "usa \"(a)\": escreva de um jeito que sirva para todos"
+    return None
+
+
+def tipo_do_fecho(texto: str) -> str:
+    """O jeito da pergunta final: "explicar", "sim ou não", "seguir" ou "" (pergunta do caso)."""
+    pergunta = _limpo((re.findall(r"[^.!?\n]+\?", texto) or [""])[-1])
+    if re.search(r"\bsim ou nao\b", _limpo(texto)):
+        return "sim ou não"
+    if re.search(r"\bexpli(?:car|que|co)\b|\bmostr(?:ar|e)\b|\besclare[cç]\w+|\btirar (?:alguma |outra )?duvida|\bsaber (?:mais|como)\b|\bentender como\b", pergunta):
+        return "quer que eu explique"
+    if re.search(r"\b(?:seguir|seguimos|continuar|continuamos|sigo)\b", pergunta):
+        return "quer seguir"
+    return ""
+
+
+def dado_insistido(texto: str, enviados: list[str]) -> str | None:
+    """A pergunta final pede um dado que duas retomadas deste silêncio já pediram."""
+    perguntas = re.findall(r"[^.!?\n]+\?", texto)
+    pedidos = set().union(*(_dados_pedidos(q) for q in perguntas)) if perguntas else set()
+    for dado in sorted(pedidos):
+        if sum(any(dado in _dados_pedidos(q) for q in re.findall(r"[^.!?\n]+\?", e)) for e in enviados) >= 2:
+            return dado
+    return None
+
+
+def retoque(textos: list[str], toque: Toque) -> str | None:
+    """Defeito leve, que pede reescrita mas não derruba a mensagem: fecho repetido, palavra de cartório, emoção presumida,
+    doença na primeira linha."""
+    junto = "\n".join(textos)
+    normal = _limpo(junto)
+    if (fecho := tipo_do_fecho(junto)) and fecho in {tipo_do_fecho(e) for e in toque.enviados}:
+        return f"termina com \"{fecho}\", como outra retomada: feche com uma pergunta diferente, ligada à abordagem"
+    if achado := _DE_CARTORIO.search(normal):
+        return f"fala de cartório ou frase pronta (\"{achado.group(0)}\"): diga com palavras de todo dia"
+    if achado := _PRESUME.search(normal):
+        return f"presume o que ela sente (\"{achado.group(0)}\"): comece pelo assunto"
+    if _DOENCA.search(_limpo(re.split(r"\n", junto)[0])):
+        return "põe o nome da doença na primeira linha, que aparece na tela bloqueada: comece de outro jeito"
+    return None
+
+
+def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sistema: str, toque: Toque) -> str | None:
+    """Por que esta versão não pode sair, em palavras que servem para pedir a reescrita. None = pode."""
+    junto = "\n".join(textos)
+    normal = re.sub(r"[^\w$%? ]+", " ", _normal(junto))
+    normal = re.sub(r"\s+", " ", normal)
+    if achado := _PROMESSA.search(normal):
+        return f"promete ou ameaça (\"{achado.group(0)}\"): use \"se for aprovado\" ou tire"
+    if toque.familia != "auxilio_acidente" and (achado := _JUNTO_COM_O_SALARIO.search(normal)):
+        return f"diz \"{achado.group(0)}\", que só vale no auxílio-acidente: tire"
+    if achado := _DESPEDIDA.search(normal):
+        return f"se despede ou fala de mandar mensagem (\"{achado.group(0)}\"): tire"
+    inicio = (toque.etapa or "sdr") in ("sdr", "periododegraca")
+    com_ponto = re.sub(r"[^\w$%?.! ]+", " ", _normal(junto))
+    if (inicio or toque.etapa == "closer") and (achado := _PROGRESSO_FALSO.search(normal)):
+        return f"finge progresso (\"{achado.group(0)}\"): tire"
+    if _HONORARIO_ERRADO.search(normal):
+        return "explica honorário de um jeito errado: diga só que é pago se o benefício for aprovado"
+    if inicio and (achado := _DE_GRACA.search(normal)):
+        return f"fala de preço antes da hora (\"{achado.group(0)}\"): tire"
+    if outro := _outro_nome(junto, toque.nome, toque.fatos):
+        return f"chama a pessoa de {outro}: " + (f"o nome dela é {toque.nome}" if toque.nome else "não use nome")
+    if achado := _OFERECE_O_QUE_NAO_FAZ.search(com_ponto):
+        return f"oferece o que você não faz (\"{achado.group(0)[:60]}\"): explique por escrito, aqui na conversa"
+    if achado := _DADOS_DO_ESCRITORIO.search(normal):
+        return f"manda ou oferece dado do escritório (\"{achado.group(0)}\"): tire"
+    if _SE_DIZ_ADVOGADO.search(normal):
+        return "se apresenta como advogado: não se apresente"
+    if "bpc" in toque.familia and _BPC_COM_TRABALHO.search(normal):
+        return "diz que o BPC soma com o que a pessoa ganha, e a renda entra na conta: tire"
+    if achado := _DOENCA_SIGILOSA.search(normal):
+        return f"põe uma doença sigilosa na tela do celular (\"{achado.group(0)}\"): diga \"seu tratamento\""
+    if toque.familia == "auxilio_acidente" and _DURANTE_A_RECUPERACAO.search(normal):
+        return "diz que o auxílio-acidente é para o tempo de recuperação: ele é pela sequela que fica"
+    if dado := dado_insistido(junto, toque.enviados):
+        return f"pede de novo o mesmo dado ({dado}) que já foi pedido duas vezes: mude o pedido final"
+    if achado := _GENERICA.search(normal):
+        return f"usa frase genérica (\"{achado.group(0)}\"): comece pelo assunto da pessoa e pela abordagem do toque"
+    if parecida_com(junto, toque.enviados + [str(m.get("texto") or "") for m in historico[-12:]
+                                             if m.get("autor") in _AUTORES_DA_CASA]):
+        return "está parecida com uma mensagem já enviada: mude a ideia, a abertura e a pergunta"
+    if _copiou_o_exemplo(junto):
+        return "copia o exemplo de tom: escreva com as suas palavras, sobre esta pessoa"
+    if motivo := forma_errada(junto):
+        return motivo
+    if motivo := retomada_insegura(textos, historico, sistema, toque.etapa):
+        return motivo
+    if sabido := pergunta_o_que_ja_sabe(textos, toque.fatos):
+        return f"pergunta o que a pessoa já informou ({sabido})"
+    return desvio_da_retomada(textos, historico)
+
+
 # "Você comentou que ..." e o que vem logo depois (AA P01 / Autismo P26: a retomada citava o que o lead nunca disse).
 _VOCE_DISSE = re.compile(r"voc[eê] (?:j[aá] )?(?:me )?(?:comentou|falou|contou|disse)\s+(?:que\s+|sobre\s+|d[oa]s?\s+)?"
                          r"((?:\S+\s*){1,8})", re.I)
@@ -798,7 +1546,7 @@ _PALAVRAS_VAZIAS = {"que", "sobre", "seu", "sua", "seus", "suas", "uma", "para",
                     "tinha", "tem", "voce", "isso", "esse", "essa", "mais", "muito", "quando", "como", "aqui"}
 
 
-_COMO_SE_RESPONDEU = re.compile(r"^\W*(?:ta certo|perfeito|otimo|entendi|entendido|certo|combinado|beleza|"
+_COMO_SE_RESPONDEU = re.compile(r"^\W*(?:(?:oi|ola)\b[\s,]*(?:\w+\s*)?[!.,]+\s*)?(?:sem problemas?|boa(?=!)|agora me|ta certo|perfeito|otimo|entendi|entendido|certo|combinado|beleza|"
                                 r"que bom|maravilha|show|anotado|obrigad[oa]|excelente)\b")
 _PEDE_A_FICHA = re.compile(r"\bficha\b|\bformaliz\w*|\bseus dados\b|\bnome completo\b")
 

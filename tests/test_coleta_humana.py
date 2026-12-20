@@ -176,14 +176,13 @@ def test_mora_sozinha_vira_grupo_de_uma_pessoa():
 
 
 def test_followup_com_angulo_por_toque_e_etapa():
-    """Varredura 12/12: o 2º toque padrão era "pergunte se ficou alguma dúvida"; no Closer cada toque tem um ângulo."""
-    from app.followup import regras
+    """Varredura 12/12 e dono, 20/12: cada ponto de contato tem a sua abordagem, por etapa (app/followup/estrategia.py)."""
+    from app.followup import estrategia, regras
 
-    closer = [regras.instrucao_padrao(i, "closer") for i in range(4)]
-    assert len(set(closer)) == 4 and "ficou alguma dúvida" not in closer[1]
-    assert "documentos" in closer[1] and "só paga" in closer[1]
-    assert regras.instrucao_padrao(9, "sdr") == regras.ANGULO_POR_ETAPA["sdr"][-1]
-    assert regras.instrucao_padrao(1, "etapa_sem_angulo") == regras.INSTRUCAO_PASSO_PADRAO[1]
+    for etapa in ("sdr", "closer", "contratos", "assinatura"):
+        primeiras = [estrategia.PLANO[etapa][m][0] for m in ("primeiro", "um_dia", "tres_dias", "uma_semana")]
+        assert len(set(primeiras)) == 4, etapa
+    assert regras.instrucao_padrao(9, "sdr") == regras.INSTRUCAO_PASSO_PADRAO[3]
 
 
 def test_closer_recebe_a_regra_de_fechamento():

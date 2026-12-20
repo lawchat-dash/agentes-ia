@@ -257,6 +257,10 @@ async def test_followup_pela_metade_conta_como_enviado_e_nao_reenvia():
         disparador = servico.Disparador(pool, ModeloFalso({"followup": {"mensagens": ["Oi Maria!", "Ficou alguma dúvida?"]}}),
                                         "https://api.helena.run", helena_por_token=lambda t, u: HelenaConta(
                                             t, u, httpx.AsyncClient(transport=httpx.MockTransport(helena))))
+
+        async def duas(*_a, **_k):                         # a IA manda uma mensagem só desde 20/12; a regra vale para duas
+            return ["Oi Maria!", "Ficou alguma dúvida?"]
+        disparador._textos = duas
         await disparador.rodar_uma_vez()
         linhas = [dict(r) for r in await pool.fetch(
             "select passo, situacao from agentesia_followups where id_lead = $1 order by passo", b["lead"])]
@@ -288,6 +292,7 @@ async def test_followup_com_limite_de_consumo_estourado_nao_chama_a_ia():
         await disparador.rodar_uma_vez()
         assert modelo.pedidos == [] and helena.envios == 1
         # 15/12 (dono): a nota do follow-up vai antes; a mensagem ao lead é a última chamada
-        assert "Sigo aqui para continuar" in helena.chamadas[-1][2]["text"]
+        texto = helena.chamadas[-1][2]["text"]
+        assert texto.startswith("Oi!") and "texto da IA" not in texto and "Sigo aqui" not in texto      # 20/12: a pronta do toque
     finally:
         await repo.fechar()

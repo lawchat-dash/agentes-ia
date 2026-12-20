@@ -5,7 +5,7 @@ import { ROLE_META, AgentRole } from "@/hooks/useProducts";
 
 /** Limites do servidor (app/followup/regras.validar): acima disso o texto seria cortado ao salvar. */
 export const LIMITE_PROMPT_FOLLOWUP = 4000;
-export const LIMITE_ETAPA_FOLLOWUP = 1500;
+export const LIMITE_ETAPA_FOLLOWUP = 3000;
 
 const COR = "#00bc33";
 

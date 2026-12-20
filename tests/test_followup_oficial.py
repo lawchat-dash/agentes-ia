@@ -151,19 +151,44 @@ async def test_disparador_reveza_mensagens_da_etapa(disparo):  # noqa: F811
     assert saidas and "templateId" not in saidas[0]
 
 
-def test_numero_oficial_troca_toque_de_24h_por_20h():
+def test_numero_oficial_sempre_tem_o_toque_de_22h():
+    """Dono, 20/12: "todo mundo da API oficial cria um follow-up de 22 horas", o último antes de a janela fechar."""
     from app.followup import padrao
-    assert padrao.para_numero_oficial([1, 24, 72, 168]) == [1, 20, 72, 168]
-    assert padrao.para_numero_oficial([1, 22, 48]) == [1, 20, 48]
-    assert padrao.para_numero_oficial([1, 20, 24]) == [1, 20]          # sem repetir
-    assert padrao.para_numero_oficial([2, 12, 30]) == [2, 12, 30]      # fora da faixa fica igual
+    assert padrao.para_numero_oficial([1, 24, 72, 168]) == [1, 22, 72, 168]
+    assert padrao.para_numero_oficial([1, 22, 48]) == [1, 22, 48]
+    assert padrao.para_numero_oficial([1, 20, 24]) == [1, 22]          # sem repetir
+    assert padrao.para_numero_oficial([2, 12, 30]) == [2, 12, 22, 30]  # não tinha: ganha um
     oficial = padrao.config_do_produto({}, ativo=True, oficial=True)
-    assert [p["apos_horas"] for p in oficial["passos"]] == [1, 20, 72, 168]
+    assert [p["apos_horas"] for p in oficial["passos"]] == [1, 22, 72, 168]
     comum = padrao.config_do_produto({}, ativo=True)
     assert [p["apos_horas"] for p in comum["passos"]] == [1, 24, 72, 168]
     escolhidas = padrao.config_do_produto({}, ativo=True, horas=[1, 24], oficial=True)
-    assert [p["apos_horas"] for p in escolhidas["passos"]] == [1, 20]
+    assert [p["apos_horas"] for p in escolhidas["passos"]] == [1, 22]
 
+
+def test_quem_parou_a_noite_recebe_o_toque_de_22h_antes_de_a_janela_fechar():
+    """20/12: quem parou à noite recebia o 1º toque às 8 h e o de 20 h caía no dia seguinte, com a janela fechada."""
+    from app.followup import regras
+    fuso = regras.fuso()
+
+    def cfg(*horas):
+        return regras.Config.de({"ativo": True, "passos": [{"apos_horas": h} for h in horas]})
+    noite = datetime(2026, 12, 14, 22, 0, tzinfo=fuso)                       # segunda, 22 h
+    oito = datetime(2026, 12, 15, 8, 5, tzinfo=fuso)                         # o 1º toque saiu terça às 8h05
+    passo, quando = regras.toque_antes_de_fechar(cfg(1, 22, 72), 1, noite, oito)
+    assert passo == 1 and quando.astimezone(fuso).strftime("%d %H:%M") == "15 19:45"
+    assert quando < regras.fim_da_janela(noite)
+    # Com um toque de 5 h no meio: pula o do meio (nada de 3 toques no mesmo dia) e vai para o de 22 h.
+    passo, quando = regras.toque_antes_de_fechar(cfg(1, 5, 22, 72), 1, noite, oito)
+    assert passo == 2 and quando.astimezone(fuso).hour == 19
+    # Parou de dia: a cadência normal cabe (o do meio sai na hora dele; o de 22 h, 22 h depois).
+    tarde = datetime(2026, 12, 14, 14, 0, tzinfo=fuso)
+    assert regras.toque_antes_de_fechar(cfg(1, 5, 22, 72), 1, tarde, tarde + timedelta(hours=1)) is None
+    passo, quando = regras.toque_antes_de_fechar(cfg(1, 22, 72), 1, tarde, tarde + timedelta(hours=1))
+    assert passo == 1 and quando.astimezone(fuso).strftime("%d %H:%M") == "15 12:00"
+    # Sem toque dentro da janela, ou já passou dele: a regra comum.
+    assert regras.toque_da_janela(cfg(1, 72)) is None
+    assert regras.toque_antes_de_fechar(cfg(1, 22, 72), 2, tarde, tarde + timedelta(hours=22)) is None
 
 def test_parametros_so_os_que_a_mensagem_declara():
     from app.followup import regras

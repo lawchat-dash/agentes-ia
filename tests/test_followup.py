@@ -90,7 +90,7 @@ async def test_envia_segue_a_cadencia_cancela_e_desiste():
                 return httpx.Response(200, json={"id": f"fu-{uuid.uuid4().hex[:8]}"})
             return httpx.Response(404)
 
-        modelo = ModeloFalso({"followup": {"mensagens": ["Oi Maria! Ficou alguma dúvida sobre o seu caso?"]}})
+        modelo = ModeloFalso({"followup": {"mensagens": ["Maria, o acidente atrapalha o seu trabalho até hoje?"]}})
         disparador = servico.Disparador(pool, modelo, "https://api.helena.run", helena_por_token=lambda t, u: HelenaConta(
             t, u, httpx.AsyncClient(transport=httpx.MockTransport(helena))))
         assert await disparador.rodar_uma_vez() == 1
@@ -103,7 +103,7 @@ async def test_envia_segue_a_cadencia_cancela_e_desiste():
         await pool.execute("update agentesia_followups set agendado_para = now() where id_lead = $1 and situacao = 'pendente'", lead)
         await pool.execute("update agentesia_mensagens set enviada_em = now() - interval '1 hour' where id_lead = $1", lead)
         await disparador.rodar_uma_vez()
-        assert enviadas[-1]["text"] == "Oi Maria! Ficou alguma dúvida sobre o seu caso?"
+        assert enviadas[-1]["text"] == "Maria, o acidente atrapalha o seu trabalho até hoje?"
         assert modelo.pedidos[-1]["papel"] == "followup" and "pergunte se ficou dúvida" in modelo.pedidos[-1]["sistema"]
         desistencia = await pool.fetchrow("select passo, situacao from agentesia_followups where id_lead = $1 and situacao = 'pendente'", lead)
         assert desistencia["passo"] == 2                                        # depois do último: a desistência
@@ -117,7 +117,7 @@ async def test_envia_segue_a_cadencia_cancela_e_desiste():
         notas = [r["texto"] for r in await pool.fetch(
             "select dados->>'texto' as texto from agentesia_acoes where id_lead = $1 and tipo = 'nota' order by criado_em", lead)]
         assert [n.split(" enviado às ")[0] for n in notas[:2]] == ["🔁 Follow-up 1 de 2", "🔁 Follow-up 2 de 2"]
-        assert all(n.endswith("(etapa Primeiro atendimento).") and " pelo agente " in n for n in notas[:2])
+        assert all("(etapa Primeiro atendimento)." in n and " pelo agente " in n for n in notas[:2])
         assert notas[2:] == [regras.NOTA_DESISTENCIA]                       # uma nota por envio e a da desistência
 
         # Lead responde: o próximo envio é cancelado na hora da conferência.

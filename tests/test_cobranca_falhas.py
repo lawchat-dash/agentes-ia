@@ -219,10 +219,15 @@ async def test_followup_decisor_e_agente_que_falham_gravam_as_chamadas(monkeypat
     d = _disparador(ModeloQueFalha(), gravadas, monkeypatch)
     config = regras.Config.de(regras.validar({"passos": [{"apos_horas": 1, "modo": "ia"}]}))
     lead = {"id": "l", "id_escritorio": "e", "nome": "Maria", "config_agente": {}, "etapa": "sdr"}
+
+    async def planejar(_f, lead, config, total, historico):
+        from app.followup import agente as agente_fu
+        return agente_fu.planejar(lead, config, 0, total, historico)
+    d._planejar = planejar
     decisao = await d._decidir({"passo": 0}, lead, config, 1, [])
     assert decisao is not None and [c.papel for c in gravadas] == ["followup_decisor"] * 2
     gravadas.clear()
-    textos = await d._textos({"passo": 0, "id_lead": "l"}, lead, config, config.passos[0], 1, historico=[], sem_ia=False)
+    textos = await d._textos({"passo": 0, "id_lead": "l", "tentativas": 3}, lead, config, config.passos[0], 1, historico=[], sem_ia=False)
     assert textos and [c.papel for c in gravadas] == ["followup"] * 2                # texto de reserva, gasto gravado
 
 

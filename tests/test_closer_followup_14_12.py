@@ -70,11 +70,6 @@ def test_closer_recem_aberto_comeca_pela_explicacao():
         [{"autor": "ia", "texto": "Você só paga os honorários se o benefício for aprovado."}])   # sem número não conta
 
 
-def test_angulo_do_closer_so_pede_a_ficha_depois_dos_honorarios():
-    for passo in range(4):
-        assert "honorários" in regras.instrucao_padrao(passo, "closer")
-
-
 # ---------------------------------------------------------------- Closer: "Ok" ao combinado (a52ac726)
 HIST_COMBINADO = [{"autor": "você", "texto": f"[mídia enviada: {URL_HON}]"},
                   {"autor": "lead", "texto": "assim que conseguir a documentação do hospital entro em contato"},

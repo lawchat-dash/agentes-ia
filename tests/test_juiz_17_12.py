@@ -15,7 +15,7 @@ def test_follow_up_do_lead_calado_nao_pula_a_pergunta():
                  {"autor": "ia", "texto": "Em que mês e ano aconteceu o acidente que deixou a sequela no punho?"},
                  {"autor": "ia", "texto": "Oi! Pode me informar mais ou menos quando foi o acidente? Pode ser só o ano."}]
     linha = agente.ponto_da_retomada(historico, "sdr")
-    assert "NÃO passe para a próxima" in linha and "ainda quer ajuda" in linha
+    assert "NÃO passe para a próxima" in linha and "ABORDAGEM" in linha
     # O lead falou (sem responder) depois das perguntas: segue a regra antiga (a próxima do roteiro).
     historico.append({"autor": "lead", "texto": "vou ver a data e te falo"})
     historico.append({"autor": "ia", "texto": "Você lembra mais ou menos quando foi o acidente?"})

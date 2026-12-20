@@ -4,9 +4,11 @@ A cada AGENTESIA_FOLLOWUP_INTERVALO_S (padrão 60 s) o disparador:
 1. reserva até 5 envios vencidos ("for update skip locked": dois servidores nunca pegam o mesmo);
 2. confere TUDO de novo na hora (lead respondeu? equipe falou? lead pausado/encerrado/desqualificado? IA ou agente
    desligado? saldo acabou? limite de tentativas? fora do horário? intervalo mínimo?);
-3. roda o agente de follow-up (agente.py), que DECIDE com as funções de follow-up: enviar, adiar (o lead pediu para
-   ser chamado depois) ou não enviar;
+3. monta o plano do toque (agente.planejar): o ponto de contato pelo tempo, o que já foi enviado neste silêncio e as
+   abordagens que ainda servem para o lead; o agente de follow-up (agente.py) DECIDE: enviar (e em qual abordagem),
+   adiar (o lead pediu para ser chamado depois) ou não enviar;
 4. o agente do lead (o da etapa atual, com a voz dele) escreve a mensagem (ou sai o texto fixo / modelo aprovado);
+   a abordagem fica gravada (evento followup_estrategia): é a memória que impede repetir e a base da medição;
 5. confere de novo logo antes de enviar, envia pela conta do escritório, grava na conversa (memória da IA), deixa a
    nota "Follow-up N de T enviado" no atendimento e agenda o passo seguinte (ou, no fim, a desistência).
 
@@ -30,7 +32,7 @@ import asyncpg
 
 from app.canal.helena import normalizar_telefone
 from app.canal.helena_conta import ErroHelenaApi, HelenaConta
-from app.followup import agente as agente_fu, regras
+from app.followup import agente as agente_fu, estrategia, regras
 from app.modelo import ErroModelo, Modelo
 
 log = logging.getLogger("agentesia.followup")
@@ -38,7 +40,8 @@ RESERVA_MIN = 15
 MAX_TENTATIVAS = 3
 # 13/12 (varredura): a reserva "Passando para saber se ficou alguma dúvida" saía igual ao toque genérico que os ângulos
 # por etapa vieram trocar. A reserva só retoma a conversa, sem pergunta de "dúvida".
-TEXTO_RESERVA = "Oi{virgula}{nome}! Sigo aqui para continuar o seu atendimento. Quando puder, me responde por aqui."
+# 20/12: só sai se não sobrou nenhuma mensagem pronta nova para o lead (estrategia.reserva).
+TEXTO_RESERVA = "Oi{virgula}{nome}! Suas respostas continuam guardadas aqui comigo.\n\nPodemos seguir de onde paramos?"
 # "Obrigado", "ok", emoji: cortesia depois de um pedido de tempo não desfaz a pausa (13/12, Coelho: "🤝 obrigado" apagou a
 # pausa de 30 dias e a cadência normal voltou no dia seguinte).
 _SO_CORTESIA = re.compile(r"^(?:\W|_|ok|okay|blz|beleza|obrigad[oa]|obg|valeu|vlw|ta|ta bom|certo|combinado|amem|"
@@ -88,8 +91,22 @@ async def ultimo_lembrete_de_assinatura(conexao: Any, id_lead: Any) -> datetime 
 
 ESQUEMA = agente_fu.ESQUEMA_MENSAGENS
 INTERVALO_PADRAO_S = 60.0
+# 20/12: a conversa foi para o GPT-6 Luna em 14/12 e o follow-up tinha ficado no GPT-4.1 mini (pior e 4 vezes mais caro).
+MODELO_PADRAO = "gpt-6-luna"
+FALHAS_PARA_PAUSAR = 4
+ERROS_DO_PROVEDOR = frozenset({"sem_conexao", "provedor_fora_do_ar", "limite_de_uso", "sem_credito", "chave_recusada", "sem_permissao"})
+PAUSA_DA_IA_MIN = 10
+LOTE = 8                             # toques por rodada
+CONTAS_AO_MESMO_TEMPO = 4            # escritórios em paralelo; dentro do mesmo escritório, um por vez
+RODADAS_POR_CICLO = 12               # fila cheia (segunda às 8 h): emenda as rodadas em vez de esperar 60 s entre elas
 HISTORICO = 40                       # mensagens da conversa que os dois agentes leem
 NOTA_ENVIO = "🔁 Follow-up {n} de {total} enviado às {hora} pelo agente {agente} (etapa {etapa})."
+NOTA_ABORDAGEM = " Abordagem: {abordagem}."
+
+
+class IAIndisponivel(Exception):
+    """O provedor de IA não respondeu: o toque espera e tenta de novo, em vez de sair um texto de robô (18/12: 166 leads
+    receberam "Sigo aqui para continuar o seu atendimento" quando o crédito da IA acabou)."""
 
 
 async def tem_mensagem_agendada(conexao: Any, id_escritorio: Any, telefone: str | None) -> bool:
@@ -144,7 +161,7 @@ async def no_dia_combinado(pool: asyncpg.Pool, id_lead: str, quando: datetime, d
         config = regras.Config.de(lead["config_agente"].get("followup"))
         momento = regras.ajustar_ao_horario(quando, config, str(id_lead))
         return await conexao.fetchval(
-            """update agentesia_followups set passo = $2, agendado_para = $3, base = greatest(base, $4)
+            """update agentesia_followups set passo = $2, agendado_para = $3, base = greatest(base, $4), motivo = 'lead_pediu_para_esperar'
                where id_lead = $1::uuid and situacao = 'pendente' returning agendado_para""",
             id_lead, regras.passo_de_outro_dia(config), momento, depois_de)
 
@@ -169,6 +186,8 @@ ETAPAS_DE_TOPO = ("sdr", "periododegraca")
 def toque_velho_do_sdr(f: dict[str, Any], etapa: str | None, config: regras.Config, agora_: datetime | None = None) -> bool:
     if (etapa or "sdr") not in ETAPAS_DE_TOPO or f["passo"] >= len(config.passos):
         return False
+    if f.get("motivo") == "lead_pediu_para_esperar":
+        return False                 # 20/12: "semana que vem a gente conversa" era cancelado justamente no dia combinado
     devido = f["base"] + timedelta(hours=config.passos[f["passo"]].apos_horas)
     return ((agora_ or agora()) - devido) > timedelta(hours=HORAS_TOQUE_VELHO)
 
@@ -221,6 +240,9 @@ async def _contexto_do_lead(conexao: Any, id_lead: str) -> dict[str, Any] | None
         """select chave, valor #>> '{}' as valor from agentesia_lead_fatos
            where id_lead = $1::uuid and chave not like '\\_%' and substituido_em is null order by criado_em""", id_lead) or []
     lead["fatos_ditos"] = {a["chave"]: a["valor"] for a in anotados if "chave" in a.keys()}
+    outros = {str(lead["fatos_ditos"].get(c) or "").split(" ")[0].lower() for c in ("acidentado_nome", "beneficiario_nome", "nome_menor")}
+    if lead["nome"] and lead["nome"].split(" ")[0].lower() in outros:
+        lead["nome"] = None                           # 20/12: a esposa era chamada pelo nome do marido; na dúvida, sem nome
     for chave in ("config_agente", "config_escritorio"):
         if isinstance(lead.get(chave), str):
             lead[chave] = json.loads(lead[chave] or "{}")
@@ -239,6 +261,23 @@ def _etapas_de_conversa(lead: dict[str, Any]) -> set[str]:
 def _e_auxilio_acidente(lead: dict[str, Any]) -> bool:
     texto = (str(lead.get("produto") or "") + str((lead.get("config_agente") or {}).get("catalogo") or "")).lower()
     return "acidente" in texto
+
+
+ETAPAS_DE_VENDA = ("sdr", "periododegraca", "closer")
+
+
+def _caso_que_nao_cabe(lead: dict[str, Any]) -> str | None:
+    """Fato anotado que desqualifica (régua do dono), com o lead ainda em etapa de venda."""
+    if lead.get("etapa") not in ETAPAS_DE_VENDA:
+        return None
+    fatos = lead.get("fatos_ditos") or {}
+    if str(fatos.get("tem_advogado_no_caso")) == "sim":
+        return "o lead disse que já tem advogado neste caso"
+    if _e_auxilio_acidente(lead) and str(fatos.get("aposentado")) == "sim":
+        return "o lead disse que já é aposentado"
+    if _e_auxilio_acidente(lead) and str(fatos.get("ja_recebe_auxilio_acidente")) == "sim":
+        return "o lead disse que já recebe o auxílio-acidente"
+    return None
 
 
 def _nome_da_etapa(lead: dict[str, Any]) -> str:
@@ -285,7 +324,8 @@ async def _agendar(pool: asyncpg.Pool, id_lead: str, base: datetime) -> datetime
                    values ($1, $2, $3, 0, $4, $4, 'cancelado', 'lead_pediu_para_parar')""",
                 lead["id_escritorio"], lead["id"], lead["id_agente"], base)
             return None
-        quando = regras.horario_do_passo(base, 0, config, str(id_lead), oficial=lead["tipo_canal"] == "oficial")
+        quando = regras.horario_do_passo(base, 0, config, str(id_lead), oficial=lead["tipo_canal"] == "oficial",
+                                         fala_do_lead=lead["ultima_mensagem_lead_em"])
         if quando is None:
             return None
         passo = 0
@@ -320,8 +360,9 @@ async def reprogramar_do_agente(pool: asyncpg.Pool, id_agente: str, antes: dict[
         return {"reprogramados": 0, "cancelados": 0}
     antigo = regras.Config.de(antes)
     linhas = await pool.fetch(
-        """select id, id_lead, passo, base, agendado_para, motivo, criado_em from agentesia_followups
-           where id_agente = $1::uuid and situacao = 'pendente'""", id_agente)
+        """select f.id, f.id_lead, f.passo, f.base, f.agendado_para, f.motivo, f.criado_em, c.tipo as tipo_canal,
+                  l.ultima_mensagem_lead_em from agentesia_followups f join agentesia_leads l on l.id = f.id_lead
+           left join agentesia_canais c on c.id = l.id_canal where f.id_agente = $1::uuid and f.situacao = 'pendente'""", id_agente)
     reprogramados = cancelados = 0
     for r in linhas:
         if r["passo"] >= len(antigo.passos):                 # era a desistência
@@ -342,7 +383,12 @@ async def reprogramar_do_agente(pool: asyncpg.Pool, id_agente: str, antes: dict[
                                    "where id = $1 and situacao = 'pendente'", r["id"], len(novo.passos), quando)
                 reprogramados += 1
             continue
-        quando = regras.horario_do_passo(r["base"], r["passo"], novo, str(r["id_lead"]))
+        oficial = r["tipo_canal"] == "oficial"
+        if oficial and r["passo"] == regras.toque_da_janela(antigo) and r["agendado_para"] <= regras.fim_da_janela(
+                r["ultima_mensagem_lead_em"] or r["base"]) and regras.toque_da_janela(novo) == r["passo"]:
+            continue                                        # já está na vaga antes de a janela de 24 h fechar
+        quando = regras.horario_do_passo(r["base"], r["passo"], novo, str(r["id_lead"]), oficial=oficial,
+                                         fala_do_lead=r["ultima_mensagem_lead_em"])
         if quando is not None and 0 < r["passo"] < len(novo.passos):
             # Toque do meio: a mesma folga do _proximo, contada do envio do toque anterior (criado_em): metade do
             # espaço da cadência e o intervalo mínimo. Sem isso, encurtar a cadência mandava dois lembretes seguidos.
@@ -424,7 +470,7 @@ async def motivo_para_nao_mandar(pool: Any, f: dict[str, Any], lead: dict[str, A
 
 class Disparador:
     def __init__(self, pool: asyncpg.Pool, modelo: Modelo, url_helena: str, helena_por_token=HelenaConta,
-                 modelo_padrao: str = "gpt-4.1-mini", http: Any = None) -> None:
+                 modelo_padrao: str = MODELO_PADRAO, http: Any = None) -> None:
         if http is not None and helena_por_token is HelenaConta:     # cliente HTTP compartilhado (fechado no desligamento)
             helena_por_token = lambda token, url: HelenaConta(token, url, http=http)    # noqa: E731
         self._pool = pool
@@ -435,6 +481,8 @@ class Disparador:
         self._parar = asyncio.Event()
         self._cache_modelos: dict[str, tuple[datetime, set[str]]] = {}     # mensagens aprovadas por número (10 min)
         self._parametros_modelos: dict[str, list[str]] = {}                  # id da mensagem -> parâmetros que ela declara
+        self._falhas_da_ia = 0
+        self._ia_volta_em: datetime | None = None
 
     async def rodar(self, intervalo_s: float | None = None) -> None:
         """Laço de fundo (app/main.py, lifespan): de intervalo_s em intervalo_s confere a fila e os leads parados."""
@@ -445,7 +493,9 @@ class Disparador:
                 intervalo_s = INTERVALO_PADRAO_S
         while not self._parar.is_set():
             try:
-                await self.rodar_uma_vez()
+                for _ in range(RODADAS_POR_CICLO):
+                    if await self.rodar_uma_vez(LOTE) < LOTE or self._parar.is_set():
+                        break
             except Exception:
                 log.exception("falha no disparador de follow-up")
             try:
@@ -471,20 +521,47 @@ class Disparador:
         self._parar.set()
 
     async def rodar_uma_vez(self, limite: int = 5) -> int:
+        """Reserva os toques vencidos e processa. 20/12: um por um, com 60 s entre lotes de 5, a manhã já batia no teto (3 por
+        minuto) e o último lead das 8 h saía perto das 10 h. Agora os escritórios andam em paralelo, e dentro de cada um a fila
+        segue em ordem, uma mensagem por vez. Número oficial com a janela de 24 h fechando passa na frente."""
+        if self._ia_volta_em and self._ia_volta_em > agora():
+            return 0
         reservados = await self._pool.fetch(
             """update agentesia_followups f set situacao = 'reservado', reservado_ate = now() + make_interval(mins => $2),
                       tentativas = tentativas + 1
-               where f.id in (select id from agentesia_followups
-                              where (situacao = 'pendente' and agendado_para <= now())
-                                 or (situacao = 'reservado' and reservado_ate < now())
-                              order by agendado_para limit $1 for update skip locked)
+               where f.id in (select p.id from agentesia_followups p
+                              left join agentesia_leads l on l.id = p.id_lead left join agentesia_canais c on c.id = l.id_canal
+                              where (p.situacao = 'pendente' and p.agendado_para <= now())
+                                 or (p.situacao = 'reservado' and p.reservado_ate < now())
+                              order by (coalesce(c.tipo, '') = 'oficial' and l.ultima_mensagem_lead_em
+                                        between now() - interval '24 hours' and now() - interval '20 hours') desc nulls last,
+                                       p.agendado_para
+                              limit $1 for update of p skip locked)
                returning f.*""", limite, RESERVA_MIN)
-        for linha in reservados:
-            try:
-                await self._processar(dict(linha))
-            except Exception as erro:                  # nunca deixa preso em "reservado"
-                log.exception("erro no follow-up %s", linha["id"])
-                await self._adiar_ou_falhar(dict(linha), f"erro interno: {type(erro).__name__}")
+        filas: dict[Any, list[dict[str, Any]]] = {}
+        for linha in sorted(reservados, key=lambda r: r["agendado_para"]):
+            filas.setdefault(linha["id_escritorio"], []).append(dict(linha))
+        vez = asyncio.Semaphore(CONTAS_AO_MESMO_TEMPO)
+
+        async def andar(fila: list[dict[str, Any]]) -> None:
+            async with vez:
+                for f in fila:
+                    try:
+                        # A reserva conta do começo do lote: renova e confere se a linha ainda é desta rodada.
+                        if not await self._pool.fetchval(
+                                """update agentesia_followups set reservado_ate = now() + make_interval(mins => $3)
+                                   where id = $1 and situacao = 'reservado' and tentativas = $2 returning id""",
+                                f["id"], f["tentativas"], RESERVA_MIN):
+                            continue
+                        await self._processar(f)
+                    except Exception as erro:          # nunca deixa preso em "reservado"
+                        log.exception("erro no follow-up %s", f["id"])
+                        try:
+                            await self._adiar_ou_falhar(f, f"erro interno: {type(erro).__name__}")
+                        except Exception:              # banco fora: a reserva vence sozinha e outro ciclo pega
+                            log.exception("falha ao remarcar o follow-up %s", f["id"])
+
+        await asyncio.gather(*(andar(fila) for fila in filas.values()), return_exceptions=True)
         return len(reservados)
 
     # ---------------------------------------------------------------- um envio
@@ -553,7 +630,10 @@ class Disparador:
         id_modelo = (escolhido or {}).get("id")
         sem_ia = await self._consumo_estourado(lead)
         historico = await self._historico(f["id_lead"])
-        ultima_fala = next((str(m.get("texto") or "") for m in reversed(historico) if m.get("autor") == "lead"), "")
+        # A fala que vale (pula "ok" e "obrigado") e a hora dela: todo prazo que o lead deu conta da hora em que ELE falou.
+        momento_local = agora().astimezone(_fuso())
+        ultima_fala, dita_em = agente_fu.fala_que_vale(historico, lead.get("ultima_mensagem_lead_em"))
+        dita_em = (dita_em or agora()).astimezone(_fuso())
         if agente_fu.luto_na_fala(ultima_fala) and not await self._ja_adiou(f):
             # BPC Idoso P04 (conversas reais): "minha mãe faleceu" recebia o lembrete do dia seguinte. A retomada fica
             # {{DIAS PAUSA LUTO}} dias para depois (padrão 7); se o lead escrever antes, a conversa segue normal.
@@ -563,46 +643,65 @@ class Disparador:
             return await self._fechar(f, "cancelado", "lead_pediu_para_parar", evento=(
                 "lead", "Retomada não enviada: o lead pediu para parar/bloquear ou disse que escreveu sem querer."),
                 gravidade="info")
-        if agente_fu.disse_que_nao_teve_acidente(historico) and _e_auxilio_acidente(lead):
+        if lead["etapa"] in ETAPAS_DE_VENDA and _e_auxilio_acidente(lead) and agente_fu.disse_que_nao_teve_acidente(historico):
             return await self._fechar(f, "cancelado", "lead_sem_acidente", evento=(
                 "lead", "Retomada não enviada: o lead disse que não teve acidente (o Auxílio-Acidente não cabe)."),
                 gravidade="info")
-        falas_finais = agente_fu.falas_finais_do_lead(historico)
-        if agente_fu.presencial_ou_desistiu(falas_finais):
+        if motivo_fora := _caso_que_nao_cabe(lead):
+            # 20/12: a etapa seguia SDR/Closer e a retomada vendia o benefício a quem já tem advogado ou já se aposentou.
+            return await self._fechar(f, "cancelado", "caso_para_conferir", evento=(
+                "lead", f"Retomada não enviada: {motivo_fora}. Confira o caso antes de chamar de novo."), gravidade="info")
+        if lead["etapa"] == "assinatura" and not await self._tem_link_do_contrato(f["id_lead"], historico):
+            # 20/12: "conseguiu abrir o link?" para quem nunca recebeu link nenhum. A pendência é da casa.
+            return await self._fechar(f, "cancelado", "contrato_sem_link", evento=(
+                "lead", "Retomada não enviada: o lead está em Assinatura, mas não há link de contrato na conversa. Confira se o "
+                        "contrato foi gerado e enviado."))
+        if agente_fu.presencial_ou_desistiu(agente_fu.falas_finais_do_lead(historico)):
             return await self._fechar(f, "cancelado", "lead_quer_presencial", evento=(
                 "lead", "Retomada não enviada: o lead disse que quer atendimento presencial ou que não segue pelo "
                         "online. A equipe decide se chama; a cadência volta na próxima resposta da IA."), gravidade="info")
-        if (ate := agente_fu.espera_com_data(falas_finais, agora().astimezone(_fuso()))) is not None:
-            horas = (ate - agora().astimezone(_fuso())).total_seconds() / 3600
-            if horas >= agente_fu.ADIAR_MIN_H:
-                return await self._adiar(f, config, agente_fu.Decisao("adiar_followup", horas,
-                                                                      "lead pediu para esperar até uma data",
-                                                                      decidiu=True), ultima_fala)
-        ultimas_duas = [str(m.get("texto") or "") for m in historico if m.get("autor") == "lead"][-2:]
-        quando = agente_fu.quando_pediu(ultimas_duas, lead["ultima_mensagem_lead_em"].astimezone(_fuso())) \
-            if lead.get("ultima_mensagem_lead_em") else None
-        if quando is not None and (quando - agora().astimezone(_fuso())).total_seconds() / 3600 >= agente_fu.ADIAR_MIN_H:
-            # Dono, 19/12: o lead disse o dia; a retomada sai nele, não antes.
-            return await self._adiar(f, config, agente_fu.Decisao(
-                "adiar_followup", (quando - agora().astimezone(_fuso())).total_seconds() / 3600,
-                "lead pediu para falar em outro dia", decidiu=True), None)
-        if agente_fu.recusa_na_fala(ultima_fala) or agente_fu.disse_nao_a_ajuda(historico):
+        if agente_fu.recusa_na_fala(ultima_fala, agente_fu.pergunta_antes_da_fala(historico)) or agente_fu.disse_nao_a_ajuda(historico):
             return await self._fechar(f, "cancelado", "lead_recusou_seguir", evento=(
-                "lead", "Retomada não enviada: na última mensagem o lead disse que não quer seguir ou que ele mesmo "
-                        "chama depois. A cadência volta na próxima resposta da IA."), gravidade="info")
-        if (horas := agente_fu.espera_na_fala(ultima_fala)) and not await self._ja_adiou(f):
-            return await self._adiar(f, config, agente_fu.Decisao("adiar_followup", horas, "lead pediu para esperar",
-                                                                  decidiu=True), ultima_fala)
-        decisao = agente_fu.Decisao() if sem_ia or not config.decidir else await self._decidir(f, lead, config, total, historico)
+                "lead", "Retomada não enviada: na última mensagem o lead disse que não quer seguir. A cadência volta na "
+                        "próxima resposta da IA."), gravidade="info")
+        if espera := agente_fu.esperar_ate(historico, dita_em, momento_local):
+            # Dono, 19/12 e 20/12: quem pede um tempo é follow-up futuro, na hora que ele disse; vencida, sai agora.
+            if await self._esperar(f, lead, config, *espera):
+                return
+        toque = await self._planejar(f, lead, config, total, historico)
+        decisao = agente_fu.Decisao() if sem_ia or not config.decidir or modelo_aprovado and passo.modo == "modelo" \
+            else await self._decidir(f, lead, config, total, historico, toque)
+        if decisao.funcao == "nao_enviar" and toque.enviados:
+            decisao.funcao = "enviar_followup"           # o lead não disse nada de novo: quem barra daqui em diante são as regras
+        decisao.abordagem = agente_fu.abordagem_do_toque(decisao, toque, historico)
         if decisao.funcao == "adiar_followup" and not await self._ja_adiou(f):
-            return await self._adiar(f, config, decisao, ultima_fala)
+            return await self._adiar(f, config, decisao, ultima_fala, dita_em)
+        if decisao.funcao == "nao_enviar" and not await self._ja_adiou(f):
+            # 20/12 (revisão): as paradas do agente eram quase sempre engano ("tem não" = sem dúvida) ou pendência da casa. As
+            # regras já param quem recusou; aqui o lead volta em 2 dias e a equipe fica sabendo do que a IA viu.
+            await self._pool.execute(
+                """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao)
+                   values ($1, $2, 'followup_conferir_com_a_equipe', 'aviso', 'lawchat', $3)""", f["id_escritorio"], f["id_lead"],
+                f"A IA achou melhor não retomar agora{': ' + decisao.motivo if decisao.motivo else ''}. Se a pendência é do escritório, "
+                "responda o lead; senão, a retomada volta em 2 dias.")
+            return await self._adiar(f, config, agente_fu.Decisao("adiar_followup", 48, decisao.motivo, decidiu=True), None)
         if decisao.funcao == "nao_enviar":
             return await self._fechar(f, "cancelado", "agente_decidiu_nao_enviar", evento=(
                 "lead", "O agente de follow-up decidiu não mandar a retomada agora"
                         + (f": {decisao.motivo}" if decisao.motivo else ".") + " A cadência volta na próxima resposta da IA."),
                 gravidade="info")
-        textos = [] if modelo_aprovado else await self._textos(f, lead, config, passo, total, historico=historico,
-                                                                orientacao=decisao.orientacao, sem_ia=sem_ia)
+        try:
+            textos = [] if modelo_aprovado else await self._textos(f, lead, config, passo, total, historico=historico,
+                                                                    decisao=decisao, sem_ia=sem_ia, toque=toque)
+        except IAIndisponivel as erro:
+            self._falhas_da_ia += str(erro) in ERROS_DO_PROVEDOR
+            if self._falhas_da_ia >= FALHAS_PARA_PAUSAR:
+                # Queda geral: para a fila por uns minutos sem gastar a tentativa de ninguém (18/12: 166 leads no mesmo apagão).
+                self._ia_volta_em = agora() + timedelta(minutes=PAUSA_DA_IA_MIN)
+                self._falhas_da_ia = FALHAS_PARA_PAUSAR - 1           # na volta, a 1ª falha já para de novo
+                log.error("IA indisponível em %s toques seguidos (%s): fila do follow-up parada por %s min", self._falhas_da_ia, erro, PAUSA_DA_IA_MIN)
+                return await self._reagendar(f, agora() + timedelta(minutes=PAUSA_DA_IA_MIN), "ia_indisponivel")
+            return await self._adiar_ou_falhar(f, f"ia_indisponivel: {erro}", minutos=20 if f["tentativas"] < 2 else 60)
         if textos and config.leva_opcao_de_parar(f["passo"], total):
             textos = regras.com_opcao_de_parar(textos)         # penúltimo toque: "se preferir que eu não mande mais..."
         # A IA levou segundos escrevendo: o lead (ou a equipe) pode ter falado nesse meio tempo, ou o follow-up pode ter
@@ -611,7 +710,8 @@ class Disparador:
             return
         # 15/12 (dono): a nota "Follow-up N de T" aparece ANTES da mensagem na conversa. Vai direto para o atendimento
         # agora; se não der, vai pela fila depois do envio (como antes).
-        nota_antes = await self._nota_antes_do_envio(helena, f, lead, total)
+        abordagem = decisao.abordagem if not modelo_aprovado and passo.modo == "ia" else None
+        nota_antes = await self._nota_antes_do_envio(helena, f, lead, total, abordagem)
         enviadas: list[str] = []
         try:
             if modelo_aprovado:
@@ -650,8 +750,10 @@ class Disparador:
             """update agentesia_followups set situacao = 'enviado', enviado_em = now(), mensagens = $2::jsonb, motivo = null
                where id = $1 and situacao = 'reservado' returning id""", f["id"], json.dumps(enviadas, ensure_ascii=False))
         if atualizado:                                 # cancelado no meio do envio: não agenda o passo seguinte
+            if abordagem:
+                await self._guardar_estrategia(f, lead, toque, decisao)
             if not nota_antes:
-                await self._nota_do_envio(f, lead, total)
+                await self._nota_do_envio(f, lead, total, abordagem)
             await self._proximo(f, lead, config, total)
 
     async def _enviar_ao_lead(self, helena: Any, lead: dict[str, Any], no_atendimento: Any, *, texto: str | None = None,
@@ -736,16 +838,57 @@ class Disparador:
         return aprovados
 
     # ---------------------------------------------------------------- agente de follow-up (decide)
+    async def _tem_link_do_contrato(self, id_lead: Any, historico: list[dict[str, Any]]) -> bool:
+        if any("zapsign" in (t := str(m.get("texto") or "").lower()) or ("contrato" in t or "assin" in t) and "http" in t
+               for m in historico if m.get("autor") != "lead"):
+            return True
+        return bool(await self._pool.fetchval(
+            "select 1 from agentesia_contratos where id_lead = $1 and coalesce(link, '') <> '' limit 1", id_lead))
+
+    async def _planejar(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config, total: int,
+                        historico: list[dict[str, Any]]) -> agente_fu.Toque:
+        """O plano do toque com a memória deste silêncio: os toques já enviados desde a última resposta da IA (a mesma
+        base) e a abordagem de cada um. Só do próprio lead: nada passa de uma conta ou de um lead para outro."""
+        # Desde a última fala do lead (a base muda com fala da equipe e com a vigia; o silêncio é o mesmo).
+        desde = min(f["base"], lead.get("ultima_mensagem_lead_em") or f["base"])
+        enviados = await self._pool.fetch(
+            """select mensagens from agentesia_followups where id_lead = $1 and situacao = 'enviado' and enviado_em > $2
+               and mensagens is not null order by enviado_em""", f["id_lead"], desde)
+        usadas = await self._pool.fetch(
+            """select detalhe ->> 'abordagem' as abordagem, criado_em > $2 as deste_silencio from agentesia_eventos
+               where id_lead = $1 and tipo = 'followup_estrategia' and criado_em > now() - interval '7 days'
+               order by criado_em""", f["id_lead"], desde)
+        return agente_fu.planejar(
+            lead, config, f["passo"], total, historico,
+            enviados=["\n".join(str(m) for m in _lista(r["mensagens"]) if not str(m).startswith("modelo:")) for r in enviados],
+            usadas=[r["abordagem"] for r in usadas if r["abordagem"] and r["deste_silencio"]],
+            recentes=[r["abordagem"] for r in usadas if r["abordagem"] and not r["deste_silencio"]], agora=agora().astimezone(_fuso()))
+
+    async def _guardar_estrategia(self, f: dict[str, Any], lead: dict[str, Any], toque: agente_fu.Toque,
+                                  decisao: agente_fu.Decisao) -> None:
+        """A memória do motor: qual abordagem saiu neste toque, para quem estava calado por quê. Sem texto do lead."""
+        try:
+            nome = estrategia.ABORDAGENS[decisao.abordagem].nome
+            await self._pool.execute(
+                """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+                   values ($1, $2, 'followup_estrategia', 'info', 'lawchat', $3, $4::jsonb)""", f["id_escritorio"], f["id_lead"],
+                f"Follow-up {f['passo'] + 1}: {nome}.",
+                json.dumps({"id_followup": str(f["id"]), "toque": f["passo"] + 1, "horas": toque.horas,
+                            "momento": estrategia.momento(toque.horas), "etapa": lead.get("etapa"), "familia": toque.familia,
+                            "abordagem": decisao.abordagem, "silencio": decisao.silencio or None}, ensure_ascii=False))
+        except Exception:                                  # a memória nunca desfaz o envio
+            log.exception("falha ao guardar a estratégia do follow-up %s", f["id"])
+
     async def _decidir(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config, total: int,
-                       historico: list[dict[str, Any]]) -> agente_fu.Decisao:
-        """Roda o agente de follow-up. Sem resposta dele (erro, saída estranha), segue enviando como antes."""
+                       historico: list[dict[str, Any]], toque: agente_fu.Toque | None = None) -> agente_fu.Decisao:
+        """Roda o agente de follow-up. Sem resposta dele (erro, saída estranha), segue com a 1ª abordagem do menu."""
         from app.cerebro import contexto
         sistema = agente_fu.sistema_do_decisor(lead, config)
         try:
             resultado = await self._modelo.gerar(
                 papel="followup_decisor", sistema=sistema, esquema=agente_fu.ESQUEMA_DECISAO,
                 conteudo=agente_fu.conteudo_do_decisor(historico, config, f["passo"], total, contexto.linha_de_hoje(),
-                                                     lead.get("etapa")),
+                                                     lead.get("etapa"), toque),
                 modelo=self._nome_modelo(lead, config), esforco="low")
         except ErroModelo as erro:
             await self._gravar_chamadas(lead, getattr(erro, "chamadas", []))     # a tentativa que falhou também foi paga
@@ -759,18 +902,41 @@ class Disparador:
             "select 1 from agentesia_eventos where id_lead = $1 and tipo = 'followup_adiado' and criado_em > $2 limit 1",
             f["id_lead"], f["base"]))
 
+    async def _esperar(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config, ate: datetime, motivo: str) -> bool:
+        """O lead pediu um tempo: o toque vai para quando ele disse. Espera de um dia ou mais troca o toque curto pelo de 24 h
+        (a pessoa não "se distraiu"). No número oficial, quem só disse "vou pensar" (sem dia nem hora) é chamado antes de a
+        janela fechar; se já está na última vaga dela, False: o toque sai agora."""
+        if lead.get("tipo_canal") == "oficial" and motivo in ("lead pediu para esperar", "a IA combinou de esperar") \
+                and lead.get("ultima_mensagem_lead_em"):
+            fim = regras.fim_da_janela(lead["ultima_mensagem_lead_em"])
+            if ate > fim and fim > agora():
+                vaga = regras.ultima_vaga(fim, config, agora() + timedelta(hours=1))
+                if vaga is None:
+                    return False
+                ate = vaga
+        quando = regras.ajustar_ao_horario(ate, config, str(f["id_lead"]))
+        passo = f["passo"]
+        if quando - agora() >= timedelta(hours=regras.HORAS_OUTRO_DIA):
+            passo = max(passo, regras.passo_de_outro_dia(config))
+        await self._reagendar(f, quando, "lead_pediu_para_esperar", passo)
+        await self._evento_adiado(f, motivo, None, quando)
+        return True
+
     async def _adiar(self, f: dict[str, Any], config: regras.Config, decisao: agente_fu.Decisao,
-                     ultima_fala: str | None = None) -> None:
+                     ultima_fala: str | None = None, dita_em: datetime | None = None) -> None:
         # Horário dito pelo lead ("depois das 18") vale mais que as horas do agente (AA P01), sempre no expediente.
-        quando = regras.ajustar_ao_horario(agente_fu.adiar_para(decisao, ultima_fala, agora().astimezone(_fuso())),
+        quando = regras.ajustar_ao_horario(agente_fu.adiar_para(decisao, ultima_fala, agora().astimezone(_fuso()), dita_em),
                                            config, str(f["id_lead"]))
         await self._reagendar(f, quando, "lead_pediu_para_esperar")
+        await self._evento_adiado(f, decisao.motivo, decisao.horas, quando)
+
+    async def _evento_adiado(self, f: dict[str, Any], motivo: str, horas: float | None, quando: datetime) -> None:
         await self._pool.execute(
             """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
                values ($1, $2, 'followup_adiado', 'info', 'lead', $3, $4::jsonb)""", f["id_escritorio"], f["id_lead"],
             f"O lead pediu para ser chamado depois: o follow-up {f['passo'] + 1} foi adiado"
-            + (f" ({decisao.motivo})" if decisao.motivo else "") + ".",
-            json.dumps({"id_followup": str(f["id"]), "horas": decisao.horas, "para": quando.isoformat()}, ensure_ascii=False))
+            + (f" ({motivo})" if motivo else "") + ".",
+            json.dumps({"id_followup": str(f["id"]), "horas": horas, "para": quando.isoformat()}, ensure_ascii=False))
 
     async def _ja_saiu(self, f: dict[str, Any]) -> bool:
         """Reserva retomada depois de vencer: a IA já escreveu ao lead depois que esta linha nasceu?"""
@@ -778,27 +944,30 @@ class Disparador:
             "select 1 from agentesia_mensagens where id_lead = $1 and autor = 'ia' and enviada_em > $2 limit 1",
             f["id_lead"], f["criado_em"]))
 
-    def _texto_da_nota(self, f: dict[str, Any], lead: dict[str, Any], total: int) -> str:
+    def _texto_da_nota(self, f: dict[str, Any], lead: dict[str, Any], total: int, abordagem: str | None = None) -> str:
         from app.notificacoes import fuso
         hora = agora().astimezone(fuso((lead.get("config_escritorio") or {}).get("fuso") or "America/Sao_Paulo"))
-        return NOTA_ENVIO.format(n=f["passo"] + 1, total=total, etapa=_nome_da_etapa(lead),
-                                 hora=f"{hora:%H:%M}", agente=lead.get("nome_agente") or "da IA")
+        texto = NOTA_ENVIO.format(n=f["passo"] + 1, total=total, etapa=_nome_da_etapa(lead),
+                                  hora=f"{hora:%H:%M}", agente=lead.get("nome_agente") or "da IA")
+        achada = estrategia.ABORDAGENS.get(abordagem or "")
+        return texto + (NOTA_ABORDAGEM.format(abordagem=achada.nome) if achada else "")
 
-    async def _nota_antes_do_envio(self, helena: Any, f: dict[str, Any], lead: dict[str, Any], total: int) -> bool:
+    async def _nota_antes_do_envio(self, helena: Any, f: dict[str, Any], lead: dict[str, Any], total: int,
+                                   abordagem: str | None = None) -> bool:
         """Põe a nota direto no atendimento, logo antes de mandar o follow-up. True se foi; nunca impede o envio."""
         try:
             if not lead.get("id_sessao_helena"):
                 return False
-            await helena.nota(lead["id_sessao_helena"], self._texto_da_nota(f, lead, total))
+            await helena.nota(lead["id_sessao_helena"], self._texto_da_nota(f, lead, total, abordagem))
             return True
         except Exception:                                  # noqa: BLE001 - fica para a fila, depois do envio
             log.warning("nota do follow-up %s não foi antes do envio; vai pela fila", f["id"])
             return False
 
-    async def _nota_do_envio(self, f: dict[str, Any], lead: dict[str, Any], total: int) -> None:
+    async def _nota_do_envio(self, f: dict[str, Any], lead: dict[str, Any], total: int, abordagem: str | None = None) -> None:
         """Nota no atendimento para a equipe ver que o follow-up saiu (como o "realizado na cadência" do n8n)."""
         try:
-            texto = self._texto_da_nota(f, lead, total)
+            texto = self._texto_da_nota(f, lead, total, abordagem)
             await self._pool.execute(
                 """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
                    values ($1, $2, 'nota', $3, $4::jsonb) on conflict (chave_unica) do nothing""",
@@ -839,7 +1008,7 @@ class Disparador:
 
     async def _historico(self, id_lead: Any) -> list[dict[str, Any]]:
         linhas = await self._pool.fetch(
-            """select autor, coalesce(texto_extraido, texto) as texto from agentesia_mensagens
+            """select autor, coalesce(texto_extraido, texto) as texto, enviada_em as quando from agentesia_mensagens
                where id_lead = $1 and coalesce(texto_extraido, texto) is not null
                  and registrada_em > coalesce((select max(z.criado_em) from agentesia_eventos z   -- produto trocado
                                                where z.id_lead = $1 and z.tipo = 'memoria_zerada'), '-infinity'::timestamptz)
@@ -851,42 +1020,80 @@ class Disparador:
         return config.modelo or (lead["config_agente"].get("modelos") or {}).get("followup") or self._modelo_padrao
 
     async def _textos(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config, passo: regras.Passo,
-                      total: int | None = None, *, historico: list[dict[str, Any]] | None = None, orientacao: str = "",
-                      sem_ia: bool | None = None) -> list[str]:
-        """A mensagem: texto fixo do passo ou o agente do lead (o da etapa, com a voz dele) escrevendo a retomada."""
+                      total: int | None = None, *, historico: list[dict[str, Any]] | None = None,
+                      decisao: agente_fu.Decisao | None = None, sem_ia: bool | None = None,
+                      toque: agente_fu.Toque | None = None) -> list[str]:
+        """A mensagem: texto fixo do passo ou o agente do lead escrevendo na abordagem do toque. Cada versão passa por
+        agente.problema_da_mensagem; se nenhuma serve, ele reescreve uma vez sabendo o porquê; se ainda não serve, vai a
+        mensagem pronta da abordagem. Nunca mais o texto genérico de robô."""
         if passo.modo == "texto" and passo.texto:
             return [regras.preencher(passo.texto, nome=lead["nome"])]
-        primeiro = (lead["nome"] or "").split(" ")[0]
-        reserva = [TEXTO_RESERVA.format(virgula=", " if primeiro else "", nome=primeiro)]
-        if sem_ia if sem_ia is not None else await self._consumo_estourado(lead):
-            return reserva                    # limite de consumo do mês acabou: texto de reserva, sem gastar IA
         historico = historico if historico is not None else await self._historico(f["id_lead"])
         total = total or len(config.passos)
-        sistema = agente_fu.sistema_do_agente_do_lead(lead, config, f["passo"], total, orientacao, historico)
+        toque = toque or await self._planejar(f, lead, config, total, historico)
+        if decisao is None:
+            decisao = agente_fu.Decisao()
+            decisao.abordagem = agente_fu.abordagem_do_toque(decisao, toque, historico)
+        if sem_ia if sem_ia is not None else await self._consumo_estourado(lead):
+            return self._mensagem_pronta(f, lead, historico, toque, decisao)      # limite do mês acabou: sem gastar IA
+        sistema = agente_fu.sistema_do_agente_do_lead(lead, config, f["passo"], total, decisao.orientacao, historico,
+                                                      toque, decisao)
         if sabidos := [rotulo for _, rotulo in agente_fu.fatos_ja_ditos(lead.get("fatos_ditos"))]:
             sistema += "\n\n(sistema) A pessoa JÁ informou: " + "; ".join(sabidos) + ". Não pergunte isso de novo."
-        try:
-            resultado = await self._modelo.gerar(papel="followup", sistema=sistema, esquema=ESQUEMA,
-                                                 conteudo="Conversa até aqui:\n" + agente_fu.conversa_em_texto(historico),
-                                                 modelo=self._nome_modelo(lead, config), esforco="low")
+        conversa = "Conversa até aqui:\n" + agente_fu.conversa_em_texto(historico)
+        conteudo = conversa
+        guardada: list[str] = []
+        for tentativa in range(2):
+            try:
+                resultado = await self._modelo.gerar(papel="followup", sistema=sistema, esquema=ESQUEMA, conteudo=conteudo,
+                                                     modelo=self._nome_modelo(lead, config), esforco="medium")
+            except ErroModelo as erro:
+                await self._gravar_chamadas(lead, getattr(erro, "chamadas", []))     # a tentativa que falhou também foi paga
+                if tentativa == 0 and f["tentativas"] < MAX_TENTATIVAS and not toque.ultima_da_janela:
+                    raise IAIndisponivel(erro.motivo) from erro
+                if guardada:
+                    return guardada
+                break
             await self._gravar_chamadas(lead, resultado.chamadas)
-            textos = agente_fu.limpar_mensagens(resultado.dados.get("mensagens"))
-        except ErroModelo as erro:
-            await self._gravar_chamadas(lead, getattr(erro, "chamadas", []))     # a tentativa que falhou também foi paga
-            textos = []
-        if textos and (motivo := agente_fu.retomada_insegura(textos, historico, sistema, lead.get("etapa"))):
-            # Promessa, valor ou "você comentou" sem a pessoa ter dito (AA P01, Autismo P26): vai o texto de reserva.
-            log.info("follow-up do lead %s trocado pelo texto de reserva: %s", f["id_lead"], motivo)
-            textos = []
-        if textos and (sabido := agente_fu.pergunta_o_que_ja_sabe(textos, lead.get("fatos_ditos"))):
-            log.info("follow-up do lead %s trocado pelo texto de reserva: perguntava %s, já informado", f["id_lead"], sabido)
-            textos = []
-        if textos and (desvio := agente_fu.desvio_da_retomada(textos, historico)):
-            # 19/12 (dono): nunca pula a pergunta parada nem faz a mesma pela 3ª vez.
-            log.info("follow-up do lead %s trocado pelo texto do sistema: %s", f["id_lead"], desvio)
-            pronto = agente_fu.reserva_da_retomada(historico, primeiro, lead.get("fatos_ditos"))
-            textos = [pronto] if pronto else []
-        return textos or reserva
+            self._falhas_da_ia = 0                         # só a IA respondendo zera a contagem
+            motivos: list[str] = []
+            quase: list[str] = []
+            for versao in agente_fu.versoes(resultado.dados):
+                textos = agente_fu.arrumar(agente_fu.limpar_mensagens(versao))
+                if not textos:
+                    continue
+                motivo = agente_fu.problema_da_mensagem(textos, historico, sistema, toque)
+                if not motivo and not (motivo := agente_fu.retoque(textos, toque)):
+                    return agente_fu.com_emoji(textos, decisao.abordagem, toque.enviados)
+                quase = quase or ([] if agente_fu.problema_da_mensagem(textos, historico, sistema, toque) else textos)
+                motivos.append(f"\"{textos[0]}\" -> {motivo}")
+            guardada = quase or guardada
+            if tentativa == 1 and guardada:
+                return agente_fu.com_emoji(guardada, decisao.abordagem, toque.enviados)      # só defeito leve: melhor que a pronta
+            log.info("follow-up do lead %s reescrito: %s", f["id_lead"], " | ".join(motivos)[:400] or "vazio")
+            conteudo = (conversa + "\n\n(sistema) Estas versões foram recusadas:\n" + "\n".join(motivos or ["(vazia)"])
+                        + "\nEscreva outras duas, corrigindo exatamente isso.")
+        return self._mensagem_pronta(f, lead, historico, toque, decisao)
+
+    @staticmethod
+    def _mensagem_pronta(f: dict[str, Any], lead: dict[str, Any], historico: list[dict[str, Any]], toque: agente_fu.Toque,
+                         decisao: agente_fu.Decisao) -> list[str]:
+        """Sem IA: no 1º toque, a pergunta parada; depois, a mensagem pronta da abordagem (ou da próxima do menu que este
+        lead ainda não recebeu)."""
+        primeiro = (lead["nome"] or "").split(" ")[0]
+        if estrategia.momento(toque.horas) == "primeiro" and (
+                pergunta := agente_fu.reserva_da_retomada(historico, primeiro, lead.get("fatos_ditos"))):
+            decisao.abordagem = "pergunta_com_motivo"
+            return [pergunta]
+        casa = toque.enviados + [str(m.get("texto") or "") for m in historico if m.get("autor") != "lead"]
+        for codigo in dict.fromkeys([decisao.abordagem, *toque.opcoes, *estrategia.ABORDAGENS]):
+            if codigo in toque.opcoes or codigo == decisao.abordagem or codigo in ("decisao", "pergunta_com_motivo"):
+                pronta = estrategia.reserva(codigo, familia=toque.familia, fatos=toque.fatos, etapa=toque.etapa, nome=primeiro,
+                                            enviados=casa, semente=sum(str(f["id_lead"]).encode()))
+                if pronta:
+                    decisao.abordagem = codigo
+                    return [pronta]
+        return [TEXTO_RESERVA.format(virgula=", " if primeiro else "", nome=primeiro)]
 
     async def _consumo_estourado(self, lead: dict[str, Any]) -> bool:
         from app import consumo
@@ -915,19 +1122,24 @@ class Disparador:
                 # cadência. Com metade, quem parou à noite recebia 3 toques no mesmo dia (08h, 10h30, 19h40; 12/12).
                 espaco = config.passos[seguinte].apos_horas - config.passos[f["passo"]].apos_horas
                 quando = max(quando, regras.ajustar_ao_horario(agora() + timedelta(hours=espaco), config, f"{f['id_lead']}:{seguinte}"))
-                if oficial:
-                    bruto = f["base"] + timedelta(hours=config.passos[seguinte].apos_horas)
-                    quando = regras.antes_da_janela_fechar(f["base"], bruto, quando, config, agora() + timedelta(hours=espaco))
+                if oficial and (na_janela := regras.toque_antes_de_fechar(config, seguinte, lead.get("ultima_mensagem_lead_em"),
+                                                                          agora())):
+                    if na_janela[0] < total:
+                        seguinte, quando = na_janela
         elif seguinte == total and config.desistir_ativo:
             seguinte = len(config.passos)
             quando = regras.ajustar_ao_horario(agora() + timedelta(hours=config.desistir_apos_horas), config, str(f["id_lead"]))
         else:
             return
         quando = max(quando or agora(), agora() + timedelta(minutes=config.intervalo_minimo_min))
+        base = f["base"]
+        if f.get("motivo") == "lead_pediu_para_esperar" and f["passo"] < len(config.passos):
+            # Saiu dias depois, a pedido do lead: os próximos contam daqui, senão morriam como "toque_atrasado_demais".
+            base = max(base, agora() - timedelta(hours=config.passos[f["passo"]].apos_horas))
         await self._pool.execute(
             """insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para)
                values ($1, $2, $3, $4, $5, $6) on conflict do nothing""",
-            f["id_escritorio"], f["id_lead"], f["id_agente"], seguinte, f["base"], quando)
+            f["id_escritorio"], f["id_lead"], f["id_agente"], seguinte, base, quando)
 
     async def _desistir(self, f: dict[str, Any], lead: dict[str, Any], config: regras.Config) -> None:
         """Último passo sem resposta: encerra a IA para o lead, deixa nota e dispara as automações de desistência."""
@@ -980,13 +1192,16 @@ class Disparador:
                    values ($1, $2, $3, $4, $5, $6)""", f["id_escritorio"], f["id_lead"], f"followup_{motivo}", gravidade,
                 evento[0], evento[1])
 
-    async def _reagendar(self, f: dict[str, Any], quando: datetime, motivo: str) -> None:
+    async def _reagendar(self, f: dict[str, Any], quando: datetime, motivo: str, passo: int | None = None) -> None:
         await self._pool.execute(
-            """update agentesia_followups set situacao = 'pendente', agendado_para = $2, motivo = $3, reservado_ate = null,
-                      tentativas = greatest(tentativas - 1, 0) where id = $1""", f["id"], quando, motivo)
+            """update agentesia_followups set situacao = 'pendente', agendado_para = $2, reservado_ate = null,
+                      motivo = case when motivo = 'lead_pediu_para_esperar' then motivo else $3 end,   -- o pedido do lead fica
+                      passo = coalesce($4, passo), tentativas = greatest(tentativas - 1, 0) where id = $1""",
+            f["id"], quando, motivo, passo)
 
-    async def _adiar_ou_falhar(self, f: dict[str, Any], erro: str) -> None:
-        """Falha de envio: tenta de novo em 1 hora; na 3ª, desiste deste passo e segue a cadência."""
+    async def _adiar_ou_falhar(self, f: dict[str, Any], erro: str, minutos: int = 60) -> None:
+        """Falha de envio: tenta de novo em 1 hora (a IA fora do ar, em 20 min); na 3ª, desiste deste passo e segue a
+        cadência."""
         if await self._pool.fetchval("select situacao from agentesia_followups where id = $1", f["id"]) != "reservado":
             return                                     # já foi enviado/cancelado (erro depois do envio): não mexe
         if f["tentativas"] >= MAX_TENTATIVAS:
@@ -997,8 +1212,8 @@ class Disparador:
                 await self._proximo(f, lead, config, config.total_de_toques(await respondeu_a_ia(self._pool, f["id_lead"])))
             return
         await self._pool.execute(
-            """update agentesia_followups set situacao = 'pendente', agendado_para = now() + interval '1 hour', motivo = $2,
-                      reservado_ate = null where id = $1 and situacao = 'reservado'""", f["id"], erro[:200])
+            """update agentesia_followups set situacao = 'pendente', agendado_para = now() + make_interval(mins => $3),
+                      motivo = case when motivo = 'lead_pediu_para_esperar' then motivo else $2 end, reservado_ate = null where id = $1 and situacao = 'reservado'""", f["id"], erro[:200], minutos)
 
 
 # ------------------------------------------------------------------ etiqueta "Nunca Respondeu"
