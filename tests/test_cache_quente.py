@@ -80,3 +80,26 @@ def _assinou(autor: str, texto: str) -> bool:
 ])
 def test_frases_de_assinatura(autor, texto, esperado):
     assert _assinou(autor, texto) is esperado
+
+
+def test_cache_quente_nao_entrega_valor_de_horas_atras():
+    """20/12: com a pausa da madrugada, a primeira abertura da manhã mostrava o número da noite anterior."""
+    async def rodar():
+        c = cache_curto.CacheQuente(segundos=600)
+        n = {"v": 0}
+
+        async def calcular():
+            n["v"] += 1
+            return n["v"]
+        assert await c.obter("k", calcular) == 1
+        quando, valor = c._itens["k"]
+        c._itens["k"] = (quando - 29 * 60, valor)
+        assert await c.obter("k", calcular) == 1            # passou dos 10 min: entrega e renova no fundo
+        await asyncio.sleep(0.05)
+        assert n["v"] == 2
+        quando, valor = c._itens["k"]
+        c._itens["k"] = (quando - 31 * 60, valor)
+        assert await c.obter("k", calcular) == 3            # mais de 30 min: calcula na hora
+        if c._laco:
+            c._laco.cancel()
+    asyncio.run(rodar())

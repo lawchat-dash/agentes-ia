@@ -95,6 +95,7 @@ class LimparAoEscrever:
 # (metade do trabalho do banco na madrugada). Às 6h voltam a ser renovados e, ao abrir de manhã, já estão prontos.
 MADRUGADA = (23, 6)                     # horário de Brasília
 MADRUGADA_OLHANDO_S = 1800.0
+VELHO_DEMAIS_S = 1800.0                 # guardado há mais que isto não é entregue: a tela espera o cálculo
 
 
 def _madrugada(agora: datetime | None = None) -> bool:
@@ -106,6 +107,8 @@ class CacheQuente:
     """Cache dos painéis pesados (Placar da IA, Equipe × IA), 11/12 (dono: "carregar de 10 em 10 minutos e abrir rápido").
 
     - Entrega o que está guardado na hora. Passados `segundos`, entrega o guardado e recalcula em segundo plano.
+    - Guardado há mais de 30 min (a pausa da madrugada deixa assim): calcula na hora, para não mostrar número de horas
+      atrás.
     - Um laço recalcula a cada `segundos` as visões abertas nas últimas 24 h (as 12 mais recentes): ao abrir, já está pronto.
     - NÃO é apagado pelas escritas do painel (seria recalcular a cada clique); quem muda o que ele mostra chama limpar().
     - `fresco=True` (botão Atualizar) recalcula na hora.
@@ -125,7 +128,7 @@ class CacheQuente:
         self._usados[chave] = (agora, calcular)
         self._garantir_laco()
         guardado = self._itens.get(chave)
-        if guardado and not fresco:
+        if guardado and not fresco and agora - guardado[0] < VELHO_DEMAIS_S:
             if agora - guardado[0] >= self.segundos:
                 self._em_fundo(chave, calcular)
             return guardado[1]
