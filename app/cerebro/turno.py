@@ -1153,6 +1153,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # Trechos da base (FAQ e objeções indexadas) também guardam o marcador: vira a mídia de hoje ou sai.
     busca_base = await _esperar_base(entrada)
     _sem_objecao_de_golpe(busca_base, entrada, saida)
+    _sem_faq_de_documento_antigo(busca_base, produto, saida)
     if bloco_base := _texto_da_base(entrada, base_conhecimento.bloco(busca_base)):
         linhas.append("\n" + bloco_base)
     # Mídias que este turno pode mandar: só as do roteiro (sistema do papel, regras, objeções, base, boas-vindas) e de
@@ -1589,6 +1590,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("motivo_trocado", trocado))                  # só na 2ª: não desqualifica
         if _pede_documento_ja_enviado(entrada, textos_ditos):
             guardas.append(_Guarda("documento_ja_enviado", ORIENTACAO_DOCUMENTO_JA_ENVIADO))
+        if any(_SE_DIZ_ADVOGADO.search(normalizar_texto(t)) for t in textos_ditos):
+            guardas.append(_Guarda("diz_que_e_advogado", ORIENTACAO_NAO_E_ADVOGADO))     # leve: a frase sai
         if _pede_prova_rural_sem_rural(entrada, textos_ditos):
             guardas.append(_Guarda("prova_rural_sem_rural", ORIENTACAO_PROVA_RURAL))
         if _familia(produto) == "auxilio_acidente" and _so_depois_que_acabar(textos_ditos):
@@ -2394,6 +2397,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_nome_da_epoca(saida, mensagens)
     if etapa in ("sdr", "closer") and saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD):
         mensagens = _sem_retroativo(saida, mensagens)
+    if _familia(produto) == "auxilio_acidente":
+        mensagens = _sem_garantia_de_mes(saida, mensagens)
     mensagens = _resumo_de_um_item(mensagens)
     mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
     mensagens = _sem_resumo_repetido_solto(entrada, saida, mensagens, etapa)
@@ -3379,7 +3384,11 @@ _RISCO_A_VIDA = re.compile(
     r"contra (?:a )?minha (?:propria )?vida|tentativa de (?:me matar|tirar (?:a )?minha vida)|"
     # 12/12 (lead real, Elson): "veio mim dopei / se não eu ia fazer merda" passou sem o CVV nem o aviso à equipe.
     r"me dopei|m[ei]m dopei|ia fazer (?:uma )?(?:merda|besteira|bobagem)(?: comigo)?|fazer (?:uma )?(?:merda|besteira|"
-    r"bobagem) comigo|tomei (?:um monte de|varios|todos os|a cartela de) (?:remedios?|comprimidos?))\b")
+    r"bobagem) comigo|tomei (?:um monte de|varios|todos os|a cartela de) (?:remedios?|comprimidos?)|"
+    # 18/12 (Elson 20dafc5f, sem família e dormindo na rua): "Tenho vontade de matar", sem dizer quem. Com alvo dito
+    # ("vontade de matar ele", "matar a saudade") não entra.
+    r"vontade de matar(?! (?:ele|ela|eles|elas|o|a|os|as|um|uma|meu|minha|esse|essa|todo|toda|alguem|saudade|a fome)\b)"
+    r")\b")
 # A resposta indica o CVV (o modelo achou o risco dito com outras palavras, pela regra da conversa): a equipe é avisada.
 # O 188 sozinho não basta (número de endereço nos dados do escritório): só o CVV ou o 188 dito como telefone.
 _RESPOSTA_COM_CVV = re.compile(r"\bcvv\b|\b(?:ligue|ligar|liga|telefone|disque)\b\D{0,20}\b188\b")
@@ -3428,7 +3437,10 @@ _RISCO_DE_TERCEIRO = re.compile(
     # TEA contados no BPC, não risco à vida (pausavam o lead e tiravam a pergunta). "Pular" só com lugar de queda.
     r"\b(?:ele|ela|meu filho|minha filha)\b.{0,30}\b(?:quer|queria|tentou|fala em|tem desejo de)\b.{0,15}"
     r"(?:pular (?:d[aoe]|pela) (?:janela|predio|ponte|sacada|varanda|laje|telhado|alto|cima)|se jogar|se matar|morrer|"
-    r"se cortar|morte)")
+    r"se cortar|morte)|"
+    # 20/12 (Elson 0bae750c e 820789cb): "tenho medo que ele se mate", "toma muito remédio pra se matar".
+    r"\bmedo (?:de |que |de que ){0,2}(?:ele|ela|meu filho|minha filha)\b.{0,15}\b(?:se mat(?:e|ar)|se jog(?:ue|ar)|"
+    r"fazer (?:uma )?besteira|faca (?:uma )?besteira)\b|\b(?:toma|tomou|tomar)\b.{0,25}\bremedios?\b.{0,12}\bse matar\b")
 TEXTO_CVV_TERCEIRO = ("Sinto muito, deve ser muito pesado ver seu filho assim. Se ele estiver em risco agora, ligue 192 "
                       "(SAMU) ou leve a uma UPA; o CVV 188 (de graça, 24h) também atende a família. Vou pedir pra alguém "
                       "da equipe falar com você também.")
@@ -3789,7 +3801,8 @@ _SITUACOES: tuple[tuple[str, re.Pattern[str]], ...] = (
     # conta a pergunta ("é a doutora?", "a doutora mesmo?", "falo com a doutora?").
     ("identidade", re.compile(r"\b(?:(?:e|eh|sera que e) (?:a |o )(?:doutor\w*|dra|dr)\b|(?:doutor\w*|dra|dr) (?:mesmo|de verdade)|"
                               r"advogad[oa] (?:mesmo|de verdade)|(?:falar|fala|falo|falando) com (?:o |a )?"
-                              r"(?:advogad\w*|doutor\w*|dr|dra|responsavel)|voce e (?:advogad\w*|a doutora|o doutor)|"
+                              r"(?:advogad\w*|doutor\w*|dr|dra|responsavel)|"
+                              r"(?:voce|vc|senhora?) (?:e|eh) (?:(?:um|uma|o|a) )?(?:advogad\w*|doutor\w*|dra|dr)|"
                               r"quem (?:e|fala|esta falando|ta falando)|com quem (?:eu )?(?:falo|to falando|estou falando)|"
                               r"robo|inteligencia artificial|pessoa de verdade|do inss|do governo|da prefeitura|"
                               r"conhece (?:o|a)|onde fica|endereco do escritorio|pessoalmente|presencial|outro escritorio|"
@@ -5104,6 +5117,26 @@ def _sem_objecao_de_golpe(busca: Any, entrada: Entrada, saida: Saida) -> None:
                                  tirados=len(trechos) - len(ficam)))
 
 
+# 20/12 (regra do dono de 17/12: acidente de 20 anos ou mais sem documento médico da época não segue): a própria base
+# mandava o contrário ("Faz muito tempo e não tenho os documentos: dá para seguir") e a IA lia isso ao lado da regra.
+# Viana 9523c02f: cirurgia de 2004, "da época não" e "Mesmo sem documento da época, dá para seguir".
+_FAQ_SEM_DOCUMENTO = re.compile(r"\bnao tenho (?:mais )?(?:todos )?(?:os |nenhum )?(?:documento|laudo|exame|papel)\w*")
+
+
+def _sem_faq_de_documento_antigo(busca: Any, produto: Any, saida: Saida) -> None:
+    """Caso em que a falta de documento desqualifica: a resposta "dá para seguir sem os documentos" sai da base do turno."""
+    trechos = list(getattr(busca, "trechos", None) or [])
+    if not trechos or _familia(produto) != "auxilio_acidente" or not catalogo_sem_documento_desqualifica(produto, saida) \
+            or str(saida.fatos_depois.get("documento_medico") or "") == "sim":
+        return
+    ficam = [t for t in trechos if not _FAQ_SEM_DOCUMENTO.search(normalizar_texto(str(getattr(t, "titulo", "") or "")))]
+    if len(ficam) != len(trechos):
+        try:
+            busca.trechos = ficam
+        except (AttributeError, TypeError):
+            return
+
+
 # Frase explícita de engano (o lead não queria falar com o escritório). "Fui enganado", "se não me engano", "me enganei"
 # (na data) e "não foi engano" NÃO são engano.
 _ENGANO_EXPLICITO = re.compile(
@@ -5335,7 +5368,11 @@ _OBJECOES_DO_LEAD: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str]], ..
 _PERGUNTA_DE_LUGAR = re.compile(
     r"onde fica\w*|onde (?:e|sao) (?:o escritorio|voces)|endereco(?: do escritorio| de voces)?|qual (?:e )?o endereco|"
     r"de onde (?:e|sao) voces|(?:voces|vcs|vc|voce)\s+(?:sao|e|eh)\s+d[ae]\s*h?onde|d[ae]\s*h?onde\s+(?:voce|vc|vcs|voces)\s+"
-    r"(?:e|eh|sao)|qual (?:o )?seu endereco|voces sao de longe|sao daqui|(?:da|de) (?:qual )?cidade")
+    r"(?:e|eh|sao)|qual (?:o )?seu endereco|voces sao de longe|sao daqui|(?:da|de) (?:qual )?cidade|"
+    # 20/12 (Paloma 1c9a9980, Viana b715ca3b, Sousa 85a7f4c5): "Seu escritório fica onde", "Aonde é que fica essa
+    # burocracia aí?", "vc de onde meu amor" ficaram sem o endereço ("não consigo tratar dessa informação agora").
+    r"(?:escritorio|voces|vcs|vc)\b.{0,25}\b(?:fica|ficam|localiza\w*|encontra\w*)\s+a?onde|onde e que (?:e |fica\w* )"
+    r"(?:(?:o|a|esse|essa|seu) )?(?:\w+ )?(?:escritorio|burocracia|voces|vcs)|(?:voces|vcs|vc|voce) (?:de|da) a?onde\b")
 
 
 ORIENTACAO_ENDERECO = (
@@ -7963,6 +8000,14 @@ def _lead_disse_rural(entrada: Entrada) -> bool:
     return False
 
 
+# 14/12 (Paloma ee938637): "a senhora é advogada previdenciária?" e a IA: "Sim, sou advogada previdenciária". Quem não é
+# advogado e diz que é cria problema para o escritório na OAB.
+_SE_DIZ_ADVOGADO = re.compile(r"(?<!nao )(?<!nem )\bsou (?:(?:a|o|um|uma|sua|seu) )?(?:propri[oa] )?(?:advogad[oa]|doutora?)\b|"
+                              r"\bcomo (?:sua |seu )?advogad[oa],? eu\b")
+ORIENTACAO_NAO_E_ADVOGADO = ("Você não é advogado(a): nunca diga que é. Diga que é da equipe do escritório e que os advogados "
+                             "acompanham os casos, e siga com a pergunta da etapa.")
+
+
 def _pede_prova_rural_sem_rural(entrada: Entrada, textos: list[str]) -> bool:
     return any(_PEDE_PROVA_RURAL.search(normalizar_texto(t or "")) for t in textos) and not _lead_disse_rural(entrada)
 
@@ -7983,23 +8028,37 @@ _AINDA_RECEBE_AD = re.compile(
 # disse "o auxílio-acidente começa quando o auxílio-doença acabar. Assinando agora...").
 _JA_RECEBEU = re.compile(r"\b(?:acabei|fiquei|cheguei|recebi|recebia|na epoca|naquela epoca|por um (?:bom )?tempo|"
                          r"por (?:uns|alguns) (?:meses|anos)|durante \w+)\b")
+_NAO_RECEBE_HOJE = re.compile(
+    r"\bnao (?:recebo|(?:estou|to|tou) recebendo) (?:mais )?(?:o |esse |nenhum )?(?:auxilio|beneficio|inss)\b(?! acidente)|"
+    r"\bnao (?:estou|to|tou) (?:mais )?encostad\w*|\bparei de receber (?:o )?(?:auxilio|beneficio)\b(?! acidente)")
 _NAO_RECEBE_MAIS = re.compile(r"\b(?:nao|nunca|parou|parei|cortaram|cortou|cessou|cessaram|acabou|terminou|mais)\b")
+# 20/12 (auditoria de 7 dias, 19 leads: Cleyton d0017b62, Sousa 9687e620, Meire a210a1bb...): a orientação trazia uma fala
+# pronta ("Assinando agora, ... sem você perder nenhum mês") e a IA a colava no lugar da resposta, até para quem ainda
+# nem tinha contado o acidente. É garantia que ninguém pode dar, e o dono não quer que se diga quando começa.
 ORIENTACAO_AINDA_RECEBE_AUXILIO_DOENCA = (
     "O lead disse que AINDA recebe o auxílio-doença (auxílio por incapacidade). Regra do escritório: o caso segue agora "
-    "(não é motivo para parar nem para dizer que tem que esperar). Quando falar disso, diga: \"O auxílio-acidente começa "
-    "quando o auxílio-doença acabar. Assinando agora, a equipe deixa tudo pronto e dá entrada na hora certa, sem você "
-    "perder nenhum mês.\" Nunca fale em retroativo com ele, nem nas vantagens.")
+    "(não é motivo para parar nem para dizer que tem que esperar). Responda ao que ele disse agora e siga o roteiro. Só se "
+    "ele perguntar se pode pedir ou se tem que esperar, diga em 1 frase que pode seguir desde já e que a equipe vê o "
+    "momento certo do pedido. Nunca diga quando o auxílio-acidente começa, nem que ele não perde nenhum mês, nem fale em "
+    "retroativo com ele, nem nas vantagens; na qualificação, não fale em assinar.")
 
 
 def _ainda_recebe_auxilio_doenca(entrada: Entrada, produto: Any, saida: Saida) -> bool:
     """AA: o lead disse que ainda recebe auxílio-doença (fala dele, nunca da IA). Grava MARCA_AINDA_RECEBE_AD uma vez."""
     if _familia(produto) != "auxilio_acidente":
         return False
-    if saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD) or entrada.fatos.get(MARCA_AINDA_RECEBE_AD):
+    if any(_NAO_RECEBE_HOJE.search(normalizar_texto(str(t or ""))) for t in entrada.novas or []):
+        # 20/12 (Viana 9523c02f): "Eu não recebo auxílio doença agora" depois da marca; a correção do lead vale mais.
+        if saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD):
+            _gravar_controle(saida, MARCA_AINDA_RECEBE_AD, False)
+        return False
+    marca = saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD, entrada.fatos.get(MARCA_AINDA_RECEBE_AD))
+    if marca:
         return True
-    falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"]
-    falas += [str(t or "") for t in entrada.novas or []]
-    for fala in falas:
+    # Desmentido (False): só uma fala nova volta a marcar.
+    falas_antigas = [] if marca is False else [str(m.get("texto") or "") for m in entrada.historico
+                                               if m.get("autor") == "lead"]
+    for fala in falas_antigas + [str(t or "") for t in entrada.novas or []]:
         normal = normalizar_texto(fala)
         for achado in _AINDA_RECEBE_AD.finditer(normal):
             volta = normal[max(0, achado.start() - 15):achado.end()]
@@ -8010,6 +8069,24 @@ def _ainda_recebe_auxilio_doenca(entrada: Entrada, produto: Any, saida: Saida) -
             _gravar_controle(saida, MARCA_AINDA_RECEBE_AD, "sim")
             return True
     return False
+
+
+# 20/12: a garantia continua no histórico de muitas conversas e nas bases dos escritórios, e a IA a copia. Só o pedaço da
+# garantia sai; o resto da frase fica.
+_SEM_PERDER_MES = re.compile(
+    r"(?i)[,;]?\s*(?:e\s+)?sem\s+(?:que\s+)?(?:(?:voc[êe]|el[ea]|[oa]\s+senhor[a]?)\s+)?(?:perder|perca)\s+"
+    r"(?:nenhum|nenhuma|um|uma)\s+(?:\w+\s+)?(?:m[êe]s|parcela|dia|valor|centavo)(?:\s+de\s+(?:benef[íi]cio|pagamento))?")
+
+
+def _sem_garantia_de_mes(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Auxílio-Acidente: "sem você perder nenhum mês" é garantia que ninguém pode dar; sai da resposta."""
+    if not any(m.get("tipo") == "texto" and _SEM_PERDER_MES.search(str(m.get("texto") or "")) for m in mensagens):
+        return mensagens
+    saida.eventos.append(_evento("garantia_de_mes_tirada", "info", "lawchat",
+                                 "A IA ia garantir que o lead não perde nenhum mês: o trecho saiu da resposta."))
+    novas = [{**m, "texto": _SEM_PERDER_MES.sub("", str(m.get("texto") or "")).strip()}
+             if m.get("tipo") == "texto" else m for m in mensagens]
+    return [m for m in novas if m.get("tipo") != "texto" or re.search(r"\w", m["texto"])] or mensagens
 
 
 _FALA_DE_RETROATIVO = re.compile(r"(?i)retroativ|atrasad[oa]s? d[oe]s? [uú]ltimos")
@@ -8052,11 +8129,12 @@ _SO_DEPOIS_QUE_ACABAR = re.compile(
     r"|\bnao (?:e possivel|pode|da pra|da para) (?:pedir|solicitar|dar entrada)\b[^.!?]{0,60}\benquanto\b"
     r"|\benquanto\b[^.!?]{0,80}\bnao (?:e possivel|pode|da pra|da para) (?:pedir|solicitar|dar entrada)\b")
 _ASSINANDO_AGORA = re.compile(r"\b(?:assinando agora|deixar tudo pronto|deixa(?:mos|r)? tudo (?:pronto|preparado)|"
-                              r"ja (?:prepara|preparamos|deixamos)|na hora certa|sem perder)\b")
+                              r"ja (?:prepara|preparamos|deixamos)|na hora certa|sem perder|seguir (?:com a gente )?"
+                              r"(?:desde ja|agora)|momento certo)\b")
 ORIENTACAO_SO_DEPOIS_QUE_ACABAR = (
-    "Não diga só que o pedido tem que esperar o auxílio-doença acabar: isso faz o lead ir embora. Diga que o "
-    "auxílio-acidente começa quando o auxílio-doença acabar e que, assinando agora, a equipe já deixa tudo pronto e dá "
-    "entrada na hora certa, sem ele perder nenhum mês. Siga o roteiro (a formalização continua agora).")
+    "Não diga que o pedido tem que esperar o auxílio-doença acabar: isso faz o lead ir embora. Diga em 1 frase que ele "
+    "pode seguir com a gente desde já e que a equipe vê o momento certo do pedido, sem dizer quando começa nem garantir "
+    "que ele não perde nenhum mês. Siga o roteiro (o atendimento continua agora).")
 
 
 def _so_depois_que_acabar(textos: list[str]) -> bool:
@@ -9019,8 +9097,9 @@ ORIENTACAO_DESQUALIFIQUE_SEM_CONFIRMAR = ("O lead já disse com clareza: \"{prov
 # Baixinho (12/12): "Bate uma foto aí do nome da rua" (o lead falando com alguém de casa) e "Sim sim pode mostrar"
 # viraram "O escritório explica certinho como funciona tudo na hora certa, inclusive sobre documentos e fotos".
 ORIENTACAO_DUVIDA_IGNORADA = ("O lead acabou de escrever: \"{duvida}\". Se for uma pergunta de verdade, responda primeiro, "
-                              "em 1 frase, como o roteiro e as regras permitem; \"o escritório explica na hora certa\" só "
-                              "vale para valores, prazos e etapas do processo que o roteiro deixa para depois. Se não for "
+                              "em 1 frase, com a resposta que está no roteiro, nos DADOS DO ESCRITÓRIO ou na BASE DE "
+                              "CONHECIMENTO; \"o escritório explica\" só vale quando a resposta não está em nenhum "
+                              "deles ou o roteiro a deixa para depois (valores, prazos). Se não for "
                               "pergunta (ele está falando com alguém de casa, oferecendo mandar foto ou documento, ou só "
                               "concordando), não comente isso. Depois siga com a próxima pergunta do roteiro.")
 def _resumo_novo(entrada: Entrada, mensagens: list[dict[str, Any]]) -> bool:
@@ -12357,7 +12436,7 @@ TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "p
                       "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado", "ja_recebe_aa_negado",
                       "documento_ja_enviado", "prova_rural_sem_rural", "pensao_no_auxilio",
                       "nova_entrada_por_cima", "seguro_sem_carteira", "seguir_sem_documento",
-                      "desfaz_desqualificacao")
+                      "desfaz_desqualificacao", "diz_que_e_advogado")
 TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
@@ -12426,6 +12505,8 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
     if "documento_ja_enviado" in codigos and "?" in frase and _PERGUNTA_DE_DOCUMENTO.search(normalizar_texto(frase)):
         return True
     if "prova_rural_sem_rural" in codigos and _PEDE_PROVA_RURAL.search(normalizar_texto(frase)):
+        return True
+    if "diz_que_e_advogado" in codigos and _SE_DIZ_ADVOGADO.search(normalizar_texto(frase)):
         return True
     if "pensao_no_auxilio" in codigos and "?" in frase and _PERGUNTA_DE_PENSAO.search(normalizar_texto(frase)):
         return True
