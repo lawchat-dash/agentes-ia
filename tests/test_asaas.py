@@ -364,3 +364,29 @@ async def test_recarga_paga_limpa_a_copia_do_saldo():
             assert cache_curto._geracao[0] > antes
     finally:
         await repo.fechar()
+
+
+@com_banco
+async def test_estorno_que_chega_antes_da_confirmacao_nao_credita():
+    """20/12: estorno de recarga ainda não creditada não marcava nada, e a confirmação atrasada creditava dinheiro devolvido."""
+    repo = await _repo()
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        for situacao in ("cancelada", "pendente", "expirada"):
+            for tipo in ("PAYMENT_REFUNDED", "PAYMENT_CHARGEBACK_REQUESTED"):
+                rid = await pool.fetchval(
+                    """insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo, situacao)
+                       values ($1::uuid, 150, 'asaas', 'pix', $2) returning id""", esc, situacao)
+                pay = "pay_" + uuid.uuid4().hex
+                assert await _evento(pool, tipo, rid, pay) == "estornada"
+                assert await _evento(pool, "PAYMENT_CONFIRMED", rid, pay) == "ja_estornada"
+        assert await _saldo(pool, esc) == pytest.approx(0)
+        # devolução de só uma parte não segura o crédito inteiro
+        rid = await pool.fetchval(
+            "insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo) values ($1::uuid, 150, 'asaas', 'pix') returning id", esc)
+        pay = "pay_" + uuid.uuid4().hex
+        await _evento(pool, "PAYMENT_PARTIALLY_REFUNDED", rid, pay)
+        assert await _evento(pool, "PAYMENT_CONFIRMED", rid, pay) == "creditada"
+    finally:
+        await repo.fechar()

@@ -162,6 +162,11 @@ async def _processar(conexao: Any, nome_gateway: str, evento: EventoPagamento, p
         resultado = "creditada"
     elif evento.tipo == "estornada":
         await conexao.fetchval("select agentesia_estornar_recarga($1, null, $2)", recarga["id"], f"{nome_gateway}: {evento.bruto}")
+        if evento.bruto != "PAYMENT_PARTIALLY_REFUNDED":
+            # Ainda sem crédito (estorno antes da confirmação): marca também, senão a confirmação atrasada creditaria um
+            # dinheiro já devolvido.
+            await conexao.execute("update agentesia_recargas set situacao = 'estornada', encerrada_em = now() "
+                                  "where id = $1 and situacao in ('pendente', 'cancelada', 'expirada')", recarga["id"])
         cobranca.esquecer()
         resultado = "estornada"
     elif evento.tipo == "cartao_invalido":
