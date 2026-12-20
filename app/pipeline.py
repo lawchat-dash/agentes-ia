@@ -3116,7 +3116,7 @@ class Atendimento:
             if url and de_verdade and token and await self._midia_quebrada(escritorio, lead, url, saida):
                 continue                                 # link quebrado: não envia, avisa a equipe e segue com o texto
             id_externo, situacao, erro = None, "enviada", None
-            ja_esperou = False
+            ja_esperou, previa = False, None
             if de_verdade and token and lead.id_sessao_helena:
                 # Antes de CADA parte (a 1ª também: a IA pensou por segundos e as gravações correram) o atendente pode ter
                 # assumido ou a equipe desligado a IA (no lead, no agente ou no escritório): a pausa de digitação
@@ -3157,12 +3157,14 @@ class Atendimento:
                             raise ErroHelena("lead sem atendimento aberto")
                         if self.digitar and not ja_esperou:
                             await pausar(parte)
+                        previa = await self._midia_antes_do_envio(lead, id_turno, url)
                         id_externo = await self._abrir_atendimento(escritorio, agente, lead, canal, token, texto, url)
                     else:
                         if self.digitar and not ja_esperou:
                             await pausar(parte)
                         if id_turno in self._nota_antes_do_envio:
                             await self._nota_antes_da_primeira_parte(escritorio, lead, id_turno, token)
+                        previa = await self._midia_antes_do_envio(lead, id_turno, url)
                         id_externo = await self.helena.enviar(           # type: ignore[union-attr]
                             token=token, id_sessao=lead.id_sessao_helena,
                             id_canal=canal.id_canal_helena if canal else None, texto=texto, url_arquivo=url,
@@ -3178,7 +3180,7 @@ class Atendimento:
                         # Timeout depois de enviado, 502/504: a Helena pode já ter aceitado. É 'talvez enviada', não
                         # falha: conta como entregue (não desfaz a troca de etapa nem marca NÃO ENTREGUE no histórico).
                         # O eco MESSAGE_SENT liga a linha ao id real (ligar_eco_a_ia); se ele já chegou, adota o id.
-                        id_externo = await self._eco_ja_chegou(lead, texto, url)
+                        id_externo = await self._eco_ja_chegou(lead, texto, url, previa)
                         if id_externo:
                             situacao, erro = "enviada", None
                         else:
@@ -3205,7 +3207,7 @@ class Atendimento:
                 lead=lead, autor="ia", tipo="texto" if texto is not None else self.tipo_da_midia(url),
                 texto=texto, texto_extraido=extraido,
                 url_midia=url, enviada_em=agora(), id_externo=id_externo, id_turno=id_turno,
-                situacao_envio=situacao, erro=erro,
+                situacao_envio=situacao, erro=erro, **({"previa": previa} if previa else {}),
             )))
             if situacao in ("enviada", "pendente"):           # 'pendente' = talvez enviada (sem confirmação)
                 entregues += 1
@@ -3383,9 +3385,26 @@ class Atendimento:
             return "agente_pausado"
         return None
 
-    async def _gravar_parte(self, **campos: Any) -> None:
+    async def _midia_antes_do_envio(self, lead: Lead, id_turno: str, url: str | None) -> str | None:
+        """A mídia entra na conversa como 'pendente' (talvez enviada) ANTES de ir para a Helena. 20/12: o servidor
+        reiniciava entre o envio e a gravação, a nova versão não via o vídeo de abertura e mandava de novo. Na dúvida se
+        saiu, não repete: o resto da resposta segue dali. Falha aqui nunca segura o envio."""
+        if not url or not hasattr(self.repo, "trocar_previa_da_midia"):
+            return None
         try:
-            await self.repo.gravar_mensagem(**campos)
+            return await self.repo.gravar_mensagem(
+                lead=lead, autor="ia", tipo=self.tipo_da_midia(url), texto=None, texto_extraido=f"[mídia enviada: {url}]",
+                url_midia=url, enviada_em=agora(), id_externo=None, id_turno=id_turno, situacao_envio="pendente", erro=None)
+        except Exception:
+            log.exception("falha ao gravar a mídia antes do envio no turno %s", id_turno)
+            return None
+
+    async def _gravar_parte(self, previa: str | None = None, **campos: Any) -> None:
+        try:
+            if previa:
+                await self.repo.trocar_previa_da_midia(previa, **campos)     # type: ignore[attr-defined]
+            else:
+                await self.repo.gravar_mensagem(**campos)
         except Exception:
             log.exception("falha ao gravar a parte enviada no turno %s", campos.get("id_turno"))
 
@@ -3393,12 +3412,15 @@ class Atendimento:
     ESPERA_RETOMAR_ENVIO_S = 90
     JANELA_DO_ECO_MIN = 15                                # eco de parte sem confirmação: até 15 min depois
 
-    async def _eco_ja_chegou(self, lead: Lead, texto: str | None, url: str | None) -> str | None:
+    async def _eco_ja_chegou(self, lead: Lead, texto: str | None, url: str | None, previa: str | None = None) -> str | None:
         """Parte sem confirmação cujo eco (MESSAGE_SENT, origem API) chegou antes e foi gravado como 'automacao':
-        devolve o id dele (a parte é gravada com esse id e a linha vira da IA)."""
+        devolve o id dele (a parte é gravada com esse id e a linha vira da IA). Mídia gravada antes do envio (previa): o
+        eco pode já ter posto o id nela."""
         if not (buscar := getattr(self.repo, "eco_sem_dono", None)):
             return None
         try:
+            if previa and (id_do_eco := await self.repo.id_do_eco_na_previa(previa)):     # type: ignore[attr-defined]
+                return id_do_eco
             return await buscar(lead.id, texto=texto, url_midia=url, minutos=self.JANELA_DO_ECO_MIN)
         except Exception:                                    # reconciliar é um extra: nunca derruba o envio
             log.exception("falha ao procurar o eco da parte sem confirmação do lead %s", lead.id)

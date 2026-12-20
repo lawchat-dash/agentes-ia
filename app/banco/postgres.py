@@ -559,6 +559,21 @@ class RepositorioPostgres:
             enviada_em, situacao_envio, erro)
         return _texto(id_mensagem)
 
+    async def trocar_previa_da_midia(self, previa, *, lead, autor, tipo, texto, texto_extraido, url_midia, enviada_em,
+                                     id_externo, id_turno=None, situacao_envio="enviada", erro=None):
+        """Resultado do envio de uma mídia que já estava na conversa como 'pendente' (pipeline._midia_antes_do_envio): a
+        linha prévia dá lugar à definitiva, numa transação só. Eco que já pôs o id na prévia: fica como está."""
+        async with self._pool.acquire() as conexao, conexao.transaction():
+            if await conexao.fetchval("delete from agentesia_mensagens where id = $1::uuid and id_externo is null returning id",
+                                      previa) is None:
+                return previa
+            return _texto(await conexao.fetchval(
+                _GRAVAR_MENSAGEM_DA_IA, lead.id_escritorio, lead.id, id_turno, id_externo, autor, tipo, texto, texto_extraido,
+                url_midia, enviada_em, situacao_envio, erro))
+
+    async def id_do_eco_na_previa(self, previa) -> str | None:
+        return await self._pool.fetchval("select id_externo from agentesia_mensagens where id = $1::uuid", previa)
+
     async def importado_sem_resposta_da_ia(self, id_lead, id_turno) -> bool:
         """Lead trazido de fluxo antigo (origem.importado_de) que ainda não teve resposta desta IA em produção (fora o
         turno `id_turno`, o atual): o primeiro turno dele aqui faz a entrada que o lead novo faz (etiqueta e equipe)."""
