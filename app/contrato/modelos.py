@@ -30,10 +30,15 @@ def normalizar(m: dict[str, Any]) -> dict[str, Any] | None:
     id_modelo = str(m.get("id_modelo") or "").strip()
     if not id_modelo:
         return None
+    # O padrão da LawChat só entra quando 'mapeamento' não veio (None). Lista vazia é "nenhuma variável ligada" e fica vazia:
+    # antes ela gravava ligações que ninguém fez. Na geração, modelo com lista vazia segue usando o padrão (app/acoes.py).
+    ligacoes = m.get("mapeamento")
+    if ligacoes is None:
+        ligacoes = cdados.MAPEAMENTO_PADRAO
     # O nome da variável fica como está no modelo (pode ter espaço: "{{ Estado}}"); só a linha vazia sai.
     mapeamento = [{"variavel": str(x.get("variavel") or "").strip("\r\n\t"), "campo": str(x.get("campo") or ""),
                    **({"valor": str(x.get("valor") or "")} if x.get("campo") == "@fixo" else {})}
-                  for x in m.get("mapeamento") or cdados.MAPEAMENTO_PADRAO if str(x.get("variavel") or "").strip()]
+                  for x in ligacoes if str(x.get("variavel") or "").strip()]
     if any(x["campo"] not in CAMPOS_VALIDOS for x in mapeamento):
         raise ModeloInvalido("Há variável ligada a um campo desconhecido.")
     return {"id_modelo": id_modelo, "nome": str(m.get("nome") or id_modelo)[:120], "padrao": bool(m.get("padrao")),
