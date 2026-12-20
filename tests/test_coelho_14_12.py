@@ -97,7 +97,7 @@ def test_recorte_que_tira_tudo_sem_reserva_manda_a_resposta_original(monkeypatch
     """14/12 (5 leads): o recorte tirou a única pergunta, a reserva já tinha sido usada e a resposta saiu vazia."""
     original = [{"tipo": "texto", "texto": "Você já tem advogado cuidando desse pedido do BPC?"}]
     tentativa = turno._Tentativa(resposta={}, mensagens=original, destino="", erros=[],
-                                 guardas=[turno._Guarda("pergunta_de_dado_informado", "x")], contexto={})
+                                 guardas=[turno._Guarda("advogado_negado", "x")], contexto={})
     monkeypatch.setattr(turno, "_recortar", lambda *a, **k: ([], ["Você já tem advogado cuidando desse pedido do BPC?"]))
     monkeypatch.setattr(turno, "_pergunta_de_reserva", lambda *a, **k: "")
     e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", novas=["oi"], historico=[], fatos={})

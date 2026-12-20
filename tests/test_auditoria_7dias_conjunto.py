@@ -90,12 +90,14 @@ async def test_recusa_na_coleta_nao_recebe_pedido_de_cpf():
     assert not any("cpf" in normalizar(q) for q in perguntas)
 
 
-async def test_relato_longo_com_depois_ainda_ganha_a_pergunta():
-    """"Depois do acidente" no relato não é adiar: a conversa não pode parar."""
+async def test_relato_longo_com_depois_ainda_pede_a_pergunta():
+    """"Depois do acidente" no relato não é adiar: a IA recebe o conselho de perguntar. Se ela insiste, sai como ela
+    escreveu (dono, 20/12: "a IA manda no final")."""
     for fala in ("depois do acidente fiquei mancando", "Eu caí da moto indo pro trabalho e depois que tirei o gesso a perna "
                  "ficou dura, não dobra direito até hoje"):
-        _, perguntas = await _turno(fala, "Sinto muito por tudo isso.", fatos={"acidente_ano": 2023})
-        assert len(perguntas) == 1, fala
+        saida, perguntas = await _turno(fala, "Sinto muito por tudo isso.", fatos={"acidente_ano": 2023})
+        assert "sem_pergunta_no_fim" in {g["codigo"] for g in saida.reprovacoes[0]}, fala
+        assert perguntas == [], fala
 
 
 async def test_passagem_sem_pergunta_obrigatoria_faz_uma_pergunta_so():
@@ -107,7 +109,8 @@ async def test_passagem_sem_pergunta_obrigatoria_faz_uma_pergunta_so():
 
 
 async def test_completo_convida_uma_vez_e_passa():
-    saida, perguntas = await _turno("Não tenho advogado", "Entendi, obrigada por me contar.", fatos=FATOS,
+    """A resposta vazia ("Certo.") ganha o convite; a IA que convida com tudo respondido leva a passagem junto."""
+    saida, perguntas = await _turno("Não tenho advogado", "Certo.", fatos=FATOS,
                                     historico=[_ia("Você já tem advogado cuidando desse pedido?")])
     assert perguntas == ["Posso te explicar como funciona o Auxílio-Acidente?"] and saida.etapa_depois == "closer"
 

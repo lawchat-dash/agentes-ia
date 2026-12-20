@@ -1548,6 +1548,10 @@ REGRAS_DE_SITUACAO = {
                          "pergunta e refaça bem simples."),
     "espera": ("O lead pediu um momento (\"estou ouvindo\", \"já te mando\"): \"Fica à vontade, fico no aguardo por aqui "
                "😊\", sem pergunta nova."),
+    "como_dar_entrada": ("O lead quer dar entrada ou perguntou o que precisa fazer: responda de frente, em 1 frase, antes de "
+                         "qualquer outra coisa: quem dá entrada no INSS é o escritório, por aqui mesmo, depois do contrato "
+                         "assinado e dos documentos reunidos. Não prometa resultado nem prazo. Se ele já deu entrada antes, "
+                         "não repita isso. Depois siga o roteiro de onde parou."),
     # Noite 2 (BPC Autismo A07, SM A02, AA A04): a transcrição troca palavras pelo som.
     "audio_do_lead": ("Mensagem marcada [áudio] é transcrição automática e pode trazer palavra trocada pelo som: entenda "
                       "pelo assunto (\"NSS\" = INSS, \"Cate\" = CAT, \"fichada\" = carteira assinada, \"cardíaco único\" = "

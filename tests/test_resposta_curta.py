@@ -255,11 +255,10 @@ async def test_segundo_caso_auxilio_doenca_nao_vira_seguro_e_a_pergunta_nao_se_r
     assert vigentes["auxilio_doenca"] == "nao" and vigentes["sequela"] == "sim"
     assert "seguro_desemprego" not in vigentes and "documentos_rurais" not in vigentes
     enviados = e2e.helena.textos()
-    assert not any("Você comentou que não recebeu" in t for t in enviados)
-    assert enviados.count("Você recebeu auxílio-doença na época do acidente?") == 1
     assert "O acidente gerou alguma sequela ou limitação?" in enviados
-    # A pergunta repetida sai uma vez: pela trava esgotada (bateria real, 30/11) ou pela pergunta já respondida.
-    assert len(await e2e.eventos("pergunta_ja_respondida")) + len(await e2e.eventos("trava_esgotada_recortada")) == 1
+    # 20/12 (dono: "a IA manda no final"): a IA é avisada da pergunta repetida e, se a mantém, o motor não corta.
+    assert await e2e.eventos("trava_pergunta_de_dado_informado") or await e2e.eventos("trava_pergunta_respondida_de_novo")
+    assert not await e2e.eventos("pergunta_ja_respondida") and not await e2e.eventos("trava_esgotada_recortada")
     descartes = {(d["fato"]["chave"], d["fato"]["motivo"]) for d in (
         json.loads(e["detalhe"]) if isinstance(e["detalhe"], str) else e["detalhe"] for e in await e2e.eventos("fato_sem_prova"))}
     assert {("seguro_desemprego", "fora_do_assunto"), ("documentos_rurais", "fora_do_assunto")} <= descartes

@@ -185,11 +185,15 @@ def _textos(saida):
     return [m["texto"] for m in saida.mensagens if m.get("tipo") == "texto"]
 
 
-async def test_resposta_sem_pergunta_com_tudo_respondido_vai_para_o_closer():
-    """O lead qualificado que nunca era convidado: a IA só comenta, nas duas tentativas."""
+async def test_resposta_vazia_com_tudo_respondido_vai_para_o_closer():
+    """O lead qualificado que nunca era convidado: a IA manda só "Certo.", nas duas tentativas. Se ela disse algo e não quis
+    perguntar, sai como está (dono, 20/12)."""
     from tests.test_coelho_14_12 import resposta
     historico = [_lead("Sofri um acidente"), _ia("Como foi?"), _lead("caí da moto"), _ia(PERGUNTOU_ADVOGADO)]
-    muda = resposta("O seu joelho ficou com limitação depois da queda.")
+    comenta = resposta("O seu joelho ficou com limitação depois da queda.")
+    saida = await _turno([comenta, comenta], ["Não"], historico, COMPLETO)
+    assert _textos(saida) == ["O seu joelho ficou com limitação depois da queda."] and saida.etapa_depois != "closer"
+    muda = resposta("Certo.")
     saida = await _turno([muda, muda], ["Não"], historico, COMPLETO)
     assert saida.etapa_depois == "closer"
     assert _textos(saida)[-1] == CONVITE_AA and any("Maravilha" in t for t in _textos(saida))

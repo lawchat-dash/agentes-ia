@@ -390,6 +390,7 @@ async def test_b7_turno_que_quebra_antes_do_envio_desfaz_etapa_e_fatos(monkeypat
                  extrai([("aposentado", "nao", "na verdade não sou"), ("tem_advogado_no_caso", "nao", "não tenho"),
                          ("sequela", "sim", "fiquei com sequela")])]
     atendimento, repo, helena = montar(extracoes, [resposta("Entendi. Você tem advogado?"),
+                                                   resposta("Você já é aposentado hoje?"),      # 20/12: refaz pelo conselho
                                                    resposta("Certo!", FRASES["closer"], transferir="closer")])
     await conversa(atendimento, "sou aposentado")
     lead = lead_de(repo)

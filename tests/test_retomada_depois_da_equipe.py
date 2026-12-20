@@ -78,7 +78,8 @@ def test_recusou_os_dados_nao_recebe_outro_pedido_de_dado():
             {"tipo": "texto", "texto": "Entendo o seu receio. Os dados ficam protegidos. Qual é o CPF do Lucca?"},
             {"tipo": "texto", "texto": "Agora me passa seu nome completo, por favor?"}]
     final = turno._sem_pedir_dados(entrada, saida, msgs, "contratos")
-    assert [m.get("texto") for m in final] == [None, "Entendo o seu receio. Os dados ficam protegidos.", turno.PERGUNTA_DO_RECEIO]
+    assert [m.get("texto") for m in final] == [None, "Entendo o seu receio. Os dados ficam protegidos."]
+    assert [m["texto"] for m in turno._sem_pedir_dados(entrada, saida, msgs[2:], "contratos")] == [turno.PERGUNTA_DO_RECEIO]
     assert turno._pergunta_de_reserva(entrada, saida, True, True) == turno.PERGUNTA_DO_RECEIO
 
 

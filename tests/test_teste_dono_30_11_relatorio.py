@@ -68,7 +68,9 @@ def test_pergunta_de_licenca_nao_segura_a_passagem():
     mensagens = [{"tipo": "texto", "texto": "Posso te explicar como funciona o Salário-Maternidade?"}]
     assert turno._segurar_transferencia(entrada, saida, "closer", mensagens, papeis, "sdr") == "closer"
     outra = [{"tipo": "texto", "texto": "Você trabalhava de carteira assinada quando o bebê nasceu?"}]
-    assert turno._segurar_transferencia(entrada, saida, "closer", outra, papeis, "sdr") == ""
+    assert turno._pergunta_aberta_sem_a_frase(outra, "closer", papeis)            # 20/12: conselho; a IA decide
+    assert not turno._pergunta_aberta_sem_a_frase(mensagens, "closer", papeis)
+    assert turno._segurar_transferencia(entrada, saida, "contratos", outra, {"contratos": papeis["closer"]}, "sdr") == ""
 
 
 def test_pausa_da_lawchat_religa_pela_etiqueta():

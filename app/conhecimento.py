@@ -55,8 +55,8 @@ REGRA_FONTES = """# FATOS DO ESCRITÓRIO: DE ONDE PODEM VIR
 Valores, porcentagens, prazos, documentos, endereço, horários, regras do benefício e como o escritório trabalha só podem vir de:
 o roteiro desta etapa, DADOS DO ESCRITÓRIO, HONORÁRIOS, FATOS DO SISTEMA ou a BASE DE CONHECIMENTO enviada no turno.
 Se o lead perguntar algo que não está em nenhum desses: não invente, não estime, não use conhecimento geral da
-internet como se fosse do escritório. Diga em 1 frase que vai confirmar com a equipe, volte para a pergunta da etapa
-e preencha "base.sem_resposta" com a pergunta do lead (curta, com as palavras dele).
+internet como se fosse do escritório. Diga em 1 frase que esse detalhe o escritório explica quando cuidar do caso, sem
+prometer retorno nem dizer que vai confirmar com a equipe (ninguém é avisado), volte para a pergunta da etapa e preencha "base.sem_resposta" com a pergunta do lead (curta, com as palavras dele).
 O roteiro manda mais que a base. Use a base em 1 ou 2 frases, com suas palavras, e volte para a etapa.
 Em "base.usados" ponha os números [n] dos trechos da BASE DE CONHECIMENTO que você usou (vazio se nenhum)."""
 
@@ -107,10 +107,13 @@ def precisa_consultar(novas: list[str]) -> bool:
 
 
 def montar_consulta(novas: list[str], ultima_pergunta_ia: str | None = None) -> str:
-    """Falas novas do lead; se forem curtas (< 4 palavras de conteúdo), a última pergunta da IA vem antes para dar o assunto."""
+    """Falas novas do lead; se forem curtas (< 4 palavras de conteúdo), a última pergunta da IA vem antes para dar o assunto.
+    Fala que já é uma pergunta completa vai sozinha (20/12: "tem problema por ser de outra cidade?" levava junto a
+    pergunta da IA e a busca trazia o assunto dela)."""
     fala = " ".join(t.strip() for t in novas if t and t.strip())
     pergunta = (ultima_pergunta_ia or "").strip()
-    if pergunta and len(palavras_de_conteudo(fala)) < 4 and pergunta.endswith("?"):
+    conteudo = len(palavras_de_conteudo(fala))
+    if pergunta and conteudo < 4 and pergunta.endswith("?") and not ("?" in fala and conteudo >= 2):
         return (pergunta[-PERGUNTA_IA_MAXIMA:] + "\n" + fala)[-CONSULTA_MAXIMA:]
     return fala[-CONSULTA_MAXIMA:]
 
@@ -317,7 +320,7 @@ def montar_bloco_fixo(trechos: list[Trecho]) -> str:
     if not trechos:
         return ""
     partes = ["DOCUMENTOS DO ESCRITÓRIO (consulta: use só o que responde à pergunta, com suas palavras; "
-              "o que não estiver aqui, não invente — diga que vai confirmar com a equipe):"]
+              "o que não estiver aqui, não invente — diga que esse detalhe o escritório explica, sem prometer retorno):"]
     for t in trechos:
         partes.append(f"[{t.documento}]\n{t.texto}")
     return "\n\n".join(partes)

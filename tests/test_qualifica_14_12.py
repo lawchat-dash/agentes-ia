@@ -175,7 +175,7 @@ def test_era_crianca_com_o_ano_corrigido_continua_crianca():
     assert not turno._crianca_nao_vale(e, s)
 
 
-async def test_servidora_sem_regime_nao_vai_ao_closer():
+async def test_servidora_sem_regime_a_ia_e_avisada():
     """c7d8f895: "funcionária pública, não tem carteira"; o marido não soube do contracheque e a IA foi ao Closer."""
     pergunta = "Ela estava registrada com carteira assinada (CLT) na época do acidente?"
     modelo = ModeloFalso({"extrator": extrai(("vinculo_na_data", "servidor_estatutario",
@@ -192,8 +192,7 @@ async def test_servidora_sem_regime_nao_vai_ao_closer():
                                     resposta(TROCAS["closer"], "Posso te explicar como funciona?", transferir="closer")]})
     saida = await turno.processar(modelo, entrada(["nao"], fatos=fatos, historico=[
         {"autor": "você", "texto": "Você já tem advogado cuidando desse pedido?"}]))
-    assert saida.etapa_depois in (None, "", "sdr")
-    assert "passagem_barrada_servidor_sem_regime" in tipos(saida)
+    assert "servidor_sem_regime" in {g["codigo"] for g in saida.reprovacoes[0]}      # conselho (dono, 20/12)
     assert "regime próprio" in conteudos(modelo)[0]
 
 
@@ -222,7 +221,7 @@ async def test_desqualificar_sem_motivo_e_sem_explicar_nao_passa():
 
 
 # ---------------------------------------------------------------------------- 3. período de graça
-async def test_nunca_teve_carteira_nao_recebe_a_pergunta_do_seguro():
+async def test_nunca_teve_carteira_a_ia_e_avisada_da_pergunta_do_seguro():
     """320cd4a0: "Não, nunca tive carteira assinada" e "Depois dessa saída, você recebeu seguro-desemprego?"."""
     fatos = {"sequela": "sim", "vinculo_na_data": "empregado_sem_registro", "tem_advogado_no_caso": "nao"}
     pergunta = "Você estava registrado com carteira assinada (CLT) quando o acidente aconteceu?"
@@ -232,7 +231,7 @@ async def test_nunca_teve_carteira_nao_recebe_a_pergunta_do_seguro():
     saida = await turno.processar(modelo, entrada(["Não, nunca tive carteira assinada"], etapa="periododegraca",
                                                   fatos=fatos, historico=[{"autor": "você", "texto": pergunta}]))
     assert saida.fatos_depois.get(turno.MARCA_SEM_CARTEIRA_ANTES) is True
-    assert not any("seguro" in t.lower() for t in textos(saida))
+    assert "seguro_sem_carteira" in {g["codigo"] for g in saida.reprovacoes[0]}      # conselho (dono, 20/12)
     assert "Não pergunte de saída do emprego nem de seguro-desemprego" in conteudos(modelo)[0]
 
 
