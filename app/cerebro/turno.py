@@ -1886,7 +1886,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 repeticao_barrada = True
                 orientacao = ORIENTACAO_JA_RESPONDIDA.format(prova=verificacao.prova[:200],
                                                              pergunta=verificacao.pergunta[:200])
-                if proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico):
+                if proxima := (_proximo_passo_do_roteiro(entrada, saida, produto, etapa)
+                               or _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico)):
                     # 14/12 (Coelho 7e3b782e): sem saber qual era a próxima, a IA juntou "me diz seu nome" com "na época
                     # do acidente" e perguntou "qual era o seu nome na época do acidente?".
                     orientacao += f" A próxima pergunta é: \"{proxima}\""
@@ -1958,6 +1959,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     resposta, mensagens, destino = escolhida.resposta, escolhida.mensagens, escolhida.destino
     mensagens = _sem_o_barrado(entrada, saida, escolhida, tentativas, sistema, "zapsign" in acoes, produto, etapa)
     mensagens = _com_midia_da_1a_tentativa(saida, mensagens, escolhida, tentativas, permitidas, ja_enviadas, etapa)
+    if (not destino and etapa in ("sdr", "periododegraca") and not resposta.get("notificacao")
+            and any(g.codigo == "sem_pergunta_no_fim" for g in escolhida.guardas)
+            and not any("?" in str(t) for t in entrada.novas)
+            and _sem_pergunta_no_fim(mensagens, etapa, destino, "", saida.fatos_depois, entrada.novas)
+            and (passo := _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens))):
+        # 20/12: a IA terminou sem pergunta nas duas tentativas e a conversa parava ali (lead com tudo respondido que
+        # nunca era convidado). Vai o próximo passo do roteiro.
+        mensagens = list(mensagens) + [{"tipo": "texto", "texto": passo}]
+        saida.eventos.append(_evento("proximo_passo_completado", "info", "lawchat",
+                                     "A resposta da IA terminou sem pergunta mesmo depois da correção; foi o próximo passo "
+                                     "do roteiro.", etapa=etapa, pergunta=passo[:200]))
     if etapa in ("sdr", "periododegraca"):
         mensagens = _sem_preco_sem_pergunta(entrada, saida, mensagens)
     if etapa == "closer" and _familia(produto) == "auxilio_acidente":
@@ -2153,13 +2165,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         mensagens = _so_frases_sem_pergunta(mensagens) or [{"tipo": "texto", "texto": DESPEDIDA_DA_ESPERA}]
     if not destino and etapa in ("sdr", "periododegraca") and not saida.contexto.get("so_despedida") \
             and not saida.contexto.get("pausa_temporaria") and _resposta_vazia(mensagens, saida.fatos_depois):
-        proxima = (_proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico) if etapa == "sdr" else None) \
+        proxima = _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens) \
+            or (_proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico) if etapa == "sdr" else None) \
             or (PERGUNTA_DA_SAIDA_DO_EMPREGO if etapa == "periododegraca"
                 and saida.fatos_depois.get("demissao_ano") in (None, "") else TEXTO_SEM_O_BARRADO)
         mensagens = mensagens + [{"tipo": "texto", "texto": proxima}]
         saida.eventos.append(_evento("resposta_vazia_completada", "info", "lawchat",
                                      "A resposta da IA não tinha conteúdo nem pergunta; foi a próxima pergunta do roteiro.",
                                      etapa=etapa))
+    if not destino and "closer" in destinos and _convidou_e_esta_pronto(entrada, saida, produto, mensagens, etapa):
+        destino = "closer"
+        resposta = {**resposta, "transferir_para": "closer"}
+        saida.eventos.append(_evento("closer_pelo_convite", "info", "lawchat",
+                                     "Qualificação completa e o convite para explicar o benefício na resposta: o lead foi "
+                                     "para o Closer junto, como manda o roteiro.", etapa=etapa))
     if destino == "closer" and "saida_depois_do_acidente" in persistentes:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
@@ -2492,6 +2511,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_anuncio_orfao(entrada, saida, escolhida.mensagens, mensagens, destino, etapa,
                                    str(resposta.get("ferramenta") or ""), "zapsign" in acoes, produto,
                                    bool(do_lead.get("outro_produto")))
+    if not destino and "closer" in destinos and any(e.get("tipo") == "pergunta_depois_do_recorte" for e in saida.eventos) \
+            and _convidou_e_esta_pronto(entrada, saida, produto, mensagens, etapa):
+        destino = "closer"                       # o convite entrou só agora, no lugar do que os filtros tiraram
+        resposta = {**resposta, "transferir_para": "closer"}
     if entrada.novas_antes_da_pergunta:
         mensagens = _sem_retomar_a_pergunta(entrada, mensagens)
     saida.mensagens = [m if m["tipo"] == "midia" else p for m in mensagens
@@ -5983,7 +6006,7 @@ ORIENTACAO_DATA_DO_PERIODO = (
     "No Período de Graça a conta precisa das datas e falta uma. Não passe para o Closer nem diga que dá para ajudar: deixe "
     "transferir_para vazio e pergunte só isso: \"{pergunta}\"")
 _PERGUNTOU_A_SAIDA = re.compile(
-    r"\bultim[ao] (?:vez|emprego)\b.{0,60}\bcarteira\b|\bantes do acidente\b.{0,60}\btrabalh\w* de carteira\b|"
+    r"\bultim[ao] (?:vez|emprego)\b.{0,60}\bcarteira\b|"
     r"\b(?:quando|que mes|que ano|mes e (?:o )?ano|quanto tempo)\b.{0,50}\b(?:saiu|saida|tinha saido|demitid\w*|demissao)\b")
 _NAO_LEMBRA_O_MES = re.compile(r"\bso (?:me )?(?:lembro|sei)\b.{0,12}\bano\b|\bnao (?:me )?(?:lembro|sei|recordo)\b.{0,20}\bmes\b|"
                                r"\bmes\b.{0,20}\bnao (?:me )?(?:lembro|sei|recordo)\b")
@@ -5991,6 +6014,22 @@ _DISSE_TEMPO_SEM_CARTEIRA = re.compile(
     rf"\b{_NUMERO_DITO} (?:mes(?:es)?|anos?|dias?|semanas?)\b.{{0,25}}\b(?:sem carteira|desempregad\w*|sem registro|parad[oa]|"
     rf"(?:tinha|havia) saido|que (?:eu )?sai|antes do acidente)\b|\b(?:desempregad\w*|(?:tinha|havia) saido|sem carteira)\b"
     rf".{{0,30}}\b(?:ha|fazia|uns|tinha) (?:uns )?{_NUMERO_DITO} (?:mes(?:es)?|anos?|dias?|semanas?)\b")
+
+
+_PERGUNTOU_SE_TEVE_CARTEIRA = re.compile(r"\bantes do acidente\b.{0,60}\btrabalh\w* de carteira\b|"
+                                         r"\btrabalh\w* de carteira\b.{0,40}\bantes do acidente\b")
+
+
+def _negou_carteira_antes(entrada: Entrada) -> bool:
+    conversa = [(m.get("autor"), str(m.get("texto") or "")) for m in entrada.historico or []]
+    conversa += [("lead", str(t)) for t in entrada.novas or []]
+    for i, (autor, texto) in enumerate(conversa):
+        if autor == "lead" or not any(_PERGUNTOU_SE_TEVE_CARTEIRA.search(normalizar_texto(q)) for q in _PERGUNTA.findall(texto)):
+            continue
+        resposta = next((normalizar_texto(t) for a, t in conversa[i + 1:] if a == "lead" and t.strip()), "")
+        if re.match(r"(?:nao|nunca|n)\b", resposta):
+            return True
+    return False
 
 
 def _falta_no_periodo_de_graca(entrada: Entrada, saida: Saida) -> str | None:
@@ -6015,7 +6054,12 @@ def _falta_no_periodo_de_graca(entrada: Entrada, saida: Saida) -> str | None:
     sabe_o_tempo = fatos.get("demissao_meses_antes_do_acidente") not in (None, "") \
         or str(fatos.get("demissao_ha_muitos_anos") or "") == "sim" or bool(_DISSE_TEMPO_SEM_CARTEIRA.search(falas))
     if not sabe_o_tempo and not ano_saida:
-        return None if any(_PERGUNTOU_A_SAIDA.search(q) for q in perguntas) else PERGUNTA_SAIDA_DO_PERIODO
+        # 19/12 (Cleyton aa0d7a99): "antes do acidente, você chegou a trabalhar de carteira assinada?" -> "Em outro serviço
+        # sim". É pergunta de sim ou não, não a da data: só encerra o assunto quando o lead diz que nunca teve carteira.
+        if any(_PERGUNTOU_A_SAIDA.search(q) for q in perguntas) or fatos.get(MARCA_SEM_CARTEIRA_ANTES) \
+                or _negou_carteira_antes(entrada):
+            return None
+        return PERGUNTA_SAIDA_DO_PERIODO
     if not sabe_o_tempo and ano_acidente and 0 <= ano_acidente - ano_saida <= 3:
         if fatos.get("demissao_mes") in (None, "") \
                 and not ja_perguntou(r"\bmes\b", menos=r"\bmes e (?:o )?ano\b|\bacidente\b|\bpor mes\b"):
@@ -12557,7 +12601,23 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
                 m.get("tipo") == "texto" and _RESUMO_DO_CONTRATO.search(str(m.get("texto") or "")) for m in atuais or []):
             return ""
         return "Posso te mostrar o resumo dos dados para você conferir?"
-    if proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico):
+    if etapa == "closer" or _familia(produto) in _FAMILIAS_COM_PROXIMO_PASSO:
+        passo = _proximo_passo_do_roteiro(entrada, saida, produto, etapa, atuais)
+        # Sem próximo passo certo (motivo de desqualificar, recusa, dúvida em aberto): o texto da IA vai sem enchimento.
+        if not passo and not com_texto and _recusou_ou_vai_pensar(entrada):
+            return _uma_vez(entrada, TEXTO_SEM_PRESSA) or ""
+        if passo or com_texto or etapa == "closer":
+            return passo or ""
+        # Sem texto nenhum e com um motivo de desqualificar anotado: a confirmação do motivo (uma vez), nunca a genérica.
+        from app.cerebro import catalogo
+        motivo = catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois)
+        if motivo and motivo[0] in PERGUNTA_DO_MOTIVO:
+            confirma = (PERGUNTA_ASSINOU_COM_ADVOGADO if motivo[0] == "tem_advogado_no_caso"
+                        else "Só pra eu não errar: " + PERGUNTA_DO_MOTIVO[motivo[0]])
+            if not _a_casa_ja_disse(entrada, confirma):
+                return confirma
+        return "" if _a_casa_ja_disse(entrada, TEXTO_SEM_O_BARRADO) else TEXTO_SEM_O_BARRADO
+    elif proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico):
         return proxima
     reserva = TEXTO_SEM_O_BARRADO.split("! ", 1)[-1]
     ja = normalizar_texto(" ".join(str(m.get("texto") or "") for m in entrada.historico or []
@@ -12609,6 +12669,12 @@ _ASSUNTO_DA_RESERVA: dict[str, re.Pattern[str]] = {
 }
 
 
+_PERGUNTA_AO_PROPRIO = {
+    "recebe_beneficio": "Você já recebe algum benefício do INSS hoje, como BPC, aposentadoria ou pensão?",
+    "pessoas_na_casa": "Quantas pessoas moram na sua casa, contando com você?",
+}
+
+
 def _ia_ja_perguntou(chave: str, historico: list[dict[str, Any]] | None) -> bool:
     padrao = _ASSUNTO_DA_RESERVA.get(chave)
     if padrao is None:
@@ -12628,8 +12694,294 @@ def _proxima_pergunta_do_sdr(produto: Any, etapa: str, fatos: dict[str, Any],
     lista = _PROXIMAS_DO_SDR.get("bpc" if _e_bpc(familia) and familia != "reativacao_bpc" else familia)
     for chaves, pergunta in lista or ():
         if all(fatos.get(c) in (None, "") for c in chaves) and not _ia_ja_perguntou(chaves[0], historico):
-            return pergunta
+            # Elson 68280ae0 (16/12): "Quem vai receber já recebe...?" para quem pede para si.
+            return _PERGUNTA_AO_PROPRIO.get(chaves[0], pergunta) if fatos.get("beneficiario_relacao") == "proprio" else pergunta
     return None
+
+
+# Auditoria de 13 a 19/12 (1.756 leads): "Tem mais alguma coisa sobre o seu caso que você queira me contar?" saiu 120 vezes
+# e "Posso seguir com o próximo passo do seu caso?" 63, no lugar do passo que faltava: o lead respondia "Sim", "Não" ou
+# "Tipo o quê?" e a conversa não andava. A reserva agora é sempre o próximo passo do roteiro, pelo que já foi dito.
+_FAMILIAS_COM_PROXIMO_PASSO = ("auxilio_acidente", "bpc_infantil", "bpc_idoso", "bpc_geral")
+TEXTO_SEM_PRESSA = "Sem problema! Se quiser seguir, é só me chamar aqui."
+PERGUNTA_ASSINOU_COM_ADVOGADO = ("Só pra eu não errar: você chegou a assinar contrato ou procuração com algum advogado para "
+                                 "esse pedido?")
+PERGUNTA_SEQUELA_DE_NOVO = "Só pra eu não errar: depois do acidente ficou alguma dor, perda de força ou dificuldade, mesmo que leve?"
+PERGUNTA_VINCULO_DE_NOVO = "Só pra eu não errar: no dia do acidente você estava com a carteira assinada ou sem registro?"
+PERGUNTA_ANO_DA_SAIDA = "Só pra eu conferir: em que ano, mais ou menos, você saiu do seu último emprego de carteira assinada?"
+PERGUNTA_BENEFICIO_DE_NOVO = ("Só pra eu não errar: quem vai receber tem hoje algum benefício do INSS caindo na conta, como "
+                              "aposentadoria ou pensão?")
+PERGUNTA_DO_LAUDO = "Já tem algum laudo ou relatório que fale da condição de saúde? Se ainda não tiver, tudo bem."
+PERGUNTA_DO_CADUNICO = "A família tem o CadÚnico, o cadastro do CRAS, atualizado?"
+_RESPOSTA_NAO = re.compile(r"^(?:(?:oi|olha|bom dia|boa tarde|boa noite)\s+)?(?:(?:ainda|por enquanto) )?(?:nao|n|nunca|nenhum|"
+                           r"negativo|nada)\b|^(?:to |estou )?sem advogado\b")
+_CITA_ADVOGADO = re.compile(r"\b(?:a[dv]?[ei]?vogad|devogad|doutor|escritorio|defensor|procurac|contrato|processo)\w*|"
+                            r"\b(?:ele|ela|outro|outra)\b(?! (?:beneficio|auxilio|coisa))")
+_RECUSA_OU_PENSA = re.compile(
+    r"\bnao (?:quero|tenho (?:mais )?interesse|vou querer)\b|\bsem interesse\b|\bvou (?:pensar|esperar|aguardar|"
+    r"(?:falar|conversar|ver) com)\b|\bja fechei\b|\b(?:insistent\w*|insistenci\w*|para de (?:mandar|insistir))\b|"
+    r"\b(?:advogado do estado|defensoria)\b|\bvou (?:deixar|continuar|ficar|seguir) com\b|\b(?:ainda )?(?:estou|to) "
+    r"(?:decidindo|pensando)\b|\bvirada d[eo] ano\b|\b(?:ano|mes) que vem\b|\bpassar (?:esse |o |seu )?contato\b|"
+    r"\bpassar (?:pra|para) (?:ela|ele)\b")
+
+
+def _recusou_ou_vai_pensar(entrada: Entrada) -> bool:
+    """O lead recusou, reclamou da insistência ou vai falar com alguém (Elson 6d433465 e 1736b722, Fernando 3c97bf49):
+    a pergunta de seguir não entra."""
+    from app.followup import agente as followup
+
+    if any(followup.recusa_na_fala(str(t)) for t in entrada.novas or []):
+        return True
+    novas = normalizar_texto(" ".join(map(str, entrada.novas or [])))
+    return bool(_RECUSA_OU_PENSA.search(novas) or _LEAD_DESISTIU.search(novas))
+
+
+def _a_casa_ja_disse(entrada: Entrada, texto: str) -> bool:
+    alvo = normalizar_texto(texto)[:60]
+    return any(m.get("autor") != "lead" and alvo in normalizar_texto(str(m.get("texto") or ""))
+               for m in entrada.historico or [])
+
+
+def _uma_vez(entrada: Entrada, pergunta: str) -> str | None:
+    return None if _a_casa_ja_disse(entrada, pergunta) else pergunta
+
+
+def _convite_do_closer(produto: Any) -> str:
+    return f"Posso te explicar como funciona {_NOME_DO_BENEFICIO.get(_familia(produto), 'o benefício')}?"
+
+
+def _falta_do_advogado(entrada: Entrada, saida: Saida) -> str | None:
+    """"" = respondido que não tem; pergunta = falta saber; None = não dá para convidar. O "não" que não virou fato vale
+    como resposta (Coelho, 11/12: não perguntar de novo); "tinha um mas ele deu por encerrado", "advogada sumiu" e "já
+    fechei com outro" (Viana 45f5c908, Meire 1ae8603d, Coelho d64e4570) pedem uma confirmação só."""
+    valor = str(saida.fatos_depois.get("tem_advogado_no_caso") or "")
+    if valor == "nao":
+        return ""
+    if valor == "sim":
+        return None
+    conversa = [(m.get("autor"), str(m.get("texto") or "")) for m in entrada.historico or []]
+    conversa += [("lead", str(t)) for t in entrada.novas or []]
+    feitas = [i for i, (autor, texto) in enumerate(conversa) if autor != "lead" and any(
+        _PERGUNTA_DO_ADVOGADO.search(normalizar_texto(q)) or "com algum advogado" in normalizar_texto(q)
+        for q in _PERGUNTA.findall(texto))]
+    if not feitas:
+        return "Você já tem advogado cuidando desse pedido?"
+    respostas = []
+    for autor, texto in conversa[feitas[-1] + 1:]:
+        if autor == "lead":
+            respostas.append(normalizar_texto(texto))
+        elif respostas:
+            break
+    respostas = [r for r in respostas if r]
+    if respostas and any(_RESPOSTA_NAO.search(r) for r in respostas) and not any(
+            _CITA_ADVOGADO.search(re.sub(r"\b(?:nao|sem)\b.{0,15}\badvogad\w*", " ", r)) for r in respostas):
+        return ""
+    return _uma_vez(entrada, PERGUNTA_ASSINOU_COM_ADVOGADO)
+
+
+def _falta_para_o_closer(entrada: Entrada, saida: Saida, produto: Any, etapa: str) -> str | None:
+    """O que falta para convidar o lead para o Closer, no SDR ou no Período de Graça: a pergunta que falta, "" quando está
+    tudo respondido e nada desqualifica, ou None quando não é hora de convidar. Usa as mesmas contas das travas da
+    passagem: o convite do motor nunca passa na frente delas."""
+    from app.cerebro import catalogo
+
+    fatos, familia = saida.fatos_depois, _familia(produto)
+    config = getattr(produto, "config", {}) or {}
+    if (catalogo.motivo_de_desqualificar(config, fatos) or fatos.get(MARCA_DESQ_A_CONFIRMAR)
+            or saida.contexto.get("desqualificacao_no_closer") or fatos.get(MARCA_SERVIDOR_SEM_REGIME)
+            or fatos.get(MARCA_ACIDENTE_CRIANCA) or "outro_beneficio" in saida.sinais
+            or _equipe_disse_que_nao_segue(entrada) or _nao_entendeu(entrada)):
+        return None
+    if _assinou_com_outro_advogado(entrada) and str(fatos.get("tem_advogado_no_caso") or "") != "nao":
+        return None
+    if fatos.get(MARCA_OUTRO_ESCRITORIO):
+        return _uma_vez(entrada, PERGUNTA_OUTRO_ESCRITORIO)
+    if (advogado := _falta_do_advogado(entrada, saida)) == PERGUNTA_ASSINOU_COM_ADVOGADO:
+        return advogado                  # o lead acabou de falar de um advogado sem dizer se ele cuida do caso
+    if etapa == "sdr" and (proxima := _proxima_pergunta_do_sdr(produto, etapa, fatos, entrada.historico)):
+        return proxima
+    if familia == "auxilio_acidente":
+        return _falta_para_o_closer_auxilio(entrada, saida, produto, etapa)
+    return _falta_para_o_closer_bpc(entrada, saida, produto) if etapa == "sdr" else None
+
+
+def _falta_para_o_closer_auxilio(entrada: Entrada, saida: Saida, produto: Any, etapa: str) -> str | None:
+    fatos = saida.fatos_depois
+    if _doenca_sem_acidente(entrada):
+        return None
+    if _causa_nao_confirmada(entrada):
+        return _uma_vez(entrada, PERGUNTA_DA_CAUSA)
+    vinculo, especial = str(fatos.get("vinculo_na_data") or ""), _segurado_especial(entrada, saida)
+    if etapa == "periododegraca":
+        if _saida_depois_do_acidente(fatos):
+            return _uma_vez(entrada, PERGUNTA_SAIDA_DO_PERIODO)
+        if falta := _falta_no_periodo_de_graca(entrada, saida):
+            return falta
+        if vinculo != "clt" and not especial and not _ano(fatos.get("demissao_ano")) \
+                and fatos.get("demissao_meses_antes_do_acidente") in (None, "") \
+                and str(fatos.get("demissao_ha_muitos_anos") or "") != "sim" \
+                and (str(fatos.get("auxilio_doenca") or "") != "sim" or vinculo == "mei_autonomo_ci") \
+                and not fatos.get(MARCA_SEM_CARTEIRA_ANTES) and not _negou_carteira_antes(entrada) \
+                and not _lead_nao_sabe(entrada):
+            # Alves cbf8cc9c: a IA perguntou a saída e ele contou o nome da empresa. Sem a data não há conta: outra vez só.
+            return _uma_vez(entrada, PERGUNTA_ANO_DA_SAIDA)
+        pelo_auxilio = str(fatos.get("auxilio_doenca") or "") == "sim" and vinculo != "mei_autonomo_ci"
+        cobertura = contexto.cobertura_na_data_do_acidente(fatos, _regras_do_periodo(entrada, produto))
+        # "falta_seguro": já foi perguntado e o lead não sabe; o roteiro manda seguir (a equipe confere no CNIS).
+        if not (vinculo == "clt" or especial or pelo_auxilio or (cobertura and cobertura[0] in ("dentro", "falta_seguro"))):
+            return None
+    else:
+        if fatos.get("sequela") in (None, ""):
+            return _uma_vez(entrada, PERGUNTA_SEQUELA_DE_NOVO)
+        if _sem_vinculo_na_data_pelo_lead(entrada, saida) and not especial:
+            # Alves cbf8cc9c e 7a8a312d, Cláudio 18c77ff0: faltava a saída do emprego e saiu "Tem mais alguma coisa?".
+            return None if fatos.get(MARCA_SEM_CARTEIRA_ANTES) else _falta_no_periodo_de_graca(entrada, saida)
+        if vinculo in ("", "nao_sabe") and not especial:
+            return _uma_vez(entrada, PERGUNTA_VINCULO_DE_NOVO)
+        if (vinculo != "clt" and not especial) or (especial and fatos.get("documentos_rurais") in (None, "")):
+            return None
+    if _falta_o_ano_do_acidente(entrada, saida):
+        return PERGUNTA_ANO_DO_ACIDENTE
+    if fatos.get("documento_medico") in (None, "") and catalogo_sem_documento_desqualifica(produto, saida):
+        return _uma_vez(entrada, PERGUNTA_DOCUMENTO_MEDICO)
+    return _falta_do_advogado(entrada, saida)
+
+
+def _falta_para_o_closer_bpc(entrada: Entrada, saida: Saida, produto: Any) -> str | None:
+    fatos = saida.fatos_depois
+    if (_bpc_para_equipe(produto, fatos) or _fechamento_futuro_bpc(produto, fatos) or _crianca_longe_dos_pais(fatos)
+            or _faixa_da_renda_bpc(produto, fatos) in ("gastos", "acima")
+            or str(fatos.get("pedido_bpc") or "") == "na_justica"
+            or fatos.get("recebe_beneficio") in ("auxilio_doenca", "outro")
+            or (fatos.get("beneficiario_idade") in (None, "") and fatos.get("condicao_saude") in (None, ""))):
+        return None
+    if fatos.get("recebe_beneficio") in (None, ""):
+        return _uma_vez(entrada, PERGUNTA_BENEFICIO_DE_NOVO)
+    if fatos.get("renda_total_reais") in (None, ""):
+        if _RENDA_SEM_MES.search(normalizar_texto(str(fatos.get("renda_casa") or ""))):
+            return _uma_vez(entrada, PERGUNTA_RENDA_DO_MES)
+        if fatos.get("renda_casa") in (None, "") and str(fatos.get("renda_a_conferir") or "") != "sim":
+            # Elson 1b5382ba ("faço faxina"): já perguntada demais ou já reformulada, segue com a renda "a confirmar".
+            if not _renda_perguntada_demais(entrada, produto, [PERGUNTA_RENDA_DO_MES]) \
+                    and not _a_casa_ja_disse(entrada, PERGUNTA_RENDA_DO_MES):
+                return PERGUNTA_RENDA_DO_MES
+    if _falta_pedido_bpc(produto, fatos, entrada):
+        return PERGUNTA_DO_PEDIDO_BPC
+    conversa = normalizar_texto(" ".join([*(str(m.get("texto") or "") for m in entrada.historico or []),
+                                          *map(str, entrada.novas or [])]))
+    idade = _numero(fatos.get("beneficiario_idade"))
+    # Elson 68280ae0 e fb00810e: faltavam o laudo e o CadÚnico. Uma vez cada, e a resposta nunca impede de seguir.
+    if fatos.get("condicao_saude") not in (None, "") and (idade is None or idade < 65) \
+            and not re.search(r"\blaudo\w*|\brelatorio\w*", conversa):
+        return PERGUNTA_DO_LAUDO
+    if not _FALA_DE_CADUNICO.search(conversa):
+        return PERGUNTA_DO_CADUNICO
+    advogado = _falta_do_advogado(entrada, saida)
+    if advogado == "" and str(fatos.get("beneficiario_relacao") or "") == "outro" and (idade is None or idade < 18):
+        return None                      # quem assina pela criança ainda precisa ser confirmado (roteiro)
+    return advogado
+
+
+_PERGUNTOU_A_COLETA = re.compile(r"\b(?:iniciar|comecar) (?:a |com a )?(?:coleta|sua ficha|o seu contrato|seu contrato)\b|"
+                                 r"\bseguir\w* com a (?:sua )?(?:ficha|coleta|contratacao)\b")
+_PERGUNTOU_SE_ENTENDEU_O_BENEFICIO = re.compile(r"\bentende\w*\b.{0,30}\bcomo\b.{0,20}\bfunciona\b")
+_PERGUNTOU_DOS_HONORARIOS = re.compile(r"\b(?:explicar|falar|mostrar)\b.{0,60}\bhonorari")
+_PERGUNTOU_SE_PODE_EXPLICAR = re.compile(r"\bposso (?:te |lhe )?(?:explicar|mostrar)\b.{0,40}\bfunciona\b")
+_EXPLICACAO_NO_NOME = r"como-funciona|explicando"
+PERGUNTA_ENTENDEU_O_BENEFICIO = "Conseguiu entender certinho como funciona o benefício?"
+PERGUNTA_ENTENDEU_OS_HONORARIOS = "Conseguiu entender certinho as condições dos honorários?"
+PERGUNTA_DOS_HONORARIOS = "Posso te explicar de forma simples como funcionam os honorários?"
+PERGUNTA_DA_COLETA = "Podemos iniciar a coleta dos seus dados?"
+PERGUNTA_DA_FICHA = "Posso começar a sua ficha?"
+PERGUNTA_FICOU_CLARO = "Ficou claro pra você?"
+
+
+_NUMEROS_DO_HONORARIO = re.compile(r"%|\bpor cento\b|\b(?:\d+|tres|quatro|cinco|seis) (?:primeir\w+ )?(?:parcelas|salarios|"
+                                   r"beneficios|mensalidades)\b")
+
+
+def _a_casa_mostrou(textos: list[str], midia: str, texto: re.Pattern[str] | None = None) -> bool:
+    """A mídia do roteiro com esse nome (ou o texto com os números) já saiu nessas falas."""
+    for t in textos:
+        if any(re.search(midia, normalizar_texto(m).replace(" ", "-")) for m in re.findall(r"\[[^\]]*\]|https?://\S+", t)):
+            return True
+        if texto is not None and texto.search(str(t).lower() if "%" in t else normalizar_texto(t)) \
+                and _FALA_DE_HONORARIOS.search(normalizar_texto(t)):
+            return True
+    return False
+
+
+def _proximo_passo_do_closer(entrada: Entrada, saida: Saida, produto: Any,
+                             atuais: list[dict[str, Any]] | None) -> str | None:
+    """A próxima etapa do Closer pelo que já foi dito: o benefício, o valor, os honorários e a coleta. Cada pergunta vai uma
+    vez (Elson 9f621a52 e d81f7c19, Alves baeba654, Sousa & Costa b7089438: a etapa certa era a seguinte do roteiro)."""
+    novas = normalizar_texto(" ".join(map(str, entrada.novas or [])))
+    from app.cerebro import catalogo
+
+    if _recusou_ou_vai_pensar(entrada) or _VAI_FAZER_DEPOIS.search(novas) or _se_despediu(list(entrada.novas or [])):
+        return None
+    if _linha_ok_ao_combinado(entrada) or re.fullmatch(
+            r"(?:(?:ok|ta|bom|certo|beleza|entendi|muito|por|tudo|pela|atencao)\s+)*(?:obrigad[oa]|obg|valeu)(?:\s+(?:viu|mesmo|por|"
+            r"tudo|pela|atencao))*", novas.strip()):
+        return None                              # "Ok muito obrigada" depois do combinado não é aceite (Fernando 3c97bf49)
+    if saida.fatos_depois.get(MARCA_OUTRO_ESCRITORIO) or catalogo.motivo_de_desqualificar(
+            getattr(produto, "config", {}) or {}, saida.fatos_depois):
+        return None
+    perguntas = [normalizar_texto(q) for m in entrada.historico or [] if m.get("autor") != "lead"
+                 for q in _PERGUNTA.findall(str(m.get("texto") or ""))]
+    atuais = list(atuais or [])
+    midias = [str(m.get("url") or "").lower() for m in atuais if m.get("tipo") == "midia"]
+    textos = " ".join(str(m.get("texto") or "") for m in atuais if m.get("tipo") == "texto")
+
+    def ja(padrao: re.Pattern[str]) -> bool:
+        return any(padrao.search(q) for q in perguntas)
+
+    da_casa = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") != "lead"]
+    if any("honorari" in u for u in midias):
+        return PERGUNTA_ENTENDEU_OS_HONORARIOS
+    if any(re.search(_EXPLICACAO_NO_NOME, u) for u in midias):
+        return PERGUNTA_ENTENDEU_O_BENEFICIO
+    if re.search(r"[✅✔]", textos):
+        return "Faz sentido pra você?"
+    antes = _a_casa_mostrou(da_casa, r"honorari", _NUMEROS_DO_HONORARIO)
+    if antes or _a_casa_mostrou([textos], r"honorari", _NUMEROS_DO_HONORARIO):
+        if not antes or _nao_entendeu(entrada) or any("?" in str(t) for t in entrada.novas or []):
+            # Dúvida do lead não é aceite, e os honorários escritos só agora esperam a resposta dele: sem pedir a coleta.
+            ultima = normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico or [])))
+            return None if normalizar_texto(PERGUNTA_FICOU_CLARO) in ultima else PERGUNTA_FICOU_CLARO
+        if not ja(_PERGUNTOU_A_COLETA):
+            return PERGUNTA_DA_COLETA
+        return _uma_vez(entrada, PERGUNTA_DA_FICHA)
+    explicado = ja(_PERGUNTOU_SE_ENTENDEU_O_BENEFICIO) or _a_casa_mostrou(da_casa, _EXPLICACAO_NO_NOME)
+    if not explicado and not ja(_PERGUNTOU_SE_PODE_EXPLICAR):
+        return "Posso te explicar como funciona o benefício?"
+    return None if ja(_PERGUNTOU_DOS_HONORARIOS) else PERGUNTA_DOS_HONORARIOS
+
+
+def _proximo_passo_do_roteiro(entrada: Entrada, saida: Saida, produto: Any, etapa: str,
+                              atuais: list[dict[str, Any]] | None = None) -> str | None:
+    """A pergunta que leva ao próximo passo do roteiro (Auxílio-Acidente e BPC; no Closer, todos os produtos)."""
+    if etapa == "closer":
+        return _proximo_passo_do_closer(entrada, saida, produto, atuais)
+    if etapa not in ("sdr", "periododegraca") or _familia(produto) not in _FAMILIAS_COM_PROXIMO_PASSO \
+            or _recusou_ou_vai_pensar(entrada):
+        return None
+    falta = _falta_para_o_closer(entrada, saida, produto, etapa)
+    return _uma_vez(entrada, _convite_do_closer(produto)) if falta == "" else falta
+
+
+def _convidou_e_esta_pronto(entrada: Entrada, saida: Saida, produto: Any, mensagens: list[dict[str, Any]],
+                            etapa: str) -> bool:
+    """A resposta fecha com "Posso te explicar como funciona...?" e a qualificação está completa: a passagem para o Closer
+    vai junto, como manda o roteiro. Sem ela o "sim" do lead caía de novo no SDR e não levava a nada."""
+    from app.cerebro import catalogo
+
+    if etapa not in ("sdr", "periododegraca") or _familia(produto) not in _FAMILIAS_COM_PROXIMO_PASSO \
+            or entrada.novas_antes_da_pergunta or catalogo.portao_ligado(getattr(produto, "config", {}) or {}):
+        return False
+    ultima = normalizar_texto(str(mensagens[-1].get("texto") or "")) if mensagens else ""
+    return bool(_PERGUNTOU_SE_PODE_EXPLICAR.search(ultima)) and "honorari" not in ultima \
+        and _falta_para_o_closer(entrada, saida, produto, etapa) == ""
 
 
 def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tentativas: list["_Tentativa"],

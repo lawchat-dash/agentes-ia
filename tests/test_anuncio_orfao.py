@@ -8,7 +8,7 @@ AUDIO = {"tipo": "midia", "url": "https://x/audio/03-como-funciona-o-bpc-para-a-
 
 
 def _entrada(novas=("Pode sim",), cruzadas=False):
-    return SimpleNamespace(novas=list(novas), novas_antes_da_pergunta=cruzadas, historico=[], fatos_sistema={},
+    return SimpleNamespace(novas=list(novas), novas_antes_da_pergunta=cruzadas, historico=[], fatos_sistema={}, midias_roteiro={}, fatos={},
                            obrigatorios_contrato=None)
 
 
@@ -26,7 +26,7 @@ def test_audio_tirado_leva_o_anuncio_e_a_pergunta_dele_e_vem_o_proximo_passo():
     original = [_t("Claro, vou mandar um áudio que explica direitinho como funciona o BPC para o seu filho."), AUDIO,
                 _t("Conseguiu entender como o benefício funciona?")]
     fim, eventos = _rodar(original, [original[0]])
-    assert [m["texto"] for m in fim] == [turno.TEXTO_SEM_O_BARRADO]
+    assert [m["texto"] for m in fim] == ["Posso te explicar como funciona o benefício?"]   # 20/12: o passo do Closer
     assert "anuncio_sem_midia_retirado" in eventos and "pergunta_depois_do_recorte" in eventos
 
 
@@ -40,7 +40,7 @@ def test_honorarios_anunciados_sem_o_audio():
 def test_claro_vamos_la_sozinho_ganha_o_proximo_passo():
     original = [_t("Claro, vamos lá."), AUDIO, _t("Conseguiu entender como o benefício funciona?")]
     fim, _ = _rodar(original, [original[0]])
-    assert fim[-1]["texto"] == turno.TEXTO_SEM_O_BARRADO and len(fim) == 1
+    assert fim[-1]["texto"] == "Posso te explicar como funciona o benefício?" and len(fim) == 1
 
 
 def test_sem_recorte_nada_muda():
