@@ -211,3 +211,71 @@ def test_abertura_video_apresentacao_resposta_e_pergunta(baloes, esperado):
                                          [VIDEO] + [{"tipo": "texto", "texto": b} for b in baloes])
     assert saida[0] == VIDEO
     assert [m["texto"] for m in saida[1:]] == esperado
+
+
+# ---------------------------------------------------------------------------- lembrete não pula nem repete (dono, 19/12)
+DATA = "Em que mês e ano aconteceu o acidente?"
+PROFISSAO = "Oi! Me conta qual era a sua profissão na época do acidente?"
+ANUNCIO = "Olá! Sofri um acidente e gostaria de saber se possuo direito?"
+
+
+def _casa(t):
+    return {"autor": "ia", "texto": t}
+
+
+@pytest.mark.parametrize("fala", ["[O lead enviou um contato.]", "Voces são de Porto Alegre ?", "Passando dificuldade financeira",
+                                  ANUNCIO])
+def test_lembrete_nao_pula_a_data_do_acidente(fala):
+    h = [_lead(ANUNCIO), _casa(DATA), _lead(fala), _casa(DATA)]
+    assert agente.alvo_da_retomada(h) == ("leve", "")
+    assert "NÃO passe para a próxima" in agente.ponto_da_retomada(h, "sdr")
+    assert agente.desvio_da_retomada([PROFISSAO], h) == "pulou a pergunta que ficou sem resposta"
+    assert agente.reserva_da_retomada(h, "Ana") == "Oi, Ana! Você ainda quer ajuda com o seu caso?"
+    assert agente.reserva_da_retomada(h + [_casa("Oi! Você ainda quer ajuda com o seu caso?")], "") is None
+
+
+def test_lembrete_refaz_a_pergunta_parada():
+    h = [_lead(ANUNCIO), _casa(DATA)]
+    assert agente.desvio_da_retomada([PROFISSAO], h)
+    assert agente.reserva_da_retomada(h, "") == ("Oi! Para eu seguir com o seu caso, só preciso desta resposta: em que mês e ano "
+                                                 "aconteceu o acidente?")
+    for bom in ("Oi! Preciso saber em que mês e ano foi o acidente. Você lembra dessa data?", "Oi! Você ainda quer ajuda?"):
+        assert agente.desvio_da_retomada([bom], h) is None, bom
+    # O lead respondeu a data: o lembrete fala da pergunta seguinte.
+    seguiu = h + [_lead("foi em 2019"), _casa("Qual era a sua profissão na época do acidente?")]
+    assert agente.desvio_da_retomada([PROFISSAO], seguiu) is None
+    # Não lembra da data e a conversa andou: não volta nela.
+    andou = h + [_lead("não lembro"), _casa("Qual era a sua profissão?"), _lead("pedreiro"), _casa("Teve sequela?")]
+    assert agente.alvo_da_retomada(andou) == ("pendente", "Teve sequela?")
+
+
+def test_lembrete_nao_faz_a_mesma_pergunta_pela_terceira_vez():
+    q = "Além do HIV, você tem alguma outra condição de saúde, como depressão ou ansiedade?"
+    h = [_lead("Tenho HIV e passo pelo psiquiatra"), _casa(q), _casa("Oi! " + q)]
+    assert agente.desvio_da_retomada(["Oi! " + q], h) == "a mesma pergunta pela 3ª vez"
+    ficha = "Posso começar a preencher a sua ficha para dar andamento no seu caso?"
+    assert agente.desvio_da_retomada([ficha], [_lead("sim"), _casa(ficha), _casa(ficha)]) is None      # convite volta
+
+
+def test_lembrete_confere_tudo_que_o_lead_ja_disse():
+    sabe = agente.pergunta_o_que_ja_sabe
+    assert sabe(["Oi! O acidente deixou alguma sequela ou limitação?"], {"sequela": "sim"})
+    assert sabe(["Oi! Qual é o seu nome?"], {"nome": "Ana"})
+    assert not sabe(["Você tem algum documento médico que comprove a limitação?"], {"sequela": "sim"})
+    assert not sabe(["Qual foi a última vez que você trabalhou de carteira assinada?"], {"vinculo_na_data": "desempregado"})
+
+
+def test_anuncio_mandado_de_novo_refaz_a_pergunta():
+    h = [_lead(ANUNCIO), _ia(DATA), _ia("Oi! " + DATA)]
+    assert turno._anuncio_de_novo(_ent(h, [ANUNCIO])) == DATA
+    assert turno._pergunta_pela_terceira_vez(_ent(h, [ANUNCIO]), [DATA]) is None
+    assert turno._anuncio_de_novo(_ent(h, ["foi em 2019"])) == ""
+    assert turno._anuncio_de_novo(_ent(h + [_lead("2019")], [ANUNCIO])) == ""
+
+
+def test_mes_passado_ja_diz_o_ano():
+    e = _ent([_ia(DATA)], ["Em novembro", "Mês passado"])
+    e.agora = SEXTA
+    s = turno.Saida(fatos_depois={"acidente_mes": 11})
+    turno._ano_dito_por_extenso(e, s)
+    assert s.fatos_depois["acidente_ano"] == 2026

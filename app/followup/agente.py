@@ -553,6 +553,129 @@ def _calado_desde_as_perguntas(historico: list[dict[str, Any]]) -> bool:
     return sum(1 for t in _da_casa_depois_do_lead(historico) if "?" in t) >= 2
 
 
+# 19/12 (dono; 11 leads de 18 e 19/12: Renata 9411d8de, Viana e2539be1, Baruffi c386138c, Elson b94cd92e): sem a data do
+# acidente (ou sem saber para quem é o benefício), o lembrete já perguntava a profissão, a carteira ou a idade, porque o
+# lead tinha mandado um contato, "Passando dificuldade" ou "Vocês são de Porto Alegre?" no meio. Sem essas duas respostas
+# não há caso: o lembrete volta nelas ou só chama o lead, nunca segue o roteiro.
+_ESSENCIAIS = ("para_quem", "data:acidente")
+_FALOU_DO_TEMPO = re.compile(r"\b(?:nao (?:me )?(?:lembro|sei|recordo)|vou (?:ver|olhar|procurar|confirmar)|passad[oa]|faz|anos?|"
+                             r"mes(?:es)?|semanas?|ontem|hoje)\b|\d")
+
+
+def _essencial_sem_resposta(historico: list[dict[str, Any]]) -> tuple[str, int] | None:
+    """(a pergunta, quantas vezes) que a casa fez sobre para quem é ou a data do acidente e o lead nunca respondeu."""
+    from app.cerebro import insistencia
+
+    primeira = next((_normal(m.get("texto")) for m in historico or [] if m.get("autor") == "lead"), "")
+    for assunto in _ESSENCIAIS:
+        pergunta, vezes = "", 0
+        for m in historico or []:
+            texto = str(m.get("texto") or "")
+            if m.get("autor") in _AUTORES_DA_CASA:
+                frases = [f.strip() for f in re.findall(r"[^.!?\n]+\?", texto) if assunto in insistencia.assuntos(f.strip())]
+                if frases:
+                    pergunta, vezes = pergunta or frases[-1][:300], vezes + 1
+            elif vezes and m.get("autor") == "lead" and _normal(texto) != primeira and (
+                    insistencia._respondeu(texto, assunto) or (assunto == "data:acidente" and _FALOU_DO_TEMPO.search(_normal(texto)))):
+                break
+            elif m.get("autor") == "lead" and insistencia._respondeu(texto, assunto) and assunto == "data:acidente" \
+                    and re.search(r"\b(?:19|20)\d\d\b", texto):
+                break
+        else:
+            if vezes and not _conversa_ja_seguiu(historico, assunto):
+                return pergunta, vezes
+    return None
+
+
+def _conversa_ja_seguiu(historico: list[dict[str, Any]], assunto: str) -> bool:
+    """Depois da pergunta essencial, a casa perguntou outro dado e o lead respondeu: a conversa andou sem ela."""
+    from app.cerebro import insistencia
+
+    perguntou = outra = False
+    for m in historico:
+        texto = str(m.get("texto") or "")
+        if m.get("autor") == "lead":
+            if outra and not _fala_sem_resposta(texto):
+                return True
+        elif m.get("autor") in _AUTORES_DA_CASA and "?" in texto:
+            essencial = assunto in insistencia.assuntos(texto)
+            perguntou, outra = perguntou or essencial, perguntou and not essencial
+    return False
+
+
+def alvo_da_retomada(historico: list[dict[str, Any]]) -> tuple[str, str]:
+    """De onde retomar: ("pendente", a pergunta) | ("leve", "") quando ela já foi feita 2 vezes e o lead não respondeu |
+    ("proxima", a pergunta esgotada) quando ele falou do assunto sem fechar a resposta | ("", "") sem pergunta parada."""
+    from app.cerebro import insistencia
+
+    if essencial := _essencial_sem_resposta(historico):
+        return ("pendente", essencial[0]) if essencial[1] < insistencia.MAXIMO else ("leve", "")
+    if esgotada := insistencia.pergunta_esgotada(historico):
+        return ("leve", "") if _calado_desde_as_perguntas(historico) else ("proxima", esgotada[0])
+    pendente = pergunta_pendente(historico)
+    return ("pendente", pendente) if pendente else ("", "")
+
+
+_PERGUNTA_DE_PROFISSAO = re.compile(r"\bprofissao\b|\bem que (?:voce )?trabalhava\b|\btrabalhava (?:com|de) que\b")
+
+
+def _dados_pedidos(pergunta: str) -> set[str]:
+    """Que dados do roteiro a pergunta pede (data, para quem, nome, carteira, sequela, profissão, idade...)."""
+    from app.cerebro import insistencia, turno
+
+    normal = _normal(pergunta)
+    dados = {a.split(":")[-1] for a in insistencia.assuntos(pergunta)} - {"?"}          # "Você lembra dessa data?": qualquer data
+    dados |= {chave for chave, _, padrao in turno._PERGUNTA_DO_DADO if padrao.search(normal) and not chave.startswith("acidente_")}
+    return dados | ({"profissao"} if _PERGUNTA_DE_PROFISSAO.search(normal) else set())
+
+
+_CONVITE = re.compile(r"\b(?:posso|podemos|vamos|quer que|conseguiu (?:entender|ouvir|ver|assinar|pensar)|entendeu|ficou (?:claro|alguma|com)|"
+                      r"tem (?:mais )?alguma (?:duvida|coisa))\b")
+
+
+def desvio_da_retomada(textos: list[str], historico: list[dict[str, Any]]) -> str | None:
+    """A retomada pula a pergunta que ficou parada ou repete uma que a casa já fez 2 vezes. Devolve o porquê."""
+    from app.cerebro import turno
+
+    if _combinado_de_voltar(historico) or _equipe_ja_propos(historico):
+        return None
+    perguntas = [q.strip() for t in textos for q in re.findall(r"[^.!?\n]+\?", t or "")]
+    feitas = [q.strip() for m in historico or [] if m.get("autor") in _AUTORES_DA_CASA
+              for q in re.findall(r"[^.!?\n]+\?", str(m.get("texto") or ""))]
+    for q in perguntas:
+        # "Posso começar a sua ficha?" e "conseguiu entender?" são convite, não dado: voltam em outro toque.
+        if len(_normal(q)) >= 15 and not _CONVITE.search(_normal(q)) and sum(turno._mesmo_assunto_da_pergunta(q, f) for f in feitas) >= 2:
+            return "a mesma pergunta pela 3ª vez"
+    modo, alvo = alvo_da_retomada(historico)
+    if modo not in ("pendente", "leve"):
+        return None
+    do_alvo = _dados_pedidos(alvo) if alvo else set()
+    if modo == "pendente" and not do_alvo:
+        return None
+    for q in perguntas:
+        novos = _dados_pedidos(q)
+        if novos and not novos & do_alvo and not (alvo and turno._mesmo_assunto_da_pergunta(q, alvo)):
+            return "pulou a pergunta que ficou sem resposta"
+    return None
+
+
+_SE_APRESENTOU = re.compile(r"\b(?:sou (?:a|o)|me chamo)\b")
+AINDA_QUER_AJUDA = "Você ainda quer ajuda com o seu caso?"
+
+
+def reserva_da_retomada(historico: list[dict[str, Any]], primeiro: str, fatos: dict[str, Any] | None = None) -> str | None:
+    """Texto do sistema quando a retomada da IA pulou ou repetiu pergunta: a pergunta parada, com as palavras de antes, ou
+    "ainda quer ajuda?" (uma vez). None: vai a reserva comum."""
+    ola = f"Oi, {primeiro}!" if primeiro else "Oi!"
+    modo, alvo = alvo_da_retomada(historico)
+    if modo == "pendente" and _dados_pedidos(alvo) and len(alvo) <= 160 and not _SE_APRESENTOU.search(_normal(alvo)) and not pergunta_o_que_ja_sabe([alvo], fatos) \
+            and not desvio_da_retomada([alvo], historico):
+        return f"{ola} Para eu seguir com o seu caso, só preciso desta resposta: {alvo[:1].lower()}{alvo[1:]}"
+    if any(_normal("ainda quer ajuda") in _normal(m.get("texto")) for m in historico or [] if m.get("autor") != "lead"):
+        return None
+    return f"{ola} {AINDA_QUER_AJUDA}"
+
+
 def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str:
     """Linha do sistema com o ponto exato da retomada: a pergunta pendente e, no Closer, se os honorários já foram
     apresentados (antes deles não se pede a ficha)."""
@@ -567,17 +690,18 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str
     if combinado:
         return ("(sistema) " + combinado + "Depois, continue o roteiro pelo ponto em que a conversa parou, com UMA pergunta "
                 "que a pessoa ainda não respondeu.")
-    pendente = pergunta_pendente(historico)
+    modo, pendente = alvo_da_retomada(historico)
     linhas = []
-    esgotada = insistencia.pergunta_esgotada(historico)
-    if esgotada and _calado_desde_as_perguntas(historico):
+    esgotada = insistencia.pergunta_esgotada(historico) if modo == "proxima" else None
+    if modo == "leve":
         # 17/12 (manhã, ~10 leads: Elson a3c163c0, Paloma 2cb1b62b, Viana 00d89078...): o lead nunca respondeu a data do
         # acidente e o toque veio "Tudo bem, sem problema se não lembrar a data... estava de carteira assinada?" ou "Só
         # falta você me contar a limitação", como se o resto tivesse sido respondido. Calado não é "não lembro".
         linhas.append("A pessoa não respondeu NADA às suas últimas perguntas. Não repita a pergunta e NÃO passe para a "
                       "próxima do roteiro; não aja como se ela tivesse respondido ou dito que não lembra (nada de "
                       "\"Tudo bem\", \"Sem problema\", \"Tá certo\", \"Só falta\"). Mande uma retomada curta e leve, "
-                      "sem pergunta do roteiro: pergunte se ela ainda quer ajuda com o caso.")
+                      "sem pergunta do roteiro: pergunte se ela ainda quer ajuda com o caso. Se você já perguntou isso "
+                      "antes, não repita: dê um motivo concreto para ela responder.")
         pendente = ""
     elif esgotada:
         # 14/12 (Alves 3766461c, Karina c599f789, Elson f2c713d5): o mês do acidente e o nome cobrados pela 3ª, 4ª vez.
@@ -693,9 +817,23 @@ def fatos_ja_ditos(fatos: dict[str, Any] | None) -> list[tuple[Any, str]]:
             if (valor := (fatos or {}).get(chave)) not in (None, "") and (valores is None or str(valor) in valores)]
 
 
+# "Qual foi a última vez que trabalhou de carteira antes do acidente?" (Período de Graça) não é a pergunta do vínculo;
+# "tem documento que comprove a limitação?" não é a da sequela; "a idade do seu filho mais novo?" não é a do beneficiário.
+_PERGUNTA_DO_EMPREGO_ANTERIOR = re.compile(r"\bultim[ao] (?:vez|emprego)\b|\bantes d(?:o acidente|e \d)|\b(?:10|dez) anos\b|"
+                                           r"\bdocument\w*|\blaudo\w*|\bdetalhe\w*|\bfilh[oa] mais\b|\boutr[oa]\b|\b(?:quando|mes|ano)\b.{0,40}\b(?:saiu|saida)\b")
+
+
 def pergunta_o_que_ja_sabe(textos: list[str], fatos: dict[str, Any] | None) -> str | None:
-    """A retomada pergunta um dado que o lead já deu (e está anotado). Devolve qual."""
-    perguntas = [_normal(q) for t in textos for q in re.findall(r"[^.!?\n]+\?", t or "")]
+    """A retomada pergunta um dado que o lead já deu (e está anotado). Devolve qual. 19/12: todos os dados que a conversa
+    já confere (nome, data, sequela, idade, grupo, gravidez...), não só três."""
+    from app.cerebro import turno
+
+    if sabidos := turno._pergunta_de_dado_informado(
+            [q for t in textos for q in re.findall(r"[^.!?\n]+\?", t or "") if not _PERGUNTA_DO_EMPREGO_ANTERIOR.search(_normal(q))],
+            {c: v for c, v in (fatos or {}).items() if (c, str(v)) != ("tem_advogado_no_caso", "sim")}):
+        return sabidos[0]
+    perguntas = [n for t in textos for q in re.findall(r"[^.!?\n]+\?", t or "")
+                 if not _PERGUNTA_DO_EMPREGO_ANTERIOR.search(n := _normal(q))]
     return next((rotulo for padrao, rotulo in fatos_ja_ditos(fatos) if any(padrao.search(q) for q in perguntas)), None)
 
 

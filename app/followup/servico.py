@@ -219,8 +219,7 @@ async def _contexto_do_lead(conexao: Any, id_lead: str) -> dict[str, Any] | None
         lead["nome"] = dito
     anotados = await conexao.fetch(
         """select chave, valor #>> '{}' as valor from agentesia_lead_fatos
-           where id_lead = $1::uuid and chave in ('tem_advogado_no_caso', 'vinculo_na_data', 'auxilio_doenca')
-             and substituido_em is null order by criado_em""", id_lead) or []
+           where id_lead = $1::uuid and chave not like '\\_%' and substituido_em is null order by criado_em""", id_lead) or []
     lead["fatos_ditos"] = {a["chave"]: a["valor"] for a in anotados if "chave" in a.keys()}
     for chave in ("config_agente", "config_escritorio"):
         if isinstance(lead.get(chave), str):
@@ -882,6 +881,11 @@ class Disparador:
         if textos and (sabido := agente_fu.pergunta_o_que_ja_sabe(textos, lead.get("fatos_ditos"))):
             log.info("follow-up do lead %s trocado pelo texto de reserva: perguntava %s, já informado", f["id_lead"], sabido)
             textos = []
+        if textos and (desvio := agente_fu.desvio_da_retomada(textos, historico)):
+            # 19/12 (dono): nunca pula a pergunta parada nem faz a mesma pela 3ª vez.
+            log.info("follow-up do lead %s trocado pelo texto do sistema: %s", f["id_lead"], desvio)
+            pronto = agente_fu.reserva_da_retomada(historico, primeiro, lead.get("fatos_ditos"))
+            textos = [pronto] if pronto else []
         return textos or reserva
 
     async def _consumo_estourado(self, lead: dict[str, Any]) -> bool:

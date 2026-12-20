@@ -1348,8 +1348,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_RISCO_DE_TERCEIRO)
     if linha_fraude := _linha_da_situacao_diferente(entrada.novas):
         linhas.append("\n" + linha_fraude)
-    if _so_texto_de_anuncio(entrada):
-        linhas.append("\n" + LINHA_ANUNCIO_DE_NOVO)
+    if (parada := _anuncio_de_novo(entrada)) or _so_texto_de_anuncio(entrada):
+        linhas.append("\n" + LINHA_ANUNCIO_DE_NOVO + (PERGUNTA_PARADA_DO_ANUNCIO.format(pergunta=parada) if parada else ""))
     if _comeco_sem_leitura(entrada):
         linhas.append("\n" + LINHA_ABERTURA_SEM_LEITURA)
     if saida.contexto.get("recusou_dados_agora"):
@@ -7594,11 +7594,32 @@ def _pergunta_igual_seguida(entrada: Entrada, textos: list[str]) -> str | None:
     return None
 
 
+# 19/12 (Renata 8802ae01, 334d9239; Viana fadb9dae): o lead clica de novo no anúncio e manda o mesmo texto. A IA repetia o
+# balão anterior palavra por palavra ou, dias depois, pulava para a profissão sem a data.
+PERGUNTA_PARADA_DO_ANUNCIO = (" A pergunta é: \"{pergunta}\" Diga em poucas palavras que é por aqui mesmo e faça só ela, de um "
+                              "jeito mais simples, sem copiar a sua mensagem anterior e sem pular para a seguinte.")
+
+
+def _anuncio_de_novo(entrada: Entrada) -> str:
+    """A pergunta que ficou sem resposta, quando as mensagens novas são só o texto do anúncio de novo; "" se não é o caso."""
+    primeira = next((normalizar_texto(str(m.get("texto") or "")) for m in entrada.historico or [] if m.get("autor") == "lead"), "")
+    novas = [normalizar_texto(str(t or "")) for t in entrada.novas or []]
+    if len(primeira) < 15 or not novas or any(n != primeira for n in novas):
+        return ""
+    if any(normalizar_texto(str(m.get("texto") or "")) != primeira for m in entrada.historico if m.get("autor") == "lead"):
+        return ""                                 # já conversou: a volta é tratada pelo ponto em que parou
+    for m in reversed(entrada.historico):
+        perguntas = _PERGUNTA.findall(str(m.get("texto") or "")) if m.get("autor") in _FALAS_DA_CASA else []
+        if perguntas and "ainda quer ajuda" not in normalizar_texto(perguntas[-1]):
+            return perguntas[-1].strip()
+    return ""
+
+
 def _pergunta_pela_terceira_vez(entrada: Entrada, textos: list[str]) -> str | None:
     """Pergunta da resposta que a IA já fez 2+ vezes na conversa (semelhança > 0,85 ou o mesmo assunto com outras
     palavras). Lote 1 do teste real (28/11): o mesmo "em qual mês...?", "quem são as pessoas da casa?", "como a
     fibromialgia afeta...?" 4 a 9 vezes; piloto real (29/11): paráfrase. O lead pedindo para repetir ou explicar libera."""
-    if _liberou_repetir(entrada, reenvio=False):
+    if _liberou_repetir(entrada, reenvio=False) or _anuncio_de_novo(entrada):
         return None                     # pediu para explicar ou corrigiu um dado: perguntar de novo é o certo
     feitas = [normalizar_texto(q) for m in entrada.historico if m.get("autor") in _FALAS_DA_CASA
               for q in _PERGUNTA.findall(str(m.get("texto") or ""))]
@@ -8279,6 +8300,11 @@ def _ano_dito_por_extenso(entrada: Entrada, saida: Saida) -> None:
         ano = hoje
     elif re.search(r"\bano passado\b", fala):
         ano = hoje - 1
+    elif re.search(r"\bmes passado\b", fala):
+        # 19/12 (Fabrício b839ae9c): "Em novembro" + "Mês passado" e a IA perguntou "Foi em novembro de que ano?".
+        ano = hoje - 1 if (entrada.agora or datetime.now()).month == 1 else hoje
+    elif re.search(r"\b(?:deste|desse|este|esse|neste|nesse) mes\b", fala):
+        ano = hoje
     else:
         return
     saida.fatos_novos.append({"chave": "acidente_ano", "valor": ano, "trecho": fala[:80], "fonte": "sistema"})
