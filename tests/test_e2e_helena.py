@@ -597,13 +597,13 @@ async def test_audio_do_lead_e_baixado_transcrito_e_respondido(e2e: Cenario):
 
 
 async def test_video_do_lead_sem_transcricao_e_transcrito(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, c: responde("Vi seu vídeo, sinto muito pela queda." if "escada" in c else "Não vi o vídeo.")
+    e2e.ia.etapa = lambda _s, c: responde("Vi seu vídeo, sinto muito pela queda. Em que ano foi?" if "escada" in c else "Não vi o vídeo.")
     arquivo = e2e.arquivo("video-lead.mp4", b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64, "video/mp4")
     await e2e.chega(e2e.do_lead(None, tipo="VIDEO", arquivo=arquivo))
     assert e2e.helena.baixados == [arquivo["publicUrl"]]
     mensagem = (await e2e.mensagens())[0]
     assert mensagem["tipo"] == "video" and e2e.visao.transcricao in mensagem["texto_extraido"]
-    assert e2e.helena.textos() == ["Vi seu vídeo, sinto muito pela queda."]
+    assert e2e.helena.textos() == ["Vi seu vídeo, sinto muito pela queda. Em que ano foi?"]
 
 
 async def test_audio_do_atendente_e_transcrito_para_a_ia_saber_o_que_a_equipe_disse(e2e: Cenario):
@@ -623,11 +623,11 @@ async def test_audio_do_atendente_e_transcrito_para_a_ia_saber_o_que_a_equipe_di
 
 
 async def test_audio_com_transcricao_da_helena_nao_baixa_nada(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, c: responde("Entendi, foi no trabalho então." if "no serviço" in c else "Pode repetir?")
+    e2e.ia.etapa = lambda _s, c: responde("Entendi, foi no trabalho então. Ficou alguma sequela?" if "no serviço" in c else "Pode repetir?")
     arquivo = e2e.arquivo("audio-lead.ogg", OGG, "audio/ogg")
     await e2e.chega(e2e.do_lead(None, tipo="AUDIO", arquivo=arquivo, transcricao="me machuquei no serviço ano passado"))
     assert e2e.helena.baixados == [] and e2e.visao.pedidos == []
-    assert e2e.helena.textos() == ["Foi no trabalho então."]           # 10/12: o "Entendi," da abertura sai
+    assert e2e.helena.textos() == ["Foi no trabalho então. Ficou alguma sequela?"]           # 10/12: o "Entendi," da abertura sai
 
 
 # ============================================================================ 5) imagem de documento
@@ -746,7 +746,7 @@ async def test_troca_na_primeira_resposta_e_recusada(e2e: Cenario):
 
 # ============================================================================ 7) mídia do roteiro
 async def test_roteiro_manda_audio_e_video_como_arquivo(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Ficou alguma sequela?")
     await e2e.chega(e2e.do_lead("oi"))
     await e2e.por_na_etapa("closer")
     e2e.ia.etapa = lambda _s, _c: responde("Vou te mandar um áudio explicando como funciona:", AUDIO_ROTEIRO,
@@ -946,9 +946,9 @@ async def test_falha_da_openai_nao_duplica_e_avisa_a_equipe(e2e: Cenario):
 async def test_helena_fora_tenta_de_novo_e_falha_vira_evento_e_nota(e2e: Cenario):
     # 1 erro 500 e depois aceita: a mesma parte sai uma vez só (nova tentativa do cliente).
     e2e.helena.falhar_envio = 1
-    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Ficou alguma sequela?")
     await e2e.chega(e2e.do_lead("oi"))
-    assert e2e.helena.textos() == ["Oi, Carla!"]
+    assert e2e.helena.textos() == ["Oi, Carla! Ficou alguma sequela?"]
     tentativas = [c for c in e2e.helena.chamadas if c["caminho"].endswith("/message")]
     assert len(tentativas) == 2 and tentativas[0].get("falhou")
 

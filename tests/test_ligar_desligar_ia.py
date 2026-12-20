@@ -134,7 +134,7 @@ async def test_painel_desativa_e_reativa_com_o_mesmo_efeito_da_etiqueta_e_sem_bo
 
 
 async def test_desativar_e_reativar_rapido_nao_entra_em_laco_com_os_ecos_da_etiqueta(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await _entrar(e2e, "gestor")
     assert (await _painel(e2e, "desativar", 0)).status_code == 200
@@ -152,7 +152,7 @@ async def test_desativar_e_reativar_rapido_nao_entra_em_laco_com_os_ecos_da_etiq
 
 async def test_etiqueta_posta_pela_equipe_na_helena_nao_liga_nem_desliga(e2e: Cenario):
     """Dono, 18/12: a etiqueta "🤖 IA Desativada" não controla mais a IA; só a tela do site."""
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     lead = await e2e.lead()
     await _followup_pendente(e2e, lead["id"])
@@ -170,7 +170,7 @@ async def test_etiqueta_posta_pela_equipe_na_helena_nao_liga_nem_desliga(e2e: Ce
 async def test_botao_com_prazo_guarda_a_mensagem_e_responde_quando_o_prazo_vence(e2e: Cenario):
     from app.canal.webhook import segredo_do_escritorio
 
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     esc = e2e.ids["escritorio"]
     resposta = await e2e.http.post(f"/webhook/helena/{esc}/ia?segredo={segredo_do_escritorio(esc)}",
@@ -184,7 +184,7 @@ async def test_botao_com_prazo_guarda_a_mensagem_e_responde_quando_o_prazo_vence
     # O lead escreve no meio tempo: nada sai, a mensagem fica guardada para quando o prazo acabar.
     e2e.ia.etapa = lambda _s, _c: responde("Desculpe a demora! Me conta mais?")
     await e2e.chega(e2e.do_lead("tem alguém aí?"))
-    assert e2e.helena.textos(e2e.sessao) == ["Oi!"]
+    assert e2e.helena.textos(e2e.sessao) == ["Oi! Como foi o acidente?"]
     lead = await e2e.lead()
     assert lead["responder_apos"] == lead["pausado_ate"]
     assert await e2e.pool.fetchval(
@@ -197,13 +197,13 @@ async def test_botao_com_prazo_guarda_a_mensagem_e_responde_quando_o_prazo_vence
     await e2e.rodar_fila()
     lead = await e2e.lead()
     assert (lead["estado"], lead["motivo_estado"], lead["pausado_ate"]) == ("ativo", None, None)
-    assert e2e.helena.textos(e2e.sessao) == ["Oi!", "Desculpe a demora! Me conta mais?"]
+    assert e2e.helena.textos(e2e.sessao) == ["Oi! Como foi o acidente?", "Desculpe a demora! Me conta mais?"]
     assert not any("IA religada" in n for n in e2e.helena.notas()) and not _etiqueta_da_ia(e2e)
     assert (await _alteracoes(e2e, "religou_ia"))[-1]["depois"]
 
 
 async def test_prazo_vence_sem_mensagem_esperando_e_a_ia_nao_manda_nada(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await _entrar(e2e, "atendente")
     corpo = (await _painel(e2e, "desativar", 120)).json()
@@ -216,12 +216,12 @@ async def test_prazo_vence_sem_mensagem_esperando_e_a_ia_nao_manda_nada(e2e: Cen
     await e2e.esperar()
     await e2e.rodar_fila()
     assert (await e2e.lead())["estado"] == "ativo"
-    assert e2e.helena.textos(e2e.sessao) == ["Oi!"]                            # volta calada
+    assert e2e.helena.textos(e2e.sessao) == ["Oi! Como foi o acidente?"]                            # volta calada
     assert not any("IA religada" in n for n in e2e.helena.notas())             # 18/12: sem nota
 
 
 async def test_prazo_vence_mas_a_equipe_ja_respondeu_e_a_ia_fica_calada(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await _entrar(e2e, "gestor")
     await _painel(e2e, "desativar", 30)
@@ -232,12 +232,12 @@ async def test_prazo_vence_mas_a_equipe_ja_respondeu_e_a_ia_fica_calada(e2e: Cen
     await _vencer_prazo(e2e)
     await e2e.atendimento.retomar_pendentes()
     await e2e.esperar()
-    assert e2e.helena.textos(e2e.sessao) == ["Oi!"]
+    assert e2e.helena.textos(e2e.sessao) == ["Oi! Como foi o acidente?"]
     assert (await e2e.turnos())[-1]["motivo"] == "equipe_respondeu"
 
 
 async def test_atendente_falando_nao_encurta_a_desativacao_de_24_horas(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await _entrar(e2e, "atendente")
     ate = (await _painel(e2e, "desativar", 1440)).json()["pausado_ate"]
@@ -247,7 +247,7 @@ async def test_atendente_falando_nao_encurta_a_desativacao_de_24_horas(e2e: Cena
 
 
 async def test_atendente_assumiu_aparece_como_pausa_automatica(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
     await _entrar(e2e, "atendente")
@@ -262,7 +262,7 @@ async def test_atendente_assumiu_aparece_como_pausa_automatica(e2e: Cenario):
 async def test_produto_pausado_e_escritorio_desligado_lead_nao_recebe_nada_e_sem_rajada_ao_religar(e2e: Cenario):
     from app.followup.servico import Disparador
 
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     lead = await e2e.lead()
     id_gestor = await _entrar(e2e, "gestor")
@@ -273,7 +273,7 @@ async def test_produto_pausado_e_escritorio_desligado_lead_nao_recebe_nada_e_sem
     assert item["situacao_agente"] == "pausado"
     await e2e.chega(e2e.do_lead("oi? alguém?"))
     await e2e.chega(e2e.do_lead("??"))
-    assert e2e.helena.textos(e2e.sessao) == ["Oi!"]
+    assert e2e.helena.textos(e2e.sessao) == ["Oi! Como foi o acidente?"]
     assert any(n.startswith("⏸️ A IA não respondeu: o agente ") and "está pausado" in n for n in e2e.helena.notas())
     # Follow-up (ligado no agente) que vence com o agente pausado é cancelado, não fica guardado para depois.
     await e2e.pool.execute("""update agentesia_agentes set config = jsonb_set(config, '{followup}', '{"ativo": true}'::jsonb)
@@ -290,7 +290,7 @@ async def test_produto_pausado_e_escritorio_desligado_lead_nao_recebe_nada_e_sem
     await e2e.pool.execute("update agentesia_agentes set situacao = 'ativo' where id = $1::uuid", e2e.ids["agente"])
     await e2e.atendimento.retomar_pendentes()
     await e2e.esperar()
-    assert e2e.helena.textos(e2e.sessao) == ["Oi!"]
+    assert e2e.helena.textos(e2e.sessao) == ["Oi! Como foi o acidente?"]
 
     # Escritório inteiro desligado (Configurações): mesmo comportamento, com histórico de quem desligou.
     desligar = await e2e.http.patch("/api/escritorio", json={"ia_desligada": True})
@@ -299,20 +299,20 @@ async def test_produto_pausado_e_escritorio_desligado_lead_nao_recebe_nada_e_sem
     item = next(c for c in (await e2e.http.get("/api/conversas")).json() if c["id"] == str(lead["id"]))
     assert item["ia_desligada_escritorio"] is True
     await e2e.chega(e2e.do_lead("e agora?"))
-    assert e2e.helena.textos(e2e.sessao) == ["Oi!"]
+    assert e2e.helena.textos(e2e.sessao) == ["Oi! Como foi o acidente?"]
     assert any(n.startswith("⏸️ A IA não respondeu: a IA está desligada neste escritório") for n in e2e.helena.notas())
     assert (await e2e.http.patch("/api/escritorio", json={"ia_desligada": False})).status_code == 200
     await e2e.atendimento.retomar_pendentes()
     await e2e.esperar()
-    assert e2e.helena.textos(e2e.sessao) == ["Oi!"]                            # sem rajada ao religar
+    assert e2e.helena.textos(e2e.sessao) == ["Oi! Como foi o acidente?"]                            # sem rajada ao religar
     e2e.ia.etapa = lambda _s, _c: responde("Voltei! Me conta?")
     await e2e.chega(e2e.do_lead("oi de novo"))
-    assert e2e.helena.textos(e2e.sessao) == ["Oi!", "Voltei! Me conta?"]       # só a mensagem nova é respondida
+    assert e2e.helena.textos(e2e.sessao) == ["Oi! Como foi o acidente?", "Voltei! Me conta?"]       # só a mensagem nova é respondida
 
 
 # ============================================================================ permissões
 async def test_quem_pode_desligar_e_religar(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     # Atendente: conversa sim; produto e escritório não.
     await _entrar(e2e, "atendente")
@@ -345,7 +345,7 @@ def _etiqueta_pausada(e2e: Cenario) -> list:
 
 
 async def test_fala_da_equipe_poe_ia_pausada_e_a_volta_sozinha_tira_e_responde_a_pendente(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     assert (await e2e.chega(e2e.do_atendente("Oi, sou a Paula, já te ajudo.")))["feito"] == "pausado"
     await e2e.esperar()
@@ -368,7 +368,7 @@ async def test_fala_da_equipe_poe_ia_pausada_e_a_volta_sozinha_tira_e_responde_a
 
 
 async def test_pausa_vence_com_a_equipe_por_ultimo_so_volta_e_tira_a_etiqueta(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
     await e2e.chega(e2e.do_lead("qual o valor?"))
@@ -378,12 +378,12 @@ async def test_pausa_vence_com_a_equipe_por_ultimo_so_volta_e_tira_a_etiqueta(e2
     await e2e.esperar()
     await e2e.rodar_fila()
     assert (await e2e.lead())["estado"] == "ativo"
-    assert "Oi!" == e2e.helena.textos(e2e.sessao)[0] and e2e.helena.textos(e2e.sessao).count("Oi!") == 1
+    assert "Oi! Como foi o acidente?" == e2e.helena.textos(e2e.sessao)[0] and e2e.helena.textos(e2e.sessao).count("Oi! Como foi o acidente?") == 1
     assert len(_etiqueta_pausada(e2e)) == 2
 
 
 async def test_religar_pelo_painel_tira_a_ia_pausada(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
     await e2e.esperar()
@@ -397,7 +397,7 @@ async def test_religar_pelo_painel_tira_a_ia_pausada(e2e: Cenario):
 async def test_pausa_vencida_ha_dias_nao_volta_pela_varredura(e2e: Cenario):
     """Pausa da equipe vencida há mais de 6 h (de antes de 18/12): a varredura não religa nem responde a pendente velha;
     ela volta quando o lead escrever de novo."""
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
     await e2e.chega(e2e.do_lead("e aí?"))
@@ -407,14 +407,14 @@ async def test_pausa_vencida_ha_dias_nao_volta_pela_varredura(e2e: Cenario):
     await e2e.atendimento.retomar_pendentes()
     await e2e.esperar()
     assert (await e2e.lead())["estado"] == "pausado"
-    assert e2e.helena.textos(e2e.sessao).count("Oi!") == 1
+    assert e2e.helena.textos(e2e.sessao).count("Oi! Como foi o acidente?") == 1
 
 
 async def test_etiqueta_presa_sai_quando_o_lead_deixa_a_pausa_por_outro_caminho(e2e: Cenario):
     """Encerrado durante a pausa (sem passar pelo religar): a conferência de 5 min tira a etiqueta, uma vez só."""
     from app import ia_controle
 
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
     await e2e.esperar()
@@ -434,7 +434,7 @@ async def test_agente_pausado_nao_ganha_etiqueta_nem_nota_de_volta(e2e: Cenario)
     """18/12 (Coelho): com o agente pausado no painel a IA não atende; "IA Pausada" e "IA voltou a atender" mentiam."""
     from app.banco import postgres
 
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     id_lead = (await e2e.lead())["id"]
     await e2e.pool.execute("update agentesia_agentes set situacao = 'pausado' where id_escritorio = $1::uuid",
@@ -455,7 +455,7 @@ async def test_quem_ja_estava_pausado_ganha_a_etiqueta_na_conferencia(e2e: Cenar
     """18/12 (Karina): pausados pela equipe antes de a etiqueta existir ficavam sem ela."""
     from app import ia_controle
 
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await e2e.pool.execute("update agentesia_agentes set modo = 'producao' where id_escritorio = $1::uuid",
                            e2e.ids["escritorio"])
@@ -471,7 +471,7 @@ async def test_fala_atrasada_de_antes_de_religar_nao_pausa_de_novo(e2e: Cenario)
     """18/12 (Karina 303f84a2): a equipe falou, religou pelo link e o aviso da fala chegou depois."""
     from datetime import timedelta
 
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await e2e.chega(e2e.do_atendente("Oi, sou a Paula."))
     await _entrar(e2e, "atendente")
@@ -484,7 +484,7 @@ async def test_fala_atrasada_de_antes_de_religar_nao_pausa_de_novo(e2e: Cenario)
 
 
 async def test_pausa_velha_vencida_com_fala_nova_ganha_a_etiqueta(e2e: Cenario):
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     await e2e.pool.execute("update agentesia_leads set estado = 'pausado', motivo_estado = 'humano_assumiu', "
                            "pausado_ate = now() - interval '3 days' where id = $1", (await e2e.lead())["id"])
@@ -498,7 +498,7 @@ async def test_fala_antiga_da_equipe_entregue_agora_nao_pausa_nem_cancela_o_foll
     """19/12 (Gasparotto, Sousa & Costa): falas de novembro entregues hoje pausavam a IA por 30 min."""
     from datetime import timedelta
 
-    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    e2e.ia.etapa = lambda _s, _c: responde("Oi! Como foi o acidente?")
     await e2e.chega(e2e.do_lead("oi"))
     id_lead = (await e2e.lead())["id"]
     await _followup_pendente(e2e, id_lead)
