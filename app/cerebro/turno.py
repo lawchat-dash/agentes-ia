@@ -887,6 +887,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         # frase fixa diz "é só chamar": quem chama com assunto é atendido.
         extracao.intencoes["engano"] = False
         saida.intencoes = extracao.intencoes
+        saida.contexto["voltou_do_engano"] = True         # o motor não põe pergunta do roteiro neste turno
         saida.contexto.setdefault("orientacoes_sinal", []).append(ORIENTACAO_VOLTOU_DO_ENGANO)
         saida.eventos.append(_evento("voltou_do_engano", "info", "lead", "O lead disse que foi engano, mas trouxe um "
                                      "assunto depois: a IA responde.", texto=" ".join(entrada.novas)[:200]))
@@ -1590,6 +1591,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # 19/12: quem pediu um tempo recebe a despedida curta; cobrar a pergunta aqui desfazia a resposta certa da IA.
         if not do_lead.get("outro_produto") and not entrada.novas_antes_da_pergunta \
                 and not saida.intencoes.get("pausa_temporaria") and not _linha_ok_ao_combinado(entrada) \
+                and not saida.contexto.get("voltou_do_engano") \
                 and _sem_pergunta_no_fim(
                 mensagens, etapa, destino, str(resposta.get("ferramenta") or ""), saida.fatos_depois, entrada.novas):
             guardas.append(_Guarda("sem_pergunta_no_fim",
@@ -4098,11 +4100,12 @@ _SITUACAO_RESPOSTA_CURTA = re.compile(r"^(?:s|n|sim|nao|isso|isso ai|isso mesmo|
 _PARENTE_DO_LEAD = (r"(?:a |o )?(?:minha|meu) (?:mae|pai|filh\w*|marido|esposo|esposa|sogr\w*|irm\w*|av[oa]|vo|net[oa]\w*|"
                     r"sobrinh\w*|tia|tio|cunhad\w*|genro|nora|companheir\w*|enteado\w*)")
 # 20/12 (Cleyton bfa6871b): "Pode chamar meu esposo, foi com ele" e "foi com meu marido" não ligavam a regra. "Moro com meu
-# esposo" e "vou falar com meu marido" continuam fora: o "com" só vale junto do acidente.
+# esposo", "vou falar com meu marido" e "sofri acidente com meu pai" (o acidentado é o lead) continuam fora.
 _FALA_POR_OUTRO = re.compile(r"\b(?:(?:pra|para|pro|por|pela|pelo|da|do|de) " + _PARENTE_DO_LEAD +
-                             r"|(?:foi|aconteceu|(?<!sofri um )(?<!tive um )acidente) com " + _PARENTE_DO_LEAD +
-                             r"|(?:nao foi comigo|quem (?:sofreu|caiu|teve|se (?:acidentou|machucou)))\b[^.!?]{0,30}?\bfoi " +
-                             _PARENTE_DO_LEAD + r"|(?:pode chamar|chama|chame) " + _PARENTE_DO_LEAD +
+                             r"|(?<!nao )(?:foi|aconteceu) com " + _PARENTE_DO_LEAD + r"(?! que\b)" +
+                             r"|(?:nao foi comigo|quem (?:sofreu|caiu|teve (?:o |um )?acidente|se (?:acidentou|machucou)))\b"
+                             r"(?:(?! (?:comigo|mais|primeiro)\b).){0,30}?\bfoi " + _PARENTE_DO_LEAD +
+                             r"|(?:pode chamar|(?<!me )(?<!se )(?:chama|chame)) " + _PARENTE_DO_LEAD +
                              r"|na verdade (?:sou eu|e (?:pra|para) mim)|"
                              r"numero d(?:ela|ele)|outro numero|(?:ela|ele) nao tem (?:whats|zap|celular))\b")
 _MIDIA_MANDADA = re.compile(r"\[O lead enviou (?:uma imagem|um v[ií]deo|o documento|um documento|um arquivo|uma foto)",
@@ -5481,37 +5484,64 @@ def engano_explicito(novas: list[str]) -> bool:
     return False
 
 
-# O que se diz para encerrar o engano ("desculpa", "era pra minha irmã"): não é assunto novo.
-_SO_ENCERRA_O_ENGANO = re.compile(
-    r"(?:(?:(?:me )?desculp\w*|perdao|foi mal|foi sem querer|de nada|por nada|obrigad[oa]|obg|valeu|vlw|ok|ta|bom|bem|tudo|certo|"
-    r"beleza|blz|sem problemas?|tchau|ate (?:logo|mais)|boa (?:tarde|noite)|bom dia|oi+|ola|sim|nao|isso|viu|entendi|amem|"
-    r"pel[oa] (?:incomodo|engano|transtorno)|moc[oa]|senhora?|doutora?|k+|rs+|(?:pode |favor )*(?:apagar|ignorar|desconsiderar|"
-    r"ignor\w|apagu?\w|desconsider\w)|era (?:pra|pro|para|com) (?:(?:o|a|um|uma|minha|meu|outra|outro) )+\w+)(?: |$))+")
+# Só reabre com sinal claro de assunto: explicar o engano ("meu neto mexeu no celular"), despedida e negação não contam.
+_ASSUNTO_DEPOIS_DO_ENGANO = re.compile(
+    r"\b(?:queria|gostaria de|quero|preciso) (?:saber|entender|ver|tirar|me aposent\w*|aposent\w*)\b|\b(?:estava|tava) vendo\b|"
+    r"\bduvidas?\b|\baposent\w*|\bbeneficios?\b|\binss\b|\bauxilio\b|\bbpc\b|\bloas\b|\bpensao\b|\bacident\w*|\bsequelas?\b|"
+    r"\bpericia\b|\btenho direito\b|\bdireito a\b|\bcontribu\w+|\bcarteira assinada\b|\bregistrad[oa]\b")
+_NAO_E_ASSUNTO = re.compile(
+    r"\bnao (?:me interess\w*|quero|queria|preciso|tenho|sofri|tive|era|e|foi(?! (?:aprovad|aceit|pag|concedid))|procur\w+|pedi|solicit\w+)\b|\b(?:nunca|nem)\b|"
+    r"\bja (?:(?:sou|estou|to) aposentad[oa]|recebo|tenho (?:advogad|beneficio|auxilio)\w*)\b|\b(?:achei|pensei) que\b|\bera (?:pra|pro|para|com)\b|\bsem querer\b|\berrad[oa]\b|"
+    r"\banuncio\b|\bme mand\w+")
+_INTERROGATIVA = re.compile(r"\b(?:quant\w*|qual|quais|quando|onde|como (?:faz|faco|funciona|e)|sera que|posso|consigo|quem|voces? "
+                            r"(?:faz\w*|atend\w*|trabalh\w*|sao))\b")
+_CLAUSULA = re.compile(r"(?<=\?)|[.,;!\n]+|\b(?:mas|porem|so que)\b|(?<!não )(?<!nao )(?<!não eu )(?=\b(?:eu )?(?:queria|gostaria|quero|estava|tava) (?:de )?(?:saber|vendo)\b)",
+                       re.I)
 ORIENTACAO_VOLTOU_DO_ENGANO = ("O lead disse que foi engano e voltou a escrever: responda ao que ele escreveu agora; não "
                                "retome a pergunta do roteiro se ele não trouxe assunto.")
 
 
-def _traz_assunto(fala: str) -> bool:
-    """A fala depois do engano pede resposta (não é desculpa, cortesia, mídia solta nem recado de parar)."""
+def _clausula_com_assunto(clausula: str) -> bool:
+    texto = normalizar_texto(clausula)
+    return not _NAO_E_ASSUNTO.search(texto) and bool(
+        _ASSUNTO_DEPOIS_DO_ENGANO.search(texto) or ("?" in clausula and _INTERROGATIVA.search(texto)))
+
+
+def _traz_assunto(novas: list[str]) -> bool:
+    """O lead trouxe um assunto depois do engano, na mesma fala ou na seguinte (mídia e pedido de parar não contam)."""
     from app.followup import agente as agente_fu, regras as regras_fu
 
-    texto = " ".join(re.findall(r"\w+", normalizar_texto(_do_proprio_lead([fala]))))
-    return bool(texto) and not str(fala).lstrip().startswith("[") and not _SO_ENCERRA_O_ENGANO.fullmatch(texto) \
-        and not engano_explicito([fala]) and not regras_fu.pediu_para_parar(fala) \
-        and not agente_fu.recusa_na_fala(fala) and not agente_fu.nao_quer_contato([{"autor": "lead", "texto": fala}])
+    clausulas: list[str] = []
+    for fala in novas or []:
+        fala = str(fala or "")
+        if fala.lstrip().startswith("["):
+            continue
+        if not engano_explicito([fala]) and (regras_fu.pediu_para_parar(fala) or agente_fu.recusa_na_fala(fala)
+                                             or agente_fu.nao_quer_contato([{"autor": "lead", "texto": fala}])):
+            return False
+        clausulas += [c for c in _CLAUSULA.split(_do_proprio_lead([fala])) if c and c.strip()]
+    ultimo = max((i for i, c in enumerate(clausulas) if engano_explicito([c])), default=-1)
+    return any(_clausula_com_assunto(c) for c in clausulas[ultimo + 1:])
 
 
 def assunto_depois_do_engano(novas: list[str]) -> bool:
-    """No mesmo lote, depois de "foi engano", o lead escreveu outra coisa que pede resposta."""
-    ultimo = max((i for i, t in enumerate(novas or []) if engano_explicito([t])), default=None)
-    return ultimo is not None and any(_traz_assunto(str(t or "")) for t in novas[ultimo + 1:])
+    """Na mesma fala ou no mesmo lote, depois de "foi engano", o lead trouxe um assunto."""
+    return engano_explicito(novas) and _traz_assunto(novas)
 
 
 def voltou_do_engano(entrada: Entrada) -> bool:
-    """A última fala da casa foi a despedida do engano e o lead trouxe um assunto."""
-    casa = [normalizar_texto(str(m.get("texto") or "")) for m in entrada.historico or [] if m.get("autor") != "lead"]
-    return bool(casa and casa[-1]) and casa[-1] in normalizar_texto(_texto_fixo(entrada, "engano")) \
-        and any(_traz_assunto(str(t or "")) for t in entrada.novas or [])
+    """O lead disse que foi engano, a casa se despediu com a mensagem fixa e ele trouxe um assunto."""
+    historico = [m for m in entrada.historico or [] if str(m.get("texto") or "").strip()]
+    while historico and historico[-1].get("autor") == "lead":
+        historico.pop()
+    casa, lead = [], []
+    while historico and historico[-1].get("autor") != "lead":
+        casa.insert(0, str(historico.pop().get("texto")))
+    while historico and historico[-1].get("autor") == "lead":
+        lead.append(str(historico.pop().get("texto")))
+    # A mensagem inteira: "Sem problema" ou "é só chamar" soltos são fala comum da casa.
+    return normalizar_texto(" ".join(casa)) == normalizar_texto(_texto_fixo(entrada, "engano")) and engano_explicito(lead) \
+        and _traz_assunto(entrada.novas)
 
 
 def reabre_depois_do_engano(historico: list[tuple[str, str]], novas: list[str]) -> bool:
@@ -5522,7 +5552,7 @@ def reabre_depois_do_engano(historico: list[tuple[str, str]], novas: list[str]) 
             disse = disse or engano_explicito([texto])
         elif disse:
             vezes, disse = vezes + 1, False
-    return vezes <= 1 and any(_traz_assunto(str(t or "")) for t in novas or [])
+    return vezes <= 1 and _traz_assunto(novas)
 
 
 # 20/12 (auditoria de 7 dias): a palavra da desconfiança em outro assunto levava o áudio de golpe e os dados do escritório:
@@ -9974,11 +10004,15 @@ _NAO_SABE_LER = re.compile(r"nao (sei|consigo|sabe|sabemos) (ler|escrever)|nao l
 
 # 20/12 (Renata f87f2d0b): "estou sem óculos... se você não mandar mensagem de áudio, eu não vou" recebeu o áudio pronto e a
 # conversa voltou ao texto. Só vale junto do sinal quer_audio: a impossibilidade (sem óculos) ou a condição (só por áudio).
+# "Se não for incômodo, manda um áudio" e "posso responder só por áudio?" são preferência: a condição precisa da consequência.
+_SEM_AUDIO_NAO_DA = (r"nao (?:(?:me )?(?:respondo|entendo|leio)|sei ler|(?:consigo|vou)(?! (?:confiar|acreditar|mais|te|poder)))\b")
 _SO_RESPONDE_POR_AUDIO = re.compile(
-    r"\bsem (?:(?:os|o|meus?) )*oculos\b|"
-    r"\bse (?:(?:voce|vc|voces|vcs|a senhora|o senhor) )?nao (?:me )?(?:mand|envi|fal|respond|explic|for|vier)\w*\b"
-    r"[^.!?]{0,40}\baudio|"
-    r"\b(?:so|somente|apenas) (?:(?:consigo|entendo|respondo|converso|falo|da|vai|vou) )?(?:\w+ )?(?:por|com|em) audio")
+    r"\b(?:sem|esqueci|perdi|quebrei|quebrou|quebraram) (?:(?:de|os|o|meus?) )*oculos\b|"
+    r"\bse (?:(?:voce|vc|voces|vcs|a senhora|o senhor) )?nao (?:(?:me )?(?:mand|envi|fal|respond|explic|vier)\w*\b.{0,40}?|"
+    r"for (?:(?:por|em|com|um|de) )?)\baudio\b.{0,60}?\b" + _SEM_AUDIO_NAO_DA +
+    r"|\baudio\b.{0,25}?\b(?:senao|se nao) (?:eu )?" + _SEM_AUDIO_NAO_DA +
+    r"|\b(?:so|somente|apenas) (?:(?:vou |consigo )?(?:entender|responder|conversar|ouvir)|entendo|respondo|converso|consigo|da|vai) "
+    r"(?:se (?:for|vier|mandar) )?(?:(?:por|com|em|no|um) )?audio")
 
 
 _PERGUNTA_DE_TRABALHO = re.compile(r"profiss|trabalh|ocupac|funcao|cargo|servico (?:voce|vc) fazia|emprego|atividade")
@@ -14362,7 +14396,7 @@ def _nao_cabe_pergunta(entrada: Entrada, saida: Saida, mensagens: list[dict[str,
     """20/12 (revisão do conjunto): três redes do motor põem a pergunta que falta no fim da resposta. Nenhuma põe quando o
     lead recusou, se despediu, pediu um tempo, só disse "ok" ao combinado ou falou de risco à vida."""
     if _na_crise(entrada, saida) or saida.intencoes.get("pausa_temporaria") or saida.intencoes.get("recusou") or any(
-            saida.contexto.get(c) for c in ("so_despedida", "pausa_temporaria", "combinou_outro_dia")):
+            saida.contexto.get(c) for c in ("so_despedida", "pausa_temporaria", "combinou_outro_dia", "voltou_do_engano")):
         return True
     if _recusou_ou_vai_pensar(entrada) or _se_despediu(list(entrada.novas or [])) or _linha_ok_ao_combinado(entrada):
         return True

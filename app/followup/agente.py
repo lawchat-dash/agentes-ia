@@ -344,6 +344,10 @@ def recusa_na_fala(texto: str | None, pergunta_da_casa: str = "") -> bool:
         return False
     if _NAO_OBRIGADO.match(fala) and re.search(r"mais alguma|algo mais|alguma duvida|de novo|novamente", _limpo(pergunta_da_casa)):
         return False
+    return recusa_dita(fala)
+
+
+def recusa_dita(fala: str) -> bool:
     return bool(_RECUSA.search(fala) or (len(fala) <= 160 and _RECUSA_CURTA.search(fala)))
 
 
@@ -677,20 +681,46 @@ _RETOMOU = re.compile(r"\b(?:vamos la|bora|(?:quero|podemos|pode|vamos) (?:segui
                       r"\d{3}\D?\d{3}\D?\d{3}|@\w")
 
 
+# O que não mostra que ele voltou ao roteiro: conversa miúda, ou resposta a uma pergunta da casa sobre quando falar.
+_FALA_MIUDA = re.compile(r"^(?:(?:vamos|vou) ver|acho que (?:nao|sim|te falei)|o ?q(?:ue)?\b|quem|como|depois|nao sei|sei la|n$|nao$|sim$|s$)")
+_PERGUNTA_DE_AGENDA = re.compile(r"\bme cham\w+|\bretom\w+|\bte cham\w+|\bcombinado\b|\bmais alguma\b|\balgo mais\b|\bde onde a gente\b|"
+                                 r"\b(?:segunda|terca|quarta|quinta|sexta|sabado|domingo|amanha)\b|\btudo bem\b")
+# O dia é do contato com a gente ("só vou te responder segunda"), não do médico ("falou pra voltar mês que vem").
+_DIA_DE_CONVERSA = re.compile(r"\b(?:te|lhe|me|a gente|podemos|vamos)\b|\b(?:fal(?:o|a|ar|amos)|convers\w+|respond\w+|retom\w+|"
+                              r"cham\w+|continu\w+)\b")
+
+
+def _respondeu_ao_roteiro(historico: list[dict[str, Any]], i: int) -> bool:
+    """A fala i do lead respondeu, com conteúdo, a uma pergunta da casa sobre o caso."""
+    fala = _limpo(historico[i].get("texto"))
+    if not fala or _CORTESIA.match(fala) or _FALA_MIUDA.match(fala) or i == 0 or historico[i - 1].get("autor") == "lead":
+        return False
+    for m in reversed(historico[:i]):
+        if m.get("autor") == "lead":
+            return False
+        perguntas = [q for q in re.findall(r"[^.!?\n]*\?", str(m.get("texto") or "")) if not _PERGUNTA_DE_AGENDA.search(_normal(q))]
+        if perguntas:
+            return True
+    return False
+
+
 def _dia_ja_combinado(historico: list[dict[str, Any]], dita_em: Any, agora: Any) -> Any | None:
     """20/12 (Elson 1736b722): "Só vou te responder segunda feira" e a conversa miúda depois ("vamos ver", "blz") apagava o
     dia: a cobrança saía no sábado. O último dia pedido nos 7 dias anteriores vale, se ele não quis seguir depois."""
     from datetime import timedelta
 
-    for m in reversed(historico or []):
+    for i, m in reversed(list(enumerate(historico or []))):
         if m.get("autor") != "lead":
             continue
         fala, hora = str(m.get("texto") or ""), (m.get("quando") or dita_em).astimezone(dita_em.tzinfo)
         if dita_em - hora > timedelta(days=7):
             return None
-        if alvo := quando_pediu([fala], hora) or espera_com_data(fala, hora):
+        normal = _normal(fala)
+        de_outro = _ESPERA_DE_OUTRO.search(normal) and not _EU_ESPERO.search(normal)
+        if not de_outro and (alvo := (quando_pediu([fala], hora) if _SO_O_DIA.match(_limpo(fala)) or _DIA_DE_CONVERSA.search(
+                normal) else None) or espera_com_data(fala, hora)):
             return alvo if alvo > agora else None
-        if _RETOMOU.search(_normal(fala)):
+        if _RETOMOU.search(normal) or _respondeu_ao_roteiro(historico, i):
             return None
     return None
 

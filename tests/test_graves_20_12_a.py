@@ -361,3 +361,121 @@ async def test_audio_depois_do_engano_e_lido(monkeypatch):
     _lead_do_repo(repo).motivo_estado = "pediu_para_parar"
     await atendimento.receber(webhook(None, tipo="AUDIO"))
     assert len(lidos) == 1
+
+
+# ------------------------------------------------------------------ revisão da frente: o que as regras novas pegavam a mais
+async def _turno_sdr(novas, historico, ia="Entendi. Em que ano foi o acidente?", **ext):
+    modelo = ModeloFalso({"extrator": extrai(**ext), "etapa": resposta(ia)})
+    e = entrada(novas, prod=AA, historico=historico)
+    e.agora = SEXTA
+    return modelo, await turno.processar(modelo, e)
+
+
+RELATOS = ["hoje a dor não me incomoda tanto", "o joelho não me incomoda hoje só quando chove", "não me incomoda hoje",
+           "no fim de semana que descanso o braço não me incomoda"]
+DE_TERCEIRO = ["o INSS não me liga hoje", "hoje a empresa não me manda os papéis", "a firma não manda mensagem no fim de semana",
+               "vc não me liga hoje?", "hoje não me manda o contrato"]
+POR_ESCRITO = ["não me liga hoje estou no trabalho, pode mandar mensagem", "não precisa me ligar hoje pode ser por aqui mesmo",
+               "não me manda áudio hoje estou no serviço, escreve por favor"]
+
+
+@pytest.mark.parametrize("fala", [*RELATOS, *DE_TERCEIRO, *POR_ESCRITO])
+async def test_relato_terceiro_e_troca_de_meio_seguem_a_qualificacao(fala):
+    assert regras.periodo_de_sossego(fala) is None
+    _, saida = await _turno_sdr([fala], _casa("Você ainda sente dor ou alguma limitação no joelho?"))
+    assert "pausa_temporaria" not in saida.contexto and any("?" in t for t in textos(saida))
+
+
+@pytest.mark.parametrize("fala", ["Bom dia moça, hoje não me chama por favor", "estou no trabalho, não me liga hoje",
+                                  "não me perturbe no domingo", "vc não me incomoda no sábado"])
+def test_pedido_de_sossego_continua_valendo(fala):
+    assert regras.periodo_de_sossego(fala)
+
+
+@pytest.mark.parametrize("fala", ["não me manda mensagem no domingo, tira meu número", "me deixa em paz não me liga no domingo",
+                                  "não preciso de nada, não me manda mensagem no sábado",
+                                  "remove meu contato não me perturbe no domingo"])
+async def test_pedido_de_vez_que_cita_o_dia_encerra(fala):
+    assert regras.pediu_para_parar(fala)
+    _, saida = await _turno_sdr([fala], _casa("Em que ano foi o acidente?"), intencoes={"pediu_para_parar": True})
+    assert (saida.estado_lead, saida.motivo_estado) == ("encerrado", "pediu_para_parar")
+
+
+@pytest.mark.parametrize("fala", ["só vou responder se for por áudio", "só entendo se for áudio", "manda por áudio senão não respondo",
+                                  "esqueci os óculos, fala por áudio"])
+async def test_outras_formas_de_so_por_audio(fala):
+    saida = await _pede_audio(fala)
+    assert saida.estado_lead == "pausado" and saida.sinais[0] == "nao_sabe_ler"
+
+
+@pytest.mark.parametrize("fala", ["se não for incômodo manda um áudio", "se não for pedir muito manda um áudio explicando",
+                                  "posso responder só por áudio?", "se vc não responder eu mando áudio"])
+async def test_educacao_e_o_audio_do_lead_nao_pausam(fala):
+    saida = await _pede_audio(fala)
+    assert saida.estado_lead is None and saida.mensagens
+
+
+@pytest.mark.parametrize("depois", ["meu neto mexeu no celular", "tenha um bom dia", "Fica com Deus", "não era com vocês",
+                                    "não tenho nada pra resolver", "já sou aposentado", "não queria saber de nada"])
+async def test_explicar_o_engano_ou_se_despedir_segue_encerrado(depois):
+    _, saida = await turno_com(["foi engano", depois], prod=AA, extracao=extrai(intencoes={"engano": True}))
+    assert (saida.estado_lead, textos(saida)) == ("encerrado", [ENGANO])
+    atendimento, repo, helena = montar({"extrator": extrai_turno(engano=True), "etapa": fala_turno("Oi! Me conta mais?")})
+    await _manda(atendimento, "foi engano")
+    await _manda(atendimento, depois)
+    assert _lead_do_repo(repo).estado == "encerrado" and len(helena.enviadas) == 1
+
+
+async def test_engano_com_duvida_na_mesma_fala_e_sem_pergunta_do_motor():
+    fala = "foi engano mas queria saber quantos anos faltam pra eu aposentar"
+    modelo, saida = await turno_com([fala], "Isso depende do seu tempo de contribuição.", prod=AA,
+                                    extracao=extrai(intencoes={"engano": True}))
+    assert saida.estado_lead is None and turno.ORIENTACAO_VOLTOU_DO_ENGANO in conteudos(modelo)[0]
+    assert textos(saida) == ["Isso depende do seu tempo de contribuição."]
+    assert not turno.assunto_depois_do_engano(["queria saber da aposentadoria, mas foi engano"])
+
+
+@pytest.mark.parametrize("casa, fala", [("Se precisar de algo, é só chamar.", "consegui o laudo do INSS aqui"),
+                                        ("Sem problema", "trabalhava de pedreiro registrado"), (ENGANO, DUVIDA)])
+def test_fala_comum_da_casa_nao_e_volta_do_engano(casa, fala):
+    sem_engano = [{"autor": "lead", "texto": "vou ver"}, *_casa(casa)]
+    assert not turno.voltou_do_engano(entrada([fala], prod=AA, historico=sem_engano))
+
+
+@pytest.mark.parametrize("baloes", [(ENGANO,), ("Sem problema, desculpe o incômodo!", "Se precisar de algo, é só chamar.")])
+def test_volta_do_engano_com_a_mensagem_inteira(baloes):
+    assert turno.voltou_do_engano(entrada([DUVIDA], prod=AA, historico=[{"autor": "lead", "texto": "foi engano"}, *_casa(*baloes)]))
+
+
+@pytest.mark.parametrize("fala", [
+    "sofri acidente com meu pai", "tive acidente com meu irmão na moto", "eu estava no acidente com meu irmão",
+    "quem teve que me levar foi meu marido", "quem teve culpa foi meu irmão", "foi com meu pai que comecei a trabalhar",
+    "me chama meu marido está aqui"])
+def test_acidentado_que_cita_o_parente_nao_fala_por_outro(fala):
+    assert not turno._FALA_POR_OUTRO.search(turno.normalizar_texto(fala))
+
+
+def test_quem_voltou_a_responder_o_roteiro_nao_espera_o_dia_antigo():
+    segunda = datetime(2026, 12, 14, 10, 0, tzinfo=BRT)
+    h = [_l("Segunda a gente conversa", segunda)]
+    for i, (p, r) in enumerate([("Em que ano foi o acidente?", "Em 2019"), ("Qual era a sua profissão?", "pedreiro"),
+                                ("Tinha carteira assinada?", "tinha carteira sim"), ("Ficou alguma limitação?", "vou procurar o laudo aqui")]):
+        h += [_ia(p, segunda + timedelta(minutes=10 * i)), _l(r, segunda + timedelta(minutes=10 * i + 5))]
+    h.append(_ia("Quando estiver pronto, é só me chamar por aqui.", segunda + timedelta(minutes=50)))
+    assert _ate(h, segunda + timedelta(minutes=35)).day == 15
+
+
+def test_dia_que_o_medico_marcou_nao_e_o_dia_da_conversa():
+    segunda = datetime(2026, 12, 14, 10, 0, tzinfo=BRT)
+    h = [_l("o médico falou pra voltar mês que vem", segunda), _l("pedreiro de carteira", segunda), _l("vou procurar aqui", segunda),
+         _ia("Quando estiver pronto, é só me chamar por aqui.", segunda)]
+    assert _ate(h, segunda).day == 15
+
+
+def test_fala_repetida_nao_trava_a_leitura_do_sossego():
+    import time
+
+    inicio = time.perf_counter()
+    for fala in ("no meu " * 300 + "domingo", "bom dia " * 300 + "não me liga hoje", "no domingo e " * 100 + "não me liga"):
+        regras.periodo_de_sossego(fala)
+    assert time.perf_counter() - inicio < 2
