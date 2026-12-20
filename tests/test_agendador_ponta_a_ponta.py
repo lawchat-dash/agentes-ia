@@ -370,3 +370,17 @@ async def test_pausar_e_reativar_duas_vezes_nao_empurra_a_proxima(mundo):
         _, itens = await repo.continuar_execucao(esc, id_exec, agora + timedelta(days=dia), lambda q, janela, fuso: q)
         quando.append(itens[0]["agendada_para"] - agora)
     assert [round(q / timedelta(days=1)) for q in quando] == [9, 10]
+
+
+async def test_salvar_e_comecar_com_erro_nao_deixa_sequencia_repetida(mundo):
+    """20/12: variável vazia do modelo recusa o começo; a sequência salva um instante antes sai junto."""
+    pool, esc = mundo["pool"], mundo["esc"]
+    passo = {"qtd": 1, "unidade": "dia", "tipo": "modelo_oficial", "id_modelo_oficial": "t-ret", "nome_modelo_oficial": "retomada",
+             "texto": "Sobre {{beneficio}}"}
+    corpo = {"id_da_conta": mundo["conta"], "id_da_sessao": "s-of", "nome": "Benefício", "iniciar": True}
+    r = await mundo["cliente"].post("/api/sequencias", json={**corpo, "passos": [{**passo, "parametros": {"beneficio": ""}}]})
+    assert r.status_code == 400, r.text
+    assert await pool.fetchval("select count(*) from agentesia_agendador_sequencias where id_escritorio = $1::uuid", esc) == 0
+    r = await mundo["cliente"].post("/api/sequencias", json={**corpo, "passos": [{**passo, "parametros": {"beneficio": "BPC"}}]})
+    assert r.status_code == 200, r.text
+    assert await pool.fetchval("select count(*) from agentesia_agendador_sequencias where id_escritorio = $1::uuid", esc) == 1

@@ -247,8 +247,12 @@ def criar_app(repo: RepoAgendador | None = None, agendador: Agendador | None = N
             id_sequencia = await ag().repo.salvar_sequencia(escritorio["id"], dados, quem=quem)
             if not corpo.get("iniciar"):
                 return JSONResponse({"ok": True, "id": id_sequencia, "itens": []})
-            return JSONResponse({**await ag().agendar_sequencia(escritorio, destino, id_sequencia, quem=quem, origem="conversa"),
-                                 "id": id_sequencia})
+            try:
+                feito = await ag().agendar_sequencia(escritorio, destino, id_sequencia, quem=quem, origem="conversa")
+            except regras.ErroAgenda:       # não começou (nada foi agendado): a pessoa corrige e clica de novo, sem cópia
+                await ag().repo.apagar_sequencia(escritorio["id"], id_sequencia)
+                raise
+            return JSONResponse({**feito, "id": id_sequencia})
         except Exception as e:  # noqa: BLE001
             return erro(e)
 
