@@ -26,6 +26,9 @@ A cada AGENTESIA_VIGIA_INTERVALO_MIN (padrão 10) minutos, com uma trava no banc
    mudou: recria/corrige sozinho. Não deu (token recusado, plataforma fora): marca o webhook como desconectado — a tela
    Integrações e o Início mostram "Reconectar webhook" — e avisa a equipe LawChat. Sem IA, só a API da plataforma.
    AGENTESIA_VIGIA_WEBHOOK=0 desliga.
+5. Cadência interrompida: o último toque saiu, ainda há toques na cadência e não ficou nenhum agendado (ou foi cancelado
+   pelo antigo limite de quem nunca respondeu): agenda o seguinte (cadencia_interrompida). Dono, 19/12: lead concluído
+   tem de ficar com follow-up agendado.
 """
 
 from __future__ import annotations
@@ -45,6 +48,8 @@ _tentados: set[tuple[str, str]] = set()
 _tentados_equipe: set[str] = set()           # "lead|hora da fala da equipe" já avaliados neste processo
 # Regra nova não mexe no passado: os leads parados antes dela só voltam com o ok do dono.
 EQUIPE_DESDE = datetime(2026, 12, 18, 21, 0, tzinfo=timezone.utc)        # 18/12 18h de Brasília
+CADENCIA_JANELA_DIAS = 7                     # cadência parada há mais que isso não volta sozinha (só com o ok do dono)
+_tentados_cadencia: set[str] = set()         # "último follow-up|limite do agente" já avaliados neste processo
 EQUIPE_JANELA_H = 72                         # servidor parado por dias não ressuscita conversa velha
 
 
@@ -70,7 +75,7 @@ async def rodar_se_for_hora(pool: Any) -> dict[str, int] | None:
 
 
 async def rodar(pool: Any) -> dict[str, int] | None:
-    feito = {"modelos_de_contrato_excluidos": 0, "followups_recuperados": 0, "followups_depois_da_equipe": 0, "avisos_followup_desligado": 0, "avisos_sem_webhook": 0, "webhooks_conferidos": 0,
+    feito = {"modelos_de_contrato_excluidos": 0, "followups_recuperados": 0, "followups_depois_da_equipe": 0, "cadencias_retomadas": 0, "avisos_followup_desligado": 0, "avisos_sem_webhook": 0, "webhooks_conferidos": 0,
              "leads_retomados": 0, "avisos_ia_em_falha": 0, "avisos_followup_atrasado": 0}
     tamanho = getattr(pool, "get_max_size", None)
     if callable(tamanho) and tamanho() < 2:
@@ -87,6 +92,7 @@ async def rodar(pool: Any) -> dict[str, int] | None:
 async def _varrer(pool: Any, feito: dict[str, int]) -> dict[str, int]:
     for nome, varrer in (("followups_recuperados", followup_ausente),
                          ("followups_depois_da_equipe", followup_depois_da_equipe),
+                         ("cadencias_retomadas", cadencia_interrompida),
                          ("avisos_followup_desligado", followup_desligado),
                          ("avisos_sem_webhook", escritorio_sem_webhook),
                          ("webhooks_conferidos", webhooks_ligados),
@@ -212,6 +218,75 @@ async def followup_depois_da_equipe(pool: Any, *, horas: float | None = None, de
             "A equipe falou, a pausa acabou e o lead não respondeu: o follow-up continua de onde parou.",
             json.dumps({"passo": linha["passo"] + 1, "equipe_em": equipe_em.isoformat(), "agendado_para": quando.isoformat()}))
     return remarcados
+
+
+async def cadencia_interrompida(pool: Any, *, limite: int = 60) -> int:
+    """O último toque saiu, a cadência ainda tem toques e nada ficou agendado: agenda o seguinte. Só quem segue calado
+    (a última fala é nossa) e teve o último toque nos últimos CADENCIA_JANELA_DIAS dias. Toque que já passou da hora sai
+    espalhado entre 24 h e 96 h a partir de agora, para o número não mandar tudo junto. Quem decide se sai continua
+    sendo o disparador, que confere tudo de novo na hora."""
+    linhas = await pool.fetch(
+        """select l.id, l.id_escritorio, l.id_agente, u.id as id_ultimo, u.situacao, u.passo, u.base,
+                  u.id::text || '|' || coalesce(a.config->'followup'->'limites'->>'max_toques_sem_resposta', '') as chave
+           from (select distinct f.id_lead from agentesia_followups f
+                  where f.atualizado_em > now() - make_interval(days => $1)
+                    and (f.situacao = 'enviado' or (f.situacao = 'cancelado' and f.motivo = 'limite_sem_resposta'))) r
+           join agentesia_leads l on l.id = r.id_lead
+           join agentesia_agentes a on a.id = l.id_agente
+           join agentesia_escritorios e on e.id = l.id_escritorio
+           cross join lateral (select f.* from agentesia_followups f
+                                where f.id_lead = l.id order by f.criado_em desc limit 1) u
+           cross join lateral (select m.autor from agentesia_mensagens m
+                                where m.id_lead = l.id and m.autor in ('lead', 'ia', 'humano', 'automacao')
+                                order by m.enviada_em desc limit 1) um
+           where l.estado = 'ativo' and a.situacao = 'ativo' and a.modo = 'producao'
+             and not e.ia_desligada and e.situacao = 'ativo'
+             and l.responder_apos is null and (l.processando_ate is null or l.processando_ate < now())
+             and um.autor in ('ia', 'automacao')
+             and (u.situacao = 'enviado' or (u.situacao = 'cancelado' and u.motivo = 'limite_sem_resposta'))
+             and coalesce(u.enviado_em, u.agendado_para) between now() - make_interval(days => $1) and now() - interval '5 minutes'
+             and not ((u.id::text || '|' || coalesce(a.config->'followup'->'limites'->>'max_toques_sem_resposta', '')) = any($3::text[]))
+           order by u.atualizado_em desc
+           limit $2""", CADENCIA_JANELA_DIAS, limite, list(_tentados_cadencia))
+    from app.followup import regras, servico
+    retomadas = 0
+    for linha in linhas:
+        id_lead = str(linha["id"])
+        if len(_tentados_cadencia) > 20000:
+            _tentados_cadencia.clear()
+        _tentados_cadencia.add(linha["chave"])
+        lead = await servico._contexto_do_lead(pool, id_lead)
+        if not lead:
+            continue
+        config = regras.Config.de(lead["config_agente"].get("followup"))
+        passo = linha["passo"] + 1 if linha["situacao"] == "enviado" else linha["passo"]
+        if passo >= config.total_de_toques(await servico.respondeu_a_ia(pool, id_lead)):
+            continue                                     # a cadência deste lead terminou
+        base, agora_ = linha["base"], agora()
+        quando = regras.horario_do_passo(base, passo, config, id_lead)
+        if quando is None:
+            continue
+        if quando < agora_ + timedelta(hours=1):         # já passou da hora: espalha e conta a cadência dali
+            espera = 24 + int(linha["id_ultimo"].hex[:6], 16) % (72 * 60) / 60
+            quando = regras.ajustar_ao_horario(agora_ + timedelta(hours=espera), config, id_lead)
+            base = max(base, min(agora_, quando - timedelta(hours=config.passos[passo].apos_horas)))
+        f = {"id_lead": linha["id"], "base": base, "passo": passo}
+        if await servico.motivo_para_nao_mandar(pool, f, lead, config):
+            continue
+        feito = await pool.fetchval(
+            """insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para)
+               values ($1, $2, $3, $4, $5, $6) on conflict do nothing returning id""",
+            linha["id_escritorio"], linha["id"], linha["id_agente"], passo, base, quando)
+        if not feito:
+            continue
+        retomadas += 1
+        await pool.execute(
+            """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+               values ($1, $2, 'followup_cadencia_retomada', 'info', 'lawchat', $3, $4::jsonb)""",
+            linha["id_escritorio"], linha["id"],
+            "O lead estava no meio da cadência sem nenhum follow-up agendado: a varredura agendou o próximo.",
+            json.dumps({"passo": passo + 1, "agendado_para": quando.isoformat()}))
+    return retomadas
 
 
 # ---------------------------------------------------------------------------- 2. follow-up desligado em produção

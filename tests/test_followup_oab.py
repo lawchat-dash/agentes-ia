@@ -28,7 +28,7 @@ def test_cadencia_padrao_nova_tem_4_toques_e_limites():
     vazio = padrao.config_do_produto({}, ativo=True)
     assert [p["apos_horas"] for p in vazio["passos"]] == [1, 24, 72, 168]
     # 10/12 (dono): sem a frase de parar no padrão
-    assert vazio["limites"] == {"max_toques_sem_resposta": 2, "oferecer_parar": False, "lead_parado_apos": 3}
+    assert vazio["limites"] == {"max_toques_sem_resposta": 0, "oferecer_parar": False, "lead_parado_apos": 3}
     longo = padrao.config_do_produto({"padrao_followup": {"cadence": ["1h", "5h", "24h", "3d", "7d", "15d", "30d"]}}, ativo=True)
     assert padrao.resumo(longo) == ["1 h", "5 h", "24 h", "72 h"]                     # o produto manda, mas até 4
     assert padrao.previa_do_produto({})["resumo"] == ["1 h", "24 h", "72 h", "7 dias"]
@@ -45,8 +45,9 @@ def test_quem_ja_tem_cadencia_configurada_nao_muda():
 
 def test_limites_nunca_respondeu_e_penultimo_toque():
     c = regras.Config.de({**padrao.config_do_produto({}, ativo=True),
-                          "limites": {**regras.LIMITES_PADRAO, "oferecer_parar": True}})     # quem ligar a frase
+                          "limites": {**regras.LIMITES_PADRAO, "max_toques_sem_resposta": 2, "oferecer_parar": True}})     # quem ligar a frase
     assert not regras.Config.de(padrao.config_do_produto({}, ativo=True)).leva_opcao_de_parar(2, 4)   # padrão: sem frase
+    assert regras.Config.de(padrao.config_do_produto({}, ativo=True)).total_de_toques(respondeu_a_ia=False) == 4   # 19/12
     assert c.total_de_toques(respondeu_a_ia=False) == 2 and c.total_de_toques(respondeu_a_ia=True) == 4
     assert [c.leva_opcao_de_parar(p, 4) for p in range(4)] == [False, False, True, False]
     assert [c.leva_opcao_de_parar(p, 2) for p in range(2)] == [True, False]
@@ -114,7 +115,7 @@ async def fu():
         followup = {"ativo": True, "horario": {"inicio": 0, "fim": 24, "dias": [0, 1, 2, 3, 4, 5, 6]}, "intervalo_minimo_min": 5,
                     "passos": [{"apos_horas": h, "modo": "texto", "texto": f"Toque {i + 1}, {{nome}}"} for i, h in enumerate(regras.CADENCIA_PADRAO)]}
         if limites:
-            followup["limites"] = {**regras.LIMITES_PADRAO, "oferecer_parar": True}   # testa a frase ligada
+            followup["limites"] = {**regras.LIMITES_PADRAO, "max_toques_sem_resposta": 2, "oferecer_parar": True}   # testa a frase ligada
         config = {"followup": followup, "funcoes": funcoes or {}, "automacoes": automacoes_cfg or {}}
         agente = await pool.fetchval(
             """insert into agentesia_agentes (id_escritorio, id_canal, nome, produto, config, situacao, modo)

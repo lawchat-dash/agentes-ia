@@ -206,10 +206,10 @@ async def test_agente_decide_nao_enviar_e_o_ciclo_vira_tarefa_da_equipe(base):
 
 
 @COM_BANCO
-async def test_nunca_respondeu_recebe_2(base):
+async def test_nunca_respondeu_recebe_2_se_o_escritorio_limitar(base):
     from app.modelo import ModeloFalso
     pool, montar, disparador, enviadas, linhas = base
-    d = await montar({"limites": dict(regras.LIMITES_PADRAO),
+    d = await montar({"limites": {**regras.LIMITES_PADRAO, "max_toques_sem_resposta": 2},
                       "passos": [{"apos_horas": h, "modo": "texto", "texto": f"Toque {i + 1}"} for i, h in enumerate(regras.CADENCIA_PADRAO)]})
     await pool.execute("delete from agentesia_mensagens where id_lead = $1 and autor = 'lead'", d["lead"])   # nunca respondeu
     fu = disparador(ModeloFalso({}))                     # o agente de follow-up fora do ar: segue enviando

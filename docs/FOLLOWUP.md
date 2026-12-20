@@ -56,13 +56,13 @@ Em número da API oficial (dono, 13/12), na ativação e no "Ligar com o padrão
 Quem ativa (ou clica em **Ligar com o padrão**) a partir de 26/11/2026 recebe, junto da cadência, o bloco `limites`:
 
 ```
-"limites": {"max_toques_sem_resposta": 2, "oferecer_parar": true, "lead_parado_apos": 3}
+"limites": {"max_toques_sem_resposta": 0, "oferecer_parar": true, "lead_parado_apos": 3}
 ```
 
 | Regra | Como funciona | Onde |
 |---|---|---|
 | No máximo 4 toques | A cadência padrão e a copiada do produto param no 4º tempo | `regras.CADENCIA_PADRAO`, `padrao.config_do_produto` |
-| Quem nunca respondeu à IA: no máximo 2 | "Nunca respondeu" = nenhuma mensagem do lead depois da primeira mensagem da IA. O 3º toque não é agendado; se já estava na fila, é cancelado (`limite_sem_resposta`) | `Config.total_de_toques`, `servico.respondeu_a_ia` |
+| Quem nunca respondeu à IA: cadência inteira (0, padrão desde 19/12); o escritório pode escolher um máximo | "Nunca respondeu" = nenhuma mensagem do lead depois da primeira mensagem da IA. O 3º toque não é agendado; se já estava na fila, é cancelado (`limite_sem_resposta`) | `Config.total_de_toques`, `servico.respondeu_a_ia` |
 | O penúltimo toque oferece parar | No fim da última mensagem do toque entra “Se preferir que eu não mande mais mensagens, é só me avisar.” (se a IA já não disse algo parecido). Penúltimo do total deste lead: o 3º de 4 ou o 1º de 2. Não vale para o modelo aprovado da API oficial (texto fixo da Meta) | `Config.leva_opcao_de_parar`, `regras.com_opcao_de_parar` |
 | Pedido para parar | “pare”, “para de me mandar”, “não quero mais”, “sair”, “quero sair”, “remover”, “me tira da lista”, “descadastrar”... na **última mensagem do lead**: o envio é cancelado com `lead_pediu_para_parar` e fica um evento `followup_lead_pediu_para_parar`. Na próxima resposta da IA o agendar não agenda e grava uma linha cancelada com o mesmo motivo (aparece em “Recentes” da aba). Se o lead volta a conversar, a cadência volta. Vale para **todas** as configs | `regras.pediu_para_parar`, `servico.agendar`, `Disparador._por_que_nao` |
 

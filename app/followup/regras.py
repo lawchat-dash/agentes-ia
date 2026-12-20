@@ -13,7 +13,7 @@ Configuração em agentesia_agentes.config["followup"], editável no painel:
       "modelo_oficial": {"id_modelo": "...", "nome": "..."},              # reserva geral do canal oficial (janela fechada)
       "oficial": {"por_etapa": {"sdr": [{"id": "...", "texto": "..."}]}},  # mensagens aprovadas escolhidas por etapa (rodízio)
       "desistir": {"ativo": true, "apos_horas": 24, "nota": "..."},
-      "limites": {"max_toques_sem_resposta": 2, "oferecer_parar": true, "lead_parado_apos": 3},
+      "limites": {"max_toques_sem_resposta": 0, "oferecer_parar": true, "lead_parado_apos": 3},
       "decidir": true                                                      # o agente de follow-up decide antes (agente.py)
     }
 Os tempos contam a partir da última resposta da IA (o momento em que o lead parou de responder).
@@ -21,7 +21,7 @@ Os tempos contam a partir da última resposta da IA (o momento em que o lead par
 Regras da OAB (Provimento 205/2021) e da Meta (docs/FOLLOWUP.md, seção 2):
 - a cadência padrão tem no máximo 4 toques: 1 h, 24 h, 72 h e 7 dias (CADENCIA_PADRAO);
 - "limites" só existe em quem ligou com o padrão novo (ativação ou "Ligar com o padrão" a partir de 25/11/2026):
-  max_toques_sem_resposta = quem nunca respondeu à IA recebe no máximo isso; oferecer_parar = o penúltimo toque leva
+  max_toques_sem_resposta = quem nunca respondeu à IA recebe no máximo isso (0 = a cadência inteira, padrão desde 19/12); oferecer_parar = o penúltimo toque leva
   FRASE_PARAR. Config sem "limites" (cadência já configurada antes) segue como estava;
 - lead_parado_apos (padrão 3, 0 desliga, vale para todos): 24 h depois desse toque sem resposta o lead vira tarefa da
   equipe (nota "Lead parado: retomar contato" e evento lead_parado);
@@ -49,7 +49,9 @@ LEAD_PARADO_APOS = 3                 # toque depois do qual o lead parado vira t
 LEAD_PARADO_ESPERA_H = 24            # horas sem resposta depois desse toque
 # 10/12 (dono, pedido da Coelho): sem a frase "Se preferir que eu não mande mais mensagens" (os advogados não gostam da
 # saída oferecida). Pedido para parar dito pelo lead continua cancelando os follow-ups.
-LIMITES_PADRAO = {"max_toques_sem_resposta": 2, "oferecer_parar": False, "lead_parado_apos": LEAD_PARADO_APOS}
+# 19/12 (dono): quem nunca respondeu segue a cadência inteira (0 = todas). Com 2, o lead era concluído por 24 h sem
+# resposta (app/conclusao.py) sem nenhum follow-up agendado. O escritório ainda pode escolher um máximo na tela.
+LIMITES_PADRAO = {"max_toques_sem_resposta": 0, "oferecer_parar": False, "lead_parado_apos": LEAD_PARADO_APOS}
 FRASE_PARAR = "Se preferir que eu não mande mais mensagens, é só me avisar."
 NOTA_LEAD_PARADO = "Lead parado: retomar contato"
 
