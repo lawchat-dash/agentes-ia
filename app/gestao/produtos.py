@@ -1122,7 +1122,9 @@ async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados:
                               id_produto_ativado = $6::uuid, canal_liberado_em = null,
                               situacao = case when $7 then $8 else situacao end
                        where id = $1::uuid""",
-                    id_agente, nome, canal["id"] if canal else None, pausa, _j(config), id_ativado, reativando,
+                    # Ativar (não só salvar) também decide a situação: sem isto o produto virava "ativo" e o agente, que
+                    # tinha nascido pausado ("ativar depois"), continuava sem atender.
+                    id_agente, nome, canal["id"] if canal else None, pausa, _j(config), id_ativado, reativando or not sincronizar,
                     "ativo" if dados.ativar_imediatamente else "pausado")
             except asyncpg.UniqueViolationError as erro:     # outro produto pegou o número entre a conferência e agora
                 raise HTTPException(409, "Este número acabou de ser usado por outro agente. Escolha outro.") from erro
@@ -1169,7 +1171,7 @@ async def _montar_agente(pedido: Request, ctx: Contexto, id_ativado: str, dados:
                 ctx.escritorio(), id_agente, catalogo["id"])
         await _vincular_contrato(conexao, ctx.escritorio(), str(produto["id"]), str(id_agente))
         rascunho_salvo = {**(produto.get("rascunho") or {}), "payload_ativacao": dados.model_dump(exclude={"resumo_mudancas", "usar_contrato"})}
-        if reativando:      # volta da lixeira: ativa já (padrão) ou fica pausado; nunca "rascunho" (já tem agente)
+        if reativando or (produto.get("id_agente") and not sincronizar):      # volta da lixeira: ativa já (padrão) ou fica pausado; nunca "rascunho" (já tem agente)
             status = "ativo" if dados.ativar_imediatamente else "pausado"
         elif sincronizar and produto["status"] in ("ativo", "pausado"):
             status = produto["status"]

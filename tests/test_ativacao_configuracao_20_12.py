@@ -96,3 +96,19 @@ async def test_lixeira_solta_tambem_os_numeros_extras(ambiente):  # noqa: F811
     assert not await _disponivel(cliente, h, oficial)
     assert (await cliente.patch(f"/api/produtos-ativados/{id_produto}", headers=h, json={"excluido_em": "agora"})).status_code == 200
     assert await _disponivel(cliente, h, zapi) and await _disponivel(cliente, h, oficial)
+
+
+async def test_ativar_o_que_nasceu_pausado_liga_o_agente(ambiente):  # noqa: F811
+    cliente, _simulada, email_admin, banco = ambiente
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    _esc, h, zapi, _oficial = await _escritorio(cliente, banco._pool, "Depois", "token-bom-" + uuid.uuid4().hex[:8])
+    id_produto, agentes = await _produto(cliente, h, "Depois")
+    url = f"/api/produtos-ativados/{id_produto}/ativar"
+    r = await cliente.post(url, headers=h, json=_payload(agentes, zapi, usar_contrato=False, ativar_imediatamente=False))
+    assert r.status_code == 200, r.text
+    agente = f"/api/agentes/{r.json()['id_agente']}"
+    assert (await cliente.get(agente, headers=h)).json()["situacao"] == "pausado" and await _status(cliente, h, id_produto) == "rascunho"
+    r = await cliente.post(url, headers=h, json=_payload(agentes, zapi, usar_contrato=False))
+    assert r.status_code == 200, r.text
+    assert await _status(cliente, h, id_produto) == "ativo"
+    assert (await cliente.get(agente, headers=h)).json()["situacao"] == "ativo"
