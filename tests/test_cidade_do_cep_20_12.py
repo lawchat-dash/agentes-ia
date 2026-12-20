@@ -39,6 +39,15 @@ async def test_mesma_cidade_nao_pergunta(monkeypatch):
 
 @pytest.mark.parametrize("lead, cep, diferente", [
     ("BH", "Belo Horizonte", False), ("Rio", "Rio de Janeiro", False), ("São Paulo/SP", "Sao Paulo", False), ("", "Contagem", False),
-    ("rj", "Rio de Janeiro", False), ("Itabira", "Contagem", True), ("São José do Rio Preto", "São José dos Campos", True)])
+    ("rj", "Rio de Janeiro", False), ("Itabira", "Contagem", True), ("São José do Rio Preto", "São José dos Campos", True),
+    # erro de digitação, abreviação e apelido não viram pergunta; cidade vizinha de nome parecido continua virando
+    ("Contajem", "Contagem", False), ("Garulhos", "Guarulhos", False), ("Belo Orizonte", "Belo Horizonte", False),
+    ("S. Paulo", "São Paulo", False), ("B. Horizonte", "Belo Horizonte", False), ("Floripa", "Florianópolis", False),
+    ("Parati", "Paraty", False), ("Santo André", "Santo Ângelo", True), ("Montes Claros", "Montes Altos", True),
+    ("Campinas", "Campos dos Goytacazes", True), ("Santos", "São Vicente", True)])
 def test_comparacao_das_cidades(lead, cep, diferente):
     assert cidades_diferentes(lead, cep) is diferente
+
+
+def test_regiao_do_df_nao_e_outra_cidade():
+    assert cidades_diferentes("Ceilândia", "Brasília", "DF") is False

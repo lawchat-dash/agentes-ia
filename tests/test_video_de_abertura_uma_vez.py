@@ -201,3 +201,39 @@ async def test_aviso_de_falha_pelo_webhook_tambem_manda_mais_uma_vez(fila):  # n
     assert feito["motivo"] == "midia_reenviada" and await _avisos(pool, b) == (0, 0)
     dados = await pool.fetchval("select dados from agentesia_acoes where id_lead = $1 and tipo = 'enviar_mensagem'", b["lead"])
     assert (json.loads(dados) if isinstance(dados, str) else dados)["url_arquivo"] == VIDEO
+
+
+async def test_queda_ao_abrir_o_atendimento_do_quiz_recomeca_o_turno(fila, monkeypatch):  # noqa: F811
+    """Lead da Inlead: a 1ª parte (o vídeo) é quem abre o atendimento. O servidor caiu nesse envio: a mensagem do lead
+    volta para a fila e a IA responde de novo, em vez de a conversa ficar muda com o vídeo marcado como talvez enviado."""
+    from app.banco.postgres import RepositorioPostgres
+
+    pool, b, _por, _ver = fila
+    await pool.execute("update agentesia_leads set id_sessao_helena = null where id = $1", b["lead"])
+    repo = RepositorioPostgres(pool)
+    lead = await repo.lead(str(b["lead"]))
+    await repo.gravar_mensagem(lead=lead, autor="lead", tipo="texto", texto="Oi", texto_extraido=None, url_midia=None,
+                               enviada_em=_agora(), id_externo=None)
+    id_turno = await repo.abrir_turno(lead=lead, modo="producao", etapa_antes=None)
+    await pool.execute("update agentesia_mensagens set id_turno = $2::uuid where id_lead = $1", b["lead"], id_turno)
+    atendimento = Atendimento(repo, None, None, Helena(), digitar=False)
+    tentou = []
+
+    async def abre(_lead):
+        return True
+
+    async def cai(*_a, **_k):
+        tentou.append(1)
+        raise asyncio.CancelledError
+    monkeypatch.setattr(atendimento, "_abre_atendimento", abre)
+    monkeypatch.setattr(atendimento, "_abrir_atendimento", cai)
+    agente = Agente(id="a", id_escritorio=str(b["esc"]), id_canal=str(b["canal"]), nome="Laura", produto="x", modo="producao", situacao="ativo", config={})
+    with pytest.raises(asyncio.CancelledError):
+        await atendimento._enviar(Escritorio(id=str(b["esc"]), nome="x"), agente, lead, id_turno,
+                                  cerebro.Saida(mensagens=[dict(p) for p in PARTES]), "producao",
+                                  lidos=(await repo.canal(str(b["canal"])), "token"))
+    assert tentou == [1]
+    await pool.execute("update agentesia_turnos set iniciado_em = now() - interval '2 minutes' where id = $1::uuid", id_turno)
+    await pool.execute("update agentesia_leads set processando_ate = null where id = $1", b["lead"])
+    fechado = next(i for i in await repo.fechar_turnos_interrompidos() if i["id_turno"] == id_turno)
+    assert (fechado["enviadas"], fechado["devolvidas"]) == (0, 1)

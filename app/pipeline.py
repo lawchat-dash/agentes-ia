@@ -11,6 +11,7 @@ resposta é descartada e o turno roda de novo com tudo.
 from __future__ import annotations
 
 import asyncio
+import difflib
 import logging
 import os
 import re
@@ -107,8 +108,11 @@ def _palavras_do_endereco(texto: Any) -> set[str]:
     return {p for p in re.findall(r"[a-z]{3,}", base) if p not in _GENERICAS_DO_ENDERECO}
 
 
-def cidades_diferentes(do_lead: Any, do_cep: Any) -> bool:
-    """A cidade que o lead escreveu e a do CEP são outras? "BH", "Rio" e "Belo Horizonte/MG" não contam como diferença."""
+def cidades_diferentes(do_lead: Any, do_cep: Any, uf_do_cep: str | None = None) -> bool:
+    """A cidade que o lead escreveu e a do CEP são outras? "BH", "Rio" e "Belo Horizonte/MG" não contam como diferença.
+    Na dúvida (erro de digitação, abreviação, apelido, região do DF) não conta: a pergunta só sai quando é outra cidade."""
+    if (uf_do_cep or "").strip().upper() == "DF":
+        return False                                     # Ceilândia, Taguatinga...: o CEP é de Brasília e está certo
     def palavras(texto: Any) -> list[str]:
         base = "".join(c for c in unicodedata.normalize("NFKD", str(texto or "").lower()) if not unicodedata.combining(c))
         base = re.sub(r"\s*[/,(-]\s*[a-z]{2}\s*\)?\s*$", "", base.strip())         # a UF no fim
@@ -117,7 +121,16 @@ def cidades_diferentes(do_lead: Any, do_cep: Any) -> bool:
     lead, cep = palavras(do_lead), palavras(do_cep)
     if not lead or not cep or set(lead) <= set(cep) or set(cep) <= set(lead):
         return False
-    return "".join(lead) not in ("".join(p[0] for p in cep), "".join(cep))
+    if "".join(lead) in ("".join(p[0] for p in cep), "".join(cep)):
+        return False
+
+    def parecidas(a: str, b: str) -> bool:
+        return a.startswith(b) or b.startswith(a) or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
+    if len(lead) == len(cep) and all(map(parecidas, lead, cep)):
+        return False                                     # "Contajem", "S. Paulo", "Belo Orizonte"
+    if len(lead) == len(cep) == 1 and lead[0][:5] == cep[0][:5]:
+        return False                                     # "Floripa"
+    return difflib.SequenceMatcher(None, "".join(lead), "".join(cep)).ratio() < 0.88
 
 
 def agora() -> datetime:
@@ -2425,7 +2438,7 @@ class Atendimento:
                                                      "mensagem": endereco.mensagem, "tipo": endereco.tipo,
                                                      "falhou": bool(getattr(endereco, "falhou", False)),
                                                      "cidade": endereco.cidade, "uf": endereco.uf}, "fonte": "sistema"}
-        if cidades_diferentes(fatos.get("cidade"), endereco.cidade):
+        if cidades_diferentes(fatos.get("cidade"), endereco.cidade, endereco.uf):
             situacao["valor"]["cidade_do_lead"] = str(fatos["cidade"])       # a IA pergunta qual vale (turno._cidade_do_cep_diverge)
         if not endereco.valido:
             if endereco.tipo == "geral":
@@ -3159,7 +3172,8 @@ class Atendimento:
                             raise ErroHelena("lead sem atendimento aberto")
                         if self.digitar and not ja_esperou:
                             await pausar(parte)
-                        previa = await self._midia_antes_do_envio(lead, id_turno, url)
+                        # Sem a marca prévia da mídia aqui: a retomada não sabe abrir atendimento, e a marca deixaria o
+                        # lead do quiz sem resposta se o servidor caísse neste envio. Sem ela, o turno inteiro recomeça.
                         id_externo = await self._abrir_atendimento(escritorio, agente, lead, canal, token, texto, url)
                     else:
                         if self.digitar and not ja_esperou:
