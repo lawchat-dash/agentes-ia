@@ -147,16 +147,13 @@ class Executor:
         if (executar := getattr(self, "_" + acao["tipo"], None)) is None:
             await self._falhou(acao, f"tipo de ação desconhecido: {acao['tipo']}", definitiva=True, responsavel="lawchat")
             return
-        if acao["tipo"] in ENVIAM_MENSAGEM:
-            if dados.get("envio_iniciado"):
-                # O servidor caiu (ou o banco) entre começar este envio e gravar o resultado: a mensagem pode ter saído.
-                # Mesma regra do envio sem confirmação: não manda de novo, registra e pede a conferência.
-                await self._falhou(acao, "o servidor parou no meio deste envio; a mensagem pode ter saído", definitiva=True,
-                                   responsavel="lawchat")
-                await self._conferir_chegada(acao)
-                return
-            await self._pool.execute(
-                "update agentesia_acoes set dados = dados || '{\"envio_iniciado\": true}'::jsonb where id = $1", acao["id"])
+        if dados.get("envio_iniciado"):
+            # O servidor (ou o banco) caiu entre o envio ao lead (_mandar_ao_lead) e gravar o resultado: a mensagem pode
+            # ter saído. Mesma regra do envio sem confirmação: não manda de novo, registra e pede a conferência.
+            await self._falhou(acao, "o servidor parou no meio deste envio; a mensagem pode ter saído", definitiva=True,
+                               responsavel="lawchat")
+            await self._conferir_chegada(acao)
+            return
         try:
             if acao["id_lead"] and not await self._pool.fetchval(
                     "select true from agentesia_leads where id = $1::uuid and id_escritorio = $2::uuid",
@@ -1100,12 +1097,23 @@ class Executor:
         return {"acao": "retomou", "partes": len(faltam)}
 
     # ------------------------------------------------------------------ mensagem ao lead
+    async def _mandar_ao_lead(self, contexto: dict[str, Any], dados: dict[str, Any], lead: dict[str, Any], *,
+                              texto: str | None = None, url_arquivo: str | None = None) -> Any:
+        """Único ponto em que a fila fala com o lead. A marca 'envio_iniciado' entra na ação logo antes do envio (nada
+        entre as duas coisas): ação presa COM a marca pode ter saído e não repete; SEM a marca nada saiu e ela roda de
+        novo. Falha confirmada tira a marca (_falhou). Aviso à equipe não tem marca: perdido é pior que em dobro."""
+        if dados.get("_id_acao") is not None:
+            await self._pool.execute(
+                "update agentesia_acoes set dados = dados || '{\"envio_iniciado\": true}'::jsonb where id = $1", dados["_id_acao"])
+        return await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=texto, url_arquivo=url_arquivo,
+                                                              id_canal=lead["id_canal_helena"])
+
     async def _enviar_mensagem(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         lead = await self._lead_completo(contexto["lead"]["id"])
         if not lead.get("id_sessao_helena"):
             raise ErroDeCadastro("lead sem atendimento da Helena")
-        id_mensagem = await contexto["helena"].enviar_no_atendimento(
-            lead["id_sessao_helena"], texto=dados.get("texto"), url_arquivo=dados.get("url_arquivo"), id_canal=lead["id_canal_helena"])
+        id_mensagem = await self._mandar_ao_lead(contexto, dados, lead, texto=dados.get("texto"),
+                                                 url_arquivo=dados.get("url_arquivo"))
         if dados.get("id_turno_ia"):
             try:
                 await self._gravar_parte_da_ia(contexto, lead, dados, id_mensagem)
@@ -2034,8 +2042,7 @@ class Executor:
         if not contrato or not contrato["link"]:
             if await self._pool.fetchval(
                     "select exists(select 1 from agentesia_contratos where id_lead = $1 and situacao = 'cancelado')", lead["id"]):
-                await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=cdados.texto(config, "cancelado"),
-                                                               id_canal=lead["id_canal_helena"])
+                await self._mandar_ao_lead(contexto, dados, lead, texto=cdados.texto(config, "cancelado"))
                 return {"reenviado": False, "motivo": "contrato_encerrado"}
             return {"reenviado": False, "motivo": "sem_contrato_gerado"}
         zapsign, _ = await self._zapsign(contexto["id_escritorio"])
@@ -2053,11 +2060,9 @@ class Executor:
                     return {"reenviado": False, "motivo": "ja_assinou", **para_ia}
                 if leitura.situacao in ("cancelado", "excluido", "expirado"):
                     await self._contrato_encerrado(contexto, lead, dict(contrato), leitura, config, chave_lead=None)
-                    await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=cdados.texto(config, "cancelado"),
-                                                                   id_canal=lead["id_canal_helena"])
+                    await self._mandar_ao_lead(contexto, dados, lead, texto=cdados.texto(config, "cancelado"))
                     return {"reenviado": False, "motivo": leitura.situacao, **para_ia}
-        await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=cdados.texto(config, "mesmo_link", link=contrato["link"]),
-                                                       id_canal=lead["id_canal_helena"])
+        await self._mandar_ao_lead(contexto, dados, lead, texto=cdados.texto(config, "mesmo_link", link=contrato["link"]))
         return {"reenviado": True, "versao": contrato["versao"], **para_ia}
 
     async def _lembrar_assinatura(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
@@ -2093,8 +2098,7 @@ class Executor:
                                        {"id_contrato": str(contrato["id"]), "adiado": True}, minutos=60)
             return {"lembrete": "adiado", "motivo": "o lead abriu o link há menos de 1 h", **para_ia}
         chave = "lembrete_abriu" if leitura.abertura == "abriu_sem_assinar" else "lembrete"
-        await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=cdados.texto(config, chave, link=contrato["link"]),
-                                                       id_canal=lead["id_canal_helena"])
+        await self._mandar_ao_lead(contexto, dados, lead, texto=cdados.texto(config, chave, link=contrato["link"]))
         try:
             await self._nota_da_consulta(contexto, lead, f"{lead['id']}:assinatura:{contrato['id']}:consulta:{dados.get('_id_acao')}",
                                          leitura, "", "A IA mandou um lembrete com o link.")

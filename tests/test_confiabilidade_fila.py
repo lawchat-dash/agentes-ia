@@ -167,7 +167,8 @@ async def test_falha_ao_gravar_a_parte_reenviada_nao_manda_a_parte_de_novo(fila,
 
 
 @pytest.mark.parametrize("falha, situacao", [(httpx.ReadTimeout, "falhou"), (httpx.ConnectTimeout, "pendente")])
-async def test_aviso_no_grupo_pela_zapi_sem_resposta_nao_repete(fila, monkeypatch, falha, situacao):
+async def test_aviso_no_grupo_pela_zapi_sem_resposta_para_na_terceira(fila, monkeypatch, falha, situacao):
+    """Aviso interno perdido é pior que em dobro: o incerto é repetido, mas no máximo até a 3ª vez."""
     from app import grupo_alerta
     from app.gestao.relatorio_diario import ZApi
     pool, b, por, ver = fila
@@ -181,6 +182,10 @@ async def test_aviso_no_grupo_pela_zapi_sem_resposta_nao_repete(fila, monkeypatc
     monkeypatch.setattr(grupo_alerta, "cliente", cliente)
     acao = await por("notificar", {"via": "grupo", "grupo": "g1", "texto": "aviso", "evento": "contrato_assinado"})
     await executor.rodar_uma_vez()
+    assert (await ver(acao))["situacao"] == "pendente"
+    for _ in range(2):
+        await pool.execute("update agentesia_acoes set proxima_em = now() where id = $1", acao)
+        await executor.rodar_uma_vez()
     assert (await ver(acao))["situacao"] == situacao
     assert await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'nota'", b["lead"]) == 0
 
@@ -253,3 +258,59 @@ async def test_laco_so_procura_acao_presa_uma_vez_por_minuto(fila, monkeypatch):
     executor._parar.clear()
     await original(travadas=False)
     assert (await ver(presa))["situacao"] == "executando" and (await ver(nova))["situacao"] == "feita"
+
+
+def _pool_que_cai(pool, executor, monkeypatch, quando):
+    """Pool que passa a falhar (inclusive para gravar o resultado) a partir da consulta em que quando(sql) é verdade."""
+    fora = []
+
+    def passar(metodo):
+        async def chamar(sql, *a, **k):
+            if fora or quando(sql):
+                fora.append(1)
+                raise TimeoutError("banco fora")
+            return await metodo(sql, *a, **k)
+        return staticmethod(chamar)
+    monkeypatch.setattr(executor, "_pool", type("P", (), {m: passar(getattr(pool, m))
+                                                         for m in ("execute", "fetch", "fetchval", "fetchrow")})())
+    return fora
+
+
+async def test_queda_antes_do_envio_nao_conta_como_mensagem_que_pode_ter_saido(fila, monkeypatch):
+    """A marca só vale se o envio começou: caiu ao ler o token, nada saiu, a mensagem (link do contrato) tem de ir."""
+    pool, b, por, ver = fila
+    executor, pedidos = _executor(pool, _ok)
+    acao = await por("enviar_mensagem", {"texto": "link do contrato"})
+    fora = _pool_que_cai(pool, executor, monkeypatch, lambda sql: "decrypted_secrets" in sql)
+    await executor.rodar_uma_vez()
+    monkeypatch.setattr(executor, "_pool", pool)
+    assert fora and (await ver(acao))["situacao"] == "executando" and pedidos == []
+    await pool.execute("update agentesia_acoes set travada_ate = now() - interval '1 second' where id = $1", acao)
+    await executor.rodar_uma_vez()
+    assert (await ver(acao))["situacao"] == "feita" and len(pedidos) == 1
+    assert not await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'nota'", b["lead"])
+
+
+async def test_aviso_a_equipe_com_502_e_repetido(fila):
+    """Antes o 502 encerrava o aviso na 1ª vez, sem nota: o escritório não sabia do contrato assinado."""
+    pool, b, por, ver = fila
+    respostas = [httpx.Response(502), httpx.Response(200, json={"id": "m1"})]
+    executor, pedidos = _executor(pool, lambda p: respostas.pop(0))
+    acao = await por("notificar", {"de": "5511900000000", "para": "5511911111111", "texto": "contrato assinado", "rotulo": "Sócio"})
+    await executor.rodar_uma_vez()
+    assert (await ver(acao))["situacao"] == "pendente"
+    await pool.execute("update agentesia_acoes set proxima_em = now() where id = $1", acao)
+    await executor.rodar_uma_vez()
+    assert (await ver(acao))["situacao"] == "feita" and len(pedidos) == 2
+
+
+async def test_aviso_a_equipe_preso_por_queda_sai_de_novo(fila, monkeypatch):
+    pool, _b, por, ver = fila
+    executor, pedidos = _executor(pool, _ok)
+    acao = await por("notificar", {"de": "5511900000000", "para": "5511911111111", "texto": "contrato assinado", "rotulo": "Sócio"})
+    _pool_que_cai(pool, executor, monkeypatch, lambda sql: "situacao = 'feita'" in sql)
+    await executor.rodar_uma_vez()
+    monkeypatch.setattr(executor, "_pool", pool)
+    await pool.execute("update agentesia_acoes set travada_ate = now() - interval '1 second' where id = $1", acao)
+    await executor.rodar_uma_vez()
+    assert (await ver(acao))["situacao"] == "feita" and len(pedidos) == 2
