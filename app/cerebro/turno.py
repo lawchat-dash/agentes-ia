@@ -12811,13 +12811,50 @@ _NOVA_ENTRADA_POR_CIMA = re.compile(r"\bnova entrada\b|\bentrada (?:nova|de novo
 
 
 def _falou_de_outro_escritorio(textos: list[str]) -> bool:
+    from app.cerebro.extrator import sem_conteudo_de_midia
+
     for texto in textos:
-        normal = normalizar_texto(texto)
+        # 19/12 (Luciene b25aa6e2): a descrição da figurinha "Blz" ("não é útil para um escritório... pedido") virou "o lead
+        # falou de outro escritório". O que a IA leu da imagem não é fala do lead.
+        normal = normalizar_texto(sem_conteudo_de_midia(texto))
         if _NEGA_OUTRO_ESCRITORIO.search(normal):
             continue
         for achado in _OUTRO_ESCRITORIO.finditer(normal):
             if _PEDIDO_EM_CURSO.search(normal[max(0, achado.start() - 120):achado.end() + 160]):
                 return True
+    return False
+
+
+def _disse_que_nao_tem_advogado(entrada: Entrada) -> bool:
+    """19/12 (dono, Luciene b25aa6e2): "ainda" + "não" à pergunta do advogado quer dizer que não tem, pode seguir. O fato já
+    era "não", a resposta igual não virava fato novo e a trava perguntava de novo. Vale a resposta a qualquer pergunta do
+    advogado feita depois de o lead falar do outro escritório. Marca que nasceu só da descrição de uma imagem também cai."""
+    from app.cerebro import resposta_curta
+
+    conversa = [(str(m.get("autor") or ""), str(m.get("texto") or "")) for m in entrada.historico or []]
+    conversa += [("lead", str(t or "")) for t in entrada.novas or []]
+    falas = [i for i, (autor, _) in enumerate(conversa) if autor == "lead"]
+    citou = [i for i in falas if _falou_de_outro_escritorio([conversa[i][1]])]
+    if not citou and any(_OUTRO_ESCRITORIO.search(normalizar_texto(conversa[i][1])) for i in falas):
+        return True
+    pergunta, resposta = "", []
+    for autor, texto in [*conversa[(citou[-1] + 1) if citou else 0:], ("fim", "")]:
+        if autor == "lead":
+            resposta.append(texto)
+            continue
+        if pergunta and resposta:
+            junta = " ".join(resposta)
+            lida = resposta_curta.sim_nao(normalizar_texto(junta), junta)
+            if lida and lida[0] == "nao" and not re.search(
+                    r"\bainda (?:esta|ta|estao|tao|cuida\w*|tem|tenho)\b", normalizar_texto(junta)):
+                return True
+        if resposta:
+            pergunta, resposta = "", []
+        if "?" in texto:
+            feita = normalizar_texto(resposta_curta.so_a_pergunta(texto))
+            do_advogado = re.search(rf"\b{resposta_curta.ADVOGADO}|\bescritorio\b", feita) \
+                and re.search(r"\b(?:cuid\w*|atua\w*|acompanh\w*|olhando|tem|contratou)\b", feita)
+            pergunta = feita if do_advogado and not resposta_curta.pergunta_negativa(feita) else ""
     return False
 
 
@@ -12829,7 +12866,7 @@ def _outro_escritorio_pendente(entrada: Entrada, saida: Saida) -> bool:
     # "Era de antes" ou "é de outro acidente/assunto" (o extrator descarta o "sim"): também é a resposta.
     descartado = any(r.get("chave") == "tem_advogado_no_caso" and r.get("motivo") in (
         "advogado_de_antes", "advogado_de_outro_assunto") for r in saida.fatos_rejeitados or [])
-    if marcada and (respondeu or descartado):
+    if marcada and (respondeu or descartado or _disse_que_nao_tem_advogado(entrada)):
         _gravar_controle(saida, MARCA_OUTRO_ESCRITORIO, False)
         return False
     if not marcada and not respondeu and _falou_de_outro_escritorio(list(entrada.novas)):

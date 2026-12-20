@@ -103,6 +103,47 @@ async def test_resposta_do_lead_tira_a_marca_e_libera_a_passagem():
     assert saida.etapa_depois == "contratos"
 
 
+FIGURINHA_BLZ = ("[O lead enviou uma imagem. O que dá para ver:]\nA imagem é um desenho ou sticker de um polegar para cima com a "
+                 "palavra \"Blz\" escrita. Não se trata de documento, laudo ou carta do INSS. Não há conclusão importante "
+                 "para um pedido previdenciário, mas não contém informações úteis para um escritório de advocacia.")
+PERGUNTA_DO_ADVOGADO = "Só pra confirmar: algum advogado ainda está cuidando do pedido do Gustavo? Responde sim ou não."
+
+
+def _pendente(historico, novas, marcada=True):
+    fatos = {turno.MARCA_OUTRO_ESCRITORIO: marcada, "tem_advogado_no_caso": "nao"}
+    e = turno.Entrada(escritorio={}, agente={}, etapa="closer", novas=novas, historico=historico, fatos=dict(fatos))
+    return turno._outro_escritorio_pendente(e, turno.Saida(fatos_depois=dict(fatos)))
+
+
+def test_figurinha_nao_vira_outro_escritorio():
+    """19/12 (Luciene b25aa6e2): a descrição da figurinha falava em "escritório" e "pedido"."""
+    assert turno._OUTRO_ESCRITORIO.search(normalizar(FIGURINHA_BLZ))
+    assert not _pendente([], [FIGURINHA_BLZ], marcada=False)
+    # Marca que já nasceu da figurinha cai sozinha.
+    assert not _pendente([{"autor": "lead", "texto": FIGURINHA_BLZ}, {"autor": "você", "texto": PERGUNTA_DO_ADVOGADO}],
+                         ["beleza"])
+
+
+def test_ainda_nao_quer_dizer_sem_advogado():
+    """19/12 (dono): "ainda" + "não" = não tem advogado, pode seguir. Vale em todos os produtos."""
+    antes = [{"autor": "lead", "texto": OUTRO_ESCRITORIO}, {"autor": "você", "texto": PERGUNTA_DO_ADVOGADO}]
+    for novas in (["ainda", "não"], ["ainda não"], ["não"], ["Não, eles largaram"]):
+        assert not _pendente(antes, novas), novas
+    for novas in (["beleza"], ["sim"], ["ainda"], ["Não, ainda está cuidando"]):
+        assert _pendente(antes, novas), novas
+    # Já tinha respondido e a IA perguntou de novo: não fica presa.
+    de_novo = [*antes, {"autor": "lead", "texto": "ainda"}, {"autor": "lead", "texto": "não"},
+               {"autor": "você", "texto": turno.PERGUNTA_OUTRO_ESCRITORIO}]
+    assert not _pendente(de_novo, ["já falei"])
+    # "Não" a outra pergunta não libera; "não" dito antes de falar do outro escritório também não.
+    assert _pendente([antes[0], {"autor": "você", "texto": "Ficou alguma dúvida sobre os honorários?"}], ["não"])
+    assert _pendente([{"autor": "você", "texto": "Já tem advogado cuidando do caso?"}, {"autor": "lead", "texto": "não"},
+                      antes[0]], ["e agora?"])
+    # Sem fato anterior, "ainda" + "não" vira o fato.
+    lidos = resposta_curta.resolver([antes[1]], ["ainda", "não"], {"tem_advogado_no_caso"}, normalizar)
+    assert [(f.chave, f.valor) for f in lidos] == [("tem_advogado_no_caso", "nao")]
+
+
 def test_advogado_de_outro_acidente_tambem_e_resposta():
     """6b9848ab: o pessoal dos advogados cuida de OUTRO acidente (moto deste ano): o "sim" descartado tira a marca."""
     e = turno.Entrada(escritorio={}, agente={}, etapa="closer", novas=["esse advogado é do acidente de moto"],
