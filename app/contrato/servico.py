@@ -370,32 +370,29 @@ async def receber_webhook(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[st
               "signer_who_signed": assinante or None}
     linha = await pool.fetchrow(
         """insert into agentesia_eventos_recebidos (id_escritorio, origem, id_externo, tipo, payload, situacao, processado_em)
-           values ($1::uuid, 'zapsign', $2, $3, $4::jsonb, 'processado', now())
-           on conflict (origem, id_externo) do nothing returning id""",
+           values ($1::uuid, 'zapsign', $2, $3, $4::jsonb, 'pendente', null)
+           on conflict (origem, id_externo) do update set payload = excluded.payload
+             where agentesia_eventos_recebidos.situacao = 'pendente'
+               and agentesia_eventos_recebidos.id_escritorio = excluded.id_escritorio
+           returning id""",
         id_escritorio, f"{token_doc}:{evento}:{assinante}", evento, json.dumps(resumo, ensure_ascii=False))
     if not linha:
         return "repetido"
-    try:
-        return await _tratar_aviso(pool, id_escritorio, corpo, linha, evento, doc, token_doc, externo, assinante)
-    except Exception:
-        # O banco caiu antes de a releitura entrar na fila: sem desfazer a marca, o reenvio da ZapSign (o erro 500 pede um)
-        # caía em "repetido" e a assinatura só aparecia na consulta periódica, ou nunca (documento feito fora da IA).
-        await pool.execute("delete from agentesia_eventos_recebidos where id = $1", linha["id"])
-        raise
-
-
-async def _tratar_aviso(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str, Any], linha: Any, evento: str,
-                        doc: dict[str, Any], token_doc: str, externo: str, assinante: str) -> str:
+    # O aviso nasce 'pendente' e só vira 'processado' ou 'ignorado' no fim: se o banco ou o servidor cair no meio, o reenvio
+    # da ZapSign recomeça daqui sem depender de desfazer nada. Refazer é seguro (vínculo e ação têm chave única).
     if evento not in EVENTOS_QUE_RELEEM or not token_doc:
-        await pool.execute("update agentesia_eventos_recebidos set situacao = 'ignorado', motivo = 'evento sem efeito' where id = $1", linha["id"])
+        await pool.execute("update agentesia_eventos_recebidos set situacao = 'ignorado', processado_em = now(), motivo = 'evento sem efeito' where id = $1", linha["id"])
         return "ignorado:evento"
     if evento == "doc_signed" and quem_assinou_e_o_escritorio(corpo):
-        await pool.execute("update agentesia_eventos_recebidos set situacao = 'ignorado', motivo = 'quem assinou foi o escritório' where id = $1", linha["id"])
+        await pool.execute("update agentesia_eventos_recebidos set situacao = 'ignorado', processado_em = now(), motivo = 'quem assinou foi o escritório' where id = $1", linha["id"])
         return "ignorado:escritorio_assinou"
     contrato = await pool.fetchrow(
-        "select id, id_lead from agentesia_contratos where id_escritorio = $1::uuid and provedor = 'zapsign' and id_documento_externo = $2",
+        "select id, id_lead, causa_erro from agentesia_contratos where id_escritorio = $1::uuid and provedor = 'zapsign' and id_documento_externo = $2",
         id_escritorio, token_doc)
     achado_por = None
+    if contrato and str(contrato["causa_erro"] or "").startswith("documento_ligado_por_"):
+        # Ligado por nós numa tentativa que caiu logo depois: segue valendo como foi achado (nota "confira na ZapSign").
+        achado_por, externo = str(contrato["causa_erro"]).removeprefix("documento_ligado_por_"), ""
     if not contrato and evento == "doc_signed":
         id_lead, achado_por = await achar_lead_do_aviso(pool, id_escritorio, corpo)
         id_contrato = await vincular_documento(pool, id_escritorio=id_escritorio, id_lead=id_lead, token_documento=token_doc,
@@ -407,12 +404,12 @@ async def _tratar_aviso(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str,
             externo = ""                                  # já conferido na busca
     if not contrato:
         # Documento de outro sistema (ex.: contrato antigo do Weaver na mesma conta ZapSign) e nenhum lead nosso bate: não mexe.
-        await pool.execute("update agentesia_eventos_recebidos set situacao = 'ignorado', motivo = 'documento desconhecido' where id = $1", linha["id"])
+        await pool.execute("update agentesia_eventos_recebidos set situacao = 'ignorado', processado_em = now(), motivo = 'documento desconhecido' where id = $1", linha["id"])
         return "ignorado:documento_desconhecido"
     if externo and externo not in (str(contrato["id"]), str(contrato["id_lead"])):
         # Libera a chave do aviso: um aviso com external_id trocado não pode barrar o verdadeiro como "repetido".
         await pool.execute(
-            """update agentesia_eventos_recebidos set situacao = 'ignorado', motivo = 'external_id não confere',
+            """update agentesia_eventos_recebidos set situacao = 'ignorado', processado_em = now(), motivo = 'external_id não confere',
                       id_externo = id_externo || ':divergente:' || id::text where id = $1""", linha["id"])
         return "ignorado:external_id"
     await pool.execute(
@@ -421,4 +418,5 @@ async def _tratar_aviso(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str,
         id_escritorio, contrato["id_lead"], f"zapsign:{token_doc}:{assinante or evento}",
         json.dumps({"token_documento": token_doc, "origem": "zapsign", "evento": evento,
                     **({"achado_por": achado_por} if achado_por and achado_por != "external_id" else {})}))
+    await pool.execute("update agentesia_eventos_recebidos set situacao = 'processado', processado_em = now() where id = $1", linha["id"])
     return "processado"

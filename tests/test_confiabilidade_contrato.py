@@ -148,3 +148,76 @@ async def test_aviso_da_zapsign_que_falhou_pode_ser_reenviado(contrato, monkeypa
     monkeypatch.setattr(servico, "quem_assinou_e_o_escritorio", original)
     assert await servico.receber_webhook(c["pool"], str(c["esc"]), corpo) == "processado"
     assert await servico.receber_webhook(c["pool"], str(c["esc"]), corpo) == "repetido"
+
+
+@pytest.mark.parametrize("passo", ["_etapa_trocada", "_disparar"])
+async def test_retomada_da_geracao_dispara_a_etapa_assinatura(contrato, monkeypatch, passo):
+    """A queda depois de mover o lead: na nova tentativa ele já está na etapa e o gatilho dela não saía nunca mais."""
+    c, gatilhos = contrato, []
+    original = c["executor"]._disparar
+
+    async def disparar(contexto, lead, quais, *a, **k):
+        await original(contexto, lead, quais, *a, **k)
+        gatilhos.append(quais)
+    monkeypatch.setattr(c["executor"], "_disparar", disparar)
+    caiu = _cai_uma_vez(monkeypatch, c["executor"], passo)
+    await c["pedir"]()
+    await c["rodar"](3)
+    assert caiu and gatilhos == [["contrato_gerado", "etapa:assinatura"]]
+    assert await c["pool"].fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'etapa_trocada'", c["lead"]) == 1
+
+
+async def test_retomada_sem_a_etapa_no_agente_nao_inventa_o_gatilho(contrato, monkeypatch):
+    c, gatilhos = contrato, []
+    await c["pool"].execute("delete from agentesia_agente_etapas where id = $1", c["etapas"]["assinatura"])
+    original, caiu = c["executor"]._disparar, []
+
+    async def disparar(contexto, lead, quais, *a, **k):
+        gatilhos.append(quais)
+        if not caiu:
+            caiu.append(1)
+            raise TimeoutError("banco ocupado")
+        await original(contexto, lead, quais, *a, **k)
+    monkeypatch.setattr(c["executor"], "_disparar", disparar)
+    await c["pedir"]()
+    await c["rodar"](3)
+    assert gatilhos == [["contrato_gerado"], ["contrato_gerado"]]
+
+
+@pytest.mark.parametrize("antes, alerta", [("substituido", "já tinha sido substituída"), ("cancelado", "constava como cancelado")])
+async def test_retomada_da_assinatura_mantem_o_alerta_da_versao(contrato, monkeypatch, antes, alerta):
+    c = contrato
+    await c["pedir"]()
+    await c["rodar"](3)
+    c["zapsign"].assinado = True
+    token = await c["pool"].fetchval("update agentesia_contratos set situacao = $2 where id_lead = $1 returning id_documento_externo",
+                                     c["lead"], antes)
+    caiu = _cai_uma_vez(monkeypatch, c["executor"], "_disparar")
+    await c["repo"].enfileirar_acoes(id_escritorio=str(c["esc"]), id_lead=str(c["lead"]), id_turno=None, acoes=[
+        {"tipo": "verificar_assinatura", "chave_unica": uuid.uuid4().hex, "dados": {"token_documento": token, "origem": "zapsign"}}])
+    await c["rodar"](4)
+    [nota] = [n for n in c["notas"] if n.startswith("📄 Contrato Assinado!")]
+    assert caiu and alerta in nota
+
+
+async def test_aviso_da_zapsign_com_o_banco_fora_ate_para_desfazer_a_marca(contrato):
+    from app.contrato import servico
+    c = contrato
+    await c["pedir"]()
+    await c["rodar"](1)
+    token = await c["pool"].fetchval("select id_documento_externo from agentesia_contratos where id_lead = $1", c["lead"])
+    corpo = {"event_type": "doc_signed", "token": token, "signer_who_signed": {"token": "signer-1"}}
+
+    class BancoQueCai:                                   # a marca entra e o banco some (ou o processo morre)
+        async def fetchrow(self, sql, *a):
+            if "insert into agentesia_eventos_recebidos" in sql:
+                return await c["pool"].fetchrow(sql, *a)
+            raise ConnectionError("banco fora")
+
+        async def execute(self, *_a):
+            raise ConnectionError("banco fora")
+    with pytest.raises(ConnectionError):
+        await servico.receber_webhook(BancoQueCai(), str(c["esc"]), corpo)
+    assert await servico.receber_webhook(c["pool"], str(c["esc"]), corpo) == "processado"
+    assert await servico.receber_webhook(c["pool"], str(c["esc"]), corpo) == "repetido"
+    assert await c["pool"].fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'verificar_assinatura'", c["lead"]) == 1
