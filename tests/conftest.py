@@ -51,3 +51,19 @@ def _limite_negativo_zero(monkeypatch, request):
         return
     from app import cobranca
     monkeypatch.setattr(cobranca, "LIMITE_NEGATIVO_BRL", 0.0)
+
+
+# 20/12: no Auxílio-Acidente a passagem ao Closer espera as perguntas obrigatórias (sequela, documento, carteira,
+# advogado). Estes arquivos testam OUTRA coisa (troca de etapa, portão, contrato, avaliador) com um lead de uma frase só ou
+# um roteiro de teste que nunca faz essas perguntas. A regra tem testes próprios em test_auditoria_7dias_qualificacao.py.
+_SEM_AS_PERGUNTAS_ANTES_DO_CLOSER = (
+    "test_avaliacao", "test_correcoes_avaliacao_avisos", "test_leva1_motor", "test_e2e_", "test_pontes_ponta_a_ponta",
+    "test_resposta_curta")
+
+
+@pytest.fixture(autouse=True)
+def _perguntas_antes_do_closer(monkeypatch, request):
+    if request.node.path.name.startswith(_SEM_AS_PERGUNTAS_ANTES_DO_CLOSER):
+        from app.cerebro import turno
+        monkeypatch.setattr(turno, "_falta_antes_do_closer_aa", lambda *_: [])
+        monkeypatch.setattr(turno, "_renda_nunca_perguntada_bpc", lambda *_: None)      # BPC: a renda da casa
