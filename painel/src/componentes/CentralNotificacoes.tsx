@@ -35,7 +35,8 @@ interface Alerta {
   id: string; tipo: "saldo_acabou" | "saldo_acabando" | "numero_desconectado" | "numero_parado" | string;
   titulo: string; detalhe: string; momento: string; acao: { rotulo: string; destino: string } | null;
 }
-interface Resposta { itens: Notificacao[]; nao_lidas: number; lido_ate: string | null; agora: string; alertas?: Alerta[] }
+/** `precisam`: todos os da semana que ainda pedem ação (podem não estar entre os `itens`, que são os mais recentes). */
+interface Resposta { itens: Notificacao[]; precisam?: Notificacao[]; nao_lidas: number; lido_ate: string | null; agora: string; alertas?: Alerta[] }
 
 const INTERVALO_MS = 45_000;
 const CAMINHO_SINO = "/central-notificacoes?limite=30";
@@ -170,14 +171,15 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
   const selo = naoLidas + errosVisiveis;
   const todas = verCompleta && completa ? completa : dados?.itens ?? [];
   const alertas = dados?.alertas ?? [];
-  const pedidos = (dados?.itens ?? []).filter((i) => i.precisa);
+  const pedidos = dados?.precisam ?? (dados?.itens ?? []).filter((i) => i.precisa);
   const qtdPrecisa = alertas.length + pedidos.length;
 
   const marcarTodas = async () => {
     setMarcando(true);
     try {
       await enviar("/central-notificacoes/lidas", { ate: dados?.agora ?? null });
-      setDados((d) => (d ? { ...d, nao_lidas: 0, itens: d.itens.map((i) => ({ ...i, lida: true })) } : d));
+      const lidas = (l: Notificacao[]) => l.map((i) => ({ ...i, lida: true }));
+      setDados((d) => (d ? { ...d, nao_lidas: 0, itens: lidas(d.itens), precisam: d.precisam && lidas(d.precisam) } : d));
       setCompleta((c) => (c ? c.map((i) => ({ ...i, lida: true })) : c));
     } catch { /* tenta de novo no próximo clique */ } finally { setMarcando(false); }
   };
