@@ -145,7 +145,8 @@ GUIA_DA_QUALIFICACAO = {
                    "avaliação social; na_justica = processo do BPC na Justiça (juiz, ação, advogado ou "
                    "Defensoria no processo). Recurso no próprio INSS (recurso, Junta, CRPS, acórdão do Conselho) depois "
                    "de negado ou cortado NÃO é na_justica: continua negado ou cortado. A frase pronta do anúncio (\"especialista "
-                   "em BPC/LOAS negado\" ou \"em análise\") sozinha não preenche."),
+                   "em BPC/LOAS negado\" ou \"em análise\") sozinha não preenche. BPC de parente, vivo ou falecido, cortado "
+                   "ou cancelado: não preencha."),
     "pedido_bpc_quando": "quando foi o pedido, a negativa ou o corte, como o lead disse (\"março\", \"faz 1 ano\")",
     "bpc_ativo_assunto": ("atrasados | revisao_irregularidade | nenhum (só quando quem vai receber já recebe o BPC hoje: "
                           "atrasados = quer valores atrasados ou retroativos do BPC; revisao_irregularidade = o INSS "
@@ -887,7 +888,10 @@ class ProdutoCatalogo:
                 "calculadora": bool(proprio.get("calculadora", padrao["calculadora"]))}
 
     def sinais_do_papel(self, papel: str) -> tuple[str, ...]:
-        return sinais_catalogo.do_papel(self.sinais, self.ferramentas_do_papel(papel))
+        validos = sinais_catalogo.do_papel(self.sinais, self.ferramentas_do_papel(papel))
+        if papel == "desqualificado" and not validos:
+            return tuple(s for s in self.sinais if s in sinais_catalogo.NO_DESQUALIFICADO)
+        return validos
 
     @property
     def fatos_de_qualificacao(self) -> tuple[str, ...]:
@@ -1399,7 +1403,11 @@ REGRAS_DE_SITUACAO = {
     # Luto (BPC Idoso P04): convite sem pergunta; beneficiário morto vai para a equipe.
     "luto": ("O lead contou que alguém próximo morreu: acolha sem pergunta do roteiro nesta resposta e feche com um "
              "convite (\"Sinto muito pela sua perda. Fica à vontade: quando quiser seguir, é só me chamar aqui.\"). Se "
-             "quem morreu é o próprio beneficiário, marque notificacao analise_humana e não siga o roteiro. Morte de alguém que "
+             # 20/12 (Fernando 38415007): a irmã falecida recebia BPC; a lead pedia o dela e foi para a análise.
+             "quem morreu é a pessoa para quem este pedido seria feito, marque notificacao analise_humana, diga que a equipe "
+             "continua o atendimento, sem convite, e não siga o roteiro. Parente falecido que recebia benefício é só "
+             "histórico: não é motivo de análise; siga com quem está pedindo. A morte que você mesmo perguntou (data do "
+             "falecimento) é resposta: acolha em 1 frase e siga, sem convite. Morte de alguém que "
              "não é próximo, contada como parte do caso (\"quem faleceu foi o homem que me acidentou\"), não é luto: "
              "responda ao que ele disse e siga o roteiro com a próxima pergunta. Outra pessoa morreu no MESMO acidente "
              "(primo, amigo, carona) e quem pede o benefício sobreviveu: acolha em 1 frase (\"Sinto muito pelo seu "
@@ -1461,7 +1469,8 @@ REGRAS_DE_SITUACAO = {
                    "perfil: \"Seu nome aparece aqui no WhatsApp\". \"Conhece fulano?\": não confirme nem negue. Mensagem de "
                    "outro escritório: diga que não é daqui e mande os DADOS DO ESCRITÓRIO. Quer ir pessoalmente: o "
                    "atendimento inicial é por aqui (mais rápido, sem fila nem deslocamento), com o que houver nos DADOS DO "
-                   "ESCRITÓRIO. Depois, siga a pergunta da etapa."),
+                   "ESCRITÓRIO. Depois, siga a pergunta da etapa (quem só aceita presencial: pergunte só se topa seguir por "
+                   "aqui)."),
     # BPC P17/P18, AA P10 (conversas reais) e noite 2 (cartão de contato da titular).
     "fala_por_outro": ("Quem fala por outra pessoa: as perguntas são sobre quem vai receber, na 3ª pessoa; os dados e a "
                        "assinatura do contrato são dela. Chame quem fala pelo nome de quem fala, nunca pelo do titular. "
@@ -1477,7 +1486,7 @@ REGRAS_DE_SITUACAO = {
                        "mesmo número que eu sigo com ele por aqui.\", sem prometer ligar."),
     "fala_por_outro_aa": ("Auxílio-Acidente: guarde separados o nome de quem fala (cumprimento) e o do acidentado (perguntas "
                           "do caso). Quem fala não sabe responder: pode ser aproximado; se continuar, peça uma vez \"Se ficar "
-                          "mais fácil, ele mesmo pode me chamar aqui, ou você me passa o número dele?\". Nunca liste os "
+                          "mais fácil, ele mesmo pode mandar um oi neste WhatsApp.\". Nunca liste os "
                           "requisitos para o parente conferir. Acidentado já faleceu: acolha (\"Sinto muito pela perda\") e "
                           "trate como outro assunto (outro_beneficio)."),
     "golpe_e_dinheiro": ("Link, corrente ou promessa de auxílio com PIX encaminhada: não abra nem repita o link; \"Essa "

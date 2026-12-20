@@ -530,9 +530,37 @@ _PEDIDOS_DE_PARAR = [re.compile(p) for p in (
 )]
 
 
+# 20/12 (Sousa & Costa 6d9055fb): "Por favor não me incômoda no meu final de semana" foi lido como parar de vez e o lead, que
+# tinha marcado segunda-feira, foi encerrado. Sossego por um período é adiamento; com "mais", "nunca", "não quero", é parar.
+_PERIODO_DE_SOSSEGO = r"(?:(?:fim|final|finais) de semana|hoje|sabado|domingo|feriado)\b(?! (?:em dia|passad))"
+_NAO_ME_CHAME = (r"(?:\bnao (?:(?:precisa|e pra|vem|fica|fique) )?(?:(?:me|mim|eu) )?(?:incomod|perturb)(?:a|e|em|ar|ando)\b|"
+                 r"\bnao (?:(?:precisa|e pra|vem|fica|fique) )?(?:me|mim) (?:cham|mand|envi|lig|escrev)(?:a|e|em|ue|uem|ar|er|ando)\b"
+                 r"(?! embora)|\bnao (?:precisa )?(?:mand|envi)(?:a|e|em|ar) (?:mensage\w*|msg)\b)")
+_SOSSEGO = re.compile(rf"{_NAO_ME_CHAME}[^.!?]{{0,35}}?\b(?P<depois>{_PERIODO_DE_SOSSEGO})"
+                      rf"|\b(?P<antes>{_PERIODO_DE_SOSSEGO})[^.!?]{{0,25}}?{_NAO_ME_CHAME}")
+_PARAR_DE_VEZ = re.compile(r"\b(?:mais|nunca|jamais|me tir\w+|sair|bloque\w*|nao quero|(?:sem|nao tenho) interesse|parem?|parar|"
+                           r"chega|cancel\w*)\b")
+
+
+def periodo_de_sossego(texto: str | None) -> str | None:
+    """O período em que o lead pediu para não ser chamado ("fim de semana", "hoje"), ou None (pedido de vez não conta)."""
+    t = re.sub(r"\s+", " ", re.sub(r"[^\w.!? ]+", " ", _sem_acento(texto or "")))
+    achado = _SOSSEGO.search(t)
+    return (achado["depois"] or achado["antes"]) if achado and not _PARAR_DE_VEZ.search(t) else None
+
+
+def sossego_ate(texto: str | None, agora: datetime) -> datetime | None:
+    """Quando voltar a chamar: o dia livre seguinte às 9 h (hoje = amanhã; feriado = 2 dias; fim de semana = segunda)."""
+    periodo = periodo_de_sossego(texto)
+    if not periodo:
+        return None
+    dias = 1 if periodo == "hoje" else 2 if periodo == "feriado" else 7 - agora.weekday()
+    return (agora + timedelta(days=dias)).replace(hour=9, minute=0, second=0, microsecond=0)
+
+
 def pediu_para_parar(texto: str | None) -> bool:
     """O lead pediu para não receber mais mensagens? ("pare", "não quero mais", "sair", "remover meu número"...)"""
     t = _sem_acento(texto or "").strip()
-    if not t:
+    if not t or periodo_de_sossego(texto):
         return False
     return bool(_SO_A_PALAVRA.match(t) or any(p.search(t) for p in _PEDIDOS_DE_PARAR))

@@ -666,6 +666,13 @@ def _ultima_resposta_da_ia_brutas(historico: list[dict[str, Any]]) -> list[dict[
     return bloco
 
 
+def _sair_pela_intencao(entrada: Entrada, saida: Saida, intencao: str, estado: str) -> Saida:
+    saida.estado_lead, saida.motivo_estado, saida.motivo = estado, intencao, intencao
+    saida.mensagens = _fixa(entrada, intencao)
+    saida.eventos.append(_evento(intencao, "aviso", "lead", f"Lead: {intencao}"))
+    return saida
+
+
 async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     produto = entrada.produto or AuxilioAcidente(entrada.regras)
     terminais = {e.codigo for e in produto.etapas if e.tipo == "terminal"}
@@ -727,6 +734,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         from app.cerebro import sinais as sinais_catalogo
         papel = entrada.etapa if entrada.etapa in produto.papeis else produto.etapa_inicial()
         extracao.sinais = sinais_catalogo.ordenar([s for s in extracao.sinais if s in produto.sinais_do_papel(papel)])
+        if papel == "desqualificado" and _ja_avisou_outro_beneficio(entrada):
+            extracao.sinais = [s for s in extracao.sinais if s != "outro_beneficio"]     # o aviso já foi na passagem
     if "deficiencia_auditiva" in extracao.sinais and _surdez_de_outra_pessoa(entrada.novas):
         # BPC Autismo P27 (conversas reais): "meu filho é surdo" é a condição de saúde do beneficiário, não o lead que
         # não ouve áudio. O sinal não vale (a conversa segue com áudio).
@@ -860,6 +869,12 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.intencoes = extracao.intencoes
         saida.eventos.append(_evento("parar_recusado", "info", "lawchat", "'Para' seguido de quem é ('para o meu "
                                      "genro') não é pedido para parar.", texto=" ".join(entrada.novas)[:200]))
+    if extracao.intencoes.get("pediu_para_parar") and _sossego_por_um_periodo(entrada.novas):
+        # 20/12 (6d9055fb): "não me incomoda no meu final de semana" encerrou de vez quem tinha marcado segunda-feira.
+        extracao.intencoes["pediu_para_parar"] = False
+        saida.intencoes = extracao.intencoes
+        saida.eventos.append(_evento("parar_recusado", "info", "lawchat", "O lead pediu sossego só por um período: a IA "
+                                     "volta a chamar depois dele.", texto=" ".join(entrada.novas)[:200]))
     if extracao.intencoes.get("engano") and not engano_explicito(entrada.novas):
         # Dono (15/12, todos os clientes): "fui enganado" foi lido como "foi engano" e o lead foi encerrado. Só encerra
         # por engano com frase explícita do lead ("foi engano", "cliquei errado", "número errado"...).
@@ -867,12 +882,26 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         saida.intencoes = extracao.intencoes
         saida.eventos.append(_evento("engano_recusado", "info", "lawchat", "O extrator marcou engano sem frase explícita "
                                      "de engano do lead: a conversa segue.", texto=" ".join(entrada.novas)[:200]))
+    if voltou_do_engano(entrada) or (extracao.intencoes.get("engano") and assunto_depois_do_engano(entrada.novas)):
+        # 20/12 (Paloma 1dd4dcea): "foi um engano" e, em seguida, "estava vendo quantos anos faltam pra me aposentar". A
+        # frase fixa diz "é só chamar": quem chama com assunto é atendido.
+        extracao.intencoes["engano"] = False
+        saida.intencoes = extracao.intencoes
+        saida.contexto.setdefault("orientacoes_sinal", []).append(ORIENTACAO_VOLTOU_DO_ENGANO)
+        saida.eventos.append(_evento("voltou_do_engano", "info", "lead", "O lead disse que foi engano, mas trouxe um "
+                                     "assunto depois: a IA responde.", texto=" ".join(entrada.novas)[:200]))
+    parar_ou_dificuldade = bool(
+        entrada.etapa == "assinatura" and extracao.intencoes.get("pediu_para_parar")
+        and "dificuldade_assinatura" in extracao.sinais and not entrada.fatos.get(MARCA_AJUDA_NA_ASSINATURA)
+        and not _PARAR_DE_VERDADE.search(normalizar_texto(" ".join(str(t or "") for t in entrada.novas))))
+    if parar_ou_dificuldade:
+        # 20/12 (6850392e): "É muito difícil, não consigo fazer" / "Cancela o pedido" no link do contrato encerrou o lead
+        # sem ninguém ajudar. A parada espera o auditor: com a dificuldade confirmada, a IA ajuda uma vez.
+        extracao.intencoes["pediu_para_parar"] = False
+        saida.intencoes = extracao.intencoes
     for intencao, estado in (("pediu_para_parar", "encerrado"), ("engano", "encerrado"), ("pediu_humano", "pausado")):
         if extracao.intencoes.get(intencao):
-            saida.estado_lead, saida.motivo_estado, saida.motivo = estado, intencao, intencao
-            saida.mensagens = _fixa(entrada, intencao)
-            saida.eventos.append(_evento(intencao, "aviso", "lead", f"Lead: {intencao}"))
-            return saida
+            return _sair_pela_intencao(entrada, saida, intencao, estado)
     if entrada.etapa == "assinatura" and (ofensa := ofensa_na_assinatura(entrada.novas)):
         # 14/12 (Alves, 4e003cd7): com o contrato para assinar, "A polícia ja te rastreou fdp" recebeu a resposta de
         # objeção e depois saíram o lembrete da ZapSign e o da IA. Ofensa, ameaça ou acusação de golpe nesta etapa: a
@@ -934,6 +963,11 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             saida.eventos.append(_evento("nao_sabe_ler_pela_fala", "info", "lawchat", "O lead disse que não sabe ler: "
                                          "vale sem o auditor (a equipe assume).", trecho=nao_le_pela_fala))
         saida.sinais = validos
+        if parar_ou_dificuldade:
+            if "dificuldade_assinatura" not in validos:
+                saida.intencoes["pediu_para_parar"] = True
+                return _sair_pela_intencao(entrada, saida, "pediu_para_parar", "encerrado")
+            _gravar_controle(saida, MARCA_AJUDA_NA_ASSINATURA, True)
         from app.cerebro.sinais import SEM_PAUSA
         # "Quero ir pessoalmente": na 1ª vez a IA quebra a objeção (por aqui é mais rápido); se insistir, a equipe assume.
         # 17/12 (dono, Sousa & Costa 2f4801c8): já tinha pedido para falar com alguém ("onde fica o escritório?
@@ -949,12 +983,14 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         from app.cerebro.sinais import tem_audio_de_pedido
         # Mas "manda áudio porque não sei ler" é outro caso: a equipe assume (notificação de não sabe ler, IA pausada).
         audio_de_novo = False
-        if "quer_audio" in validos and "nao_sabe_ler" not in validos and _NAO_SABE_LER.search(
-                normalizar_texto(" ".join(entrada.novas))) and not _so_outra_pessoa_nao_le(entrada):
+        pedido_de_audio = normalizar_texto(" ".join(entrada.novas))
+        if "quer_audio" in validos and "nao_sabe_ler" not in validos and (
+                _NAO_SABE_LER.search(pedido_de_audio) or _SO_RESPONDE_POR_AUDIO.search(pedido_de_audio)) \
+                and not _so_outra_pessoa_nao_le(entrada):
             validos = ["nao_sabe_ler"] + validos
             saida.sinais = validos
             saida.eventos.append(_evento("nao_sabe_ler_pelo_texto", "info", "lawchat", "O lead pediu áudio dizendo que não "
-                                         "sabe ler: tratado como não sabe ler (a equipe assume).", trecho=" ".join(entrada.novas)[:200]))
+                                         "sabe ou não consegue ler: a equipe assume por áudio.", trecho=" ".join(entrada.novas)[:200]))
         elif catalogo and "quer_audio" in validos and entrada.fatos.get(MARCA_PEDIU_AUDIO):
             # Acidente A08 (conversas reais): o 2º pedido de áudio é de quem tem dificuldade de ler; o áudio da objeção já
             # foi. Pausa pelo caminho normal dos sinais (não é troca de etapa).
@@ -1370,7 +1406,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_AUDIO_NAO_OUVIDO_DE_NOVO)
     if linha_cpf := _linha_do_cpf_ditado(entrada, saida):
         linhas.append("\n" + linha_cpf)
-    _contato_da_titular(entrada, saida)
+    if linha_contato := _contato_da_titular(entrada, saida):
+        linhas.append("\n" + linha_contato)
     if _equipe_falou_por_ultimo(entrada):
         linhas.append("\n" + LINHA_DEPOIS_DA_EQUIPE + " " + PONTO_DA_EQUIPE)
     elif _equipe_conduziu_ha_pouco(entrada):
@@ -1381,6 +1418,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if linha_violencia := _avisar_violencia(entrada, saida, etapa):
         linhas.append("\n" + linha_violencia)
     _avisar_outro_beneficio_pelo_texto(entrada, produto, saida, etapa)
+    if etapa == "desqualificado" and ("outro_beneficio" in saida.sinais or _ja_avisou_outro_beneficio(entrada)):
+        linhas.append("\n" + LINHA_OUTRO_BENEFICIO_AVISADO)
     risco_de_terceiro = _risco_de_terceiro(entrada.novas)
     if risco_de_terceiro:
         linhas.append("\n" + LINHA_RISCO_DE_TERCEIRO)
@@ -1396,7 +1435,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # BPC P18 / Autismo P38: pausa com volta. A IA responde uma vez, o lead segue aberto e o follow-up fica
         # PAUSA_TEMPORARIA_HORAS para depois (o pipeline lê saida.contexto["pausa_temporaria"] ao agendar).
         outro_dia = bool(saida.contexto.get("combinou_outro_dia"))
-        linhas.append("\n" + (LINHA_OUTRO_DIA if outro_dia else LINHA_PAUSA_VOLTA_DEPOIS
+        linhas.append("\n" + (_linha_do_outro_dia(entrada) if outro_dia else LINHA_PAUSA_VOLTA_DEPOIS
                               if _sai_e_volta_depois(entrada.novas) else LINHA_PAUSA_TEMPORARIA))
         horas = _horas_ate_o_dia(entrada) if outro_dia else horas_da_pausa(entrada.novas, entrada.agora)
         saida.contexto["pausa_temporaria"] = {"horas": horas}
@@ -1550,7 +1589,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # 11/12 (Elson): mensagens cruzadas, a pergunta da IA acabou de sair; terminar sem outra pergunta é o certo.
         # 19/12: quem pediu um tempo recebe a despedida curta; cobrar a pergunta aqui desfazia a resposta certa da IA.
         if not do_lead.get("outro_produto") and not entrada.novas_antes_da_pergunta \
-                and not saida.intencoes.get("pausa_temporaria") and _sem_pergunta_no_fim(
+                and not saida.intencoes.get("pausa_temporaria") and not _linha_ok_ao_combinado(entrada) \
+                and _sem_pergunta_no_fim(
                 mensagens, etapa, destino, str(resposta.get("ferramenta") or ""), saida.fatos_depois, entrada.novas):
             guardas.append(_Guarda("sem_pergunta_no_fim",
                                    "A resposta terminou sem pergunta e a conversa para aí. Termine com UMA pergunta curta "
@@ -1896,7 +1936,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if _prometeu_chamar_outro(textos_turno):
             guardas.append(_Guarda("prometeu_chamar_outro", ORIENTACAO_CHAMAR_OUTRO))     # leve: nunca pausa
         if _registrou_sem_passar(textos_turno, destino, str(resposta.get("ferramenta") or ""),
-                                 str(resposta.get("notificacao") or ""), saida.sinais):
+                                 str(resposta.get("notificacao") or ""), saida.sinais or (
+                                     ["outro_beneficio"] if _ja_avisou_outro_beneficio(entrada) else [])):
             guardas.append(_Guarda("registrou_sem_passar", ORIENTACAO_REGISTROU_SEM_PASSAR))     # leve: nunca pausa
         if _falou_do_canal(textos_turno, entrada.novas, " | ".join(
                 [str(prompt or ""), str(conhecimento_texto or ""), str(regras_escritorio or "")]
@@ -2793,6 +2834,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if len(sem_pergunta) != len(saida.mensagens) or sem_pergunta != saida.mensagens:
             saida.mensagens = sem_pergunta if any(m.get("tipo") == "texto" for m in sem_pergunta) \
                 else _fixa(entrada, "sinal")
+        saida.mensagens = _com_a_passagem_para_a_equipe(entrada, saida)
     # Pedido do dono (07/12): o aviso "o lead quer outro benefício" sempre tira a IA da conversa, com a etiqueta "🤖 IA
     # Desativada", em todos os produtos. Antes, o pedido escrito pelo lead e o caso de BPC Idoso no BPC Autismo só
     # avisavam a equipe e a IA seguia (Maria Elena: mais 40 min de perguntas de renda depois do aviso).
@@ -2818,12 +2860,15 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # BPC-idoso P12, só no Auxílio-Acidente: desqualificado por requisito do produto (sem acidente, sem vínculo) e
         # com doença grave do próprio lead. Frase fixa no fim da explicação (sem citar benefício, "tem direito" ou prazo)
         # e o aviso de outro benefício à equipe. A passagem não muda.
-        saida.mensagens = list(saida.mensagens) + formatador.formatar([{"tipo": "texto", "texto": FRASE_OUTRO_CAMINHO}])
+        crianca = _crianca_com_sequela(saida.fatos_depois)
+        saida.mensagens = list(saida.mensagens) + formatador.formatar([
+            {"tipo": "texto", "texto": FRASE_OUTRO_CAMINHO_NEUTRA if crianca else FRASE_OUTRO_CAMINHO}])
         _gravar_controle(saida, MARCA_OUTRO_CAMINHO, True)
         saida.sinais = list(dict.fromkeys([*saida.sinais, "outro_beneficio"]))
         saida.eventos.append(_evento("outro_caminho_pela_saude", "info", "lawchat",
-                                     "Desqualificado no Auxílio-Acidente com doença grave citada pelo lead: a equipe vai "
-                                     "olhar se há outro benefício.", etapa=etapa))
+                                     "Desqualificado no Auxílio-Acidente com " + (
+                                         "sequela de um acidente na infância" if crianca else "doença grave citada pelo lead")
+                                     + ": a equipe vai olhar se há outro benefício.", etapa=etapa))
     if etapa == "desqualificado" and saida.etapa_depois == "sdr":
         _gravar_controle(saida, MARCA_VOLTOU_AO_SDR, True)    # a volta à qualificação vale uma vez por conversa
     elif (etapa == "desqualificado" and saida.etapa_depois in (None, "", etapa) and not saida.estado_lead
@@ -3832,6 +3877,8 @@ LINHA_OUTRO_DIA = (
     "Responda só isso, em 1 frase curta, citando o dia (\"Combinado, João! Te chamo na segunda-feira.\"; sem dia certo: "
     "\"Combinado, João! Volto a te chamar daqui a alguns dias.\"). Não peça para ele chamar, não marque hora, não mande "
     "endereço nem explicação, nenhuma pergunta do roteiro e nada de insistir para resolver agora.")
+_NO_DIA = ("na segunda-feira", "na terça-feira", "na quarta-feira", "na quinta-feira", "na sexta-feira", "no sábado",
+           "no domingo")
 DESPEDIDA_OUTRO_DIA = "Combinado! Eu volto a te chamar por aqui 💛"
 
 
@@ -3933,6 +3980,28 @@ _PARAR_DE_VERDADE = re.compile(r"\b(?:parar|pare|para de|chega|nao (?:quero|me m
                                r"bloque\w*)\b")
 
 
+def _sossego_por_um_periodo(novas: list[str]) -> bool:
+    """O lead só não quer ser chamado por um período ("no meu final de semana") e nada no lote pede para parar de vez."""
+    from app.followup import regras as regras_fu
+
+    falas = [str(t or "") for t in novas or []]
+    return any(regras_fu.periodo_de_sossego(t) for t in falas) and not any(regras_fu.pediu_para_parar(t) for t in falas) \
+        and not _pediu_para_parar_numa_palavra(falas)
+
+
+def _linha_do_outro_dia(entrada: Entrada) -> str:
+    """LINHA_OUTRO_DIA; no pedido de sossego, com o dia da volta, que o lead não disse."""
+    from app.followup import agente as agente_fu, regras as regras_fu
+
+    momento = contexto.agora_em_brasilia(entrada.agora)
+    falas = [str(t or "") for t in entrada.novas or [] if str(t or "").strip()]
+    quando = agente_fu.quando_pediu(falas, momento) if any(regras_fu.periodo_de_sossego(t) for t in falas) else None
+    if quando is None:
+        return LINHA_OUTRO_DIA
+    dia = "amanhã" if (quando.date() - momento.date()).days == 1 else _NO_DIA[quando.weekday()]
+    return LINHA_OUTRO_DIA + f" Ele pediu para não ser chamado antes disso: você volta a chamar {dia}."
+
+
 def _para_e_pra_quem(novas: list[str]) -> bool:
     texto = normalizar_texto(" ".join(str(t or "") for t in novas or []))
     resto = re.sub(r"^\W*(?:e |eh )?(?:para|pra)\b", "", texto)
@@ -4010,7 +4079,7 @@ _SITUACOES: tuple[tuple[str, re.Pattern[str]], ...] = (
                           r"te amo|meu amor|delicia|solteira)\b")),
     ("recusa_e_adiamento", re.compile(r"\b(?:nao quero|nao tenho interesse|nao me interessa|deus (?:vai|prove|proveu)|"
                                       r"minha religiao|ja resolvi|nao preciso mais|vou pensar|depois eu (?:vejo|falo|"
-                                      r"te chamo|respondo)|mais tarde|outro dia|vou ver com|falar com (?:meu|minha)|"
+                                      r"te chamo|respondo)|mais tarde|(?<!no )outro dia|vou ver com|falar com (?:meu|minha)|"
                                       r"ver com (?:meu|minha)|desisti|deixa pra la|nao vou (?:querer|fazer))\b")),
     ("pericia_e_laudo", re.compile(r"\b(?:pericia\w*|perito|alta|laudo\w*|medic[oa]s?|exame\w*|clinica|consulta|"
                                    r"vai dar certo|da certo|garant\w*|tem certeza)\b")),
@@ -4026,9 +4095,15 @@ _SITUACAO_RESPOSTA_CURTA = re.compile(r"^(?:s|n|sim|nao|isso|isso ai|isso mesmo|
                                       r"nao tenho|o que|como assim|q|oq)$")
 # Quem fala por outra pessoa vale a conversa toda (o WhatsApp da titular é pedido antes do contrato): o detector lê também
 # o que o lead escreveu antes.
-_FALA_POR_OUTRO = re.compile(r"\b(?:(?:pra|para|por|pela|pelo|da|do|de) (?:a |o )?(?:minha|meu) (?:mae|pai|filh\w*|"
-                             r"marido|esposo|esposa|sogr\w*|irm\w*|av[oa]|vo|net[oa]\w*|sobrinh\w*|tia|tio|cunhad\w*|"
-                             r"genro|nora|companheir\w*|enteado\w*)|na verdade (?:sou eu|e (?:pra|para) mim)|"
+_PARENTE_DO_LEAD = (r"(?:a |o )?(?:minha|meu) (?:mae|pai|filh\w*|marido|esposo|esposa|sogr\w*|irm\w*|av[oa]|vo|net[oa]\w*|"
+                    r"sobrinh\w*|tia|tio|cunhad\w*|genro|nora|companheir\w*|enteado\w*)")
+# 20/12 (Cleyton bfa6871b): "Pode chamar meu esposo, foi com ele" e "foi com meu marido" não ligavam a regra. "Moro com meu
+# esposo" e "vou falar com meu marido" continuam fora: o "com" só vale junto do acidente.
+_FALA_POR_OUTRO = re.compile(r"\b(?:(?:pra|para|pro|por|pela|pelo|da|do|de) " + _PARENTE_DO_LEAD +
+                             r"|(?:foi|aconteceu|(?<!sofri um )(?<!tive um )acidente) com " + _PARENTE_DO_LEAD +
+                             r"|(?:nao foi comigo|quem (?:sofreu|caiu|teve|se (?:acidentou|machucou)))\b[^.!?]{0,30}?\bfoi " +
+                             _PARENTE_DO_LEAD + r"|(?:pode chamar|chama|chame) " + _PARENTE_DO_LEAD +
+                             r"|na verdade (?:sou eu|e (?:pra|para) mim)|"
                              r"numero d(?:ela|ele)|outro numero|(?:ela|ele) nao tem (?:whats|zap|celular))\b")
 _MIDIA_MANDADA = re.compile(r"\[O lead enviou (?:uma imagem|um v[ií]deo|o documento|um documento|um arquivo|uma foto)",
                             re.I)
@@ -4469,8 +4544,12 @@ def _turno_de_outro_beneficio(entrada: Entrada, produto: Any, saida: Saida) -> b
                 or _pede_outro_beneficio(entrada.novas, _familia(produto)))
 
 
+def _ja_avisou_outro_beneficio(entrada: Entrada) -> bool:
+    return bool(entrada.fatos.get(MARCA_AVISO_OUTRO_BENEFICIO) or entrada.fatos.get(MARCA_OUTRO_CAMINHO))
+
+
 def _avisar_outro_beneficio_pelo_texto(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> None:
-    if (entrada.fatos.get(MARCA_AVISO_OUTRO_BENEFICIO) or "outro_beneficio" in saida.sinais
+    if (_ja_avisou_outro_beneficio(entrada) or "outro_beneficio" in saida.sinais
             or "outro_beneficio" not in produto.sinais_do_papel(etapa)
             or not _pede_outro_beneficio(entrada.novas, _familia(produto))):
         return
@@ -5195,6 +5274,11 @@ def _nome_so_do_audio(entrada: Entrada, saida: Saida) -> None:
 
 
 FRASE_OUTRO_CAMINHO = "Pelo que você contou da sua saúde, a equipe também vai olhar se existe outro caminho pra você."
+# Acidente na infância com sequela: a marca vale também para o filho do lead, então a frase não fala "da sua saúde".
+FRASE_OUTRO_CAMINHO_NEUTRA = "Pelo que você contou, a equipe também vai olhar se existe outro caminho."
+LINHA_OUTRO_BENEFICIO_AVISADO = ("(sistema) A equipe já foi avisada para ver se existe outro benefício para este lead: se ele "
+                                 "perguntar por outro benefício, diga que deixou registrado para a equipe ver, sem prometer "
+                                 "nem citar qual.")
 MARCA_OUTRO_CAMINHO = "_outro_caminho_pela_saude"
 # Doença grave do próprio lead (BPC-idoso P12, conversas reais: "não foi acidente, tive um AVC" saía só com a negativa).
 # Amputação só por doença: a do acidente é a própria sequela.
@@ -5208,9 +5292,14 @@ _PARENTE_ANTES = re.compile(r"\b(?:mae|pai|filh[oa]s?|marido|esposa|espos[oa]|ir
                             r"vizinh[oa])\b")
 
 
+def _crianca_com_sequela(fatos: dict[str, Any]) -> bool:
+    return bool(fatos.get(MARCA_ACIDENTE_CRIANCA)) and str(fatos.get("sequela") or "") == "sim"
+
+
 def _outro_caminho_pela_saude(entrada: "Entrada", produto: Any, saida: "Saida") -> bool:
     """Desqualificado no Auxílio-Acidente por requisito do produto (sem acidente ou sem vínculo na época; nunca por
-    aposentado, advogado ou quem já recebe o auxílio-acidente) e o lead citou uma doença grave dele mesmo."""
+    aposentado, advogado ou quem já recebe o auxílio-acidente) e o lead citou uma doença grave dele mesmo, ou se acidentou
+    criança e ficou com sequela (Paloma 1ee76d20, 20/12: saía sem a equipe saber)."""
     from app.cerebro import catalogo
 
     if _familia(produto) != "auxilio_acidente" or saida.fatos_depois.get(MARCA_OUTRO_CAMINHO):
@@ -5218,9 +5307,11 @@ def _outro_caminho_pela_saude(entrada: "Entrada", produto: Any, saida: "Saida") 
     motivo = catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois)
     if motivo and tuple(motivo) != ("vinculo_na_data", "nunca_trabalhou"):
         return False
-    if any(normalizar_texto(FRASE_OUTRO_CAMINHO) in normalizar_texto(str(m.get("texto") or ""))
-           for m in [*entrada.historico, *saida.mensagens]):
+    if any(normalizar_texto(f) in normalizar_texto(str(m.get("texto") or "")) for f in (
+            FRASE_OUTRO_CAMINHO, FRASE_OUTRO_CAMINHO_NEUTRA) for m in [*entrada.historico, *saida.mensagens]):
         return False
+    if _crianca_com_sequela(saida.fatos_depois):
+        return True
     falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"] + list(entrada.novas)
     texto = normalizar_texto(" ".join(falas))
     return any(not _PARENTE_ANTES.search(texto[max(0, d.start() - 30):d.start()]) for d in _DOENCA_GRAVE.finditer(texto))
@@ -5388,6 +5479,50 @@ def engano_explicito(novas: list[str]) -> bool:
         if texto and _ENGANO_EXPLICITO.search(texto) and not _ENGANO_NEGADO.search(texto):
             return True
     return False
+
+
+# O que se diz para encerrar o engano ("desculpa", "era pra minha irmã"): não é assunto novo.
+_SO_ENCERRA_O_ENGANO = re.compile(
+    r"(?:(?:(?:me )?desculp\w*|perdao|foi mal|foi sem querer|de nada|por nada|obrigad[oa]|obg|valeu|vlw|ok|ta|bom|bem|tudo|certo|"
+    r"beleza|blz|sem problemas?|tchau|ate (?:logo|mais)|boa (?:tarde|noite)|bom dia|oi+|ola|sim|nao|isso|viu|entendi|amem|"
+    r"pel[oa] (?:incomodo|engano|transtorno)|moc[oa]|senhora?|doutora?|k+|rs+|(?:pode |favor )*(?:apagar|ignorar|desconsiderar|"
+    r"ignor\w|apagu?\w|desconsider\w)|era (?:pra|pro|para|com) (?:(?:o|a|um|uma|minha|meu|outra|outro) )+\w+)(?: |$))+")
+ORIENTACAO_VOLTOU_DO_ENGANO = ("O lead disse que foi engano e voltou a escrever: responda ao que ele escreveu agora; não "
+                               "retome a pergunta do roteiro se ele não trouxe assunto.")
+
+
+def _traz_assunto(fala: str) -> bool:
+    """A fala depois do engano pede resposta (não é desculpa, cortesia, mídia solta nem recado de parar)."""
+    from app.followup import agente as agente_fu, regras as regras_fu
+
+    texto = " ".join(re.findall(r"\w+", normalizar_texto(_do_proprio_lead([fala]))))
+    return bool(texto) and not str(fala).lstrip().startswith("[") and not _SO_ENCERRA_O_ENGANO.fullmatch(texto) \
+        and not engano_explicito([fala]) and not regras_fu.pediu_para_parar(fala) \
+        and not agente_fu.recusa_na_fala(fala) and not agente_fu.nao_quer_contato([{"autor": "lead", "texto": fala}])
+
+
+def assunto_depois_do_engano(novas: list[str]) -> bool:
+    """No mesmo lote, depois de "foi engano", o lead escreveu outra coisa que pede resposta."""
+    ultimo = max((i for i, t in enumerate(novas or []) if engano_explicito([t])), default=None)
+    return ultimo is not None and any(_traz_assunto(str(t or "")) for t in novas[ultimo + 1:])
+
+
+def voltou_do_engano(entrada: Entrada) -> bool:
+    """A última fala da casa foi a despedida do engano e o lead trouxe um assunto."""
+    casa = [normalizar_texto(str(m.get("texto") or "")) for m in entrada.historico or [] if m.get("autor") != "lead"]
+    return bool(casa and casa[-1]) and casa[-1] in normalizar_texto(_texto_fixo(entrada, "engano")) \
+        and any(_traz_assunto(str(t or "")) for t in entrada.novas or [])
+
+
+def reabre_depois_do_engano(historico: list[tuple[str, str]], novas: list[str]) -> bool:
+    """(autor, texto) da conversa e as falas novas: o lead encerrado por engano volta uma vez só, quando traz assunto."""
+    vezes, disse = 0, False
+    for autor, texto in historico:
+        if autor == "lead":
+            disse = disse or engano_explicito([texto])
+        elif disse:
+            vezes, disse = vezes + 1, False
+    return vezes <= 1 and any(_traz_assunto(str(t or "")) for t in novas or [])
 
 
 # 20/12 (auditoria de 7 dias): a palavra da desconfiança em outro assunto levava o áudio de golpe e os dados do escritório:
@@ -8261,19 +8396,27 @@ def _cpf_ditado(entrada: Entrada, saida: Saida) -> set[str]:
 # Maternidade A07 (conversas reais): a avó mandou o cartão de contato da filha (a titular) e a IA disse "vou chamar ela
 # agora!", o que ninguém faz por aqui. O cartão vira um evento informativo (sem pausa, com o número para a equipe) e a
 # promessa de chamar outro número é refeita uma vez (trava leve, nunca pausa).
-_CARTAO_DE_CONTATO = re.compile(r"\[O lead enviou um contato: ([^\]]*)\]")
+# 20/12 (Cleyton bfa6871b): sem os dados, o cartão chega como "[O lead enviou um contato.]" e passava calado.
+_CARTAO_DE_CONTATO = re.compile(r"\[O lead enviou um contato(?:: ([^\]]*)|\.?)\]")
+LINHA_CONTATO = ("(sistema) O lead mandou um contato. Por aqui ninguém chama outro número: agradeça e peça que a pessoa "
+                 "mande um oi neste WhatsApp, ou siga com quem está falando se ela souber responder, e faça a pergunta da "
+                 "etapa.")
 _PROMETEU_CHAMAR_OUTRO = re.compile(r"\b(?:vou chamar ela|ja (?:estou|to) falando com ela|"
                                     r"vou (?:ligar|mandar mensagem) (?:pra|para) (?:ela|ele))\b")
 ORIENTACAO_CHAMAR_OUTRO = ("Por aqui ninguém chama outro número: peça que a pessoa mande um oi neste WhatsApp e siga com "
                            "quem está falando.")
 
 
-def _contato_da_titular(entrada: Entrada, saida: Saida) -> None:
+def _contato_da_titular(entrada: Entrada, saida: Saida) -> str | None:
+    """Registra o cartão de contato e devolve a orientação do turno (None sem cartão)."""
+    linha = None
     for texto in entrada.novas:
         if achado := _CARTAO_DE_CONTATO.search(str(texto)):
+            linha = LINHA_CONTATO
             saida.eventos.append(_evento("contato_da_titular", "info", "lead",
-                                         f"O lead mandou um cartão de contato: {achado.group(1)[:120]}. A IA segue com "
-                                         "quem está falando.", pausa=False))
+                                         f"O lead mandou um cartão de contato: {(achado.group(1) or 'sem os dados')[:120]}. "
+                                         "A IA segue com quem está falando.", pausa=False))
+    return linha
 
 
 def _prometeu_chamar_outro(textos: list[str]) -> bool:
@@ -9829,6 +9972,15 @@ _NAO_SABE_LER = re.compile(r"nao (sei|consigo|sabe|sabemos) (ler|escrever)|nao l
                            r"quem le pra mim|nao consigo ver (?:as )?letras|o que (?:voces )?escrevem nao aparece")
 
 
+# 20/12 (Renata f87f2d0b): "estou sem óculos... se você não mandar mensagem de áudio, eu não vou" recebeu o áudio pronto e a
+# conversa voltou ao texto. Só vale junto do sinal quer_audio: a impossibilidade (sem óculos) ou a condição (só por áudio).
+_SO_RESPONDE_POR_AUDIO = re.compile(
+    r"\bsem (?:(?:os|o|meus?) )*oculos\b|"
+    r"\bse (?:(?:voce|vc|voces|vcs|a senhora|o senhor) )?nao (?:me )?(?:mand|envi|fal|respond|explic|for|vier)\w*\b"
+    r"[^.!?]{0,40}\baudio|"
+    r"\b(?:so|somente|apenas) (?:(?:consigo|entendo|respondo|converso|falo|da|vai|vou) )?(?:\w+ )?(?:por|com|em) audio")
+
+
 _PERGUNTA_DE_TRABALHO = re.compile(r"profiss|trabalh|ocupac|funcao|cargo|servico (?:voce|vc) fazia|emprego|atividade")
 
 
@@ -10282,6 +10434,7 @@ def _presencial_para_dados(novas: list[str]) -> str | None:
     return None
 
 
+MARCA_AJUDA_NA_ASSINATURA = "_ajuda_assinatura_oferecida"   # desistiu por não conseguir assinar: a IA ajuda uma vez
 MARCA_PRESENCIAL = "_pediu_presencial"                # já pediu atendimento presencial uma vez (na 2ª, pausa)
 MARCA_PEDIU_PESSOA = "_pediu_pessoa"                   # o lead já pediu uma pessoa uma vez (no 2º pedido, pausa)
 MARCA_PEDIU_AUDIO = "_pediu_audio"                     # 1º "manda áudio" já foi com o áudio da objeção (no 2º, pausa)
@@ -14930,12 +15083,14 @@ LINHA_OK_AO_COMBINADO = ("(sistema) O lead só confirmou o combinado da sua últ
 
 def _linha_ok_ao_combinado(entrada: Entrada) -> str | None:
     ultima = _ultima_resposta_da_ia(entrada.historico or [])
-    novas = [normalizar_texto(str(t)) for t in entrada.novas or [] if str(t).strip()]
+    novas = [str(t) for t in entrada.novas or [] if str(t).strip()]
     if not ultima or not novas or any("?" in str(t) for t in ultima):
         return None
     if not _VOLTA_QUANDO_PUDER.search(normalizar_texto(" ".join(ultima))):
         return None
-    return LINHA_OK_AO_COMBINADO if all(n and _SO_CIENCIA.match(n) for n in novas) else None
+    # 20/12 (Elson 1736b722): o joinha vira texto vazio ao normalizar, e a IA respondia "Posso seguir com o próximo passo?".
+    return LINHA_OK_AO_COMBINADO if all(
+        _SO_EMOJI_DE_SIM.match(n) or ((t := normalizar_texto(n)) and _SO_CIENCIA.match(t)) for n in novas) else None
 
 
 LINHA_HONORARIOS_JA_APRESENTADOS = (
@@ -15252,6 +15407,25 @@ def _enxurrada(entrada: Entrada) -> bool:
     midias = sum(1 for t in novas if _MIDIA_NO_LOTE.match(t))
     encaminhadas = sum(1 for t in novas if len(t) > 300 and not _MIDIA_NO_LOTE.match(t))
     return midias >= 3 or (midias + encaminhadas) >= 4
+
+
+_CONVITE_PARA_CHAMAR = re.compile(r"\bfi(?:ca|que) a vontade\b|\bquando (?:voce )?(?:quiser|puder|se sentir)\b.{0,50}"
+                                  r"\b(?:me cham\w*|seguir|continu\w*|seguimos)\b")
+_FALA_DA_EQUIPE = re.compile(r"\bequipe\b|\badvogad\w*|\bretorn\w*|\bespecialista\w*|\buma pessoa\b")
+
+
+def _com_a_passagem_para_a_equipe(entrada: Entrada, saida: Saida) -> list[dict[str, Any]]:
+    """20/12 (Meire 5e2b2e30, Elson 292965f6): com analise_humana a IA sai, mas o lead recebia só "quando quiser seguir, é
+    só me chamar aqui" ou "Entendi". O convite sai (o acolhimento fica) e, sem falar da equipe, entra a passagem. Crise e
+    CVV ficam como estão."""
+    if _na_crise(entrada, saida) or any(_RESPOSTA_COM_CVV.search(normalizar_texto(str(m.get("texto") or "")))
+                                        for m in saida.mensagens):
+        return saida.mensagens
+    ficam = _sem_frases(saida.mensagens, lambda f: bool(_CONVITE_PARA_CHAMAR.search(normalizar_texto(f))))
+    if any(m.get("tipo") == "texto" and _FALA_DA_EQUIPE.search(normalizar_texto(str(m.get("texto") or ""))) for m in ficam):
+        return ficam
+    passagem = re.sub(r"^Entendi[!.,]*\s*(?=[A-Z])", "", _texto_fixo(entrada, "sinal"))
+    return ficam + formatador.formatar([{"tipo": "texto", "texto": passagem}])
 
 
 def _texto_da_analise(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:

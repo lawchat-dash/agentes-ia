@@ -453,7 +453,10 @@ class Atendimento:
                 # Número fora da lista de teste (agente em teste) não ganha nota: é conversa que a IA nem atenderia.
                 await self._nota_de_problema(escritorio, lead, decisao.motivo, decisao.detalhe, inteiro=True)
             return {"feito": "gravado", "motivo": decisao.motivo, "id_lead": lead.id}
-        if self._precisa_ler_midia(evento) and not self._ia_nao_atende(escritorio, agente, lead):
+        sem_ia = self._ia_nao_atende(escritorio, agente, lead)
+        if sem_ia == "lead_encerrado" and lead.motivo_estado == "engano" and evento.tipo == "audio":
+            sem_ia = None                            # pode estar voltando com um assunto (_voltou_do_engano): precisa ser lido
+        if self._precisa_ler_midia(evento) and not sem_ia:
             await self._marcar_midia_pendente(id_mensagem)
             ao_transcrever = None
             if evento.tipo == "audio":
@@ -1489,6 +1492,8 @@ class Atendimento:
 
             # A pausa venceu: a IA volta (sem nota; a etiqueta "🟠 IA Pausada" sai, dono 18/12).
             lead = await self._religar_se_venceu(lead)
+            if modo != "laboratorio":
+                lead = await self._voltou_do_engano(escritorio, agente, lead, pendentes, historico)
         return await self._um_turno_decidir(escritorio, agente, lead, pendentes, historico, modo, pode_descartar)
 
     async def _um_turno_decidir(self, escritorio: Escritorio, agente: Agente | None, lead: Lead, pendentes: list[Any],
@@ -2625,6 +2630,18 @@ class Atendimento:
             return False
         ultima = max((m.enviada_em for m in pendentes if m.enviada_em), default=None)
         return ultima is not None and quando - ultima >= self.JANELA_OFICIAL
+
+    async def _voltou_do_engano(self, escritorio: Escritorio, agente: Agente | None, lead: Lead, pendentes: list[Any],
+                                historico: list[Any] | None) -> Lead:
+        """20/12 (Paloma 1dd4dcea): "foi um engano", a IA disse "se precisar, é só chamar" e a dúvida que veio logo depois
+        ficou em silêncio. O encerrado por engano que traz um assunto volta para a IA, uma vez."""
+        if lead.motivo_estado != "engano" or self._ia_nao_atende(escritorio, agente, lead) != "lead_encerrado" \
+                or not cerebro.reabre_depois_do_engano([(m.autor, m.para_a_ia() or "") for m in historico or []],
+                                                       [m.para_a_ia() or "" for m in pendentes]):
+            return lead
+        await self.repo.atualizar_lead(lead.id, estado="ativo", motivo_estado=None, pausado_ate=None)
+        lead.estado, lead.motivo_estado, lead.pausado_ate = "ativo", None, None
+        return lead
 
     async def _religar_se_venceu(self, lead: Lead) -> Lead:
         """A pausa por atendente (ou a desativação com prazo) acabou: a IA volta, sem mandar nada sozinha."""

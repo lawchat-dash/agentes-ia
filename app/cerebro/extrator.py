@@ -107,7 +107,8 @@ Sinais (marque só se o lead disse com as próprias palavras):
 - cliente_antigo: diz que já é ou foi cliente DESTE escritório.
 - outro_beneficio: pede outro benefício (BPC, aposentadoria, pensão...) e não o do acidente. NÃO é: a frase pronta do \
 anúncio ("Quero falar com um especialista em X", com ou sem código), sozinha; vale o que o lead contar depois.
-- dificuldade_assinatura: não consegue assinar o contrato (link não abre, erro, travou na selfie ou no código).
+- dificuldade_assinatura: não consegue assinar o contrato (link não abre, erro, travou na selfie ou no código) ou \
+desistiu porque achou difícil assinar.
 - foto_contrato: mandou foto, print ou arquivo do contrato.
 - muitas_objecoes: três ou mais objeções (golpe, honorários, família, 'vou pensar') e segue resistente. \
 Reclamar que a atendente repetiu a pergunta ('já te falei', 'já respondi') NÃO é objeção.
@@ -119,7 +120,8 @@ pontual com o link.
 
 Intenções (true só quando estiver claro nas mensagens novas):
 - pediu_humano: pede uma pessoa no lugar da IA (atendente, humano, 'não quero falar com robô'). NÃO é: a mensagem pronta do anúncio ('Quero falar com um especialista em ...', 'quero mais informações'), querer conhecer o escritório pessoalmente, nem perguntar se são advogados.
-- pediu_para_parar: pede para não receber mais mensagens.
+- pediu_para_parar: pede para não receber mais mensagens. NÃO é: sossego só por um período ('não me incomoda no fim de \
+semana') nem desistir porque achou difícil assinar.
 - engano: diz que foi engano ou que não procurou o escritório.
 - aceitou_honorarios: concorda de forma clara com os honorários apresentados.
 - recusou: diz de forma clara que não quer seguir.
