@@ -181,6 +181,24 @@ def _assinados() -> str:
     return "(" + _lead_sql("l.id_escritorio = $1::uuid") + " select id as id_lead, assinado_em from n where assinado)"
 
 
+# 20/12: essa leitura (todos os leads do escritório, com histórico, card e conversa) rodava 4 vezes ao mesmo tempo para abrir
+# a tela Créditos e mais uma em cada lista de conversas. Agora roda uma vez, e os números usam a lista pronta.
+_CACHE_ASSINADOS = CacheCurto(30)
+
+
+async def _leads_assinados(pool: Any, esc: str) -> tuple[list[Any], list[Any]]:
+    """(ids dos leads, quando assinaram), na mesma ordem: vão como parâmetros das consultas (ver _ctr)."""
+    async def ler() -> tuple[list[Any], list[Any]]:
+        linhas = await pool.fetch(f"select k.id_lead, k.assinado_em from {_assinados()} k", esc)
+        return [r["id_lead"] for r in linhas], [r["assinado_em"] for r in linhas]
+    return await _CACHE_ASSINADOS.obter((id(pool), esc), ler)
+
+
+def _ctr(n: int) -> str:
+    """Os contratos de _leads_assinados como tabela k(id_lead, assinado_em): parâmetros $n e $n+1."""
+    return f"unnest(${n}::uuid[], ${n + 1}::timestamptz[]) as k(id_lead, assinado_em)"
+
+
 _FILTRO_PERIODO = ("c.id_escritorio = $1::uuid and c.cobranca <> 'isenta' "
                    "and c.criado_em >= now() - make_interval(hours => $2)")
 
@@ -220,6 +238,7 @@ async def _painel_de_consumo(pool: Any, esc: str, horas: int) -> dict[str, Any]:
             else f"(c.criado_em at time zone '{FUSO}')::date::text")
     ini = _inicio_mes_sql()
     ini_ant = f"(date_trunc('month', now() at time zone '{FUSO}') - interval '1 month') at time zone '{FUSO}'"
+    ctr = await _leads_assinados(pool, esc)
     (totais, serie, por_funcao, por_agente, semanas, creditos, por_mes, carteira, mes, mes_agentes) = await asyncio.gather(
         # Contrato do período = assinado no período, de um lead que teve consumo no período.
         pool.fetchrow(
@@ -229,11 +248,11 @@ async def _painel_de_consumo(pool: Any, esc: str, horas: int) -> dict[str, Any]:
                        coalesce(sum(tokens_saida), 0)::bigint as tokens_saida,
                        coalesce(sum(tokens_cache), 0)::bigint as tokens_cache,
                        count(distinct id_lead)::int as conversas,
-                       (select count(distinct k.id_lead) from {_assinados()} k
+                       (select count(distinct k.id_lead) from {_ctr(3)}
                          where true
                            and k.assinado_em >= now() - make_interval(hours => $2)
                            and k.id_lead in (select b.id_lead from base b where b.id_lead is not null))::int as contratos
-                from base""", esc, horas),
+                from base""", esc, horas, *ctr),
         pool.fetch(
             f"""select {grao} as quando, sum(c.custo_brl)::float8 as valor_brl,
                        sum(c.tokens_entrada + c.tokens_saida)::bigint as tokens, count(distinct c.id_lead)::int as conversas
@@ -248,13 +267,13 @@ async def _painel_de_consumo(pool: Any, esc: str, horas: int) -> dict[str, Any]:
                 select b.id_agente, coalesce(a.nome, 'Agente removido') as agente, sum(b.custo_brl)::float8 as valor_brl,
                        sum(b.tokens)::bigint as tokens, count(*)::int as chamadas,
                        count(distinct b.id_lead)::int as conversas,
-                       (select count(distinct k.id_lead) from {_assinados()} k
+                       (select count(distinct k.id_lead) from {_ctr(3)}
                          where true
                            and k.assinado_em >= now() - make_interval(hours => $2)
                            and k.id_lead in (select b2.id_lead from base b2
                                               where b2.id_agente is not distinct from b.id_agente and b2.id_lead is not null))::int as contratos
                 from base b left join agentesia_agentes a on a.id = b.id_agente
-                group by b.id_agente, a.nome order by valor_brl desc""", esc, horas),
+                group by b.id_agente, a.nome order by valor_brl desc""", esc, horas, *ctr),
         pool.fetchrow(
             """select coalesce(sum(c.custo_brl) filter (where c.criado_em >= now() - interval '7 days'), 0)::float8 as ultimos_7,
                       coalesce(sum(c.custo_brl) filter (where c.criado_em < now() - interval '7 days'
@@ -287,14 +306,14 @@ async def _painel_de_consumo(pool: Any, esc: str, horas: int) -> dict[str, Any]:
                 select coalesce(sum(custo_brl) filter (where atual), 0)::float8 as creditos_brl,
                        coalesce(sum(tokens) filter (where atual), 0)::bigint as tokens,
                        coalesce(sum(custo_brl) filter (where not atual), 0)::float8 as creditos_ant_brl,
-                       (select count(distinct k.id_lead) from {_assinados()} k
+                       (select count(distinct k.id_lead) from {_ctr(2)}
                          where true and k.assinado_em >= {ini}
                            and k.id_lead in (select b.id_lead from base b where b.atual and b.id_lead is not null))::int as contratos,
-                       (select count(distinct k.id_lead) from {_assinados()} k
+                       (select count(distinct k.id_lead) from {_ctr(2)}
                          where true
                            and k.assinado_em >= {ini_ant} and k.assinado_em < {ini}
                            and k.id_lead in (select b.id_lead from base b where not b.atual and b.id_lead is not null))::int as contratos_ant
-                from base""", esc),
+                from base""", esc, *ctr),
         pool.fetch(
             f"""with base as (select {_AGENTE_DA_CHAMADA} as id_agente, c.custo_brl from agentesia_chamadas_ia c
                                 where c.id_escritorio = $1::uuid and c.cobranca <> 'isenta' and c.criado_em >= {ini})
@@ -429,6 +448,7 @@ async def conversas_que_consumiram(pedido: Request, dias: int = 30, ordem: str =
 async def _conversas_que_consumiram(pool: Any, esc: str, horas: int, ordem: str, limite: int, deslocamento: int,
                                     id_agente: str | None) -> dict[str, Any]:
     ordenar = {"custo": "valor_brl desc", "recente": "ultimo_em desc", "tokens": "tokens desc"}[ordem]
+    assinados, _ = await _leads_assinados(pool, esc)
     linhas = _linhas(await pool.fetch(
         f"""with base as (
                 select c.id_lead, sum(c.custo_brl)::float8 as valor_brl, sum(c.tokens_entrada + c.tokens_saida)::bigint as tokens,
@@ -445,13 +465,13 @@ async def _conversas_que_consumiram(pool: Any, esc: str, horas: int, ordem: str,
                    coalesce(a.nome, 'Agente removido') as agente, coalesce(b.id_agente_chamada, l.id_agente) as id_agente,
                    (select count(*)::int from agentesia_mensagens m where m.id_lead = b.id_lead
                      and m.enviada_em >= now() - make_interval(hours => $2)) as mensagens,
-                   b.id_lead in (select k.id_lead from {_assinados()} k) as contrato_assinado
+                   b.id_lead = any($6::uuid[]) as contrato_assinado
             from base b
             join agentesia_leads l on l.id = b.id_lead and l.id_escritorio = $1::uuid and not {lead_da_lawchat('l')}
             left join agentesia_contatos ct on ct.id = l.id_contato
             left join agentesia_canais ca on ca.id = l.id_canal
             left join agentesia_agentes a on a.id = coalesce(b.id_agente_chamada, l.id_agente)
-            order by {ordenar} limit $4 offset $5""", esc, horas, id_agente, limite, deslocamento))
+            order by {ordenar} limit $4 offset $5""", esc, horas, id_agente, limite, deslocamento, assinados))
     total = linhas[0]["total_linhas"] if linhas else 0
     for l in linhas:
         l.pop("total_linhas", None)
