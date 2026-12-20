@@ -1867,7 +1867,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("advogado_negado", ORIENTACAO_ADVOGADO_NEGADO))
         if _ja_recebe_aa_negado(saida, destino, etapa, textos_ditos):
             guardas.append(_Guarda("ja_recebe_aa_negado", ORIENTACAO_JA_RECEBE_AA_NEGADO))
-        if destino and destino != "desqualificado" and _nao_entendeu(entrada):
+        if destino and destino != "desqualificado" and _nao_entendeu(entrada) and not (
+                destino == "closer" and any(_PERGUNTOU_SE_PODE_EXPLICAR.search(normalizar_texto(t)) for t in textos_ditos)):
             # Para o contrato é falta de aceite, e segura; nas outras passagens é conselho (20/12).
             guardas.append(_Guarda("contrato_sem_entender" if destino == "contratos" else "nao_entendeu",
                                    ORIENTACAO_NAO_ENTENDEU))
@@ -2457,7 +2458,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             proxima = TEXTO_SEM_O_BARRADO
         em_analise = resposta.get("notificacao") == "analise_humana"
         if em_analise or (not proxima and "analise_humana" in notificacoes and not resposta.get("notificacao")
-                          and _familia(produto) in _FAMILIAS_COM_PROXIMO_PASSO and _resposta_vazia(mensagens, saida.fatos_depois)):
+                          and _resposta_vazia(mensagens, saida.fatos_depois)
+                          and _roteiro_esgotado(entrada, saida, produto, etapa, regras)):
             # 13/12 (Elson 292965f6) saía só "Entendi, <nome>."; a1506d21 (Período de Graça), só "Vamos lá.". Ninguém tem o
             # que perguntar: a equipe olha, e o lead fica sabendo.
             resposta = {**resposta, "notificacao": "analise_humana"}
@@ -2979,7 +2981,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if saida.intencoes.get("diz_que_assinou") and etapa == "assinatura":
         saida.motivo = "diz_que_assinou"
     if not destino and not resposta.get("notificacao") and "analise_humana" in notificacoes and _duvida_que_voltou(entrada) \
-            and any(_EQUIPE_VAI_EXPLICAR.search(normalizar_texto(str(m.get("texto") or ""))) for m in saida.mensagens):
+            and not _resposta_pede_algo(saida.mensagens) and any(
+                _EQUIPE_VAI_EXPLICAR.search(normalizar_texto(f)) and not _PROMESSA_COM_CONDICAO.search(normalizar_texto(f))
+                for m in saida.mensagens for f in _FRASE.findall(str(m.get("texto") or ""))):
         # A IA disse ao lead que a equipe explica e não marcou o aviso: ninguém ficava sabendo.
         resposta = {**resposta, "notificacao": "analise_humana"}
         saida.eventos.append(_evento("equipe_prometida", "info", "lawchat", "A IA disse que a equipe vai explicar: a equipe foi "
@@ -4788,7 +4792,10 @@ LINHA_NAO_ENTENDEU_CLARO = ("(sistema) O lead disse que NÃO entendeu. Não siga
 _IA_DEIXOU_PARA_DEPOIS = re.compile(r"\b(?:escritorio|equipe) (?:(?:vai|vao|pode|ira) )?(?:te |lhe )?(?:explica|esclarece)r?\b")
 _E_ISSO_QUE_PERGUNTO = re.compile(r"\b(?:e|era|foi) (?:isso|isto) (?:mesmo )?(?:que )?(?:eu )?(?:(?:estou|to|tou|tava|estava) "
                                   r"(?:te |lhe |ti )?perguntando|(?:te )?perguntei)\b")
-_EQUIPE_VAI_EXPLICAR = re.compile(r"\bequipe\b.{0,30}\b(?:explic|respond|esclarec|tir)\w*")
+# Só a promessa deste ponto, agora: "a equipe tira qualquer dúvida no caminho" e "para a equipe te responder" não são.
+_EQUIPE_VAI_EXPLICAR = re.compile(
+    r"\bequipe (?:vai|pode|ira) (?:(?:te|lhe|ja|entrar em contato e) )*(?:explicar|responder|esclarecer)\b(?: \w+){0,4}? "
+    r"(?:iss[oa]|ess[ea]s?|est[ea]s?|sua duvida|sua pergunta|por aqui)\b")
 LINHA_DUVIDA_QUE_VOLTOU = ("(sistema) O lead não entendeu ou insiste, e você já tinha dito que o escritório explica um ponto. "
                            "Se for outra coisa, só explique, simples. Se for a mesma dúvida e a resposta está no roteiro, nos "
                            "HONORÁRIOS ou na BASE, responda agora. Se for a mesma e não está: não repita a frase nem peça a "
@@ -8052,7 +8059,8 @@ def _nome_que_e_mes(entrada: Entrada, saida: Saida) -> None:
 _AFIRMA_CLT = re.compile(r"\bvoce (?:estava|era|trabalhava|tinha)(?: \w+)? (?:de carteira|carteira assinada|registrad[oa]|"
                          r"com carteira)\b")
 _NEGOU_REGISTRO = re.compile(r"\bnao (?:era|estava|fui|tava) (?:mais )?(?:registrad\w*|fichad\w*|de carteira)|"
-                             r"\bnao tinha (?:carteira|registro)\b|\b(?:era|estava|tava|trabalhava|trabalhei) sem "
+                             r"\bnao tinha (?:carteira|registro)\b(?! de (?:motorista|habilitacao))|"
+                             r"(?<!nunca )(?<!nao )\b(?:era|estava|tava|trabalhava|trabalhei) sem "
                              r"(?:carteira|registro|ser registrad\w*)\b")
 # O lead voltou atrás: agora diz que tinha registro na data ("era registrado sim", "tinha carteira na época").
 _AFIRMOU_REGISTRO = re.compile(r"\b(?:era|estava|tava|tinha|trabalhava|foi|sim)\b.{0,30}\b(?:registrad\w*|fichad\w*|carteira|clt)\b")
@@ -10399,7 +10407,7 @@ def _clt_de_outro_tempo(entrada: Entrada) -> bool:
     fala = " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])
     pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []))
     if resposta_curta.carteira_de_outro_tempo(pergunta) and not (
-            _REGISTRO_NA_DATA.search(fala) and _PERGUNTOU_CARTEIRA.search(fala)):
+            _REGISTRO_NA_DATA.search(fala) and re.search(r"\b(?:carteira|registrad[oa]|clt|fichad[oa])\b", fala)):
         return True
     return _negou_registro_por_ultimo(entrada)
 
@@ -14631,7 +14639,10 @@ _HOUVE_ACIDENTE = re.compile(r"\b(?:cai|caiu|queda|bati|bateu|batida|acident\w*|
                              r"(?:fazendo|fiz|por|de) (?:um |muito )?esforco|esforco repetitivo|"
                              r"(?:peg|carreg|levant)(?:ava|ando) (?:\w+ )?(?:peso|sacos?|caixas?)|"
                              r"tomb(?:o|ei|ou)|machuc\w*|desloquei|deslocou (?:o|a)|deslocad\w*|fur(?:ei|ou)|decep\w*|coice|mordid\w*|"
-                             r"mordeu|queim(?:ei|ou)|bateram|pancada|estilhac\w*|"
+                             r"mordeu|queim(?:ei|ou)|bateram|pancada|estilhac\w*|derrub\w*|balead\w*|chifrad\w*|soterr\w*|explod\w*|"
+                             r"explosao|arranc\w* (?:\w+ ){0,2}(?:dedos?|maos?|bracos?|pernas?|pes?|olhos?)|espirrou|perfur(?:ou|ad\w*)|"
+                             r"me (?:acertou|atingiu|jogou|empurrou)|empurrad\w*|atingid\w*|arremess\w*|desab(?:ou|amento)|despenc\w*|"
+                             r"em cima (?:de mim|del[ea])|(?:passou|pegou) (?:por cima|em cima|n[ao] (?:minha|meu))|"
                              # "rompeu o aneurisma", "estourou uma veia" é doença.
                              r"(?:romp|estour)\w*(?! (?:\w+ )?(?:aneurisma|veias?|arterias?|vasos?))|"
                              r"(?:maquina|empilhadeira|serra|prensa|trator|portao|porta) (?:\w+ ){0,2}(?:pegou|passou|prensou|puxou))\b")
@@ -14642,9 +14653,10 @@ _BENEFICIO_OU_NEGACAO_DO_ACIDENTE = re.compile(
     r"\bauxilio (?:do |de |por )?acident\w*|"
     r"\bnao (?:foi|teve|tive|tem|houve|sofri|e|era) (?:\w+ ){0,2}?acidentes?\b(?! (?:de|do) (?:trabalho|percurso|trajeto|transito))")
 ORIENTACAO_DOENCA_SEM_ACIDENTE = (
-    "Pelo que o lead contou, é um problema de saúde (coração, AVC, câncer ou doença sem ligação com o trabalho) e não "
-    "um acidente: pelo roteiro isso não é Auxílio-Acidente. Não passe para o Closer nem diga que pode ajudar neste "
-    "benefício. Se ele quer tratar desse problema de saúde (auxílio-doença, aposentadoria por incapacidade), siga "
+    "O lead falou de um problema de saúde (coração, AVC, câncer...) e não ficou claro se houve um acidente. Não passe para o "
+    f"Closer nem desqualifique ainda: deixe transferir_para vazio e pergunte uma vez só isso: \"{PERGUNTA_DA_CAUSA}\" Se a "
+    "conversa já mostra um acidente (de qualquer tipo), siga o roteiro. Só se ele já respondeu que não houve acidente nem veio "
+    "do trabalho, não é Auxílio-Acidente: se ele quer tratar desse problema de saúde (auxílio-doença, aposentadoria por incapacidade), siga "
     "ASSUNTOS FORA DO AUXÍLIO-ACIDENTE (outrobeneficio); se não, marque transferir_para = \"desqualificado\".")
 
 
@@ -14738,9 +14750,17 @@ def _confirmou_a_causa(entrada: Entrada) -> bool:
 
 
 def _doenca_sem_acidente(entrada: Entrada) -> bool:
+    """O lead só contou doença. Com acidente na ficha, ou doença que é de um parente, não: na dúvida o caso segue."""
+    fatos = getattr(entrada, "fatos", None) or {}
+    descricao = normalizar_texto(str(fatos.get("acidente_descricao") or ""))
+    if (descricao and not _DOENCA_SEM_LIGACAO.search(descricao)) or (
+            fatos.get("acidente_ano") not in (None, "") and str(fatos.get("sequela") or "") == "sim"):
+        return False
     brutas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
     falas = normalizar_texto(" ".join(brutas))
-    if not _DOENCA_SEM_LIGACAO.search(falas) or _confirmou_a_causa(entrada) or any(map(_ligou_ao_trabalho, brutas)):
+    por_outro = bool(fatos.get("acidentado_nome")) or bool(_FALA_POR_OUTRO.search(falas))
+    if not any(por_outro or not _PARENTE_ANTES.search(falas[max(0, d.start() - 30):d.start()])
+               for d in _DOENCA_SEM_LIGACAO.finditer(falas)) or _confirmou_a_causa(entrada) or any(map(_ligou_ao_trabalho, brutas)):
         return False
     return not _HOUVE_ACIDENTE.search(_BENEFICIO_OU_NEGACAO_DO_ACIDENTE.sub(" ", falas))
 
@@ -15886,6 +15906,23 @@ def _linha_do_tem_direito(entrada: Entrada, saida: Saida, produto: Any, etapa: s
     if falta is None:
         return None
     return ORIENTACAO_TEM_DIREITO_FALTANDO if falta else ORIENTACAO_TEM_DIREITO_PRONTO
+
+
+def _roteiro_esgotado(entrada: Entrada, saida: Saida, produto: Any, etapa: str, regras: Any) -> bool:
+    """O lead acabou de responder, a conta (renda ou datas) fechou contra ele ou não fecha, e nada falta perguntar: só resta
+    decidir. Pergunta da casa ainda sem resposta ("Só um minutinho") e qualificação completa não contam: a conversa segue."""
+    fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or [])).strip()
+    respondeu = any(f.get("fonte") != "sistema" for f in saida.fatos_novos) or re.fullmatch(r"nao(?: \w+)?", fala) \
+        or _NAO_SABE_A_SAIDA.search(fala) or _confirmou_a_saida(entrada, saida, agora_mesmo=True)
+    if not respondeu or _falta_para_o_closer(entrada, saida, produto, etapa) is not None:
+        return False
+    if etapa == "periododegraca":
+        return _familia(produto) == "auxilio_acidente" and (
+            _data_negada(entrada, saida) or _periodo_nao_cobre(entrada, saida, regras) in ("fora", "incerto"))
+    return _conta_da_renda_fechada(entrada, saida, produto, etapa) or (
+        _e_bpc(_familia(produto)) and str(saida.fatos_depois.get("renda_a_conferir") or "") == "sim"
+        and _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico) is None
+        and _laudo_ou_cadunico_faltando(entrada, saida.fatos_depois) is None)
 
 
 def _falta_para_o_closer_auxilio(entrada: Entrada, saida: Saida, produto: Any, etapa: str) -> str | None:

@@ -34,11 +34,11 @@ def _e(falas, historico=(), etapa="sdr", prod=AUXILIO, fatos=None, **extra):
     return e
 
 
-async def _turno(falas, ia, instrucao=None, notificacao="", **kw):
+async def _turno(falas, ia, instrucao=None, notificacao="", extraidos=(), **kw):
     e = _e(falas, **kw)
     e.instrucoes = {e.etapa: instrucao or INSTRUCOES[e.etapa]}
     r = {**resposta(ia), "notificacao": notificacao} if isinstance(ia, str) else ia
-    modelo = ModeloFalso({"extrator": extrai(), "etapa": [r] * 2, "auditor": {"resultado": "nao"}})
+    modelo = ModeloFalso({"extrator": extrai(extraidos), "etapa": [r] * 2, "auditor": {"resultado": "nao"}})
     saida = await turno.processar(modelo, e)
     textos = [str(m.get("texto") or "") for m in saida.mensagens if m.get("tipo") == "texto"]
     midias = [str(m.get("url") or "") for m in saida.mensagens if m.get("tipo") == "midia"]
@@ -236,6 +236,7 @@ FALA_DA_RENDA = "quando eu consigo trabalhar 1.500, 1.600, 1.700 por aí."
 async def test_sem_proximo_passo_a_equipe_olha_e_o_lead_fica_sabendo(notificacao, conferir, evento):
     saida, textos, _, _ = await _turno([FALA_DA_RENDA], "Entendi, Vini.", ANALISE, notificacao, prod=BPC,
                                        fatos={**RENDA_ACIMA, "renda_a_conferir": conferir},
+                                       extraidos=[("renda_casa", "1.500, 1.600, 1.700", "1.500, 1.600, 1.700")],
                                        historico=GENERICA + HIST_RENDA + [_lead("sim"), _ia("Quanto recebe por mês?")])
     assert any("equipe" in t for t in textos) and not any("?" in t for t in textos), textos
     assert evento is None or evento in _tipos(saida)

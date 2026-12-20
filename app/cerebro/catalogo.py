@@ -1496,8 +1496,8 @@ REGRAS_DE_SITUACAO = {
                    "perfil: \"Seu nome aparece aqui no WhatsApp\". \"Conhece fulano?\": não confirme nem negue. Mensagem de "
                    "outro escritório: diga que não é daqui e mande os DADOS DO ESCRITÓRIO. Quer ir pessoalmente: o "
                    "atendimento inicial é por aqui (mais rápido, sem fila nem deslocamento), com o que houver nos DADOS DO "
-                   "ESCRITÓRIO. Depois, siga a pergunta da etapa (quem só aceita presencial: pergunte só se topa seguir por "
-                   "aqui)."),
+                   "ESCRITÓRIO. Depois, siga a pergunta da etapa (quem só aceita presencial: a pergunta é só se topa seguir "
+                   "por aqui)."),
     # BPC P17/P18, AA P10 (conversas reais) e noite 2 (cartão de contato da titular).
     "fala_por_outro": ("Quem fala por outra pessoa: as perguntas são sobre quem vai receber, na 3ª pessoa; os dados e a "
                        "assinatura do contrato são dela. Chame quem fala pelo nome de quem fala, nunca pelo do titular. "

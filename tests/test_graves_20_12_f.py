@@ -66,10 +66,17 @@ async def test_4_e_24_resposta_que_passa_para_a_equipe_nao_e_cobrada_por_pergunt
 async def test_4_promessa_de_que_a_equipe_explica_avisa_a_equipe():
     historico = [ia("A forma exata de pagamento o escritório explica certinho. Ficou claro pra você?"), lead("Certo"),
                  ia("Podemos iniciar a coleta dos dados?")]
-    prometeu = resposta("Uma pessoa da equipe vai te explicar esse ponto por aqui.", "Qual é o seu nome completo?")
-    _, saida = await turno_com(["Eu não entendi ainda direito. É 30% durante quatro meses?"], prometeu, etapa="closer",
-                               historico=historico)
-    assert saida.motivo_estado == "sinal:analise_humana" and "nome completo" not in junto(saida)
+    duvida = ["Eu não entendi ainda direito. É 30% durante quatro meses?"]
+    prometeu = "Uma pessoa da equipe vai te explicar esse ponto por aqui."
+    _, saida = await turno_com(duvida, resposta(prometeu), etapa="closer", historico=historico)
+    assert saida.motivo_estado == "sinal:analise_humana" and prometeu in junto(saida)
+    # Resposta que pede algo, ou só cita a equipe, é conversa comum: nada muda.
+    for boa in ("A equipe precisa saber disso para te responder direitinho. Você já tem algum advogado cuidando desse pedido?",
+                "Você recebe um salário por mês. Qualquer dúvida no caminho a equipe tira. Podemos seguir?",
+                "A nossa equipe vai te explicar cada passo do processo, fica tranquila.",
+                "São 30% só do atrasado. É para a equipe poder responder certinho ao seu caso."):
+        _, saida = await turno_com(duvida, resposta(boa), etapa="closer", historico=historico)
+        assert saida.estado_lead is None and "Vou passar" not in junto(saida), boa
 
 
 # ------------------------------------------------------------------ "não entendi" antes da pergunta que falta
@@ -255,3 +262,76 @@ async def test_22_sim_a_data_da_ultima_carteira_nao_vira_carteira_no_acidente(fa
     saida, modelo = await roda([fala], PASSA, fatos=fatos, historico=[ia(CONFERE_2012)], extraidos=extraidos)
     assert saida.fatos_depois.get("vinculo_na_data") != "clt" and turno.LINHA_CLT_NO_PERIODO not in conteudos(modelo)[0]
     assert "periodo_nao_cobre" in travas(saida)
+
+
+# ------------------------------------------------------------------ revisão do conjunto contra o main: conversa comum não muda
+COMPLETA = {**BASE, "acidente_ano": 2021, "acidente_mes": 3, "acidente_descricao": "queda de moto", "vinculo_na_data": "clt",
+            "auxilio_doenca": "sim"}
+CONVITE = "Posso te explicar como funciona o Auxílio-Acidente?"
+
+
+@pytest.mark.parametrize("fala", ["Só um minutinho", "Espera aí", "Já volto", "Tá bom", "\U0001F44D", "Quero sim"])
+async def test_resposta_vazia_com_pergunta_pendente_nao_pausa(fala):
+    for etapa, fatos, pergunta in (("sdr", COMPLETA, CONVITE), ("periododegraca", DISSE_2018, turno.PERGUNTA_DA_CONTRIBUICAO),
+                                   ("periododegraca", {**DISSE_2018, "vinculo_na_data": "desempregado"},
+                                    turno._confirmacao_da_saida(DISSE_2018))):
+        saida, _ = await roda([fala], resposta("Claro!"), etapa=etapa, fatos=fatos, historico=[ia(pergunta)])
+        assert saida.estado_lead is None and "Claro!" in junto(saida), (etapa, pergunta)
+
+
+async def test_resposta_vazia_com_a_data_por_conferir_nao_pausa():
+    fatos = {k: v for k, v in DISSE_2018.items() if k != "tem_advogado_no_caso"}
+    saida, _ = await roda(["sim"], resposta("Claro!"), fatos=fatos, historico=[ia("Você já tem algum advogado cuidando desse pedido?")])
+    assert saida.estado_lead is None
+
+
+@pytest.mark.parametrize("relato", [
+    "O boi me derrubou e perfurou o rim", "Fui baleado no trabalho e perdi um rim", "levei uma chifrada, perdi o rim",
+    "Virou o trator em cima de mim. Sou cardíaco também", "Explodiu a bateria no meu rosto, e descobri um tumor",
+    "fui soterrado numa obra e fiquei com problema no coração", "o galho me acertou a cabeça, deu derrame",
+    "passei a mão na serra e arrancou o dedo, e tenho cisto", "espirrou produto no olho. Também tenho cisto",
+    "machuquei a coluna na obra. Minha mãe tem câncer", "perdi a visão de um olho. Meu pai faz hemodiálise"])
+def test_acidente_contado_sem_o_verbo_de_sempre_nao_e_doenca(relato):
+    assert not turno._doenca_sem_acidente(entrada(["Não tenho"], historico=[lead(relato)], prod=AA))
+
+
+def test_doenca_com_acidente_na_ficha_segue_e_a_duvida_e_pergunta():
+    historico = [lead("tenho problema no coração")]
+    assert turno._doenca_sem_acidente(entrada(["Não"], historico=historico, prod=AA))
+    for fatos in ({"acidente_descricao": "queda de moto"}, {"acidente_ano": 2021, "sequela": "sim"}):
+        assert not turno._doenca_sem_acidente(entrada(["Não"], historico=historico, prod=AA, fatos=fatos))
+    assert turno.PERGUNTA_DA_CAUSA in turno.ORIENTACAO_DOENCA_SEM_ACIDENTE
+    assert "nem desqualifique ainda" in turno.ORIENTACAO_DOENCA_SEM_ACIDENTE
+
+
+@pytest.mark.parametrize("pergunta", [
+    "Nesse último emprego, você era registrado quando aconteceu?",
+    "Você estava trabalhando registrado no seu último emprego quando sofreu o acidente?",
+    "E nessa empresa onde foi o acidente, você chegou a ter carteira assinada?",
+    "No dia do acidente você estava registrado no seu último emprego?"])
+async def test_sim_a_pergunta_sobre_o_acidente_grava_o_vinculo(pergunta):
+    for fala in ("Sim", "sim tava de carteira", "Sim, nunca trabalhei sem registro", "Sim registrado, não tinha carteira de motorista"):
+        saida, _ = await roda([fala], resposta("Você recebeu auxílio-doença?"), etapa="sdr", fatos={"acidente_ano": 2021},
+                              historico=[ia(pergunta)], extraidos=[("vinculo_na_data", "clt", fala)])
+        assert saida.fatos_depois.get("vinculo_na_data") == "clt", fala
+    ambigua = "Você estava empregado de carteira assinada ou já tinha saído antes do acidente?"
+    saida, _ = await roda(["Sim"], resposta("Entendi. Qual das duas?"), etapa="sdr", fatos={"acidente_ano": 2021},
+                          historico=[ia(ambigua)], extraidos=[("vinculo_na_data", "clt", "Sim")])
+    assert "vinculo_na_data" not in saida.fatos_depois
+
+
+async def test_regra_de_identidade_nao_some_do_prompt():
+    assert not turno._MANDA_PERGUNTAR.search(turno.normalizar_texto(catalogo.REGRAS_DE_SITUACAO["identidade"]))
+    fatos, historico = {}, [ia("Você recebeu auxílio-doença?")]
+    for fala in ("você é robô?", "quem tá falando?", "Aqui é do INSS?", "é doutora mesmo?"):
+        modelo, saida = await turno_com([fala], "Sou a Júlia, do escritório. Você recebeu auxílio-doença?", prod=AA, fatos=fatos,
+                                        historico=historico)
+        assert "Quem é você / doutor(a)" in conteudos(modelo)[0], fala
+        fatos, historico = saida.fatos_depois, [*historico, lead(fala), ia(textos(saida)[-1])]
+
+
+async def test_nao_entendi_com_a_explicacao_oferecida_nao_e_reprovado():
+    oferece = {**resposta("Maravilha! Nós podemos te ajudar no seu caso.", CONVITE), "transferir_para": "closer"}
+    _, saida = await turno_com(["Não tenho. Não entendi direito como funciona"], oferece, prod=AA, etapa="sdr", fatos=COMPLETA,
+                               historico=[ia("Você já tem algum advogado cuidando desse pedido?")])
+    assert "nao_entendeu" not in codigos(saida) and saida.etapa_depois == "closer"

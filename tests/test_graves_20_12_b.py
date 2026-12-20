@@ -123,9 +123,9 @@ def test_lesao_dita_de_outro_jeito_segue(fala):
 
 
 async def test_doenca_sem_acidente_pergunta_a_causa_uma_vez_e_nao_vai_ao_closer():
-    historico = [lead(ANUNCIO), lead("Minha esposa descobriu um câncer de mama e ficou com sequela no braço"),
+    historico = [lead(ANUNCIO), lead("Descobri um câncer de mama e meu braço ficou fraco"),
                  ia("Você já tem advogado cuidando desse pedido?")]
-    fatos = {"acidente_ano": 2018, "vinculo_na_data": "clt", "sequela": "sim", "documento_medico": "sim"}
+    fatos = {"acidente_ano": 2018, "vinculo_na_data": "clt", "documento_medico": "sim"}
     sim = passa("Maravilha! Nós podemos te ajudar no seu caso.", "closer")
     modelo, saida = await turno_com(["nao"], sim, prod=AA, historico=historico, fatos=fatos)
     # Dono, 20/12: conselho. A IA é orientada uma vez; a passagem seguinte é decisão dela.
@@ -136,7 +136,7 @@ async def test_doenca_sem_acidente_pergunta_a_causa_uma_vez_e_nao_vai_ao_closer(
     assert not turno._doenca_sem_acidente(ent(["Sim, veio do trabalho"], depois))
     assert turno._doenca_sem_acidente(ent(["Não"], depois)) and turno._doenca_sem_acidente(ent(["Foi um câncer"], depois))
     _, saida = await turno_com(["Sim, teve uma queda"], sim, prod=AA, historico=depois,
-                               fatos={**fatos, "tem_advogado_no_caso": "nao"})
+                               fatos={**fatos, "sequela": "sim", "tem_advogado_no_caso": "nao"})
     assert saida.etapa_depois == "closer"
 
 

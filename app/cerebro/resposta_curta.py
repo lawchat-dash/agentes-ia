@@ -127,10 +127,15 @@ _CARTEIRA_ANTES = _re(rf"\b(?:(?:tinha|havia) trabalhado|chegou a (?:trabalhar|t
                       rf"\bantes d(?:o|esse|este) acidente\b.{{0,40}}\b(?:trabalhou|teve)\b.*{_CARTEIRA}|"
                       rf"\b(?:trabalhou|teve)\b.*{_CARTEIRA}.*\bantes d(?:o|esse|este) acidente\b")
 # "Na época OU antes?", "quando foi a última vez?": o sim ou o não a estas não diz nem uma coisa nem outra.
-_CARTEIRA_SEM_RESPOSTA_CURTA = _re(r"\bultim(?:a (?:vez|carteira)|o emprego)\b|\bou\b.{0,60}\bantes\b")
+# A pergunta que cita o dia, a época ou o lugar do acidente é a do vínculo na data, mesmo com "seu último emprego".
+_SOBRE_O_ACIDENTE = (r"\b(?:na|naquela) (?:epoca|data|ocasiao)\b|\bno (?:dia|momento)\b|"
+                     r"\bquando (?:(?:voce|ele|ela|o|seu|esse|isso|se|sofreu|teve|foi|um) ){0,4}(?:acident\w*|aconteceu|machucou|caiu)\b|"
+                     r"\b(?:onde|em que) (?:(?:voce|ele|ela|o|seu|esse|se|sofreu|teve|foi|aconteceu) ){0,4}(?:acident\w*|machucou|caiu)\b")
+_CARTEIRA_SEM_RESPOSTA_CURTA = _re(r"\bultima (?:vez|carteira)\b|\bou\b.{0,60}\bantes\b|"
+                                   rf"^(?!.*(?:{_SOBRE_O_ACIDENTE})).*\bultimo emprego\b")
 # "Um pouco antes do acidente", "nos 12 meses antes": o "não" é só desse período, não é "nunca teve carteira".
 _CARTEIRA_PERTO = _re(r"\b(?:pouco|logo) antes\b|\b(?:\d+|doze) meses\b|\bultim[oa]s\b")
-_CARTEIRA_NA_DATA = _re(r"\b(?:na|naquela) (?:epoca|data)\b|\bno (?:dia|momento)\b|\bquando\b|\bou\b|\bmeses anteriores\b")
+_CARTEIRA_NA_DATA = _re(_SOBRE_O_ACIDENTE + r"|\bquando\b|\bou\b|\bmeses anteriores\b")
 
 
 def carteira_de_outro_tempo(pergunta_normal: str) -> bool:
