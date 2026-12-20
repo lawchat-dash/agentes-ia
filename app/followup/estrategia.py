@@ -72,8 +72,10 @@ ABORDAGENS: dict[str, Abordagem] = {a.codigo: a for a in (
               "de parente e nervosismo não são argumento. Sem \"li que\", sem pena, sem drama e sem emoji.",
               "ela contou algo do corpo, do trabalho ou da família"),
     Abordagem("urgencia", "urgência verdadeira",
-              "Mostre o que a espera custa, usando UM dos FATOS PERMITIDOS, com calma e clareza, como um alerta de amiga. Em "
-              "seguida ofereça um passo pequeno e fácil para hoje. Nada de ameaça nem de \"última chance\".",
+              "Mostre o que a espera custa, usando UM dos FATOS PERMITIDOS, com calma e clareza, como quem avisa uma amiga. Em "
+              "seguida ofereça um passo pequeno e fácil para hoje. Se a proposta já foi explicada, a pergunta final é o convite "
+              "para esse passo (começar a ficha, mandar o dado que falta, abrir o link), nunca se ela ficou tranquila nem se você "
+              "pode explicar. Nada de ameaça nem de \"última chance\".",
               "não viu motivo para responder hoje"),
     Abordagem("ganho", "o que muda com o benefício",
               "Faça a pessoa enxergar o dinheiro entrando todo mês e o que isso alivia, usando os FATOS PERMITIDOS, sempre "

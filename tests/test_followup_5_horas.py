@@ -153,3 +153,15 @@ def test_numero_oficial_pula_o_de_5_horas_quando_custaria_a_janela():
     sabado = datetime(2026, 12, 12, 19, 0, tzinfo=sp)
     assert pula(sabado, datetime(2026, 12, 14, 12, 37, tzinfo=sp)) == 2                     # janela fechada: não manda duas aprovadas no dia
     assert regras.pula_o_do_meio(config, 2, segunda, segunda) is None and regras.pula_o_do_meio(config, 1, segunda, None) is None
+
+
+@pytest.mark.parametrize("texto, barra", [
+    ("A insistência de antes pode ter deixado você desconfiado.", True), ("Desculpe por ter repetido a pergunta.", True),
+    ("Desculpa pelas mensagens!", True),
+    ("Pra facilitar, posso começar sua ficha agora.", False), ("Você contou que repete o movimento no trabalho.", False)])
+def test_nao_comenta_as_proprias_mensagens(texto, barra):
+    import re
+
+    from app.followup import agente
+    normal = re.sub(r"\s+", " ", re.sub(r"[^\w$%? ]+", " ", agente._normal(texto)))
+    assert bool(agente._FALA_DE_SI_MESMA.search(normal)) is barra

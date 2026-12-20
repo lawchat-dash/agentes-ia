@@ -1695,6 +1695,9 @@ _CONTRATO_QUE_NAO_EXISTE = {
 _PROMETE_CONFIRMAR = re.compile(r"\b(?:confirm|verific|consult|pergunt|cheg|ve)\w* (?:isso |essa duvida |esse ponto )?(?:com|junto a) (?:a |o |os |as )?"
                                 r"(?:nossa |nosso |minha )?(?:equipe|advogad\w+|escritorio|setor|responsavel|doutor\w*|dr|dra)\b|"
                                 r"\bquer que eu confirme isso\b")
+# Amostra de 20/12: "a insistência de antes pode ter deixado você desconfiado", "desculpe por ter repetido".
+_FALA_DE_SI_MESMA = re.compile(r"\b(?:minha |nossa |a )?insistencia\b|\b(?:desculp\w+|perdao) (?:\w+ ){0,4}(?:repet\w+|insist\w+|mensage\w+|isso)\b|"
+                               r"\b(?:ter repetido|repeti (?:a|as|essa|o) )")
 _EXPOE_A_PESSOA = re.compile(r"\binternad\w+|\binternac(?:ao|oes)\b|\bcaps\b")
 _DIZ_QUE_COMBINOU = re.compile(r"\bcomo (?:a gente |nos |tinhamos )?combin(?:amos|ou|ado)\b|\bvoltei como\b")
 _FALA_DO_PAGAMENTO = re.compile(r"\bso (?:e |sao )?pag\w+|\bbolso\b|\bhonorari\w*|\bpagamento\b|\bcobr\w+")
@@ -1859,6 +1862,8 @@ def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sis
             return "não oferece a videochamada com a equipe, que é a ideia deste toque"
         if achado := _MARCA_A_CHAMADA.search(normal):
             return f"promete dia, hora ou quem atende (\"{achado.group(0)}\"): a equipe combina depois"
+    if achado := _FALA_DE_SI_MESMA.search(normal):
+        return f"comenta as próprias mensagens (\"{achado.group(0)}\"): fale só do caso da pessoa"
     if achado := _PROMETE_CONFIRMAR.search(normal):
         return f"promete confirmar com alguém (\"{achado.group(0)}\"), e ninguém é avisado: responda o que sabe ou tire"
     if toque.atual != "videochamada" and (achado := _OFERECE_O_QUE_NAO_FAZ.search(com_ponto)):
