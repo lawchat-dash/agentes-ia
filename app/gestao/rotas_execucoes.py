@@ -34,6 +34,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.gestao import rastro
+from app.gestao.cache_curto import CacheCurto
 from app.gestao.rotas import ADMIN, Contexto, _repo
 
 api = APIRouter(prefix="/api/admin/execucoes")
@@ -475,13 +476,26 @@ async def listar(pedido: Request, _: Contexto = Depends(ADMIN), conta: str | Non
     return {"itens": [_item(r, nomes) for r in linhas], "pagina": pagina, "por_pagina": por_pagina, "tem_mais": tem_mais}
 
 
+# 20/12: a tela pede de 10 em 10 s e classifica todos os turnos do período (30 dias = dezenas de milhares) a cada vez.
+_CACHE_RESUMO = CacheCurto(30, maximo=60)
+
+
 @api.get("/resumo")
 async def resumo(pedido: Request, _: Contexto = Depends(ADMIN), conta: str | None = None, agente: str | None = None,
                  busca: str = "", situacao: str = "", status: str = "", troca: bool = False, erro: bool = False,
                  de: str | None = None, ate: str | None = None) -> dict[str, Any]:
     """Contadores do período e a série por hora. Tempo médio e p95: só os turnos em que a IA rodou e terminaram
-    (fora os ignorados e os ainda processando). Taxa de erro: erros / (total - ignorados - processando)."""
+    (fora os ignorados e os ainda processando). Taxa de erro: erros / (total - ignorados - processando).
+    Guardado por 30 s por combinação de filtros."""
     pool = _repo(pedido).pool
+    return await _CACHE_RESUMO.obter(
+        (id(pedido.app), conta, agente, busca, situacao, status, troca, erro, de, ate),
+        lambda: _calcular_resumo(pool, conta=conta, agente=agente, busca=busca, situacao=situacao, status=status, troca=troca,
+                                 erro=erro, de=de, ate=ate))
+
+
+async def _calcular_resumo(pool: Any, *, conta: str | None, agente: str | None, busca: str, situacao: str, status: str,
+                           troca: bool, erro: bool, de: str | None, ate: str | None) -> dict[str, Any]:
     fim = _data(ate, "ate") or datetime.now(timezone.utc)
     inicio = _data(de, "de") or fim - timedelta(hours=24)
     if fim <= inicio:
