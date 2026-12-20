@@ -492,3 +492,24 @@ async def test_pausa_velha_vencida_com_fala_nova_ganha_a_etiqueta(e2e: Cenario):
     await e2e.esperar()
     await e2e.rodar_fila()
     assert [x[0] for x in _etiqueta_pausada(e2e)] == ["InsertIfNotExists"]
+
+
+async def test_fala_antiga_da_equipe_entregue_agora_nao_pausa_nem_cancela_o_followup(e2e: Cenario):
+    """19/12 (Gasparotto, Sousa & Costa): falas de novembro entregues hoje pausavam a IA por 30 min."""
+    from datetime import timedelta
+
+    e2e.ia.etapa = lambda _s, _c: responde("Oi!")
+    await e2e.chega(e2e.do_lead("oi"))
+    id_lead = (await e2e.lead())["id"]
+    await _followup_pendente(e2e, id_lead)
+    velha = e2e.do_atendente("Em qual ano aconteceu o acidente?")
+    quando = (datetime.now(timezone.utc) - timedelta(days=20)).isoformat()
+    velha["content"].update(timestamp=quando, createdAt=quando)
+    assert (await e2e.chega(velha))["motivo"] == "fala_antiga"
+    await e2e.esperar()
+    await e2e.rodar_fila()
+    assert (await e2e.lead())["estado"] == "ativo" and _etiqueta_pausada(e2e) == []
+    assert await e2e.pool.fetchval("select count(*) from agentesia_followups where id_lead = $1 and situacao = 'pendente'",
+                                   id_lead) == 1
+    # A fala de agora continua pausando.
+    assert (await e2e.chega(e2e.do_atendente("Oi, sou a Paula.")))["feito"] == "pausado"

@@ -766,6 +766,16 @@ class Atendimento:
         return {"estado": "pausado", "motivo_estado": "humano_assumiu",
                 "pausado_ate": None if sem_volta else agora() + timedelta(minutes=minutos)}
 
+    @staticmethod
+    def _fala_velha(evento: Evento, agente: Agente | None) -> bool:
+        """A fala da equipe chegou tão atrasada que a pausa dela já teria acabado. Agente "pausa sem volta" (só a equipe
+        religa): só depois de 24 h, para uma queda curta da Helena não fazer a pausa se perder."""
+        if not evento.enviada_em:
+            return False
+        sem_volta = bool(agente and agente.config.get("pausa_sem_volta"))
+        limite = timedelta(hours=24) if sem_volta else timedelta(minutes=agente.minutos_pausa_humano if agente else 15)
+        return evento.enviada_em + limite < agora()
+
     async def _fala_do_atendente(self, escritorio: Escritorio, agente: Agente | None, lead: Lead,
                                  evento: Evento) -> dict[str, Any]:
         """Grava a fala, cancela o follow-up e pausa a IA de uma vez. Se falhar, nada fica pela metade:
@@ -784,6 +794,12 @@ class Atendimento:
             # nenhum. Mensagem automática do escritório fica como 'automacao': não pausa nem cancela o follow-up.
             await self._gravar(lead, evento, "automacao")
             return {"feito": "gravado", "autor": "automacao", "id_lead": lead.id}
+        if self._fala_velha(evento, agente):
+            # 19/12 (Gasparotto, Sousa & Costa): a Helena entregou falas da equipe de 29/11 e 16/12 só agora e a IA
+            # pausava 30 min (com a etiqueta) por uma conversa que já acabou. Entra no histórico; não pausa nem cancela
+            # o follow-up.
+            await self._gravar(lead, evento, "humano")
+            return {"feito": "gravado", "autor": "humano", "motivo": "fala_antiga", "id_lead": lead.id}
         try:
             id_mensagem = await self.repo.registrar_fala_do_atendente(
                 lead=lead, tipo=evento.tipo, texto=evento.texto, texto_extraido=evento.texto_extraido,
