@@ -54,7 +54,8 @@ async def base():
     executor = Executor(pool, "https://api.helena.run", helena_por_token=lambda token, url: HelenaConta(
         token, url, httpx.AsyncClient(transport=httpx.MockTransport(helena))))
 
-    async def montar(*, etapa: str = "sdr", ultima: tuple[str, int] = ("ia", 25 * 60), estado: str = "ativo"):
+    async def montar(*, etapa: str = "sdr", ultima: tuple[str, int] = ("ia", 25 * 60), estado: str = "ativo",
+                     motivo: str | None = None, followup: bool = False):
         segredo = await pool.fetchval("select vault.create_secret('token-conc', 'teste')")
         esc = await pool.fetchval("insert into agentesia_escritorios (nome, situacao) values ('Conclusão', 'ativo') returning id")
         await pool.execute("insert into agentesia_integracoes (id_escritorio, tipo, id_segredo_vault, situacao) values ($1, 'helena', $2, 'ok')", esc, segredo)
@@ -72,9 +73,12 @@ async def base():
         sessao = "sessao-" + uuid.uuid4().hex[:6]
         lead = await pool.fetchval(
             """insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente, id_etapa, id_sessao_helena, estado,
-                                            ultima_mensagem_lead_em, ultima_resposta_ia_em)
-               values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id""",
-            esc, contato, canal, agente, id_etapa, sessao, estado, fala_lead, agora - timedelta(minutes=ultima[1]))
+                                            ultima_mensagem_lead_em, ultima_resposta_ia_em, motivo_estado)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id""",
+            esc, contato, canal, agente, id_etapa, sessao, estado, fala_lead, agora - timedelta(minutes=ultima[1]), motivo)
+        if followup:
+            await pool.execute("""insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para)
+                                  values ($1, $2, $3, 3, now(), now() + interval '2 days')""", esc, lead, agente)
         await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, 'lead', 'texto', 'oi', $3)",
                            esc, lead, fala_lead)
         await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, $3, 'texto', 'Tudo bem?', $4)",
@@ -105,7 +109,7 @@ async def test_24h_sem_resposta_conclui_com_nota_e_reabre_quando_o_lead_fala(bas
     from app.gestao import rotas_ao_vivo
 
     pool, montar, executor, pedidos, acoes, concluido = base
-    d = await montar()
+    d = await montar(followup=True)
     recente = await montar(ultima=("ia", 60))                       # só 1 h: não conclui
     assert await conclusao.enfileirar(pool) == 1
     assert await acoes(recente) == []
@@ -161,6 +165,33 @@ async def test_desqualificado_conclui_em_15_min(base):
     [dados] = await acoes(d)
     assert dados["motivo"] == "desqualificado" and dados["nota"] == conclusao.NOTA_DESQUALIFICADO
     assert await acoes(cedo) == []
+
+
+@COM_BANCO
+async def test_desqualificado_que_a_ia_ja_encerrou_tambem_conclui(base):
+    """19/12: 589 ficaram abertos; a despedida deixa o lead encerrado (desqualificado:fim) e a regra só via o ativo."""
+    pool, montar, executor, pedidos, acoes, concluido = base
+    fim = {"etapa": "desqualificado", "estado": "encerrado", "motivo": "desqualificado:fim"}
+    d = await montar(**fim, ultima=("ia", 20))
+    cedo = await montar(**fim, ultima=("ia", 5))
+    lead_falou = await montar(**fim, ultima=("lead", 60))
+    equipe = await montar(**fim, ultima=("humano", 60))
+    parou = await montar(estado="encerrado", motivo="pediu_para_parar")
+    assert await conclusao.enfileirar(pool) == 1
+    assert [await acoes(x) for x in (cedo, lead_falou, equipe, parou)] == [[], [], [], []]
+    assert (await acoes(d))[0]["nota"] == conclusao.NOTA_DESQUALIFICADO
+    await executor.rodar_uma_vez()
+    assert await concluido(d)
+    assert any(p == f"/chat/v1/session/{d['sessao']}/complete" for _, p, _ in pedidos)
+    assert await conclusao.enfileirar(pool) == 0
+
+
+@COM_BANCO
+async def test_nota_so_promete_followup_quando_ha_toque_agendado(base):
+    pool, montar, _executor, _pedidos, acoes, _concluido = base
+    d = await montar()
+    await conclusao.enfileirar(pool)
+    assert (await acoes(d))[0]["nota"] == conclusao.NOTA_SEM_FOLLOWUP
 
 
 @COM_BANCO

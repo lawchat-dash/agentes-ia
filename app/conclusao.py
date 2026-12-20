@@ -5,11 +5,12 @@ A fila de atendimento da equipe fica só com quem está conversando. Concluímos
 
 - 24 h sem resposta: a IA (ou a automação) falou por último há 24 h e o lead não respondeu. Vale também para quem
   nunca respondeu. Antes de concluir vai a nota "Lead concluído por falta de interação".
-- Desqualificado: a IA encerrou a conversa (etapa desqualificado) e o lead não respondeu em 15 min.
+- Desqualificado: a IA encerrou a conversa (etapa desqualificado) e o lead não respondeu em 15 min. Vale também depois
+  da despedida, quando o motor já encerrou o lead (motivo desqualificado:fim): até 19/12 esses ficavam abertos.
 - Follow-up de lead já concluído: cada toque pode reabrir o atendimento; 10 min depois ele é concluído de novo, sem
   nova nota. O follow-up segue a cadência normal com o lead concluído.
 
-Nunca conclui: lead com a equipe (estado pausado, exceto o fim da cadência de follow-up), equipe falando por último,
+Nunca conclui: lead com a equipe (estado fora do ativo, exceto os de MOTIVOS_DA_IA), equipe falando por último,
 contrato assinado, agente fora do ar ou em teste, escritório com a IA desligada, leads de teste.
 
 O estado "concluído" não tem coluna própria: é o evento 'lead_concluido' depois da última mensagem do lead
@@ -32,9 +33,14 @@ EVENTO = "lead_concluido"
 INTERVALO_S = 120          # confere de 2 em 2 min (o laço do follow-up roda mais vezes)
 LIMITE_POR_RODADA = 60     # no máximo 60 por rodada: o acúmulo da primeira vez sai aos poucos, sem pesar na Helena
 _ultima_rodada = 0.0
+# Lead fora do ativo porque a própria IA terminou (não porque a equipe assumiu): também é concluído.
+MOTIVOS_DA_IA = ("sem_resposta_followup", "desqualificado:fim")
 
 NOTA_SEM_INTERACAO = ("🔒 Lead concluído por falta de interação: 24 h sem resposta. O follow-up continua normalmente; "
                       "se o lead responder, o atendimento reabre sozinho e a IA volta a atender.")
+# Cadência terminada, ou lead antigo que nunca teve follow-up: a nota não promete toque que não existe (19/12).
+NOTA_SEM_FOLLOWUP = ("🔒 Lead concluído por falta de interação: 24 h sem resposta. Não há mais follow-up agendado; "
+                     "se o lead responder, o atendimento reabre sozinho e a IA volta a atender.")
 NOTA_DESQUALIFICADO = ("🔒 Atendimento concluído: lead desqualificado e conversa encerrada. Se ele voltar a falar, "
                        "o atendimento reabre sozinho.")
 
@@ -59,11 +65,15 @@ def concluido_em_sql(l: str = "l") -> str:
             f"and ev_c.criado_em > coalesce({l}.ultima_mensagem_lead_em, '-infinity'::timestamptz))")
 
 
+_DESQUALIFICADO = "(coalesce(et.codigo, '') = 'desqualificado' or coalesce(l.motivo_estado, '') = 'desqualificado:fim')"
+
+
 def _candidatos() -> str:
     from app.gestao.leads_de_teste import lead_da_lawchat
     return f"""
 select l.id, l.id_escritorio, um.enviada_em as ultima_saida, et.codigo as etapa,
-       {concluido_sql('l')} as ja_concluido
+       {concluido_sql('l')} as ja_concluido, {_DESQUALIFICADO} as desqualificado,
+       exists (select 1 from agentesia_followups f where f.id_lead = l.id and f.situacao in ('pendente', 'reservado')) as tem_followup
   from agentesia_leads l
   join agentesia_escritorios es on es.id = l.id_escritorio
   join agentesia_agentes ag on ag.id = l.id_agente
@@ -72,7 +82,7 @@ select l.id, l.id_escritorio, um.enviada_em as ultima_saida, et.codigo as etapa,
                  where m.id_lead = l.id and m.autor in ('lead', 'ia', 'humano', 'automacao')
                  order by m.enviada_em desc limit 1) um on true
  where l.id_sessao_helena is not null and not {lead_da_lawchat('l')}
-   and (l.estado = 'ativo' or l.motivo_estado = 'sem_resposta_followup')
+   and (l.estado = 'ativo' or l.motivo_estado = any($5::text[]))
    and greatest(l.ultima_resposta_ia_em, l.ultima_mensagem_lead_em, l.criado_em) > now() - interval '45 days'
    and es.situacao = 'ativo' and not es.ia_desligada
    and coalesce(es.config->>'concluir_sem_interacao', 'true') <> 'false'
@@ -85,7 +95,7 @@ select l.id, l.id_escritorio, um.enviada_em as ultima_saida, et.codigo as etapa,
    and not exists (select 1 from agentesia_eventos e where e.id_lead = l.id and e.tipo = '{EVENTO}'
                     and e.criado_em > um.enviada_em)
    and (um.enviada_em <= now() - make_interval(hours => $1)
-        or (coalesce(et.codigo, '') = 'desqualificado' and um.enviada_em <= now() - make_interval(mins => $2))
+        or ({_DESQUALIFICADO} and um.enviada_em <= now() - make_interval(mins => $2))
         or ({concluido_sql('l')} and um.enviada_em <= now() - make_interval(mins => $3)))
  order by um.enviada_em
  limit $4"""
@@ -94,9 +104,17 @@ select l.id, l.id_escritorio, um.enviada_em as ultima_saida, et.codigo as etapa,
 def _motivo(linha: Any) -> str:
     if linha["ja_concluido"]:
         return "followup"
-    if (linha["etapa"] or "") == "desqualificado":
+    if linha["desqualificado"]:
         return "desqualificado"
     return "sem_interacao"
+
+
+def _nota(motivo: str, tem_followup: bool) -> str | None:
+    if motivo == "followup":
+        return None
+    if motivo == "desqualificado":
+        return NOTA_DESQUALIFICADO
+    return NOTA_SEM_INTERACAO if tem_followup else NOTA_SEM_FOLLOWUP
 
 
 async def enfileirar(pool: Any, limite: int = LIMITE_POR_RODADA, sempre: bool = True) -> int:
@@ -108,11 +126,12 @@ async def enfileirar(pool: Any, limite: int = LIMITE_POR_RODADA, sempre: bool = 
     if not sempre and time.monotonic() - _ultima_rodada < INTERVALO_S:
         return 0
     _ultima_rodada = time.monotonic()
-    linhas = await pool.fetch(_candidatos(), HORAS_SEM_RESPOSTA, MIN_DESQUALIFICADO, MIN_RECONCLUIR, limite)
+    linhas = await pool.fetch(_candidatos(), HORAS_SEM_RESPOSTA, MIN_DESQUALIFICADO, MIN_RECONCLUIR, limite,
+                              list(MOTIVOS_DA_IA))
     feitos = 0
     for r in linhas:
         motivo = _motivo(r)
-        nota = None if motivo == "followup" else (NOTA_DESQUALIFICADO if motivo == "desqualificado" else NOTA_SEM_INTERACAO)
+        nota = _nota(motivo, r["tem_followup"])
         feito = await pool.fetchval(
             """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
                values ($1, $2, 'concluir_atendimento', $3, $4::jsonb) on conflict (chave_unica) do nothing returning true""",

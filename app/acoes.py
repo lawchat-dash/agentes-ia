@@ -564,7 +564,7 @@ class Executor:
                  from agentesia_leads l where l.id = $1::uuid""", lead["id"], desde)
         if not estado or estado["falaram"]:
             return {"pulado": "o lead ou a equipe falou depois"}
-        if estado["estado"] != "ativo" and estado["motivo_estado"] != "sem_resposta_followup":
+        if estado["estado"] != "ativo" and estado["motivo_estado"] not in conclusao.MOTIVOS_DA_IA:
             return {"pulado": "lead com a equipe"}
         helena = contexto["helena"]
         sessao = estado["id_sessao_helena"]
