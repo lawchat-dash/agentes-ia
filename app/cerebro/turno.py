@@ -1673,6 +1673,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if (destino == "closer" and etapa in ("sdr", "periododegraca") and _familia(produto) == "auxilio_acidente"
                 and _falta_o_ano_do_acidente(entrada, saida)):
             guardas.append(_Guarda("closer_sem_ano_do_acidente", ORIENTACAO_PERGUNTE_O_ANO))
+        elif (destino == "closer" and etapa == "periododegraca" and _familia(produto) == "auxilio_acidente"
+                and (falta_pg := _falta_no_periodo_de_graca(entrada, saida))):
+            guardas.append(_Guarda("closer_sem_data_do_periodo", ORIENTACAO_DATA_DO_PERIODO.format(pergunta=falta_pg)))
         if (destino == "closer" and etapa in ("sdr", "periododegraca") and _familia(produto) == "auxilio_acidente"
                 and saida.fatos_depois.get("documento_medico") in (None, "")
                 and catalogo_sem_documento_desqualifica(produto, saida)):
@@ -2051,6 +2054,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("closer_adiado_sem_ano", "info", "lawchat",
                                      "Ainda não se sabia nem o ano do acidente: a IA perguntou antes de ir ao Closer.",
                                      etapa=etapa))
+    if destino == "closer" and "closer_sem_data_do_periodo" in persistentes \
+            and (falta_pg := _falta_no_periodo_de_graca(entrada, saida)):
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = _sem_anuncio_de_passagem(mensagens)
+        mensagens = [m for m in mensagens if m.get("tipo") == "texto" and "?" not in str(m.get("texto") or "")]
+        mensagens = mensagens + [{"tipo": "texto", "texto": falta_pg}]
+        saida.eventos.append(_evento("closer_adiado_periodo_sem_data", "info", "lawchat",
+                                     "A IA ia sair do Período de Graça sem uma data que a conta precisa: perguntou antes.",
+                                     etapa=etapa, pergunta=falta_pg))
     if destino == "closer" and "closer_sem_perguntar_documento" in persistentes:
         # 17/12 (juiz da noite, Viana 5d2a145e: acidente de 2006 e a IA foi ao Closer mesmo com a CORRIJA): caso antigo
         # (ou escritório que exige documento) sem a resposta do documento médico não passa; vai a pergunta dele.
@@ -4230,25 +4243,59 @@ def _sem_apresentacao_depois_da_equipe(entrada: Entrada, mensagens: list[dict[st
     return saida if any(m.get("tipo") == "texto" for m in saida) else mensagens
 
 
+_CONTINUA_APRESENTACAO = re.compile(r"\b(?:perguntas|perguntinhas|iniciar\w* (?:o )?(?:seu )?atendimento|entender (?:melhor )?(?:o )?(?:seu )?caso)\b")
+_SO_RECEBI = re.compile(r"^(?:ok |certo |oi |ola )?(?:recebi|recebido|vi)(?: aqui)?(?: (?:o|a|seu|sua) (?:video|foto|imagem|documento|audio))?"
+                        r"(?: (?:sim|obrigad[oa]))?$")
+
+
+def _corta_apresentacao(texto: str) -> tuple[str, str, str] | None:
+    """(antes, apresentação, depois) do balão que traz "Olá! Sou a Emma, do escritório X. Vou te fazer algumas
+    perguntas..."; None quando ele não se apresenta."""
+    texto = re.sub(r";\s+([a-zà-ú])(?=[^.!?;]*\?)", lambda m: ". " + m.group(1).upper(), texto)     # "...da X; seria para você?"
+    texto = re.sub(r"([^\w\s.,;:!?*\"'()-])\s+(?=[A-ZÀ-Ú][^.!?]*\?)", r"\1\n", texto)     # "...do escritório X 😊 O benefício seria...?"
+    frases = _FRASE.findall(texto)
+    n = next((k for k, f in enumerate(frases) if _SE_APRESENTA.search(normalizar_texto(f)) and "?" not in f), None)
+    if n is None:
+        return None
+    ini = n - 1 if n and _SAUDACAO.match(normalizar_texto(frases[n - 1])) and len(frases[n - 1].strip()) <= 25 else n
+    if not _SAUDACAO.match(normalizar_texto(frases[ini])) or _SAUDACAO.match(normalizar_texto(frases[0])) and ini:
+        return None                               # "Olá! Sou da equipe. Me chamo Juliana...": já abre com a saudação
+    fim = n + 1
+    while fim < len(frases) and re.search(r"\b(?:dr|dra|sr|sra|adv|prof)\.$", frases[fim - 1].strip(), re.I):
+        fim += 1
+    if fim < len(frases) and "?" not in frases[fim] and _CONTINUA_APRESENTACAO.search(normalizar_texto(frases[fim])):
+        fim += 1
+    pos, marcos = 0, []
+    for f in frases:
+        pos = texto.index(f, pos)
+        marcos.append(pos)
+        pos += len(f)
+    marcos.append(pos)
+    if "?" in texto[marcos[ini]:marcos[fim]]:
+        return None
+    inicio = marcos[ini] + (re.match(r"[^\w]*", texto[marcos[ini]:]).end())          # o emoji da frase de antes fica com ela
+    return texto[:inicio].strip(), texto[inicio:marcos[fim]].strip(), texto[marcos[fim]:].strip()
+
+
 def _apresentacao_primeiro(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """16/12 (Elson ff2dd857): "Quem decide é o INSS..." saiu antes de "Olá! Sou a Emma...". Na 1ª resposta, o balão
-    da saudação com a apresentação vai antes dos outros textos (a mídia de abertura fica onde está)."""
+    da saudação com a apresentação vai antes dos outros textos (a mídia de abertura fica onde está).
+
+    19/12 (dono, Elson 969c15e9 e Karina e7796cf9): a ordem é vídeo, apresentação num balão, a resposta ao que o lead
+    perguntou em outro e a pergunta do roteiro por último. "Recebi aqui!" sozinho sobrava depois da pergunta: sai."""
     if any(m.get("autor") == "você" for m in entrada.historico or []):
         return mensagens
     textos = [n for n, m in enumerate(mensagens) if m.get("tipo") == "texto" and str(m.get("texto") or "").strip()]
-    if len(textos) < 2:
+    alvo, partes = next(((n, c) for n in textos if (c := _corta_apresentacao(str(mensagens[n]["texto"])))), (None, None))
+    if alvo is None or (alvo == textos[0] and not partes[0]):
         return mensagens
-    def apresenta(n: int) -> bool:
-        t = normalizar_texto(str(mensagens[n].get("texto") or ""))
-        return bool(_SAUDACAO.match(t) and _SE_APRESENTA.search(t[:120]))
-    if apresenta(textos[0]):
-        return mensagens
-    alvo = next((n for n in textos[1:] if apresenta(n)), None)
-    if alvo is None:
-        return mensagens
-    nova = [m for n, m in enumerate(mensagens) if n != alvo]
-    nova.insert(textos[0], mensagens[alvo])
-    return nova
+    antes, apresentacao, depois = partes
+    base = mensagens[alvo]
+    resposta = [m for n, m in enumerate(mensagens) if textos[0] <= n < alvo] + ([{**base, "texto": antes}] if antes else [])
+    resposta = [m for m in resposta if m.get("tipo") != "texto"
+                or not _SO_RECEBI.match(normalizar_texto(str(m["texto"])).strip(" !."))]
+    return [*mensagens[:textos[0]], {**base, "texto": apresentacao}, *resposta,
+            *([{**base, "texto": depois}] if depois else []), *mensagens[alvo + 1:]]
 
 
 def _apresentacao_separada(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -5816,6 +5863,71 @@ def _falta_o_ano_do_acidente(entrada: Entrada, saida: Saida) -> bool:
         return False                              # uma vez só: se ele não soube, o caso segue
     falas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
     return not any(_TEMPO_DITO.search(normalizar_texto(f)) for f in falas if "lead enviou" not in normalizar_texto(f))
+
+
+# Dono, 19/12: "o mês é importante só no Período de Graça, aí de fato precisamos desse dado". Marisete 78811c13, Vandre
+# c44b8e3b e Reinaldo 7d5323ac: a IA disse "vou confirmar seu vínculo" e, sem perguntar nada, "Maravilha! Nós podemos te
+# ajudar". Antes do Closer: a saída do último emprego (mês e ano), o mês que faltar e o seguro-desemprego. Cada pergunta
+# uma vez só: quem não sabe segue o roteiro.
+PERGUNTA_SAIDA_DO_PERIODO = ("Qual foi a última vez que você trabalhou de carteira assinada antes do acidente? Me diz o mês e "
+                             "o ano, pode ser aproximado.")
+PERGUNTA_MES_DA_SAIDA = "Você lembra mais ou menos em que mês de {ano} saiu desse emprego?"
+PERGUNTA_MES_DO_ACIDENTE = "E o acidente, você lembra mais ou menos em que mês de {ano} foi?"
+PERGUNTA_SEGURO_DO_PERIODO = "Depois que saiu desse emprego, você recebeu seguro-desemprego?"
+ORIENTACAO_DATA_DO_PERIODO = (
+    "No Período de Graça a conta precisa das datas e falta uma. Não passe para o Closer nem diga que dá para ajudar: deixe "
+    "transferir_para vazio e pergunte só isso: \"{pergunta}\"")
+_PERGUNTOU_A_SAIDA = re.compile(
+    r"\bultim[ao] (?:vez|emprego)\b.{0,60}\bcarteira\b|\bantes do acidente\b.{0,60}\btrabalh\w* de carteira\b|"
+    r"\b(?:quando|que mes|que ano|mes e (?:o )?ano|quanto tempo)\b.{0,50}\b(?:saiu|saida|tinha saido|demitid\w*|demissao)\b")
+_NAO_LEMBRA_O_MES = re.compile(r"\bso (?:me )?(?:lembro|sei)\b.{0,12}\bano\b|\bnao (?:me )?(?:lembro|sei|recordo)\b.{0,20}\bmes\b|"
+                               r"\bmes\b.{0,20}\bnao (?:me )?(?:lembro|sei|recordo)\b")
+_DISSE_TEMPO_SEM_CARTEIRA = re.compile(
+    rf"\b{_NUMERO_DITO} (?:mes(?:es)?|anos?|dias?|semanas?)\b.{{0,25}}\b(?:sem carteira|desempregad\w*|sem registro|parad[oa]|"
+    rf"(?:tinha|havia) saido|que (?:eu )?sai|antes do acidente)\b|\b(?:desempregad\w*|(?:tinha|havia) saido|sem carteira)\b"
+    rf".{{0,30}}\b(?:ha|fazia|uns|tinha) (?:uns )?{_NUMERO_DITO} (?:mes(?:es)?|anos?|dias?|semanas?)\b")
+
+
+def _falta_no_periodo_de_graca(entrada: Entrada, saida: Saida) -> str | None:
+    """A pergunta que a conta do período de graça ainda precisa e a IA não fez, ou None."""
+    from app.cerebro import auxilio_acidente as aa
+
+    fatos = saida.fatos_depois
+    vinculo = str(fatos.get("vinculo_na_data") or "")
+    if vinculo == "clt" or _segurado_especial(entrada, saida):
+        return None
+    if str(fatos.get("auxilio_doenca") or "") == "sim" and vinculo != "mei_autonomo_ci":
+        return None                               # o INSS pagou por este acidente: o roteiro dispensa as datas
+    perguntas = [normalizar_texto(p) for m in entrada.historico or [] if m.get("autor") != "lead"
+                 for p in _PERGUNTA.findall(str(m.get("texto") or ""))]
+    falas = " | ".join(_so_a_fala_do_lead(t) for t in
+                       [m.get("texto") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or []))
+
+    def ja_perguntou(*padroes: str, menos: str = r"(?!)") -> bool:
+        return any(all(re.search(p, q) for p in padroes) and not re.search(menos, q) for q in perguntas)
+
+    ano_saida, ano_acidente = _ano(fatos.get("demissao_ano")), _ano(fatos.get("acidente_ano"))
+    sabe_o_tempo = fatos.get("demissao_meses_antes_do_acidente") not in (None, "") \
+        or str(fatos.get("demissao_ha_muitos_anos") or "") == "sim" or bool(_DISSE_TEMPO_SEM_CARTEIRA.search(falas))
+    if not sabe_o_tempo and not ano_saida:
+        return None if any(_PERGUNTOU_A_SAIDA.search(q) for q in perguntas) else PERGUNTA_SAIDA_DO_PERIODO
+    if not sabe_o_tempo and ano_acidente and 0 <= ano_acidente - ano_saida <= 3:
+        if fatos.get("demissao_mes") in (None, "") \
+                and not ja_perguntou(r"\bmes\b", menos=r"\bmes e (?:o )?ano\b|\bacidente\b|\bpor mes\b"):
+            return PERGUNTA_MES_DA_SAIDA.format(ano=ano_saida)
+        if fatos.get("acidente_mes") in (None, "") and not _NAO_LEMBRA_O_MES.search(falas) \
+                and not ja_perguntou(r"\bmes\b", r"\bacidente\b", menos=r"\bmes e (?:o )?ano\b"):
+            return PERGUNTA_MES_DO_ACIDENTE.format(ano=ano_acidente)
+    if fatos.get("seguro_desemprego") in (None, "") and not ja_perguntou(r"\bseguro desemprego\b|\bparcelas do governo\b"):
+        try:
+            conta = aa.calcular_periodo_graca({c: fatos.get(c) for c in (
+                "acidente_mes", "acidente_ano", "demissao_mes", "demissao_ano", "demissao_meses_antes_do_acidente",
+                "demissao_ha_muitos_anos", "dez_anos_contribuicao") if fatos.get(c) not in (None, "")})
+        except (TypeError, ValueError):
+            return None
+        if "seguro_desemprego" in conta.faltam:
+            return PERGUNTA_SEGURO_DO_PERIODO
+    return None
 
 
 def catalogo_sem_documento_desqualifica(produto: Any, saida: Saida) -> bool:

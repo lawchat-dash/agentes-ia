@@ -313,7 +313,7 @@ def test_apresentacao_vai_antes_da_resposta_na_primeira_mensagem():
     msgs = [{"tipo": "texto", "texto": "Quem decide é o INSS, considerando a condição de saúde e a renda."},
             {"tipo": "texto", "texto": "Olá! Sou a Emma, do escritório X 😊 O benefício seria para você?"}]
     novo = turno._apresentacao_primeiro(SimpleNamespace(historico=[]), msgs)
-    assert [m["texto"][:4] for m in novo] == ["Olá!", "Quem"]
+    assert [m["texto"][:4] for m in novo] == ["Olá!", "Quem", "O be"]          # 19/12 (dono): a pergunta por último
     assert turno._apresentacao_primeiro(SimpleNamespace(historico=[{"autor": "você", "texto": "Oi"}]), msgs) == msgs
 
 

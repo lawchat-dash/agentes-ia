@@ -147,3 +147,67 @@ def test_ano_do_acidente_antes_do_closer(fala, falta):
     assert not turno._falta_o_ano_do_acidente(_ent(h, ["Não"]), turno.Saida(fatos_depois={"acidente_ano": 2020}))
     perguntado = h + [_lead("Não"), _ia(turno.PERGUNTA_ANO_DO_ACIDENTE)]
     assert not turno._falta_o_ano_do_acidente(_ent(perguntado, ["não lembro"]), turno.Saida(fatos_depois={}))
+
+
+# ---------------------------------------------------------------------------- Período de Graça: o mês (dono, 19/12)
+def _falta_pg(historico, novas, **fatos):
+    return turno._falta_no_periodo_de_graca(_ent(historico, novas), turno.Saida(fatos_depois={"vinculo_na_data": "desempregado", **fatos}))
+
+
+def test_periodo_de_graca_pergunta_as_datas_uma_vez():
+    avisou = [_ia("Agora vou confirmar algumas informações importantes sobre seu vínculo com o INSS, tudo bem?")]
+    # Vandre e Reinaldo: foi ao Closer sem perguntar nada. A pergunta do SDR ("estava registrado quando...?") não conta.
+    sdr = [_ia("Você estava registrado com carteira assinada (CLT) quando o acidente aconteceu?"), _lead("não")]
+    assert _falta_pg(sdr + avisou, ["tudo bem"], acidente_ano=2024) == turno.PERGUNTA_SAIDA_DO_PERIODO
+    perguntou = avisou + [_lead("sim"), _ia(turno.PERGUNTA_SAIDA_DO_PERIODO)]
+    assert _falta_pg(perguntou, ["não lembro"], acidente_ano=2024) is None                       # uma vez só
+    # Só o ano da saída: pede o mês, depois o mês do acidente, depois o seguro.
+    so_ano = _falta_pg(perguntou, ["em 2023"], acidente_ano=2024, demissao_ano=2023)
+    assert so_ano == turno.PERGUNTA_MES_DA_SAIDA.format(ano=2023)
+    com_mes = perguntou + [_lead("em 2023"), _ia(so_ano)]
+    acidente = _falta_pg(com_mes, ["março"], acidente_ano=2024, demissao_ano=2023, demissao_mes=3)
+    assert acidente == turno.PERGUNTA_MES_DO_ACIDENTE.format(ano=2024)
+    depois = com_mes + [_lead("março"), _ia(acidente)]
+    assert _falta_pg(depois, ["não sei"], acidente_ano=2024, demissao_ano=2023, demissao_mes=3) \
+        == turno.PERGUNTA_SEGURO_DO_PERIODO
+    assert _falta_pg(depois, ["não"], acidente_ano=2024, demissao_ano=2023, demissao_mes=3, acidente_mes=5,
+                     seguro_desemprego="nao") is None
+
+
+def test_periodo_de_graca_nao_pergunta_a_toa():
+    avisou = [_ia("Agora vou confirmar algumas informações, tudo bem?")]
+    assert _falta_pg(avisou, ["sim"], vinculo_na_data="clt") is None
+    assert _falta_pg(avisou, ["sim"], auxilio_doenca="sim") is None                               # o INSS já pagou
+    assert _falta_pg(avisou, ["sim"], acidente_ano=2020, demissao_ano=2008, seguro_desemprego="nao") is None
+    # Marisete: já tinha dito o tempo.
+    assert _falta_pg([_lead("fazia 6 meses sem carteira assinada")] + avisou, ["sim"], acidente_ano=2026,
+                     seguro_desemprego="sim") is None
+    # "2021 só lembro do ano": não insiste no mês do acidente.
+    assert _falta_pg([_lead("2021 só lembro do ano")] + avisou, ["sim"], acidente_ano=2021, demissao_ano=2019,
+                     demissao_mes=3, seguro_desemprego="nao") is None
+
+
+# ---------------------------------------------------------------------------- abertura (dono, 19/12)
+APRESENTA = "Olá! Sou a Emma, do ELSON ALMEIDA ADVOCACIA 😊 Vou te fazer algumas perguntas rápidas para entender o caso do BPC."
+PARA_QUEM = "O benefício seria para você, seu filho(a) ou outra pessoa da família?"
+QUEM_DECIDE = "Quem decide é o INSS; preciso entender seu caso para te responder com segurança."
+VIDEO = {"tipo": "midia", "url": "https://x/01-video-de-recepcao.mp4"}
+
+
+@pytest.mark.parametrize("baloes, esperado", [
+    ([f"{QUEM_DECIDE} {APRESENTA}", PARA_QUEM], [APRESENTA, QUEM_DECIDE, PARA_QUEM]),
+    ([f"{QUEM_DECIDE} {APRESENTA} {PARA_QUEM}"], [APRESENTA, QUEM_DECIDE, PARA_QUEM]),
+    ([QUEM_DECIDE, f"{APRESENTA} {PARA_QUEM}"], [APRESENTA, QUEM_DECIDE, PARA_QUEM]),
+    (["Recebi aqui!", f"{APRESENTA} {PARA_QUEM}"], [APRESENTA, PARA_QUEM]),
+    ([APRESENTA, PARA_QUEM], [APRESENTA, PARA_QUEM]),
+    ([f"Que mensagem linda! 😊 {APRESENTA} {PARA_QUEM}"], [APRESENTA, "Que mensagem linda! 😊", PARA_QUEM]),
+    (["Olá! Sou da equipe do Auxílio. Me chamo Juliana, do escritório X.", PARA_QUEM],
+     ["Olá! Sou da equipe do Auxílio. Me chamo Juliana, do escritório X.", PARA_QUEM]),
+    ([QUEM_DECIDE, "Olá, sou o Dr. Fernando, da DR PREV; seria para você?"],
+     ["Olá, sou o Dr. Fernando, da DR PREV.", QUEM_DECIDE, "Seria para você?"]),
+])
+def test_abertura_video_apresentacao_resposta_e_pergunta(baloes, esperado):
+    saida = turno._apresentacao_primeiro(_ent([], ["tenho direito ao BPC?"]),
+                                         [VIDEO] + [{"tipo": "texto", "texto": b} for b in baloes])
+    assert saida[0] == VIDEO
+    assert [m["texto"] for m in saida[1:]] == esperado
