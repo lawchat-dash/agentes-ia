@@ -536,11 +536,15 @@ class RepoAgendador:
                              and etiqueta = $3 and situacao in ('ativa', 'pausada'))""", id_escritorio, telefone, etiqueta))
 
     async def marcar_respondeu(self, id_escritorio: str, telefone: str, quando: datetime) -> int:
-        """O contato respondeu depois de um envio agendado (até 7 dias): conta na métrica de resposta."""
+        """O contato respondeu depois de um envio agendado (até 7 dias): conta na métrica de resposta, só para a última
+        mensagem que ele recebeu (uma resposta não vale por todas as da semana)."""
         feito = await self.pool.execute(
             """update agentesia_agendador_itens set respondeu_em = $3, atualizado_em = now()
-                where id_escritorio = $1::uuid and telefone = $2 and respondeu_em is null
-                  and situacao in ('enviada', 'entregue', 'lida') and enviada_em < $3 and enviada_em > $3 - interval '7 days'""",
+                where respondeu_em is null and id = (
+                  select id from agentesia_agendador_itens
+                   where id_escritorio = $1::uuid and telefone = $2
+                     and situacao in ('enviada', 'entregue', 'lida') and enviada_em < $3 and enviada_em > $3 - interval '7 days'
+                   order by enviada_em desc limit 1)""",
             id_escritorio, telefone, quando)
         return int(feito.split()[-1])
 

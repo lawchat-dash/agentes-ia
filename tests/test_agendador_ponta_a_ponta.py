@@ -423,3 +423,15 @@ async def test_nota_de_conclusao_conta_as_canceladas_a_mao(mundo):
     await motor.rodada()
     assert "CONCLUÍDA" in h.notas()[-1] and "2 mensagens canceladas pela equipe" in h.notas()[-1]
     assert "Todas as mensagens" not in h.notas()[-1]
+
+
+async def test_uma_resposta_conta_so_para_a_ultima_mensagem(mundo):
+    """20/12: 3 envios e 1 resposta contavam 3 respostas; a 2ª fala do contato também não marca o envio anterior."""
+    pool, repo, esc = mundo["pool"], mundo["repo"], mundo["esc"]
+    _, r = await _sequencia(mundo, "Métrica")
+    await pool.execute("""update agentesia_agendador_itens set situacao = 'enviada', enviada_em = now() - make_interval(days => 4 - passo)
+                          where id_execucao = $1::uuid""", r["id_execucao"])
+    assert await repo.marcar_respondeu(esc, "5511988887777", AGORA() + timedelta(seconds=5)) == 1
+    assert await repo.marcar_respondeu(esc, "5511988887777", AGORA() + timedelta(seconds=9)) == 0
+    metricas = await repo.metricas(esc, AGORA() - timedelta(days=7))
+    assert metricas["mensagens"]["responderam"] == 1 and metricas["resposta_por_passo"] == [{"passo": 3, "responderam": 1}]
