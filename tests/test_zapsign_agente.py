@@ -273,14 +273,18 @@ async def test_ja_assinei_assinante_certo_contato_e_versao_nova_cancela_a_antiga
         # 1) "Já assinei" e nunca abriu: link de novo; a leitura vira linha (sistema) nos fatos da IA.
         await _ja_assinei(repo, esc, lead)
         await _drenar(executor)
-        assert mensagens[-1] == "Ainda não consta a sua assinatura por aqui. Segue o link novamente:\nhttps://app.zapsign.com.br/verificar/lead-1"
+        assert mensagens[-1].startswith("Que bom que você me avisou!") and mensagens[-1].endswith("\nhttps://app.zapsign.com.br/verificar/lead-1")
         fatos = await repo.fatos_do_sistema(str(lead))
         assert "AINDA NÃO ABRIU" in fatos["assinatura do contrato (sistema)"]
         # Abriu e não concluiu: pergunta onde travou.
         zapsign.lead(1).update(status="link-opened", times_viewed=2, last_view_at="2026-11-25T10:00:00Z")
         await _ja_assinei(repo, esc, lead)
         await _drenar(executor)
-        assert mensagens[-1].startswith("Conferi aqui e vi que você abriu o contrato") and "selfie" in mensagens[-1]
+        assert mensagens[-1].startswith("Que bom que você me avisou! 😊 Parece que faltou só uma etapinha") and "selfie" in mensagens[-1]
+        consultas = [n["t"] for n in await pool.fetch(
+            "select dados->>'texto' t from agentesia_acoes where id_lead = $1 and tipo = 'nota' and dados->>'texto' like '🔎%' order by criado_em", lead)]
+        assert len(consultas) == 2 and all("Contrato consultado na ZapSign pela IA" in c and "ainda não assinado" in c for c in consultas)
+        assert "ainda não abriu o link" in consultas[0] and "abriu o contrato e não concluiu" in consultas[1]
         assert "ABRIU o link 2 vez(es)" in (await repo.fatos_do_sistema(str(lead)))["assinatura do contrato (sistema)"]
 
         # 5) Corrigiu só o telefone: atualiza o signatário, sem documento novo.
@@ -408,7 +412,7 @@ async def test_lembrete_contextual_consulta_periodica_e_sem_credito():
         zapsign.lead(1)["last_view_at"] = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
         await pool.execute("update agentesia_acoes set proxima_em = now() where id_lead = $1 and tipo = 'lembrar_assinatura' and situacao = 'pendente'", lead)
         await _drenar(executor)
-        assert mensagens[-1].startswith("Oi! Vi que você chegou a abrir o contrato")
+        assert mensagens[-1].startswith("Oi! Tudo bem? 😊 Ficou alguma dúvida na hora de assinar?")
 
         # 7) Consulta periódica: o webhook não veio, a consulta pega a assinatura.
         await pool.execute("update agentesia_contratos set gerado_em = now() - interval '1 hour' where id_lead = $1", lead)

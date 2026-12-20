@@ -144,4 +144,8 @@ def linha_para_ia(leitura: Leitura, quando: str | None = None) -> str:
         texto = "o lead AINDA NÃO ABRIU o link. O sistema reenvia o link; não diga que está assinado."
     else:
         texto = "a assinatura do lead AINDA NÃO consta. Não diga que está assinado."
+    if s not in ("assinado", "cancelado", "excluido", "expirado"):
+        # Dono, 19/12: quem achou que tinha assinado se assusta com "verifiquei que o senhor não concluiu".
+        texto += (" Fale com leveza, como quem ajuda: agradeça ele ter avisado, diga que parece ter faltado só uma etapinha e "
+                  "ofereça ajuda. Nunca diga \"verifiquei\", \"conferi e\" ou \"você não concluiu\", nem cobre.")
     return f"ASSINATURA DO CONTRATO (sistema){em}: {texto}"

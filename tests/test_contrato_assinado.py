@@ -232,12 +232,12 @@ async def test_ja_assinei_conforme_o_status_real():
         # Nunca abriu: manda o link de novo.
         await _ja_assinei(repo, esc, lead)
         await _drenar(executor)
-        assert mensagens[-1].startswith("Ainda não consta a sua assinatura") and "verificar/lead-1" in mensagens[-1]
+        assert mensagens[-1].startswith("Que bom que você me avisou! 😊 A sua assinatura ainda não apareceu") and "verificar/lead-1" in mensagens[-1]
         # Abriu e não concluiu: pergunta onde travou.
         zapsign.lead(1).update(status="link-opened", times_viewed=2)
         await _ja_assinei(repo, esc, lead)
         await _drenar(executor)
-        assert mensagens[-1].startswith("Conferi aqui e vi que você abriu o contrato")
+        assert mensagens[-1].startswith("Que bom que você me avisou! 😊 Parece que faltou só uma etapinha")
         # Assinado: segue o fluxo do contrato assinado (nota com a confirmação pela verificação).
         zapsign.assinar(1)
         await _ja_assinei(repo, esc, lead)

@@ -175,16 +175,18 @@ TEXTOS = {
                        "Está tudo certo por aqui! 🎉\n\nA partir de agora, nossa equipe dá andamento ao seu caso e você "
                        "será informado(a) sobre cada nova etapa. Se surgir qualquer dúvida, é só nos chamar por aqui.\n\n"
                        "Obrigado pela confiança! 🤝"),
-    "pendente": "Ainda não consta a sua assinatura por aqui. Segue o link novamente:\n{link}",
+    # 19/12 (dono): tom de ajuda, nunca de cobrança ("verifiquei que o senhor não concluiu" espanta quem achou que assinou).
+    "pendente": ("Que bom que você me avisou! 😊 A sua assinatura ainda não apareceu para mim, às vezes fica faltando só uma "
+                 "etapinha no final. Dá uma olhadinha no link, e se aparecer qualquer dúvida eu te ajudo por aqui:\n{link}"),
     "conferir": "Vou pedir para a nossa equipe conferir a sua assinatura e já te retorno.",
     "lembrete": "Oi! Passando para lembrar do seu contrato. É só tocar no link para assinar:\n{link}",
     # Lembrete para quem já abriu o link e não terminou (o lembrete contextual).
-    "lembrete_abriu": ("Oi! Vi que você chegou a abrir o contrato, mas a assinatura ainda não foi concluída. Travou em "
-                       "alguma etapa, como a selfie ou o código de confirmação? Me conta que eu te ajudo. O link é este:\n{link}"),
+    "lembrete_abriu": ("Oi! Tudo bem? 😊 Ficou alguma dúvida na hora de assinar? Às vezes a selfie ou o código dão um "
+                       "trabalhinho mesmo. Se quiser, eu te ajudo por aqui, sem pressa. O link é este:\n{link}"),
     # "Já assinei", mas abriu e não concluiu: pergunta onde travou.
-    "travou": ("Conferi aqui e vi que você abriu o contrato, mas a assinatura ainda não foi concluída. Travou em alguma "
-               "etapa, como a selfie, a foto do documento ou o código de confirmação? Me conta que eu te ajudo. "
-               "Se precisar, o link é este:\n{link}"),
+    "travou": ("Que bom que você me avisou! 😊 Parece que faltou só uma etapinha no final para a assinatura ficar completa, e "
+               "isso é bem comum. Pode ter sido a selfie, a foto do documento ou o código. Me conta em qual parte você parou "
+               "que eu te ajudo. O link é este:\n{link}"),
     # Documento cancelado, recusado, excluído ou vencido: nunca o link velho.
     "cancelado": ("Conferi aqui e esse contrato não está mais disponível para assinatura. Nossa equipe vai falar com "
                   "você por aqui para resolver, tudo bem?"),

@@ -375,6 +375,12 @@ async def motivo_para_nao_mandar(pool: Any, f: dict[str, Any], lead: dict[str, A
         "select 1 from agentesia_mensagens where id_lead = $1 and autor = 'humano' and enviada_em > $2 limit 1", f["id_lead"], f["base"])
     if equipe:
         return "equipe_falou"
+    if await pool.fetchval(
+            """select 1 from agentesia_contratos c where c.id_lead = $1 and c.situacao = 'erro'
+                 and c.criado_em = (select max(x.criado_em) from agentesia_contratos x where x.id_lead = $1)""", f["id_lead"]):
+        # 19/12 (Sousa & Costa 6919b8af): a ZapSign falhou, o lead ouviu "a nossa equipe vai te enviar o link" e já
+        # tinha o link da equipe; a IA cobrou 3 vezes a conferência dos dados "para gerar o contrato".
+        return "contrato_com_a_equipe"
     if toque_velho_do_sdr(f, lead["etapa"], config):
         return "toque_atrasado_demais"
     if not lead["id_sessao_helena"]:
@@ -554,7 +560,15 @@ class Disparador:
                 return await self._adiar(f, config, agente_fu.Decisao("adiar_followup", horas,
                                                                       "lead pediu para esperar até uma data",
                                                                       decidiu=True), ultima_fala)
-        if agente_fu.recusa_na_fala(ultima_fala):
+        ultimas_duas = [str(m.get("texto") or "") for m in historico if m.get("autor") == "lead"][-2:]
+        quando = agente_fu.quando_pediu(ultimas_duas, lead["ultima_mensagem_lead_em"].astimezone(_fuso())) \
+            if lead.get("ultima_mensagem_lead_em") else None
+        if quando is not None and (quando - agora().astimezone(_fuso())).total_seconds() / 3600 >= agente_fu.ADIAR_MIN_H:
+            # Dono, 19/12: o lead disse o dia; a retomada sai nele, não antes.
+            return await self._adiar(f, config, agente_fu.Decisao(
+                "adiar_followup", (quando - agora().astimezone(_fuso())).total_seconds() / 3600,
+                "lead pediu para falar em outro dia", decidiu=True), None)
+        if agente_fu.recusa_na_fala(ultima_fala) or agente_fu.disse_nao_a_ajuda(historico):
             return await self._fechar(f, "cancelado", "lead_recusou_seguir", evento=(
                 "lead", "Retomada não enviada: na última mensagem o lead disse que não quer seguir ou que ele mesmo "
                         "chama depois. A cadência volta na próxima resposta da IA."), gravidade="info")

@@ -1,0 +1,149 @@
+"""Auditoria de 18 e 19/12 (645 leads): dia pedido pelo lead, recusa, "sim" do contrato sem o resumo no mesmo bloco, mês da
+saída do emprego barrado como mês do acidente, resposta vazia, abertura sem nome, CLT negada e exame de hoje."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.cerebro import turno
+from app.followup import agente
+
+SEXTA = datetime(2026, 12, 18, 22, 13, tzinfo=timezone(timedelta(hours=-3)))
+
+
+def _ia(t):
+    return {"autor": "você", "texto": t}
+
+
+def _lead(t):
+    return {"autor": "lead", "texto": t}
+
+
+def _ent(historico, novas, fatos=None):
+    return turno.Entrada(escritorio={}, agente={}, etapa="contratos", fatos=fatos or {}, historico=historico, novas=novas)
+
+
+@pytest.mark.parametrize("falas", [
+    ["Na segunda-feira voltamos a conversar"], ["Só vou te responder segunda feira"], ["Segunda feira", "Tudo bem"],
+    ["Beleza, aí segunda-feira eu vou conversar com o senhor direito. Hoje é de noitão"],
+    ["Vou ler o contrato direitinho e segunda feira assino, pode ser?"], ["Posso te ligar segunda feira?"],
+    ["Podemos falar segunda-feira, aí marcar um horário"]])
+def test_segunda_feira_e_segunda_feira(falas):
+    quando = agente.quando_pediu(falas, SEXTA)
+    assert quando is not None and (quando.day, quando.hour) == (21, 9), falas
+    assert turno._pediu_outro_dia(falas)
+    assert turno.horas_da_pausa(falas, SEXTA) == 59
+
+
+@pytest.mark.parametrize("fala", [
+    "Caí na segunda-feira", "Foi numa sexta", "É a segunda vez que falo isso", "Trabalho de segunda a sexta",
+    "Falei com ele na segunda", "Minha perícia é na quinta", "Sim", "Quero falar com um especialista", "Em 2023"])
+def test_dia_que_nao_e_pedido_de_espera(fala):
+    assert agente.quando_pediu([fala], SEXTA) is None
+    assert not turno._pediu_outro_dia([fala])
+
+
+def test_outros_prazos_e_visita_ao_escritorio():
+    assert (agente.quando_pediu(["Vou aguardar uns dias"], SEXTA)).day == 21
+    assert agente.quando_pediu(["Semana que vem a gente conversa"], SEXTA).day == 25
+    assert agente.quando_pediu(["Vamos deixar passar essa virada de ano"], SEXTA).month == 1
+    assert not turno._pediu_outro_dia(["Segunda eu passo no escritório para conversar"])
+
+
+@pytest.mark.parametrize("fala", [
+    "Nao e mais preciso", "Não obrigado", "Vou procurar um advogado aqui na minha cidade", "Vou deixar no momento",
+    "E eu não vou te dar meus dados", "Ele não quer,está desconfiado", "Vou pensar melhor sobre o assunto e retorno o contato",
+    "eu vou ver direitinho depois aí eu procuro o senhor aí tranquilo", "Ja arrumei advogado."])
+def test_recusas_de_19_12(fala):
+    assert agente.recusa_na_fala(fala), fala
+
+
+def test_relato_longo_e_data_do_acidente_nao_sao_pedido_nem_recusa():
+    longo = ("O problema dele é por idade mesmo, ele vai fazer sessenta e cinco anos, já não trabalha mais e tem outros problemas, "
+             "só que é aquele tipo de gente que não procura nada, ele não quer ir ao médico de jeito nenhum.")
+    assert not agente.recusa_na_fala(longo)
+    assert agente.quando_pediu(["No domingo", "Quebrei o pé"], SEXTA) is None
+    assert not turno._pediu_outro_dia(["Segunda"], [_ia("Em que mês e ano aconteceu o acidente?")])
+
+
+def test_nao_a_ainda_quer_ajuda():
+    assert agente.disse_nao_a_ajuda([_ia("Oi! Você ainda quer ajuda com o caso?"), _lead("Nao")])
+    assert not agente.disse_nao_a_ajuda([_ia("Você já tem advogado?"), _lead("Não")])
+
+
+RESUMO = ("Nome completo: Fulano de Tal\nCPF: 529.982.247-25\nEstado civil: solteiro\nCEP: 14079-320\nNúmero: 1834\n"
+          "Profissão: ajudante geral\nEstá tudo certo para eu gerar o seu contrato?")
+
+
+def test_sim_vale_com_o_resumo_um_bloco_antes():
+    h = [_ia(RESUMO), _lead("[O lead enviou uma imagem. O que dá para ver:] Uma mão em sinal de joinha."),
+         _ia("Está tudo certo para eu gerar o seu contrato?")]
+    assert turno._lead_confirmou_dados(_ent(h, ["com certeza"]), turno.Saida(fatos_depois={}))
+    h2 = h + [_lead("com certeza"), _ia("Posso gerar o seu contrato com esses dados?")]
+    assert turno._lead_confirmou_dados(_ent(h2, ["pode"]), turno.Saida(fatos_depois={}))
+    corrigiu = [_ia(RESUMO), _lead("O número é 1835"), _ia("Está tudo certo para eu gerar o seu contrato?")]
+    assert turno._resumo_sem_correcao_depois(corrigiu) == ""
+    faltam = [_ia(RESUMO), _lead("ok"), _ia("Para gerar o seu contrato, ainda faltam alguns dados. Vou te pedir um de cada vez, tudo bem?")]
+    assert not turno._lead_confirmou_dados(_ent(faltam, ["Sim"]), turno.Saida(fatos_depois={}))
+    sem = [_ia("Está tudo certo para eu gerar o seu contrato?")]
+    assert not turno._lead_confirmou_dados(_ent(sem, ["pode"]), turno.Saida(fatos_depois={}))
+
+
+def test_mes_da_saida_do_emprego_nao_e_o_do_acidente():
+    fatos = {"acidente_mes": 4, "acidente_ano": 2022}
+    assert not turno._pergunta_de_dado_informado(
+        ["Em que mês e ano você saiu do seu último emprego de carteira assinada antes do acidente?"], fatos)
+    assert turno._pergunta_de_dado_informado(["Em que mês e ano aconteceu o acidente?"], fatos)
+
+
+def test_resposta_vazia():
+    fatos = {"nome": "Sergio"}
+    for vazia in ("Vamos seguir, Sergio.", "Vamos lá.", "😊", "Pode ser uma estimativa."):
+        assert turno._resposta_vazia([{"tipo": "texto", "texto": vazia}], fatos), vazia
+    for cheia in ("Combinado! Fico no aguardo por aqui.", "Vamos lá. Qual é o seu nome?", "Sinto muito pela fratura."):
+        assert not turno._resposta_vazia([{"tipo": "texto", "texto": cheia}], fatos), cheia
+
+
+def test_abertura_tem_nome():
+    sistema = 'Abertura: "Olá! Me chamo *Renata*, do escritório *Renata Malhado e Advogados Associados*."'
+    generica = {"tipo": "texto", "texto": "Olá! Sou da equipe de Auxílio-Acidente. Em que mês e ano aconteceu o acidente?"}
+    assert turno._abertura_com_nome([generica], sistema)[0]["texto"] == (
+        "Olá! Me chamo *Renata*, do escritório *Renata Malhado e Advogados Associados*. Em que mês e ano aconteceu o acidente?")
+    dupla = [{"tipo": "texto", "texto": "Olá! Sou da equipe de Auxílio-Acidente."}, {"tipo": "texto", "texto": "Olá! Me chamo *Renata*."}]
+    assert [m["texto"] for m in turno._abertura_com_nome(dupla, sistema)] == ["Olá! Me chamo *Renata*."]
+    assert turno._abertura_com_nome([generica], "sem apresentação") == [generica]
+
+
+def test_clt_negada_exame_de_hoje_e_nome_que_e_mes():
+    e = _ent([_lead("Não era registrado")], ["Sim"])
+    assert turno._afirma_clt_negada(e, ["Como você estava de carteira assinada quando o acidente aconteceu, o vínculo estava ativo."])
+    assert not turno._afirma_clt_negada(e, ["Antes do acidente, você já trabalhava de carteira assinada?"])
+    assert not turno._afirma_clt_negada(_ent([_lead("Sim")], ["Sim"]), ["Como você estava de carteira assinada, seguimos."])
+    s = turno.Saida(fatos_novos=[{"chave": "documento_medico", "valor": "sim", "trecho": "Hoje só tenho ultrassom do ombro"}],
+                    fatos_depois={"documento_medico": "sim"})
+    turno._documento_so_de_hoje(s)
+    assert "documento_medico" not in s.fatos_depois and not s.fatos_novos
+    for pergunta, fica in (("Em que mês e ano aconteceu o acidente?", False), ("Me diz seu nome?", True)):
+        s = turno.Saida(fatos_novos=[{"chave": "nome", "valor": "Marco", "trecho": "Marco"}], fatos_depois={"nome": "Marco"})
+        turno._nome_que_e_mes(_ent([_ia(pergunta)], ["2017", "Marco"]), s)
+        assert ("nome" in s.fatos_depois) is fica
+
+
+def test_texto_do_anuncio_de_novo_nao_responde_a_data():
+    anuncio = "Olá! Sofri um acidente e gostaria de saber se possuo direito?"
+    h = [_lead(anuncio), _ia("Em que mês e ano aconteceu o acidente?"), _lead(anuncio), _ia("O que aconteceu no seu acidente?")]
+    assert len(agente._da_casa_depois_do_lead(h)) == 2
+
+
+@pytest.mark.parametrize("fala, falta", [
+    ("Vó olha e mando pra vc", True), ("Julho", True), ("Jogando futebol", True), ("Tenho 45 anos", True),
+    ("Outubro de 2024", False), ("Tá com três anos", False), ("Faz uns 15 anos", False), ("30 anos atrás", False),
+    ("Foi ano passado", False), ("Há 2 meses", False)])
+def test_ano_do_acidente_antes_do_closer(fala, falta):
+    """Dono, 19/12: pelo menos o ano; o mês não importa; não exclui ninguém e pergunta uma vez só."""
+    h = [_ia("Em que mês e ano aconteceu o acidente?"), _lead(fala), _ia("Você já tem advogado?")]
+    assert turno._falta_o_ano_do_acidente(_ent(h, ["Não"]), turno.Saida(fatos_depois={})) is falta, fala
+    assert not turno._falta_o_ano_do_acidente(_ent(h, ["Não"]), turno.Saida(fatos_depois={"acidente_ano": 2020}))
+    perguntado = h + [_lead("Não"), _ia(turno.PERGUNTA_ANO_DO_ACIDENTE)]
+    assert not turno._falta_o_ano_do_acidente(_ent(perguntado, ["não lembro"]), turno.Saida(fatos_depois={}))

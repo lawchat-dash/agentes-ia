@@ -154,15 +154,87 @@ _RECUSA = re.compile(
     r"|\bnao tenho (?:mais )?interesse\b|\bencerr(?:amos|a) por aqui\b"
     r"|\bvou (?:analisar|pensar|ver)\b[^.!?]{0,40}\b(?:te|lhe) (?:chamo|falo|aviso|procuro)\b"
     r"|\bqualquer coisa (?:eu )?(?:te|lhe) (?:chamo|falo|aviso|procuro)\b")
+# Só em fala curta: num áudio longo, "ele não quer" costuma ser parte do caso.
+_RECUSA_CURTA = re.compile(
+    # 19/12 (Alves c6d78808, Sousa & Costa 308527f7 e 5ec321cc, Viana 7999d991, Elson 741cce43, Renata c78eece0)
+    r"\bnao e mais preciso\b|\bnao precisa mais\b|\bnao obrigad[oa]\b|\bvou (?:procurar|arrumar) um advogado\b"
+    r"|\bnao vou (?:te |lhe )?(?:dar|passar|mandar|informar) (?:os |o )?(?:meus?|minhas?) (?:dados|documentos?|cpf|nome)\b"
+    r"|\bele nao quer\b|\bela nao quer\b|\bvou deixar (?:no momento|quieto|pra la)\b|\bdeixa pra la\b"
+    r"|\b(?:depois|ai) eu (?:te |lhe |o senhor |a senhora )?procuro\b|\bretorno o contato\b"
+    r"|\bnao me incomod\w*\b|\bja arrumei (?:um )?advogad\w*")
 # Só "amanhã" decide sem o agente (o caso que escapou); "no trabalho", "mais tarde" seguem com o agente, que já adia.
 # 18/12 (Viana 5d2a145e, Elson ed9bfeee): "Estou ocupado" e "vou demorar" recebiam a cobrança 1 h depois.
 _ESPERA = ((re.compile(r"\bamanha\b"), 24.0),
            (re.compile(r"\b(?:estou|to|tou|ando) (?:muito |bem |meio )?ocupad\w*|\bvou demorar\b"), 4.0))
 
 
+# 19/12 (Sousa & Costa 6d9055fb, 7d5323ac; Elson 1736b722; Gasparotto 6dba8c61; Paloma eba454ba): "segunda-feira voltamos
+# a conversar" recebia a cobrança 1 h depois ou no sábado ("não me incômoda no meu final de semana"). Dono, 19/12: quem
+# pede para falar depois é follow-up futuro, na data que ele disse.
+_DIA_PEDIDO = (r"(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)(?: ?feira)?\b(?! (?:vez|via|passad|opcao|pessoa|"
+               r"cirurgia|pericia|parte))|semana que vem|(?:proxima|outra) semana|mes que vem|"
+               r"(?:uns|alguns|mais uns) dias|(?:essa |a |na )?virada (?:de|do) ano|(?:fim|final) do ano|ano que vem")
+_ACAO_DEPOIS = (r"(?:falo|falar|falamos|fala|falaremos|converso|conversa|conversar|conversamos|volto|voltamos|voltar|chamo|chamar|"
+                r"respondo|responder|retomo|retomar|retorno|retornar|ligar|liga|ligo|marcar|marcamos|deixar|deixa|vejo|"
+                r"assino|assinar|aguardar|aguasdar|esperar|espero|passar|entro em contato|te mando|mandar)")
+_PEDE_OUTRO_DIA = re.compile(rf"\b{_ACAO_DEPOIS}\b.{{0,45}}\b(?:{_DIA_PEDIDO})|\b(?:{_DIA_PEDIDO}).{{0,45}}\b{_ACAO_DEPOIS}\b")
+_SO_O_DIA = re.compile(rf"^(?:(?:pode ser|so|na|ate|talvez|agora so) )*(?:{_DIA_PEDIDO})"
+                       r"(?: (?:de|a|pela|na) (?:manha|tarde|noite))?(?: (?:ok|ta|tudo bem|blz|pode ser|obrigad[oa]))*$")
+_NAO_E_PEDIDO = re.compile(r"\b(?:fui|falei|conversei|liguei|foi|era|estava|aconteceu|cai|trabalh\w*|toda|todo|desde|"
+                           r"pericia|audiencia|ultima|passada|passado|sofri|acidente|quebrei|machuquei|atestado|licenca|embora)\b")
+
+
+def pediu_outro_dia(falas: list[str] | str | None) -> str | None:
+    """A fala em que o lead pede para continuar num dia que ele diz ("segunda a gente conversa", "segunda feira")."""
+    lista = [falas] if isinstance(falas, str) else list(falas or [])
+    junta = " ".join(str(f or "") for f in lista)
+    for fala in dict.fromkeys(lista + [junta]):
+        t = re.sub(r"[^\w ]+", " ", _normal(fala))
+        t = re.sub(r"\s+", " ", t).strip()
+        if t and len(t) <= 160 and not _NAO_E_PEDIDO.search(t) and (
+                _PEDE_OUTRO_DIA.search(t) or (fala == junta and _SO_O_DIA.match(t))):
+            return str(fala)
+    return None
+
+
+def quando_pediu(falas: list[str] | str | None, agora: Any) -> Any | None:
+    """O momento da retomada que o lead pediu: o dia da semana (9 h, ou o período dito), 7 dias para "semana que vem",
+    3 para "uns dias", 5 de janeiro para a virada do ano, 30 para "mês que vem"."""
+    from datetime import timedelta
+
+    fala = pediu_outro_dia(falas)
+    if not fala:
+        return None
+    t = _normal(" ".join(falas) if isinstance(falas, list) else fala)
+    if _FIM_DO_ANO.search(t) or re.search(r"\bvirada (?:de|do) ano\b", t):
+        return agora.replace(year=agora.year + (1 if agora.month >= 2 else 0), month=1, day=5, hour=9, minute=0, second=0,
+                             microsecond=0)
+    hora = next((h for p, h in _PERIODO if re.search(rf"\b{p}\b", t)), 9)
+    dia = next((n for nome, n in _DIAS_DA_SEMANA.items() if re.search(rf"\b{nome}\b", t)), None)
+    if dia is not None:
+        dias = (dia - agora.weekday()) % 7 or 7
+    else:
+        return agora + timedelta(days=30 if "mes que vem" in t else 7 if "semana" in t else 3)
+    return (agora + timedelta(days=dias)).replace(hour=hora, minute=0, second=0, microsecond=0)
+
+
 def recusa_na_fala(texto: str | None) -> bool:
     """O lead disse que não quer seguir ou que ele mesmo chama depois: retomada não sai (a cadência volta se ele falar)."""
-    return bool(_RECUSA.search(_normal(texto)))
+    fala = _normal(texto)
+    return bool(_RECUSA.search(fala) or (len(fala) <= 160 and _RECUSA_CURTA.search(fala)))
+
+
+_AINDA_QUER = re.compile(r"\bainda (?:quer|tem interesse|precisa)\b")
+
+
+def disse_nao_a_ajuda(historico: list[dict[str, Any]]) -> bool:
+    """19/12 (Renata 07ab3b14): "Você ainda quer ajuda com o caso?" / "Nao" e a IA seguiu a triagem."""
+    ultima = max((i for i, m in enumerate(historico or []) if m.get("autor") == "lead"), default=-1)
+    if ultima < 1 or not re.match(r"^\W*(?:nao|n)\b(?: (?:obrigad[oa]|quero|preciso|mais))*\W*$",
+                                  _normal(historico[ultima].get("texto"))):
+        return False
+    casa = next((str(m.get("texto") or "") for m in reversed(historico[:ultima]) if m.get("autor") != "lead"), "")
+    return "?" in casa and bool(_AINDA_QUER.search(_normal(casa)))
 
 
 def espera_na_fala(texto: str | None) -> float | None:
@@ -453,7 +525,11 @@ def _fala_sem_resposta(texto: str) -> bool:
 
 def _da_casa_depois_do_lead(historico: list[dict[str, Any]]) -> list[str]:
     depois: list[str] = []
-    for m in reversed(historico):
+    primeira = next((_normal(m.get("texto")) for m in historico if m.get("autor") == "lead"), "")
+    for indice, m in reversed(list(enumerate(historico))):
+        if m.get("autor") == "lead" and len(primeira) >= 15 and _normal(m.get("texto")) == primeira and any(
+                x.get("autor") in _AUTORES_DA_CASA for x in historico[:indice]):
+            continue     # 19/12 (Renata db84793c, 8802ae01): o texto do anúncio mandado de novo não responde a data
         if m.get("autor") == "lead" and _fala_sem_resposta(str(m.get("texto") or "")):
             continue                              # "Kk", "Blz", "Bom dia": não responde a pergunta pendente
         if m.get("autor") == "lead":

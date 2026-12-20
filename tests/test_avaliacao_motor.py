@@ -309,7 +309,7 @@ async def test_assinatura_pendente_reenvia_o_link_e_nao_muda_de_etapa():
         "zapsign": c.ferramentas.zapsign.model_copy(update={"assina": False})})})
     conversa = await simulador.rodar_conversa(sem_assinar, falso.modelo_para(sem_assinar))
     sistema = [t for r in conversa.rodadas for t in r.enviadas_sistema]
-    assert "Ainda não consta a sua assinatura por aqui. Segue o link novamente:\nhttps://zapsign.invalid/doc/1" in sistema
+    assert any(t.startswith("Que bom que você me avisou!") and t.endswith("https://zapsign.invalid/doc/1") for t in sistema)
     assert conversa.etapa_final == "assinatura" and "estado_final" in conversa.codigos()
 
 

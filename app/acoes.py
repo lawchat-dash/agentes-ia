@@ -835,8 +835,8 @@ class Executor:
 
         base = f"{lead['id']}:assinatura:{contrato['id']}"
         await self._nota_unica(contexto, lead, f"{base}:dificuldade",
-                               f"✍️ Dificuldade na assinatura: o lead disse que assinou, mas abriu o contrato e não concluiu. "
-                               f"A IA mandou o link de novo; vale ajudar o lead ({automacoes.NOMES_SINAIS['dificuldade_assinatura']}).")
+                               f"✍️ Dificuldade na assinatura: vale ajudar o lead a concluir "
+                               f"({automacoes.NOMES_SINAIS['dificuldade_assinatura']}).")
         await self._pool.execute(
             """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao)
                select $1::uuid, $2::uuid, 'sinal_dificuldade_assinatura', 'aviso', 'lead', $3
@@ -845,6 +845,16 @@ class Executor:
             contexto["id_escritorio"], str(lead["id"]),
             f"Lead abriu o contrato v{contrato.get('versao') or '?'} e não concluiu a assinatura (ZapSign).")
         await self._disparar(contexto, lead, ["sinal:dificuldade_assinatura"], f"assinatura-travou-{contrato['id']}")
+
+    async def _nota_da_consulta(self, contexto: dict[str, Any], lead: dict[str, Any], chave: str, leitura: Any, motivo: str,
+                                feito: str) -> None:
+        """Dono, 19/12: a equipe vê no atendimento que a IA consultou a ZapSign, o que achou e o que fez."""
+        from app.cerebro.contexto import agora_em_brasilia
+
+        abriu = "abriu o contrato e não concluiu" if leitura.abertura == "abriu_sem_assinar" else "ainda não abriu o link"
+        await self._nota_unica(contexto, lead, chave,
+                               f"🔎 Contrato consultado na ZapSign pela IA ({agora_em_brasilia():%d/%m às %H:%M}): ainda não "
+                               f"assinado. O lead {abriu}. {motivo} {feito}")
 
     async def _aviso_na_janela(self, contexto: dict[str, Any], evento: str, id_acao: Any) -> bool:
         """O mesmo aviso (evento) já foi para este lead dentro da janela (notificacoes.JANELA_AVISO_H)? Conta o envio
@@ -1408,6 +1418,8 @@ class Executor:
             chave_texto = "travou" if leitura.abertura == "abriu_sem_assinar" else "pendente"
             await self._mensagem_ao_lead(contexto, lead, f"{base}:pendente:{dados['_id_acao']}",
                                          cdados.texto(config, chave_texto, link=link))
+            await self._nota_da_consulta(contexto, lead, f"{base}:consulta:{dados['_id_acao']}", leitura,
+                                         "Ele disse que já tinha assinado.", "A IA mandou o link de novo e ofereceu ajuda.")
             if chave_texto == "travou":
                 await self._dificuldade_na_assinatura(contexto, lead, contrato)
         return {"resultado": situacao, "abertura": leitura.abertura, **para_ia}
@@ -1957,6 +1969,8 @@ class Executor:
         chave = "lembrete_abriu" if leitura.abertura == "abriu_sem_assinar" else "lembrete"
         await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=cdados.texto(config, chave, link=contrato["link"]),
                                                        id_canal=lead["id_canal_helena"])
+        await self._nota_da_consulta(contexto, lead, f"{lead['id']}:assinatura:{contrato['id']}:consulta:{dados.get('_id_acao')}",
+                                     leitura, "", "A IA mandou um lembrete com o link.")
         return {"lembrete": "enviado", "texto": chave, **para_ia}
 
 
