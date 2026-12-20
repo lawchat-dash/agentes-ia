@@ -239,6 +239,33 @@ async def test_dados_do_escritorio_chegam_aos_agentes_ja_ligados(ambiente):  # n
     assert config["variables"]["E-mail"] == "novo@x.com" and not set(config["variaveis_sem_uso"]) & {"EMAIL", "E MAIL"}
 
 
+@pg
+async def test_campo_recusado_mantem_o_valor_bom_que_ja_estava_salvo(ambiente):  # noqa: F811
+    cliente, _simulada, email_admin, banco = ambiente
+    _incluir_rotas(cliente)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    id_escritorio, h = await _conta(cliente, f"Recusa {uuid.uuid4().hex[:4]}")
+    canal = next(c for c in (await cliente.get("/api/integracoes", headers=h)).json()["canais"])
+    agente = (await cliente.post("/api/agentes", headers=h, json={"nome": "Júlia", "id_canal": canal["id"]})).json()
+    url, bom = "/api/escritorio/dados", "11.222.333/0001-81"
+
+    async def do_agente():
+        config = await banco._pool.fetchval("select config from agentesia_agentes where id = $1::uuid", agente["id"])
+        return (json.loads(config) if isinstance(config, str) else config)["variables"]
+    # Sem valor anterior, o recusado não entra.
+    r = (await cliente.put(url, headers=h, json={"valores": {"nome": "Silva", "cnpj": "11.222.333/0001-99"}})).json()
+    assert [a["campo"] for a in r["alertas"]] == ["cnpj"] and r["valores"] == {"nome": "Silva"}
+    assert (await cliente.put(url, headers=h, json={"valores": {"nome": "Silva", "cnpj": bom}})).json()["alertas"] == []
+    # Com valor bom salvo: o recusado não apaga nada e os outros campos são salvos.
+    r = (await cliente.put(url, headers=h, json={"valores": {"nome": "Silva e Costa", "cnpj": "11.222.333/0001-99"}})).json()
+    assert [a["campo"] for a in r["alertas"]] == ["cnpj"] and r["valores"] == {"nome": "Silva e Costa", "cnpj": bom}
+    assert (await cliente.get(url, headers=h)).json()["valores"] == {"nome": "Silva e Costa", "cnpj": bom}
+    assert (await do_agente())["CNPJ"] == bom and (await do_agente())["NOME ESCRITORIO"] == "Silva e Costa"
+    # Apagar de propósito continua apagando.
+    r = (await cliente.put(url, headers=h, json={"valores": {"nome": "Silva e Costa", "cnpj": ""}})).json()
+    assert r["valores"] == {"nome": "Silva e Costa"} and "CNPJ" not in await do_agente()
+
+
 def test_variavel_marcada_nao_tenho_nao_vira_aviso_de_cadastro():
     from app.cerebro import turno
     faltam = ["CNPJ", "EMAIL"]
