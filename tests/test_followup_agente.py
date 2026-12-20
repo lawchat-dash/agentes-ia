@@ -189,14 +189,17 @@ async def test_agente_decide_nao_enviar_e_o_ciclo_vira_tarefa_da_equipe(base):
     from app.modelo import ModeloFalso
     pool, montar, disparador, enviadas, linhas = base
     d = await montar({"limites": dict(regras.LIMITES_PADRAO)})
-    enviar = {"funcao": "enviar_followup", "horas": None, "motivo": "", "orientacao": ""}
     nao = {"funcao": "nao_enviar", "horas": None, "motivo": "ela disse que vai mandar o laudo", "orientacao": ""}
-    modelo = ModeloFalso({"followup_decisor": [enviar, nao], "followup": {"mensagens": ["Oi, Ana! Tudo bem?"]}})
+    modelo = ModeloFalso({"followup_decisor": nao, "followup": {"mensagens": ["Oi, Ana! Tudo bem?"]}})
     fu = disparador(modelo)
-    await fu.rodar_uma_vez()
-    await pool.execute("update agentesia_followups set agendado_para = now() - interval '1 minute' where id_lead = $1 and situacao = 'pendente'", d["lead"])
-    await pool.execute("update agentesia_mensagens set enviada_em = now() - interval '2 hours' where id_lead = $1 and autor = 'ia'", d["lead"])
     antes = len(enviadas)
+    await fu.rodar_uma_vez()
+    assert len(enviadas) == antes
+    # 20/12: na 1ª vez o lead volta em 2 dias e a equipe é avisada; se o agente repetir, aí para.
+    assert [(r["situacao"], r["motivo"]) for r in await linhas(d)][-1] == ("pendente", "lead_pediu_para_esperar")
+    assert "vai mandar o laudo" in await pool.fetchval(
+        "select descricao from agentesia_eventos where id_lead = $1 and tipo = 'followup_conferir_com_a_equipe'", d["lead"])
+    await pool.execute("update agentesia_followups set agendado_para = now() - interval '1 minute' where id_lead = $1 and situacao = 'pendente'", d["lead"])
     await fu.rodar_uma_vez()
     assert len(enviadas) == antes
     assert [(r["situacao"], r["motivo"]) for r in await linhas(d)][-1] == ("cancelado", "agente_decidiu_nao_enviar")
@@ -248,7 +251,8 @@ async def test_sem_saldo_nao_chama_ia_nem_o_agente_de_followup(base, monkeypatch
         return True
     monkeypatch.setattr(servico.Disparador, "_consumo_estourado", estourado)
     await disparador(modelo).rodar_uma_vez()
-    assert modelo.pedidos == [] and enviadas[-1]["text"].startswith("Oi, Ana! Sigo aqui para continuar")
+    # 20/12: sem IA vai a mensagem pronta do toque (no 1º, a pergunta parada), não mais o "Sigo aqui para continuar".
+    assert modelo.pedidos == [] and enviadas[-1]["text"].startswith("Oi, Ana!") and "Sigo aqui" not in enviadas[-1]["text"]
 
 
 async def test_nota_do_followup_vai_antes_da_mensagem():
@@ -276,7 +280,7 @@ async def test_nota_do_followup_vai_antes_da_mensagem():
 def test_recusa_e_espera_na_ultima_fala_decidem_sem_o_agente():
     # Conferência de 16/12 (Paloma ffe1e44f e 4e6bbf18, DR PREV 4ded8165)
     assert agente.recusa_na_fala("Mas deixa, moça, não tenta mais")
-    assert agente.recusa_na_fala("Vou analisar e te chamo qualquer coisa")
+    assert agente.espera_na_fala("Vou analisar e te chamo qualquer coisa") == 48.0      # 20/12: adia, não desiste
     assert not agente.recusa_na_fala("não quero perder o prazo")
     assert not agente.recusa_na_fala("sim, pode seguir")
     assert agente.espera_na_fala("Amanhã eu vou, de manhã eu vou continuar") == 24.0

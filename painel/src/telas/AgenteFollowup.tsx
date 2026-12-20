@@ -17,7 +17,14 @@ import { MensagensOficiais, type PorEtapa } from "@/components/followup/Mensagen
 import "../estilo-automacao.css";
 
 // Backend: GET/PUT /agentes/:id/followup (app/gestao/rotas.py), motor em app/followup/ (regras.validar é quem manda).
-interface Passo { apos_horas: number; modo: "ia" | "texto" | "modelo"; instrucao: string; texto: string }
+interface Passo { apos_horas: number; modo: "ia" | "texto" | "modelo"; instrucao: string; texto: string; abordagem?: string }
+
+/** A abordagem de cada ponto de contato, pelo tempo do toque (app/followup/estrategia.py, MOMENTOS e PLANO do SDR). */
+const abordagemAutomatica = (h: number) => h <= 2.5 ? "retoma a pergunta, com o porquê" : h <= 12 ? "tira o esforço da resposta"
+  : h <= 36 ? "urgência verdadeira" : h <= 120 ? "o que muda com o benefício" : h <= 264 ? "confiança e segurança" : "pergunta de decisão";
+const ABORDAGENS: [string, string][] = [["pergunta_com_motivo", "Retomar a pergunta, com o porquê"], ["facilitar", "Tirar o esforço da resposta"],
+  ["mito", "Corrigir uma ideia errada"], ["dor", "O que a pessoa contou"], ["urgencia", "Urgência verdadeira"], ["ganho", "O que muda com o benefício"],
+  ["custo_zero", "Só paga se for aprovado (do Closer em diante)"], ["confianca", "Confiança e segurança"], ["decisao", "Pergunta de decisão"]];
 interface Limites { max_toques_sem_resposta: number; oferecer_parar: boolean; lead_parado_apos: number }
 interface Config {
   ativo: boolean; horario: { inicio: number; fim: number; dias: number[] }; intervalo_minimo_min: number; etapas: string[];
@@ -436,6 +443,13 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
                           {oficial && p.apos_horas >= 23
                             ? <span className="fu2-tag az"><ShieldCheck size={12} />mensagem aprovada</span>
                             : <span className="fu2-tag ia"><Sparkles size={12} />IA escreve</span>}
+                          {!(oficial && p.apos_horas >= 23) && p.modo === "ia" && (
+                            <select className="fu2-tag cz" aria-label={`Abordagem da tentativa ${i + 1}`} value={p.abordagem ?? ""}
+                              title="A ideia desta tentativa. No automático, a IA segue o tempo do toque e o que a pessoa falou."
+                              onChange={(e) => mudarPasso(i, { abordagem: e.target.value || undefined })}>
+                              <option value="">Automática: {abordagemAutomatica(p.apos_horas)}</option>
+                              {ABORDAGENS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                            </select>)}
                           {max > 0 && i >= max && <span className="fu2-tag cz">só para quem já respondeu</span>}
                           {limites.oferecer_parar && totalPassos >= 2 && i === totalPassos - 2 && <span className="fu2-tag az"><Hand size={12} />oferece parar</span>}
                           {limites.lead_parado_apos > 0 && i === limites.lead_parado_apos - 1 && <span className="fu2-tag amb"><BellRing size={12} />avisa a equipe</span>}

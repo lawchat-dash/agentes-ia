@@ -1232,7 +1232,7 @@ def _com_followup_padrao(config: dict[str, Any], catalogo: dict[str, Any], dados
                         oficial: bool = False) -> dict[str, Any]:
     """Opt-out (decisão do dono, docs/FOLLOWUP.md): agente sem follow-up recebe a cadência e os prompts padrão do
     produto da biblioteca, ligado na ativação. Quem já tem config.followup fica como está. `oficial`: número da API
-    oficial (o toque de 24 h vira 20 h)."""
+    oficial (o toque de 24 h vira 22 h)."""
     if isinstance(config.get("followup"), dict):
         return config
     from app.followup import padrao as padrao_fu

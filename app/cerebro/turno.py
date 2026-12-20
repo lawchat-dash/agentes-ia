@@ -3464,7 +3464,8 @@ def _linha_da_situacao_diferente(novas: list[str]) -> str | None:
 
 # BPC P18 / Autismo P38: "não me mande mensagem por agora, vou cuidar da minha mãe; vou retomar sim" era lido como
 # pedido para parar e o lead era encerrado. 720 h = 30 dias.
-PAUSA_TEMPORARIA_HORAS = 720
+PAUSA_SEM_MENSAGEM_HORAS = 720       # "não me mande mensagem por agora": 30 dias
+PAUSA_TEMPORARIA_HORAS = 48          # 20/12 (dono: nunca desiste do lead): eram 30 dias, e "só um instante" sumia com o lead
 # Conversa real (08/12, Auxílio): a equipe atendeu o lead por 15 min (perguntou o acidente, ofereceu auxílio-doença e
 # guiou o acesso ao gov.br); a pausa humana venceu, o lead voltou com "consegui entrar" e a IA respondeu "Recebi aqui!"
 # e perguntou de novo o mês e o ano do acidente. Voltando depois da equipe, a IA continua de onde ela parou.
@@ -3712,6 +3713,8 @@ def horas_da_pausa(novas: list[str], agora: Any = None) -> int:
         return 20
     if _PAUSA_DE_HORAS.search(fala) or _VAI_PROCURAR.search(fala):
         return 4
+    if re.search(r"\bnao (?:me )?(?:mand\w+|envi\w+|cham\w+)\b", fala):
+        return PAUSA_SEM_MENSAGEM_HORAS
     return PAUSA_TEMPORARIA_HORAS
 LINHA_PAUSA_VOLTA_DEPOIS = ("(sistema) O lead avisou que vai sair agora e fala depois: responda só \"Combinado, fico no "
                             "aguardo 💛\" (pode usar o nome dele), sem nenhuma pergunta do roteiro.")

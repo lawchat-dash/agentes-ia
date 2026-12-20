@@ -2483,7 +2483,7 @@ async def previa_followup(id_agente: str, dados: PreviaFollowup, pedido: Request
     carteira com origem 'previa' e é bloqueada no pré-pago sem saldo, como o laboratório)."""
     from app import cobranca
     from app.followup import regras
-    from app.followup.servico import ESQUEMA, TEXTO_RESERVA
+    from app.followup.servico import ESQUEMA, MODELO_PADRAO, TEXTO_RESERVA
     from app.gestao.rotas_rascunho import SEM_SALDO, _modelo_falso
     repo = _repo(pedido)
     agente = await repo.agente(ctx.escritorio(), id_agente)
@@ -2509,18 +2509,24 @@ async def previa_followup(id_agente: str, dados: PreviaFollowup, pedido: Request
     lead_exemplo = {"nome": "Maria", "nome_agente": agente.get("nome"), "escritorio": escritorio.get("nome", ""),
                     "produto": agente.get("produto"), "config_agente": agente.get("config") or {},
                     "config_escritorio": escritorio.get("config") or {}, "etapa": etapa, "instrucao_etapa": instrucao_etapa}
-    sistema = fagente.sistema_do_agente_do_lead(lead_exemplo, config, dados.passo, len(config.passos))
-    conversa = ("lead: oi, sofri um acidente de moto ano passado\nvocê: Poxa, sinto muito. Ficou com alguma sequela ou limitação?\n"
-                "lead: fiquei com dor no joelho\nvocê: Entendi. Na época do acidente você trabalhava de carteira assinada?")
+    historico = [{"autor": "lead", "texto": "oi, sofri um acidente de moto ano passado"},
+                 {"autor": "ia", "texto": "Poxa, sinto muito. Ficou com alguma sequela ou limitação?"},
+                 {"autor": "lead", "texto": "fiquei com dor no joelho"},
+                 {"autor": "ia", "texto": "Na época do acidente você trabalhava de carteira assinada?"}]
+    toque = fagente.planejar({**lead_exemplo, "tipo_canal": agente.get("tipo_canal"), "fatos_ditos": {"sequela": "sim"}}, config,
+                             dados.passo, len(config.passos), historico)
+    sistema = fagente.sistema_do_agente_do_lead(lead_exemplo, config, dados.passo, len(config.passos), historico=historico, toque=toque)
+    conversa = fagente.conversa_em_texto(historico)
     modelo = pedido.app.state.laboratorios._modelo
     if not _modelo_falso(pedido) and await cobranca.bloqueado(repo.pool, ctx.escritorio()):
         raise HTTPException(402, SEM_SALDO)
     try:
         resultado = await modelo.gerar(papel="followup", sistema=sistema, conteudo="Conversa até aqui:\n" + conversa, esquema=ESQUEMA,
-                                       modelo=config.modelo or (agente.get("config") or {}).get("modelos", {}).get("followup") or "gpt-4.1-mini", esforco="low")
+                                       modelo=config.modelo or (agente.get("config") or {}).get("modelos", {}).get("followup") or MODELO_PADRAO,
+                                       esforco="low")
         await cobranca.gravar_teste(repo.pool, id_escritorio=ctx.escritorio(), chamadas=resultado.chamadas, origem="previa",
                                     id_agente=id_agente, codigo_etapa=etapa or None)
-        return {"mensagens": resultado.dados.get("mensagens") or [], "exemplo": conversa}
+        return {"mensagens": fagente.arrumar(next(iter(fagente.versoes(resultado.dados)), [])), "exemplo": conversa}
     except Exception as erro:
         # Tentativas que falharam (saída inválida, cortada) também foram pagas.
         await cobranca.gravar_teste(repo.pool, id_escritorio=ctx.escritorio(), chamadas=getattr(erro, "chamadas", []),

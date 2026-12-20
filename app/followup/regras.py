@@ -55,70 +55,30 @@ LIMITES_PADRAO = {"max_toques_sem_resposta": 0, "oferecer_parar": False, "lead_p
 FRASE_PARAR = "Se preferir que eu não mande mais mensagens, é só me avisar."
 NOTA_LEAD_PARADO = "Lead parado: retomar contato"
 
-PROMPT_PADRAO = """Você está retomando uma conversa de WhatsApp com uma pessoa que parou de responder.
-- Escreva como a mesma atendente da conversa: curto, gentil, natural, sem pressão.
-- Retome pelo último assunto (o que faltou responder ou decidir), sem repetir a última mensagem.
-- Uma pergunta simples no fim, fácil de responder.
-- Não prometa resultado, prazo ou valor. Não mande link. Não diga que é mensagem automática.
-- Nas últimas tentativas, não se despeça nem diga que fica à disposição: retome com um motivo concreto para responder."""
+# O geral, igual para todos os produtos. O que muda a cada toque (a abordagem, o que pode ser dito) vem de estrategia.py; o
+# que muda por benefício e etapa (por que a pessoa trava, como facilitar cada pergunta) vem do produto (por_etapa).
+PROMPT_PADRAO = """Você traz de volta uma pessoa que parou de responder no WhatsApp.
+- Cada pessoa é um caso: leia a conversa inteira e descubra por que ELA parou antes de escrever.
+- Cada contato tem uma ideia nova. Se ela não respondeu a pergunta da primeira vez, pedir de novo não adianta: mude o motivo, o ângulo e o jeito de perguntar.
+- Fale da vida dela, não do nosso processo: o que ela contou, o que pode mudar, o que está travando.
+- Seja gentil e firme, como uma atendente que se importa e sabe o que está fazendo.
+- Deixe a resposta muito fácil: uma palavra, sim ou não, ou um áudio."""
 
+# O texto do passo quando o painel precisa de um (a estratégia de verdade é por tempo: estrategia.PLANO).
 INSTRUCAO_PASSO_PADRAO = {
-    0: "Primeira retomada: lembre com leveza onde a conversa parou.",
-    1: "Segunda retomada: pergunte se ficou alguma dúvida.",
-    2: "Mostre que o caso dela importa e que dá para seguir quando ela puder.",
-    3: "Seja breve: pergunte se ainda tem interesse em seguir.",
+    0: "Retoma a pergunta que ficou parada, mais simples e com o motivo dela.",
+    1: "Tira o que atrapalhou a resposta ou dá um motivo verdadeiro para não deixar para depois.",
+    2: "Mostra o que muda na vida da pessoa se o benefício for aprovado.",
+    3: "Passa confiança e convida a decidir agora.",
 }
-
-# Nunca recebem follow-up, nem listadas em config.etapas: o lead que ouviu que não tem direito não recebe "ainda tem
-# interesse?" e quem já assinou não recebe cobrança de resposta (como ETAPAS_SEM_FOLLOW do Weaver).
-# Varredura de 12/12 (dono: "pensando como especialista de vendas"): os 4 toques repetiam a mesma pergunta ou o genérico
-# "ficou alguma dúvida?" (2º toque padrão), e os leads sumiam no SDR e depois do áudio de honorários. Cada toque agora
-# tem um ângulo diferente por etapa (ideia guardada de 26/11). Sem valores do benefício (REGRAS_DA_MENSAGEM).
-ANGULO_POR_ETAPA: dict[str, tuple[str, ...]] = {
-    "sdr": (
-        "Retome a pergunta que ficou sem resposta, com um motivo concreto e ligado ao caso (\"só falta isso para eu "
-        "ver se você tem direito\").",
-        "Tire o peso: são poucas perguntas e a análise não custa nada. Refaça a pergunta pendente de um jeito mais "
-        "fácil (de sim ou não, ou com 2 opções).",
-        "Lembre, com as palavras do roteiro e sem valores, o que muda na vida da pessoa se o benefício sair, e refaça "
-        "a pergunta pendente.",
-        "A pergunta mais fácil possível, de sim ou não, ligada ao caso.",
-    ),
-    "closer": (
-        # 14/12 (Coelho): "Posso começar a sua ficha?" saía antes das vantagens e dos honorários. A pergunta de avanço
-        # é só depois dos honorários; antes deles, a pergunta pendente do Closer (agente.ponto_da_retomada).
-        "Retome o ponto exato em que parou (a explicação, os honorários ou a pergunta pendente). Se os honorários já "
-        "foram apresentados, termine com uma pergunta de avanço fechada (\"Posso começar a sua ficha?\"); se não, com "
-        "a pergunta pendente do roteiro. Nunca \"ficou alguma dúvida?\".",
-        "Quebre a dúvida mais comum: só paga se o benefício for aprovado, nada antes. Termine com a pergunta pendente "
-        "(depois dos honorários, a de avanço: para começar basta nome, CPF e endereço, sem documentos agora).",
-        "Confiança e facilidade: é tudo por aqui, pelo celular, com a equipe do escritório cuidando do pedido. Termine "
-        "com a pergunta pendente (depois dos honorários, a de avanço).",
-        "Pergunta direta de sim ou não: a pergunta pendente do roteiro (depois dos honorários, começar a ficha agora).",
-    ),
-    "contratos": (
-        "Retome o próximo dado que falta, dizendo que falta pouco para o contrato ficar pronto.",
-        "Facilidade: são poucos dados e o contrato chega aqui para assinar pelo celular. Peça o próximo dado.",
-        "Segurança: os dados são usados só para o contrato e o pedido. Peça o próximo dado.",
-        "Pergunta direta pelo próximo dado que falta.",
-    ),
-    "assinatura": (
-        "Pergunte com leveza se conseguiu abrir o link do contrato.",
-        "Facilidade: a assinatura é pelo celular e leva 1 minuto; pergunte se ficou alguma dificuldade no link.",
-        "Lembre que, com a assinatura, a equipe já começa a cuidar do pedido; pergunte se pode ajudar com o link.",
-        "Pergunta direta: conseguiu assinar?",
-    ),
-}
-ANGULO_POR_ETAPA["periododegraca"] = ANGULO_POR_ETAPA["sdr"]
 
 
 def instrucao_padrao(passo: int, etapa: str | None = None) -> str:
-    angulos = ANGULO_POR_ETAPA.get(etapa or "")
-    if angulos:
-        return angulos[min(passo, len(angulos) - 1)]
-    return INSTRUCAO_PASSO_PADRAO.get(passo, "Retomada breve e gentil.")
+    return INSTRUCAO_PASSO_PADRAO.get(passo, INSTRUCAO_PASSO_PADRAO[3])
 
 
+# Nunca recebem follow-up, nem listadas em config.etapas: o lead que ouviu que não tem direito não recebe "ainda tem
+# interesse?" e quem já assinou não recebe cobrança de resposta (como ETAPAS_SEM_FOLLOW do Weaver).
 ETAPAS_SEM_FOLLOWUP = frozenset({"desqualificado", "contrato_assinado"})
 
 NOTA_DESISTENCIA = "Lead não respondeu aos follow-ups. A IA encerrou a conversa; a equipe pode retomar quando quiser."
@@ -130,6 +90,7 @@ class Passo:
     modo: str = "ia"                     # ia | texto | modelo
     instrucao: str = ""
     texto: str = ""
+    abordagem: str = ""                  # código de estrategia.ABORDAGENS escolhido na tela ("" = automática)
 
 
 @dataclass
@@ -161,7 +122,7 @@ class Config:
         desistir = b.get("desistir") or {}
         limites = b.get("limites") if isinstance(b.get("limites"), dict) else {}
         passos = [Passo(float(p.get("apos_horas") or 1), str(p.get("modo") or "ia"), str(p.get("instrucao") or ""),
-                        str(p.get("texto") or "")) for p in b.get("passos") or [] if isinstance(p, dict)]
+                        str(p.get("texto") or ""), str(p.get("abordagem") or "")) for p in b.get("passos") or [] if isinstance(p, dict)]
         return cls(
             ativo=bool(b.get("ativo")), inicio=int(horario.get("inicio", 8)), fim=int(horario.get("fim", 20)),
             dias=tuple(int(d) for d in horario.get("dias", (0, 1, 2, 3, 4, 5))),
@@ -297,6 +258,10 @@ def _limites(bruto: Any) -> dict[str, Any] | None:
         raise ErroConfig("Limites do follow-up inválidos.") from None
 
 
+# 20/12: com 1.500, o prompt do BPC Idoso ia para a IA cortado no meio da frase.
+MAX_PROMPT_DA_ETAPA = 3000
+
+
 class ErroConfig(ValueError):
     """Erro de uso na configuração do follow-up, com a mensagem pronta para a tela."""
 
@@ -316,8 +281,20 @@ def termo_proibido(texto: str | None) -> str | None:
     return next((termo for termo in TERMOS_PROIBIDOS if termo in t), None)
 
 
-def _sem_termo_proibido(texto: str, onde: str) -> None:
-    if termo := termo_proibido(texto):
+_E_UMA_PROIBICAO = re.compile(r"\b(?:nunca|nao|jamais|proibid[oa]s?|evite|evitar|sem|nada de|nem)\b")
+
+
+def termo_proibido_no_prompt(texto: str | None) -> str | None:
+    """O mesmo para um PROMPT: a linha que proíbe ("nunca garanta resultado") pode citar o termo. 20/12: por causa dela, os
+    prompts de follow-up do BPC inteiro eram descartados na ativação, calados (Elson, Karina, Frederico, Fernando)."""
+    for linha in re.split(r"[\n.;]", str(texto or "")):
+        if (termo := termo_proibido(linha)) and not _E_UMA_PROIBICAO.search(_sem_acento(linha)):
+            return termo
+    return None
+
+
+def _sem_termo_proibido(texto: str, onde: str, *, prompt: bool = False) -> None:
+    if termo := (termo_proibido_no_prompt if prompt else termo_proibido)(texto):
         raise ErroConfig(f"{onde} tem \"{termo}\": a retomada não pode prometer, apressar nem falar de valor "
                          "(regras da OAB). Tire esse trecho.")
 
@@ -358,15 +335,21 @@ def _validar(bruto: dict[str, Any], anterior: dict[str, Any] | None = None) -> d
         if modo == "texto" and not texto:
             raise ErroConfig("Passo com texto fixo precisa do texto.")
         _sem_termo_proibido(texto, "O texto fixo do passo")
-        passos.append({"apos_horas": horas, "modo": modo, "instrucao": str(p.get("instrucao") or "").strip()[:1500], "texto": texto})
+        novo = {"apos_horas": horas, "modo": modo, "instrucao": str(p.get("instrucao") or "").strip()[:1500], "texto": texto}
+        if p.get("abordagem"):
+            from app.followup import estrategia
+            if p["abordagem"] not in estrategia.ABORDAGENS:
+                raise ErroConfig("Abordagem de follow-up desconhecida.")
+            novo["abordagem"] = str(p["abordagem"])
+        passos.append(novo)
     if len(passos) > 12:
         raise ErroConfig("No máximo 12 passos de follow-up.")
     horas = [p["apos_horas"] for p in passos]
     if len(set(horas)) != len(horas):
         raise ErroConfig("Dois passos com o mesmo tempo: ajuste a cadência.")
-    _sem_termo_proibido(str(bruto.get("prompt") or ""), "O prompt do follow-up")
+    _sem_termo_proibido(str(bruto.get("prompt") or ""), "O prompt do follow-up", prompt=True)
     for etapa, texto in (bruto.get("por_etapa") or {}).items():
-        _sem_termo_proibido(str(texto or ""), f"O follow-up da etapa {etapa}")
+        _sem_termo_proibido(str(texto or ""), f"O follow-up da etapa {etapa}", prompt=True)
     desistir = bruto.get("desistir") or {}
     limites = _limites(bruto["limites"] if "limites" in bruto else (anterior or {}).get("limites"))
     limpo = {
@@ -374,7 +357,7 @@ def _validar(bruto: dict[str, Any], anterior: dict[str, Any] | None = None) -> d
         "intervalo_minimo_min": max(5, min(1440, int(bruto.get("intervalo_minimo_min", 30)))),
         "etapas": [str(e) for e in bruto.get("etapas") or []],
         "prompt": str(bruto.get("prompt") or "").strip()[:4000] or PROMPT_PADRAO,
-        "por_etapa": {str(k): str(v).strip()[:1500] for k, v in (bruto.get("por_etapa") or {}).items() if str(v).strip()},
+        "por_etapa": {str(k): str(v).strip()[:MAX_PROMPT_DA_ETAPA] for k, v in (bruto.get("por_etapa") or {}).items() if str(v).strip()},
         "passos": sorted(passos, key=lambda p: p["apos_horas"]) or [{"apos_horas": h, "modo": "ia", "instrucao": "", "texto": ""} for h in CADENCIA_PADRAO],
         "modelo_oficial": {k: str(v) for k, v in (bruto.get("modelo_oficial") or {}).items() if k in ("id_modelo", "nome") and v},
         "oficial": {"por_etapa": _por_etapa_oficial(_oficial_bruto(bruto, anterior).get("por_etapa"))},
@@ -431,17 +414,17 @@ def ajustar_ao_horario(momento: datetime, config: Config, semente: str = "") -> 
 
 
 def horario_do_passo(base: datetime, passo: int, config: Config, semente: str = "", *, oficial: bool = False,
-                     minimo: datetime | None = None) -> datetime | None:
+                     minimo: datetime | None = None, fala_do_lead: datetime | None = None) -> datetime | None:
     """Quando sai o passo (0, 1, ...). None se acabaram os passos. `oficial`: número da API oficial (ver
-    antes_da_janela_fechar); `minimo`: não sai antes disso."""
+    antes_da_janela_fechar); `minimo`: não sai antes disso; `fala_do_lead`: de quando conta a janela de 24 h."""
     if passo >= len(config.passos):
         return None
     bruto = base + timedelta(hours=config.passos[passo].apos_horas)
     quando = ajustar_ao_horario(bruto, config, f"{semente}:{passo}")
-    return antes_da_janela_fechar(base, bruto, quando, config, minimo) if oficial else quando
+    return antes_da_janela_fechar(base, bruto, quando, config, minimo, fala_do_lead) if oficial else quando
 
 
-MARGEM_JANELA_MIN = 30          # folga antes das 24 h (a janela conta da última fala do lead, um pouco antes da IA)
+MARGEM_JANELA_MIN = 60          # folga antes das 24 h (a janela conta da última fala do lead, um pouco antes da IA)
 
 
 def no_horario(momento: datetime, config: Config) -> bool:
@@ -450,20 +433,58 @@ def no_horario(momento: datetime, config: Config) -> bool:
 
 
 def antes_da_janela_fechar(base: datetime, bruto: datetime, quando: datetime, config: Config,
-                           minimo: datetime | None = None) -> datetime:
+                           minimo: datetime | None = None, fala_do_lead: datetime | None = None) -> datetime:
     """Número oficial (dono, 13/12): o toque que cairia dentro das 24 h, mas que o horário do escritório empurraria para
     depois delas (e aí sairia como mensagem aprovada, paga e contando no limite de marketing), é puxado para o último
     horário permitido antes da janela fechar. Sem horário permitido entre a última fala e o fim da janela, fica como estava."""
-    limite = base + timedelta(hours=JANELA_OFICIAL_H) - timedelta(minutes=MARGEM_JANELA_MIN)
-    if bruto > limite or quando <= limite:
+    limite = fim_da_janela(min(base, fala_do_lead) if fala_do_lead else base)
+    if bruto > base + timedelta(hours=JANELA_OFICIAL_H) or quando <= limite:
         return quando
-    piso = max(minimo or base, base + timedelta(hours=1))
+    return ultima_vaga(limite, config, max(minimo or base, base + timedelta(hours=1))) or quando
+
+
+def fim_da_janela(fala_do_lead: datetime) -> datetime:
+    """Até quando o número oficial aceita texto escrito pela IA (24 h da última fala do lead, com folga)."""
+    return fala_do_lead + timedelta(hours=JANELA_OFICIAL_H) - timedelta(minutes=MARGEM_JANELA_MIN)
+
+
+def ultima_vaga(limite: datetime, config: Config, piso: datetime) -> datetime | None:
+    """O último horário permitido pelo escritório antes do limite e depois do piso."""
     candidato = limite.replace(second=0, microsecond=0)
     while candidato > piso:
         if no_horario(candidato, config):
             return candidato
         candidato -= timedelta(minutes=15)
-    return quando
+    return None
+
+
+ESPACO_NA_JANELA_H = 6           # entre um toque e o último da janela
+JANELA_FECHANDO_H = 12           # faltando menos que isso, o toque do meio da cadência dá lugar ao último da janela
+
+
+def toque_da_janela(config: Config) -> int | None:
+    """O toque de 22 h do número oficial: o último que a IA ainda escreve antes da janela de 24 h fechar."""
+    return next((i for i in range(len(config.passos) - 1, -1, -1) if 12 < config.passos[i].apos_horas <= JANELA_OFICIAL_H), None)
+
+
+def toque_antes_de_fechar(config: Config, seguinte: int, fala_do_lead: datetime | None, agora: datetime) -> tuple[int, datetime] | None:
+    """Número oficial, dono 20/12 ("aproveitar ao máximo a janela de 24 horas"): quem parou à noite recebe o 1º toque às
+    8 h, e o de 22 h caía na manhã seguinte, com a janela fechada (saía mensagem aprovada ou nada). Se a janela fecha
+    antes, o toque de 22 h sai no último horário permitido do mesmo dia, pulando o do meio (para não ir a 3 toques num
+    dia). None = a cadência normal já cabe."""
+    ultimo = toque_da_janela(config)
+    if ultimo is None or fala_do_lead is None or seguinte > ultimo:
+        return None
+    vaga = ultima_vaga(fim_da_janela(fala_do_lead), config, agora + timedelta(hours=ESPACO_NA_JANELA_H))
+    if vaga is None:
+        return None
+    if seguinte == ultimo:
+        # O horário da cadência (22 h da última resposta da IA), se ainda cabe; senão, a vaga.
+        normal = ajustar_ao_horario(fala_do_lead + timedelta(hours=min(22, config.passos[ultimo].apos_horas)), config)
+        return ultimo, max(agora + timedelta(hours=ESPACO_NA_JANELA_H), normal) if normal <= vaga else vaga
+    # O do meio só fica se couber com folga antes do último.
+    meio = max(ajustar_ao_horario(fala_do_lead + timedelta(hours=config.passos[seguinte].apos_horas), config), agora)
+    return (ultimo, vaga) if vaga - agora < timedelta(hours=JANELA_FECHANDO_H) or vaga - meio < timedelta(hours=ESPACO_NA_JANELA_H) else None
 
 
 def preencher(texto: str, *, nome: str | None) -> str:

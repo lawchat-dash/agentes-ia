@@ -10,7 +10,7 @@ vêm do produto da biblioteca (agentesia_biblioteca_produtos.padrao_followup, ed
 Cada "delay" conta a partir da última mensagem da IA (não é cumulativo), igual a regras.Passo.apos_horas.
 Regras da OAB e da Meta (a partir de 25/11/2026, só para quem ativa ou liga com o padrão daqui em diante): no máximo
 4 toques (os 4 primeiros da cadência do produto; sem cadência no produto, 1 h, 24 h, 72 h e 7 dias; em número da API
-oficial o toque de 24 h vira 20 h, para caber na janela grátis), no máximo 2 para
+oficial o toque de 24 h vira 22 h, o último antes de a janela grátis fechar), no máximo 2 para
 quem nunca respondeu à IA e o penúltimo toque oferece parar (config.followup.limites, ver regras.py).
 Etapas do CRM do catálogo -> etapas do agente: sdr -> sdr e periododegraca (o Weaver espelhava, migração 0126),
 closer -> closer, contrato -> contratos, assinatura -> assinatura. Desqualificado e contrato assinado nunca recebem.
@@ -20,10 +20,13 @@ Nada aqui liga follow-up sozinho: quem chama é a ativação, o botão "Ligar co
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 
 from app.followup import regras
+
+log = logging.getLogger("agentesia.followup")
 
 ETAPAS_DO_CATALOGO = {"sdr": ("sdr", "periododegraca"), "closer": ("closer",), "contrato": ("contratos",),
                       "contratos": ("contratos",), "assinatura": ("assinatura",)}
@@ -95,21 +98,22 @@ def horas_escolhidas(bruto: Any) -> list[float]:
     return horas
 
 
-TOQUE_OFICIAL_H = 20.0
+TOQUE_OFICIAL_H = 22.0
 
 
 def para_numero_oficial(horas: list[float]) -> list[float]:
-    """Número da API oficial (dono, 13/12): o toque entre 20 h e 24 h vira 20 h, para sair escrito pela IA ainda dentro
-    da janela grátis de 24 h em vez de gastar uma mensagem aprovada. Os outros tempos ficam iguais."""
-    ajustadas = [TOQUE_OFICIAL_H if TOQUE_OFICIAL_H < h <= regras.JANELA_OFICIAL_H else h for h in horas]
-    return sorted(dict.fromkeys(ajustadas))
+    """Número da API oficial (dono, 20/12): todo número oficial tem um toque de 22 h, o último que a IA ainda escreve antes
+    de a janela grátis de 24 h fechar. O toque entre 18 h e 24 h vira 22 h; quem não tem nenhum ganha um. Os outros
+    tempos ficam iguais."""
+    ajustadas = [TOQUE_OFICIAL_H if 18 <= h <= regras.JANELA_OFICIAL_H else h for h in horas]
+    return sorted({*ajustadas, TOQUE_OFICIAL_H})
 
 
 def config_do_produto(catalogo: dict[str, Any] | None, *, ativo: bool, horas: list[float] | None = None,
                       oficial: bool = False) -> dict[str, Any]:
     """config.followup do agente a partir do padrão do produto (já validada por regras.validar). `horas`: a cadência
     escolhida na ativação (já conferida por horas_escolhidas); sem ela vale a do produto/sistema. `oficial`: o número
-    do agente é da API oficial (o toque de 24 h vira 20 h, ver para_numero_oficial)."""
+    do agente é da API oficial (o toque de 24 h vira 22 h, ver para_numero_oficial)."""
     padrao = _obj((catalogo or {}).get("padrao_followup"))
     horas = list(horas) if horas else (cadencia_do_produto(padrao) or list(regras.CADENCIA_PADRAO))[:regras.MAX_TOQUES_PADRAO]
     if oficial:
@@ -121,10 +125,13 @@ def config_do_produto(catalogo: dict[str, Any] | None, *, ativo: bool, horas: li
         for codigo in ETAPAS_DO_CATALOGO.get(str(estagio), ()):
             if item.get("habilitado_padrao") is not False and item.get("habilitado_padrao") not in ("false", "False", 0):
                 etapas.append(codigo)
-            # Prompt do produto com termo proibido (regras.TERMOS_PROIBIDOS) fica de fora em vez de barrar a ativação:
-            # vale o prompt geral do follow-up para essa etapa.
-            if str(item.get("prompt") or "").strip() and not regras.termo_proibido(str(item["prompt"])):
-                por_etapa[codigo] = str(item["prompt"]).strip()
+            # Prompt do produto que MANDA prometer (regras.TERMOS_PROIBIDOS fora de uma proibição) fica de fora em vez de
+            # barrar a ativação: vale o prompt geral do follow-up para essa etapa, e o log diz qual foi.
+            if texto := str(item.get("prompt") or "").strip():
+                if termo := regras.termo_proibido_no_prompt(texto):
+                    log.warning("prompt de follow-up da etapa %s descartado: tem \"%s\"", estagio, termo)
+                    continue
+                por_etapa[codigo] = texto
     # Nenhuma etapa marcada no produto = todas as de conversa (regras.Config.vale_para com etapas vazias).
     return regras.validar({
         "ativo": ativo, "etapas": list(dict.fromkeys(etapas)), "por_etapa": por_etapa,
