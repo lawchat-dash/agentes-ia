@@ -174,8 +174,10 @@ export function TelaExecucoes() {
 
   // Sem cópia guardada: o endereço muda a cada minuto, a cópia nunca servia e, com a tela aberta, as 150 vagas enchiam dela
   // e tiravam as das outras telas (que voltavam a abrir no esqueleto).
-  const { dados, erro, carregando, recarregar } = useCarregar<Lista>(caminho, [], { guardar: false });
-  const { dados: resumo, recarregar: recarregarResumo } = useCarregar<Resumo>(`/admin/execucoes/resumo?${filtrosApi}`, [], { guardar: false });
+  // Os filtros sem o minuto: uma falha passageira na virada do minuto não apaga a lista nem os contadores.
+  const filtro = [conta, agente, busca, status, troca, periodo, de, ate].join("|");
+  const { dados, erro, carregando, recarregar } = useCarregar<Lista>(caminho, [], { guardar: false, filtro: `${filtro}|${pagina}` });
+  const { dados: resumo, recarregar: recarregarResumo } = useCarregar<Resumo>(`/admin/execucoes/resumo?${filtrosApi}`, [], { guardar: false, filtro });
   const { dados: filtros } = useCarregar<Filtros>("/admin/execucoes/filtros");
   const agentes = (filtros?.agentes ?? []).filter((a) => !conta || a.id_escritorio === conta);
 
