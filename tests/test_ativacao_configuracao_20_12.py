@@ -157,7 +157,20 @@ async def test_numero_de_teste_invalido_nao_deixa_agente_criado(ambiente):  # no
     cliente, _simulada, email_admin, banco = ambiente
     await _entrar(cliente, email_admin, "senha-admin-123")
     _esc, h, zapi, _oficial = await _escritorio(cliente, banco._pool, "Inválido", "token-bom-" + uuid.uuid4().hex[:8])
-    corpo = {"nome": "Júlia", "id_canal": zapi["id"], "numeros_teste": ["123"]}
+    corpo = {"nome": "Júlia", "id_canal": zapi["id"], "numeros_teste": ["98888-7777"]}
     assert (await cliente.post("/api/agentes", headers=h, json=corpo)).status_code == 400
     assert (await cliente.get("/api/agentes", headers=h)).json() == []
     assert (await cliente.post("/api/agentes", headers=h, json={**corpo, "numeros_teste": ["(11) 98888-7777"]})).status_code == 200
+
+
+async def test_conta_cancelada_nao_entra_com_senha(ambiente):  # noqa: F811
+    cliente, _simulada, email_admin, banco = ambiente
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    esc, h, _zapi, _oficial = await _escritorio(cliente, banco._pool, "Cancelada", "token-bom-" + uuid.uuid4().hex[:8])
+    email = f"gestor-{uuid.uuid4().hex[:6]}@x.com"
+    criado = (await cliente.post("/api/escritorio/usuarios", headers=h, json={"email": email, "nome": "Gestor"})).json()
+    corpo = {"email": email, "senha": criado["senha_provisoria"]}
+    assert (await cliente.post("/api/entrar", json=corpo)).status_code == 200
+    await banco._pool.execute("update agentesia_escritorios set situacao = 'encerrado' where id = $1::uuid", esc)
+    r = await cliente.post("/api/entrar", json=corpo)
+    assert r.status_code == 403 and "cancelada" in r.json()["detail"]
