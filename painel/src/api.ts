@@ -19,6 +19,9 @@ export function escritorioEscolhido(): string | null {
 }
 
 export function escolherEscritorio(id: string | null): void {
+  // Trocou de conta: a resposta que ainda está a caminho é da conta anterior e não pode ser guardada como desta (a chave
+  // da cópia é montada quando ela chega).
+  if (id !== escritorioEscolhido()) geracao += 1;
   try {
     if (id) localStorage.setItem(CHAVE_ESCRITORIO, id);
     else localStorage.removeItem(CHAVE_ESCRITORIO);
@@ -41,6 +44,7 @@ export function visaoEscolhida(): Visao {
 }
 
 export function escolherVisao(v: Visao): void {
+  if (v !== visaoEscolhida()) geracao += 1;                 // idem: a resposta a caminho é da visão anterior
   try {
     if (v === "lawchat") sessionStorage.removeItem(CHAVE_VISAO);
     else sessionStorage.setItem(CHAVE_VISAO, v);

@@ -119,10 +119,14 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
   const painelRef = useRef<HTMLDivElement>(null);
   const [posicao, setPosicao] = useState<{ top: number; right: number } | null>(null);
 
+  const contaAtual = useRef(escritorio);
+  contaAtual.current = escritorio;
   const carregar = useCallback(async () => {
     const geracao = geracaoAtual();
+    const conta = contaAtual.current;
     try {
       const r = await api<Resposta>(CAMINHO_SINO);
+      if (conta !== contaAtual.current) return;             // a equipe LawChat trocou de conta: este é o sino da anterior
       guardarResposta(CAMINHO_SINO, r, geracao);
       setDados(r);
     } catch { /* sino fica como estava */ }
