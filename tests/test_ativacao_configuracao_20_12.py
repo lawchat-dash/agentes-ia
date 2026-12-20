@@ -138,3 +138,16 @@ async def test_token_recusado_nao_derruba_a_conta_conectada(ambiente, monkeypatc
     assert r.status_code == 400 and "continua em uso" in r.json()["detail"]
     assert await segredo("zapsign") == zap
     assert (await cliente.get("/api/integracoes", headers=h)).json()["integracoes"]["zapsign"]["situacao"] == "ok"
+
+
+async def test_trocar_o_painel_do_crm_nao_deixa_as_colunas_do_antigo(ambiente):  # noqa: F811
+    cliente, _simulada, email_admin, banco = ambiente
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    esc, h, _zapi, _oficial = await _escritorio(cliente, banco._pool, "Painel", "token-bom-" + uuid.uuid4().hex[:8])
+    await banco._pool.execute(
+        """insert into agentesia_integracoes (id_escritorio, tipo, situacao, config) values ($1::uuid, 'crm', 'ok',
+           '{"id_painel": "painel-velho", "etapas_por_tipo": {"SDR": "v1", "COMERCIAL": "v2", "CONTRATO": "v3"}}')""", esc)
+    assert (await cliente.put("/api/integracoes/crm", headers=h, json={"id_painel": "nao-existe"})).status_code == 404
+    r = await cliente.put("/api/integracoes/crm", headers=h, json={"id_painel": "painel-1", "titulo_painel": "Comercial"})
+    assert r.status_code == 200, r.text
+    assert r.json()["config"]["etapas_por_tipo"] == {"SDR": "s1", "COMERCIAL": "s2"}

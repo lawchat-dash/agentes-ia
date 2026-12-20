@@ -1313,7 +1313,19 @@ async def equipes_helena(pedido: Request, recarregar: bool = False, ctx: Context
 async def salvar_crm(dados: ConfigCrm, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     repo = _repo(pedido)
     antes = await repo.integracao(ctx.escritorio(), "crm")
-    config = {"id_painel": dados.id_painel, "titulo_painel": dados.titulo_painel}
+    config: dict[str, Any] = {"id_painel": dados.id_painel, "titulo_painel": dados.titulo_painel}
+    crm_antes = (antes or {}).get("config") or {}
+    if crm_antes.get("etapas_por_tipo") and str(crm_antes.get("id_painel") or "") != dados.id_painel:
+        # Outro painel: as colunas ligadas aos tipos eram do painel antigo, e a IA seguia mandando o card para elas. Liga as
+        # do painel novo pelo nome (o mesmo palpite do onboarding); as que faltarem ficam para marcar em Primeiros passos.
+        from app.gestao import sincronizar_conta
+        paineis = await _consulta_helena(pedido, ctx.escritorio(), "paineis", lambda h: h.paineis(), recarregar=True)
+        painel = next((p for p in paineis if str(p.get("id")) == dados.id_painel), None)
+        if not painel:
+            raise HTTPException(404, "Painel não encontrado no CRM desta conta. Leia os painéis de novo.")
+        config.update(etapas_por_tipo=sincronizar_conta.mapear_etapas(painel), etapas_sem_uso=[])
+        await sincronizar_conta.salvar_dados_helena(repo.pool, ctx.escritorio(), ids={
+            "id_painel": dados.id_painel, "etapas_por_tipo": config["etapas_por_tipo"]})
     integracao = await repo.salvar_integracao(ctx.escritorio(), "crm", situacao="ok", config=config)
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(),
                                    tabela="agentesia_integracoes", id_registro=integracao["id"], acao="alterou",
