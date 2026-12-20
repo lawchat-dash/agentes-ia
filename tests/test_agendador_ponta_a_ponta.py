@@ -166,7 +166,9 @@ async def test_numero_comum_avulsa_e_sequencia_cortada_pela_resposta(mundo):
     assert (await motor.rodada())["enviadas"] == 1 and h.enviados()[-1]["text"] == "Passo 1"
     # o lead responde: webhook da Helena
     webhook = {"eventType": "MESSAGE_RECEIVED", "content": {"id": "in-1", "companyId": mundo["conta"], "sessionId": "s-comum",
-               "direction": "FROM_HUB", "type": "TEXT", "text": "Oi! Já separei os documentos", "timestamp": AGORA().isoformat(),
+               "direction": "FROM_HUB", "type": "TEXT", "text": "Oi! Já separei os documentos",
+               # 1 s à frente: o relógio do banco local oscila frações de milissegundo e o teste falhava às vezes
+               "timestamp": (AGORA() + timedelta(seconds=1)).isoformat(),
                "details": {"from": "5511988887777", "to": "5511900000000"}}}
     r = await c.post(f"/webhook/{esc}", params={"segredo": segredo_do_escritorio(esc, "agendador")}, json=webhook)
     assert r.json()["feito"] == "resposta" and r.json()["paradas"] == 1
