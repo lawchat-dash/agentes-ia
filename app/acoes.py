@@ -1152,6 +1152,9 @@ class Executor:
         reserva = await servico.reservar(self._pool, id_escritorio=contexto["id_escritorio"], id_lead=str(lead["id"]),
                                          dados=valido, hash_dados=hash_dados, limite=int(config.get("limite_versoes") or 3),
                                          id_acao=str(dados["_id_acao"]))
+        if reserva.decisao == "mesmo" and await servico.gerado_por(self._pool, reserva.id_contrato, dados.get("_id_acao")):
+            # Foi esta mesma ação que gerou e ela caiu antes de mandar o link e mover o lead: termina daqui.
+            return await self._depois_de_gerar(contexto, lead, config, reserva, reserva.link_atual, retomando=True)
         if reserva.decisao == "mesmo":
             await self._mensagem_ao_lead(contexto, lead, f"{chave_base}:mesmo", cdados.texto(config, "mesmo_link", link=reserva.link_atual))
             return {"situacao": "mesmo_link", "versao": reserva.versao}
@@ -1188,7 +1191,17 @@ class Executor:
                                     id_modelo=modelo["id_modelo"])
         link = await self._pool.fetchval("select link from agentesia_contratos where id = $1::uuid", reserva.id_contrato) \
             or documento.link
-        await servico.cancelar_lembretes(self._pool, str(lead["id"]))
+        return await self._depois_de_gerar(contexto, lead, config, reserva, link)
+
+    async def _depois_de_gerar(self, contexto: dict[str, Any], lead: dict[str, Any], config: dict[str, Any], reserva: Any,
+                               link: str | None, retomando: bool = False) -> dict[str, Any]:
+        """Contrato criado na ZapSign: cancela a versão antiga, manda o link, move o lead para 'assinatura', dispara as
+        automações e agenda os lembretes. Tudo com chave única: rodar de novo depois de uma queda só completa o que faltou."""
+        from app.contrato import dados as cdados
+        from app.contrato import servico
+
+        if not retomando:                                # na retomada cancelaria os lembretes desta própria versão
+            await servico.cancelar_lembretes(self._pool, str(lead["id"]))
         if config.get("cancelar_versao_anterior", True):
             # A versão substituída continuava assinável na ZapSign: cancela depois de gravar a nova (fila, sem avisar o lead).
             for antiga in await servico.versoes_para_cancelar(self._pool, id_lead=str(lead["id"]),
@@ -1386,11 +1399,18 @@ class Executor:
         para_ia = self._leitura_para_ia(leitura, config)
         base = f"{lead['id']}:assinatura:{contrato['id']}"
         if situacao == "assinado":
+            # Os efeitos abaixo são ~15 gravações. Se o banco ou o servidor caísse no meio, a nova tentativa via o contrato
+            # já assinado e parava: ficavam faltando a confirmação ao lead, a nota, o resumo ou o aviso à equipe. A marca na
+            # própria ação faz a nova tentativa terminar (cada efeito tem chave única: o que já entrou não repete).
+            retomando = bool(dados.get("assinando"))
+            if contrato["situacao"] != "assinado" and not retomando:
+                await self._pool.execute("update agentesia_acoes set dados = dados || '{\"assinando\": true}'::jsonb where id = $1",
+                                         dados["_id_acao"])
             primeira = await servico.marcar_assinado(
                 self._pool, id_contrato=str(contrato["id"]), lead_assinou_em=quem.assinou_em if quem else None,
                 concluido=documento.status == "signed", arquivo=documento.arquivo_assinado,
                 signatarios=[{"nome": a.nome, "status": a.status, "assinou_em": a.assinou_em, "lead": a is quem}
-                             for a in documento.assinantes])
+                             for a in documento.assinantes]) or retomando
             if not primeira:
                 if verificacao:
                     await self._mensagem_ao_lead(contexto, lead, f"{base}:ja:{dados['_id_acao']}", cdados.texto(config, "ja_assinado"))

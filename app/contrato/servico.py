@@ -97,6 +97,14 @@ async def versoes_para_cancelar(pool: asyncpg.Pool, *, id_lead: str, id_contrato
     return [dict(x) for x in linhas]
 
 
+async def gerado_por(pool: asyncpg.Pool, id_contrato: str | None, id_acao: Any) -> bool:
+    """O contrato foi gerado por esta mesma ação (nova tentativa de uma geração que caiu depois de criar o documento)?"""
+    if not id_contrato or id_acao is None:
+        return False
+    return bool(await pool.fetchval("select id_acao = $2::uuid from agentesia_contratos where id = $1::uuid",
+                                    id_contrato, str(id_acao)))
+
+
 async def geracao_obsoleta(pool: asyncpg.Pool, id_acao: Any) -> bool:
     """Uma geração que voltou tarde (esperava nova tentativa) e já tem um pedido MAIS NOVO de contrato para o mesmo lead
     (o lead corrigiu um dado): gerar agora mandaria um link com os dados velhos por cima da correção."""
