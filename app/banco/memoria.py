@@ -457,6 +457,9 @@ class RepositorioMemoria:
     async def cancelar_followups(self, id_lead, motivo) -> None:
         self.__dict__.setdefault("followups", []).append(("cancelar", id_lead, motivo))
 
+    async def followup_no_dia_combinado(self, id_lead, quando, depois_de) -> None:
+        self.__dict__.setdefault("followups", []).append(("outro_dia", id_lead, quando))
+
     async def adiar_followups(self, id_lead, horas, depois_de) -> None:
         self.__dict__.setdefault("followups", []).append(("adiar", id_lead, horas))
 

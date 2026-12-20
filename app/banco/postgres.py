@@ -1012,6 +1012,10 @@ class RepositorioPostgres:
                                   and x.chave_unica = $1::text || ':nunca_respondeu_saiu:' || g.marca)
                 order by g.criado_em desc limit 1""", id_lead)
 
+    async def followup_no_dia_combinado(self, id_lead, quando, depois_de) -> None:
+        from app.followup import servico
+        await servico.no_dia_combinado(self._pool, id_lead, quando, depois_de)
+
     async def adiar_followups(self, id_lead, horas, depois_de) -> None:
         from app.followup import servico
         await servico.adiar(self._pool, id_lead, horas, depois_de)

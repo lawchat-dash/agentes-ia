@@ -24,6 +24,7 @@ from app.banco.tipos import MOTIVO_ARQUIVADO, Agente, Canal, Escritorio, Lead, R
 from app.canal import filtro
 from app.canal.helena import ClienteHelena, ErroHelena, Evento, _encaminhada, ler_webhook, normalizar_telefone
 from app import automacoes
+from app.followup import regras as followup_regras
 from app import ia_controle
 from app import tempos
 from app import consumo
@@ -477,8 +478,12 @@ class Atendimento:
         base = agora()
         await self.repo.agendar_followup(id_lead, base)
         pausa = saida.contexto.get("pausa_temporaria") or {}
-        if pausa.get("horas") and (adiar := getattr(self.repo, "adiar_followups", None)):
-            await adiar(id_lead, float(pausa["horas"]), base)
+        horas = float(pausa.get("horas") or 0)
+        if horas >= followup_regras.HORAS_OUTRO_DIA and (marcar := getattr(self.repo, "followup_no_dia_combinado", None)):
+            # Dono, 19/12: pediu outro dia = follow-up futuro; pula os toques curtos e sai o de 24 h, no dia combinado.
+            await marcar(id_lead, base + timedelta(hours=horas), base)
+        elif horas and (adiar := getattr(self.repo, "adiar_followups", None)):
+            await adiar(id_lead, horas, base)
 
     # ------------------------------------------------------------------ lead suspeito (app/canal/suspeito.py)
     async def _barrar_lead_suspeito(self, escritorio: Escritorio, agente: Agente | None, lead: Lead,

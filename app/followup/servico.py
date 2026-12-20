@@ -134,6 +134,21 @@ async def adiar(pool: asyncpg.Pool, id_lead: str, horas: float, depois_de: datet
     return int(resultado.split()[-1])
 
 
+async def no_dia_combinado(pool: asyncpg.Pool, id_lead: str, quando: datetime, depois_de: datetime) -> datetime | None:
+    """Dono, 19/12: o lead pediu para falar em outro dia ("segunda", "daqui uns dias"). O follow-up pendente pula os toques
+    curtos: vira o de 24 h, no dia combinado (no expediente). Os seguintes contam a partir dele (_proximo)."""
+    async with pool.acquire() as conexao, conexao.transaction():
+        lead = await _contexto_do_lead(conexao, id_lead)
+        if not lead:
+            return None
+        config = regras.Config.de(lead["config_agente"].get("followup"))
+        momento = regras.ajustar_ao_horario(quando, config, str(id_lead))
+        return await conexao.fetchval(
+            """update agentesia_followups set passo = $2, agendado_para = $3, base = greatest(base, $4)
+               where id_lead = $1::uuid and situacao = 'pendente' returning agendado_para""",
+            id_lead, regras.passo_de_outro_dia(config), momento, depois_de)
+
+
 def _lista(valor: Any) -> list[Any]:
     """jsonb de agentesia_followups.mensagens (lista, ou texto JSON) como lista."""
     if isinstance(valor, str):
@@ -274,6 +289,7 @@ async def _agendar(pool: asyncpg.Pool, id_lead: str, base: datetime) -> datetime
         quando = regras.horario_do_passo(base, 0, config, str(id_lead), oficial=lead["tipo_canal"] == "oficial")
         if quando is None:
             return None
+        passo = 0
         maior = max((p.apos_horas for p in config.passos), default=0)
         if pausa_antes and pausa_antes > quando + timedelta(hours=maior) and _SO_CORTESIA.match(regras._sem_acento(ultima or "").strip()):
             quando = pausa_antes            # pausa pedida pelo lead continua: só cortesia depois dela
@@ -281,9 +297,12 @@ async def _agendar(pool: asyncpg.Pool, id_lead: str, base: datetime) -> datetime
             # 14/12 (Elson, b365da17): "Vou abrir na hora do almoço" (pausa de 4 h) + "Ok" e o follow-up voltou para 1 h
             # depois (a regra acima só guarda pausa mais longa que a cadência). Pausa curta também vale até o fim.
             quando = fim_da_pausa
+            if quando - base >= timedelta(hours=regras.HORAS_OUTRO_DIA - 1):
+                passo = regras.passo_de_outro_dia(config)     # "segunda a gente fala" + "ok": continua o de 24 h, na segunda
+                quando = regras.ajustar_ao_horario(quando, config, str(id_lead))
         await conexao.execute(
             """insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para)
-               values ($1, $2, $3, 0, $4, $5)""", lead["id_escritorio"], lead["id"], lead["id_agente"], base, quando)
+               values ($1, $2, $3, $6, $4, $5)""", lead["id_escritorio"], lead["id"], lead["id_agente"], base, quando, passo)
         return quando
 
 

@@ -558,6 +558,15 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str
     apresentados (antes deles não se pede a ficha)."""
     from app.cerebro import insistencia
 
+    combinado = _combinado_de_voltar(historico)
+    if (etapa or "sdr") in ("sdr", "periododegraca", "closer") and _equipe_ja_propos(historico):
+        # Na coleta do contrato a pergunta pendente é o próximo dado: aí vale a regra normal.
+        return ("(sistema) " + combinado + "A equipe do escritório já explicou os honorários ou já propôs a formalização nesta conversa: "
+                "retome a proposta dela, com leveza (se a pessoa conseguiu pensar e se quer seguir). NÃO volte às perguntas "
+                "do começo do roteiro (data do acidente, profissão, carteira) e não aja como se ela tivesse respondido.")
+    if combinado:
+        return ("(sistema) " + combinado + "Depois, continue o roteiro pelo ponto em que a conversa parou, com UMA pergunta "
+                "que a pessoa ainda não respondeu.")
     pendente = pergunta_pendente(historico)
     linhas = []
     esgotada = insistencia.pergunta_esgotada(historico)
@@ -599,6 +608,32 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None) -> str
                       + ("Retome a pergunta pendente." if pendente else
                          "Retome pelo primeiro passo do seu roteiro: ofereça explicar como o benefício funciona."))
     return "(sistema) " + " ".join(linhas) if linhas else ""
+
+
+# O que a IA diz quando combina de voltar (turno.LINHA_OUTRO_DIA).
+_VOU_CHAMAR = re.compile(r"\b(?:te cham\w+|volto a (?:te )?(?:chamar|falar)|retomo com voce|retomamos|falamos|voltamos a)\b")
+
+
+def _combinado_de_voltar(historico: list[dict[str, Any]]) -> str:
+    """Dono, 19/12: no dia combinado, a retomada lembra o combinado. Só quando nada foi mandado depois dele (a resposta
+    curta a um "ok" não conta)."""
+    casa = next((str(m.get("texto") or "") for m in reversed(historico or []) if m.get("autor") != "lead"
+                 and not re.fullmatch(r"\W*(?:combinado|de nada|por nada|ate (?:la|mais|logo))?\W*", _normal(m.get("texto")))), "")
+    if not any(m.get("autor") == "lead" for m in historico or []) or "?" in casa or len(casa) > 200 \
+            or not _VOU_CHAMAR.search(_normal(casa)):
+        return ""
+    return ("A pessoa pediu para conversar em outro dia e você ficou de chamar: é agora. Comece lembrando o combinado, com "
+            "leveza (\"Oi, João! Como combinamos, voltei para a gente continuar.\"), sem cobrar e sem dizer que ela sumiu. ")
+
+
+_PROPOSTA_DA_EQUIPE = re.compile(r"\b(?:formaliz\w*|honorarios?|assinar o contrato|assinatura d[oa])\b")
+
+
+def _equipe_ja_propos(historico: list[dict[str, Any]]) -> bool:
+    """19/12 (Sousa & Costa 9687e620): a equipe já falava da formalização e os toques seguintes da IA perguntaram o mês do
+    acidente e a profissão."""
+    return any(m.get("autor") in ("humano", "atendente", "equipe") and _PROPOSTA_DA_EQUIPE.search(_normal(m.get("texto")))
+               for m in (historico or [])[-20:])
 
 
 def conversa_em_texto(historico: list[dict[str, Any]]) -> str:

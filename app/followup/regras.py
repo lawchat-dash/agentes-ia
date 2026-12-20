@@ -396,6 +396,15 @@ def _oficial_bruto(bruto: dict[str, Any], anterior: dict[str, Any] | None) -> di
     return valor if isinstance(valor, dict) else {}
 
 
+HORAS_OUTRO_DIA = 20            # pausa pedida a partir disto é "outro dia" (amanhã = 20 h)
+
+
+def passo_de_outro_dia(config: Config) -> int:
+    """O toque de 24 h da cadência (há contas com 20 h): é ele que sai quando o lead pediu para falar outro dia. Sem um
+    assim, o último."""
+    return next((i for i, p in enumerate(config.passos) if p.apos_horas >= HORAS_OUTRO_DIA), max(0, len(config.passos) - 1))
+
+
 def ajustar_ao_horario(momento: datetime, config: Config, semente: str = "") -> datetime:
     """Leva o horário para dentro do expediente. Fora dele, vai para a próxima abertura com alguns minutos de
     espalhamento (pela semente), para não mandar tudo no mesmo segundo."""

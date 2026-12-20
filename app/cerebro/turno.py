@@ -818,6 +818,10 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             and not extracao.intencoes.get("pausa_temporaria"):
         extracao.intencoes["pausa_temporaria"] = True
         saida.intencoes = extracao.intencoes
+    if _combinou_outro_dia(entrada) or _pediu_outro_dia(entrada.novas, entrada.historico):
+        extracao.intencoes["pausa_temporaria"] = True
+        saida.intencoes = extracao.intencoes
+        saida.contexto["combinou_outro_dia"] = True
     if extracao.intencoes.get("pediu_para_parar") and _para_e_pra_quem(entrada.novas):
         extracao.intencoes["pediu_para_parar"] = False
         saida.intencoes = extracao.intencoes
@@ -1330,7 +1334,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_cpf)
     _contato_da_titular(entrada, saida)
     if _equipe_falou_por_ultimo(entrada):
-        linhas.append("\n" + LINHA_DEPOIS_DA_EQUIPE)
+        linhas.append("\n" + LINHA_DEPOIS_DA_EQUIPE + " " + PONTO_DA_EQUIPE)
+    elif _equipe_conduziu_ha_pouco(entrada):
+        linhas.append("\n" + LINHA_EQUIPE_HA_POUCO + " " + PONTO_DA_EQUIPE)
     retomada = str(entrada.fatos_sistema.get("retomada_agendada") or "").strip()
     if retomada:
         linhas.append(f"\n(sistema) Retomada agendada para {retomada}")
@@ -1346,16 +1352,18 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_ANUNCIO_DE_NOVO)
     if _comeco_sem_leitura(entrada):
         linhas.append("\n" + LINHA_ABERTURA_SEM_LEITURA)
+    if saida.contexto.get("recusou_dados_agora"):
+        linhas.append("\n" + LINHA_RECUSOU_DADOS)
     if saida.intencoes.get("pausa_temporaria"):
         # BPC P18 / Autismo P38: pausa com volta. A IA responde uma vez, o lead segue aberto e o follow-up fica
         # PAUSA_TEMPORARIA_HORAS para depois (o pipeline lê saida.contexto["pausa_temporaria"] ao agendar).
-        linhas.append("\n" + (LINHA_PAUSA_VOLTA_DEPOIS if _sai_e_volta_depois(entrada.novas) else LINHA_PAUSA_TEMPORARIA))
-        horas = horas_da_pausa(entrada.novas, entrada.agora)
+        outro_dia = bool(saida.contexto.get("combinou_outro_dia"))
+        linhas.append("\n" + (LINHA_OUTRO_DIA if outro_dia else LINHA_PAUSA_VOLTA_DEPOIS
+                              if _sai_e_volta_depois(entrada.novas) else LINHA_PAUSA_TEMPORARIA))
+        horas = _horas_ate_o_dia(entrada) if outro_dia else horas_da_pausa(entrada.novas, entrada.agora)
         saida.contexto["pausa_temporaria"] = {"horas": horas}
-        if _pediu_outro_dia(entrada.novas, entrada.historico) and etapa in ("sdr", "closer", "periododegraca"):
+        if outro_dia and etapa in ("sdr", "closer", "periododegraca"):
             saida.contexto["so_despedida"] = True
-            linhas.append("\n(sistema) O lead pediu para continuar em outro dia: só combine isso com ele, em 1 frase, sem "
-                          "pergunta do roteiro e sem próximo passo.")
         prazo = f"{horas // 24} dias" if horas >= 48 else f"{horas} horas"
         saida.eventos.append(_evento("pausa_temporaria", "info", "lead",
                                      f"O lead pediu um tempo: o follow-up fica {prazo} para depois e a conversa segue "
@@ -1499,7 +1507,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("honorarios_antes_de_contratos", sem_honorarios))   # na insistência, fica no Closer
         # Anúncio de outro produto: a resposta é passagem para a equipe (acolhe e avisa), sem pergunta no fim.
         # 11/12 (Elson): mensagens cruzadas, a pergunta da IA acabou de sair; terminar sem outra pergunta é o certo.
-        if not do_lead.get("outro_produto") and not entrada.novas_antes_da_pergunta and _sem_pergunta_no_fim(
+        # 19/12: quem pediu um tempo recebe a despedida curta; cobrar a pergunta aqui desfazia a resposta certa da IA.
+        if not do_lead.get("outro_produto") and not entrada.novas_antes_da_pergunta \
+                and not saida.intencoes.get("pausa_temporaria") and _sem_pergunta_no_fim(
                 mensagens, etapa, destino, str(resposta.get("ferramenta") or ""), saida.fatos_depois, entrada.novas):
             guardas.append(_Guarda("sem_pergunta_no_fim",
                                    "A resposta terminou sem pergunta e a conversa para aí. Termine com UMA pergunta curta "
@@ -1827,7 +1837,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                    "Você disse que enviou (ou está enviando) um áudio, vídeo, link, contrato ou e-mail, mas "
                                    "nada foi enviado nesta resposta. Ou mande a mídia do roteiro agora (o link exato), ou "
                                    "tire essa frase. Nunca diga que mandou algo por e-mail."))
-        if not retomada and any(_MARCOU_HORA.search(normalizar_texto(t)) for t in textos_turno):
+        # 19/12: quem pediu outro dia tem o follow-up marcado para ele (pipeline._agendar_followup); prometer o dia vale.
+        if not retomada and not saida.contexto.get("combinou_outro_dia") and any(_MARCOU_HORA.search(normalizar_texto(t)) for t in textos_turno):
             guardas.append(_Guarda("hora_de_retomada", ORIENTACAO_HORA_DE_RETOMADA))
         if _prometeu_chamar_outro(textos_turno):
             guardas.append(_Guarda("prometeu_chamar_outro", ORIENTACAO_CHAMAR_OUTRO))     # leve: nunca pausa
@@ -2124,6 +2135,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("pergunta_pendente_do_audio", "info", "lawchat",
                                      "O áudio do lead não abriu e a IA ia pular a pergunta pendente; ela foi refeita.",
                                      etapa=etapa))
+    if saida.contexto.get("combinou_outro_dia") and destino != "desqualificado":
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        # Sem o áudio da etapa também (Sousa & Costa 6d9055fb: pediu segunda-feira e recebeu a explicação na hora).
+        mensagens = [m for m in _sem_as_perguntas(mensagens) if m.get("tipo") == "texto"] \
+            or [{"tipo": "texto", "texto": DESPEDIDA_OUTRO_DIA}]
+    elif saida.contexto.get("recusou_dados_agora") and not destino:
+        mensagens = _sem_pedir_dados(entrada, saida, mensagens, etapa)
     if saida.contexto.get("so_despedida") and destino != "desqualificado":
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
@@ -3448,6 +3467,25 @@ LINHA_DEPOIS_DA_EQUIPE = (
     "exemplo, outro benefício que ela ofereceu).")
 
 
+# 19/12 (Sousa & Costa 9687e620): o aviso acima só valia na 1ª resposta depois da equipe. A equipe já tinha explicado os
+# honorários e proposto a formalização; na 2ª resposta o aviso sumiu e a IA voltou a "Em que mês e ano aconteceu?".
+LINHA_EQUIPE_HA_POUCO = (
+    "(sistema) A equipe do escritório atendeu esta conversa há pouco (as mensagens de \"atendente\"). Continue o que ela "
+    "estava fazendo, sem se apresentar e sem recomeçar.")
+PONTO_DA_EQUIPE = (
+    "O ponto em que a equipe deixou a conversa vale mais que a ordem do seu roteiro: se ela já explicou honorários ou já "
+    "propôs a formalização, não volte às perguntas do começo do roteiro; retome a proposta dela. Se ela só cumprimentou "
+    "ou fez uma pergunta, siga o roteiro normalmente.")
+EQUIPE_HA_POUCO_FALAS = 15
+
+
+def _equipe_conduziu_ha_pouco(entrada: Entrada) -> bool:
+    """A equipe falou de verdade (fora a saudação automática) nas últimas EQUIPE_HA_POUCO_FALAS mensagens."""
+    return any(m.get("autor") == "atendente"
+               and not _SAUDACAO_AUTOMATICA_DA_EQUIPE.search(normalizar_texto(str(m.get("texto") or "")))
+               for m in (entrada.historico or [])[-EQUIPE_HA_POUCO_FALAS:])
+
+
 def _equipe_falou_por_ultimo(entrada: Entrada) -> bool:
     # 11/12 (lead 42258a95): a boas-vindas automática do WhatsApp do escritório ("Pode me mandar um áudio explicando sua
     # situação!") contava como a equipe e a IA respondeu "Claro, posso te enviar áudio sim" a quem só pediu informação.
@@ -3570,6 +3608,63 @@ def _so_texto_de_anuncio(entrada: Entrada) -> bool:
         return False
     novas = [normalizar_texto(str(t or "")) for t in entrada.novas if str(t or "").strip()]
     return bool(novas) and all(_TEXTO_DE_ANUNCIO.match(t) and len(t) <= 120 for t in novas)
+
+
+# 19/12 (dono, conferência da volta depois da equipe): a IA respondia certo ("Combinado, pode me chamar daqui a alguns
+# dias") e o motor mandava pôr uma pergunta do roteiro. Antônio (Sousa & Costa 9687e620): "Vou aguasdar uhs dias" e "Sim"
+# a "Posso retomar com você daqui a alguns dias?"; Sidney (Paloma eba454ba): "Podemos falar segunda-feira, aí marcar um
+# horário". Nos três, a resposta certa é combinar e parar.
+_UM_DIA_DITO = (r"(?:(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:\W+feira)?(?!\W+(?:vez|cirurgia|parcela|via|opcao|pergunta|"
+                r"pericia|queda|pessoa|parte))|amanha|semana que vem|proxima semana|outro dia|(?:uns|alguns) dias)")
+_CONVERSAR = r"(?:fal(?:a|ar|amos)|convers(?:a|ar|amos)|volt(?:a|ar|amos) a (?:falar|conversar))"
+_OUTRO_DIA = re.compile(
+    r"\b(?:podemos|vamos|prefiro|melhor|a gente(?:\W+pode)?|pode ser|da (?:pra|para)|quero|queria)\W+(?:\w+\W+){0,2}?" + _CONVERSAR
+    + r"\W+(?:\w+\W+){0,3}?" + _UM_DIA_DITO + r"\b|\b" + _UM_DIA_DITO + r"\W+(?:\w+\W+){0,2}?" + _CONVERSAR
+    + r"\b|\bvou (?:esperar|agu\w*ar)\W+(?:\w+\W+){0,2}?dias\b")
+_OFERTA_DE_RETOMAR = re.compile(r"\b(?:retom\w+|te cham\w+|volt\w+ a falar|falar com (?:voce|o senhor|a senhora))\b.{0,50}"
+                                r"\b(?:depois|mais tarde|" + _UM_DIA_DITO + r")\b")
+_SO_ACEITA = re.compile(r"^(?:sim|pode(?: ser| sim)?|claro|ok|okay|ta|ta bom|ta certo|certo|combinado|isso|beleza|blz|por "
+                        r"favor|obrigad[oa]|boa noite|boa tarde|bom dia|\s)+$")
+LINHA_OUTRO_DIA = (
+    "(sistema) O lead quer continuar em OUTRO DIA. O sistema já deixou marcado: VOCÊ volta a chamar no dia que ele disse. "
+    "Responda só isso, em 1 frase curta, citando o dia (\"Combinado, João! Te chamo na segunda-feira.\"; sem dia certo: "
+    "\"Combinado, João! Volto a te chamar daqui a alguns dias.\"). Não peça para ele chamar, não marque hora, não mande "
+    "endereço nem explicação, nenhuma pergunta do roteiro e nada de insistir para resolver agora.")
+DESPEDIDA_OUTRO_DIA = "Combinado! Eu volto a te chamar por aqui 💛"
+
+
+def _oferta_de_retomar(entrada: Entrada) -> str:
+    """A pergunta da IA em que ela se ofereceu para voltar outro dia ("Posso retomar daqui a alguns dias?"), ou ""."""
+    for frase in _FRASE.findall(" ".join(_ultima_resposta_da_ia(entrada.historico))):
+        normal = normalizar_texto(frase)
+        if "?" in frase and _OFERTA_DE_RETOMAR.search(normal) and not re.search(r"\b(?:agora|ou)\b", normal):
+            return normal
+    return ""
+
+
+def _combinou_outro_dia(entrada: Entrada) -> bool:
+    """O lead pediu para falar em outro dia, ou só disse sim à oferta da IA de retomar depois. Pergunta junto ("segunda a
+    gente fala, mas quanto custa?") não conta: ela precisa de resposta."""
+    if not any(str(t or "").strip() for t in entrada.novas):
+        return False
+    bruto = " ".join(str(t or "") for t in entrada.novas)
+    fala = normalizar_texto(bruto)
+    if "?" not in bruto and _OUTRO_DIA.search(fala):
+        return True
+    curta = re.sub(r"[^\w ]+", " ", fala).strip()
+    return bool(curta) and bool(_SO_ACEITA.match(curta)) and bool(_oferta_de_retomar(entrada))
+
+
+def _horas_ate_o_dia(entrada: Entrada) -> int:
+    """Até quando o follow-up espera: o dia que o lead disse no meio da fala ("segunda" = segunda), ou 3 dias quando ele só
+    aceitou a oferta da IA de retomar "daqui a alguns dias"."""
+    if _pediu_outro_dia(entrada.novas, entrada.historico):
+        return horas_da_pausa(entrada.novas, entrada.agora)
+    achado = _OUTRO_DIA.search(normalizar_texto(" ".join(str(t or "") for t in entrada.novas)))
+    # "Vou aguasdar uhs dias" (digitado assim) também é "uns dias", não os 30 dias de quem não disse prazo.
+    if achado is None or achado.group(0).endswith("dias"):
+        return 72
+    return horas_da_pausa([achado.group(0)], entrada.agora)
 
 
 def _pediu_outro_dia(novas: list[str], historico: list[dict[str, Any]] | None = None) -> bool:
@@ -9585,6 +9680,56 @@ MARCA_RECUSOU_DADOS = "_recusou_dados_pelo_chat"       # 1ª recusa sem "pessoal
 _FALA_DE_DADOS = re.compile(r"\b(?:dados|coleta|cpf|rg|documentos?|contrato|formaliz\w*)\b")
 
 
+# 19/12 (Sousa & Costa 5ec321cc): "eu não vou te dar meus dados" e, na mesma resposta que explicava a segurança, a IA
+# pediu o CPF e o motor pôs "Agora me passa seu nome completo, por favor?". Na 1ª recusa a IA só tira a dúvida.
+LINHA_RECUSOU_DADOS = (
+    "(sistema) O lead acabou de dizer que não vai passar os dados. Responda só ao receio dele (o que o roteiro manda para "
+    "essa objeção). NÃO peça nenhum dado nesta resposta (nome, CPF, RG, CEP, e-mail...). Termine perguntando o que "
+    "deixaria ele mais seguro para seguir.")
+PERGUNTA_DO_RECEIO = "O que deixaria você mais tranquilo para seguir?"
+_PEDE_DADO = re.compile(r"\b(?:nome completo|cpf|rg|identidade|cep|endereco|e ?mail|estado civil|documentos?|data de nascimento|"
+                        r"seus dados|(?:seu|teu) nome)\b")
+_VERBO_DE_PEDIDO = re.compile(r"\b(?:me (?:passa|passe|manda|mande|informa|informe|diz|diga|envia|envie|confirma|confirme)|"
+                              r"preciso d[eo]|pode (?:me )?(?:passar|informar|mandar|enviar))\b")
+
+
+def _pede_dado(frase: str) -> bool:
+    normal = normalizar_texto(frase)
+    return bool(_PEDE_DADO.search(normal)) and ("?" in frase or bool(_VERBO_DE_PEDIDO.search(normal)))
+
+
+def _sem_frases(mensagens: list[dict[str, Any]], tirar: Any) -> list[dict[str, Any]]:
+    """As mensagens sem as frases em que tirar(frase) é verdadeiro; balão que ficou vazio sai, mídia fica."""
+    saida_msgs = []
+    for m in mensagens:
+        if m.get("tipo") != "texto":
+            saida_msgs.append(m)
+            continue
+        texto = str(m.get("texto") or "")
+        if any(tirar(f) for f in _FRASE.findall(texto)):
+            texto = "\n".join(" ".join(f.strip() for f in _FRASE.findall(linha) if f.strip() and not tirar(f))
+                              for linha in texto.split("\n")).strip()
+        if texto:
+            saida_msgs.append({**m, "texto": texto})
+    return saida_msgs
+
+
+def _sem_as_perguntas(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ficam = _sem_frases(mensagens, lambda f: "?" in f)
+    return ficam if any(m.get("tipo") == "texto" for m in ficam) else []
+
+
+def _sem_pedir_dados(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], etapa: str) -> list[dict[str, Any]]:
+    ficam = _sem_frases(mensagens, _pede_dado)
+    if ficam != mensagens:
+        saida.eventos.append(_evento("pedido_de_dado_depois_da_recusa", "info", "lawchat",
+                                     "O lead disse que não passa os dados e a IA ia pedir um dado na mesma resposta; o "
+                                     "pedido não foi enviado.", etapa=etapa))
+    if not any("?" in str(m.get("texto") or "") for m in ficam if m.get("tipo") == "texto"):
+        ficam = ficam + [{"tipo": "texto", "texto": PERGUNTA_DO_RECEIO}]
+    return ficam
+
+
 def _recusa_dados_pelo_chat(entrada: Entrada, saida: Saida) -> Saida | None:
     """14/12 (Coelho f0fd0dd9, pedido do dono): ao "Podemos iniciar a coleta dos seus dados?" o lead respondeu "Não só
     pessoalment" e a IA pediu o nome; depois "Meu CPF só informo pessoalment", "Não só passo meus dados pessoalment" e a
@@ -9601,6 +9746,8 @@ def _recusa_dados_pelo_chat(entrada: Entrada, saida: Saida) -> Saida | None:
         # "Não vou passar meu CPF pelo WhatsApp" na 1ª vez é a objeção de golpe (o roteiro tem a resposta e o áudio);
         # a IA responde. Na 2ª recusa, a equipe assume. "Só pessoalmente" vai para a equipe já na 1ª.
         _gravar_controle(saida, MARCA_RECUSOU_DADOS, True)
+        # "Não consigo mandar os documentos agora" não é recusa.
+        saida.contexto["recusou_dados_agora"] = not re.search(r"\bnao (?:consigo|posso|sei|da)\b", texto)
         return None
     if entrada.etapa == "closer" and not (_FALA_DE_DADOS.search(texto) or _FALA_DE_DADOS.search(
             normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico))))):
@@ -12258,6 +12405,10 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
     """O que retoma a conversa quando o recorte tirou a pergunta: no contrato, o próximo dado que falta (B0607 r25: o
     "Tem mais alguma coisa sobre o seu caso?" saiu no meio da coleta); fora dele, a pergunta de reserva (sem o
     "Entendi!" quando sobrou o texto da IA)."""
+    if com_texto and saida.intencoes.get("pausa_temporaria"):
+        return ""                    # o lead pediu um tempo: a despedida curta fecha a resposta (19/12)
+    if saida.contexto.get("recusou_dados_agora"):
+        return PERGUNTA_DO_RECEIO
     if contrato:
         from app.contrato import dados as cdados
 

@@ -362,7 +362,9 @@ ROTEIROS: dict[str, dict[str, list[dict[str, Any]]]] = {
         "contratos": [
             passo("Obrigada!", "Agora me passa o seu CPF, por favor?"),
             passo("Entendo! Os seus dados ficam só com o escritório e servem apenas para preencher o contrato.",
-                  "A assinatura é feita por um link de assinatura digital. Pode me passar o CPF?"),
+                  "A assinatura é feita por um link de assinatura digital. O que deixaria você mais tranquila para seguir?"),
+            # 19/12: na recusa a IA só tira o receio; o dado volta a ser pedido na resposta seguinte.
+            passo("Fique à vontade, é só para preencher o contrato.", "Pode me passar o CPF?"),
             passo("Anotado.", "Qual o CEP de onde você mora e o número da casa?"),
             passo("Perfeito, achei o endereço pelo CEP.", "Você tem e-mail para receber uma cópia?"),
             passo("Sem problema.", "Confere os dados: Patrícia Lima dos Santos, CPF 693.109.802-06, Avenida Exemplo "
