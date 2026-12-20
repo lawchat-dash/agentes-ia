@@ -6,7 +6,7 @@
 /* A tela inteira é o campo: sem título, sem recuo, na altura que sobra embaixo do menu. */
 .scroll:has(.tr-tela) { overflow: hidden; display: flex; flex-direction: column; }
 .page:has(.tr-tela) { flex: 1; min-height: 0; max-width: none; padding: 10px 16px 12px; animation: none; display: flex; flex-direction: column; }
-.tr-tela { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tr-tela { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .tr-so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .tr-vivo { position: absolute; left: 14px; top: 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); pointer-events: none;
   padding: 5px 11px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); }
@@ -48,8 +48,9 @@
 @keyframes tr-respira { 50% { stroke-opacity: .35; } }
 
 /* Tempo real da conta, dentro do Atendimento: ao lado do trilho */
-.tr-conta { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 8px; }
+.tr-conta { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 8px 8px 8px 3px; position: relative; }
 .tr-livre { margin-top: 2px; color: var(--ink-3) !important; }
+.tr-sem-leitura { margin: auto; max-width: 460px; }
 /* mini cartão preso à bolinha do lead */
 .tr-cartao { position: absolute; z-index: 4; cursor: default; user-select: text; animation: tr-entra .2s cubic-bezier(.22, 1, .36, 1); }
 .tr-cartao .aov-cartao { box-shadow: 0 14px 40px rgba(12, 24, 17, .2); content-visibility: visible; }

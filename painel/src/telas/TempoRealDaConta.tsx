@@ -5,10 +5,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, ChevronDown, Lock, MessageCircle, X } from "lucide-react";
 import { api } from "../api";
-import { Campo, segundosAgora, textoDaFase, useTempoReal, type Ponto } from "../componentes/CampoTempoReal";
+import { AbrindoTempoReal, Campo, segundosAgora, textoDaFase, useTempoReal, type Ponto } from "../componentes/CampoTempoReal";
 import { CartaoLead, EMOJI_GRUPO, TrilhoDaIA, useAvisos } from "../componentes/MonitorDaCentral";
 import { pedirConversaNaCentral } from "../componentes/camadaLawChat";
-import { Carregando } from "../componentes/ui";
 import { ETAPAS, haQuanto, type Fase, type Lead } from "./AoVivo";
 import "./aoVivo.css";
 import "./tempoReal.css";
@@ -99,7 +98,7 @@ export function TelaTempoRealDaConta() {
       <TrilhoDaIA atual="tempo" />
       <div className="tr tr-conta">
         <h1 className="tr-so-leitor">Tempo real</h1>
-        {!dados ? <Carregando erro={erro} /> : dados.liberado === false ? (
+        {!dados ? <AbrindoTempoReal erro={erro} /> : dados.liberado === false ? (
           <div className="panel aov-bloqueio"><Lock size={20} /><div><b>Disponível a partir do plano Ouro</b><p className="sec">{dados.aviso}</p></div></div>
         ) : (
           <Campo grupos={grupos} agora={agora} fica={dados.fica_s} caiu={Boolean(erro)} daConta

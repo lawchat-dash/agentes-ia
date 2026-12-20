@@ -118,7 +118,7 @@ export const CORTE_ESQUERDA_CONFIG = 384;
 export const estiloDoQuadroConfig = { ...quadro(72), width: `calc(100% + ${CORTE_DIREITA + CORTE_ESQUERDA_CONFIG}px)`, marginLeft: -CORTE_ESQUERDA_CONFIG };
 
 /** Tela de carregamento enquanto o login e a primeira carga acontecem (evita a tela branca). */
-export function TelaEntrando({ titulo = "Abrindo a Central de Atendimento" }: { titulo?: string }) {
+export function TelaEntrando({ titulo = "Abrindo a Central de Atendimento", texto = "Entrando na sua conta, só um instante…" }: { titulo?: string; texto?: string }) {
   return (
     <div className="absolute inset-0 z-10 grid place-items-center bg-white">
       <div className="flex flex-col items-center gap-4 text-center px-6">
@@ -126,7 +126,7 @@ export function TelaEntrando({ titulo = "Abrindo a Central de Atendimento" }: { 
         <span className="lc-carregando-barra" aria-hidden><i /></span>
         <div>
           <div className="text-[15px] font-semibold text-[#101828]">{titulo}</div>
-          <div className="text-[13px] text-[#667085] mt-1">Entrando na sua conta, só um instante…</div>
+          <div className="text-[13px] text-[#667085] mt-1">{texto}</div>
         </div>
       </div>
     </div>

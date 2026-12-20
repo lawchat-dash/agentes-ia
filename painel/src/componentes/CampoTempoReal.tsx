@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { AlertTriangle, Bot, Check, Clock3, Maximize, Minus, Plus, Send, Users } from "lucide-react";
 import { api } from "../api";
+import { TelaEntrando } from "../telas/Atendimento";
+import { Alerta } from "./ui";
 import { IconeProduto, type ProdutoVisual } from "./IconeProduto";
 import "../telas/tempoReal.css";
 
@@ -344,6 +346,12 @@ function juntar(antes: Ponto[], leads: Lead[], agora: number): Ponto[] {
     novos.push({ ...l, lugar, lidoEm: agora, maximo });
   }
   return [...novos, ...saindo];
+}
+
+/** Enquanto a primeira leitura não chega: o carregamento da plataforma, no lugar do esqueleto de página. */
+export function AbrindoTempoReal({ erro }: { erro?: string | null }) {
+  if (erro) return <div className="tr-sem-leitura"><Alerta tipo="bad">{erro}</Alerta></div>;
+  return <div role="status"><TelaEntrando titulo="Abrindo o Tempo real" texto="Buscando com quem a IA está falando agora…" /></div>;
 }
 
 /** Lê o mapa de `caminho` a cada 2 s e monta os grupos. `comParados`: agente ligado sem conversa também aparece. */

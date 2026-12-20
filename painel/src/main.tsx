@@ -62,11 +62,17 @@ import { Alerta, Carregando, Modal, ProvedorAvisos, useAcao } from "./componente
 import { ProvedorSessao, useSessao } from "./sessao";
 import { PortaoGuia } from "@/components/dashboard/PortaoGuia";
 import { PortaoCarregamento } from "./componentes/TelaCarregamento";
+import { TelaEntrando } from "./telas/Atendimento";
 import { CarregandoEntrada, Entrar } from "./telas/Entrar";
 // Cada tela vira um arquivo JS próprio, baixado só quando a pessoa abre a tela (antes era um bundle único de ~2,5 MB).
 const TelaAdminEscritorios = lazy(() => import("./telas/AdminEscritorios").then((m) => ({ default: m.TelaAdminEscritorios })));
 const TelaAdminLogs = lazy(() => import("./telas/AdminLogs").then((m) => ({ default: m.TelaAdminLogs })));
 const TelaAdminPlacar = lazy(() => import("./telas/AdminPlacar").then((m) => ({ default: m.TelaAdminPlacar })));
+/** A tela Tempo real ocupa a área toda: enquanto o arquivo dela baixa, o carregamento da plataforma em vez do esqueleto. */
+function AbrindoTela() {
+  if (!/\/tempo-real$/.test(window.location.pathname)) return <Carregando />;
+  return <div style={{ position: "relative", height: "calc(100dvh - 110px)" }}><TelaEntrando titulo="Abrindo o Tempo real" texto="Buscando com quem a IA está falando agora…" /></div>;
+}
 const TelaTempoRealDaConta = lazy(() => import("./telas/TempoRealDaConta").then((m) => ({ default: m.TelaTempoRealDaConta })));
 const TelaAdminTempoReal = lazy(() => import("./telas/AdminTempoReal").then((m) => ({ default: m.TelaAdminTempoReal })));
 const TelaAdminPlacarEscritorios = lazy(() => import("./telas/AdminPlacarEscritorios").then((m) => ({ default: m.TelaAdminPlacarEscritorios })));
@@ -246,7 +252,7 @@ function ComEstrutura() {
       <TrocarSenha />
       <PortaoGuia>
       <CaixaDeErroDaTela chave={local.pathname}>
-      <Suspense fallback={<Carregando />}>
+      <Suspense fallback={<AbrindoTela />}>
       <Routes>
         <Route path="/" element={<TelaInicio />} />
         {/* A tela Conversas foi tirada: as conversas ficam só na Central de Atendimento. Links antigos vão para o chat do lead lá. */}

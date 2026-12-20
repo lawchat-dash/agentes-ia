@@ -4,8 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, FileText, X } from "lucide-react";
 import { api } from "../api";
-import { Campo, ETAPAS, textoDaFase, useRepetir, useTempoReal, type Lead } from "../componentes/CampoTempoReal";
-import { Carregando } from "../componentes/ui";
+import { AbrindoTempoReal, Campo, ETAPAS, textoDaFase, useRepetir, useTempoReal, type Lead } from "../componentes/CampoTempoReal";
 import "./tempoReal.css";
 
 type Parte = { tipo: string; texto: string | null; url: string | null };
@@ -115,7 +114,7 @@ export function TelaAdminTempoReal() {
   return (
     <div className="tr tr-tela">
       <h1 className="tr-so-leitor">Tempo real</h1>
-      {!dados ? <Carregando erro={erro} />
+      {!dados ? <AbrindoTempoReal erro={erro} />
         : <Campo grupos={grupos} agora={agora} fica={dados.fica_s} caiu={Boolean(erro)} pausado={Boolean(aberto)} aoAbrir={setAberto} />}
       {aberto && <PainelConversa id={aberto} aoFechar={fechar} />}
     </div>
