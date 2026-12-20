@@ -44,7 +44,7 @@ log = logging.getLogger("agentesia.vigia")
 
 _ultima_rodada = [time.monotonic()]          # a 1ª rodada vem um intervalo depois da subida (sem pico no deploy)
 # (id_lead, última resposta da IA) já tentados neste processo: lead cuja etapa não tem follow-up não é relido a cada volta.
-_tentados: set[tuple[str, str]] = set()
+_tentados: set[tuple[str, datetime]] = set()
 _tentados_equipe: set[str] = set()           # "lead|hora da fala da equipe" já avaliados neste processo
 # Regra nova não mexe no passado: os leads parados antes dela só voltam com o ok do dono.
 EQUIPE_DESDE = datetime(2026, 12, 18, 21, 0, tzinfo=timezone.utc)        # 18/12 18h de Brasília
@@ -137,16 +137,18 @@ async def followup_ausente(pool: Any, *, horas: float | None = None, janela_h: f
                                   or f.criado_em >= l.ultima_resposta_ia_em - interval '1 minute'))
              and not exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor <> 'ia'
                              and m.enviada_em > l.ultima_resposta_ia_em)
-             and not (l.id::text = any($4::text[]))
+             -- só a MESMA resposta da IA já tentada fica de fora: respondeu de novo (outra etapa), vale tentar outra vez
+             and not exists (select 1 from unnest($4::text[], $5::timestamptz[]) as t(id_lead, base)
+                             where t.id_lead = l.id::text and t.base = l.ultima_resposta_ia_em)
            order by l.ultima_resposta_ia_em desc
-           limit $3""", horas * 3600, janela_h * 3600, limite, [i for i, _ in _tentados])
+           limit $3""", horas * 3600, janela_h * 3600, limite, [i for i, _ in _tentados], [b for _, b in _tentados])
     from app.followup import servico
     recuperados = 0
     for linha in linhas:
         id_lead, base = str(linha["id"]), linha["ultima_resposta_ia_em"]
-        _tentados.add((id_lead, base.isoformat()))
         if len(_tentados) > 5000:
             _tentados.clear()
+        _tentados.add((id_lead, base))
         quando = await servico._agendar(pool, id_lead, base)
         if quando is None:
             continue                                     # as regras do agente não agendam (etapa sem follow-up etc.)
