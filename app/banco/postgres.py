@@ -559,6 +559,21 @@ class RepositorioPostgres:
             enviada_em, situacao_envio, erro)
         return _texto(id_mensagem)
 
+    async def trocar_previa_da_midia(self, previa, *, lead, autor, tipo, texto, texto_extraido, url_midia, enviada_em,
+                                     id_externo, id_turno=None, situacao_envio="enviada", erro=None):
+        """Resultado do envio de uma mídia que já estava na conversa como 'pendente' (pipeline._midia_antes_do_envio): a
+        linha prévia dá lugar à definitiva, numa transação só. Eco que já pôs o id na prévia: fica como está."""
+        async with self._pool.acquire() as conexao, conexao.transaction():
+            if await conexao.fetchval("delete from agentesia_mensagens where id = $1::uuid and id_externo is null returning id",
+                                      previa) is None:
+                return previa
+            return _texto(await conexao.fetchval(
+                _GRAVAR_MENSAGEM_DA_IA, lead.id_escritorio, lead.id, id_turno, id_externo, autor, tipo, texto, texto_extraido,
+                url_midia, enviada_em, situacao_envio, erro))
+
+    async def id_do_eco_na_previa(self, previa) -> str | None:
+        return await self._pool.fetchval("select id_externo from agentesia_mensagens where id = $1::uuid", previa)
+
     async def importado_sem_resposta_da_ia(self, id_lead, id_turno) -> bool:
         """Lead trazido de fluxo antigo (origem.importado_de) que ainda não teve resposta desta IA em produção (fora o
         turno `id_turno`, o atual): o primeiro turno dele aqui faz a entrada que o lead novo faz (etiqueta e equipe)."""
@@ -598,6 +613,28 @@ class RepositorioPostgres:
                where id_escritorio = $1::uuid and id_externo = $2 and autor = 'ia' and situacao_envio <> 'falhou'
                returning id, id_lead, id_turno, texto, url_midia""", id_escritorio, id_externo, (erro or "")[:500])
         return dict(linha) if linha else None
+
+    async def repetir_midia(self, id_escritorio, linha: dict) -> bool:
+        """Mídia que o WhatsApp confirmou que não entregou (linha de marcar_envio_falhou): põe na fila para ir mais uma vez,
+        a única (a chave é do turno e da mídia). False = não é mídia, já foi repetida ou o lead saiu da IA: avisa a equipe.
+        20/12: o vídeo de abertura que falhava nunca mais saía."""
+        import hashlib
+
+        if not linha.get("url_midia") or not linha.get("id_turno") or not linha.get("id_lead"):
+            return False
+        url, turno = linha["url_midia"], str(linha["id_turno"])
+        chave = f"{turno}:midia_de_novo:{hashlib.sha256(url.encode()).hexdigest()[:16]}"
+        return bool(await self._pool.fetchval(
+            """with nova as (
+                 insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados)
+                 select $1::uuid, l.id, 'enviar_mensagem', $3, $4::jsonb from agentesia_leads l
+                  where l.id = $2::uuid and l.id_escritorio = $1::uuid and l.estado = 'ativo' and l.id_sessao_helena is not null
+                 on conflict (chave_unica) do nothing returning id_lead), ev as (
+                 insert into agentesia_eventos (id_escritorio, id_lead, id_turno, tipo, gravidade, responsavel, descricao, detalhe)
+                 select $1::uuid, id_lead, $5::uuid, 'midia_reenviada', 'info', 'provedor',
+                        'O WhatsApp não entregou uma mídia da IA; ela foi mandada mais uma vez.', $4::jsonb from nova)
+               select true from nova""", str(id_escritorio), str(linha["id_lead"]), chave,
+            json.dumps({"url_arquivo": url, "id_turno_ia": turno, "segunda_tentativa": True}), turno))
 
     async def registrar_fala_do_atendente(self, *, lead, tipo, texto, texto_extraido, url_midia, enviada_em,
                                           id_externo, pausa, motivo_followup):

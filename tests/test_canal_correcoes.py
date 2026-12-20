@@ -453,6 +453,9 @@ async def test_postgres_conferir_entrega_marca_falha_evento_e_nota():
         lead = await repo.lead(id_lead)
         turno = await repo.abrir_turno(lead=lead, modo="producao", etapa_antes=None)
         agora_ = datetime.now(timezone.utc)
+        # A mídia já teve a nova tentativa dela neste turno (repetir_midia): a 2ª falha é a que avisa a equipe.
+        assert await repo.repetir_midia(esc, {"url_midia": "https://midia.invalid/a.mp3", "id_turno": turno, "id_lead": id_lead})
+        await pool.execute("update agentesia_acoes set situacao = 'feita' where id_lead = $1::uuid and tipo = 'enviar_mensagem'", id_lead)
         for id_ext, texto in (("m-ok", "Oi!"), ("m-falha", None), ("m-fila", "Tudo bem?")):
             await repo.gravar_mensagem(lead=lead, autor="ia", tipo="texto" if texto else "video", texto=texto,
                                        texto_extraido=None if texto else "[mídia enviada: audio]",

@@ -1005,15 +1005,15 @@ class Executor:
 
     async def _conferir_entrega(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         """Um minuto depois do turno: a Helena entregou as mensagens da IA? O envio é assíncrono (o POST só diz que
-        entrou na fila). FAILED vira 'falhou' na mensagem, evento envio_falhou e nota no chat (1 a cada 6 h).
+        entrou na fila). FAILED vira 'falhou' na mensagem, evento envio_falhou e nota no chat (1 a cada 6 h); mídia vai
+        mais uma vez antes do aviso (repetir_midia).
         Ainda na fila: confere de novo uma vez, 5 minutos depois."""
         from app.banco.postgres import RepositorioPostgres
-        from app.pipeline import Atendimento
 
         repo = RepositorioPostgres(self._pool)
-        lead = contexto.get("lead") or {}
         falhas: list[dict[str, Any]] = []
         pendentes: list[str] = []
+        repetidas = 0
         # Primeiro consulta todas; só depois marca. Se uma consulta falhar no meio (5xx, limite), nada foi marcado e a
         # nova tentativa enxerga a falha de novo (marcar_envio_falhou só devolve a linha na primeira vez: marcar antes
         # e cair depois perdia o evento e a nota).
@@ -1032,24 +1032,35 @@ class Executor:
                 motivo = str(situacao.get("failureReason") or "falha na entrega")
                 linha = await repo.marcar_envio_falhou(id_escritorio=contexto["id_escritorio"], id_externo=str(id_mensagem),
                                                        erro=f"Helena: {motivo}")
-                if linha:
+                if linha and await repo.repetir_midia(contexto["id_escritorio"], linha):
+                    repetidas += 1
+                elif linha:
                     falhas.append({"id": str(id_mensagem), "motivo": motivo, "trecho": (linha.get("texto") or linha.get("url_midia") or "")[:200]})
             elif status in self.STATUS_PENDENTES:
                 pendentes.append(str(id_mensagem))
         if falhas:
-            await self._pool.execute(
-                """insert into agentesia_eventos (id_escritorio, id_lead, id_turno, tipo, gravidade, responsavel, descricao, detalhe)
-                   values ($1::uuid, $2::uuid, $3::uuid, 'envio_falhou', 'erro', 'provedor', $4, $5::jsonb)""",
-                contexto["id_escritorio"], lead.get("id"), dados.get("id_turno"),
-                f"A Helena não entregou {len(falhas)} parte(s) da resposta da IA ({falhas[0]['motivo'][:200]}).",
-                json.dumps({"falhas": falhas}, ensure_ascii=False))
-            if lead.get("id") and lead.get("id_sessao_helena"):
-                await repo.nota_de_problema(id_escritorio=contexto["id_escritorio"], id_lead=str(lead["id"]),
-                                            tipo="envio_falhou", texto=Atendimento.NOTAS_DE_PROBLEMA["envio_falhou"])
+            await self._avisar_que_nao_chegou(contexto, dados.get("id_turno"), falhas)
         if pendentes and not dados.get("reconferencia"):
             await self._enfileirar(contexto, "conferir_entrega", f"{dados.get('id_turno') or dados.get('_id_acao')}:entrega:2",
                                    {"ids": pendentes, "id_turno": dados.get("id_turno"), "reconferencia": True}, minutos=5)
-        return {"falhas": len(falhas), "na_fila": len(pendentes)}
+        return {"falhas": len(falhas), "na_fila": len(pendentes), "repetidas": repetidas}
+
+    async def _avisar_que_nao_chegou(self, contexto: dict[str, Any], id_turno: Any, falhas: list[dict[str, Any]]) -> None:
+        """Parte da resposta da IA que não chegou ao lead: evento envio_falhou e nota no chat."""
+        from app.banco.postgres import RepositorioPostgres
+        from app.pipeline import Atendimento
+
+        lead = contexto.get("lead") or {}
+        await self._pool.execute(
+            """insert into agentesia_eventos (id_escritorio, id_lead, id_turno, tipo, gravidade, responsavel, descricao, detalhe)
+               values ($1::uuid, $2::uuid, $3::uuid, 'envio_falhou', 'erro', 'provedor', $4, $5::jsonb)""",
+            contexto["id_escritorio"], lead.get("id"), id_turno,
+            f"A Helena não entregou {len(falhas)} parte(s) da resposta da IA ({falhas[0]['motivo'][:200]}).",
+            json.dumps({"falhas": falhas}, ensure_ascii=False))
+        if lead.get("id") and lead.get("id_sessao_helena"):
+            await RepositorioPostgres(self._pool).nota_de_problema(
+                id_escritorio=contexto["id_escritorio"], id_lead=str(lead["id"]), tipo="envio_falhou",
+                texto=Atendimento.NOTAS_DE_PROBLEMA["envio_falhou"])
 
     # ------------------------------------------------------------------ resposta cortada por reinício
     async def _retomar_envio(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
@@ -1079,8 +1090,9 @@ class Executor:
         lead = await self._lead_completo(contexto["lead"]["id"])
         if (lead.get("estado") or "ativo") != "ativo":
             return {"acao": "nada", "motivo": "o lead saiu da IA"}
-        enviadas = int(await self._pool.fetchval(
-            "select count(*) from agentesia_mensagens where id_turno = $1::uuid and autor = 'ia'", id_turno) or 0)
+        saidas = await self._pool.fetch(
+            "select texto, url_midia from agentesia_mensagens where id_turno = $1::uuid and autor = 'ia' order by enviada_em", id_turno)
+        enviadas = self._ate_onde_saiu(partes, saidas)
         if not enviadas:
             # Nada saiu: as mensagens do lead voltaram para a fila (fechar_turnos_interrompidos) e um turno novo responde.
             # Mandar as partes antigas aqui, antes de ele abrir, respondia o lead em dobro.
@@ -1101,6 +1113,20 @@ class Executor:
                                          "faltavam foram enviadas.")
         return {"acao": "retomou", "partes": len(faltam)}
 
+    @staticmethod
+    def _ate_onde_saiu(partes: list[dict[str, Any]], saidas: list[Any]) -> int:
+        """Posição da primeira parte que ainda não saiu. 20/12: contava só as mensagens gravadas; com uma parte pulada
+        antes (vídeo fora do horário, link quebrado), a última que já tinha saído ia de novo."""
+        proxima = 0
+        for linha in saidas:
+            iguais = [i for i, p in enumerate(partes) if (linha["texto"] and p.get("texto") == linha["texto"])
+                      or (linha["url_midia"] and p.get("url") == linha["url_midia"])]
+            if not iguais:
+                proxima += 1                             # parte que não dá para reconhecer: vale a contagem
+            elif achada := [i for i in iguais if i >= proxima]:
+                proxima = achada[0] + 1
+        return proxima
+
     # ------------------------------------------------------------------ mensagem ao lead
     async def _mandar_ao_lead(self, contexto: dict[str, Any], dados: dict[str, Any], lead: dict[str, Any], *,
                               texto: str | None = None, url_arquivo: str | None = None) -> Any:
@@ -1117,13 +1143,30 @@ class Executor:
         lead = await self._lead_completo(contexto["lead"]["id"])
         if not lead.get("id_sessao_helena"):
             raise ErroDeCadastro("lead sem atendimento da Helena")
-        id_mensagem = await self._mandar_ao_lead(contexto, dados, lead, texto=dados.get("texto"),
-                                                 url_arquivo=dados.get("url_arquivo"))
+        segunda = bool(dados.get("segunda_tentativa"))       # mídia que o WhatsApp não entregou: só mais esta vez
+        falha = {"id": None, "trecho": str(dados.get("url_arquivo") or "")[:200]}
+        if segunda and (lead.get("estado") or "ativo") != "ativo":
+            await self._avisar_que_nao_chegou(contexto, dados.get("id_turno_ia"), [{**falha, "motivo": "o lead saiu da IA"}])
+            return {"acao": "nada", "motivo": "o lead saiu da IA"}
+        try:
+            id_mensagem = await self._mandar_ao_lead(contexto, dados, lead, texto=dados.get("texto"),
+                                                     url_arquivo=dados.get("url_arquivo"))
+        except ErroHelenaApi as erro:
+            if not segunda or erro.motivo == "talvez_enviado":
+                raise
+            await self._avisar_que_nao_chegou(contexto, dados.get("id_turno_ia"), [{**falha, "motivo": str(erro)}])
+            return {"acao": "falhou", "motivo": str(erro)[:200]}
         if dados.get("id_turno_ia"):
             try:
                 await self._gravar_parte_da_ia(contexto, lead, dados, id_mensagem)
             except Exception:                            # a mensagem já saiu: falhar aqui faria a ação mandar de novo
                 log.exception("a parte saiu, mas não foi gravada como fala da IA (turno %s)", dados["id_turno_ia"])
+        if segunda and id_mensagem:
+            try:
+                await self._enfileirar(contexto, "conferir_entrega", f"{id_mensagem}:entrega",
+                                       {"ids": [str(id_mensagem)], "id_turno": dados.get("id_turno_ia")}, minutos=1)
+            except Exception:                            # idem: a mídia já saiu
+                log.exception("falha ao agendar a conferência da mídia reenviada (turno %s)", dados.get("id_turno_ia"))
         return {"id_mensagem": id_mensagem}
 
     async def _gravar_parte_da_ia(self, contexto: dict[str, Any], lead: dict[str, Any], dados: dict[str, Any],
