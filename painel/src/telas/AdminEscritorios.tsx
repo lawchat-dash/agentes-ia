@@ -9,7 +9,7 @@ import { useSessao } from "../sessao";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import "./adminContas.css";
 import "./contaDetalhe.css";
-import { reais } from "./Carteira";
+import { reais, valorEmReais } from "./Carteira";
 
 /** GET /api/admin/escritorios/primeiros-passos: os 7 primeiros passos de cada conta (app/gestao/primeiros_passos.py). */
 interface Progresso { feitos: number; total: number; completo: boolean; faltam: string[] }
@@ -373,7 +373,7 @@ interface MovimentoCarteira { id: string; tipo: string; valor_brl: number; criad
 /** Law IA · Analista de conversa: o que a conta gastou com as perguntas da equipe (separado do atendimento). */
 interface GastoAnalista { mes_brl: number; total_brl: number; custo_real_total_brl: number; perguntas_mes: number; perguntas: number; tokens: number; ultima_em: string | null }
 interface DetalheCarteira { saldo_brl?: number; bonus_brl?: number; disponivel_brl?: number; modo?: string; pausado_por_saldo?: boolean; markup?: number | null;
-  extrato?: MovimentoCarteira[]; analista?: GastoAnalista }
+  entradas?: MovimentoCarteira[]; analista?: GastoAnalista }
 
 /** Linha "rótulo / valor" dos cartões do detalhe da conta. */
 function CampoDetalhe({ rotulo, valor, mono }: { rotulo: string; valor?: string | null; mono?: boolean }) {
@@ -399,9 +399,9 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
   const gasto = carteira?.gasto_total_brl ?? 0;
   const custo = carteira?.custo_real_total_brl ?? 0;
   const markup = carteira?.markup_efetivo != null ? Math.round((carteira.markup_efetivo - 1) * 1000) / 10 : null;
-  const numero = Number(valor.replace(",", "."));
+  const numero = valorEmReais(valor);
   const valido = valor.trim() !== "" && Number.isFinite(numero) && numero !== 0 && (lancando === "ajuste" || numero > 0) && motivo.trim().length >= 3;
-  const movimentos = (det.dados?.extrato ?? []).filter((m) => m.tipo in NOME_MOVIMENTO).slice(0, 12);
+  const movimentos = (det.dados?.entradas ?? []).filter((m) => m.tipo in NOME_MOVIMENTO);
   const abrirLancamento = (tipo: "bonus_manual" | "ajuste") => { setLancando(lancando === tipo ? null : tipo); setValor(""); setMotivo(""); };
   const lancar = () => executar(async () => {
     await enviar(`/admin/carteiras/${l.id}/lancamentos`, { tipo: lancando, valor_brl: numero, motivo: motivo.trim() });

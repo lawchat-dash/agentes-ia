@@ -460,13 +460,14 @@ async def _conversas_que_consumiram(pool: Any, esc: str, horas: int, ordem: str,
     return {"dias": horas // 24, "ordem": ordem, "total": total, "conversas": linhas}
 
 
-async def _extrato(pool: Any, id_escritorio: str, limite: int, admin: bool) -> list[dict[str, Any]]:
+async def _extrato(pool: Any, id_escritorio: str, limite: int, admin: bool, tipos: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
     linhas = _linhas(await pool.fetch(
         """select m.id, m.tipo, m.valor_brl::float8 as valor_brl, m.parte_saldo::float8 as parte_saldo,
                   m.parte_bonus::float8 as parte_bonus, m.saldo_depois::float8 as saldo_depois,
                   m.bonus_depois::float8 as bonus_depois, m.motivo, m.detalhe, m.criado_em, u.nome as usuario
            from agentesia_carteira_movimentos m left join agentesia_usuarios u on u.id = m.id_usuario
-           where m.id_escritorio = $1::uuid order by m.criado_em desc limit $2""", id_escritorio, limite))
+           where m.id_escritorio = $1::uuid and ($3::text[] is null or m.tipo = any($3::text[]))
+           order by m.criado_em desc limit $2""", id_escritorio, limite, list(tipos) if tipos else None))
     for l in linhas:
         l["nome_tipo"] = NOMES_TIPO.get(l["tipo"], l["tipo"])
         detalhe = l.get("detalhe") or {}
@@ -899,22 +900,17 @@ async def listar_carteiras(pedido: Request, _: Contexto = Depends(ADMIN)) -> lis
                    -- 14/12 (dono: "o saldo está errado"): o saldo de verdade é recargas + bônus - consumo ainda não lançado,
                    -- o mesmo que o cliente vê em Créditos e que pausa a IA. As telas mostravam só o saldo_brl (sem o bônus).
                    round((coalesce(c.saldo_brl, 0) + coalesce(c.bonus_brl, 0)
-                          - (select coalesce(sum(ch.custo_brl), 0) from agentesia_chamadas_ia ch
-                              where ch.id_escritorio = e.id and ch.cobranca = 'pendente'))::numeric, 2)::float8 as disponivel_brl,
+                          - pe.pendente)::numeric, 2)::float8 as disponivel_brl,
                    coalesce(c.bonus_do_mes_brl, 0)::float8 as bonus_do_mes_brl, coalesce(c.pausado_por_saldo, false) as pausado_por_saldo,
                    c.pausado_em, c.markup::float8 as markup, c.id_plano, p.nome as plano,
-                   (select coalesce(sum(ch.custo_brl), 0)::float8 from agentesia_chamadas_ia ch
-                     where ch.id_escritorio = e.id and ch.cobranca = 'pendente') as pendente_brl,
-                   m.custo_usd, m.custo_brl_real, m.cobrado_brl,
+                   pe.pendente::float8 as pendente_brl, m.custo_usd, m.custo_brl_real, m.cobrado_brl,
                    (select count(*)::int from agentesia_recargas r where r.id_escritorio = e.id and r.situacao = 'pendente') as recargas_pendentes,
                    e.situacao, coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.config->'dados_escritorio'->>'logo', '')) as foto, coalesce(c.markup, (select markup from agentesia_cobranca_config where vigente_desde <= now()
                                                      order by vigente_desde desc, criado_em desc limit 1), 1)::float8 as markup_efetivo,
                    t.recarregado_brl, t.recargas, t.ultima_recarga_em, t.bonus_total_brl, t.gasto_total_brl,
-                   (select coalesce(sum(ch.custo_brl_real), 0)::float8 from agentesia_chamadas_ia ch
-                     where ch.id_escritorio = e.id and ch.cobranca <> 'isenta') as custo_real_total_brl,
+                   m.custo_real_total_brl,
                    -- 15/12: Law IA · Analista de conversa (perguntas da equipe), separado do atendimento
-                   (select coalesce(sum(ch.custo_brl), 0)::float8 from agentesia_chamadas_ia ch
-                     where ch.id_escritorio = e.id and ch.papel = 'analista_conversa' and ch.cobranca <> 'isenta') as analista_total_brl
+                   m.analista_total_brl
             from agentesia_escritorios e
             left join agentesia_carteiras c on c.id_escritorio = e.id
             left join agentesia_planos p on p.id = c.id_plano
@@ -925,12 +921,17 @@ async def listar_carteiras(pedido: Request, _: Contexto = Depends(ADMIN)) -> lis
                                       coalesce(sum(mv.valor_brl) filter (where mv.tipo in ('bonus_plano', 'bonus_manual')), 0)::float8 as bonus_total_brl,
                                       coalesce(-sum(mv.valor_brl) filter (where mv.tipo = 'consumo'), 0)::float8 as gasto_total_brl
                                  from agentesia_carteira_movimentos mv where mv.id_escritorio = e.id) t on true
-            left join lateral (select coalesce(sum(ch.custo_usd), 0)::float8 as custo_usd,
-                                      coalesce(sum(ch.custo_brl_real), 0)::float8 as custo_brl_real,
-                                      coalesce(sum(ch.custo_brl), 0)::float8 as cobrado_brl
+            -- 20/12: as chamadas de IA de cada conta lidas uma vez só (o mês, o total e o analista eram três leituras da
+            -- tabela inteira por conta, em toda abertura de Contas e do Financeiro). O pendente usa o índice dele.
+            left join lateral (select coalesce(sum(ch.custo_brl), 0) as pendente from agentesia_chamadas_ia ch
+                                where ch.id_escritorio = e.id and ch.cobranca = 'pendente') pe on true
+            left join lateral (select coalesce(sum(ch.custo_usd) filter (where ch.criado_em >= {_inicio_mes_sql()}), 0)::float8 as custo_usd,
+                                      coalesce(sum(ch.custo_brl_real) filter (where ch.criado_em >= {_inicio_mes_sql()}), 0)::float8 as custo_brl_real,
+                                      coalesce(sum(ch.custo_brl) filter (where ch.criado_em >= {_inicio_mes_sql()}), 0)::float8 as cobrado_brl,
+                                      coalesce(sum(ch.custo_brl_real), 0)::float8 as custo_real_total_brl,
+                                      coalesce(sum(ch.custo_brl) filter (where ch.papel = 'analista_conversa'), 0)::float8 as analista_total_brl
                                  from agentesia_chamadas_ia ch
-                                where ch.id_escritorio = e.id and ch.cobranca <> 'isenta'
-                                  and ch.criado_em >= {_inicio_mes_sql()}) m on true
+                                where ch.id_escritorio = e.id and ch.cobranca <> 'isenta') m on true
             order by e.nome"""))
 
 
@@ -953,6 +954,10 @@ async def ver_carteira_admin(id_escritorio: str, pedido: Request, _: Contexto = 
         """select diferenca::float8 as diferenca, movimentos::int as movimentos from agentesia_v_carteira_conferencia
            where id_escritorio = $1::uuid""", id_escritorio)) or {"diferenca": 0.0, "movimentos": 0}
     return {**carteira, "conferencia": conferencia, "extrato": await _extrato(pool, id_escritorio, 200, admin=True),
+            # Recargas, bônus e ajustes à parte: o consumo sai de minuto em minuto, e numa conta em uso os 200 últimos
+            # movimentos são só ele (o detalhe da conta dizia "Nenhuma recarga ou bônus ainda").
+            "entradas": await _extrato(pool, id_escritorio, 12, admin=True,
+                                       tipos=("recarga", "bonus_plano", "bonus_manual", "ajuste")),
             "analista": await gasto_do_analista(pool, id_escritorio)}
 
 
