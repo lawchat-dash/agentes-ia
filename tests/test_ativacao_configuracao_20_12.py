@@ -33,3 +33,22 @@ async def test_ligar_e_pausar_pela_ativacao_muda_o_cartao_do_produto(ambiente): 
     r = await cliente.post(f"/api/agentes/{id_agente}/ativacao", headers=h, json={"situacao": "ativo", "modo": "producao"})
     assert r.status_code == 200, r.text
     assert await _status(cliente, h, id_produto) == "ativo"
+
+
+async def test_trocar_o_modelo_na_ativacao_chega_nas_etapas(ambiente):  # noqa: F811
+    cliente, pool, _esc, h, _zapi, _oficial, _id, _agentes, id_agente = await _ativado(ambiente, "Modelo")
+    extrator = json.loads(await pool.fetchval("select config->'modelos' from agentesia_agentes where id = $1::uuid", id_agente))["extrator"]
+
+    async def etapas():
+        return {r["codigo"]: r["modelo"] for r in await pool.fetch(
+            "select codigo, modelo from agentesia_agente_etapas where id_agente = $1::uuid", id_agente)}
+
+    antes = await etapas()
+    # Salvar outra coisa (a tela manda o modelo junto) não mexe em modelo nenhum.
+    assert (await cliente.patch(f"/api/agentes/{id_agente}", headers=h, json={"nome": "Lia", "modelo": "gpt-6-luna"})).status_code == 200
+    assert await etapas() == antes
+    modelos = json.loads(await pool.fetchval("select config->'modelos' from agentesia_agentes where id = $1::uuid", id_agente))
+    assert modelos["extrator"] == extrator
+    # Trocar de verdade: o que o motor lê (a etapa) muda junto.
+    assert (await cliente.patch(f"/api/agentes/{id_agente}", headers=h, json={"modelo": "gpt-4.1-mini"})).status_code == 200
+    assert set((await etapas()).values()) == {"gpt-4.1-mini"}

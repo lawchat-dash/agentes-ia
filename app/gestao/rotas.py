@@ -1872,6 +1872,7 @@ async def alterar_agente(id_agente: str, dados: AlterarAgente, pedido: Request,
     if not antes:
         raise HTTPException(404, "Agente não encontrado.")
     campos: dict[str, Any] = {}
+    modelo_novo: str | None = None
     config = dict(antes.get("config") or {})
     if dados.nome is not None:
         campos["nome"] = dados.nome.strip()
@@ -1885,7 +1886,13 @@ async def alterar_agente(id_agente: str, dados: AlterarAgente, pedido: Request,
     if dados.modelo is not None:
         if dados.modelo not in IDS_MODELOS:
             raise HTTPException(400, "Modelo de IA desconhecido.")
-        config["modelos"] = {"extrator": dados.modelo, "etapa": dados.modelo}
+        modelos = config.get("modelos") or {}
+        if dados.modelo != modelos.get("etapa"):
+            # A tela manda o modelo em todo salvar: só mexe quando ele mudou. Os outros modelos do agente (auditor,
+            # esforço...) ficam, e no produto do catálogo o extrator também (antes salvar o nome trocava o extrator).
+            modelo_novo = dados.modelo
+            config["modelos"] = {**modelos, "etapa": dados.modelo,
+                                 "extrator": (modelos.get("extrator") if antes.get("produto") == "catalogo" else None) or dados.modelo}
     if dados.honorarios is not None:
         config["honorarios"] = dados.honorarios.strip() or None
     if dados.espera_s is not None:
@@ -1915,6 +1922,14 @@ async def alterar_agente(id_agente: str, dados: AlterarAgente, pedido: Request,
     if config != (antes.get("config") or {}):
         campos["config"] = config
     await repo.alterar_agente(ctx.escritorio(), id_agente, campos)
+    if modelo_novo:
+        # O motor usa o modelo gravado em cada etapa antes do modelo do agente: sem isto a tela mostrava o modelo novo e a
+        # IA seguia respondendo com o antigo.
+        from app.gestao.produtos import modelo_da_etapa
+        for etapa in antes.get("etapas") or []:
+            if etapa.get("modelo"):
+                await repo.pool.execute("update agentesia_agente_etapas set modelo = $2 where id = $1::uuid",
+                                        etapa["id"], modelo_da_etapa(etapa["codigo"], modelo_novo))
     if dados.conhecimento is not None:
         await _sincronizar_base(pedido, repo, ctx.escritorio(), id_agente, config.get("conhecimento"))
         await levar_conhecimento_ao_produto(getattr(repo, "pool", None), ctx.escritorio(), id_agente, config.get("conhecimento"))
