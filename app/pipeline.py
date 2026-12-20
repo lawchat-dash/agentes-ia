@@ -107,6 +107,19 @@ def _palavras_do_endereco(texto: Any) -> set[str]:
     return {p for p in re.findall(r"[a-z]{3,}", base) if p not in _GENERICAS_DO_ENDERECO}
 
 
+def cidades_diferentes(do_lead: Any, do_cep: Any) -> bool:
+    """A cidade que o lead escreveu e a do CEP são outras? "BH", "Rio" e "Belo Horizonte/MG" não contam como diferença."""
+    def palavras(texto: Any) -> list[str]:
+        base = "".join(c for c in unicodedata.normalize("NFKD", str(texto or "").lower()) if not unicodedata.combining(c))
+        base = re.sub(r"\s*[/,(-]\s*[a-z]{2}\s*\)?\s*$", "", base.strip())         # a UF no fim
+        return [p for p in re.findall(r"[a-z]+", base) if p not in ("de", "da", "do", "das", "dos", "d", "e")]
+
+    lead, cep = palavras(do_lead), palavras(do_cep)
+    if not lead or not cep or set(lead) <= set(cep) or set(cep) <= set(lead):
+        return False
+    return "".join(lead) not in ("".join(p[0] for p in cep), "".join(cep))
+
+
 def agora() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -2410,6 +2423,8 @@ class Atendimento:
                                                      "mensagem": endereco.mensagem, "tipo": endereco.tipo,
                                                      "falhou": bool(getattr(endereco, "falhou", False)),
                                                      "cidade": endereco.cidade, "uf": endereco.uf}, "fonte": "sistema"}
+        if cidades_diferentes(fatos.get("cidade"), endereco.cidade):
+            situacao["valor"]["cidade_do_lead"] = str(fatos["cidade"])       # a IA pergunta qual vale (turno._cidade_do_cep_diverge)
         if not endereco.valido:
             if endereco.tipo == "geral":
                 # CEP geral da cidade: não tem rua, mas a cidade e a UF valem (só onde o lead não disse outra coisa).

@@ -11304,6 +11304,15 @@ def _conferir_cpfs(entrada: Entrada, saida: Saida) -> list[str]:
     return linhas
 
 
+def _cidade_do_cep_diverge(busca: dict[str, Any]) -> str:
+    """20/12: a cidade do lead ficava junto da rua do CEP de outra cidade e a IA não sabia da diferença. Agora ela pergunta."""
+    if not busca.get("cidade_do_lead"):
+        return ""
+    do_cep = "/".join(str(busca.get(k)) for k in ("cidade", "uf") if busca.get(k))
+    return (f" ATENÇÃO: o lead escreveu a cidade {busca['cidade_do_lead']}, mas este CEP é de {do_cep}. Não escolha por ele: "
+            f"pergunte, uma vez, qual é a cidade certa. Se for {busca['cidade_do_lead']}, peça o CEP de lá.")
+
+
 def _linha_da_busca_de_cep(saida: Saida) -> str | None:
     """Resultado da busca do CEP deste turno, para o modelo não supor uma busca que não houve (nem a fazer de cabeça)."""
     busca = saida.contexto.get("busca_cep")
@@ -11319,13 +11328,13 @@ def _linha_da_busca_de_cep(saida: Saida) -> str | None:
         # CEP geral da cidade (existe, mas não tem rua): a cidade e a UF valem; falta a rua.
         cidade = "/".join(str(busca.get(k)) for k in ("cidade", "uf") if busca.get(k))
         return (f"BUSCA DE CEP (sistema): CEP {cep} é o CEP geral de {cidade} (sem rua). Não diga que não foi "
-                "encontrado; peça a rua, o número e o bairro (ou o CEP da rua).")
+                "encontrado; peça a rua, o número e o bairro (ou o CEP da rua)." + _cidade_do_cep_diverge(busca))
     if busca.get("encontrado"):
         f = saida.fatos_depois
         endereco = ", ".join(str(f.get(k)) for k in ("endereco", "bairro") if f.get(k))
         cidade = "/".join(str(f.get(k)) for k in ("cidade", "uf") if f.get(k))
         return (f"BUSCA DE CEP (sistema): CEP {cep} encontrado: {', '.join(p for p in (endereco, cidade) if p)}. "
-                "Use só estes dados do endereço.")
+                "Use só estes dados do endereço." + _cidade_do_cep_diverge(busca))
     return (f"BUSCA DE CEP (sistema): CEP {cep} não encontrado. Nenhum endereço foi achado pelo sistema: não diga que "
             "buscou nem cite rua, bairro ou cidade que o lead não escreveu; peça ao lead o que faltar.")
 
