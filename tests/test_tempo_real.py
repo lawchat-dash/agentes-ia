@@ -32,6 +32,27 @@ def test_fase(linha, esperado):
     assert tr.fase(linha) == esperado
 
 
+def _msg(autor, tipo, texto=None, extraido=None, url=None):
+    from datetime import datetime, timezone
+    m = tr.montar_mensagem({"id": 1, "autor": autor, "tipo": tipo, "texto": texto, "texto_extraido": extraido, "url_midia": url,
+                            "situacao_envio": "enviada", "enviada_em": datetime.now(timezone.utc)})
+    return m["tipo"], m["texto"], m["url"], m["entendido"]
+
+
+def test_mensagem_mostra_o_arquivo_e_nao_o_marcador_interno():
+    video = "https://s.co/video/recepcao.mp4"
+    assert _msg("ia", "video", extraido=f"[mídia enviada: {video}]", url=video) == ("video", None, video, None)
+    assert _msg("lead", "audio", extraido="Caí da moto em 2021", url="https://c/a.mp3") == ("audio", None, "https://c/a.mp3", "Caí da moto em 2021")
+    assert _msg("lead", "audio", extraido="Então, eu não sei o que eu faço. " * 30, url="https://c/a.mp3")[3].count("não sei") == 2
+    assert _msg("lead", "audio", extraido="[O lead enviou um áudio encaminhado de outra pessoa. O que se ouve: já tem advogado]")[3] == "já tem advogado"
+    assert _msg("lead", "imagem", extraido="[O lead enviou uma imagem. O que dá para ver:]\nLaudo médico de 2021", url="https://c/f.jpg")[3] == "Laudo médico de 2021"
+    assert _msg("lead", "imagem", texto="meu laudo", extraido="[O lead enviou uma imagem que não foi possível ver. Não peça reenvio.]\nLegenda: meu laudo",
+                url="https://c/f.jpg") == ("imagem", "meu laudo", "https://c/f.jpg", None)
+    assert _msg("humano", "audio", extraido="[O atendente enviou um áudio ao lead.]") == ("audio", "O atendente enviou um áudio ao lead.", None, None)
+    assert _msg("lead", "contato", extraido="[O lead enviou um contato: Ana, 31999]")[1] == "O lead enviou um contato: Ana, 31999"
+    assert _msg("ia", "texto", texto="Oi!", url="javascript:alert(1)") == ("texto", "Oi!", None, None)
+
+
 @pg
 async def test_mapa_mostra_so_quem_a_ia_atende_agora(ambiente):  # noqa: F811
     cliente, _simulada, email_admin, banco = ambiente
@@ -79,6 +100,6 @@ async def test_mapa_mostra_so_quem_a_ia_atende_agora(ambiente):  # noqa: F811
 
     c = (await cliente.get(f"/api/admin/tempo-real/{enviando}")).json()
     assert (c["vivo"]["partes"], c["vivo"]["total_partes"]) == (1, 3)
-    assert c["a_enviar"] == ["Como foi o acidente?", "[áudio ou arquivo]"]
+    assert [(p["tipo"], p["texto"] or p["url"]) for p in c["a_enviar"]] == [("texto", "Como foi o acidente?"), ("audio", "https://x/a.ogg")]
     assert [m["texto"] for m in c["mensagens"]] == ["Oi!"]
     assert (await cliente.get("/api/admin/tempo-real/nao-e-id")).status_code == 404

@@ -134,6 +134,43 @@ async def tempo_real(pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str,
     return await _CACHE.obter("agora", lambda: _agora(pool))
 
 
+_TIPO_DA_EXTENSAO = {**dict.fromkeys(("ogg", "oga", "opus", "mp3", "m4a", "wav", "aac"), "audio"),
+                     **dict.fromkeys(("mp4", "mov", "webm", "3gp"), "video"),
+                     **dict.fromkeys(("jpg", "jpeg", "png", "webp", "gif"), "imagem")}
+_FALA = re.compile(r"\[O lead enviou [^\]]*?(?:O que se ouve|O que ele fala): (.*?)\]\s*$", re.S)
+_LEITURA = re.compile(r"\[O lead enviou [^\]]*\]\s*(.+)", re.S)
+
+
+def tipo_do_arquivo(url: str) -> str:
+    extensao = url.split("?")[0].rsplit(".", 1)[-1].lower()
+    return _TIPO_DA_EXTENSAO.get(extensao, "documento")
+
+
+def montar_mensagem(m: Any) -> dict[str, Any]:
+    """A mensagem como a tela mostra: o arquivo separado do texto, e o que a IA entendeu dele (transcrição do áudio,
+    leitura da foto ou do documento) sem os marcadores internos ("[mídia enviada: ...]", "[O lead enviou ...]")."""
+    from app.midia.extrair import NOTA_FIM_NAO_TRANSCRITO, juntar_repeticoes
+
+    texto, extra = (m["texto"] or "").strip(), (m["texto_extraido"] or "").replace(NOTA_FIM_NAO_TRANSCRITO, "").strip()
+    url = m["url_midia"] if str(m["url_midia"] or "").startswith(("https://", "http://")) else None
+    entendido = None
+    if m["autor"] == "lead" and m["tipo"] != "texto" and extra:
+        if achou := _FALA.match(extra) or _LEITURA.match(extra):
+            entendido = achou.group(1).strip()
+        elif not extra.startswith("["):
+            entendido = extra
+        if entendido and m["tipo"] in ("audio", "video"):
+            entendido = juntar_repeticoes(entendido)[0]           # gravadas antes da correção de 19/12 ainda têm o laço
+        if entendido and texto and entendido.removeprefix("Legenda:").strip() == texto:
+            entendido = None                                      # só repetia a legenda
+    if not texto and not url and not entendido:
+        aviso = re.sub(r"^\[(?:mídia enviada: )?|\]$", "", extra.split("\n")[0])
+        texto = re.split(r"(?<=[a-zà-ú])\. ", aviso)[0] or f"({m['tipo']})"
+    return {"id": str(m["id"]), "autor": m["autor"], "tipo": tipo_do_arquivo(url) if url and m["tipo"] == "texto" else m["tipo"],
+            "texto": texto or None, "url": url, "entendido": entendido, "falhou": m["situacao_envio"] == "falhou",
+            "em": m["enviada_em"].isoformat()}
+
+
 @api.get("/{id_lead}")
 async def conversa(id_lead: str, pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     """Conversa do lead aberto na tela. Continua funcionando depois que ele sai do mapa (vivo = null)."""
@@ -148,16 +185,16 @@ async def conversa(id_lead: str, pedido: Request, _: Contexto = Depends(ADMIN)) 
         raise HTTPException(404, "Lead não encontrado.")
     linha = await pool.fetchrow(_SQL, id_lead)
     mensagens = await pool.fetch(
-        """select * from (select id, autor, tipo, texto, texto_extraido, enviada_em from agentesia_mensagens
+        """select * from (select id, autor, tipo, texto, texto_extraido, url_midia, situacao_envio, enviada_em from agentesia_mensagens
                            where id_lead = $1::uuid and autor in ('lead', 'ia', 'humano')
                            order by enviada_em desc limit 40) x order by enviada_em""", id_lead)
     vivo = montar_lead(linha) if linha else None
-    a_enviar: list[str] = []
+    a_enviar: list[dict[str, Any]] = []
     if vivo and vivo["fase"] == "enviando" and linha["id_turno"]:
         dados = await pool.fetchval("select dados from agentesia_acoes where chave_unica = $1", f"{linha['id_turno']}:retomar")
         partes = (json.loads(dados) if isinstance(dados, str) else dados or {}).get("partes") or []
-        a_enviar = [str(p.get("texto") or "[áudio ou arquivo]") for p in partes[vivo["partes"]:]]
+        a_enviar = [{"texto": p.get("texto"), "url": p.get("url"), "tipo": tipo_do_arquivo(p["url"]) if p.get("url") else "texto"}
+                    for p in partes[vivo["partes"]:]]
     return {"id": id_lead, "nome": lead["nome"] or "Sem nome", "escritorio": lead["escritorio"], "agente": lead["agente"],
             "vivo": vivo, "a_enviar": a_enviar,
-            "mensagens": [{"id": str(m["id"]), "autor": m["autor"], "tipo": m["tipo"],
-                           "texto": m["texto"] or m["texto_extraido"], "em": m["enviada_em"].isoformat()} for m in mensagens]}
+            "mensagens": [montar_mensagem(m) for m in mensagens]}

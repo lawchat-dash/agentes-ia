@@ -157,10 +157,14 @@ def _eco_do_vocabulario(texto: str) -> bool:
 
 
 # BPC Autismo A22 e Maternidade A19 (conversas reais): o transcritor entra em laço ("Não é? Não é? ..." 30 vezes) ou
-# vira o ruído numa palavra repetida ("Boa, boa, boa, boa"). Um trecho de 1 a 4 palavras repetido em sequência mais de
+# vira o ruído numa palavra repetida ("Boa, boa, boa, boa"). Um trecho de até _FRASE_MAXIMA palavras repetido em sequência mais de
 # 3 vezes fica com 2 cópias (do texto original), sem marcador na fala.
 _REPETICOES_MAXIMAS = 3
 _LACO_LONGO = 8                  # repetições que fazem um laço que "comeu" o fim do áudio
+# 19/12 (lead real, Sousa & Costa): "Então, eu não sei o que eu faço" (8 palavras) repetido 30 vezes passava, porque só
+# frases de até 4 palavras eram conferidas.
+_FRASE_MAXIMA = 24
+_FALA_QUE_SOBROU = 12            # palavras diferentes que salvam a transcrição de ser jogada fora inteira
 _SOBRA_NO_FIM = 3                # palavras que podem sobrar depois do laço para ele ainda contar como fim
 # Respostas curtas que o lead repete de verdade ("não, não, não"): fora da conta da palavra única.
 _REPETEM_DE_VERDADE = frozenset({"sim", "nao", "isso", "pode", "quero", "ok"})
@@ -189,7 +193,7 @@ def _repeticoes(chaves: list[str]) -> tuple[list[int], int, bool]:
     removidas, laco_no_fim, i, total = 0, False, 0, len(chaves)
     while i < total:
         melhor_n, melhor_vezes = 0, 1
-        for n in range(1, 5):
+        for n in range(1, _FRASE_MAXIMA + 1):
             if i + n > total or not all(chaves[i:i + n]):
                 break
             vezes = 1
@@ -221,13 +225,14 @@ def juntar_repeticoes(texto: str | None) -> tuple[str, bool]:
 
 
 def fala_em_laco(texto: str | None) -> bool:
-    """A transcrição é só laço ou ruído: as palavras removidas passam de 60% do total, ou, com 4 palavras ou mais, uma
+    """A transcrição é só laço ou ruído: as palavras removidas passam de 60% do total (e
+    quase nada sobra), ou, com 4 palavras ou mais, uma
     palavra só soma 80% ou mais (fora as respostas que o lead repete de verdade: sim, não, isso, pode, quero, ok)."""
     _, chaves = _tokens(texto or "")
     if not chaves:
         return False
-    _, removidas, _ = _repeticoes(chaves)
-    if removidas / len(chaves) > 0.6:
+    ficam, removidas, _ = _repeticoes(chaves)
+    if removidas / len(chaves) > 0.6 and len({chaves[i] for i in ficam}) < _FALA_QUE_SOBROU:
         return True
     if len(chaves) >= 4:
         from collections import Counter
