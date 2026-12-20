@@ -38,6 +38,11 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
       const [usuario, cat] = await Promise.all([api<Eu>("/eu"), api<Catalogo>("/catalogo")]);
       // Antes de as telas abrirem: põe na memória as respostas guardadas DESTE usuário (abrem na hora, sem esqueleto).
       ativarCacheDoUsuario(usuario.id);
+      // Equipe LawChat sem conta escolhida (primeira entrada, ou depois de sair): a conta LawChat passa a ser a
+      // escolhida também para os pedidos. Só na tela, a API respondia "Escolha um escritório" em tudo.
+      if (PAPEIS_LAWCHAT.includes(usuario.papel) && !escritorioEscolhido() && usuario.escritorio_lawchat) {
+        escolherEscritorio(usuario.escritorio_lawchat);
+      }
       setEu(usuario);
       setCatalogo(cat);
       // Equipe LawChat: sem escritório escolhido, abre na própria conta LawChat.
