@@ -255,3 +255,62 @@ def test_dor_do_dia_e_outros_nao_consigo_nao_sao_sequela():
                  "Olá! Sofri um acidente e fiquei com sequelas permanentes. Tenho direito ao benefício."):
         assert _sequela(fala) is None, fala
     assert _sequela("não posso pegar peso", historico=[_lead("estou bem, não fiquei com sequela")]) is None
+
+
+# ------------------------------------------------------------------------ revisão de 20/12: o que não pode ser pego
+def test_revisao_nacionalidade_de_outro_pais_nao_vira_brasileira():
+    q = [_ia("qual é sua nacionalidade e em que cidade/UF você nasceu?")]
+    for fala in ("Venezuelano, moro em Roraima", "Sou boliviana mas vivo em São Paulo", "Não sou brasileiro", "portuguesa, SP"):
+        s = turno.Saida()
+        turno._nacionalidade_pelo_lugar(entrada([fala], etapa="contratos", historico=q), s)
+        assert "nacionalidade" not in s.fatos_depois, fala
+
+
+def test_revisao_prazo_longo_ou_pedido_para_nao_chamar_segue_longo():
+    for fala in ("vou pensar e depois eu chamo, não me mande mais mensagem", "não precisa me chamar, depois eu te chamo",
+                 "depois eu falo, só em janeiro", "vou pensar, daqui 15 dias te chamo"):
+        assert turno.horas_da_pausa([fala], AGORA) == 720, fala
+    for fala in ("Vou pensar e retorno", "Depois eu vejo isso", "Eu tô no trabalho, pode demorar um pouco"):
+        assert turno.horas_da_pausa([fala], AGORA) == 24, fala
+
+
+def test_revisao_rua_com_sigla_e_texto_que_nao_e_numero():
+    for fala, certo in (("Rua SC 024", None), ("Rua Antonio 2 andar", None), ("Rua Marechal, 25 anos que moro", None),
+                        ("rua coronel valdomiro eiffrer n14 mario quintana porto alegre", "14"), ("Rua Tocantins 138.", "138"),
+                        ("", None)):
+        s = turno.Saida()
+        turno._numero_junto_da_rua(entrada([fala], etapa="contratos"), s)
+        assert s.fatos_depois.get("numero_casa") == certo, fala
+
+
+def test_revisao_so_a_pensao_nao_e_sem_beneficio():
+    prod = produto("bpc-loas-autismo")
+    for fala in ("Não recebo nada, só pensão", "Só o bolsa família e o bpc do meu filho"):
+        s = turno.Saida(fatos_depois={"beneficiario_relacao": "proprio"})
+        turno._sem_beneficio_pela_fala(entrada([fala], prod=prod, historico=[_ia("Você recebe algum benefício do INSS?")]), prod, s)
+        assert "recebe_beneficio" not in s.fatos_depois, fala
+
+
+async def test_revisao_parafuso_ou_cirurgia_nao_encerra():
+    # Sousa 2a069e09: logo depois veio "No hospital creio que sim".
+    for falas in (["Não", "Só os parafusos no tornozelo"], ["Não tenho, mas fiz cirurgia"], ["Nao tenho", "Mais eu olho na medicina"]):
+        modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Em qual hospital você foi atendido?")})
+        s = await turno.processar(modelo, entrada(falas, historico=[_ia(CONFIRMA)],
+                                                  fatos={**ANTIGO, turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}))
+        assert s.etapa_depois != "desqualificado", falas
+    for fala in ("Não tenho nada mais.", "Não, perdi tudo"):
+        modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Em qual hospital você foi atendido?")})
+        s = await turno.processar(modelo, entrada([fala], historico=[_ia(CONFIRMA)],
+                                                  fatos={**ANTIGO, turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}))
+        assert s.etapa_depois == "desqualificado", fala
+
+
+def test_revisao_creio_que_tenho_direito_nao_e_documento():
+    h = [_ia("Você tem algum laudo médico da época?"), _lead("Não sei, mas acredito que eu tenho direito a alguma coisa"), _ia("Certo.")]
+    assert not turno._acha_que_tem_documento(entrada(["Sim"], historico=h))
+
+
+def test_revisao_acidentado_sem_nome_continua_pedindo_o_nome():
+    # Coelho ac7715db: "Meu nome é Lohuama, porém o acidente é com meu pai".
+    fatos = {"nome": "Lohuama", "nome_completo": "Lohuama Reis Lima", "acidentado_nome": "meu pai"}
+    assert "nome completo" in _troca(fatos, "Perfeito!")[0][-1]

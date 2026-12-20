@@ -3543,6 +3543,10 @@ _DEPOIS_SEM_DIA = re.compile(r"\bvou pensar\b|\bpreciso pensar\b|\b(?:estou|to|t
                              r"\b(?:estou|to|tou) (?:dirigindo|na estrada)\b|"
                              r"\bdepois (?:eu )?(?:te |lhe )?(?:falo|respondo|retorno|chamo|aviso|mando|vejo|converso)\b|"
                              r"\b(?:falo|respondo|retorno|chamo|aviso|mando|converso)\b(?: \w+){0,3} depois\b")
+# Prazo mais longe, ou pedido para não chamar: continua com a pausa longa mesmo com "depois eu te chamo" na fala.
+_PAUSA_LONGA = re.compile(r"\b(?:dias|meses|mes|ano|natal|festas|ferias|carnaval|dia \d{1,2}|janeiro|fevereiro|marco|abril|maio|"
+                          r"junho|julho|agosto|setembro|outubro|novembro|dezembro)\b|"
+                          r"\bnao (?:\w+ ){0,2}(?:mand\w*|cham\w*|lig\w*|insist\w*)\b")
 _PAUSA_DE_UM_DIA = re.compile(r"\b(?:amanha|outro dia|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b")
 _PAUSA_DE_SEMANA = re.compile(r"\b(?:semana que vem|proxima semana|outra semana|fim de semana)\b")
 
@@ -3758,7 +3762,7 @@ def horas_da_pausa(novas: list[str], agora: Any = None) -> int:
         return 20
     if _PAUSA_DE_HORAS.search(fala) or _VAI_PROCURAR.search(fala):
         return 4
-    if _DEPOIS_SEM_DIA.search(fala):
+    if _DEPOIS_SEM_DIA.search(fala) and not _PAUSA_LONGA.search(fala):
         return 24
     return PAUSA_TEMPORARIA_HORAS
 LINHA_PAUSA_VOLTA_DEPOIS = ("(sistema) O lead avisou que vai sair agora e fala depois: responda só \"Combinado, fico no "
@@ -6366,6 +6370,13 @@ EXPLICACAO_SEM_DOCUMENTO = (
 _CONFIRMACAO_DO_DOCUMENTO = re.compile(r"\bvoce nao tem nenhum documento medico da epoca\b")
 
 
+# Coelho 2a069e09: "Não" / "Só os parafusos no tornozelo" / "No hospital creio que sim". Quem foi operado ou internado tem
+# prontuário: a conversa segue para a IA tratar disso, sem encerrar na hora.
+_SINAL_DE_PRONTUARIO = re.compile(r"\b(?:parafus\w*|pinos?|placas?|hastes?|ma(?:s|is) (?:eu |ja |so )?(?:tenho|tem|posso|fiz|vou|"
+                                  r"olho|vejo|consigo|procuro|peco|operei|fui|da))\b")
+_FOI_INTERNADO = re.compile(r"\b(?:cirurgia\w*|operei|operad\w*|internad\w*|os?pital|clinica|medicina|so (?:os?|as?|tenho))\b")
+
+
 def _sem_documento_confirmado(entrada: Entrada, saida: Saida) -> bool:
     """A última pergunta foi a confirmação do documento médico, o lead repetiu que não tem (sem "talvez", "vou procurar"
     nem "o hospital deve ter") e o motivo continua valendo neste turno."""
@@ -6378,6 +6389,7 @@ def _sem_documento_confirmado(entrada: Entrada, saida: Saida) -> bool:
     falas = [_so_a_fala_do_lead(t).strip() for t in entrada.novas or []]
     junto = " ".join(falas)
     return any(_NAO_TEM_DOCUMENTO.search(f) for f in falas) and not _TALVEZ_TENHA_DOCUMENTO.search(junto) \
+        and not _SINAL_DE_PRONTUARIO.search(junto) and not _FOI_INTERNADO.search(junto) \
         and not re.search(r"\b(?:posso|vou|da para|consigo|tentar|conseguir|pedir|buscar|ir la|mas tenho|so tenho|"
                           r"hospital|hps|upa|posto|santa casa|prontuario)\b", junto) \
         and "?" not in " ".join(str(t or "") for t in entrada.novas or [])
@@ -6395,7 +6407,8 @@ def _sem_documento_ja_confirmado(entrada: Entrada) -> bool:
             perguntou = perguntou or bool(_CONFIRMACAO_DO_DOCUMENTO.search(normalizar_texto(texto)))
         elif perguntou:
             falas.append(_so_a_fala_do_lead(texto).strip())
-    return any(_NAO_TEM_DOCUMENTO.search(f) for f in falas) and not _TALVEZ_TENHA_DOCUMENTO.search(" ".join(falas))
+    return any(_NAO_TEM_DOCUMENTO.search(f) for f in falas) and not _TALVEZ_TENHA_DOCUMENTO.search(" ".join(falas)) \
+        and not _SINAL_DE_PRONTUARIO.search(" ".join(falas))
 
 
 def _acha_que_tem_documento(entrada: Entrada) -> bool:
@@ -6406,7 +6419,7 @@ def _acha_que_tem_documento(entrada: Entrada) -> bool:
         texto = normalizar_texto(str(m.get("texto") or ""))
         if m.get("autor") != "lead":
             perguntou = "?" in str(m.get("texto") or "") and bool(_PERGUNTOU_DOCUMENTO_MEDICO.search(texto))
-        elif perguntou and re.search(r"\b(?:creio|acho|acredito) que (?:eu )?(?:ainda )?(?:tenho|tem|sim)\b|"
+        elif perguntou and re.search(r"\b(?:creio|acho|acredito) que (?:eu )?(?:ainda )?(?:tenho|tem|sim)\b(?! direito)|"
                                      r"\bdevo ter\b", texto):
             return True
     return False
@@ -6777,8 +6790,8 @@ def _sem_beneficio_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> No
     pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
     for texto in entrada.novas or []:
         fala = _so_a_fala_do_lead(texto).strip()
-        if len(fala) > 120 or "?" in str(texto):
-            continue
+        if len(fala) > 120 or "?" in str(texto) or re.search(r"\b(?:pensao|aposentad\w*|auxilio|bpc|loas)\b", fala):
+            continue                        # "não recebo nada, só a pensão": quem lê é o extrator ou a pergunta
         so_bolsa = _SO_BOLSA_FAMILIA.search(fala) and re.search(r"\b(?:beneficio|renda|recebe|dinheiro)\b", pergunta)
         if not so_bolsa and not _NAO_RECEBE_NADA.search(fala):
             continue
@@ -6801,7 +6814,9 @@ def _numero_junto_da_rua(entrada: Entrada, saida: Saida) -> None:
         return
     for texto in entrada.novas or []:
         if achado := _RUA_COM_NUMERO.match(str(texto or "")):
-            if _COMPLEMENTO_NA_LINHA.search(normalizar_texto(str(texto))):
+            # "Rua SC 024" (Elson 0b4a93bd): sigla com número é o nome da rua.
+            if _COMPLEMENTO_NA_LINHA.search(linha := normalizar_texto(str(texto))) \
+                    or re.match(r"\W*\w+\.? +[a-z]{1,2} +0*\d+\b", linha) or re.search(r"\d+ (?:anos?|mes\w*|andar)\b", linha):
                 continue
             saida.fatos_novos.append({"chave": "numero_casa", "valor": achado.group(1), "trecho": str(texto).strip()[:200],
                                       "fonte": "extrator"})
@@ -9900,6 +9915,11 @@ _LUGAR_DO_BRASIL = re.compile(
     r"sao paulo|sergipe|tocantins)\b")
 
 
+_DE_OUTRO_PAIS = re.compile(
+    r"\bnao (?:sou|e) brasileir|\bestrangeir|\bnaturalizad|\b(?:venezuel|bolivi|paragua|argentin|urugua|colombi|peru|haiti|"
+    r"portugu|portugal|chile|cuban|cuba\b|angol|equator|senegal|itali|espanh|japo|japao|chines|china\b|liban|siri[oa]\b)")
+
+
 def _nacionalidade_pelo_lugar(entrada: Entrada, saida: Saida) -> None:
     """20/12 (Elson 02a480b3, 1ab12e81, 64343fd6): "qual é a sua nacionalidade e em que cidade você nasceu?" / "Brumado,
     Bahia" e a IA perguntou a nacionalidade de novo (5 vezes num dos leads). Nasceu no Brasil é brasileiro; o lead ainda
@@ -9915,7 +9935,7 @@ def _nacionalidade_pelo_lugar(entrada: Entrada, saida: Saida) -> None:
     for texto in entrada.novas:
         fala = normalizar_texto(str(texto or ""))
         uf = re.search(r"[/,.\s-]\s*([A-Za-z]{2})\s*\.?\s*$", str(texto or ""))
-        if len(fala) > 80 or not (re.search(r"\bbrasileir[oa]?\b", fala) or _LUGAR_DO_BRASIL.search(fala) or (
+        if len(fala) > 80 or _DE_OUTRO_PAIS.search(fala) or not (re.search(r"\bbrasileir[oa]?\b", fala) or _LUGAR_DO_BRASIL.search(fala) or (
                 uf and uf.group(1).isupper() and normalizar_uf(uf.group(1)))):
             continue
         saida.fatos_novos.append({"chave": chave, "valor": "brasileira", "trecho": str(texto).strip()[:200],
@@ -11351,6 +11371,8 @@ def _pedido_no_lugar_do_nome(saida: Saida, frase: str, entrada: Entrada | None) 
         return "o CPF do(a) seu(sua) filho(a)" if tem_nome and not cdados.cpf_valido(fatos.get("cpf_menor")) else ""
     nome = str(fatos.get("nome_completo") or "").strip() or _nome_dito_na_conversa(entrada, fatos)
     acidentado = _acidentado_que_nao_fala(fatos)
+    if re.match(r"(?:meu|minha)s? ", normalizar_texto(str(fatos.get("acidentado_nome") or ""))):
+        return ""                       # "meu pai", sem o nome: o nome da ficha pode ser o de quem fala
     if len(nome.split()) < 2 or re.search(r"\d", nome) or (
             acidentado and normalizar_texto(nome).split()[0] != normalizar_texto(acidentado).split()[0]):
         return ""                       # sem sobrenome, ou o nome é de quem fala e o contrato é do acidentado
