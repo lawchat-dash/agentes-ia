@@ -372,3 +372,18 @@ async def test_altanair_fica_no_closer_mesmo_com_a_ia_insistindo_em_desqualifica
     assert saida.fatos_depois["ja_recebe_auxilio_acidente"] == "nao"
     dito = " ".join(m.get("texto") or "" for m in saida.mensagens)
     assert "já recebe o auxílio-acidente" not in dito and "não vamos conseguir" not in dito
+
+
+def test_consulta_antiga_que_nao_seguiu_nao_e_advogado_no_caso():
+    """Cláudio 598ccec6: desqualificado por "contrato com outro advogado" que ele nunca teve."""
+    from app.cerebro import extrator
+    n = extrator.normalizar
+    for fala in ("Fiz uma consulta com um advogado alguns anos atrás, mas não segui em frente.",
+                 "falei com um advogado mas não fechei nada", "só fiz uma consulta com advogado"):
+        assert extrator._ADVOGADO_DE_ANTES.search(n(fala)) and not extrator._ADVOGADO_HOJE.search(n(fala)), fala
+    for fala in ("tenho um advogado cuidando", "já assinei com advogado", "meu advogado entrou com o pedido"):
+        assert not extrator._ADVOGADO_DE_ANTES.search(n(fala)), fala
+    e = _ent([_ia("Você já tem advogado cuidando desse pedido?")], ["Fiz uma consulta com um advogado alguns anos atrás, mas não segui em frente."])
+    dito = ["Como já existe um contrato com outro advogado para esse pedido, não consigo assumir o caso."]
+    assert not turno._lead_falou_de_advogado(e)
+    assert turno._advogado_negado(turno.Saida(fatos_depois={}), "desqualificado", "sdr", dito, e)

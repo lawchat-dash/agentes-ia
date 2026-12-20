@@ -907,7 +907,10 @@ _SO_AUXILIO_DOENCA = re.compile(r"\b(?:b31|b91|encostad\w*|afastad\w*|auxilio ?d
                                 r"incapacidade temporaria)\b")
 _E_AUXILIO_ACIDENTE = re.compile(r"\b(?:auxilio ?acidente|b36|b94|peculio|meio salario|metade do salario|vitalici\w*)\b")
 _ADV = resposta_curta.ADVOGADO        # advogado, adivogado, adevogado, avogado (AA P09)
+# 19/12 (Cláudio 598ccec6): "Fiz uma consulta com um advogado alguns anos atrás, mas não segui em frente" virou advogado no caso.
 _ADVOGADO_DE_ANTES = re.compile(
+    rf"\b(?:{_ADV}|adv|doutor\w*|dra)\b.{{0,60}}\bnao (?:segui\w*|fui|foi|fomos|fechei|fechamos|contratei|assinei|continuei|dei (?:andamento|seguimento))\b|"
+    rf"\b(?:so|apenas) (?:fiz |foi |tive )?(?:uma )?(?:consulta|conversa|conversei)\b.{{0,30}}\b(?:{_ADV}|adv)\b|"
     rf"\b(?:tive|tinha|teve|tivemos|ja tive|ja teve|era) (?:um |uma )?(?:{_ADV}|adv|doutor\w*|dra)\b|"
     rf"\b(?:{_ADV}|doutor\w*|dra) (?:tinha|tava|estava|era|que eu tinha)\b|"
     rf"\b(?:{_ADV}|adv|doutor\w*|dra)\b.{{0,140}}\b(?:nao (?:e|esta|ta|cuida|mexe|faz) mais|larg\w*|desist\w*|"

@@ -8409,7 +8409,11 @@ def _lead_falou_de_advogado(entrada: Entrada | None) -> bool:
         return False
     falas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
     falas += [str(t or "") for t in entrada.novas or []]
-    return any(_LEAD_DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(f)) for f in falas)
+    from app.cerebro.extrator import _ADVOGADO_DE_ANTES, _ADVOGADO_HOJE
+
+    # 19/12 (Cláudio 598ccec6): "Fiz uma consulta com um advogado, mas não segui em frente" não é ter advogado.
+    return any(_LEAD_DIZ_QUE_TEM_ADVOGADO.search(n) and not (_ADVOGADO_DE_ANTES.search(n) and not _ADVOGADO_HOJE.search(n))
+               for n in map(normalizar_texto, falas))
 
 
 def _advogado_negado(saida: Saida, destino: str, etapa: str, textos: list[str], entrada: Entrada | None = None) -> bool:
