@@ -136,7 +136,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
       setRoteiro(r);
       if (iniciou.current) return;
       iniciou.current = true;
-      const hoje = escolhaDeHoje(v);
+      const hoje = escolhaDeHoje(v) ?? r.escolhida ?? null;
       const temVozes = !!v?.vozes.length;
       setAba(abaInicial ?? (hoje?.modo ?? (temVozes ? "pronta" : "gravar")));
       const daEscolha = hoje?.modo === "pronta" && v?.vozes.some((x) => x.id === hoje.id_voz) ? hoje.id_voz : null;
@@ -149,7 +149,8 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
     return () => { vivo = false; };
   }, [aberto, idProduto, versao, abaInicial]);
 
-  const hoje = escolhaDeHoje(vozes);
+  // Sem as vozes (a leitura falhou), vale a escolha que vem no roteiro: senão gravar uma parte tirava os áudios prontos.
+  const hoje = escolhaDeHoje(vozes) ?? roteiro?.escolhida ?? null;
   const liberado = vozes?.liberado ?? roteiro?.liberado ?? true;
   const motivo = vozes?.motivo ?? roteiro?.motivo ?? null;
   const titulo = nomeDoBeneficio(nome ?? roteiro?.produto?.nome ?? "");
@@ -242,7 +243,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
         </div>}
 
         <div className={`ab-corpo ${embutido && !escolheu ? "ab-corpo-escolha" : ""}`} ref={corpo}>
-          {erro ? <p className="ab-vazio">{erro}</p>
+          {erro && !roteiro ? <p className="ab-vazio">{erro}</p>
             : !roteiro ? <p className="ab-vazio ab-abrindo"><span className="ab-giro" aria-hidden />Abrindo os áudios…</p>
             : embutido && !escolheu ? (
               <EscolhaDosAudios vozes={vozes} partes={partes} marcada={marcadaAgora} temVozes={temVozes}
@@ -250,7 +251,8 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
                 aoAbrir={(a) => { setMarcada(a); setAba(a); setEscolheu(true); }} />
             )
             : aba === "pronta" ? (
-              !temVozes ? <p className="ab-vazio">Este benefício ainda não tem áudios prontos. Grave com a sua voz.</p> : <>
+              !temVozes ? <p className="ab-vazio">{vozes ? "Este benefício ainda não tem áudios prontos. Grave com a sua voz."
+                : "Não deu para carregar os áudios prontos. Feche e abra de novo."}</p> : <>
                 {(vozes?.vozes.length ?? 0) > 1 && (
                   <div className="ab-vozes" role="radiogroup" aria-label="Voz">
                     {vozes!.vozes.map((v, i) => (
@@ -438,7 +440,8 @@ function EscolhaDosAudios({ vozes, partes, marcada, temVozes, escritorio, aoMarc
         <span className="ab-op-ico"><Headphones size={19} /></span>
         <b className="ab-op-tit">Usar os áudios prontos da IA</b>
         <span className="ab-op-txt">{temVozes ? "Uma voz profissional, já gravada para cada momento da conversa. O agente sai hoje com todos os áudios."
-          : "Este benefício ainda não tem áudios prontos. Grave com a voz da equipe."}</span>
+          : vozes ? "Este benefício ainda não tem áudios prontos. Grave com a voz da equipe."
+          : "Não deu para carregar os áudios prontos. Atualize a página para tentar de novo."}</span>
         {temVozes && exemplos.length > 0 && <>
           <div className="ab-op-dica"><span className="ab-op-dica-ic"><Play size={12} fill="#fff" /></span>
             <div><b>Aperte o play e escute a voz</b><small>É assim que o lead recebe no WhatsApp.</small></div></div>
