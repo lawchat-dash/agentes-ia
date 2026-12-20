@@ -1,5 +1,6 @@
 // Blocos do Placar refeitos em 20/12 (dono: "preciso ter clareza da minha operação"): o funil em que cada lead está em uma
 // etapa só (a soma dá o total), o dia a dia medido com a mesma régua e a lista de escritórios que pedem uma conversa.
+import { useEffect, useRef, useState } from "react";
 import { ChevronRight, PhoneCall } from "lucide-react";
 
 const num = (v: number) => v.toLocaleString("pt-BR");
@@ -7,27 +8,46 @@ const pct = (v: number | null | undefined, casas = 0) => (v == null ? "–" : `$
 
 export interface EtapaAgora { fase: string; nome: string; agora: number; pct_total: number | null }
 export interface Movimento { closer: number; contratos: number; gerados: number; assinados: number; desqualificados: number }
-const CORES: Record<string, string> = { sdr: "#3b82f6", closer: "#f26b1d", analise: "#64748b", contratos: "#f59e0b", assinatura: "#8b5cf6", assinado: "#16a34a", nao_assinou: "#a16207", desqualificado: "#e5484d" };
+const LUZ: Record<string, string> = { sdr: "#4d9bff", closer: "#ff8a3d", analise: "#9fb0c3", contratos: "#ffc53d", assinatura: "#a885ff", assinado: "#2fe07b", nao_assinou: "#d8a24a", desqualificado: "#ff6369" };
 
-/** Onde os leads estão agora. Cada lead aparece uma vez: as etapas somam o total. */
+/** Número que sobe até o valor (meio segundo). Quem pediu menos movimento no aparelho vê o valor direto. */
+function Contando({ valor }: { valor: number }) {
+  const [n, setN] = useState(valor);
+  const de = useRef(0);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setN(valor); return; }
+    const inicio = performance.now(), partida = de.current;
+    let quadro = 0;
+    const passo = (agora: number) => {
+      const k = Math.min(1, (agora - inicio) / 700), suave = 1 - (1 - k) ** 3;
+      setN(Math.round(partida + (valor - partida) * suave));
+      if (k < 1) quadro = requestAnimationFrame(passo); else de.current = valor;
+    };
+    quadro = requestAnimationFrame(passo);
+    const fim = window.setTimeout(() => { setN(valor); de.current = valor; }, 900);      // aba escondida não anima: garante o número
+    return () => { cancelAnimationFrame(quadro); window.clearTimeout(fim); };
+  }, [valor]);
+  return <>{num(n)}</>;
+}
+
+/** Onde os leads estão agora, em colunas de luz (dono, 20/12). Cada lead aparece uma vez: as etapas somam o total. */
 export function FunilDeEtapas({ etapas, total, movimento, frase, quando }: { etapas: EtapaAgora[]; total: number; movimento: Movimento; frase: string; quando: string }) {
-  if (!total) return <p className="pl-vazio">Nenhum lead nesta visão do período.</p>;
+  if (!total) return <p className="pl-fn-frase">Nenhum lead nesta visão do período.</p>;
   const max = Math.max(1, ...etapas.map((e) => e.agora));
+  const passos: [string, number][] = [["foram ao Closer", movimento.closer], ["foram ao contrato", movimento.contratos], ["receberam o link", movimento.gerados],
+    ["assinaram", movimento.assinados], ["saíram do perfil", movimento.desqualificados]];
   return (
     <>
-      <p className="pl-sub">{frase}</p>
-      <ol className="pl-etapas">
-        {etapas.map((e) => (
-          <li key={e.fase}>
-            <span className="pl-etapas-nome"><i style={{ background: CORES[e.fase] }} />{e.nome}</span>
-            <span className="pl-etapas-barra"><i style={{ width: `${(e.agora / max) * 100}%`, background: CORES[e.fase] }} /></span>
-            <b>{num(e.agora)}</b><small>{pct(e.pct_total, (e.pct_total ?? 0) < 10 ? 1 : 0)}</small>
-          </li>
-        ))}
-        <li className="pl-etapas-total"><span className="pl-etapas-nome">Total de leads</span><span /><b>{num(total)}</b><small>100%</small></li>
+      <p className="pl-fn-frase">{frase}</p>
+      <ol className="pl-fn" style={{ gridTemplateColumns: `repeat(${etapas.length}, minmax(0, 1fr))` }}>
+        {etapas.map((e, i) => (
+          <li key={e.fase} style={{ "--c": LUZ[e.fase], "--i": i } as React.CSSProperties}>
+            <b><Contando valor={e.agora} /></b><small>{pct(e.pct_total, (e.pct_total ?? 0) < 10 ? 1 : 0)}</small>
+            <span className="pl-fn-trilho"><i style={{ height: `${e.agora ? Math.max(2, (e.agora / max) * 100) : 0}%` }} /></span>
+            <span className="pl-fn-nome">{e.nome}</span>
+          </li>))}
       </ol>
-      <p className="pl-sub pl-etapas-mov">{quando}: <b>{num(movimento.closer)}</b> foram para o Closer, <b>{num(movimento.contratos)}</b> para o contrato, <b>{num(movimento.gerados)}</b> receberam
-        o link de assinatura, <b>{num(movimento.assinados)}</b> assinaram e <b>{num(movimento.desqualificados)}</b> saíram do perfil.</p>
+      <dl className="pl-fn-mov"><dt>{quando}</dt>{passos.map(([r, n]) => <dd key={r}><b>{num(n)}</b> {r}</dd>)}</dl>
     </>
   );
 }

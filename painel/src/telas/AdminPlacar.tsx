@@ -202,32 +202,25 @@ function Variacao({ valor, menorMelhor = false, contra }: { valor: number | null
   return <span className={`pl-var ${bom ? "bom" : "ruim"}`} title={contra ? `Contra ${contra}` : undefined}><Icone size={12} />{Math.abs(valor)}%</span>;
 }
 
-/** 19/12 (dono): de quem são os contratos do período. Lead novo = entrou no período; anterior = entrou antes e assinou agora. */
-function origemDosContratos(total: number, antes: number): string[] | undefined {
-  const novos = total - antes;
-  if (!total) return undefined;
-  return [`${num(novos)} de ${novos === 1 ? "lead novo" : "leads novos"}`, `${num(antes)} de ${antes === 1 ? "lead anterior" : "leads anteriores"}`];
-}
+/** "mesmos dias da semana passada" -> "os mesmos dias da semana passada" */
+const artigo = (t: string) => (t.startsWith("mesmo dia") ? `o ${t}` : `os ${t}`);
 
-function Kpi({ rotulo, valor, detalhe, sub, icone: Icone, cor, variacao, menorMelhor, aoClicar, dica, contra, abrir = "Ver quem são" }: {
-  rotulo: string; valor: string; detalhe?: string[]; sub?: string; icone: typeof Trophy; cor: string; variacao?: number | null; menorMelhor?: boolean;
-  aoClicar?: () => void;
-  /** 18/12 (dono): de onde vem o número, ao passar o mouse */
-  dica?: string; contra?: string | null; abrir?: string;
+/** 20/12 (dono: "melhore o front aqui"): todos os cartões com o mesmo esqueleto (nome, número com a variação ao lado, uma
+ *  linha que explica) e a mesma altura. `forte` = os quatro passos do lead até o contrato; `destaque` = o contrato. */
+function Kpi({ rotulo, valor, sub, icone: Icone, cor, variacao, menorMelhor, aoClicar, dica, contra, abrir = "Ver quem são", forte, destaque }: {
+  rotulo: string; valor: string; sub?: string; icone: typeof Trophy; cor: string; variacao?: number | null; menorMelhor?: boolean;
+  aoClicar?: () => void; dica?: string; contra?: string | null; abrir?: string; forte?: boolean; destaque?: boolean;
 }) {
-  // aoClicar (11/12): o cartão abre a lista por trás do número (Contratos assinados)
-  const clicavel = aoClicar ? { role: "button", tabIndex: 0, onClick: aoClicar, title: "Abrir os detalhes",
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aoClicar(); } },
-    style: { cursor: "pointer" } } : {};
-  return (
-    <div className={`pl-kpi${aoClicar ? " pl-kpi-clicavel" : ""}`} {...clicavel}>
-      <div className="pl-kpi-topo"><span title={dica}>{rotulo}{dica ? <Info size={12} className="pl-kpi-dica" aria-label={dica} /> : null}</span><Icone size={18} style={{ color: cor }} /></div>
-      <div className="pl-kpi-valor" style={{ color: rotulo === "Desqualificados" ? "#c0392b" : undefined }}>{valor}</div>
-      {detalhe ? <div className="pl-kpi-detalhe">{detalhe.map((d) => <span key={d}>{d}</span>)}</div> : null}
-      <div className="pl-kpi-sub">{sub}<Variacao valor={variacao} menorMelhor={menorMelhor} contra={contra} /></div>
-      {aoClicar && <span className="pl-kpi-abrir">{abrir} <ChevronRight size={13} /></span>}
-    </div>
+  const miolo = (
+    <>
+      <span className="pl-c-nome"><i style={{ color: cor }}><Icone size={forte ? 18 : 16} /></i>{rotulo}{dica ? <Info size={13} className="pl-kpi-dica" aria-hidden /> : null}</span>
+      <span className="pl-c-num"><b>{valor}</b><Variacao valor={variacao} menorMelhor={menorMelhor} contra={contra} /></span>
+      {sub && <span className="pl-c-sub">{sub}</span>}
+      {aoClicar && <span className="pl-c-abrir">{abrir} <ChevronRight size={14} /></span>}
+    </>
   );
+  const classe = `pl-c${forte ? " forte" : ""}${destaque ? " destaque" : ""}`;
+  return aoClicar ? <button type="button" className={classe} onClick={aoClicar} title={dica}>{miolo}</button> : <div className={classe} title={dica}>{miolo}</div>;
 }
 
 const ABAS_TOP = [
@@ -448,33 +441,37 @@ export function TelaAdminPlacar() {
       {!dados ? (!erro && <Buscando texto={resposta?.preparando ? `O servidor acabou de subir e está lendo a base (${resposta.progresso}). Abre sozinho em instantes…` : "Buscando os dados…"} />) : (
         <div className={`pl-corpo${buscando || erro ? " pl-velho" : ""}`} aria-busy={buscando}>
           {buscando && <Buscando texto={`Buscando os dados: ${[nomeDoPeriodo(periodo), opcoes.find((o) => o.id === escritorio)?.nome, produto].filter(Boolean).join(" · ")}…`} />}
-          <div className="pl-kpis">
-            <Kpi rotulo={ROTULO_LEADS[dados.visao] ?? "Leads novos"} valor={num(k.leads)} icone={BarChart3} cor="#3b82f6" variacao={dados.variacoes.leads} contra={contra}
+          <div className="pl-c-linha forte">
+            <Kpi forte rotulo={ROTULO_LEADS[dados.visao] ?? "Leads novos"} valor={num(k.leads)} icone={BarChart3} cor="#3b82f6" variacao={dados.variacoes.leads} contra={contra}
               sub={dados.visao === "tudo" || dados.visao === "criados" ? "chegaram no período" : `${num(k.novos)} chegaram no período`}
               dica="Não conta teste, número da LawChat nem lead de número sem IA." />
-            <Kpi rotulo="Só a 1ª mensagem" valor={num(k.so_primeira)} sub={`${pct(k.so_primeira_pct, 0)} de ${num(k.atendidos)} que a IA atendeu`} icone={MessageCircleOff} cor="#e5484d"
+            <Kpi forte rotulo="Saíram do SDR" valor={num(k.avancaram)} sub={`${pct(k.eficiencia, 0)} dos leads`} icone={Gauge} cor="#0f766e" variacao={dados.variacoes.eficiencia} contra={contra}
+              dica="Taxa de eficiência: leads que passaram da qualificação e não foram desqualificados. A seta compara a porcentagem." />
+            <Kpi forte rotulo="Contratos gerados" valor={num(k.gerados)} sub={k.gerados ? `${pct(k.taxa_assinatura, 0)} já assinaram` : "nenhum no período"} icone={FileText} cor="#8b5cf6" variacao={dados.variacoes.gerados} contra={contra}
+              aoClicar={() => setJanela({ qual: "assinaturas" })} abrir="Ver quem falta assinar" dica="Leads que receberam o link de assinatura no período, e quantos deles já assinaram." />
+            <Kpi forte destaque rotulo="Contratos assinados" valor={num(k.assinados)} icone={FileCheck2} cor="#12803f" variacao={dados.variacoes.assinados} contra={contra}
+              sub={k.assinados ? `${num(k.assinados - k.assinados_antes)} de leads novos, ${num(k.assinados_antes)} de antigos` : "nenhum no período"}
+              dica="Conta no dia da assinatura. Lead novo entrou no período; antigo entrou antes e assinou agora. Vale contrato assinado na ZapSign, card em contrato assinado ou conferido na conversa."
+              aoClicar={() => setVerContratos(true)} />
+          </div>
+          <div className="pl-c-linha">
+            <Kpi rotulo="Taxa de conversão" valor={pct(k.conversao)} sub={`${num(k.assinados)} contratos em ${num(k.leads)} leads`} icone={TrendingUp} cor="#8b5cf6" variacao={dados.variacoes.conversao} contra={contra}
+              dica="Contratos assinados divididos pelos leads desta visão." />
+            <Kpi rotulo="Mandaram só a 1ª mensagem" valor={pct(k.so_primeira_pct, 0)} sub={`${num(k.so_primeira)} de ${num(k.atendidos)} que a IA atendeu`} icone={MessageCircleOff} cor="#c0392b"
               variacao={dados.variacoes.so_primeira_pct} menorMelhor contra={contra} aoClicar={() => setJanela({ qual: "primeira-mensagem" })}
               dica="Leads novos que a IA respondeu e que não escreveram mais nada depois disso." />
-            <Kpi rotulo="Saíram do SDR" valor={pct(k.eficiencia, 0)} sub={`${num(k.avancaram)} de ${num(k.leads)} seguem avançando`} icone={Gauge} cor="#0f766e" variacao={dados.variacoes.eficiencia} contra={contra}
-              dica="Taxa de eficiência: dos leads, quantos passaram da qualificação e não foram desqualificados." />
-            <Kpi rotulo="Contratos gerados" valor={num(k.gerados)} sub={k.gerados ? `${pct(k.taxa_assinatura, 0)} já assinaram` : "nenhum no período"} icone={FileText} cor="#8b5cf6" variacao={dados.variacoes.gerados} contra={contra}
-              aoClicar={() => setJanela({ qual: "assinaturas" })} dica="Leads que receberam o link de assinatura no período, e quantos deles já assinaram." />
-            <Kpi rotulo="Contratos assinados" valor={num(k.assinados)} detalhe={origemDosContratos(k.assinados, k.assinados_antes)} icone={FileCheck2} cor="#16a34a" variacao={dados.variacoes.assinados} contra={contra}
-              dica="Conta no dia da assinatura. Lead novo entrou no período; anterior entrou antes e assinou agora. Vale contrato assinado na ZapSign, card em contrato assinado ou conferido na conversa."
-              aoClicar={() => setVerContratos(true)} />
-            <Kpi rotulo="Taxa de conversão" valor={pct(k.conversao)} sub={`${num(k.assinados)} contratos ÷ ${num(k.leads)} leads`} icone={TrendingUp} cor="#8b5cf6" variacao={dados.variacoes.conversao} contra={contra}
-              dica="Contratos assinados divididos pelos leads desta visão." />
-            <Kpi rotulo="Desqualificados" valor={num(k.desqualificados)} sub="saíram do perfil" icone={AlertTriangle} cor="#e5484d" variacao={dados.variacoes.desqualificados} menorMelhor contra={contra}
+            <Kpi rotulo="Desqualificados" valor={num(k.desqualificados)} sub="saíram do perfil no período" icone={AlertTriangle} cor="#c0392b" variacao={dados.variacoes.desqualificados} menorMelhor contra={contra}
               dica="Leads tirados do perfil no período, pela IA ou pela equipe." />
-            <Kpi rotulo="Conversas sem erro da IA" valor={k.lidas ? pct(k.sem_erro_pct, 0) : "–"} sub={k.lidas ? `${num(k.lidas)} conversas lidas na auditoria` : "sem auditoria neste período"} icone={ShieldCheck} cor="#16a34a"
+            <Kpi rotulo="Conversas sem erro da IA" valor={k.lidas ? pct(k.sem_erro_pct, 0) : "–"} sub={k.lidas ? `${num(k.lidas)} conversas lidas` : "sem auditoria neste período"} icone={ShieldCheck} cor="#12803f"
               variacao={dados.variacoes.sem_erro_pct} contra={contra} aoClicar={k.lidas ? () => setJanela({ qual: "erros" }) : undefined} abrir="Ver os erros"
               dica="Conversas lidas uma a uma na auditoria, sem nenhum erro grave ou médio da IA. Não é detector automático." />
           </div>
+          {contra && <p className="pl-c-nota">As setas comparam com {artigo(contra)}.</p>}
 
           <div className={`pl-linha2${escritorio ? " pl-linha-uma" : ""}`}>
             <div className="pl-coluna">
-              <section className="pl-card">
-              <h3><Zap size={17} style={{ color: "#f26b1d" }} /> Funil: onde os leads estão agora</h3>
+              <section className="pl-card pl-funil">
+              <h3><Zap size={17} style={{ color: "#2fe07b" }} /> Funil: onde os leads estão agora</h3>
               <FunilDeEtapas etapas={dados.funil} total={k.leads} movimento={dados.movimento} quando={dados.visao === "criados" ? "Até agora" : "No período"} frase={FRASE_FUNIL[dados.visao]?.(num(k.leads)) ?? ""} />
             </section>
               <section className="pl-card">

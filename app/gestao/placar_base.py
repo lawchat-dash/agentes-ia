@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import sys
 import time
 import zlib
@@ -112,6 +113,7 @@ def motivo_do_contrato(r: Any) -> str:
 
 _SQL_MENSAGENS = """select m.id_lead::text as lead, m.autor,
                            case when m.autor in ('ia', 'lead') then left(coalesce(m.texto, ''), 400) end as texto,
+                           case when m.autor = 'ia' then right(coalesce(m.texto, ''), 300) end as fim,
                            m.situacao_envio, m.enviada_em
                       from agentesia_mensagens m
                      where m.id_lead = any($1::uuid[]) and m.enviada_em >= $2 and m.autor in ('lead', 'ia', 'humano')
@@ -163,8 +165,48 @@ def resumo_da_conversa(lista: list[dict[str, Any]]) -> dict[str, Any]:
         ia_falou = ia_falou or m["autor"] == "ia"
         anterior = m["autor"]
     abertura = next(((m["texto"] or "").strip() for m in lista if m["autor"] == "lead" and (m["texto"] or "").strip()), "")
-    return {"ia_em": ia_em, "lead_em": lead_em, "resp_em": resp_em, "abertura": " ".join(abertura.split())[:120],
+    return {"ia_em": ia_em, "lead_em": lead_em, "parada": pergunta_parada(lista), "resp_em": resp_em, "abertura": " ".join(abertura.split())[:120],
             "equipe_ult": max((m["enviada_em"] for m in lista if m["autor"] == "humano"), default=None)}
+
+
+# 20/12 (dono: "não dá clareza na etapa em que eles estão parando de responder"): a pergunta da IA que ficou sem resposta,
+# pelo assunto. Vale o primeiro que casar; a ordem separa o que se parece (laudo do autismo, carteira x documento).
+ASSUNTOS = [(c, n, re.compile(p, re.I)) for c, n, p in (
+    ("assinatura", "Assinar o contrato", r"assinar|assinatura|abr(?:ir|iu) o link|link do contrato"),
+    ("dados", "Dados para o contrato", r"nome completo|\bcpf\b|\brg\b|\bcep\b|endere[cç]o|e-?mail|estado civil|profiss[aã]o|n[uú]mero da (?:casa|resid)|"
+                                       r"iniciar a (?:coleta|ficha)|come[cç]ar a sua ficha|seus dados"),
+    ("honorarios", "Honorários", r"honor[aá]rio|condi[cç][oõ]es|30 ?%|sal[aá]rios? do benef|faz sentido|de acordo"),
+    ("explicacao", "Explicação do benefício", r"te explicar|explicar como|ficou claro|entendeu|deu pra entender|posso te mostrar"),
+    ("advogado", "Se já tem advogado", r"advogad|outro escrit[oó]rio|algu[eé]m cuidando"),
+    ("renda", "Renda da casa", r"renda|quanto (?:voc[eê]s? )?ganha|quantas pessoas|mora(?:m)? (?:com|na casa)|cad[uú]nico|cadastro [uú]nico|gastos?\b"),
+    ("recebe", "Se já recebe benefício", r"receb\w+ (?:algum|o|hoje|benef|aux)|aposentad|j[aá] (?:pediu|deu entrada|fez o pedido)|inss"),
+    ("documento", "Documento médico", r"laudo|exame|atestado|documento|prontu[aá]rio|raio|receita"),
+    ("trabalho", "Trabalho na época", r"carteira|\bclt\b|registrad|trabalha|emprego|\bmei\b|contribu|aut[oô]nom"),
+    ("sequela", "Sequela ou limitação", r"sequela|limita[cç]|dificuldade|\bdor(?:es)?\b|ficou (?:com|alguma)|for[cç]a|movimento"),
+    ("data", "Data do acidente", r"quando (?:foi|aconteceu|ocorreu|se)|(?:em )?que (?:m[eê]s|ano|[eé]poca|data)|qual (?:m[eê]s|ano|data)|h[aá] quanto tempo|m[eê]s e (?:o )?ano"),
+    ("relato", "Contar o que aconteceu", r"o que aconteceu|como (?:foi|aconteceu)|me cont[ae]|conta pra mim|que tipo de acidente"),
+    ("condicao", "Condição de saúde", r"diagn[oó]stic|autis|tdah|\btod\b|doen[cç]a|condi[cç][aã]o de sa[uú]de|defici[eê]ncia"),
+    ("quem", "Para quem é o benefício", r"pra quem|para quem|[eé] (?:pra|para) voc[eê]|idade|quantos anos"),
+    ("nome", "Nome do lead", r"(?:seu|qual o|qual [eé] o) nome|com quem (?:eu )?(?:falo|estou)|como (?:voc[eê] )?se chama|te chamar"),
+)]
+_CUMPRIMENTO = timedelta(minutes=20)
+
+
+def pergunta_parada(lista: list[dict[str, Any]]) -> str | None:
+    """Assunto da pergunta que a IA fez logo depois da última fala do lead (o follow-up, horas depois, não conta). None =
+    a última fala é do lead."""
+    ult = max((i for i, m in enumerate(lista) if m["autor"] == "lead"), default=-1)
+    ia = [m for m in lista[ult + 1:] if m["autor"] == "ia"]
+    if not ia:
+        return None
+    inicio = ia[0]["enviada_em"]
+    fala = " ".join((m.get("fim") or m["texto"] or "") for m in ia if m["enviada_em"] - inicio <= _CUMPRIMENTO)
+    perguntas = re.findall(r"[^.!?\n]*\?", fala)
+    for texto in ([perguntas[-1]] if perguntas else []) + [fala]:
+        for codigo, _nome, padrao in ASSUNTOS:
+            if padrao.search(texto):
+                return codigo
+    return "outra" if perguntas else "sem_pergunta"
 
 
 # 20/12 (dono): o que a auditoria das conversas achou. Um evento por erro confirmado e um por conversa lida (com o
@@ -351,7 +393,7 @@ def _auditoria(linhas: list[Any]) -> tuple[list[dict[str, Any]], dict[str, list[
 # ------------------------------------------------------------------ retrato guardado (20/12)
 # Cada versão nova no ar zerava a base e o Placar ficava 3 a 4 min em "Preparando". Agora a base é guardada no banco
 # (migração 034) de tempos em tempos; ao subir, o painel abre com ela na hora e relê só o que mexeu desde então.
-RETRATO_VERSAO = 1
+RETRATO_VERSAO = 2          # 2: a pergunta em que o lead parou (20/12)
 RETRATO_A_CADA_S = 1800.0
 RETRATO_VALE = timedelta(hours=24)
 _DATAS = {"criado_em", "assinado_em", "em_n2", "em_n3", "em_n4", "desq_em", "equipe_em", "prim_toque"}

@@ -807,3 +807,17 @@ async def test_atualizar_nao_apaga_o_custo_da_manha():
     b._ler_fixos = nada
     await b.atualizar(Pool())
     assert sorted(k[2][-2:] for k in b.custo) == ["16", "17"] and pb._BRT
+
+
+def test_em_qual_pergunta_o_lead_parou():
+    """20/12 (dono: "não dá clareza na etapa em que eles estão parando"): o assunto da pergunta que ficou sem resposta."""
+    from app.gestao import placar_base as pb
+    t0 = AGORA - timedelta(hours=40)
+    m = lambda autor, h, texto: {"autor": autor, "texto": texto, "enviada_em": t0 + timedelta(hours=h)}  # noqa: E731
+    p = pb.pergunta_parada
+    assert p([m("lead", 0, "oi"), m("ia", .01, "Sou a Ana."), m("ia", .02, "Em que mês e ano foi o acidente?"),
+              m("ia", 6, "Você já tem advogado?")]) == "data"                      # o follow-up horas depois não conta
+    assert p([m("lead", 0, "oi"), m("ia", 0, "Você tinha carteira assinada na época?")]) == "trabalho"
+    assert p([m("lead", 0, "oi"), m("ia", 0, "Posso iniciar a coleta dos seus dados?")]) == "dados"
+    assert p([m("lead", 0, "oi"), m("ia", 0, "Certo.")]) == "sem_pergunta"
+    assert p([m("ia", 0, "Qual seu nome?"), m("lead", 1, "Ana")]) is None

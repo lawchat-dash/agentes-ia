@@ -29,6 +29,10 @@ from app.gestao.rotas_placar import _conferir_filtros
 api = APIRouter(prefix="/api/admin/sem-resposta")
 HORAS = conclusao.HORAS_SEM_RESPOSTA            # a mesma régua que conclui o lead parado
 BASE_MINIMA = 10                                # leads para a % de um escritório entrar na comparação
+ORDEM_PONTO = ("abertura", "sdr", "closer", "analise", "contratos", "assinatura")
+NOMES_PONTO = {"abertura": "Na primeira pergunta", "sdr": "No meio da qualificação", "closer": "Na proposta",
+               "analise": "Com a equipe analisando", "contratos": "Nos dados do contrato", "assinatura": "Na assinatura"}
+NOMES_PERGUNTA = {c: n for c, n, _p in placar_base.ASSUNTOS} | {"outra": "Outra pergunta", "sem_pergunta": "A IA não deixou pergunta"}
 GRUPOS = ("nunca", "parou", "seguiu", "no_prazo")
 
 
@@ -54,7 +58,7 @@ def linhas_da_base(base: Any, ini: datetime, fim: datetime, escritorio: str | No
         else:
             grupo = "seguiu"
         toque = r["prim_toque"]
-        saida.append({"id_escritorio": r["esc"], "escritorio": nomes.get(r["esc"], "?"), "etapa": r["fase_atual"], "grupo": grupo,
+        saida.append({"id_escritorio": r["esc"], "escritorio": nomes.get(r["esc"], "?"), "etapa": r["fase_atual"], "grupo": grupo, "parada": a.get("parada"),
                       "n": 1, "concluidos": int(bool(r["concluido"])), "etiquetados": int(bool(r["etiquetado"])),
                       "com_toque": int(toque is not None),
                       "voltaram": int(toque is not None and ult_lead is not None and ult_lead > toque)})
@@ -69,6 +73,7 @@ def resumir(linhas: list[Any]) -> dict[str, Any]:
     """Soma as linhas (escritório, etapa, grupo) nos números do cartão. A conta é sobre quem já passou das 24 h."""
     grupos = dict.fromkeys(GRUPOS, 0)
     fases: dict[str, int] = {}
+    pontos: dict[str, dict[str, int]] = {}          # etapa em que parou -> {assunto da pergunta sem resposta: leads}
     escritorios: dict[str, dict[str, Any]] = {}
     toque = voltaram = concluidos = etiquetados = 0
     for r in linhas:
@@ -84,6 +89,9 @@ def resumir(linhas: list[Any]) -> dict[str, Any]:
             concluidos, etiquetados = concluidos + r["concluidos"], etiquetados + r["etiquetados"]
             fase = progresso_ia.fase_do_codigo(r["etapa"])
             fases[fase] = fases.get(fase, 0) + r["n"]
+            ponto = "abertura" if r["grupo"] == "nunca" else fase
+            par = pontos.setdefault(ponto, {})
+            par[r.get("parada") or "outra"] = par.get(r.get("parada") or "outra", 0) + r["n"]
     leads = grupos["nunca"] + grupos["parou"] + grupos["seguiu"]
     nao = grupos["nunca"] + grupos["parou"]
     for e in escritorios.values():
@@ -97,6 +105,11 @@ def resumir(linhas: list[Any]) -> dict[str, Any]:
         "com_toque": toque, "voltaram": voltaram, "voltaram_pct": _pct(voltaram, toque),
         "por_fase": [{"fase": f, "nome": progresso_ia.NOME_FASE.get(f, f), "n": n, "pct": _pct(n, nao)}
                      for f, n in sorted(fases.items(), key=lambda kv: -kv[1])],
+        # 20/12 (dono): a etapa, na ordem do funil, e em qual pergunta da IA o lead parou de responder
+        "pontos": [{"ponto": p, "nome": NOMES_PONTO.get(p, p), "n": sum(v.values()), "pct": _pct(sum(v.values()), nao),
+                    "perguntas": [{"assunto": a, "nome": NOMES_PERGUNTA.get(a, a), "n": n}
+                                  for a, n in sorted(v.items(), key=lambda kv: -kv[1])]}
+                   for p, v in sorted(pontos.items(), key=lambda kv: ORDEM_PONTO.index(kv[0]) if kv[0] in ORDEM_PONTO else 99)],
         # Conta com poucos leads (1 de 1 = 100%) vai para o fim: a % dela ainda não diz nada.
         "escritorios": sorted(escritorios.values(), key=lambda e: (e["leads"] < BASE_MINIMA, -(e["pct"] or 0), -e["leads"])),
     }
