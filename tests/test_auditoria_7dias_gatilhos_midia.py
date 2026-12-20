@@ -214,3 +214,67 @@ def test_audio_que_nao_abriu_avisa_e_refaz_a_pergunta():
     pergunta = "Você recebeu auxílio-doença na época do acidente?"
     entrada = e(["[O lead enviou um áudio que não foi possível ouvir.]"], pergunta)
     assert turno._pendente_do_audio_nao_ouvido(entrada) == pergunta
+
+
+# ------------------------------------------------------------------------------------------------- revisão (20/12)
+@pytest.mark.parametrize("fala", ["Não estou entendendo nada", "não deu pra entender", "não consegui ouvir o áudio",
+                                  "Não totalmente", "n to entendendo"])
+def test_revisao_outras_formas_de_nao_entender(fala):
+    assert turno._nao_entendeu(e([fala], ENTENDEU))
+
+
+@pytest.mark.parametrize("fala", ["não quero ser enganado de novo", "já me enganaram uma vez, isso é golpe?",
+                                  "a empresa de vocês tá querendo me enrolar"])
+def test_revisao_desconfianca_que_nao_pode_sumir(fala):
+    assert turno._lead_desconfia([fala])
+
+
+@pytest.mark.parametrize("chave, fala", [
+    ("desistir", "Não, vou desistir"), ("desistir", "Eu desisto, muita enrolação"), ("distancia", "é muito longe pra mim"),
+    ("negaram", "já me negaram duas vezes, depois consegui uma advogada e nada")])
+def test_revisao_objecao_que_nao_pode_sumir(chave, fala):
+    assert turno._trouxe_a_objecao(chave, [fala])
+
+
+def test_revisao_nao_vou_desistir_segue_fora():
+    assert not turno._trouxe_a_objecao("desistir", ["Não, não vou desistir não"])
+    assert not turno._trouxe_a_objecao("desistir", ["Não, mas eu não vou desistir, como eu te falei"])     # cf0434b1
+
+
+@pytest.mark.parametrize("fala", ["Seu escritório é de onde", "seu escritório fica onde", "onde que fica o escritório",
+                                  "Seu escritório fica aonde", "onde está localizado esse escritório"])    # dac3e249, 1c9a9980
+def test_revisao_escritorio_de_onde(fala):
+    assert turno._perguntou_onde_fica(e([fala]), "sdr")
+    assert not turno._perguntou_onde_fica(e(["trabalhei em um escritório de contabilidade onde caí"]), "sdr")
+
+
+@pytest.mark.parametrize("fala", ["tenho registro no exército", "fui socorrido, sou bombeiro militar",
+                                  "veio a convocação e servi no exército", "fazia atendimento na polícia militar"])
+def test_revisao_militar_de_verdade(fala):
+    assert turno._falou_de_militar(e([fala]), turno.Saida(), AA)
+
+
+def test_revisao_falou_com_a_doutora_segue_para_o_auditor():
+    for fala in ("já falei com dra Paloma", "mandei os papéis pra doutora Paloma"):
+        entrada = e([fala])
+        assert turno._cliente_antigo_pela_fala(entrada) and not turno._cliente_antigo_inequivoco(entrada)
+
+
+def test_revisao_nao_sobre_o_conteudo_do_laudo_nao_troca_o_audio():
+    for pergunta in ("Esse laudo é recente?", "O laudo fala o CID dele?"):
+        assert _laudo(["Não"], pergunta)[0]["url"] == TEM
+
+
+def test_revisao_campos_vazios():
+    vazia = e([], historico=[], fatos={turno.MARCA_MIDIAS_ENVIADAS: None})
+    assert turno._midias_ja_enviadas(vazia) == set() and not turno._honorarios_apresentados(vazia, [])
+    assert turno._cliente_antigo_pela_fala(vazia) == "" and not turno._trouxe_a_objecao("desistir", [])
+    assert not turno._nao_entendeu(vazia) and not turno._lead_desconfia([""]) and not turno._perguntou_onde_fica(vazia, "sdr")
+
+
+def test_revisao_midia_lembrada_sai_de_novo_se_o_lead_pede():
+    url = catalogo.normalizar_url(TEM)
+    msgs = [{"tipo": "midia", "url": TEM}]
+    def codigos(fala):
+        return [g.codigo for g in turno._guardas_de_midia(e([fala], fatos={turno.MARCA_MIDIAS_ENVIADAS: [url]}), msgs, {url}, {url})]
+    assert "midia_repetida" in codigos("ok") and "midia_repetida" not in codigos("manda o áudio de novo")

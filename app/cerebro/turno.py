@@ -211,7 +211,7 @@ def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
         return fala[:80]
     # O lead cita pelo nome o advogado do próprio escritório ("paguei a doutora Elisângela"): é cliente da casa.
     # Só quando fala DELE ("da doutora", "com o doutor"); chamar ("Dra Paloma, ...") é de quem viu o anúncio (20/12).
-    for nome in re.findall(r"\b(?:d[ao]|pel[ao]|[ao]) (?:doutora|doutor|dra|dr)\.?\s+([a-z]{4,})", fala):
+    for nome in re.findall(r"\b(?:d[aoe]|pel[ao]|ao?|o|com|pra|pro|para) (?:doutora|doutor|dra|dr)\.?\s+([a-z]{4,})", fala):
         if nome[:5] in _nomes_do_escritorio(entrada):
             return f"doutor(a) {nome}"
     return ""
@@ -4187,7 +4187,9 @@ _NAO_ENTENDI = re.compile(
     r"|^(?:mediano|mais ou menos|mais o menos|nem tanto|nem muito|(?:eu )?tenho duvidas?|fiquei com duvidas?)\b"
     r"|\b(?:nao|num|n) (?:entendi|entendo|compreendi|consegui (?:entender|compreender)|"
     r"(?:ficou|esta|ta) (?:muito |bem |tao )?(?:claro|entendido)|faz (?:muito )?sentido|muito)\b"
-    r"|\bnao ficou$|\bnao sei se (?:eu )?entendi\b"
+    r"|\bnao ficou$|\bnao sei se (?:eu )?entendi\b|^nao (?:bem|direito|tudo|totalmente|completamente)$"
+    r"|\b(?:nao|num|n) (?:estou|to|tou|consigo|deu (?:pra|para)|da (?:pra|para)|consegui) (?:\w+ )?"
+    r"(?:entend\w+|compreend\w+|ouvir|escutar)\b"
     r"|^(?:ainda )?nao\b.{0,30}\b(?:(?:me|mim|pode|poderia) explic(?:a|ar|aria|que)|explica (?:melhor|de novo|isso))\b")
 _ENTENDEU_MESMO = re.compile(r"\b(?:nao tenho duvida|sem duvida|nenhuma duvida|duvida nenhuma|entendi sim|entendi (?:tudo|certinho sim)|(?<!nao )ficou sim|"
                              r"(?<!nao )ficou claro|(?<!nao )esta tudo certo|(?<!nao )tudo certo)\b"
@@ -5070,7 +5072,8 @@ _MILITAR = re.compile(r"\b(?:exercito|marinha|aeronautica|quartel|servico milita
 # f88e7642 "levado de resgate do bombeiro") ou a pensão do exército de outra pessoa não fazem do lead um militar.
 _MILITAR_QUE_SOCORREU = re.compile(
     r"\b(?:ocorrencia|boletim|registro|laudo|resgat\w*|socorr\w*|assistid\w*|atendid\w*|atendimento|viatura|chamad[oa]|chamou|"
-    r"chamaram|chamei|veio|vieram|levou|levaram|levad[oa]|pensao)\b(?: \w+){0,4}? " + _MILITAR.pattern)
+    r"chamaram|chamei|veio|vieram|levou|levaram|levad[oa]|pensao)\b"
+    r"(?: (?!(?:sou|era|fui|servi\w*|trabalh\w*|no|na)\b)\w+){0,4}? " + _MILITAR.pattern)
 FAMILIAS_COM_VINCULO = ("auxilio_acidente", "salario_maternidade", "previdenciario")
 
 
@@ -5202,7 +5205,7 @@ def engano_explicito(novas: list[str]) -> bool:
 # falsa" (6d433465), "falso tempero" (2a069e09), "se não estou enganada" (8a33c1c6), "desconfiei dos ligamentos", "piso em
 # falso", "cadeia de roda", "o dono está querendo me enrolar" (5cdee1b6). Esses trechos saem antes da leitura.
 _NAO_E_DESCONFIANCA = re.compile(
-    r"\b(?:nao|se nao|nunca) (?:me |e |era |to |estou |esteja |estiver )*engan\w*|\b(?:em|passo|piso) falso\b|"
+    r"\b(?:nao|se nao|nunca) (?:me |e |era |to |estou |esteja |estiver )*engan(?:o|ad[oa])\b|\b(?:em|passo|piso) falso\b|"
     r"\b(?:doenca|falso|falsa) (?:falsa|tempero|positivo|negativo|alarme)\b|\bcadeia de roda\w*|"
     r"\bgolpe (?:militar|de (?:ar|sorte|faca|facao|machado|(?:19|20)\d\d|estado)|n[oa]s? (?:cabeca|mao|dedo|perna|joelho|"
     r"braco|pe|costas|coluna|olho|rosto|ombro))\b|"
@@ -5212,7 +5215,7 @@ _CONVERSA_DE_SINTOMA = re.compile(r"\b(?:mental\w*|ansiedade|depress\w*|esquizo\
                                   r"estress\w*|aborreciment\w*|crises?|surtos?|vozes|transtorno\w*)\b")
 _DESCONFIO_COMO_SINTOMA = re.compile(r"\bdesconfiancas?\b|\bdesconfi(?:o|ad[oa])\b(?! (?:d[eo]s? |que |com )?(?:voces|vcs|vc|voce|"
                                      r"isso|golpe|advogad\w*|escritorio|anuncio))")
-_PATRAO_ENROLANDO = re.compile(r"\b(?:dono|patrao|patroa|empresa|firma|chefe|encarregado)\b.{0,60}?\benrola\w*(?:.{0,20}?\benrolar)?\b")
+_PATRAO_ENROLANDO = re.compile(r"\b(?:dono|patrao|patroa|empresa|firma|chefe|encarregado)\b(?! d[eo] ?(?:voces|vcs|vc)\b).{0,60}?\benrola\w*(?:.{0,20}?\benrolar)?\b")
 
 
 def _sem_falsa_desconfianca(texto: str) -> str:
@@ -5441,6 +5444,8 @@ _OBJECOES_DO_LEAD: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str]], ..
 # cachorro no centro da cidade" (d7a65710), a foto de um documento com endereço (44ab8a3c), "posso colocar esse endereço?"
 # e "te mando o endereço" na coleta (6919b8af, 5d894046). Agora só a pergunta ou o pedido do endereço do escritório.
 _PERGUNTA_DE_LUGAR = re.compile(
+    r"escritorio\b(?: \w+){0,3}? (?:e|fica|esta|encontra)(?: (?:a|de|em|localizado))? ?a?onde\b|"
+    r"onde (?:que )?(?:e|fica|esta)(?: \w+){0,3}? escritorio\b|"
     r"a?onde fica\w*|a?onde (?:e|sao) (?:o (?:seu )?escritorio|voces|vcs)|"
     r"endereco (?:do (?:seu )?escritorio|de voces|de vcs|da advocacia|seus?|(?:pra|para) (?:eu|mim) ir|que eu vou)|"
     r"seu endereco(?= (?:da|do|ai|aqui|por favor|pra|para)\b|$)|"
@@ -5491,27 +5496,32 @@ _DESISTI_AGORA = re.compile(r"^(?:(?:eu|ja|acho que|entao|olha|nao) )*desist[io]
                             r"(?:pedido|processo|beneficio|contrato|atendimento|auxilio)?|de (?:fazer|continuar|seguir|tudo)))*$")
 
 
+_NAO_DE_RESPOSTA = re.compile(r"^\s*n[ãa]o\s*[,.;!]+(?!\s*n[ãa]o\b)", re.I)
+
+
 def _trouxe_a_objecao(chave: str, novas: list[str]) -> bool:
     """A fala do lead traz mesmo essa objeção do roteiro (fora "golpe", que tem detector próprio)."""
     padrao = next((p for c, p, _ in _OBJECOES_DO_LEAD if c == chave), None)
     fala = _so_o_que_o_lead_escreveu(novas)
+    if chave == "desistir":                       # "Não, vou desistir": o "não" responde à pergunta, não nega a desistência
+        fala = _so_o_que_o_lead_escreveu([_NAO_DE_RESPOSTA.sub(" ", str(t or "")) for t in novas or []])
     if parecida := _NAO_E_A_OBJECAO.get(chave):
         fala = parecida.sub(" ", fala)
     if not padrao or not (achado := padrao.search(fala)):
         return False
-    if chave == "desistir" and achado.group(0) in ("desisti", "desisto"):
+    if chave == "desistir" and achado.group(0) == "desisti":
         return any(_DESISTI_AGORA.match(_so_o_que_o_lead_escreveu([t])) for t in novas or [])
     if chave == "demora" and "perder" in achado.group(0) and _PEDE_O_PRECO.search(fala):
         return False                              # 4e6bbf18: "senão a gente vai perder tempo", perguntando o preço
     if chave == "negaram" and _GANHOU_O_PROCESSO.search(fala):
         return False                              # 75d656ae: negaram e depois ele ganhou na Justiça
-    if chave == "distancia" and achado.group(0).endswith("longe") and not re.search(
+    if chave == "distancia" and achado.group(0).endswith("longe") and len(fala.split()) > 6 and not re.search(
             r"\b(?:voces|vcs|vc|escritorio|daqui|de mim|ai)\b", fala):
         return False
     return True
 
 
-_GANHOU_O_PROCESSO = re.compile(r"\bganh(?:ei|ou|amos) (?:o processo|a causa|na justica)\b|\bdepois (?:eu )?(?:ganhei|consegui)\b")
+_GANHOU_O_PROCESSO = re.compile(r"\bganh(?:ei|ou|amos) (?:o processo|a causa|na justica)\b|\bdepois (?:eu )?(?:ganhei|consegui (?:o beneficio|receber))\b")
 
 
 _OBJECAO_PRECISA_DO_ASSUNTO = {
@@ -5579,6 +5589,8 @@ def _objecao_de_confianca(config: dict[str, Any] | None) -> tuple[str | None, st
 # (b235541c, e3d0435a) e "Não consegui levar ele no Caps" (1fa52db2), mesmo com o nome do áudio na linha do sistema.
 _NEGOU_O_LAUDO = re.compile(r"^(?:ainda nao|nao|nn|n)\b|\bnao (?:tenho|tem|peguei|pedi|consegui (?:pegar )?|fiz) (?:o |um |nenhum |"
                             r"ainda )*(?:laudo|relatorio)\b")
+# Só a pergunta de ter o laudo: "Não" a "esse laudo é recente?" ou "o laudo fala do CID?" é de quem tem.
+_PERGUNTA_SE_TEM_LAUDO = re.compile(r"\b(?:tem|possu\w+|conseguiu|pegou|existe)\b(?: \w+){0,6}? (?:laudo\w*|relatorio\w*|atestado\w*)\b")
 _TEM_O_LAUDO = re.compile(r"(?<!nao )(?<!ainda nao )\b(?:tenho|tem|temos|peguei|consegui|deram|deu)\b(?: \w+){0,3} (?:laudo|relatorio|"
                           r"atestado|sim)\b|\b(?:laudo|relatorio|atestado)\b(?: \w+){0,3} (?<!nao )(?:tenho|tem)\b")
 
@@ -5589,7 +5601,7 @@ def _com_o_audio_de_quem_nao_tem_laudo(entrada: Entrada, saida: Saida, mensagens
     from app.cerebro import catalogo
 
     perguntas = [f for t in _ultima_resposta_da_ia(entrada.historico) for f in _FRASE.findall(str(t or "")) if "?" in f]
-    if not perguntas or not _FALA_DO_LAUDO.search(normalizar_texto(perguntas[-1])) \
+    if not perguntas or not _PERGUNTA_SE_TEM_LAUDO.search(normalizar_texto(perguntas[-1])) \
             or any(str(t or "").lstrip().startswith("[O lead enviou") for t in entrada.novas):
         return mensagens                          # mandou arquivo junto: pode ser o laudo
     fala = _so_o_que_o_lead_escreveu(entrada.novas)
@@ -9561,7 +9573,7 @@ HORAS_AUDIO_INDISPONIVEL = 12
 _PODE_OUVIR = re.compile(r"pode mandar (?:o )?audio|ja posso (?:ouvir|escutar)|agora (?:posso|consigo) (?:ouvir|escutar)")
 _AUDIO_NAO_ABRIU = re.compile(
     r"\baudios?\b.{0,30}\b(?:nao (?:abriu|abre|toca|tocou|carrega|foi)|sem som|mudo|nao entendi|nao deu pra (?:ouvir|"
-    r"escutar|entender))|\bnao (?:abriu|abre|tocou|toca|consegui (?:ouvir|escutar|abrir)|entendi) (?:o |os |esse |seu |"
+    r"escutar|entender))|\bnao (?:abriu|abre|tocou|toca|consegui (?:ouvir|escutar)|entendi) (?:o |os |esse |seu |"
     r"teu )?audios?\b|\b(?:veio|chegou|ta|esta) (?:sem som|mudo)\b")
 _SO_REACAO_AO_AUDIO = re.compile(r"^(?:nao abriu|nao abre|nao tocou|sem som|nao entendi|nao consegui ouvir)\W*$")
 LINHA_AUDIO_INDISPONIVEL = ("(sistema) O lead não pode ouvir áudio agora: não mande áudio. Onde o roteiro mandaria um "
