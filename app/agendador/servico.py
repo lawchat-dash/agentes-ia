@@ -350,7 +350,7 @@ class Agendador:
             execucao, _ = await self.repo.encerrar_execucao(linha["id_escritorio"], linha["id"], situacao)
             if execucao is not None:
                 fechadas += 1
-                await self._depois_de_encerrar(execucao, situacao, 0)
+                await self._depois_de_encerrar(execucao, situacao, int(linha.get("canceladas") or 0))
         return fechadas
 
     # ---------------------------------------------------------------------------------------- o lead respondeu

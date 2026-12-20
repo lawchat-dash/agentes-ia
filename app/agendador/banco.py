@@ -494,7 +494,8 @@ class RepoAgendador:
         return _lista(await self.pool.fetch(
             """select e.id::text, e.id_escritorio::text, e.nome_sequencia,
                       bool_or(i.situacao in ('falhou', 'conferir')) as com_falha,
-                      bool_or(i.situacao in ('enviada', 'entregue', 'lida', 'conferir', 'falhou')) as alguma_saiu
+                      bool_or(i.situacao in ('enviada', 'entregue', 'lida', 'conferir', 'falhou')) as alguma_saiu,
+                      count(*) filter (where i.situacao = 'cancelada') as canceladas
                  from agentesia_agendador_execucoes e join agentesia_agendador_itens i on i.id_execucao = e.id
                 where e.situacao = 'ativa'
                 group by e.id

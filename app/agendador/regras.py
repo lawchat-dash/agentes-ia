@@ -314,7 +314,9 @@ def nota_fim_da_sequencia(nome: str, situacao: str, *, canceladas: int = 0, quem
     elif situacao == "com_falha":
         cab = f"⚠️ SEQUÊNCIA TERMINOU COM FALHA — “{nome}”\nAlguma mensagem não saiu: veja em Mensagens agendadas."
     else:
-        cab = f"🏁 SEQUÊNCIA CONCLUÍDA — “{nome}”\nTodas as mensagens foram enviadas."
+        cab = f"🏁 SEQUÊNCIA CONCLUÍDA — “{nome}”\n" + (
+            f"{canceladas} mensage{'m cancelada' if canceladas == 1 else 'ns canceladas'} pela equipe; as outras foram enviadas."
+            if canceladas else "Todas as mensagens foram enviadas.")
     return f"{cab}\n\n{RODAPE}"
 
 

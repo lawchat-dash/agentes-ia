@@ -407,3 +407,19 @@ async def test_sequencia_renomeada_nao_entra_duas_vezes_no_mesmo_contato(mundo):
     de_novo = await mundo["cliente"].post("/api/agendar-sequencia", json={**ids, "id_sequencia": r["id"]})
     assert de_novo.status_code == 400 and "já está na sequência" in de_novo.json()["erro"]
     assert len(await _situacoes(pool, esc, "5511988887777")) == 3
+
+
+async def test_nota_de_conclusao_conta_as_canceladas_a_mao(mundo):
+    """20/12: saiu a 1ª e a equipe cancelou as outras: a nota não diz que todas foram enviadas."""
+    from app.agendador.envio import Motor
+
+    c, h, pool = mundo["cliente"], mundo["helena"], mundo["pool"]
+    ids, r = await _sequencia(mundo, "Parcial")
+    await _vencer_passo(pool, r["id_execucao"], 1)
+    motor = Motor(mundo["ag"], intervalo_s=1)
+    assert (await motor.rodada())["enviadas"] == 1
+    for item in r["itens"][1:]:
+        assert (await c.post("/api/cancelar", json={**ids, "id_item": item["id"]})).json()["ok"]
+    await motor.rodada()
+    assert "CONCLUÍDA" in h.notas()[-1] and "2 mensagens canceladas pela equipe" in h.notas()[-1]
+    assert "Todas as mensagens" not in h.notas()[-1]
