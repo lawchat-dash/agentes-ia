@@ -447,3 +447,34 @@ async def test_parte_coberta_so_pela_voz_escolhida_nao_falta(ambiente):
     inativa = (await cliente.get(f"/api/roteiro-gravacao/{produto_a}", headers=h)).json()
     # (gravadas: só Honorários em texto; a gravação geral da outra voz não vai: não se mistura voz)
     assert (inativa["concluido"], inativa["pela_voz"], inativa["gravadas"]) == (False, 0, 1)
+
+
+@precisa_ffmpeg
+async def test_mp3_e_m4a_viram_mensagem_de_voz():
+    """A tela promete que .mp3 e .m4a são convertidos: viram Ogg/Opus (chegam como mensagem de voz, não como anexo)."""
+    from app.gestao.rotas_roteiro_gravacao import preparar_arquivo
+    from app.midia.conversao import codecs
+    for extensao, codec, mime in (("mp3", "libmp3lame", "audio/mpeg"), ("m4a", "aac", "audio/mp4")):
+        with tempfile.TemporaryDirectory() as pasta:
+            destino = os.path.join(pasta, f"a.{extensao}")
+            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440",
+                            "-t", "2", "-c:a", codec, destino], check=True)
+            with open(destino, "rb") as arquivo:
+                bruto = arquivo.read()
+        saida, formato = await preparar_arquivo(bruto, "audio", mime, f"honorarios.{extensao}")
+        assert formato == "ogg" and saida[:4] == b"OggS", extensao
+        if shutil.which("ffprobe"):
+            assert await codecs(saida, ".ogg") == (None, "opus")
+
+
+async def test_mp3_que_nao_converte_continua_aceito(monkeypatch):
+    """Sem ffmpeg, ou se a conversão falhar, o envio segue como veio: nunca se perde a gravação por causa da conversão."""
+    from app.gestao import rotas_roteiro_gravacao as rotas
+    mp3 = b"ID3" + b"\x00" * 60
+
+    async def falha(*_):
+        raise rotas.ErroConversao("não deu")
+    monkeypatch.setattr(rotas, "para_ogg", falha)
+    for tem in (True, False):
+        monkeypatch.setattr(rotas, "tem_ffmpeg", lambda tem=tem: tem)
+        assert await rotas.preparar_arquivo(mp3, "audio", "audio/mpeg", "a.mp3") == (mp3, "mp3")

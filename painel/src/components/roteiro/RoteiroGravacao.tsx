@@ -53,7 +53,7 @@ function soAPropria(p: ParteRoteiro): ParteRoteiro {
   return { ...p, gravacao: propria, pela_voz: false, audio_pela_voz: null, em_texto: false, vai_por: propria ? "propria" : null };
 }
 
-export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, soPropria = false, aoVoltar, sair, aoAtivar, rotuloAtivar = "Ativar o agente agora" }: {
+export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, soPropria = false, aoVoltar, sair, reler = 0, aoAtivar, rotuloAtivar = "Ativar o agente agora" }: {
   idProduto: string;
   /** Mostra e conta só as gravações do escritório (popup "Gravar com a minha voz"). */
   soPropria?: boolean;
@@ -63,6 +63,8 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, soPropr
   aoVoltar?: () => void;
   /** Preenchido aqui: quem está fora (ex.: "Voltar para a ativação") chama antes de sair, e só sai se confirmar o descarte. */
   sair?: MutableRefObject<((ir: () => void) => void) | null>;
+  /** Muda quando chega gravação por fora (celular): relê as partes sem desmontar, para não perder a prévia não enviada. */
+  reler?: number;
   /** Próximo passo quando os obrigatórios estão prontos (botão junto do "você já pode ativar"). Recebe o slug do produto. */
   aoAtivar?: (slug: string) => void;
   rotuloAtivar?: string;
@@ -80,6 +82,11 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, soPropr
   // Parte com gravação em andamento ou prévia ainda não enviada: fechar/trocar o cartão descartaria sem aviso.
   const [ocupada, setOcupada] = useState<string | null>(null);
   useEffect(() => { if (dados) setPartes(soPropria ? dados.partes.map(soAPropria) : dados.partes); }, [dados, soPropria]);
+  useEffect(() => {
+    if (!reler) return;
+    reabrir.current = true;
+    void recarregar();
+  }, [reler]); // eslint-disable-line react-hooks/exhaustive-deps
   // Primeira abertura: começa na voz pronta se ainda não gravou nada e há vozes; senão, no gravar.
   useEffect(() => {
     if (modo || compacto || !dados || (!vozes.dados && !vozes.erro)) return;
@@ -121,6 +128,7 @@ export function RoteiroGravacao({ idProduto, aoGravou, compacto = false, soPropr
   useEffect(() => {
     if (!reabrir.current || passo === "orientacoes") return;
     reabrir.current = false;
+    if (ocupada) return;                                                  // trocar de cartão descartaria a gravação
     setAberta((lista.find((p) => !coberta(p)) ?? lista[0])?.id ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partes]);

@@ -123,9 +123,10 @@ def _formato(bruto: bytes, mime: str | None, nome: str | None) -> str:
 
 
 async def preparar_arquivo(bruto: bytes, tipo: str, mime: str | None, nome: str | None) -> tuple[bytes, str]:
-    """Bytes + extensão no formato que o WhatsApp entrega. Áudio: ogg/mp3/m4a passam; webm vira ogg (sem ffmpeg);
-    o resto vira ogg pelo ffmpeg. Vídeo: mp4 H.264/AAC até 16 MB passa; o resto (webm, mov, mp4 grande ou de outro codec,
-    como o HEVC do iPhone) vira mp4 pelo ffmpeg. Sem ffprobe/ffmpeg no servidor, o mp4 até 16 MB passa sem conferir."""
+    """Bytes + extensão no formato que o WhatsApp entrega. Áudio: ogg passa; webm vira ogg (sem ffmpeg); o
+    resto vira ogg pelo ffmpeg (chega como mensagem de voz). mp3/m4a que não converter passa como veio. Vídeo: mp4
+    H.264/AAC até 16 MB passa; o resto (webm, mov, mp4 grande ou de outro codec, como o HEVC do iPhone) vira mp4 pelo
+    ffmpeg. Sem ffprobe/ffmpeg no servidor, o mp4 até 16 MB passa sem conferir."""
     if len(bruto) > LIMITE_ENTRADA:
         raise HTTPException(413, f"Este arquivo tem {len(bruto) / 1_048_576:.0f} MB e o limite é "
                                  f"{LIMITE_ENTRADA // 1_048_576} MB. Grave um trecho mais curto.")
@@ -139,7 +140,12 @@ async def preparar_arquivo(bruto: bytes, tipo: str, mime: str | None, nome: str 
                     return bruto, "ogg"
                 return await para_ogg(bruto, ".ogg"), "ogg"
             if formato in ("mp3", "m4a"):
-                return bruto, formato
+                if tem_ffmpeg():
+                    try:
+                        return await para_ogg(bruto, f".{formato}"), "ogg"
+                    except ErroConversao:
+                        pass                              # não converteu: segue como veio, sem perder a gravação
+                return bruto, formato                     # o WhatsApp entrega, como arquivo de áudio
             if formato == "webm":
                 try:
                     return webm_para_ogg(bruto), "ogg"
@@ -373,7 +379,8 @@ async def roteiro_do_produto(id_produto: str, pedido: Request, _: Contexto = Dep
     gravacoes = await _consultar(pedido, "fetchval",
                                  """select count(*)::int from agentesia_roteiro_gravacoes g
                                       join agentesia_roteiro_partes p on p.id = g.id_parte
-                                     where p.id_produto_biblioteca = $1::uuid""", produto["id"])
+                                     where p.id_produto_biblioteca = $1::uuid
+                                       and coalesce(to_jsonb(g)->>'origem', 'propria') = 'propria'""", produto["id"])
     return {
         "produto": produto, "partes": partes, "gravacoes": gravacoes,
         "marcadores": [{"tipo": t, "nome": n, "tem_parte": normalizar(n) in com_parte} for t, n in marcadores],
@@ -501,13 +508,46 @@ async def ordenar_partes(id_produto: str, dados: Ordem, pedido: Request, _: Cont
 
 @api.delete("/admin/roteiro/partes/{id_parte}")
 async def apagar_parte(id_parte: str, pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
-    """Apaga a parte. As gravações dos escritórios continuam na biblioteca deles (só perdem o vínculo)."""
-    linha = await _consultar(pedido, "fetchrow", "delete from agentesia_roteiro_partes where id = $1::uuid returning exemplo_url",
-                             _uuid(id_parte))
+    """Apaga a parte. As gravações dos escritórios continuam na biblioteca deles (só perdem o vínculo). O áudio da voz
+    pronta de uma parte geral passa para a parte de outro produto com a mesma chave (ver _passar_audios_da_voz)."""
+    id_parte = _uuid(id_parte)
+    try:
+        async with _pool(pedido).acquire() as con, con.transaction():
+            sobras = await _passar_audios_da_voz(con, id_parte)
+            linha = await con.fetchrow("delete from agentesia_roteiro_partes where id = $1::uuid returning exemplo_url", id_parte)
+    except asyncpg.UndefinedTableError as erro:
+        raise HTTPException(503, SEM_TABELA) from erro
     if not linha:
         raise HTTPException(404, "Parte não encontrada.")
     await _apagar_exemplo(linha["exemplo_url"])
+    if sobras:
+        from app.gestao.rotas_vozes_prontas import _apagar_arquivo   # aqui: aquele módulo importa este
+
+        for url, caminho in sobras:
+            await _apagar_arquivo(pedido, url, caminho)
     return {"ok": True}
+
+
+async def _passar_audios_da_voz(con: Any, id_parte: str) -> list[tuple[str, str | None]]:
+    """Antes de apagar uma parte: o áudio da voz pronta fica numa parte só, mas vale para todos os produtos com a mesma
+    chave_geral (midias_do_roteiro) e sairia junto com ela (on delete cascade). Cada áudio passa para uma parte ativa com
+    a mesma chave que ainda não tem áudio daquela voz. Devolve (url, caminho) dos que saem com a parte."""
+    try:
+        async with con.transaction():                     # savepoint: sem a 020 não há áudio de voz, e a parte sai igual
+            await con.execute(
+                """update agentesia_voz_pronta_audios a set id_parte = d.destino
+                     from (select x.id, (select o.id from agentesia_roteiro_partes o
+                                          where o.chave_geral = p.chave_geral and o.ativo and o.id <> p.id
+                                            and not exists (select 1 from agentesia_voz_pronta_audios b
+                                                             where b.id_voz = x.id_voz and b.id_parte = o.id)
+                                          order by (o.tipo = p.tipo) desc, o.criado_em, o.id limit 1) as destino
+                             from agentesia_voz_pronta_audios x join agentesia_roteiro_partes p on p.id = x.id_parte
+                            where x.id_parte = $1::uuid and p.ativo and p.chave_geral is not null) d
+                    where a.id = d.id and d.destino is not null""", id_parte)
+            return [(l["url"], l["caminho_storage"]) for l in await con.fetch(
+                "select url, caminho_storage from agentesia_voz_pronta_audios where id_parte = $1::uuid", id_parte)]
+    except asyncpg.UndefinedTableError:
+        return []
 
 
 def _caminho_do_exemplo(origem: armazenamento.Armazenamento, url: str) -> str | None:

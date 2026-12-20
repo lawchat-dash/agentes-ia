@@ -528,3 +528,54 @@ async def test_campos_prontos_sem_a_coluna(ambiente):
     finally:
         await pool.execute((Path(__file__).resolve().parent.parent / "db" / "migracoes" /
                             "021_agentesia_voz_do_produto.sql").read_text(encoding="utf-8"))
+
+
+@precisa_pg
+async def test_excluir_parte_geral_nao_tira_o_audio_dos_outros_produtos(ambiente):
+    """O áudio da voz fica guardado numa parte só, mas vale para todos os produtos com a mesma chave geral: excluir essa
+    parte passa o áudio para a parte de outro produto, em vez de apagar junto. O que ninguém mais usa sai com o arquivo."""
+    from app.gestao import midias_do_roteiro
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    produto_a, partes_a, voz = await _voz_completa(cliente, banco, email_admin, "Excluir A", "Voz Excluir")
+    produto_b = await _produto(pool, "Excluir B")
+    partes_b = {p["marcador"]: p for p in
+                (await cliente.post(f"/api/admin/biblioteca/produtos/{produto_b}/roteiro/puxar")).json()["partes"]}
+    for partes in (partes_a, partes_b):
+        await pool.execute("update agentesia_roteiro_partes set chave_geral = 'video_excluir_teste' where id = $1::uuid",
+                           partes["Video Inicial"]["id"])
+    urls = {str(l["id_parte"]): l["url"] for l in await pool.fetch(
+        "select id_parte, url from agentesia_voz_pronta_audios where id_voz = $1::uuid", voz["id"])}
+    esc = await _escritorio(cliente, "Excluir Adv")
+    h = {"x-escritorio": esc["id"]}
+    assert (await cliente.post(f"/api/roteiro-gravacao/{produto_b}/vozes/{voz['id']}/usar", headers=h,
+                               json={"aceite": True})).status_code == 200
+
+    video, como = partes_a["Video Inicial"]["id"], partes_a["Como funciona"]["id"]
+    assert (await cliente.delete(f"/api/admin/roteiro/partes/{video}")).json() == {"ok": True}
+    mapa = await midias_do_roteiro.mapa_de_midias(pool, esc["id"], produto_b)
+    assert mapa["video inicial"]["url"] == urls[video]
+    assert _arquivo_local(urls[video]).exists()
+
+    # Parte só deste produto: o áudio da voz sai e o arquivo não fica sobrando.
+    assert (await cliente.delete(f"/api/admin/roteiro/partes/{como}")).json() == {"ok": True}
+    assert not _arquivo_local(urls[como]).exists()
+    assert (await cliente.delete(f"/api/admin/roteiro/partes/{como}")).status_code == 404
+
+
+@precisa_pg
+async def test_gravacoes_recebidas_nao_conta_a_voz_pronta(ambiente):
+    """"Gravações recebidas" no Admin: só o que o escritório gravou, não os áudios da voz pronta que ele escolheu."""
+    cliente, _simulada, email_admin, banco = ambiente
+    produto, partes, voz = await _voz_completa(cliente, banco, email_admin, "Contagem", "Voz Contagem")
+    esc = await _escritorio(cliente, "Contagem Adv")
+    h = {"x-escritorio": esc["id"]}
+    assert (await cliente.post(f"/api/roteiro-gravacao/{produto}/vozes/{voz['id']}/usar", headers=h,
+                               json={"aceite": True})).json()["usadas"] == 4
+
+    async def recebidas() -> int:
+        return (await cliente.get(f"/api/admin/biblioteca/produtos/{produto}/roteiro")).json()["gravacoes"]
+    assert await recebidas() == 0
+    assert (await cliente.post(f"/api/roteiro-gravacao/partes/{partes['Como funciona']['id']}", headers=h,
+                               json={"conteudo_base64": _b64(OGG), "mime": "audio/ogg"})).status_code == 200
+    assert await recebidas() == 1

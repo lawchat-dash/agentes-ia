@@ -6,6 +6,8 @@ import {
 import { api, enviar, quando } from "../api";
 import { Alerta, Cabecalho, Carregando, Modal, Painel, Vazio, useAcao, useAvisar, useCarregar, useConfirmar } from "../componentes/ui";
 import { arquivoParaBase64 } from "@/lib/base64";
+import { useRascunhoLocal } from "@/hooks/useRascunhoLocal";
+import { RecuperarRascunhoBanner } from "@/components/common/RecuperarRascunhoBanner";
 import "../estilo-ferramentas.css";
 
 // --------------------------------------------------------------------------- tipos
@@ -148,6 +150,16 @@ export function TelaRoteiro() {
     if (dados && !form) setForm({ titulo: dados.titulo, texto: dados.texto, id_agente: dados.id_agente ?? "", etapa: dados.etapa ?? "", id_produto_ativado: dados.id_produto_ativado ?? "" });
   }, [dados, form]);
 
+  // Texto não salvo fica guardado no navegador (vale para qualquer saída da tela) e é oferecido ao abrir de novo.
+  const rascunho = useRascunhoLocal({ chave: id ? `roteiro:${id}` : null, habilitado: !!form, obter: () => form });
+  const [audioPendente, setAudioPendente] = useState(false);             // gravando ou com a gravação ainda não salva
+  useEffect(() => {
+    if (!audioPendente) return;
+    const aoSair = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", aoSair);
+    return () => window.removeEventListener("beforeunload", aoSair);
+  }, [audioPendente]);
+
   if (!dados || !form) return <><Cabecalho eyebrow="Roteiros" titulo="Roteiro" /><Carregando erro={erro} /></>;
 
   const mudou = form.titulo !== dados.titulo || form.texto !== dados.texto || form.id_agente !== (dados.id_agente ?? "")
@@ -157,12 +169,18 @@ export function TelaRoteiro() {
 
   const salvar = async () => {
     const r = await executar(() => enviar<Roteiro>(`/roteiros/${id}`, form, "PATCH"), "Roteiro salvo");
-    if (r) setDados(r);
+    if (r) { setDados(r); rascunho.limpar(); }
   };
   const apagar = async () => {
     if (!(await confirmar({ titulo: "Apagar este roteiro?", texto: "O áudio gravado continua na Biblioteca de Mídia.", confirmar: "Apagar", perigo: true }))) return;
     const ok = await executar(() => api(`/roteiros/${id}`, { metodo: "DELETE" }), "Roteiro apagado");
-    if (ok) navegar("/ferramentas/roteiros");
+    if (ok) { rascunho.limpar(); navegar("/ferramentas/roteiros"); }
+  };
+  const voltar = async () => {
+    if ((mudou || audioPendente) && !(await confirmar({ titulo: "Sair sem salvar?", confirmar: "Sair", perigo: true,
+      texto: audioPendente ? "A gravação que ainda não foi salva se perde."
+        : "O que você mudou não foi salvo. Fica guardado só neste navegador, para recuperar quando abrir o roteiro de novo." }))) return;
+    navegar("/ferramentas/roteiros");
   };
   const mudarStatus = async (status: Roteiro["status"]) => {
     const r = await executar(() => enviar<Roteiro>(`/roteiros/${id}`, { status }, "PATCH"));
@@ -174,10 +192,15 @@ export function TelaRoteiro() {
       <Cabecalho eyebrow="Roteiros" titulo={dados.titulo}
         texto={<span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}><ChipStatus status={dados.status} /><Destino r={dados} /></span>}
         acoes={<>
-          <Link to="/ferramentas/roteiros" className="btn ghost"><ArrowLeft /> Roteiros</Link>
+          <button type="button" className="btn ghost" onClick={() => void voltar()}><ArrowLeft /> Roteiros</button>
           <button type="button" className="btn bad" onClick={apagar} disabled={ocupado}><Trash2 /> Apagar</button>
           <button type="button" className="btn pri" onClick={salvar} disabled={ocupado || !mudou || !form.titulo.trim()}><Save /> Salvar</button>
         </>} />
+
+      {rascunho.pendente && (
+        <RecuperarRascunhoBanner className="mb-5" salvoEm={rascunho.pendente.salvoEm} onDescartar={rascunho.descartar}
+          onRecuperar={() => { const r = rascunho.recuperar(); if (r) setForm(r); }} />
+      )}
 
       <div className="rot-editor">
         <div className="stack">
@@ -224,7 +247,7 @@ export function TelaRoteiro() {
               <option value="gravado">{NOME_STATUS.gravado}</option><option value="a_gravar">{NOME_STATUS.a_gravar}</option>
             </select>
           : undefined}>
-          <AudioDoRoteiro roteiro={dados} aoMudar={(r) => { setDados(r); }} avisar={avisar} confirmar={confirmar} />
+          <AudioDoRoteiro roteiro={dados} aoMudar={(r) => { setDados(r); }} avisar={avisar} confirmar={confirmar} aoPendente={setAudioPendente} />
         </Painel>
       </div>
       {janela}
@@ -236,9 +259,11 @@ export function TelaRoteiro() {
 const TIPOS_GRAVACAO = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 const MAX_SEGUNDOS = 10 * 60;
 
-function AudioDoRoteiro({ roteiro, aoMudar, avisar, confirmar }: {
+function AudioDoRoteiro({ roteiro, aoMudar, avisar, confirmar, aoPendente }: {
   roteiro: Roteiro; aoMudar: (r: Roteiro) => void; avisar: (t: string, tipo?: "ok" | "bad") => void;
   confirmar: ReturnType<typeof useConfirmar>[0];
+  /** Avisado quando passa a ter (ou deixa de ter) gravação em andamento ou ainda não salva. */
+  aoPendente: (pendente: boolean) => void;
 }) {
   const suportado = typeof window !== "undefined" && typeof window.MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
   const [gravando, setGravando] = useState(false);
@@ -266,6 +291,7 @@ function AudioDoRoteiro({ roteiro, aoMudar, avisar, confirmar }: {
   };
   useEffect(() => () => { if (gravador.current?.state === "recording") gravador.current.stop(); limpar(); }, []);
   useEffect(() => () => { if (previa) URL.revokeObjectURL(previa.url); }, [previa]);
+  useEffect(() => { aoPendente(gravando || !!previa); }, [gravando, previa, aoPendente]);
 
   const comecar = async () => {
     setErroMic(null);

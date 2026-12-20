@@ -28,8 +28,8 @@ function JanelaCelular({ idProduto, aoFechar, aoChegar }: { idProduto: string; a
   const [link, setLink] = useState<{ url: string; expira_em: string } | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [gravadas, setGravadas] = useState<number | null>(null);
-  const inicio = useRef<number | null>(null);
+  const [novas, setNovas] = useState(0);
+  const vistas = useRef<Set<string> | null>(null);       // gravações já conhecidas (regravar cria outra, com id novo)
 
   useEffect(() => {
     let vivo = true;
@@ -43,20 +43,26 @@ function JanelaCelular({ idProduto, aoFechar, aoChegar }: { idProduto: string; a
     return () => { vivo = false; };
   }, [idProduto]);
 
-  // Acompanha o que chega: a cada 5 s, quantas partes já têm gravação. Mudou: avisa para a lista atualizar.
+  // Acompanha o que chega: a cada 5 s, as gravações que ainda não tinha visto (regravar também conta). Chegou: avisa para a lista atualizar.
   useEffect(() => {
     if (!link) return;
     let vivo = true;
-    const olhar = () => api<{ partes: { gravacao: unknown }[] }>(`/roteiro-gravacao/${idProduto}`)
+    const olhar = () => api<{ partes: { gravacao: { id_midia: string } | null }[] }>(`/roteiro-gravacao/${idProduto}`)
       .then((r) => {
         if (!vivo) return;
-        const n = r.partes.filter((p) => p.gravacao).length;
-        if (inicio.current === null) inicio.current = n;
-        setGravadas((antes) => { if (antes !== null && n !== antes) aoChegar(); return n; });
+        // Por gravação, não por parte: a parte geral repetida no mesmo produto divide a mesma gravação.
+        const ids = new Set(r.partes.flatMap((p) => (p.gravacao ? [p.gravacao.id_midia] : [])));
+        const antes = vistas.current;
+        vistas.current = new Set([...(antes ?? []), ...ids]);
+        const chegaram = antes ? [...ids].filter((id) => !antes.has(id)).length : 0;
+        if (chegaram) { setNovas((n) => n + chegaram); aoChegar(); }
       }).catch(() => {});
     olhar();
-    const t = window.setInterval(olhar, 5000);
-    return () => { vivo = false; window.clearInterval(t); };
+    // Aba escondida: não consulta; ao voltar, olha na hora.
+    const seVisivel = () => { if (!document.hidden) void olhar(); };
+    const t = window.setInterval(seVisivel, 5000);
+    document.addEventListener("visibilitychange", seVisivel);
+    return () => { vivo = false; window.clearInterval(t); document.removeEventListener("visibilitychange", seVisivel); };
   }, [link, idProduto]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const copiar = () => {
@@ -67,7 +73,6 @@ function JanelaCelular({ idProduto, aoFechar, aoChegar }: { idProduto: string; a
     try { await api(`/roteiro-gravacao/${idProduto}/link-celular`, { metodo: "DELETE" }); toast.success("Link cancelado"); } catch { /* segue */ }
     aoFechar();
   };
-  const novas = gravadas !== null && inicio.current !== null ? gravadas - inicio.current : 0;
   const vence = link ? new Date(link.expira_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 
   return (

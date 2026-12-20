@@ -52,6 +52,8 @@ export interface ResumoRoteiro {
 export interface RoteiroDoProduto extends ResumoRoteiro {
   produto: { id: string; slug: string; nome: string; categoria: string | null; icone: string | null; roteiro_orientacoes: string | null };
   liberado: boolean; motivo: string | null; partes: ParteRoteiro[];
+  /** Como o escritório manda os áudios deste produto hoje (null: ainda não escolheu). Servidor antigo não manda. */
+  escolhida?: EscolhaDoProduto | null;
 }
 
 export type StatusAtivacao = "rascunho" | "ativo" | null;
