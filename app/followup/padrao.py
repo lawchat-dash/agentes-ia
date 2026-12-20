@@ -9,7 +9,7 @@ vêm do produto da biblioteca (agentesia_biblioteca_produtos.padrao_followup, ed
 
 Cada "delay" conta a partir da última mensagem da IA (não é cumulativo), igual a regras.Passo.apos_horas.
 Regras da OAB e da Meta (a partir de 25/11/2026, só para quem ativa ou liga com o padrão daqui em diante): no máximo
-4 toques (os 4 primeiros da cadência do produto; sem cadência no produto, 1 h, 24 h, 72 h e 7 dias; em número da API
+5 toques (os 5 primeiros da cadência do produto; sem cadência no produto, 1 h, 5 h, 24 h, 72 h e 7 dias; em número da API
 oficial o toque de 24 h vira 22 h, o último antes de a janela grátis fechar), no máximo 2 para
 quem nunca respondeu à IA e o penúltimo toque oferece parar (config.followup.limites, ver regras.py).
 Etapas do CRM do catálogo -> etapas do agente: sdr -> sdr e periododegraca (o Weaver espelhava, migração 0126),
@@ -83,7 +83,7 @@ def cadencia_do_produto(padrao_followup: Any) -> list[float]:
 
 
 def horas_escolhidas(bruto: Any) -> list[float]:
-    """Cadência escolhida na ativação: 1 a 4 tempos (15 min a 30 dias), em ordem crescente e sem repetir.
+    """Cadência escolhida na ativação: 1 a 5 tempos (15 min a 30 dias), em ordem crescente e sem repetir.
     Lista inválida → ValueError com a mensagem para a tela."""
     if not isinstance(bruto, list) or not 1 <= len(bruto) <= regras.MAX_TOQUES_PADRAO:
         raise ValueError(f"Escolha de 1 a {regras.MAX_TOQUES_PADRAO} tentativas de follow-up.")

@@ -1691,6 +1691,10 @@ _CONTRATO_QUE_NAO_EXISTE = {
                             r"\b(?:esta|fica|ficam|como|escrito) (?:\w+ ){0,2}no contrato\b|\bcontrato (?:ja )?(?:esta|ficou) pronto\b|\bclausulas?\b|"
                             r"\blink do contrato\b"),
     "assinatura": re.compile(r"(?!x)x")}
+# 20/12: "posso confirmar com a equipe e explicar aqui" (toque de 5 h, amostra): a IA não tem com quem confirmar.
+_PROMETE_CONFIRMAR = re.compile(r"\b(?:confirm|verific|consult|pergunt|cheg|ve)\w* (?:isso |essa duvida |esse ponto )?(?:com|junto a) (?:a |o |os |as )?"
+                                r"(?:nossa |nosso |minha )?(?:equipe|advogad\w+|escritorio|setor|responsavel|doutor\w*|dr|dra)\b|"
+                                r"\bquer que eu confirme isso\b")
 _EXPOE_A_PESSOA = re.compile(r"\binternad\w+|\binternac(?:ao|oes)\b|\bcaps\b")
 _DIZ_QUE_COMBINOU = re.compile(r"\bcomo (?:a gente |nos |tinhamos )?combin(?:amos|ou|ado)\b|\bvoltei como\b")
 _FALA_DO_PAGAMENTO = re.compile(r"\bso (?:e |sao )?pag\w+|\bbolso\b|\bhonorari\w*|\bpagamento\b|\bcobr\w+")
@@ -1855,6 +1859,8 @@ def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sis
             return "não oferece a videochamada com a equipe, que é a ideia deste toque"
         if achado := _MARCA_A_CHAMADA.search(normal):
             return f"promete dia, hora ou quem atende (\"{achado.group(0)}\"): a equipe combina depois"
+    if achado := _PROMETE_CONFIRMAR.search(normal):
+        return f"promete confirmar com alguém (\"{achado.group(0)}\"), e ninguém é avisado: responda o que sabe ou tire"
     if toque.atual != "videochamada" and (achado := _OFERECE_O_QUE_NAO_FAZ.search(com_ponto)):
         return f"oferece o que você não faz (\"{achado.group(0)[:60]}\"): explique aqui na conversa"
     if achado := _DADOS_DO_ESCRITORIO.search(normal):

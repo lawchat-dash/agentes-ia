@@ -159,9 +159,9 @@ def test_numero_oficial_sempre_tem_o_toque_de_22h():
     assert padrao.para_numero_oficial([1, 20, 24]) == [1, 22]          # sem repetir
     assert padrao.para_numero_oficial([2, 12, 30]) == [2, 12, 22, 30]  # não tinha: ganha um
     oficial = padrao.config_do_produto({}, ativo=True, oficial=True)
-    assert [p["apos_horas"] for p in oficial["passos"]] == [1, 22, 72, 168]
+    assert [p["apos_horas"] for p in oficial["passos"]] == [1, 5, 22, 72, 168]
     comum = padrao.config_do_produto({}, ativo=True)
-    assert [p["apos_horas"] for p in comum["passos"]] == [1, 24, 72, 168]
+    assert [p["apos_horas"] for p in comum["passos"]] == [1, 5, 24, 72, 168]
     escolhidas = padrao.config_do_produto({}, ativo=True, horas=[1, 24], oficial=True)
     assert [p["apos_horas"] for p in escolhidas["passos"]] == [1, 22]
 

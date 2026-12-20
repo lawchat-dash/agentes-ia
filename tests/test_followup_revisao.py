@@ -159,8 +159,8 @@ async def test_tela_do_agente_liga_salva_e_mostra_agendados(ambiente):  # noqa: 
     comum = next(c for c in canais if c["tipo"] != "oficial")
     agente = (await cliente.post("/api/agentes", headers=h, json={"nome": "Júlia", "id_canal": comum["id"]})).json()
 
-    # Nunca configurado: desligado, cadência padrão de 4 toques (antes o resumo dizia 7).
-    assert (await cliente.get(f"/api/agentes/{agente['id']}", headers=h)).json()["followup_resumo"]["passos"] == 4
+    # Nunca configurado: desligado, cadência padrão de 5 toques (antes o resumo dizia 7).
+    assert (await cliente.get(f"/api/agentes/{agente['id']}", headers=h)).json()["followup_resumo"]["passos"] == 5
     tela = (await cliente.get(f"/api/agentes/{agente['id']}/followup", headers=h)).json()
     assert tela["configurado"] is False and tela["config"]["ativo"] is False
     pode = {e["codigo"]: e["pode_followup"] for e in tela["etapas"]}

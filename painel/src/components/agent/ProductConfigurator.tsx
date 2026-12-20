@@ -3873,7 +3873,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                     <div className="flex items-start gap-4">
                       <div className="flex-1 min-w-0">
                         <Label htmlFor="followup-ativo" className="font-bold text-[#101828]">Ligar o follow-up</Label>
-                        <p className="text-xs text-muted-foreground mt-0.5">Quando cada lembrete sai, contado a partir da última mensagem da IA. Até 4 tentativas aqui; depois de ativar, dá para pôr mais em Follow-up.</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">Quando cada lembrete sai, contado a partir da última mensagem da IA. Até 5 tentativas aqui; depois de ativar, dá para pôr mais em Follow-up.</p>
                         {fuPrevia ? (
                           <CadenciaEditavel
                             horas={fuHoras ?? fuPrevia.passos ?? []}
@@ -4181,7 +4181,7 @@ const BuildingOverlay = ({ c1, c2, stage, productName, agentCount, error, onGoPr
 export default ProductConfigurator;
 
 /* ----------------------------------------------------------------- cadência do follow-up (ativação) */
-const OPCOES_HORAS = [0.25, 0.5, 1, 2, 4, 8, 12, 24, 48, 72, 96, 120, 168, 240, 336, 504, 720];
+const OPCOES_HORAS = [0.25, 0.5, 1, 2, 4, 5, 8, 12, 24, 48, 72, 96, 120, 168, 240, 336, 504, 720];
 function rotuloHoras(h: number): string {
   const min = Math.round(h * 60);
   if (min < 60) return `${min} min`;
@@ -4223,7 +4223,7 @@ function CadenciaEditavel({ horas, desligado, mudou, aoMudar, aoVoltarPadrao }: 
             )}
           </div>
         ))}
-        {horas.length < 4 && (
+        {horas.length < 5 && (
           <button type="button" onClick={pôr} className="h-8 px-2.5 rounded-lg border border-dashed border-[#cbd5e1] text-[12px] font-semibold text-[#475467] hover:border-primary hover:text-primary">+ tentativa</button>
         )}
         {mudou && (

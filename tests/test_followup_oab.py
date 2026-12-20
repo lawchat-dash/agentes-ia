@@ -23,15 +23,15 @@ COM_BANCO = pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
 
 
 # ------------------------------------------------------------------ sem banco
-def test_cadencia_padrao_nova_tem_4_toques_e_limites():
-    assert regras.CADENCIA_PADRAO == (1, 24, 72, 168)
+def test_cadencia_padrao_nova_tem_5_toques_e_limites():
+    assert regras.CADENCIA_PADRAO == (1, 5, 24, 72, 168)
     vazio = padrao.config_do_produto({}, ativo=True)
-    assert [p["apos_horas"] for p in vazio["passos"]] == [1, 24, 72, 168]
+    assert [p["apos_horas"] for p in vazio["passos"]] == [1, 5, 24, 72, 168]
     # 10/12 (dono): sem a frase de parar no padrão
-    assert vazio["limites"] == {"max_toques_sem_resposta": 0, "oferecer_parar": False, "lead_parado_apos": 3}
+    assert vazio["limites"] == {"max_toques_sem_resposta": 0, "oferecer_parar": False, "lead_parado_apos": 4}
     longo = padrao.config_do_produto({"padrao_followup": {"cadence": ["1h", "5h", "24h", "3d", "7d", "15d", "30d"]}}, ativo=True)
-    assert padrao.resumo(longo) == ["1 h", "5 h", "24 h", "72 h"]                     # o produto manda, mas até 4
-    assert padrao.previa_do_produto({})["resumo"] == ["1 h", "24 h", "72 h", "7 dias"]
+    assert padrao.resumo(longo) == ["1 h", "5 h", "24 h", "72 h", "7 dias"]           # o produto manda, mas até 5
+    assert padrao.previa_do_produto({})["resumo"] == ["1 h", "5 h", "24 h", "72 h", "7 dias"]
 
 
 def test_quem_ja_tem_cadencia_configurada_nao_muda():
@@ -39,17 +39,17 @@ def test_quem_ja_tem_cadencia_configurada_nao_muda():
     c = regras.Config.de(antiga)
     assert len(c.passos) == 7 and c.max_sem_resposta is None and not c.oferecer_parar
     assert c.total_de_toques(respondeu_a_ia=False) == 7 and not c.leva_opcao_de_parar(5, 7)
-    assert c.lead_parado_apos == 3                                                   # a tarefa da equipe vale para todos
+    assert c.lead_parado_apos == 4                                                   # a tarefa da equipe vale para todos
     assert "limites" not in regras.validar(antiga)                                   # salvar não inventa limites
 
 
 def test_limites_nunca_respondeu_e_penultimo_toque():
     c = regras.Config.de({**padrao.config_do_produto({}, ativo=True),
                           "limites": {**regras.LIMITES_PADRAO, "max_toques_sem_resposta": 2, "oferecer_parar": True}})     # quem ligar a frase
-    assert not regras.Config.de(padrao.config_do_produto({}, ativo=True)).leva_opcao_de_parar(2, 4)   # padrão: sem frase
-    assert regras.Config.de(padrao.config_do_produto({}, ativo=True)).total_de_toques(respondeu_a_ia=False) == 4   # 19/12
-    assert c.total_de_toques(respondeu_a_ia=False) == 2 and c.total_de_toques(respondeu_a_ia=True) == 4
-    assert [c.leva_opcao_de_parar(p, 4) for p in range(4)] == [False, False, True, False]
+    assert not regras.Config.de(padrao.config_do_produto({}, ativo=True)).leva_opcao_de_parar(3, 5)   # padrão: sem frase
+    assert regras.Config.de(padrao.config_do_produto({}, ativo=True)).total_de_toques(respondeu_a_ia=False) == 5   # 19/12
+    assert c.total_de_toques(respondeu_a_ia=False) == 2 and c.total_de_toques(respondeu_a_ia=True) == 5
+    assert [c.leva_opcao_de_parar(p, 5) for p in range(5)] == [False, False, False, True, False]
     assert [c.leva_opcao_de_parar(p, 2) for p in range(2)] == [True, False]
     assert not c.leva_opcao_de_parar(0, 1)
     # validar guarda os limites que vieram e, sem eles, os da config anterior (tela que não conhece o campo).
@@ -178,12 +178,12 @@ async def test_nunca_respondeu_recebe_2_toques_e_o_1o_oferece_parar(fu):
 
 
 @COM_BANCO
-async def test_quem_respondeu_recebe_4_toques_e_o_3o_oferece_parar(fu):
+async def test_quem_respondeu_recebe_5_toques_e_o_4o_oferece_parar(fu):
     _pool, montar, proximo, linhas, _disparador, _servico = fu
     d = await montar(respondeu=True)
-    textos = [(await proximo(d))[0]["text"] for _ in range(4)]
-    assert textos == ["Toque 1, Maria", "Toque 2, Maria", "Toque 3, Maria\n\n" + regras.FRASE_PARAR, "Toque 4, Maria"]
-    assert [r["passo"] for r in await linhas(d)] == [0, 1, 2, 3]                     # e nada depois do 4º
+    textos = [(await proximo(d))[0]["text"] for _ in range(5)]
+    assert textos == ["Toque 1, Maria", "Toque 2, Maria", "Toque 3, Maria", "Toque 4, Maria\n\n" + regras.FRASE_PARAR, "Toque 5, Maria"]
+    assert [r["passo"] for r in await linhas(d)] == [0, 1, 2, 3, 4]                  # e nada depois do 5º
     assert await proximo(d) == []
 
 
@@ -218,16 +218,16 @@ async def test_pedido_para_parar_cancela_e_marca(fu):
 
 @COM_BANCO
 async def test_nunca_respondeu_ganha_a_etiqueta_uma_vez(fu):
-    """Dono (13/12, reposto em 14/12): 24 h depois do 3º toque sem resposta, só a etiqueta "Nunca Respondeu" (sem nota
+    """Dono (13/12, reposto em 14/12): 24 h depois do 4º toque (72 h na cadência nova) sem resposta, só a etiqueta "Nunca Respondeu" (sem nota
     nem aviso de lead parado); uma vez por ciclo; quem respondeu não ganha."""
     from app import automacoes
 
     pool, montar, proximo, linhas, _disparador, servico = fu
     d = await montar(respondeu=True)
-    for _ in range(3):
+    for _ in range(4):
         await proximo(d)
-    assert await servico.marcar_nunca_respondeu(pool) == 0                          # o 3º acabou de sair: espera 24 h
-    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1 and passo = 2", d["lead"])
+    assert await servico.marcar_nunca_respondeu(pool) == 0                          # o 4º acabou de sair: espera 24 h
+    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1 and passo = 3", d["lead"])
     assert await servico.marcar_nunca_respondeu(pool) == 1
     acoes = await pool.fetch("select tipo, chave_unica, dados from agentesia_acoes where id_lead = $1 and chave_unica like '%nunca_respondeu'", d["lead"])
     assert len(acoes) == 1 and acoes[0]["tipo"] == "etiquetar"
@@ -237,9 +237,9 @@ async def test_nunca_respondeu_ganha_a_etiqueta_uma_vez(fu):
     assert await servico.marcar_nunca_respondeu(pool) == 0                          # uma vez por ciclo
 
     d2 = await montar(respondeu=True)
-    for _ in range(3):
+    for _ in range(4):
         await proximo(d2)
-    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1 and passo = 2", d2["lead"])
+    await pool.execute("update agentesia_followups set enviado_em = now() - interval '25 hours' where id_lead = $1 and passo = 3", d2["lead"])
     await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, 'lead', 'texto', 'oi', now())",
                        d2["esc"], d2["lead"])
     assert await servico.marcar_nunca_respondeu(pool) == 0

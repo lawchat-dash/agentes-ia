@@ -45,7 +45,7 @@ Na ativação, isso vira a configuração do agente (`app/followup/padrao.py`, `
 | prompt da etapa | instrução extra da etapa (`por_etapa`) |
 | `habilitado_padrao: false` | a etapa fica fora da lista |
 
-Se o produto não definiu cadência, vale a do sistema: **1 h, 24 h, 72 h e 7 dias** (`regras.CADENCIA_PADRAO`). Se o
+Se o produto não definiu cadência, vale a do sistema: **1 h, 5 h, 24 h, 72 h e 7 dias** (`regras.CADENCIA_PADRAO`). Se o
 produto definiu mais de 4 tempos, só os 4 primeiros entram. Se nenhuma etapa foi marcada, valem todas as etapas de
 conversa. A desistência automática (encerrar o lead depois da última tentativa) vem desligada.
 Em número da API oficial (dono, 13/12), na ativação e no "Ligar com o padrão" o toque entre 20 h e 24 h vira **20 h**
@@ -61,7 +61,7 @@ Quem ativa (ou clica em **Ligar com o padrão**) a partir de 26/11/2026 recebe, 
 
 | Regra | Como funciona | Onde |
 |---|---|---|
-| No máximo 4 toques | A cadência padrão e a copiada do produto param no 4º tempo | `regras.CADENCIA_PADRAO`, `padrao.config_do_produto` |
+| No máximo 5 toques (o de 5 h é do dono, 20/12) | A cadência padrão e a copiada do produto param no 5º tempo | `regras.CADENCIA_PADRAO`, `padrao.config_do_produto` |
 | Quem nunca respondeu à IA: cadência inteira (0, padrão desde 19/12); o escritório pode escolher um máximo | "Nunca respondeu" = nenhuma mensagem do lead depois da primeira mensagem da IA. O 3º toque não é agendado; se já estava na fila, é cancelado (`limite_sem_resposta`) | `Config.total_de_toques`, `servico.respondeu_a_ia` |
 | O penúltimo toque oferece parar | No fim da última mensagem do toque entra “Se preferir que eu não mande mais mensagens, é só me avisar.” (se a IA já não disse algo parecido). Penúltimo do total deste lead: o 3º de 4 ou o 1º de 2. Não vale para o modelo aprovado da API oficial (texto fixo da Meta) | `Config.leva_opcao_de_parar`, `regras.com_opcao_de_parar` |
 | Pedido para parar | “pare”, “para de me mandar”, “não quero mais”, “sair”, “quero sair”, “remover”, “me tira da lista”, “descadastrar”... na **última mensagem do lead**: o envio é cancelado com `lead_pediu_para_parar` e fica um evento `followup_lead_pediu_para_parar`. Na próxima resposta da IA o agendar não agenda e grava uma linha cancelada com o mesmo motivo (aparece em “Recentes” da aba). Se o lead volta a conversar, a cadência volta. Vale para **todas** as configs | `regras.pediu_para_parar`, `servico.agendar`, `Disparador._por_que_nao` |
@@ -174,10 +174,10 @@ Outros casos adiam ou trocam a mensagem, sem cancelar:
 | Script: só lista sem `--aplicar`, liga com `--aplicar` | `tests/test_followup_padrao.py::test_script_so_lista_sem_aplicar_e_liga_com_aplicar` |
 | Não manda: desqualificado, contrato assinado, IA desligada, agente pausado, atendente assumiu, equipe falou, lead respondeu, follow-up desligado | `tests/test_followup_padrao.py::test_nao_envia_para_desqualificado_contrato_assinado_ia_desligada_e_atendente` |
 | Horário, janela de 24 h do número oficial, saldo estourado | `tests/test_followup_padrao.py::test_respeita_horario_janela_oficial_e_saldo` |
-| Cadência padrão nova (4 toques), produto com mais de 4 tempos, `limites` | `tests/test_followup_oab.py::test_cadencia_padrao_nova_tem_4_toques_e_limites` |
+| Cadência padrão nova (5 toques), produto com mais de 5 tempos, `limites` | `tests/test_followup_oab.py::test_cadencia_padrao_nova_tem_5_toques_e_limites` |
 | Config antiga (sem `limites`) não muda | `tests/test_followup_oab.py::test_quem_ja_tem_cadencia_configurada_nao_muda`, `::test_config_antiga_sem_limites_segue_igual` |
 | Nunca respondeu: 2 toques, o 1º oferece parar; o 3º é cancelado | `tests/test_followup_oab.py::test_nunca_respondeu_recebe_2_toques_e_o_1o_oferece_parar` |
-| Respondeu: 4 toques, o 3º oferece parar | `tests/test_followup_oab.py::test_quem_respondeu_recebe_4_toques_e_o_3o_oferece_parar` |
+| Respondeu: 5 toques, o 4º oferece parar | `tests/test_followup_oab.py::test_quem_respondeu_recebe_5_toques_e_o_4o_oferece_parar` |
 | Pedido para parar: frases reconhecidas e não confundidas; cancela e marca | `tests/test_followup_oab.py::test_reconhece_pedido_para_parar`, `::test_nao_confunde_com_pedido_para_parar`, `::test_pedido_para_parar_cancela_e_marca` |
 | Lead parado: nota, aviso, etiqueta e evento, uma vez; não entra quem respondeu ou desligou | `tests/test_followup_oab.py::test_acoes_do_lead_parado`, `::test_lead_parado_vira_tarefa_da_equipe_uma_vez` |
 | Cadência, envio, cancelamento e desistência | `tests/test_followup.py` |

@@ -21,8 +21,8 @@ IA fora do ar: o toque espera 20 min e tenta de novo (até 3 vezes), em vez de s
 | Tempo | SDR | Closer | Contratos | Assinatura |
 |---|---|---|---|---|
 | até 2 h 30 | a pergunta, com o porquê | a pergunta, com o porquê | falta pouco | ajuda para assinar |
-| até 12 h | tirar o esforço | ganho | confiança | passo a passo |
-| 12 a 36 h | urgência verdadeira | urgência verdadeira | urgência | urgência |
+| até 12 h (5 h) | tirar o esforço | urgência verdadeira | urgência | urgência |
+| 12 a 36 h | urgência verdadeira | sem tirar nada do bolso | falta pouco | ajuda para assinar |
 | até 5 dias | ganho | ganho | ganho | ganho |
 | até 11 dias | confiança | confiança | decisão | decisão |
 | depois | decisão | decisão | decisão | decisão |
@@ -75,3 +75,6 @@ Para comparar abordagens com segurança são precisos cerca de 700 envios de cad
   de 7 dias; antes disso, quando a pessoa mostrou receio. O "sim" (`turno._aceitou_videochamada`) pausa a IA e manda o aviso "Quer falar fora do chat".
 - **Linguagem:** sem "em regra", "encaminhar", "por escrito", "esclarecer"; não cita internação nem CAPS.
 - A abordagem marcada na tela para um toque seguinte fica guardada para ele.
+- **Toque de 5 horas em todos os clientes:** 44 de 58 contratos da IA nova fecharam no mesmo dia. Do Closer em diante ele leva a urgência
+  verdadeira (só com fato permitido para aquele lead); quem deixou dúvida, preço ou desconfiança no ar recebe a resposta antes. Na triagem
+  continua tirando o esforço. Gravado por `scripts/followup_de_5_horas.py` (quem está no meio da cadência anda junto; `--desfazer` volta).

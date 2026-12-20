@@ -13,17 +13,17 @@ Configuração em agentesia_agentes.config["followup"], editável no painel:
       "modelo_oficial": {"id_modelo": "...", "nome": "..."},              # reserva geral do canal oficial (janela fechada)
       "oficial": {"por_etapa": {"sdr": [{"id": "...", "texto": "..."}]}},  # mensagens aprovadas escolhidas por etapa (rodízio)
       "desistir": {"ativo": true, "apos_horas": 24, "nota": "..."},
-      "limites": {"max_toques_sem_resposta": 0, "oferecer_parar": true, "lead_parado_apos": 3},
+      "limites": {"max_toques_sem_resposta": 0, "oferecer_parar": true, "lead_parado_apos": 4},
       "decidir": true                                                      # o agente de follow-up decide antes (agente.py)
     }
 Os tempos contam a partir da última resposta da IA (o momento em que o lead parou de responder).
 
 Regras da OAB (Provimento 205/2021) e da Meta (docs/FOLLOWUP.md, seção 2):
-- a cadência padrão tem no máximo 4 toques: 1 h, 24 h, 72 h e 7 dias (CADENCIA_PADRAO);
+- a cadência padrão tem no máximo 5 toques: 1 h, 5 h, 24 h, 72 h e 7 dias (CADENCIA_PADRAO; o de 5 h é do dono, 20/12);
 - "limites" só existe em quem ligou com o padrão novo (ativação ou "Ligar com o padrão" a partir de 25/11/2026):
   max_toques_sem_resposta = quem nunca respondeu à IA recebe no máximo isso (0 = a cadência inteira, padrão desde 19/12); oferecer_parar = o penúltimo toque leva
   FRASE_PARAR. Config sem "limites" (cadência já configurada antes) segue como estava;
-- lead_parado_apos (padrão 3, 0 desliga, vale para todos): 24 h depois desse toque sem resposta o lead vira tarefa da
+- lead_parado_apos (padrão 4, 0 desliga, vale para todos): 24 h depois desse toque sem resposta o lead vira tarefa da
   equipe (nota "Lead parado: retomar contato" e evento lead_parado);
 - pedido para parar ("pare", "não quero mais", "sair", "remover"...) na última mensagem do lead cancela os follow-ups
   dele (lead_pediu_para_parar), em qualquer config.
@@ -40,12 +40,12 @@ from typing import Any
 
 from app.notificacoes import fuso
 
-# Cadência padrão (OAB/Meta, 25/11/2026): no máximo 4 toques. Vale para quem ativa a partir de agora; quem já tem
+# Cadência padrão (OAB/Meta, 25/11/2026): poucos toques. 20/12 (dono): entra o de 5 h, com urgência, para todos. Vale para quem ativa a partir de agora; quem já tem
 # "passos" gravados segue com os seus (a antiga, do GERAL - Follow Up Unificado, era CADENCIA_ANTIGA).
-CADENCIA_PADRAO = (1, 24, 72, 168)
+CADENCIA_PADRAO = (1, 5, 24, 72, 168)
 CADENCIA_ANTIGA = (1, 5, 24, 72, 168, 360, 720)
-MAX_TOQUES_PADRAO = 4
-LEAD_PARADO_APOS = 3                 # toque depois do qual o lead parado vira tarefa da equipe (todas as configs)
+MAX_TOQUES_PADRAO = 5
+LEAD_PARADO_APOS = 4                 # toque depois do qual o lead parado vira tarefa da equipe (todas as configs)
 LEAD_PARADO_ESPERA_H = 24            # horas sem resposta depois desse toque
 # 10/12 (dono, pedido da Coelho): sem a frase "Se preferir que eu não mande mais mensagens" (os advogados não gostam da
 # saída oferecida). Pedido para parar dito pelo lead continua cancelando os follow-ups.

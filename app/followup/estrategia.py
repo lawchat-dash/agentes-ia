@@ -153,7 +153,9 @@ _SDR = {
 }
 _CLOSER = {
     "primeiro": ("pergunta_com_motivo", "responder_duvida", "facilitar"),
-    "mesmo_dia": ("ganho", "responder_duvida", "mito", "custo_zero"),
+    # Dono, 20/12: toque de 5 h com urgência do Closer em diante (44 de 58 contratos da IA fecharam no mesmo dia). No de 24 h a
+    # urgência já foi usada e entra a seguinte.
+    "mesmo_dia": ("urgencia", "ganho", "custo_zero", "responder_duvida", "mito"),
     "um_dia": ("urgencia", "custo_zero", "ganho", "dor"),
     "tres_dias": ("ganho", "custo_zero", "confianca", "dor"),
     "uma_semana": ("videochamada", "confianca", "decisao", "custo_zero", "ganho"),
@@ -161,7 +163,7 @@ _CLOSER = {
 }
 _CONTRATOS = {
     "primeiro": ("falta_pouco", "pergunta_com_motivo", "facilitar"),
-    "mesmo_dia": ("facilitar", "falta_pouco", "confianca"),
+    "mesmo_dia": ("urgencia", "falta_pouco", "facilitar", "confianca"),
     "um_dia": ("urgencia", "falta_pouco", "confianca"),
     "tres_dias": ("ganho", "confianca", "custo_zero"),
     "uma_semana": ("videochamada", "decisao", "custo_zero", "ganho", "confianca"),
@@ -169,7 +171,7 @@ _CONTRATOS = {
 }
 _ASSINATURA = {
     "primeiro": ("ajuda_tecnica", "passo_a_passo"),
-    "mesmo_dia": ("passo_a_passo", "confianca", "ajuda_tecnica"),
+    "mesmo_dia": ("urgencia", "passo_a_passo", "ajuda_tecnica", "confianca"),
     "um_dia": ("urgencia", "ajuda_tecnica", "confianca"),
     "tres_dias": ("ganho", "confianca", "custo_zero"),
     "uma_semana": ("videochamada", "decisao", "custo_zero", "confianca", "ganho"),
@@ -378,7 +380,7 @@ def menu(etapa: str | None, apos_horas: float | None, familia: str, fatos: dict[
 _SEM_EVIDENCIA = frozenset({"", "sem_sinal", "so_clicou", "distracao"})
 
 
-# No toque de 24 h (urgência) e no de 3 dias (ganho) o plano só cede ao que impede a pessoa de responder.
+# No toque de 5 h e no de 24 h (urgência) e no de 3 dias (ganho) o plano só cede ao que impede a pessoa de responder.
 _VENCEM_O_PLANO = frozenset({"duvida_sem_resposta", "dificuldade_tecnica", "preco", "desconfianca"})
 
 
@@ -386,7 +388,8 @@ def escolher(pedida: str | None, silencio: str | None, opcoes: list[str], cabem:
              momento_do_toque: str = "") -> str:
     """A abordagem do toque. Sem sinal na conversa do porquê do silêncio, vale a 1ª do menu (o plano do ponto de contato);
     com sinal, a que o agente escolheu, ou a que resolve aquele motivo."""
-    if (silencio or "") in _SEM_EVIDENCIA or (momento_do_toque in ("um_dia", "tres_dias") and silencio not in _VENCEM_O_PLANO):
+    do_plano = momento_do_toque in ("um_dia", "tres_dias") or (momento_do_toque == "mesmo_dia" and opcoes[0] == "urgencia")
+    if (silencio or "") in _SEM_EVIDENCIA or (do_plano and silencio not in _VENCEM_O_PLANO):
         return opcoes[0]
     if pedida in opcoes or (pedida in RESOLVEM_MOTIVO and pedida in (cabem or [])):
         return str(pedida)
