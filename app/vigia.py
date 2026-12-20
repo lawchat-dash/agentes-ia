@@ -82,24 +82,29 @@ async def rodar(pool: Any) -> dict[str, int] | None:
         # Pool de 1 conexão (teste, servidor local): a trava ocuparia a única conexão e cada varredura esperaria por
         # outra até o prazo (7 x 5 s com a conexão presa; o servidor nem conseguia cadastrar nada, 14/12). Um servidor
         # só, sem disputa: varre sem a trava.
-        return await _varrer(pool, feito)
+        return await _varrer(pool, feito, _so_banco() + _com_rede())
     async with pool.acquire() as trava, trava.transaction():
         if not await trava.fetchval("select pg_try_advisory_xact_lock(hashtext('agentesia_vigia'))"):
             return None
-        return await _varrer(pool, feito)
+        await _varrer(pool, feito, _so_banco())
+    # As que chamam a Helena e a ZapSign, conta por conta (até 20-45 s cada se a plataforma estiver lenta), rodam depois
+    # de soltar a trava: dentro dela, uma conexão do pool ficava presa numa transação aberta por minutos.
+    return await _varrer(pool, feito, _com_rede())
 
 
-async def _varrer(pool: Any, feito: dict[str, int]) -> dict[str, int]:
-    for nome, varrer in (("followups_recuperados", followup_ausente),
-                         ("followups_depois_da_equipe", followup_depois_da_equipe),
-                         ("cadencias_retomadas", cadencia_interrompida),
-                         ("avisos_followup_desligado", followup_desligado),
-                         ("avisos_sem_webhook", escritorio_sem_webhook),
-                         ("webhooks_conferidos", webhooks_ligados),
-                         ("modelos_de_contrato_excluidos", modelos_de_contrato),
-                         ("leads_retomados", lead_sem_resposta),
-                         ("avisos_ia_em_falha", ia_falhando),
-                         ("avisos_followup_atrasado", followup_atrasado)):
+def _so_banco() -> list[tuple[str, Any]]:
+    return [("followups_recuperados", followup_ausente), ("followups_depois_da_equipe", followup_depois_da_equipe),
+            ("cadencias_retomadas", cadencia_interrompida), ("avisos_followup_desligado", followup_desligado),
+            ("avisos_sem_webhook", escritorio_sem_webhook), ("leads_retomados", lead_sem_resposta),
+            ("avisos_ia_em_falha", ia_falhando), ("avisos_followup_atrasado", followup_atrasado)]
+
+
+def _com_rede() -> list[tuple[str, Any]]:
+    return [("webhooks_conferidos", webhooks_ligados), ("modelos_de_contrato_excluidos", modelos_de_contrato)]
+
+
+async def _varrer(pool: Any, feito: dict[str, int], varreduras: list[tuple[str, Any]]) -> dict[str, int]:
+    for nome, varrer in varreduras:
         try:
             feito[nome] = await varrer(pool)
         except Exception:                            # uma varredura nunca derruba as outras nem o follow-up
