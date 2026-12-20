@@ -343,3 +343,24 @@ async def test_pagar_com_cartao_sem_salvar_devolve_o_cartao_que_estava_salvo(mon
         assert (await asaas.config_asaas(pool, esc))["cartao"]["token"] == "salvo"
     finally:
         await repo.fechar()
+
+
+@com_banco
+async def test_recarga_paga_limpa_a_copia_do_saldo():
+    """20/12: o Pix caía, a tela dizia "entrou no seu saldo" e o saldo do topo continuava o de antes (cópia de até 30 s)."""
+    from app.gestao import cache_curto
+    repo = await _repo()
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        rid = await pool.fetchval(
+            "insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo) values ($1::uuid, 50, 'asaas', 'pix') returning id", esc)
+        async with _app(pool, esc) as cliente:
+            antes = cache_curto._geracao[0]
+            assert (await cliente.get(f"/api/carteira/recargas/{rid}/situacao")).json()["situacao"] == "pendente"
+            assert cache_curto._geracao[0] == antes                                  # esperando: não mexe nas cópias
+            await pool.execute("update agentesia_recargas set situacao = 'paga' where id = $1", rid)      # webhook
+            assert (await cliente.get(f"/api/carteira/recargas/{rid}/situacao")).json()["situacao"] == "paga"
+            assert cache_curto._geracao[0] > antes
+    finally:
+        await repo.fechar()

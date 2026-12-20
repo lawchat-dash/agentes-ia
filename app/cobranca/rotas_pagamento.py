@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from app import cobranca
 from app.cobranca import asaas
+from app.gestao import cache_curto
 from app.gestao.repositorio import _linha
 from app.gestao.rotas import GESTAO, Contexto, _repo
 
@@ -170,6 +171,9 @@ async def situacao_da_recarga(id_recarga: str, pedido: Request, ctx: Contexto = 
                 await cobranca.confirmar_recarga(conexao, id_recarga, id_externo=linha["id_externo"],
                                                  detalhe={"gateway": "asaas", "evento": "consulta"})
             linha["situacao"] = "paga"
+    if linha["situacao"] == "paga":
+        # Este GET (ou o webhook) creditou: a tela recarrega o saldo logo em seguida e não pode receber a cópia de antes.
+        cache_curto.limpar_todos()
     carteira = await pool.fetchrow(
         """select (saldo_brl + bonus_brl)::float8 as disponivel from agentesia_carteiras where id_escritorio = $1::uuid""",
         ctx.escritorio())
