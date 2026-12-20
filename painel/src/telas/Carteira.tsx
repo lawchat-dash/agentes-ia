@@ -68,7 +68,7 @@ export function ListaRecargas({ recargas, aoMudar, cancelavel }: { recargas: Rec
 
 /** Valor digitado em reais: "1.500" e "1.500,00" = 1500 (ponto de milhar), "29,90" e "29.9" = 29,9. */
 export function valorEmReais(texto: string): number {
-  const t = texto.trim();
+  const t = String(texto).replace(/\s|R\$/g, "");
   return Number(t.includes(",") || /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t);
 }
 
