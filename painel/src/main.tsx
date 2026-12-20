@@ -258,6 +258,11 @@ function ComEstrutura() {
         {/* A tela Conversas foi tirada: as conversas ficam só na Central de Atendimento. Links antigos vão para o chat do lead lá. */}
         <Route path="/conversas/:id?" element={<ConversaAntiga />} />
         <Route path="/atendimento" element={precisaEscritorio(<TelaCentral />)} />
+        {/* Tempo real: o botão fica no trilho do Atendimento, que o atendente também tem (a rota da API é de todos os papéis).
+            Só para quem gere, o clique do atendente caía no Painel inicial. */}
+        <Route path="/atendimento/tempo-real" element={precisaEscritorio(<TelaTempoRealDaConta />)} />
+        <Route path="/atendimento/visao-geral" element={<Navigate to="/atendimento/tempo-real" replace />} />
+        <Route path="/ao-vivo" element={<Navigate to="/atendimento/tempo-real" replace />} />
         <Route path="/chatbots" element={precisaEscritorio(<TelaChatbots />)} />
         {/* Mensagem Agendada (16/12): dentro de Relatórios (dono); com ou sem IA, qualquer plano. */}
         <Route path="/relatorios/mensagens-agendadas" element={precisaEscritorio(<TelaMensagensAgendadas modo="relatorio" />)} />
@@ -285,9 +290,6 @@ function ComEstrutura() {
           <Route path="/ferramentas/followup" element={<Navigate to="/relatorios/followup" replace />} />
           <Route path="/ferramentas/midia" element={precisaEscritorio(<TelaBibliotecaMidia />)} />
           <Route path="/ferramentas/notificacoes" element={precisaEscritorio(<TelaCentralAoVivo />)} />
-          <Route path="/atendimento/tempo-real" element={precisaEscritorio(<TelaTempoRealDaConta />)} />
-          <Route path="/atendimento/visao-geral" element={<Navigate to="/atendimento/tempo-real" replace />} />
-          <Route path="/ao-vivo" element={<Navigate to="/atendimento/tempo-real" replace />} />
           <Route path="/notificacoes" element={<Navigate to="/ferramentas/notificacoes" replace />} />
           <Route path="/followup" element={<Navigate to="/relatorios/followup" replace />} />
           <Route path="/follow-up" element={<Navigate to="/relatorios/followup" replace />} />

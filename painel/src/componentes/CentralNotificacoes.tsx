@@ -9,6 +9,7 @@ import {
 import { api, enviar, geracaoAtual, guardarResposta, ultimaResposta } from "../api";
 import BellToggle from "@/components/reactbits/BellToggle";
 import { pedirConversaNaCentral } from "./camadaLawChat";
+import { useSessao } from "../sessao";
 import "./centralNotificacoes.css";
 
 /*
@@ -107,6 +108,7 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
   escritorio: string; erros?: number; mostrarErros?: boolean;
 }) {
   const navegar = useNavigate();
+  const { podeGerir } = useSessao();
   // Abre com a cópia guardada (pré-carga da abertura ou abertura anterior) e confere com o servidor logo em seguida.
   const [dados, setDados] = useState<Resposta | null>(() => ultimaResposta<Resposta>(CAMINHO_SINO) ?? null);
   const [aberto, setAberto] = useState(false);
@@ -195,6 +197,8 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
     navegar(`/atendimento?lead=${encodeURIComponent(n.id_lead)}`);
   };
   const ir = (destino: string) => { setAberto(false); navegar(destino); };
+  // O atendente não tem a tela Central de notificações nem a de Avisos (o clique caía no Painel inicial): a lista
+  // completa abre aqui mesmo.
   const verCentral = async () => {
     setAba("todas"); setVerCompleta(true);
     try { const r = await api<Resposta>(CAMINHO_COMPLETA); setCompleta(r.itens); } catch { setVerCompleta(false); }
@@ -315,9 +319,9 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
                 {verCompleta && aba === "todas" ? (
                   <button type="button" className="cn-rod-link" onClick={() => setVerCompleta(false)}>Ver só as recentes</button>
                 ) : (
-                  <button type="button" className="cn-rod-link" onClick={() => ir("/ferramentas/notificacoes")}>Ver central <ArrowRight /></button>
+                  <button type="button" className="cn-rod-link" onClick={() => (podeGerir ? ir("/ferramentas/notificacoes") : void verCentral())}>Ver central <ArrowRight /></button>
                 )}
-                <button type="button" className="cn-rod-config" onClick={() => ir("/avisos")}><Settings />Configurar</button>
+                {podeGerir && <button type="button" className="cn-rod-config" onClick={() => ir("/avisos")}><Settings />Configurar</button>}
               </div>
             </motion.div>
           )}

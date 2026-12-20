@@ -546,10 +546,11 @@ export function TelaInicio() {
                     </li>
                   ))}
                 </ul>
-                <div className="mt-5 flex flex-col items-center gap-3">
+                {/* A Biblioteca é de quem gere: para o atendente o clique só voltava para esta tela. */}
+                {podeGerir && <div className="mt-5 flex flex-col items-center gap-3">
                   <Link to="/biblioteca" className="lc-pay-btn inline-flex items-center justify-center gap-1.5 h-11 px-6 rounded-xl font-bold text-[13px] text-white">Explorar recursos <ArrowUpRight className="size-4" /></Link>
                   <Link to="/biblioteca" className="inline-flex items-center gap-1.5 text-white/60 hover:text-white text-[12px] font-medium transition-colors"><PlayCircle className="size-4 text-[#4ade80]" /> Ver como funciona</Link>
-                </div>
+                </div>}
               </div>
             </div>
           </div>
