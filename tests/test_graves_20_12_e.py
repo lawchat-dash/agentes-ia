@@ -157,3 +157,106 @@ def test_nao_chegou_na_primeira_vez_so_reenvia():
     for guia in (extrator.GUIA_AUXILIO_ACIDENTE, AA.guia_do_extrator()):
         linha = guia.split("- pediu_link")[1].split("\n- ")[0]
         assert "não recebi" in linha and "código" in linha
+
+
+# ---------------------------------------------------------------------------------- achados da revisão desta frente
+ACEITES = ["Não entendo muito essas coisas, mas pode fazer sim",
+           "Pode sim. A empresa me mandou embora e eu não entendi nada na época",
+           "sim pode, eu não entendo mexer direito no celular", "não entendi muito bem, mas confio em vocês"]
+
+
+SEGUE = {**resposta("Perfeito! Vamos começar a sua ficha."), "transferir_para": "contratos"}
+
+
+@pytest.mark.parametrize("fala", ACEITES)
+async def test_leigo_que_aceita_segue_para_o_contrato(fala):
+    modelo, saida = await turno_com([fala], SEGUE,
+                                    etapa="closer", historico=h("Esse detalhe o escritório explica.", COLETA))
+    assert saida.etapa_depois == "contratos" and "trava_nao_entendeu" not in tipos(saida)
+    assert "(sistema) O lead não entendeu" not in conteudos(modelo)[0]
+
+
+async def test_quem_nao_entendeu_de_verdade_continua_segurado():
+    _, saida = await turno_com(["Não entendi"], SEGUE,
+                               etapa="closer", historico=h(COLETA))
+    assert "trava_nao_entendeu" in tipos(saida) and saida.etapa_depois == "closer"
+
+
+@pytest.mark.parametrize("fala", [
+    "não entendi nada do que o médico falou", "me deram alta e eu não entendi nada na época",
+    "fui no inss e não entendi o que a moça falou mas já tenho os papéis", "eu não entendo porque cortaram meu benefício",
+])
+def test_historia_do_lead_nao_e_duvida_da_ia(fala):
+    assert not turno._diz_que_nao_entendeu(entrada([fala], etapa="closer", historico=h(COLETA)))
+
+
+@pytest.mark.parametrize("fala", [
+    "não entendi, pode explicar de novo", "não entendo direito, é por mês", "não entendi como vou pagar",
+    "Pode sim, mas não entendi. Pago 4 salários?", "não entendi, pode mandar em áudio",
+    "quero fazer uma pergunta, não entendi", "não entendi como pode",
+])
+def test_duvida_de_verdade_conta(fala):
+    assert turno._diz_que_nao_entendeu(entrada([fala], etapa="closer", historico=h(COLETA)))
+
+
+@pytest.mark.parametrize("deixou", ["O escritório vai explicar isso direitinho.", "A equipe vai te explicar esse ponto."])
+def test_vai_explicar_tambem_e_deixar_para_depois(deixou):
+    assert turno._duvida_que_voltou(entrada(["não entendi"], etapa="closer", historico=h(deixou)))
+
+
+def test_duvida_antiga_nao_e_a_mesma():
+    antigo = h("Esse detalhe o escritório explica.", "l:ok", "Qual a sua cidade?", "l:aqui", "Qual o número do RG?")
+    assert not turno._duvida_que_voltou(entrada(["não entendi"], etapa="closer", historico=antigo))
+    assert "Se for outra coisa, só explique" in turno.LINHA_DUVIDA_QUE_VOLTOU
+
+
+def _sem_link(fala, pergunta="Me avisa por aqui quando terminar."):
+    return turno._link_nao_chegou(entrada([fala], etapa="assinatura", fatos={turno.MARCA_LINK_REENVIADO: True},
+                                          historico=h(pergunta)))
+
+
+@pytest.mark.parametrize("pergunta,fala", [
+    ("O link já chegou por aqui. Conseguiu assinar?", "Ainda não"),
+    ("Você conseguiu abrir o link que chegou aqui no WhatsApp?", "ainda não"),
+    ("O link já apareceu aqui na conversa. Ficou alguma dúvida para assinar?", "não"),
+    ("Você recebeu o código de confirmação?", "não recebi"),
+    ("O link está aqui em cima. O código chegou no seu celular?", "não recebi ainda"),
+])
+def test_nao_a_outra_pergunta_nao_e_link_que_nao_chegou(pergunta, fala):
+    assert not _sem_link(fala, pergunta)
+
+
+@pytest.mark.parametrize("fala", [
+    "Já assinei, mas não recebi a cópia do contrato", "assinei sim só não recebi nada no e-mail",
+    "Agora chegou, antes não recebi o link", "Chegou sim o link, é que não apareceu na hora no whats",
+    "ainda não recebi o contrato assinado de volta",
+])
+def test_ja_assinou_ou_ja_chegou_nao_e_link_que_nao_chegou(fala):
+    assert not _sem_link(fala)
+
+
+@pytest.mark.parametrize("pergunta,fala", [
+    ("Reenviei o link. Já chegou?", "Ainda não"), ("Você recebeu o código?", "não recebi nem o link"),
+    ("Conseguiu assinar?", "o link não chegou"), ("Conseguiu assinar?", "não recebi nada"),
+    ("Conseguiu assinar?", "já recebi o e-mail, mas o link não chegou"),
+])
+def test_link_que_nao_chegou_continua_valendo(pergunta, fala):
+    assert _sem_link(fala, pergunta)
+
+
+@pytest.mark.parametrize("fala_da_ia", [
+    "Não se preocupe, vou reenviar o link por aqui agora.", "Como o link não chegou, vou te mandar o link de novo.",
+    "O sistema vai reenviar o link agora.", "Já pedi para reenviar o link.", "O link será reenviado agora.",
+    "Já te reenvio o link.", "Se ainda não chegou, vou reenviar o link.", "Vou reenviar o link, se não aparecer me avisa.",
+])
+def test_outras_formas_de_prometer_o_link(fala_da_ia):
+    assert turno._prometeu_o_link([fala_da_ia])
+
+
+@pytest.mark.parametrize("fala_da_ia", [
+    "Se quiser, te reenvio o link.", "Posso reenviar o link se você precisar.", "Vou reenviar o link se você precisar.",
+    "Se não estiver mais com o link, me avise que peço o reenvio do link.", "O link não será reenviado agora.",
+    "Se o link não chegar, vou reenviar o link.", "O link da avaliação será enviado depois.",
+])
+def test_condicao_ou_negacao_nao_promete(fala_da_ia):
+    assert not turno._prometeu_o_link([fala_da_ia])
