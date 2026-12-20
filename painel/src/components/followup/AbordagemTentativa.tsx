@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ChevronRight, CircleAlert, Gavel, HandCoins, Heart, Lightbulb, MessageCircleQuestion, ShieldCheck, Sparkles, Timer, TrendingUp, Zap, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, Gavel, HandCoins, Heart, Lightbulb, MessageCircleQuestion, ShieldCheck, Sparkles, Timer, TrendingUp, Video, Zap, type LucideIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 /** As abordagens que o escritório pode fixar numa tentativa. Os códigos são os de app/followup/estrategia.py (ABORDAGENS):
@@ -32,6 +32,10 @@ export const ABORDAGENS: Abordagem[] = [
     resumo: "Lembra que os honorários só são pagos se o benefício for aprovado.",
     exemplo: "Os honorários só são pagos se o benefício for aprovado, como está no contrato. Podemos seguir?",
     nota: "Só entra do Closer em diante. Antes disso, a IA usa a automática." },
+  { codigo: "videochamada", nome: "Oferecer videochamada", Icone: Video, cor: "azul",
+    resumo: "Para quem está com receio: oferece uma videochamada com a sua equipe.",
+    exemplo: "Se quiser, alguém da nossa equipe faz uma videochamada com você e tira as dúvidas. Quer que eu peça para marcarem?",
+    nota: "Só entra do Closer em diante. Se a pessoa aceitar, a IA sai da conversa e a sua equipe é avisada para marcar." },
   { codigo: "decisao", nome: "Pedir uma decisão", Icone: Gavel, cor: "cinza",
     resumo: "Pergunta direta e leve, com duas opções para a pessoa escolher.",
     exemplo: "Seu caso continua aberto aqui comigo. Fica melhor seguir agora ou mais tarde?" },

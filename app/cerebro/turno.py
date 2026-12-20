@@ -917,11 +917,21 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     nao_le_pela_fala = _nao_sabe_ler_pela_fala(entrada)
     if nao_le_pela_fala and "nao_sabe_ler" not in extracao.sinais:
         extracao.sinais = [*extracao.sinais, "nao_sabe_ler"]
+    # Dono (20/12): o follow-up do Closer em diante pode oferecer uma videochamada com a equipe. O "sim" a essa pergunta é o
+    # pedido: avisa a equipe e a IA sai, sem depender do extrator nem do auditor.
+    aceitou_video = _aceitou_videochamada(entrada)
+    if aceitou_video and "quer_videochamada" not in extracao.sinais:
+        extracao.sinais = ["quer_videochamada", *extracao.sinais]
     if extracao.sinais:
         from app.cerebro.sinais import partes_do_auditor
         with tempos.passo("auditor"):
-            validos, mensagem = await _auditar_sinais(modelo, entrada, extracao.sinais, saida,
+            a_conferir = [s for s in extracao.sinais if not (aceitou_video and s == "quer_videochamada")]
+            validos, mensagem = await _auditar_sinais(modelo, entrada, a_conferir, saida,
                                                       partes_do_auditor(getattr(produto, "beneficio", None)) if catalogo else None)
+        if aceitou_video:
+            validos, mensagem = ["quer_videochamada", *validos], RESPOSTA_ACEITOU_VIDEO
+            if _DIA_DA_VISITA.search(normalizar_texto(aceitou_video)):
+                mensagem = RESPOSTA_ACEITOU_VIDEO_COM_DIA
         if cliente_antigo_pela_fala and "cliente_antigo" not in validos and _cliente_antigo_inequivoco(entrada):
             # A fala é inequívoca (número do processo, prazo do juiz, "já estava falando com vocês"): vale sem o auditor.
             validos = [*validos, "cliente_antigo"]
@@ -10354,6 +10364,30 @@ _DIA_DA_VISITA = re.compile(r"\b(?:segunda|terca|quarta|quinta|sexta|sabado|domi
 _INTENCAO_DE_IR = re.compile(r"\b(?:quero|queria|gostaria|prefiro|preferia|tenho que|tenho de|preciso|posso|pode ser|"
                              r"da (?:pra|para)|marcar|agendar|vou|iria|so faco|so assino)\b")
 _NAO_QUER_IR = re.compile(r"\bnao (?:preciso|precisa|vou|quero|tenho que|da (?:pra|para)|posso)\b")
+
+
+RESPOSTA_ACEITOU_VIDEO = ("Combinado! 🙂 Vou pedir para a nossa equipe fazer a videochamada com você.\n\nQual dia e horário ficam "
+                          "melhores para você?")
+RESPOSTA_ACEITOU_VIDEO_COM_DIA = ("Combinado! 🙂 Já passei para a nossa equipe o dia que você prefere para a videochamada.\n\nEles confirmam "
+                                  "com você por aqui.")
+_OFERTA_DE_VIDEO = re.compile(r"\bvideo ?chamada\b|\b(?:chamada|ligacao|conversar?|cham\w+|fal\w+) (?:\w+ ){0,3}(?:de|por) video\b")
+_SIM_PARA_O_VIDEO = re.compile(r"^\W*(?:(?:oi|ola|bom dia|boa tarde|boa noite)\W+)?(?:eu )?(?:sim|ss|s|quero|queria|gostaria|pode(?: ser| sim)?|aceito|claro|"
+                               r"com certeza|bora|vamos|isso|positivo|por favor|seria (?:bom|otimo)|acho (?:bom|melhor)|prefiro|ok|okay|beleza|blz|"
+                               r"pode marcar|marca|marque)\b")
+_NAO_PARA_O_VIDEO = re.compile(r"\bnao\b|\bpor aqui\b|\bpor (?:escrito|mensagem|texto|audio)\b|\bdepois\b|\bainda\b|\bvou (?:ver|pensar)\b|\bmais tarde\b")
+
+
+def _aceitou_videochamada(entrada: Entrada) -> str | None:
+    """A última mensagem da casa ofereceu a videochamada (follow-up) e o lead disse sim ou já deu o dia. Com "não", "por
+    aqui" ou "depois", não vale: a conversa segue."""
+    casa = next((str(m.get("texto") or "") for m in reversed(entrada.historico or []) if m.get("autor") != "lead"), "")
+    if "?" not in casa or not _OFERTA_DE_VIDEO.search(normalizar_texto(casa)):
+        return None
+    fala = " ".join(str(t or "") for t in entrada.novas)
+    normal = normalizar_texto(_do_proprio_lead(entrada.novas))
+    if len(normal) > 160 or "?" in fala or _NAO_PARA_O_VIDEO.search(normal):
+        return None
+    return fala[:200] if _SIM_PARA_O_VIDEO.search(normal) or _DIA_DA_VISITA.search(normal) else None
 
 
 def _quer_ir_ao_escritorio(novas: list[str]) -> str | None:

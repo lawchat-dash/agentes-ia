@@ -64,3 +64,14 @@ select detalhe->>'momento' momento, detalhe->>'abordagem' abordagem, count(*) en
 from agentesia_eventos where tipo = 'followup_estrategia' group by 1, 2 order by 1, 3 desc;
 ```
 Para comparar abordagens com segurança são precisos cerca de 700 envios de cada (10% contra 15% de resposta).
+
+
+## Ajustes do dono (20/12, tarde)
+
+- **Contrato que não existe:** no SDR, Período de Graça e Closer a mensagem não fala em contrato, cláusula nem assinatura; em Contratos,
+  não manda ler nem conferir o contrato (ele ainda está sendo preparado). Trava em `agente._CONTRATO_QUE_NAO_EXISTE`.
+- **Parou nos honorários** (`agente.parou_nos_honorarios`): o 1º toque abre com "não tira nada do bolso, só paga se for aprovado".
+- **Videochamada com a equipe** (abordagem `videochamada`): só do Closer em diante, nunca no 1º toque, uma vez por conversa. Padrão no toque
+  de 7 dias; antes disso, quando a pessoa mostrou receio. O "sim" (`turno._aceitou_videochamada`) pausa a IA e manda o aviso "Quer falar fora do chat".
+- **Linguagem:** sem "em regra", "encaminhar", "por escrito", "esclarecer"; não cita internação nem CAPS.
+- A abordagem marcada na tela para um toque seguinte fica guardada para ele.

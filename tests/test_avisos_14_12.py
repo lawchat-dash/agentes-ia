@@ -244,3 +244,32 @@ def test_cada_aviso_tem_emoji_proprio_e_grupo_por_origem():
     assert [g for g, _ in rotas_avisos.GRUPOS] == ["funil", "lead", "contrato", "sistema"]
     assert {i["grupo"] for i in rotas_avisos.CATALOGO} == {"funil", "lead", "contrato", "sistema"}
     assert set(rotas_avisos.SOBRE_OS_GRUPOS) == {"funil", "lead", "contrato", "sistema"}
+
+
+# ---------------------------------------------------------------- videochamada oferecida no follow-up (dono, 20/12)
+OFERTA = [{"autor": "lead", "texto": "vou pensar"},
+          {"autor": "ia", "texto": "Dá para fazer uma *videochamada* com a nossa equipe.\n\nQuer que eu peça para marcarem com você?"}]
+
+
+@pytest.mark.parametrize("etapa", ["closer", "contratos", "assinatura"])
+@pytest.mark.parametrize("fala,com_dia", [("Sim", False), ("quero sim", False), ("pode ser", False), ("amanhã às 10", True)])
+async def test_sim_para_a_videochamada_do_followup_avisa_a_equipe(etapa, fala, com_dia):
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Me passa o CPF?"),
+                          "auditor": {"valido": False, "motivo": "confirmação solta", "mensagem": ""}})
+    saida = await turno.processar(modelo, entrada([fala], etapa=etapa, modelo_auditor="falso", prod=BPC, historico=OFERTA))
+    assert (saida.estado_lead, saida.motivo_estado) == ("pausado", "sinal:quer_videochamada")
+    texto = " ".join(str(m) for m in saida.mensagens)
+    assert "videochamada" in texto and ("Qual dia" in texto) is (not com_dia)
+    gatilhos = automacoes.gatilhos_do_turno(primeira_resposta=False, etapa_antes=etapa, etapa_depois=etapa,
+                                            motivo_estado=saida.motivo_estado, situacao=saida.situacao, sinais=saida.sinais)
+    assert "fora_do_chat" in gatilhos
+
+
+@pytest.mark.parametrize("fala", ["não precisa", "prefiro por aqui mesmo", "depois eu vejo", "quanto custa?", "agora não", "sim, mas por mensagem"])
+def test_quem_nao_aceitou_a_videochamada_segue_na_conversa(fala):
+    assert turno._aceitou_videochamada(entrada([fala], historico=OFERTA)) is None
+
+
+def test_sim_para_outra_pergunta_nao_e_videochamada():
+    outra = [*OFERTA, {"autor": "lead", "texto": "não"}, {"autor": "ia", "texto": "Tudo bem. Posso seguir por aqui?"}]
+    assert turno._aceitou_videochamada(entrada(["sim"], historico=outra)) is None

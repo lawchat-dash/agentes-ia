@@ -44,11 +44,11 @@ ONDE ELA PARA E COMO DESTRAVAR
 - "Posso te explicar?": uma frase dizendo o que é e um pedido de sim.
 - "Entendeu o benefício?": ligue ao que ela contou do corpo ou do trabalho e pergunte se ficou clara só essa parte.
 - "Essas vantagens ajudariam?": não refaça a pergunta. Mostre o ganho na vida dela e convide para o próximo passo.
-- Ouviu os honorários e calou (onde mais gente some): não pergunte de novo se entendeu. Pergunte o que pesou, com 2 ou 3 opções de uma palavra (valor, passar os dados, falar com a família), sem supor que achou caro.
+- Ouviu os honorários e calou (onde mais gente some): não pergunte de novo se entendeu. Primeiro, pergunte se foi o valor ou outra coisa. Depois, tire o peso: não sai nada do bolso agora e ela só paga se for aprovado.
 - Achou caro: dê razão primeiro. O pagamento ao escritório tem fim; o benefício, se aprovado, segue todo mês até a aposentadoria.
 - Aceitou seguir e não começou: o primeiro passo é só o nome, sem documento agora.
 - Foi pensar ou falar com a família: pergunte como foi a conversa ou o que falta para decidir.
-- Quer ir ao escritório, acha longe ou tem medo: fale disso antes de tudo. Dizer que é pelo celular não convence; pergunte o que a deixaria tranquila.
+- Quer ir ao escritório, acha longe ou tem medo: fale disso antes de tudo. Dizer que é pelo celular não convence; pergunte o que a deixaria tranquila ou, quando for a abordagem, ofereça a videochamada com a equipe.
 
 O QUE PUXA A RESPOSTA
 - O que ela deixou de conseguir fazer, com as palavras dela.
@@ -208,7 +208,7 @@ _MAT_CLOSER = """QUEM É ESSA PESSOA
 ONDE ELA PARA E COMO DESTRAVAR
 - "Entendeu como funciona?": não pergunte de novo. Ligue à situação dela em uma frase e convide a seguir.
 - Ouviu os honorários e calou: pergunte o que pesou, com opções de uma palavra (valor, passar os dados, falar em casa).
-- Achou caro: dê razão primeiro; depois diga que só paga se for aprovado, como está no contrato.
+- Achou caro: dê razão primeiro; depois diga que não tira nada do bolso agora e só paga se for aprovado.
 - Foi falar com o marido ou a mãe: pergunte como foi a conversa.
 - Aceitou e não começou: o primeiro passo é só o nome, sem documento agora.
 
