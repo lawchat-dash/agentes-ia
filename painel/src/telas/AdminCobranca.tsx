@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { BadgeDollarSign, Building2, Check, ChevronRight, Gift, Plus, Save, Search, TrendingUp, Wallet, X } from "lucide-react";
 import { enviar, quando } from "../api";
 import { Alerta, Cabecalho, Carregando, Modal, Painel, Vazio, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
-import { Extrato, reais, type Movimento } from "./Carteira";
+import { Extrato, reais, valorEmReais, type Movimento } from "./Carteira";
 import "./financeiro.css";
 
 const AdminPlanos = lazy(() => import("@/pages/admin/AdminPlanos"));
@@ -222,7 +222,8 @@ function HistoricoRecargas() {
               <td className="num fin-forte">{reais(r.valor_brl)}</td>
               <td><span className={`chip ${r.situacao === "paga" ? "ok" : r.situacao === "pendente" ? "warn" : ""}`}>{r.situacao}</span></td>
               <td className="s" title={r.motivo ?? ""}>{NOME_ORIGEM[r.origem] ?? r.origem}</td>
-              <td style={{ whiteSpace: "nowrap" }}>{r.situacao === "pendente" && r.origem !== "manual" && <>
+              {/* "Pedir recarga" (gateway manual) também espera confirmação; o crédito lançado à mão já nasce pago. */}
+              <td style={{ whiteSpace: "nowrap" }}>{r.situacao === "pendente" && <>
                 <button className="btn sm pri" disabled={ocupado} onClick={() => confirmarPagamento(r)}><Check />Confirmar</button>{" "}
                 <button className="btn sm" disabled={ocupado} onClick={() => executar(async () => { await enviar(`/admin/recargas/${r.id}/cancelar`, {}); recarregar(); }, "Recarga cancelada.")}><X />Cancelar</button>
               </>}</td>
@@ -306,7 +307,7 @@ function CarteiraDetalhe({ linha, planos, aoFechar }: { linha: LinhaCarteira; pl
   const [markup, setMarkup] = useState(linha.markup ? String(Math.round((linha.markup - 1) * 10000) / 100) : "");
   const d = detalhe.dados;
   const lancar = () => executar(async () => {
-    await enviar(`/admin/carteiras/${linha.id_escritorio}/lancamentos`, { tipo, valor_brl: Number(valor.replace(",", ".")), motivo: motivo.trim() });
+    await enviar(`/admin/carteiras/${linha.id_escritorio}/lancamentos`, { tipo, valor_brl: valorEmReais(valor), motivo: motivo.trim() });
     setValor(""); setMotivo(""); detalhe.recarregar();
   }, "Lançado no livro.");
   const alterar = (corpo: Record<string, unknown>, aviso: string) => executar(async () => {
@@ -341,7 +342,7 @@ function CarteiraDetalhe({ linha, planos, aoFechar }: { linha: LinhaCarteira; pl
                       <option value="">Sem plano</option>
                       {planos.filter((p) => p.ativo || p.id === plano).map((p) => <option key={p.id} value={p.id}>{p.nome} · {reais(p.preco_mensal_brl)} · bônus {reais(p.bonus_mensal_brl)}</option>)}
                     </select>
-                    <button className="btn" disabled={ocupado || plano === (linha.id_plano ?? "")} onClick={() => alterar(plano ? { id_plano: plano } : { tirar_plano: true }, "Plano salvo.")}><Save />Salvar</button>
+                    <button className="btn" disabled={ocupado || plano === (d.id_plano ?? "")} onClick={() => alterar(plano ? { id_plano: plano } : { tirar_plano: true }, "Plano salvo.")}><Save />Salvar</button>
                   </div>
                   <span className="ajuda">Ao escolher um plano, o bônus do mês entra na hora (se ainda não entrou neste mês).</span>
                 </label>
@@ -367,7 +368,7 @@ function CarteiraDetalhe({ linha, planos, aoFechar }: { linha: LinhaCarteira; pl
                 </select>
                 <input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Valor em R$" aria-label="Valor" />
                 <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (obrigatório)" aria-label="Motivo" />
-                <button className="btn pri" disabled={ocupado || !Number(valor.replace(",", ".")) || motivo.trim().length < 3} onClick={lancar}><Plus />Lançar</button>
+                <button className="btn pri" disabled={ocupado || !valorEmReais(valor) || motivo.trim().length < 3} onClick={lancar}><Plus />Lançar</button>
               </div>
               <span className="ajuda">Bônus LawChat e crédito entram no saldo e não expiram. O bônus do plano é mensal e fica separado.</span>
             </div>
@@ -522,8 +523,9 @@ function ConsumoMargem() {
         {[7, 30, 90].map((d) => <button key={d} role="radio" aria-checked={dias === d} className={dias === d ? "on" : ""} onClick={() => setDias(d)}>{d} dias</button>)}
       </div>
       {!dados ? <Carregando erro={erro} /> : <>
+        {erro && <Alerta tipo="bad">Não deu para ler os {dias} dias ({erro}). Os números abaixo são de {dados.dias} dias.</Alerta>}
         {dados.chamadas_sem_preco > 0 && <Alerta tipo="warn">{dados.chamadas_sem_preco} chamada(s) com tokens e custo zero: modelo fora da tabela de preços (app/modelo.py). Essas não foram cobradas.</Alerta>}
-        <Painel titulo={`Total em ${dias} dias`}>
+        <Painel titulo={`Total em ${dados.dias} dias`}>
           <p>Custo real {usd(dados.total.custo_usd)} = {reais(dados.total.custo_brl_real)} · cobrado {reais(dados.total.cobrado_brl)} · margem <b>{reais(dados.total.margem_brl)}</b></p>
         </Painel>
         <Painel titulo="Por escritório"><TabelaSoma linhas={dados.por_escritorio.map((l) => ({ ...l, rotulo: l.nome }))} /></Painel>
