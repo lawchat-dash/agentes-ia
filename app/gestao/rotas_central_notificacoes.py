@@ -481,11 +481,13 @@ _SEM_RESPOSTA = """(i.tipo = any($6::text[]) or i.tipo like 'sinal\\_%')
 
 @api.get("/feed")
 async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None, antes: datetime | None = None,
-               esperando: bool = False, limite: int = Query(50, ge=1, le=200),
+               esperando: bool = False, limite: int = Query(50, ge=1, le=200), contar: bool = True,
                ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
     """Lista (mais novas primeiro) + quantas de cada grupo no período, quantas por hora do dia e quem está esperando a
     equipe. `grupos` = lista separada por vírgula (vazio = todos); `antes` = para "carregar mais" (momento do último
     item já mostrado); `esperando` = só o que pede ação e ninguém da equipe respondeu (últimos 7 dias, qualquer período).
+    `contar=false` = só a lista, sem contagens, horas e esperando (a faixa de avisos do Atendimento, que repete a cada
+    20 s por pessoa: 1 consulta em vez de 4).
 
     "Esperando" (o círculo grande da tela): leads com aviso que pede ação (IA pausada, pediu atendente, sinais) nos
     últimos JANELA_DIAS dias sem mensagem da equipe depois do aviso; conta leads, não avisos."""
@@ -504,9 +506,8 @@ async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None
     params_espera = (id_escritorio, agora - timedelta(days=JANELA_DIAS), fim, list(PAUSAS), ctx.id_usuario)
     filtro_lista = f"i.grupo = any($7::text[]) and i.momento < $8" + (f" and {_SEM_RESPOSTA}" if esperando else "")
     lista_params = (params_espera if esperando else params) + (pedem, filtro, teto, limite + 1)
-    linhas, contagem, horas, espera = await asyncio.gather(
-        pool.fetch(
-            _SQL_FEED + f"""
+    lista = pool.fetch(
+        _SQL_FEED + f"""
             select i.chave, i.tipo, i.grupo, i.momento, i.id_lead, c.nome, c.telefone_normalizado as telefone,
                    a.nome as agente, l.id_sessao_helena as sessao,
                    u.nome as quem,
@@ -519,7 +520,9 @@ async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None
               left join agentesia_usuarios u on u.id = i.id_usuario
              where $6::text[] is not null and {filtro_lista}
              order by i.momento desc, i.chave limit $9""",
-            *lista_params),
+        *lista_params)
+    linhas, contagem, horas, espera = (await lista, [], [], None) if not contar else await asyncio.gather(
+        lista,
         pool.fetch(_SQL_FEED + " select grupo, count(*)::int as n from itens group by grupo", *params),
         pool.fetch(_SQL_FEED + f""" select extract(hour from i.momento at time zone '{FUSO}')::int as hora, i.grupo,
                                           count(*)::int as n

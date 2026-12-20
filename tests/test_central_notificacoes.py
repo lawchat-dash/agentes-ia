@@ -223,6 +223,9 @@ async def test_feed_grupos_filtro_carga_e_isolamento(ambiente):  # noqa: F811
                             params={"limite": 50, "antes": p1["itens"][-1]["momento"]})).json()
     assert not ({i["id"] for i in p1["itens"]} & {i["id"] for i in p2["itens"]})
     assert (await cliente.get("/api/central-notificacoes/feed", params={"periodo": "ontem"})).json()["itens"] == []
+    # faixa de avisos do Atendimento: só a lista, sem as contagens
+    leve = (await cliente.get("/api/central-notificacoes/feed", params={"contar": "false", "limite": 3})).json()
+    assert leve["itens"] == p1["itens"] and leve["mais"] is True and not any(leve["contagem"].values())
 
     await _entrar(cliente, email_b, "senha-gestor-123")
     d = (await cliente.get("/api/central-notificacoes/feed")).json()

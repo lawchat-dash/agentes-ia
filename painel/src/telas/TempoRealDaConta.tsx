@@ -66,7 +66,7 @@ function MiniCartao({ ponto, agora, aoFechar, aoAbrirChat }: { ponto: Ponto; ago
 
 /** O que a IA acabou de fazer na conta (qualificou, gerou contrato, passou para a equipe...): o feed da Central. */
 function Acontecendo({ agora, abrir }: { agora: number; abrir: (id: string, nome: string) => void }) {
-  const avisos = useAvisos();
+  const { avisos } = useAvisos();
   const [fechado, setFechado] = useState(() => localStorage.getItem(CHAVE_AVISOS) === "1");
   const alternar = () => setFechado((v) => { localStorage.setItem(CHAVE_AVISOS, v ? "0" : "1"); return !v; });
   if (!avisos?.length) return null;

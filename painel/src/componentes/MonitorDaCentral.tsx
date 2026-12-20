@@ -98,9 +98,10 @@ function useLeadsAoVivo() {
   const buscar = useCallback(async () => {
     try { setDados(await api<Resposta>("/ao-vivo?horas=24")); setErro(null); } catch (e) { setErro((e as Error).message); }
   }, []);
-  useEffect(() => { buscar(); }, [buscar]);
+  // Ao abrir, a cada 20 s e na hora em que a pessoa volta para a aba do navegador.
   useEffect(() => {
     if (!visivel || dados?.liberado === false) return;
+    void buscar();
     const t = window.setInterval(buscar, 20_000);
     return () => window.clearInterval(t);
   }, [visivel, buscar, dados?.liberado]);
@@ -237,16 +238,23 @@ const CHAVE_AVISOS = "lc-ao-vivo:avisos-abertos";
 export function useAvisos() {
   const visivel = useVisivel();
   const [avisos, setAvisos] = useState<Aviso[] | null>(null);
+  const [mais, setMais] = useState(false);
+  const [erro, setErro] = useState(false);
   const buscar = useCallback(async () => {
-    try { setAvisos((await api<{ itens: Aviso[] }>("/central-notificacoes/feed?periodo=hoje&limite=30")).itens); } catch { /* sem avisos */ }
+    try {
+      // contar=false: só a lista (as contagens da Central não aparecem aqui).
+      const r = await api<{ itens: Aviso[]; mais: boolean }>("/central-notificacoes/feed?periodo=hoje&limite=30&contar=false");
+      setAvisos(r.itens); setMais(r.mais); setErro(false);
+    } catch { setErro(true); }
   }, []);
-  useEffect(() => { buscar(); }, [buscar]);
+  // Ao abrir, a cada 20 s e na hora em que a pessoa volta para a aba do navegador.
   useEffect(() => {
     if (!visivel) return;
+    void buscar();
     const t = window.setInterval(buscar, 20_000);
     return () => window.clearInterval(t);
   }, [visivel, buscar]);
-  return avisos;
+  return { avisos, mais, erro };
 }
 
 /** Pop-up dos leads ao vivo, ao lado do trilho. "Ver chat" abre a conversa na Central e fecha o pop-up. */
@@ -313,7 +321,7 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
     const t = window.setTimeout(() => setTrocando(false), 320);
     return () => window.clearTimeout(t);
   }, [filtro, fase]);
-  const avisos = useAvisos();
+  const { avisos, mais: maisAvisos, erro: erroAvisos } = useAvisos();
   // Notificações recolhidas por padrão (dono, 17/12): só a faixa com o total e a última; o clique abre a lista.
   const [avisosAbertos, setAvisosAbertos] = useState(() => localStorage.getItem(CHAVE_AVISOS) === "1");
   const alternarAvisos = () => setAvisosAbertos((v) => { localStorage.setItem(CHAVE_AVISOS, v ? "0" : "1"); return !v; });
@@ -417,7 +425,7 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
             <button className="aov-avisos-topo" onClick={alternarAvisos} aria-expanded={avisosAbertos}>
               <Bell size={14} />
               <b>O que a IA está fazendo</b>
-              {!!avisos?.length && <span className="aov-avisos-n">{avisos.length} hoje</span>}
+              {!!avisos?.length && <span className="aov-avisos-n">{avisos.length}{maisAvisos ? "+" : ""} hoje</span>}
               <ChevronDown size={15} className="aov-avisos-seta" />
             </button>
             {!avisosAbertos && avisos?.[0] && (
@@ -431,7 +439,7 @@ function PopupAoVivo({ filtroInicial, dados, erro, fechar, lugar, encaixado }: {
               {avisosAbertos && (
                 <motion.div className="aov-avisos-lista" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }} transition={{ duration: .25, ease: [.22, 1, .36, 1] }}>
-                  {avisos === null && <div className="aov-vazio">Carregando…</div>}
+                  {avisos === null && <div className="aov-vazio">{erroAvisos ? "Não deu para carregar agora. Tentando de novo…" : "Carregando…"}</div>}
                   {avisos?.length === 0 && <div className="aov-vazio">Nenhuma notificação hoje.</div>}
                   {avisos?.map((a) => (
                     <button key={a.id} className={`aov-aviso-i ${a.precisa ? "pede" : ""}`} onClick={() => abrirChat(a.id_lead, a.nome)}
