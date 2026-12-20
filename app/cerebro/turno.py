@@ -9573,7 +9573,7 @@ HORAS_AUDIO_INDISPONIVEL = 12
 _PODE_OUVIR = re.compile(r"pode mandar (?:o )?audio|ja posso (?:ouvir|escutar)|agora (?:posso|consigo) (?:ouvir|escutar)")
 _AUDIO_NAO_ABRIU = re.compile(
     r"\baudios?\b.{0,30}\b(?:nao (?:abriu|abre|toca|tocou|carrega|foi)|sem som|mudo|nao entendi|nao deu pra (?:ouvir|"
-    r"escutar|entender))|\bnao (?:abriu|abre|tocou|toca|consegui (?:ouvir|escutar)|entendi) (?:o |os |esse |seu |"
+    r"escutar|entender))|\bnao (?:abriu|abre|tocou|toca|consegui (?:ouvir|escutar|abrir)|entendi) (?:o |os |esse |seu |"
     r"teu )?audios?\b|\b(?:veio|chegou|ta|esta) (?:sem som|mudo)\b")
 _SO_REACAO_AO_AUDIO = re.compile(r"^(?:nao abriu|nao abre|nao tocou|sem som|nao entendi|nao consegui ouvir)\W*$")
 LINHA_AUDIO_INDISPONIVEL = ("(sistema) O lead não pode ouvir áudio agora: não mande áudio. Onde o roteiro mandaria um "
