@@ -129,3 +129,22 @@ async def test_segunda_conferencia_de_contrato_assinado_nao_repete_nada(contrato
             {"tipo": "verificar_assinatura", "chave_unica": uuid.uuid4().hex, "dados": {"token_documento": token, "origem": "zapsign"}}])
     await c["rodar"](3)
     assert sum((m or "").startswith("✅ Assinatura confirmada!") for m in c["mensagens"]) == 1
+
+
+async def test_aviso_da_zapsign_que_falhou_pode_ser_reenviado(contrato, monkeypatch):
+    from app.contrato import servico
+    c = contrato
+    await c["pedir"]()
+    await c["rodar"](1)
+    token = await c["pool"].fetchval("select id_documento_externo from agentesia_contratos where id_lead = $1", c["lead"])
+    corpo = {"event_type": "doc_signed", "token": token, "signer_who_signed": {"token": "signer-1"}}
+    original = servico.quem_assinou_e_o_escritorio
+
+    def cai(_corpo):
+        raise TimeoutError("banco ocupado")
+    monkeypatch.setattr(servico, "quem_assinou_e_o_escritorio", cai)
+    with pytest.raises(TimeoutError):
+        await servico.receber_webhook(c["pool"], str(c["esc"]), corpo)
+    monkeypatch.setattr(servico, "quem_assinou_e_o_escritorio", original)
+    assert await servico.receber_webhook(c["pool"], str(c["esc"]), corpo) == "processado"
+    assert await servico.receber_webhook(c["pool"], str(c["esc"]), corpo) == "repetido"

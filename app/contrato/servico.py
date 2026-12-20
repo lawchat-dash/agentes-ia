@@ -375,6 +375,17 @@ async def receber_webhook(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[st
         id_escritorio, f"{token_doc}:{evento}:{assinante}", evento, json.dumps(resumo, ensure_ascii=False))
     if not linha:
         return "repetido"
+    try:
+        return await _tratar_aviso(pool, id_escritorio, corpo, linha, evento, doc, token_doc, externo, assinante)
+    except Exception:
+        # O banco caiu antes de a releitura entrar na fila: sem desfazer a marca, o reenvio da ZapSign (o erro 500 pede um)
+        # caía em "repetido" e a assinatura só aparecia na consulta periódica, ou nunca (documento feito fora da IA).
+        await pool.execute("delete from agentesia_eventos_recebidos where id = $1", linha["id"])
+        raise
+
+
+async def _tratar_aviso(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str, Any], linha: Any, evento: str,
+                        doc: dict[str, Any], token_doc: str, externo: str, assinante: str) -> str:
     if evento not in EVENTOS_QUE_RELEEM or not token_doc:
         await pool.execute("update agentesia_eventos_recebidos set situacao = 'ignorado', motivo = 'evento sem efeito' where id = $1", linha["id"])
         return "ignorado:evento"
