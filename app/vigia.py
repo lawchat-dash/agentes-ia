@@ -608,15 +608,20 @@ async def modelos_de_contrato(pool: Any, *, horas: float | None = None, zapsign_
         config = linha["config"]
         config = json.loads(config) if isinstance(config, str) else dict(config or {})
         zapsign = (zapsign_por_token or ZapSign)(linha["token"], URL_SANDBOX if config.get("ambiente") == "sandbox" else URL_PRODUCAO)
-        for modelo in config.get("modelos") or []:
-            if not modelo.get("id_modelo"):
-                continue
-            try:
-                await zapsign.variaveis_do_modelo(modelo["id_modelo"])
-                continue
-            except ErroZapSign as erro:
-                if erro.status != 404 and erro.motivo != "modelo_excluido":
+        sumiram = []
+        try:
+            for modelo in config.get("modelos") or []:
+                if not modelo.get("id_modelo"):
                     continue
+                try:
+                    await zapsign.variaveis_do_modelo(modelo["id_modelo"])
+                except ErroZapSign as erro:
+                    if erro.status == 404 or erro.motivo == "modelo_excluido":
+                        sumiram.append(modelo)
+        finally:
+            if fechar := getattr(getattr(zapsign, "_http", None), "aclose", None):     # um cliente por conta: sem fechar, vazava
+                await fechar()
+        for modelo in sumiram:
             excluidos += 1
             await pool.execute(
                 """insert into agentesia_eventos (id_escritorio, tipo, gravidade, responsavel, descricao, detalhe)
