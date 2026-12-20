@@ -279,10 +279,27 @@ function useTelaEstreita(limite = 560) {
   return Boolean(estreito);
 }
 
+/** O vídeo do fundo tem 5 MB: só no computador, sem economia de dados e depois de a tela ficar pronta. Até lá (e no
+ *  celular) ficam a cor e o véu do painel. */
+function useVideoDeFundo() {
+  const celular = useTelaEstreita(820);
+  const [pronta, setPronta] = useState(false);
+  useEffect(() => {
+    if (celular || (navigator as any).connection?.saveData) return;
+    let espera = 0;
+    const depois = () => { espera = window.setTimeout(() => setPronta(true), 300); };
+    if (document.readyState === "complete") depois();
+    else window.addEventListener("load", depois, { once: true });
+    return () => { window.clearTimeout(espera); window.removeEventListener("load", depois); };
+  }, [celular]);
+  return pronta && !celular;
+}
+
 /** Tela principal: layout dividido com o login por código (e o por senha num clique). */
 function TelaEntrada({ comSenha }: { comSenha: boolean }) {
   const [modo, setModo] = useState<"codigo" | "senha">(comSenha ? "senha" : "codigo");
   const estreito = useTelaEstreita();
+  const comVideo = useVideoDeFundo();
   // O servidor confere a plataforma de login a cada 15 min: fora do ar, a tela já avisa para entrar com a senha.
   const [codigoFora, setCodigoFora] = useState(false);
   useEffect(() => {
@@ -297,7 +314,7 @@ function TelaEntrada({ comSenha }: { comSenha: boolean }) {
       <div className="lcsplit">
         <aside className="lcsplit-esq">
           {/* Fundo em vídeo (mudo, em loop), com um véu escuro por cima para o texto ficar legível. */}
-          <video className="lcsplit-video" src={videoFundo} autoPlay muted loop playsInline preload="auto" aria-hidden />
+          {comVideo && <video className="lcsplit-video" src={videoFundo} autoPlay muted loop playsInline preload="auto" aria-hidden />}
           <div className="lcsplit-veu" aria-hidden />
           {/* Texto embaixo, sobre o degradê escuro; a linha do rodapé fecha o painel. */}
           <div className="lcsplit-baixo">
