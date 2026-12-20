@@ -54,9 +54,12 @@ ORIENTACAO_SEM_PAUSA = {
     "quer_audio": ("O lead pediu áudio: mande, sem texto antes, o link de áudio da objeção sobre pedido de áudio (se ainda "
                    "não estiver no histórico) e, na mesma resposta, siga a etapa. Nesta conversa, sempre que a etapa tiver "
                    "um áudio para o momento, prefira mandá-lo. Não prometa que a equipe vai mandar áudio."),
+    # 20/12 (lead 53d63fca): "não diga que vai passar para a equipe" desfazia o limite da REGRA_ASSINATURA; foram 4
+    # queixas do mesmo campo que não preenchia e 4 respostas iguais.
     "dificuldade_assinatura": ("O lead não está conseguindo assinar: explique o passo a passo em frases curtas (abrir o "
                                "link, conferir os dados, assinar com o dedo na tela e tocar em finalizar) e, se ele "
-                               "pedir, mande o link de novo. Não diga que vai passar para a equipe."),
+                               "pedir, mande o link de novo. Se ele já tentou com a sua orientação e continua "
+                               "travado, marque notificacao analise_humana."),
     "muitas_objecoes": ("O lead está resistente: responda a dúvida com calma, em 1 ou 2 frases, sem pressionar, e siga o "
                         "roteiro da etapa, sem prometer retorno da equipe."),
 }
@@ -140,7 +143,7 @@ DESCRICAO_DOS_SINAIS = {
                        "nem chamar o BPC de aposentadoria, auxílio, pensão, loas ou BSP ao falar de criança ou PcD que "
                        "nunca trabalhou (\"aposentar meu filho\", \"auxílio do autista\").",
     "dificuldade_assinatura": "problema no ato de assinar (\"link não abre\", \"não consigo assinar\", \"deu erro na "
-                              "assinatura\"). NÃO é: dúvida geral sobre o contrato.",
+                              "assinatura\", a tela não deixa preencher um campo). NÃO é: dúvida geral sobre o contrato.",
     "muitas_objecoes": "resistência repetida 3 ou mais vezes que trava o avanço (inclui a mesma pergunta repetida 3 ou "
                        "mais vezes depois de respondida). NÃO é: uma objeção ou dúvida isolada; reclamar que a atendente "
                        "repetiu a pergunta (\"já te falei\", \"já respondi\", \"como eu disse\") NÃO é objeção.",

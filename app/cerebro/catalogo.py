@@ -978,7 +978,9 @@ class ProdutoCatalogo:
         linhas.append("Intenções:")
         linhas += [f"- {n}: {d}" for n, d in DESCRICAO_INTENCOES_BASE.items()]
         linhas.append("- diz_que_assinou: diz que já assinou o contrato.")
-        linhas.append("- pediu_link: pede o link do contrato de novo.")
+        # 20/12 (lead dac3e249): "Você enviou?", "Não recebi" não viravam pedido e o link prometido não era mandado.
+        linhas.append("- pediu_link: pede o link do contrato de novo ou diz que ele não chegou (\"não recebi\", \"você "
+                      "enviou?\"). NÃO é: não recebeu o código da ZapSign nem o benefício.")
         linhas.append("- confirmou_dados: confirma de forma clara que o resumo dos dados do contrato que a IA mostrou está "
                       "certo (\"sim, está certo\", \"tudo certo, pode gerar\"). NÃO é: mandar um dado novo, corrigir um dado.")
         return "\n".join(linhas)
@@ -1246,17 +1248,20 @@ REGRA_COLETA = """Coleta dos dados do contrato
 - RG novo (Carteira de Identidade Nacional): o número é o próprio CPF; anote e siga. Número de outro campo (8 dígitos =
   CEP): "Esse parece ser o seu CEP, guardei aqui". "Só um momento": "Claro, fico no aguardo 😊"."""
 
+# 20/12 (lead 53d63fca: a IA disse que o campo travado da ZapSign podia "deixar em branco"; lead 75e1cb84: negou o valor
+# que estava no contrato, diferente dos honorários do cadastro). Renúncia aos 60 salários: 14/12, Coelho (a IA disse que o
+# excedente "fica para o escritório").
 REGRA_ASSINATURA = """Etapa de assinatura
-- O contrato já foi gerado e o link enviado pelo sistema (FATOS DO SISTEMA). Não peça dados pessoais, a não ser que o
-  lead aponte um dado errado no contrato ({dado_errado}).
-- Nunca escreva nem ofereça o link; se o lead pedir, diga que vai reenviar (o sistema manda).
-- "Já assinei": responda pelo roteiro (sem ele: agradeça; ele recebe o aviso por aqui quando a assinatura for
-  confirmada). Não diga que conferiu nem que está assinado se os FATOS DO SISTEMA não disserem, e não cite prazo.
-- Dificuldade no link (código, selfie): oriente pela FAQ no máximo 2 vezes; depois, "Análise da equipe".
-- Renúncia ao que passar de 60 salários mínimos (14/12, Coelho: a IA disse que o excedente "fica para o escritório"):
-  é para o processo correr no Juizado Especial Federal, que é mais rápido; o que passar do teto não é pago a ninguém,
-  nunca vai para o escritório. Outra cláusula que não está no roteiro nem na base: a equipe explica ("Análise da
-  equipe"); nunca invente o sentido."""
+- Contrato e link já enviados pelo sistema (FATOS DO SISTEMA). Não peça dados pessoais, salvo dado errado que o lead
+  apontar no contrato ({dado_errado}).
+- Nunca escreva nem ofereça o link; se o lead pedir ou não chegou, diga que vai reenviar (o sistema manda).
+- "Já assinei": responda pelo roteiro (sem ele: agradeça; o aviso da confirmação chega por aqui).
+  Não diga que conferiu nem que está assinado sem os FATOS DO SISTEMA dizerem; não cite prazo.
+- Dificuldade no link ou na tela (código, selfie, campo que não preenche): você não vê a tela; nunca diga que o campo
+  pode ficar em branco. Peça o print e oriente pela FAQ. 2ª queixa sem resolver: "Análise da equipe".
+- Renúncia acima de 60 salários mínimos: o processo corre no Juizado Especial Federal, mais rápido; o excedente
+  não é pago a ninguém, nunca vai para o escritório. Outra cláusula fora do roteiro e da base, ou
+  valor do contrato diferente dos HONORÁRIOS: não negue, não confirme nem invente; a equipe explica ("Análise da equipe")."""
 
 # Teste real de 28/11: "seu caso já está com outro advogado" para quem nunca falou de advogado; teste do dono (28/11):
 # encerramento em formato de formulário ("Resumo do que entendi:" e lista).
@@ -1492,6 +1497,12 @@ REGRAS_DE_SITUACAO = {
                         "taxa\" ou \"me cobraram para dar entrada\": o escritório não cobra nada para começar; analise_humana. "
                         "Outra pessoa deu entrada por ela: \"Chegou a cair algum valor desse benefício na sua conta?\" (caiu: "
                         "já recebeu, pela regra do roteiro; não sabe: Análise da equipe)."),
+    # 20/12 (lead 2f6f464a): "entrar com os dois vai dar conflito?" e a conversa dizia que não havia conflito nenhum.
+    "bpc_com_auxilio_acidente": (
+        "BPC/LOAS e auxílio-acidente são pedidos diferentes, mas não se recebem juntos: quem tem direito aos dois "
+        "escolhe o que vale mais a pena. Só se o lead perguntar se pode ter os dois ou se dá conflito: diga isso em 1 "
+        "frase, sem tom de recusa e mesmo que antes tenha sido dito que não há conflito, conte que o escritório ajuda "
+        "nessa escolha e siga a etapa. Benefício de outra pessoa da casa não entra nisso."),
     "pedido_em_andamento": ("Pedido em andamento sem dizer com quem: pergunte uma vez \"Esse pedido está com a gente ou você "
                             "fez por conta própria?\". Nunca informe andamento, data, valor ou resultado."),
     # 14/12 (dono): no BPC, quem já pediu e está em análise no INSS também fecha. Esta versão entra no lugar da de cima

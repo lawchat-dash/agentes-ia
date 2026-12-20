@@ -21,7 +21,7 @@ ESQUEMA = {
 PARTES: dict[str, tuple[str, str, str, str, str, str]] = {
     "dificuldade_assinatura": (
         "DIFICULDADE NA ASSINATURA", "chama a equipe para ajudar o lead a assinar",
-        "não consegue assinar; o link não abre, deu erro ou expirou; não sabe como assinar ou pede ajuda; travou na selfie, na foto do documento, no código ou no token",
+        "não consegue assinar; o link não abre, deu erro ou expirou; não sabe como assinar ou pede ajuda; travou na selfie, na foto do documento, no código ou no token; a tela não deixa preencher um campo",
         "só não assinou ainda; vai assinar depois; já assinou; nem recebeu o link",
         'Diga que vai pedir para a equipe dar suporte na assinatura agora. Tom: "Entendi! Vou pedir para a nossa equipe te dar suporte na assinatura agora mesmo, tudo bem?"',
         "Conduza ao próximo passo da assinatura; se ele já assinou, agradeça e diga que a equipe vai conferir."),
