@@ -17,6 +17,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 DURO: dict[str, str] = {
+    # ---- supervisor das trocas (dono, 20/12): depois de 30 trocas julgadas em silêncio, ele decide (app/supervisor.py)
+    "supervisor_discorda": "o supervisor releu a conversa e discordou da troca; a IA insistiu: segue a conversa",
     # ---- risco à vida e pedido para parar
     "risco_a_vida": "risco à vida: vai o CVV e a equipe é avisada",
     "perigo_agora": "violência agora: a equipe é avisada",

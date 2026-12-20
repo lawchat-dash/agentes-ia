@@ -2323,7 +2323,11 @@ class Atendimento:
             # Lead desqualificado sem nota de automação (a do CRM automático ou a configurada já explicam): ponte própria.
             acoes.append({"tipo": "nota", "chave_unica": f"{lead.id}:{id_turno}:nota:desqualificado",
                           "dados": {"texto": self._texto_desqualificado(agente, saida)}})
-        from app import conferencia_desq
+        from app import conferencia_desq, supervisor
+        if supervisor.julga(saida.etapa_antes, saida.etapa_depois) and "supervisor" not in saida.contexto \
+                and supervisor.modo() != "desligado" and agente.config.get("supervisor") is not False:
+            # Supervisor em silêncio (as primeiras trocas): julga logo depois, sem mudar nada para o lead.
+            acoes.append(supervisor.acao(lead.id, id_turno, saida.etapa_antes, saida.etapa_depois))
         if "desqualific" in (saida.etapa_depois or "") and saida.etapa_depois != saida.etapa_antes and conferencia_desq.ligada():
             # 19/12 (dono, Altanair): todo desqualificado é relido por um modelo mais forte 3 min depois.
             acoes.append(conferencia_desq.acao(lead.id, id_turno))
@@ -2989,7 +2993,14 @@ class Atendimento:
         modelos = agente.config.get("modelos", {})
         produto = produtos.carregar(agente.produto, agente.config)
         etapa_atual = agente.etapa(etapa)
+        from app import supervisor
+        pool = getattr(self.repo, "_pool", None) or getattr(self.repo, "pool", None)
+        # Supervisor ativo (dono, 20/12): julga a troca antes de ela valer. Em silêncio, julga depois, pela fila.
+        modelo_supervisor = supervisor.modelo() if (not self.config.modelo_falso and pool is not None
+                                                    and agente.config.get("supervisor") is not False
+                                                    and await supervisor.ativo(pool)) else None
         return cerebro.Entrada(
+            modelo_supervisor=modelo_supervisor,
             escritorio=escritorio.nome,
             agente=agente.nome,
             etapa=etapa,

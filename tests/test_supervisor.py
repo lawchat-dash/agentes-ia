@@ -1,0 +1,122 @@
+"""Supervisor das trocas (dono, 20/12, app/supervisor.py): uma IA decide a troca, a outra confere antes de valer."""
+from __future__ import annotations
+
+import pytest
+
+from app import supervisor
+from app.cerebro import turno
+from app.modelo import ModeloFalso
+from tests.test_auditoria_7dias_qualificacao import COMPLETO, PASSA, textos
+from tests.test_qualifica_14_12 import entrada, extrai, resposta
+
+CERTA = {"veredito": "certa", "prova": "", "explicacao": "Seguiu o roteiro.", "pergunta": ""}
+ERRADA = {"veredito": "errada", "prova": "sou aposentado", "explicacao": "O lead disse que é aposentado.",
+          "pergunta": "Só pra confirmar: você já é aposentado hoje?"}
+FICA = resposta("Certo! Me conta: você já se aposentou?")
+
+
+async def rodar(julgamento, respostas, *, sup="gpt-6.2-sol"):
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": list(respostas), "supervisor": [julgamento]})
+    e = entrada(["Não"], fatos=COMPLETO)
+    e.modelo_supervisor = sup
+    return await turno.processar(modelo, e)
+
+
+def evento(saida):
+    return next((e for e in saida.eventos if e["tipo"] == supervisor.EVENTO), None)
+
+
+async def test_concordou_a_troca_vale_e_fica_registrada():
+    saida = await rodar(CERTA, [PASSA, PASSA])
+    assert saida.etapa_depois == "closer"
+    ev = evento(saida)
+    assert ev and ev["detalhe"]["veredito"] == "certa" and ev["detalhe"]["modo"] == "ativo" and ev["detalhe"]["agiu"] == ""
+
+
+async def test_discordou_e_a_ia_refez():
+    saida = await rodar(ERRADA, [PASSA, FICA])
+    assert saida.etapa_depois == "sdr" and evento(saida)["detalhe"]["agiu"] == "refez"
+    assert "O lead disse que é aposentado." in " ".join(g["orientacao"] for g in saida.reprovacoes[0])
+
+
+async def test_discordou_e_a_ia_insistiu_a_troca_nao_vale_e_sai_a_pergunta():
+    saida = await rodar(ERRADA, [PASSA, PASSA])
+    assert saida.etapa_depois == "sdr" and textos(saida) == [ERRADA["pergunta"]]
+    assert evento(saida)["detalhe"]["agiu"] == "segurou"
+
+
+async def test_em_silencio_nao_julga_no_turno():
+    saida = await rodar(ERRADA, [PASSA, PASSA], sup=None)
+    assert saida.etapa_depois == "closer" and evento(saida) is None
+
+
+async def test_duvida_nao_segura():
+    saida = await rodar({**ERRADA, "veredito": "duvida"}, [PASSA, PASSA])
+    assert saida.etapa_depois == "closer" and evento(saida)["detalhe"]["veredito"] == "duvida"
+
+
+def test_trocas_julgadas():
+    assert supervisor.julga("sdr", "closer") and supervisor.julga("closer", "desqualificado")
+    assert not supervisor.julga("closer", "contratos") and not supervisor.julga("sdr", "sdr") and not supervisor.julga(None, "closer")
+
+
+@pytest.mark.parametrize("modo, n, ativo", [("auto", 29, False), ("auto", 30, True), ("silencioso", 99, False),
+                                             ("ativo", 0, True), ("desligado", 99, False)])
+async def test_liga_sozinho_na_trigesima(monkeypatch, modo, n, ativo):
+    monkeypatch.setenv("AGENTESIA_SUPERVISOR", modo)
+
+    class Pool:
+        async def fetchval(self, *_a):
+            return n
+    supervisor._contagem.update(em=float("-inf"))
+    assert await supervisor.ativo(Pool()) is ativo
+    supervisor._contagem.update(em=float("-inf"))
+
+
+def test_o_roteiro_do_escritorio_vai_ao_supervisor():
+    c = supervisor.conteudo(caso="Auxílio-Acidente", de="sdr", para="closer", roteiro="PERGUNTE SE TEM CNH",
+                            mensagens=[{"autor": "lead", "texto": "oi, meu CPF é 529.982.247-25"}, {"autor": "você", "texto": "Olá!"}])
+    assert "PERGUNTE SE TEM CNH" in c and "529.982" not in c and "LEAD: oi" in c and "IA: Olá!" in c
+
+
+# ---------------------------------------------------------------- em silêncio: a ação da fila
+class _Pool:
+    def __init__(self, roteiro="PERGUNTE O ADVOGADO"):
+        self.executados, self.roteiro = [], roteiro
+
+    async def fetch(self, *a):
+        return [{"autor": "lead", "texto": "sou aposentado"}, {"autor": "ia", "texto": "Maravilha! Vamos seguir."}]
+
+    async def fetchval(self, sql, *a):
+        return self.roteiro if "agente_etapas" in sql else None
+
+    async def execute(self, sql, *a):
+        self.executados.append((sql, a))
+
+
+async def test_em_silencio_a_fila_julga_e_registra_sem_mexer_no_lead():
+    import json
+    from types import SimpleNamespace
+
+    from app.acoes import DESCRICOES, SEM_HELENA, Executor
+    pool, e = _Pool(), Executor.__new__(Executor)
+    e._pool = pool
+
+    async def gerar(**k):
+        assert k["modelo"] == supervisor.modelo() and "PERGUNTE O ADVOGADO" in k["conteudo"] and "sou aposentado" in k["conteudo"]
+        return SimpleNamespace(dados=ERRADA, chamadas=[SimpleNamespace(custo_usd=0.01)])
+
+    async def lead(*a):
+        return {"id": "l1", "id_agente": "a1", "etapa": "closer", "config_agente": {}, "produto": "x"}
+
+    async def caso(*a):
+        return "Auxílio-Acidente"
+    e._modelo, e._lead_completo, e._nome_do_caso = SimpleNamespace(gerar=gerar), lead, caso
+    r = await e._supervisionar_troca({"id_escritorio": "e1", "lead": {"id": "l1"}}, {"de": "sdr", "para": "closer", "_id_acao": 7})
+    assert r == {"supervisor": "errada"} and len(pool.executados) == 1
+    sql, args = pool.executados[0]
+    assert "agentesia_eventos" in sql and args[2] == supervisor.EVENTO
+    d = json.loads(args[5])
+    assert d["modo"] == "silencioso" and d["agiu"] == "" and d["de"] == "sdr" and d["custo_usd"] == 0.01
+    a = supervisor.acao("l1", "t1", "sdr", "closer")
+    assert a["tipo"] in SEM_HELENA and a["tipo"] in DESCRICOES and hasattr(Executor, "_" + a["tipo"])

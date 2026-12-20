@@ -2000,6 +2000,46 @@ class Executor:
                 await self._enfileirar(contexto, "alertar_dono", f"{dados.get('_id_acao')}:desq:{numero}", {"para": numero, "texto": texto})
         return {"conferencia": veredito}
 
+    async def _supervisionar_troca(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """Supervisor em silêncio (app/supervisor.py, dono 20/12): julga a troca que a IA acabou de fazer e grava o veredito
+        para o Placar. Não muda o lead nem fala com ele."""
+        from app import supervisor
+        from app.modelo import ErroModelo
+
+        if self._modelo is None or not contexto.get("lead"):
+            return {"supervisor": "sem_modelo_ou_lead"}
+        de, para = str(dados.get("de") or ""), str(dados.get("para") or "")
+        lead = await self._lead_completo(str(contexto["lead"]["id"]), contexto["id_escritorio"])
+        criada = await self._pool.fetchval("select criado_em from agentesia_acoes where id = $1", dados.get("_id_acao"))
+        # Só a conversa até a troca: o que o lead disse depois não estava na mão da IA quando ela decidiu.
+        linhas = await self._pool.fetch(
+            """select autor, coalesce(texto_extraido, texto) as texto from agentesia_mensagens
+               where id_lead = $1 and coalesce(texto_extraido, texto) is not null
+                 and ($2::timestamptz is null or coalesce(enviada_em, registrada_em) <= $2::timestamptz + interval '2 minutes')
+               order by coalesce(enviada_em, registrada_em) desc limit 200""", lead["id"], criada)
+        mensagens = [dict(m) for m in reversed(linhas)]
+        if not any(m["autor"] == "lead" for m in mensagens):
+            return {"supervisor": "sem_conversa"}
+        roteiro = await self._pool.fetchval(
+            "select instrucao from agentesia_agente_etapas where id_agente = $1 and codigo = $2", lead.get("id_agente"), de)
+        caso = await self._nome_do_caso(lead.get("produto"), lead.get("config_agente"))
+        try:
+            resultado = await self._modelo.gerar(
+                papel=supervisor.PAPEL_IA, sistema=supervisor.SISTEMA, esquema=supervisor.ESQUEMA, modelo=supervisor.modelo(),
+                esforco="medium", conteudo=supervisor.conteudo(caso=caso, de=de, para=para, roteiro=roteiro, mensagens=mensagens))
+        except ErroModelo as erro:
+            tentativas = await self._pool.fetchval("select tentativas from agentesia_acoes where id = $1", dados.get("_id_acao")) or 99
+            if tentativas < 3:
+                raise ErroHelenaApi("indisponivel", f"IA do supervisor: {erro.motivo}") from erro
+            return {"supervisor": "falhou", "motivo": str(erro.motivo)}
+        d = supervisor.detalhe(resultado.dados, de=de, para=para, modo_atual="silencioso", chamadas=resultado.chamadas)
+        await self._pool.execute(
+            """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+               values ($1::uuid, $2::uuid, $3, $4, 'lawchat', $5, $6::jsonb)""",
+            contexto["id_escritorio"], str(lead["id"]), supervisor.EVENTO, "aviso" if d["veredito"] == "errada" else "info",
+            supervisor.descricao(d), json.dumps({**d, "agiu": ""}, ensure_ascii=False))
+        return {"supervisor": d["veredito"]}
+
     async def _descrever_card(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         """Resumo do contrato na descrição do card do lead no CRM (a descrição de sempre + o resumo)."""
         from app import automacoes
@@ -2191,7 +2231,7 @@ class Executor:
 
 
 GASTAM_IA_SEM_ESPERA = {"resumir_conversa", "classificar_origem"}    # sem saldo: pula (feita, motivo sem_saldo)
-SEM_HELENA = {"alertar_dono", "conferir_desqualificacao", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado"}      # ações que não falam com a Helena
+SEM_HELENA = {"alertar_dono", "conferir_desqualificacao", "supervisionar_troca", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado"}      # ações que não falam com a Helena
 TRAVADAS_S = 60                        # de quanto em quanto tempo o laço procura ação presa por queda do servidor
 CONSULTA_ZAPSIGN_S = 300               # de quanto em quanto tempo o executor agenda a consulta periódica da ZapSign
 _PLANOS_OK: dict[str, float] = {}      # conta ZapSign (resumo do token) -> quando o plano foi visto ok (cache de 5 min)
@@ -2220,6 +2260,7 @@ DESCRICOES = {"mover_card": "mover o card do CRM", "etiquetar": "trocar as etiqu
               "resumir_qualificacao": "fazer o resumo da conversa para o Closer",
               "aviso_consumo": "avisar do consumo da IA", "alertar_lawchat": "avisar a equipe LawChat", "alertar_dono": "avisar o dono (IA parada)", "classificar_origem": "descobrir o benefício do anúncio", "buscar_origem": "ler o anúncio de origem do lead",
               "conferir_desqualificacao": "conferir a desqualificação do lead",
+              "supervisionar_troca": "o supervisor julgar a troca de etapa",
               "resumir_conversa": "refazer a ficha de memória da conversa",
               "conferir_entrega": "conferir a entrega das mensagens da IA",
               "cancelar_contrato": "cancelar a versão antiga do contrato na ZapSign",

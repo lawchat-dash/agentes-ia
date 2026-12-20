@@ -6,6 +6,7 @@ import { FiltroPilula } from "@/components/placar/FiltroPilula";
 import { CartaoEquipeIA } from "@/components/dashboard/CartaoEquipeIA";
 import { CasosEstudo } from "@/components/placar/CasosEstudo";
 import { NaoResponderam } from "@/components/placar/NaoResponderam";
+import { PlacarSupervisor } from "@/components/placar/PlacarSupervisor";
 import { ListaContratos } from "@/components/placar/ListaContratos";
 import { ConversaDoDefeito, type ExemploDefeito } from "@/components/placar/ConversaDoDefeito";
 import { JanelaDoPlacar, type QualJanela, type ResumoErros } from "@/components/placar/JanelasDoPlacar";
@@ -616,6 +617,8 @@ export function TelaAdminPlacar() {
               )}
             </section>
           </div>
+
+          <PlacarSupervisor escritorio={escritorio || undefined} />
 
           {/* 20/12 (dono): no fim do Placar, sem tanto destaque */}
           <section className="pl-card">

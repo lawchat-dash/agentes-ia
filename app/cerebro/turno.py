@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from app import tempos
+from app import supervisor, tempos
 from app.cerebro import agente, auditor, base_conhecimento, comando, contexto, extrator, formatador, resposta_curta, travas
 from app.cerebro import auxilio_acidente as aa
 from app.cerebro.produto import AuxilioAcidente, Produto
@@ -94,6 +94,9 @@ class Entrada:
     # Primeiros nomes de quem é da equipe do escritório (usuários ativos), lidos pelo pipeline só quando o lead chama
     # alguém pelo nome ("oi Manu"): quem fala com a equipe não é lead (_contato_interno).
     nomes_da_equipe: list[str] = field(default_factory=list)
+    # Supervisor das trocas (app/supervisor.py, dono 20/12): modelo que relê a conversa antes de a passagem para o Closer ou
+    # para o Desqualificado valer. None = não julga aqui (desligado, ou ainda em silêncio: aí julga na fila, depois).
+    modelo_supervisor: str | None = None
 
 
 @dataclass
@@ -1571,6 +1574,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                        textos=[m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis=papeis,
                                        acoes=acoes, marcas=marcas, regras=regras, calculadora=ferramentas["calculadora"],
                                        fatos_sistema=fatos_sistema)
+        if _tentativa == 0 and entrada.modelo_supervisor and supervisor.julga(etapa, destino):
+            await _supervisionar(modelo, entrada, produto, saida, etapa, destino, textos)
+            if (julgado := saida.contexto.get("supervisor")) and julgado["veredito"] == "errada":
+                guardas.append(_Guarda("supervisor_discorda", supervisor.orientacao(julgado)))     # leve: a IA refaz
         if sem_fonte := base_conhecimento.guarda_de_fonte(entrada, textos, sistema, "\n".join(linhas), etapa=etapa):
             guardas.append(_Guarda("fato_sem_fonte", sem_fonte))    # valor/prazo fora de toda fonte: refaz uma vez (leve)
         guardas += _guardas_de_midia(entrada, mensagens, permitidas, ja_enviadas)
@@ -2619,6 +2626,20 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("bpc_sem_situacao_do_pedido", "info", "lawchat",
                                      "A IA ia passar para o Closer sem saber se o BPC já foi pedido; o sistema perguntou.",
                                      etapa=etapa))
+    if julgado := saida.contexto.get("supervisor"):
+        julgado["agiu"] = ""
+        if julgado["veredito"] == "errada" and comando.duro("supervisor_discorda"):
+            if destino == julgado["para"]:
+                # A IA insistiu depois da correção: a troca não vale e sai a pergunta que o supervisor indicou.
+                julgado["agiu"] = "segurou"
+                destino = ""
+                resposta = {**resposta, "transferir_para": ""}
+                if julgado.get("pergunta"):
+                    mensagens = [{"tipo": "texto", "texto": julgado["pergunta"]}]
+            else:
+                julgado["agiu"] = "refez"
+        saida.eventos.append(_evento(supervisor.EVENTO, "aviso" if julgado["veredito"] == "errada" else "info", "lawchat",
+                                     supervisor.descricao(julgado), **julgado))
     pedido_ao_portao = destino
     destino, mensagens = _portao_de_fatos(entrada, produto, saida, destino, mensagens, papeis, etapa, regras,
                                           ferramentas["calculadora"])
@@ -11697,6 +11718,29 @@ CAMPOS_DO_ENDERECO = ("endereco", "bairro", "cidade", "uf")
 # As travas de repetição (cpf_ja_conferido, resposta_repetida) pausam o lead quando a IA insiste? Desligado: elas só
 # mandam refazer a resposta e registram o evento. Ligar só depois de medir falsos positivos em conversas reais.
 PAUSAR_EM_REPETICAO = False
+
+
+async def _supervisionar(modelo: Modelo, entrada: Entrada, produto: Any, saida: Saida, etapa: str, destino: str,
+                        textos: list[str]) -> None:
+    """Supervisor ativo: julga a troca antes de ela valer (app/supervisor.py). Falha do provedor: a troca segue como a IA
+    decidiu (o supervisor nunca trava a conversa)."""
+    conversa = [*entrada.historico, *({"autor": "lead", "texto": t} for t in entrada.novas),
+                *({"autor": "ia", "texto": t} for t in textos)]
+    caso = str(getattr(produto, "nome", "") or _familia(produto) or "")
+    try:
+        with tempos.passo("supervisor"):
+            resultado = await modelo.gerar(papel=supervisor.PAPEL_IA, sistema=supervisor.SISTEMA, esquema=supervisor.ESQUEMA,
+                                           conteudo=supervisor.conteudo(caso=caso, de=etapa, para=destino,
+                                                                        roteiro=entrada.instrucoes.get(etapa), mensagens=conversa),
+                                           modelo=entrada.modelo_supervisor or supervisor.modelo(), esforco="medium")
+    except ErroModelo as erro:
+        saida.chamadas.extend(getattr(erro, "chamadas", []))
+        saida.eventos.append(_evento("supervisor_falhou", "aviso", "provedor",
+                                     f"O supervisor não respondeu ({erro.motivo}); a troca seguiu como a IA decidiu."))
+        return
+    saida.chamadas.extend(resultado.chamadas)
+    saida.contexto["supervisor"] = supervisor.detalhe(resultado.dados, de=etapa, para=destino, modo_atual="ativo",
+                                                      chamadas=resultado.chamadas)
 
 
 @dataclass

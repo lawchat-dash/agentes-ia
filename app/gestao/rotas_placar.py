@@ -1034,3 +1034,47 @@ def vitorias(k: dict[str, Any], antes: dict[str, Any] | None, semanas: list[dict
     if len(semanas) >= 2 and semanas[-1]["assinados"] > max(s["assinados"] for s in semanas[:-1]):
         v.append({"tipo": "recorde", "texto": f"Semana com mais contratos assinados: {semanas[-1]['assinados']}."})
     return v[:8]
+
+
+# ---------------------------------------------------------------- supervisor das trocas (dono, 20/12)
+@api.get("/supervisor")
+async def placar_supervisor(pedido: Request, escritorio: str | None = None, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Tudo o que o supervisor julgou (app/supervisor.py): em silêncio até a 30ª troca, depois decidindo. Desde o início."""
+    from app import supervisor
+    if escritorio and not UUID.fullmatch(escritorio):
+        raise HTTPException(400, "Escritório inválido.")
+    pool = _repo(pedido).pool
+    linhas = await pool.fetch(
+        """select e.criado_em, e.id_lead::text as id_lead, e.detalhe, es.id::text as id_escritorio, es.nome as escritorio,
+                  coalesce(c.nome, '') as nome
+           from agentesia_eventos e join agentesia_escritorios es on es.id = e.id_escritorio
+           left join agentesia_leads l on l.id = e.id_lead left join agentesia_contatos c on c.id = l.id_contato
+           where e.tipo = $1 and ($2::uuid is null or e.id_escritorio = $2::uuid)
+           order by e.criado_em desc limit 5000""", supervisor.EVENTO, escritorio)
+    total_geral = await supervisor.julgadas(pool)
+    ativo = await supervisor.ativo(pool)
+    itens = []
+    for r in linhas:
+        d = r["detalhe"] if isinstance(r["detalhe"], dict) else json.loads(r["detalhe"] or "{}")
+        itens.append({**{k: d.get(k, "") for k in ("veredito", "de", "para", "modo", "agiu", "explicacao", "prova", "pergunta")},
+                      "custo_usd": float(d.get("custo_usd") or 0), "quando": r["criado_em"].astimezone(_BRASILIA).isoformat(),
+                      "id_lead": r["id_lead"], "nome": r["nome"], "escritorio": r["escritorio"], "id_escritorio": r["id_escritorio"]})
+
+    def contar(lista: list[dict[str, Any]]) -> dict[str, int]:
+        return {v: sum(1 for x in lista if x["veredito"] == v) for v in ("certa", "errada", "duvida")}
+    grupos: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    por_esc: dict[str, list[dict[str, Any]]] = {}
+    for x in itens:
+        grupos.setdefault((x["de"], x["para"]), []).append(x)
+        por_esc.setdefault(x["id_escritorio"], []).append(x)
+    return {
+        "modo": supervisor.modo(), "ativo": ativo, "ligar_depois_de": supervisor.LIGAR_DEPOIS_DE, "julgadas_geral": total_geral,
+        "faltam": max(0, supervisor.LIGAR_DEPOIS_DE - total_geral), "julgadas": len(itens), **contar(itens),
+        "refez": sum(1 for x in itens if x["agiu"] == "refez"), "segurou": sum(1 for x in itens if x["agiu"] == "segurou"),
+        "custo_usd": round(sum(x["custo_usd"] for x in itens), 4),
+        "trocas": sorted(({"de": de, "para": para, "n": len(v), **contar(v)} for (de, para), v in grupos.items()),
+                         key=lambda t: -t["n"]),
+        "escritorios": sorted(({"id": k, "nome": v[0]["escritorio"], "n": len(v), **contar(v)} for k, v in por_esc.items()),
+                              key=lambda t: (-t["errada"], -t["n"])),
+        "discordou": [x for x in itens if x["veredito"] != "certa"][:60],
+    }
