@@ -1739,6 +1739,20 @@ async def _sincronizar_base(pedido: Request, repo: Any, id_escritorio: str, id_a
         logging.getLogger("agentesia").warning("não deu para sincronizar a base do agente %s", id_agente, exc_info=True)
 
 
+def _numeros_de_teste(brutos: list[str]) -> list[str]:
+    """Números de teste normalizados. Sem DDD o número nunca casa com o do WhatsApp: o agente ficava ligado em teste sem
+    responder a ninguém, e a tela dizia que estava tudo certo."""
+    numeros = []
+    for bruto in brutos:
+        if not bruto.strip():
+            continue
+        numero = normalizar_telefone(bruto)
+        if not numero or len(numero) < 10:
+            raise HTTPException(400, f"Número de teste inválido: {bruto.strip()}. Use DDD + número, ex.: (31) 98888-7777.")
+        numeros.append(numero)
+    return sorted(set(numeros))
+
+
 class AlterarAgente(BaseModel):
     nome: str | None = Field(default=None, min_length=2, max_length=60)
     espera_s: int | None = Field(default=None, ge=0, le=120)
@@ -1842,9 +1856,7 @@ async def criar_agente(dados: NovoAgente, pedido: Request, ctx: Contexto = Depen
     if canal["id_agente"]:
         raise HTTPException(409, f"Este número já tem o agente {canal['nome_agente']}.")
     # Antes de criar: conferido depois, o erro voltava com o agente já criado e a nova tentativa dizia "número já usado".
-    numeros = [normalizar_telefone(n) for n in dados.numeros_teste or [] if n.strip()]
-    if any(n is None for n in numeros):
-        raise HTTPException(400, "Algum número de teste está inválido.")
+    numeros = _numeros_de_teste(dados.numeros_teste or [])
     escritorio = await repo.escritorio(ctx.escritorio()) or {}
     config: dict[str, Any] = {"modelos": {"extrator": dados.modelo, "etapa": dados.modelo},
                               "honorarios": (escritorio.get("config") or {}).get("honorarios")}
@@ -1886,7 +1898,7 @@ async def criar_agente(dados: NovoAgente, pedido: Request, ctx: Contexto = Depen
     if dados.minutos_pausa_humano is not None:
         extras["minutos_pausa_humano"] = dados.minutos_pausa_humano
     if numeros:
-        extras["numeros_teste"] = sorted(set(numeros))  # type: ignore[arg-type]
+        extras["numeros_teste"] = numeros
     if extras:
         await repo.alterar_agente(ctx.escritorio(), agente["id"], extras)
     agente = await repo.agente(ctx.escritorio(), agente["id"]) or agente
@@ -1914,10 +1926,7 @@ async def alterar_agente(id_agente: str, dados: AlterarAgente, pedido: Request,
     if dados.minutos_pausa_humano is not None:
         campos["minutos_pausa_humano"] = dados.minutos_pausa_humano
     if dados.numeros_teste is not None:
-        numeros = [normalizar_telefone(n) for n in dados.numeros_teste if n.strip()]
-        if any(n is None for n in numeros):
-            raise HTTPException(400, "Algum número de teste está inválido.")
-        campos["numeros_teste"] = sorted(set(numeros))  # type: ignore[arg-type]
+        campos["numeros_teste"] = _numeros_de_teste(dados.numeros_teste)
     if dados.modelo is not None:
         if dados.modelo not in IDS_MODELOS:
             raise HTTPException(400, "Modelo de IA desconhecido.")

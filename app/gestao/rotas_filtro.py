@@ -51,7 +51,7 @@ async def salvar_filtro(id_agente: str, dados: Filtro, pedido: Request, ctx: Con
         if not bruto.strip():
             continue
         numero = normalizar_telefone(bruto)
-        if not numero:
+        if not numero or len(numero) < 10:          # sem DDD nunca casa com o número do WhatsApp
             raise HTTPException(400, f"Número inválido: {bruto.strip()}. Use DDD + número, ex.: (31) 98888-7777.")
         numeros.append(numero)
     numeros = sorted(set(numeros))
