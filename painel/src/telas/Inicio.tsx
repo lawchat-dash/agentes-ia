@@ -90,6 +90,8 @@ const dm = (d: string) => `${String(d).slice(8)}/${String(d).slice(5, 7)}`;
 const NOMES_ETAPAS: Record<string, string> = {
   sdr: "Primeiro atendimento", periodo_graca: "Período de graça", closer: "Proposta e honorários",
   coleta_dados: "Dados do contrato", analise_manual: "Análise da equipe", desqualificado: "Encerramento",
+  // códigos dos produtos do catálogo (apareciam crus: "Etapa: periododegraca")
+  periododegraca: "Período de graça", contratos: "Dados do contrato", assinatura: "Assinatura", contrato_assinado: "Contrato assinado",
 };
 const MOTIVOS: Record<string, string> = {
   humano_assumiu: "A equipe assumiu o atendimento", desqualificado: "Fora do perfil", pediu_parar: "Pediu para parar",
