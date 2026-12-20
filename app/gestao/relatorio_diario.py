@@ -500,7 +500,10 @@ async def enviar_devidos(pool: Any, repo: Any, agora: datetime | None = None, ht
         if not id_envio:
             continue
         try:
-            msg = await preparar(pool, id_esc, agora=agora)
+            # Fecha na hora marcada, mesmo saindo depois (os grupos vão um a um, com 1 a 2,5 min entre eles): o relatório
+            # de amanhã começa nessa hora, e o contrato fechado nesse intervalo entrava nos dois.
+            marcada = datetime.combine(dia, dtime(hour=d["hora"]), tzinfo=BRASILIA)
+            msg = await preparar(pool, id_esc, agora=min(agora, marcada))
             if msg["sem_movimento"] and config.get("pular_sem_movimento", True):
                 await pool.execute("update agentesia_relatorio_envios set situacao = 'pulado', numeros = $2::jsonb, erro = 'dia sem movimento' "
                                    "where id = $1", id_envio, json.dumps(msg["numeros"], default=str))
