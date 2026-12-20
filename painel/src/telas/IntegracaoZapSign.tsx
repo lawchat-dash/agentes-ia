@@ -19,9 +19,12 @@ const MENSAGENS: { chave: string; titulo: string; dica: string; link: boolean }[
   { chave: "equipe_envia", titulo: "Quando a ZapSign recusa", dica: "O contrato não saiu e a equipe vai enviar.", link: false },
 ];
 const HORAS_SUGERIDAS = [1, 2, 6, 12, 24, 48, 72];
+// Os limites do servidor (PUT /integracoes/zapsign/config): além deles o lembrete era cortado calado ao salvar.
+const MAX_HORAS = 240;
+const MAX_LEMBRETES = 5;
 
 function horasDe(texto: string): number[] {
-  return [...new Set(texto.split(/[,; ]+/).map(Number).filter((n) => n > 0 && n <= 720))].sort((a, b) => a - b);
+  return [...new Set(texto.split(/[,; ]+/).map(Number).filter((n) => n > 0 && n <= MAX_HORAS))].sort((a, b) => a - b);
 }
 function formatarNumero(n: string): string {
   const d = n.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
@@ -100,7 +103,8 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
   const semLigacao = (modelo?.mapeamento ?? []).filter((l) => !l.campo).length;
   const campos = leitura?.campos ?? {};
   const personalizadas = MENSAGENS.filter((m) => (mensagens[m.chave] ?? "").trim()).length;
-  const addHora = (h: number) => h > 0 && h <= 720 && setHoras(horasDe([...horas, h].join(",")));
+  const cheio = horas.length >= MAX_LEMBRETES;
+  const addHora = (h: number) => h > 0 && h <= MAX_HORAS && !cheio && setHoras(horasDe([...horas, h].join(",")));
 
   const salvarToken = () => executar(async () => {
     const r = await enviar<Integracao>("/integracoes/zapsign", { token: token.trim(), ambiente }, "PUT"); setToken(""); aoMudar();
@@ -267,19 +271,19 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
                     <span key={h} className="zs-hora">{rotuloHora(h)}
                       <button type="button" aria-label={`Tirar ${rotuloHora(h)}`} disabled={!lembretesAtivos} onClick={() => setHoras(horas.filter((x) => x !== h))}><X /></button></span>
                   ))}
-                  {lembretesAtivos && <span className="zs-hora-nova">
+                  {lembretesAtivos && !cheio && <span className="zs-hora-nova">
                     <input inputMode="numeric" aria-label="Novo lembrete em horas" placeholder="+ horas" value={novaHora}
                       onChange={(e) => setNovaHora(e.target.value.replace(/\D/g, "").slice(0, 3))}
                       onKeyDown={(e) => { if (e.key === "Enter") { addHora(Number(novaHora)); setNovaHora(""); } }}
                       onBlur={() => { if (novaHora) { addHora(Number(novaHora)); setNovaHora(""); } }} />
                   </span>}
                 </div>
-                {lembretesAtivos && <div className="zs-sugestoes">
+                {lembretesAtivos && !cheio && <div className="zs-sugestoes">
                   {HORAS_SUGERIDAS.filter((h) => !horas.includes(h)).map((h) => (
                     <button key={h} type="button" onClick={() => addHora(h)}>+ {rotuloHora(h)}</button>
                   ))}
                 </div>}
-                <small>{lembretesAtivos ? "Contadas a partir do envio do link." : "Desligado: ninguém recebe lembrete."}</small>
+                <small>{lembretesAtivos ? `Contadas a partir do envio do link. Até ${MAX_LEMBRETES} lembretes, de 1 h a ${MAX_HORAS / 24} dias.` : "Desligado: ninguém recebe lembrete."}</small>
               </div>
             </div>
           </section>
