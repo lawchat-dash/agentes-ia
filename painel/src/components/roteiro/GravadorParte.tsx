@@ -243,6 +243,8 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true, urlEn
       ? { titulo: "Tirar a gravação geral?", texto: "Esta gravação vale para os outros produtos que têm esta parte e sai deles. Neste produto nada muda: segue a voz escolhida.", confirmar: "Tirar", perigo: true }
       : pronta
       ? { titulo: "Tirar a voz pronta?", texto: "O modelo sai desta parte e da sua Biblioteca, e a parte volta para gravar.", confirmar: "Tirar", perigo: true }
+      : parte.chave_geral
+      ? { titulo: "Excluir a gravação geral?", texto: "Esta gravação vale para todos os produtos que têm esta parte e sai de todos. Onde o agente usa a sua voz, ela vai em texto até você gravar de novo.", confirmar: "Excluir de todos", perigo: true }
       : { titulo: "Excluir este envio?", texto: "A gravação sai da Biblioteca e esta parte volta para gravar.", confirmar: "Excluir", perigo: true }))) return;
     try {
       const r = await api<{ ok: boolean; arquivo_ficou: boolean }>(`/roteiro-gravacao/partes/${parte.id}`, { metodo: "DELETE" });
