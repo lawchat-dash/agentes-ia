@@ -22,3 +22,19 @@
   .lc-poupado__total, .lc-poupado__conta { flex-basis: 100%; }
   .lc-poupado ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* "?" com os tempos contados (20/12) */
+.lc-poupado__rotulo { display: flex; align-items: center; gap: 6px; }
+.lc-poupado__ajuda { display: grid; place-items: center; width: 28px; height: 28px; margin: -6px 0; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: #667085; cursor: pointer; }
+.lc-poupado__ajuda svg { width: 16px; height: 16px; }
+.lc-poupado__ajuda:hover, .lc-poupado__ajuda[data-state="open"] { background: #f1f5f9; color: #101828; }
+.lc-poupado__ajuda:focus-visible { outline: 2px solid #00bc33; outline-offset: 1px; }
+.lc-poupado-tempos { width: min(340px, calc(100vw - 24px)); padding: 16px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; color: #475467; background: #fff; }
+.lc-poupado-tempos p { margin: 0; }
+.lc-poupado-tempos .lc-poupado-tempos__titulo { margin-bottom: 4px; font-size: 14px; font-weight: 700; color: #101828; }
+.lc-poupado-tempos ul { margin: 10px 0; padding: 0; list-style: none; }
+.lc-poupado-tempos li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 7px 0; border-top: 1px solid #eef2f6; }
+.lc-poupado-tempos li span { color: #101828; font-weight: 600; }
+.lc-poupado-tempos li small { display: block; font-size: 11.5px; font-weight: 400; color: #667085; }
+.lc-poupado-tempos li b { flex: none; color: #101828; font-variant-numeric: tabular-nums; }
+.lc-poupado-tempos:focus, .lc-poupado-tempos:focus-visible { outline: none !important; }

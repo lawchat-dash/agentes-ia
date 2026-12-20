@@ -1,6 +1,8 @@
 // Tempo que a IA poupou da equipe (dono, 19/12): cartão no topo do Painel inicial com o relógio, o total em horas e a
 // conta à vista: cada tarefa que a IA fez × os minutos que uma pessoa levaria (app/gestao/metricas.py, TAREFAS_DA_IA).
+import { CircleHelp } from "lucide-react";
 import { useContagem } from "@/components/graficos/comum";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import "./TempoPoupado.css";
 
 export interface DadosTempoPoupado {
@@ -19,6 +21,39 @@ export function horasEMinutos(minutos: number): string {
 
 const cada = (m: number) => (m < 1 ? `${Math.round(m * 60)} s` : `${num(m)} min`);
 
+// O que entra em cada tempo, para o "?" (20/12, dono: ver os tempos contados).
+const O_QUE_ENTRA: Record<string, string> = {
+  resposta: "abrir a conversa, ler e escrever",
+  followup: "achar o lead parado, reler e escrever",
+  contrato: "copiar os dados, conferir e mandar o link",
+  resumo: "reler a conversa e resumir o caso",
+  card: "abrir o CRM e mudar o card de etapa",
+};
+
+/** "?" ao lado do título: abre (clique ou toque) os tempos contados por tarefa. */
+function TemposContados({ itens }: { itens: DadosTempoPoupado["itens"] }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className="lc-poupado__ajuda" aria-label="Ver os tempos contados" title="Ver os tempos contados"><CircleHelp aria-hidden /></button>
+      </PopoverTrigger>
+      <PopoverContent align="start" collisionPadding={12} className="lc-poupado-tempos">
+        <p className="lc-poupado-tempos__titulo">Tempos contados</p>
+        <p>Quanto uma pessoa levaria, em média, para fazer cada tarefa que a IA fez:</p>
+        <ul>
+          {itens.map((i) => (
+            <li key={i.codigo}>
+              <span>{i.nome}{O_QUE_ENTRA[i.codigo] && <small>{O_QUE_ENTRA[i.codigo]}</small>}</span>
+              <b>{cada(i.minutos_cada)}</b>
+            </li>
+          ))}
+        </ul>
+        <p>O total é a quantidade de tarefas vezes esses tempos. É uma estimativa.</p>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function TempoPoupado({ d, dias }: { d: DadosTempoPoupado; dias: number }) {
   const minutos = useContagem(d.minutos, 900);
   const jornadas = d.minutos / (8 * 60);
@@ -26,7 +61,7 @@ export function TempoPoupado({ d, dias }: { d: DadosTempoPoupado; dias: number }
   return (
     <section className="lc-poupado" aria-label="Tempo que a IA poupou da equipe">
       <div className="lc-poupado__total">
-        <p className="lc-poupado__rotulo"><span aria-hidden>⏱️</span> Tempo que a IA poupou da sua equipe</p>
+        <p className="lc-poupado__rotulo"><span aria-hidden>⏱️</span> Tempo que a IA poupou da sua equipe <TemposContados itens={d.itens} /></p>
         <p className="lc-poupado__valor">{horasEMinutos(Math.round(minutos))}</p>
         <p className="lc-poupado__sub">
           {num(d.tarefas)} {d.tarefas === 1 ? "tarefa concluída" : "tarefas concluídas"} nos últimos {dias} dias
