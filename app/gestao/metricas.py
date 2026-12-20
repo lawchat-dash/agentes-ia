@@ -190,6 +190,57 @@ def _em_jogo() -> str:
            or (select x.fase from agentesia_crm_espelho x where x.id_lead = l.id and not x.arquivado
                 order by x.atualizado_em_helena desc nulls last limit 1) in ('contratos', 'assinatura'))"""
 
+
+# Tempo que a IA poupou da equipe (dono, 19/12): cada tarefa que a IA fez no período × os minutos que uma pessoa levaria
+# para fazer a mesma coisa à mão. São tempos de referência, de propósito conservadores; a tela mostra a conta.
+#   resposta   abrir a conversa, ler, pensar e escrever (a resposta mediana da IA tem ~110 letras)
+#   followup   achar o lead parado, reler onde parou e escrever o lembrete
+#   contrato   copiar os dados do lead para o modelo, conferir e mandar o link de assinatura
+#   resumo     reler a conversa inteira e escrever o resumo do caso para a equipe
+#   card       abrir o CRM e mudar o card de etapa
+TAREFAS_DA_IA = [("resposta", "Respostas aos leads", 2.0), ("followup", "Follow-ups enviados", 2.0),
+                 ("contrato", "Contratos preparados", 15.0), ("resumo", "Resumos de conversa", 5.0),
+                 ("card", "Cards movidos no CRM", 0.5)]
+
+
+def _sql_tarefas() -> str:
+    """Quantas tarefas de cada tipo a IA fez no período ($2 em diante) e no anterior ($3 até $2), sem lead de teste."""
+    def par(quando: str, onde: str = "true") -> str:
+        return f"count(*) filter (where {onde} and {quando} >= $2)::int, count(*) filter (where {onde} and {quando} < $2)::int"
+    acoes = " union all ".join(
+        f"select '{codigo}', {par('a.criado_em', f'a.tipo in ({tipos})')} from acoes a"
+        for codigo, tipos in (("contrato", "'gerar_contrato'"), ("card", "'mover_card'"),
+                              ("resumo", "'resumir_conversa', 'resumir_qualificacao', 'resumir_contrato'")))
+    return f"""with acoes as materialized (
+                 select a.tipo, a.criado_em from agentesia_acoes a
+                  where a.id_escritorio = $1::uuid and a.situacao = 'feita' and a.criado_em >= $3
+                    and a.tipo in ('gerar_contrato', 'mover_card', 'resumir_conversa', 'resumir_qualificacao', 'resumir_contrato')
+                    and a.id_lead is not null and a.id_lead not in (select id from fora))
+               select t.codigo, t.agora, t.antes from (
+                 select 'resposta' as codigo, {par('t.iniciado_em')} from agentesia_turnos t
+                  where t.id_escritorio = $1::uuid and t.iniciado_em >= $3 and t.modo = 'producao' and t.situacao = 'respondido'
+                    and t.id_lead not in (select id from fora)
+                 union all
+                 select 'followup', {par('f.enviado_em')} from agentesia_followups f
+                  where f.id_escritorio = $1::uuid and f.situacao = 'enviado' and f.enviado_em >= $3
+                    and f.id_lead not in (select id from fora)
+                 union all {acoes}) t(codigo, agora, antes)"""
+
+
+def tempo_poupado(linhas: list[dict[str, Any]]) -> dict[str, Any]:
+    """{minutos, variacao, tarefas, itens}: a soma das tarefas × os minutos de referência de cada uma."""
+    por = {r["codigo"]: r for r in linhas}
+    itens = []
+    antes = 0.0
+    for codigo, nome, cada in TAREFAS_DA_IA:
+        n = int((por.get(codigo) or {}).get("agora") or 0)
+        antes += int((por.get(codigo) or {}).get("antes") or 0) * cada
+        itens.append({"codigo": codigo, "nome": nome, "quantidade": n, "minutos_cada": cada, "minutos": round(n * cada)})
+    minutos = round(sum(i["quantidade"] * i["minutos_cada"] for i in itens))
+    return {"minutos": minutos, "variacao": variacao(minutos, antes), "tarefas": sum(i["quantidade"] for i in itens),
+            "itens": itens}
+
+
 @functools.lru_cache(maxsize=1)
 def _sql_metricas() -> str:
     _FECHADOS = _fechados()
@@ -255,6 +306,7 @@ def _sql_metricas() -> str:
                         select 1 from agentesia_mensagens m where m.id_lead = f.id_lead and m.autor = 'lead' and m.enviada_em > f.enviado_em))::int as respondidos_antes
                from agentesia_followups f where f.id_escritorio = $1::uuid and f.id_lead not in (select id from fora)""") + " as followup",
         _um("select count(*)::int as total from fech") + " as contratos_total",
+        _lista(_sql_tarefas()) + " as tarefas",
         # Atendidos de fato (dono, 11/12): leads que receberam resposta da IA no período (o que gasta token), por dia e no total.
         _lista(f"""select to_char(m.enviada_em at time zone '{FUSO}', 'YYYY-MM-DD') as dia, count(distinct m.id_lead)::int as n
                from agentesia_mensagens m where m.id_escritorio = $1::uuid and m.autor = 'ia' and m.enviada_em >= $2
@@ -373,6 +425,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         else:
             item["tipo"] = "em_andamento"
     followup = _json(linha["followup"], {}) or {}
+    poupado = tempo_poupado(_json(linha["tarefas"], []))
     produtos = _json(linha["produtos"], {}) or {}
     por_ddd = _json(linha["por_ddd"], [])
 
@@ -437,6 +490,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
                      "taxa_variacao": (taxa - taxa_antes) if taxa is not None and taxa_antes is not None else None},
         # Placas de mérito do Painel inicial (10/12): contratos assinados de todo o tempo (um por lead).
         "contratos_total": contratos_total,
+        "tempo_poupado": poupado,
         "atendidos": {"total": atendidos, "serie": [{"dia": d["date"], "n": int(atendidos_dia.get(d["date"], 0))} for d in serie]},
         "honorarios": honorarios,
         "produtos": {"ativos": produtos.get("ativos", 0), "total": produtos.get("total", 0), "nomes": list(produtos.get("nomes") or [])},

@@ -1,0 +1,24 @@
+/* Tempo que a IA poupou (19/12): mesmo cartão branco do Painel inicial. Total à esquerda, a conta à direita. */
+.lc-poupado { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; margin-bottom: 12px; padding: 18px 20px;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.lc-poupado p { margin: 0; }
+.lc-poupado__total { flex: 1 1 260px; }
+.lc-poupado__rotulo { font-size: 13px; font-weight: 600; color: #475467; }
+.lc-poupado__valor { margin: 6px 0 4px !important; font-size: 30px; line-height: 1.1; font-weight: 800; letter-spacing: -.02em;
+  color: #101828; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lc-poupado__sub { font-size: 12.5px; color: #667085; line-height: 1.5; }
+.lc-poupado__sub b { font-weight: 700; white-space: nowrap; }
+.lc-poupado__sub .is-up { color: #16a34a; }
+.lc-poupado__sub .is-down { color: #dc2626; }
+.lc-poupado__conta { flex: 3 1 480px; min-width: 0; }
+.lc-poupado__explica { font-size: 12px; color: #667085; }
+.lc-poupado ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.lc-poupado li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: #f8fafc; border-radius: 10px; }
+.lc-poupado__nome { font-size: 12px; color: #475467; }
+.lc-poupado li b { margin-top: auto; font-size: 15px; color: #101828; font-variant-numeric: tabular-nums; }
+.lc-poupado li small { font-size: 11.5px; color: #667085; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .lc-poupado { padding: 16px; }
+  .lc-poupado__total, .lc-poupado__conta { flex-basis: 100%; }
+  .lc-poupado ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -30,6 +30,7 @@ import { ContinuarAtivacao } from "@/components/dashboard/ContinuarAtivacao";
 import { guiaSessao, type SituacaoGuia } from "@/lib/guiaSessao";
 import { GraficosInicio, type DashboardResumo } from "@/components/dashboard/GraficosInicio";
 import { CartaoInteracao } from "@/components/dashboard/CartaoInteracao";
+import { TempoPoupado, type DadosTempoPoupado } from "@/components/dashboard/TempoPoupado";
 import "../estilo-inicio.css";
 
 /* ---------- dados da API ---------- */
@@ -43,6 +44,8 @@ interface Inicio {
 
 interface Metricas {
   dias: number;
+  /** Tempo que a IA poupou da equipe no período (19/12). Servidor antigo não manda. */
+  tempo_poupado?: DadosTempoPoupado;
   serie: { date: string; conv: number; msgs: number; tokens: number; custo_usd: number }[];
   conversas_hoje: number; conversas_hoje_variacao: number | null;
   conversas_periodo: number; conversas_variacao: number | null;
@@ -356,6 +359,9 @@ export function TelaInicio() {
           o cartão "Ative o seu primeiro agente" e a ativação guiada. */}
 
       {(<>
+
+      {/* 19/12 (dono): quanto tempo a IA poupou da equipe, com a conta à vista */}
+      {v.tempo_poupado && v.tempo_poupado.minutos > 0 && <TempoPoupado d={v.tempo_poupado} dias={v.dias} />}
 
       {/* Indicadores num bento (MagicBento + Counter, React Bits) */}
       <BentoIndicadores chave={escritorio} d={{

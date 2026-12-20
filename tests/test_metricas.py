@@ -188,3 +188,32 @@ async def test_metricas_do_inicio(ambiente):
     # Atendente vê os números do escritório, mas não o consumo em dólar.
     atendente = (await cliente.get("/api/inicio/metricas", headers={**h, "x-visao": "atendente"})).json()
     assert atendente["consumo"] is None and atendente["conversas_hoje"] == 3
+
+
+def test_tempo_poupado_soma_tarefas_vezes_minutos():
+    """19/12 (dono): o tempo que a IA poupou é a soma das tarefas × os minutos de referência de cada uma."""
+    from app.gestao.metricas import tempo_poupado
+    r = tempo_poupado([{"codigo": "resposta", "agora": 100, "antes": 50}, {"codigo": "followup", "agora": 30, "antes": 0},
+                       {"codigo": "contrato", "agora": 2, "antes": 0}, {"codigo": "resumo", "agora": 4, "antes": 0},
+                       {"codigo": "card", "agora": 10, "antes": 0}])
+    assert r["minutos"] == 200 + 60 + 30 + 20 + 5 and r["tarefas"] == 146 and r["variacao"] == 215
+    assert [i["minutos"] for i in r["itens"]] == [200, 60, 30, 20, 5]
+    vazio = tempo_poupado([])
+    assert vazio["minutos"] == 0 and vazio["tarefas"] == 0 and vazio["variacao"] is None
+
+
+async def test_inicio_mostra_o_tempo_poupado(ambiente):
+    from tests.test_execucoes import _semear as semear_turnos
+    cliente, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await semear_turnos(cliente, pool, f"Tempo {uuid.uuid4().hex[:5]}", "Rita Tempo", "5531977770055")
+    for i, (tipo, situacao) in enumerate((("gerar_contrato", "feita"), ("gerar_contrato", "pendente"), ("mover_card", "feita"), ("nota", "feita"))):
+        await pool.execute("""insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados, situacao)
+                              values ($1::uuid, $2::uuid, $3, $4, '{}'::jsonb, $5)""",
+                           a["escritorio"], a["lead"], tipo, f"tempo-{uuid.uuid4().hex}-{i}", situacao)
+    t = (await cliente.get("/api/inicio/metricas?dias=30", headers={"x-escritorio": a["escritorio"]})).json()["tempo_poupado"]
+    qtd = {i["codigo"]: i["quantidade"] for i in t["itens"]}
+    # 1 turno respondido; só o contrato feito conta; nota não é tarefa que a equipe faria
+    assert qtd == {"resposta": 1, "followup": 0, "contrato": 1, "resumo": 0, "card": 1}
+    assert t["tarefas"] == 3 and t["minutos"] == round(2 + 15 + 0.5)
