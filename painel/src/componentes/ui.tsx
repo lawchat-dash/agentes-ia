@@ -25,17 +25,21 @@ export function useCarregar<T>(caminho: string | null, dependencias: unknown[] =
   const dadosAgora = useRef(dados);
   dadosAgora.current = dados;
 
+  // De qual caminho é o dado na tela: ao trocar o filtro, o de antes fica à vista até o novo chegar.
+  const caminhoDosDados = useRef<string | null>(dados == null ? null : caminho);
+
   // Trocou o caminho (outro filtro, outro escritório) e já existe resposta guardada para ele: mostra na hora.
   const caminhoAnterior = useRef(caminho);
   if (caminhoAnterior.current !== caminho) {
     caminhoAnterior.current = caminho;
     const guardada = caminho && guardar ? ultimaResposta<T>(caminho) : undefined;
-    if (guardada !== undefined) setDadosEstado(guardada);
+    if (guardada !== undefined) { setDadosEstado(guardada); caminhoDosDados.current = caminho; }
     setFresco(false);
   }
 
   // setDados das telas (atualização local depois de salvar) também atualiza a cópia guardada.
   const setDados = useCallback((valor: T | null | ((antes: T | null) => T | null)) => {
+    caminhoDosDados.current = caminho;
     setDadosEstado((antes) => {
       const novo = typeof valor === "function" ? (valor as (a: T | null) => T | null)(antes) : valor;
       if (caminho && guardar && novo != null) guardarResposta(caminho, novo, geracaoAtual());
@@ -54,9 +58,14 @@ export function useCarregar<T>(caminho: string | null, dependencias: unknown[] =
     try {
       const resposta = await api<T>(caminho);
       if (guardar) guardarResposta(caminho, resposta, geracao);
-      if (minha === versao.current) { setDadosEstado(resposta); setErro(null); setFresco(true); }
+      if (minha === versao.current) { caminhoDosDados.current = caminho; setDadosEstado(resposta); setErro(null); setFresco(true); }
     } catch (e) {
-      if (minha === versao.current) setErro((e as Error).message);
+      if (minha === versao.current) {
+        setErro((e as Error).message);
+        // O dado na tela é de OUTRO filtro (ex.: 7 dias, com "90 dias" escolhido): sem ele a tela mostra o erro, em vez
+        // dos números antigos com o rótulo novo. No mesmo caminho o último dado continua à vista.
+        if (caminhoDosDados.current !== caminho) setDadosEstado(null);
+      }
     } finally {
       if (minha === versao.current) setCarregando(false);
       if (semDado) marcarEsperaSemDado(-1);
