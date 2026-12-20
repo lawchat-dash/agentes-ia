@@ -384,3 +384,16 @@ async def test_salvar_e_comecar_com_erro_nao_deixa_sequencia_repetida(mundo):
     r = await mundo["cliente"].post("/api/sequencias", json={**corpo, "passos": [{**passo, "parametros": {"beneficio": "BPC"}}]})
     assert r.status_code == 200, r.text
     assert await pool.fetchval("select count(*) from agentesia_agendador_sequencias where id_escritorio = $1::uuid", esc) == 1
+
+
+async def test_etiqueta_fica_enquanto_outra_sequencia_pausada_usa(mundo):
+    """20/12: a sequência B termina e a A, pausada, usa a mesma etiqueta: ela fica; sai quando a A acaba."""
+    c, h = mundo["cliente"], mundo["helena"]
+    tirou = lambda: any(e.get("operation") == "DeleteIfExists" for _, e in h.etiquetas())  # noqa: E731
+    ids, a = await _sequencia(mundo, "A", etiqueta="📅 Igual")
+    assert (await c.post("/api/pausar-sequencia", json={**ids, "id_execucao": a["id_execucao"]})).json()["ok"]
+    _, b = await _sequencia(mundo, "B", etiqueta="📅 Igual")
+    assert (await c.post("/api/cancelar-sequencia", json={**ids, "id_execucao": b["id_execucao"]})).json()["ok"]
+    assert not tirou()
+    assert (await c.post("/api/cancelar-sequencia", json={**ids, "id_execucao": a["id_execucao"]})).json()["ok"]
+    assert tirou()

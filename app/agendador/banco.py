@@ -529,10 +529,10 @@ class RepoAgendador:
             id_escritorio, telefone, id_contato, com_pausadas))
 
     async def etiqueta_em_uso(self, id_escritorio: str, telefone: str, etiqueta: str) -> bool:
-        """Outra execução ativa do mesmo contato usa a mesma etiqueta? Então ela fica."""
+        """Outra execução ativa ou pausada do mesmo contato usa a mesma etiqueta? Então ela fica."""
         return bool(await self.pool.fetchval(
             """select exists(select 1 from agentesia_agendador_execucoes where id_escritorio = $1::uuid and telefone = $2
-                             and etiqueta = $3 and situacao = 'ativa')""", id_escritorio, telefone, etiqueta))
+                             and etiqueta = $3 and situacao in ('ativa', 'pausada'))""", id_escritorio, telefone, etiqueta))
 
     async def marcar_respondeu(self, id_escritorio: str, telefone: str, quando: datetime) -> int:
         """O contato respondeu depois de um envio agendado (até 7 dias): conta na métrica de resposta."""
