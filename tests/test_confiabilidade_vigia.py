@@ -158,3 +158,22 @@ async def test_devolver_do_turno_no_banco(banco):
     await repo.devolver_do_turno(str(b["turno"]))
     assert [m.id for m in await repo.mensagens_pendentes(str(b["lead"]))] == [str(b["msg"])]
     assert await repo.mensagens_pendentes(str(outro["lead"])) == []
+
+
+async def test_limite_de_uso_passageiro_nao_segura_as_outras_contas_e_gasta_tentativa(banco):
+    """Um 429 de uma conta reduzia a retomada de todas a 1 lead por rodada, e o 429 repetido nunca gastava as 3 vezes."""
+    _repo, pool, lead = banco
+    a, b = await lead(minutos=20), await lead(minutos=15)
+    terceiro = await _base(pool)
+    await pool.execute("""insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, motivo, concluido_em)
+                          values ($1, $2, 'producao', 'erro', 'etapa:limite_de_uso', now())""", terceiro["esc"], terceiro["lead"])
+    assert await vigia.lead_sem_resposta(pool) == 2
+    for _ in range(3):
+        for l in (a, b):
+            t = await pool.fetchval("""insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, motivo, concluido_em)
+                                       values ($1, $2, 'producao', 'erro', 'etapa:limite_de_uso', now()) returning id""", l["esc"], l["lead"])
+            await pool.execute("update agentesia_mensagens set id_turno = $2 where id = $1", l["msg"], t)
+            await _passou(pool, l, 31)
+        await vigia.lead_sem_resposta(pool)
+    assert await pool.fetchval("select count(*) from agentesia_eventos where tipo = 'lead_sem_resposta' and id_lead = any($1::uuid[])",
+                               [a["lead"], b["lead"]]) == 2

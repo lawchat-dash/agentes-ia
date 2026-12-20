@@ -147,16 +147,13 @@ class Executor:
         if (executar := getattr(self, "_" + acao["tipo"], None)) is None:
             await self._falhou(acao, f"tipo de ação desconhecido: {acao['tipo']}", definitiva=True, responsavel="lawchat")
             return
-        if acao["tipo"] in ENVIAM_MENSAGEM:
-            if dados.get("envio_iniciado"):
-                # O servidor caiu (ou o banco) entre começar este envio e gravar o resultado: a mensagem pode ter saído.
-                # Mesma regra do envio sem confirmação: não manda de novo, registra e pede a conferência.
-                await self._falhou(acao, "o servidor parou no meio deste envio; a mensagem pode ter saído", definitiva=True,
-                                   responsavel="lawchat")
-                await self._conferir_chegada(acao)
-                return
-            await self._pool.execute(
-                "update agentesia_acoes set dados = dados || '{\"envio_iniciado\": true}'::jsonb where id = $1", acao["id"])
+        if dados.get("envio_iniciado"):
+            # O servidor (ou o banco) caiu entre o envio ao lead (_mandar_ao_lead) e gravar o resultado: a mensagem pode
+            # ter saído. Mesma regra do envio sem confirmação: não manda de novo, registra e pede a conferência.
+            await self._falhou(acao, "o servidor parou no meio deste envio; a mensagem pode ter saído", definitiva=True,
+                               responsavel="lawchat")
+            await self._conferir_chegada(acao)
+            return
         try:
             if acao["id_lead"] and not await self._pool.fetchval(
                     "select true from agentesia_leads where id = $1::uuid and id_escritorio = $2::uuid",
@@ -183,6 +180,11 @@ class Executor:
             return
         except ErroHelenaApi as erro:
             if erro.motivo == "talvez_enviado" and acao["tipo"] in ENVIAM_MENSAGEM:
+                if acao["tipo"] in AVISOS_DA_EQUIPE:
+                    # Aviso interno perdido é pior que em dobro: repete, mas no máximo até a 3ª vez (não vira rajada).
+                    await self._falhou(acao, str(erro), definitiva=acao["tentativas"] >= VEZES_DO_AVISO_INCERTO,
+                                       responsavel="provedor")
+                    return
                 # A Helena demorou a responder, mas pode ter aceitado: repetir mandaria a mesma mensagem duas vezes.
                 await self._falhou(acao, str(erro), definitiva=True, responsavel="provedor")
                 await self._conferir_chegada(acao)
@@ -221,7 +223,7 @@ class Executor:
 
     async def _conferir_chegada(self, acao: dict[str, Any]) -> None:
         """Mensagem ao lead que talvez tenha saído: nota no chat para a equipe conferir (sem nova tentativa)."""
-        if not acao.get("id_lead") or acao["tipo"] in AVISOS_DA_EQUIPE:
+        if not acao.get("id_lead"):
             return
         try:
             await self._pool.execute(
@@ -832,8 +834,8 @@ class Executor:
         return {"id_mensagem": enviado.get("messageId") or enviado.get("zaapId"), "para": dados["para"][-4:], "via": "zapi"}
 
     async def _enviar_pela_zapi(self, destino: str, texto: str) -> dict[str, Any]:
-        """Envio pela Z-API da LawChat com a mesma regra da Helena: sem resposta depois de enviado = talvez saiu, não
-        repete (antes virava "erro interno" e o mesmo aviso ia até 5 vezes para o grupo)."""
+        """Envio pela Z-API da LawChat, com os mesmos motivos da Helena: sem resposta depois de enviado = talvez saiu
+        (antes virava "erro interno" e o mesmo aviso ia até 5 vezes para o grupo; agora até VEZES_DO_AVISO_INCERTO)."""
         from app import grupo_alerta
         from app.gestao.relatorio_diario import ErroZapi
 
@@ -1100,12 +1102,23 @@ class Executor:
         return {"acao": "retomou", "partes": len(faltam)}
 
     # ------------------------------------------------------------------ mensagem ao lead
+    async def _mandar_ao_lead(self, contexto: dict[str, Any], dados: dict[str, Any], lead: dict[str, Any], *,
+                              texto: str | None = None, url_arquivo: str | None = None) -> Any:
+        """Único ponto em que a fila fala com o lead. A marca 'envio_iniciado' entra na ação logo antes do envio (nada
+        entre as duas coisas): ação presa COM a marca pode ter saído e não repete; SEM a marca nada saiu e ela roda de
+        novo. Falha confirmada tira a marca (_falhou). Aviso à equipe não tem marca: perdido é pior que em dobro."""
+        if dados.get("_id_acao") is not None:
+            await self._pool.execute(
+                "update agentesia_acoes set dados = dados || '{\"envio_iniciado\": true}'::jsonb where id = $1", dados["_id_acao"])
+        return await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=texto, url_arquivo=url_arquivo,
+                                                              id_canal=lead["id_canal_helena"])
+
     async def _enviar_mensagem(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         lead = await self._lead_completo(contexto["lead"]["id"])
         if not lead.get("id_sessao_helena"):
             raise ErroDeCadastro("lead sem atendimento da Helena")
-        id_mensagem = await contexto["helena"].enviar_no_atendimento(
-            lead["id_sessao_helena"], texto=dados.get("texto"), url_arquivo=dados.get("url_arquivo"), id_canal=lead["id_canal_helena"])
+        id_mensagem = await self._mandar_ao_lead(contexto, dados, lead, texto=dados.get("texto"),
+                                                 url_arquivo=dados.get("url_arquivo"))
         if dados.get("id_turno_ia"):
             try:
                 await self._gravar_parte_da_ia(contexto, lead, dados, id_mensagem)
@@ -1166,7 +1179,7 @@ class Executor:
                                          id_acao=str(dados["_id_acao"]))
         if reserva.decisao == "mesmo" and await servico.gerado_por(self._pool, reserva.id_contrato, dados.get("_id_acao")):
             # Foi esta mesma ação que gerou e ela caiu antes de mandar o link e mover o lead: termina daqui.
-            return await self._depois_de_gerar(contexto, lead, config, reserva, reserva.link_atual, retomando=True)
+            return await self._depois_de_gerar(contexto, lead, config, reserva, reserva.link_atual, dados, retomando=True)
         if reserva.decisao == "mesmo":
             await self._mensagem_ao_lead(contexto, lead, f"{chave_base}:mesmo", cdados.texto(config, "mesmo_link", link=reserva.link_atual))
             return {"situacao": "mesmo_link", "versao": reserva.versao}
@@ -1203,10 +1216,10 @@ class Executor:
                                     id_modelo=modelo["id_modelo"])
         link = await self._pool.fetchval("select link from agentesia_contratos where id = $1::uuid", reserva.id_contrato) \
             or documento.link
-        return await self._depois_de_gerar(contexto, lead, config, reserva, link)
+        return await self._depois_de_gerar(contexto, lead, config, reserva, link, dados)
 
     async def _depois_de_gerar(self, contexto: dict[str, Any], lead: dict[str, Any], config: dict[str, Any], reserva: Any,
-                               link: str | None, retomando: bool = False) -> dict[str, Any]:
+                               link: str | None, dados: dict[str, Any], retomando: bool = False) -> dict[str, Any]:
         """Contrato criado na ZapSign: cancela a versão antiga, manda o link, move o lead para 'assinatura', dispara as
         automações e agenda os lembretes. Tudo com chave única: rodar de novo depois de uma queda só completa o que faltou."""
         from app.contrato import dados as cdados
@@ -1240,9 +1253,20 @@ class Executor:
                                    minutos=espera)
         await self._nota_unica(contexto, lead, f"{chave_versao}:nota", "Acompanhar lead pois acabou de gerar um contrato."
                                + (f" (versão {reserva.versao})" if (reserva.versao or 1) > 1 else ""))
+        # De onde esta ação tirou o lead fica gravado ANTES de mover: se ela cair depois, a nova tentativa já o encontra em
+        # 'assinatura' e, sem isso, o gatilho da etapa (card, etiquetas, aviso "Aguardando assinatura") não saía nunca.
+        moveu_de = dados.get("moveu_de")
+        if moveu_de is None and lead.get("etapa") != "assinatura" and dados.get("_id_acao") is not None:
+            await self._pool.execute("update agentesia_acoes set dados = dados || jsonb_build_object('moveu_de', $2::text) where id = $1",
+                                     dados["_id_acao"], lead.get("etapa") or "")
+        motivo = f"contrato gerado (versão {reserva.versao})"
         moveu = await servico.mover_lead_para_etapa(self._pool, str(lead["id"]), "assinatura")
-        if moveu:
-            await self._etapa_trocada(contexto, lead, "assinatura", f"contrato gerado (versão {reserva.versao})")
+        if not moveu and moveu_de is not None and lead.get("etapa") == "assinatura":
+            moveu, lead = True, {**lead, "etapa": moveu_de or None}
+        if moveu and not (moveu_de is not None and await self._pool.fetchval(
+                """select exists (select 1 from agentesia_eventos where id_lead = $1::uuid and tipo = 'etapa_trocada'
+                                  and detalhe->>'motivo' = $2)""", str(lead["id"]), motivo)):
+            await self._etapa_trocada(contexto, lead, "assinatura", motivo)
         await self._disparar(contexto, lead, ["contrato_gerado"] + (["etapa:assinatura"] if moveu else []), f"contrato-v{reserva.versao}")
         lembretes = config.get("lembretes") or {"ativo": True, "horas": [2, 24, 72]}
         if lembretes.get("ativo", True):
@@ -1416,8 +1440,11 @@ class Executor:
             # própria ação faz a nova tentativa terminar (cada efeito tem chave única: o que já entrou não repete).
             retomando = bool(dados.get("assinando"))
             if contrato["situacao"] != "assinado" and not retomando:
-                await self._pool.execute("update agentesia_acoes set dados = dados || '{\"assinando\": true}'::jsonb where id = $1",
-                                         dados["_id_acao"])
+                await self._pool.execute(
+                    """update agentesia_acoes set dados = dados || jsonb_build_object('assinando', true, 'situacao_antes', $2::text)
+                       where id = $1""", dados["_id_acao"], contrato["situacao"])
+            # Na retomada o contrato já está 'assinado': o alerta de versão substituída ou cancelada vem do que era antes.
+            situacao_antes = dados.get("situacao_antes") or contrato["situacao"]
             primeira = await servico.marcar_assinado(
                 self._pool, id_contrato=str(contrato["id"]), lead_assinou_em=quem.assinou_em if quem else None,
                 concluido=documento.status == "signed", arquivo=documento.arquivo_assinado,
@@ -1453,9 +1480,9 @@ class Executor:
             if dados.get("achado_por"):
                 avisos_nota.append(f"⚠️ O documento assinado não tinha o id do nosso contrato: foi ligado a este lead pelo "
                                    f"{dados['achado_por']} do signatário. Confira na ZapSign.")
-            if contrato["situacao"] == "substituido":
+            if situacao_antes == "substituido":
                 avisos_nota.append(f"⚠️ Atenção: o lead assinou a versão {contrato['versao']}, que já tinha sido substituída por uma mais nova. Confira qual versão vale.")
-            if contrato["situacao"] == "cancelado":
+            if situacao_antes == "cancelado":
                 avisos_nota.append("⚠️ Atenção: este contrato constava como cancelado no sistema. Confira na ZapSign.")
             if config.get("guardar_pdf", True):
                 # O signed_file vence em 60 min: o PDF vai para o nosso armazenamento (link permanente no contrato).
@@ -2034,8 +2061,7 @@ class Executor:
         if not contrato or not contrato["link"]:
             if await self._pool.fetchval(
                     "select exists(select 1 from agentesia_contratos where id_lead = $1 and situacao = 'cancelado')", lead["id"]):
-                await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=cdados.texto(config, "cancelado"),
-                                                               id_canal=lead["id_canal_helena"])
+                await self._mandar_ao_lead(contexto, dados, lead, texto=cdados.texto(config, "cancelado"))
                 return {"reenviado": False, "motivo": "contrato_encerrado"}
             return {"reenviado": False, "motivo": "sem_contrato_gerado"}
         zapsign, _ = await self._zapsign(contexto["id_escritorio"])
@@ -2053,11 +2079,9 @@ class Executor:
                     return {"reenviado": False, "motivo": "ja_assinou", **para_ia}
                 if leitura.situacao in ("cancelado", "excluido", "expirado"):
                     await self._contrato_encerrado(contexto, lead, dict(contrato), leitura, config, chave_lead=None)
-                    await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=cdados.texto(config, "cancelado"),
-                                                                   id_canal=lead["id_canal_helena"])
+                    await self._mandar_ao_lead(contexto, dados, lead, texto=cdados.texto(config, "cancelado"))
                     return {"reenviado": False, "motivo": leitura.situacao, **para_ia}
-        await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=cdados.texto(config, "mesmo_link", link=contrato["link"]),
-                                                       id_canal=lead["id_canal_helena"])
+        await self._mandar_ao_lead(contexto, dados, lead, texto=cdados.texto(config, "mesmo_link", link=contrato["link"]))
         return {"reenviado": True, "versao": contrato["versao"], **para_ia}
 
     async def _lembrar_assinatura(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
@@ -2093,8 +2117,7 @@ class Executor:
                                        {"id_contrato": str(contrato["id"]), "adiado": True}, minutos=60)
             return {"lembrete": "adiado", "motivo": "o lead abriu o link há menos de 1 h", **para_ia}
         chave = "lembrete_abriu" if leitura.abertura == "abriu_sem_assinar" else "lembrete"
-        await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=cdados.texto(config, chave, link=contrato["link"]),
-                                                       id_canal=lead["id_canal_helena"])
+        await self._mandar_ao_lead(contexto, dados, lead, texto=cdados.texto(config, chave, link=contrato["link"]))
         try:
             await self._nota_da_consulta(contexto, lead, f"{lead['id']}:assinatura:{contrato['id']}:consulta:{dados.get('_id_acao')}",
                                          leitura, "", "A IA mandou um lembrete com o link.")
@@ -2115,7 +2138,8 @@ def _pdf_guardado(url: str | None) -> bool:
     return bool(url) and "/contratos/" in str(url) and "zapsign" not in str(url).lower()
 # Ações que mandam mensagem a alguém: envio sem confirmação (timeout de leitura) não é repetido.
 ENVIAM_MENSAGEM = {"enviar_mensagem", "reenviar_link", "lembrar_assinatura", "notificar", "alertar_lawchat", "alertar_dono"}
-AVISOS_DA_EQUIPE = {"notificar", "alertar_lawchat", "alertar_dono"}      # não vão ao lead: sem a nota "a mensagem ao lead..."
+AVISOS_DA_EQUIPE = {"notificar", "alertar_lawchat", "alertar_dono"}
+VEZES_DO_AVISO_INCERTO = 3             # aviso à equipe sem confirmação de entrega: quantas vezes tenta
 
 
 class ErroDeCadastro(Exception):

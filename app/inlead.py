@@ -382,7 +382,8 @@ async def _registrar(pool: Any, ln: dict[str, Any], f: Formulario, corpo: dict[s
                      detalhe: str | None = None) -> str | None:
     """Uma linha por lead do link (unique id_link + code). None = o mesmo lead já chegou (repetido).
     O reenvio do mesmo lead vale quando a 1ª vez caiu antes de a conversa começar: falha interna ou servidor que morreu
-    no meio ('recebido' há mais de 2 min). Antes ele caía em "repetido" e o lead do formulário nunca era chamado."""
+    no meio ('recebido', ou 'iniciado' ainda sem lead, há mais de 2 min: o lead só é gravado quando a recepção
+    termina). Antes ele caía em "repetido" e o lead do formulário nunca era chamado."""
     return await pool.fetchval(
         """insert into agentesia_inlead_recebidos (id_link, id_escritorio, code, nome, telefone, respostas, payload,
                                                    situacao, detalhe)
@@ -390,7 +391,8 @@ async def _registrar(pool: Any, ln: dict[str, Any], f: Formulario, corpo: dict[s
            on conflict (id_link, code) do update set situacao = excluded.situacao, detalhe = excluded.detalhe,
              recebido_em = now()
              where (agentesia_inlead_recebidos.situacao = 'erro' and agentesia_inlead_recebidos.detalhe = $10)
-                or (agentesia_inlead_recebidos.situacao = 'recebido'
+                or ((agentesia_inlead_recebidos.situacao = 'recebido'
+                     or (agentesia_inlead_recebidos.situacao = 'iniciado' and agentesia_inlead_recebidos.id_lead is null))
                     and agentesia_inlead_recebidos.recebido_em < now() - interval '2 minutes')
            returning id::text""",
         ln["id"], ln["id_escritorio"], chave_do_lead(f), f.nome, f.telefone,
@@ -504,13 +506,23 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
         return await falhou("fora_do_teste", "O agente está em modo teste e este número não está na lista de teste: "
                                              "a IA não começou a conversa.")
 
+    # Reenvio de um quiz cuja 1ª vez caiu depois de gravar a mensagem do formulário e a IA já respondeu a ela (retomada
+    # pela varredura): a conversa começou, só falta ligar o lead.
+    ja_comecou = await pool.fetchval(
+        "select id_lead::text from agentesia_mensagens where id_escritorio = $1::uuid and id_externo = $2 and id_turno is not null",
+        escritorio.id, f"inlead:{id_recebido}")
+    if ja_comecou:
+        await _marcar(pool, id_recebido, "iniciado", None, id_lead=ja_comecou)
+        return {"feito": "iniciado", "id_recebido": id_recebido, "id_lead": ja_comecou, "pipeline": "ja_comecou"}
+
     # Já é lead neste número (já conversou): não começa conversa nova; nota com as respostas, se houver atendimento.
     existente = await pool.fetchrow(
         # 18/12 (Sousa & Costa, Givanilde): lead importado do n8n (sem mensagens no nosso banco), em Closer e com a IA
         # desligada pela equipe recebeu a mensagem aprovada como se fosse novo. Já era lead também quem veio do n8n,
         # quem está pausado/arquivado ou fora da 1ª etapa, e o lead em outro número do mesmo agente (031).
         """select l.id::text as id, l.id_sessao_helena,
-                  exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor in ('lead', 'ia', 'humano'))
+                  exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor in ('lead', 'ia', 'humano')
+                            and m.id_externo is distinct from $5)      -- a do próprio quiz (1ª vez que caiu) não é conversa
                   or coalesce(l.origem->>'importado_de', '') <> ''
                   or l.estado <> 'ativo'
                   or coalesce((select not e.principal from agentesia_agente_etapas e where e.id = l.id_etapa), false)
@@ -521,7 +533,7 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
               and ct.id_escritorio = $2::uuid
               and ct.telefone_normalizado = any($3::text[])
             order by (l.id_canal = $1::uuid) desc, l.criado_em desc limit 1""",
-        canal.id, escritorio.id, _com_e_sem_nono(f.telefone), str(agente.id))
+        canal.id, escritorio.id, _com_e_sem_nono(f.telefone), str(agente.id), f"inlead:{id_recebido}")
     nota = nota_para_equipe(f, ln.get("nome"))
     if existente and existente["conversou"]:
         await _marcar(pool, id_recebido, "ja_era_lead", "Já conversava com o escritório: a IA não abriu conversa nova.",
