@@ -1292,6 +1292,8 @@ REGRA_ENCERRAMENTO = """Encerramento
 REGRA_FECHAMENTO = """Fechamento
 - Adiamento ("vou juntar os documentos", "ver com minha esposa"): numa resposta, tire o obstáculo (para começar basta
   nome, CPF e endereço; documento a equipe pede depois; a família pode falar por aqui) e ofereça deixar a ficha pronta.
+  Aceitou a ficha ("pode", "sim"): comece na mesma resposta, pela passagem para a coleta (antes, os honorários, se ainda
+  não foram apresentados); não pergunte dia nem período.
   Mantido: combine o dia e o período e não insista. Não pode agora (dirigindo, trabalhando): só confirme o dia.
 - Depois dos honorários, pergunta de avanço ("Posso começar a sua ficha?"), nunca "ficou alguma dúvida?".
 - "Caro", "pesado", "não dá pra mim" sobre o valor é OBJEÇÃO, mesmo que diga também que "dá": nunca "que bom"; use a

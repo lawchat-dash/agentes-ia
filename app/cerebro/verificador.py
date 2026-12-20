@@ -108,7 +108,8 @@ async def verificar(modelo: Modelo, *, historico: list[dict[str, Any]], novas: l
 # Pergunta sem "?" (áudio transcrito, "como faz pra dar entrada"): também chama o verificador.
 import re as _re  # noqa: E402
 
-_PERGUNTA_DO_LEAD = _re.compile(r"\b(?:como (?:faz|e|funciona|que)|quanto|qual|quais|quando|onde|tenho direito|"
+_PERGUNTA_DO_LEAD = _re.compile(r"\b(?:como (?:faz|e|funciona|que)|quanto|qual|quais|quando|onde|"
+                                r"(?:tenho|tem|teria|tinha) direitos?|"
                                 r"posso|da pra|consigo|precisa|quero (?:agendar|marcar|falar)|gostaria de (?:agendar|"
                                 r"marcar|falar))\b")
 

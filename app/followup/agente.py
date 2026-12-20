@@ -1757,17 +1757,40 @@ _PERGUNTA_DO_EMPREGO_ANTERIOR = re.compile(r"\bultim[ao] (?:vez|emprego)\b|\bant
                                            r"\bdocument\w*|\blaudo\w*|\bdetalhe\w*|\bfilh[oa] mais\b|\boutr[oa]\b|\b(?:quando|mes|ano)\b.{0,40}\b(?:saiu|saida)\b")
 
 
+# 20/12 (Elson 6fad33c5): "preciso saber se você já contratou algum advogado para cuidar disso. Me conta rapidinho?" passava,
+# porque só a frase com "?" era lida. "Me conta se você quer..." fica de fora: é convite, não dado.
+_PEDE_O_DADO_SEM_INTERROGACAO = re.compile(
+    r"\b(?:(?:preciso|precisava|falta|faltou|quero|queria)(?: (?:so|apenas))? (?:saber|confirmar|entender)(?: (?:so|apenas))?|"
+    r"me (?:diz|diga|fala|informa|confirma))[ :]+((?:se|qual|quando|quantos|quantas)\b[^,;]*)")
+
+# "Só preciso saber se você quer um advogado nosso cuidando do seu pedido" também é convite.
+_CONVITE_E_NAO_DADO = re.compile(
+    r"^se (?:(?:voce|vc|o senhor|a senhora|ainda) )*(?:quer|queria|gostaria|prefere|topa|aceita|deseja)\b|"
+    r"\bnoss[oa]s? (?:advogad|equipe|escritorio)|\badvogad[oa]s? noss[oa]")
+
+
+def _pedidos_do_toque(textos: list[str]) -> list[str]:
+    """As perguntas do toque, com ou sem "?" (o pedido afirmativo vira pergunta: só o trecho depois do verbo)."""
+    pedidos = []
+    for frase in (f for t in textos for f in re.findall(r"[^.!?\n]+\??", t or "")):
+        if frase.endswith("?"):
+            pedidos.append(frase)
+        elif (achado := _PEDE_O_DADO_SEM_INTERROGACAO.search(_normal(frase))) \
+                and not _CONVITE_E_NAO_DADO.search(achado.group(1)):
+            pedidos.append(achado.group(1).strip() + "?")
+    return [p for p in pedidos if not _PERGUNTA_DO_EMPREGO_ANTERIOR.search(_normal(p))]
+
+
 def pergunta_o_que_ja_sabe(textos: list[str], fatos: dict[str, Any] | None) -> str | None:
     """A retomada pergunta um dado que o lead já deu (e está anotado). Devolve qual. 19/12: todos os dados que a conversa
     já confere (nome, data, sequela, idade, grupo, gravidez...), não só três."""
     from app.cerebro import turno
 
     if sabidos := turno._pergunta_de_dado_informado(
-            [q for t in textos for q in re.findall(r"[^.!?\n]+\?", t or "") if not _PERGUNTA_DO_EMPREGO_ANTERIOR.search(_normal(q))],
+            _pedidos_do_toque(textos),
             {c: v for c, v in (fatos or {}).items() if (c, str(v)) != ("tem_advogado_no_caso", "sim")}):
         return sabidos[0]
-    perguntas = [n for t in textos for q in re.findall(r"[^.!?\n]+\?", t or "")
-                 if not _PERGUNTA_DO_EMPREGO_ANTERIOR.search(n := _normal(q))]
+    perguntas = [_normal(q) for q in _pedidos_do_toque(textos)]
     return next((rotulo for padrao, rotulo in fatos_ja_ditos(fatos) if any(padrao.search(q) for q in perguntas)), None)
 
 

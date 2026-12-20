@@ -137,8 +137,15 @@ def carteira_de_outro_tempo(pergunta_normal: str) -> bool:
     """A pergunta fala de carteira assinada, mas não da data do acidente: "sim" não é vinculo_na_data = clt."""
     return bool(_CARTEIRA_SEM_RESPOSTA_CURTA.search(pergunta_normal) or (
         _CARTEIRA_ANTES.search(pergunta_normal) and not _CARTEIRA_NA_DATA.search(pergunta_normal)))
-
-
+# 14/12 (Elson 6fad33c5): "Não" a "você tem algum gasto fixo com o tratamento?" não virava fato, e a conta da renda nunca
+# fechava. Tempo gasto, "algum outro gasto" e pergunta de duas coisas ("ou tem mais alguém...") não são zero de gasto.
+# Revisão de 20/12: "o SUS cobre os gastos?" e "consegue comprovar esses gastos?" + "Não" também não são zero.
+_NAO_E_DO_GASTO = _re(r"\b(?:comprov\w*|notas?|recibos?|receitas?|cob\w*|sus|plano|governo|ajuda|pag[oa]s? por|quanto|total|"
+                      r"ess[ea]s?|r \d+|reais)\b|\btempo\b|\boutr[oa]s?\b|\balem\b|"
+                      r"\bmais algu\w+|\balguem\b|\bbeneficio\w*|\brenda\b|\baument\w*|"
+                      r"\bou (?:ja |voce |ele |ela )?(?:tem|recebe|mora|faz|e)\b")
+_DIZ_QUE_GASTA = _re(r"\d|\b(?:so|apenas|mas|compr\w*|pag[oa]\w*|gast\w*|reais|conto|cem|duzentos|trezentos|"
+                     r"particular|plano|sus|receita|notas?)\b")
 # Ordem importa: a primeira regra que casa com a pergunta decide (as mais específicas primeiro).
 REGRAS: tuple[_Regra, ...] = (
     # Salário-Maternidade (só valem onde estes fatos estão no esquema). "Já recebeu o salário-maternidade por este
@@ -169,6 +176,11 @@ REGRAS: tuple[_Regra, ...] = (
     # Só vale onde recebe_beneficio está no esquema (famílias BPC); no Auxílio-Acidente cai na regra seguinte.
     # "Você já tem advogado cuidando desse pedido do BPC?" cita o BPC mas é a pergunta do advogado (28/11: o "não" virava
     # recebe_beneficio=nenhum e o advogado nunca era gravado).
+    _Regra("gastos_condicao_reais",
+           _re(r"\b(?:tem|tinha|ha|existe|possuem?) (?:\w+ ){0,3}?(?:gastos?|despesas?|custos?)\b.*\b(?:"
+               r"tratament\w*|remedio\w*|medicament\w*|medicac\w*|terapia\w*|"
+               r"consulta\w*|condicao|fralda\w*|psicolog\w*|psiquiatr\w*)\b"),
+           valores={"nao": "0"}, nao_se=_NAO_E_DO_GASTO),
     # 20/12 (Frederico b25aa6e2): "chegou a ser pago e depois parou, ou o pedido ainda está aguardando?" + "não" não diz
     # qual das duas situações: gravava "não recebe nada" de quem teve o BPC travado.
     _Regra("recebe_beneficio", _re(r"\b(?:beneficio\w*|bpc|loas|pensao|bolsa familia)\b"), valores={"nao": "nenhum"},
@@ -309,7 +321,8 @@ def sim_ambiguo(pergunta_normal: str, aceitas: Iterable[str]) -> bool:
 
 # AA P12 (item 2): nas chaves que desqualificam ou decidem o caminho, um "sim"/"não" solto depois de 2 perguntas no mesmo
 # bloco da IA ("Tem advogado cuidando?" + "Ficou sequela?") pode responder a qualquer uma das duas.
-_CHAVES_DE_UMA_PERGUNTA = ("aposentado", "tem_advogado_no_caso", "sequela", "vinculo_na_data", "documentos_rurais")
+_CHAVES_DE_UMA_PERGUNTA = ("aposentado", "tem_advogado_no_caso", "sequela", "vinculo_na_data", "documentos_rurais",
+                           "gastos_condicao_reais")
 # AA P17: "sim" ao auxílio-doença e logo depois "mas veio negado", "foi o DPVAT", "seguro de vida": o INSS não pagou.
 # Seguro-desemprego não entra (não fala do auxílio-doença).
 _INSS_NAO_PAGOU = re.compile(r"\b(?:negad\w*|indeferid\w*|dpvat|seguro (?:de vida|privado|do carro)|indeniz\w*|"
@@ -420,6 +433,9 @@ def resolver(historico: list[dict[str, Any]], novas: list[str], aceitas: Iterabl
             return []                         # "carteira ou por conta?" + "sim": não diz qual
         if _corrigida_depois(valor_sn, novas[indice + 1:], normalizar):
             return []                         # "Não" + "Foi sim, fiquei 3 meses": vale a correção (fica para o extrator)
+        if regra.chave == "gastos_condicao_reais" and _DIZ_QUE_GASTA.search(normalizar(" ".join(
+                [*([] if sozinha else [texto]), *novas[indice + 1:]]))):
+            return []                         # "Não, só uns 200 de remédio": há gasto; fica para o extrator de IA
         trecho = texto.strip() if sozinha else re.split(r"[,.!;:\-–—]", texto.strip(), maxsplit=1)[0].strip()
         if regra.chave == "auxilio_doenca" and valor == "sim" and _INSS_NAO_PAGOU.search(
                 normalizar(" ".join([texto.strip()[len(trecho):], *novas[indice + 1:]]))):

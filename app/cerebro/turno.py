@@ -10,6 +10,7 @@ etapa nova -> travas -> formatação.
 from __future__ import annotations
 
 import difflib
+import itertools
 import re
 import unicodedata
 from dataclasses import asdict, dataclass, field, replace
@@ -17,7 +18,7 @@ from datetime import datetime
 from typing import Any
 
 from app import tempos
-from app.cerebro import agente, auditor, base_conhecimento, contexto, extrator, formatador, travas
+from app.cerebro import agente, auditor, base_conhecimento, contexto, extrator, formatador, resposta_curta, travas
 from app.cerebro import auxilio_acidente as aa
 from app.cerebro.produto import AuxilioAcidente, Produto
 from app.modelo import Chamada, ErroModelo, Modelo
@@ -1359,6 +1360,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n(sistema) " + ORIENTACAO_CIDADE)
     elif _perguntou_onde_fica(entrada, etapa):
         linhas.append("\n(sistema) " + ORIENTACAO_ENDERECO)
+    if linha_direito := _linha_do_tem_direito(entrada, saida, produto, etapa):
+        linhas.append("\n(sistema) " + linha_direito)
     if objecao_confianca:
         linhas.append(f"(sistema) O lead trouxe a objeção \"{objecao_confianca[2]}\". Resposta do escritório (o áudio "
                       "primeiro, sozinho no balão; depois o texto, com suas palavras): " + objecao_confianca[1])
@@ -1430,7 +1433,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_DESPEDIDA_DA_ESPERA)
         saida.contexto["so_despedida"] = True
         saida.contexto.setdefault("pausa_temporaria", {"horas": 20})
-    if etapa == "closer" and _JA_SABE_COMO_FUNCIONA.search(normalizar_texto(" ".join(str(t or "") for t in entrada.novas))):
+    if etapa == "closer" and _dispensou_a_explicacao(entrada):
         linhas.append("\n" + LINHA_JA_SABE_COMO_FUNCIONA)
     so_texto = bool(saida.fatos_depois.get(MARCA_SO_TEXTO))
     if so_texto:
@@ -1578,7 +1581,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 # pergunta, que não havia: saíam "Tem mais alguma coisa...?", "Vamos seguir." e "Vamos lá.".
                 guardas.append(_Guarda("periodo_fora_sem_desqualificar", ORIENTACAO_PERIODO_FORA))
             else:
-                guardas.append(_Guarda("sem_pergunta_no_fim",
+                guardas.append(_Guarda("sem_pergunta_no_fim", ORIENTACAO_CONTA_DA_RENDA_FECHADA
+                                       if _conta_da_renda_fechada(entrada, saida, produto, etapa) else
                                        "A resposta terminou sem pergunta e a conversa para aí. Termine com UMA pergunta "
                                        "curta que leve ao próximo passo do roteiro (ou retome a pergunta que ficou "
                                        "pendente), no último balão. Não mude o resto da resposta."))
@@ -2053,6 +2057,18 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("proximo_passo_completado", "info", "lawchat",
                                      "A resposta da IA terminou sem pergunta mesmo depois da correção; foi o próximo passo "
                                      "do roteiro.", etapa=etapa, pergunta=passo[:200]))
+    elif (not destino and not resposta.get("notificacao") and "analise_humana" in notificacoes
+            and any(g.codigo == "sem_pergunta_no_fim" for g in escolhida.guardas)
+            and not any("?" in str(t) for t in entrada.novas) and not _nao_cabe_pergunta(entrada, saida, mensagens)
+            and _sem_pergunta_no_fim(mensagens, etapa, destino, "", saida.fatos_depois, entrada.novas)
+            and _conta_da_renda_fechada(entrada, saida, produto, etapa)):
+        # 14/12 (Elson 6fad33c5): tudo respondido, renda acima e só "Entendi que você ainda não tem advogado". A IA foi
+        # mandada decidir pela renda e não decidiu: uma pessoa da equipe olha, em vez de a conversa parar numa frase solta.
+        resposta = {**resposta, "notificacao": "analise_humana"}
+        mensagens = _avisa_que_a_equipe_olha(entrada, mensagens)
+        saida.eventos.append(_evento("renda_sem_decisao", "aviso", "lawchat",
+                                     "A qualificação terminou com a renda acima da faixa e a IA não decidiu: a equipe foi "
+                                     "chamada para olhar.", etapa=etapa))
     if etapa in ("sdr", "periododegraca"):
         mensagens = _sem_preco_sem_pergunta(entrada, saida, mensagens)
     if etapa == "closer" and _familia(produto) == "auxilio_acidente":
@@ -2377,10 +2393,22 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 and saida.fatos_depois.get("demissao_ano") in (None, "") else
                 # Conta fechada em "não coberta" (a1506d21): não há o que perguntar, e a genérica enrolava o lead.
                 "" if etapa == "periododegraca" and _fora_do_periodo(entrada, saida, regras) else TEXTO_SEM_O_BARRADO)
-        mensagens = mensagens + ([{"tipo": "texto", "texto": proxima}] if proxima else [])
-        saida.eventos.append(_evento("resposta_vazia_completada", "info", "lawchat",
-                                     "A resposta da IA não tinha conteúdo nem pergunta; foi a próxima pergunta do roteiro.",
-                                     etapa=etapa))
+        em_analise = resposta.get("notificacao") == "analise_humana"
+        if em_analise or (proxima == TEXTO_SEM_O_BARRADO and "analise_humana" in notificacoes
+                          and not resposta.get("notificacao") and _a_casa_ja_disse(entrada, TEXTO_SEM_O_BARRADO)):
+            # 13/12 (Elson 292965f6): sem próxima pergunta, a genérica (já feita) entrava, o filtro de repetidos a tirava e
+            # saía só "Entendi, <nome>.". Ninguém tem o que perguntar: a equipe olha, e o lead fica sabendo.
+            resposta = {**resposta, "notificacao": "analise_humana"}
+            mensagens = _avisa_que_a_equipe_olha(entrada, mensagens)
+            if not em_analise:
+                saida.eventos.append(_evento("sem_proximo_passo", "aviso", "lawchat",
+                                             "A resposta da IA não tinha conteúdo e o roteiro não tinha mais pergunta: a "
+                                             "equipe foi chamada para olhar.", etapa=etapa))
+        else:
+            mensagens = mensagens + ([{"tipo": "texto", "texto": proxima}] if proxima else [])
+            saida.eventos.append(_evento("resposta_vazia_completada", "info", "lawchat",
+                                         "A resposta da IA não tinha conteúdo nem pergunta; foi a próxima pergunta do "
+                                         "roteiro.", etapa=etapa))
     if not destino and "closer" in destinos and not resposta.get("notificacao") and _convidou_e_esta_pronto(entrada, saida, produto, mensagens, etapa):
         destino = "closer"
         resposta = {**resposta, "transferir_para": "closer"}
@@ -2666,7 +2694,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if _familia(produto) == "auxilio_acidente":
         mensagens = _sem_garantia_de_mes(saida, mensagens)
     mensagens = _resumo_de_um_item(mensagens)
-    mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
+    mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa, produto,
+                                        trocar=not (destino or resposta.get("ferramenta") or resposta.get("notificacao")))
     mensagens = _sem_resumo_repetido_solto(entrada, saida, mensagens, etapa)
     mensagens = _para_na_pergunta_de_permissao(saida, mensagens, etapa)
     if destino != "desqualificado":               # 20/12 (cdc0e863): encerrando o caso, o áudio de objeção não entra
@@ -2785,6 +2814,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         mensagens = _sem_retomar_a_pergunta(entrada, mensagens)
     if not saida.contexto.get("recusou_dados_agora"):
         mensagens = _sem_pergunta_do_motor_na_despedida(entrada, saida, mensagens, escolhida.mensagens, destino)
+    mensagens = _com_o_endereco_pedido(entrada, saida, mensagens, etapa)
     saida.mensagens = [m if m["tipo"] == "midia" else p for m in mensagens
                        for p in (formatador.formatar([m]) if m["tipo"] == "texto" else [{**m, "espera_s": 2.0}])]
     if destino and destino != "desqualificado" and _LEAD_DESISTIU.search(normalizar_texto(" ".join(entrada.novas))):
@@ -3130,15 +3160,37 @@ def _baloes_ja_enviados(entrada: Entrada, textos: list[str], papeis: dict[str, A
     return repetidos
 
 
+_SO_ACEITE_CURTO = re.compile(
+    r"(?:(?:sim+|s|ok|okay|entendi|entendido|certo|correto|ta|esta|bom|bem|beleza|blz|claro|pode|ser|isso|uhum|aham|faz|"
+    r"sentido|perfeito|otimo|joia|legal|tudo|com certeza|ficou|obrigad[oa]|moc[ao]|doutora?|dra?|senhora?)(?: |$))*")
+
+
 def _sem_baloes_ja_enviados(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], papeis: dict[str, Any],
-                            etapa: str) -> list[dict[str, Any]]:
-    """Depois da CORRIJA, o balão repetido que ainda veio sai da resposta, se sobrar outro balão de texto."""
+                            etapa: str, produto: Any = None, trocar: bool = False) -> list[dict[str, Any]]:
+    """Depois da CORRIJA, o balão repetido que ainda veio sai da resposta. Sem outro balão de texto, vai o próximo passo do
+    roteiro no lugar (trocar=True: resposta sem passagem, ferramenta nem aviso)."""
     repetidos = set(_baloes_ja_enviados(entrada, [m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis))
     if not repetidos:
         return mensagens
     restantes = [m for m in mensagens if not (m["tipo"] == "texto" and m["texto"] in repetidos)]
     if not any(m["tipo"] == "texto" for m in restantes):
-        return mensagens
+        # 14/12 (Elson 20933774): a mesma explicação do BPC saiu sete vezes, uma a cada "Ok" e "Sim". Só o aceite curto
+        # troca: "qual o valor do benefício" (áudio vem sem "?") pode ter nessa explicação a resposta certa.
+        if not trocar or restantes or etapa not in ("sdr", "periododegraca", "closer"):
+            return mensagens
+        if _nao_entendeu(entrada):               # "Faz sentido?" / "Não": nem o mesmo texto, nem os honorários
+            passo = _uma_vez(entrada, TEXTO_NAO_ENTENDEU)
+        elif any("?" in str(t) for t in entrada.novas or []) \
+                or not _SO_ACEITE_CURTO.fullmatch(normalizar_texto(" ".join(map(str, entrada.novas or [])))):
+            return mensagens
+        else:
+            passo = _pergunta_de_reserva(entrada, saida, False, False, produto, etapa, [])
+        if not passo or passo in (TEXTO_SEM_O_BARRADO, TEXTO_DE_SEGUIR):
+            return mensagens
+        saida.eventos.append(_evento("resposta_repetida_trocada", "info", "lawchat",
+                                     "A IA ia mandar de novo o mesmo texto; foi o próximo passo do roteiro.", etapa=etapa,
+                                     textos=[t[:200] for t in list(repetidos)[:3]], passo=passo[:200]))
+        return [{"tipo": "texto", "texto": passo}]
     saida.eventos.append(_evento("balao_repetido_retirado", "info", "lawchat",
                                  "A IA ia mandar de novo um texto que já tinha mandado; o balão não foi enviado.",
                                  etapa=etapa, textos=[t[:200] for t in list(repetidos)[:3]]))
@@ -4612,8 +4664,17 @@ _ANUNCIA_PROXIMO_PASSO = re.compile(r"\b(?:vamos seguir|seguir com a formalizaca
                                     r"contrato)|pra comecar|para comecar|me passa o nome completo|estamos gerando)\b")
 _SOBRE_A_EXPLICACAO = re.compile(r"\b(?:audios?|video|(?:voce|vc|ele|ela) (?:fal|diz|diss|explic)\w*|explic\w*|nada disso)\b")
 LINHA_NAO_ENTENDEU = ("(sistema) O lead respondeu que NÃO entendeu (ou ficou com dúvida). Não siga para o próximo passo: "
-                      "explique de novo o mesmo ponto em palavras mais simples, em 2 ou 3 frases curtas, e pergunte "
-                      "qual parte ficou confusa.")
+                      "explique de novo o mesmo ponto em palavras mais simples, em 2 ou 3 frases curtas, com o caso da "
+                      "própria pessoa e sem repetir o texto que você já mandou (se o roteiro tem áudio dessa explicação "
+                      "ainda não enviado, mande), e pergunte qual parte ficou confusa.")
+# 17/12 (Elson ef42024f): "Conseguiu entender como o benefício funciona?" / "Como que funciona o benefício" e voltou quase o
+# mesmo texto. Devolver a pergunta da casa também é não ter entendido; preço, prazo e "como faço" são outra pergunta.
+_DEVOLVEU_A_PERGUNTA = re.compile(
+    r"^(?:(?:mas|e|entao|ai|oi|moca|me explica|eu|ainda|nao sei|(?:queria|quero|gostaria de) (?:saber|entender)) )*"
+    r"(?:(?:como|qual)(?: e)?(?: q(?:ue)?)?|o q(?:ue)?(?: e)? q(?:ue)?|o q(?:ue)?)"
+    r"(?: (?:isso|ele|esse|o|beneficio|bpc|loas))* (?:funciona|e|eh|seria)"
+    r"(?: (?:isso|ele|esse|este|o|a|ai|mesmo|entao|beneficio|bpc|loas|auxilio|acidente|salario|maternidade|"
+    r"por favor|pfv?|moc[ao]|doutora?|dra?|senhora?|ne|obrigad[oa]))*$")
 ORIENTACAO_NAO_ENTENDEU = ("O lead disse que não entendeu. Não passe para a próxima etapa nem anuncie o próximo passo: "
                            "explique de novo em palavras mais simples e pergunte qual parte ficou confusa. Deixe "
                            "transferir_para vazio.")
@@ -4683,7 +4744,8 @@ def _duvida_que_voltou(entrada: Entrada) -> bool:
 
 
 def _nao_entendeu(entrada: Entrada) -> bool:
-    """O lead disse com todas as letras que não entendeu, ou a última pergunta da IA era essa e ele respondeu que não."""
+    """O lead disse com todas as letras que não entendeu, ou a última pergunta da IA era essa e ele respondeu que não (ou
+    devolveu a pergunta)."""
     if _diz_que_nao_entendeu(entrada):
         return True
     novas = [str(t) for t in entrada.novas or [] if str(t).strip() and not str(t).lstrip().startswith("[")]
@@ -4696,7 +4758,9 @@ def _nao_entendeu(entrada: Entrada) -> bool:
         # Perto de "áudio", "o que você falou", continua sendo da explicação.
         fala = re.sub(r"\b(?:nao|num|n) entendo\b", lambda m: m.group(0) if _SOBRE_A_EXPLICACAO.search(
             m.string[max(0, m.start() - 40):m.end() + 40]) else " ", fala)
-    return bool(_NAO_ENTENDI.search(fala)) and not _ENTENDEU_MESMO.search(fala)
+    # Cada mensagem sozinha: "Como que funciona o benefício" veio junto com "Eu sou mãe solteira".
+    return (bool(_NAO_ENTENDI.search(fala)) or any(_DEVOLVEU_A_PERGUNTA.search(normalizar_texto(t)) for t in novas)) \
+        and not _ENTENDEU_MESMO.search(fala)
 
 
 def _reconheceu_entendimento(entrada: Entrada) -> str | None:
@@ -6025,6 +6089,88 @@ def _perguntou_onde_fica(entrada: Entrada, etapa: str) -> bool:
     if etapa in ("contratos", "assinatura") and re.fullmatch(r"endereco(?: por favor| pfv?)?", fala.strip()):
         return False
     return bool(_PERGUNTA_DE_LUGAR.search(fala))
+
+
+_ENDERECO_ROTULADO = re.compile(r"^\W*endere[cç]o\b[^:\n@]{0,40}:[ \t]*(.*)$", re.I)
+_TIPO_DE_RUA = re.compile(r"\b(?:rua|r|avenida|av|travessa|tv|alameda|al|praca|pca|rodovia|rod|estrada|largo|quadra|qd)\s+")
+_CEP = re.compile(r"\b\d{5}-?\d{3}\b")
+_ENDERECO_VAZIO = re.compile(r"\b(?:nao (?:informad|temos|tem|possu|se aplica)\w*|preencher|sem endereco|a definir)\b")
+_TITULO_NO_NOME_DA_RUA = frozenset({"doutor", "doutora", "professor", "professora", "coronel", "capitao", "major", "general",
+                                    "padre", "santo", "santa", "presidente", "governador", "senador", "numero", "sala"})
+
+
+def _endereco_do_cadastro(entrada: Entrada) -> str:
+    """O endereço dos DADOS DO ESCRITÓRIO, só pela linha com o rótulo "Endereço" (o resto é texto livre) e com cara de
+    endereço: "não informado" e "Atendimento 100% online" não são endereço."""
+    linhas = [l.strip() for l in str((entrada.conhecimento or {}).get("dados_escritorio") or "").split("\n") if l.strip()]
+    for i, linha in enumerate(linhas):
+        if achado := _ENDERECO_ROTULADO.match(linha.replace("*", "")):
+            valor = achado.group(1).strip() or (linhas[i + 1] if i + 1 < len(linhas) and ":" not in linhas[i + 1] else "")
+            normal = normalizar_texto(valor)
+            parece = _TIPO_DE_RUA.search(normal) or _CEP.search(valor) or (
+                re.search(r"[a-z]{4,}.*\d", normal) and not re.search(r"\bonline\b|\bon line\b", normal))
+            return valor if parece and len(valor) >= 8 and not _ENDERECO_VAZIO.search(normal) \
+                and not re.search(r"@|https?:|www\.", valor) else ""
+    return ""
+
+
+def _ja_traz_o_endereco(endereco: str, textos: str) -> bool:
+    """A resposta já traz o endereço: o CEP, ou o número da casa logo depois de uma palavra forte do nome da rua. O nome
+    inteiro não serve: "Dr." e "Doutor", "Edifício Sol, Rua Bela"."""
+    ditos = normalizar_texto(textos)
+    if (cep := _CEP.search(endereco)) and re.sub(r"\D", "", cep.group(0)) in ditos.replace(" ", ""):
+        return True
+    partes = [normalizar_texto(p) for p in re.split(r",| - ", _CEP.sub(" ", endereco))]
+    i = next((i for i, p in enumerate(partes) if _TIPO_DE_RUA.search(p)), 0)
+    rua = _TIPO_DE_RUA.sub("", partes[i][(a.start() if (a := _TIPO_DE_RUA.search(partes[i])) else 0):], count=1)
+    # O número vem depois do nome: o "7" de "Rua 7 de Setembro" é nome.
+    numeros = re.findall(r"(?<!^)\b\d+\b", rua) or re.findall(r"\b\d+\b", " ".join(partes[i + 1:]))
+    fortes = [p for p in re.findall(r"[a-z]{4,}", rua) if p not in _TITULO_NO_NOME_DA_RUA] or [rua]
+    if not numeros:
+        return all(re.search(rf"\b{p}\b", ditos) for p in fortes)
+    return any(re.search(rf"\b{p}\b.{{0,40}}\b{numeros[0]}\b", ditos) for p in fortes)
+
+
+# Revisão de 20/12: "não precisa mandar o endereço", "onde fica o escritório do INSS", "qual endereço eu coloco?" e "eu
+# trabalhava no escritório" não pedem o endereço da advocacia. O trecho sai e o pedido é conferido no que sobra.
+_NAO_E_O_NOSSO_ENDERECO = re.compile(
+    r"\b(?:nao|nem) (?:\w+ ){0,3}?(?:precisa\w*|quero|queria|mand\w*|passa\w*|envi\w*)(?: \w+){0,4}? (?:endereco|escritorio)"
+    r"(?: (?:do escritorio|de voces|de vcs))?|"
+    r"(?:\ba?onde (?:e|fica|esta) )?(?:\b[oa] )?\b(?:escritorio|agencia|posto|endereco)(?: \w+)? (?:do|da|dele|dela) "
+    r"(?:inss|previdencia|outr[oa]|empresa|firma|contador\w*|cras|perito|pericia|(?:meu|minha) \w+)\b|"
+    r"\b(?:trabalh\w*|empreg\w*|servico) (?:\w+ ){0,3}?escritorio\b(?: a?onde fica\w*)?|"
+    r"(?:\bqual (?:e )?(?:o )?)?\bendereco (?:que )?(?:e )?(?:(?:eu|voces|vcs|voce|vc) )?(?:tenho que |devo |posso |vou )?"
+    r"(?:coloc\w*|ponho|por|bot\w*|quer\w*|precis\w*\b(?! (?:ir|chegar)\b)|mando|mandar|passo|passar|informo|informar)\b|"
+    r"\bmeu endereco\b")
+_PEDE_O_ENDERECO = re.compile(r"\bendereco\b|\bescritorio\b|\ba?onde fica(?:m|r)?(?= (?:ai|isso|voces?|vcs?|"
+                              r"localizad\w*|a sede)\b|$)")
+
+
+def _com_o_endereco_pedido(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], etapa: str) -> list[dict[str, Any]]:
+    """14/12 (Paloma fee2bea9): "manda o endereço" e saíram o áudio da distância, a apresentação e a pergunta do acidente,
+    sem o endereço, mesmo depois da correção. Se a resposta final não o traz, ele entra do cadastro."""
+    if etapa not in ("sdr", "periododegraca", "closer") or not _perguntou_onde_fica(entrada, etapa) \
+            or _perguntou_da_cidade(entrada, etapa):
+        return mensagens                        # "vocês são de onde?": a cidade basta
+    # Pedaço por pedaço: em "não quero por aqui, manda o endereço" o "não" não é do endereço.
+    pedacos = re.split(r"[.,;!?\n]+", _do_proprio_lead([extrator.sem_conteudo_de_midia(t) for t in entrada.novas or []]))
+    fala = " ".join(" ".join(_NAO_E_O_NOSSO_ENDERECO.sub(" ", normalizar_texto(p)) for p in pedacos).split())
+    if not _PERGUNTA_DE_LUGAR.search(fala) or not _PEDE_O_ENDERECO.search(fala) or _LEAD_DESISTIU.search(fala):
+        return mensagens
+    endereco = _endereco_do_cadastro(entrada)
+    if not endereco:
+        saida.eventos.append(_evento("endereco_sem_cadastro", "aviso", "cadastro",
+                                     "O lead pediu o endereço do escritório e ele não está em Dados do escritório. Preencha "
+                                     "o campo Endereço.", etapa=etapa))
+        return mensagens
+    if _ja_traz_o_endereco(endereco, " ".join(str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto")):
+        return mensagens
+    balao = {"tipo": "texto", "texto": f"Nosso endereço: {endereco}"}
+    com_pergunta = [i for i, m in enumerate(mensagens) if m.get("tipo") == "texto" and "?" in str(m.get("texto") or "")]
+    onde = com_pergunta[-1] if com_pergunta else len(mensagens)
+    saida.eventos.append(_evento("endereco_pelo_motor", "info", "lawchat",
+                                 "O lead pediu o endereço e a resposta da IA não trazia; foi o do cadastro.", etapa=etapa))
+    return [*mensagens[:onde], balao, *mensagens[onde:]]
 
 
 def _so_pergunta_de_lugar(fala: str) -> bool:
@@ -8486,6 +8632,50 @@ def _renda_da_conversa_diverge(entrada: Entrada, produto: Any, fatos: dict[str, 
             "não fale de limite nem de conta.")
 
 
+# 14/12 (Elson 6fad33c5): renda de R$ 2.000, mora só, sem gastos e sem advogado. A linha da renda ainda mandava ver os
+# gastos e a correção pedia "uma pergunta": ninguém dizia à IA que a conta fechou e que faltava só decidir.
+ORIENTACAO_CONTA_DA_RENDA_FECHADA = (
+    "A qualificação já está respondida e a renda está acima da faixa que qualifica: não pergunte de novo renda, gastos nem "
+    "advogado e não mande uma frase solta. Se o roteiro ainda pede algo que muda a conta (idoso ou pessoa com deficiência na "
+    "casa) e isso não foi perguntado, pergunte. Senão, decida agora pela regra de renda do roteiro.")
+
+
+def _gastos_ditos(entrada: Entrada, fatos: dict[str, Any]) -> float | None:
+    """Os gastos com a condição: os da ficha ou o "não" à pergunta deles na conversa (0). None: ninguém sabe ainda."""
+    try:
+        return float(fatos.get("gastos_condicao_reais"))
+    except (TypeError, ValueError):
+        pass
+    conversa = [(str(m.get("autor") or ""), str(m.get("texto") or "")) for m in entrada.historico or []]
+    conversa += [("lead", str(t)) for t in entrada.novas or []]
+    for i, (autor, texto) in enumerate(conversa):
+        if autor != "lead" and "?" in texto:
+            falas = [t for _, t in itertools.takewhile(lambda m: m[0] == "lead", conversa[i + 1:])]
+            if resposta_curta.resolver([{"autor": "você", "texto": texto}], falas, {"gastos_condicao_reais"}, normalizar_texto):
+                return 0.0
+    return None
+
+
+def _gastos_ja_resolvidos(entrada: Entrada, produto: Any, fatos: dict[str, Any]) -> bool:
+    """BPC com a renda acima da faixa direta, mas a conta já conversada: gastos perguntados, ninguém a esclarecer na casa e
+    sem renda a conferir pela equipe."""
+    return (_faixa_da_renda_bpc(produto, fatos) in ("gastos", "acima") and not _renda_a_conferir(fatos)
+            and _gastos_perguntados(entrada, fatos) and not _linha_moradores_fora_do_grupo(entrada, produto, fatos))
+
+
+def _conta_da_renda_fechada(entrada: Entrada, saida: Saida, produto: Any, etapa: str) -> bool:
+    """SDR do BPC com a renda acima da faixa MESMO descontando os gastos (renda 900 com 600 de remédio qualifica) e nada
+    mais a perguntar, nem laudo nem CadÚnico. Fora: gastos que ninguém sabe quanto são."""
+    fatos = saida.fatos_depois
+    if etapa != "sdr" or not _e_bpc(_familia(produto)) or not _gastos_ja_resolvidos(entrada, produto, fatos):
+        return False
+    gastos = _gastos_ditos(entrada, fatos)
+    return (gastos is not None
+            and (_renda_por_pessoa_bpc(produto, fatos) or 0) - gastos / int(fatos["pessoas_na_casa"]) > BPC_FAIXA_GASTOS
+            and _proxima_pergunta_do_sdr(produto, etapa, fatos, entrada.historico) is None
+            and _laudo_ou_cadunico_faltando(entrada, fatos) is None)
+
+
 def _linha_da_renda_bpc(produto: Any, fatos: dict[str, Any]) -> str | None:
     faixa = _faixa_da_renda_bpc(produto, fatos)
     if faixa is None:
@@ -8497,11 +8687,15 @@ def _linha_da_renda_bpc(produto: Any, fatos: dict[str, Any]) -> str | None:
     # BPC P13 (gastos_condicao_reais): gasto que o lead já contou não é perguntado de novo.
     ja_disse = (f"; o lead já disse gastos de R$ {gastos} por mês com a condição: não pergunte de novo, use esse valor"
                 if gastos not in (None, "") else "")
+    fechada = faixa == "acima" and ja_disse \
+        and por_pessoa - float(gastos) / int(fatos["pessoas_na_casa"]) > BPC_FAIXA_GASTOS
     texto = {"qualifica": "está na faixa que QUALIFICA pela renda: não pergunte gastos, siga para o advogado",
              "gastos": "está na faixa intermediária: pergunte os gastos com a condição (seção de gastos do roteiro)"
                        + ja_disse,
-             "acima": "está acima das faixas: siga o roteiro para renda alta (gastos e, se não baixar, a regra do roteiro)"
-                      + ja_disse}
+             "acima": (f"está acima das faixas mesmo com os gastos que o lead já disse (R$ {gastos} por mês): a conta está "
+                       "fechada. Não pergunte renda nem gastos de novo; com o resto respondido, decida pela regra de renda "
+                       "do roteiro") if fechada else
+             "está acima das faixas: siga o roteiro para renda alta (gastos e, se não baixar, a regra do roteiro)" + ja_disse}
     return (f"(sistema) Renda por pessoa da casa: R$ {por_pessoa:,.2f} ({fatos.get('renda_total_reais')} / "
             f"{fatos.get('pessoas_na_casa')} pessoas). Conta interna, nunca mostre ao lead. {texto[faixa]}. "
             + FRASE_MORADOR_A_ESCLARECER)
@@ -12072,10 +12266,57 @@ _PEDE_ESCLARECIMENTO = re.compile(r"\b(?:nao entendi|nao entendo|nao compreendi|
                                   r"explica\w*|o que (?:e|significa|quer dizer))\b")
 # A resposta pede alguma coisa (pergunta ou pedido no imperativo). Sem pedido (fecho do desqualificado, "por nada!"),
 # repetir não é o laço de pedir de novo um dado já respondido.
-_JA_SABE_COMO_FUNCIONA = re.compile(r"\bja (?:sei|conheco|entendi|sabia|me explicaram)\b.{0,25}\b(?:funciona\w*|beneficio|bpc|"
-                                    r"loas|auxilio)\b|^\W*ja sei\W*$")
+# Só a forma explícita vale em qualquer ponto da conversa: "já conheço gente que recebe esse benefício", "já sei que tenho
+# direito ao benefício" e "já sabia que iam negar o auxílio" são relato e tiravam o áudio (revisão de 20/12).
+_JA_SABE_COMO_FUNCIONA = re.compile(
+    r"\bja (?:sei|conheco|entendi|sabia|me explicaram) (?:(?!que\b|gente\b|quem\b|alguem\b)\w+ ){0,2}?"
+    r"(?:como (?:que |e que )?(?:\w+ ){0,4}?funciona\w*(?! (?:[oa]s? )?(?:inss|pericia|justica|honorarios|cobranca|pagamento)\b)|"
+    r"(?:(?:sobre|do|de|o|esse|este|desse|deste) )+(?:beneficio|bpc|loas|auxilio)\b(?! (?:doenca|reclusao)))")
 LINHA_JA_SABE_COMO_FUNCIONA = ("(sistema) O lead disse que já sabe como funciona: não explique o benefício (nem em áudio) e "
                                "não pergunte se entendeu. Siga direto para o próximo passo do roteiro depois da explicação.")
+# 20/12 (Viana 737f994e): "Isso já tenho conhecimento, obrigado" ao "Posso te explicar como funciona?" e o motor mandou o
+# áudio por cima da resposta certa da IA. Sem dizer o assunto, só vale como resposta ao convite para explicar.
+_JA_SABE_EM_RESPOSTA = re.compile(
+    r"\b(?:ja )?(?:tenho|tinha|tive) (?:o |a )?(?:conhecimento|ciencia)\b|\b(?:estou|to|tou|sou) (?:ciente|por dentro)\b|"
+    r"\bja (?:sei|sabia|conheco|entendi|li)\b(?! (?:que|gente|alguem|quem|uma?|pessoas?)\b)|\bja me explicaram\b")
+_NAO_PRECISA_EXPLICAR = re.compile(
+    r"\bnao (?:precisa|carece)(?: (?:me |de )*explica\w*|(?= (?:nao|mais|obrigad[oa]|moc[ao]|doutora?|dra?|senhora?|ja)\b)|$)|"
+    r"\bnao (?:ha|tem) necessidade\b|\bnao quero (?:a )?explica\w*|\bpode pular\b")
+_ACEITA_A_EXPLICACAO = re.compile(r"^(?:sim+|s|claro|pode|quero|gostaria|com certeza|aham|uhum|ss)\b|\bpode (?:falar|mandar)\b")
+_AINDA_QUER_A_EXPLICACAO = re.compile(
+    r"\b(?:mais ou menos|um pouco|por cima|alguma coisa|algumas? coisas?)\b|\bnao (?:sei|entendi|entendo|sabia)\b|"
+    r"\bexpli(?:ca(?:r|cao)?|que)\b|\b(?:pode sim|(?:quero|queria) (?:entender|saber (?:mais|melhor|como)))\b|"
+    r"\bpode (?:falar|mandar)\b")
+# Depois da dispensa, o lead volta atrás. "Pode explicar" logo depois da pergunta dos honorários é dos honorários.
+_PEDE_A_EXPLICACAO = re.compile(
+    r"\bcomo (?:e )?(?:que )?(?:isso |ele )?funciona(?:$| (?:isso|mesmo|(?:o|esse|este) (?:beneficio|auxilio|bpc|loas))\b)|"
+    r"\bnao entendi\b|\bo que (?:e|seria) (?:\w+ )?(?:beneficio|auxilio|bpc|loas)\b|\bna verdade\b.{0,25}\bexpli(?:ca|que)")
+_PEDE_PARA_EXPLICAR = re.compile(r"\b(?:me|pode(?:ria)?(?: me)?|quero que|queria que|por favor) expli(?:ca|que|car)\b|"
+                                 r"(?:^|\bentao )explica\b")
+
+
+def _dispensou_a_explicacao(entrada: Entrada) -> bool:
+    """O lead já conhece o benefício e dispensou a explicação, agora ou ao responder o convite do histórico. Deixa de valer
+    se ele aceita o convite ou volta a pedir a explicação."""
+    dispensou, convidado, dos_honorarios = False, False, False
+    conversa = [(str(m.get("autor") or ""), str(m.get("texto") or "")) for m in entrada.historico or []]
+    for autor, texto in conversa + [("lead", str(t or "")) for t in entrada.novas or []]:
+        if autor != "lead":
+            if perguntas := _PERGUNTA.findall(texto):
+                ultima = normalizar_texto(perguntas[-1])
+                dos_honorarios = bool(_FALA_DE_HONORARIOS.search(ultima))
+                convidado = bool(_PERGUNTOU_SE_PODE_EXPLICAR.search(ultima)) and not dos_honorarios
+            continue
+        fala = normalizar_texto(texto)
+        nao_precisa = convidado and bool(_NAO_PRECISA_EXPLICAR.search(fala))
+        aceita = convidado and not nao_precisa and bool(_ACEITA_A_EXPLICACAO.search(fala))
+        if nao_precisa or _JA_SABE_COMO_FUNCIONA.search(fala) or (
+                convidado and not aceita and _JA_SABE_EM_RESPOSTA.search(fala)):
+            dispensou = not _AINDA_QUER_A_EXPLICACAO.search(_NAO_PRECISA_EXPLICAR.sub(" ", fala))
+        elif aceita or _PEDE_A_EXPLICACAO.search(fala) or (not dos_honorarios and _PEDE_PARA_EXPLICAR.search(fala)):
+            dispensou = False
+    return dispensou
+
 
 # 18/12 (Cleyton 76ce1585): "não foi acidente, foi problema na coluna", "não sei" se veio do trabalho, e a IA foi até a
 # coleta do contrato. Doença do trabalho segue; sem acidente e sem ligação com o trabalho, desqualifica (regra do dono).
@@ -15195,6 +15436,75 @@ def _falta_para_o_closer(entrada: Entrada, saida: Saida, produto: Any, etapa: st
     return _falta_para_o_closer_bpc(entrada, saida, produto) if etapa == "sdr" else None
 
 
+# 20/12 (Elson e65fd493, Hugo ff0d46bb): "Só quero saber se ele tem direito" com tudo respondido recebeu "quem decide é o
+# INSS", e "me falaram que eu não tinha direito" recebeu só "qual é o seu nome?". O prompt proíbe avaliar a chance e não
+# dizia o que responder no lugar.
+_PERGUNTOU_SE_TEM_DIREITO = re.compile(
+    r"\b(?:se|sera) (?:\w+ ){0,4}?(?:tenho|tem|teria|temos|da) (?:\w+ ){0,2}?(?:direitos?|chances?)\b|"
+    r"\b(?:falaram|disseram|falou|disse)(?: \w+){0,2}? que (?:\w+ ){0,2}?nao (?:tenho|tem|tinha|teria) direitos?\b|"
+    r"\b(?:tenho|tem) direitos? ne\b|"
+    r"\b(?:se|sera que) (?!voces?\b|vcs?\b)(?:\w+ ){0,2}?(?:consigo|consegue|conseguiria) (?:\w+ ){0,2}?"
+    r"(?:beneficio|bpc|loas|auxilio)\b|"
+    r"\bse (?:tem|existe) (?:\w+ ){1,4}?que (?:ganha|recebe|tem direito)\b")
+_TEM_DIREITO_COM_INTERROGACAO = re.compile(r"\b(?:tenho|tem|teria|temos|da) (?:\w+ ){0,2}?(?:direitos?|chances?)\b")
+# Revisão de 20/12: "tenho direito à aposentadoria?", "vocês têm direito a quantos por cento?" e "meu pai tem direito a
+# pensão?" recebiam "conseguimos ajudar nesse caso". A linha é só do benefício do produto e de quem vai receber.
+_DIREITO_DE_OUTRA_COISA = re.compile(
+    r"\baposent\w*|\b(?:voces?|vcs?|advogad\w*|escritorio|inss|empresa|patrao) (?:\w+ )?(?:tem|teria\w*) (?:\w+ )?direito|"
+    r"\b(?:direitos?|chances?|consigo|consegue|conseguiria) (?:\w+ ){0,3}?(?:pensao|seguro|licenca|ferias|fgts|rescis\w*|"
+    r"indeniz\w*|pis|dpvat|bolsa|decimo|auxilio (?:doenca|reclusao)|quant[oa]s?|por cento|retroativ\w*)\b|"
+    r"\bdireito de (?:me |se )?(?!receber|ganhar|ter|pedir|entrar|solicitar|requerer|dar)\w+r\b")
+_DIREITO_DE_OUTRO_PRODUTO = {     # a família é do BPC?
+    e_bpc: re.compile(rf"\b(?:direitos?|chances?|consig\w*|consegu\w*) (?:\w+ ){{0,3}}?(?:{outros}|maternidade)\b")
+    for e_bpc, outros in ((True, "auxilio acidente"), (False, "bpc|loas"))}
+_QUEM_E_PARENTE = (r"(filh[oa]s?|net[oa]|crianca|bebe|menin[oa]|enteado|pai|mae|espos[oa]|marido|mulher|companheir[oa]|"
+                   r"irma|irmao|sogr[oa]|ti[oa]|sobrinh[oa]|av[oh]|prim[oa]|amig[oa]|vizinh[oa]|cunhad[oa])")
+_DIREITO_DE_UM_PARENTE = re.compile(
+    rf"\b(?:meus?|minhas?) {_QUEM_E_PARENTE}(?: (?!que\b)\w+){{0,2}}? (?:tem|teria|tinha|consegue|conseguiria)\b|"
+    rf"\bdireito (?:pra|para|pro) (?:o |a )?(?:meu|minha) {_QUEM_E_PARENTE}\b")
+_PARENTE_DA_RELACAO = {"filho": r"filh|net|crianca|bebe|menin|enteado", "pai_mae": r"pai|mae",
+                       "conjuge": r"espos|marido|mulher|companheir"}
+_LADO_DIREITO = re.compile(r"\b(?:lado|pe|braco|joelho|olho|ombro|dedo|tornozelo|punho|pulso|quadril|ouvido) direito\b")
+ORIENTACAO_TEM_DIREITO_PRONTO = (
+    "O lead quer saber se tem direito, e a qualificação está completa, sem nada que impeça. Responda primeiro, em 1 frase: "
+    "pelo que ele contou, vocês conseguem ajudar nesse caso. Não prometa resultado nem responda só que quem decide é o "
+    "INSS. Depois convide para a explicação do benefício, como manda o roteiro.")
+ORIENTACAO_TEM_DIREITO_FALTANDO = (
+    "O lead quer saber se tem direito (ou disseram a ele que não tem). Responda primeiro, em 1 frase ligada ao que ele "
+    "contou: a situação dele pode dar direito, e é isso que vocês vão ver com as próximas perguntas. Não afirme que ele tem "
+    "direito nem responda só que quem decide é o INSS. Depois faça a próxima pergunta do roteiro.")
+
+
+def _e_de_outra_pessoa(entrada: Entrada, fala: str, produto: Any, fatos: dict[str, Any]) -> bool:
+    """"Meu pai tem direito?" quando o benefício da ficha não é o do pai."""
+    if not (achado := _DIREITO_DE_UM_PARENTE.search(fala)):
+        return False
+    if not _e_bpc(_familia(produto)):
+        return not _fala_do_acidente_de_um_parente(entrada)
+    relacao = str(fatos.get("beneficiario_relacao") or "")
+    parente = achado.group(1) or achado.group(2)
+    return relacao not in ("", "outro") and not re.match(_PARENTE_DA_RELACAO.get(relacao, "$"), parente)
+
+
+def _linha_do_tem_direito(entrada: Entrada, saida: Saida, produto: Any, etapa: str) -> str | None:
+    """O que responder a "tenho direito?" na qualificação. Com motivo de desqualificar (ou dúvida dele), nenhuma linha."""
+    if etapa not in ("sdr", "periododegraca") or _familia(produto) not in _FAMILIAS_COM_PROXIMO_PASSO \
+            or _faixa_da_renda_bpc(produto, saida.fatos_depois) in ("gastos", "acima"):
+        return None
+    frases = re.findall(r"[^.!?\n]+[.!?]*", "\n".join(str(t or "") for t in entrada.novas or []
+                                                      if not str(t or "").lstrip().startswith("[")))
+    perguntas = [n for f in frases if _PERGUNTOU_SE_TEM_DIREITO.search(n := _LADO_DIREITO.sub(" ", normalizar_texto(f)))
+                 or ("?" in f and _TEM_DIREITO_COM_INTERROGACAO.search(n))]
+    de_fora = _DIREITO_DE_OUTRO_PRODUTO[_e_bpc(_familia(produto))]
+    if not any(not _DIREITO_DE_OUTRA_COISA.search(n) and not de_fora.search(n)
+               and not _e_de_outra_pessoa(entrada, n, produto, saida.fatos_depois) for n in perguntas):
+        return None
+    falta = _falta_para_o_closer(entrada, saida, produto, etapa)
+    if falta is None:
+        return None
+    return ORIENTACAO_TEM_DIREITO_FALTANDO if falta else ORIENTACAO_TEM_DIREITO_PRONTO
+
+
 def _falta_para_o_closer_auxilio(entrada: Entrada, saida: Saida, produto: Any, etapa: str) -> str | None:
     fatos = saida.fatos_depois
     if _doenca_sem_acidente(entrada):
@@ -15243,10 +15553,23 @@ def _falta_para_o_closer_auxilio(entrada: Entrada, saida: Saida, produto: Any, e
     return _falta_do_advogado(entrada, saida)
 
 
+def _laudo_ou_cadunico_faltando(entrada: Entrada, fatos: dict[str, Any]) -> str | None:
+    """Elson 68280ae0 e fb00810e: faltavam o laudo e o CadÚnico. Uma vez cada, e a resposta nunca impede de seguir."""
+    conversa = normalizar_texto(" ".join([*(str(m.get("texto") or "") for m in entrada.historico or []),
+                                          *map(str, entrada.novas or [])]))
+    idade = _numero(fatos.get("beneficiario_idade"))
+    if fatos.get("condicao_saude") not in (None, "") and (idade is None or idade < 65) \
+            and not re.search(r"\blaudo\w*|\brelatorio\w*", conversa):
+        return PERGUNTA_DO_LAUDO
+    return None if _FALA_DE_CADUNICO.search(conversa) else PERGUNTA_DO_CADUNICO
+
+
 def _falta_para_o_closer_bpc(entrada: Entrada, saida: Saida, produto: Any) -> str | None:
     fatos = saida.fatos_depois
+    # Renda alta nunca é convidada daqui, mas com os gastos já conversados o laudo e o CadÚnico ainda são perguntados.
+    renda_alta = _faixa_da_renda_bpc(produto, fatos) in ("gastos", "acima")
     if (_bpc_para_equipe(produto, fatos) or _fechamento_futuro_bpc(produto, fatos) or _crianca_longe_dos_pais(fatos)
-            or _faixa_da_renda_bpc(produto, fatos) in ("gastos", "acima")
+            or (renda_alta and not _gastos_ja_resolvidos(entrada, produto, fatos))
             or str(fatos.get("pedido_bpc") or "") == "na_justica"
             or fatos.get("recebe_beneficio") in ("auxilio_doenca", "outro")
             or (fatos.get("beneficiario_idade") in (None, "") and fatos.get("condicao_saude") in (None, ""))):
@@ -15263,15 +15586,11 @@ def _falta_para_o_closer_bpc(entrada: Entrada, saida: Saida, produto: Any) -> st
                 return PERGUNTA_RENDA_DO_MES
     if _falta_pedido_bpc(produto, fatos, entrada):
         return PERGUNTA_DO_PEDIDO_BPC
-    conversa = normalizar_texto(" ".join([*(str(m.get("texto") or "") for m in entrada.historico or []),
-                                          *map(str, entrada.novas or [])]))
+    if falta := _laudo_ou_cadunico_faltando(entrada, fatos):
+        return falta
+    if renda_alta:
+        return None
     idade = _numero(fatos.get("beneficiario_idade"))
-    # Elson 68280ae0 e fb00810e: faltavam o laudo e o CadÚnico. Uma vez cada, e a resposta nunca impede de seguir.
-    if fatos.get("condicao_saude") not in (None, "") and (idade is None or idade < 65) \
-            and not re.search(r"\blaudo\w*|\brelatorio\w*", conversa):
-        return PERGUNTA_DO_LAUDO
-    if not _FALA_DE_CADUNICO.search(conversa):
-        return PERGUNTA_DO_CADUNICO
     advogado = _falta_do_advogado(entrada, saida)
     if advogado == "" and str(fatos.get("beneficiario_relacao") or "") == "outro" and (idade is None or idade < 18):
         return None                      # quem assina pela criança ainda precisa ser confirmado (roteiro)
@@ -15372,7 +15691,8 @@ def _proximo_passo_do_closer(entrada: Entrada, saida: Saida, produto: Any,
             return PERGUNTA_DA_COLETA
         return _uma_vez(entrada, PERGUNTA_DA_FICHA)
     # No Pedido em Análise e no BPC Suspenso o lead já tem o pedido: o Closer explica o trabalho, não o benefício.
-    explicado = _familia(produto) in ("pedido_em_analise", "reativacao_bpc") or ja(_PERGUNTOU_SE_ENTENDEU_O_BENEFICIO) or _a_casa_mostrou(da_casa, _EXPLICACAO_NO_NOME)
+    explicado = _familia(produto) in ("pedido_em_analise", "reativacao_bpc") or ja(_PERGUNTOU_SE_ENTENDEU_O_BENEFICIO) or _a_casa_mostrou(da_casa, _EXPLICACAO_NO_NOME) \
+        or _dispensou_a_explicacao(entrada)
     if not explicado and not ja(_PERGUNTOU_SE_PODE_EXPLICAR):
         return "Posso te explicar como funciona o benefício?"
     if not explicado and not _PEDE_O_PRECO.search(novas) and not any(_EXPLICOU_O_BENEFICIO.search(normalizar_texto(t))
@@ -15685,7 +16005,7 @@ def _midia_do_closer_faltando(entrada: Entrada, falta: Any, textos: str = "") ->
     pergunta = normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico)))
     novas = normalizar_texto(" ".join(entrada.novas))
     honorarios = falta(_NOME_DOS_HONORARIOS)
-    explicacao = falta(_NOME_DA_EXPLICACAO)
+    explicacao = falta(_NOME_DA_EXPLICACAO) and not _dispensou_a_explicacao(entrada)
     tem_honorarios_no_roteiro = bool(_urls_do_roteiro(entrada, _todas_as_urls(entrada), re.compile(_NOME_DOS_HONORARIOS)))
     if honorarios and re.search(_NOME_DOS_HONORARIOS, pergunta):
         return ("O lead respondeu à pergunta dos honorários: mande o áudio de honorários do roteiro (o link exato, "
@@ -15876,7 +16196,7 @@ def _com_audio_da_explicacao(entrada: Entrada, saida: Saida, mensagens: list[dic
     explicou"). Na 2ª insistência o motor põe o áudio do roteiro antes do texto, uma vez."""
     from app.cerebro import catalogo
 
-    if _honorarios_apresentados(entrada, mensagens):
+    if _honorarios_apresentados(entrada, mensagens) or _dispensou_a_explicacao(entrada):
         return mensagens
     na_resposta = {catalogo.normalizar_url(str(m.get("url") or "")) for m in mensagens if m.get("tipo") == "midia"}
     for chave, valor in (entrada.midias_roteiro or {}).items():
@@ -16206,3 +16526,8 @@ def _texto_da_analise(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list
     if not any(re.search(r"\bequipe\b", normalizar_texto(str(m.get("texto") or ""))) for m in ficam):
         ficam.append({"tipo": "texto", "texto": _texto_fixo(entrada, "analise_manual")})
     return ficam
+
+
+def _avisa_que_a_equipe_olha(entrada: Entrada, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """_texto_da_analise sem o "tá bom?" do fim: na pausa os balões com pergunta saem, e o aviso ia junto (292965f6)."""
+    return [{**m, "texto": re.sub(r",?\s*t[áa] bom\?\s*$", ".", str(m["texto"]))} for m in _texto_da_analise(entrada, mensagens)]
