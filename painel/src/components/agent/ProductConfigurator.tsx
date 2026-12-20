@@ -28,7 +28,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { Slider } from "@/components/ui/slider";
-import { api, enviar } from "@/api";
+import { api, enviar, rotaEmNovaAba } from "@/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQueryClient } from "@tanstack/react-query";
 import { ROLE_META, ROLE_ORDER, ALL_ROLES_ORDERED, AgentRole, roleSortIndex } from "@/hooks/useProducts";
@@ -3127,7 +3127,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                 <section key={t} className="ag-cartao fu-guia-extra">
                   <span className="fge-ic">{ic}</span>
                   <div className="fge-txt"><small>{olho}</small><b>{t}</b><span>{d}</span></div>
-                  <a className="ag-btn borda peq" href={rota} target="_blank" rel="noreferrer">{b}</a>
+                  <a className="ag-btn borda peq" href={rotaEmNovaAba(rota)} target="_blank" rel="noreferrer">{b}</a>
                 </section>
               ))}
             </div>
@@ -3509,7 +3509,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                             </Button>
                             {waSyncError.tipo === "atencao" && (
                               // Sem número: leva a Canais de atendimento numa aba nova (a ativação fica salva como rascunho aqui).
-                              <Button type="button" size="sm" variant="outline" onClick={() => window.open("/minha-conta/canais", "_blank", "noopener")}>
+                              <Button type="button" size="sm" variant="outline" onClick={() => window.open(rotaEmNovaAba("/minha-conta/canais"), "_blank", "noopener")}>
                                 <MessageSquare className="size-3.5 mr-1.5" />Conectar um número
                               </Button>
                             )}

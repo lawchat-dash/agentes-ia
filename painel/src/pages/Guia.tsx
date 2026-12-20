@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import {
   ArrowLeft, ArrowRight, Bot, Check, Clock, Copy, Eye, Hand, Home, LifeBuoy, Lock, MessageCircle, Play, RefreshCw, RotateCcw, Tag, Workflow,
 } from "lucide-react";
-import { api, enviar, formatarTelefone } from "@/api";
+import { api, enviar, formatarTelefone, rotaEmNovaAba } from "@/api";
 import { useCarregar } from "@/componentes/ui";
 import { useSessao } from "@/sessao";
 import { VideoDoPasso } from "@/components/dashboard/VideoDoPasso";
@@ -324,8 +324,8 @@ export default function Guia() {
                 <b>{conexao ? "Conecte o número na aba dos Canais que abriu" : "Clique no botão para abrir a tela de conectar o número"}</b>
                 <span className="g-cta-sub">{conexao ? "Não achou a aba? Clique em Abrir de novo. Este guia continua aqui." : "A conexão do WhatsApp é feita na tela Canais de atendimento. Ela abre numa aba nova e este guia continua aqui."}</span></div>
               {conexao
-                ? <a className="g-btn g-borda" href="/minha-conta/canais" target="_blank" rel="noreferrer"><ArrowRight size={14} />Abrir de novo</a>
-                : <a className="g-btn g-verde" href="/minha-conta/canais" target="_blank" rel="noreferrer" onClick={() => setConexao(true)}>Abrir tela de conectar <ArrowRight size={16} /></a>}
+                ? <a className="g-btn g-borda" href={rotaEmNovaAba("/minha-conta/canais")} target="_blank" rel="noreferrer"><ArrowRight size={14} />Abrir de novo</a>
+                : <a className="g-btn g-verde" href={rotaEmNovaAba("/minha-conta/canais")} target="_blank" rel="noreferrer" onClick={() => setConexao(true)}>Abrir tela de conectar <ArrowRight size={16} /></a>}
             </div>
             <ol className="g-cta-passos">
               <li className={conexao ? "ok" : "agora"}><span>{conexao ? <Check size={13} /> : 1}</span><div><b>Abrir os Canais</b><small>pelo botão acima</small></div></li>
@@ -409,8 +409,8 @@ export default function Guia() {
               <b>{crmAberto ? "Crie as 6 colunas lá, na ordem abaixo" : "Crie o CRM com as 6 colunas da IA"}</b>
               <span className="g-cta-sub">{crmAberto ? "Depois volte para esta aba e clique em Conferir o CRM." : "Abre a tela de painéis do CRM numa aba nova. Este guia continua aberto aqui."}</span></div>
             {crmAberto
-              ? <a className="g-btn g-borda" href="/crm/paineis" target="_blank" rel="noreferrer"><ArrowRight size={14} />Abrir de novo</a>
-              : <a className="g-btn g-verde" href="/crm/paineis" target="_blank" rel="noreferrer" onClick={() => setCrmAberto(true)}>Criar CRM <ArrowRight size={16} /></a>}
+              ? <a className="g-btn g-borda" href={rotaEmNovaAba("/crm/paineis")} target="_blank" rel="noreferrer"><ArrowRight size={14} />Abrir de novo</a>
+              : <a className="g-btn g-verde" href={rotaEmNovaAba("/crm/paineis")} target="_blank" rel="noreferrer" onClick={() => setCrmAberto(true)}>Criar CRM <ArrowRight size={16} /></a>}
           </section>
         </div>
         <div className="g-split3b crm">
@@ -611,7 +611,7 @@ export default function Guia() {
         <div className="g-marca"><img className="g-ic" src={iconeLawChat} alt="" /><img className="g-esc" src={escritaLawChat} alt="LawChat" /></div>
         <div className="g-menu"><span className="g-item"><Home size={16} />Guia de ativação</span></div>
         <div className="g-dir">
-          <a className="g-pilula" href="/ajuda" target="_blank" rel="noreferrer"><LifeBuoy size={15} />Ajuda</a>
+          <a className="g-pilula" href={rotaEmNovaAba("/ajuda")} target="_blank" rel="noreferrer"><LifeBuoy size={15} />Ajuda</a>
           <button type="button" className="g-pilula" onClick={sairDepois} title="O guia continua de onde você parou">Continuar depois</button>        </div>
       </nav></div>
 
@@ -653,7 +653,7 @@ export default function Guia() {
 
       {modalCrm && (
         <ModalCrmPasso inicial="marcar" aoFechar={() => setModalCrm(false)} aoSalvar={() => { void recarregarGuia(); }}
-          aoAbrirCrm={() => { setCrmAberto(true); window.open("/crm/paineis", "_blank", "noopener"); }} />
+          aoAbrirCrm={() => { setCrmAberto(true); window.open(rotaEmNovaAba("/crm/paineis"), "_blank", "noopener"); }} />
       )}
     </div>
   );
