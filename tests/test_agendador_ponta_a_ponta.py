@@ -435,3 +435,26 @@ async def test_uma_resposta_conta_so_para_a_ultima_mensagem(mundo):
     assert await repo.marcar_respondeu(esc, "5511988887777", AGORA() + timedelta(seconds=9)) == 0
     metricas = await repo.metricas(esc, AGORA() - timedelta(days=7))
     assert metricas["mensagens"]["responderam"] == 1 and metricas["resposta_por_passo"] == [{"passo": 3, "responderam": 1}]
+
+
+async def test_mensagem_avulsa_tambem_liga_o_webhook(mundo):
+    """20/12: escritório que só agenda avulsa nunca recebia a resposta do lead. Falha ao assinar não derruba o agendamento."""
+    h, ids = mundo["helena"], {"id_da_conta": mundo["conta"], "id_da_sessao": "s-comum"}
+    corpo = {**ids, "quando": (AGORA() + timedelta(hours=1)).isoformat(), "conteudo": {"tipo": "texto", "texto": "oi"}}
+
+    class Quebrada:
+        def __init__(self, helena):
+            self._h = helena
+
+        def __getattr__(self, nome):
+            return getattr(self._h, nome)
+
+        async def garantir_assinatura(self, *a, **k):
+            raise RuntimeError("corpo fora do formato")
+
+    ag, normal = mundo["ag"], mundo["ag"]._helena_por_token
+    ag._helena_por_token = lambda t, u: Quebrada(normal(t, u))
+    assert (await mundo["cliente"].post("/api/agendar", json=corpo)).status_code == 200
+    ag._helena_por_token = normal
+    assert (await mundo["cliente"].post("/api/agendar", json=corpo)).status_code == 200
+    assert sum(m == "POST" and p == "/core/v1/webhook/subscription" for m, p, _ in h.pedidos) == 1

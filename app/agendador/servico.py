@@ -225,6 +225,7 @@ class Agendador:
         item["id"] = gravado["ids"][0]
         nota = await self._anotar(escritorio["id"], destino.get("id_sessao_helena"),
                                   regras.nota_avulsa(item, agora, escritorio.get("fuso")))
+        await self.garantir_webhook(escritorio["id"])       # é por ele que a resposta do contato chega
         return {"ok": True, "item": _publico(item), "nota": nota}
 
     async def agendar_sequencia(self, escritorio: dict[str, Any], destino: dict[str, Any], id_sequencia: str, *,
@@ -435,7 +436,7 @@ class Agendador:
         try:
             feito = await (await self.helena(id_escritorio)).garantir_assinatura(url, nome=NOME_DO_WEBHOOK,
                                                                                 eventos=EVENTOS_DO_WEBHOOK)
-        except (ErroHelenaApi, ErroAcesso) as erro:
+        except Exception as erro:  # noqa: BLE001 (a mensagem já está gravada: um erro aqui faria a pessoa agendar em dobro)
             log.warning("agendador: não assinou o webhook de %s: %s", id_escritorio, erro)
             return None
         self._webhook_ok[id_escritorio] = agora
