@@ -206,6 +206,8 @@ export const useProduct = (id: string | undefined) => {
   return useQuery({
     queryKey: ["product", id],
     enabled: !!id,
+    // O editor copia este dado uma vez e salva tudo de volta: sempre busca ao abrir (ver isFetchedAfterMount lá).
+    refetchOnMount: "always",
     queryFn: async () => {
       // A API devolve o produto + etapas do agente criado + valores {{ }} já aplicados.
       const produto = await api<any>(`/produtos-ativados/${id}`).catch((e) => {
