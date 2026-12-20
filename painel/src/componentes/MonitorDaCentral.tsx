@@ -487,6 +487,14 @@ function PopupFollowup({ dados, erro, fechar, lugar, encaixado }: {
     return todos.filter((l) => (filtro === "todos" || (filtro === "concluidos" ? l.concluido : !l.concluido))
       && (!termo || `${l.nome} ${l.telefone ?? ""}`.toLowerCase().includes(termo)));
   }, [todos, filtro, busca]);
+  // 15 cartões por vez, como no Ao vivo: a fila pode ter 400 leads e redesenhava todos a cada busca e troca de aba.
+  const POR_VEZ = 15;
+  const [mostrar, setMostrar] = useState(POR_VEZ);
+  useEffect(() => setMostrar(POR_VEZ), [filtro, busca]);
+  const aoRolar = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollTop + el.clientHeight > el.scrollHeight - 240 && mostrar < leads.length) setMostrar((m) => m + POR_VEZ);
+  };
   const verChat = (l: LeadFollowup) => {
     pedirConversaNaCentral(l.id, l.nome);
     navegar(`/atendimento?lead=${encodeURIComponent(l.id)}`);
@@ -523,11 +531,11 @@ function PopupFollowup({ dados, erro, fechar, lugar, encaixado }: {
             <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar lead" />
             {busca && <button onClick={() => setBusca("")} aria-label="Limpar busca"><X size={13} /></button>}
           </label>
-          <div className="aov-mon-lista">
+          <div className="aov-mon-lista" onScroll={aoRolar}>
             {erro && <div className="aov-erro">{erro}</div>}
             {!dados && !erro && [0, 1, 2].map((i) => <div key={i} className="aov-mon-esqueleto" style={{ animationDelay: `${i * .12}s` }}><i /><i /><i /></div>)}
             {dados && !leads.length && <div className="aov-vazio">Nenhum lead em follow-up agora.</div>}
-            {leads.map((l, i) => (
+            {leads.slice(0, mostrar).map((l, i) => (
               <CartaoLead key={`${filtro}-${l.id}`} l={l} ordem={i} aoAbrir={() => verChat(l)}
                 etiquetas={l.concluido ? <span className="aov-tag t-concluido">Concluído</span> : <span className="aov-tag t-aberto">Aberto</span>}
                 rodape={l.concluido ? `Concluído ${haQuanto(l.concluido_em, agora)}` : `Última mensagem ${haQuanto(l.ultima_em, agora)}`}>
