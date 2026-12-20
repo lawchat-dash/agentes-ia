@@ -20,8 +20,8 @@ const ORDINAL = ["", "1ª", "2ª", "3ª", "4ª"];
 
 export function CartaoInteracao({ escritorio }: { escritorio: string | null | undefined }) {
   const [dias, setDias] = useState(7);
-  const { dados } = useCarregar<Interacao>(escritorio ? `/inicio/interacao?dias=${dias}` : null, [escritorio, dias]);
-  if (!dados) return null;
+  const { dados, erro } = useCarregar<Interacao>(escritorio ? `/inicio/interacao?dias=${dias}` : null, [escritorio, dias]);
+  if (!dados && !erro) return null;
   return (
     <section className="lc-ini-cartao lc-interacao" aria-label="Interação dos leads">
       <header className="lc-ini-cartao__cab">
@@ -34,6 +34,7 @@ export function CartaoInteracao({ escritorio }: { escritorio: string | null | un
           ))}
         </div>
       </header>
+      {!dados ? <p className="lc-ini-cartao__sub">{erro}</p> : <>
       <p className="lc-ini-cartao__sub">
         De <b>{dados.leads.toLocaleString("pt-BR")}</b> leads que a IA atendeu nos últimos {dados.dias} dias, quantos responderam a cada mensagem dela.
       </p>
@@ -63,6 +64,7 @@ export function CartaoInteracao({ escritorio }: { escritorio: string | null | un
           </dl>
         </div>
       )}
+      </>}
     </section>
   );
 }

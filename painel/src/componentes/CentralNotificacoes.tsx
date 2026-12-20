@@ -9,6 +9,7 @@ import {
 import { api, enviar, geracaoAtual, guardarResposta, ultimaResposta } from "../api";
 import BellToggle from "@/components/reactbits/BellToggle";
 import { pedirConversaNaCentral } from "./camadaLawChat";
+import { useSessao } from "../sessao";
 import "./centralNotificacoes.css";
 
 /*
@@ -35,7 +36,8 @@ interface Alerta {
   id: string; tipo: "saldo_acabou" | "saldo_acabando" | "numero_desconectado" | "numero_parado" | string;
   titulo: string; detalhe: string; momento: string; acao: { rotulo: string; destino: string } | null;
 }
-interface Resposta { itens: Notificacao[]; nao_lidas: number; lido_ate: string | null; agora: string; alertas?: Alerta[] }
+/** `precisam`: todos os da semana que ainda pedem ação (podem não estar entre os `itens`, que são os mais recentes). */
+interface Resposta { itens: Notificacao[]; precisam?: Notificacao[]; nao_lidas: number; lido_ate: string | null; agora: string; alertas?: Alerta[] }
 
 const INTERVALO_MS = 45_000;
 const CAMINHO_SINO = "/central-notificacoes?limite=30";
@@ -106,6 +108,7 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
   escritorio: string; erros?: number; mostrarErros?: boolean;
 }) {
   const navegar = useNavigate();
+  const { podeGerir } = useSessao();
   // Abre com a cópia guardada (pré-carga da abertura ou abertura anterior) e confere com o servidor logo em seguida.
   const [dados, setDados] = useState<Resposta | null>(() => ultimaResposta<Resposta>(CAMINHO_SINO) ?? null);
   const [aberto, setAberto] = useState(false);
@@ -118,10 +121,14 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
   const painelRef = useRef<HTMLDivElement>(null);
   const [posicao, setPosicao] = useState<{ top: number; right: number } | null>(null);
 
+  const contaAtual = useRef(escritorio);
+  contaAtual.current = escritorio;
   const carregar = useCallback(async () => {
     const geracao = geracaoAtual();
+    const conta = contaAtual.current;
     try {
       const r = await api<Resposta>(CAMINHO_SINO);
+      if (conta !== contaAtual.current) return;             // a equipe LawChat trocou de conta: este é o sino da anterior
       guardarResposta(CAMINHO_SINO, r, geracao);
       setDados(r);
     } catch { /* sino fica como estava */ }
@@ -170,14 +177,15 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
   const selo = naoLidas + errosVisiveis;
   const todas = verCompleta && completa ? completa : dados?.itens ?? [];
   const alertas = dados?.alertas ?? [];
-  const pedidos = (dados?.itens ?? []).filter((i) => i.precisa);
+  const pedidos = dados?.precisam ?? (dados?.itens ?? []).filter((i) => i.precisa);
   const qtdPrecisa = alertas.length + pedidos.length;
 
   const marcarTodas = async () => {
     setMarcando(true);
     try {
       await enviar("/central-notificacoes/lidas", { ate: dados?.agora ?? null });
-      setDados((d) => (d ? { ...d, nao_lidas: 0, itens: d.itens.map((i) => ({ ...i, lida: true })) } : d));
+      const lidas = (l: Notificacao[]) => l.map((i) => ({ ...i, lida: true }));
+      setDados((d) => (d ? { ...d, nao_lidas: 0, itens: lidas(d.itens), precisam: d.precisam && lidas(d.precisam) } : d));
       setCompleta((c) => (c ? c.map((i) => ({ ...i, lida: true })) : c));
     } catch { /* tenta de novo no próximo clique */ } finally { setMarcando(false); }
   };
@@ -189,6 +197,8 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
     navegar(`/atendimento?lead=${encodeURIComponent(n.id_lead)}`);
   };
   const ir = (destino: string) => { setAberto(false); navegar(destino); };
+  // O atendente não tem a tela Central de notificações nem a de Avisos (o clique caía no Painel inicial): a lista
+  // completa abre aqui mesmo.
   const verCentral = async () => {
     setAba("todas"); setVerCompleta(true);
     try { const r = await api<Resposta>(CAMINHO_COMPLETA); setCompleta(r.itens); } catch { setVerCompleta(false); }
@@ -309,9 +319,9 @@ export function CentralNotificacoes({ escritorio, erros = 0, mostrarErros = fals
                 {verCompleta && aba === "todas" ? (
                   <button type="button" className="cn-rod-link" onClick={() => setVerCompleta(false)}>Ver só as recentes</button>
                 ) : (
-                  <button type="button" className="cn-rod-link" onClick={() => ir("/ferramentas/notificacoes")}>Ver central <ArrowRight /></button>
+                  <button type="button" className="cn-rod-link" onClick={() => (podeGerir ? ir("/ferramentas/notificacoes") : void verCentral())}>Ver central <ArrowRight /></button>
                 )}
-                <button type="button" className="cn-rod-config" onClick={() => ir("/avisos")}><Settings />Configurar</button>
+                {podeGerir && <button type="button" className="cn-rod-config" onClick={() => ir("/avisos")}><Settings />Configurar</button>}
               </div>
             </motion.div>
           )}

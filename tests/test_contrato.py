@@ -213,3 +213,13 @@ def test_variavel_com_espaco_no_nome_vai_como_no_modelo():
     assert [x["variavel"] for x in item["mapeamento"]] == [" Estado", "NOME"]
     variaveis = dict(cdados.montar_variaveis({"estado": "SP", "nome": "Maria"}, item["mapeamento"], datetime.now()))
     assert variaveis[" Estado"] == "SP" and variaveis["NOME"] == "Maria"
+
+
+def test_modelo_sem_variavel_ligada_nao_ganha_o_mapeamento_padrao():
+    """O padrão só entra quando 'mapeamento' não vem; lista vazia fica vazia, e a geração continua com o padrão."""
+    from app.contrato import modelos as cmodelos
+    assert cmodelos.normalizar({"id_modelo": "m1", "mapeamento": []})["mapeamento"] == []
+    for sem in ({"id_modelo": "m1"}, {"id_modelo": "m1", "mapeamento": None}):
+        assert len(cmodelos.normalizar(sem)["mapeamento"]) == len(cdados.MAPEAMENTO_PADRAO)
+    agora = datetime(2026, 12, 20)
+    assert cdados.montar_variaveis({"nome": "Maria"}, [], agora) == cdados.montar_variaveis({"nome": "Maria"}, cdados.MAPEAMENTO_PADRAO, agora)

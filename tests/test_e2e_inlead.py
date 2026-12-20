@@ -250,3 +250,135 @@ async def test_lead_importado_do_n8n_sem_mensagem_e_ja_era_lead(e2e: Cenario, he
     assert r["feito"] == "ja_era_lead" and r["id_lead"] == lead.id
     assert not [c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]
     assert not e2e.pedidos("etapa")
+
+
+async def test_reenvio_do_quiz_vale_quando_a_primeira_vez_falhou(e2e: Cenario, helena_abre_sessao, monkeypatch):
+    """20/12: a 1ª vez caiu (banco) e devolveu erro; o reenvio da Inlead era tratado como repetido e o lead nunca era chamado."""
+    from app import inlead
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Em que ano foi o acidente?")
+    id_link = await _link(e2e)
+    original, caiu = type(e2e.atendimento)._receber_do_escritorio, []
+
+    async def receber(self, escritorio, evento, *a):
+        if not caiu:
+            caiu.append(1)
+            raise TimeoutError("banco ocupado")
+        return await original(self, escritorio, evento, *a)
+    monkeypatch.setattr(type(e2e.atendimento), "_receber_do_escritorio", receber)
+    with pytest.raises(TimeoutError):
+        await e2e.http.post(f"/webhook/inlead/{id_link}?segredo={inlead.segredo_do_link(id_link)}", json=_quiz(e2e, "Re1nv0"))
+    feito = await _postar(e2e, id_link, _quiz(e2e, "Re1nv0"))
+    assert feito["feito"] == "iniciado"
+    assert (await _postar(e2e, id_link, _quiz(e2e, "Re1nv0")))["motivo"] == "repetido"     # começou: aí sim não repete
+    assert len([c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]) == 1
+
+
+async def _um_envio_so(e2e, id_link, code):
+    feito = await _postar(e2e, id_link, _quiz(e2e, code))
+    assert feito["feito"] == "iniciado", feito
+    await e2e.atendimento.retomar_pendentes()
+    await e2e.esperar()
+    assert len([c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]) == 1
+    assert not await e2e.pool.fetchval("select count(*) from agentesia_inlead_recebidos where id_link = $1::uuid and situacao = 'ja_era_lead'", id_link)
+
+
+async def test_reenvio_do_quiz_quando_caiu_depois_de_gravar_a_mensagem(e2e: Cenario, helena_abre_sessao, monkeypatch):
+    """A própria mensagem do formulário contava como "já conversou": o reenvio não chamava o lead."""
+    from app import inlead
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Em que ano foi o acidente?")
+    id_link = await _link(e2e)
+    classe = type(e2e.atendimento)
+    original, caiu = classe._marcar_resposta, []
+
+    async def marcar(self, *a):
+        if not caiu:
+            caiu.append(1)
+            raise TimeoutError("banco ocupado")
+        return await original(self, *a)
+    monkeypatch.setattr(classe, "_marcar_resposta", marcar)
+    with pytest.raises(TimeoutError):
+        await e2e.http.post(f"/webhook/inlead/{id_link}?segredo={inlead.segredo_do_link(id_link)}", json=_quiz(e2e, "Grv4da"))
+    await _um_envio_so(e2e, id_link, "Grv4da")
+
+
+@pytest.mark.parametrize("gravou", [False, True])
+async def test_reenvio_do_quiz_quando_o_servidor_morreu_no_meio(e2e: Cenario, helena_abre_sessao, monkeypatch, gravou):
+    from app import inlead
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Em que ano foi o acidente?")
+    id_link = await _link(e2e)
+    classe, nome = type(e2e.atendimento), "_marcar_resposta" if gravou else "_receber_do_escritorio"
+    original, caiu = getattr(classe, nome), []
+
+    class Morreu(BaseException):
+        pass
+
+    async def passo(self, *a):
+        if not caiu:
+            caiu.append(1)
+            raise Morreu
+        return await original(self, *a)
+    monkeypatch.setattr(classe, nome, passo)
+    with pytest.raises(BaseException):
+        await inlead.receber(e2e.atendimento, e2e.pool, id_link, _quiz(e2e, "M0rreu"))
+    assert (await _postar(e2e, id_link, _quiz(e2e, "M0rreu")))["motivo"] == "repetido"     # pode ainda estar rodando
+    await e2e.pool.execute("update agentesia_inlead_recebidos set recebido_em = now() - interval '3 minutes' where id_link = $1::uuid", id_link)
+    await _um_envio_so(e2e, id_link, "M0rreu")
+    assert (await _postar(e2e, id_link, _quiz(e2e, "M0rreu")))["motivo"] == "repetido"
+
+
+@pytest.mark.parametrize("onde, falha", [("depois_da_marca", "morreu"), ("depois_da_marca", "banco"), ("antes_da_marca", "morreu")])
+@pytest.mark.parametrize("reenvia", [True, False])
+async def test_quiz_que_caiu_no_meio_e_retomado_pela_varredura_chama_o_lead(e2e: Cenario, helena_abre_sessao, monkeypatch,
+                                                                           onde, falha, reenvia):
+    """A varredura roda antes do reenvio (deploy): o turno dela tem de conseguir abrir o atendimento. Antes o lead só era
+    ligado ao quiz no fim da recepção e a resposta ficava "lead sem atendimento aberto", para sempre."""
+    from app import inlead
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Em que ano foi o acidente?")
+    id_link = await _link(e2e)
+    classe = type(e2e.atendimento)
+    original, caiu = classe._marcar_resposta, []
+
+    class Morreu(BaseException):
+        pass
+
+    async def marcar(self, *a):
+        if not caiu:
+            caiu.append(1)
+            if onde == "depois_da_marca":
+                await original(self, *a)
+            raise Morreu() if falha == "morreu" else TimeoutError("banco ocupado")
+        return await original(self, *a)
+    monkeypatch.setattr(classe, "_marcar_resposta", marcar)
+    with pytest.raises(BaseException):
+        await inlead.receber(e2e.atendimento, e2e.pool, id_link, _quiz(e2e, "V4rred"))
+    if onde == "antes_da_marca":                         # quem retoma é o vigia (lead sem resposta)
+        await e2e.pool.execute("update agentesia_leads set responder_apos = now() where id = (select id_lead from "
+                               "agentesia_mensagens where id_externo like 'inlead:%' order by registrada_em desc limit 1)")
+    await e2e.pool.execute("update agentesia_leads set responder_apos = now() where responder_apos is not null")
+    await e2e.atendimento.retomar_pendentes()
+    await e2e.esperar()
+    if reenvia:
+        await e2e.pool.execute("update agentesia_inlead_recebidos set recebido_em = now() - interval '3 minutes' where id_link = $1::uuid", id_link)
+        await _postar(e2e, id_link, _quiz(e2e, "V4rred"))
+    assert len([c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]) == 1
+    linha = await e2e.pool.fetchrow("select situacao, id_lead from agentesia_inlead_recebidos where id_link = $1::uuid", id_link)
+    assert linha["situacao"] == "iniciado" and linha["id_lead"]
+
+
+async def test_reenvio_do_quiz_com_a_fala_da_ia_nao_entregue_tenta_de_novo(e2e: Cenario, helena_abre_sessao):
+    """Só fala entregue conta como conversa começada; sem ela o reenvio devolve a mensagem do quiz à fila."""
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Em que ano foi o acidente?")
+    id_link = await _link(e2e)
+    original = e2e.atendimento.helena.abrir_atendimento
+
+    async def fora(**_k):
+        from app.canal.helena import ErroHelena
+        raise ErroHelena("HTTP 500")
+    e2e.atendimento.helena.abrir_atendimento = fora
+    assert (await _postar(e2e, id_link, _quiz(e2e, "N4oEnt")))["feito"] == "iniciado"
+    e2e.atendimento.helena.abrir_atendimento = original
+    await e2e.pool.execute("update agentesia_inlead_recebidos set recebido_em = now() - interval '3 minutes' where id_link = $1::uuid", id_link)
+    assert (await _postar(e2e, id_link, _quiz(e2e, "N4oEnt")))["feito"] == "iniciado"
+    assert len([c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]) == 1
+    await e2e.pool.execute("update agentesia_inlead_recebidos set recebido_em = now() - interval '3 minutes' where id_link = $1::uuid", id_link)
+    assert (await _postar(e2e, id_link, _quiz(e2e, "N4oEnt")))["motivo"] == "repetido"

@@ -57,6 +57,9 @@ def detalhe_do_erro(erro: BaseException) -> dict[str, Any]:
 
 # Só cortesia, sem nada do caso: não muda a resposta que a IA já escreveu. "Sim", "não", número, pergunta com palavras e
 # mídia ficam de fora (podem responder o que a IA perguntou ou trazer fato novo).
+# (escritório, número) -> quando o "número que não está na conta" foi registrado pela última vez
+_NUMERO_DESCONHECIDO: dict[tuple[str, str], float] = {}
+
 _CORTESIA = re.compile(
     r"(?:ok+|okay|blz|beleza|ta|ta bom|ta certo|certo|entendi|entendido|combinado|show|perfeito|otimo|"
     r"obrigad[oa]s?|obg|brigad[oa]|muito obrigad[oa]|valeu|vlw|grat[oa]|gratidao|amem|deus abencoe|"
@@ -289,8 +292,16 @@ class Atendimento:
                                      chegada: tuple[float, datetime] | None = None) -> dict[str, Any]:
         canal = await self.repo.canal_por_numero(escritorio.id, evento.numero_canal or "")
         if not canal:
-            await self._evento(escritorio.id, None, None, "canal_nao_cadastrado", "aviso", "cadastro",
-                               "Mensagem em número que não é canal cadastrado.")
+            # 20/12: um registro por número por dia, com o número (antes era um por mensagem: 660 em 4 dias num escritório
+            # só, sem dizer qual número).
+            chave = (str(escritorio.id), evento.numero_canal or "")
+            relogio = time.monotonic()
+            if relogio - _NUMERO_DESCONHECIDO.get(chave, -86400.0) >= 86400.0:
+                if len(_NUMERO_DESCONHECIDO) >= 500:
+                    _NUMERO_DESCONHECIDO.clear()
+                _NUMERO_DESCONHECIDO[chave] = relogio
+                await self._evento(escritorio.id, None, None, "canal_nao_cadastrado", "aviso", "cadastro",
+                                   f"Mensagem no número {evento.numero_canal or 'sem identificação'}, que não está nos números da conta.")
             return {"feito": "ignorado", "motivo": "canal_nao_cadastrado"}
         if evento.classe == "api" and evento.id_externo and not evento.origem \
                 and await self.repo.mensagem_e_da_ia(escritorio.id, evento.id_externo):
@@ -359,6 +370,9 @@ class Atendimento:
         # Inlead no número oficial (17/12): o lead respondeu à mensagem aprovada; as respostas do quiz entram na
         # memória agora, logo antes desta mensagem, e o turno lê as duas.
         await self._formulario_do_modelo(lead)
+        if str(evento.id_externo or "").startswith("inlead:") and (pool := getattr(self.repo, "_pool", None)) is not None:
+            from app import inlead
+            await inlead.ligar_lead(pool, str(evento.id_externo), lead.id)
         id_mensagem = await self._gravar(lead, evento, "lead")
         if lead.id_sessao_helena:
             # Inlead (17/12, Gasparotto: Richard e Natália): o "Olá!" do quiz chegou antes da 1ª parte da IA e o
@@ -686,8 +700,11 @@ class Atendimento:
                 log.exception("falha ao registrar a leitura de mídia que falhou (%s)", id_mensagem)
 
     # Erros do banco que passam sozinhos (só-leitura do pooler, conexão caída): o turno é refeito, o lead não fica sem resposta.
+    # 20/12: pool cheio (BancoOcupado) e consulta que passou do prazo (TimeoutError do asyncpg) são do mesmo tipo: antes o
+    # turno virava erro definitivo, com a nota "a IA não respondeu", por um aperto de 5 s.
     ERROS_PASSAGEIROS_DO_BANCO = ("ReadOnlySQLTransactionError", "ConnectionDoesNotExistError", "CannotConnectNowError",
-                                  "TooManyConnectionsError", "ConnectionResetError", "InterfaceError")
+                                  "TooManyConnectionsError", "ConnectionResetError", "InterfaceError", "BancoOcupado",
+                                  "TimeoutError")
     TENTATIVAS_BANCO = 5
     ESPERA_BANCO_S = 60.0
 
@@ -1139,10 +1156,15 @@ class Atendimento:
                                if "/app/" in q.filename.replace("\\", "/")), None)
                 onde = f" em {q_arquivo}:{quadro.lineno} ({quadro.name})" if quadro and (
                     q_arquivo := quadro.filename.replace("\\", "/").split("/app/")[-1]) else ""
-                lead = await self.repo.lead(id_lead)
-                await self._evento(lead.id_escritorio if lead else None, id_lead, None, "erro_no_turno",
-                                   "critico", "lawchat",
-                                   f"Erro inesperado ao processar o turno: {type(erro).__name__}: {str(erro)[:200]}{onde}.")
+                try:
+                    lead = await self.repo.lead(id_lead)
+                    await self._evento(lead.id_escritorio if lead else None, id_lead, None, "erro_no_turno",
+                                       "critico", "lawchat",
+                                       f"Erro inesperado ao processar o turno: {type(erro).__name__}: {str(erro)[:200]}{onde}.")
+                except Exception:
+                    # Banco fora também para o evento: se a tarefa morresse aqui com um prazo já marcado (mensagem nova no
+                    # meio), a varredura pulava este lead ("tem prazo") e ele ficava sem resposta até o próximo reinício.
+                    log.exception("falha ao registrar o erro do lead %s", id_lead)
 
     async def aguardar_esperas(self) -> None:
         """Só para testes: espera todos os turnos agendados (e as notas em segundo plano) terminarem."""
@@ -1538,35 +1560,58 @@ class Atendimento:
                              erro: Exception) -> None:
         log.error("erro inesperado no turno %s do lead %s", id_turno, lead.id, exc_info=erro)
         nome = type(erro).__name__
-        if nome in self.ERROS_PASSAGEIROS_DO_BANCO and self._passageiros.get(lead.id, 0) < self.TENTATIVAS_BANCO:
+        partes_que_sairam = getattr(erro, "depois_do_envio", None)
+        # Depois do envio não há o que tentar de novo (a mensagem já foi respondida): é erro de verdade, com evento e nota.
+        if partes_que_sairam is None and nome in self.ERROS_PASSAGEIROS_DO_BANCO and self._passageiros.get(lead.id, 0) < self.TENTATIVAS_BANCO:
             # 09/12 (17:28-17:49): o banco ficou só-leitura uns 20 min e 5 leads ficaram sem resposta. Erro passageiro
             # do banco não descarta as mensagens: elas seguem esperando resposta e a IA tenta de novo em 1 minuto.
             self._passageiros[lead.id] = self._passageiros.get(lead.id, 0) + 1
             try:
                 await self.repo.fechar_turno(id_turno, situacao="erro", motivo=f"banco_passageiro:{nome}",
                                              etapa_depois=None, contexto=None, resposta=None)
+                if getattr(erro, "nada_saiu", False) and (devolver := getattr(self.repo, "devolver_do_turno", None)):
+                    # O erro veio depois de as mensagens entrarem no turno e antes do envio: sem devolver, a nova
+                    # tentativa não achava nada para responder e o lead ficava sem resposta, sem aviso nenhum.
+                    await devolver(id_turno)
+                    await self._marcar_resposta(lead.id, agora() + timedelta(seconds=self.ESPERA_BANCO_S))
             except Exception:
                 log.exception("banco ainda sem escrita ao fechar o turno %s", id_turno)
             self._agendar(lead.id, self.ESPERA_BANCO_S)
             return
-        self._passageiros.pop(lead.id, None)
         try:
             if chamadas := list(getattr(erro, "chamadas", None) or []):
                 await self.repo.gravar_chamadas(id_escritorio=escritorio.id, id_turno=id_turno, chamadas=chamadas)
                 self._consumo.somar(escritorio.id, sum(c.custo_usd or 0 for c in chamadas))
         except Exception:
             log.exception("falha ao gravar as chamadas do turno quebrado %s", id_turno)
+        # Cada passo no próprio try, o aviso primeiro: uma linha travada em marcar_no_turno engolia o evento e a nota.
         try:
-            await self.repo.marcar_no_turno(ids_lote, id_turno)
-            await self.repo.fechar_turno(id_turno, situacao="erro", motivo=f"erro_interno:{nome}", etapa_depois=None,
-                                         contexto=None, resposta=None)
             detalhe = detalhe_do_erro(erro)          # tipo, módulo, linha e status: a tela Execuções classifica
             await self.repo.gravar_eventos(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno, eventos=[{
                 "tipo": "erro_no_turno", "gravidade": "critico", "responsavel": "lawchat", "detalhe": detalhe,
-                "descricao": f"Erro inesperado no turno da IA ({nome}). O lead ficou sem resposta."}])
-            await self._nota_de_problema(escritorio, lead, "ia_nao_respondeu", f"erro interno: {nome}", inteiro=True)
+                "descricao": f"Erro inesperado no turno da IA ({nome}). " + (
+                    "A resposta saiu, mas o resto do turno (etapa, contrato, follow-up, passagem para a equipe) pode não "
+                    "ter sido gravado." if partes_que_sairam else "O lead ficou sem resposta.")}])
+        except Exception:
+            log.exception("falha ao registrar o evento do turno quebrado %s", id_turno)
+        await self._nota_de_problema(escritorio, lead, "turno_incompleto" if partes_que_sairam else "ia_nao_respondeu",
+                                     f"erro interno: {nome}", inteiro=True)      # nunca levanta
+        try:
+            await self.repo.fechar_turno(id_turno, situacao="erro", motivo=f"erro_interno:{nome}", etapa_depois=None,
+                                         contexto=None, resposta=None)
         except Exception:
             log.exception("falha ao fechar o turno quebrado %s", id_turno)
+        try:
+            await self.repo.marcar_no_turno(ids_lote, id_turno)
+            self._passageiros.pop(lead.id, None)
+        except Exception:
+            # As mensagens seguem na fila: com o prazo no banco a varredura recomeçaria um turno pago por minuto. Sem prazo,
+            # quem retoma é o vigia (lead sem resposta: no máximo 3 vezes, de 30 em 30 min, e depois avisa).
+            log.exception("falha ao tirar da fila as mensagens do turno quebrado %s", id_turno)
+            try:
+                await self._marcar_resposta(lead.id, None)
+            except Exception:
+                log.exception("falha ao tirar o prazo de resposta do lead %s", lead.id)
         self._descartes.pop(lead.id, None)
         self._falhas_ia.pop(lead.id, None)
 
@@ -1685,11 +1730,18 @@ class Atendimento:
         if pode_descartar:
             self._vistas_na_conferencia[id_turno] = {m.id for m in agora_pendentes}
         try:
-            return await self._gravar_e_enviar(escritorio, agente, lead, etapa, modo, entrada, saida, id_turno,
-                                               pronta_em=pronta_em)
-        except Exception:
+            feito = await self._gravar_e_enviar(escritorio, agente, lead, etapa, modo, entrada, saida, id_turno,
+                                                pronta_em=pronta_em)
+            # Só o turno que chegou ao fim zera a conta: zerando antes de gravar (onde o banco costuma falhar), o limite
+            # nunca chegava e o lead gerava um turno pago por minuto, sem fim e sem aviso.
+            self._passageiros.pop(id_lead, None)
+            return feito
+        except Exception as erro:
             if not saida.contexto.get("partes_entregues") and not saida.contexto.get("envio_feito"):
                 await self._desfazer_turno(escritorio, lead, id_turno, saida)
+                erro.nada_saiu = True                    # type: ignore[attr-defined]  (_turno_quebrou devolve as mensagens)
+            else:
+                erro.depois_do_envio = int(saida.contexto.get("partes_entregues") or 0)      # type: ignore[attr-defined]
             raise
         finally:
             self._vistas_na_conferencia.pop(id_turno, None)
@@ -1776,7 +1828,7 @@ class Atendimento:
                     campos.pop(chave, None)
         saida.contexto["envio_feito"] = True                 # daqui em diante o turno não é mais desfeito (B7)
         if campos:
-            await self.repo.atualizar_lead(lead.id, **campos)
+            await self._insistir(lambda: self.repo.atualizar_lead(lead.id, **campos))
         if trocou_etapa:
             # Histórico de trocas de etapa (quem trocou, de onde para onde e por quê), na central de eventos.
             catalogo_ctx = saida.contexto.get("catalogo") or {}
@@ -1849,8 +1901,23 @@ class Atendimento:
             passos.append(seguro("nota_dados_contrato", self._nota_dados_contrato(escritorio, agente, lead, saida)))
         with tempos.passo("pos_envio"):
             await _em_paralelo(*passos)              # cada um já se protege; no máximo 3 ao mesmo tempo
-        await self._fechar(id_turno, saida, saida.situacao, saida.motivo)
+        await self._insistir(lambda: self._fechar(id_turno, saida, saida.situacao, saida.motivo))
         return saida, False
+
+    ESPERAS_GRAVAR_S = (1.0, 4.0)
+
+    async def _insistir(self, gravar: Any) -> None:
+        """Gravação de depois do envio: um aperto do banco não pode perder a pausa, o contrato e o follow-up do turno.
+        Repete duas vezes (a reserva do lead segue renovada); não passou, o erro sobe e vira evento e nota."""
+        for espera in self.ESPERAS_GRAVAR_S:
+            try:
+                return await gravar()
+            except Exception as erro:
+                if type(erro).__name__ not in self.ERROS_PASSAGEIROS_DO_BANCO:
+                    raise
+                log.warning("banco falhou depois do envio (%s); tenta de novo em %.0f s", type(erro).__name__, espera)
+            await asyncio.sleep(espera)
+        await gravar()
 
     async def _renovar_reserva(self, id_lead: str) -> None:
         try:
@@ -2382,6 +2449,8 @@ class Atendimento:
         # Sem o código técnico no chat (o detalhe fica em Erros): a equipe só precisa saber o que fazer.
         "ia_nao_respondeu": "⚠️ A IA não conseguiu responder esta mensagem agora. O problema ficou registrado em Erros; "
                             "por favor, responda manualmente.",
+        "turno_incompleto": "⚠️ A resposta da IA saiu, mas o sistema falhou logo depois: a passagem para a equipe, o "
+                            "contrato ou o follow-up deste lead podem não ter sido registrados. Confira a conversa.",
         "envio_falhou": "📭 Uma mensagem da IA não chegou ao lead (o WhatsApp não entregou). Vale dar uma olhada na "
                         "conversa e reenviar, se fizer falta.",
         "midia_quebrada": "⚠️ A IA não enviou uma mídia do roteiro ({detalhe}). Se precisar, envie manualmente e "
@@ -3187,6 +3256,7 @@ class Atendimento:
             pendente = await inlead.nota_pendente(pool, lead.id)
             if not pendente:
                 return
+            await inlead.comecou(pool, pendente[0])
             if await inlead.lead_novo_da_inlead(pool, pendente[0]):
                 await self._lead_novo(escritorio, agente, lead)
             token = token or await self._token_helena(escritorio)

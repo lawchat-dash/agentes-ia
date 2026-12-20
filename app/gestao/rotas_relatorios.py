@@ -36,6 +36,7 @@ O grupo de leads é a "safra" do período: os leads que ENTRARAM entre de e ate;
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -133,8 +134,10 @@ def fase_do_titulo(titulo: str | None) -> str:
 # Plataforma a partir da origem do lead (fonte, meio e link do anúncio). Clique para WhatsApp sem fonte = Meta.
 _TEXTO_ORIGEM = ("lower(coalesce(l.origem->>'fonte', '') || ' ' || coalesce(l.origem->>'meio', '') || ' ' || "
                  "coalesce(l.origem->>'url', ''))")
+# A marca da migração dos fluxos antigos (importado_de e importacao) não é anúncio: mesma regra do Placar (_SEM_IMPORTACAO).
+TEM_ORIGEM_SQL = "(coalesce(l.origem, '{}'::jsonb) - 'importado_de' - 'importacao') <> '{}'::jsonb"
 PLATAFORMA_SQL = f"""(case
-  when l.origem is null or l.origem = '{{}}'::jsonb then 'direto'
+  when not ({TEM_ORIGEM_SQL}) then 'direto'
   when {_TEXTO_ORIGEM} ~ 'instagram|(^|[^a-z])ig([^a-z]|$)' then 'instagram'
   when {_TEXTO_ORIGEM} ~ 'facebook|(^|[^a-z])fb([^a-z]|$)|fb\\.|meta' then 'facebook'
   when {_TEXTO_ORIGEM} ~ 'google|gclid|adwords' then 'google'
@@ -162,14 +165,14 @@ NEGA_ASSINOU = (r"(\mn[aã]o\M[^.!]{0,20}assin|\mainda\M[^.!]{0,12}assin|\mvai\M
                 r"|\mme assinei|descri[cç][aã]o da imagem|enviou uma imagem)")
 
 
-def conversa_assinou_sql(lead: str) -> str:
-    """Quando a conversa mostrou o contrato assinado (null se não mostrou)."""
+def conversa_assinou_sql(lead: str, depois_de: str | None = None) -> str:
+    """Quando a conversa mostrou o contrato assinado (null se não mostrou). `depois_de`: só falas depois deste horário."""
     # 11/12: o filtro barato ("assin" no texto, só lead e equipe) vem antes das expressões regulares: o Placar de 7 dias
     # passava do tempo (erro 500) rodando as expressões em todas as mensagens de todos os leads.
     return (f"(select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = {lead} and m.autor in ('lead', 'humano') "
             f"and strpos(lower(m.texto), 'assin') > 0 "
             # a conversa trazida do fluxo antigo (n8n, Weaver) já foi decidida na importação (card, ZapSign, data)
-            f"and coalesce(m.id_externo, '') !~ '^(n8n|weaver):' "
+            f"and coalesce(m.id_externo, '') !~ '^(n8n|weaver):' " + (f"and m.enviada_em > {depois_de} " if depois_de else "") +
             f"and m.texto !~* '{NEGA_ASSINOU}' and ((m.autor = 'lead' and m.texto ~* '{ASSINOU_LEAD}') "
             f"or (m.autor = 'humano' and m.texto ~* '{ASSINOU_EQUIPE}')))")
 
@@ -185,8 +188,6 @@ def _na_data_real(x: str, t: str) -> str:
 
 def _lead_sql(onde: str, extra: str = "") -> str:
     """CTEs ld (lead do período + filtros), b (histórico e contrato) e n (fase, nível alcançado, assinatura)."""
-    passou_assinado = (f"(select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id "
-                       f"and {_fase('h.etapa_para')} = 'assinado')")
     em_n2 = _na_data_real(f"case when n.nivel >= 2 or n.analise then coalesce(least(n.h_n2, n.k_gerado_em, n.assinado_em), case when {_nivel('n.fase_card')} >= 2 then n.card_em end, n.criado_em) end", "n")
     em_n3 = _na_data_real(f"case when n.nivel >= 3 then coalesce(least(n.h_n3, n.k_gerado_em, n.assinado_em), case when {_nivel('n.fase_card')} >= 3 then n.card_em end, n.criado_em) end", "n")
     em_n4 = _na_data_real(f"case when n.nivel >= 4 then coalesce(least(n.h_n4, n.k_gerado_em, n.assinado_em), case when {_nivel('n.fase_card')} >= 4 then n.card_em end, n.criado_em) end", "n")
@@ -195,20 +196,14 @@ def _lead_sql(onde: str, extra: str = "") -> str:
   select l.id, l.criado_em, l.atualizado_em, l.estado, l.motivo_estado, l.id_agente, l.origem,
          ct.telefone_normalizado as tel, e.codigo as etapa, {_fase('e.codigo')} as fase_atual,
          {PLATAFORMA_SQL} as plataforma, {CAMPANHA_SQL} as campanha, {CHAVE_ANUNCIO_SQL} as chave_anuncio,
-         (select coalesce(max({_nivel(_fase('h.etapa_para'))}), 0) from agentesia_lead_etapas h where h.id_lead = l.id) as nivel_hist,
-         exists (select 1 from agentesia_lead_etapas h where h.id_lead = l.id and {_fase('h.etapa_para')} = 'analise') as passou_analise,
+         hh.nivel_hist, hh.passou_analise,
          (select min(coalesce(k.assinado_em, k.concluido_em, k.atualizado_em)) from agentesia_contratos k
            where k.id_lead = l.id and k.situacao = 'assinado') as k_assinado,
          exists (select 1 from agentesia_contratos k where k.id_lead = l.id
                   and k.situacao in ('gerado', 'assinado', 'substituido')) as k_gerado,
-         {passou_assinado} as h_assinado, cd.fase as fase_card, cd.atualizado_em_helena as card_em,
-         (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and h.origem = 'equipe_crm'
-           and {_fase('h.etapa_para')} in ('contratos', 'assinatura', 'assinado')) as h_equipe_contrato,
-         cf.assinou as conferido, cf.criado_em as conferido_em, {conversa_assinou_sql('l.id')} as conversa_assinou,
-         (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_nivel(_fase('h.etapa_para'))} >= 2) as h_n2,
-         (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_nivel(_fase('h.etapa_para'))} >= 3) as h_n3,
-         (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_nivel(_fase('h.etapa_para'))} >= 4) as h_n4,
-         (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_fase('h.etapa_para')} = 'desqualificado') as h_desq,
+         hh.h_assinado, cd.fase as fase_card, cd.atualizado_em_helena as card_em, hh.h_equipe_contrato,
+         cf.assinou as conferido, cf.criado_em as conferido_em, cf.data as conferido_data, ra.em as reassinou_em, {conversa_assinou_sql('l.id')} as conversa_assinou,
+         hh.h_n2, hh.h_n3, hh.h_n4, hh.h_desq,
          (select min(coalesce(k.gerado_em, k.criado_em)) from agentesia_contratos k where k.id_lead = l.id
            and k.situacao in ('gerado', 'assinado', 'substituido')) as k_gerado_em,
          case when l.origem->'importacao'->>'em' ~ '^[0-9]{{4}}-' then (l.origem->'importacao'->>'em')::timestamptz end as imp_em,
@@ -220,9 +215,35 @@ def _lead_sql(onde: str, extra: str = "") -> str:
     left join lateral (select x.fase, x.atualizado_em_helena from agentesia_crm_espelho x
                         where x.id_lead = l.id and not x.arquivado
                         order by x.atualizado_em_helena desc nulls last limit 1) cd on true
-    left join lateral (select (ev.detalhe->>'assinou')::boolean as assinou, ev.criado_em from agentesia_eventos ev
+    left join lateral (select (ev.detalhe->>'assinou')::boolean as assinou, ev.criado_em,
+                              (ev.detalhe->>'assinado_em')::timestamptz as data,
+                              coalesce((ev.detalhe->>'sem_direito')::boolean, false) as sem_direito from agentesia_eventos ev
                         where ev.id_lead = l.id and ev.tipo = 'contrato_conferido'
                         order by ev.criado_em desc limit 1) cf on true
+    -- 20/12: o histórico de etapas do lead lido uma vez só (eram sete leituras seguidas das mesmas linhas, em todo lead,
+    -- no Painel inicial, no Dashboard, em Créditos e no Placar). offset 0: a fase é calculada uma vez por linha.
+    cross join lateral (
+      select coalesce(max(y.nivel), 0) as nivel_hist, coalesce(bool_or(y.fase = 'analise'), false) as passou_analise,
+             min(y.criado_em) filter (where y.fase = 'assinado') as h_assinado,
+             min(y.criado_em) filter (where y.origem = 'equipe_crm' and y.fase in ('contratos', 'assinatura', 'assinado')) as h_equipe_contrato,
+             min(y.criado_em) filter (where y.origem <> 'entrada' and y.nivel >= 2) as h_n2,
+             min(y.criado_em) filter (where y.origem <> 'entrada' and y.nivel >= 3) as h_n3,
+             min(y.criado_em) filter (where y.origem <> 'entrada' and y.nivel >= 4) as h_n4,
+             min(y.criado_em) filter (where y.origem <> 'entrada' and y.fase = 'desqualificado') as h_desq
+        from (select x.*, {_nivel('x.fase')} as nivel
+                from (select h.criado_em, coalesce(h.origem, '') as origem, {_fase('h.etapa_para')} as fase
+                        from agentesia_lead_etapas h where h.id_lead = l.id offset 0) x offset 0) y) hh
+    -- 20/12: "não assinou" vale até ali. Se depois da conferência o card foi para contrato assinado, ou a conversa mostrou
+    -- a assinatura (com o card em Assinatura ou Assinado), volta a contar.
+    left join lateral (select min(x.em) as em from (
+                         select h.criado_em as em from agentesia_lead_etapas h where h.id_lead = l.id and h.criado_em > cf.criado_em
+                            and {_fase('h.etapa_para')} = 'assinado'
+                         union all
+                         select ev.criado_em from agentesia_eventos ev where ev.id_lead = l.id and ev.criado_em > cf.criado_em
+                            and ev.tipo = 'card_movido_pela_equipe' and {_fase("ev.detalhe->>'etapa_da_coluna'")} = 'assinado'
+                         union all
+                         select {conversa_assinou_sql('l.id', 'cf.criado_em')} where cd.fase in ('assinatura', 'assinado')) x
+                        where cf.assinou is false and not cf.sem_direito) ra on true      -- "não tem direito" nunca volta sozinho
    where {onde} and not {lead_de_teste('l')}
 ), n as (
   select b.*, a.assinado_em, (a.assinado_em is not null) as assinado,
@@ -241,11 +262,15 @@ def _lead_sql(onde: str, extra: str = "") -> str:
     -- em Assinatura ou Assinado (link mandado); sem isso fica para a equipe conferir.
     -- 18/12 (dono): contrato contado pelo card e cujo card foi DEPOIS para Desqualificado (ou Não assinou) deixa de
     -- contar. O assinado na ZapSign pelo sistema e o conferido "assinou" continuam valendo.
-    cross join lateral (select case when b.conferido is false and b.k_assinado is null then null
+    cross join lateral (select case when b.conferido is false and b.k_assinado is null then
+                                         case when b.fase_card in ('desqualificado', 'nao_assinou') and coalesce(b.reassinou_em <= b.card_em, true)
+                                              then null else b.reassinou_em end
                                     when b.k_assinado is null and b.conferido is not true
                                          and b.fase_card in ('desqualificado', 'nao_assinou')
                                          and coalesce(b.h_assinado <= b.card_em, true) then null
                                     else coalesce(b.k_assinado,
+                                        -- conferido com a data em que a conversa mostra a assinatura (20/12)
+                                        case when b.conferido then b.conferido_data end,
                                         least(b.h_assinado,
                                               case when b.fase_atual = 'assinado' then b.atualizado_em end,
                                               case when b.fase_card = 'assinado' then coalesce(b.card_em, b.atualizado_em) end),
@@ -382,7 +407,7 @@ class Filtros:
         args += [inicio, fim]
         partes = ["l.id_escritorio = $1::uuid", f"l.criado_em >= ${len(args) - 1}", f"l.criado_em < ${len(args)}"]
         if so_com_origem:
-            partes.append("l.origem <> '{}'::jsonb")
+            partes.append(TEM_ORIGEM_SQL)
         return " and ".join(partes + self.condicoes_lead(args))
 
     def onde_mov(self, args: list[Any], inicio: datetime, fim: datetime) -> tuple[str, str, str]:
@@ -593,7 +618,7 @@ async def filtros(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str,
             id_escritorio)
         campanhas = await pool.fetch(
             f"""select {CAMPANHA_SQL} as campanha, count(*)::int as leads from agentesia_leads l
-                 where l.id_escritorio = $1::uuid and l.origem <> '{{}}'::jsonb and l.criado_em >= now() - interval '400 days'
+                 where l.id_escritorio = $1::uuid and {TEM_ORIGEM_SQL} and l.criado_em >= now() - interval '400 days'
                    and not {lead_de_teste('l')}
                  group by 1 order by 2 desc limit 200""", id_escritorio)
         return {"agentes": [dict(r) for r in agentes], "campanhas": [dict(r) for r in campanhas],
@@ -639,7 +664,6 @@ async def _calcular_dashboard(pool: Any, id_escritorio: str, f: Filtros) -> dict
                       count(*)::int as leads_respondidos
                  from mv where {entrou} and prim_lead is not null and prim_ia is not null and prim_ia >= prim_lead""") + " as primeira_resposta",
     ])
-    linha = await pool.fetchrow(sql, *args)
 
     # IA no período (o que aconteceu entre de e ate, com os mesmos filtros de lead quando houver).
     args_ia: list[Any] = [id_escritorio, inicio, fim]
@@ -674,22 +698,25 @@ async def _calcular_dashboard(pool: Any, id_escritorio: str, f: Filtros) -> dict
                     where c.id_escritorio = $1::uuid and c.criado_em >= $2 and c.criado_em < $3{onde_lead}
                     group by 1""") + " as custo_dia",
     ])
-    linha_ia = await pool.fetchrow(sql_ia, *args_ia)
 
     # Período anterior (mesmo tamanho), só os totais para a variação.
     a0, a1 = f.anteriores()
     args_ant: list[Any] = [id_escritorio]
     onde_ant, q0, q1 = f.onde_mov(args_ant, a0, a1)
-    ant = _json(await pool.fetchval(
+    sql_ant = (
         _lead_sql(onde_ant) + " select " + _um(f"""select {contagens_mov(q0, q1)} from mv
-                                                       where ({movimento_no_periodo(q0, q1)})"""),
-        *args_ant), {}) or {}
+                                                       where ({movimento_no_periodo(q0, q1)})"""))
     args_custo: list[Any] = [id_escritorio, a0, a1]
     onde_custo = f" and not {lead_de_teste('l')}" + ((" and " + " and ".join(f.condicoes_lead(args_custo))) if f.filtra_lead() else "")
-    custo_ant = float(await pool.fetchval(
+    sql_custo = (
         f"""select coalesce(sum(c.custo_brl), 0)::float8 from agentesia_chamadas_ia c{junta.format(alias='c')}
-             where c.id_escritorio = $1::uuid and c.criado_em >= $2 and c.criado_em < $3{onde_custo}""",
-        *args_custo) or 0)
+             where c.id_escritorio = $1::uuid and c.criado_em >= $2 and c.criado_em < $3{onde_custo}""")
+    # 20/12: as quatro leituras não dependem uma da outra; em fila, a tela esperava a soma delas.
+    linha, linha_ia, ant_bruto, custo_bruto = await asyncio.gather(
+        pool.fetchrow(sql, *args), pool.fetchrow(sql_ia, *args_ia), pool.fetchval(sql_ant, *args_ant),
+        pool.fetchval(sql_custo, *args_custo))
+    ant = _json(ant_bruto, {}) or {}
+    custo_ant = float(custo_bruto or 0)
 
     totais = _json(linha["totais"], {}) or {}
     leads = int(totais.get("leads") or 0)
@@ -1133,7 +1160,7 @@ async def anuncio(chave: str, pedido: Request, f: Filtros = Depends(_filtros), c
     pool = _repo(pedido).pool
     inicio, fim = f.limites()
     args: list[Any] = [id_escritorio]
-    onde = f.onde(args, inicio, fim, so_com_origem=True)
+    onde = f.onde(args, inicio, fim, so_com_origem=f.fonte != "direto")      # mesma regra da lista de campanhas
     args.append(chave)
     onde += f" and {CHAVE_ANUNCIO_SQL} = ${len(args)}"
     sql = _lead_sql(onde, _EXTRA_CAMPANHA + ", ct.nome as nome_contato") + " select " + ",\n".join([
@@ -1158,7 +1185,8 @@ async def anuncio(chave: str, pedido: Request, f: Filtros = Depends(_filtros), c
     # Posição no ranking de anúncios (mesma ordem da tela: contratos, conversão, leads) — reaproveita o cache da lista.
     lista = (await _CACHE.obter((id(pedido.app), "campanhas", id_escritorio, f.chave()),
                                 lambda: _calcular_campanhas(pool, id_escritorio, f)))["anuncios"]
-    posicao = next((i for i, x in enumerate(lista, start=1) if x["chave"] == chave), None)
+    # Sem contrato não há posição em contratos (a medalha "Top 1 em contratos" saía para anúncio com zero).
+    posicao = next((i for i, x in enumerate(lista, start=1) if x["chave"] == chave and x["assinados"] > 0), None)
     por_leads = sorted(lista, key=lambda x: (-x["leads"], -(x["conversao"] or 0)))      # aba "Leads" do ranking
     posicao_leads = next((i for i, x in enumerate(por_leads, start=1) if x["chave"] == chave), None)
     return {

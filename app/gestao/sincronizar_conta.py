@@ -667,6 +667,43 @@ async def sincronizar_com_lawchat_agora(pool: Any, *, token: str, url_base: str,
     return feito
 
 
+async def atualizar_numeros(pool: Any, url_base: str) -> dict[str, int]:
+    """Números novos das contas que têm agente, uma vez por dia (20/12: os números só eram lidos no botão Sincronizar, e
+    um número criado depois ficava fora do painel, sem dar para pôr a IA nele). Só acrescenta e atualiza o nome: quem
+    desliga número continua sendo a pessoa. Uma conta com erro não para as outras."""
+    import asyncio
+    import logging
+    from app.banco.postgres import token_helena
+    from app.gestao.repositorio import RepositorioGestao
+    repo = RepositorioGestao(pool)
+    feito = {"contas": 0, "novos": 0, "com_erro": 0}
+    for linha in await pool.fetch(
+            """select e.id, (select count(*)::int from agentesia_canais c where c.id_escritorio = e.id) as tinha
+               from agentesia_escritorios e
+               where exists (select 1 from agentesia_agentes a where a.id_escritorio = e.id and a.situacao <> 'arquivado')
+               order by e.criado_em"""):
+        id_escritorio = str(linha["id"])
+        try:
+            token = await token_helena(pool, id_escritorio)
+            if not token:
+                continue
+            helena = HelenaConta(token, url_base)
+            try:
+                canais = await helena.canais()
+            finally:
+                await helena._http.aclose()
+            atuais = await repo.sincronizar_canais(id_escritorio, [
+                {**c, "numero_normalizado": normalizar_telefone(c["numero"]) or c["numero"]} for c in canais], desligar=False)
+            await gravar_detalhes_canais(pool, id_escritorio, canais)
+            feito["contas"] += 1
+            feito["novos"] += max(0, len(atuais) - linha["tinha"])
+        except Exception as erro:                   # noqa: BLE001
+            feito["com_erro"] += 1
+            logging.getLogger("agentesia.sync_contas").warning("números da conta %s: %s", id_escritorio, type(erro).__name__)
+        await asyncio.sleep(1)
+    return feito
+
+
 class SincronizadorDiario:
     """12/12 (dono): "faça um cron 1 vez ao dia para puxar status": todo dia às AGENTESIA_SYNC_CONTAS_HORA (padrão 6h,
     Brasília) roda a sincronização com a LawChat. Sem AGENTESIA_HELENA_TOKEN_PARCEIRO no servidor, não faz nada."""
@@ -681,6 +718,10 @@ class SincronizadorDiario:
         log = logging.getLogger("agentesia.sync_contas")
         while True:
             await asyncio.sleep(segundos_ate(self.hora))
+            try:
+                log.info("números das contas: %s", await atualizar_numeros(self.pool, self.url_base))
+            except Exception:                       # noqa: BLE001 — não impede a sincronização das empresas
+                log.exception("atualização diária dos números falhou")
             token = os.environ.get("AGENTESIA_HELENA_TOKEN_PARCEIRO")
             if not token:
                 log.warning("sincronização diária de contas: sem AGENTESIA_HELENA_TOKEN_PARCEIRO, pulada")

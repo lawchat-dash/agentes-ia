@@ -149,16 +149,31 @@ async def _processar(conexao: Any, nome_gateway: str, evento: EventoPagamento, p
         nome_gateway, evento.id_externo or "", evento.id_recarga or "")
     if not recarga:
         resultado = "recarga_nao_encontrada"
+    elif evento.tipo == "paga" and recarga["situacao"] == "estornada":
+        resultado = "ja_estornada"                       # confirmação atrasada de um pagamento devolvido: não credita
     elif evento.tipo == "paga":
+        # Cancelada aqui mas paga no gateway (cliente cancelou o pedido e pagou o mesmo Pix; a resposta do cartão passou do
+        # tempo e a cobrança tinha saído): o dinheiro entrou, então credita. Antes a função do banco recusava, o webhook
+        # devolvia 500 e o gateway, depois de várias falhas seguidas, para a fila inteira (nenhuma conta era creditada).
+        await conexao.execute("update agentesia_recargas set situacao = 'pendente', encerrada_em = null "
+                              "where id = $1 and situacao = 'cancelada'", recarga["id"])
         await cobranca.confirmar_recarga(conexao, str(recarga["id"]), id_externo=evento.id_externo,
                                          detalhe={"gateway": nome_gateway, "evento": evento.bruto})
         resultado = "creditada"
     elif evento.tipo == "estornada":
         await conexao.fetchval("select agentesia_estornar_recarga($1, null, $2)", recarga["id"], f"{nome_gateway}: {evento.bruto}")
+        if evento.bruto != "PAYMENT_PARTIALLY_REFUNDED":
+            # Ainda sem crédito (estorno antes da confirmação): marca também, senão a confirmação atrasada creditaria um
+            # dinheiro já devolvido.
+            await conexao.execute("update agentesia_recargas set situacao = 'estornada', encerrada_em = now() "
+                                  "where id = $1 and situacao in ('pendente', 'cancelada', 'expirada')", recarga["id"])
         cobranca.esquecer()
         resultado = "estornada"
     elif evento.tipo == "cartao_invalido":
-        await _asaas.cartao_invalido(conexao, str(recarga["id_escritorio"]))
+        detalhe = recarga["detalhe"]
+        detalhe = json.loads(detalhe) if isinstance(detalhe, str) else (detalhe or {})
+        if not detalhe.get("avulso"):                    # cartão só daquela vez: o salvo continua bom
+            await _asaas.cartao_invalido(conexao, str(recarga["id_escritorio"]))
         resultado = "cartao_invalido"
     elif evento.tipo in ("cancelada", "expirada"):
         await conexao.execute(

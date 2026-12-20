@@ -14,7 +14,7 @@ import "./topoCreditos.css";
  */
 
 const ATALHOS = [50, 150, 500, 1000];
-const MIN = 10, MAX = 2000;
+const MIN = 20, MAX = 2000;                    // o mínimo da recarga online (rotas_pagamento.Pagar)
 const rs = (v: number | null | undefined) => (v == null ? "—" : reais(v, Math.abs(v) > 0 && Math.abs(v) < 0.1 ? 4 : 2));
 const inteiro = (v: number) => v.toLocaleString("pt-BR");
 const tokensCurto = (v: number) => (v >= 1e6 ? `${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mi`
@@ -111,7 +111,7 @@ export default function TopoCreditos({ p, recargas, erroRecargas, valor, setValo
           <div className="crt-sim">
             <div className="flex items-baseline justify-between gap-3">
               <span className="crt-rot">Simulador de recarga</span>
-              <span className="crt-fraco crt-mono text-[12px]">R$ 10 a R$ 2.000</span>
+              <span className="crt-fraco crt-mono text-[12px]">R$ 20 a R$ 2.000</span>
             </div>
             <div className="crt-valor" style={{ fontSize: 34 }} aria-live="polite" aria-label={reais(valor)}>{reais(valorAnimado)}</div>
             <input type="range" className="crt-range mt-2" min={MIN} max={MAX} step={10} value={valor} aria-label="Valor da recarga"

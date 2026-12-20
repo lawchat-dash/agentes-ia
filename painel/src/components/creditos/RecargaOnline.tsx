@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, CheckCircle2, Copy, CreditCard, ExternalLink, FileText, Loader2, Lock, QrCode, RefreshCw, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { api, enviar } from "../../api";
 import { useAcao, useCarregar } from "../../componentes/ui";
-import { PedirRecarga, reais } from "../../telas/Carteira";
+import { PedirRecarga, reais, valorEmReais } from "../../telas/Carteira";
 import "./recargaOnline.css";
 
 /*
@@ -25,7 +25,9 @@ interface Resultado { id: string; valor_brl: number; situacao: string; metodo: s
 
 const VALORES = [50, 150, 300, 500, 1000];
 type Forma = "pix" | "cartao" | "link";
-const numero = (t: string) => Number(String(t).replace(/\./g, "").replace(",", "."));
+const numero = valorEmReais;
+// Valor do servidor (29.9) para o campo: com vírgula (lido como milhar, 29.9 virava 299 ao salvar a recarga automática).
+const noCampo = (v: number) => String(v).replace(".", ",");
 const soDigitos = (t: string) => t.replace(/\D/g, "");
 
 function Copiar({ texto }: { texto: string }) {
@@ -37,24 +39,30 @@ function Copiar({ texto }: { texto: string }) {
   );
 }
 
-/** Espera o pagamento: consulta a situação a cada 4 s (o servidor também pergunta ao Asaas). */
+/** Espera o pagamento: consulta a situação a cada 4 s (o servidor também pergunta ao Asaas), até a cobrança ser paga ou
+ *  encerrada. Com a aba escondida (na fatura, o normal) consulta a cada 1 min, e na hora em que a pessoa volta. */
 function useAguardar(id: string | null, aoPagar: () => void) {
   const [situacao, setSituacao] = useState<string | null>(null);
   const pago = useRef(false);
   useEffect(() => {
     if (!id) return;
-    let vivo = true;
+    let vivo = true, acabou = false, ultima = 0;
     const olhar = async () => {
+      if (acabou || (document.hidden && Date.now() - ultima < 60_000)) return;
+      ultima = Date.now();
       try {
         const r = await api<{ situacao: string }>(`/carteira/recargas/${id}/situacao`);
         if (!vivo) return;
         setSituacao(r.situacao);
+        acabou = r.situacao !== "pendente";
         if (r.situacao === "paga" && !pago.current) { pago.current = true; aoPagar(); }
       } catch { /* tenta de novo */ }
     };
     void olhar();
-    const t = window.setInterval(() => { if (!pago.current) void olhar(); }, 4000);
-    return () => { vivo = false; window.clearInterval(t); };
+    const t = window.setInterval(() => void olhar(), 4000);
+    const aoVoltar = () => { if (!document.hidden) void olhar(); };
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => { vivo = false; window.clearInterval(t); document.removeEventListener("visibilitychange", aoVoltar); };
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   return situacao;
 }
@@ -85,7 +93,7 @@ export function RecargaOnline(props: PropsRecarga) {
 function JanelaRecarga({ valorInicial = 150, aoFechar, aoPagar }: PropsRecarga) {
   const info = useCarregar<InfoPagamento>("/carteira/pagamento", []);
   const { ocupado, executar } = useAcao();
-  const [valor, setValor] = useState(String(valorInicial));
+  const [valor, setValor] = useState(noCampo(valorInicial));
   const [forma, setForma] = useState<Forma>("pix");
   const [documento, setDocumento] = useState("");
   const [novoCartao, setNovoCartao] = useState(false);
@@ -97,7 +105,7 @@ function JanelaRecarga({ valorInicial = 150, aoFechar, aoPagar }: PropsRecarga) 
 
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === "Escape") aoFechar(); }; window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f); }, [aoFechar]);
 
-  if (info.dados && !info.dados.ligado) return <PedirRecarga valorInicial={Number(valor) || 150} aoFechar={aoFechar} aoPedir={aoPagar} />;
+  if (info.dados && !info.dados.ligado) return <PedirRecarga valorInicial={numero(valor) || 150} aoFechar={aoFechar} aoPedir={aoPagar} />;
 
   const d = info.dados;
   const v = numero(valor);
@@ -158,7 +166,7 @@ function JanelaRecarga({ valorInicial = 150, aoFechar, aoPagar }: PropsRecarga) 
               <div className="ro-espera"><FileText size={28} /><p>Abrimos a fatura do Asaas em outra aba: lá você paga com Pix, cartão ou boleto.</p>
                 {res.url_pagamento && <a className="ro-bt" href={res.url_pagamento} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Abrir a fatura de novo</a>}</div>
             )}
-            <div className="ro-aguardando"><span className="ro-ponto" /> {situacao === "cancelada" || situacao === "expirada" ? "Esta cobrança expirou. Gere outra." : "Aguardando o pagamento…"}</div>
+            <div className="ro-aguardando"><span className="ro-ponto" /> {situacao === "estornada" ? "Este pagamento foi devolvido. Gere outra cobrança." : situacao === "cancelada" || situacao === "expirada" ? "Esta cobrança expirou. Gere outra." : "Aguardando o pagamento…"}</div>
           </div>
         ) : (
           <div className="ro-etapa">
@@ -249,9 +257,9 @@ export function PagamentoAutomatico({ aoMudar }: { aoMudar?: () => void }) {
   const d = info.dados;
   useEffect(() => {
     if (!d) return;
-    setGatilho(String(d.recarga_auto.gatilho_brl ?? 30));
-    setValor(String(d.recarga_auto.valor_brl ?? 150));
-    setLimite(d.recarga_auto.limite_mes_brl ? String(d.recarga_auto.limite_mes_brl) : "");
+    setGatilho(noCampo(d.recarga_auto.gatilho_brl ?? 30));
+    setValor(noCampo(d.recarga_auto.valor_brl ?? 150));
+    setLimite(d.recarga_auto.limite_mes_brl ? noCampo(d.recarga_auto.limite_mes_brl) : "");
   }, [d?.recarga_auto.gatilho_brl, d?.recarga_auto.valor_brl, d?.recarga_auto.limite_mes_brl]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d || !d.ligado) return null;
   const auto = d.recarga_auto;

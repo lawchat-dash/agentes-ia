@@ -187,7 +187,7 @@ export function TelaAdminConfiguracoes() {
         {dados && popup === "conexao" && <Modal titulo="Conexão e grupos" largura={760} aoFechar={fechar}
           rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoZapi {...ctx} dados={dados} /></Modal>}
         {dados && popup === "historico" && <Modal titulo="Histórico de envios" largura={860} aoFechar={fechar}
-          rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoHistorico envios={envios.dados} /></Modal>}
+          rodape={<button className="btn pri" onClick={fechar}>Fechar</button>}><SecaoHistorico envios={envios.dados} erro={envios.erro} /></Modal>}
       </main>
     </div>
   );
@@ -204,10 +204,20 @@ function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirma
   const [sel, setSel] = useState<string | null>(null);
   const [previa, setPrevia] = useState<Previa | null>(null);
   const [carregando, setCarregando] = useState(false);
+  // Salvar um cliente relê a lista toda: o grupo e a hora já escolhidos nos outros, e ainda não salvos, ficam.
+  const lidas = useRef<Record<string, Escritorio>>({});
   useEffect(() => {
-    setLinhas(Object.fromEntries(dados.escritorios.map((e) => [e.id, e])));
+    const antes = lidas.current;
+    lidas.current = Object.fromEntries(dados.escritorios.map((e) => [e.id, e]));
+    setLinhas((l) => Object.fromEntries(dados.escritorios.map((e) => {
+      const x = l[e.id], o = antes[e.id];
+      const naoSalvo = x && o && (x.id_grupo !== o.id_grupo || x.hora !== o.hora);
+      return [e.id, naoSalvo ? { ...e, id_grupo: x.id_grupo, nome_grupo: x.nome_grupo, hora: x.hora } : e];
+    })));
     setSel((s) => s ?? dados.escritorios[0]?.id ?? null);
   }, [dados]);
+  // A hora salva muda o período do relatório: salvou outra, a prévia é refeita.
+  const horaSalva = dados.escritorios.find((e) => e.id === sel)?.hora;
   useEffect(() => {
     if (!sel) return;
     let vivo = true;
@@ -216,7 +226,7 @@ function SecaoRelatorio({ dados, recarregar, envios, ocupado, executar, confirma
       .then((p) => { if (vivo) setPrevia(p); }).catch(() => { if (vivo) setPrevia(null); })
       .finally(() => { if (vivo) setCarregando(false); });
     return () => { vivo = false; };
-  }, [sel]);
+  }, [sel, horaSalva]);
 
   const conectado = dados.situacao === "ok";
   const ligados = dados.escritorios.filter((e) => e.ativo).length;
@@ -398,12 +408,13 @@ function SecaoZapi({ dados, setDados, ocupado, executar }: Ctx) {
 }
 
 // --------------------------------------------------------------------------------------------- Histórico
-function SecaoHistorico({ envios }: { envios: Envio[] | null }) {
+function SecaoHistorico({ envios, erro }: { envios: Envio[] | null; erro: string | null }) {
   const [aberto, setAberto] = useState<string | null>(null);
   const lista = useMemo(() => envios ?? [], [envios]);
   return (
     <Bloco titulo="Últimos envios" texto="Os automáticos e os testes. Clique para ver a mensagem que saiu.">
-      {!lista.length ? <p className="cfg-bloco-txt">Nenhum envio ainda.</p> : (
+      {!envios ? <p className="cfg-bloco-txt">{erro ? `Não deu para ler os envios: ${erro}` : "Carregando os envios…"}</p>
+        : !lista.length ? <p className="cfg-bloco-txt">Nenhum envio ainda.</p> : (
         <div className="cfg-historico">
           {lista.map((v) => (
             <div key={v.id} className="cfg-envio" onClick={() => setAberto(aberto === v.id ? null : v.id)}>

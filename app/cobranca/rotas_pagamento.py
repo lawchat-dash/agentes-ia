@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from app import cobranca
 from app.cobranca import asaas
+from app.gestao import cache_curto
 from app.gestao.repositorio import _linha
 from app.gestao.rotas import GESTAO, Contexto, _repo
 
@@ -98,13 +99,14 @@ async def pagar(dados: Pagar, pedido: Request, ctx: Contexto = Depends(GESTAO)) 
     nome = await _nome(pool, id_escritorio)
     api_asaas = asaas.ApiAsaas()
     metodo_recarga = {"pix": "pix", "cartao": "cartao", "cartao_salvo": "cartao", "link": "boleto"}[dados.metodo]
+    cartao: dict[str, Any] | None = None
     async with pool.acquire() as conexao:
         recarga = dict(await conexao.fetchrow(
             """insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo, pedido_por, observacao, detalhe)
                values ($1::uuid, $2, 'asaas', $3, $4::uuid, $5, $6::jsonb)
                returning id, id_escritorio, valor_brl::float8 as valor_brl""",
             id_escritorio, valor, metodo_recarga, ctx.id_usuario, "Pagamento online",
-            json.dumps({"forma": dados.metodo})))
+            json.dumps({"forma": dados.metodo, "avulso": dados.metodo == "cartao" and not dados.salvar_cartao})))
         try:
             if dados.metodo == "pix":
                 cob = await asaas.cobrar_pix(conexao, api_asaas, recarga, nome, dados.documento)
@@ -113,14 +115,13 @@ async def pagar(dados: Pagar, pedido: Request, ctx: Contexto = Depends(GESTAO)) 
             else:
                 if dados.metodo == "cartao":
                     t = dados.titular or Titular()
-                    await asaas.tokenizar_cartao(
+                    cartao = await asaas.tokenizar_cartao(
                         conexao, api_asaas, id_escritorio, dados.cartao.model_dump(),
                         {"name": t.nome, "email": t.email, "cpfCnpj": asaas.so_digitos(t.cpf_cnpj),
                          "postalCode": asaas.so_digitos(t.cep), "addressNumber": t.numero_endereco,
-                         "phone": asaas.so_digitos(t.telefone)}, _ip(pedido))
-                cob = await asaas.cobrar_cartao_salvo(conexao, api_asaas, recarga, nome, ip=_ip(pedido))
-                if dados.metodo == "cartao" and not dados.salvar_cartao:
-                    await asaas.gravar_config(conexao, id_escritorio, {"cartao": None})
+                         "phone": asaas.so_digitos(t.telefone)}, _ip(pedido),
+                        guardar=dados.salvar_cartao)     # cartão só desta vez: não encosta no que já está salvo
+                cob = await asaas.cobrar_cartao_salvo(conexao, api_asaas, recarga, nome, ip=_ip(pedido), cartao=cartao)
         except asaas.ErroAsaas as erro:
             await conexao.execute(
                 """update agentesia_recargas set situacao = 'cancelada', encerrada_em = now(), detalhe = detalhe || $2::jsonb
@@ -164,6 +165,9 @@ async def situacao_da_recarga(id_recarga: str, pedido: Request, ctx: Contexto = 
                 await cobranca.confirmar_recarga(conexao, id_recarga, id_externo=linha["id_externo"],
                                                  detalhe={"gateway": "asaas", "evento": "consulta"})
             linha["situacao"] = "paga"
+    if linha["situacao"] == "paga":
+        # Este GET (ou o webhook) creditou: a tela recarrega o saldo logo em seguida e não pode receber a cópia de antes.
+        cache_curto.limpar_todos()
     carteira = await pool.fetchrow(
         """select (saldo_brl + bonus_brl)::float8 as disponivel from agentesia_carteiras where id_escritorio = $1::uuid""",
         ctx.escritorio())

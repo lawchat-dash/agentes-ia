@@ -56,6 +56,7 @@ async def test_indexa_virtuais_reaproveita_hash_e_registra_lacuna():
         assert next(t for t in trechos if t["titulo"] == "Quais documentos?")["papeis"] == ["contratos"]
         assert all(t["dimensoes"] == vet.dimensoes and t["hash"] and abs(sum(x * x for x in t["vetor_n"]) - 1) < 1e-6
                    for t in trechos)
+        assert all(t["vetor"] is t["vetor_n"] for t in trechos)        # uma lista só por trecho na memória
         assert all(t["titulo"].startswith("Contrato") for t in trechos if t["fonte"] == "documento")
 
         # Edita só 1 FAQ: só ela é vetorizada de novo; o resto reaproveita o vetor pelo hash.

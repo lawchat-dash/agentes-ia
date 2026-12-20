@@ -375,7 +375,7 @@ export default function VozesProntasEditor({ idProduto, versaoPartes }: { idProd
                         <span className="text-[#69786F] font-normal"> ({daSecao.filter((p) => voz.audios[p.id]).length}/{daSecao.length})</span></h5>
                     </div>
                     {daSecao.map((p) => (
-                      <LinhaParte key={`${voz.id}-${p.id}`} parte={p} audio={voz.audios[p.id] ?? null} ocupado={mexendo === p.id}
+                      <LinhaParte key={p.id} parte={p} audio={voz.audios[p.id] ?? null} ocupado={mexendo === p.id}
                         aoEnviar={(f) => enviarUm(p, f)} aoTirar={() => tirar(p)} aoSalvarTexto={(t, a, c) => guardarTexto(p, t, a, c)} />
                     ))}
                   </div>

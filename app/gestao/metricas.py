@@ -22,7 +22,7 @@ from app.gestao.rotas import GESTAO, TODOS, Contexto, _repo
 api = APIRouter(prefix="/api")
 
 FUSO = "America/Sao_Paulo"
-PAPEIS_QUE_VEEM_CONSUMO = ("dono_lawchat", "admin_lawchat", "gestor")
+PAPEIS_QUE_VEEM_HONORARIOS = ("dono_lawchat", "admin_lawchat", "gestor")
 
 # DDD -> UF (Anatel). O telefone do contato fica como 55 + DDD + número.
 _DDD_UF: dict[str, str] = {}
@@ -178,11 +178,12 @@ def _em_jogo() -> str:
     """Honorários em jogo (dono, 11/12): leads já qualificados cujo card está em "Contrato em elaboração" ou "Aguardando
     assinatura" (ou a IA os levou a essas etapas) e que ainda não contam como fechados.
     12/12 (dono): só quem teve movimento nos últimos EM_JOGO_DIAS (conversa do lead, resposta da IA ou card mexido). Sem a
-    janela, lead parado havia meses contava (Gasparotto R$ 4,1 mi, 148 parados há +90 dias; Meire R$ 1,94 mi)."""
+    janela, lead parado havia meses contava (Gasparotto R$ 4,1 mi, 148 parados há +90 dias; Meire R$ 1,94 mi).
+    Usa as CTEs `fora` e `fech` de quem chama (20/12: refazer aqui a conta dos fechados dobrava o tempo da tela)."""
     return """select l.id, l.id_agente from agentesia_leads l
      left join agentesia_agente_etapas e on e.id = l.id_etapa
     where l.id_escritorio = $1::uuid and l.id not in (select id from fora) and l.estado <> 'encerrado'
-      and l.id not in (select id from (""" + _fechados() + """) f)
+      and l.id not in (select id from fech)
       and greatest(l.ultima_mensagem_lead_em, l.ultima_resposta_ia_em,
                    (select max(x.atualizado_em_helena) from agentesia_crm_espelho x where x.id_lead = l.id))
           >= now() - interval '""" + str(EM_JOGO_DIAS) + """ days'
@@ -272,7 +273,8 @@ def _sql_metricas() -> str:
                       (select count(*) from fech f join agentesia_leads lf on lf.id = f.id
                         where f.id_agente = a.id and lf.criado_em >= $2)::int as assinados
                from agentesia_agentes a where a.id_escritorio = $1::uuid
-               order by 6 desc, 8 desc, a.criado_em""") + " as agentes",
+               -- pelo nome da coluna: com a posição, o nome do produto (6ª) virou o critério e a tela mostra só os 5 primeiros
+               order by conversas desc, assinados desc, a.criado_em""") + " as agentes",
         _lista("""select estado, count(*)::int as total from agentesia_leads
                where id_escritorio = $1::uuid and id not in (select id from fora) and (criado_em >= $2 or ultima_mensagem_lead_em >= $2)
                group by 1 order by 2 desc""") + " as estados",
@@ -363,7 +365,10 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         return datetime.combine(dia, dtime.min, tzinfo=_BRASILIA)
 
     inicio, anterior = meia_noite(hoje - timedelta(days=dias - 1)), meia_noite(hoje - timedelta(days=2 * dias - 1))
-    ve_consumo = ctx.papel in PAPEIS_QUE_VEEM_CONSUMO
+    ve_honorarios = ctx.papel in PAPEIS_QUE_VEEM_HONORARIOS
+    # O custo real e o limite em US$ são só da equipe LawChat (docs/COBRANCA_TOKENS.md: o cliente nunca vê US$, cotação
+    # nem markup).
+    ve_custo = ctx.admin
     inicio_mes = consumo.inicio_do_mes()
 
     async def sem_consumo() -> None:
@@ -373,7 +378,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
     escritorio, linha, dados_consumo = await asyncio.gather(
         repo.escritorio(id_escritorio),
         repo.pool.fetchrow(_sql_metricas(), id_escritorio, inicio, anterior, meia_noite(hoje), meia_noite(hoje - timedelta(days=1))),
-        repo.consumo_do_mes(id_escritorio, inicio_mes) if ve_consumo else sem_consumo())
+        repo.consumo_do_mes(id_escritorio, inicio_mes) if ve_custo else sem_consumo())
     if not escritorio:
         raise HTTPException(404, "Escritório não encontrado.")
 
@@ -398,7 +403,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
                       "ticket_escritorio": p["ticket_escritorio"], "contratos": (contratos_de.get(p["id_produto"]) or {}).get("total", 0),
                       "contratos_periodo": (contratos_de.get(p["id_produto"]) or {}).get("periodo", 0)}
                      for p in produtos_ticket],
-    } if ve_consumo else None
+    } if ve_honorarios else None
     leads_dia = {r["dia"]: r["n"] for r in _json(linha["leads_dia"], [])}
     msgs_dia = {r["dia"]: r["n"] for r in _json(linha["msgs_dia"], [])}
     ia_dia = {r["dia"]: (r["tokens"], r["custo"]) for r in _json(linha["ia_dia"], [])}
@@ -407,7 +412,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         dia = (hoje - timedelta(days=dias - 1 - i)).isoformat()
         tokens, custo = ia_dia.get(dia, (0, 0.0))
         serie.append({"date": dia, "conv": int(leads_dia.get(dia, 0)), "msgs": int(msgs_dia.get(dia, 0)),
-                      "tokens": int(tokens or 0), "custo_usd": round(float(custo or 0), 4)})
+                      "tokens": int(tokens or 0), "custo_usd": round(float(custo or 0), 4) if ve_custo else None})
     totais = _json(linha["totais"], {}) or {}
     agentes = _json(linha["agentes"], [])
     estados = _json(linha["estados"], [])
@@ -438,9 +443,9 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
             if linha["contratos"]:
                 geo_contratos[uf] = geo_contratos.get(uf, 0) + linha["contratos"]
 
-    # ---------------------------------------------------------- consumo do mês (só quem gere)
+    # ---------------------------------------------------------- consumo do mês (só a equipe LawChat)
     consumo_mes = None
-    if ve_consumo and dados_consumo is not None:
+    if ve_custo and dados_consumo is not None:
         dados = dados_consumo
         config = escritorio.get("config") or {}
         config = config if isinstance(config, dict) else json.loads(config)
@@ -472,11 +477,13 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         "mensagens_variacao": variacao(totais.get("msgs", 0), totais.get("msgs_antes", 0)),
         "tokens": int(totais.get("tokens") or 0),
         "tokens_variacao": variacao(int(totais.get("tokens") or 0), int(totais.get("tokens_antes") or 0)),
-        "custo_periodo_usd": round(float(totais.get("custo_usd") or 0), 4),
+        "custo_periodo_usd": round(float(totais.get("custo_usd") or 0), 4) if ve_custo else None,
         "agentes_ativos": len(ativos),
         # Ligados de verdade (fora do modo teste): o Painel inicial só sai da tela "Ative o seu primeiro agente" com um.
         "agentes_no_ar": len([a for a in ativos if (a.get("modo") or "producao") != "teste"]),
         "agentes_total": len(agentes),
+        # De todos os agentes (o ranking abaixo leva só os 5 primeiros).
+        "contratos_periodo": sum(int(a["assinados"] or 0) for a in agentes),
         "ranking_agentes": [{"id": a["id"], "nome": a["nome"], "situacao": a["situacao"], "modo": a["modo"],
                              "produto": a.get("produto_nome") or None,
                              "conversas": a["conversas"], "assinados": a["assinados"],

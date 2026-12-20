@@ -422,3 +422,14 @@ def test_fala_antiga_da_ia_nao_vira_fonte_do_proprio_valor():
     entrada.historico[1] = {"autor": "atendente", "texto": "Tem uma taxa de R$ 350,00 na entrada."}   # a equipe disse: vale
     linhas = linhas.replace("você:", "atendente:")
     assert base_conhecimento.guarda_de_fonte(entrada, ["A taxa é de R$ 350,00."], "SISTEMA sem valores", linhas) is None
+
+
+def test_cache_de_consultas_guarda_compacto_e_devolve_o_mesmo_vetor():
+    """20/12: 2.000 consultas em lista de float ocupavam ~98 MB no app da IA."""
+    from array import array
+    cache = vetores.CacheDeConsultas()
+    vetor = [i / 1537 for i in range(1536)]
+    cache.guardar("m", "quanto custa?", vetor)
+    assert cache.pegar("m", "Quanto custa?") == vetor and isinstance(cache.pegar("m", "quanto custa?"), list)
+    guardado = next(iter(cache._itens.values()))[1]
+    assert isinstance(guardado, array)                    # 12 KB; a lista eram 12 KB de ponteiros + 37 KB de floats

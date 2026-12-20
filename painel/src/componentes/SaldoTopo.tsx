@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom";
-import { useCarregar } from "./ui";
+import { useEstadoCarteira } from "./AvisoSaldo";
 import "./saldoTopo.css";
 
 /** Pílula de saldo no topo (só quem gere a conta vê valores): ● Saldo R$ 482,10  [Recarregar].
  *  Usa a mesma rota leve do aviso de saldo (/carteira/estado, guardada 15 s no servidor). */
 export function SaldoTopo({ escritorio }: { escritorio: string }) {
-  const { dados } = useCarregar<{ bloqueado: boolean; disponivel_brl?: number | string | null }>("/carteira/estado", [escritorio]);
+  const { dados } = useEstadoCarteira<{ bloqueado: boolean; disponivel_brl?: number | string | null }>(escritorio);
   if (dados?.disponivel_brl == null) return null;
   const valor = Number(dados.disponivel_brl) || 0;
   // 11/12: a IA só pausa abaixo de -R$ 20; entre 0 e -20 o saldo está negativo, mas ela ainda atende

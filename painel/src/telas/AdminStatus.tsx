@@ -50,7 +50,7 @@ export function TelaAdminStatus() {
 
   useEffect(() => {
     if (!auto) return;
-    const id = window.setInterval(() => { void verificar(false); }, 30000);
+    const id = window.setInterval(() => { if (document.visibilityState === "visible") void verificar(false); }, 30000);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auto]);

@@ -513,3 +513,56 @@ async def test_dashboard_do_cliente_com_contrato_de_lead_que_entrou_antes(ambien
     assert k["kpis"]["eficiencia"] <= 100
     n = [e["chegaram"] for e in k["funil"]]
     assert n == sorted(n, reverse=True) and n[0] == 3 and n[-1] == 1
+
+
+@pg
+async def test_lead_importado_sem_anuncio_conta_como_sem_origem(ambiente):  # noqa: F811
+    """20/12: a marca da migração (importado_de, importacao) não é anúncio, igual ao Placar; campanha de verdade continua."""
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(rel.api)
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    s = await _semear(cliente, pool, f"Importados {uuid.uuid4().hex[:5]}")
+    marca = json.dumps({"importado_de": "n8n", "importacao": {"em": "2020-01-01T00:00:00+00:00"}})
+    # Pedro (d) só tem a marca; Maria (a) tem a marca e o anúncio de verdade.
+    for chave in ("a", "d"):
+        await pool.execute("update agentesia_leads set origem = origem || $2::jsonb where id = $1::uuid", s[chave], marca)
+
+    c = (await cliente.get("/api/relatorios/campanhas", headers=s["h"])).json()
+    assert c["kpis"]["leads"] == 3 and [x["campanha"] for x in c["campanhas"]] == ["Campanha Auxílio"]
+    assert {p["plataforma"]: p["leads"] for p in c["plataformas"]} == {"instagram": 2, "facebook": 1}
+    f = (await cliente.get("/api/relatorios/filtros", headers=s["h"])).json()
+    assert f["campanhas"] == [{"campanha": "Campanha Auxílio", "leads": 4}]
+    d = (await cliente.get("/api/relatorios/dashboard", headers=s["h"])).json()
+    assert d["kpis"]["leads"] == 4 and d["kpis"]["com_origem"] == 3
+    assert {p["plataforma"]: p["leads"] for p in d["plataformas"]} == {"instagram": 2, "facebook": 1, "direto": 1}
+
+
+@pg
+async def test_detalhe_do_anuncio_abre_com_o_filtro_sem_origem(ambiente):  # noqa: F811
+    """20/12: com Origem = "Sem origem (direto)", o que a lista mostra tem de abrir no detalhe (dava 404)."""
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(rel.api)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    s = await _semear(cliente, banco._pool, f"Sem origem {uuid.uuid4().hex[:5]}")
+    lista = (await cliente.get("/api/relatorios/campanhas", headers=s["h"], params={"fonte": "direto"})).json()["anuncios"]
+    assert len(lista) == 1 and lista[0]["leads"] == 1
+    a = await cliente.get(f"/api/relatorios/campanhas/anuncio/{lista[0]['chave']}", headers=s["h"], params={"fonte": "direto"})
+    assert a.status_code == 200, a.text
+    assert [x["id"] for x in a.json()["lista_leads"]] == [s["d"]]
+
+
+@pg
+async def test_anuncio_sem_contrato_nao_ganha_posicao_em_contratos(ambiente):  # noqa: F811
+    """20/12: a medalha "Top N em contratos" só vale para anúncio com contrato assinado."""
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(rel.api)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    s = await _semear(cliente, banco._pool, f"Ranking {uuid.uuid4().hex[:5]}")
+    anuncios = (await cliente.get("/api/relatorios/campanhas", headers=s["h"])).json()["anuncios"]
+    chaves = {x["nome"]: x["chave"] for x in anuncios}
+
+    async def ranking(nome):
+        return (await cliente.get(f"/api/relatorios/campanhas/anuncio/{chaves[nome]}", headers=s["h"])).json()["ranking"]
+    assert await ranking("Anúncio 1") == {"posicao": 1, "posicao_leads": 1, "total": 2}
+    assert await ranking("Anúncio 2") == {"posicao": None, "posicao_leads": 2, "total": 2}

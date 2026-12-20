@@ -118,6 +118,8 @@ export function TelaCentralAoVivo() {
   const [novas, setNovas] = useState<Set<string>>(new Set());
   const [agora, setAgora] = useState(() => Date.now());
   const versao = useRef(0);
+  const caminhoDosDados = useRef<string | null>(null);      // de que filtro é a lista na tela
+  const caminhoAgora = useRef("");
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
   const listaRef = useRef<HTMLDivElement>(null);
@@ -131,6 +133,7 @@ export function TelaCentralAoVivo() {
   const vazioDePrefs = gruposPedidos.length === 0;
   const caminho = `/central-notificacoes/feed?periodo=${periodo}&grupos=${gruposPedidos.join(",") || "intervencao"}&limite=60`
     + (aba === "esperando" ? "&esperando=true" : "");
+  caminhoAgora.current = caminho;
 
   const buscar = useCallback(async (silencioso: boolean) => {
     const minha = ++versao.current;
@@ -139,8 +142,11 @@ export function TelaCentralAoVivo() {
       const r = await api<Resposta>(caminho);
       if (minha !== versao.current) return;
       setAgora(Date.now());
+      setErro(null);                                        // a tela estava em "Não deu para carregar" e o servidor voltou
+      const mesmaLista = caminhoDosDados.current === caminho;
+      caminhoDosDados.current = caminho;
       setDados((antes) => {
-        if (!silencioso || !antes) return r;
+        if (!silencioso || !antes || !mesmaLista) return r;  // outro filtro: troca a lista, não junta
         // Ao vivo: o que não estava na lista entra no topo com destaque; o que já foi carregado fica.
         const vistos = new Set(antes.itens.map((i) => i.id));
         const chegaram = r.itens.filter((i) => !vistos.has(i.id));
@@ -149,11 +155,16 @@ export function TelaCentralAoVivo() {
           if (prefsRef.current.som) tocarSom();
         }
         const atualizados = new Map(r.itens.map((i) => [i.id, i]));
-        const fica = aba === "esperando" ? antes.itens.filter((i) => atualizados.has(i.id)) : antes.itens;
+        // Em "Esperando", quem foi respondido sai. A busca traz só os 60 primeiros: os mais antigos, abertos no "Carregar
+        // mais", ficam (antes sumiam na atualização seguinte e o botão não voltava).
+        const ate = r.mais ? new Date(r.itens[r.itens.length - 1].momento).getTime() : -Infinity;
+        const fica = aba === "esperando" ? antes.itens.filter((i) => atualizados.has(i.id) || new Date(i.momento).getTime() < ate) : antes.itens;
         return { ...r, itens: [...chegaram, ...fica.map((i) => atualizados.get(i.id) ?? i)], mais: antes.mais };
       });
     } catch (e) {
-      if (!silencioso && minha === versao.current) setErro(e instanceof Error ? e.message : "Não deu para carregar.");
+      // Sem lista deste filtro na tela (a busca do "ao vivo" passou na frente da primeira): o erro aparece, senão ficava no
+      // carregamento para sempre.
+      if ((!silencioso || caminhoDosDados.current !== caminho) && minha === versao.current) setErro(e instanceof Error ? e.message : "Não deu para carregar.");
     } finally {
       if (minha === versao.current) setCarregando(false);
     }
@@ -183,6 +194,7 @@ export function TelaCentralAoVivo() {
     try {
       const ultimo = dados.itens[dados.itens.length - 1];
       const r = await api<Resposta>(`${caminho}&antes=${encodeURIComponent(ultimo.momento)}`);
+      if (caminho !== caminhoAgora.current) return;         // trocou o filtro enquanto buscava: não mistura as listas
       setDados((d) => {
         if (!d) return r;
         const vistos = new Set(d.itens.map((i) => i.id));

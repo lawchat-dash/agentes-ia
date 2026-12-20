@@ -28,7 +28,7 @@ export function acharMensagem(mensagens: Mensagem[], ex: ExemploDefeito): number
 }
 
 export function ConversaDoDefeito({ exemplo, defeito, aoFechar, aoResolver, ocupado }: {
-  exemplo: ExemploDefeito; defeito: string; aoFechar: () => void; aoResolver: () => Promise<void> | void; ocupado: boolean;
+  exemplo: ExemploDefeito; defeito: string; aoFechar: () => void; aoResolver?: () => Promise<void> | void; ocupado: boolean;
 }) {
   const { mensagens, erro } = useConversaAoVivo(exemplo.id_lead);
   const caixa = useRef<HTMLDivElement>(null);
@@ -43,7 +43,7 @@ export function ConversaDoDefeito({ exemplo, defeito, aoFechar, aoResolver, ocup
         <div className="lc-eq-dialogo__topo">
           <div style={{ minWidth: 0 }}>
             <DialogTitle className="lc-eq-dialogo__nome">{defeito}</DialogTitle>
-            <p className="lc-eq-dialogo__sub">{exemplo.escritorio || "Conversa do lead"} · a mensagem do defeito está destacada · atualiza sozinha</p>
+            <p className="lc-eq-dialogo__sub">{exemplo.escritorio || "Conversa do lead"}{exemplo.trecho ? " · a mensagem está destacada" : ""} · atualiza sozinha</p>
           </div>
         </div>
         <div className="lc-equipe-chat lc-eq-chat" role="log" aria-label="Conversa do lead" ref={caixa} onScroll={aoRolar}>
@@ -52,16 +52,16 @@ export function ConversaDoDefeito({ exemplo, defeito, aoFechar, aoResolver, ocup
           {mensagens && !mensagens.length && <p className="lc-eq-chat__vazio">Sem mensagens nesta conversa.</p>}
           {mensagens?.map((m, i) => (
             <div key={i} data-i={i} className={i === alvo ? "pl-def-alvo" : undefined}>
-              {i === alvo && <div className="lc-equipe-chat__marco">— mensagem do defeito —</div>}
+              {i === alvo && <div className="lc-equipe-chat__marco">mensagem com o erro</div>}
               <Balao m={m} />
             </div>
           ))}
-          {mensagens && alvo < 0 && <p className="lc-eq-chat__vazio">Não achei a mensagem exata nas últimas 150; o trecho foi: “{exemplo.trecho}”</p>}
+          {mensagens && alvo < 0 && exemplo.trecho && <p className="lc-eq-chat__vazio">Não achei a mensagem exata nas últimas 150; o trecho foi: “{exemplo.trecho}”</p>}
         </div>
         <div className="lc-eq-dialogo__rodape">
           <Link to={`/admin/execucoes?busca=${exemplo.id_lead}`} className="btn sm ghost"><ExternalLink size={14} /> Execuções</Link>
-          <button className="btn sm" disabled={ocupado} onClick={async () => { await aoResolver(); aoFechar(); }} title="Já conferi e está corrigido">
-            <Check size={14} /> Resolvido</button>
+          {aoResolver && <button className="btn sm" disabled={ocupado} onClick={async () => { await aoResolver(); aoFechar(); }} title="Já conferi e está corrigido">
+            <Check size={14} /> Resolvido</button>}
         </div>
       </DialogContent>
     </Dialog>

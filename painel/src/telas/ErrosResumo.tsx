@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { AlertOctagon, ArrowDownRight, ArrowUpRight, CheckCheck, Minus, ShieldCheck, Users, Zap } from "lucide-react";
 import { api } from "../api";
-import { useAcao, useCarregar, useConfirmar } from "../componentes/ui";
+import { Carregando, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
 import "../estilo-erros-resumo.css";
 
 type Impacto = "acao" | "equipe" | "motor";
@@ -75,10 +75,30 @@ function Tendencia({ agora, antes }: { agora: number; antes: number }) {
 export function ResumoErros({ todos, aoMudar }: { todos: boolean; aoMudar: () => void }) {
   const [dias, setDias] = useState(7);
   const [impacto, setImpacto] = useState<Impacto | "">("");
-  const { dados, recarregar } = useCarregar<Resumo>(`/eventos/resumo?dias=${dias}&todos_escritorios=${todos}`, [dias, todos]);
+  const { dados, erro, carregando, recarregar } = useCarregar<Resumo>(`/eventos/resumo?dias=${dias}&todos_escritorios=${todos}`, [dias, todos]);
   const { ocupado, executar } = useAcao();
   const [confirmar, janela] = useConfirmar();
 
+  const periodos = (
+    <div className="seg" role="radiogroup" aria-label="Período do resumo">
+      {[1, 7, 30].map((d) => (
+        <button key={d} type="button" role="radio" aria-checked={dias === d} className={dias === d ? "on" : ""} onClick={() => setDias(d)}>
+          {d === 1 ? "24 h" : `${d} dias`}
+        </button>
+      ))}
+    </div>
+  );
+  // Falhou: os períodos e o "Tentar de novo" continuam à mão (a tela não se atualiza sozinha).
+  if (!dados && erro) return (
+    <section className="er-resumo">
+      <div className="er-topo">
+        <b>Resumo</b>
+        {periodos}
+        <button type="button" className="btn sm" disabled={carregando} onClick={() => void recarregar()}>Tentar de novo</button>
+      </div>
+      <Carregando erro={erro} />
+    </section>
+  );
   if (!dados) return <div className="er-resumo"><div className="carregando-brilho" style={{ height: 180, borderRadius: 16 }} /></div>;
 
   const soma = (i: Impacto, campo: "n" | "n_anterior" | "abertos") => dados.tipos.filter((t) => t.impacto === i).reduce((s, t) => s + t[campo], 0);
@@ -119,13 +139,7 @@ export function ResumoErros({ todos, aoMudar }: { todos: boolean; aoMudar: () =>
     <section className="er-resumo">
       <div className="er-topo">
         <b>Resumo</b>
-        <div className="seg" role="radiogroup" aria-label="Período do resumo">
-          {[1, 7, 30].map((d) => (
-            <button key={d} type="button" role="radio" aria-checked={dias === d} className={dias === d ? "on" : ""} onClick={() => setDias(d)}>
-              {d === 1 ? "24 h" : `${d} dias`}
-            </button>
-          ))}
-        </div>
+        {periodos}
         <span className="s">comparado com os {dias === 1 ? "24 h" : `${dias} dias`} anteriores</span>
       </div>
 

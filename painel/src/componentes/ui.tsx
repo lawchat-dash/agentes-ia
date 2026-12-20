@@ -11,10 +11,12 @@ import { api, geracaoAtual, guardarResposta, marcarEsperaSemDado, ultimaResposta
  * cachePersistente.ts), mostra na hora a última resposta (guardada em api.ts) e busca de novo por trás; `carregando`
  * fica true enquanto busca. Sem cópia nenhuma, a tela de abertura espera esta busca (marcarEsperaSemDado). Qualquer escrita (POST/PUT/DELETE) apaga as
  * respostas guardadas. `guardar: false` para dado que não pode aparecer velho nem por um instante (saldo/extrato da
- * carteira, conversa aberta).
+ * carteira, conversa aberta). `filtro`: o que a pessoa escolheu, quando o caminho muda sozinho (o período relativo leva
+ * a hora, que anda a cada minuto): com o mesmo filtro, uma falha mantém o último dado à vista.
  */
-export function useCarregar<T>(caminho: string | null, dependencias: unknown[] = [], opcoes: { guardar?: boolean } = {}) {
+export function useCarregar<T>(caminho: string | null, dependencias: unknown[] = [], opcoes: { guardar?: boolean; filtro?: string } = {}) {
   const guardar = opcoes.guardar !== false;
+  const filtro = opcoes.filtro ?? caminho;
   const [dados, setDadosEstado] = useState<T | null>(() => (caminho && guardar ? ultimaResposta<T>(caminho) ?? null : null));
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(Boolean(caminho));
@@ -25,26 +27,32 @@ export function useCarregar<T>(caminho: string | null, dependencias: unknown[] =
   const dadosAgora = useRef(dados);
   dadosAgora.current = dados;
 
+  // De qual filtro é o dado na tela: ao trocar o filtro, o de antes fica à vista até o novo chegar.
+  const filtroDosDados = useRef<string | null>(dados == null ? null : filtro);
+
   // Trocou o caminho (outro filtro, outro escritório) e já existe resposta guardada para ele: mostra na hora.
   const caminhoAnterior = useRef(caminho);
   if (caminhoAnterior.current !== caminho) {
     caminhoAnterior.current = caminho;
     const guardada = caminho && guardar ? ultimaResposta<T>(caminho) : undefined;
-    if (guardada !== undefined) setDadosEstado(guardada);
+    if (guardada !== undefined) { setDadosEstado(guardada); filtroDosDados.current = filtro; }
     setFresco(false);
   }
 
   // setDados das telas (atualização local depois de salvar) também atualiza a cópia guardada.
   const setDados = useCallback((valor: T | null | ((antes: T | null) => T | null)) => {
+    filtroDosDados.current = filtro;
+    if (valor != null && typeof valor !== "function") setErro(null);      // chegou dado bom: o erro da busca anterior passou
     setDadosEstado((antes) => {
       const novo = typeof valor === "function" ? (valor as (a: T | null) => T | null)(antes) : valor;
       if (caminho && guardar && novo != null) guardarResposta(caminho, novo, geracaoAtual());
       return novo;
     });
-  }, [caminho, guardar]);
+  }, [caminho, filtro, guardar]);
 
   const recarregar = useCallback(async () => {
-    if (!caminho) return;
+    // Chamada que sobrou do filtro anterior (a pessoa já trocou): não derruba a busca do filtro novo (20/12).
+    if (!caminho || caminhoAnterior.current !== caminho) return;
     const minha = ++versao.current;
     const geracao = geracaoAtual();
     // Nada para mostrar ainda (nem a cópia guardada): a tela de abertura espera por esta busca.
@@ -54,15 +62,20 @@ export function useCarregar<T>(caminho: string | null, dependencias: unknown[] =
     try {
       const resposta = await api<T>(caminho);
       if (guardar) guardarResposta(caminho, resposta, geracao);
-      if (minha === versao.current) { setDadosEstado(resposta); setErro(null); setFresco(true); }
+      if (minha === versao.current) { filtroDosDados.current = filtro; setDadosEstado(resposta); setErro(null); setFresco(true); }
     } catch (e) {
-      if (minha === versao.current) setErro((e as Error).message);
+      if (minha === versao.current) {
+        setErro((e as Error).message);
+        // O dado na tela é de OUTRO filtro (ex.: 7 dias, com "90 dias" escolhido): sem ele a tela mostra o erro, em vez
+        // dos números antigos com o rótulo novo. No mesmo filtro o último dado continua à vista.
+        if (filtroDosDados.current !== filtro) setDadosEstado(null);
+      }
     } finally {
       if (minha === versao.current) setCarregando(false);
       if (semDado) marcarEsperaSemDado(-1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [caminho, guardar, ...dependencias]);
+  }, [caminho, filtro, guardar, ...dependencias]);
 
   useEffect(() => { recarregar(); }, [recarregar]);
   return { dados, erro, carregando, recarregar, setDados, fresco };

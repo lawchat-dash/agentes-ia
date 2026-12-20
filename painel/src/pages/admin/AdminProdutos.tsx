@@ -69,6 +69,7 @@ export default function AdminProdutos() {
   };
   const [rows, setRows] = useState<ProductRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [falha, setFalha] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [cat, setCat] = useState<string | null>(null);
 
@@ -112,7 +113,9 @@ export default function AdminProdutos() {
       // ?todos=1: a equipe LawChat recebe também os rascunhos.
       const data = await api<ProductRow[]>("/biblioteca/produtos?todos=1");
       setRows(ordenarProdutos((data ?? []) as ProductRow[]));
+      setFalha(null);
     } catch (e: any) {
+      setFalha(e?.message ?? "Erro ao carregar");
       toast.error(e?.message ?? "Erro ao carregar");
     }
     setLoading(false);
@@ -310,7 +313,8 @@ export default function AdminProdutos() {
             {!loading && filtered.length === 0 && (
               <TableRow><TableCell colSpan={5} className="text-center py-14 text-muted-foreground">
                 <Package className="size-7 mx-auto mb-2 text-muted-foreground/40" />
-                Nenhum produto encontrado.
+                {falha && rows.length === 0 ? <>Não deu para ler os produtos: {falha}{" "}
+                  <button type="button" className="underline" onClick={() => void load()}>Tentar de novo</button></> : "Nenhum produto encontrado."}
               </TableCell></TableRow>
             )}
             {filtered.map((r) => {

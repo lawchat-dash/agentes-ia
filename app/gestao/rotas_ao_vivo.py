@@ -239,13 +239,13 @@ api = APIRouter(prefix="/api/ao-vivo")
 # O trilho, o pop-up e a Visão geral (e cada atendente com a tela aberta) pedem a mesma lista a cada poucos segundos:
 # ela fica 10 s em memória por escritório e período. Qualquer escrita no painel limpa (cache_curto.LimparAoEscrever).
 _CACHE_LISTA = CacheCurto(10)
-_PLANO = CacheCurto(60)              # a tela Tempo real pergunta a cada 2 s: o plano não precisa ir ao banco toda vez
+_PLANO = CacheCurto(60)              # a tela Tempo real pergunta a cada 2 s e o trilho a cada 20 s: o plano não vai ao banco toda vez
 SEM_PLANO = "Ao vivo com a IA está disponível a partir do plano Ouro. Fale com a equipe LawChat para mudar de plano."
 
 
 async def _liberado(pool: Any, id_escritorio: str) -> bool:
     from app import cobranca
-    return await cobranca.libera_no_plano(pool, id_escritorio, cobranca.PLANO_OURO)
+    return await _PLANO.obter(id_escritorio, lambda: cobranca.libera_no_plano(pool, id_escritorio, cobranca.PLANO_OURO))
 
 
 @api.get("")
@@ -271,7 +271,7 @@ async def followup_escritorio(pedido: Request, ctx: Contexto = Depends(TODOS)) -
 async def tempo_real_escritorio(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
     from app.gestao import rotas_tempo_real
     pool = _repo(pedido).pool
-    if not await _PLANO.obter(ctx.escritorio(), lambda: _liberado(pool, ctx.escritorio())):
+    if not await _liberado(pool, ctx.escritorio()):
         return {"liberado": False, "aviso": SEM_PLANO, "leads": [], "agentes": [], "fica_s": rotas_tempo_real.FICA_S}
     return {"liberado": True, **await rotas_tempo_real.do_escritorio(pool, ctx.escritorio())}
 

@@ -18,7 +18,8 @@ escritório (join por id e id_escritorio). O "lido" é a data da última leitura
 
 "Precisa de você" (aba padrão do sino): cada item traz `precisa` = pede ação da pessoa (IA pausada, pediu atendente,
 lead suspeito, sinais) e ninguém da equipe respondeu naquela conversa depois do aviso; e `sessao` (o atendimento do
-lead na plataforma, para o painel abrir a conversa direto na Central). Além dos itens, `alertas` traz o que não é de
+lead na plataforma, para o painel abrir a conversa direto na Central). `precisam` são todos os da semana que ainda pedem
+ação (até PRECISAM_MAX), mesmo os que já saíram da lista dos mais recentes. Além dos itens, `alertas` traz o que não é de
 um lead: saldo acabando/acabou (pré-pago) e número em uso desconectado ou sem receber mensagens há 2 dias ou mais
 (só para quem gere; o saldo zerado todos veem). Os alertas ficam guardados 60 s por escritório e papel.
 """
@@ -44,6 +45,7 @@ api = APIRouter(prefix="/api/central-notificacoes")
 JANELA_DIAS = 7                 # a lista mostra a última semana
 NUNCA_LEU_H = 24                # sem leitura gravada: só as últimas 24 h contam como novas
 LIMITE_PADRAO = 30
+PRECISAM_MAX = 50               # "Precisa de você": pedidos da semana ainda sem resposta da equipe
 SALDO_DIAS_AVISO = 7            # avisa quando, no ritmo dos últimos 7 dias, o saldo acaba em até 7 dias
 NUMERO_PARADO_H = 48            # número em uso sem receber mensagem de lead há 48 h ou mais
 FUSO = "America/Sao_Paulo"
@@ -284,22 +286,34 @@ async def listar(pedido: Request, desde: datetime | None = None, limite: int = Q
                         where i.momento is not null order by i.momento desc limit $5""",
             *params, limite),
         _nao_lidas(pool, params, sem_leitura, inicio))
+    # 20/12: "Precisa de você" saía só dos `limite` mais recentes; em conta movimentada, 30 avisos novos (qualificados,
+    # contratos) empurravam para fora quem ainda esperava a equipe, e o sino dizia "Nada esperando por você". Lista cheia =
+    # pode haver pedido mais antigo: busca direto os que estão sem resposta.
+    pendentes = [] if len(linhas) < limite else await pool.fetch(
+        _SQL + """ select i.*, l.id_sessao_helena as sessao, null::timestamptz as ultima_equipe
+                     from itens i join agentesia_leads l on l.id = i.id_lead
+                    where (i.tipo = any($5::text[]) or i.tipo like 'sinal\\_%')
+                      and not exists (select 1 from agentesia_mensagens m where m.id_lead = i.id_lead
+                                         and m.id_escritorio = $1::uuid and m.autor = 'humano' and m.enviada_em >= i.momento)
+                    order by i.momento desc limit $6""", *params, sorted(PEDEM_ACAO), PRECISAM_MAX)
     base_nao_lidas = lido or sem_leitura
-    itens = []
-    for linha in linhas:
+
+    def item(linha: Any) -> dict[str, Any]:
         nome = (linha["nome"] or "").strip() or "Lead sem nome"
         titulo, detalhe = _texto(linha["tipo"], nome, linha["extra"])
-        itens.append({
+        return {
             "id": linha["chave"], "tipo": linha["tipo"], "grupo": _grupo(linha["tipo"]),
             "titulo": titulo, "detalhe": detalhe, "nome": nome, "momento": _iso(linha["momento"]),
             "id_lead": str(linha["id_lead"]), "lida": linha["momento"] <= base_nao_lidas,
             "sessao": str(linha["sessao"]) if linha["sessao"] else None,
             "precisa": pede_acao(linha["tipo"]) and (linha["ultima_equipe"] is None or linha["ultima_equipe"] < linha["momento"]),
-        })
+        }
+    itens = [item(linha) for linha in linhas]
+    precisam = [item(linha) for linha in pendentes] if pendentes else [i for i in itens if i["precisa"]]
     pode_gerir = ctx.papel != "atendente"
     alertas = await _CACHE_ALERTAS.obter((id(pedido.app), id_escritorio, pode_gerir),
                                          lambda: _alertas(pool, id_escritorio, pode_gerir))
-    return {"itens": itens, "nao_lidas": nao_lidas or 0, "lido_ate": _iso(lido), "agora": _iso(agora),
+    return {"itens": itens, "precisam": precisam, "nao_lidas": nao_lidas or 0, "lido_ate": _iso(lido), "agora": _iso(agora),
             "alertas": alertas}
 
 
@@ -467,11 +481,13 @@ _SEM_RESPOSTA = """(i.tipo = any($6::text[]) or i.tipo like 'sinal\\_%')
 
 @api.get("/feed")
 async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None, antes: datetime | None = None,
-               esperando: bool = False, limite: int = Query(50, ge=1, le=200),
+               esperando: bool = False, limite: int = Query(50, ge=1, le=200), contar: bool = True,
                ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
     """Lista (mais novas primeiro) + quantas de cada grupo no período, quantas por hora do dia e quem está esperando a
     equipe. `grupos` = lista separada por vírgula (vazio = todos); `antes` = para "carregar mais" (momento do último
     item já mostrado); `esperando` = só o que pede ação e ninguém da equipe respondeu (últimos 7 dias, qualquer período).
+    `contar=false` = só a lista, sem contagens, horas e esperando (a faixa de avisos do Atendimento, que repete a cada
+    20 s por pessoa: 1 consulta em vez de 4).
 
     "Esperando" (o círculo grande da tela): leads com aviso que pede ação (IA pausada, pediu atendente, sinais) nos
     últimos JANELA_DIAS dias sem mensagem da equipe depois do aviso; conta leads, não avisos."""
@@ -490,9 +506,8 @@ async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None
     params_espera = (id_escritorio, agora - timedelta(days=JANELA_DIAS), fim, list(PAUSAS), ctx.id_usuario)
     filtro_lista = f"i.grupo = any($7::text[]) and i.momento < $8" + (f" and {_SEM_RESPOSTA}" if esperando else "")
     lista_params = (params_espera if esperando else params) + (pedem, filtro, teto, limite + 1)
-    linhas, contagem, horas, espera = await asyncio.gather(
-        pool.fetch(
-            _SQL_FEED + f"""
+    lista = pool.fetch(
+        _SQL_FEED + f"""
             select i.chave, i.tipo, i.grupo, i.momento, i.id_lead, c.nome, c.telefone_normalizado as telefone,
                    a.nome as agente, l.id_sessao_helena as sessao,
                    u.nome as quem,
@@ -505,7 +520,9 @@ async def feed(pedido: Request, periodo: str = "hoje", grupos: str | None = None
               left join agentesia_usuarios u on u.id = i.id_usuario
              where $6::text[] is not null and {filtro_lista}
              order by i.momento desc, i.chave limit $9""",
-            *lista_params),
+        *lista_params)
+    linhas, contagem, horas, espera = (await lista, [], [], None) if not contar else await asyncio.gather(
+        lista,
         pool.fetch(_SQL_FEED + " select grupo, count(*)::int as n from itens group by grupo", *params),
         pool.fetch(_SQL_FEED + f""" select extract(hour from i.momento at time zone '{FUSO}')::int as hora, i.grupo,
                                           count(*)::int as n

@@ -329,6 +329,12 @@ class RepositorioMemoria:
         resumos[id_lead] = {"resumo": resumo, "ate_id_mensagem": marca, "modelo": modelo, "tokens": tokens,
                             "mensagens_resumidas": anterior.get("mensagens_resumidas", 0) + quantidade}
 
+    async def devolver_do_turno(self, id_turno) -> None:
+        for lista in self.mensagens.values():
+            for m in lista:
+                if m.id_turno == id_turno and m.autor == "lead":
+                    m.id_turno = None
+
     async def marcar_no_turno(self, ids_mensagens, id_turno) -> None:
         for lista in self.mensagens.values():
             for m in lista:

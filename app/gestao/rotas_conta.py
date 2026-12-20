@@ -19,6 +19,7 @@ Cada ação de admin fica em agentesia_alteracoes, também quando falha (situaca
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from typing import Any
@@ -72,6 +73,14 @@ def _helena_de(pedido: Request, repo: Any):
     return _de
 
 
+async def _marcar_criar_agente(repo: Any, id_escritorio: str, marca: dict[str, Any]) -> None:
+    """Grava só config.criar_agente: o onboarding leva vários segundos na LawChat e gravar o config inteiro, lido antes,
+    apagava o que o escritório salvou no meio (dados do escritório, quem recebe os avisos)."""
+    await repo.pool.execute(
+        "update agentesia_escritorios set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('criar_agente', $2::jsonb) "
+        "where id = $1::uuid", id_escritorio, json.dumps(marca, ensure_ascii=False, default=str))
+
+
 async def _onboarding(pedido: Request, ctx: Contexto, id_escritorio: str, *, aplicar: bool,
                       dados: Avancar | None = None) -> dict[str, Any]:
     repo = _repo(pedido)
@@ -104,11 +113,9 @@ async def _onboarding(pedido: Request, ctx: Contexto, id_escritorio: str, *, apl
                             + onboarding._inesperado(erro) + ". O erro ficou no histórico da conta.") from erro
     if aplicar and resultado.get("completo"):
         # Conta pronta (os obrigatórios ok): a lista Contas passa a mostrar "Habilitado". Só grava a primeira vez.
-        config = dict(escritorio.get("config") or {})
-        if not (config.get("criar_agente") or {}).get("habilitado"):
-            config["criar_agente"] = {"habilitado": True, "em": resultado.get("atualizado_em"), "por": ctx.id_usuario,
-                                      "pelo_onboarding": True}
-            await repo.alterar_escritorio(id_escritorio, {"config": config})
+        if not ((escritorio.get("config") or {}).get("criar_agente") or {}).get("habilitado"):
+            await _marcar_criar_agente(repo, id_escritorio, {
+                "habilitado": True, "em": resultado.get("atualizado_em"), "por": ctx.id_usuario, "pelo_onboarding": True})
         resultado["habilitado"] = True
     if aplicar:
         feitos = [p["titulo"] for p in resultado["passos"] if p["situacao"] == "feito"]
@@ -316,10 +323,8 @@ async def habilitar_agente(pedido: Request, ctx: Contexto, id_escritorio: str, *
     por_codigo = {p["codigo"]: p for p in resultado["passos"]}
     habilitado = por_codigo.get("token", {}).get("situacao") in ("ok", "feito")
     if habilitado:
-        config = dict(((await repo.escritorio(id_escritorio)) or escritorio).get("config") or {})
-        config["criar_agente"] = {"habilitado": True, "em": resultado.get("atualizado_em"), "por": ctx.id_usuario,
-                                  "com_equipe_ia": criar_equipe_ia}
-        await repo.alterar_escritorio(id_escritorio, {"config": config})
+        await _marcar_criar_agente(repo, id_escritorio, {
+            "habilitado": True, "em": resultado.get("atualizado_em"), "por": ctx.id_usuario, "com_equipe_ia": criar_equipe_ia})
     erros = [f"{p['titulo']}: {p['detalhe']}" for c, p in por_codigo.items() if c in passos and p["situacao"] == "erro"]
     await repo.registrar_alteracao(
         id_usuario=ctx.id_usuario, id_escritorio=id_escritorio, tabela="agentesia_escritorios",

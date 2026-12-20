@@ -291,7 +291,7 @@ export function CartaoEquipeIA({ admin = false, escritorio, produtos = [] }: {
   const caminho = admin
     ? `/admin/equipe-ia?dias=${dias}${escritorioFinal ? `&escritorio=${escritorioFinal}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}`
     : (escritorio ? `/relatorios/equipe-ia?dias=${dias}` : null);
-  const { dados, recarregar, setDados } = useCarregar<EquipeIA>(caminho, [escritorioFinal, dias, admin, produto]);
+  const { dados, erro, carregando, recarregar, setDados } = useCarregar<EquipeIA>(caminho, [escritorioFinal, dias, admin, produto]);
   // 11/12 (dono): a lista e os números se atualizam sozinhos a cada 90 s e quando a aba volta a ficar visível. Sem
   // fresco=1 (o servidor serve do cache que ele mesmo renova); a tela não pisca e a janela aberta não fecha.
   useEffect(() => {
@@ -308,7 +308,32 @@ export function CartaoEquipeIA({ admin = false, escritorio, produtos = [] }: {
     if (dados?.opcoes_escritorios?.length && !escritorioFinal) setOpcoesEsc(dados.opcoes_escritorios);
     if (dados?.opcoes_produtos?.length) setOpcoesProd((p) => [...new Set([...p, ...(dados.opcoes_produtos ?? [])])].sort());
   }, [dados, escritorioFinal]);
-  if (!dados) return null;
+  const filtros = (
+    <div className="lc-eq-filtros" role="group" aria-label="Filtros">
+      {admin && <>
+        <MenuFiltro tipo="escritorio" valor={esc} aoMudar={setEsc} todos={escritorio ? "Escritório do Placar" : "Todos os escritórios"}
+          opcoes={opcoesEsc.map((o) => ({ valor: o.id, rotulo: o.nome }))} />
+        <MenuFiltro tipo="produto" valor={produto} aoMudar={setProduto} todos="Todos os produtos"
+          opcoes={opcoesProd.map((p) => ({ valor: p, rotulo: p, visual: produtos.find((x) => x.nome === p)?.visual ?? null }))} />
+      </>}
+      <div className="lc-eq-seg">
+        {[7, 30, 90].map((d) => <button key={d} type="button" className={d === dias ? "on" : ""} aria-pressed={d === dias} onClick={() => setDias(d)}>{d} dias</button>)}
+      </div>
+    </div>
+  );
+  // A busca de um filtro falhou: o cartão diz o motivo e os filtros continuam à mão (ele sumia do Placar).
+  if (!dados) return !erro ? null : (
+    <section className="lc-ini-cartao lc-interacao lc-eq" aria-label="Equipe e IA">
+      <header className="lc-eq-cab">
+        <div>
+          <h3><Users aria-hidden /> Equipe × IA</h3>
+          <p>{erro}</p>
+        </div>
+        {filtros}
+      </header>
+      <div><button type="button" className="btn sm" disabled={carregando} onClick={() => void recarregar()}>Tentar de novo</button></div>
+    </section>
+  );
   const aConferir = (l: LeadConferir) => l.conferido == null && !l.pelo_card && !pulados.has(l.id);
   const pendentes = dados.leads_para_conferir.filter(aConferir);
   const feitos = dados.leads_para_conferir.filter((l) => !aConferir(l));
@@ -350,17 +375,7 @@ export function CartaoEquipeIA({ admin = false, escritorio, produtos = [] }: {
           <p>O que a equipe faz com os <b>{n(dados.leads_ia)}</b> leads que a IA atendeu nos últimos {dados.dias} dias.
             {dados.calculado_em && <span className="lc-eq-atualizado"> Atualizado às {new Date(dados.calculado_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}; os contratos do card e da conversa entram sozinhos.</span>}</p>
         </div>
-        <div className="lc-eq-filtros" role="group" aria-label="Filtros">
-          {admin && <>
-            <MenuFiltro tipo="escritorio" valor={esc} aoMudar={setEsc} todos={escritorio ? "Escritório do Placar" : "Todos os escritórios"}
-              opcoes={opcoesEsc.map((o) => ({ valor: o.id, rotulo: o.nome }))} />
-            <MenuFiltro tipo="produto" valor={produto} aoMudar={setProduto} todos="Todos os produtos"
-              opcoes={opcoesProd.map((p) => ({ valor: p, rotulo: p, visual: produtos.find((x) => x.nome === p)?.visual ?? null }))} />
-          </>}
-          <div className="lc-eq-seg">
-            {[7, 30, 90].map((d) => <button key={d} type="button" className={d === dias ? "on" : ""} aria-pressed={d === dias} onClick={() => setDias(d)}>{d} dias</button>)}
-          </div>
-        </div>
+        {filtros}
       </header>
 
       <div className="lc-eq-kpis">

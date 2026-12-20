@@ -129,6 +129,9 @@ class _RepoDemo:
         self.seqs[i] = {**dados, "id": i}
         return i
 
+    async def apagar_sequencia(self, _, id_sequencia):
+        return self.seqs.pop(id_sequencia, None) is not None
+
     async def uso_da_biblioteca(self, _):
         return sum(len(b) for b, _m in _ARQUIVOS.values())
 

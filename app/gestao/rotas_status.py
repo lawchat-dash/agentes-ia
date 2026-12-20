@@ -415,6 +415,8 @@ async def _alcancavel(url: str) -> tuple[str, str]:
     async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as cliente:
         resposta = await cliente.get(url)
     ms = (time.perf_counter() - t0) * 1000
+    if resposta.status_code >= 500:            # o endereço atende, mas o serviço está fora (502/503 aparecia verde)
+        return "erro", f"Fora do ar (HTTP {resposta.status_code}, {ms:.0f} ms)"
     return "ok", f"Respondendo (HTTP {resposta.status_code}, {ms:.0f} ms)"
 
 

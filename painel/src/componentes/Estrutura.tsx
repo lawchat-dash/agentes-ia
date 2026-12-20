@@ -381,7 +381,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
                 <span className="lc-imp-sair">Sair</span>
               </button>
             )}
-            {escritorio && podeGerir && !modoAdmin && <SaldoTopo escritorio={escritorio} />}
+            {escritorio && podeGerir && !modoAdmin && <SaldoTopo key={`${escritorio}-${visao}`} escritorio={escritorio} />}
             {acoesTopo}
           </header>
           {/* A barra de abas do agente no topo saiu (pedido do dono): navega-se pelos cartões da página do agente e
@@ -394,7 +394,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
               <button type="button" className="lc-faixa-voltar" onClick={voltarParaConta}>Voltar para a conta</button>
             </div>
           )}
-          {escritorio && <AvisoSaldo escritorio={escritorio} podeGerir={podeGerir} />}
+          {escritorio && <AvisoSaldo key={`${escritorio}-${visao}`} escritorio={escritorio} podeGerir={podeGerir} />}
           <div className="scroll"><main ref={refPagina} className={`page${telaLawChat ? " page-lawchat" : ""}`} key={`${escritorio}-${visao}`}>{children}</main></div>
           <GuiaRealce />
           {/* Atalhos num Dock (React Bits) no rodapé da área de conteúdo; aparece com o mouse perto da borda de baixo. */}

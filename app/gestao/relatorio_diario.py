@@ -64,7 +64,7 @@ HTTP_DE_TESTE: httpx.AsyncClient | None = None     # os testes trocam por um cli
 
 
 class ErroZapi(Exception):
-    pass
+    talvez_enviado = False           # o pedido pode ter chegado à Z-API (caiu na resposta): repetir mandaria duas vezes
 
 
 class ZApi:
@@ -80,7 +80,9 @@ class ZApi:
         try:
             resposta = await cliente.request(metodo, self.base + caminho, headers=self.headers, timeout=20, **kw)
         except httpx.HTTPError as erro:
-            raise ErroZapi(f"a Z-API não respondeu ({type(erro).__name__})") from erro
+            falha = ErroZapi(f"a Z-API não respondeu ({type(erro).__name__})")
+            falha.talvez_enviado = not isinstance(erro, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
+            raise falha from erro
         finally:
             if self.http is None:
                 await cliente.aclose()
@@ -88,7 +90,9 @@ class ZApi:
             texto = resposta.text[:200]
             if "client-token" in texto.lower():
                 raise ErroZapi("a conta da Z-API pede o Client-Token (Segurança > Token de segurança da conta)")
-            raise ErroZapi(f"HTTP {resposta.status_code}: {texto}")
+            falha = ErroZapi(f"HTTP {resposta.status_code}: {texto}")
+            falha.talvez_enviado = resposta.status_code in (502, 504)
+            raise falha
         try:
             return resposta.json()
         except ValueError:
@@ -500,7 +504,10 @@ async def enviar_devidos(pool: Any, repo: Any, agora: datetime | None = None, ht
         if not id_envio:
             continue
         try:
-            msg = await preparar(pool, id_esc, agora=agora)
+            # Fecha na hora marcada, mesmo saindo depois (os grupos vão um a um, com 1 a 2,5 min entre eles): o relatório
+            # de amanhã começa nessa hora, e o contrato fechado nesse intervalo entrava nos dois.
+            marcada = datetime.combine(dia, dtime(hour=d["hora"]), tzinfo=BRASILIA)
+            msg = await preparar(pool, id_esc, agora=min(agora, marcada))
             if msg["sem_movimento"] and config.get("pular_sem_movimento", True):
                 await pool.execute("update agentesia_relatorio_envios set situacao = 'pulado', numeros = $2::jsonb, erro = 'dia sem movimento' "
                                    "where id = $1", id_envio, json.dumps(msg["numeros"], default=str))

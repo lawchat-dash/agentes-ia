@@ -66,13 +66,19 @@ export function ListaRecargas({ recargas, aoMudar, cancelavel }: { recargas: Rec
   );
 }
 
+/** Valor digitado em reais: "1.500" e "1.500,00" = 1500 (ponto de milhar), "29,90" e "29.9" = 29,9. */
+export function valorEmReais(texto: string): number {
+  const t = String(texto).replace(/\s|R\$/g, "");
+  return Number(t.includes(",") || /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t);
+}
+
 const VALORES_SUGERIDOS = [100, 300, 500, 1000];
 
 export function PedirRecarga({ aoFechar, aoPedir, valorInicial = 300 }: { aoFechar: () => void; aoPedir: () => void; valorInicial?: number }) {
   const { ocupado, executar } = useAcao();
   const [valor, setValor] = useState(String(valorInicial));
   const [obs, setObs] = useState("");
-  const numero = Number(valor.replace(",", "."));
+  const numero = valorEmReais(valor);
   return (
     <Modal titulo="Pedir recarga" texto="A equipe LawChat recebe o pedido e envia os dados de pagamento. O crédito entra no saldo assim que o pagamento for confirmado." aoFechar={aoFechar}
       rodape={<><span className="sp" /><button className="btn" onClick={aoFechar}>Fechar</button>

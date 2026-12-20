@@ -98,6 +98,9 @@ let loginPronto = false;
 // 12/12: a conta não tem login integrado na plataforma (a 1ª tela respondeu isso): as outras não são abertas por trás.
 let semLoginIntegrado = false;
 
+/** O link pedido é de uma conta que não está mais aberta: ignora. */
+class OutraConta extends Error {}
+
 export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | null; escondida: boolean }) {
   const atual = useSyncExternalStore(assinar, lerVaga);
   const recarga = useSyncExternalStore(assinar, lerRecarga);
@@ -126,6 +129,10 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     return () => { window.removeEventListener("resize", aoMudar); window.clearTimeout(t); };
   }, []);
   const vezDaRecarga = useRef(0);
+  // Conta aberta agora: o link de entrada pedido para a conta anterior que chega depois da troca não entra no quadro desta
+  // (a equipe LawChat veria, e responderia, a Central do outro escritório com o nome deste no topo).
+  const contaAtual = useRef(escritorio);
+  contaAtual.current = escritorio;
 
   // "Assumir conversa" do sino: /atendimento?lead=... abre o chat do lead dentro do quadro da Central.
   const local = useLocation();
@@ -143,9 +150,10 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
     navegar("/atendimento", { replace: true });
     const semConversa = () => toast.info(`Abra a conversa de ${nome} na lista.`);
     if (!LEAD_VALIDO.test(leadPedido)) { semConversa(); return; }
+    const conta = escritorio;
     linkDaHelena(leadPedido)
-      .then((url) => setQuadros((q) => (q.atendimento ? { ...q, atendimento: { ...q.atendimento, url, erro: null, pronto: false } } : q)))
-      .catch(semConversa);
+      .then((url) => setQuadros((q) => (conta === contaAtual.current && q.atendimento ? { ...q, atendimento: { ...q.atendimento, url, erro: null, pronto: false } } : q)))
+      .catch(() => { if (conta === contaAtual.current) semConversa(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [naCentral, leadPedido, local.key, central?.pronto, central?.erro]);
 
@@ -170,10 +178,13 @@ export function CamadaLawChat({ escritorio, escondida }: { escritorio: string | 
         }
       }
     };
+    const conta = escritorio;
     pedirLink()
+      .then((url) => { if (conta !== contaAtual.current) throw new OutraConta(); return url; })
       .then((url) => { semLoginIntegrado = false; try { origemLawChat = new URL(url).origin; } catch { /* fica sem */ } return url; })
       .then((url) => setQuadros((q) => (q[codigo] ? { ...q, [codigo]: { ...q[codigo], url } } : q)))
       .catch((e) => {
+        if (e instanceof OutraConta || conta !== contaAtual.current) return;
         // 12/12: conta sem login integrado na plataforma: não adianta abrir as outras telas por trás (cada uma virava erro)
         if (/login integrado/i.test((e as Error).message || "")) semLoginIntegrado = true;
         setQuadros((q) => (q[codigo] ? { ...q, [codigo]: { ...q[codigo], erro: (e as Error).message, pronto: true } } : q));

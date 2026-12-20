@@ -61,6 +61,11 @@ async def test_precisa_de_voce_sessao_e_alertas(ambiente):  # noqa: F811
     assert por[("pediu_humano", ana)]["precisa"] is True and por[("pediu_humano", ana)]["sessao"] == "sess-ana-1"
     assert por[("pediu_humano", bia)]["precisa"] is False and por[("pediu_humano", bia)]["sessao"] is None
     assert por[("lead_qualificado", ana)]["precisa"] is False
+    assert [i["id_lead"] for i in d["precisam"]] == [ana]
+    # 20/12: conta movimentada, com mais avisos novos do que cabem na lista: quem espera a equipe não some do sino.
+    curta = (await cliente.get("/api/central-notificacoes?limite=1")).json()
+    assert [i["tipo"] for i in curta["itens"]] == ["lead_qualificado"]
+    assert [(i["tipo"], i["id_lead"], i["precisa"], i["sessao"]) for i in curta["precisam"]] == [("pediu_humano", ana, True, "sess-ana-1")]
     numero = [a for a in d["alertas"] if a["tipo"] == "numero_desconectado"]
     assert len(numero) == 1 and numero[0]["acao"] == {"rotulo": "Ver integração", "destino": "/integracoes"}
     assert numero[0]["titulo"].startswith("Número (11) ") and "Helena" not in r.text

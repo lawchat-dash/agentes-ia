@@ -90,6 +90,12 @@ svg.i { width: 18px; height: 18px; flex: none; }
 .panel-b { padding: 4px 16px 16px; }
 .panel + .panel, .stack > * + * { margin-top: 16px; }
 .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+/* Cobrança da IA (superadmin): colunas próprias só no computador; no celular vale a coluna única do .grid2 */
+@media (min-width: 1001px) {
+  .grid2.g-resumo { grid-template-columns: repeat(4, 1fr); }
+  .grid2.g-lancar { grid-template-columns: 1fr 1fr 2fr auto; }
+  .grid2.g-cotacao { grid-template-columns: 1fr 1fr 2fr; }
+}
 .two { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 
 .chip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 10.5px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 5px; white-space: nowrap; line-height: 1.6; background: var(--surface-2); color: var(--ink-2); }

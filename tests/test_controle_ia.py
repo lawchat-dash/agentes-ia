@@ -35,8 +35,11 @@ def test_rota_registrada_ponte_e_sem_nome_da_plataforma():
     caminhos = rotas_montadas(criar_app("painel"))
     assert {"/api/controle-ia/lead", "/api/controle-ia/desativar", "/api/controle-ia/reativar",
             "/api/controle-ia/buscar"} <= caminhos
-    rotas = (RAIZ / "painel" / "src" / "main.tsx").read_text(encoding="utf-8")
-    assert "/controle-ia/ponte" in rotas
+    entrada = (RAIZ / "painel" / "src" / "entrada.tsx").read_text(encoding="utf-8")
+    assert "/controle-ia/ponte" in entrada
+    # As páginas avulsas e o painel são baixados à parte: a entrada não importa tela nenhuma de forma estática.
+    for tela in ("./main", "./componentes/PonteControleIA", "./pages/GravarCelular", "./ajuda/CentralAjuda"):
+        assert f'import("{tela}")' in entrada and f'from "{tela}"' not in entrada
     for arquivo in ("ControleIA.tsx", "PonteControleIA.tsx"):
         texto = (RAIZ / "painel" / "src" / "componentes" / arquivo).read_text(encoding="utf-8")
         assert "Helena" not in texto and "MENSAGEM_CONVERSA" in texto

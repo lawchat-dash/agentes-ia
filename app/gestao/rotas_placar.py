@@ -33,18 +33,41 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.cobranca import COTACAO_PADRAO
-from app.gestao.cache_curto import CacheQuente
+from app.gestao import placar_calculo as calc
 from app.gestao.rotas import ADMIN, Contexto, _repo
-from app.gestao.rotas_execucoes import TRAVAS, TITULOS_EXTRA
+from app.gestao.rotas_execucoes import TITULOS_EXTRA
 from app.gestao.rotas_relatorios import _BRASILIA, _lead_sql, _pct, mexeu_desde
 
 api = APIRouter(prefix="/api/admin/placar")
 
 UUID = re.compile(r"[0-9a-fA-F-]{36}")
-PERIODOS = {"hoje": "Hoje", "ontem": "Ontem", "3d": "3 dias", "7d": "7 dias", "30d": "30 dias", "total": "Total"}
-SEMANAS = 8
+PERIODOS, SEMANAS = calc.PERIODOS, calc.SEMANAS
 MAX_DIAS_DEFEITOS = 90          # as mensagens lidas para achar defeitos vão no máximo até 90 dias atrás
-_CACHE = CacheQuente(600.0)   # 11/12: renova sozinho a cada 10 min (ver CacheQuente)
+# 20/12 (dono: "a cada 5 minutos pré-carregar todos os tipos de filtro"): respostas prontas por filtro. `precalcular` refaz
+# em segundo plano, a cada PRONTO_S, os períodos e visões do geral e os períodos de cada escritório com agente; o filtro que
+# não estiver pronto é calculado na hora. Conferir um contrato, marcar um erro e o botão Atualizar limpam tudo.
+PRONTO_S = 300.0
+_CACHE: dict[tuple[Any, ...], tuple[float, str, dict[str, Any]]] = {}
+_precalculado_em = [float("-inf")]
+_CACHE_MAX = 3000
+NOMES_TRAVA = {
+    "duvida_do_lead_ignorada": "Ia ignorar a dúvida do lead", "pergunta_ja_respondida_barrada": "Ia perguntar o que o lead já respondeu",
+    "objecao_de_golpe_fora": "Ia falar de golpe sem o lead desconfiar", "frase_repetida_retirada": "Ia repetir a mesma frase",
+    "trava_pergunta_de_dado_informado": "Ia pedir dado já informado", "trava_midia_do_roteiro_faltando": "Ia pular o áudio do roteiro",
+    "trava_pergunta_pela_terceira_vez": "Ia fazer a mesma pergunta pela 3ª vez", "trava_sem_pergunta_no_fim": "Ia terminar sem próximo passo",
+    "trava_pergunta_igual_seguida": "Ia repetir a pergunta em seguida", "trava_balao_ja_enviado": "Ia mandar mensagem já enviada",
+    "trava_duas_perguntas": "Ia fazer duas perguntas juntas", "trava_apresentacao_faltando": "Ia começar sem se apresentar",
+    "trava_pergunta_respondida_de_novo": "Ia perguntar de novo o já respondido", "balao_repetido_retirado": "Ia repetir um balão",
+    "retroativo_sem_auxilio_doenca_tirado": "Ia prometer atrasados sem base", "barreira_fora_do_tema": "Ia responder fora do tema",
+    "trava_desqualificacao_sem_motivo": "Ia desqualificar sem motivo", "trava_recebeu_sem_arquivo": "Ia dizer que recebeu arquivo que não veio",
+    "trava_emocao_ignorada": "Ia ignorar o que o lead sentiu", "trava_desqualificou_sem_explicar": "Ia desqualificar sem explicar",
+    "trava_closer_com_motivo_de_desqualificar": "Ia aprovar quem não tem direito", "trava_falou_do_canal": "Ia falar do próprio sistema",
+}
+# O que o motor barrou antes de sair para o lead (eventos do turno). Só nomes fixos do código: nada vem de fora.
+TRAVAS_SQL = ("((e.tipo like 'trava\\_%' or e.tipo like 'barreira\\_%' or e.tipo like '%\\_barrada' "
+              "or e.tipo in ('pergunta_ja_respondida', 'frase_repetida_retirada', 'balao_repetido_retirado', "
+              "'objecao_de_golpe_fora', 'retroativo_sem_auxilio_doenca_tirado', 'duvida_do_lead_ignorada')) "
+              "and e.tipo <> 'trava_esgotada_recortada')")
 
 # ------------------------------------------------------------------ defeitos (regra sobre o texto da IA)
 DEFEITOS = {
@@ -208,34 +231,15 @@ async def resolver_defeitos(dados: DefeitoResolvido, pedido: Request, ctx: Conte
            select count(*)::int from novos""",
         TIPO_RESOLVIDO, f"Defeito marcado como resolvido: {DEFEITOS[dados.codigo][0]}", dados.codigo, leads,
         ctx.id_usuario)
-    _CACHE.limpar()
+    _CACHE.clear()
     from app.gestao import placar_base          # a tela recarrega na hora: a base já sabe do resolvido
     placar_base.base().resolvidos.update((x, dados.codigo) for x in leads)
     return {"ok": True, "marcados": feitos}
 
 
 # ------------------------------------------------------------------ períodos
-def _limites(periodo: str, agora: datetime) -> tuple[datetime, datetime]:
-    hoje = agora.astimezone(_BRASILIA).replace(hour=0, minute=0, second=0, microsecond=0)
-    if periodo == "hoje":
-        return hoje, hoje + timedelta(days=1)
-    if periodo == "ontem":
-        return hoje - timedelta(days=1), hoje
-    if periodo == "total":
-        return datetime(2024, 1, 1, tzinfo=_BRASILIA), hoje + timedelta(days=1)
-    dias = int(periodo[:-1])
-    return hoje - timedelta(days=dias - 1), hoje + timedelta(days=1)
-
-
-def _segunda(dia: datetime) -> datetime:
-    d = dia.astimezone(_BRASILIA).replace(hour=0, minute=0, second=0, microsecond=0)
-    return d - timedelta(days=d.weekday())
-
-
-def _var(atual: float | None, anterior: float | None) -> float | None:
-    if atual is None or anterior is None or not anterior:
-        return None
-    return round((atual - anterior) / anterior * 100)
+# 20/12: aceita também um dia ("2026-12-18") ou intervalo ("2026-12-15..2026-12-18"). Ver placar_calculo.
+_limites = calc.limites
 
 
 # ------------------------------------------------------------------ produto
@@ -321,38 +325,72 @@ def _chamada_do_produto(fp) -> str:
 
 
 # ------------------------------------------------------------------ rota
-@api.get("")
-async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = None, produto: str | None = None,
-                 origem: str | None = None, sistema: str = "todos", atendimento: str | None = None,
-                 fresco: bool = False, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
-    if periodo not in PERIODOS:
+def _conferir_filtros(periodo: str, escritorio: str | None, produto: str | None, origem: str | None, sistema: str,
+                      atendimento: str | None) -> tuple[str, str | None, str | None, str | None, str, str | None]:
+    if not calc.periodo_valido(periodo):
         raise HTTPException(400, "Período inválido.")
     if sistema not in SISTEMAS:
         raise HTTPException(400, "Sistema inválido.")
     if escritorio and not UUID.fullmatch(escritorio):
         raise HTTPException(400, "Escritório inválido.")
-    produto = (produto or "").strip()[:200] or None
-    origem = origem if origem in ORIGENS else None
-    pool = _repo(pedido).pool
-    atendimento = atendimento if atendimento in ATENDIMENTOS else None
-
-    return await _guardado(id(pedido.app), pool, periodo, escritorio, produto, origem, sistema, atendimento, fresco)
+    return (periodo, escritorio or None, (produto or "").strip()[:200] or None, origem if origem in ORIGENS else None, sistema,
+            atendimento if atendimento in ATENDIMENTOS else None)
 
 
-async def _guardado(id_app: int, pool: Any, periodo: str, escritorio: str | None, produto: str | None,
-                    origem: str | None, sistema: str, atendimento: str | None, fresco: bool = False) -> dict[str, Any]:
-    """18/12: sai da base em memória do processo (placar_base), em milissegundos, para qualquer período e filtro.
-    Enquanto a base faz a 1ª leitura (logo depois de subir uma versão), devolve {"preparando": true} e a tela espera."""
+@api.get("")
+async def placar(pedido: Request, periodo: str = "7d", escritorio: str | None = None, produto: str | None = None,
+                 origem: str | None = None, sistema: str = "todos", atendimento: str | None = None, visao: str = "tudo",
+                 fresco: bool = False, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """18/12: sai da base em memória do processo (placar_base), para qualquer período, visão e filtro. Enquanto a base
+    faz a 1ª leitura (só quando não há retrato guardado), devolve {"preparando": true} e a tela espera."""
     from app.gestao import placar_base
+    filtros = _conferir_filtros(periodo, escritorio, produto, origem, sistema, atendimento)
+    if visao not in calc.VISOES:
+        raise HTTPException(400, "Visão inválida.")
+    pool = _repo(pedido).pool
     placar_base.iniciar(pool)
     b = placar_base.base()
     if fresco and b.pronto:
         await placar_base.atualizar_agora(pool)
+        _CACHE.clear()
     if not b.pronto:
         return {"preparando": True, "progresso": b.progresso or "começando"}
-    r = calcular_da_base(b, periodo, escritorio, None, produto, origem, sistema, atendimento)
-    em = b.atualizado_em.astimezone(_BRASILIA).isoformat() if b.atualizado_em else datetime.now(_BRASILIA).isoformat()
-    return {**r, "calculado_em": em}
+    return await _pronto(b, filtros, visao)
+
+
+async def _pronto(b: Any, filtros: tuple[Any, ...], visao: str, refazer: bool = False) -> dict[str, Any]:
+    """A resposta do filtro: a guardada, se tem menos de PRONTO_S e o dia não virou; senão calcula (numa thread) e guarda."""
+    import asyncio
+    import time
+    chave, hoje = (*filtros, visao), datetime.now(_BRASILIA).date().isoformat()
+    guardada = _CACHE.get(chave)
+    if guardada and not refazer and time.monotonic() - guardada[0] < PRONTO_S + 60 and guardada[1] == hoje:
+        return guardada[2]
+    periodo, escritorio, produto, origem, sistema, atendimento = filtros
+    versao = b.versao
+    r = await asyncio.to_thread(calcular_da_base, b, periodo, escritorio, None, produto, origem, sistema, atendimento, visao)
+    em = b.atualizado_em or datetime.now(_BRASILIA)
+    r["calculado_em"] = em.astimezone(_BRASILIA).isoformat()
+    if len(_CACHE) >= _CACHE_MAX:
+        _CACHE.clear()
+    if versao == b.versao:                        # mudou no meio da conta (alguém conferiu): entrega, mas não guarda
+        _CACHE[chave] = (time.monotonic(), hoje, r)
+    return r
+
+
+async def precalcular(b: Any) -> None:
+    """A cada PRONTO_S deixa prontos os filtros mais usados: os 6 períodos e as 4 visões no geral, e os 6 períodos de cada
+    escritório com agente. Cada conta roda numa thread, com uma folga entre elas, para não segurar as outras telas."""
+    import asyncio
+    import time
+    if not b.pronto or time.monotonic() - _precalculado_em[0] < PRONTO_S:
+        return
+    _precalculado_em[0] = time.monotonic()
+    alvos = [((p, None, None, None, "todos", None), v) for v in calc.VISOES for p in PERIODOS]
+    alvos += [((p, e["id"], None, None, "todos", None), "tudo") for e in b.escritorios if e["tem_agente"] for p in PERIODOS]
+    for filtros, visao in alvos:
+        await _pronto(b, filtros, visao, refazer=True)
+        await asyncio.sleep(0.05)
 
 
 async def aquecer(id_app: int, pool: Any) -> None:
@@ -364,33 +402,32 @@ async def aquecer(id_app: int, pool: Any) -> None:
 @api.get("/contratos")
 async def contratos_do_placar(pedido: Request, periodo: str = "7d", escritorio: str | None = None,
                               produto: str | None = None, origem: str | None = None, sistema: str = "todos",
-                              atendimento: str | None = None, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+                              atendimento: str | None = None, visao: str = "tudo",
+                              ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
     """11/12 (dono): a lista por trás do cartão "Contratos assinados" do topo, com os mesmos filtros e a mesma regra
     (_lead_sql): cada lead, quando assinou, por que conta e, se a equipe entrou, em que etapa o humano assumiu."""
-    if periodo not in PERIODOS or sistema not in SISTEMAS:
-        raise HTTPException(400, "Filtro inválido.")
-    if escritorio and not UUID.fullmatch(escritorio):
-        raise HTTPException(400, "Escritório inválido.")
-    produto = (produto or "").strip()[:200] or None
-    fp = _filtro_produto(produto, origem if origem in ORIGENS else None, sistema,
-                         atendimento if atendimento in ATENDIMENTOS else None)
+    periodo, escritorio, produto, origem, sistema, atendimento = _conferir_filtros(
+        periodo, escritorio, produto, origem, sistema, atendimento)
+    fp = _filtro_produto(produto, origem, sistema, atendimento)
     from app.gestao import placar_base
     b = placar_base.base()
     if b.pronto:            # 18/12: da base em memória (os mesmos números do cartão)
-        return {"contratos": contratos_da_base(b, periodo, escritorio, produto, origem if origem in ORIGENS else None,
-                                               sistema, atendimento if atendimento in ATENDIMENTOS else None)}
+        return {"contratos": contratos_da_base(b, periodo, escritorio, produto, origem, sistema, atendimento,
+                                               visao=visao if visao in calc.VISOES else "tudo")}
     return {"contratos": await listar_contratos(_repo(pedido).pool, periodo, escritorio, fp)}
 
 
 def contratos_da_base(base: Any, periodo: str, escritorio: str | None, produto: str | None, origem: str | None,
-                      sistema: str | None, atendimento: str | None, agora: datetime | None = None) -> list[dict[str, Any]]:
+                      sistema: str | None, atendimento: str | None, agora: datetime | None = None,
+                      visao: str = "tudo") -> list[dict[str, Any]]:
+    """Os contratos que o cartão contou, na mesma visão."""
     from app.gestao.placar_base import motivo_do_contrato
     from app.gestao.rotas_equipe_ia import NOMES_ETAPA
     inicio, fim = _limites(periodo, agora or datetime.now(_BRASILIA))
     nomes = {e["id"]: e["nome"] for e in base.escritorios}
-    linhas = sorted((r for r in base.leads.values()
-                     if r["assinado_em"] is not None and inicio <= r["assinado_em"] < fim
-                     and (not escritorio or r["esc"] == escritorio) and _passa(r, produto, origem, sistema, atendimento)),
+    linhas = sorted((r for r in calc.indice(base).desde(inicio, escritorio)
+                     if r["assinado_em"] is not None and calc.passa(r, produto, origem, sistema, atendimento)
+                     and (calc.contar_lead(r, base.analise.get(r["id"]), inicio, fim, visao) or {}).get("assinados")),
                     key=lambda r: r["assinado_em"], reverse=True)[:500]
     return [{"id": r["id"], "nome": r["nome"], "escritorio": nomes.get(r["esc"], "?"), "produto": r["produto"],
              "assinado_em": r["assinado_em"].isoformat(), "motivo": motivo_do_contrato(r),
@@ -441,299 +478,391 @@ async def listar_contratos(pool: Any, periodo: str, escritorio: str | None, fp: 
 
 
 # 18/12 (dono: "o Placar fica carregando para sempre"): tudo sai da base em memória (app/gestao/placar_base.py), lida em
-# lotes e atualizada a cada minuto só com os leads que mexeram. Cada período e filtro é só um recorte em memória.
-def _passa(r: dict[str, Any], produto: str | None, origem: str | None, sistema: str | None,
-           atendimento: str | None) -> bool:
-    """O lead passa nos filtros do Placar (mesmas regras de _filtro_produto, feitas em memória)."""
-    if produto and r["produto"] != produto:
-        return False
-    if origem == "anuncio" and not r["anuncio"]:
-        return False
-    if origem == "sem_anuncio" and r["anuncio"]:
-        return False
-    if sistema and sistema != "todos":
-        if sistema == "nativo" and r["sistema_de"]:
-            return False
-        if sistema != "nativo" and r["sistema_de"] != sistema:
-            return False
-    if atendimento == "ia_equipe" and not (r["equipe_entrou"] and not r["contrato_ia"]):
-        return False
-    if atendimento == "so_ia" and not (not r["equipe_entrou"] or r["contrato_ia"]):
-        return False
-    return True
-
-
-def _em(valor: Any, de: datetime, ate: datetime) -> bool:
-    return valor is not None and de <= valor < ate
-
-
-def _contagens(linhas: list[dict[str, Any]], de: datetime, ate: datetime) -> dict[str, int]:
-    """Números de um grupo de leads no período. Leads = os que ENTRARAM; assinados, qualificados, confeccionados e
-    desqualificados = o que ACONTECEU no período, de qualquer lead (dono, 14/12). assinados_antes = assinados no período
-    por lead que entrou antes dele (por isso um escritório pode ter contrato sem lead novo)."""
-    c = {"leads": 0, "assinados": 0, "assinados_antes": 0, "desq": 0, "qualificados": 0, "confeccionados": 0,
-         "ainda_sdr": 0, "em_movimento": 0, "avancaram": 0, "assinados_safra": 0}
-    for r in linhas:
-        novo = _em(r["criado_em"], de, ate)
-        assinou = _em(r["assinado_em"], de, ate)
-        c["leads"] += novo
-        c["assinados"] += assinou
-        c["assinados_antes"] += assinou and not novo
-        c["avancaram"] += novo and (r["nivel"] >= 2 or r["analise"]) and not r["desq"]
-        c["assinados_safra"] += novo and r["assinado_em"] is not None
-        c["desq"] += _em(r["desq_em"], de, ate)
-        c["qualificados"] += _em(r["em_n2"], de, ate) and not r["desq"]
-        c["confeccionados"] += _em(r["em_n4"], de, ate)
-        c["ainda_sdr"] += novo and r["nivel"] <= 1 and not r["desq"] and r["assinado_em"] is None
-        c["em_movimento"] += novo or assinou or any(_em(r[k], de, ate) for k in ("em_n2", "em_n3", "em_n4", "desq_em"))
-    return c
-
-
-def _funil_da_safra(linhas: list[dict[str, Any]], de: datetime, ate: datetime) -> tuple[list[dict[str, Any]], int]:
-    """18/12 (dono: funil com 130% de Contratos para Assinatura): o funil segue os leads que ENTRARAM no período até
-    onde cada um chegou (o nível mais alto, hoje). Cada etapa contém a seguinte, então nunca passa de 100%."""
-    from app.gestao.rotas_relatorios import FUNIL
-    novos = [r for r in linhas if _em(r["criado_em"], de, ate)]
-    chegaram = {"sdr": len(novos),
-                "closer": sum(1 for r in novos if r["nivel"] >= 2 or r["analise"]),
-                "contratos": sum(1 for r in novos if r["nivel"] >= 3),
-                "assinatura": sum(1 for r in novos if r["nivel"] >= 4),
-                "assinado": sum(1 for r in novos if r["assinado_em"] is not None)}
-    etapas, anterior = [], None
-    for fase, nome in FUNIL:
-        n = chegaram[fase]
-        agora = (sum(1 for r in novos if r["assinado_em"] is not None) if fase == "assinado"
-                 else sum(1 for r in novos if r["fase_atual"] == fase and not r["desq"]))
-        etapas.append({"fase": fase, "nome": nome, "chegaram": n, "agora": agora, "pct_total": _pct(n, len(novos)),
-                       "conversao": _pct(n, anterior) if anterior is not None else None})
-        anterior = n
-    return etapas, sum(1 for r in novos if r["desq"])
-
-
-def _custo_por(base: Any, de: datetime, ate: datetime, leads_ok: set[str]) -> tuple[dict[str, float], int]:
-    """Custo (US$) por escritório e tokens no período, só das chamadas de leads que passam nos filtros."""
-    dia_de, dia_ate = de.astimezone(_BRASILIA).date().isoformat(), (ate - timedelta(seconds=1)).astimezone(_BRASILIA).date().isoformat()
-    por_esc: dict[str, float] = {}
-    tokens = 0
-    for (esc, lead, dia), (usd, tok) in base.custo.items():
-        if dia_de <= dia <= dia_ate and lead in leads_ok:
-            por_esc[esc] = por_esc.get(esc, 0.0) + usd
-            tokens += tok
-    return por_esc, tokens
-
-
+# lotes e atualizada a cada minuto só com os leads que mexeram. 20/12: as contas ficam em app/gestao/placar_calculo.py.
 async def calcular_placar(pool: Any, periodo: str, escritorio: str | None,
                           agora: datetime | None = None, produto: str | None = None,
                           origem: str | None = None, sistema: str | None = None,
-                          atendimento: str | None = None, base: Any = None) -> dict[str, Any]:
+                          atendimento: str | None = None, base: Any = None, visao: str = "tudo") -> dict[str, Any]:
     """Placar de um período e filtros. Sem `base`, lê uma base nova inteira (testes e uso avulso)."""
     from app.gestao.placar_base import BasePlacar
     if base is None:
         base = await BasePlacar().carregar(pool)
-    return calcular_da_base(base, periodo, escritorio, agora, produto, origem, sistema, atendimento)
+    return calcular_da_base(base, periodo, escritorio, agora, produto, origem, sistema, atendimento, visao)
+
+
+def _com_taxas(c: dict[str, int]) -> dict[str, Any]:
+    """As contas de um grupo com as % que a tela mostra."""
+    return {**c, "conversao": _pct(c["assinados"], c["leads"]), "eficiencia": _pct(c["avancaram"], c["leads"]),
+            "taxa_assinatura": _pct(c["gerados_assinados"], c["gerados"]),
+            "so_primeira_pct": _pct(c["so_primeira"], c["atendidos"])}
 
 
 def calcular_da_base(base: Any, periodo: str, escritorio: str | None, agora: datetime | None = None,
                      produto: str | None = None, origem: str | None = None, sistema: str | None = None,
-                     atendimento: str | None = None) -> dict[str, Any]:
+                     atendimento: str | None = None, visao: str = "tudo") -> dict[str, Any]:
     agora = agora or datetime.now(_BRASILIA)
     inicio, fim = _limites(periodo, agora)
-    dur = fim - inicio
-    tem_antes = periodo != "total"
-    ant_inicio, ant_fim = (inicio - dur, inicio) if tem_antes else (inicio, inicio)
-    sem_inicio = _segunda(agora) - timedelta(weeks=SEMANAS - 1)
+    contra = calc.comparar_com(periodo, agora)
     cotacao = base.cotacao or COTACAO_PADRAO
     nomes = {e["id"]: e["nome"] for e in base.escritorios}
+    ind = calc.indice(base)
 
-    linhas = [r for r in base.leads.values()
-              if (not escritorio or r["esc"] == escritorio) and _passa(r, produto, origem, sistema, atendimento)]
-    leads_ok = {r["id"] for r in linhas}
+    def aceita(r: Any) -> bool:
+        return calc.passa(r, produto, origem, sistema, atendimento)
 
-    # ---- conversas e defeitos: separados por janela pelo horário da mensagem (período, anterior e semanas)
-    def janela_de(em: datetime) -> list[str]:
-        saida = []
-        if inicio <= em < fim:
-            saida.append("atual")
-        if tem_antes and ant_inicio <= em < ant_fim:
-            saida.append("antes")
-        if em >= sem_inicio:
-            saida.append("s" + _segunda(em).date().isoformat())
-        return saida
+    def aceito(lead: str) -> bool:
+        r = base.leads.get(lead)
+        return r is not None and (not escritorio or r["esc"] == escritorio) and aceita(r)
 
-    por_janela: dict[tuple[str, str], dict[str, tuple[str, Any]]] = {}
-    for lead in leads_ok:
-        d = base.analise.get(lead)
-        if not d:
+    # ---- uma passada só: cada lead entra nos totais, no escritório dele, no produto e no par produto+escritório
+    tudo = calc.zerado()
+    por_esc: dict[str, dict[str, int]] = {}
+    por_prod: dict[str, dict[str, int]] = {}
+    por_par: dict[tuple[str, str], dict[str, int]] = {}
+    etapas = dict.fromkeys((e for e, _n in calc.ETAPAS), 0)
+    movimentaram = 0
+    for r in ind.desde(inicio, escritorio):
+        if not aceita(r):
             continue
-        janelas = {j for em in d["ia_em"] for j in janela_de(em)}
-        for j in janelas:
-            por_janela[(lead, j)] = {}
-        for codigo, em, trecho in d["ocorrencias"]:
-            for j in janela_de(em):
-                if j in janelas:
-                    por_janela[(lead, j)].setdefault(codigo, (trecho, em))
-        for em in d["erros"]:
-            for j in janela_de(em):
-                if j in janelas:
-                    por_janela[(lead, j)].setdefault("erro_no_turno", ("", em))
-
-    resumo: dict[str, dict[str, Any]] = {}
-    for (lead, j), achados in por_janela.items():
-        linha_l = base.leads[lead]
-        r = resumo.setdefault(j, {"conversas": 0, "com_defeito": 0, "com_defeito_aberto": 0, "por_tipo": {},
-                                  "resolvidos": {}, "exemplos": {}, "por_esc": {}, "por_produto": {}})
-        r["conversas"] += 1
-        pe = r["por_esc"].setdefault(linha_l["esc"], [0, 0])
-        pe[0] += 1
-        pp = r["por_produto"].setdefault(linha_l["produto"], [0, 0])
-        pp[0] += 1
-        if achados:
-            r["com_defeito"] += 1
-            pe[1] += 1
-            pp[1] += 1
-        abertos = {c: t for c, t in achados.items() if (lead, c) not in base.resolvidos}
-        if abertos:
-            r["com_defeito_aberto"] += 1
-        for codigo in achados:
-            if codigo not in abertos:
-                r["resolvidos"][codigo] = r["resolvidos"].get(codigo, 0) + 1
-        for codigo, (trecho, em) in abertos.items():
-            r["por_tipo"][codigo] = r["por_tipo"].get(codigo, 0) + 1
-            ex = r["exemplos"].setdefault(codigo, [])
-            if len(ex) < MAX_EXEMPLOS:
-                ex.append({"id_lead": lead, "id_escritorio": linha_l["esc"], "trecho": trecho or "(sem texto)",
-                           "enviada_em": em.isoformat() if hasattr(em, "isoformat") else None})
-    for r in resumo.values():                    # exemplos mais recentes primeiro
-        for ex in r["exemplos"].values():
-            ex.sort(key=lambda x: x["enviada_em"] or "", reverse=True)
-
-    def sem_defeito(j: str) -> float | None:
-        r = resumo.get(j)
-        return _pct(r["conversas"] - r["com_defeito"], r["conversas"]) if r and r["conversas"] else None
-
-    # ---- KPIs
-    def kpis(de: datetime, ate: datetime, janela: str) -> dict[str, Any]:
-        t = _contagens(linhas, de, ate)
-        cus, tokens = _custo_por(base, de, ate, leads_ok)
-        usd = round(sum(cus.values()), 4)
-        leads, assinados, desq = t["leads"], t["assinados"], t["desq"]
-        # eficiência: dos leads que entraram e passaram do SDR, quantos assinaram (mesmos leads, nunca passa de 100%)
-        avancaram, da_safra = t["avancaram"], t["assinados_safra"]
-        r = resumo.get(janela) or {}
-        return {
-            "leads": leads, "assinados": assinados, "assinados_antes": t["assinados_antes"],
-            "em_movimento": t["em_movimento"], "confeccionados": t["confeccionados"], "desqualificados": desq,
-            "conversao": _pct(assinados, leads), "eficiencia": _pct(da_safra, avancaram),
-            "qualificados": t["qualificados"], "qualificado_pct": _pct(t["qualificados"], leads),
-            "conversas": int(r.get("conversas") or 0), "com_defeito": int(r.get("com_defeito") or 0),
-            "com_defeito_aberto": int(r.get("com_defeito_aberto") or 0),
-            "sem_defeito_pct": sem_defeito(janela),
-            "custo_usd": usd, "custo_brl": round(usd * cotacao, 2), "tokens": tokens,
-            "custo_por_lead_brl": round(usd * cotacao / leads, 2) if leads else None,
-            "custo_por_contrato_brl": round(usd * cotacao / assinados, 2) if assinados else None,
-            "_custo_esc": cus,
-        }
-
-    k_atual = kpis(inicio, fim, "atual")
-    k_antes = kpis(ant_inicio, ant_fim, "antes") if tem_antes else None
-    custo_esc = k_atual.pop("_custo_esc")
-    if k_antes:
-        k_antes.pop("_custo_esc")
-    variacoes = ({c: _var(k_atual[c], k_antes[c]) for c in ("leads", "assinados", "conversao", "sem_defeito_pct",
-                                                            "custo_por_lead_brl", "conversas")} if k_antes else {})
-
-    # ---- defeitos do período
-    r_atual = resumo.get("atual") or {"por_tipo": {}, "exemplos": {}}
-    r_antes = resumo.get("antes") or {"por_tipo": {}}
-    defeitos = sorted(({"codigo": c, "nome": n, "explicacao": e, "conversas": r_atual["por_tipo"].get(c, 0),
-                        "resolvidos": (r_atual.get("resolvidos") or {}).get(c, 0),
-                        "todas": r_atual["por_tipo"].get(c, 0) + (r_atual.get("resolvidos") or {}).get(c, 0),
-                        "antes": (r_antes["por_tipo"].get(c, 0) + (r_antes.get("resolvidos") or {}).get(c, 0))
-                        if tem_antes else None,
-                        "exemplos": [{**x, "escritorio": nomes.get(x["id_escritorio"], "")}
-                                     for x in r_atual["exemplos"].get(c, [])]}
-                       for c, (n, e) in DEFEITOS.items()), key=lambda d: -d["conversas"])
-
-    # ---- travas do motor no período (dos leads que passam nos filtros; sem lead, só sem filtro de lead)
-    filtra_lead = bool(produto or origem or (sistema and sistema != "todos") or atendimento)
-    contagem: dict[str, int] = {}
-    for t in base.travas:
-        if not (inicio <= t["em"] < fim) or (escritorio and t["esc"] != escritorio):
+        c = calc.contar_lead(r, base.analise.get(r["id"]), inicio, fim, visao, agora=agora)
+        if c is None:
             continue
-        if filtra_lead and t["lead"] not in leads_ok:
-            continue
-        contagem[t["tipo"]] = contagem.get(t["tipo"], 0) + 1
-    travas_lista = sorted(({"tipo": k, "nome": TITULOS_EXTRA.get(k) or _titulo_trava(k), "vezes": v}
-                           for k, v in contagem.items()), key=lambda x: -x["vezes"])
+        for grupo in (tudo, por_esc.setdefault(r["esc"], calc.zerado()), por_prod.setdefault(r["produto"], calc.zerado()),
+                      por_par.setdefault((r["produto"], r["esc"]), calc.zerado())):
+            calc.somar(grupo, c)
+        if c["leads"]:
+            etapas[calc.etapa_agora(r)] += 1
+        movimentaram += bool(c["assinados"] or c["desq"] or c["gerados"] or c["foram_closer"] or c["foram_contrato"])
 
-    # ---- semanas
-    semanas = _semanas_da_base(base, linhas, leads_ok, sem_inicio, resumo, cotacao)
+    # ---- o mesmo período antes (para as setas), visto como estava no mesmo ponto
+    antes = calc.zerado()
+    antes_esc: dict[str, dict[str, int]] = {}
+    if contra:
+        a_ini, a_fim, volta, _nome = contra
+        for r in ind.desde(a_ini, escritorio):
+            if aceita(r) and (c := calc.contar_lead(r, base.analise.get(r["id"]), a_ini, a_fim, visao, agora - volta)):
+                calc.somar(antes, c)
+                calc.somar(antes_esc.setdefault(r["esc"], calc.zerado()), c)
 
-    # ---- por escritório
-    por_esc_conv = (resumo.get("atual") or {}).get("por_esc", {})
-    grupos_esc: dict[str, list[dict[str, Any]]] = {}
-    for r in linhas:
-        grupos_esc.setdefault(r["esc"], []).append(r)
+    custo, tokens = _custo_por(ind, inicio, min(fim, agora + timedelta(seconds=1)), aceito)
+    usd = round(sum(custo.values()), 4)
+    erros = calc.resumo_dos_erros(base, inicio, fim, aceito)
+    erros_antes = calc.resumo_dos_erros(base, contra[0], contra[1], aceito) if contra else None
+    defeitos, com_defeito = _suspeitas(base, ind, inicio, fim, escritorio, aceita, nomes)
+
+    k_atual = _com_taxas(tudo)
+    k_atual.update({
+        "desqualificados": tudo["desq"], "movimentaram": movimentaram,
+        "sem_erro_pct": erros["sem_erro_pct"], "lidas": erros["lidas"], "com_erro": erros["com_erro"],
+        "com_defeito": com_defeito, "custo_usd": usd, "custo_brl": round(usd * cotacao, 2), "tokens": tokens,
+        "custo_por_lead_brl": round(usd * cotacao / tudo["novos"], 2) if tudo["novos"] else None,
+        "custo_por_contrato_brl": round(usd * cotacao / tudo["assinados"], 2) if tudo["assinados"] else None})
+    k_antes = None
+    if contra:
+        k_antes = {**_com_taxas(antes), "desqualificados": antes["desq"],
+                   "sem_erro_pct": erros_antes["sem_erro_pct"] if erros_antes and erros_antes["lidas"] >= 10 else None,
+                   # o custo é guardado por dia: só compara período que já fechou (com hoje no meio, o dia inteiro de antes
+                   # dividido pelos leads da manhã daria uma queda que não existe)
+                   "custo_por_lead_brl": (round(sum(_custo_por(ind, contra[0], contra[1], aceito)[0].values()) * cotacao / antes["novos"], 2)
+                                          if antes["novos"] and fim <= agora else None)}
+    variacoes = ({c: calc.variacao(k_atual[c], k_antes[c]) for c in
+                  ("leads", "assinados", "desqualificados", "conversao", "eficiencia", "gerados", "so_primeira_pct",
+                   "sem_erro_pct", "conversas")} if k_antes else {})
+
+    # ---- por escritório e por produto
+    erros_esc: dict[str, int] = {}
+    com_erro: set[str] = set()
+    for e in base.erros:
+        if inicio <= e["em"] < fim:
+            if e["gravidade"] != "leve":
+                com_erro.add(e["lead"])
+            if e["gravidade"] == "grave" and not e["resolvido"] and aceito(e["lead"]):
+                erros_esc[e["esc"]] = erros_esc.get(e["esc"], 0) + 1
+    lidas_esc: dict[str, list[int]] = {}
+    for lead in set(calc.auditadas_no_periodo(base, inicio, fim, aceito)) | {
+            e["lead"] for e in base.erros if inicio <= e["em"] < fim and aceito(e["lead"])}:
+        par = lidas_esc.setdefault(base.leads[lead]["esc"], [0, 0])
+        par[0] += 1
+        par[1] += lead in com_erro
     escritorios = []
-    for k in set(grupos_esc) | set(custo_esc) | set(por_esc_conv):
-        t = _contagens(grupos_esc.get(k, []), inicio, fim)
-        if not (t["leads"] or t["assinados"] or t["desq"] or k in custo_esc or k in por_esc_conv):
-            continue
-        conv, comdef = por_esc_conv.get(k, [0, 0])
-        usd = custo_esc.get(k, 0.0)
-        escritorios.append({"id": k, "nome": nomes.get(k, "?"), "leads": t["leads"], "assinados": t["assinados"],
-                            "assinados_antes": t["assinados_antes"], "desqualificados": t["desq"],
-                            "conversao": _pct(t["assinados"], t["leads"]),
-                            "conversas": conv, "sem_defeito_pct": _pct(conv - comdef, conv) if conv else None,
-                            "custo_brl": round(usd * cotacao, 2),
-                            "custo_por_lead_brl": round(usd * cotacao / t["leads"], 2) if t["leads"] else None})
-    escritorios.sort(key=lambda e: (-e["assinados"], -e["leads"], -e["conversas"]))
+    vazio = calc.zerado()
+    # quem parou de receber lead não teria linha, mas o alerta de queda precisa dele
+    sumiram = {k for k, c in antes_esc.items() if c["novos"] >= 10}
+    for k in set(por_esc) | set(custo) | sumiram:
+        c = _com_taxas(por_esc.get(k) or vazio)
+        lidas, errados = lidas_esc.get(k, [0, 0])
+        valor = custo.get(k, 0.0) * cotacao
+        escritorios.append({"id": k, "nome": nomes.get(k, "?"), **c, "desqualificados": c["desq"],
+                            "graves": erros_esc.get(k, 0), "lidas": lidas, "sem_erro_pct": _pct(lidas - errados, lidas),
+                            "antes_leads": (antes_esc.get(k) or vazio)["novos"] if contra else None,
+                            "custo_brl": round(valor, 2),
+                            "custo_por_lead_brl": round(valor / c["novos"], 2) if c["novos"] else None})
+    escritorios.sort(key=lambda e: (-e["assinados"], -e["leads"], -e["conversas"], e["nome"]))
 
-    antes_depois = _antes_depois_da_base(base, linhas, escritorio, agora, nomes)
-
-    # ---- por produto: agentes ligados, escritórios, leads, contratos e qualidade
-    grupos_prod: dict[str, list[dict[str, Any]]] = {}
-    for r in linhas:
-        grupos_prod.setdefault(r["produto"], []).append(r)
-    por_produto = []
-    por_esc_prod = []
-    for nome_p, lista in grupos_prod.items():
-        t = _contagens(lista, inicio, fim)
-        por_produto.append({"nome": nome_p, "leads": t["leads"], "assinados": t["assinados"], "desq": t["desq"],
-                            "assinados_antes": t["assinados_antes"]})
-        por_e: dict[str, list[dict[str, Any]]] = {}
-        for r in lista:
-            por_e.setdefault(r["esc"], []).append(r)
-        for id_esc, le in por_e.items():
-            te = _contagens(le, inicio, fim)
-            if te["leads"] or te["assinados"]:
-                por_esc_prod.append({"id": id_esc, "nome": nome_p, "leads": te["leads"], "assinados": te["assinados"],
-                                     "assinados_antes": te["assinados_antes"]})
+    no_ar = {a["esc"] for a in base.agentes if a["modo"] == "producao"}
     agentes = [a for a in base.agentes if not escritorio or a["esc"] == escritorio]
-    produtos = _montar_produtos(agentes, {"por_produto": por_produto, "por_esc_prod": por_esc_prod},
-                                (resumo.get("atual") or {}).get("por_produto", {}), nomes)
+    produtos = _montar_produtos(
+        agentes, {"por_produto": [{"nome": n, **c} for n, c in por_prod.items()],
+                  "por_esc_prod": [{"id": e, "nome": n, **c} for (n, e), c in por_par.items() if c["leads"] or c["assinados"]]},
+        {n: c["conversas"] for n, c in por_prod.items()}, nomes)
     produtos.sort(key=lambda x: (-x["assinados"], -x["leads"], -x["agentes_no_ar"], x["nome"]))
     opcoes_produtos = sorted({p["nome"] for p in produtos} | ({produto} if produto else set()))
 
-    funil, funil_desq = _funil_da_safra(linhas, inicio, fim)
+    series = _series(base, ind, escritorio, (produto, origem, sistema, atendimento), aceita, agora, cotacao, nomes)
+    compara_erros = bool(erros_antes and erros_antes["lidas"] >= 30 and erros["lidas"] >= 30)
     return {
         "opcoes_escritorios": [{"id": r["id"], "nome": r["nome"], "tem_agente": r["tem_agente"]} for r in base.escritorios],
         "produtos": produtos, "opcoes_produtos": opcoes_produtos, "produto": produto,
-        "sistema": sistema or "todos", "opcoes_sistema": list(SISTEMAS),
-        "periodo": {"codigo": periodo, "rotulo": PERIODOS[periodo], "de": inicio.isoformat(), "ate": fim.isoformat()},
-        "cotacao": cotacao,
+        "sistema": sistema or "todos", "opcoes_sistema": list(SISTEMAS), "visao": visao,
+        "periodo": {"codigo": periodo, "rotulo": calc.nome_do_periodo(periodo), "de": inicio.isoformat(), "ate": fim.isoformat()},
+        "comparado_com": contra[3] if contra else None, "cotacao": cotacao,
         "kpis": k_atual, "anterior": k_antes, "variacoes": variacoes,
-        "funil": funil, "funil_desq": funil_desq,
-        "defeitos": defeitos, "travas": travas_lista, "travas_total": sum(contagem.values()),
-        "semanas": semanas, "escritorios": escritorios, "antes_depois": antes_depois,
-        "vitorias": vitorias(k_atual, k_antes, semanas, defeitos),
-        "aviso_defeitos": (f"Defeitos lidos das mensagens dos últimos {MAX_DIAS_DEFEITOS} dias."
-                           if periodo == "total" else None),
+        "funil": [{"fase": f, "nome": n, "agora": etapas[f], "pct_total": _pct(etapas[f], tudo["leads"])}
+                  for f, n in calc.ETAPAS if etapas[f] or f not in calc.SO_COM_ALGUEM],
+        "movimento": {"closer": tudo["foram_closer"], "contratos": tudo["foram_contrato"], "gerados": tudo["gerados"],
+                      "assinados": tudo["assinados"], "desqualificados": tudo["desq"]},
+        "erros": erros, "defeitos": defeitos,
+        "travas": _travas_do_periodo(base, inicio, fim, escritorio, aceito,
+                                     bool(produto or origem or atendimento or (sistema or "todos") != "todos")),
+        # agente pausado ou em teste não é assunto para conversa com o escritório (o Coelho, parado de propósito)
+        "alertas": [] if escritorio else calc.alertas([e for e in escritorios if e["id"] in no_ar], antes_esc,
+                                                      contra[3] if contra else None),
+        "escritorios": [e for e in escritorios if e["leads"] or e["assinados"] or e["desq"] or e["conversas"] or e["custo_brl"]],
+        **series,
+        "vitorias": vitorias(k_atual, k_antes, series["semanas"], [
+            {"nome": c["causa"], "conversas": c["erros"],
+             "antes": next((x["erros"] for x in erros_antes["causas"] if x["causa"] == c["causa"]), None)}
+            for c in erros["causas"]] if compara_erros else []),
+        "aviso_defeitos": f"Lidas das mensagens dos últimos {MAX_DIAS_DEFEITOS} dias." if periodo == "total" else None,
     }
 
 
-def _titulo_trava(tipo: str) -> str:
-    return tipo.replace("_", " ").capitalize()
+def _custo_por(ind: Any, de: datetime, ate: datetime, aceito: Any) -> tuple[dict[str, float], int]:
+    """Custo (US$) por escritório e tokens no período, só das chamadas de leads que passam nos filtros."""
+    dia_de = de.astimezone(_BRASILIA).date().isoformat()
+    dia_ate = (ate - timedelta(seconds=1)).astimezone(_BRASILIA).date().isoformat()
+    por_esc: dict[str, float] = {}
+    tokens = 0
+    for dia, linhas in ind.custo_por_dia.items():
+        if dia_de <= dia <= dia_ate:
+            for esc, lead, usd, tok in linhas:
+                if aceito(lead):
+                    por_esc[esc] = por_esc.get(esc, 0.0) + usd
+                    tokens += tok
+    return por_esc, tokens
+
+
+def _suspeitas(base: Any, ind: Any, inicio: datetime, fim: datetime, escritorio: str | None, aceita: Any,
+               nomes: dict[str, str]) -> tuple[list[dict[str, Any]], int]:
+    """O detector automático (regra sobre o texto): SUSPEITAS para olhar, não erros confirmados (esses vêm da auditoria)."""
+    por_tipo: dict[str, list[dict[str, Any]]] = {}
+    resolvidos: dict[str, int] = {}
+    leads: set[str] = set()
+    for r in ind.desde(inicio, escritorio):
+        a = base.analise.get(r["id"])
+        if not a or not (a["ocorrencias"] or a["erros"]) or not aceita(r):
+            continue
+        achados: dict[str, tuple[str, datetime]] = {}
+        for codigo, em, trecho in [*a["ocorrencias"], *(("erro_no_turno", em, "") for em in a["erros"])]:
+            if em and inicio <= em < fim:
+                achados.setdefault(codigo, (trecho, em))
+        for codigo, (trecho, em) in achados.items():
+            if (r["id"], codigo) in base.resolvidos:
+                resolvidos[codigo] = resolvidos.get(codigo, 0) + 1
+                continue
+            leads.add(r["id"])
+            por_tipo.setdefault(codigo, []).append({
+                "id_lead": r["id"], "id_escritorio": r["esc"], "trecho": trecho or "(sem texto)",
+                "enviada_em": em.isoformat(), "escritorio": nomes.get(r["esc"], "")})
+    lista = []
+    for codigo, (nome, explicacao) in DEFEITOS.items():
+        ex = sorted(por_tipo.get(codigo, []), key=lambda x: x["enviada_em"], reverse=True)
+        lista.append({"codigo": codigo, "nome": nome, "explicacao": explicacao, "conversas": len(ex),
+                      "resolvidos": resolvidos.get(codigo, 0), "exemplos": ex[:MAX_EXEMPLOS]})
+    return sorted(lista, key=lambda d: -d["conversas"]), len(leads)
+
+
+def _travas_do_periodo(base: Any, inicio: datetime, fim: datetime, escritorio: str | None, aceito: Any,
+                       filtra_lead: bool) -> list[dict[str, Any]]:
+    """O que o motor barrou antes de chegar ao lead. 20/12: lia uma lista de nomes antigos que o motor quase não usa
+    mais; agora lê as travas de verdade (trava_*, barreira_*, *_barrada...)."""
+    from app.gestao.rastro import titulo_do_evento
+    contagem: dict[str, int] = {}
+    for t in base.travas:
+        if (inicio <= t["em"] < fim and (not escritorio or t["esc"] == escritorio)
+                and (not filtra_lead or (t["lead"] and aceito(t["lead"])))):
+            contagem[t["tipo"]] = contagem.get(t["tipo"], 0) + 1
+    nome = lambda k: NOMES_TRAVA.get(k) or TITULOS_EXTRA.get(k) or titulo_do_evento(k).replace("Trava: ", "").capitalize()  # noqa: E731
+    return sorted(({"tipo": k, "nome": nome(k), "vezes": v} for k, v in contagem.items()), key=lambda x: -x["vezes"])
+
+
+def _series(base: Any, ind: Any, escritorio: str | None, filtros: tuple, aceita: Any, agora: datetime, cotacao: float,
+            nomes: dict[str, str]) -> dict[str, Any]:
+    """Dia a dia, 8 semanas e antes x depois: não mudam com o período nem com a visão; guardados por filtro no índice."""
+    chave = (escritorio, filtros, agora.astimezone(_BRASILIA).date())
+    if chave not in ind.series:
+        sem_inicio = calc.segunda(agora) - timedelta(weeks=SEMANAS - 1)
+        linhas = [r for r in ind.desde(sem_inicio, escritorio) if aceita(r)]
+        if len(ind.series) > 400:
+            ind.series.clear()
+        ind.series[chave] = {"dias": calc.serie_de_dias(base, linhas, agora),
+                             "semanas": _semanas_da_base(base, ind, linhas, sem_inicio, cotacao, aceita, escritorio),
+                             "antes_depois": _antes_depois_da_base(base, linhas, escritorio, agora, nomes)}
+    return ind.series[chave]
+
+
+# ------------------------------------------------------------------ janelas que abrem do Placar (20/12)
+LISTA_MAX = 400
+
+
+def _do_filtro(base: Any, periodo: str, escritorio: str | None, produto: str | None, origem: str | None,
+               sistema: str | None, atendimento: str | None, agora: datetime) -> tuple[Any, ...]:
+    inicio, fim = _limites(periodo, agora)
+    linhas = [r for r in calc.indice(base).desde(inicio, escritorio) if calc.passa(r, produto, origem, sistema, atendimento)]
+    return inicio, fim, linhas, {e["id"]: e["nome"] for e in base.escritorios}
+
+
+def primeira_mensagem(base: Any, periodo: str, escritorio: str | None, produto: str | None = None, origem: str | None = None,
+                      sistema: str | None = None, atendimento: str | None = None, agora: datetime | None = None,
+                      visao: str = "tudo") -> dict[str, Any]:
+    """Leads novos que a IA respondeu: quantos mandaram só a 1ª mensagem, quantos pararam em até 3 e quantos seguiram;
+    por escritório, por mensagem de chegada e a lista. "No prazo" = a IA respondeu há menos de 24 h (ainda pode voltar)."""
+    agora = agora or datetime.now(_BRASILIA)
+    inicio, fim, linhas, nomes = _do_filtro(base, periodo, escritorio, produto, origem, sistema, atendimento, agora)
+    tot: dict[str, Any] = {"leads": 0, "so_primeira": 0, "ate_tres": 0, "seguiram": 0, "no_prazo": 0, "sdr": 0}
+    zeros = dict(tot)
+    escs: dict[str, dict[str, Any]] = {}
+    origens = {True: [0, 0], False: [0, 0]}
+    chegadas: dict[str, list[int]] = {}
+    nome_etapa = dict(calc.ETAPAS)
+    lista = []
+    for r in linhas:
+        a = base.analise.get(r["id"])
+        if not (calc.contar_lead(r, a, inicio, fim, visao) or {}).get("atendidos"):
+            continue
+        respostas = calc.respostas(a)
+        e = escs.setdefault(r["esc"], {"id": r["esc"], "nome": nomes.get(r["esc"], "?"), **zeros})
+        faixa = "so_primeira" if respostas == 0 else "ate_tres" if respostas <= 2 else "seguiram"
+        recente = faixa == "so_primeira" and a["ia_em"][0] > agora - timedelta(hours=24)
+        etapa = calc.etapa_agora(r)
+        for g in (tot, e):
+            g["leads"] += 1
+            g[faixa] += 1
+            g["no_prazo"] += recente
+            g["sdr"] += etapa == "sdr"
+        for par in (origens[bool(r["anuncio"])], chegadas.setdefault(a["abertura"][:90] or "(áudio ou mídia)", [0, 0])):
+            par[0] += 1
+            par[1] += faixa == "so_primeira"
+        if faixa != "seguiram":
+            lista.append({"id": r["id"], "nome": r["nome"], "escritorio": nomes.get(r["esc"], "?"), "produto": r["produto"],
+                          "chegou_em": r["criado_em"].isoformat(), "faixa": faixa, "no_prazo": recente,
+                          "abertura": a["abertura"], "etapa": nome_etapa[etapa]})
+    for g in (tot, *escs.values()):
+        g["so_primeira_pct"], g["ate_tres_pct"] = _pct(g["so_primeira"], g["leads"]), _pct(g["ate_tres"], g["leads"])
+        g["sdr_pct"] = _pct(g["sdr"], g["leads"])
+    lista.sort(key=lambda x: x["chegou_em"], reverse=True)
+    return {**tot, "periodo": calc.nome_do_periodo(periodo),
+            "escritorios": sorted(escs.values(), key=lambda e: (-e["so_primeira"], -e["leads"])),
+            "por_origem": [{"nome": "Leads de anúncio" if k else "Sem anúncio gravado", "leads": v[0], "so_primeira": v[1],
+                            "pct": _pct(v[1], v[0])} for k, v in origens.items() if v[0]],
+            "chegadas": [{"texto": t, "leads": n, "so_primeira": s, "pct": _pct(s, n)}
+                         for t, (n, s) in sorted(chegadas.items(), key=lambda kv: -kv[1][0])[:8] if n >= 3],
+            "lista": lista[:LISTA_MAX], "lista_total": len(lista)}
+
+
+def assinaturas(base: Any, periodo: str, escritorio: str | None, produto: str | None = None, origem: str | None = None,
+                sistema: str | None = None, atendimento: str | None = None, agora: datetime | None = None,
+                visao: str = "tudo") -> dict[str, Any]:
+    """Contratos gerados no período (link de assinatura mandado): quantos assinaram, por escritório, e quem falta."""
+    agora = agora or datetime.now(_BRASILIA)
+    inicio, fim, linhas, nomes = _do_filtro(base, periodo, escritorio, produto, origem, sistema, atendimento, agora)
+    tot: dict[str, Any] = {"gerados": 0, "assinados": 0, "esperando": 0, "desistiram": 0}
+    zeros = dict(tot)
+    escs: dict[str, dict[str, Any]] = {}
+    lista = []
+    for r in linhas:
+        if not (calc.contar_lead(r, base.analise.get(r["id"]), inicio, fim, visao) or {}).get("gerados"):
+            continue
+        e = escs.setdefault(r["esc"], {"id": r["esc"], "nome": nomes.get(r["esc"], "?"), **zeros, "mais_antigo": 0})
+        faixa = "assinados" if r["assinado_em"] is not None else "desistiram" if r["desq"] or r["nao_assinou"] else "esperando"
+        dias = (agora - r["em_n4"]).days
+        for g in (tot, e):
+            g["gerados"] += 1
+            g[faixa] += 1
+        if faixa == "esperando":
+            e["mais_antigo"] = max(e["mais_antigo"], dias)
+            lista.append({"id": r["id"], "nome": r["nome"], "escritorio": nomes.get(r["esc"], "?"), "produto": r["produto"],
+                          "gerado_em": r["em_n4"].isoformat(), "dias": dias})
+    for g in (tot, *escs.values()):
+        g["taxa"] = _pct(g["assinados"], g["gerados"])
+    lista.sort(key=lambda x: x["gerado_em"], reverse=True)
+    return {**tot, "periodo": calc.nome_do_periodo(periodo),
+            "escritorios": sorted(escs.values(), key=lambda e: (-e["esperando"], -e["gerados"])),
+            "lista": lista[:LISTA_MAX], "lista_total": len(lista)}
+
+
+def erros_da_ia(base: Any, periodo: str, escritorio: str | None, produto: str | None = None, origem: str | None = None,
+                sistema: str | None = None, atendimento: str | None = None, agora: datetime | None = None,
+                visao: str = "tudo") -> dict[str, Any]:
+    """Cada erro confirmado na auditoria, com o que o lead disse, o que a IA disse, por que é erro e como corrigir."""
+    inicio, fim = _limites(periodo, agora or datetime.now(_BRASILIA))
+    nomes = {e["id"]: e["nome"] for e in base.escritorios}
+
+    def aceito(lead: str) -> bool:
+        r = base.leads.get(lead)
+        return (r is not None and (not escritorio or r["esc"] == escritorio)
+                and calc.passa(r, produto, origem, sistema, atendimento))
+    campos = ("id", "lead", "causa", "gravidade", "lead_disse", "ia_disse", "por_que", "como_corrigir", "perdeu_lead", "resolvido")
+    lista = [{**{k: e[k] for k in campos}, "em": e["em"].isoformat(), "nome": base.leads[e["lead"]]["nome"],
+              "escritorio": nomes.get(e["esc"], "?"), "produto": base.leads[e["lead"]]["produto"]}
+             for e in sorted(base.erros, key=lambda e: ("grave", "media", "leve").index(e["gravidade"]))   # grave primeiro, depois o mais novo
+             if inicio <= e["em"] < fim and aceito(e["lead"])]
+    return {**calc.resumo_dos_erros(base, inicio, fim, aceito), "periodo": calc.nome_do_periodo(periodo),
+            "lista": lista[:1000], "lista_total": len(lista)}
+
+
+JANELAS = {"primeira-mensagem": primeira_mensagem, "assinaturas": assinaturas, "erros": erros_da_ia}
+
+
+@api.get("/janela/{qual}")
+async def janela(qual: str, pedido: Request, periodo: str = "7d", escritorio: str | None = None, produto: str | None = None,
+                 origem: str | None = None, sistema: str = "todos", atendimento: str | None = None, visao: str = "tudo",
+                 ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """As janelas do Placar, com os mesmos filtros da tela: só a 1ª mensagem, gerados x assinados e erros da IA."""
+    from app.gestao import placar_base
+    import asyncio
+    if qual not in JANELAS:
+        raise HTTPException(404, "Janela desconhecida.")
+    if visao not in calc.VISOES:
+        raise HTTPException(400, "Visão inválida.")
+    filtros = _conferir_filtros(periodo, escritorio, produto, origem, sistema, atendimento)
+    b = placar_base.base()
+    if not b.pronto:
+        placar_base.iniciar(_repo(pedido).pool)
+        return {"preparando": True, "progresso": b.progresso or "começando"}
+    return await asyncio.to_thread(JANELAS[qual], b, *filtros, visao=visao)
+
+
+class ErroResolvido(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=1000)
+    resolvido: bool = True
+
+
+@api.post("/erros/resolver")
+async def resolver_erros(dados: ErroResolvido, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Marca o erro da auditoria como corrigido (ou reabre). Ele continua na conta do período em que aconteceu."""
+    from app.gestao import placar_base
+    ids = sorted({x for x in dados.ids if UUID.fullmatch(x)})
+    if not ids:
+        raise HTTPException(400, "Nenhum erro válido.")
+    await _repo(pedido).pool.execute(
+        """update agentesia_eventos set resolvido_em = case when $2 then now() end, resolvido_por = case when $2 then $3::uuid end
+            where id = any($1::uuid[]) and tipo = $4""", ids, dados.resolvido, ctx.id_usuario, placar_base.TIPO_ERRO_AUDITADO)
+    for e in placar_base.base().erros:
+        if e["id"] in ids:
+            e["resolvido"] = dados.resolvido
+    _CACHE.clear()
+    return {"ok": True}
 
 
 def _j(valor: Any, vazio: Any) -> Any:
@@ -771,7 +900,7 @@ async def _agentes_por_produto(pool: Any, escritorio: str | None) -> list[Any]:
 SEM_PRODUTO = "Sem produto"
 
 
-def _montar_produtos(ag_linhas: list[Any], atual: dict[str, Any], por_prod_conv: dict[str, list[int]],
+def _montar_produtos(ag_linhas: list[Any], atual: dict[str, Any], por_prod_conv: dict[str, int],
                      nomes: dict[str, str]) -> list[dict[str, Any]]:
     """Cartões por produto, cada um com a lista dos escritórios que têm o produto (agentes ligados, leads e contratos).
     Agente sem produto reconhecido (nome vazio) entra como "Sem produto": o vazio quebrava a ordenação da tela (14/12)."""
@@ -793,7 +922,7 @@ def _montar_produtos(ag_linhas: list[Any], atual: dict[str, Any], por_prod_conv:
     for nome_p in set(linhas_prod) | set(por_prod_conv) | set(agentes):
         lp = linhas_prod.get(nome_p) or {}
         ags = agentes.get(nome_p, [])
-        conv, comdef = por_prod_conv.get(nome_p, [0, 0])
+        conv = por_prod_conv.get(nome_p, 0)
         leads_p, assin_p = int(lp.get("leads") or 0), int(lp.get("assinados") or 0)
         lista: dict[str, dict[str, Any]] = {}
         for a in ags:
@@ -802,6 +931,7 @@ def _montar_produtos(ag_linhas: list[Any], atual: dict[str, Any], por_prod_conv:
         for id_esc, r in esc_prod.get(nome_p, {}).items():
             item = lista.setdefault(id_esc, {"id": id_esc, "nome": nomes.get(id_esc, "?"), "agentes": [], "leads": 0, "assinados": 0})
             item["leads"], item["assinados"] = int(r["leads"]), int(r["assinados"])
+            item["assinados_antes"] = int(r["assinados_antes"])
         escs = sorted(lista.values(), key=lambda e: (-e["assinados"], -e["leads"], -sum(a["no_ar"] for a in e["agentes"]), e["nome"].lower()))
         produtos.append({"nome": nome_p, "visual": visual.get(nome_p),
                          "agentes_no_ar": sum(1 for a in ags if a["modo"] == "producao"),
@@ -809,45 +939,43 @@ def _montar_produtos(ag_linhas: list[Any], atual: dict[str, Any], por_prod_conv:
                          "escritorios": len({a["esc"] for a in ags}), "lista_escritorios": escs,
                          "leads": leads_p, "assinados": assin_p,
                          "desqualificados": int(lp.get("desq") or 0), "conversao": _pct(assin_p, leads_p),
-                         "conversas": conv, "sem_defeito_pct": _pct(conv - comdef, conv) if conv else None})
+                         "conversas": conv, "so_primeira_pct": _pct(int(lp.get("so_primeira") or 0), int(lp.get("atendidos") or 0))})
     return produtos
 
 
-def _semanas_da_base(base: Any, linhas: list[dict[str, Any]], leads_ok: set[str], sem_inicio: datetime,
-                     resumo: dict[str, dict[str, Any]], cotacao: float) -> list[dict[str, Any]]:
-    """As últimas 8 semanas (segunda a domingo): leads que entraram, contratos assinados na semana (a mesma regra do
-    KPI, pela data da assinatura), conversas, % sem defeito e custo."""
-    def chave(em: datetime) -> str:
-        return _segunda(em).date().isoformat()
-    leads: dict[str, int] = {}
-    assin: dict[str, int] = {}
+def _semanas_da_base(base: Any, ind: Any, linhas: list[Any], sem_inicio: datetime, cotacao: float, aceita: Any,
+                     escritorio: str | None) -> list[dict[str, Any]]:
+    """As últimas 8 semanas (segunda a domingo): leads que entraram, contratos gerados e assinados na semana (a mesma
+    regra do cartão), conversas, % sem erro na auditoria (com 30 conversas lidas ou mais) e custo."""
+    semanas: list[dict[str, Any]] = [
+        {"de": sem_inicio + timedelta(weeks=i), "ate": sem_inicio + timedelta(weeks=i + 1), "leads": 0, "assinados": 0,
+         "gerados": 0, "conversas": 0} for i in range(SEMANAS)]
+
+    def pos(em: datetime | None) -> int | None:
+        i = (em - sem_inicio).days // 7 if em is not None and em >= sem_inicio else None
+        return i if i is not None and i < SEMANAS else None
     for r in linhas:
-        if r["criado_em"] >= sem_inicio:
-            leads[chave(r["criado_em"])] = leads.get(chave(r["criado_em"]), 0) + 1
-        if r["assinado_em"] is not None and r["assinado_em"] >= sem_inicio:
-            assin[chave(r["assinado_em"])] = assin.get(chave(r["assinado_em"]), 0) + 1
-    custo: dict[str, float] = {}
-    dia_ini = sem_inicio.date().isoformat()
-    for (_esc, lead, dia), (usd, _tok) in base.custo.items():
-        if dia >= dia_ini and lead in leads_ok:
-            d = datetime.fromisoformat(dia).replace(tzinfo=_BRASILIA)
-            custo[chave(d)] = custo.get(chave(d), 0.0) + usd
+        for campo, conta in (("criado_em", "leads"), ("assinado_em", "assinados"), ("em_n4", "gerados")):
+            if (i := pos(r[campo])) is not None:
+                semanas[i][conta] += 1
+        a = base.analise.get(r["id"])
+        for i in {pos(em) for em in a["ia_em"]} if a else ():
+            if i is not None:
+                semanas[i]["conversas"] += 1
+
+    def aceito(lead: str) -> bool:
+        r = base.leads.get(lead)
+        return r is not None and (not escritorio or r["esc"] == escritorio) and aceita(r)
     saida = []
-    for i in range(SEMANAS):
-        seg = sem_inicio + timedelta(weeks=i)
-        k = seg.date().isoformat()
-        r = resumo.get("s" + k) or {}
-        n_leads = leads.get(k, 0)
-        usd = custo.get(k, 0.0)
-        conversas = int(r.get("conversas") or 0)
-        saida.append({
-            "semana": k, "rotulo": f"{seg.day:02d}/{seg.month:02d}", "atual": i == SEMANAS - 1,
-            "leads": n_leads, "assinados": assin.get(k, 0), "conversas": conversas,
-            "com_defeito": int(r.get("com_defeito") or 0),
-            "sem_defeito_pct": _pct(conversas - int(r.get("com_defeito") or 0), conversas) if conversas else None,
-            "custo_brl": round(usd * cotacao, 2),
-            "custo_por_lead_brl": round(usd * cotacao / n_leads, 2) if n_leads else None,
-        })
+    for i, s in enumerate(semanas):
+        usd = sum(_custo_por(ind, s["de"], s["ate"], aceito)[0].values())
+        erros = calc.resumo_dos_erros(base, s["de"], s["ate"], aceito)
+        saida.append({"semana": s["de"].date().isoformat(), "rotulo": s["de"].strftime("%d/%m"), "atual": i == SEMANAS - 1,
+                      "leads": s["leads"], "assinados": s["assinados"], "gerados": s["gerados"], "conversas": s["conversas"],
+                      "conversao": _pct(s["assinados"], s["leads"]), "lidas": erros["lidas"],
+                      "sem_erro_pct": erros["sem_erro_pct"] if erros["lidas"] >= 30 else None,
+                      "custo_brl": round(usd * cotacao, 2),
+                      "custo_por_lead_brl": round(usd * cotacao / s["leads"], 2) if s["leads"] else None})
     return saida
 
 
@@ -889,10 +1017,10 @@ def vitorias(k: dict[str, Any], antes: dict[str, Any] | None, semanas: list[dict
         v.append({"tipo": "contrato", "texto": f"{k['assinados']} contrato{'s' if k['assinados'] > 1 else ''} "
                                                f"assinado{'s' if k['assinados'] > 1 else ''} no período."})
     if antes:
-        if k["sem_defeito_pct"] is not None and antes["sem_defeito_pct"] is not None \
-                and k["sem_defeito_pct"] > antes["sem_defeito_pct"]:
-            v.append({"tipo": "qualidade", "texto": f"Conversas sem erro da IA subiram de {antes['sem_defeito_pct']:.0f}% "
-                                                    f"para {k['sem_defeito_pct']:.0f}%."})
+        if k["sem_erro_pct"] is not None and antes["sem_erro_pct"] is not None \
+                and k["sem_erro_pct"] > antes["sem_erro_pct"]:
+            v.append({"tipo": "qualidade", "texto": f"Conversas sem erro da IA subiram de {antes['sem_erro_pct']:.0f}% "
+                                                    f"para {k['sem_erro_pct']:.0f}%."})
         if k["conversao"] is not None and antes["conversao"] is not None and k["conversao"] > antes["conversao"]:
             v.append({"tipo": "conversao", "texto": f"Conversão subiu de {_br(antes['conversao'], 1)}% "
                                                     f"para {_br(k['conversao'], 1)}%."})
@@ -903,10 +1031,6 @@ def vitorias(k: dict[str, Any], antes: dict[str, Any] | None, semanas: list[dict
             feitas_tipo = d.get("todas", d["conversas"])
             if d["antes"] and feitas_tipo < d["antes"]:
                 v.append({"tipo": "defeito", "texto": f"{d['nome']}: {d['antes']} → {feitas_tipo} conversas."})
-    feitas = [s for s in semanas if s["sem_defeito_pct"] is not None]
-    if len(feitas) >= 3 and feitas[-1]["sem_defeito_pct"] == max(s["sem_defeito_pct"] for s in feitas):
-        v.append({"tipo": "recorde", "texto": f"Melhor semana de qualidade das últimas {len(feitas)}: "
-                                              f"{feitas[-1]['sem_defeito_pct']:.0f}% sem erro da IA."})
     if len(semanas) >= 2 and semanas[-1]["assinados"] > max(s["assinados"] for s in semanas[:-1]):
         v.append({"tipo": "recorde", "texto": f"Semana com mais contratos assinados: {semanas[-1]['assinados']}."})
     return v[:8]

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.gestao import cache_curto, rotas_ao_vivo, rotas_sem_resposta
+from app.gestao import cache_curto, placar_base, rotas_ao_vivo, rotas_sem_resposta
 from app.pipeline import Atendimento
 from tests.test_gestao import _entrar, ambiente  # noqa: F401  (fixture)
 
@@ -90,7 +90,7 @@ async def _escritorio(pool):
 
 
 @pg
-async def test_rota_separa_os_grupos_e_e_so_da_lawchat(ambiente):  # noqa: F811
+async def test_rota_separa_os_grupos_e_e_so_da_lawchat(ambiente, monkeypatch):  # noqa: F811
     cliente, _simulada, email_admin, banco = ambiente
     cliente._transport.app.include_router(rotas_sem_resposta.api)
     pool = banco._pool
@@ -110,6 +110,7 @@ async def test_rota_separa_os_grupos_e_e_so_da_lawchat(ambiente):  # noqa: F811
     await pool.execute("insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe) "
                        "values ($1, $2, 'lead_concluido', 'info', 'lawchat', 'x', '{\"motivo\": \"sem_interacao\"}')", esc, nunca)
     await _entrar(cliente, email_admin, "senha-admin-123")
+    monkeypatch.setattr(placar_base, "_BASE", await placar_base.BasePlacar().carregar(pool))     # 20/12: sai da base do Placar
     r = await cliente.get(url, params=filtros)
     assert r.status_code == 200, r.text
     d = r.json()

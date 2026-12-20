@@ -251,3 +251,218 @@ async def test_cliente_achado_pelo_cnpj_e_titular_da_conta():
                                                            "cvv": "123"}, {}, "1.2.3.4")
     finally:
         await repo.fechar()
+
+# ============================================================================ 20/12: revisão da cobrança
+async def _evento(pool, tipo: str, rid, id_externo: str) -> str:
+    corpo = {"id": "evt_" + uuid.uuid4().hex, "event": tipo, "payment": {"id": id_externo, "externalReference": f"recarga_ia:{rid}"}}
+    return await gateways.processar_evento(pool, "asaas", gateways.GatewayAsaas("x").ler_webhook(corpo), corpo)
+
+
+@com_banco
+async def test_pagamento_de_recarga_cancelada_aqui_credita_e_nao_trava_o_webhook():
+    repo = await _repo()
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        rid = await pool.fetchval(
+            """insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo, situacao, encerrada_em)
+               values ($1::uuid, 150, 'asaas', 'pix', 'cancelada', now()) returning id""", esc)
+        pay = "pay_" + uuid.uuid4().hex
+        assert await _evento(pool, "PAYMENT_CONFIRMED", rid, pay) == "creditada"
+        assert await _evento(pool, "PAYMENT_RECEIVED", rid, pay) == "creditada"      # o segundo aviso não credita de novo
+        assert await _saldo(pool, esc) == pytest.approx(150)
+        assert await _evento(pool, "PAYMENT_REFUNDED", rid, pay) == "estornada"
+        assert await _evento(pool, "PAYMENT_RECEIVED", rid, pay) == "ja_estornada"   # fora de ordem: não devolve o crédito
+        assert await _saldo(pool, esc) == pytest.approx(0)
+    finally:
+        await repo.fechar()
+
+
+@com_banco
+async def test_recarga_automatica_respeita_quem_desligou_no_meio_e_nao_fica_presa(monkeypatch):
+    monkeypatch.setenv("AGENTESIA_GATEWAY_RECARGA", "asaas")
+    monkeypatch.setenv("AGENTESIA_ASAAS_API_KEY", "chave")
+    from app.banco.postgres import RepositorioPostgres
+    repo = await RepositorioPostgres.conectar(URL, max_conexoes=3)
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        auto = {"ligada": True, "gatilho_brl": 20, "valor_brl": 100, "falhas": 1}
+        async with pool.acquire() as c:
+            await asaas.gravar_config(c, esc, {"cliente_id": "cus_1", "cartao": {"token": "t"}, "recarga_auto": auto})
+        # o servidor caiu no meio de uma cobrança há dois dias: não segura as próximas
+        await pool.execute("""insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo, detalhe, criado_em)
+                              values ($1::uuid, 100, 'asaas', 'cartao', '{"automatica": true}', now() - interval '2 days')""", esc)
+        falso = AsaasFalso()
+        original = asaas.cobrar_cartao_salvo
+
+        async def cobrar(*a, **k):
+            await asaas.gravar_config(pool, esc, {"recarga_auto": {**auto, "ligada": False}})   # o cliente desliga agora
+            return await original(*a, **k)
+        monkeypatch.setattr(asaas, "cobrar_cartao_salvo", cobrar)
+        assert await asaas._talvez_recarregar(pool, _api(falso), esc, "Asaas Adv") == 1
+        depois = (await asaas.config_asaas(pool, esc))["recarga_auto"]
+        assert depois["ligada"] is False and depois["falhas"] == 0
+    finally:
+        await repo.fechar()
+
+
+@com_banco
+async def test_pagar_com_cartao_sem_salvar_devolve_o_cartao_que_estava_salvo(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.cobranca import rotas_pagamento as rp
+    monkeypatch.setenv("AGENTESIA_GATEWAY_RECARGA", "asaas")
+    monkeypatch.setenv("AGENTESIA_ASAAS_API_KEY", "chave")
+    from app.banco.postgres import RepositorioPostgres
+    repo = await RepositorioPostgres.conectar(URL, max_conexoes=3)
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        async with pool.acquire() as c:
+            await asaas.gravar_config(c, esc, {"cliente_id": "cus_1", "cartao": {"token": "salvo", "final": "1111"}})
+        falso = AsaasFalso()
+        api_falsa = _api(falso)
+        monkeypatch.setattr(rp.asaas, "ApiAsaas", lambda: api_falsa)
+
+        async def nada(**_k):
+            return None
+        monkeypatch.setattr(rp, "_repo", lambda _p: SimpleNamespace(pool=pool, registrar_alteracao=nada))
+        dados = rp.Pagar(valor_brl=50, metodo="cartao", salvar_cartao=False,
+                         cartao=rp.Cartao(numero="4444444444444444", titular="ANA", mes=1, ano=2030, cvv="123"),
+                         titular=rp.Titular(cep="30140000", numero_endereco="10", telefone="31999999999"))
+        pedido = SimpleNamespace(headers={}, client=None)
+        ctx = SimpleNamespace(escritorio=lambda: esc, id_usuario=None)
+        feito = await rp.pagar(dados, pedido, ctx)
+        assert feito["situacao"] == "paga"
+        assert next(c for _m, p, c in falso.pedidos if p.endswith("/payments"))["creditCardToken"] == "tok_1"
+        assert (await asaas.config_asaas(pool, esc))["cartao"]["token"] == "salvo"
+        # 20/12: o aviso de cartão inválido dessa cobrança é do cartão avulso, não do salvo
+        async def invalido(rid) -> bool:
+            pay = await pool.fetchval("select id_externo from agentesia_recargas where id = $1::uuid", str(rid))
+            assert await _evento(pool, "PAYMENT_CREDIT_CARD_INVALID", rid, pay) == "cartao_invalido"
+            return (await asaas.config_asaas(pool, esc))["cartao"].get("valido") is False
+        assert not await invalido(feito["id"])
+        no_salvo = await rp.pagar(rp.Pagar(valor_brl=50, metodo="cartao_salvo"), pedido, ctx)
+        assert await invalido(no_salvo["id"])
+        falso.recusar_cartao = True
+        with pytest.raises(Exception):
+            await rp.pagar(dados, pedido, ctx)
+        assert (await asaas.config_asaas(pool, esc))["cartao"]["token"] == "salvo"
+    finally:
+        await repo.fechar()
+
+
+def _app(pool, esc):
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+
+    from app.cobranca import rotas_pagamento
+    from app.gestao.repositorio import RepositorioGestao
+    from app.gestao.rotas import contexto, Contexto
+
+    app = FastAPI()
+    app.include_router(rotas_pagamento.api)
+    app.state.gestao = RepositorioGestao(pool)
+    app.state.cfg = SimpleNamespace()
+    app.dependency_overrides[contexto] = lambda: Contexto({"id": None, "nome": "Gestor", "papel": "gestor"}, esc)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://painel")
+
+
+@com_banco
+async def test_recarga_paga_limpa_a_copia_do_saldo():
+    """20/12: o Pix caía, a tela dizia "entrou no seu saldo" e o saldo do topo continuava o de antes (cópia de até 30 s)."""
+    from app.gestao import cache_curto
+    repo = await _repo()
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        rid = await pool.fetchval(
+            "insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo) values ($1::uuid, 50, 'asaas', 'pix') returning id", esc)
+        async with _app(pool, esc) as cliente:
+            antes = cache_curto._geracao[0]
+            assert (await cliente.get(f"/api/carteira/recargas/{rid}/situacao")).json()["situacao"] == "pendente"
+            assert cache_curto._geracao[0] == antes                                  # esperando: não mexe nas cópias
+            await pool.execute("update agentesia_recargas set situacao = 'paga' where id = $1", rid)      # webhook
+            assert (await cliente.get(f"/api/carteira/recargas/{rid}/situacao")).json()["situacao"] == "paga"
+            assert cache_curto._geracao[0] > antes
+    finally:
+        await repo.fechar()
+
+
+@com_banco
+async def test_estorno_que_chega_antes_da_confirmacao_nao_credita():
+    """20/12: estorno de recarga ainda não creditada não marcava nada, e a confirmação atrasada creditava dinheiro devolvido."""
+    repo = await _repo()
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        for situacao in ("cancelada", "pendente", "expirada"):
+            for tipo in ("PAYMENT_REFUNDED", "PAYMENT_CHARGEBACK_REQUESTED"):
+                rid = await pool.fetchval(
+                    """insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo, situacao)
+                       values ($1::uuid, 150, 'asaas', 'pix', $2) returning id""", esc, situacao)
+                pay = "pay_" + uuid.uuid4().hex
+                assert await _evento(pool, tipo, rid, pay) == "estornada"
+                assert await _evento(pool, "PAYMENT_CONFIRMED", rid, pay) == "ja_estornada"
+        assert await _saldo(pool, esc) == pytest.approx(0)
+        # devolução de só uma parte não segura o crédito inteiro
+        rid = await pool.fetchval(
+            "insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo) values ($1::uuid, 150, 'asaas', 'pix') returning id", esc)
+        pay = "pay_" + uuid.uuid4().hex
+        await _evento(pool, "PAYMENT_PARTIALLY_REFUNDED", rid, pay)
+        assert await _evento(pool, "PAYMENT_CONFIRMED", rid, pay) == "creditada"
+    finally:
+        await repo.fechar()
+
+
+@com_banco
+async def test_dois_pagamentos_avulsos_juntos_nao_trocam_o_cartao_salvo(monkeypatch):
+    """20/12: o cartão avulso passava pela config durante a cobrança; dois ao mesmo tempo deixavam um avulso salvo."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.cobranca import rotas_pagamento as rp
+    monkeypatch.setenv("AGENTESIA_GATEWAY_RECARGA", "asaas")
+    monkeypatch.setenv("AGENTESIA_ASAAS_API_KEY", "chave")
+    from app.banco.postgres import RepositorioPostgres
+    repo = await RepositorioPostgres.conectar(URL, max_conexoes=3)
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        async with pool.acquire() as c:
+            await asaas.gravar_config(c, esc, {"cliente_id": "cus_1", "cartao": {"token": "salvo", "final": "1111"}})
+        falso, cobrados, salvo_durante = AsaasFalso(), [], []
+
+        async def responder(pedido: httpx.Request) -> httpx.Response:
+            corpo = json.loads(pedido.content) if pedido.content else {}
+            if pedido.url.path.endswith("/creditCard/tokenizeCreditCard"):
+                return httpx.Response(200, json={"creditCardToken": "tok_" + corpo["creditCard"]["number"][-1]})
+            if pedido.url.path.endswith("/payments"):
+                cobrados.append(corpo["creditCardToken"])
+                while len(cobrados) < 2:                                  # os dois no meio da cobrança ao mesmo tempo
+                    await asyncio.sleep(0.02)
+                salvo_durante.append((await asaas.config_asaas(pool, esc))["cartao"]["token"])
+            return falso(pedido)
+        api_falsa = asaas.ApiAsaas("chave", "https://falso", httpx.AsyncClient(transport=httpx.MockTransport(responder)))
+        monkeypatch.setattr(rp.asaas, "ApiAsaas", lambda: api_falsa)
+
+        async def nada(**_k):
+            return None
+        monkeypatch.setattr(rp, "_repo", lambda _p: SimpleNamespace(pool=pool, registrar_alteracao=nada))
+        ctx = SimpleNamespace(escritorio=lambda: esc, id_usuario=None)
+
+        def pagar(final: str, salvar: bool = False):
+            return rp.pagar(rp.Pagar(
+                valor_brl=50, metodo="cartao", salvar_cartao=salvar,
+                cartao=rp.Cartao(numero="444444444444444" + final, titular="ANA", mes=1, ano=2030, cvv="123"),
+                titular=rp.Titular(cep="30140000", numero_endereco="10", telefone="31999999999")),
+                SimpleNamespace(headers={}, client=None), ctx)
+        await asyncio.wait_for(asyncio.gather(pagar("1"), pagar("2")), 20)
+        assert sorted(cobrados) == ["tok_1", "tok_2"] and salvo_durante == ["salvo", "salvo"]
+        assert (await asaas.config_asaas(pool, esc))["cartao"]["token"] == "salvo"
+        await pagar("3", salvar=True)                                     # pediu para guardar: troca
+        assert (await asaas.config_asaas(pool, esc))["cartao"]["token"] == "tok_3"
+    finally:
+        await repo.fechar()

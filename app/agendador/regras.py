@@ -163,7 +163,12 @@ def preencher_modelo(conteudo: dict[str, Any], nome_contato: str | None) -> dict
         return conteudo
     nome = primeiro_nome(nome_contato)
     valores: dict[str, str] = {}
-    for chave, valor in (conteudo.get("parametros") or {}).items():
+    parametros = dict(conteudo.get("parametros") or {})
+    for chave in re.findall(r"\{\{\s*(\w+)\s*\}\}", str(conteudo.get("texto") or "")):
+        # Sequência salva sem a variável do nome (a tela mostrava "{nome}", mas não mandava): vale o nome do contato.
+        if "nome" in chave.lower():
+            parametros.setdefault(chave, "{nome}")
+    for chave, valor in parametros.items():
         texto = str(valor or "")
         for marca in MARCADORES_NOME:
             texto = texto.replace(marca, nome)
@@ -309,7 +314,9 @@ def nota_fim_da_sequencia(nome: str, situacao: str, *, canceladas: int = 0, quem
     elif situacao == "com_falha":
         cab = f"⚠️ SEQUÊNCIA TERMINOU COM FALHA — “{nome}”\nAlguma mensagem não saiu: veja em Mensagens agendadas."
     else:
-        cab = f"🏁 SEQUÊNCIA CONCLUÍDA — “{nome}”\nTodas as mensagens foram enviadas."
+        cab = f"🏁 SEQUÊNCIA CONCLUÍDA — “{nome}”\n" + (
+            f"{canceladas} mensage{'m cancelada' if canceladas == 1 else 'ns canceladas'} pela equipe; as outras foram enviadas."
+            if canceladas else "Todas as mensagens foram enviadas.")
     return f"{cab}\n\n{RODAPE}"
 
 

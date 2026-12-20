@@ -55,6 +55,8 @@ interface Metricas {
   agentes_ativos: number; agentes_total: number;
   /** Ligados de verdade (fora do modo teste). Servidor antigo não manda: vale agentes_ativos. */
   agentes_no_ar?: number;
+  /** Contratos dos leads do período, de todos os agentes. Servidor antigo não manda: vale a soma do ranking. */
+  contratos_periodo?: number;
   ranking_agentes: { id: string; nome: string; situacao: string; modo: string; produto?: string | null; conversas: number; assinados: number; variacao: number | null }[];
   estados: { estado: string; total: number }[];
   resposta_media_s: number | null;
@@ -88,6 +90,8 @@ const dm = (d: string) => `${String(d).slice(8)}/${String(d).slice(5, 7)}`;
 const NOMES_ETAPAS: Record<string, string> = {
   sdr: "Primeiro atendimento", periodo_graca: "Período de graça", closer: "Proposta e honorários",
   coleta_dados: "Dados do contrato", analise_manual: "Análise da equipe", desqualificado: "Encerramento",
+  // códigos dos produtos do catálogo (apareciam crus: "Etapa: periododegraca")
+  periododegraca: "Período de graça", contratos: "Dados do contrato", assinatura: "Assinatura", contrato_assinado: "Contrato assinado",
 };
 const MOTIVOS: Record<string, string> = {
   humano_assumiu: "A equipe assumiu o atendimento", desqualificado: "Fora do perfil", pediu_parar: "Pediu para parar",
@@ -370,7 +374,7 @@ export function TelaInicio() {
         mensagens: v.mensagens, mensagensVariacao: v.mensagens_variacao,
         tokens: v.tokens, tokensVariacao: v.tokens_variacao, tokensSub: admin ? `consumidos · ${formatUSD(v.custo_periodo_usd)}` : "consumidos",
         agentesAtivos: v.agentes_ativos, agentesTotal: v.agentes_total, nomesAgentes: v.ranking_agentes.filter((a) => a.situacao === "ativo").map((a) => a.nome),
-        contratos: v.ranking_agentes.reduce((s, a) => s + (a.assinados || 0), 0),
+        contratos: v.contratos_periodo ?? v.ranking_agentes.reduce((s, a) => s + (a.assinados || 0), 0),
         followup: { pendentes: v.followup.pendentes, enviados: v.followup.enviados, respondidos: v.followup.respondidos, taxa: v.followup.taxa_resposta, taxaVariacao: v.followup.taxa_variacao },
         produtos: v.produtos, podeGerir,
       }} />
@@ -544,10 +548,11 @@ export function TelaInicio() {
                     </li>
                   ))}
                 </ul>
-                <div className="mt-5 flex flex-col items-center gap-3">
+                {/* A Biblioteca é de quem gere: para o atendente o clique só voltava para esta tela. */}
+                {podeGerir && <div className="mt-5 flex flex-col items-center gap-3">
                   <Link to="/biblioteca" className="lc-pay-btn inline-flex items-center justify-center gap-1.5 h-11 px-6 rounded-xl font-bold text-[13px] text-white">Explorar recursos <ArrowUpRight className="size-4" /></Link>
                   <Link to="/biblioteca" className="inline-flex items-center gap-1.5 text-white/60 hover:text-white text-[12px] font-medium transition-colors"><PlayCircle className="size-4 text-[#4ade80]" /> Ver como funciona</Link>
-                </div>
+                </div>}
               </div>
             </div>
           </div>

@@ -89,6 +89,7 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true, urlEn
   const [segundos, setSegundos] = useState(0);
   const [niveis, setNiveis] = useState<number[]>(() => Array(14).fill(0));
   const [previa, setPrevia] = useState<{ blob: Blob; url: string; segundos: number; medida: Medida | null } | null>(null);
+  const [medindo, setMedindo] = useState(false);                          // parou de gravar e a prévia ainda não apareceu
   const [enviando, setEnviando] = useState(false);
   const [erroMic, setErroMic] = useState<string | null>(null);
   const [abrindo, setAbrindo] = useState(false);                          // esperando a permissão do microfone/câmera
@@ -125,7 +126,7 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true, urlEn
     };
   }, []);
   useEffect(() => () => { if (previa) URL.revokeObjectURL(previa.url); }, [previa]);
-  useEffect(() => { avisarOcupado.current?.(gravando || !!previa); }, [gravando, previa]);
+  useEffect(() => { avisarOcupado.current?.(gravando || medindo || !!previa); }, [gravando, medindo, previa]);
   // Câmera ao vivo: liga o <video> ao fluxo quando a gravação começa (o elemento já está na tela, escondido).
   useEffect(() => {
     const el = camera.current;
@@ -158,10 +159,12 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true, urlEn
         const blob = new Blob(pedacos, { type: rec.mimeType || mime || (video ? "video/webm" : "audio/webm") });
         const segs = tempo.current;
         setGravando(false);
+        setMedindo(true);
         limpar();
         const medida = await medirQualidade(blob, segs);
         if (!montado.current) return;
         setPrevia((p) => { if (p) URL.revokeObjectURL(p.url); return { blob, url: URL.createObjectURL(blob), segundos: segs, medida }; });
+        setMedindo(false);
       };
       try {                                       // medidor de volume (barrinhas) enquanto grava
         const ctx = new AudioContext();
@@ -240,6 +243,8 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true, urlEn
       ? { titulo: "Tirar a gravação geral?", texto: "Esta gravação vale para os outros produtos que têm esta parte e sai deles. Neste produto nada muda: segue a voz escolhida.", confirmar: "Tirar", perigo: true }
       : pronta
       ? { titulo: "Tirar a voz pronta?", texto: "O modelo sai desta parte e da sua Biblioteca, e a parte volta para gravar.", confirmar: "Tirar", perigo: true }
+      : parte.chave_geral
+      ? { titulo: "Excluir a gravação geral?", texto: "Esta gravação vale para todos os produtos que têm esta parte e sai de todos. Onde o agente usa a sua voz, ela vai em texto até você gravar de novo.", confirmar: "Excluir de todos", perigo: true }
       : { titulo: "Excluir este envio?", texto: "A gravação sai da Biblioteca e esta parte volta para gravar.", confirmar: "Excluir", perigo: true }))) return;
     try {
       const r = await api<{ ok: boolean; arquivo_ficou: boolean }>(`/roteiro-gravacao/partes/${parte.id}`, { metodo: "DELETE" });

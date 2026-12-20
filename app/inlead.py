@@ -35,6 +35,15 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
+# Tarefas soltas (etiqueta, nota): o asyncio só guarda referência fraca, e sem esta o coletor podia apagá-las no meio.
+_SOLTAS: set[asyncio.Future[Any]] = set()
+
+
+def _soltar(passo: Any) -> None:
+    tarefa = asyncio.ensure_future(passo)
+    _SOLTAS.add(tarefa)
+    tarefa.add_done_callback(_SOLTAS.discard)
+
 CAMPO_FINAL_PADRAO = "lead_completo"
 ETIQUETA_FORMULARIO = "📝Formulário"
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -366,17 +375,34 @@ async def recebidos(pool: Any, id_escritorio: str, limite: int = 30) -> list[dic
     return [_dict(l) for l in linhas]
 
 
+FALHA_AO_INICIAR = "Falha interna ao iniciar a conversa (registrada no log)."
+
+
 async def _registrar(pool: Any, ln: dict[str, Any], f: Formulario, corpo: dict[str, Any], situacao: str,
                      detalhe: str | None = None) -> str | None:
-    """Uma linha por lead do link (unique id_link + code). None = o mesmo lead já chegou (repetido)."""
+    """Uma linha por lead do link (unique id_link + code). None = o mesmo lead já chegou (repetido).
+    O reenvio do mesmo lead vale quando a 1ª vez caiu antes de a conversa começar: falha interna ou servidor que morreu
+    no meio ('recebido' ou 'iniciado' há mais de 2 min sem ninguém ter falado: nem a IA com entrega, nem o lead, nem a
+    equipe). Com um turno da IA em andamento espera por ele. Antes ele caía em "repetido" e o lead do formulário nunca era chamado."""
     return await pool.fetchval(
         """insert into agentesia_inlead_recebidos (id_link, id_escritorio, code, nome, telefone, respostas, payload,
                                                    situacao, detalhe)
            values ($1::uuid, $2::uuid, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)
-           on conflict (id_link, code) do nothing returning id::text""",
+           on conflict (id_link, code) do update set situacao = excluded.situacao, detalhe = excluded.detalhe,
+             recebido_em = now()
+             where ((agentesia_inlead_recebidos.situacao = 'erro' and agentesia_inlead_recebidos.detalhe = $10)
+                or (agentesia_inlead_recebidos.situacao in ('recebido', 'iniciado')
+                    and agentesia_inlead_recebidos.recebido_em < now() - interval '2 minutes'
+                    and not exists (select 1 from agentesia_mensagens m
+                                     where m.id_lead = agentesia_inlead_recebidos.id_lead
+                                       and m.id_externo is distinct from 'inlead:' || agentesia_inlead_recebidos.id::text
+                                       and not (m.autor = 'ia' and m.situacao_envio = 'falhou'))))
+               and not exists (select 1 from agentesia_turnos t where t.id_lead = agentesia_inlead_recebidos.id_lead
+                                  and t.situacao = 'processando')
+           returning id::text""",
         ln["id"], ln["id_escritorio"], chave_do_lead(f), f.nome, f.telefone,
         json.dumps(f.respostas, ensure_ascii=False), json.dumps(corpo, ensure_ascii=False, default=str)[:20000],
-        situacao, detalhe)
+        situacao, detalhe, FALHA_AO_INICIAR)
 
 
 async def _marcar(pool: Any, id_recebido: str, situacao: str, detalhe: str | None = None,
@@ -421,8 +447,23 @@ async def abre_atendimento(pool: Any, id_lead: str) -> bool:
     """O lead veio da Inlead e ainda espera a IA começar (pode abrir o atendimento pela 1ª parte da resposta)."""
     return bool(await pool.fetchval(
         """select exists (select 1 from agentesia_inlead_recebidos
-                           where id_lead = $1::uuid and situacao = 'iniciado'
-                             and recebido_em > now() - interval '7 days')""", id_lead))
+                           where id_lead = $1::uuid and recebido_em > now() - interval '7 days'
+                             -- 'recebido' com lead = reenvio em andamento; 'erro' = a recepção caiu e a varredura retomou
+                             and (situacao in ('iniciado', 'recebido') or (situacao = 'erro' and detalhe = $2)))""",
+        id_lead, FALHA_AO_INICIAR))
+
+
+async def ligar_lead(pool: Any, id_externo: str, id_lead: str) -> None:
+    """Liga o lead ao quiz ANTES de a mensagem do formulário ser gravada: se a recepção cair dali em diante, o turno da
+    varredura já consegue abrir o atendimento (abre_atendimento). id_externo = 'inlead:<id do recebido>'."""
+    await pool.execute("update agentesia_inlead_recebidos set id_lead = $2::uuid where id = $1::uuid",
+                       id_externo.removeprefix("inlead:"), id_lead)
+
+
+async def comecou(pool: Any, id_recebido: str) -> None:
+    """O atendimento abriu: a recepção que tinha caído ('erro') passa a 'iniciado' (card, etiqueta e tela)."""
+    await pool.execute("""update agentesia_inlead_recebidos set situacao = 'iniciado', detalhe = null
+                           where id = $1::uuid and situacao = 'erro' and detalhe = $2""", id_recebido, FALHA_AO_INICIAR)
 
 
 # ----------------------------------------------------------------------------- recepção
@@ -473,7 +514,7 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
         return await falhou("ignorado", "O telefone do formulário é o próprio número do escritório.")
     # Dono, 17/12: todo lead do formulário ganha a etiqueta 📝Formulário (para filtrar), aconteça o que acontecer depois
     # (agente pausado, modo teste, já era lead, número oficial).
-    asyncio.ensure_future(_etiquetar(atendimento, escritorio, f, helena_por_token))
+    _soltar(_etiquetar(atendimento, escritorio, f, helena_por_token))
     agente = await repo.agente_do_canal(canal.id)
     if agente is None or str(agente.id) != str(ln["id_agente"]) or agente.situacao != "ativo" \
             or escritorio.ia_desligada or escritorio.situacao != "ativo":
@@ -485,13 +526,29 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
         return await falhou("fora_do_teste", "O agente está em modo teste e este número não está na lista de teste: "
                                              "a IA não começou a conversa.")
 
+    # Reenvio de um quiz cuja 1ª vez caiu depois de gravar a mensagem do formulário. Só conta como conversa começada se uma
+    # fala da IA chegou ao lead; senão a mensagem do quiz volta para a fila e a recepção segue como na 1ª vez.
+    antes = await pool.fetchrow(
+        """select q.id, q.id_lead::text as id_lead,
+                  exists (select 1 from agentesia_mensagens m where m.id_lead = q.id_lead and m.autor = 'ia'
+                            and m.situacao_envio is distinct from 'falhou') as ia_falou
+             from agentesia_mensagens q where q.id_escritorio = $1::uuid and q.id_externo = $2""",
+        escritorio.id, f"inlead:{id_recebido}")
+    if antes and antes["ia_falou"]:
+        await _marcar(pool, id_recebido, "iniciado", None, id_lead=antes["id_lead"])
+        return {"feito": "iniciado", "id_recebido": id_recebido, "id_lead": antes["id_lead"], "pipeline": "ja_comecou"}
+    if antes:
+        await pool.execute("update agentesia_mensagens set id_turno = null where id = $1", antes["id"])
+
     # Já é lead neste número (já conversou): não começa conversa nova; nota com as respostas, se houver atendimento.
     existente = await pool.fetchrow(
         # 18/12 (Sousa & Costa, Givanilde): lead importado do n8n (sem mensagens no nosso banco), em Closer e com a IA
         # desligada pela equipe recebeu a mensagem aprovada como se fosse novo. Já era lead também quem veio do n8n,
         # quem está pausado/arquivado ou fora da 1ª etapa, e o lead em outro número do mesmo agente (031).
         """select l.id::text as id, l.id_sessao_helena,
-                  exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor in ('lead', 'ia', 'humano'))
+                  exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor in ('lead', 'ia', 'humano')
+                            -- a do próprio quiz (1ª vez que caiu) e a fala da IA que não chegou não são conversa
+                            and m.id_externo is distinct from $5 and not (m.autor = 'ia' and m.situacao_envio = 'falhou'))
                   or coalesce(l.origem->>'importado_de', '') <> ''
                   or l.estado <> 'ativo'
                   or coalesce((select not e.principal from agentesia_agente_etapas e where e.id = l.id_etapa), false)
@@ -502,13 +559,13 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
               and ct.id_escritorio = $2::uuid
               and ct.telefone_normalizado = any($3::text[])
             order by (l.id_canal = $1::uuid) desc, l.criado_em desc limit 1""",
-        canal.id, escritorio.id, _com_e_sem_nono(f.telefone), str(agente.id))
+        canal.id, escritorio.id, _com_e_sem_nono(f.telefone), str(agente.id), f"inlead:{id_recebido}")
     nota = nota_para_equipe(f, ln.get("nome"))
     if existente and existente["conversou"]:
         await _marcar(pool, id_recebido, "ja_era_lead", "Já conversava com o escritório: a IA não abriu conversa nova.",
                       id_lead=existente["id"], nota=nota.replace("A IA começou a conversa.", "O lead já conversava com o escritório."))
         if existente["id_sessao_helena"]:
-            asyncio.ensure_future(_nota_agora(atendimento, escritorio, existente["id"], existente["id_sessao_helena"]))
+            _soltar(_nota_agora(atendimento, escritorio, existente["id"], existente["id_sessao_helena"]))
         await _card_se_faltar(atendimento, pool, escritorio, agente, existente["id"])
         return {"feito": "ja_era_lead", "id_recebido": id_recebido, "id_lead": existente["id"]}
 
@@ -526,7 +583,7 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
         resultado = await atendimento._receber_do_escritorio(escritorio, evento)
     except Exception:
         log.exception("falha ao iniciar o lead da Inlead %s", id_recebido)
-        await _marcar(pool, id_recebido, "erro", "Falha interna ao iniciar a conversa (registrada no log).")
+        await _marcar(pool, id_recebido, "erro", FALHA_AO_INICIAR)
         raise
     id_lead = resultado.get("id_lead")
     if id_lead:

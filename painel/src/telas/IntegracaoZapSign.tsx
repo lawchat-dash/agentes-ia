@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Bot, Bell, Check, Music, Upload, CheckCircle2, ChevronDown, Clapperboard, Copy, FileSignature, KeyRound, Library, Minus, Plus, RefreshCw, Save, Webhook, X } from "lucide-react";
 import { MediaLibrary } from "@/components/agent/MediaLibrary";
 import { api, enviar } from "../api";
-import { Alerta, MolduraOpcional, Situacao, useAcao } from "../componentes/ui";
+import { Alerta, MolduraOpcional, Situacao, useAcao, useAvisar } from "../componentes/ui";
 import "./zapsign.css";
 
 interface Ligacao { variavel: string; campo: string; valor?: string }
@@ -19,9 +19,12 @@ const MENSAGENS: { chave: string; titulo: string; dica: string; link: boolean }[
   { chave: "equipe_envia", titulo: "Quando a ZapSign recusa", dica: "O contrato não saiu e a equipe vai enviar.", link: false },
 ];
 const HORAS_SUGERIDAS = [1, 2, 6, 12, 24, 48, 72];
+// Os limites do servidor (PUT /integracoes/zapsign/config): além deles o lembrete era cortado calado ao salvar.
+const MAX_HORAS = 240;
+const MAX_LEMBRETES = 5;
 
 function horasDe(texto: string): number[] {
-  return [...new Set(texto.split(/[,; ]+/).map(Number).filter((n) => n > 0 && n <= 720))].sort((a, b) => a - b);
+  return [...new Set(texto.split(/[,; ]+/).map(Number).filter((n) => n > 0 && n <= MAX_HORAS))].sort((a, b) => a - b);
 }
 function formatarNumero(n: string): string {
   const d = n.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
@@ -40,6 +43,7 @@ const rotuloHora = (h: number) => (h % 24 === 0 && h >= 24 ? `${h / 24} ${h === 
  *  15/12 (dono): tela refeita em blocos numerados (conexão, modelo, assinatura e lembretes, depois da assinatura). */
 export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura }: { integracao?: Integracao; urlWebhook: string | null; aoMudar: () => void; semMoldura?: boolean }) {
   const { ocupado, executar } = useAcao();
+  const avisar = useAvisar();
   const config = integracao?.config ?? {};
   const [token, setToken] = useState("");
   const [ambiente, setAmbiente] = useState<string>(config.ambiente ?? "producao");
@@ -100,20 +104,29 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
   const semLigacao = (modelo?.mapeamento ?? []).filter((l) => !l.campo).length;
   const campos = leitura?.campos ?? {};
   const personalizadas = MENSAGENS.filter((m) => (mensagens[m.chave] ?? "").trim()).length;
-  const addHora = (h: number) => h > 0 && h <= 720 && setHoras(horasDe([...horas, h].join(",")));
+  const cheio = horas.length >= MAX_LEMBRETES;
+  const addHora = (h: number) => h > 0 && h <= MAX_HORAS && !cheio && setHoras(horasDe([...horas, h].join(",")));
 
   const salvarToken = () => executar(async () => {
-    await enviar("/integracoes/zapsign", { token: token.trim(), ambiente }, "PUT"); setToken(""); aoMudar();
+    const r = await enviar<Integracao>("/integracoes/zapsign", { token: token.trim(), ambiente }, "PUT"); setToken(""); aoMudar();
+    // O servidor responde 200 com situacao "erro" quando a ZapSign não aceita: não é "salvo e testado".
+    if (r?.situacao === "erro") throw new Error(r.erro ?? "A ZapSign recusou o token.");
   }, "Token salvo e testado.");
+  // O contrato tem variáveis e nenhuma foi ligada: sairia em branco. O modelo não é salvo, só o resto da tela.
+  const nenhumaLigada = !!modelo && modelo.mapeamento.length > 0 && semLigacao === modelo.mapeamento.length;
   const salvar = () => executar(async () => {
     await enviar("/integracoes/zapsign/config", {
       // O modelo desta tela é o padrão do escritório; sem modelo geral, os modelos dos produtos ficam como estão.
-      modelos: modelo ? [{ ...modelo, padrao: true }] : [], limite_versoes: limite, mensagens,
+      // Variável "(em branco)" fica de fora, como na tela do produto: o servidor só aceita a que tem um campo ligado, e uma
+      // em branco recusava a configuração inteira (lembretes e mensagens junto).
+      modelos: nenhumaLigada ? undefined : modelo ? [{ ...modelo, mapeamento: modelo.mapeamento.filter((l) => l.campo), padrao: true }] : [], limite_versoes: limite, mensagens,
       lembretes: { ativo: lembretesAtivos, horas },
       midia_pos_assinatura: { url: video.trim() || null, nome: video.trim() ? (nomeMidia || null) : null },
     }, "PUT");
     aoMudar();
-  }, "Configuração do contrato salva.");
+    if (nenhumaLigada) avisar("Ligue pelo menos uma variável do contrato a um dado do lead. O modelo não foi salvo; os lembretes e as mensagens foram.", "bad");
+    else avisar("Configuração do contrato salva.");
+  });
 
   return (
     <MolduraOpcional semMoldura={semMoldura} titulo={<h3 style={{ display: "flex", gap: 8, alignItems: "center" }}><FileSignature className="i" />ZapSign (contrato) <Situacao valor={situacao} /></h3>}>
@@ -263,19 +276,19 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
                     <span key={h} className="zs-hora">{rotuloHora(h)}
                       <button type="button" aria-label={`Tirar ${rotuloHora(h)}`} disabled={!lembretesAtivos} onClick={() => setHoras(horas.filter((x) => x !== h))}><X /></button></span>
                   ))}
-                  {lembretesAtivos && <span className="zs-hora-nova">
+                  {lembretesAtivos && !cheio && <span className="zs-hora-nova">
                     <input inputMode="numeric" aria-label="Novo lembrete em horas" placeholder="+ horas" value={novaHora}
                       onChange={(e) => setNovaHora(e.target.value.replace(/\D/g, "").slice(0, 3))}
                       onKeyDown={(e) => { if (e.key === "Enter") { addHora(Number(novaHora)); setNovaHora(""); } }}
                       onBlur={() => { if (novaHora) { addHora(Number(novaHora)); setNovaHora(""); } }} />
                   </span>}
                 </div>
-                {lembretesAtivos && <div className="zs-sugestoes">
+                {lembretesAtivos && !cheio && <div className="zs-sugestoes">
                   {HORAS_SUGERIDAS.filter((h) => !horas.includes(h)).map((h) => (
                     <button key={h} type="button" onClick={() => addHora(h)}>+ {rotuloHora(h)}</button>
                   ))}
                 </div>}
-                <small>{lembretesAtivos ? "Contadas a partir do envio do link." : "Desligado: ninguém recebe lembrete."}</small>
+                <small>{lembretesAtivos ? `Contadas a partir do envio do link. Até ${MAX_LEMBRETES} lembretes, de 1 h a ${MAX_HORAS / 24} dias.` : "Desligado: ninguém recebe lembrete."}</small>
               </div>
             </div>
           </section>

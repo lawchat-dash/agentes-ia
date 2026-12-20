@@ -240,15 +240,22 @@ class RepositorioGestao:
             "insert into agentesia_escritorios (nome, id_conta_helena) values ($1, $2::uuid) returning *",
             nome, id_conta_helena))  # type: ignore[return-value]
 
-    async def alterar_escritorio(self, id_escritorio: str, campos: dict[str, Any]) -> dict[str, Any] | None:
-        permitidos = {"nome", "situacao", "ia_desligada", "config", "id_conta_helena"}
+    async def alterar_escritorio(self, id_escritorio: str, campos: dict[str, Any], *, config: dict[str, Any] | None = None,
+                                 tirar_da_config: list[str] | None = None) -> dict[str, Any] | None:
+        """`config`: só as chaves que mudaram, misturadas no banco. Regravar a config inteira lida antes apagava o que outra
+        parte salvou no meio tempo (cartão da recarga, dados do escritório, ticket...)."""
+        permitidos = {"nome", "situacao", "ia_desligada", "id_conta_helena"}
         campos = {k: v for k, v in campos.items() if k in permitidos}
-        if not campos:
+        if not campos and not config and not tirar_da_config:
             return await self.escritorio(id_escritorio)
         nomes = list(campos)
-        tipos = {"config": "::jsonb", "id_conta_helena": "::uuid"}
-        sql = ", ".join(f"{n} = ${i + 2}{tipos.get(n, '')}" for i, n in enumerate(nomes))
-        valores = [_j(campos[n]) if n == "config" else campos[n] for n in nomes]
+        partes = [f"{n} = ${i + 2}{'::uuid' if n == 'id_conta_helena' else ''}" for i, n in enumerate(nomes)]
+        valores = [campos[n] for n in nomes]
+        if config or tirar_da_config:
+            n = len(valores) + 2
+            partes.append(f"config = (coalesce(config, '{{}}'::jsonb) || ${n}::jsonb) - ${n + 1}::text[]")
+            valores += [_j(config or {}), list(tirar_da_config or [])]
+        sql = ", ".join(partes)
         return _linha(await self.pool.fetchrow(
             f"update agentesia_escritorios set {sql} where id = $1::uuid returning *", id_escritorio, *valores))
 
@@ -288,7 +295,9 @@ class RepositorioGestao:
             dados["situacao"], dados["erro"], _j(mudou)))  # type: ignore[return-value]
 
     # ------------------------------------------------------------------ canais
-    async def sincronizar_canais(self, id_escritorio: str, canais: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    async def sincronizar_canais(self, id_escritorio: str, canais: list[dict[str, Any]], *,
+                                 desligar: bool = True) -> list[dict[str, Any]]:
+        # desligar=False (rotina diária, 20/12): só acrescenta número novo e atualiza; nunca desliga número que atende.
         # Um registro por número (unique id_escritorio + numero_normalizado). A Helena lista também canais sem número
         # (Instagram, Messenger...) e o mesmo número duas vezes (reconectado): sem este filtro o insert estourava
         # UniqueViolation e o "Avançar"/"Sincronizar conta" virava erro 500.
@@ -316,13 +325,14 @@ class RepositorioGestao:
                             """insert into agentesia_canais (id_escritorio, id_canal_helena, numero_normalizado, tipo, ativo)
                                values ($1::uuid, $2, $3, $4, $5)
                                on conflict (id_canal_helena) do update set
-                                 numero_normalizado = excluded.numero_normalizado, tipo = excluded.tipo, ativo = excluded.ativo
+                                 numero_normalizado = excluded.numero_normalizado, tipo = excluded.tipo,
+                                 ativo = excluded.ativo or (not $6 and agentesia_canais.ativo)
                                where agentesia_canais.id_escritorio = excluded.id_escritorio""",
-                            id_escritorio, canal["id"], canal["numero_normalizado"], canal["tipo"], canal["ativo"])
+                            id_escritorio, canal["id"], canal["numero_normalizado"], canal["tipo"], canal["ativo"], desligar)
                 except asyncpg.UniqueViolationError:
                     continue
             ids = [c["id"] for c in canais]
-            if ids:     # lista vazia não desliga tudo (13/12): mais provável falha da leitura que conta sem nenhum número
+            if ids and desligar:     # lista vazia não desliga tudo (13/12): mais provável falha da leitura que conta sem nenhum número
                 await conexao.execute(
                     """update agentesia_canais set ativo = false
                        where id_escritorio = $1::uuid and not (id_canal_helena = any($2::text[]))""", id_escritorio, ids)
@@ -482,15 +492,12 @@ class RepositorioGestao:
                     and iniciado_em > now() - interval '24 hours') as turnos_com_erro_24h,
                  (select count(*) from agentesia_eventos where id_escritorio = $1::uuid and resolvido_em is null
                     and gravidade in ('erro', 'critico')) as erros_abertos,
-                 (select coalesce(sum(custo_usd), 0) from agentesia_chamadas_ia where id_escritorio = $1::uuid
-                    and criado_em > now() - interval '24 hours') as custo_24h_usd,
                  (select max(recebido_em) from agentesia_eventos_recebidos where id_escritorio = $1::uuid) as ultimo_webhook""",
             id_escritorio), self.pool.fetch(
             """select coalesce(e.codigo, '-') as etapa, l.estado, count(*) as leads
                from agentesia_leads l left join agentesia_agente_etapas e on e.id = l.id_etapa
                where l.id_escritorio = $1::uuid group by 1, 2 order by 1""", id_escritorio))
         resumo = _linha(linha) or {}
-        resumo["custo_24h_usd"] = float(resumo.get("custo_24h_usd") or 0)
         resumo["por_etapa"] = _linhas(por_etapa)
         return resumo
 
@@ -658,8 +665,10 @@ class RepositorioGestao:
                 """select id, modo, etapa_antes, etapa_depois, situacao, motivo, resposta, iniciado_em, concluido_em
                    from agentesia_turnos where id_lead = $1::uuid order by iniciado_em desc limit 50""", id_lead),
             self.pool.fetch(
+                # a auditoria interna da LawChat (erro_auditado, conversa_auditada) não vai para a conversa do cliente
                 """select tipo, gravidade, responsavel, descricao, criado_em from agentesia_eventos
-                   where id_lead = $1::uuid order by criado_em desc limit 50""", id_lead))
+                   where id_lead = $1::uuid and tipo not in ('erro_auditado', 'conversa_auditada')
+                   order by criado_em desc limit 50""", id_lead))
         lead["mensagens"], lead["memoria"], lead["fatos"] = _linhas(mensagens), _linha(memoria), _linhas(fatos)
         lead["turnos"], lead["eventos"] = _linhas(turnos), _linhas(eventos)
         # Aba "Rastro" (B11): o funil com a etapa ativa e a linha do tempo das passagens, recusas, barreiras e pausas.
@@ -738,9 +747,13 @@ class RepositorioGestao:
             await self.pool.execute(sql.format(extra="", params=""), *valores)
 
     async def alteracoes(self, id_escritorio: str | None, limite: int = 200) -> list[dict[str, Any]]:
-        # to_jsonb(h): lê situacao/erro sem quebrar no banco que ainda não tem a migração 006.
+        # to_jsonb(h): lê situacao/erro sem quebrar no banco que ainda não tem a migração 006. config.asaas (cartão salvo)
+        # entrou em registros antigos, quando a config inteira era copiada: não sai para a tela.
         return _linhas(await self.pool.fetch(
-            """select h.id, h.tabela, h.id_registro, h.acao, h.resumo, h.antes, h.depois, h.criado_em,
+            """select h.id, h.tabela, h.id_registro, h.acao, h.resumo,
+                      case when jsonb_typeof(h.antes) = 'object' then h.antes #- '{config,asaas}' else h.antes end as antes,
+                      case when jsonb_typeof(h.depois) = 'object' then h.depois #- '{config,asaas}' else h.depois end as depois,
+                      h.criado_em,
                       coalesce(to_jsonb(h) ->> 'situacao', 'ok') as situacao, to_jsonb(h) ->> 'erro' as erro,
                       u.nome as usuario, u.papel, e.nome as escritorio
                from agentesia_alteracoes h

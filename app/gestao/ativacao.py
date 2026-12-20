@@ -121,7 +121,10 @@ async def preparar(
                 {**c, "numero_normalizado": normalizar_telefone(c["numero"]) or c["numero"]} for c in canais_helena if c["id"]])
         do_agente = next((c for c in canais_helena if c["id"] == agente.get("id_canal_helena")), None)
         numero = agente.get("numero_canal") or ""
-        if not do_agente:
+        if not numero and not do_agente:
+            # Ativado "sem número por enquanto" (ou voltou da lixeira): antes dizia "o número  não existe mais".
+            p_canal("erro", "o agente está sem número; escolha o número de WhatsApp dele antes de ligar")
+        elif not do_agente:
             p_canal("erro", f"o número {numero} não existe mais nesta conta da LawChat; escolha outro número no agente")
         elif not do_agente["ativo"]:
             p_canal("erro", f"o número {numero} está desconectado na LawChat; reconecte o WhatsApp lá e tente de novo")
