@@ -1173,6 +1173,12 @@ async def _salvar_token_helena(pedido: Request, repo: RepositorioGestao, id_escr
         canais = await helena.canais()
         conta_do_token = await helena.id_da_conta()
     except ErroHelenaApi as erro:
+        anterior = await repo.ler_segredo((atual or {}).get("id_segredo_vault")) if (atual or {}).get("situacao") == "ok" else None
+        if anterior and anterior.strip() != token:
+            # Conta funcionando e o token colado não passou (errado, ou a LawChat fora do ar): o que está em uso fica.
+            # Antes o recusado entrava por cima e a IA da conta parava de responder.
+            recusa = _erro_helena(erro)
+            raise HTTPException(recusa.status_code, f"{recusa.detail} Nada mudou: a chave anterior continua em uso.") from erro
         id_segredo = await repo.guardar_segredo(f"agentesia_helena_{id_escritorio}", token,
                                                 (atual or {}).get("id_segredo_vault"))
         await repo.salvar_integracao(id_escritorio, "helena", id_segredo_vault=id_segredo,
@@ -1329,6 +1335,11 @@ class TokenZapSign(BaseModel):
     ambiente: str = "producao"
 
 
+def _motivo_zapsign(motivo: str) -> str:
+    return {"chave": "A ZapSign recusou o token.", "pagamento": "A conta da ZapSign está com pagamento pendente."} \
+        .get(motivo, f"A ZapSign não respondeu ({motivo}).")
+
+
 class ConfigZapSign(BaseModel):
     modelos: list[dict[str, Any]] | None = None
     # False (padrão): "modelos" traz os modelos GERAIS (tela Integrações) e/ou itens de produto a trocar;
@@ -1344,16 +1355,19 @@ ZAPSIGN_DE_OUTRO_ESCRITORIO = ("Este token da ZapSign já está ligado a outro e
                                "própria conta da ZapSign, para nenhum contrato sair na conta de outro.")
 
 
-async def _zapsign_do_escritorio(repo: RepositorioGestao, id_escritorio: str):
+def _zapsign_com(token: str, ambiente: str | None):
     from app.canal.zapsign import URL_PRODUCAO, URL_SANDBOX, ZapSign
+    # Só para teste local (ZapSign de mentira em db/testes/helena_falsa.py); em produção a variável não existe.
+    url_teste = os.environ.get("AGENTESIA_ZAPSIGN_URL_TESTE", "").strip()
+    return ZapSign(token, url_teste or (URL_SANDBOX if ambiente == "sandbox" else URL_PRODUCAO))
+
+
+async def _zapsign_do_escritorio(repo: RepositorioGestao, id_escritorio: str):
     integracao = await repo.integracao(id_escritorio, "zapsign") or {}
     token = await repo.ler_segredo(integracao.get("id_segredo_vault"))
     if not token:
         raise HTTPException(409, "Cadastre o token da ZapSign.")
-    ambiente = (integracao.get("config") or {}).get("ambiente")
-    # Só para teste local (ZapSign de mentira em db/testes/helena_falsa.py); em produção a variável não existe.
-    url_teste = os.environ.get("AGENTESIA_ZAPSIGN_URL_TESTE", "").strip()
-    return ZapSign(token, url_teste or (URL_SANDBOX if ambiente == "sandbox" else URL_PRODUCAO))
+    return _zapsign_com(token, (integracao.get("config") or {}).get("ambiente"))
 
 
 @api.put("/integracoes/zapsign")
@@ -1369,6 +1383,13 @@ async def salvar_zapsign(dados: TokenZapSign, pedido: Request, ctx: Contexto = D
         raise HTTPException(409, ZAPSIGN_DE_OUTRO_ESCRITORIO)
     atual = await repo.integracao(ctx.escritorio(), "zapsign")
     token_antes = await repo.ler_segredo((atual or {}).get("id_segredo_vault")) if atual else None
+    if token_antes and (atual or {}).get("situacao") == "ok" and token_antes.strip() != dados.token.strip():
+        # Conta conectada trocando o token: testa o novo antes. Recusado, o que está em uso fica (antes o errado entrava
+        # por cima e a IA parava de gerar contrato).
+        try:
+            await _zapsign_com(dados.token.strip(), dados.ambiente).modelos()
+        except ErroZapSign as erro:
+            raise HTTPException(400, f"{_motivo_zapsign(erro.motivo)} Nada mudou: o token anterior continua em uso.") from erro
     id_segredo = await repo.guardar_segredo(f"agentesia_zapsign_{ctx.escritorio()}", dados.token.strip(),
                                             (atual or {}).get("id_segredo_vault"))
     ambiente = "sandbox" if dados.ambiente == "sandbox" else "producao"
@@ -1384,8 +1405,7 @@ async def salvar_zapsign(dados: TokenZapSign, pedido: Request, ctx: Contexto = D
         integracao = await repo.salvar_integracao(ctx.escritorio(), "zapsign", situacao="ok", config={"modelos_na_conta": len(modelos)})
     except ErroZapSign as erro:
         integracao = await repo.salvar_integracao(ctx.escritorio(), "zapsign", situacao="erro",
-                                                  erro={"chave": "A ZapSign recusou o token.", "pagamento": "A conta da ZapSign está com pagamento pendente."}
-                                                  .get(erro.motivo, f"A ZapSign não respondeu ({erro.motivo})."))
+                                                  erro=_motivo_zapsign(erro.motivo))
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_integracoes",
                                    id_registro=integracao["id"], acao="conectou",
                                    resumo=f"Token da ZapSign salvo (final {integracao['final_segredo']}): {integracao['situacao']}")

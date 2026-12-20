@@ -112,3 +112,29 @@ async def test_ativar_o_que_nasceu_pausado_liga_o_agente(ambiente):  # noqa: F81
     assert r.status_code == 200, r.text
     assert await _status(cliente, h, id_produto) == "ativo"
     assert (await cliente.get(agente, headers=h)).json()["situacao"] == "ativo"
+
+
+async def test_token_recusado_nao_derruba_a_conta_conectada(ambiente, monkeypatch):  # noqa: F811
+    import httpx
+
+    from tests.test_zapsign_aviso_assinatura import _simular_zapsign
+    cliente, _simulada, email_admin, banco = ambiente
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    bom = "token-bom-" + uuid.uuid4().hex[:8]
+    esc, h, _zapi, _oficial = await _escritorio(cliente, banco._pool, "Token", bom)
+    r = await cliente.put("/api/integracoes/helena", headers=h, json={"token": "token-ruim-" + uuid.uuid4().hex[:8]})
+    assert r.status_code == 502 and "recusou o token" in r.json()["detail"] and "continua em uso" in r.json()["detail"]
+    antes = (await cliente.get("/api/integracoes", headers=h)).json()["integracoes"]
+    assert antes["helena"]["situacao"] == "ok" and antes["helena"]["final_segredo"] == bom[-4:]
+
+    async def segredo(tipo):
+        return await banco._pool.fetchval(
+            """select s.decrypted_secret from agentesia_integracoes i join vault.decrypted_secrets s on s.id = i.id_segredo_vault
+               where i.id_escritorio = $1::uuid and i.tipo = $2""", esc, tipo)
+    assert await segredo("helena") == bom
+    zap = await segredo("zapsign")
+    _simular_zapsign(monkeypatch, lambda p: httpx.Response(403, text="forbidden"))
+    r = await cliente.put("/api/integracoes/zapsign", headers=h, json={"token": "token-errado-123"})
+    assert r.status_code == 400 and "continua em uso" in r.json()["detail"]
+    assert await segredo("zapsign") == zap
+    assert (await cliente.get("/api/integracoes", headers=h)).json()["integracoes"]["zapsign"]["situacao"] == "ok"
