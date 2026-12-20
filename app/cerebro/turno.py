@@ -917,6 +917,9 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
     nao_le_pela_fala = _nao_sabe_ler_pela_fala(entrada)
     if nao_le_pela_fala and "nao_sabe_ler" not in extracao.sinais:
         extracao.sinais = [*extracao.sinais, "nao_sabe_ler"]
+    link_nao_chegou = (catalogo and not extracao.intencoes.get("diz_que_assinou") and _link_nao_chegou(entrada))
+    if link_nao_chegou and "dificuldade_assinatura" not in extracao.sinais:
+        extracao.sinais = [*extracao.sinais, "dificuldade_assinatura"]
     if extracao.sinais:
         from app.cerebro.sinais import partes_do_auditor
         with tempos.passo("auditor"):
@@ -933,6 +936,9 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             validos = ["nao_sabe_ler", *validos]
             saida.eventos.append(_evento("nao_sabe_ler_pela_fala", "info", "lawchat", "O lead disse que não sabe ler: "
                                          "vale sem o auditor (a equipe assume).", trecho=nao_le_pela_fala))
+        if link_nao_chegou and "dificuldade_assinatura" not in validos:
+            # Para o auditor, quem "nem recebeu o link" não tem dificuldade.
+            validos = [*validos, "dificuldade_assinatura"]
         saida.sinais = validos
         from app.cerebro.sinais import SEM_PAUSA
         # "Quero ir pessoalmente": na 1ª vez a IA quebra a objeção (por aqui é mais rápido); se insistir, a equipe assume.
@@ -986,7 +992,10 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
                 _gravar_controle(saida, MARCA_SO_TEXTO, True)
             from app.cerebro.sinais import ORIENTACAO_SEM_PAUSA
             saida.contexto.setdefault("orientacoes_sinal", []).extend([ORIENTACAO_SEM_PAUSA[s] for s in validos
-                                                   if s != "deficiencia_auditiva" and s in ORIENTACAO_SEM_PAUSA])
+                                                   if s != "deficiencia_auditiva" and s in ORIENTACAO_SEM_PAUSA
+                                                   and not (link_nao_chegou and s == "dificuldade_assinatura")])
+            if link_nao_chegou:
+                saida.contexto["orientacoes_sinal"].append(ORIENTACAO_LINK_NAO_CHEGOU)
             validos = []
         if validos:
             saida.estado_lead, saida.motivo_estado = "pausado", "sinal:" + ",".join(validos)
@@ -1307,8 +1316,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if desconfia:
         linhas.append("\n" + LINHA_DESCONFIANCA)
     nao_entendeu = _nao_entendeu(entrada)
-    if nao_entendeu:
-        linhas.append("\n" + LINHA_NAO_ENTENDEU)
+    if notificacoes and _duvida_que_voltou(entrada):
+        linhas.append("\n" + LINHA_DUVIDA_QUE_VOLTOU)
+    elif nao_entendeu:
+        linhas.append("\n" + (LINHA_NAO_ENTENDEU if _PERGUNTA_SE_ENTENDEU.search(normalizar_texto(
+            _ultima_pergunta(entrada.historico or []) or "")) else LINHA_NAO_ENTENDEU_CLARO))
     if entrada.novas_antes_da_pergunta:
         linhas.append("\n" + LINHA_ANTES_DA_PERGUNTA)
     if (etapa == "desqualificado" and "sdr" in destinos and not entrada.fatos.get(MARCA_VOLTOU_AO_SDR)
@@ -2838,10 +2850,81 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "Encerramento do Desqualificado concluído: a IA saiu da conversa. Se o lead voltar "
                                      "a escrever, a equipe responde."))
     _com_proximo_passo(entrada, saida, produto, etapa, ferramenta, acoes)
+    if etapa == "assinatura" and not saida.intencoes.get("diz_que_assinou"):
+        if not saida.intencoes.get("pediu_link") and _prometeu_o_link(
+                [str(m.get("texto") or "") for m in saida.mensagens if m.get("tipo") == "texto"]):
+            # A promessa vira ação: sem a intenção do extrator, o pipeline não mandava o link.
+            saida.intencoes["pediu_link"] = True
+            saida.eventos.append(_evento("link_prometido", "info", "lawchat", "A IA disse que ia mandar o link do "
+                                         "contrato de novo: o sistema reenvia.", etapa=etapa))
+        if saida.intencoes.get("pediu_link"):
+            _gravar_controle(saida, MARCA_LINK_REENVIADO, True)
     if saida.etapa_depois != etapa and (papeis.get(saida.etapa_depois) or {}).get("boas_vindas"):
         # O papel novo só fala na próxima mensagem do lead: a marca faz a primeira resposta dele usar as boas-vindas.
         _gravar_controle(saida, MARCA_BOAS_VINDAS, saida.etapa_depois)
     return saida
+
+
+# 20/12 (lead dac3e249): "Não recebi" -> "Vou pedir para reenviar o link" e nada foi mandado; depois "Ainda não apareceu"
+# três vezes, sem ninguém da equipe saber. Promessa condicional ("se precisar"), negada ou de outro link não conta.
+MARCA_LINK_REENVIADO = "_link_reenviado"                 # o link do contrato já foi mandado de novo uma vez
+_DE_OUTRO_LINK = r"(?! (?:\w+ ){0,2}?(?:avaliac\w*|google|oab|site|mapa|localizac\w*)\b)"
+_PROMETE_O_LINK = re.compile(
+    r"(?<!nao )(?<!nao te )\b(?:"
+    r"(?:vou|vamos|vai|vao|estou|to|pedi|peco|solicitei)\b(?: \w+){0,6}? (?:(?:re)?envi(?:ar|ando)|mand(?:ar|ando))\b"
+    r"(?: \w+){0,4}? link\b" + _DE_OUTRO_LINK +
+    r"|(?:pedi|peco|solicitei) o reenvio(?: \w+){0,2}? link\b" + _DE_OUTRO_LINK +
+    r"|(?:ja|te|lhe|eu) (?:reenvio|envio|mando)\b(?: \w+){0,3}? link\b" + _DE_OUTRO_LINK +
+    r"|link\b" + _DE_OUTRO_LINK + r"(?: \w+){0,4}? (?<!nao )(?:sera|vai ser|esta sendo) (?:re)?enviado\b)")
+# "Não se preocupe, vou reenviar" e "como não chegou, vou mandar" prometem; "se precisar, vou reenviar" não.
+_ABERTURA_DA_PROMESSA = re.compile(r"\bnao se \w+|\bse (?:(?:ainda|o|link|ele|voce|te) )*nao (?:chegou|apareceu|recebeu|veio)\b")
+_PROMESSA_COM_CONDICAO = re.compile(r"\b(?:se|caso|quando|assim que|depois que|me avis\w+|"
+                                   r"e so (?:me )?(?:avisar|falar|chamar))\b")
+_CONDICAO_NO_FIM = re.compile(r"^(?: \w+){0,4}? (?:se|caso|quando) (?:voce )?(?:precis|quis|quer|prefer)\w*")
+_NAO_CHEGOU = re.compile(r"\bnao (?:me )?(?:recebi|chegou|apareceu|veio)\b")
+_SO_NAO_CHEGOU = re.compile(r"^(?:(?:bom|entao|mas|eu|ainda|aqui|ate|agora|o|esse|momento) )*nao (?:me )?"
+                            r"(?:recebi|chegou|apareceu|veio)(?: (?:nada|ainda|nao|aqui))*$")
+_ONDE_O_LINK_CHEGA = re.compile(r"\b(?:link|contrato|e ?mail|whats\w*|zap)\b")
+_NAO_E_O_LINK = re.compile(r"\b(?:codigo|token|sms|beneficio|pagamento|inss|salario|auxilio|dinheiro|copia|"
+                           r"(?:minha|segunda|2a) via|contrato (?:ja )?assinado)\b")
+_O_LINK_CHEGOU = re.compile(r"\b(?:agora|ja) (?:ja |me )?(?:chegou|apareceu|recebi|veio)\b"
+                            r"(?! (?:\w+ )?(?:e ?mail|mensagem))|(?<!nao )(?<!nao me )\b(?:chegou|apareceu|recebi|veio) sim\b"
+                            r"|^(?:sim )?(?:chegou|apareceu|recebi) o link\b")
+_PERGUNTOU_SE_CHEGOU = re.compile(r"\b(?:aparec|cheg|receb)\w*")
+_PERGUNTOU_DE_ASSINAR = re.compile(r"\b(?:assinar|assinou|abrir|abriu|duvidas?)\b")
+ORIENTACAO_LINK_NAO_CHEGOU = ("O link do contrato já foi mandado de novo e o lead diz que não chegou. Não prometa mandar outra "
+                              "vez nem peça para ele avisar quando aparecer: diga em 1 frase que pediu para a equipe ajudar "
+                              "com o link por aqui (o sistema já avisou a equipe).")
+
+
+def _prometeu_o_link(textos: list[str]) -> bool:
+    for texto in textos:
+        for frase in _FRASE.findall(texto or ""):
+            norma = _ABERTURA_DA_PROMESSA.sub(" ", normalizar_texto(frase))
+            if (achado := _PROMETE_O_LINK.search(norma)) and not _PROMESSA_COM_CONDICAO.search(norma[:achado.start()]) \
+                    and not _CONDICAO_NO_FIM.search(norma[achado.end():]):
+                return True
+    return False
+
+
+def _link_nao_chegou(entrada: Entrada) -> bool:
+    """Na assinatura, com o link já reenviado uma vez, o lead diz que ele ainda não chegou."""
+    if entrada.etapa != "assinatura" or not (entrada.fatos or {}).get(MARCA_LINK_REENVIADO):
+        return False
+    falas = [normalizar_texto(_do_proprio_lead([str(t)])) for t in entrada.novas or []]
+    # Quem já assinou (e espera a cópia) ou diz que o link chegou não está sem o link.
+    if _DIZ_QUE_ASSINOU.search(_fala_de_quem_assinou(" ".join(falas))) or any(_O_LINK_CHEGOU.search(f) for f in falas):
+        return False
+    balao = _ultima_pergunta(entrada.historico or []) or ""
+    pergunta = normalizar_texto(_trecho_do_pedido(balao))          # só a pergunta: "O link já chegou. Conseguiu assinar?"
+    de_outra_coisa = bool(_NAO_E_O_LINK.search(pergunta)) and "link" not in pergunta
+    perguntou_do_link = (not de_outra_coisa and "link" in normalizar_texto(balao)
+                         and _PERGUNTOU_SE_CHEGOU.search(pergunta) and not _PERGUNTOU_DE_ASSINAR.search(pergunta))
+    return any(not _NAO_E_O_LINK.search(f) and (
+        (_NAO_CHEGOU.search(f) and _ONDE_O_LINK_CHEGA.search(f) and (not de_outra_coisa or "link" in f))
+        or (_SO_NAO_CHEGOU.search(f) and not de_outra_coisa)
+        or (perguntou_do_link and re.fullmatch(r"(?:ainda |aqui )*nao(?: (?:ainda|nao))*", f)))
+        for f in falas if f)
 
 
 _DIZ_QUE_ASSINOU = re.compile(r"\b(?:ja )?assinei\b|\b(?:ta|esta|ja esta|foi) assinad[oa]\b|\bconsegui assinar\b")
@@ -4225,6 +4308,27 @@ def _linha_do_pedido_bpc(produto: Any, saida: Saida, etapa: str) -> str | None:
     return texto
 
 
+# 20/12 (lead 2f6f464a): no Auxílio-Acidente, "vou entrar com o Loas antes, com os dois dá conflito?". A fala seguinte
+# chegou mal transcrita ("pepsi louco"): falando dos dois juntos, o BPC das últimas falas do lead também conta.
+_CITA_BPC = re.compile(r"\b(?:bpc|loas|beneficio de prestacao continuada)\b")
+_CITA_AUXILIO_ACIDENTE = re.compile(r"\bauxilio (?:de |por )?acidente\b")
+_OS_DOIS_JUNTOS = re.compile(r"\b(?:conflit\w*|os dois|ao mesmo tempo|junt[oa]s?|acumul\w*)\b")
+
+
+def _fala_dos_dois_beneficios(familia: str, texto: str, anteriores: list[str]) -> bool:
+    """O lead de um dos dois benefícios (BPC ou auxílio-acidente) falou do outro."""
+    from app.cerebro import catalogo
+
+    if familia == "auxilio_acidente":
+        outro = _CITA_BPC
+    elif catalogo.e_bpc(familia) or familia == "reativacao_bpc":
+        outro = _CITA_AUXILIO_ACIDENTE
+    else:
+        return False
+    return bool(outro.search(texto) or (_OS_DOIS_JUNTOS.search(texto)
+                                        and outro.search(normalizar_texto(_do_proprio_lead(anteriores[-4:])))))
+
+
 def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]:
     """As linhas "(sistema)" das regras de situação rara que valem neste turno (catalogo.REGRAS_DE_SITUACAO), com o
     texto editado no painel (situacao_<chave>) e as variáveis do escritório trocadas (a linha sem valor sai)."""
@@ -4254,6 +4358,8 @@ def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]
         achadas += ["fala_por_outro", "fala_por_outro_aa"]
     if catalogo.e_bpc(familia) and (_DOCUMENTO_DO_BPC.search(texto) or any(_MIDIA_MANDADA.search(t) for t in brutas)):
         achadas.append("laudo_bpc")
+    if _fala_dos_dois_beneficios(familia, texto, anteriores):
+        achadas.append("bpc_com_auxilio_acidente")
     if any(_MIDIA_MANDADA.search(t) for t in brutas):
         achadas.append("documento_recebido")
     if entrada.novas_de_audio or _audio_nao_ouvido(entrada):
@@ -4375,8 +4481,72 @@ ORIENTACAO_NAO_ENTENDEU = ("O lead disse que não entendeu. Não passe para a pr
 TEXTO_NAO_ENTENDEU = "Sem problema, vou explicar de outro jeito. Qual parte ficou confusa pra você?"
 
 
+# 20/12 (lead 4d5e789b): "eu não entendi ainda direito. É 30% durante quatro meses, é isso?" veio depois de "Podemos iniciar
+# a coleta dos dados?" e não contava. Dito com todas as letras, vale com qualquer pergunta. Fora: o passado já resolvido, a
+# história dele ("me mandaram embora e eu não entendi nada"), o leigo ("não entendo muito essas coisas") e quem já aceita
+# seguir ("mas pode fazer"): segurar a passagem desses travava quem já tinha dito sim.
+_NAO_ENTENDI_CLARO = re.compile(r"\b(?:nao|num|n) (?:entendi|compreendi|consegui (?:entender|compreender)|"
+                                r"(?:estou|to|tou) entendendo)\b")
+_NAO_ENTENDO_AGORA = re.compile(r"\b(?:nao|num|n) (?:entendo|compreendo)(?:(?: (?:ainda|direito|nada|bem|nao))*$"
+                                r"| o que (?:voce|vc|a senhora|o senhor)\b| (?:essa|esta) (?:parte|pergunta)\b)")
+_NAO_E_DUVIDA_DE_AGORA = re.compile(r"\b(?:agora|ja) (?:eu )?(?:ja )?(?:entendi|entendo|compreendi)\b"
+                                    r"|\b(?:neg(?:ou|aram)|indefer\w+|cort(?:ou|aram)|medic[oa]|perit[oa]|pericia)\b.*"
+                                    r"\b(?:entend|compreend)|\bentendi (?:o motivo|por ?que)\b")
+_CONTA_A_HISTORIA = re.compile(r"\b(?:inss|medic[oa]s?|perit[oa]s?|pericia|hospital|empresa|patrao|patroa|moc[ao]|atendente|"
+                               r"alta|neg(?:ou|aram)|indefer\w+|cort(?:ou|aram)|(?:na|naquela) (?:epoca|hora|ocasiao)|"
+                               r"mandou embora|mandaram embora|demitid[oa]|me demit\w+|mexer|celular|internet|aplicativo)\b")
+_ACEITA_SEGUIR = re.compile(
+    r"\b(?:pode (?:sim|fazer|seguir|continuar|comecar|iniciar|mandar|prosseguir|dar)|(?:vamos|quero) (?:sim|fazer|seguir|"
+    r"continuar|comecar|iniciar|dar))\b(?! (?:\w+ ){0,2}?(?:de novo|novamente|explic\w*|repet\w*|audio|falar|dizer|pergunt\w*))"
+    r"|^(?:(?:sim|mas) )*pode$|\bconfio\b")
+LINHA_NAO_ENTENDEU_CLARO = ("(sistema) O lead disse que NÃO entendeu. Não siga para o próximo passo: responda ao que ele "
+                            "perguntou ou explique de novo o mesmo ponto em palavras mais simples, em 2 ou 3 frases "
+                            "curtas.")
+# A mesma dúvida de volta, depois de "esse detalhe o escritório explica": repetir a frase e pedir a ficha fez a lead ir
+# embora ("vou pensar e retorno").
+_IA_DEIXOU_PARA_DEPOIS = re.compile(r"\b(?:escritorio|equipe) (?:(?:vai|vao|pode|ira) )?(?:te |lhe )?(?:explica|esclarece)r?\b")
+_E_ISSO_QUE_PERGUNTO = re.compile(r"\b(?:e|era|foi) (?:isso|isto) (?:mesmo )?(?:que )?(?:eu )?(?:(?:estou|to|tou|tava|estava) "
+                                  r"(?:te |lhe |ti )?perguntando|(?:te )?perguntei)\b")
+LINHA_DUVIDA_QUE_VOLTOU = ("(sistema) O lead não entendeu ou insiste, e você já tinha dito que o escritório explica um ponto. "
+                           "Se for outra coisa, só explique, simples. Se for a mesma dúvida e a resposta está no roteiro, nos "
+                           "HONORÁRIOS ou na BASE, responda agora. Se for a mesma e não está: não repita a frase nem peça a "
+                           "ficha; diga que uma pessoa da equipe vai explicar esse ponto por aqui e marque notificacao "
+                           "analise_humana (aqui a equipe é avisada de verdade).")
+
+
+def _diz_que_nao_entendeu(entrada: Entrada) -> bool:
+    falas = [_do_proprio_lead([str(t)]) for t in entrada.novas or []]
+    fala = normalizar_texto(" ".join(falas))
+    if _ENTENDEU_MESMO.search(fala) or _NAO_E_DUVIDA_DE_AGORA.search(fala):
+        return False
+    if not any("?" in f for f in falas) and (_CONTA_A_HISTORIA.search(fala) or any(
+            _ACEITA_SEGUIR.search(normalizar_texto(p)) for f in falas for p in re.split(r"[,;:.!\n]", f))):
+        return False
+    return bool(_NAO_ENTENDI_CLARO.search(fala)) or any(
+        _NAO_ENTENDO_AGORA.search(normalizar_texto(p)) for f in falas for p in re.split(r"[,;:.!?\n]", f))
+
+
+def _duvida_que_voltou(entrada: Entrada) -> bool:
+    """O lead insiste, logo depois, na dúvida que a IA tinha deixado para o escritório explicar (2 últimas respostas)."""
+    fala = normalizar_texto(_do_proprio_lead([str(t) for t in entrada.novas or []]))
+    if not (_nao_entendeu(entrada) or _E_ISSO_QUE_PERGUNTO.search(fala)):
+        return False
+    respostas, autor_depois = 0, ""
+    for m in reversed(entrada.historico or []):
+        autor = "ia" if m.get("autor") in ("você", "ia") else "outro"
+        respostas += autor == "ia" and autor_depois != "ia"
+        if respostas > 2:
+            return False
+        if autor == "ia" and _IA_DEIXOU_PARA_DEPOIS.search(normalizar_texto(str(m.get("texto") or ""))):
+            return True
+        autor_depois = autor
+    return False
+
+
 def _nao_entendeu(entrada: Entrada) -> bool:
-    """A última pergunta da IA perguntava se o lead entendeu e ele respondeu que não."""
+    """O lead disse com todas as letras que não entendeu, ou a última pergunta da IA era essa e ele respondeu que não."""
+    if _diz_que_nao_entendeu(entrada):
+        return True
     novas = [str(t) for t in entrada.novas or [] if str(t).strip() and not str(t).lstrip().startswith("[")]
     pergunta = normalizar_texto(_ultima_pergunta(entrada.historico or []) or "")
     if not novas or not _PERGUNTA_SE_ENTENDEU.search(pergunta):

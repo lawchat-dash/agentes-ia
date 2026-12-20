@@ -107,7 +107,8 @@ Sinais (marque só se o lead disse com as próprias palavras):
 - cliente_antigo: diz que já é ou foi cliente DESTE escritório.
 - outro_beneficio: pede outro benefício (BPC, aposentadoria, pensão...) e não o do acidente. NÃO é: a frase pronta do \
 anúncio ("Quero falar com um especialista em X", com ou sem código), sozinha; vale o que o lead contar depois.
-- dificuldade_assinatura: não consegue assinar o contrato (link não abre, erro, travou na selfie ou no código).
+- dificuldade_assinatura: não consegue assinar o contrato (link não abre, erro, travou na selfie ou no código, a \
+tela não deixa preencher um campo).
 - foto_contrato: mandou foto, print ou arquivo do contrato.
 - muitas_objecoes: três ou mais objeções (golpe, honorários, família, 'vou pensar') e segue resistente. \
 Reclamar que a atendente repetiu a pergunta ('já te falei', 'já respondi') NÃO é objeção.
@@ -125,7 +126,8 @@ Intenções (true só quando estiver claro nas mensagens novas):
 - recusou: diz de forma clara que não quer seguir.
 - diz_que_assinou: afirma que já assinou o contrato.
 - confirmou_dados: confirma de forma clara que os dados do contrato mostrados pela IA estão certos ("sim, está certo").
-- pediu_link: pede o link do contrato de novo ("manda o link de novo", "perdi o link").
+- pediu_link: pede o link do contrato de novo ou diz que ele não chegou ("manda o link de novo", "perdi o link", \
+"não recebi", "você enviou?"). NÃO é: não recebeu o código da ZapSign nem o benefício.
 
 Dados do contrato (fatos nome_completo, cpf, rg, estado_civil, profissao, cep, endereco, numero_casa, complemento,
 bairro, cidade, uf, email, telefone_contrato, nome_menor, cpf_menor): copie como o lead escreveu. endereco é só a rua,
