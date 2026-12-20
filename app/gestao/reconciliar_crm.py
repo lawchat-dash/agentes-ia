@@ -45,7 +45,9 @@ log = logging.getLogger("agentesia")
 INTERVALO_S = 15 * 60          # varredura incremental de cada conta
 CHECAR_PEDIDOS_S = 60          # importação pedida pelo painel começa em até 1 min
 POR_PAGINA = 100
-PAGINAS_INCREMENTAL = 5
+# Para sozinha na primeira página já toda conhecida; o teto só existe para a conta que mexeu em muitos cards de uma vez
+# (com 5 páginas, mover mais de 500 cards em lote deixava os outros para trás: o ponto da varredura avançava mesmo assim).
+PAGINAS_INCREMENTAL = 50
 MAX_RECUPERAR = 500           # cards ligados buscados um por um depois da importação
 PAGINAS_IMPORTACAO = 300       # até 30 mil cards por conta na importação
 PAUSA_ENTRE_PAGINAS_S = 0.4
@@ -371,6 +373,11 @@ class Reconciliador:
             except ErroHelenaApi as erro:
                 await _anotar_erro(self._pool, id_escritorio, erro.motivo)
                 resultado = {"feito": "erro", "motivo": erro.motivo}
+            except Exception as erro:              # noqa: BLE001 - uma conta com problema não para a varredura das outras
+                # Sem anotar, ela continuava a mais atrasada e voltava a ser a primeira da fila a cada minuto.
+                log.exception("varredura do CRM: falha na conta %s", id_escritorio)
+                await _anotar_erro(self._pool, id_escritorio, type(erro).__name__)
+                resultado = {"feito": "erro", "motivo": type(erro).__name__}
             feitos.append({"id_escritorio": id_escritorio, **resultado})
         return feitos
 
