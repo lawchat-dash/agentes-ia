@@ -104,11 +104,10 @@ async def _onboarding(pedido: Request, ctx: Contexto, id_escritorio: str, *, apl
                             + onboarding._inesperado(erro) + ". O erro ficou no histórico da conta.") from erro
     if aplicar and resultado.get("completo"):
         # Conta pronta (os obrigatórios ok): a lista Contas passa a mostrar "Habilitado". Só grava a primeira vez.
-        config = dict(escritorio.get("config") or {})
-        if not (config.get("criar_agente") or {}).get("habilitado"):
-            config["criar_agente"] = {"habilitado": True, "em": resultado.get("atualizado_em"), "por": ctx.id_usuario,
-                                      "pelo_onboarding": True}
-            await repo.alterar_escritorio(id_escritorio, {"config": config})
+        if not ((escritorio.get("config") or {}).get("criar_agente") or {}).get("habilitado"):
+            await repo.alterar_escritorio(id_escritorio, {}, config={
+                "criar_agente": {"habilitado": True, "em": resultado.get("atualizado_em"), "por": ctx.id_usuario,
+                                 "pelo_onboarding": True}})
         resultado["habilitado"] = True
     if aplicar:
         feitos = [p["titulo"] for p in resultado["passos"] if p["situacao"] == "feito"]
@@ -316,10 +315,9 @@ async def habilitar_agente(pedido: Request, ctx: Contexto, id_escritorio: str, *
     por_codigo = {p["codigo"]: p for p in resultado["passos"]}
     habilitado = por_codigo.get("token", {}).get("situacao") in ("ok", "feito")
     if habilitado:
-        config = dict(((await repo.escritorio(id_escritorio)) or escritorio).get("config") or {})
-        config["criar_agente"] = {"habilitado": True, "em": resultado.get("atualizado_em"), "por": ctx.id_usuario,
-                                  "com_equipe_ia": criar_equipe_ia}
-        await repo.alterar_escritorio(id_escritorio, {"config": config})
+        await repo.alterar_escritorio(id_escritorio, {}, config={
+            "criar_agente": {"habilitado": True, "em": resultado.get("atualizado_em"), "por": ctx.id_usuario,
+                             "com_equipe_ia": criar_equipe_ia}})
     erros = [f"{p['titulo']}: {p['detalhe']}" for c, p in por_codigo.items() if c in passos and p["situacao"] == "erro"]
     await repo.registrar_alteracao(
         id_usuario=ctx.id_usuario, id_escritorio=id_escritorio, tabela="agentesia_escritorios",

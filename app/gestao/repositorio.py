@@ -240,15 +240,22 @@ class RepositorioGestao:
             "insert into agentesia_escritorios (nome, id_conta_helena) values ($1, $2::uuid) returning *",
             nome, id_conta_helena))  # type: ignore[return-value]
 
-    async def alterar_escritorio(self, id_escritorio: str, campos: dict[str, Any]) -> dict[str, Any] | None:
-        permitidos = {"nome", "situacao", "ia_desligada", "config", "id_conta_helena"}
+    async def alterar_escritorio(self, id_escritorio: str, campos: dict[str, Any], *, config: dict[str, Any] | None = None,
+                                 tirar_da_config: list[str] | None = None) -> dict[str, Any] | None:
+        """`config`: só as chaves que mudaram, misturadas no banco. Regravar a config inteira lida antes apagava o que outra
+        parte salvou no meio tempo (cartão da recarga, dados do escritório, ticket...)."""
+        permitidos = {"nome", "situacao", "ia_desligada", "id_conta_helena"}
         campos = {k: v for k, v in campos.items() if k in permitidos}
-        if not campos:
+        if not campos and not config and not tirar_da_config:
             return await self.escritorio(id_escritorio)
         nomes = list(campos)
-        tipos = {"config": "::jsonb", "id_conta_helena": "::uuid"}
-        sql = ", ".join(f"{n} = ${i + 2}{tipos.get(n, '')}" for i, n in enumerate(nomes))
-        valores = [_j(campos[n]) if n == "config" else campos[n] for n in nomes]
+        partes = [f"{n} = ${i + 2}{'::uuid' if n == 'id_conta_helena' else ''}" for i, n in enumerate(nomes)]
+        valores = [campos[n] for n in nomes]
+        if config or tirar_da_config:
+            n = len(valores) + 2
+            partes.append(f"config = (coalesce(config, '{{}}'::jsonb) || ${n}::jsonb) - ${n + 1}::text[]")
+            valores += [_j(config or {}), list(tirar_da_config or [])]
+        sql = ", ".join(partes)
         return _linha(await self.pool.fetchrow(
             f"update agentesia_escritorios set {sql} where id = $1::uuid returning *", id_escritorio, *valores))
 
@@ -741,9 +748,13 @@ class RepositorioGestao:
             await self.pool.execute(sql.format(extra="", params=""), *valores)
 
     async def alteracoes(self, id_escritorio: str | None, limite: int = 200) -> list[dict[str, Any]]:
-        # to_jsonb(h): lê situacao/erro sem quebrar no banco que ainda não tem a migração 006.
+        # to_jsonb(h): lê situacao/erro sem quebrar no banco que ainda não tem a migração 006. config.asaas (cartão salvo)
+        # entrou em registros antigos, quando a config inteira era copiada: não sai para a tela.
         return _linhas(await self.pool.fetch(
-            """select h.id, h.tabela, h.id_registro, h.acao, h.resumo, h.antes, h.depois, h.criado_em,
+            """select h.id, h.tabela, h.id_registro, h.acao, h.resumo,
+                      case when jsonb_typeof(h.antes) = 'object' then h.antes #- '{config,asaas}' else h.antes end as antes,
+                      case when jsonb_typeof(h.depois) = 'object' then h.depois #- '{config,asaas}' else h.depois end as depois,
+                      h.criado_em,
                       coalesce(to_jsonb(h) ->> 'situacao', 'ok') as situacao, to_jsonb(h) ->> 'erro' as erro,
                       u.nome as usuario, u.papel, e.nome as escritorio
                from agentesia_alteracoes h

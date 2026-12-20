@@ -1058,6 +1058,17 @@ class AlterarEscritorio(BaseModel):
     dominio_helena: str | None = Field(default=None, max_length=300)
 
 
+# Nunca saem para a tela: o cartão salvo (token), a cobrança do Asaas e o id da senha provisória no cofre.
+_CONFIG_INTERNA = ("asaas", "id_segredo_senha_provisoria")
+
+
+def _escritorio_para_tela(escritorio: dict[str, Any]) -> dict[str, Any]:
+    config = escritorio.get("config")
+    if isinstance(config, dict):
+        escritorio = {**escritorio, "config": {k: v for k, v in config.items() if k not in _CONFIG_INTERNA}}
+    return escritorio
+
+
 @api.get("/escritorio")
 async def ver_escritorio(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
     repo = _repo(pedido)
@@ -1065,7 +1076,7 @@ async def ver_escritorio(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dic
     if not escritorio:
         raise HTTPException(404, "Escritório não encontrado.")
     escritorio["usuarios"] = usuarios
-    return escritorio
+    return _escritorio_para_tela(escritorio)
 
 
 @api.patch("/escritorio")
@@ -1083,7 +1094,9 @@ async def alterar_escritorio(dados: AlterarEscritorio, pedido: Request, ctx: Con
         if not ctx.admin:
             raise HTTPException(403, "Só a equipe LawChat muda a situação do escritório.")
         campos["situacao"] = dados.situacao
-    config = dict(antes.get("config") or {})
+    config_antes = dict(antes.get("config") or {})
+    config: dict[str, Any] = {}                        # só o que veio da tela
+    tirar: list[str] = []
     if dados.modo_ia_horario is not None and dados.modo_ia_horario not in ("sempre", "so_no_horario", "so_fora_do_horario"):
         raise HTTPException(400, "Horário da IA: escolha sempre, só no horário ou só fora do horário.")
     if dados.horario_dias is not None and (not dados.horario_dias or any(d < 0 or d > 6 for d in dados.horario_dias)):
@@ -1101,19 +1114,23 @@ async def alterar_escritorio(dados: AlterarEscritorio, pedido: Request, ctx: Con
             config[chave] = valor
     if dados.dominio_helena is not None:
         if not dados.dominio_helena.strip():
-            config.pop("dominio_helena", None)
+            tirar = ["dominio_helena"] if "dominio_helena" in config_antes else []
         else:
             dominio = sinais.dominio_do_escritorio({"dominio_helena": dados.dominio_helena})
             if not dominio:
                 raise HTTPException(400, "Domínio da LawChat inválido. Use, por exemplo, meuescritorio ou meuescritorio.wts.chat.")
             config["dominio_helena"] = dominio
-    if config != (antes.get("config") or {}):
-        campos["config"] = config
-    depois = await repo.alterar_escritorio(antes["id"], campos)
+    config = {k: v for k, v in config.items() if k not in config_antes or config_antes[k] != v}
+    depois = await repo.alterar_escritorio(antes["id"], campos, config=config, tirar_da_config=tirar)
+    mudou_config = [*config, *tirar]
+    config_depois = (depois or {}).get("config") or {}
     acao = "desligou_ia" if campos.get("ia_desligada") else ("ligou_ia" if campos.get("ia_desligada") is False else "alterou")
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=antes["id"], tabela="agentesia_escritorios",
                                    id_registro=antes["id"], acao=acao, resumo="Dados do escritório alterados",
-                                   antes={k: antes.get(k) for k in campos}, depois={k: (depois or {}).get(k) for k in campos})
+                                   antes={**{k: antes.get(k) for k in campos},
+                                          **({"config": {k: config_antes.get(k) for k in mudou_config}} if mudou_config else {})},
+                                   depois={**{k: (depois or {}).get(k) for k in campos},
+                                           **({"config": {k: config_depois.get(k) for k in mudou_config}} if mudou_config else {})})
     # Log da plataforma: só o que é administrativo (IA da conta inteira e liberação/bloqueio da conta).
     referencia = f"{antes.get('nome')} · {str(antes['id'])[:8]}"
     if "ia_desligada" in campos and bool(campos["ia_desligada"]) != bool(antes.get("ia_desligada")):
@@ -1130,7 +1147,7 @@ async def alterar_escritorio(dados: AlterarEscritorio, pedido: Request, ctx: Con
             rotulo="Conta liberada" if liberada else f"Conta bloqueada ({campos['situacao']})",
             referencia=referencia, payload={"situacao": campos["situacao"]},
             resultado={"antes": antes.get("situacao"), "depois": (depois or {}).get("situacao")})
-    return depois or {}
+    return _escritorio_para_tela(depois or {})
 
 
 @api.post("/escritorio/usuarios")
