@@ -110,7 +110,9 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
   const salvar = () => executar(async () => {
     await enviar("/integracoes/zapsign/config", {
       // O modelo desta tela é o padrão do escritório; sem modelo geral, os modelos dos produtos ficam como estão.
-      modelos: modelo ? [{ ...modelo, padrao: true }] : [], limite_versoes: limite, mensagens,
+      // Variável "(em branco)" fica de fora, como na tela do produto: o servidor só aceita a que tem um campo ligado, e uma
+      // em branco recusava a configuração inteira (lembretes e mensagens junto).
+      modelos: modelo ? [{ ...modelo, mapeamento: modelo.mapeamento.filter((l) => l.campo), padrao: true }] : [], limite_versoes: limite, mensagens,
       lembretes: { ativo: lembretesAtivos, horas },
       midia_pos_assinatura: { url: video.trim() || null, nome: video.trim() ? (nomeMidia || null) : null },
     }, "PUT");
