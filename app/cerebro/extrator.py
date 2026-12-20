@@ -260,6 +260,11 @@ _FALA_DO_AUXILIO_RECEBIDO = re.compile(r"\b(?:auxilio|acidente|peculio|beneficio
                                        r"b ?94|vitalicio|todo mes|mensal\w*|aposent\w*)\b")
 
 
+# 17/12 (Coelho f56d4188): "entrar com processo pra me receber o auxílio acidente" é querer receber, e virou "já recebe".
+_QUER_RECEBER = re.compile(r"^(?!.*\b(?:recebo|recebi|recebendo|ja recebe)\b).*\b(?:pra|para|quero|queria|gostaria|posso|poder|"
+                           r"consigo|direito)\b.{0,20}\breceber\b")
+
+
 def _data_sem_prova(chave: str, trecho_normalizado: str) -> bool:
     # Só um número ("11", "2019") é resposta curta à pergunta da data (regra 3 do extrator): vale.
     return (chave in CAMPOS_DE_DATA and not re.fullmatch(r"\d{1,4}", trecho_normalizado)
@@ -292,7 +297,8 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
         elif not trecho_normalizado or trecho_normalizado not in base:
             extracao.rejeitados.append({**item, "motivo": "trecho_nao_encontrado"})
         elif chave == "ja_recebe_auxilio_acidente" and str(valor) == "sim" \
-                and not _FALA_DO_AUXILIO_RECEBIDO.search(trecho_normalizado):
+                and (not _FALA_DO_AUXILIO_RECEBIDO.search(trecho_normalizado)
+                     or _QUER_RECEBER.search(trecho_normalizado)):
             # 17/12 (Claudio 18c77ff0): "Mas já recebi" respondia ao seguro-desemprego e virou "já recebe o
             # auxílio-acidente"; a IA desqualificou com motivo inventado. Sem falar do benefício no trecho, não vale
             # (o "sim" curto à pergunta do auxílio-acidente é ligado pelo código, não por aqui).

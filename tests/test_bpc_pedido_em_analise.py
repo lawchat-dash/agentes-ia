@@ -93,14 +93,16 @@ async def test_karina_negado_e_renda_vao_para_a_equipe():
     saida = await _passa_para_o_closer({**renda, "recebe_beneficio": "bolsa_familia"}, prod)
     assert saida.etapa_depois == "closer"
     # Em análise segue para o Closer.
-    assert (await _passa_para_o_closer({"pedido_bpc": "em_analise", "tem_advogado_no_caso": "nao"}, prod)).etapa_depois == "closer"
+    assert (await _passa_para_o_closer({"pedido_bpc": "em_analise", "tem_advogado_no_caso": "nao",
+                                         "renda_casa": "ninguém trabalha"}, prod)).etapa_depois == "closer"
 
 
 async def test_karina_closer_so_depois_da_situacao_do_pedido_e_sem_opcao_nada_muda():
     prod = produto(bpc_para_equipe=OPCAO_KARINA)
     saida = await _passa_para_o_closer({"tem_advogado_no_caso": "nao"}, prod)
     assert saida.etapa_depois != "closer" and saida.mensagens[-1]["texto"] == turno.PERGUNTA_DO_PEDIDO_BPC
-    assert (await _passa_para_o_closer({"pedido_bpc": "negado", "tem_advogado_no_caso": "nao"}, BPC)).etapa_depois == "closer"
+    assert (await _passa_para_o_closer({"pedido_bpc": "negado", "tem_advogado_no_caso": "nao",
+                                         "renda_casa": "ninguém trabalha"}, BPC)).etapa_depois == "closer"
 
 
 async def test_karina_maravilha_sem_passar_tambem_e_segurado():
