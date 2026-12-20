@@ -58,8 +58,11 @@ function JanelaCelular({ idProduto, aoFechar, aoChegar }: { idProduto: string; a
         if (chegaram) { setNovas((n) => n + chegaram); aoChegar(); }
       }).catch(() => {});
     olhar();
-    const t = window.setInterval(olhar, 5000);
-    return () => { vivo = false; window.clearInterval(t); };
+    // Aba escondida: não consulta; ao voltar, olha na hora.
+    const seVisivel = () => { if (!document.hidden) void olhar(); };
+    const t = window.setInterval(seVisivel, 5000);
+    document.addEventListener("visibilitychange", seVisivel);
+    return () => { vivo = false; window.clearInterval(t); document.removeEventListener("visibilitychange", seVisivel); };
   }, [link, idProduto]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const copiar = () => {
