@@ -1179,7 +1179,7 @@ class Executor:
                                          id_acao=str(dados["_id_acao"]))
         if reserva.decisao == "mesmo" and await servico.gerado_por(self._pool, reserva.id_contrato, dados.get("_id_acao")):
             # Foi esta mesma ação que gerou e ela caiu antes de mandar o link e mover o lead: termina daqui.
-            return await self._depois_de_gerar(contexto, lead, config, reserva, reserva.link_atual, retomando=True)
+            return await self._depois_de_gerar(contexto, lead, config, reserva, reserva.link_atual, dados, retomando=True)
         if reserva.decisao == "mesmo":
             await self._mensagem_ao_lead(contexto, lead, f"{chave_base}:mesmo", cdados.texto(config, "mesmo_link", link=reserva.link_atual))
             return {"situacao": "mesmo_link", "versao": reserva.versao}
@@ -1216,10 +1216,10 @@ class Executor:
                                     id_modelo=modelo["id_modelo"])
         link = await self._pool.fetchval("select link from agentesia_contratos where id = $1::uuid", reserva.id_contrato) \
             or documento.link
-        return await self._depois_de_gerar(contexto, lead, config, reserva, link)
+        return await self._depois_de_gerar(contexto, lead, config, reserva, link, dados)
 
     async def _depois_de_gerar(self, contexto: dict[str, Any], lead: dict[str, Any], config: dict[str, Any], reserva: Any,
-                               link: str | None, retomando: bool = False) -> dict[str, Any]:
+                               link: str | None, dados: dict[str, Any], retomando: bool = False) -> dict[str, Any]:
         """Contrato criado na ZapSign: cancela a versão antiga, manda o link, move o lead para 'assinatura', dispara as
         automações e agenda os lembretes. Tudo com chave única: rodar de novo depois de uma queda só completa o que faltou."""
         from app.contrato import dados as cdados
@@ -1253,9 +1253,20 @@ class Executor:
                                    minutos=espera)
         await self._nota_unica(contexto, lead, f"{chave_versao}:nota", "Acompanhar lead pois acabou de gerar um contrato."
                                + (f" (versão {reserva.versao})" if (reserva.versao or 1) > 1 else ""))
+        # De onde esta ação tirou o lead fica gravado ANTES de mover: se ela cair depois, a nova tentativa já o encontra em
+        # 'assinatura' e, sem isso, o gatilho da etapa (card, etiquetas, aviso "Aguardando assinatura") não saía nunca.
+        moveu_de = dados.get("moveu_de")
+        if moveu_de is None and lead.get("etapa") != "assinatura" and dados.get("_id_acao") is not None:
+            await self._pool.execute("update agentesia_acoes set dados = dados || jsonb_build_object('moveu_de', $2::text) where id = $1",
+                                     dados["_id_acao"], lead.get("etapa") or "")
+        motivo = f"contrato gerado (versão {reserva.versao})"
         moveu = await servico.mover_lead_para_etapa(self._pool, str(lead["id"]), "assinatura")
-        if moveu:
-            await self._etapa_trocada(contexto, lead, "assinatura", f"contrato gerado (versão {reserva.versao})")
+        if not moveu and moveu_de is not None and lead.get("etapa") == "assinatura":
+            moveu, lead = True, {**lead, "etapa": moveu_de or None}
+        if moveu and not (moveu_de is not None and await self._pool.fetchval(
+                """select exists (select 1 from agentesia_eventos where id_lead = $1::uuid and tipo = 'etapa_trocada'
+                                  and detalhe->>'motivo' = $2)""", str(lead["id"]), motivo)):
+            await self._etapa_trocada(contexto, lead, "assinatura", motivo)
         await self._disparar(contexto, lead, ["contrato_gerado"] + (["etapa:assinatura"] if moveu else []), f"contrato-v{reserva.versao}")
         lembretes = config.get("lembretes") or {"ativo": True, "horas": [2, 24, 72]}
         if lembretes.get("ativo", True):
