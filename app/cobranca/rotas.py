@@ -43,7 +43,7 @@ FUSO = "America/Sao_Paulo"
 
 NOMES_TIPO = {"recarga": "Recarga", "bonus_plano": "Bônus do plano", "bonus_manual": "Bônus LawChat",
               "consumo": "Consumo da IA", "ajuste": "Ajuste", "expira_bonus": "Bônus expirado", "estorno": "Estorno"}
-NOMES_PAPEL = {"etapa": "Conversa", "extrator": "Leitura da mensagem", "auditor": "Revisão da resposta",
+NOMES_PAPEL = {"etapa": "Conversa", "supervisor": "Supervisor", "extrator": "Leitura da mensagem", "auditor": "Revisão da resposta",
                "followup": "Follow-up", "transcrever_audio": "Áudio", "descrever_imagem": "Imagem", "ler_pdf": "Documento",
                "conhecimento": "Base de conhecimento", "conhecimento_consulta": "Busca na base",
                "contrato_resumo": "Resumo do contrato", "resumo_conversa": "Memória da conversa",

@@ -29,6 +29,7 @@ def evento(saida):
 async def test_concordou_a_troca_vale_e_fica_registrada():
     saida = await rodar(CERTA, [PASSA, PASSA])
     assert saida.etapa_depois == "closer"
+    assert any(c.papel == "supervisor" for c in saida.chamadas)          # decidindo: vai na conta junto com o turno
     ev = evento(saida)
     assert ev and ev["detalhe"]["veredito"] == "certa" and ev["detalhe"]["modo"] == "ativo" and ev["detalhe"]["agiu"] == ""
 
@@ -93,6 +94,9 @@ class _Pool:
     async def execute(self, sql, *a):
         self.executados.append((sql, a))
 
+    async def executemany(self, sql, linhas):
+        self.executados.append((sql, list(linhas)))
+
 
 async def test_em_silencio_a_fila_julga_e_registra_sem_mexer_no_lead():
     import json
@@ -104,7 +108,9 @@ async def test_em_silencio_a_fila_julga_e_registra_sem_mexer_no_lead():
 
     async def gerar(**k):
         assert k["modelo"] == supervisor.modelo() and "PERGUNTE O ADVOGADO" in k["conteudo"] and "sou aposentado" in k["conteudo"]
-        return SimpleNamespace(dados=ERRADA, chamadas=[SimpleNamespace(custo_usd=0.01)])
+        return SimpleNamespace(dados=ERRADA, chamadas=[SimpleNamespace(
+            papel="supervisor", modelo="gpt-6.2-sol", tokens_entrada=900, tokens_saida=80, custo_usd=0.01, duracao_ms=900,
+            sucesso=True, erro=None)])
 
     async def lead(*a):
         return {"id": "l1", "id_agente": "a1", "etapa": "closer", "config_agente": {}, "produto": "x"}
@@ -113,8 +119,13 @@ async def test_em_silencio_a_fila_julga_e_registra_sem_mexer_no_lead():
         return "Auxílio-Acidente"
     e._modelo, e._lead_completo, e._nome_do_caso = SimpleNamespace(gerar=gerar), lead, caso
     r = await e._supervisionar_troca({"id_escritorio": "e1", "lead": {"id": "l1"}}, {"de": "sdr", "para": "closer", "_id_acao": 7})
-    assert r == {"supervisor": "errada"} and len(pool.executados) == 1
-    sql, args = pool.executados[0]
+    assert r == {"supervisor": "errada"}
+    # Dono, 20/12: vai na conta do escritório, como "Supervisor" no relatório de consumo.
+    cobrado = [linhas for sql, linhas in pool.executados if "agentesia_chamadas_ia" in sql]
+    assert cobrado and cobrado[0][0][0] == "e1" and cobrado[0][0][2] == "supervisor" and cobrado[0][0][6] == 0.01
+    from app.cobranca.rotas import NOMES_PAPEL
+    assert NOMES_PAPEL["supervisor"] == "Supervisor"
+    sql, args = next((s_, a_) for s_, a_ in pool.executados if "agentesia_eventos" in s_)
     assert "agentesia_eventos" in sql and args[2] == supervisor.EVENTO
     d = json.loads(args[5])
     assert d["modo"] == "silencioso" and d["agiu"] == "" and d["de"] == "sdr" and d["custo_usd"] == 0.01

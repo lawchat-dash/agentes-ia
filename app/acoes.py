@@ -2033,6 +2033,11 @@ class Executor:
                 raise ErroHelenaApi("indisponivel", f"IA do supervisor: {erro.motivo}") from erro
             return {"supervisor": "falhou", "motivo": str(erro.motivo)}
         d = supervisor.detalhe(resultado.dados, de=de, para=para, modo_atual="silencioso", chamadas=resultado.chamadas)
+        # Dono, 20/12: o custo do supervisor vai na conta do escritório, como "Supervisor" no relatório de consumo.
+        from app import cobranca
+        await cobranca.gravar_chamadas(self._pool, id_escritorio=contexto["id_escritorio"], chamadas=resultado.chamadas,
+                                       id_lead=str(lead["id"]), id_agente=str(lead["id_agente"]) if lead.get("id_agente") else None,
+                                       codigo_etapa=de)
         await self._pool.execute(
             """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
                values ($1::uuid, $2::uuid, $3, $4, 'lawchat', $5, $6::jsonb)""",

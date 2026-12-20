@@ -12,7 +12,8 @@ Duas fases, sozinhas:
               supervisor nunca desqualifica nem qualifica sozinho, e julga uma vez por troca (sem pingue-pongue).
 
 AGENTESIA_SUPERVISOR: auto (padrão: silencioso até LIGAR_DEPOIS_DE, depois ativo) | silencioso | ativo | desligado.
-Modelo: AGENTESIA_MODELO_SUPERVISOR (padrão gpt-6.2-sol). O custo é da LawChat (fora dos créditos do escritório).
+Modelo: AGENTESIA_MODELO_SUPERVISOR (padrão gpt-6.2-sol). O custo vai na conta de cada escritório (dono, 20/12), como
+"Supervisor" no relatório de consumo (papel "supervisor" em agentesia_chamadas_ia), em silêncio e decidindo.
 """
 
 from __future__ import annotations
