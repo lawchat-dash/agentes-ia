@@ -134,8 +134,10 @@ def fase_do_titulo(titulo: str | None) -> str:
 # Plataforma a partir da origem do lead (fonte, meio e link do anúncio). Clique para WhatsApp sem fonte = Meta.
 _TEXTO_ORIGEM = ("lower(coalesce(l.origem->>'fonte', '') || ' ' || coalesce(l.origem->>'meio', '') || ' ' || "
                  "coalesce(l.origem->>'url', ''))")
+# A marca da migração dos fluxos antigos (importado_de e importacao) não é anúncio: mesma regra do Placar (_SEM_IMPORTACAO).
+TEM_ORIGEM_SQL = "(coalesce(l.origem, '{}'::jsonb) - 'importado_de' - 'importacao') <> '{}'::jsonb"
 PLATAFORMA_SQL = f"""(case
-  when l.origem is null or l.origem = '{{}}'::jsonb then 'direto'
+  when not ({TEM_ORIGEM_SQL}) then 'direto'
   when {_TEXTO_ORIGEM} ~ 'instagram|(^|[^a-z])ig([^a-z]|$)' then 'instagram'
   when {_TEXTO_ORIGEM} ~ 'facebook|(^|[^a-z])fb([^a-z]|$)|fb\\.|meta' then 'facebook'
   when {_TEXTO_ORIGEM} ~ 'google|gclid|adwords' then 'google'
@@ -388,7 +390,7 @@ class Filtros:
         args += [inicio, fim]
         partes = ["l.id_escritorio = $1::uuid", f"l.criado_em >= ${len(args) - 1}", f"l.criado_em < ${len(args)}"]
         if so_com_origem:
-            partes.append("l.origem <> '{}'::jsonb")
+            partes.append(TEM_ORIGEM_SQL)
         return " and ".join(partes + self.condicoes_lead(args))
 
     def onde_mov(self, args: list[Any], inicio: datetime, fim: datetime) -> tuple[str, str, str]:
@@ -599,7 +601,7 @@ async def filtros(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str,
             id_escritorio)
         campanhas = await pool.fetch(
             f"""select {CAMPANHA_SQL} as campanha, count(*)::int as leads from agentesia_leads l
-                 where l.id_escritorio = $1::uuid and l.origem <> '{{}}'::jsonb and l.criado_em >= now() - interval '400 days'
+                 where l.id_escritorio = $1::uuid and {TEM_ORIGEM_SQL} and l.criado_em >= now() - interval '400 days'
                    and not {lead_de_teste('l')}
                  group by 1 order by 2 desc limit 200""", id_escritorio)
         return {"agentes": [dict(r) for r in agentes], "campanhas": [dict(r) for r in campanhas],

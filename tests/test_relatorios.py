@@ -513,3 +513,26 @@ async def test_dashboard_do_cliente_com_contrato_de_lead_que_entrou_antes(ambien
     assert k["kpis"]["eficiencia"] <= 100
     n = [e["chegaram"] for e in k["funil"]]
     assert n == sorted(n, reverse=True) and n[0] == 3 and n[-1] == 1
+
+
+@pg
+async def test_lead_importado_sem_anuncio_conta_como_sem_origem(ambiente):  # noqa: F811
+    """20/12: a marca da migração (importado_de, importacao) não é anúncio, igual ao Placar; campanha de verdade continua."""
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(rel.api)
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    s = await _semear(cliente, pool, f"Importados {uuid.uuid4().hex[:5]}")
+    marca = json.dumps({"importado_de": "n8n", "importacao": {"em": "2020-01-01T00:00:00+00:00"}})
+    # Pedro (d) só tem a marca; Maria (a) tem a marca e o anúncio de verdade.
+    for chave in ("a", "d"):
+        await pool.execute("update agentesia_leads set origem = origem || $2::jsonb where id = $1::uuid", s[chave], marca)
+
+    c = (await cliente.get("/api/relatorios/campanhas", headers=s["h"])).json()
+    assert c["kpis"]["leads"] == 3 and [x["campanha"] for x in c["campanhas"]] == ["Campanha Auxílio"]
+    assert {p["plataforma"]: p["leads"] for p in c["plataformas"]} == {"instagram": 2, "facebook": 1}
+    f = (await cliente.get("/api/relatorios/filtros", headers=s["h"])).json()
+    assert f["campanhas"] == [{"campanha": "Campanha Auxílio", "leads": 4}]
+    d = (await cliente.get("/api/relatorios/dashboard", headers=s["h"])).json()
+    assert d["kpis"]["leads"] == 4 and d["kpis"]["com_origem"] == 3
+    assert {p["plataforma"]: p["leads"] for p in d["plataformas"]} == {"instagram": 2, "facebook": 1, "direto": 1}
