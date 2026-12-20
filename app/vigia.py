@@ -44,7 +44,7 @@ log = logging.getLogger("agentesia.vigia")
 
 _ultima_rodada = [time.monotonic()]          # a 1ª rodada vem um intervalo depois da subida (sem pico no deploy)
 # (id_lead, última resposta da IA) já tentados neste processo: lead cuja etapa não tem follow-up não é relido a cada volta.
-_tentados: set[tuple[str, str]] = set()
+_tentados: set[tuple[str, datetime]] = set()
 _tentados_equipe: set[str] = set()           # "lead|hora da fala da equipe" já avaliados neste processo
 # Regra nova não mexe no passado: os leads parados antes dela só voltam com o ok do dono.
 EQUIPE_DESDE = datetime(2026, 12, 18, 21, 0, tzinfo=timezone.utc)        # 18/12 18h de Brasília
@@ -82,24 +82,29 @@ async def rodar(pool: Any) -> dict[str, int] | None:
         # Pool de 1 conexão (teste, servidor local): a trava ocuparia a única conexão e cada varredura esperaria por
         # outra até o prazo (7 x 5 s com a conexão presa; o servidor nem conseguia cadastrar nada, 14/12). Um servidor
         # só, sem disputa: varre sem a trava.
-        return await _varrer(pool, feito)
+        return await _varrer(pool, feito, _so_banco() + _com_rede())
     async with pool.acquire() as trava, trava.transaction():
         if not await trava.fetchval("select pg_try_advisory_xact_lock(hashtext('agentesia_vigia'))"):
             return None
-        return await _varrer(pool, feito)
+        await _varrer(pool, feito, _so_banco())
+    # As que chamam a Helena e a ZapSign, conta por conta (até 20-45 s cada se a plataforma estiver lenta), rodam depois
+    # de soltar a trava: dentro dela, uma conexão do pool ficava presa numa transação aberta por minutos.
+    return await _varrer(pool, feito, _com_rede())
 
 
-async def _varrer(pool: Any, feito: dict[str, int]) -> dict[str, int]:
-    for nome, varrer in (("followups_recuperados", followup_ausente),
-                         ("followups_depois_da_equipe", followup_depois_da_equipe),
-                         ("cadencias_retomadas", cadencia_interrompida),
-                         ("avisos_followup_desligado", followup_desligado),
-                         ("avisos_sem_webhook", escritorio_sem_webhook),
-                         ("webhooks_conferidos", webhooks_ligados),
-                         ("modelos_de_contrato_excluidos", modelos_de_contrato),
-                         ("leads_retomados", lead_sem_resposta),
-                         ("avisos_ia_em_falha", ia_falhando),
-                         ("avisos_followup_atrasado", followup_atrasado)):
+def _so_banco() -> list[tuple[str, Any]]:
+    return [("followups_recuperados", followup_ausente), ("followups_depois_da_equipe", followup_depois_da_equipe),
+            ("cadencias_retomadas", cadencia_interrompida), ("avisos_followup_desligado", followup_desligado),
+            ("avisos_sem_webhook", escritorio_sem_webhook), ("leads_retomados", lead_sem_resposta),
+            ("avisos_ia_em_falha", ia_falhando), ("avisos_followup_atrasado", followup_atrasado)]
+
+
+def _com_rede() -> list[tuple[str, Any]]:
+    return [("webhooks_conferidos", webhooks_ligados), ("modelos_de_contrato_excluidos", modelos_de_contrato)]
+
+
+async def _varrer(pool: Any, feito: dict[str, int], varreduras: list[tuple[str, Any]]) -> dict[str, int]:
+    for nome, varrer in varreduras:
         try:
             feito[nome] = await varrer(pool)
         except Exception:                            # uma varredura nunca derruba as outras nem o follow-up
@@ -132,16 +137,18 @@ async def followup_ausente(pool: Any, *, horas: float | None = None, janela_h: f
                                   or f.criado_em >= l.ultima_resposta_ia_em - interval '1 minute'))
              and not exists (select 1 from agentesia_mensagens m where m.id_lead = l.id and m.autor <> 'ia'
                              and m.enviada_em > l.ultima_resposta_ia_em)
-             and not (l.id::text = any($4::text[]))
+             -- só a MESMA resposta da IA já tentada fica de fora: respondeu de novo (outra etapa), vale tentar outra vez
+             and not exists (select 1 from unnest($4::text[], $5::timestamptz[]) as t(id_lead, base)
+                             where t.id_lead = l.id::text and t.base = l.ultima_resposta_ia_em)
            order by l.ultima_resposta_ia_em desc
-           limit $3""", horas * 3600, janela_h * 3600, limite, [i for i, _ in _tentados])
+           limit $3""", horas * 3600, janela_h * 3600, limite, [i for i, _ in _tentados], [b for _, b in _tentados])
     from app.followup import servico
     recuperados = 0
     for linha in linhas:
         id_lead, base = str(linha["id"]), linha["ultima_resposta_ia_em"]
-        _tentados.add((id_lead, base.isoformat()))
         if len(_tentados) > 5000:
             _tentados.clear()
+        _tentados.add((id_lead, base))
         quando = await servico._agendar(pool, id_lead, base)
         if quando is None:
             continue                                     # as regras do agente não agendam (etapa sem follow-up etc.)
@@ -452,7 +459,11 @@ async def webhooks_ligados(pool: Any, *, helena_por_token: Any = None, url_helen
 # agendada nem turno em andamento: a varredura pede a resposta de novo (o mesmo caminho do "Reprocessar"; as regras do
 # turno continuam valendo). No máximo 3 tentativas por mensagem, com 30 min entre elas; na 3ª sem sucesso vira aviso
 # 'lead_sem_resposta' para a equipe LawChat (central por WhatsApp). AGENTESIA_SEM_RESPOSTA_MIN=0 desliga.
+# 20/12: o turno que deu erro já tinha tirado as mensagens da fila, então a varredura marcava a resposta e o turno não
+# achava nada para responder. Agora as mensagens presas num turno com erro voltam para a fila junto com a marca. E a
+# tentativa que caiu por falta de crédito, chave ou limite do provedor não gasta as 3: a queda de 18/12 durou 4 h.
 TENTATIVAS_DE_RETOMADA = 3
+FALHAS_DA_CONTA_DA_IA = "(sem_credito|chave_recusada|limite_de_uso)"
 
 
 async def lead_sem_resposta(pool: Any, *, minutos: float | None = None, limite: int | None = None) -> int:
@@ -460,10 +471,17 @@ async def lead_sem_resposta(pool: Any, *, minutos: float | None = None, limite: 
     if minutos <= 0:
         return 0
     limite = int(_numero("AGENTESIA_SEM_RESPOSTA_LIMITE", 20) if limite is None else limite)
+    if await pool.fetchval("""select exists (select 1 from agentesia_turnos where iniciado_em > now() - interval '10 minutes'
+                              and situacao = 'erro' and motivo ~ $1)""", FALHAS_DA_CONTA_DA_IA):
+        limite = min(limite, 1)                          # a conta da IA segue sem crédito: só um lead testa se já voltou
     linhas = await pool.fetch(
-        """select l.id, l.id_escritorio, ult.id as id_mensagem, ult.quando,
+        """select * from (
+           select l.id, l.id_escritorio, ult.id as id_mensagem, ult.quando,
                   (select count(*) from agentesia_eventos v where v.id_lead = l.id and v.tipo = 'lead_retomado'
-                     and v.detalhe->>'id_mensagem' = ult.id::text) as tentativas,
+                     and v.detalhe->>'id_mensagem' = ult.id::text
+                     and not exists (select 1 from agentesia_turnos tf where tf.id_lead = l.id and tf.situacao = 'erro'
+                                     and tf.motivo ~ $3 and tf.iniciado_em >= v.criado_em
+                                     and tf.iniciado_em < v.criado_em + interval '30 minutes')) as tentativas,
                   (select max(v.criado_em) from agentesia_eventos v where v.id_lead = l.id
                      and v.tipo = 'lead_retomado') as ultima_tentativa,
                   exists (select 1 from agentesia_eventos v where v.id_lead = l.id and v.tipo = 'lead_sem_resposta'
@@ -481,24 +499,34 @@ async def lead_sem_resposta(pool: Any, *, minutos: float | None = None, limite: 
              and not exists (select 1 from agentesia_turnos t where t.id = ult.id_turno and t.situacao = 'silencio')
              and ult.quando < now() - make_interval(secs => $1) and ult.quando > now() - interval '24 hours'
              and l.responder_apos is null and (l.processando_ate is null or l.processando_ate < now())
-           order by ult.quando limit $2""", minutos * 60, limite)
+           ) c
+           -- quem já foi avisado ou espera os 30 min não ocupa vaga: os mais antigos seguravam a fila dos outros
+           where case when c.tentativas >= $4 then not c.ja_avisado
+                      else c.ultima_tentativa is null or c.ultima_tentativa <= now() - interval '30 minutes' end
+           order by c.quando limit $2""", minutos * 60, limite, FALHAS_DA_CONTA_DA_IA, TENTATIVAS_DE_RETOMADA)
     retomados = 0
     for linha in linhas:
         detalhe = {"id_mensagem": str(linha["id_mensagem"]), "mensagem_em": linha["quando"].isoformat(),
                    "tentativa": int(linha["tentativas"]) + 1}
         if linha["tentativas"] >= TENTATIVAS_DE_RETOMADA:
-            if not linha["ja_avisado"]:
-                await pool.execute(
-                    """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
-                       values ($1, $2, 'lead_sem_resposta', 'erro', 'lawchat', $3, $4::jsonb)""",
-                    linha["id_escritorio"], linha["id"],
-                    f"O lead está sem resposta da IA mesmo depois de {TENTATIVAS_DE_RETOMADA} tentativas automáticas. "
-                    "Veja a execução do lead e, se preciso, responda manualmente.", json.dumps(detalhe))
+            await pool.execute(
+                """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+                   values ($1, $2, 'lead_sem_resposta', 'erro', 'lawchat', $3, $4::jsonb)""",
+                linha["id_escritorio"], linha["id"],
+                f"O lead está sem resposta da IA mesmo depois de {TENTATIVAS_DE_RETOMADA} tentativas automáticas. "
+                "Veja a execução do lead e, se preciso, responda manualmente.", json.dumps(detalhe))
             continue
-        if linha["ultima_tentativa"] and linha["ultima_tentativa"] > agora() - timedelta(minutes=30):
-            continue
-        await pool.execute("update agentesia_leads set responder_apos = now() where id = $1 and responder_apos is null",
-                           linha["id"])
+        # Num comando só: o turno que pegar a marca já encontra as mensagens de volta na fila.
+        await pool.execute(
+            """with presas as (
+                 update agentesia_mensagens m set id_turno = null
+                  where m.id_lead = $1 and m.autor = 'lead' and m.enviada_em > now() - interval '24 hours'
+                    and m.id_turno in (select t.id from agentesia_turnos t where t.id_lead = $1 and t.situacao = 'erro')
+                    and m.enviada_em > coalesce((select max(s.enviada_em) from agentesia_mensagens s
+                                                  where s.id_lead = $1 and s.autor <> 'lead'), '-infinity'::timestamptz)
+                 returning m.id)
+               update agentesia_leads set responder_apos = now()
+                where id = $1 and responder_apos is null and (select count(*) from presas) >= 0""", linha["id"])
         await pool.execute(
             """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
                values ($1, $2, 'lead_retomado', 'info', 'lawchat', $3, $4::jsonb)""",
@@ -601,15 +629,20 @@ async def modelos_de_contrato(pool: Any, *, horas: float | None = None, zapsign_
         config = linha["config"]
         config = json.loads(config) if isinstance(config, str) else dict(config or {})
         zapsign = (zapsign_por_token or ZapSign)(linha["token"], URL_SANDBOX if config.get("ambiente") == "sandbox" else URL_PRODUCAO)
-        for modelo in config.get("modelos") or []:
-            if not modelo.get("id_modelo"):
-                continue
-            try:
-                await zapsign.variaveis_do_modelo(modelo["id_modelo"])
-                continue
-            except ErroZapSign as erro:
-                if erro.status != 404 and erro.motivo != "modelo_excluido":
+        sumiram = []
+        try:
+            for modelo in config.get("modelos") or []:
+                if not modelo.get("id_modelo"):
                     continue
+                try:
+                    await zapsign.variaveis_do_modelo(modelo["id_modelo"])
+                except ErroZapSign as erro:
+                    if erro.status == 404 or erro.motivo == "modelo_excluido":
+                        sumiram.append(modelo)
+        finally:
+            if fechar := getattr(getattr(zapsign, "_http", None), "aclose", None):     # um cliente por conta: sem fechar, vazava
+                await fechar()
+        for modelo in sumiram:
             excluidos += 1
             await pool.execute(
                 """insert into agentesia_eventos (id_escritorio, tipo, gravidade, responsavel, descricao, detalhe)

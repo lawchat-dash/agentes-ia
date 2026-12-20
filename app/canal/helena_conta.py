@@ -43,6 +43,8 @@ def categoria_do_modelo(categoria: Any) -> str | None:
     return {"marketing": "marketing", "utility": "utilidade", "authentication": "autenticacao"}.get(c)
 
 
+# Pedido que com certeza não chegou à Helena: repetir é seguro.
+_NAO_CHEGOU = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.UnsupportedProtocol)
 PAGINAS_DE_MODELOS = 20                  # até 2.000 modelos por número
 
 
@@ -58,13 +60,14 @@ class HelenaConta:
             resposta = await self._http.request(
                 metodo, f"{self._url}/{caminho.lstrip('/')}",
                 headers={"Authorization": self._token, "Accept": "application/json"}, **kwargs)
-        except (httpx.ReadTimeout, httpx.WriteTimeout, httpx.RemoteProtocolError) as erro:
-            if metodo.upper() == "POST":
+        except httpx.HTTPError as erro:
+            if metodo.upper() == "POST" and not isinstance(erro, _NAO_CHEGOU):
                 # O pedido pode já ter entrado na Helena (mensagem ao lead na fila): repetir mandaria duas vezes.
                 raise ErroHelenaApi("talvez_enviado", type(erro).__name__) from erro
             raise ErroHelenaApi("sem_conexao", type(erro).__name__) from erro
-        except httpx.HTTPError as erro:
-            raise ErroHelenaApi("sem_conexao", type(erro).__name__) from erro
+        if metodo.upper() == "POST" and resposta.status_code in (502, 504):
+            # Vêm do proxy na frente da Helena: o pedido pode ter sido aceito (a mesma regra do ClienteHelena.enviar).
+            raise ErroHelenaApi("talvez_enviado", f"HTTP {resposta.status_code}", resposta.status_code)
         if resposta.status_code in (401, 403):
             raise ErroHelenaApi("token_recusado", "a Helena recusou o token", resposta.status_code)
         if resposta.status_code == 404:

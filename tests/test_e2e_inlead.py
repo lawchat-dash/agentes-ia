@@ -250,3 +250,24 @@ async def test_lead_importado_do_n8n_sem_mensagem_e_ja_era_lead(e2e: Cenario, he
     assert r["feito"] == "ja_era_lead" and r["id_lead"] == lead.id
     assert not [c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]
     assert not e2e.pedidos("etapa")
+
+
+async def test_reenvio_do_quiz_vale_quando_a_primeira_vez_falhou(e2e: Cenario, helena_abre_sessao, monkeypatch):
+    """20/12: a 1ª vez caiu (banco) e devolveu erro; o reenvio da Inlead era tratado como repetido e o lead nunca era chamado."""
+    from app import inlead
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Em que ano foi o acidente?")
+    id_link = await _link(e2e)
+    original, caiu = type(e2e.atendimento)._receber_do_escritorio, []
+
+    async def receber(self, escritorio, evento, *a):
+        if not caiu:
+            caiu.append(1)
+            raise TimeoutError("banco ocupado")
+        return await original(self, escritorio, evento, *a)
+    monkeypatch.setattr(type(e2e.atendimento), "_receber_do_escritorio", receber)
+    with pytest.raises(TimeoutError):
+        await e2e.http.post(f"/webhook/inlead/{id_link}?segredo={inlead.segredo_do_link(id_link)}", json=_quiz(e2e, "Re1nv0"))
+    feito = await _postar(e2e, id_link, _quiz(e2e, "Re1nv0"))
+    assert feito["feito"] == "iniciado"
+    assert (await _postar(e2e, id_link, _quiz(e2e, "Re1nv0")))["motivo"] == "repetido"     # começou: aí sim não repete
+    assert len([c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]) == 1

@@ -97,6 +97,14 @@ async def versoes_para_cancelar(pool: asyncpg.Pool, *, id_lead: str, id_contrato
     return [dict(x) for x in linhas]
 
 
+async def gerado_por(pool: asyncpg.Pool, id_contrato: str | None, id_acao: Any) -> bool:
+    """O contrato foi gerado por esta mesma ação (nova tentativa de uma geração que caiu depois de criar o documento)?"""
+    if not id_contrato or id_acao is None:
+        return False
+    return bool(await pool.fetchval("select id_acao = $2::uuid from agentesia_contratos where id = $1::uuid",
+                                    id_contrato, str(id_acao)))
+
+
 async def geracao_obsoleta(pool: asyncpg.Pool, id_acao: Any) -> bool:
     """Uma geração que voltou tarde (esperava nova tentativa) e já tem um pedido MAIS NOVO de contrato para o mesmo lead
     (o lead corrigiu um dado): gerar agora mandaria um link com os dados velhos por cima da correção."""
@@ -367,6 +375,17 @@ async def receber_webhook(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[st
         id_escritorio, f"{token_doc}:{evento}:{assinante}", evento, json.dumps(resumo, ensure_ascii=False))
     if not linha:
         return "repetido"
+    try:
+        return await _tratar_aviso(pool, id_escritorio, corpo, linha, evento, doc, token_doc, externo, assinante)
+    except Exception:
+        # O banco caiu antes de a releitura entrar na fila: sem desfazer a marca, o reenvio da ZapSign (o erro 500 pede um)
+        # caía em "repetido" e a assinatura só aparecia na consulta periódica, ou nunca (documento feito fora da IA).
+        await pool.execute("delete from agentesia_eventos_recebidos where id = $1", linha["id"])
+        raise
+
+
+async def _tratar_aviso(pool: asyncpg.Pool, id_escritorio: str, corpo: dict[str, Any], linha: Any, evento: str,
+                        doc: dict[str, Any], token_doc: str, externo: str, assinante: str) -> str:
     if evento not in EVENTOS_QUE_RELEEM or not token_doc:
         await pool.execute("update agentesia_eventos_recebidos set situacao = 'ignorado', motivo = 'evento sem efeito' where id = $1", linha["id"])
         return "ignorado:evento"

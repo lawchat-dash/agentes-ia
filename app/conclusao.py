@@ -94,6 +94,10 @@ select l.id, l.id_escritorio, um.enviada_em as ultima_saida, et.codigo as etapa,
    -- ainda não concluído depois desta última mensagem
    and not exists (select 1 from agentesia_eventos e where e.id_lead = l.id and e.tipo = '{EVENTO}'
                     and e.criado_em > um.enviada_em)
+   -- já pedido para esta mesma mensagem (na fila, pulado ou falhou): a chave única não deixaria entrar de novo, mas a
+   -- linha ocupava uma das vagas da rodada. Uma conta com o token recusado travava a conclusão de todas as outras.
+   and not exists (select 1 from agentesia_acoes a where a.id_lead = l.id and a.tipo = 'concluir_atendimento'
+                    and (a.dados->>'desde')::timestamptz = um.enviada_em)
    and (um.enviada_em <= now() - make_interval(hours => $1)
         or ({_DESQUALIFICADO} and um.enviada_em <= now() - make_interval(mins => $2))
         or ({concluido_sql('l')} and um.enviada_em <= now() - make_interval(mins => $3)))

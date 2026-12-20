@@ -697,8 +697,11 @@ class Atendimento:
                 log.exception("falha ao registrar a leitura de mídia que falhou (%s)", id_mensagem)
 
     # Erros do banco que passam sozinhos (só-leitura do pooler, conexão caída): o turno é refeito, o lead não fica sem resposta.
+    # 20/12: pool cheio (BancoOcupado) e consulta que passou do prazo (TimeoutError do asyncpg) são do mesmo tipo: antes o
+    # turno virava erro definitivo, com a nota "a IA não respondeu", por um aperto de 5 s.
     ERROS_PASSAGEIROS_DO_BANCO = ("ReadOnlySQLTransactionError", "ConnectionDoesNotExistError", "CannotConnectNowError",
-                                  "TooManyConnectionsError", "ConnectionResetError", "InterfaceError")
+                                  "TooManyConnectionsError", "ConnectionResetError", "InterfaceError", "BancoOcupado",
+                                  "TimeoutError")
     TENTATIVAS_BANCO = 5
     ESPERA_BANCO_S = 60.0
 
@@ -1150,10 +1153,15 @@ class Atendimento:
                                if "/app/" in q.filename.replace("\\", "/")), None)
                 onde = f" em {q_arquivo}:{quadro.lineno} ({quadro.name})" if quadro and (
                     q_arquivo := quadro.filename.replace("\\", "/").split("/app/")[-1]) else ""
-                lead = await self.repo.lead(id_lead)
-                await self._evento(lead.id_escritorio if lead else None, id_lead, None, "erro_no_turno",
-                                   "critico", "lawchat",
-                                   f"Erro inesperado ao processar o turno: {type(erro).__name__}: {str(erro)[:200]}{onde}.")
+                try:
+                    lead = await self.repo.lead(id_lead)
+                    await self._evento(lead.id_escritorio if lead else None, id_lead, None, "erro_no_turno",
+                                       "critico", "lawchat",
+                                       f"Erro inesperado ao processar o turno: {type(erro).__name__}: {str(erro)[:200]}{onde}.")
+                except Exception:
+                    # Banco fora também para o evento: se a tarefa morresse aqui com um prazo já marcado (mensagem nova no
+                    # meio), a varredura pulava este lead ("tem prazo") e ele ficava sem resposta até o próximo reinício.
+                    log.exception("falha ao registrar o erro do lead %s", id_lead)
 
     async def aguardar_esperas(self) -> None:
         """Só para testes: espera todos os turnos agendados (e as notas em segundo plano) terminarem."""
@@ -1556,6 +1564,11 @@ class Atendimento:
             try:
                 await self.repo.fechar_turno(id_turno, situacao="erro", motivo=f"banco_passageiro:{nome}",
                                              etapa_depois=None, contexto=None, resposta=None)
+                if getattr(erro, "nada_saiu", False) and (devolver := getattr(self.repo, "devolver_do_turno", None)):
+                    # O erro veio depois de as mensagens entrarem no turno e antes do envio: sem devolver, a nova
+                    # tentativa não achava nada para responder e o lead ficava sem resposta, sem aviso nenhum.
+                    await devolver(id_turno)
+                    await self._marcar_resposta(lead.id, agora() + timedelta(seconds=self.ESPERA_BANCO_S))
             except Exception:
                 log.exception("banco ainda sem escrita ao fechar o turno %s", id_turno)
             self._agendar(lead.id, self.ESPERA_BANCO_S)
@@ -1687,6 +1700,7 @@ class Atendimento:
         # Grava o que o turno decidiu e envia.
         self._descartes.pop(id_lead, None)
         self._falhas_ia.pop(id_lead, None)
+        self._passageiros.pop(id_lead, None)               # só erros seguidos contam para o limite
         with tempos.passo("gravacoes"):
             await self._juntos(self.repo.marcar_no_turno(ids_lote, id_turno),
                                self._limitar_trocas(entrada, lead, saida))   # B7: no máximo 4 trocas da IA por lead em 24 h
@@ -1698,9 +1712,10 @@ class Atendimento:
         try:
             return await self._gravar_e_enviar(escritorio, agente, lead, etapa, modo, entrada, saida, id_turno,
                                                pronta_em=pronta_em)
-        except Exception:
+        except Exception as erro:
             if not saida.contexto.get("partes_entregues") and not saida.contexto.get("envio_feito"):
                 await self._desfazer_turno(escritorio, lead, id_turno, saida)
+                erro.nada_saiu = True                    # type: ignore[attr-defined]  (_turno_quebrou devolve as mensagens)
             raise
         finally:
             self._vistas_na_conferencia.pop(id_turno, None)
