@@ -6,7 +6,7 @@
 //   - "Gravar com a minha voz": grava parte por parte aqui mesmo. O agente manda só o que o escritório gravou (o que
 //     falta vai em texto; nenhum áudio da IA entra).
 // Servidor: GET /roteiro-gravacao/{id}/vozes e /roteiro-gravacao/{id}; POST .../vozes/{voz}/usar; PUT .../escolha.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ArrowLeft, ArrowRight, Check, Headphones, Info, Mic, Pause, Play, RefreshCw, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, enviar } from "@/api";
@@ -56,6 +56,10 @@ function Player({ url, tipo }: { url: string; tipo: string }) {
     : <div className="ab-audio"><BolhaDeAudio url={url} /></div>;
 }
 
+/** Preenchido pelo roteiro aberto: sai (`ir`) na hora ou, com gravação ainda não enviada, só se a pessoa confirmar. */
+export type SairDoRoteiro = MutableRefObject<((ir: () => void) => void) | null>;
+export const sairCom = (sair: SairDoRoteiro, ir: () => void) => { if (sair.current) sair.current(ir); else ir(); };
+
 interface PropsAudios {
   idProduto: string;
   /** Nome do benefício (sem ele, o do roteiro). */
@@ -70,34 +74,38 @@ interface PropsAudios {
 
 export function AudiosDoBeneficio(props: PropsAudios) {
   const [enviando, setEnviando] = useState(false);
+  const sair: SairDoRoteiro = useRef(null);
   return (
-    <Dialog open={props.aberto} onOpenChange={(a) => { if (!a && !enviando) props.aoFechar(); }}>
+    <Dialog open={props.aberto} onOpenChange={(a) => { if (!a && !enviando) sairCom(sair, props.aoFechar); }}>
       <DialogContent className="ab-dialogo vp-dialogo max-w-3xl w-[calc(100vw-2rem)] p-0 gap-0 overflow-hidden rounded-2xl">
-        <MioloAudios {...props} enviando={enviando} setEnviando={setEnviando} />
+        <MioloAudios {...props} sair={sair} enviando={enviando} setEnviando={setEnviando} />
       </DialogContent>
     </Dialog>
   );
 }
 
 /** O mesmo conteúdo do popup, dentro da página (ativação guiada, passo Áudios): sem o botão Fechar. */
-export function AudiosDoBeneficioEmbutido({ idProduto, nome, aoAplicar, aoEscolha, aoVoltarDentro }: {
+export function AudiosDoBeneficioEmbutido({ idProduto, nome, aoAplicar, aoEscolha, aoVoltarDentro, sair }: {
   idProduto: string; nome?: string; aoAplicar?: PropsAudios["aoAplicar"];
   /** Tela das duas caixas: avisa quem abriu se ainda está escolhendo e como seguir com a caixa marcada. */
   aoEscolha?: (e: { escolhendo: boolean; seguir: () => void; marcada: AbaAudios } | null) => void;
   /** Dentro de um caminho (roteiro ou vozes): como voltar às duas caixas; null = já está nas caixas. */
   aoVoltarDentro?: (voltar: (() => void) | null) => void;
+  /** Para quem abriu perguntar antes de tirar esta parte da tela (gravação ainda não enviada). */
+  sair?: SairDoRoteiro;
 }) {
   const [enviando, setEnviando] = useState(false);
+  const meuSair: SairDoRoteiro = useRef(null);
   return (
     <div className="ab-dialogo vp-dialogo ab-embutido">
-      <MioloAudios idProduto={idProduto} nome={nome} aberto aoFechar={() => {}} aoAplicar={aoAplicar}
+      <MioloAudios idProduto={idProduto} nome={nome} aberto aoFechar={() => {}} aoAplicar={aoAplicar} sair={sair ?? meuSair}
         enviando={enviando} setEnviando={setEnviando} embutido aoEscolha={aoEscolha} aoVoltarDentro={aoVoltarDentro} />
     </div>
   );
 }
 
-function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoAplicar, enviando, setEnviando, embutido = false, aoEscolha, aoVoltarDentro }: PropsAudios & {
-  enviando: boolean; setEnviando: (v: boolean) => void; embutido?: boolean;
+function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoAplicar, sair, enviando, setEnviando, embutido = false, aoEscolha, aoVoltarDentro }: PropsAudios & {
+  sair: SairDoRoteiro; enviando: boolean; setEnviando: (v: boolean) => void; embutido?: boolean;
   aoEscolha?: (e: { escolhendo: boolean; seguir: () => void; marcada: AbaAudios } | null) => void;
   aoVoltarDentro?: (voltar: (() => void) | null) => void;
 }) {
@@ -215,7 +223,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
   }, [escolhendoAgora, marcadaAgora]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => aoEscolha?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Ativação guiada (10/12): dentro do roteiro ou das vozes, o Voltar de baixo volta às duas caixas (antes saía do passo).
-  useEffect(() => { aoVoltarDentro?.(embutido && escolheu ? () => setEscolheu(false) : null); }, [embutido, escolheu]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { aoVoltarDentro?.(embutido && escolheu ? () => sairCom(sair, () => setEscolheu(false)) : null); }, [embutido, escolheu]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => aoVoltarDentro?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const textoTitulo = `Áudios do agente${titulo ? ` · ${titulo}` : ""}`;
@@ -226,7 +234,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
           {embutido ? <h2 className="ab-tit">{textoTitulo}</h2> : <DialogTitle className="ab-tit">{textoTitulo}</DialogTitle>}
           {embutido ? <p className="ab-sub">{textoSub}</p> : <DialogDescription className="ab-sub">{textoSub}</DialogDescription>}
           {embutido && escolheu && (
-            <button type="button" className="ab-trocar" onClick={() => setEscolheu(false)}>
+            <button type="button" className="ab-trocar" onClick={() => sairCom(sair, () => setEscolheu(false))}>
               <ArrowLeft size={14} />Trocar a escolha
               <span>· {aba === "pronta" ? "Áudios prontos da IA" : "Gravar com a minha voz"}</span>
             </button>
@@ -234,7 +242,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
           {!embutido && <div className="ab-abas" role="tablist" aria-label="Como o agente manda os áudios">
             {([["pronta", Headphones, "Áudios prontos (IA)", "Prontos (IA)"], ["gravar", Mic, "Gravar com a minha voz", "Minha voz"]] as const).map(([id, Icone, rotulo, curto]) => (
               <button key={id} type="button" role="tab" aria-selected={aba === id} className={aba === id ? "on" : ""}
-                disabled={id === "pronta" && !temVozes} onClick={() => setAba(id)}>
+                disabled={id === "pronta" && !temVozes} onClick={() => { if (id !== aba) sairCom(sair, () => setAba(id)); }}>
                 <Icone size={15} /><span className="ab-longo">{rotulo}</span><span className="ab-curto">{curto}</span>
                 {hoje?.modo === id && <span className="vp-em-uso"><Check size={11} strokeWidth={3} />Em uso</span>}
               </button>
@@ -275,7 +283,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
                     vai mais: o que você ainda não gravou vai em texto.</span></p>
                 )}
                 <BotaoGravarPeloCelular idProduto={idProduto} aoChegar={() => { setDoCelular((n) => n + 1); setVersao((n) => n + 1); }} />
-                <RoteiroGravacao key={`rg-${doCelular}`} idProduto={idProduto} compacto soPropria aoGravou={(p) => {
+                <RoteiroGravacao idProduto={idProduto} compacto soPropria sair={sair} reler={doCelular} aoGravou={(p) => {
                   // Gravou sem ter escolhido nada: a escolha passa a ser a voz do escritório (senão a ativação pediria de novo).
                   if (!hoje && p.gravacao) void usarMinhaVoz(true);
                   setVersao((n) => n + 1);
@@ -303,7 +311,7 @@ function MioloAudios({ idProduto, nome, aberto, aoFechar, aba: abaInicial, aoApl
           </> : aba === "gravar" && roteiro ? (
             <div className="ab-botoes">
               <span className="ab-progresso">{plural(gravadasMinhas, "parte gravada", "partes gravadas")} de {partes.length}</span>
-              {!embutido && <button type="button" className="rg-btn" disabled={enviando} onClick={aoFechar}>Fechar</button>}
+              {!embutido && <button type="button" className="rg-btn" disabled={enviando} onClick={() => sairCom(sair, aoFechar)}>Fechar</button>}
               {hoje?.modo === "gravar"
                 ? <span className="ab-em-uso"><Check size={14} strokeWidth={3} />A sua voz em uso</span>
                 : <button type="button" className="rg-btn rg-btn--pri" disabled={enviando} onClick={() => { void usarMinhaVoz(); }}>

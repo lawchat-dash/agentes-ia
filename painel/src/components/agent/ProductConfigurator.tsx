@@ -44,7 +44,7 @@ import { expandirBlocosParaBot, expandirHandoffsParaBot, recolherHandoffsDoBot }
 import { agentesSemFraseDeSaida, expandirFrasesParaBot, fraseDaEtapa, setProdutoFrases, temTokenTransferencia } from "@/data/frasesTroca";
 import { carregarFrasesTroca, FrasesProdutoProvider } from "@/hooks/useFrasesTroca";
 import { CardRoteiroAtivacao, marcadoresEmTexto, midiasCobertas, rotulosDasMidias, useRoteiroDoProduto } from "@/components/roteiro/RoteiroNaAtivacao";
-import { AudiosDoBeneficio, ResumoAudios, type AbaAudios } from "@/components/roteiro/AudiosDoBeneficio";
+import { AudiosDoBeneficio, ResumoAudios, sairCom, type AbaAudios } from "@/components/roteiro/AudiosDoBeneficio";
 import { nomeCurto as nomeCurtoDaVoz } from "@/components/roteiro/VozesProntas";
 import { camposDaVoz, camposDoAudioQueVai, type CamposProntos, type EscolhaDoProduto,
   type VozesDoProduto } from "@/components/roteiro/tipos";
@@ -473,6 +473,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
   const escolhaAudiosRef = useRef<{ escolhendo: boolean; seguir: () => void; marcada: "pronta" | "gravar" } | null>(null);
   const [escolhendoAudios, setEscolhendoAudios] = useState<"pronta" | "gravar" | null>(null);
   // Passo Áudios por dentro (roteiro ou vozes): o Voltar de baixo volta às duas caixas primeiro.
+  const sairAudiosRef = useRef<((ir: () => void) => void) | null>(null);   // gravação não enviada: pergunta antes de sair
   const [voltarAudios, setVoltarAudios] = useState<(() => void) | null>(null);
   // Guia, passo 4: a conta tem token da ZapSign? (null = ainda não sabe; lê de /integracoes e o popup atualiza na hora)
   const [guiaTokenOk, setGuiaTokenOk] = useState<boolean | null>(null);
@@ -2881,7 +2882,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       if (guiaAtivando || guiaLigando || bootstrapping || savingAgent) return;
       if (p >= passoBarra || (step === 6 && guiaLigado)) return;
       if (p === 5) { setStep(6); setGuiaNoFu(true); return; }
-      irPara(p);
+      sairCom(sairAudiosRef, () => irPara(p));
     };
     const salvarIntegracaoGuia = async (z: any) => { const merged = { ...integrations, zapsign: z }; setIntegrations(merged); setPedidoSalvar((n) => n + 1); };
 
@@ -3004,7 +3005,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
             return;
           }
           if (!(await bootstrapPipeline())) return;
-          setStep(3);
+          sairCom(sairAudiosRef, () => setStep(3));
         }} />
       </>;
       if (step === 3) return <>
@@ -3076,7 +3077,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     return (
       <FrasesProdutoProvider idProduto={template?.id ?? null}>
         <CascaGuia cores={coresGuia} produto={nomeProdutoGuia} passo={passoBarra} largo={step === 3 && guiaRetomadaPronta}
-          aoSair={() => navigate(guiaIdAgente ? "/" : `/biblioteca/${slug}`)} rodape={guiaRetomadaPronta ? rodape : null}
+          aoSair={() => sairCom(sairAudiosRef, () => navigate(guiaIdAgente ? "/" : `/biblioteca/${slug}`))} rodape={guiaRetomadaPronta ? rodape : null}
           aoPasso={guiaRetomadaPronta ? voltarPeloTopo : undefined}>
           {!guiaRetomadaPronta ? (
             <div style={{ display: "grid", placeItems: "center", gap: 12, padding: "96px 0", color: "var(--ink-3)" }}>
@@ -3100,7 +3101,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
           {step === 2 && (
             <GuiaAudios comAudio={comAudio} carregando={carregandoAudios} idProduto={template.id} nomeProduto={template.name} aoAplicar={aplicouAudios}
               aoEscolha={(e) => { escolhaAudiosRef.current = e; setEscolhendoAudios(e?.escolhendo ? e.marcada : null); }}
-              aoVoltarDentro={(fn) => setVoltarAudios(() => fn)} />
+              aoVoltarDentro={(fn) => setVoltarAudios(() => fn)} sair={sairAudiosRef} />
           )}
           {step === 3 && <div className="ag-conteudo"><AnimatePresence mode="wait" initial={false}>{renderConteudo()}</AnimatePresence></div>}
           {step === 4 && renderIntegracoes(() => setGuiaZapAberto(true), { semCabecalho: true, conectado: contratoOk, modelo: guiaContrato ?? zapModelo ?? null, tokenOk: !!guiaTokenOk })}

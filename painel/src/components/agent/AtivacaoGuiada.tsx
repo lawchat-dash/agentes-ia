@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { ArrowLeft, ArrowRight, Bell, Check, Clock, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, RefreshCw, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, enviar, formatarTelefone } from "@/api";
-import { AudiosDoBeneficioEmbutido } from "@/components/roteiro/AudiosDoBeneficio";
+import { AudiosDoBeneficioEmbutido, type SairDoRoteiro } from "@/components/roteiro/AudiosDoBeneficio";
 import type { EscolhaDoProduto, ResultadoUsarVoz } from "@/components/roteiro/tipos";
 import { campoDoServidor, conectarAvisoAssinatura, useProdutoContrato, useZapsign, useZapsignAccount,
   type ZapsignConfig, type ZapsignModel } from "@/hooks/useZapsign";
@@ -328,12 +328,13 @@ export function GuiaComportamento({ espera, aoEspera, tamanho, aoTamanho, pausa,
 }
 
 // ------------------------------------------------------------------------------------------------ passo 2
-export function GuiaAudios({ comAudio, carregando, idProduto, nomeProduto, aoAplicar, aoEscolha, aoVoltarDentro }: {
+export function GuiaAudios({ comAudio, carregando, idProduto, nomeProduto, aoAplicar, aoEscolha, aoVoltarDentro, sair }: {
   /** false = este produto/plano não manda áudio: o agente responde por texto. */
   comAudio: boolean; carregando: boolean; idProduto: string; nomeProduto: string;
   aoAplicar: (escolhida: EscolhaDoProduto, resultado?: ResultadoUsarVoz) => void;
   aoEscolha?: (e: { escolhendo: boolean; seguir: () => void; marcada: "pronta" | "gravar" } | null) => void;
   aoVoltarDentro?: (voltar: (() => void) | null) => void;
+  sair?: SairDoRoteiro;
 }) {
   if (carregando) return <div className="ag-carregando"><span className="ag-giro" />Preparando os áudios do agente…</div>;
   if (!comAudio) {
@@ -346,7 +347,7 @@ export function GuiaAudios({ comAudio, carregando, idProduto, nomeProduto, aoApl
   }
   return (
     <div className="au7 ag-cena">
-      <AudiosDoBeneficioEmbutido idProduto={idProduto} nome={nomeProduto} aoAplicar={aoAplicar} aoEscolha={aoEscolha} aoVoltarDentro={aoVoltarDentro} />
+      <AudiosDoBeneficioEmbutido idProduto={idProduto} nome={nomeProduto} aoAplicar={aoAplicar} aoEscolha={aoEscolha} aoVoltarDentro={aoVoltarDentro} sair={sair} />
     </div>
   );
 }

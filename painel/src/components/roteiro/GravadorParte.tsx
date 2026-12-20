@@ -89,6 +89,7 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true, urlEn
   const [segundos, setSegundos] = useState(0);
   const [niveis, setNiveis] = useState<number[]>(() => Array(14).fill(0));
   const [previa, setPrevia] = useState<{ blob: Blob; url: string; segundos: number; medida: Medida | null } | null>(null);
+  const [medindo, setMedindo] = useState(false);                          // parou de gravar e a prévia ainda não apareceu
   const [enviando, setEnviando] = useState(false);
   const [erroMic, setErroMic] = useState<string | null>(null);
   const [abrindo, setAbrindo] = useState(false);                          // esperando a permissão do microfone/câmera
@@ -125,7 +126,7 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true, urlEn
     };
   }, []);
   useEffect(() => () => { if (previa) URL.revokeObjectURL(previa.url); }, [previa]);
-  useEffect(() => { avisarOcupado.current?.(gravando || !!previa); }, [gravando, previa]);
+  useEffect(() => { avisarOcupado.current?.(gravando || medindo || !!previa); }, [gravando, medindo, previa]);
   // Câmera ao vivo: liga o <video> ao fluxo quando a gravação começa (o elemento já está na tela, escondido).
   useEffect(() => {
     const el = camera.current;
@@ -158,10 +159,12 @@ export function GravadorParte({ parte, aoMudar, aoOcupar, liberado = true, urlEn
         const blob = new Blob(pedacos, { type: rec.mimeType || mime || (video ? "video/webm" : "audio/webm") });
         const segs = tempo.current;
         setGravando(false);
+        setMedindo(true);
         limpar();
         const medida = await medirQualidade(blob, segs);
         if (!montado.current) return;
         setPrevia((p) => { if (p) URL.revokeObjectURL(p.url); return { blob, url: URL.createObjectURL(blob), segundos: segs, medida }; });
+        setMedindo(false);
       };
       try {                                       // medidor de volume (barrinhas) enquanto grava
         const ctx = new AudioContext();
