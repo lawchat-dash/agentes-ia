@@ -58,6 +58,7 @@ há mais de 12 meses, ou mais de 24 se recebeu seguro-desemprego), ou nunca teve
 - servidor público de regime próprio; criança na época do acidente; não quer seguir.
 NÃO desqualifica:
 - ter recebido auxílio-doença, auxílio por incapacidade, ou ter ficado afastado e voltado a trabalhar (isso ajuda o caso);
+- pedido negado ou benefício cortado pelo INSS antes, mesmo várias vezes;
 - ter sido demitido depois do acidente; não ter carteira hoje; não lembrar o mês; trabalhar hoje;
 - acidente fora do trabalho, se estava de carteira; trabalhar para patrão sem registro (a equipe avalia); trabalhador rural \
 ou pescador com documento.

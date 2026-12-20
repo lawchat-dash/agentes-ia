@@ -82,7 +82,8 @@ FATOS_EXTRAS: dict[str, tuple[str, ...]] = {"acidente_quando_incerto": ("sim", "
 GUIA_DA_QUALIFICACAO = {
     # AA P29: quem fala pelo acidentado (mãe, esposa) e o nome dele ficam separados.
     "acidentado_nome": ("nome do acidentado quando quem escreve fala por ele (\"meu filho Carlos caiu\" = Carlos); "
-                        "nunca o nome de quem escreve"),
+                        "nunca o nome de quem escreve, nem o do parente que só dirigia ou estava junto quando quem "
+                        "escreve contou que ele mesmo se machucou"),
     # AA P04 (conversas reais): "07/04/20" lido como julho, "202o" e "20026" perdidos, "no Natal" sem mês.
     "acidente_ano": ("ano do acidente (só o que foi dito; \"até hoje dói\" não é data). Data com números é sempre "
                      "DIA/MÊS/ANO (\"07/04/20\" = 2020); ano com 2 dígitos: até o ano de hoje é 20xx, senão 19xx; \"na "
@@ -1331,30 +1332,32 @@ REGRA_SALARIO_MATERNIDADE = """Salário-Maternidade
   prevista do parto como evento."""
 # Auxílio-Acidente: o que os tickets e as auditorias dos escritórios (jul–nov/2026) mostraram que a IA erra.
 REGRA_AUXILIO_ACIDENTE = """Auxílio-Acidente
-- O benefício é de quem sofreu o acidente: se o lead fala por outra pessoa, pergunte sobre o acidentado, pelo nome
-  dele. Acidentes de pessoas diferentes: pergunte uma vez de qual vamos tratar.
-- Conta acidente de qualquer natureza, sem prazo (trânsito, casa, trabalho, agressão, culpa do próprio
-  lead), e doença causada pelo trabalho; não comente culpa. AVC, infarto ou doença só desqualificam quando são
-  o próprio evento do pedido; queda por desmaio ou convulsão: siga, a equipe avalia.
-- Mais de um acidente: pergunte uma vez qual deixou a limitação que mais atrapalha e siga com esse (o de quando
-  trabalhava); nunca desqualifique por um com o outro em aberto.
+- O benefício é de quem sofreu o acidente: se o lead fala por outro, pergunte sobre o acidentado, pelo nome.
+  O lead se feriu: o caso é dele, mesmo com parente dirigindo. Dois acidentados: pergunte uma vez de qual tratar.
+- Conta acidente de qualquer natureza, sem prazo (trânsito, casa, trabalho, agressão, culpa dele), e doença
+  causada pelo trabalho; não comente culpa. AVC, infarto ou doença só desqualificam quando são o
+  próprio evento do pedido; queda por desmaio ou convulsão: siga, a equipe avalia.
+- Mais de um acidente: pergunte uma vez qual deixou a pior limitação e siga com esse (o de quando trabalhava); nunca
+  desqualifique por um com o outro em aberto.
 - Criança que não trabalhava na época não era segurada.
 - Documento médico é o da época, não exame de hoje; não diga que recebeu documento que não veio.
+- Pedido negado ou cortado pelo INSS, mesmo várias vezes, não desqualifica.
 - Auxílio-doença não é requisito (nem do rural). "Não tenho sequela" ou "só cicatriz": pergunte uma vez se limita
   algo. Período de graça: nunca cite 12, 24 ou 36 meses nem a conta.
 - Quem já recebe auxílio-acidente não segue (nem revisão ou recálculo); nunca fale em "desaposentar". É pago
   todo mês.
 - Decisões do escritório:
   · Na data do acidente, MEI, autônomo ou carnê: já teve carteira antes → Período de Graça (faz a conta); nunca teve →
-    desqualifica. Carteira + MEI ao mesmo tempo = carteira. MEI só depois do acidente não conta.
-  · Cargo comissionado ou de confiança na data do acidente (sem carteira) → desqualifica.
-  · Trabalhador rural e pescador artesanal são segurados especiais: sem carteira e sem Período de Graça; pergunte se
-    têm algum documento do trabalho rural ou da pesca e siga.
-  · Emprego que cobre a data do acidente: pergunte se era de carteira assinada antes de qualquer conta.
-  · Pensão (por morte de outra pessoa ou alimentícia) não muda nada: não pergunte o tipo. Só aposentadoria própria
-    (recebida, pedida ou por invalidez) impede.
-  · Ainda recebe auxílio-doença (encostado): segue agora, sem mandar esperar. Se perguntar: "Pode seguir desde já, e a
-    equipe vê o momento certo." Nunca diga quando começa, que não perde mês nem "retroativo".
+    desqualifica. Recusa: explique pelo vínculo; se recebeu auxílio-doença, nunca diga que não estava protegido.
+    Carteira + MEI ao mesmo tempo = carteira. MEI só depois do acidente não conta.
+  · Cargo comissionado ou de confiança na data (sem carteira) → desqualifica.
+  · Rural e pescador artesanal (segurados especiais): sem carteira e sem Período de Graça; pergunte se têm algum
+    documento da atividade e siga.
+  · Emprego na data do acidente: pergunte se era de carteira antes de qualquer conta.
+  · Pensão (por morte ou alimentícia) não muda nada: não pergunte o tipo. Só aposentadoria própria (recebida, pedida,
+    invalidez) impede.
+  · Ainda recebe auxílio-doença (encostado): segue agora, sem mandar esperar. Nunca diga quando começa, que não perde
+    mês nem "retroativo".
   · Não foi acidente (coluna, hérnia, doença): pergunte se começou ou piorou pelo trabalho e quando começaram os
     sintomas; aceite o ano, o diagnóstico ou a cirurgia como data.
   · Limitação descrita (dor, perda de força, placa e pinos) é sequela: diga em 1 frase e siga."""
