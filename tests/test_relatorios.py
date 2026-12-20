@@ -536,3 +536,17 @@ async def test_lead_importado_sem_anuncio_conta_como_sem_origem(ambiente):  # no
     d = (await cliente.get("/api/relatorios/dashboard", headers=s["h"])).json()
     assert d["kpis"]["leads"] == 4 and d["kpis"]["com_origem"] == 3
     assert {p["plataforma"]: p["leads"] for p in d["plataformas"]} == {"instagram": 2, "facebook": 1, "direto": 1}
+
+
+@pg
+async def test_detalhe_do_anuncio_abre_com_o_filtro_sem_origem(ambiente):  # noqa: F811
+    """20/12: com Origem = "Sem origem (direto)", o que a lista mostra tem de abrir no detalhe (dava 404)."""
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(rel.api)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    s = await _semear(cliente, banco._pool, f"Sem origem {uuid.uuid4().hex[:5]}")
+    lista = (await cliente.get("/api/relatorios/campanhas", headers=s["h"], params={"fonte": "direto"})).json()["anuncios"]
+    assert len(lista) == 1 and lista[0]["leads"] == 1
+    a = await cliente.get(f"/api/relatorios/campanhas/anuncio/{lista[0]['chave']}", headers=s["h"], params={"fonte": "direto"})
+    assert a.status_code == 200, a.text
+    assert [x["id"] for x in a.json()["lista_leads"]] == [s["d"]]

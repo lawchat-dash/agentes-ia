@@ -1143,7 +1143,7 @@ async def anuncio(chave: str, pedido: Request, f: Filtros = Depends(_filtros), c
     pool = _repo(pedido).pool
     inicio, fim = f.limites()
     args: list[Any] = [id_escritorio]
-    onde = f.onde(args, inicio, fim, so_com_origem=True)
+    onde = f.onde(args, inicio, fim, so_com_origem=f.fonte != "direto")      # mesma regra da lista de campanhas
     args.append(chave)
     onde += f" and {CHAVE_ANUNCIO_SQL} = ${len(args)}"
     sql = _lead_sql(onde, _EXTRA_CAMPANHA + ", ct.nome as nome_contato") + " select " + ",\n".join([
