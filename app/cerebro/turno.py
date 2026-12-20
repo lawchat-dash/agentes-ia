@@ -166,8 +166,30 @@ _RESPOSTA_E_DO_ESCRITORIO = re.compile(r"\b(?:com voces|com vcs|com vc|com o esc
 _FALA_DE_DINHEIRO_ANTES = re.compile(r"\b(?:beneficio\w*|parcela\w*|salario\w*|valor\w*|dinheiro|por ?cento|honorari\w*|mes\w*|atrasad\w*|retroativ\w*|reais|pagamento\w*)\b|%|\d")
 
 
+# 20/12 (auditoria de 7 dias, 7 leads pausados com o auditor dizendo que NÃO eram clientes): "Eu vou fazer com vcs" depois
+# de "30% com o escritório" (8beee7e2, aceite!), "me explica direito dr. Fernando" (adccb70c), "Dra Paloma, eu tenho como
+# provar..." (9a2a0f63), "preciso estar com a doutora Paloma" (650966fe) e o "número do processo" lido na foto de um laudo
+# (ecae99e3). Quem quer fechar ou só chama o advogado do anúncio pelo nome não é cliente; e a pista fraca (nome do
+# advogado, resposta a "está com a gente?", andamento) passa pelo auditor: só a fala inequívoca vale sem ele.
+_QUER_FECHAR_COM_A_GENTE = re.compile(
+    r"\b(?:vou|vamos|quero|queremos|queria|gostaria de|prefiro|pretendo|posso|podemos|decidi|bora) (?:\w+ ){0,2}?"
+    r"(?:fazer|fechar|seguir|continuar|prosseguir|contratar|ficar|dar entrada|entrar|ir) (?:\w+ ){0,3}?com (?:voces|vcs|vc)\b")
+
+
+def _so_o_que_o_lead_escreveu(novas: list[str] | None) -> str:
+    """O texto normalizado do lote, sem a descrição da foto ou do documento e sem a fala encaminhada de outra pessoa."""
+    from app.cerebro.extrator import sem_conteudo_de_midia
+
+    return normalizar_texto(_do_proprio_lead([sem_conteudo_de_midia(t) for t in novas or []]))
+
+
+def _cliente_antigo_inequivoco(entrada: Entrada) -> bool:
+    """A fala diz sozinha que é cliente da casa ("já sou cliente", "o número do processo"): vale sem o auditor."""
+    return bool(_CLIENTE_ANTIGO_PELA_FALA.search(_QUER_FECHAR_COM_A_GENTE.sub(" ", _so_o_que_o_lead_escreveu(entrada.novas))))
+
+
 def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
-    fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
+    fala = _QUER_FECHAR_COM_A_GENTE.sub(" ", _so_o_que_o_lead_escreveu(entrada.novas))
     achado = _CLIENTE_ANTIGO_PELA_FALA.search(fala)
     familia = _familia(entrada.produto)
     if not achado and familia != "pedido_em_analise" and not _e_bpc(familia) and not _PEDIDO_FEITO_FORA.search(fala):
@@ -180,13 +202,16 @@ def _cliente_antigo_pela_fala(entrada: Entrada) -> str:
         achado = None
     if achado:
         return achado.group(0)
-    pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
+    # Só a frase que pergunta: "30% com o escritório. Ficou claro pra você?" não pergunta de quem é o pedido (20/12).
+    pergunta = normalizar_texto(" ".join(f for t in _ultimo_bloco_sem_o_lead(entrada.historico)
+                                         for f in _FRASE.findall(t) if "?" in f))
     if _PERGUNTA_SE_E_DO_ESCRITORIO.search(pergunta) and _RESPOSTA_E_DO_ESCRITORIO.search(fala) \
             and not _PERGUNTA_DE_TROCA_DE_ADVOGADO.search(pergunta) \
             and not re.search(r"\b(?:conta propria|eu mesm\w*|sozinh\w*|outro escritorio|outr\w* advogad\w*)\b", fala):
         return fala[:80]
     # O lead cita pelo nome o advogado do próprio escritório ("paguei a doutora Elisângela"): é cliente da casa.
-    for nome in re.findall(r"\b(?:doutora|doutor|dra|dr)\.?\s+([a-z]{4,})", fala):
+    # Só quando fala DELE ("da doutora", "com o doutor"); chamar ("Dra Paloma, ...") é de quem viu o anúncio (20/12).
+    for nome in re.findall(r"\b(?:d[ao]|pel[ao]|[ao]) (?:doutora|doutor|dra|dr)\.?\s+([a-z]{4,})", fala):
         if nome[:5] in _nomes_do_escritorio(entrada):
             return f"doutor(a) {nome}"
     return ""
@@ -890,7 +915,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         with tempos.passo("auditor"):
             validos, mensagem = await _auditar_sinais(modelo, entrada, extracao.sinais, saida,
                                                       partes_do_auditor(getattr(produto, "beneficio", None)) if catalogo else None)
-        if cliente_antigo_pela_fala and "cliente_antigo" not in validos:
+        if cliente_antigo_pela_fala and "cliente_antigo" not in validos and _cliente_antigo_inequivoco(entrada):
             # A fala é inequívoca (número do processo, prazo do juiz, "já estava falando com vocês"): vale sem o auditor.
             validos = [*validos, "cliente_antigo"]
             saida.eventos.append(_evento("cliente_antigo_pela_fala", "info", "lawchat",
@@ -1153,12 +1178,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # Trechos da base (FAQ e objeções indexadas) também guardam o marcador: vira a mídia de hoje ou sai.
     busca_base = await _esperar_base(entrada)
     _sem_objecao_de_golpe(busca_base, entrada, saida)
+    _sem_objecao_parecida(busca_base, entrada, saida)
     if bloco_base := _texto_da_base(entrada, base_conhecimento.bloco(busca_base)):
         linhas.append("\n" + bloco_base)
     # Mídias que este turno pode mandar: só as do roteiro (sistema do papel, regras, objeções, base, boas-vindas) e de
     # config.midias. As URLs que vieram dos marcadores já estão nesses textos.
     permitidas = catalogo.midias_permitidas(sistema, bloco_base, boas_vindas, config=produto.config)
     ja_enviadas = _midias_ja_enviadas(entrada, permitidas)
+    _guardar_midias_enviadas(entrada, saida, ja_enviadas)
     if entrada.modo_audio == "texto":
         # O áudio saiu do roteiro deste turno (vai o texto dele); se a IA ainda mandar o link, ele é trocado pelo texto
         # lá embaixo, em vez de cair como mídia desconhecida.
@@ -1302,7 +1329,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # 19 objeções elas só chegam pela busca, e a IA inventou o link do áudio de golpe). A objeção que o lead trouxe vai
     # junto, com o áudio de hoje, e o link passa a valer (pedido do dono, 09/12: todos os produtos, todas as objeções).
     objecao_confianca = _objecao_do_lead(entrada, produto, etapa, desconfia)
-    if _PERGUNTA_DE_LUGAR.search(normalizar_texto(_do_proprio_lead(entrada.novas))):
+    if _perguntou_onde_fica(entrada, etapa):
         linhas.append("\n(sistema) " + ORIENTACAO_ENDERECO)
     if objecao_confianca:
         linhas.append(f"(sistema) O lead trouxe a objeção \"{objecao_confianca[2]}\". Resposta do escritório (o áudio "
@@ -1476,6 +1503,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # o áudio, o anúncio e a pergunta, a resposta ficou vazia e o lead ficou sem resposta (3 retomadas iguais).
             # Trava de mídia: refaz em texto, e no refazer a mídia de criança não volta.
             guardas.append(_Guarda("midia_de_crianca", ORIENTACAO_MIDIA_DE_CRIANCA))
+        if _novo_demais_para_o_audio_do_idoso(produto, saida.fatos_depois) and any(_e_midia_de_idoso(m) for m in mensagens):
+            guardas.append(_Guarda("midia_de_idoso", ORIENTACAO_MIDIA_DE_IDOSO))
         textos_ditos = [m["texto"] for m in mensagens if m["tipo"] == "texto"]
         if not destino and (sem_abertura := _apresentacao_faltando(
                 entrada, textos_ditos,
@@ -2339,6 +2368,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      etapa=etapa))
     mensagens = _sem_pergunta_ja_respondida(entrada, saida, mensagens, destino, etapa)
     mensagens = _sem_midia_de_outra_situacao(saida, mensagens, sistema, etapa)
+    if etapa == "sdr" and _e_bpc(_familia(produto)):
+        mensagens = _com_o_audio_de_quem_nao_tem_laudo(entrada, saida, mensagens, permitidas, ja_enviadas)
     mensagens = _com_midia_do_par(saida, mensagens, sistema, ja_enviadas, etapa)
     mensagens, demais = catalogo.limitar_audios(mensagens)
     alternativos = catalogo.textos_alternativos(entrada.midias_roteiro)
@@ -2398,7 +2429,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_baloes_ja_enviados(entrada, saida, mensagens, papeis, etapa)
     mensagens = _sem_resumo_repetido_solto(entrada, saida, mensagens, etapa)
     mensagens = _para_na_pergunta_de_permissao(saida, mensagens, etapa)
-    mensagens = _com_audio_da_objecao(saida, mensagens, objecao_confianca, ja_enviadas, etapa, entrada.modo_audio)
+    if destino != "desqualificado":               # 20/12 (cdc0e863): encerrando o caso, o áudio de objeção não entra
+        mensagens = _com_audio_da_objecao(saida, mensagens, objecao_confianca, ja_enviadas, etapa, entrada.modo_audio)
     mensagens = _com_a_pergunta_retomada(entrada, saida, mensagens, etapa, saida.etapa_depois if saida.etapa_depois != etapa
                                          else "", acoes)
     mensagens = _sem_apresentacao_depois_da_equipe(entrada, mensagens)
@@ -4129,7 +4161,8 @@ LINHA_SEM_RESPOSTA = ("(sistema) A última mensagem não responde à pergunta: n
 _SO_RECONHECE = frozenset({"ok", "okay", "ok ok", "ta", "ta bom", "ta bem", "tabom", "blz", "beleza", "certo", "entendi",
                            "combinado", "hum", "hmm", "ah", "ata", "ah ta", "humm", "entendo", "tudo bem"})
 _PERGUNTA_DE_NUMERO = re.compile(r"\b(?:quando|que ano|qual ano|em que ano|data|mes|dia|idade|anos|quantos|quantas|"
-                                 r"quanto|valor|renda|numero|cpf|rg|cep|telefone|nis|ganha|recebe)\b")
+                                 r"quanto|valor|renda|numero|cpf|rg|cep|telefone|nis|ganha|recebe|"
+                                 r"nota|estrelas)\b")                         # "nota de 1 a 5" -> "5" (cf64a9d9, 20/12)
 _LICENCA_AMPLA = re.compile(r"^(?:posso|podemos|pode ser|vamos|tudo bem|combinado|quer que|gostaria|"
                                     r"ficou alguma duvida|alguma duvida|faz sentido)\b|\bposso te\b")
 # Teste real do dono (07/12, Auxílio-Acidente, Closer): "Conseguiu entender certinho as condições dos honorários?" ->
@@ -4145,9 +4178,18 @@ ORIENTACAO_JA_RESPONDEU = ("O lead já respondeu à sua pergunta (\"{fala}\" é 
 # alguma dúvida?", em que "não" é o sim) segura a passagem: a IA explica de novo, mais simples.
 _PERGUNTA_SE_ENTENDEU = re.compile(r"\b(?:conseguiu entender|consegue entender|deu (?:pra|para) entender|entendeu|"
                                    r"ficou claro|esta claro|tudo claro|faz sentido|ficou entendido)\b")
-_NAO_ENTENDI = re.compile(r"^(?:nao|n|nn|num entendi|mediano|mais ou menos|mais o menos|nem tanto|nem muito|ainda nao|tenho duvidas?|"
-                          r"fiquei com duvidas?)\b|\bnao (?:entendi|ficou|consegui entender|entendo|compreendi|muito)\b")
-_ENTENDEU_MESMO = re.compile(r"\b(?:nao tenho duvida|sem duvida|entendi sim|entendi tudo|(?<!nao )ficou sim|"
+# 20/12 (auditoria de 7 dias): todo "Não" no começo virava "qual parte ficou confusa?". De 41 falas reais, mais da metade
+# era outra coisa: "Não, beleza. Eu vou passar esses documentos" (4ca351c7), "Não, sim, sim" (5896d74f), "Não tentei ainda
+# não" (4f5c6cbc, resposta ao fim do áudio), "Não, com certeza, pode dar entrada". Agora só o "não" sozinho ou a frase que
+# diz que não entendeu.
+_NAO_ENTENDI = re.compile(
+    r"^(?:(?:ainda |eu )?(?:nao|n|nn)(?: (?:nao|senhora?|doutora?|dra?|muito|ainda|obrigad[oa]))*)$"
+    r"|^(?:mediano|mais ou menos|mais o menos|nem tanto|nem muito|(?:eu )?tenho duvidas?|fiquei com duvidas?)\b"
+    r"|\b(?:nao|num|n) (?:entendi|entendo|compreendi|consegui (?:entender|compreender)|"
+    r"(?:ficou|esta|ta) (?:muito |bem |tao )?(?:claro|entendido)|faz (?:muito )?sentido|muito)\b"
+    r"|\bnao ficou$|\bnao sei se (?:eu )?entendi\b"
+    r"|^(?:ainda )?nao\b.{0,30}\b(?:(?:me|mim|pode|poderia) explic(?:a|ar|aria|que)|explica (?:melhor|de novo|isso))\b")
+_ENTENDEU_MESMO = re.compile(r"\b(?:nao tenho duvida|sem duvida|nenhuma duvida|duvida nenhuma|entendi sim|entendi (?:tudo|certinho sim)|(?<!nao )ficou sim|"
                              r"(?<!nao )ficou claro|(?<!nao )esta tudo certo|(?<!nao )tudo certo)\b"
                              r"|^nao (?:ta |esta )?tudo certo\b")
 _ANUNCIA_PROXIMO_PASSO = re.compile(r"\b(?:vamos seguir|seguir com a formalizacao|vamos (?:para|pra) (?:a )?(?:formalizacao|"
@@ -5024,6 +5066,11 @@ LINHA_PERGUNTA_DO_REGIME = (
     "estado)?\"")
 _MILITAR = re.compile(r"\b(?:exercito|marinha|aeronautica|quartel|servico militar|policia militar|pm|brigada militar|"
                       r"bombeiros?(?! civil))\b")
+# 20/12: os bombeiros que socorreram (d0017b62 "tenho a ocorrência dos bombeiros", 4ca351c7 a foto do registro de atendimento,
+# f88e7642 "levado de resgate do bombeiro") ou a pensão do exército de outra pessoa não fazem do lead um militar.
+_MILITAR_QUE_SOCORREU = re.compile(
+    r"\b(?:ocorrencia|boletim|registro|laudo|resgat\w*|socorr\w*|assistid\w*|atendid\w*|atendimento|viatura|chamad[oa]|chamou|"
+    r"chamaram|chamei|veio|vieram|levou|levaram|levad[oa]|pensao)\b(?: \w+){0,4}? " + _MILITAR.pattern)
 FAMILIAS_COM_VINCULO = ("auxilio_acidente", "salario_maternidade", "previdenciario")
 
 
@@ -5032,7 +5079,8 @@ def _falou_de_militar(entrada: "Entrada", saida: "Saida", produto: Any) -> bool:
     pergunta do regime ainda não foi feita nem respondida."""
     from app.cerebro.extrator import PERGUNTA_DO_REGIME, normalizar
 
-    if _familia(produto) not in FAMILIAS_COM_VINCULO or not _MILITAR.search(normalizar(" ".join(entrada.novas))):
+    if _familia(produto) not in FAMILIAS_COM_VINCULO or not _MILITAR.search(
+            _MILITAR_QUE_SOCORREU.sub(" ", _so_o_que_o_lead_escreveu(entrada.novas))):
         return False
     if PERGUNTA_DO_REGIME.search(normalizar(" ".join(_ultima_resposta_da_ia(entrada.historico)))):
         return False                          # o lead está respondendo à pergunta do contracheque
@@ -5084,6 +5132,31 @@ def _sem_email_agora(entrada: Entrada) -> bool:
 _TRECHO_DE_GOLPE = re.compile(r"\b(?:golpe\w*|enganad\w*|desconfi\w*|confiavel|confianca|fraude\w*|e seguro)\b")
 
 
+def _sem_objecao_parecida(busca: Any, entrada: Entrada, saida: Saida) -> None:
+    """20/12: "aí eu desisti" (do outro advogado, do INSS) e "não posso mais trabalhar" (a incapacidade) puxavam na busca as
+    objeções "Vou desistir" e "Medo de não poder trabalhar", e o áudio delas saía (5b9c93c0, ffe1e44f, 38364377). A palavra
+    está na fala, mas não é a objeção: o trecho sai da busca deste turno."""
+    trechos = list(getattr(busca, "trechos", None) or [])
+    fala = _so_o_que_o_lead_escreveu(entrada.novas)
+    fora = [re.compile(titulo) for chave, palavra, titulo in (
+        ("desistir", r"\bdesist", r"\bvou desistir\b"),
+        ("nao_poder_trabalhar", r"\btrabalh", r"\bmedo de nao poder (?:mais )?trabalhar\b"))
+        if re.search(palavra, fala) and not _trouxe_a_objecao(chave, entrada.novas)]
+    if not trechos or not fora:
+        return
+    ficam = [t for t in trechos if not any(f.search(normalizar_texto(
+        f"{getattr(t, 'titulo', '') or ''} {getattr(t, 'documento', '') or ''}")) for f in fora)]
+    if len(ficam) == len(trechos):
+        return
+    try:
+        busca.trechos = ficam
+    except (AttributeError, TypeError):
+        return
+    saida.eventos.append(_evento("objecao_parecida_fora", "info", "lawchat",
+                                 "A busca trouxe uma objeção que só parece com a fala do lead; o trecho não foi usado.",
+                                 tirados=len(trechos) - len(ficam)))
+
+
 def _sem_objecao_de_golpe(busca: Any, entrada: Entrada, saida: Saida) -> None:
     """A busca vetorial trouxe a objeção de golpe sem o lead desconfiar (reteste real C0458 R5: "loja virtual sem CNPJ"
     puxou "Tenho medo de golpe: já me mostraram CNPJ" e a IA respondeu "Entendo o seu receio..."). Sem desconfiança
@@ -5124,8 +5197,34 @@ def engano_explicito(novas: list[str]) -> bool:
     return False
 
 
+# 20/12 (auditoria de 7 dias): a palavra da desconfiança em outro assunto levava o áudio de golpe e os dados do escritório:
+# "dificuldades mentalmente com desconfianças, aborrecimentos" (93258d96, é o sintoma), "não é enganado" (264f78ca), "doença
+# falsa" (6d433465), "falso tempero" (2a069e09), "se não estou enganada" (8a33c1c6), "desconfiei dos ligamentos", "piso em
+# falso", "cadeia de roda", "o dono está querendo me enrolar" (5cdee1b6). Esses trechos saem antes da leitura.
+_NAO_E_DESCONFIANCA = re.compile(
+    r"\b(?:nao|se nao|nunca) (?:me |e |era |to |estou |esteja |estiver )*engan\w*|\b(?:em|passo|piso) falso\b|"
+    r"\b(?:doenca|falso|falsa) (?:falsa|tempero|positivo|negativo|alarme)\b|\bcadeia de roda\w*|"
+    r"\bgolpe (?:militar|de (?:ar|sorte|faca|facao|machado|(?:19|20)\d\d|estado)|n[oa]s? (?:cabeca|mao|dedo|perna|joelho|"
+    r"braco|pe|costas|coluna|olho|rosto|ombro))\b|"
+    r"\bdesconfi\w* (?:d[oae]s? |que )(?:era |e |seja |fosse |tem |tinha |ele |ela |meu |minha |um |uma )*"
+    r"(?:ligament\w*|autis\w*|tdah|tod|fratura\w*|cancer|tumor|hernia|doenca|problema|sindrome|algum\w*|quebr\w*)\b")
+_CONVERSA_DE_SINTOMA = re.compile(r"\b(?:mental\w*|ansiedade|depress\w*|esquizo\w*|bipolar\w*|paranoi\w*|psico\w*|psiqui\w*|"
+                                  r"estress\w*|aborreciment\w*|crises?|surtos?|vozes|transtorno\w*)\b")
+_DESCONFIO_COMO_SINTOMA = re.compile(r"\bdesconfiancas?\b|\bdesconfi(?:o|ad[oa])\b(?! (?:d[eo]s? |que |com )?(?:voces|vcs|vc|voce|"
+                                     r"isso|golpe|advogad\w*|escritorio|anuncio))")
+_PATRAO_ENROLANDO = re.compile(r"\b(?:dono|patrao|patroa|empresa|firma|chefe|encarregado)\b.{0,60}?\benrola\w*(?:.{0,20}?\benrolar)?\b")
+
+
+def _sem_falsa_desconfianca(texto: str) -> str:
+    """O texto normalizado sem os trechos que têm a palavra da desconfiança, mas falam de outra coisa."""
+    texto = _PATRAO_ENROLANDO.sub(" ", _NAO_E_DESCONFIANCA.sub(" ", texto))
+    if _CONVERSA_DE_SINTOMA.search(texto):
+        texto = _DESCONFIO_COMO_SINTOMA.sub(" ", texto)
+    return texto
+
+
 def _lead_desconfia(novas: list[str]) -> bool:
-    texto = normalizar_texto(_do_proprio_lead(novas))
+    texto = _sem_falsa_desconfianca(_so_o_que_o_lead_escreveu(novas))
     curta = any(_DESCONFIANCA_CURTA.match(normalizar_texto(_do_proprio_lead([t]))) for t in novas or [])
     return bool(texto) and (bool(_DESCONFIANCA.search(texto)) or curta) \
         and not re.search(r"\bfoi engano\b|\bpor engano\b", texto)
@@ -5323,8 +5422,14 @@ _OBJECOES_DO_LEAD: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str]], ..
                              r"\b(?:muito|fica|e muito) longe\b|\bsao de onde\b|\bnao (?:e|sao) da minha cidade\b"),
      re.compile(r"\bdistancia\b|\bpresencial\b|\bonline\b")),
     ("inseguro", re.compile(r"\binsegur[oa]\b|\b(?:to|estou|fico) com (?:um pouco de )?medo\b"), re.compile(r"\binsegur")),
-    ("nao_poder_trabalhar", re.compile(r"\b(?:vou|vai|preciso|tenho que|teria que) (?:ter que )?parar de trabalhar\b|"
-                                       r"\bnao (?:vou|posso) (?:mais )?trabalhar\b|\bperder (?:o |meu )?(?:emprego|trabalho)\b"),
+    # 20/12: "não posso (mais) trabalhar" é a incapacidade do lead (648d184e, 38364377, 6738ec56, 045c91de, 936a8131: 17 de
+    # 20 falas reais), não o medo de perder o emprego. Só vale ligado a receber o benefício ou como pergunta de "se".
+    ("nao_poder_trabalhar", re.compile(
+        r"\b(?:vou|vai|preciso|tenho que|teria que) (?:ter que )?parar de trabalhar\b|"
+        r"(?<!pra nao )(?<!para nao )\bperder (?:o |meu |o meu )?(?:emprego|trabalho)\b|"
+        r"\b(?:recebendo|se (?:eu )?(?:receber|pegar|ganhar|conseguir|aceitar|assinar|entrar|der entrada)|medo)\b.{0,50}\bnao "
+        r"(?:vou (?:poder )?|posso |poder |poderei )(?:mais )?trabalhar\b|"
+        r"\bnao (?:vou (?:poder )?|posso )(?:mais )?trabalhar (?:se|enquanto|recebendo|com (?:o|esse) (?:beneficio|auxilio))\b"),
      re.compile(r"\btrabalhar\b")),
 )
 
@@ -5332,10 +5437,20 @@ _OBJECOES_DO_LEAD: tuple[tuple[str, re.Pattern[str] | None, re.Pattern[str]], ..
 # 09/12 (Auxílio, 2 leads): "Onde fica o escritório de vc?" levou o áudio de "medo de golpe" e "Entendo totalmente o seu
 # receio". Pergunta só de lugar recebe o endereço (LINHA_DESCONFIANCA segue valendo); o áudio de golpe fica para quem
 # fala de golpe, confiança, OAB, verdade...
+# 20/12: a palavra "endereço" ou "cidade" em qualquer frase mandava o endereço do escritório sem ninguém pedir: "bati em um
+# cachorro no centro da cidade" (d7a65710), a foto de um documento com endereço (44ab8a3c), "posso colocar esse endereço?"
+# e "te mando o endereço" na coleta (6919b8af, 5d894046). Agora só a pergunta ou o pedido do endereço do escritório.
 _PERGUNTA_DE_LUGAR = re.compile(
-    r"onde fica\w*|onde (?:e|sao) (?:o escritorio|voces)|endereco(?: do escritorio| de voces)?|qual (?:e )?o endereco|"
-    r"de onde (?:e|sao) voces|(?:voces|vcs|vc|voce)\s+(?:sao|e|eh)\s+d[ae]\s*h?onde|d[ae]\s*h?onde\s+(?:voce|vc|vcs|voces)\s+"
-    r"(?:e|eh|sao)|qual (?:o )?seu endereco|voces sao de longe|sao daqui|(?:da|de) (?:qual )?cidade")
+    r"a?onde fica\w*|a?onde (?:e|sao) (?:o (?:seu )?escritorio|voces|vcs)|"
+    r"endereco (?:do (?:seu )?escritorio|de voces|de vcs|da advocacia|seus?|(?:pra|para) (?:eu|mim) ir|que eu vou)|"
+    r"seu endereco(?= (?:da|do|ai|aqui|por favor|pra|para)\b|$)|"
+    r"(?:qual|quais|saber|informar?|preciso d|gostaria d)\w* (?:e |eh |seria )?(?:o |do )?(?:seu )?endereco|"
+    r"(?:me (?:manda|mande|passa|passe|envia|envie|da|de|informa|informe|mandar|passar|enviar)|"
+    r"(?<!\bque )(?<!\bvou )(?<!\beu )(?<!\bte )\b(?:manda|mande|pass?a|passe)) (?:ai |aqui )?(?:o )?(?:seu )?endereco|\bme der o endereco|"
+    r"^endereco(?: por favor| pfv?)?$|"
+    r"de onde (?:e|sao) voces|(?:voces|vcs|vc|voce|o senhor|a senhora)\s+(?:sao|e|eh)\s+d[ae]\s*h?onde|"
+    r"d[ae]\s*h?onde\s+(?:voce|vc|vcs|voces|o senhor|a senhora)\s+(?:e|eh|sao)|voces sao de longe|"
+    r"\b(?:voces|vcs|vc|voce)\b(?: nao)? (?:sao|e|eh|fica|ficam)(?: \w+)? d(?:aqui|agui)\b|(?:de|em|da) (?:qual|que) cidade")
 
 
 ORIENTACAO_ENDERECO = (
@@ -5344,8 +5459,59 @@ ORIENTACAO_ENDERECO = (
     "Instagram, e não repita nesta resposta os honorários ou o que já foi explicado.")
 
 
+def _perguntou_onde_fica(entrada: Entrada, etapa: str) -> bool:
+    """O lead perguntou onde fica o escritório (só as palavras dele; "Endereço" solto na coleta é o endereço DELE)."""
+    fala = _so_o_que_o_lead_escreveu(entrada.novas)
+    if etapa in ("contratos", "assinatura") and re.fullmatch(r"endereco(?: por favor| pfv?)?", fala.strip()):
+        return False
+    return bool(_PERGUNTA_DE_LUGAR.search(fala))
+
+
 def _so_pergunta_de_lugar(fala: str) -> bool:
     return bool(_PERGUNTA_DE_LUGAR.search(fala)) and not _DESCONFIANCA.search(_PERGUNTA_DE_LUGAR.sub(" ", fala))
+
+
+# 20/12 (auditoria de 7 dias, T8): trechos que têm a palavra da objeção, mas não são a objeção. Saem antes da leitura:
+# quem avisa que vai mandar o áudio DELE ("deixa eu te mandar um áudio melhor", 81d3850f), quem diz que NÃO vai desistir
+# (cf0434b1, a8f9a5e3), a perícia presencial (6919b8af), a lonjura de outro lugar (741cce43) e o medo da própria lesão
+# ("fico com medo dele quebrar", 6581295e).
+_NAO_E_A_OBJECAO = {
+    "audio": re.compile(r"\b(?:vou|posso|deixa eu|deixe eu|vamos|to|estou|eu|prefiro|quer que eu|por isso que eu (?:to|estou)|"
+                        r"so sei|sei|pra ela|para ela|pra ele|para ele|nem que voces) (?:te |lhe |ja |so )?(?:mand|envi|grav|"
+                        r"fal)\w* (?:um |uma |por |em )?audio\b"),
+    "desistir": re.compile(r"\b(?:nao|nunca|jamais)(?: \w+){0,2}? desist\w*"),
+    "distancia": re.compile(r"\b(?:pericia|inss|prova|consulta|exame)\b(?: \w+){0,4}? presencial\w*|"
+                            r"\b(?:prazo|tempo|data)\b(?: \w+){0,3}? longe\b"),
+    "inseguro": re.compile(r"\bnao (?:to|estou|fico) com (?:um pouco de )?medo\b|\b(?:to|estou|fico) com (?:um pouco de )?medo "
+                           r"(?:del[ea]|de (?:quebrar|cair|machucar|piorar|operar|desligar|atrapalha\w*))\b"),
+}
+# "Desisti" no passado quase sempre é de outra coisa (do advogado antigo, do INSS, da empresa): 5b9c93c0, 1ec93c3a, ffe1e44f,
+# c6d78808. Só vale a mensagem que é a própria desistência ("desisti", "desisti do pedido").
+_DESISTI_AGORA = re.compile(r"^(?:(?:eu|ja|acho que|entao|olha|nao) )*desist[io](?: (?:obrigad[oa]|d(?:isso|isto|esse|este|o|a) ?"
+                            r"(?:pedido|processo|beneficio|contrato|atendimento|auxilio)?|de (?:fazer|continuar|seguir|tudo)))*$")
+
+
+def _trouxe_a_objecao(chave: str, novas: list[str]) -> bool:
+    """A fala do lead traz mesmo essa objeção do roteiro (fora "golpe", que tem detector próprio)."""
+    padrao = next((p for c, p, _ in _OBJECOES_DO_LEAD if c == chave), None)
+    fala = _so_o_que_o_lead_escreveu(novas)
+    if parecida := _NAO_E_A_OBJECAO.get(chave):
+        fala = parecida.sub(" ", fala)
+    if not padrao or not (achado := padrao.search(fala)):
+        return False
+    if chave == "desistir" and achado.group(0) in ("desisti", "desisto"):
+        return any(_DESISTI_AGORA.match(_so_o_que_o_lead_escreveu([t])) for t in novas or [])
+    if chave == "demora" and "perder" in achado.group(0) and _PEDE_O_PRECO.search(fala):
+        return False                              # 4e6bbf18: "senão a gente vai perder tempo", perguntando o preço
+    if chave == "negaram" and _GANHOU_O_PROCESSO.search(fala):
+        return False                              # 75d656ae: negaram e depois ele ganhou na Justiça
+    if chave == "distancia" and achado.group(0).endswith("longe") and not re.search(
+            r"\b(?:voces|vcs|vc|escritorio|daqui|de mim|ai)\b", fala):
+        return False
+    return True
+
+
+_GANHOU_O_PROCESSO = re.compile(r"\bganh(?:ei|ou|amos) (?:o processo|a causa|na justica)\b|\bdepois (?:eu )?(?:ganhei|consegui)\b")
 
 
 _OBJECAO_PRECISA_DO_ASSUNTO = {
@@ -5370,10 +5536,10 @@ def _objecao_do_lead(entrada: Entrada, produto: Any, etapa: str,
                 and base.serve_para(base.papeis_validos(o.get("papeis")), etapa)]
     if not objecoes:
         return None
-    fala = normalizar_texto(_do_proprio_lead(entrada.novas))
-    for chave, do_lead, do_titulo in _OBJECOES_DO_LEAD:
-        if not (((desconfia and not _so_pergunta_de_lugar(fala)) if chave == "golpe"
-                 else bool(fala and do_lead and do_lead.search(fala)))):
+    fala = _so_o_que_o_lead_escreveu(entrada.novas)
+    for chave, _, do_titulo in _OBJECOES_DO_LEAD:
+        if not ((desconfia and not _so_pergunta_de_lugar(fala)) if chave == "golpe"
+                else _trouxe_a_objecao(chave, entrada.novas)):
             continue
         if (etapa in ("sdr", "periododegraca") and chave in _OBJECAO_PRECISA_DO_ASSUNTO
                 and not _OBJECAO_PRECISA_DO_ASSUNTO[chave].search(fala)):
@@ -5407,6 +5573,51 @@ def _objecao_de_confianca(config: dict[str, Any] | None) -> tuple[str | None, st
     entrada = Entrada(escritorio="", agente="", etapa="closer", novas=[])
     achado = _objecao_do_lead(entrada, produto, "closer", True)
     return (achado[0], achado[1]) if achado else None
+
+
+# 20/12 (auditoria de 7 dias): o áudio "já tem o laudo" saiu para quem tinha respondido "Não" (68280ae0), "Ainda não"
+# (b235541c, e3d0435a) e "Não consegui levar ele no Caps" (1fa52db2), mesmo com o nome do áudio na linha do sistema.
+_NEGOU_O_LAUDO = re.compile(r"^(?:ainda nao|nao|nn|n)\b|\bnao (?:tenho|tem|peguei|pedi|consegui (?:pegar )?|fiz) (?:o |um |nenhum |"
+                            r"ainda )*(?:laudo|relatorio)\b")
+_TEM_O_LAUDO = re.compile(r"(?<!nao )(?<!ainda nao )\b(?:tenho|tem|temos|peguei|consegui|deram|deu)\b(?: \w+){0,3} (?:laudo|relatorio|"
+                          r"atestado|sim)\b|\b(?:laudo|relatorio|atestado)\b(?: \w+){0,3} (?<!nao )(?:tenho|tem)\b")
+
+
+def _com_o_audio_de_quem_nao_tem_laudo(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]],
+                                       permitidas: set[str], ja_enviadas: set[str]) -> list[dict[str, Any]]:
+    """O lead disse que NÃO tem o laudo e a IA escolheu o áudio "já tem": vai o "ainda não tem" do mesmo roteiro."""
+    from app.cerebro import catalogo
+
+    perguntas = [f for t in _ultima_resposta_da_ia(entrada.historico) for f in _FRASE.findall(str(t or "")) if "?" in f]
+    if not perguntas or not _FALA_DO_LAUDO.search(normalizar_texto(perguntas[-1])) \
+            or any(str(t or "").lstrip().startswith("[O lead enviou") for t in entrada.novas):
+        return mensagens                          # mandou arquivo junto: pode ser o laudo
+    fala = _so_o_que_o_lead_escreveu(entrada.novas)
+    if not _NEGOU_O_LAUDO.search(fala) or _TEM_O_LAUDO.search(fala):
+        return mensagens
+    tem, nao_tem = set(), ""
+    for chave, valor in (entrada.midias_roteiro or {}).items():
+        nome, url = normalizar_texto(str(chave)), str((valor.get("url") if isinstance(valor, dict) else valor) or "")
+        if not url or "laudo" not in nome or catalogo.normalizar_url(url) not in permitidas:
+            continue
+        if re.search(r"\bnao tem\b", nome):
+            nao_tem = url
+        elif re.search(r"\btem\b", nome):
+            tem.add(catalogo.normalizar_url(url))
+    na_resposta = {catalogo.normalizar_url(str(m.get("url") or "")) for m in mensagens if m.get("tipo") == "midia"}
+    if not nao_tem or not (tem & na_resposta):
+        return mensagens
+    ja_foi = catalogo.normalizar_url(nao_tem) in (ja_enviadas | na_resposta)
+    trocada = {"tipo": "midia", "url": nao_tem, "chave": nao_tem.rsplit("/", 1)[-1]}
+    finais = [m if m.get("tipo") != "midia" or catalogo.normalizar_url(str(m.get("url") or "")) not in tem else trocada
+              for m in mensagens if not (ja_foi and m.get("tipo") == "midia"
+                                         and catalogo.normalizar_url(str(m.get("url") or "")) in tem)]
+    if not finais:
+        return mensagens
+    saida.eventos.append(_evento("audio_do_laudo_trocado", "info", "lawchat",
+                                 "O lead disse que não tem o laudo e a IA ia mandar o áudio de quem já tem; foi o de quem "
+                                 "ainda não tem.", url=nao_tem))
+    return finais
 
 
 def _com_audio_da_objecao(saida: Saida, mensagens: list[dict[str, Any]], objecao: tuple[Any, ...] | None,
@@ -5786,6 +5997,27 @@ ORIENTACAO_MIDIA_DE_CRIANCA = (
     "roteiro.")
 
 
+# 20/12 (Fernando 33d4ec28, 55 anos, e 4f5c6cbc, 61): o único áudio de explicação do Closer é o "BPC do idoso", e ele ia para
+# quem pede pela deficiência. Como na mídia de criança para adulto: não vai, não é cobrada, e a IA explica por escrito.
+_MIDIA_DE_IDOSO = re.compile(r"(?:bpc|beneficio)-(?:do|da|para-o|para-a)?-?(?:pessoa-)?idos[oa]")
+IDADE_BPC_IDOSO = 63                                # 63 e 64 são fechamento futuro do BPC do idoso (regra do dono)
+ORIENTACAO_MIDIA_DE_IDOSO = (
+    "Quem vai receber o benefício ainda não tem idade para o BPC do idoso: o áudio que você escolheu fala do idoso e não vai. "
+    "Nesta resposta não mande mídia: explique em texto curto (2 ou 3 frases) o BPC da pessoa com deficiência ou doença de "
+    "longo prazo, e termine com a pergunta do roteiro.")
+
+
+def _novo_demais_para_o_audio_do_idoso(produto: Any, fatos: dict[str, Any]) -> bool:
+    from app.contrato.dados import idade_do_titular
+
+    idade = idade_do_titular(fatos) if _familia(produto) == "bpc_idoso" else None
+    return idade is not None and idade < IDADE_BPC_IDOSO
+
+
+def _e_midia_de_idoso(m: dict[str, Any]) -> bool:
+    return m.get("tipo") == "midia" and bool(_MIDIA_DE_IDOSO.search(str(m.get("url") or "").lower()))
+
+
 def _e_midia_de_crianca(m: dict[str, Any]) -> bool:
     url = str(m.get("url") or "")
     return m.get("tipo") == "midia" and bool(_MIDIA_DE_CRIANCA.search(
@@ -5793,6 +6025,13 @@ def _e_midia_de_crianca(m: dict[str, Any]) -> bool:
 
 
 def _sem_midia_de_crianca_para_adulto(produto: Any, saida: "Saida", mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if _novo_demais_para_o_audio_do_idoso(produto, saida.fatos_depois):
+        ficam = [m for m in mensagens if not _e_midia_de_idoso(m)]
+        if len(ficam) == len(mensagens) or not any(m.get("tipo") == "texto" for m in ficam):
+            return mensagens
+        saida.eventos.append(_evento("midia_de_idoso_para_mais_novo", "info", "lawchat",
+                                     "O áudio do BPC do idoso não foi enviado: quem vai receber não tem a idade."))
+        return ficam
     if not _beneficiario_adulto_no_bpc_infantil(produto, saida.fatos_depois):
         return mensagens
     ficam = [m for m in mensagens if not _e_midia_de_crianca(m)]
@@ -10487,6 +10726,7 @@ def _midias_ja_enviadas(entrada: Entrada, permitidas: set[str] | None = None) ->
     mesmo nome conta como já enviada (senão o vídeo inicial e o "como funciona" iam de novo)."""
     from app.cerebro import catalogo
 
+    guardadas = entrada.fatos.get(MARCA_MIDIAS_ENVIADAS)
     enviadas = {catalogo.normalizar_url(achado.group(1)) for m in entrada.historico if m.get("autor") == "você"
                 for achado in _MIDIA_ENVIADA.finditer(str(m.get("texto") or ""))}
     nomes = {_slug_do_arquivo(achado.group(1)) for m in entrada.historico if m.get("autor") == "você"
@@ -10496,7 +10736,19 @@ def _midias_ja_enviadas(entrada: Entrada, permitidas: set[str] | None = None) ->
         arquivo = catalogo.normalizar_url(url).rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()
         if any(arquivo == n or arquivo.endswith("-" + n) for n in nomes):
             enviadas.add(catalogo.normalizar_url(url))
-    return enviadas
+    return enviadas | {str(u) for u in (guardadas if isinstance(guardadas, (list, tuple)) else ())}
+
+
+# 20/12 (auditoria de 7 dias): o turno só lê as 40 últimas mensagens, e 17 áudios saíram de novo, todos com 42 ou mais
+# mensagens no meio (o do grupo familiar quatro vezes a quem mora só, d198b6c4; o "como funciona" a quem já tinha ouvido,
+# 3c97bf49 e 5d894046). As mídias que já foram ficam guardadas no lead.
+MARCA_MIDIAS_ENVIADAS = "_midias_enviadas"
+
+
+def _guardar_midias_enviadas(entrada: Entrada, saida: Saida, ja_enviadas: set[str]) -> None:
+    guardadas = entrada.fatos.get(MARCA_MIDIAS_ENVIADAS)
+    if ja_enviadas and ja_enviadas != set(guardadas if isinstance(guardadas, (list, tuple)) else ()):
+        _gravar_controle(saida, MARCA_MIDIAS_ENVIADAS, sorted(ja_enviadas))
 
 
 _MIDIA_IMPORTADA = re.compile(r"\[Você enviou (?:um|uma) (?:vídeo|áudio|imagem|documento) ao lead: (.+?)\.?\]")
@@ -12702,7 +12954,7 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
 # insistência segue como antes (há motivos do roteiro que não viram fato, como o AVC).
 _PASSA_PARA_A_EQUIPE = re.compile(r"\b(?:passar|passo|encaminhar|encaminho|levar|levo)\b.{0,70}\bequipe\b|\bequipe\b.{0,30}"
                                   r"\b(?:vai|vao|pode|podem) (?:olhar|analisar|avaliar|cuidar|falar)")
-_TRAVAS_DE_MIDIA = {"midia_desconhecida", "midia_repetida", "disse_que_enviou", "honorario_de_outro_beneficio",
+_TRAVAS_DE_MIDIA = {"midia_de_idoso", "midia_desconhecida", "midia_repetida", "disse_que_enviou", "honorario_de_outro_beneficio",
                     "midia_de_crianca"}
 _PERGUNTA_DO_GRUPO = re.compile(r"\bquem (?:mais )?mora\b|\bmora(?:m)? (?:na mesma casa|junto|com voce)\b")
 _FALA_DO_LAUDO = re.compile(r"\b(?:laudo\w*|relatorio\w*|atestado\w*|cid)\b")
@@ -12751,7 +13003,9 @@ def _linha_da_midia_do_roteiro(entrada: Entrada, produto: Any, etapa: str, permi
         opcoes = " ou ".join(laudo)
         partes.append("o lead respondeu sobre o laudo: mande agora o áudio do laudo do roteiro que combina com o que ele "
                       f"disse (pelo nome: quem tem o laudo, quem ainda não tem, quem tem um simples ou incompleto): "
-                      f"{opcoes}. O link exato sozinho no balão, e siga com a próxima pergunta.")
+                      f"{opcoes}. O de quem tem, só se ele afirmou que tem: tratamento, consulta, remédio ou \"vou pegar\" "
+                      "não é ter laudo; se a resposta não deu para entender, nenhum áudio. O link exato sozinho no "
+                      "balão, e siga com a próxima pergunta.")
     fatos = fatos or {}
     na_vez_do_grupo = all(fatos.get(c) not in (None, "") for c in ("beneficiario_idade", "recebe_beneficio"))
     if na_vez_do_grupo and (grupo := links(r"\bgrupo familiar\b")):
@@ -12838,6 +13092,7 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
     textos = normalizar_texto(" ".join(str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"))
 
     adulto = _beneficiario_adulto_no_bpc_infantil(produto, fatos or {})
+    novo_demais = _novo_demais_para_o_audio_do_idoso(produto, fatos or {})
 
     def falta(nome: str) -> list[str]:
         urls = _urls_do_roteiro(entrada, permitidas, re.compile(nome))
@@ -12846,6 +13101,8 @@ def _midia_do_roteiro_faltando(entrada: Entrada, produto: Any, mensagens: list[d
             # cobrava, o motor punha, o filtro de criança tirava, e todo turno do Closer voltava a explicar o BPC até a
             # resposta sair vazia e o lead ficar sem resposta. Para adulto, mídia de criança nunca é cobrada.
             urls = [u for u in urls if not _e_midia_de_crianca({"tipo": "midia", "url": u})]
+        if novo_demais:
+            urls = [u for u in urls if not _e_midia_de_idoso({"tipo": "midia", "url": u})]
         return [] if not urls or set(urls) & (ja_enviadas | na_resposta) else urls
 
     if primeira and not catalogo.e_bpc(familia) and falta(r"\bvideo inicial\b"):
@@ -12932,6 +13189,7 @@ def _honorarios_apresentados(entrada: Entrada, mensagens: list[dict[str, Any]]) 
     urls = set(_urls_do_roteiro(entrada, _todas_as_urls(entrada), re.compile(_NOME_DOS_HONORARIOS)))
     falas = [str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "você"]
     falas += [str(m.get("texto") or m.get("url") or "") for m in mensagens]
+    falas += [str(u) for u in entrada.fatos.get(MARCA_MIDIAS_ENVIADAS) or ()]     # já saíram das 40 mensagens lidas
     do_lead = " ".join([*(str(m.get("texto") or "") for m in entrada.historico if m.get("autor") == "lead"),
                         *map(str, entrada.novas)])
     if re.search(r"\bhonorari\w*", normalizar_texto(do_lead)):
