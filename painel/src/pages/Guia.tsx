@@ -217,6 +217,8 @@ export default function Guia() {
     try {
       const r = await dados.salvar();
       toast.success(mensagemSalvo(r));
+      // Campo recusado: fica aqui para corrigir, sem dar o guia por concluído.
+      if (r.alertas?.length) { setConcluindo(false); return; }
       await enviar("/guia", { etapa: 5, parte: 1, concluido: true }, "PUT");
       guiaSessao.liberado = true;   // o portão do painel abre na hora
       navegar("/");
