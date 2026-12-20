@@ -359,6 +359,9 @@ class Atendimento:
         # Inlead no número oficial (17/12): o lead respondeu à mensagem aprovada; as respostas do quiz entram na
         # memória agora, logo antes desta mensagem, e o turno lê as duas.
         await self._formulario_do_modelo(lead)
+        if str(evento.id_externo or "").startswith("inlead:") and (pool := getattr(self.repo, "_pool", None)) is not None:
+            from app import inlead
+            await inlead.ligar_lead(pool, str(evento.id_externo), lead.id)
         id_mensagem = await self._gravar(lead, evento, "lead")
         if lead.id_sessao_helena:
             # Inlead (17/12, Gasparotto: Richard e Natália): o "Olá!" do quiz chegou antes da 1ª parte da IA e o
@@ -3229,6 +3232,7 @@ class Atendimento:
             pendente = await inlead.nota_pendente(pool, lead.id)
             if not pendente:
                 return
+            await inlead.comecou(pool, pendente[0])
             if await inlead.lead_novo_da_inlead(pool, pendente[0]):
                 await self._lead_novo(escritorio, agente, lead)
             token = token or await self._token_helena(escritorio)
