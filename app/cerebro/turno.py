@@ -734,6 +734,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _naturalidade_nao_e_endereco(entrada, saida)
         _nacionalidade_pelo_lugar(entrada, saida)
         _cidade_corrigida_pelo_lead(entrada, saida)
+        _dados_do_contrato_no_lugar(entrada, saida)
         _nome_reescrito_pelo_lead(entrada, saida)
         _cpf_valido_mantido(entrada, saida)
         _estado_civil_do_papel(entrada, saida)
@@ -2240,8 +2241,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         resposta = {**resposta, "transferir_para": ""}
         mensagens = _so_frases_sem_pergunta(mensagens) or [{"tipo": "texto", "texto": DESPEDIDA_DA_ESPERA}]
     if not destino and etapa in ("sdr", "periododegraca") and not saida.contexto.get("so_despedida") \
-            and not saida.contexto.get("pausa_temporaria") and _resposta_vazia(mensagens, saida.fatos_depois):
-        proxima = _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens) \
+            and not saida.contexto.get("pausa_temporaria") and (
+                _resposta_vazia(mensagens, saida.fatos_depois) or _promete_e_nao_pergunta(entrada, mensagens)):
+        proxima = _anuncio_de_novo(entrada) or _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens) \
             or (_proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico) if etapa == "sdr" else None) \
             or (PERGUNTA_DA_SAIDA_DO_EMPREGO if etapa == "periododegraca"
                 and saida.fatos_depois.get("demissao_ano") in (None, "") else TEXTO_SEM_O_BARRADO)
@@ -2630,10 +2632,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.mensagens = _passagem_com_pergunta(saida, saida.mensagens, produto, etapa)
     saida.mensagens = _pedido_do_proprio(saida, saida.mensagens)
     saida.mensagens = _sem_genero_neutro(entrada, saida, saida.mensagens)
+    if destino == "contratos":
+        saida.mensagens = _entrada_da_coleta(entrada, saida, saida.mensagens, produto)
     if etapa == "contratos" and not destino:
         saida.mensagens = _coleta_sem_eco(entrada, saida, saida.mensagens)
         saida.mensagens = _email_opcional(saida, saida.mensagens)
     saida.mensagens = _email_como_o_lead_escreveu(saida, saida.mensagens)
+    saida.mensagens = _convite_de_avaliacao_com_link(saida, saida.mensagens, getattr(produto, "config", None) or {},
+                                                     "desqualificado" in (etapa, destino))
     saida.etapa_depois = destino or etapa
     saida.motivo = f"transferencia:{destino}" if destino else "catalogo"
     ferramenta = resposta.get("ferramenta") or ""
@@ -2683,6 +2689,17 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if ferramenta == "zapsign" and ferramenta in acoes and not repetida:
         saida.motivo = "dados_confirmados"            # o pipeline confere os dados e gera o contrato pela fila
         saida.mensagens = _so_o_aviso_de_gerando(saida, saida.mensagens, etapa)
+        if erros_contrato := _erros_do_contrato(entrada, saida):
+            # 20/12 (c49c07c0, 5e0389be, 50134432, 8bb0e820, a666271c): "Estamos gerando o seu contrato.", "Agora me passa
+            # o seu bairro?" e o pedido do sistema ("Para finalizar seu contrato, preciso confirmar...") saíam juntos. O
+            # pedido é do sistema, uma vez só; aqui vai só o motivo.
+            # Sim com uma pergunta junto ("Onde fica o escritório?"): a resposta da IA à pergunta fica.
+            resposta_a_duvida = _so_frases_sem_pergunta(_sem_frases(
+                saida.mensagens, lambda f: bool(re.search(r"\bcontrato\b|\bgerando\b|\bgerar\b", normalizar_texto(f))))) \
+                if any("?" in f for f in _falas_ao_resumo(entrada.novas)) else []
+            saida.mensagens = resposta_a_duvida + formatador.formatar([{"tipo": "texto", "texto":
+                                                    _motivo_do_dado_errado(erros_contrato[0].campo, saida.fatos_depois)
+                                                    or TEXTO_FALTA_UM_DETALHE}])
     if etapa == "assinatura" and not saida.intencoes.get("diz_que_assinou") and _DIZ_QUE_ASSINOU.search(
             _fala_de_quem_assinou(" ".join(entrada.novas))):
         # Reserva para o extrator de IA (revisão de 28/11: "Sim assinei" passava sem a conferência da assinatura).
@@ -3459,7 +3476,8 @@ def _resumo_de_um_item(mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return saida
 
 
-_FRASE = re.compile(r"(?:[^.!?\n]|(?<=\d)\.(?=\d))+[.!?]*")      # "R$ 1.500" e "12.345" não se partem no ponto
+# "R$ 1.500", "12.345", e-mail, site e inicial de nome ("Walfrides W. Martins", Elson 43f4a13c) não se partem no ponto.
+_FRASE = re.compile(r"(?:[^.!?\n]|\.(?=[a-z0-9])|(?<=\s[A-Z])\.(?=\s?[A-Z]))+[.!?]*")
 _SAUDACAO = re.compile(r"^\s*(?:ola|oi|bom dia|boa tarde|boa noite|seja bem vind\w*|me chamo|aqui e)\b")
 _RISCO_A_VIDA = re.compile(
     r"\b(?:me matar|vou me matar|quero morrer|queria morrer|prefiro morrer|vontade de morrer|tirar (?:a )?minha (?:propria )?vida|"
@@ -8241,12 +8259,12 @@ def _resumo_aceito(entrada: Entrada, saida: Saida) -> bool:
     from app.cerebro.extrator import normalizar
     from app.contrato import dados as cdados
 
-    resposta = normalizar(" ".join(entrada.novas))
-    if not _confirma_o_resumo(resposta):
+    # Sim com uma pergunta junto: a IA responde a pergunta (o aviso de que está gerando apagaria a resposta).
+    if not _confirma_no_lote(entrada.novas) or any("?" in f for f in _falas_ao_resumo(entrada.novas)):
         return False
     dados, erros = cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), entrada.fatos_sistema.get("telefone"),
                                         entrada.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO, fatos=saida.fatos_depois)
-    ultima = _ultima_resposta_da_ia(entrada.historico)
+    ultima = [_bloco_do_resumo(entrada)]
     texto = normalizar(" ".join(ultima))
     # Só o resumo de verdade: tem o CPF e pede a conferência ("está tudo certo?", "posso gerar?"). Um "pode sim" a outra
     # pergunta, logo depois de a IA citar o endereço achado pelo CEP, não gera contrato.
@@ -10143,7 +10161,10 @@ _PEDE_DADO_DO_CONTRATO = re.compile(
     r"\b(?:informe|informar|passa|passar|manda|mandar|envie|enviar|me fala|me diga|preciso d[oa]s?|qual (?:e )?(?:o |a )?"
     r"(?:seu|sua))\b.{0,40}?\b(?:nome completo|cpf|rg|cep|estado civil|e ?mail|endereco|profissao)\b")
 _PEDE_NATURALIDADE = re.compile(r"\bnaturalidade\b|\bonde (?:voce |ele |ela )?nasceu\b|\bnasceu (?:em|onde)\b|"
-                                r"\bcidade (?:onde|em que) (?:\w+ )?nasceu\b")
+                                r"\bcidade (?:onde|em que) (?:\w+ )?nasceu\b|"
+                                # 20/12 (5e0389be, 02a480b3): "sua nacionalidade e em que cidade/UF você nasceu?" não era
+                                # lida como naturalidade, e a cidade natal ficava no endereço por cima da do CEP.
+                                r"\b(?:cidade|estado|uf|lugar) (?:\w+ ){0,3}nasceu\b|\bnacionalidade\b")
 _PEDE_ENDERECO = re.compile(r"\b(?:mora|moram|reside|endereco|rua|cep|bairro)\b")
 
 
@@ -10227,6 +10248,100 @@ def _nacionalidade_pelo_lugar(entrada: Entrada, saida: Saida) -> None:
 
 
 _CIDADE_E_UF = re.compile(r"^\s*([A-Za-zÀ-ÿ' ]{3,40}?)\s*[.,/\-]\s*([A-Za-z]{2})\s*\.?\s*$")
+
+
+_NAO_E_BAIRRO = re.compile(r"^(?:sim|nao|ok|certo|isso|oi|ola|ja|bom dia|boa tarde|boa noite|pera\w*|um momento|obrigad\w*|eu|"
+                           r"rua|avenida|av|travessa|cep|cpf|rg)\b|\b(?:sei|falei|mandei|passei|disse|informei|esta ai|ta ai|"
+                           r"lembro|depois|contrato|moro|mora)\b|"
+                           # Revisão 20/12: "Só um minuto", "Vou ver", "Tá bom" e "Solteiro" viravam o bairro do contrato.
+                           r"^(?:so|um|uma|espera|aguard\w*|calma|vou|blz|beleza|ta|tudo|deixa|to|tou|estou|que|qual|quero|"
+                           r"pode|amanha|agora|hoje|ainda|pronto|mando|te|me|acho|tenho|entendi|por que|porque|pra|para|"
+                           r"solteir[oa]|casad[oa]|divorciad[oa]|viuv[oa]|desisto|nenhum)\b|"
+                           r"^(?:boa|certinho|isso|interior|casa(?: \d+)?)$|\b(?:eu|voces?|vcs?|estou|minuto|momento)\b")
+_E_VIA = re.compile(r"(?i)^(?:rua|r\.|av\.?|avenida|travessa|tv\.?|alameda|estrada|rodovia|pra[çc]a|beco|largo|servid[ãa]o|"
+                    r"quadra|viela|caminho|linha|s[íi]tio|ch[áa]cara|fazenda|passagem|via)(?!\w)")
+_COMECO_DE_BAIRRO = frozenset("vila vl jardim jd parque pq residencial conjunto cj setor cdhu nucleo loteamento cohab".split())
+# O número que é parte do endereço ("Quadra 10 conjunto 5", "Rodovia BR 101", "Rua Projetada 3") não é o da casa.
+_NUMERO_E_DA_RUA = re.compile(r"\b(?:quadra|qd|conjunto|cj|lote|lt|bloco|bl|br|km|rua|avenida|travessa|projetada|linha|"
+                              r"setor|etapa|[a-z]{2} \d{3})$")
+_PREPOSICAO_DE_RUA = frozenset("de da do das dos e".split())
+
+
+def _rua_limpa(rua: str, bairro: str, numero: str) -> str:
+    """A rua sem o bairro nem o número da casa no fim. Só corta o bairro depois de uma separação ("bairro", vírgula,
+    número) ou quando ele começa com "Vila", "Jardim"...; "Rua Vila Nova" no bairro Vila Nova fica."""
+    palavras = rua.split()
+    normais = [normalizar_texto(p) for p in palavras]
+    do_bairro = normalizar_texto(bairro).split()
+    corte = len(palavras)
+    if "bairro" in normais[2:] and normais[normais.index("bairro", 2) - 1] not in _PREPOSICAO_DE_RUA:
+        corte = normais.index("bairro", 2)
+    else:
+        for k in range(len(do_bairro)):
+            fim = do_bairro[k:]
+            inicio = len(normais) - len(fim)
+            if (inicio >= 2 and normais[inicio:] == fim and normais[inicio - 1] not in _PREPOSICAO_DE_RUA
+                    and (fim[0] in _COMECO_DE_BAIRRO or (k == 0 and (palavras[inicio - 1].endswith((",", "-"))
+                                                                     or normais[inicio - 1].isdigit())))):
+                corte = inicio
+                break
+    ficam = " ".join(palavras[:corte]).rstrip(" ,-")
+    com_numero = re.match(r"(?i)^(.*\S)\s*,?\s+(?:n[º°o.]*\s*|n[úu]mero\s+)?(\d+\w?)$", ficam)
+    if com_numero and com_numero.group(2).lower() == numero.lower().replace(" ", "") \
+            and not _NUMERO_E_DA_RUA.search(normalizar_texto(com_numero.group(1))):
+        sem_numero = re.sub(r"(?i)[\s,]+(?:n[º°o.]*|n[úu]mero)$", "", com_numero.group(1)).rstrip(" ,")
+        ficam = sem_numero if len(sem_numero.split()) >= 2 else ficam
+    return ficam if len(ficam.split()) >= 2 else rua
+
+
+def _dados_do_contrato_no_lugar(entrada: Entrada, saida: Saida) -> None:
+    """20/12: dado que o extrator pôs no campo errado ou deixou de gravar na coleta do contrato.
+    - a resposta ao estado civil ("Caçador", do áudio) não é a cidade (a3538cb3);
+    - "Qual é o bairro?" + "Residencial Fernando Costa" é o bairro (c49c07c0);
+    - o bairro e o número da casa repetidos no fim da rua saem dela (abc99b6a, a0db253d);
+    - "amaciada"/"amigada" é união estável (3221e2ad); "não consigo trabalhar" é desempregado (8b3b1eae)."""
+    from app.contrato.dados import normalizar_estado_civil
+
+    if entrada.etapa != "contratos":
+        return
+    fatos, ultima = saida.fatos_depois, normalizar_texto(_ultima_pergunta_da_ia(entrada))
+    pedido = ultima if ultima.startswith("para finalizar seu contrato") else _pedido_da_ia(entrada)
+
+    def grava(chave: str, valor: str, trecho: str) -> None:
+        saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != chave]
+        saida.fatos_novos.append({"chave": chave, "valor": valor, "trecho": trecho[:200], "fonte": "extrator"})
+        fatos[chave] = valor
+
+    falas = " ".join(str(t or "") for t in entrada.novas)
+    if re.search(r"\b(?:estado civil|profissao)\b", pedido) and not _PEDE_ENDERECO.search(pedido) \
+            and _do_lead(saida, "cidade") and len(falas.split()) <= 3:
+        _desfaz_do_lead(entrada, saida, "cidade")
+    if re.search(r"\bbairro\b", pedido) and not fatos.get("bairro") \
+            and not re.search(r"\b(?:rua|cep|cidade|numero|complemento|endereco)\b", pedido):
+        for texto in (linha.strip() for t in entrada.novas for linha in str(t or "").split("\n")):
+            normal = normalizar_texto(texto)
+            if re.search(r"\bnao (?:tem|existe|tenho) bairro\b|\bbairro nao existe\b|^(?:e )?(?:na )?zona rural$", normal):
+                grava("bairro", "Zona rural", texto)
+                break
+            valor = re.sub(r"(?i)^(?:(?:o |[ée] |meu |no )*bairro\s*(?:[ée]\s|:)?\s*|[ée] |no |na )", "", texto).strip(" .,")
+            normal = normalizar_texto(valor)
+            if not normal or re.search(r"[?@\[]", texto) or len(normal.split()) > 6 or re.search(r"\d{4}", normal) \
+                    or _NAO_E_BAIRRO.search(normal):
+                continue
+            grava("bairro", valor, texto)
+            break
+    rua = str(fatos.get("endereco") or "").strip()
+    do_cep = entrada.fatos.get(MARCA_ENDERECO_DO_CEP)
+    if rua and not (isinstance(do_cep, dict) and do_cep.get("endereco") == rua):
+        nova = _rua_limpa(rua, str(fatos.get("bairro") or ""), str(fatos.get("numero_casa") or ""))
+        if nova != rua:
+            grava("endereco", nova, rua)
+    if re.match(r"^(?:ama[cs]+i?ad|amigad|ajuntad)[oa]\b", normalizar_texto(str(fatos.get("estado_civil") or ""))):
+        grava("estado_civil", normalizar_estado_civil("uniao estavel"), str(fatos.get("estado_civil")))
+    if _do_lead(saida, "profissao") and re.match(
+            r"^(?:eu )?(?:hoje )?nao (?:consigo|posso|estou|to|tou|esta) (?:\w+ )?trabalh\w*$",
+            normalizar_texto(str(fatos.get("profissao") or ""))):
+        grava("profissao", "Desempregado", str(fatos.get("profissao")))
 
 
 def _cidade_corrigida_pelo_lead(entrada: Entrada, saida: Saida) -> None:
@@ -10332,6 +10447,35 @@ def _estado_civil_do_papel(entrada: Entrada, saida: Saida) -> None:
     saida.fatos_depois["estado_civil"] = valor
     saida.eventos.append(_evento("estado_civil_do_papel", "info", "lawchat",
                                  f"Estado civil do documento (\"no papel\"): {valor}."))
+
+
+_ANUNCIA_O_LINK_DE_AVALIACAO = re.compile(r"\blink (?:para|pra|de|da) (?:a )?avaliac")
+_CONVITE_DE_AVALIACAO = re.compile(r"\blink (?:para|pra|de|da) (?:a )?avaliac|\bavaliar com (?:\w+ )?estrelas|"
+                                   r"\bdeixar uma avaliacao\b|\bsua opiniao sobre a qualidade\b")
+TEXTO_AGRADECE_A_NOTA = "Agradeço muito a sua avaliação! 😊"
+
+
+def _convite_de_avaliacao_com_link(saida: Saida, mensagens: list[dict[str, Any]], config: dict[str, Any],
+                                   desqualificado: bool) -> list[dict[str, Any]]:
+    """20/12 (9070021c, 44ab8a3c, 9dd74c77, b67a3dd8, ac7715db): "Segue o link para avaliação⬇️" e nada depois. O link não
+    está cadastrado, ou o pipeline o tira de quem foi desqualificado (_guardar_link_de_avaliacao). Sem link para mandar,
+    o convite não sai."""
+    from app.cerebro import catalogo
+
+    textos = [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]
+    if not any(_ANUNCIA_O_LINK_DE_AVALIACAO.search(normalizar_texto(t)) for t in textos):
+        return mensagens
+    link = str(catalogo.valores_das_variaveis(None, None, None, config).get("LINK AVALIACAO GOOGLE") or "").strip()
+    bloqueado = desqualificado and len(link) >= 8 and not config.get("avaliacao_google_ao_desqualificado")
+    if any(not (bloqueado and url.rstrip("/.") == link.rstrip("/")) for t in textos for url in re.findall(r"https?://\S+", t)):
+        return mensagens
+    ficam = [m for m in _sem_frases(mensagens, lambda f: bool(_CONVITE_DE_AVALIACAO.search(normalizar_texto(f))))
+             if m.get("tipo") != "texto" or normalizar_texto(str(m.get("texto") or ""))]
+    saida.eventos.append(_evento("convite_de_avaliacao_sem_link", "info", "cadastro",
+                                 "O roteiro anuncia o link de avaliação do Google e não há link para mandar: o convite saiu."))
+    if any(m.get("tipo") == "texto" and not re.match(r"https?://", str(m.get("texto") or "")) for m in ficam):
+        return ficam
+    return formatador.formatar([{"tipo": "texto", "texto": TEXTO_AGRADECE_A_NOTA}]) + ficam
 
 
 def _email_como_o_lead_escreveu(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -10819,6 +10963,26 @@ def _resposta_vazia(mensagens: list[dict[str, Any]], fatos: dict[str, Any]) -> b
     nomes = {p for c in ("nome", "nome_completo") for p in normalizar_texto(str(fatos.get(c) or "")).split()}
     palavras = re.findall(r"[a-z0-9]+", normalizar_texto(" ".join(str(m.get("texto") or "") for m in mensagens)))
     return all(p in _PALAVRAS_DE_VAZIO or p in nomes for p in palavras)
+
+
+_VAI_PERGUNTAR = re.compile(r"\bpreciso (?:entender|saber|confirmar) (?:so |melhor |mais |alguns |algumas |direitinho |um pouco )|"
+                            r"\bvou te fazer (?:so )?(?:umas|algumas) pergunt")
+# Já disse o que quer saber, sem "?" ("só preciso saber mais ou menos quando foi o seu acidente", "me conta como foi"), ou
+# vai consultar a equipe: outra pergunta em cima sairia repetida (revisão de 20/12).
+_JA_DISSE_O_QUE_PRECISA = re.compile(r"\bpreciso (?:saber|confirmar)\b.{0,30}?\b(?:se|quando|qual|quem|onde|quanto|ano|mes|data)\b|"
+                                     r"\bcont[ae]\b|\bcom a equipe\b|\bte retorno\b")
+
+
+def _promete_e_nao_pergunta(entrada: Entrada, mensagens: list[dict[str, Any]]) -> bool:
+    """20/12 (f8c89205, 07a83c9e, b76905c7): "Pra te responder com segurança, preciso entender alguns detalhes do seu caso."
+    e nenhuma pergunta; ou o texto do anúncio mandado de novo respondido sem a pergunta parada (8fbfed39)."""
+    if entrada.novas_antes_da_pergunta or not mensagens or mensagens[-1].get("tipo") != "texto" \
+            or _resposta_pede_algo(mensagens):
+        return False
+    texto = normalizar_texto(" ".join(str(m.get("texto") or "") for m in mensagens))
+    if _JA_DISSE_O_QUE_PRECISA.search(texto):
+        return False
+    return bool(_VAI_PERGUNTAR.search(texto) or _anuncio_de_novo(entrada))
 
 
 def _pergunta_ignora_a_confirmacao(mensagens: list[dict[str, Any]], chave: str) -> bool:
@@ -11592,6 +11756,11 @@ def _email_opcional(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[
             continue
         if _EMAIL_JA_OPCIONAL.search(normalizar_texto(texto)) or re.search(r"[\w.+-]+@[\w-]+\.", texto):
             return mensagens
+        # 20/12 (b0a91e2e, 50134432, 8bb0e820): "E-mail: não informado" no resumo não é pedido, e a frase ia colada no
+        # "Está tudo certo para eu gerar o contrato?".
+        if (not any(_PEDE_EMAIL.search(f) and not re.search(r"(?i)^\s*e-?mail\s*:", f) for f in texto.split("\n"))
+                or _RESUMO_DO_CONTRATO.search(texto) or _PERGUNTA_SE_GERA.search(normalizar_texto(texto))):
+            return mensagens
         if not re.search(r"\?|\b(?:informe|passa|manda|envie|me fala)\b", normalizar_texto(texto) + texto):
             return mensagens
         novo = texto.rstrip()
@@ -11655,7 +11824,9 @@ def _pedido_no_lugar_do_nome(saida: Saida, frase: str, entrada: Entrada | None) 
     acidentado = _acidentado_que_nao_fala(fatos)
     if re.match(r"(?:meu|minha)s? ", normalizar_texto(str(fatos.get("acidentado_nome") or ""))):
         return ""                       # "meu pai", sem o nome: o nome da ficha pode ser o de quem fala
-    if len(nome.split()) < 2 or re.search(r"\d", nome) or (
+    if entrada is not None and not acidentado and not fatos.get("beneficiario_relacao") and _fala_do_acidente_de_um_parente(entrada):
+        return ""                       # a entrada da coleta (_entrada_da_coleta) pede o nome de quem sofreu o acidente
+    if _nome_sem_sobrenome(nome) or re.search(r"\d", nome) or (
             acidentado and normalizar_texto(nome).split()[0] != normalizar_texto(acidentado).split()[0]):
         return ""                       # sem sobrenome, ou o nome é de quem fala e o contrato é do acidentado
     if not fatos.get("nome_completo"):
@@ -11778,6 +11949,74 @@ def _com_frase_de_troca(saida: Saida, mensagens: list[dict[str, Any]], destino: 
     return list(mensagens) + frase_msgs
 
 
+# Segundo nome comum, que sozinho não é sobrenome: "Rosemari Aparecida" (abc99b6a) e "Altair Luiz" (e60fae4a).
+_SEGUNDO_NOME = frozenset("aparecida aparecido luiz luis jose maria antonio carlos paulo roberto fernando henrique eduardo "
+                          "cristina regina helena cesar ricardo marcos pedro joao ana lucia francisco alberto fatima socorro "
+                          "gracas".split())
+_PEDE_O_PROPRIO_NOME = re.compile(r"\b(?:o )?seu nome completo\b", re.I)
+_DIZ_QUE_JA_TEM_O_NOME = re.compile(r"\bja tenho (?:\w+ )?nome\b|\bnome (?:completo )?ja esta\b")
+# O verbo do pedido ("me informe seu nome completo"): só citar o dado ("já tenho seu nome completo") não é pedir.
+_PEDIDO_DE_DADO = re.compile(r"\b(?:informe|informar|informa|passa|passar|passe|manda|mandar|mande|envie|enviar|envia|fala|diga|"
+                             r"preciso d[oae]s?|qual)\b")
+PEDE_NOME_COM_SOBRENOME = "Me passa o seu nome completo, com o sobrenome, como está no documento?"
+
+
+def _nome_sem_sobrenome(nome: Any) -> bool:
+    palavras = normalizar_texto(str(nome or "")).split()
+    return len(palavras) < 2 or (len(palavras) == 2 and palavras[1] in _SEGUNDO_NOME)
+
+
+_ACIDENTE_DE_UM_PARENTE = re.compile(
+    r"\b(?:meu|minha) (?:mae|pai|filh[oa]|marido|esposo|esposa|sogr[oa]|irma|irmao|sobrinh[oa]|tia|tio|companheir[oa])"
+    r" (?:\w+ ){0,2}(?:sofreu|caiu|se acidentou|acidentou|teve um acidente)\b")
+
+
+def _fala_do_acidente_de_um_parente(entrada: Entrada) -> bool:
+    falas = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"]
+                                      + [str(t or "") for t in entrada.novas]))
+    return bool(_ACIDENTE_DE_UM_PARENTE.search(falas))
+
+
+def _entrada_da_coleta(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], produto: Any) -> list[dict[str, Any]]:
+    """A resposta que abre a coleta do contrato termina pedindo um dado que falta (20/12). "Já tenho seu nome completo para
+    darmos continuidade à formalização." saía sem pergunta e a conversa parava (289c334c, ad23a252, 635502da, abc99b6a,
+    5e0389be, b25aa6e2, b7211b26); e a frase fixa pedia o nome a quem já tinha dado (75d656ae, cbaa4abe) ou o de quem
+    fala no lugar do acidentado (dddb41aa)."""
+    fatos = saida.fatos_depois
+    if mensagens and mensagens[-1].get("tipo") == "midia":
+        return mensagens
+    auxilio = _familia(produto) == "auxilio_acidente"
+    outro = _acidentado_que_nao_fala(fatos) if auxilio else ""
+    do_parente = auxilio and not outro and _fala_do_acidente_de_um_parente(entrada)
+    proprio = not do_parente and ((auxilio and not outro) or str(fatos.get("beneficiario_relacao") or "") == "proprio")
+    nome_certo = bool(fatos.get("nome_completo")) and not _nome_sem_sobrenome(fatos.get("nome_completo"))
+    if do_parente:
+        mensagens = [{**m, "texto": _PEDE_O_PROPRIO_NOME.sub("o nome completo de quem sofreu o acidente", str(m["texto"]))}
+                     if m.get("tipo") == "texto" else m for m in mensagens]
+    elif proprio and nome_certo:
+        ficam = [m for m in _sem_frases(mensagens, lambda f: bool(_PEDE_O_PROPRIO_NOME.search(f)) and (
+            "?" in f or bool(_PEDIDO_DE_DADO.search(normalizar_texto(f)))))
+                 if m.get("tipo") != "texto" or normalizar_texto(str(m.get("texto") or "")).strip(" !.") != "excelente"]
+        if ficam != mensagens:
+            mensagens = ficam
+            saida.eventos.append(_evento("nome_ja_dado_na_coleta", "info", "lawchat",
+                                         "O nome completo já estava na ficha: a coleta começou pelo próximo dado."))
+    if proprio and not nome_certo:
+        mensagens = _sem_frases(mensagens, lambda f: bool(_DIZ_QUE_JA_TEM_O_NOME.search(normalizar_texto(f))))
+    if _resposta_pede_algo(mensagens) or any(
+            _PEDIDO_DE_DADO.search(normalizar_texto(str(m.get("texto") or ""))) for m in mensagens):
+        return mensagens
+    if proprio and not nome_certo:
+        pergunta = PEDE_NOME_COM_SOBRENOME
+    else:
+        pergunta = _pergunta_de_reserva(entrada, saida, True, bool(mensagens), produto, "contratos", mensagens)
+    if not pergunta:
+        return mensagens
+    saida.eventos.append(_evento("coleta_aberta_com_pedido", "info", "lawchat",
+                                 "A abertura da coleta não pedia nenhum dado: foi o próximo que falta.", pergunta=pergunta[:200]))
+    return list(mensagens) + formatador.formatar([{"tipo": "texto", "texto": pergunta}])
+
+
 _NOME_DO_BENEFICIO = {"auxilio_acidente": "o Auxílio-Acidente", "salario_maternidade": "o Salário-Maternidade",
                       "bpc_infantil": "o BPC", "bpc_idoso": "o BPC", "bpc_geral": "o BPC"}
 
@@ -11875,6 +12114,12 @@ def _linha_dados_que_faltam(entrada: Entrada, saida: Saida) -> str | None:
     _, erros = cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), entrada.fatos_sistema.get("telefone"),
                                     entrada.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO, fatos=saida.fatos_depois)
     profissao = _linha_da_profissao(saida.fatos_depois, erros)
+    nome = cdados.dados_dos_fatos(saida.fatos_depois).get("nome")
+    if nome and _nome_sem_sobrenome(nome) and not any(
+            "sobrenome" in normalizar_texto(str(m.get("texto") or "")) for m in entrada.historico or []
+            if m.get("autor") != "lead"):
+        profissao += (f" O nome anotado ({nome}) parece estar sem o sobrenome: pergunte uma vez o nome completo, com o "
+                      "sobrenome, como está no documento.")
     if not erros:
         return ("DADOS DO CONTRATO QUE FALTAM (sistema): nenhum obrigatório; siga o roteiro (os opcionais que faltarem e "
                 "o resumo final)." + profissao)
@@ -12454,7 +12699,8 @@ _VEREDITO_DA_EQUIPE = re.compile(r"\b(?:nao tem (?:o )?direito|nao (?:conseguimo
                                  r"(?:seguir|entrar)|caso nao (?:se )?enquadra|nao se enquadra|nao tem como (?:entrar|"
                                  r"seguir|fazer))\b")
 # 20/12 (Gasparotto ad23a252, Elson b25aa6e2): chamava-se _PEDE_DADO_DO_CONTRATO, o nome da regra da coleta (lá em cima), e
-# tomava o lugar dela: "Já tenho seu nome completo" contava como pedido, a frase de entrada não saía e a conversa parava.
+# tomava o lugar dela: "Já tenho seu nome completo" contava como pedido, a frase de entrada não saía e a conversa parava
+# (também 289c334c, abc99b6a).
 _FALA_DE_DADO_DO_CONTRATO = re.compile(r"\b(?:cpf|nome completo|estado civil|endereco|cep|rg)\b")
 ORIENTACAO_EQUIPE_DISSE_QUE_NAO_SEGUE = (
     "A equipe do escritório já disse ao lead que o caso não segue (\"{fala}\"). Não contradiga a equipe: não diga que "
@@ -12612,6 +12858,7 @@ _PALAVRAS_DO_SIM = {"sim", "s", "isso", "mesmo", "exato", "exatamente", "correto
                     "entao", "ja", "pronto", "manda", "gera", "bora", "vamos", "ss", "sss", "simm", "obg", "tudinho",
                     "contrato", "o", "certinho", "bem", "claro", "uhum", "aham", "com", "certeza", "eu", "so", "isso",
                     "sim,", "tranquilo", "show", "top", "certissimo", "corretissimo",
+                    "td", "t",                # 20/12: "TD certo" (a0db253d) e "T ok" (6792fb3c)
                     # Vocativo junto do sim (reteste real B0607 r38: "Sim doutora pode gerar" não valia como sim).
                     "doutora", "doutor", "dra", "dr", "moca", "senhora", "senhor", "querida", "amiga"}
 _SIM_FORTE = {"sim", "s", "isso", "exato", "exatamente", "correto", "corretos", "certo", "certos", "certinho", "confirmo",
@@ -12621,7 +12868,7 @@ _SIM_FORTE = {"sim", "s", "isso", "exato", "exatamente", "correto", "corretos", 
 
 def _e_um_sim(normal: str) -> bool:
     """Resposta curta que confirma ("sim", "isso mesmo", "tá tudo certo, pode gerar"), sobre o texto normalizado."""
-    palavras = normal.split()
+    palavras = [re.sub(r"^s+i+m+$", "sim", p) for p in normal.split()]      # "Simmm" (Elson 61a8ba67)
     return bool(palavras) and len(palavras) <= 10 and set(palavras) <= _PALAVRAS_DO_SIM and bool(set(palavras) & _SIM_FORTE)
 
 
@@ -12631,7 +12878,7 @@ _NAO_CONFIRMA = re.compile(r"\b(?:nao|errad\w*|corrig\w*|mud\w*|troc\w*|falta\w*
 # dado, ressalva nem "vou conferir".
 _SIM_DO_COMECO = {"sim", "isso", "exato", "exatamente", "correto", "corretos", "certo", "certos", "certinho", "confirmo",
                   "confirmado", "confirmados", "perfeito", "positivo", "certissimo", "corretissimo", "simm", "ss"}
-_TUDO_CERTO = re.compile(r"\b(?:(?:esta|ta|tao|estao) (?:tudo )?|tudo )(?:certo|certinho|certos|correto|corretos|ok)\b")
+_TUDO_CERTO = re.compile(r"\b(?:(?:esta|ta|tao|estao) (?:tudo |td )?|tudo |td )(?:certo|certinho|certos|correto|corretos|ok)\b")
 _RESSALVA = re.compile(r"\b(?:mas|porem|so que|exceto|menos|alias|confer\w*|verific\w*|olhar|revis\w*|depois)\b")
 
 
@@ -12653,17 +12900,48 @@ def _confirma_o_resumo(normal: str) -> bool:
     return False
 
 
+_JOINHA = re.compile(r"\bjoinha\b|\bpolegar (?:para cima|levantado)\b|\bsinal de positivo\b")
+_SO_EMOJI_DE_SIM = re.compile("^[\\s👍👌✅🤝\U0001F3FB-\U0001F3FF\ufe0f]*[👍👌✅][\\s👍👌✅🤝\U0001F3FB-\U0001F3FF\ufe0f]*$")
+
+
+_SO_CUMPRIMENTO = re.compile(r"^(?:oi+|ola|bom dia|boa tarde|boa noite|obrigad[oa]|muito obrigad[oa]|amem|deus abencoe)"
+                            r"(?: (?:doutora?|dra?|moca|a todos|voces?|vcs?))*$")
+
+
+def _falas_ao_resumo(novas: list[str]) -> list[str]:
+    """O que o lead respondeu ao resumo, sem a descrição das imagens: "Sim" + duas fotos não valia como sim, porque a
+    descrição da foto tem "não" (Sousa & Costa c49c07c0, 20/12). Joinha, em emoji ou foto, é sim (Gasparotto be4cda00)."""
+    from app.cerebro.extrator import sem_conteudo_de_midia
+
+    falas = []
+    for texto in (str(t or "") for t in novas or []):
+        escrito = sem_conteudo_de_midia(texto).strip()
+        if _SO_EMOJI_DE_SIM.match(texto) or (not escrito and _JOINHA.search(normalizar_texto(texto))):
+            escrito = "sim"
+        if escrito:
+            falas.append(escrito)
+    return falas
+
+
 def _confirma_no_lote(novas: list[str]) -> bool:
     """16/12 (Elson 43f4a13c): "Certo" + "Qual procedimento depois do contrato?" em duas mensagens não valia como sim
-    (o "depois" da pergunta era lido como ressalva) e o resumo saiu de novo. O sim sozinho na 1ª mensagem vale, se as
-    outras não pedem correção."""
+    (o "depois" da pergunta era lido como ressalva) e o resumo saiu de novo. O sim sozinho numa das mensagens vale, se as
+    outras não pedem correção nem trazem dado novo."""
     from app.cerebro.extrator import normalizar
 
-    textos = [str(t or "") for t in novas or [] if str(t or "").strip()]
+    textos = _falas_ao_resumo(novas)
     if _confirma_o_resumo(normalizar(" ".join(textos))):
         return True
-    return len(textos) > 1 and _confirma_o_resumo(normalizar(textos[0])) and not any(
-        _NAO_CONFIRMA.search(normalizar(t)) for t in textos[1:])
+    if len(textos) < 2 or any(_NAO_CONFIRMA.search(normalizar(t)) for t in textos):
+        return False
+    if _confirma_o_resumo(normalizar(textos[0])):
+        return True
+    # O sim depois de outra fala só vale se ela for pergunta ou cumprimento. Revisão 20/12: "Meu nome é Joel Souza Lima" +
+    # "Sim", "Espera um pouco" + "ok" e "Preciso falar com minha esposa" + "Ok" geravam o contrato.
+    sins = [_e_um_sim(normalizar(t)) for t in textos]
+    return any(sins) and all(sim or (("?" in t or _SO_CUMPRIMENTO.match(normalizar(t)))
+                                     and not re.search(r"\d|@", t) and not _RESSALVA.search(normalizar(t)))
+                             for sim, t in zip(sins, textos))
 
 
 def _dados_validos(entrada: Entrada, saida: Saida) -> dict[str, str]:
@@ -12690,7 +12968,7 @@ def _parece_resumo(textos: list[str], dados: dict[str, str]) -> bool:
     return achados >= 2
 
 
-_PERGUNTA_SE_GERA = re.compile(r"\b(?:gerar|geracao d[oe]|seguir com (?:o|a geracao do)) (?:o |seu |o seu )?contrato\b")
+_PERGUNTA_SE_GERA = re.compile(r"\b(?:gerar|finalizar|geracao d[oe]|seguir com (?:o|a geracao do)) (?:o |seu |o seu )?contrato\b")
 
 
 def _resumo_sem_correcao_depois(historico: list[dict[str, Any]]) -> str:
@@ -12700,6 +12978,8 @@ def _resumo_sem_correcao_depois(historico: list[dict[str, Any]]) -> str:
     blocos: list[tuple[str, str]] = []
     for m in historico or []:
         autor, texto = str(m.get("autor") or ""), str(m.get("texto") or "")
+        if autor == "lead" and not (texto := " ".join(_falas_ao_resumo([texto]))):
+            continue                          # só a foto: não é correção do resumo
         if blocos and blocos[-1][0] == autor:
             blocos[-1] = (autor, blocos[-1][1] + "\n" + texto)
         else:
@@ -12714,6 +12994,56 @@ def _resumo_sem_correcao_depois(historico: list[dict[str, Any]]) -> str:
     return blocos[ultimo][1]
 
 
+def _bloco_do_resumo(entrada: Entrada) -> str:
+    """A última resposta da IA, ou o resumo de antes quando ela só repetiu a pergunta ("Posso gerar o seu contrato?")."""
+    from app.contrato import resumo_confirmado
+
+    bloco = "\n".join(_ultima_resposta_da_ia(entrada.historico))
+    if not resumo_confirmado.parece_resumo(bloco) and any(
+            _PERGUNTA_SE_GERA.search(normalizar_texto(q)) for q in _PERGUNTA.findall(bloco)):
+        # 19/12 (Gasparotto be4cda00): resumo / 👍 / "Está tudo certo para eu gerar?" / "com certeza" / "Posso gerar?" /
+        # "pode": a pergunta vinha sem o resumo no mesmo bloco, nenhum sim valia e o contrato não saiu.
+        bloco = _resumo_sem_correcao_depois(entrada.historico) or bloco
+    return bloco
+
+
+_LINHA_DO_ENDERECO = re.compile(r"(?i)^\s*(?:endere[çc]o\s*:\s*)?(.+?/\s*[a-z]{2}\b.*)$")
+_PARTE_QUE_NAO_E_BAIRRO = re.compile(r"\b(?:quadra|qd|lote|lt|apto|apartamento|ap|bloco|bl|casa|fundos|complemento|cep|km|"
+                                     r"numero|perto|proximo|ao lado|em frente|nao informad[oa]|edificio|condominio|sala|"
+                                     r"andar|torre|sobrado|esquina|pendente|sem bairro|sem complemento)\b")
+
+
+def _endereco_do_resumo(bloco: str) -> dict[str, str]:
+    """20/12 (c49c07c0, 8bb0e820, 5e0389be, 50134432): o resumo confirmado dizia "Rua Divinópolis, Residencial Fernando
+    Costa, São Joaquim de Bicas/MG" e o motor pedia o bairro de novo, porque só lia o bairro com a palavra "bairro" (e o
+    número só com o rótulo "Número:"). Na linha "rua, [número], bairro, Cidade/UF", sai o que estava nela."""
+    achados: dict[str, str] = {}
+    for linha in (l.strip() for l in (bloco or "").split("\n")):
+        achado = _LINHA_DO_ENDERECO.match(linha)
+        if not achado:
+            continue
+        partes = [p.strip(" .") for p in re.split(r"[,;]", achado.group(1)) if p.strip(" .")]
+        cidade = next((i for i, p in enumerate(partes) if re.fullmatch(r"(?i)[^\d/:]{3,40}/\s*[a-z]{2}", p)), 0)
+        if not cidade or ":" in partes[0] or not (re.match(r"(?i)endere", linha) or _E_VIA.match(partes[0])):
+            continue
+        achados["endereco"] = partes[0]
+        sem_rotulo = []
+        for parte in partes[1:cidade]:
+            normal = normalizar_texto(parte)
+            if numero := re.fullmatch(r"(?:n|no|numero)?\s*(\d{1,5}\s?[a-z]?)", normal):
+                achados["numero_casa"] = numero.group(1).upper().replace(" ", "")
+            elif re.fullmatch(r"s ?n|sem numero", normal):
+                achados["numero_casa"] = "S/N"
+            elif com_rotulo := re.match(r"(?i)bairro\s+(.+)$", parte):
+                achados["bairro"] = com_rotulo.group(1)
+            elif not _PARTE_QUE_NAO_E_BAIRRO.search(normal) and not re.search(r"\d{3}", normal):
+                sem_rotulo.append(parte)
+        if len(sem_rotulo) == 1:
+            achados.setdefault("bairro", sem_rotulo[0])
+        break
+    return achados
+
+
 def _lead_confirmou_dados(entrada: Entrada, saida: Saida) -> bool:
     """Cat. 23. O lead confirmou o resumo dos dados do contrato: pela intenção do extrator, por um "sim" respondendo à
     última mensagem de resumo da IA, ou já confirmou estes mesmos dados antes (marca com o hash). Depois de uma
@@ -12724,16 +13054,11 @@ def _lead_confirmou_dados(entrada: Entrada, saida: Saida) -> bool:
 
     # O resumo que a IA mostrou e o lead confirmou vale (pedido do dono, 07/12): preenche e corrige os dados do contrato
     # antes da conferência, em qualquer produto. Ver app/contrato/resumo_confirmado.py.
-    bloco = "\n".join(_ultima_resposta_da_ia(entrada.historico))
-    if not resumo_confirmado.parece_resumo(bloco) and any(
-            _PERGUNTA_SE_GERA.search(normalizar_texto(q)) for q in _PERGUNTA.findall(bloco)):
-        # 19/12 (Gasparotto be4cda00): resumo / 👍 / "Está tudo certo para eu gerar?" / "com certeza" / "Posso gerar?" /
-        # "pode": a pergunta vinha sem o resumo no mesmo bloco, nenhum sim valia e o contrato não saiu.
-        bloco = _resumo_sem_correcao_depois(entrada.historico) or bloco
+    bloco = _bloco_do_resumo(entrada)
     confirmou_o_resumo = _confirma_no_lote(entrada.novas) and resumo_confirmado.parece_resumo(bloco)
     if confirmou_o_resumo:
-        _aplicar_resumo_confirmado(saida, _resumo_no_modelo(resumo_confirmado.dados_do_resumo(bloco),
-                                                            entrada.obrigatorios_contrato))
+        do_resumo = {**_endereco_do_resumo(bloco), **resumo_confirmado.dados_do_resumo(bloco)}
+        _aplicar_resumo_confirmado(saida, _resumo_no_modelo(do_resumo, entrada.obrigatorios_contrato))
     dados = _dados_validos(entrada, saida)
     assinatura = cdados.hash_dados(dados)
     pedido_de_correcao = normalizar("Para finalizar seu contrato, preciso confirmar")
@@ -13028,6 +13353,7 @@ ORIENTACAO_PROMESSA_DE_ANALISE = ("Não prometa análise, cálculo nem reavalia�
 _COMPLEMENTO = re.compile(r"^(?:e |ou )?(?:se (?:sim|nao|for|lembrar|souber|tiver)|caso (?:sim|nao|tenha|lembre)|"
                           r"pode ser (?:aproximad\w*|mais ou menos|so o ano|(?:so )?(?:o )?(?:mes|ano)\b)|"
                           r"(?:mesmo )?que seja (?:aproximad\w*|mais ou menos)|mesmo que aproximad\w*|"
+                          r"pode ser (?:so )?(?:uma? )?(?:estimativa|media|sim|nao)\b|preciso (?:dela|dele|disso) (?:pra|para)\b|"
                           r"nao precisa ser exat\w*|por quanto tempo|quanto tempo|quando|qual|desde quando)\b")
 
 
@@ -13051,7 +13377,9 @@ def _sobra_quebrada(texto: str, fatos: dict[str, Any]) -> bool:
     nomes = {p for c in ("nome", "nome_completo", "nome_menor") for p in normalizar_texto(str(fatos.get(c) or "")).split()}
     palavras = normalizar_texto(texto).split()
     return bool(palavras) and (all(p in nomes or p in ("entao", "e", "agora", "ai") for p in palavras)
-                               or palavras[-1] in ("entao", "e", "mas", "agora"))
+                               or palavras[-1] in ("entao", "e", "mas", "agora")
+                               # "O BPC." (9f621a52), "Ele não." (59cb9119): artigo ou pronome e uma palavra só
+                               or (len(palavras) == 2 and palavras[0] in ("o", "a", "os", "as", "ele", "ela", "seu", "sua")))
 
 
 def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str], valores: dict[str, str]) -> bool:
@@ -13135,6 +13463,10 @@ def _recortar(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]], c
         if tiradas_aqui and re.search(r"\bvoce (?:comentou|disse|falou|informou|mencionou|contou)\b",
                                       normalizar_texto(resto)):
             resto = ""                       # "Você recebeu auxílio-doença? Você comentou que não recebeu.": sai inteiro
+        if tiradas_aqui and "?" not in resto:
+            # "Só pra eu não errar." sem a pergunta que vinha depois (Coelho 488fce42, 20/12).
+            resto = re.sub(r"(?:^|(?<=[.!]) )S[óo] (?:pra|para) (?:eu )?(?:n[ãa]o errar|confirmar|entender)[^.!?]{0,15}[.:]?$",
+                           "", resto, flags=re.I).strip()
         if resto and not (tiradas_aqui and _balao_quebrado(resto, saida.fatos_depois)):
             ficam.append(m if resto == texto.strip() else {**m, "texto": resto})
     return ficam, tiradas
@@ -13180,6 +13512,40 @@ def _sem_resumo_repetido_solto(entrada: Entrada, saida: Saida, mensagens: list[d
     return ficam
 
 
+TEXTO_FALTA_UM_DETALHE = "Falta só um detalhe para eu gerar o seu contrato."
+
+
+def _erros_do_contrato(entrada: Entrada, saida: Saida) -> list[Any]:
+    from app.contrato import dados as cdados
+
+    return cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), entrada.fatos_sistema.get("telefone"),
+                                entrada.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO, fatos=saida.fatos_depois)[1]
+
+
+def _motivo_do_dado_errado(campo: str, fatos: dict[str, Any]) -> str:
+    """CPF ou CEP que o lead já mandou e não confere: o motivo, com o número que ficou anotado ("" = o dado só falta)."""
+    from app.contrato import dados as cdados
+
+    valor = str(fatos.get(cdados.CAMPOS.get(campo, campo)) or "").strip()
+    if not re.search(r"\d", valor) or campo not in ("cpf", "cpfdomenor", "cep"):
+        return ""
+    if campo == "cep":
+        return f"O CEP que anotei ({valor}) não tem os 8 números."
+    return f"O CPF que anotei ({valor}) não passou na conferência: deve ter algum número trocado ou faltando."
+
+
+def _pedido_do_contrato(entrada: Entrada, erro: Any, fatos: dict[str, Any]) -> str:
+    """20/12 (Paloma ee12eaf5): "Agora me passa o seu CPF, por favor?" três vezes a quem já tinha mandado o CPF, sem dizer
+    que um número não conferia. O pedido leva o motivo; se ele já foi dito, pede a foto do documento."""
+    motivo = _motivo_do_dado_errado(erro.campo, fatos)
+    if not motivo:
+        return f"Agora me passa {erro.pedir}, por favor?"
+    if any(normalizar_texto(motivo) in normalizar_texto(str(m.get("texto") or "")) for m in entrada.historico or []
+           if m.get("autor") != "lead"):
+        return "Esse número ainda não confere. Pode me mandar uma foto do documento em que ele aparece?"
+    return f"{motivo} Pode conferir e me mandar de novo?"
+
+
 def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_texto: bool, produto: Any = None,
                          etapa: str = "", atuais: list[dict[str, Any]] | None = None) -> str:
     """O que retoma a conversa quando o recorte tirou a pergunta: no contrato, o próximo dado que falta (B0607 r25: o
@@ -13195,9 +13561,9 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
         _, erros = cdados.validar_dados(cdados.dados_dos_fatos(saida.fatos_depois), entrada.fatos_sistema.get("telefone"),
                                         entrada.obrigatorios_contrato or cdados.OBRIGATORIOS_PADRAO,
                                         fatos=saida.fatos_depois)
-        pedidos = [e.pedir for e in erros if e.campo != "telefone"]
+        pedidos = [e for e in erros if e.campo != "telefone"]
         if pedidos:
-            return f"Agora me passa {pedidos[0]}, por favor?"
+            return _pedido_do_contrato(entrada, pedidos[0], saida.fatos_depois)
         # Meire (15/12, ef937bd4): o resumo já tinha sido mostrado e confirmado; saiu "Estamos gerando o seu contrato." e
         # a reserva ofereceu o resumo de novo. Resumo já mostrado: o próximo passo é o contrato, sem pergunta.
         # 15/12 (Andre 6792fb3c): o resumo saiu nesta mesma resposta e a reserva perguntou "Posso te mostrar o resumo?".
