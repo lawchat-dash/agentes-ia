@@ -1348,7 +1348,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if _familia(produto) == "auxilio_acidente" and etapa in ("sdr", "periododegraca", "closer") \
             and (linha_acidente := _outro_acidente(entrada, saida)):
         linhas.append("\n(sistema) " + linha_acidente)
-    if entrada.etapa == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt":
+    if entrada.etapa == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt" \
+            and not _negou_registro_por_ultimo(entrada):
         linhas.append("\n(sistema) " + LINHA_CLT_NO_PERIODO)
     # A busca na base nem sempre acha a objeção ("tá parecendo golpe ganhar quase 7 mil", teste do dono 29/11; 08/12: com
     # 19 objeções elas só chegam pela busca, e a IA inventou o link do áudio de golpe). A objeção que o lead trouxe vai
@@ -1365,7 +1366,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             permitidas.add(catalogo.normalizar_url(objecao_confianca[0]))
     if linha_senha := _linha_da_senha(saida, acoes):
         linhas.append("\n" + linha_senha)
-    for linha_situacao in _linhas_de_situacao(entrada, produto, etapa):
+    linha_outro = _avisar_outro_beneficio_pelo_texto(entrada, produto, saida, etapa)
+    for linha_situacao in _linhas_de_situacao(entrada, produto, etapa, () if linha_outro is None else ("outro_assunto",)):
         linhas.append("\n" + linha_situacao)     # regras de situação rara (catalogo.REGRAS_DE_SITUACAO)
     if linha_pedido := _linha_do_pedido_bpc(produto, saida, etapa):
         linhas.append("\n" + linha_pedido)
@@ -1397,7 +1399,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append(f"\n(sistema) Retomada agendada para {retomada}")
     if linha_violencia := _avisar_violencia(entrada, saida, etapa):
         linhas.append("\n" + linha_violencia)
-    _avisar_outro_beneficio_pelo_texto(entrada, produto, saida, etapa)
+    if linha_outro:
+        linhas.append("\n" + linha_outro)
     risco_de_terceiro = _risco_de_terceiro(entrada.novas)
     if risco_de_terceiro:
         linhas.append("\n" + LINHA_RISCO_DE_TERCEIRO)
@@ -1436,7 +1439,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + LINHA_AUDIO_INDISPONIVEL)
     if _audio_nao_abriu(entrada):
         linhas.append("\n" + LINHA_AUDIO_NAO_ABRIU)
-    if etapa in ("sdr", "closer") and _ainda_recebe_auxilio_doenca(entrada, produto, saida):
+    if etapa in ("sdr", "closer") and _ainda_recebe_auxilio_doenca(entrada, produto, saida) and not linha_outro:
         linhas.append("\n(sistema) " + ORIENTACAO_AINDA_RECEBE_AUXILIO_DOENCA)
     if orientacao_closer := _desqualificacao_no_closer(entrada, produto, saida, etapa, destinos):
         saida.contexto.setdefault("orientacoes_sinal", []).append(orientacao_closer)
@@ -2322,7 +2325,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if not destino and len([m for m in mensagens if m.get("tipo") == "texto"]) > 1:
         mensagens = [m for m in mensagens if m.get("tipo") != "texto"
                      or normalizar_texto(str(m.get("texto") or "")).strip(" !.") != "maravilha"]
-    if destino == "closer" and "causa_nao_confirmada" in persistentes:
+    if destino == "closer" and persistentes & {"causa_nao_confirmada", "doenca_sem_acidente"}:
+        # 20/12 (c7d8f895): câncer, sem acidente, e a IA insistiu no Closer. Pergunta a causa uma vez; se já perguntou, equipe.
         destino = ""
         mensagens = _sem_anuncio_de_passagem(mensagens)
         mensagens = [m for m in mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
@@ -2337,7 +2341,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             mensagens = mensagens + [{"tipo": "texto", "texto": "Tem mais alguma coisa sobre como esse problema começou que "
                                                                 "você queira me contar?"}]
         saida.eventos.append(_evento("closer_barrado_causa_nao_confirmada", "aviso", "lawchat",
-                                     "O lead não confirmou acidente nem ligação com o trabalho: a IA não foi ao Closer.",
+                                     "O lead contou uma doença ou não confirmou acidente nem ligação com o trabalho: a IA "
+                                     "não foi ao Closer.",
                                      etapa=etapa))
     if etapa in ("sdr", "closer", "periododegraca") and destino != "desqualificado" \
             and (pergunta_audio := _pendente_do_audio_nao_ouvido(entrada)) \
@@ -2729,6 +2734,18 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("sem_conteudo_seguidas", "aviso", "lead",
                                      f"O lead mandou {sem_conteudo['desconexas']} mensagens seguidas sem nada do caso; "
                                      "a equipe foi chamada para olhar a conversa.", etapa=etapa))
+    if destino == "desqualificado" and etapa == "sdr" and "desqualificacao_sem_motivo" in persistentes \
+            and _recusa_doenca_do_trabalho(entrada, produto, saida):
+        # 20/12 (6defc740): coluna "devido ao trabalho pesado", negativas do INSS, e a IA insistiu que ele "não se enquadra".
+        # A recusa inteira sai (sobrava "você já teve várias negativas") e vai a próxima pergunta. Uma vez por conversa.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        _gravar_controle(saida, MARCA_RECUSA_DO_TRABALHO, True)
+        mensagens = [{"tipo": "texto", "texto": _pergunta_de_reserva(entrada, saida, False, False, produto, etapa, [])
+                      or TEXTO_SEM_O_BARRADO}]
+        saida.eventos.append(_evento("desqualificacao_recusada", "aviso", "lawchat",
+                                     "O lead ligou o problema ao trabalho e a IA insistiu em recusar sem motivo nos fatos; o lead "
+                                     "não foi desqualificado.", etapa=etapa, travas=["desqualificacao_sem_motivo"]))
     if (destino == "desqualificado" and etapa != "desqualificado" and "desqualificacao_sem_motivo" in persistentes
             and not _explicou_o_motivo([m["texto"] for m in mensagens if m["tipo"] == "texto"], papeis)
             and not any(_ANUNCIA_QUE_NAO_SEGUE.search(n) or _NEGATIVA_OU_MOTIVO.search(n) for n in (
@@ -4450,7 +4467,7 @@ def _fala_dos_dois_beneficios(familia: str, texto: str, anteriores: list[str]) -
                                         and outro.search(normalizar_texto(_do_proprio_lead(anteriores[-4:])))))
 
 
-def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]:
+def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str, menos: tuple[str, ...] = ()) -> list[str]:
     """As linhas "(sistema)" das regras de situação rara que valem neste turno (catalogo.REGRAS_DE_SITUACAO), com o
     texto editado no painel (situacao_<chave>) e as variáveis do escritório trocadas (a linha sem valor sai)."""
     from app.cerebro import catalogo
@@ -4459,7 +4476,7 @@ def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]
     familia = _familia(produto)
     brutas = [str(t or "") for t in _novas_do_modelo(entrada)]
     texto = normalizar_texto(_do_proprio_lead(brutas))
-    achadas = [chave for chave, padrao in _SITUACOES if padrao.search(texto)]
+    achadas = [chave for chave, padrao in _SITUACOES if chave not in menos and padrao.search(texto)]
     if "golpe_e_dinheiro" in achadas and _so_link_solto(texto):
         achadas.remove("golpe_e_dinheiro")
     if catalogo.e_bpc(familia) and "pedido_em_andamento" in achadas:
@@ -4593,6 +4610,7 @@ _ENTENDEU_MESMO = re.compile(r"\b(?:nao tenho duvida|sem duvida|nenhuma duvida|d
                              r"|^nao (?:ta |esta )?tudo certo\b")
 _ANUNCIA_PROXIMO_PASSO = re.compile(r"\b(?:vamos seguir|seguir com a formalizacao|vamos (?:para|pra) (?:a )?(?:formalizacao|"
                                     r"contrato)|pra comecar|para comecar|me passa o nome completo|estamos gerando)\b")
+_SOBRE_A_EXPLICACAO = re.compile(r"\b(?:audios?|video|(?:voce|vc|ele|ela) (?:fal|diz|diss|explic)\w*|explic\w*|nada disso)\b")
 LINHA_NAO_ENTENDEU = ("(sistema) O lead respondeu que NÃO entendeu (ou ficou com dúvida). Não siga para o próximo passo: "
                       "explique de novo o mesmo ponto em palavras mais simples, em 2 ou 3 frases curtas, e pergunte "
                       "qual parte ficou confusa.")
@@ -4673,6 +4691,11 @@ def _nao_entendeu(entrada: Entrada) -> bool:
     if not novas or not _PERGUNTA_SE_ENTENDEU.search(pergunta):
         return False
     fala = normalizar_texto(" ".join(novas))
+    if len(fala.split()) > 25:
+        # 20/12 (46590b15): num relato longo, "como eu não entendo sobre esses direitos" é do caso dele, não da explicação.
+        # Perto de "áudio", "o que você falou", continua sendo da explicação.
+        fala = re.sub(r"\b(?:nao|num|n) entendo\b", lambda m: m.group(0) if _SOBRE_A_EXPLICACAO.search(
+            m.string[max(0, m.start() - 40):m.end() + 40]) else " ", fala)
     return bool(_NAO_ENTENDI.search(fala)) and not _ENTENDEU_MESMO.search(fala)
 
 
@@ -4760,14 +4783,22 @@ def _turno_de_outro_beneficio(entrada: Entrada, produto: Any, saida: Saida) -> b
                 or _pede_outro_beneficio(entrada.novas, _familia(produto)))
 
 
-def _avisar_outro_beneficio_pelo_texto(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> None:
+# 20/12 (4896f1b6): no turno em que a equipe assumia o pedido de auxílio-doença, a IA não sabia e vendeu o auxílio-acidente.
+LINHA_OUTRO_BENEFICIO_PEDIDO = (
+    "(sistema) O lead pediu outro benefício e a equipe assume depois desta resposta: em 1 frase, diga que entendeu o pedido "
+    "(com o nome do benefício) e que a equipe segue com ele por aqui. Não ofereça o benefício desta conversa, não fale em "
+    "assinar, não prometa pagamento e não faça pergunta.")
+
+
+def _avisar_outro_beneficio_pelo_texto(entrada: Entrada, produto: Any, saida: Saida, etapa: str) -> str | None:
     if (entrada.fatos.get(MARCA_AVISO_OUTRO_BENEFICIO) or "outro_beneficio" in saida.sinais
             or "outro_beneficio" not in produto.sinais_do_papel(etapa)
             or not _pede_outro_beneficio(entrada.novas, _familia(produto))):
-        return
+        return None
     _gravar_controle(saida, MARCA_AVISO_OUTRO_BENEFICIO, True)
     saida.sinais = list(dict.fromkeys([*saida.sinais, "outro_beneficio"]))
     # O aviso à equipe (e a pausa da IA, com a etiqueta) sai no fim do turno, junto do outro_produto (_catalogo).
+    return LINHA_OUTRO_BENEFICIO_PEDIDO
 
 
 _EMOCAO_DO_LEAD = re.compile(
@@ -7514,7 +7545,8 @@ def _clt_pelo_sim(entrada: Entrada, saida: Saida) -> None:
                                       "fonte": "extrator"})
             saida.fatos_depois["vinculo_na_data"] = "clt"
             return
-    if not _PERGUNTOU_CARTEIRA.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+    if not _PERGUNTOU_CARTEIRA.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))) \
+            or _clt_de_outro_tempo(entrada):
         return
     primeira = normalizar_texto(next((t for t in entrada.novas or [] if str(t).strip()), "") or "")
     if _SIM_COM_EMPRESA.search(primeira) and not _SIM_MAS_SEM_REGISTRO.search(primeira):
@@ -7646,6 +7678,58 @@ def _nome_que_e_mes(entrada: Entrada, saida: Saida) -> None:
 _AFIRMA_CLT = re.compile(r"\bvoce (?:estava|era|trabalhava|tinha)(?: \w+)? (?:de carteira|carteira assinada|registrad[oa]|"
                          r"com carteira)\b")
 _NEGOU_REGISTRO = re.compile(r"\bnao (?:era|estava|fui|tava) (?:mais )?(?:registrad\w*|fichad\w*|de carteira)")
+# O lead voltou atrás: agora diz que tinha registro na data ("era registrado sim", "tinha carteira na época").
+_AFIRMOU_REGISTRO = re.compile(r"\b(?:era|estava|tava|tinha|trabalhava|foi|sim)\b.{0,30}\b(?:registrad\w*|fichad\w*|carteira|clt)\b")
+_REGISTRO_DE_OUTRO_TEMPO = re.compile(r"\b(?:nao|sem|nunca|antes|depois|outr[oa]|hoje|agora)\b")
+_PERGUNTA_DO_REGISTRO_NA_DATA = re.compile(
+    r"^(?=.*\b(?:registrad\w*|fichad\w*|carteira|clt)\b)(?=.*(?:\b(?:na|naquela) (?:epoca|data)\b|\bno (?:dia|momento)\b|"
+    r"\bquando\b.*\b(?:acident\w*|aconteceu|machucou)\b))(?!.*\bnao\b)")
+# Resposta que confirma a pergunta da data: "Registrado", "Com certeza", "Sim, depois fui demitido".
+_CONFIRMA_O_REGISTRO = re.compile(
+    r"^(?:sim|isso|estava|tava|era|tinha|trabalhava|registrad\w*|fichad\w*|carteira|clt|com certeza|claro|exato|correto|certo)\b"
+    r"(?! (?:que )?nao\b)(?!.*\b(?:(?:so|foi|mas) (?:antes|depois)|sem (?:carteira|registro)|nao (?:era|estava|tava|tinha))\b)")
+_NA_DATA_DO_ACIDENTE = (r"(?:no acidente|na (?:epoca|data)|no (?:dia|momento)|quando (?:eu )?(?:me )?(?:acidentei|machuquei|cai|"
+                        r"sofri|aconteceu))")
+# "Antes não era, mas no acidente eu estava registrado": vale o que ele disse da data, mesmo com "antes" ou "não" ao lado.
+_REGISTRADO_NA_DATA = re.compile(
+    rf"\b{_NA_DATA_DO_ACIDENTE}\b(?: (?!(?:nao|sem|nunca|nem)\b)\w+){{0,4}} (?:registrad\w*|fichad\w*|carteira|clt)\b|"
+    r"(?<!nao )\b(?:estava|era|tava|tinha|trabalhava) (?:de |com )?(?:registrad\w*|fichad\w*|carteira(?: assinada)?|clt) "
+    rf"(?:\w+ )?{_NA_DATA_DO_ACIDENTE}\b")
+# "Quando comecei não era registrado" é de outro período: não nega o registro na data.
+_REGISTRO_DE_ANTES = re.compile(r"\bquando (?:eu )?(?:comecei|entrei)\b|\bno (?:comeco|inicio)\b|\boutr[oa] (?:firma|empresa|servico|emprego)\b|"
+                                r"\bantes\b(?! d[eo]\w* acidente)")
+
+
+def _oracoes(texto: Any) -> list[str]:
+    """A fala do lead partida na pontuação e no "mas", cada pedaço já normalizado (normalizar_texto tira a pontuação)."""
+    from app.cerebro.extrator import sem_conteudo_de_midia, sem_fala_encaminhada
+
+    limpo = sem_fala_encaminhada(sem_conteudo_de_midia(str(texto or "")))
+    return [n for n in map(normalizar_texto, re.split(r"[.,;:!?\n]+|\b(?:mas|por[eé]m)\b", limpo, flags=re.I)) if n]
+
+
+def _negou_registro_por_ultimo(entrada: Entrada) -> bool:
+    """O lead escreveu que não era registrado e, depois disso, não disse o contrário: nem com palavras, nem com um "sim" à
+    pergunta da carteira NA DATA do acidente. O "sim" a outra pergunta não desfaz o que ele escreveu (20/12, 2a069e09)."""
+    from app.cerebro import resposta_curta
+
+    negou, pergunta = False, ""
+    for m in [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]:
+        if m.get("autor") != "lead":
+            pergunta = normalizar_texto(str(m.get("texto") or "")) if "?" in str(m.get("texto") or "") else pergunta
+            continue
+        fala, oracoes = _so_a_fala_do_lead(m.get("texto")), _oracoes(m.get("texto"))
+        if any(_REGISTRADO_NA_DATA.search(o) for o in oracoes):
+            negou = False
+        elif any(_NEGOU_REGISTRO.search(o) and not _REGISTRO_DE_ANTES.search(o) for o in oracoes):
+            negou = True
+        elif negou and ((_AFIRMOU_REGISTRO.search(fala) and not _REGISTRO_DE_OUTRO_TEMPO.search(fala)) or (
+                _CONFIRMA_O_REGISTRO.search(fala) and _PERGUNTA_DO_REGISTRO_NA_DATA.search(pergunta)
+                and not resposta_curta.carteira_de_outro_tempo(pergunta))):
+            negou = False
+    return negou
+
+
 ORIENTACAO_CLT_NEGADA = (
     "O lead disse que NÃO era registrado na época do acidente. Não afirme que ele estava de carteira assinada nem que o "
     "vínculo com o INSS estava ativo. Siga pelo que ele disse.")
@@ -9561,6 +9645,21 @@ _AINDA_RECEBE_AD = re.compile(
     r"\b(?:por incapacidade|incapacidade temporaria|doenca|b31|b91)\b"
     r"|\b(?:recebo|recebendo)\b[^.!?\n]{0,15}\b(?:b31|b91)\b"
     r"|\b(?:estou|to|tou|sigo|continuo|ainda)\b[^.!?\n]{0,10}\bencostad\w*")
+# 20/12 (46590b15): "No momento estou afastado pelo INNS", "estou afastado como auxílio doença há 13 anos" também é receber
+# hoje. "Afastado" sozinho não basta, nem com negativa, corte ou espera por perto.
+_AFASTADO_PELO_INSS = re.compile(
+    r"\b(?:estou|to|tou|sigo|continuo|me encontro)\b.{0,12}\bafastad[oa] (?:\w+ ){0,2}?(?:pel[oa]|no|com|como|em|por) (?:o |um )?"
+    r"(?:inss|inns|ins|auxilio|beneficio)\b")
+_AFASTADO_SEM_RECEBER = re.compile(
+    r"\bsem (?:receber|beneficio|auxilio|salario|renda)\b|\b(?:neg(?:ou|ad|ar)\w*|indefer\w*|cort(?:ou|ad|ar)\w*|parou|cess\w*|"
+    # Só a espera do benefício: "afastado pelo INSS esperando cirurgia" recebe, e "não recebo auxílio-acidente" é outro.
+    r"(?:aguardando|esperando) (?:\w+ ){0,3}?(?:respost\w*|resultado|pericia|analise|liber\w*|aprov\w*|beneficio|auxilio|inss|receber|"
+    r"pagamento|decisao)|nao (?:\w+ )?receb\w*\b(?! (?:\w+ ){0,2}?auxilio acidente))\b")
+# 20/12 (c7d8f895): "já vi gente com menos problema que tá recebendo esse auxílio-doença" é comparação, não é o lead.
+_BENEFICIO_DE_TERCEIRO = re.compile(
+    r"(?<!\ba )\b(?:gente|pessoas?|vizinh\w*|amig\w*|conhecid\w*|colegas?|quem)\b(?!.*\b(?:eu|mas)\b)")
+# "Uma amiga me mandou o link, estou encostada": quem fala na 1ª pessoa é o lead, com outra pessoa citada antes ou não.
+_BENEFICIO_NA_1A_PESSOA = re.compile(r"\b(?:recebo|estou|to|tou|sigo|continuo)\b")
 # "acabei recebendo por um bom tempo auxílio de doença" é passado (Coelho eaa3a075, 16/12: virou "ainda recebe" e a IA
 # disse "o auxílio-acidente começa quando o auxílio-doença acabar. Assinando agora...").
 _JA_RECEBEU = re.compile(r"\b(?:acabei|fiquei|cheguei|recebi|recebia|na epoca|naquela epoca|por um (?:bom )?tempo|"
@@ -9577,7 +9676,8 @@ ORIENTACAO_AINDA_RECEBE_AUXILIO_DOENCA = (
     "(não é motivo para parar nem para dizer que tem que esperar). Responda ao que ele disse agora e siga o roteiro. Só se "
     "ele perguntar se pode pedir ou se tem que esperar, diga em 1 frase que pode seguir desde já e que a equipe vê o "
     "momento certo do pedido. Nunca diga quando o auxílio-acidente começa, nem que ele não perde nenhum mês, nem fale em "
-    "retroativo com ele, nem nas vantagens; na qualificação, não fale em assinar.")
+    "retroativo com ele, nem nas vantagens; na qualificação, não fale em assinar. Com carteira assinada na data do acidente "
+    "ele já estava coberto: não explique proteção depois de parar de trabalhar.")
 
 
 def _ainda_recebe_auxilio_doenca(entrada: Entrada, produto: Any, saida: Saida) -> bool:
@@ -9591,6 +9691,10 @@ def _ainda_recebe_auxilio_doenca(entrada: Entrada, produto: Any, saida: Saida) -
         if saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD) is not False:
             _gravar_controle(saida, MARCA_AINDA_RECEBE_AD, False)
     marca = saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD, entrada.fatos.get(MARCA_AINDA_RECEBE_AD))
+    if str(saida.fatos_depois.get("auxilio_doenca") or "") == "nao" and (marca is None or (marca and any(
+            f.get("chave") == "auxilio_doenca" for f in saida.fatos_novos))):
+        # Disse que não recebeu: a fala antiga não marca mais; só uma fala nova ("ainda estou encostado").
+        _gravar_controle(saida, MARCA_AINDA_RECEBE_AD, marca := False)
     if marca:
         return True
     # Desmentido (False): só uma fala nova volta a marcar.
@@ -9602,8 +9706,15 @@ def _ainda_recebe_auxilio_doenca(entrada: Entrada, produto: Any, saida: Saida) -
             volta = normal[max(0, achado.start() - 15):achado.end()]
             depois = normal[achado.end():achado.end() + 20]
             if (_NAO_RECEBE_MAIS.search(volta) or _JA_RECEBEU.search(volta + " " + depois)
-                    or re.search(r"\bacidente\b", achado.group(0) + " " + depois)):
+                    or re.search(r"\bacidente\b", achado.group(0) + " " + depois)
+                    or (not _BENEFICIO_NA_1A_PESSOA.search(achado.group(0))
+                        and _BENEFICIO_DE_TERCEIRO.search(normal[max(0, achado.start() - 50):achado.start()]))):
                 continue
+            _gravar_controle(saida, MARCA_AINDA_RECEBE_AD, "sim")
+            return True
+        afastado = _AFASTADO_PELO_INSS.search(normal)
+        if afastado and not _AFASTADO_SEM_RECEBER.search(normal[max(0, afastado.start() - 40):afastado.end() + 60]) \
+                and not _NAO_RECEBE_MAIS.search(normal[max(0, afastado.start() - 10):afastado.end()]):
             _gravar_controle(saida, MARCA_AINDA_RECEBE_AD, "sim")
             return True
     return False
@@ -9807,10 +9918,27 @@ _CONFIRMA_CARTEIRA = re.compile(r"\b(?:sim|isso|registrad\w*|carteira|clt|fichad
                                 r"estava sim|tinha sim|exato|correto|certo)\b")
 
 
+_REGISTRO_NA_DATA = re.compile(r"\b(?:na (?:epoca|data)|no dia|quando|estava|tava|era)\b")
+
+
+def _clt_de_outro_tempo(entrada: Entrada) -> bool:
+    """20/12 (2a069e09): o "sim" era a "já tinha trabalhado de carteira antes do acidente?", ou o lead já escreveu que não
+    era registrado e nada depois desfez isso. Nenhum dos dois prova carteira na data do acidente."""
+    from app.cerebro import resposta_curta
+
+    fala = " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])
+    pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []))
+    if resposta_curta.carteira_de_outro_tempo(pergunta) and not (
+            _REGISTRO_NA_DATA.search(fala) and _PERGUNTOU_CARTEIRA.search(fala)):
+        return True
+    return _negou_registro_por_ultimo(entrada)
+
+
 def _vinculo_sem_confirmacao(entrada: Entrada, saida: Saida) -> None:
     novos = [f for f in saida.fatos_novos if f.get("chave") == "vinculo_na_data" and f.get("valor") == "clt"
              and f.get("fonte") != "sistema"]
-    if not novos or _CONFIRMA_CARTEIRA.search(normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))):
+    if not novos or (not _clt_de_outro_tempo(entrada) and _CONFIRMA_CARTEIRA.search(
+            normalizar_texto(" ".join(str(t or "") for t in entrada.novas or [])))):
         return
     saida.fatos_novos[:] = [f for f in saida.fatos_novos if f not in novos]
     if entrada.fatos.get("vinculo_na_data") not in (None, ""):
@@ -9818,7 +9946,7 @@ def _vinculo_sem_confirmacao(entrada: Entrada, saida: Saida) -> None:
     else:
         saida.fatos_depois.pop("vinculo_na_data", None)
     saida.eventos.append(_evento("vinculo_sem_confirmacao", "info", "lawchat",
-                                 "O lead disse onde trabalhava, mas não que era de carteira assinada: o vínculo não foi "
+                                 "O lead não disse que era de carteira assinada na data do acidente: o vínculo não foi "
                                  "gravado como CLT."))
 
 
@@ -9959,8 +10087,13 @@ _NOMEIA_O_AA = re.compile(r"\bauxilio[ -]?(?:de |do )?acidente\b|\bb ?(?:36|94)\
 _ERA_AUXILIO_DOENCA = re.compile(
     r"\bauxilio ?doenca\b|\bauxilio (?:por |de |da )?(?:incapa\w*|enfermidade)\b|\b(?:voltei|retornei) (?:a |ao |pra |para )?(?:o )?"
     r"trabalh\w*|\b(?:fiquei|tava|estava|tive) (?:\w+ ){0,2}(?:afastad\w*|encostad\w*)|\b(?:dois|duas|tres|quatro|cinco|seis|\d{1,2}) "
-    r"mes(?:es)?\b.{0,30}\b(?:afastad\w*|encostad\w*)|\bapos a cirurgia\b|\bso (?:recebi )?(?:durante|enquanto|no periodo)\b|"
+    r"mes(?:es)?\b.{0,30}\b(?:afastad\w*|encostad\w*)|\bapo(?:s|is) a cirurgia\b|\bso (?:recebi )?(?:durante|enquanto|no periodo)\b|"
     r"\bnao recebo (?:mais )?(?:nada|hoje)\b")
+
+
+_SIM_RECEBO = re.compile(r"^sim\b|(?<!nao )\b(?:ja recebo|recebo (?:sim|esse|ele)|e esse mesmo)\b")
+_DUVIDA_DE_DATA_OU_VALOR = re.compile(
+    r"\bnao (?:sei|lembro|me lembro|recordo|tenho (?:\w+ )?certeza) (?!se\b)(?:\w+ ){0,3}?(?:quando|desde|valor|data|quantos?)\b")
 
 
 def _ja_recebe_era_auxilio_doenca(entrada: Entrada, saida: Saida) -> None:
@@ -9975,7 +10108,13 @@ def _ja_recebe_era_auxilio_doenca(entrada: Entrada, saida: Saida) -> None:
            and not re.search(r"\bdireito\b", f) for f in antes + novas):
         return
     fala = " ".join(novas)
-    if not _ERA_AUXILIO_DOENCA.search(fala):
+    # 20/12: a dúvida também não confirma quando foi a própria IA que perguntou, sem a marca da confirmação pendente.
+    pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
+    # "Sim, recebo, só não lembro desde quando": a dúvida é da data ou do valor, não do benefício.
+    duvida = _DUVIDA_DE_DATA_OU_VALOR.sub(" ", fala) if _SIM_RECEBO.search(fala) else fala
+    em_duvida = bool(str(entrada.fatos.get("ja_recebe_auxilio_acidente") or "") != "sim" and _NAO_TEM_CERTEZA.search(duvida)
+                     and _NOMEIA_O_AA.search(pergunta) and re.search(r"\breceb\w*", pergunta) and not _confirmou_que_recebe_aa(entrada))
+    if not em_duvida and not _ERA_AUXILIO_DOENCA.search(fala):
         return
     saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "ja_recebe_auxilio_acidente"]
     if str(entrada.fatos.get("ja_recebe_auxilio_acidente") or "") == "sim":
@@ -9984,6 +10123,7 @@ def _ja_recebe_era_auxilio_doenca(entrada: Entrada, saida: Saida) -> None:
     else:
         saida.fatos_depois.pop("ja_recebe_auxilio_acidente", None)
     saida.eventos.append(_evento("ja_recebe_era_auxilio_doenca", "info", "lead",
+                                 "O lead ficou em dúvida se o que recebe é o auxílio-acidente: dúvida não desqualifica." if em_duvida else
                                  "O lead falou do auxílio-doença que recebeu afastado, não do auxílio-acidente: não desqualifica.",
                                  trecho=fala[:160]))
 
@@ -11969,7 +12109,7 @@ def _causa_nao_confirmada(entrada: Entrada) -> bool:
             resposta += " " + t
         elif resposta:
             break
-    if not _NAO_CONFIRMA_A_CAUSA.search(resposta.strip()):
+    if not _NAO_CONFIRMA_A_CAUSA.search(resposta.strip()) or _confirmou_a_causa(entrada):
         return False
     falas = " ".join(t for autor, t in conversa if autor == "lead")
     nega = bool(_NEGA_ACIDENTE.search(falas))
@@ -13861,7 +14001,24 @@ def _presume_o_que_o_lead_nao_disse(entrada: Entrada, textos: list[str]) -> str 
 _DOENCA_SEM_LIGACAO = re.compile(r"\b(?:infart\w*|avc|derrame|coracao|cardiac\w*|valvula|marca ?passo|cancer|tumor\w*|"
                                  r"leucemia|cisto\w*|rim|rins|renal|hemodialise|dialise)\b")
 _HOUVE_ACIDENTE = re.compile(r"\b(?:cai|caiu|queda|bati|bateu|batida|acident\w*|atropel\w*|cortei|corte|fratur\w*|quebr\w*|"
-                             r"torci|torceu|machuquei|esmag\w*|moto|carro|bicicleta|agress\w*|estalo|levantando peso)\b")
+                             r"torci|torceu|machuquei|esmag\w*|moto|carro|bicicleta|agress\w*|estalo|levantando peso|"
+                             # 20/12: sem o nome do benefício valendo de relato, a lesão dita de outro jeito precisa contar.
+                             r"les(?:ao|oes|ion\w*)|ligamentos?|menisco|pinos?|parafusos?|placas?(?! (?:de gordura|nas? (?:arteria|veia)))|"
+                             r"prens\w*|imprens\w*|tiro|facada|queimadur\w*|me queimei|amput\w*|choque eletrico|levei (?:um )?choque|"
+                             r"capot\w*|colid\w*|colis\w*|escorreg\w*|perd(?:i|eu) (?:\w+ ){0,3}(?:dedos?|maos?|pes?|bracos?|pernas?|olhos?)|"
+                             r"(?:fazendo|fiz|por|de) (?:um |muito )?esforco|esforco repetitivo|"
+                             r"(?:peg|carreg|levant)(?:ava|ando) (?:\w+ )?(?:peso|sacos?|caixas?)|"
+                             r"tomb(?:o|ei|ou)|machuc\w*|desloquei|deslocou (?:o|a)|deslocad\w*|fur(?:ei|ou)|decep\w*|coice|mordid\w*|"
+                             r"mordeu|queim(?:ei|ou)|bateram|pancada|estilhac\w*|"
+                             # "rompeu o aneurisma", "estourou uma veia" é doença.
+                             r"(?:romp|estour)\w*(?! (?:\w+ )?(?:aneurisma|veias?|arterias?|vasos?))|"
+                             r"(?:maquina|empilhadeira|serra|prensa|trator|portao|porta) (?:\w+ ){0,2}(?:pegou|passou|prensou|puxou))\b")
+# Auditoria de 20/12 (435c1409, c7d8f895, 5e2b2e30): "Vi o anúncio sobre o auxílio-acidente" contava como relato de acidente
+# e desligava a regra da doença em quase todo lead de anúncio. O nome do benefício e o "não tem acidente" não são relato;
+# "não foi acidente de trabalho" não nega que houve outro acidente.
+_BENEFICIO_OU_NEGACAO_DO_ACIDENTE = re.compile(
+    r"\bauxilio (?:do |de |por )?acident\w*|"
+    r"\bnao (?:foi|teve|tive|tem|houve|sofri|e|era) (?:\w+ ){0,2}?acidentes?\b(?! (?:de|do) (?:trabalho|percurso|trajeto|transito))")
 ORIENTACAO_DOENCA_SEM_ACIDENTE = (
     "Pelo que o lead contou, é um problema de saúde (coração, AVC, câncer ou doença sem ligação com o trabalho) e não "
     "um acidente: pelo roteiro isso não é Auxílio-Acidente. Não passe para o Closer nem diga que pode ajudar neste "
@@ -13911,10 +14068,85 @@ def _diz_que_ja_tem_dado(saida: Saida, textos: list[str]) -> str | None:
     return None
 
 
+# O lead liga o problema ao trabalho (conta como acidente, regra do dono). "Não veio do trabalho", "não sei se foi" não ligam.
+_LIGOU_AO_TRABALHO = re.compile(
+    r"\b(?:(?:devido|por causa|por conta|causad\w*|em razao|decorrente) (?:a|ao|o|do|de|pelo|no) (?:\w+ )?(?:trabalho|servico)|"
+    r"(?:foi|veio|vem) (?:do|pelo) (?:meu )?(?:trabalho|servico)|(?:acidente|doenca) (?:de|do|no) trabalho)\b(?! nao\b)|"
+    r"(?<!nao tenho )(?<!nao tem )\bcat\b")
+# Só na resposta a "veio do trabalho?": "É do trabalho sim", "do trabalho", "foi no serviço".
+_RESPONDEU_DO_TRABALHO = re.compile(
+    r"(?:\b(?:foi|e|era) |^)(?:do|no|pelo) (?:meu )?(?:trabalho|servico)\b(?! nao\b)|\bfoi (?:jog|trabalh|corr|carreg|levant|peg|desc|"
+    r"sub|ca|and|dirig|faz|mex|pul|brinc|limp|cort)(?:a|e|i)ndo\b")
+_NEGACAO_ANTES = re.compile(
+    r"\b(?:nao|nunca|nem|sera|talvez|se)(?: (?:foi|e|era|veio|vem|teve|tive|houve|sofri|tem|acho|acredito|creio|sei|disse|falou|"
+    r"lembro|bem|um|nada|isso|ele|ela|eu|o|medico|que|se|relacao|ligacao))*$")
+_ABRE_A_RESPOSTA = r"^(?:(?:bom dia|boa (?:tarde|noite)|oi|ola|olha|entao|ah|eu|acho que|o medico|ele|ela|falou|disse) (?:que )?)*"
+_SEM_DOENCA_DEPOIS = rf"(?! (?:\w+ ){{0,3}}(?:{_DOENCA_SEM_LIGACAO.pattern}))"
+_SIM_A_CAUSA = re.compile(
+    rf"{_ABRE_A_RESPOSTA}(?:(?:s|ss|sim|aham|uhum|positivo|com certeza|claro|exato|correto)\b(?! (?:que )?nao\b)|isso\b(?!.{{0,30}}\bnao\b)|"
+    r"(?:teve|tive|houve|veio|foi (?:sim|d[oe]|no|na|pel[oa]|por))\b(?! (?:\w+ )?nao\b)"
+    rf"(?! (?:\w+ )?(?:nada|repente|nascenca|idade|familia)\b)){_SEM_DOENCA_DEPOIS}|"
+    r"(?<!nao )\b(?:houve|teve|tive|tem|foi|veio|falou|disse|disseram) (?:que )?sim\b")
+_DESDIZ_A_CAUSA = re.compile(r"\bnao (?:foi|veio|e|era|teve|tive|houve|sofri)\b.{0,25}\b(?:acidente|queda|trabalho|servico)\b")
+
+
+def _casa_sem_negacao(padrao: re.Pattern[str], texto: str) -> bool:
+    return any(not _NEGACAO_ANTES.search(texto[:m.start()].strip()) for m in padrao.finditer(texto))
+
+
+def _ligou_ao_trabalho(texto: Any) -> bool:
+    return any(_casa_sem_negacao(_LIGOU_AO_TRABALHO, _BENEFICIO_OU_NEGACAO_DO_ACIDENTE.sub(" ", o)) for o in _oracoes(texto))
+
+
+def _confirmou_a_causa(entrada: Entrada) -> bool:
+    """A IA perguntou se houve acidente ou se veio do trabalho e o lead disse que sim, em qualquer ponto da resposta ("O
+    médico disse que foi do trabalho", "Sim, mas não tenho laudo")."""
+    perguntou = False
+    for m in [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]:
+        texto = str(m.get("texto") or "")
+        if m.get("autor") == "lead":
+            fala = _so_a_fala_do_lead(texto)
+            if perguntou and (_ligou_ao_trabalho(texto) or any(_casa_sem_negacao(_RESPONDEU_DO_TRABALHO, o) for o in _oracoes(texto))
+                              or (_SIM_A_CAUSA.search(fala) and not _DESDIZ_A_CAUSA.search(fala))):
+                return True
+        elif "?" in texto:
+            perguntou = any(_PERGUNTOU_A_CAUSA.search(q) or _PERGUNTA_SE_HOUVE_ACIDENTE.search(q)
+                            for q in map(normalizar_texto, _PERGUNTA.findall(texto)))
+    return False
+
+
 def _doenca_sem_acidente(entrada: Entrada) -> bool:
-    falas = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico or []
-                                       if m.get("autor") == "lead"] + list(entrada.novas or [])))
-    return bool(_DOENCA_SEM_LIGACAO.search(falas)) and not _HOUVE_ACIDENTE.search(falas)
+    brutas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
+    falas = normalizar_texto(" ".join(brutas))
+    if not _DOENCA_SEM_LIGACAO.search(falas) or _confirmou_a_causa(entrada) or any(map(_ligou_ao_trabalho, brutas)):
+        return False
+    return not _HOUVE_ACIDENTE.search(_BENEFICIO_OU_NEGACAO_DO_ACIDENTE.sub(" ", falas))
+
+
+MARCA_RECUSA_DO_TRABALHO = "_recusa_do_trabalho_segurada"
+# Motivos do roteiro que nem sempre viram fato no mesmo turno: com um deles dito pelo lead, a recusa da IA está certa.
+_DISSE_MOTIVO_DE_RECUSA = re.compile(
+    r"(?<!nao sou )(?<!nao era )\b(?:estatutari\w*|concursad\w*|comissionad\w*|servidora? (?:efetiv\w*|municipal|estadual|federal))\b|"
+    r"\bregime proprio\b|\bcargo de confianca\b|\bera (?:crianca|menor de idade)\b|\b(?:eu )?nao trabalhava\b|"
+    r"\btinha (?:[1-9]|1[0-3]) anos\b(?! de\b)")
+
+
+def _recusa_doenca_do_trabalho(entrada: Entrada, produto: Any, saida: Saida) -> bool:
+    """Auxílio-Acidente: o lead ligou o problema ao trabalho (isso conta) e não há motivo de recusa nos fatos, nem dele
+    próprio (desistiu, nunca teve carteira, servidor, criança na época)."""
+    from app.cerebro import catalogo
+
+    fatos = saida.fatos_depois
+    if _familia(produto) != "auxilio_acidente" or fatos.get(MARCA_RECUSA_DO_TRABALHO) or fatos.get(MARCA_SEM_CARTEIRA_ANTES) \
+            or catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, fatos) \
+            or str(fatos.get("sequela") or "") == "nao" or str(fatos.get("vinculo_na_data") or "").startswith("servidor") \
+            or _doenca_sem_acidente(entrada) or _causa_nao_confirmada(entrada) or _recusou_ou_vai_pensar(entrada):
+        return False
+    brutas = [m.get("texto") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
+    falas = list(map(_so_a_fala_do_lead, brutas))
+    if any(p.search(f) for f in falas for p in (_DISSE_MOTIVO_DE_RECUSA, _E_SERVIDOR, _CRIANCA)):
+        return False
+    return any(map(_ligou_ao_trabalho, brutas))
 
 
 ORIENTACAO_MOTIVO_NA_PASSAGEM = (

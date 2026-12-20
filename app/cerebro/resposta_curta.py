@@ -120,6 +120,25 @@ DEPOIS_DA_SAIDA = _re(r"\bdepois (?:disso|d[ea]ssa?|daquel[ea]|de (?:ter )?sair|
 # 20/12: "sua última carteira assinada antes do acidente terminou em março de 2012, é isso?" + "Sim" também não é.
 _NAO_E_DO_VINCULO = _re(_DURACAO.pattern + "|" + _SOBRE_VALOR.pattern + r"|\bultima (?:vez|carteira)\b|"
                         + DEPOIS_DA_SAIDA.pattern)
+# Auditoria de 20/12 (2a069e09): "Antes desse acidente, você já tinha trabalhado com carteira assinada?" + "Sim" virava
+# vinculo_na_data = clt e o Período de Graça acabava sem a conta. É carteira em algum momento ANTES, não na data do acidente.
+_CARTEIRA = r"\b(?:carteira|clt|registrad\w*|fichad\w*)\b"
+_CARTEIRA_ANTES = _re(rf"\b(?:(?:tinha|havia) trabalhado|chegou a (?:trabalhar|ter))\b.*{_CARTEIRA}|"
+                      rf"\bantes d(?:o|esse|este) acidente\b.{{0,40}}\b(?:trabalhou|teve)\b.*{_CARTEIRA}|"
+                      rf"\b(?:trabalhou|teve)\b.*{_CARTEIRA}.*\bantes d(?:o|esse|este) acidente\b")
+# "Na época OU antes?", "quando foi a última vez?": o sim ou o não a estas não diz nem uma coisa nem outra.
+_CARTEIRA_SEM_RESPOSTA_CURTA = _re(r"\bultim(?:a vez|o emprego)\b|\bou\b.{0,60}\bantes\b")
+# "Um pouco antes do acidente", "nos 12 meses antes": o "não" é só desse período, não é "nunca teve carteira".
+_CARTEIRA_PERTO = _re(r"\b(?:pouco|logo) antes\b|\b(?:\d+|doze) meses\b|\bultim[oa]s\b")
+_CARTEIRA_NA_DATA = _re(r"\b(?:na|naquela) (?:epoca|data)\b|\bno (?:dia|momento)\b|\bquando\b|\bou\b|\bmeses anteriores\b")
+
+
+def carteira_de_outro_tempo(pergunta_normal: str) -> bool:
+    """A pergunta fala de carteira assinada, mas não da data do acidente: "sim" não é vinculo_na_data = clt."""
+    return bool(_CARTEIRA_SEM_RESPOSTA_CURTA.search(pergunta_normal) or (
+        _CARTEIRA_ANTES.search(pergunta_normal) and not _CARTEIRA_NA_DATA.search(pergunta_normal)))
+
+
 # Ordem importa: a primeira regra que casa com a pergunta decide (as mais específicas primeiro).
 REGRAS: tuple[_Regra, ...] = (
     # Salário-Maternidade (só valem onde estes fatos estão no esquema). "Já recebeu o salário-maternidade por este
@@ -162,10 +181,14 @@ REGRAS: tuple[_Regra, ...] = (
     _Regra("contribuiu_por_conta_propria",
            _re(r"\b(?:carne|contribuiu|contribuindo|recolheu|recolhia|pagou o inss|pagava o inss|pagou inss|"
                r"pagando o inss)\b")),
+    _Regra("ja_foi_clt", _re(rf"^(?=.*(?:{_CARTEIRA_PERTO.pattern}))(?=.*(?:{_CARTEIRA_ANTES.pattern}))"), valores={"sim": "sim"},
+           nao_se=_re(_CARTEIRA_NA_DATA.pattern + "|" + _CARTEIRA_SEM_RESPOSTA_CURTA.pattern)),
+    _Regra("ja_foi_clt", _CARTEIRA_ANTES,
+           nao_se=_re(_CARTEIRA_NA_DATA.pattern + "|" + _CARTEIRA_SEM_RESPOSTA_CURTA.pattern + "|" + _DURACAO.pattern)),
     _Regra("ja_foi_clt", _re(r"\b(?:alguma vez|ja trabalhou|ja teve)\b.*\b(?:carteira|clt|registrad\w*|fichad\w*)\b"),
            nao_se=DEPOIS_DA_SAIDA),
     _Regra("vinculo_na_data", _re(r"\b(?:carteira assinada|clt|registrad\w*|fichad\w*)\b"), valores={"sim": "clt"},
-           nao_se=_NAO_E_DO_VINCULO),
+           nao_se=_re(_NAO_E_DO_VINCULO.pattern + "|" + _CARTEIRA_SEM_RESPOSTA_CURTA.pattern)),
     _Regra("vinculo_na_data", _re(r"\b(?:mei|autonom\w*|contribuinte individual|por conta propria)\b"),
            valores={"sim": "mei_autonomo_ci"}, nao_se=_NAO_E_DO_VINCULO),
     _Regra("vinculo_na_data",
