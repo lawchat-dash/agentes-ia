@@ -1290,7 +1290,7 @@ class Executor:
             await self._enfileirar(contexto, "enviar_mensagem", f"{chave_versao}:midia:{i}", {"url_arquivo": url},
                                    minutos=espera)
             espera += 0.5 if re.search(r"\.(?:mp4|mov|webm|m4v|3gp)(?:\?|$)", url, re.I) else 0.05
-        chave_texto = "nova_versao" if (reserva.versao or 1) > 1 else ("link_com_midia" if midias else "link")
+        chave_texto = "nova_versao" if (reserva.versao or 1) > 1 else ("link_com_midia" if midias and not cdados.mensagem_do_escritorio(config, "link") else "link")
         texto = cdados.texto(config, chave_texto, link=link)
         if lead.get("id_sessao_helena"):
             await self._enfileirar(contexto, "enviar_mensagem", f"{chave_versao}:link", {"texto": texto},

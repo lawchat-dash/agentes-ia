@@ -590,12 +590,39 @@ def pedir_correcao(erros: list[CampoInvalido]) -> str:
 
 def texto(config: dict[str, Any], chave: str, **valores: Any) -> str:
     """Texto ao lead: o do escritório (config.mensagens) ou o padrão."""
-    modelo = ((config or {}).get("mensagens") or {}).get(chave) or TEXTOS[chave]
+    modelo = mensagem_do_escritorio(config, chave) or TEXTOS[chave]
     try:
-        return modelo.format(**valores)
-    except (KeyError, IndexError):
+        pronto = modelo.format(**valores)
+    except (KeyError, IndexError, ValueError, AttributeError):   # ValueError: chave solta "{" (a geração ficava parada)
         return TEXTOS[chave].format(**valores)
+    link = str(valores.get("link") or "")
+    if link and "{link}" in TEXTOS[chave] and link not in pronto:
+        pronto = f"{pronto.rstrip()}\n{link}"    # o escritório esqueceu o {link}: o lead não pode ficar sem ele
+    return pronto
 
+
+def mensagem_do_escritorio(config: dict[str, Any], chave: str) -> str | None:
+    """O texto que o escritório escreveu para esta mensagem; None = usa o padrão (vazio ou igual ao padrão)."""
+    modelo = str(((config or {}).get("mensagens") or {}).get(chave) or "").strip()
+    return modelo if modelo and modelo != TEXTOS[chave].strip() else None
+
+
+def problema_da_mensagem(chave: str, modelo: str) -> str | None:
+    """Por que o texto do escritório não pode ser salvo (dito a quem escreveu). None = pode."""
+    usadas = set(re.findall(r"\{([^{}]*)\}", modelo))
+    aceitas = set(re.findall(r"\{([^{}]*)\}", TEXTOS[chave]))
+    if estranhas := sorted(usadas - aceitas):
+        return f"não existe o campo {{{estranhas[0]}}} nesta mensagem" + (": use só {link}" if "link" in aceitas else "")
+    if re.search(r"[{}]", re.sub(r"\{[^{}]*\}", "", modelo)):
+        return "há uma chave { ou } sobrando"
+    if "link" in aceitas and "link" not in usadas:
+        return "falta o {link}, que é onde o link do contrato aparece"
+    return None
+
+
+# Como a tela Integrações > ZapSign chama cada mensagem.
+TITULOS = {"link": "Envio do link do contrato", "nova_versao": "Contrato atualizado", "lembrete": "Lembrete de assinatura",
+           "pos_assinatura": "Depois que o lead assina", "equipe_envia": "Quando a ZapSign recusa"}
 
 _TITULO_MIDIAS_DE_ASSINAR = re.compile(r"^#{1,6}\s*(?:primeira mensagem desta etapa|m[ií]dias de como assinar)\b",
                                        re.I | re.M)

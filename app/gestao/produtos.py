@@ -1034,6 +1034,10 @@ def juntar_config(antigo: dict[str, Any], novo: dict[str, Any]) -> dict[str, Any
     funcoes = {**antes, **(novo.get("funcoes") or {}),
                **{k: bool(antes[k]) for k in ("contrato_zapsign", "buscar_cep") if k in antes}}
     juntado = {**(antigo or {}), **novo, "funcoes": funcoes}
+    # A tela só manda as variáveis que preencheu ali (no Editar, nenhuma): as outras, gravadas pelos Dados do escritório
+    # (áreas, horário, apoio para laudo...), continuam. Antes, qualquer salvar apagava todas (20/12).
+    juntado["variables"] = {**((antigo or {}).get("variables") or {}),
+                            **{k: v for k, v in (novo.get("variables") or {}).items() if str(v or "").strip()}}
     # Os limites da busca que a aba Conhecimento grava (o Editar não tem esses campos) continuam.
     busca = {k: v for k, v in ((antigo or {}).get("conhecimento") or {}).items()
              if k in ("teto_documentos", "trechos_por_turno", "nota_minima")}

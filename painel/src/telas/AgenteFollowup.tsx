@@ -190,8 +190,8 @@ function eventosDaPrevia(c: Config, limites: Limites, base: Date, oficial: boole
     if (adiou) tags.push({ cls: "amb", t: `adiada: seria ${rotuloDia(alvo, base)} ${hhmm(alvo)}`, lua: true });
     if (limites.oferecer_parar && horas.length >= 2 && i === horas.length - 2) tags.push({ cls: "az", t: "oferece parar" });
     ev.push({ tipo: "envio", quando: d, titulo: `Tentativa ${i + 1}`, texto: `${tempoLegivel(h)} sem resposta · ${oficial && h >= 23 ? "mensagem aprovada" : nomeDaAbordagem(plano[i].codigo).toLowerCase()}`, tags });
-    if (limites.lead_parado_apos && i === limites.lead_parado_apos - 1) ev.push({ tipo: "equipe", quando: d, titulo: "A equipe recebe um aviso",
-      texto: "Lead parado. Vira tarefa se ninguém agir em 24 h.", tags: [] });
+    if (limites.lead_parado_apos && i === limites.lead_parado_apos - 1) ev.push({ tipo: "equipe", quando: d, titulo: "Lead marcado como parado",
+      texto: "Se ninguém responder em 24 h, ganha a etiqueta Nunca Respondeu.", tags: [] });
   });
   if (c.desistir.ativo && c.desistir.apos_horas >= 1) {
     const fim = new Date(ultima.getTime() + c.desistir.apos_horas * 36e5);
@@ -450,7 +450,7 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
                             : <span className="fu2-tag ia"><Sparkles size={12} />IA escreve</span>}
                           {max > 0 && i >= max && <span className="fu2-tag cz">só para quem já respondeu</span>}
                           {limites.oferecer_parar && totalPassos >= 2 && i === totalPassos - 2 && <span className="fu2-tag az"><Hand size={12} />oferece parar</span>}
-                          {limites.lead_parado_apos > 0 && i === limites.lead_parado_apos - 1 && <span className="fu2-tag amb"><BellRing size={12} />avisa a equipe</span>}
+                          {limites.lead_parado_apos > 0 && i === limites.lead_parado_apos - 1 && <span className="fu2-tag amb"><BellRing size={12} />lead parado</span>}
                         </div>
                       </div>
                       <div className="fu2-quando">
@@ -506,9 +506,9 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
                 </div>
                 <div className="fu2-regra">
                   <span className="fu2-chip ambar"><BellRing size={16} /></span>
-                  <div className="fu2-regra-corpo"><b>Avisar a equipe quando o lead parar</b><span className="aj">Depois de quantas tentativas sem resposta. 24 h depois, vira tarefa da equipe.</span>
-                    <Pilulas rotulo="Avisar a equipe depois de quantas tentativas" valor={limites.lead_parado_apos}
-                      opcoes={[{ v: 0, t: "Não avisar" }, ...Array.from({ length: Math.max(totalPassos, limites.lead_parado_apos, 1) }, (_, k) => ({ v: k + 1, t: `${k + 1}` }))]}
+                  <div className="fu2-regra-corpo"><b>Marcar o lead que parou</b><span className="aj">Depois de quantas tentativas sem resposta. 24 h depois, o lead ganha a etiqueta Nunca Respondeu.</span>
+                    <Pilulas rotulo="Marcar o lead depois de quantas tentativas" valor={limites.lead_parado_apos}
+                      opcoes={[{ v: 0, t: "Não marcar" }, ...Array.from({ length: Math.max(totalPassos, limites.lead_parado_apos, 1) }, (_, k) => ({ v: k + 1, t: `${k + 1}` }))]}
                       aoMudar={(v) => mudarLimites({ lead_parado_apos: v })} /></div>
                 </div>
                 <div className="fu2-regra larga">

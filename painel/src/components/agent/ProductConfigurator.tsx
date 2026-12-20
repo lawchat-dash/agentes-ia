@@ -3758,6 +3758,11 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                     (respostas previsíveis e consistentes, sempre parecidas). Quanto <strong>mais alto</strong>, mais ele varia as palavras e soa
                     natural, porém aumenta a chance de fugir do roteiro e inventar coisas. A indicada para atendimento jurídico é <strong>0.5</strong>.
                   </p>
+                  {!/4\.1/.test(selectedModel) && (
+                    <p className="text-xs font-semibold text-[#b54708] mt-2">
+                      O modelo escolhido para este agente não usa este controle. Para mudar o jeito de falar, escreva no roteiro.
+                    </p>
+                  )}
                   <div className="mt-4">
                     <div style={{ ["--primary" as any]: hexToHsl(catC1) }}>
                       <Slider value={temperature} onValueChange={setTemperature} min={0} max={2} step={0.1} />

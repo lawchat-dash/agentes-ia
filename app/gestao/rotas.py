@@ -1348,7 +1348,19 @@ async def salvar_crm(dados: ConfigCrm, pedido: Request, ctx: Contexto = Depends(
     config: dict[str, Any] = {"id_painel": dados.id_painel, "titulo_painel": dados.titulo_painel}
     crm_antes = (antes or {}).get("config") or {}
     # Pela PRESENÇA da chave: com o mapa vazio ({}) gravado, voltar ao painel certo também precisa religar as colunas.
-    if "etapas_por_tipo" in crm_antes and str(crm_antes.get("id_painel") or "") != dados.id_painel:
+    if str(crm_antes.get("id_painel") or "") != dados.id_painel and "etapas_por_tipo" not in crm_antes:
+        # Primeira escolha: a tela promete ligar sozinha as colunas com o nome das etapas. Antes gravava só o painel, e a IA
+        # não mexia em card nenhum até alguém marcar as colunas (20/12). Sem a SDR reconhecida, a pessoa marca à mão.
+        from app.gestao import sincronizar_conta
+        try:
+            paineis = await _consulta_helena(pedido, ctx.escritorio(), "paineis", lambda h: h.paineis())
+        except HTTPException:
+            paineis = []      # a plataforma não respondeu: guarda o painel, como antes
+        painel = next((p for p in paineis if str(p.get("id")) == dados.id_painel), None)
+        mapa = sincronizar_conta.mapear_etapas(painel) if painel else {}
+        if mapa.get("SDR"):
+            config.update(etapas_por_tipo=mapa, etapas_sem_uso=[])
+    elif "etapas_por_tipo" in crm_antes and str(crm_antes.get("id_painel") or "") != dados.id_painel:
         # Outro painel: as colunas ligadas aos tipos eram do painel antigo, e a IA seguia mandando o card para elas. Liga as
         # do painel novo pelo nome (o mesmo palpite do onboarding); as que faltarem ficam para marcar em Primeiros passos.
         from app.gestao import sincronizar_conta
@@ -1546,6 +1558,9 @@ async def configurar_zapsign(dados: ConfigZapSign, pedido: Request, ctx: Context
         config["limite_versoes"] = dados.limite_versoes
     if dados.mensagens is not None:
         config["mensagens"] = {k: v.strip() for k, v in dados.mensagens.items() if k in cdados.TEXTOS and v.strip()}
+        for chave, texto in config["mensagens"].items():
+            if motivo := cdados.problema_da_mensagem(chave, texto):
+                raise HTTPException(400, f"Mensagem \"{cdados.TITULOS.get(chave, chave)}\": {motivo}.")
     if dados.lembretes is not None:
         horas = sorted({float(h) for h in dados.lembretes.get("horas") or [] if 0.5 <= float(h) <= 240})[:5]
         config["lembretes"] = {"ativo": bool(dados.lembretes.get("ativo", True)), "horas": horas}
