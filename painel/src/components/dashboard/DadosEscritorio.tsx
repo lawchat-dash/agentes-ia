@@ -52,7 +52,7 @@ export function useDados() {
   return { dados, erro, valores, setValores, naoTem, setNaoTem, salvar };
 }
 
-export const mensagemSalvo = (r: RespostaDados) => r.agentes_atualizados
+export const mensagemSalvo = (r: RespostaDados) => r.alertas?.length ? "Os outros dados foram salvos." : r.agentes_atualizados
   ? `Dados salvos e levados ${r.agentes_atualizados === 1 ? "ao agente" : `aos ${r.agentes_atualizados} agentes`} que você já tem.`
   : "Dados do escritório salvos.";
 
@@ -151,7 +151,7 @@ export function ModalDadosEscritorio({ aoFechar, aoSalvar }: { aoFechar: () => v
     const r = await gravar();
     avisar(mensagemSalvo(r));
     aoSalvar?.();
-    aoFechar();
+    if (!r.alertas?.length) aoFechar();   // campo recusado: continua aberto para corrigir
   });
   return (
     <Modal titulo="Dados do escritório" texto="Informações da firma aplicadas a todos os agentes." aoFechar={aoFechar} largura={760}

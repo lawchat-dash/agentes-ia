@@ -1347,7 +1347,8 @@ async def salvar_crm(dados: ConfigCrm, pedido: Request, ctx: Contexto = Depends(
     antes = await repo.integracao(ctx.escritorio(), "crm")
     config: dict[str, Any] = {"id_painel": dados.id_painel, "titulo_painel": dados.titulo_painel}
     crm_antes = (antes or {}).get("config") or {}
-    if crm_antes.get("etapas_por_tipo") and str(crm_antes.get("id_painel") or "") != dados.id_painel:
+    # Pela PRESENÇA da chave: com o mapa vazio ({}) gravado, voltar ao painel certo também precisa religar as colunas.
+    if "etapas_por_tipo" in crm_antes and str(crm_antes.get("id_painel") or "") != dados.id_painel:
         # Outro painel: as colunas ligadas aos tipos eram do painel antigo, e a IA seguia mandando o card para elas. Liga as
         # do painel novo pelo nome (o mesmo palpite do onboarding); as que faltarem ficam para marcar em Primeiros passos.
         from app.gestao import sincronizar_conta
@@ -1355,7 +1356,12 @@ async def salvar_crm(dados: ConfigCrm, pedido: Request, ctx: Contexto = Depends(
         painel = next((p for p in paineis if str(p.get("id")) == dados.id_painel), None)
         if not painel:
             raise HTTPException(404, "Painel não encontrado no CRM desta conta. Leia os painéis de novo.")
-        config.update(etapas_por_tipo=sincronizar_conta.mapear_etapas(painel), etapas_sem_uso=[])
+        mapa = sincronizar_conta.mapear_etapas(painel)
+        if not mapa and crm_antes["etapas_por_tipo"]:
+            raise HTTPException(400, f"Nenhuma coluna do painel \"{painel.get('titulo') or dados.titulo_painel or dados.id_painel}\" "
+                                     "foi reconhecida como etapa da IA (SDR, Comercial, Contrato...). O painel atual continua em uso. "
+                                     "Para usar este, dê às colunas o nome das etapas ou ligue cada uma em Primeiros passos › Criar o CRM.")
+        config.update(etapas_por_tipo=mapa, etapas_sem_uso=[])
         await sincronizar_conta.salvar_dados_helena(repo.pool, ctx.escritorio(), ids={
             "id_painel": dados.id_painel, "etapas_por_tipo": config["etapas_por_tipo"]})
     integracao = await repo.salvar_integracao(ctx.escritorio(), "crm", situacao="ok", config=config)

@@ -153,6 +153,35 @@ async def test_trocar_o_painel_do_crm_nao_deixa_as_colunas_do_antigo(ambiente): 
     assert r.json()["config"]["etapas_por_tipo"] == {"SDR": "s1", "COMERCIAL": "s2"}
 
 
+async def test_painel_do_crm_sem_coluna_reconhecida_e_recusado(ambiente, monkeypatch):  # noqa: F811
+    from app.canal import helena_conta
+    cliente, _simulada, email_admin, banco = ambiente
+    certo = {"id": "A", "titulo": "Comercial IA", "tipo": "SALE", "etapas": [{"id": "s1", "titulo": "SDR"}, {"id": "s2", "titulo": "Comercial"}]}
+    sem = {"id": "B", "titulo": "Financeiro", "tipo": "SALE", "etapas": [{"id": "x1", "titulo": "Boletos"}]}
+
+    async def paineis(self):
+        return [certo, sem]
+    monkeypatch.setattr(helena_conta.HelenaConta, "paineis", paineis)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    esc, h, _zapi, _oficial = await _escritorio(cliente, banco._pool, "Sem coluna", "token-bom-" + uuid.uuid4().hex[:8])
+    await banco._pool.execute(
+        """insert into agentesia_integracoes (id_escritorio, tipo, situacao, config) values ($1::uuid, 'crm', 'ok',
+           '{"id_painel": "A", "etapas_por_tipo": {"SDR": "s1", "COMERCIAL": "s2"}}')""", esc)
+
+    async def config():
+        return (await cliente.get("/api/integracoes", headers=h)).json()["integracoes"]["crm"]["config"]
+    # A -> B sem colunas: recusa com aviso e o A continua inteiro.
+    r = await cliente.put("/api/integracoes/crm", headers=h, json={"id_painel": "B", "titulo_painel": "Financeiro"})
+    assert r.status_code == 400 and "Financeiro" in r.json()["detail"] and "continua em uso" in r.json()["detail"]
+    assert await config() == {"id_painel": "A", "etapas_por_tipo": {"SDR": "s1", "COMERCIAL": "s2"}}
+    # Conta que já tinha ficado no B com o mapa vazio: voltar ao A religa.
+    await banco._pool.execute(
+        """update agentesia_integracoes set config = '{"id_painel": "B", "etapas_por_tipo": {}}' where id_escritorio = $1::uuid and tipo = 'crm'""", esc)
+    r = await cliente.put("/api/integracoes/crm", headers=h, json={"id_painel": "A", "titulo_painel": "Comercial IA"})
+    assert r.status_code == 200, r.text
+    assert (await config())["id_painel"] == "A" and (await config())["etapas_por_tipo"] == {"SDR": "s1", "COMERCIAL": "s2"}
+
+
 async def test_numero_de_teste_invalido_nao_deixa_agente_criado(ambiente):  # noqa: F811
     cliente, _simulada, email_admin, banco = ambiente
     await _entrar(cliente, email_admin, "senha-admin-123")

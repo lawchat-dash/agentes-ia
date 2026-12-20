@@ -42,6 +42,17 @@ export function escolherEscritorio(id: string | null): void {
   }
 }
 
+/**
+ * Endereço de uma tela do painel para abrir em ABA NOVA. Com noopener a aba nova não herda o sessionStorage e abria na
+ * última conta usada (localStorage), não na desta aba: a conta vai na URL (a sessão lê ?escritorio= e limpa o endereço).
+ */
+export function rotaEmNovaAba(rota: string): string {
+  const conta = escritorioEscolhido();
+  if (!conta) return rota;
+  const [caminho, ancora] = rota.split("#");
+  return `${caminho}${caminho.includes("?") ? "&" : "?"}escritorio=${encodeURIComponent(conta)}${ancora ? `#${ancora}` : ""}`;
+}
+
 const CHAVE_VISAO = "agentesia_visao";
 export type Visao = "lawchat" | "gestor" | "atendente";
 

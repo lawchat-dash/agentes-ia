@@ -233,12 +233,16 @@ async def salvar_dados(dados: DadosEscritorio, pedido: Request, ctx: Contexto = 
     limpos = {k: " ".join(str(v).split())[:MAX_CAMPO] for k, v in dados.valores.items()
               if v and str(v).strip() and k not in nao_tem}
     alertas = [{"campo": k, "motivo": motivo} for k, v in limpos.items() if (motivo := motivo_do_dado_invalido(k, v))]
-    for alerta in alertas:
-        limpos.pop(alerta["campo"], None)          # o campo recusado não é salvo (nem chega ao lead)
-    if not limpos.get("nome"):
-        raise HTTPException(400, "Preencha pelo menos o nome do escritório.")
     repo = _repo(pedido)
     antes = await ler_dados(repo.pool, ctx.escritorio(), com_agentes=False)   # só o que a tela gravou
+    for alerta in alertas:
+        # O campo recusado não é salvo (nem chega ao lead); o valor bom que já estava salvo continua, aqui e nos agentes.
+        campo = alerta["campo"]
+        limpos.pop(campo, None)
+        if antes.get(campo) and not motivo_do_dado_invalido(campo, antes[campo]):
+            limpos[campo] = antes[campo]
+    if not limpos.get("nome"):
+        raise HTTPException(400, "Preencha pelo menos o nome do escritório.")
     await repo.pool.execute(
         """update agentesia_escritorios
               set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('dados_escritorio', $2::jsonb,

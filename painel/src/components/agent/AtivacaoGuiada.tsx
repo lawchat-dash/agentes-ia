@@ -5,7 +5,7 @@ import { DemoAnimada } from "@/components/common/DemoAnimada";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Bell, Check, Clock, Copy, Download, ExternalLink, FileText, Loader2, MessageCircle, RefreshCw, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { api, enviar, formatarTelefone } from "@/api";
+import { api, enviar, formatarTelefone, rotaEmNovaAba } from "@/api";
 import { AudiosDoBeneficioEmbutido, type SairDoRoteiro } from "@/components/roteiro/AudiosDoBeneficio";
 import type { EscolhaDoProduto, ResultadoUsarVoz } from "@/components/roteiro/tipos";
 import { campoDoServidor, conectarAvisoAssinatura, useProdutoContrato, useZapsign, useZapsignAccount,
@@ -214,7 +214,7 @@ export function GuiaIdentidade({ nome, aoNome, numeros, numero, aoNumero, buscan
           </div>
         )}
         {numeros.length > 0 && (
-          <p className="id6-outro">Quer usar outro número? <button type="button" onClick={() => window.open("/minha-conta/canais", "_blank", "noopener")}>Conecte em Canais</button> e depois{" "}
+          <p className="id6-outro">Quer usar outro número? <button type="button" onClick={() => window.open(rotaEmNovaAba("/minha-conta/canais"), "_blank", "noopener")}>Conecte em Canais</button> e depois{" "}
             <button type="button" onClick={aoBuscar}>{buscando ? "buscando…" : "busque de novo"}</button>.{livres.length === 0 ? " Todos os números já estão com outro agente." : ""}</p>
         )}
       </div></section>
