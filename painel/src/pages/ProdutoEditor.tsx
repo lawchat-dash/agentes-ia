@@ -28,7 +28,10 @@ const mapModelId = (s: any): string | undefined => {
  */
 const ProdutoEditor = () => {
   const { id } = useParams();
-  const { data: product, isLoading } = useProduct(id);
+  // Espera a busca DESTA abertura: com a cópia de uma visita anterior (guardada por 30 min) o editor abria com o conteúdo
+  // velho e, ao salvar, apagava o que foi mudado depois em outra tela (FAQ da aba Conhecimento, Dados do escritório...).
+  const { data: product, isFetchedAfterMount, error: erroProduto } = useProduct(id);
+  const isLoading = !isFetchedAfterMount;
   const { data: catalogAgents, isLoading: catalogLoading } = useProductTemplateAgents(
     (product as any)?.source_template_id,
   );
@@ -211,9 +214,10 @@ const ProdutoEditor = () => {
   // editData também fica congelado: o wizard usa só os valores iniciais.
   const prontoRef = useRef<ProductConfiguratorEditData | null>(null);
   if (prontoRef.current && prontoRef.current.groupId !== id) prontoRef.current = null; // trocou de produto
-  if (!prontoRef.current && editData && !isLoading && !catalogLoading && !frasesLoading) prontoRef.current = editData;
+  if (!prontoRef.current && editData && !isLoading && !erroProduto && !catalogLoading && !frasesLoading) prontoRef.current = editData;
   const dadosEditor = prontoRef.current;
 
+  if (!dadosEditor && erroProduto) return <div className="p-8">Não deu para abrir o produto: {(erroProduto as Error).message} <Link to="/meus-produtos" className="text-primary">Voltar</Link></div>;
   if (!dadosEditor && (isLoading || catalogLoading || frasesLoading)) return <div className="grid place-items-center py-20"><Loader2 className="size-8 text-primary animate-spin" /></div>;
 
   // Rascunho nunca ativado (sem agente) NÃO pode ser editado — o Passo 3 ficaria sem etapas e o

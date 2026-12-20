@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CalendarClock, Check, ChevronLeft, ChevronRight, Clock, FileText, Image as ImageIcon, Library, ListOrdered, Mic, Paperclip, Pause, Play, Plus, RefreshCw, Search, Send, ShieldCheck, Trash2, Type, Video, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, enviar, escritorioEscolhido, formatarTelefone } from "../api";
@@ -223,6 +223,8 @@ function EditorConteudo({ valor, aoMudar, tipoCanal, modelosOficiais, modelosPro
 }) {
   const [subindo, setSubindo] = useState(false);
   const { executar } = useAcao();
+  const agora = useRef(valor);          // o valor de quando o envio termina: a legenda digitada enquanto subia se perdia
+  agora.current = valor;
   // No painel não há atendimento aberto (nem janela de 24 h): no número oficial só modelo aprovado (dono, 16/12).
   const tipos: Tipo[] = tipoCanal === "oficial" ? ["modelo_oficial"] : ["texto", "audio", "imagem", "video", "documento"];
   const [biblioteca, setBiblioteca] = useState(false);
@@ -230,7 +232,7 @@ function EditorConteudo({ valor, aoMudar, tipoCanal, modelosOficiais, modelosPro
     setSubindo(true);
     try {
       const r = await subirArquivo(f, f.name);
-      aoMudar({ ...valor, tipo: tipos.includes(r.tipo) ? r.tipo : valor.tipo, midia_url: r.midia_url, midia_nome: r.midia_nome });
+      aoMudar({ ...agora.current, tipo: tipos.includes(r.tipo) ? r.tipo : agora.current.tipo, midia_url: r.midia_url, midia_nome: r.midia_nome });
     } finally { setSubindo(false); }
   });
   const modelo = modelosOficiais.find((m) => m.id === valor.id_modelo_oficial);
@@ -244,7 +246,9 @@ function EditorConteudo({ valor, aoMudar, tipoCanal, modelosOficiais, modelosPro
         <div className="field">
           <select value={valor.id_modelo_oficial ?? ""} onChange={(e) => {
             const m = modelosOficiais.find((x) => x.id === e.target.value);
-            aoMudar({ ...valor, id_modelo_oficial: m?.id ?? null, nome_modelo_oficial: m?.nome ?? null, texto: m?.texto ?? null, parametros: {} });
+            aoMudar({ ...valor, id_modelo_oficial: m?.id ?? null, nome_modelo_oficial: m?.nome ?? null, texto: m?.texto ?? null,
+              // O "{nome}" que aparece no campo vai junto: só mostrado, a mensagem saía sem a variável e a Meta recusava.
+              parametros: Object.fromEntries((m?.parametros ?? []).map((p) => [p, /nome/i.test(p) ? "{nome}" : ""])) });
           }}>
             <option value="">{modelosOficiais.length ? "Escolha o modelo aprovado…" : "Nenhum modelo aprovado neste número"}</option>
             {modelosOficiais.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
@@ -600,7 +604,7 @@ function EditorSequencia({ sequencia, canais, janelaPadrao, aoFechar, aoSalvar }
   const [idCanal, setIdCanal] = useState<string>(sequencia?.id_canal_helena ?? (tipoCanal === "oficial" ? doTipo("oficial")[0]?.id ?? "" : ""));
   const { proprios, oficiais } = useModelos(tipoCanal === "oficial" ? idCanal || null : null, tipoCanal);
   const { ocupado, executar } = useAcao();
-  const mudarPasso = (i: number, p: Passo) => setPassos(passos.map((x, j) => (j === i ? p : x)));
+  const mudarPasso = (i: number, p: Passo) => setPassos((ps) => ps.map((x, j) => (j === i ? p : x)));
   const mover = (i: number, d: number) => { const n = [...passos]; const [x] = n.splice(i, 1); n.splice(i + d, 0, x); setPassos(n); };
   const salvar = () => executar(async () => {
     const corpo = { nome, descricao: descricao || null, tipo_canal: tipoCanal, id_canal_helena: idCanal || null, passos, janela: comJanela ? janela : {}, etiqueta: etiqueta || null,

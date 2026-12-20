@@ -2,6 +2,7 @@
 // (GET/PUT /api/escritorio/dados, app/gestao/rotas_dados_escritorio.py). Na ativação, cada campo preenche os {{...}}
 // do prompt que pedem a mesma coisa. Abre pelo passo "Dados do escritório" do Início e por Ajustes › Dados do escritório.
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Building2, RotateCcw, Save, Trash2 } from "lucide-react";
 import { api, enviar } from "@/api";
 import { Cabecalho, Carregando, Modal, useAcao, useAvisar } from "@/componentes/ui";
@@ -13,6 +14,8 @@ export interface RespostaDados {
   nao_tem?: string[];
   /** Ao salvar: quantos agentes já existentes receberam os dados novos. */
   agentes_atualizados?: number;
+  /** Ao salvar: campos que o servidor recusou (CNPJ que não confere, texto de modelo). Os outros foram salvos. */
+  alertas?: { campo: string; motivo: string }[];
 }
 
 /** Lê os dados do escritório (para a ativação preencher os {{...}}). Falha = sem dados (a ativação segue normal). */
@@ -38,7 +41,11 @@ export function useDados() {
   }, []);
   const salvar = async () => {
     const r = await enviar<RespostaDados>("/escritorio/dados", { valores, nao_tem: naoTem }, "PUT");
-    setValores(r.valores ?? valores);
+    const recusados = r.alertas ?? [];
+    // O recusado continua escrito no campo, para corrigir: antes ele sumia e a tela só dizia "salvos".
+    setValores({ ...(r.valores ?? valores), ...Object.fromEntries(recusados.map((a) => [a.campo, valores[a.campo] ?? ""])) });
+    recusados.forEach((a) => toast.error(`${r.campos?.find((c) => c.chave === a.campo)?.rotulo ?? a.campo} não foi salvo`, {
+      id: `dados-recusado:${a.campo}`, description: `Motivo: ${a.motivo}. Corrija e salve de novo.`, duration: 10000 }));
     setNaoTem(r.nao_tem ?? naoTem);
     return r;
   };

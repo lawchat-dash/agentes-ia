@@ -81,14 +81,14 @@ export function ItensDaBase({ agente, itens, campo, rotulos, vazio, aoMudar }: {
 interface Lacuna { id: string; papel: string | null; pergunta: string; vezes: number; ultima_em: string }
 
 /** Perguntas que a IA não achou na base nem no prompt: responder vira FAQ; ignorar tira da lista. */
-export function PerguntasSemResposta({ agente, aoVirarFaq }: { agente: Agente; aoVirarFaq: () => void }) {
+export function PerguntasSemResposta({ agente, aoVirarFaq }: { agente: Agente; aoVirarFaq: (item: ItemBase) => void }) {
   const { dados, erro, recarregar } = useCarregar<Lacuna[]>(`/agentes/${agente.id}/lacunas`, [agente.id]);
   const { ocupado, executar } = useAcao();
   const [respostas, setRespostas] = useState<Record<string, string>>({});
   const nomes = Object.fromEntries(papeisDoAgente(agente).map((p) => [p.codigo, p.nome]));
   const responder = (l: Lacuna) => executar(async () => {
-    await enviar(`/agentes/${agente.id}/lacunas/${l.id}/responder`, { resposta: respostas[l.id] ?? "", papeis: l.papel ? [l.papel] : [] });
-    recarregar(); aoVirarFaq();
+    const r = await enviar<{ faq: ItemBase }>(`/agentes/${agente.id}/lacunas/${l.id}/responder`, { resposta: respostas[l.id] ?? "", papeis: l.papel ? [l.papel] : [] });
+    recarregar(); aoVirarFaq(r.faq);
   }, "Virou pergunta frequente. Vale a partir da próxima mensagem.");
   const ignorar = (l: Lacuna) => executar(async () => {
     await api(`/agentes/${agente.id}/lacunas/${l.id}/ignorar`, { metodo: "POST" }); recarregar();

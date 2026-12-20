@@ -110,6 +110,8 @@ const mapProdutoAtivado = (p: any) => ({
   provisioning_error: p.erro_provisionamento,
   provisioning_started_at: p.provisioning_started_at ?? null,
   deleted_at: p.excluido_em,
+  // Arquivado (migração 016): Meus agentes separa por este campo (seção "Arquivados", com o Restaurar).
+  arquivado: !!p.arquivado,
   numero_ia: p.numero_ia ?? null,
   // Na lixeira o produto SOLTA o número (outro produto pode usar). Restaurado, volta sem número: precisa
   // escolher o canal e ativar de novo (mesma tela do editor). numero_liberado = o número que ele usava.
@@ -204,6 +206,8 @@ export const useProduct = (id: string | undefined) => {
   return useQuery({
     queryKey: ["product", id],
     enabled: !!id,
+    // O editor copia este dado uma vez e salva tudo de volta: sempre busca ao abrir (ver isFetchedAfterMount lá).
+    refetchOnMount: "always",
     queryFn: async () => {
       // A API devolve o produto + etapas do agente criado + valores {{ }} já aplicados.
       const produto = await api<any>(`/produtos-ativados/${id}`).catch((e) => {

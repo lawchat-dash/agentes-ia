@@ -9,24 +9,36 @@ export class ErroApi extends Error {
 
 const CHAVE_ESCRITORIO = "agentesia_escritorio";
 
-/** Escritório escolhido pela equipe LawChat (admin). Gestor e atendente ignoram. */
+/**
+ * Escritório escolhido pela equipe LawChat (admin). Gestor e atendente ignoram.
+ * Vale por ABA: o localStorage é dividido entre as abas, e abrir outra conta numa segunda aba fazia a primeira (com a
+ * conta antiga na tela) ler e SALVAR na conta nova. O sessionStorage guarda o da aba (volta no F5); o localStorage fica
+ * só como o ponto de partida de uma aba nova.
+ */
+let escolhidoNaAba: string | null | undefined;
 export function escritorioEscolhido(): string | null {
+  if (escolhidoNaAba !== undefined) return escolhidoNaAba;
   try {
-    return localStorage.getItem(CHAVE_ESCRITORIO);
+    escolhidoNaAba = sessionStorage.getItem(CHAVE_ESCRITORIO) ?? localStorage.getItem(CHAVE_ESCRITORIO);
+    if (escolhidoNaAba) sessionStorage.setItem(CHAVE_ESCRITORIO, escolhidoNaAba);
   } catch {
-    return null;
+    escolhidoNaAba = null;
   }
+  return escolhidoNaAba;
 }
 
 export function escolherEscritorio(id: string | null): void {
   // Trocou de conta: a resposta que ainda está a caminho é da conta anterior e não pode ser guardada como desta (a chave
   // da cópia é montada quando ela chega).
   if (id !== escritorioEscolhido()) geracao += 1;
+  escolhidoNaAba = id;
   try {
-    if (id) localStorage.setItem(CHAVE_ESCRITORIO, id);
-    else localStorage.removeItem(CHAVE_ESCRITORIO);
+    for (const guarda of [sessionStorage, localStorage]) {
+      if (id) guarda.setItem(CHAVE_ESCRITORIO, id);
+      else guarda.removeItem(CHAVE_ESCRITORIO);
+    }
   } catch {
-    /* navegador sem armazenamento: o admin escolhe de novo */
+    /* navegador sem armazenamento: vale enquanto a aba estiver aberta */
   }
 }
 

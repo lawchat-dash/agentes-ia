@@ -556,13 +556,18 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     setTimeout(() => void salvarRascunho(), 0);
   };
 
+  /** salvarRascunho não lança erro: devolve false. Sem conferir, a tela dizia "salvo" com o servidor fora do ar. */
+  const avisarNaoSalvou = () => toast.error("Não deu para salvar no servidor", { id: "rascunho-nao-salvo",
+    description: "O que você fez continua nesta tela. Confira a internet e salve de novo." });
+
   // Compat: as abas chamam persistGroupField(patch, label). No modelo novo o
   // estado já está no React; só persistimos o rascunho.
   const persistGroupField = async (_patch: Record<string, any>, label: string) => {
     if (!groupId) return;
     setSavingTab(true);
-    await salvarRascunho();
+    const salvo = await salvarRascunho();
     setSavingTab(false);
+    if (salvo === false) { avisarNaoSalvou(); return; }
     if (isEdit) toast.success(`${label} guardado`, { description: "Para valer no agente, vá até Revisão e clique em Confirmar e salvar." });
     else toast.success(`${label} salvo`);
   };
@@ -803,7 +808,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         : a))
       : pipelineAgentsRef.current;
     return {
-      name, selectedWhatsapp, selectedModel, temperature, responseDelay, humanPause, schedule24,
+      name, selectedWhatsapp, selectedModel, temperature, responseDelay, humanPause, schedule24, charsMsg,
       pipelineAgents: agentes, faqItems, objectionItems, knowledgeItems, integrations,
       generalRules, dadosEscritorio, honorariosTexto, fieldValues, appliedValues,
       followupLigado, fuHoras, activateNow,
@@ -844,6 +849,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     if (Array.isArray(d.temperature)) setTemperature(d.temperature);
     if (typeof d.responseDelay === "number") setResponseDelay(d.responseDelay);
     if (typeof d.humanPause === "number") setHumanPause(d.humanPause);
+    if (typeof d.charsMsg === "number") setCharsMsg(d.charsMsg);
     if (typeof d.schedule24 === "boolean") setSchedule24(d.schedule24);
     if (Array.isArray(d.pipelineAgents) && d.pipelineAgents.length) {
       pipelineAgentsRef.current = d.pipelineAgents;
@@ -1185,7 +1191,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     setPipelineAgents(marcado);
     setSavingAgent(true);
     try {
-      await salvarRascunho();
+      if ((await salvarRascunho()) === false) { avisarNaoSalvou(); return; }
       if (isEdit) toast.success(`${ROLE_META[cur.role].label} guardado`, { description: "Para valer no agente, vá até Revisão e clique em Confirmar e salvar." });
       else toast.success(`${ROLE_META[cur.role].label} salvo`);
     } catch (e: any) {
@@ -1209,7 +1215,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
       const marcado = pipelineAgentsRef.current.map((a) => ({ ...a, saved: true }));
       pipelineAgentsRef.current = marcado;
       setPipelineAgents(marcado);
-      await salvarRascunho();
+      if ((await salvarRascunho()) === false) { avisarNaoSalvou(); return false; }
       // Edição: nada foi aplicado no bot ainda (só no "Salvar alterações" do fim).
       if (!isEdit) toast.success("Todos os agentes foram salvos");
       return true;

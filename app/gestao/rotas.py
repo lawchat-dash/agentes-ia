@@ -1204,6 +1204,12 @@ async def _salvar_token_helena(pedido: Request, repo: RepositorioGestao, id_escr
         canais = await helena.canais()
         conta_do_token = await helena.id_da_conta()
     except ErroHelenaApi as erro:
+        anterior = await repo.ler_segredo((atual or {}).get("id_segredo_vault")) if (atual or {}).get("situacao") == "ok" else None
+        if anterior and anterior.strip() != token:
+            # Conta funcionando e o token colado não passou (errado, ou a LawChat fora do ar): o que está em uso fica.
+            # Antes o recusado entrava por cima e a IA da conta parava de responder.
+            recusa = _erro_helena(erro)
+            raise HTTPException(recusa.status_code, f"{recusa.detail} Nada mudou: a chave anterior continua em uso.") from erro
         id_segredo = await repo.guardar_segredo(f"agentesia_helena_{id_escritorio}", token,
                                                 (atual or {}).get("id_segredo_vault"))
         await repo.salvar_integracao(id_escritorio, "helena", id_segredo_vault=id_segredo,
@@ -1338,7 +1344,19 @@ async def equipes_helena(pedido: Request, recarregar: bool = False, ctx: Context
 async def salvar_crm(dados: ConfigCrm, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     repo = _repo(pedido)
     antes = await repo.integracao(ctx.escritorio(), "crm")
-    config = {"id_painel": dados.id_painel, "titulo_painel": dados.titulo_painel}
+    config: dict[str, Any] = {"id_painel": dados.id_painel, "titulo_painel": dados.titulo_painel}
+    crm_antes = (antes or {}).get("config") or {}
+    if crm_antes.get("etapas_por_tipo") and str(crm_antes.get("id_painel") or "") != dados.id_painel:
+        # Outro painel: as colunas ligadas aos tipos eram do painel antigo, e a IA seguia mandando o card para elas. Liga as
+        # do painel novo pelo nome (o mesmo palpite do onboarding); as que faltarem ficam para marcar em Primeiros passos.
+        from app.gestao import sincronizar_conta
+        paineis = await _consulta_helena(pedido, ctx.escritorio(), "paineis", lambda h: h.paineis(), recarregar=True)
+        painel = next((p for p in paineis if str(p.get("id")) == dados.id_painel), None)
+        if not painel:
+            raise HTTPException(404, "Painel não encontrado no CRM desta conta. Leia os painéis de novo.")
+        config.update(etapas_por_tipo=sincronizar_conta.mapear_etapas(painel), etapas_sem_uso=[])
+        await sincronizar_conta.salvar_dados_helena(repo.pool, ctx.escritorio(), ids={
+            "id_painel": dados.id_painel, "etapas_por_tipo": config["etapas_por_tipo"]})
     integracao = await repo.salvar_integracao(ctx.escritorio(), "crm", situacao="ok", config=config)
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(),
                                    tabela="agentesia_integracoes", id_registro=integracao["id"], acao="alterou",
@@ -1360,6 +1378,11 @@ class TokenZapSign(BaseModel):
     ambiente: str = "producao"
 
 
+def _motivo_zapsign(motivo: str) -> str:
+    return {"chave": "A ZapSign recusou o token.", "pagamento": "A conta da ZapSign está com pagamento pendente."} \
+        .get(motivo, f"A ZapSign não respondeu ({motivo}).")
+
+
 class ConfigZapSign(BaseModel):
     modelos: list[dict[str, Any]] | None = None
     # False (padrão): "modelos" traz os modelos GERAIS (tela Integrações) e/ou itens de produto a trocar;
@@ -1375,16 +1398,19 @@ ZAPSIGN_DE_OUTRO_ESCRITORIO = ("Este token da ZapSign já está ligado a outro e
                                "própria conta da ZapSign, para nenhum contrato sair na conta de outro.")
 
 
-async def _zapsign_do_escritorio(repo: RepositorioGestao, id_escritorio: str):
+def _zapsign_com(token: str, ambiente: str | None):
     from app.canal.zapsign import URL_PRODUCAO, URL_SANDBOX, ZapSign
+    # Só para teste local (ZapSign de mentira em db/testes/helena_falsa.py); em produção a variável não existe.
+    url_teste = os.environ.get("AGENTESIA_ZAPSIGN_URL_TESTE", "").strip()
+    return ZapSign(token, url_teste or (URL_SANDBOX if ambiente == "sandbox" else URL_PRODUCAO))
+
+
+async def _zapsign_do_escritorio(repo: RepositorioGestao, id_escritorio: str):
     integracao = await repo.integracao(id_escritorio, "zapsign") or {}
     token = await repo.ler_segredo(integracao.get("id_segredo_vault"))
     if not token:
         raise HTTPException(409, "Cadastre o token da ZapSign.")
-    ambiente = (integracao.get("config") or {}).get("ambiente")
-    # Só para teste local (ZapSign de mentira em db/testes/helena_falsa.py); em produção a variável não existe.
-    url_teste = os.environ.get("AGENTESIA_ZAPSIGN_URL_TESTE", "").strip()
-    return ZapSign(token, url_teste or (URL_SANDBOX if ambiente == "sandbox" else URL_PRODUCAO))
+    return _zapsign_com(token, (integracao.get("config") or {}).get("ambiente"))
 
 
 @api.put("/integracoes/zapsign")
@@ -1400,6 +1426,13 @@ async def salvar_zapsign(dados: TokenZapSign, pedido: Request, ctx: Contexto = D
         raise HTTPException(409, ZAPSIGN_DE_OUTRO_ESCRITORIO)
     atual = await repo.integracao(ctx.escritorio(), "zapsign")
     token_antes = await repo.ler_segredo((atual or {}).get("id_segredo_vault")) if atual else None
+    if token_antes and (atual or {}).get("situacao") == "ok" and token_antes.strip() != dados.token.strip():
+        # Conta conectada trocando o token: testa o novo antes. Recusado, o que está em uso fica (antes o errado entrava
+        # por cima e a IA parava de gerar contrato).
+        try:
+            await _zapsign_com(dados.token.strip(), dados.ambiente).modelos()
+        except ErroZapSign as erro:
+            raise HTTPException(400, f"{_motivo_zapsign(erro.motivo)} Nada mudou: o token anterior continua em uso.") from erro
     id_segredo = await repo.guardar_segredo(f"agentesia_zapsign_{ctx.escritorio()}", dados.token.strip(),
                                             (atual or {}).get("id_segredo_vault"))
     ambiente = "sandbox" if dados.ambiente == "sandbox" else "producao"
@@ -1415,8 +1448,7 @@ async def salvar_zapsign(dados: TokenZapSign, pedido: Request, ctx: Contexto = D
         integracao = await repo.salvar_integracao(ctx.escritorio(), "zapsign", situacao="ok", config={"modelos_na_conta": len(modelos)})
     except ErroZapSign as erro:
         integracao = await repo.salvar_integracao(ctx.escritorio(), "zapsign", situacao="erro",
-                                                  erro={"chave": "A ZapSign recusou o token.", "pagamento": "A conta da ZapSign está com pagamento pendente."}
-                                                  .get(erro.motivo, f"A ZapSign não respondeu ({erro.motivo})."))
+                                                  erro=_motivo_zapsign(erro.motivo))
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_integracoes",
                                    id_registro=integracao["id"], acao="conectou",
                                    resumo=f"Token da ZapSign salvo (final {integracao['final_segredo']}): {integracao['situacao']}")
@@ -1514,7 +1546,8 @@ async def configurar_zapsign(dados: ConfigZapSign, pedido: Request, ctx: Context
         url = str(dados.midia_pos_assinatura.get("url") or "").strip()
         if url and not url.startswith("https://"):
             raise HTTPException(400, "O vídeo pós-assinatura precisa ser um link https.")
-        config["midia_pos_assinatura"] = {"url": url or None}
+        nome = str(dados.midia_pos_assinatura.get("nome") or "").strip()[:200]      # o nome que a tela mostra do arquivo
+        config["midia_pos_assinatura"] = {"url": url or None, **({"nome": nome} if url and nome else {})}
 
     def mudar(atual: dict[str, Any]) -> dict[str, Any]:
         novo = {**atual, **config}
@@ -1737,6 +1770,20 @@ async def _sincronizar_base(pedido: Request, repo: Any, id_escritorio: str, id_a
         logging.getLogger("agentesia").warning("não deu para sincronizar a base do agente %s", id_agente, exc_info=True)
 
 
+def _numeros_de_teste(brutos: list[str]) -> list[str]:
+    """Números de teste normalizados. Sem DDD o número nunca casa com o do WhatsApp: o agente ficava ligado em teste sem
+    responder a ninguém, e a tela dizia que estava tudo certo."""
+    numeros = []
+    for bruto in brutos:
+        if not bruto.strip():
+            continue
+        numero = normalizar_telefone(bruto)
+        if not numero or len(numero) < 10:
+            raise HTTPException(400, f"Número de teste inválido: {bruto.strip()}. Use DDD + número, ex.: (31) 98888-7777.")
+        numeros.append(numero)
+    return sorted(set(numeros))
+
+
 class AlterarAgente(BaseModel):
     nome: str | None = Field(default=None, min_length=2, max_length=60)
     espera_s: int | None = Field(default=None, ge=0, le=120)
@@ -1839,6 +1886,8 @@ async def criar_agente(dados: NovoAgente, pedido: Request, ctx: Contexto = Depen
         raise HTTPException(400, "Escolha um número de WhatsApp ativo deste escritório.")
     if canal["id_agente"]:
         raise HTTPException(409, f"Este número já tem o agente {canal['nome_agente']}.")
+    # Antes de criar: conferido depois, o erro voltava com o agente já criado e a nova tentativa dizia "número já usado".
+    numeros = _numeros_de_teste(dados.numeros_teste or [])
     escritorio = await repo.escritorio(ctx.escritorio()) or {}
     config: dict[str, Any] = {"modelos": {"extrator": dados.modelo, "etapa": dados.modelo},
                               "honorarios": (escritorio.get("config") or {}).get("honorarios")}
@@ -1879,11 +1928,8 @@ async def criar_agente(dados: NovoAgente, pedido: Request, ctx: Contexto = Depen
     extras: dict[str, Any] = {}
     if dados.minutos_pausa_humano is not None:
         extras["minutos_pausa_humano"] = dados.minutos_pausa_humano
-    if dados.numeros_teste:
-        numeros = [normalizar_telefone(n) for n in dados.numeros_teste if n.strip()]
-        if any(n is None for n in numeros):
-            raise HTTPException(400, "Algum número de teste está inválido.")
-        extras["numeros_teste"] = sorted(set(numeros))  # type: ignore[arg-type]
+    if numeros:
+        extras["numeros_teste"] = numeros
     if extras:
         await repo.alterar_agente(ctx.escritorio(), agente["id"], extras)
     agente = await repo.agente(ctx.escritorio(), agente["id"]) or agente
@@ -1903,20 +1949,25 @@ async def alterar_agente(id_agente: str, dados: AlterarAgente, pedido: Request,
     if not antes:
         raise HTTPException(404, "Agente não encontrado.")
     campos: dict[str, Any] = {}
+    modelo_novo: str | None = None
+    numero_novo: str | None = None
     config = dict(antes.get("config") or {})
     if dados.nome is not None:
         campos["nome"] = dados.nome.strip()
     if dados.minutos_pausa_humano is not None:
         campos["minutos_pausa_humano"] = dados.minutos_pausa_humano
     if dados.numeros_teste is not None:
-        numeros = [normalizar_telefone(n) for n in dados.numeros_teste if n.strip()]
-        if any(n is None for n in numeros):
-            raise HTTPException(400, "Algum número de teste está inválido.")
-        campos["numeros_teste"] = sorted(set(numeros))  # type: ignore[arg-type]
+        campos["numeros_teste"] = _numeros_de_teste(dados.numeros_teste)
     if dados.modelo is not None:
         if dados.modelo not in IDS_MODELOS:
             raise HTTPException(400, "Modelo de IA desconhecido.")
-        config["modelos"] = {"extrator": dados.modelo, "etapa": dados.modelo}
+        modelos = config.get("modelos") or {}
+        if dados.modelo != modelos.get("etapa"):
+            # A tela manda o modelo em todo salvar: só mexe quando ele mudou. Os outros modelos do agente (auditor,
+            # esforço...) ficam, e no produto do catálogo o extrator também (antes salvar o nome trocava o extrator).
+            modelo_novo = dados.modelo
+            config["modelos"] = {**modelos, "etapa": dados.modelo,
+                                 "extrator": (modelos.get("extrator") if antes.get("produto") == "catalogo" else None) or dados.modelo}
     if dados.honorarios is not None:
         config["honorarios"] = dados.honorarios.strip() or None
     if dados.espera_s is not None:
@@ -1943,9 +1994,24 @@ async def alterar_agente(id_agente: str, dados: AlterarAgente, pedido: Request,
         if not canal or not canal["ativo"] or canal["id_agente"]:
             raise HTTPException(400, "Este número não está livre.")
         campos["id_canal"] = dados.id_canal
+        numero_novo = canal["numero_normalizado"]
     if config != (antes.get("config") or {}):
         campos["config"] = config
     await repo.alterar_agente(ctx.escritorio(), id_agente, campos)
+    if numero_novo:
+        # O cartão de Meus agentes e o Editar mostram o número gravado no produto: ele acompanha a troca feita aqui.
+        await repo.pool.execute(
+            """update agentesia_produtos_ativados set numero_ia = $3
+               where id_agente = $1::uuid and id_escritorio = $2::uuid and excluido_em is null""",
+            id_agente, ctx.escritorio(), numero_novo)
+    if modelo_novo:
+        # O motor usa o modelo gravado em cada etapa antes do modelo do agente: sem isto a tela mostrava o modelo novo e a
+        # IA seguia respondendo com o antigo.
+        from app.gestao.produtos import modelo_da_etapa
+        for etapa in antes.get("etapas") or []:
+            if etapa.get("modelo"):
+                await repo.pool.execute("update agentesia_agente_etapas set modelo = $2 where id = $1::uuid",
+                                        etapa["id"], modelo_da_etapa(etapa["codigo"], modelo_novo))
     if dados.conhecimento is not None:
         await _sincronizar_base(pedido, repo, ctx.escritorio(), id_agente, config.get("conhecimento"))
         await levar_conhecimento_ao_produto(getattr(repo, "pool", None), ctx.escritorio(), id_agente, config.get("conhecimento"))
@@ -2036,8 +2102,12 @@ async def preparar_ativacao(id_agente: str, pedido: Request, modo: str | None = 
 
 async def _guardar_preparacao(repo: RepositorioGestao, ctx: Contexto, agente: dict[str, Any],
                               resultado: ativacao.Resultado) -> None:
-    config = {**(agente.get("config") or {}), "ultima_preparacao": {**resultado.como_dict(), "por": ctx.usuario["nome"]}}
-    await repo.alterar_agente(ctx.escritorio(), agente["id"], {"config": config})
+    # Só a chave dela: a preparação leva vários segundos (LawChat, webhook) e gravar o config lido antes apagava o que
+    # outra tela salvou no meio (FAQ, follow-up, automações).
+    await repo.pool.execute(
+        """update agentesia_agentes set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('ultima_preparacao', $3::jsonb)
+           where id = $1::uuid and id_escritorio = $2::uuid""",
+        agente["id"], ctx.escritorio(), json.dumps({**resultado.como_dict(), "por": ctx.usuario["nome"]}, ensure_ascii=False))
     feitos = [p.detalhe for p in resultado.passos if p.situacao == "feito"]
     if feitos:
         await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(),
@@ -2085,6 +2155,12 @@ async def ativar_agente(id_agente: str, dados: Ativacao, pedido: Request, ctx: C
     if dados.modo:
         campos["modo"] = dados.modo
     await repo.alterar_agente(ctx.escritorio(), id_agente, campos)
+    # Meus agentes mostra a situação do produto ativado: ligar ou pausar pela tela Ativação deixava o cartão "Ativo" com a
+    # IA parada (ou "Pausado" com ela atendendo). O botão de lá (produtos.mudar_status) já grava nos dois.
+    await repo.pool.execute(
+        """update agentesia_produtos_ativados set status = $3
+           where id_agente = $1::uuid and id_escritorio = $2::uuid and excluido_em is null""",
+        id_agente, ctx.escritorio(), dados.situacao)
     acao = "pausou" if dados.situacao == "pausado" else ("ativou_producao" if dados.modo == "producao" else "ativou")
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_agentes",
                                    id_registro=id_agente, acao=acao,
