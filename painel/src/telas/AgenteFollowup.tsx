@@ -303,7 +303,7 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
   const mudarPasso = (i: number, p: Partial<Passo>) => setC({ ...c, passos: c.passos.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const totalPassos = c.passos.length;
   const enviadosRecentes = dados.recentes.filter((r) => r.situacao === "enviado");
-  const limites: Limites = c.limites ?? { max_toques_sem_resposta: 0, oferecer_parar: false, lead_parado_apos: 3 };
+  const limites: Limites = c.limites ?? { max_toques_sem_resposta: 0, oferecer_parar: false, lead_parado_apos: 4 };
   const mudarLimites = (l: Partial<Limites>) => setC({ ...c, limites: { ...limites, ...l } });
   const horasOrd = c.passos.map((p) => p.apos_horas).sort((a, b) => a - b);
   const erros = errosDosPassos(c.passos);

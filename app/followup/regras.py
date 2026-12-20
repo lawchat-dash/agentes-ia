@@ -487,6 +487,17 @@ def toque_antes_de_fechar(config: Config, seguinte: int, fala_do_lead: datetime 
     return (ultimo, vaga) if vaga - agora < timedelta(hours=JANELA_FECHANDO_H) or vaga - meio < timedelta(hours=ESPACO_NA_JANELA_H) else None
 
 
+def pula_o_do_meio(config: Config, seguinte: int, quando: datetime, fala_do_lead: datetime | None) -> int | None:
+    """Número oficial, 20/12: o toque do meio (5 h) só vale se a IA ainda escreve o de 22 h depois dele, com folga e dentro
+    da janela. Senão seriam duas mensagens aprovadas (pagas) no mesmo dia, ou o de 22 h perderia a janela. Devolve o número
+    do toque de 22 h, para onde pular; None = o do meio fica."""
+    ultimo = toque_da_janela(config)
+    if ultimo is None or fala_do_lead is None or seguinte >= ultimo:
+        return None
+    cabe = ultima_vaga(fim_da_janela(fala_do_lead), config, quando + timedelta(hours=ESPACO_NA_JANELA_H))
+    return ultimo if cabe is None else None
+
+
 def preencher(texto: str, *, nome: str | None) -> str:
     primeiro = (nome or "").strip().split(" ")[0] if nome else ""
     return texto.replace("{nome}", primeiro).replace("  ", " ").replace(" !", "!").replace(" ,", ",").strip()

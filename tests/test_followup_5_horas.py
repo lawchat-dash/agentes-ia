@@ -77,12 +77,13 @@ async def test_gravar_move_quem_esta_no_meio_e_desfazer_volta(tmp_path):
             ca = await c.fetchval("insert into agentesia_canais (id_escritorio, id_canal_helena, numero_normalizado) values ($1, $2, $3) returning id",
                                   esc, f"c-{tel}", f"55{tel}")
             ld = await c.fetchval("insert into agentesia_leads (id_escritorio, id_contato, id_canal, id_agente) values ($1, $2, $3, $4) returning id", esc, ct, ca, ag)
-            for passo, situacao in passos:
-                await c.execute("insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para, situacao) "
-                                "values ($1, $2, $3, $4, now(), now() + interval '1 day', $5)", esc, ld, ag, passo, situacao)
+            for passo, situacao, *motivo in passos:
+                await c.execute("insert into agentesia_followups (id_escritorio, id_lead, id_agente, passo, base, agendado_para, situacao, motivo) "
+                                "values ($1, $2, $3, $4, now(), now() + interval '1 day', $5, $6)", esc, ld, ag, passo, situacao, *(motivo or [None]))
             return ld
         meio = await lead("11900000051", [(0, "enviado"), (1, "enviado"), (2, "pendente")])
         inicio = await lead("11900000052", [(0, "pendente")])
+        com_equipe = await lead("11900000053", [(0, "enviado"), (1, "enviado"), (2, "cancelado", "equipe_falou")])
         passos = lambda ld: c.fetch("select passo from agentesia_followups where id_lead = $1 order by passo", ld)  # noqa: E731
 
         assert (await script.aplicar(c, backup=None, gravar=False))["agentes"] >= 1
@@ -94,11 +95,23 @@ async def test_gravar_move_quem_esta_no_meio_e_desfazer_volta(tmp_path):
         assert novo["followup"]["limites"]["lead_parado_apos"] == 4
         assert [r["passo"] for r in await passos(meio)] == [0, 2, 3]                       # segue para 72 h, não volta a 24 h
         assert [r["passo"] for r in await passos(inicio)] == [0]
+        assert [r["passo"] for r in await passos(com_equipe)] == [0, 2, 3]                 # a vigia volta no de 72 h, não repete o de 24 h
+        with pytest.raises(SystemExit):
+            await c.execute("update agentesia_agentes set config = $2::jsonb where id = $1", ag, json.dumps(config))
+            await script.aplicar(c, backup=arquivo, gravar=True)                           # não apaga o antes da 1ª rodada
+        await c.execute("update agentesia_agentes set config = $2::jsonb where id = $1", ag, json.dumps(novo))
         assert (await script.aplicar(c, backup=None, gravar=False))["agentes"] == 0        # rodar de novo não muda nada
         await script.desfazer(c, arquivo)
         volta = json.loads(await c.fetchval("select config from agentesia_agentes where id = $1", ag))
         assert volta == config and [r["passo"] for r in await passos(meio)] == [0, 1, 2]
+        await script.desfazer(c, arquivo)                                                  # duas vezes não anda ninguém para trás
+        assert [r["passo"] for r in await passos(meio)] == [0, 1, 2]
+        await c.execute("update agentesia_followups set situacao = 'reservado' where id_lead = $1", inicio)
+        total = await script.aplicar(c, backup=str(tmp_path / "outro.json"), gravar=True)
+        assert total["pulados"] >= 1                                                       # toque saindo agora: fica para depois
+        assert json.loads(await c.fetchval("select config from agentesia_agentes where id = $1", ag)) == config
     finally:
+        await c.execute("update agentesia_agentes set situacao = 'arquivado' where nome = 'A' and produto = 'catalogo'")
         c.terminate()
 
 
@@ -113,3 +126,30 @@ def test_nao_promete_confirmar_com_quem_nao_e_avisado(texto, barra):
     from app.followup import agente
     normal = re.sub(r"\s+", " ", re.sub(r"[^\w$%? ]+", " ", agente._normal(texto)))
     assert bool(agente._PROMETE_CONFIRMAR.search(normal)) is barra
+
+
+def test_maximo_de_toques_nao_perde_o_de_24_horas():
+    def limites(horas, **l):
+        atual = {"passos": [{"apos_horas": h, "modo": "ia"} for h in horas], "limites": {**regras.LIMITES_PADRAO, **l}}
+        return script.followup_novo(atual)[0]["limites"]
+    assert limites((1, 24, 72), max_toques_sem_resposta=2, lead_parado_apos=3) == {
+        **regras.LIMITES_PADRAO, "max_toques_sem_resposta": 3, "lead_parado_apos": 4}
+    assert limites((1, 24, 72), max_toques_sem_resposta=0, lead_parado_apos=0)["max_toques_sem_resposta"] == 0
+    assert limites((1, 24, 72), max_toques_sem_resposta=1, lead_parado_apos=1) == {
+        **regras.LIMITES_PADRAO, "max_toques_sem_resposta": 1, "lead_parado_apos": 1}          # o de 1 h não saiu do lugar
+    assert limites((0.5, 1, 2, 3, 24), lead_parado_apos=3)["lead_parado_apos"] == 3
+
+
+def test_numero_oficial_pula_o_de_5_horas_quando_custaria_a_janela():
+    from datetime import datetime, timedelta, timezone
+    config = regras.Config.de({"ativo": True, "passos": [{"apos_horas": h, "modo": "ia"} for h in (1, 5, 22, 72, 168)]})
+    sp = timezone(timedelta(hours=-3))
+
+    def pula(parou, quando):
+        return regras.pula_o_do_meio(config, 1, quando, parou)
+    segunda = datetime(2026, 12, 14, 9, 0, tzinfo=sp)
+    assert pula(segunda, segunda + timedelta(hours=5)) is None                              # 14 h, e o de 22 h cabe às 7h45..8h+ do dia seguinte
+    assert pula(segunda.replace(hour=15), datetime(2026, 12, 15, 8, 31, tzinfo=sp)) == 2    # o de 5 h às 8h31 tiraria o de 22 h da janela
+    sabado = datetime(2026, 12, 12, 19, 0, tzinfo=sp)
+    assert pula(sabado, datetime(2026, 12, 14, 12, 37, tzinfo=sp)) == 2                     # janela fechada: não manda duas aprovadas no dia
+    assert regras.pula_o_do_meio(config, 2, segunda, segunda) is None and regras.pula_o_do_meio(config, 1, segunda, None) is None

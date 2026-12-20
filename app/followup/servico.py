@@ -1133,6 +1133,13 @@ class Disparador:
                                                                           agora())):
                     if na_janela[0] < total:
                         seguinte, quando = na_janela
+                elif oficial and (pulo := regras.pula_o_do_meio(config, seguinte, quando, lead.get("ultima_mensagem_lead_em"))) \
+                        and pulo < total:
+                    # O mesmo horário que o de 22 h teria sem o toque do meio.
+                    espaco = config.passos[pulo].apos_horas - config.passos[f["passo"]].apos_horas
+                    quando = max(regras.horario_do_passo(f["base"], pulo, config, str(f["id_lead"]), oficial=True, minimo=agora()) or agora(),
+                                 regras.ajustar_ao_horario(agora() + timedelta(hours=espaco), config, f"{f['id_lead']}:{pulo}"))
+                    seguinte = pulo
         elif seguinte == total and config.desistir_ativo:
             seguinte = len(config.passos)
             quando = regras.ajustar_ao_horario(agora() + timedelta(hours=config.desistir_apos_horas), config, str(f["id_lead"]))
