@@ -1,5 +1,5 @@
 -- =============================================================================
--- 034_agentesia_indices_fila.sql
+-- 035_agentesia_indices_fila.sql
 -- Índices das consultas de segundo plano que mais pesavam no banco (medição de 11 a 20/12):
 --   1. A varredura da etiqueta "Nunca Respondeu" (app/followup/servico.py) procura, para cada toque enviado, se há um
 --      toque seguinte do mesmo lead. Sem índice por lead, cada procura lia a tabela inteira de follow-ups.
@@ -7,7 +7,7 @@
 --      índice, e por isso a fila lia a tabela inteira a cada poucos segundos.
 --
 -- Só acrescenta índices (nenhum dado muda). Pode rodar mais de uma vez e com o servidor no ar.
--- Para desfazer: desfazer_034.sql.
+-- Para desfazer: desfazer_035.sql.
 -- =============================================================================
 
 create index if not exists agentesia_followups_lead
