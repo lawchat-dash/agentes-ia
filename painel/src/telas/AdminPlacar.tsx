@@ -1,55 +1,56 @@
 // Superadmin > Placar da IA: como a IA está indo, semana a semana, para acompanhar cada pequena vitória.
-// Leads, contratos, funil, conversas sem defeito, o que o motor segurou, custo por lead, por escritório e o antes (n8n)
-// contra o depois (IA em código). Backend: app/gestao/rotas_placar.py (só a equipe LawChat).
+// 20/12 (dono): os números dizem o que aconteceu no período, o funil soma o total de leads, os cartões abrem janelas com o
+// escritório e os leads, os erros vêm da auditoria das conversas e a tela avisa quando está buscando.
+// Backend: app/gestao/rotas_placar.py e placar_calculo.py (só a equipe LawChat).
 import { FiltroPilula } from "@/components/placar/FiltroPilula";
 import { CartaoEquipeIA } from "@/components/dashboard/CartaoEquipeIA";
 import { CasosEstudo } from "@/components/placar/CasosEstudo";
 import { NaoResponderam } from "@/components/placar/NaoResponderam";
 import { ListaContratos } from "@/components/placar/ListaContratos";
 import { ConversaDoDefeito, type ExemploDefeito } from "@/components/placar/ConversaDoDefeito";
-import { useEffect, useState } from "react";
+import { JanelaDoPlacar, type QualJanela, type ResumoErros } from "@/components/placar/JanelasDoPlacar";
+import { Buscando, FiltroPeriodo, nomeDoPeriodo, PERIODOS } from "@/components/placar/FiltroPeriodo";
+import { ComQuemFalar, DiaADia, FunilDeEtapas, type AlertaEscritorio, type DiaDaSerie, type EtapaAgora, type Movimento } from "@/components/placar/BlocosDoPlacar";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Package, AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, Building2, Check, CheckCheck, ChevronDown, Info, Search, X, CircleDollarSign, ClipboardList, FileCheck2,
-  Gauge, RefreshCw, ShieldCheck, Sparkles, Target, Trophy, TrendingUp, Zap,
+  Package, AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, Building2, CalendarDays, Check, CheckCheck, ChevronDown, ChevronRight, Info, MessageCircleOff, Search, X,
+  ClipboardList, FileCheck2, FileText, Gauge, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Target, Trophy, TrendingUp, Zap,
 } from "lucide-react";
-import { api, geracaoAtual, guardarResposta, ultimaResposta } from "../api";
-import { Cabecalho, Carregando, useAcao, useCarregar } from "../componentes/ui";
+import { api, geracaoAtual, guardarResposta, temResposta, ultimaResposta } from "../api";
+import { Cabecalho, useAcao, useCarregar } from "../componentes/ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { IconeProduto, type ProdutoVisual } from "../componentes/IconeProduto";
 import "./placar.css";
 
 interface Kpis {
-  leads: number; assinados: number; confeccionados: number; desqualificados: number; conversao: number | null;
-  eficiencia: number | null; qualificados: number; qualificado_pct: number | null; conversas: number; com_defeito: number; com_defeito_aberto: number;
-  sem_defeito_pct: number | null; custo_usd: number; custo_brl: number; tokens: number;
-  custo_por_lead_brl: number | null; custo_por_contrato_brl: number | null;
-  /** assinados no período por lead que entrou ANTES dele (18/12) */
-  assinados_antes?: number; em_movimento?: number;
+  /** leads da visão escolhida; `novos` = os que entraram no período */
+  leads: number; novos: number; assinados: number; assinados_antes: number; gerados: number; gerados_assinados: number; taxa_assinatura: number | null;
+  desqualificados: number; conversao: number | null; avancaram: number; eficiencia: number | null; parados_sdr: number; movimentaram: number;
+  atendidos: number; so_primeira: number; so_primeira_pct: number | null; ate_tres: number; conversas: number;
+  /** da auditoria: conversas lidas e quantas sem erro confirmado */
+  sem_erro_pct: number | null; lidas: number; com_erro: number; com_defeito: number;
+  custo_brl: number; custo_por_lead_brl: number | null;
 }
-interface Etapa { fase: string; nome: string; chegaram: number; pct_total: number | null }
-interface Defeito {
-  codigo: string; nome: string; explicacao: string; conversas: number; antes: number | null; resolvidos: number; todas: number;
-  exemplos: ExemploDefeito[];
-}
+interface Defeito { codigo: string; nome: string; explicacao: string; conversas: number; resolvidos: number; exemplos: ExemploDefeito[] }
 interface Semana {
-  semana: string; rotulo: string; atual: boolean; leads: number; assinados: number; conversas: number; com_defeito: number;
-  sem_defeito_pct: number | null; custo_brl: number; custo_por_lead_brl: number | null;
+  semana: string; rotulo: string; atual: boolean; leads: number; assinados: number; gerados: number; conversas: number; conversao: number | null;
+  lidas: number; sem_erro_pct: number | null; custo_brl: number; custo_por_lead_brl: number | null;
 }
 interface Escritorio {
-  id: string; nome: string; leads: number; assinados: number; desqualificados: number; conversao: number | null;
-  conversas: number; sem_defeito_pct: number | null; custo_brl: number; custo_por_lead_brl: number | null;
-  nota?: number;
+  id: string; nome: string; leads: number; novos: number; assinados: number; gerados: number; taxa_assinatura: number | null; desqualificados: number;
+  conversao: number | null; eficiencia: number | null; so_primeira_pct: number | null; conversas: number; sem_erro_pct: number | null; lidas: number;
+  custo_brl: number; custo_por_lead_brl: number | null; nota?: number;
 }
 
-/** Nota geral 0-100 de cada escritório: contratos (40) + conversão (30) + conversas sem erro da IA (30), contra o
- *  melhor do período. Com "Total" vira a nota de todo o tempo. */
+/** Nota geral 0-100 de cada escritório: contratos (40), conversão (30) e leads que saíram do SDR (30), contra o melhor do
+ *  período. 20/12: o terceiro item era o detector automático de erros, que dava quase a mesma nota para todos. */
 function comNota(escritorios: Escritorio[]): Escritorio[] {
-  const ativos = escritorios.filter((e) => e.leads > 0 || e.conversas > 0);
-  const maxAssin = Math.max(1, ...ativos.map((e) => e.assinados));
-  const maxConv = Math.max(1, ...ativos.map((e) => e.conversao ?? 0));
-  return escritorios.map((e) => ({ ...e, nota: e.leads > 0 || e.conversas > 0
-    ? Math.round(40 * (e.assinados / maxAssin) + 30 * ((e.conversao ?? 0) / maxConv) + 30 * ((e.sem_defeito_pct ?? 50) / 100)) : 0 }));
+  const ativos = escritorios.filter((e) => e.leads > 0);
+  const max = (f: (e: Escritorio) => number) => Math.max(1, ...ativos.map(f));
+  const [assin, conv, sdr] = [max((e) => e.assinados), max((e) => e.conversao ?? 0), max((e) => e.eficiencia ?? 0)];
+  return escritorios.map((e) => ({ ...e, nota: e.leads > 0
+    ? Math.round(40 * (e.assinados / assin) + 30 * ((e.conversao ?? 0) / conv) + 30 * ((e.eficiencia ?? 0) / sdr)) : 0 }));
 }
 interface AntesDepois {
   id: string; nome: string; virada: string; dias_com_ia: number; antes_leads: number; antes_assinados: number;
@@ -61,7 +62,8 @@ interface Placar {
   calculado_em?: string;
   /** 18/12: a base do Placar ainda está na 1ª leitura (logo depois de subir uma versão) */
   preparando?: boolean; progresso?: string;
-  funil: Etapa[]; funil_desq?: number; defeitos: Defeito[]; travas: { tipo: string; nome: string; vezes: number }[]; travas_total: number;
+  visao: string; comparado_com: string | null; funil: EtapaAgora[]; movimento: Movimento; erros: ResumoErros; alertas: AlertaEscritorio[]; dias: DiaDaSerie[];
+  defeitos: Defeito[]; travas: { tipo: string; nome: string; vezes: number }[];
   semanas: Semana[]; escritorios: Escritorio[]; antes_depois: AntesDepois[]; vitorias: { tipo: string; texto: string }[];
   aviso_defeitos: string | null; opcoes_escritorios?: OpcaoEscritorio[];
   produtos?: ProdutoLinha[]; opcoes_produtos?: string[]; produto?: string | null;
@@ -70,7 +72,7 @@ interface Placar {
 interface OpcaoEscritorio { id: string; nome: string; tem_agente: boolean }
 interface ProdutoLinha {
   nome: string; agentes_no_ar: number; agentes_em_teste: number; escritorios: number; leads: number; assinados: number;
-  desqualificados: number; conversao: number | null; conversas: number; sem_defeito_pct: number | null;
+  desqualificados: number; conversao: number | null; conversas: number; so_primeira_pct: number | null;
   visual?: ProdutoVisual | null; lista_escritorios?: EscritorioDoProduto[];
 }
 interface EscritorioDoProduto { id: string; nome: string; agentes: { nome: string; no_ar: boolean }[]; leads: number; assinados: number; assinados_antes?: number }
@@ -131,7 +133,7 @@ function Produtos({ produtos, ativo, aoEscolher }: { produtos: ProdutoLinha[]; a
                   <span><small>Leads</small><b>{num(p.leads)}</b></span>
                   <span><small>Contratos</small><b className="verde">{num(p.assinados)}</b></span>
                   <span><small>Conversão</small><b>{pct(p.conversao)}</b></span>
-                  <span><small>Sem erro</small><b>{pct(p.sem_defeito_pct, 0)}</b></span>
+                  <span title="Dos leads novos, quantos mandaram só a primeira mensagem"><small>Só a 1ª msg</small><b>{pct(p.so_primeira_pct, 0)}</b></span>
                 </div>
                 <div className="pl-top-barra"><i style={{ width: `${(p.leads / max) * 100}%`, background: "#0f766e" }} /></div>
               </button>
@@ -188,17 +190,16 @@ function SeletorEscritorio({ opcoes, valor, aoMudar, numeros }: {
   );
 }
 
-const PERIODOS = [["hoje", "Hoje"], ["ontem", "Ontem"], ["3d", "3 dias"], ["7d", "7 dias"], ["30d", "30 dias"], ["total", "Total"]] as const;
 const num = (v: number | null | undefined) => v == null ? "—" : v.toLocaleString("pt-BR");
 const pct = (v: number | null | undefined, casas = 1) => v == null ? "—" : `${v.toLocaleString("pt-BR", { maximumFractionDigits: casas })}%`;
 const reais = (v: number | null | undefined) => v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 /** Variação contra o período anterior. `menorMelhor`: custo e defeitos (cair é bom). */
-function Variacao({ valor, menorMelhor = false }: { valor: number | null | undefined; menorMelhor?: boolean }) {
+function Variacao({ valor, menorMelhor = false, contra }: { valor: number | null | undefined; menorMelhor?: boolean; contra?: string | null }) {
   if (valor == null || valor === 0) return null;
   const bom = menorMelhor ? valor < 0 : valor > 0;
   const Icone = valor > 0 ? ArrowUpRight : ArrowDownRight;
-  return <span className={`pl-var ${bom ? "bom" : "ruim"}`}><Icone size={12} />{Math.abs(valor)}%</span>;
+  return <span className={`pl-var ${bom ? "bom" : "ruim"}`} title={contra ? `Contra ${contra}` : undefined}><Icone size={12} />{Math.abs(valor)}%</span>;
 }
 
 /** 19/12 (dono): de quem são os contratos do período. Lead novo = entrou no período; anterior = entrou antes e assinou agora. */
@@ -208,14 +209,14 @@ function origemDosContratos(total: number, antes: number): string[] | undefined 
   return [`${num(novos)} de ${novos === 1 ? "lead novo" : "leads novos"}`, `${num(antes)} de ${antes === 1 ? "lead anterior" : "leads anteriores"}`];
 }
 
-function Kpi({ rotulo, valor, detalhe, sub, icone: Icone, cor, variacao, menorMelhor, aoClicar, dica }: {
+function Kpi({ rotulo, valor, detalhe, sub, icone: Icone, cor, variacao, menorMelhor, aoClicar, dica, contra, abrir = "Ver quem são" }: {
   rotulo: string; valor: string; detalhe?: string[]; sub?: string; icone: typeof Trophy; cor: string; variacao?: number | null; menorMelhor?: boolean;
   aoClicar?: () => void;
   /** 18/12 (dono): de onde vem o número, ao passar o mouse */
-  dica?: string;
+  dica?: string; contra?: string | null; abrir?: string;
 }) {
   // aoClicar (11/12): o cartão abre a lista por trás do número (Contratos assinados)
-  const clicavel = aoClicar ? { role: "button", tabIndex: 0, onClick: aoClicar, title: "Ver a lista",
+  const clicavel = aoClicar ? { role: "button", tabIndex: 0, onClick: aoClicar, title: "Abrir os detalhes",
     onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aoClicar(); } },
     style: { cursor: "pointer" } } : {};
   return (
@@ -223,105 +224,16 @@ function Kpi({ rotulo, valor, detalhe, sub, icone: Icone, cor, variacao, menorMe
       <div className="pl-kpi-topo"><span title={dica}>{rotulo}{dica ? <Info size={12} className="pl-kpi-dica" aria-label={dica} /> : null}</span><Icone size={18} style={{ color: cor }} /></div>
       <div className="pl-kpi-valor" style={{ color: rotulo === "Desqualificados" ? "#c0392b" : undefined }}>{valor}</div>
       {detalhe ? <div className="pl-kpi-detalhe">{detalhe.map((d) => <span key={d}>{d}</span>)}</div> : null}
-      <div className="pl-kpi-sub">{sub}<Variacao valor={variacao} menorMelhor={menorMelhor} /></div>
+      <div className="pl-kpi-sub">{sub}<Variacao valor={variacao} menorMelhor={menorMelhor} contra={contra} /></div>
+      {aoClicar && <span className="pl-kpi-abrir">{abrir} <ChevronRight size={13} /></span>}
     </div>
   );
 }
-
-const CORES_FUNIL = ["#3b82f6", "#f26b1d", "#f59e0b", "#8b5cf6", "#16a34a", "#e5484d"];
-
-/** Funil em curva, como o dashboard de resultados: SDR > Closer > Contratos > Assinatura > Assinado > Desqual. */
-function Funil({ etapas, desq }: { etapas: Etapa[]; desq: number }) {
-  const pontos = [...etapas.map((e) => ({ nome: e.fase === "assinado" ? "Assinado" : e.nome, n: e.chegaram })), { nome: "Desqual.", n: desq }];
-  const total = etapas[0]?.chegaram || 0;
-  const L = 900, A = 230, topo = 30, base = 200;
-  const max = Math.max(1, ...pontos.map((p) => p.n));
-  const xy = pontos.map((p, i) => ({ ...p, x: 30 + (i * (L - 60)) / (pontos.length - 1), y: base - ((base - topo) * p.n) / max }));
-  let d = `M ${xy[0].x} ${xy[0].y}`;
-  for (let i = 1; i < xy.length; i++) {
-    const a = xy[i - 1], b = xy[i], meio = (a.x + b.x) / 2;
-    d += ` C ${meio} ${a.y}, ${meio} ${b.y}, ${b.x} ${b.y}`;
-  }
-  return (
-    <div>
-      <svg viewBox={`0 0 ${L} ${A + 20}`} className="pl-funil-svg" role="img" aria-label="Funil do período">
-        <defs>
-          <linearGradient id="plf-linha" x1="0" x2="1">{CORES_FUNIL.map((c, i) => <stop key={c} offset={i / (CORES_FUNIL.length - 1)} stopColor={c} />)}</linearGradient>
-          <linearGradient id="plf-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#3b82f6" stopOpacity=".16" /><stop offset="1" stopColor="#3b82f6" stopOpacity="0" /></linearGradient>
-        </defs>
-        {[0, 1, 2, 3].map((i) => <line key={i} x1="30" x2={L - 30} y1={topo + i * ((base - topo) / 3)} y2={topo + i * ((base - topo) / 3)} className="pl-grade" />)}
-        <path d={`${d} L ${xy[xy.length - 1].x} ${base} L ${xy[0].x} ${base} Z`} fill="url(#plf-area)" />
-        <path d={d} fill="none" stroke="url(#plf-linha)" strokeWidth="3" strokeLinecap="round" />
-        {xy.map((p, i) => (
-          <g key={p.nome}>
-            <circle cx={p.x} cy={p.y} r="5" fill={CORES_FUNIL[i]} stroke="#fff" strokeWidth="2" />
-            <text x={p.x} y={p.y - 12} textAnchor="middle" className="pl-funil-n">{p.n}</text>
-            <text x={p.x} y={A + 12} textAnchor="middle" className="pl-funil-rot">{p.nome}</text>
-          </g>
-        ))}
-      </svg>
-      <div className="pl-chips">
-        {pontos.map((p, i) => (
-          <span key={p.nome} className="pl-chip"><i style={{ background: CORES_FUNIL[i] }} />{p.nome} <b>{p.n}</b>
-            <small>· {total ? Math.round((p.n / total) * 100) : 0}%</small></span>
-        ))}
-      </div>
-      {/* Passagem de uma etapa para a seguinte: onde os leads param (pedido do dono, 09/12: o funil tinha espaço vazio). */}
-      <div className="pl-passos">
-        {xy.slice(0, -2).map((p, i) => {
-          const prox = xy[i + 1];
-          const taxa = p.n ? Math.round((prox.n / p.n) * 100) : null;
-          return (
-            <div key={p.nome} className="pl-passo">
-              <span className="pl-passo-de"><i style={{ background: CORES_FUNIL[i] }} />{p.nome} → {prox.nome}</span>
-              <b className={taxa == null ? "" : taxa >= 50 ? "bom" : taxa >= 25 ? "medio" : "ruim"}>{taxa == null ? "—" : `${taxa}%`}</b>
-              <small>{prox.n} de {p.n}</small>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/** Semana a semana: uma coluna por semana (verde = conversas sem erro, rosa = com erro) e o % sem erro em cima.
- * As semanas vazias do começo (antes da IA atender) somem; ficam no mínimo 4. */
-function Semanas({ semanas }: { semanas: Semana[] }) {
-  const primeira = semanas.findIndex((s) => s.conversas > 0 || s.leads > 0);
-  const lista = primeira < 0 ? semanas.slice(-4) : semanas.slice(Math.min(primeira, Math.max(0, semanas.length - 4)));
-  const max = Math.max(1, ...lista.map((s) => s.conversas));
-  return (
-    <div className="pl-sem" style={{ gridTemplateColumns: `repeat(${lista.length}, minmax(0, 1fr))` }}>
-      {lista.map((s, i) => {
-        const ant = i > 0 ? lista[i - 1].sem_defeito_pct : null;
-        const subiu = s.sem_defeito_pct != null && ant != null ? s.sem_defeito_pct - ant : null;
-        return (
-          <div key={s.semana} className={`pl-sem-col${s.atual ? " atual" : ""}`}>
-            <div className="pl-sem-pct">
-              {s.sem_defeito_pct == null ? <span className="vazio">—</span> : <b>{Math.round(s.sem_defeito_pct)}%</b>}
-              {subiu != null && Math.round(subiu) !== 0 && <small className={subiu > 0 ? "bom" : "ruim"}>{subiu > 0 ? "▲" : "▼"} {Math.abs(Math.round(subiu))}</small>}
-            </div>
-            <div className="pl-sem-barra" title={`${s.conversas} conversas: ${s.conversas - s.com_defeito} sem erro, ${s.com_defeito} com erro`}>
-              {s.conversas > 0 ? (
-                <div className="pl-sem-pilha" style={{ height: `${Math.max(6, (s.conversas / max) * 100)}%` }}>
-                  <i className="def" style={{ flex: s.com_defeito }} /><i className="bom" style={{ flex: s.conversas - s.com_defeito }} />
-                </div>
-              ) : <span className="pl-sem-nada">sem conversas</span>}
-            </div>
-            <div className="pl-sem-rot">{s.atual ? "Esta semana" : s.rotulo}</div>
-            <div className="pl-sem-info">{num(s.conversas)} conv. · {num(s.leads)} leads{s.assinados ? <> · <b>🏆 {s.assinados}</b></> : null}</div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 
 const ABAS_TOP = [
   { id: "geral", rotulo: "Geral", icone: "🏅", cor: "#0f766e", valor: (e: Escritorio) => e.nota ?? 0, txt: (e: Escritorio) => `${e.nota ?? 0} pts` },
   { id: "contratos", rotulo: "Top Contratos", icone: "🏆", cor: "#f59e0b", valor: (e: Escritorio) => e.assinados, txt: (e: Escritorio) => num(e.assinados) },
-  { id: "qualidade", rotulo: "Top Qualidade", icone: "✨", cor: "#8b5cf6", valor: (e: Escritorio) => e.conversas >= 3 ? e.sem_defeito_pct ?? 0 : 0, txt: (e: Escritorio) => pct(e.sem_defeito_pct, 0) },
+  { id: "avanco", rotulo: "Saíram do SDR", icone: "🚀", cor: "#8b5cf6", valor: (e: Escritorio) => e.leads >= 10 ? e.eficiencia ?? 0 : 0, txt: (e: Escritorio) => pct(e.eficiencia, 0) },
   { id: "leads", rotulo: "Top Leads", icone: "📥", cor: "#3b82f6", valor: (e: Escritorio) => e.leads, txt: (e: Escritorio) => num(e.leads) },
 ] as const;
 
@@ -335,9 +247,9 @@ function TopEscritorios({ escritorios, periodo }: { escritorios: Escritorio[]; p
   const max = Math.max(1, ...lista.map(def.valor));
   const podio = [lista[1], lista[0], lista[2]].map((e, i) => ({ e, pos: [2, 1, 3][i] }));
   const resto = lista.slice(3);
-  const detalhe = (e: Escritorio) => aba === "geral" ? `${num(e.assinados)} contratos · ${pct(e.conversao)} conversão · ${pct(e.sem_defeito_pct, 0)} sem erro`
+  const detalhe = (e: Escritorio) => aba === "geral" ? `${num(e.assinados)} contratos · ${pct(e.conversao)} conversão · ${pct(e.eficiencia, 0)} saíram do SDR`
     : aba === "contratos" ? `${num(e.leads)} leads · ${pct(e.conversao)} conversão`
-    : aba === "qualidade" ? `${num(e.conversas)} conversas` : `${num(e.assinados)} contratos`;
+    : aba === "avanco" ? `${num(e.leads)} leads` : `${num(e.assinados)} contratos`;
   return (
     <section className="pl-card pl-ranking">
       <div className="pl-card-topo">
@@ -388,6 +300,21 @@ const SISTEMAS: [string, string][] = [["todos", "Todos os sistemas"], ["nativo",
 
 const ICONE_VITORIA: Record<string, string> = { contrato: "🏆", qualidade: "✨", conversao: "📈", custo: "💰", defeito: "🧹", recorde: "🥇" };
 
+/** Com base em quê os números são contados (dono, 20/12). */
+const VISOES: [string, string, string][] = [
+  ["tudo", "Tudo do período", "Quem chegou no período, e todo contrato e toda saída que aconteceu nele, de lead novo ou antigo."],
+  ["criados", "Criados", "Só os leads que chegaram no período, e o que aconteceu com eles até agora."],
+  ["atualizados", "Atualizados", "Só os leads que mudaram de etapa, assinaram ou saíram no período, tenham chegado quando for."],
+  ["conversou", "IA conversou", "Só os leads com quem a IA conversou no período, tenham chegado quando for."],
+];
+const ROTULO_LEADS: Record<string, string> = { tudo: "Leads novos", criados: "Leads criados", atualizados: "Leads que andaram", conversou: "Leads em conversa" };
+const FRASE_FUNIL: Record<string, (n: string) => string> = {
+  tudo: (n) => `Os ${n} leads que chegaram no período, cada um na etapa em que está agora.`,
+  criados: (n) => `Os ${n} leads que chegaram no período, cada um na etapa em que está agora.`,
+  atualizados: (n) => `Os ${n} leads que mudaram de etapa no período, cada um na etapa em que está agora.`,
+  conversou: (n) => `Os ${n} leads com quem a IA conversou no período, cada um na etapa em que está agora.`,
+};
+
 export function TelaAdminPlacar() {
   const [periodo, setPeriodo] = useState("7d");
   const [escritorio, setEscritorio] = useState("");
@@ -398,8 +325,14 @@ export function TelaAdminPlacar() {
   const [atendimento, setAtendimento] = useState("");
   const [aberto, setAberto] = useState<string | null>(null);
   const [verTodos, setVerTodos] = useState(false);
-  const [abaDir, setAbaDir] = useState<"defeitos" | "antes">("defeitos");
-  const caminho = `/admin/placar?periodo=${periodo}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}${origem ? `&origem=${origem}` : ""}${sistema !== "todos" ? `&sistema=${sistema}` : ""}${atendimento ? `&atendimento=${atendimento}` : ""}`;
+  const [abaDir, setAbaDir] = useState<"defeitos" | "travas" | "antes">("defeitos");
+  // 20/12: com base em quê (tudo do período, criados, atualizados ou com quem a IA conversou) e a janela aberta
+  const [visao, setVisao] = useState("tudo");
+  const [janela, setJanela] = useState<{ qual: QualJanela; escritorio?: string; causa?: string } | null>(null);
+  const [todosAlertas, setTodosAlertas] = useState(false);
+  const topo = useRef<HTMLDivElement>(null);
+  const montar = (p: string, v: string) => `/admin/placar?periodo=${p}${v !== "tudo" ? `&visao=${v}` : ""}${escritorio ? `&escritorio=${escritorio}` : ""}${produto ? `&produto=${encodeURIComponent(produto)}` : ""}${origem ? `&origem=${origem}` : ""}${sistema !== "todos" ? `&sistema=${sistema}` : ""}${atendimento ? `&atendimento=${atendimento}` : ""}`;
+  const caminho = montar(periodo, visao);
   const { dados: resposta, erro, carregando, recarregar, setDados } = useCarregar<Placar>(caminho, [], { guardar: true });
   // 18/12: logo depois de subir uma versão o servidor ainda lê a base (1 a 2 min): mostra o andamento e pergunta de novo.
   const dados = resposta && !resposta.preparando ? resposta : null;
@@ -408,6 +341,31 @@ export function TelaAdminPlacar() {
     const t = window.setTimeout(() => void recarregar(), 4000);
     return () => window.clearTimeout(t);
   }, [resposta, recarregar]);
+  // 20/12 (dono: "os filtros não funcionam"): ao trocar o filtro, a tela mostrava os números do filtro ANTERIOR até a resposta
+  // chegar, sem avisar. Agora os números velhos ficam apagados e um aviso diz que está buscando.
+  // A cópia guardada no navegador só vale como "na hora" se tiver menos de 15 min (a de ontem não é o "Hoje" de hoje).
+  const caminhoAgora = useRef(caminho);
+  caminhoAgora.current = caminho;
+  const velha = !!dados?.calculado_em && Date.now() - new Date(dados.calculado_em).getTime() > 15 * 60_000;
+  const buscando = carregando && (!temResposta(caminho) || velha);
+  // Deixa os outros períodos deste filtro prontos no navegador: trocar de "3 dias" para "7 dias" fica instantâneo.
+  const prontos = useRef("");
+  useEffect(() => {
+    if (!dados || buscando) return;
+    const chave = montar("", visao);
+    if (prontos.current === chave) return;
+    prontos.current = chave;
+    void (async () => {
+      for (const [p] of PERIODOS) {
+        const c = montar(p, visao);
+        if (prontos.current !== chave) return;
+        if (temResposta(c)) continue;
+        const g = geracaoAtual();
+        try { const r = await api<Placar>(c); if (!r.preparando) guardarResposta(c, r, g); } catch { return; }
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dados, buscando, caminho]);
   // Atualizar (11/12): o servidor guarda o Placar e renova a cada 10 min; o botão pede o cálculo na hora.
   const [atualizando, setAtualizando] = useState(false);
   const [verContratos, setVerContratos] = useState(false);
@@ -422,8 +380,14 @@ export function TelaAdminPlacar() {
     api(equipe).then((r) => guardarResposta(equipe, r, g)).catch(() => undefined);
   }, []);
   const atualizarAgora = async () => {
+    const pedido = caminho;
+    const g = geracaoAtual();
     setAtualizando(true);
-    try { setDados(await api<Placar>(`${caminho}&fresco=1`)); } catch { await recarregar(); } finally { setAtualizando(false); }
+    try {
+      const r = await api<Placar>(`${pedido}&fresco=1`);
+      // trocou o filtro enquanto esperava: guarda para quando voltar, sem cobrir o que está na tela
+      if (caminhoAgora.current === pedido) setDados(r); else if (!r.preparando) guardarResposta(pedido, r, g);
+    } catch { await recarregar(); } finally { setAtualizando(false); }
   };
   // a lista de escritórios do filtro: todos (o servidor manda), guardada para não sumir ao filtrar
   const [opcoes, setOpcoes] = useState<OpcaoEscritorio[]>([]);
@@ -433,27 +397,30 @@ export function TelaAdminPlacar() {
   useEffect(() => { if (dados && !dados.produto && dados.produtos) setProdutosTodos(dados.produtos); }, [dados]);
   const [atualizado, setAtualizado] = useState("");
   // a hora em que o servidor calculou (o Placar fica guardado e se renova sozinho a cada 10 min)
-  useEffect(() => { if (dados) setAtualizado(new Date(dados.calculado_em ?? Date.now()).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })); }, [dados]);
+  useEffect(() => { if (!dados) return;
+    const em = new Date(dados.calculado_em ?? Date.now());
+    const dia = em.toDateString() === new Date().toDateString() ? "" : `${em.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} `;
+    setAtualizado(dia + em.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })); }, [dados]);
   const { ocupado, executar } = useAcao();
   const resolver = (codigo: string, leads: string[]) => executar(async () => {
     await api("/admin/placar/defeitos/resolver", { metodo: "POST", corpo: { codigo, leads } });
     await recarregar();
   }, leads.length > 1 ? "Defeitos marcados como resolvidos." : "Defeito marcado como resolvido.");
 
+  const k = dados?.kpis as Kpis;                       // só usado com `dados` na tela
+  const contra = dados?.comparado_com;
   const acoes = (
     <div className="pl-acoes">
-      {dados && <span className="pl-pill"><i style={{ background: "#3b82f6" }} />{dados.periodo.rotulo}{atualizado ? ` · atualizado às ${atualizado}` : ""}</span>}
-      {dados && <span className="pl-pill"><i style={{ background: "#16a34a" }} />{num(dados.kpis.conversas)} conversas · {pct(dados.kpis.sem_defeito_pct, 0)} sem erro da IA</span>}
-      {dados && <span className="pl-pill"><i style={{ background: "#f59e0b" }} />{num(dados.kpis.assinados)} {dados.kpis.assinados === 1 ? "contrato" : "contratos"}</span>}
+      {atualizado && <span className="pl-pill"><i style={{ background: "#16a34a" }} />Atualizado {atualizado}</span>}
       <Link className="btn" to="/admin/placar/escritorios"><Building2 size={15} /> Escritórios</Link>
       <button className="btn" onClick={() => void atualizarAgora()} disabled={atualizando || (carregando && !dados)}><RefreshCw size={15} className={atualizando || (carregando && !dados) ? "gira" : ""} /> Atualizar</button>
     </div>
   );
 
   return (
-    <div className="page pl">
+    <div className="page pl" ref={topo}>
       <Cabecalho eyebrow="Resultados · Placar da IA" titulo="Placar da IA."
-        texto="Como a IA está indo: leads, contratos, qualidade das conversas e custo, semana a semana." acoes={acoes} />
+        texto="O que aconteceu na operação: quem chegou, quem avançou, quem assinou, onde a IA errou e com quem falar." acoes={acoes} />
 
       <div className="pl-filtros">
         <SeletorEscritorio opcoes={opcoes} valor={escritorio} aoMudar={setEscritorio} numeros={dados?.escritorios ?? []} />
@@ -467,58 +434,97 @@ export function TelaAdminPlacar() {
         {/* 11/12: quem atendeu — só a IA ou a IA com a equipe entrando na conversa */}
         <FiltroPilula rotulo="Filtrar por quem atendeu" valor={atendimento} aoMudar={setAtendimento} todos="Todos"
           opcoes={[["ia_equipe", "IA + equipe"], ["so_ia", "Só IA"]]} />
-        <div className="pl-seg" role="tablist">
-          {PERIODOS.map(([v, r]) => <button key={v} role="tab" aria-selected={periodo === v} className={periodo === v ? "on" : ""} onClick={() => setPeriodo(v)}>{r}</button>)}
+        <FiltroPeriodo valor={periodo} aoMudar={setPeriodo} />
+      </div>
+      <div className="pl-visao">
+        <span id="pl-visao-rot">Com base em</span>
+        <div className="pl-seg" role="group" aria-labelledby="pl-visao-rot">
+          {VISOES.map(([v, r]) => <button key={v} type="button" aria-pressed={visao === v} className={visao === v ? "on" : ""} onClick={() => setVisao(v)}>{r}</button>)}
         </div>
+        <p>{VISOES.find(([v]) => v === visao)?.[2]}</p>
       </div>
 
-      {!dados ? (resposta?.preparando
-        ? <div className="pl-card pl-preparando"><RefreshCw size={16} className="gira" /> Preparando o Placar ({resposta.progresso})… abre sozinho em instantes.</div>
-        : <Carregando erro={erro} />) : (
-        <>
+      {erro && !buscando ? <div className="pl-card pl-jan-erro">Não deu para buscar os dados: {erro} <button type="button" className="btn sm" onClick={() => void recarregar()}>Tentar de novo</button></div> : null}
+      {!dados ? (!erro && <Buscando texto={resposta?.preparando ? `O servidor acabou de subir e está lendo a base (${resposta.progresso}). Abre sozinho em instantes…` : "Buscando os dados…"} />) : (
+        <div className={`pl-corpo${buscando || erro ? " pl-velho" : ""}`} aria-busy={buscando}>
+          {buscando && <Buscando texto={`Buscando os dados: ${[nomeDoPeriodo(periodo), opcoes.find((o) => o.id === escritorio)?.nome, produto].filter(Boolean).join(" · ")}…`} />}
           <div className="pl-kpis">
-            <Kpi rotulo="Total de leads" valor={num(dados.kpis.leads)} sub="entraram no período" icone={BarChart3} cor="#3b82f6" variacao={dados.variacoes.leads}
-              dica="Leads que chegaram no período (data de entrada). Não conta teste, número da LawChat nem lead sem IA." />
-            <Kpi rotulo="Contratos assinados" valor={num(dados.kpis.assinados)} detalhe={origemDosContratos(dados.kpis.assinados, dados.kpis.assinados_antes ?? 0)} sub={`${num(dados.kpis.confeccionados)} confeccionados · ver lista`} icone={FileCheck2} cor="#16a34a" variacao={dados.variacoes.assinados}
-              dica="Assinados no período, no dia da assinatura. Lead novo entrou no período; lead anterior entrou antes e assinou agora. Conta: contrato assinado na ZapSign, card em Contrato assinado no CRM, card que a equipe moveu para contrato, ou conferido. 'Já assinei' na conversa só conta com o card em Assinatura." 
+            <Kpi rotulo={ROTULO_LEADS[dados.visao] ?? "Leads novos"} valor={num(k.leads)} icone={BarChart3} cor="#3b82f6" variacao={dados.variacoes.leads} contra={contra}
+              sub={dados.visao === "tudo" || dados.visao === "criados" ? "chegaram no período" : `${num(k.novos)} chegaram no período`}
+              dica="Não conta teste, número da LawChat nem lead de número sem IA." />
+            <Kpi rotulo="Só a 1ª mensagem" valor={num(k.so_primeira)} sub={`${pct(k.so_primeira_pct, 0)} de ${num(k.atendidos)} que a IA atendeu`} icone={MessageCircleOff} cor="#e5484d"
+              variacao={dados.variacoes.so_primeira_pct} menorMelhor contra={contra} aoClicar={() => setJanela({ qual: "primeira-mensagem" })}
+              dica="Leads novos que a IA respondeu e que não escreveram mais nada depois disso." />
+            <Kpi rotulo="Saíram do SDR" valor={pct(k.eficiencia, 0)} sub={`${num(k.avancaram)} de ${num(k.leads)} seguem avançando`} icone={Gauge} cor="#0f766e" variacao={dados.variacoes.eficiencia} contra={contra}
+              dica="Taxa de eficiência: dos leads, quantos passaram da qualificação e não foram desqualificados." />
+            <Kpi rotulo="Contratos gerados" valor={num(k.gerados)} sub={k.gerados ? `${pct(k.taxa_assinatura, 0)} já assinaram` : "nenhum no período"} icone={FileText} cor="#8b5cf6" variacao={dados.variacoes.gerados} contra={contra}
+              aoClicar={() => setJanela({ qual: "assinaturas" })} dica="Leads que receberam o link de assinatura no período, e quantos deles já assinaram." />
+            <Kpi rotulo="Contratos assinados" valor={num(k.assinados)} detalhe={origemDosContratos(k.assinados, k.assinados_antes)} icone={FileCheck2} cor="#16a34a" variacao={dados.variacoes.assinados} contra={contra}
+              dica="Conta no dia da assinatura. Lead novo entrou no período; anterior entrou antes e assinou agora. Vale contrato assinado na ZapSign, card em contrato assinado ou conferido na conversa."
               aoClicar={() => setVerContratos(true)} />
-            <Kpi rotulo="Desqualificados" valor={num(dados.kpis.desqualificados)} sub="fora do perfil" icone={AlertTriangle} cor="#e5484d"
-              dica="Leads desqualificados no período (dia em que a IA ou a equipe tirou do perfil)." />
-            <Kpi rotulo="Taxa de conversão" valor={pct(dados.kpis.conversao)} sub="assinados / leads" icone={TrendingUp} cor="#8b5cf6" variacao={dados.variacoes.conversao}
-              dica="Contratos assinados no período ÷ leads que entraram no período." />
-            <Kpi rotulo="Eficiência" valor={pct(dados.kpis.eficiencia)} sub={`${pct(dados.kpis.qualificado_pct)} qualificados`} icone={Gauge} cor="#0f766e"
-              dica="Dos leads que entraram no período e passaram do SDR (sem os desqualificados), quantos assinaram." />
-            <Kpi rotulo="Conversas sem erro da IA" valor={pct(dados.kpis.sem_defeito_pct, 0)} sub={`${num(dados.kpis.conversas - dados.kpis.com_defeito)} de ${num(dados.kpis.conversas)} conversas limpas`} icone={ShieldCheck} cor="#16a34a" variacao={dados.variacoes.sem_defeito_pct} />
-            <Kpi rotulo="Custo por lead" valor={reais(dados.kpis.custo_por_lead_brl)} sub={`${reais(dados.kpis.custo_brl)} no período`} icone={CircleDollarSign} cor="#d97706" variacao={dados.variacoes.custo_por_lead_brl} menorMelhor />
+            <Kpi rotulo="Taxa de conversão" valor={pct(k.conversao)} sub={`${num(k.assinados)} contratos ÷ ${num(k.leads)} leads`} icone={TrendingUp} cor="#8b5cf6" variacao={dados.variacoes.conversao} contra={contra}
+              dica="Contratos assinados divididos pelos leads desta visão." />
+            <Kpi rotulo="Desqualificados" valor={num(k.desqualificados)} sub="saíram do perfil" icone={AlertTriangle} cor="#e5484d" variacao={dados.variacoes.desqualificados} menorMelhor contra={contra}
+              dica="Leads tirados do perfil no período, pela IA ou pela equipe." />
+            <Kpi rotulo="Conversas sem erro da IA" valor={k.lidas ? pct(k.sem_erro_pct, 0) : "–"} sub={k.lidas ? `${num(k.lidas)} conversas lidas na auditoria` : "sem auditoria neste período"} icone={ShieldCheck} cor="#16a34a"
+              variacao={dados.variacoes.sem_erro_pct} contra={contra} aoClicar={k.lidas ? () => setJanela({ qual: "erros" }) : undefined} abrir="Ver os erros"
+              dica="Conversas lidas uma a uma na auditoria, sem nenhum erro grave ou médio da IA. Não é detector automático." />
           </div>
 
-          <div className="pl-linha2">
-            <section className="pl-card">
-              <h3><Zap size={17} style={{ color: "#f26b1d" }} /> Funil — {dados.periodo.rotulo}</h3>
-              <p className="pl-sub" style={{ marginTop: -4 }}>Dos {num(dados.funil[0]?.chegaram ?? 0)} leads que entraram no período, até onde cada um chegou.</p>
-              <Funil etapas={dados.funil} desq={dados.funil_desq ?? dados.kpis.desqualificados} />
-            </section>
+          <div className={`pl-linha2${escritorio ? " pl-linha-uma" : ""}`}>
             <div className="pl-coluna">
+              <section className="pl-card">
+              <h3><Zap size={17} style={{ color: "#f26b1d" }} /> Funil: onde os leads estão agora</h3>
+              <FunilDeEtapas etapas={dados.funil} total={k.leads} movimento={dados.movimento} quando={dados.visao === "criados" ? "Até agora" : "No período"} frase={FRASE_FUNIL[dados.visao]?.(num(k.leads)) ?? ""} />
+            </section>
               <section className="pl-card">
                 <h3><Sparkles size={17} style={{ color: "#d97706" }} /> Pequenas vitórias</h3>
                 {dados.vitorias.length ? (
                   <ul className="pl-vitorias">{dados.vitorias.map((v) => <li key={v.texto}><span>{ICONE_VITORIA[v.tipo] ?? "⭐"}</span>{v.texto}</li>)}</ul>
-                ) : <p className="pl-vazio">Nenhuma vitória nova neste período ainda. Elas aparecem quando um número melhora em relação ao período anterior.</p>}
-              </section>
-              <section className="pl-card">
-                <h3><ShieldCheck size={17} style={{ color: "#0f766e" }} /> O motor segurou</h3>
-                <div className="pl-grande">{num(dados.travas_total)}</div>
-                <p className="pl-sub">erros barrados antes de chegar ao lead</p>
-                <ul className="pl-lista">{dados.travas.slice(0, 4).map((t) => <li key={t.tipo}><span>{t.nome}</span><b>{num(t.vezes)}</b></li>)}</ul>
+                ) : <p className="pl-vazio">Nenhuma vitória nova neste período. Elas aparecem quando um número melhora.</p>}
               </section>
             </div>
+            {!escritorio && <div className="pl-coluna">
+              <ComQuemFalar alertas={dados.alertas} todos={todosAlertas} aoVerTodos={() => setTodosAlertas(!todosAlertas)} aoAbrir={(a) => {
+                if (a.abrir === "escritorio") setEscritorio(a.id);
+                else setJanela({ qual: a.abrir === "primeira" ? "primeira-mensagem" : a.abrir, escritorio: a.id });
+              }} />
+            </div>}
           </div>
+
+          <section className="pl-card">
+            <div className="pl-card-topo">
+              <h3><ShieldAlert size={17} style={{ color: "#e5484d" }} /> O que a IA está errando</h3>
+              {dados.erros.lidas > 0 && <button type="button" className="btn sm" onClick={() => setJanela({ qual: "erros" })}>Ver os {num(dados.erros.erros)} erros <ChevronRight size={14} /></button>}
+            </div>
+            {dados.erros.lidas ? (
+              <>
+                <p className="pl-sub">{num(dados.erros.lidas)} conversas lidas uma a uma · {num(dados.erros.com_erro)} com erro que pesou · {num(dados.erros.graves)} {dados.erros.graves === 1 ? "erro grave" : "erros graves"}. Clique num tipo para ver o que o lead disse, o que a IA disse e como corrigir.</p>
+                <div className="pl-erros-duas">
+                  <ul className="pl-causas">{dados.erros.causas.map((c) => (
+                    <li key={c.causa}><button type="button" onClick={() => setJanela({ qual: "erros", causa: c.causa })}>
+                      <span>{c.causa}</span><i><i style={{ width: `${(c.erros / Math.max(1, dados.erros.causas[0].erros)) * 100}%` }} /></i><b>{num(c.erros)}</b>
+                      <small>{c.graves ? `${num(c.graves)} ${c.graves === 1 ? "grave" : "graves"}` : ""}</small></button></li>))}</ul>
+                  <div><h4>Por que as conversas pararam</h4>
+                    <ul className="pl-lista">{dados.erros.por_que_parou.map((m) => <li key={m.motivo}><span>{m.nome}</span><b>{num(m.n)} · {pct(m.pct, 0)}</b></li>)}</ul></div>
+                </div>
+              </>
+            ) : <p className="pl-vazio">Nenhuma conversa deste período foi auditada ainda. Os erros entram aqui depois de cada auditoria.</p>}
+          </section>
+
+          <section className="pl-card">
+            <h3><CalendarDays size={17} style={{ color: "#3b82f6" }} /> Dia a dia</h3>
+            <p className="pl-sub">Os últimos 14 dias com os filtros de cima. Clique num dia para ver o Placar dele.</p>
+            <DiaADia dias={dados.dias} ativo={periodo} aoEscolher={(d) => { setPeriodo(d); topo.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
+          </section>
 
           <Produtos produtos={produto ? (dados.produtos ?? []) : produtosTodos} ativo={produto} aoEscolher={setProduto} />
           {/* 18/12: % de leads que não responderam (nunca responderam ou pararam), onde pararam e por escritório */}
           <NaoResponderam filtros={caminho.split("?")[1] ?? ""} aoEscolher={escritorio ? undefined : setEscritorio} />
           {/* 10/12: equipe × IA (onde a equipe entra, contratos da equipe com ajuda da IA, cards movidos) */}
           <CartaoEquipeIA admin escritorio={escritorio || null} produtos={produtosTodos} />
+          {janela && <JanelaDoPlacar qual={janela.qual} causa={janela.causa} aoFechar={() => setJanela(null)} nomeEscritorio={(id) => opcoes.find((o) => o.id === id)?.nome ?? "Escritório"}
+            filtros={{ periodo, escritorio: janela.escritorio ?? escritorio, produto, origem, sistema, atendimento, visao }} />}
           {/* 12/12: leads "Não tem direito" da conferência, para estudar e melhorar a IA */}
           <CasosEstudo escritorio={escritorio || null} />
           {verContratos && dados && (
@@ -536,16 +542,14 @@ export function TelaAdminPlacar() {
           <section className="pl-card">
             <div className="pl-card-topo">
               <h3><TrendingUp size={17} style={{ color: "#16a34a" }} /> Semana a semana</h3>
-              <span className="pl-legenda"><i className="bom" />conversa sem erro da IA <i className="def" />com algum erro · em cima: % sem erro</span>
             </div>
-            <Semanas semanas={dados.semanas} />
             <div className="pl-tabela-wrap">
               <table className="pl-tabela">
-                <thead><tr><th>Semana</th><th>Leads</th><th>Contratos</th><th>Conversas</th><th title="Conversas em que a IA não cometeu nenhum dos erros da lista (pergunta repetida, fala de robô, mensagens demais, acento quebrado, mensagem que não chegou, erro na resposta)">Sem erro da IA</th><th>Custo da IA</th><th>Custo por lead</th></tr></thead>
+                <thead><tr><th>Semana</th><th>Leads novos</th><th>Contratos gerados</th><th>Assinados</th><th>Conversão</th><th>Conversas</th><th title="Das conversas lidas na auditoria (30 ou mais na semana)">Sem erro da IA</th><th>Gasto da IA</th></tr></thead>
                 <tbody>{[...dados.semanas].reverse().map((s) => (
                   <tr key={s.semana} className={s.atual ? "atual" : ""}>
-                    <td>{s.atual ? "Esta semana" : `Semana de ${s.rotulo}`}</td><td>{num(s.leads)}</td><td className="verde">{num(s.assinados)}</td>
-                    <td>{num(s.conversas)}</td><td>{pct(s.sem_defeito_pct, 0)}</td><td>{reais(s.custo_brl)}</td><td>{reais(s.custo_por_lead_brl)}</td>
+                    <td>{s.atual ? "Esta semana" : `Semana de ${s.rotulo}`}</td><td>{num(s.leads)}</td><td>{num(s.gerados)}</td><td className="verde">{num(s.assinados)}</td><td>{pct(s.conversao)}</td>
+                    <td>{num(s.conversas)}</td><td>{pct(s.sem_erro_pct, 0)}</td><td>{reais(s.custo_brl)}</td>
                   </tr>))}</tbody>
               </table>
             </div>
@@ -555,16 +559,17 @@ export function TelaAdminPlacar() {
             <h3><Trophy size={17} style={{ color: "#d97706" }} /> Escritórios — {dados.periodo.rotulo}</h3>
             <div className="pl-tabela-wrap">
               <table className="pl-tabela">
-                <thead><tr><th>Escritório</th><th>Leads</th><th>Contratos</th><th>Conversão</th><th>Desqual.</th><th>Conversas</th><th title="Conversas em que a IA não cometeu nenhum dos erros da lista (pergunta repetida, fala de robô, mensagens demais, acento quebrado, mensagem que não chegou, erro na resposta)">Sem erro da IA</th><th>Custo da IA</th><th>Por lead</th></tr></thead>
+                <thead><tr><th>Escritório</th><th>Leads</th><th title="Dos leads novos, quantos mandaram só a primeira mensagem">Só a 1ª msg</th><th>Saíram do SDR</th><th>Gerados</th><th>Assinados</th><th title="Dos contratos gerados no período, quantos já assinaram">Assinatura</th><th>Conversão</th><th>Desqual.</th><th>Sem erro da IA</th><th>Gasto da IA</th></tr></thead>
                 <tbody>{(verTodos ? dados.escritorios : dados.escritorios.slice(0, 10)).map((e, i) => (
                   <tr key={e.id}>
-                    <td>{i < 3 && e.assinados ? ["🥇", "🥈", "🥉"][i] + " " : ""}{e.nome}</td><td>{num(e.leads)}</td><td className="verde">{num(e.assinados)}</td>
-                    <td>{pct(e.conversao)}</td><td>{num(e.desqualificados)}</td><td>{num(e.conversas)}</td>
-                    <td><span className={`pl-nota ${e.sem_defeito_pct == null ? "" : e.sem_defeito_pct >= 80 ? "bom" : e.sem_defeito_pct >= 60 ? "medio" : "ruim"}`}>{pct(e.sem_defeito_pct, 0)}</span></td>
-                    <td>{reais(e.custo_brl)}</td><td>{reais(e.custo_por_lead_brl)}</td>
+                    <td>{i < 3 && e.assinados ? ["🥇", "🥈", "🥉"][i] + " " : ""}<button type="button" className="pl-link" onClick={() => setEscritorio(e.id)}>{e.nome}</button></td><td>{num(e.leads)}</td><td>{pct(e.so_primeira_pct, 0)}</td><td>{pct(e.eficiencia, 0)}</td>
+                    <td>{num(e.gerados)}</td><td className="verde">{num(e.assinados)}</td><td>{pct(e.taxa_assinatura, 0)}</td><td>{pct(e.conversao)}</td><td>{num(e.desqualificados)}</td>
+                    <td>{e.lidas >= 10 ? <span className={`pl-nota ${(e.sem_erro_pct ?? 0) >= 80 ? "bom" : (e.sem_erro_pct ?? 0) >= 60 ? "medio" : "ruim"}`}>{pct(e.sem_erro_pct, 0)}</span> : "–"}</td>
+                    <td title={e.custo_por_lead_brl != null ? `${reais(e.custo_por_lead_brl)} por lead novo` : undefined}>{reais(e.custo_brl)}</td>
                   </tr>))}</tbody>
               </table>
             </div>
+            <p className="pl-sub" style={{ marginTop: 10 }}>Gasto da IA: o que a LawChat pagou de inteligência artificial nas conversas do período. No total, {reais(k.custo_brl)}{k.custo_por_lead_brl != null ? ` (${reais(k.custo_por_lead_brl)} por lead novo)` : ""}.</p>
             {dados.escritorios.length > 10 && <button className="pl-ver-todos" onClick={() => setVerTodos(!verTodos)}>{verTodos ? "Ver menos" : `Ver todos (${dados.escritorios.length})`}</button>}
           </section>
 
@@ -572,23 +577,22 @@ export function TelaAdminPlacar() {
             <section className="pl-card">
               <div className="pl-abas2" role="tablist">
                 <button role="tab" aria-selected={abaDir === "defeitos"} className={abaDir === "defeitos" ? "on" : ""} onClick={() => setAbaDir("defeitos")}>
-                  <ClipboardList size={15} /> Defeitos <span className="pl-badge">{num(dados.kpis.com_defeito_aberto)}</span></button>
+                  <ClipboardList size={15} /> Suspeitas automáticas <span className="pl-badge">{num(k.com_defeito)}</span></button>
+                <button role="tab" aria-selected={abaDir === "travas"} className={abaDir === "travas" ? "on" : ""} onClick={() => setAbaDir("travas")}>
+                  <ShieldCheck size={15} /> Barrado antes do envio</button>
                 <button role="tab" aria-selected={abaDir === "antes"} className={abaDir === "antes" ? "on" : ""} onClick={() => setAbaDir("antes")}>
                   <Target size={15} /> Antes × depois (n8n)</button>
               </div>
               {abaDir === "defeitos" ? (
                 <>
-                  <div className={`pl-grande ${dados.kpis.com_defeito_aberto ? "vermelho" : ""}`}>{num(dados.kpis.com_defeito_aberto)}</div>
-                  <p className="pl-sub">conversas com defeito em aberto · {dados.periodo.rotulo}
-                    {dados.kpis.com_defeito > dados.kpis.com_defeito_aberto ? ` · ${num(dados.kpis.com_defeito - dados.kpis.com_defeito_aberto)} já conferidas e resolvidas` : ""}</p>
-              <p className="pl-sub">Achados automaticamente nas mensagens que a IA mandou. Clique para ver as conversas e marque como resolvido o que já foi conferido e corrigido.{dados.aviso_defeitos ? ` ${dados.aviso_defeitos}` : ""}</p>
+                  <p className="pl-sub">Mensagens que uma regra automática achou estranhas. É um aviso para olhar, não um erro confirmado: os confirmados estão em "O que a IA está errando".{dados.aviso_defeitos ? ` ${dados.aviso_defeitos}` : ""}</p>
               <ul className="pl-defeitos">
                 {dados.defeitos.map((d) => (
                   <li key={d.codigo} className={d.conversas ? "" : "zero"}>
                     <button onClick={() => setAberto(aberto === d.codigo ? null : d.codigo)} disabled={!d.exemplos.length}>
                       <span className="pl-def-nome">{d.nome}<small>{d.explicacao}</small></span>
                       <span className="pl-def-n">{d.resolvidos > 0 && <small className="ok">✓ {d.resolvidos} resolvido{d.resolvidos > 1 ? "s" : ""}</small>}
-                        {d.antes != null && d.antes !== d.todas && <small className={d.todas < d.antes ? "bom" : "ruim"}>antes {d.antes}</small>}<b>{d.conversas}</b>
+                        <b>{d.conversas}</b>
                         {d.exemplos.length > 0 && <ChevronDown size={15} className={aberto === d.codigo ? "vira" : ""} />}</span>
                     </button>
                     {aberto === d.codigo && (
@@ -612,6 +616,11 @@ export function TelaAdminPlacar() {
                 ))}
               </ul>
                 </>
+              ) : abaDir === "travas" ? (
+                <>
+                  <p className="pl-sub">Respostas que o sistema segurou e refez antes de mandar: o lead não viu nenhuma destas.</p>
+                  {dados.travas.length ? <ul className="pl-lista">{dados.travas.slice(0, 20).map((x) => <li key={x.tipo}><span>{x.nome}</span><b>{num(x.vezes)}</b></li>)}</ul> : <p className="pl-vazio">Nada barrado neste período.</p>}
+                </>
               ) : (
                 <>
               <p className="pl-sub">Conversão no CRM nos 30 dias antes da IA em código assumir (n8n) contra os últimos 30 dias.</p>
@@ -629,7 +638,7 @@ export function TelaAdminPlacar() {
               )}
             </section>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

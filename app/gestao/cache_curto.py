@@ -145,7 +145,8 @@ class CacheQuente:
         try:
             valor = await tarefa
         finally:
-            self._calculando.pop(chave, None)
+            if self._calculando.get(chave) is tarefa:
+                del self._calculando[chave]
         if geracao == self._geracao:         # limpar() no meio: o valor pode estar velho, não guarda
             if len(self._itens) >= self.maximo:
                 self._itens.clear()
@@ -197,3 +198,12 @@ class CacheQuente:
     def limpar(self) -> None:
         self._geracao += 1
         self._itens.clear()
+        self._calculando.clear()             # quem pedir agora não pega carona num cálculo que começou antes da mudança
+
+    def trocar(self, chave: Any, mudar: Callable[[Any], Any]) -> None:
+        """Corrige o valor guardado sem recalcular (e descarta um cálculo que esteja no meio, lido antes da mudança)."""
+        guardado = self._itens.get(chave)
+        self._geracao += 1
+        self._calculando.pop(chave, None)
+        if guardado:
+            self._itens[chave] = (guardado[0], mudar(guardado[1]))

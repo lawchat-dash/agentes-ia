@@ -15,61 +15,50 @@ GET /api/admin/sem-resposta?periodo=7d&escritorio=&produto=&origem=&sistema=&ate
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 
 from app import automacoes, conclusao
-from app.gestao import progresso_ia
-from app.gestao.cache_curto import CacheQuente
-from app.gestao.leads_de_teste import lead_de_teste
+from app.gestao import placar_base, progresso_ia
+from app.gestao import placar_calculo as calc
 from app.gestao.rotas import ADMIN, Contexto, _repo
-from app.gestao.rotas_placar import ATENDIMENTOS, ORIGENS, PERIODOS, SISTEMAS, UUID, _filtro_produto, _limites
+from app.gestao.rotas_placar import _conferir_filtros
 
 api = APIRouter(prefix="/api/admin/sem-resposta")
-_CACHE = CacheQuente(600.0, laco_max=3)
 HORAS = conclusao.HORAS_SEM_RESPOSTA            # a mesma régua que conclui o lead parado
 BASE_MINIMA = 10                                # leads para a % de um escritório entrar na comparação
 GRUPOS = ("nunca", "parou", "seguiu", "no_prazo")
 
 
-def _sql(fp: Any) -> str:
-    return f"""
-with base as materialized (
-  select l.id, l.id_escritorio, l.estado, et.codigo as etapa, msg.*
-    from agentesia_leads l
-    left join agentesia_agente_etapas et on et.id = l.id_etapa
-    join lateral (
-      select min(m.enviada_em) filter (where m.autor = 'ia') as prim_ia,
-             max(m.enviada_em) filter (where m.autor = 'lead') as ult_lead,
-             max(m.enviada_em) filter (where m.autor = 'humano') as ult_equipe,
-             max(m.enviada_em) filter (where m.autor in ('ia', 'automacao')) as ult_ia
-        from agentesia_mensagens m where m.id_lead = l.id) msg on msg.prim_ia is not null
-   where l.criado_em >= $1 and l.criado_em < $2 and ($3::uuid is null or l.id_escritorio = $3::uuid)
-     and not {lead_de_teste('l')}{fp('l')}
-), g as (
-  select b.*,
-         case when b.prim_ia > now() - make_interval(hours => {HORAS}) then 'no_prazo'
-              when coalesce(b.ult_lead, '-infinity'::timestamptz) <= b.prim_ia then 'nunca'
-              when b.ult_ia > b.ult_lead and b.ult_ia > coalesce(b.ult_equipe, '-infinity'::timestamptz)
-                   and b.ult_ia <= now() - make_interval(hours => {HORAS})
-                   and coalesce(b.etapa, '') <> 'desqualificado' and coalesce(b.etapa, '') not like '%assinad%'
-                   and not exists (select 1 from agentesia_contratos k where k.id_lead = b.id and k.situacao = 'assinado')
-                then 'parou' else 'seguiu' end as grupo,
-         (select min(f.enviado_em) from agentesia_followups f where f.id_lead = b.id and f.situacao = 'enviado') as prim_toque,
-         exists (select 1 from agentesia_eventos e where e.id_lead = b.id and e.tipo = '{conclusao.EVENTO}'
-                    and e.detalhe->>'motivo' = 'sem_interacao') as concluido,
-         exists (select 1 from agentesia_acoes a where a.id_lead = b.id and a.tipo = 'etiquetar'
-                    and a.chave_unica like '%:nunca_respondeu' and a.situacao = 'feita') as etiquetado
-    from base b
-)
-select g.id_escritorio, es.nome as escritorio, g.etapa, g.grupo, count(*)::int as n,
-       count(*) filter (where g.concluido)::int as concluidos, count(*) filter (where g.etiquetado)::int as etiquetados,
-       count(*) filter (where g.prim_toque is not null)::int as com_toque,
-       count(*) filter (where g.prim_toque is not null and g.ult_lead > g.prim_toque)::int as voltaram
-  from g join agentesia_escritorios es on es.id = g.id_escritorio
- group by 1, 2, 3, 4"""
+def linhas_da_base(base: Any, ini: datetime, fim: datetime, escritorio: str | None, filtros: tuple[Any, ...],
+                   agora: datetime) -> list[dict[str, Any]]:
+    """Uma linha por lead, no grupo dele, pela base do Placar em memória (20/12: a consulta levava 6 a 9 s por filtro)."""
+    nomes = {e["id"]: e["nome"] for e in base.escritorios}
+    limite = agora - timedelta(hours=HORAS)
+    saida = []
+    for r in calc.indice(base).desde(ini, escritorio):
+        a = base.analise.get(r["id"])
+        if not (ini <= r["criado_em"] < fim) or not a or not a["ia_em"] or not calc.passa(r, *filtros):
+            continue
+        prim, ult_ia = a["ia_em"][0], a["ia_em"][-1]
+        ult_lead = a["lead_em"][-1] if a["lead_em"] else None
+        if prim > limite:
+            grupo = "no_prazo"
+        elif ult_lead is None or ult_lead <= prim:
+            grupo = "nunca"
+        elif (ult_ia > ult_lead and (a["equipe_ult"] is None or ult_ia > a["equipe_ult"]) and ult_ia <= limite
+              and not r["desq"] and r["assinado_em"] is None):
+            grupo = "parou"
+        else:
+            grupo = "seguiu"
+        toque = r["prim_toque"]
+        saida.append({"id_escritorio": r["esc"], "escritorio": nomes.get(r["esc"], "?"), "etapa": r["fase_atual"], "grupo": grupo,
+                      "n": 1, "concluidos": int(bool(r["concluido"])), "etiquetados": int(bool(r["etiquetado"])),
+                      "com_toque": int(toque is not None),
+                      "voltaram": int(toque is not None and ult_lead is not None and ult_lead > toque)})
+    return saida
 
 
 def _pct(parte: int, todo: int) -> float | None:
@@ -113,11 +102,12 @@ def resumir(linhas: list[Any]) -> dict[str, Any]:
     }
 
 
-async def calcular(pool: Any, periodo: str, escritorio: str | None, fp: Any) -> dict[str, Any]:
+def calcular(base: Any, periodo: str, escritorio: str | None, *filtros: Any) -> dict[str, Any]:
+    """`filtros`: produto, origem, sistema, atendimento."""
     agora = datetime.now(timezone.utc)
-    ini, fim = _limites(periodo, agora)
-    r = resumir(await pool.fetch(_sql(fp), ini, fim, escritorio))
-    return {**r, "periodo": periodo, "nome_periodo": PERIODOS[periodo], "horas": HORAS,
+    ini, fim = calc.limites(periodo, agora)
+    r = resumir(linhas_da_base(base, ini, fim, escritorio, filtros, agora))
+    return {**r, "periodo": periodo, "nome_periodo": calc.nome_do_periodo(periodo), "horas": HORAS,
             "etiqueta": automacoes.ETIQUETA_NUNCA_RESPONDEU}
 
 
@@ -125,17 +115,11 @@ async def calcular(pool: Any, periodo: str, escritorio: str | None, fp: Any) -> 
 async def sem_resposta(pedido: Request, periodo: str = "7d", escritorio: str | None = None, produto: str | None = None,
                        origem: str | None = None, sistema: str = "todos", atendimento: str | None = None,
                        fresco: bool = False, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
-    if periodo not in PERIODOS:
-        raise HTTPException(400, "Período inválido.")
-    if sistema not in SISTEMAS:
-        raise HTTPException(400, "Sistema inválido.")
-    if escritorio and not UUID.fullmatch(escritorio):
-        raise HTTPException(400, "Escritório inválido.")
-    produto = (produto or "").strip()[:200] or None
-    origem = origem if origem in ORIGENS else None
-    atendimento = atendimento if atendimento in ATENDIMENTOS else None
+    periodo, escritorio, produto, origem, sistema, atendimento = _conferir_filtros(
+        periodo, escritorio, produto, origem, sistema, atendimento)
     sistema = "nativo" if sistema == "todos" else sistema       # importado só quando o filtro pede
-    pool = _repo(pedido).pool
-    return await _CACHE.obter((id(pedido.app), periodo, escritorio or None, produto, origem, sistema, atendimento),
-                              lambda: calcular(pool, periodo, escritorio or None,
-                                               _filtro_produto(produto, origem, sistema, atendimento)), fresco=fresco)
+    base = placar_base.base()
+    if not base.pronto:
+        placar_base.iniciar(_repo(pedido).pool)
+        return {"preparando": True}
+    return calcular(base, periodo, escritorio, produto, origem, sistema, atendimento)

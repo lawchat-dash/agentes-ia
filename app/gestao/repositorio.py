@@ -665,8 +665,10 @@ class RepositorioGestao:
                 """select id, modo, etapa_antes, etapa_depois, situacao, motivo, resposta, iniciado_em, concluido_em
                    from agentesia_turnos where id_lead = $1::uuid order by iniciado_em desc limit 50""", id_lead),
             self.pool.fetch(
+                # a auditoria interna da LawChat (erro_auditado, conversa_auditada) não vai para a conversa do cliente
                 """select tipo, gravidade, responsavel, descricao, criado_em from agentesia_eventos
-                   where id_lead = $1::uuid order by criado_em desc limit 50""", id_lead))
+                   where id_lead = $1::uuid and tipo not in ('erro_auditado', 'conversa_auditada')
+                   order by criado_em desc limit 50""", id_lead))
         lead["mensagens"], lead["memoria"], lead["fatos"] = _linhas(mensagens), _linha(memoria), _linhas(fatos)
         lead["turnos"], lead["eventos"] = _linhas(turnos), _linhas(eventos)
         # Aba "Rastro" (B11): o funil com a etapa ativa e a linha do tempo das passagens, recusas, barreiras e pausas.

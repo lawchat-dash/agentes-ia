@@ -20,7 +20,7 @@ const pct = (n: number | null) => (n == null ? "—" : `${n.toLocaleString("pt-B
 export function NaoResponderam({ filtros, aoEscolher }: { filtros: string; aoEscolher?: (id: string) => void }) {
   const { dados: d, erro } = useCarregar<Dados>(`/admin/sem-resposta?${filtros}`, [filtros]);
   if (erro) return <Alerta tipo="bad">Não deu para carregar quem não respondeu: {erro}</Alerta>;
-  if (!d) return null;
+  if (!d || (d as { preparando?: boolean }).preparando) return null;
   return (
     <section className="lc-ini-cartao" style={{ gap: 14 }}>
       <div className="lc-eq-cab">

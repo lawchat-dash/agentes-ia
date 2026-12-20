@@ -60,8 +60,8 @@ def test_acha_fala_de_robo_acento_baloes_e_envio():
 
 
 def test_vitorias_so_com_o_que_melhorou():
-    k = {"assinados": 2, "sem_defeito_pct": 80.0, "conversao": 5.0, "custo_por_lead_brl": 0.5}
-    antes = {"assinados": 1, "sem_defeito_pct": 60.0, "conversao": 6.0, "custo_por_lead_brl": 0.8}
+    k = {"assinados": 2, "sem_erro_pct": 80.0, "conversao": 5.0, "custo_por_lead_brl": 0.5}
+    antes = {"assinados": 1, "sem_erro_pct": 60.0, "conversao": 6.0, "custo_por_lead_brl": 0.8}
     textos = [v["texto"] for v in pl.vitorias(k, antes, [], [{"nome": "Fala de robô", "conversas": 1, "antes": 4}])]
     assert any("2 contratos" in t for t in textos)
     assert any("60%" in t and "80%" in t for t in textos)
@@ -99,7 +99,8 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
 
     r = await pl.calcular_placar(pool, "7d", a["escritorio"])
     k = r["kpis"]
-    assert k["leads"] == 1 and k["conversas"] == 1 and k["com_defeito"] == 1 and k["sem_defeito_pct"] == 0.0
+    assert k["leads"] == 1 and k["conversas"] == 1 and k["com_defeito"] == 1
+    assert k["lidas"] == 0 and k["sem_erro_pct"] is None           # ninguém auditou: não inventa nota (20/12)
     assert k["custo_usd"] == pytest.approx(0.011) and k["custo_por_lead_brl"] > 0
     por = {d["codigo"]: d for d in r["defeitos"]}
     assert por["pergunta_repetida"]["conversas"] == 1 and por["fala_de_robo"]["conversas"] == 1
@@ -110,7 +111,8 @@ async def test_placar_conta_conversas_defeitos_custo_e_bloqueia(ambiente):  # no
     assert any(t["tipo"] == "pergunta_ja_respondida" for t in r["travas"])
     assert len(r["semanas"]) == 8 and r["semanas"][-1]["atual"] and r["semanas"][-1]["conversas"] == 1
     assert [e["nome"] for e in r["escritorios"]] == ["Placar A"]
-    assert [f["fase"] for f in r["funil"]] == ["sdr", "closer", "contratos", "assinatura", "assinado"]
+    assert [f["fase"] for f in r["funil"]] == ["sdr", "closer", "contratos", "assinatura", "assinado", "desqualificado"]
+    assert sum(f["agora"] for f in r["funil"]) == k["leads"]
 
     assert any(o["nome"] == "Placar A" for o in r["opcoes_escritorios"])
 
@@ -199,7 +201,7 @@ async def test_numeros_da_lawchat_nao_contam(ambiente):  # noqa: F811
 def test_resolvido_nao_vira_vitoria_falsa():
     """Pedido do dono (09/12): marcar defeitos como resolvidos tira da contagem em aberto, mas a vitória compara o que
     aconteceu de fato ("todas"), não o que sobrou em aberto."""
-    k = {"assinados": 0, "sem_defeito_pct": None, "conversao": None, "custo_por_lead_brl": None}
+    k = {"assinados": 0, "sem_erro_pct": None, "conversao": None, "custo_por_lead_brl": None}
     defeitos = [{"nome": "Pergunta repetida", "conversas": 0, "resolvidos": 5, "todas": 5, "antes": 5}]
     textos = [v["texto"] for v in pl.vitorias(k, dict(k), [], defeitos)]
     assert not any("Pergunta repetida" in t for t in textos)
@@ -347,30 +349,198 @@ def test_pergunta_repetida_nao_confunde_dados_diferentes():
 def _linha(criado, *, nivel=1, assinado=None, desq=False, fase="sdr", analise=False, n2=None, n3=None, n4=None):
     return {"id": uuid.uuid4().hex, "esc": "e", "produto": "P", "anuncio": False, "sistema_de": "", "equipe_entrou": False,
             "contrato_ia": False, "criado_em": criado, "nivel": nivel, "assinado_em": assinado, "desq": desq,
-            "desq_em": criado if desq else None, "fase_atual": fase, "analise": analise, "em_n2": n2, "em_n3": n3, "em_n4": n4}
+            "desq_em": criado if desq else None, "nao_assinou": False, "fase_atual": fase, "analise": analise, "em_n2": n2, "em_n3": n3, "em_n4": n4,
+            "nome": "Lead", "equipe_em": None, "fase_entrada": None}
 
 
-def test_funil_segue_os_leads_que_entraram_e_nunca_passa_de_100():
-    """O print do dono: Contratos 10 → Assinatura 13 (130%). O funil agora acompanha os leads que entraram no período até
-    onde cada um chegou; lead antigo que gerou contrato no período não entra no funil (entra no cartão de contratos)."""
-    agora = datetime.now(timezone.utc)
-    ini, fim = agora - timedelta(days=7), agora + timedelta(hours=1)
-    velho = agora - timedelta(days=30)
-    linhas = [_linha(agora - timedelta(days=1), nivel=5, assinado=agora, fase="assinado", n2=agora, n3=agora, n4=agora),
-              _linha(agora - timedelta(days=2), nivel=4, fase="assinatura", n2=agora, n3=agora, n4=agora),
-              _linha(agora - timedelta(days=2), nivel=2, fase="closer", n2=agora),
-              _linha(agora - timedelta(days=3), nivel=1, desq=True),
-              *[_linha(velho, nivel=4, fase="assinatura", n4=agora) for _ in range(5)]]   # antigos: link mandado agora
-    funil, desq = pl._funil_da_safra(linhas, ini, fim)
-    n = [e["chegaram"] for e in funil]
-    assert n == [4, 3, 2, 2, 1] and desq == 1
-    assert all(e["conversao"] is None or e["conversao"] <= 100 for e in funil)
-    t = pl._contagens(linhas, ini, fim)
-    assert t["leads"] == 4 and t["assinados"] == 1 and t["assinados_antes"] == 0 and t["confeccionados"] == 7
-    # contrato de lead que entrou antes do período: conta no cartão e aparece como "de antes"
-    linhas.append(_linha(velho, nivel=5, assinado=agora, fase="assinado"))
-    t = pl._contagens(linhas, ini, fim)
-    assert t["assinados"] == 2 and t["assinados_antes"] == 1 and t["leads"] == 4
+def _base(linhas, analise=None, erros=(), auditadas=None, escritorios=("e",)):
+    from app.gestao.placar_base import BasePlacar
+    b = BasePlacar()
+    b.leads = {r["id"]: r for r in linhas}
+    b.analise = {i: {"ia_em": [], "lead_em": [], "resp_em": [], "abertura": "", "equipe_ult": None, "ocorrencias": [], "erros": [], **a}
+                 for i, a in (analise or {}).items()}
+    b.erros, b.auditadas = list(erros), auditadas or {}
+    b.escritorios = [{"id": e, "nome": f"Esc {e}", "tem_agente": True} for e in escritorios]
+    b.agentes = [{"esc": e, "nome": "P", "agente": "Ana", "modo": "producao", "visual": None} for e in escritorios]
+    b.pronto, b.versao = True, 1
+    return b
+
+
+AGORA = datetime(2026, 12, 18, 15, 0, tzinfo=pl._BRASILIA)            # sexta
+
+
+def _cenario():
+    """7 dias: 4 leads novos (um em cada ponto) e 2 antigos: um com link mandado agora, outro que assinou agora."""
+    h = lambda n: AGORA - timedelta(hours=n)  # noqa: E731
+    velho = AGORA - timedelta(days=30)
+    return [_linha(h(30), nivel=5, assinado=h(2), fase="assinado", n2=h(20), n3=h(10), n4=h(5)),
+            _linha(h(50), nivel=4, fase="assinatura", n2=h(20), n3=h(10), n4=h(5)),
+            _linha(h(50), nivel=2, fase="closer", n2=h(20)), _linha(h(70), nivel=1, desq=True),
+            _linha(velho, nivel=4, fase="assinatura", n2=velho, n3=velho, n4=h(3)),
+            _linha(velho, nivel=5, assinado=h(1), fase="assinado", n2=velho, n3=velho, n4=velho)]
+
+
+def test_funil_soma_o_total_de_leads_em_todas_as_visoes():
+    """20/12 (dono: "se eu somar tudo aqui dá 36 mil leads, não 4.700"): cada lead está em uma etapa só."""
+    b = _base(_cenario())
+    for visao, total in (("tudo", 4), ("criados", 4), ("atualizados", 6), ("conversou", 0)):
+        r = pl.calcular_da_base(b, "7d", None, AGORA, visao=visao)
+        assert r["kpis"]["leads"] == total == sum(e["agora"] for e in r["funil"]), visao
+    assert {e["fase"]: e["agora"] for e in pl.calcular_da_base(b, "7d", None, AGORA)["funil"]} == {
+        "sdr": 0, "closer": 1, "contratos": 0, "assinatura": 1, "assinado": 1, "desqualificado": 1}
+
+
+def test_contrato_conta_no_dia_e_criados_so_os_que_entraram():
+    """O lead de terça que assina na sexta conta na sexta ("tudo"); em "criados" só conta contrato de quem entrou no período."""
+    b = _base(_cenario())
+    k = pl.calcular_da_base(b, "7d", None, AGORA)["kpis"]
+    assert (k["assinados"], k["assinados_antes"], k["conversao"]) == (2, 1, 50.0)
+    assert (k["gerados"], k["gerados_assinados"], k["desqualificados"]) == (3, 1, 1)
+    assert (k["avancaram"], k["eficiencia"]) == (3, 75.0)                      # saíram do SDR e não foram desqualificados
+    k = pl.calcular_da_base(b, "7d", None, AGORA, visao="criados")["kpis"]
+    assert (k["assinados"], k["gerados"], k["conversao"]) == (1, 2, 25.0)
+    hoje = pl.calcular_da_base(b, "hoje", None, AGORA)["kpis"]
+    assert (hoje["leads"], hoje["assinados"], hoje["assinados_antes"], hoje["conversao"]) == (0, 2, 2, None)
+    assert [c["id"] for c in pl.contratos_da_base(b, "7d", None, None, None, "todos", None, AGORA, "criados")] == [
+        r["id"] for r in b.leads.values() if r["assinado_em"] and r["criado_em"] > AGORA - timedelta(days=7)]
+
+
+def test_periodo_de_um_dia_ou_intervalo_e_comparacao_com_os_mesmos_dias():
+    from app.gestao import placar_calculo as calc
+    ini, fim = calc.limites("2026-12-18", AGORA)
+    assert (ini.isoformat(), (fim - ini).days) == ("2026-12-18T00:00:00-03:00", 1)
+    ini, fim = calc.limites("2026-12-15..2026-12-18", AGORA)
+    assert (ini.day, fim.day) == (15, 19) and calc.nome_do_periodo("2026-12-15..2026-12-18") == "15/12 a 18/12"
+    for ruim in ("2026-13-01", "2026-12-18..2026-12-15", "18/12/2026", "2026-12-18;", "8d", "", "2020-01-01..2026-01-01"):
+        assert not calc.periodo_valido(ruim), ruim
+    # sexta às 15h: 3 dias compara com quarta a sexta da semana passada, até as 15h (não com domingo a terça inteiros)
+    ini, fim, _volta, nome = calc.comparar_com("3d", AGORA)
+    assert ini.weekday() == 2 and fim == AGORA - timedelta(days=7) and nome == "mesmos dias da semana passada"
+    assert calc.comparar_com("total", AGORA) is None
+    assert calc.comparar_com("30d", AGORA)[3] == "30 dias anteriores"
+
+
+def test_comparacao_ve_o_grupo_antigo_como_ele_estava():
+    """Quem entrou há 8 dias e só assinou ontem não pode contar como assinado na semana passada, em "criados"."""
+    b = _base([_linha(AGORA - timedelta(days=8), nivel=5, assinado=AGORA - timedelta(days=1), fase="assinado")])
+    r = pl.calcular_da_base(b, "7d", None, AGORA, visao="criados")
+    assert r["anterior"]["leads"] == 1 and r["anterior"]["assinados"] == 0
+
+
+def test_so_a_primeira_mensagem_por_escritorio_e_filtros():
+    """20/12 (dono: "571 de 1.457 mandaram só a primeira mensagem, e de qual escritório?")."""
+    from app.gestao import placar_base as pb
+    h = lambda n: AGORA - timedelta(hours=n)  # noqa: E731
+    m = lambda autor, n, texto="x": {"autor": autor, "texto": texto, "enviada_em": h(n)}  # noqa: E731
+    # dois balões seguidos são uma resposta só; a mensagem antes da IA não é resposta
+    r = pb.resumo_da_conversa([m("lead", 9, " Oi,\n quero saber "), m("ia", 8), m("lead", 7), m("lead", 6.9), m("ia", 6), m("lead", 5)])
+    assert (r["resp_em"], r["abertura"], len(r["ia_em"])) == ([h(7), h(5)], "Oi, quero saber", 2)
+    assert pb.resumo_da_conversa([m("lead", 9), m("lead", 8), m("ia", 7), m("ia", 5)])["resp_em"] == []
+    linhas = [{**_linha(h(40)), "esc": e, "nome": "Lia"} for e in ("a", "a", "a", "b")] + [{**_linha(h(3)), "esc": "b", "nome": "Rui"}]
+    resp = [0, 2, 5, 0, 0]
+    b = _base(linhas, {l["id"]: {"ia_em": [l["criado_em"] + timedelta(minutes=1)], "lead_em": [l["criado_em"]], "abertura": "Olá",
+                                "resp_em": [l["criado_em"] + timedelta(hours=1 + i / 10) for i in range(n)]}
+                       for l, n in zip(linhas, resp)}, escritorios=("a", "b"))
+    j = pl.primeira_mensagem(b, "7d", None, agora=AGORA)
+    assert (j["leads"], j["so_primeira"], j["ate_tres"], j["seguiram"], j["no_prazo"], j["so_primeira_pct"]) == (5, 3, 1, 1, 1, 60.0)
+    assert [(e["id"], e["so_primeira"], e["so_primeira_pct"]) for e in j["escritorios"]] == [("b", 2, 100.0), ("a", 1, 33.3)]
+    assert j["chegadas"] == [{"texto": "Olá", "leads": 5, "so_primeira": 3, "pct": 60.0}] and j["lista_total"] == 4
+    assert pl.primeira_mensagem(b, "7d", "a", agora=AGORA)["leads"] == 3
+    assert pl.primeira_mensagem(b, "2026-12-18", None, agora=AGORA)["leads"] == 1
+    k = pl.calcular_da_base(b, "7d", None, AGORA)["kpis"]
+    assert (k["so_primeira"], k["atendidos"]) == (3, 5)                        # o cartão e a janela dizem o mesmo
+    k = pl.calcular_da_base(b, "7d", None, AGORA, visao="atualizados")["kpis"]
+    assert k["atendidos"] == pl.primeira_mensagem(b, "7d", None, agora=AGORA, visao="atualizados")["leads"] == 0
+    # importado do fluxo antigo conversou com o outro robô: não é "só a 1ª mensagem"
+    linhas[3]["sistema_de"] = "n8n"
+    b.versao += 1
+    assert pl.primeira_mensagem(b, "7d", "b", agora=AGORA)["leads"] == 1
+    assert pl.calcular_da_base(b, "7d", "b", AGORA)["kpis"]["so_primeira"] == 1
+
+
+def test_grupo_antigo_respondeu_so_o_que_ja_tinha_respondido():
+    """O grupo da semana passada teve 7 dias a mais para responder: na comparação vale só o que ele tinha até a mesma hora."""
+    velho = AGORA - timedelta(days=7, hours=1)
+    l = _linha(velho)
+    b = _base([l], {l["id"]: {"ia_em": [velho], "lead_em": [velho, velho + timedelta(hours=4)], "resp_em": [velho + timedelta(hours=4)]}})
+    assert pl.calcular_da_base(b, "hoje", None, AGORA)["anterior"]["so_primeira"] == 1
+
+
+def test_alerta_so_com_quem_ja_teve_24h_e_nao_assinou_sai_da_espera():
+    novos = [{**_linha(AGORA - timedelta(minutes=30)), "nome": "x"} for _ in range(12)]
+    b = _base(novos, {l["id"]: {"ia_em": [l["criado_em"]]} for l in novos})
+    assert pl.calcular_da_base(b, "hoje", None, AGORA)["alertas"] == []
+    velhos = [{**_linha(AGORA - timedelta(hours=40)), "nome": "x"} for _ in range(12)]
+    b = _base(velhos, {l["id"]: {"ia_em": [l["criado_em"]]} for l in velhos})
+    assert pl.calcular_da_base(b, "3d", None, AGORA)["alertas"][0]["tipo"] == "primeira"
+    l = {**_linha(AGORA - timedelta(hours=40), nivel=4, n2=AGORA - timedelta(hours=9), n4=AGORA - timedelta(hours=8)), "nao_assinou": True}
+    b = _base([l])
+    r = pl.calcular_da_base(b, "7d", None, AGORA)
+    assert r["kpis"]["avancaram"] == 0 and {e["fase"]: e["agora"] for e in r["funil"]}["nao_assinou"] == 1
+    assert (pl.assinaturas(b, "7d", None, agora=AGORA)["esperando"], pl.assinaturas(b, "7d", None, agora=AGORA)["desistiram"]) == (0, 1)
+
+
+def test_gerados_contra_assinados_e_alerta_do_escritorio():
+    """20/12 (dono: "muito escritório gerando contrato e sem assinatura, deixa eu falar com esse cliente")."""
+    h = lambda n: AGORA - timedelta(hours=n)  # noqa: E731
+    linhas = [{**_linha(h(80), nivel=4, fase="assinatura", n2=h(79), n3=h(78), n4=h(77)), "nome": f"L{i}"} for i in range(4)]
+    linhas.append({**_linha(h(80), nivel=5, assinado=h(2), fase="assinado", n2=h(79), n3=h(78), n4=h(77)), "nome": "Ok"})
+    b = _base(linhas)
+    j = pl.assinaturas(b, "7d", None, agora=AGORA)
+    assert (j["gerados"], j["assinados"], j["esperando"], j["taxa"]) == (5, 1, 4, 20.0) and j["escritorios"][0]["mais_antigo"] == 3
+    [a] = pl.calcular_da_base(b, "7d", None, AGORA)["alertas"]
+    assert a["tipo"] == "assinatura" and a["texto"] == "5 contratos gerados e 1 assinado: 4 sem assinatura." and a["abrir"] == "assinaturas"
+    b.agentes = []                                                             # agente parado: não é assunto para o escritório
+    assert pl.calcular_da_base(b, "7d", None, AGORA)["alertas"] == []
+
+
+def test_sem_erro_vem_da_auditoria_e_o_leve_nao_derruba():
+    from app.gestao import placar_base as pb
+    linhas = [{**_linha(AGORA - timedelta(hours=30)), "nome": "Ana"} for _ in range(4)]
+    b = _base(linhas, {l["id"]: {"ia_em": [AGORA - timedelta(hours=29)]} for l in linhas})
+    def evento(i, tipo, lead, **d):
+        return {"id": str(i), "tipo": tipo, "lead": lead["id"], "esc": "e", "resolvido": False, "detalhe": d}
+    quando = (AGORA - timedelta(hours=29)).strftime("%Y-%m-%d %H:%M")
+    lidas = [evento(i, pb.TIPO_CONVERSA_AUDITADA, l, de="2026-12-13", ate="2026-12-17", por_que_parou="lead_sumiu_no_meio") for i, l in enumerate(linhas[:3])]
+    erros = [evento(10, pb.TIPO_ERRO_AUDITADO, linhas[0], quando=quando, causa="Nome trocado", gravidade="grave", por_que="x"),
+             evento(11, pb.TIPO_ERRO_AUDITADO, linhas[1], quando=quando, causa="Nome trocado", gravidade="leve", por_que="x")]
+    b.erros, b.auditadas = pb._auditoria(lidas + erros)
+    r = pl.calcular_da_base(b, "7d", None, AGORA)
+    assert (r["kpis"]["lidas"], r["kpis"]["com_erro"], r["kpis"]["sem_erro_pct"]) == (3, 1, 66.7)
+    assert r["erros"]["causas"][0] == {"causa": "Nome trocado", "erros": 2, "graves": 1, "perdeu": 0, "abertos": 2, "leads": 2}
+    assert r["erros"]["por_que_parou"][0]["n"] == 3
+    j = pl.erros_da_ia(b, "7d", None, agora=AGORA)
+    assert j["lista_total"] == 2 and j["lista"][0]["nome"] == "Ana"
+    assert pl.calcular_da_base(b, "hoje", None, AGORA)["kpis"]["sem_erro_pct"] is None    # hoje ninguém auditou
+
+
+def test_retrato_da_base_volta_igual():
+    """20/12: a base guardada reabre igual (o Placar não fica em "Preparando" a cada versão nova)."""
+    from app.gestao import placar_base as pb
+    r = {**dict.fromkeys(pb.CAMPOS), **_linha(AGORA, nivel=2, n2=AGORA), "nome": "Zé", "prim_toque": AGORA}
+    b = _base([pb.Linha(r)], {r["id"]: {"ia_em": [AGORA], "lead_em": [AGORA], "resp_em": [AGORA], "ocorrencias": [("fala_de_robo", AGORA, "oi")]}})
+    b.custo, b.atualizado_em = {("e", r["id"], "2026-12-18"): (0.1, 20)}, AGORA
+    n = pb.desempacotar(pb.empacotar(b))
+    assert {c: n.leads[r["id"]][c] for c in pb.CAMPOS} == {c: r[c] for c in pb.CAMPOS}
+    assert n.analise[r["id"]] == b.analise[r["id"]] and n.custo == b.custo and n.atualizado_em == AGORA
+
+
+def test_registrar_auditoria_confere_o_arquivo():
+    import scripts.registrar_auditoria as ra
+    lead = str(uuid.uuid4())
+    ok = {"de": "2026-12-13", "ate": "2026-12-19", "lidas": [{"id": lead, "por_que_parou": "erro_da_ia", "nota": "n"}],
+          "erros": [{"id": lead, "quando": "2026-12-18 21:56", "causa": "Nome trocado", "gravidade": "grave", "por_que": "p"}]}
+    assert ra.conferir(ok) == [] and [x[1] for x in ra.linhas(ok)] == ["erro_auditado", "conversa_auditada"]
+    assert ra.conferir({**ok, "erros": [{"id": lead, "quando": "ontem", "causa": "c", "gravidade": "grave", "por_que": "p"}]})
+    assert ra.conferir({**ok, "erros": [{**ok["erros"][0], "gravidade": "alta"}]}) and ra.conferir({"de": "x"})
+    assert ra.conferir({**ok, "lidas": []}) == ["erro 0: o lead não está em 'lidas'"]
+
+
+def test_link_da_equipe_acha_o_assinante():
+    from app.contrato.links_da_equipe import links
+    t = "3b6905b8-e173-4048-ac6f-52532b25dd57"
+    assert links([f"Assine: https://app.zapsign.com.br/verificar/{t}?x=1", f"https://app.zapsign.com.br/verificar/{t.upper()}", None]) == [t]
+    assert links(["https://app.zapsign.com.br/verificar/doc/" + t]) == []
 
 
 @pg
@@ -490,3 +660,150 @@ async def test_contrato_pelo_card_que_foi_para_desqualificado_deixa_de_contar(am
         """insert into agentesia_contratos (id_escritorio, id_lead, versao, dados, dados_hash, situacao, assinado_em)
            values ($1::uuid, $2::uuid, 1, '{}'::jsonb, 'h', 'assinado', now())""", a["escritorio"], a["lead"])
     assert await assinados() == 1
+
+
+@pg
+async def test_conferencia_com_data_reabre_e_auditoria_entra_no_placar(ambiente):  # noqa: F811
+    """20/12: conferido "assinou" conta no dia em que a conversa mostra a assinatura; "não assinou" vale até o lead assinar
+    depois; a ZapSign confirma ou desfaz o que a auditoria marcou; e a auditoria gravada aparece no Placar sem duplicar."""
+    import scripts.registrar_auditoria as ra
+    from app.canal.zapsign import Assinante, ErroZapSign
+    from app.contrato import links_da_equipe as le
+    from tests.test_relatorios import _card
+    cliente, _simulada, email_admin, banco = ambiente
+    pool = banco._pool
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await _semear(cliente, pool, "Placar Conferência", f"Nina Confere {uuid.uuid4().hex[:6]}", "5531977770055")
+    await pool.execute("update agentesia_agentes set modo = 'producao' where id = $1::uuid", a["agente"])
+    ontem = datetime.now(timezone.utc) - timedelta(days=1)
+
+    async def conferiu(detalhe, horas):
+        await pool.execute("""insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe, criado_em)
+                              values ($1::uuid, $2::uuid, 'contrato_conferido', 'info', 'lawchat', 'x', $3::jsonb, now() - $4::interval)""",
+                           a["escritorio"], a["lead"], detalhe, timedelta(hours=horas))
+        le._visto_em.clear()
+
+    async def assinados(periodo):
+        return (await pl.calcular_placar(pool, periodo, a["escritorio"]))["kpis"]["assinados"]
+    await conferiu('{"assinou": true, "assinado_em": "%s"}' % ontem.isoformat(), 0.5)
+    assert (await assinados("hoje"), await assinados("ontem")) == (0, 1)
+    # "não assinou" tira; o lead assina depois (card em Assinatura e "já assinei"): volta sozinho
+    await conferiu('{"assinou": false}', 0.4)
+    assert await assinados("7d") == 0
+    await _card(pool, a["escritorio"], f"c-{uuid.uuid4().hex[:8]}", "assinatura", id_lead=a["lead"])
+    await pool.execute("""insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em)
+                          values ($1::uuid, $2::uuid, 'lead', 'texto', 'Já assinei', now())""", a["escritorio"], a["lead"])
+    assert await assinados("7d") == 1
+
+    # a auditoria marcou "assinou" lendo a conversa; a ZapSign diz que ninguém assinou: desfaz. Depois assina: conta com a data dela
+    await pool.execute("delete from agentesia_mensagens where id_lead = $1::uuid and texto = 'Já assinei'", a["lead"])
+    await conferiu('{"assinou": true, "por": "auditoria"}', 0)
+    token = str(uuid.uuid4())
+    quem = {"status": "new"}
+
+    class ZapSignFalsa:
+        def __init__(self, *_a):
+            pass
+
+        async def assinante(self, t):
+            if t != token:                               # lead de outro teste no mesmo banco
+                raise ErroZapSign("nao_encontrado", "x")
+            if quem["status"] == "erro":
+                raise ErroZapSign("fora_do_ar", "x")
+            return Assinante(token=t, nome="Nina", status=quem["status"], telefone=None, link=None,
+                             assinou_em=ontem if quem["status"] == "signed" else None)
+    segredo = await pool.fetchval("select vault.create_secret('chave-zapsign', $1)", f"zs-{uuid.uuid4().hex[:8]}")
+    await pool.execute("""insert into agentesia_integracoes (id_escritorio, tipo, id_segredo_vault, config)
+                          values ($1::uuid, 'zapsign', $2, '{}'::jsonb)""", a["escritorio"], segredo)
+    await pool.execute("""insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em)
+                          values ($1::uuid, $2::uuid, 'humano', 'texto', $3, now() - interval '1 hour')""",
+                       a["escritorio"], a["lead"], f"Assine aqui: https://app.zapsign.com.br/verificar/{token}")
+    assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 1 and await assinados("7d") == 0
+    assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 0       # sem novidade: não grava de novo
+    quem["status"] = "signed"
+    assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 1 and await assinados("ontem") == 1
+    assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 0       # já conferido: não pergunta de novo
+    # a marca de uma pessoa manda: "não assinou" hoje não é desfeito por uma assinatura de ontem, nem "não tem direito"
+    await conferiu('{"assinou": false, "por": "%s"}' % uuid.uuid4(), 0)
+    assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 0 and await assinados("7d") == 0
+    # confirmar na tela um contrato já datado não muda o dia dele (nem dispara aviso de contrato novo)
+    await conferiu('{"assinou": true, "por": "zapsign", "assinado_em": "%s"}' % ontem.isoformat(), 0)
+    from app.gestao import rotas_equipe_ia
+    cliente._transport.app.include_router(rotas_equipe_ia.api)
+    r = await cliente.post("/api/equipe-ia/conferir", json={"id_lead": a["lead"], "assinou": True}, headers={"Origin": "http://teste"})
+    if r.status_code == 200:
+        assert (await assinados("hoje"), await assinados("ontem")) == (0, 1)
+    else:
+        raise AssertionError(r.text)
+    await conferiu('{"assinou": false, "sem_direito": true, "por": "x"}', 0)
+    assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 0
+    # ZapSign fora do ar não desfaz o que a auditoria marcou
+    await conferiu('{"assinou": true, "por": "auditoria", "assinado_em": "%s"}' % ontem.isoformat(), 0)
+    quem["status"] = "erro"
+    assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 0 and await assinados("ontem") == 1
+
+    hoje = datetime.now(pl._BRASILIA)
+    quando = (await pool.fetchval("select max(enviada_em) from agentesia_mensagens where id_lead = $1::uuid and autor = 'ia'",
+                                  a["lead"])).astimezone(pl._BRASILIA)
+    dados = {"de": (hoje - timedelta(days=3)).date().isoformat(), "ate": hoje.date().isoformat(),
+             "lidas": [{"id": a["lead"], "por_que_parou": "erro_da_ia", "nota": "n"}],
+             "erros": [{"id": a["lead"], "quando": quando.strftime("%Y-%m-%d %H:%M"), "causa": "Nome trocado", "gravidade": "media", "por_que": "p"}]}
+    async with pool.acquire() as c:
+        assert await ra.gravar(c, ra.linhas(dados)) == 2 and await ra.gravar(c, ra.linhas(dados)) == 0
+    r = await pl.calcular_placar(pool, "7d", a["escritorio"])
+    assert (r["kpis"]["lidas"], r["kpis"]["com_erro"], r["kpis"]["sem_erro_pct"]) == (1, 1, 0.0)
+
+
+@pg
+async def test_janelas_filtros_e_retrato_pela_rota(ambiente, monkeypatch):  # noqa: F811
+    from app.gestao import placar_base as pb
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(pl.api)
+    pool = banco._pool
+    assert (await cliente.get("/api/admin/placar/janela/erros")).status_code in (401, 403)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    a = await _semear(cliente, pool, "Placar Janelas", f"Eva Janela {uuid.uuid4().hex[:6]}", "5531977770056")
+    await pool.execute("update agentesia_agentes set modo = 'producao' where id = $1::uuid", a["agente"])
+    b = await pb.BasePlacar().carregar(pool)
+    # o retrato guardado reabre a base sem ler tudo de novo
+    await pool.execute((RAIZ / "db" / "migracoes" / "034_agentesia_placar_retrato.sql").read_text(encoding="utf-8"))
+    await pb.guardar_retrato(pool, b)
+    nova = pb.BasePlacar()
+    assert await pb.abrir_retrato(pool, nova) and nova.pronto and a["lead"] in nova.leads
+    monkeypatch.setattr(pb, "_BASE", nova)
+    monkeypatch.setattr(pb, "iniciar", lambda _pool: None)
+    pl._CACHE.clear()
+    pl._precalculado_em[0] = float("-inf")
+    await pl.precalcular(nova)
+    assert ("7d", None, None, None, "todos", None, "criados") in pl._CACHE
+    for url in ("/api/admin/placar?periodo=2026-12-18", "/api/admin/placar?periodo=7d&visao=conversou",
+                f"/api/admin/placar?periodo=7d&escritorio={a['escritorio']}",
+                "/api/admin/placar/contratos?periodo=2026-12-01..2026-12-18&visao=criados", "/api/admin/placar/janela/primeira-mensagem?periodo=3d",
+                "/api/admin/placar/janela/assinaturas?periodo=30d", "/api/admin/placar/janela/erros?periodo=ontem"):
+        r = await cliente.get(url)
+        assert r.status_code == 200 and "preparando" not in r.json(), (url, r.text[:200])
+    for url in ("/api/admin/placar?periodo=2026-02-31", "/api/admin/placar?periodo=7d&visao=xx", "/api/admin/placar/janela/erros?escritorio=x"):
+        assert (await cliente.get(url)).status_code == 400, url
+    assert (await cliente.get("/api/admin/placar/janela/outra")).status_code == 404
+
+
+async def test_atualizar_nao_apaga_o_custo_da_manha():
+    """20/12: o início em UTC apagava o dia inteiro de 3 dias atrás e relia só das 21h em diante."""
+    from app.gestao import placar_base as pb
+    agora = datetime(2026, 12, 20, 15, 0, tzinfo=timezone.utc)
+
+    class Pool:
+        async def fetchval(self, *_a):
+            return agora
+
+        async def fetch(self, *_a):
+            return []
+    b = _base([])
+    b.atualizado_em = agora
+    b.custo = {("e", "l", f"2026-12-{d}"): (1.0, 1) for d in (16, 17, 18, 19)}
+
+    async def nada(_pool):
+        return None
+    b._ler_fixos = nada
+    await b.atualizar(Pool())
+    assert sorted(k[2][-2:] for k in b.custo) == ["16", "17"] and pb._BRT
