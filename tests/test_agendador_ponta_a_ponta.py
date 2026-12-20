@@ -329,3 +329,29 @@ async def test_revisao_18_12_cancelada_a_mao_nao_diz_concluida(mundo):
     await mundo["ag"].fechar_execucoes_terminadas()
     assert await pool.fetchval("select situacao from agentesia_agendador_execucoes where id_escritorio = $1::uuid", esc) == "cancelada"
     assert "CONCLUÍDA" not in h.notas()[-1]
+
+
+async def _sequencia(mundo, nome, n=3, **extra):
+    """Monta e começa uma sequência de n textos (1, 2, 3... dias) no contato do número comum."""
+    ids = {"id_da_conta": mundo["conta"], "id_da_sessao": "s-comum"}
+    r = await mundo["cliente"].post("/api/sequencias", json={
+        **ids, "nome": nome, "parar_ao_responder": False, "iniciar": True, **extra,
+        "passos": [{"qtd": i, "unidade": "dia", "tipo": "texto", "texto": f"P{i}"} for i in range(1, n + 1)]})
+    assert r.status_code == 200, r.text
+    return ids, r.json()
+
+
+async def _vencer_passo(pool, id_execucao, passo):
+    await pool.execute("""update agentesia_agendador_itens set agendada_para = now() - interval '1 minute'
+                          where id_execucao = $1::uuid and passo = $2""", id_execucao, passo)
+
+
+async def test_cancelada_com_o_passo_ja_reservado_nao_envia(mundo):
+    """20/12: "Tirar da sequência" entre a reserva do motor e o envio: a mensagem não sai."""
+    pool, repo = mundo["pool"], mundo["repo"]
+    ids, r = await _sequencia(mundo, "Cancelar no meio")
+    await _vencer_passo(pool, r["id_execucao"], 1)
+    item = (await repo.reservar(4, 15))[0]
+    assert (await mundo["cliente"].post("/api/cancelar-sequencia", json={**ids, "id_execucao": r["id_execucao"]})).json()["ok"]
+    assert await repo.marcar_iniciado(item["id"]) is False
+    assert await _situacoes(pool, mundo["esc"], "5511988887777") == ["cancelada"] * 3

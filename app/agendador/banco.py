@@ -592,14 +592,20 @@ class RepoAgendador:
     async def marcar_iniciado(self, id_item: str) -> bool:
         """A intenção de enviar, gravada ANTES da Helena. Não gravou = não envia."""
         async with self.pool.acquire() as conexao, conexao.transaction():
-            pausada = await conexao.fetchval(
-                """select e.situacao = 'pausada' from agentesia_agendador_itens i
+            situacao = await conexao.fetchval(
+                """select e.situacao from agentesia_agendador_itens i
                      join agentesia_agendador_execucoes e on e.id = i.id_execucao
                     where i.id = $1::uuid for share of e""", id_item)
-            if pausada:                         # o contato respondeu agora há pouco: guarda, não envia
+            if situacao == "pausada":           # o contato respondeu agora há pouco: guarda, não envia
                 await conexao.execute(
                     """update agentesia_agendador_itens set situacao = 'pausado', motivo = 'a sequência foi pausada',
                               reservado_ate = null, atualizado_em = now()
+                        where id = $1::uuid and situacao = 'enviando' and envio_iniciado_em is null""", id_item)
+                return False
+            if situacao not in (None, "ativa"):  # tiraram o contato da sequência com o passo já reservado: não envia
+                await conexao.execute(
+                    """update agentesia_agendador_itens set situacao = 'cancelada', motivo = 'a sequência foi cancelada',
+                              cancelada_em = now(), reservado_ate = null, atualizado_em = now()
                         where id = $1::uuid and situacao = 'enviando' and envio_iniciado_em is null""", id_item)
                 return False
             feito = await conexao.execute(
