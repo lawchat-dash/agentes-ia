@@ -353,6 +353,23 @@ async def test_pagar_com_cartao_sem_salvar_devolve_o_cartao_que_estava_salvo(mon
         await repo.fechar()
 
 
+def _app(pool, esc):
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+
+    from app.cobranca import rotas_pagamento
+    from app.gestao.repositorio import RepositorioGestao
+    from app.gestao.rotas import contexto, Contexto
+
+    app = FastAPI()
+    app.include_router(rotas_pagamento.api)
+    app.state.gestao = RepositorioGestao(pool)
+    app.state.cfg = SimpleNamespace()
+    app.dependency_overrides[contexto] = lambda: Contexto({"id": None, "nome": "Gestor", "papel": "gestor"}, esc)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://painel")
+
+
 @com_banco
 async def test_recarga_paga_limpa_a_copia_do_saldo():
     """20/12: o Pix caía, a tela dizia "entrou no seu saldo" e o saldo do topo continuava o de antes (cópia de até 30 s)."""

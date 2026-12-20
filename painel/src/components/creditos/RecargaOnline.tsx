@@ -166,7 +166,7 @@ function JanelaRecarga({ valorInicial = 150, aoFechar, aoPagar }: PropsRecarga) 
               <div className="ro-espera"><FileText size={28} /><p>Abrimos a fatura do Asaas em outra aba: lá você paga com Pix, cartão ou boleto.</p>
                 {res.url_pagamento && <a className="ro-bt" href={res.url_pagamento} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Abrir a fatura de novo</a>}</div>
             )}
-            <div className="ro-aguardando"><span className="ro-ponto" /> {situacao === "cancelada" || situacao === "expirada" ? "Esta cobrança expirou. Gere outra." : "Aguardando o pagamento…"}</div>
+            <div className="ro-aguardando"><span className="ro-ponto" /> {situacao === "estornada" ? "Este pagamento foi devolvido. Gere outra cobrança." : situacao === "cancelada" || situacao === "expirada" ? "Esta cobrança expirou. Gere outra." : "Aguardando o pagamento…"}</div>
           </div>
         ) : (
           <div className="ro-etapa">

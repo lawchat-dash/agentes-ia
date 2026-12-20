@@ -279,20 +279,19 @@ function useTelaEstreita(limite = 560) {
   return Boolean(estreito);
 }
 
-/** O vídeo do fundo tem 5 MB: só no computador, sem economia de dados e depois de a tela ficar pronta. Até lá (e no
- *  celular) ficam a cor e o véu do painel. */
+/** O vídeo do fundo entra depois de a tela ficar pronta, para não disputar a internet com ela; com economia de dados
+ *  ligada não baixa. Até lá ficam a cor e o véu do painel. (20/12: o arquivo caiu de 5,1 MB para 0,8 MB, mesmo quadro.) */
 function useVideoDeFundo() {
-  const celular = useTelaEstreita(820);
   const [pronta, setPronta] = useState(false);
   useEffect(() => {
-    if (celular || (navigator as any).connection?.saveData) return;
+    if ((navigator as any).connection?.saveData) return;
     let espera = 0;
     const depois = () => { espera = window.setTimeout(() => setPronta(true), 300); };
     if (document.readyState === "complete") depois();
     else window.addEventListener("load", depois, { once: true });
     return () => { window.clearTimeout(espera); window.removeEventListener("load", depois); };
-  }, [celular]);
-  return pronta && !celular;
+  }, []);
+  return pronta;
 }
 
 /** Tela principal: layout dividido com o login por código (e o por senha num clique). */
