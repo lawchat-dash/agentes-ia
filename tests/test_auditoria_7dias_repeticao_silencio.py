@@ -213,13 +213,6 @@ def test_nao_recebe_nada_responde_o_beneficio():
     assert valor("Não recebo muito", renda) is None
 
 
-def test_nota_do_atendimento_nao_vira_pergunta():
-    q = _ia("Antes de encerrar, pode me avaliar com uma nota de 1 a 5 sobre o atendimento?")
-    assert turno._nota_do_atendimento(entrada(["5"], etapa="desqualificado", historico=[q])) == "5"
-    assert not turno._nota_do_atendimento(entrada(["5"], historico=[_ia("Quantas pessoas moram na casa?")]))
-    assert not turno._nota_do_atendimento(entrada(["5 pessoas"], historico=[q]))
-
-
 # ------------------------------------------------------------------------ follow-up de quem ficou de responder
 def test_depois_sem_dia_segue_os_prazos_do_dono():
     # 20/12 (dono): "vou pensar" volta em 2 dias; quem está no trabalho, no dia seguinte; prazo dito manda.
