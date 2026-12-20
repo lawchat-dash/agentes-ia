@@ -2028,8 +2028,12 @@ async def preparar_ativacao(id_agente: str, pedido: Request, modo: str | None = 
 
 async def _guardar_preparacao(repo: RepositorioGestao, ctx: Contexto, agente: dict[str, Any],
                               resultado: ativacao.Resultado) -> None:
-    config = {**(agente.get("config") or {}), "ultima_preparacao": {**resultado.como_dict(), "por": ctx.usuario["nome"]}}
-    await repo.alterar_agente(ctx.escritorio(), agente["id"], {"config": config})
+    # Só a chave dela: a preparação leva vários segundos (LawChat, webhook) e gravar o config lido antes apagava o que
+    # outra tela salvou no meio (FAQ, follow-up, automações).
+    await repo.pool.execute(
+        """update agentesia_agentes set config = coalesce(config, '{}'::jsonb) || jsonb_build_object('ultima_preparacao', $3::jsonb)
+           where id = $1::uuid and id_escritorio = $2::uuid""",
+        agente["id"], ctx.escritorio(), json.dumps({**resultado.como_dict(), "por": ctx.usuario["nome"]}, ensure_ascii=False))
     feitos = [p.detalhe for p in resultado.passos if p.situacao == "feito"]
     if feitos:
         await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(),

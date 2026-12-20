@@ -71,3 +71,20 @@ async def test_agente_sem_numero_diz_que_falta_escolher(ambiente):  # noqa: F811
     assert ativado.status_code == 200, ativado.text
     r = await cliente.post(f"/api/agentes/{ativado.json()['id_agente']}/ativacao", headers=h, json={"situacao": "ativo", "modo": "producao"})
     assert r.status_code == 409 and "sem número" in r.json()["detail"]
+
+
+async def test_preparacao_nao_apaga_o_que_foi_salvo_no_meio(ambiente, monkeypatch):  # noqa: F811
+    cliente, pool, _esc, h, _zapi, _oficial, _id, _agentes, id_agente = await _ativado(ambiente, "Meio")
+    from app.gestao import ativacao
+    original = ativacao.preparar
+
+    async def lenta(**kw):
+        resultado = await original(**kw)          # enquanto a LawChat responde, outra tela salva a FAQ
+        await pool.execute(
+            """update agentesia_agentes set config = jsonb_set(config, '{conhecimento,faq}', '[{"pergunta": "Onde fica?", "resposta": "Centro"}]')
+               where id = $1::uuid""", id_agente)
+        return resultado
+    monkeypatch.setattr(ativacao, "preparar", lenta)
+    assert (await cliente.post(f"/api/agentes/{id_agente}/ativacao/preparar", headers=h)).status_code == 200
+    agente = (await cliente.get(f"/api/agentes/{id_agente}", headers=h)).json()
+    assert agente["conhecimento"]["faq"][0]["pergunta"] == "Onde fica?" and agente["ultima_preparacao"]["passos"]
