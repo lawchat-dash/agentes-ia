@@ -231,3 +231,25 @@ async def test_conclusao_que_falha_nao_repete_a_nota(fila):
         await executor.rodar_uma_vez()
     assert (await ver(acao))["tentativas"] == 3
     assert sum(p[1].endswith("/note") for p in pedidos) == 1
+
+
+async def test_laco_so_procura_acao_presa_uma_vez_por_minuto(fila, monkeypatch):
+    """A busca das presas não tem índice (lia a tabela inteira de 5 em 5 s); as pendentes seguem de 5 em 5 s."""
+    pool, _b, por, ver = fila
+    executor, _ = _executor(pool, _ok)
+    voltas, original = [], executor.rodar_uma_vez
+
+    async def uma_vez(*a, **k):
+        voltas.append(k.get("travadas"))
+        if len(voltas) == 3:
+            executor.parar()
+        return await original(*a, **k)
+    monkeypatch.setattr(executor, "rodar_uma_vez", uma_vez)
+    presa = await por("nota", {"texto": "x"}, situacao="executando", travada="-1 seconds")
+    await executor.rodar(intervalo_s=0.01)
+    assert voltas == [True, False, False] and (await ver(presa))["situacao"] == "feita"
+    presa = await por("nota", {"texto": "y"}, situacao="executando", travada="-1 seconds")
+    nova = await por("nota", {"texto": "z"})
+    executor._parar.clear()
+    await original(travadas=False)
+    assert (await ver(presa))["situacao"] == "executando" and (await ver(nova))["situacao"] == "feita"

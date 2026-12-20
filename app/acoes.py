@@ -70,7 +70,7 @@ class Executor:
     async def rodar(self, intervalo_s: float = 5.0) -> None:
         import time
 
-        ultima_consulta = float("-inf")
+        ultima_consulta = ultima_travadas = float("-inf")
         while not self._parar.is_set():
             if time.monotonic() - ultima_consulta >= CONSULTA_ZAPSIGN_S:
                 ultima_consulta = time.monotonic()
@@ -78,8 +78,11 @@ class Executor:
                     await self.agendar_consultas()
                 except Exception:
                     log.exception("falha ao agendar a consulta periódica da ZapSign")
+            travadas = time.monotonic() - ultima_travadas >= TRAVADAS_S
+            if travadas:
+                ultima_travadas = time.monotonic()
             try:
-                feitas = await self.rodar_uma_vez()
+                feitas = await self.rodar_uma_vez(travadas=travadas)
             except Exception:
                 log.exception("falha no executor de ações")
                 feitas = 0
@@ -98,14 +101,16 @@ class Executor:
         from app.contrato import servico
         return await servico.agendar_consultas(self._pool)
 
-    async def rodar_uma_vez(self, limite: int = 10) -> int:
+    async def rodar_uma_vez(self, limite: int = 10, travadas: bool = True) -> int:
+        """travadas=False: só as pendentes (o laço, de 5 em 5 s). A busca das 'executando' com a trava vencida (servidor
+        que caiu) não tem índice e fazia o banco ler a tabela inteira a cada 5 s; o laço a inclui 1 vez por minuto."""
+        presas = " or (situacao = 'executando' and travada_ate < now())" if travadas else ""
         reservadas = await self._pool.fetch(
-            """update agentesia_acoes a set situacao = 'executando', travada_ate = now() + interval '5 minutes',
+            f"""update agentesia_acoes a set situacao = 'executando', travada_ate = now() + interval '5 minutes',
                       tentativas = tentativas + 1
                where a.id in (
                  select id from agentesia_acoes
-                 where (situacao = 'pendente' and proxima_em <= now())
-                    or (situacao = 'executando' and travada_ate < now())
+                 where (situacao = 'pendente' and proxima_em <= now()){presas}
                  -- Mesmo instante (card e etiqueta do lead novo entram juntos): o card antes da etiqueta, que depende
                  -- dele para saber se o card nasceu agora (14/12: a ordem era sorteio e a etiqueta SDR às vezes caía).
                  order by criado_em, (tipo = 'etiquetar') limit $1 for update skip locked)
@@ -2100,6 +2105,7 @@ class Executor:
 
 GASTAM_IA_SEM_ESPERA = {"resumir_conversa", "classificar_origem"}    # sem saldo: pula (feita, motivo sem_saldo)
 SEM_HELENA = {"alertar_dono", "conferir_desqualificacao", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado"}      # ações que não falam com a Helena
+TRAVADAS_S = 60                        # de quanto em quanto tempo o laço procura ação presa por queda do servidor
 CONSULTA_ZAPSIGN_S = 300               # de quanto em quanto tempo o executor agenda a consulta periódica da ZapSign
 _PLANOS_OK: dict[str, float] = {}      # conta ZapSign (resumo do token) -> quando o plano foi visto ok (cache de 5 min)
 
