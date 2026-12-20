@@ -155,3 +155,58 @@ def test_dpvat_so_contado_nao_vira_assunto():
 
 def test_retomada_nao_resume_honorarios():
     assert "Nunca resuma valor, porcentagem, parcela" in followup.REGRAS_DA_MENSAGEM
+
+
+# ---------------------------------------------------------------- revisão (20/12): o que as regras novas pegavam a mais
+@pytest.mark.parametrize("texto,esperado", [
+    ("Você faz tudo pelo celular, sem perder um dia de trabalho.", None),
+    ("Sem perder nenhum dia de serviço, você assina daqui.", None),
+    ("Você recebe junto com o emprego, sem perder nenhum centavo do salário.", None),
+    ("A equipe entra na hora certa, sem perder nenhum mês de retroativo.", "A equipe entra na hora certa."),
+    ("Certo. Sem perder nenhum mês, a equipe dá entrada.", "Certo. A equipe dá entrada."),
+    ("Sem você perder nenhuma parcela do benefício, a equipe dá entrada.", "A equipe dá entrada."),
+])
+def test_garantia_sai_sem_quebrar_a_frase(texto, esperado):
+    assert turno._sem_garantia_de_mes(turno.Saida(), [{"tipo": "texto", "texto": texto}])[0]["texto"] == (esperado or texto)
+
+
+@pytest.mark.parametrize("fala", ["ele tem vontade de matar", "não tenho vontade de matar ninguém", "não tenho vontade de matar",
+                                  "tenho vontade de matar aquele homem", "tenho vontade de matar quem fez isso comigo"])
+def test_vontade_de_matar_outra_pessoa_nao_e_risco_a_propria_vida(fala):
+    assert not turno._risco_a_vida([fala])
+
+
+def test_crise_comum_do_tea_nao_pausa_o_bpc():
+    assert not turno._risco_de_terceiro(["tenho medo que ele se jogue no chão do mercado"])
+    assert not turno._risco_de_terceiro(["tenho medo que ele faça besteira na escola"])
+    assert turno._risco_de_terceiro(["tenho medo dele se jogar da janela"])
+    assert turno._risco_de_terceiro(["tenho medo do meu filho se matar"])
+
+
+@pytest.mark.parametrize("novas", [["não recebo benefício nenhum, só recebo auxílio-doença"],
+                                   ["não recebo nenhum benefício", "ah, estou encostado pelo INSS"]])
+def test_negativa_com_auxilio_doenca_na_mesma_rajada_marca(novas):
+    saida = turno.Saida(fatos_depois={})
+    assert turno._ainda_recebe_auxilio_doenca(entrada(novas, prod=AA), AA, saida)
+
+
+def test_desmentido_sem_marca_tambem_vale_no_turno_seguinte():
+    saida = turno.Saida(fatos_depois={})
+    historico = [{"autor": "lead", "texto": "hoje eu recebo auxílio-doença"}]
+    assert not turno._ainda_recebe_auxilio_doenca(entrada(["não recebo auxílio-doença agora"], prod=AA, historico=historico),
+                                                  AA, saida)
+    assert not turno._ainda_recebe_auxilio_doenca(entrada(["2019"], prod=AA, historico=historico), AA, saida)
+
+
+@pytest.mark.parametrize("texto,barra", [
+    ("Não dá para seguir agora: você só pode pedir o auxílio-acidente depois que o auxílio-doença acabar.", True),
+    ("Você só pode pedir quando o auxílio-doença acabar, espere o momento certo.", True),
+    ("Você só pode pedir depois que o auxílio acabar, mas pode seguir desde já.", False),
+    ("Pode seguir desde já, e a equipe vê o momento certo.", False),
+])
+def test_mandar_esperar_continua_barrado(texto, barra):
+    assert turno._so_depois_que_acabar([texto]) is barra
+
+
+def test_preco_da_base_segue_o_roteiro():
+    assert "menos preço e honorários" in catalogo.USO_DA_BASE       # dono, 29/11: preço só no Closer

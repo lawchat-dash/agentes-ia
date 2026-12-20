@@ -1659,8 +1659,9 @@ PAPEIS_COM_HONORARIOS_TEXTO = ("closer", "contratos", "assinatura")
 TITULO_HONORARIOS_TEXTO = ("# HONORÁRIOS DO ESCRITÓRIO (transcrição do áudio; responda com estes números quando o lead "
                            "perguntar valor, porcentagem ou como paga)")
 USO_DA_BASE = ("# USO DA BASE DE CONHECIMENTO\nO roteiro manda mais que a base. Use a base só para o que o roteiro não "
-               "responde, com suas palavras, em 1 ou 2 frases, e volte para a etapa. O lead perguntou e a resposta está na base: "
-               "responda agora, sem adiar com \"o escritório explica\". Não está: diga que esse detalhe o escritório "
+               "responde, com suas palavras, em 1 ou 2 frases, e volte para a etapa. O lead perguntou e a resposta está na base "
+               "(menos preço e honorários, que seguem o roteiro): responda agora, sem adiar com "
+               "\"o escritório explica\". Não está: diga que esse detalhe o escritório "
                "explica quando cuidar do caso, sem dizer que vai confirmar com a equipe (ninguém é avisado por essa "
                "frase); nunca invente.")
 

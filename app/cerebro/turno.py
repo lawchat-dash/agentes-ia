@@ -3386,8 +3386,10 @@ _RISCO_A_VIDA = re.compile(
     r"me dopei|m[ei]m dopei|ia fazer (?:uma )?(?:merda|besteira|bobagem)(?: comigo)?|fazer (?:uma )?(?:merda|besteira|"
     r"bobagem) comigo|tomei (?:um monte de|varios|todos os|a cartela de) (?:remedios?|comprimidos?)|"
     # 18/12 (Elson 20dafc5f, sem família e dormindo na rua): "Tenho vontade de matar", sem dizer quem. Com alvo dito
-    # ("vontade de matar ele", "matar a saudade") não entra.
-    r"vontade de matar(?! (?:ele|ela|eles|elas|o|a|os|as|um|uma|meu|minha|esse|essa|todo|toda|alguem|saudade|a fome)\b)"
+    # ("vontade de matar ele", "matar a saudade") não
+    # entra, nem "ele tem vontade de matar" (o filho, no BPC) ou "não tenho vontade de matar".
+    r"(?<!nao )(?:tenho|sinto|(?:to|tou|estou) com|me da) (?:muita |uma )?vontade de matar(?! (?:ele|ela|eles|elas|o|a|os|as|"
+    r"um|uma|uns|meus?|minhas?|ess[ea]s?|est[ea]s?|aquel[ea]s?|tod[oa]s?|alguem|ninguem|quem|qualquer|gente|voces?|saudade)\b)"
     r")\b")
 # A resposta indica o CVV (o modelo achou o risco dito com outras palavras, pela regra da conversa): a equipe é avisada.
 # O 188 sozinho não basta (número de endereço nos dados do escritório): só o CVV ou o 188 dito como telefone.
@@ -3439,8 +3441,10 @@ _RISCO_DE_TERCEIRO = re.compile(
     r"(?:pular (?:d[aoe]|pela) (?:janela|predio|ponte|sacada|varanda|laje|telhado|alto|cima)|se jogar|se matar|morrer|"
     r"se cortar|morte)|"
     # 20/12 (Elson 0bae750c e 820789cb): "tenho medo que ele se mate", "toma muito remédio pra se matar".
-    r"\bmedo (?:de |que |de que ){0,2}(?:ele|ela|meu filho|minha filha)\b.{0,15}\b(?:se mat(?:e|ar)|se jog(?:ue|ar)|"
-    r"fazer (?:uma )?besteira|faca (?:uma )?besteira)\b|\b(?:toma|tomou|tomar)\b.{0,25}\bremedios?\b.{0,12}\bse matar\b")
+    # "Se jogar no chão" e "fazer besteira" são crise comum do TEA: pausavam o BPC. Só com lugar de queda.
+    r"\bmedo (?:d[eo] |da |que |de que ){0,2}(?:d?ele|d?ela|meu filho|minha filha)\b.{0,15}\b(?:se mat(?:e|ar)|"
+    r"se jog(?:ue|ar) (?:d[aoe]|pela) (?:janela|predio|ponte|sacada|varanda|laje|telhado|alto|cima))\b|"
+    r"\b(?:toma|tomou|tomar)\b.{0,25}\bremedios?\b.{0,12}\bse matar\b")
 TEXTO_CVV_TERCEIRO = ("Sinto muito, deve ser muito pesado ver seu filho assim. Se ele estiver em risco agora, ligue 192 "
                       "(SAMU) ou leve a uma UPA; o CVV 188 (de graça, 24h) também atende a família. Vou pedir pra alguém "
                       "da equipe falar com você também.")
@@ -8049,9 +8053,10 @@ def _ainda_recebe_auxilio_doenca(entrada: Entrada, produto: Any, saida: Saida) -
         return False
     if any(_NAO_RECEBE_HOJE.search(normalizar_texto(str(t or ""))) for t in entrada.novas or []):
         # 20/12 (Viana 9523c02f): "Eu não recebo auxílio doença agora" depois da marca; a correção do lead vale mais.
-        if saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD):
+        # Grava mesmo sem a marca: senão a fala antiga do histórico marcava no turno seguinte. E segue: "não recebo
+        # benefício nenhum, só o auxílio-doença" ainda marca pela própria fala.
+        if saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD) is not False:
             _gravar_controle(saida, MARCA_AINDA_RECEBE_AD, False)
-        return False
     marca = saida.fatos_depois.get(MARCA_AINDA_RECEBE_AD, entrada.fatos.get(MARCA_AINDA_RECEBE_AD))
     if marca:
         return True
@@ -8075,7 +8080,9 @@ def _ainda_recebe_auxilio_doenca(entrada: Entrada, produto: Any, saida: Saida) -
 # garantia sai; o resto da frase fica.
 _SEM_PERDER_MES = re.compile(
     r"(?i)[,;]?\s*(?:e\s+)?sem\s+(?:que\s+)?(?:(?:voc[êe]|el[ea]|[oa]\s+senhor[a]?)\s+)?(?:perder|perca)\s+"
-    r"(?:nenhum|nenhuma|um|uma)\s+(?:\w+\s+)?(?:m[êe]s|parcela|dia|valor|centavo)(?:\s+de\s+(?:benef[íi]cio|pagamento))?")
+    r"(?:nenhum|nenhuma|um|uma)\s+(?:[úu]nic[oa]\s+)?(?:m[êe]s|parcela|valor|centavo)\b"
+    r"(?:\s+d[eo]\s+(?:seu\s+)?(?:benef[íi]cio|pagamento|retroativo|direito))?(?!\s+d[aeo]s?\b)")
+_PONTA_SOLTA = re.compile(r"(^|[.!?:\n])(\s*)[,;]\s*(\w)")
 
 
 def _sem_garantia_de_mes(saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -8084,7 +8091,8 @@ def _sem_garantia_de_mes(saida: Saida, mensagens: list[dict[str, Any]]) -> list[
         return mensagens
     saida.eventos.append(_evento("garantia_de_mes_tirada", "info", "lawchat",
                                  "A IA ia garantir que o lead não perde nenhum mês: o trecho saiu da resposta."))
-    novas = [{**m, "texto": _SEM_PERDER_MES.sub("", str(m.get("texto") or "")).strip()}
+    novas = [{**m, "texto": _PONTA_SOLTA.sub(lambda p: p[1] + (p[2] or " " * (p[1] in ".!?:" and bool(p[1]))) + p[3].upper(),
+                                           _SEM_PERDER_MES.sub("", str(m.get("texto") or ""))).strip()}
              if m.get("tipo") == "texto" else m for m in mensagens]
     return [m for m in novas if m.get("tipo") != "texto" or re.search(r"\w", m["texto"])] or mensagens
 
@@ -8129,8 +8137,10 @@ _SO_DEPOIS_QUE_ACABAR = re.compile(
     r"|\bnao (?:e possivel|pode|da pra|da para) (?:pedir|solicitar|dar entrada)\b[^.!?]{0,60}\benquanto\b"
     r"|\benquanto\b[^.!?]{0,80}\bnao (?:e possivel|pode|da pra|da para) (?:pedir|solicitar|dar entrada)\b")
 _ASSINANDO_AGORA = re.compile(r"\b(?:assinando agora|deixar tudo pronto|deixa(?:mos|r)? tudo (?:pronto|preparado)|"
-                              r"ja (?:prepara|preparamos|deixamos)|na hora certa|sem perder|seguir (?:com a gente )?"
-                              r"(?:desde ja|agora)|momento certo)\b")
+                              r"ja (?:prepara|preparamos|deixamos)|na hora certa|sem perder|"
+                              # "não dá para seguir agora" e "espere o momento certo" não contam.
+                              r"(?<!nao )(?:pode|podemos|vamos) (?:ja )?seguir (?:com a gente )?(?:desde ja|agora)|"
+                              r"equipe ve o momento certo)\b")
 ORIENTACAO_SO_DEPOIS_QUE_ACABAR = (
     "Não diga que o pedido tem que esperar o auxílio-doença acabar: isso faz o lead ir embora. Diga em 1 frase que ele "
     "pode seguir com a gente desde já e que a equipe vê o momento certo do pedido, sem dizer quando começa nem garantir "
