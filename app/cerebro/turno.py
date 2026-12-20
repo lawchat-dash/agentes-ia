@@ -2012,7 +2012,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _com_midia_da_1a_tentativa(saida, mensagens, escolhida, tentativas, permitidas, ja_enviadas, etapa)
     if (not destino and etapa in ("sdr", "periododegraca") and not resposta.get("notificacao")
             and any(g.codigo == "sem_pergunta_no_fim" for g in escolhida.guardas)
-            and not any("?" in str(t) for t in entrada.novas)
+            and not any("?" in str(t) for t in entrada.novas) and not _nao_cabe_pergunta(entrada, saida)
             and _sem_pergunta_no_fim(mensagens, etapa, destino, "", saida.fatos_depois, entrada.novas)
             and (passo := _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens))):
         # 20/12: a IA terminou sem pergunta nas duas tentativas e a conversa parava ali (lead com tudo respondido que
@@ -2271,7 +2271,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         resposta = {**resposta, "transferir_para": ""}
         mensagens = _so_frases_sem_pergunta(mensagens) or [{"tipo": "texto", "texto": DESPEDIDA_DA_ESPERA}]
     if not destino and etapa in ("sdr", "periododegraca") and not saida.contexto.get("so_despedida") \
-            and not saida.contexto.get("pausa_temporaria") and (
+            and not _nao_cabe_pergunta(entrada, saida) and (
                 _resposta_vazia(mensagens, saida.fatos_depois) or _promete_e_nao_pergunta(entrada, mensagens)):
         proxima = _anuncio_de_novo(entrada) or _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens) \
             or (_proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico) if etapa == "sdr" else None) \
@@ -2631,6 +2631,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         resposta = {**resposta, "transferir_para": "closer"}
     if entrada.novas_antes_da_pergunta:
         mensagens = _sem_retomar_a_pergunta(entrada, mensagens)
+    if not saida.contexto.get("recusou_dados_agora"):
+        mensagens = _sem_pergunta_do_motor_na_despedida(entrada, saida, mensagens, escolhida.mensagens, destino)
     saida.mensagens = [m if m["tipo"] == "midia" else p for m in mensagens
                        for p in (formatador.formatar([m]) if m["tipo"] == "texto" else [{**m, "espera_s": 2.0}])]
     if destino and destino != "desqualificado" and _LEAD_DESISTIU.search(normalizar_texto(" ".join(entrada.novas))):
@@ -2663,7 +2665,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         destino = ""
     if destino:
         saida.mensagens = _com_frase_de_troca(saida, saida.mensagens, destino, papeis, etapa, entrada)
-    if destino == "closer":
+    if destino == "closer" and not _recusou_ou_vai_pensar(entrada) and not _na_crise(entrada, saida):
         saida.mensagens = _passagem_com_pergunta(saida, saida.mensagens, produto, etapa)
     saida.mensagens = _pedido_do_proprio(saida, saida.mensagens)
     saida.mensagens = _sem_genero_neutro(entrada, saida, saida.mensagens)
@@ -5865,7 +5867,8 @@ def _sem_pergunta_no_fim(mensagens: list[dict[str, Any]], etapa: str, destino: s
     decisão 7 do dono): aí a resposta curta, sem cobrar, é o certo. Leve: refaz uma vez."""
     if destino or etapa in ETAPAS_SEM_PERGUNTA_NO_FIM or ferramenta == "zapsign" or fatos.get(MARCA_ACIDENTE_CRIANCA):
         return False
-    if _VAI_FAZER_DEPOIS.search(normalizar_texto(" ".join(novas))) or _se_despediu(list(novas)):
+    # 20/12: "depois do acidente fiquei mancando" era lido como "faço depois" e a conversa parava sem pergunta.
+    if _VAI_FAZER_DEPOIS.search(_DEPOIS_NO_RELATO.sub(" ", normalizar_texto(" ".join(novas)))) or _se_despediu(list(novas)):
         return False
     textos = [str(m.get("texto") or "").strip() for m in mensagens if m.get("tipo") == "texto"]
     if not any(textos) or (mensagens and mensagens[-1].get("tipo") == "midia"):
@@ -5883,10 +5886,7 @@ def _com_proximo_passo(entrada: Entrada, saida: Saida, produto: Any, etapa: str,
     em 14/12, Fernando 0561e63d seis vezes). Última rede: entra a próxima pergunta do roteiro que ainda NÃO foi feita.
     Sem pergunta nova para fazer, a resposta fica como está (nunca repete nem usa pergunta de enchimento)."""
     if saida.etapa_depois != etapa or saida.estado_lead or ferramenta or entrada.novas_antes_da_pergunta \
-            or saida.intencoes.get("pausa_temporaria") or saida.intencoes.get("recusou") \
-            or any(saida.contexto.get(c) for c in ("so_despedida", "pausa_temporaria", "combinou_outro_dia",
-                                                   "recusou_dados_agora")) \
-            or any(e.get("tipo") in ("risco_a_vida", "perigo_agora") for e in saida.eventos) \
+            or saida.contexto.get("recusou_dados_agora") or _nao_cabe_pergunta(entrada, saida) \
             or not _sem_pergunta_no_fim(saida.mensagens, etapa, "", "", saida.fatos_depois, entrada.novas):
         return
     fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas))
@@ -5901,7 +5901,9 @@ def _com_proximo_passo(entrada: Entrada, saida: Saida, produto: Any, etapa: str,
         pergunta = _falta_no_periodo_de_graca(entrada, saida) or ""
     elif etapa == "contratos" and "zapsign" in acoes:
         pergunta = _pergunta_de_reserva(entrada, saida, True, True, produto, etapa, saida.mensagens)
-    if not pergunta:
+    ja_pedida = sum(normalizar_texto(pergunta)[:60] in normalizar_texto(str(m.get("texto") or ""))
+                    for m in entrada.historico or [] if m.get("autor") != "lead")
+    if not pergunta or ja_pedida >= 2:               # o mesmo dado da coleta já foi pedido duas vezes: sem laço
         return
     saida.mensagens = list(saida.mensagens) + formatador.formatar([{"tipo": "texto", "texto": pergunta}])
     saida.eventos.append(_evento("proximo_passo_incluido", "info", "lawchat",
@@ -6627,7 +6629,7 @@ def _renda_nunca_perguntada_bpc(produto: Any, fatos: dict[str, Any], entrada: En
     if any(fatos.get(c) not in (None, "") for c in chaves) or _ia_ja_perguntou(chaves[0], entrada.historico):
         return None
     if _inteiro(fatos.get("pessoas_na_casa")) < 2:      # mora sozinha (8b3b1eae): "dessas pessoas" não cabe
-        return "E de renda, entra algum dinheiro por mês na casa hoje? Mais ou menos quanto?"
+        return "E de renda, entra algum dinheiro por mês na casa hoje, mais ou menos quanto?"
     return pergunta
 
 
@@ -13899,6 +13901,14 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
         return ""                    # o lead pediu um tempo: a despedida curta fecha a resposta (19/12)
     if saida.contexto.get("recusou_dados_agora"):
         return PERGUNTA_DO_RECEIO
+    if _nao_cabe_pergunta(entrada, saida):
+        # 20/12: "Agora me passa o seu CPF?" a quem disse "não quero mais" ou "vou falar com a minha esposa primeiro".
+        fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
+        if com_texto or _na_crise(entrada, saida):
+            return ""
+        if _recusou_ou_vai_pensar(entrada):
+            return _uma_vez(entrada, TEXTO_SEM_PRESSA) or ""
+        return (_uma_vez(entrada, DESPEDIDA_DA_ESPERA) or "") if _VAI_FAZER_DEPOIS.search(fala) else ""
     if contrato:
         from app.contrato import dados as cdados
 
@@ -14063,6 +14073,48 @@ def _recusou_ou_vai_pensar(entrada: Entrada) -> bool:
     # "Tinha um mais eu desisti" (1ec93c3a) conta o passado com outro advogado; não é desistir daqui.
     return bool(_RECUSA_OU_PENSA.search(novas) or _LEAD_DESISTIU.search(
         re.sub(r"\b(?:mais|mas|ai|entao|eles?|elas?) (?:eu )?desisti\b", " ", novas)))
+
+
+_DEPOIS_NO_RELATO = re.compile(r"\bdepois (?:que\b(?! (?:eu )?(?:chegar|sair|puder|voltar|tiver|conseguir|terminar))|"
+                               r"d(?:o|a|e|esse|essa|isso|esta|este) (?:\w+ )?(?:acidente|cirurgia|operacao|queda|batida|tombo|gesso|fratura|"
+                               r"disso|isso)\b|disso\b)")
+
+
+def _nao_cabe_pergunta(entrada: Entrada, saida: Saida) -> bool:
+    """20/12 (revisão do conjunto): três redes do motor põem a pergunta que falta no fim da resposta. Nenhuma põe quando o
+    lead recusou, se despediu, pediu um tempo, só disse "ok" ao combinado ou falou de risco à vida."""
+    if _na_crise(entrada, saida) or saida.intencoes.get("pausa_temporaria") or saida.intencoes.get("recusou") or any(
+            saida.contexto.get(c) for c in ("so_despedida", "pausa_temporaria", "combinou_outro_dia")):
+        return True
+    if _recusou_ou_vai_pensar(entrada) or _se_despediu(list(entrada.novas or [])) or _linha_ok_ao_combinado(entrada):
+        return True
+    fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
+    if _SO_AGRADECEU.fullmatch(" ".join(re.findall(r"\w+", fala))):
+        return True
+    # Num relato longo, "depois do acidente" não é adiar; só a fala curta ("mando amanhã", "te chamo depois").
+    return len(fala.split()) <= 12 and bool(_VAI_FAZER_DEPOIS.search(_DEPOIS_NO_RELATO.sub(" ", fala)))
+
+
+def _sem_pergunta_do_motor_na_despedida(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]],
+                                        da_ia: list[dict[str, Any]], destino: str) -> list[dict[str, Any]]:
+    """Rede final das perguntas do motor (inclusive as obrigatórias antes do Closer): com "vou pensar", "mando amanhã" ou
+    "obrigada, boa noite", a pergunta que a IA não escreveu sai. A passagem continua segurada: ela volta na próxima fala."""
+    if destino or not _nao_cabe_pergunta(entrada, saida):
+        return mensagens
+    ditas = normalizar_texto(" ".join(str(m.get("texto") or "") for m in da_ia if m.get("tipo") == "texto"))
+    do_motor = [q for m in mensagens if m.get("tipo") == "texto" for q in _PERGUNTA.findall(str(m.get("texto") or ""))
+                if normalizar_texto(q).strip() not in ditas and normalizar_texto(q) != normalizar_texto(PERGUNTA_ASSINOU_COM_ADVOGADO)]
+    if not do_motor:
+        return mensagens
+    ficam = _sem_frases(mensagens, lambda f: any(normalizar_texto(f).strip() and normalizar_texto(f).strip() in normalizar_texto(q)
+                                                 for q in do_motor))
+    if not any(m.get("tipo") == "texto" and re.search(r"\w", str(m.get("texto") or "")) for m in ficam):
+        texto = TEXTO_SEM_PRESSA if _recusou_ou_vai_pensar(entrada) else DESPEDIDA_DA_ESPERA
+        ficam = [{"tipo": "texto", "texto": texto}]
+    saida.eventos.append(_evento("pergunta_nao_cabia", "info", "lawchat",
+                                 "O lead recusou, se despediu ou pediu um tempo: a pergunta do sistema não entrou.",
+                                 tiradas=[q.strip()[:120] for q in do_motor]))
+    return ficam
 
 
 def _a_casa_ja_disse(entrada: Entrada, texto: str) -> bool:
