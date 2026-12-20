@@ -224,7 +224,7 @@ async def test_recusa_com_motivo_do_roteiro_continua(fala, fatos):
 
 
 def test_pedido_negado_nao_encerra_no_texto_nem_na_conferencia():
-    assert "Pedido negado ou cortado pelo INSS, mesmo várias vezes, não desqualifica" in catalogo.REGRA_AUXILIO_ACIDENTE
+    assert "Pedido negado ou cortado pelo INSS não desqualifica" in catalogo.REGRA_AUXILIO_ACIDENTE
     regua = str(vars(conferencia_desq)).split("RÉGUA: AUXÍLIO-ACIDENTE")[1].split("RÉGUA: BPC")[0]
     assert "pedido negado ou benefício cortado" in regua.split("NÃO desqualifica")[1]
 

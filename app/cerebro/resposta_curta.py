@@ -194,9 +194,9 @@ REGRAS: tuple[_Regra, ...] = (
            _re(r"\b(?:carne|contribuiu|contribuindo|recolheu|recolhia|pagou o inss|pagava o inss|pagou inss|"
                r"pagando o inss)\b")),
     _Regra("ja_foi_clt", _re(rf"^(?=.*(?:{_CARTEIRA_PERTO.pattern}))(?=.*(?:{_CARTEIRA_ANTES.pattern}))"), valores={"sim": "sim"},
-           nao_se=_re(_CARTEIRA_NA_DATA.pattern + "|" + _CARTEIRA_SEM_RESPOSTA_CURTA.pattern)),
+           nao_se=_re(DEPOIS_DA_SAIDA.pattern + "|" + _CARTEIRA_NA_DATA.pattern + "|" + _CARTEIRA_SEM_RESPOSTA_CURTA.pattern)),
     _Regra("ja_foi_clt", _CARTEIRA_ANTES,
-           nao_se=_re(_CARTEIRA_NA_DATA.pattern + "|" + _CARTEIRA_SEM_RESPOSTA_CURTA.pattern + "|" + _DURACAO.pattern)),
+           nao_se=_re(DEPOIS_DA_SAIDA.pattern + "|" + _CARTEIRA_NA_DATA.pattern + "|" + _CARTEIRA_SEM_RESPOSTA_CURTA.pattern + "|" + _DURACAO.pattern)),
     _Regra("ja_foi_clt", _re(r"\b(?:alguma vez|ja trabalhou|ja teve)\b.*\b(?:carteira|clt|registrad\w*|fichad\w*)\b"),
            nao_se=DEPOIS_DA_SAIDA),
     _Regra("vinculo_na_data", _re(r"\b(?:carteira assinada|clt|registrad\w*|fichad\w*)\b"), valores={"sim": "clt"},
