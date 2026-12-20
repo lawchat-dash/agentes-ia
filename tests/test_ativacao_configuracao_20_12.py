@@ -151,3 +151,13 @@ async def test_trocar_o_painel_do_crm_nao_deixa_as_colunas_do_antigo(ambiente): 
     r = await cliente.put("/api/integracoes/crm", headers=h, json={"id_painel": "painel-1", "titulo_painel": "Comercial"})
     assert r.status_code == 200, r.text
     assert r.json()["config"]["etapas_por_tipo"] == {"SDR": "s1", "COMERCIAL": "s2"}
+
+
+async def test_numero_de_teste_invalido_nao_deixa_agente_criado(ambiente):  # noqa: F811
+    cliente, _simulada, email_admin, banco = ambiente
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    _esc, h, zapi, _oficial = await _escritorio(cliente, banco._pool, "Inválido", "token-bom-" + uuid.uuid4().hex[:8])
+    corpo = {"nome": "Júlia", "id_canal": zapi["id"], "numeros_teste": ["123"]}
+    assert (await cliente.post("/api/agentes", headers=h, json=corpo)).status_code == 400
+    assert (await cliente.get("/api/agentes", headers=h)).json() == []
+    assert (await cliente.post("/api/agentes", headers=h, json={**corpo, "numeros_teste": ["(11) 98888-7777"]})).status_code == 200

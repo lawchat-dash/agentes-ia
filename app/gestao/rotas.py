@@ -1841,6 +1841,10 @@ async def criar_agente(dados: NovoAgente, pedido: Request, ctx: Contexto = Depen
         raise HTTPException(400, "Escolha um número de WhatsApp ativo deste escritório.")
     if canal["id_agente"]:
         raise HTTPException(409, f"Este número já tem o agente {canal['nome_agente']}.")
+    # Antes de criar: conferido depois, o erro voltava com o agente já criado e a nova tentativa dizia "número já usado".
+    numeros = [normalizar_telefone(n) for n in dados.numeros_teste or [] if n.strip()]
+    if any(n is None for n in numeros):
+        raise HTTPException(400, "Algum número de teste está inválido.")
     escritorio = await repo.escritorio(ctx.escritorio()) or {}
     config: dict[str, Any] = {"modelos": {"extrator": dados.modelo, "etapa": dados.modelo},
                               "honorarios": (escritorio.get("config") or {}).get("honorarios")}
@@ -1881,10 +1885,7 @@ async def criar_agente(dados: NovoAgente, pedido: Request, ctx: Contexto = Depen
     extras: dict[str, Any] = {}
     if dados.minutos_pausa_humano is not None:
         extras["minutos_pausa_humano"] = dados.minutos_pausa_humano
-    if dados.numeros_teste:
-        numeros = [normalizar_telefone(n) for n in dados.numeros_teste if n.strip()]
-        if any(n is None for n in numeros):
-            raise HTTPException(400, "Algum número de teste está inválido.")
+    if numeros:
         extras["numeros_teste"] = sorted(set(numeros))  # type: ignore[arg-type]
     if extras:
         await repo.alterar_agente(ctx.escritorio(), agente["id"], extras)
