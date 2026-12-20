@@ -265,15 +265,23 @@ export default function AdminProdutoEditor() {
 
   useEffect(() => {
     if (isNew) return;
+    let vivo = true;   // saiu da tela (ou abriu outro produto) antes de carregar: a resposta velha não entra
     (async () => {
       setLoading(true);
       let t: any = null;
+      let ags: any[] = [];
       let erro: string | null = null;
       try {
         t = await api<any>(`/biblioteca/produtos/${encodeURIComponent(id!)}`);
+        // Sem os agentes a tela não abre: com a lista vazia ela mostrava os prompts de modelo, e o Salvar gravava esses
+        // textos por cima dos prompts do produto.
+        if (t) ags = (await api<any[]>(`/biblioteca/produtos/${t.id}/agentes`)) ?? [];
       } catch (e: any) {
-        erro = e?.status === 404 ? null : (e?.message ?? null);
+        if (t) erro = `Não deu para ler os agentes do produto: ${e?.message ?? "tente de novo"}`;
+        else erro = e?.status === 404 ? null : (e?.message ?? null);
+        t = null;
       }
+      if (!vivo) return;
       if (!t) {
         toast.error(erro ?? "Produto não encontrado");
         navigate("/admin/produtos");
@@ -315,8 +323,7 @@ export default function AdminProdutoEditor() {
       setTicketMedio(Number(t.config_modelo?.ticket_medio) > 0 ? String(Math.round(Number(t.config_modelo.ticket_medio))) : "");
 
       // Agentes do funil (o que o cliente realmente consome)
-      const ags = await api<any[]>(`/biblioteca/produtos/${t.id}/agentes`).catch(() => [] as any[]);
-      const byRole = new Map<string, any>((ags ?? []).map((a: any) => [a.papel, a]));
+      const byRole = new Map<string, any>(ags.map((a: any) => [a.papel, a]));
       // Período de Graça: quando o produto oferece, a lista ganha o 6º papel (após o SDR).
       const oferecePg = !!t.oferece_periodo_graca;
       pgRowRef.current = byRole.get("periododegraca") ?? null;
@@ -343,6 +350,7 @@ export default function AdminProdutoEditor() {
 
       setLoading(false);
     })();
+    return () => { vivo = false; };
   }, [id, isNew, navigate]);
 
   // Rede de segurança: copia o que está sendo editado p/ o navegador (a cada 3s e ao ocultar/
