@@ -183,3 +183,51 @@ async def test_aviso_no_grupo_pela_zapi_sem_resposta_nao_repete(fila, monkeypatc
     await executor.rodar_uma_vez()
     assert (await ver(acao))["situacao"] == situacao
     assert await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'nota'", b["lead"]) == 0
+
+
+async def test_turno_cortado_sem_nada_enviado_nao_manda_as_partes_antigas(fila):
+    """As mensagens do lead voltaram para a fila e o turno novo responde: mandar as partes velhas era resposta em dobro."""
+    pool, b, por, ver = fila
+    executor, pedidos = _executor(pool, _ok)
+    turno = await pool.fetchval(
+        """insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, motivo, concluido_em)
+           values ($1, $2, 'producao', 'erro', 'turno_interrompido', now()) returning id""", b["esc"], b["lead"])
+    acao = await por("retomar_envio", {"id_turno": str(turno), "partes": [{"texto": "Olá"}, {"texto": "Qual o seu nome?"}]})
+    await executor.rodar_uma_vez()
+    await executor.rodar_uma_vez()
+    assert json.loads((await ver(acao))["resultado"])["acao"] == "nada"
+    assert not [p for p in pedidos if p[1].endswith("/message")]
+
+
+async def test_erro_de_programa_numa_acao_nao_vira_tipo_desconhecido(fila, monkeypatch):
+    pool, _b, por, ver = fila
+    executor, _ = _executor(pool, _ok)
+
+    async def nota(_contexto, _dados):
+        return None.texto                                # AttributeError de dentro da ação
+    monkeypatch.setattr(executor, "_nota", nota)
+    acao = await por("nota", {"texto": "x"})
+    estranha = await por("tipo_que_nao_existe", {})
+    await executor.rodar_uma_vez()
+    linha = await ver(acao)
+    assert linha["situacao"] == "pendente" and "AttributeError" in linha["erro"]          # registra e tenta de novo
+    linha = await ver(estranha)
+    assert linha["situacao"] == "falhou" and "tipo de ação desconhecido" in linha["erro"]
+
+
+async def test_conclusao_que_falha_nao_repete_a_nota(fila):
+    from datetime import datetime, timezone
+    pool, _b, por, ver = fila
+
+    def responder(pedido):
+        if pedido.url.path.endswith("/complete"):
+            return httpx.Response(500)
+        return httpx.Response(200, json={"id": "x", "status": "OPEN"})
+    executor, pedidos = _executor(pool, responder)
+    acao = await por("concluir_atendimento", {"motivo": "sem_interacao", "nota": "🔒 Lead concluído", "desde":
+                                              datetime.now(timezone.utc).isoformat()})
+    for _ in range(3):
+        await pool.execute("update agentesia_acoes set proxima_em = now() where id = $1", acao)
+        await executor.rodar_uma_vez()
+    assert (await ver(acao))["tentativas"] == 3
+    assert sum(p[1].endswith("/note") for p in pedidos) == 1

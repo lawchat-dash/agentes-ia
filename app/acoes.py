@@ -139,6 +139,9 @@ class Executor:
     async def _executar(self, acao: dict[str, Any]) -> None:
         dados = acao["dados"] if isinstance(acao["dados"], dict) else json.loads(acao["dados"])
         dados = {**dados, "_id_acao": acao["id"]}            # para ações que criam outras (aviso -> envios)
+        if (executar := getattr(self, "_" + acao["tipo"], None)) is None:
+            await self._falhou(acao, f"tipo de ação desconhecido: {acao['tipo']}", definitiva=True, responsavel="lawchat")
+            return
         if acao["tipo"] in ENVIAM_MENSAGEM:
             if dados.get("envio_iniciado"):
                 # O servidor caiu (ou o banco) entre começar este envio e gravar o resultado: a mensagem pode ter saído.
@@ -165,7 +168,7 @@ class Executor:
             if acao["tipo"] in GASTAM_IA_SEM_ESPERA and await cobranca.bloqueado(self._pool, str(acao["id_escritorio"])):
                 resultado = {"motivo": cobranca.MOTIVO}       # saldo da IA acabou: não gasta (e não volta em rajada)
             else:
-                resultado = await getattr(self, "_" + acao["tipo"])(contexto, dados)
+                resultado = await executar(contexto, dados)
         except ErroDeCadastro as erro:
             await self._falhou(acao, str(erro), definitiva=True, responsavel="cadastro")
             return
@@ -182,9 +185,6 @@ class Executor:
             definitiva = erro.motivo in ("token_recusado", "nao_encontrado")
             await self._falhou(acao, str(erro), definitiva=definitiva,
                                responsavel="cliente" if erro.motivo == "token_recusado" else "provedor")
-            return
-        except AttributeError:
-            await self._falhou(acao, f"tipo de ação desconhecido: {acao['tipo']}", definitiva=True, responsavel="lawchat")
             return
         except Exception as erro:                     # nunca deixa a ação presa em "executando"
             log.exception("erro inesperado na ação %s", acao["id"])
