@@ -355,3 +355,18 @@ async def test_cancelada_com_o_passo_ja_reservado_nao_envia(mundo):
     assert (await mundo["cliente"].post("/api/cancelar-sequencia", json={**ids, "id_execucao": r["id_execucao"]})).json()["ok"]
     assert await repo.marcar_iniciado(item["id"]) is False
     assert await _situacoes(pool, mundo["esc"], "5511988887777") == ["cancelada"] * 3
+
+
+async def test_pausar_e_reativar_duas_vezes_nao_empurra_a_proxima(mundo):
+    """20/12: a 2ª retomada conta o intervalo da 1ª retomada, não do começo da sequência (somava o tempo já passado)."""
+    pool, repo, esc = mundo["pool"], mundo["repo"], mundo["esc"]
+    _, r = await _sequencia(mundo, "Duas pausas", n=1)
+    id_exec, agora = r["id_execucao"], AGORA()
+    await pool.execute("update agentesia_agendador_execucoes set iniciada_em = $2 where id = $1::uuid", id_exec, agora - timedelta(days=6))
+    await pool.execute("update agentesia_agendador_itens set agendada_para = $2 where id_execucao = $1::uuid", id_exec, agora + timedelta(days=4))
+    quando = []
+    for dia in (-1, 0):                          # começou no dia 0 com 10 dias de espera; pausas no dia 5 e no dia 6
+        await repo.pausar_execucao(esc, id_exec, "pausada")
+        _, itens = await repo.continuar_execucao(esc, id_exec, agora + timedelta(days=dia), lambda q, janela, fuso: q)
+        quando.append(itens[0]["agendada_para"] - agora)
+    assert [round(q / timedelta(days=1)) for q in quando] == [9, 10]

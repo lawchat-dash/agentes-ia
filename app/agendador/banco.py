@@ -450,7 +450,8 @@ class RepoAgendador:
         async with self.pool.acquire() as conexao, conexao.transaction():
             execucao = _dict(await conexao.fetchrow(
                 """select e.id::text, e.id_escritorio::text, e.nome_sequencia, e.id_sessao_helena, e.id_contato_helena,
-                          e.telefone, e.etiqueta, e.etiqueta_posta, e.iniciada_em, s.janela, s.id is not null as tem_sequencia, x.fuso
+                          e.telefone, e.etiqueta, e.etiqueta_posta, e.iniciada_em, e.retomada_em, s.janela,
+                          s.id is not null as tem_sequencia, x.fuso
                      from agentesia_agendador_execucoes e
                      join agentesia_escritorios x on x.id = e.id_escritorio
                      left join agentesia_agendador_sequencias s on s.id = e.id_sequencia
@@ -468,7 +469,8 @@ class RepoAgendador:
             janela = json.loads(janela) if isinstance(janela, str) else (janela or {})
             if not execucao.get("tem_sequencia"):
                 janela = regras.JANELA_PADRAO          # a sequência foi apagada: nunca de madrugada nem no domingo
-            base = ultimo or execucao["iniciada_em"]
+            # a retomada anterior já deslocou os guardados: o intervalo conta dela, não do começo
+            base = max(d for d in (ultimo, execucao["iniciada_em"], execucao.get("retomada_em")) if d)
             novos, anterior = [], None
             for g in guardados:
                 # nunca no passado (um passo 'aguardando' pode ser anterior ao último que saiu) e sempre depois do
