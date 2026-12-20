@@ -529,8 +529,10 @@ async def _talvez_recarregar(pool: Any, api: ApiAsaas, id_escritorio: str, nome:
             if await _disponivel(conexao, id_escritorio) >= float(gatilho):
                 return 0
             recente = await conexao.fetchval(
+                # pendente sem cobrança no Asaas há mais de um dia = o servidor caiu no meio: não segura as próximas
                 f"""select 1 from agentesia_recargas where id_escritorio = $1::uuid and detalhe->>'automatica' = 'true'
-                     and (situacao = 'pendente' or criado_em > now() - interval '{INTERVALO_AUTO_MIN} minutes') limit 1""",
+                     and ((situacao = 'pendente' and (id_externo is not null or criado_em > now() - interval '1 day'))
+                          or criado_em > now() - interval '{INTERVALO_AUTO_MIN} minutes') limit 1""",
                 id_escritorio)
             if recente:
                 return 0
@@ -550,6 +552,8 @@ async def _talvez_recarregar(pool: Any, api: ApiAsaas, id_escritorio: str, nome:
         try:
             cob = await cobrar_cartao_salvo(conexao, api, recarga, nome, automatica=True)
         except ErroAsaas as erro:
+            # relê: o cliente pode ter desligado ou mudado a recarga automática enquanto o Asaas respondia (até 60 s)
+            auto = (await config_asaas(conexao, id_escritorio)).get("recarga_auto") or {}
             falhas = int(auto.get("falhas") or 0) + 1
             await conexao.execute(
                 """update agentesia_recargas set situacao = 'cancelada', encerrada_em = now(),
@@ -566,6 +570,7 @@ async def _talvez_recarregar(pool: Any, api: ApiAsaas, id_escritorio: str, nome:
         await conexao.execute(
             """update agentesia_recargas set id_externo = $2, url_pagamento = $3 where id = $1""",
             recarga["id"], cob["id_externo"], cob.get("url_pagamento"))
+        auto = (await config_asaas(conexao, id_escritorio)).get("recarga_auto") or {}
         if auto.get("falhas"):
             await gravar_config(conexao, id_escritorio, {"recarga_auto": {**auto, "falhas": 0, "ultima_falha": None}})
         if cob.get("status") in PAGO:
