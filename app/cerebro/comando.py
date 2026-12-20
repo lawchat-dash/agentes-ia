@@ -50,6 +50,7 @@ DURO: dict[str, str] = {
     "contratos_sem_honorarios": "contrato sem o lead conhecer os honorários",
     "honorarios_antes_de_contratos": "contrato sem o lead conhecer os honorários",
     "transferencia_adiada_pergunta_aberta": "contrato sem o aceite, ou encerramento com a pergunta em aberto",
+    "contrato_sem_entender": "contrato de quem acabou de dizer que não entendeu a cobrança: não é aceite",
     "contrato_barrado_resumo_pendente": "contrato com dado pendente",
     "pedido_repetido": "dado do contrato já conferido",
     # ---- regras de negócio que o dono mandou segurar: motivo de desqualificar
@@ -71,7 +72,6 @@ DURO: dict[str, str] = {
     "advogado_com_contrato": "contrato com outro advogado",
     "outro_escritorio_sem_confirmar": "outro escritório pode estar no caso",
     "nova_entrada_por_cima": "oferece nova entrada com outro escritório talvez no caso",
-    "nova_entrada_por_cima": "oferece nova entrada com outro escritório talvez no caso",
     "advogado_negado": "diz que há advogado quando o lead negou",
     "closer_sem_perguntar_advogado": "a pergunta do advogado nunca foi feita",
     # ---- acidente de 20 anos ou mais sem documento, e documento no Coelho
@@ -84,7 +84,6 @@ DURO: dict[str, str] = {
     "falta_antes_do_closer_bpc": "a renda da casa nunca foi perguntada",
     "renda_nao_desqualifica": "renda na faixa que qualifica",
     "renda_falada_ao_lead": "diz que a renda passa do limite (a conta é do sistema)",
-    "bpc_sem_situacao_do_pedido": "sem saber se já foi negado não dá para aplicar a regra abaixo",
     "bpc_sem_situacao_do_pedido": "sem saber se já foi negado não dá para aplicar a regra abaixo",
     "bpc_para_equipe": "negado, cortado ou renda acima do limite vai para a equipe",
     # ---- datas do Período de Graça

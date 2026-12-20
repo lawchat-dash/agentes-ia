@@ -175,6 +175,29 @@ async def test_resposta_inteira_identica_a_pergunta_ja_respondida_e_laco():
     assert pergunta not in textos(saida) and "resposta_identica_trocada" in tipos(saida)
 
 
+async def test_conselho_junto_nao_solta_a_pergunta_do_advogado():
+    """Revisão de 20/12: com servidor_sem_regime (conselho) na mesma resposta, a trava do advogado nem era conferida."""
+    passa = resposta("Maravilha! Nós podemos te ajudar no seu caso.", transferir="closer")
+    fatos = {k: v for k, v in FATOS.items() if k != "tem_advogado_no_caso"}
+    saida, _ = await _turno([passa, passa], ["certo então"], fatos={**fatos, turno.MARCA_SERVIDOR_SEM_REGIME: True})
+    assert "servidor_sem_regime" in {g["codigo"] for g in saida.reprovacoes[0]}
+    assert saida.etapa_depois == "sdr" and "advogad" in " ".join(textos(saida))
+
+
+async def test_quem_nao_entendeu_a_cobranca_nao_vai_para_o_contrato():
+    """09/12 (lead real): "Ficou claro...?" -> "Não" e a IA seguiu para o contrato. Não é aceite: segura."""
+    r = resposta("Certo! Vamos seguir para a coleta dos seus dados.", transferir="contratos")
+    e = entrada(["Não entendi"], etapa="closer", fatos=FATOS, historico=[
+        {"autor": "você", "texto": "Os honorários são 30% dos atrasados e 4 parcelas. Ficou claro como funciona a nossa cobrança?"}])
+    saida = await turno.processar(ModeloFalso({"extrator": extrai(), "etapa": [r, r]}), e)
+    assert saida.etapa_depois == "closer" and textos(saida)
+
+
+def test_codigo_nao_aparece_duas_vezes_na_lista():
+    codigos = re.findall(r'^    "(\w+)":', Path(comando.__file__).read_text(encoding="utf-8"), re.M)
+    assert len(codigos) == len(set(codigos))
+
+
 # ------------------------------------------------------------------ 4. base de conhecimento e "como dou entrada?"
 def test_sem_resposta_na_base_nao_promete_retorno():
     assert "vai confirmar com a equipe" not in conhecimento.REGRA_FONTES.replace(

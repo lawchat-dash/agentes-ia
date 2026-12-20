@@ -1735,7 +1735,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # decide o caso antigo (e todo caso do Coelho, f8184664).
             guardas.append(_Guarda("closer_sem_perguntar_documento", ORIENTACAO_PERGUNTE_DOCUMENTO))
         if (destino == "closer" and etapa in ("sdr", "periododegraca") and _familia(produto) == "auxilio_acidente"
-                and not {g.codigo for g in guardas} & _JA_SEGURAM_O_CLOSER
+                # Na 2ª só conta a que segura de verdade: a de conselho (servidor_sem_regime, doenca_sem_acidente) deixa passar,
+                # e a pergunta do advogado ficava sem ser feita (revisão de 20/12).
+                and not {g.codigo for g in guardas if _tentativa == 0 or comando.duro(g.codigo)} & _JA_SEGURAM_O_CLOSER
                 and (falta_aa := _falta_antes_do_closer_aa(entrada, saida, etapa, regras))):
             # 20/12 (dono: a IA manda): só a do advogado segura a passagem; sequela, carteira e documento recente aconselham.
             guardas.append(_Guarda("closer_sem_perguntar_advogado" if "tem_advogado_no_caso" in falta_aa
@@ -1755,7 +1757,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if _ja_recebe_aa_negado(saida, destino, etapa, textos_ditos):
             guardas.append(_Guarda("ja_recebe_aa_negado", ORIENTACAO_JA_RECEBE_AA_NEGADO))
         if destino and destino != "desqualificado" and _nao_entendeu(entrada):
-            guardas.append(_Guarda("nao_entendeu", ORIENTACAO_NAO_ENTENDEU))
+            # Para o contrato é falta de aceite, e segura; nas outras passagens é conselho (20/12).
+            guardas.append(_Guarda("contrato_sem_entender" if destino == "contratos" else "nao_entendeu",
+                                   ORIENTACAO_NAO_ENTENDEU))
         if etapa == "periododegraca" and destino == "desqualificado" and _familia(produto) == "auxilio_acidente" \
                 and ferramentas["calculadora"] and (sem_conta := _periodo_sem_conta(entrada, produto, saida, regras)):
             guardas.append(_Guarda("periodo_desqualifica_sem_conta", sem_conta))
@@ -2333,7 +2337,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("closer_sem_periodo_de_graca_evitado", "aviso", "lawchat",
                                      "O lead não estava registrado na data do acidente e a IA ia ao Closer sem o Período "
                                      "de Graça: a passagem não saiu.", etapa=etapa))
-    if destino and destino != "desqualificado" and "nao_entendeu" in persistentes:
+    if destino and destino != "desqualificado" and persistentes & {"nao_entendeu", "contrato_sem_entender"}:
         # 09/12 (lead real): "Ficou claro como funciona a nossa cobrança?" -> "Não" e a IA seguiu para o contrato. Insistiu
         # mesmo assim: a passagem não sai e a frase que anuncia o próximo passo também não.
         destino = ""
