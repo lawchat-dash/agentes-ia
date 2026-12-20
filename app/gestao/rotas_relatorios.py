@@ -1168,7 +1168,8 @@ async def anuncio(chave: str, pedido: Request, f: Filtros = Depends(_filtros), c
     # Posição no ranking de anúncios (mesma ordem da tela: contratos, conversão, leads) — reaproveita o cache da lista.
     lista = (await _CACHE.obter((id(pedido.app), "campanhas", id_escritorio, f.chave()),
                                 lambda: _calcular_campanhas(pool, id_escritorio, f)))["anuncios"]
-    posicao = next((i for i, x in enumerate(lista, start=1) if x["chave"] == chave), None)
+    # Sem contrato não há posição em contratos (a medalha "Top 1 em contratos" saía para anúncio com zero).
+    posicao = next((i for i, x in enumerate(lista, start=1) if x["chave"] == chave and x["assinados"] > 0), None)
     por_leads = sorted(lista, key=lambda x: (-x["leads"], -(x["conversao"] or 0)))      # aba "Leads" do ranking
     posicao_leads = next((i for i, x in enumerate(por_leads, start=1) if x["chave"] == chave), None)
     return {

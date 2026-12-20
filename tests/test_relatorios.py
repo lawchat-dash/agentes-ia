@@ -550,3 +550,19 @@ async def test_detalhe_do_anuncio_abre_com_o_filtro_sem_origem(ambiente):  # noq
     a = await cliente.get(f"/api/relatorios/campanhas/anuncio/{lista[0]['chave']}", headers=s["h"], params={"fonte": "direto"})
     assert a.status_code == 200, a.text
     assert [x["id"] for x in a.json()["lista_leads"]] == [s["d"]]
+
+
+@pg
+async def test_anuncio_sem_contrato_nao_ganha_posicao_em_contratos(ambiente):  # noqa: F811
+    """20/12: a medalha "Top N em contratos" só vale para anúncio com contrato assinado."""
+    cliente, _simulada, email_admin, banco = ambiente
+    cliente._transport.app.include_router(rel.api)
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    s = await _semear(cliente, banco._pool, f"Ranking {uuid.uuid4().hex[:5]}")
+    anuncios = (await cliente.get("/api/relatorios/campanhas", headers=s["h"])).json()["anuncios"]
+    chaves = {x["nome"]: x["chave"] for x in anuncios}
+
+    async def ranking(nome):
+        return (await cliente.get(f"/api/relatorios/campanhas/anuncio/{chaves[nome]}", headers=s["h"])).json()["ranking"]
+    assert await ranking("Anúncio 1") == {"posicao": 1, "posicao_leads": 1, "total": 2}
+    assert await ranking("Anúncio 2") == {"posicao": None, "posicao_leads": 2, "total": 2}
