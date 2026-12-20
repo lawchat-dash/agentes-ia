@@ -36,15 +36,14 @@ async def rodar(novas, respostas, prod=None, **kwargs):
 
 
 # ---------------------------------------------------------------- 1. trava leve esgotada
-async def test_pergunta_repetida_esgotada_sai_do_texto():
+async def test_pergunta_repetida_e_conselho_uma_vez():
+    """Dono, 20/12: "a IA manda no final". A trava avisa uma vez; a pergunta parecida que a IA mantém sai como está."""
     hist = [{"autor": "você", "texto": RENDA_2}]
     saida = await rodar(["Não sei certinho depende muito do serviço"], [resposta(RENDA_3), resposta(RENDA_3)],
                         historico=hist)
     assert "pergunta_igual_seguida" in codigos(saida)
     enviado = " ".join(textos(saida))
-    # 09/12: sem a pergunta repetida, vai a próxima pergunta do roteiro que falta na ficha (não o "Tem mais alguma coisa").
-    assert "quanto você acha que recebe" not in enviado and "?" in enviado
-    assert "trava_esgotada_recortada" in tipos(saida)
+    assert "quanto você acha que recebe" in enviado and "trava_esgotada_recortada" not in tipos(saida)
 
 
 async def test_correcao_que_resolve_nao_recorta():
@@ -57,17 +56,17 @@ async def test_correcao_que_resolve_nao_recorta():
 
 async def test_sem_texto_que_sobre_vai_o_texto_de_reserva():
     hist = [{"autor": "você", "texto": "E mais ou menos quanto você tira por mês com esse trabalho rural?"}]
-    pergunta = "E mais ou menos, somando tudo, quanto você acha que tira por mês com o trabalho rural?"
+    pergunta = hist[0]["texto"]                       # 20/12: só a resposta inteira idêntica é trocada (laço)
     saida = await rodar(["Não sei certinho depende muito"], [resposta(pergunta), resposta(pergunta)], historico=hist)
     # 09/12 (pedido do dono, "a IA parece lerda"): no SDR vai a próxima pergunta que falta na ficha.
     assert textos(saida) == [turno._proxima_pergunta_do_sdr(BPC, "sdr", saida.fatos_depois) or turno.TEXTO_SEM_O_BARRADO]
 
 
-async def test_recebi_sem_arquivo_esgotado_sai_e_o_resto_fica():
+async def test_recebi_sem_arquivo_e_conselho():
     saida = await rodar(["Sim tenho os laudos médicos"],
                         [resposta("Recebi, Luciana.", "Quem mora com a Maria na mesma casa?")] * 2)
     assert "recebeu_sem_arquivo" in codigos(saida)
-    assert not any("Recebi" in t for t in textos(saida)) and any("Quem mora" in t for t in textos(saida))
+    assert any("Quem mora" in t for t in textos(saida))              # 20/12: sai como a IA decidiu, sem corte
 
 
 def test_duas_perguntas_fica_a_primeira():
@@ -128,11 +127,10 @@ def test_beneficiaria_de_19_anos_e_a_titular():
 
 # ---------------------------------------------------------------- 3. desqualificação sem motivo / promessa de análise
 async def test_desqualificar_sem_motivo_na_insistencia_nao_desqualifica():
-    texto = "Entendi. Com essa renda, vou calcular para ver se conseguimos ajudar com o BPC."
+    texto = "Entendi. Com essa renda, a equipe vai analisar o BPC."
     saida = await rodar(["os remédios custam 200 reais"], [com_destino("desqualificado", texto)] * 2)
-    assert {"promessa_de_analise"} & codigos(saida)
+    assert {"desqualificacao_sem_motivo"} & codigos(saida)
     assert saida.etapa_depois != "desqualificado" and "desqualificacao_recusada" in tipos(saida)
-    assert not any("vou calcular" in t for t in textos(saida))
 
 
 async def test_outro_beneficio_como_desqualificacao_vira_analise():
@@ -157,10 +155,11 @@ async def test_desqualificar_com_explicacao_segue():
 
 
 async def test_desqualificado_que_promete_analise_nao_encerra():
+    """20/12 (dono: a IA manda): a promessa é conselho (o texto sai como a IA escreveu), mas a conversa não se encerra."""
     texto = "Entendi, vocês gastam 200 reais por consulta. Vou fazer uma análise para ver se pode ser reavaliado."
     saida = await rodar(["200 reais cada consulta"], [resposta(texto)] * 2, etapa="desqualificado")
     assert "promessa_de_analise" in codigos(saida)
-    assert saida.estado_lead != "encerrado" and not any("análise" in t for t in textos(saida))
+    assert saida.estado_lead != "encerrado" and textos(saida)
 
 
 def test_promessa_de_analise_pelas_palavras():
@@ -171,14 +170,15 @@ def test_promessa_de_analise_pelas_palavras():
 
 
 # ---------------------------------------------------------------- 4. mídia do roteiro
-async def test_refazer_mantem_a_midia_do_roteiro_da_1a_tentativa():
+async def test_refazer_aconselha_manter_a_midia_do_roteiro_da_1a_tentativa():
+    """20/12: o motor não põe mais o áudio de volta; a IA é lembrada dele ao refazer e decide."""
     primeira = resposta("Recebi aqui!", URL_LAUDO, "Ela já recebe algum benefício do INSS hoje?")
     refeita = resposta("Que bom que vocês têm o laudo.", "Ela já recebe algum benefício do INSS hoje?")
     saida = await rodar(["tenho sim os laudos"], [primeira, refeita],
                         instrucao=f"Tem laudo ou relatório: {URL_LAUDO}")
     assert "recebeu_sem_arquivo" in codigos(saida)
-    assert any(m.get("tipo") == "midia" and m.get("url") == URL_LAUDO for m in saida.mensagens)
-    assert "midia_mantida_no_refazer" in tipos(saida)
+    assert f"Mantenha a mídia {URL_LAUDO}" in saida.contexto["etapa"]["conteudo"]
+    assert not any(m.get("tipo") == "midia" for m in saida.mensagens)
 
 
 async def test_refazer_sem_midia_na_1a_nao_inventa_midia():

@@ -49,7 +49,6 @@ Desqualifica:
 - já é aposentado, ou já deu entrada na própria aposentadoria e espera sair;
 - já tem advogado no caso, ou já entrou com outro advogado;
 - diz que recebe ou recebeu o auxílio-acidente (B36, B94, pecúlio, meio salário): desqualifica direto;
-- acidente há 20 anos ou mais e nenhum documento médico da época;
 - não ficou nenhuma sequela, limitação ou dor;
 - doença sem acidente (coração, AVC, câncer). Doença causada pelo trabalho (hérnia por esforço, LER) segue;
 - na data do acidente era MEI, autônomo ou sem trabalho e fora do prazo de proteção do INSS (saiu do emprego de carteira \
@@ -61,7 +60,8 @@ NÃO desqualifica:
 - pedido negado ou benefício cortado pelo INSS antes, mesmo várias vezes;
 - ter sido demitido depois do acidente; não ter carteira hoje; não lembrar o mês; trabalhar hoje;
 - acidente fora do trabalho, se estava de carteira; trabalhar para patrão sem registro (a equipe avalia); trabalhador rural \
-ou pescador com documento.
+ou pescador com documento;
+- falta de documento médico, seja qual for o ano do acidente (dono, 20/12): a equipe ajuda a buscar.
 
 RÉGUA: BPC/LOAS
 Desqualifica: já recebe BPC, aposentadoria ou pensão (o próprio beneficiário); já tem advogado no pedido; renda por pessoa \

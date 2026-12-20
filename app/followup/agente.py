@@ -104,8 +104,10 @@ COMO ESCREVER
    total. O ganho ou o passo fácil em *negrito*. Um emoji simples (🙂 ✅ 📌 ⏳ 📲) na maioria das mensagens; nenhum quando o
    assunto é dor, doença, deficiência ou perda.
 6. Palavras de todo dia, como quem fala com um vizinho: "contrato" e não "formalização" ou "representação"; "entrar com o
-   pedido" e não "dar andamento"; "ver o seu caso" e não "análise". Fale pelo lado positivo.
-   Frase falada, do jeito que sai da boca: "Dá pra pedir mesmo trabalhando", e não "a situação pode ser avaliada".
+   pedido" e não "dar andamento" nem "encaminhamento"; "explicar" e não "esclarecer"; "ver o seu caso" e não "análise". Fale
+   pelo lado positivo.
+   Frase falada, do jeito que sai da boca: "Dá pra pedir mesmo trabalhando", e não "a situação pode ser avaliada"; "você
+   só paga se for aprovado", e não "os honorários são cobrados conforme as condições".
 7. A última linha é UMA pergunta curta e sozinha, e a conversa termina nela (sem "responda sim ou não" depois). A resposta
    tem de servir: ou traz um dado do caso, ou é o sim para uma coisa que vocês fazem em seguida.
 LIMITES
@@ -122,8 +124,8 @@ LIMITES
 - No auxílio-acidente, não pergunte de aposentadoria.
 - Não avance de etapa, não transfira, não peça documento, não mande link, áudio ou vídeo nem dados do escritório
   (endereço, CNPJ, telefone, OAB). Não diga que é mensagem automática e não se apresente como advogado.
-- Só ofereça o que você faz por aqui: explicar por escrito e seguir a conversa. Não ofereça gravar áudio, ligar, mandar
-  resumo nem falar com a equipe. Quem pode mandar áudio é ela.
+- Só ofereça o que você faz por aqui: explicar aqui na conversa e seguir a conversa. Não ofereça gravar áudio, ligar, mandar
+  resumo nem falar com a equipe (a videochamada, só quando ela é a ABORDAGEM DESTE TOQUE). Quem pode mandar áudio é ela.
 - Escreva no tratamento que a conversa já usa, sem "(a)" ("seguro(a)"): prefira palavras que servem para todos.
 Devolva em "mensagem" a melhor versão (os blocos separados por linha em branco) e em "outra_versao" uma segunda, com outra
 abertura e outra pergunta final."""
@@ -850,6 +852,8 @@ class Toque:
     duvida: bool = False                                   # a última coisa que o lead disse foi uma pergunta sem resposta
     pedida: str = ""                                       # abordagem que o escritório escolheu para este toque, na tela
     nome: str = ""
+    parou_no_preco: bool = False                           # ouviu os honorários e calou, ou a última trava dela foi o custo
+    atual: str = ""                                        # a abordagem escolhida para esta mensagem (para as travas)
     ultima_da_janela: bool = False                         # último toque livre antes das 24 h do número oficial
     calado_ha: str = ""                                    # "há 22 horas (sexta, 19h40)"
 
@@ -986,9 +990,23 @@ def planejar(lead: dict[str, Any], config: regras.Config, passo: int, total: int
                   resposta=estrategia.resposta_da_duvida(_normal(" ".join(falas[-3:])), etapa, familia),
                   duvida=duvida_aberta(historico),
                   nome=str(lead.get("nome") or "").split(" ")[0])
+    if toque.duvida and honorarios_apresentados(_casa_depois(historico)) and _PROVA_DO_MOTIVO["preco"].search(_normal(fala_que_vale(historico)[0])):
+        toque.duvida, toque.resposta = False, ""          # perguntou quanto custa e a casa já explicou os honorários
     toque.opcoes = estrategia.menu(etapa, horas, familia, fatos, toque.usadas, contou_do_caso=contou)
     if recentes:                                          # de outro silêncio, nos últimos 7 dias: vai para o fim da fila
         toque.opcoes.sort(key=lambda a: a in recentes)
+    em_venda = etapa in ("closer", "contratos", "assinatura")
+    if estrategia.momento(horas) == "primeiro":
+        toque.opcoes = [a for a in toque.opcoes if a != "videochamada"] or toque.opcoes
+    momento_atual = estrategia.momento(horas)
+    if em_venda and _FALOU_DE_VIDEOCHAMADA.search(_normal(" ".join(str(m.get("texto") or "") for m in historico or []))):
+        toque.opcoes = [a for a in toque.opcoes if a != "videochamada"] or ["confianca"]      # já oferecida ou já respondida
+    elif em_venda and momento_atual != "primeiro" and trava_do_lead(historico, etapa) == "medo" and "videochamada" not in toque.usadas:
+        toque.opcoes = ["videochamada", *[a for a in toque.opcoes if a != "videochamada"]][:4]
+    # Dono, 20/12: quem parou nos honorários ouvia "não tira nada do bolso" só no 7º dia. O preço é respondido primeiro.
+    toque.parou_no_preco = parou_nos_honorarios(historico, etapa)
+    if toque.parou_no_preco and "custo_zero" not in toque.usadas and toque.opcoes[0] != "videochamada":
+        toque.opcoes = ["custo_zero", *[a for a in toque.opcoes if a != "custo_zero"]][:4]
     # A que o escritório marcou para um toque seguinte fica guardada para ele (senão sairia antes e a escolha se perderia).
     guardadas = {p.abordagem for p in config.passos[passo + 1:] if p.abordagem}
     toque.opcoes = [a for a in toque.opcoes if a not in guardadas] or toque.opcoes
@@ -1001,8 +1019,33 @@ def planejar(lead: dict[str, Any], config: regras.Config, passo: int, total: int
         toque.opcoes = [a for a in toque.opcoes if a != "responder_duvida"] or toque.opcoes
     toque.cabem = [a for a in estrategia.ABORDAGENS if a not in toque.usadas and a not in toque.opcoes
                    and estrategia.serve(a, etapa, familia, fatos, contou_do_caso=contou)
-                   and (a != "responder_duvida" or toque.duvida or toque.resposta)]
+                   and (a != "responder_duvida" or toque.duvida or toque.resposta)
+                   and (a != "videochamada" or momento_atual != "primeiro")      # 1 h depois é cedo para isso
+                   and (a != "videochamada" or not _FALOU_DE_VIDEOCHAMADA.search(_normal(" ".join(
+                       str(m.get("texto") or "") for m in historico or []))))]
     return toque
+
+
+_FALOU_DE_VIDEOCHAMADA = re.compile(r"\bvideo ?chamada\b|\b(?:chamada|ligacao) (?:de|por) video\b")
+_ASSUNTO_HONORARIOS = re.compile(r"\bhonorari\w*|\bso paga se\b|\bformas? de pagamento\b")
+
+
+def _casa_depois(historico: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """As mensagens da casa depois da última fala do lead."""
+    ultima = max((i for i, m in enumerate(historico or []) if m.get("autor") == "lead"), default=-1)
+    return list(historico or [])[ultima + 1:]
+
+
+def parou_nos_honorarios(historico: list[dict[str, Any]], etapa: str | None) -> bool:
+    """No Closer: depois da última fala do lead, a casa explicou ou perguntou dos honorários e ele calou; ou a última trava
+    dele foi o custo."""
+    if etapa != "closer":
+        return False
+    if trava_do_lead(historico, etapa) == "preco":
+        return True
+    depois = _da_casa_depois_do_lead(historico)
+    return honorarios_apresentados(historico) and any(
+        _MIDIA_DE_HONORARIOS.search(str(t)) or _ASSUNTO_HONORARIOS.search(_normal(t)) for t in depois)
 
 
 _SEM_TRABALHAR = re.compile(r"\bnao (?:estou|to|tou|consigo|posso|aguento) (?:mais )?(?:trabalh\w*)\b|\bdesempregad\w*\b|"
@@ -1021,11 +1064,25 @@ def _fala_de_outro_beneficio(familia: str, historico: list[dict[str, Any]]) -> b
 
 
 def abordagem_do_toque(decisao: Decisao, toque: Toque, historico: list[dict[str, Any]]) -> str:
+    """A abordagem final (_abordagem_final). Se virou preço ou videochamada e não era a ideia de quem decidiu, a orientação
+    dele fala de outra coisa e sai: a mensagem de preço vinha sem o preço."""
+    final = _abordagem_final(decisao, toque, historico)
+    if final in ("custo_zero", "videochamada") and final != decisao.abordagem:
+        decisao.orientacao = ""
+    return final
+
+
+def _abordagem_final(decisao: Decisao, toque: Toque, historico: list[dict[str, Any]]) -> str:
     """A abordagem final: dúvida aberta e escolha do escritório primeiro; depois o plano do ponto de contato, que só cede ao
     motivo que uma fala do lead prova."""
     decisao.silencio = motivo_provado(decisao.silencio, historico)
-    if toque.opcoes and toque.opcoes[0] in (toque.pedida, "responder_duvida"):
+    if toque.opcoes and toque.opcoes[0] in (toque.pedida, "responder_duvida", "videochamada"):
         return toque.opcoes[0]
+    if decisao.silencio == "desconfianca" and estrategia.momento(toque.horas) != "primeiro" \
+            and "videochamada" in [*toque.opcoes, *toque.cabem]:
+        return "videochamada"                             # receio dito por ela, do Closer em diante: a equipe aparece
+    if toque.parou_no_preco and toque.opcoes[:1] == ["custo_zero"]:
+        return "custo_zero"
     return estrategia.escolher(decisao.abordagem, decisao.silencio, toque.opcoes, toque.cabem, momento_do_toque=estrategia.momento(toque.horas))
 
 
@@ -1411,7 +1468,8 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None, toque:
         linhas.append("A pessoa JÁ DISSE SIM a este convite: não peça o sim de novo. Siga direto para a primeira coisa do "
                       "próximo passo.")
         modo = pendente = ""
-    if trava := trava_do_lead(historico, etapa):
+    trava = trava_do_lead(historico, etapa)
+    if trava:
         linhas.append("A última trava que a pessoa disse foi " + ("medo ou falta de confiança" if trava == "medo" else "o custo")
                       + ": responda a ela com calma, em 1 frase, sem repetir o argumento que ela já ouviu. Neste toque não "
                         "peça ficha, nome, CPF, endereço nem assinatura.")
@@ -1454,11 +1512,25 @@ def ponto_da_retomada(historico: list[dict[str, Any]], etapa: str | None, toque:
     elif _da_casa_depois_do_lead(historico):
         linhas.append("A pessoa não respondeu nada depois da sua última mensagem: não aja como se ela tivesse respondido "
                       "(nada de \"Tá certo\", \"Perfeito\", \"Ótimo\", \"Agora\" ou \"Só falta\" no começo).")
+    if toque and toque.parou_no_preco and estrategia.momento(toque.horas) == "primeiro" and not trava:
+        linhas.append("A pessoa ouviu como o escritório cobra e calou: fale só disso, começando por ela não tirar nada do bolso "
+                      "agora. Não explique o benefício de novo e não cite a lesão. No fim, pergunte se ficou alguma dúvida "
+                      "nessa parte.")
+    if etapa == "closer":
+        linhas.append("O caso dela já foi visto: não ofereça verificar, avaliar nem analisar de novo. O próximo passo é começar a "
+                      "ficha." if honorarios_apresentados(historico) else "")
+    if etapa == "closer":
+        linhas.insert(0, "Ainda NÃO existe contrato para esta pessoa: não fale em contrato, cláusula, assinatura nem em conferir "
+                      "ou receber documento por escrito.")
+    elif etapa == "contratos":
+        linhas.append("O contrato ainda NÃO está pronto: ela está passando os dados para ele. Não diga para ler, conferir ou "
+                      "assinar o contrato.")
     if etapa == "closer" and not honorarios_apresentados(historico):
         linhas.append("Os honorários ainda NÃO foram apresentados a esta pessoa: não peça para começar a ficha e não fale "
                       "de ficha, dados, contrato ou formalização. "
                       + ("Retome a pergunta pendente." if pendente else
                          "Retome pelo primeiro passo do seu roteiro: ofereça explicar como o benefício funciona."))
+    linhas = [linha for linha in linhas if linha]
     return "(sistema) " + " ".join(linhas) if linhas else ""
 
 
@@ -1610,6 +1682,21 @@ _OFERECE_O_QUE_NAO_FAZ = re.compile(
     r"\b(?:por|conversa por|em) video\b|\b(?:conversar?|conversa|falar|atend\w+) (?:\w+ ){0,3}(?:pessoalmente|presencial\w*)\b|\balguem do escritorio\b|"
     r"\b(?:pessoa da|alguem da|a) equipe (?:pode|vai) (?:te |lhe )?(?:ligar|chamar|explicar)\b|\breceber (?:essa|uma|a) ligacao\b|\breceber o pdf\b|"
     r"\b(?:vou|posso) (?:preparar|gerar) o (?:seu )?contrato\b|\bo audio (?:\w+ ){0,4}fica aqui\b|\bja (?:te )?enviei o audio\b|\bprioriz\w+")
+# Dono, 20/12: "pode conferir com calma no contrato" para quem ainda estava nos honorários. Antes da coleta não há contrato;
+# na coleta, ele ainda está sendo preparado.
+_SEM_CONTRATO = re.compile(r"\bcontrat(?:o|os|ual|uais)\b|\bclausulas?\b|\bantes de assinar\b|\bassinatura\b")
+_CONTRATO_QUE_NAO_EXISTE = {
+    "sdr": _SEM_CONTRATO, "periododegraca": _SEM_CONTRATO, "closer": _SEM_CONTRATO,
+    "contratos": re.compile(r"\b(?:ler|leia|le|reler|ver|olhar|conferir|confira|abrir|assinar|receber) (?:\w+ ){0,3}(?:o |no |do )(?:seu )?contrato\b|"
+                            r"\b(?:esta|fica|ficam|como|escrito) (?:\w+ ){0,2}no contrato\b|\bcontrato (?:ja )?(?:esta|ficou) pronto\b|\bclausulas?\b|"
+                            r"\blink do contrato\b"),
+    "assinatura": re.compile(r"(?!x)x")}
+_EXPOE_A_PESSOA = re.compile(r"\binternad\w+|\binternac(?:ao|oes)\b|\bcaps\b")
+_DIZ_QUE_COMBINOU = re.compile(r"\bcomo (?:a gente |nos |tinhamos )?combin(?:amos|ou|ado)\b|\bvoltei como\b")
+_FALA_DO_PAGAMENTO = re.compile(r"\bso (?:e |sao )?pag\w+|\bbolso\b|\bhonorari\w*|\bpagamento\b|\bcobr\w+")
+_MARCA_A_CHAMADA = re.compile(r"\bvideo ?chamada (?:breve|rapida|curta)\b|"
+                              r"\b(?:hoje|amanha|agora|segunda|terca|quarta|quinta|sexta|sabado|\d+ ?(?:h|horas?|min\w*))\b|"
+                              r"\bcom (?:o|a) (?:dr|dra|doutora?|advogad[oa])\b|\bum advogado\b")
 _DADOS_DO_ESCRITORIO = re.compile(r"\bcnpj\b|\boab\b|\bendereco do escritorio\b|\b(?:nosso|o) escritorio fica\b|\btelefone do escritorio\b|"
                                   r"\bregistro (?:profissional|d[oa] (?:dr|advogad))|\binformacoes (?:oficiais )?do escritorio\b")
 _DOENCA_SIGILOSA = re.compile(r"\b(?:hiv|aids|soropositiv\w+|cancer|dependencia quimica|esquizofrenia)\b")
@@ -1620,6 +1707,7 @@ _BPC_COM_TRABALHO = re.compile(r"\b(?:complement\w+|soma\w*|alem d\w) (?:a |o |d
 # Coisas leves: pedem reescrita, mas não derrubam a mensagem na 2ª tentativa (melhor que a pronta).
 _DE_CARTORIO = re.compile(r"\bformaliza\w*|\brepresentacao\b|\bindeferi\w+|\bpor si so\b|\bdar (?:andamento|continuidade|sequencia)\b|\bpossibilidade de\b|"
                           r"\bsem prome\w+|\bnao garante\b|\bsem compromisso\b|\bdespesas do dia a dia\b|\bpode fazer (?:a )?diferenca\b|"
+                          r"\bpor escrito\b|\binternad\w+|\binternac\w+|\bdesembols\w+|\bcom precisao\b|\bencaminh\w+|\bproximas etapas\b|\bem regra\b|\bdireito reconhecido\b|\bdireito for reconhecido\b|\besclarec\w+|\bpermanec\w+|\bna ocasiao\b|\bvoltado a\b|\bcompartilh\w+|"
                           r"\b(?:ajudar )?n[ao]s? (?:contas|despesas) d[ae] casa\b|\bconta de luz\b|\bajuda a (?:entender|contextualizar)\b|\bse aplicar ao seu caso\b")
 _PRESUME = re.compile(r"^(?:oi |ola )?(?:\w+ )?(?:entendo|sei que|imagino|e (?:natural|normal|certo)|compreendo)\b|\bsua preocupacao e\b|"
                       r"\be compreensivel\b|\bantes de se sentir segur\w+|\bessa preocupacao com\b|\bo que (?:mais )?pesa mais\b")
@@ -1753,8 +1841,22 @@ def problema_da_mensagem(textos: list[str], historico: list[dict[str, Any]], sis
         return f"fala de preço antes da hora (\"{achado.group(0)}\"): tire"
     if outro := _outro_nome(junto, toque.nome, toque.fatos):
         return f"chama a pessoa de {outro}: " + (f"o nome dela é {toque.nome}" if toque.nome else "não use nome")
-    if achado := _OFERECE_O_QUE_NAO_FAZ.search(com_ponto):
-        return f"oferece o que você não faz (\"{achado.group(0)[:60]}\"): explique por escrito, aqui na conversa"
+    if achado := _CONTRATO_QUE_NAO_EXISTE.get(toque.etapa or "sdr", _SEM_CONTRATO).search(normal):
+        return f"fala de um contrato que ainda não existe (\"{achado.group(0)}\"): tire"
+    if _EXPOE_A_PESSOA.search(normal):
+        return "cita internação ou CAPS, que expõe a pessoa: fale do caso de outro jeito"
+    if _DIZ_QUE_COMBINOU.search(normal) and not _combinado_de_voltar(historico):
+        return "diz que vocês combinaram de voltar, e ela não pediu isso: tire"
+    if toque.atual == "custo_zero" and not _FALA_DO_PAGAMENTO.search(normal):
+        return "não fala do pagamento, que é a ideia deste toque: não sai nada do bolso agora e só paga se for aprovado"
+    tem_video = _FALOU_DE_VIDEOCHAMADA.search(normal)
+    if toque.atual == "videochamada":
+        if not tem_video:
+            return "não oferece a videochamada com a equipe, que é a ideia deste toque"
+        if achado := _MARCA_A_CHAMADA.search(normal):
+            return f"promete dia, hora ou quem atende (\"{achado.group(0)}\"): a equipe combina depois"
+    if toque.atual != "videochamada" and (achado := _OFERECE_O_QUE_NAO_FAZ.search(com_ponto)):
+        return f"oferece o que você não faz (\"{achado.group(0)[:60]}\"): explique aqui na conversa"
     if achado := _DADOS_DO_ESCRITORIO.search(normal):
         return f"manda ou oferece dado do escritório (\"{achado.group(0)}\"): tire"
     if _SE_DIZ_ADVOGADO.search(normal):

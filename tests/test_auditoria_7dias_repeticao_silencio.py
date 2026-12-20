@@ -2,6 +2,8 @@
 lead quente jogado para 30 dias. Falas reais, com nomes e números trocados."""
 from __future__ import annotations
 
+import pytest
+
 from app.cerebro import turno
 from app.modelo import ModeloFalso
 from tests.test_qualifica_14_12 import AGORA, entrada, extrai, produto, resposta, textos, tipos
@@ -80,15 +82,20 @@ def test_nome_da_crianca_lido_no_documento():
 
 
 # ------------------------------------------------------------------------ resposta que para a conversa
-async def test_sdr_sem_pergunta_ganha_a_proxima_do_roteiro():
+@pytest.mark.parametrize("fala, ganha", [("Certo.", True), ("Preciso entender alguns detalhes do seu caso.", True),
+                                         # 20/12 (dono: a IA manda): disse algo e não perguntou, sai como está
+                                         ("Sinto muito por toda essa situação. Os advogados acompanham os casos.", False)])
+async def test_sdr_resposta_vazia_ou_com_promessa_ganha_a_proxima_do_roteiro(fala, ganha):
     h = [_ia("Em que mês e ano aconteceu o acidente?"), _lead("Não sei se foi em 2022 ou 2023"),
          _ia("Em que mês e ano aconteceu a queda?")]
-    fala = "Sinto muito por toda essa situação. Os advogados acompanham os casos."
     modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta(fala)})
     s = await turno.processar(modelo, entrada(["Machuquei no final de 2022, fiquei tomando remédio"], historico=h,
                                               fatos={"acidente_ano": 2022}))
+    if not ganha:
+        assert " ".join(textos(s)) == fala
+        return
     assert textos(s)[-1] == "Você recebeu auxílio-doença na época do acidente?"
-    assert {"proximo_passo_incluido", "pergunta_depois_do_recorte", "proximo_passo_completado"} & set(tipos(s))
+    assert {"resposta_vazia_completada", "proximo_passo_incluido", "pergunta_depois_do_recorte", "proximo_passo_completado"} & set(tipos(s))
 
 
 def _passo(etapa, fala, novas, fatos=None, historico=(), **saida):
@@ -100,7 +107,9 @@ def _passo(etapa, fala, novas, fatos=None, historico=(), **saida):
 
 
 def test_periodo_de_graca_e_coleta_tambem_seguem():
-    assert "carteira assinada antes do acidente" in _passo("periododegraca", "Já tenho a data do acidente.", ["Pode"], {"acidente_ano": 2010})[-1]
+    assert _passo("periododegraca", "Já tenho a data do acidente.", ["Pode"], {"acidente_ano": 2010})[-1] \
+        == "Já tenho a data do acidente."          # 20/12: a IA disse algo e não perguntou: sai como está
+    assert "carteira assinada antes do acidente" in _passo("periododegraca", "Certo.", ["Pode"], {"acidente_ano": 2010})[-1]
     assert _passo("contratos", "Anotei o endereço.", ["Rua A, 12"], {"nome_completo": "Ana Maria Reis"})[-1] \
         == "Agora me passa o seu CPF, por favor?"
 
@@ -129,6 +138,7 @@ ANTIGO = {"acidente_ano": 1998, "documento_medico": "nao", "vinculo_na_data": "c
           "sequela": "sim", "nome": "Paulo"}
 
 
+@pytest.mark.usefixtures("exige_documento")
 async def test_confirmou_que_nao_tem_documento_encerra_sem_outra_pergunta():
     modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Você já tem advogado cuidando desse pedido?")})
     s = await turno.processar(modelo, entrada(["Não tenho"], historico=[_ia(CONFIRMA)],
@@ -145,6 +155,7 @@ async def test_hospital_ou_duvida_nao_encerra():
         assert s.etapa_depois != "desqualificado", fala
 
 
+@pytest.mark.usefixtures("exige_documento")
 async def test_segunda_confirmacao_igual_nao_sai():
     h = [_ia(CONFIRMA), _lead("Foi no hospital regional"), _lead("Não nem um documento"), _ia("Estava registrado?"),
          _lead("Sim"), _ia("Você já tem advogado cuidando desse pedido?")]
@@ -276,6 +287,7 @@ def test_revisao_so_a_pensao_nao_e_sem_beneficio():
         assert "recebe_beneficio" not in s.fatos_depois, fala
 
 
+@pytest.mark.usefixtures("exige_documento")
 async def test_revisao_parafuso_ou_cirurgia_nao_encerra():
     # Sousa 2a069e09: logo depois veio "No hospital creio que sim".
     for falas in (["Não", "Só os parafusos no tornozelo"], ["Não tenho, mas fiz cirurgia"], ["Nao tenho", "Mais eu olho na medicina"]):

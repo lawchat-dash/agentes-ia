@@ -370,11 +370,8 @@ async def test_banco_da_base_fora_do_ar_nao_derruba_o_turno():
     repo.trechos_do_agente = quebrado
     await atendimento.receber(webhook("precisa ir aí no escritório?"))
     await atendimento.aguardar_esperas()
-    # A sequela já está nos fatos do cenário e a IA falsa pergunta de novo nas duas tentativas: a pergunta barrada sai
-    # (bateria real, 30/11) e a resposta da FAQ chega do mesmo jeito. 12/12: sem pergunta a conversa parava; vai a
-    # próxima pergunta do roteiro depois da resposta (_sem_anuncio_orfao).
-    assert helena.enviadas[0] == "Não, é tudo online." and len(helena.enviadas) == 2 and helena.enviadas[1].endswith("?")
-    assert "sequela" not in helena.enviadas[1]
+    # A IA falsa pergunta a sequela (já na ficha) nas duas tentativas: recebeu o conselho e decidiu (dono, 20/12).
+    assert " ".join(helena.enviadas) == "Não, é tudo online. Você ficou com sequela?"
     sistema = next(p for p in modelo.pedidos if p["papel"] == "etapa")["sistema"]
     assert "Precisa ir aí?" in sistema                               # a FAQ da config segue no prompt, como antes
 

@@ -471,13 +471,14 @@ async def test_frase_obrigatoria_so_com_a_opcao_no_destino():
 
 
 # ---------------------------------------------------------------------------- [19] passagem com pergunta em aberto
-async def test_passagem_sem_frase_e_com_pergunta_espera_um_turno():
+async def test_passagem_sem_frase_e_com_pergunta_avisa_a_ia_e_ela_decide():
+    """20/12 (dono: a IA manda): antes o motor segurava a passagem um turno; agora a IA é avisada e decide. Contrato e
+    encerramento continuam esperando a resposta (test_ia_manda_20_12)."""
     pergunta = resposta("Você já trabalhou de carteira assinada alguma vez?", transferir="periododegraca")
     modelo = ModeloFalso({"extrator": extrai(), "etapa": pergunta})
     saida = await turno.processar(modelo, entrada(["sou autônomo"]))
-    assert saida.etapa_depois == "sdr" and saida.fatos_depois[turno.MARCA_ADIADA] == "periododegraca"
-    assert saida.eventos[-1]["tipo"] == "transferencia_adiada_pergunta_aberta"
-    # No turno seguinte, a mesma situação passa (uma vez seguida só) e a marca é limpa.
+    assert "passou_com_pergunta_aberta" in {g["codigo"] for g in saida.reprovacoes[0]}
+    assert saida.etapa_depois == "periododegraca" and not saida.fatos_depois.get(turno.MARCA_ADIADA)
     modelo = ModeloFalso({"extrator": extrai(), "etapa": dict(pergunta)})
     saida = await turno.processar(modelo, entrada(["nunca"], fatos={turno.MARCA_ADIADA: "periododegraca"}))
     assert saida.etapa_depois == "periododegraca" and saida.fatos_depois[turno.MARCA_ADIADA] == ""

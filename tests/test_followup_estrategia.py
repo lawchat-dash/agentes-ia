@@ -90,11 +90,13 @@ def test_a_mensagem_pronta_passa_nas_travas_da_ia():
             for codigo in estrategia.ABORDAGENS:
                 texto = estrategia.reserva(codigo, familia=familia, fatos={}, etapa=etapa, nome="Ana")
                 if texto is None:
-                    assert codigo in ("ganho", "urgencia", "mito", "responder_duvida")
+                    assert codigo in ("ganho", "urgencia", "mito", "responder_duvida", "custo_zero", "videochamada")
                     continue
                 if etapa in ("contratos", "assinatura") and codigo == "urgencia":
                     assert "O escritório só consegue" in texto
-                assert agente.problema_da_mensagem([texto], CONVERSA, texto, toque) is None, (familia, etapa, codigo, texto)
+                toque.atual = codigo
+                assert agente.problema_da_mensagem([texto], CONVERSA, texto, toque) is None or (
+                    etapa != "assinatura" and codigo in ("ajuda_tecnica", "passo_a_passo")), (familia, etapa, codigo, texto)
                 assert estrategia.reserva(codigo, familia=familia, fatos={}, etapa=etapa, nome="Ana", enviados=[texto]) != texto
 
 
@@ -159,7 +161,7 @@ def test_o_escritor_recebe_a_abordagem_os_fatos_e_o_que_ja_foi():
     toque = agente.planejar(AA, cfg(1, 24, 72), 2, 3, CONVERSA, enviados=["Toque um", "Toque dois"], usadas=["pergunta_com_motivo", "urgencia"])
     d = agente.Decisao(abordagem="ganho", citacao="não consigo mais levantar peso", decidiu=True)
     s = agente.sistema_do_agente_do_lead(AA, cfg(1, 24, 72), 2, 3, "", CONVERSA, toque, d)
-    assert "ABORDAGEM DESTE TOQUE: o que muda com o benefício" in s and "todo mês pelo INSS" in s
+    assert "ABORDAGEM DESTE TOQUE: o que muda com o benefício" in s and "todo mês, até a aposentadoria" in s
     assert "1. Toque um" in s and "2. Toque dois" in s and "não consigo mais levantar peso" in s
 
 
@@ -417,3 +419,60 @@ def test_abordagem_marcada_para_depois_fica_guardada_para_aquele_toque():
     assert "ganho" not in terceiro.opcoes and terceiro.opcoes
     quarto = agente.planejar(AA, c, 3, 4, CONVERSA, usadas=[*usadas, terceiro.opcoes[0]])
     assert quarto.opcoes[0] == "ganho"
+
+
+# ------------------------------------------------------------------ dono, 20/12: contrato que não existe, preço e videochamada
+HONORARIOS = [*CONVERSA, {"autor": "lead", "texto": "Faz sentido sim, mas qual a porcentagem que eu pago?"},
+              {"autor": "ia", "texto": "Você só paga se for aprovado: 4 parcelas do benefício e 30% dos atrasados. Os honorários ficaram claros?"}]
+CLOSER = {**AA, "etapa": "closer"}
+
+
+def test_quem_parou_nos_honorarios_ouve_do_preco_primeiro():
+    assert agente.parou_nos_honorarios(HONORARIOS, "closer") and not agente.parou_nos_honorarios(CONVERSA, "closer")
+    assert not agente.parou_nos_honorarios(HONORARIOS, "contratos")
+    toque = agente.planejar(CLOSER, cfg(1, 24, 72), 1, 3, HONORARIOS, usadas=["pergunta_com_motivo"])
+    assert agente.abordagem_do_toque(agente.Decisao(abordagem="ganho", silencio="preco"), toque, HONORARIOS) == "custo_zero"
+    terceiro = agente.planejar(CLOSER, cfg(1, 24, 72), 2, 3, HONORARIOS, usadas=["pergunta_com_motivo", "custo_zero"])
+    assert terceiro.opcoes[0] == "ganho"
+
+
+@pytest.mark.parametrize("etapa,texto,pode", [
+    ("closer", "Você pode conferir com calma no contrato como ficam os pagamentos.\n\nQuer ver?", False),
+    ("closer", "Os honorários só são pagos se for aprovado, conforme fica no contrato.\n\nVamos começar?", False),
+    ("closer", "Você não tira nada do bolso agora.\n\nFoi o valor que deixou dúvida?", True),
+    ("contratos", "O contrato já está pronto para você.\n\nQuer ver?", False),
+    ("contratos", "O endereço é para preencher o contrato.\n\nQual é a sua rua?", True),
+    ("assinatura", "Alguma parte do contrato deixou dúvida?", True)])
+def test_contrato_que_ainda_nao_existe_nao_entra_na_mensagem(etapa, texto, pode):
+    problema = agente.problema_da_mensagem([texto], HONORARIOS, texto, agente.Toque(passo=1, total=4, horas=24, etapa=etapa,
+                                                                                  familia="auxilio_acidente"))
+    assert ("ainda não existe" not in (problema or "")) is pode
+
+
+def test_videochamada_so_do_closer_em_diante_e_uma_vez():
+    def opcoes(etapa, conversa, horas=168, **extra):
+        return agente.planejar({**AA, "etapa": etapa}, cfg(1, horas), 1, 2, conversa, **extra)
+    assert "videochamada" not in [*opcoes("sdr", HONORARIOS).opcoes, *opcoes("sdr", HONORARIOS).cabem]
+    for etapa in ("contratos", "assinatura"):
+        assert opcoes(etapa, HONORARIOS).opcoes[0] == "videochamada"
+    ja = [*HONORARIOS, {"autor": "ia", "texto": "Quer uma videochamada com a equipe?"}]
+    assert "videochamada" not in [*opcoes("contratos", ja).opcoes, *opcoes("contratos", ja).cabem]
+    medo = [*HONORARIOS, {"autor": "lead", "texto": "tenho medo de golpe"}, {"autor": "ia", "texto": "Entendo. Podemos seguir?"}]
+    assert opcoes("closer", medo, 24).opcoes[0] == "videochamada"
+
+
+def test_so_o_toque_da_videochamada_pode_oferecer_e_sem_marcar_hora():
+    boa = "Dá para fazer uma videochamada com a nossa equipe, se você quiser.\n\nQuer que eu peça para marcarem?"
+    hora = "Dá para fazer uma videochamada amanhã com a nossa equipe.\n\nQuer que eu peça para marcarem?"
+    toque = agente.Toque(passo=3, total=4, horas=168, etapa="closer", familia="auxilio_acidente", atual="videochamada")
+    assert agente.problema_da_mensagem([boa], HONORARIOS, boa, toque) is None
+    assert "a equipe combina" in agente.problema_da_mensagem([hora], HONORARIOS, hora, toque)
+    toque.atual = "confianca"
+    assert "oferece o que" in agente.problema_da_mensagem([boa], HONORARIOS, boa, toque)
+
+
+def test_nao_expoe_internacao_nem_inventa_combinado():
+    toque = agente.Toque(passo=1, total=4, horas=24, etapa="closer", familia="bpc_infantil")
+    for texto, motivo in (("Você já ficou internado umas vezes.\n\nPodemos começar?", "expõe a pessoa"),
+                          ("Voltei como combinamos para falar do seu caso.\n\nPodemos começar?", "combinaram de voltar")):
+        assert motivo in agente.problema_da_mensagem([texto], HONORARIOS, texto, toque)

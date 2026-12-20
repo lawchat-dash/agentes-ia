@@ -44,9 +44,14 @@ def textos(saida):
 
 # ------------------------------------------------------------------ o que falta
 @pytest.mark.parametrize("chave", list(PERGUNTAS))
-async def test_sem_a_pergunta_obrigatoria_nao_vai_ao_closer(chave):
+async def test_sem_a_pergunta_obrigatoria_a_ia_e_avisada_e_so_a_do_advogado_segura(chave):
+    """Dono, 20/12: "a IA manda no final". Sequela, carteira e documento recente são conselho; a do advogado é dura."""
     fatos = {k: v for k, v in COMPLETO.items() if k != chave}
     saida = await passa(["Entendi"], fatos=fatos, historico=[ia("Você se chama João?"), lead("João")])
+    assert PERGUNTAS[chave] in " ".join(g["orientacao"] for g in saida.reprovacoes[0])
+    if chave != "tem_advogado_no_caso":
+        assert saida.etapa_depois == "closer"
+        return
     assert saida.etapa_depois == "sdr" and textos(saida)[-1] == PERGUNTAS[chave]
     assert "Maravilha" not in " ".join(textos(saida)) and sum("?" in t for t in textos(saida)) == 1
 
@@ -114,13 +119,13 @@ def test_texto_da_ia_sem_pergunta_ou_de_outro_assunto_nao_conta():
 
 async def test_nenhuma_pergunta_segura_a_passagem_mais_de_duas_vezes():
     """A IA segura, mas pergunta outra coisa (ou o verificador tira a pergunta): depois de duas vezes, segue."""
-    fatos = {k: v for k, v in COMPLETO.items() if k != "documento_medico"}
+    fatos = {k: v for k, v in COMPLETO.items() if k != "tem_advogado_no_caso"}
     outra = resposta("Certo. Posso seguir com o seu caso?")
     for vez in (1, 2):
         saida = await passa(["ok"], fatos=fatos, respostas=(PASSA, outra))
         assert saida.etapa_depois == "sdr"
         fatos = {**fatos, **{f["chave"]: f["valor"] for f in saida.fatos_novos}}
-        assert fatos[turno.MARCA_SEGUROU_O_CLOSER] == {"documento_medico": vez}
+        assert fatos[turno.MARCA_SEGUROU_O_CLOSER] == {"tem_advogado_no_caso": vez}
     assert (await passa(["ok"], fatos=fatos)).etapa_depois == "closer"
 
 

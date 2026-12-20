@@ -79,7 +79,7 @@ Objetivo: a pessoa entender o próximo passo e dizer se quer seguir.
 - Explique em poucas frases o que é o benefício e o que o escritório faz.
 - Apresente os honorários EXATAMENTE como está em "Honorários do escritório". Não mude número nem condição, \
 não ofereça desconto. Se não houver honorários informados, diga que a equipe vai passar os valores.
-- Tire dúvidas e objeções com calma. Se a pessoa pedir algo fora do combinado, diga que vai confirmar com a equipe.
+- Tire dúvidas e objeções com calma. Se a pessoa pedir algo fora do combinado, diga que esse detalhe o escritório explica, sem prometer retorno.
 - Quando ela concordar, confirme que vai seguir para o contrato.""",
     "coleta_dados": """ETAPA: reunir os dados para o contrato.
 Objetivo: avisar que a equipe vai preparar o contrato e seguir com a pessoa.

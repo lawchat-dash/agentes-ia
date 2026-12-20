@@ -1042,6 +1042,7 @@ class Disparador:
             decisao.abordagem = agente_fu.abordagem_do_toque(decisao, toque, historico)
         if sem_ia if sem_ia is not None else await self._consumo_estourado(lead):
             return self._mensagem_pronta(f, lead, historico, toque, decisao)      # limite do mês acabou: sem gastar IA
+        toque.atual = decisao.abordagem or (toque.opcoes[0] if toque.opcoes else "")
         sistema = agente_fu.sistema_do_agente_do_lead(lead, config, f["passo"], total, decisao.orientacao, historico,
                                                       toque, decisao)
         if sabidos := [rotulo for _, rotulo in agente_fu.fatos_ja_ditos(lead.get("fatos_ditos"))]:

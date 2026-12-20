@@ -770,9 +770,9 @@ MARCA_OUTRO_ACIDENTE = "_outro_acidente"           # aberto | perguntado | segue
 
 
 def sem_documento_desqualifica(config: dict[str, Any] | None, fatos: dict[str, Any] | None) -> bool:
-    """Sem documento médico desqualifica: opção do agente ligada ou acidente antigo (todo Auxílio-Acidente)."""
-    return desqualifica_sem_documento_medico(config) or (
-        acidente_antigo(fatos) and (fatos or {}).get(MARCA_OUTRO_ACIDENTE) in (None, "", "fechado"))
+    """Sem documento médico só desqualifica com a opção do agente ligada. Dono, 20/12: "a falta de documentos não
+    desqualifica o lead", nem em acidente de 20 anos ou mais (revoga 17/12; Cláudio 977d3b94: a equipe reabriu o caso)."""
+    return desqualifica_sem_documento_medico(config)
 
 
 def motivo_vale(config: dict[str, Any] | None, chave: str, valor: Any, fatos: dict[str, Any]) -> bool:
@@ -1434,6 +1434,15 @@ REGRAS_DE_SITUACAO = {
              "contando o próprio caso ou dificuldade (\"perdi minha mãe, se eu não trabalhar como vou viver?\"): também "
              "acolha em 1 frase e siga com a próxima pergunta, sem despedida nem convite; o convite é só para a morte "
              "recente que é o assunto da mensagem ou para quem pede um tempo."),
+    # 20/12 (casos sem direito, Viana c5c13eeb): "não tem perigo de eu perder esse benefício que eu estou ganhando?" e a
+    # IA tranquilizou e seguiu a venda; ele já recebia o auxílio-acidente.
+    "ja_recebe_algo": ("O lead disse que já recebe um valor ou benefício todo mês. Se a conversa ainda não disse QUAL é, "
+                       "responda a dúvida dele em 1 frase e pergunte só isso antes de seguir: \"Esse benefício que você "
+                       "recebe hoje é o auxílio-doença, o auxílio-acidente, uma aposentadoria ou outro?\". Não continue a "
+                       "venda nem peça dados sem essa resposta. Salário e benefício de outra pessoa da casa não contam."),
+    # 20/12 (Viana 7fc51de1): "ele tinha uma empresa no nome dele" e ninguém perguntou como ele trabalhava.
+    "empresa_no_nome": ("O lead contou que havia empresa ou MEI no nome do acidentado. Antes de seguir, pergunte uma vez se "
+                        "na data do acidente a pessoa era registrada de carteira assinada ou trabalhava por conta."),
     # 07/12 (lead real): quem contou que bebe e usa drogas e pediu ajuda recebeu o vídeo de vendas e o pedido de nomes.
     "dependencia_e_pedido_de_ajuda": (
         "Álcool, drogas ou pedido de ajuda pessoal. Se é o PRÓPRIO lead pedindo ajuda (\"não consigo parar\", \"preciso "
@@ -1581,6 +1590,10 @@ REGRAS_DE_SITUACAO = {
                          "pergunta e refaça bem simples."),
     "espera": ("O lead pediu um momento (\"estou ouvindo\", \"já te mando\"): \"Fica à vontade, fico no aguardo por aqui "
                "😊\", sem pergunta nova."),
+    "como_dar_entrada": ("O lead quer dar entrada ou perguntou o que precisa fazer: responda de frente, em 1 frase, antes de "
+                         "qualquer outra coisa: quem dá entrada no INSS é o escritório, por aqui mesmo, depois do contrato "
+                         "assinado e dos documentos reunidos. Não prometa resultado nem prazo. Se ele já deu entrada antes, "
+                         "não repita isso. Depois siga o roteiro de onde parou."),
     # Noite 2 (BPC Autismo A07, SM A02, AA A04): a transcrição troca palavras pelo som.
     "audio_do_lead": ("Mensagem marcada [áudio] é transcrição automática e pode trazer palavra trocada pelo som: entenda "
                       "pelo assunto (\"NSS\" = INSS, \"Cate\" = CAT, \"fichada\" = carteira assinada, \"cardíaco único\" = "

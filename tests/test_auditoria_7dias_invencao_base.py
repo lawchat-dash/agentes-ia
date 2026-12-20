@@ -75,6 +75,7 @@ def _busca():
         Trecho("FAQ", "Pergunta: y\nResposta: Conta, sim.", "faq", "Foi fora do trabalho / em casa / no trajeto, conta?")])
 
 
+@pytest.mark.usefixtures("exige_documento")
 def test_caso_antigo_nao_le_que_da_para_seguir_sem_documento():
     """Viana 9523c02f (cirurgia de 2004): a base do próprio escritório dizia "dá para seguir"."""
     busca = _busca()

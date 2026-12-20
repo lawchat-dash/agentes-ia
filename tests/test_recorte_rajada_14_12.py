@@ -120,9 +120,10 @@ def test_tirar_a_pergunta_mantem_as_quebras_de_linha():
         "Resumo:\nAcidente em 2011\nSem carteira na época\nAté logo."
 
 
-async def test_repeticao_so_na_segunda_tentativa_ganha_pergunta_de_reserva():
+async def test_repeticao_so_na_segunda_tentativa_fica_com_a_ia():
     # 14/12 (Fernando, 6ef72c88): a 1ª tentativa tinha 2 perguntas; a 2ª repetiu a pergunta já respondida, ela saiu,
-    # sobrou "Entendi." e a conversa parou.
+    # sobrou "Entendi." e a conversa parou. 20/12 (dono: a IA manda): o conselho vai uma vez, a 2ª resposta sai como está e o
+    # verificador nem é chamado de novo.
     historico = [{"autor": "lead", "texto": "oi"}, {"autor": "você", "texto": "Quem mora com você?"},
                  {"autor": "lead", "texto": "só eu e meu esposo"}]
     modelo = ModeloFalso({
@@ -136,7 +137,7 @@ async def test_repeticao_so_na_segunda_tentativa_ganha_pergunta_de_reserva():
     e = entrada_sm(["ok"], prod=produto(), historico=historico, modelo_verificador="falso")
     saida = await turno.processar(modelo, e)
     textos = [m["texto"] for m in saida.mensagens if m.get("tipo") == "texto"]
-    assert textos and textos[-1].endswith("?") and "Quem mora com você" not in " ".join(textos)
+    assert textos and textos[-1] == "Quem mora com você na mesma casa?"
 
 
 # ----------------------------------------------------------------------------- texto quebrado no envio

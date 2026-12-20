@@ -97,7 +97,7 @@ def test_recorte_que_tira_tudo_sem_reserva_manda_a_resposta_original(monkeypatch
     """14/12 (5 leads): o recorte tirou a única pergunta, a reserva já tinha sido usada e a resposta saiu vazia."""
     original = [{"tipo": "texto", "texto": "Você já tem advogado cuidando desse pedido do BPC?"}]
     tentativa = turno._Tentativa(resposta={}, mensagens=original, destino="", erros=[],
-                                 guardas=[turno._Guarda("pergunta_de_dado_informado", "x")], contexto={})
+                                 guardas=[turno._Guarda("advogado_negado", "x")], contexto={})
     monkeypatch.setattr(turno, "_recortar", lambda *a, **k: ([], ["Você já tem advogado cuidando desse pedido do BPC?"]))
     monkeypatch.setattr(turno, "_pergunta_de_reserva", lambda *a, **k: "")
     e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", novas=["oi"], historico=[], fatos={})
@@ -115,7 +115,7 @@ def _doc(novas, pergunta="Você tem algum documento médico desse acidente, como
     return s.fatos_depois.get("documento_medico")
 
 
-def test_acidente_antigo_sem_documento_desqualifica_em_todo_auxilio():
+def test_acidente_antigo_sem_documento_nao_desqualifica():
     """Dono, 17/12 (Coelho, lead real): acidente de quase 30 anos, "Não tenho mais" o documento, e o contrato saiu."""
     assert _doc(["Foi há quase 30 anos", "Não tenho mais N"]) == "nao"
     assert _doc(["Não"]) == "nao"
@@ -124,11 +124,11 @@ def test_acidente_antigo_sem_documento_desqualifica_em_todo_auxilio():
     assert _doc(["Tenho sim, o raio-x"]) is None
     assert _doc(["Não"], pergunta="Você estava de carteira assinada?") is None
     assert _doc(["Não"], fatos={"documento_medico": "sim"}) == "sim"
-    # Sem a opção do agente: só o acidente antigo (20 anos ou mais) desqualifica.
-    assert catalogo.motivo_vale(AA.config, "documento_medico", "nao", {"acidente_ano": 1996})
+    # Dono, 20/12: sem a opção do agente, a falta de documento não desqualifica nem em acidente antigo.
+    assert not catalogo.motivo_vale(AA.config, "documento_medico", "nao", {"acidente_ano": 1996})
     assert not catalogo.motivo_vale(AA.config, "documento_medico", "nao", {"acidente_ano": 2020})
     assert not catalogo.motivo_vale(AA.config, "documento_medico", "nao_sabe", {"acidente_ano": 1996})
-    assert _sdr_antigo() is not None
+    assert _sdr_antigo() is None
 
 
 def _sdr_antigo():

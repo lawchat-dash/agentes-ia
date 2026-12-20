@@ -52,6 +52,7 @@ async def test_lead_que_diz_onde_esta_o_documento_nao_e_encerrado(fala):
 
 @pytest.mark.parametrize("fala", ["Não", "Nenhum", "Não, nem um documento", "Não tenho nada", "Tenho não", "Não fui no médico",
                                   "Não tenho mais nenhum documento da época"])
+@pytest.mark.usefixtures("exige_documento")
 async def test_negativa_limpa_continua_encerrando(fala):
     saida, _ = await _turno(fala, "Entendi. Você trabalhava de carteira assinada?", fatos=SEM_DOC,
                             historico=[_ia("Em que ano foi?"), _lead("2001"), _ia(CONFIRMA)],
@@ -100,7 +101,7 @@ async def test_passagem_segurada_mantem_a_resposta(fala, ia, fica):
 
 
 # ------------------------------------------------------------------ 4. o benefício vem antes do preço
-@pytest.mark.parametrize("ia", ["Perfeito! " + CONVITE.split(". ")[1], "Perfeito! Você já tem advogado cuidando desse pedido?"])
+@pytest.mark.parametrize("ia", ["Perfeito! " + CONVITE.split(". ")[1], CONVITE.split(". ")[1]])     # idêntica: é laço
 async def test_convite_aceito_explica_o_beneficio_antes_dos_honorarios(ia):
     saida, textos = await _turno("Sim", ia, etapa="closer", fatos=FATOS, historico=[_ia(CONVITE)])
     assert "honorários" not in " ".join(textos) and turno.TEXTO_EXPLICA_O_BENEFICIO["auxilio_acidente"].split(".")[0] in " ".join(textos), textos
@@ -120,7 +121,7 @@ def test_so_quem_ouviu_o_beneficio_ou_perguntou_o_preco_vai_aos_honorarios():
 
 async def test_com_audio_no_roteiro_o_audio_explica():
     url = "https://midia.invalid/audio/como-funciona.ogg"
-    saida, textos = await _turno("Sim", "Perfeito! Você já tem advogado cuidando desse pedido?", etapa="closer", fatos=FATOS,
+    saida, textos = await _turno("Sim", "Perfeito! " + CONVITE.split(". ")[1], etapa="closer", fatos=FATOS,
                                  historico=[_ia(CONVITE)], midias={"Como funciona": url})
     assert textos[0] == url and textos[-1] == turno.PERGUNTA_ENTENDEU_O_BENEFICIO, textos
 
@@ -196,7 +197,9 @@ def test_limitacao_do_corpo_continua_valendo(fala):
 async def test_celular_no_trabalho_nao_apaga_a_pergunta_da_sequela(fala):
     saida, textos = await _turno(fala, CONVITE, fatos=_sem("sequela"), transferir="closer",
                                  historico=[_ia("Em que ano foi o acidente?"), _lead("2023, quebrei a perna"), _ia("Entendi.")])
-    assert saida.etapa_depois == "sdr" and not saida.fatos_depois.get("sequela")
+    # 20/12 (dono: a IA manda): a da sequela é conselho; a IA recebe uma vez e a decisão é dela.
+    assert not saida.fatos_depois.get("sequela") and saida.etapa_depois == "closer"
+    assert turno.PERGUNTAS_ANTES_DO_CLOSER_AA["sequela"] in " ".join(g["orientacao"] for g in saida.reprovacoes[0])
 
 
 # ------------------------------------------------------------------ 8. a casa se despediu: sem pergunta
@@ -210,10 +213,12 @@ async def test_despedida_da_casa_nao_ganha_pergunta(prod, fatos, fala, ia):
     assert not any("?" in t for t in textos), textos
 
 
-async def test_boa_noite_de_cumprimento_ainda_ganha_a_pergunta():
-    _, textos = await _turno("Foi em 2023", "Boa noite, Joel! Sinto muito pelo acidente.", fatos={"acidente_ano": 2023},
+async def test_boa_noite_de_cumprimento_ainda_pede_a_pergunta():
+    """20/12 (dono: a IA manda): o conselho vai; a resposta da IA sai sem pergunta colada."""
+    saida, textos = await _turno("Foi em 2023", "Boa noite, Joel! Sinto muito pelo acidente.", fatos={"acidente_ano": 2023},
                              historico=[_ia("Em que ano foi?")])
-    assert "?" in textos[-1], textos
+    assert "sem_pergunta_no_fim" in {g["codigo"] for g in saida.reprovacoes[0]}
+    assert "?" not in " ".join(textos), textos
 
 
 # ------------------------------------------------------------------ 9. risco à vida

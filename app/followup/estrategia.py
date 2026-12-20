@@ -83,14 +83,23 @@ ABORDAGENS: dict[str, Abordagem] = {a.codigo: a for a in (
               "serviço, quem depende dela). Se ela não contou nada, fale só do ganho. Nunca fome, luto ou crise.",
               "ainda não enxergou o valor"),
     Abordagem("custo_zero", "sem risco para começar",
-              "Tire o medo de gastar: os honorários só são pagos se o benefício for aprovado, nas condições do contrato. Diga "
-              "isso em uma frase simples e convide para o próximo passo. Sem número nem porcentagem.",
+              "Tire o medo de gastar, do jeito que se fala: ela não tira nada do bolso para começar, e os honorários só são "
+              "pagos se o benefício for aprovado. Comece por isso; não deixe para o fim nem troque pelo valor do benefício. Se o SEU ROTEIRO diz que dá para parcelar, diga só que dá para parcelar. Sem "
+              "número nem porcentagem. Feche perguntando se ficou alguma dúvida nessa parte ou convidando a começar. Se ela já disse que "
+              "achou caro, não pergunte se foi o valor: dê razão em meia frase e responda.",
               "parou nos honorários ou tem medo de gastar"),
     Abordagem("confianca", "confiança e segurança",
               "Passe segurança: ela está falando com o escritório, é tudo por aqui mesmo, ela decide no tempo dela e pode "
               "perguntar o que quiser antes. Se ela já desconfiou, dê razão a ela com naturalidade. Não se "
               "apresente de novo, nem como advogado. Não mande endereço, CNPJ, OAB, telefone nem link e não use a palavra \"golpe\" se ela não usou.",
               "desconfia, tem receio de passar dados ou já sumiu há dias"),
+    Abordagem("videochamada", "oferecer uma videochamada com a equipe",
+              "Ofereça uma videochamada com alguém da nossa equipe, em duas frases curtas e leves. O motivo é o ponto em que ELA "
+              "parou: entender o próximo passo, uma dúvida que ficou, decidir junto com a família. Só se ela falou em golpe, medo "
+              "ou confiança, o motivo é ver com quem está falando; nos outros casos não fale em segurança, calma nem confiança. "
+              "Não explique o benefício. Não diga quem vai atender, nem dia, hora ou duração: a equipe combina depois. A "
+              "pergunta final usa a palavra videochamada ou vídeo e se responde com sim.",
+              "está com receio ou já sumiu há dias, do Closer em diante"),
     Abordagem("responder_duvida", "responder o que ficou sem resposta",
               "Comece respondendo, em uma frase, o que a pessoa perguntou e ficou sem resposta clara, só com o que está no "
               "roteiro, nos FATOS PERMITIDOS ou na RESPOSTA QUE VOCÊ PODE DAR. Não diga que é uma boa pergunta nem prometa "
@@ -147,30 +156,31 @@ _CLOSER = {
     "mesmo_dia": ("ganho", "responder_duvida", "mito", "custo_zero"),
     "um_dia": ("urgencia", "custo_zero", "ganho", "dor"),
     "tres_dias": ("ganho", "custo_zero", "confianca", "dor"),
-    "uma_semana": ("confianca", "decisao", "custo_zero", "ganho"),
-    "longo": ("decisao", "ganho", "custo_zero", "confianca", "urgencia"),
+    "uma_semana": ("videochamada", "confianca", "decisao", "custo_zero", "ganho"),
+    "longo": ("videochamada", "decisao", "ganho", "custo_zero", "confianca", "urgencia"),
 }
 _CONTRATOS = {
     "primeiro": ("falta_pouco", "pergunta_com_motivo", "facilitar"),
     "mesmo_dia": ("facilitar", "falta_pouco", "confianca"),
     "um_dia": ("urgencia", "falta_pouco", "confianca"),
     "tres_dias": ("ganho", "confianca", "custo_zero"),
-    "uma_semana": ("decisao", "custo_zero", "ganho", "confianca"),
-    "longo": ("decisao", "ganho", "custo_zero", "confianca", "urgencia"),
+    "uma_semana": ("videochamada", "decisao", "custo_zero", "ganho", "confianca"),
+    "longo": ("videochamada", "decisao", "ganho", "custo_zero", "confianca", "urgencia"),
 }
 _ASSINATURA = {
     "primeiro": ("ajuda_tecnica", "passo_a_passo"),
     "mesmo_dia": ("passo_a_passo", "confianca", "ajuda_tecnica"),
     "um_dia": ("urgencia", "ajuda_tecnica", "confianca"),
     "tres_dias": ("ganho", "confianca", "custo_zero"),
-    "uma_semana": ("decisao", "custo_zero", "confianca", "ganho"),
-    "longo": ("decisao", "ganho", "ajuda_tecnica", "confianca", "custo_zero"),
+    "uma_semana": ("videochamada", "decisao", "custo_zero", "confianca", "ganho"),
+    "longo": ("videochamada", "decisao", "ganho", "ajuda_tecnica", "confianca", "custo_zero"),
 }
 PLANO: dict[str, dict[str, tuple[str, ...]]] = {
     "sdr": _SDR, "periododegraca": _SDR, "closer": _CLOSER, "contratos": _CONTRATOS, "assinatura": _ASSINATURA}
 
 # Antes do Closer não se fala de honorários (decisão de 29/11).
-_SO_DO_CLOSER_EM_DIANTE = frozenset({"custo_zero"})
+# Dono, 20/12: a videochamada com a equipe entra no follow-up de quem está com receio, do Closer em diante.
+_SO_DO_CLOSER_EM_DIANTE = frozenset({"custo_zero", "videochamada"})
 _PRECISA_DE_FATO = frozenset({"urgencia", "ganho", "mito"})
 _PRECISA_DO_RELATO = frozenset({"dor"})
 
@@ -224,7 +234,7 @@ _BPC_COMUM: dict[str, list[tuple[str, Condicao]]] = {
         ("Para receber o BPC não precisa ter pago o INSS antes.", None),
     ],
     "urgencia": [
-        ("Quando o BPC é aprovado, em regra ele é pago desde o dia do pedido; o tempo antes do pedido não entra.",
+        ("Se for aprovado, o BPC costuma contar do dia do pedido: cada mês sem pedir pode ser um mês a menos.",
          _nunca_pediu_o_bpc),
     ],
     "mito": [
@@ -236,13 +246,13 @@ _BPC_COMUM: dict[str, list[tuple[str, Condicao]]] = {
 FATOS: dict[str, dict[str, list[tuple[str, Condicao]]]] = {
     "auxilio_acidente": {
         "ganho": [
-            ("O auxílio-acidente é um valor pago todo mês pelo INSS, até a aposentadoria, para quem tem o direito reconhecido.", _pode_estar_coberto),
+            ("Se for aprovado, o INSS paga o auxílio-acidente todo mês, até a aposentadoria.", _pode_estar_coberto),
             ("Quem recebe o auxílio-acidente pode continuar trabalhando: o valor entra junto com o salário.", _trabalha),
             ("Para quem recebeu auxílio-doença por causa do acidente e ficou com sequela, pode haver valores atrasados desde "
              "que ele parou, no limite dos últimos 5 anos.", _e("auxilio_doenca", "sim")),
         ],
         "urgencia": [
-            ("Para quem não recebeu auxílio-doença, o valor costuma contar só a partir do dia do pedido ao INSS.",
+            ("Para quem não recebeu auxílio-doença, o valor costuma contar só do dia do pedido: cada mês sem pedir pode ser um mês a menos.",
              _e("auxilio_doenca", "nao")),
             ("Em caso antigo, só entram os últimos 5 anos: com o tempo, parcelas mais velhas podem ficar de fora.", _caso_antigo),
             ("Dependendo do caso, o valor só começa a contar a partir do dia do pedido.", _nao_dito("auxilio_doenca")),
@@ -272,7 +282,7 @@ FATOS: dict[str, dict[str, list[tuple[str, Condicao]]]] = {
                  ],
     },
     "pedido_em_analise": {
-        "ganho": [("Se o direito for reconhecido, em regra os valores contam desde a data em que o pedido foi feito.", None)],
+        "ganho": [("Se for aprovado, os valores costumam contar desde o dia em que o pedido foi feito.", None)],
         "urgencia": [("Quando o INSS pede um documento e ninguém responde, o pedido pode ser encerrado.", None)],
         "mito": [("Pedido parado tem caminho: dá para cobrar uma decisão do INSS. Ele decide, e pode ser sim ou não.", None)],
     },
@@ -317,7 +327,7 @@ def serve(codigo: str, etapa: str | None, familia: str, fatos: dict[str, Any] | 
 
 
 # Se a conversa mostra por que a pessoa parou, a abordagem que resolve isso entra mesmo fora do menu do toque.
-RESOLVEM_MOTIVO = frozenset({"responder_duvida", "confianca", "custo_zero", "dor", "facilitar", "mito", "ajuda_tecnica"})
+RESOLVEM_MOTIVO = frozenset({"responder_duvida", "confianca", "custo_zero", "dor", "facilitar", "mito", "ajuda_tecnica", "videochamada"})
 
 # Dúvida do lead que ficou no ar -> o que dá para responder sem inventar (nada de número, endereço nem promessa).
 _DUVIDAS: tuple[tuple[str, str, str], ...] = (
@@ -342,7 +352,7 @@ def resposta_da_duvida(falas: str, etapa: str | None, familia: str) -> str:
             continue
         if tipo == "preco":
             return ("o preço ela vê certinho logo depois de você entender o caso, antes de decidir qualquer coisa; sem número nem "
-                    "condição" if inicio else "os honorários só são pagos se o benefício for aprovado, nas condições do contrato")
+                    "condição" if inicio else "ela não tira nada do bolso para começar: os honorários só são pagos se o benefício for aprovado")
         return resposta
     return ""
 
@@ -396,7 +406,8 @@ _CONVITE["periododegraca"] = _CONVITE["sdr"]
 _PRONTA = {
     "facilitar": "Não precisa lembrar de tudo certinho.\n\n*Pode responder do seu jeito*, com poucas palavras ou por áudio.",
     "dor": "A sua rotina conta muito na hora de ver o seu caso.\n\n*Está tudo anotado aqui*, não precisa repetir.",
-    "custo_zero": "Sobre os honorários, é simples.\n\n*Eles só são pagos se o benefício for aprovado*, como está no contrato.",
+    "custo_zero": "Sobre os honorários, é simples.\n\n*Você só paga se o benefício for aprovado*, nada para começar.",
+    "videochamada": "Se for mais fácil conversar do que ler, alguém da nossa equipe pode te explicar por *videochamada*, aqui no WhatsApp mesmo.",
     "confianca": "É tudo por aqui mesmo, e você decide no seu tempo.\n\nPode perguntar *qualquer coisa* antes de seguir.",
     "falta_pouco": "O que você já me passou está guardado.\n\n*Falta pouco* para a gente terminar.",
     "ajuda_tecnica": "Às vezes o link do contrato trava no celular mesmo.\n\nMe conta em que parte parou que *eu vou com você*, passo a passo.",
@@ -414,6 +425,8 @@ def reserva(abordagem: str, *, familia: str, fatos: dict[str, Any] | None, etapa
     """A mensagem pronta da abordagem (sem IA). None se este lead já recebeu a mesma."""
     ola = f"Oi, {nome}!" if nome else "Oi!"
     convites = _CONVITE.get(etapa or "sdr", _CONVITE["sdr"])
+    if abordagem in _SO_DO_CLOSER_EM_DIANTE and (etapa or "sdr") in ("sdr", "periododegraca"):
+        return None
     if abordagem in _PRECISA_DE_FATO:
         permitidos = fatos_permitidos(familia, abordagem, fatos, etapa)
         corpos = [f"Uma coisa que pouca gente sabe:\n\n*{t}*" if abordagem == "mito" else
@@ -422,6 +435,8 @@ def reserva(abordagem: str, *, familia: str, fatos: dict[str, Any] | None, etapa
     else:
         corpos = [_PRONTA[abordagem]] if abordagem in _PRONTA else []
     ja = {" ".join(str(e).split()) for e in enviados or []}
+    if abordagem == "videochamada":
+        convites = ("Quer que eu peça para te chamarem por vídeo?",)
     livres = [c for c in convites if not any(c in str(e) for e in enviados or [])] or list(convites)
     for i, corpo in enumerate(corpos):
         texto = f"{ola} {corpo}\n\n{livres[(semente + i) % len(livres)]}"
@@ -536,14 +551,14 @@ EXEMPLOS: dict[str, dict[str, str]] = {
         "aa": (
             "Fábio, o aperto de agora não te impede de conversar.\n"
             "\n"
-            "Os honorários só são pagos *se o benefício for aprovado*, do jeito que o contrato explica. ✅\n"
+            "Você não tira nada do bolso agora: os honorários só são pagos *se o benefício for aprovado*. ✅\n"
             "\n"
             "Podemos dar o próximo passo?"
         ),
         "bpc": (
             "Sua filha faz bem em perguntar do preço, dona Neide. 🙂\n"
             "\n"
-            "Pode contar pra ela assim: os honorários *só são pagos se o BPC for aprovado*, e isso fica escrito no contrato.\n"
+            "Pode contar pra ela assim: os honorários *só são pagos se o BPC for aprovado*. Pra começar, nada.\n"
             "\n"
             "Quer terminar os dados hoje?"
         ),
@@ -552,16 +567,32 @@ EXEMPLOS: dict[str, dict[str, str]] = {
         "aa": (
             "Ter cuidado com o CPF é coisa certa, Luciana.\n"
             "\n"
-            "Ele serve pra colocar o contrato no seu nome, e *você lê tudo com calma antes de assinar*. Não precisa ter pressa nenhuma.\n"
+            "Pode perguntar o que quiser antes, *quantas vezes precisar*. Não precisa ter pressa nenhuma.\n"
             "\n"
             "Quer me perguntar alguma coisa antes de seguir?"
         ),
         "bpc": (
             "Você está certa em querer saber com quem está falando, Rosângela.\n"
             "\n"
-            "Aqui é o escritório mesmo, e a conversa toda fica por escrito neste WhatsApp. *Quem decide é você*, no seu tempo.\n"
+            "Aqui é o escritório mesmo, e a conversa toda fica guardada neste WhatsApp. *Quem decide é você*, no seu tempo.\n"
             "\n"
             "O que te deixaria mais tranquila pra continuar?"
+        ),
+    },
+    "videochamada": {
+        "aa": (
+            "Você está certo em querer saber com quem está falando, Otávio. 🙂\n"
+            "\n"
+            "Se você quiser, alguém da nossa equipe faz uma *videochamada* com você. Aí você vê quem está do outro lado e pergunta o que quiser.\n"
+            "\n"
+            "Quer que eu peça pra marcarem?"
+        ),
+        "bpc": (
+            "Dona Ivete, pra senhora e o seu filho decidirem juntos, às vezes conversar é mais fácil do que ler. 🙂\n"
+            "\n"
+            "Alguém da nossa equipe pode fazer uma *videochamada* com vocês, pelo WhatsApp mesmo.\n"
+            "\n"
+            "Posso pedir pra chamarem a senhora?"
         ),
     },
     "responder_duvida": {
