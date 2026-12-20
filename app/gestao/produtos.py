@@ -779,6 +779,9 @@ async def _soltar_canal(conexao: Any, id_agente: str, motivo: str) -> str | None
         """update agentesia_agentes a set id_canal_anterior = coalesce(a.id_canal, a.id_canal_anterior), id_canal = null,
                   canal_liberado_em = case when a.id_canal is null then a.canal_liberado_em else now() end, situacao = 'pausado'
            from agentesia_agentes antes where antes.id = a.id and a.id = $1::uuid returning antes.id_canal""", id_agente)
+    # Os números EXTRAS (031) também são soltos: presos a um agente da lixeira, apareciam "em uso" e ninguém atendia neles.
+    if await conexao.fetchval("select to_regclass('public.agentesia_agente_canais') is not null"):
+        await conexao.execute("delete from agentesia_agente_canais where id_agente = $1::uuid", id_agente)
     await conexao.execute(
         """update agentesia_followups set situacao = 'cancelado', motivo = $2, atualizado_em = now()
            where situacao in ('pendente', 'reservado')

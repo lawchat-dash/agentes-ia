@@ -88,3 +88,11 @@ async def test_preparacao_nao_apaga_o_que_foi_salvo_no_meio(ambiente, monkeypatc
     assert (await cliente.post(f"/api/agentes/{id_agente}/ativacao/preparar", headers=h)).status_code == 200
     agente = (await cliente.get(f"/api/agentes/{id_agente}", headers=h)).json()
     assert agente["conhecimento"]["faq"][0]["pergunta"] == "Onde fica?" and agente["ultima_preparacao"]["passos"]
+
+
+async def test_lixeira_solta_tambem_os_numeros_extras(ambiente):  # noqa: F811
+    cliente, _pool, _esc, h, zapi, oficial, id_produto, _agentes, id_agente = await _ativado(ambiente, "Extras")
+    assert (await cliente.put(f"/api/agentes/{id_agente}/numeros", headers=h, json={"ids": [oficial["id"]]})).status_code == 200
+    assert not await _disponivel(cliente, h, oficial)
+    assert (await cliente.patch(f"/api/produtos-ativados/{id_produto}", headers=h, json={"excluido_em": "agora"})).status_code == 200
+    assert await _disponivel(cliente, h, zapi) and await _disponivel(cliente, h, oficial)
