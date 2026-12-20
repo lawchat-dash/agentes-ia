@@ -902,7 +902,9 @@ def _servidor_pelo_regime(extracao: Extracao, historico: list[dict[str, str]], n
                                         "motivo": "servidor_sem_regime"})
 
 
-_SO_AUXILIO_DOENCA = re.compile(r"\b(?:b31|b91|encostad\w*|afastad\w*|auxilio ?doenca)\b")
+# 19/12 (dono, Elson 289c334c): "eu recebo o auxílio incapacitado" é o auxílio por incapacidade (o auxílio-doença).
+_SO_AUXILIO_DOENCA = re.compile(r"\b(?:b31|b91|encostad\w*|afastad\w*|auxilio ?doenca|auxilio (?:por |de |da )?(?:incapa\w*|enfermidade)|"
+                                r"incapacidade temporaria)\b")
 _E_AUXILIO_ACIDENTE = re.compile(r"\b(?:auxilio ?acidente|b36|b94|peculio|meio salario|metade do salario|vitalici\w*)\b")
 _ADV = resposta_curta.ADVOGADO        # advogado, adivogado, adevogado, avogado (AA P09)
 _ADVOGADO_DE_ANTES = re.compile(

@@ -3,6 +3,7 @@ saída do emprego barrado como mês do acidente, resposta vazia, abertura sem no
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -279,3 +280,94 @@ def test_mes_passado_ja_diz_o_ano():
     s = turno.Saida(fatos_depois={"acidente_mes": 11})
     turno._ano_dito_por_extenso(e, s)
     assert s.fatos_depois["acidente_ano"] == 2026
+
+
+# ---------------------------------------------------------------------------- auxílio-doença não é auxílio-acidente (dono, 19/12)
+PERGUNTA_AA = "Só pra eu não errar: o valor que você recebe do INSS é o auxílio-acidente?"
+AUX = SimpleNamespace(config={"catalogo": {"slug": "auxilio_acidente"}}, nome="Auxílio-Acidente")
+
+
+def _confirma(fala, **fatos):
+    fatos = {"ja_recebe_auxilio_acidente": "sim", turno.MARCA_DESQ_A_CONFIRMAR: "ja_recebe_auxilio_acidente", **fatos}
+    e = turno.Entrada(escritorio={}, agente={}, etapa="closer", fatos=dict(fatos), novas=[fala],
+                      historico=[_lead("Eu recebo o auxílio incapacitado"), _ia(PERGUNTA_AA)])
+    s = turno.Saida(fatos_depois=dict(fatos))
+    turno._ja_recebe_era_auxilio_doenca(e, s)
+    return turno._desqualificacao_no_closer(e, AUX, s, "closer", ["desqualificado"]), s
+
+
+@pytest.mark.parametrize("fala", ["Não tenho muito lembrança mais fui o auxílio apois a cirurgia", "Não sei", "Acho que não",
+                                  "recebi só quando fiquei afastado", "foi o auxílio doença"])
+def test_duvida_ou_auxilio_doenca_nao_desqualifica(fala):
+    linha, s = _confirma(fala, auxilio_doenca="sim")
+    assert s.fatos_depois["ja_recebe_auxilio_acidente"] == "nao"
+    assert s.contexto.get("desqualificacao_no_closer") != "confirmou"
+    assert linha is None or linha == turno.ORIENTACAO_NAO_CONFIRMOU_AA
+
+
+@pytest.mark.parametrize("fala", ["Sim", "Isso mesmo", "É o auxílio acidente sim", "recebo meio salário"])
+def test_sim_claro_ou_o_nome_do_beneficio_continua_desqualificando(fala):
+    linha, s = _confirma(fala, auxilio_doenca="sim")
+    assert s.contexto.get("desqualificacao_no_closer") == "confirmou", (fala, linha)
+    assert s.fatos_depois["ja_recebe_auxilio_acidente"] == "sim"
+
+
+def test_desqualificado_por_engano_que_explica_corrige_o_motivo():
+    """Altanair 289c334c, já no Desqualificado: "Recebi aqueles dois mês" / "que fiquei afastado. Depois voltei a trabalhar"."""
+    fatos = {"ja_recebe_auxilio_acidente": "sim", "auxilio_doenca": "sim"}
+    historico = [_lead("Olá! Sofri um acidente, tenho direito ao Auxílio-Acidente?"), _lead("Eu recebo o auxílio incapacitado")]
+    e = turno.Entrada(escritorio={}, agente={}, etapa="desqualificado", fatos=dict(fatos), historico=historico,
+                      novas=["Recebi aqueles dois mês", "Qui fiquei afastado. \nDepois voltei a trabalhar."])
+    s = turno.Saida(fatos_depois=dict(fatos))
+    turno._ja_recebe_era_auxilio_doenca(e, s)
+    assert s.fatos_depois["ja_recebe_auxilio_acidente"] == "nao"
+    assert turno._corrigiu_o_motivo(e, AUX, s)
+    # Quem deu o nome do benefício segue desqualificado (régua do dono, 19/12).
+    e.historico = [_lead("eu recebi o auxílio acidente")]
+    s2 = turno.Saida(fatos_depois=dict(fatos))
+    turno._ja_recebe_era_auxilio_doenca(e, s2)
+    assert s2.fatos_depois["ja_recebe_auxilio_acidente"] == "sim"
+
+
+def test_auxilio_por_incapacidade_e_auxilio_doenca():
+    from app.cerebro import extrator
+    from app.cerebro.extrator import normalizar
+    for fala in ("Eu recebo o auxílio incapacitado", "recebo auxílio por incapacidade temporária"):
+        assert extrator._SO_AUXILIO_DOENCA.search(normalizar(fala)) and not extrator._E_AUXILIO_ACIDENTE.search(normalizar(fala))
+
+
+def test_so_pra_eu_nao_errar_nao_faz_o_nao_virar_confirmacao():
+    n = turno.normalizar_texto
+    for pergunta in (PERGUNTA_AA, "Só pra eu não errar: você já é aposentado?", "Pra eu não me confundir, você já tem advogado?"):
+        for fala in ("não", "não sei", "não tenho muita lembrança", "acho que não"):
+            assert not turno._confirmou_a_trava(n(fala), n(pergunta)), (pergunta, fala)
+        assert turno._confirmou_a_trava(n("sim"), n(pergunta))
+    # A pergunta que é mesmo negativa continua valendo com o "não".
+    assert turno._confirmou_a_trava("nao", n("Só pra eu não errar: você não tem nenhum documento médico da época?"))
+
+
+def test_a_ia_nao_diz_que_ja_recebe_sem_o_lead_dizer():
+    fala = ["Como você já recebe o auxílio-acidente por esse acidente, não conseguimos iniciar um novo pedido."]
+    assert turno._ja_recebe_aa_negado(turno.Saida(fatos_depois={"ja_recebe_auxilio_acidente": "nao"}), "desqualificado", "closer", fala)
+    assert turno._ja_recebe_aa_negado(turno.Saida(fatos_depois={}), "", "desqualificado", fala)
+    assert not turno._ja_recebe_aa_negado(turno.Saida(fatos_depois={"ja_recebe_auxilio_acidente": "sim"}), "desqualificado", "closer", fala)
+
+
+async def test_altanair_fica_no_closer_mesmo_com_a_ia_insistindo_em_desqualificar():
+    """A conversa real: a IA falsa insiste em desqualificar nas duas tentativas e o motor não deixa."""
+    from tests.test_coelho_14_12 import FRASES, entrada, extrai, produto, resposta
+    from app.modelo import ModeloFalso
+
+    ruim = resposta(FRASES["desqualificado"] + " Como você já recebe o auxílio-acidente por esse acidente, não conseguimos "
+                    "iniciar um novo pedido desse mesmo benefício.", transferir="desqualificado")
+    fatos = {"vinculo_na_data": "clt", "auxilio_doenca": "sim", "sequela": "sim", "documento_medico": "sim", "acidente_ano": 2025,
+             "tem_advogado_no_caso": "nao", "ja_recebe_auxilio_acidente": "sim",
+             turno.MARCA_DESQ_A_CONFIRMAR: "ja_recebe_auxilio_acidente"}
+    historico = [_lead("Recebi fiquei dois mês afastado"), _lead("Eu recebo o auxílio incapacitado"), _ia(PERGUNTA_AA)]
+    saida = await turno.processar(ModeloFalso({"extrator": extrai(), "etapa": [ruim, ruim]}), entrada(
+        ["Não tenho muito lembrança mais fui o auxílio apois a cirurgia"], etapa="closer", prod=produto(), fatos=fatos,
+        historico=historico))
+    assert saida.etapa_depois in (None, "", "closer")
+    assert saida.fatos_depois["ja_recebe_auxilio_acidente"] == "nao"
+    dito = " ".join(m.get("texto") or "" for m in saida.mensagens)
+    assert "já recebe o auxílio-acidente" not in dito and "não vamos conseguir" not in dito

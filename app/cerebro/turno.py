@@ -743,6 +743,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         _conta_propria_do_pedido(entrada, saida)
         _data_confirmada_pela_pergunta(entrada, saida)
         _ano_dito_por_extenso(entrada, saida)
+        _ja_recebe_era_auxilio_doenca(entrada, saida)
         _data_na_virada_do_ano(entrada, saida)
         _vinculo_sem_confirmacao(entrada, saida)
         _renda_total_pela_fala(entrada, produto, saida)
@@ -1703,6 +1704,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("presumiu_o_que_o_lead_nao_disse", ORIENTACAO_PRESUMIU.format(frase=presumido[:160])))
         if _advogado_negado(saida, destino, etapa, textos_ditos, entrada):
             guardas.append(_Guarda("advogado_negado", ORIENTACAO_ADVOGADO_NEGADO))
+        if _ja_recebe_aa_negado(saida, destino, etapa, textos_ditos):
+            guardas.append(_Guarda("ja_recebe_aa_negado", ORIENTACAO_JA_RECEBE_AA_NEGADO))
         if destino and destino != "desqualificado" and _nao_entendeu(entrada):
             guardas.append(_Guarda("nao_entendeu", ORIENTACAO_NAO_ENTENDEU))
         if etapa != "periododegraca" and (sem_motivo := _desqualificacao_sem_motivo(entrada, produto, saida, destino)):
@@ -1966,7 +1969,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     persistentes = {g.codigo for g in escolhida.guardas}
     if destino == "desqualificado" and etapa != "desqualificado" and not _gestante_sem_motivo(produto, saida.fatos_depois) \
             and ("promessa_de_analise" in persistentes
-                 or persistentes & {"renda_nao_desqualifica", "motivo_trocado", "advogado_negado"}
+                 or persistentes & {"renda_nao_desqualifica", "motivo_trocado", "advogado_negado", "ja_recebe_aa_negado"}
                  or ("desqualificacao_sem_motivo" in persistentes and any(
                 _PASSA_PARA_A_EQUIPE.search(normalizar_texto(m["texto"])) for m in mensagens if m["tipo"] == "texto"))):
         # Bateria real (B0384 r2, B0607 r8): a IA insistiu em desqualificar sem motivo do roteiro (ou prometendo uma
@@ -1976,9 +1979,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                     "notificacao": "analise_humana" if "analise_humana" in notificacoes else resposta.get("notificacao")}
         if "analise_humana" in notificacoes:
             mensagens = _texto_da_analise(entrada, mensagens)
-        elif persistentes & {"renda_nao_desqualifica", "motivo_trocado", "advogado_negado"}:
+        elif persistentes & {"renda_nao_desqualifica", "motivo_trocado", "advogado_negado", "ja_recebe_aa_negado"}:
             mensagens = [m for m in mensagens if m["tipo"] != "texto" or not (
                 _NEGATIVA_OU_MOTIVO.search(normalizar_texto(m["texto"]))
+                or _DIZ_QUE_JA_RECEBE_AA.search(normalizar_texto(m["texto"]))
                 or _DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(m["texto"])))]                 or [{"tipo": "texto", "texto": TEXTO_SEM_O_BARRADO}]
         saida.eventos.append(_evento("desqualificacao_recusada", "aviso", "lawchat",
                                      "A IA insistiu em desqualificar sem um motivo do roteiro; o lead não foi "
@@ -1986,7 +1990,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                                          else "."), etapa=etapa,
                                      travas=sorted(persistentes & {"desqualificacao_sem_motivo", "promessa_de_analise",
                                                                    "renda_nao_desqualifica", "motivo_trocado",
-                                                                   "advogado_negado"})))
+                                                                   "advogado_negado", "ja_recebe_aa_negado"})))
     if destino == "desqualificado" and etapa != "desqualificado" and "desqualificou_sem_esperar" in persistentes:
         # 11/12 (varredura da noite, lead ac531d60): a IA perguntou "...certo?" e desqualificou na mesma resposta duas
         # vezes; a passagem saía e o lead nem chegava a responder. A pergunta vai; a decisão fica para a resposta dele.
@@ -2247,6 +2251,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "A IA ia devolver o lead desqualificado ao SDR sem o lead corrigir nada do motivo; "
                                      "o lead ficou no Desqualificado.", etapa=etapa))
         destino = ""
+        if "analise_humana" in notificacoes:
+            # 19/12 (dono): nas 3 vezes em que a IA quis voltar atrás, em 2 a desqualificação estava errada (Marilu
+            # 38364377 e Altanair 289c334c) e o atendimento encerrou calado. Agora uma pessoa olha antes de perder o lead.
+            resposta = {**resposta, "transferir_para": "", "notificacao": "analise_humana"}
     if destino == "desqualificado" and _fechamento_futuro_bpc(produto, saida.fatos_depois):
         # BPC com 63 ou 64 anos nunca é desqualificado (fechamento futuro ou caso de pessoa com deficiência): fica com
         # a equipe. Reteste com leads reais de 26/11: a frase do fechamento futuro saía certa, mas o lead ia para
@@ -7751,6 +7759,9 @@ def _mesmo_assunto(resposta: str, pergunta: str) -> bool:
     return bool(radicais(resposta) & radicais(pergunta))
 
 
+_NAO_TEM_CERTEZA = re.compile(r"\bnao (?:sei|lembro|me lembro|recordo|tenho (?:\w+ )?(?:certeza|lembranca\w*))\b|\bsei la\b|\bacho que nao\b")
+
+
 def _confirmou_a_trava(resposta: str, pergunta: str) -> bool:
     """O lead confirmou a trava que a IA perguntou. Além do sim curto e limpo (_sim_inequivoco), vale (teste com a IA
     real, 29/11: a CLT ficava presa em "só pra confirmar" sem fim):
@@ -7766,7 +7777,12 @@ def _confirmou_a_trava(resposta: str, pergunta: str) -> bool:
     resto = set(palavras[1:])
     if palavras[0] in _SIM_NO_COMECO and not resto & _NEGACAO and _mesmo_assunto(" ".join(palavras[1:]), pergunta):
         return True
-    pergunta_negativa = bool(re.search(r"\b(?:nao|nem|nenhum\w*)\b", pergunta))
+    # 19/12 (Elson 289c334c): "Só pra eu NÃO errar: o valor é o auxílio-acidente?" contava como pergunta negativa, e o "não"
+    # ou o "não sei" do lead confirmava o motivo e desqualificava. O enfeite da frente não conta.
+    pergunta_negativa = bool(re.search(r"\b(?:nao|nem|nenhum\w*)\b", re.sub(
+        r"\b(?:pra|para) (?:eu |a gente |gente )?nao (?:me |te |se )?(?:errar|confundir|enganar|perder|haver|ter)\b", " ", pergunta)))
+    if _NAO_TEM_CERTEZA.search(resposta):
+        return False
     if pergunta_negativa and palavras[0] == "nao" and "sim" not in resto:
         return True
     # Repete o fato em vez de dizer sim ("foi em maio de 2019 mesmo?" -> "maio de 2019"; "era concursada, certo?" -> "eu
@@ -8309,6 +8325,74 @@ def _ano_dito_por_extenso(entrada: Entrada, saida: Saida) -> None:
         return
     saida.fatos_novos.append({"chave": "acidente_ano", "valor": ano, "trecho": fala[:80], "fonte": "sistema"})
     fatos["acidente_ano"] = ano
+
+
+# 19/12 (dono, Elson 289c334c): recebeu auxílio-doença por dois meses e voltou a trabalhar. "Eu recebo o auxílio
+# incapacitado" virou "já recebe o auxílio-acidente"; à pergunta de confirmação ele disse "não tenho muita lembrança, foi o
+# auxílio após a cirurgia" e foi desqualificado. Auxílio-doença nunca desqualifica: só vale o sim claro ou o nome do
+# benefício (auxílio-acidente, B36, B94, pecúlio, meio salário).
+_NOMEIA_O_AA = re.compile(r"\bauxilio[ -]?(?:de |do )?acidente\b|\bb ?(?:36|94)\b|\bpeculio\b|\bmeio salario\b|\bmetade do salario\b|"
+                          r"\bvitalici\w*|\b(?:por cento|%) do salario\b")
+_ERA_AUXILIO_DOENCA = re.compile(
+    r"\bauxilio ?doenca\b|\bauxilio (?:por |de |da )?(?:incapa\w*|enfermidade)\b|\b(?:voltei|retornei) (?:a |ao |pra |para )?(?:o )?"
+    r"trabalh\w*|\b(?:fiquei|tava|estava|tive) (?:\w+ ){0,2}(?:afastad\w*|encostad\w*)|\b(?:dois|duas|tres|quatro|cinco|seis|\d{1,2}) "
+    r"mes(?:es)?\b.{0,30}\b(?:afastad\w*|encostad\w*)|\bapos a cirurgia\b|\bso (?:recebi )?(?:durante|enquanto|no periodo)\b|"
+    r"\bnao recebo (?:mais )?(?:nada|hoje)\b")
+
+
+def _ja_recebe_era_auxilio_doenca(entrada: Entrada, saida: Saida) -> None:
+    """O lead explica que o valor era o auxílio-doença (recebeu afastado e voltou a trabalhar): o fato "já recebe o
+    auxílio-acidente" vira "não". Quem deu o nome do auxílio-acidente em qualquer fala continua valendo."""
+    if str(saida.fatos_depois.get("ja_recebe_auxilio_acidente") or "") != "sim":
+        return
+    antes = [_so_a_fala_do_lead(m.get("texto")) for m in entrada.historico or [] if m.get("autor") == "lead"]
+    novas = [_so_a_fala_do_lead(t) for t in entrada.novas or []]
+    # O texto do anúncio ("tenho direito ao Auxílio-Acidente?") não é dizer que recebe.
+    if any(_NOMEIA_O_AA.search(f) and re.search(r"\b(?:recebo|recebi|recebe|recebendo|ganho|ganhando|e o|foi o|sim)\b", f)
+           and not re.search(r"\bdireito\b", f) for f in antes + novas):
+        return
+    fala = " ".join(novas)
+    if not _ERA_AUXILIO_DOENCA.search(fala):
+        return
+    saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != "ja_recebe_auxilio_acidente"]
+    if str(entrada.fatos.get("ja_recebe_auxilio_acidente") or "") == "sim":
+        saida.fatos_novos.append({"chave": "ja_recebe_auxilio_acidente", "valor": "nao", "trecho": fala[:80], "fonte": "extrator"})
+        saida.fatos_depois["ja_recebe_auxilio_acidente"] = "nao"
+    else:
+        saida.fatos_depois.pop("ja_recebe_auxilio_acidente", None)
+    saida.eventos.append(_evento("ja_recebe_era_auxilio_doenca", "info", "lead",
+                                 "O lead falou do auxílio-doença que recebeu afastado, não do auxílio-acidente: não desqualifica.",
+                                 trecho=fala[:160]))
+
+
+def _confirmou_que_recebe_aa(entrada: Entrada) -> bool:
+    """Resposta à pergunta "o valor que você recebe é o auxílio-acidente?": só o sim claro ou o nome do benefício."""
+    fala = " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])
+    pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
+    negou = re.search(r"\bnao\b", fala)
+    return bool((_NOMEIA_O_AA.search(fala) and not negou) or _confirmou_a_trava(fala, pergunta))
+
+
+ORIENTACAO_MOTIVO_EM_DUVIDA = (
+    "O lead não confirmou o motivo (respondeu que não sabe ou não lembra). Dúvida não desqualifica: não diga que o caso não "
+    "segue, não pergunte de novo e siga o roteiro; se esse ponto for decisivo, peça a análise da equipe.")
+# A IA diz que o lead já recebe o auxílio-acidente sem ele ter dito.
+_DIZ_QUE_JA_RECEBE_AA = re.compile(r"\bja (?:recebe|esta recebendo|recebia|tem) (?:o |um )?auxilio[ -]?(?:de |do )?acidente\b")
+ORIENTACAO_JA_RECEBE_AA_NEGADO = (
+    "O lead NÃO disse que recebe o auxílio-acidente: o que ele recebeu afastado é o auxílio-doença, que não impede o pedido. "
+    "Não diga que ele já recebe o auxílio-acidente e não desqualifique por isso: siga o roteiro do ponto em que estava.")
+
+
+def _ja_recebe_aa_negado(saida: Saida, destino: str, etapa: str, textos: list[str]) -> bool:
+    if str(saida.fatos_depois.get("ja_recebe_auxilio_acidente") or "") == "sim":
+        return False
+    return "desqualificado" in (destino, etapa) and any(_DIZ_QUE_JA_RECEBE_AA.search(normalizar_texto(t)) for t in textos)
+
+
+ORIENTACAO_NAO_CONFIRMOU_AA = (
+    "O lead NÃO confirmou que recebe o auxílio-acidente (respondeu com dúvida ou falou do benefício de quando ficou "
+    "afastado, que é o auxílio-doença). Isso não desqualifica: não diga que ele já recebe o auxílio-acidente, não pergunte "
+    "de novo e siga o roteiro do ponto em que estava.")
 
 
 # Ticket do n8n (09/12, Auxílio): desqualificado por período de graça, o lead respondeu "Tudo certo" e a IA mandou
@@ -11523,6 +11607,19 @@ def _desqualificacao_no_closer(entrada: Entrada, produto: Any, saida: Saida, eta
         return None
     if not catalogo.motivo_vale(config, pendente, saida.fatos_depois.get(pendente), saida.fatos_depois):
         return None                                      # o lead corrigiu o dado: nada a confirmar
+    if pendente == "ja_recebe_auxilio_acidente" and not _confirmou_que_recebe_aa(entrada):
+        valor = "nao" if str(saida.fatos_depois.get("auxilio_doenca") or "") == "sim" else "nao_sabe"
+        saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != pendente]
+        saida.fatos_novos.append({"chave": pendente, "valor": valor, "trecho": " ".join(entrada.novas)[:80], "fonte": "sistema"})
+        saida.fatos_depois[pendente] = valor
+        return ORIENTACAO_NAO_CONFIRMOU_AA
+    if pendente in ("aposentado", "aposentadoria_pedida", "tem_advogado_no_caso") \
+            and _NAO_TEM_CERTEZA.search(" ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])):
+        # 19/12 (dono): dúvida do lead nunca vira confirmação do motivo.
+        saida.fatos_novos[:] = [f for f in saida.fatos_novos if f.get("chave") != pendente]
+        saida.fatos_novos.append({"chave": pendente, "valor": "nao_sabe", "trecho": " ".join(entrada.novas)[:80], "fonte": "sistema"})
+        saida.fatos_depois[pendente] = "nao_sabe"
+        return ORIENTACAO_MOTIVO_EM_DUVIDA
     saida.contexto["desqualificacao_no_closer"] = "confirmou"
     return ORIENTACAO_CONFIRMOU_NO_CLOSER.format(rotulo=ROTULO_DO_MOTIVO.get(pendente, pendente.replace("_", " ")))
 
@@ -12251,7 +12348,7 @@ def _resposta_do_pedido_de_correcao(entrada: Entrada, extracao: Any, pergunta: s
 # como antes: não têm conserto por recorte, e o balão repetido já sai em _sem_baloes_ja_enviados.
 TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "pergunta_de_dado_informado",
                       "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise",
-                      "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado",
+                      "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado", "ja_recebe_aa_negado",
                       "documento_ja_enviado", "prova_rural_sem_rural", "pensao_no_auxilio",
                       "nova_entrada_por_cima", "seguro_sem_carteira", "seguir_sem_documento",
                       "desfaz_desqualificacao")
@@ -12327,6 +12424,8 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
     if "pensao_no_auxilio" in codigos and "?" in frase and _PERGUNTA_DE_PENSAO.search(normalizar_texto(frase)):
         return True
     if "advogado_negado" in codigos and _DIZ_QUE_TEM_ADVOGADO.search(normalizar_texto(frase)):
+        return True
+    if "ja_recebe_aa_negado" in codigos and _DIZ_QUE_JA_RECEBE_AA.search(normalizar_texto(frase)):
         return True
     if "nova_entrada_por_cima" in codigos and _NOVA_ENTRADA_POR_CIMA.search(normalizar_texto(frase)):
         return True
