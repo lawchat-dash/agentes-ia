@@ -1360,7 +1360,7 @@ async def salvar_crm(dados: ConfigCrm, pedido: Request, ctx: Contexto = Depends(
         if not mapa and crm_antes["etapas_por_tipo"]:
             raise HTTPException(400, f"Nenhuma coluna do painel \"{painel.get('titulo') or dados.titulo_painel or dados.id_painel}\" "
                                      "foi reconhecida como etapa da IA (SDR, Comercial, Contrato...). O painel atual continua em uso. "
-                                     "Para usar este, dê às colunas o nome das etapas ou ligue cada uma em Primeiros passos › Criar o CRM.")
+                                     "Para usar este, dê às colunas o nome das etapas ou peça à equipe LawChat para ligar cada uma.")
         config.update(etapas_por_tipo=mapa, etapas_sem_uso=[])
         await sincronizar_conta.salvar_dados_helena(repo.pool, ctx.escritorio(), ids={
             "id_painel": dados.id_painel, "etapas_por_tipo": config["etapas_por_tipo"]})

@@ -258,7 +258,7 @@ function IntegracaoCrm({ integracao, aoMudar, semMoldura }: { integracao?: Integ
   return (
     <MolduraOpcional semMoldura={semMoldura} titulo="CRM da LawChat" acoes={<button className="btn sm" onClick={carregar} disabled={ocupado}><RefreshCw />Ler painéis</button>}>
       <div className="form">
-        <p className="sec" style={{ margin: 0 }}>Escolha o painel onde os leads da IA aparecem. Depois, ligue cada momento do atendimento a uma coluna em Painel Inicial › Primeiros passos › Criar o CRM.</p>
+        <p className="sec" style={{ margin: 0 }}>Escolha o painel onde os leads da IA aparecem. As colunas com o nome das etapas do atendimento são ligadas sozinhas; para outro nome, peça à equipe LawChat.</p>
         {integracao?.config?.titulo_painel && !paineis && <div><span className="lbl">Painel em uso: </span>{integracao.config.titulo_painel}</div>}
         {paineis && (
           <label className="field"><span className="lbl">Painel</span>
