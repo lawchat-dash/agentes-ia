@@ -106,7 +106,7 @@ GUIA: dict[str, dict[str, Any]] = {
     },
 }
 FEITOS = ("feito", "nao_se_aplica")
-INTEGRACOES = "/minha-conta?aba=integracoes"
+INTEGRACOES = "/integracoes"
 CANAIS = "/minha-conta/canais"
 # As 6 colunas fixas do CRM da IA (app/gestao/painel_crm_padrao.TIPOS_NA_ORDEM).
 TIPOS_CRM = ("SDR", "COMERCIAL", "CONTRATO", "AGUARDANDO_ASSINATURA", "CONTRATO_ASSINADO", "DESQUALIFICADO")
