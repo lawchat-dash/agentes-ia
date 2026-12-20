@@ -615,6 +615,8 @@ button.lc-faixa-voltar { border: 0; cursor: pointer; font-family: inherit; }
 .lc-imp-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lc-imp-txt b { font-weight: 800; }
 @media (max-width: 1100px) { .lc-imp-txt { display: none; } .lc-impersonando { padding-left: 10px; } }
+/* 20/12: em janela estreita o menu, a pílula e o saldo não cabiam juntos e o "Sair" ficava em cima da engrenagem. */
+@media (max-width: 1080px) { .lc-impersonando ~ .lc-saldo-topo { display: none; } }
 .lc-imp-sair { flex: none; padding: 2px 8px; border-radius: 999px; background: #422006; color: #FACC15; font-weight: 700; font-size: 10.5px; }
 
 /* Menu da conta na foto do topo (15/12): Sair da conta */
