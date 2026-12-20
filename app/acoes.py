@@ -1074,6 +1074,10 @@ class Executor:
             return {"acao": "nada", "motivo": "o lead saiu da IA"}
         enviadas = int(await self._pool.fetchval(
             "select count(*) from agentesia_mensagens where id_turno = $1::uuid and autor = 'ia'", id_turno) or 0)
+        if not enviadas:
+            # Nada saiu: as mensagens do lead voltaram para a fila (fechar_turnos_interrompidos) e um turno novo responde.
+            # Mandar as partes antigas aqui, antes de ele abrir, respondia o lead em dobro.
+            return {"acao": "nada", "motivo": "nada tinha saído: a IA responde de novo"}
         faltam = partes[enviadas:]
         for i, parte in enumerate(faltam):
             corpo = {"texto": parte["texto"]} if parte.get("texto") else {"url_arquivo": parte.get("url")}
