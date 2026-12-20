@@ -13,18 +13,13 @@ import { DashboardFollowup, HistoricoFollowup } from "./Followup";
 import BotaoBrilho from "@/components/reactbits/BotaoBrilho";
 import { LIMITE_ETAPA_FOLLOWUP, LIMITE_PROMPT_FOLLOWUP, PromptFollowupEditor, type VariavelFollowup } from "@/components/followup/PromptFollowupEditor";
 import { ROLE_META, type AgentRole } from "@/hooks/useProducts";
+import { AbordagemTentativa, nomeDaAbordagem, planoDasAbordagens } from "@/components/followup/AbordagemTentativa";
 import { MensagensOficiais, type PorEtapa } from "@/components/followup/MensagensOficiais";
 import "../estilo-automacao.css";
 
 // Backend: GET/PUT /agentes/:id/followup (app/gestao/rotas.py), motor em app/followup/ (regras.validar é quem manda).
 interface Passo { apos_horas: number; modo: "ia" | "texto" | "modelo"; instrucao: string; texto: string; abordagem?: string }
 
-/** A abordagem de cada ponto de contato, pelo tempo do toque (app/followup/estrategia.py, MOMENTOS e PLANO do SDR). */
-const abordagemAutomatica = (h: number) => h <= 2.5 ? "retoma a pergunta, com o porquê" : h <= 12 ? "tira o esforço da resposta"
-  : h <= 36 ? "urgência verdadeira" : h <= 120 ? "o que muda com o benefício" : h <= 264 ? "confiança e segurança" : "pergunta de decisão";
-const ABORDAGENS: [string, string][] = [["pergunta_com_motivo", "Retomar a pergunta, com o porquê"], ["facilitar", "Tirar o esforço da resposta"],
-  ["mito", "Corrigir uma ideia errada"], ["dor", "O que a pessoa contou"], ["urgencia", "Urgência verdadeira"], ["ganho", "O que muda com o benefício"],
-  ["custo_zero", "Só paga se for aprovado (do Closer em diante)"], ["confianca", "Confiança e segurança"], ["decisao", "Pergunta de decisão"]];
 interface Limites { max_toques_sem_resposta: number; oferecer_parar: boolean; lead_parado_apos: number }
 interface Config {
   ativo: boolean; horario: { inicio: number; fim: number; dias: number[] }; intervalo_minimo_min: number; etapas: string[];
@@ -103,7 +98,7 @@ function conferir(c: Config, tipoCanal: string): string | null {
 
 /** O que vai para o servidor: tentativas em ordem, todas escritas pela IA (sem texto fixo). */
 const paraSalvar = (c: Config): Config => ({
-  ...c, passos: [...c.passos].sort((a, b) => a.apos_horas - b.apos_horas).map((p) => ({ ...p, modo: "ia", texto: "" })),
+  ...c, passos: [...c.passos].sort((a, b) => a.apos_horas - b.apos_horas).map((p) => ({ ...p, modo: "ia", texto: "", abordagem: p.abordagem || undefined })),
 });
 
 function avisoDoSalvar(r: Resposta): string {
@@ -178,8 +173,10 @@ function dataInicio(i: number): Date {
   return d;
 }
 interface Evento { tipo: "lead" | "envio" | "equipe" | "corte" | "fim"; quando?: Date; titulo: string; texto: string; tags: { cls: string; t: string; lua?: boolean }[] }
-function eventosDaPrevia(c: Config, limites: Limites, base: Date): Evento[] {
-  const horas = c.passos.map((p) => p.apos_horas).filter((h) => Number.isFinite(h) && h > 0).sort((a, b) => a - b);
+function eventosDaPrevia(c: Config, limites: Limites, base: Date, oficial: boolean): Evento[] {
+  const passos = c.passos.filter((p) => Number.isFinite(p.apos_horas) && p.apos_horas > 0).sort((a, b) => a.apos_horas - b.apos_horas);
+  const horas = passos.map((p) => p.apos_horas);
+  const plano = planoDasAbordagens(passos);
   const ev: Evento[] = [{ tipo: "lead", quando: base, titulo: "Última mensagem da IA", texto: "O lead não respondeu. Começa a contar.", tags: [] }];
   const max = limites.max_toques_sem_resposta;
   let ultima = base;
@@ -192,7 +189,7 @@ function eventosDaPrevia(c: Config, limites: Limites, base: Date): Evento[] {
     const tags: Evento["tags"] = [];
     if (adiou) tags.push({ cls: "amb", t: `adiada: seria ${rotuloDia(alvo, base)} ${hhmm(alvo)}`, lua: true });
     if (limites.oferecer_parar && horas.length >= 2 && i === horas.length - 2) tags.push({ cls: "az", t: "oferece parar" });
-    ev.push({ tipo: "envio", quando: d, titulo: `Tentativa ${i + 1}`, texto: `${tempoLegivel(h)} sem resposta`, tags });
+    ev.push({ tipo: "envio", quando: d, titulo: `Tentativa ${i + 1}`, texto: `${tempoLegivel(h)} sem resposta · ${oficial && h >= 23 ? "mensagem aprovada" : nomeDaAbordagem(plano[i].codigo).toLowerCase()}`, tags });
     if (limites.lead_parado_apos && i === limites.lead_parado_apos - 1) ev.push({ tipo: "equipe", quando: d, titulo: "A equipe recebe um aviso",
       texto: "Lead parado. Vira tarefa se ninguém agir em 24 h.", tags: [] });
   });
@@ -310,13 +307,21 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
   const mudarLimites = (l: Partial<Limites>) => setC({ ...c, limites: { ...limites, ...l } });
   const horasOrd = c.passos.map((p) => p.apos_horas).sort((a, b) => a - b);
   const erros = errosDosPassos(c.passos);
+  // Pelo tempo, não pela ordem na tela: enquanto a pessoa digita, o cartão ainda não mudou de lugar.
+  const passosOrd = [...c.passos].sort((a, b) => a.apos_horas - b.apos_horas);
+  const planos = planoDasAbordagens(passosOrd);
+  const planoDe = (p: Passo) => planos[passosOrd.indexOf(p)];
   // Ao sair do cartão, as tentativas voltam para a ordem do tempo (a mais cedo primeiro), como o servidor guarda.
   const ordenar = () => setC((v) => {
     if (!v) return v;
     const ord = [...v.passos].sort((a, b) => a.apos_horas - b.apos_horas);
     return ord.every((p, i) => p === v.passos[i]) ? v : { ...v, passos: ord };
   });
-  const aplicarCadencia = (horas: number[]) => setC({ ...c, passos: horas.map(novoPasso) });
+  const aplicarCadencia = (horas: number[]) => setC({ ...c, passos: horas.map((h) => {
+    // A abordagem escolhida continua na tentativa que ficou com o mesmo tempo.
+    const igual = c.passos.find((p) => Math.round(p.apos_horas * 60) === Math.round(h * 60));
+    return igual?.abordagem ? { ...novoPasso(h), abordagem: igual.abordagem } : novoPasso(h);
+  }) });
   const MODELOS: [string, number[]][] = [
     ["Padrão LawChat", dados.padrao.cadencia], ["Mais rápida", [0.5, 4, 24, 72]], ["Mais leve", [24, 72, 168]], ["Insistente", [1, 6, 24, 72, 168]],
   ];
@@ -344,7 +349,7 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
   const estado = ligadoSalvo ? "Ligado" : dados.configurado ? "Desligado" : "Não configurado";
   const t30 = numeros.dados?.totais;
   const proximo = dados.proximos[0];
-  const eventos = eventosDaPrevia(c, limites, dataInicio(inicio));
+  const eventos = eventosDaPrevia(c, limites, dataInicio(inicio), dados.tipo_canal === "oficial");
   const ultimaH = horasOrd[horasOrd.length - 1] ?? 0;
   const iconeEtapa = (codigo: string) => ROLE_META[codigo as AgentRole]?.Icon ?? Layers;
   const d = (n: number) => ({ "--d": n } as CSSProperties);
@@ -443,13 +448,6 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
                           {oficial && p.apos_horas >= 23
                             ? <span className="fu2-tag az"><ShieldCheck size={12} />mensagem aprovada</span>
                             : <span className="fu2-tag ia"><Sparkles size={12} />IA escreve</span>}
-                          {!(oficial && p.apos_horas >= 23) && p.modo === "ia" && (
-                            <select className="fu2-tag cz" aria-label={`Abordagem da tentativa ${i + 1}`} value={p.abordagem ?? ""}
-                              title="A ideia desta tentativa. No automático, a IA segue o tempo do toque e o que a pessoa falou."
-                              onChange={(e) => mudarPasso(i, { abordagem: e.target.value || undefined })}>
-                              <option value="">Automática: {abordagemAutomatica(p.apos_horas)}</option>
-                              {ABORDAGENS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-                            </select>)}
                           {max > 0 && i >= max && <span className="fu2-tag cz">só para quem já respondeu</span>}
                           {limites.oferecer_parar && totalPassos >= 2 && i === totalPassos - 2 && <span className="fu2-tag az"><Hand size={12} />oferece parar</span>}
                           {limites.lead_parado_apos > 0 && i === limites.lead_parado_apos - 1 && <span className="fu2-tag amb"><BellRing size={12} />avisa a equipe</span>}
@@ -467,6 +465,10 @@ export function AbaFollowup({ agente }: { agente: Agente; soCadencia?: boolean }
                         <button className="fu2-btn-ico" type="button" aria-label={`Tirar a tentativa ${i + 1}`} title="Tirar esta tentativa"
                           disabled={totalPassos <= 1} onClick={() => setC({ ...c, passos: c.passos.filter((_, j) => j !== i) })}><Trash2 size={15} /></button>
                       </div>
+                      {!(oficial && p.apos_horas >= 23) && (
+                        <AbordagemTentativa numero={i + 1} plano={planoDe(p)} tempo={tempoLegivel(p.apos_horas)} valor={p.abordagem}
+                          outras={Object.fromEntries(c.passos.flatMap((x, j) => (j !== i && x.abordagem ? [[x.abordagem, j + 1]] : [])))}
+                          aoMudar={(abordagem) => mudarPasso(i, { abordagem })} />)}
                       {erros[i] && <div className="fu2-erro"><CircleAlert size={14} />{erros[i]}</div>}
                     </div>
                   );

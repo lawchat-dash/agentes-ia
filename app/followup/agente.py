@@ -925,6 +925,9 @@ def planejar(lead: dict[str, Any], config: regras.Config, passo: int, total: int
     toque.opcoes = estrategia.menu(etapa, horas, familia, fatos, toque.usadas, contou_do_caso=contou)
     if recentes:                                          # de outro silêncio, nos últimos 7 dias: vai para o fim da fila
         toque.opcoes.sort(key=lambda a: a in recentes)
+    # A que o escritório marcou para um toque seguinte fica guardada para ele (senão sairia antes e a escolha se perderia).
+    guardadas = {p.abordagem for p in config.passos[passo + 1:] if p.abordagem}
+    toque.opcoes = [a for a in toque.opcoes if a not in guardadas] or toque.opcoes
     toque.pedida = config.passos[passo].abordagem if passo < len(config.passos) else ""
     if toque.pedida and toque.pedida not in toque.usadas and estrategia.serve(toque.pedida, etapa, familia, fatos, contou_do_caso=contou):
         toque.opcoes = [toque.pedida, *[a for a in toque.opcoes if a != toque.pedida]][:4]

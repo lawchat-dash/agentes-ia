@@ -2,6 +2,7 @@
 falou, sem repetir e sem prometer. Falas reais resumidas; nenhum lead identificado."""
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -405,3 +406,14 @@ async def test_ia_fora_do_ar_espera_em_vez_de_mandar_texto_de_robo(base):  # noq
         await pool.execute("update agentesia_followups set agendado_para = now() - interval '1 minute' where id_lead = $1", d["lead"])
     await disparador(ModeloFalso({})).rodar_uma_vez()                         # 3ª vez: vai a mensagem pronta do toque
     assert len(enviadas) == antes + 1 and "Ficou com alguma sequela?" in enviadas[-1]["text"]
+
+
+def test_abordagem_marcada_para_depois_fica_guardada_para_aquele_toque():
+    """20/12: com o ganho marcado na 4ª tentativa, a automática da 3ª (que seria o ganho) usa outra e a escolha vale na 4ª."""
+    c = cfg(1, 24, 72, 168)
+    c = replace(c, passos=[*c.passos[:3], replace(c.passos[3], abordagem="ganho")])
+    usadas = ["pergunta_com_motivo", "urgencia"]
+    terceiro = agente.planejar(AA, c, 2, 4, CONVERSA, usadas=usadas)
+    assert "ganho" not in terceiro.opcoes and terceiro.opcoes
+    quarto = agente.planejar(AA, c, 3, 4, CONVERSA, usadas=[*usadas, terceiro.opcoes[0]])
+    assert quarto.opcoes[0] == "ganho"

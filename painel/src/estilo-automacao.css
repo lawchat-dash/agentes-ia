@@ -884,3 +884,40 @@ button.fu2-of-criar { cursor: pointer; color: var(--ink-2, #3B4A42); }
 .av-link { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 .av-link svg { flex: none; }
 @media (max-width: 1000px) { .av-passos > .av-passo { grid-column: auto !important; } }
+
+/* Abordagem de cada tentativa: bloco no cartão e janela para escolher (dono, 20/12) */
+.fu2-abord { grid-column: 2 / -1; display: flex; align-items: center; gap: 11px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface-2); text-align: left; cursor: pointer; transition: border-color .18s, background .18s; }
+.fu2-abord:hover { border-color: var(--fu-verde-borda); background: #fff; }
+.fu2-abord.fixa { border-color: var(--fu-verde-borda); background: #fff; }
+.fu2-abord:focus-visible, .fu2-abord-op:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.fu2-abord .tx { flex: 1; min-width: 0; display: block; }
+.fu2-abord .tx small { display: block; font-size: 11px; font-weight: 600; color: var(--ink-3); }
+.fu2-abord .tx b { display: block; font-size: 13.5px; font-weight: 650; color: var(--ink); line-height: 1.35; }
+.fu2-abord .tx > span { display: block; font-size: 12px; color: var(--ink-3); line-height: 1.4; }
+.fu2-abord .tx > .rep { display: flex; align-items: flex-start; gap: 5px; margin-top: 4px; color: var(--fu-ambar); font-weight: 600; }
+.fu2-abord .rep svg { flex: none; margin-top: 2px; }
+.fu2-abord .tr { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; font-weight: 600; color: var(--brand-700); }
+/* A janela abre fora de .fu2: as cores vêm junto. */
+.fu2-abord-lista { --fu-soft: #EDF2EE; --fu-verde-borda: #BFE6CB; --fu-azul: #2457C5; --fu-azul-s: #EAF0FB; --fu-ambar: #B45309; --fu-ambar-s: #FFF4DF;
+  --fu-roxo: #7C3AED; --fu-roxo-s: #F3EEFF; --fu-verm: var(--danger, #BF3520); --fu-verm-s: #FBEAE6; flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
+.fu2-abord-op { display: flex; align-items: flex-start; gap: 11px; padding: 12px; border-radius: 13px; border: 1px solid var(--line); background: #fff; text-align: left; cursor: pointer; transition: border-color .18s, background .18s; }
+.fu2-abord-op:hover { border-color: var(--fu-verde-borda); }
+.fu2-abord-op.on { border-color: var(--brand); background: var(--mint); }
+.fu2-abord-op.auto { grid-column: 1 / -1; }
+.fu2-abord-op .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.fu2-abord-op .tx b { font-size: 14px; font-weight: 650; color: var(--ink); line-height: 1.35; }
+.fu2-abord-op .tx b em { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 7px; background: var(--fu-roxo-s); color: var(--fu-roxo); font-size: 11px; font-weight: 600; font-style: normal; }
+.fu2-abord-op .tx b em.amb { background: var(--fu-ambar-s); color: var(--fu-ambar); }
+.fu2-abord-op .tx > span { font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
+.fu2-abord-op .tx q { quotes: none; padding: 8px 10px; border-radius: 4px 10px 10px 10px; background: var(--surface-2); font-size: 12.5px; color: var(--ink-2, #3B4A42); line-height: 1.45; }
+.fu2-abord-op.on .tx q, .fu2-abord-op.on .fu2-chip { background: #fff; }
+.fu2-abord-op .tx small { font-size: 11.5px; color: var(--ink-3); line-height: 1.4; }
+.fu2-abord-op .ok { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 99px; border: 1.5px solid var(--line); background: #fff; color: #fff; }
+.fu2-abord-op.on .ok { border-color: var(--brand); background: var(--brand); }
+.fu2-abord-pe { margin: 0; padding: 12px 20px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3); }
+@media (max-width: 700px) {
+  .fu2-abord { grid-column: 1 / -1; }
+  .fu2-abord .tr { font-size: 0; gap: 0; }
+  .fu2-abord-lista { grid-template-columns: 1fr; padding: 14px; }
+}
