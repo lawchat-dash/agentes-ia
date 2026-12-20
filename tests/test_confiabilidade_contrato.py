@@ -221,3 +221,44 @@ async def test_aviso_da_zapsign_com_o_banco_fora_ate_para_desfazer_a_marca(contr
     assert await servico.receber_webhook(c["pool"], str(c["esc"]), corpo) == "processado"
     assert await servico.receber_webhook(c["pool"], str(c["esc"]), corpo) == "repetido"
     assert await c["pool"].fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'verificar_assinatura'", c["lead"]) == 1
+
+
+@pytest.mark.parametrize("passo", ["_etapa_trocada", "_disparar"])
+async def test_geracao_que_caiu_e_ficou_obsoleta_ainda_dispara_a_etapa(contrato, monkeypatch, passo):
+    """O lead corrigiu um dado antes da nova tentativa: a ação nova já o acha em 'assinatura' e o gatilho se perdia."""
+    c, gatilhos = contrato, []
+    original = c["executor"]._disparar
+
+    async def disparar(contexto, lead, quais, *a, **k):
+        await original(contexto, lead, quais, *a, **k)
+        gatilhos.extend(quais)
+    monkeypatch.setattr(c["executor"], "_disparar", disparar)
+    caiu = _cai_uma_vez(monkeypatch, c["executor"], passo)
+    await c["pedir"]()
+    await c["executor"].rodar_uma_vez()
+    dados, _ = cdados.validar_dados({**cdados.dados_dos_fatos(FATOS), "nome": "Maria Corrigida Souza"}, "5511988887777")
+    h = cdados.hash_dados(dados)
+    await c["repo"].enfileirar_acoes(id_escritorio=str(c["esc"]), id_lead=str(c["lead"]), id_turno=None, acoes=[
+        {"tipo": "gerar_contrato", "chave_unica": f"{c['lead']}:contrato:{h}", "dados": {"dados": dados, "hash": h}}])
+    await c["rodar"](3)
+    assert caiu and len(c["zapsign"].criados) == 2
+    assert gatilhos.count("etapa:assinatura") == 1
+    assert await c["pool"].fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'etapa_trocada'", c["lead"]) == 1
+
+
+async def test_versao_substituida_entre_a_queda_e_a_nova_tentativa_mantem_o_alerta(contrato, monkeypatch):
+    """situacao_antes só vale se o contrato já ficou 'assinado'; senão vale a situação de agora."""
+    from app.contrato import servico
+    c = contrato
+    await c["pedir"]()
+    await c["rodar"](3)
+    c["zapsign"].assinado = True
+    token = await c["pool"].fetchval("select id_documento_externo from agentesia_contratos where id_lead = $1", c["lead"])
+    caiu = _cai_uma_vez(monkeypatch, servico, "marcar_assinado")
+    await c["repo"].enfileirar_acoes(id_escritorio=str(c["esc"]), id_lead=str(c["lead"]), id_turno=None, acoes=[
+        {"tipo": "verificar_assinatura", "chave_unica": uuid.uuid4().hex, "dados": {"token_documento": token, "origem": "zapsign"}}])
+    await c["executor"].rodar_uma_vez()
+    await c["pool"].execute("update agentesia_contratos set situacao = 'substituido' where id_lead = $1", c["lead"])
+    await c["rodar"](4)
+    [nota] = [n for n in c["notas"] if n.startswith("📄 Contrato Assinado!")]
+    assert caiu and "já tinha sido substituída" in nota

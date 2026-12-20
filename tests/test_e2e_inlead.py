@@ -324,3 +324,61 @@ async def test_reenvio_do_quiz_quando_o_servidor_morreu_no_meio(e2e: Cenario, he
     await e2e.pool.execute("update agentesia_inlead_recebidos set recebido_em = now() - interval '3 minutes' where id_link = $1::uuid", id_link)
     await _um_envio_so(e2e, id_link, "M0rreu")
     assert (await _postar(e2e, id_link, _quiz(e2e, "M0rreu")))["motivo"] == "repetido"
+
+
+@pytest.mark.parametrize("onde, falha", [("depois_da_marca", "morreu"), ("depois_da_marca", "banco"), ("antes_da_marca", "morreu")])
+@pytest.mark.parametrize("reenvia", [True, False])
+async def test_quiz_que_caiu_no_meio_e_retomado_pela_varredura_chama_o_lead(e2e: Cenario, helena_abre_sessao, monkeypatch,
+                                                                           onde, falha, reenvia):
+    """A varredura roda antes do reenvio (deploy): o turno dela tem de conseguir abrir o atendimento. Antes o lead só era
+    ligado ao quiz no fim da recepção e a resposta ficava "lead sem atendimento aberto", para sempre."""
+    from app import inlead
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Em que ano foi o acidente?")
+    id_link = await _link(e2e)
+    classe = type(e2e.atendimento)
+    original, caiu = classe._marcar_resposta, []
+
+    class Morreu(BaseException):
+        pass
+
+    async def marcar(self, *a):
+        if not caiu:
+            caiu.append(1)
+            if onde == "depois_da_marca":
+                await original(self, *a)
+            raise Morreu() if falha == "morreu" else TimeoutError("banco ocupado")
+        return await original(self, *a)
+    monkeypatch.setattr(classe, "_marcar_resposta", marcar)
+    with pytest.raises(BaseException):
+        await inlead.receber(e2e.atendimento, e2e.pool, id_link, _quiz(e2e, "V4rred"))
+    if onde == "antes_da_marca":                         # quem retoma é o vigia (lead sem resposta)
+        await e2e.pool.execute("update agentesia_leads set responder_apos = now() where id = (select id_lead from "
+                               "agentesia_mensagens where id_externo like 'inlead:%' order by registrada_em desc limit 1)")
+    await e2e.pool.execute("update agentesia_leads set responder_apos = now() where responder_apos is not null")
+    await e2e.atendimento.retomar_pendentes()
+    await e2e.esperar()
+    if reenvia:
+        await e2e.pool.execute("update agentesia_inlead_recebidos set recebido_em = now() - interval '3 minutes' where id_link = $1::uuid", id_link)
+        await _postar(e2e, id_link, _quiz(e2e, "V4rred"))
+    assert len([c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]) == 1
+    linha = await e2e.pool.fetchrow("select situacao, id_lead from agentesia_inlead_recebidos where id_link = $1::uuid", id_link)
+    assert linha["situacao"] == "iniciado" and linha["id_lead"]
+
+
+async def test_reenvio_do_quiz_com_a_fala_da_ia_nao_entregue_tenta_de_novo(e2e: Cenario, helena_abre_sessao):
+    """Só fala entregue conta como conversa começada; sem ela o reenvio devolve a mensagem do quiz à fila."""
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Em que ano foi o acidente?")
+    id_link = await _link(e2e)
+    original = e2e.atendimento.helena.abrir_atendimento
+
+    async def fora(**_k):
+        from app.canal.helena import ErroHelena
+        raise ErroHelena("HTTP 500")
+    e2e.atendimento.helena.abrir_atendimento = fora
+    assert (await _postar(e2e, id_link, _quiz(e2e, "N4oEnt")))["feito"] == "iniciado"
+    e2e.atendimento.helena.abrir_atendimento = original
+    await e2e.pool.execute("update agentesia_inlead_recebidos set recebido_em = now() - interval '3 minutes' where id_link = $1::uuid", id_link)
+    assert (await _postar(e2e, id_link, _quiz(e2e, "N4oEnt")))["feito"] == "iniciado"
+    assert len([c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]) == 1
+    await e2e.pool.execute("update agentesia_inlead_recebidos set recebido_em = now() - interval '3 minutes' where id_link = $1::uuid", id_link)
+    assert (await _postar(e2e, id_link, _quiz(e2e, "N4oEnt")))["motivo"] == "repetido"
