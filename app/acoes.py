@@ -139,6 +139,16 @@ class Executor:
     async def _executar(self, acao: dict[str, Any]) -> None:
         dados = acao["dados"] if isinstance(acao["dados"], dict) else json.loads(acao["dados"])
         dados = {**dados, "_id_acao": acao["id"]}            # para ações que criam outras (aviso -> envios)
+        if acao["tipo"] in ENVIAM_MENSAGEM:
+            if dados.get("envio_iniciado"):
+                # O servidor caiu (ou o banco) entre começar este envio e gravar o resultado: a mensagem pode ter saído.
+                # Mesma regra do envio sem confirmação: não manda de novo, registra e pede a conferência.
+                await self._falhou(acao, "o servidor parou no meio deste envio; a mensagem pode ter saído", definitiva=True,
+                                   responsavel="lawchat")
+                await self._conferir_chegada(acao)
+                return
+            await self._pool.execute(
+                "update agentesia_acoes set dados = dados || '{\"envio_iniciado\": true}'::jsonb where id = $1", acao["id"])
         try:
             if acao["id_lead"] and not await self._pool.fetchval(
                     "select true from agentesia_leads where id = $1::uuid and id_escritorio = $2::uuid",
@@ -201,12 +211,12 @@ class Executor:
             return
         espera = ESPERAS_MIN[tentativa - 1]
         await self._pool.execute(
-            """update agentesia_acoes set situacao = 'pendente', erro = $2,
+            """update agentesia_acoes set situacao = 'pendente', erro = $2, dados = dados - 'envio_iniciado',
                       proxima_em = now() + make_interval(mins => $3) where id = $1""", acao["id"], erro[:500], espera)
 
     async def _conferir_chegada(self, acao: dict[str, Any]) -> None:
         """Mensagem ao lead que talvez tenha saído: nota no chat para a equipe conferir (sem nova tentativa)."""
-        if not acao.get("id_lead"):
+        if not acao.get("id_lead") or acao["tipo"] in AVISOS_DA_EQUIPE:
             return
         try:
             await self._pool.execute(
@@ -808,10 +818,21 @@ class Executor:
         from app import grupo_alerta
 
         try:
-            enviado = await grupo_alerta.enviar(self._pool, dados["para"], dados["texto"])
+            enviado = await self._enviar_pela_zapi(dados["para"], dados["texto"])
         except grupo_alerta.SemZapi as erro:
             raise ErroDeCadastro(f"alerta do dono: {erro}") from erro
         return {"id_mensagem": enviado.get("messageId") or enviado.get("zaapId"), "para": dados["para"][-4:], "via": "zapi"}
+
+    async def _enviar_pela_zapi(self, destino: str, texto: str) -> dict[str, Any]:
+        """Envio pela Z-API da LawChat com a mesma regra da Helena: sem resposta depois de enviado = talvez saiu, não
+        repete (antes virava "erro interno" e o mesmo aviso ia até 5 vezes para o grupo)."""
+        from app import grupo_alerta
+        from app.gestao.relatorio_diario import ErroZapi
+
+        try:
+            return await grupo_alerta.enviar(self._pool, destino, texto)
+        except ErroZapi as erro:
+            raise ErroHelenaApi("talvez_enviado" if erro.talvez_enviado else "indisponivel", f"Z-API: {erro}") from erro
 
     async def _enfileirar_no_grupo(self, id_acao: Any, id_grupo: str, texto: str, evento: str) -> None:
         await self._pool.execute(
@@ -832,7 +853,7 @@ class Executor:
             from app import grupo_alerta
 
             try:
-                enviado = await grupo_alerta.enviar(self._pool, dados["grupo"], dados["texto"])
+                enviado = await self._enviar_pela_zapi(dados["grupo"], dados["texto"])
             except grupo_alerta.SemZapi as erro:
                 raise ErroDeCadastro(f"grupo de alerta: {erro}") from erro
             return {"id_mensagem": enviado.get("messageId") or enviado.get("zaapId"), "para": "Grupo de alerta", "via": "zapi"}
@@ -1074,7 +1095,10 @@ class Executor:
         id_mensagem = await contexto["helena"].enviar_no_atendimento(
             lead["id_sessao_helena"], texto=dados.get("texto"), url_arquivo=dados.get("url_arquivo"), id_canal=lead["id_canal_helena"])
         if dados.get("id_turno_ia"):
-            await self._gravar_parte_da_ia(contexto, lead, dados, id_mensagem)
+            try:
+                await self._gravar_parte_da_ia(contexto, lead, dados, id_mensagem)
+            except Exception:                            # a mensagem já saiu: falhar aqui faria a ação mandar de novo
+                log.exception("a parte saiu, mas não foi gravada como fala da IA (turno %s)", dados["id_turno_ia"])
         return {"id_mensagem": id_mensagem}
 
     async def _gravar_parte_da_ia(self, contexto: dict[str, Any], lead: dict[str, Any], dados: dict[str, Any],
@@ -2039,8 +2063,11 @@ class Executor:
         chave = "lembrete_abriu" if leitura.abertura == "abriu_sem_assinar" else "lembrete"
         await contexto["helena"].enviar_no_atendimento(lead["id_sessao_helena"], texto=cdados.texto(config, chave, link=contrato["link"]),
                                                        id_canal=lead["id_canal_helena"])
-        await self._nota_da_consulta(contexto, lead, f"{lead['id']}:assinatura:{contrato['id']}:consulta:{dados.get('_id_acao')}",
-                                     leitura, "", "A IA mandou um lembrete com o link.")
+        try:
+            await self._nota_da_consulta(contexto, lead, f"{lead['id']}:assinatura:{contrato['id']}:consulta:{dados.get('_id_acao')}",
+                                         leitura, "", "A IA mandou um lembrete com o link.")
+        except Exception:                                # o lembrete já saiu: falhar aqui mandaria o lembrete de novo
+            log.exception("falha ao pôr a nota do lembrete do lead %s na fila", lead["id"])
         return {"lembrete": "enviado", "texto": chave, **para_ia}
 
 
@@ -2055,6 +2082,7 @@ def _pdf_guardado(url: str | None) -> bool:
     return bool(url) and "/contratos/" in str(url) and "zapsign" not in str(url).lower()
 # Ações que mandam mensagem a alguém: envio sem confirmação (timeout de leitura) não é repetido.
 ENVIAM_MENSAGEM = {"enviar_mensagem", "reenviar_link", "lembrar_assinatura", "notificar", "alertar_lawchat", "alertar_dono"}
+AVISOS_DA_EQUIPE = {"notificar", "alertar_lawchat", "alertar_dono"}      # não vão ao lead: sem a nota "a mensagem ao lead..."
 
 
 class ErroDeCadastro(Exception):

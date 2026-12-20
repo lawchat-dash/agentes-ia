@@ -99,3 +99,87 @@ async def test_acoes_rodam_na_ordem_em_que_foram_pedidas(fila, monkeypatch):
         esperado.insert(0, await por("nota", {"texto": str(i)}, f"{-i - 1} minutes"))
     await executor.rodar_uma_vez()
     assert feitas == esperado
+
+
+# ------------------------------------------------------------------ a mesma mensagem não sai duas vezes
+async def test_502_no_envio_ao_lead_nao_e_repetido(fila):
+    """502/504 vêm do proxy: a Helena pode ter aceitado. O envio do turno já não repetia; o da fila repetia 5 vezes."""
+    pool, b, por, ver = fila
+    executor, pedidos = _executor(pool, lambda p: httpx.Response(502))
+    acao = await por("enviar_mensagem", {"texto": "link do contrato"})
+    await executor.rodar_uma_vez()
+    linha = await ver(acao)
+    assert linha["situacao"] == "falhou" and "talvez_enviado" in linha["erro"]
+    assert await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'nota'", b["lead"]) == 1
+    assert len(pedidos) == 1
+
+
+async def test_500_no_envio_continua_sendo_repetido(fila):
+    pool, _b, por, ver = fila
+    executor, _ = _executor(pool, lambda p: httpx.Response(500))
+    acao = await por("enviar_mensagem", {"texto": "oi"})
+    await executor.rodar_uma_vez()
+    linha = await ver(acao)
+    assert linha["situacao"] == "pendente" and "envio_iniciado" not in json.loads(linha["dados"])
+
+
+async def test_servidor_caiu_no_meio_do_envio_nao_manda_de_novo(fila, monkeypatch):
+    pool, b, por, ver = fila
+    executor, pedidos = _executor(pool, _ok)
+    acao = await por("enviar_mensagem", {"texto": "Seu contrato está pronto"})
+    original = pool.execute
+
+    async def execute(sql, *args, **kw):                 # a mensagem saiu e o banco caiu antes do 'feita'
+        if "situacao = 'feita'" in sql:
+            raise TimeoutError("banco fora")
+        return await original(sql, *args, **kw)
+    monkeypatch.setattr(executor, "_pool", type("P", (), {"execute": staticmethod(execute), "fetch": pool.fetch,
+                                                         "fetchval": pool.fetchval, "fetchrow": pool.fetchrow})())
+    await executor.rodar_uma_vez()
+    monkeypatch.setattr(executor, "_pool", pool)
+    assert (await ver(acao))["situacao"] == "executando" and len(pedidos) == 1
+    await pool.execute("update agentesia_acoes set travada_ate = now() - interval '1 second' where id = $1", acao)
+    await executor.rodar_uma_vez()
+    assert (await ver(acao))["situacao"] == "falhou"
+    assert len([p for p in pedidos if p[1].endswith("/message")]) == 1         # uma mensagem só
+    assert await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and chave_unica like '%talvez_enviado'",
+                               b["lead"]) == 1                                  # e a equipe confere
+
+
+async def test_acao_presa_que_nao_comecou_o_envio_sai_normal(fila):
+    pool, _b, por, ver = fila
+    executor, pedidos = _executor(pool, _ok)
+    acao = await por("enviar_mensagem", {"texto": "oi"}, situacao="executando", travada="-1 seconds")
+    await executor.rodar_uma_vez()
+    assert (await ver(acao))["situacao"] == "feita" and len(pedidos) == 1
+
+
+async def test_falha_ao_gravar_a_parte_reenviada_nao_manda_a_parte_de_novo(fila, monkeypatch):
+    pool, _b, por, ver = fila
+    executor, pedidos = _executor(pool, _ok)
+
+    async def quebra(*a, **k):
+        raise TimeoutError("banco ocupado")
+    monkeypatch.setattr(executor, "_gravar_parte_da_ia", quebra)
+    acao = await por("enviar_mensagem", {"texto": "Olá", "id_turno_ia": str(uuid.uuid4())})
+    await executor.rodar_uma_vez()
+    assert (await ver(acao))["situacao"] == "feita" and len(pedidos) == 1
+
+
+@pytest.mark.parametrize("falha, situacao", [(httpx.ReadTimeout, "falhou"), (httpx.ConnectTimeout, "pendente")])
+async def test_aviso_no_grupo_pela_zapi_sem_resposta_nao_repete(fila, monkeypatch, falha, situacao):
+    from app import grupo_alerta
+    from app.gestao.relatorio_diario import ZApi
+    pool, b, por, ver = fila
+    executor, _ = _executor(pool, _ok)
+
+    def rede(pedido):
+        raise falha("demorou", request=pedido)
+
+    async def cliente(_pool, _http=None):
+        return ZApi("inst", "tok", http=httpx.AsyncClient(transport=httpx.MockTransport(rede)))
+    monkeypatch.setattr(grupo_alerta, "cliente", cliente)
+    acao = await por("notificar", {"via": "grupo", "grupo": "g1", "texto": "aviso", "evento": "contrato_assinado"})
+    await executor.rodar_uma_vez()
+    assert (await ver(acao))["situacao"] == situacao
+    assert await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'nota'", b["lead"]) == 0

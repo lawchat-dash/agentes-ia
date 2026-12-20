@@ -64,7 +64,7 @@ HTTP_DE_TESTE: httpx.AsyncClient | None = None     # os testes trocam por um cli
 
 
 class ErroZapi(Exception):
-    pass
+    talvez_enviado = False           # o pedido pode ter chegado à Z-API (caiu na resposta): repetir mandaria duas vezes
 
 
 class ZApi:
@@ -80,7 +80,9 @@ class ZApi:
         try:
             resposta = await cliente.request(metodo, self.base + caminho, headers=self.headers, timeout=20, **kw)
         except httpx.HTTPError as erro:
-            raise ErroZapi(f"a Z-API não respondeu ({type(erro).__name__})") from erro
+            falha = ErroZapi(f"a Z-API não respondeu ({type(erro).__name__})")
+            falha.talvez_enviado = not isinstance(erro, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
+            raise falha from erro
         finally:
             if self.http is None:
                 await cliente.aclose()
@@ -88,7 +90,9 @@ class ZApi:
             texto = resposta.text[:200]
             if "client-token" in texto.lower():
                 raise ErroZapi("a conta da Z-API pede o Client-Token (Segurança > Token de segurança da conta)")
-            raise ErroZapi(f"HTTP {resposta.status_code}: {texto}")
+            falha = ErroZapi(f"HTTP {resposta.status_code}: {texto}")
+            falha.talvez_enviado = resposta.status_code in (502, 504)
+            raise falha
         try:
             return resposta.json()
         except ValueError:
