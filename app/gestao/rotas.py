@@ -299,6 +299,13 @@ async def entrar(dados: Entrar, pedido: Request, resposta: Response) -> dict[str
     if dados.superadmin and usuario["papel"] not in PAPEIS_LAWCHAT:
         _anotar_falha_login(chaves)
         raise HTTPException(403, "Este acesso é só da equipe LawChat. Quem é de escritório entra pela conta.")
+    if usuario["papel"] not in PAPEIS_LAWCHAT:
+        # Conta cancelada ou suspensa: a mesma recusa do login por código e da entrada pela LawChat (12/12).
+        situacao = await repo.pool.fetchval("select situacao from agentesia_escritorios where id = $1::uuid",
+                                            usuario["id_escritorio"])
+        if situacao != "ativo":
+            from app.gestao.login_codigo import CONTA_CANCELADA, SEM_ESCRITORIO
+            raise HTTPException(403, CONTA_CANCELADA if situacao == "encerrado" else SEM_ESCRITORIO)
     for chave in chaves:
         _FALHAS_LOGIN.pop(chave, None)
     _gravar_sessao(pedido, resposta, usuario["id"])
