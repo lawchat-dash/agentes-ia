@@ -223,6 +223,10 @@
 /* fixo e fora da página (portal no body): flutua por cima da Central sem mudar a largura dela */
 .aov-pop-lado { position: fixed; width: min(380px, calc(100vw - 100px)); max-height: calc(100dvh - 16px); z-index: 1000; background: var(--surface); border: 1px solid var(--line);
   border-radius: 16px; box-shadow: var(--sombra-lg); display: flex; flex-direction: column; overflow: hidden; }
+.aov-pop-lado.encaixado { box-shadow: 0 2px 10px rgba(12, 24, 17, .06); }
+.aov-encaixe { flex: none; width: 0; transition: width .26s cubic-bezier(.22, 1, .36, 1); }
+.aov-encaixe.aberto { width: 398px; }            /* 380 do painel + a folga dos dois lados */
+@media (prefers-reduced-motion: reduce) { .aov-encaixe { transition: none; } }
 .aov-pop-lado-topo { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 14px; }
 .aov-pop-lado-topo b { flex: 1; font-size: 15px; }
 .aov-pop-lado-topo .aov-vivo { padding: 0; }
@@ -379,8 +383,8 @@
 
 /* Cartão do lead no pop-up (dono, 19/12: cartões arredondados). No pop-up, a cor da etapa é a da etiqueta dela no CRM:
    funil, anel e etiqueta combinam. */
-.aov-pop-lado .e-sdr { --e: #2f6fd0; } .aov-pop-lado .e-closer { --e: #8e44ad; } .aov-pop-lado .e-contratos { --e: #d9731a; }
-.aov-pop-lado .e-assinatura { --e: #b98a0c; } .aov-pop-lado .e-analise { --e: #0e7c86; }
+:is(.aov-pop-lado, .tr-cartao) .e-sdr { --e: #2f6fd0; } :is(.aov-pop-lado, .tr-cartao) .e-closer { --e: #8e44ad; } :is(.aov-pop-lado, .tr-cartao) .e-contratos { --e: #d9731a; }
+:is(.aov-pop-lado, .tr-cartao) .e-assinatura { --e: #b98a0c; } :is(.aov-pop-lado, .tr-cartao) .e-analise { --e: #0e7c86; }
 .aov-mon-lista { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--surface-2); scrollbar-width: thin; }
 .aov-cartao { flex: none; display: flex; flex-direction: column; gap: 9px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
   content-visibility: auto; contain-intrinsic-size: auto 128px; transition: border-color .15s, box-shadow .15s; }

@@ -1,4 +1,4 @@
-"""Superadmin › Tempo real (dono, 19/12): os leads com quem a IA está conversando NESTE momento, por escritório e agente,
+"""Tempo real (dono, 19/12): os leads com quem a IA está conversando NESTE momento, por escritório e agente,
 e o que ela está fazendo com cada um. Só leitura; nada muda no motor: tudo sai do que ele já grava.
 
 Fases (a primeira que valer):
@@ -10,6 +10,7 @@ Fases (a primeira que valer):
   erro        o último turno falhou (também some em 3 minutos)
 
 GET /api/admin/tempo-real             leads ao vivo + agentes ligados (a tela repete a cada 2 s)
+GET /api/ao-vivo/tempo-real           o mesmo, só da conta da sessão (app/gestao/rotas_ao_vivo.py, plano Ouro para cima)
 GET /api/admin/tempo-real/{id_lead}   conversa do lead e as partes que ainda vão sair
 """
 
@@ -128,10 +129,21 @@ async def _agentes(pool: Any) -> list[dict[str, Any]]:
              "produto_visual": visual.get(str(a["id"]))} for a in linhas]
 
 
+async def agora(pool: Any) -> dict[str, Any]:
+    """Uma leitura só para todo mundo (equipe LawChat e escritórios com a tela aberta)."""
+    return await _CACHE.obter("agora", lambda: _agora(pool))
+
+
+async def do_escritorio(pool: Any, id_escritorio: str) -> dict[str, Any]:
+    """O mapa de uma conta: só os leads e os agentes dela. Falha técnica de resposta fica só para a equipe LawChat."""
+    d = await agora(pool)
+    return {**d, "leads": [x for x in d["leads"] if x["id_escritorio"] == id_escritorio and x["fase"] != "erro"],
+            "agentes": [a for a in d["agentes"] if a["id_escritorio"] == id_escritorio]}
+
+
 @api.get("")
 async def tempo_real(pedido: Request, _: Contexto = Depends(ADMIN)) -> dict[str, Any]:
-    pool = _repo(pedido).pool
-    return await _CACHE.obter("agora", lambda: _agora(pool))
+    return await agora(_repo(pedido).pool)
 
 
 _TIPO_DA_EXTENSAO = {**dict.fromkeys(("ogg", "oga", "opus", "mp3", "m4a", "wav", "aac"), "audio"),

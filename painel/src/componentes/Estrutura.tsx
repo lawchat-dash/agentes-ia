@@ -188,7 +188,7 @@ export function Estrutura({ titulo, children }: { titulo: ReactNode; children: R
     if (escritorio) {
       itens.push({ para: "/", rotulo: "Painel Inicial", icone: <Home className="i" /> });
       // 17/12 (dono): o Ao vivo com a IA fica dentro do Atendimento (trilho escuro à esquerda da Central e Visão geral).
-      itens.push({ para: "/atendimento", rotulo: "Atendimento", icone: <Headset className="i" />, tambem: ["/atendimento/visao-geral"] });
+      itens.push({ para: "/atendimento", rotulo: "Atendimento", icone: <Headset className="i" />, tambem: ["/atendimento/tempo-real"] });
       itens.push({ para: "/crm/paineis", rotulo: "CRM", icone: <Workflow className="i" /> });
       if (podeGerir) itens.push({ para: "/relatorios/dashboard", rotulo: "Relatórios", icone: <BarChart3 className="i" /> });
       // Apps (selo NOVO): Meus agentes, Biblioteca e Ferramentas numa lista só (os agentes de IA ficam aqui dentro).

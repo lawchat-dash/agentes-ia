@@ -242,7 +242,7 @@ export function TelaAoVivo() {
   // Dentro do Atendimento (dono, 17/12): a barra auxiliar no topo e a tela rolando embaixo, como a Central.
   const casca = (filho: React.ReactNode) => (
     <div className="lc-tela-lawchat-cheia aov-central">
-      <TrilhoDaIA atual="visao" />
+      <TrilhoDaIA atual="tempo" />
       <div className="aov-visao-rolagem">{filho}</div>
     </div>
   );

@@ -6,6 +6,7 @@ Só leitura (select simples no pool; nada de SET de sessão).
 
 GET /api/ao-vivo?horas=24      leads do escritório da sessão com conversa nas últimas `horas`, com o progresso
 GET /api/ao-vivo/followup      leads concluídos ou com follow-up na fila: etapa, toque da cadência e o que falta
+GET /api/ao-vivo/tempo-real    mapa ao vivo da conta: com quem a IA fala agora e o que está fazendo (rotas_tempo_real)
 GET /api/ao-vivo/{id_lead}     conversa recente + checklist da etapa (a tela repete a cada 8 s)
 
 17/12 (dono): lead concluído por falta de interação (app/conclusao.py) sai do Ao vivo e aparece na aba Follow-up.
@@ -238,6 +239,7 @@ api = APIRouter(prefix="/api/ao-vivo")
 # O trilho, o pop-up e a Visão geral (e cada atendente com a tela aberta) pedem a mesma lista a cada poucos segundos:
 # ela fica 10 s em memória por escritório e período. Qualquer escrita no painel limpa (cache_curto.LimparAoEscrever).
 _CACHE_LISTA = CacheCurto(10)
+_PLANO = CacheCurto(60)              # a tela Tempo real pergunta a cada 2 s: o plano não precisa ir ao banco toda vez
 SEM_PLANO = "Ao vivo com a IA está disponível a partir do plano Ouro. Fale com a equipe LawChat para mudar de plano."
 
 
@@ -263,6 +265,15 @@ async def followup_escritorio(pedido: Request, ctx: Contexto = Depends(TODOS)) -
         return {"liberado": False, "aviso": SEM_PLANO, "leads": [], "contagem": {}, "limite": LIMITE, "agora": agora().isoformat()}
     esc = ctx.escritorio()
     return await _CACHE_LISTA.obter((esc, "followup"), lambda: _followup(pool, esc))
+
+
+@api.get("/tempo-real")
+async def tempo_real_escritorio(pedido: Request, ctx: Contexto = Depends(TODOS)) -> dict[str, Any]:
+    from app.gestao import rotas_tempo_real
+    pool = _repo(pedido).pool
+    if not await _PLANO.obter(ctx.escritorio(), lambda: _liberado(pool, ctx.escritorio())):
+        return {"liberado": False, "aviso": SEM_PLANO, "leads": [], "agentes": [], "fica_s": rotas_tempo_real.FICA_S}
+    return {"liberado": True, **await rotas_tempo_real.do_escritorio(pool, ctx.escritorio())}
 
 
 @api.get("/{id_lead}")

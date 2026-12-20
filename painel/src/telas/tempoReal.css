@@ -47,6 +47,32 @@
 @keyframes tr-corre { from { stroke-dashoffset: 16.1; } to { stroke-dashoffset: 0; } }
 @keyframes tr-respira { 50% { stroke-opacity: .35; } }
 
+/* Tempo real da conta, dentro do Atendimento: ao lado do trilho */
+.tr-conta { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 8px; }
+.tr-livre { margin-top: 2px; color: var(--ink-3) !important; }
+/* mini cartão preso à bolinha do lead */
+.tr-cartao { position: absolute; z-index: 4; cursor: default; user-select: text; animation: tr-entra .2s cubic-bezier(.22, 1, .36, 1); }
+.tr-cartao .aov-cartao { box-shadow: 0 14px 40px rgba(12, 24, 17, .2); content-visibility: visible; }
+.tr-mini-x { position: absolute; z-index: 1; right: -9px; top: -9px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); box-shadow: 0 2px 8px rgba(12, 24, 17, .14); }
+.tr-mini-x:hover { color: var(--ink); border-color: var(--line-2); }
+.tr-mini-fase { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tr-mini-fase i { width: 8px; height: 8px; border-radius: 50%; background: var(--f); }
+.tr-mini-espelho { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); } .tr-mini-espelho b { font-weight: 600; color: var(--ink); }
+.tr-mini-fala { margin: 0; padding: 7px 9px; box-sizing: border-box; border-radius: 9px; background: var(--surface-2); font-size: 12.5px; line-height: 1.4; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.tr-mini-fala b { font-weight: 600; color: var(--ink); }
+/* o que a IA acabou de fazer, no canto de cima */
+.tr-feed { position: absolute; right: 14px; top: 12px; width: min(300px, calc(100% - 28px)); padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
+  box-shadow: 0 6px 18px rgba(12, 24, 17, .08); cursor: default; }
+.tr-feed.fechado { width: auto; }
+.aov-encaixe.aberto ~ .tr-conta .tr-feed { display: none; }      /* o painel ao lado já mostra a mesma lista */
+.tr-feed button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; border-radius: 10px; background: transparent; text-align: left; cursor: pointer; color: var(--ink-2); }
+.tr-feed button:hover { background: var(--surface-2); }
+.tr-feed-topo b { flex: 1; font-size: 13px; font-weight: 600; color: var(--ink); } .tr-feed-topo svg:last-child { transition: transform .2s; } .tr-feed:not(.fechado) .tr-feed-topo svg:last-child { transform: rotate(180deg); }
+.tr-feed-i { font-size: 12.5px; } .tr-feed-i span:nth-child(2) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-feed-i b { font-weight: 600; color: var(--ink); } .tr-feed-i small { flex: none; font-size: 11.5px; color: var(--ink-3); }
+@media (max-width: 720px) { .tr-feed { display: none; } }
+
 /* agente no centro */
 .tr-centro { position: absolute; left: 50%; transform: translate(-50%, -32px); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
 .tr-logo { padding: 3px; border-radius: 21px; background: var(--surface); box-shadow: 0 4px 14px rgba(12, 24, 17, .16); }

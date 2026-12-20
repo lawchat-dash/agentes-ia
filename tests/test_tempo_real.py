@@ -6,6 +6,7 @@ import uuid
 
 import pytest
 
+from app.gestao import rotas_ao_vivo
 from app.gestao import rotas_tempo_real as tr
 from tests.test_gestao import _entrar, ambiente  # noqa: F401  (fixture)
 
@@ -97,6 +98,17 @@ async def test_mapa_mostra_so_quem_a_ia_atende_agora(ambiente):  # noqa: F811
     meus = {x["id"]: x["fase"] for x in d["leads"] if x["id_escritorio"] == str(esc)}
     assert meus == {esperando: "esperando", pensando: "pensando", enviando: "enviando", respondeu: "respondeu"}
     assert "produto_visual" in next(a for a in d["agentes"] if a["id"] == str(agente))
+
+    # a conta vê só o mapa dela, sem falha técnica; outra conta não vê nada daqui
+    cliente._transport.app.include_router(rotas_ao_vivo.api)
+    com_erro, _ = await lead("Com erro", turno="erro", inicio=20, fim=10)
+    outra = await pool.fetchval("insert into agentesia_escritorios (nome) values ('Outra conta') returning id")
+    da_conta = (await cliente.get("/api/ao-vivo/tempo-real", headers={"x-escritorio": str(esc)})).json()
+    assert da_conta["liberado"] and {x["id"] for x in da_conta["leads"]} == {esperando, pensando, enviando, respondeu}
+    assert [a["id"] for a in da_conta["agentes"]] == [str(agente)]
+    assert com_erro in {x["id"] for x in (await cliente.get("/api/admin/tempo-real")).json()["leads"]}
+    vazia = (await cliente.get("/api/ao-vivo/tempo-real", headers={"x-escritorio": str(outra)})).json()
+    assert vazia["leads"] == [] and vazia["agentes"] == []
 
     c = (await cliente.get(f"/api/admin/tempo-real/{enviando}")).json()
     assert (c["vivo"]["partes"], c["vivo"]["total_partes"]) == (1, 3)
