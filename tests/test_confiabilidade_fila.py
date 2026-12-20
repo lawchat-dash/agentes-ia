@@ -1,0 +1,101 @@
+"""Confiabilidade da fila de ações (auditoria de 20/12): reinício e falha do banco no meio da rodada, ordem das ações,
+mensagem que não pode sair duas vezes.
+
+Só roda com AGENTESIA_TESTE_PG_URL (node db/testes/servidor_local.mjs PORTA)."""
+
+import json
+import uuid
+
+import httpx
+import pytest
+
+from app.acoes import Executor
+from app.banco.postgres import RepositorioPostgres
+from app.canal.helena_conta import HelenaConta
+from tests.test_robustez_pg import URL, _base, _limpar_fila
+
+pytestmark = pytest.mark.skipif(not URL, reason="sem AGENTESIA_TESTE_PG_URL")
+
+
+@pytest.fixture
+async def fila():
+    repo = await RepositorioPostgres.conectar(URL, max_conexoes=1)
+    pool = repo._pool
+    await _limpar_fila(pool)
+    b = await _base(pool)
+
+    async def por(tipo, dados, criado="0 seconds", **campos):
+        return await pool.fetchval(
+            """insert into agentesia_acoes (id_escritorio, id_lead, tipo, chave_unica, dados, criado_em, situacao, travada_ate)
+               values ($1, $2, $3, $4, $5::jsonb, now() + $6::text::interval, $7, now() + $8::text::interval) returning id""",
+            b["esc"], b["lead"], tipo, uuid.uuid4().hex, json.dumps(dados), criado, campos.get("situacao", "pendente"),
+            campos.get("travada"))
+
+    async def ver(id_acao):
+        return await pool.fetchrow("select * from agentesia_acoes where id = $1", id_acao)
+    try:
+        yield pool, b, por, ver
+    finally:
+        await _limpar_fila(pool)
+        await repo.fechar()
+
+
+def _executor(pool, responder):
+    pedidos = []
+
+    def rede(pedido):
+        pedidos.append((pedido.method, pedido.url.path, json.loads(pedido.content) if pedido.content else None))
+        return responder(pedido)
+    cliente = httpx.AsyncClient(transport=httpx.MockTransport(rede))
+    return Executor(pool, "https://api.helena.run", helena_por_token=lambda t, u: HelenaConta(t, u, cliente)), pedidos
+
+
+def _ok(_pedido):
+    return httpx.Response(200, json={"id": "m-" + uuid.uuid4().hex[:8]})
+
+
+async def test_banco_falhou_numa_acao_e_as_outras_reservadas_seguem(fila, monkeypatch):
+    pool, _b, por, ver = fila
+    executor, _ = _executor(pool, _ok)
+    ids = [await por("nota", {"texto": f"n{i}"}, f"{i - 9} seconds") for i in range(3)]
+    original = executor._executar
+
+    async def executar(acao):
+        if acao["id"] == ids[0]:
+            raise TimeoutError("banco ocupado ao gravar o resultado")
+        await original(acao)
+    monkeypatch.setattr(executor, "_executar", executar)
+    assert await executor.rodar_uma_vez() == 3
+    assert [(await ver(i))["situacao"] for i in ids] == ["executando", "feita", "feita"]
+
+
+async def test_desligar_no_meio_da_rodada_devolve_o_que_nao_comecou(fila, monkeypatch):
+    pool, _b, por, ver = fila
+    executor, _ = _executor(pool, _ok)
+    ids = [await por("nota", {"texto": f"n{i}"}, f"{i - 9} seconds") for i in range(3)]
+    original = executor._executar
+
+    async def executar(acao):
+        await original(acao)
+        executor.parar()                                 # o deploy chegou durante a 1ª ação
+    monkeypatch.setattr(executor, "_executar", executar)
+    await executor.rodar_uma_vez()
+    assert (await ver(ids[0]))["situacao"] == "feita"
+    for i in ids[1:]:
+        linha = await ver(i)
+        assert (linha["situacao"], linha["tentativas"]) == ("pendente", 0)     # o servidor novo pega na hora
+
+
+async def test_acoes_rodam_na_ordem_em_que_foram_pedidas(fila, monkeypatch):
+    pool, _b, por, _ver = fila
+    executor, _ = _executor(pool, _ok)
+    feitas = []
+
+    async def executar(acao):
+        feitas.append(acao["id"])
+    monkeypatch.setattr(executor, "_executar", executar)
+    esperado = []
+    for i in range(8):                                   # gravadas de trás para frente: a ordem física é a inversa
+        esperado.insert(0, await por("nota", {"texto": str(i)}, f"{-i - 1} minutes"))
+    await executor.rodar_uma_vez()
+    assert feitas == esperado

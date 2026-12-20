@@ -110,9 +110,30 @@ class Executor:
                  -- dele para saber se o card nasceu agora (14/12: a ordem era sorteio e a etiqueta SDR às vezes caía).
                  order by criado_em, (tipo = 'etiquetar') limit $1 for update skip locked)
                returning a.*""", limite)
-        for acao in reservadas:
-            await self._executar(dict(acao))
+        # O UPDATE devolve as linhas na ordem que o banco quiser (não na do ORDER BY de dentro): sem isto a etiqueta
+        # podia rodar antes do card e a 2ª parte de uma mensagem sair antes da 1ª.
+        fila = sorted(reservadas, key=lambda a: (a["criado_em"], a["tipo"] == "etiquetar", a["proxima_em"]))
+        for i, acao in enumerate(fila):
+            if self._parar.is_set():
+                # Desligando (deploy): o que ainda não começou volta já para a fila, sem gastar tentativa. Antes ficava
+                # 'executando' e o servidor novo só pegava 5 min depois.
+                await self._devolver(fila[i:])
+                break
+            try:
+                await self._executar(dict(acao))
+            except Exception:
+                # O banco falhou ao gravar o resultado desta ação: as outras reservadas seguem (antes ficavam presas em
+                # 'executando' por 5 min, com uma tentativa a menos).
+                log.exception("falha ao registrar o resultado da ação %s", acao["id"])
         return len(reservadas)
+
+    async def _devolver(self, acoes: list[Any]) -> None:
+        try:
+            await self._pool.execute(
+                """update agentesia_acoes set situacao = 'pendente', travada_ate = null, tentativas = greatest(0, tentativas - 1)
+                   where id = any($1::uuid[]) and situacao = 'executando'""", [a["id"] for a in acoes])
+        except Exception:                                # a trava de 5 min ainda solta estas ações
+            log.exception("falha ao devolver %d ação(ões) para a fila no desligamento", len(acoes))
 
     # ------------------------------------------------------------------ uma ação
     async def _executar(self, acao: dict[str, Any]) -> None:
