@@ -1125,7 +1125,7 @@
     e.limite = limiteDe(e.tipo);
     escolherRapido(e, "1h");
     if (e.limite && e.quando > e.limite) { e.quando = new Date(e.limite.getTime() - 10 * 60000); e.quando.setSeconds(0, 0); e.rapido = null; }
-    abrir("", (m) => desenharCompor(m, e));
+    abrir("", (m) => { m._atual = e; desenharCompor(m, e); });
   }
   function escolherRapido(e, k) {
     const x = new Date(); const as9 = () => x.setHours(9, 0, 0, 0);
@@ -1140,6 +1140,7 @@
     return !!e.midia && e.midia !== "subindo";
   }
   function desenharCompor(m, e) {
+    if (m._atual !== e) return;      // a janela foi fechada (ou já é outra): não desenha por cima
     const d = ctx.destino, t = e.tipo;
     const aceita = { audio: "audio/*", imagem: "image/*", video: "video/*", documento: ".pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,application/*" }[t];
     let campo = "";
@@ -1374,7 +1375,7 @@
     try {
       e.midia = await chamar("api/arquivo", arquivo, { bruto: true, headers: { "content-type": arquivo.type || "application/octet-stream", "x-nome": encodeURIComponent(nome || arquivo.name || "arquivo") } });
       if (e.midia.tipo && e.midia.tipo !== e.tipo && NOME[e.midia.tipo]) e.tipo = e.midia.tipo;
-    } catch (err) { e.midia = null; aviso(err.message, true); }
+    } catch (err) { e.midia = null; if (m._atual === e) aviso(err.message, true); }
     desenharCompor(m, e);
   }
   // O anexo (dono, 16/12): três blocos grandes (gravar, biblioteca, computador com arrastar e soltar) ou, escolhido,
@@ -1405,6 +1406,7 @@
     if (gravador) { gravador.stop(); return; }
     if (!navigator.mediaDevices?.getUserMedia) return aviso("Este navegador não grava áudio.", true);
     let fluxo; try { fluxo = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return aviso("Sem permissão para o microfone.", true); }
+    if (m._atual !== e) return fluxo.getTracks().forEach((x) => x.stop());      // fechou antes de liberar o microfone
     const pedacos = [], inicio = Date.now();
     gravador = new MediaRecorder(fluxo);
     gravador.ondataavailable = (ev) => ev.data.size && pedacos.push(ev.data);
@@ -1433,7 +1435,7 @@
     gravador.onstop = () => {
       cancelAnimationFrame(quadro); fluxo.getTracks().forEach((x) => x.stop()); if (contexto) contexto.close();
       const tipo = gravador.mimeType || "audio/webm"; gravador = null;
-      if (descartar) return desenharCompor(m, e);
+      if (descartar || m._atual !== e) return desenharCompor(m, e);      // fechar a janela também descarta
       subir(m, e, new Blob(pedacos, { type: tipo }), `audio-gravado.${tipo.includes("mp4") ? "m4a" : tipo.includes("ogg") ? "ogg" : "webm"}`);
     };
     caixa.querySelector("#ax-parar").onclick = () => gravador && gravador.stop();
@@ -1450,7 +1452,8 @@
     try {
       const r = await chamar("api/agendar", { quando: e.quando.toISOString(), conteudo: c });
       const q = new Date(r.item.agendada_para);
-      fechar(); aviso(`Agendado para ${quandoTxt(q)}${r.nota ? " · nota no atendimento" : ""}`);
+      if (m._atual === e) fechar();
+      aviso(`Agendado para ${quandoTxt(q)}${r.nota ? " · nota no atendimento" : ""}`);
       aba = "agendados"; await recarregar();
     } catch (err) { e.enviando = false; desenharCompor(m, e); aviso(err.message, true); }
   }
@@ -1663,11 +1666,11 @@
 
   // ---------------------------------------------------------------------------------------------- modal
   function abrir(html, ligar) {
-    modal.innerHTML = html; ov.hidden = false;
+    modal._atual = null; modal.innerHTML = html; ov.hidden = false;
     modal.querySelectorAll("[data-fechar]").forEach((b) => b.onclick = fechar);
     ligar && ligar(modal);
   }
-  function fechar() { if (gravador) { try { gravador.stop(); } catch { /* já parou */ } } ov.hidden = true; modal.innerHTML = ""; }
+  function fechar() { modal._atual = null; if (gravador) { try { gravador.stop(); } catch { /* já parou */ } } ov.hidden = true; modal.innerHTML = ""; }
   ov.addEventListener("click", (e) => { if (e.target === ov) fechar(); });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && !ov.hidden) fechar(); });
   function confirmar(titulo, texto, rotulo, acao) {
