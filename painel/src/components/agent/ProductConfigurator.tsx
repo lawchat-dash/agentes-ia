@@ -808,7 +808,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
         : a))
       : pipelineAgentsRef.current;
     return {
-      name, selectedWhatsapp, selectedModel, temperature, responseDelay, humanPause, schedule24,
+      name, selectedWhatsapp, selectedModel, temperature, responseDelay, humanPause, schedule24, charsMsg,
       pipelineAgents: agentes, faqItems, objectionItems, knowledgeItems, integrations,
       generalRules, dadosEscritorio, honorariosTexto, fieldValues, appliedValues,
       followupLigado, fuHoras, activateNow,
@@ -849,6 +849,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
     if (Array.isArray(d.temperature)) setTemperature(d.temperature);
     if (typeof d.responseDelay === "number") setResponseDelay(d.responseDelay);
     if (typeof d.humanPause === "number") setHumanPause(d.humanPause);
+    if (typeof d.charsMsg === "number") setCharsMsg(d.charsMsg);
     if (typeof d.schedule24 === "boolean") setSchedule24(d.schedule24);
     if (Array.isArray(d.pipelineAgents) && d.pipelineAgents.length) {
       pipelineAgentsRef.current = d.pipelineAgents;
