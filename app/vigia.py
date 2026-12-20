@@ -461,9 +461,10 @@ async def webhooks_ligados(pool: Any, *, helena_por_token: Any = None, url_helen
 # 'lead_sem_resposta' para a equipe LawChat (central por WhatsApp). AGENTESIA_SEM_RESPOSTA_MIN=0 desliga.
 # 20/12: o turno que deu erro já tinha tirado as mensagens da fila, então a varredura marcava a resposta e o turno não
 # achava nada para responder. Agora as mensagens presas num turno com erro voltam para a fila junto com a marca. E a
-# tentativa que caiu por falta de crédito, chave ou limite do provedor não gasta as 3: a queda de 18/12 durou 4 h.
+# tentativa que caiu por falta de crédito ou chave recusada não gasta as 3: a queda de 18/12 durou 4 h. O limite de uso
+# (429) passa em segundos e pode vir depois de o extrator já ter sido pago: gasta tentativa e não segura as outras contas.
 TENTATIVAS_DE_RETOMADA = 3
-FALHAS_DA_CONTA_DA_IA = "(sem_credito|chave_recusada|limite_de_uso)"
+FALHAS_DA_CONTA_DA_IA = "(sem_credito|chave_recusada)"
 
 
 async def lead_sem_resposta(pool: Any, *, minutos: float | None = None, limite: int | None = None) -> int:
