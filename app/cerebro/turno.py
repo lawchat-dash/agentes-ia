@@ -2593,7 +2593,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # 20/12 (c49c07c0, 5e0389be, 50134432, 8bb0e820, a666271c): "Estamos gerando o seu contrato.", "Agora me passa
             # o seu bairro?" e o pedido do sistema ("Para finalizar seu contrato, preciso confirmar...") saíam juntos. O
             # pedido é do sistema, uma vez só; aqui vai só o motivo.
-            saida.mensagens = formatador.formatar([{"tipo": "texto", "texto":
+            # Sim com uma pergunta junto ("Onde fica o escritório?"): a resposta da IA à pergunta fica.
+            resposta_a_duvida = _so_frases_sem_pergunta(_sem_frases(
+                saida.mensagens, lambda f: bool(re.search(r"\bcontrato\b|\bgerando\b|\bgerar\b", normalizar_texto(f))))) \
+                if any("?" in f for f in _falas_ao_resumo(entrada.novas)) else []
+            saida.mensagens = resposta_a_duvida + formatador.formatar([{"tipo": "texto", "texto":
                                                     _motivo_do_dado_errado(erros_contrato[0].campo, saida.fatos_depois)
                                                     or TEXTO_FALTA_UM_DETALHE}])
     if etapa == "assinatura" and not saida.intencoes.get("diz_que_assinou") and _DIZ_QUE_ASSINOU.search(
@@ -9684,10 +9688,18 @@ _CIDADE_E_UF = re.compile(r"^\s*([A-Za-zÀ-ÿ' ]{3,40}?)\s*[.,/\-]\s*([A-Za-z]{2
 
 _NAO_E_BAIRRO = re.compile(r"^(?:sim|nao|ok|certo|isso|oi|ola|ja|bom dia|boa tarde|boa noite|pera\w*|um momento|obrigad\w*|eu|"
                            r"rua|avenida|av|travessa|cep|cpf|rg)\b|\b(?:sei|falei|mandei|passei|disse|informei|esta ai|ta ai|"
-                           r"lembro|depois|contrato|moro|mora)\b")
+                           r"lembro|depois|contrato|moro|mora)\b|"
+                           # Revisão 20/12: "Só um minuto", "Vou ver", "Tá bom" e "Solteiro" viravam o bairro do contrato.
+                           r"^(?:so|um|uma|espera|aguard\w*|calma|vou|blz|beleza|ta|tudo|deixa|to|tou|estou|que|qual|quero|"
+                           r"pode|amanha|agora|hoje|ainda|pronto|mando|te|me|acho|tenho|entendi|por que|porque|pra|para|"
+                           r"solteir[oa]|casad[oa]|divorciad[oa]|viuv[oa]|desisto|nenhum)\b|"
+                           r"^(?:boa|certinho|isso|interior|casa(?: \d+)?)$|\b(?:eu|voces?|vcs?|estou|minuto|momento)\b")
 _E_VIA = re.compile(r"(?i)^(?:rua|r\.|av\.?|avenida|travessa|tv\.?|alameda|estrada|rodovia|pra[çc]a|beco|largo|servid[ãa]o|"
                     r"quadra|viela|caminho|linha|s[íi]tio|ch[áa]cara|fazenda|passagem|via)(?!\w)")
 _COMECO_DE_BAIRRO = frozenset("vila vl jardim jd parque pq residencial conjunto cj setor cdhu nucleo loteamento cohab".split())
+# O número que é parte do endereço ("Quadra 10 conjunto 5", "Rodovia BR 101", "Rua Projetada 3") não é o da casa.
+_NUMERO_E_DA_RUA = re.compile(r"\b(?:quadra|qd|conjunto|cj|lote|lt|bloco|bl|br|km|rua|avenida|travessa|projetada|linha|"
+                              r"setor|etapa|[a-z]{2} \d{3})$")
 _PREPOSICAO_DE_RUA = frozenset("de da do das dos e".split())
 
 
@@ -9698,7 +9710,7 @@ def _rua_limpa(rua: str, bairro: str, numero: str) -> str:
     normais = [normalizar_texto(p) for p in palavras]
     do_bairro = normalizar_texto(bairro).split()
     corte = len(palavras)
-    if "bairro" in normais[2:]:
+    if "bairro" in normais[2:] and normais[normais.index("bairro", 2) - 1] not in _PREPOSICAO_DE_RUA:
         corte = normais.index("bairro", 2)
     else:
         for k in range(len(do_bairro)):
@@ -9712,8 +9724,9 @@ def _rua_limpa(rua: str, bairro: str, numero: str) -> str:
     ficam = " ".join(palavras[:corte]).rstrip(" ,-")
     com_numero = re.match(r"(?i)^(.*\S)\s*,?\s+(?:n[º°o.]*\s*|n[úu]mero\s+)?(\d+\w?)$", ficam)
     if com_numero and com_numero.group(2).lower() == numero.lower().replace(" ", "") \
-            and len(com_numero.group(1).rstrip(" ,").split()) >= 2:
-        ficam = com_numero.group(1).rstrip(" ,")
+            and not _NUMERO_E_DA_RUA.search(normalizar_texto(com_numero.group(1))):
+        sem_numero = re.sub(r"(?i)[\s,]+(?:n[º°o.]*|n[úu]mero)$", "", com_numero.group(1)).rstrip(" ,")
+        ficam = sem_numero if len(sem_numero.split()) >= 2 else ficam
     return ficam if len(ficam.split()) >= 2 else rua
 
 
@@ -9741,14 +9754,14 @@ def _dados_do_contrato_no_lugar(entrada: Entrada, saida: Saida) -> None:
         _desfaz_do_lead(entrada, saida, "cidade")
     if re.search(r"\bbairro\b", pedido) and not fatos.get("bairro") \
             and not re.search(r"\b(?:rua|cep|cidade|numero|complemento|endereco)\b", pedido):
-        for texto in (str(t or "").strip() for t in entrada.novas):
+        for texto in (linha.strip() for t in entrada.novas for linha in str(t or "").split("\n")):
             normal = normalizar_texto(texto)
             if re.search(r"\bnao (?:tem|existe|tenho) bairro\b|\bbairro nao existe\b|^(?:e )?(?:na )?zona rural$", normal):
                 grava("bairro", "Zona rural", texto)
                 break
             valor = re.sub(r"(?i)^(?:(?:o |[ée] |meu |no )*bairro\s*(?:[ée]\s|:)?\s*|[ée] |no |na )", "", texto).strip(" .,")
             normal = normalizar_texto(valor)
-            if not normal or "?" in texto or "[" in texto or len(normal.split()) > 6 or re.search(r"\d{4}", normal) \
+            if not normal or re.search(r"[?@\[]", texto) or len(normal.split()) > 6 or re.search(r"\d{4}", normal) \
                     or _NAO_E_BAIRRO.search(normal):
                 continue
             grava("bairro", valor, texto)
@@ -10390,6 +10403,10 @@ def _resposta_vazia(mensagens: list[dict[str, Any]], fatos: dict[str, Any]) -> b
 
 _VAI_PERGUNTAR = re.compile(r"\bpreciso (?:entender|saber|confirmar) (?:so |melhor |mais |alguns |algumas |direitinho |um pouco )|"
                             r"\bvou te fazer (?:so )?(?:umas|algumas) pergunt")
+# Já disse o que quer saber, sem "?" ("só preciso saber mais ou menos quando foi o seu acidente", "me conta como foi"), ou
+# vai consultar a equipe: outra pergunta em cima sairia repetida (revisão de 20/12).
+_JA_DISSE_O_QUE_PRECISA = re.compile(r"\bpreciso (?:saber|confirmar)\b.{0,30}?\b(?:se|quando|qual|quem|onde|quanto|ano|mes|data)\b|"
+                                     r"\bcont[ae]\b|\bcom a equipe\b|\bte retorno\b")
 
 
 def _promete_e_nao_pergunta(entrada: Entrada, mensagens: list[dict[str, Any]]) -> bool:
@@ -10399,6 +10416,8 @@ def _promete_e_nao_pergunta(entrada: Entrada, mensagens: list[dict[str, Any]]) -
             or _resposta_pede_algo(mensagens):
         return False
     texto = normalizar_texto(" ".join(str(m.get("texto") or "") for m in mensagens))
+    if _JA_DISSE_O_QUE_PRECISA.search(texto):
+        return False
     return bool(_VAI_PERGUNTAR.search(texto) or _anuncio_de_novo(entrada))
 
 
@@ -12231,6 +12250,10 @@ _JOINHA = re.compile(r"\bjoinha\b|\bpolegar (?:para cima|levantado)\b|\bsinal de
 _SO_EMOJI_DE_SIM = re.compile("^[\\s👍👌✅🤝\U0001F3FB-\U0001F3FF\ufe0f]*[👍👌✅][\\s👍👌✅🤝\U0001F3FB-\U0001F3FF\ufe0f]*$")
 
 
+_SO_CUMPRIMENTO = re.compile(r"^(?:oi+|ola|bom dia|boa tarde|boa noite|obrigad[oa]|muito obrigad[oa]|amem|deus abencoe)"
+                            r"(?: (?:doutora?|dra?|moca|a todos|voces?|vcs?))*$")
+
+
 def _falas_ao_resumo(novas: list[str]) -> list[str]:
     """O que o lead respondeu ao resumo, sem a descrição das imagens: "Sim" + duas fotos não valia como sim, porque a
     descrição da foto tem "não" (Sousa & Costa c49c07c0, 20/12). Joinha, em emoji ou foto, é sim (Gasparotto be4cda00)."""
@@ -12259,8 +12282,12 @@ def _confirma_no_lote(novas: list[str]) -> bool:
         return False
     if _confirma_o_resumo(normalizar(textos[0])):
         return True
-    return any(_e_um_sim(normalizar(t)) for t in textos[1:]) and not any(
-        re.search(r"\d|@", t) or _RESSALVA.search(normalizar(t)) for t in textos)
+    # O sim depois de outra fala só vale se ela for pergunta ou cumprimento. Revisão 20/12: "Meu nome é Joel Souza Lima" +
+    # "Sim", "Espera um pouco" + "ok" e "Preciso falar com minha esposa" + "Ok" geravam o contrato.
+    sins = [_e_um_sim(normalizar(t)) for t in textos]
+    return any(sins) and all(sim or (("?" in t or _SO_CUMPRIMENTO.match(normalizar(t)))
+                                     and not re.search(r"\d|@", t) and not _RESSALVA.search(normalizar(t)))
+                             for sim, t in zip(sins, textos))
 
 
 def _dados_validos(entrada: Entrada, saida: Saida) -> dict[str, str]:
@@ -12329,7 +12356,7 @@ def _bloco_do_resumo(entrada: Entrada) -> str:
 _LINHA_DO_ENDERECO = re.compile(r"(?i)^\s*(?:endere[çc]o\s*:\s*)?(.+?/\s*[a-z]{2}\b.*)$")
 _PARTE_QUE_NAO_E_BAIRRO = re.compile(r"\b(?:quadra|qd|lote|lt|apto|apartamento|ap|bloco|bl|casa|fundos|complemento|cep|km|"
                                      r"numero|perto|proximo|ao lado|em frente|nao informad[oa]|edificio|condominio|sala|"
-                                     r"andar|torre)\b")
+                                     r"andar|torre|sobrado|esquina|pendente|sem bairro|sem complemento)\b")
 
 
 def _endereco_do_resumo(bloco: str) -> dict[str, str]:

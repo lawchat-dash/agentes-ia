@@ -123,8 +123,8 @@ def limpar(texto: str) -> str:
     texto = re.sub(r"\b(a partir d[eo]s? |idade m[ií]nima (?:é |de |e )?(?:de )?)64 anos\b", r"\g<1>65 anos", texto, flags=re.I)
     texto = link_sem_espacos(texto)
     # 20/12 (Fernando 194ba0f9): "CNPJ:" vazio para quem temia golpe. Linha de cadastro sem valor sai (valor na linha de
-    # baixo, como o link depois de "Site oficial:", fica).
-    texto = re.sub(r"(?mi)^[^\w\n]*(?:CNPJ|OAB|Telefone|E-?mail|Site(?: oficial)?|Instagram)[ \t]*:[ \t*]*\n"
+    # baixo fica). Só CNPJ e OAB: "E-mail:" e "Telefone:" vazios são a lista do que o lead tem de mandar.
+    texto = re.sub(r"(?mi)^[^\w\n]*(?:CNPJ|OAB)[ \t]*:[ \t*]*\n"
                    r"(?=[ \t]*[^\s\dh@])", "", texto)
     # 14/12 (Fernando 6063cb6f, b63184ea): "o BPC só paga se o benefício for aprovado"; quem só paga é o lead.
     texto = re.sub(r"\b([oO]) BPC só paga se (?:o benefício )?for aprovado",

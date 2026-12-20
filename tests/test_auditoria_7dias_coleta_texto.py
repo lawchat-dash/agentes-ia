@@ -338,3 +338,59 @@ def test_promessa_de_pergunta_sem_pergunta():
     de_novo = _ent([anuncio], [_lead(anuncio), _ia(data)], etapa="sdr")
     assert turno._promete_e_nao_pergunta(de_novo, _t("Sinto muito pelo que aconteceu."))
     assert turno._anuncio_de_novo(de_novo) == data
+
+
+# ---------------------------------------------------------------- revisão do conserto (20/12)
+@pytest.mark.parametrize("novas", [
+    ["Meu nome é Joel Souza Lima", "Sim"], ["Meu bairro é Jardim América", "Ok"], ["Solteira", "sim"],
+    ["Espera um pouco", "ok"], ["Preciso falar com minha esposa", "Ok"], ["Já tenho advogado", "Sim"], ["Desisto", "Ok"]])
+def test_sim_depois_de_dado_ou_adiamento_nao_gera_contrato(novas):
+    assert not turno._confirma_no_lote(novas)
+    assert turno._confirma_no_lote(["Bom dia", "Sim"]) and turno._confirma_no_lote(["Quanto tempo demora?", "Ok"])
+
+
+@pytest.mark.parametrize("fala", ["Só um minuto", "Estou dirigindo agora", "Vou ver", "Tá bom", "Solteiro", "Casa 2",
+                                  "Espera um pouco", "Que bairro", "joel@x.com", "agora não"])
+def test_fala_solta_nao_vira_bairro(fala):
+    assert _no_lugar([fala], "Agora me passa o seu bairro, por favor?").get("bairro") is None
+
+
+def test_bairro_de_verdade_continua_valendo():
+    for fala in ("Boa Vista", "Casa Verde", "Uberaba", "São José", "Popular"):
+        assert _no_lugar([fala], "Agora me passa o seu bairro, por favor?").get("bairro") == fala
+    assert _no_lugar(["Mato Grande.\nCidade de Canoas."], "Qual é o bairro?").get("bairro") == "Mato Grande"
+
+
+@pytest.mark.parametrize("rua,bairro,numero", [
+    ("Quadra 10 conjunto 5", "Gama", "5"), ("Rodovia BR 101", "Centro", "101"), ("Rua Projetada 3", "Centro", "3"),
+    ("Rua A lote 7", "Centro", "7"), ("Rua do Bairro Novo", "Novo", "2"), ("", "", ""), ("Rua", "Rua", "")])
+def test_numero_que_e_do_endereco_fica_na_rua(rua, bairro, numero):
+    assert turno._rua_limpa(rua, bairro, numero) == rua
+    assert turno._rua_limpa("Avenida Brasil, nº 1500", "Centro", "1500") == "Avenida Brasil"
+
+
+def test_lista_de_dados_vazia_nao_perde_linha():
+    lista = "Me envie:\nNome completo:\nE-mail:\nTelefone:\nEndereço:"
+    assert formatador.limpar(lista) == lista
+    assert formatador.limpar("Telefone:\n(31) 3333-0000").startswith("Telefone:")
+
+
+@pytest.mark.parametrize("texto", [
+    "Oi! Pra eu conseguir ajudar, só preciso saber mais ou menos quando foi o seu acidente, mês e ano.",
+    "Marinalva, para continuar, preciso saber só se seu filho tem alguma condição de saúde como autismo ou TDAH.",
+    "Preciso entender melhor o seu caso. Me conta como foi o acidente."])
+def test_pedido_sem_interrogacao_nao_ganha_outra_pergunta(texto):
+    assert not turno._promete_e_nao_pergunta(_ent(["oi"], [_lead("a"), _ia("b?")], etapa="sdr"), _t(texto))
+
+
+async def test_dado_faltando_nao_apaga_a_resposta_a_duvida():
+    from app.modelo import ModeloFalso
+    from tests.test_catalogo_weaver import entrada, extrai
+
+    e = entrada(["Onde fica o escritório?", "Sim"], etapa="contratos", fatos=dict(FATOS),
+                historico=[_ia(RESUMO.replace("Residencial Fernando Costa, ", "")), _ia(FIM)])
+    e.instrucoes = {"contratos": "Roteiro."}
+    etapa = {"mensagens": [{"texto": "Ficamos em Belo Horizonte. Estamos gerando o seu contrato."}], "transferir_para": "",
+             "ferramenta": "zapsign"}
+    textos = [m["texto"] for m in (await turno.processar(ModeloFalso({"extrator": extrai(), "etapa": etapa}), e)).mensagens]
+    assert textos == ["Ficamos em Belo Horizonte.", turno.TEXTO_FALTA_UM_DETALHE]

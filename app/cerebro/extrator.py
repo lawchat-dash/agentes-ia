@@ -328,7 +328,8 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
 
 
 _NOME_NO_RG = re.compile(r"^[a-z]{2,}(?: [a-z]+)+$")
-_SEM_RG = re.compile(r"\b(?:nao|sem|depois|nunca|perdi|mando|vou|tenho|mesmo|cpf|cnh|novo|nova)\b")     # resposta, fica
+_SEM_RG = re.compile(r"\b(?:nao|sem|depois|nunca|perdi|mando|vou|tenho|mesmo|cpf|cnh|novo|nova|igual|isent[oa]|vencid[oa]|"
+                     r"extravi\w*|roubad\w*|roubaram)\b")     # resposta, fica
 _ANUNCIO_DE_NEGADO = re.compile(r"especialista em [^.!?]{0,30}\b(?:negad|cortad)\w*")
 _CHAVES_DE_NOME = ("nome", "nome_completo", "acidentado_nome", "beneficiario_nome", "nome_menor")
 # 16/12 (lead real, Alves 423254b1): "Realmatismo glonico me trapalha muito trabalhar" (a doença, escrita errada) virou o
