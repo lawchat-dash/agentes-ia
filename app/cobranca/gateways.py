@@ -170,7 +170,10 @@ async def _processar(conexao: Any, nome_gateway: str, evento: EventoPagamento, p
         cobranca.esquecer()
         resultado = "estornada"
     elif evento.tipo == "cartao_invalido":
-        await _asaas.cartao_invalido(conexao, str(recarga["id_escritorio"]))
+        detalhe = recarga["detalhe"]
+        detalhe = json.loads(detalhe) if isinstance(detalhe, str) else (detalhe or {})
+        if not detalhe.get("avulso"):                    # cartão só daquela vez: o salvo continua bom
+            await _asaas.cartao_invalido(conexao, str(recarga["id_escritorio"]))
         resultado = "cartao_invalido"
     elif evento.tipo in ("cancelada", "expirada"):
         await conexao.execute(

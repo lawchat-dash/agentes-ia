@@ -337,6 +337,14 @@ async def test_pagar_com_cartao_sem_salvar_devolve_o_cartao_que_estava_salvo(mon
         assert feito["situacao"] == "paga"
         assert next(c for _m, p, c in falso.pedidos if p.endswith("/payments"))["creditCardToken"] == "tok_1"
         assert (await asaas.config_asaas(pool, esc))["cartao"]["token"] == "salvo"
+        # 20/12: o aviso de cartão inválido dessa cobrança é do cartão avulso, não do salvo
+        async def invalido(rid) -> bool:
+            pay = await pool.fetchval("select id_externo from agentesia_recargas where id = $1::uuid", str(rid))
+            assert await _evento(pool, "PAYMENT_CREDIT_CARD_INVALID", rid, pay) == "cartao_invalido"
+            return (await asaas.config_asaas(pool, esc))["cartao"].get("valido") is False
+        assert not await invalido(feito["id"])
+        no_salvo = await rp.pagar(rp.Pagar(valor_brl=50, metodo="cartao_salvo"), pedido, ctx)
+        assert await invalido(no_salvo["id"])
         falso.recusar_cartao = True
         with pytest.raises(Exception):
             await rp.pagar(dados, pedido, ctx)

@@ -106,7 +106,7 @@ async def pagar(dados: Pagar, pedido: Request, ctx: Contexto = Depends(GESTAO)) 
                values ($1::uuid, $2, 'asaas', $3, $4::uuid, $5, $6::jsonb)
                returning id, id_escritorio, valor_brl::float8 as valor_brl""",
             id_escritorio, valor, metodo_recarga, ctx.id_usuario, "Pagamento online",
-            json.dumps({"forma": dados.metodo})))
+            json.dumps({"forma": dados.metodo, "avulso": dados.metodo == "cartao" and not dados.salvar_cartao})))
         try:
             if dados.metodo == "pix":
                 cob = await asaas.cobrar_pix(conexao, api_asaas, recarga, nome, dados.documento)
