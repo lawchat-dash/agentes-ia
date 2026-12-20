@@ -390,3 +390,54 @@ async def test_estorno_que_chega_antes_da_confirmacao_nao_credita():
         assert await _evento(pool, "PAYMENT_CONFIRMED", rid, pay) == "creditada"
     finally:
         await repo.fechar()
+
+
+@com_banco
+async def test_dois_pagamentos_avulsos_juntos_nao_trocam_o_cartao_salvo(monkeypatch):
+    """20/12: o cartão avulso passava pela config durante a cobrança; dois ao mesmo tempo deixavam um avulso salvo."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.cobranca import rotas_pagamento as rp
+    monkeypatch.setenv("AGENTESIA_GATEWAY_RECARGA", "asaas")
+    monkeypatch.setenv("AGENTESIA_ASAAS_API_KEY", "chave")
+    from app.banco.postgres import RepositorioPostgres
+    repo = await RepositorioPostgres.conectar(URL, max_conexoes=3)
+    pool = repo._pool
+    try:
+        esc = await _escritorio(pool)
+        async with pool.acquire() as c:
+            await asaas.gravar_config(c, esc, {"cliente_id": "cus_1", "cartao": {"token": "salvo", "final": "1111"}})
+        falso, cobrados, salvo_durante = AsaasFalso(), [], []
+
+        async def responder(pedido: httpx.Request) -> httpx.Response:
+            corpo = json.loads(pedido.content) if pedido.content else {}
+            if pedido.url.path.endswith("/creditCard/tokenizeCreditCard"):
+                return httpx.Response(200, json={"creditCardToken": "tok_" + corpo["creditCard"]["number"][-1]})
+            if pedido.url.path.endswith("/payments"):
+                cobrados.append(corpo["creditCardToken"])
+                while len(cobrados) < 2:                                  # os dois no meio da cobrança ao mesmo tempo
+                    await asyncio.sleep(0.02)
+                salvo_durante.append((await asaas.config_asaas(pool, esc))["cartao"]["token"])
+            return falso(pedido)
+        api_falsa = asaas.ApiAsaas("chave", "https://falso", httpx.AsyncClient(transport=httpx.MockTransport(responder)))
+        monkeypatch.setattr(rp.asaas, "ApiAsaas", lambda: api_falsa)
+
+        async def nada(**_k):
+            return None
+        monkeypatch.setattr(rp, "_repo", lambda _p: SimpleNamespace(pool=pool, registrar_alteracao=nada))
+        ctx = SimpleNamespace(escritorio=lambda: esc, id_usuario=None)
+
+        def pagar(final: str, salvar: bool = False):
+            return rp.pagar(rp.Pagar(
+                valor_brl=50, metodo="cartao", salvar_cartao=salvar,
+                cartao=rp.Cartao(numero="444444444444444" + final, titular="ANA", mes=1, ano=2030, cvv="123"),
+                titular=rp.Titular(cep="30140000", numero_endereco="10", telefone="31999999999")),
+                SimpleNamespace(headers={}, client=None), ctx)
+        await asyncio.wait_for(asyncio.gather(pagar("1"), pagar("2")), 20)
+        assert sorted(cobrados) == ["tok_1", "tok_2"] and salvo_durante == ["salvo", "salvo"]
+        assert (await asaas.config_asaas(pool, esc))["cartao"]["token"] == "salvo"
+        await pagar("3", salvar=True)                                     # pediu para guardar: troca
+        assert (await asaas.config_asaas(pool, esc))["cartao"]["token"] == "tok_3"
+    finally:
+        await repo.fechar()

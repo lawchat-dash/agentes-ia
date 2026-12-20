@@ -99,8 +99,7 @@ async def pagar(dados: Pagar, pedido: Request, ctx: Contexto = Depends(GESTAO)) 
     nome = await _nome(pool, id_escritorio)
     api_asaas = asaas.ApiAsaas()
     metodo_recarga = {"pix": "pix", "cartao": "cartao", "cartao_salvo": "cartao", "link": "boleto"}[dados.metodo]
-    cartao_antes: dict[str, Any] | None = None
-    devolver_cartao = False
+    cartao: dict[str, Any] | None = None
     async with pool.acquire() as conexao:
         recarga = dict(await conexao.fetchrow(
             """insert into agentesia_recargas (id_escritorio, valor_brl, gateway, metodo, pedido_por, observacao, detalhe)
@@ -115,24 +114,19 @@ async def pagar(dados: Pagar, pedido: Request, ctx: Contexto = Depends(GESTAO)) 
                 cob = await asaas.cobrar_link(conexao, api_asaas, recarga, nome, dados.documento)
             else:
                 if dados.metodo == "cartao":
-                    if not dados.salvar_cartao:          # cartão só desta vez: o que já estava salvo volta no fim
-                        cartao_antes = (await asaas.config_asaas(conexao, id_escritorio)).get("cartao")
-                        devolver_cartao = True
                     t = dados.titular or Titular()
-                    await asaas.tokenizar_cartao(
+                    cartao = await asaas.tokenizar_cartao(
                         conexao, api_asaas, id_escritorio, dados.cartao.model_dump(),
                         {"name": t.nome, "email": t.email, "cpfCnpj": asaas.so_digitos(t.cpf_cnpj),
                          "postalCode": asaas.so_digitos(t.cep), "addressNumber": t.numero_endereco,
-                         "phone": asaas.so_digitos(t.telefone)}, _ip(pedido))
-                cob = await asaas.cobrar_cartao_salvo(conexao, api_asaas, recarga, nome, ip=_ip(pedido))
+                         "phone": asaas.so_digitos(t.telefone)}, _ip(pedido),
+                        guardar=dados.salvar_cartao)     # cartão só desta vez: não encosta no que já está salvo
+                cob = await asaas.cobrar_cartao_salvo(conexao, api_asaas, recarga, nome, ip=_ip(pedido), cartao=cartao)
         except asaas.ErroAsaas as erro:
             await conexao.execute(
                 """update agentesia_recargas set situacao = 'cancelada', encerrada_em = now(), detalhe = detalhe || $2::jsonb
                     where id = $1""", recarga["id"], json.dumps({"erro": erro.mensagem[:300]}))
             raise _erro(erro) from erro
-        finally:
-            if devolver_cartao:                          # também na recusa: o cliente não pediu para guardar este
-                await asaas.gravar_config(conexao, id_escritorio, {"cartao": cartao_antes})
         linha = _linha(await conexao.fetchrow(
             """update agentesia_recargas set id_externo = $2, metodo = $3, url_pagamento = $4, pix_copia_cola = $5,
                       pix_qr_base64 = $6, vencimento = $7, atualizado_em = now()
