@@ -138,6 +138,7 @@ ANTIGO = {"acidente_ano": 1998, "documento_medico": "nao", "vinculo_na_data": "c
           "sequela": "sim", "nome": "Paulo"}
 
 
+@pytest.mark.usefixtures("exige_documento")
 async def test_confirmou_que_nao_tem_documento_encerra_sem_outra_pergunta():
     modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Você já tem advogado cuidando desse pedido?")})
     s = await turno.processar(modelo, entrada(["Não tenho"], historico=[_ia(CONFIRMA)],
@@ -154,6 +155,7 @@ async def test_hospital_ou_duvida_nao_encerra():
         assert s.etapa_depois != "desqualificado", fala
 
 
+@pytest.mark.usefixtures("exige_documento")
 async def test_segunda_confirmacao_igual_nao_sai():
     h = [_ia(CONFIRMA), _lead("Foi no hospital regional"), _lead("Não nem um documento"), _ia("Estava registrado?"),
          _lead("Sim"), _ia("Você já tem advogado cuidando desse pedido?")]
@@ -285,6 +287,7 @@ def test_revisao_so_a_pensao_nao_e_sem_beneficio():
         assert "recebe_beneficio" not in s.fatos_depois, fala
 
 
+@pytest.mark.usefixtures("exige_documento")
 async def test_revisao_parafuso_ou_cirurgia_nao_encerra():
     # Sousa 2a069e09: logo depois veio "No hospital creio que sim".
     for falas in (["Não", "Só os parafusos no tornozelo"], ["Não tenho, mas fiz cirurgia"], ["Nao tenho", "Mais eu olho na medicina"]):

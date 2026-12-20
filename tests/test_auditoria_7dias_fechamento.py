@@ -52,6 +52,7 @@ async def test_lead_que_diz_onde_esta_o_documento_nao_e_encerrado(fala):
 
 @pytest.mark.parametrize("fala", ["Não", "Nenhum", "Não, nem um documento", "Não tenho nada", "Tenho não", "Não fui no médico",
                                   "Não tenho mais nenhum documento da época"])
+@pytest.mark.usefixtures("exige_documento")
 async def test_negativa_limpa_continua_encerrando(fala):
     saida, _ = await _turno(fala, "Entendi. Você trabalhava de carteira assinada?", fatos=SEM_DOC,
                             historico=[_ia("Em que ano foi?"), _lead("2001"), _ia(CONFIRMA)],

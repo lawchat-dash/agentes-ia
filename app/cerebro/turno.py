@@ -2296,8 +2296,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         proxima = _anuncio_de_novo(entrada) or _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens) \
             or (_proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico) if etapa == "sdr" else None) \
             or (PERGUNTA_DA_SAIDA_DO_EMPREGO if etapa == "periododegraca"
-                and saida.fatos_depois.get("demissao_ano") in (None, "") else TEXTO_SEM_O_BARRADO)
-        mensagens = mensagens + [{"tipo": "texto", "texto": proxima}]
+                and saida.fatos_depois.get("demissao_ano") in (None, "") else "")
+        if not proxima and not any(m.get("tipo") == "texto" for m in mensagens):
+            proxima = TEXTO_SEM_O_BARRADO
+        mensagens = mensagens + ([{"tipo": "texto", "texto": proxima}] if proxima else [])
         saida.eventos.append(_evento("resposta_vazia_completada", "info", "lawchat",
                                      "A resposta da IA não tinha conteúdo nem pergunta; foi a próxima pergunta do roteiro.",
                                      etapa=etapa))
@@ -3980,6 +3982,14 @@ def _pediu_para_parar_numa_palavra(novas: list[str]) -> bool:
 # continuam pelas linhas delas.
 _SITUACOES: tuple[tuple[str, re.Pattern[str]], ...] = (
     # 14/12 (Coelho 2c303ea4): "ficou no hospital 20 dias até falece" (o acidentado) não era visto como luto.
+    # 20/12 (casos sem direito do Viana): ver as regras em catalogo.REGRAS_DE_SITUACAO.
+    ("ja_recebe_algo", re.compile(
+        r"\b(?:ess[ae]|est[ae]|[oa]|meu) beneficio que (?:eu )?(?:ja )?(?:to|estou|tou|recebo|ganho)\b|"
+        r"\b(?:perder|cort\w+|tirar) (?:o |a |ess[ae] |meu )?(?:beneficio|auxilio)\b(?=.{0,60}\b(?:recebo|recebendo|ganho|ganhando)\b)|"
+        r"\b(?:to|estou|tou) (?:ganhando|recebendo) (?:por|todo|no) mes\b|\bja (?:recebo|estou recebendo|to recebendo) "
+        r"(?:um |uma |o |a )?(?:beneficio|auxilio|valor)\b")),
+    ("empresa_no_nome", re.compile(r"\b(?:empresa|firma|mei|cnpj)\b.{0,50}\bno (?:meu |nome (?:meu|dele|dela))(?: nome)?\b|"
+                                   r"\b(?:tinha|tinha uma|abri|abriu) (?:empresa|firma|cnpj) no\b")),
     ("luto", re.compile(r"\b(?:luto|falec\w*|morreu|morreram|obito|velorio|enterro|"
                         r"perdi (?:o |a )?(?:meu|minha) (?:pai|mae|marido|esposo|esposa|filh\w*|irm\w*|av[oa]\w*|"
                         r"companheir\w*|net[oa]\w*))\b")),
@@ -4266,6 +4276,10 @@ def _linhas_de_situacao(entrada: Entrada, produto: Any, etapa: str) -> list[str]
     if familia == "auxilio_acidente" and "pensao_e_beneficio_da_casa" in achadas:
         # 10/12 (dono): no Auxílio a pensão não muda nada; a situação mandava perguntar o tipo (pergunta do BPC).
         achadas.remove("pensao_e_beneficio_da_casa")
+    if familia != "auxilio_acidente":                     # regras só do Auxílio (no BPC a pergunta do benefício já existe)
+        achadas = [a for a in achadas if a not in ("ja_recebe_algo", "empresa_no_nome")]
+    elif "ja_recebe_algo" in achadas and (entrada.fatos or {}).get("ja_recebe_auxilio_acidente"):
+        achadas.remove("ja_recebe_algo")                  # já se sabe qual é
     if any(_SITUACAO_RESPOSTA_CURTA.match(normalizar_texto(t)) or not normalizar_texto(t)
            for t in brutas if t.strip() and not t.lstrip().startswith("[")):
         achadas.append("respostas_curtas")
@@ -7292,6 +7306,36 @@ def _renda_listada_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> No
     _gravar_controle(saida, MARCA_RENDA_DO_SISTEMA, total)
 
 
+# 20/12 (leitura das passagens erradas do BPC): renda zero gravada sem ser zero. Elson 64343fd6 ("Que não dá um salário"),
+# 1fa52db2 ("meu marido ... aposentado por invalidez", só ela trabalha). A IA confiou no R$ 0 e foi ao Closer.
+_RENDA_QUE_NAO_E_ZERO = re.compile(
+    r"\bnao (?:da|chega a?|alcanca|completa) (?:nem )?(?:um|1|meio) salario\b|\b(?:menos|abaixo) (?:de|que|do) (?:um|1|meio)? ?salario\b|"
+    r"\bso (?:eu|ele|ela|meu \w+|minha \w+)(?: que| quem)? trabalh\w*|\b(?:eu|ele|ela) (?:e |sou |que e )?aposentad\w*|"
+    r"\b(?:marido|esposo|esposa|mae|pai|padrasto|madrasta|pais|avo|companheir[oa])\b.{0,40}\b(?:aposentad|pensionista|trabalha\b)|"
+    r"\b(?:faco|faz|fazendo) (?:uns )?(?:bicos?|diarias?|faxinas?)\b")
+_NEGA_A_RENDA = re.compile(r"\bninguem (?:trabalha|recebe|ganha)|\bnao (?:e|sou|sao) aposentad|\bnao trabalha\b")
+
+
+def _renda_zero_sem_prova(entrada: Entrada, saida: Saida) -> None:
+    """Tira a renda zero anotada neste turno quando a fala conta que alguém tem renda. Sem o valor, a IA pergunta."""
+    zeros = [f for f in saida.fatos_novos if f.get("chave") == "renda_total_reais" and str(f.get("valor")) == "0"]
+    fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas) + " " + " ".join(str(f.get("trecho") or "") for f in zeros))
+    if not zeros or not _RENDA_QUE_NAO_E_ZERO.search(fala) or _NEGA_A_RENDA.search(fala):
+        return
+    saida.fatos_novos[:] = [f for f in saida.fatos_novos if f not in zeros]
+    antes = entrada.fatos.get("renda_total_reais")
+    if antes in (None, "") or str(antes) == "0":
+        saida.fatos_depois.pop("renda_total_reais", None)
+    else:
+        saida.fatos_depois["renda_total_reais"] = antes
+    saida.eventos.append(_evento("renda_zero_sem_prova", "info", "lawchat",
+                                 "O lead contou que alguém tem renda, sem o valor: não foi anotado R$ 0."))
+
+
+_PERGUNTA_SO_DO_BENEFICIO = re.compile(r"\bbeneficio\b.{0,30}\binss\b|\bcomo (?:o )?bpc\b")
+_PERGUNTA_DA_RENDA_MESMO = re.compile(r"\brenda\b|\btrabalha\b|\bquanto\b|\bdinheiro\b")
+
+
 def _renda_total_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None:
     """A conta da renda do BPC nunca fica com o modelo (pedido do dono, 07/12: "nunca errar conta de renda"). O extrator
     anotava só renda_casa ("1200") e sem renda_total_reais a conta do sistema não saía; o modelo dividia sozinho e
@@ -7306,6 +7350,7 @@ def _renda_total_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None
     fatos = saida.fatos_depois
     if not _e_bpc(_familia(produto)):
         return
+    _renda_zero_sem_prova(entrada, saida)
     atual = fatos.get("renda_total_reais")
     do_sistema = fatos.get(MARCA_RENDA_DO_SISTEMA)
     extrator_agora = any(f.get("chave") == "renda_total_reais" and f.get("fonte") != "sistema" for f in saida.fatos_novos)
@@ -7318,7 +7363,13 @@ def _renda_total_pela_fala(entrada: Entrada, produto: Any, saida: Saida) -> None
                 for p, f in zip(perguntas, [normalizar_texto(x) for x in falas])]
     # 08/12 (lead real, Bolsa Família): "Só Bolsa família" à pergunta de renda é renda que conta zero (o roteiro manda
     # qualificar sem perguntar gastos); a IA perguntou gastos duas vezes.
-    if atual in (None, "") and any(r and _SO_PROGRAMA_SOCIAL.match(f) for f, r in zip(normais, de_renda)):
+    # 20/12 (Elson d5b52f79): "Só bolsa família" à pergunta do benefício do INSS é sobre ele, não a renda da casa (os pais
+    # eram aposentados). Só vale zero quando a pergunta era da renda ou quando ele mora sozinho.
+    sozinho = str(fatos.get("pessoas_na_casa") or "") == "1"
+    if atual in (None, "") and any(
+            r and _SO_PROGRAMA_SOCIAL.match(f) and (sozinho or not _PERGUNTA_SO_DO_BENEFICIO.search(normalizar_texto(p))
+                                                    or _PERGUNTA_DA_RENDA_MESMO.search(normalizar_texto(p)))
+            for f, r, p in zip(normais, de_renda, perguntas)):
         saida.fatos_novos.append({"chave": "renda_total_reais", "valor": 0, "trecho": "(só programa social)",
                                   "fonte": "sistema"})
         fatos["renda_total_reais"] = 0
@@ -13900,7 +13951,10 @@ TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "p
                       "documento_ja_enviado", "prova_rural_sem_rural", "pensao_no_auxilio",
                       "nova_entrada_por_cima", "seguro_sem_carteira", "seguir_sem_documento",
                       "desfaz_desqualificacao", "diz_que_e_advogado")
-TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
+# 20/12 (dono): "Tem mais alguma coisa sobre o seu caso que você queira me contar?" saiu do motor de vez (corrigida caso a
+# caso em 30/11, 07/12, 09/12, 12/12 e 13/12, sempre voltava). Sem próximo passo, fica só a resposta da IA. Este texto é só
+# para não mandar resposta vazia. tests/test_frase_vazia_proibida.py barra a volta da frase.
+TEXTO_SEM_O_BARRADO = "Me ajuda a entender melhor essa parte do seu caso?"
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
                           "entendi", "certinho", "combinado", "pronto", "isso", "ai", "aqui", "sim", "claro", "ah",
@@ -14164,7 +14218,7 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
                         else "Só pra eu não errar: " + PERGUNTA_DO_MOTIVO[motivo[0]])
             if not _a_casa_ja_disse(entrada, confirma):
                 return confirma
-        return "" if _a_casa_ja_disse(entrada, TEXTO_SEM_O_BARRADO) else TEXTO_SEM_O_BARRADO
+        return ""
     elif proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico):
         return proxima
     reserva = TEXTO_SEM_O_BARRADO.split("! ", 1)[-1]
@@ -14175,10 +14229,8 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
         # recorte a mandou de novo. Já feita: vai a pergunta de seguir.
         # Varredura 12/12 (Elson, 9492cdc5): "Posso seguir...?" saiu 3 vezes, cada uma depois de um "Sim". Já feita
         # também: nada de reserva (a resposta vai sem ela, em vez de repetir).
-        if normalizar_texto(TEXTO_DE_SEGUIR)[:40] in ja:
-            return ""
-        return TEXTO_DE_SEGUIR
-    return reserva if com_texto else TEXTO_SEM_O_BARRADO
+        return ""
+    return "" if com_texto else TEXTO_SEM_O_BARRADO
 
 
 # Pedido do dono (09/12: "o motor trava e a IA fica repetindo, parece lerda"): quando o recorte tira a pergunta, o

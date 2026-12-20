@@ -115,7 +115,7 @@ def _doc(novas, pergunta="Você tem algum documento médico desse acidente, como
     return s.fatos_depois.get("documento_medico")
 
 
-def test_acidente_antigo_sem_documento_desqualifica_em_todo_auxilio():
+def test_acidente_antigo_sem_documento_nao_desqualifica():
     """Dono, 17/12 (Coelho, lead real): acidente de quase 30 anos, "Não tenho mais" o documento, e o contrato saiu."""
     assert _doc(["Foi há quase 30 anos", "Não tenho mais N"]) == "nao"
     assert _doc(["Não"]) == "nao"
@@ -124,11 +124,11 @@ def test_acidente_antigo_sem_documento_desqualifica_em_todo_auxilio():
     assert _doc(["Tenho sim, o raio-x"]) is None
     assert _doc(["Não"], pergunta="Você estava de carteira assinada?") is None
     assert _doc(["Não"], fatos={"documento_medico": "sim"}) == "sim"
-    # Sem a opção do agente: só o acidente antigo (20 anos ou mais) desqualifica.
-    assert catalogo.motivo_vale(AA.config, "documento_medico", "nao", {"acidente_ano": 1996})
+    # Dono, 20/12: sem a opção do agente, a falta de documento não desqualifica nem em acidente antigo.
+    assert not catalogo.motivo_vale(AA.config, "documento_medico", "nao", {"acidente_ano": 1996})
     assert not catalogo.motivo_vale(AA.config, "documento_medico", "nao", {"acidente_ano": 2020})
     assert not catalogo.motivo_vale(AA.config, "documento_medico", "nao_sabe", {"acidente_ano": 1996})
-    assert _sdr_antigo() is not None
+    assert _sdr_antigo() is None
 
 
 def _sdr_antigo():

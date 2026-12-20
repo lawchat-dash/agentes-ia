@@ -143,7 +143,6 @@ async def test_por_quanto_tempo_recebeu_nao_e_pergunta_repetida():
 @pytest.mark.parametrize("fatos, evento", [
     ({k: v for k, v in FATOS.items() if k != "tem_advogado_no_caso"}, "closer_adiado_falta_pergunta"),
     ({**FATOS, "aposentado": "sim"}, "closer_barrado_motivo_de_desqualificar"),
-    ({k: v for k, v in {**FATOS, "acidente_ano": 1998}.items() if k != "documento_medico"}, "closer_barrado_sem_documento"),
     ({k: v for k, v in FATOS.items() if k != "acidente_ano"}, "closer_adiado_sem_ano"),
     ({**FATOS, "vinculo_na_data": "desempregado"}, "closer_sem_periodo_de_graca_evitado")])
 async def test_regra_do_dono_segura_mesmo_com_a_ia_insistindo(fatos, evento):

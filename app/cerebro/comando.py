@@ -74,9 +74,10 @@ DURO: dict[str, str] = {
     "nova_entrada_por_cima": "oferece nova entrada com outro escritório talvez no caso",
     "advogado_negado": "diz que há advogado quando o lead negou",
     "closer_sem_perguntar_advogado": "a pergunta do advogado nunca foi feita",
-    # ---- acidente de 20 anos ou mais sem documento, e documento no Coelho
-    "closer_sem_perguntar_documento": "caso em que a falta do documento desqualifica, sem a pergunta feita",
-    "closer_sem_ano_do_acidente": "sem o ano não dá para saber se o acidente tem 20 anos",
+    # ---- documento só no escritório com a opção desqualifica_sem_documento_medico (Coelho). Dono, 20/12: nos outros a falta
+    # de documento nunca desqualifica, nem em acidente de 20 anos ou mais
+    "closer_sem_perguntar_documento": "escritório que exige documento, sem a pergunta feita",
+    "closer_sem_ano_do_acidente": "o ano do acidente é o mínimo para ir ao Closer (19/12)",
     "seguir_sem_documento": "promete seguir sem o documento que decide o caso",
     # ---- renda do BPC
     "renda_sem_valor_do_mes": "renda por semana ou por dia, sem o valor do mês",

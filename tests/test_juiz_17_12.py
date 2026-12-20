@@ -106,7 +106,7 @@ def test_follow_up_para_com_bloqueio_sem_querer_e_sem_acidente():
 
 def test_acidente_antigo_pergunta_documento_antes_do_closer():
     s = turno.Saida(fatos_depois={"acidente_ano": 2003}, fatos_novos=[])
-    assert turno.catalogo_sem_documento_desqualifica(AA, s)
+    assert not turno.catalogo_sem_documento_desqualifica(AA, s)
     s = turno.Saida(fatos_depois={"acidente_ano": 2020}, fatos_novos=[])
     assert not turno.catalogo_sem_documento_desqualifica(AA, s)
 
