@@ -1336,7 +1336,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     # 19 objeções elas só chegam pela busca, e a IA inventou o link do áudio de golpe). A objeção que o lead trouxe vai
     # junto, com o áudio de hoje, e o link passa a valer (pedido do dono, 09/12: todos os produtos, todas as objeções).
     objecao_confianca = _objecao_do_lead(entrada, produto, etapa, desconfia)
-    if _perguntou_onde_fica(entrada, etapa):
+    if _perguntou_da_cidade(entrada, etapa):
+        linhas.append("\n(sistema) " + ORIENTACAO_CIDADE)
+    elif _perguntou_onde_fica(entrada, etapa):
         linhas.append("\n(sistema) " + ORIENTACAO_ENDERECO)
     if objecao_confianca:
         linhas.append(f"(sistema) O lead trouxe a objeção \"{objecao_confianca[2]}\". Resposta do escritório (o áudio "
@@ -2659,6 +2661,18 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("transferencia_adiada_concluida", "info", "lawchat",
                                      f"O lead disse sim e a passagem para {destino}, que estava esperando, foi feita.",
                                      destino=destino, etapa=etapa))
+    if not destino and etapa == "closer" and "contratos" in destinos and not resposta.get("notificacao") \
+            and _aceitou_a_coleta(entrada) and _so_pede_a_coleta_de_novo(saida.mensagens) \
+            and not catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois) \
+            and _a_casa_mostrou([str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") != "lead"],
+                                r"honorari", _NUMEROS_DO_HONORARIO):
+        # 20/12 (Coelho 9e4924d0): "Podemos iniciar a coleta dos seus dados?" / "Ok" e a resposta perguntava "Posso começar a
+        # sua ficha?". O sim já veio: o motor passa para a coleta, e a frase de entrada pede o próximo dado.
+        destino = "contratos"
+        saida.mensagens = _sem_frases(saida.mensagens, lambda f: "?" in f)
+        saida.eventos.append(_evento("coleta_pelo_aceite", "info", "lawchat",
+                                     "O lead já tinha aceitado a coleta e a resposta pedia o aceite de novo: o motor fez a "
+                                     "passagem para Contratos.", etapa=etapa))
     if destino and destino != "desqualificado" and _so_texto_de_anuncio(entrada):
         saida.eventos.append(_evento("troca_barrada_anuncio_de_novo", "info", "lawchat",
                                      "O lead mandou de novo o texto do anúncio: a etapa não muda.", destino=destino, etapa=etapa))
@@ -5633,6 +5647,36 @@ ORIENTACAO_ENDERECO = (
     "O lead perguntou onde fica o escritório. Responda numa frase curta só com o endereço (rua, número, bairro e cidade) "
     "e, se houver, como é o atendimento (online ou presencial). Nunca cole CNPJ, OAB, nomes dos sócios, site ou "
     "Instagram, e não repita nesta resposta os honorários ou o que já foi explicado.")
+
+
+# 20/12 (Viana 7d80e3c3 "Você é de Varginha mesmo", Coelho 6738ec56, Gasparotto 2e595085, Elson 9d24156c): quem pergunta se o
+# escritório é da cidade dele quer saber se é atendido ali. "O escritório não fica em Varginha" ou só o endereço de outra
+# cidade soava como "não te atendo".
+_NAO_E_CIDADE = (r"(?!(?:confianca|verdade|inss|governo|prefeitura|equipe|escritorio|advocacia|advogad\w*|previdencia\w*|banco|golpe|graca|"
+                 r"mesmo|novo|h?onde|aonde|geral|qual|quem|quando|casa|familia|direito|outr[oa]|assunto|beneficio\w*|auxilio\w*|processo\w*|"
+                 r"contato|atendimento|acordo|seguranca|justica|trabalho|servico|parte|lado|meu|minha|mim|voces?|vcs?|noite|tarde|"
+                 r"manha|segunda|terca|quarta|quinta|sexta|sabado|domingo|feriado|fins?|final|gente|anuncio|internet|facebook|instagram|"
+                 r"whats\w*|telefone|video|audio|acidente|hospital|plantao|area|fato|caso|"
+                 r"presidio|idade|perna|braco|lugar|meio|dia|janeiro|dezembro|longe|perto)\b)")
+_PERGUNTA_DE_CIDADE = re.compile(
+    r"\b(?:(?:voces?|vcs?|escritorio|advocacia)\b(?: \w+){0,3}? (?:sao|e|eh|ficam?|atendem?|aqui)|(?:o|a) (?:senhora?|doutora?) (?:nao )?"
+    r"(?:e|eh|fica|atende))(?: (?:aqui|ai|mesmo|so|tambem))* (?:de|do|da|em|no|na) " + _NAO_E_CIDADE + r"[a-z]{4,}|"
+    r"\b(?:escritorio|sede)\b(?: de voces| de vcs| do senhor| da senhora| seu)?(?: aqui)? em " + _NAO_E_CIDADE + r"[a-z]{4,}|"
+    r"\bsenhora? de " + _NAO_E_CIDADE + r"[a-z]{4,}(?: \w+){0,2} mesmo\b")
+_SO_A_CIDADE = re.compile(r"(?:^|[.!?\n,]\s*)(?:mas |e )?(?:[ée]|eh|fica|ficam|s[ãa]o|tem escrit[óo]rio)(?: aqui)? (?:de|do|da|em|no|na) "
+                          + _NAO_E_CIDADE + r"[^\W\d_]{4,}[^.!?\n]{0,30}\?", re.I)
+ORIENTACAO_CIDADE = (
+    "O lead quer saber se o escritório é da cidade dele, ou seja, se vocês atendem quem mora lá. Comece dizendo que atendem a "
+    "cidade dele por aqui, online, sem ele precisar viajar; na mesma resposta, diga em qual cidade fica a sede. Nunca responda só que não "
+    "fica lá nem mande só o endereço. Depois, a pergunta da etapa.")
+
+
+def _perguntou_da_cidade(entrada: Entrada, etapa: str) -> bool:
+    if etapa in ("assinatura", "desqualificado"):
+        return False
+    return any(len(f.split()) <= 70 and _PERGUNTA_DE_CIDADE.search(f)
+               for f in (_so_o_que_o_lead_escreveu([t]) for t in entrada.novas or [])) or any(
+        _SO_A_CIDADE.search(str(t or "")) for t in entrada.novas or [] if not str(t or "").lstrip().startswith("["))
 
 
 def _perguntou_onde_fica(entrada: Entrada, etapa: str) -> bool:
@@ -14290,6 +14334,19 @@ def _a_casa_mostrou(textos: list[str], midia: str, texto: re.Pattern[str] | None
                 and _FALA_DE_HONORARIOS.search(normalizar_texto(t)):
             return True
     return False
+
+
+def _aceitou_a_coleta(entrada: Entrada) -> bool:
+    """A última pergunta da casa foi o convite para a coleta e o lead respondeu só um sim."""
+    perguntas = [q for t in _ultima_resposta_da_ia(entrada.historico or []) for q in _PERGUNTA.findall(str(t or ""))]
+    fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or [])).strip(" .!,")
+    return bool(perguntas) and bool(_PERGUNTOU_A_COLETA.search(normalizar_texto(perguntas[-1]))) \
+        and (_e_um_sim(re.sub(r"[^\w ]+", "", fala)) or fala in ("ok", "okay", "pode", "podemos", "pode sim", "vamos", "bora"))
+
+
+def _so_pede_a_coleta_de_novo(mensagens: list[dict[str, Any]]) -> bool:
+    perguntas = [q for m in mensagens if m.get("tipo") == "texto" for q in _PERGUNTA.findall(str(m.get("texto") or ""))]
+    return bool(perguntas) and all(_PERGUNTOU_A_COLETA.search(normalizar_texto(q)) for q in perguntas)
 
 
 def _proximo_passo_do_closer(entrada: Entrada, saida: Saida, produto: Any,

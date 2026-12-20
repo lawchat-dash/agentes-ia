@@ -112,6 +112,19 @@ async def test_completo_convida_uma_vez_e_passa():
     assert perguntas == ["Posso te explicar como funciona o Auxílio-Acidente?"] and saida.etapa_depois == "closer"
 
 
+async def test_sim_a_coleta_nao_ouve_o_convite_de_novo():
+    """Coelho 9e4924d0: "Podemos iniciar a coleta dos seus dados?" / "Ok" e a resposta perguntava "Posso começar a sua
+    ficha?". O nome já dito não é pedido de novo: a entrada pede o CPF."""
+    h = [_ia("[mídia enviada: https://x/audio/04-honorarios.ogg]"), _lead("tudo certo"), _ia("Podemos iniciar a coleta dos seus dados?")]
+    saida, _ = await _turno("Ok", "Perfeito, Joel. Posso começar a sua ficha?", etapa="closer", fatos=FATOS, historico=h)
+    textos = " ".join(str(m.get("texto") or "") for m in saida.mensagens)
+    assert saida.etapa_depois == "contratos" and "CPF" in textos and "ficha" not in textos, textos
+    # Dúvida ou recusa no lugar do sim não passa; sem os honorários na conversa também não.
+    for fala, hist in (("quanto custa?", h), ("Vou pensar", h), ("Ok", h[2:])):
+        saida, _ = await _turno(fala, "Posso começar a sua ficha?", etapa="closer", fatos=FATOS, historico=hist)
+        assert saida.etapa_depois == "closer", fala
+
+
 async def test_coleta_nao_pede_o_mesmo_dado_para_sempre():
     h = [_ia("Agora me passa o seu CPF, por favor?"), _lead("2022"), _ia("Agora me passa o seu CPF, por favor?")]
     saida, perguntas = await _turno("ele tem laudo", "Entendi, obrigada por me contar.", etapa="contratos", fatos=FATOS, historico=h)
@@ -147,3 +160,26 @@ async def test_conversas_sorteadas_nunca_tem_duas_perguntas_nem_laco(semente):
             fatos, etapa = dict(saida.fatos_depois), saida.etapa_depois or etapa
             if saida.estado_lead or etapa in ("assinatura", "desqualificado"):
                 break
+
+
+@pytest.mark.parametrize("fala", [
+    "Você é de Varginha mesmo", "O senhor de Varginha mesmo", "Ba seria bom onde fica o escritório de voces em Porto Alegre",
+    "Ô moça, deixa eu te falar, vocês não escondem aqui de Ribeirão Preto, né?", "é de Ribeirão Preto?", "Fica em Porto Alegre?",
+    "Aqui só para mim saber eh esse escritório seu é aqui em Belo Horizonte porque eu estava vendo o DDD", "Vc e de Criciúma",
+    "Vcs tem escritório aqui em Curitiba", "E confiável vcs atendem em Ribeirão Preto??"])
+async def test_pergunta_da_cidade_leva_a_orientacao_de_que_atende_la(fala):
+    """Viana 7d80e3c3, Coelho 6738ec56, Gasparotto 2e595085, Elson 9d24156c: "O escritório não fica em Varginha" e mais nada."""
+    e = entrada([fala], prod=AUXILIO)
+    assert turno._perguntou_da_cidade(e, "sdr")
+    modelo = ModeloFalso({"extrator": extrai(), "etapa": [resposta("Certo. Em que mês e ano aconteceu o acidente?")] * 2})
+    await turno.processar(modelo, e)
+    pedido = next(p for p in modelo.pedidos if p["papel"] == "etapa")["conteudo"]
+    assert "atendem a cidade dele por aqui, online" in pedido and "sede" in pedido
+
+
+@pytest.mark.parametrize("fala", [
+    "vocês são de confiança?", "você é da equipe?", "é do INSS?", "o senhor é do escritório mesmo?", "Vocês atendem no sábado?",
+    "É da perna direita?", "Minha carteira era assinada como auxiliar de escritório em geral", "Você e de honde", "sou de Varginha",
+    "o acidente foi em Porto Alegre"])
+def test_o_que_nao_e_pergunta_de_cidade(fala):
+    assert not turno._perguntou_da_cidade(entrada([fala], prod=AUXILIO), "sdr"), fala

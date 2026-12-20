@@ -286,3 +286,38 @@ def test_recusa_e_espera_na_ultima_fala_decidem_sem_o_agente():
     assert agente.espera_na_fala("Amanhã eu vou, de manhã eu vou continuar") == 24.0
     assert agente.espera_na_fala("estou no trabalho, falo depois") is None
     assert agente.espera_na_fala("ok") is None
+
+
+@COM_BANCO
+@pytest.mark.parametrize("falas, motivo", [
+    ([("lead", "Não sei ler moça, só por áudio")], "lead_nao_sabe_ler"),
+    ([("lead", "acho que não é pra mim"), ("ia", "Tudo bem, vou encerrar por aqui.")], "conversa_encerrada"),
+    ([("lead", "não faço nada assim, tenho que ir no seu escritório")], "lead_quer_presencial")])
+async def test_auditoria_7dias_quem_nao_deve_receber_a_retomada(base, falas, motivo):
+    from app.modelo import ModeloFalso
+    pool, montar, disparador, enviadas, linhas = base
+    d = await montar()
+    for i, (autor, texto) in enumerate(falas):
+        await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, $3, 'texto', $4, $5)",
+                           d["esc"], d["lead"], autor, texto, d["base"] - timedelta(seconds=60 - i))
+    antes = len(enviadas)
+    modelo = ModeloFalso({})
+    await disparador(modelo).rodar_uma_vez()
+    assert len(enviadas) == antes and not modelo.pedidos
+    assert [(r["situacao"], r["motivo"]) for r in await linhas(d)] == [("cancelado", motivo)]
+
+
+@COM_BANCO
+async def test_auditoria_7dias_hora_combinada_segura_a_retomada(base):
+    """20/12 (Coelho f7a67a41): no hospital e a retomada 1 h depois. Conta da hora em que o lead falou."""
+    from app.modelo import ModeloFalso
+    pool, montar, disparador, enviadas, linhas = base
+    d = await montar()
+    dita = d["base"] - timedelta(minutes=1)
+    await pool.execute("insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em) values ($1, $2, 'lead', 'texto', $3, $4)",
+                       d["esc"], d["lead"], "agora estou no hospital com minha esposa", dita)
+    await pool.execute("update agentesia_leads set ultima_mensagem_lead_em = $2 where id = $1", d["lead"], dita)
+    antes = len(enviadas)
+    await disparador(ModeloFalso({})).rodar_uma_vez()
+    assert len(enviadas) == antes
+    assert (await linhas(d))[0]["agendado_para"] > datetime.now(timezone.utc) + timedelta(hours=5)
