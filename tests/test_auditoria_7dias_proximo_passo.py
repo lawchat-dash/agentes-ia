@@ -201,3 +201,102 @@ async def test_convite_com_aposentado_nao_passa():
     convite = resposta(CONVITE_AA)
     saida = await _turno([convite, convite], ["Não"], historico, {**COMPLETO, "aposentado": "sim"})
     assert saida.etapa_depois != "closer"
+
+
+# ------------------------------------------------------------------------------------------------ revisão (20/12)
+@pytest.mark.parametrize("fala", [
+    "Sim mas na prejudica a aposentadoria não devo sposentar ano que vem ate junho",
+    "Bom dia, vou falar com você. O seguinte aconteceu porque eu sou eletricista",
+    "Primeiro vou conversar com vocês", "Já vou falar com shr", "Vou seguir com vocês",
+    "Ainda não mas estou pensando em procurar alguém, pra mim ajudar", "Eu não quero ficar sem andar",
+    "Ano que vem eu vou fazer quatro anos de novo aqui no mesmo emprego", "Foi na virada do ano de 2020", "Tinha um mais eu desisti",
+    "Vou ficar com o telefone na mão já, tá?", "Fui na defensoria e mandaram procurar um advogado",
+    "É pra mim o benefício, eu tive o AVC em 2024, o ano que vem faz três anos"])
+def test_conversa_engajada_nao_e_recusa(fala):
+    assert not turno._recusou_ou_vai_pensar(turno.Entrada(escritorio="e", agente="L", etapa="sdr", novas=[fala]))
+
+
+@pytest.mark.parametrize("fala", [
+    "Vou ver com. Minha esposa", "Vou conversar com ele direitinho", "Obrigado nao quero mais👍🏻", "Só em julho do ano que vem",
+    "Vamos passar essa virada de ano,e que ta muito puxado pra mim", "Vou continuar com meu advogado", "Vou pensar e retorno",
+    "aí eu vou deixar para ver essas coisinhas aí, é para o ano que vem, entendeu?", "Não quero", "Vou passar pra ela", "Desisti"])
+def test_recusas_reais_continuam_recusa(fala):
+    assert turno._recusou_ou_vai_pensar(turno.Entrada(escritorio="e", agente="L", etapa="sdr", novas=[fala]))
+
+
+@pytest.mark.parametrize("fala", ["Não, ele não tem ainda", "Não, ela não tem", "Não assinei contrato com ninguém", "Nao tem nao"])
+def test_nao_claro_do_advogado_nao_pede_confirmacao(fala):
+    fatos = {k: v for k, v in COMPLETO.items() if k != "tem_advogado_no_caso"}
+    assert _reserva(_Auxilio(), "sdr", fatos, [fala], [_ia(PERGUNTOU_ADVOGADO)]) == CONVITE_AA
+
+
+def test_confirmacao_do_advogado_vai_uma_vez_so():
+    fatos = {k: v for k, v in COMPLETO.items() if k != "tem_advogado_no_caso"}
+    historico = [_ia(PERGUNTOU_ADVOGADO), _lead("Advogada sumiu"), _ia(turno.PERGUNTA_ASSINOU_COM_ADVOGADO)]
+    assert _reserva(_Auxilio(), "sdr", fatos, ["ela sumiu"], historico) == ""
+    assert _reserva(_Auxilio(), "sdr", fatos, ["Não"], historico) == CONVITE_AA
+
+
+def test_nao_lembro_da_carteira_nao_e_nunca_teve():
+    fatos = {"vinculo_na_data": "empregado_sem_registro", "acidente_ano": 2022, "sequela": "sim"}
+    perguntou = [_ia("Antes do acidente, você chegou a trabalhar de carteira assinada?")]
+    assert _reserva(_Auxilio(), "periododegraca", fatos, ["Não lembro direito"], perguntou) == turno.PERGUNTA_SAIDA_DO_PERIODO
+
+
+def test_closer_audio_que_nao_chegou_ou_obrigado_nao_avanca():
+    """Elson 9492cdc5 ("Não chegou o áudio") e 8b3b1eae."""
+    explicou = [_ia(CONVITE_AA), _lead("sim"), _ia(AUDIO_EXPLICACAO)]
+    for fala in ("Não chegou o áudio", "Não tá tudo bem obrigada pela atenção doutor"):
+        assert _closer([fala], explicou) == ""
+
+
+@pytest.mark.parametrize("slug", ["pedido-em-analise-v2", "bpc-suspenso-v2"])
+def test_closer_de_quem_ja_tem_pedido_nao_explica_o_beneficio(slug):
+    class P:
+        config = {"catalogo": {"slug": slug}}
+    if turno._familia(P()) in ("pedido_em_analise", "reativacao_bpc"):
+        assert _closer(["Pode"], [_ia("Posso te explicar rapidinho como a gente trabalha?")], fatos={}, produto=P()) == \
+            turno.PERGUNTA_DOS_HONORARIOS
+    else:
+        pytest.fail(turno._familia(P()))
+
+
+def test_produto_vazio_e_campos_vazios_nao_quebram():
+    class V:
+        config = None
+    for produto in (None, V(), _Auxilio(), _Bpc()):
+        for etapa in ("sdr", "closer", "periododegraca", ""):
+            for com_texto in (True, False):
+                assert isinstance(_reserva(produto, etapa, {}, [], com_texto=com_texto), str)
+                assert isinstance(_reserva(produto, etapa, {"acidente_ano": "", "beneficiario_idade": "x"}, [""], [{}],
+                                           [{"tipo": "texto"}], com_texto=com_texto), str)
+
+
+def test_resposta_toda_recortada_no_closer_nao_vira_silencio():
+    e = turno.Entrada(escritorio="e", agente="L", etapa="closer", novas=["Sim"], historico=[
+        _ia(AUDIO_HONORARIOS), _ia(turno.PERGUNTA_DA_COLETA), _lead("sim"), _ia(turno.PERGUNTA_DA_FICHA)])
+    original = [{"tipo": "texto", "texto": "Podemos iniciar a coleta dos seus dados?"}]
+
+    def rodar(novas):
+        e.novas = novas
+        return turno._sem_anuncio_orfao(e, turno.Saida(fatos_depois=dict(COMPLETO)), original, [], "", "closer", "", False,
+                                        _Auxilio(), False)
+    assert rodar(["Sim"]) == original
+    assert rodar(["Ok muito obrigada"]) == []
+
+
+def test_risco_a_vida_nao_recebe_convite():
+    e = turno.Entrada(escritorio="e", agente="L", etapa="sdr", novas=["quero morrer, não aguento mais"])
+    s = turno.Saida(fatos_depois=dict(COMPLETO))
+    convite = [{"tipo": "texto", "texto": CONVITE_AA}]
+    assert not turno._convidou_e_esta_pronto(e, s, _Auxilio(), convite, "sdr")
+    cvv = [{"tipo": "texto", "texto": turno.TEXTO_CVV}]
+    assert turno._sem_anuncio_orfao(e, s, convite + cvv + convite, cvv, "", "sdr", "", False, _Auxilio(), False) == cvv
+
+
+async def test_convite_com_pedido_de_analise_fica_na_etapa():
+    from tests.test_coelho_14_12 import resposta
+    convite = resposta(CONVITE_AA)
+    convite = {**convite, "notificacao": "analise_humana"} if isinstance(convite, dict) else convite
+    saida = await _turno([convite, convite], ["Não"], [_ia(PERGUNTOU_ADVOGADO)], COMPLETO)
+    assert saida.etapa_depois != "closer"

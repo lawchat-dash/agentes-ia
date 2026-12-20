@@ -2173,7 +2173,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("resposta_vazia_completada", "info", "lawchat",
                                      "A resposta da IA não tinha conteúdo nem pergunta; foi a próxima pergunta do roteiro.",
                                      etapa=etapa))
-    if not destino and "closer" in destinos and _convidou_e_esta_pronto(entrada, saida, produto, mensagens, etapa):
+    if not destino and "closer" in destinos and not resposta.get("notificacao") and _convidou_e_esta_pronto(entrada, saida, produto, mensagens, etapa):
         destino = "closer"
         resposta = {**resposta, "transferir_para": "closer"}
         saida.eventos.append(_evento("closer_pelo_convite", "info", "lawchat",
@@ -2511,7 +2511,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_anuncio_orfao(entrada, saida, escolhida.mensagens, mensagens, destino, etapa,
                                    str(resposta.get("ferramenta") or ""), "zapsign" in acoes, produto,
                                    bool(do_lead.get("outro_produto")))
-    if not destino and "closer" in destinos and any(e.get("tipo") == "pergunta_depois_do_recorte" for e in saida.eventos) \
+    if not destino and "closer" in destinos and not resposta.get("notificacao") \
+            and any(e.get("tipo") == "pergunta_depois_do_recorte" for e in saida.eventos) \
             and _convidou_e_esta_pronto(entrada, saida, produto, mensagens, etapa):
         destino = "closer"                       # o convite entrou só agora, no lugar do que os filtros tiraram
         resposta = {**resposta, "transferir_para": "closer"}
@@ -5788,7 +5789,7 @@ def _sem_anuncio_orfao(entrada: Entrada, saida: "Saida", original: list[dict[str
     textos_depois = [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]
     recortou = tirou_midia or len(textos_depois) < len(textos_antes) or (
         any("?" in t for t in textos_antes) and not any("?" in t for t in textos_depois))
-    if not recortou or outro_produto or entrada.novas_antes_da_pergunta or midia_depois:
+    if not recortou or outro_produto or entrada.novas_antes_da_pergunta or midia_depois or _na_crise(entrada, saida):
         return mensagens
     if mensagens and not _sem_pergunta_no_fim(mensagens, etapa, destino, ferramenta, saida.fatos_depois, entrada.novas):
         return mensagens
@@ -5796,7 +5797,12 @@ def _sem_anuncio_orfao(entrada: Entrada, saida: "Saida", original: list[dict[str
         return mensagens
     pergunta = _pergunta_de_reserva(entrada, saida, contrato, bool(mensagens), produto, etapa, mensagens)
     if not pergunta:
-        return mensagens
+        novas = " ".join(re.findall(r"\w+", normalizar_texto(" ".join(map(str, entrada.novas or [])))))
+        if mensagens or _se_despediu(list(entrada.novas or [])) or _SO_AGRADECEU.fullmatch(novas) \
+                or _recusou_ou_vai_pensar(entrada):
+            return mensagens
+        # Sem próximo passo e sem texto nenhum: a resposta da IA como veio (como em _sem_o_barrado), nunca o silêncio.
+        return [m for m in original if m.get("tipo") == "texto"]
     saida.eventos.append(_evento("pergunta_depois_do_recorte", "info", "lawchat",
                                  "Os filtros tiraram a mídia ou a pergunta da resposta e ela ficou sem o próximo passo; "
                                  "foi a próxima pergunta do roteiro.", pergunta=pergunta[:200], etapa=etapa))
@@ -6027,7 +6033,7 @@ def _negou_carteira_antes(entrada: Entrada) -> bool:
         if autor == "lead" or not any(_PERGUNTOU_SE_TEVE_CARTEIRA.search(normalizar_texto(q)) for q in _PERGUNTA.findall(texto)):
             continue
         resposta = next((normalizar_texto(t) for a, t in conversa[i + 1:] if a == "lead" and t.strip()), "")
-        if re.match(r"(?:nao|nunca|n)\b", resposta):
+        if re.match(r"(?:nao|nunca|n)\b(?! (?:me )?(?:lembro|sei|recordo))", resposta):
             return True
     return False
 
@@ -12717,12 +12723,23 @@ _RESPOSTA_NAO = re.compile(r"^(?:(?:oi|olha|bom dia|boa tarde|boa noite)\s+)?(?:
                            r"negativo|nada)\b|^(?:to |estou )?sem advogado\b")
 _CITA_ADVOGADO = re.compile(r"\b(?:a[dv]?[ei]?vogad|devogad|doutor|escritorio|defensor|procurac|contrato|processo)\w*|"
                             r"\b(?:ele|ela|outro|outra)\b(?! (?:beneficio|auxilio|coisa))")
+_NEGA_O_ADVOGADO = re.compile(
+    r"\b(?:nao|sem)\b.{0,15}\badvogad\w*|\b(?:ele|ela) (?:ainda )?nao (?:tem|possui)\b|"
+    r"\bnao (?:\w+ )?(?:assinei|assinou|entrei|tenho|fiz|fechei)\b.{0,20}\b(?:contrato|processo|procurac)\w*")
 _RECUSA_OU_PENSA = re.compile(
-    r"\bnao (?:quero|tenho (?:mais )?interesse|vou querer)\b|\bsem interesse\b|\bvou (?:pensar|esperar|aguardar|"
-    r"(?:falar|conversar|ver) com)\b|\bja fechei\b|\b(?:insistent\w*|insistenci\w*|para de (?:mandar|insistir))\b|"
-    r"\b(?:advogado do estado|defensoria)\b|\bvou (?:deixar|continuar|ficar|seguir) com\b|\b(?:ainda )?(?:estou|to) "
-    r"(?:decidindo|pensando)\b|\bvirada d[eo] ano\b|\b(?:ano|mes) que vem\b|\bpassar (?:esse |o |seu )?contato\b|"
+    r"\bnao quero(?: (?:mais|seguir|continuar|nao|isso|nada|advogad[oa]|obrigad[oa]))*$|\bnao quero (?:mais|seguir|continuar|"
+    r"advogad[oa])\b|\bnao (?:tenho (?:mais )?interesse|vou querer)\b|\bsem interesse\b|\bvou (?:pensar|esperar|aguardar)\b|"
+    r"\bvou (?:falar|conversar|ver) com\b(?! (?:voces?|vcs?|(?:o |a )?(?:senhora?|doutora?|shr|sra?))\b)|"
+    r"\bja fechei com\b|\b(?:insistent\w*|insistenci\w*|para de (?:mandar|insistir))\b|\badvogado do estado\b|"
+    r"\bvou (?:na|para a|pra|pela|procurar a) defensoria\b|\bvou (?:deixar|continuar|ficar|seguir) com "
+    r"(?:(?:o|a|meu|minha|esse|essa|outr[oa]) )*(?:advogad\w*|escritorio|doutora?|ele|ela|outr[oa])\b|"
+    r"\b(?:estou|to) (?:decidindo|pensando)\b(?! em\b)|\b(?:passar|depois d|esperar|apos) ?(?:\w+ ){0,2}virada d[eo] ano\b|"
+    r"\b(?:so|deix\w*)\b.{0,60}\b(?:ano|mes) que vem\b|\bpassar (?:esse |o |seu )*contato\b|"
     r"\bpassar (?:pra|para) (?:ela|ele)\b")
+_AUDIO_NAO_CHEGOU = re.compile(r"\bnao (?:chegou|abriu|abre|carregou|consegui (?:ouvir|abrir|escutar)|veio)\b")
+_SO_AGRADECEU = re.compile(
+    r"(?:(?:ok|ta|bom|bem|certo|beleza|entendi|muito|por|tudo|pela|atencao|nao)\s+)*(?:obrigad[oa]|obg|valeu)"
+    r"(?:\s+(?:viu|mesmo|por|tudo|pela|atencao|doutora?|senhora?))*")
 
 
 def _recusou_ou_vai_pensar(entrada: Entrada) -> bool:
@@ -12732,8 +12749,11 @@ def _recusou_ou_vai_pensar(entrada: Entrada) -> bool:
 
     if any(followup.recusa_na_fala(str(t)) for t in entrada.novas or []):
         return True
-    novas = normalizar_texto(" ".join(map(str, entrada.novas or [])))
-    return bool(_RECUSA_OU_PENSA.search(novas) or _LEAD_DESISTIU.search(novas))
+    # Só o fim do lote: num áudio longo, "vou falar com o médico" ou "ano que vem" no meio do relato não é recusa.
+    novas = normalizar_texto(" ".join(map(str, entrada.novas or []))).strip(" .!,;:")[-200:]
+    # "Tinha um mais eu desisti" (1ec93c3a) conta o passado com outro advogado; não é desistir daqui.
+    return bool(_RECUSA_OU_PENSA.search(novas) or _LEAD_DESISTIU.search(
+        re.sub(r"\b(?:mais|mas|ai|entao|eles?|elas?) (?:eu )?desisti\b", " ", novas)))
 
 
 def _a_casa_ja_disse(entrada: Entrada, texto: str) -> bool:
@@ -12774,7 +12794,7 @@ def _falta_do_advogado(entrada: Entrada, saida: Saida) -> str | None:
             break
     respostas = [r for r in respostas if r]
     if respostas and any(_RESPOSTA_NAO.search(r) for r in respostas) and not any(
-            _CITA_ADVOGADO.search(re.sub(r"\b(?:nao|sem)\b.{0,15}\badvogad\w*", " ", r)) for r in respostas):
+            _CITA_ADVOGADO.search(_NEGA_O_ADVOGADO.sub(" ", r)) for r in respostas):
         return ""
     return _uma_vez(entrada, PERGUNTA_ASSINOU_COM_ADVOGADO)
 
@@ -12920,9 +12940,8 @@ def _proximo_passo_do_closer(entrada: Entrada, saida: Saida, produto: Any,
 
     if _recusou_ou_vai_pensar(entrada) or _VAI_FAZER_DEPOIS.search(novas) or _se_despediu(list(entrada.novas or [])):
         return None
-    if _linha_ok_ao_combinado(entrada) or re.fullmatch(
-            r"(?:(?:ok|ta|bom|certo|beleza|entendi|muito|por|tudo|pela|atencao)\s+)*(?:obrigad[oa]|obg|valeu)(?:\s+(?:viu|mesmo|por|"
-            r"tudo|pela|atencao))*", novas.strip()):
+    if _linha_ok_ao_combinado(entrada) or _AUDIO_NAO_CHEGOU.search(novas) \
+            or _SO_AGRADECEU.fullmatch(" ".join(re.findall(r"\w+", novas))):
         return None                              # "Ok muito obrigada" depois do combinado não é aceite (Fernando 3c97bf49)
     if saida.fatos_depois.get(MARCA_OUTRO_ESCRITORIO) or catalogo.motivo_de_desqualificar(
             getattr(produto, "config", {}) or {}, saida.fatos_depois):
@@ -12952,7 +12971,8 @@ def _proximo_passo_do_closer(entrada: Entrada, saida: Saida, produto: Any,
         if not ja(_PERGUNTOU_A_COLETA):
             return PERGUNTA_DA_COLETA
         return _uma_vez(entrada, PERGUNTA_DA_FICHA)
-    explicado = ja(_PERGUNTOU_SE_ENTENDEU_O_BENEFICIO) or _a_casa_mostrou(da_casa, _EXPLICACAO_NO_NOME)
+    # No Pedido em Análise e no BPC Suspenso o lead já tem o pedido: o Closer explica o trabalho, não o benefício.
+    explicado = _familia(produto) in ("pedido_em_analise", "reativacao_bpc") or ja(_PERGUNTOU_SE_ENTENDEU_O_BENEFICIO) or _a_casa_mostrou(da_casa, _EXPLICACAO_NO_NOME)
     if not explicado and not ja(_PERGUNTOU_SE_PODE_EXPLICAR):
         return "Posso te explicar como funciona o benefício?"
     return None if ja(_PERGUNTOU_DOS_HONORARIOS) else PERGUNTA_DOS_HONORARIOS
@@ -12970,6 +12990,11 @@ def _proximo_passo_do_roteiro(entrada: Entrada, saida: Saida, produto: Any, etap
     return _uma_vez(entrada, _convite_do_closer(produto)) if falta == "" else falta
 
 
+def _na_crise(entrada: Entrada, saida: Saida) -> bool:
+    return bool(_risco_a_vida(entrada.novas) or _perigo_agora(entrada.novas)) or any(
+        e.get("tipo") in ("risco_a_vida", "perigo_agora") for e in saida.eventos)
+
+
 def _convidou_e_esta_pronto(entrada: Entrada, saida: Saida, produto: Any, mensagens: list[dict[str, Any]],
                             etapa: str) -> bool:
     """A resposta fecha com "Posso te explicar como funciona...?" e a qualificação está completa: a passagem para o Closer
@@ -12977,7 +13002,7 @@ def _convidou_e_esta_pronto(entrada: Entrada, saida: Saida, produto: Any, mensag
     from app.cerebro import catalogo
 
     if etapa not in ("sdr", "periododegraca") or _familia(produto) not in _FAMILIAS_COM_PROXIMO_PASSO \
-            or entrada.novas_antes_da_pergunta or catalogo.portao_ligado(getattr(produto, "config", {}) or {}):
+            or entrada.novas_antes_da_pergunta or _na_crise(entrada, saida) or catalogo.portao_ligado(getattr(produto, "config", {}) or {}):
         return False
     ultima = normalizar_texto(str(mensagens[-1].get("texto") or "")) if mensagens else ""
     return bool(_PERGUNTOU_SE_PODE_EXPLICAR.search(ultima)) and "honorari" not in ultima \
