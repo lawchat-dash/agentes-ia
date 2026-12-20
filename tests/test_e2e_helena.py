@@ -665,7 +665,7 @@ async def test_sdr_qualifica_e_passa_para_o_closer(e2e: Cenario):
     e2e.ia.etapa = etapa
     await e2e.chega(e2e.do_lead("oi, sofri um acidente"))
     await qualificar(e2e)                                   # leva 1: fatos do portão
-    await e2e.chega(e2e.do_lead("caí da escada no trabalho e fiquei com sequela no tornozelo"))
+    await e2e.chega(e2e.do_lead("caí da escada no trabalho e fiquei com sequela no tornozelo do acidente de 2024"))
 
     lead = await e2e.lead()
     assert lead["etapa"] == "closer" and lead["estado"] == "ativo"
@@ -715,7 +715,7 @@ async def test_troca_pelo_arroba_agente_do_prompt(e2e: Cenario):
     assert e2e.pedidos("etapa")[0]["esquema"]["properties"]["transferir_para"]["enum"] == ["", "closer"]
     await e2e.chega(e2e.do_lead("tenho advogado? não sei"))
     assert (await e2e.lead())["etapa"] == "sdr" and await e2e.eventos("destino_recusado")
-    await e2e.chega(e2e.do_lead("fiquei com sequela na mão"))
+    await e2e.chega(e2e.do_lead("fiquei com sequela na mão do acidente de 2024"))
     assert (await e2e.lead())["etapa"] == "closer"
     assert e2e.helena.textos()[-2:] == [FRASE_CLOSER, LICENCA_AA]
     assert "@Agente" not in " ".join(e2e.helena.textos())               # o chip nunca vaza para o lead
@@ -728,7 +728,7 @@ async def test_troca_com_a_helena_fora_nao_muda_o_agente(e2e: Cenario):
     await e2e.chega(e2e.do_lead("oi"))
     await qualificar(e2e)                                   # leva 1: fatos do portão
     e2e.helena.falhar_envio = 6                                         # 2 partes x 3 tentativas
-    await e2e.chega(e2e.do_lead("fiquei com sequela no joelho"))
+    await e2e.chega(e2e.do_lead("fiquei com sequela no joelho do acidente de 2024"))
     lead = await e2e.lead()
     assert lead["etapa"] == "sdr"
     assert await e2e.eventos("troca_sem_entrega")
@@ -739,7 +739,7 @@ async def test_troca_com_a_helena_fora_nao_muda_o_agente(e2e: Cenario):
 async def test_troca_na_primeira_resposta_e_recusada(e2e: Cenario):
     """'Tool fantasma': o SDR não passa o lead adiante na primeira resposta."""
     e2e.ia.etapa = lambda _s, _c: responde("Oi! Já vou te passar.", FRASE_CLOSER, transferir_para="closer")
-    await e2e.chega(e2e.do_lead("oi"))
+    await e2e.chega(e2e.do_lead("oi, me machuquei em 2024"))
     assert (await e2e.lead())["etapa"] == "sdr"
     assert await e2e.eventos("troca_precoce_recusada")
 

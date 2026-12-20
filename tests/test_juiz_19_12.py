@@ -140,7 +140,8 @@ def test_texto_do_anuncio_de_novo_nao_responde_a_data():
 @pytest.mark.parametrize("fala, falta", [
     ("Vó olha e mando pra vc", True), ("Julho", True), ("Jogando futebol", True), ("Tenho 45 anos", True),
     ("Outubro de 2024", False), ("Tá com três anos", False), ("Faz uns 15 anos", False), ("30 anos atrás", False),
-    ("Foi ano passado", False), ("Há 2 meses", False)])
+    ("Foi ano passado", False), ("Há 2 meses", False),
+    ("ja faz uns 19, 20 anos isso", False), ("uns 5 ou 6 anos", False), ("de 10 a 12 anos atrás", False)])
 def test_ano_do_acidente_antes_do_closer(fala, falta):
     """Dono, 19/12: pelo menos o ano; o mês não importa; não exclui ninguém e pergunta uma vez só."""
     h = [_ia("Em que mês e ano aconteceu o acidente?"), _lead(fala), _ia("Você já tem advogado?")]

@@ -126,7 +126,7 @@ async def test_a_ia_leva_o_lead_do_sdr_ao_contrato_assinado(e2e: Cenario):
     assert list(e2e.helena.cards.values()) == [COLUNAS["sdr"]] and _tem(e2e, "InsertIfNotExists", ETIQUETAS["sdr"])
 
     # SDR -> Closer
-    await e2e.chega(e2e.do_lead("caí da escada no trabalho e fiquei com sequela no tornozelo"))
+    await e2e.chega(e2e.do_lead("caí da escada no trabalho e fiquei com sequela no tornozelo do acidente de 2024"))
     assert (await e2e.lead())["etapa"] == "closer"
     assert e2e.helena.textos()[-2:] == [FRASE_CLOSER, "Posso te explicar como funciona o Auxílio-Acidente?"]   # entrada do Closer + licença
     card = next(iter(e2e.helena.cards))
@@ -363,7 +363,7 @@ async def test_e_chip_transferencia_cru_vira_destino_e_nunca_vaza(e2e: Cenario):
     pedido = e2e.pedidos("etapa")[0]
     assert pedido["esquema"]["properties"]["transferir_para"]["enum"] == ["", "closer"]
     assert "@Transferência" not in pedido["sistema"] and f'"{FRASE_CLOSER}"' in pedido["sistema"]
-    await e2e.chega(e2e.do_lead("fiquei com sequela na mão"))
+    await e2e.chega(e2e.do_lead("fiquei com sequela na mão do acidente de 2024"))
     assert (await e2e.lead())["etapa"] == "closer"
     assert "@Transfer" not in " ".join(e2e.helena.textos())
 
@@ -426,7 +426,7 @@ async def test_f_aviso_atrasado_do_card_que_a_lawchat_moveu_nao_volta_o_lead(e2e
         if "sequela" in c.split("MENSAGENS NOVAS")[-1] else responde("Oi!")
     await e2e.chega(e2e.do_lead("oi"))
     await qualificar(e2e)                                   # leva 1: fatos do portão
-    await e2e.chega(e2e.do_lead("fiquei com sequela"))
+    await e2e.chega(e2e.do_lead("fiquei com sequela do acidente de 2024"))
     assert (await e2e.lead())["etapa"] == "closer"
     eco = _card_movido(e2e, COLUNAS["closer"])
     # O aviso logo depois do movimento: o lead está na coluna, nada muda.
@@ -475,7 +475,7 @@ async def test_f_uma_resposta_da_ia_so_pede_um_destino(e2e: Cenario):
     await e2e.chega(e2e.do_lead("oi"))
     await qualificar(e2e)                                   # leva 1: fatos do portão
     assert e2e.pedidos("etapa")[0]["esquema"]["properties"]["transferir_para"]["type"] == "string"
-    await e2e.chega(e2e.do_lead("fiquei com sequela"))
+    await e2e.chega(e2e.do_lead("fiquei com sequela do acidente de 2024"))
     assert (await e2e.lead())["etapa"] == "closer"
     assert not catalogo.tem_frase(e2e.helena.textos(), frase_desq)
     assert [c for _, c in e2e.helena.movimentos_de_card()] == [COLUNAS.get("sdr"), "col-closer"]

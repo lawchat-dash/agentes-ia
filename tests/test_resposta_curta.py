@@ -180,7 +180,7 @@ async def test_conversa_do_bug_passa_para_o_closer_sem_ir_para_a_equipe(e2e: Cen
                               'true'::jsonb) where id = $1::uuid""", e2e.ids["agente"])
     e2e.ia.extrator = _extrator_com_o_erro_do_llm
     e2e.ia.etapa = _sdr_falso
-    await e2e.chega(e2e.do_lead("Oi, sofri um acidente de moto indo pro trabalho"))
+    await e2e.chega(e2e.do_lead("Oi, sofri um acidente de moto em 2024 indo pro trabalho"))
     for resposta in RESPOSTAS:
         await e2e.chega(e2e.do_lead(resposta))
 
@@ -303,7 +303,7 @@ async def test_portao_desligado_a_passagem_marcada_pela_ia_acontece_direto(e2e: 
 
     e2e.ia.extrator = _extrator_com_o_erro_do_llm
     e2e.ia.etapa = sdr
-    await e2e.chega(e2e.do_lead("Oi, sofri um acidente de moto indo pro trabalho"))
+    await e2e.chega(e2e.do_lead("Oi, sofri um acidente de moto em 2024 indo pro trabalho"))
     for resposta in RESPOSTAS:
         await e2e.chega(e2e.do_lead(resposta))
 

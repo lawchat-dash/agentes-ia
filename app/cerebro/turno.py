@@ -5950,7 +5950,9 @@ PERGUNTA_ANO_DO_ACIDENTE = ("Você lembra pelo menos o ano em que isso aconteceu
 ORIENTACAO_PERGUNTE_O_ANO = (
     "Ainda não se sabe nem o ano do acidente (ou de quando o problema começou). Não passe para o Closer e não diga que pode "
     f"ajudar: deixe transferir_para vazio e pergunte só isso: \"{PERGUNTA_ANO_DO_ACIDENTE}\"")
-_NUMERO_DITO = r"(?:\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|quinze|vinte|trinta)"
+_UM_NUMERO = r"(?:\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|doze|quinze|vinte|trinta)"
+# "Uns 19, 20 anos", "uns 5 ou 6 anos", "de 10 a 12 anos": dois números também dizem o tempo (roteiro sc02, 19/12).
+_NUMERO_DITO = rf"{_UM_NUMERO}(?: (?:ou |a |pra |para )?{_UM_NUMERO})?"
 _TEMPO_DITO = re.compile(
     rf"\b(?:19[5-9]\d|20[0-3]\d)\b|\b\d{{1,2}}/\d{{1,2}}/\d{{2}}\b|\b(?:ha|faz|tem|ta com|uns|umas|mais de|quase|a) (?:uns |umas |mais de |quase )?"
     rf"{_NUMERO_DITO} (?:anos?|mes(?:es)?|dias?|semanas?)\b|\b{_NUMERO_DITO} (?:anos?|mes(?:es)?|dias?|semanas?) atras\b|"

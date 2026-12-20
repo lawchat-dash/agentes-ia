@@ -86,7 +86,7 @@ async def test_b1_frase_parafraseada_nao_troca():
 async def test_b1_frase_exata_troca_e_o_evento_diz_exata():
     exata = "  maravilha!   NÓS podemos te ajudar no seu caso!!"            # só espaço, caixa e pontuação final mudam
     modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Entendi.", exata)})
-    saida = await turno.processar(modelo, entrada(["fiquei com sequela"], fatos=QUALIFICADO))
+    saida = await turno.processar(modelo, entrada(["fiquei com sequela do acidente de 2024"], fatos=QUALIFICADO))
     assert saida.etapa_depois == "closer"
     evento = next(e for e in saida.eventos if e["tipo"] == "troca_pela_frase")
     assert evento["detalhe"]["exata"] is True and evento["detalhe"]["destino"] == "closer"
@@ -233,7 +233,7 @@ async def test_b3_provedor_fora_do_ar_continua_como_antes():
 async def test_b4_closer_sem_advogado_e_segurado_e_a_ia_recebe_o_que_falta():
     passa = resposta("Entendi!", FRASES["closer"], transferir="closer")
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [passa, dict(passa)]})
-    saida = await turno.processar(modelo, entrada(["fiquei com sequela"], fatos={"sequela": "sim"}))
+    saida = await turno.processar(modelo, entrada(["fiquei com sequela do acidente de 2024"], fatos={"sequela": "sim"}))
     assert saida.etapa_depois == "sdr" and saida.estado_lead is None
     assert ("Ainda falta perguntar antes de passar o lead para \"closer\": Você já tem advogado cuidando deste caso?"
             in conteudos(modelo)[1])
@@ -246,13 +246,13 @@ async def test_b4_closer_sem_advogado_e_segurado_e_a_ia_recebe_o_que_falta():
 
 async def test_b4_closer_com_os_fatos_passa_e_a_ia_que_obedece_a_correcao_tambem_nao_passa():
     passa = resposta("Entendi!", FRASES["closer"], transferir="closer")
-    modelo = ModeloFalso({"extrator": extrai([("aposentado", "nao", "não sou aposentado")]), "etapa": passa})
-    saida = await turno.processar(modelo, entrada(["não sou aposentado"],
+    modelo = ModeloFalso({"extrator": extrai([("aposentado", "nao", "não sou aposentado, foi em 2024")]), "etapa": passa})
+    saida = await turno.processar(modelo, entrada(["não sou aposentado, foi em 2024"],
                                                   fatos={"tem_advogado_no_caso": "nao", "sequela": "sim"}))
     assert saida.etapa_depois == "closer" and len(conteudos(modelo)) == 1
     pergunta = resposta("Antes, me conta: você já é aposentado?")
     modelo = ModeloFalso({"extrator": extrai(), "etapa": [passa, pergunta]})
-    saida = await turno.processar(modelo, entrada(["fiquei com sequela"], fatos={"sequela": "sim"}))
+    saida = await turno.processar(modelo, entrada(["fiquei com sequela do acidente de 2024"], fatos={"sequela": "sim"}))
     assert saida.etapa_depois == "sdr" and "troca_barrada_faltam_fatos" not in tipos(saida)
     assert textos(saida) == ["Antes, me conta: você já é aposentado?"]
 
@@ -317,7 +317,7 @@ def test_b4_extrator_sempre_procura_os_fatos_do_portao_e_o_escritorio_pode_desli
 async def test_b4_portao_desligado_volta_ao_comportamento_antigo():
     passa = resposta(FRASES["closer"], transferir="closer")
     modelo = ModeloFalso({"extrator": extrai(), "etapa": passa})
-    saida = await turno.processar(modelo, entrada(["oi"], prod=produto(portao=False)))
+    saida = await turno.processar(modelo, entrada(["oi, me machuquei em 2024"], prod=produto(portao=False)))
     assert saida.etapa_depois == "closer" and "troca_barrada_faltam_fatos" not in tipos(saida)
 
 
@@ -399,7 +399,7 @@ async def test_b7_turno_que_quebra_antes_do_envio_desfaz_etapa_e_fatos(monkeypat
         raise RuntimeError("falha no meio do envio")
 
     monkeypatch.setattr(atendimento, "_enviar", quebra)
-    await conversa(atendimento, "na verdade não sou, não tenho advogado e fiquei com sequela")
+    await conversa(atendimento, "na verdade não sou, não tenho advogado e fiquei com sequela do acidente de 2024")
     lead = lead_de(repo)
     assert lead.id_etapa == "e-sdr"                                    # a troca para o Closer foi desfeita
     vigentes = await repo.fatos_vigentes(lead.id)
@@ -424,7 +424,7 @@ async def test_b7_quebra_depois_de_uma_parte_entregue_nao_desfaz(monkeypatch):
         raise RuntimeError("quebrou depois do envio")
 
     monkeypatch.setattr(atendimento, "_enviar", entrega_e_quebra)
-    await conversa(atendimento, "fiquei com sequela")
+    await conversa(atendimento, "fiquei com sequela do acidente de 2024")
     assert lead_de(repo).id_etapa == "e-closer" and FRASES["closer"] in helena.enviadas
     assert "turno_desfeito" not in [e["tipo"] for e in repo.eventos]
 
@@ -440,7 +440,7 @@ async def test_b7_quinta_troca_da_ia_em_24h_e_segurada_e_pausa_com_ficha():
                         "criado_em": agora_})
     await repo.gravar_fatos(lead=lead, id_turno=None, fatos=[{"chave": k, "valor": v, "trecho": v}
                                                               for k, v in QUALIFICADO.items()])
-    await conversa(atendimento, "fiquei com sequela")
+    await conversa(atendimento, "fiquei com sequela do acidente de 2024")
     lead = lead_de(repo)
     assert lead.id_etapa == "e-sdr" and (lead.estado, lead.motivo_estado) == ("pausado", "trocas_demais")
     assert helena.enviadas[-1] == turno.MENSAGENS_FIXAS["equipe_continua"]
@@ -459,7 +459,7 @@ async def test_b7_quatro_trocas_ainda_passam_e_trocas_velhas_nao_contam():
     await repo.gravar_fatos(lead=lead, id_turno=None, fatos=[{"chave": k, "valor": v, "trecho": v}
                                                               for k, v in QUALIFICADO.items()])
     assert await repo.trocas_da_ia(lead.id) == 3
-    await conversa(atendimento, "fiquei com sequela")
+    await conversa(atendimento, "fiquei com sequela do acidente de 2024")
     assert lead_de(repo).id_etapa == "e-closer" and lead_de(repo).estado == "ativo"
 
 

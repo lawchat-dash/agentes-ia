@@ -68,7 +68,7 @@ async def test_closer_pelo_prompt_com_o_portao_desligado(e2e: Cenario):
            where id = $1::uuid""", e2e.ids["agente"])
     _ia_qualifica(e2e)
     await e2e.chega(e2e.do_lead("oi, sofri um acidente"))
-    await e2e.chega(e2e.do_lead("caí da escada no trabalho e fiquei com sequela no tornozelo"))
+    await e2e.chega(e2e.do_lead("caí da escada no trabalho e fiquei com sequela no tornozelo do acidente de 2024"))
     lead = await e2e.lead()
     assert lead["etapa"] == "closer" and lead["estado"] == "ativo"
     # 16/12 (25c78c8): a passagem sem pergunta fecha com a licença do roteiro.
@@ -130,7 +130,7 @@ async def test_turno_que_quebra_antes_do_envio_desfaz_etapa_e_fatos_no_banco(e2e
                                             ("sequela", "sim", "fiquei com sequela")]) \
         if "fiquei com sequela" in _novas(c) else extrai()
     e2e.ia.etapa = lambda _s, _c: responde("Entendi.", FRASE_CLOSER, transferir_para="closer")
-    await e2e.atendimento.receber(e2e.do_lead("não sou aposentada e fiquei com sequela"))
+    await e2e.atendimento.receber(e2e.do_lead("não sou aposentada e fiquei com sequela do acidente de 2024"))
     await e2e.esperar()
     lead = await e2e.lead()
     assert lead["etapa"] == "sdr"
@@ -159,7 +159,7 @@ async def test_quinta_troca_da_ia_em_24h_e_segurada(e2e: Cenario):
         "insert into agentesia_lead_etapas (id_escritorio, id_lead, etapa_de, etapa_para, origem) "
         "values ($1, $2, 'closer', 'sdr', 'equipe')", lead["id_escritorio"], lead["id"])
     assert await e2e.repo.trocas_da_ia(str(lead["id"])) == 4
-    await e2e.chega(e2e.do_lead("não sou aposentada e não tenho advogado, fiquei com sequela"))
+    await e2e.chega(e2e.do_lead("não sou aposentada e não tenho advogado, fiquei com sequela do acidente de 2024"))
     lead = await e2e.lead()
     assert lead["etapa"] == "sdr" and (lead["estado"], lead["motivo_estado"]) == ("pausado", "trocas_demais")
     assert e2e.helena.textos()[-1] == turno.MENSAGENS_FIXAS["equipe_continua"]

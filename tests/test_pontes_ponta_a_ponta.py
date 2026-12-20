@@ -177,7 +177,7 @@ async def test_funil_inteiro_notas_avisos_e_sino_por_produto(e2e: Cenario, slug:
 
     # --- SDR -> Closer: nota da troca, card na coluna Comercial e aviso "Lead qualificado"
     e2e.ia.etapa = lambda _s, _c: responde("Entendi. Seu caso tem chance.", FRASE_CLOSER, transferir_para="closer")
-    await e2e.chega(e2e.do_lead("quero saber se tenho direito"))
+    await e2e.chega(e2e.do_lead("quero saber se tenho direito, foi em 2024"))
     assert (await e2e.lead())["etapa"] == "closer"
     assert "🔄 Lead passou para o agente Closer." in e2e.helena.notas()
     qualificado = _aviso_com(e2e, "LEAD QUALIFICADO")

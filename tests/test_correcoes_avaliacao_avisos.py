@@ -101,7 +101,10 @@ async def test_closer_que_cita_honorarios_sem_o_valor_reprova():
 
 
 # ---------------------------------------------------------------------------- 2. pulou_pergunta
-async def test_sdr_que_so_cita_o_acidente_sem_perguntar_reprova():
+async def test_sdr_que_so_cita_o_acidente_sem_perguntar_reprova(monkeypatch):
+    # Aqui se testa o avaliador: sem a trava do ano (19/12), que segura a passagem antes de ele poder reprovar.
+    from app.cerebro import turno
+    monkeypatch.setattr(turno, "_falta_o_ano_do_acidente", lambda *_: False)
     sdr = [passo(BOAS_VINDAS, "Vamos ver o seu auxílio-acidente. Na época você trabalhava de carteira assinada?"),
            *SDR_CLT[2:]]
     conversa = await conversar(caso("01"), lambda r: r.__setitem__("sdr", sdr))
