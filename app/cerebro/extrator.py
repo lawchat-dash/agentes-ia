@@ -261,8 +261,8 @@ _FALA_DO_AUXILIO_RECEBIDO = re.compile(r"\b(?:auxilio|acidente|peculio|beneficio
 
 
 # 17/12 (Coelho f56d4188): "entrar com processo pra me receber o auxílio acidente" é querer receber, e virou "já recebe".
-_QUER_RECEBER = re.compile(r"^(?!.*\b(?:recebo|recebi|recebendo|ja recebe)\b).*\b(?:pra|para|quero|queria|gostaria|posso|poder|"
-                           r"consigo|direito)\b.{0,20}\breceber\b")
+_QUER_RECEBER = re.compile(r"^(?!.*\b(?:recebo|recebi|recebendo|ja recebe|ja tenho|ganho)\b).*\b(?:pra|para|quero|queria|"
+                           r"gostaria|posso|poder|consigo|direito)\b.{0,20}\breceber\b")
 
 
 def _data_sem_prova(chave: str, trecho_normalizado: str) -> bool:

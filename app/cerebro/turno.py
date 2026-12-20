@@ -754,7 +754,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             _limitacao_pela_resposta(entrada, saida)
         if _familia(produto) == "auxilio_acidente":
             _documento_so_de_hoje(saida)
-            _sequela_so_da_fratura(saida)
+            _sequela_so_da_fratura(entrada, saida)
             _documento_medico_pela_resposta(entrada, saida)
             _aposentadoria_pedida_pela_fala(entrada, saida)
             _advogado_pela_fala(entrada, saida)
@@ -6107,15 +6107,21 @@ _ASSUNTO_ANTES_DO_CLOSER = {
     "vinculo_na_data": re.compile(r"\b(?:carteira|clt|registrad\w*|fichad\w*|(?:com|sem) registro)\b"),
     "tem_advogado_no_caso": re.compile(r"\ba[dv]?[ei]?vogad\w*\b|\boutro escritorio\b"),
 }
+_SERVIDOR_NA_FALA = re.compile(r"\b(?:funcionari[oa]|servidor[a]?) public[oa]\b|\b(?:trabalh\w+|motorista|concursad[oa]) "
+                               r"(?:\w+ ){0,2}(?:prefeitura|(?:pro|pelo) estado)\b")
 _DOCUMENTO_QUE_NAO_E_MEDICO = re.compile(r"\b(?:rural|roca|pesca|produtor|pronaf|sindicato|cpf|rg|certidao)\b")
 # O que o lead contou sem ninguém perguntar. "Sequela" solta não vale: está no texto pronto do anúncio (c9e8db83).
 _CONTOU_ANTES_DO_CLOSER = {
     "sequela": re.compile(r"\b(?:dor|dores|doi|doendo|incomoda\w*|atrapalha\w*|dificuldade\w*|manc\w*|pinos?|placas?|"
-                          r"parafusos?|haste|protese|amput\w*|atrofi\w*|nao consigo|nao dobra|travad\w*|inchad\w*|"
+                          r"parafusos?|haste|protese|amput\w*|atrofi\w*|nao consigo|travad\w*|inchad\w*|dormente|dormencia|hern\w*|"
+                          r"nao (?:dobr|mex|fech|abr|estic|estir|levant|sint|pis|and|vira|gira)\w*|so (?:dobr|mex|abr|levant)\w*|"
+                          r"(?:tenho|fiquei|possuo|ficaram) (?:\w+ ){0,3}sequelas?|"
                           r"perdi (?:\w+ ){0,3}(?:forca|movimento\w*|dedos?|visao|audicao)|(?:sem|pouca) forca)\b"),
     "documento_medico": re.compile(r"\b(?:laudo\w*|atestado\w*|raio ?x|exames?|prontuario\w*|ressonancia|tomografia|"
-                                   r"ultrass\w+|documentos? medicos?)\b"),
-    "vinculo_na_data": re.compile(r"\b(?:carteira assinada|registrad\w*|fichad\w*|clt|mei|autonom\w*|por conta propria|"
+                                   r"ultrass\w+|(?:documentos?|registros?|papeis|papel|ficha) (?:\w+ ){0,2}"
+                                   r"(?:medic[oa]s?|hospital|cirurgia|internacao))\b"),
+    "vinculo_na_data": re.compile(r"\b(?:carteira assinada|(?:na|minha) carteira(?! de (?:motorista|habilitacao))|"
+                                  r"registrad\w*|fichad\w*|clt|mei|autonom\w*|por conta propria|"
                                   r"bico|avuls\w*|informal|sem registro|desempregad\w*|roca|rural|lavoura)\b"),
     "tem_advogado_no_caso": re.compile(r"\badvogad\w* nao\b(?! (?:me |te )?(?:responde|retorna|deu|da|fez|quis|falou|atende))"),
 }
@@ -6155,6 +6161,10 @@ def _falta_antes_do_closer_aa(entrada: Entrada, saida: Saida, etapa: str, regras
             continue
         if chave == "vinculo_na_data" and (etapa != "sdr" or _segurado_especial(entrada, saida)):
             continue                              # no Período de Graça e no rural o vínculo já foi tratado
+        if chave == "vinculo_na_data" and _SERVIDOR_NA_FALA.search(" | ".join(
+                _so_a_fala_do_lead(t) for t in [m.get("texto") for m in entrada.historico or []
+                                                if m.get("autor") == "lead"] + list(entrada.novas or []))):
+            continue                              # servidor (0ccf6ead, motorista da prefeitura): a pergunta é a do regime
         if chave == "tem_advogado_no_caso" and getattr(regras, "perguntar_advogado", True) is False:
             continue
         if not _ja_tratou_antes_do_closer(chave, entrada):
@@ -6181,6 +6191,8 @@ def _renda_nunca_perguntada_bpc(produto: Any, fatos: dict[str, Any], entrada: En
     chaves, pergunta = next(x for x in _PROXIMAS_DO_SDR["bpc"] if x[0][0] == "renda_total_reais")
     if any(fatos.get(c) not in (None, "") for c in chaves) or _ia_ja_perguntou(chaves[0], entrada.historico):
         return None
+    if _inteiro(fatos.get("pessoas_na_casa")) < 2:      # mora sozinha (8b3b1eae): "dessas pessoas" não cabe
+        return "E de renda, entra algum dinheiro por mês na casa hoje? Mais ou menos quanto?"
     return pergunta
 
 
@@ -6221,6 +6233,11 @@ def _periodo_sem_conta(entrada: Entrada, produto: Any, saida: Saida, regras: Any
     return None
 
 
+# "documentação médica" também (1a05ccba); documento rural, do contrato ou de outro advogado, não.
+_CITA_O_DOCUMENTO_MEDICO = re.compile(r"^(?=.*\b(?:medic[oa]s?|epoca|hospital|laudo|atestado|exame)\b).*"
+                                     r"\b(?:sem|nao (?:tem|ter|possui|ha)|falta|faltam)\b.{0,40}\b(?:document\w*|laudo|atestado|exame)\b")
+
+
 def _documento_a_confirmar(entrada: Entrada, produto: Any, saida: Saida, mensagens: list[dict[str, Any]]) -> bool:
     """A IA encerra por falta de documento médico, e o lead não confirmou isso: motivo anotado agora, ou nenhum motivo
     anotado e a resposta cita o documento."""
@@ -6230,7 +6247,7 @@ def _documento_a_confirmar(entrada: Entrada, produto: Any, saida: Saida, mensage
         return False
     motivo = catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois)
     pelo_documento = motivo[0] == "documento_medico" if motivo else any(
-        re.search(r"\bdocumento\w*\b", normalizar_texto(str(m.get("texto") or ""))) for m in mensagens)
+        _CITA_O_DOCUMENTO_MEDICO.search(normalizar_texto(str(m.get("texto") or ""))) for m in mensagens)
     return pelo_documento and not _ia_ja_disse(entrada, PERGUNTA_DO_MOTIVO["documento_medico"])
 
 
@@ -6386,7 +6403,12 @@ _SO_A_FRATURA = re.compile(r"^(?:eu |ele |ela |que |e |ai |ja )*(?:fraturei|frat
 _O_QUE_FICOU = re.compile(r"\b(?:fic\w+|sequela\w*|limita\w*|hoje|ainda|nunca mais|tort\w*|curt\w*|cirurgia\w*|operei)\b")
 
 
-def _sequela_so_da_fratura(saida: Saida) -> None:
+def _sequela_so_da_fratura(entrada: Entrada, saida: Saida) -> None:
+    if any(_ASSUNTO_ANTES_DO_CLOSER["sequela"].search(normalizar_texto(q))
+           for t in _ultimo_bloco_sem_o_lead(entrada.historico) for q in _PERGUNTA.findall(t)):
+        return                                    # responde à pergunta da sequela: tirar o fato faria a IA repetir
+    if any(_CONTOU_ANTES_DO_CLOSER["sequela"].search(_so_a_fala_do_lead(t)) for t in entrada.novas or []):
+        return                                    # o trecho é só a fratura, mas o resto da fala conta o que ficou (8ad730d9)
     novo = next((f for f in saida.fatos_novos if f.get("chave") == "sequela" and f.get("valor") == "sim"), None)
     trecho = normalizar_texto(str((novo or {}).get("trecho") or ""))
     if novo is not None and _SO_A_FRATURA.search(trecho) and not _O_QUE_FICOU.search(trecho) \

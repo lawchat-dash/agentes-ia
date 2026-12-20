@@ -91,6 +91,9 @@ def test_pergunta_feita_e_respondida_nao_volta(chave, pergunta, fala):
     ("sequela", "Meu braço funciona só 70%, tenho três parafusos"), ("sequela", "até hoje o joelho dói"),
     ("documento_medico", "tenho os laudos todos aqui"), ("vinculo_na_data", "eu era registrado na padaria"),
     ("vinculo_na_data", "trabalhava por conta própria"), ("tem_advogado_no_caso", "não tenho advogado nenhum"),
+    ("sequela", "Tenho sequelas no pescoço e ombro"), ("documento_medico", "O hospital não tem registros médicos"),
+    ("documento_medico", "tem os documentos do hospital"), ("vinculo_na_data", "Na carteira estava como serviços gerais"),
+    ("vinculo_na_data", "eu trabalhava na prefeitura como motorista"),
     ("tem_advogado_no_caso", "Já tem advogado?\nNão")])
 def test_o_que_o_lead_ja_contou_nao_e_perguntado(chave, fala):
     assert chave not in faltam([ia("Me conta o que aconteceu"), lead(fala)])
@@ -98,7 +101,8 @@ def test_o_que_o_lead_ja_contou_nao_e_perguntado(chave, fala):
 
 @pytest.mark.parametrize("chave,fala", [
     ("sequela", "Ou quem ficou com seqüela."),                       # texto do anúncio (c9e8db83)
-    ("tem_advogado_no_caso", "meu advogado não me responde"), ("tem_advogado_no_caso", "onde fica o escritório?")])
+    ("tem_advogado_no_caso", "meu advogado não me responde"), ("vinculo_na_data", "eu trabalhava em outro estado"),
+    ("tem_advogado_no_caso", "onde fica o escritório?")])
 def test_fala_que_nao_responde_continua_faltando(chave, fala):
     assert chave in faltam([ia("Me conta o que aconteceu"), lead(fala)])
 
@@ -237,10 +241,62 @@ def test_querer_receber_nao_e_ja_receber(fala, vale):
 @pytest.mark.parametrize("trecho,fica", [
     ("Fraturei a perna", False), ("Fraturei a clavícula", False), ("eu quebrei o braço", False),
     ("quebrei o osso acetábulo e a perna ficou curta", True), ("Quebrei o pé e até hoje dói", True),
-    ("fiquei com sequelas na mão", True), ("Sim", True)])
+    ("fiquei com sequelas na mão", True), ("Sim", True),
+    ("quebrou meus dois cotovelos e o braço direito eu não dobro", True), ("machuquei a mão e tenho um dedo que não mexe", True),
+    ("torci a coluna, tirou duas hernas de disco", True)])
 def test_contar_a_fratura_nao_e_contar_a_sequela(trecho, fica):
     """43f4a13c, 5d2a145e."""
     saida = turno.Saida(fatos_depois={"sequela": "sim"})
     saida.fatos_novos = [{"chave": "sequela", "valor": "sim", "trecho": trecho}]
-    turno._sequela_so_da_fratura(saida)
+    turno._sequela_so_da_fratura(entrada(["Me acidentei"]), saida)
     assert ("sequela" in saida.fatos_depois) is fica
+
+
+# ------------------------------------------------------------------ revisão de 20/12 (falas reais de outros leads)
+@pytest.mark.parametrize("novas,historico", [
+    (["Eu torci meu joelho", "até hoje dói para andar"], None),
+    (["quebrei o braço"], [ia("O acidente deixou alguma sequela ou limitação?")])])
+def test_sequela_contada_no_resto_da_fala_ou_na_resposta_fica(novas, historico):
+    saida = turno.Saida(fatos_depois={"sequela": "sim"})
+    saida.fatos_novos = [{"chave": "sequela", "valor": "sim", "trecho": novas[0]}]
+    turno._sequela_so_da_fratura(entrada(novas, historico=historico), saida)
+    assert saida.fatos_depois.get("sequela") == "sim"
+
+
+def test_bpc_mora_sozinha_nao_ouve_dessas_pessoas_e_nao_repete():
+    e = entrada(["Não"], prod=bpc(), historico=[ia("Você já tem advogado cuidando desse pedido?")])
+    pergunta = turno._renda_nunca_perguntada_bpc(bpc(), {**BPC_FATOS, "pessoas_na_casa": 1}, e)
+    assert "renda" in pergunta and "pessoas" not in pergunta
+    ja = entrada(["ok"], prod=bpc(), historico=[ia(pergunta), lead("hum")])
+    assert turno._renda_nunca_perguntada_bpc(bpc(), {**BPC_FATOS, "pessoas_na_casa": 1}, ja) is None
+
+
+@pytest.mark.parametrize("texto,vale", [
+    ("Como você não tem documentação médica do acidente, não vamos conseguir prosseguir.", True),      # 1a05ccba
+    ("Como já existe contrato com outro advogado, ele já tem seus documentos.", False),
+    ("O laudo do hospital mostra que foi AVC, que não conta como acidente.", False),
+    ("Sem documento do trabalho na roça não conseguimos seguir.", False)])
+def test_so_o_documento_medico_e_confirmado(texto, vale):
+    e = entrada(["ok"])
+    assert turno._documento_a_confirmar(e, produto(), turno.Saida(fatos_depois={}), [{"tipo": "texto", "texto": texto}]) is vale
+
+
+@pytest.mark.parametrize("fala", ["Sim", "Não", "não tenho nenhum", "isso", "Tenho o atestado"])
+async def test_resposta_a_confirmacao_do_documento(fala):
+    """A pergunta é negativa ("você não tem nenhum..."): "sim" não pode virar "tem documento" e ninguém ouve duas vezes."""
+    nega = resposta("Sem documento médico da época não vamos conseguir seguir.", transferir="desqualificado")
+    pergunta = "Só pra eu não errar: " + turno.PERGUNTA_DO_MOTIVO["documento_medico"]
+    saida = await passa([fala], fatos={"acidente_ano": 2000, "sequela": "sim", "documento_medico": "nao",
+                                       turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}, respostas=(nega, nega),
+                        historico=[ia(pergunta)])
+    assert pergunta not in textos(saida)
+    assert saida.fatos_depois.get("documento_medico") != "sim" or fala == "Tenho o atestado"
+
+
+async def test_campos_vazios_nao_quebram():
+    e = entrada(["", "ok"], historico=[{"autor": "você", "texto": None}, {"autor": "lead", "texto": None}])
+    s = turno.Saida(fatos_depois={})
+    assert turno._falta_antes_do_closer_aa(e, s, "sdr")
+    turno._sequela_so_da_fratura(e, s)
+    turno._periodo_sem_conta(e, produto(), s, None)
+    turno._renda_nunca_perguntada_bpc(bpc(), {"pessoas_na_casa": "não sei"}, e)
