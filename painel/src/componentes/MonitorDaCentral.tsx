@@ -189,7 +189,9 @@ export function TrilhoDaIA({ atual }: { atual: "central" | "tempo" }) {
   }, [aberto]);
 
   const item = (chave: string, rotulo: string, Icone: typeof Radio, ativo: boolean, clique: () => void, n?: number, tom = "") => (
-    <button key={chave} className={`aov-trilho-i ${ativo ? "on" : ""}`} onClick={clique} aria-label={rotulo} data-dica={rotulo}>
+    <button key={chave} className={`aov-trilho-i ${ativo ? "on" : ""}`} onClick={clique} aria-label={rotulo}
+      // Com o painel aberto a etiqueta preta saía por trás dele (sobrava um pedaço): fica só a dica do navegador.
+      data-dica={aberto ? undefined : rotulo} title={aberto ? rotulo : undefined}>
       <Icone size={20} />
       {!!n && <b className={tom}>{n > 99 ? "99+" : n}</b>}
     </button>
