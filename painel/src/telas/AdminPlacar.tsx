@@ -493,26 +493,6 @@ export function TelaAdminPlacar() {
           </div>
 
           <section className="pl-card">
-            <div className="pl-card-topo">
-              <h3><ShieldAlert size={17} style={{ color: "#e5484d" }} /> O que a IA está errando</h3>
-              {dados.erros.lidas > 0 && <button type="button" className="btn sm" onClick={() => setJanela({ qual: "erros" })}>Ver os {num(dados.erros.erros)} erros <ChevronRight size={14} /></button>}
-            </div>
-            {dados.erros.lidas ? (
-              <>
-                <p className="pl-sub">{num(dados.erros.lidas)} conversas lidas uma a uma · {num(dados.erros.com_erro)} com erro que pesou · {num(dados.erros.graves)} {dados.erros.graves === 1 ? "erro grave" : "erros graves"}. Clique num tipo para ver o que o lead disse, o que a IA disse e como corrigir.</p>
-                <div className="pl-erros-duas">
-                  <ul className="pl-causas">{dados.erros.causas.map((c) => (
-                    <li key={c.causa}><button type="button" onClick={() => setJanela({ qual: "erros", causa: c.causa })}>
-                      <span>{c.causa}</span><i><i style={{ width: `${(c.erros / Math.max(1, dados.erros.causas[0].erros)) * 100}%` }} /></i><b>{num(c.erros)}</b>
-                      <small>{c.graves ? `${num(c.graves)} ${c.graves === 1 ? "grave" : "graves"}` : ""}</small></button></li>))}</ul>
-                  <div><h4>Por que as conversas pararam</h4>
-                    <ul className="pl-lista">{dados.erros.por_que_parou.map((m) => <li key={m.motivo}><span>{m.nome}</span><b>{num(m.n)} · {pct(m.pct, 0)}</b></li>)}</ul></div>
-                </div>
-              </>
-            ) : <p className="pl-vazio">Nenhuma conversa deste período foi auditada ainda. Os erros entram aqui depois de cada auditoria.</p>}
-          </section>
-
-          <section className="pl-card">
             <h3><CalendarDays size={17} style={{ color: "#3b82f6" }} /> Dia a dia</h3>
             <p className="pl-sub">Os últimos 14 dias com os filtros de cima. Clique num dia para ver o Placar dele.</p>
             <DiaADia dias={dados.dias} ativo={periodo} aoEscolher={(d) => { setPeriodo(d); topo.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
@@ -638,6 +618,27 @@ export function TelaAdminPlacar() {
               )}
             </section>
           </div>
+
+          {/* 20/12 (dono): no fim do Placar, sem tanto destaque */}
+          <section className="pl-card">
+            <div className="pl-card-topo">
+              <h3><ShieldAlert size={17} style={{ color: "#e5484d" }} /> O que a IA está errando</h3>
+              {dados.erros.lidas > 0 && <button type="button" className="btn sm" onClick={() => setJanela({ qual: "erros" })}>Ver os {num(dados.erros.erros)} erros <ChevronRight size={14} /></button>}
+            </div>
+            {dados.erros.lidas ? (
+              <>
+                <p className="pl-sub">{num(dados.erros.lidas)} conversas lidas uma a uma · {num(dados.erros.com_erro)} com erro que pesou · {num(dados.erros.graves)} {dados.erros.graves === 1 ? "erro grave" : "erros graves"}. Clique num tipo para ver o que o lead disse, o que a IA disse e como corrigir.</p>
+                <div className="pl-erros-duas">
+                  <ul className="pl-causas">{dados.erros.causas.map((c) => (
+                    <li key={c.causa}><button type="button" onClick={() => setJanela({ qual: "erros", causa: c.causa })}>
+                      <span>{c.causa}</span><i><i style={{ width: `${(c.erros / Math.max(1, dados.erros.causas[0].erros)) * 100}%` }} /></i><b>{num(c.erros)}</b>
+                      <small>{c.graves ? `${num(c.graves)} ${c.graves === 1 ? "grave" : "graves"}` : ""}</small></button></li>))}</ul>
+                  <div><h4>Por que as conversas pararam</h4>
+                    <ul className="pl-lista">{dados.erros.por_que_parou.map((m) => <li key={m.motivo}><span>{m.nome}</span><b>{num(m.n)} · {pct(m.pct, 0)}</b></li>)}</ul></div>
+                </div>
+              </>
+            ) : <p className="pl-vazio">Nenhuma conversa deste período foi auditada ainda. Os erros entram aqui depois de cada auditoria.</p>}
+          </section>
         </div>
       )}
     </div>
