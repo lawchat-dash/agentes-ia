@@ -185,6 +185,15 @@ async def test_metricas_do_inicio(ambiente):
     assert m["consumo"]["gasto_usd"] == 0.5 and m["consumo"]["limite_usd"] == 10 and m["consumo"]["percentual"] == 5.0
     assert not m["consumo"]["bloqueado"]
 
+    # 20/12: o ranking leva só 5 agentes, do que tem mais conversas (antes ordenava pelo NOME do produto, e o agente sem
+    # produto passava na frente); os contratos do período somam todos os agentes.
+    for i in range(5):
+        await pool.execute("insert into agentesia_agentes (id_escritorio, nome, produto) values ($1::uuid, $2, 'catalogo')",
+                           escritorio["id"], f"Parado {i}")
+    r = (await cliente.get("/api/inicio/metricas?dias=30", headers=h)).json()
+    assert len(r["ranking_agentes"]) == 5 and r["ranking_agentes"][0]["nome"] == "Júlia"
+    assert r["contratos_periodo"] == 1
+
     # Atendente vê os números do escritório, mas não o consumo em dólar.
     atendente = (await cliente.get("/api/inicio/metricas", headers={**h, "x-visao": "atendente"})).json()
     assert atendente["consumo"] is None and atendente["conversas_hoje"] == 3

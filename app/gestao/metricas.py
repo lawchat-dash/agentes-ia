@@ -272,7 +272,8 @@ def _sql_metricas() -> str:
                       (select count(*) from fech f join agentesia_leads lf on lf.id = f.id
                         where f.id_agente = a.id and lf.criado_em >= $2)::int as assinados
                from agentesia_agentes a where a.id_escritorio = $1::uuid
-               order by 6 desc, 8 desc, a.criado_em""") + " as agentes",
+               -- pelo nome da coluna: com a posição, o nome do produto (6ª) virou o critério e a tela mostra só os 5 primeiros
+               order by conversas desc, assinados desc, a.criado_em""") + " as agentes",
         _lista("""select estado, count(*)::int as total from agentesia_leads
                where id_escritorio = $1::uuid and id not in (select id from fora) and (criado_em >= $2 or ultima_mensagem_lead_em >= $2)
                group by 1 order by 2 desc""") + " as estados",
@@ -479,6 +480,8 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         # Ligados de verdade (fora do modo teste): o Painel inicial só sai da tela "Ative o seu primeiro agente" com um.
         "agentes_no_ar": len([a for a in ativos if (a.get("modo") or "producao") != "teste"]),
         "agentes_total": len(agentes),
+        # De todos os agentes (o ranking abaixo leva só os 5 primeiros).
+        "contratos_periodo": sum(int(a["assinados"] or 0) for a in agentes),
         "ranking_agentes": [{"id": a["id"], "nome": a["nome"], "situacao": a["situacao"], "modo": a["modo"],
                              "produto": a.get("produto_nome") or None,
                              "conversas": a["conversas"], "assinados": a["assinados"],

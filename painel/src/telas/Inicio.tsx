@@ -55,6 +55,8 @@ interface Metricas {
   agentes_ativos: number; agentes_total: number;
   /** Ligados de verdade (fora do modo teste). Servidor antigo não manda: vale agentes_ativos. */
   agentes_no_ar?: number;
+  /** Contratos dos leads do período, de todos os agentes. Servidor antigo não manda: vale a soma do ranking. */
+  contratos_periodo?: number;
   ranking_agentes: { id: string; nome: string; situacao: string; modo: string; produto?: string | null; conversas: number; assinados: number; variacao: number | null }[];
   estados: { estado: string; total: number }[];
   resposta_media_s: number | null;
@@ -370,7 +372,7 @@ export function TelaInicio() {
         mensagens: v.mensagens, mensagensVariacao: v.mensagens_variacao,
         tokens: v.tokens, tokensVariacao: v.tokens_variacao, tokensSub: admin ? `consumidos · ${formatUSD(v.custo_periodo_usd)}` : "consumidos",
         agentesAtivos: v.agentes_ativos, agentesTotal: v.agentes_total, nomesAgentes: v.ranking_agentes.filter((a) => a.situacao === "ativo").map((a) => a.nome),
-        contratos: v.ranking_agentes.reduce((s, a) => s + (a.assinados || 0), 0),
+        contratos: v.contratos_periodo ?? v.ranking_agentes.reduce((s, a) => s + (a.assinados || 0), 0),
         followup: { pendentes: v.followup.pendentes, enviados: v.followup.enviados, respondidos: v.followup.respondidos, taxa: v.followup.taxa_resposta, taxaVariacao: v.followup.taxa_variacao },
         produtos: v.produtos, podeGerir,
       }} />
