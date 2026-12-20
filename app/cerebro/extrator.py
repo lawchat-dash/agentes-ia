@@ -308,6 +308,9 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
             # Simulação Karina (16/12): o texto pronto do anúncio ("Quero falar com um especialista em BPC/LOAS negado")
             # virava pedido_bpc = negado e o lead que nunca pediu ia para a equipe como "pedido negado".
             extracao.rejeitados.append({**item, "motivo": "texto_de_anuncio"})
+        elif chave == "rg" and _NOME_NO_RG.match(normalizar(str(valor))) and not _SEM_RG.search(normalizar(str(valor))):
+            # 20/12 (Coelho 488fce42): a leitura da foto do documento pôs o nome do titular no RG.
+            extracao.rejeitados.append({**item, "motivo": "rg_sem_numero"})
         elif chave == "email" and "@" not in str(valor) and (consertado := _email_sem_arroba_consertado(valor)):
             if fatos_conhecidos.get(chave) != consertado:
                 extracao.fatos.append(FatoExtraido(chave, consertado, trecho))
@@ -324,6 +327,8 @@ def conferir(dados: dict[str, Any], textos_do_lead: list[str], fatos_conhecidos:
     return extracao
 
 
+_NOME_NO_RG = re.compile(r"^[a-z]{2,}(?: [a-z]+)+$")
+_SEM_RG = re.compile(r"\b(?:nao|sem|depois|nunca|perdi|mando|vou|tenho|mesmo|cpf|cnh|novo|nova)\b")     # resposta, fica
 _ANUNCIO_DE_NEGADO = re.compile(r"especialista em [^.!?]{0,30}\b(?:negad|cortad)\w*")
 _CHAVES_DE_NOME = ("nome", "nome_completo", "acidentado_nome", "beneficiario_nome", "nome_menor")
 # 16/12 (lead real, Alves 423254b1): "Realmatismo glonico me trapalha muito trabalhar" (a doença, escrita errada) virou o

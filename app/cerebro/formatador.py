@@ -122,6 +122,13 @@ def limpar(texto: str) -> str:
                    texto, flags=re.I)
     texto = re.sub(r"\b(a partir d[eo]s? |idade m[ií]nima (?:é |de |e )?(?:de )?)64 anos\b", r"\g<1>65 anos", texto, flags=re.I)
     texto = link_sem_espacos(texto)
+    # 20/12 (Fernando 194ba0f9): "CNPJ:" vazio para quem temia golpe. Linha de cadastro sem valor sai (valor na linha de
+    # baixo, como o link depois de "Site oficial:", fica).
+    texto = re.sub(r"(?mi)^[^\w\n]*(?:CNPJ|OAB|Telefone|E-?mail|Site(?: oficial)?|Instagram)[ \t]*:[ \t*]*\n"
+                   r"(?=[ \t]*[^\s\dh@])", "", texto)
+    # 14/12 (Fernando 6063cb6f, b63184ea): "o BPC só paga se o benefício for aprovado"; quem só paga é o lead.
+    texto = re.sub(r"\b([oO]) BPC só paga se (?:o benefício )?for aprovado",
+                   lambda m: ("Você" if m.group(1) == "O" else "você") + " só paga se o benefício for aprovado", texto)
     texto = re.sub(r"\*\*(.+?)\*\*", r"\1", texto)            # negrito de Markdown
     texto = re.sub(r"^#{1,6}\s*", "", texto, flags=re.MULTILINE)  # títulos
     texto = re.sub(r"^\s*[-•]\s+", "", texto, flags=re.MULTILINE)  # marcadores de lista
@@ -182,7 +189,7 @@ def _frases_por_linha(paragrafo: str) -> list[str]:
 _ABREVIACOES = ("Av", "av", "R", "Rod", "Al", "Pç", "Pça", "Trav", "Dr", "Dra", "Sr", "Sra", "Srta", "Prof", "Profa",
                 "nº", "Nº", "n", "N", "No", "no", "Ap", "Apto", "apto", "Ed", "Bl", "Cj", "Qd", "Lt", "Km", "km",
                 "Ltda", "Cia", "Est", "Jd", "Jr", "St", "Vl", "Pq", "Res", "Cond", "Sto", "Sta", "Rua", "art", "Art")
-_FIM_PARA_QUEBRAR = re.compile("".join(rf"(?<!\b{re.escape(a)}\.)" for a in _ABREVIACOES) + r"(?<=[.!?])\s+")
+_FIM_PARA_QUEBRAR = re.compile("".join(rf"(?<!\b{re.escape(a)}\.)" for a in _ABREVIACOES) + r"(?<!\s[A-Z]\.)(?<=[.!?])\s+")
 
 
 def _pedacos(paragrafo: str) -> list[tuple[str, str]]:
