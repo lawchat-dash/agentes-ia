@@ -275,7 +275,7 @@ async def _painel_de_consumo(pool: Any, esc: str, horas: int) -> dict[str, Any]:
                        coalesce(sum(m.valor_brl) filter (where m.tipo in ('bonus_plano', 'bonus_manual')), 0)::float8 as bonus_brl
                 from agentesia_carteira_movimentos m
                 where m.id_escritorio = $1::uuid and m.valor_brl > 0 and m.tipo in ('recarga', 'bonus_plano', 'bonus_manual')
-                  and m.criado_em >= date_trunc('month', now() at time zone '{FUSO}') - interval '11 months'
+                  and m.criado_em >= (date_trunc('month', now() at time zone '{FUSO}') - interval '11 months') at time zone '{FUSO}'
                 group by 1 order by 1""", esc),
         _carteira(pool, esc),
         # Mês do calendário (desde o dia 1º) e o mês anterior: gasto, tokens e contratos (assinados no mês, de lead com
