@@ -610,8 +610,11 @@ class Executor:
                 sessao = nova
         if not sessao:
             raise ErroDeCadastro("lead sem atendimento da Helena")
-        if dados.get("nota"):
+        if dados.get("nota") and not dados.get("nota_enviada"):
             await helena.nota(sessao, dados["nota"])
+            if dados.get("_id_acao") is not None:        # concluir falhou e a ação volta: a nota não sai de novo
+                await self._pool.execute("update agentesia_acoes set dados = dados || '{\"nota_enviada\": true}'::jsonb where id = $1",
+                                         dados["_id_acao"])
         try:
             await helena.concluir(sessao)
         except ErroHelenaApi as erro:
