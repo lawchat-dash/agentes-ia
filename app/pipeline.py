@@ -1139,10 +1139,15 @@ class Atendimento:
                                if "/app/" in q.filename.replace("\\", "/")), None)
                 onde = f" em {q_arquivo}:{quadro.lineno} ({quadro.name})" if quadro and (
                     q_arquivo := quadro.filename.replace("\\", "/").split("/app/")[-1]) else ""
-                lead = await self.repo.lead(id_lead)
-                await self._evento(lead.id_escritorio if lead else None, id_lead, None, "erro_no_turno",
-                                   "critico", "lawchat",
-                                   f"Erro inesperado ao processar o turno: {type(erro).__name__}: {str(erro)[:200]}{onde}.")
+                try:
+                    lead = await self.repo.lead(id_lead)
+                    await self._evento(lead.id_escritorio if lead else None, id_lead, None, "erro_no_turno",
+                                       "critico", "lawchat",
+                                       f"Erro inesperado ao processar o turno: {type(erro).__name__}: {str(erro)[:200]}{onde}.")
+                except Exception:
+                    # Banco fora também para o evento: se a tarefa morresse aqui com um prazo já marcado (mensagem nova no
+                    # meio), a varredura pulava este lead ("tem prazo") e ele ficava sem resposta até o próximo reinício.
+                    log.exception("falha ao registrar o erro do lead %s", id_lead)
 
     async def aguardar_esperas(self) -> None:
         """Só para testes: espera todos os turnos agendados (e as notas em segundo plano) terminarem."""
