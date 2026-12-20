@@ -625,9 +625,12 @@
       if (!ped) return aviso("Escreva o que você quer no resumo.", true);
       if (salvar) {
         if (!nome) return aviso("Dê um nome ao modelo.", true);
-        const r = await chamar("pedidos", { titulo: nome, pedido: ped });
-        if (!r.ok) return aviso(r.erro || "Não consegui salvar o modelo.", true);
+        const b = $("m-sim"); b.disabled = true;      // 2º clique criava outro modelo e cobrava outro resumo
+        let r;
+        try { r = await chamar("pedidos", { titulo: nome, pedido: ped }); } catch { r = { ok: false }; }
+        if (!r.ok) { b.disabled = false; return aviso(r.erro || "Não consegui salvar o modelo.", true); }
         estado.pedidos = r.pedidos || [];
+        if (ov.hidden || $("m-sim") !== b) { desenhar(); return aviso("Modelo salvo"); }   // fechou no meio: não gera nem cobra
       }
       gerar(nome || "Personalizado", I.pers, { tipo: "personalizado", pedido: ped, titulo: nome });
     };
