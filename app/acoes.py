@@ -1440,8 +1440,11 @@ class Executor:
             # própria ação faz a nova tentativa terminar (cada efeito tem chave única: o que já entrou não repete).
             retomando = bool(dados.get("assinando"))
             if contrato["situacao"] != "assinado" and not retomando:
-                await self._pool.execute("update agentesia_acoes set dados = dados || '{\"assinando\": true}'::jsonb where id = $1",
-                                         dados["_id_acao"])
+                await self._pool.execute(
+                    """update agentesia_acoes set dados = dados || jsonb_build_object('assinando', true, 'situacao_antes', $2::text)
+                       where id = $1""", dados["_id_acao"], contrato["situacao"])
+            # Na retomada o contrato já está 'assinado': o alerta de versão substituída ou cancelada vem do que era antes.
+            situacao_antes = dados.get("situacao_antes") or contrato["situacao"]
             primeira = await servico.marcar_assinado(
                 self._pool, id_contrato=str(contrato["id"]), lead_assinou_em=quem.assinou_em if quem else None,
                 concluido=documento.status == "signed", arquivo=documento.arquivo_assinado,
@@ -1477,9 +1480,9 @@ class Executor:
             if dados.get("achado_por"):
                 avisos_nota.append(f"⚠️ O documento assinado não tinha o id do nosso contrato: foi ligado a este lead pelo "
                                    f"{dados['achado_por']} do signatário. Confira na ZapSign.")
-            if contrato["situacao"] == "substituido":
+            if situacao_antes == "substituido":
                 avisos_nota.append(f"⚠️ Atenção: o lead assinou a versão {contrato['versao']}, que já tinha sido substituída por uma mais nova. Confira qual versão vale.")
-            if contrato["situacao"] == "cancelado":
+            if situacao_antes == "cancelado":
                 avisos_nota.append("⚠️ Atenção: este contrato constava como cancelado no sistema. Confira na ZapSign.")
             if config.get("guardar_pdf", True):
                 # O signed_file vence em 60 min: o PDF vai para o nosso armazenamento (link permanente no contrato).
