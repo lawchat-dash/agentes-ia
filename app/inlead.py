@@ -382,7 +382,8 @@ async def _registrar(pool: Any, ln: dict[str, Any], f: Formulario, corpo: dict[s
                      detalhe: str | None = None) -> str | None:
     """Uma linha por lead do link (unique id_link + code). None = o mesmo lead já chegou (repetido).
     O reenvio do mesmo lead vale quando a 1ª vez caiu antes de a conversa começar: falha interna ou servidor que morreu
-    no meio ('recebido' há mais de 2 min). Antes ele caía em "repetido" e o lead do formulário nunca era chamado."""
+    no meio ('recebido', ou 'iniciado' ainda sem lead, há mais de 2 min: o lead só é gravado quando a recepção
+    termina). Antes ele caía em "repetido" e o lead do formulário nunca era chamado."""
     return await pool.fetchval(
         """insert into agentesia_inlead_recebidos (id_link, id_escritorio, code, nome, telefone, respostas, payload,
                                                    situacao, detalhe)
@@ -390,7 +391,8 @@ async def _registrar(pool: Any, ln: dict[str, Any], f: Formulario, corpo: dict[s
            on conflict (id_link, code) do update set situacao = excluded.situacao, detalhe = excluded.detalhe,
              recebido_em = now()
              where (agentesia_inlead_recebidos.situacao = 'erro' and agentesia_inlead_recebidos.detalhe = $10)
-                or (agentesia_inlead_recebidos.situacao = 'recebido'
+                or ((agentesia_inlead_recebidos.situacao = 'recebido'
+                     or (agentesia_inlead_recebidos.situacao = 'iniciado' and agentesia_inlead_recebidos.id_lead is null))
                     and agentesia_inlead_recebidos.recebido_em < now() - interval '2 minutes')
            returning id::text""",
         ln["id"], ln["id_escritorio"], chave_do_lead(f), f.nome, f.telefone,
