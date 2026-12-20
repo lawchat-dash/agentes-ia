@@ -117,3 +117,21 @@ async def test_video_recusado_fica_como_nao_entregue(fila):  # noqa: F811
     linhas = await pool.fetch("select situacao_envio, texto_extraido from agentesia_mensagens where id_lead = $1 and autor = 'ia' "
                               "and url_midia is not null", b["lead"])
     assert len(linhas) == 1 and linhas[0]["situacao_envio"] == "falhou" and "NÃO ENTREGUE" in linhas[0]["texto_extraido"]
+
+
+async def test_parte_pulada_antes_do_reinicio_nao_repete_a_que_ja_saiu(fila):  # noqa: F811
+    """O vídeo de apresentação só sai das 8h às 20h: fora disso é pulado, e a contagem do que saiu ficava uma parte atrás."""
+    from app.banco.postgres import RepositorioPostgres
+    pool, b, por, _ver = fila
+    executor, pedidos = _executor(pool, _ok)
+    repo = RepositorioPostgres(pool)
+    id_turno = await pool.fetchval(
+        """insert into agentesia_turnos (id_escritorio, id_lead, modo, situacao, motivo, concluido_em)
+           values ($1, $2, 'producao', 'erro', 'turno_interrompido', now()) returning id""", b["esc"], b["lead"])
+    await repo.gravar_mensagem(lead=await repo.lead(str(b["lead"])), autor="ia", tipo="texto", texto=PARTES[1]["texto"], texto_extraido=None,
+                               url_midia=None, enviada_em=_agora(), id_externo=None, id_turno=str(id_turno), situacao_envio="enviada")
+    await por("retomar_envio", {"id_turno": str(id_turno), "partes": [
+        {"url": "https://midia.invalid/ptv.mp4"}, {"texto": PARTES[1]["texto"]}, {"texto": PARTES[2]["texto"]}]})
+    for _ in range(2):
+        await executor.rodar_uma_vez()
+    assert _mandadas(pedidos) == [PARTES[2]["texto"]]

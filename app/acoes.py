@@ -1079,8 +1079,9 @@ class Executor:
         lead = await self._lead_completo(contexto["lead"]["id"])
         if (lead.get("estado") or "ativo") != "ativo":
             return {"acao": "nada", "motivo": "o lead saiu da IA"}
-        enviadas = int(await self._pool.fetchval(
-            "select count(*) from agentesia_mensagens where id_turno = $1::uuid and autor = 'ia'", id_turno) or 0)
+        saidas = await self._pool.fetch(
+            "select texto, url_midia from agentesia_mensagens where id_turno = $1::uuid and autor = 'ia' order by enviada_em", id_turno)
+        enviadas = self._ate_onde_saiu(partes, saidas)
         if not enviadas:
             # Nada saiu: as mensagens do lead voltaram para a fila (fechar_turnos_interrompidos) e um turno novo responde.
             # Mandar as partes antigas aqui, antes de ele abrir, respondia o lead em dobro.
@@ -1100,6 +1101,20 @@ class Executor:
                                          f"O servidor reiniciou no meio da resposta da IA; as {len(faltam)} parte(s) que "
                                          "faltavam foram enviadas.")
         return {"acao": "retomou", "partes": len(faltam)}
+
+    @staticmethod
+    def _ate_onde_saiu(partes: list[dict[str, Any]], saidas: list[Any]) -> int:
+        """Posição da primeira parte que ainda não saiu. 20/12: contava só as mensagens gravadas; com uma parte pulada
+        antes (vídeo fora do horário, link quebrado), a última que já tinha saído ia de novo."""
+        proxima = 0
+        for linha in saidas:
+            iguais = [i for i, p in enumerate(partes) if (linha["texto"] and p.get("texto") == linha["texto"])
+                      or (linha["url_midia"] and p.get("url") == linha["url_midia"])]
+            if not iguais:
+                proxima += 1                             # parte que não dá para reconhecer: vale a contagem
+            elif achada := [i for i in iguais if i >= proxima]:
+                proxima = achada[0] + 1
+        return proxima
 
     # ------------------------------------------------------------------ mensagem ao lead
     async def _mandar_ao_lead(self, contexto: dict[str, Any], dados: dict[str, Any], lead: dict[str, Any], *,
