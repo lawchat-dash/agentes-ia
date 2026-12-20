@@ -373,7 +373,8 @@ async def roteiro_do_produto(id_produto: str, pedido: Request, _: Contexto = Dep
     gravacoes = await _consultar(pedido, "fetchval",
                                  """select count(*)::int from agentesia_roteiro_gravacoes g
                                       join agentesia_roteiro_partes p on p.id = g.id_parte
-                                     where p.id_produto_biblioteca = $1::uuid""", produto["id"])
+                                     where p.id_produto_biblioteca = $1::uuid
+                                       and coalesce(to_jsonb(g)->>'origem', 'propria') = 'propria'""", produto["id"])
     return {
         "produto": produto, "partes": partes, "gravacoes": gravacoes,
         "marcadores": [{"tipo": t, "nome": n, "tem_parte": normalizar(n) in com_parte} for t, n in marcadores],

@@ -561,3 +561,21 @@ async def test_excluir_parte_geral_nao_tira_o_audio_dos_outros_produtos(ambiente
     assert (await cliente.delete(f"/api/admin/roteiro/partes/{como}")).json() == {"ok": True}
     assert not _arquivo_local(urls[como]).exists()
     assert (await cliente.delete(f"/api/admin/roteiro/partes/{como}")).status_code == 404
+
+
+@precisa_pg
+async def test_gravacoes_recebidas_nao_conta_a_voz_pronta(ambiente):
+    """"Gravações recebidas" no Admin: só o que o escritório gravou, não os áudios da voz pronta que ele escolheu."""
+    cliente, _simulada, email_admin, banco = ambiente
+    produto, partes, voz = await _voz_completa(cliente, banco, email_admin, "Contagem", "Voz Contagem")
+    esc = await _escritorio(cliente, "Contagem Adv")
+    h = {"x-escritorio": esc["id"]}
+    assert (await cliente.post(f"/api/roteiro-gravacao/{produto}/vozes/{voz['id']}/usar", headers=h,
+                               json={"aceite": True})).json()["usadas"] == 4
+
+    async def recebidas() -> int:
+        return (await cliente.get(f"/api/admin/biblioteca/produtos/{produto}/roteiro")).json()["gravacoes"]
+    assert await recebidas() == 0
+    assert (await cliente.post(f"/api/roteiro-gravacao/partes/{partes['Como funciona']['id']}", headers=h,
+                               json={"conteudo_base64": _b64(OGG), "mime": "audio/ogg"})).status_code == 200
+    assert await recebidas() == 1
