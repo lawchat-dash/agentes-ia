@@ -4383,6 +4383,7 @@ _ENTENDEU_MESMO = re.compile(r"\b(?:nao tenho duvida|sem duvida|nenhuma duvida|d
                              r"|^nao (?:ta |esta )?tudo certo\b")
 _ANUNCIA_PROXIMO_PASSO = re.compile(r"\b(?:vamos seguir|seguir com a formalizacao|vamos (?:para|pra) (?:a )?(?:formalizacao|"
                                     r"contrato)|pra comecar|para comecar|me passa o nome completo|estamos gerando)\b")
+_SOBRE_A_EXPLICACAO = re.compile(r"\b(?:audios?|video|(?:voce|vc|ele|ela) (?:fal|diz|diss|explic)\w*|explic\w*|nada disso)\b")
 LINHA_NAO_ENTENDEU = ("(sistema) O lead respondeu que NÃO entendeu (ou ficou com dúvida). Não siga para o próximo passo: "
                       "explique de novo o mesmo ponto em palavras mais simples, em 2 ou 3 frases curtas, e pergunte "
                       "qual parte ficou confusa.")
@@ -4401,7 +4402,9 @@ def _nao_entendeu(entrada: Entrada) -> bool:
     fala = normalizar_texto(" ".join(novas))
     if len(fala.split()) > 25:
         # 20/12 (46590b15): num relato longo, "como eu não entendo sobre esses direitos" é do caso dele, não da explicação.
-        fala = re.sub(r"\b(?:nao|num|n) entendo\b", " ", fala)
+        # Perto de "áudio", "o que você falou", continua sendo da explicação.
+        fala = re.sub(r"\b(?:nao|num|n) entendo\b", lambda m: m.group(0) if _SOBRE_A_EXPLICACAO.search(
+            m.string[max(0, m.start() - 40):m.end() + 40]) else " ", fala)
     return bool(_NAO_ENTENDI.search(fala)) and not _ENTENDEU_MESMO.search(fala)
 
 
@@ -7039,7 +7042,30 @@ _NEGOU_REGISTRO = re.compile(r"\bnao (?:era|estava|fui|tava) (?:mais )?(?:regist
 _AFIRMOU_REGISTRO = re.compile(r"\b(?:era|estava|tava|tinha|trabalhava|foi|sim)\b.{0,30}\b(?:registrad\w*|fichad\w*|carteira|clt)\b")
 _REGISTRO_DE_OUTRO_TEMPO = re.compile(r"\b(?:nao|sem|nunca|antes|depois|outr[oa]|hoje|agora)\b")
 _PERGUNTA_DO_REGISTRO_NA_DATA = re.compile(
-    r"^(?=.*\b(?:registrad\w*|fichad\w*|carteira|clt)\b)(?=.*(?:\bna (?:epoca|data)\b|\bquando\b.*\bacidente\b))(?!.*\bnao\b)")
+    r"^(?=.*\b(?:registrad\w*|fichad\w*|carteira|clt)\b)(?=.*(?:\b(?:na|naquela) (?:epoca|data)\b|\bno (?:dia|momento)\b|"
+    r"\bquando\b.*\b(?:acident\w*|aconteceu|machucou)\b))(?!.*\bnao\b)")
+# Resposta que confirma a pergunta da data: "Registrado", "Com certeza", "Sim, depois fui demitido".
+_CONFIRMA_O_REGISTRO = re.compile(
+    r"^(?:sim|isso|estava|tava|era|tinha|trabalhava|registrad\w*|fichad\w*|carteira|clt|com certeza|claro|exato|correto|certo)\b"
+    r"(?! (?:que )?nao\b)(?!.*\b(?:(?:so|foi|mas) (?:antes|depois)|sem (?:carteira|registro)|nao (?:era|estava|tava|tinha))\b)")
+_NA_DATA_DO_ACIDENTE = (r"(?:no acidente|na (?:epoca|data)|no (?:dia|momento)|quando (?:eu )?(?:me )?(?:acidentei|machuquei|cai|"
+                        r"sofri|aconteceu))")
+# "Antes não era, mas no acidente eu estava registrado": vale o que ele disse da data, mesmo com "antes" ou "não" ao lado.
+_REGISTRADO_NA_DATA = re.compile(
+    rf"\b{_NA_DATA_DO_ACIDENTE}\b(?: (?!(?:nao|sem|nunca|nem)\b)\w+){{0,4}} (?:registrad\w*|fichad\w*|carteira|clt)\b|"
+    r"(?<!nao )\b(?:estava|era|tava|tinha|trabalhava) (?:de |com )?(?:registrad\w*|fichad\w*|carteira(?: assinada)?|clt) "
+    rf"(?:\w+ )?{_NA_DATA_DO_ACIDENTE}\b")
+# "Quando comecei não era registrado" é de outro período: não nega o registro na data.
+_REGISTRO_DE_ANTES = re.compile(r"\bquando (?:eu )?(?:comecei|entrei)\b|\bno (?:comeco|inicio)\b|\boutr[oa] (?:firma|empresa|servico|emprego)\b|"
+                                r"\bantes\b(?! d[eo]\w* acidente)")
+
+
+def _oracoes(texto: Any) -> list[str]:
+    """A fala do lead partida na pontuação e no "mas", cada pedaço já normalizado (normalizar_texto tira a pontuação)."""
+    from app.cerebro.extrator import sem_conteudo_de_midia, sem_fala_encaminhada
+
+    limpo = sem_fala_encaminhada(sem_conteudo_de_midia(str(texto or "")))
+    return [n for n in map(normalizar_texto, re.split(r"[.,;:!?\n]+|\b(?:mas|por[eé]m)\b", limpo, flags=re.I)) if n]
 
 
 def _negou_registro_por_ultimo(entrada: Entrada) -> bool:
@@ -7052,11 +7078,13 @@ def _negou_registro_por_ultimo(entrada: Entrada) -> bool:
         if m.get("autor") != "lead":
             pergunta = normalizar_texto(str(m.get("texto") or "")) if "?" in str(m.get("texto") or "") else pergunta
             continue
-        fala = _so_a_fala_do_lead(m.get("texto"))
-        if _NEGOU_REGISTRO.search(fala):
+        fala, oracoes = _so_a_fala_do_lead(m.get("texto")), _oracoes(m.get("texto"))
+        if any(_REGISTRADO_NA_DATA.search(o) for o in oracoes):
+            negou = False
+        elif any(_NEGOU_REGISTRO.search(o) and not _REGISTRO_DE_ANTES.search(o) for o in oracoes):
             negou = True
-        elif negou and not _REGISTRO_DE_OUTRO_TEMPO.search(fala) and (_AFIRMOU_REGISTRO.search(fala) or (
-                re.match(r"(?:sim|isso|estava|tava|era)\b", fala) and _PERGUNTA_DO_REGISTRO_NA_DATA.search(pergunta)
+        elif negou and ((_AFIRMOU_REGISTRO.search(fala) and not _REGISTRO_DE_OUTRO_TEMPO.search(fala)) or (
+                _CONFIRMA_O_REGISTRO.search(fala) and _PERGUNTA_DO_REGISTRO_NA_DATA.search(pergunta)
                 and not resposta_curta.carteira_de_outro_tempo(pergunta))):
             negou = False
     return negou
@@ -8983,11 +9011,15 @@ _AFASTADO_PELO_INSS = re.compile(
     r"\b(?:estou|to|tou|sigo|continuo|me encontro)\b.{0,12}\bafastad[oa] (?:\w+ ){0,2}?(?:pel[oa]|no|com|como|em|por) (?:o |um )?"
     r"(?:inss|inns|ins|auxilio|beneficio)\b")
 _AFASTADO_SEM_RECEBER = re.compile(
-    r"\bsem (?:receber|beneficio|auxilio|salario|renda)\b|\b(?:neg(?:ou|ad|ar)\w*|indefer\w*|cort(?:ou|ad|ar)\w*|parou|cess\w*|aguardando|"
-    r"esperando|nao (?:\w+ )?receb\w*)\b")
+    r"\bsem (?:receber|beneficio|auxilio|salario|renda)\b|\b(?:neg(?:ou|ad|ar)\w*|indefer\w*|cort(?:ou|ad|ar)\w*|parou|cess\w*|"
+    # Só a espera do benefício: "afastado pelo INSS esperando cirurgia" recebe, e "não recebo auxílio-acidente" é outro.
+    r"(?:aguardando|esperando) (?:\w+ ){0,3}?(?:respost\w*|resultado|pericia|analise|liber\w*|aprov\w*|beneficio|auxilio|inss|receber|"
+    r"pagamento|decisao)|nao (?:\w+ )?receb\w*\b(?! (?:\w+ ){0,2}?auxilio acidente))\b")
 # 20/12 (c7d8f895): "já vi gente com menos problema que tá recebendo esse auxílio-doença" é comparação, não é o lead.
 _BENEFICIO_DE_TERCEIRO = re.compile(
     r"(?<!\ba )\b(?:gente|pessoas?|vizinh\w*|amig\w*|conhecid\w*|colegas?|quem)\b(?!.*\b(?:eu|mas)\b)")
+# "Uma amiga me mandou o link, estou encostada": quem fala na 1ª pessoa é o lead, com outra pessoa citada antes ou não.
+_BENEFICIO_NA_1A_PESSOA = re.compile(r"\b(?:recebo|estou|to|tou|sigo|continuo)\b")
 # "acabei recebendo por um bom tempo auxílio de doença" é passado (Coelho eaa3a075, 16/12: virou "ainda recebe" e a IA
 # disse "o auxílio-acidente começa quando o auxílio-doença acabar. Assinando agora...").
 _JA_RECEBEU = re.compile(r"\b(?:acabei|fiquei|cheguei|recebi|recebia|na epoca|naquela epoca|por um (?:bom )?tempo|"
@@ -9035,7 +9067,8 @@ def _ainda_recebe_auxilio_doenca(entrada: Entrada, produto: Any, saida: Saida) -
             depois = normal[achado.end():achado.end() + 20]
             if (_NAO_RECEBE_MAIS.search(volta) or _JA_RECEBEU.search(volta + " " + depois)
                     or re.search(r"\bacidente\b", achado.group(0) + " " + depois)
-                    or _BENEFICIO_DE_TERCEIRO.search(normal[max(0, achado.start() - 50):achado.start()])):
+                    or (not _BENEFICIO_NA_1A_PESSOA.search(achado.group(0))
+                        and _BENEFICIO_DE_TERCEIRO.search(normal[max(0, achado.start() - 50):achado.start()]))):
                 continue
             _gravar_controle(saida, MARCA_AINDA_RECEBE_AD, "sim")
             return True
@@ -9418,6 +9451,11 @@ _ERA_AUXILIO_DOENCA = re.compile(
     r"\bnao recebo (?:mais )?(?:nada|hoje)\b")
 
 
+_SIM_RECEBO = re.compile(r"^sim\b|(?<!nao )\b(?:ja recebo|recebo (?:sim|esse|ele)|e esse mesmo)\b")
+_DUVIDA_DE_DATA_OU_VALOR = re.compile(
+    r"\bnao (?:sei|lembro|me lembro|recordo|tenho (?:\w+ )?certeza) (?!se\b)(?:\w+ ){0,3}?(?:quando|desde|valor|data|quantos?)\b")
+
+
 def _ja_recebe_era_auxilio_doenca(entrada: Entrada, saida: Saida) -> None:
     """O lead explica que o valor era o auxílio-doença (recebeu afastado e voltou a trabalhar): o fato "já recebe o
     auxílio-acidente" vira "não". Quem deu o nome do auxílio-acidente em qualquer fala continua valendo."""
@@ -9432,7 +9470,9 @@ def _ja_recebe_era_auxilio_doenca(entrada: Entrada, saida: Saida) -> None:
     fala = " ".join(novas)
     # 20/12: a dúvida também não confirma quando foi a própria IA que perguntou, sem a marca da confirmação pendente.
     pergunta = normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))
-    em_duvida = bool(str(entrada.fatos.get("ja_recebe_auxilio_acidente") or "") != "sim" and _NAO_TEM_CERTEZA.search(fala)
+    # "Sim, recebo, só não lembro desde quando": a dúvida é da data ou do valor, não do benefício.
+    duvida = _DUVIDA_DE_DATA_OU_VALOR.sub(" ", fala) if _SIM_RECEBO.search(fala) else fala
+    em_duvida = bool(str(entrada.fatos.get("ja_recebe_auxilio_acidente") or "") != "sim" and _NAO_TEM_CERTEZA.search(duvida)
                      and _NOMEIA_O_AA.search(pergunta) and re.search(r"\breceb\w*", pergunta) and not _confirmou_que_recebe_aa(entrada))
     if not em_duvida and not _ERA_AUXILIO_DOENCA.search(fala):
         return
@@ -11427,7 +11467,7 @@ def _causa_nao_confirmada(entrada: Entrada) -> bool:
             resposta += " " + t
         elif resposta:
             break
-    if not _NAO_CONFIRMA_A_CAUSA.search(resposta.strip()):
+    if not _NAO_CONFIRMA_A_CAUSA.search(resposta.strip()) or _confirmou_a_causa(entrada):
         return False
     falas = " ".join(t for autor, t in conversa if autor == "lead")
     nega = bool(_NEGA_ACIDENTE.search(falas))
@@ -13322,7 +13362,12 @@ _HOUVE_ACIDENTE = re.compile(r"\b(?:cai|caiu|queda|bati|bateu|batida|acident\w*|
                              r"prens\w*|imprens\w*|tiro|facada|queimadur\w*|me queimei|amput\w*|choque eletrico|levei (?:um )?choque|"
                              r"capot\w*|colid\w*|colis\w*|escorreg\w*|perd(?:i|eu) (?:\w+ ){0,3}(?:dedos?|maos?|pes?|bracos?|pernas?|olhos?)|"
                              r"(?:fazendo|fiz|por|de) (?:um |muito )?esforco|esforco repetitivo|"
-                             r"(?:peg|carreg|levant)(?:ava|ando) (?:muito )?peso)\b")
+                             r"(?:peg|carreg|levant)(?:ava|ando) (?:\w+ )?(?:peso|sacos?|caixas?)|"
+                             r"tomb(?:o|ei|ou)|machuc\w*|desloquei|deslocou (?:o|a)|deslocad\w*|fur(?:ei|ou)|decep\w*|coice|mordid\w*|"
+                             r"mordeu|queim(?:ei|ou)|bateram|pancada|estilhac\w*|"
+                             # "rompeu o aneurisma", "estourou uma veia" é doença.
+                             r"(?:romp|estour)\w*(?! (?:\w+ )?(?:aneurisma|veias?|arterias?|vasos?))|"
+                             r"(?:maquina|empilhadeira|serra|prensa|trator|portao|porta) (?:\w+ ){0,2}(?:pegou|passou|prensou|puxou))\b")
 # Auditoria de 20/12 (435c1409, c7d8f895, 5e2b2e30): "Vi o anúncio sobre o auxílio-acidente" contava como relato de acidente
 # e desligava a regra da doença em quase todo lead de anúncio. O nome do benefício e o "não tem acidente" não são relato;
 # "não foi acidente de trabalho" não nega que houve outro acidente.
@@ -13378,15 +13423,46 @@ def _diz_que_ja_tem_dado(saida: Saida, textos: list[str]) -> str | None:
     return None
 
 
+# O lead liga o problema ao trabalho (conta como acidente, regra do dono). "Não veio do trabalho", "não sei se foi" não ligam.
+_LIGOU_AO_TRABALHO = re.compile(
+    r"\b(?:(?:devido|por causa|por conta|causad\w*|em razao|decorrente) (?:a|ao|o|do|de|pelo|no) (?:\w+ )?(?:trabalho|servico)|"
+    r"(?:foi|veio|vem) (?:do|pelo) (?:meu )?(?:trabalho|servico)|(?:acidente|doenca) (?:de|do|no) trabalho)\b(?! nao\b)|"
+    r"(?<!nao tenho )(?<!nao tem )\bcat\b")
+# Só na resposta a "veio do trabalho?": "É do trabalho sim", "do trabalho", "foi no serviço".
+_RESPONDEU_DO_TRABALHO = re.compile(
+    r"(?:\b(?:foi|e|era) |^)(?:do|no|pelo) (?:meu )?(?:trabalho|servico)\b(?! nao\b)|\bfoi (?:jog|trabalh|corr|carreg|levant|peg|desc|"
+    r"sub|ca|and|dirig|faz|mex|pul|brinc|limp|cort)(?:a|e|i)ndo\b")
+_NEGACAO_ANTES = re.compile(
+    r"\b(?:nao|nunca|nem|sera|talvez|se)(?: (?:foi|e|era|veio|vem|teve|tive|houve|sofri|tem|acho|acredito|creio|sei|disse|falou|"
+    r"lembro|bem|um|nada|isso|ele|ela|eu|o|medico|que|se|relacao|ligacao))*$")
+_ABRE_A_RESPOSTA = r"^(?:(?:bom dia|boa (?:tarde|noite)|oi|ola|olha|entao|ah|eu|acho que|o medico|ele|ela|falou|disse) (?:que )?)*"
+_SEM_DOENCA_DEPOIS = rf"(?! (?:\w+ ){{0,3}}(?:{_DOENCA_SEM_LIGACAO.pattern}))"
+_SIM_A_CAUSA = re.compile(
+    rf"{_ABRE_A_RESPOSTA}(?:(?:s|ss|sim|aham|uhum|positivo|com certeza|claro|exato|correto)\b(?! (?:que )?nao\b)|isso\b(?!.{{0,30}}\bnao\b)|"
+    r"(?:teve|tive|houve|veio|foi (?:sim|d[oe]|no|na|pel[oa]|por))\b(?! (?:\w+ )?nao\b)"
+    rf"(?! (?:\w+ )?(?:nada|repente|nascenca|idade|familia)\b)){_SEM_DOENCA_DEPOIS}|"
+    r"(?<!nao )\b(?:houve|teve|tive|tem|foi|veio|falou|disse|disseram) (?:que )?sim\b")
+_DESDIZ_A_CAUSA = re.compile(r"\bnao (?:foi|veio|e|era|teve|tive|houve|sofri)\b.{0,25}\b(?:acidente|queda|trabalho|servico)\b")
+
+
+def _casa_sem_negacao(padrao: re.Pattern[str], texto: str) -> bool:
+    return any(not _NEGACAO_ANTES.search(texto[:m.start()].strip()) for m in padrao.finditer(texto))
+
+
+def _ligou_ao_trabalho(texto: Any) -> bool:
+    return any(_casa_sem_negacao(_LIGOU_AO_TRABALHO, _BENEFICIO_OU_NEGACAO_DO_ACIDENTE.sub(" ", o)) for o in _oracoes(texto))
+
+
 def _confirmou_a_causa(entrada: Entrada) -> bool:
-    """A IA perguntou se houve acidente ou se veio do trabalho e o lead disse que sim."""
+    """A IA perguntou se houve acidente ou se veio do trabalho e o lead disse que sim, em qualquer ponto da resposta ("O
+    médico disse que foi do trabalho", "Sim, mas não tenho laudo")."""
     perguntou = False
     for m in [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]:
         texto = str(m.get("texto") or "")
         if m.get("autor") == "lead":
-            if perguntou and re.match(
-                    r"(?:sim|isso|teve|tive|foi (?:sim|d[oe]|no|na|pel[oa]|por)|veio|com certeza|acho que sim)\b(?!.{0,30}\bnao\b)",
-                    normalizar_texto(texto)):
+            fala = _so_a_fala_do_lead(texto)
+            if perguntou and (_ligou_ao_trabalho(texto) or any(_casa_sem_negacao(_RESPONDEU_DO_TRABALHO, o) for o in _oracoes(texto))
+                              or (_SIM_A_CAUSA.search(fala) and not _DESDIZ_A_CAUSA.search(fala))):
                 return True
         elif "?" in texto:
             perguntou = any(_PERGUNTOU_A_CAUSA.search(q) or _PERGUNTA_SE_HOUVE_ACIDENTE.search(q)
@@ -13395,31 +13471,37 @@ def _confirmou_a_causa(entrada: Entrada) -> bool:
 
 
 def _doenca_sem_acidente(entrada: Entrada) -> bool:
-    falas = normalizar_texto(" ".join([str(m.get("texto") or "") for m in entrada.historico or []
-                                       if m.get("autor") == "lead"] + list(entrada.novas or [])))
-    if not _DOENCA_SEM_LIGACAO.search(falas) or _confirmou_a_causa(entrada):
+    brutas = [str(m.get("texto") or "") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
+    falas = normalizar_texto(" ".join(brutas))
+    if not _DOENCA_SEM_LIGACAO.search(falas) or _confirmou_a_causa(entrada) or any(map(_ligou_ao_trabalho, brutas)):
         return False
     return not _HOUVE_ACIDENTE.search(_BENEFICIO_OU_NEGACAO_DO_ACIDENTE.sub(" ", falas))
 
 
 MARCA_RECUSA_DO_TRABALHO = "_recusa_do_trabalho_segurada"
-_LIGOU_AO_TRABALHO = re.compile(
-    r"(?<!nao foi )(?<!nao e )(?<!nao veio )\b(?:devido|por causa|por conta|causad\w*|em razao|decorrente) (?:a|ao|o|do|de|pelo|no) "
-    r"(?:\w+ )?(?:trabalho|servico)\b|(?<!nao foi )(?<!nao e )\b(?:acidente|doenca) (?:de|do|no) trabalho\b|\bcat\b")
+# Motivos do roteiro que nem sempre viram fato no mesmo turno: com um deles dito pelo lead, a recusa da IA está certa.
+_DISSE_MOTIVO_DE_RECUSA = re.compile(
+    r"(?<!nao sou )(?<!nao era )\b(?:estatutari\w*|concursad\w*|comissionad\w*|servidora? (?:efetiv\w*|municipal|estadual|federal))\b|"
+    r"\bregime proprio\b|\bcargo de confianca\b|\bera (?:crianca|menor de idade)\b|\b(?:eu )?nao trabalhava\b|"
+    r"\btinha (?:[1-9]|1[0-3]) anos\b(?! de\b)")
 
 
 def _recusa_doenca_do_trabalho(entrada: Entrada, produto: Any, saida: Saida) -> bool:
     """Auxílio-Acidente: o lead ligou o problema ao trabalho (isso conta) e não há motivo de recusa nos fatos, nem dele
-    próprio (desistiu, nunca teve carteira)."""
+    próprio (desistiu, nunca teve carteira, servidor, criança na época)."""
     from app.cerebro import catalogo
 
     fatos = saida.fatos_depois
     if _familia(produto) != "auxilio_acidente" or fatos.get(MARCA_RECUSA_DO_TRABALHO) or fatos.get(MARCA_SEM_CARTEIRA_ANTES) \
             or catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, fatos) \
-            or str(fatos.get("sequela") or "") == "nao" or _doenca_sem_acidente(entrada) or _recusou_ou_vai_pensar(entrada):
+            or str(fatos.get("sequela") or "") == "nao" or str(fatos.get("vinculo_na_data") or "").startswith("servidor") \
+            or _doenca_sem_acidente(entrada) or _causa_nao_confirmada(entrada) or _recusou_ou_vai_pensar(entrada):
         return False
-    falas = [_so_a_fala_do_lead(m.get("texto")) for m in entrada.historico or [] if m.get("autor") == "lead"]
-    return any(_LIGOU_AO_TRABALHO.search(f) for f in [*falas, *map(_so_a_fala_do_lead, entrada.novas or [])])
+    brutas = [m.get("texto") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])
+    falas = list(map(_so_a_fala_do_lead, brutas))
+    if any(p.search(f) for f in falas for p in (_DISSE_MOTIVO_DE_RECUSA, _E_SERVIDOR, _CRIANCA)):
+        return False
+    return any(map(_ligou_ao_trabalho, brutas))
 
 
 ORIENTACAO_MOTIVO_NA_PASSAGEM = (

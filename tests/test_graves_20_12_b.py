@@ -259,3 +259,129 @@ async def test_duvida_sem_a_marca_nao_desqualifica():
         historico=[lead("Eu recebo o auxílio incapacitado"), ia("Só pra eu não errar: o valor que você recebe do INSS é o auxílio-acidente?")],
         extracao=extrai(("ja_recebe_auxilio_acidente", "sim", fala)))
     assert saida.etapa_depois == "closer" and saida.fatos_depois.get("ja_recebe_auxilio_acidente") != "sim"
+
+
+# ---------------------------------------------------------------- revisão de 20/12: o que as travas novas prendiam sem razão
+FATOS_PRONTOS = {"acidente_ano": 2018, "vinculo_na_data": "clt", "sequela": "sim", "documento_medico": "sim", "tem_advogado_no_caso": "nao"}
+PASSAGEM = passa("Maravilha! Nós podemos te ajudar no seu caso.", "closer")
+CANCER = [lead(ANUNCIO), lead("tenho um tumor na coluna e fiquei com sequela"), ia(turno.PERGUNTA_DA_CAUSA)]
+
+
+@pytest.mark.parametrize("falas", [
+    ["levei um tombo na obra e machucou meu joelho, tenho também problema no coração"],
+    ["a máquina pegou minha mão na firma, fiquei com o dedo torto, e também tenho problema nos rins"],
+    ["rompi o tendão jogando bola", "sou cardíaco também"],
+    ["desloquei o ombro e tenho marcapasso"], ["levei um coice do cavalo, e tenho cisto no rim"],
+    ["minha LER veio do trabalho, digitava o dia todo. Tenho cisto no punho"],
+    ["tenho cisto no joelho por causa do serviço"], ["doença do trabalho, cisto sinovial"],
+    ["não foi acidente, veio do trabalho mesmo, tenho cisto no punho"]])
+async def test_lesao_ou_doenca_do_trabalho_com_outra_doenca_vai_ao_closer(falas):
+    historico = [lead(ANUNCIO), *map(lead, falas), ia("Você já tem advogado cuidando desse pedido?")]
+    assert not turno._doenca_sem_acidente(ent(["não"], historico))
+    _, saida = await turno_com(["não"], PASSAGEM, prod=AA, historico=historico, fatos=FATOS_PRONTOS)
+    assert saida.etapa_depois == "closer"
+
+
+@pytest.mark.parametrize("fala", [
+    "estourou um aneurisma e tive um AVC", "rompeu uma veia, tive um derrame", "não veio do trabalho, é um câncer",
+    "tenho câncer e por causa do trabalho não consigo ir no médico", "não sei se foi do trabalho, tenho um cisto"])
+def test_doenca_sem_ligacao_continua_barrada(fala):
+    assert turno._doenca_sem_acidente(ent([fala], [lead(ANUNCIO), ia("Como aconteceu?")]))
+
+
+@pytest.mark.parametrize("fala", [
+    "O médico disse que foi do trabalho", "É do trabalho sim", "foi jogando bola", "Já falei, levei um tombo na obra",
+    "Não teve acidente, foi do trabalho", "Sim, mas não tenho laudo", "Eu acho que foi do trabalho", "houve sim", "tem sim", "do trabalho", "s",
+    "Aham", "bom dia, sim", "ele falou que sim", "Sim, veio do trabalho", "teve uma queda"])
+async def test_resposta_que_confirma_a_causa_nao_prende(fala):
+    assert not turno._doenca_sem_acidente(ent([fala], CANCER)) and not turno._causa_nao_confirmada(ent([fala], CANCER))
+    _, saida = await turno_com([fala], PASSAGEM, prod=AA, historico=CANCER, fatos=FATOS_PRONTOS)
+    assert saida.etapa_depois == "closer" and saida.estado_lead != "pausado"
+
+
+@pytest.mark.parametrize("fala", [
+    "Não", "não sei", "Foi um câncer", "teve não", "com certeza não", "não foi do trabalho", "o médico nunca disse que foi do trabalho",
+    "do trabalho não", "foi de repente", "teve um AVC", "isso eu não sei", "será que foi do trabalho?", "sim, mas não foi acidente"])
+def test_resposta_que_nao_confirma_a_causa(fala):
+    assert turno._doenca_sem_acidente(ent([fala], CANCER))
+
+
+@pytest.mark.parametrize("historico, fala", [
+    ([lead("foi acidente de trabalho"), ia("Como era o seu vínculo?")], "sou servidor efetivo da prefeitura, regime próprio, não é INSS"),
+    ([lead("foi acidente de trabalho"), ia("Como era o seu vínculo?")], "eu era cargo comissionado na prefeitura, sem carteira"),
+    ([lead("foi acidente de trabalho do meu pai"), ia("Quantos anos você tinha?")], "tinha 9 anos, nao trabalhava"),
+    ([lead("tenho diabetes e por causa do trabalho não consigo ir no médico"), ia(turno.PERGUNTA_DA_CAUSA)], "não")])
+async def test_recusa_com_motivo_dito_pelo_lead_sai(historico, fala):
+    recusa = passa("Pelo que você contou, esse benefício não cobre o seu caso, então não conseguimos seguir.", "desqualificado")
+    assert not turno._recusa_doenca_do_trabalho(ent([fala], historico), AA, turno.Saida(fatos_depois={}))
+    _, saida = await turno_com([fala], recusa, prod=AA, historico=historico)
+    assert saida.etapa_depois == "desqualificado"
+
+
+@pytest.mark.parametrize("negou", ["quando comecei não era registrado, me registraram depois", "Não era registrado"])
+@pytest.mark.parametrize("pergunta, fala", [
+    ("Você estava registrado no dia do acidente?", "Sim"),
+    ("Você trabalhava de carteira assinada quando se acidentou?", "Sim"),
+    ("Na época do acidente, você trabalhava de carteira assinada?", "Registrado"),
+    ("Na época do acidente, você trabalhava de carteira assinada?", "Com certeza"),
+    ("Na época do acidente, você trabalhava de carteira assinada?", "Sim, depois fui demitido"),
+    ("Na época do acidente, você trabalhava de carteira assinada?", "Antes não era, mas no acidente eu estava registrado")])
+def test_confirmou_a_carteira_na_data(negou, pergunta, fala):
+    assert _clt([lead(negou), ia(pergunta)], [fala]) == "clt"
+
+
+@pytest.mark.parametrize("fala", ["Sim, mas sem registro", "Não era registrado na época", "na época eu trabalhava sem carteira", "claro que não"])
+def test_nao_confirmou_a_carteira_na_data(fala):
+    assert turno._negou_registro_por_ultimo(ent([fala], [
+        lead("Não era registrado"), ia("Na época do acidente, você trabalhava de carteira assinada?")]))
+
+
+@pytest.mark.parametrize("pergunta, sim", [
+    ("Um pouco antes do acidente, você teve algum emprego de carteira assinada?", [("ja_foi_clt", "sim")]),
+    ("Você trabalhou de carteira assinada nos 12 meses antes do acidente?", [("ja_foi_clt", "sim")]),
+    ("Você chegou a trabalhar de carteira assinada naquela época?", [("vinculo_na_data", "clt")])])
+def test_nao_a_um_periodo_curto_nao_e_nunca_teve_carteira(pergunta, sim):
+    assert curta(pergunta, "Não") == [] and curta(pergunta, "Sim") == sim
+
+
+async def test_periodo_de_graca_ainda_pergunta_a_ultima_carteira():
+    _, saida = await turno_com(
+        ["Não"], passa("Analisei e você não se enquadra nos critérios.", "desqualificado"), prod=PERIODO, etapa="periododegraca",
+        fatos={"acidente_ano": 2015, "vinculo_na_data": "mei_autonomo_ci", "sequela": "sim"},
+        historico=[ia("Um pouco antes do acidente, você teve algum emprego de carteira assinada?")])
+    assert saida.etapa_depois == "periododegraca" and not saida.fatos_depois.get(turno.MARCA_SEM_CARTEIRA_ANTES)
+
+
+@pytest.mark.parametrize("fala", [
+    "Uma amiga me mandou o link, estou encostada pelo INSS", "minha amiga me indicou, ainda recebo auxilio doença",
+    "bati numa pessoa de moto e hoje recebo auxílio-doença", "fui atropelado por uma pessoa, ainda estou encostado pelo INSS",
+    "perdi um amigo no acidente. Hoje recebo auxílio-doença", "estou afastado pelo INSS esperando cirurgia",
+    "estou afastado pelo INSS aguardando cirurgia", "não recebo auxílio-acidente, estou afastado pelo INSS"])
+def test_lead_que_recebe_com_outra_pessoa_ou_cirurgia_na_fala(fala):
+    assert _ainda([fala])
+
+
+@pytest.mark.parametrize("fala", [
+    "minha amiga ainda recebe auxílio doença", "estou afastado pelo INSS aguardando a perícia",
+    "estou afastado pelo INSS esperando a resposta", "estou afastado pelo INSS mas não recebo nada"])
+def test_beneficio_de_terceiro_ou_em_espera_nao_marca(fala):
+    assert not _ainda([fala])
+
+
+@pytest.mark.parametrize("fala, etapa", [
+    ("Sim, recebo esse auxílio, só não lembro desde quando", "desqualificado"),
+    ("Já recebo o auxílio sim, não sei o valor certo", "desqualificado"),
+    ("Sim, mas não sei se é esse", "sdr")])
+async def test_duvida_so_da_data_ou_do_valor_confirma(fala, etapa):
+    _, saida = await turno_com(
+        [fala], passa("Como você já recebe o auxílio-acidente, não vamos conseguir seguir com esse pedido.", "desqualificado"), prod=AA,
+        historico=[ia("Você já recebe o auxílio-acidente?")], extracao=extrai(("ja_recebe_auxilio_acidente", "sim", fala)))
+    assert saida.etapa_depois == etapa
+
+
+@pytest.mark.parametrize("fala", [
+    "moço eu escutei o áudio duas vezes mas eu não entendo direito o que ele fala porque eu sou meio surda do ouvido e o meu celular "
+    "está com o som muito ruim mesmo",
+    "eu não entendo nada disso aí que você falou no áudio porque eu estudei pouco e trabalhei a vida inteira na roça com meu pai e meus irmãos"])
+def test_fala_longa_que_nao_entendeu_o_audio(fala):
+    assert turno._nao_entendeu(ent([fala], [ia("Conseguiu entender certinho como funciona o benefício?")]))

@@ -123,7 +123,9 @@ _CARTEIRA_ANTES = _re(rf"\b(?:(?:tinha|havia) trabalhado|chegou a (?:trabalhar|t
                       rf"\b(?:trabalhou|teve)\b.*{_CARTEIRA}.*\bantes d(?:o|esse|este) acidente\b")
 # "Na época OU antes?", "quando foi a última vez?": o sim ou o não a estas não diz nem uma coisa nem outra.
 _CARTEIRA_SEM_RESPOSTA_CURTA = _re(r"\bultim(?:a vez|o emprego)\b|\bou\b.{0,60}\bantes\b")
-_CARTEIRA_NA_DATA = _re(r"\bna (?:epoca|data)\b|\bno dia\b|\bquando\b|\bou\b|\bmeses anteriores\b")
+# "Um pouco antes do acidente", "nos 12 meses antes": o "não" é só desse período, não é "nunca teve carteira".
+_CARTEIRA_PERTO = _re(r"\b(?:pouco|logo) antes\b|\b(?:\d+|doze) meses\b|\bultim[oa]s\b")
+_CARTEIRA_NA_DATA = _re(r"\b(?:na|naquela) (?:epoca|data)\b|\bno (?:dia|momento)\b|\bquando\b|\bou\b|\bmeses anteriores\b")
 
 
 def carteira_de_outro_tempo(pergunta_normal: str) -> bool:
@@ -171,6 +173,8 @@ REGRAS: tuple[_Regra, ...] = (
     _Regra("contribuiu_por_conta_propria",
            _re(r"\b(?:carne|contribuiu|contribuindo|recolheu|recolhia|pagou o inss|pagava o inss|pagou inss|"
                r"pagando o inss)\b")),
+    _Regra("ja_foi_clt", _re(rf"^(?=.*(?:{_CARTEIRA_PERTO.pattern}))(?=.*(?:{_CARTEIRA_ANTES.pattern}))"), valores={"sim": "sim"},
+           nao_se=_re(_CARTEIRA_NA_DATA.pattern + "|" + _CARTEIRA_SEM_RESPOSTA_CURTA.pattern)),
     _Regra("ja_foi_clt", _CARTEIRA_ANTES,
            nao_se=_re(_CARTEIRA_NA_DATA.pattern + "|" + _CARTEIRA_SEM_RESPOSTA_CURTA.pattern + "|" + _DURACAO.pattern)),
     _Regra("ja_foi_clt", _re(r"\b(?:alguma vez|ja trabalhou|ja teve)\b.*\b(?:carteira|clt|registrad\w*|fichad\w*)\b"),
