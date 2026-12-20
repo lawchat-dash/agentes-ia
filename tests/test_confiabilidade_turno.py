@@ -85,3 +85,49 @@ async def test_banco_fora_ate_para_registrar_o_erro_nao_mata_a_espera_do_lead():
     await atendimento.aguardar_esperas()
     assert caiu and leu and id_lead not in atendimento._prazos
     assert len(helena.enviadas) == 1
+
+
+async def test_erro_do_banco_que_se_repete_para_com_evento_e_nota():
+    """O contador era zerado logo antes do ponto que falhava: um turno pago por minuto, para sempre, sem ninguém saber."""
+    atendimento, repo, helena = montar(SIMPLES)
+    atendimento.ESPERA_BANCO_S = 0.01
+
+    async def canal(_id):
+        raise BancoOcupado("pool cheio")
+    repo.canal = canal
+    await atendimento.receber(webhook("oi, sofri um acidente"))
+    await asyncio.wait_for(atendimento.aguardar_esperas(), 20)
+    assert helena.enviadas == [] and len(repo.turnos) == atendimento.TENTATIVAS_BANCO + 1
+    assert [e["tipo"] for e in repo.eventos].count("erro_no_turno") == 1
+    assert [a for a in repo.acoes if a["tipo"] == "nota" and "responda manualmente" in a["dados"]["texto"]]
+
+
+async def _banco_cai_depois_do_envio(vezes):
+    atendimento, repo, helena = montar(SIMPLES)
+    atendimento.ESPERAS_GRAVAR_S = (0.01, 0.01)
+    original, caiu, contratos = repo.atualizar_lead, [], []
+
+    async def atualizar(id_lead, **campos):
+        if "ultima_resposta_ia_em" in campos and len(caiu) < vezes:
+            caiu.append(1)
+            raise BancoOcupado("pool cheio")
+        return await original(id_lead, **campos)
+
+    async def contrato(*_a, **_k):
+        contratos.append(1)
+    repo.atualizar_lead, atendimento._acoes_do_contrato = atualizar, contrato
+    await _primeiro_turno(atendimento)
+    return repo, helena, contratos, list(repo.turnos.values())[-1]
+
+
+async def test_tropeco_do_banco_depois_do_envio_nao_perde_o_resto_do_turno():
+    repo, helena, contratos, turno = await _banco_cai_depois_do_envio(2)
+    assert len(helena.enviadas) == 1 and contratos and turno["situacao"] == "respondido"
+
+
+async def test_banco_fora_depois_do_envio_avisa_a_equipe():
+    repo, helena, _contratos, turno = await _banco_cai_depois_do_envio(99)
+    assert len(helena.enviadas) == 1 and turno["motivo"] == "erro_interno:BancoOcupado"
+    assert "erro_no_turno" in [e["tipo"] for e in repo.eventos]
+    [nota] = [a["dados"]["texto"] for a in repo.acoes if a["tipo"] == "nota" and "⚠️" in a["dados"]["texto"]]
+    assert "A resposta da IA saiu" in nota               # não manda a equipe responder de novo
