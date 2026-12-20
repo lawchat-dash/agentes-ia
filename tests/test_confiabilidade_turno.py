@@ -131,3 +131,23 @@ async def test_banco_fora_depois_do_envio_avisa_a_equipe():
     assert "erro_no_turno" in [e["tipo"] for e in repo.eventos]
     [nota] = [a["dados"]["texto"] for a in repo.acoes if a["tipo"] == "nota" and "⚠️" in a["dados"]["texto"]]
     assert "A resposta da IA saiu" in nota               # não manda a equipe responder de novo
+
+
+async def test_mensagem_travada_no_banco_avisa_e_nao_vira_laco_de_turnos():
+    """marcar_no_turno falha sempre (linha travada): o evento e a nota saem e a varredura não recomeça a cada minuto."""
+    atendimento, repo, helena = montar(SIMPLES)
+    atendimento.ESPERA_BANCO_S = 0.01
+
+    async def marcar(*_a):
+        raise TimeoutError("linha travada")
+    repo.marcar_no_turno = marcar
+    await atendimento.receber(webhook("oi, sofri um acidente"))
+    await asyncio.wait_for(atendimento.aguardar_esperas(), 20)
+    for _ in range(4):
+        await atendimento.retomar_pendentes()
+        await asyncio.wait_for(atendimento.aguardar_esperas(), 20)
+    id_lead = next(iter(repo.leads))
+    assert helena.enviadas == [] and len(repo.turnos) == atendimento.TENTATIVAS_BANCO + 1
+    assert [e["tipo"] for e in repo.eventos].count("erro_no_turno") == 1
+    assert [a for a in repo.acoes if a["tipo"] == "nota" and "responda manualmente" in a["dados"]["texto"]]
+    assert await repo.responder_apos(id_lead) is None and await repo.mensagens_pendentes(id_lead)   # o vigia ainda a acha

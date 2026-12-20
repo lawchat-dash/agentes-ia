@@ -1567,27 +1567,40 @@ class Atendimento:
                 log.exception("banco ainda sem escrita ao fechar o turno %s", id_turno)
             self._agendar(lead.id, self.ESPERA_BANCO_S)
             return
-        self._passageiros.pop(lead.id, None)
         try:
             if chamadas := list(getattr(erro, "chamadas", None) or []):
                 await self.repo.gravar_chamadas(id_escritorio=escritorio.id, id_turno=id_turno, chamadas=chamadas)
                 self._consumo.somar(escritorio.id, sum(c.custo_usd or 0 for c in chamadas))
         except Exception:
             log.exception("falha ao gravar as chamadas do turno quebrado %s", id_turno)
+        # Cada passo no próprio try, o aviso primeiro: uma linha travada em marcar_no_turno engolia o evento e a nota.
         try:
-            await self.repo.marcar_no_turno(ids_lote, id_turno)
-            await self.repo.fechar_turno(id_turno, situacao="erro", motivo=f"erro_interno:{nome}", etapa_depois=None,
-                                         contexto=None, resposta=None)
             detalhe = detalhe_do_erro(erro)          # tipo, módulo, linha e status: a tela Execuções classifica
             await self.repo.gravar_eventos(id_escritorio=escritorio.id, id_lead=lead.id, id_turno=id_turno, eventos=[{
                 "tipo": "erro_no_turno", "gravidade": "critico", "responsavel": "lawchat", "detalhe": detalhe,
                 "descricao": f"Erro inesperado no turno da IA ({nome}). " + (
                     "A resposta saiu, mas o resto do turno (etapa, contrato, follow-up, passagem para a equipe) pode não "
                     "ter sido gravado." if partes_que_sairam else "O lead ficou sem resposta.")}])
-            await self._nota_de_problema(escritorio, lead, "turno_incompleto" if partes_que_sairam else "ia_nao_respondeu",
-                                         f"erro interno: {nome}", inteiro=True)
+        except Exception:
+            log.exception("falha ao registrar o evento do turno quebrado %s", id_turno)
+        await self._nota_de_problema(escritorio, lead, "turno_incompleto" if partes_que_sairam else "ia_nao_respondeu",
+                                     f"erro interno: {nome}", inteiro=True)      # nunca levanta
+        try:
+            await self.repo.fechar_turno(id_turno, situacao="erro", motivo=f"erro_interno:{nome}", etapa_depois=None,
+                                         contexto=None, resposta=None)
         except Exception:
             log.exception("falha ao fechar o turno quebrado %s", id_turno)
+        try:
+            await self.repo.marcar_no_turno(ids_lote, id_turno)
+            self._passageiros.pop(lead.id, None)
+        except Exception:
+            # As mensagens seguem na fila: com o prazo no banco a varredura recomeçaria um turno pago por minuto. Sem prazo,
+            # quem retoma é o vigia (lead sem resposta: no máximo 3 vezes, de 30 em 30 min, e depois avisa).
+            log.exception("falha ao tirar da fila as mensagens do turno quebrado %s", id_turno)
+            try:
+                await self._marcar_resposta(lead.id, None)
+            except Exception:
+                log.exception("falha ao tirar o prazo de resposta do lead %s", lead.id)
         self._descartes.pop(lead.id, None)
         self._falhas_ia.pop(lead.id, None)
 
