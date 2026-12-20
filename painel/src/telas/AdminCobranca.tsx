@@ -327,7 +327,7 @@ function CarteiraDetalhe({ linha, planos, aoFechar }: { linha: LinhaCarteira; pl
       {!d ? <Carregando erro={detalhe.erro} /> : (
         <div className="stack">
           {Math.abs(d.conferencia?.diferenca ?? 0) > 0.000001 && <Alerta tipo="bad">Carteira diferente da soma do livro: {d.conferencia.diferenca}</Alerta>}
-          <div className="grid2" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+          <div className="grid2 g-resumo">
             <div><span className="lbl">Disponível</span><b>{reais(d.disponivel_brl)}</b></div>
             <div><span className="lbl">Saldo</span><b>{reais(d.saldo_brl)}</b></div>
             <div><span className="lbl">Bônus do mês</span><b>{reais(d.bonus_brl)}</b> <span className="ajuda">de {reais(d.bonus_do_mes_brl)}</span></div>
@@ -362,12 +362,12 @@ function CarteiraDetalhe({ linha, planos, aoFechar }: { linha: LinhaCarteira; pl
           </Painel>
           <Painel titulo="Lançar crédito, bônus ou ajuste">
             <div className="form">
-              <div className="grid2" style={{ gridTemplateColumns: "1fr 1fr 2fr auto" }}>
-                <select value={tipo} onChange={(e) => setTipo(e.target.value)} aria-label="Tipo">
+              <div className="grid2 g-lancar">
+                <select className="inp" value={tipo} onChange={(e) => setTipo(e.target.value)} aria-label="Tipo">
                   <option value="bonus_manual">Bônus LawChat</option><option value="recarga">Crédito de recarga (pago por fora)</option><option value="ajuste">Ajuste (+ ou −)</option>
                 </select>
-                <input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Valor em R$" aria-label="Valor" />
-                <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (obrigatório)" aria-label="Motivo" />
+                <input className="inp" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Valor em R$" aria-label="Valor" />
+                <input className="inp" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (obrigatório)" aria-label="Motivo" />
                 <button className="btn pri" disabled={ocupado || !valorEmReais(valor) || motivo.trim().length < 3} onClick={lancar}><Plus />Lançar</button>
               </div>
               <span className="ajuda">Bônus LawChat e crédito entram no saldo e não expiram. O bônus do plano é mensal e fica separado.</span>
@@ -493,7 +493,7 @@ function Cotacao() {
       </Painel>
       <Painel titulo="Mudar">
         <div className="form">
-          <div className="grid2" style={{ gridTemplateColumns: "1fr 1fr 2fr" }}>
+          <div className="grid2 g-cotacao">
             <label className="field"><span className="lbl">Cotação (R$ por US$)</span><input inputMode="decimal" value={cotacao} placeholder={String(v.cotacao_usd_brl)} onChange={(e) => setCotacao(e.target.value)} /></label>
             <label className="field"><span className="lbl">Markup (% sobre o custo)</span><input inputMode="decimal" value={percentual} placeholder={String(v.markup_percentual)} onChange={(e) => setPercentual(e.target.value)} /></label>
             <label className="field"><span className="lbl">Motivo</span><input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: dólar subiu" /></label>

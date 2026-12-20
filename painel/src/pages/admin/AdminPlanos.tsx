@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Bot, Check, Crown, Info, MessageSquare, Pencil, Plus, Save, Sparkles, Star, Trash2, UserPlus, Workflow, X, Zap } from "lucide-react";
 import { api, enviar } from "@/api";
 import { Cabecalho, Carregando, Modal, Vazio, useAcao, useCarregar, useConfirmar } from "@/componentes/ui";
+import { valorEmReais } from "@/telas/Carteira";
 import "./adminPlanos.css";
 
 export interface Plano {
@@ -140,7 +141,7 @@ export default function AdminPlanos() {
   );
 }
 
-const numero = (t: string) => Number(t.replace(/\./g, "").replace(",", ".")) || 0;
+const numero = (t: string) => valorEmReais(t) || 0;
 /** Campo de dinheiro com o texto digitado guardado à parte: com o número direto no campo a vírgula sumia ao digitar, e
  *  "297,50" virava 29750. */
 function EntradaReais({ valor, aoMudar, desligado }: { valor: number; aoMudar: (v: number) => void; desligado?: boolean }) {

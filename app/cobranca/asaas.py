@@ -295,8 +295,9 @@ async def cobrar_link(conexao: Any, api: ApiAsaas, recarga: dict[str, Any], nome
 
 
 async def tokenizar_cartao(conexao: Any, api: ApiAsaas, id_escritorio: str, cartao: dict[str, Any],
-                           titular: dict[str, Any], ip: str) -> dict[str, Any]:
-    """Transforma o cartão em token no Asaas e guarda só token, bandeira e final. Os dados do cartão não ficam."""
+                           titular: dict[str, Any], ip: str, guardar: bool = True) -> dict[str, Any]:
+    """Transforma o cartão em token no Asaas e guarda só token, bandeira e final. Os dados do cartão não ficam.
+    Com guardar=False (cartão só desta vez) nem o token fica: volta para quem chamou cobrar."""
     base = await dados_titular(conexao, id_escritorio)
     titular = {k: (titular.get(k) or base.get(k) or "") for k in CAMPOS_TITULAR}
     faltando = [k for k in CAMPOS_TITULAR if not titular.get(k)]
@@ -313,16 +314,19 @@ async def tokenizar_cartao(conexao: Any, api: ApiAsaas, id_escritorio: str, cart
     salvo = {"token": resposta["creditCardToken"], "bandeira": resposta.get("creditCardBrand"),
              "final": resposta.get("creditCardNumber"), "titular": cartao["titular"][:60], "ip": ip,
              "salvo_em": datetime.now(timezone.utc).isoformat(), "valido": True}
-    await gravar_config(conexao, id_escritorio, {"cartao": salvo})
+    if guardar:
+        await gravar_config(conexao, id_escritorio, {"cartao": salvo})
     return salvo
 
 
 async def cobrar_cartao_salvo(conexao: Any, api: ApiAsaas, recarga: dict[str, Any], nome_escritorio: str,
-                              ip: str | None = None, automatica: bool = False) -> dict[str, Any]:
-    """Cobra a recarga no cartão salvo (na hora; recusa = ErroAsaas e a cobrança não fica no Asaas)."""
+                              ip: str | None = None, automatica: bool = False,
+                              cartao: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Cobra a recarga no cartão salvo, ou no `cartao` recebido (na hora; recusa = ErroAsaas e a cobrança não fica no
+    Asaas)."""
     id_escritorio = str(recarga["id_escritorio"])
     cfg = await config_asaas(conexao, id_escritorio)
-    cartao = cfg.get("cartao") or {}
+    cartao = cartao or cfg.get("cartao") or {}
     if not cartao.get("token"):
         raise ErroAsaas("Nenhum cartão salvo. Cadastre um cartão primeiro.", 422, "sem_cartao")
     cliente = await garantir_cliente(conexao, api, id_escritorio)

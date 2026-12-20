@@ -44,7 +44,7 @@ Um grupo novo no menu lateral, **Resultados**, com as telas abaixo. As telas que
 | Execuções e erros | `/execucoes`, `/erros` | gestor, admin | Frente B do `PLANO_PAINEL_CUSTO_DEPLOY.md` |
 | Custo | `/consumo` | papéis que veem consumo | Frente A do mesmo plano |
 
-O atendente não vê custo, como já é regra no `metricas.py` (`PAPEIS_QUE_VEEM_CONSUMO`).
+O atendente não vê custo, como já é regra no `metricas.py` (`ve_custo`).
 
 **Reaproveitar, não duplicar**: a barra de filtros é a `painel/src/componentes/BarraDeFiltros.tsx` e o `where` sai de `app/gestao/filtros.py`, as duas peças do `RASTREAMENTO_E_FILTROS.md` (2.1). Conversas, Dashboard, Campanhas e Rastreio usam as mesmas. O Início continua com os números do dia, mas "contratos assinados" e "follow-up respondido" passam a vir da mesma função do dashboard (ver 3.0), para a mesma palavra não ter dois números.
 

@@ -197,6 +197,11 @@ async def test_metricas_do_inicio(ambiente):
     # Atendente vê os números do escritório, mas não o consumo em dólar.
     atendente = (await cliente.get("/api/inicio/metricas", headers={**h, "x-visao": "atendente"})).json()
     assert atendente["consumo"] is None and atendente["conversas_hoje"] == 3
+    # 20/12: o gestor também não recebe o custo real (docs/COBRANCA_TOKENS.md); os honorários continuam dele.
+    resposta = await cliente.get("/api/inicio/metricas", headers={**h, "x-visao": "gestor"})
+    gestor = resposta.json()
+    assert gestor["consumo"] is None and gestor["custo_periodo_usd"] is None and "gasto_usd" not in resposta.text
+    assert all(d["custo_usd"] is None for d in gestor["serie"]) and gestor["honorarios"]["total"] >= 2000
 
 
 def test_tempo_poupado_soma_tarefas_vezes_minutos():

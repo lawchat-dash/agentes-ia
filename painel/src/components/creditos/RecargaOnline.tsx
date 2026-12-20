@@ -39,24 +39,30 @@ function Copiar({ texto }: { texto: string }) {
   );
 }
 
-/** Espera o pagamento: consulta a situação a cada 4 s (o servidor também pergunta ao Asaas). */
+/** Espera o pagamento: consulta a situação a cada 4 s (o servidor também pergunta ao Asaas), até a cobrança ser paga ou
+ *  encerrada. Com a aba escondida (na fatura, o normal) consulta a cada 1 min, e na hora em que a pessoa volta. */
 function useAguardar(id: string | null, aoPagar: () => void) {
   const [situacao, setSituacao] = useState<string | null>(null);
   const pago = useRef(false);
   useEffect(() => {
     if (!id) return;
-    let vivo = true;
+    let vivo = true, acabou = false, ultima = 0;
     const olhar = async () => {
+      if (acabou || (document.hidden && Date.now() - ultima < 60_000)) return;
+      ultima = Date.now();
       try {
         const r = await api<{ situacao: string }>(`/carteira/recargas/${id}/situacao`);
         if (!vivo) return;
         setSituacao(r.situacao);
+        acabou = r.situacao !== "pendente";
         if (r.situacao === "paga" && !pago.current) { pago.current = true; aoPagar(); }
       } catch { /* tenta de novo */ }
     };
     void olhar();
-    const t = window.setInterval(() => { if (!pago.current) void olhar(); }, 4000);
-    return () => { vivo = false; window.clearInterval(t); };
+    const t = window.setInterval(() => void olhar(), 4000);
+    const aoVoltar = () => { if (!document.hidden) void olhar(); };
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => { vivo = false; window.clearInterval(t); document.removeEventListener("visibilitychange", aoVoltar); };
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   return situacao;
 }

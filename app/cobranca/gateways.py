@@ -162,10 +162,18 @@ async def _processar(conexao: Any, nome_gateway: str, evento: EventoPagamento, p
         resultado = "creditada"
     elif evento.tipo == "estornada":
         await conexao.fetchval("select agentesia_estornar_recarga($1, null, $2)", recarga["id"], f"{nome_gateway}: {evento.bruto}")
+        if evento.bruto != "PAYMENT_PARTIALLY_REFUNDED":
+            # Ainda sem crédito (estorno antes da confirmação): marca também, senão a confirmação atrasada creditaria um
+            # dinheiro já devolvido.
+            await conexao.execute("update agentesia_recargas set situacao = 'estornada', encerrada_em = now() "
+                                  "where id = $1 and situacao in ('pendente', 'cancelada', 'expirada')", recarga["id"])
         cobranca.esquecer()
         resultado = "estornada"
     elif evento.tipo == "cartao_invalido":
-        await _asaas.cartao_invalido(conexao, str(recarga["id_escritorio"]))
+        detalhe = recarga["detalhe"]
+        detalhe = json.loads(detalhe) if isinstance(detalhe, str) else (detalhe or {})
+        if not detalhe.get("avulso"):                    # cartão só daquela vez: o salvo continua bom
+            await _asaas.cartao_invalido(conexao, str(recarga["id_escritorio"]))
         resultado = "cartao_invalido"
     elif evento.tipo in ("cancelada", "expirada"):
         await conexao.execute(
