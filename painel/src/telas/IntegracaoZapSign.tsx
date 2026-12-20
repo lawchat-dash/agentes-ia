@@ -103,7 +103,9 @@ export function IntegracaoZapSign({ integracao, urlWebhook, aoMudar, semMoldura 
   const addHora = (h: number) => h > 0 && h <= 720 && setHoras(horasDe([...horas, h].join(",")));
 
   const salvarToken = () => executar(async () => {
-    await enviar("/integracoes/zapsign", { token: token.trim(), ambiente }, "PUT"); setToken(""); aoMudar();
+    const r = await enviar<Integracao>("/integracoes/zapsign", { token: token.trim(), ambiente }, "PUT"); setToken(""); aoMudar();
+    // O servidor responde 200 com situacao "erro" quando a ZapSign não aceita: não é "salvo e testado".
+    if (r?.situacao === "erro") throw new Error(r.erro ?? "A ZapSign recusou o token.");
   }, "Token salvo e testado.");
   const salvar = () => executar(async () => {
     await enviar("/integracoes/zapsign/config", {
