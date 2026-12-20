@@ -3874,6 +3874,9 @@ def horas_da_pausa(novas: list[str], agora: Any = None) -> int:
     momento = contexto.agora_em_brasilia(agora)
     if (quando := agente_fu.quando_pediu([str(t or "") for t in novas or [] if str(t or "").strip()], momento)) is not None:
         return max(1, round((quando - momento).total_seconds() / 3600))        # 19/12: segunda é segunda, não 20 h
+    junta = " ".join(str(t or "") for t in novas or [])
+    if (quando := agente_fu.espera_com_data(junta, momento) or agente_fu.prazo_combinado(junta, momento)) is not None:
+        return max(1, min(PAUSA_SEM_MENSAGEM_HORAS, round((quando - momento).total_seconds() / 3600)))    # 20/12: hora ou prazo dito
     fala = normalizar_texto(" ".join(str(t or "") for t in novas))
     if _PAUSA_DE_SEMANA.search(fala):
         return 168

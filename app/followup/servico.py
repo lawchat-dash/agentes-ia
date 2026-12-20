@@ -643,6 +643,12 @@ class Disparador:
             return await self._fechar(f, "cancelado", "lead_pediu_para_parar", evento=(
                 "lead", "Retomada não enviada: o lead pediu para parar/bloquear ou disse que escreveu sem querer."),
                 gravidade="info")
+        if agente_fu.nao_sabe_ler(historico):
+            return await self._fechar(f, "cancelado", "lead_nao_sabe_ler", evento=(
+                "lead", "Retomada não enviada: o lead disse que não sabe ler, e a retomada é escrita. Vale a equipe chamar por "
+                        "áudio ou ligação."), gravidade="info")
+        if agente_fu.casa_encerrou(historico):
+            return await self._fechar(f, "cancelado", "conversa_encerrada")
         if lead["etapa"] in ETAPAS_DE_VENDA and _e_auxilio_acidente(lead) and agente_fu.disse_que_nao_teve_acidente(historico):
             return await self._fechar(f, "cancelado", "lead_sem_acidente", evento=(
                 "lead", "Retomada não enviada: o lead disse que não teve acidente (o Auxílio-Acidente não cabe)."),
@@ -1082,7 +1088,7 @@ class Disparador:
         lead ainda não recebeu)."""
         primeiro = (lead["nome"] or "").split(" ")[0]
         if estrategia.momento(toque.horas) == "primeiro" and (
-                pergunta := agente_fu.reserva_da_retomada(historico, primeiro, lead.get("fatos_ditos"))):
+                pergunta := agente_fu.reserva_da_retomada(historico, primeiro, lead.get("fatos_ditos"), lead.get("etapa"))):
             decisao.abordagem = "pergunta_com_motivo"
             return [pergunta]
         casa = toque.enviados + [str(m.get("texto") or "") for m in historico if m.get("autor") != "lead"]
