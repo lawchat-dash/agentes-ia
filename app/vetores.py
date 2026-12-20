@@ -12,6 +12,7 @@ import hashlib
 import math
 import re
 import time
+from array import array
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Protocol
@@ -134,7 +135,7 @@ class CacheDeConsultas:
     """LRU dos vetores de consulta ("quanto custa?" se repete muito): até 2.000 entradas, 1 hora cada."""
 
     def __init__(self, maximo: int = 2000, validade_s: float = 3600.0) -> None:
-        self._itens: OrderedDict[tuple[str, str], tuple[float, list[float]]] = OrderedDict()
+        self._itens: OrderedDict[tuple[str, str], tuple[float, array]] = OrderedDict()
         self.maximo, self.validade_s = maximo, validade_s
         self.acertos = self.faltas = 0
 
@@ -152,11 +153,12 @@ class CacheDeConsultas:
             return None
         self._itens.move_to_end(chave)
         self.acertos += 1
-        return item[1]
+        return item[1].tolist()
 
     def guardar(self, modelo: str, consulta: str, vetor: list[float]) -> None:
         chave = self._chave(modelo, consulta)
-        self._itens[chave] = (time.monotonic() + self.validade_s, vetor)
+        # array de float: 12 KB por consulta em vez dos ~49 KB da lista (2.000 entradas = ~24 MB em vez de ~98 MB).
+        self._itens[chave] = (time.monotonic() + self.validade_s, array("d", vetor))
         self._itens.move_to_end(chave)
         while len(self._itens) > self.maximo:
             self._itens.popitem(last=False)

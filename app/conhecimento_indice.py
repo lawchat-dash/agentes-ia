@@ -404,9 +404,11 @@ async def trechos_do_agente(pool: Any, id_agente: str, id_escritorio: str | None
            order by d.ordem, d.criado_em, t.ordem""", id_agente, id_escritorio)
     trechos = []
     for l in linhas:
-        vetor = _vetor_do_banco(l["vetor"])
+        # Uma lista só por trecho, já normalizada (a busca só usa a normalizada; "vetor" serve para saber se há vetor e a
+        # dimensão). As duas listas custavam ~100 KB por trecho, para sempre na memória do app da IA.
+        vetor = vetores.normalizar(_vetor_do_banco(l["vetor"]))
         trechos.append({"id": str(l["id"]), "id_documento": str(l["id_documento"]), "documento": l["nome"],
-                        "conteudo": l["conteudo"], "vetor": vetor, "vetor_n": vetores.normalizar(vetor),
+                        "conteudo": l["conteudo"], "vetor": vetor, "vetor_n": vetor,
                         "papeis": list(l["papeis"] or []), "titulo": l["titulo"] or l["nome"], "fonte": l["fonte"] or "documento",
                         "hash": l["hash"], "modelo": l["modelo"], "dimensoes": l["dimensoes"]})
     _CACHE_TRECHOS[chave] = (marca, trechos)
