@@ -194,6 +194,7 @@ def _erro_helena(erro: ErroHelenaApi) -> HTTPException:
     mensagens = {
         "token_recusado": "A LawChat recusou o token. Confira se ele foi copiado inteiro e se ainda vale.",
         "sem_conexao": "Não foi possível falar com a LawChat agora. Tente de novo em instantes.",
+        "talvez_enviado": "A LawChat não confirmou o pedido. Confira se ele foi feito antes de tentar de novo.",
         "limite_de_uso": "A LawChat pediu para esperar: muitas chamadas seguidas. Tente em alguns minutos.",
         "nao_encontrado": "A LawChat não encontrou o que foi pedido.",
     }

@@ -58,7 +58,7 @@ class HelenaConta:
             resposta = await self._http.request(
                 metodo, f"{self._url}/{caminho.lstrip('/')}",
                 headers={"Authorization": self._token, "Accept": "application/json"}, **kwargs)
-        except (httpx.ReadTimeout, httpx.WriteTimeout, httpx.RemoteProtocolError) as erro:
+        except (httpx.ReadTimeout, httpx.WriteTimeout, httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError) as erro:
             if metodo.upper() == "POST":
                 # O pedido pode já ter entrado na Helena (mensagem ao lead na fila): repetir mandaria duas vezes.
                 raise ErroHelenaApi("talvez_enviado", type(erro).__name__) from erro
