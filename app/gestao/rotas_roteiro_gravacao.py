@@ -123,9 +123,10 @@ def _formato(bruto: bytes, mime: str | None, nome: str | None) -> str:
 
 
 async def preparar_arquivo(bruto: bytes, tipo: str, mime: str | None, nome: str | None) -> tuple[bytes, str]:
-    """Bytes + extensão no formato que o WhatsApp entrega. Áudio: ogg/mp3/m4a passam; webm vira ogg (sem ffmpeg);
-    o resto vira ogg pelo ffmpeg. Vídeo: mp4 H.264/AAC até 16 MB passa; o resto (webm, mov, mp4 grande ou de outro codec,
-    como o HEVC do iPhone) vira mp4 pelo ffmpeg. Sem ffprobe/ffmpeg no servidor, o mp4 até 16 MB passa sem conferir."""
+    """Bytes + extensão no formato que o WhatsApp entrega. Áudio: ogg passa; webm vira ogg (sem ffmpeg); o
+    resto vira ogg pelo ffmpeg (chega como mensagem de voz). mp3/m4a que não converter passa como veio. Vídeo: mp4
+    H.264/AAC até 16 MB passa; o resto (webm, mov, mp4 grande ou de outro codec, como o HEVC do iPhone) vira mp4 pelo
+    ffmpeg. Sem ffprobe/ffmpeg no servidor, o mp4 até 16 MB passa sem conferir."""
     if len(bruto) > LIMITE_ENTRADA:
         raise HTTPException(413, f"Este arquivo tem {len(bruto) / 1_048_576:.0f} MB e o limite é "
                                  f"{LIMITE_ENTRADA // 1_048_576} MB. Grave um trecho mais curto.")
@@ -139,7 +140,12 @@ async def preparar_arquivo(bruto: bytes, tipo: str, mime: str | None, nome: str 
                     return bruto, "ogg"
                 return await para_ogg(bruto, ".ogg"), "ogg"
             if formato in ("mp3", "m4a"):
-                return bruto, formato
+                if tem_ffmpeg():
+                    try:
+                        return await para_ogg(bruto, f".{formato}"), "ogg"
+                    except ErroConversao:
+                        pass                              # não converteu: segue como veio, sem perder a gravação
+                return bruto, formato                     # o WhatsApp entrega, como arquivo de áudio
             if formato == "webm":
                 try:
                     return webm_para_ogg(bruto), "ogg"
