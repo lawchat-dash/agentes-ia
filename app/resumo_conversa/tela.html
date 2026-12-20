@@ -693,7 +693,8 @@
     modal({ ic, titulo: r.titulo || nome, corpo: `${topo}<div class="resultado"><div>${esc(r.texto)}</div></div>${custo}`,
       pe: `<button class="btn" id="m-copiar">${I.copiar} Copiar</button><span class="sp"></span><button class="btn pri" id="m-nao">${I.ok} Concluir</button>` });
     $("m-copiar").onclick = () => copiar(r.texto);
-    $("m-nao").onclick = () => { fechar(); carregar(); };
+    $("m-nao").onclick = fechar;
+    carregar();      // histórico e saldo em dia mesmo fechando com Esc ou clique fora
   }
 
   async function copiar(texto) {
