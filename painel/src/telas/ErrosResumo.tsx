@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { AlertOctagon, ArrowDownRight, ArrowUpRight, CheckCheck, Minus, ShieldCheck, Users, Zap } from "lucide-react";
 import { api } from "../api";
-import { useAcao, useCarregar, useConfirmar } from "../componentes/ui";
+import { Carregando, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
 import "../estilo-erros-resumo.css";
 
 type Impacto = "acao" | "equipe" | "motor";
@@ -75,10 +75,11 @@ function Tendencia({ agora, antes }: { agora: number; antes: number }) {
 export function ResumoErros({ todos, aoMudar }: { todos: boolean; aoMudar: () => void }) {
   const [dias, setDias] = useState(7);
   const [impacto, setImpacto] = useState<Impacto | "">("");
-  const { dados, recarregar } = useCarregar<Resumo>(`/eventos/resumo?dias=${dias}&todos_escritorios=${todos}`, [dias, todos]);
+  const { dados, erro, recarregar } = useCarregar<Resumo>(`/eventos/resumo?dias=${dias}&todos_escritorios=${todos}`, [dias, todos]);
   const { ocupado, executar } = useAcao();
   const [confirmar, janela] = useConfirmar();
 
+  if (!dados && erro) return <div className="er-resumo"><Carregando erro={erro} /></div>;
   if (!dados) return <div className="er-resumo"><div className="carregando-brilho" style={{ height: 180, borderRadius: 16 }} /></div>;
 
   const soma = (i: Impacto, campo: "n" | "n_anterior" | "abertos") => dados.tipos.filter((t) => t.impacto === i).reduce((s, t) => s + t[campo], 0);
