@@ -110,6 +110,8 @@ const mapProdutoAtivado = (p: any) => ({
   provisioning_error: p.erro_provisionamento,
   provisioning_started_at: p.provisioning_started_at ?? null,
   deleted_at: p.excluido_em,
+  // Arquivado (migração 016): Meus agentes separa por este campo (seção "Arquivados", com o Restaurar).
+  arquivado: !!p.arquivado,
   numero_ia: p.numero_ia ?? null,
   // Na lixeira o produto SOLTA o número (outro produto pode usar). Restaurado, volta sem número: precisa
   // escolher o canal e ativar de novo (mesma tela do editor). numero_liberado = o número que ele usava.
