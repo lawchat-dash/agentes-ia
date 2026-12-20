@@ -101,7 +101,7 @@ export function TelaMensagensAgendadas({ modo = "ferramenta" }: { modo?: "ferram
       <div className="kpis mag-kpis">
         <div className="kpi"><span>Na fila</span><b>{m.na_fila}</b><small>{m.proximas_24h} nas próximas 24 h</small></div>
         <div className="kpi ok"><span>Enviadas (30 dias)</span><b>{m.enviadas}</b><small>{pct(m.entregues, m.enviadas)}% entregues · {pct(m.lidas, m.enviadas)}% lidas</small></div>
-        <div className="kpi"><span>Responderam</span><b>{pct(m.responderam, m.enviadas)}%</b><small>{m.responderam} contatos responderam depois</small></div>
+        <div className="kpi"><span>Responderam</span><b>{pct(m.responderam, m.enviadas)}%</b><small>{m.responderam === 1 ? "1 mensagem teve resposta" : `${m.responderam} mensagens tiveram resposta`}</small></div>
         <button type="button" className={`kpi mag-kpi-botao ${m.problemas ? "bad" : ""}`} onClick={() => setAba("agendadas")}>
           <span>Precisam de atenção</span><b>{m.problemas}</b><small>não saíram ou para conferir (7 dias)</small></button>
       </div>

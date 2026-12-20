@@ -10,7 +10,8 @@ A REGRA QUE MANDA (herdada do sistema antigo, que aprendeu na dor):
   - a intenção é gravada ANTES da chamada (`envio_iniciado_em`); não gravou, não envia;
   - timeout ou queda no meio do POST ("talvez_enviado") → 'conferir' (a equipe confere a conversa);
   - 429 / falta de conexão antes do envio / 5xx → 'aguardando' (tenta de novo, nada saiu);
-  - 4xx → 'falhou' com o motivo (repetir dá o mesmo);
+  - token recusado (401/403) → esquece o token guardado e 'aguardando' (pode ter sido trocado agora há pouco);
+  - outros 4xx → 'falhou' com o motivo (repetir dá o mesmo);
   - anexo saiu e a legenda não → 'conferir' (nunca marca 'enviada' o que saiu pela metade);
   - mensagem atrasada demais (AGENTESIA_AGENDADOR_IDADE_MAX_H, padrão 24 h) não sai: 'falhou' com o motivo.
 """
@@ -190,6 +191,8 @@ class Motor:
         """Erro antes de marcar a intenção (nada saiu): adia ou falha, sem risco de duplicar."""
         if erro.motivo in ("limite_de_uso", "sem_conexao", "talvez_enviado") or (erro.status or 0) >= 500:
             return await self._adiar_ou_falhar(item, erro)
+        if erro.motivo == "token_recusado":
+            return await self._token_recusado(item, erro)
         await self.repo.marcar_falha(item["id"], _motivo(erro))
         return "falharam"
 
@@ -199,8 +202,16 @@ class Motor:
             return "conferir"
         if erro.motivo in ("limite_de_uso", "sem_conexao") or (erro.status or 0) >= 500:
             return await self._adiar_ou_falhar(item, erro)
+        if erro.motivo == "token_recusado":
+            return await self._token_recusado(item, erro)
         await self.repo.marcar_falha(item["id"], _motivo(erro))
         return "falharam"
+
+    async def _token_recusado(self, item: dict[str, Any], erro: ErroHelenaApi) -> str:
+        """Nada saiu. O escritório pode ter trocado o token e o antigo ainda estar guardado aqui: esquece e tenta de
+        novo com o do cadastro; recusado em todas as tentativas, falha."""
+        self.ag.esquecer_token(item["id_escritorio"])
+        return await self._adiar_ou_falhar(item, erro)
 
     async def _adiar_ou_falhar(self, item: dict[str, Any], erro: ErroHelenaApi) -> str:
         if int(item.get("tentativas") or 0) >= self.max_tentativas:

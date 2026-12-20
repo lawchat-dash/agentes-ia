@@ -329,3 +329,132 @@ async def test_revisao_18_12_cancelada_a_mao_nao_diz_concluida(mundo):
     await mundo["ag"].fechar_execucoes_terminadas()
     assert await pool.fetchval("select situacao from agentesia_agendador_execucoes where id_escritorio = $1::uuid", esc) == "cancelada"
     assert "CONCLUÍDA" not in h.notas()[-1]
+
+
+async def _sequencia(mundo, nome, n=3, **extra):
+    """Monta e começa uma sequência de n textos (1, 2, 3... dias) no contato do número comum."""
+    ids = {"id_da_conta": mundo["conta"], "id_da_sessao": "s-comum"}
+    r = await mundo["cliente"].post("/api/sequencias", json={
+        **ids, "nome": nome, "parar_ao_responder": False, "iniciar": True, **extra,
+        "passos": [{"qtd": i, "unidade": "dia", "tipo": "texto", "texto": f"P{i}"} for i in range(1, n + 1)]})
+    assert r.status_code == 200, r.text
+    return ids, r.json()
+
+
+async def _vencer_passo(pool, id_execucao, passo):
+    await pool.execute("""update agentesia_agendador_itens set agendada_para = now() - interval '1 minute'
+                          where id_execucao = $1::uuid and passo = $2""", id_execucao, passo)
+
+
+async def test_cancelada_com_o_passo_ja_reservado_nao_envia(mundo):
+    """20/12: "Tirar da sequência" entre a reserva do motor e o envio: a mensagem não sai."""
+    pool, repo = mundo["pool"], mundo["repo"]
+    ids, r = await _sequencia(mundo, "Cancelar no meio")
+    await _vencer_passo(pool, r["id_execucao"], 1)
+    item = (await repo.reservar(4, 15))[0]
+    assert (await mundo["cliente"].post("/api/cancelar-sequencia", json={**ids, "id_execucao": r["id_execucao"]})).json()["ok"]
+    assert await repo.marcar_iniciado(item["id"]) is False
+    assert await _situacoes(pool, mundo["esc"], "5511988887777") == ["cancelada"] * 3
+
+
+async def test_pausar_e_reativar_duas_vezes_nao_empurra_a_proxima(mundo):
+    """20/12: a 2ª retomada conta o intervalo da 1ª retomada, não do começo da sequência (somava o tempo já passado)."""
+    pool, repo, esc = mundo["pool"], mundo["repo"], mundo["esc"]
+    _, r = await _sequencia(mundo, "Duas pausas", n=1)
+    id_exec, agora = r["id_execucao"], AGORA()
+    await pool.execute("update agentesia_agendador_execucoes set iniciada_em = $2 where id = $1::uuid", id_exec, agora - timedelta(days=6))
+    await pool.execute("update agentesia_agendador_itens set agendada_para = $2 where id_execucao = $1::uuid", id_exec, agora + timedelta(days=4))
+    quando = []
+    for dia in (-1, 0):                          # começou no dia 0 com 10 dias de espera; pausas no dia 5 e no dia 6
+        await repo.pausar_execucao(esc, id_exec, "pausada")
+        _, itens = await repo.continuar_execucao(esc, id_exec, agora + timedelta(days=dia), lambda q, janela, fuso: q)
+        quando.append(itens[0]["agendada_para"] - agora)
+    assert [round(q / timedelta(days=1)) for q in quando] == [9, 10]
+
+
+async def test_salvar_e_comecar_com_erro_nao_deixa_sequencia_repetida(mundo):
+    """20/12: variável vazia do modelo recusa o começo; a sequência salva um instante antes sai junto."""
+    pool, esc = mundo["pool"], mundo["esc"]
+    passo = {"qtd": 1, "unidade": "dia", "tipo": "modelo_oficial", "id_modelo_oficial": "t-ret", "nome_modelo_oficial": "retomada",
+             "texto": "Sobre {{beneficio}}"}
+    corpo = {"id_da_conta": mundo["conta"], "id_da_sessao": "s-of", "nome": "Benefício", "iniciar": True}
+    r = await mundo["cliente"].post("/api/sequencias", json={**corpo, "passos": [{**passo, "parametros": {"beneficio": ""}}]})
+    assert r.status_code == 400, r.text
+    assert await pool.fetchval("select count(*) from agentesia_agendador_sequencias where id_escritorio = $1::uuid", esc) == 0
+    r = await mundo["cliente"].post("/api/sequencias", json={**corpo, "passos": [{**passo, "parametros": {"beneficio": "BPC"}}]})
+    assert r.status_code == 200, r.text
+    assert await pool.fetchval("select count(*) from agentesia_agendador_sequencias where id_escritorio = $1::uuid", esc) == 1
+
+
+async def test_etiqueta_fica_enquanto_outra_sequencia_pausada_usa(mundo):
+    """20/12: a sequência B termina e a A, pausada, usa a mesma etiqueta: ela fica; sai quando a A acaba."""
+    c, h = mundo["cliente"], mundo["helena"]
+    tirou = lambda: any(e.get("operation") == "DeleteIfExists" for _, e in h.etiquetas())  # noqa: E731
+    ids, a = await _sequencia(mundo, "A", etiqueta="📅 Igual")
+    assert (await c.post("/api/pausar-sequencia", json={**ids, "id_execucao": a["id_execucao"]})).json()["ok"]
+    _, b = await _sequencia(mundo, "B", etiqueta="📅 Igual")
+    assert (await c.post("/api/cancelar-sequencia", json={**ids, "id_execucao": b["id_execucao"]})).json()["ok"]
+    assert not tirou()
+    assert (await c.post("/api/cancelar-sequencia", json={**ids, "id_execucao": a["id_execucao"]})).json()["ok"]
+    assert tirou()
+
+
+async def test_sequencia_renomeada_nao_entra_duas_vezes_no_mesmo_contato(mundo):
+    """20/12: a trava comparava só o nome; renomeada, o contato entrava de novo e recebia tudo em dobro."""
+    pool, esc = mundo["pool"], mundo["esc"]
+    ids, r = await _sequencia(mundo, "Retomada")
+    await pool.execute("update agentesia_agendador_sequencias set nome = 'Retomada 2' where id = $1::uuid", r["id"])
+    de_novo = await mundo["cliente"].post("/api/agendar-sequencia", json={**ids, "id_sequencia": r["id"]})
+    assert de_novo.status_code == 400 and "já está na sequência" in de_novo.json()["erro"]
+    assert len(await _situacoes(pool, esc, "5511988887777")) == 3
+
+
+async def test_nota_de_conclusao_conta_as_canceladas_a_mao(mundo):
+    """20/12: saiu a 1ª e a equipe cancelou as outras: a nota não diz que todas foram enviadas."""
+    from app.agendador.envio import Motor
+
+    c, h, pool = mundo["cliente"], mundo["helena"], mundo["pool"]
+    ids, r = await _sequencia(mundo, "Parcial")
+    await _vencer_passo(pool, r["id_execucao"], 1)
+    motor = Motor(mundo["ag"], intervalo_s=1)
+    assert (await motor.rodada())["enviadas"] == 1
+    for item in r["itens"][1:]:
+        assert (await c.post("/api/cancelar", json={**ids, "id_item": item["id"]})).json()["ok"]
+    await motor.rodada()
+    assert "CONCLUÍDA" in h.notas()[-1] and "2 mensagens canceladas pela equipe" in h.notas()[-1]
+    assert "Todas as mensagens" not in h.notas()[-1]
+
+
+async def test_uma_resposta_conta_so_para_a_ultima_mensagem(mundo):
+    """20/12: 3 envios e 1 resposta contavam 3 respostas; a 2ª fala do contato também não marca o envio anterior."""
+    pool, repo, esc = mundo["pool"], mundo["repo"], mundo["esc"]
+    _, r = await _sequencia(mundo, "Métrica")
+    await pool.execute("""update agentesia_agendador_itens set situacao = 'enviada', enviada_em = now() - make_interval(days => 4 - passo)
+                          where id_execucao = $1::uuid""", r["id_execucao"])
+    assert await repo.marcar_respondeu(esc, "5511988887777", AGORA() + timedelta(seconds=5)) == 1
+    assert await repo.marcar_respondeu(esc, "5511988887777", AGORA() + timedelta(seconds=9)) == 0
+    metricas = await repo.metricas(esc, AGORA() - timedelta(days=7))
+    assert metricas["mensagens"]["responderam"] == 1 and metricas["resposta_por_passo"] == [{"passo": 3, "responderam": 1}]
+
+
+async def test_mensagem_avulsa_tambem_liga_o_webhook(mundo):
+    """20/12: escritório que só agenda avulsa nunca recebia a resposta do lead. Falha ao assinar não derruba o agendamento."""
+    h, ids = mundo["helena"], {"id_da_conta": mundo["conta"], "id_da_sessao": "s-comum"}
+    corpo = {**ids, "quando": (AGORA() + timedelta(hours=1)).isoformat(), "conteudo": {"tipo": "texto", "texto": "oi"}}
+
+    class Quebrada:
+        def __init__(self, helena):
+            self._h = helena
+
+        def __getattr__(self, nome):
+            return getattr(self._h, nome)
+
+        async def garantir_assinatura(self, *a, **k):
+            raise RuntimeError("corpo fora do formato")
+
+    ag, normal = mundo["ag"], mundo["ag"]._helena_por_token
+    ag._helena_por_token = lambda t, u: Quebrada(normal(t, u))
+    assert (await mundo["cliente"].post("/api/agendar", json=corpo)).status_code == 200
+    ag._helena_por_token = normal
+    assert (await mundo["cliente"].post("/api/agendar", json=corpo)).status_code == 200
+    assert sum(m == "POST" and p == "/core/v1/webhook/subscription" for m, p, _ in h.pedidos) == 1

@@ -709,3 +709,40 @@ async def test_pausada_nao_deixa_por_de_novo_na_mesma_sequencia():
     await ag.pausar_execucao("esc1", r["id_execucao"], quem="Ana")
     with pytest.raises(regras.ErroAgenda, match="pausada"):
         await ag.agendar_sequencia(ESCRITORIO, DESTINO, "sq", quem="Ana")
+
+
+async def test_token_trocado_tenta_de_novo_com_o_novo():
+    """20/12: o token antigo fica guardado por 5 min; recusado, o motor relê o do cadastro em vez de falhar de vez."""
+    class Helena(HelenaFalsa):
+        valido = "novo"
+
+        async def enviar_no_atendimento(self, *a, **k):
+            if self.usado != self.valido:
+                raise ErroHelenaApi("token_recusado", "a Helena recusou o token", 401)
+            return await super().enviar_no_atendimento(*a, **k)
+
+    repo, helena, cadastro = RepoFalso(), Helena(), ["antigo"]
+
+    async def token(_):
+        return cadastro[0]
+
+    def por_token(t, _url):
+        helena.usado = t
+        return helena
+
+    repo.token = token
+    ag = Agendador(repo, helena_por_token=por_token)
+    await ag.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "oi"}, regras.agora_utc() + timedelta(minutes=5), quem=None)
+    cadastro[0] = "novo"
+    _vencer(repo)
+    motor = Motor(ag, intervalo_s=1)
+    assert (await motor.rodada())["adiadas"] == 1 and helena.enviados == []
+    _vencer(repo)
+    assert (await motor.rodada())["enviadas"] == 1 and len(helena.enviados) == 1
+    # token errado de verdade: falha depois das tentativas
+    helena.valido = "outro"
+    await ag.agendar(ESCRITORIO, DESTINO, {"tipo": "texto", "texto": "oi 2"}, regras.agora_utc() + timedelta(minutes=5), quem=None)
+    for _ in range(4):
+        _vencer(repo)
+        await motor.rodada()
+    assert list(repo.fila.values())[-1]["situacao"] == "falhou" and len(helena.enviados) == 1

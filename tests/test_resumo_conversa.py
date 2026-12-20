@@ -59,7 +59,8 @@ class LeitorFalso:
     async def planos_que_liberam(self, *, id_conta):
         return {"atual": {"nome": "Prata", "selo": "🥈"}, "liberam": [{"nome": "Ouro", "selo": "🥇"}]}
 
-    async def tem_ia(self, *, id_conta, id_contato):
+    async def tem_ia(self, *, id_conta, id_contato, id_atendimento=None):
+        self.atendimento_conferido = id_atendimento
         return None if self.contexto is None else any(s.get("agente") for s in self.contexto.situacao)
 
     async def escritorio(self, *, id_conta, id_contato):
@@ -289,6 +290,9 @@ async def test_estado_da_tela():
     assert (await servico.estado(LeitorFalso(_contexto(situacao=[{}])), IDS))["situacao"] == "sem_ia"
     assert (await servico.estado(LeitorFalso(None), IDS))["situacao"] == "sem_ia"
     assert (await servico.estado(leitor, {}))["situacao"] == "sem_ids"
+    # 20/12: a conferência da IA olha o atendimento aberto, como a geração (número sem IA avisa já na abertura)
+    await servico.estado(leitor, {**IDS, "id_do_atendimento": "at-aberto"})
+    assert leitor.atendimento_conferido == "at-aberto"
 
 
 # ----------------------------------------------------------------------------- HTTP

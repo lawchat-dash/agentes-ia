@@ -225,6 +225,7 @@ class Agendador:
         item["id"] = gravado["ids"][0]
         nota = await self._anotar(escritorio["id"], destino.get("id_sessao_helena"),
                                   regras.nota_avulsa(item, agora, escritorio.get("fuso")))
+        await self.garantir_webhook(escritorio["id"])       # é por ele que a resposta do contato chega
         return {"ok": True, "item": _publico(item), "nota": nota}
 
     async def agendar_sequencia(self, escritorio: dict[str, Any], destino: dict[str, Any], id_sequencia: str, *,
@@ -242,7 +243,9 @@ class Agendador:
             raise regras.ErroAgenda("Esta sequência é para número " + ("oficial" if sequencia["tipo_canal"] == "oficial"
                                     else "comum (não oficial)") + "; o contato está em outro tipo de número.")
         ativas = await self.repo.execucoes_ativas_do_contato(escritorio["id"], destino["telefone"], None, com_pausadas=True)
-        mesma = next((e for e in ativas if e["nome_sequencia"] == sequencia["nome"]), None)
+        # pelo id também: renomeada com o contato dentro, o nome guardado na execução é o antigo
+        mesma = next((e for e in ativas if e.get("id_sequencia") == sequencia["id"]
+                      or e["nome_sequencia"] == sequencia["nome"]), None)
         if mesma:
             raise regras.ErroAgenda(f"Este contato já está na sequência “{sequencia['nome']}”"
                                     + (" (pausada). Use Reativar sequência, ou tire o contato antes."
@@ -348,7 +351,7 @@ class Agendador:
             execucao, _ = await self.repo.encerrar_execucao(linha["id_escritorio"], linha["id"], situacao)
             if execucao is not None:
                 fechadas += 1
-                await self._depois_de_encerrar(execucao, situacao, 0)
+                await self._depois_de_encerrar(execucao, situacao, int(linha.get("canceladas") or 0))
         return fechadas
 
     # ---------------------------------------------------------------------------------------- o lead respondeu
@@ -433,7 +436,7 @@ class Agendador:
         try:
             feito = await (await self.helena(id_escritorio)).garantir_assinatura(url, nome=NOME_DO_WEBHOOK,
                                                                                 eventos=EVENTOS_DO_WEBHOOK)
-        except (ErroHelenaApi, ErroAcesso) as erro:
+        except Exception as erro:  # noqa: BLE001 (a mensagem já está gravada: um erro aqui faria a pessoa agendar em dobro)
             log.warning("agendador: não assinou o webhook de %s: %s", id_escritorio, erro)
             return None
         self._webhook_ok[id_escritorio] = agora

@@ -447,6 +447,23 @@ async def test_timeout_de_leitura_num_post_e_talvez_enviado_e_nao_repete():
     assert erro.value.motivo == "sem_conexao"
 
 
+@pytest.mark.parametrize("queda, motivo", [(httpx.ReadError, "talvez_enviado"), (httpx.WriteError, "talvez_enviado"),
+                                           (httpx.ConnectError, "sem_conexao"), (httpx.ConnectTimeout, "sem_conexao"),
+                                           (httpx.PoolTimeout, "sem_conexao")])
+async def test_queda_no_meio_do_post_e_talvez_enviado(queda, motivo):
+    """20/12: conexão derrubada depois do POST pode ter entregue a mensagem; sem conectar, nada saiu."""
+    def tratar(pedido):
+        raise queda("caiu", request=pedido)
+
+    conta = HelenaConta("t", "https://helena.invalid", http=httpx.AsyncClient(transport=httpx.MockTransport(tratar)))
+    with pytest.raises(ErroHelenaApi) as erro:
+        await conta.enviar_no_atendimento("s", texto="oi")
+    assert erro.value.motivo == motivo
+    with pytest.raises(ErroHelenaApi) as erro:            # leitura: repetir não faz mal
+        await conta.contato_da_sessao("s")
+    assert erro.value.motivo == "sem_conexao"
+
+
 # ============================================================================ [27] custo
 def test_modelo_sem_preco_avisa_no_log_e_transcricao_tem_custo(caplog):
     from app.midia.openai_visao import custo_estimado_do_audio
