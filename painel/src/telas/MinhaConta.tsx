@@ -128,7 +128,7 @@ function ContaTelaCheia({ atual }: { atual: PaginaConta }) {
             </div>
           )}
         </aside>
-        <main className="relative min-w-0 flex-1 bg-[var(--lc-fundo-lawchat)]">
+        <main className="relative min-h-0 min-w-0 flex-1 bg-[var(--lc-fundo-lawchat)]">
           {erro && <div className="absolute left-4 right-4 top-4 z-30"><Alerta tipo="bad">{erro}</Alerta></div>}
           {atual.codigo === "ia" ? (
             <div className="h-full overflow-auto p-6"><TelaIntegracoes /></div>
