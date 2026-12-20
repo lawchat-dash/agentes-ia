@@ -459,7 +459,11 @@ async def webhooks_ligados(pool: Any, *, helena_por_token: Any = None, url_helen
 # agendada nem turno em andamento: a varredura pede a resposta de novo (o mesmo caminho do "Reprocessar"; as regras do
 # turno continuam valendo). No máximo 3 tentativas por mensagem, com 30 min entre elas; na 3ª sem sucesso vira aviso
 # 'lead_sem_resposta' para a equipe LawChat (central por WhatsApp). AGENTESIA_SEM_RESPOSTA_MIN=0 desliga.
+# 20/12: o turno que deu erro já tinha tirado as mensagens da fila, então a varredura marcava a resposta e o turno não
+# achava nada para responder. Agora as mensagens presas num turno com erro voltam para a fila junto com a marca. E a
+# tentativa que caiu por falta de crédito, chave ou limite do provedor não gasta as 3: a queda de 18/12 durou 4 h.
 TENTATIVAS_DE_RETOMADA = 3
+FALHAS_DA_CONTA_DA_IA = "(sem_credito|chave_recusada|limite_de_uso)"
 
 
 async def lead_sem_resposta(pool: Any, *, minutos: float | None = None, limite: int | None = None) -> int:
@@ -467,10 +471,17 @@ async def lead_sem_resposta(pool: Any, *, minutos: float | None = None, limite: 
     if minutos <= 0:
         return 0
     limite = int(_numero("AGENTESIA_SEM_RESPOSTA_LIMITE", 20) if limite is None else limite)
+    if await pool.fetchval("""select exists (select 1 from agentesia_turnos where iniciado_em > now() - interval '10 minutes'
+                              and situacao = 'erro' and motivo ~ $1)""", FALHAS_DA_CONTA_DA_IA):
+        limite = min(limite, 1)                          # a conta da IA segue sem crédito: só um lead testa se já voltou
     linhas = await pool.fetch(
-        """select l.id, l.id_escritorio, ult.id as id_mensagem, ult.quando,
+        """select * from (
+           select l.id, l.id_escritorio, ult.id as id_mensagem, ult.quando,
                   (select count(*) from agentesia_eventos v where v.id_lead = l.id and v.tipo = 'lead_retomado'
-                     and v.detalhe->>'id_mensagem' = ult.id::text) as tentativas,
+                     and v.detalhe->>'id_mensagem' = ult.id::text
+                     and not exists (select 1 from agentesia_turnos tf where tf.id_lead = l.id and tf.situacao = 'erro'
+                                     and tf.motivo ~ $3 and tf.iniciado_em >= v.criado_em
+                                     and tf.iniciado_em < v.criado_em + interval '30 minutes')) as tentativas,
                   (select max(v.criado_em) from agentesia_eventos v where v.id_lead = l.id
                      and v.tipo = 'lead_retomado') as ultima_tentativa,
                   exists (select 1 from agentesia_eventos v where v.id_lead = l.id and v.tipo = 'lead_sem_resposta'
@@ -488,24 +499,34 @@ async def lead_sem_resposta(pool: Any, *, minutos: float | None = None, limite: 
              and not exists (select 1 from agentesia_turnos t where t.id = ult.id_turno and t.situacao = 'silencio')
              and ult.quando < now() - make_interval(secs => $1) and ult.quando > now() - interval '24 hours'
              and l.responder_apos is null and (l.processando_ate is null or l.processando_ate < now())
-           order by ult.quando limit $2""", minutos * 60, limite)
+           ) c
+           -- quem já foi avisado ou espera os 30 min não ocupa vaga: os mais antigos seguravam a fila dos outros
+           where case when c.tentativas >= $4 then not c.ja_avisado
+                      else c.ultima_tentativa is null or c.ultima_tentativa <= now() - interval '30 minutes' end
+           order by c.quando limit $2""", minutos * 60, limite, FALHAS_DA_CONTA_DA_IA, TENTATIVAS_DE_RETOMADA)
     retomados = 0
     for linha in linhas:
         detalhe = {"id_mensagem": str(linha["id_mensagem"]), "mensagem_em": linha["quando"].isoformat(),
                    "tentativa": int(linha["tentativas"]) + 1}
         if linha["tentativas"] >= TENTATIVAS_DE_RETOMADA:
-            if not linha["ja_avisado"]:
-                await pool.execute(
-                    """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
-                       values ($1, $2, 'lead_sem_resposta', 'erro', 'lawchat', $3, $4::jsonb)""",
-                    linha["id_escritorio"], linha["id"],
-                    f"O lead está sem resposta da IA mesmo depois de {TENTATIVAS_DE_RETOMADA} tentativas automáticas. "
-                    "Veja a execução do lead e, se preciso, responda manualmente.", json.dumps(detalhe))
+            await pool.execute(
+                """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+                   values ($1, $2, 'lead_sem_resposta', 'erro', 'lawchat', $3, $4::jsonb)""",
+                linha["id_escritorio"], linha["id"],
+                f"O lead está sem resposta da IA mesmo depois de {TENTATIVAS_DE_RETOMADA} tentativas automáticas. "
+                "Veja a execução do lead e, se preciso, responda manualmente.", json.dumps(detalhe))
             continue
-        if linha["ultima_tentativa"] and linha["ultima_tentativa"] > agora() - timedelta(minutes=30):
-            continue
-        await pool.execute("update agentesia_leads set responder_apos = now() where id = $1 and responder_apos is null",
-                           linha["id"])
+        # Num comando só: o turno que pegar a marca já encontra as mensagens de volta na fila.
+        await pool.execute(
+            """with presas as (
+                 update agentesia_mensagens m set id_turno = null
+                  where m.id_lead = $1 and m.autor = 'lead' and m.enviada_em > now() - interval '24 hours'
+                    and m.id_turno in (select t.id from agentesia_turnos t where t.id_lead = $1 and t.situacao = 'erro')
+                    and m.enviada_em > coalesce((select max(s.enviada_em) from agentesia_mensagens s
+                                                  where s.id_lead = $1 and s.autor <> 'lead'), '-infinity'::timestamptz)
+                 returning m.id)
+               update agentesia_leads set responder_apos = now()
+                where id = $1 and responder_apos is null and (select count(*) from presas) >= 0""", linha["id"])
         await pool.execute(
             """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
                values ($1, $2, 'lead_retomado', 'info', 'lawchat', $3, $4::jsonb)""",
