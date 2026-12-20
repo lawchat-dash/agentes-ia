@@ -2223,6 +2223,10 @@ class Atendimento:
             # Lead desqualificado sem nota de automação (a do CRM automático ou a configurada já explicam): ponte própria.
             acoes.append({"tipo": "nota", "chave_unica": f"{lead.id}:{id_turno}:nota:desqualificado",
                           "dados": {"texto": self._texto_desqualificado(agente, saida)}})
+        from app import conferencia_desq
+        if "desqualific" in (saida.etapa_depois or "") and saida.etapa_depois != saida.etapa_antes and conferencia_desq.ligada():
+            # 19/12 (dono, Altanair): todo desqualificado é relido por um modelo mais forte 3 min depois.
+            acoes.append(conferencia_desq.acao(lead.id, id_turno))
         from app.contrato import resumo_closer
         if lead.id_sessao_helena and resumo_closer.ligado(agente.config) \
                 and resumo_closer.entrou_qualificado(saida.etapa_antes, saida.etapa_depois):

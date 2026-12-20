@@ -1783,6 +1783,55 @@ class Executor:
                                    {"resumo": resumo, "titulo": resumo_closer.TITULO})
         return {"resumo": "feito", "caracteres": len(resumo)}
 
+    async def _conferir_desqualificacao(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
+        """Dono, 19/12 (app/conferencia_desq.py): relê o lead que a IA desqualificou; se parece ter direito, avisa o dono no
+        WhatsApp. Não muda o lead nem fala com ele. Voltou a outra etapa ou foi para a equipe: nada a conferir."""
+        from app import central_avisos, conferencia_desq
+        from app.modelo import ErroModelo
+        from app.notificacoes import formatar_telefone
+
+        if self._modelo is None or not contexto.get("lead"):
+            return {"conferencia": "sem_modelo_ou_lead"}
+        lead = await self._lead_completo(str(contexto["lead"]["id"]), contexto["id_escritorio"])
+        if "desqualific" not in str(lead.get("etapa") or ""):
+            return {"conferencia": "ja_saiu_do_desqualificado"}
+        linhas = await self._pool.fetch(
+            """select autor, coalesce(texto_extraido, texto) as texto from agentesia_mensagens
+               where id_lead = $1 and coalesce(texto_extraido, texto) is not null order by enviada_em desc limit 200""", lead["id"])
+        mensagens = [dict(m) for m in reversed(linhas)]
+        if not any(m["autor"] == "lead" for m in mensagens):
+            return {"conferencia": "sem_conversa"}
+        caso = await self._nome_do_caso(lead.get("produto"), lead.get("config_agente"))
+        try:
+            resultado = await self._modelo.gerar(
+                papel=conferencia_desq.PAPEL_IA, sistema=conferencia_desq.SISTEMA, esquema=conferencia_desq.ESQUEMA,
+                conteudo=conferencia_desq.conteudo(caso, mensagens, conferencia_desq.regras_do_escritorio(lead.get("config_agente"))), modelo=conferencia_desq.modelo(), esforco="medium")
+        except ErroModelo as erro:
+            tentativas = await self._pool.fetchval("select tentativas from agentesia_acoes where id = $1", dados.get("_id_acao")) or 99
+            if tentativas < 3:
+                raise ErroHelenaApi("indisponivel", f"IA da conferência do desqualificado: {erro.motivo}") from erro
+            return {"conferencia": "falhou", "motivo": str(erro.motivo)}
+        v = resultado.dados
+        veredito = str(v.get("veredito") or "duvida")
+        detalhe = {"veredito": veredito, "motivo_usado": str(v.get("motivo_usado") or "")[:200], "prova": str(v.get("prova") or "")[:300],
+                   "explicacao": str(v.get("explicacao") or "")[:500], "modelo": conferencia_desq.modelo(),
+                   "custo_usd": round(sum(float(c.custo_usd or 0) for c in resultado.chamadas), 5)}
+        errada = veredito == "errada"
+        await self._pool.execute(
+            """insert into agentesia_eventos (id_escritorio, id_lead, tipo, gravidade, responsavel, descricao, detalhe)
+               values ($1::uuid, $2::uuid, $3, $4, 'lawchat', $5, $6::jsonb)""",
+            contexto["id_escritorio"], str(lead["id"]),
+            conferencia_desq.EVENTO_ERRADA if errada else conferencia_desq.EVENTO_CERTA, "aviso" if errada else "info",
+            ("Desqualificado que parece ter direito: " if errada else "Desqualificação conferida: ") + detalhe["explicacao"][:300],
+            json.dumps(detalhe, ensure_ascii=False))
+        if errada:
+            escritorio = await self._pool.fetchval("select nome from agentesia_escritorios where id = $1::uuid", contexto["id_escritorio"])
+            texto = conferencia_desq.aviso(escritorio=str(escritorio or ""), nome=str(lead.get("nome") or ""), veredito=detalhe,
+                                           telefone=formatar_telefone(lead["telefone_normalizado"]) if lead.get("telefone_normalizado") else "")
+            for numero in central_avisos.numeros_do_dono():
+                await self._enfileirar(contexto, "alertar_dono", f"{dados.get('_id_acao')}:desq:{numero}", {"para": numero, "texto": texto})
+        return {"conferencia": veredito}
+
     async def _descrever_card(self, contexto: dict[str, Any], dados: dict[str, Any]) -> dict[str, Any]:
         """Resumo do contrato na descrição do card do lead no CRM (a descrição de sempre + o resumo)."""
         from app import automacoes
@@ -1975,7 +2024,7 @@ class Executor:
 
 
 GASTAM_IA_SEM_ESPERA = {"resumir_conversa", "classificar_origem"}    # sem saldo: pula (feita, motivo sem_saldo)
-SEM_HELENA = {"alertar_dono", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado"}      # ações que não falam com a Helena
+SEM_HELENA = {"alertar_dono", "conferir_desqualificacao", "resumir_conversa", "cancelar_contrato", "guardar_pdf_assinado", "aviso_contrato_fechado"}      # ações que não falam com a Helena
 CONSULTA_ZAPSIGN_S = 300               # de quanto em quanto tempo o executor agenda a consulta periódica da ZapSign
 _PLANOS_OK: dict[str, float] = {}      # conta ZapSign (resumo do token) -> quando o plano foi visto ok (cache de 5 min)
 
@@ -2000,6 +2049,7 @@ DESCRICOES = {"mover_card": "mover o card do CRM", "etiquetar": "trocar as etiqu
               "reenviar_link": "reenviar o link do contrato", "resumir_contrato": "fazer o resumo do contrato assinado",
               "resumir_qualificacao": "fazer o resumo da conversa para o Closer",
               "aviso_consumo": "avisar do consumo da IA", "alertar_lawchat": "avisar a equipe LawChat", "alertar_dono": "avisar o dono (IA parada)", "classificar_origem": "descobrir o benefício do anúncio", "buscar_origem": "ler o anúncio de origem do lead",
+              "conferir_desqualificacao": "conferir a desqualificação do lead",
               "resumir_conversa": "refazer a ficha de memória da conversa",
               "conferir_entrega": "conferir a entrega das mensagens da IA",
               "cancelar_contrato": "cancelar a versão antiga do contrato na ZapSign",
