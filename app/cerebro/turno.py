@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import difflib
 import re
+import unicodedata
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -2014,7 +2015,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _com_midia_da_1a_tentativa(saida, mensagens, escolhida, tentativas, permitidas, ja_enviadas, etapa)
     if (not destino and etapa in ("sdr", "periododegraca") and not resposta.get("notificacao")
             and any(g.codigo == "sem_pergunta_no_fim" for g in escolhida.guardas)
-            and not any("?" in str(t) for t in entrada.novas) and not _nao_cabe_pergunta(entrada, saida)
+            and not any("?" in str(t) for t in entrada.novas) and not _nao_cabe_pergunta(entrada, saida, mensagens)
             and _sem_pergunta_no_fim(mensagens, etapa, destino, "", saida.fatos_depois, entrada.novas)
             and (passo := _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens))):
         # 20/12: a IA terminou sem pergunta nas duas tentativas e a conversa parava ali (lead com tudo respondido que
@@ -2027,10 +2028,14 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         mensagens = _sem_preco_sem_pergunta(entrada, saida, mensagens)
     if etapa == "closer" and _familia(produto) == "auxilio_acidente":
         mensagens = _sem_retroativo_de_auxilio_doenca(saida, mensagens)
-    if etapa == "closer" and not destino and any(
+    explicou_por_texto = any(m.get("texto") in TEXTO_EXPLICA_O_BENEFICIO.values() for m in mensagens)
+    if etapa == "closer" and not destino and (explicou_por_texto or any(
             g.codigo == "midia_do_roteiro_faltando" and g.orientacao.startswith("Na 1ª resposta do Closer")
-            for g in escolhida.guardas):
+            for g in escolhida.guardas)):
         mensagens = _com_audio_da_explicacao(entrada, saida, mensagens, permitidas, ja_enviadas)
+        if explicou_por_texto and mensagens[0].get("tipo") == "midia":          # o áudio do roteiro explica no lugar do texto
+            mensagens = [{**m, "texto": PERGUNTA_ENTENDEU_O_BENEFICIO} if m.get("texto") in TEXTO_EXPLICA_O_BENEFICIO.values()
+                         else m for m in mensagens]
     persistentes = {g.codigo for g in escolhida.guardas}
     if destino == "desqualificado" and etapa != "desqualificado" and not _gestante_sem_motivo(produto, saida.fatos_depois) \
             and ("promessa_de_analise" in persistentes
@@ -2173,8 +2178,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if falta_na_passagem:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
-        mensagens = _sem_anuncio_de_passagem(mensagens)
-        mensagens = [m for m in mensagens if m.get("tipo") == "texto" and "?" not in str(m.get("texto") or "")]
+        # Por frase, não por balão: o acolhimento ou a resposta ao lead no mesmo balão do convite fica (revisão de 20/12).
+        mensagens = _sem_frases([m for m in mensagens if m.get("tipo") == "texto"], lambda f: "?" in f or bool(
+            _ANUNCIO_DE_PASSAGEM.search(normalizar_texto(f)) or _ANUNCIA_PROXIMO_PASSO.search(normalizar_texto(f))))
         mensagens = mensagens + [{"tipo": "texto", "texto": falta_na_passagem}]
         saida.eventos.append(_evento("closer_adiado_falta_pergunta", "info", "lawchat",
                                      "A IA ia ao Closer sem fazer uma pergunta obrigatória do roteiro: ela foi feita antes.",
@@ -3542,6 +3548,9 @@ _RISCO_A_VIDA = re.compile(
     # fez) também não: só a 1ª pessoa.
     r"(?:passar|por|colocar) (?:a |uma )?corda no (?:meu )?pescoco|me enforc(?:ar|aria|o)|tomar veneno|"
     r"dar um tiro na (?:minha )?cabeca|me jogar (?:de uma |da |do alto da )?(?:ponte|predio|viaduto)|"
+    # Revisão de 20/12 (916014e7): "já tive vontade de entrar na frente do trem várias vezes" passava sem o CVV.
+    r"(?:vontade de|querendo|quis|pensei em|pensando em|queria|quero) (?:me jogar|entrar|pular) na frente (?:de|do|da) (?:um |uma )?"
+    r"(?:carro|caminhao|onibus|trem|metro)|querendo morrer(?! de (?:rir|vergonha|raiva|calor|frio|fome|sono))|"
     r"me jogar na frente (?:de|do|da) (?:um |uma )?(?:carro|caminhao|onibus|trem)|melhor (?:eu )?(?:morrer|estar mort\w*)|"
     r"morrer de uma vez|nao vale (?:mais )?a pena viver|"
     # 10/12 (lead real, BPC): "Até contra a minha própria vida já tentei" passou sem o CVV.
@@ -5663,8 +5672,13 @@ _PERGUNTA_DE_CIDADE = re.compile(
     r"(?:e|eh|fica|atende))(?: (?:aqui|ai|mesmo|so|tambem))* (?:de|do|da|em|no|na) " + _NAO_E_CIDADE + r"[a-z]{4,}|"
     r"\b(?:escritorio|sede)\b(?: de voces| de vcs| do senhor| da senhora| seu)?(?: aqui)? em " + _NAO_E_CIDADE + r"[a-z]{4,}|"
     r"\bsenhora? de " + _NAO_E_CIDADE + r"[a-z]{4,}(?: \w+){0,2} mesmo\b")
-_SO_A_CIDADE = re.compile(r"(?:^|[.!?\n,]\s*)(?:mas |e )?(?:[ée]|eh|fica|ficam|s[ãa]o|tem escrit[óo]rio)(?: aqui)? (?:de|do|da|em|no|na) "
-                          + _NAO_E_CIDADE + r"[^\W\d_]{4,}[^.!?\n]{0,30}\?", re.I)
+# Revisão de 20/12: "Fica em quanto?", "é no cartão?" e "é da coluna?" viravam pergunta de cidade. Sobre o texto sem acento:
+# a cidade tem inicial maiúscula, a não ser que a casa tenha acabado de falar de lugar.
+_NAO_E_CIDADE += (r"(?!(?:quant[oa]s?|media|torno|cartao|boleto|parcelas?|dinheiro|carteira|epoca|mesm[oa]s?|coluna|imagem|vista|"
+                  r"pix|salarios?|contrato|acordo)\b)")
+_FALOU_DE_LUGAR = re.compile(r"\b(?:escritorio|endereco|cidade|sede|atendemos (?:em )?tod\w*)\b")
+_SO_A_CIDADE = re.compile(r"(?:^|[.!?\n,]\s*)(?:mas |e )?(?:e|eh|fica|ficam|sao|tem escritorio)(?: aqui)? (?:de|do|da|em|no|na) "
+                          + _NAO_E_CIDADE + r"([a-z]{4,})[^.!?\n]{0,30}\?", re.I)
 ORIENTACAO_CIDADE = (
     "O lead quer saber se o escritório é da cidade dele, ou seja, se vocês atendem quem mora lá. Comece dizendo que atendem a "
     "cidade dele por aqui, online, sem ele precisar viajar; na mesma resposta, diga em qual cidade fica a sede. Nunca responda só que não "
@@ -5674,9 +5688,13 @@ ORIENTACAO_CIDADE = (
 def _perguntou_da_cidade(entrada: Entrada, etapa: str) -> bool:
     if etapa in ("assinatura", "desqualificado"):
         return False
-    return any(len(f.split()) <= 70 and _PERGUNTA_DE_CIDADE.search(f)
-               for f in (_so_o_que_o_lead_escreveu([t]) for t in entrada.novas or [])) or any(
-        _SO_A_CIDADE.search(str(t or "")) for t in entrada.novas or [] if not str(t or "").lstrip().startswith("["))
+    if any(len(f.split()) <= 70 and _PERGUNTA_DE_CIDADE.search(f)
+           for f in (_so_o_que_o_lead_escreveu([t]) for t in entrada.novas or [])):
+        return True
+    de_lugar = bool(_FALOU_DE_LUGAR.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))))
+    textos = (unicodedata.normalize("NFD", str(t or "")) for t in entrada.novas or [] if not str(t or "").lstrip().startswith("["))
+    achados = (_SO_A_CIDADE.search("".join(c for c in t if not unicodedata.combining(c))) for t in textos)
+    return any(a and (de_lugar or a.group(1).istitle()) for a in achados)
 
 
 def _perguntou_onde_fica(entrada: Entrada, etapa: str) -> bool:
@@ -5882,6 +5900,27 @@ _VAI_FAZER_DEPOIS = re.compile(
     r"(?:ela|ele) nao (?:se encontra|esta|ta) (?:em casa|aqui)|"
     r"(?:segunda|amanha|depois) (?:a gente )?(?:conversa|fala)\w*|conversamos (?:depois|segunda|amanha))\b"
     r"|" + _FALO_DEPOIS.pattern)
+# Revisão de 20/12 (5cb2c9a8, 71a84c8f, a5101c07, 59f42a85): "Depois voltei a trabalhar", "foi depois do almoço", "depois cortou"
+# e "só pago depois?" contam ou perguntam. "Depois" só adia com promessa no presente ou no futuro.
+_VERBO_DA_PROMESSA = (r"(?:mand|envi|fal|vej|convers|cham|lig|respond|retorn|pass|avis|procur|assin|olh|ohar|continu|peg|lei|ler|escut|"
+                      r"termin|resolv|retom|vou|vo|vor|venho|volto|voltar|faco|fazer|ver)")
+_PASSADO_DEPOIS = r"(?!\w*(?:ei|ou|eu|iu|aram|eram|iram|ava|avam|ado|ada|ido|ida)\b)"
+_DEPOIS_DE_PROMESSA = re.compile(
+    r"\bdepois (?:(?:eu|a gente|nos|ja|te|lhe|com calma|entao|voces?|vcs?|me) ){0,3}" + _PASSADO_DEPOIS + _VERBO_DA_PROMESSA + r"\w*|"
+    r"\b" + _PASSADO_DEPOIS + _VERBO_DA_PROMESSA + r"\w*(?: (?!depois)\w+){0,3} depois\b|\b(?:pode ser|deixa|deixar|fica|ficar)(?: \w+){0,2} depois\b|"
+    r"\bdepois (?:que )?(?:eu |ela |ele )?(?:chegar|sair|puder|voltar|tiver|conseguir|terminar)\b|"
+    r"^(?!.*\b(?:foi|era|aconteceu|cai|sofri|sai|saia|acidente)\b).*\bdepois (?:das? \d|do (?:almoco|trabalho|servico)\b)|"
+    r"^\W*(?:(?:ok|sim|nao|ta|agora nao|entao|so)\W+)*depois(?:\W+(?:obrigad[oa]|eu|ok))*\W*$")
+
+
+def _adia_para_depois(novas: Any) -> bool:
+    """O lead disse que faz depois ("mando amanhã", "te chamo depois"); "depois" no relato ou na pergunta não conta."""
+    fala = _DEPOIS_NO_RELATO.sub(" ", normalizar_texto(" ".join(str(t or "") for t in novas or [])))
+    if not _DEPOIS_DE_PROMESSA.search(fala):
+        fala = re.sub(r"\bdepois\b", " ", fala)
+    return bool(_VAI_FAZER_DEPOIS.search(fala))
+
+
 # Despedida na ÚLTIMA mensagem do lote (inteira, normalizada): "fica com Deus", "obrigada, boa noite", "até amanhã".
 # "Boa noite", "boa tarde" e "bom dia" sozinhos costumam ser cumprimento: só valem depois de obrigado, ok, tá ou
 # combinado. As até 3 palavras do fim ("até amanhã, dona Maria") não podem trazer assunto ("..., tenho uma dúvida").
@@ -5912,7 +5951,7 @@ def _sem_pergunta_no_fim(mensagens: list[dict[str, Any]], etapa: str, destino: s
     if destino or etapa in ETAPAS_SEM_PERGUNTA_NO_FIM or ferramenta == "zapsign" or fatos.get(MARCA_ACIDENTE_CRIANCA):
         return False
     # 20/12: "depois do acidente fiquei mancando" era lido como "faço depois" e a conversa parava sem pergunta.
-    if _VAI_FAZER_DEPOIS.search(_DEPOIS_NO_RELATO.sub(" ", normalizar_texto(" ".join(novas)))) or _se_despediu(list(novas)):
+    if _adia_para_depois(novas) or _se_despediu(list(novas)):
         return False
     textos = [str(m.get("texto") or "").strip() for m in mensagens if m.get("tipo") == "texto"]
     if not any(textos) or (mensagens and mensagens[-1].get("tipo") == "midia"):
@@ -6594,8 +6633,11 @@ _DOCUMENTO_QUE_NAO_E_MEDICO = re.compile(r"\b(?:rural|roca|pesca|produtor|pronaf
 # O que o lead contou sem ninguém perguntar. "Sequela" solta não vale: está no texto pronto do anúncio (c9e8db83).
 _CONTOU_ANTES_DO_CLOSER = {
     "sequela": re.compile(r"\b(?:dor|dores|doi|doendo|incomoda\w*|atrapalha\w*|dificuldade\w*|manc\w*|pinos?|placas?|"
-                          r"parafusos?|haste|protese|amput\w*|atrofi\w*|nao consigo|travad\w*|inchad\w*|dormente|dormencia|hern\w*|"
-                          r"nao (?:dobr|mex|fech|abr|estic|estir|levant|sint|pis|and|vira|gira)\w*|so (?:dobr|mex|abr|levant)\w*|"
+                          r"parafusos?|haste|protese|amput\w*|atrofi\w*|"
+                          # "Não consigo mexer no celular" e "não consigo pegar o laudo" não contam a limitação (revisão de 20/12).
+                          r"nao consigo(?!(?: \w+){0,5} (?:celular|telefone|site|aplicativo|app|link|documentos?|laudo|fotos?|"
+                          r"audios?|inss|processo|senha|falar|mandar|enviar|ler|abrir|lembrar)\b)|travad\w*|inchad\w*|dormente|dormencia|hern\w*|"
+                          r"nao (?:dobr|mex(?!\w* (?:\w+ )?(?:no|com|nisso)\b)|fech|abr|estic|estir|levant|sint|pis|and|vira|gira)\w*|so (?:dobr|mex|abr|levant)\w*|"
                           r"(?:tenho|fiquei|possuo|ficaram) (?:\w+ ){0,3}sequelas?|"
                           r"perdi (?:\w+ ){0,3}(?:forca|movimento\w*|dedos?|visao|audicao)|(?:sem|pouca) forca)\b"),
     "documento_medico": re.compile(r"\b(?:laudo\w*|atestado\w*|raio ?x|exames?|prontuario\w*|ressonancia|tomografia|"
@@ -6844,13 +6886,25 @@ def _clt_pelo_sim(entrada: Entrada, saida: Saida) -> None:
 # 20/12 (18 leads em 7 dias, 5 deles com a conversa vinda do n8n): "amputei o pé", "não estou aguentando subir a escada",
 # "não posso pegar peso", "sinto muita dor e manco" e a IA, o lembrete ou a reserva do motor perguntavam "o acidente deixou
 # alguma sequela ou limitação?". Só a limitação de HOJE dita com clareza; a dor do dia do acidente não conta.
-_ESFORCO = (r"(?:sub\w*|desc\w*|and\w*|corr\w*|trabalh\w*|peg\w*|carreg\w*|abaix\w*|agach\w*|agax\w*|dobr\w*|fech\w*|abr\w* a mao|"
-            r"levant\w*|mex(?:er|o|e|endo)|mov\w*|exerc\w*|ficar (?:muito tempo )?(?:em pe|de pe|sentad\w*)|peso|escada|esforco|"
-            r"fazer (?:(?:minh\w*|meu\w*|as|o) )?(?:atividade\w*|servico|trabalho|esforco|forca|nada))")
+# Revisão de 20/12: "não posso mexer no celular", "não mexo com essas coisas" (e18e16ab), "não posso trabalhar que tenho que
+# estudar" (6738ec56) e "não consigo pegar o laudo" viravam sequela. O esforço precisa do corpo, do peso ou da escada por perto.
+_PARTE_DO_CORPO = (r"(?:bracos?|maos?|dedos?|pes?|pernas?|joelhos?|ombros?|tornozelos?|punhos?|pulsos?|cotovelos?|quadril|coluna|costas|"
+                   r"pescoco|coxas?|calcanhar\w*|corpo|femur|clavicula)")
+_ESFORCO = (r"(?:(?:sub\w*|desc\w*)(?: \w+){0,2} (?:escadas?|morro|ladeira|degraus?|rampa)|andar(?! com (?:o|a|isso|esse|essa)\b)|correr|caminhar|"
+            r"agach\w+|agax\w+|abaixar|ajoelhar|pular|pisar|"
+            r"(?:trabalh|peg|carreg|levant|lev|bot|suport|aguent|faz|por)\w*(?: \w+){0,3} (?:peso|pesad\w*)|levantar (?:\w+ ){0,2}" + _PARTE_DO_CORPO + r"|"
+            r"trabalh\w*(?: \w+){0,2} (?:em pe|de pe|direito|como antes|com dor|por causa d\w+ (?:dor|dores|acidente|" + _PARTE_DO_CORPO + r"))|"
+            r"(?:dobr|estic|fech|abr|mex|mov|firm|apoi)\w*(?: \w+){0,3} " + _PARTE_DO_CORPO + r"|"
+            r"ficar (?:muito tempo )?(?:em pe|de pe|sentad\w*)|"
+            r"fazer (?:(?:minh\w*|as) )?atividades|exerc\w* (?:(?:a|minha|mais) )*(?:funcao|profissao|atividade)|"
+            r"(?:peg|carreg)\w* (?:\w+ )?(?:pedras?|botijao|sacos?|baldes?|caixas?|blocos?|crianca)|"
+            r"fazer (?:(?:muit\w*|o|nenhum\w*) )?(?:esforco|forca))")
 _LIMITACAO_DE_HOJE = re.compile(
     r"\bamput\w*|\b(?:fiquei|ficou|fico|tenho|tive|deixou)\b(?: \w+){0,4} (?:sequela|limitac)\w*|"
     r"\bnao (?:\w+ )?(?:consigo|consegue|aguento|aguenta|posso|pode|(?:estou|to|tou|esta|ta) (?:aguentando|conseguindo))\b(?: \w+){0,3}? "
-    + _ESFORCO + r"\b|\bnao (?:\w+ )?(?:dobro|dobra|fecho|fecha|mexo|mexe|estico|estica)\b|"
+    + _ESFORCO + r"\b|\bnao (?:\w+ )?(?:dobro|dobra|estico|estica)\b|"
+    r"\bnao (?:\w+ )?(?:fecho|mexo|mexe|fecha)(?: \w+){0,2} " + _PARTE_DO_CORPO + r"\b|"
+    r"\b" + _PARTE_DO_CORPO + r"\b(?: \w+){0,3} nao (?:\w+ )?(?:mexe|mexo|fecha|fecho)\b|"
     r"\b(?:sinto|sente|continuo com|continua com|vivo com|fiquei com)\b(?: \w+){0,3} (?:dor|dores|dormencia|formigamento|inchaco)\b|"
     r"\b(?:ainda|hoje|ate hoje|hoje em dia|sempre)\b(?: \w+){0,4} (?:doi|doe|doendo|manco|manca|mancando|incha|inchad\w*|trava)\b|"
     r"\b(?:ando|fiquei|anda|ficou) mancando\b")
@@ -6997,11 +7051,21 @@ EXPLICACAO_SEM_DOCUMENTO = (
 _CONFIRMACAO_DO_DOCUMENTO = re.compile(r"\bvoce nao tem nenhum documento medico da epoca\b")
 
 
-# Coelho 2a069e09: "Não" / "Só os parafusos no tornozelo" / "No hospital creio que sim". Quem foi operado ou internado tem
-# prontuário: a conversa segue para a IA tratar disso, sem encerrar na hora.
-_SINAL_DE_PRONTUARIO = re.compile(r"\b(?:parafus\w*|pinos?|placas?|hastes?|ma(?:s|is) (?:eu |ja |so )?(?:tenho|tem|posso|fiz|vou|"
-                                  r"olho|vejo|consigo|procuro|peco|operei|fui|da))\b")
-_FOI_INTERNADO = re.compile(r"\b(?:cirurgia\w*|operei|operad\w*|internad\w*|os?pital|clinica|medicina|so (?:os?|as?|tenho))\b")
+# Revisão de 20/12: "Não tenho, mas minha mãe deve ter guardado", "não tenho comigo", "só no postinho" e "não, mas o INSS tem a
+# perícia" encerravam o caso. O motor só encerra com a negativa limpa: qualquer outra palavra fica com a IA.
+_NAO_FOI_AO_MEDICO = re.compile(r"\bnao (?:fui|passei|procurei) (?:(?:no|ao|em|a|o|pelo) )?(?:nenhum )?(?:medico|hospital|posto)\b")
+_PALAVRAS_DA_NEGATIVA = frozenset(
+    "nao n nada nenhum nenhuma nem um uma documento documentos papel laudo atestado exame prontuario medico registro tenho tem "
+    "mais eu mesmo isso disso desse da de do epoca acidente infelizmente senhora senhor doutora doutor moca possuo guardei ok "
+    "e ou perdi tudo joguei fora".split())
+
+
+def _negativa_limpa_do_documento(falas: list[str]) -> bool:
+    """Só "não", "nenhum", "não tenho nenhum documento", "não fui no médico", sem mais conteúdo."""
+    ditas = [" ".join(re.findall(r"\w+", _NAO_FOI_AO_MEDICO.sub(" nao ", f))) for f in falas]
+    ditas = [re.sub(r"\b(?:tenho|tem) (?:mais )?nao\b", "nao", re.sub(r"\bnao (?:eu )?(?:tenho|tem|possuo)\b", "nao", f)) for f in ditas]
+    return any(f and _NAO_TEM_DOCUMENTO.search(f) for f in ditas) and all(
+        set(f.split()) <= _PALAVRAS_DA_NEGATIVA and not re.search(r"\b(?:tenho|tem|possuo)\b", f) for f in ditas)
 
 
 def _sem_documento_confirmado(entrada: Entrada, saida: Saida) -> bool:
@@ -7014,11 +7078,7 @@ def _sem_documento_confirmado(entrada: Entrada, saida: Saida) -> bool:
     if not _CONFIRMACAO_DO_DOCUMENTO.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
         return False
     falas = [_so_a_fala_do_lead(t).strip() for t in entrada.novas or []]
-    junto = " ".join(falas)
-    return any(_NAO_TEM_DOCUMENTO.search(f) for f in falas) and not _TALVEZ_TENHA_DOCUMENTO.search(junto) \
-        and not _SINAL_DE_PRONTUARIO.search(junto) and not _FOI_INTERNADO.search(junto) \
-        and not re.search(r"\b(?:posso|vou|da para|consigo|tentar|conseguir|pedir|buscar|ir la|mas tenho|so tenho|"
-                          r"hospital|hps|upa|posto|santa casa|prontuario)\b", junto) \
+    return _negativa_limpa_do_documento(falas) \
         and "?" not in " ".join(str(t or "") for t in entrada.novas or [])
 
 
@@ -7034,8 +7094,8 @@ def _sem_documento_ja_confirmado(entrada: Entrada) -> bool:
             perguntou = perguntou or bool(_CONFIRMACAO_DO_DOCUMENTO.search(normalizar_texto(texto)))
         elif perguntou:
             falas.append(_so_a_fala_do_lead(texto).strip())
-    return any(_NAO_TEM_DOCUMENTO.search(f) for f in falas) and not _TALVEZ_TENHA_DOCUMENTO.search(" ".join(falas)) \
-        and not _SINAL_DE_PRONTUARIO.search(" ".join(falas))
+    # 9aeb5b0f: "Foi no hospital regional" / "Não nem um documento": o lugar do atendimento não desfaz a negativa dita depois.
+    return _negativa_limpa_do_documento([f for f in falas if not re.match(r"^foi (?:no|na|em) (?:\w+ ){0,4}\w+\W*$", f)])
 
 
 def _acha_que_tem_documento(entrada: Entrada) -> bool:
@@ -10633,6 +10693,14 @@ _NAO_E_BAIRRO = re.compile(r"^(?:sim|nao|ok|certo|isso|oi|ola|ja|bom dia|boa tar
                            r"pode|amanha|agora|hoje|ainda|pronto|mando|te|me|acho|tenho|entendi|por que|porque|pra|para|"
                            r"solteir[oa]|casad[oa]|divorciad[oa]|viuv[oa]|desisto|nenhum)\b|"
                            r"^(?:boa|certinho|isso|interior|casa(?: \d+)?)$|\b(?:eu|voces?|vcs?|estou|minuto|momento)\b")
+# Revisão de 20/12: "Desculpa a demora", "Minha esposa vai mandar" e "Combinado" também viravam o bairro. Na dúvida, não grava: a
+# pergunta volta.
+_NAO_E_BAIRRO_EM_LUGAR_NENHUM = re.compile(
+    r"\b(?:desculp\w*|demor\w*|chegu\w*|cheg\w+|servico|trabalho|trabalh\w+|agora|preciso|confirm\w+|falar|falo|respond\w+|"
+    r"fechad\w*|combinad\w*|perfeito|otimo|show|joia|valeu|positivo|exato|exatamente|claro|certeza|quanto|quem|qual|quando|onde|como|"
+    r"tempo|minh[ao]|meus?|espos[oa]|marido|mulher|filh[oa]|irma|irmao|sabe|fica|ficou|vai|manda|mandar|mandou|tem|tinha|perto|longe|"
+    r"frente|roca|mesmo|mesma|cima|endereco|igual|aqui|ali|esse|essa|isso|foi|era|sera|posso|consigo|vamos|bora|contrato|documento\w*|"
+    r"advogad\w*|doutora?|(?<!nossa )senhora?|amanha|depois|espera\w*|obrigad\w*|por favor|seguinte|duvida|problema|audio|foto|e)\b")
 _E_VIA = re.compile(r"(?i)^(?:rua|r\.|av\.?|avenida|travessa|tv\.?|alameda|estrada|rodovia|pra[çc]a|beco|largo|servid[ãa]o|"
                     r"quadra|viela|caminho|linha|s[íi]tio|ch[áa]cara|fazenda|passagem|via)(?!\w)")
 _COMECO_DE_BAIRRO = frozenset("vila vl jardim jd parque pq residencial conjunto cj setor cdhu nucleo loteamento cohab".split())
@@ -10669,6 +10737,14 @@ def _rua_limpa(rua: str, bairro: str, numero: str) -> str:
     return ficam if len(ficam.split()) >= 2 else rua
 
 
+def _tem_cara_de_bairro(valor: str, com_rotulo: bool) -> bool:
+    """"Vila Nova", "Lopes de Oliveira", "bairro tal": nome curto, sem verbo, parente, saudação nem confirmação."""
+    normais = normalizar_texto(valor).split()
+    if not normais or _NAO_E_BAIRRO_EM_LUGAR_NENHUM.search(" ".join(normais)):
+        return False
+    return com_rotulo or normais[0] in _COMECO_DE_BAIRRO or len([p for p in normais if p not in _PREPOSICAO_DE_RUA]) <= 3
+
+
 def _dados_do_contrato_no_lugar(entrada: Entrada, saida: Saida) -> None:
     """20/12: dado que o extrator pôs no campo errado ou deixou de gravar na coleta do contrato.
     - a resposta ao estado civil ("Caçador", do áudio) não é a cidade (a3538cb3);
@@ -10695,13 +10771,14 @@ def _dados_do_contrato_no_lugar(entrada: Entrada, saida: Saida) -> None:
             and not re.search(r"\b(?:rua|cep|cidade|numero|complemento|endereco)\b", pedido):
         for texto in (linha.strip() for t in entrada.novas for linha in str(t or "").split("\n")):
             normal = normalizar_texto(texto)
-            if re.search(r"\bnao (?:tem|existe|tenho) bairro\b|\bbairro nao existe\b|^(?:e )?(?:na )?zona rural$", normal):
+            if re.search(r"\bnao (?:tem|existe|tenho) bairro\b|\bbairro nao existe\b|^(?:(?:e|ai e|aqui e) )?(?:na )?(?:zona rural|roca)$", normal):
                 grava("bairro", "Zona rural", texto)
                 break
             valor = re.sub(r"(?i)^(?:(?:o |[ée] |meu |no )*bairro\s*(?:[ée]\s|:)?\s*|[ée] |no |na )", "", texto).strip(" .,")
             normal = normalizar_texto(valor)
             if not normal or re.search(r"[?@\[]", texto) or len(normal.split()) > 6 or re.search(r"\d{4}", normal) \
-                    or _NAO_E_BAIRRO.search(normal):
+                    or _NAO_E_BAIRRO.search(normal) \
+                    or not _tem_cara_de_bairro(valor, bool(re.search(r"\bbairro\b", normalizar_texto(texto)))):
                 continue
             grava("bairro", valor, texto)
             break
@@ -12356,7 +12433,8 @@ def _nome_sem_sobrenome(nome: Any) -> bool:
 
 _ACIDENTE_DE_UM_PARENTE = re.compile(
     r"\b(?:meu|minha) (?:mae|pai|filh[oa]|marido|esposo|esposa|sogr[oa]|irma|irmao|sobrinh[oa]|tia|tio|companheir[oa])"
-    r" (?:\w+ ){0,2}(?:sofreu|caiu|se acidentou|acidentou|teve um acidente)\b")
+    r" (?:\w+ ){0,2}(?:(?:sofreu|teve) (?:\w+ ){0,2}(?:acidente|queda|batida)|caiu d[aeo]|"
+    r"se acidentou|acidentou)\b")
 
 
 def _fala_do_acidente_de_um_parente(entrada: Entrada) -> bool:
@@ -13947,12 +14025,11 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
         return PERGUNTA_DO_RECEIO
     if _nao_cabe_pergunta(entrada, saida):
         # 20/12: "Agora me passa o seu CPF?" a quem disse "não quero mais" ou "vou falar com a minha esposa primeiro".
-        fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
         if com_texto or _na_crise(entrada, saida):
             return ""
         if _recusou_ou_vai_pensar(entrada):
             return _uma_vez(entrada, TEXTO_SEM_PRESSA) or ""
-        return (_uma_vez(entrada, DESPEDIDA_DA_ESPERA) or "") if _VAI_FAZER_DEPOIS.search(fala) else ""
+        return (_uma_vez(entrada, DESPEDIDA_DA_ESPERA) or "") if _adia_para_depois(entrada.novas) else ""
     if contrato:
         from app.contrato import dados as cdados
 
@@ -14124,7 +14201,11 @@ _DEPOIS_NO_RELATO = re.compile(r"\bdepois (?:que\b(?! (?:eu )?(?:chegar|sair|pud
                                r"disso|isso)\b|disso\b)")
 
 
-def _nao_cabe_pergunta(entrada: Entrada, saida: Saida) -> bool:
+# Revisão de 20/12 (52c68985, 5461f972): "qualquer coisa eu lhe procuro" / "Se precisar, pode me chamar" e o motor colava uma pergunta.
+_PROCURA_DEPOIS = re.compile(r"\b(?:te|lhe) procuro\b|\bprocuro (?:voces?|vcs?|o senhor|a senhora)\b")
+
+
+def _nao_cabe_pergunta(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]] | None = None) -> bool:
     """20/12 (revisão do conjunto): três redes do motor põem a pergunta que falta no fim da resposta. Nenhuma põe quando o
     lead recusou, se despediu, pediu um tempo, só disse "ok" ao combinado ou falou de risco à vida."""
     if _na_crise(entrada, saida) or saida.intencoes.get("pausa_temporaria") or saida.intencoes.get("recusou") or any(
@@ -14133,10 +14214,13 @@ def _nao_cabe_pergunta(entrada: Entrada, saida: Saida) -> bool:
     if _recusou_ou_vai_pensar(entrada) or _se_despediu(list(entrada.novas or [])) or _linha_ok_ao_combinado(entrada):
         return True
     fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
+    da_casa = normalizar_texto(" ".join(str(m.get("texto") or "") for m in mensagens or [] if m.get("tipo") == "texto"))
+    if _PROCURA_DEPOIS.search(fala) or _DESPEDIDA_DA_CASA.search(re.sub(r"\bboa noite\b(?=.{25})", " ", da_casa)):
+        return True
     if _SO_AGRADECEU.fullmatch(" ".join(re.findall(r"\w+", fala))):
         return True
     # Num relato longo, "depois do acidente" não é adiar; só a fala curta ("mando amanhã", "te chamo depois").
-    return len(fala.split()) <= 12 and bool(_VAI_FAZER_DEPOIS.search(_DEPOIS_NO_RELATO.sub(" ", fala)))
+    return len(fala.split()) <= 12 and _adia_para_depois(entrada.novas)
 
 
 def _sem_pergunta_do_motor_na_despedida(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]],
@@ -14349,6 +14433,17 @@ def _so_pede_a_coleta_de_novo(mensagens: list[dict[str, Any]]) -> bool:
     return bool(perguntas) and all(_PERGUNTOU_A_COLETA.search(normalizar_texto(q)) for q in perguntas)
 
 
+_EXPLICOU_O_BENEFICIO = re.compile(r"\b(?:valor (?:pago )?(?:por mes|todo mes|mensal)|paga\w* (?:por|todo) mes|todo mes|mensalmente|salario minimo (?:por mes|"
+                                   r"mensal)|mesmo (?:que )?(?:voce )?(?:continu\w+ |volt\w+ )?(?:a )?trabalh\w*|indenizac\w*)\b")
+_TEXTO_BPC = ("O BPC é um benefício do INSS de um salário mínimo por mês, para a pessoa idosa ou com deficiência que tem renda "
+              "baixa na família, mesmo sem nunca ter contribuído. Ficou claro pra você?")
+TEXTO_EXPLICA_O_BENEFICIO = {
+    "auxilio_acidente": "O Auxílio-Acidente é um valor pago todo mês pelo INSS a quem ficou com sequela de um acidente, mesmo que "
+                        "continue trabalhando. Ficou claro pra você?",
+    "bpc_infantil": _TEXTO_BPC, "bpc_idoso": _TEXTO_BPC, "bpc_geral": _TEXTO_BPC}
+PERGUNTA_O_QUE_QUER_SABER = "O que você quer saber primeiro sobre o benefício?"
+
+
 def _proximo_passo_do_closer(entrada: Entrada, saida: Saida, produto: Any,
                              atuais: list[dict[str, Any]] | None) -> str | None:
     """A próxima etapa do Closer pelo que já foi dito: o benefício, o valor, os honorários e a coleta. Cada pergunta vai uma
@@ -14356,7 +14451,7 @@ def _proximo_passo_do_closer(entrada: Entrada, saida: Saida, produto: Any,
     novas = normalizar_texto(" ".join(map(str, entrada.novas or [])))
     from app.cerebro import catalogo
 
-    if _recusou_ou_vai_pensar(entrada) or _VAI_FAZER_DEPOIS.search(novas) or _se_despediu(list(entrada.novas or [])):
+    if _recusou_ou_vai_pensar(entrada) or _adia_para_depois(entrada.novas) or _se_despediu(list(entrada.novas or [])):
         return None
     if _linha_ok_ao_combinado(entrada) or _AUDIO_NAO_CHEGOU.search(novas) \
             or _SO_AGRADECEU.fullmatch(" ".join(re.findall(r"\w+", novas))):
@@ -14393,6 +14488,10 @@ def _proximo_passo_do_closer(entrada: Entrada, saida: Saida, produto: Any,
     explicado = _familia(produto) in ("pedido_em_analise", "reativacao_bpc") or ja(_PERGUNTOU_SE_ENTENDEU_O_BENEFICIO) or _a_casa_mostrou(da_casa, _EXPLICACAO_NO_NOME)
     if not explicado and not ja(_PERGUNTOU_SE_PODE_EXPLICAR):
         return "Posso te explicar como funciona o benefício?"
+    if not explicado and not _PEDE_O_PRECO.search(novas) and not any(_EXPLICOU_O_BENEFICIO.search(normalizar_texto(t))
+                                                                     for t in [*da_casa, textos]):
+        # Revisão de 20/12: o convite foi aceito e nada foi explicado; ir direto aos honorários pulava o benefício.
+        return TEXTO_EXPLICA_O_BENEFICIO.get(_familia(produto)) or PERGUNTA_O_QUE_QUER_SABER
     return None if ja(_PERGUNTOU_DOS_HONORARIOS) else PERGUNTA_DOS_HONORARIOS
 
 
@@ -14449,7 +14548,7 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
               and str(escolhida.resposta.get("ferramenta") or "") != "zapsign"
               and not (mensagens and mensagens[-1].get("tipo") == "midia") and not _resposta_pede_algo(mensagens)
               and not any(_CONVITE.search(normalizar_texto(str(m.get("texto") or ""))) for m in mensagens)
-              and not _VAI_FAZER_DEPOIS.search(normalizar_texto(" ".join(entrada.novas)))
+              and not _adia_para_depois(entrada.novas)
               and not _se_despediu(list(entrada.novas))
               and not entrada.novas_antes_da_pergunta        # cruzadas: a última pergunta da IA continua valendo
               # o lead perguntou e a resposta dele ficou: a resposta é o próximo passo (a dúvida foi respondida)

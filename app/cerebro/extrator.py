@@ -977,6 +977,6 @@ _SEQUELA_CONTADA = re.compile(
     r"sequela\w*|manc\w*|bengala|muleta\w*|nao consigo|nao consegue|nao dobra|travad\w*|inchad\w*|fraqueza|"
     r"formigament\w*|dormente|pino\w*|placa\w*|platina)\b|"
     r"\b(?:dificuldade|dificil) (?:de|pra|para) (?:andar|anda|trabalhar|subir|abaixar|carregar|segurar|mexer|dobrar)\b|"
-    r"\bnao consigo (?:mais )?(?:andar|trabalhar|correr|subir|abaixar|carregar|segurar|mexer|dobrar|fazer forca)\b|"
+    r"\bnao consigo (?:mais )?(?:andar|trabalhar|correr|subir|abaixar|carregar|segurar|mexer(?! (?:\w+ )?(?:no|com|nesse|nisso)\b)|dobrar|fazer forca)\b|"
     r"\b(?:perdi|perdeu|amputa\w*) (?:o |a |os |as |um |uma |parte )?(?:dedo|dedos|mao|perna|pe|braco|movimento\w*|forca|"
     r"visao|olho|audicao)\b")

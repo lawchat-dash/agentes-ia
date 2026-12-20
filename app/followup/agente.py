@@ -241,7 +241,9 @@ HORAS_DE_QUEM_DESANIMOU = 72.0
 # 18/12 (Viana 5d2a145e, Elson ed9bfeee): "Estou ocupado" e "vou demorar" recebiam a cobrança 1 h depois.
 _ESPERA = ((re.compile(r"\b(?:estou|to|tou)(?: aqui)? (?:no hospital|internad\w*)"), 24.0),       # 20/12 (Alves 9bbcc464, Coelho f7a67a41)
            (re.compile(r"\b(?:estou|to|tou) (?:viajando|viajano|de viagem)\b"), 72.0),
-           (re.compile(r"\b(?:vou |estou |to )?(?:espera\w*|aguarda\w*|aguardo) (?:\w+ ){0,2}pericia\b"), 168.0),
+           # "Estou esperando a perícia" (3e55c64f) é a situação do caso, não pedido de tempo: só conta quem diz que vai esperar.
+           (re.compile(r"\b(?:vou|preciso|prefiro|quero|melhor) (?:\w+ )?(?:esperar|aguardar) (?:\w+ ){0,2}pericia\b|"
+                       r"\bdepois da (?:minha )?pericia (?:eu |te |lhe |a gente )*(?:volto|procuro|chamo|falo|fala|falamos|retorno|mando|vejo)\b"), 168.0),
            (re.compile(r"\b(?:estou|to|tou|ando) (?:muito |bem |meio )?ocupad\w*|\bvou demorar\b|\b(?:estou|to|tou) dirigindo\b"), 4.0),
            # 20/12: os pedidos de tempo mais comuns passavam e a cobrança saía 1 h depois.
            (re.compile(r"\b(?:quando|assim que|esperar|ate) (?:eu )?(?:peg\w+|sair|chegar|tiver)? ?(?:o )?(?:laudo|exame|resultado)\b"), 168.0),
@@ -514,6 +516,9 @@ def horario_dito(texto: str | None, agora: Any) -> Any | None:
             hora = None
         elif hora <= 11 and _DA_TARDE.search(t):
             hora += 12                          # "às 3 da tarde"
+        elif 1 <= hora <= 7 and dia is None and not amanha and not re.search(r"\b(?:manha|madrugada|cedo)\b", t) \
+                and (agora.hour, agora.minute) >= (hora, minuto) and (agora.hour, agora.minute) < (hora + 12, minuto):
+            hora += 12                          # 20/12 (9d6c945f, 345509dc): "às 5 horas", dito às 14:59, é hoje às 17 h
     if hora is None:
         periodo = next((h for p, h in _PERIODO if re.search(rf"\b{p}\b", t)), None)
         if periodo is None or (dia is None and not amanha):
@@ -537,6 +542,12 @@ _PROMETE_ACAO = re.compile(r"\b(?:mando|mandar|envio|enviar|respondo|responder|f
 _HORA_DO_PASSADO = re.compile(r"\b(?:fui|foi|falei|mandei|acidente|aconteceu|cai|sofri|pericia|audiencia|passad[oa]|ontem|trabalho das)\b")
 
 
+# Número que não é hora marcada: "as 3 fotos", "as 2 folhas", "12 horas por dia"; e o turno de quem "trabalha de noite".
+_NAO_E_HORA = re.compile(r"\b(?:as|umas|uns|os|pelas) \d{1,2} (?!horas?\b|nos\b|mais\b|depois\b|vcs\b|voces\b|antes\b)[a-z]{2,}s\b|"
+                         r"\b\d{1,2} ?(?:h|horas?) (?:por|ao|de|seguidas|atras) ?(?:dia|noite|servico|trabalho|plantao)?\b(?! (?:manha|tarde))|"
+                         r"\btrabalh\w* (?:\w+ )?(?:a|de|da|na) (?:noite|tarde|manha|madrugada)\b")
+
+
 def hora_combinada(fala: str | None, momento: Any) -> Any | None:
     """A hora em que o lead disse que responde, contada da hora da fala; None se não combinou hora."""
     from datetime import timedelta
@@ -546,6 +557,7 @@ def hora_combinada(fala: str | None, momento: Any) -> Any | None:
         return None
     if em := re.search(r"\bdaqui (?:a |umas? |uns )*(\d{1,2}|uma|duas) horas?\b", t):
         return momento + timedelta(hours={"uma": 1, "duas": 2}.get(em.group(1)) or int(em.group(1)))
+    t = _NAO_E_HORA.sub(" ", t)
     t = re.sub(r"\bmeio dia\b", "as 12:00", t)
     t = re.sub(r"(?<!as )(?<![:\d])\b(\d{1,2}) horas\b", r"as \1:00", t)
     if alvo := horario_dito(t, momento):
@@ -555,6 +567,15 @@ def hora_combinada(fala: str | None, momento: Any) -> Any | None:
     return None
 
 
+# Revisão de 20/12: quem pede a espera é o INSS ("o INSS mandou aguardar 30 dias"), o atestado vai "até dia 14" (c0b542e4), o
+# salário cai "só dia 5", os juros vão "até dia 28" (45927b60): nada disso é o lead pedindo tempo. Quem tem pressa também não.
+_ESPERA_DE_OUTRO = re.compile(r"\b(?:inss|pericia|perit[oa]|medic[oa]|justica|juiz|juros|atestado|parcela|boleto)\b|"
+                              r"\b(?:pediu|pediram|mandou|mandaram|disse|disseram|falou|falaram|deu|deram)\b")
+_EU_ESPERO = re.compile(r"\b(?:vou|prefiro|preciso|quero|posso|melhor) (?:\w+ )?(?:esperar|aguardar)\b|"
+                        r"\bme (?:chama|chame|liga|ligue|procura)\b|\b(?:te|lhe) (?:chamo|mando|falo|respondo|procuro|aviso)\b")
+_TEM_PRESSA = re.compile(r"\b(?:resolver|receber) (?:isso |logo|rapido|o quanto antes)|\bquanto antes\b|\burgen\w+|\btenho pressa\b")
+
+
 _EM_N_DIAS = re.compile(r"\b(?:espera\w*|aguarda\w*|aguardo|daqui)\b(?: (?:a|uns|mais|por))* (\d{1,2}|dez|quinze|vinte|trinta) dias\b")
 
 
@@ -562,12 +583,25 @@ def dias_pedidos(fala: str | None) -> int | None:
     """"Vou esperar mais uns 15 dias" (Gasparotto a28695f0): quantos dias o lead pediu."""
     t = _normal(fala)
     achado = _EM_N_DIAS.search(t)
-    if not achado or _NAO_E_PEDIDO.search(t):
+    if not achado or _NAO_E_PEDIDO.search(t) or _TEM_PRESSA.search(t) or (
+            _ESPERA_DE_OUTRO.search(t[max(0, achado.start() - 60):achado.end() + 30]) and not _EU_ESPERO.search(t)):
         return None
     return min(30, {"dez": 10, "quinze": 15, "vinte": 20, "trinta": 30}.get(achado.group(1)) or int(achado.group(1)))
 
 
-_SO_NO_DIA = re.compile(r"\b(?:so|ate|depois d[oe]|a partir d[oe])(?: o| no)? dia (\d{1,2})\b(?! (?:de|do) |/)")
+_SO_NO_DIA = re.compile(r"\b(so|ate|depois d[oe]|a partir d[oe])(?: o| no)? dia (\d{1,2})\b(?! (?:de|do) |/)")
+
+
+def _proximo_dia_do_mes(momento: Any, dia: int) -> Any:
+    """O próximo dia N do calendário, 9 h (o último do mês quando ele não tem esse dia). Dito no próprio dia: amanhã."""
+    from calendar import monthrange
+    from datetime import timedelta
+
+    ano, mes = momento.year, momento.month
+    if dia < momento.day:
+        ano, mes = (ano + 1, 1) if mes == 12 else (ano, mes + 1)
+    alvo = momento.replace(year=ano, month=mes, day=min(dia, monthrange(ano, mes)[1]), hour=9, minute=0, second=0, microsecond=0)
+    return alvo if alvo.date() > momento.date() else alvo + timedelta(days=1)
 
 
 def prazo_combinado(fala: str | None, momento: Any) -> Any | None:
@@ -579,9 +613,13 @@ def prazo_combinado(fala: str | None, momento: Any) -> Any | None:
     t = _normal(fala)
     if dias := dias_pedidos(fala):
         return momento + timedelta(days=dias)
-    if len(t) <= 220 and (achado := _SO_NO_DIA.search(t)) and 1 <= (dia := int(achado.group(1))) <= 31 \
-            and not _HORA_DO_PASSADO.search(t) and not re.search(r"\b(?:trabalh\w*|foi|fiquei|estava)\b", t):
-        return (momento + timedelta(days=(dia - momento.day) % 30 or 1)).replace(hour=9, minute=0, second=0, microsecond=0)
+    if len(t) <= 220 and (achado := _SO_NO_DIA.search(t)) and 1 <= (dia := int(achado.group(2))) <= 31 \
+            and not _HORA_DO_PASSADO.search(t) and not re.search(r"\b(?:trabalh\w*|foi|fiquei|estava)\b", t) \
+            and not _TEM_PRESSA.search(t) and not _ESPERA_DE_OUTRO.search(t[max(0, achado.start() - 60):achado.end() + 30]):
+        promete = bool(_PROMETE_ACAO.search(t) or _EU_ESPERO.search(t))
+        # "Só dia 30" basta; "até dia 14" precisa da promessa; "recebo só dia 5" também.
+        if promete or (achado.group(1) == "so" and not re.search(r"\b(?:recebo|recebe|pago|cai|vence)\b", t)):
+            return _proximo_dia_do_mes(momento, dia)
     return None
 
 
@@ -639,9 +677,11 @@ def esperar_ate(historico: list[dict[str, Any]], dita_em: Any, agora: Any) -> tu
     alvo, motivo = None, ""
     if falas:
         alvo, motivo = quando_pediu([f for f, _ in reversed(falas)], falas[0][1]), "lead pediu para falar em outro dia"
+    # A data dita vale mais que a espera genérica: "Agora só em janeiro" + "Qualquer coisa eu entro em contato" (eeb57b90).
     for fala, hora in falas:
         if alvo is None:
             alvo, motivo = espera_com_data(fala, hora), "lead pediu para esperar até uma data"
+    for fala, hora in falas:
         if alvo is None:
             alvo, motivo = prazo_combinado(fala, hora), "lead combinou a hora"
         if alvo is None and (horas := espera_na_fala(fala)):
