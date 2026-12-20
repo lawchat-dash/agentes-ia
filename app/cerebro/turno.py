@@ -1137,6 +1137,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     linha_beneficio = _beneficio_a_confirmar(entrada, produto, saida)
     fatos_sistema = dict(entrada.fatos_sistema)
     regras = _regras_do_periodo(entrada, produto)
+    if _familia(produto) == "auxilio_acidente":
+        _guardar_saida_da_imagem(entrada, saida)
     if ferramentas["calculadora"]:
         if catalogo.familia_do_produto(produto.config) == "salario_maternidade":
             # Salário-Maternidade: período de graça na data do evento e prazo de 5 anos (contas próprias da família).
@@ -1343,6 +1345,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if _familia(produto) == "auxilio_acidente" and entrada.etapa in ("sdr", "periododegraca") \
             and _sem_carteira_antes(entrada, saida):
         linhas.append("\n(sistema) " + LINHA_SEM_CARTEIRA_ANTES)
+    if _familia(produto) == "auxilio_acidente" and etapa in ("sdr", "periododegraca", "closer") \
+            and (linha_acidente := _outro_acidente(entrada, saida)):
+        linhas.append("\n(sistema) " + linha_acidente)
     if entrada.etapa == "periododegraca" and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt":
         linhas.append("\n(sistema) " + LINHA_CLT_NO_PERIODO)
     # A busca na base nem sempre acha a objeção ("tá parecendo golpe ganhar quase 7 mil", teste do dono 29/11; 08/12: com
@@ -1564,10 +1569,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if not do_lead.get("outro_produto") and not entrada.novas_antes_da_pergunta \
                 and not saida.intencoes.get("pausa_temporaria") and _sem_pergunta_no_fim(
                 mensagens, etapa, destino, str(resposta.get("ferramenta") or ""), saida.fatos_depois, entrada.novas):
-            guardas.append(_Guarda("sem_pergunta_no_fim",
-                                   "A resposta terminou sem pergunta e a conversa para aí. Termine com UMA pergunta curta "
-                                   "que leve ao próximo passo do roteiro (ou retome a pergunta que ficou pendente), no "
-                                   "último balão. Não mude o resto da resposta."))
+            if (ferramentas["calculadora"] and etapa == "periododegraca" and _contribuicao_ja_tratada(entrada, saida)
+                    and not any("?" in str(t) for t in entrada.novas) and _conta_fechada(entrada, saida, regras)):
+                # 19/12 (Cleyton a1506d21): a conta já tinha fechado em "não coberta" e esta trava pedia mais uma
+                # pergunta, que não havia: saíam "Tem mais alguma coisa...?", "Vamos seguir." e "Vamos lá.".
+                guardas.append(_Guarda("periodo_fora_sem_desqualificar", ORIENTACAO_PERIODO_FORA))
+            else:
+                guardas.append(_Guarda("sem_pergunta_no_fim",
+                                       "A resposta terminou sem pergunta e a conversa para aí. Termine com UMA pergunta "
+                                       "curta que leve ao próximo passo do roteiro (ou retome a pergunta que ficou "
+                                       "pendente), no último balão. Não mude o resto da resposta."))
         if emocao := _emocao_ignorada(entrada.novas, [m["texto"] for m in mensagens if m["tipo"] == "texto"]):
             guardas.append(_Guarda("emocao_ignorada",
                                    f"O lead mostrou emoção (\"{emocao}\") e a resposta passou direto para o roteiro. Comece com "
@@ -1741,6 +1752,9 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         elif (destino == "closer" and etapa == "periododegraca" and _familia(produto) == "auxilio_acidente"
                 and (falta_pg := _falta_no_periodo_de_graca(entrada, saida))):
             guardas.append(_Guarda("closer_sem_data_do_periodo", ORIENTACAO_DATA_DO_PERIODO.format(pergunta=falta_pg)))
+        elif (destino == "closer" and etapa == "periododegraca" and _familia(produto) == "auxilio_acidente"
+                and (nao_cobre := _periodo_nao_cobre(entrada, saida, regras)) in ORIENTACAO_PERIODO_NAO_COBRE):
+            guardas.append(_Guarda("periodo_nao_cobre", ORIENTACAO_PERIODO_NAO_COBRE[nao_cobre]))
         if (destino == "closer" and etapa in ("sdr", "periododegraca") and _familia(produto) == "auxilio_acidente"
                 and saida.fatos_depois.get("documento_medico") in (None, "")
                 and catalogo_sem_documento_desqualifica(produto, saida) and not _acha_que_tem_documento(entrada)):
@@ -2026,7 +2040,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     mensagens = _sem_o_barrado(entrada, saida, escolhida, tentativas, sistema, "zapsign" in acoes, produto, etapa)
     mensagens = _com_midia_da_1a_tentativa(saida, mensagens, escolhida, tentativas, permitidas, ja_enviadas, etapa)
     if (not destino and etapa in ("sdr", "periododegraca") and not resposta.get("notificacao")
-            and any(g.codigo == "sem_pergunta_no_fim" for g in escolhida.guardas)
+            and any(g.codigo in ("sem_pergunta_no_fim", "periodo_fora_sem_desqualificar") for g in escolhida.guardas)
             and not any("?" in str(t) for t in entrada.novas) and not _nao_cabe_pergunta(entrada, saida, mensagens)
             and _sem_pergunta_no_fim(mensagens, etapa, destino, "", saida.fatos_depois, entrada.novas)
             and (passo := _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens))):
@@ -2170,6 +2184,43 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("closer_adiado_periodo_sem_data", "info", "lawchat",
                                      "A IA ia sair do Período de Graça sem uma data que a conta precisa: perguntou antes.",
                                      etapa=etapa, pergunta=falta_pg))
+    nao_cobre = _periodo_nao_cobre(entrada, saida, regras) if destino == "closer" and etapa == "periododegraca" \
+        and _familia(produto) == "auxilio_acidente" else ""
+    if nao_cobre:
+        # 20/12 (Alves 2dead6cb, Viana 45f5c908): nunca teve carteira, ou saiu 14 anos antes do acidente, e a IA insistia
+        # no Closer com "Maravilha!". Sem registro com patrão é da equipe; a data que exclui é confirmada uma vez antes.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = [m for m in _sem_anuncio_de_passagem(mensagens)
+                     if m.get("tipo") == "texto" and "?" not in str(m.get("texto") or "")]
+        if nao_cobre in PERGUNTA_DO_PERIODO_NAO_COBRE:
+            mensagens = mensagens + [{"tipo": "texto", "texto": PERGUNTA_DO_PERIODO_NAO_COBRE[nao_cobre]}]
+        elif nao_cobre == "a_confirmar":
+            mensagens = mensagens + [{"tipo": "texto", "texto": _confirmacao_da_saida(saida.fatos_depois)}]
+            _gravar_controle(saida, MARCA_SAIDA_CONFERIDA, True)
+        elif nao_cobre in ("sem_carteira", "fora") and "desqualificado" in destinos:
+            destino = "desqualificado"
+            resposta = {**resposta, "transferir_para": "desqualificado"}
+            mensagens = [{"tipo": "texto", "texto": EXPLICACAO_NAO_COBERTO}]
+        elif "analise_humana" in notificacoes:
+            resposta = {**resposta, "notificacao": "analise_humana"}
+            mensagens = _texto_da_analise(entrada, mensagens)
+        else:
+            mensagens = mensagens + [{"tipo": "texto", "texto": PERGUNTA_DO_TRABALHO_NA_EPOCA}]
+        saida.eventos.append(_evento("closer_barrado_sem_cobertura", "aviso", "lawchat",
+                                     "O INSS não cobria o lead na data do acidente e a IA ia ao Closer: a passagem não "
+                                     "saiu.", etapa=etapa, motivo=nao_cobre))
+    elif (not destino and etapa == "periododegraca" and "desqualificado" in destinos and not resposta.get("notificacao")
+            and _familia(produto) == "auxilio_acidente" and _confirmou_a_saida(entrada, saida, agora_mesmo=True)
+            and not any("?" in str(t) for t in entrada.novas) and _periodo_nao_cobre(entrada, saida, regras) == "fora"
+            and not _resposta_pede_algo(mensagens)):
+        # O lead acabou de confirmar a data que exclui e a IA ficou sem decidir (a1506d21): encerra com a explicação.
+        destino = "desqualificado"
+        resposta = {**resposta, "transferir_para": "desqualificado"}
+        mensagens = [{"tipo": "texto", "texto": EXPLICACAO_NAO_COBERTO}]
+        saida.eventos.append(_evento("passagem_sem_cobertura_confirmada", "info", "lawchat",
+                                     "O lead confirmou a saída do emprego e a conta das datas não cobre: o motor "
+                                     "encerrou.", etapa=etapa))
     if destino == "closer" and "closer_sem_perguntar_documento" in persistentes:
         # 17/12 (juiz da noite, Viana 5d2a145e: acidente de 2006 e a IA foi ao Closer mesmo com a CORRIJA): caso antigo
         # (ou escritório que exige documento) sem a resposta do documento médico não passa; vai a pergunta dele.
@@ -2201,10 +2252,32 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             and not _ia_ja_disse(entrada, PERGUNTA_REGISTRO_NO_DIA):
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
-        mensagens = [{"tipo": "texto", "texto": PERGUNTA_SAIDA_DO_PERIODO if _falta_a_saida_do_emprego(entrada, saida)
-                      else PERGUNTA_REGISTRO_NO_DIA}]
+        mensagens = [{"tipo": "texto", "texto": _pergunta_da_data_certa(entrada, saida) or (
+            PERGUNTA_SAIDA_DO_PERIODO if _falta_a_saida_do_emprego(entrada, saida) else PERGUNTA_REGISTRO_NO_DIA)}]
         saida.eventos.append(_evento("desqualificacao_adiada_sem_conta", "aviso", "lawchat",
                                      "A IA ia desqualificar no Período de Graça sem a conta das datas: perguntou antes.",
+                                     etapa=etapa))
+    elif destino == "desqualificado" and "periodo_desqualifica_sem_conta" in persistentes \
+            and str(saida.fatos_depois.get("vinculo_na_data") or "") == "clt" and "analise_humana" in notificacoes:
+        # 20/12 (Cleyton 38364377): o registro já foi confirmado e a IA ainda nega a cobertura: uma pessoa olha.
+        destino = ""
+        resposta = {**resposta, "transferir_para": "", "notificacao": "analise_humana"}
+        mensagens = _texto_da_analise(entrada, [m for m in mensagens if m.get("tipo") == "texto" and not _NEGA_COBERTURA.search(
+            normalizar_texto(str(m.get("texto") or "")))])
+        saida.eventos.append(_evento("desqualificacao_recusada", "aviso", "lawchat",
+                                     "A IA insistiu em negar a cobertura de quem estava de carteira assinada na data do "
+                                     "acidente; a equipe vai olhar o caso.", etapa=etapa,
+                                     travas=["periodo_desqualifica_sem_conta"]))
+    if destino in ("closer", "desqualificado") and etapa in ("sdr", "periododegraca", "closer") \
+            and saida.fatos_depois.get(catalogo.MARCA_OUTRO_ACIDENTE) == "aberto" \
+            and not catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois):
+        # 20/12 (Viana d07c05fe): encerrou pelo acidente de 1998 com o do ano passado em aberto. Pergunta uma vez.
+        destino = ""
+        resposta = {**resposta, "transferir_para": ""}
+        mensagens = [{"tipo": "texto", "texto": PERGUNTA_OUTRO_ACIDENTE}]
+        _gravar_controle(saida, catalogo.MARCA_OUTRO_ACIDENTE, "perguntado")
+        saida.eventos.append(_evento("passagem_adiada_outro_acidente", "aviso", "lawchat",
+                                     "O lead contou outro acidente, mais recente: a IA perguntou dele antes de decidir.",
                                      etapa=etapa))
     if destino == "desqualificado" and "desqualificacao_sem_motivo" in persistentes and _documento_a_confirmar(
             entrada, produto, saida, mensagens):
@@ -2296,8 +2369,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         proxima = _anuncio_de_novo(entrada) or _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens) \
             or (_proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico) if etapa == "sdr" else None) \
             or (PERGUNTA_DA_SAIDA_DO_EMPREGO if etapa == "periododegraca"
-                and saida.fatos_depois.get("demissao_ano") in (None, "") else TEXTO_SEM_O_BARRADO)
-        mensagens = mensagens + [{"tipo": "texto", "texto": proxima}]
+                and saida.fatos_depois.get("demissao_ano") in (None, "") else
+                # Conta fechada em "não coberta" (a1506d21): não há o que perguntar, e a genérica enrolava o lead.
+                "" if etapa == "periododegraca" and _fora_do_periodo(entrada, saida, regras) else TEXTO_SEM_O_BARRADO)
+        mensagens = mensagens + ([{"tipo": "texto", "texto": proxima}] if proxima else [])
         saida.eventos.append(_evento("resposta_vazia_completada", "info", "lawchat",
                                      "A resposta da IA não tinha conteúdo nem pergunta; foi a próxima pergunta do roteiro.",
                                      etapa=etapa))
@@ -2319,10 +2394,28 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("passagem_adiada_mensagem_antiga", "info", "lawchat",
                                      "A mensagem do lead foi enviada antes da última pergunta da IA: a passagem de etapa "
                                      "esperou a resposta dele.", etapa=etapa))
+    pelo_convite_aceito = False
     if destino == "periododegraca" and "periodo_de_graca_com_clt" in persistentes:
         # Carteira assinada na data do acidente já confirmada: a passagem ao período de graça não sai.
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
+        # 20/12 (Cleyton ad78a00e): a ida era cancelada e o anúncio dela ("Agora vou confirmar... tudo bem?") saía do mesmo
+        # jeito, cinco vezes. Sai o anúncio e entra o próximo passo; com o convite já aceito, o lead vai para o Closer.
+        mensagens = [m for m in _sem_frase_de_entrada(mensagens, papeis.get("periododegraca"))
+                     if m.get("texto") != TEXTO_SEM_O_BARRADO]      # a genérica que o recorte pôs no lugar do anúncio
+        if not _resposta_pede_algo(mensagens) and not _nao_cabe_pergunta(entrada, saida):
+            passo = _proximo_passo_do_roteiro(entrada, saida, produto, etapa, mensagens)
+            pronto = not passo and _falta_para_o_closer(entrada, saida, produto, etapa) == ""
+            if pronto and "closer" in destinos and _aceitou_o_convite(entrada):
+                destino, pelo_convite_aceito = "closer", True
+                resposta = {**resposta, "transferir_para": "closer"}
+                passo = TEXTO_EXPLICA_O_BENEFICIO["auxilio_acidente"]
+            elif pronto:
+                passo = _convite_do_closer(produto)
+            elif not passo and not mensagens:
+                passo = _pergunta_de_reserva(entrada, saida, False, False, produto, etapa) or TEXTO_SEM_O_BARRADO
+            mensagens = list(mensagens) + ([{"tipo": "texto", "texto": passo}] if passo else [])
+        mensagens = mensagens or [{"tipo": "texto", "texto": DESPEDIDA_DA_ESPERA}]
         saida.eventos.append(_evento("periodo_de_graca_evitado", "info", "lawchat",
                                      "O lead estava de carteira assinada na data do acidente: a IA não foi ao período de "
                                      "graça.", etapa=etapa))
@@ -2390,6 +2483,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      f"A IA pediu para passar o lead de {etapa} para {pedido}, destino não permitido; "
                                      "a troca não foi feita.", destino=pedido, etapa=etapa))
     destino = _troca_precoce(entrada, saida, destino, papeis, etapa)
+    if etapa == "desqualificado" and not destino and "sdr" in destinos and _familia(produto) == "auxilio_acidente" \
+            and _disse_que_era_clt(saida) and _corrigiu_o_motivo(entrada, produto, saida) \
+            and not _tem_motivo_na_ficha(entrada, produto, saida, regras):
+        # 20/12 (Cleyton 38364377): "Como não? Eu estava trabalhando de carteira assinada" e a IA só pediu desculpa e
+        # encerrou. Corrigido o vínculo e sem outro motivo na ficha, o caso volta ao SDR.
+        destino = "sdr"
+        resposta = {**resposta, "transferir_para": "sdr"}
+        saida.eventos.append(_evento("volta_ao_sdr_pelo_vinculo", "info", "lead",
+                                     "O lead desqualificado disse que estava de carteira assinada na data do acidente: o "
+                                     "caso voltou para a qualificação.", etapa=etapa))
     if etapa == "desqualificado" and destino == "sdr" and not _corrigiu_o_motivo(entrada, produto, saida):
         # 14/12 (Coelho ebaa7a00): o lead só confirmou os dados e corrigiu o auxílio-doença (que não é requisito); a IA
         # devolveu ao SDR e o follow-up do SDR voltou a cobrar o lead desqualificado. A volta só vale com um fato do
@@ -2398,10 +2501,21 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "A IA ia devolver o lead desqualificado ao SDR sem o lead corrigir nada do motivo; "
                                      "o lead ficou no Desqualificado.", etapa=etapa))
         destino = ""
+        if _familia(produto) == "auxilio_acidente" and "analise_humana" not in notificacoes \
+                and not _tem_motivo_na_ficha(entrada, produto, saida, regras):
+            # 20/12 (38364377): o papel Desqualificado não tem o aviso da equipe por padrão e a proteção abaixo não agia.
+            notificacoes = (*notificacoes, "analise_humana")
+            mensagens = _texto_da_analise(entrada, mensagens)
         if "analise_humana" in notificacoes:
             # 19/12 (dono): nas 3 vezes em que a IA quis voltar atrás, em 2 a desqualificação estava errada (Marilu
             # 38364377 e Altanair 289c334c) e o atendimento encerrou calado. Agora uma pessoa olha antes de perder o lead.
             resposta = {**resposta, "transferir_para": "", "notificacao": "analise_humana"}
+    elif etapa == "desqualificado" and destino == "sdr" and not _resposta_pede_algo(mensagens) \
+            and (falta := _falta_para_o_closer(entrada, saida, produto, "sdr")) is not None:
+        # A volta saía sem pergunta (38364377) e o lead ficava sem ter o que responder.
+        mensagens = _sem_frases(mensagens, lambda f: bool(_ANUNCIA_QUE_NAO_SEGUE.search(normalizar_texto(f))))
+        mensagens = mensagens + [{"tipo": "texto", "texto": falta or (
+            "Com isso, o seu caso pode seguir. " + _convite_do_closer(produto))}]
     if destino == "desqualificado" and _fechamento_futuro_bpc(produto, saida.fatos_depois):
         # BPC com 63 ou 64 anos nunca é desqualificado (fechamento futuro ou caso de pessoa com deficiência): fica com
         # a equipe. Reteste com leads reais de 26/11: a frase do fechamento futuro saía certa, mas o lead ia para
@@ -2484,7 +2598,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("midia_repetida", "info", "lawchat",
                                      "A IA ia reenviar uma mídia que o lead já recebeu; a mídia não foi enviada de novo.",
                                      etapa=etapa))
-    mensagens = _sem_pergunta_ja_respondida(entrada, saida, mensagens, destino, etapa)
+    if not (etapa == "desqualificado" and destino == "sdr"):       # na volta (38364377) o convite é feito de novo
+        mensagens = _sem_pergunta_ja_respondida(entrada, saida, mensagens, destino, etapa)
     mensagens = _sem_midia_de_outra_situacao(saida, mensagens, sistema, etapa)
     if etapa == "sdr" and _e_bpc(_familia(produto)):
         mensagens = _com_o_audio_de_quem_nao_tem_laudo(entrada, saida, mensagens, permitidas, ja_enviadas)
@@ -2662,7 +2777,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      f"Passagem para {destino} segurada: o lead disse que vai deixar para lá.",
                                      destino=destino, etapa=etapa))
         destino = ""
-    if ferramentas["calculadora"] or _espera_um_sim(mensagens):
+    if not pelo_convite_aceito and (ferramentas["calculadora"] or _espera_um_sim(mensagens)):
         # Nos papéis de qualificação (os que têm a calculadora) a resposta à pergunta em aberto decide o destino. Nos
         # outros, só quando a pergunta em aberto espera um "sim" ("Podemos iniciar a coleta dos seus dados?"): 28/11, o
         # Closer perguntou e passou no mesmo turno, e o Contratos já pediu o nome completo sem o lead responder. A
@@ -2695,7 +2810,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("troca_barrada_anuncio_de_novo", "info", "lawchat",
                                      "O lead mandou de novo o texto do anúncio: a etapa não muda.", destino=destino, etapa=etapa))
         destino = ""
-    if destino:
+    if destino and not pelo_convite_aceito:          # aceito o convite, o "Maravilha!" já foi dito antes dele
         saida.mensagens = _com_frase_de_troca(saida, saida.mensagens, destino, papeis, etapa, entrada)
     if destino == "closer" and not _recusou_ou_vai_pensar(entrada) and not _na_crise(entrada, saida):
         saida.mensagens = _passagem_com_pergunta(saida, saida.mensagens, produto, etapa)
@@ -4297,6 +4412,8 @@ def _linha_do_pedido_bpc(produto: Any, saida: Saida, etapa: str) -> str | None:
     if etapa not in ("sdr", "closer") or not catalogo.e_bpc(_familia(produto)):
         return None
     tipo = str(saida.fatos_depois.get("pedido_bpc") or "").strip().lower()
+    if not tipo and str(saida.fatos_depois.get("recebe_beneficio") or "") == "beneficio_parado":
+        tipo = "cortado"
     if tipo not in _ROTULO_DO_PEDIDO_BPC:
         return None
     quando = str(saida.fatos_depois.get("pedido_bpc_quando") or "").strip()
@@ -4305,6 +4422,10 @@ def _linha_do_pedido_bpc(produto: Any, saida: Saida, etapa: str) -> str | None:
     if tipo != "primeiro":
         texto += (" Siga o que o roteiro manda para esse caso; não trate como primeiro pedido nem diga \"em vez de "
                   "esperar uma negativa\".")
+    if tipo == "cortado":
+        # 20/12 (Frederico b25aa6e2): o BPC travou em maio e a IA disse "o pedido ainda está em análise" e vendeu como novo.
+        texto += (" O BPC já era pago e parou: se ainda não sabe, pergunte uma vez o motivo ou se chegou carta do INSS; "
+                  "fale em voltar a receber, não em pedido novo.")
     return texto
 
 
@@ -6737,6 +6858,8 @@ def _falta_no_periodo_de_graca(entrada: Entrada, saida: Saida) -> str | None:
         return None
     if str(fatos.get("auxilio_doenca") or "") == "sim" and vinculo != "mei_autonomo_ci":
         return None                               # o INSS pagou por este acidente: o roteiro dispensa as datas
+    if certa := _pergunta_da_data_certa(entrada, saida):
+        return certa
     perguntas = [normalizar_texto(p) for m in entrada.historico or [] if m.get("autor") != "lead"
                  for p in _PERGUNTA.findall(str(m.get("texto") or ""))]
     falas = " | ".join(_so_a_fala_do_lead(t) for t in
@@ -6751,8 +6874,13 @@ def _falta_no_periodo_de_graca(entrada: Entrada, saida: Saida) -> str | None:
     if not sabe_o_tempo and not ano_saida:
         # 19/12 (Cleyton aa0d7a99): "antes do acidente, você chegou a trabalhar de carteira assinada?" -> "Em outro serviço
         # sim". É pergunta de sim ou não, não a da data: só encerra o assunto quando o lead diz que nunca teve carteira.
-        if any(_PERGUNTOU_A_SAIDA.search(q) for q in perguntas) or fatos.get(MARCA_SEM_CARTEIRA_ANTES) \
-                or _negou_carteira_antes(entrada):
+        da_foto = fatos.get(MARCA_SAIDA_DA_IMAGEM) or {}
+        # O ano do acidente pode chegar depois da foto: saída posterior a ele não é a "última antes do acidente".
+        if da_foto and not _saida_depois_do_acidente({**fatos, **da_foto}) and not _ja_conferiu_a_saida(entrada):
+            return _confirmacao_da_saida(da_foto)
+        # "Depois que saiu do último emprego de carteira, recebeu seguro-desemprego?" não pergunta a data (45f5c908).
+        if any(_PERGUNTOU_A_SAIDA.search(q) and not _PERGUNTA_DO_SEGURO.search(q) for q in perguntas) \
+                or fatos.get(MARCA_SEM_CARTEIRA_ANTES) or _negou_carteira_antes(entrada):
             return None
         return PERGUNTA_SAIDA_DO_PERIODO
     if not sabe_o_tempo and ano_acidente and 0 <= ano_acidente - ano_saida <= 3:
@@ -6787,7 +6915,8 @@ PERGUNTAS_ANTES_DO_CLOSER_AA = {
 MARCA_SEGUROU_O_CLOSER = "_segurou_o_closer"      # {pergunta: vezes}: nenhuma segura a passagem mais de 2 vezes
 _JA_SEGURAM_O_CLOSER = {
     "closer_com_motivo_de_desqualificar", "closer_sem_perguntar_documento", "closer_sem_ano_do_acidente",
-    "closer_sem_data_do_periodo", "closer_sem_periodo_de_graca", "causa_nao_confirmada", "doenca_sem_acidente",
+    "closer_sem_data_do_periodo", "periodo_nao_cobre", "closer_sem_periodo_de_graca", "causa_nao_confirmada",
+    "doenca_sem_acidente",
     "outro_escritorio_sem_confirmar", "advogado_com_contrato", "servidor_sem_regime", "saida_depois_do_acidente",
     "nao_entendeu", "portao_de_fatos"}
 _ASSUNTO_ANTES_DO_CLOSER = {
@@ -6889,6 +7018,339 @@ def _renda_nunca_perguntada_bpc(produto: Any, fatos: dict[str, Any], entrada: En
     return pergunta
 
 
+# 20/12: redes do Período de Graça para quem o INSS não cobria (2dead6cb, 45f5c908, da2ca07a, a1506d21). A decisão segue o
+# roteiro (dono, 10/12): sem carteira antes do acidente desqualifica; quem já teve faz a conta, MEI inclusive.
+MARCA_SAIDA_DA_IMAGEM = "_saida_da_imagem"          # {demissao_ano, demissao_mes} lidos na foto da carteira, a confirmar
+MARCA_SAIDA_CONFERIDA = "_saida_conferida"          # a confirmação da data da saída já foi feita (uma vez)
+_CONFIRMACAO_DA_SAIDA = re.compile(r"\bsua ultima carteira assinada antes do acidente terminou\b")
+_PERGUNTA_DO_SEGURO = re.compile(r"\bseguro desemprego\b|\bparcelas do governo\b")
+_MESES_DA_SAIDA = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+                   "novembro", "dezembro")
+EXPLICACAO_NAO_COBERTO = (
+    "Pelo que você me contou, na data do acidente não havia cobertura do INSS, e o Auxílio-Acidente exige essa cobertura. "
+    "Por isso, não dá para seguir com esse pedido.")
+PERGUNTA_DO_TRABALHO_NA_EPOCA = ("Na época do acidente, você trabalhava para um patrão ou empresa, ou trabalhava por conta "
+                                 "própria?")
+PERGUNTA_SE_TEVE_CARTEIRA = ("Só pra eu não errar: antes do acidente, você já trabalhou de carteira assinada alguma vez, mesmo "
+                             "que por pouco tempo?")
+PERGUNTA_DA_CONTRIBUICAO = "Depois que saiu desse emprego, você pagou o INSS por conta própria?"
+PERGUNTA_DA_DATA_CERTA = ("E em que mês e ano terminou a sua última carteira assinada antes do acidente? Pode ser "
+                          "aproximado.")
+# O que ainda falta saber antes de o motor dizer que o INSS não cobria (cada pergunta sai uma vez).
+PERGUNTA_DO_PERIODO_NAO_COBRE = {"falta_carteira": PERGUNTA_SE_TEVE_CARTEIRA, "falta_vinculo": PERGUNTA_DO_TRABALHO_NA_EPOCA,
+                                 "falta_contribuicao": PERGUNTA_DA_CONTRIBUICAO}
+ORIENTACAO_PERIODO_FORA = (
+    "Pelos FATOS DO SISTEMA a pessoa NÃO estava coberta pelo INSS na data do acidente. Não pergunte mais datas nem seguro e "
+    "não mande para a equipe: siga a regra do roteiro para \"não coberta pelas datas\" (desqualificar, com cuidado e "
+    "acolhimento).")
+ORIENTACAO_ANTES_A_CONTRIBUICAO = (
+    " Se o roteiro manda saber antes se ele contribuiu por conta própria e isso ainda não foi perguntado, pergunte só isso.")
+ORIENTACAO_PERIODO_NAO_COBRE = {
+    **{estado: ("Falta saber uma coisa antes de decidir. Não passe para o Closer nem desqualifique: deixe transferir_para "
+                f"vazio e pergunte só isso: \"{pergunta}\"") for estado, pergunta in PERGUNTA_DO_PERIODO_NAO_COBRE.items()},
+    "sem_registro": ("O lead trabalhava para patrão ou empresa sem registro e nunca teve carteira antes: não passe para o "
+                     "Closer nem desqualifique. Deixe transferir_para vazio e marque notificacao = \"analise_humana\"."),
+    "sem_carteira": ("O lead nunca teve carteira assinada antes do acidente e não era empregado na data: não estava coberto "
+                     "pelo INSS. Não passe para o Closer: siga a regra do roteiro (desqualificar, com cuidado e acolhimento)."),
+    "fora": ORIENTACAO_PERIODO_FORA}
+_SEM_REGISTRO_COM_PATRAO = re.compile(
+    r"\bsem registro\b|\bsem (?:ser registrad\w*|assinar)\b|\bnao (?:era|fui|estava|tava) (?:registrad|fichad)\w*|\bpatrao\b|"
+    r"\bnunca assin(?:ou|aram)\b")
+_PERGUNTA_DE_DATA_DO_PERIODO = re.compile(
+    r"\b(?:que|qual|qual foi o|qual o|quais) (?:dia|mes|ano|data)\b.*\b(?:acidente|aconteceu|acidentou|sai\w*|emprego|"
+    r"carteira|registr\w*|mei|inss|contribu\w*|pag\w*)\b|\bquando (?:foi (?:o|a|que|essa?|esse)|(?:voce |ele |ela )?(?:saiu|"
+    r"comecou|terminou|parou))\b|\bseguro desemprego\b|\bparcelas do governo\b|\b(?:10|dez) anos\b|"
+    r"\bquanto tempo\b.*\b(?:saiu|carteira|emprego|mei)\b")
+# "Contribuinte individual" e "por conta própria" sozinhos são a pergunta do vínculo, não a do pagamento.
+_TRATOU_DA_CONTRIBUICAO = re.compile(r"\bcontribu(?!inte)\w*\b|\bcarne\b|\brecolh\w*\b|\bpag\w+ (?:o |para o )?inss\b")
+_PAGOU_INSS_NA_FALA = re.compile(r"(?<!nao )(?<!nunca )\b(?:pag(?:uei|ava|ou)|contribui|contribuia|recolhi|recolhia)\b"
+                                 r"(?:.{0,15}\b(?:inss|carne|guia|gps)\b| por fora\b)")
+_NEGA_COBERTURA = re.compile(r"\bnao (?:estava|tinha|havia)\b.{0,40}\b(?:cobert\w*|cobertura|protegid\w*)\b")
+
+
+def _guardar_saida_da_imagem(entrada: Entrada, saida: Saida) -> None:
+    """A foto da carteira mandada em resposta a "quando foi a última carteira?" traz a data da saída: ela não vira fato
+    sozinha (so_da_imagem), mas fica guardada para o motor confirmar. O "sim" a essa confirmação grava o fato."""
+    fatos = saida.fatos_depois
+    lidos = {str(r.get("chave")): r.get("valor") for r in saida.fatos_rejeitados or []
+             if r.get("motivo") == "so_da_imagem" and r.get("chave") in ("demissao_ano", "demissao_mes")}
+    ano, mes, acidente = _ano(lidos.get("demissao_ano")), _inteiro(lidos.get("demissao_mes")), _ano(fatos.get("acidente_ano"))
+    antes = fatos.get(MARCA_SAIDA_DA_IMAGEM) or {}
+    # Várias carteiras na foto ou em fotos seguidas: vale a saída mais nova que ainda é de antes do acidente.
+    if ano and not (acidente and ano > acidente) and ano >= _inteiro(antes.get("demissao_ano")):
+        novo = {"demissao_ano": ano, **({"demissao_mes": mes} if 1 <= mes <= 12 else {})}
+        if novo != antes and not (ano == antes.get("demissao_ano") and "demissao_mes" not in novo):
+            _gravar_controle(saida, MARCA_SAIDA_DA_IMAGEM, novo)
+    guardado = fatos.get(MARCA_SAIDA_DA_IMAGEM) or {}
+    if guardado and fatos.get("demissao_ano") in (None, "") and _confirmou_a_saida(entrada, saida, agora_mesmo=True):
+        for chave, valor in guardado.items():
+            saida.fatos_novos.append({"chave": chave, "valor": valor, "trecho": " ".join(entrada.novas)[:80],
+                                      "fonte": "extrator"})
+            fatos[chave] = valor
+
+
+def _confirmacao_da_saida(fatos: dict[str, Any]) -> str:
+    ano, mes = _ano(fatos.get("demissao_ano")), _inteiro(fatos.get("demissao_mes"))
+    quando = "bem antes dele" if not ano else f"em {_MESES_DA_SAIDA[mes - 1]} de {ano}" if 1 <= mes <= 12 else f"em {ano}"
+    return f"Só pra eu não errar: sua última carteira assinada antes do acidente terminou {quando}, é isso?"
+
+
+def _resposta_da_saida(entrada: Entrada) -> tuple[str, str] | None:
+    """(pergunta, resposta) da confirmação da data da saída; None = ainda não foi feita."""
+    pergunta, falas = "", []
+    for autor, texto in [(m.get("autor"), str(m.get("texto") or "")) for m in entrada.historico or []] + [
+            ("lead", str(t)) for t in entrada.novas or []]:
+        if autor != "lead" and _CONFIRMACAO_DA_SAIDA.search(normalizar_texto(texto)):
+            pergunta, falas = texto, []
+        elif autor != "lead" and falas:
+            break
+        elif autor == "lead" and pergunta:
+            falas.append(_so_a_fala_do_lead(texto).strip())
+    return (pergunta, " ".join(falas).strip()) if pergunta else None
+
+
+def _ja_conferiu_a_saida(entrada: Entrada) -> bool:
+    return bool(entrada.fatos.get(MARCA_SAIDA_CONFERIDA)) or _resposta_da_saida(entrada) is not None
+
+
+# "Foi bem depois disso", "certo, depois trabalhei em outra firma" e "ok vou conferir" começam como um sim e não são.
+_NAO_CONFIRMA_A_SAIDA = re.compile(
+    r"\b(?:nao|nunca|acho|mas|porem|so que|talvez|pode ser|parece|errad\w*|depois|antes|outr[oa]s?|antig[oa]|primeir[oa]|"
+    r"trabalh\w*|registrad\w*|confer\w*|verific\w*|ver|olhar|lembr\w*|duvida|teve|voltei)\b")
+_SIM_A_DATA = re.compile(
+    r"(?:e )?(?:sim|isso(?: mesmo| ai)?|exat\w*|com certeza|verdade|confirmo|foi sim|foi isso)\b(?: \S+){0,6}$|"
+    r"(?:foi|e|eh|e verdade|foi nessa epoca|foi ness[ea] (?:data|mes|ano))$")
+_NAO_SABE_A_SAIDA = re.compile(r"\bnao (?:me )?(?:lembro|sei|recordo|tenho certeza)\b|\bacho que (?:sim|foi|e|eh)\b|"
+                               r"\bfaco ideia\b|\btalvez\b")
+_PERGUNTOU_A_DATA_CERTA = re.compile(r"\b(?:quando|que (?:mes|ano)|mes e (?:o )?ano)\b.{0,60}\b(?:saiu|saida|terminou|acabou|"
+                                     r"emprego|carteira|registro)\b")
+
+
+def _confirmou_a_saida(entrada: Entrada, saida: Saida, agora_mesmo: bool = False) -> bool:
+    """O lead disse "sim" à data que o motor leu, ou a corrigiu por outra (aí a ficha já tem a data dele)."""
+    from app.cerebro import resposta_curta
+
+    if agora_mesmo and not _CONFIRMACAO_DA_SAIDA.search(
+            normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
+        return False
+    if not (conversa := _resposta_da_saida(entrada)):
+        return False
+    pergunta, fala = conversa
+    fatos, normal = saida.fatos_depois, normalizar_texto(pergunta)
+    ano, mes = _ano(fatos.get("demissao_ano")), _inteiro(fatos.get("demissao_mes"))
+
+    def mes_em(texto: str) -> int:
+        return next((i for i, nome in enumerate(_MESES_DA_SAIDA, 1) if normalizar_texto(nome) in texto.split()), 0)
+
+    mes_dito, outro_mes = mes_em(normal), mes_em(fala)
+    if ano and (ano != _ano(pergunta) or (mes and mes_dito and mes != mes_dito)):
+        return True
+    if _NAO_CONFIRMA_A_SAIDA.search(fala) or (outro_mes and mes_dito and outro_mes != mes_dito) \
+            or any(int(a) != _ano(pergunta) for a in re.findall(r"\b(?:19|20)\d\d\b", fala)):
+        return False
+    return bool(_e_um_sim(fala) or _SIM_A_DATA.match(fala)) or (resposta_curta.sim_nao(fala, fala) or ("",))[0] == "sim"
+
+
+def _data_negada(entrada: Entrada, saida: Saida) -> bool:
+    """O lead respondeu à confirmação da data e não a confirmou: a data da ficha não serve para excluir."""
+    conversa = _resposta_da_saida(entrada)
+    return bool(conversa and conversa[1]) and not _confirmou_a_saida(entrada, saida)
+
+
+def _pergunta_da_data_certa(entrada: Entrada, saida: Saida) -> str:
+    """O lead disse que a data não é aquela: a certa é perguntada uma vez. Quem não lembra não é perguntado de novo."""
+    if not _data_negada(entrada, saida) or _NAO_SABE_A_SAIDA.search((_resposta_da_saida(entrada) or ("", ""))[1]):
+        return ""
+    for m in reversed(entrada.historico or []):
+        texto = normalizar_texto(str(m.get("texto") or ""))
+        if m.get("autor") != "lead" and _CONFIRMACAO_DA_SAIDA.search(texto):
+            break
+        if m.get("autor") != "lead" and "?" in str(m.get("texto") or "") and _PERGUNTOU_A_DATA_CERTA.search(texto):
+            return ""
+    return PERGUNTA_DA_DATA_CERTA
+
+
+def _dispensa_a_conta(entrada: Entrada, saida: Saida) -> bool:
+    """Coberto sem a conta das datas: carteira na data, segurado especial ou auxílio-doença pago por este acidente a quem
+    não era MEI (as mesmas saídas de _falta_no_periodo_de_graca)."""
+    fatos = saida.fatos_depois
+    vinculo = str(fatos.get("vinculo_na_data") or "")
+    return vinculo == "clt" or _segurado_especial(entrada, saida) \
+        or (str(fatos.get("auxilio_doenca") or "") == "sim" and vinculo != "mei_autonomo_ci")
+
+
+def _fora_do_periodo(entrada: Entrada, saida: Saida, regras: Any) -> bool:
+    """A conta das datas fechou em "não coberta" e nada mais cobre o lead."""
+    cobertura = contexto.cobertura_na_data_do_acidente(saida.fatos_depois, regras)
+    return bool(cobertura) and cobertura[0] == "fora" and not _dispensa_a_conta(entrada, saida)
+
+
+def _conta_fechada(entrada: Entrada, saida: Saida, regras: Any) -> bool:
+    """_fora_do_periodo com data dita pelo lead ("faz muitos anos" sozinho não fecha) e sem data a confirmar."""
+    fatos = saida.fatos_depois
+    return (fatos.get("demissao_ano") not in (None, "") or fatos.get("demissao_meses_antes_do_acidente") not in (None, "")) \
+        and str(fatos.get("aposentado") or "") != "sim" and _fora_do_periodo(entrada, saida, regras) \
+        and not _data_negada(entrada, saida) \
+        and not any("confirme" in v for v in contexto.fatos_da_calculadora(fatos, entrada.agora, regras).values())
+
+
+def _contribuicao_ja_tratada(entrada: Entrada, saida: Saida) -> bool:
+    """O roteiro pergunta da contribuição por conta própria antes de desqualificar: ela já foi dita ou perguntada."""
+    fatos = saida.fatos_depois
+    return str(fatos.get("vinculo_na_data") or "") == "mei_autonomo_ci" \
+        or fatos.get("contribuiu_por_conta_propria") not in (None, "") or any(
+            _TRATOU_DA_CONTRIBUICAO.search(normalizar_texto(q)) for m in entrada.historico or [] if m.get("autor") != "lead"
+            for q in _PERGUNTA.findall(str(m.get("texto") or "")))
+
+
+def _periodo_nao_cobre(entrada: Entrada, saida: Saida, regras: Any) -> str:
+    """Por que o lead não pode ir do Período de Graça ao Closer, ou "": sem_registro e incerto (a equipe olha),
+    sem_carteira e fora (desqualifica), a_confirmar (falta confirmar a data da saída com ele) e as perguntas que faltam
+    (PERGUNTA_DO_PERIODO_NAO_COBRE). Só exclui pelo que o lead confirmou."""
+    fatos = saida.fatos_depois
+    vinculo = str(fatos.get("vinculo_na_data") or "")
+    falas = " | ".join(_so_a_fala_do_lead(t) for t in [m.get("texto") for m in entrada.historico or []
+                                                       if m.get("autor") == "lead"] + list(entrada.novas or []))
+    if _dispensa_a_conta(entrada, saida) or fatos.get(MARCA_SERVIDOR_SEM_REGIME) or _SERVIDOR_NA_FALA.search(falas):
+        return ""
+    if fatos.get(MARCA_SEM_CARTEIRA_ANTES) and not _tem_saida_antes_do_acidente(fatos):
+        if not fatos.get(MARCA_NUNCA_TEVE_CARTEIRA) and str(fatos.get("ja_foi_clt") or "") != "nao":
+            return "incerto" if _a_casa_ja_disse(entrada, PERGUNTA_SE_TEVE_CARTEIRA) else "falta_carteira"
+        if vinculo == "empregado_sem_registro":
+            return "sem_registro"
+        if vinculo in ("", "nao_sabe"):
+            # Trabalhar sem registro para patrão é da equipe (dono): sem saber o vínculo, pergunta em vez de encerrar.
+            return "sem_registro" if _SEM_REGISTRO_COM_PATRAO.search(falas) \
+                or _a_casa_ja_disse(entrada, PERGUNTA_DO_TRABALHO_NA_EPOCA) else "falta_vinculo"
+        return "sem_carteira" if vinculo in ("mei_autonomo_ci", "desempregado", "nunca_trabalhou") else ""
+    if not _fora_do_periodo(entrada, saida, regras):
+        return ""
+    if not _ja_conferiu_a_saida(entrada):
+        return "a_confirmar"
+    if not _confirmou_a_saida(entrada, saida):
+        return "incerto"
+    if vinculo == "mei_autonomo_ci":
+        return "fora"
+    contribuiu = str(fatos.get("contribuiu_por_conta_propria") or "")
+    # Quem pagava carnê sem ser MEI: a conta manda para a equipe (aa.calcular_periodo_graca).
+    if contribuiu == "sim" or (contribuiu != "nao" and _PAGOU_INSS_NA_FALA.search(falas)):
+        return "incerto"
+    return "fora" if _contribuicao_ja_tratada(entrada, saida) else "falta_contribuicao"
+
+
+def _disse_que_era_clt(saida: Saida) -> bool:
+    return any(f.get("chave") == "vinculo_na_data" and f.get("valor") == "clt" and f.get("fonte", "extrator") != "sistema"
+               for f in saida.fatos_novos)
+
+
+def _tem_motivo_na_ficha(entrada: Entrada, produto: Any, saida: Saida, regras: Any) -> bool:
+    """A ficha sustenta a desqualificação (motivo do roteiro, nunca teve carteira ou a conta das datas não cobre)."""
+    from app.cerebro import catalogo
+
+    fatos = saida.fatos_depois
+    return bool(catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, fatos)
+                or str(fatos.get("ja_foi_clt") or "") == "nao" or fatos.get(MARCA_SEM_CARTEIRA_ANTES)
+                or fatos.get(MARCA_ACIDENTE_CRIANCA) or _doenca_sem_acidente(entrada)
+                or _fora_do_periodo(entrada, saida, regras))
+
+
+def _sem_frase_de_entrada(mensagens: list[dict[str, Any]], papel: Any) -> list[dict[str, Any]]:
+    """A resposta sem a mensagem de entrada do papel (a do cadastro); o resto do balão fica."""
+    from app.cerebro import catalogo
+
+    frase = str((papel or {}).get("mensagem_troca") or "") if isinstance(papel, dict) else ""
+    if not frase:
+        return mensagens
+    inteira = normalizar_texto(frase)
+    return _sem_frases(mensagens, lambda f: catalogo.tem_frase([f], frase) or (
+        len(normalizar_texto(f).split()) >= 4 and normalizar_texto(f).strip() in inteira))
+
+
+_ACEITOU = re.compile(r"^(?:ah |entao )?(?:sim|s|pode|claro|ok|quero|com certeza|por favor|gostaria|aham|uhum)\b"
+                      r"(?!.{0,20}\bnao\b)")
+
+
+def _aceitou_o_convite(entrada: Entrada) -> bool:
+    """"Posso te explicar como funciona...?" já foi feito na conversa e o lead aceitou."""
+    convidou = False
+    for autor, texto in [(m.get("autor"), str(m.get("texto") or "")) for m in entrada.historico or []] + [
+            ("lead", str(t)) for t in entrada.novas or []]:
+        if autor != "lead":
+            convidou = any(_PERGUNTOU_SE_PODE_EXPLICAR.search(normalizar_texto(q)) for q in _PERGUNTA.findall(texto))
+        elif convidou and _ACEITOU.search(_so_a_fala_do_lead(texto).strip()):
+            return True
+    return False
+
+
+# 20/12 (Viana d07c05fe): acidente de 1998 sem documento e, na mesma conversa, "o ano passado eu quebrei o dedo".
+PERGUNTA_OUTRO_ACIDENTE = ("E esse acidente mais recente que você contou: você estava de carteira assinada e ficou com alguma "
+                           "limitação?")
+_LESAO_DO_LEAD = re.compile(r"(?<!nao )(?<!quase )(?<!quase que )\b(?:quebrei|sofri queda|machuquei|cortei|fraturei|torci|rompi|"
+                            r"me acidentei|(?:sofri|tive) (?:um |outro |um outro |mais um )?acidente)\b|"
+                            # "cai" sem acento só com complemento de queda: "esse mês cai meu pagamento" não é tombo.
+                            r"\b(?<!nao )(?<!quase )(?<!quase que )(?:eu cai|cai (?:de|da|do|no|na|em))\b"
+                            r"(?! (?:dia|conta|banco|o pagamento|\d|(?:meu|minha|o|a) (?:conta|pagamento|beneficio|salario)))")
+_TEMPO_RECENTE = re.compile(
+    r"\b(?:ano|mes|semana) passad[oa]\b|\b(?:esse|este|nesse|neste) (?:ano|mes)\b|"
+    r"\b(?:faz|ha|tem) (?:uns |umas |mais ou menos )?(?:\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez) "
+    r"(?:dias?|semanas?|mes(?:es)?)\b|"
+    r"\b(?:faz|ha|tem) (?:uns |mais ou menos )?(?:[1-9]|10|um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez) anos?\b")
+_TEMPO_ANTIGO_OU_PIORA = re.compile(r"\b(?:muitos|[2-9]\d) anos\b|\b(?:pior\w*|agrav\w*|voltou a)\b")
+_PERGUNTOU_DO_OUTRO_ACIDENTE = re.compile(r"\bacidente mais recente\b|\b(?:outro|segundo|ultimo) acidente\b|\bano passado\b")
+LINHA_OUTRO_ACIDENTE = (
+    "O lead contou outro acidente, mais recente (\"{trecho}\"). A falta de documento do acidente antigo não desqualifica "
+    "enquanto esse estiver em aberto: pergunte uma vez \"" + PERGUNTA_OUTRO_ACIDENTE + "\" e siga com o que deixou limitação "
+    "na época em que ele trabalhava.")
+LINHA_SEGUE_OUTRO_ACIDENTE = (
+    "O lead tem um acidente mais recente além do antigo: siga a qualificação por ele (data, carteira, sequela e documento "
+    "desse acidente). A falta de documento do acidente antigo não desqualifica.")
+
+
+def _conta_outro_acidente(falas: list[str], limite: int) -> str:
+    """Trecho em que o lead conta, na 1ª pessoa, um acidente recente (ano maior que `limite`, ou "há 2 anos"). "Caí em 1998
+    e ano passado piorou" não conta."""
+    for fala in falas:
+        for trecho in re.split(r"(?<=[.!?;])\s+|\n+", fala):
+            normal = normalizar_texto(re.sub(r"\bcaí\b", "sofri queda", trecho, flags=re.I))
+            lesao = _LESAO_DO_LEAD.search(normal)
+            recente = _TEMPO_RECENTE.search(normal) or re.search(r"\b(?:19|20)\d\d\b", normal)
+            if not lesao or not recente or _TEMPO_ANTIGO_OU_PIORA.search(normal) or any(
+                    int(a) <= limite for a in re.findall(r"\b(?:19|20)\d\d\b", normal)):
+                continue
+            if max(recente.start() - lesao.end(), lesao.start() - recente.end()) <= 40:
+                return trecho.strip()
+    return ""
+
+
+def _outro_acidente(entrada: Entrada, saida: Saida) -> str | None:
+    """Grava a situação do outro acidente (catalogo.MARCA_OUTRO_ACIDENTE) e devolve a linha para a IA, ou None."""
+    from app.cerebro import catalogo
+    from app.cerebro.extrator import sem_conteudo_de_midia, sem_fala_encaminhada
+
+    fatos, marca = saida.fatos_depois, catalogo.MARCA_OUTRO_ACIDENTE
+    estado = str(fatos.get(marca) or "")
+    if not catalogo.acidente_antigo(fatos) or estado == "fechado":
+        return None
+    if estado == "segue":
+        return LINHA_SEGUE_OUTRO_ACIDENTE
+    if not estado:
+        falas = [sem_fala_encaminhada(sem_conteudo_de_midia(str(t or ""))) for t in
+                 [m.get("texto") for m in entrada.historico or [] if m.get("autor") == "lead"] + list(entrada.novas or [])]
+        hoje = contexto.agora_em_brasilia(entrada.agora).year
+        if not (trecho := _conta_outro_acidente(falas, hoje - catalogo.ANOS_DE_ACIDENTE_ANTIGO)):
+            return None
+        _gravar_controle(saida, marca, "aberto")
+        return LINHA_OUTRO_ACIDENTE.format(trecho=trecho[:120])
+    antes = [normalizar_texto(q) for t in _ultimo_bloco_sem_o_lead(entrada.historico) for q in _PERGUNTA.findall(t)]
+    if not any(_PERGUNTOU_DO_OUTRO_ACIDENTE.search(q) for q in antes):
+        return LINHA_SEGUE_OUTRO_ACIDENTE
+    # Um "não" seco fecha (vale a regra do acidente antigo); outra resposta segue pelo recente, e o roteiro decide.
+    fala = " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or []).strip()
+    so_nao = bool(re.match(r"(?:nao|n|nenhum\w*|nada)\b", fala)) and not re.search(r"\b(?:mas|porem|so que|sim|dor|doi)\b", fala)
+    _gravar_controle(saida, marca, "fechado" if so_nao else "segue")
+    return None if so_nao else LINHA_SEGUE_OUTRO_ACIDENTE
+
+
 PERGUNTA_REGISTRO_NO_DIA = "Só pra eu não errar: no dia do acidente você estava registrado com carteira assinada?"
 
 
@@ -6911,14 +7373,22 @@ def _periodo_sem_conta(entrada: Entrada, produto: Any, saida: Saida, regras: Any
 
     fatos = saida.fatos_depois
     if fatos.get(MARCA_SEM_CARTEIRA_ANTES) or str(fatos.get("ja_foi_clt") or "") == "nao" \
-            or catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, fatos) \
-            or contexto.cobertura_na_data_do_acidente(fatos, regras):
+            or catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, fatos):
         return None
+    # A carteira na data e o auxílio-doença pago pelo INSS valem mais que uma data velha de saída na ficha (38364377).
     if str(fatos.get("vinculo_na_data") or "") == "clt":
         if _lead_disse_sem_registro(entrada):
             return None
         return ("O lead estava de carteira assinada na data do acidente (está na ficha): o período de graça não se aplica e "
                 "isso não desqualifica. Não diga que ele não estava coberto: siga o roteiro e passe para o Closer.")
+    if _dispensa_a_conta(entrada, saida):
+        return ("O INSS pagou auxílio-doença por este acidente ou ele é segurado especial: estava coberto na data. Não diga "
+                "que não estava: siga o roteiro e passe para o Closer.")
+    if certa := _pergunta_da_data_certa(entrada, saida):
+        return ("O lead disse que a data da última carteira que está na ficha não é essa: com ela não dá para dizer que ele "
+                f"não estava coberto. Não desqualifique: deixe transferir_para vazio e pergunte só isso: \"{certa}\"")
+    if contexto.cobertura_na_data_do_acidente(fatos, regras):
+        return None
     if _falta_a_saida_do_emprego(entrada, saida):
         return ("Ninguém perguntou quando foi a última carteira assinada antes do acidente: sem essa data não há conta e não "
                 "dá para dizer que ele não estava coberto. Não desqualifique: deixe transferir_para vazio e pergunte só "
@@ -9444,7 +9914,7 @@ def _data_confirmada_pela_pergunta(entrada: Entrada, saida: Saida) -> None:
     fala = normalizar_texto(" ".join(str(t or "") for t in entrada.novas or []))
     if (resposta_curta.sim_nao(fala, fala) or ("",))[0] != "sim":
         return
-    if re.search(r"\b(?:sai\w*|demiss\w*|demitid\w*|deslig\w*|mandad\w* embora|ultimo dia)\b", pergunta):
+    if re.search(r"\b(?:sai\w*|demiss\w*|demitid\w*|deslig\w*|mandad\w* embora|ultimo dia|terminou)\b", pergunta):
         base = "demissao"
     elif re.search(r"\bacident\w*\b", pergunta):
         base = "acidente"
@@ -9675,7 +10145,9 @@ _PERGUNTA_DO_DADO: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     ("acidente_mes", "o mês do acidente", re.compile(
         # 19/12 (Cleyton a1506d21, aa0d7a99; Sousa & Costa 55dc33e0): "em que mês e ano você saiu do último emprego antes
         # do acidente?" era barrada como o mês do acidente, e o lead recebia "Vamos lá." sem pergunta.
-        r"^(?!.*\b(?:sai\w*|emprego|demi\w*|deslig\w*|parou|pag\w*|contribu\w*|recolh\w*|mei|nasc\w*|cirurgia|trabalh\w*)\b)"
+        # 20/12 (a1506d21): "em que mês de 2018 terminou o registro?" também.
+        r"^(?!.*\b(?:sai\w*|emprego|demi\w*|deslig\w*|parou|pag\w*|contribu\w*|recolh\w*|mei|nasc\w*|cirurgia|trabalh\w*|"
+        r"carteira|registr\w*)\b)"
         r".*\b(?:qual|que|em que|em qual) mes\b")),
     ("acidente_ano", "o ano do acidente", re.compile(r"\b(?:qual|que|em que|em qual) ano\b.*\bacidente\b")),
     ("nome", "o nome", re.compile(r"\b(?:qual (?:e )?o seu nome|como (?:voce )?se chama)\b(?! completo)(?!.*completo)")),
@@ -12220,7 +12692,14 @@ def _guardas_do_catalogo(entrada: Entrada, produto: Any, saida: Saida, *, etapa:
     if _dado_do_escritorio_inventado(entrada, textos, valores):
         guardas.append(_Guarda("dado_do_escritorio_de_modelo",
                                "Tire esse dado: use só os DADOS DO ESCRITÓRIO exatamente como estão."))
+    fora = calculadora and etapa == "periododegraca" and not fatos.get("aposentado") == "sim" \
+        and _fora_do_periodo(entrada, saida, regras) and not _data_negada(entrada, saida)
     if not destino:
+        if fora and _conta_fechada(entrada, saida, regras) and any(
+                _PERGUNTA_DE_DATA_DO_PERIODO.search(normalizar_texto(q)) for t in textos for q in _PERGUNTA.findall(t)):
+            # 17/12 (Sousa & Costa da2ca07a): com a conta já fechada, perguntou quando começou o MEI, "em que dia e mês" e
+            # "qual foi o dia de novembro"; o lead desistiu. A trava só agia quando a IA marcava uma passagem.
+            guardas.append(_Guarda("periodo_fora_sem_desqualificar", ORIENTACAO_PERIODO_FORA + ORIENTACAO_ANTES_A_CONTRIBUICAO))
         return guardas
     cfg_etapa = papeis.get(etapa) or {}
     cfg_destino = papeis.get(destino) or {}
@@ -12251,15 +12730,11 @@ def _guardas_do_catalogo(entrada: Entrada, produto: Any, saida: Saida, *, etapa:
         guardas.append(_Guarda("frase_de_troca",
                                f"Ao passar o lead para \"{destino}\", envie exatamente esta frase: \"{frase}\". Se ainda "
                                "precisa confirmar alguma coisa com o lead, não transfira agora (deixe transferir_para vazio)."))
-    if calculadora and etapa == "periododegraca" and destino != "desqualificado":
-        cobertura = contexto.cobertura_na_data_do_acidente(fatos, regras)
-        if cobertura and cobertura[0] == "fora" and not fatos.get("aposentado") == "sim":
-            # Lote 2 do teste real (28/11): saiu da CLT "uns 25 anos atrás" e a IA perguntou do seguro 6 vezes e mandou
-            # para a equipe; a conta já dizia "não coberta".
-            guardas.append(_Guarda("periodo_fora_sem_desqualificar",
-                                   "Pelos FATOS DO SISTEMA a pessoa NÃO estava coberta pelo INSS na data do acidente. Não "
-                                   "pergunte mais datas nem seguro e não mande para a equipe: siga a regra do roteiro para "
-                                   "\"não coberta pelas datas\" (desqualificar, com cuidado e acolhimento)."))
+    if fora and destino != "desqualificado":
+        # Lote 2 do teste real (28/11): saiu da CLT "uns 25 anos atrás" e a IA perguntou do seguro 6 vezes e mandou
+        # para a equipe; a conta já dizia "não coberta".
+        guardas.append(_Guarda("periodo_fora_sem_desqualificar", ORIENTACAO_PERIODO_FORA + (
+            "" if _contribuicao_ja_tratada(entrada, saida) else ORIENTACAO_ANTES_A_CONTRIBUICAO)))
     if calculadora and etapa == "periododegraca" and destino == "desqualificado":
         cobertura = contexto.cobertura_na_data_do_acidente(fatos, regras)
         if cobertura and cobertura[0] == "dentro":
@@ -13967,7 +14442,7 @@ TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "p
                       "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado", "ja_recebe_aa_negado",
                       "documento_ja_enviado", "prova_rural_sem_rural", "pensao_no_auxilio",
                       "nova_entrada_por_cima", "seguro_sem_carteira", "seguir_sem_documento",
-                      "desfaz_desqualificacao", "diz_que_e_advogado")
+                      "desfaz_desqualificacao", "diz_que_e_advogado", "ja_mandou_igual")
 TEXTO_SEM_O_BARRADO = "Tem mais alguma coisa sobre o seu caso que você queira me contar?"   # sem "Entendi!" (04/12)
 # Balão que ficou só com vocativo ou conector depois de um recorte ("Adriana.", "Perfeito, Maria. Então."): sai.
 _SO_CONECTOR = frozenset({"entao", "e", "certo", "ok", "perfeito", "otimo", "beleza", "bom", "tudo", "bem", "ta", "agora",
@@ -14027,6 +14502,8 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
         if "pergunta_de_dado_informado" in codigos and (
                 _pergunta_de_dado_informado([frase], saida.fatos_depois, entrada.novas)
                 or _pergunta_de_quem_e_a_renda([frase], entrada, saida)):
+            return True
+        if "ja_mandou_igual" in codigos and _ja_mandou_igual(entrada, [frase]):
             return True
     if "recebeu_sem_arquivo" in codigos and _recebeu_sem_arquivo(entrada, [frase]):
         return True
@@ -14232,6 +14709,8 @@ def _pergunta_de_reserva(entrada: Entrada, saida: Saida, contrato: bool, com_tex
                         else "Só pra eu não errar: " + PERGUNTA_DO_MOTIVO[motivo[0]])
             if not _a_casa_ja_disse(entrada, confirma):
                 return confirma
+        if etapa == "periododegraca" and _fora_do_periodo(entrada, saida, _regras_do_periodo(entrada, produto)):
+            return ""                                # conta fechada (a1506d21): a genérica só enrolava o lead
         return "" if _a_casa_ja_disse(entrada, TEXTO_SEM_O_BARRADO) else TEXTO_SEM_O_BARRADO
     elif proxima := _proxima_pergunta_do_sdr(produto, etapa, saida.fatos_depois, entrada.historico):
         return proxima
@@ -14506,6 +14985,12 @@ def _falta_para_o_closer_auxilio(entrada: Entrada, saida: Saida, produto: Any, e
             return _uma_vez(entrada, PERGUNTA_ANO_DA_SAIDA)
         pelo_auxilio = str(fatos.get("auxilio_doenca") or "") == "sim" and vinculo != "mei_autonomo_ci"
         cobertura = contexto.cobertura_na_data_do_acidente(fatos, _regras_do_periodo(entrada, produto))
+        if _ano(fatos.get("demissao_ano")) and _fora_do_periodo(entrada, saida, _regras_do_periodo(entrada, produto)) \
+                and _contribuicao_ja_tratada(entrada, saida) and not _ja_conferiu_a_saida(entrada):
+            return _confirmacao_da_saida(fatos)        # a1506d21: a data que exclui é conferida em vez de "Vamos lá."
+        if _confirmou_a_saida(entrada, saida) and _periodo_nao_cobre(
+                entrada, saida, _regras_do_periodo(entrada, produto)) == "falta_contribuicao":
+            return PERGUNTA_DA_CONTRIBUICAO
         # "falta_seguro": já foi perguntado e o lead não sabe; o roteiro manda seguir (a equipe confere no CNIS).
         if not (vinculo == "clt" or especial or pelo_auxilio or (cobertura and cobertura[0] in ("dentro", "falta_seguro"))):
             return None
@@ -14702,6 +15187,8 @@ def _sem_o_barrado(entrada: Entrada, saida: Saida, escolhida: "_Tentativa", tent
     from app.cerebro import catalogo
 
     codigos = {g.codigo for g in escolhida.guardas if not g.dura} & set(TRAVAS_COM_RECORTE)
+    if escolhida.destino:
+        codigos.discard("ja_mandou_igual")             # a frase de entrada que agora acompanha a passagem fica
     if not codigos:
         return escolhida.mensagens
     config = getattr(produto, "config", None) or {}
@@ -15373,9 +15860,24 @@ def _servidor_sem_regime(saida: Saida) -> bool:
 # da última carteira antes do acidente), e a IA perguntou "Depois dessa saída, você recebeu seguro-desemprego?". Sem
 # carteira antes do acidente não há saída de emprego nem seguro: vale a regra do vínculo.
 MARCA_SEM_CARTEIRA_ANTES = "_sem_carteira_antes"
-_NUNCA_CARTEIRA = re.compile(r"\bnunca (?:tive|assinei|assinaram|trabalhei (?:de|com)|tinha|fui|teve)\b.{0,25}"
-                             r"\b(?:carteira|registrad\w*|fichad\w*|clt)\b|\bnunca (?:fui|era) (?:registrad|fichad)\w*")
-_SEM_CARTEIRA_NA_RESPOSTA = re.compile(r"\bnao (?:tinha|tive|tenho|era|estava)\b.{0,15}\b(?:carteira|registrad\w*|fichad\w*)")
+MARCA_NUNCA_TEVE_CARTEIRA = "_nunca_teve_carteira"      # disse com todas as letras; sem ela, "não tinha carteira" é conferido
+# 20/12 (Alves 2dead6cb): quem responde é o pai ("Nunca trabalhou de carteira assinada"): a 3ª pessoa também vale.
+_REGISTRO = r"(?:carteira|registrad\w*|fichad\w*|clt|registro(?! (?:de|do|da) (?!emprego|trabalho|carteira)))"
+_NUNCA_CARTEIRA = re.compile(r"\bnunca (?:tive|assinei|assinou|assinaram|trabalh(?:ei|ou)|tinha|fui|foi|era|teve)\b"
+                             rf"(?:(?!\bsem\b).){{0,25}}\b{_REGISTRO}\b")
+# "Nunca, só fiz bico", "Não, nunca trabalhei": só responde à pergunta da carteira, e sem nada que conte um registro.
+_NUNCA_SECO = re.compile(r"(?:nao |n )?nunca(?: trabalh(?:ei|ou)| tive| teve)?(?: nao)?"
+                         r"(?:$| (?:so|sempre|eu so|eu sempre|moca|senhora?)\b(?!.*(?:registr|carteira|clt|fichad|empresa|firma|\d)))")
+_PARENTE_DE_QUEM_FALA = (r"(?:esposa|esposo|marido|mulher|companheir[oa]|filh[oa]s?|pai|mae|irma|irmao|sogr[oa]|cunhad[oa])")
+# "Não" sozinho só responde a pergunta de sim ou não; "nunca", também a "quando foi a última vez?".
+_SE_JA_TEVE_CARTEIRA = re.compile(r"\b(?:ja (?:teve|trabalhou|foi)|chegou a (?:trabalhar|ter))\b.{0,60}"
+                                  r"\b(?:carteira|registrad\w*)\b")
+_OUTRA_PERGUNTA_DA_CARTEIRA = re.compile(r"\bseguro desemprego\b|\bparcelas do governo\b|\b(?:10|dez) anos\b|"
+                                         r"\bdepois do acidente\b")
+# O documento ("não tenho a carteira aqui", "perdi") não é o vínculo.
+_SEM_CARTEIRA_NA_RESPOSTA = re.compile(
+    r"\bnao (?:tinha|tive|tenho|era|estava)\b(?!.{0,15}\b(?:a|as|minha|essa|esta) (?:\w+ )?carteira\b(?! assinada))"
+    rf"(?!.*\b(?:perdi|aqui|comigo|em maos|nao (?:me )?lembro|carteira de trabalho (?:mais|agora))\b).{{0,15}}\b{_REGISTRO}")
 _PERGUNTA_CARTEIRA_ANTES = re.compile(r"\b(?:ultima vez|ultimo emprego|ja (?:teve|trabalhou)|chegou a trabalhar)\b.{0,60}"
                                       r"\bcarteira\b")
 _PERGUNTA_DE_SAIDA_OU_SEGURO = re.compile(r"\bseguro desemprego\b|\bparcelas do governo\b|\b(?:depois d[ae]ssa|quando)"
@@ -15387,24 +15889,64 @@ LINHA_SEM_CARTEIRA_ANTES = (
     "carteira antes, desqualifica pelo roteiro.")
 
 
-def _sem_carteira_antes(entrada: Entrada, saida: Saida) -> bool:
-    """Grava ou tira a marca de quem nunca teve carteira antes do acidente; True enquanto vale."""
-    fatos = saida.fatos_depois
-    teve = str(fatos.get("ja_foi_clt") or "") == "sim" or str(fatos.get("vinculo_na_data") or "") == "clt"
-    marcada = bool(fatos.get(MARCA_SEM_CARTEIRA_ANTES))
-    if teve:
-        if marcada:
-            _gravar_controle(saida, MARCA_SEM_CARTEIRA_ANTES, False)
-        return False
-    if marcada:
-        return True
-    novas = normalizar_texto(" ".join(entrada.novas))
-    pergunta = normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico)))
-    if (str(fatos.get("ja_foi_clt") or "") == "nao" or _NUNCA_CARTEIRA.search(novas)
-            or (_PERGUNTA_CARTEIRA_ANTES.search(pergunta) and _SEM_CARTEIRA_NA_RESPOSTA.search(novas))):
-        _gravar_controle(saida, MARCA_SEM_CARTEIRA_ANTES, True)
+def _tem_saida_antes_do_acidente(fatos: dict[str, Any]) -> bool:
+    """A ficha tem uma saída de emprego antes do acidente: houve carteira, e quem decide é a conta das datas."""
+    return not _saida_depois_do_acidente(fatos) and (
+        fatos.get("demissao_ano") not in (None, "") or fatos.get("demissao_meses_antes_do_acidente") not in (None, "")
+        or str(fatos.get("demissao_ha_muitos_anos") or "") == "sim")
+
+
+def _disse_que_nunca_teve(fala: str, pergunta: str) -> bool:
+    """"Nunca tive carteira" do próprio caso. "Saí em janeiro, depois nunca trabalhei de carteira" e "minha esposa nunca
+    trabalhou de carteira, eu que sustento" não são."""
+    for achado in _NUNCA_CARTEIRA.finditer(fala):
+        antes, depois = fala[:achado.start()], fala[achado.end():]
+        if re.search(r"\b(?:depois|desde)\b(?: \w+){0,6} ?$", antes) \
+                or re.match(r" ?(?:mais\b|depois (?:d|que)|desde\b|depois$)", depois):
+            continue
+        parente = re.search(rf"\b({_PARENTE_DE_QUEM_FALA})(?: \w+){{0,2}} ?$", antes)
+        if parente and re.match(r"nunca (?:trabalhou|teve|foi|assinou|era|tinha)", achado.group()) \
+                and not re.search(rf"\b(?:ele|ela|dele|dela|{parente.group(1)})\b", pergunta):
+            continue
         return True
     return False
+
+
+def _sem_carteira_antes(entrada: Entrada, saida: Saida) -> bool:
+    """Grava ou tira a marca de quem nunca teve carteira antes do acidente; True enquanto vale."""
+    from app.cerebro import resposta_curta
+
+    fatos = saida.fatos_depois
+    teve = str(fatos.get("ja_foi_clt") or "") == "sim" or str(fatos.get("vinculo_na_data") or "") == "clt" \
+        or _tem_saida_antes_do_acidente(fatos)
+    marcada = bool(fatos.get(MARCA_SEM_CARTEIRA_ANTES))
+    if teve:
+        for marca in (MARCA_SEM_CARTEIRA_ANTES, MARCA_NUNCA_TEVE_CARTEIRA):
+            if fatos.get(marca):
+                _gravar_controle(saida, marca, False)
+        return False
+    if marcada and fatos.get(MARCA_NUNCA_TEVE_CARTEIRA):
+        return True
+    novas = " ".join(_so_a_fala_do_lead(t) for t in entrada.novas or []).strip()
+    pergunta = normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico)))
+    inteira = ultima = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico))
+    depois_da_saida = bool(resposta_curta.DEPOIS_DA_SAIDA.search(ultima))
+    if depois_da_saida:
+        ultima = pergunta = ""                    # "trabalhou registrado em outro lugar depois?" + "Não": teve antes
+    elif _OUTRA_PERGUNTA_DA_CARTEIRA.search(ultima):
+        ultima = ""                               # "mais de 10 anos de carteira?" + "Não" não é "nunca teve"
+    sim_ou_nao = bool(_SE_JA_TEVE_CARTEIRA.search(ultima))
+    sem_carteira = bool(_SEM_CARTEIRA_NA_RESPOSTA.search(novas))
+    nunca = (str(fatos.get("ja_foi_clt") or "") == "nao"
+             or (not depois_da_saida and _disse_que_nunca_teve(novas, inteira))
+             or (sim_ou_nao and (novas in ("nao", "nunca", "nao nunca") or sem_carteira))
+             or (bool(_PERGUNTA_CARTEIRA_ANTES.search(ultima) or sim_ou_nao) and bool(_NUNCA_SECO.match(novas))))
+    if nunca or (_PERGUNTA_CARTEIRA_ANTES.search(pergunta) and sem_carteira):
+        _gravar_controle(saida, MARCA_SEM_CARTEIRA_ANTES, True)
+        if nunca:
+            _gravar_controle(saida, MARCA_NUNCA_TEVE_CARTEIRA, True)
+        return True
+    return marcada
 
 
 # 10/12 (lead real, lead A): à pergunta do nome, o lead encaminhou de uma vez 8 laudos, o aviso da perícia e o áudio da
