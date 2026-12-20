@@ -47,14 +47,15 @@ export function TelaConfiguracoes() {
   const [novo, setNovo] = useState<{ email: string; nome: string; papel: string } | null>(null);
   const [senha, setSenha] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (dados) setForm({ nome: dados.nome, honorarios: dados.config.honorarios ?? "", horario_inicio: dados.config.horario_inicio ?? 8,
-      horario_fim: dados.config.horario_fim ?? 18, horario_dias: dados.config.horario_dias ?? [0, 1, 2, 3, 4], modo_ia_horario: dados.config.modo_ia_horario ?? "sempre",
-      etiquetas_por_produto: dados.config.etiquetas_por_produto ?? {}, dominio_helena: dados.config.dominio_helena ?? "" });
-  }, [dados]);
+  const preencher = (d: Escritorio) => setForm({ nome: d.nome, honorarios: d.config.honorarios ?? "", horario_inicio: d.config.horario_inicio ?? 8,
+    horario_fim: d.config.horario_fim ?? 18, horario_dias: d.config.horario_dias ?? [0, 1, 2, 3, 4], modo_ia_horario: d.config.modo_ia_horario ?? "sempre",
+    etiquetas_por_produto: d.config.etiquetas_por_produto ?? {}, dominio_helena: d.config.dominio_helena ?? "" });
+  // Só ao abrir (ou trocar de conta) e depois de salvar: ligar a IA ou convidar alguém relê os dados e apagava o que estava
+  // sendo digitado no formulário.
+  useEffect(() => { if (dados) preencher(dados); }, [dados?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!dados) return <Carregando erro={erro} />;
 
-  const salvar = () => executar(async () => { await enviar("/escritorio", form, "PATCH"); await recarregar(); }, "Escritório salvo.");
+  const salvar = () => executar(async () => { preencher(await enviar<Escritorio>("/escritorio", form, "PATCH")); await recarregar(); }, "Escritório salvo.");
   const alternarIa = (desligar: boolean) => executar(async () => { await enviar("/escritorio", { ia_desligada: desligar }, "PATCH"); await recarregar(); },
     desligar ? "IA desligada em todo o escritório." : "IA religada.");
 
