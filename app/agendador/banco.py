@@ -519,8 +519,8 @@ class RepoAgendador:
         if not telefone and not id_contato:
             return []
         return _lista(await self.pool.fetch(
-            """select id::text, nome_sequencia, id_sessao_helena, id_contato_helena, telefone, etiqueta, etiqueta_posta,
-                      parar_ao_responder, situacao, greatest(iniciada_em, retomada_em) as iniciada_em,
+            """select id::text, id_sequencia::text, nome_sequencia, id_sessao_helena, id_contato_helena, telefone, etiqueta,
+                      etiqueta_posta, parar_ao_responder, situacao, greatest(iniciada_em, retomada_em) as iniciada_em,
                       (select min(x.enviada_em) from agentesia_agendador_itens x where x.id_execucao = e.id
                           and x.enviada_em >= greatest(e.iniciada_em, e.retomada_em)) as marco_resposta
                  from agentesia_agendador_execucoes e

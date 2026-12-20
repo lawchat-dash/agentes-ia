@@ -242,7 +242,9 @@ class Agendador:
             raise regras.ErroAgenda("Esta sequência é para número " + ("oficial" if sequencia["tipo_canal"] == "oficial"
                                     else "comum (não oficial)") + "; o contato está em outro tipo de número.")
         ativas = await self.repo.execucoes_ativas_do_contato(escritorio["id"], destino["telefone"], None, com_pausadas=True)
-        mesma = next((e for e in ativas if e["nome_sequencia"] == sequencia["nome"]), None)
+        # pelo id também: renomeada com o contato dentro, o nome guardado na execução é o antigo
+        mesma = next((e for e in ativas if e.get("id_sequencia") == sequencia["id"]
+                      or e["nome_sequencia"] == sequencia["nome"]), None)
         if mesma:
             raise regras.ErroAgenda(f"Este contato já está na sequência “{sequencia['nome']}”"
                                     + (" (pausada). Use Reativar sequência, ou tire o contato antes."

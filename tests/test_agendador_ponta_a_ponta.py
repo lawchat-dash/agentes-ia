@@ -397,3 +397,13 @@ async def test_etiqueta_fica_enquanto_outra_sequencia_pausada_usa(mundo):
     assert not tirou()
     assert (await c.post("/api/cancelar-sequencia", json={**ids, "id_execucao": a["id_execucao"]})).json()["ok"]
     assert tirou()
+
+
+async def test_sequencia_renomeada_nao_entra_duas_vezes_no_mesmo_contato(mundo):
+    """20/12: a trava comparava só o nome; renomeada, o contato entrava de novo e recebia tudo em dobro."""
+    pool, esc = mundo["pool"], mundo["esc"]
+    ids, r = await _sequencia(mundo, "Retomada")
+    await pool.execute("update agentesia_agendador_sequencias set nome = 'Retomada 2' where id = $1::uuid", r["id"])
+    de_novo = await mundo["cliente"].post("/api/agendar-sequencia", json={**ids, "id_sequencia": r["id"]})
+    assert de_novo.status_code == 400 and "já está na sequência" in de_novo.json()["erro"]
+    assert len(await _situacoes(pool, esc, "5511988887777")) == 3
