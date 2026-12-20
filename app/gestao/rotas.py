@@ -2054,6 +2054,12 @@ async def ativar_agente(id_agente: str, dados: Ativacao, pedido: Request, ctx: C
     if dados.modo:
         campos["modo"] = dados.modo
     await repo.alterar_agente(ctx.escritorio(), id_agente, campos)
+    # Meus agentes mostra a situação do produto ativado: ligar ou pausar pela tela Ativação deixava o cartão "Ativo" com a
+    # IA parada (ou "Pausado" com ela atendendo). O botão de lá (produtos.mudar_status) já grava nos dois.
+    await repo.pool.execute(
+        """update agentesia_produtos_ativados set status = $3
+           where id_agente = $1::uuid and id_escritorio = $2::uuid and excluido_em is null""",
+        id_agente, ctx.escritorio(), dados.situacao)
     acao = "pausou" if dados.situacao == "pausado" else ("ativou_producao" if dados.modo == "producao" else "ativou")
     await repo.registrar_alteracao(id_usuario=ctx.id_usuario, id_escritorio=ctx.escritorio(), tabela="agentesia_agentes",
                                    id_registro=id_agente, acao=acao,
