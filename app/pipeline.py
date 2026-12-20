@@ -292,6 +292,8 @@ class Atendimento:
         if not linha:
             return {"feito": "ignorado", "motivo": "status_ja_registrado"}
         id_lead = str(linha.get("id_lead") or "") or None
+        if (repetir := getattr(self.repo, "repetir_midia", None)) and await repetir(escritorio.id, linha):
+            return {"feito": "status", "motivo": "midia_reenviada", "id_lead": id_lead}    # falhou de novo: aí avisa
         await self.repo.gravar_eventos(id_escritorio=escritorio.id, id_lead=id_lead, id_turno=linha.get("id_turno"), eventos=[{
             "tipo": "envio_falhou", "gravidade": "erro", "responsavel": "provedor",
             "descricao": f"O WhatsApp não entregou uma parte da resposta da IA ({motivo}).",

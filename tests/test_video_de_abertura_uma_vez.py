@@ -1,4 +1,5 @@
-"""20/12: o vídeo de abertura saía de novo depois de um reinício do servidor. Na dúvida se saiu, não repete.
+"""20/12: o vídeo de abertura saía de novo depois de um reinício do servidor. Na dúvida se saiu, não repete. E o que o
+WhatsApp confirmou que não entregou vai mais uma vez, uma só.
 
 Só roda com AGENTESIA_TESTE_PG_URL (node db/testes/servidor_local.mjs PORTA)."""
 from __future__ import annotations
@@ -6,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+import httpx
 import pytest
 
 from app.banco.tipos import Agente, Escritorio
@@ -135,3 +137,67 @@ async def test_parte_pulada_antes_do_reinicio_nao_repete_a_que_ja_saiu(fila):  #
     for _ in range(2):
         await executor.rodar_uma_vez()
     assert _mandadas(pedidos) == [PARTES[2]["texto"]]
+
+
+# ------------------------------------------------------------------ falha confirmada: mais uma vez, e só uma
+async def _video_que_nao_chega(pool, b, status_do_segundo, *, envio_do_segundo=200):
+    """O 1º vídeo saiu e a Helena diz FAILED; `status_do_segundo` é a entrega do reenviado. Devolve os vídeos reenviados."""
+    await _envia(pool, b, Helena())
+    primeiro = await pool.fetchval("select id_externo from agentesia_mensagens where id_lead = $1 and url_midia = $2", b["lead"], VIDEO)
+
+    def rede(pedido):
+        caminho = pedido.url.path
+        if caminho.endswith("/status"):
+            falhou = f"/{primeiro}/" in caminho or ("/segundo-" in caminho and status_do_segundo == "FAILED")
+            return httpx.Response(200, json={"status": "FAILED", "failureReason": "mídia"} if falhou else {"status": "DELIVERED"})
+        if caminho.endswith("/message"):
+            return httpx.Response(envio_do_segundo, json={"id": f"segundo-{b['lead']}"})
+        return httpx.Response(200, json={})
+    executor, pedidos = _executor(pool, rede)
+    for _ in range(6):
+        await pool.execute("update agentesia_acoes set proxima_em = now() where id_lead = $1 and situacao = 'pendente'", b["lead"])
+        await executor.rodar_uma_vez()
+    return _mandadas(pedidos)
+
+
+async def _avisos(pool, b):
+    return (await pool.fetchval("select count(*) from agentesia_eventos where id_lead = $1 and tipo = 'envio_falhou'", b["lead"]),
+            await pool.fetchval("select count(*) from agentesia_acoes where id_lead = $1 and tipo = 'nota' "
+                                "and chave_unica like '%:problema:envio_falhou:%'", b["lead"]))
+
+
+async def test_video_nao_entregue_vai_mais_uma_vez_e_chega(fila):  # noqa: F811
+    pool, b, _por, _ver = fila
+    assert await _video_que_nao_chega(pool, b, "DELIVERED") == [VIDEO]
+    assert await _avisos(pool, b) == (0, 0)                                 # chegou: nada para a equipe fazer
+    assert await pool.fetchval("select count(*) from agentesia_mensagens where id_lead = $1 and url_midia = $2 and situacao_envio = 'enviada'",
+                               b["lead"], VIDEO) == 1
+
+
+@pytest.mark.parametrize("envio", [200, 500])
+async def test_video_que_falha_de_novo_para_e_avisa(fila, envio):  # noqa: F811
+    pool, b, _por, _ver = fila
+    assert len(await _video_que_nao_chega(pool, b, "FAILED", envio_do_segundo=envio)) == 1       # nunca uma 3ª vez
+    assert await _avisos(pool, b) == (1, 1)
+
+
+async def test_video_nao_entregue_com_a_equipe_na_conversa_so_avisa(fila):  # noqa: F811
+    pool, b, _por, _ver = fila
+    await pool.execute("update agentesia_leads set estado = 'pausado' where id = $1", b["lead"])
+    repo_linha = {"url_midia": VIDEO, "id_turno": None, "id_lead": b["lead"]}
+    from app.banco.postgres import RepositorioPostgres
+    repo = RepositorioPostgres(pool)
+    repo_linha["id_turno"] = await repo.abrir_turno(lead=await repo.lead(str(b["lead"])), modo="producao", etapa_antes=None)
+    assert not await repo.repetir_midia(str(b["esc"]), repo_linha)
+
+
+async def test_aviso_de_falha_pelo_webhook_tambem_manda_mais_uma_vez(fila):  # noqa: F811
+    from types import SimpleNamespace
+    pool, b, _por, _ver = fila
+    repo, _ = await _envia(pool, b, Helena())
+    id_externo = await pool.fetchval("select id_externo from agentesia_mensagens where id_lead = $1 and url_midia = $2", b["lead"], VIDEO)
+    evento = SimpleNamespace(id_externo=id_externo, motivo=None, bruto={"content": {"status": "FAILED", "companyId": ""}})
+    feito = await Atendimento(repo, None, None, None)._status_de_envio(evento, str(b["esc"]))
+    assert feito["motivo"] == "midia_reenviada" and await _avisos(pool, b) == (0, 0)
+    dados = await pool.fetchval("select dados from agentesia_acoes where id_lead = $1 and tipo = 'enviar_mensagem'", b["lead"])
+    assert (json.loads(dados) if isinstance(dados, str) else dados)["url_arquivo"] == VIDEO
