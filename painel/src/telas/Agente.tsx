@@ -213,7 +213,7 @@ function AbaGeral({ agente, aoSalvar }: { agente: Agente; aoSalvar: (a: Agente) 
   const salvar = async () => {
     const ok = await executar(async () => {
       aoSalvar(await enviar<Agente>(`/agentes/${agente.id}`, {
-        ...form, numeros_teste: form.numeros_teste.split(/[\n,;]/).map((n) => n.trim()).filter(Boolean),
+        ...form, id_canal: form.id_canal || null, numeros_teste: form.numeros_teste.split(/[\n,;]/).map((n) => n.trim()).filter(Boolean),
       }, "PATCH"));
       return true;
     }, "Agente salvo.");
@@ -297,7 +297,9 @@ function AbaGeral({ agente, aoSalvar }: { agente: Agente; aoSalvar: (a: Agente) 
             {cabeca(pNumero, botaoSalvar)}
             <div className="form">
               <label className="field"><span className="lbl">Número de WhatsApp</span>
-                <select value={form.id_canal} onChange={(e) => setForm({ ...form, id_canal: e.target.value })}>
+                <select value={form.id_canal ?? ""} onChange={(e) => setForm({ ...form, id_canal: e.target.value })}>
+                  {/* Agente sem número: sem esta linha o 1º número livre parecia escolhido e o Salvar ficava apagado. */}
+                  {!agente.id_canal && <option value="">Escolha o número…</option>}
                   {(canais.dados?.canais ?? []).filter((c) => c.ativo && (!c.id_agente || c.id_agente === agente.id)).map((c) =>
                     <option key={c.id} value={c.id}>{formatarTelefone(c.numero_normalizado)}</option>)}
                 </select>

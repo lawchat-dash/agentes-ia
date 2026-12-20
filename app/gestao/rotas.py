@@ -1873,6 +1873,7 @@ async def alterar_agente(id_agente: str, dados: AlterarAgente, pedido: Request,
         raise HTTPException(404, "Agente não encontrado.")
     campos: dict[str, Any] = {}
     modelo_novo: str | None = None
+    numero_novo: str | None = None
     config = dict(antes.get("config") or {})
     if dados.nome is not None:
         campos["nome"] = dados.nome.strip()
@@ -1919,9 +1920,16 @@ async def alterar_agente(id_agente: str, dados: AlterarAgente, pedido: Request,
         if not canal or not canal["ativo"] or canal["id_agente"]:
             raise HTTPException(400, "Este número não está livre.")
         campos["id_canal"] = dados.id_canal
+        numero_novo = canal["numero_normalizado"]
     if config != (antes.get("config") or {}):
         campos["config"] = config
     await repo.alterar_agente(ctx.escritorio(), id_agente, campos)
+    if numero_novo:
+        # O cartão de Meus agentes e o Editar mostram o número gravado no produto: ele acompanha a troca feita aqui.
+        await repo.pool.execute(
+            """update agentesia_produtos_ativados set numero_ia = $3
+               where id_agente = $1::uuid and id_escritorio = $2::uuid and excluido_em is null""",
+            id_agente, ctx.escritorio(), numero_novo)
     if modelo_novo:
         # O motor usa o modelo gravado em cada etapa antes do modelo do agente: sem isto a tela mostrava o modelo novo e a
         # IA seguia respondendo com o antigo.

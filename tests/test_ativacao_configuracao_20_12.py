@@ -52,3 +52,22 @@ async def test_trocar_o_modelo_na_ativacao_chega_nas_etapas(ambiente):  # noqa: 
     # Trocar de verdade: o que o motor lê (a etapa) muda junto.
     assert (await cliente.patch(f"/api/agentes/{id_agente}", headers=h, json={"modelo": "gpt-4.1-mini"})).status_code == 200
     assert set((await etapas()).values()) == {"gpt-4.1-mini"}
+
+
+async def test_numero_trocado_na_ativacao_aparece_no_produto(ambiente):  # noqa: F811
+    cliente, _pool, _esc, h, zapi, oficial, id_produto, _agentes, id_agente = await _ativado(ambiente, "Número")
+    r = await cliente.patch(f"/api/agentes/{id_agente}", headers=h, json={"id_canal": oficial["id"]})
+    assert r.status_code == 200, r.text
+    assert (await cliente.get(f"/api/produtos-ativados/{id_produto}", headers=h)).json()["numero_ia"] == oficial["numero"]
+    assert await _disponivel(cliente, h, zapi) and not await _disponivel(cliente, h, oficial)
+
+
+async def test_agente_sem_numero_diz_que_falta_escolher(ambiente):  # noqa: F811
+    cliente, _simulada, email_admin, banco = ambiente
+    await _entrar(cliente, email_admin, "senha-admin-123")
+    _esc, h, _zapi, _oficial = await _escritorio(cliente, banco._pool, "Sem número", "token-bom-" + uuid.uuid4().hex[:8])
+    id_produto, agentes = await _produto(cliente, h, "Sem número")
+    ativado = await cliente.post(f"/api/produtos-ativados/{id_produto}/ativar", headers=h, json={"nome": "Júlia", "agentes": agentes, "usar_contrato": False})
+    assert ativado.status_code == 200, ativado.text
+    r = await cliente.post(f"/api/agentes/{ativado.json()['id_agente']}/ativacao", headers=h, json={"situacao": "ativo", "modo": "producao"})
+    assert r.status_code == 409 and "sem número" in r.json()["detail"]
