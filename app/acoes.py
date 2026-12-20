@@ -1159,6 +1159,7 @@ class Executor:
         chave_base = f"{lead['id']}:contrato:{dados.get('hash', '')[:16]}"
         if dados.get("_id_acao") is not None and await servico.geracao_obsoleta(self._pool, dados["_id_acao"]):
             # Voltou tarde (esperava nova tentativa) e o lead já corrigiu um dado: o pedido mais novo vale.
+            await self._etapa_da_geracao_que_caiu(contexto, lead, dados)
             return {"situacao": "obsoleta", "motivo": "há um pedido de contrato mais novo para este lead"}
         modelo = self._modelo_do_contrato(config, str(lead.get("id_agente") or ""))
         if zapsign is None or modelo is None:
@@ -1263,9 +1264,7 @@ class Executor:
         moveu = await servico.mover_lead_para_etapa(self._pool, str(lead["id"]), "assinatura")
         if not moveu and moveu_de is not None and lead.get("etapa") == "assinatura":
             moveu, lead = True, {**lead, "etapa": moveu_de or None}
-        if moveu and not (moveu_de is not None and await self._pool.fetchval(
-                """select exists (select 1 from agentesia_eventos where id_lead = $1::uuid and tipo = 'etapa_trocada'
-                                  and detalhe->>'motivo' = $2)""", str(lead["id"]), motivo)):
+        if moveu and not (moveu_de is not None and await self._troca_registrada(lead, motivo)):
             await self._etapa_trocada(contexto, lead, "assinatura", motivo)
         await self._disparar(contexto, lead, ["contrato_gerado"] + (["etapa:assinatura"] if moveu else []), f"contrato-v{reserva.versao}")
         lembretes = config.get("lembretes") or {"ativo": True, "horas": [2, 24, 72]}
@@ -1274,6 +1273,25 @@ class Executor:
                 await self._enfileirar(contexto, "lembrar_assinatura", f"{chave_versao}:lembrete:{horas}",
                                        {"id_contrato": reserva.id_contrato}, minutos=float(horas) * 60)
         return {"situacao": "gerado", "versao": reserva.versao, "link": link}
+
+    async def _troca_registrada(self, lead: dict[str, Any], motivo: str) -> bool:
+        return bool(await self._pool.fetchval(
+            """select exists (select 1 from agentesia_eventos where id_lead = $1::uuid and tipo = 'etapa_trocada'
+                              and detalhe->>'motivo' = $2)""", str(lead["id"]), motivo))
+
+    async def _etapa_da_geracao_que_caiu(self, contexto: dict[str, Any], lead: dict[str, Any], dados: dict[str, Any]) -> None:
+        """Geração que moveu o lead, caiu e ficou obsoleta (o lead corrigiu um dado): a ação nova já o encontra em
+        'assinatura' e não dispara a etapa. O que faltou dela sai daqui; as chaves são as da versão que moveu."""
+        if dados.get("moveu_de") is None or lead.get("etapa") != "assinatura":
+            return
+        versao = await self._pool.fetchval("select versao from agentesia_contratos where id_acao = $1::uuid order by versao desc limit 1",
+                                           str(dados["_id_acao"]))
+        if versao is None:
+            return
+        motivo = f"contrato gerado (versão {versao})"
+        if not await self._troca_registrada(lead, motivo):
+            await self._etapa_trocada(contexto, {**lead, "etapa": dados["moveu_de"] or None}, "assinatura", motivo)
+        await self._disparar(contexto, lead, ["etapa:assinatura"], f"contrato-v{versao}")
 
     async def _so_mudou_o_contato(self, contexto: dict[str, Any], lead: dict[str, Any], zapsign: ZapSign,
                                   config: dict[str, Any], valido: dict[str, str], hash_dados: str,
