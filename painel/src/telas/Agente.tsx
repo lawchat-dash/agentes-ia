@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent as TeclaReact, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, CircleDashed, FileText, Lock, Pause, Play, Plus, RotateCcw, Save, Send, Trash2, Unlock, Upload, Wrench, XCircle } from "lucide-react";
-import { api, enviar, formatarTelefone, quando, type Agente, type Canal, type Definicao, type PassoAtivacao, type Preparacao } from "../api";
+import { api, enviar, formatarTelefone, quando, type Agente, type Canal, type Definicao, type ItemBase, type PassoAtivacao, type Preparacao } from "../api";
 import { Alerta, Cabecalho, Carregando, Painel, Situacao, Vazio, useAcao, useCarregar, useConfirmar } from "../componentes/ui";
 import { useSessao } from "../sessao";
 import { EditorDefinicao } from "./EditorDefinicao";
@@ -395,9 +395,9 @@ function AbaConhecimento({ agente, aoSalvar }: { agente: Agente; aoSalvar: (a: A
   // Os limites da busca (teto_documentos...) vão junto: o PATCH troca o bloco de conhecimento inteiro.
   const salvar = () => executar(async () => aoSalvar(await enviar<Agente>(`/agentes/${agente.id}`,
     { conhecimento: { ...base, faq, objecoes, dados_escritorio: dados } }, "PATCH")), "Conhecimento salvo. Vale a partir da próxima mensagem.");
-  const recarregarAgente = () => executar(async () => {
-    const novo = await api<Agente>(`/agentes/${agente.id}`);
-    setFaq(novo.conhecimento?.faq ?? []); aoSalvar(novo);
+  // Entra no fim da lista da tela: trocar pela do servidor apagava as perguntas escritas e ainda não salvas.
+  const virouFaq = (item: ItemBase) => executar(async () => {
+    setFaq((f) => [...f, item]); aoSalvar(await api<Agente>(`/agentes/${agente.id}`));
   });
   return (
     <div className="stack">
@@ -414,7 +414,7 @@ function AbaConhecimento({ agente, aoSalvar }: { agente: Agente; aoSalvar: (a: A
       <Painel titulo="Dados do escritório">
         <textarea className="inp" rows={6} aria-label="Dados do escritório" value={dados} onChange={(e) => setDados(e.target.value)} placeholder="Endereço, horário, advogados, OAB…" />
       </Painel>
-      <PerguntasSemResposta agente={agente} aoVirarFaq={recarregarAgente} />
+      <PerguntasSemResposta agente={agente} aoVirarFaq={virouFaq} />
       <Documentos agente={agente} />
     </div>
   );
