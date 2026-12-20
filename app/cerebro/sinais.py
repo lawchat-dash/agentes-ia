@@ -49,7 +49,10 @@ ORIENTACAO_SEM_PAUSA = {
     "atendimento_presencial": ("O lead quer atendimento presencial: acolha e mostre a vantagem de seguir por aqui (é mais "
                                "rápido, sem fila nem deslocamento, e a gente conduz tudo por mensagem, do começo ao fim), "
                                "mande o que houver nos DADOS DO ESCRITÓRIO (endereço, OAB) para ele ver que somos reais e "
-                               "siga a etapa. Não prometa visita nem chamar a equipe."),
+                               # 20/12 (Paloma 6e958e08): "sem ver vocês, sem condição" e na mesma resposta os honorários.
+                               "termine perguntando se ele topa seguir por aqui. Nesta resposta trate só disso: não mande "
+                               "áudio nem explicação da próxima etapa e não peça dado. Não prometa visita nem chamar a "
+                               "equipe."),
     # Pediu áudio e o produto tem o áudio gravado da objeção "Pede áudio": a IA manda esse áudio e segue (sem pausar).
     "quer_audio": ("O lead pediu áudio: mande, sem texto antes, o link de áudio da objeção sobre pedido de áudio (se ainda "
                    "não estiver no histórico) e, na mesma resposta, siga a etapa. Nesta conversa, sempre que a etapa tiver "
@@ -58,8 +61,9 @@ ORIENTACAO_SEM_PAUSA = {
     # queixas do mesmo campo que não preenchia e 4 respostas iguais.
     "dificuldade_assinatura": ("O lead não está conseguindo assinar: explique o passo a passo em frases curtas (abrir o "
                                "link, conferir os dados, assinar com o dedo na tela e tocar em finalizar) e, se ele "
-                               "pedir, mande o link de novo. Se ele já tentou com a sua orientação e continua "
-                               "travado, marque notificacao analise_humana."),
+                               "pedir, mande o link de novo. Se ele desistiu por achar difícil, acolha e ofereça ajuda uma "
+                               "vez, passo a passo por aqui ou com alguém da família; se ele repetir que não quer, respeite. "
+                               "Se ele já tentou com a sua orientação e continua travado, marque notificacao analise_humana."),
     "muitas_objecoes": ("O lead está resistente: responda a dúvida com calma, em 1 ou 2 frases, sem pressionar, e siga o "
                         "roteiro da etapa, sem prometer retorno da equipe."),
 }
@@ -98,6 +102,11 @@ def ordenar(sinais: list[str]) -> list[str]:
     return [s for s in PRIORIDADE if s in unicos] + [s for s in unicos if s not in PRIORIDADE]
 
 
+# 20/12 (Paloma c51f6233, "pedir a conversão para B92"): o Desqualificado não tem a ferramenta de notificação e o pedido de
+# outro benefício sumia sem a equipe saber. É o único sinal que vale lá.
+NO_DESQUALIFICADO = ("outro_beneficio",)
+
+
 def do_papel(sinais: tuple[str, ...], ferramentas: dict[str, Any]) -> tuple[str, ...]:
     """Sinais que um papel do catálogo pode disparar: nenhum sem a ferramenta de notificação; os do contrato só no papel
     com a ação zapsign (contratos, assinatura)."""
@@ -122,7 +131,7 @@ DESCRICAO_DOS_SINAIS = {
                     "\"letra miúda\", \"tenho catarata e não consigo ler\", \"pouco sei ler\", \"demoro muito pra ler\", "
                     "\"quem lê pra mim é meu filho\", \"só ouço no viva voz\", \"mal sei ler\", \"leio muito mal\", \"só sei "
                     "assinar meu nome\", \"não conheço as letras\", \"não entendo o que tá escrito\", \"minha neta que lê "
-                    "pra mim\"; \"nunca fui à escola\" ou \"não tive estudo\" só junto de pedir áudio ou dizer que não lê). NÃO é: \"não li ainda\", \"não entendi\", \"não consigo ler agora\" (está ocupado, "
+                    "pra mim\", \"estou sem óculos e não consigo ler\", \"se não mandar áudio eu não respondo\"; \"nunca fui à escola\" ou \"não tive estudo\" só junto de pedir áudio ou dizer que não lê). NÃO é: \"não li ainda\", \"não entendi\", \"não consigo ler agora\" (está ocupado, "
                     "dirigindo), arquivo que não abriu; OUTRA pessoa que não sabe ler (\"meu filho ainda não sabe ler\", "
                     "\"minha mãe é analfabeta\", \"o laudo diz que ele não lê\"): isso é fato do caso, não marque.",
     # BPC P09 (conversas reais): troca de número, boleto de honorários e "vocês ficaram de ver" eram de cliente antigo
@@ -141,9 +150,12 @@ DESCRICAO_DOS_SINAIS = {
                        "ou benefício, nem contar que recebe ou recebeu outro, nem a frase pronta do anúncio (\"Quero "
                        "falar com um especialista em X\", com ou sem código), sozinha; vale o que o lead contar depois; "
                        "nem chamar o BPC de aposentadoria, auxílio, pensão, loas ou BSP ao falar de criança ou PcD que "
-                       "nunca trabalhou (\"aposentar meu filho\", \"auxílio do autista\").",
+                       "nunca trabalhou (\"aposentar meu filho\", \"auxílio do autista\"). Também conta: pedir a revisão ou a "
+                       "conversão de outro benefício que já recebe (\"converter o B32 em B92\") e, já recusado neste, "
+                       "perguntar se tem direito a outro.",
     "dificuldade_assinatura": "problema no ato de assinar (\"link não abre\", \"não consigo assinar\", \"deu erro na "
-                              "assinatura\", a tela não deixa preencher um campo). NÃO é: dúvida geral sobre o contrato.",
+                              "assinatura\", a tela não deixa preencher um campo), inclusive quem desiste porque achou "
+                              "difícil (\"é muito difícil, cancela\"). NÃO é: dúvida geral sobre o contrato.",
     "muitas_objecoes": "resistência repetida 3 ou mais vezes que trava o avanço (inclui a mesma pergunta repetida 3 ou "
                        "mais vezes depois de respondida). NÃO é: uma objeção ou dúvida isolada; reclamar que a atendente "
                        "repetiu a pergunta (\"já te falei\", \"já respondi\", \"como eu disse\") NÃO é objeção.",
@@ -207,7 +219,8 @@ def partes_do_auditor(beneficio: str | None = None) -> dict[str, tuple[str, str,
     traz um exemplo fixo de auxílio-acidente). Sem benefício conhecido, só vale o que o histórico deixar claro."""
     if beneficio:
         valido = (f"benefício em conversa: {beneficio}. O lead pede um benefício DIFERENTE desse (outro nome de benefício "
-                  "do INSS, não o mesmo com outro nome); diz que quer outro")
+                  "do INSS, não o mesmo com outro nome); diz que quer outro; pede a revisão ou conversão de outro benefício que "
+                  "já recebe; já recusado neste, pergunta se tem direito a outro")
     else:
         valido = ("o benefício em conversa não veio do sistema: só vale quando o histórico deixa claro qual benefício era "
                   "tratado e o lead pede um DIFERENTE dele; diz que quer outro. Sem isso claro, é inválido")

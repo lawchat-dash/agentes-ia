@@ -516,8 +516,9 @@ _PEDIDOS_DE_PARAR = [re.compile(p) for p in (
     r"\bnao quero (mais|receber)\b",
     r"\bquero sair\b",
     r"\b(sair|saia|saiam) (da|dessa|desta) lista\b",
-    r"\b(tira|tire|tirar|remove|remova|remover|exclui|exclua|excluir)\b.{0,25}\b(lista|numero|contato|cadastro|daqui)\b",
+    r"\b(tira|tire|tirar|remove|remova|remover|exclui|exclua|excluir|apaga|apague|apagar)\b.{0,25}\b(lista|numero|contato|cadastro|daqui)\b",
     r"\bdescadastr",
+    r"\bme deix\w+ em paz\b",
     r"\bnao (me )?(incomode|incomodem|perturbe|perturbem)\b",
     # BPC P18 / Autismo P38 (conversas reais): recusa, engano e "não preciso mais" seguiam recebendo lembrete.
     r"\bpode cancelar\b",
@@ -530,9 +531,72 @@ _PEDIDOS_DE_PARAR = [re.compile(p) for p in (
 )]
 
 
+# 20/12 (Sousa & Costa 6d9055fb): "Por favor não me incômoda no meu final de semana" foi lido como parar de vez e o lead, que
+# tinha marcado segunda-feira, foi encerrado. Sossego por um período é adiamento; com "mais", "nunca", "não quero", é parar.
+_PERIODO_DE_SOSSEGO = r"(?:(?:fim|final|finais) de semana|hoje|sabado|domingo|feriado)\b(?! (?:em dia|passad))"
+# Só pedido: "a dor não me incomoda hoje", "o INSS não me liga hoje" e "não me manda áudio hoje, escreve" são relato ou troca
+# de meio. Por isso o que vem antes, no meio e depois da frase só pode ser palavra de pedido, nunca um sujeito ou um item.
+_PERIODO_COM_MEU = r"(?:(?:no|na|nesse|neste|nesses|nestes|esse|este|meus?|nos|de|do|aos) ){0,3}" + _PERIODO_DE_SOSSEGO
+_ANTES_DO_PEDIDO = re.compile(
+    rf"^\W*(?:(?:{_PERIODO_COM_MEU}|por (?:favor|gentileza)|fa(?:z|ca) (?:o |um )?favor|favor|pfv?|voces?|vcs?|gente|moc[oa]|senhora?|"
+    r"amig[oa]|doutora?|dra?|ola|oi|olha|ok|ta|bom|bem|dia|tarde|noite|entao|mas|e|so|agora|ja|eu|peco|pedi|que|"
+    r"(?:estou|to|tou) (?:trabalhando|descansando|ocupad[oa]|viajando|de folga|(?:n[oa] |em )(?:meu |minha )?(?:trabalho|"
+    r"servico|casa|igreja)|com (?:a |minha |meus )?(?:familia|filhos)))\b\W*)*$")
+_MIUDEZA = r"(?:mensage\w*|msgs?|nada|por|favor|pfv?|aqui|agora|ok|ta|bom|viu|moc[oa]|nem|e|ate|durante|pra|para)"
+_VERBO_DE_CHAMAR = (r"(?:me|mim) (?:cham(?:a|e|em|ar|ando)|mand(?:a|e|em|ar|ando)|envi(?:a|e|em|ar|ando)|lig(?:a|ue|uem|ar|ando)|"
+                    r"escrev(?:a|e|am|er|endo))|(?:mand|envi)(?:a|e|em|ar) (?:mensage\w*|msg)")
+_NAO_ME_CHAME = (rf"\bnao (?:(?:(?P<%s>precisa|e pra|vem|fica|fique) )?(?:(?:me|mim|eu) (?:incomod|perturb)(?:a|e|em|ar|ando)|"
+                 rf"{_VERBO_DE_CHAMAR}))\b")
+_SOSSEGO = re.compile(rf"{_NAO_ME_CHAME % 'aux1'} (?:{_MIUDEZA} )*(?P<depois_inteiro>{_PERIODO_COM_MEU})|"
+                      rf"(?P<antes>{_PERIODO_COM_MEU})\W+(?:(?:eu|voces?|vcs?|por|favor) )*{_NAO_ME_CHAME % 'aux2'}"
+                      rf"(?= *(?:$|[.!?]|(?:{_MIUDEZA}|me|estou|to|tou|que|so|eu|pois|porque)\b))")
+# "Não me incomoda hoje", sozinho, também responde a "ainda sente dor?": precisa de uma marca de pedido.
+_PEDE_MESMO = re.compile(r"\bfavor\b|\bpfv?\b|\bgentileza\b|\b(?:voces?|vcs?)\b|\bn(?:o|os) meus? |\bnao (?:precisa|e pra|vem|fica|fique)\b")
+_INTENSIDADE = re.compile(r"\b(?:tanto|muito|nada|quando|como antes|igual)\b")
+_SEGUE_POR_TEXTO = re.compile(r"\bescrev\w*|\bescrito\b|\bpor (?:aqui|mensagem|texto|whats\w*|zap)\b|\baudio\b|"
+                              r"\bpode (?:falar|perguntar|continuar|seguir)\b|\b(?:manda|mande|mandar) (?:mensage\w*|msg|texto|aqui)\b")
+_PARAR_DE_VEZ = re.compile(r"\b(?:mais|nunca|jamais|me tir\w+|sair|bloque\w*|nao (?:quero|preciso)|(?:sem|nao tenho) interesse|"
+                           r"parem?|parar|chega|cancel\w*)\b")
+
+
+def _pede_de_vez(resto: str) -> bool:
+    from app.followup import agente
+
+    return bool(_PARAR_DE_VEZ.search(resto) or any(p.search(resto) for p in _PEDIDOS_DE_PARAR) or agente.nao_quer_contato(
+        [{"autor": "lead", "texto": resto}]) or agente.recusa_dita(resto))
+
+
+def periodo_de_sossego(texto: str | None) -> str | None:
+    """O período em que o lead pediu para não ser chamado ("fim de semana", "hoje"), ou None (pedido de vez não conta)."""
+    t = re.sub(r"\s+", " ", re.sub(r"[^\w.!? ]+", " ", _sem_acento(texto or "").replace("\n", ". "))).strip()
+    achado = _SOSSEGO.search(t)
+    if not achado:
+        return None
+    antes, depois = re.split(r"[.!?]", t[:achado.start()])[-1], t[achado.end():]
+    resto = f"{t[:achado.start()]} . {depois}"
+    if not _ANTES_DO_PEDIDO.match(antes) or re.match(r"[^.!?]*\?", depois) or _SEGUE_POR_TEXTO.search(resto) or _pede_de_vez(resto):
+        return None
+    pedido = achado.group(0)
+    if re.search(r"\b(?:incomod|perturb)", pedido) and (_INTENSIDADE.search(pedido + depois) or (
+            re.search(r"\b(?:incomod|perturb)a\b", pedido) and not _PEDE_MESMO.search(f"{antes} {pedido} {depois}"))):
+        return None
+    if (achado["aux1"] or achado["aux2"]) == "precisa" and re.search(r"\bligar\b", pedido):
+        return None                                       # "não precisa me ligar hoje" dispensa a ligação, não a conversa
+    return re.search(_PERIODO_DE_SOSSEGO, achado["depois_inteiro"] or achado["antes"]).group(0)
+
+
+def sossego_ate(texto: str | None, agora: datetime) -> datetime | None:
+    """Quando voltar a chamar: o dia livre seguinte às 9 h (hoje = amanhã; feriado = 2 dias; fim de semana = segunda)."""
+    periodo = periodo_de_sossego(texto)
+    if not periodo:
+        return None
+    dias = 1 if periodo == "hoje" else 2 if periodo == "feriado" else 7 - agora.weekday()
+    return (agora + timedelta(days=dias)).replace(hour=9, minute=0, second=0, microsecond=0)
+
+
 def pediu_para_parar(texto: str | None) -> bool:
     """O lead pediu para não receber mais mensagens? ("pare", "não quero mais", "sair", "remover meu número"...)"""
     t = _sem_acento(texto or "").strip()
-    if not t:
+    if not t or periodo_de_sossego(texto):
         return False
     return bool(_SO_A_PALAVRA.match(t) or any(p.search(t) for p in _PEDIDOS_DE_PARAR))

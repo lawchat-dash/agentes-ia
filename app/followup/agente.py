@@ -292,6 +292,8 @@ def pediu_outro_dia(falas: list[str] | str | None) -> str | None:
     # Da mais nova para a mais antiga; juntas, só valem se forem o dia e nada mais ("Segunda feira" + "Tudo bem"). 20/12: "faço
     # 56 mês que vem" + "amanhã eu te ligo" virava 30 dias sem chamar.
     for fala in reversed(lista):
+        if regras.periodo_de_sossego(fala):              # "não me incomoda no meu final de semana" (6d9055fb)
+            return str(fala)
         t = _limpo(fala)
         if t and len(t) <= 200 and not _NAO_E_PEDIDO.search(t) and _PEDE_OUTRO_DIA.search(t):
             return str(fala)
@@ -306,6 +308,12 @@ def quando_pediu(falas: list[str] | str | None, agora: Any) -> Any | None:
     fala = pediu_outro_dia(falas)
     if not fala:
         return None
+    if livre := regras.sossego_ate(fala, agora):
+        # "Hoje não me chama, me liga na quarta": o dia útil que ele disse vale mais que o dia livre seguinte.
+        dito = next((n for nome, n in _DIAS_DA_SEMANA.items() if n < 5
+                     and re.search(rf"\b{nome}\b(?: ?feira)?{_NAO_E_DIA}", _normal(fala))), None)
+        return livre if dito is None else (agora + timedelta(days=(dito - agora.weekday()) % 7 or 7)).replace(
+            hour=9, minute=0, second=0, microsecond=0)
     t = _normal(fala)
     if _FIM_DO_ANO.search(t) or re.search(r"\bvirada (?:de|do) ano\b", t):
         return agora.replace(year=agora.year + (1 if agora.month >= 2 else 0), month=1, day=5, hour=9, minute=0, second=0,
@@ -332,8 +340,14 @@ def recusa_na_fala(texto: str | None, pergunta_da_casa: str = "") -> bool:
     """O lead disse que não quer seguir: retomada não sai (a cadência volta se ele falar). "Não, obrigado" a "posso ajudar
     em mais alguma coisa?" ou "quer que eu explique de novo?" não é recusa."""
     fala = _limpo(texto)
+    if regras.periodo_de_sossego(texto):
+        return False
     if _NAO_OBRIGADO.match(fala) and re.search(r"mais alguma|algo mais|alguma duvida|de novo|novamente", _limpo(pergunta_da_casa)):
         return False
+    return recusa_dita(fala)
+
+
+def recusa_dita(fala: str) -> bool:
     return bool(_RECUSA.search(fala) or (len(fala) <= 160 and _RECUSA_CURTA.search(fala)))
 
 
@@ -663,6 +677,54 @@ def casa_aceitou_esperar(historico: list[dict[str, Any]]) -> bool:
     return not perguntou and any(_CASA_VAI_ESPERAR.search(t) for t in depois[:3])
 
 
+_RETOMOU = re.compile(r"\b(?:vamos la|bora|(?:quero|podemos|pode|vamos) (?:seguir|continuar|comecar|prosseguir)|pode mandar)\b|"
+                      r"\d{3}\D?\d{3}\D?\d{3}|@\w")
+
+
+# O que não mostra que ele voltou ao roteiro: conversa miúda, ou resposta a uma pergunta da casa sobre quando falar.
+_FALA_MIUDA = re.compile(r"^(?:(?:vamos|vou) ver|acho que (?:nao|sim|te falei)|o ?q(?:ue)?\b|quem|como|depois|nao sei|sei la|n$|nao$|sim$|s$)")
+_PERGUNTA_DE_AGENDA = re.compile(r"\bme cham\w+|\bretom\w+|\bte cham\w+|\bcombinado\b|\bmais alguma\b|\balgo mais\b|\bde onde a gente\b|"
+                                 r"\b(?:segunda|terca|quarta|quinta|sexta|sabado|domingo|amanha)\b|\btudo bem\b")
+# O dia é do contato com a gente ("só vou te responder segunda"), não do médico ("falou pra voltar mês que vem").
+_DIA_DE_CONVERSA = re.compile(r"\b(?:te|lhe|me|a gente|podemos|vamos)\b|\b(?:fal(?:o|a|ar|amos)|convers\w+|respond\w+|retom\w+|"
+                              r"cham\w+|continu\w+)\b")
+
+
+def _respondeu_ao_roteiro(historico: list[dict[str, Any]], i: int) -> bool:
+    """A fala i do lead respondeu, com conteúdo, a uma pergunta da casa sobre o caso."""
+    fala = _limpo(historico[i].get("texto"))
+    if not fala or _CORTESIA.match(fala) or _FALA_MIUDA.match(fala) or i == 0 or historico[i - 1].get("autor") == "lead":
+        return False
+    for m in reversed(historico[:i]):
+        if m.get("autor") == "lead":
+            return False
+        perguntas = [q for q in re.findall(r"[^.!?\n]*\?", str(m.get("texto") or "")) if not _PERGUNTA_DE_AGENDA.search(_normal(q))]
+        if perguntas:
+            return True
+    return False
+
+
+def _dia_ja_combinado(historico: list[dict[str, Any]], dita_em: Any, agora: Any) -> Any | None:
+    """20/12 (Elson 1736b722): "Só vou te responder segunda feira" e a conversa miúda depois ("vamos ver", "blz") apagava o
+    dia: a cobrança saía no sábado. O último dia pedido nos 7 dias anteriores vale, se ele não quis seguir depois."""
+    from datetime import timedelta
+
+    for i, m in reversed(list(enumerate(historico or []))):
+        if m.get("autor") != "lead":
+            continue
+        fala, hora = str(m.get("texto") or ""), (m.get("quando") or dita_em).astimezone(dita_em.tzinfo)
+        if dita_em - hora > timedelta(days=7):
+            return None
+        normal = _normal(fala)
+        de_outro = _ESPERA_DE_OUTRO.search(normal) and not _EU_ESPERO.search(normal)
+        if not de_outro and (alvo := (quando_pediu([fala], hora) if _SO_O_DIA.match(_limpo(fala)) or _DIA_DE_CONVERSA.search(
+                normal) else None) or espera_com_data(fala, hora)):
+            return alvo if alvo > agora else None
+        if _RETOMOU.search(normal) or _respondeu_ao_roteiro(historico, i):
+            return None
+    return None
+
+
 def esperar_ate(historico: list[dict[str, Any]], dita_em: Any, agora: Any) -> tuple[Any, str] | None:
     """Até quando o lead pediu para esperar e o motivo, contando da hora em que ELE falou. None = não pediu, ou o prazo já
     passou (aí a retomada sai agora). 20/12: contava da hora do toque, e "amanhã" virava depois de amanhã."""
@@ -693,6 +755,8 @@ def esperar_ate(historico: list[dict[str, Any]], dita_em: Any, agora: Any) -> tu
     if alvo is None and casa_aceitou_esperar(historico):
         manha = (dita_em + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
         alvo, motivo = manha, "a IA combinou de esperar"
+        if dia := _dia_ja_combinado(historico, dita_em, agora):
+            alvo, motivo = dia, "lead pediu para falar em outro dia"
     return (alvo, motivo) if alvo is not None and alvo > agora + timedelta(minutes=30) else None
 
 

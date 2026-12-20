@@ -25,12 +25,15 @@ DESCRICAO_INTENCOES_BASE = {
     "pediu_para_parar": "pede, de forma definitiva, para não receber mais mensagens (\"não quero mais\", \"para de me "
                         "mandar mensagem\", \"não tenho interesse\", \"me tira da lista\", \"pode cancelar\"). NÃO é: pausa "
                         "com volta (\"por agora\", \"por enquanto\", \"depois eu chamo\", \"quando ela melhorar\"), \"vou "
-                        "pensar\", \"depois vejo\", \"agora não posso\", \"vou falar com meu marido\"",
+                        "pensar\", \"depois vejo\", \"agora não posso\", \"vou falar com meu marido\"; sossego só por um "
+                        "período (\"não me incomoda no meu final de semana\": é pausa_temporaria); desistir porque achou "
+                        "difícil ou não conseguiu assinar o contrato (é dificuldade_assinatura)",
     "engano": "diz que foi engano ou que não procurou o escritório, só com frase explícita (\"foi engano\", \"apertei "
               "errado\", \"cliquei errado\", \"mandei sem querer\", \"não procurei vocês\"); \"Não\" solto ou \"por que "
               "querem saber?\" não é engano (é desconfiança)",
     "pausa_temporaria": "pede um tempo e diz que volta depois (\"não me mande mensagem por agora\", \"por enquanto não "
-                        "posso\", \"depois eu chamo\", \"quando ela melhorar eu retomo\"). NÃO é: pedido definitivo para "
+                        "posso\", \"depois eu chamo\", \"quando ela melhorar eu retomo\", \"não me incomoda no fim de "
+                        "semana\"). NÃO é: pedido definitivo para "
                         "parar (isso é pediu_para_parar), \"vou pensar\", \"depois vejo\", \"vou mostrar/falar com meu "
                         "marido (esposa, filho, família)\", \"vou juntar os documentos\", \"vou ver e te falo\" (isso é "
                         "adiamento de decisão: a conversa segue, sem pausa)",
