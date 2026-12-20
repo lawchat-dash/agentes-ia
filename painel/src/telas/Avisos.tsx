@@ -110,9 +110,10 @@ export function TelaAvisos() {
     try {
       await enviar(`/avisos/item/${item.chave}`, { ligado: v }, "PUT");
       avisar(v ? `"${item.nome}" ligado.` : `"${item.nome}" desligado.`);
+      void recarregar();                                   // "Enviar teste" e os antigos dependem do que ficou salvo
     } catch (e) {
       setMarcadoNaTela((m) => ({ ...m, [item.chave]: !v }));
-      avisar(`Não deu para ${v ? "ligar" : "desligar"} "${item.nome}": ${(e as Error).message}`);
+      avisar(`Não deu para ${v ? "ligar" : "desligar"} "${item.nome}": ${(e as Error).message}`, "bad");
     }
   };
   const ligarVarios = (chaves: string[], rotulo: string) => {
@@ -250,7 +251,9 @@ export function TelaAvisos() {
 
       {janela === "grupo" && <JanelaGrupo dados={dados} aoFechar={() => setJanela(null)} aoSalvar={recarregar} />}
       {janela === "membros" && <JanelaMembros aoFechar={() => setJanela(null)} />}
-      {janela === "gerenciar" && <JanelaGerenciar dados={dados} itens={itens} aoFechar={() => setJanela(null)} aoSalvar={recarregar} />}
+      {janela === "gerenciar" && <JanelaGerenciar dados={dados} itens={itens} aoFechar={() => setJanela(null)}
+        // O que foi salvo aqui vale sobre os cliques de antes nos sinos: sem limpar, o cartão ficava como o sino deixou.
+        aoSalvar={async () => { await recarregar(); setMarcadoNaTela({}); }} />}
       {editando && <JanelaMensagem dados={dados} item={editando.item} aoFechar={() => setEditando(null)} aoSalvar={recarregar} />}
     </>
   );
