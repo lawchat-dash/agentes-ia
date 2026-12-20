@@ -65,8 +65,8 @@ export function TelaAdminLogs() {
     return p.toString();
   }, [busca, status, funcao, conta, periodo, de, ate, minuto]);
 
-  const { dados, erro, carregando, recarregar } = useCarregar<Lista>(`/admin/logs?${filtrosApi}&pagina=${pagina}&por_pagina=50`, [], { guardar: true });
-  const { dados: resumo, recarregar: recarregarResumo } = useCarregar<Resumo>(`/admin/logs/resumo?${filtrosApi}`, [], { guardar: true });
+  const { dados, erro, carregando, recarregar } = useCarregar<Lista>(`/admin/logs?${filtrosApi}&pagina=${pagina}&por_pagina=50`, [], { guardar: false });
+  const { dados: resumo, recarregar: recarregarResumo } = useCarregar<Resumo>(`/admin/logs/resumo?${filtrosApi}`, [], { guardar: false });
   const { dados: filtros, recarregar: recarregarFiltros } = useCarregar<Filtros>("/admin/logs/filtros");
 
   // Tempo real: atualiza a cada 15 s com a aba visível (o período relativo anda junto).
