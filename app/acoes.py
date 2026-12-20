@@ -180,6 +180,11 @@ class Executor:
             return
         except ErroHelenaApi as erro:
             if erro.motivo == "talvez_enviado" and acao["tipo"] in ENVIAM_MENSAGEM:
+                if acao["tipo"] in AVISOS_DA_EQUIPE:
+                    # Aviso interno perdido é pior que em dobro: repete, mas no máximo até a 3ª vez (não vira rajada).
+                    await self._falhou(acao, str(erro), definitiva=acao["tentativas"] >= VEZES_DO_AVISO_INCERTO,
+                                       responsavel="provedor")
+                    return
                 # A Helena demorou a responder, mas pode ter aceitado: repetir mandaria a mesma mensagem duas vezes.
                 await self._falhou(acao, str(erro), definitiva=True, responsavel="provedor")
                 await self._conferir_chegada(acao)
@@ -218,7 +223,7 @@ class Executor:
 
     async def _conferir_chegada(self, acao: dict[str, Any]) -> None:
         """Mensagem ao lead que talvez tenha saído: nota no chat para a equipe conferir (sem nova tentativa)."""
-        if not acao.get("id_lead") or acao["tipo"] in AVISOS_DA_EQUIPE:
+        if not acao.get("id_lead"):
             return
         try:
             await self._pool.execute(
@@ -829,8 +834,8 @@ class Executor:
         return {"id_mensagem": enviado.get("messageId") or enviado.get("zaapId"), "para": dados["para"][-4:], "via": "zapi"}
 
     async def _enviar_pela_zapi(self, destino: str, texto: str) -> dict[str, Any]:
-        """Envio pela Z-API da LawChat com a mesma regra da Helena: sem resposta depois de enviado = talvez saiu, não
-        repete (antes virava "erro interno" e o mesmo aviso ia até 5 vezes para o grupo)."""
+        """Envio pela Z-API da LawChat, com os mesmos motivos da Helena: sem resposta depois de enviado = talvez saiu
+        (antes virava "erro interno" e o mesmo aviso ia até 5 vezes para o grupo; agora até VEZES_DO_AVISO_INCERTO)."""
         from app import grupo_alerta
         from app.gestao.relatorio_diario import ErroZapi
 
@@ -2119,7 +2124,8 @@ def _pdf_guardado(url: str | None) -> bool:
     return bool(url) and "/contratos/" in str(url) and "zapsign" not in str(url).lower()
 # Ações que mandam mensagem a alguém: envio sem confirmação (timeout de leitura) não é repetido.
 ENVIAM_MENSAGEM = {"enviar_mensagem", "reenviar_link", "lembrar_assinatura", "notificar", "alertar_lawchat", "alertar_dono"}
-AVISOS_DA_EQUIPE = {"notificar", "alertar_lawchat", "alertar_dono"}      # não vão ao lead: sem a nota "a mensagem ao lead..."
+AVISOS_DA_EQUIPE = {"notificar", "alertar_lawchat", "alertar_dono"}
+VEZES_DO_AVISO_INCERTO = 3             # aviso à equipe sem confirmação de entrega: quantas vezes tenta
 
 
 class ErroDeCadastro(Exception):
