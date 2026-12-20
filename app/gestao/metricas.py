@@ -22,7 +22,7 @@ from app.gestao.rotas import GESTAO, TODOS, Contexto, _repo
 api = APIRouter(prefix="/api")
 
 FUSO = "America/Sao_Paulo"
-PAPEIS_QUE_VEEM_CONSUMO = ("dono_lawchat", "admin_lawchat", "gestor")
+PAPEIS_QUE_VEEM_HONORARIOS = ("dono_lawchat", "admin_lawchat", "gestor")
 
 # DDD -> UF (Anatel). O telefone do contato fica como 55 + DDD + número.
 _DDD_UF: dict[str, str] = {}
@@ -365,8 +365,9 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
         return datetime.combine(dia, dtime.min, tzinfo=_BRASILIA)
 
     inicio, anterior = meia_noite(hoje - timedelta(days=dias - 1)), meia_noite(hoje - timedelta(days=2 * dias - 1))
-    ve_consumo = ctx.papel in PAPEIS_QUE_VEEM_CONSUMO
-    # O custo real em US$ é só da equipe LawChat (docs/COBRANCA_TOKENS.md: o cliente nunca vê US$, cotação nem markup).
+    ve_honorarios = ctx.papel in PAPEIS_QUE_VEEM_HONORARIOS
+    # O custo real e o limite em US$ são só da equipe LawChat (docs/COBRANCA_TOKENS.md: o cliente nunca vê US$, cotação
+    # nem markup).
     ve_custo = ctx.admin
     inicio_mes = consumo.inicio_do_mes()
 
@@ -377,7 +378,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
     escritorio, linha, dados_consumo = await asyncio.gather(
         repo.escritorio(id_escritorio),
         repo.pool.fetchrow(_sql_metricas(), id_escritorio, inicio, anterior, meia_noite(hoje), meia_noite(hoje - timedelta(days=1))),
-        repo.consumo_do_mes(id_escritorio, inicio_mes) if ve_consumo else sem_consumo())
+        repo.consumo_do_mes(id_escritorio, inicio_mes) if ve_custo else sem_consumo())
     if not escritorio:
         raise HTTPException(404, "Escritório não encontrado.")
 
@@ -402,7 +403,7 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
                       "ticket_escritorio": p["ticket_escritorio"], "contratos": (contratos_de.get(p["id_produto"]) or {}).get("total", 0),
                       "contratos_periodo": (contratos_de.get(p["id_produto"]) or {}).get("periodo", 0)}
                      for p in produtos_ticket],
-    } if ve_consumo else None
+    } if ve_honorarios else None
     leads_dia = {r["dia"]: r["n"] for r in _json(linha["leads_dia"], [])}
     msgs_dia = {r["dia"]: r["n"] for r in _json(linha["msgs_dia"], [])}
     ia_dia = {r["dia"]: (r["tokens"], r["custo"]) for r in _json(linha["ia_dia"], [])}
@@ -442,9 +443,9 @@ async def _calcular_metricas(pedido: Request, dias: int, ctx: Contexto) -> dict[
             if linha["contratos"]:
                 geo_contratos[uf] = geo_contratos.get(uf, 0) + linha["contratos"]
 
-    # ---------------------------------------------------------- consumo do mês (só quem gere)
+    # ---------------------------------------------------------- consumo do mês (só a equipe LawChat)
     consumo_mes = None
-    if ve_consumo and dados_consumo is not None:
+    if ve_custo and dados_consumo is not None:
         dados = dados_consumo
         config = escritorio.get("config") or {}
         config = config if isinstance(config, dict) else json.loads(config)

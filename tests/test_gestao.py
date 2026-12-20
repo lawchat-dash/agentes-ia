@@ -602,7 +602,7 @@ async def test_documentos_limite_de_consumo_e_botao_da_ia(ambiente):
     assert (await cliente.delete(f"/api/agentes/{agente['id']}/documentos/{lista[0]['id']}", headers=h)).status_code == 200
     assert (await cliente.get(f"/api/agentes/{agente['id']}/documentos", headers=h)).json() == []
 
-    # Limite de consumo: só a equipe LawChat define; o escritório vê o gasto do mês.
+    # Limite de consumo: só a equipe LawChat define e vê o gasto do mês em US$ (o cliente vê R$ em Consumo e saldo).
     assert (await cliente.put(f"/api/admin/escritorios/{escritorio['id']}/limite", json={"mensal_usd": -5})).status_code == 400
     salvo = (await cliente.put(f"/api/admin/escritorios/{escritorio['id']}/limite", json={"mensal_usd": 2, "ao_estourar": "pausar"})).json()
     assert salvo["limite_consumo"] == {"mensal_usd": 2.0, "ao_estourar": "pausar", "avisar_em": [80, 100]}
@@ -611,6 +611,7 @@ async def test_documentos_limite_de_consumo_e_botao_da_ia(ambiente):
     consumo = (await cliente.get("/api/consumo", headers=h)).json()
     assert consumo["gasto_usd"] == 1.7 and consumo["percentual"] == 85.0 and not consumo["bloqueado"]
     assert consumo["por_papel"][0]["papel"] == "etapa"
+    assert (await cliente.get("/api/consumo", headers={**h, "x-visao": "gestor"})).status_code == 403
     linha = next(e for e in (await cliente.get("/api/admin/escritorios")).json() if e["id"] == escritorio["id"])
     assert linha["gasto_mes_usd"] == 1.7 and linha["limite_consumo"]["mensal_usd"] == 2.0
 

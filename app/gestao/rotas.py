@@ -931,8 +931,8 @@ async def definir_limite(id_escritorio: str, dados: LimiteConsumo, pedido: Reque
 
 
 @api.get("/consumo")
-async def ver_consumo(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
-    """Gasto da IA no mês (dia a dia e por função) e o limite do escritório."""
+async def ver_consumo(pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Gasto da IA no mês (dia a dia e por função) e o limite do escritório, em US$: só a equipe LawChat."""
     from app import consumo
 
     repo = _repo(pedido)
