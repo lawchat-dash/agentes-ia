@@ -1,6 +1,6 @@
 // Admin › Planos: catálogo comercial (mensal, anual pago 1x, limites e recursos) e os adicionais, sempre mensais.
 // Fonte: /admin/planos e /admin/adicionais (app/cobranca/rotas.py, migração 017).
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Bot, Check, Crown, Info, MessageSquare, Pencil, Plus, Save, Sparkles, Star, Trash2, UserPlus, Workflow, X, Zap } from "lucide-react";
 import { api, enviar } from "@/api";
 import { Cabecalho, Carregando, Modal, Vazio, useAcao, useCarregar, useConfirmar } from "@/componentes/ui";
@@ -141,6 +141,13 @@ export default function AdminPlanos() {
 }
 
 const numero = (t: string) => Number(t.replace(/\./g, "").replace(",", ".")) || 0;
+/** Campo de dinheiro com o texto digitado guardado à parte: com o número direto no campo a vírgula sumia ao digitar, e
+ *  "297,50" virava 29750. */
+function EntradaReais({ valor, aoMudar, desligado }: { valor: number; aoMudar: (v: number) => void; desligado?: boolean }) {
+  const [texto, setTexto] = useState(() => String(valor).replace(".", ","));
+  useEffect(() => { setTexto((t) => (numero(t) === valor ? t : String(valor).replace(".", ","))); }, [valor]);
+  return <input inputMode="decimal" disabled={desligado} value={texto} onChange={(e) => { setTexto(e.target.value); aoMudar(numero(e.target.value)); }} />;
+}
 const inteiro = (t: string) => Math.max(0, Math.floor(Number(t) || 0));
 
 function Campo({ rotulo, children, ajuda }: { rotulo: string; children: ReactNode; ajuda?: ReactNode }) {
@@ -199,12 +206,12 @@ function EditarPlano({ plano, temMidia, aoFechar }: { plano: Partial<Plano>; tem
 
         <Chave rotulo="Sob proposta" ajuda="Sem preço público (ex.: Diamante). A tela mostra “Sob proposta”." v={p.sob_proposta} aoMudar={(v) => mudar({ sob_proposta: v })} />
         {!p.sob_proposta && <div className="ap-form-grade">
-          <Campo rotulo="Mensal (R$)"><input inputMode="decimal" value={String(p.preco_mensal_brl ?? 0).replace(".", ",")} onChange={(e) => mudar({ preco_mensal_brl: numero(e.target.value) })} /></Campo>
+          <Campo rotulo="Mensal (R$)"><EntradaReais valor={p.preco_mensal_brl ?? 0} aoMudar={(v) => mudar({ preco_mensal_brl: v })} /></Campo>
           <Campo rotulo="Anual, pago 1x (R$)" ajuda={anualManual
             ? <button type="button" className="ap-link" onClick={() => { setAnualManual(false); mudar({ preco_anual_brl: null }); }}>Voltar para o automático ({reais(anualAuto)})</button>
             : <>Automático: 12 meses com {Math.round(DESCONTO_ANUAL * 100)}% de desconto. <button type="button" className="ap-link" onClick={() => { setAnualManual(true); mudar({ preco_anual_brl: anualAuto }); }}>Digitar outro valor</button></>}>
-            <input inputMode="decimal" disabled={!anualManual} value={String(anualManual ? p.preco_anual_brl ?? anualAuto : anualAuto).replace(".", ",")}
-              onChange={(e) => mudar({ preco_anual_brl: numero(e.target.value) })} /></Campo>
+            <EntradaReais desligado={!anualManual} valor={anualManual ? p.preco_anual_brl ?? anualAuto : anualAuto}
+              aoMudar={(v) => mudar({ preco_anual_brl: v })} /></Campo>
         </div>}
 
         <div className="ap-form-grade tres">
@@ -219,7 +226,7 @@ function EditarPlano({ plano, temMidia, aoFechar }: { plano: Partial<Plano>; tem
         {temMidia && <Chave rotulo="Roteiro de gravação" ajuda="Libera o roteiro de gravação dos produtos de mídia." v={p.midia} aoMudar={(v) => mudar({ midia: v })} />}
         <div className="ap-form-grade">
           <Campo rotulo="Bônus mensal de IA (R$)" ajuda="Crédito de consumo da IA renovado todo mês.">
-            <input inputMode="decimal" value={String(p.bonus_mensal_brl ?? 0).replace(".", ",")} onChange={(e) => mudar({ bonus_mensal_brl: numero(e.target.value) })} /></Campo>
+            <EntradaReais valor={p.bonus_mensal_brl ?? 0} aoMudar={(v) => mudar({ bonus_mensal_brl: v })} /></Campo>
           <Chave rotulo="Bônus acumula" ajuda="O que sobra passa para o mês seguinte." v={p.bonus_acumula} aoMudar={(v) => mudar({ bonus_acumula: v })} />
         </div>
         <Campo rotulo="Descrição (opcional)"><input value={p.descricao ?? ""} onChange={(e) => mudar({ descricao: e.target.value })} /></Campo>
@@ -253,7 +260,7 @@ function EditarAdicional({ item, aoFechar }: { item: Partial<Adicional>; aoFecha
           <Campo rotulo="Código"><input value={a.codigo ?? ""} disabled={!novo} onChange={(e) => setA({ ...a, codigo: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "") })} /></Campo>
         </div>
         <div className="ap-form-grade">
-          <Campo rotulo="Mensal (R$)"><input inputMode="decimal" value={String(a.preco_mensal_brl ?? 0).replace(".", ",")} onChange={(e) => setA({ ...a, preco_mensal_brl: numero(e.target.value) })} /></Campo>
+          <Campo rotulo="Mensal (R$)"><EntradaReais valor={a.preco_mensal_brl ?? 0} aoMudar={(v) => setA({ ...a, preco_mensal_brl: v })} /></Campo>
           <Chave rotulo="Ativo" ajuda="Pode ser contratado." v={a.ativo} aoMudar={(v) => setA({ ...a, ativo: v })} />
         </div>
         <div className="ap-form-linha">

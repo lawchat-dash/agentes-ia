@@ -770,6 +770,8 @@ async def alterar_plano(id_plano: str, dados: AlterarPlano, pedido: Request, ctx
     for k in ("selo", "icone"):
         if k in mudancas:
             mudancas[k] = mudancas[k] or None
+    if "descricao" in dados.model_fields_set:          # campo apagado na tela vem null: antes a descrição antiga ficava
+        mudancas["descricao"] = dados.descricao or None
     if limpar_anual and tem17:
         mudancas["preco_anual_brl"] = None
     if not mudancas:
@@ -858,6 +860,7 @@ async def alterar_adicional(id_adicional: str, dados: AlterarAdicional, pedido: 
     if not antes:
         raise HTTPException(404, "Adicional não encontrado.")
     mudancas = {k: v for k, v in dados.model_dump().items() if v is not None}
+    mudancas |= {k: getattr(dados, k) or None for k in ("descricao", "icone") if k in dados.model_fields_set}   # apagar vale
     if not mudancas:
         return antes
     sets = ", ".join(f"{k} = ${i}" for i, k in enumerate(mudancas, 2))
