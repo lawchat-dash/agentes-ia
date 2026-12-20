@@ -150,3 +150,11 @@ async def test_resposta_nova_sem_followup_e_tentada_de_novo(banco):
     assert await vigia.followup_ausente(pool) == 0       # a mesma resposta: não relê
     await pool.execute("update agentesia_leads set ultima_resposta_ia_em = now() - interval '2 hours 30 minutes' where id = $1", b["lead"])
     assert await vigia.followup_ausente(pool) == 1       # respondeu de novo: volta a valer
+
+
+async def test_devolver_do_turno_no_banco(banco):
+    repo, _pool, lead = banco
+    b, outro = await lead(), await lead()
+    await repo.devolver_do_turno(str(b["turno"]))
+    assert [m.id for m in await repo.mensagens_pendentes(str(b["lead"]))] == [str(b["msg"])]
+    assert await repo.mensagens_pendentes(str(outro["lead"])) == []

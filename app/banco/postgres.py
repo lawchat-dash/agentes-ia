@@ -751,6 +751,12 @@ class RepositorioPostgres:
         await self._pool.execute(
             "update agentesia_mensagens set id_turno = $2::uuid where id = any($1::uuid[])", ids_mensagens, id_turno)
 
+    async def devolver_do_turno(self, id_turno) -> None:
+        """O turno quebrou sem nada chegar ao lead: as mensagens dele voltam a esperar resposta."""
+        await self._pool.execute(
+            "update agentesia_mensagens set id_turno = null where id_turno = $1::uuid and id_lead = "
+            "(select id_lead from agentesia_turnos where id = $1::uuid) and autor = 'lead'", id_turno)
+
     # ---- fatos ----
     async def fatos_vigentes(self, id_lead):
         linhas = await self._pool.fetch(
