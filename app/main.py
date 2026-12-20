@@ -208,7 +208,7 @@ async def _ciclo(app: FastAPI):
         app.state.tarefas = {"executor": tarefa_executor, "followup": tarefa_followup, "retomar": tarefa_esperas,
                              "central": tarefa_central, "indice": tarefa_indice, "cobranca": tarefa_cobranca,
                              "crm": tarefa_crm, "contas": tarefa_contas, "relatorio": tarefa_relatorio,
-                             "usuarios": tarefa_usuarios}
+                             "usuarios": tarefa_usuarios, "fechados": tarefa_fechados}
         log.info("atendimento, painel e executor de ações ligados ao banco")
     else:
         log.info("sem AGENTESIA_BANCO_URL: só o Laboratório está disponível")
@@ -227,7 +227,8 @@ async def _ciclo(app: FastAPI):
         reconciliador.parar()
         envio_diario.parar()
         await asyncio.gather(tarefa_executor, tarefa_followup, tarefa_esperas, tarefa_central, tarefa_indice, tarefa_cobranca,
-                             tarefa_crm, tarefa_contas, tarefa_relatorio, return_exceptions=True)
+                             tarefa_crm, tarefa_contas, tarefa_relatorio, tarefa_usuarios, tarefa_fechados,
+                             return_exceptions=True)
         # Turnos em andamento terminam (até 30 s) antes de fechar o banco; o que for cortado vira 'turno_interrompido'.
         try:
             await app.state.atendimento.encerrar(teto_s=float(os.environ.get("AGENTESIA_DESLIGAR_TETO_S", "8")))
