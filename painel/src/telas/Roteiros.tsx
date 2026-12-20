@@ -167,9 +167,16 @@ export function TelaRoteiro() {
   const agente = opcoes?.agentes.find((a) => a.id === form.id_agente);
   const palavras = form.texto.trim() ? form.texto.trim().split(/\s+/).length : 0;
 
+  // Começou a editar com a faixa de recuperar aberta: ficou com o texto da tela. Enquanto a faixa espera a decisão, o
+  // texto novo não é guardado no navegador.
+  const editar = (p: Partial<typeof form>) => {
+    if (rascunho.pendente) rascunho.descartar();
+    setForm({ ...form, ...p });
+  };
+
   const salvar = async () => {
     const r = await executar(() => enviar<Roteiro>(`/roteiros/${id}`, form, "PATCH"), "Roteiro salvo");
-    if (r) { setDados(r); rascunho.limpar(); }
+    if (r) { setDados(r); rascunho.descartar(); rascunho.limpar(); }
   };
   const apagar = async () => {
     if (!(await confirmar({ titulo: "Apagar este roteiro?", texto: "O áudio gravado continua na Biblioteca de Mídia.", confirmar: "Apagar", perigo: true }))) return;
@@ -207,10 +214,10 @@ export function TelaRoteiro() {
           <Painel titulo="Texto">
             <div className="form">
               <div className="field"><label htmlFor="rt-titulo">Título</label>
-                <input id="rt-titulo" value={form.titulo} maxLength={200} onChange={(e) => setForm({ ...form, titulo: e.target.value })} />
+                <input id="rt-titulo" value={form.titulo} maxLength={200} onChange={(e) => editar({ titulo: e.target.value })} />
               </div>
               <div className="field rot-texto"><label htmlFor="rt-texto">Texto para gravar</label>
-                <textarea id="rt-texto" value={form.texto} onChange={(e) => setForm({ ...form, texto: e.target.value })}
+                <textarea id="rt-texto" value={form.texto} onChange={(e) => editar({ texto: e.target.value })}
                   placeholder="Escreva como a pessoa vai falar: frases curtas, tom de conversa." />
                 <span className="rot-dica">{palavras} palavras · cerca de {fmtTempo(Math.round((palavras / 150) * 60))} de fala</span>
               </div>
@@ -219,19 +226,19 @@ export function TelaRoteiro() {
           <Painel titulo="Para quem é (opcional)">
             <div className="form cols">
               <div className="field"><label htmlFor="rt-produto">Produto</label>
-                <select id="rt-produto" value={form.id_produto_ativado} onChange={(e) => setForm({ ...form, id_produto_ativado: e.target.value })}>
+                <select id="rt-produto" value={form.id_produto_ativado} onChange={(e) => editar({ id_produto_ativado: e.target.value })}>
                   <option value="">Nenhum</option>
                   {opcoes?.produtos.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
                 </select>
               </div>
               <div className="field"><label htmlFor="rt-agente">Agente</label>
-                <select id="rt-agente" value={form.id_agente} onChange={(e) => setForm({ ...form, id_agente: e.target.value, etapa: "" })}>
+                <select id="rt-agente" value={form.id_agente} onChange={(e) => editar({ id_agente: e.target.value, etapa: "" })}>
                   <option value="">Nenhum</option>
                   {opcoes?.agentes.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
                 </select>
               </div>
               <div className="field"><label htmlFor="rt-etapa">Etapa</label>
-                <select id="rt-etapa" value={form.etapa} disabled={!agente} onChange={(e) => setForm({ ...form, etapa: e.target.value })}>
+                <select id="rt-etapa" value={form.etapa} disabled={!agente} onChange={(e) => editar({ etapa: e.target.value })}>
                   <option value="">{agente ? "Qualquer etapa" : "Escolha o agente"}</option>
                   {agente?.etapas.map((e) => <option key={e.codigo} value={e.codigo}>{e.nome}</option>)}
                   {form.etapa && agente && !agente.etapas.some((e) => e.codigo === form.etapa) && <option value={form.etapa}>{dados.etapa_nome ?? form.etapa}</option>}
