@@ -359,3 +359,141 @@ async def test_ida_ao_periodo_de_graca_de_quem_precisa_continua_com_a_frase():
     fatos = {**CLT, "vinculo_na_data": "desempregado"}
     saida, _ = await roda(["Não"], ANUNCIA, etapa="sdr", fatos=fatos, historico=[ia("Estava de carteira assinada na época?")])
     assert saida.etapa_depois == "periododegraca" and TROCAS["periododegraca"] in " ".join(textos(saida))
+
+
+# ------------------------------------------------------------------ 2ª volta: o que o revisor provou (só exclui o confirmado)
+COBERTO = {**BASE, "vinculo_na_data": "desempregado", "demissao_ano": 2025, "demissao_mes": 1, "acidente_ano": 2025,
+           "acidente_mes": 4, "auxilio_doenca": "nao", "contribuiu_por_conta_propria": "nao"}
+FORA_2012 = {**MEI_2026, "demissao_ano": 2012, "demissao_mes": 3}
+
+
+@pytest.mark.parametrize("fala,pergunta", [
+    ("Saí em janeiro de 2025, depois nunca trabalhei de carteira assinada", turno.PERGUNTA_SAIDA_DO_PERIODO),
+    ("minha esposa nunca trabalhou de carteira assinada, eu que sustento", turno.PERGUNTA_SAIDA_DO_PERIODO),
+    ("Não", "Depois dessa saída, você chegou a trabalhar de carteira assinada em outro lugar?"),
+    ("Não", "E depois disso, você já trabalhou de carteira assinada em outro emprego?")])
+async def test_coberto_pelas_datas_vai_ao_closer_mesmo_com_um_nunca(fala, pergunta):
+    for marcas in ({}, {turno.MARCA_SEM_CARTEIRA_ANTES: True, turno.MARCA_NUNCA_TEVE_CARTEIRA: True}):
+        saida, _ = await roda([fala], PASSA, fatos={**COBERTO, **marcas}, historico=[ia(pergunta)])
+        assert saida.etapa_depois == "closer", fala
+        assert not saida.fatos_depois.get(turno.MARCA_SEM_CARTEIRA_ANTES)
+    assert not marca([fala], pergunta)                          # nem quando o extrator não gravou a data
+
+
+def test_depois_da_saida_nao_grava_vinculo_nem_ja_foi_clt():
+    for resp in ("Não", "Sim"):
+        for pergunta in ("E depois disso, você já trabalhou de carteira assinada em outro emprego?",
+                         "Depois dessa saída, você chegou a trabalhar de carteira assinada em outro lugar?"):
+            assert not resposta_curta.resolver([ia(pergunta)], [resp], {"ja_foi_clt", "vinculo_na_data"}, normalizar)
+    lidos = resposta_curta.resolver([ia(turno.PERGUNTA_SE_TEVE_CARTEIRA)], ["Não"], {"ja_foi_clt", "vinculo_na_data"}, normalizar)
+    assert [(f.chave, f.valor) for f in lidos] == [("ja_foi_clt", "nao")]
+
+
+@pytest.mark.parametrize("fala", ["não tenho a carteira aqui comigo agora", "Não tenho a carteira de trabalho mais, perdi",
+                                  "não lembro, não tenho minha carteira aqui"])
+async def test_carteira_documento_nao_e_falta_de_vinculo(fala):
+    assert not marca([fala], turno.PERGUNTA_SAIDA_DO_PERIODO)
+    saida, _ = await roda([fala], PASSA, fatos=SEM_CARTEIRA, historico=[ia(turno.PERGUNTA_SAIDA_DO_PERIODO)])
+    assert saida.etapa_depois != "desqualificado"
+
+
+async def test_nao_tinha_carteira_e_conferido_uma_vez_antes_de_encerrar():
+    historico = [ia(turno.PERGUNTA_SAIDA_DO_PERIODO)]
+    saida, _ = await roda(["não tinha registro nenhum"], PASSA, fatos=SEM_CARTEIRA, historico=historico)
+    assert saida.etapa_depois == "periododegraca" and textos(saida)[-1] == turno.PERGUNTA_SE_TEVE_CARTEIRA
+    fatos = {**SEM_CARTEIRA, turno.MARCA_SEM_CARTEIRA_ANTES: True}
+    historico = historico + [lead("não tinha registro nenhum"), ia(turno.PERGUNTA_SE_TEVE_CARTEIRA)]
+    nao, _ = await roda(["Não"], PASSA, fatos=fatos, historico=historico)
+    assert nao.etapa_depois == "desqualificado"
+    sim, _ = await roda(["Sim"], PASSA, fatos=fatos, historico=historico)
+    assert sim.etapa_depois != "desqualificado" and not sim.fatos_depois.get(turno.MARCA_SEM_CARTEIRA_ANTES)
+    duvida, _ = await roda(["não lembro"], PASSA, fatos=fatos, historico=historico)
+    assert duvida.motivo_estado == "sinal:analise_humana"
+
+
+@pytest.mark.parametrize("fala,pergunta", [
+    ("Nunca trabalhei registrado", turno.PERGUNTA_SAIDA_DO_PERIODO),
+    ("não tinha registro nenhum", "Você já trabalhou de carteira assinada?"),
+    ("Nunca, só fiz bico", turno.PERGUNTA_SAIDA_DO_PERIODO), ("Não, nunca trabalhei", turno.PERGUNTA_SAIDA_DO_PERIODO),
+    ("ele nunca teve registro", turno.PERGUNTA_SAIDA_DO_PERIODO),
+    ("meu filho nunca trabalhou de carteira", "E o seu filho, já trabalhou de carteira assinada?")])
+async def test_outras_formas_de_nunca_teve_carteira(fala, pergunta):
+    assert marca([fala], pergunta)
+    saida, _ = await roda([fala], PASSA, fatos=SEM_CARTEIRA, historico=[ia(pergunta)])
+    assert saida.etapa_depois == "desqualificado"
+
+
+@pytest.mark.parametrize("fala", ["nunca trabalhei sem carteira", "Nunca mais trabalhei registrado", "nunca parei de trabalhar",
+                                  "nunca, só na firma em 2010", "nunca tive registro de ocorrência"])
+def test_nunca_que_nao_e_falta_de_carteira(fala):
+    assert not marca([fala], turno.PERGUNTA_SAIDA_DO_PERIODO)
+
+
+@pytest.mark.parametrize("fala", [
+    "Foi bem depois disso", "foi depois", "Foi outra, essa aí é antiga", "isso foi a primeira, teve outra depois",
+    "certo, depois trabalhei em outra firma registrado", "ok vou conferir", "Não", "Não, teve outra depois", "isso foi em agosto"])
+async def test_data_negada_pergunta_a_certa_e_nao_encerra(fala):
+    for etapa_da_ia in (PASSA, NEGA, resposta("Vamos lá.")):
+        saida, _ = await roda([fala], etapa_da_ia, fatos=FORA_2012, historico=[ia(CONFERE_2012)])
+        assert saida.etapa_depois == "periododegraca" and textos(saida)[-1] == turno.PERGUNTA_DA_DATA_CERTA, fala
+
+
+async def test_data_negada_deixa_passar_a_pergunta_da_ia_e_so_uma_vez():
+    pergunta = "Em que mês e ano você saiu então do último emprego de carteira?"
+    saida, _ = await roda(["Não"], resposta(pergunta), fatos=FORA_2012, historico=[ia(CONFERE_2012)])
+    assert "periodo_fora_sem_desqualificar" not in travas(saida) and pergunta in textos(saida)
+    historico = [ia(CONFERE_2012), lead("Não"), ia(pergunta)]
+    sem_data, _ = await roda(["faz tempo"], PASSA, fatos=FORA_2012, historico=historico)
+    assert sem_data.motivo_estado == "sinal:analise_humana"
+    nova, _ = await roda(["abril de 2026"], PASSA, fatos=FORA_2012, historico=historico, extraidos=[
+        ("demissao_ano", 2026, "abril de 2026"), ("demissao_mes", 4, "abril de 2026")])
+    assert nova.etapa_depois == "closer"
+
+
+@pytest.mark.parametrize("fala", ["Sim", "É", "tá certo", "confirmo", "verdade", "com certeza", "Isso mesmo", "foi", "foi sim",
+                                  "Sim, foi em março de 2012"])
+async def test_sim_a_data_encerra_sem_passar_pela_equipe(fala):
+    saida, _ = await roda([fala], PASSA, fatos=FORA_2012, historico=[ia(CONFERE_2012)])
+    assert saida.etapa_depois == "desqualificado", fala
+
+
+async def test_contribuicao_e_perguntada_antes_de_o_motor_encerrar():
+    fatos = {**BASE, "vinculo_na_data": "desempregado", "demissao_ano": 2018, "demissao_mes": 3, "acidente_ano": 2022,
+             "acidente_mes": 5, "seguro_desemprego": "nao", "auxilio_doenca": "nao"}
+    confere = turno._confirmacao_da_saida(fatos)
+    vinculo = [ia("Na época, você era registrado ou trabalhava por conta própria?"), lead("estava parado"), ia(confere)]
+    for resp in (PASSA, resposta("Vamos lá.")):
+        saida, _ = await roda(["Sim"], resp, fatos=fatos, historico=vinculo)
+        assert saida.etapa_depois == "periododegraca" and textos(saida)[-1] == turno.PERGUNTA_DA_CONTRIBUICAO
+    pagou, _ = await roda(["Sim, aí paguei o INSS por fora"], PASSA, fatos=fatos, historico=vinculo)
+    assert pagou.motivo_estado == "sinal:analise_humana"
+    nao, _ = await roda(["Não"], PASSA, fatos=fatos, historico=vinculo + [lead("Sim"), ia(turno.PERGUNTA_DA_CONTRIBUICAO)])
+    assert nao.etapa_depois == "desqualificado"
+
+
+@pytest.mark.parametrize("fala", ["trabalhava numa oficina mecânica para o dono de lá, nunca fui registrado",
+                                  "Nunca trabalhei de carteira assinada, era ajudante de pedreiro numa construtora"])
+async def test_sem_saber_o_vinculo_pergunta_em_vez_de_encerrar(fala):
+    fatos = {k: v for k, v in SEM_CARTEIRA.items() if k != "vinculo_na_data"}
+    saida, _ = await roda([fala], PASSA, fatos=fatos, historico=[ia(turno.PERGUNTA_SAIDA_DO_PERIODO)])
+    assert saida.etapa_depois == "periododegraca" and textos(saida)[-1] == turno.PERGUNTA_DO_TRABALHO_NA_EPOCA
+    fatos = {**fatos, turno.MARCA_SEM_CARTEIRA_ANTES: True, turno.MARCA_NUNCA_TEVE_CARTEIRA: True}
+    depois, _ = await roda(["para uma empresa"], PASSA, fatos=fatos, historico=[ia(turno.PERGUNTA_DO_TRABALHO_NA_EPOCA)])
+    assert depois.motivo_estado == "sinal:analise_humana"
+
+
+def test_saida_da_foto_posterior_ao_acidente_nao_e_confirmada():
+    foto = {"demissao_ano": 2020, "demissao_mes": 2}
+    e = entrada(["Ok"], etapa="periododegraca")
+    for ano, vem in ((2015, turno.PERGUNTA_SAIDA_DO_PERIODO), (2023, turno._confirmacao_da_saida(foto))):
+        s = turno.Saida(fatos_depois={**BASE, "vinculo_na_data": "desempregado", "acidente_ano": ano, turno.MARCA_SAIDA_DA_IMAGEM: foto})
+        assert turno._falta_no_periodo_de_graca(e, s) == vem
+
+
+@pytest.mark.parametrize("fala,vale", [
+    ("em 2025 eu quebrei o braço também", True), ("há 2 anos eu quebrei o pé de novo", True),
+    ("ano passado eu cai da moto", True), ("esse mês cai meu pagamento", False), ("esse mês cai no dia 5", False),
+    ("esse mês cai na conta", False), ("ano passado não caí", False), ("há 28 anos eu quebrei o pé", False),
+    ("em 1998 eu quebrei o braço", False)])
+def test_acidente_recente_com_ano_escrito_e_o_cai_do_dinheiro(fala, vale):
+    assert bool(turno._conta_outro_acidente([fala], 2006)) is vale

@@ -114,8 +114,12 @@ _DURACAO = _re(r"\b(?:quanto tempo|quantos meses|quantos anos|por quanto|ate qua
 # Reteste real (B2184 r29): "você recebe R$ 1.810 por mês no seu trabalho registrado, certo?" + "Sim" virava
 # vinculo_na_data = clt. Pergunta de valor ou de renda não é a pergunta do vínculo.
 _SOBRE_VALOR = _re(r"\b(?:reais|quanto|renda|por mes|valor|salario)\b|\br \d")
+# 20/12: "depois dessa saída, já trabalhou de carteira em outro lugar?" não é "já teve carteira" nem o vínculo na data.
+DEPOIS_DA_SAIDA = _re(r"\bdepois (?:disso|d[ea]ssa?|daquel[ea]|de (?:ter )?sair|que (?:voce |ele |ela )?(?:saiu|parou))\b|"
+                      r"\bdesde (?:entao|la)\b|\b(?:em |n)?(?:um |uma )?outr[oa] (?:emprego|lugar|empresa|firma)\b")
 # 20/12: "sua última carteira assinada antes do acidente terminou em março de 2012, é isso?" + "Sim" também não é.
-_NAO_E_DO_VINCULO = _re(_DURACAO.pattern + "|" + _SOBRE_VALOR.pattern + r"|\bultima (?:vez|carteira)\b")
+_NAO_E_DO_VINCULO = _re(_DURACAO.pattern + "|" + _SOBRE_VALOR.pattern + r"|\bultima (?:vez|carteira)\b|"
+                        + DEPOIS_DA_SAIDA.pattern)
 # Ordem importa: a primeira regra que casa com a pergunta decide (as mais específicas primeiro).
 REGRAS: tuple[_Regra, ...] = (
     # Salário-Maternidade (só valem onde estes fatos estão no esquema). "Já recebeu o salário-maternidade por este
@@ -159,7 +163,7 @@ REGRAS: tuple[_Regra, ...] = (
            _re(r"\b(?:carne|contribuiu|contribuindo|recolheu|recolhia|pagou o inss|pagava o inss|pagou inss|"
                r"pagando o inss)\b")),
     _Regra("ja_foi_clt", _re(r"\b(?:alguma vez|ja trabalhou|ja teve)\b.*\b(?:carteira|clt|registrad\w*|fichad\w*)\b"),
-           ),
+           nao_se=DEPOIS_DA_SAIDA),
     _Regra("vinculo_na_data", _re(r"\b(?:carteira assinada|clt|registrad\w*|fichad\w*)\b"), valores={"sim": "clt"},
            nao_se=_NAO_E_DO_VINCULO),
     _Regra("vinculo_na_data", _re(r"\b(?:mei|autonom\w*|contribuinte individual|por conta propria)\b"),
