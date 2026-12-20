@@ -162,14 +162,14 @@ NEGA_ASSINOU = (r"(\mn[aã]o\M[^.!]{0,20}assin|\mainda\M[^.!]{0,12}assin|\mvai\M
                 r"|\mme assinei|descri[cç][aã]o da imagem|enviou uma imagem)")
 
 
-def conversa_assinou_sql(lead: str) -> str:
-    """Quando a conversa mostrou o contrato assinado (null se não mostrou)."""
+def conversa_assinou_sql(lead: str, depois_de: str | None = None) -> str:
+    """Quando a conversa mostrou o contrato assinado (null se não mostrou). `depois_de`: só falas depois deste horário."""
     # 11/12: o filtro barato ("assin" no texto, só lead e equipe) vem antes das expressões regulares: o Placar de 7 dias
     # passava do tempo (erro 500) rodando as expressões em todas as mensagens de todos os leads.
     return (f"(select min(m.enviada_em) from agentesia_mensagens m where m.id_lead = {lead} and m.autor in ('lead', 'humano') "
             f"and strpos(lower(m.texto), 'assin') > 0 "
             # a conversa trazida do fluxo antigo (n8n, Weaver) já foi decidida na importação (card, ZapSign, data)
-            f"and coalesce(m.id_externo, '') !~ '^(n8n|weaver):' "
+            f"and coalesce(m.id_externo, '') !~ '^(n8n|weaver):' " + (f"and m.enviada_em > {depois_de} " if depois_de else "") +
             f"and m.texto !~* '{NEGA_ASSINOU}' and ((m.autor = 'lead' and m.texto ~* '{ASSINOU_LEAD}') "
             f"or (m.autor = 'humano' and m.texto ~* '{ASSINOU_EQUIPE}')))")
 
@@ -204,7 +204,7 @@ def _lead_sql(onde: str, extra: str = "") -> str:
          {passou_assinado} as h_assinado, cd.fase as fase_card, cd.atualizado_em_helena as card_em,
          (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and h.origem = 'equipe_crm'
            and {_fase('h.etapa_para')} in ('contratos', 'assinatura', 'assinado')) as h_equipe_contrato,
-         cf.assinou as conferido, cf.criado_em as conferido_em, {conversa_assinou_sql('l.id')} as conversa_assinou,
+         cf.assinou as conferido, cf.criado_em as conferido_em, cf.data as conferido_data, ra.em as reassinou_em, {conversa_assinou_sql('l.id')} as conversa_assinou,
          (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_nivel(_fase('h.etapa_para'))} >= 2) as h_n2,
          (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_nivel(_fase('h.etapa_para'))} >= 3) as h_n3,
          (select min(h.criado_em) from agentesia_lead_etapas h where h.id_lead = l.id and coalesce(h.origem, '') <> 'entrada' and {_nivel(_fase('h.etapa_para'))} >= 4) as h_n4,
@@ -220,9 +220,22 @@ def _lead_sql(onde: str, extra: str = "") -> str:
     left join lateral (select x.fase, x.atualizado_em_helena from agentesia_crm_espelho x
                         where x.id_lead = l.id and not x.arquivado
                         order by x.atualizado_em_helena desc nulls last limit 1) cd on true
-    left join lateral (select (ev.detalhe->>'assinou')::boolean as assinou, ev.criado_em from agentesia_eventos ev
+    left join lateral (select (ev.detalhe->>'assinou')::boolean as assinou, ev.criado_em,
+                              (ev.detalhe->>'assinado_em')::timestamptz as data,
+                              coalesce((ev.detalhe->>'sem_direito')::boolean, false) as sem_direito from agentesia_eventos ev
                         where ev.id_lead = l.id and ev.tipo = 'contrato_conferido'
                         order by ev.criado_em desc limit 1) cf on true
+    -- 20/12: "não assinou" vale até ali. Se depois da conferência o card foi para contrato assinado, ou a conversa mostrou
+    -- a assinatura (com o card em Assinatura ou Assinado), volta a contar.
+    left join lateral (select min(x.em) as em from (
+                         select h.criado_em as em from agentesia_lead_etapas h where h.id_lead = l.id and h.criado_em > cf.criado_em
+                            and {_fase('h.etapa_para')} = 'assinado'
+                         union all
+                         select ev.criado_em from agentesia_eventos ev where ev.id_lead = l.id and ev.criado_em > cf.criado_em
+                            and ev.tipo = 'card_movido_pela_equipe' and {_fase("ev.detalhe->>'etapa_da_coluna'")} = 'assinado'
+                         union all
+                         select {conversa_assinou_sql('l.id', 'cf.criado_em')} where cd.fase in ('assinatura', 'assinado')) x
+                        where cf.assinou is false and not cf.sem_direito) ra on true      -- "não tem direito" nunca volta sozinho
    where {onde} and not {lead_de_teste('l')}
 ), n as (
   select b.*, a.assinado_em, (a.assinado_em is not null) as assinado,
@@ -241,11 +254,15 @@ def _lead_sql(onde: str, extra: str = "") -> str:
     -- em Assinatura ou Assinado (link mandado); sem isso fica para a equipe conferir.
     -- 18/12 (dono): contrato contado pelo card e cujo card foi DEPOIS para Desqualificado (ou Não assinou) deixa de
     -- contar. O assinado na ZapSign pelo sistema e o conferido "assinou" continuam valendo.
-    cross join lateral (select case when b.conferido is false and b.k_assinado is null then null
+    cross join lateral (select case when b.conferido is false and b.k_assinado is null then
+                                         case when b.fase_card in ('desqualificado', 'nao_assinou') and coalesce(b.reassinou_em <= b.card_em, true)
+                                              then null else b.reassinou_em end
                                     when b.k_assinado is null and b.conferido is not true
                                          and b.fase_card in ('desqualificado', 'nao_assinou')
                                          and coalesce(b.h_assinado <= b.card_em, true) then null
                                     else coalesce(b.k_assinado,
+                                        -- conferido com a data em que a conversa mostra a assinatura (20/12)
+                                        case when b.conferido then b.conferido_data end,
                                         least(b.h_assinado,
                                               case when b.fase_atual = 'assinado' then b.atualizado_em end,
                                               case when b.fase_card = 'assinado' then coalesce(b.card_em, b.atualizado_em) end),

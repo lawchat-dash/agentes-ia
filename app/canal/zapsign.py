@@ -173,6 +173,14 @@ class ZapSign:
     async def documento(self, token_documento: str) -> DocumentoZapSign:
         return _documento(await self._pedir("GET", f"api/v1/docs/{token_documento}/", tentativas=3) or {})
 
+    async def assinante(self, token_assinante: str) -> Assinante:
+        """GET /api/v1/signers/{token}/: o assinante do link (o token é o do fim de app.zapsign.com.br/verificar/)."""
+        dados = await self._pedir("GET", f"api/v1/signers/{token_assinante}/", tentativas=2) or {}
+        achados = _documento({"signers": [dados]}).assinantes
+        if not achados or not achados[0].status:
+            raise ErroZapSign("nao_encontrado", "a ZapSign não devolveu o assinante")
+        return achados[0]
+
     async def modelos(self) -> list[dict[str, Any]]:
         """Modelos da conta (também serve para testar o token)."""
         dados = await self._pedir("GET", "api/v1/templates/", tentativas=2)

@@ -36,6 +36,7 @@ export function useCarregar<T>(caminho: string | null, dependencias: unknown[] =
 
   // setDados das telas (atualização local depois de salvar) também atualiza a cópia guardada.
   const setDados = useCallback((valor: T | null | ((antes: T | null) => T | null)) => {
+    if (valor != null && typeof valor !== "function") setErro(null);      // chegou dado bom: o erro da busca anterior passou
     setDadosEstado((antes) => {
       const novo = typeof valor === "function" ? (valor as (a: T | null) => T | null)(antes) : valor;
       if (caminho && guardar && novo != null) guardarResposta(caminho, novo, geracaoAtual());
@@ -44,7 +45,8 @@ export function useCarregar<T>(caminho: string | null, dependencias: unknown[] =
   }, [caminho, guardar]);
 
   const recarregar = useCallback(async () => {
-    if (!caminho) return;
+    // Chamada que sobrou do filtro anterior (a pessoa já trocou): não derruba a busca do filtro novo (20/12).
+    if (!caminho || caminhoAnterior.current !== caminho) return;
     const minha = ++versao.current;
     const geracao = geracaoAtual();
     // Nada para mostrar ainda (nem a cópia guardada): a tela de abertura espera por esta busca.

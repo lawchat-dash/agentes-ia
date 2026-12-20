@@ -73,15 +73,17 @@ with base as materialized (
          -- 11/12 (dono): "contrato pelo card" só quando a EQUIPE moveu o card para contrato/assinatura/assinado (card que
          -- o sistema moveu não conta por aqui; o contrato da IA já entra como "só IA").
          exists (select 1 from agentesia_lead_etapas h where h.id_lead = b.id and h.origem = 'equipe_crm'
-                   and {_fase('h.etapa_para')} in ('contratos', 'assinatura', 'assinado'))
+                   and {_fase('h.etapa_para')} = 'assinado')
+         -- 20/12 (dono: "os dados estão todos errados"): card em Contrato ou Aguardando Assinatura contava como contrato
+         -- fechado aqui e não no Placar (30 dias: 55 aqui). Agora só o card em contrato assinado conta; o resto fica a conferir.
          -- 11/12: o card não troca mais a etapa; o movimento da equipe fica no evento card_movido_pela_equipe
          or exists (select 1 from agentesia_eventos ev where ev.id_lead = b.id and ev.tipo = 'card_movido_pela_equipe'
-                   and {_fase("ev.detalhe->>'etapa_da_coluna'")} in ('contratos', 'assinatura', 'assinado'))
+                   and {_fase("ev.detalhe->>'etapa_da_coluna'")} = 'assinado')
          -- 12/12 (dono, migração da Alves): lead trazido do fluxo antigo (n8n, Weaver) com o card já numa etapa de contrato
          -- ou que veio como contrato assinado (ZapSign, conferido na importação): quem moveu foi a equipe, lá. Conta
          -- direto, como o card movido aqui; sem isso ficava "a conferir" mesmo com o card em assinado.
          or (b.importado and (exists (select 1 from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado
-                                         and x.fase in ('contratos', 'assinatura', 'assinado'))
+                                         and x.fase = 'assinado')
                               or exists (select 1 from agentesia_lead_etapas h where h.id_lead = b.id
                                             and h.etapa_para = 'contrato_assinado'))) as card_equipe_contrato,
          exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor = 'humano' and m.enviada_em >= b.equipe_em
@@ -92,7 +94,7 @@ with base as materialized (
          exists (select 1 from agentesia_mensagens m where m.id_lead = b.id and m.autor in ('humano', 'ia')
                    and m.texto ~* 'zapsign[.]com[.]br') as link_zapsign,
          exists (select 1 from agentesia_contratos k where k.id_lead = b.id and k.situacao = 'assinado') as assinado,
-         {conversa_assinou_sql('b.id')} is not null as conversa_assinou,
+         {conversa_assinou_sql('b.id')} is not null as conversa_disse,
          (select x.fase from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado
            order by x.atualizado_em_helena desc nulls last limit 1) as fase_card,
          (select x.etapa_titulo from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado
@@ -104,14 +106,27 @@ with base as materialized (
          extract(epoch from b.equipe_em - (select max(m.enviada_em) from agentesia_mensagens m where m.id_lead = b.id
              and m.enviada_em < b.equipe_em and m.autor in ('ia', 'lead'))) / 60.0 as minutos_ate_equipe,
          -- conferência manual no Placar ("assinou" / "não assinou"): a última marcação vale
-         (select (ev.detalhe->>'assinou')::boolean from agentesia_eventos ev where ev.id_lead = b.id
+         -- (20/12: "não assinou" deixa de valer se depois dela o card foi para assinado ou a conversa mostrou a assinatura)
+         (select case when (ev.detalhe->>'assinou')::boolean is false and not coalesce((ev.detalhe->>'sem_direito')::boolean, false)
+                       and (exists (select 1 from agentesia_lead_etapas h where h.id_lead = b.id and h.criado_em > ev.criado_em
+                                      and {_fase('h.etapa_para')} = 'assinado')
+                            or exists (select 1 from agentesia_eventos e2 where e2.id_lead = b.id and e2.criado_em > ev.criado_em
+                                      and e2.tipo = 'card_movido_pela_equipe' and {_fase("e2.detalhe->>'etapa_da_coluna'")} = 'assinado')
+                            or ({conversa_assinou_sql('b.id', 'ev.criado_em')} is not null
+                                and (select x.fase from agentesia_crm_espelho x where x.id_lead = b.id and not x.arquivado
+                                      order by x.atualizado_em_helena desc nulls last limit 1) in ('assinatura', 'assinado')))
+                      then null else (ev.detalhe->>'assinou')::boolean end
+            from agentesia_eventos ev where ev.id_lead = b.id
              and ev.tipo = 'contrato_conferido' order by ev.criado_em desc limit 1) as conferido,
          -- "não tem direito" (dono, 12/12): contrato descartado; conta como não assinou, com o motivo à parte
          (select coalesce((ev.detalhe->>'sem_direito')::boolean, false) from agentesia_eventos ev where ev.id_lead = b.id
              and ev.tipo = 'contrato_conferido' order by ev.criado_em desc limit 1) as sem_direito
     from b where b.prim_ia is not null
 )
-select c.*, (equipe_em is not null and coalesce(fase_na_entrada, '') <> 'assinado' and (link_contrato or pediu_docs or assinado or conversa_assinou
+select c.*,
+       -- 20/12: a mesma régua do Placar: "já assinei" conta sozinho só com o card em Assinatura ou Assinado; senão, a conferir
+       (conversa_disse and (coalesce(fase_card, '') in ('assinatura', 'assinado') or {_fase('etapa_atual')} in ('assinatura', 'assinado'))) as conversa_assinou,
+       (equipe_em is not null and coalesce(fase_na_entrada, '') <> 'assinado' and (link_contrato or pediu_docs or assinado or conversa_disse
              or coalesce(fase_card, '') in ('contratos', 'assinatura', 'assinado'))) as contrato_com_ajuda
   from c"""
 
@@ -191,7 +206,7 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
         sinais = [s for s, ok in (("link de contrato enviado pela equipe", r["link_contrato"]),
                                   ("equipe pediu documentos", r["pediu_docs"]),
                                   ("contrato assinado no sistema", r["assinado"]),
-                                  ("a conversa mostra a assinatura", r.get("conversa_assinou")),
+                                  ("a conversa mostra a assinatura", r.get("conversa_disse") or r.get("conversa_assinou")),
                                   # 12/12 (dono): o nome da coluna como está no CRM, com o emoji ("✅ Contrato Assinado"),
                                   # em vez de "card em assinado"/"card em assinatura", que confundiam
                                   (f"Card em {r.get('coluna_card') or COLUNA_PADRAO.get(r['fase_card'], r['fase_card'])}",
@@ -232,15 +247,45 @@ def montar(linhas: list[dict[str, Any]], dias: int) -> dict[str, Any]:
     }
 
 
-async def _calcular(pool: Any, dias: int, escritorio: str | None, produto: str | None = None) -> dict[str, Any]:
+# 20/12 (dono: o filtro demorava 6 a 12 s): no Placar, a leitura de todos os escritórios é feita uma vez, em fatias de 15
+# dias (cada consulta curta), guardada e renovada a cada 10 min; escritório, produto e 7/30/90 dias só recortam.
+_LINHAS = CacheQuente(600.0, laco_max=1)
+DIAS_GUARDADOS = 90
+FATIA_DIAS = 15
+
+
+async def _linhas_de_todos(pool: Any, desde: datetime, escritorio: str | None, fresco: bool = False) -> tuple[list[dict[str, Any]], str]:
+    """(linhas do filtro, quando foram lidas do banco)."""
+    async def ler() -> dict[str, Any]:
+        lido = datetime.now(timezone.utc).isoformat()
+        fim = datetime.now(timezone.utc) + timedelta(days=1)
+        piso = min(desde, fim - timedelta(days=DIAS_GUARDADOS + 1))
+        linhas: list[dict[str, Any]] = []
+        while fim > piso:
+            ini = max(piso, fim - timedelta(days=FATIA_DIAS))
+            linhas += [dict(r) for r in await pool.fetch(_sql("l.criado_em >= $1 and l.criado_em < $2"), ini, fim)]
+            fim = ini
+        return {"em": lido, "linhas": linhas}
+    recente = desde > datetime.now(timezone.utc) - timedelta(days=DIAS_GUARDADOS + 1)
+    guardado = await (_LINHAS.obter((id(pool),), ler, fresco=fresco) if recente else ler())
+    return [r for r in guardado["linhas"] if r["criado_em"] >= desde and (not escritorio or str(r["id_escritorio"]) == escritorio)], guardado["em"]
+
+
+async def _reler_linha(pool: Any, id_lead: Any) -> None:
+    """Conferiu um lead: troca só a linha dele na leitura guardada (reler os 90 dias levava ~10 s por clique)."""
+    novas = [dict(r) for r in await pool.fetch(_sql("l.id = $1::uuid"), str(id_lead))]
+    _LINHAS.trocar((id(pool),), lambda g: {**g, "linhas": novas + [r for r in g["linhas"] if str(r["id"]) != str(id_lead)]})
+
+
+async def _calcular(pool: Any, dias: int, escritorio: str | None, produto: str | None = None,
+                    geral: bool = False, fresco: bool = False) -> dict[str, Any]:
     dias = max(1, min(int(dias or 30), 180))
     desde = datetime.now(timezone.utc) - timedelta(days=dias)
-    args: list[Any] = [desde]
-    onde = "l.criado_em >= $1"
-    if escritorio:
-        args.append(escritorio)
-        onde += " and l.id_escritorio = $2::uuid"
-    linhas = [dict(r) for r in await pool.fetch(_sql(onde), *args)]
+    lido = datetime.now(timezone.utc).isoformat()
+    if escritorio and not geral:
+        linhas = [dict(r) for r in await pool.fetch(_sql("l.criado_em >= $1 and l.id_escritorio = $2::uuid"), desde, escritorio)]
+    else:
+        linhas, lido = await _linhas_de_todos(pool, desde, escritorio, fresco)
     opcoes_produtos = sorted({r.get("produto") for r in linhas if r.get("produto")})
     opcoes_escritorios = sorted({(str(r["id_escritorio"]), r.get("escritorio_nome") or "") for r in linhas}, key=lambda x: x[1])
     if produto:
@@ -261,6 +306,7 @@ async def _calcular(pool: Any, dias: int, escritorio: str | None, produto: str |
               from agentesia_contratos k join agentesia_leads l on l.id = k.id_lead
              where k.situacao = 'assinado' and {onde_k} and not {lead_de_teste('l')}""", *args_k)
     total, fora = int(k["total"] or 0), int(k["fora"] or 0)
+    resultado["calculado_em"] = lido
     resultado["contratos_assinados"] = total
     resultado["contratos_fora_do_horario"] = fora
     resultado["contratos_fora_do_horario_pct"] = round(100.0 * fora / total, 1) if total else None
@@ -272,16 +318,17 @@ _CACHE = CacheQuente(600.0)
 
 
 async def _calcular_guardado(pool: Any, dias: int, escritorio: str | None, produto: str | None = None,
-                             fresco: bool = False) -> dict[str, Any]:
+                             fresco: bool = False, geral: bool = False) -> dict[str, Any]:
     async def calcular() -> dict[str, Any]:
-        r = await _calcular(pool, dias, escritorio, produto)
-        return {**r, "calculado_em": datetime.now(timezone.utc).isoformat()}
+        return await _calcular(pool, dias, escritorio, produto, geral, fresco)
+    if geral:                                     # as linhas já ficam guardadas em _LINHAS: um cache só
+        return await calcular()
     return await _CACHE.obter((id(pool), dias, escritorio, produto), calcular, fresco=fresco)
 
 
 async def aquecer(pool: Any) -> None:
     """12/12: a visão de abertura do Placar (30 dias, todos os escritórios) já calculada ao subir o painel."""
-    await _calcular_guardado(pool, 30, None)
+    await _calcular_guardado(pool, 30, None, geral=True)
 
 
 @api.get("/relatorios/equipe-ia")
@@ -347,6 +394,7 @@ class Conferencia(BaseModel):
     assinou: bool | None = None          # None = desfaz a marcação
     sem_direito: bool = False            # "não tem direito" (dono, 12/12): contrato descartado = não assinou, com motivo
     motivo: str | None = None            # por que não tem direito (opcional): vai para os casos de estudo
+    assinado_em: datetime | None = None  # 20/12: o dia em que a conversa mostra a assinatura (sem ela, conta hoje)
 
 
 @api.post("/equipe-ia/conferir")
@@ -357,6 +405,13 @@ async def conferir(dados: Conferencia, pedido: Request, ctx: Contexto = Depends(
     lead = await _lead_do_contexto(pool, ctx, dados.id_lead)
     if dados.sem_direito:
         dados.assinou = False
+    if dados.assinou and dados.assinado_em is None:
+        # Confirmou um contrato que a ZapSign ou a auditoria já tinha datado: a data continua. Sem isso ele mudaria para hoje
+        # e o grupo do cliente receberia "contrato assinado" de uma assinatura antiga (20/12).
+        dados.assinado_em = await pool.fetchval(
+            """select case when (u.detalhe->>'assinou')::boolean then (u.detalhe->>'assinado_em')::timestamptz end
+                 from (select detalhe from agentesia_eventos where id_lead = $1 and tipo = 'contrato_conferido'
+                        order by criado_em desc limit 1) u""", lead["id"])
     descricao = ("Contrato descartado: o lead não tem direito." if dados.sem_direito else
                  {True: "Contrato da equipe conferido: assinou.", False: "Contrato da equipe conferido: não assinou.",
                   None: "Conferência do contrato desfeita."}[dados.assinou])
@@ -365,11 +420,15 @@ async def conferir(dados: Conferencia, pedido: Request, ctx: Contexto = Depends(
            values ($1, $2, 'contrato_conferido', 'info', 'cliente', $3, $4::jsonb, now())""",
         lead["id_escritorio"], lead["id"], descricao,
         json.dumps({"assinou": dados.assinou, "sem_direito": dados.sem_direito, "por": ctx.id_usuario,
+                    **({"assinado_em": dados.assinado_em.isoformat()} if dados.assinou and dados.assinado_em else {}),
                     **({"motivo": dados.motivo.strip()[:500]} if dados.sem_direito and (dados.motivo or "").strip() else {})},
                    ensure_ascii=False))
     movido = await _mover_card_para_assinado(pool, lead) if dados.assinou else False
     desqualificado = await _desqualificar(pool, lead) if dados.sem_direito else False
+    await _reler_linha(pool, lead["id"])
     _limpar_paineis()
+    from app.gestao import placar_base
+    await placar_base.reler(pool, str(lead["id"]))       # o Placar já mostra o número novo
     return {"ok": True, "card_movido": movido, "desqualificado": desqualificado}
 
 
@@ -402,7 +461,7 @@ def _limpar_paineis() -> None:
     """A conferência muda os números da Equipe × IA e do Placar: os dois recalculam no próximo pedido."""
     _CACHE.limpar()
     from app.gestao import rotas_placar
-    rotas_placar._CACHE.limpar()
+    rotas_placar._CACHE.clear()
 
 
 async def _mover_card_para_assinado(pool: Any, lead: dict[str, Any]) -> bool:
@@ -449,7 +508,7 @@ async def equipe_ia_admin(pedido: Request, dias: int = 30, escritorio: str | Non
     if escritorio and not re.fullmatch(r"[0-9a-fA-F-]{36}", escritorio):
         raise HTTPException(400, "Escritório inválido.")
     return await _calcular_guardado(_repo(pedido).pool, dias, escritorio or None, (produto or "").strip()[:200] or None,
-                                    fresco=fresco)
+                                    fresco=fresco, geral=True)
 
 
 # ---------------------------------------------------------------------------------------------- casos de estudo

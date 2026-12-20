@@ -29,6 +29,8 @@ A cada AGENTESIA_VIGIA_INTERVALO_MIN (padrão 10) minutos, com uma trava no banc
 5. Cadência interrompida: o último toque saiu, ainda há toques na cadência e não ficou nenhum agendado (ou foi cancelado
    pelo antigo limite de quem nunca respondeu): agenda o seguinte (cadencia_interrompida). Dono, 19/12: lead concluído
    tem de ficar com follow-up agendado.
+6. Contrato mandado pela equipe: o link da ZapSign que a equipe colou no chat foi assinado? (app/contrato/links_da_equipe.py;
+   dono, 20/12). A cada AGENTESIA_LINKS_EQUIPE_MIN minutos (padrão 60; 0 desliga).
 """
 
 from __future__ import annotations
@@ -75,7 +77,7 @@ async def rodar_se_for_hora(pool: Any) -> dict[str, int] | None:
 
 
 async def rodar(pool: Any) -> dict[str, int] | None:
-    feito = {"modelos_de_contrato_excluidos": 0, "followups_recuperados": 0, "followups_depois_da_equipe": 0, "cadencias_retomadas": 0, "avisos_followup_desligado": 0, "avisos_sem_webhook": 0, "webhooks_conferidos": 0,
+    feito = {"modelos_de_contrato_excluidos": 0, "contratos_da_equipe_conferindo": 0, "followups_recuperados": 0, "followups_depois_da_equipe": 0, "cadencias_retomadas": 0, "avisos_followup_desligado": 0, "avisos_sem_webhook": 0, "webhooks_conferidos": 0,
              "leads_retomados": 0, "avisos_ia_em_falha": 0, "avisos_followup_atrasado": 0}
     tamanho = getattr(pool, "get_max_size", None)
     if callable(tamanho) and tamanho() < 2:
@@ -97,6 +99,7 @@ async def _varrer(pool: Any, feito: dict[str, int]) -> dict[str, int]:
                          ("avisos_sem_webhook", escritorio_sem_webhook),
                          ("webhooks_conferidos", webhooks_ligados),
                          ("modelos_de_contrato_excluidos", modelos_de_contrato),
+                         ("contratos_da_equipe_conferindo", contratos_da_equipe),
                          ("leads_retomados", lead_sem_resposta),
                          ("avisos_ia_em_falha", ia_falhando),
                          ("avisos_followup_atrasado", followup_atrasado)):
@@ -105,6 +108,20 @@ async def _varrer(pool: Any, feito: dict[str, int]) -> dict[str, int]:
         except Exception:                            # uma varredura nunca derruba as outras nem o follow-up
             log.exception("falha na varredura %s", nome)
     return feito
+
+
+# ---------------------------------------------------------------------------- 6. contrato mandado pela equipe
+_links_conferidos_em = [float("-inf")]
+
+
+async def contratos_da_equipe(pool: Any) -> int:
+    minutos = _numero("AGENTESIA_LINKS_EQUIPE_MIN", 60)
+    if minutos <= 0 or time.monotonic() - _links_conferidos_em[0] < minutos * 60:
+        return 0
+    _links_conferidos_em[0] = time.monotonic()
+    from app.contrato import links_da_equipe
+    links_da_equipe.disparar(pool)                 # tarefa própria: a ZapSign lenta não segura o follow-up nem a trava
+    return 1
 
 
 # ---------------------------------------------------------------------------- 1. follow-up ausente
