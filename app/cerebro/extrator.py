@@ -525,6 +525,8 @@ def pela_pergunta(extracao: Extracao, historico: list[dict[str, str]], novas: li
                                         "trecho": do_extrator.trecho, "motivo": "resposta_curta_diz_outro"})
         if fatos_conhecidos.get(achado.chave) == valor:
             continue                                    # já sabíamos
+        if achado.chave == "gastos_condicao_reais" and fatos_conhecidos.get(achado.chave) not in (None, "", 0, "0"):
+            continue                                    # um "não" solto não apaga o gasto que o lead já contou (20/12)
         extracao.fatos.append(FatoExtraido(achado.chave, valor, achado.trecho))
         extracao.resolvidos.append({"chave": achado.chave, "valor": valor, "trecho": achado.trecho,
                                     "pergunta": resposta_curta.ultima_pergunta(historico)[-200:]})

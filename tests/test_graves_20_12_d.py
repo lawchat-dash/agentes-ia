@@ -279,3 +279,178 @@ def test_outra_pergunta_nao_e_falta_de_entendimento(fala):
 
 def test_como_funciona_fora_da_pergunta_de_entendimento():
     assert not turno._nao_entendeu(_e(["como funciona"], [_ia("Qual é o seu nome?")], "closer", BPC))
+
+
+# ------------------------------------------------------------------------- revisão de 20/12: o que os consertos estragavam
+@pytest.mark.parametrize("renda, gastos, fechada", [(900, 600, False), (2000, 1500, False), (2000, 600.0, True), (2000, 0, True),
+                                                    (900, 0, False)])
+def test_conta_desconta_os_gastos_ja_ditos(renda, gastos, fechada):
+    fatos = {**RENDA_ACIMA, "renda_total_reais": renda, "gastos_condicao_reais": gastos}
+    assert turno._conta_da_renda_fechada(_e(["Sim"], HIST_RENDA, prod=BPC, fatos=fatos), turno.Saida(fatos_depois=fatos),
+                                         BPC, "sdr") is fechada
+
+
+async def test_quem_qualifica_depois_dos_gastos_nao_e_pausado():
+    saida, textos, _, _ = await _turno(["Sim"], "Perfeito, com esses gastos o caso pode seguir.", ANALISE, prod=BPC,
+                                       fatos={**RENDA_ACIMA, "renda_total_reais": 900, "gastos_condicao_reais": 600},
+                                       historico=HIST_RENDA)
+    assert not saida.contexto["catalogo"]["notificacao"] and not any("equipe" in t for t in textos)
+
+
+async def test_sem_laudo_e_cadunico_vem_a_pergunta_e_nao_a_equipe():
+    for renda in (900, 2000):
+        saida, textos, _, _ = await _turno(["600"], "Entendi, isso pesa bastante no mês.", ANALISE, prod=BPC,
+                                           fatos={**RENDA_ACIMA, "renda_total_reais": renda, "gastos_condicao_reais": 600},
+                                           historico=[_ia(PERGUNTA_GASTOS)])
+        assert textos[-1].startswith("Já tem algum laudo") or "laudo" in textos[-2], textos
+        assert not saida.contexto["catalogo"]["notificacao"]
+
+
+@pytest.mark.parametrize("pergunta, fala", [
+    ("O SUS cobre os gastos com o tratamento dele?", "Não"),
+    ("Você consegue comprovar esses gastos com remédios, com receita ou nota?", "Não"),
+    ("Você tem como comprovar os gastos com remédios?", "Não"),
+    ("Esse gasto de R$ 600 com remédios é o total por mês?", "Não"),
+    ("Esses R$ 800 de gastos com terapia são cobertos pelo plano?", "Não"),
+    ("Você sabe me dizer quanto gasta com remédio por mês?", "Não"), (PERGUNTA_GASTOS, "Não, é tudo particular")])
+def test_nao_a_outra_pergunta_de_gasto_nao_e_zero(pergunta, fala):
+    assert _gasto(pergunta, fala) == []
+
+
+async def test_nao_solto_nao_apaga_o_gasto_ja_dito():
+    saida, _, _, _ = await _turno(["Não"], "Certo. Já tem laudo?", prod=BPC, historico=[_ia(PERGUNTA_GASTOS)],
+                                  fatos={**RENDA_ACIMA, "gastos_condicao_reais": 600})
+    assert saida.fatos_depois["gastos_condicao_reais"] == 600
+
+
+@pytest.mark.parametrize("relato", ["Já conheço gente que recebe esse benefício", "eu já sabia que iam negar o auxílio doença",
+                                    "já sei que tenho direito ao benefício, quero dar entrada", "já sei que o benefício demora"])
+async def test_relato_na_qualificacao_nao_tira_o_audio(relato):
+    _, _, midias, pedidos = await _turno(["Sim"], "Vamos lá. Posso te explicar os honorários?", ROTEIRO, etapa="closer",
+                                         historico=[_ia("Me conta o que houve?"), _lead(relato), _ia(CONVITE)], fatos=FATOS,
+                                         midias_roteiro=MIDIAS)
+    assert midias == [URL_EXPLICA] and turno.LINHA_JA_SABE_COMO_FUNCIONA not in pedidos[0]
+
+
+@pytest.mark.parametrize("fala", ["Sim, já sei um pouco", "Claro, eu já sabia que tinha direito", "Sim, já li alguma coisa",
+                                  "Sim já me explicaram por cima mas pode falar", "Já me explicaram por cima", "Sim",
+                                  "Já conheço gente que recebe"])
+def test_aceite_do_convite_nao_e_dispensa(fala):
+    assert not turno._dispensou_a_explicacao(_e([fala], [_ia(CONVITE)]))
+
+
+@pytest.mark.parametrize("fala", [
+    "Não precisa, obrigado", "não precisa", "já tive conhecimento", "já tenho ciência", "não quero explicação",
+    "já tô por dentro", "pode pular", "não há necessidade", "Não precisa me explicar", "Já sei como funciona"])
+def test_outras_dispensas_do_convite(fala):
+    assert turno._dispensou_a_explicacao(_e([fala], [_ia(CONVITE)]))
+
+
+async def test_nao_precisa_obrigado_nao_recebe_o_audio():
+    _, _, midias, _ = await _turno(["Não precisa, obrigado"], "Certo. Posso te explicar os honorários?", ROTEIRO, etapa="closer",
+                                   historico=[_ia(CONVITE)], fatos=FATOS, midias_roteiro=MIDIAS)
+    assert URL_EXPLICA not in midias
+
+
+def test_dispensa_acaba_quando_o_lead_pede_a_explicacao():
+    antes = [_ia(CONVITE), _lead("já sei"), _ia(turno.PERGUNTA_DOS_HONORARIOS)]
+    for fala in ("não entendi, me explica melhor", "O que é o auxílio acidente?", "Na verdade quero que explique"):
+        assert not turno._dispensou_a_explicacao(_e([fala], antes)), fala
+    assert turno._dispensou_a_explicacao(_e(["pode explicar sim"], antes))          # aceita os honorários, não o benefício
+    assert not turno._dispensou_a_explicacao(_e(["explica por favor"], [*antes[:2], _ia("Certo.")]))
+    assert not turno._dispensou_a_explicacao(_e(["Sim"], [_lead("já sei como funciona"), _ia(CONVITE)]))
+
+
+def _direito(fala, prod=AUXILIO, fatos=None):
+    fatos = dict(FATOS if fatos is None else fatos)
+    historico = TUDO_RESPONDIDO if prod is BPC else []
+    return turno._linha_do_tem_direito(_e([fala], historico, fatos=fatos, prod=prod), turno.Saida(fatos_depois=fatos), prod, "sdr")
+
+
+@pytest.mark.parametrize("fala", [
+    "Quero saber se tenho direito à aposentadoria", "queria saber se meu pai tem direito a pensão", "meu pai tem direito?",
+    "quero saber se tenho direito ao seguro desemprego", "vocês têm direito a quantos por cento?", "tenho direito ao BPC?",
+    "Será que ele tem direito de me processar", "Quebrei, tem o lado direito torto?", "se eu consigo o auxílio doença"])
+def test_direito_a_outra_coisa_nao_leva_a_linha(fala):
+    assert _direito(fala) is None
+
+
+@pytest.mark.parametrize("fala", ["será que eu tenho direito", "Eu tenho direitos?", "Eu não tenho direito né",
+                                  "Queria ver se consigo o benefício", "Dá direito?", "Tenho direito ao auxílio-acidente?",
+                                  "minha mãe falou que eu não tenho direito"])
+def test_outras_formas_de_perguntar_se_tem_direito(fala):
+    assert _direito(fala) == turno.ORIENTACAO_TEM_DIREITO_PRONTO
+
+
+def test_direito_de_parente_so_se_o_beneficio_for_dele():
+    for relacao, esperado in (("filho", True), ("proprio", False), ("pai_mae", False)):
+        linha = _direito("Meu filho tem direito?", BPC, {**FATOS_BPC, "beneficiario_relacao": relacao, "tem_advogado_no_caso": "nao"})
+        assert bool(linha) is esperado, relacao
+
+
+@pytest.mark.parametrize("fala", [
+    "Não quero mais, não precisa mandar o endereço do escritório", "onde fica o escritório do INSS que eu tenho que ir?",
+    "Qual endereço eu coloco?", "Eu trabalhava no escritório, onde ficava em pé o dia todo", "onde fica a agência do INSS?"])
+async def test_endereco_que_nao_e_o_da_casa_nao_sai(fala):
+    saida, textos, _, _ = await _turno([fala], SEM_ENDERECO, conhecimento=dict(CADASTRO))
+    assert not any("Flores" in t for t in textos) and "endereco_pelo_motor" not in _tipos(saida)
+
+
+@pytest.mark.parametrize("fala", ["onde fica?", "Onde fica o escritório de vocês?", "qual o endereço de vocês",
+                                  "Me passa o endereço, vou amanhã", "eu não quero por aqui, manda o endereço",
+                                  "Qual é o endereço que eu preciso ir?"])
+def test_pedido_do_endereco_da_casa_segue_atendido(fala):
+    saida = turno.Saida()
+    ficou = turno._com_o_endereco_pedido(_e([fala], conhecimento=dict(CADASTRO)), saida,
+                                         [{"tipo": "texto", "texto": "Certo."}], "sdr")
+    assert "Rua das Flores" in ficou[-1]["texto"]
+
+
+@pytest.mark.parametrize("valor", ["não informado", "A preencher", "Atendimento 100% online", "Sem endereço físico, só online"])
+def test_campo_vazio_ou_online_nao_e_endereco(valor):
+    e, saida = _e(["manda o endereço"], conhecimento={"dados_escritorio": f"Endereço: {valor}"}), turno.Saida()
+    assert turno._com_o_endereco_pedido(e, saida, [{"tipo": "texto", "texto": "Certo."}], "sdr") == [
+        {"tipo": "texto", "texto": "Certo."}]
+    assert [x["tipo"] for x in saida.eventos] == ["endereco_sem_cadastro"]
+
+
+@pytest.mark.parametrize("endereco, resposta_da_ia, dito", [
+    ("Rua Dr. João Pinto, 20, Centro", "Ficamos na Rua Doutor João Pinto, 20, Centro.", True),
+    ("Edifício Sol, Rua Bela, 20", "Ficamos na Rua Bela, 20, no Edifício Sol.", True),
+    ("Rua 7 de Setembro, 100", "Ficamos na Rua Sete de Setembro, nº 100.", True),
+    ("Rua 7 de Setembro, 100", "O acidente foi na rua?", False), ("Rua 15, 200, Centro", "Ficamos na Rua 15, nº 200.", True),
+    ("Rua Bela 20, Centro", "Rua Bela, 20", True), ("Av. Brasil, s/n, Centro", "Ficamos na avenida Brasil.", True),
+    ("Rua Bela, 20, Centro, 12345-678", "O CEP é 12345678.", True), ("Rua Bela, 20", "Foi em 20 de maio?", False)])
+def test_endereco_ja_dito_pela_ia(endereco, resposta_da_ia, dito):
+    assert turno._ja_traz_o_endereco(endereco, resposta_da_ia) is dito
+
+
+@pytest.mark.parametrize("fala", ["qual o valor do benefício", "mas eu recebo quanto por mês", "Pra quem é esse benefício mesmo"])
+async def test_duvida_sem_interrogacao_nao_perde_a_explicacao(fala):
+    historico = [_ia(EXPLICACAO), _lead("ok"), _ia("Faz sentido pra você?")]
+    _, textos, _, _ = await _turno([fala], EXPLICACAO, prod=BPC, etapa="closer", fatos=FATOS_BPC, historico=historico)
+    assert any("salário mínimo por mês" in t for t in textos)
+
+
+async def test_nao_fez_sentido_nao_pula_para_os_honorarios():
+    historico = [_ia(EXPLICACAO), _lead("ok"), _ia("Faz sentido pra você?")]
+    _, textos, _, _ = await _turno(["não"], EXPLICACAO, prod=BPC, etapa="closer", fatos=FATOS_BPC, historico=historico)
+    assert textos and not any("honorários" in t for t in textos) and EXPLICACAO not in textos
+    assert "confusa" in textos[-1]
+
+
+@pytest.mark.parametrize("texto", ["Só preciso saber se você quer um advogado nosso cuidando do seu pedido.",
+                                   "Preciso confirmar se você quer que o nosso advogado cuide do caso."])
+def test_convite_para_o_nosso_advogado_nao_e_dado(texto):
+    assert followup.pergunta_o_que_ja_sabe([texto], SEM_ADVOGADO) is None
+
+
+@pytest.mark.parametrize("fala", ["como q funciona", "Como funciona o benefício por favor", "Como funciona esse benefício aí moça",
+                                  "Queria saber como funciona", "Não sei como funciona"])
+def test_variacoes_de_devolver_a_pergunta(fala):
+    assert turno._nao_entendeu(_e([fala], [_ia(FICOU_CLARO)], "closer", BPC))
+
+
+@pytest.mark.parametrize("fala", ["Queria saber como funciona o pagamento", "quero saber qual o valor", "como funciona os honorários"])
+def test_pagamento_e_honorarios_seguem_fora(fala):
+    assert not turno._nao_entendeu(_e([fala], [_ia(FICOU_CLARO)], "closer", BPC))

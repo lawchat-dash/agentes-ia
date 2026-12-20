@@ -1760,6 +1760,11 @@ _PEDE_O_DADO_SEM_INTERROGACAO = re.compile(
     r"\b(?:(?:preciso|precisava|falta|faltou|quero|queria)(?: (?:so|apenas))? (?:saber|confirmar|entender)(?: (?:so|apenas))?|"
     r"me (?:diz|diga|fala|informa|confirma))[ :]+((?:se|qual|quando|quantos|quantas)\b[^,;]*)")
 
+# "Só preciso saber se você quer um advogado nosso cuidando do seu pedido" também é convite.
+_CONVITE_E_NAO_DADO = re.compile(
+    r"^se (?:(?:voce|vc|o senhor|a senhora|ainda) )*(?:quer|queria|gostaria|prefere|topa|aceita|deseja)\b|"
+    r"\bnoss[oa]s? (?:advogad|equipe|escritorio)|\badvogad[oa]s? noss[oa]")
+
 
 def _pedidos_do_toque(textos: list[str]) -> list[str]:
     """As perguntas do toque, com ou sem "?" (o pedido afirmativo vira pergunta: só o trecho depois do verbo)."""
@@ -1767,7 +1772,8 @@ def _pedidos_do_toque(textos: list[str]) -> list[str]:
     for frase in (f for t in textos for f in re.findall(r"[^.!?\n]+\??", t or "")):
         if frase.endswith("?"):
             pedidos.append(frase)
-        elif achado := _PEDE_O_DADO_SEM_INTERROGACAO.search(_normal(frase)):
+        elif (achado := _PEDE_O_DADO_SEM_INTERROGACAO.search(_normal(frase))) \
+                and not _CONVITE_E_NAO_DADO.search(achado.group(1)):
             pedidos.append(achado.group(1).strip() + "?")
     return [p for p in pedidos if not _PERGUNTA_DO_EMPREGO_ANTERIOR.search(_normal(p))]
 

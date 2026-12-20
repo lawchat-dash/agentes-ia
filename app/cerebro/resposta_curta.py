@@ -116,9 +116,13 @@ _DURACAO = _re(r"\b(?:quanto tempo|quantos meses|quantos anos|por quanto|ate qua
 _SOBRE_VALOR = _re(r"\b(?:reais|quanto|renda|por mes|valor|salario)\b|\br \d")
 # 14/12 (Elson 6fad33c5): "Não" a "você tem algum gasto fixo com o tratamento?" não virava fato, e a conta da renda nunca
 # fechava. Tempo gasto, "algum outro gasto" e pergunta de duas coisas ("ou tem mais alguém...") não são zero de gasto.
-_NAO_E_DO_GASTO = _re(r"\btempo\b|\boutr[oa]s?\b|\balem\b|\bmais algu\w+|\balguem\b|\bbeneficio\w*|\brenda\b|\baument\w*|"
+# Revisão de 20/12: "o SUS cobre os gastos?" e "consegue comprovar esses gastos?" + "Não" também não são zero.
+_NAO_E_DO_GASTO = _re(r"\b(?:comprov\w*|notas?|recibos?|receitas?|cob\w*|sus|plano|governo|ajuda|pag[oa]s? por|quanto|total|"
+                      r"ess[ea]s?|r \d+|reais)\b|\btempo\b|\boutr[oa]s?\b|\balem\b|"
+                      r"\bmais algu\w+|\balguem\b|\bbeneficio\w*|\brenda\b|\baument\w*|"
                       r"\bou (?:ja |voce |ele |ela )?(?:tem|recebe|mora|faz|e)\b")
-_DIZ_QUE_GASTA = _re(r"\d|\b(?:so|apenas|mas|compr\w*|pag[oa]\w*|gast\w*|reais|conto|cem|duzentos|trezentos)\b")
+_DIZ_QUE_GASTA = _re(r"\d|\b(?:so|apenas|mas|compr\w*|pag[oa]\w*|gast\w*|reais|conto|cem|duzentos|trezentos|"
+                     r"particular|plano|sus|receita|notas?)\b")
 _NAO_E_DO_VINCULO = _re(_DURACAO.pattern + "|" + _SOBRE_VALOR.pattern)
 # Ordem importa: a primeira regra que casa com a pergunta decide (as mais específicas primeiro).
 REGRAS: tuple[_Regra, ...] = (
@@ -151,7 +155,8 @@ REGRAS: tuple[_Regra, ...] = (
     # "Você já tem advogado cuidando desse pedido do BPC?" cita o BPC mas é a pergunta do advogado (28/11: o "não" virava
     # recebe_beneficio=nenhum e o advogado nunca era gravado).
     _Regra("gastos_condicao_reais",
-           _re(r"\b(?:gast\w*|despesas?|custos?)\b.*\b(?:tratament\w*|remedio\w*|medicament\w*|medicac\w*|terapia\w*|"
+           _re(r"\b(?:tem|tinha|ha|existe|possuem?) (?:\w+ ){0,3}?(?:gastos?|despesas?|custos?)\b.*\b(?:"
+               r"tratament\w*|remedio\w*|medicament\w*|medicac\w*|terapia\w*|"
                r"consulta\w*|condicao|fralda\w*|psicolog\w*|psiquiatr\w*)\b"),
            valores={"nao": "0"}, nao_se=_NAO_E_DO_GASTO),
     _Regra("recebe_beneficio", _re(r"\b(?:beneficio\w*|bpc|loas|pensao|bolsa familia)\b"), valores={"nao": "nenhum"},
