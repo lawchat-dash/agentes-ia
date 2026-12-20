@@ -138,17 +138,21 @@ const ProdutoEditor = lazy(() => import("@/pages/ProdutoEditor"));
 /**
  * Depois que o painel abre, baixa em horário ocioso os arquivos das telas do menu (um por vez): a primeira ida a cada
  * tela deixa de esperar o JS dela. Só as telas que o papel enxerga; falha de rede aqui é ignorada (a tela baixa de novo
- * quando for aberta).
+ * quando for aberta). Com economia de dados ou rede lenta não baixa nada antes da hora; no celular, só os dois editores
+ * pesados ficam de fora.
  */
 function usePreCarregarTelas(ligado: boolean, podeGerir: boolean, admin: boolean) {
   useEffect(() => {
-    if (!ligado) return;
+    const rede = (navigator as any).connection;
+    if (!ligado || rede?.saveData || /2g|3g/.test(rede?.effectiveType ?? "")) return;
+    const celular = window.matchMedia("(max-width: 820px)").matches;
     const telas: (() => Promise<unknown>)[] = [
       () => import("./telas/Inicio"), () => import("./telas/MinhaConta"),
       ...(podeGerir ? [
-        () => import("@/pages/MeusProdutos"), () => import("./telas/Agente"), () => import("@/pages/Biblioteca"),
+        () => import("@/pages/MeusProdutos"), () => import("@/pages/Biblioteca"),
         () => import("@/pages/BibliotecaDetalhes"), () => import("./telas/Ferramentas"), () => import("./telas/Creditos"),
-        () => import("@/pages/ProdutoEditor"), () => import("./telas/Integracoes"), () => import("./telas/Configuracoes"),
+        ...(celular ? [] : [() => import("@/pages/ProdutoEditor"), () => import("./telas/Agente")]),
+        () => import("./telas/Integracoes"), () => import("./telas/Configuracoes"),
         () => import("./telas/Roteiros"), () => import("./telas/Historico"), () => import("./telas/Followup"), () => import("./telas/Avisos"), () => import("./telas/Erros"),
       ] : []),
       ...(admin ? [() => import("./telas/AdminEscritorios"), () => import("@/pages/admin/AdminProdutos")] : []),
