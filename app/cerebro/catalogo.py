@@ -1403,7 +1403,11 @@ REGRAS_DE_SITUACAO = {
              "não é próximo, contada como parte do caso (\"quem faleceu foi o homem que me acidentou\"), não é luto: "
              "responda ao que ele disse e siga o roteiro com a próxima pergunta. Outra pessoa morreu no MESMO acidente "
              "(primo, amigo, carona) e quem pede o benefício sobreviveu: acolha em 1 frase (\"Sinto muito pelo seu "
-             "primo.\") e siga o roteiro com a próxima pergunta, sem encerrar."),
+             "primo.\") e siga o roteiro com a próxima pergunta, sem encerrar. Perda citada de passagem por quem está "
+             # 20/12 (Sousa & Costa cb081d59, Elson a7b5626e): contava o caso, citou a mãe falecida e a IA se despediu.
+             "contando o próprio caso ou dificuldade (\"perdi minha mãe, se eu não trabalhar como vou viver?\"): também "
+             "acolha em 1 frase e siga com a próxima pergunta, sem despedida nem convite; o convite é só para a morte "
+             "recente que é o assunto da mensagem ou para quem pede um tempo."),
     # 07/12 (lead real): quem contou que bebe e usa drogas e pediu ajuda recebeu o vídeo de vendas e o pedido de nomes.
     "dependencia_e_pedido_de_ajuda": (
         "Álcool, drogas ou pedido de ajuda pessoal. Se é o PRÓPRIO lead pedindo ajuda (\"não consigo parar\", \"preciso "
