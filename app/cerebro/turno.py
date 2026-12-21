@@ -804,6 +804,8 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
         if _e_bpc(_familia(produto)):
             _idade_com_nao_na_frente(entrada, saida)
         _numero_junto_da_rua(entrada, saida)
+        if getattr(produto, "contrato", False):
+            _sem_cep_pela_resposta(entrada, saida)
         _renda_listada_pela_fala(entrada, produto, saida)
         _conta_propria_do_pedido(entrada, saida)
         _data_confirmada_pela_pergunta(entrada, saida)
@@ -1506,6 +1508,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     if etapa in ("sdr", "periododegraca") and any(
             _QUAL_DOS_DOIS.search(normalizar_texto(str(t))) for t in _ultimo_bloco_sem_o_lead(entrada.historico)):
         linhas.append("\n" + LINHA_QUAL_ACIDENTE)
+    if etapa in ("sdr", "closer") and _e_bpc(_familia(produto)) and _quer_saber_do_cadastro(entrada):
+        linhas.append("\n" + LINHA_COMO_FAZER_O_CADASTRO)
     if etapa == "contratos" and _MEDO_DO_LEAD.search(" ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])):
         linhas.append("\n" + LINHA_MEDO_NO_CONTRATO)
     if linha_tela := _linha_nao_da_tela(entrada):
@@ -8405,6 +8409,28 @@ LINHA_QUAL_ACIDENTE = (
     "na resposta) e diga qual é; não escolha outro.")
 
 
+_DUVIDA_DO_CADASTRO = re.compile(
+    r"\b(?:como|onde) (?:\w+ ){0,2}?(?:faco|faz|fazer|fazemos|consigo|posso|tiro|tirar|dou)\b(?: \w+){0,5}? (?:o )?(?:bolsa(?: familia)?|cad ?unico|cadastro unico|cadastr(?:o|ar) (?:no |do )?cras|me cadastrar)\b|"
+    r"\bnao (?:tenho|tem|fiz|temos)(?: \w+){0,2}? (?:cad ?unico|cad unico|cadastro(?! (?:em|na|no|de|do|da) (?!cras))|bolsa familia)\b")
+LINHA_COMO_FAZER_O_CADASTRO = (
+    "(sistema) O lead perguntou do Bolsa Família ou disse que não tem o cadastro. Responda isso primeiro, em uma ou duas frases: o "
+    "CadÚnico é feito de graça no CRAS da cidade, com os documentos de quem mora na casa e o comprovante de endereço; é por ele que se "
+    "pede o Bolsa Família, e o BPC também precisa dele. O escritório cuida do BPC, e o cadastro pode ser feito enquanto vocês "
+    "conversam. Não troque a dúvida pela explicação de como se pede o BPC.")
+_PERGUNTA_DO_TEMPO_DO_AUXILIO = re.compile(r"\b(?:quanto tempo|quantos (?:meses|anos)|ate quando)\b[^?]{0,40}\breceb\w+[^?]{0,25}\bauxilio doenca\b")
+_LEAD_FALOU_DE_BENEFICIO = re.compile(r"\b(?:auxilio(?! acidente)|beneficio|encostad\w*|encostei|afastad\w*|afastamento|afastei|inss|receb\w+|"
+                                      r"pericia\w*|b31|b91|caixa|licenca)\b")
+
+
+def _confirmou_o_auxilio(entrada: Entrada) -> bool:
+    """O lead respondeu "sim" logo depois de a IA perguntar se ele recebeu auxílio-doença (a ficha pode não ter gravado)."""
+    conversa = [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]
+    return any(b.get("autor") == "lead" and a.get("autor") != "lead"
+               and re.search(r"\breceb\w+\b.{0,30}\bauxilio doenca\b", normalizar_texto(str(a.get("texto") or "")))
+               and (resposta_curta.sim_nao(_so_a_fala_do_lead(b.get("texto")), str(b.get("texto") or "")) or ("",))[0] == "sim"
+               for a, b in zip(conversa, conversa[1:]))
+
+
 def _ajustes_da_leitura(entrada: Entrada, saida: Saida, etapa: str, textos: list[str]) -> str | None:
     """A orientação do primeiro ajuste que a resposta pede, ou None."""
     lead = [_so_a_fala_do_lead(m.get("texto")) for m in entrada.historico or [] if m.get("autor") == "lead"]
@@ -8413,6 +8439,10 @@ def _ajustes_da_leitura(entrada: Entrada, saida: Saida, etapa: str, textos: list
     if etapa in ("sdr", "periododegraca") and (achado := _TEMPO_DE_AFASTAMENTO.search(falas)) \
             and any(_PERGUNTA_O_TEMPO.search(t) for t in ditas):
         return f"O lead já disse quanto tempo ficou afastado (\"{achado.group(0)[:80]}\"): não pergunte de novo. Siga para a próxima pergunta."
+    if any(_PERGUNTA_DO_TEMPO_DO_AUXILIO.search(t) for t in ditas) and str(saida.fatos_depois.get("auxilio_doenca") or "") != "sim" \
+            and not _LEAD_FALOU_DE_BENEFICIO.search(falas) and not _confirmou_o_auxilio(entrada):
+        return ("O lead não disse que recebeu auxílio-doença: não pergunte por quanto tempo. Pergunte primeiro se ele recebeu "
+                "auxílio-doença na época.")                                                     # 2818828a
     if not _LEAD_FALOU_DE_MELHORA.search(falas) and any(
             re.search(r"\b(?:que bom|fico feliz)\b.{0,30}\b(?:melhor\w+|recuper\w+)\b", t) for t in ditas):
         return "O lead não disse que está melhorando: tire essa frase e acolha o que ele contou de verdade."
@@ -8428,6 +8458,11 @@ def _ajustes_da_leitura(entrada: Entrada, saida: Saida, etapa: str, textos: list
         return ("O lead disse que a outra pessoa vai entrar em contato: não faça perguntas sobre o caso dela para ele. Agradeça e diga "
                 "que espera a mensagem dela por aqui.")
     return None
+
+
+def _quer_saber_do_cadastro(entrada: Entrada) -> bool:
+    """Elizabeth 1b5382ba: "Não tenho" / "CadAstro" / "É isso que preciso" / "como faço para receber o bolsa"."""
+    return bool(_DUVIDA_DO_CADASTRO.search(" ".join(_so_a_fala_do_lead(t) for t in entrada.novas or [])))
 
 
 def _idade_com_nao_na_frente(entrada: Entrada, saida: Saida) -> None:
@@ -9237,12 +9272,50 @@ _RUA_COM_NUMERO = re.compile(r"^\W*(?:rua|r\.|av\.?|avenida|travessa|tv\.?|praca
 _COMPLEMENTO_NA_LINHA = re.compile(r"\b(?:quadra|qd|lote|lt|bloco|bl|apto|apt|ap|casa|km|fundos)\b")
 
 
+def _so_quadra_e_lote(texto: str) -> bool:
+    """21/12 (Meire b5e8b628): "Jardim aureny 3 avenida D qd 130 lt 25" é endereço por quadra e lote, sem número da casa."""
+    linha = normalizar_texto(texto)
+    if str(texto).lstrip().startswith("[O lead enviou") or not _QUADRA_LOTE.search(linha):
+        return False
+    resto = re.sub(r"\b(?:jardim|jd|setor|st|vila|vl|residencial|parque|conjunto|conj|loteamento) (?:[a-z]+ ){0,2}\d{1,3}\b"
+                   r"|\b(?:rua|r|avenida|av|alameda|travessa) \d{1,3}\b|\b\d{5} ?\d{3}\b", " ", _QUADRA_LOTE.sub(" ", linha))
+    return not re.search(r"\d", resto)
+
+
+_NAO_SABE_O_CEP = re.compile(r"\b(?:nao (?:sei|lembro|tenho|conheco|sabemos|recordo)|nem sei|esqueci)\b(?: \w+){0,4} cep\b")
+_NAO_SABE = re.compile(r"^(?:nao|n) (?:sei|lembro|tenho|recordo)(?: (?:nao|de cor|informar|dizer|agora|qual(?: e)?|ele|direito))*$")
+_VAI_VER_O_CEP = re.compile(r"\b(?:vou|vo) (?:ver|olhar|procurar|pegar|perguntar|conferir)\b|\b(?:ja|depois|logo) (?:te )?(?:mando|envio|passo|vejo)\b|\b(?:amanha|mais tarde|de cabeca|em casa)\b")
+
+
+def _sem_cep_pela_resposta(entrada: Entrada, saida: Saida) -> None:
+    """21/12 (Meire b5e8b628): "Não sei meu cep", a IA disse que dava para seguir sem ele e o contrato travou pedindo o CEP.
+    Quem não sabe o CEP segue: o contrato leva "Não informado" (a rua, o bairro e a cidade continuam obrigatórios)."""
+    if entrada.etapa not in ("closer", "contratos") or len(_so_digitos(saida.fatos_depois.get("cep"))) == 8:
+        return
+    pergunta = normalizar_texto(resposta_curta.ultima_pergunta(entrada.historico or []))
+    so_o_cep = re.search(r"\bcep\b", pergunta) and not re.search(r"\b(?:rua|bairro|cidade|endereco|numero)\b", pergunta)
+    ofereceu = re.search(r"\bsem (?:o |esse |este )?cep\b", pergunta)
+    for texto in entrada.novas or []:
+        fala = _so_a_fala_do_lead(texto).strip(" .!")
+        if _VAI_VER_O_CEP.search(fala):
+            continue
+        sim = ofereceu and (resposta_curta.sim_nao(fala, str(texto)) or ("",))[0] == "sim"
+        if _NAO_SABE_O_CEP.search(fala) or (so_o_cep and _NAO_SABE.match(fala)) or sim:
+            saida.fatos_novos.append({"chave": "cep", "valor": "não informado", "trecho": str(texto).strip()[:200], "fonte": "extrator"})
+            saida.fatos_depois["cep"] = "não informado"
+            return
+
+
 def _numero_junto_da_rua(entrada: Entrada, saida: Saida) -> None:
     """20/12 (Sousa & Costa 59f42a85): "Rua maragogi 190 Canaa" e, uma hora depois, "Agora me passa o número da sua casa?".
     Rua, um número só e mais nada de endereço na linha: o número é o da casa."""
     if any(saida.fatos_depois.get(c) not in (None, "") for c in ("numero_casa",)) or entrada.etapa not in ("closer", "contratos"):
         return
     for texto in entrada.novas or []:
+        if saida.fatos_depois.get("endereco") not in (None, "") and _so_quadra_e_lote(str(texto or "")):
+            saida.fatos_novos.append({"chave": "numero_casa", "valor": "S/N", "trecho": str(texto).strip()[:200], "fonte": "extrator"})
+            saida.fatos_depois["numero_casa"] = "S/N"
+            return
         if achado := _RUA_COM_NUMERO.match(str(texto or "")):
             # "Rua SC 024" (Elson 0b4a93bd): sigla com número é o nome da rua.
             if _COMPLEMENTO_NA_LINHA.search(linha := normalizar_texto(str(texto))) \
@@ -12428,6 +12501,8 @@ async def _enriquecer(entrada: Entrada, saida: Saida) -> None:
     encontrado era consultado na rede a cada turno, com a linha "BUSCA DE CEP ... peça ao lead o que faltar" repetida.
     CEP trocado: o endereço que veio do CEP anterior não fica junto do CEP novo (a busca refaz; o que não vier fica vazio)."""
     cep_agora = _so_digitos(saida.fatos_depois.get("cep"))
+    if saida.fatos_depois.get("cep") == "não informado":
+        return                                          # 21/12: o lead não sabe o CEP; não há o que buscar
     cep_antes = _so_digitos(entrada.fatos.get("cep"))
     cep_no_turno = any(f.get("chave") == "cep" for f in saida.fatos_novos)
     consultado = _so_digitos(entrada.fatos.get(MARCA_CEP_CONSULTADO))
@@ -12574,7 +12649,9 @@ def _cep_pelo_texto(entrada: Entrada, saida: Saida) -> None:
 
 # Teste do dono (07/12): "Qual o número da casa?" + "12", duas vezes, e o extrator não gravou nada; a IA perguntou de
 # novo e depois pediu para confirmar. Resposta que é só o número (com letra ou "s/n") à pergunta do número vira o fato.
-_PEDE_NUMERO_DA_CASA = re.compile(r"\bnumero (?:da|de) (?:sua )?(?:casa|residencia|endereco)\b|\bqual (?:e )?o numero\b")
+_PEDE_NUMERO_DA_CASA = re.compile(r"\bnumero (?:da|de) (?:sua )?(?:casa|residencia|endereco)\b|"
+                                  r"\bqual (?:e )?o numero\b(?! d[eoa] (?:seu |sua )?(?:rg|cpf|cnh|documento|telefone|celular|whatsapp|nis|"
+                                  r"cep|beneficio|processo|protocolo|identidade)\b)")
 _SO_NUMERO_DA_CASA = re.compile(r"^\s*(?:n[º°o.]?\s*)?(\d{1,5}\s?[a-zA-Z]?|s\s*/?\s*n|sem numero)\s*[.!]?\s*$", re.I)
 # 09/12 (lead real): o lead colou o texto da IA com o número no meio ("Rua D, n° 41B, no bairro...") e a IA pediu de novo.
 _NUMERO_COM_ROTULO = re.compile(r"\bn[uú]mero(?: da casa| da resid[eê]ncia)?\s*(?:[:é=-]|[eé] o)?\s*(\d{1,5}[a-zA-Z]?)(?!\d)"
@@ -13043,6 +13120,8 @@ def _numero_da_casa_pela_resposta(entrada: Entrada, saida: Saida) -> None:
     if not _PEDE_NUMERO_DA_CASA.search(normalizar(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
         return
     for texto in entrada.novas:
+        if str(texto or "").lstrip().startswith("[O lead enviou"):
+            continue        # 21/12 (Meire b5e8b628): "Medida Provisória nº 2200" do PDF da CNH virou o número da casa no contrato
         # Só o número ("12") ou o número com rótulo no meio da frase ("Numero 12 e 17459874442").
         achado = _SO_NUMERO_DA_CASA.match(texto or "") or _NUMERO_COM_ROTULO.search(texto or "")
         if not achado:

@@ -270,7 +270,7 @@ async def test_numero_de_outro_dado_nao_vira_cep(pedido, lead, fatos):
     modelo = ModeloFalso({"extrator": extrai(fatos), "etapa": resposta("Certo! E o seu CEP?")})
     saida = await turno.processar(modelo, entrada([lead], etapa="contratos", enriquecer=enriquecer,
                                                   historico=[{"autor": "você", "texto": pedido}]))
-    assert "cep" not in saida.fatos_depois, lead
+    assert saida.fatos_depois.get("cep") in (None, "não informado"), lead      # 21/12: quem não sabe o CEP segue sem ele
     assert "BUSCA DE CEP" not in conteudos(modelo)[0], lead
 
 

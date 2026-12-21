@@ -7,7 +7,7 @@ De hora em hora: pega o link de cada lead dos últimos 30 dias sem conclusão, p
 aquele assinante assinou e, se assinou, grava a conferência ("assinou", com a data da assinatura).
 
 O que uma pessoa marcou no Placar manda: "não tem direito" nunca é desfeito, e "não assinou" só muda se a assinatura na
-ZapSign for DEPOIS da marca. O que a auditoria marcou lendo a conversa (por = "auditoria") a ZapSign confirma, ou desfaz
+ZapSign for DEPOIS da marca. Quem disse "já assinei" e a ZapSign mostra que não assinou deixa de contar (21/12). O que a auditoria marcou lendo a conversa (por = "auditoria") a ZapSign confirma, ou desfaz
 quando todos os links responderam e ninguém assinou.
 
 Só lê na ZapSign: não fala com o lead, não muda etapa e não mexe no CRM. Link de outra conta (a chave não acha) fica como
@@ -39,7 +39,7 @@ _visto_em: dict[str, float] = {}             # lead -> quando foi consultado (ro
 # Leads com link da ZapSign no chat (mandado pela equipe) ainda sem contrato assinado no sistema.
 _SQL = """
 select l.id::text as id, l.id_escritorio, i.config, i.id_segredo_vault,
-       cf.criado_em as conferido_em, cf.assinou, cf.por,
+       cf.criado_em as conferido_em, cf.assinou, cf.por, {conversa} as disse_que_assinou,
        exists (select 1 from agentesia_crm_espelho x where x.id_lead = l.id and not x.arquivado and x.fase = 'assinado') as card_assinado,
        (select array_agg(m.texto order by m.enviada_em desc) from agentesia_mensagens m
          where m.id_lead = l.id and m.autor = 'humano' and strpos(m.texto, 'zapsign.com.br/verificar/') > 0) as textos
@@ -64,7 +64,10 @@ def links(textos: list[str] | None) -> list[str]:
 async def conferir(pool: Any, *, zapsign_por_token: Any = None) -> int:
     """Uma rodada. Devolve quantas conferências gravou."""
     from app.canal.zapsign import URL_PRODUCAO, URL_SANDBOX, ErroZapSign, ZapSign
-    linhas = sorted((dict(r) for r in await pool.fetch(_SQL, DIAS)), key=lambda r: _visto_em.get(r["id"], float("-inf")))[:POR_VEZ]
+    from app.gestao.rotas_relatorios import conversa_assinou_sql
+    # 21/12 (Emerson, Gasparotto): "já assinei" contava no Placar e a ZapSign só mostrava o link aberto.
+    sql = _SQL.replace("{conversa}", conversa_assinou_sql("l.id", "coalesce(cf.criado_em, '-infinity'::timestamptz)"))
+    linhas = sorted((dict(r) for r in await pool.fetch(sql, DIAS)), key=lambda r: _visto_em.get(r["id"], float("-inf")))[:POR_VEZ]
     clientes: dict[Any, Any] = {}
     fora_do_ar: set[Any] = set()
     feitos = 0
@@ -100,7 +103,7 @@ async def conferir(pool: Any, *, zapsign_por_token: Any = None) -> int:
                 if de_pessoa and quem.assinou_em <= r["conferido_em"]:
                     continue
                 await _gravar(pool, r, True, quem.assinou_em)
-            elif r["assinou"] and respondeu_tudo and quem is not None and not r["card_assinado"]:
+            elif (r["assinou"] or (r["disse_que_assinou"] and r["por"] in (None, *AUTOMATICO))) and respondeu_tudo and quem is not None and not r["card_assinado"]:
                 await _gravar(pool, r, False, None)
             else:
                 continue

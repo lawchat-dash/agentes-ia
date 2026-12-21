@@ -742,6 +742,15 @@ async def test_conferencia_com_data_reabre_e_auditoria_entra_no_placar(ambiente)
     quem["status"] = "erro"
     assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 0 and await assinados("ontem") == 1
 
+    # 21/12 (Emerson, Gasparotto): "já assinei" e a ZapSign só mostra o link aberto: não conta; grava uma vez só
+    await conferiu('{"assinou": false, "por": "zapsign"}', 0)
+    await pool.execute("""insert into agentesia_mensagens (id_escritorio, id_lead, autor, tipo, texto, enviada_em)
+                          values ($1::uuid, $2::uuid, 'lead', 'texto', 'Oi já assinei', now())""", a["escritorio"], a["lead"])
+    assert await assinados("hoje") == 1
+    quem["status"] = "link-opened"
+    assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 1 and await assinados("hoje") == 0
+    assert await le.conferir(pool, zapsign_por_token=ZapSignFalsa) == 0
+
     hoje = datetime.now(pl._BRASILIA)
     quando = (await pool.fetchval("select max(enviada_em) from agentesia_mensagens where id_lead = $1::uuid and autor = 'ia'",
                                   a["lead"])).astimezone(pl._BRASILIA)

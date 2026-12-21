@@ -382,7 +382,7 @@ def _ajuste(novas, resposta_ia, historico=(), etapa="sdr", **fatos):
 def test_ajustes_da_leitura():
     contou = [_lead("Tive um acidente de trajeto e fiquei afastado por 1 ano e 4 meses")]
     assert "não pergunte de novo" in _ajuste(["Sim"], "Por quanto tempo você recebeu o auxílio-doença?", contou)
-    assert _ajuste(["Sim"], "Por quanto tempo você recebeu o auxílio-doença?", [_lead("sofri uma queda")]) is None
+    assert _ajuste(["Sim"], "Por quanto tempo você recebeu o auxílio-doença?", [_lead("sofri uma queda")], auxilio_doenca="sim") is None
     assert "melhorando" in _ajuste(["Assistente"], "Que bom que você já está melhorando dessa lesão. Recebeu auxílio-doença?")
     assert _ajuste(["já estou melhor"], "Que bom que você já está melhorando.") is None
     assert "ficha" in _ajuste(["Qual o seu nome"], "Sou a Ana. Você já quer iniciar sua ficha?", [_lead("lá pro dia 8 te dou uma resposta")], "closer")
@@ -417,3 +417,68 @@ def test_supervisor_ve_a_conta_do_sistema():
     assert supervisor.conta_do_sistema({}) == "" and fora in supervisor.conteudo(caso="x", de="sdr", para="closer", roteiro="", mensagens=[], regras=fora)
     d = supervisor.detalhe({"veredito": "certa"}, de="sdr", para="closer", modo_atual="silencioso", chamadas=[])
     assert d["versao"] == supervisor.VERSAO == 2
+
+
+# ---------------------------------------------------------------- 21/12, tarde: os 3 erros da leitura do dia
+CNH = ("[O lead enviou o documento \"CNH_e_pdf.pdf\". Conteúdo:]\nQR-CODE\nDocumento assinado com certificado digital em "
+       "conformidade\ncom a Medida Provisória nº 2200-2/2001.")
+
+
+def _contrato(novas, pergunta, funcao, **fatos):
+    e = entrada(novas, etapa="contratos", fatos=fatos)
+    e.historico = [_ia(pergunta)]
+    s = turno.Saida(fatos_depois=dict(fatos))
+    funcao(e, s)
+    return s.fatos_depois
+
+
+@pytest.mark.parametrize("pergunta", ["Qual é o número do seu RG ou você não tem agora?", "Agora me passa o número da sua casa?"])
+def test_numero_da_medida_provisoria_da_cnh_nao_e_o_numero_da_casa(pergunta):
+    assert "numero_casa" not in _contrato([CNH], pergunta, turno._numero_da_casa_pela_resposta)
+
+
+def test_numero_do_rg_nao_e_o_da_casa_e_a_resposta_certa_segue_valendo():
+    f = turno._numero_da_casa_pela_resposta
+    assert "numero_casa" not in _contrato(["4920"], "Qual é o número do seu RG?", f)
+    assert _contrato(["190"], "Qual é o número?", f)["numero_casa"] == "190"
+
+
+@pytest.mark.parametrize("fala, valor", [
+    ("Jardim aureny 3 avenida D qd 130 lt 25 palmas Tocantins", "S/N"), ("Rua das gardênia quadra 45 lote 38 setor expansul", "S/N"),
+    ("Rua das flores 120 quadra 5 lote 3", None), ("Moro na avenida D", None)])
+def test_endereco_por_quadra_e_lote_fica_sem_numero(fala, valor):
+    assert _contrato([fala], "Qual é a rua?", turno._numero_junto_da_rua, endereco="Avenida D").get("numero_casa") == valor
+
+
+@pytest.mark.parametrize("fala, pergunta, dispensa", [
+    ("Não sei meu cep", "Me confirma seu endereço: rua, bairro, cidade/UF e CEP?", True), ("Não sei", "Qual é o seu CEP?", True),
+    ("Sim", "Posso manter o endereço sem o CEP?", True), ("Não sei", "Qual é a sua rua e o CEP?", False),
+    ("Não tenho meu CEP de cabeça só amanha", "Me informe o seu CEP?", False), ("Não sei o cep, vou ver aqui", "Qual o CEP?", False),
+    ("Sim", "Qual é o seu CEP?", False)])
+def test_quem_nao_sabe_o_cep_segue_sem_ele(fala, pergunta, dispensa):
+    assert (_contrato([fala], pergunta, turno._sem_cep_pela_resposta).get("cep") == "não informado") is dispensa
+
+
+def test_contrato_sai_sem_cep_so_quando_o_lead_nao_sabe():
+    from app.contrato import dados
+    base = {"nome": "Ana Lima", "cpf": "529.982.247-25", "endereco": "Avenida D", "numero": "S/N", "bairro": "Aureny", "cidade": "Palmas", "estado": "TO"}
+    certo, erros = dados.validar_dados({**base, "cep": "não informado"}, "5563999990000", dados.OBRIGATORIOS_PADRAO)
+    assert not erros and certo["cep"] == "Não informado"
+    for cep in ({}, {"cep": "7702"}):
+        assert [e.campo for e in dados.validar_dados({**base, **cep}, "5563999990000", dados.OBRIGATORIOS_PADRAO)[1]] == ["cep"]
+
+
+@pytest.mark.parametrize("novas, vale", [
+    (["Não tenho", "CadAstro", "É isso que preciso"], True), (["Gostaria de saber como faço para receber o bolsa"], True),
+    (["Olá! Sou de baixa renda, tenho Cadastro Único , tenho direito ao BPC?", "Preciso de ajuda"], False),
+    (["não tenho condição, ele nem vem mais pro CAPS"], False), (["Tenho o cadastro sim"], False), (["Tenho como renda só bolsa família 749.00"], False)])
+def test_duvida_do_bolsa_e_do_cadastro(novas, vale):
+    assert turno._quer_saber_do_cadastro(entrada(novas)) is vale
+
+
+def test_nao_pergunta_o_tempo_do_auxilio_que_o_lead_nao_disse_ter_recebido():
+    pergunta = "Por quanto tempo você recebeu o auxílio-doença?"
+    antes = [_lead("eu fui atropelado e tenho sequelas até hoje na clavícula"), _ia("Essas vantagens fariam diferença?")]
+    assert "não disse que recebeu" in _ajuste(["Sim muito"], pergunta, antes)
+    assert _ajuste(["Sim"], pergunta, antes, auxilio_doenca="sim") is None
+    assert _ajuste(["fiquei encostado"], pergunta, antes) is None

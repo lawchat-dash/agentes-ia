@@ -369,6 +369,8 @@ def _validar(brutos: dict[str, Any], telefone_da_conversa: str | None,
     cep = _digitos(d.get("cep"))
     if len(cep) == 8:
         d["cep"] = f"{cep[:5]}-{cep[5:]}"
+    elif str(d.get("cep") or "").strip().lower() == "não informado":
+        d["cep"] = "Não informado"           # 21/12: o lead não sabe o CEP (turno._sem_cep_pela_resposta); o contrato sai sem ele
     else:
         erro("cep")
     telefone = _digitos(d.get("telefone"))
