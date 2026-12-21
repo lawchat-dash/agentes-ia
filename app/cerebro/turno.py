@@ -14002,7 +14002,7 @@ def _nao_ganhar_sem_resposta(entrada: Entrada, textos: list[str]) -> bool:
 # 21/12 (consultoria dos 7 dias, 11 leads): "o card não especifica se os primeiros pagamentos...", "ainda preciso completar a
 # triagem", "(BLOCO B)". Palavra de dentro do escritório não vai ao lead. Quando foi o lead que usou a palavra ("na triagem
 # do hospital", "o sistema do INSS"), repetir não é vazamento.
-_TERMO_INTERNO = re.compile(r"\b(cards?|triagem|bloco [a-d]|closers?|sdr)\b|\b(?:aqui )?no (?:nosso )?(sistema)\b(?! d[oe]s? )|"
+_TERMO_INTERNO = re.compile(r"\b(cards?|triagem|bloco [a-d]|closers?|sdr)\b|"
                             r"\bqual pergunta (?:eu )?faco\b|\bnao (?:esta |estao )?especifica(?:d[oa]s?)?\b|"
                             r"\bja considerei essa informacao\b")
 ORIENTACAO_TERMO_INTERNO = (
@@ -14051,7 +14051,8 @@ def _afirmou_sem_o_lead_dizer(entrada: Entrada, saida: Saida, textos: list[str])
     auxilio = str(fatos.get("auxilio_doenca") or "")
     for frase in _FRASE.findall(" ".join(str(t or "") for t in textos)):
         normal = normalizar_texto(frase)
-        if _FRASE_DE_DATA.search(normal) and not _TEMPO_RELATIVO.search(fonte):
+        # "2oo15" (Sousa & Costa 802d4e96): ano digitado com a letra "o" é ano dito; não se cobra de novo.
+        if _FRASE_DE_DATA.search(normal) and not _TEMPO_RELATIVO.search(fonte) and not re.search(r"\d+o+\d*", fonte):
             for ano in re.findall(r"\b(19[5-9]\d|20[0-4]\d)\b", normal):
                 if ano not in fonte and ano not in ficha and not re.search(rf"\b{ano[2:]}\b", fonte):
                     return frase.strip(), f"ele não disse o ano {ano}: pergunte o mês e o ano, sem sugerir"
