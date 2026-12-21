@@ -406,6 +406,9 @@ async def webhook_helena_do_escritorio(id_escritorio: str, pedido: Request) -> d
         return {"ok": True, "feito": "teste"}               # usado na ativação para provar que a URL chega aqui
     if app.state.atendimento is None:
         raise HTTPException(status_code=503, detail="banco não configurado")
+    from app.gestao import desabilitar_conta
+    if app.state.gestao is not None and await desabilitar_conta.conta_encerrada(app.state.gestao.pool, id_escritorio):
+        return {"ok": True, "feito": "ignorado", "motivo": "conta_desabilitada"}
     corpo = await pedido.json()
     if not isinstance(corpo, dict):
         raise HTTPException(status_code=400, detail="corpo inválido")
@@ -463,6 +466,9 @@ async def webhook_ia(id_escritorio: str, pedido: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="acao deve ser desligar ou ligar")
     if app.state.gestao is None:
         raise HTTPException(status_code=503, detail="banco não configurado")
+    from app.gestao import desabilitar_conta
+    if app.state.gestao is not None and await desabilitar_conta.conta_encerrada(app.state.gestao.pool, id_escritorio):
+        return {"ok": True, "feito": "ignorado", "motivo": "conta_desabilitada"}
     return {"ok": True, **await ia_controle.mudar_ia(app.state.gestao.pool, id_escritorio, ligar=dados["acao"] == "ligar",
                                                      origem="botao", id_sessao=dados["id_sessao"], telefone=dados["telefone"],
                                                      minutos=dados["minutos"])}
@@ -486,6 +492,9 @@ async def webhook_zapsign(id_escritorio: str, pedido: Request) -> dict[str, Any]
         raise HTTPException(status_code=400, detail="corpo inválido") from None
     if not isinstance(corpo, dict):
         raise HTTPException(status_code=400, detail="corpo inválido")
+    from app.gestao import desabilitar_conta
+    if app.state.gestao is not None and await desabilitar_conta.conta_encerrada(app.state.gestao.pool, id_escritorio):
+        return {"ok": True, "feito": "ignorado", "motivo": "conta_desabilitada"}
     return {"ok": True, "feito": await receber_webhook(app.state.gestao.pool, id_escritorio, corpo)}
 
 

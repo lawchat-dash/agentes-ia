@@ -1,7 +1,7 @@
 import fotoLawChat from "@/assets/lawchat-perfil.jpg";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, Bot, Building2, Check, CheckCircle2, ChevronDown, Clock, Copy, ExternalLink, KeyRound, Mail, RefreshCw, Search, Send, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, Building2, Check, CheckCircle2, ChevronDown, Clock, Copy, ExternalLink, KeyRound, Mail, Power, PowerOff, RefreshCw, Search, Send, ShieldCheck, XCircle } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { enviar, quando as quandoCurto } from "../api";
 import { Alerta, Carregando, Modal, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
@@ -23,7 +23,9 @@ interface ContaEmpresa { criada_em?: string | null; nome?: string | null; razao_
 interface Linha { id: string; nome: string; situacao: string; ia_desligada: boolean; id_conta_helena: string | null; criado_em: string; agentes: number; agentes_ativos: number; erros_abertos: number; helena: string | null; id_responsavel: string | null; responsavel: string | null;
   gasto_mes_usd: number; limite_consumo: Limite | null; onboarding?: Onboarding | null; sincronizado_em?: string | null;
   conta_helena?: ContaEmpresa | null; sync_helena?: { situacao?: string; erro?: string | null } | null;
-  conta_lawchat?: boolean; agente_habilitado?: boolean; webhook?: "synced" | "pending" | "error" }
+  conta_lawchat?: boolean; agente_habilitado?: boolean; webhook?: "synced" | "pending" | "error";
+  /** 21/12: desabilitada pelo botão (cliente cancelado); o histórico continua. */
+  desabilitada?: { em?: string; por?: string; motivo?: string } | null }
 interface PassoOnboarding { codigo: string; titulo: string; situacao: string; detalhe: string; em?: string }
 interface Onboarding { passos?: PassoOnboarding[]; concluido_em?: string | null; atualizado_em?: string }
 /** Painel da conta como o conferir devolve: `padrao` = tem as 6 etapas fixas; `sugestao` = etapas ligadas por tipo. */
@@ -96,6 +98,7 @@ function haQuanto(iso?: string | null): string {
 }
 
 const SITUACAO_CONTA: Record<string, [string, string]> = { ativo: ["ok", "ativo"], suspenso: ["warn", "suspenso"], encerrado: ["", "cancelada"] };   // 12/12: encerrada = cancelada na LawChat (sincronização)
+const situacaoDa = (l: Linha): [string, string] => (l.situacao === "encerrado" && l.desabilitada ? ["bad", "desabilitada"] : SITUACAO_CONTA[l.situacao] ?? ["", l.situacao]);
 const WEBHOOK: Record<string, [string, string]> = { synced: ["ok", "synced"], pending: ["warn", "pending"], error: ["bad", "error"] };
 type FiltroAgente = "todos" | "habilitado" | "desativado";
 /** 16/12 (dono): a lista abre só com as contas ativas; "desativadas" = suspensas e canceladas. */
@@ -184,6 +187,7 @@ export function TelaAdminEscritorios() {
   const [acesso, setAcesso] = useState<{ linha: Linha; email?: string; nome?: string } | null>(null);
   const [detalhe, setDetalhe] = useState<string | null>(null);
   const linhaDetalhe = detalhe ? linhas.find((x) => x.id === detalhe) ?? null : null;
+  const [desabilitar, setDesabilitar] = useState<Linha | null>(null);
   const conferir = useAcao();
   const [conferencia, setConferencia] = useState<Conferencia | null>(null);
   const conferirContas = () => conferir.executar(async () => {
@@ -297,7 +301,7 @@ export function TelaAdminEscritorios() {
             {filtradas.length === 0 && <tr><td colSpan={6} className="muted" style={{ textAlign: "center", padding: 28 }}>Nenhuma conta encontrada.</td></tr>}
             {filtradas.map((l) => {
               const c = l.conta_helena ?? {};
-              const [classeSit, textoSit] = SITUACAO_CONTA[l.situacao] ?? ["", l.situacao];
+              const [classeSit, textoSit] = situacaoDa(l);
               const [classeWh, textoWh] = WEBHOOK[l.webhook ?? "pending"];
               return (
                 <tr key={l.id}>
@@ -344,6 +348,11 @@ export function TelaAdminEscritorios() {
                       title="Mandar ao cliente, pelo WhatsApp da LawChat, como entrar no painel" aria-label={`Enviar acesso de ${l.nome}`}>
                       <Send />
                     </button>
+                    {!l.conta_lawchat && (l.situacao === "ativo" || l.desabilitada) && (
+                      <button className={`btn sm ghost${l.desabilitada ? "" : " bad"}`} onClick={() => setDesabilitar(l)}
+                        title={l.desabilitada ? "Reabilitar a conta" : "Desabilitar a conta (cliente cancelado): para tudo e mantém as métricas"}
+                        aria-label={`${l.desabilitada ? "Reabilitar" : "Desabilitar"} ${l.nome}`}>{l.desabilitada ? <Power /> : <PowerOff />}</button>
+                    )}
                     <button className="btn sm" onClick={() => entrar(l.id)}><ExternalLink />Acessar</button>
                   </td>
                 </tr>
@@ -362,9 +371,50 @@ export function TelaAdminEscritorios() {
         aoTrocarPlano={(id) => trocarPlano(linhaDetalhe, id)} aoEntrar={() => entrar(linhaDetalhe.id)}
         aoPassos={() => { setDetalhe(null); setPassos(linhaDetalhe); }} aoHabilitar={() => { setDetalhe(null); setHabilitar(linhaDetalhe); }}
         aoMudar={() => carteiras.recarregar()} aoFechar={() => setDetalhe(null)} />}
+      {desabilitar && <DesabilitarConta linha={desabilitar} aoFechar={() => setDesabilitar(null)}
+        aoMudar={() => { setDesabilitar(null); recarregar(); }} />}
       {acesso && <EnviarAcesso linha={acesso.linha} emailInicial={acesso.email} nomeInicial={acesso.nome} aoFechar={() => setAcesso(null)} />}
       {passos && <PassosDaConta linha={passos} aoFechar={() => { setPassos(null); recarregar(); }} aoAtivarProduto={() => ativarPrimeiro(passos.id)} />}
     </>
+  );
+}
+
+interface FeitoDesabilitar { agentes: number; followups?: number; acoes?: number; agendadas?: number; pix_automatico_ativo?: boolean }
+/** Dono, 21/12: cliente cancelado. Para tudo da conta e mantém o que ela fechou com a gente (Placar e relatórios). */
+function DesabilitarConta({ linha: l, aoFechar, aoMudar }: { linha: Linha; aoFechar: () => void; aoMudar: () => void }) {
+  const { ocupado, executar } = useAcao();
+  const [motivo, setMotivo] = useState("");
+  const [feito, setFeito] = useState<FeitoDesabilitar | null>(null);
+  const reabilitando = !!l.desabilitada && !feito;
+  const confirmar = () => void executar(async () => {
+    if (reabilitando) { await enviar(`/admin/escritorios/${l.id}/reabilitar`, {}); aoMudar(); return; }
+    setFeito(await enviar<FeitoDesabilitar>(`/admin/escritorios/${l.id}/desabilitar`, { motivo: motivo.trim() }));
+  }, reabilitando ? `${l.nome} reabilitada.` : `${l.nome} desabilitada.`);
+  if (feito) return (
+    <Modal titulo="Conta desabilitada" largura={520} aoFechar={aoMudar} rodape={<><span className="sp" /><button className="btn pri" onClick={aoMudar}>Fechar</button></>}>
+      <p style={{ margin: 0 }}><b>{l.nome}</b> parou por completo: {feito.agentes} agente(s) pausado(s), {feito.followups ?? 0} follow-up(s) e {(feito.acoes ?? 0) + (feito.agendadas ?? 0)} envio(s) na fila cancelados.</p>
+      <p className="muted" style={{ marginBottom: 0 }}>As métricas continuam no Placar. Para achar a conta aqui, use o filtro "Contas: desativadas".</p>
+      {feito.pix_automatico_ativo && <Alerta tipo="warn">Este cliente tem Pix automático ativo no Asaas. Cancele por lá para ele não ser mais cobrado.</Alerta>}
+    </Modal>
+  );
+  return (
+    <Modal titulo={reabilitando ? `Reabilitar ${l.nome}?` : `Desabilitar ${l.nome}?`} largura={520} aoFechar={aoFechar}
+      rodape={<><span className="sp" /><button className="btn" onClick={aoFechar} disabled={ocupado}>Cancelar</button>
+        <button className={`btn ${reabilitando ? "pri" : "bad"}`} onClick={confirmar} disabled={ocupado}>{reabilitando ? <Power /> : <PowerOff />}{reabilitando ? "Reabilitar conta" : "Desabilitar conta"}</button></>}>
+      {reabilitando ? (
+        <>
+          <p style={{ margin: 0 }}>A conta volta a funcionar e os agentes que estavam ligados antes voltam ao ar. Follow-ups e mensagens cancelados não voltam.</p>
+          <p className="muted" style={{ marginBottom: 0 }}>Desabilitada{l.desabilitada?.em ? ` em ${quandoCurto(l.desabilitada.em)}` : ""}{l.desabilitada?.por ? ` por ${l.desabilitada.por}` : ""}{l.desabilitada?.motivo ? `: ${l.desabilitada.motivo}` : "."}</p>
+        </>
+      ) : (
+        <>
+          <p style={{ margin: 0 }}><b>Para na hora:</b> agentes, webhooks, follow-ups, avisos, mensagens agendadas, recarga automática e o acesso do cliente ao painel.</p>
+          <p style={{ marginBottom: 0 }}><b>Continua guardado:</b> leads, contratos e gastos, que seguem contando no Placar e nos relatórios. Dá para reabilitar depois.</p>
+          <label style={{ display: "block", marginTop: 14 }}><span className="cd-lbl">Motivo (opcional)</span>
+            <input className="inp" value={motivo} maxLength={300} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: cliente cancelou o contrato" /></label>
+        </>
+      )}
+    </Modal>
   );
 }
 
@@ -392,7 +442,7 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
   const [lancando, setLancando] = useState<"bonus_manual" | "ajuste" | null>(null);
   const [valor, setValor] = useState("");
   const [motivo, setMotivo] = useState("");
-  const [classeSit, textoSit] = SITUACAO_CONTA[l.situacao] ?? ["", l.situacao];
+  const [classeSit, textoSit] = situacaoDa(l);
   const [classeWh, textoWh] = WEBHOOK[l.webhook ?? "pending"];
   const foto = l.conta_lawchat && !c.foto ? fotoLawChat : c.foto;
   const cidade = c.endereco?.city ? `${c.endereco.city}${c.endereco.state ? `/${c.endereco.state}` : ""}` : null;

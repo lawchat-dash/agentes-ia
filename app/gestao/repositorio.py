@@ -15,7 +15,7 @@ def _linha(registro: asyncpg.Record | None) -> dict[str, Any] | None:
         return None
     saida = {}
     for chave, valor in dict(registro).items():
-        if isinstance(valor, str) and chave in ("config", "detalhe", "antes", "depois", "valor", "contexto",
+        if isinstance(valor, str) and chave in ("config", "desabilitada", "detalhe", "antes", "depois", "valor", "contexto",
                                                 "resposta", "origem", "payload", "limite_consumo", "onboarding",
                                                 "conta_helena", "sync_helena", "criar_agente", "numeros_extras"):
             try:
@@ -78,7 +78,7 @@ class RepositorioGestao:
         if guardado and agora - guardado[0] < USUARIO_TTL_S:
             return dict(guardado[1]) if guardado[1] else None
         linha = _linha(await self.pool.fetchrow(
-            """select u.*, e.nome as nome_escritorio from agentesia_usuarios u
+            """select u.*, e.nome as nome_escritorio, e.situacao as situacao_escritorio from agentesia_usuarios u
                left join agentesia_escritorios e on e.id = u.id_escritorio where u.id = $1::uuid""", id_usuario))
         if len(self._usuarios) > 2000:
             self._usuarios.clear()
@@ -189,7 +189,7 @@ class RepositorioGestao:
                         coalesce(nullif(e.dados_helena -> 'conta' ->> 'foto', ''), nullif(e.config -> 'dados_escritorio' ->> 'logo', ''))))
                         as conta_helena,
                       to_jsonb(e) -> 'dados_helena' -> 'sync' as sync_helena,
-                      e.config -> 'criar_agente' as criar_agente
+                      e.config -> 'criar_agente' as criar_agente, (e.config -> 'desabilitada') - 'agentes' - 'id_usuario' as desabilitada
                from agentesia_escritorios e order by e.nome"""))
 
     async def documentos(self, id_agente: str) -> list[dict[str, Any]]:

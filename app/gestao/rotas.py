@@ -170,6 +170,9 @@ async def contexto(pedido: Request) -> Contexto:
         if visao and visao not in PAPEIS_CLIENTE:
             raise HTTPException(400, "Visão inválida.")
         return Contexto(usuario, escolhido, visao if escolhido else None)
+    if usuario.get("situacao_escritorio") == "encerrado":      # 21/12: vale também para quem já estava com a sessão aberta
+        from app.gestao.login_codigo import CONTA_CANCELADA
+        raise HTTPException(401, CONTA_CANCELADA)
     return Contexto(usuario, usuario["id_escritorio"])
 
 

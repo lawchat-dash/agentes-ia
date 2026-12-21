@@ -362,6 +362,8 @@ class Agendador:
         escritorio = await self.repo.escritorio(id_escritorio)
         if not escritorio:
             return {"feito": "ignorado", "motivo": "escritorio"}
+        if escritorio.get("situacao") == "encerrado":
+            return {"feito": "ignorado", "motivo": "conta_desabilitada"}
         if evento.id_conta and escritorio.get("id_conta_helena") and str(evento.id_conta) != escritorio["id_conta_helena"]:
             return {"feito": "ignorado", "motivo": "outra_conta"}
         if evento.classe == "status" and evento.id_externo:

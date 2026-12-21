@@ -12,7 +12,7 @@ type Etapas = Record<"sdr" | "closer" | "confeccao" | "assinatura" | "assinado" 
 type Periodo = { leads: number; assinados: number; conversao: number | null; etapas: Etapas; parados_sdr_pct: number | null;
   cor: "verde" | "amarelo" | "vermelho" | "cinza"; diagnostico: string };
 type Escritorio = { id: string; nome: string; foto: string | null; agentes: number; agentes_no_ar: number;
-  ultimo_lead_em: string | null; nivel: number; nivel_motivo: string; periodos: Record<string, Periodo> };
+  ultimo_lead_em: string | null; nivel: number; nivel_motivo: string; desabilitada?: boolean; periodos: Record<string, Periodo> };
 type Resposta = { escritorios: Escritorio[]; periodos: Record<string, string>; etapas: { codigo: keyof Etapas; nome: string }[];
   calculado_em: string };
 
@@ -52,7 +52,8 @@ function Avatar({ e, grande }: { e: Escritorio; grande?: boolean }) {
   return <span className={cls} style={{ background: c.fundo, color: c.texto }}>{iniciais(e.nome)}</span>;
 }
 
-function SeloNivel({ nivel, titulo }: { nivel: number; titulo?: string }) {
+function SeloNivel({ nivel, titulo, desabilitada }: { nivel: number; titulo?: string; desabilitada?: boolean }) {
+  if (desabilitada) return <span className="pe-nivel" style={{ background: "#f1f5f9", color: "#64748b" }} title="Conta desabilitada: o histórico continua aqui">Desabilitada</span>;
   const c = COR_NIVEL[nivel] ?? COR_NIVEL[0];
   return <span className="pe-nivel" style={{ background: c.fundo, color: c.texto }} title={titulo}>{nivel ? `N${nivel}` : "Impl."}</span>;
 }
@@ -73,7 +74,8 @@ export function TelaAdminPlacarEscritorios() {
   };
 
   // Em implantação (sem agente no ar) não entra nesta tela (dono, 13/12): só quem já está atendendo.
-  const todos = useMemo(() => (dados?.escritorios ?? []).filter((e) => e.nivel !== 0), [dados]);
+  // 21/12 (dono): a conta desabilitada que atendeu com a gente continua aqui, com o que fechou.
+  const todos = useMemo(() => (dados?.escritorios ?? []).filter((e) => e.nivel !== 0 || (e.desabilitada && (e.periodos.total?.leads ?? 0) > 0)), [dados]);
   const contagem = useMemo(() => {
     const c: Record<string, number> = { todos: todos.length, "0": 0, "1": 0, "2": 0, "3": 0 };
     for (const e of todos) c[String(e.nivel)] = (c[String(e.nivel)] ?? 0) + 1;
@@ -152,13 +154,13 @@ export function TelaAdminPlacarEscritorios() {
                 return (
                   <button key={e.id} className={`pe-cartao n${e.nivel}`} onClick={() => setAberto(e)}>
                     <div className="pe-capa">
-                      <SeloNivel nivel={e.nivel} titulo={e.nivel_motivo} />
+                      <SeloNivel nivel={e.nivel} titulo={e.nivel_motivo} desabilitada={e.desabilitada} />
                       <span className="pe-capa-quando"><Clock size={12} /> {haQuanto(e.ultimo_lead_em)}</span>
                     </div>
                     <div className="pe-ident">
                       <Avatar e={e} grande />
                       <b className="pe-titulo" title={e.nome}>{e.nome}</b>
-                      <span className="pe-agentes">{e.agentes_no_ar ? `${e.agentes_no_ar} ${e.agentes_no_ar === 1 ? "agente no ar" : "agentes no ar"}` : "Sem agente no ar"}</span>
+                      <span className="pe-agentes">{e.desabilitada ? "Cliente encerrado" : e.agentes_no_ar ? `${e.agentes_no_ar} ${e.agentes_no_ar === 1 ? "agente no ar" : "agentes no ar"}` : "Sem agente no ar"}</span>
                     </div>
                     <div className="pe-resultado">
                       <div className="pe-res-principal">
@@ -193,7 +195,7 @@ export function TelaAdminPlacarEscritorios() {
                       <tr key={e.id} onClick={() => setAberto(e)} tabIndex={0} onKeyDown={(ev) => { if (ev.key === "Enter") setAberto(e); }}>
                         <td className="pe-pos">{i + 1}</td>
                         <td><span className="pe-celula-nome"><Avatar e={e} /><span title={e.nome}>{e.nome}</span></span></td>
-                        <td><SeloNivel nivel={e.nivel} titulo={e.nivel_motivo} /></td>
+                        <td><SeloNivel nivel={e.nivel} titulo={e.nivel_motivo} desabilitada={e.desabilitada} /></td>
                         <td>{num(p.leads)}</td><td>{num(p.etapas.sdr)}</td><td>{num(p.etapas.closer)}</td><td>{num(p.etapas.confeccao)}</td>
                         <td>{num(p.etapas.assinatura)}</td><td className="ok">{num(p.assinados)}</td><td className="ruim">{num(p.etapas.desq)}</td>
                         <td><b>{pct(p.conversao)}</b></td><td className="pe-quando">{haQuanto(e.ultimo_lead_em)}</td>
@@ -219,7 +221,7 @@ function DetalheEscritorio({ e, etapas, periodoInicial, aoFechar }: { e: Escrito
   const abrir = (destino: string) => { escolherEscritorio(e.id); window.location.assign(destino); };
   return (
     <Modal titulo={e.nome} largura={760} aoFechar={aoFechar}
-      texto={<span className="pe-sub"><SeloNivel nivel={e.nivel} /> {e.nivel_motivo} · <Clock size={13} /> último lead {haQuanto(e.ultimo_lead_em)}
+      texto={<span className="pe-sub"><SeloNivel nivel={e.nivel} desabilitada={e.desabilitada} /> {e.nivel_motivo} · <Clock size={13} /> último lead {haQuanto(e.ultimo_lead_em)}
         · {e.agentes_no_ar} de {e.agentes} {e.agentes === 1 ? "agente" : "agentes"} no ar</span>}
       rodape={<>
         <button className="btn" onClick={() => abrir("/")}><LayoutGrid size={15} /> Abrir o Início do escritório</button>

@@ -373,3 +373,41 @@ async def sincronizar_gestor(pedido: Request, ctx: Contexto = Depends(GESTAO)) -
 async def recursos_gestor(pedido: Request, tipo: str | None = None, sumidos: bool = False,
                           ctx: Contexto = Depends(GESTAO)) -> list[dict[str, Any]]:
     return await _listar(pedido, ctx.escritorio(), tipo, sumidos)
+
+
+# ---------------------------------------------------------------- desabilitar a conta (dono, 21/12)
+class Desabilitar(BaseModel):
+    motivo: str = ""
+
+
+@api.post("/admin/escritorios/{id_escritorio}/desabilitar")
+async def desabilitar(id_escritorio: str, dados: Desabilitar, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    """Cliente cancelado: para tudo da conta e mantém o histórico (app/gestao/desabilitar_conta.py)."""
+    from app.gestao import desabilitar_conta
+    repo = _repo(pedido)
+    escritorio = await _escritorio_existe(repo, id_escritorio)
+    if _conta_lawchat() and str(escritorio.get("id_conta_helena") or "").lower() == _conta_lawchat():
+        raise HTTPException(409, "A conta da própria LawChat não pode ser desabilitada.")
+    motivo = dados.motivo.strip()[:300]
+    feito = await desabilitar_conta.desabilitar(repo.pool, id_escritorio, id_usuario=ctx.id_usuario,
+                                                nome_usuario=str(ctx.usuario.get("nome") or ""), motivo=motivo)
+    if feito is None:
+        raise HTTPException(409, "Esta conta já não está ativa.")
+    await repo.registrar_alteracao(
+        id_usuario=ctx.id_usuario, id_escritorio=id_escritorio, tabela="agentesia_escritorios", id_registro=id_escritorio,
+        acao="desabilitou_conta", resumo=f"Conta desabilitada: {escritorio['nome']}" + (f" ({motivo})" if motivo else ""), depois=feito)
+    return {"ok": True, **feito}
+
+
+@api.post("/admin/escritorios/{id_escritorio}/reabilitar")
+async def reabilitar(id_escritorio: str, pedido: Request, ctx: Contexto = Depends(ADMIN)) -> dict[str, Any]:
+    from app.gestao import desabilitar_conta
+    repo = _repo(pedido)
+    escritorio = await _escritorio_existe(repo, id_escritorio)
+    feito = await desabilitar_conta.reabilitar(repo.pool, id_escritorio)
+    if feito is None:
+        raise HTTPException(409, "Esta conta não foi desabilitada por aqui.")
+    await repo.registrar_alteracao(
+        id_usuario=ctx.id_usuario, id_escritorio=id_escritorio, tabela="agentesia_escritorios", id_registro=id_escritorio,
+        acao="reabilitou_conta", resumo=f"Conta reabilitada: {escritorio['nome']}", depois=feito)
+    return {"ok": True, **feito}

@@ -202,12 +202,8 @@ async def encerrar_conta_cancelada(pool: Any, id_escritorio: str) -> bool:
                 where id = $1::uuid and situacao <> 'encerrado' returning true""", id_escritorio)
         if not mudou:
             return False
-        await conexao.execute(
-            "update agentesia_agentes set situacao = 'pausado' where id_escritorio = $1::uuid and situacao = 'ativo'",
-            id_escritorio)
-        await conexao.execute(
-            """update agentesia_followups set situacao = 'cancelado', motivo = 'conta_cancelada'
-                where id_escritorio = $1::uuid and situacao in ('pendente', 'reservado')""", id_escritorio)
+        from app.gestao import desabilitar_conta
+        await desabilitar_conta.desligar_tudo(conexao, id_escritorio, "conta_cancelada")
         await conexao.execute(
             """insert into agentesia_alteracoes (id_escritorio, tabela, id_registro, acao, resumo)
                values ($1::uuid, 'agentesia_escritorios', $1::uuid, 'conta_cancelada',

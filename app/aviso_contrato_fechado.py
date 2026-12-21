@@ -66,7 +66,7 @@ async def varrer(pool: Any, janela_h: float = JANELA_H) -> int:
     """Põe na fila o aviso dos contratos fechados fora do sistema. Devolve quantos."""
     contas = await pool.fetch(
         """select distinct id_escritorio::text from agentesia_notificacoes
-           where habilitada and tipo_evento in ('contrato_assinado', 'etapa:contrato_assinado')""")
+           where id_escritorio in (select e.id from agentesia_escritorios e where e.situacao = 'ativo') and habilitada and tipo_evento in ('contrato_assinado', 'etapa:contrato_assinado')""")
     if not contas:
         return 0
     total = 0

@@ -477,6 +477,9 @@ async def receber(atendimento: Any, pool: Any, id_link: str, corpo: dict[str, An
         return {"feito": "ignorado", "motivo": "link_inexistente"}
     if not ln["ativo"]:
         return {"feito": "ignorado", "motivo": "link_desligado"}
+    from app.gestao import desabilitar_conta
+    if ln.get("id_escritorio") and await desabilitar_conta.conta_encerrada(pool, str(ln["id_escritorio"])):
+        return {"feito": "ignorado", "motivo": "conta_desabilitada"}
     if not etapa_final(corpo, ln.get("campo_final")):
         return {"feito": "ignorado", "motivo": "etapa_intermediaria"}
     f = ler_formulario(corpo, ln.get("perguntas") or {})

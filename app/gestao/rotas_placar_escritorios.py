@@ -140,15 +140,16 @@ async def calcular(pool: Any, agora: datetime | None = None, base: Any = None) -
             periodos[p] = item
         if e["agentes_no_ar"] == 0:
             # sem agente no ar: em implantação (ou com a IA parada); não é nota ruim, é outra fila (dono, 12/12)
-            nivel, motivo = 0, ("Agente criado, ainda não está no ar" if e["agentes"] else "Ainda sem agente")
+            nivel, motivo = 0, ("Conta desabilitada" if e.get("desabilitada") else
+                                "Agente criado, ainda não está no ar" if e["agentes"] else "Ainda sem agente")
             for item in periodos.values():
                 if not item["leads"]:
-                    item["cor"], item["diagnostico"] = "cinza", f"{motivo} — em implantação."
+                    item["cor"], item["diagnostico"] = "cinza", (f"{motivo}." if e.get("desabilitada") else f"{motivo} — em implantação.")
         else:
             nivel, motivo = _nivel(periodos, True)
         resultado.append({"id": e["id"], "nome": e["nome"], "foto": e["foto"], "agentes_no_ar": e["agentes_no_ar"],
                           "agentes": e["agentes"], "ultimo_lead_em": e["ultimo_lead_em"].isoformat() if e["ultimo_lead_em"] else None,
-                          "nivel": nivel, "nivel_motivo": motivo, "periodos": periodos})
+                          "nivel": nivel, "nivel_motivo": motivo, "desabilitada": bool(e.get("desabilitada")), "periodos": periodos})
     resultado.sort(key=lambda x: (x["nivel"] or 9, -x["periodos"]["30d"]["assinados"], -x["periodos"]["30d"]["leads"], x["nome"].lower()))
     return {"escritorios": resultado, "periodos": PERIODOS, "etapas": [{"codigo": c, "nome": n} for c, n in ETAPAS],
             "calculado_em": datetime.now(_BRASILIA).isoformat()}
@@ -168,10 +169,11 @@ async def _ler_escritorios(pool: Any) -> list[dict[str, Any]]:
                (select count(*) from agentesia_agentes a where a.id_escritorio = e.id and a.situacao = 'ativo'
                   and a.modo = 'producao')::int as agentes_no_ar,
                (select max(l.criado_em) from agentesia_leads l where l.id_escritorio = e.id and not {lead_de_teste('l')})
-                  as ultimo_lead_em
+                  as ultimo_lead_em, (e.situacao <> 'ativo') as desabilitada
           from agentesia_escritorios e
-         where e.situacao = 'ativo'
-         order by lower(e.nome)""")
+         -- 21/12 (dono): a conta desabilitada continua aqui com o que fechou no tempo com a gente
+         where e.situacao = 'ativo' or e.config ? 'desabilitada'
+         order by (e.situacao <> 'ativo'), lower(e.nome)""")
     escritorios = []
     for r in escs:
         d = dict(r)

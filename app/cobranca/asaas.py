@@ -507,7 +507,8 @@ async def verificar_recargas_automaticas(pool: Any, api: ApiAsaas | None = None)
         return 0
     escritorios = await pool.fetch(
         """select id::text as id, nome from agentesia_escritorios
-            where (config->'asaas'->'recarga_auto'->>'ligada')::boolean is true
+            where situacao = 'ativo'              -- conta desabilitada nunca é cobrada no cartão (21/12)
+              and (config->'asaas'->'recarga_auto'->>'ligada')::boolean is true
               and config->'asaas'->'cartao'->>'token' is not null
               and coalesce((config->'asaas'->'cartao'->>'valido')::boolean, true)""")
     feitas = 0

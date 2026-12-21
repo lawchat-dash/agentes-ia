@@ -378,7 +378,8 @@ async def mandar_avisos(conexao: Any, mes: str | None = None) -> int:
     carteiras = await conexao.fetch(
         """select c.id_escritorio, c.modo, c.saldo_brl::float8 as saldo_brl, c.bonus_brl::float8 as bonus_brl,
                   c.bonus_do_mes_brl::float8 as bonus_do_mes_brl, c.pausado_por_saldo, c.pausado_em, c.avisos, e.nome
-           from agentesia_carteiras c join agentesia_escritorios e on e.id = c.id_escritorio where c.modo = 'pre_pago'""")
+           from agentesia_carteiras c join agentesia_escritorios e on e.id = c.id_escritorio where c.modo = 'pre_pago'
+             and e.situacao = 'ativo'""")
     novos = 0
     for c in carteiras:
         for aviso in avisos_devidos(dict(c), mes):

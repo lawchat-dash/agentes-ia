@@ -83,7 +83,8 @@ class LeitorResumo(LeitorPostgres):
                        from agentesia_escritorios e
                        join agentesia_carteiras c on c.id_escritorio = e.id
                        join agentesia_planos p on p.id = c.id_plano
-                       where ($1::uuid is not null and e.id = $1::uuid) or ($2::uuid is not null and e.id_conta_helena = $2::uuid)
+                       where e.situacao = 'ativo'          -- conta desabilitada ou cancelada: fechado (21/12)
+                         and (($1::uuid is not null and e.id = $1::uuid) or ($2::uuid is not null and e.id_conta_helena = $2::uuid))
                        limit 1""", id_escritorio, id_conta, PLANO_MINIMO))
 
     async def planos_que_liberam(self, *, id_conta: str) -> dict[str, Any]:

@@ -333,6 +333,7 @@ async def contas_para_varrer(pool: Any, agora: datetime, limite: int = 20) -> li
         """select i.id_escritorio::text as id from agentesia_integracoes i
              left join agentesia_crm_varredura v on v.id_escritorio = i.id_escritorio
             where i.tipo = 'crm' and coalesce(i.config->>'id_painel', '') <> ''
+              and i.id_escritorio in (select e.id from agentesia_escritorios e where e.situacao = 'ativo')
               and (v.id_escritorio is null or v.importar_pedido_em is not null or v.ultima_em is null
                    or v.ultima_em < $1)
             order by v.importar_pedido_em nulls last, v.ultima_em nulls first limit $2""",

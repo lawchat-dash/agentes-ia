@@ -160,7 +160,7 @@ async def agendar_consultas(pool: asyncpg.Pool, agora: datetime | None = None) -
     agora = agora or await pool.fetchval("select now()")
     linhas = await pool.fetch(
         """select id, id_escritorio, id_lead, id_documento_externo, gerado_em from agentesia_contratos
-           where provedor = 'zapsign' and situacao = 'gerado' and id_documento_externo is not null
+           where id_escritorio in (select e.id from agentesia_escritorios e where e.situacao = 'ativo') and provedor = 'zapsign' and situacao = 'gerado' and id_documento_externo is not null
              and gerado_em between $1::timestamptz - interval '30 days' and $1::timestamptz - interval '30 minutes'""", agora)
     novas = 0
     for k in linhas:
