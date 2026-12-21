@@ -305,6 +305,13 @@ class Atendimento:
         if not linha:
             return {"feito": "ignorado", "motivo": "status_ja_registrado"}
         id_lead = str(linha.get("id_lead") or "") or None
+        if id_lead and (pool := getattr(self.repo, "_pool", None)) is not None:
+            from app import sem_whatsapp
+            if motivo == "falha na entrega":                 # o aviso da Helena vem sem o motivo: pergunta a ela
+                motivo = await sem_whatsapp.motivo_da_falha(self, escritorio, str(evento.id_externo)) or motivo
+            if sem_whatsapp.sem_whatsapp(motivo) and await sem_whatsapp.encerrar(
+                    pool, escritorio.id, id_lead, linha.get("id_turno"), motivo):
+                return {"feito": "status", "motivo": sem_whatsapp.MOTIVO, "id_lead": id_lead}
         if (repetir := getattr(self.repo, "repetir_midia", None)) and await repetir(escritorio.id, linha):
             return {"feito": "status", "motivo": "midia_reenviada", "id_lead": id_lead}    # falhou de novo: aí avisa
         await self.repo.gravar_eventos(id_escritorio=escritorio.id, id_lead=id_lead, id_turno=linha.get("id_turno"), eventos=[{
@@ -397,7 +404,13 @@ class Atendimento:
         # Mensagem do lead: grava sempre; o filtro decide se a IA responde.
         # Inlead no número oficial (17/12): o lead respondeu à mensagem aprovada; as respostas do quiz entram na
         # memória agora, logo antes desta mensagem, e o turno lê as duas.
+        if lead.motivo_estado == "numero_sem_whatsapp" and getattr(self.repo, "_pool", None) is not None \
+                and not str(evento.id_externo or "").startswith("inlead:"):
+            from app import sem_whatsapp
+            await sem_whatsapp.reabrir(self.repo._pool, lead)
         await self._formulario_do_modelo(lead)
+        if lead.novo and not str(evento.id_externo or "").startswith("inlead:"):
+            await self._formulario_de_outro_numero(lead, evento)
         if str(evento.id_externo or "").startswith("inlead:") and (pool := getattr(self.repo, "_pool", None)) is not None:
             from app import inlead
             await inlead.ligar_lead(pool, str(evento.id_externo), lead.id)
@@ -778,6 +791,28 @@ class Atendimento:
                     where id = $1::uuid""", pendente["id"])
         except Exception:
             log.exception("falha ao pôr o formulário da Inlead na memória do lead %s", lead.id)
+
+    async def _formulario_de_outro_numero(self, lead: Lead, evento: Evento) -> None:
+        """Dono, 21/12 (Edio, Gasparotto): errou o telefone no quiz e chamou do número certo 32 s depois; a IA não sabia
+        do quiz. As respostas entram na memória da conversa nova e a nota vai para ela. Nunca derruba a recepção."""
+        pool = getattr(self.repo, "_pool", None)
+        nome = evento.nome_contato
+        if pool is None or not nome:
+            return
+        from app import inlead
+        try:
+            achado = await inlead.formulario_de_outro_numero(pool, lead.id_escritorio, lead.id, nome)
+            if not achado:
+                return
+            await self.repo.gravar_mensagem(
+                lead=lead, autor="lead", tipo="texto", texto=achado["texto"], texto_extraido=None, url_midia=None,
+                enviada_em=achado["recebido_em"], id_externo=f"inlead:{achado['id']}:outro_numero")
+            if achado["nota"] and lead.id_sessao_helena:
+                await self.repo.enfileirar_acoes(id_escritorio=lead.id_escritorio, id_lead=lead.id, id_turno=None, acoes=[{
+                    "tipo": "nota", "chave_unica": f"{lead.id}:inlead_outro_numero:{achado['id']}",
+                    "dados": {"texto": achado["nota"]}}])
+        except Exception:
+            log.exception("falha ao trazer o quiz de outro número para o lead %s", lead.id)
 
     async def _tirar_nunca_respondeu(self, escritorio: Escritorio, lead: Lead) -> None:
         """O lead voltou a responder: sai a etiqueta "Nunca Respondeu" que ele tinha ganhado (pedido do dono, 13/12)."""

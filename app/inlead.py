@@ -28,6 +28,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -71,6 +72,8 @@ _IGNORAR = {
     "code", "nome", "name", "nome_completo", "telefone", "phone", "whatsapp", "celular", "tel", "email", "e-mail",
     "e_mail", "mail", "created", "updated", "token", "funnel", "funil", "ip", "user_agent", "referer", "timestamp",
     "score", "responses", "tracking", "cidade", "estado", "uf", "city", "state", "municipio", "utm",
+    # Código do anúncio na URL do quiz (21/12: "Fbclid? IwZXh0..." ia para a memória da IA como resposta do lead).
+    "fbclid", "gclid", "gbraid", "wbraid", "ttclid", "msclkid", "fbc", "fbp", "_fbc", "_fbp", "xcod", "sck", "src",
 }
 # Eventos de botão/tela que a Inlead manda com id de componente ("4l5CJz": "clicked"): não são resposta.
 _EVENTOS = {"clicked", "loaded", "viewed", "visible", "seen", "submitted"}
@@ -422,6 +425,37 @@ async def formulario_aguardando(pool: Any, id_lead: str) -> dict[str, Any] | Non
               and recebido_em > now() - interval '30 days'
             order by recebido_em desc limit 1""", id_lead)
     return dict(linha) if linha else None
+
+
+MARCA_OUTRO_NUMERO = ("[Formulário do quiz preenchido pelo lead (Inlead) minutos antes, com outro telefone: é a mesma pessoa, que "
+                      "agora escreveu deste número. As respostas abaixo valem como já respondidas: não pergunte de novo. "
+                      "Diga em poucas palavras que recebeu as respostas do formulário e siga com a próxima pergunta que "
+                      "falta; o que estiver vago, confirme numa pergunta curta.]")
+
+
+def mesma_pessoa(nome_quiz: str | None, nome_contato: str | None) -> bool:
+    """Nome e primeiro sobrenome iguais, sem contar acento e maiúscula. Só o primeiro nome não basta."""
+    a, b = (re.findall(r"[a-z]{2,}", unicodedata.normalize("NFKD", n or "").encode("ascii", "ignore").decode().lower())
+            for n in (nome_quiz, nome_contato))
+    return len(a) > 1 and len(b) > 1 and a[:2] == b[:2]
+
+
+async def formulario_de_outro_numero(pool: Any, id_escritorio: str, id_lead: str, nome: str) -> dict[str, Any] | None:
+    """Quiz de até 1 h atrás, da mesma pessoa, num telefone que nunca escreveu. Dois quizzes que servem: nenhum."""
+    linhas = await pool.fetch(
+        """select r.id::text, r.nome, r.nota, r.recebido_em,
+                  coalesce(r.texto_ia, (select m.texto from agentesia_mensagens m where m.id_lead = r.id_lead
+                                           and m.id_externo = 'inlead:' || r.id::text limit 1)) as texto
+             from agentesia_inlead_recebidos r
+            where r.id_escritorio = $1::uuid and r.id_lead is not null and r.id_lead <> $2::uuid
+              and r.situacao in ('iniciado', 'modelo_enviado') and r.recebido_em > now() - interval '1 hour'
+              and not exists (select 1 from agentesia_mensagens x where x.id_lead = r.id_lead and x.autor = 'lead'
+                                 and coalesce(x.id_externo, '') not like 'inlead:%')""", str(id_escritorio), str(id_lead))
+    servem = [l for l in linhas if l["texto"] and mesma_pessoa(l["nome"], nome)]
+    if len(servem) != 1:
+        return None
+    respostas = servem[0]["texto"].split("]\n", 1)[-1]
+    return {**dict(servem[0]), "texto": f"{MARCA_OUTRO_NUMERO}\n{respostas}"}
 
 
 async def nota_pendente(pool: Any, id_lead: str) -> tuple[str, str] | None:

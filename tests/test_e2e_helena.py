@@ -100,6 +100,7 @@ class HelenaFalsa:
         self.baixados: list[str] = []
         self.falhar_envio = 0                                       # próximos POST de mensagem que devolvem 500
         self.status_mensagem = "DELIVERED"
+        self.motivo_da_falha: str | None = None
         self.id_contato = "contato-" + uuid.uuid4().hex[:8]
         self.cards: dict[str, str] = {}                             # id do card -> etapa
         self.zapsign_criados: list[dict[str, Any]] = []
@@ -149,7 +150,7 @@ class HelenaFalsa:
         if metodo == "POST" and caminho.startswith("/core/v1/contact/") and caminho.endswith("/tags"):
             return httpx.Response(200, json={})
         if metodo == "GET" and caminho.startswith("/chat/v1/message/") and caminho.endswith("/status"):
-            return httpx.Response(200, json={"status": self.status_mensagem})
+            return httpx.Response(200, json={"status": self.status_mensagem, "failureReason": self.motivo_da_falha})
         if metodo == "POST" and caminho == "/chat/v1/message/send":
             return httpx.Response(200, json={"id": self._id("aviso")})
         if metodo == "PUT" and caminho.startswith("/chat/v1/session/") and caminho.endswith("/transfer"):

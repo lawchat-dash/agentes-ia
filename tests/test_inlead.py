@@ -202,3 +202,24 @@ def test_nome_da_mensagem_aprovada_sai_mesmo_sem_a_lista_de_parametros():
     assert inlead.parametros_declarados({"texto": "Sem variável", "parametros": []}) == []
     # Como a Helena devolve a mensagem do Sousa & Costa (17/12): parâmetro "[NOME]" com colchetes.
     assert inlead.parametros_declarados({"texto": "Olá, *[NOME]* tudo bem?", "parametros": ["[NOME]"]}) == ["NOME"]
+
+
+# ---------------------------------------------------------------- 21/12: Edio (Gasparotto)
+def test_codigo_do_anuncio_nao_vira_resposta():
+    f = inlead.ler_formulario({"name": "Edio Ribeiro", "celular": "16999998888", "aposentado": "nao",
+                               "fbclid": "IwZXh0bgNhZW0", "tracking.gclid": "abc", "utm_source": "ig"})
+    assert [r["campo"] for r in f.respostas] == ["aposentado"]
+
+
+@pytest.mark.parametrize("quiz, zap, igual", [
+    ("EDIO WILSON RIBEIRO", "Edio Wilson Ribeiro", True), ("Marlúcia Pereira da Silva", "Marlucia Pereira", True),
+    ("Edio Wilson", "Edio", False), ("Maria", "Maria", False), ("Maria Souza", "Maria Silva", False), (None, "Ana Lima", False)])
+def test_mesma_pessoa_pede_nome_e_sobrenome(quiz, zap, igual):
+    assert inlead.mesma_pessoa(quiz, zap) is igual
+
+
+def test_so_a_recusa_por_falta_de_whatsapp_encerra():
+    from app.sem_whatsapp import sem_whatsapp
+    assert sem_whatsapp("Helena: Z302 - O número de telefone do contato não é um número de WhatsApp.")
+    assert not sem_whatsapp("131042 - A Meta recusou enviar sua mensagem") and not sem_whatsapp("falha na entrega")
+    assert not sem_whatsapp(None)

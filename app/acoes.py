@@ -1014,6 +1014,7 @@ class Executor:
         falhas: list[dict[str, Any]] = []
         pendentes: list[str] = []
         repetidas = 0
+        from app import sem_whatsapp
         # Primeiro consulta todas; só depois marca. Se uma consulta falhar no meio (5xx, limite), nada foi marcado e a
         # nova tentativa enxerga a falha de novo (marcar_envio_falhou só devolve a linha na primeira vez: marcar antes
         # e cair depois perdia o evento e a nota).
@@ -1032,6 +1033,9 @@ class Executor:
                 motivo = str(situacao.get("failureReason") or "falha na entrega")
                 linha = await repo.marcar_envio_falhou(id_escritorio=contexto["id_escritorio"], id_externo=str(id_mensagem),
                                                        erro=f"Helena: {motivo}")
+                if linha and sem_whatsapp.sem_whatsapp(motivo) and await sem_whatsapp.encerrar(
+                        self._pool, contexto["id_escritorio"], str(linha["id_lead"]), linha.get("id_turno"), motivo):
+                    continue
                 if linha and await repo.repetir_midia(contexto["id_escritorio"], linha):
                     repetidas += 1
                 elif linha:

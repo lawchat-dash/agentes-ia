@@ -382,3 +382,57 @@ async def test_reenvio_do_quiz_com_a_fala_da_ia_nao_entregue_tenta_de_novo(e2e: 
     assert len([c for c in e2e.helena.chamadas if c["caminho"] == "/chat/v1/message/send"]) == 1
     await e2e.pool.execute("update agentesia_inlead_recebidos set recebido_em = now() - interval '3 minutes' where id_link = $1::uuid", id_link)
     assert (await _postar(e2e, id_link, _quiz(e2e, "N4oEnt")))["motivo"] == "repetido"
+
+
+async def _falhou(e2e: Cenario, id_externo: str) -> dict:
+    """O aviso da Helena como ele chega de verdade: FAILED, sem o motivo."""
+    return await e2e.chega({"eventType": "MESSAGE_UPDATED", "content": {
+        "id": id_externo, "companyId": e2e.ids["conta"], "status": "FAILED", "direction": "TO_HUB", "origin": "API"}})
+
+
+async def test_telefone_sem_whatsapp_para_na_primeira_falha_e_o_quiz_vai_para_o_numero_certo(e2e: Cenario, helena_abre_sessao):
+    """21/12 (Edio): vídeo duas vezes e tudo "Não entregue"; ele chamou do número certo e a IA não sabia do quiz."""
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla!", "Em que mês e ano aconteceu o acidente?")
+    feito = await _postar(e2e, await _link(e2e), _quiz(e2e, "Ed1o00", fbclid="IwZXh0bgNhZW0"))
+    errado = feito["id_lead"]
+    e2e.helena.status_mensagem, e2e.helena.motivo_da_falha = "FAILED", "Z302 - O número de telefone do contato não é um número de WhatsApp."
+    ids = [r["id_externo"] for r in await e2e.pool.fetch(
+        "select id_externo from agentesia_mensagens where id_lead = $1::uuid and autor = 'ia' order by enviada_em", errado)]
+    for i in ids:
+        assert (await _falhou(e2e, i))["motivo"] == "numero_sem_whatsapp"
+    lead = await e2e.pool.fetchrow("select estado, motivo_estado from agentesia_leads where id = $1::uuid", errado)
+    assert tuple(lead) == ("encerrado", "numero_sem_whatsapp")
+    contar = lambda sql: e2e.pool.fetchval(sql, errado)      # noqa: E731
+    assert await contar("select count(*) from agentesia_eventos where id_lead = $1::uuid and tipo = 'numero_sem_whatsapp'") == 1
+    assert not await contar("select count(*) from agentesia_eventos where id_lead = $1::uuid and tipo in ('envio_falhou', 'midia_reenviada')")
+    assert not await contar("select count(*) from agentesia_followups where id_lead = $1::uuid and situacao = 'pendente'")
+    assert await contar("select count(*) from agentesia_acoes where id_lead = $1::uuid and tipo = 'nota' and dados->>'texto' like '📵%'") == 1
+
+    # Segundos depois a mesma pessoa chama do número certo.
+    e2e.helena.status_mensagem, e2e.helena.motivo_da_falha = "DELIVERED", None
+    e2e.telefone = e2e.telefone[:-4] + f"{(int(e2e.telefone[-4:]) + 1) % 10000:04d}"
+    novo = (await e2e.chega(e2e.do_lead("Olá! Quero saber se tenho direito")))["id_lead"]
+    assert novo != errado
+    falas = [r["texto"] for r in await e2e.pool.fetch(
+        "select texto from agentesia_mensagens where id_lead = $1::uuid and autor = 'lead' order by enviada_em", novo)]
+    assert len(falas) == 2 and "com outro telefone" in falas[0] and "Afastamento" in falas[0]
+    assert "bclid" not in falas[0] and "Ele ainda NÃO escreveu" not in falas[0]
+
+
+async def test_falha_por_outro_motivo_segue_como_antes(e2e: Cenario, helena_abre_sessao):
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Em que ano foi o acidente?")
+    feito = await _postar(e2e, await _link(e2e), _quiz(e2e, "0utr0M"))
+    e2e.helena.status_mensagem, e2e.helena.motivo_da_falha = "FAILED", "131042 - A Meta recusou enviar sua mensagem"
+    i = await e2e.pool.fetchval("select id_externo from agentesia_mensagens where id_lead = $1::uuid and autor = 'ia' limit 1", feito["id_lead"])
+    assert (await _falhou(e2e, i))["motivo"] == "envio_falhou"
+    assert await e2e.pool.fetchval("select estado from agentesia_leads where id = $1::uuid", feito["id_lead"]) == "ativo"
+    assert "131042" in await e2e.pool.fetchval(
+        "select descricao from agentesia_eventos where id_lead = $1::uuid and tipo = 'envio_falhou'", feito["id_lead"])
+
+
+async def test_quem_escreve_do_numero_dado_como_sem_whatsapp_volta_a_ser_atendido(e2e: Cenario, helena_abre_sessao):
+    e2e.ia.etapa = lambda _s, _c: responde("Oi, Carla! Em que ano foi o acidente?")
+    feito = await _postar(e2e, await _link(e2e), _quiz(e2e, "V0lt0u"))
+    await e2e.pool.execute("update agentesia_leads set estado = 'encerrado', motivo_estado = 'numero_sem_whatsapp' where id = $1::uuid", feito["id_lead"])
+    assert (await e2e.chega(e2e.do_lead("oi")))["feito"] == "agendado"
+    assert await e2e.pool.fetchval("select estado from agentesia_leads where id = $1::uuid", feito["id_lead"]) == "ativo"
