@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
+import { useSessao } from "../sessao";
 import { useCarregar } from "./ui";
 
 /** Estado da carteira para o topo (aviso de IA pausada e pílula do saldo). O topo não desmonta ao trocar de tela: sem
@@ -16,6 +17,15 @@ export function useEstadoCarteira<T>(escritorio: string) {
     return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", conferir); window.removeEventListener("agentesia:saldo", conferir); };
   }, [recarregar]);
   return estado;
+}
+
+/** Saldo infinito (21/12, conta acima do Diamante): a área "Créditos da IA" não existe para o cliente; só a equipe LawChat
+ *  vê. `null` enquanto não se sabe (quem esconde coisa espera, para o item não piscar na tela do cliente). */
+export function useVerCreditos(): boolean | null {
+  const { escritorio, visao } = useSessao();
+  const { dados, erro } = useCarregar<{ infinito?: boolean; ver_creditos?: boolean }>(escritorio ? "/carteira/estado" : null, [escritorio, visao]);
+  if (!dados) return erro ? true : null;
+  return !dados.infinito || dados.ver_creditos === true;
 }
 
 /** Faixa no topo de todas as telas quando a IA do escritório está pausada por falta de saldo (todos os papéis veem). */

@@ -414,6 +414,7 @@
     const e = est(codigo);
     if (!e) return "";
     if (!e.mensagens) return `<span class="custo vazio-c">sem mensagens</span>`;
+    if (estado.sem_creditos) return "";
     return `<span class="custo" title="Estimativa para este lead">≈ ${reais(e.brl)}</span>`;
   };
 
@@ -512,7 +513,7 @@
     const quem = h.autor ? ` · ${esc(h.autor)}` : "";
     return `<article class="hist" data-id="${esc(h.id)}"><header><b>${esc(h.titulo)}</b><span class="meta">${quando(h.em)}${quem}</span>
       <span class="chip ${h.nota_enviada ? "ok" : ""}"><span class="d"></span>${h.nota_enviada ? "Nota no atendimento" : "Só aqui"}</span>
-      ${h.custo_brl != null ? `<span class="custo" title="O que saiu do saldo">${reais(h.custo_brl)}</span>` : ""}</header>
+      ${h.custo_brl != null && !estado.sem_creditos ? `<span class="custo" title="O que saiu do saldo">${reais(h.custo_brl)}</span>` : ""}</header>
       <div class="txt">${esc(h.texto)}</div>
       <footer><button class="btn ghost" data-abrir>Ver tudo</button><button class="btn ghost" data-copiar>${I.copiar} Copiar</button></footer></article>`;
   }
@@ -564,8 +565,10 @@
 
   function caixaEstimativa(codigo) {
     const e = est(codigo);
+    if (!e && estado.sem_creditos) return "";
     if (!e) return `<div class="alerta" style="margin:0;background:var(--surface-2);color:var(--ink-2)">${I.alerta}<div>Usa os créditos de IA do escritório.</div></div>`;
     if (!e.mensagens) return `<div class="alerta" style="margin:0">${I.alerta}<div>Não há mensagens deste lead neste período. Escolha um período maior.</div></div>`;
+    if (estado.sem_creditos) return `<div class="est-nota">${I.alerta}<span>A IA vai ler <b>${milhar(e.mensagens)}</b> mensagens${ids.id_do_atendimento ? "; o resumo entra como nota no atendimento" : ""}.</span></div>`;
     const temSaldo = typeof estado.saldo_brl === "number";
     const valor = reais(e.brl).replace("R$", "").trim();
     const fatia = temSaldo && estado.saldo_brl > 0 ? Math.min(100, (e.brl / estado.saldo_brl) * 100) : 0;
@@ -689,7 +692,7 @@
     }
     const topo = r.nota_enviada ? `<div class="feito"><i>${I.ok}</i>Entrou como nota no atendimento</div>`
       : (r.aviso ? `<div class="alerta" style="margin:0">${I.alerta}<div>${esc(r.aviso)}</div></div>` : "");
-    const custo = r.custo_brl != null ? `<div class="custo-real">${I.ok}<span>Este resumo custou <b>${reais(r.custo_brl)}</b></span><span class="sp"></span>${r.tokens ? `<span>${milhar(r.tokens)} tokens</span>` : ""}</div>` : "";
+    const custo = r.custo_brl != null && !estado.sem_creditos ? `<div class="custo-real">${I.ok}<span>Este resumo custou <b>${reais(r.custo_brl)}</b></span><span class="sp"></span>${r.tokens ? `<span>${milhar(r.tokens)} tokens</span>` : ""}</div>` : "";
     modal({ ic, titulo: r.titulo || nome, corpo: `${topo}<div class="resultado"><div>${esc(r.texto)}</div></div>${custo}`,
       pe: `<button class="btn" id="m-copiar">${I.copiar} Copiar</button><span class="sp"></span><button class="btn pri" id="m-nao">${I.ok} Concluir</button>` });
     $("m-copiar").onclick = () => copiar(r.texto);

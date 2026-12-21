@@ -119,8 +119,8 @@ async def laboratorio_info(id_ativado: str, pedido: Request, ctx: Contexto = Dep
         log.exception("falha ao ler a carteira")
     return {"gasta_creditos": not falso, "modelo_falso": falso,
             "pode_gastar": falso or not (situacao and situacao.bloqueado),
-            "disponivel_brl": round(situacao.disponivel_brl, 2) if situacao and not falso else None,
-            "aviso": None if falso else "Cada mensagem de teste usa a IA de verdade e gasta créditos da carteira."}
+            "disponivel_brl": round(situacao.disponivel_brl, 2) if situacao and not situacao.infinito and not falso else None,
+            "aviso": None if falso else "Cada mensagem de teste usa a IA de verdade." if situacao and situacao.infinito else "Cada mensagem de teste usa a IA de verdade e gasta créditos da carteira."}
 
 
 @api.post("/produtos-ativados/{id_ativado}/laboratorio")

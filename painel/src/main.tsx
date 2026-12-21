@@ -13,6 +13,7 @@ import { enviar } from "./api";
 import { Estrutura } from "./componentes/Estrutura";
 import { Alerta, Carregando, Modal, ProvedorAvisos, useAcao } from "./componentes/ui";
 import { ProvedorSessao, useSessao } from "./sessao";
+import { useVerCreditos } from "./componentes/AvisoSaldo";
 import { PortaoGuia } from "@/components/dashboard/PortaoGuia";
 import { PortaoCarregamento } from "./componentes/TelaCarregamento";
 import { TelaEntrando } from "./telas/Atendimento";
@@ -197,6 +198,13 @@ function Rotas() {
   );
 }
 
+/** Conta de saldo infinito: o cliente que abrir /consumo por link antigo cai no Início (o servidor também nega). */
+function PortaCreditos() {
+  const ver = useVerCreditos();
+  if (ver === null) return <AbrindoTela />;
+  return ver ? <TelaCreditos /> : <Navigate to="/" replace />;
+}
+
 function ComEstrutura() {
   const { admin, podeGerir, escritorio } = useSessao();
   const local = useLocation();
@@ -233,7 +241,7 @@ function ComEstrutura() {
           <Route path="/avisos" element={precisaEscritorio(<TelaAvisos />)} />
           <Route path="/configuracoes" element={precisaEscritorio(<TelaConfiguracoes />)} />
           <Route path="/historico" element={precisaEscritorio(<TelaHistorico />)} />
-          <Route path="/consumo" element={precisaEscritorio(<TelaCreditos />)} />
+          <Route path="/consumo" element={precisaEscritorio(<PortaCreditos />)} />
           <Route path="/dados-escritorio" element={precisaEscritorio(<TelaDadosEscritorio />)} />
           <Route path="/ferramentas" element={precisaEscritorio(<TelaFerramentas />)} />
           <Route path="/roteiros" element={precisaEscritorio(<TelaRoteirosGravacao />)} />

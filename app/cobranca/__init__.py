@@ -175,6 +175,7 @@ class Situacao:
     bonus_brl: float
     pendente_brl: float          # consumo gravado e ainda não debitado
     pausado_por_saldo: bool
+    infinito: bool = False       # config.saldo_infinito: não pausa, não avisa, não recarrega (21/12)
 
     @property
     def disponivel_brl(self) -> float:
@@ -182,7 +183,13 @@ class Situacao:
 
     @property
     def bloqueado(self) -> bool:
-        return self.modo == "pre_pago" and self.disponivel_brl <= -LIMITE_NEGATIVO_BRL
+        return not self.infinito and self.modo == "pre_pago" and self.disponivel_brl <= -LIMITE_NEGATIVO_BRL
+
+
+async def saldo_infinito(conexao: Any, id_escritorio: str) -> bool:
+    """Conta acima do Diamante (dono, 21/12): o saldo é ∞ e a área de créditos não existe para o cliente."""
+    return bool(await conexao.fetchval(
+        "select (config->>'saldo_infinito')::boolean from agentesia_escritorios where id = $1::uuid", id_escritorio))
 
 
 async def situacao(conexao: Any, id_escritorio: str) -> Situacao | None:
@@ -191,12 +198,15 @@ async def situacao(conexao: Any, id_escritorio: str) -> Situacao | None:
         return None
     linha = await conexao.fetchrow(
         """select c.modo, c.saldo_brl::float8 as saldo, c.bonus_brl::float8 as bonus, c.pausado_por_saldo,
+                  coalesce((e.config->>'saldo_infinito')::boolean, false) as infinito,
                   (select coalesce(sum(ch.custo_brl), 0)::float8 from agentesia_chamadas_ia ch
                     where ch.id_escritorio = c.id_escritorio and ch.cobranca = 'pendente') as pendente
-           from agentesia_carteiras c where c.id_escritorio = $1::uuid""", id_escritorio)
+           from agentesia_carteiras c join agentesia_escritorios e on e.id = c.id_escritorio
+          where c.id_escritorio = $1::uuid""", id_escritorio)
     if not linha:
         return None
-    return Situacao(linha["modo"], linha["saldo"], linha["bonus"], linha["pendente"], linha["pausado_por_saldo"])
+    return Situacao(linha["modo"], linha["saldo"], linha["bonus"], linha["pendente"], linha["pausado_por_saldo"],
+                    linha["infinito"])
 
 
 _CACHE: dict[str, tuple[float, bool]] = {}
@@ -255,7 +265,7 @@ async def percentual_restante(conexao: Any, id_escritorio: str | None) -> float 
     resultado: float | None = None
     try:
         atual = await situacao(conexao, chave)
-        if atual and atual.modo == "pre_pago":
+        if atual and atual.modo == "pre_pago" and not atual.infinito:
             consumido = await conexao.fetchval(
                 """select coalesce(sum(ch.custo_brl), 0)::float8 from agentesia_chamadas_ia ch
                    where ch.id_escritorio = $1::uuid and ch.cobranca <> 'isenta'
@@ -379,7 +389,7 @@ async def mandar_avisos(conexao: Any, mes: str | None = None) -> int:
         """select c.id_escritorio, c.modo, c.saldo_brl::float8 as saldo_brl, c.bonus_brl::float8 as bonus_brl,
                   c.bonus_do_mes_brl::float8 as bonus_do_mes_brl, c.pausado_por_saldo, c.pausado_em, c.avisos, e.nome
            from agentesia_carteiras c join agentesia_escritorios e on e.id = c.id_escritorio where c.modo = 'pre_pago'
-             and e.situacao = 'ativo'""")
+             and e.situacao = 'ativo' and not coalesce((e.config->>'saldo_infinito')::boolean, false)""")
     novos = 0
     for c in carteiras:
         for aviso in avisos_devidos(dict(c), mes):

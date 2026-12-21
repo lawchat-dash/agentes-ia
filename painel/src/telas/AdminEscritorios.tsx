@@ -16,7 +16,7 @@ interface Progresso { feitos: number; total: number; completo: boolean; faltam: 
 
 /** GET /api/admin/carteiras: uma linha por escritório (resumo da carteira e das recargas). */
 interface ResumoCarteira { id_escritorio: string; id_plano: string | null; saldo_brl?: number; disponivel_brl?: number; bonus_brl?: number; pausado_por_saldo?: boolean; recarregado_brl?: number; recargas?: number; ultima_recarga_em?: string | null;
-  bonus_total_brl?: number; gasto_total_brl?: number; custo_real_total_brl?: number; markup_efetivo?: number; situacao?: string }
+  infinito?: boolean; bonus_total_brl?: number; gasto_total_brl?: number; custo_real_total_brl?: number; markup_efetivo?: number; situacao?: string }
 interface ContaEmpresa { criada_em?: string | null; nome?: string | null; razao_social?: string | null; documento?: string | null; documento_formatado?: string | null;
   tipo_pessoa?: string | null; administrador?: string | null; email_contato?: string | null; telefone?: string | null; ativa?: boolean; foto?: string | null;
   endereco?: { city?: string; state?: string } }
@@ -422,7 +422,7 @@ const NOME_MOVIMENTO: Record<string, string> = { recarga: "Recarga", bonus_plano
 interface MovimentoCarteira { id: string; tipo: string; valor_brl: number; criado_em: string; motivo?: string | null }
 /** Law IA · Analista de conversa: o que a conta gastou com as perguntas da equipe (separado do atendimento). */
 interface GastoAnalista { mes_brl: number; total_brl: number; custo_real_total_brl: number; perguntas_mes: number; perguntas: number; tokens: number; ultima_em: string | null }
-interface DetalheCarteira { saldo_brl?: number; bonus_brl?: number; disponivel_brl?: number; modo?: string; pausado_por_saldo?: boolean; markup?: number | null;
+interface DetalheCarteira { infinito?: boolean; saldo_brl?: number; bonus_brl?: number; disponivel_brl?: number; modo?: string; pausado_por_saldo?: boolean; markup?: number | null;
   entradas?: MovimentoCarteira[]; analista?: GastoAnalista }
 
 /** Linha "rótulo / valor" dos cartões do detalhe da conta. */
@@ -523,8 +523,8 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
         <div className="cd-card">
           <div className="cd-tit">Saldo &amp; recargas</div>
           <div className="cd-kpis">
-            <div><span className="cd-lbl">Saldo atual</span><span className="cd-kpi">{det.dados ? reais(det.dados.disponivel_brl ?? det.dados.saldo_brl) : "…"}</span>
-              {det.dados?.pausado_por_saldo && <span className="chip bad">IA pausada</span>}</div>
+            <div><span className="cd-lbl">Saldo atual</span><span className="cd-kpi">{!det.dados ? "…" : det.dados.infinito ? "∞" : reais(det.dados.disponivel_brl ?? det.dados.saldo_brl)}</span>
+              {det.dados?.infinito ? <span className="cd-sub">infinito: o cliente não vê créditos</span> : det.dados?.pausado_por_saldo && <span className="chip bad">IA pausada</span>}</div>
             <div><span className="cd-lbl">Recarregado total</span><span className="cd-kpi">{carteira ? reais(carteira.recarregado_brl) : "—"}</span>
               <span className="cd-sub">{carteira?.recargas ?? 0} {carteira?.recargas === 1 ? "recarga" : "recargas"}{carteira?.ultima_recarga_em ? ` · última ${quandoCurto(carteira.ultima_recarga_em)}` : ""}</span></div>
             <div><span className="cd-lbl">Gasto total</span><span className="cd-kpi">{carteira ? reais(gasto) : "—"}</span></div>
@@ -550,6 +550,13 @@ function ContaDetalhe({ linha: l, carteira, planos, planoAtual, planoDesativado,
             <div className="cd-acoes">
               <button className={`btn sm${lancando === "bonus_manual" ? " pri" : ""}`} onClick={() => abrirLancamento("bonus_manual")}>Creditar bônus</button>
               <button className={`btn sm${lancando === "ajuste" ? " pri" : ""}`} onClick={() => abrirLancamento("ajuste")}>Ajustar (±)</button>
+              {det.dados && <button className={`btn sm${det.dados.infinito ? " pri" : ""}`} disabled={ocupado} aria-pressed={!!det.dados.infinito}
+                title="Conta sem limite: mostra ∞ no topo, nunca pausa por saldo e esconde do cliente toda a área de Créditos da IA. O gasto continua registrado aqui."
+                onClick={() => void executar(async () => {
+                  await enviar(`/admin/carteiras/${l.id}`, { saldo_infinito: !det.dados?.infinito }, "PATCH");
+                  det.recarregar(); aoMudar();
+                }, det.dados?.infinito ? "Saldo infinito desligado." : "Saldo infinito ligado: o cliente não vê mais os créditos.")}>
+                {det.dados.infinito ? "∞ Saldo infinito ligado" : "∞ Saldo infinito"}</button>}
             </div>
             {lancando && (
               <div className="cd-form">
@@ -587,6 +594,11 @@ function SaldoLinha({ carteira }: { carteira?: ResumoCarteira }) {
   if (!carteira) return null;
   // 14/12: o saldo de verdade (recargas + bônus - consumo pendente), o mesmo que o cliente vê e que pausa a IA.
   const saldo = carteira.disponivel_brl ?? carteira.saldo_brl ?? 0;
+  if (carteira.infinito) return (
+    <div className="cd-saldo-linha" title="Saldo infinito: não recarrega, não pausa e o cliente não vê os créditos">
+      <span className="cd-saldo-lbl">Saldo</span><b style={{ fontSize: 18, lineHeight: 1 }}>∞</b>
+    </div>
+  );
   return (
     <div className="cd-saldo-linha" title={`Recargas ${reais(carteira.saldo_brl ?? 0)} + bônus ${reais(carteira.bonus_brl ?? 0)}`}>
       <span className="cd-saldo-lbl">Saldo</span>

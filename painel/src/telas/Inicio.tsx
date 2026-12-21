@@ -13,6 +13,7 @@ import { ptBR } from "date-fns/locale";
 import { formatarTelefone, quando } from "../api";
 import { Cabecalho, Carregando, Painel, Vazio, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
+import { useVerCreditos } from "../componentes/AvisoSaldo";
 import { PainelFunil } from "./Funil";
 import { SaldoCenter, formatUSD, type ConsumoMes, type CarteiraResumo } from "@/components/dashboard/ConsumoCenter";
 import { StatusPanel } from "@/components/dashboard/StatusPanel";
@@ -150,7 +151,8 @@ export function TelaInicio() {
   const navegar = useNavigate();
   const inicio = useCarregar<Inicio>(escritorio ? "/inicio" : null, [escritorio]);
   const metricas = useCarregar<Metricas>(escritorio ? `/inicio/metricas?dias=${DIAS}` : null, [escritorio]);
-  const carteira = useCarregar<CarteiraResumo>(escritorio && podeGerir ? "/carteira" : null, [escritorio]);
+  const verCreditos = useVerCreditos();
+  const carteira = useCarregar<CarteiraResumo>(escritorio && podeGerir && verCreditos ? "/carteira" : null, [escritorio]);
   // Relatórios (quem gere): hoje (qualificados e resposta média do herói) e os últimos 30 dias (gráficos e contratos de hoje).
   const hojeBr = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
   const dashHoje = useCarregar<DashboardResumo>(escritorio && podeGerir ? `/relatorios/dashboard?de=${hojeBr}&ate=${hojeBr}` : null, [escritorio, hojeBr]);

@@ -7,6 +7,7 @@ são puras; `gerar` recebe o leitor (banco ou falso), o modelo (real ou ModeloFa
 from __future__ import annotations
 
 import logging
+import math
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -388,7 +389,9 @@ async def estado(leitor: Leitor, corpo: dict[str, Any], helena: Any = None) -> d
         id_escritorio = await leitor.escritorio(id_conta=id_conta, id_contato=id_contato)
         if id_escritorio:
             resposta["pedidos"] = await leitor.pedidos(id_escritorio=id_escritorio)
-            resposta["saldo_brl"] = await leitor.saldo(id_escritorio)
+            saldo = await leitor.saldo(id_escritorio)
+            resposta["saldo_brl"] = None if saldo == math.inf else saldo
+            resposta["sem_creditos"] = saldo == math.inf
             contexto = await leitor.ler(id_conta=id_conta, id_contato=id_contato,
                                         id_atendimento=_texto(corpo.get("id_do_atendimento")) or None)
             if contexto is not None:

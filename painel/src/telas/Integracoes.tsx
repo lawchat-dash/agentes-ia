@@ -5,6 +5,7 @@ import { ArrowUpRight, Building2, CheckCircle2, ChevronRight, Copy, KeyRound, Li
 import { api, enviar, formatarTelefone, quando, type Canal } from "../api";
 import { Alerta, Cabecalho, Carregando, Modal, MolduraOpcional, Situacao, Vazio, useAcao, useCarregar } from "../componentes/ui";
 import { useSessao } from "../sessao";
+import { useVerCreditos } from "../componentes/AvisoSaldo";
 import { IntegracaoZapSign } from "./IntegracaoZapSign";
 import { IntegracaoInlead, type DadosInlead } from "./IntegracaoInlead";
 import logoInlead from "../assets/inlead-logo.svg";
@@ -36,6 +37,7 @@ function estadoDe(i?: Integracao): Estado {
  *  configuração dela num popup. No topo, a empresa como a LawChat conhece (nome, documento, contato), com a foto. */
 export function TelaIntegracoes() {
   const { escritorio } = useSessao();
+  const verCreditos = useVerCreditos();
   const { dados, erro, recarregar } = useCarregar<Dados>("/integracoes", [escritorio]);
   const saude = useSaudeNumeros(escritorio);
   const [aberto, setAberto] = useState<Aberto>(null);
@@ -88,8 +90,8 @@ export function TelaIntegracoes() {
             [linksLigados.length ? `Agente: ${[...new Set(linksLigados.map((l) => l.nome_agente))].join(", ")}` : "", true],
             [inl?.recebidos.length ? `Último lead: ${quando(inl.recebidos[0].recebido_em)}` : "", true],
           ]} aoAbrir={estInlead === "bloqueado" ? undefined : () => setAberto("inlead")} />
-        <Caixa logo={logoAsaas} nome="Créditos da IA" desc="O consumo da IA sai do saldo do escritório. Recarga por Pix, cartão ou automática." estado="ok" rotuloEstado="Pelo Asaas"
-          linhas={[["Ver saldo, consumo e recarregar", true]]} para="/consumo" />
+        {verCreditos && <Caixa logo={logoAsaas} nome="Créditos da IA" desc="O consumo da IA sai do saldo do escritório. Recarga por Pix, cartão ou automática." estado="ok" rotuloEstado="Pelo Asaas"
+          linhas={[["Ver saldo, consumo e recarregar", true]]} para="/consumo" />}
       </div>
 
       {aberto === "lawchat" && (

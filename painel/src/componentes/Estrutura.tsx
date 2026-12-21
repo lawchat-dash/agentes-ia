@@ -18,7 +18,7 @@ import { secoesDo } from "../telas/agenteSecoes";
 import { useSessao } from "../sessao";
 import { Modal, useCarregar } from "./ui";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { AvisoSaldo } from "./AvisoSaldo";
+import { AvisoSaldo, useVerCreditos } from "./AvisoSaldo";
 import { SaldoTopo } from "./SaldoTopo";
 import { CentralNotificacoes } from "./CentralNotificacoes";
 // Visual: brilho dos botões (um ouvinte só) e o acabamento geral (fundo, cartões, cabeçalhos, estados vazios).
@@ -506,6 +506,8 @@ const GRUPOS_DO_MENU: Record<string, GrupoDoMenu> = {
 function GrupoMenu({ item, grupo }: { item: Item; grupo: GrupoDoMenu }) {
   const local = useLocation();
   const dentro = dentroDo(grupo, local.pathname);
+  const verCreditos = useVerCreditos();
+  const filhos = grupo.filhos.filter((f) => f.para !== "/consumo" || verCreditos);
   const [aberto, setAberto] = useState(dentro);
   useEffect(() => { if (dentro) setAberto(true); }, [dentro]);
   return (
@@ -519,7 +521,7 @@ function GrupoMenu({ item, grupo }: { item: Item; grupo: GrupoDoMenu }) {
       {aberto && (
         <div className="lc-sub">
           <div className="lc-sub-itens">
-            {grupo.filhos.map((f) => (
+            {filhos.map((f) => (
               <NavLink key={f.para} to={f.para}>{f.icone}<span>{f.rotulo}</span></NavLink>
             ))}
           </div>

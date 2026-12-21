@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import time
 from typing import Any
@@ -47,6 +48,8 @@ class LeitorResumo(LeitorPostgres):
         """Disponível da carteira (saldo + bônus - consumo ainda não debitado). None: sem carteira."""
         async with self.pool.acquire() as conexao:
             atual = await cobranca.situacao(conexao, id_escritorio)
+        if atual and atual.infinito:                  # saldo infinito (21/12): a tela não fala de saldo nem de custo
+            return math.inf
         return round(atual.disponivel_brl, 2) if atual else None
 
     async def escritorio(self, *, id_conta: str, id_contato: str) -> str | None:

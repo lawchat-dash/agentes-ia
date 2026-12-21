@@ -62,6 +62,17 @@ async def _exigir_007(pool: Any) -> None:
         raise HTTPException(503, "Cobrança ainda não instalada no banco (migração 007).")
 
 
+async def _creditos(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> Contexto:
+    """Porta da área "Créditos da IA". Conta com saldo infinito (dono, 21/12: Sousa & Costa, acima do Diamante) não tem
+    essa área: o cliente não vê saldo, consumo, extrato nem recarga em lugar nenhum. A equipe LawChat continua vendo."""
+    if not ctx.admin and ctx.id_escritorio and await cobranca.saldo_infinito(_pool(pedido), ctx.id_escritorio):
+        raise HTTPException(404, "Esta conta não usa créditos da IA.")
+    return ctx
+
+
+CREDITOS = Depends(_creditos)
+
+
 def _inicio_mes_sql() -> str:
     return f"date_trunc('month', now() at time zone '{FUSO}') at time zone '{FUSO}'"
 
@@ -73,23 +84,25 @@ async def _carteira(pool: Any, id_escritorio: str) -> dict[str, Any]:
                    c.religado_em, c.markup::float8 as markup, c.id_plano,
                    p.nome as plano, p.codigo as plano_codigo, p.preco_mensal_brl::float8 as plano_preco_brl,
                    p.bonus_mensal_brl::float8 as plano_bonus_brl, p.bonus_acumula,
+                   coalesce((e.config->>'saldo_infinito')::boolean, false) as infinito,
                    (select coalesce(sum(ch.custo_brl), 0)::float8 from agentesia_chamadas_ia ch
                      where ch.id_escritorio = c.id_escritorio and ch.cobranca = 'pendente') as pendente_brl,
                    (select coalesce(sum(ch.custo_brl), 0)::float8 from agentesia_chamadas_ia ch
                      where ch.id_escritorio = c.id_escritorio and ch.cobranca <> 'isenta'
                        and ch.criado_em >= {_inicio_mes_sql()}) as consumo_mes_brl
-            from agentesia_carteiras c left join agentesia_planos p on p.id = c.id_plano
+            from agentesia_carteiras c join agentesia_escritorios e on e.id = c.id_escritorio
+            left join agentesia_planos p on p.id = c.id_plano
             where c.id_escritorio = $1::uuid""", id_escritorio))
     if not linha:
         linha = {"modo": "so_registrar", "saldo_brl": 0.0, "bonus_brl": 0.0, "bonus_do_mes_brl": 0.0, "bonus_mes": None,
                  "pausado_por_saldo": False, "pausado_em": None, "religado_em": None, "markup": None, "id_plano": None,
                  "plano": None, "plano_codigo": None, "plano_preco_brl": None, "plano_bonus_brl": None,
-                 "bonus_acumula": None, "pendente_brl": 0.0, "consumo_mes_brl": 0.0}
+                 "bonus_acumula": None, "infinito": False, "pendente_brl": 0.0, "consumo_mes_brl": 0.0}
     disponivel = round(linha["saldo_brl"] + linha["bonus_brl"] - linha["pendente_brl"], 2)
     base = linha["bonus_do_mes_brl"] or 0
     return {**linha, "disponivel_brl": disponivel,
             "bonus_usado_pct": round((base - linha["bonus_brl"]) / base * 100, 1) if base > 0 else None,
-            "bloqueado": linha["modo"] == "pre_pago" and disponivel <= -cobranca.LIMITE_NEGATIVO_BRL,
+            "bloqueado": not linha["infinito"] and linha["modo"] == "pre_pago" and disponivel <= -cobranca.LIMITE_NEGATIVO_BRL,
             "limite_negativo_brl": cobranca.LIMITE_NEGATIVO_BRL, "mes": cobranca.mes_atual()}
 
 
@@ -108,7 +121,7 @@ _AGENTE_DA_CHAMADA = """coalesce(c.id_agente,
       order by (a0.situacao = 'ativo') desc, a0.criado_em limit 1))"""
 
 @api.get("/carteira")
-async def ver_carteira(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def ver_carteira(pedido: Request, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     pool = _pool(pedido)
     await _exigir_007(pool)
     # A carteira e as recargas pendentes são independentes: em paralelo (uma espera pelo banco em vez de duas).
@@ -137,6 +150,9 @@ async def _estado_da_carteira(pedido: Request, ctx: Contexto) -> dict[str, Any]:
     carteira = await _carteira(pool, ctx.escritorio())
     corpo: dict[str, Any] = {"bloqueado": carteira["bloqueado"], "motivo": cobranca.MOTIVO if carteira["bloqueado"] else None,
                              "modo": carteira["modo"], "pode_pedir_recarga": ctx.papel != "atendente"}
+    # Saldo infinito: o topo mostra ∞, sem valor nem "Recarregar"; a área de créditos só existe para a equipe LawChat.
+    if carteira["infinito"]:
+        return {**corpo, "infinito": True, "pode_pedir_recarga": False, "ver_creditos": ctx.admin}
     if ctx.papel != "atendente":
         corpo.update(disponivel_brl=carteira["disponivel_brl"], bonus_usado_pct=carteira["bonus_usado_pct"])
     return corpo
@@ -144,7 +160,7 @@ async def _estado_da_carteira(pedido: Request, ctx: Contexto) -> dict[str, Any]:
 
 @api.get("/carteira/consumo")
 async def consumo_da_carteira(pedido: Request, dias: int = 30, detalhe: bool = False,
-                              ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+                              ctx: Contexto = CREDITOS) -> dict[str, Any]:
     """Consumo em R$ cobrado (o que sai da carteira). Detalhe: número de chamadas e tokens por função."""
     pool = _pool(pedido)
     await _exigir_007(pool)
@@ -221,7 +237,7 @@ def mascarar_telefone(numero: str | None) -> str | None:
 
 
 @api.get("/carteira/painel")
-async def painel_de_consumo(pedido: Request, dias: int = 30, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def painel_de_consumo(pedido: Request, dias: int = 30, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     """Tudo o que a tela Créditos precisa numa ida: totais, série no tempo, por função, por agente (gasto, conversas,
     contratos), comparativos, média diária e os créditos que entraram (recargas e bônus). Guardado por 30 s."""
     pool = _pool(pedido)
@@ -432,7 +448,7 @@ async def _custo_por_lead(pool: Any, esc: str, total: float, conversas: int, mar
 @api.get("/carteira/conversas")
 async def conversas_que_consumiram(pedido: Request, dias: int = 30, ordem: str = "custo", limite: int = 20,
                                    deslocamento: int = 0, id_agente: str | None = None,
-                                   ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+                                   ctx: Contexto = CREDITOS) -> dict[str, Any]:
     """Conversas (leads) com consumo no período: contato, telefone mascarado, agente, mensagens, turnos, tokens e R$.
     ordem=custo (as que mais gastaram) ou recente (histórico). Só do escritório da sessão."""
     pool = _pool(pedido)
@@ -500,14 +516,14 @@ async def _extrato(pool: Any, id_escritorio: str, limite: int, admin: bool, tipo
 
 
 @api.get("/carteira/extrato")
-async def extrato_da_carteira(pedido: Request, limite: int = 100, ctx: Contexto = Depends(GESTAO)) -> list[dict[str, Any]]:
+async def extrato_da_carteira(pedido: Request, limite: int = 100, ctx: Contexto = CREDITOS) -> list[dict[str, Any]]:
     pool = _pool(pedido)
     await _exigir_007(pool)
     return await _extrato(pool, ctx.escritorio(), max(1, min(int(limite), 500)), admin=False)
 
 
 @api.get("/carteira/recargas")
-async def recargas_do_escritorio(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> list[dict[str, Any]]:
+async def recargas_do_escritorio(pedido: Request, ctx: Contexto = CREDITOS) -> list[dict[str, Any]]:
     pool = _pool(pedido)
     await _exigir_007(pool)
     return _linhas(await pool.fetch(
@@ -536,7 +552,7 @@ def _resumo_carteira(_a: dict[str, Any], r: Any) -> dict[str, Any]:
 @registrado("cobranca.recarga_pedida", "Recarga pedida pelo cliente", referencia=lambda a: f"R$ {a['dados'].valor_brl:.2f}",
             payload=lambda a: a["dados"],
             resultado=lambda _a, r: {k: (r or {}).get(k) for k in ("id", "valor_brl", "situacao", "gateway", "repetida")})
-async def pedir_recarga(dados: PedidoRecarga, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def pedir_recarga(dados: PedidoRecarga, pedido: Request, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     """Pede a recarga: fica pendente e a LawChat é avisada (central de avisos). O crédito só entra quando a recarga
     for confirmada (manual pelo admin, ou webhook do gateway quando estiver ligado)."""
     pool = _pool(pedido)
@@ -580,7 +596,7 @@ async def pedir_recarga(dados: PedidoRecarga, pedido: Request, ctx: Contexto = D
 
 @api.post("/carteira/recargas/{id_recarga}/cancelar")
 @registrado("cobranca.recarga_cancelada", "Recarga cancelada pelo cliente", referencia=lambda a: a["id_recarga"])
-async def cancelar_recarga_do_cliente(id_recarga: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def cancelar_recarga_do_cliente(id_recarga: str, pedido: Request, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     pool = _pool(pedido)
     await _exigir_007(pool)
     feita = await pool.fetchval(
@@ -925,6 +941,7 @@ async def listar_carteiras(pedido: Request, _: Contexto = Depends(ADMIN)) -> lis
                    c.pausado_em, c.markup::float8 as markup, c.id_plano, p.nome as plano,
                    pe.pendente::float8 as pendente_brl, m.custo_usd, m.custo_brl_real, m.cobrado_brl,
                    (select count(*)::int from agentesia_recargas r where r.id_escritorio = e.id and r.situacao = 'pendente') as recargas_pendentes,
+                   coalesce((e.config->>'saldo_infinito')::boolean, false) as infinito,
                    e.situacao, coalesce(nullif(e.dados_helena->'conta'->>'foto', ''), nullif(e.config->'dados_escritorio'->>'logo', '')) as foto, coalesce(c.markup, (select markup from agentesia_cobranca_config where vigente_desde <= now()
                                                      order by vigente_desde desc, criado_em desc limit 1), 1)::float8 as markup_efetivo,
                    t.recarregado_brl, t.recargas, t.ultima_recarga_em, t.bonus_total_brl, t.gasto_total_brl,
@@ -962,6 +979,7 @@ class AlterarCarteira(BaseModel):
     markup: float | None = None
     markup_percentual: float | None = None
     usar_markup_global: bool = False
+    saldo_infinito: bool | None = None      # ∞: sem saldo, sem recarga, sem pausa; o cliente não vê créditos (21/12)
     perdoar_negativo: bool = False          # ao ligar o pré-pago: zera o saldo negativo do período "só registrar"
 
 
@@ -1042,6 +1060,13 @@ async def alterar_carteira(id_escritorio: str, dados: AlterarCarteira, pedido: R
         if dados.modo:
             await conexao.execute("update agentesia_carteiras set modo = $2 where id_escritorio = $1::uuid", id_escritorio, dados.modo)
             resumo.append(f"modo {dados.modo}")
+        if dados.saldo_infinito is not None:
+            await conexao.execute(
+                """update agentesia_escritorios set atualizado_em = now(),
+                          config = case when $2 then coalesce(config, '{}'::jsonb) || '{"saldo_infinito": true}'::jsonb
+                                        else coalesce(config, '{}'::jsonb) - 'saldo_infinito' end
+                    where id = $1::uuid""", id_escritorio, dados.saldo_infinito)
+            resumo.append("saldo infinito ligado" if dados.saldo_infinito else "saldo infinito desligado")
     if dados.id_plano:
         await cobranca.renovar_bonus(pool, id_escritorio=id_escritorio)     # bônus do mês na hora, se ainda não teve
     cobranca.esquecer(id_escritorio)
@@ -1049,8 +1074,8 @@ async def alterar_carteira(id_escritorio: str, dados: AlterarCarteira, pedido: R
     await _repo(pedido).registrar_alteracao(
         id_usuario=ctx.id_usuario, id_escritorio=id_escritorio, tabela="agentesia_carteiras", id_registro=id_escritorio,
         acao="alterou", resumo="Carteira: " + (", ".join(resumo) or "sem mudança"),
-        antes={k: antes.get(k) for k in ("modo", "plano", "markup", "saldo_brl")},
-        depois={k: depois.get(k) for k in ("modo", "plano", "markup", "saldo_brl")})
+        antes={k: antes.get(k) for k in ("modo", "plano", "markup", "saldo_brl", "infinito")},
+        depois={k: depois.get(k) for k in ("modo", "plano", "markup", "saldo_brl", "infinito")})
     return depois
 
 

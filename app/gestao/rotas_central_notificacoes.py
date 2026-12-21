@@ -165,7 +165,7 @@ async def _alerta_saldo(pool: Any, id_escritorio: str, pode_gerir: bool, agora: 
     if not await cobranca.tem_cobranca(pool):
         return None
     carteira = await _carteira(pool, id_escritorio)
-    if carteira.get("modo") != "pre_pago":
+    if carteira.get("infinito") or carteira.get("modo") != "pre_pago":
         return None
     acao = {"rotulo": "Recarregar", "destino": "/consumo"} if pode_gerir else None
     if carteira["bloqueado"]:

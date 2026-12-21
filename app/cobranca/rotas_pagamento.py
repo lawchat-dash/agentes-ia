@@ -23,7 +23,8 @@ from app import cobranca
 from app.cobranca import asaas
 from app.gestao import cache_curto
 from app.gestao.repositorio import _linha
-from app.gestao.rotas import GESTAO, Contexto, _repo
+from app.cobranca.rotas import CREDITOS
+from app.gestao.rotas import Contexto, _repo
 
 api = APIRouter(prefix="/api")
 
@@ -52,7 +53,7 @@ async def _nome(pool: Any, id_escritorio: str) -> str:
 
 
 @api.get("/carteira/pagamento")
-async def ver_pagamento(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def ver_pagamento(pedido: Request, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     pool = _pool(pedido)
     cfg = await asaas.config_asaas(pool, ctx.escritorio())
     titular = asaas.titular_para_painel(await asaas.dados_titular(pool, ctx.escritorio()))
@@ -87,7 +88,7 @@ class Pagar(BaseModel):
 
 
 @api.post("/carteira/pagar")
-async def pagar(dados: Pagar, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def pagar(dados: Pagar, pedido: Request, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     _exigir_ligado()
     pool = _pool(pedido)
     id_escritorio = ctx.escritorio()
@@ -147,7 +148,7 @@ async def pagar(dados: Pagar, pedido: Request, ctx: Contexto = Depends(GESTAO)) 
 
 
 @api.get("/carteira/recargas/{id_recarga}/situacao")
-async def situacao_da_recarga(id_recarga: str, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def situacao_da_recarga(id_recarga: str, pedido: Request, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     """A tela consulta enquanto espera o Pix. Se o webhook ainda não chegou, pergunta ao Asaas (e credita uma vez só)."""
     pool = _pool(pedido)
     linha = _linha(await pool.fetchrow(
@@ -176,7 +177,7 @@ async def situacao_da_recarga(id_recarga: str, pedido: Request, ctx: Contexto = 
 
 
 @api.delete("/carteira/cartao")
-async def esquecer_cartao(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def esquecer_cartao(pedido: Request, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     pool = _pool(pedido)
     cfg = await asaas.config_asaas(pool, ctx.escritorio())
     auto = {**(cfg.get("recarga_auto") or {}), "ligada": False}
@@ -195,7 +196,7 @@ class RecargaAuto(BaseModel):
 
 
 @api.put("/carteira/recarga-automatica")
-async def configurar_recarga_automatica(dados: RecargaAuto, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def configurar_recarga_automatica(dados: RecargaAuto, pedido: Request, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     pool = _pool(pedido)
     cfg = await asaas.config_asaas(pool, ctx.escritorio())
     try:
@@ -222,7 +223,7 @@ class PixAutomatico(BaseModel):
 
 
 @api.post("/carteira/pix-automatico")
-async def criar_pix_automatico(dados: PixAutomatico, pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def criar_pix_automatico(dados: PixAutomatico, pedido: Request, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     _exigir_ligado()
     pool = _pool(pedido)
     nome = await _nome(pool, ctx.escritorio())
@@ -238,7 +239,7 @@ async def criar_pix_automatico(dados: PixAutomatico, pedido: Request, ctx: Conte
 
 
 @api.delete("/carteira/pix-automatico")
-async def cancelar_pix_automatico(pedido: Request, ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
+async def cancelar_pix_automatico(pedido: Request, ctx: Contexto = CREDITOS) -> dict[str, Any]:
     pool = _pool(pedido)
     try:
         async with pool.acquire() as conexao:
