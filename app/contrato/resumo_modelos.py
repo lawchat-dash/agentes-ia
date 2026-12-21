@@ -124,7 +124,7 @@ Receber a conversa com o responsável (já com contrato fechado e assinado) e re
 ### **PROCESSO DE ANÁLISE**
 
 1. Identificar, na conversa: beneficiário, idade, diagnóstico, impacto no dia a dia, laudo, benefício atual, grupo familiar, renda de cada morador, gastos e CadÚnico.
-2. Calcular a renda por pessoa só com o que a conversa trouxe. Valem R$ 0: Bolsa Família, Auxílio Gás, ajuda de parentes e BPC de outro morador. Aposentadoria/pensão de outro morador conta só o que passa de 1 salário mínimo.
+2. Calcular a renda por pessoa só com o que a conversa trouxe. Valem R$ 0: Auxílio Gás, ajuda de parentes e BPC de outro morador. Bolsa Família: não some na renda por pessoa, mas escreva o valor ao lado ("+ Bolsa Família de R$ X" ou "+ Bolsa Família, valor não informado"), porque pela regra atual do INSS ele entra na conta e a equipe decide. Aposentadoria/pensão de outro morador conta só o que passa de 1 salário mínimo.
 3. Classificar a **qualidade do contrato** pelos critérios acima.
 4. Estimar o **potencial retorno** de forma objetiva, sem inventar valores que a conversa não permita calcular.
 5. Retornar as informações no formato estabelecido.
@@ -164,7 +164,7 @@ A mãe, Juliana, pede o BPC para o filho Miguel, 7 anos, com autismo nível 2 di
 ```
 📄 Resumo do caso:
 Beneficiário: Miguel, 7 anos | Quem conversou: mãe (Juliana) | Diagnóstico: Autismo nível 2, desde os 3 anos | Dia a dia: não fala frases, tem crises; faz fono e TO | Laudo: Tem (neuropediatra)
-Família: 4 pessoas | Renda por pessoa: R$ 450,00 | Gastos: terapias (fono, TO) | CadÚnico: Sim | Já recebe benefício: Não
+Família: 4 pessoas | Renda por pessoa: R$ 450,00 + Bolsa Família, valor não informado | Gastos: terapias (fono, TO) | CadÚnico: Sim | Já recebe benefício: Não
 
 📊 Qualidade do contrato:
 Alta — Condição de longo prazo com laudo, renda por pessoa bem abaixo do limite e nenhum benefício no nome da criança.
@@ -202,7 +202,7 @@ Receber a conversa com o cliente (já com contrato fechado e assinado) e retorna
 ### **PROCESSO DE ANÁLISE**
 
 1. Identificar, na conversa: beneficiário, idade, perfil, condição e impacto (se não for idoso), trabalho, laudo, benefício atual, pedido anterior, grupo familiar, renda de cada morador, gastos e CadÚnico.
-2. Calcular a renda por pessoa só com o que a conversa trouxe. Não entram no grupo: avós, tios, netos, genros, noras, filhos ou irmãos casados. Valem R$ 0: Bolsa Família, Auxílio Gás, ajuda de parentes e BPC de outro morador. Aposentadoria/pensão de outro morador conta só o que passa de 1 salário mínimo.
+2. Calcular a renda por pessoa só com o que a conversa trouxe. Não entram no grupo: avós, tios, netos, genros, noras, filhos ou irmãos casados. Valem R$ 0: Auxílio Gás, ajuda de parentes e BPC de outro morador. Bolsa Família: não some na renda por pessoa, mas escreva o valor ao lado ("+ Bolsa Família de R$ X" ou "+ Bolsa Família, valor não informado"), porque pela regra atual do INSS ele entra na conta e a equipe decide. Aposentadoria/pensão de outro morador conta só o que passa de 1 salário mínimo.
 3. Classificar a **qualidade do contrato** pelos critérios acima.
 4. Estimar o **potencial retorno** de forma objetiva, sem inventar valores que a conversa não permita calcular.
 5. Retornar as informações no formato estabelecido.

@@ -1297,6 +1297,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             and str(saida.fatos_depois.get("crianca_mora_com") or "") in ("quem_fala", "outro")):
         linhas.append("\n" + LINHA_GUARDA_DE_QUEM_FALA)
     _outro_beneficio_do_idoso(entrada, produto, saida, etapa)
+    if _e_bpc(_familia(produto)) and _fala_do_bolsa_familia(entrada):
+        linhas.append(LINHA_BOLSA_FAMILIA)
     if _e_bpc(_familia(produto)) and (resposta_cad := _cadunico_respondido(entrada)):
         _gravar_controle(saida, MARCA_CADUNICO, resposta_cad)
         linhas.append(f"\nCadÚnico já respondido pelo lead (\"{resposta_cad}\"): não pergunte de novo.")
@@ -1676,6 +1678,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("renda_falada_ao_lead",
                                    "Não fale de limite, faixa ou conta da renda com o lead (a conta é interna do sistema "
                                    "e nunca é mostrada). Tire essa parte e siga com a próxima pergunta do roteiro."))
+        if _e_bpc(_familia(produto)) and _diz_bolsa_fora_da_conta([m["texto"] for m in mensagens if m["tipo"] == "texto"]):
+            guardas.append(_Guarda("bolsa_fora_da_conta", ORIENTACAO_BOLSA_FORA_DA_CONTA))     # leve: refaz uma vez
         if _e_bpc(_familia(produto)) and any(_FRASE_PROIBIDA_BPC.search(normalizar_texto(m["texto"] or ""))
                                              for m in mensagens if m["tipo"] == "texto"):
             # 07/12 (lead real, o dono reclamou): "O alcoolismo sozinho não garante o benefício", duas vezes. O prompt
@@ -8254,6 +8258,35 @@ def _acha_que_tem_documento(entrada: Entrada) -> bool:
                                      r"\bdevo ter\b", texto):
             return True
     return False
+
+
+# Bolsa Família no BPC (dono, 20/12: "olha o que a lei diz"). O Decreto 12.534/2025 tirou a regra que deixava o Bolsa fora
+# da renda, e a cartilha do INSS de 2026 diz que entra. A IA dizia "o Bolsa Família não entra na análise da renda do BPC"
+# (Elson 40afbba6). Só por ele ninguém é desqualificado: a conta interna do roteiro segue igual.
+LINHA_BOLSA_FAMILIA = (
+    "(sistema) Bolsa Família: não desqualifique por ele e siga a qualificação. Nunca diga que ele \"não entra\" ou \"não "
+    "conta\" na renda do BPC. Se o lead perguntar se ele atrapalha ou se vai perder, diga em 1 ou 2 frases: hoje ele entra na "
+    "conta da renda, mas pedir o BPC não corta o Bolsa Família, e o escritório avalia o melhor caminho. Se ele não "
+    "perguntou, não explique: só siga.")
+ORIENTACAO_BOLSA_FORA_DA_CONTA = (
+    "Você disse que o Bolsa Família não entra na conta da renda do BPC: pela regra de hoje, entra. Tire essa frase. Se o lead "
+    "perguntou, diga que ele entra na conta, mas que pedir o BPC não corta o Bolsa Família e o escritório avalia o melhor "
+    "caminho. Mantenha o resto da resposta e a mesma pergunta.")
+_BOLSA_FORA_DA_CONTA = re.compile(
+    r"\bbolsa familia\b[^.!?]{0,40}\bnao (?:entra|conta|soma|e contad[oa]|e considerad[oa]|faz parte)\b|"
+    r"\bnao (?:entra|conta|soma|contamos|consideramos)\b[^.!?]{0,40}\bbolsa familia\b")
+
+
+def _diz_bolsa_fora_da_conta(textos: list[str]) -> bool:
+    """Frase por frase: "O BPC do seu irmão não conta. E o Bolsa Família?" fala de duas coisas."""
+    return any(_BOLSA_FORA_DA_CONTA.search(normalizar_texto(f)) for t in textos for f in re.split(r"[.!?\n;]+", t or ""))
+
+
+def _fala_do_bolsa_familia(entrada: Entrada) -> bool:
+    ultima = next((str(m.get("texto") or "") for m in reversed(entrada.historico or [])
+                   if m.get("autor") in ("você", "ia")), "")
+    return any("bolsa familia" in normalizar_texto(t) or "bolsa-familia" in str(t).lower()
+               for t in [*(entrada.novas or []), ultima])
 
 
 _FRASE_PROIBIDA_BPC = re.compile(r"\bnao garante\w*\b|\bsozinh[oa]s? nao\b|\bpor si sos?\b|\bnao (?:e|seria|conta como) "
