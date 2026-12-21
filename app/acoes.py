@@ -1973,7 +1973,7 @@ class Executor:
         try:
             resultado = await self._modelo.gerar(
                 papel=conferencia_desq.PAPEL_IA, sistema=conferencia_desq.SISTEMA, esquema=conferencia_desq.ESQUEMA,
-                conteudo=conferencia_desq.conteudo(caso, mensagens, conferencia_desq.regras_do_escritorio(lead.get("config_agente"))), modelo=conferencia_desq.modelo(), esforco="medium")
+                conteudo=conferencia_desq.conteudo(caso, mensagens), modelo=conferencia_desq.modelo(), esforco="medium")
         except ErroModelo as erro:
             tentativas = await self._pool.fetchval("select tentativas from agentesia_acoes where id = $1", dados.get("_id_acao")) or 99
             if tentativas < 3:

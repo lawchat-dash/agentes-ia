@@ -207,17 +207,17 @@ async def test_ia_insiste_em_desqualificar_sem_conta_e_a_pergunta_sai(monkeypatc
     assert saida.etapa_depois == "periododegraca" and textos(saida) == [turno.PERGUNTA_REGISTRO_NO_DIA]
 
 
-async def test_documento_e_confirmado_uma_vez_antes_de_encerrar():
-    """415a24d8: "Não recebi nada comigo não!!!" desqualificou por falta de documento, sem confirmar."""
+async def test_falta_de_documento_nao_encerra_nem_confirmada():
+    """415a24d8: "Não recebi nada comigo não!!!" desqualificou por falta de documento. Dono, 21/12: nunca desqualifica."""
     nega = resposta("Como você informou que não tem documento médico da época do acidente, não vamos conseguir seguir.",
                     transferir="desqualificado")
     fatos = {"acidente_ano": 2000, "sequela": "sim"}
     saida = await passa(["Não recebi nada comigo não"], fatos=fatos, respostas=(nega, nega),
                         extraidos=[("documento_medico", "nao", "Não recebi nada comigo não")])
-    assert saida.etapa_depois == "sdr" and "nenhum documento médico" in textos(saida)[-1]
-    confirmado = await passa(["não tenho nenhum"], fatos={**fatos, "documento_medico": "nao"}, respostas=(nega, nega),
-                             historico=[ia(textos(saida)[-1])])
-    assert confirmado.etapa_depois == "desqualificado"
+    assert saida.etapa_depois == "sdr" and textos(saida)[0] == turno.TEXTO_SEM_DOCUMENTO and "?" in textos(saida)[-1]
+    de_novo = await passa(["não tenho nenhum"], fatos={**fatos, "documento_medico": "nao"}, respostas=(nega, nega),
+                          historico=[ia(turno.TEXTO_SEM_DOCUMENTO), ia("Você tem algum documento médico da época do acidente?")])
+    assert de_novo.etapa_depois == "sdr" and turno.TEXTO_SEM_DOCUMENTO not in textos(de_novo)
 
 
 async def test_advogado_dito_direto_continua_desqualificando():
@@ -274,28 +274,6 @@ def test_bpc_mora_sozinha_nao_ouve_dessas_pessoas_e_nao_repete():
     assert "renda" in pergunta and "pessoas" not in pergunta
     ja = entrada(["ok"], prod=bpc(), historico=[ia(pergunta), lead("hum")])
     assert turno._renda_nunca_perguntada_bpc(bpc(), {**BPC_FATOS, "pessoas_na_casa": 1}, ja) is None
-
-
-@pytest.mark.parametrize("texto,vale", [
-    ("Como você não tem documentação médica do acidente, não vamos conseguir prosseguir.", True),      # 1a05ccba
-    ("Como já existe contrato com outro advogado, ele já tem seus documentos.", False),
-    ("O laudo do hospital mostra que foi AVC, que não conta como acidente.", False),
-    ("Sem documento do trabalho na roça não conseguimos seguir.", False)])
-def test_so_o_documento_medico_e_confirmado(texto, vale):
-    e = entrada(["ok"])
-    assert turno._documento_a_confirmar(e, produto(), turno.Saida(fatos_depois={}), [{"tipo": "texto", "texto": texto}]) is vale
-
-
-@pytest.mark.parametrize("fala", ["Sim", "Não", "não tenho nenhum", "isso", "Tenho o atestado"])
-async def test_resposta_a_confirmacao_do_documento(fala):
-    """A pergunta é negativa ("você não tem nenhum..."): "sim" não pode virar "tem documento" e ninguém ouve duas vezes."""
-    nega = resposta("Sem documento médico da época não vamos conseguir seguir.", transferir="desqualificado")
-    pergunta = "Só pra eu não errar: " + turno.PERGUNTA_DO_MOTIVO["documento_medico"]
-    saida = await passa([fala], fatos={"acidente_ano": 2000, "sequela": "sim", "documento_medico": "nao",
-                                       turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}, respostas=(nega, nega),
-                        historico=[ia(pergunta)])
-    assert pergunta not in textos(saida)
-    assert saida.fatos_depois.get("documento_medico") != "sim" or fala == "Tenho o atestado"
 
 
 async def test_campos_vazios_nao_quebram():

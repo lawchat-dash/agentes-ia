@@ -270,11 +270,10 @@ def test_o_que_conta_como_outro_acidente(fala, vale):
     assert bool(turno._conta_outro_acidente([fala], 2006)) is vale
 
 
-def test_acidente_antigo_sem_documento_so_desqualifica_com_a_opcao_do_escritorio():
-    for estado in ("aberto", "fechado", None):                        # dono, 20/12: nem em acidente de 20+ anos
-        assert not catalogo.sem_documento_desqualifica({}, {**ANTIGO, catalogo.MARCA_OUTRO_ACIDENTE: estado})
-    assert catalogo.sem_documento_desqualifica({"desqualifica_sem_documento_medico": True},
-                                               {**ANTIGO, catalogo.MARCA_OUTRO_ACIDENTE: "aberto"})
+def test_acidente_antigo_sem_documento_nunca_desqualifica():
+    for estado in ("aberto", "fechado", None):                        # dono, 20 e 21/12: nem em acidente de 20+ anos
+        fatos = {**ANTIGO, "documento_medico": "nao", catalogo.MARCA_OUTRO_ACIDENTE: estado}
+        assert catalogo.motivo_de_desqualificar(produto().config, fatos) is None
 
 
 # ------------------------------------------------------------------ 38364377: carteira assinada na data

@@ -69,14 +69,6 @@ def test_com_motivo_de_desqualificar_nunca_convida(extra):
                         com_texto=com_texto) != CONVITE_AA
 
 
-@pytest.mark.usefixtures("exige_documento")
-def test_acidente_antigo_sem_documento_nao_convida():
-    fatos = {**COMPLETO, "acidente_ano": 1998, "documento_medico": None}
-    assert _reserva(_Auxilio(), "sdr", fatos, ["Não"]) == turno.PERGUNTA_DOCUMENTO_MEDICO
-    perguntou = [_ia(turno.PERGUNTA_DOCUMENTO_MEDICO)]
-    assert _reserva(_Auxilio(), "sdr", fatos, ["Talvez posso ir no hospital"], perguntou) == ""
-
-
 def test_renda_acima_ou_fechamento_futuro_nao_convida():
     cad = [_ia("Já tem laudo?"), _ia("Tem o CadÚnico?")]
     assert _reserva(_Bpc(), "sdr", {**BPC_COMPLETO, "pessoas_na_casa": 1, "renda_total_reais": 2000}, ["ok"], cad) == ""

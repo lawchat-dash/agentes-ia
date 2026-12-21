@@ -1,5 +1,4 @@
-"""Pedidos da Coelho (14/12, pelo dono): sem nenhum documento médico da época do acidente desqualifica (só com a opção
-do agente ligada); "já recebe auxílio-acidente" dito no SDR é confirmado e desqualificado ainda no SDR; o Desqualificado
+"""Pedidos da Coelho (14/12, pelo dono): "já recebe auxílio-acidente" dito no SDR é confirmado e desqualificado ainda no SDR; o Desqualificado
 não devolve ao SDR quem não corrigiu nada do motivo (o follow-up do SDR voltava a cobrar o lead desqualificado)."""
 from __future__ import annotations
 
@@ -20,13 +19,11 @@ def _sdr(fato, valor, trecho, prod):
     return turno._desqualificacao_no_closer(e, prod, s, "sdr", DESTINOS)
 
 
-def test_sem_documento_medico_so_desqualifica_com_a_opcao():
-    assert not catalogo.motivo_vale(AA.config, "documento_medico", "nao", {})
-    assert catalogo.motivo_vale(AA_COELHO.config, "documento_medico", "nao", {})
-    assert not catalogo.motivo_vale(AA_COELHO.config, "documento_medico", "nao_sabe", {})
-    assert _sdr("documento_medico", "nao", "Não", AA) is None
-    linha = _sdr("documento_medico", "nao", "O documento eu não tenho", AA_COELHO)
-    assert linha and "nenhum documento médico da época" in linha and "Só pra eu não errar" in linha
+def test_sem_documento_medico_nao_desqualifica():
+    """Dono, 21/12: a opção que a Coelho usava saiu do sistema; com ela ligada, nada muda."""
+    for prod in (AA, AA_COELHO):
+        assert not catalogo.motivo_vale(prod.config, "documento_medico", "nao", {})
+        assert _sdr("documento_medico", "nao", "O documento eu não tenho", prod) is None
     assert "documento_medico" in catalogo.FATOS_DA_FAMILIA["auxilio_acidente"]
 
 

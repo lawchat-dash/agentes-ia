@@ -32,8 +32,8 @@ async def _turno(novas, ia, *, etapa="sdr", prod=AUXILIO, fatos=None, historico=
     return saida, [m.get("texto") or m.get("url") for m in saida.mensagens]
 
 
-# ------------------------------------------------------------------ 1. documento: só a negativa limpa encerra
-CONFIRMA = "Só pra eu não errar: " + turno.PERGUNTA_DO_MOTIVO["documento_medico"]
+# ------------------------------------------------------------------ 1. documento: a falta dele nunca encerra
+CONFIRMA = "Só pra eu não errar: você não tem nenhum documento médico da época do acidente, nem atestado, exame ou registro?"
 SEM_DOC = {**_sem("tem_advogado_no_caso"), "acidente_ano": 2001, "documento_medico": "nao",
            turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}
 
@@ -47,22 +47,6 @@ async def test_lead_que_diz_onde_esta_o_documento_nao_e_encerrado(fala):
     saida, textos = await _turno(fala, ia, fatos=SEM_DOC, historico=[_ia("Em que ano foi?"), _lead("2001"), _ia(CONFIRMA)],
                                  extraidos=[("documento_medico", "nao", fala)])
     assert saida.etapa_depois == "sdr" and "confirmou" not in " ".join(textos), textos
-    assert not turno._sem_documento_ja_confirmado(entrada(["ok"], historico=[_ia(CONFIRMA), _lead(fala), _ia("Certo.")]))
-
-
-@pytest.mark.parametrize("fala", ["Não", "Nenhum", "Não, nem um documento", "Não tenho nada", "Tenho não", "Não fui no médico",
-                                  "Não tenho mais nenhum documento da época"])
-@pytest.mark.usefixtures("exige_documento")
-async def test_negativa_limpa_continua_encerrando(fala):
-    saida, _ = await _turno(fala, "Entendi. Você trabalhava de carteira assinada?", fatos=SEM_DOC,
-                            historico=[_ia("Em que ano foi?"), _lead("2001"), _ia(CONFIRMA)],
-                            extraidos=[("documento_medico", "nao", fala)])
-    assert saida.etapa_depois == "desqualificado"
-    assert turno._sem_documento_ja_confirmado(entrada(["ok"], historico=[_ia(CONFIRMA), _lead(fala), _ia("Certo.")]))
-
-
-def test_duas_mensagens_uma_com_documento_nao_e_negativa_limpa():
-    assert not turno._negativa_limpa_do_documento(["nao", "tenho exame"])
 
 
 # ------------------------------------------------------------------ 2. "depois" no relato não é adiar

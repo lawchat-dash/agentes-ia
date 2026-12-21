@@ -104,13 +104,6 @@ def test_follow_up_para_com_bloqueio_sem_querer_e_sem_acidente():
     assert not agente.disse_que_nao_teve_acidente([{"autor": "lead", "texto": "Sofri um acidente de moto"}])
 
 
-def test_acidente_antigo_pergunta_documento_antes_do_closer():
-    s = turno.Saida(fatos_depois={"acidente_ano": 2003}, fatos_novos=[])
-    assert not turno.catalogo_sem_documento_desqualifica(AA, s)
-    s = turno.Saida(fatos_depois={"acidente_ano": 2020}, fatos_novos=[])
-    assert not turno.catalogo_sem_documento_desqualifica(AA, s)
-
-
 def _apos(*falas, fatos=None):
     e = turno.Entrada(escritorio={}, agente={}, etapa="sdr", fatos={}, historico=[], novas=list(falas))
     s = turno.Saida(fatos_depois=dict(fatos or {}), fatos_novos=[])

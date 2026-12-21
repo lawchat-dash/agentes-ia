@@ -67,11 +67,3 @@ def _perguntas_antes_do_closer(monkeypatch, request):
         from app.cerebro import turno
         monkeypatch.setattr(turno, "_falta_antes_do_closer_aa", lambda *_: [])
         monkeypatch.setattr(turno, "_renda_nunca_perguntada_bpc", lambda *_: None)      # BPC: a renda da casa
-
-
-@pytest.fixture
-def exige_documento(monkeypatch):
-    """Escritório com a opção desqualifica_sem_documento_medico ligada (Coelho). Nos outros, desde 20/12, a falta de
-    documento médico não desqualifica, seja qual for o ano do acidente."""
-    from app.cerebro import catalogo
-    monkeypatch.setattr(catalogo, "desqualifica_sem_documento_medico", lambda config: True)

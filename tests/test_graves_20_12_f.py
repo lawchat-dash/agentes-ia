@@ -33,9 +33,8 @@ async def test_1_documento_confirmado_e_analise_humana_so_avisa_a_equipe():
     fatos = {**BASE, "acidente_ano": 1998, "vinculo_na_data": "clt", "documento_medico": "nao",
              turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}
     prod = produto("auxilio-acidente-v2")
-    prod.config = {**prod.config, "desqualifica_sem_documento_medico": True}
     analise = {**resposta("Vou pedir para a equipe olhar o seu caso."), "notificacao": "analise_humana"}
-    pergunta = "Só pra eu não errar: " + turno.PERGUNTA_DO_MOTIVO["documento_medico"]
+    pergunta = "Só pra eu não errar: você não tem nenhum documento médico da época do acidente, nem atestado, exame ou registro?"
     _, saida = await turno_com(["Não, nenhum documento"], analise, prod=prod, etapa="sdr", fatos=fatos, historico=[ia(pergunta)])
     assert saida.motivo_estado == "sinal:analise_humana" and "não se enquadra" not in junto(saida)
     assert junto(saida).count(EQUIPE) == 1

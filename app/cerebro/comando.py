@@ -58,7 +58,6 @@ DURO: dict[str, str] = {
     # ---- regras de negócio que o dono mandou segurar: motivo de desqualificar
     "closer_com_motivo_de_desqualificar": "há motivo de desqualificar anotado",
     "passagem_crianca": "acidente na infância não vale no Auxílio-Acidente",
-    "passagem_sem_documento_confirmado": "o lead confirmou que não tem o documento que decide o caso",
     "desfaz_desqualificacao": "volta atrás num caso já desqualificado",
     "volta_ao_sdr_recusada": "volta atrás num caso já desqualificado",
     "causa_nao_confirmada": "doença sem acidente desqualifica (16/12)",
@@ -76,11 +75,9 @@ DURO: dict[str, str] = {
     "nova_entrada_por_cima": "oferece nova entrada com outro escritório talvez no caso",
     "advogado_negado": "diz que há advogado quando o lead negou",
     "closer_sem_perguntar_advogado": "a pergunta do advogado nunca foi feita",
-    # ---- documento só no escritório com a opção desqualifica_sem_documento_medico (Coelho). Dono, 20/12: nos outros a falta
-    # de documento nunca desqualifica, nem em acidente de 20 anos ou mais
-    "closer_sem_perguntar_documento": "escritório que exige documento, sem a pergunta feita",
+    # ---- documento: a falta dele nunca desqualifica (dono, 21/12), em nenhum escritório
+    "desqualificar_sem_documento": "dispensar o lead por não ter documento médico",
     "closer_sem_ano_do_acidente": "o ano do acidente é o mínimo para ir ao Closer (19/12)",
-    "seguir_sem_documento": "promete seguir sem o documento que decide o caso",
     # ---- renda do BPC
     "renda_sem_valor_do_mes": "renda por semana ou por dia, sem o valor do mês",
     "closer_adiado_falta_pergunta": "a do advogado ou a da renda do BPC, nunca feita",

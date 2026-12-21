@@ -818,6 +818,7 @@ async def _processar(modelo: Modelo, entrada: Entrada, saida: Saida) -> Saida:
             _documento_so_de_hoje(saida)
             _sequela_so_da_fratura(entrada, saida)
             _documento_medico_pela_resposta(entrada, saida)
+            _saida_recente_pela_fala(entrada, saida)
             _aposentadoria_pedida_pela_fala(entrada, saida)
             _advogado_pela_fala(entrada, saida)
             _invalidez_pela_fala(entrada, saida)
@@ -1284,7 +1285,6 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
     busca_base = await _esperar_base(entrada)
     _sem_objecao_de_golpe(busca_base, entrada, saida)
     _sem_objecao_parecida(busca_base, entrada, saida)
-    _sem_faq_de_documento_antigo(busca_base, produto, saida)
     if bloco_base := _texto_da_base(entrada, base_conhecimento.bloco(busca_base)):
         linhas.append("\n" + bloco_base)
     # Mídias que este turno pode mandar: só as do roteiro (sistema do papel, regras, objeções, base, boas-vindas) e de
@@ -1475,6 +1475,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_hon)
     if linha_origem := _linha_da_origem(entrada, produto, saida):
         linhas.append("\n" + linha_origem)
+    if etapa in ("sdr", "periododegraca", "closer") and (linha_doc := _linha_sem_documento(entrada, produto, saida)):
+        linhas.append("\n" + linha_doc)
+    if linha_tela := _linha_nao_da_tela(entrada):
+        linhas.append("\n" + linha_tela)
     for linha_imagem in _linhas_so_da_imagem(saida):
         linhas.append("\n" + linha_imagem)
     nao_ouvidos = _audios_nao_ouvidos_seguidos(entrada, saida, etapa)
@@ -1801,9 +1805,6 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # 10/12 (lead real, lead B): "pensão por morte do meu marido" e a IA perguntou 2 vezes se era do INSS ou
             # alimentícia (pergunta do BPC). No auxílio-acidente a pensão não muda nada (dono, 10/12).
             guardas.append(_Guarda("pensao_no_auxilio", ORIENTACAO_PENSAO_NO_AUXILIO))
-        if (_familia(produto) == "auxilio_acidente" and etapa in ("sdr", "periododegraca", "closer", "desqualificado")
-                and _promete_seguir_sem_documento(produto, saida, textos_ditos)):
-            guardas.append(_Guarda("seguir_sem_documento", ORIENTACAO_SEGUIR_SEM_DOCUMENTO))     # leve: a frase sai
         falta_na_volta = _falta_para_o_closer(entrada, saida, produto, "sdr") if etapa == "desqualificado" else None
         if etapa == "desqualificado" and "sdr" in destinos and _corrigiu_o_motivo(entrada, produto, saida) and (
                 (falta_na_volta is not None and not _resposta_pede_algo(mensagens)) if destino == "sdr" else
@@ -1908,12 +1909,6 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas = [g for g in guardas if g.codigo != "periodo_fora_sem_desqualificar"]
             guardas.append(_Guarda("periodo_nao_cobre", _orientacao_periodo_nao_cobre(saida, nao_cobre)))
         if (destino == "closer" and etapa in ("sdr", "periododegraca") and _familia(produto) == "auxilio_acidente"
-                and saida.fatos_depois.get("documento_medico") in (None, "")
-                and catalogo_sem_documento_desqualifica(produto, saida) and not _acha_que_tem_documento(entrada)):
-            # 17/12 (Meire a210a1bb, acidente de 2003): foi até a formalização sem a pergunta do documento médico, que
-            # decide o caso antigo (e todo caso do Coelho, f8184664).
-            guardas.append(_Guarda("closer_sem_perguntar_documento", ORIENTACAO_PERGUNTE_DOCUMENTO))
-        if (destino == "closer" and etapa in ("sdr", "periododegraca") and _familia(produto) == "auxilio_acidente"
                 # Na 2ª só conta a que segura de verdade: a de conselho (servidor_sem_regime, doenca_sem_acidente) deixa passar,
                 # e a pergunta do advogado ficava sem ser feita (revisão de 20/12).
                 and not {g.codigo for g in guardas if _tentativa == 0 or comando.duro(g.codigo)} & _JA_SEGURAM_O_CLOSER
@@ -1943,7 +1938,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         if etapa == "periododegraca" and destino == "desqualificado" and _familia(produto) == "auxilio_acidente" \
                 and ferramentas["calculadora"] and (sem_conta := _periodo_sem_conta(entrada, produto, saida, regras)):
             guardas.append(_Guarda("periodo_desqualifica_sem_conta", sem_conta))
-        if etapa != "periododegraca" and (sem_motivo := _desqualificacao_sem_motivo(entrada, produto, saida, destino)):
+        if etapa in ("sdr", "periododegraca", "closer") and _desqualifica_por_documento(
+                entrada, produto, saida, destino, textos_ditos, regras):
+            guardas = [g for g in guardas if g.codigo != "periodo_desqualifica_sem_conta"]
+            guardas.append(_Guarda("desqualificar_sem_documento", ORIENTACAO_DESQUALIFICAR_SEM_DOCUMENTO))
+        elif etapa != "periododegraca" and (sem_motivo := _desqualificacao_sem_motivo(entrada, produto, saida, destino)):
             # No Período de Graça quem decide é a conta das datas (linhas do sistema), não um fato de desqualificar.
             guardas.append(_Guarda("desqualificacao_sem_motivo", sem_motivo))
         if not destino and (motivo_a_confirmar := _confirmacao_esquecida(saida, mensagens)):
@@ -2325,25 +2324,16 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         # 17/12 (Meire 0ccf6ead): com "já recebe o auxílio-acidente" anotado, a trava pediu a confirmação, a IA insistiu
         # e o lead foi ao Closer ("Maravilha! Nós podemos te ajudar"). A passagem não sai: vai a confirmação do motivo.
         chave_motivo = motivo_na_passagem[0]
-        ja_confirmou = chave_motivo == "documento_medico" and "desqualificado" in destinos \
-            and _sem_documento_ja_confirmado(entrada)
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
         mensagens = _sem_anuncio_de_passagem(mensagens)
         mensagens = [m for m in mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
         pergunta_motivo = PERGUNTA_DO_MOTIVO.get(chave_motivo, "é isso mesmo?")
         mensagens = mensagens + [{"tipo": "texto", "texto": "Só pra eu não errar: " + pergunta_motivo}]
-        if ja_confirmou:
-            # 20/12 (Sousa & Costa 9aeb5b0f): a mesma confirmação já tinha sido respondida; a 2ª vez não muda nada.
-            destino = "desqualificado"
-            resposta = {**resposta, "transferir_para": "desqualificado"}
-            mensagens = [{"tipo": "texto", "texto": EXPLICACAO_SEM_DOCUMENTO}]
-        else:
-            _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, chave_motivo)
+        _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, chave_motivo)
         saida.eventos.append(_evento("closer_barrado_motivo_de_desqualificar", "aviso", "lawchat",
-                                     "Havia um motivo de desqualificar anotado: a IA não foi ao Closer e "
-                                     + ("encerrou, porque o lead já tinha confirmado." if ja_confirmou
-                                        else "confirmou o motivo com o lead."), etapa=etapa, motivo=chave_motivo))
+                                     "Havia um motivo de desqualificar anotado: a IA não foi ao Closer e confirmou o motivo "
+                                     "com o lead.", etapa=etapa, motivo=chave_motivo))
     if destino == "closer" and "renda_sem_valor_do_mes" in persistentes:
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
@@ -2372,17 +2362,6 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         saida.eventos.append(_evento("closer_adiado_periodo_sem_data", "info", "lawchat",
                                      "A IA ia sair do Período de Graça sem uma data que a conta precisa: perguntou antes.",
                                      etapa=etapa, pergunta=falta_pg))
-    if destino == "closer" and "closer_sem_perguntar_documento" in persistentes:
-        # 17/12 (juiz da noite, Viana 5d2a145e: acidente de 2006 e a IA foi ao Closer mesmo com a CORRIJA): caso antigo
-        # (ou escritório que exige documento) sem a resposta do documento médico não passa; vai a pergunta dele.
-        destino = ""
-        resposta = {**resposta, "transferir_para": ""}
-        mensagens = _sem_anuncio_de_passagem(mensagens)
-        mensagens = [m for m in mensagens if m.get("tipo") != "texto" or "?" not in str(m.get("texto") or "")]
-        mensagens = mensagens + [{"tipo": "texto", "texto": PERGUNTA_DOCUMENTO_MEDICO}]
-        saida.eventos.append(_evento("closer_barrado_sem_documento", "aviso", "lawchat",
-                                     "Acidente antigo sem a resposta do documento médico: a IA não foi ao Closer e "
-                                     "perguntou o documento.", etapa=etapa))
     falta_na_passagem = None
     if destino == "closer" and "closer_sem_perguntar_advogado" in persistentes:
         falta_na_passagem = PERGUNTAS_ANTES_DO_CLOSER_AA["tem_advogado_no_caso"]
@@ -2437,30 +2416,18 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                                      "A IA insistiu em negar a cobertura com a carteira confirmada na data do acidente ou sem "
                                      "data confirmada; a equipe vai olhar o caso.", etapa=etapa,
                                      travas=["periodo_desqualifica_sem_conta"]))
-    if destino == "desqualificado" and "desqualificacao_sem_motivo" in persistentes and _documento_a_confirmar(
-            entrada, produto, saida, mensagens):
-        # 20/12 (Coelho 415a24d8): "Não recebi nada comigo não" virou "não tem documento", a trava mandou confirmar, a IA
-        # insistiu e o encerramento saiu. O motivo do documento é confirmado uma vez antes de encerrar.
+    if destino == "desqualificado" and "desqualificar_sem_documento" in persistentes:
+        # 21/12 (dono, Cláudio 977d3b94): falta de documento nunca dispensa o lead. A recusa não sai: vai o "tudo bem" e a
+        # próxima pergunta do roteiro.
         destino = ""
         resposta = {**resposta, "transferir_para": ""}
-        mensagens = [{"tipo": "texto", "texto": "Só pra eu não errar: " + PERGUNTA_DO_MOTIVO["documento_medico"]}]
-        _gravar_controle(saida, MARCA_DESQ_A_CONFIRMAR, "documento_medico")
-        saida.eventos.append(_evento("desqualificacao_adiada_documento", "aviso", "lawchat",
-                                     "A IA ia desqualificar por falta de documento sem confirmar com o lead: perguntou antes.",
-                                     etapa=etapa))
-    if not destino and not linha_outro and resposta.get("notificacao") not in notificacoes \
-            and _sem_documento_confirmado(entrada, saida) and "desqualificado" in destinos:
-        # 20/12 (Sousa & Costa 9aeb5b0f, Coelho 6355ceb6, Cláudio 977d3b94): "Só pra eu não errar: você não tem nenhum
-        # documento...?" / "Não, nem um documento" e a IA seguiu com carteira e advogado (ou confirmou outra vez) para só
-        # depois desqualificar pelo mesmo motivo. Confirmado uma vez com clareza, encerra ali.
-        destino = "desqualificado"
-        resposta = {**resposta, "transferir_para": "desqualificado"}
-        mensagens = [m for m in mensagens if m.get("tipo") == "texto" and "?" not in str(m.get("texto") or "")
-                     and _NEGATIVA_OU_MOTIVO.search(normalizar_texto(str(m.get("texto") or "")))] \
-            or [{"tipo": "texto", "texto": EXPLICACAO_SEM_DOCUMENTO}]
-        saida.eventos.append(_evento("passagem_sem_documento_confirmado", "info", "lawchat",
-                                     "O lead confirmou que não tem documento médico da época: o motor encerrou sem "
-                                     "perguntar de novo.", etapa=etapa))
+        seguinte = _proximo_passo_do_roteiro(entrada, saida, produto, etapa, []) or _pergunta_de_reserva(
+            entrada, saida, "zapsign" in acoes, True, produto, etapa, []) or TEXTO_SEM_O_BARRADO
+        mensagens = [{"tipo": "texto", "texto": t} for t in (
+            [] if _ia_ja_disse(entrada, TEXTO_SEM_DOCUMENTO) else [TEXTO_SEM_DOCUMENTO]) + [seguinte]]
+        saida.eventos.append(_evento("desqualificacao_recusada", "aviso", "lawchat",
+                                     "A IA insistiu em desqualificar por falta de documento médico, que nunca desqualifica: o "
+                                     "atendimento seguiu.", etapa=etapa, travas=["desqualificar_sem_documento"]))
     if comando.duro("confirmacao_de_desqualificar_imposta") and not destino \
             and (chave_conf := _confirmacao_esquecida(saida, mensagens)):
         # 18/12 (Coelho 045c91de): "Tenho não" ao documento médico (no Coelho desqualifica) e a IA, orientada a confirmar,
@@ -5987,26 +5954,6 @@ def _sem_objecao_de_golpe(busca: Any, entrada: Entrada, saida: Saida) -> None:
                                  tirados=len(trechos) - len(ficam)))
 
 
-# 20/12 (regra do dono de 17/12: acidente de 20 anos ou mais sem documento médico da época não segue): a própria base
-# mandava o contrário ("Faz muito tempo e não tenho os documentos: dá para seguir") e a IA lia isso ao lado da regra.
-# Viana 9523c02f: cirurgia de 2004, "da época não" e "Mesmo sem documento da época, dá para seguir".
-_FAQ_SEM_DOCUMENTO = re.compile(r"\bnao tenho (?:mais )?(?:todos )?(?:os |nenhum )?(?:documento|laudo|exame|papel)\w*")
-
-
-def _sem_faq_de_documento_antigo(busca: Any, produto: Any, saida: Saida) -> None:
-    """Caso em que a falta de documento desqualifica: a resposta "dá para seguir sem os documentos" sai da base do turno."""
-    trechos = list(getattr(busca, "trechos", None) or [])
-    if not trechos or _familia(produto) != "auxilio_acidente" or not catalogo_sem_documento_desqualifica(produto, saida) \
-            or str(saida.fatos_depois.get("documento_medico") or "") == "sim":
-        return
-    ficam = [t for t in trechos if not _FAQ_SEM_DOCUMENTO.search(normalizar_texto(str(getattr(t, "titulo", "") or "")))]
-    if len(ficam) != len(trechos):
-        try:
-            busca.trechos = ficam
-        except (AttributeError, TypeError):
-            return
-
-
 # Frase explícita de engano (o lead não queria falar com o escritório). "Fui enganado", "se não me engano", "me enganei"
 # (na data) e "não foi engano" NÃO são engano.
 _ENGANO_EXPLICITO = re.compile(
@@ -7310,12 +7257,6 @@ def _diz_que_recebeu_documento(entrada: Entrada, textos: list[str]) -> bool:
 
 PERGUNTA_DOCUMENTO_MEDICO = ("Você tem algum documento médico da época do acidente, como atestado, exame, raio-x ou "
                              "ficha do hospital ou posto?")
-ORIENTACAO_PERGUNTE_DOCUMENTO = (
-    "Antes de passar para o Closer, falta saber se existe algum documento médico da época do acidente (atestado, "
-    "exame, raio-x, laudo, ficha do hospital ou posto), que decide este caso. Não passe agora e não diga que pode "
-    "ajudar: deixe transferir_para vazio e pergunte só isso, curto.")
-
-
 # 19/12 (dono): "podemos te ajudar" sem saber nem o ano do acidente (Sousa & Costa 59f42a85, Elson fee66997, Viana 737f994e).
 # Sem o ano não dá para aplicar a regra do acidente antigo. Não exclui ninguém: pergunta uma vez; o mês não importa; se o
 # lead não souber, segue. O que ele já disse na conversa ("outubro de 2024", "tá com três anos") vale.
@@ -7456,11 +7397,11 @@ PERGUNTAS_ANTES_DO_CLOSER_AA = {
 MARCA_SEGUROU_O_CLOSER = "_segurou_o_closer"      # {pergunta: vezes}: nenhuma segura a passagem mais de 2 vezes
 # Travas que seguram o Closer para fazer uma pergunta que falta (a dúvida do lead vem antes dela).
 _PERGUNTAS_ANTES_DO_CLOSER = {
-    "closer_sem_ano_do_acidente", "closer_sem_data_do_periodo", "closer_sem_perguntar_documento", "closer_sem_perguntar_advogado",
+    "closer_sem_ano_do_acidente", "closer_sem_data_do_periodo", "closer_sem_perguntar_advogado",
     "falta_antes_do_closer_aa", "falta_antes_do_closer_bpc", "renda_sem_valor_do_mes", "bpc_sem_situacao_do_pedido",
     "causa_nao_confirmada", "closer_sem_periodo_de_graca"}
 _JA_SEGURAM_O_CLOSER = {
-    "closer_com_motivo_de_desqualificar", "closer_sem_perguntar_documento", "closer_sem_ano_do_acidente",
+    "closer_com_motivo_de_desqualificar", "closer_sem_ano_do_acidente",
     "closer_sem_data_do_periodo", "periodo_nao_cobre", "closer_sem_periodo_de_graca", "causa_nao_confirmada",
     "doenca_sem_acidente",
     "outro_escritorio_sem_confirmar", "advogado_com_contrato", "servidor_sem_regime", "saida_depois_do_acidente",
@@ -7867,8 +7808,8 @@ _TEMPO_RECENTE = re.compile(
 _TEMPO_ANTIGO_OU_PIORA = re.compile(r"\b(?:muitos|[2-9]\d) anos\b|\b(?:pior\w*|agrav\w*|voltou a)\b")
 _PERGUNTOU_DO_OUTRO_ACIDENTE = re.compile(r"\bacidente mais recente\b|\b(?:outro|segundo|ultimo) acidente\b|\bano passado\b")
 LINHA_OUTRO_ACIDENTE = (
-    "O lead contou outro acidente, mais recente (\"{trecho}\"). A falta de documento do acidente antigo não desqualifica "
-    "enquanto esse estiver em aberto: pergunte uma vez \"" + PERGUNTA_OUTRO_ACIDENTE + "\" e siga com o que deixou limitação "
+    "O lead contou outro acidente, mais recente (\"{trecho}\"). Pergunte "
+    "uma vez \"" + PERGUNTA_OUTRO_ACIDENTE + "\" e siga com o que deixou limitação "
     "na época em que ele trabalhava.")
 LINHA_SEGUE_OUTRO_ACIDENTE = (
     "O lead tem um acidente mais recente além do antigo: siga a qualificação por ele (data, carteira, sequela e documento "
@@ -7992,23 +7933,81 @@ _CITA_O_DOCUMENTO_MEDICO = re.compile(r"^(?=.*\b(?:medic[oa]s?|epoca|hospital|la
                                      r"\b(?:sem|nao (?:tem|ter|possui|ha)|falta|faltam)\b.{0,40}\b(?:document\w*|laudo|atestado|exame)\b")
 
 
-def _documento_a_confirmar(entrada: Entrada, produto: Any, saida: Saida, mensagens: list[dict[str, Any]]) -> bool:
-    """A IA encerra por falta de documento médico, e o lead não confirmou isso: motivo anotado agora, ou nenhum motivo
-    anotado e a resposta cita o documento."""
+# 21/12 (dono): "se a pessoa falar que não tem documento, você fala: tudo bem, depois que fechamos o contrato, corremos atrás
+# dessa documentação médica". Vale para todo escritório e qualquer ano de acidente; a opção da Coelho saiu do sistema.
+TEXTO_SEM_DOCUMENTO = ("Tudo bem, isso não impede de seguir. Depois que fecharmos o contrato, a gente corre atrás dessa "
+                       "documentação médica com você.")
+LINHA_SEM_DOCUMENTO = (
+    "(sistema) O lead acabou de dizer que não tem documento médico. Isso NUNCA desqualifica, nem em acidente antigo. Diga "
+    f"em uma frase, com naturalidade: \"{TEXTO_SEM_DOCUMENTO}\" e faça a próxima pergunta do roteiro. Não confirme, não "
+    "insista e não peça para ele procurar o documento antes de seguir.")
+ORIENTACAO_DESQUALIFICAR_SEM_DOCUMENTO = (
+    "Falta de documento médico nunca desqualifica, seja qual for o ano do acidente, e o lead não tem outro motivo do roteiro "
+    f"para ser dispensado. Deixe transferir_para vazio, diga \"{TEXTO_SEM_DOCUMENTO}\" (se ainda não disse) e faça a próxima "
+    "pergunta do roteiro.")
+
+
+def _linha_sem_documento(entrada: Entrada, produto: Any, saida: Saida) -> str | None:
+    """A orientação do turno em que o lead diz que não tem documento médico (uma vez por conversa)."""
+    if _familia(produto) != "auxilio_acidente" or _ia_ja_disse(entrada, TEXTO_SEM_DOCUMENTO):
+        return None
+    novo = any(f.get("chave") == "documento_medico" and f.get("valor") == "nao" for f in saida.fatos_novos)
+    return LINHA_SEM_DOCUMENTO if novo else None
+
+
+def _desqualifica_por_documento(entrada: Entrada, produto: Any, saida: Saida, destino: str, textos: list[str],
+                                regras: Any) -> bool:
+    """A IA dispensa o lead do Auxílio-Acidente por falta de documento médico: a resposta cita a falta, ou o lead não tem
+    documento e nada mais na conversa explica a dispensa."""
     from app.cerebro import catalogo
 
-    if _familia(produto) != "auxilio_acidente":
+    fatos = saida.fatos_depois
+    if destino != "desqualificado" or _familia(produto) != "auxilio_acidente" or fatos.get(MARCA_ACIDENTE_CRIANCA) \
+            or catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, fatos) \
+            or fatos.get(MARCA_SEM_CARTEIRA_ANTES) or _doenca_sem_acidente(entrada) or _assinou_com_outro_advogado(entrada) \
+            or _recusou_ou_vai_pensar(entrada) or _fora_do_periodo(entrada, saida, regras) \
+            or _outro_acidente_em_aberto(produto, saida):
         return False
-    motivo = catalogo.motivo_de_desqualificar(getattr(produto, "config", {}) or {}, saida.fatos_depois)
-    pelo_documento = motivo[0] == "documento_medico" if motivo else any(
-        _CITA_O_DOCUMENTO_MEDICO.search(normalizar_texto(str(m.get("texto") or ""))) for m in mensagens)
-    return pelo_documento and not _ia_ja_disse(entrada, PERGUNTA_DO_MOTIVO["documento_medico"])
+    return str(fatos.get("documento_medico") or "") == "nao" or any(
+        _CITA_O_DOCUMENTO_MEDICO.search(normalizar_texto(t or "")) for t in textos)
 
 
-def catalogo_sem_documento_desqualifica(produto: Any, saida: Saida) -> bool:
-    from app.cerebro import catalogo
+# Ticket de 21/12 (Meire 25406f6c): "eu tinha acabado de sair dessa empresa" responde a data da saída (menos de um mês
+# antes do acidente), e a IA cobrava mês e ano. Só empresa ou emprego: "acabado de sair do trabalho" é o trajeto.
+_ACABADO_DE_SAIR = re.compile(
+    r"\b(?:tinha|havia) (?:acabado de sair|saido (?:ha|fazia|tinha) (?:pouco|poucos dias)|saido recentemente)"
+    r" (?:d\w+ (?:\w+ ){0,2}(?:empresa|emprego|firma)|de la)\b")
 
-    return catalogo.sem_documento_desqualifica(getattr(produto, "config", {}) or {}, saida.fatos_depois)
+
+def _saida_recente_pela_fala(entrada: Entrada, saida: Saida) -> None:
+    fatos = saida.fatos_depois
+    if entrada.etapa not in ("sdr", "periododegraca") or str(fatos.get("vinculo_na_data") or "") == "clt" or any(
+            fatos.get(c) not in (None, "") for c in ("demissao_meses_antes_do_acidente", "demissao_ano")):
+        return
+    for texto in entrada.novas or []:
+        if _ACABADO_DE_SAIR.search(_so_a_fala_do_lead(texto)):
+            saida.fatos_novos.append({"chave": "demissao_meses_antes_do_acidente", "valor": 1,
+                                      "trecho": str(texto).strip()[:200], "fonte": "extrator"})
+            fatos["demissao_meses_antes_do_acidente"] = 1          # 0 quer dizer "ainda estava no emprego"
+            return
+
+
+# Ticket de 21/12 (Cláudio 36a529c0): "a tela ainda não deixa você finalizar?" / "Não" e a IA respondeu "Que bom, quando
+# concluir me avisa"; o lead seguia travado na foto do rosto. "Não" a pergunta negativa não diz se deu certo.
+_PERGUNTA_NEGATIVA_DA_TELA = re.compile(r"\bnao (?:te |lhe )?(?:deixa|deixou|abre|abriu|aparece|apareceu|consegue|conseguiu|aceita|"
+                                        r"aceitou|carrega|carregou|vai|foi)\b")
+LINHA_NAO_DA_TELA = (
+    "(sistema) Sua última pergunta tinha \"não\" e o lead respondeu só \"não\": isso NÃO diz que deu certo. Não comemore nem "
+    "encerre o assunto. Pergunte de um jeito direto: \"Conseguiu finalizar a assinatura ou continua travado na tela?\"")
+
+
+def _linha_nao_da_tela(entrada: Entrada) -> str | None:
+    falas = [_so_a_fala_do_lead(t).strip(" .!") for t in entrada.novas or [] if str(t or "").strip()]
+    if entrada.etapa != "assinatura" or not falas or any(f not in ("nao", "n", "ainda nao", "nao nao") for f in falas):
+        return None
+    ultima = _ultimo_bloco_sem_o_lead(entrada.historico)
+    perguntas = _PERGUNTA.findall(str(ultima[-1] or "")) if ultima else []
+    return LINHA_NAO_DA_TELA if perguntas and _PERGUNTA_NEGATIVA_DA_TELA.search(normalizar_texto(perguntas[-1])) else None
 
 
 def _nome_completo_pelo_nome(saida: Saida) -> None:
@@ -8337,74 +8336,6 @@ def _documento_medico_pela_resposta(entrada: Entrada, saida: Saida) -> None:
     saida.fatos_novos.append({"chave": "documento_medico", "valor": "nao",
                               "trecho": " ".join(entrada.novas).strip()[:200], "fonte": "extrator"})
     saida.fatos_depois["documento_medico"] = "nao"
-
-
-EXPLICACAO_SEM_DOCUMENTO = (
-    "Para esse pedido, é preciso comprovar a lesão com algum documento médico da época do acidente. Como você confirmou "
-    "que não tem nenhum, não consigo avançar por aqui agora. Se encontrar ou conseguir o prontuário no hospital, é só me "
-    "chamar.")
-_CONFIRMACAO_DO_DOCUMENTO = re.compile(r"\bvoce nao tem nenhum documento medico da epoca\b")
-
-
-# Revisão de 20/12: "Não tenho, mas minha mãe deve ter guardado", "não tenho comigo", "só no postinho" e "não, mas o INSS tem a
-# perícia" encerravam o caso. O motor só encerra com a negativa limpa: qualquer outra palavra fica com a IA.
-_NAO_FOI_AO_MEDICO = re.compile(r"\bnao (?:fui|passei|procurei) (?:(?:no|ao|em|a|o|pelo) )?(?:nenhum )?(?:medico|hospital|posto)\b")
-_PALAVRAS_DA_NEGATIVA = frozenset(
-    "nao n nada nenhum nenhuma nem um uma documento documentos papel laudo atestado exame prontuario medico registro tenho tem "
-    "mais eu mesmo isso disso desse da de do epoca acidente infelizmente senhora senhor doutora doutor moca possuo guardei ok "
-    "e ou perdi tudo joguei fora".split())
-
-
-def _negativa_limpa_do_documento(falas: list[str]) -> bool:
-    """Só "não", "nenhum", "não tenho nenhum documento", "não fui no médico", sem mais conteúdo."""
-    ditas = [" ".join(re.findall(r"\w+", _NAO_FOI_AO_MEDICO.sub(" nao ", f))) for f in falas]
-    ditas = [re.sub(r"\b(?:tenho|tem) (?:mais )?nao\b", "nao", re.sub(r"\bnao (?:eu )?(?:tenho|tem|possuo)\b", "nao", f)) for f in ditas]
-    return any(f and _NAO_TEM_DOCUMENTO.search(f) for f in ditas) and all(
-        set(f.split()) <= _PALAVRAS_DA_NEGATIVA and not re.search(r"\b(?:tenho|tem|possuo)\b", f) for f in ditas)
-
-
-def _sem_documento_confirmado(entrada: Entrada, saida: Saida) -> bool:
-    """A última pergunta foi a confirmação do documento médico, o lead repetiu que não tem (sem "talvez", "vou procurar"
-    nem "o hospital deve ter") e o motivo continua valendo neste turno."""
-    if saida.contexto.get("desqualificacao_no_closer") != "confirmou" \
-            or str(entrada.fatos.get(MARCA_DESQ_A_CONFIRMAR) or "") != "documento_medico" \
-            or str(saida.fatos_depois.get("documento_medico") or "") != "nao":
-        return False
-    if not _CONFIRMACAO_DO_DOCUMENTO.search(normalizar_texto(" ".join(_ultimo_bloco_sem_o_lead(entrada.historico)))):
-        return False
-    falas = [_so_a_fala_do_lead(t).strip() for t in entrada.novas or []]
-    return _negativa_limpa_do_documento(falas) \
-        and "?" not in " ".join(str(t or "") for t in entrada.novas or [])
-
-
-def _sem_documento_ja_confirmado(entrada: Entrada) -> bool:
-    """A confirmação do documento já foi feita antes na conversa e o lead repetiu que não tem."""
-    perguntou = False
-    falas: list[str] = []
-    for m in entrada.historico or []:
-        texto = str(m.get("texto") or "")
-        if m.get("autor") != "lead":
-            if perguntou and falas:
-                break
-            perguntou = perguntou or bool(_CONFIRMACAO_DO_DOCUMENTO.search(normalizar_texto(texto)))
-        elif perguntou:
-            falas.append(_so_a_fala_do_lead(texto).strip())
-    # 9aeb5b0f: "Foi no hospital regional" / "Não nem um documento": o lugar do atendimento não desfaz a negativa dita depois.
-    return _negativa_limpa_do_documento([f for f in falas if not re.match(r"^foi (?:no|na|em) (?:\w+ ){0,4}\w+\W*$", f)])
-
-
-def _acha_que_tem_documento(entrada: Entrada) -> bool:
-    """20/12 (Meire 334144cb): "Você tem algum exame, laudo ou prontuário?" / "Tenho que procurar. Mas creio que tenho" e
-    a trava do Closer fez a mesma pergunta. Quem acha que tem respondeu que tem."""
-    perguntou = False
-    for m in [*(entrada.historico or []), *({"autor": "lead", "texto": t} for t in entrada.novas or [])]:
-        texto = normalizar_texto(str(m.get("texto") or ""))
-        if m.get("autor") != "lead":
-            perguntou = "?" in str(m.get("texto") or "") and bool(_PERGUNTOU_DOCUMENTO_MEDICO.search(texto))
-        elif perguntou and re.search(r"\b(?:creio|acho|acredito) que (?:eu )?(?:ainda )?(?:tenho|tem|sim)\b(?! direito)|"
-                                     r"\bdevo ter\b", texto):
-            return True
-    return False
 
 
 # Bolsa Família no BPC (dono, 20/12: "olha o que a lei diz"). O Decreto 12.534/2025 tirou a regra que deixava o Bolsa fora
@@ -14760,8 +14691,7 @@ ROTULO_DO_MOTIVO = {"aposentado": "que já é aposentado(a)",
                     "ja_recebeu_por_esse_filho": "que já recebeu o salário-maternidade por este filho",
                     "categoria": "que é concursada/servidora de regime próprio (estatutária)",
                     "rural_tem_documento": "que não tem nenhum documento do trabalho rural, nem de parente",
-                    "menor_16_no_parto": "que tinha menos de 16 anos no parto",
-                    "documento_medico": "que não tem nenhum documento médico da época do acidente"}
+                    "menor_16_no_parto": "que tinha menos de 16 anos no parto"}
 ORIENTACAO_CONFIRMAR_NO_CLOSER = (
     "O lead acabou de dizer {rotulo} (\"{trecho}\"), o que desqualifica o caso pelo roteiro. Nesta etapa, confirme uma "
     "vez, numa pergunta curta e nova (ex.: \"Só pra eu não errar: {pergunta}\"), sem explicar o motivo e sem seguir com "
@@ -14782,16 +14712,13 @@ PERGUNTA_DO_MOTIVO = {"aposentado": "você já é aposentado(a) hoje?",
                       "ja_recebeu_por_esse_filho": "você já recebeu o salário-maternidade por este mesmo filho?",
                       "categoria": "você é concursada, servidora pública de regime próprio?",
                       "rural_tem_documento": "você não tem nenhum documento do trabalho rural, nem em nome de parente?",
-                      "menor_16_no_parto": "você tinha menos de 16 anos quando o bebê nasceu?",
-                      "documento_medico": ("você não tem nenhum documento médico da época do acidente, nem atestado, "
-                                           "exame ou registro no hospital ou posto?")}
+                      "menor_16_no_parto": "você tinha menos de 16 anos quando o bebê nasceu?"}
 
 
 # 14/12 (Isabel, Coelho: "eu já recebo um auxílio de acidente" dito 3 vezes no SDR; o contrato saiu) e a regra nova do
 # documento médico (dono): também confirmados e desqualificados ainda no SDR.
 # 17/12 (dono, Fernando 681e4c0d: "fui com um advogado, do sindicato" gravou tem_advogado_no_caso e a IA seguiu no SDR).
-_CONFIRMA_NO_SDR_DO_AA = ("aposentado", "aposentadoria_pedida", "ja_recebe_auxilio_acidente", "documento_medico",
-                          "tem_advogado_no_caso")
+_CONFIRMA_NO_SDR_DO_AA = ("aposentado", "aposentadoria_pedida", "ja_recebe_auxilio_acidente", "tem_advogado_no_caso")
 
 
 def confirmar_desqualificacao_no_closer(config: dict[str, Any] | None) -> bool:
@@ -14882,18 +14809,7 @@ ORIENTACAO_JA_RECEBE_AA = (
     "confirmar de novo.")
 # Teste do GPT-6 Luna (14/12, Coelho, documento médico desqualifica): "não tenho nenhum documento médico" e a IA disse
 # "Dá para seguir: depois do contrato a gente ajuda a buscar os documentos"; desqualificou na resposta seguinte e, no
-# Desqualificado, pediu desculpas e voltou atrás ("não ter documento, por si só, não é motivo"). Com a opção ligada, a
-# IA nunca promete seguir sem documento; no Desqualificado, nunca desfaz a decisão sem o lead corrigir o motivo.
-_SEGUE_SEM_DOCUMENTO = re.compile(
-    r"\bda (?:pra|para) seguir\b|\b(?:podemos|conseguimos|vamos) seguir\b|\b(?:a gente|nos|o escritorio|a equipe) (?:te )?"
-    r"ajuda\w* a (?:buscar|conseguir|levantar|providenciar|pedir|procurar)\b|\b(?:ajudamos|posso (?:te )?ajudar|vou (?:te )?"
-    r"ajudar) a (?:buscar|conseguir|levantar|procurar)\b|\bnao impede (?:a busca|de seguir|o pedido|o caso)\b|"
-    r"\bnao precisa (?:de |ter )?(?:documento|laudo|atestado|ir ao medico)\b")
-ORIENTACAO_SEGUIR_SEM_DOCUMENTO = (
-    "O lead disse que não tem documento médico da época do acidente e, neste escritório, isso desqualifica. Não diga que "
-    "dá para seguir nem que o escritório ajuda a buscar os documentos. Se ele ainda não confirmou, confirme uma vez, numa "
-    "pergunta curta: \"Só pra eu não errar: você não tem nenhum documento médico da época do acidente, nem atestado, "
-    "exame ou registro no hospital ou posto?\". Se ele já confirmou, marque transferir_para = \"desqualificado\".")
+# Desqualificado, pediu desculpas e voltou atrás. No Desqualificado, nunca desfaz a decisão sem o lead corrigir o motivo.
 _DESFAZ_DESQUALIFICACAO = re.compile(
     r"\bdesculp\w* (?:pela|por) (?:a )?(?:informacao|resposta|mensagem) anterior\b|\bme enganei\b|"
     r"\b(?:informacao|resposta) anterior (?:estava )?(?:errada|incorreta|equivocada)\b|\bpor si so,? nao e motivo\b|"
@@ -14914,14 +14830,6 @@ ORIENTACAO_PERIODO_COBERTO_PARADO = (
     "concluída. Não pergunte de novo datas, seguro-desemprego nem vínculo e não diga que ainda está conferindo. Se não "
     "falta outra pergunta do roteiro, passe o lead para o Closer agora (transferir_para = \"closer\", com a frase de "
     "passagem).")
-
-
-def _promete_seguir_sem_documento(produto: Any, saida: Saida, textos: list[str]) -> bool:
-    from app.cerebro import catalogo
-
-    return (catalogo.sem_documento_desqualifica(getattr(produto, "config", {}) or {}, saida.fatos_depois)
-            and str(saida.fatos_depois.get("documento_medico") or "") == "nao"
-            and any(_SEGUE_SEM_DOCUMENTO.search(normalizar_texto(t or "")) for t in textos))
 
 
 def _desfaz_desqualificacao(entrada: Entrada, produto: Any, saida: Saida, textos: list[str]) -> bool:
@@ -15785,7 +15693,7 @@ TRAVAS_COM_RECORTE = ("pergunta_igual_seguida", "pergunta_pela_terceira_vez", "p
                       "duas_perguntas", "recebeu_sem_arquivo", "dado_do_escritorio_de_modelo", "promessa_de_analise",
                       "frase_proibida_bpc", "renda_falada_ao_lead", "advogado_negado", "ja_recebe_aa_negado",
                       "documento_ja_enviado", "prova_rural_sem_rural", "pensao_no_auxilio",
-                      "nova_entrada_por_cima", "seguro_sem_carteira", "seguir_sem_documento",
+                      "nova_entrada_por_cima", "seguro_sem_carteira",
                       "desfaz_desqualificacao", "diz_que_e_advogado")
 # 20/12 (dono): "Tem mais alguma coisa sobre o seu caso que você queira me contar?" saiu do motor de vez (corrigida caso a
 # caso em 30/11, 07/12, 09/12, 12/12 e 13/12, sempre voltava). Sem próximo passo, fica só a resposta da IA. Este texto é só
@@ -15875,8 +15783,6 @@ def _frase_barrada(entrada: Entrada, saida: Saida, frase: str, codigos: set[str]
     if "nova_entrada_por_cima" in codigos and _NOVA_ENTRADA_POR_CIMA.search(normalizar_texto(frase)):
         return True
     if "seguro_sem_carteira" in codigos and "?" in frase and _PERGUNTA_DE_SAIDA_OU_SEGURO.search(normalizar_texto(frase)):
-        return True
-    if "seguir_sem_documento" in codigos and _SEGUE_SEM_DOCUMENTO.search(normalizar_texto(frase)):
         return True
     if "desfaz_desqualificacao" in codigos and _DESFAZ_DESQUALIFICACAO.search(normalizar_texto(frase)):
         return True
@@ -16439,8 +16345,6 @@ def _falta_para_o_closer_auxilio(entrada: Entrada, saida: Saida, produto: Any, e
             return None
     if _falta_o_ano_do_acidente(entrada, saida):
         return PERGUNTA_ANO_DO_ACIDENTE
-    if fatos.get("documento_medico") in (None, "") and catalogo_sem_documento_desqualifica(produto, saida):
-        return _uma_vez(entrada, PERGUNTA_DOCUMENTO_MEDICO)
     return _falta_do_advogado(entrada, saida)
 
 

@@ -104,18 +104,8 @@ def conversa(mensagens: list[dict[str, Any]]) -> str:
     return sem_numeros_pessoais("\n".join(linhas))[-40000:]
 
 
-REGRA_SEM_DOCUMENTO = ("REGRA DESTE ESCRITÓRIO: no auxílio-acidente, sem nenhum documento médico da época desqualifica, seja qual for a "
-                       "data do acidente.")
-
-
-def regras_do_escritorio(config_agente: dict[str, Any] | None) -> str:
-    from app.cerebro import catalogo
-
-    return REGRA_SEM_DOCUMENTO if catalogo.desqualifica_sem_documento_medico(config_agente or {}) else ""
-
-
-def conteudo(caso: str, mensagens: list[dict[str, Any]], regras: str = "") -> str:
-    return f"BENEFÍCIO DO AGENTE: {caso or 'não informado'}\n{regras}\n\nCONVERSA (mais antiga primeiro):\n{conversa(mensagens)}"
+def conteudo(caso: str, mensagens: list[dict[str, Any]]) -> str:
+    return f"BENEFÍCIO DO AGENTE: {caso or 'não informado'}\n\nCONVERSA (mais antiga primeiro):\n{conversa(mensagens)}"
 
 
 def aviso(*, escritorio: str, nome: str, telefone: str, veredito: dict[str, Any]) -> str:

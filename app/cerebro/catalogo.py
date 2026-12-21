@@ -621,14 +621,11 @@ MOTIVOS_DE_DESQUALIFICAR: dict[str, dict[str, tuple[str, ...]]] = {
                        "documentos_rurais": ("nao",)},
 }
 # Cópia (não o mesmo objeto): quem já recebe o auxílio-acidente por este acidente (AA P21) só vale no Auxílio-Acidente.
+# Falta de documento médico nunca desqualifica (dono, 21/12): a equipe corre atrás depois do contrato.
 MOTIVOS_DE_DESQUALIFICAR["auxilio_acidente"] = {**MOTIVOS_DE_DESQUALIFICAR["previdenciario"],
                                                 "ja_recebe_auxilio_acidente": ("sim",),
                                                 # Dono, 17/12: deu entrada na aposentadoria e espera sair.
-                                                "aposentadoria_pedida": ("sim",),
-                                                # Coelho, 14/12 (acidentes de 2002 e de 2006 sem nenhum papel, "nem
-                                                # fui ao médico"): sem documento médico da época não fecha. Só com a
-                                                # opção do agente "desqualifica_sem_documento_medico": true.
-                                                "documento_medico": ("nao",)}
+                                                "aposentadoria_pedida": ("sim",)}
 # BPC/LOAS (assistencial): não há acidente, sequela nem qualidade de segurado. Para o Comercial basta saber que não há
 # advogado no caso; renda, grupo familiar e laudo ficam com a conversa e com a equipe (a IA não desqualifica por renda).
 PORTAO_DE_FATOS["bpc"] = {"closer": ("tem_advogado_no_caso",), "contratos": ("aceite_honorarios=sim",)}
@@ -738,19 +735,7 @@ def faltam_para_entrar(config: dict[str, Any] | None, destino: str, fatos: dict[
     return [grupo[0].partition("=")[0] for grupo in grupos if not any(_vale(fatos, alt) for alt in grupo)]
 
 
-def desqualifica_sem_documento_medico(config: dict[str, Any] | None) -> bool:
-    """Auxílio-Acidente: "não tenho nenhum documento médico da época" desqualifica. Pedido da Coelho (dono, 14/12: já
-    tentaram trabalhar sem documento e não deu certo). Padrão: desligado; a opção do agente
-    "desqualifica_sem_documento_medico": true (no topo da config ou em config.catalogo) liga."""
-    config = config or {}
-    valor = config.get("desqualifica_sem_documento_medico",
-                       (config.get("catalogo") or {}).get("desqualifica_sem_documento_medico"))
-    return valor is True
-
-
-# Dono, 17/12 (Coelho, lead real: acidente "há quase 30 anos", "não tenho mais" documento, fechou contrato e a equipe
-# desfez): acidente antigo SEM documento médico desqualifica em TODO Auxílio-Acidente, com ou sem a opção do agente.
-# 20 anos: depois disso o hospital já não é obrigado a guardar o prontuário (CFM), não há como provar a lesão.
+# Acidente de 20 anos ou mais: a ficha guarda um só, e o lead pode ter contado outro mais recente (turno._outro_acidente).
 ANOS_DE_ACIDENTE_ANTIGO = 20
 
 
@@ -769,20 +754,12 @@ def acidente_antigo(fatos: dict[str, Any] | None) -> bool:
 MARCA_OUTRO_ACIDENTE = "_outro_acidente"           # aberto | perguntado | segue | fechado
 
 
-def sem_documento_desqualifica(config: dict[str, Any] | None, fatos: dict[str, Any] | None) -> bool:
-    """Sem documento médico só desqualifica com a opção do agente ligada. Dono, 20/12: "a falta de documentos não
-    desqualifica o lead", nem em acidente de 20 anos ou mais (revoga 17/12; Cláudio 977d3b94: a equipe reabriu o caso)."""
-    return desqualifica_sem_documento_medico(config)
-
-
 def motivo_vale(config: dict[str, Any] | None, chave: str, valor: Any, fatos: dict[str, Any]) -> bool:
     """O fato (chave = valor) é motivo de desqualificar neste produto, com o que já se sabe do lead? Menor de 16 no
     parto não desqualifica a trabalhadora rural (Salário-Maternidade); BPC com atrasados ou revisão, advogado que o lead
     quer trocar e benefício ainda sem dono certo (MARCA_BENEFICIO_A_CONFIRMAR) não desqualificam no BPC."""
     texto = str(valor or "").strip().lower()
     if texto not in motivos_de_desqualificar(config).get(chave, ()):
-        return False
-    if chave == "documento_medico" and not sem_documento_desqualifica(config, fatos):
         return False
     familia = _familia_do_produto(MOTIVOS_DE_DESQUALIFICAR, config)
     if familia == "bpc" and chave == "recebe_beneficio" and (fatos or {}).get(MARCA_BENEFICIO_A_CONFIRMAR):

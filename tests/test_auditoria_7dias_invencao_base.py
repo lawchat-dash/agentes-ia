@@ -6,8 +6,6 @@ from types import SimpleNamespace
 import pytest
 
 from app.cerebro import catalogo, turno
-from app.conhecimento import Trecho
-from app.conhecimento_indice import Busca
 from app.followup import agente as followup
 from tests.test_noite_motor_4 import BPC, codigos, conteudos, entrada, produto, resposta, textos, turno_com
 
@@ -65,30 +63,6 @@ def test_quem_desmente_que_recebe_perde_a_marca():
 def test_outra_negativa_nao_tira_a_marca(fala):
     saida = turno.Saida(fatos_depois={turno.MARCA_AINDA_RECEBE_AD: "sim"})
     assert turno._ainda_recebe_auxilio_doenca(entrada([fala], prod=AA), AA, saida)
-
-
-# ---------------------------------------------------------------- acidente de 20 anos ou mais sem documento
-def _busca():
-    return Busca(consultou=True, modo="vetor", trechos=[
-        Trecho("FAQ", "Pergunta: x\nResposta: Dá para seguir: depois do contrato, a gente ajuda a buscar.", "faq",
-               "Faz muito tempo e não tenho os documentos médicos da época"),
-        Trecho("FAQ", "Pergunta: y\nResposta: Conta, sim.", "faq", "Foi fora do trabalho / em casa / no trajeto, conta?")])
-
-
-@pytest.mark.usefixtures("exige_documento")
-def test_caso_antigo_nao_le_que_da_para_seguir_sem_documento():
-    """Viana 9523c02f (cirurgia de 2004): a base do próprio escritório dizia "dá para seguir"."""
-    busca = _busca()
-    turno._sem_faq_de_documento_antigo(busca, AA, SimpleNamespace(fatos_depois={"acidente_ano": 2004}))
-    assert [t.titulo for t in busca.trechos] == ["Foi fora do trabalho / em casa / no trajeto, conta?"]
-
-
-@pytest.mark.parametrize("fatos", [{"acidente_ano": 2018}, {}, {"acidente_ano": 2004, "documento_medico": "sim"}])
-def test_caso_recente_ou_com_documento_continua_com_a_resposta(fatos):
-    """Guilherme 022eeca2 (dez anos, perdeu os papéis) assinou: a resposta da base continua valendo."""
-    busca = _busca()
-    turno._sem_faq_de_documento_antigo(busca, AA, SimpleNamespace(fatos_depois=fatos))
-    assert len(busca.trechos) == 2
 
 
 # ---------------------------------------------------------------- "sou advogada"

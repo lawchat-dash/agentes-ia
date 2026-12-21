@@ -14,11 +14,6 @@ def test_conversa_sai_sem_numeros_pessoais_nem_midia():
     assert "2019 R$ 1.500" in texto and texto.startswith("LEAD:")
 
 
-def test_regra_do_escritorio_so_quando_ligada():
-    assert c.regras_do_escritorio({"desqualifica_sem_documento_medico": True})
-    assert not c.regras_do_escritorio({}) and not c.regras_do_escritorio(None)
-
-
 def test_desliga_pelo_ambiente(monkeypatch):
     assert c.ligada()
     monkeypatch.setenv("AGENTESIA_CONFERIR_DESQUALIFICADOS", "0")

@@ -138,39 +138,12 @@ ANTIGO = {"acidente_ano": 1998, "documento_medico": "nao", "vinculo_na_data": "c
           "sequela": "sim", "nome": "Paulo"}
 
 
-@pytest.mark.usefixtures("exige_documento")
-async def test_confirmou_que_nao_tem_documento_encerra_sem_outra_pergunta():
-    modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Você já tem advogado cuidando desse pedido?")})
-    s = await turno.processar(modelo, entrada(["Não tenho"], historico=[_ia(CONFIRMA)],
-                                              fatos={**ANTIGO, turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}))
-    assert s.etapa_depois == "desqualificado" and "?" not in " ".join(textos(s))
-    assert "documento médico" in " ".join(textos(s))
-
-
 async def test_hospital_ou_duvida_nao_encerra():
     for fala in ("Não tenho, mas posso pedir no hospital", "Não sei, vou procurar"):
         modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Você lembra em qual hospital foi atendido?")})
         s = await turno.processar(modelo, entrada([fala], historico=[_ia(CONFIRMA)],
                                                   fatos={**ANTIGO, turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}))
         assert s.etapa_depois != "desqualificado", fala
-
-
-@pytest.mark.usefixtures("exige_documento")
-async def test_segunda_confirmacao_igual_nao_sai():
-    h = [_ia(CONFIRMA), _lead("Foi no hospital regional"), _lead("Não nem um documento"), _ia("Estava registrado?"),
-         _lead("Sim"), _ia("Você já tem advogado cuidando desse pedido?")]
-    modelo = ModeloFalso({"extrator": extrai(("tem_advogado_no_caso", "nao", "Não")),
-                          "etapa": resposta("Maravilha! Nós podemos te ajudar no seu caso.", transferir="closer")})
-    s = await turno.processar(modelo, entrada(["Não"], historico=h, fatos=ANTIGO))
-    assert s.etapa_depois == "desqualificado" and not any("não errar" in t for t in textos(s))
-
-
-def test_quem_acha_que_tem_documento_respondeu():
-    h = [_ia("Você tem algum exame, laudo ou prontuário médico dessa lesão?"), _lead("Tenho que procurar"),
-         _lead("Mas creio que tenho"), _ia("Estava registrado?")]
-    assert turno._acha_que_tem_documento(entrada(["Sim"], historico=h))
-    for fala in ("Acho que não tenho", "Faz muito tempo", "Tenho que procurar"):
-        assert not turno._acha_que_tem_documento(entrada(["Sim"], historico=[h[0], _lead(fala), h[3]])), fala
 
 
 # ------------------------------------------------------------------------ dados ditos de outro jeito
@@ -285,26 +258,6 @@ def test_revisao_so_a_pensao_nao_e_sem_beneficio():
         s = turno.Saida(fatos_depois={"beneficiario_relacao": "proprio"})
         turno._sem_beneficio_pela_fala(entrada([fala], prod=prod, historico=[_ia("Você recebe algum benefício do INSS?")]), prod, s)
         assert "recebe_beneficio" not in s.fatos_depois, fala
-
-
-@pytest.mark.usefixtures("exige_documento")
-async def test_revisao_parafuso_ou_cirurgia_nao_encerra():
-    # Sousa 2a069e09: logo depois veio "No hospital creio que sim".
-    for falas in (["Não", "Só os parafusos no tornozelo"], ["Não tenho, mas fiz cirurgia"], ["Nao tenho", "Mais eu olho na medicina"]):
-        modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Em qual hospital você foi atendido?")})
-        s = await turno.processar(modelo, entrada(falas, historico=[_ia(CONFIRMA)],
-                                                  fatos={**ANTIGO, turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}))
-        assert s.etapa_depois != "desqualificado", falas
-    for fala in ("Não tenho nada mais.", "Não, perdi tudo"):
-        modelo = ModeloFalso({"extrator": extrai(), "etapa": resposta("Em qual hospital você foi atendido?")})
-        s = await turno.processar(modelo, entrada([fala], historico=[_ia(CONFIRMA)],
-                                                  fatos={**ANTIGO, turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}))
-        assert s.etapa_depois == "desqualificado", fala
-
-
-def test_revisao_creio_que_tenho_direito_nao_e_documento():
-    h = [_ia("Você tem algum laudo médico da época?"), _lead("Não sei, mas acredito que eu tenho direito a alguma coisa"), _ia("Certo.")]
-    assert not turno._acha_que_tem_documento(entrada(["Sim"], historico=h))
 
 
 def test_revisao_acidentado_sem_nome_continua_pedindo_o_nome():

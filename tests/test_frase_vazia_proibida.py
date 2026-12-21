@@ -20,9 +20,10 @@ def test_nenhum_texto_do_motor_manda_a_frase_vazia():
 
 
 def test_sem_documento_nao_desqualifica_nem_em_acidente_antigo():
-    assert not catalogo.sem_documento_desqualifica({}, {"acidente_ano": "2000"})          # Cláudio 977d3b94
-    assert not catalogo.sem_documento_desqualifica({}, {"acidente_ano": "1990"})
-    assert catalogo.sem_documento_desqualifica({"desqualifica_sem_documento_medico": True}, {"acidente_ano": "2024"})
+    for ano in ("1990", "2000", "2024"):                              # Cláudio 977d3b94
+        for config in ({}, {"desqualifica_sem_documento_medico": True}):       # a opção antiga não faz mais nada
+            config = {**config, "catalogo": {"slug": "auxilio_acidente"}}
+            assert catalogo.motivo_de_desqualificar(config, {"acidente_ano": ano, "documento_medico": "nao"}) is None
 
 
 def _acha(fala):

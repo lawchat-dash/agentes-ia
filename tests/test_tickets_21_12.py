@@ -1,0 +1,122 @@
+"""Tickets de 21/12 (dono): falta de documento médico nunca desqualifica (a IA diz "tudo bem" e segue) e quem era MEI na data
+do acidente não vai ao contrato sem a data da última carteira assinada. Falas reais, com nomes e números trocados."""
+from __future__ import annotations
+
+import pytest
+
+from app.cerebro import comando, turno
+from app.modelo import ModeloFalso
+from tests.test_qualifica_14_12 import conteudos, entrada, extrai, produto, resposta, textos, tipos
+
+
+def _ia(t):
+    return {"autor": "você", "texto": t}
+
+
+def _lead(t):
+    return {"autor": "lead", "texto": t}
+
+
+BASE = {"nome": "Paulo", "acidente_ano": 2000, "acidente_mes": 12, "auxilio_doenca": "sim", "sequela": "sim",
+        "profissao": "estofador"}
+PERGUNTA_DOC = _ia("Você possui algum documento médico da época do acidente?")
+NEGA = resposta("Analisei com atenção o que você me contou e, neste momento, não vamos conseguir seguir com esse pedido de "
+                "Auxílio-Acidente. Sei que não é a resposta que você esperava.", transferir="desqualificado")
+
+
+async def _roda(novas, respostas, fatos=None, historico=(), etapa="sdr", extraidos=()):
+    modelo = ModeloFalso({"extrator": extrai(*extraidos), "etapa": respostas})
+    e = entrada(novas, etapa=etapa, fatos=dict(fatos or {}), historico=list(historico))
+    return modelo, await turno.processar(modelo, e)
+
+
+async def test_a_ia_e_orientada_a_dizer_tudo_bem_e_seguir():
+    modelo, saida = await _roda(["Não tenho"], [resposta(turno.TEXTO_SEM_DOCUMENTO,
+                                                         "Você estava de carteira assinada quando o acidente aconteceu?")],
+                                BASE, [PERGUNTA_DOC])
+    assert "NUNCA desqualifica" in conteudos(modelo)[0]
+    assert saida.etapa_depois in (None, "", "sdr") and turno.TEXTO_SEM_DOCUMENTO in " ".join(textos(saida))
+
+
+@pytest.mark.parametrize("ano", [2000, 1990, 2023])
+async def test_claudio_977d3b94_a_ia_insiste_em_dispensar_e_o_atendimento_segue(ano):
+    fatos = {**BASE, "acidente_ano": ano, "documento_medico": "nao", "vinculo_na_data": "clt"}
+    historico = [PERGUNTA_DOC, _lead("Não tenho"), _ia("Você já tem advogado atuando hoje no seu pedido?")]
+    _, saida = await _roda(["Não"], [NEGA, NEGA, NEGA], fatos, historico, extraidos=[("tem_advogado_no_caso", "nao", "Não")])
+    fala = " ".join(textos(saida))
+    assert saida.etapa_depois != "desqualificado" and "não vamos conseguir" not in fala
+    assert turno.TEXTO_SEM_DOCUMENTO in fala and "?" in fala
+    assert "desqualificacao_recusada" in tipos(saida)
+
+
+async def test_nem_confirmando_a_falta_o_lead_e_dispensado():
+    fatos = {**BASE, "documento_medico": "nao", turno.MARCA_DESQ_A_CONFIRMAR: "documento_medico"}      # ficha antiga
+    confirma = _ia("Só pra eu não errar: você não tem nenhum documento médico da época do acidente?")
+    nega = resposta("Sem documento médico da época não conseguimos seguir com o pedido.", transferir="desqualificado")
+    _, saida = await _roda(["Não, nenhum"], [nega, nega, nega], fatos, [confirma])
+    assert saida.etapa_depois != "desqualificado" and "não conseguimos" not in " ".join(textos(saida))
+
+
+@pytest.mark.parametrize("extra", [{"aposentado": "sim"}, {"tem_advogado_no_caso": "sim"}, {"sequela": "nao"}])
+def test_motivo_de_verdade_continua_desqualificando(extra):
+    e = entrada(["Sim"], fatos={})
+    saida = turno.Saida(fatos_depois={**BASE, "documento_medico": "nao", **extra})
+    assert not turno._desqualifica_por_documento(e, produto(), saida, "desqualificado", ["Não vamos seguir."], None)
+
+
+def test_e_decisao_do_dono_e_segura():
+    assert comando.duro("desqualificar_sem_documento")
+
+
+def test_mei_sem_a_data_da_ultima_carteira_nao_vai_ao_closer():
+    """Cláudio 36a529c0: MEI em 2019, "já trabalhei de carteira em várias empresas", e foi ao Closer sem a data."""
+    historico = [_ia("Na época do acidente, você trabalhava de carteira assinada?"), _lead("Nao"), _lead("Eu era autônomo"),
+                 _ia("Pelo que você descreveu, era MEI. Antes desse acidente, você já tinha trabalhado com carteira assinada?"),
+                 _lead("Isso, eu pagava um mês, só que eu não sei se tava em dias"),
+                 _ia("Antes do acidente de 2019, você já tinha trabalhado com carteira assinada?"),
+                 _lead("Já trabalhei carteira assinada em várias empresas. Só que eu não estou lembrado da época."),
+                 _lead("Mas foi antes de 2019. E depois também eu trabalhei em 2020, com carteira assinada também."),
+                 _ia("Agora vou confirmar algumas informações importantes sobre seu vínculo com o INSS, tudo bem?")]
+    fatos = {"acidente_ano": 2019, "vinculo_na_data": "mei_autonomo_ci", "ja_foi_clt": "sim", "auxilio_doenca": "nao",
+             "sequela": "sim", "nome": "Paulo"}
+    saida = turno.Saida(fatos_depois=fatos)
+    assert turno._falta_no_periodo_de_graca(entrada(["Tudo", "Pode falar"], etapa="periododegraca", historico=historico),
+                                            saida) == turno.PERGUNTA_SAIDA_DO_PERIODO
+
+
+async def test_mei_a_ia_insiste_no_closer_e_a_data_e_perguntada():
+    passa = resposta("Maravilha! Nós podemos te ajudar no seu caso.", transferir="closer")
+    fatos = {"acidente_ano": 2019, "acidente_mes": 5, "vinculo_na_data": "mei_autonomo_ci", "ja_foi_clt": "sim",
+             "auxilio_doenca": "nao", "sequela": "sim", "nome": "Paulo", "tem_advogado_no_caso": "nao", "documento_medico": "sim"}
+    _, saida = await _roda(["Sim", "Vamos la"], [passa, passa, passa], fatos,
+                           [_ia("Antes do acidente, você já tinha trabalhado com carteira assinada?"), _lead("Em várias empresas"),
+                            _ia("Posso seguir com o próximo passo do seu caso?")], etapa="periododegraca")
+    assert saida.etapa_depois in (None, "", "periododegraca") and turno.PERGUNTA_SAIDA_DO_PERIODO in " ".join(textos(saida))
+
+
+def _saida_recente(fala, **fatos):
+    e = entrada([fala], etapa="periododegraca", fatos=fatos)
+    s = turno.Saida(fatos_depois=dict(fatos))
+    turno._saida_recente_pela_fala(e, s)
+    return s.fatos_depois.get("demissao_meses_antes_do_acidente")
+
+
+def test_acabado_de_sair_da_empresa_responde_a_data():
+    """Meire 25406f6c: a IA cobrava "em que mês e ano você saiu?"."""
+    assert _saida_recente("Não eu tinha acabado de sair dessa empresa") == 1
+    assert _saida_recente("tinha acabado de sair do meu último emprego") == 1
+    for fala in ("eu tinha acabado de sair do trabalho e bati a moto", "eu saí da empresa em 2010", "não"):
+        assert _saida_recente(fala) is None
+    assert _saida_recente("tinha acabado de sair da empresa", vinculo_na_data="clt") is None
+    assert _saida_recente("tinha acabado de sair da empresa", demissao_ano=2014) is None
+
+
+@pytest.mark.parametrize("fala, pergunta, etapa, avisa", [
+    ("Não", "Depois de conferir os dados, a tela ainda não deixa você finalizar?", "assinatura", True),
+    ("ainda não", "O link não abre no seu celular?", "assinatura", True),
+    ("Não", "Conseguiu assinar?", "assinatura", False),
+    ("Não, agora foi", "A tela ainda não deixa você finalizar?", "assinatura", False),
+    ("Não", "A tela ainda não deixa você finalizar?", "closer", False)])
+def test_nao_a_pergunta_negativa_nao_e_sucesso(fala, pergunta, etapa, avisa):
+    """Cláudio 36a529c0: "Não" e a IA respondeu "Que bom", com o lead travado na foto do rosto."""
+    assert bool(turno._linha_nao_da_tela(entrada([fala], etapa=etapa, historico=[_ia(pergunta)]))) is avisa
