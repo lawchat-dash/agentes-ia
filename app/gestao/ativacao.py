@@ -187,7 +187,7 @@ async def preparar(
 
     # 6. Modelo de IA
     p_modelo = passo("modelo_ia", "Chave do modelo de IA")
-    modelo = (config.get("modelos") or {}).get("etapa") or os.environ.get("AGENTESIA_MODELO", "gpt-4.1")
+    modelo = "gpt-6-luna"      # 21/12 (dono): todas as funções no Luna (app/modelo.py, modelo_em_uso)
     provedor = provedor_do_modelo(modelo)
     # Uma chave só, a da LawChat (.env): chave própria do escritório (BYOK) não vale mais (docs/COBRANCA_TOKENS.md).
     if os.environ.get(CHAVE_DO_PROVEDOR[provedor]):

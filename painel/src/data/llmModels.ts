@@ -2,17 +2,6 @@ import { LLMModel } from "@/types/agent";
 
 export const llmModels: LLMModel[] = [
   {
-    id: "gpt-4.1-mini",
-    provider: "openai",
-    name: "GPT-4.1 Mini",
-    shortName: "4.1 Mini",
-    costPer1kIn: 0.0004,
-    costPer1kOut: 0.0016,
-    speed: "fast",
-    strengths: ["Rápido", "Econômico", "Equilibrado"],
-    contextWindow: "128k",
-  },
-  {
     id: "gpt-6-luna",
     provider: "openai",
     name: "GPT-6 Luna",
@@ -27,8 +16,8 @@ export const llmModels: LLMModel[] = [
 ];
 
 /**
- * Normaliza QUALQUER valor de modelo para um ID válido da plataforma (ex.: "GPT-4.1 Mini" →
- * "gpt-4.1-mini", "openai/gpt-4.1-mini" → "gpt-4.1-mini"). Só os modelos de `llmModels` são
+ * Normaliza QUALQUER valor de modelo para um ID válido da plataforma (ex.: "openai/gpt-6-luna" →
+ * "gpt-6-luna"). 21/12 (dono): só o Luna. Só os modelos de `llmModels` são
  * aceitos: vazio ou qualquer modelo fora da lista vira o padrão (GPT-6 Luna, desde 15/12). É a forma
  * CERTA que vai para o bot — ele espera o id, não o nome de exibição.
  */

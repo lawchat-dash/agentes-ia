@@ -226,7 +226,7 @@ async def test_jornada_completa_do_admin_e_do_cliente(ambiente):
     assert guardada["pronto"] is False and guardada["por"]
     alterado = (await cliente.patch(f"/api/agentes/{agente['id']}", json={
         "numeros_teste": ["(11) 98888-7777"], "honorarios": "30% no final", "modelo": "gpt-4.1-mini"})).json()
-    assert alterado["numeros_teste"] == ["5511988887777"] and alterado["modelo"] == "gpt-4.1-mini"
+    assert alterado["numeros_teste"] == ["5511988887777"] and alterado["modelo"] == "gpt-6-luna"
     ativo = (await cliente.post(f"/api/agentes/{agente['id']}/ativacao", json={"situacao": "ativo", "modo": "teste"})).json()
     assert (ativo["situacao"], ativo["modo"]) == ("ativo", "teste") and ativo["preparacao"]["pronto"]
     assert (await cliente.post(f"/api/agentes/{agente['id']}/ativacao",

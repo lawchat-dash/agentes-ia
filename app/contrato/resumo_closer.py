@@ -13,7 +13,7 @@ import re
 import unicodedata
 from typing import Any
 
-MODELO_PADRAO = "gpt-4.1-mini"
+MODELO_PADRAO = "gpt-6-luna"
 TITULO = "📝 Resumo da conversa"
 PAPEL_IA = "resumo_qualificacao"              # papel em agentesia_chamadas_ia (consumo e créditos)
 CHAVE = "resumir_qualificacao"

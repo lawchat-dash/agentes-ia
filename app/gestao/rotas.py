@@ -40,15 +40,13 @@ from app.gestao.log_plataforma import registrado
 from app.gestao.repositorio import RepositorioGestao, _linhas
 
 COOKIE = "agentesia_sessao"
-# Modelos oferecidos na escolha do agente (fase de testes: só estes dois).
-# 15/12 (dono): o GPT-6 Luna é o padrão de todo agente novo (os ativos passaram para ele em 14/12).
+# 21/12 (dono): só o GPT-6 Luna, em todas as funções. É o único oferecido na escolha do agente.
 MODELO_PADRAO = "gpt-6-luna"
 MODELOS = [
     {"id": "gpt-6-luna", "nome": "GPT-6 Luna", "provedor": "openai", "padrao": True},
-    {"id": "gpt-4.1-mini", "nome": "GPT-4.1 mini", "provedor": "openai"},
 ]
-# Aceitos ao salvar: os oferecidos e os que agentes antigos ainda usam (não quebra quem já está em outro modelo).
-IDS_MODELOS = {m["id"] for m in MODELOS} | {"gpt-4.1", "claude-opus-5-5", "claude-sonnet-5-5"}
+# Aceitos ao salvar (tela antiga aberta), mas gravados como Luna.
+IDS_MODELOS = {m["id"] for m in MODELOS} | {"gpt-4.1-mini", "gpt-4.1", "claude-opus-5-5", "claude-sonnet-5-5"}
 PRODUTOS = [
     {"id": "auxilio_acidente", "nome": "Auxílio-Acidente", "tipo": "pronto",
      "descricao": "Agente pronto da LawChat: qualificação e período de graça com as regras validadas.",
@@ -1853,7 +1851,7 @@ def _agente_para_tela(agente: dict[str, Any]) -> dict[str, Any]:
     agente["tipo_produto"] = "proprio" if agente.get("produto") == "proprio" else "pronto"
     agente["definicao"] = config.get("definicao") if agente["tipo_produto"] == "proprio" else None
     agente["gatilhos"] = automacoes.gatilhos_do_produto(produto)
-    agente["modelo"] = (config.get("modelos") or {}).get("etapa") or "gpt-4.1"
+    agente["modelo"] = (config.get("modelos") or {}).get("etapa") or MODELO_PADRAO
     agente["honorarios"] = config.get("honorarios") or ""
     agente["funcoes"] = {f["id"]: bool((config.get("funcoes") or {}).get(f["id"])) for f in FUNCOES}
     agente["id_equipe_transferencia"] = config.get("id_equipe_transferencia")
@@ -1897,10 +1895,9 @@ async def criar_agente(dados: NovoAgente, pedido: Request, ctx: Contexto = Depen
         dados.produto = modelo_biblioteca["produto"]
         base = modelo_biblioteca.get("config") or {}
         dados.definicao = base.get("definicao") if dados.produto == "proprio" else None
-        if base.get("modelo_ia") in IDS_MODELOS and base.get("modelo_ia") != "gpt-4.1-mini" and dados.modelo == MODELO_PADRAO:
-            dados.modelo = base["modelo_ia"]
     if dados.modelo not in IDS_MODELOS:
         raise HTTPException(400, "Modelo de IA desconhecido.")
+    dados.modelo = MODELO_PADRAO
     if dados.produto not in {p["id"] for p in PRODUTOS}:
         raise HTTPException(400, "Produto desconhecido.")
     canal = next((c for c in await repo.canais(ctx.escritorio()) if c["id"] == dados.id_canal), None)
@@ -1984,12 +1981,13 @@ async def alterar_agente(id_agente: str, dados: AlterarAgente, pedido: Request,
         if dados.modelo not in IDS_MODELOS:
             raise HTTPException(400, "Modelo de IA desconhecido.")
         modelos = config.get("modelos") or {}
+        dados.modelo = MODELO_PADRAO                  # 21/12 (dono): tudo no Luna, mesmo que a tela antiga mande outro
         if dados.modelo != modelos.get("etapa"):
             # A tela manda o modelo em todo salvar: só mexe quando ele mudou. Os outros modelos do agente (auditor,
             # esforço...) ficam, e no produto do catálogo o extrator também (antes salvar o nome trocava o extrator).
             modelo_novo = dados.modelo
             config["modelos"] = {**modelos, "etapa": dados.modelo,
-                                 "extrator": (modelos.get("extrator") if antes.get("produto") == "catalogo" else None) or dados.modelo}
+                                 "extrator": dados.modelo}
     if dados.honorarios is not None:
         config["honorarios"] = dados.honorarios.strip() or None
     if dados.espera_s is not None:
@@ -2700,7 +2698,7 @@ async def _gravar_modelo(pedido: Request, ctx: Contexto, id_modelo: str | None, 
         raise HTTPException(400, "Situação inválida.")
     if dados.modelo_ia not in IDS_MODELOS:
         raise HTTPException(400, "Modelo de IA desconhecido.")
-    config: dict[str, Any] = {"honorarios": (dados.honorarios or "").strip() or None, "modelo_ia": dados.modelo_ia}
+    config: dict[str, Any] = {"honorarios": (dados.honorarios or "").strip() or None, "modelo_ia": MODELO_PADRAO}
     if dados.produto == "proprio":
         config["definicao"] = _validar_definicao(dados.definicao or DEFINICAO_INICIAL).model_dump()
     produto = produtos.carregar(dados.produto, config)
@@ -2744,7 +2742,7 @@ async def modelo_do_agente(id_agente: str, pedido: Request, ctx: Contexto = Depe
         definicao=config.get("definicao"), honorarios=config.get("honorarios"),
         instrucoes={e["codigo"]: e["instrucao"] for e in agente["etapas"] if e.get("instrucao")},
         funcoes=config.get("funcoes") or {}, automacoes=config.get("automacoes") or {},
-        modelo_ia=(config.get("modelos") or {}).get("etapa") or "gpt-4.1",
+        modelo_ia=(config.get("modelos") or {}).get("etapa") or MODELO_PADRAO,
         descricao=f"Criado a partir do agente {agente['nome']}."))
 
 

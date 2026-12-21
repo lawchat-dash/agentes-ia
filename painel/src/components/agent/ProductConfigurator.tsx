@@ -3799,7 +3799,7 @@ export const ProductConfigurator = ({ mode = "create", editData, onUpdate, varia
                           {selectedModel === template.recommended_model && (
                             <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-success/15 text-success border border-success/30 uppercase align-middle">Padrão</span>
                           )}
-                          . É a IA que vai responder os leads. Recomendamos manter o <strong>GPT-4.1 Mini</strong>.
+                          . É a IA que responde os leads e faz as outras funções do agente.
                         </p>
                       </div>
                       <ChevronDown className="size-4 text-muted-foreground group-open:rotate-180 transition shrink-0" />

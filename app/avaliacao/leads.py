@@ -252,9 +252,9 @@ Regras:
 
 
 class LeadIA:
-    """Lead feito por um modelo (gpt-4.1-mini, temperatura 0,9), que vê só o que a IA enviou."""
+    """Lead feito por um modelo (gpt-6-luna), que vê só o que a IA enviou."""
 
-    def __init__(self, cartao: Lead, modelo: Modelo, *, nome_modelo: str = "gpt-4.1-mini", temperatura: float = 0.9) -> None:
+    def __init__(self, cartao: Lead, modelo: Modelo, *, nome_modelo: str = "gpt-6-luna", temperatura: float = 0.9) -> None:
         self.cartao = cartao
         self.modelo = modelo
         self.nome_modelo = nome_modelo

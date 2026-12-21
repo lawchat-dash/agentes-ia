@@ -2131,7 +2131,7 @@ class Executor:
             try:
                 resultado = await self._modelo.gerar(
                     papel="origem_produto", sistema=origens.PROMPT_PRODUTO, conteudo=origens.dados_para_classificar(origem),
-                    esquema=origens.ESQUEMA_PRODUTO, modelo="gpt-4.1-mini", esforco="low")
+                    esquema=origens.ESQUEMA_PRODUTO, modelo="gpt-6-luna", esforco="low")
             except ErroModelo as erro:
                 await self._gravar_chamadas(contexto, getattr(erro, "chamadas", []))   # a tentativa que falhou também foi paga
                 raise ErroHelenaApi("indisponivel", f"IA da origem: {erro.motivo}") from erro

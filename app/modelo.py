@@ -529,12 +529,19 @@ def saneado(valor: Any) -> Any:
     return valor
 
 
-class ModeloPorNome:
-    """Escolhe o provedor pelo nome do modelo: `claude-...` vai para a Anthropic, o resto para a OpenAI.
+# 21/12 (dono): "todas as funções de IA vão usar o Luna". Só não passam por aqui o que o Luna não faz: transcrever áudio
+# (gpt-4o-mini-transcribe) e o embedding da base de conhecimento.
+MODELO_UNICO = "gpt-6-luna"
 
-    Assim cada agente pode usar um modelo diferente só trocando o nome na configuração.
-    Os clientes são criados só quando usados, para não exigir as duas chaves.
-    """
+
+def modelo_em_uso(nome: str | None = None) -> str:
+    """O modelo que vai de verdade na chamada: sempre o Luna, seja qual for o nome guardado no agente, no produto, no
+    snapshot de teste ou na variável do servidor (AGENTESIA_MODELO)."""
+    return nome if nome == "falso" else MODELO_UNICO
+
+
+class ModeloPorNome:
+    """A porta única das chamadas de IA: troca qualquer modelo pedido pelo Luna (modelo_em_uso) e chama o provedor."""
 
     def __init__(self) -> None:
         self._provedores: dict[str, Modelo] = {}
@@ -561,6 +568,9 @@ class ModeloPorNome:
         temperatura: float | None = None,
         max_tokens: int | None = None,
     ) -> Resultado:
+        pedido, modelo = modelo, modelo_em_uso(modelo)
+        if max_tokens and pedido != modelo:
+            max_tokens = max(max_tokens, MAX_TOKENS_OPENAI)     # teto pensado para modelo sem raciocínio cortaria a resposta
         provedor = self._provedor(modelo)
         extra = {"temperatura": temperatura} if temperatura is not None and isinstance(provedor, ModeloOpenAI) else {}
         return await provedor.gerar(

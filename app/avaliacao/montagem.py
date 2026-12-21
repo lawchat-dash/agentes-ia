@@ -94,7 +94,7 @@ def configuracao(snapshot: dict[str, Any], real: bool = False) -> Configuracao:
     do modo, o auditor (desligado pelo modelo_falso no pipeline) rodaria ao gravar e sumiria ao tocar o cassete.
     """
     modelos = (snapshot["agente"].get("config") or {}).get("modelos") or {}
-    return Configuracao(banco_url=None, helena_url="http://helena.invalid", modelo_padrao=modelos.get("etapa") or "gpt-4.1-mini",
+    return Configuracao(banco_url=None, helena_url="http://helena.invalid", modelo_padrao=modelos.get("etapa") or "gpt-6-luna",
                         modelo_falso=False, espera_minima_s=0, espera_maxima_s=0, espera_padrao_s=0,
                         segundos_por_letra=0, max_reprocessos=2, espera_midia_s=30,
                         espera_audio_s=0)

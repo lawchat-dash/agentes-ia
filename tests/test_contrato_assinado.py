@@ -26,11 +26,11 @@ CRM = {"id_painel": "painel-1", "etapas_por_tipo": {"SDR": "col-sdr", "CONTRATO"
 # ----------------------------------------------------------------------------- puro
 def test_config_do_resumo_no_formato_novo_vale_mais_que_o_antigo():
     padrao = cresumo.configuracao({}, {}, "Auxílio-Acidente")
-    assert padrao["ativo"] and padrao["no_aviso"] and padrao["modelo"] == "gpt-4.1-mini"
+    assert padrao["ativo"] and padrao["no_aviso"] and padrao["modelo"] == "gpt-6-luna"
     assert padrao["prompt"].startswith("## AGENTE: RESUMO PÓS-CONTRATO")
     novo = {"contrato": {"resumo": {"ligado": False, "prompt": "NOVO", "modelo": "gpt-4.1"}}, "resumo_contrato": {"ativo": True, "prompt": "VELHO"}}
     vale = cresumo.configuracao(novo, {"resumo": {"prompt": "ESCRITORIO"}})
-    assert (vale["ativo"], vale["prompt"], vale["modelo"], vale["origem"]) == (False, "NOVO", "gpt-4.1", "agente")
+    assert (vale["ativo"], vale["prompt"], vale["modelo"], vale["origem"]) == (False, "NOVO", "gpt-6-luna", "agente")
     assert cresumo.configuracao({"resumo_contrato": {"ativo": False}}, {})["ativo"] is False       # o antigo ainda vale
     assert cresumo.bloco_do_agente({"resumo_contrato": {"ativo": True, "prompt": "x"}}) == {"prompt": "x", "ligado": True}
 
@@ -282,16 +282,16 @@ async def test_rotas_do_resumo_de_contrato_por_agente(ambiente):
     lista = (await cliente.get("/api/resumo-contrato/agentes", headers=h)).json()
     assert [(a["nome"], a["ligado"], a["caso"]) for a in lista] == [("Júlia", True, "Auxílio-Acidente")]
     visao = (await cliente.get(f"/api/agentes/{agente}/contrato/resumo", headers=h)).json()
-    assert visao["agente"]["nome"] == "Júlia" and visao["config"]["prompt"] == "" and visao["config"]["modelo"] == "gpt-4.1-mini"
+    assert visao["agente"]["nome"] == "Júlia" and visao["config"]["prompt"] == "" and visao["config"]["modelo"] == "gpt-6-luna"
     assert visao["prompt_padrao"].startswith("## AGENTE: RESUMO PÓS-CONTRATO") and visao["consumo"]["chamadas"] == 0
     salvo = (await cliente.put(f"/api/agentes/{agente}/contrato/resumo", headers=h, json={
         "ligado": False, "prompt": "Resuma em 3 linhas.", "modelo": "gpt-4.1", "no_aviso": False, "id_equipe_assinado": "eq-1"})).json()
-    assert (salvo["config"]["ligado"], salvo["config"]["prompt"], salvo["config"]["modelo"], salvo["vale"]["origem"]) == (False, "Resuma em 3 linhas.", "gpt-4.1", "agente")
+    assert (salvo["config"]["ligado"], salvo["config"]["prompt"], salvo["config"]["modelo"], salvo["vale"]["origem"]) == (False, "Resuma em 3 linhas.", "gpt-6-luna", "agente")
     config = json.loads(await pool.fetchval("select config::text from agentesia_agentes where id = $1::uuid", agente))
     assert config["contrato"] == {"outra": 1, "id_equipe_assinado": "eq-1",
-                                  "resumo": {"ligado": False, "prompt": "Resuma em 3 linhas.", "modelo": "gpt-4.1", "no_aviso": False}}
+                                  "resumo": {"ligado": False, "prompt": "Resuma em 3 linhas.", "modelo": "gpt-6-luna", "no_aviso": False}}
     # Prompt igual ao padrão: guarda vazio (segue o padrão).
     await cliente.put(f"/api/agentes/{agente}/contrato/resumo", headers=h, json={"ligado": True, "prompt": visao["prompt_padrao"]})
     assert (await cliente.get(f"/api/agentes/{agente}/contrato/resumo", headers=h)).json()["vale"]["origem"] == "padrao"
-    assert (await cliente.put(f"/api/agentes/{agente}/contrato/resumo", headers=h, json={"modelo": "o3"})).status_code == 400
+    assert (await cliente.put(f"/api/agentes/{agente}/contrato/resumo", headers=h, json={"modelo": "o3"})).json()["config"]["modelo"] == "gpt-6-luna"
     assert (await cliente.get(f"/api/agentes/{uuid.uuid4()}/contrato/resumo", headers=h)).status_code == 404

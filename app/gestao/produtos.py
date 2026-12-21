@@ -264,9 +264,10 @@ async def regras_do_sistema(ctx: Contexto = Depends(ADMIN)) -> list[dict[str, An
 
 
 def modelo_da_etapa(codigo: str, modelo: str) -> str:
-    """Modelo gravado na etapa ao salvar o agente: o do agente, em toda etapa. 21/12 (dono, custo): o Período de Graça saiu
-    do GPT-6.2 Sol e voltou ao Luna (a conta das datas vem pronta do motor); tela antiga que ainda mande o Sol cai no Luna."""
-    return "gpt-6-luna" if modelo == "gpt-6.2-sol" else modelo
+    """Modelo gravado na etapa ao salvar o agente: o do agente, em toda etapa, sempre o Luna (dono, 21/12). Tela antiga
+    que ainda mande outro modelo também grava o Luna."""
+    from app.modelo import modelo_em_uso
+    return modelo_em_uso(modelo)
 
 class PreviaSistema(BaseModel):
     papel: str = "sdr"
@@ -982,7 +983,7 @@ def _config_do_agente(dados: Ativar, catalogo: dict[str, Any], produto: dict[str
         "caracteres_por_mensagem": max(0, min(int(dados.caracteres_msg or 0), 2000)),
         "pausa_sem_volta": dados.pausa_min < 0,
         "temperatura": max(0.0, min(float(dados.temperatura), 2.0)),
-        "modelos": {"etapa": dados.modelo, "extrator": "gpt-4.1-mini"},
+        "modelos": {"etapa": modelo_da_etapa("", dados.modelo), "extrator": "gpt-6-luna", "followup": "gpt-6-luna"},
         # Portão de fatos desligado (decisão do dono, 26/11): a troca é decidida só pelo prompt de cada agente.
         "catalogo": {"portao_de_fatos": False, "id_produto_biblioteca": catalogo.get("id"), "slug": catalogo.get("slug"), "modo_midia": catalogo.get("modo_midia"),
                      "papeis": papeis, "regras": dados.regras_markdown if dados.regras_markdown is not None else produto.get("regras_markdown"),

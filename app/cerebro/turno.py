@@ -61,8 +61,8 @@ class Entrada:
     regras: aa.Regras = field(default_factory=aa.Regras)
     produto: Produto | None = None                              # vazio = Auxílio-Acidente com as regras acima
     mensagens_fixas: dict[str, str] = field(default_factory=dict)
-    modelo_extrator: str = "gpt-4.1"
-    modelo_etapa: str = "gpt-4.1"
+    modelo_extrator: str = "gpt-6-luna"
+    modelo_etapa: str = "gpt-6-luna"
     esforco_etapa: str = "medium"
     modelo_auditor: str | None = None                           # None = sinal vale sem conferir
     # Verificador antes do envio (11/12): um modelo lê a conversa e barra a pergunta que o lead já respondeu. None = sem.

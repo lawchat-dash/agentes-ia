@@ -406,7 +406,7 @@ async def _custo_por_lead(pool: Any, esc: str, total: float, conversas: int, mar
              and criado_em >= now() - interval '90 days' and id_lead is not null""", esc)
     if linha and linha["leads"] and linha["valor"] > 0:
         return {"valor_brl": round(linha["valor"] / linha["leads"], 4), "fonte": "historico_90d", "estimativa": False}
-    padrao = os.environ.get("AGENTESIA_MODELO", "gpt-4.1")
+    padrao = "gpt-6-luna"
     modelos = [r["modelo"] for r in await pool.fetch(
         """select distinct coalesce(nullif(config -> 'modelos' ->> 'etapa', ''), $2) as modelo
            from agentesia_agentes where id_escritorio = $1::uuid""", esc, padrao)] or [padrao]

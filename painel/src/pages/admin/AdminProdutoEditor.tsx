@@ -105,7 +105,7 @@ type ObjItem = { titulo: string; resposta: string };
 
 const emptyForm: Form = {
   slug: "", nome: "", categoria: "Trabalhista", descricao_curta: "", descricao_longa: "",
-  etiquetas: "", icone: "⚖️", capa_gradiente: "", modelo_recomendado: "openai/gpt-4.1-mini", plano_minimo: "",
+  etiquetas: "", icone: "⚖️", capa_gradiente: "", modelo_recomendado: "gpt-6-luna", plano_minimo: "",
   versao: "1.0.0", status: "rascunho", mensagem_boas_vindas: "", mensagem_despedida: "",
   mensagem_fallback: "", mensagem_fora_horario: "", regras_markdown: "", dados_escritorio: "",
   oferece_periodo_graca: false, modo_midia: "texto",
@@ -297,7 +297,7 @@ export default function AdminProdutoEditor() {
         etiquetas: Array.isArray(t.etiquetas) ? t.etiquetas.join(", ") : "",
         icone: t.icone ?? "⚖️",
         capa_gradiente: t.capa_gradiente ?? "",
-        modelo_recomendado: t.modelo_recomendado ?? "openai/gpt-4.1-mini",
+        modelo_recomendado: t.modelo_recomendado ?? "gpt-6-luna",
         plano_minimo: t.plano_minimo ?? "",
         versao: t.versao ?? "1.0.0",
         status: (t.status ?? (t.publicado ? "publicado" : "rascunho")) as ProdStatus,

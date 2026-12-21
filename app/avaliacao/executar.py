@@ -44,13 +44,13 @@ def modelos_usados(casos: list[Cenario], *, juiz: bool = False, lead: str = "car
     for caso in casos:
         config = caso.carregar_agente()["agente"].get("config") or {}
         modelos = config.get("modelos") or {}
-        nomes |= {modelos.get("etapa") or "gpt-4.1-mini", modelos.get("extrator") or "gpt-4.1-mini"}
+        nomes |= {modelos.get("etapa") or "gpt-6-luna", modelos.get("extrator") or "gpt-6-luna"}
         if (auditor := modelo_do_auditor(caso)) is not None:
             nomes.add(auditor)
     if juiz:
-        nomes.add("gpt-4.1")
+        nomes.add("gpt-6-luna")
     if lead == "ia":
-        nomes.add("gpt-4.1-mini")
+        nomes.add("gpt-6-luna")
     return nomes
 
 
@@ -179,7 +179,7 @@ async def rodar_bateria(casos: list[Cenario], modo: str = "cassete", rodadas: in
 
 def estimar(casos: list[Cenario], rodadas: int = 1, *, juiz: bool = False, lead: str = "cartao") -> custo.Estimativa:
     """Quanto o modo real custaria, sem chamar a API: roda o modelo roteirizado e mede os pedidos."""
-    modelo_nome = ((casos[0].carregar_agente()["agente"].get("config") or {}).get("modelos") or {}).get("etapa") or "gpt-4.1-mini"
+    modelo_nome = ((casos[0].carregar_agente()["agente"].get("config") or {}).get("modelos") or {}).get("etapa") or "gpt-6-luna"
     estimativa = custo.Estimativa(modelo=modelo_nome, rodadas=rodadas)
 
     async def medir() -> None:
@@ -187,7 +187,7 @@ def estimar(casos: list[Cenario], rodadas: int = 1, *, juiz: bool = False, lead:
             auditor = modelo_do_auditor(caso)
             if auditor is not None and auditor not in PRECOS_USD_POR_MILHAO:
                 raise ErroDeExecucao(f"{caso.id}: o auditor usaria {auditor}, sem preço em app/modelo.py; fixe "
-                                     "config.modelos.auditor no snapshot do agente (ex.: gpt-4.1-mini)")
+                                     "config.modelos.auditor no snapshot do agente (ex.: gpt-6-luna)")
             roteiro = falso.roteiro_de(caso.id)
             if roteiro is not None:
                 modelo = falso.modelo_para(caso, roteiro=roteiro)

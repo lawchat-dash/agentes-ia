@@ -210,7 +210,7 @@ def _data_url(dados: bytes, mime: str) -> str:
 
 async def tratar_midia(*, tipo: str, url: str | None, mime: str | None, nome: str | None, legenda: str | None,
                        transcricao_helena: str | None, http: httpx.AsyncClient, modelo: Modelo,
-                       nome_modelo: str = "gpt-4.1-mini", descrever_imagem: DescreverImagem | None = None,
+                       nome_modelo: str = "gpt-6-luna", descrever_imagem: DescreverImagem | None = None,
                        transcrever_audio: TranscreverAudio | None = None, ler_pdf: LerPdf | None = None,
                        quem: str = "o lead", encaminhada: bool = False) -> ResultadoMidia:
     """Mídia vira texto para a IA. `quem`: 'o lead' ou 'o atendente' (só muda os marcadores). `encaminhada`: a marca de

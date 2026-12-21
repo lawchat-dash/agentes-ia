@@ -165,7 +165,7 @@ async def test_modelo_padrao_e_o_luna(monkeypatch):
     monkeypatch.delenv("AGENTESIA_ANALISTA_MODELO", raising=False)
     assert servico.modelo_do_analista() == "gpt-6-luna"
     monkeypatch.setenv("AGENTESIA_ANALISTA_MODELO", "gpt-4.1-mini")
-    assert servico.modelo_do_analista() == "gpt-4.1-mini"
+    assert servico.modelo_do_analista() == "gpt-6-luna"      # 21/12 (dono): nem a variável muda
 
 
 @pytest.mark.parametrize("corpo, texto", [

@@ -684,7 +684,7 @@ class Atendimento:
         detalhes, arquivo = self._detalhes_arquivo(evento)
         if self._http_midia is None:
             self._http_midia = httpx.AsyncClient(headers={"User-Agent": "LawChat-IA"})
-        nome_modelo = ((agente.config.get("modelos") or {}).get("documento") if agente else None) or "gpt-4.1-mini"
+        nome_modelo = ((agente.config.get("modelos") or {}).get("documento") if agente else None) or "gpt-6-luna"
         if (sem_saldo := getattr(self.repo, "bloqueado_por_saldo", None)) and await sem_saldo(lead.id_escritorio):
             # Sem saldo não transcreve nem descreve (custa): o turno fica em silêncio e não espera por esta leitura.
             if quem == "o lead":

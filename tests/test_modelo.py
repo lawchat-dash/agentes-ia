@@ -151,10 +151,10 @@ def test_preco_do_modelo_com_data_usa_o_modelo_base():
     assert calcular_custo("gpt-4.1-pico", 1_000_000, 0, 0) == 0.0      # fora da tabela: não chuta preço
 
 
-async def test_provedor_escolhido_pelo_nome_do_modelo():
+async def test_qualquer_nome_de_modelo_vai_ao_luna():
     roteador = ModeloPorNome()
-    gpt, claude = ClienteGptFalso([resposta_gpt()]), ClienteFalso([resposta()])
+    gpt, claude = ClienteGptFalso([resposta_gpt(), resposta_gpt()]), ClienteFalso([])
     roteador._provedores = {"openai": ModeloOpenAI(gpt), "anthropic": ModeloAnthropic(claude)}
     for modelo in ("gpt-4.1", "claude-opus-5-5"):
         await roteador.gerar(papel="etapa", sistema="s", conteudo="c", esquema=ESQUEMA, modelo=modelo)
-    assert gpt.pedidos[0]["model"] == "gpt-4.1" and claude.pedidos[0]["model"] == "claude-opus-5-5"
+    assert [p["model"] for p in gpt.pedidos] == ["gpt-6-luna"] * 2 and not claude.pedidos      # 21/12 (dono)

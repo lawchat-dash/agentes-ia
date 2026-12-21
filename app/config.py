@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from app.modelo import modelo_em_uso
+
 
 def _carregar_env_local(caminho: str = ".env") -> None:
     """Lê um arquivo .env simples (CHAVE=valor), sem sobrescrever o ambiente."""
@@ -39,7 +41,7 @@ def carregar() -> Configuracao:
     return Configuracao(
         banco_url=os.environ.get("AGENTESIA_BANCO_URL") or None,
         helena_url=os.environ.get("AGENTESIA_HELENA_URL", "https://api.helena.run"),
-        modelo_padrao=os.environ.get("AGENTESIA_MODELO", "gpt-4.1"),
+        modelo_padrao=modelo_em_uso(os.environ.get("AGENTESIA_MODELO")),
         modelo_falso=os.environ.get("AGENTESIA_MODELO_FALSO", "").lower() in ("1", "true", "sim"),
         espera_minima_s=float(os.environ.get("AGENTESIA_ESPERA_MINIMA", "15")),
         espera_maxima_s=float(os.environ.get("AGENTESIA_ESPERA_MAXIMA", "90")),

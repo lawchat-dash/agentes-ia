@@ -133,7 +133,8 @@ class Resposta:
 
 
 def modelo_do_analista() -> str:
-    return (os.environ.get("AGENTESIA_ANALISTA_MODELO") or MODELO_PADRAO).strip()
+    from app.modelo import modelo_em_uso
+    return modelo_em_uso(os.environ.get("AGENTESIA_ANALISTA_MODELO"))
 
 
 def _limpo(texto: Any) -> str:

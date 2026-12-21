@@ -28,11 +28,11 @@ SISTEMA_AUDITOR = 450
 MENSAGENS_DO_AUDITOR = 30
 
 
-def previsto_lead_ia(modelo: str = "gpt-4.1-mini") -> float:
+def previsto_lead_ia(modelo: str = "gpt-6-luna") -> float:
     return calcular_custo(modelo, ENTRADA_LEAD_IA, SAIDA_MEDIA["lead_simulado"], 0)
 
 
-def previsto_juiz(modelo: str = "gpt-4.1", transcricoes: int = 1) -> float:
+def previsto_juiz(modelo: str = "gpt-6-luna", transcricoes: int = 1) -> float:
     return calcular_custo(modelo, ENTRADA_JUIZ * transcricoes, SAIDA_MEDIA["juiz"], 0)
 
 
@@ -153,7 +153,7 @@ def _tokens_da_conversa(pedidos: list[dict[str, Any]], mensagens: int) -> int:
 
 
 def estimar_pedidos(pedidos: list[dict[str, Any]], modelo: str, *, juiz: bool = False, lead_ia: bool = False,
-                    modelo_juiz: str = "gpt-4.1", modelo_auditor: str | None = None) -> dict[str, Any]:
+                    modelo_juiz: str = "gpt-6-luna", modelo_auditor: str | None = None) -> dict[str, Any]:
     """Custo de uma conversa a partir dos pedidos que o modelo roteirizado recebeu.
 
     Cada pedido paga o preço do modelo que pediu (extrator e etapa podem ser modelos diferentes); sem preço conhecido,

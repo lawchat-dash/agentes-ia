@@ -62,7 +62,7 @@ def duracao_em_segundos(dados: bytes) -> float | None:
 
 
 class VisaoOpenAI:
-    def __init__(self, modelo: str = "gpt-4.1-mini", modelo_audio: str = "gpt-4o-mini-transcribe") -> None:
+    def __init__(self, modelo: str = "gpt-6-luna", modelo_audio: str = "gpt-4o-mini-transcribe") -> None:
         from app.modelo import cliente_openai
 
         self._cliente = cliente_openai()
@@ -83,7 +83,8 @@ class VisaoOpenAI:
         inicio = time.monotonic()
         try:
             resposta = await self._cliente.chat.completions.create(
-                model=self.modelo, messages=[{"role": "user", "content": conteudo}], max_completion_tokens=max_tokens)
+                model=self.modelo, messages=[{"role": "user", "content": conteudo}], max_completion_tokens=max_tokens,
+                reasoning_effort="low")
         except openai.APIError as erro:
             chamada.sucesso, chamada.erro = False, type(erro).__name__
             raise ErroModelo("visao", str(erro)) from erro
@@ -96,7 +97,7 @@ class VisaoOpenAI:
         """`url`: data URL com os bytes da imagem (o normal; app/midia baixa antes) ou a URL pública (reserva)."""
         conteudo = [{"type": "text", "text": PROMPT_IMAGEM + (f"\nLegenda que o lead escreveu: {legenda}" if legenda else "")},
                     {"type": "image_url", "image_url": {"url": url, "detail": "high"}}]
-        return await self._perguntar("descrever_imagem", conteudo, 500)
+        return await self._perguntar("descrever_imagem", conteudo, 2000)     # o Luna pensa antes: o teto conta o raciocínio
 
     async def ler_pdf(self, dados: bytes) -> tuple[str, Chamada]:
         """PDF escaneado (sem texto): o modelo com visão lê as páginas e resume como os documentos com texto."""
@@ -105,7 +106,7 @@ class VisaoOpenAI:
         arquivo = {"filename": "documento.pdf", "file_data": "data:application/pdf;base64," + base64.b64encode(dados).decode()}
         conteudo = [{"type": "file", "file": arquivo},
                     {"type": "text", "text": PROMPT_RESUMO + "\nResponda só com o resumo, em texto corrido."}]
-        return await self._perguntar("ler_pdf", conteudo, 900)
+        return await self._perguntar("ler_pdf", conteudo, 3000)
 
     async def transcrever_audio(self, dados: bytes, nome: str, familia: str | None = None) -> tuple[str, Chamada]:
         """`familia`: o vocabulário da família vai no prompt= (catalogo.VOCABULARIO_TRANSCRICAO). A assinatura de

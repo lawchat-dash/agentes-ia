@@ -235,7 +235,7 @@ async def test_teto_confere_antes_da_fala_do_lead_de_ia():
 
     c = caso("01")
     lead = LeadIAContado(c.lead)
-    teto = custo.Teto(0.001, estimativa_turno_usd=0.0005)                     # a fala do lead (~US$ 0,0011) não cabe
+    teto = custo.Teto(0.0001, estimativa_turno_usd=0.00005)                  # a fala do lead no Luna não cabe
     conversa = await simulador.rodar_conversa(c, falso.modelo_para(c), lead=lead, teto=teto)
     assert conversa.parada == "teto_de_custo" and lead.respostas == 0
 
@@ -265,7 +265,7 @@ def test_comparar_conta_o_juiz_no_teto(monkeypatch, capsys):
     monkeypatch.setattr(modulo_modelo, "ModeloPorNome", lambda: ModeloFalso({}))
     monkeypatch.setattr(simulador, "rodar_conversa", rodar_conversa)
     monkeypatch.setattr(juiz, "comparar_ab", comparar_ab)
-    args = argparse.Namespace(agente_a="a.json", agente_b="b.json", cenario="01,02", teto_usd=0.05)
+    args = argparse.Namespace(agente_a="a.json", agente_b="b.json", cenario="01,02", teto_usd=0.031)
     assert cli.cmd_comparar(args) == 0
     saida = capsys.readouterr().out
     assert tetos[0].gasto_usd == pytest.approx(0.03)                          # o juiz entrou no gasto

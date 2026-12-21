@@ -116,13 +116,13 @@ async def test_gerar_aceita_max_tokens():
     por_nome = ModeloPorNome()
     gpt2 = ClienteGptFalso([resposta_gpt()])
     por_nome._provedores["openai"] = ModeloOpenAI(gpt2)
-    await por_nome.gerar(papel="resumo_conversa", sistema="s", conteudo="c", esquema=ESQUEMA, modelo="gpt-4.1-mini",
+    await por_nome.gerar(papel="resumo_conversa", sistema="s", conteudo="c", esquema=ESQUEMA, modelo="gpt-6-luna",
                          max_tokens=500)
     assert gpt2.pedidos[0]["max_completion_tokens"] == 500
 
 
-async def test_ficha_de_memoria_pede_900_tokens():
-    assert memoria._extras_do_modelo(ModeloPorNome()) == {"temperatura": 0.2, "max_tokens": 900}   # 11/12: 500 cortava a ficha
+async def test_ficha_de_memoria_tem_espaco_para_o_luna_pensar():
+    assert memoria._extras_do_modelo(ModeloPorNome()) == {"temperatura": 0.2, "max_tokens": 2500}   # 11/12: 500 cortava a ficha
 
     class Repo:
         async def trecho_para_resumir(self, *_a, **_k):
@@ -133,7 +133,7 @@ async def test_ficha_de_memoria_pede_900_tokens():
 
     modelo = ModeloFalso({"resumo_conversa": {"resumo": "Lead caiu da moto."}})
     await memoria.resumir(Repo(), modelo, "lead-1")
-    assert modelo.pedidos[0]["max_tokens"] == 900 and modelo.pedidos[0]["temperatura"] == 0.2
+    assert modelo.pedidos[0]["max_tokens"] == 2500 and modelo.pedidos[0]["temperatura"] == 0.2
 
 
 # ----------------------------------------------------------------------------- 1. aviso de verdade (Postgres)

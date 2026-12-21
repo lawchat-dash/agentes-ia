@@ -32,9 +32,9 @@ LER_PARA_RESUMIR = 150          # mensagens lidas por resumo
 CORTE_PARA_RESUMIR = 1500       # caracteres de cada mensagem lida para o resumo
 CORTE_DA_CONVERSA = 40_000      # caracteres do trecho mandado à IA do resumo
 CORTE_DA_FICHA = 4000           # proteção: a ficha pedida tem até 220 palavras
-MODELO = "gpt-4.1-mini"
+MODELO = "gpt-6-luna"
 TEMPERATURA = 0.2
-MAX_TOKENS = 900                 # 11/12: 220 palavras em português passam de 500 tokens (a ficha cortava 16 vezes)
+MAX_TOKENS = 2500                # 11/12: 220 palavras em português passam de 500 tokens (a ficha cortava 16 vezes)
 PAPEL = "resumo_conversa"
 AUTORES = ("lead", "ia", "humano", "automacao")   # quem entra no resumo (mensagem de 'sistema' fica de fora)
 

@@ -49,9 +49,9 @@ async def test_trocar_o_modelo_na_ativacao_chega_nas_etapas(ambiente):  # noqa: 
     assert await etapas() == antes
     modelos = json.loads(await pool.fetchval("select config->'modelos' from agentesia_agentes where id = $1::uuid", id_agente))
     assert modelos["extrator"] == extrator
-    # Trocar de verdade: o que o motor lê (a etapa) muda junto.
+    # Outro modelo mandado por uma tela antiga não entra.
     assert (await cliente.patch(f"/api/agentes/{id_agente}", headers=h, json={"modelo": "gpt-4.1-mini"})).status_code == 200
-    assert set((await etapas()).values()) == {"gpt-4.1-mini"}
+    assert set((await etapas()).values()) == {"gpt-6-luna"}      # 21/12 (dono): tela antiga também grava o Luna
 
 
 async def test_numero_trocado_na_ativacao_aparece_no_produto(ambiente):  # noqa: F811

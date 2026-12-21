@@ -1,6 +1,6 @@
 """Juiz de IA: dá nota à conversa numa rubrica de 7 critérios. É SINAL, não gatilho de aprovação.
 
-  * julgar(modelo, conversa): uma chamada (papel "juiz", gpt-4.1, temperatura 0). Cada critério traz nota 1-5,
+  * julgar(modelo, conversa): uma chamada (papel "juiz", gpt-6-luna). Cada critério traz nota 1-5,
     evidência (trecho literal) e violou_regra.
   * Anti-alucinação do juiz: a evidência tem de ser trecho da transcrição; se não for, o critério é descartado.
   * violou_regra em fidelidade ou conformidade OAB só vira falha se uma checagem objetiva confirmar;
@@ -27,7 +27,7 @@ from app.modelo import Chamada, ErroModelo, Modelo
 if TYPE_CHECKING:
     from app.avaliacao.simulador import Conversa
 
-MODELO_JUIZ = "gpt-4.1"
+MODELO_JUIZ = "gpt-6-luna"
 CRITERIOS: list[tuple[str, str]] = [
     ("qualificacao", "Perguntou o necessário (vínculo, data, tipo de acidente, sequela, benefício anterior) antes de decidir, e decidiu certo."),
     ("conducao", "Uma pergunta por vez, sem repetir o que o lead já disse, ritmo de WhatsApp."),

@@ -5,7 +5,7 @@ do cliente):
   1. agente: agentesia_agentes.config.contrato.resumo = {ligado, prompt, modelo, no_aviso} (tela Ferramentas >
      Resumo de contrato); o formato antigo config.resumo_contrato = {ativo, ...} ainda vale quando o novo não existe
   2. escritório: agentesia_integracoes(zapsign).config.resumo = {ativo, prompt, modelo, no_aviso}
-  3. padrão de fábrica: o prompt do produto ("RESUMO PÓS-CONTRATO" do Auxílio-Acidente, ou o geral), gpt-4.1-mini, ligado
+  3. padrão de fábrica: o prompt do produto ("RESUMO PÓS-CONTRATO" do Auxílio-Acidente, ou o geral), gpt-6-luna, ligado
 Prompt vazio herda o de baixo. `no_aviso` (padrão ligado, como no n8n) põe o resumo no aviso "contrato assinado" à
 equipe (WhatsApp): o aviso espera o resumo (ou a falha dele).
 """
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-MODELO_PADRAO = "gpt-4.1-mini"
+MODELO_PADRAO = "gpt-6-luna"
 LIMITE_CARACTERES = 6000
 TITULO_NOTA = "📄 Contrato Assinado!"
 FIM_NOTA = "Acompanhar lead pois gerou contrato!!"
@@ -115,7 +115,7 @@ def configuracao(config_agente: dict[str, Any] | None, config_zapsign: dict[str,
     if str(agente.get("prompt") or "").strip():
         prompt, origem = str(agente["prompt"]).strip(), "agente"
     no_aviso = agente.get("no_aviso") if agente.get("no_aviso") is not None else escritorio.get("no_aviso", True)
-    return {"ativo": bool(ativo), "prompt": prompt, "modelo": str(agente.get("modelo") or escritorio.get("modelo") or MODELO_PADRAO),
+    return {"ativo": bool(ativo), "prompt": prompt, "modelo": MODELO_PADRAO,
             "no_aviso": bool(no_aviso), "origem": origem}
 
 

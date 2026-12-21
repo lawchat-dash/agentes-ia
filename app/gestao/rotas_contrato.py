@@ -21,7 +21,7 @@ from app.contrato import resumo as cresumo
 from app.gestao.rotas import GESTAO, TODOS, Contexto, _repo
 
 api = APIRouter(prefix="/api")
-MODELOS_PERMITIDOS = ("gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-4o")
+MODELOS_PERMITIDOS = ("gpt-6-luna",)      # 21/12 (dono): tudo no Luna
 
 
 class ResumoContrato(BaseModel):
@@ -87,8 +87,7 @@ async def ver_resumo_contrato(id_agente: str, pedido: Request, ctx: Contexto = D
 async def salvar_resumo_contrato(id_agente: str, dados: ResumoContrato, pedido: Request,
                                  ctx: Contexto = Depends(GESTAO)) -> dict[str, Any]:
     repo = _repo(pedido)
-    if dados.modelo and dados.modelo not in MODELOS_PERMITIDOS:
-        raise HTTPException(400, "Modelo de IA não permitido para o resumo.")
+    dados.modelo = MODELOS_PERMITIDOS[0]            # tela antiga aberta pode mandar outro
     novo = {"ativo": dados.ativo, "prompt": (dados.prompt or "").strip() or None, "modelo": dados.modelo or None,
             "no_aviso": dados.no_aviso}
     agente = await _agente(repo.pool, id_agente, ctx.escritorio())

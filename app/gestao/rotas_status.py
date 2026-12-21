@@ -448,7 +448,7 @@ async def _secao_integracoes(helena_url: str) -> dict[str, Any]:
             return "atencao", "Modo de demonstração: a IA não está chamando o modelo"
         if not chave:
             return "erro", "Chave do modelo de IA não configurada"
-        return "ok", f"Chave configurada · modelo padrão {os.environ.get('AGENTESIA_MODELO', 'gpt-4.1')}"
+        return "ok", f"Chave configurada · modelo padrão GPT-6 Luna"
 
     checks = await asyncio.gather(
         _medir("plataforma", "LawChat (plataforma)", "WhatsApp e CRM onde a IA atende", plataforma),
