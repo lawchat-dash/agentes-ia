@@ -1755,6 +1755,11 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             guardas.append(_Guarda("diz_que_e_advogado", ORIENTACAO_NAO_E_ADVOGADO))     # leve: a frase sai
         if _pede_prova_rural_sem_rural(entrada, textos_ditos):
             guardas.append(_Guarda("prova_rural_sem_rural", ORIENTACAO_PROVA_RURAL))
+        elif _pede_prova_rural_de_quem_tinha_carteira(entrada, textos_ditos):
+            guardas.append(_Guarda("prova_rural_com_carteira", ORIENTACAO_RURAL_COM_CARTEIRA))     # conselho
+        if repetida := _repetiu_a_fala_de_antes(entrada, textos_ditos):
+            guardas.append(_Guarda("repetiu_a_fala", ORIENTACAO_REPETIU_A_FALA.format(             # conselho
+                lead=" ".join(entrada.novas)[:60], frase=repetida[:200])))
         if _familia(produto) == "auxilio_acidente" and _so_depois_que_acabar(textos_ditos):
             guardas.append(_Guarda("so_depois_que_acabar", ORIENTACAO_SO_DEPOIS_QUE_ACABAR))   # leve: refaz uma vez
         if _familia(produto) == "auxilio_acidente" and any(_PERGUNTA_DE_PENSAO.search(normalizar_texto(q))
@@ -10226,6 +10231,55 @@ def _lead_disse_rural(entrada: Entrada) -> bool:
         if seguintes and _SIM_CURTO.search(normalizar_texto(seguintes[0])):
             return True
     return False
+
+
+# Lição das 40 falhas fixas de 20/12 (Gasparotto 93dcdb74): "trabalhava de carteira assinada?" -> "Trabalhava sim, só que
+# fazia 2 meses que tava parado", na colheita de café, e a IA pediu bloco de produtor e PRONAF. Lead bom foi para análise.
+_PERGUNTOU_CARTEIRA = re.compile(r"\b(?:carteira(?: de trabalho)? assinada|de carteira|registrad[oa])\b")
+_DISSE_QUE_TINHA_CARTEIRA = re.compile(r"^\W*(?:sim|trabalhava sim|era sim|tinha sim|estava sim|com certeza|trabalhava de carteira|"
+                                       r"era registrad[oa]|de carteira)\b(?! (?:mas|so que) (?:nao|sem)\b)")
+ORIENTACAO_RURAL_COM_CARTEIRA = (
+    "O lead respondeu que trabalhava de carteira assinada: quem é registrado, mesmo na roça ou na colheita, não precisa de "
+    "prova rural. Não peça bloco de produtor, PRONAF nem nota de venda. Se ele disse que estava parado ou já tinha saído na "
+    "data do acidente, pergunte quando saiu desse emprego; senão, siga para a próxima pergunta do roteiro.")
+
+
+def _pede_prova_rural_de_quem_tinha_carteira(entrada: Entrada, textos: list[str]) -> bool:
+    if not any(_PEDE_PROVA_RURAL.search(normalizar_texto(t or "")) for t in textos):
+        return False
+    pergunta = normalizar_texto(" ".join(_ultima_resposta_da_ia(entrada.historico) or []))
+    return bool(_PERGUNTOU_CARTEIRA.search(pergunta)) and any(
+        _DISSE_QUE_TINHA_CARTEIRA.search(normalizar_texto(str(t or ""))) for t in entrada.novas or [])
+
+
+# Idem (Elson dff2c510 "🆗", Sousa & Costa b648ea57 "OK"): depois de a IA fechar o assunto, o lead só confirma e ela manda
+# de novo a mesma explicação de antes. Conselho: a IA refaz curto.
+_SO_CONFIRMOU = re.compile(r"^\W*(?:ok(?:ay|ey)?|okk+|ta(?: bom| certo)?|tudo bem|certo|beleza|blz|combinado|entendi|valeu|"
+                           r"obrigad[oa]|joia|show|perfeito|sim senhora?)?\W*$")
+# A cortesia de fecho pode se repetir ("Por nada! Qualquer dúvida, é só me chamar"): não é explicação repetida.
+_CORTESIA_DE_FECHO = re.compile(r"\b(?:por nada|de nada|qualquer duvida|e so (?:me )?chamar|fico a disposicao|estou a disposicao)\b")
+ORIENTACAO_REPETIU_A_FALA = ("O lead só confirmou (\"{lead}\") e você ia mandar de novo o que acabou de dizer: \"{frase}\". Não "
+                             "repita: feche com uma frase curta e calorosa, ou faça só a próxima pergunta do roteiro que "
+                             "ainda falta.")
+
+
+def _repetiu_a_fala_de_antes(entrada: Entrada, textos: list[str]) -> str:
+    """Frase longa, sem pergunta, igual à que a IA acabou de mandar, quando o lead só respondeu "ok"."""
+    novas = [normalizar_texto(str(t or "")) for t in entrada.novas or []]
+    if not novas or not all(_SO_CONFIRMOU.match(t) for t in novas):
+        return ""
+    antes: list[str] = []
+    for m in reversed(entrada.historico or []):
+        if m.get("autor") == "lead":
+            break
+        antes.append(normalizar_texto(str(m.get("texto") or "")))
+    ditas = " ".join(antes)
+    for frase in re.split(r"(?<=[.!?;])\s+", " ".join(str(t or "") for t in textos)):
+        alvo = normalizar_texto(frase)
+        if "?" not in frase and "http" not in frase and len(alvo) >= 40 and alvo.strip(" .") in ditas \
+                and not _CORTESIA_DE_FECHO.search(alvo):
+            return frase.strip()
+    return ""
 
 
 # 14/12 (Paloma ee938637): "a senhora é advogada previdenciária?" e a IA: "Sim, sou advogada previdenciária". Quem não é

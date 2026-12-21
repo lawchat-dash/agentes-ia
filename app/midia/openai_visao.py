@@ -9,10 +9,17 @@ import time
 
 from app.modelo import Chamada, ErroModelo, calcular_custo, calcular_custo_transcricao, custo_por_minuto_transcricao
 
+# 20/12 (falhas fixas do dia): a regra "não copie endereço completo" escondia o CEP da conta de luz e a IA pedia o CEP de
+# novo (Fernando 33d4ec28, 3 vezes); "admitida em 18/09/2023" virou "a saída do emprego foi em 2023" (b648ea57). O
+# endereço é o dado que o lead manda para o contrato; CPF, RG, CNH e banco seguem fora da descrição.
 PROMPT_IMAGEM = """Um lead mandou esta imagem pelo WhatsApp para um escritório de advocacia previdenciária.
 Diga em até 6 linhas: que tipo de imagem é (documento, laudo, CAT, carta do INSS, receita, foto de lesão, print de conversa, outra);
 o que está escrito de importante (datas, benefício, CID, conclusão); e se está legível.
-Não copie CPF, RG, endereço completo nem dados bancários. Não invente o que não dá para ler."""
+Diga sempre a que se refere cada data, com a palavra do documento (admissão, saída/demissão, emissão, vencimento, nascimento,
+internação). Admissão não é saída: sem data de saída escrita, diga "sem data de saída".
+Conta de luz, água, telefone ou outro comprovante de endereço: copie do endereço do TITULAR (nunca o da empresa) a rua, o
+número, o complemento, o bairro, a cidade/UF e o CEP; o que não der para ler, diga qual é.
+Não copie CPF, RG, número de CNH nem dados bancários. Não invente o que não dá para ler."""
 
 
 log = logging.getLogger("agentesia.midia")

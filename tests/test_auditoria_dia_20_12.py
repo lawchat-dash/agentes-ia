@@ -132,3 +132,31 @@ def test_senha_e_dado_bancario_antigos_nao_chegam_a_ia():
     texto = " ".join(m["texto"] for m in saida.conversa_inteira)
     assert "Jose@1234" not in texto and "56789-0" not in texto
     assert len(saida.conversa_inteira) == len(e.conversa_inteira)
+
+
+# ---- causas fixas tiradas das 40 falhas que se repetiam em toda tentativa ------------------------------------------
+
+RURAL = ["Você tem algum documento daquela época, como bloco de produtor, nota de venda da produção ou PRONAF?"]
+
+
+@pytest.mark.parametrize("fala,avisa", [("Trabalhava sim só que na época fazia 2 meses que tava parado", True), ("Sim", True),
+                                        ("Não, era na roça por conta", False), ("Sim, mas não de carteira", False)])
+def test_prova_rural_de_quem_tinha_carteira(fala, avisa):
+    e = _ent([fala], [_ia("Qual era a sua profissão?"), _lead("Colheita de café"),
+                      _ia("Na época do acidente, você trabalhava de carteira assinada?")])
+    assert turno._pede_prova_rural_de_quem_tinha_carteira(e, RURAL) is avisa
+
+
+def test_nao_repete_a_propria_fala_quando_o_lead_so_confirma():
+    dita = "Não precisa enviar outro exame agora; o advogado avalia os exames na análise do seu caso."
+    historico = [_lead("Precisa de outro exame?"), _ia(dita)]
+    assert turno._repetiu_a_fala_de_antes(_ent(["OK"], historico), [dita + " Ficou alguma dúvida?"])
+    assert turno._repetiu_a_fala_de_antes(_ent(["🆗"], historico), [dita])
+    assert not turno._repetiu_a_fala_de_antes(_ent(["OK"], historico), ["Combinado! Seguimos por aqui 😊"])
+    assert not turno._repetiu_a_fala_de_antes(_ent(["não entendi, repete?"], historico), [dita])
+
+
+def test_leitura_da_foto_traz_o_cep_e_nao_o_cpf():
+    from app.midia.openai_visao import PROMPT_IMAGEM
+    assert "CEP" in PROMPT_IMAGEM and "Admissão não é saída" in PROMPT_IMAGEM
+    assert "Não copie CPF, RG, número de CNH nem dados bancários" in PROMPT_IMAGEM

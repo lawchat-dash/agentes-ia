@@ -177,7 +177,8 @@ async def test_lead_pediu_para_parar_e_engano_ganham_nota():
                                     ("engano", "🤷 O lead disse que foi engano", "foi engano, cliquei errado")):
         atendimento, repo, helena = montar({"extrator": extrai(**{intencao: True}), "etapa": fala("Oi!")})
         await _manda(atendimento, texto)
-        assert len(helena.enviadas) == 1 and _lead(repo).estado == "encerrado"
+        assert len(helena.enviadas) == (0 if intencao == "engano" else 1)      # engano: etiqueta e silêncio (20/12)
+        assert _lead(repo).estado == "encerrado"
         assert any(n.startswith(comeco) for n in _notas(repo)), _notas(repo)
 
 

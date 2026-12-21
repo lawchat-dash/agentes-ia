@@ -48,19 +48,18 @@ async def test_engano_com_duvida_no_mesmo_lote_nao_encerra():
 @pytest.mark.parametrize("depois", [(), ("Desculpa",), ("era pra minha irmã", "boa noite"), ("👍",), ("não quero nada",)])
 async def test_engano_sem_assunto_segue_encerrando(depois):
     _, saida = await turno_com(["foi um engano", *depois], prod=AA, extracao=extrai(intencoes={"engano": True}))
-    assert (saida.estado_lead, textos(saida)) == ("encerrado", [ENGANO])
+    assert (saida.estado_lead, textos(saida)) == ("encerrado", [])      # dono, 20/12: etiqueta e nenhuma resposta
 
 
 async def test_engano_em_outra_mensagem_volta_uma_vez_so():
     atendimento, repo, helena = montar({"extrator": extrai_turno(engano=True), "etapa": fala_turno("Oi! Me conta mais?")})
     await _manda(atendimento, "Desculpe foi um engano")
-    assert _lead_do_repo(repo).estado == "encerrado" and len(helena.enviadas) == 1
+    assert _lead_do_repo(repo).estado == "encerrado" and len(helena.enviadas) == 0
+    assert any(a["tipo"] == "etiquetar" and a["dados"]["adicionar"] == ["🤷 Engano"] for a in repo.acoes)
     await _manda(atendimento, "De nada")
-    assert _lead_do_repo(repo).estado == "encerrado" and len(helena.enviadas) == 1
+    assert _lead_do_repo(repo).estado == "encerrado" and len(helena.enviadas) == 0
     await _manda(atendimento, DUVIDA)
-    assert _lead_do_repo(repo).estado == "ativo" and len(helena.enviadas) == 2
-    await _manda(atendimento, "foi engano mesmo", "e quanto tempo falta?")
-    assert _lead_do_repo(repo).estado == "encerrado" and len(helena.enviadas) == 3      # a 2ª vez não volta
+    assert _lead_do_repo(repo).estado == "ativo" and len(helena.enviadas) == 1
 
 
 async def test_quem_pediu_para_parar_nao_volta_sozinho():
@@ -419,11 +418,11 @@ async def test_educacao_e_o_audio_do_lead_nao_pausam(fala):
                                     "não tenho nada pra resolver", "já sou aposentado", "não queria saber de nada"])
 async def test_explicar_o_engano_ou_se_despedir_segue_encerrado(depois):
     _, saida = await turno_com(["foi engano", depois], prod=AA, extracao=extrai(intencoes={"engano": True}))
-    assert (saida.estado_lead, textos(saida)) == ("encerrado", [ENGANO])
+    assert (saida.estado_lead, textos(saida)) == ("encerrado", [])
     atendimento, repo, helena = montar({"extrator": extrai_turno(engano=True), "etapa": fala_turno("Oi! Me conta mais?")})
     await _manda(atendimento, "foi engano")
     await _manda(atendimento, depois)
-    assert _lead_do_repo(repo).estado == "encerrado" and len(helena.enviadas) == 1
+    assert _lead_do_repo(repo).estado == "encerrado" and len(helena.enviadas) == 0
 
 
 async def test_engano_com_duvida_na_mesma_fala_e_sem_pergunta_do_motor():
