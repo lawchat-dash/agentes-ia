@@ -1490,6 +1490,10 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
         linhas.append("\n" + linha_doc)
     if etapa in ("sdr", "periododegraca", "closer", "contratos", "assinatura") and _lead_menor_de_idade(entrada, saida):
         linhas.append("\n" + (LINHA_LEAD_MENOR_JA_PEDIU if _ja_chamou_o_responsavel(entrada) else LINHA_LEAD_MENOR))
+    if _PERGUNTA_DA_AREA.search(_so_o_que_o_lead_escreveu(entrada.novas)):
+        linhas.append("\n" + LINHA_DA_AREA)
+    if _so_pediu_informacao(entrada):
+        linhas.append("\n" + LINHA_ABERTURA_SEM_EXPLICAR)
     if linha_tela := _linha_nao_da_tela(entrada):
         linhas.append("\n" + linha_tela)
     for linha_imagem in _linhas_so_da_imagem(saida):
@@ -2119,6 +2123,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                 [str(prompt or ""), str(conhecimento_texto or ""), str(regras_escritorio or "")]
                 + [linha for linha in linhas if "(sistema)" in linha]), saida.sinais):
             guardas.append(_Guarda("falou_do_canal", ORIENTACAO_FALOU_DO_CANAL))     # leve: nunca pausa
+        if _explica_na_abertura(entrada, textos_turno):
+            guardas.append(_Guarda("explicou_na_abertura", ORIENTACAO_EXPLICA_NA_ABERTURA))
         if _apresentou_de_novo(entrada, textos_turno, bool(boas_vindas)):
             guardas.append(_Guarda("apresentou_de_novo", ORIENTACAO_APRESENTOU_DE_NOVO))     # leve: nunca pausa
         if (juntas := _perguntas_juntas(textos_turno, sistema, "zapsign" in acoes)) > 1:
@@ -2130,7 +2136,7 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
             # Só na 1ª: é conselho. O que a IA devolver depois dele sai como está (dono, 20/12).
             verificacao = await _verificar_repeticao(modelo, entrada, saida, [m["texto"] for m in mensagens
                                                                               if m["tipo"] == "texto"])
-            if verificacao is not None and verificacao.duvida_ignorada:
+            if verificacao is not None and verificacao.duvida_ignorada and not _so_pediu_informacao(entrada):
                 guardas.append(_Guarda("duvida_ignorada", ORIENTACAO_DUVIDA_IGNORADA.format(
                     duvida=verificacao.duvida_ignorada[:200])))
             if verificacao is not None and not verificacao.repete:
@@ -2470,6 +2476,8 @@ async def _turno_catalogo(modelo: Modelo, entrada: Entrada, produto: Any, saida:
                          r"(?<=[.!?])\s+|\n+", str(m["texto"]))) else m for m in mensagens]
         mensagens = [m for m in mensagens if m.get("tipo") != "texto" or str(m.get("texto") or "").strip()]
     mensagens = _abertura_com_nome(mensagens, sistema)
+    if comando.duro("explicou_na_abertura"):
+        mensagens = _abertura_fixa(entrada, saida, mensagens)
     if not destino:
         mensagens = _sem_maravilha_solto(mensagens)
     if destino == "closer" and "causa_nao_confirmada" in persistentes:
@@ -6443,7 +6451,13 @@ _PERGUNTA_DE_LUGAR = re.compile(
     # 20/12 (Paloma 1c9a9980, Viana b715ca3b, Sousa 85a7f4c5): "Seu escritório fica onde", "Aonde é que fica essa
     # burocracia aí?", "vc de onde meu amor" ficaram sem o endereço ("não consigo tratar dessa informação agora").
     r"(?:escritorio|voces|vcs|vc)\b.{0,25}\b(?:fica|ficam|localiza\w*|encontra\w*)\s+a?onde|onde e que (?:e |fica\w* )"
-    r"(?:(?:o|a|esse|essa|seu) )?(?:\w+ )?(?:escritorio|burocracia|voces|vcs)|(?:voces|vcs|vc|voce) (?:de|da) a?onde\b")
+    r"(?:(?:o|a|esse|essa|seu) )?(?:\w+ )?(?:escritorio|burocracia|voces|vcs)|(?:voces|vcs|vc|voce) (?:de|da) a?onde\b|"
+    # 21/12 (Cláudio 8d51d9fd): "Você fala de onde?" ficou sem resposta e ele perguntou de novo 9 horas depois.
+    r"(?:voces|vcs|vc|voce|o senhor|a senhora) (?:fala|falam|atende|atendem) d[ae] a?onde\b|d[ae] a?onde (?:e que )?(?:voces|vcs|vc|voce) (?:fala|falam|atende|atendem)\b")
+_PERGUNTA_DA_AREA = re.compile(r"\b(?:sua|seu|qual|voces|vcs|escritorio)\b.{0,25}\b(?:especialidade|especializad\w+|area de atuacao)\b")
+LINHA_DA_AREA = (
+    "(sistema) O lead perguntou a especialidade do escritório. Responda em 1 frase, antes da próxima pergunta: o escritório "
+    "cuida de benefícios do INSS (direito previdenciário).")
 
 
 ORIENTACAO_ENDERECO = (
@@ -8154,6 +8168,80 @@ def _ja_chamou_o_responsavel(entrada: Entrada) -> bool:
 
 def _dispensa_com_idade_aberta(saida: Saida, destino: str) -> bool:
     return destino == "desqualificado" and saida.fatos_depois.get(MARCA_IDADE_A_CONFIRMAR) == "perguntada"
+
+
+# Dono, 21/12 (Cláudio 8d51d9fd e 36a529c0): "Quero saber mais informações sobre o auxílio-acidente, por favor" é o texto do
+# anúncio, não uma dúvida. O verificador o tomava por pergunta sem resposta e a IA explicava o benefício antes de saber nada.
+_PEDIDO_GENERICO = re.compile(
+    r"\b(?:mais informac\w*|saber (?:mais|sobre)|informac\w* sobre|(?:queria|quero|gostaria de) informac\w*|tenho interesse|"
+    r"falar com (?:um |uma |nu um )?(?:especialista|advogad\w+)|ajuda de (?:um |uma )?advogad\w+)\b")
+# Contou algo do caso ou fez uma pergunta de verdade: não é só o texto do anúncio.
+_CONTOU_OU_PERGUNTOU = re.compile(
+    r"\b(?:sofri|fiquei|tenho (?!interesse)|tive|quebr\w+|machuq\w+|operei|cirurgia|sequela\w*|perdi|recebo|recebi|trabalh\w+|meu|minha|"
+    r"filh\w+|direito|requisitos?|o que e|como (?:funciona|faco|faz)|quanto|quem tem|medo|golpe|anos?|negad\w+|analise|serve|paguei|pago|desloc\w+|rescis\w+|conversar)\b|\d")
+# Os textos prontos que mais chegam (14 dias, todos os escritórios: 8 em cada 10 conversas começam com um deles). A pergunta
+# neles é do anúncio, não do lead.
+_TEXTO_PRONTO = re.compile(
+    r"^(?:tenho direito ao (?:auxilio acidente|bpc)|gostaria de saber se possuo direito|(?:quero|gostaria de|queria) saber se tenho direito"
+    r"(?: ao? (?:auxilio acidente|bpc(?: loas)?))?|sou de baixa renda tenho cadastro unico tenho direito ao bpc|quais sao os requisitos "
+    r"para (?:solicitar|pedir) o bpc(?: loas)?|(?:quero|gostaria de|queria) saber (?:mais )?sobre o (?:auxilio acidente|bpc(?: loas)?)(?: por "
+    r"sequela n[oa] \w+)?|quero falar com um especialista em bpc loas (?:negado|em analise)|)$")
+_SO_CUMPRIMENTOU = re.compile(r"^(?:ola|oi|opa|bom dia|boa tarde|boa noite|tudo bem|tudo bom|e|ai|por favor| )+$")
+LINHA_ABERTURA_SEM_EXPLICAR = (
+    "(sistema) A mensagem do lead é o texto pronto do anúncio (ou só um cumprimento): não foi ele quem escreveu aquilo. A abertura é "
+    "FIXA: a apresentação e a primeira pergunta do roteiro, com as palavras do roteiro. NÃO explique o benefício, quem tem "
+    "direito nem como funciona, e não responda \"tenho direito?\" agora: isso vem depois da qualificação.")
+ORIENTACAO_EXPLICA_NA_ABERTURA = (
+    "O lead só mandou o texto pronto do anúncio e você já explicou o benefício. A abertura é fixa: tire a explicação e fique só com "
+    "a apresentação e a primeira pergunta do roteiro.")
+_EXPLICA_O_BENEFICIO = re.compile(
+    r"\b(?:auxilio acidente|bpc|loas|beneficio|salario maternidade)\b(?: \w+){0,4} (?:e|eh) (?:um|uma|pag[oa]|para|o|voltad[oa])\b|"
+    r"\b(?:pag[oa]|paga) (?:todo mes|mensalmente)\b|\bpagamento mensal\b|\bpara quem (?:ficou|fica|tem|sofreu)\b")
+
+
+def _so_pediu_informacao(entrada: Entrada) -> bool:
+    """Na primeira resposta, tudo o que o lead mandou foi o texto pronto do anúncio, um pedido geral ou um cumprimento."""
+    if any(m.get("autor") != "lead" for m in entrada.historico or []):
+        return False
+    falas = [m.get("texto") for m in entrada.historico or []] + list(entrada.novas or [])
+    # O código do criativo no começo ("#0.9", "MGR#1 -", "0.7)") não é conteúdo.
+    limpas = [re.sub(r"[^\w ]+", " ", normalizar_texto(re.sub(r"^\W*(?:[A-Za-z]{0,6}#)?[\d.]+\)?[\s-]+", "", str(t or "")))) for t in falas]
+    # "Sofri um acidente e queria mais informações" também é texto pronto de anúncio.
+    fala = re.sub(r"\bsofri um acidente(?: e fiquei com sequelas?(?: permanentes)?)?\b", " ", " ".join(limpas))
+    fala = " ".join(fala.split())
+    if not fala:
+        return bool(re.search(r"[a-z]", " ".join(limpas)))                 # só "Sofri um acidente e fiquei com sequelas"
+    sem_ola = re.sub(r"^(?:(?:ola|oi|opa|bom dia|boa tarde|boa noite|e|tudo bem) )+", "", fala)
+    if _SO_CUMPRIMENTOU.match(fala) or _TEXTO_PRONTO.match(sem_ola):
+        return True
+    return len(fala.split()) <= 24 and bool(_PEDIDO_GENERICO.search(fala)) and not _CONTOU_OU_PERGUNTOU.search(fala)
+
+
+def _abertura_fixa(entrada: Entrada, saida: Saida, mensagens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Dono, 21/12 ("a mensagem inicial tem que ser meio que fixa"): ao texto pronto do anúncio vão a mídia, a apresentação e a
+    pergunta. A frase que explica o benefício sai, se a IA insistiu nela; pergunta nunca sai."""
+    if not _explica_na_abertura(entrada, [str(m.get("texto") or "") for m in mensagens if m.get("tipo") == "texto"]):
+        return mensagens
+    ficam: list[dict[str, Any]] = []
+    for m in mensagens:
+        if m.get("tipo") != "texto":
+            ficam.append(m)
+            continue
+        frases = [f for f in re.split(r"(?<=[.!?;])\s+|\n+", str(m.get("texto") or "")) if f.strip()]
+        boas = [f for f in frases if "?" in f or not _EXPLICA_O_BENEFICIO.search(re.sub(r"\W+", " ", normalizar_texto(f)))]
+        texto = re.sub(r";$", ".", " ".join(boas).strip())
+        if texto:
+            ficam.append({**m, "texto": texto[:1].upper() + texto[1:]})
+    if not any("?" in str(m.get("texto") or "") for m in ficam):
+        return mensagens
+    saida.eventos.append(_evento("explicacao_tirada_da_abertura", "info", "lawchat",
+                                 "O lead só mandou o texto pronto do anúncio: a explicação do benefício saiu da abertura."))
+    return ficam
+
+
+def _explica_na_abertura(entrada: Entrada, textos: list[str]) -> bool:
+    return _so_pediu_informacao(entrada) and any(
+        _EXPLICA_O_BENEFICIO.search(re.sub(r"\W+", " ", normalizar_texto(t or ""))) for t in textos)
 
 
 def _nome_completo_pelo_nome(saida: Saida) -> None:

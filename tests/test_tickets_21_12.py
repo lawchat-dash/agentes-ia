@@ -27,6 +27,7 @@ NEGA = resposta("Analisei com atenção o que você me contou e, neste momento, 
 async def _roda(novas, respostas, fatos=None, historico=(), etapa="sdr", extraidos=()):
     modelo = ModeloFalso({"extrator": extrai(*extraidos), "etapa": respostas})
     e = entrada(novas, etapa=etapa, fatos=dict(fatos or {}), historico=list(historico))
+    e.historico = list(historico)
     return modelo, await turno.processar(modelo, e)
 
 
@@ -211,3 +212,51 @@ def test_ano_de_nascimento_dito_pelo_lead():
 async def test_idade_bem_baixa_mesmo_aproximada_nao_pergunta():
     _, saida = await _roda(["acho que eu tinha 7 anos quando caí"], [DISPENSA], {"acidente_ano": 1995, "nome": "Paulo"})
     assert saida.fatos_depois.get(turno.MARCA_ACIDENTE_CRIANCA) and saida.etapa_depois == "desqualificado"
+
+
+# ------------------------------------------------------------------ abertura sem explicar o benefício (Cláudio 8d51d9fd)
+PEDIDO = "Olá! Quero saber mais informações sobre o auxilio acidente, por favor"
+
+
+@pytest.mark.parametrize("fala, geral", [
+    (PEDIDO, True), ("Boa noite, queria saber mais sobre essa indenização", True), ("Olá! Tenho interesse e queria mais informações, por favor.", True),
+    ("Olá! Posso ter mais informações sobre isso?", True), ("Olá! Vi o anúncio sobre o auxílio-acidente e gostaria de saber mais.", True),
+    ("Sofri um acidente e fiquei com sequelas, tenho direito ao Auxílio-Acidente?", True), ("Quais são os requisitos para solicitar o BPC/LOAS?", True),
+    ("Olá! Sou de baixa renda, tenho Cadastro Único , tenho direito ao BPC?", True), ("Olá, sofri um acidente e fiquei com sequelas permanentes.", True),
+    ("Quais os requisitos do BPC? Tenho 61 anos e não recebo nada", False), ("Sofri um acidente em 2019 e perdi o dedo", False), ("sim", False),
+    ("Quero saber se tenho direito", True), ("MGR#1 - Quero falar com um especialista em Auxílio-Acidente", True),
+    ("#0.9 Olá, gostaria da ajuda de um advogado para saber mais do auxílio-acidente.", True), ("Olá! Sofri um acidente e queria mais informações", True), ("O que é o auxílio-acidente?", False), ("Quero saber mais, quebrei o pé em 2019", False), ("Olá", True)])
+def test_pedido_geral_de_informacao(fala, geral):
+    primeira = entrada([fala])
+    primeira.historico = []
+    assert turno._so_pediu_informacao(primeira) is geral
+    assert not turno._so_pediu_informacao(entrada([fala], historico=[_ia("Olá! Em que ano foi o acidente?")]))
+
+
+async def test_na_abertura_a_ia_nao_explica_o_beneficio():
+    explica = resposta("Olá! Me chamo Júlia.", "O auxílio-acidente é um pagamento mensal do INSS para quem ficou com alguma "
+                       "limitação. Em que ano aconteceu o acidente?")
+    certa = resposta("Olá! Me chamo Júlia.", "Em que ano aconteceu o acidente?")
+    modelo, saida = await _roda([PEDIDO], [explica, certa])
+    assert "NÃO explique o" in conteudos(modelo)[0] and "pagamento mensal" not in " ".join(textos(saida))
+    assert "explicou_na_abertura" in {g["codigo"] for r in saida.reprovacoes for g in r}
+    modelo, _ = await _roda(["O que é o auxílio-acidente?"], [explica])
+    assert "NÃO explique o" not in conteudos(modelo)[0]
+
+
+def test_voce_fala_de_onde_e_especialidade():
+    for fala in ("Você fala de onde ?", "vcs atendem de onde", "de onde vocês falam?"):
+        assert turno._perguntou_onde_fica(entrada([fala]), "sdr"), fala
+    assert turno._PERGUNTA_DA_AREA.search(turno.normalizar_texto("Sua especialidade seria qual ?"))
+
+
+async def test_a_ia_insiste_e_a_abertura_sai_fixa():
+    explica = resposta("Olá! Me chamo Júlia, do escritório Teste; o BPC é para quem tem 65 anos ou mais.", "O auxílio-acidente é pago todo "
+                       "mês pelo INSS a quem ficou com limitação. Em que ano aconteceu o acidente?")
+    _, saida = await _roda([PEDIDO], [explica, explica, explica])
+    fala = " ".join(textos(saida))
+    assert "todo mês" not in fala and "65 anos" not in fala and "Me chamo Júlia" in fala and "Em que ano aconteceu o acidente?" in fala
+    assert "explicacao_tirada_da_abertura" in tipos(saida)
+    # Quem contou o caso com as próprias palavras recebe a resposta da IA inteira.
+    _, livre = await _roda(["Quebrei o pé em 2019 no serviço, isso dá direito a quê?"], [explica])
+    assert "todo mês" in " ".join(textos(livre))
